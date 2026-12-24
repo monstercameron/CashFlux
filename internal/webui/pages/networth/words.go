@@ -42,14 +42,14 @@ func opened(p networth.Page) string { return date(p.Window.From, p.Today) }
 // date writes a day for a sentence that says "on" before it, where "yesterday" cannot stand.
 func date(day, today time.Time) string {
 	if day.Year() == today.Year() {
-		return day.Format("Jan 2")
+		return design.DaySaid(day, design.DayShort)
 	}
-	return day.Format("Jan 2, 2006")
+	return design.DaySaid(day, design.DayFull)
 }
 
 // alone writes a day that stands by itself, such as under a column: "Today", "Mar 3".
 func alone(ctx context.Context, day, today time.Time) string {
-	text := design.Day(ctx, day, today)
+	text := design.DayAlone(ctx, day, today)
 	_, first := utf8.DecodeRuneInString(text)
 	return strings.ToUpper(text[:first]) + text[first:]
 }
@@ -91,36 +91,7 @@ func says(sentences rx.Getter[[]design.Sentence]) h.Node {
 // few is how many rows a list shows before a press shows the rest.
 const few = 5
 
-// shortList shows the first rows of a list and a button for the rest. One row more than that is
-// shown as well, because the button would take its place.
+// shortList shows the first rows of a list and a button for the rest.
 func shortList(ctx context.Context, label kit.Text, rows rx.Getter[[]design.Row]) h.Node {
-	all := rx.New(false)
-	more := func(t *rx.Track) int { return len(rows(t)) - few }
-	return h.Fragment(
-		design.Rows(ctx, design.RowsOpts{Label: label, Plain: true, Rows: func(t *rx.Track) []design.Row {
-			list := rows(t)
-			if more(t) > 1 && !all.Get(t) {
-				return list[:few]
-			}
-			return list
-		}}),
-		h.If(func(t *rx.Track) bool { return more(t) > 1 }, func(ctx context.Context) h.Node {
-			return h.Div(kit.Button(ctx, kit.ButtonOpts{
-				Common: kit.Common{Size: kit.SizeSm, Attrs: []h.Item{h.BindAttr("aria-expanded", func(t *rx.Track) string {
-					if all.Get(t) {
-						return "true"
-					}
-					return "false"
-				})}},
-				Variant: kit.Ghost,
-				Label: kit.Fn(func(t *rx.Track) string {
-					if all.Get(t) {
-						return i18n.T(ctx, "web.networth.showFewer")
-					}
-					return i18n.T(ctx, "web.networth.showMore", i18n.Int("count", more(t)))
-				}),
-				OnClick: func() { all.Set(!all.Peek()) },
-			}))
-		}),
-	)
+	return design.Rows(ctx, design.RowsOpts{Label: label, Plain: true, Limit: few, Rows: rows})
 }

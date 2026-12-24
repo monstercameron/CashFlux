@@ -11,16 +11,17 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/kernelread/aidesk"
 	"github.com/monstercameron/CashFlux/internal/workflow"
 )
 
 func TestContractEmptyHousehold(t *testing.T) {
 	ctx := t.Context()
 	h := &home{Fixture: kerneltest.New(t), service: &fakeService{answer: says("Hello from service.")}}
-	h.service.connection = Connection{State: Ready, Name: "OpenAI", Address: "https://api.openai.com/v1", Model: "small", Price: &Price{In: 100, Out: 1000}}
+	h.service.connection = aidesk.Connection{State: Ready, Name: "OpenAI", Address: "https://api.openai.com/v1", Model: "small", Price: &aidesk.Price{In: 100, Out: 1000}}
 	h.API = NewWith(h.Kernel, Outside{
-		Asker: h.service,
-		Make:  func(context.Context, Planned) error { return nil },
+		Talker: h.service,
+		Make:   func(context.Context, Planned) error { return nil },
 	})
 
 	// All queries on an empty household return clean empty values or ErrNotFound.

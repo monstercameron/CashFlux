@@ -58,7 +58,7 @@ func triedField[T any](of trial) widgets.FormField[T] {
 
 func (t tried) group(ctx context.Context, s sheet) design.Group {
 	row := func(of rules.Transaction, facts ...string) design.Row {
-		out := design.Row{ID: of.ID, Title: of.Payee, Total: &kernel.Total{Amount: of.Amount}, Signed: true, Facts: []design.Fact{{Text: design.Day(ctx, of.Day, s.Today)}}}
+		out := design.Row{ID: of.ID, Title: of.Payee, Total: &kernel.Total{Amount: of.Amount}, Signed: true, Facts: []design.Fact{{Text: design.DayAlone(ctx, of.Day, s.Today)}}}
 		for _, fact := range facts {
 			if fact != "" {
 				out.Facts = append(out.Facts, design.Fact{Text: fact})

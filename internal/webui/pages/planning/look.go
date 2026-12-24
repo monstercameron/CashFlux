@@ -108,7 +108,7 @@ func (p *planner) segmented(ctx context.Context, key, label, usual string, words
 	for i, word := range words {
 		options[i] = kit.Option{Value: word, Label: kit.Msg(label + "." + word)}
 	}
-	return kit.Segmented(ctx, kit.SegmentedOpts{
+	return design.Segmented(ctx, kit.SegmentedOpts{
 		Common: kit.Common{ID: key, Size: kit.SizeSm}, Label: kit.Msg(label), Value: chosen, Options: options, Wrap: true,
 		OnChange: func(word string) {
 			if word == usual {

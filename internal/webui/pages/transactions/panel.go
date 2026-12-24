@@ -105,11 +105,26 @@ func (p *ledger) asked(t *rx.Track) panel {
 	return at
 }
 
+func (p *ledger) activeSelection() *design.Selection {
+	if p.look(rx.Untracked()).layout == reviewing {
+		return p.reviewChosen
+	}
+	return p.chosen
+}
+
 func (p *ledger) selected() []string {
-	if p.chosen == nil {
+	sel := p.activeSelection()
+	if sel == nil {
 		return nil
 	}
-	return p.chosen.IDs(rx.Untracked())
+	return sel.IDs(rx.Untracked())
+}
+
+func (p *ledger) selectedRefs(ctx context.Context) ([]transactions.Ref, error) {
+	if p.look(rx.Untracked()).layout == reviewing {
+		return p.reviewRefs(ctx, p.selected())
+	}
+	return p.refs(ctx, p.selected())
 }
 
 // record is what a drawer shows, with the drawer it was loaded for.
@@ -134,7 +149,7 @@ func (p *ledger) record(ctx context.Context, at panel) (record, error) {
 	case at == panel{openVerb, lineID}:
 		out.form, out.err = p.area.Form(ctx, "", transactions.Seed{})
 	case at == panel{openVerb, changeID}:
-		out.refs, out.err = p.refs(ctx, p.selected())
+		out.refs, out.err = p.selectedRefs(ctx)
 	case at == panel{openVerb, design.OpenNew}:
 		out.form, out.err = p.area.Form(ctx, "", p.seed())
 		p.seedAmount(&out.form)

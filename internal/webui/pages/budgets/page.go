@@ -161,5 +161,5 @@ func notCounted(page rx.Getter[budgets.Page]) h.Node {
 
 // stack puts parts of the page under each other.
 func stack(ctx context.Context, parts ...func(context.Context) h.Node) h.Node {
-	return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapLG, Items: parts})
+	return design.Stacked(ctx, parts...)
 }

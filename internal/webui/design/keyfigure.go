@@ -44,7 +44,7 @@ var (
 		return css.Style(css.Decls("container-type: inline-size; display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--fw-space-xs)"))
 	}}
 	keyTitle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("margin: 0; font-size: var(--fw-text-lg); font-weight: var(--fw-weight-semibold); line-height: var(--fw-leading-tight); color: var(--fw-fg)"))
+		return css.Style(css.Decls("margin: 0; font-family: var(--fw-font-display); font-size: var(--fw-text-lg); font-weight: var(--fw-weight-semibold); line-height: var(--fw-leading-tight); color: var(--fw-fg)"))
 	}}
 	keyAmount = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(append(toneRules(), css.Decls("margin: 0; font-family: var(--fw-font-display); font-size: clamp(2rem, 11cqi, 3.25rem); font-weight: var(--fw-weight-semibold); font-variant-numeric: lining-nums; line-height: 1.1; letter-spacing: -0.01em; white-space: nowrap"))...)
@@ -82,7 +82,7 @@ func KeyFigure(ctx context.Context, o KeyFigureOpts) h.Node {
 		}
 		return o.Tone(t)
 	}
-	return widgets.Panel(ctx, widgets.PanelOpts{
+	return Panel(ctx, widgets.PanelOpts{
 		Common: kit.Common{Attrs: []h.Item{h.Aria("labelledby", id)}},
 		Body: func(ctx context.Context) h.Node {
 			items := []h.Item{keyFigureStyle.Sheet(), h.H2(keyTitle.Sheet(), h.ID(id), o.Title.Node(ctx))}

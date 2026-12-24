@@ -26,7 +26,10 @@ type Page struct {
 	// Accounts are those an import can fill: not archived.
 	Accounts []Choice
 	Limits   Limits
-	Answer   Answer
+	// ServiceBlocked says why Smart+ cannot read a file now, without sending anything or reading a file.
+	// Empty when a service is set up and ready.
+	ServiceBlocked Blocked
+	Answer         Answer
 	// Reaches are the accounts that a file filled, the one that ends first in front.
 	Reaches []Reach
 	// Kinds are the kinds of file the household has imported, whatever the view leaves out.
@@ -135,6 +138,8 @@ type Row struct {
 	Off *money.Money
 	// Unread: only a service can read the file, and nobody has agreed to that yet.
 	Unread bool
+	// ReadBy is the service that read the lines. Empty: they were read here.
+	ReadBy string
 	// Asks: something about the whole file is open, such as its account or its columns, and Add waits.
 	// What is open about single lines is in Counts.Need.
 	Asks bool

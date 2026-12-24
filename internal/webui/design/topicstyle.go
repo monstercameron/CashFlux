@@ -23,12 +23,12 @@ var (
 		return css.Style(css.Decls("display: grid; gap: var(--fw-space-2xs)"))
 	}}
 	topicTitleStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("margin: 0; font-family: var(--fw-font-display); font-size: var(--fw-text-xl); font-weight: var(--fw-weight-semibold); line-height: var(--fw-leading-tight); color: var(--fw-fg)"), ds.FocusRing)
+		return css.Style(css.Decls("margin: 0; font-family: var(--fw-font-display); font-size: var(--fw-text-lg); font-weight: var(--fw-weight-semibold); line-height: var(--fw-leading-tight); color: var(--fw-fg)"), ds.FocusRing)
 	}}
 	// The bar at the top of the window stays, so the index stops below it.
 	indexStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--fw-space-md); min-width: 0"),
-			css.Media(ds.AtMD+" and (min-height: "+ds.Value("--fw-bp-short")+")", css.Decls("position: sticky; top: calc(var(--fw-size-bar) + var(--fw-space-md)); max-height: calc(var(--fw-size-viewport) - var(--fw-size-bar) - 2 * var(--fw-space-md)); overflow-y: auto; padding: var(--fw-space-2xs)")))
+			css.Media(ds.AtMD+" and (min-height: "+ds.Value("--fw-bp-short")+")", css.Decls("position: sticky; top: calc("+barHeight+" + var(--fw-space-md)); max-height: calc(var(--fw-size-viewport) - "+barHeight+" - 2 * var(--fw-space-md)); overflow-y: auto; padding: var(--fw-space-2xs)")))
 	}}
 	indexTitleStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("margin: 0 0 var(--fw-space-2xs); font-size: var(--fw-text-sm); font-weight: var(--fw-weight-semibold); color: var(--fw-muted)"),
@@ -40,11 +40,12 @@ var (
 	}}
 	entryStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: flex; align-items: center; gap: var(--fw-space-sm); box-sizing: border-box; min-height: var(--fw-touch-target); padding: var(--fw-space-xs) var(--fw-space-md); font-size: var(--fw-text-base); line-height: var(--fw-leading-tight); color: var(--fw-fg); text-decoration: none; border-block-start: var(--fw-line-subtle); margin-block-start: calc(-1 * var(--fw-border-width)); overflow-wrap: anywhere"),
-			// With large letters the summary goes below the title.
-			css.Container(slimList, css.Decls("display: grid; grid-template-columns: minmax(0, 1fr) auto; row-gap: 0")),
+			// With large letters the summary goes below the title, and the words use the edges.
+			css.Container(slimList, css.Decls("display: grid; grid-template-columns: minmax(0, 1fr) auto; row-gap: 0; column-gap: var(--fw-space-2xs); padding-inline: var(--fw-space-sm)")),
 			css.Media(ds.AtMD, css.Decls("min-height: 0; padding: var(--fw-space-xs) var(--fw-space-sm); color: var(--fw-fg-soft); border-block-start: none; margin-block-start: 0; border-inline-start: var(--fw-border-width-accent) solid transparent")),
+			css.Media(forced, css.Decls("border-inline-start-color: Canvas")),
 			css.Media("(hover: hover)", css.Hover(css.Decls("background: var(--fw-subtle-hover); color: var(--fw-fg)"))),
-			css.AttrSel(`[aria-current="page"]`, css.Decls("color: var(--fw-fg); font-weight: var(--fw-weight-semibold); border-inline-start-color: var(--fw-bar-accent); background: var(--fw-surface)")),
+			css.AttrSel(`[aria-current="page"]`, css.Decls("color: var(--fw-fg); font-weight: var(--fw-weight-semibold); border-inline-start-color: var(--fw-bar-accent); background: var(--fw-surface)"), css.Media(forced, css.Decls("border-inline-start-color: Highlight"))),
 			ds.FocusRing, css.Media(ds.BelowMD, css.FocusVisible(css.Decls("outline-offset: calc(-1 * var(--fw-space-2xs))"))), ds.Touch())
 	}}
 	entryTextStyle    = ds.Lazy{Build: func() css.Sheet { return css.Style(css.Decls("flex: 1 1 auto; min-width: 0; grid-column: 1")) }}

@@ -48,7 +48,7 @@ func nestedView(ctx context.Context, _ *router.Context) h.Node {
 		design.Rows(ctx, design.RowsOpts{Title: kit.Lit("Categories"), Label: kit.Lit("Categories"), Rows: categories,
 			OnFold: func(id string, want bool) { folded.Set(without(folded.Peek(), id, want)) }}),
 		design.Rows(ctx, design.RowsOpts{Title: kit.Lit("Rules"), Label: kit.Lit("Rules"), Rows: rules}),
-		widgets.Panel(ctx, widgets.PanelOpts{Common: kit.Common{AriaLabel: kit.Lit("A card")}, Body: func(ctx context.Context) h.Node {
+		design.Panel(ctx, widgets.PanelOpts{Common: kit.Common{AriaLabel: kit.Lit("A card")}, Body: func(ctx context.Context) h.Node {
 			return design.RowBody(ctx, accountRows()[1])
 		}}),
 	)

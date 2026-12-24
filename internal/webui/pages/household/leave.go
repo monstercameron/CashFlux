@@ -38,7 +38,6 @@ func (p *page) leaving(_ context.Context, now rx.Getter[record]) h.Node {
 			return p.leavingForm(ctx, *now(rx.Untracked()).leaving)
 		}
 		return design.Record(ctx, design.RecordOpts{
-			Close: p.close,
 			Answer: func(t *rx.Track) []design.Sentence {
 				return []design.Sentence{design.Say(why, design.Word("name", now(t).leaving.Name))}
 			},
@@ -61,7 +60,7 @@ func (p *page) leavingForm(ctx context.Context, l household.Leaving) h.Node {
 		})
 	}}
 	if l.Nothing {
-		return design.Record(ctx, design.RecordOpts{Close: p.close, Actions: []widgets.Action{remove},
+		return design.Record(ctx, design.RecordOpts{Actions: []widgets.Action{remove},
 			Answer: rx.Const([]design.Sentence{design.Say("web.household.leave.nothing", design.Word("name", l.Name))})})
 	}
 	heirs := []kit.Option{{Label: kit.Msg("web.household.leave.shared")}}
@@ -69,7 +68,7 @@ func (p *page) leavingForm(ctx context.Context, l household.Leaving) h.Node {
 		heirs = append(heirs, kit.Option{Value: other.ID, Label: kit.Lit(other.Name)})
 	}
 	return design.Record(ctx, design.RecordOpts{
-		Close: p.close, Answer: rx.Const([]design.Sentence{design.Say("web.household.leave.has", design.Word("name", l.Name))}),
+		Answer: rx.Const([]design.Sentence{design.Say("web.household.leave.has", design.Word("name", l.Name))}),
 		Sections: []design.Section{
 			{Title: kit.Msg("web.household.leave.what"), Body: func(ctx context.Context) h.Node { return pairs(ctx, belongings(ctx, l)) }},
 			{Title: kit.Msg("web.household.leave.who"), Body: func(ctx context.Context) h.Node {
@@ -78,7 +77,7 @@ func (p *page) leavingForm(ctx context.Context, l household.Leaving) h.Node {
 						return kit.RadioGroup(ctx, kit.RadioGroupOpts{Common: kit.Common{AriaLabel: kit.Msg("web.household.leave.who")}, Value: heir, Options: heirs})
 					},
 					func(ctx context.Context) h.Node {
-						return kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: remove.ID, Disabled: p.do.IsBusy}, Label: remove.Label, OnClick: remove.OnClick})
+						return design.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: remove.ID, Disabled: p.do.IsBusy}, Label: remove.Label, OnClick: remove.OnClick})
 					},
 				}})
 			}},

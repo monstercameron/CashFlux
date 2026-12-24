@@ -44,7 +44,7 @@ func (p *home) taskRows(ctx context.Context, s sheet) []design.Row {
 	for i, task := range s.Tiles.Tasks.Rows {
 		rows[i] = design.Row{ID: task.ID, Title: task.Title, Href: s.address(readTodo, task.ID)}
 		if !task.Due.IsZero() {
-			day := design.Fact{Text: design.Day(ctx, task.Due, s.Today)}
+			day := design.Fact{Text: design.DayAlone(ctx, task.Due, s.Today)}
 			if task.Late {
 				day = wasDue(ctx, s, task.Due)
 			}

@@ -12,6 +12,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/aispend"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread/aibudget"
+	"github.com/monstercameron/CashFlux/internal/kernelread/aidesk"
 )
 
 const cent = aicost.PerCent
@@ -103,10 +104,10 @@ func TestWhatAnAnswerCostIsBooked(t *testing.T) {
 		"not counted":                  {true, 0, 0, nil, photo, 5 * cent, 1},
 		"counted, and of no use":       {true, 1200, 2 * cent, nil, "I cannot read this.", 2 * cent, 1},
 		"broke off":                    {true, 0, 0, broken, "", 5 * cent, 1},
-		"the service was not reached":  {false, 0, 0, ErrOffline, "", 0, 0},
-		"the key was not accepted":     {false, 0, 0, ErrKey, "", 0, 0},
-		"trouble before any work":      {false, 0, 0, ErrBusy, "", 0, 0},
-		"trouble after it had started": {true, 0, 0, ErrBusy, "", 5 * cent, 1},
+		"the service was not reached":  {false, 0, 0, aidesk.ErrOffline, "", 0, 0},
+		"the key was not accepted":     {false, 0, 0, aidesk.ErrKey, "", 0, 0},
+		"trouble before any work":      {false, 0, 0, aidesk.ErrBusy, "", 0, 0},
+		"trouble after it had started": {true, 0, 0, aidesk.ErrBusy, "", 5 * cent, 1},
 	} {
 		h, s := limited(t, 0.10, 5*cent, true)
 		s.reached, s.tokens, s.cost, s.err, s.answer = c.reached, c.tokens, c.cost, c.err, c.answer

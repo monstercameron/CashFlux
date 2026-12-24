@@ -69,7 +69,7 @@ const (
 func press(s *webuitest.Screen, where, name string) {
 	find := func() *testkit.TestEl {
 		for _, button := range s.QueryAll(where) {
-			if strings.Trim(button.Text(), "▾› ") == name {
+			if strings.Trim(button.Text(), "▾› \u00a0") == name {
 				return button
 			}
 		}
@@ -243,7 +243,7 @@ func TestOnAPhone(t *testing.T) {
 	if text := s.Text(); strings.Index(text, "What the money is in") > strings.Index(text, "What you hold$") {
 		t.Error("what the money is in comes after the list")
 	}
-	press(s, inPage, "More")
+	s.User.Click(s.QueryAll("header button[aria-haspopup=menu]")[0])
 	press(s, `[role="menuitem"]`, "Choose what to show")
 	s.Press("menuitemradio", "Brokerage")
 	sees(t, s, "Brokerage: worth $")
@@ -454,7 +454,7 @@ func TestTargets(t *testing.T) {
 	sees(t, s, "You want 60%", "points less than you want, about $", "points more than you want, about $")
 
 	s.WaitFor("the drawer to close", closed(s))
-	press(s, inPage, "More")
+	s.User.Click(s.QueryAll("header button[aria-haspopup=menu]")[0])
 	s.Press("menuitem", "Targets")
 	s.Press("button", "Remove targets")
 	s.WaitFor("no targets", func() bool { return !strings.Contains(s.Text(), "than you want") })

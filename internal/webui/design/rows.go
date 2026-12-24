@@ -28,6 +28,8 @@ type Row struct {
 	Href  string
 	// Tick is a checkbox at the left, for things that get done.
 	Tick *Tick
+	// Sign is the glyph of a category, by its name, right before the title. See CategorySign.
+	Sign string
 	// Picture stands before the title. For titles that line up give one to every row of the list, those
 	// without a file only its Icon. A tick, an arrow or the box for selecting takes its place.
 	Picture *RowPicture
@@ -76,7 +78,13 @@ type Row struct {
 // Fact is a short fact about a record, such as "Every month".
 type Fact struct {
 	Text string
+	// Sign is the glyph of a category before Text, by its name. See CategorySign.
+	Sign string
 	Tone Tone
+	// Href makes the fact a link in a RecordTable, to change it there and then, and Label is what a screen
+	// reader calls it, beginning with Text. The Tab key passes it by, so the menu of the row has to lead
+	// to the same place.
+	Href, Label string
 }
 
 // Tick is a checkbox for a record that gets done. Label says what a press does, such as "Mark Pay
@@ -143,7 +151,7 @@ func Rows(ctx context.Context, o RowsOpts) h.Node {
 	if !o.Title.Zero() {
 		common.Attrs = []h.Item{h.Aria("labelledby", id+"-title")}
 	}
-	return widgets.Panel(ctx, widgets.PanelOpts{
+	return Panel(ctx, widgets.PanelOpts{
 		Common: common, Padding: widgets.PaddingNone,
 		Body: func(ctx context.Context) h.Node { return list(ctx, o, id) },
 	})
@@ -153,7 +161,7 @@ func list(ctx context.Context, o RowsOpts, id string) h.Node {
 	plain := h.Data("plain", strconv.FormatBool(o.Plain))
 	o.focus = newFocusKeeper(ctx, o.Selection, o.Keys)
 	limit := newRowLimit(o)
-	grid := []h.Item{gridStyle.Sheet(), h.Data("abreast", strconv.FormatBool(o.Abreast)), h.Ref(limit.list)}
+	grid := []h.Item{gridStyle.Sheet(), h.Data("abreast", strconv.FormatBool(o.Abreast)), h.Data("titled", strconv.FormatBool(!o.Title.Zero() && !o.Plain)), h.Ref(limit.list)}
 	if !o.Title.Zero() {
 		grid = append(grid, h.Div(listHeadStyle.Sheet(), plain, listHead(ctx, o, id+"-title", plain)))
 	}

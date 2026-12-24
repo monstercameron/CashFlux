@@ -228,7 +228,7 @@ func (d *Device) SignOut(ctx context.Context) error {
 			ai = *typed
 		}
 		clean := ai.withoutKey()
-		return before != "" || unreadable || d.typed != nil || !now.Since.IsZero() || !reflect.DeepEqual(now.AI, clean), nil
+		return before != "" || unreadable || d.typed != nil || d.typedJev != nil || !now.Since.IsZero() || !reflect.DeepEqual(now.AI, clean), nil
 	})
 	if err != nil {
 		return err
@@ -257,7 +257,7 @@ func (d *Device) SignOut(ctx context.Context) error {
 			return err
 		}
 		clean := ai.withoutKey()
-		if before == "" && !unreadable && d.typed == nil && now.Since.IsZero() && reflect.DeepEqual(now.AI, clean) {
+		if before == "" && !unreadable && d.typed == nil && d.typedJev == nil && now.Since.IsZero() && reflect.DeepEqual(now.AI, clean) {
 			return nil
 		}
 		now.AI = clean
@@ -270,6 +270,7 @@ func (d *Device) SignOut(ctx context.Context) error {
 			return err
 		}
 		d.typed, d.typedSince = nil, time.Time{}
+		d.typedJev, d.typedJevSince = nil, time.Time{}
 		return nil
 	})
 }

@@ -10,6 +10,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
+	"github.com/monstercameron/GoWebFrameWidgets/ds"
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
@@ -36,7 +37,7 @@ func (p *page) share(_ context.Context, now rx.Getter[sheet], dock design.DockOp
 			},
 			func(ctx context.Context) h.Node { return design.DockPart(ctx, dock) },
 			func(context.Context) h.Node {
-				return h.P(h.Text(func(t *rx.Track) string {
+				return h.P(ds.Muted, h.Text(func(t *rx.Track) string {
 					if key := follows(now(t).Plan); key != "" {
 						return i18n.T(ctx, key)
 					}

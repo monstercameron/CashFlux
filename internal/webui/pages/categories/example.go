@@ -15,6 +15,15 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
+// exampleGlyphs is the fixed list of glyph names for the preview example.
+var exampleGlyphs = []string{
+	"groceries", "eating-out", "coffee", "home", "rent", "power", "water", "phone", "internet",
+	"car", "fuel", "transit", "travel", "health", "medicine", "fitness", "clothes", "children",
+	"pets", "gifts", "education", "books", "music", "films", "games", "garden", "tools", "cleaning",
+	"shopping", "insurance", "taxes", "bank", "debt", "savings", "investments", "salary", "bonus",
+	"refund", "work", "donation", "beauty", "subscriptions", "party", "other-income", "other",
+}
+
 // Example answers with made-up records, so that the page can be built and looked at before the
 // kernel has the area. Only the preview shows it, and it goes away with the first real answer.
 func Example() categories.API {
@@ -24,25 +33,25 @@ func Example() categories.API {
 	}
 	rules := categories.Use{Kind: categories.UsedByRules, Count: 3}
 	return &example{items: []item{
-		{id: "food", name: "Food", own: 12000, count: 4, last: now, uses: []categories.Use{use(categories.UsedByBudget, "Food"), rules}},
-		{id: "eating", name: "Eating out", in: "food", own: 231000, count: 61, last: now, uses: []categories.Use{use(categories.UsedByBudget, "Eating out"), rules}},
+		{id: "food", name: "Food", icon: "groceries", own: 12000, count: 4, last: now, uses: []categories.Use{use(categories.UsedByBudget, "Food"), rules}},
+		{id: "eating", name: "Eating out", icon: "eating-out", in: "food", own: 231000, count: 61, last: now, uses: []categories.Use{use(categories.UsedByBudget, "Eating out"), rules}},
 		{id: "groceries", name: "Groceries", in: "food", own: 571000, count: 149, last: now, uses: []categories.Use{{Kind: categories.UsedByEssentials, Count: 1}}},
-		{id: "around", name: "Getting around"},
+		{id: "around", name: "Getting around", icon: "car"},
 		{id: "gas", name: "Gas", in: "around", own: 50000, count: 12, last: now},
 		{id: "gas2", name: "Gas", in: "around", own: 33000, count: 7, last: now},
 		{id: "repairs", name: "Repairs", in: "around", own: 148000, count: 2, last: now},
 		{id: "gifts", name: "Gifts", count: 3, last: before},
-		{id: "home", name: "Home"},
+		{id: "home", name: "Home", icon: "home"},
 		{id: "rent", name: "Rent", in: "home", own: 2280000, count: 12, last: now, uses: []categories.Use{use(categories.UsedByBill, "Rent for the flat")}},
-		{id: "utilities", name: "Utilities", in: "home", own: 363800, count: 24, last: now, uses: []categories.Use{use(categories.UsedByGoal, "Lower bills"), use(categories.UsedByFavorite, "Power company"), use(categories.UsedByFilter, "Bills this year")}},
+		{id: "utilities", name: "Utilities", icon: "power", in: "home", own: 363800, count: 24, last: now, uses: []categories.Use{use(categories.UsedByGoal, "Lower bills"), use(categories.UsedByFavorite, "Power company"), use(categories.UsedByFilter, "Bills this year")}},
 		{id: "pets", name: "Pets"},
-		{id: "returns", name: "Returns and deposits", own: 4000, back: true, count: 2, last: now},
-		{id: "school", name: "School trips, music lessons and everything the children need for them", own: 128405, count: 19, last: now, missing: []string{"CHF"}},
-		{id: "swiss", name: "Skiing in Switzerland", count: 6, last: now, missing: []string{"CHF"}},
-		{id: "work", name: "Work"},
+		{id: "returns", name: "Returns and deposits", icon: "refund", own: 4000, back: true, count: 2, last: now},
+		{id: "school", name: "School trips, music lessons and everything the children need for them", icon: "children", own: 128405, count: 19, last: now, missing: []string{"CHF"}},
+		{id: "swiss", name: "Skiing in Switzerland", icon: "travel", count: 6, last: now, missing: []string{"CHF"}},
+		{id: "work", name: "Work", icon: "work"},
 		{id: "office", name: "Office", in: "work", own: 45000, count: 9, last: now, deductible: true, line: "18"},
 		{id: "travel", name: "Travel", in: "work", own: 75000, count: 3, last: now, deductible: true, line: "24a"},
-		{id: "salary", name: "Salary", kind: categories.Income, own: 4800000, count: 12, last: now, uses: []categories.Use{{Kind: categories.UsedByIncome, Count: 1}}},
+		{id: "salary", name: "Salary", icon: "salary", kind: categories.Income, own: 4800000, count: 12, last: now, uses: []categories.Use{{Kind: categories.UsedByIncome, Count: 1}}},
 		{id: "house", name: "Sale of the house", kind: categories.Income, own: 123456789, count: 1, last: now},
 		{id: "other", name: "Other income", kind: categories.Income},
 		{id: "interest", name: "Interest", kind: categories.Income, in: "other", own: 360000, count: 12, last: now},
@@ -58,15 +67,15 @@ type example struct {
 }
 
 type item struct {
-	id, name, in, line string
-	kind               categories.Kind // Spending when it is empty
-	own                int64
-	count              int
-	last               time.Time
-	back, deductible   bool
-	missing            []string
-	uses               []categories.Use
-	stamp              kernel.Stamp
+	id, name, in, line, icon string
+	kind                     categories.Kind // Spending when it is empty
+	own                      int64
+	count                    int
+	last                     time.Time
+	back, deductible         bool
+	missing                  []string
+	uses                     []categories.Use
+	stamp                    kernel.Stamp
 }
 
 func (i item) side() categories.Kind {
@@ -100,7 +109,8 @@ func (e *example) find(id string) int {
 }
 
 func (e *example) category(i item, search string) categories.Category {
-	out := categories.Category{ID: i.id, Name: i.name, Stamp: i.stamp, Kind: i.side(), Count: i.count, LastUsed: i.last, Used: i.used(), Deductible: i.deductible}
+	icon := exampleIcon(i)
+	out := categories.Category{ID: i.id, Name: i.name, Stamp: i.stamp, Kind: i.side(), Count: i.count, LastUsed: i.last, Used: i.used(), Deductible: i.deductible, Icon: icon, IconChosen: i.icon != ""}
 	out.Twin = slices.ContainsFunc(e.items, func(o item) bool { return o.id != i.id && o.name == i.name && o.in == i.in })
 	sum, missing := i.own, slices.Clone(i.missing)
 	for _, child := range e.items {
@@ -144,7 +154,7 @@ func (e *example) matches(i item, search string) bool {
 func (e *example) Page(_ context.Context, view categories.View) (categories.Page, error) {
 	defer e.lock()()
 	out := categories.Page{
-		Since: exampleSince, Today: exampleToday, CanEdit: true, Count: len(e.items), Missing: []string{"CHF"},
+		Since: exampleSince, Today: exampleToday, CanEdit: true, CanAsk: true, Count: len(e.items), Missing: []string{"CHF"},
 		Standing: categories.Standing{Case: categories.SomeWithout, Without: 18, Categories: len(e.items)},
 		Spending: categories.Side{Total: dollars(3964405, "CHF")}, Income: categories.Side{Total: dollars(128619289)},
 	}
@@ -214,7 +224,7 @@ func (e *example) Category(_ context.Context, id string) (categories.Details, er
 
 func (e *example) Form(_ context.Context, id, partOfID string) (categories.Form, error) {
 	defer e.lock()()
-	out := categories.Form{CanEdit: true, TaxLines: exampleLines, Draft: categories.Draft{Kind: categories.Spending}}
+	out := categories.Form{CanEdit: true, CanAsk: true, Glyphs: slices.Clone(exampleGlyphs), TaxLines: exampleLines, Draft: categories.Draft{Kind: categories.Spending}}
 	if part := e.find(partOfID); id == "" && part >= 0 {
 		out.Draft.PartOfID, out.Draft.Kind = partOfID, e.items[part].side()
 	}
@@ -226,7 +236,7 @@ func (e *example) Form(_ context.Context, id, partOfID string) (categories.Form,
 		return out, kernel.ErrNotFound
 	}
 	i := e.items[at]
-	out.Draft = categories.Draft{ID: id, Stamp: i.stamp, Name: i.name, Kind: i.side(), PartOfID: i.in, Deductible: i.deductible, TaxLine: i.line}
+	out.Draft = categories.Draft{ID: id, Stamp: i.stamp, Name: i.name, Kind: i.side(), PartOfID: i.in, Deductible: i.deductible, TaxLine: i.line, Icon: i.icon}
 	return out, nil
 }
 
@@ -270,13 +280,83 @@ func (e *example) put(i item, d categories.Draft) error {
 	if strings.TrimSpace(d.Name) == "" {
 		return refused("name", categories.ProblemName)
 	}
-	i.name, i.kind, i.in, i.deductible, i.line = strings.TrimSpace(d.Name), d.Kind, d.PartOfID, d.Deductible, d.TaxLine
+	i.name, i.kind, i.in, i.deductible, i.line, i.icon = strings.TrimSpace(d.Name), d.Kind, d.PartOfID, d.Deductible, d.TaxLine, d.Icon
 	if at := e.find(i.id); at >= 0 {
 		e.items[at] = i
 	} else {
 		e.items = append(e.items, i)
 	}
 	return nil
+}
+
+func (e *example) SetIcons(_ context.Context, choices []categories.IconChoice) (kernel.Receipt, error) {
+	defer e.lock()()
+	for _, ch := range choices {
+		if ch.Icon != "" && !slices.Contains(exampleGlyphs, ch.Icon) {
+			return kernel.Receipt{}, refused("icon", categories.ProblemIcon)
+		}
+		if at := e.find(ch.ID); at >= 0 {
+			e.items[at].icon = ch.Icon
+		}
+	}
+	return kernel.Receipt{}, nil
+}
+
+func (e *example) OfferIcons(_ context.Context, ids []string) (categories.Offer, error) {
+	defer e.lock()()
+	var names []string
+	for _, i := range e.items {
+		if i.icon != "" || len(ids) > 0 && !slices.Contains(ids, i.id) {
+			continue
+		}
+		names = append(names, i.name)
+	}
+	cost := money.New(1, "USD")
+	return categories.Offer{Agreed: "example", Service: "OpenAI", Through: categories.OwnKey, Cost: &cost, Lines: len(names), Names: names}, nil
+}
+
+func (e *example) ProposeIcons(_ context.Context, ids []string, _ categories.Agreed) ([]categories.IconProposal, error) {
+	defer e.lock()()
+	var out []categories.IconProposal
+	for _, i := range e.items {
+		if i.icon != "" || len(ids) > 0 && !slices.Contains(ids, i.id) {
+			continue
+		}
+		out = append(out, categories.IconProposal{ID: i.id, Stamp: i.stamp, Name: i.name, OldIcon: exampleIcon(i), NewIcon: exampleSuggestion(i)})
+	}
+	return out, nil
+}
+
+func exampleIcon(i item) string {
+	if i.icon != "" {
+		return i.icon
+	}
+	if i.side() == categories.Income {
+		return "other-income"
+	}
+	return "other"
+}
+
+func exampleSuggestion(i item) string {
+	switch strings.ToLower(i.name) {
+	case "food", "groceries":
+		return "groceries"
+	case "eating out":
+		return "eating-out"
+	case "gas":
+		return "fuel"
+	case "rent":
+		return "rent"
+	case "pets":
+		return "pets"
+	case "gifts":
+		return "gifts"
+	case "salary":
+		return "salary"
+	case "travel":
+		return "travel"
+	}
+	return exampleIcon(i)
 }
 
 func (e *example) Merge(_ context.Context, m categories.Merge) (categories.Merged, error) {

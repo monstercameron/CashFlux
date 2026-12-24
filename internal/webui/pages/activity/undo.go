@@ -22,7 +22,7 @@ import (
 // somebody else's, so nothing happens before the person has seen this.
 func (p *history) undo(ctx context.Context, plan rx.Getter[activity.Plan]) h.Node {
 	return h.Key(func(t *rx.Track) bool { return plan(t).Blocked != activity.NotBlocked }, func(ctx context.Context, blocked bool) h.Node {
-		o := design.RecordOpts{Answer: func(t *rx.Track) []design.Sentence { return p.outcome(ctx, t, plan(t)) }, Close: p.close}
+		o := design.RecordOpts{Answer: func(t *rx.Track) []design.Sentence { return p.outcome(ctx, t, plan(t)) }}
 		if blocked {
 			return design.Record(ctx, o)
 		}

@@ -36,7 +36,7 @@ func (p *planner) basis(ctx context.Context, sections func(context.Context) []de
 }
 
 func basisRecord(ctx context.Context, sections []design.Section, close func()) h.Node {
-	return design.Record(ctx, design.RecordOpts{Sections: sections, Close: close})
+	return design.Record(ctx, design.RecordOpts{Sections: sections})
 }
 
 // told is a section with one paragraph, there while it has words.

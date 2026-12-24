@@ -86,7 +86,7 @@ func (g *guide) goTo(address string) {
 // on a phone, both together tear long words apart.
 func accordion(ctx context.Context, o widgets.AccordionOpts) h.Node {
 	o.Flush, o.Multiple, o.Marker, o.Motion.Preset = true, true, widgets.MarkerChevron, kit.MotionNone
-	return widgets.Panel(ctx, widgets.PanelOpts{Padding: widgets.PaddingNone, Body: func(ctx context.Context) h.Node {
+	return design.Panel(ctx, widgets.PanelOpts{Padding: widgets.PaddingNone, Body: func(ctx context.Context) h.Node {
 		return widgets.Accordion(ctx, o)
 	}})
 }

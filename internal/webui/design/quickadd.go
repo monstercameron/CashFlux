@@ -46,10 +46,6 @@ var quickAddLineStyle = ds.Lazy{Build: func() css.Sheet {
 	return css.Style(css.Decls("display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: var(--fw-space-sm)"))
 }}
 
-// The widget draws an empty label above the field, and a gap below that. The button moves down by the
-// gap, until monstercameron/GoWebFrameWidgets#289 is repaired.
-var quickAddButton = ds.Lazy{Build: func() css.Sheet { return css.Style(css.Decls("margin-block-start: var(--fw-space-2xs)")) }}
-
 type quickAdd struct {
 	QuickAddOpts
 	runtime *Runtime
@@ -77,7 +73,7 @@ func QuickAdd(ctx context.Context, o QuickAddOpts) h.Node {
 				Value: q.line, Autocomplete: "off", OnInput: func(string) { q.wrong.Set("") },
 				Invalid: func(t *rx.Track) bool { return q.wrong.Get(t) != "" }, Error: kit.Fn(q.wrong.Get),
 			}),
-			kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{Attrs: []h.Item{quickAddButton.Sheet()}}, Label: kit.Msg("web.add"), Type: kit.TypeSubmit, Busy: q.busy.Get}),
+			Button(ctx, kit.ButtonOpts{Label: kit.Msg("web.add"), Type: kit.TypeSubmit, Busy: q.busy.Get}),
 		),
 		h.If(func(t *rx.Track) bool { return q.text(t) != "" && (o.Reads != nil || o.Details != nil) }, q.reading),
 	)
@@ -111,7 +107,7 @@ func (q *quickAdd) reading(ctx context.Context) h.Node {
 }
 
 func quiet(ctx context.Context, label string, press func()) h.Node {
-	return kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{Size: kit.SizeSm}, Label: kit.Msg(label), Variant: kit.Ghost, OnClick: press})
+	return Button(ctx, kit.ButtonOpts{Common: kit.Common{Size: kit.SizeSm}, Label: kit.Msg(label), Variant: kit.Ghost, OnClick: press})
 }
 
 // add saves the line. What is typed while it saves stays in the field as the start of the next.

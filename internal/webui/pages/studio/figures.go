@@ -147,7 +147,7 @@ func (p *page) figure(ctx context.Context, name string) h.Node {
 
 func (p *page) figureRecord(ctx context.Context, now rx.Getter[opened]) h.Node {
 	first := now(rx.Untracked())
-	shown := design.RecordOpts{Close: p.close, Answer: func(t *rx.Track) []design.Sentence { return figureAnswer(ctx, now(t).FigureRow) }}
+	shown := design.RecordOpts{Answer: func(t *rx.Track) []design.Sentence { return figureAnswer(ctx, now(t).FigureRow) }}
 	if first.CanEdit {
 		shown.Main = &widgets.Action{ID: "tile", Label: kit.Msg("web.studio.figure.tile"), Href: address{edit: design.OpenNew, figure: first.Name}.href()}
 		if first.Own {

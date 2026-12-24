@@ -5,6 +5,9 @@
 // losing its place. Run it from the module root, where fw.json says how:
 //
 //	fw dev
+//
+// With CASHFLUX_DEV_OPENAI_KEY or CASHFLUX_DEV_JEV_KEY in its environment, the page opens with that AI
+// service switched on. The key stays in this server.
 package main
 
 import (
@@ -15,12 +18,18 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
+
+	"github.com/monstercameron/CashFlux/internal/airelay"
 )
 
 // builds is where fw dev puts what it builds.
 var builds = filepath.Join(".fw", "dev")
 
-// shell is the page of cmd/cashflux-web/index.html with the loader of the framework in place of its own.
+// app is the page of the released app. What it shows while the program starts is shown here, too.
+var app = filepath.Join("cmd", "cashflux-web", "index.html")
+
+// shell is that page with the loader of the framework in place of its own.
 // Drawers, dialogs and messages are drawn in modal-root, which has to be there before the app starts.
 const shell = `<!doctype html>
 <html lang="en">
@@ -31,12 +40,15 @@ const shell = `<!doctype html>
     <base href="/" />
     <meta name="fw-build" content="%s" />
     <meta name="fw-wasm" content="/_fw/assets/%s" />
+    <meta name="cashflux-dev-ai" content="%s" data-key="%s" />
     <script src="/_fw/assets/%s" defer></script>
     <script src="/_fw/assets/%s" defer></script>
+    %s
   </head>
   <body>
     <div id="app"></div>
     <div id="modal-root"></div>
+    %s
   </body>
 </html>
 `
@@ -56,6 +68,7 @@ type manifest struct {
 
 func main() {
 	http.HandleFunc("/", page)
+	http.Handle(airelay.Path, withKeys(known(), airelay.New(nil)))
 	if err := http.ListenAndServe(os.Getenv("ADDR"), nil); err != nil {
 		slog.Error("the development page cannot be served", "err", err)
 		os.Exit(1)
@@ -72,9 +85,23 @@ func page(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "the interface is not built yet: "+err.Error(), http.StatusServiceUnavailable)
 		return
 	}
+	released, err := os.ReadFile(app)
+	if err != nil {
+		http.Error(w, "the page of the app cannot be read: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	// The rules of the web host. Without them fw dev sets stricter ones, which refuse the styles.
 	w.Header().Set("Content-Security-Policy", rules)
-	fmt.Fprintf(w, shell, html.EscapeString(m.BuildHash), html.EscapeString(m.Assets.Wasm), html.EscapeString(m.Assets.WasmExec), html.EscapeString(m.Assets.Loader))
+	fmt.Fprintf(w, shell, html.EscapeString(m.BuildHash), html.EscapeString(m.Assets.Wasm), connected(known()), standIn, html.EscapeString(m.Assets.WasmExec), html.EscapeString(m.Assets.Loader),
+		part(string(released), "opening styles"), part(string(released), "opening picture"))
+}
+
+// part is what stands between two comments of the page that name it.
+func part(page, name string) string {
+	_, rest, _ := strings.Cut(page, "<!-- "+name)
+	_, rest, _ = strings.Cut(rest, "-->")
+	inside, _, _ := strings.Cut(rest, "<!-- /"+name+" -->")
+	return inside
 }

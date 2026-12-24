@@ -154,7 +154,7 @@ func colourField(ctx context.Context, b widgets.FieldBinding, mode, name string,
 			}))
 		}),
 		h.If(is(func(c settings.Contrast) bool { return c.Better != "" }), func(ctx context.Context) h.Node {
-			return h.Div(kit.Button(ctx, kit.ButtonOpts{
+			return h.Div(design.Button(ctx, kit.ButtonOpts{
 				Common: kit.Common{ID: b.ID + "-better"}, Label: kit.Msg("web.settings.colours.better." + name), Variant: kit.Outline,
 				OnClick: func() {
 					if now, ok := contrast(rx.Untracked()); ok && now.Better != "" {

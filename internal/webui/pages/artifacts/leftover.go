@@ -53,7 +53,7 @@ func (f *files) leftovers(ctx context.Context) h.Node {
 						return rows
 					}}),
 					h.If(func(t *rx.Track) bool { return len(all(t)) > 1 }, func(ctx context.Context) h.Node {
-						return h.Div(kit.Button(ctx, kit.ButtonOpts{Label: kit.Msg("web.artifacts.leftover.all"), Variant: kit.Outline,
+						return h.Div(design.Button(ctx, kit.ButtonOpts{Label: kit.Msg("web.artifacts.leftover.all"), Variant: kit.Outline,
 							OnClick: func() { remove(all(rx.Untracked())...)() }}))
 					}))
 			},

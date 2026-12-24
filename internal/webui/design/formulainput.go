@@ -32,7 +32,8 @@ type FormulaCheck struct {
 // that nobody has to know their names. Once typing rests, check says what the formula comes to or
 // what is wrong with it.
 //
-// Stands in for widgets.ExpressionEditor until monstercameron/GoWebFrameWidgets#220.
+// The ExpressionEditor of Widgets does not show which letters a problem is about:
+// monstercameron/GoWebFrameWidgets#318.
 func FormulaInput[T any](model *validate.TypedForm[T], field widgets.Field, get func(T) string, set func(*T, string), figures func(context.Context) ([]widgets.ExpressionIdentifier, error), check func(context.Context, T) (FormulaCheck, error)) widgets.FormField[T] {
 	field.Render = func(ctx context.Context, b widgets.FieldBinding) h.Node {
 		if isReading(ctx) {

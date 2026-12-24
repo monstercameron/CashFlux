@@ -40,10 +40,10 @@ func (r *report) copy(ctx context.Context, page rx.Getter[reports.Page], c repor
 	fact := func(key, value string) widgets.Description {
 		return widgets.Description{Term: kit.Msg(key), Value: kit.Lit(value)}
 	}
-	return widgets.Panel(ctx, widgets.PanelOpts{Title: kit.Lit(c.Name), HeadingLevel: 3, Body: func(ctx context.Context) h.Node {
+	return design.Panel(ctx, widgets.PanelOpts{Title: kit.Lit(c.Name), HeadingLevel: 3, Body: func(ctx context.Context) h.Node {
 		parts := []h.Item{
 			widgets.Descriptions(ctx, widgets.DescriptionsOpts{Inline: true, Items: []widgets.Description{
-				fact("web.reports.copies.kept", design.Day(ctx, c.Kept, p.Today)), fact("web.reports.camein", design.AmountText(c.In)),
+				fact("web.reports.copies.kept", design.DayAlone(ctx, c.Kept, p.Today)), fact("web.reports.camein", design.AmountText(c.In)),
 				fact("web.reports.wentout", design.AmountText(c.Out)), fact("web.reports.kept", design.AmountText(c.Left)),
 			}}),
 		}
@@ -55,7 +55,7 @@ func (r *report) copy(ctx context.Context, page rx.Getter[reports.Page], c repor
 		list(kit.Msg("web.reports.parts.categories"), c.Categories)
 		list(kit.Msg("web.reports.parts.shops"), c.Shops)
 		if p.CanEdit {
-			parts = append(parts, h.Div(kit.Button(ctx, kit.ButtonOpts{
+			parts = append(parts, h.Div(design.Button(ctx, kit.ButtonOpts{
 				Common: kit.Common{Size: kit.SizeSm, Disabled: r.change.IsBusy}, Label: kit.Msg("web.reports.copies.delete"), Variant: kit.Outline,
 				OnClick: func() {
 					r.change.Run(design.RunOpts{Done: kit.Msg("web.reports.copies.deleted"), Do: func(ctx context.Context) (kernel.Receipt, error) { return r.area.RemoveCopy(ctx, c.ID) }})

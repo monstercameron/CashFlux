@@ -103,7 +103,6 @@ func shapeOf(now debt.Detail) shape {
 func (d *debts) record(ctx context.Context, do *design.Command, now rx.Getter[debt.Detail], close func()) h.Node {
 	is := now(rx.Untracked())
 	o := design.RecordOpts{
-		Close:  close,
 		Answer: func(t *rx.Track) []design.Sentence { return about(ctx, now(t)) },
 		Attention: func(t *rx.Track) []design.Attention {
 			var out []design.Attention

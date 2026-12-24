@@ -43,7 +43,7 @@ func (l *list) finished(ctx context.Context, id string, close func(), draw func(
 func (l *list) details(ctx context.Context, id string, close func()) h.Node {
 	return l.finished(ctx, id, close, func(ctx context.Context, d documents.Details) h.Node {
 		return design.Record(ctx, design.RecordOpts{
-			Answer: rx.Const(l.became(ctx, d)), Main: see(d), Actions: actions(d), More: l.rarer(ctx, d), Sections: l.sections(ctx, d), Close: close,
+			Answer: rx.Const(l.became(ctx, d)), Main: see(d), Actions: actions(d), More: l.rarer(ctx, d), Sections: l.sections(ctx, d),
 		})
 	})
 }
@@ -179,7 +179,7 @@ func (l *list) asking(ctx context.Context, id string, close func()) h.Node {
 		if d.Ticked > 0 {
 			says = append(says, design.SayCount("web.documents.back.ticked", d.Ticked))
 		}
-		o := design.RecordOpts{Answer: rx.Const(says), Close: close}
+		o := design.RecordOpts{Answer: rx.Const(says)}
 		counted := func(key string, count int) kit.Text {
 			return kit.Lit(i18n.Plural(ctx, "web.documents.back."+key, float64(count), i18n.Int("count", count)))
 		}

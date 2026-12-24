@@ -18,7 +18,7 @@ import (
 
 // settled is a line that has its answer, with the way to take that back.
 func (r *review) settled(ctx context.Context, now documents.Review, line documents.Line, close func()) h.Node {
-	o := design.RecordOpts{Close: close, Sections: []design.Section{lineRows(now, line), inFile(line)}, Answer: rx.Const([]design.Sentence{design.Say("web.documents.settled." + string(line.State))})}
+	o := design.RecordOpts{Sections: []design.Section{lineRows(now, line), inFile(line)}, Answer: rx.Const([]design.Sentence{design.Say("web.documents.settled." + string(line.State))})}
 	if now.CanEdit {
 		o.Actions = []widgets.Action{{ID: "again", Label: kit.Msg("web.documents.do.ask"), OnClick: func() {
 			r.decide(ctx, documents.Decision{Kind: documents.Again}, close, line.ID)
@@ -29,7 +29,7 @@ func (r *review) settled(ctx context.Context, now documents.Review, line documen
 
 // ask puts the question about a line. Every answer leads to the next question.
 func (r *review) ask(ctx context.Context, now documents.Review, line documents.Line, close func()) h.Node {
-	o := design.RecordOpts{Close: close, Answer: rx.Const([]design.Sentence{question(ctx, now, line)})}
+	o := design.RecordOpts{Answer: rx.Const([]design.Sentence{question(ctx, now, line)})}
 	if line.Problem == "" {
 		o.Sections = append(o.Sections, lineRows(now, line))
 	}
@@ -71,7 +71,7 @@ func (r *review) others(ctx context.Context, now documents.Review, line document
 		for i, other := range line.Others {
 			out[i] = design.Row{
 				ID: other.TransactionID, Title: other.Name, Total: &kernel.Total{Amount: other.Amount}, Signed: true,
-				Facts: plainFacts(design.Day(ctx, other.Day, now.Today), other.Account, other.Category, source(ctx, other)),
+				Facts: plainFacts(design.DayAlone(ctx, other.Day, now.Today), other.Account, other.Category, source(ctx, other)),
 			}
 			if len(line.Others) > 1 && now.CanEdit {
 				out[i].Actions = []widgets.Action{{ID: "this", Label: kit.Msg("web.documents.do.this"), Variant: kit.Secondary, OnClick: func() {

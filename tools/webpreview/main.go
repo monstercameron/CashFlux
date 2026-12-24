@@ -24,6 +24,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"github.com/monstercameron/CashFlux/internal/airelay"
 )
 
 func main() {
@@ -81,6 +83,7 @@ func handler(wasm string) http.Handler {
 	mux.Handle("/fonts/", http.FileServer(http.Dir("web")))
 	mux.HandleFunc("/app.wasm", file(wasm))
 	mux.HandleFunc("/wasm_exec.js", file(filepath.Join(goroot(), "lib", "wasm", "wasm_exec.js")))
+	mux.Handle(airelay.Path, airelay.New(nil))
 	mux.HandleFunc("/", file(filepath.Join("cmd", "cashflux-web", "index.html")))
 	return mux
 }

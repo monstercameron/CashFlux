@@ -29,8 +29,7 @@ const answer = JSON.stringify({
   day: today,
   total: "7.45",
   currency: "USD",
-  balance_at_start: "",
-  balance_at_end: "",
+  accounts: [],
   rows: [
     { day: "", text: "Sourdough loaf", amount: "5.20", category: "", currency: "" },
     { day: "", text: "Espresso", amount: "2.25", category: "", currency: "" },
@@ -102,14 +101,13 @@ const calm = async (page) => {
   await page.waitForTimeout(400);
 };
 
-const own = (page) => page.getByRole("radio", { name: /^A service, with our own key/ });
-const off = (page) => page.getByRole("radio", { name: "Off", exact: true });
+const own = (page) => page.getByRole("switch", { name: "Answer questions and read files" });
 const openAI = async (page) => {
   await go(page, "/settings");
   await page.locator('a[href*="view=ai"]').first().click();
 };
 const switchOn = async (page) => {
-  await page.getByRole("button", { name: "Add key" }).click();
+  await page.getByRole("button", { name: "Add key" }).first().click();
   await page.getByRole("textbox", { name: "Key for the AI service" }).fill(key);
   await page.getByRole("textbox", { name: "Address of another service" }).fill(service);
   await page.getByRole("button", { name: "Save key" }).click();
@@ -146,7 +144,7 @@ await walk("a picture through Imports, then AI off", "/settings?view=ai", async 
   await go(page, "/documents");
   await bringPicture(page, "receipt.png", firstPhoto);
   await page.locator("#send").waitFor();
-  await left(page, "before Send this picture", 1);
+  await left(page, "before Read with Smart+", 1);
   if (dir) await page.screenshot({ path: join(dir, "offer.png"), fullPage: true });
 
   await page.locator("#send").click();
@@ -155,7 +153,7 @@ await walk("a picture through Imports, then AI off", "/settings?view=ai", async 
   await page.getByText("Harbor Bakery").first().waitFor();
   if (dir) await page.screenshot({ path: join(dir, "review.png"), fullPage: true });
 
-  const sent = await left(page, "after Send this picture", 2);
+  const sent = await left(page, "after Read with Smart+", 2);
   const read = sent[1];
   same("the request", `${read.method} ${read.to}`, `POST ${service}/chat/completions`);
   same("the key of the request", read.key, `Bearer ${key}`);
@@ -166,7 +164,7 @@ await walk("a picture through Imports, then AI off", "/settings?view=ai", async 
   }
 
   await openAI(page);
-  await off(page).check();
+  await own(page).uncheck();
   await left(page, "AI is switched off", 2);
 
   await go(page, "/documents");

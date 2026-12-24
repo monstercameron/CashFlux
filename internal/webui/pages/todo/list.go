@@ -104,9 +104,9 @@ func (p *todo) shown(ctx context.Context, now shape, s rx.Getter[sheet]) h.Node 
 
 func (p *todo) empty(ctx context.Context) h.Node {
 	if !p.data.Peek().CanEdit {
-		return widgets.EmptyState(ctx, widgets.EmptyOpts{Title: kit.Msg("web.todo.empty.look"), HeadingLevel: 2})
+		return design.EmptyState(ctx, widgets.EmptyOpts{Title: kit.Msg("web.todo.empty.look"), HeadingLevel: 2})
 	}
-	return widgets.EmptyState(ctx, widgets.EmptyOpts{Title: kit.Msg("web.todo.empty.title"), Text: kit.Msg("web.todo.empty.text"), HeadingLevel: 2, Actions: []widgets.Action{
+	return design.EmptyState(ctx, widgets.EmptyOpts{Title: kit.Msg("web.todo.empty.title"), Text: kit.Msg("web.todo.empty.text"), HeadingLevel: 2, Actions: []widgets.Action{
 		{ID: "checklist", Label: kit.Msg("web.todo.list.title"), Variant: kit.Secondary, OnClick: func() { p.open(panel{openVerb, openChecklists}) }},
 	}})
 }
@@ -121,7 +121,7 @@ func (p *todo) nothing(ctx context.Context, search string) h.Node {
 			ID: "add", Label: kit.Msg("web.todo.none.add", i18n.Str("text", search)), Variant: kit.Ghost, OnClick: func() { p.add(search) },
 		})
 	}
-	return widgets.EmptyState(ctx, o)
+	return design.EmptyState(ctx, o)
 }
 
 // groups are the sections that have something in them, under the words a person uses for them.

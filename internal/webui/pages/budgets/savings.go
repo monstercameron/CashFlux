@@ -27,7 +27,7 @@ func (p *plan) savings(ctx context.Context) h.Node {
 	accounts := design.Field(p.data, func(page budgets.Page) []budgets.SavingsAccount { return page.Savings })
 	none := func(t *rx.Track) bool { return len(accounts(t)) == 0 }
 	return h.IfElse(none, func(ctx context.Context) h.Node {
-		return widgets.EmptyState(ctx, widgets.EmptyOpts{
+		return design.EmptyState(ctx, widgets.EmptyOpts{
 			Compact: true, HeadingLevel: 3, Title: kit.Msg("web.budgets.save.empty"),
 			Actions: []widgets.Action{{ID: "accounts", Label: kit.Msg("web.budgets.save.accounts"), Variant: kit.Secondary, Href: "/accounts"}},
 		})
@@ -56,7 +56,7 @@ func (p *plan) share(context.Context) h.Node {
 			}
 			return design.AmountText(*page.Unassigned)
 		}
-		return kit.Button(ctx, kit.ButtonOpts{
+		return design.Button(ctx, kit.ButtonOpts{
 			Common: kit.Common{ID: "share", Disabled: p.do.IsBusy}, Variant: kit.Secondary, OnClick: func() { p.shareEqually(ctx) },
 			Label: kit.Fn(func(t *rx.Track) string {
 				return i18n.T(ctx, "web.budgets.save.share", i18n.Str("amount", amount(t)))
@@ -155,7 +155,7 @@ func (p *plan) saveMonthly(ctx context.Context, save *design.Command, account bu
 
 // match gives the goal behind an account the same monthly amount.
 func (p *plan) match(ctx context.Context, item rx.Read[budgets.SavingsAccount]) h.Node {
-	return kit.Button(ctx, kit.ButtonOpts{
+	return design.Button(ctx, kit.ButtonOpts{
 		Common: kit.Common{Size: kit.SizeSm, Disabled: p.do.IsBusy}, Variant: kit.Ghost,
 		Label: kit.Fn(func(t *rx.Track) string {
 			amount := ""
@@ -182,7 +182,7 @@ func (p *plan) match(ctx context.Context, item rx.Read[budgets.SavingsAccount]) 
 func savingLinks(ctx context.Context) h.Node {
 	link := func(id, href string) func(context.Context) h.Node {
 		return func(ctx context.Context) h.Node {
-			return kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "to-" + id, Size: kit.SizeSm}, Label: kit.Msg("web.budgets.save." + id), Variant: kit.Ghost, Href: href})
+			return design.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "to-" + id, Size: kit.SizeSm}, Label: kit.Msg("web.budgets.save." + id), Variant: kit.Ghost, Href: href})
 		}
 	}
 	return widgets.Stack(ctx, widgets.StackOpts{Row: true, Wrap: true, Gap: widgets.GapXS, Items: []func(context.Context) h.Node{

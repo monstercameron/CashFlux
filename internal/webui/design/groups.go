@@ -30,6 +30,8 @@ type Group struct {
 	Rows  []Row
 	// Folded hides the rows, when RowsOpts.OnFold lets people fold.
 	Folded bool
+	// Fixed is for a group that always shows its rows in a list whose rows fold. Its heading has no arrow.
+	Fixed bool
 	// Action is for all rows of the group, such as "Move all to today".
 	Action *widgets.Action
 	// More adds rows at the end, such as "Show 20 more".
@@ -57,7 +59,7 @@ func groupItems(limit *rowLimit) h.Node {
 }
 
 // folded reports that a group shows only its heading. Without OnFold nobody could open it again.
-func folded(o RowsOpts, g Group) bool { return g.Folded && o.OnFold != nil }
+func folded(o RowsOpts, g Group) bool { return g.Folded && !g.Fixed && o.OnFold != nil }
 
 func groupHead(ctx context.Context, o RowsOpts, group rx.Read[Group], id string) h.Node {
 	name := h.Text(func(t *rx.Track) string { return group.Get(t).Title })
@@ -66,7 +68,7 @@ func groupHead(ctx context.Context, o RowsOpts, group rx.Read[Group], id string)
 	})
 	control := []h.Item{h.Data(controlKey, headControl), h.Data(walkKey, id)}
 	heading := []h.Item{groupTitle.Sheet()}
-	if o.OnFold == nil {
+	if o.OnFold == nil || group.Peek().Fixed {
 		// It can take the focus when the last row goes away.
 		heading = append(heading, h.ID(id), h.TabIndex(-1), h.Data(controlKey, headControl), name, count)
 	} else {

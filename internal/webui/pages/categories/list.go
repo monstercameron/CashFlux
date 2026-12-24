@@ -24,10 +24,10 @@ func (p *page) sides(ctx context.Context, now rx.Getter[categories.Page]) h.Node
 	spending := func(t *rx.Track) categories.Side { return now(t).Spending }
 	income := func(t *rx.Track) categories.Side { return now(t).Income }
 	return h.IfElse(func(t *rx.Track) bool { return shown(spending(t)) && shown(income(t)) }, func(ctx context.Context) h.Node {
-		return widgets.Stack(ctx, widgets.StackOpts{Grid: true, Responsive: widgets.ResponsiveColumns{Base: 1, MD: 1, LG: 2}, Items: []func(context.Context) h.Node{
+		return design.Pair(ctx,
 			func(ctx context.Context) h.Node { return p.side(ctx, now, categories.Spending, spending) },
 			func(ctx context.Context) h.Node { return p.side(ctx, now, categories.Income, income) },
-		}})
+		)
 	}, func(ctx context.Context) h.Node {
 		return h.IfElse(func(t *rx.Track) bool { return shown(income(t)) },
 			func(ctx context.Context) h.Node { return p.side(ctx, now, categories.Income, income) },
@@ -43,22 +43,25 @@ func shown(side categories.Side) bool {
 // side is one list. Its rows add up to its total.
 func (p *page) side(ctx context.Context, now rx.Getter[categories.Page], kind categories.Kind, of rx.Getter[categories.Side]) h.Node {
 	title := kit.Msg("web.categories." + string(kind))
-	return design.Rows(ctx, design.RowsOpts{Label: title, OnFold: p.fold, Groups: func(t *rx.Track) []design.Group {
-		page, side := now(t), of(t)
-		shows := showing{canEdit: page.CanEdit, all: p.rc.Query(t, design.SearchKey) != "", unfolded: p.unfolded(t)}
-		group := design.Group{ID: string(kind), Title: title.Getter(ctx)(t), Note: i18n.T(ctx, "web.categories.since"), Total: &side.Total}
-		for _, category := range side.Categories {
-			group.Rows = append(group.Rows, p.row(ctx, shows, category))
-		}
-		rest := func(id, href string, of *categories.Rest) {
-			if of != nil {
-				group.Rows = append(group.Rows, design.Row{ID: id, Href: href, Title: i18n.T(ctx, "web.categories.row."+id), Total: &of.Total})
+	return design.Rows(ctx, design.RowsOpts{
+		Label: title, OnFold: p.fold,
+		Groups: func(t *rx.Track) []design.Group {
+			page, side := now(t), of(t)
+			shows := showing{canEdit: page.CanEdit, all: p.rc.Query(t, design.SearchKey) != "", unfolded: p.unfolded(t)}
+			group := design.Group{ID: string(kind), Fixed: true, Title: title.Getter(ctx)(t), Note: i18n.T(ctx, "web.categories.since"), Total: &side.Total}
+			for _, category := range side.Categories {
+				group.Rows = append(group.Rows, p.row(ctx, shows, category))
 			}
-		}
-		rest("none", pageOf("/transactions", "category", "none", "from", page.Since.Format(dayWord), "to", page.Today.Format(dayWord)), side.Without)
-		rest("elsewhere."+string(kind), "", side.Elsewhere)
-		return []design.Group{group}
-	}})
+			rest := func(id, href string, of *categories.Rest) {
+				if of != nil {
+					group.Rows = append(group.Rows, design.Row{ID: id, Href: href, Title: i18n.T(ctx, "web.categories.row."+id), Total: &of.Total})
+				}
+			}
+			rest("none", pageOf("/transactions", "category", "none", "from", page.Since.Format(dayWord), "to", page.Today.Format(dayWord)), side.Without)
+			rest("elsewhere."+string(kind), "", side.Elsewhere)
+			return []design.Group{group}
+		},
+	})
 }
 
 // showing says how a list shows its categories. A search shows everything it found.
@@ -91,7 +94,7 @@ func (p *page) row(ctx context.Context, shows showing, c categories.Category) de
 
 // figures is a category as it is listed anywhere: its name, what is in it and how it was used.
 func figures(ctx context.Context, c categories.Category) design.Row {
-	out := design.Row{ID: c.ID, Title: c.Name, Detail: strings.Join(c.InNames, ", ")}
+	out := design.Row{ID: c.ID, Title: c.Name, Sign: c.Icon, Detail: strings.Join(c.InNames, ", ")}
 	if c.Twin {
 		out.Note, out.NoteTone = i18n.T(ctx, "web.categories.row.twin"), design.Watch
 	}

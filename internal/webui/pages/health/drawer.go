@@ -99,7 +99,7 @@ func factor(ctx context.Context, page rx.Getter[health.Page], kind health.Factor
 	}})
 	return design.Record(ctx, design.RecordOpts{
 		Answer:  func(t *rx.Track) []design.Sentence { return []design.Sentence{part.says(ctx, page(t))} },
-		Actions: part.actions(page(rx.Untracked())), Sections: sections, Close: close,
+		Actions: part.actions(page(rx.Untracked())), Sections: sections,
 	})
 }
 
@@ -139,6 +139,5 @@ func score(ctx context.Context, page rx.Getter[health.Page], close func()) h.Nod
 				return notes(rx.Const([]string{i18n.T(ctx, "web.health.score.over"), i18n.T(ctx, "web.health.score.past"), i18n.T(ctx, "web.health.score.private")}))
 			}},
 		},
-		Close: close,
 	})
 }

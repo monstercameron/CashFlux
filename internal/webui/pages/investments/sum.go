@@ -19,7 +19,7 @@ import (
 // sum leads from what there was to what there is. The picture has the message, so it starts closed.
 func (p *page) sum(ctx context.Context, data rx.Getter[sheet]) h.Node {
 	return h.If(func(t *rx.Track) bool { return data(t).Result != nil }, func(ctx context.Context) h.Node {
-		return widgets.Panel(ctx, widgets.PanelOpts{
+		return design.Panel(ctx, widgets.PanelOpts{
 			Common: kit.Common{ID: "sum"}, Title: kit.Msg("web.investments.sum"), HeadingLevel: 2, Collapsible: true, Open: rx.New(false),
 			Body: func(ctx context.Context) h.Node { return addsUp(ctx, p.story(data)) },
 		})

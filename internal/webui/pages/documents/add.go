@@ -32,7 +32,9 @@ type adding struct {
 	// ctx lasts as long as the drawer or the field.
 	ctx context.Context
 	// onPage: it is the field on the page, so that Back returns to the list.
-	onPage  bool
+	onPage bool
+	// smart: the drawer was opened for Smart+ reading, so every file leads to the send step.
+	smart   bool
 	page    documents.Page
 	account *rx.Signal[string]
 	keep    *rx.Signal[bool]
@@ -58,22 +60,58 @@ func (l *list) adding(ctx context.Context, fileID string) h.Node {
 	page := l.data.Peek()
 	switch {
 	case !page.CanEdit:
-		return widgets.EmptyState(ctx, widgets.EmptyOpts{Compact: true, HeadingLevel: 3, Title: design.WhyViewOnly(ctx)})
+		return design.EmptyState(ctx, widgets.EmptyOpts{Compact: true, HeadingLevel: 3, Title: design.WhyViewOnly(ctx)})
 	case len(page.Accounts) == 0:
-		return widgets.EmptyState(ctx, widgets.EmptyOpts{Compact: true, HeadingLevel: 3, Title: kit.Msg("web.documents.none.account"), Actions: []widgets.Action{
+		return design.EmptyState(ctx, widgets.EmptyOpts{Compact: true, HeadingLevel: 3, Title: kit.Msg("web.documents.none.account"), Actions: []widgets.Action{
 			{ID: "account", Label: kit.Msg("web.documents.none.account.do"), Href: "/accounts?open=new"},
 		}})
 	}
-	a := l.newAdding(ctx, page)
 	if fileID != "" {
+		a := l.newAdding(ctx, page, l.isSmart(rx.Untracked()))
 		rx.After(ctx, 0, func() { a.read([]chosen{{id: kernel.NewID(), fileID: fileID}}) })
+		return a.draw(ctx)
 	}
-	return stack(ctx, "", a.message, a.where, a.drop, a.photo, a.paste, help)
+	return h.Key(l.isSmart, func(ctx context.Context, smart bool) h.Node {
+		return l.newAdding(ctx, l.data.Peek(), smart).draw(ctx)
+	})
 }
 
-func (l *list) newAdding(ctx context.Context, page documents.Page) *adding {
+func (a *adding) draw(ctx context.Context) h.Node {
+	if !a.smart {
+		return stack(ctx, "", a.message, a.where, a.drop, a.photo, a.paste, help)
+	}
+	return stack(ctx, "", a.smartLead, a.serviceNotice, a.plainLink, a.message, a.where, a.drop, a.photo, a.paste, help)
+}
+
+func (a *adding) smartLead(ctx context.Context) h.Node {
+	return h.P(kit.Msg("web.documents.smart.lead").Node(ctx))
+}
+
+func (a *adding) serviceNotice(ctx context.Context) h.Node {
+	if a.page.ServiceBlocked == "" {
+		return h.Fragment()
+	}
+	o := widgets.AlertOpts{Common: kit.Common{ID: "smart-blocked"}, Tone: widgets.ToneWarning, Text: kit.Msg("web.documents.send.blocked." + string(a.page.ServiceBlocked))}
+	switch a.page.ServiceBlocked {
+	case documents.BlockedKey:
+		o.Actions = []widgets.Action{{ID: "key", Label: kit.Msg("web.documents.send.addKey"), Variant: kit.Secondary, Href: aiSettings}}
+	case documents.BlockedOffline:
+	default:
+		o.Actions = []widgets.Action{{ID: "setup", Label: kit.Msg("web.documents.send.settings"), Variant: kit.Secondary, Href: aiSettings}}
+	}
+	return design.Notice(ctx, o)
+}
+
+func (a *adding) plainLink(ctx context.Context) h.Node {
+	return design.TextLink(ctx, widgets.Action{
+		ID: "plain-import", Label: kit.Msg("web.documents.smart.plain"),
+		OnClick: func() { a.replace(smartKey, "") },
+	})
+}
+
+func (l *list) newAdding(ctx context.Context, page documents.Page, smart bool) *adding {
 	return &adding{
-		list: l, ctx: ctx, page: page, account: rx.New(l.rc.PeekQuery(accountKey)), keep: rx.New(false), text: rx.New(""), reading: rx.New(""), busy: rx.New(false),
+		list: l, ctx: ctx, smart: smart, page: page, account: rx.New(l.rc.PeekQuery(accountKey)), keep: rx.New(false), text: rx.New(""), reading: rx.New(""), busy: rx.New(false),
 		wrong: rx.NewEqual([]string(nil), nil),
 	}
 }
@@ -86,7 +124,7 @@ func (l *list) field(ctx context.Context) h.Node {
 		page, ok := l.data.Get(t)
 		return ok && !phone(t) && page.CanEdit && len(page.Accounts) > 0
 	}, func(ctx context.Context) h.Node {
-		a := l.newAdding(ctx, l.data.Peek())
+		a := l.newAdding(ctx, l.data.Peek(), false)
 		a.onPage = true
 		a.account.Set("")
 		return stack(ctx, widgets.GapSM, a.message, func(ctx context.Context) h.Node { return a.target(ctx, "drop-here") })
@@ -166,7 +204,7 @@ func (a *adding) paste(ctx context.Context) h.Node {
 		return stack(ctx, widgets.GapSM, func(ctx context.Context) h.Node {
 			return kit.TextField(ctx, kit.TextFieldOpts{Common: kit.Common{ID: "text"}, Label: kit.Msg("web.documents.paste.label"), Value: a.text, Multiline: true, Rows: 6, NoSpellcheck: true})
 		}, func(ctx context.Context) h.Node {
-			return kit.Button(ctx, kit.ButtonOpts{
+			return design.Button(ctx, kit.ButtonOpts{
 				Common: kit.Common{ID: "read", Disabled: func(t *rx.Track) bool { return a.busy.Get(t) || strings.TrimSpace(a.text.Get(t)) == "" }},
 				Label:  kit.Msg("web.documents.paste.do"), Variant: kit.Secondary, OnClick: func() {
 					text := a.text.Peek()
@@ -215,13 +253,14 @@ func (a *adding) read(files []chosen) {
 	a.busy.Set(true)
 	a.wrong.Set(nil)
 	account, keep, payment := a.account.Peek(), a.keep.Peek(), a.rc.PeekQuery(paymentKey)
+	smart := a.smart && len(files) == 1
 	app.Go(a.ctx, func(ctx context.Context) {
 		var texts []string
 		var failed []chosen
 		var last documents.Outcome
 		for _, file := range files {
 			a.reading.Set(file.name)
-			outcome, err := a.readOne(ctx, file, documents.File{Name: file.name, MIME: file.mime, FileID: file.fileID, AccountID: account, TransactionID: payment, Keep: keep})
+			outcome, err := a.readOne(ctx, file, documents.File{Name: file.name, MIME: file.mime, FileID: file.fileID, AccountID: account, TransactionID: payment, Keep: keep, Smart: smart})
 			if errors.Is(err, context.Canceled) {
 				return // the drawer was closed; what is read already waits in the list
 			}
@@ -252,6 +291,13 @@ func (a *adding) readOne(ctx context.Context, file chosen, as documents.File) (d
 	return a.area.Read(ctx, file.id, as)
 }
 
+// sayOthers says that a file became more imports than the one that is shown.
+func sayOthers(ctx context.Context, others int) {
+	if others > 0 {
+		design.Use(ctx).Toasts.Show(widgets.Toast{ID: "others", Text: kit.Lit(i18n.Plural(ctx, "web.documents.others", float64(others), i18n.Int("count", others)))})
+	}
+}
+
 // lead goes to what was read: the one file, or the list when there were several.
 func (a *adding) lead(ctx context.Context, outcome documents.Outcome, files int) {
 	if !outcome.Known.IsZero() {
@@ -259,18 +305,18 @@ func (a *adding) lead(ctx context.Context, outcome documents.Outcome, files int)
 		design.Use(ctx).Toasts.Show(widgets.Toast{ID: "known", Text: kit.Lit(i18n.T(ctx, "web.documents.again", i18n.Str("day", day)))})
 	}
 	// Of a file that was read before, the others may be finished.
-	if files == 1 && outcome.Known.IsZero() && outcome.Others > 0 {
-		design.Use(ctx).Toasts.Show(widgets.Toast{ID: "others", Text: kit.Lit(i18n.Plural(ctx, "web.documents.others", float64(outcome.Others), i18n.Int("count", outcome.Others)))})
+	if files == 1 && outcome.Known.IsZero() {
+		sayOthers(ctx, outcome.Others)
 	}
 	switch {
 	case files > 1:
 		if !a.onPage {
 			a.close()
 		}
-	case outcome.NeedsService:
-		a.step(design.OpenKey, "", fileKey, "", accountKey, "", paymentKey, "", sendKey, outcome.ImportID)
 	case outcome.Finished:
-		a.step(fileKey, "", accountKey, "", paymentKey, "", design.OpenKey, outcome.ImportID)
+		a.step(smartKey, "", fileKey, "", accountKey, "", paymentKey, "", design.OpenKey, outcome.ImportID)
+	case outcome.NeedsService, outcome.ServiceToo, a.smart:
+		a.step(design.OpenKey, "", smartKey, "", fileKey, "", accountKey, "", paymentKey, "", sendKey, outcome.ImportID)
 	default:
 		a.goTo(reviewKey, outcome.ImportID)
 	}

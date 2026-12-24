@@ -21,7 +21,7 @@ import (
 // milestones lists what happened in the whole history, whatever time is shown. Few people need it,
 // so it starts closed, and its head says which one comes next.
 func milestones(ctx context.Context, page rx.Getter[networth.Page]) h.Node {
-	return widgets.Panel(ctx, widgets.PanelOpts{
+	return design.Panel(ctx, widgets.PanelOpts{
 		Common: kit.Common{ID: "milestones"}, Title: kit.Msg("web.networth.mile"), Subtitle: kit.Fn(func(t *rx.Track) string { return ahead(ctx, page(t).Next) }),
 		HeadingLevel: 2, Collapsible: true, Open: rx.New(false),
 		Body: func(ctx context.Context) h.Node {

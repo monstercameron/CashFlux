@@ -83,12 +83,12 @@ func (w *worth) body(ctx context.Context, page rx.Getter[networth.Page]) h.Node 
 		case !c.counted:
 			return h.Fragment()
 		}
-		return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
+		return design.Stacked(ctx,
 			func(ctx context.Context) h.Node { return w.history(ctx, page) },
 			func(ctx context.Context) h.Node { return w.changes(ctx, page) },
 			func(ctx context.Context) h.Node { return w.sides(ctx, page) },
 			func(ctx context.Context) h.Node { return milestones(ctx, page) },
-		}})
+		)
 	})
 }
 
@@ -104,5 +104,5 @@ func nothingYet(ctx context.Context, canEdit bool) h.Node {
 	if canEdit {
 		o.Actions = []widgets.Action{{ID: "add", Label: kit.Msg("web.networth.empty.add"), Href: "/accounts?open=" + design.OpenNew}}
 	}
-	return widgets.EmptyState(ctx, o)
+	return design.EmptyState(ctx, o)
 }

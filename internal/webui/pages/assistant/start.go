@@ -33,8 +33,8 @@ func (p *page) startView(ctx context.Context) h.Node {
 		Empty: func(s assistant.Page) bool { return s.Empty }, EmptyView: emptyView(),
 		View: func(ctx context.Context, now rx.Getter[assistant.Page]) h.Node {
 			begin := func(ctx context.Context) h.Node {
-				return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
-					p.newQuestion, func(ctx context.Context) h.Node { return p.starters(ctx, now) },
+				return design.Panel(ctx, widgets.PanelOpts{Body: func(ctx context.Context) h.Node {
+					return h.Fragment(p.newQuestion(ctx), p.starters(ctx, now))
 				}})
 			}
 			return h.IfElse(func(t *rx.Track) bool { return now(t).Total > 0 }, func(ctx context.Context) h.Node {
@@ -49,10 +49,10 @@ func (p *page) starters(ctx context.Context, now rx.Getter[assistant.Page]) h.No
 	return h.Div(ds.RowWrap, h.ForSlice(func(t *rx.Track) []assistant.Fact { return now(t).Starters },
 		func(f assistant.Fact) string { return string(f.Kind) + f.Name }, func(a, b assistant.Fact) bool { return said(ctx, a, time.Time{}) == said(ctx, b, time.Time{}) },
 		func(ctx context.Context, fact rx.Read[assistant.Fact], _ rx.Read[int]) h.Node {
-			return kit.Button(ctx, kit.ButtonOpts{
+			return design.Button(ctx, kit.ButtonOpts{
 				Common:  kit.Common{ID: "ask-" + string(fact.Peek().Kind)},
 				Label:   kit.Fn(func(t *rx.Track) string { return said(ctx, fact.Get(t), now(t).Today) }),
-				Variant: kit.Outline, OnClick: func() {
+				Variant: kit.Outline, Leading: design.AskSign, OnClick: func() {
 					p.suggest(ctx, fact.Peek())
 					text := p.draft.Peek()
 					p.draft.Set("")
@@ -88,7 +88,7 @@ func talkGroup(ctx context.Context, now assistant.Page) design.Group {
 		out.Note = i18n.T(ctx, "web.assistant.list.shared")
 	}
 	for _, line := range now.Conversations {
-		out.Rows = append(out.Rows, design.Row{ID: line.ID, Title: titled(ctx, line.Title, line.Helper), Href: "?" + design.OpenKey + "=" + line.ID, Detail: line.Found, Reading: design.Day(ctx, line.At, now.Today)})
+		out.Rows = append(out.Rows, design.Row{ID: line.ID, Title: titled(ctx, line.Title, line.Helper), Href: "?" + design.OpenKey + "=" + line.ID, Detail: line.Found, Reading: design.DayAlone(ctx, line.At, now.Today)})
 	}
 	return out
 }

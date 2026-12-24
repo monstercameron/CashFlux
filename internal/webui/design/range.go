@@ -188,12 +188,12 @@ func (r Range) name(ctx context.Context, today time.Time) string {
 
 // daysText writes two days, with the year once when it is the same: "Dec 1 to Dec 7, 2026".
 func daysText(ctx context.Context, from, to time.Time) string {
-	first, last := from.Format("Jan 2, 2006"), to.Format("Jan 2, 2006")
+	first, last := DateText(from, DayFull), DateText(to, DayFull)
 	if first == last {
 		return last
 	}
 	if from.Year() == to.Year() {
-		first = from.Format("Jan 2")
+		first = DateText(from, DayShort)
 	}
 	return i18n.T(ctx, "web.time.range", i18n.Str("from", first), i18n.Str("to", last))
 }

@@ -10,12 +10,12 @@ import (
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/ai"
-	"github.com/monstercameron/CashFlux/internal/kernel/assistant"
+	"github.com/monstercameron/CashFlux/internal/kernelread/aidesk"
 )
 
-var question = assistant.Request{Model: "m", Rules: "Be brief.", Data: `{"today":"2026-03-18"}`, Longest: 100,
-	Turns: []assistant.Turn{{By: assistant.ByPerson, Text: "Hello"}, {By: assistant.ByService, Text: "Hi"}},
-	Tools: []assistant.Tool{{Name: "add_task", Says: "Propose a to-do.", Input: json.RawMessage(`{"type":"object"}`)}}}
+var question = aidesk.Talk{Model: "m", Rules: "Be brief.", Data: `{"today":"2026-03-18"}`, Longest: 100,
+	Turns: []aidesk.Turn{{By: aidesk.ByPerson, Text: "Hello"}, {By: aidesk.ByService, Text: "Hi"}},
+	Tools: []aidesk.Tool{{Name: "add_task", Says: "Propose a to-do.", Input: json.RawMessage(`{"type":"object"}`)}}}
 
 func TestTalk(t *testing.T) {
 	var said []ai.Message
@@ -44,12 +44,12 @@ func TestTalk(t *testing.T) {
 
 func TestTalkThatFails(t *testing.T) {
 	for cause, want := range map[ai.Cause]error{
-		ai.CauseKey:        assistant.ErrKey,
-		ai.CauseNotReached: assistant.ErrOffline,
-		ai.CauseBusy:       assistant.ErrDeclined,
-		ai.CauseNoCredit:   assistant.ErrDeclined,
-		ai.CauseModel:      assistant.ErrDeclined,
-		ai.CauseRejected:   assistant.ErrDeclined,
+		ai.CauseKey:        aidesk.ErrKey,
+		ai.CauseNotReached: aidesk.ErrOffline,
+		ai.CauseBusy:       aidesk.ErrBusy,
+		ai.CauseNoCredit:   aidesk.ErrCredit,
+		ai.CauseModel:      aidesk.ErrModel,
+		ai.CauseRejected:   aidesk.ErrDeclined,
 	} {
 		fails := func(begun bool) Sender {
 			return func(_ []ai.Message, _ []ai.Tool, piece func(string), _ func(ai.Message, ai.Usage), failed func(ai.Failure)) func() {
@@ -60,25 +60,25 @@ func TestTalkThatFails(t *testing.T) {
 				return func() {}
 			}
 		}
-		if _, err := Talk(t.Context(), question, fails(false), func(string) {}); !errors.Is(err, want) {
+		if _, err := Talk(t.Context(), question, fails(false), func(string) {}); !errors.Is(err, want) || !aidesk.Free(err) {
 			t.Errorf("cause %d: %v", cause, err)
 		}
 		// What began to answer was reached, and is not free.
 		got, err := Talk(t.Context(), question, fails(true), func(string) {})
-		if err == nil || errors.Is(err, want) || got.Text != "You" {
+		if err == nil || errors.Is(err, want) || aidesk.Free(err) || got.Text != "You" {
 			t.Errorf("cause %d after a word: %+v, %v", cause, got, err)
 		}
 	}
 	// Whether something was sent does not depend on what came in, and neither do words of the service
 	// decide anything.
-	for cause, want := range map[ai.Cause]error{ai.CauseOff: assistant.ErrNotSent, ai.CauseNotSent: assistant.ErrNotSent, ai.CauseStopped: assistant.ErrStopped, ai.CauseOther: nil, ai.CauseGaveUp: nil} {
+	for cause, want := range map[ai.Cause]error{ai.CauseOff: aidesk.ErrNotSent, ai.CauseNotSent: aidesk.ErrNotSent, ai.CauseStopped: aidesk.ErrStopped, ai.CauseOther: nil, ai.CauseGaveUp: nil} {
 		for _, words := range []string{"Your API key is wrong. Couldn't reach it.", ""} {
 			send := func(_ []ai.Message, _ []ai.Tool, _ func(string), _ func(ai.Message, ai.Usage), failed func(ai.Failure)) func() {
 				failed(ai.Failure{Cause: cause, Message: words})
 				return func() {}
 			}
 			got, err := Talk(t.Context(), question, send, nil)
-			if err == nil || want != nil && !errors.Is(err, want) || want == nil && (errors.Is(err, assistant.ErrKey) || errors.Is(err, assistant.ErrOffline) || errors.Is(err, assistant.ErrDeclined)) {
+			if err == nil || want != nil && !errors.Is(err, want) || want == nil && (errors.Is(err, aidesk.ErrKey) || errors.Is(err, aidesk.ErrOffline) || errors.Is(err, aidesk.ErrDeclined)) {
 				t.Errorf("cause %d, %q: %+v, %v", cause, words, got, err)
 			}
 		}

@@ -251,7 +251,7 @@ func TestClosingADrawer(t *testing.T) {
 	s := open(t, page.Example(), "/health")
 	s.Press("link", "Cash to fall back on")
 	sees(t, s, "How points are given")
-	s.User.Click(s.QueryAll("#record-close")[0])
+	s.Press("button", "Close")
 	s.WaitFor("the closed drawer", func() bool { return !has(s, "How points are given") })
 }
 

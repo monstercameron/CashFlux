@@ -21,7 +21,7 @@ import (
 // nothing came in or went out has no picture.
 func (p *page) peopleAndMonth(ctx context.Context, now rx.Getter[household.Page]) h.Node {
 	return h.IfElse(func(t *rx.Track) bool { return now(t).Course != nil }, func(ctx context.Context) h.Node {
-		return design.Beside(ctx,
+		return design.Pair(ctx,
 			func(ctx context.Context) h.Node { return p.people(ctx, now) },
 			func(ctx context.Context) h.Node { return course(ctx, now) })
 	}, func(ctx context.Context) h.Node { return p.people(ctx, now) })

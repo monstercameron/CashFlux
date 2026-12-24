@@ -23,7 +23,7 @@ import (
 func (p *todo) read(ctx context.Context, now rx.Getter[record]) h.Node {
 	id, canEdit := now(rx.Untracked()).ID, p.data.Peek().CanEdit
 	o := design.RecordOpts{
-		Answer: func(t *rx.Track) []design.Sentence { return p.standing(ctx, now(t)) }, Close: p.close,
+		Answer: func(t *rx.Track) []design.Sentence { return p.standing(ctx, now(t)) },
 		Sections: []design.Section{
 			{Title: kit.Msg("web.todo.details"), When: func(t *rx.Track) bool { return len(p.details(ctx, now(t))) > 0 }, Body: func(context.Context) h.Node {
 				return h.Key(func(t *rx.Track) string { return fmt.Sprint(now(t).Row) }, func(ctx context.Context, _ string) h.Node {

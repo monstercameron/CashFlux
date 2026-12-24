@@ -50,7 +50,7 @@ func (p *page) subject(ctx context.Context, at panel) h.Node {
 func (p *page) one(ctx context.Context, d recurring.Detail) h.Node {
 	s := p.data.Peek()
 	o := design.RecordOpts{
-		Answer: rx.Const(standing(ctx, s, d)), Close: p.close,
+		Answer: rx.Const(standing(ctx, s, d)),
 		Sections: []design.Section{
 			{Title: kit.Msg("web.recurring.item.ahead"), When: rx.Const(len(d.Ahead) > 0), Body: func(ctx context.Context) h.Node { return coming(ctx, s, d) }},
 			{Title: kit.Msg("web.recurring.item.past"), When: rx.Const(len(d.Past) > 0), Body: func(ctx context.Context) h.Node { return p.past(ctx, s, d) }},
@@ -204,7 +204,7 @@ func details(ctx context.Context, s sheet, item recurring.Detail) []widgets.Desc
 		add("share", i18n.T(ctx, key, i18n.Int("percent", item.Percent)))
 	}
 	if !item.Since.IsZero() {
-		add("since", design.Day(ctx, item.Since, s.Today))
+		add("since", design.DayAlone(ctx, item.Since, s.Today))
 	}
 	if item.Lowest != nil && !income {
 		add("lowest", design.AmountText(*item.Lowest))
@@ -256,7 +256,6 @@ func (p *page) itemMenu(ctx context.Context, item recurring.Detail) []widgets.Me
 func (p *page) minimum(ctx context.Context, d recurring.Detail) h.Node {
 	s := p.data.Peek()
 	o := design.RecordOpts{
-		Close: p.close,
 		Sections: []design.Section{{Title: kit.Msg("web.recurring.item.ahead"), When: rx.Const(len(d.Ahead) > 0),
 			Body: func(ctx context.Context) h.Node { return coming(ctx, s, d) }}},
 		Actions: []widgets.Action{{ID: "account", Label: kit.Msg("web.recurring.item.openAccount"), Href: "/accounts?" + url.Values{design.OpenKey: {d.ID}}.Encode()}},

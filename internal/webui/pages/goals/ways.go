@@ -119,7 +119,7 @@ func (p *page) ways(ctx context.Context, t *rx.Track, s sheet) []design.Way {
 			way.EndText, way.Ends = i18n.T(ctx, "web.goals.ways.never"), i18n.T(ctx, "web.goals.ways.neverEnds")
 		default:
 			month := with("month", monthOf(way.End))
-			way.EndText, way.Ends = way.End.Format("Jan 2006"), i18n.T(ctx, "web.goals.ways.ends", month)
+			way.EndText, way.Ends = design.DateText(way.End, design.MonthAndYear), i18n.T(ctx, "web.goals.ways.ends", month)
 		}
 		out[i] = way
 	}

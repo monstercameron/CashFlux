@@ -115,7 +115,7 @@ func summary(ctx context.Context, id string, now settings.Page) string {
 		if s.Backup.IsZero() {
 			return word("summary.noBackup")
 		}
-		return design.Day(ctx, s.Backup, now.Today)
+		return design.DayAlone(ctx, s.Backup, now.Today)
 	case cloud:
 		return word("sync.short." + stateWord(s.Sync))
 	case vault:

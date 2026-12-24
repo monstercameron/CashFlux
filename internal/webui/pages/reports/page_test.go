@@ -180,7 +180,7 @@ func TestListsByEveryWay(t *testing.T) {
 		s := real(t, "/reports?by="+by)
 		sees(t, s, "Where it went")
 		if by == "payment" || by == "" {
-			s.Press("button", s.QueryAll(`#went button[aria-expanded]`)[0].Text())
+			s.Press("button", s.QueryAll(`#went button[data-control="more"]`)[0].Text())
 		}
 		sees(t, s, want)
 	}

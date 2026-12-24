@@ -379,6 +379,7 @@ func TestChoosingAnotherPlaceInThePicture(t *testing.T) {
 	s.Press("button", "Give Trip to Portugal less")
 	s.WaitFor("the amount of the trip", has(s, "$50.00"))
 	s.Press("button", "Share it again")
+	s.WaitFor("the amount as it was", has(s, "$74.47"))
 	s.WaitFor("no amount that was chosen", off)
 }
 

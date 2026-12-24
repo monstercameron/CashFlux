@@ -44,11 +44,10 @@ func (p *page) soon(ctx context.Context, now rx.Getter[accounts.Details]) h.Node
 // dueFact says when a payment is expected. The kernel keeps counting one that has not come, so a day
 // that is past is said to be late.
 func (p *page) dueFact(ctx context.Context, day time.Time) design.Fact {
-	text := design.Day(ctx, day, p.today())
 	if day.Before(p.today()) {
-		return design.Fact{Text: i18n.T(ctx, "web.accounts.soon.late", i18n.Str("day", text)), Tone: design.Bad}
+		return design.Fact{Text: i18n.T(ctx, "web.accounts.soon.late", i18n.Str("day", design.Day(ctx, day, p.today()))), Tone: design.Bad}
 	}
-	return design.Fact{Text: text}
+	return design.Fact{Text: design.DayAlone(ctx, day, p.today())}
 }
 
 func (p *page) aside(ctx context.Context, now rx.Getter[accounts.Details]) h.Node {

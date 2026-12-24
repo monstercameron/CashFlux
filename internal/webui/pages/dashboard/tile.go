@@ -30,7 +30,7 @@ func (p *home) tile(ctx context.Context, id string, o tile) h.Node {
 	link := *o.Link
 	link.Variant = kit.Ghost
 	failed := design.Field(p.data, func(s sheet) bool { return s.Tiles.Failed[id] != nil })
-	return widgets.Panel(ctx, widgets.PanelOpts{
+	return design.Panel(ctx, widgets.PanelOpts{
 		Title: o.Title, HeadingLevel: 2, HeaderActions: []widgets.Action{link},
 		Body: func(ctx context.Context) h.Node {
 			return h.IfElse(failed, p.broken, func(ctx context.Context) h.Node { return filled(ctx, o) })
@@ -39,7 +39,7 @@ func (p *home) tile(ctx context.Context, id string, o tile) h.Node {
 }
 
 func (p *home) broken(ctx context.Context) h.Node {
-	return widgets.EmptyState(ctx, widgets.EmptyOpts{Compact: true, HeadingLevel: 3, Title: kit.Msg("web.dashboard.failed"),
+	return design.EmptyState(ctx, widgets.EmptyOpts{Compact: true, HeadingLevel: 3, Title: kit.Msg("web.dashboard.failed"),
 		Actions: []widgets.Action{{ID: "retry", Label: kit.Msg("web.dashboard.retry"), Variant: kit.Secondary, OnClick: p.data.Reload}}})
 }
 
@@ -54,7 +54,7 @@ func filled(ctx context.Context, o tile) h.Node {
 		func(ctx context.Context) h.Node {
 			opts := *empty(rx.Untracked())
 			opts.Compact, opts.HeadingLevel = true, 3
-			return widgets.EmptyState(ctx, opts)
+			return design.EmptyState(ctx, opts)
 		},
 		func(ctx context.Context) h.Node {
 			if o.Says == nil {

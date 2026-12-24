@@ -129,7 +129,7 @@ What the button says and where it leads:
 | Opening an alert marks it read and leaves the page; "Why this fired" folds in every row | The title opens a drawer that shows why; the button leads on. A charge opens itself, not a search for the shop |
 | First 12, "show more" | All: there are at most 50, and equal ones share a row |
 | Recent wins above the alerts; new ones marked once | "Going well", after or beside the alerts, without praise. The mark goes: a win is no less of one at the second look. Wins lead to their pages |
-| Bell with a list of five and "mark seen"; card on Home | A number on the bell; a press opens this page, which shows the same at once |
+| Bell with a list of five and "mark seen"; card on Home | A number on the bell; a press opens the ten newest alerts and a link to this page. Closing the list counts as having seen them |
 
 Links that a household could change in its stored data are dropped: there was never a screen for it, and each kind has one right place. Bulk selection, as in To-do, is left out on purpose: at most 50 alerts, equal ones in one row, and "Dismiss all" where the pile grows. Alert settings, quiet hours, "Test this rule" and the browser's permission stay with Settings.
 

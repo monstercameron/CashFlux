@@ -19,6 +19,8 @@ import (
 // Section is a part of a record under its own heading.
 type Section struct {
 	Title kit.Text
+	// Action is an optional quiet button or link at the right end of the heading's line.
+	Action *widgets.Action
 	// When shows the section only while it is true, so that no heading stands over nothing. Nil
 	// shows it always.
 	When rx.Getter[bool]
@@ -36,8 +38,6 @@ type RecordOpts struct {
 	More     []widgets.MenuEntry
 	OnMore   func(id string)
 	Sections []Section
-	// Close closes the drawer the record is in.
-	Close func()
 }
 
 var (
@@ -53,20 +53,20 @@ var (
 	sectionTitleStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("margin: 0; font-size: var(--fw-text-base); font-weight: var(--fw-weight-semibold); line-height: var(--fw-leading-tight); color: var(--fw-fg-soft)"))
 	}}
-	recordEndStyle = ds.Lazy{Build: func() css.Sheet { return css.Style(css.Decls("display: flex; justify-content: flex-end")) }}
+	sectionHeadStyle = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--fw-space-2xs) var(--fw-space-md)"))
+	}}
+	sectionActionStyle = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("flex: none"), wordsAtEdge)
+	}}
 )
 
 // Record is a record to read, inside a Drawer: its answer, what needs attention, what can be done
-// with it, then its sections, and at the end a way out for whoever has read that far.
+// with it, then its sections. The drawer keeps its own button to close in sight.
 func Record(ctx context.Context, o RecordOpts) h.Node {
 	items := []h.Item{recordStyle.Sheet(), h.Data("record", ""), h.Div(openingStyle.Sheet(), recordAnswer(o.Answer), recordAttention(o.Attention), recordActions(ctx, o))}
 	for _, section := range o.Sections {
 		items = append(items, recordSection(ctx, section))
-	}
-	if o.Close != nil {
-		items = append(items, h.Div(recordEndStyle.Sheet(), kit.Button(ctx, kit.ButtonOpts{
-			Common: kit.Common{ID: "record-close"}, Label: kit.Msg("web.gone.close"), Variant: kit.Ghost, OnClick: o.Close,
-		})))
 	}
 	return h.Div(items...)
 }
@@ -121,18 +121,18 @@ func recordActions(ctx context.Context, o RecordOpts) h.Node {
 		buttons = append(buttons, recordButton(ctx, action, kit.Outline))
 	}
 	if len(o.More) > 0 {
-		buttons = append(buttons, widgets.Menu(ctx, widgets.MenuOpts{Label: kit.Msg("web.more"), Items: o.More, OnSelect: o.OnMore, Variant: kit.Ghost}))
+		buttons = append(buttons, Menu(ctx, widgets.MenuOpts{Label: kit.Msg("web.more"), Items: o.More, OnSelect: o.OnMore, Variant: kit.Ghost}))
 	}
 	if len(buttons) == 0 {
 		return h.Fragment()
 	}
-	return h.Div(append([]h.Item{filterRowStyle.Sheet()}, buttons...)...)
+	return buttonRow(buttons...)
 }
 
 // recordButton is an action of a page as a button. Its href may stay on the page.
 func recordButton(ctx context.Context, action widgets.Action, variant kit.Variant) h.Node {
 	action = opens(ctx, action)
-	return kit.Button(ctx, kit.ButtonOpts{
+	return Button(ctx, kit.ButtonOpts{
 		Common: kit.Common{ID: action.ID, Disabled: action.Disabled, Attrs: action.Attrs},
 		Label:  action.Label, Icon: action.Icon, Href: action.Href, Variant: variant, OnClick: action.OnClick,
 	})
@@ -140,10 +140,20 @@ func recordButton(ctx context.Context, action widgets.Action, variant kit.Varian
 
 func recordSection(ctx context.Context, section Section) h.Node {
 	draw := func(ctx context.Context) h.Node {
-		return h.Section(sectionStyle.Sheet(), h.H3(sectionTitleStyle.Sheet(), section.Title.Node(ctx)), section.Body(ctx))
+		head := SectionTitle(ctx, section.Title)
+		if section.Action != nil {
+			head = h.Div(sectionHeadStyle.Sheet(), h.Data("section-head", ""), head,
+				optionalAction(rx.Const(section.Action), sectionActionStyle.Sheet()))
+		}
+		return h.Section(sectionStyle.Sheet(), head, section.Body(ctx))
 	}
 	if section.When == nil {
 		return draw(ctx)
 	}
 	return h.If(section.When, draw)
+}
+
+// SectionTitle is the title of a part of a drawer that has no frame of its own.
+func SectionTitle(ctx context.Context, title kit.Text) h.Node {
+	return h.H3(sectionTitleStyle.Sheet(), title.Node(ctx))
 }

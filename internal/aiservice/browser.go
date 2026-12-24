@@ -14,6 +14,7 @@ import (
 // New returns the service in the browser. It sends nothing until Follow was called.
 func New() *Service {
 	return &Service{send: sending{
+		server: js.Global().Get("location").Get("origin").String(),
 		models: ai.TryKey,
 		search: ai.Search,
 		answer: func(agreed aiprovider.Service, key, model string, longest int) Sender {

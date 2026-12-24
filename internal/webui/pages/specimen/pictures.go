@@ -96,7 +96,7 @@ func cashPart(ctx context.Context, _ *router.Context) h.Node {
 				})
 			},
 			func(ctx context.Context) h.Node {
-				return kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "change"}, Label: kit.Lit("Spend $820.50"), Variant: kit.Secondary, OnClick: func() { more.Set(!more.Peek()) }})
+				return design.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "change"}, Label: kit.Lit("Spend $820.50"), Variant: kit.Secondary, OnClick: func() { more.Set(!more.Peek()) }})
 			},
 		}})
 	})
@@ -160,7 +160,7 @@ func reasonsPart(ctx context.Context, _ *router.Context) h.Node {
 				})
 			},
 			func(ctx context.Context) h.Node {
-				return kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "change"}, Label: kit.Lit("Another month"), Variant: kit.Secondary, OnClick: func() { other.Set(!other.Peek()) }})
+				return design.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "change"}, Label: kit.Lit("Another month"), Variant: kit.Secondary, OnClick: func() { other.Set(!other.Peek()) }})
 			},
 		}})
 	})
@@ -200,7 +200,7 @@ func pacePart(ctx context.Context, _ *router.Context) h.Node {
 				}))})
 			},
 			func(ctx context.Context) h.Node {
-				return kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "change"}, Label: kit.Lit("Move $60.00 to Groceries"), OnClick: func() { moved.Set(!moved.Peek()) }})
+				return design.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "change"}, Label: kit.Lit("Move $60.00 to Groceries"), OnClick: func() { moved.Set(!moved.Peek()) }})
 			},
 		}})
 	})
@@ -220,7 +220,7 @@ func movesPart(ctx context.Context, _ *router.Context) h.Node {
 	turned, order, amount := rx.New(false), rx.NewEqual([]string{"trip", "roof", "car"}, slices.Equal[[]string]), rx.New(141260)
 	names := map[string]string{"trip": "Trip to the lake", "roof": "A new roof", "car": "Car"}
 	button := func(ctx context.Context, id, label string, click func()) h.Node {
-		return kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: id}, Label: kit.Lit(label), Variant: kit.Secondary, OnClick: click})
+		return design.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: id}, Label: kit.Lit(label), Variant: kit.Secondary, OnClick: click})
 	}
 	return design.Page(ctx, design.PageOpts{
 		Title: kit.Msg("web.specimen.title"),
@@ -232,7 +232,7 @@ func movesPart(ctx context.Context, _ *router.Context) h.Node {
 		},
 		Body: func(ctx context.Context) h.Node {
 			panel := func(body func(context.Context) h.Node) func(context.Context) h.Node {
-				return func(ctx context.Context) h.Node { return widgets.Panel(ctx, widgets.PanelOpts{Body: body}) }
+				return func(ctx context.Context) h.Node { return design.Panel(ctx, widgets.PanelOpts{Body: body}) }
 			}
 			return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
 				func(ctx context.Context) h.Node {

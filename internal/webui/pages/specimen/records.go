@@ -43,7 +43,6 @@ func recordPart(ctx context.Context, rc *router.Context) h.Node {
 						return h.P(h.T("The market takes cash only on Saturdays."))
 					}},
 				},
-				Close: close,
 			})
 		},
 	})

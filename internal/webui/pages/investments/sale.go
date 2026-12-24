@@ -22,7 +22,7 @@ import (
 func (p *page) sale(ctx context.Context) h.Node {
 	sale := *p.follow(ctx)(rx.Untracked()).sale
 	o := design.RecordOpts{
-		Answer: rx.Const([]design.Sentence{soldFor(ctx, sale)}), Close: p.close,
+		Answer:  rx.Const([]design.Sentence{soldFor(ctx, sale)}),
 		Actions: []widgets.Action{{ID: "transactions", Label: kit.Msg("web.investments.one.transactions"), Href: pageOf("/transactions", accountKey, sale.AccountID)}},
 		Sections: []design.Section{
 			{Title: kit.Msg("web.investments.facts"), Body: func(ctx context.Context) h.Node { return saleFacts(ctx, sale) }},
@@ -58,7 +58,7 @@ func soldFor(ctx context.Context, sale investments.Sale) design.Sentence {
 // saleFacts says how the gain divides by how long the shares were held.
 func saleFacts(ctx context.Context, sale investments.Sale) h.Node {
 	items := []widgets.Description{
-		{Term: kit.Msg("web.investments.sale.day"), Value: kit.Lit(design.Day(ctx, sale.Day, sale.Today))},
+		{Term: kit.Msg("web.investments.sale.day"), Value: kit.Lit(design.DayAlone(ctx, sale.Day, sale.Today))},
 		{Term: kit.Msg("web.investments.fact.account"), Value: kit.Lit(sale.Account)},
 	}
 	part := func(key string, gain *money.Money) {

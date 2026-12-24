@@ -24,7 +24,7 @@ const afterTyping = 300 * time.Millisecond
 
 // question asks how much there is and where it is.
 func (p *page) question(ctx context.Context, now rx.Getter[sheet]) h.Node {
-	return widgets.Panel(ctx, widgets.PanelOpts{Body: func(ctx context.Context) h.Node {
+	return design.Panel(ctx, widgets.PanelOpts{Body: func(ctx context.Context) h.Node {
 		return h.IfElse(func(t *rx.Track) bool { return len(now(t).sources) > 0 },
 			func(ctx context.Context) h.Node { return p.fields(ctx, now) },
 			func(ctx context.Context) h.Node { return h.P(kit.Msg("web.allocate.from.none").Node(ctx)) })
@@ -104,7 +104,7 @@ func (p *page) amountField(ctx context.Context, now rx.Getter[sheet], code strin
 					s := now(t)
 					return i18n.T(ctx, "web.allocate.free", amount("amount", s.Available), i18n.Str("account", s.from().Name))
 				}
-				return h.Div(kit.Button(ctx, kit.ButtonOpts{
+				return h.Div(design.Button(ctx, kit.ButtonOpts{
 					Common: kit.Common{ID: "use-free", Size: kit.SizeSm}, Label: kit.Fn(label), Variant: kit.Outline,
 					OnClick: func() { p.put(map[string]string{amountKey: ""}) },
 				}))

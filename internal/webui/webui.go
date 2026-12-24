@@ -19,6 +19,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernelcopy"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 	"github.com/monstercameron/CashFlux/internal/webui/gate"
+	"github.com/monstercameron/CashFlux/internal/webui/language"
 	"github.com/monstercameron/CashFlux/internal/webui/pages/accounts"
 	"github.com/monstercameron/CashFlux/internal/webui/pages/specimen"
 	"github.com/monstercameron/CashFlux/internal/webui/saving"
@@ -50,7 +51,7 @@ func New(host *apphost.Host, commits *design.Commits, o Options) *app.App {
 	}
 	mux := router.New(router.WithA11yFocus())
 	copy := []i18n.Catalog{shell.Copy, saving.Copy, gate.Copy}
-	areas := shell.Areas{Household: host.Household, Pages: host.Pages, Settings: host.Settings}
+	areas := shell.Areas{Household: host.Household, Pages: host.Pages, Settings: host.Settings, Menu: host.Menu, Notifications: host.Notifications, Search: host.Search}
 	if o.Gate != nil {
 		areas.Gate = o.Gate.Gate
 	}
@@ -64,36 +65,28 @@ func New(host *apphost.Host, commits *design.Commits, o Options) *app.App {
 	if o.Gate != nil {
 		frame, missing = gate.Frame(*o.Gate, frame), gate.Page(*o.Gate, missing)
 	}
-	mux.Layout(frame, func(mux *router.Mux) {
-		for _, p := range pages {
-			page := p.page
-			if page == nil {
-				page = shell.Soon(kit.Msg("web.nav." + p.id))
-			}
-			if p.path == "/" {
-				mux.HandleIndex(page)
-			} else {
-				mux.Handle(p.path, page)
-			}
-			copy = append(copy, p.copy)
+	for i := range pages {
+		if pages[i].page == nil {
+			pages[i].page = shell.Soon(kit.Msg("web.nav." + pages[i].id))
 		}
-		for _, others := range []map[string]string{moved, spoken} {
-			for other, target := range others {
-				mux.Handle(other, shell.Lost, forward(target))
-			}
-		}
-	})
-	// It is not one of the pages, so the layout does not reach it.
+		copy = append(copy, pages[i].copy)
+	}
+	mountPages(mux, frame, pages)
+	// Fallback when no route matches; /{rest...} handles unknown paths inside the kept frame.
 	mux.NotFound(missing)
+	bundle, translate := design.Bundle(copy...), translated(o.Translate)
+	for tag, texts := range languages() {
+		design.AddLanguage(bundle, tag, texts.Catalog())
+	}
 	return app.New(mux,
 		app.WithGlobalCSS(design.GlobalCSS(design.Theme())...),
-		app.WithI18n(i18n.Config{DefaultLocale: "en", Supported: []string{"en"}, Bundle: design.Bundle(copy...)}),
+		app.WithI18n(i18n.Config{DefaultLocale: "en", Supported: append([]string{language.English}, language.Tags()...), Bundle: bundle}),
 		app.WithSetup(func(ctx context.Context) context.Context {
 			return design.Provide(shell.WithMotion(ctx), &design.Runtime{
 				Kernel:  host.Kernel,
 				Commits: commits.Version(),
-				Problem: func(err error) string { return kernelcopy.Problem(err, o.Translate) },
-				Notices: func(notices []kernel.Notice) string { return kernelcopy.Notices(notices, o.Translate) },
+				Problem: func(err error) string { return kernelcopy.Problem(err, translate, saidDays) },
+				Notices: func(notices []kernel.Notice) string { return kernelcopy.Notices(notices, translate, saidDays) },
 			})
 		}),
 	)

@@ -50,7 +50,7 @@ func (p *page) spareMoney(ctx context.Context) h.Node {
 		}),
 		func(context.Context) h.Node {
 			return h.If(func(t *rx.Track) bool { return now(t).CanEdit }, func(ctx context.Context) h.Node {
-				return h.Div(kit.Button(ctx, kit.ButtonOpts{
+				return h.Div(design.Button(ctx, kit.ButtonOpts{
 					Common: kit.Common{ID: "rule-add"}, Label: kit.Msg("web.accounts.rule.add"), Variant: kit.Outline,
 					OnClick: func() { p.open(panel{verb: openVerb, id: spareID, sub: design.OpenNew}) },
 				}))

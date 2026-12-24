@@ -106,7 +106,7 @@ func (f *files) drawer(ctx context.Context) h.Node {
 				case failed:
 					return f.unreadable(ctx, lost(rx.Untracked()), close)
 				case isForm && !f.page.Peek().CanEdit: // an address somebody shared
-					return widgets.EmptyState(ctx, widgets.EmptyOpts{Compact: true, HeadingLevel: 3, Title: design.WhyViewOnly(ctx)})
+					return design.EmptyState(ctx, widgets.EmptyOpts{Compact: true, HeadingLevel: 3, Title: design.WhyViewOnly(ctx)})
 				case word == attachKey:
 					return f.attachForm(ctx, close)
 				case word == editKey:

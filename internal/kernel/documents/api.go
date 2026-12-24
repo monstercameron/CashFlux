@@ -11,11 +11,13 @@
 //     to the lines of the file. Add is refused while one line or question is without an answer.
 //   - One step back. Add and TakeBack are one commit each, with everything they cause: links,
 //     splits, set-aside money, tasks and what the rules did.
-//   - Asked each time. Only ReadWithService sends anything to an AI service, and only what an Offer
-//     named that a person has just agreed to.
+//   - Agreed to. ReadWithService sends to an AI service only what an Offer named that a person has just
+//     agreed to. AskSmart sends the texts of lines and the names of categories, and only to the service
+//     that the person switched on for that in Settings.
 //
 // An import that is not finished belongs to the household: it is there on every device. Its lines
-// are kept, and its file only while it waits to be read, or when a copy in Files was asked for.
+// are kept. Its file is kept only while a service can still read it, which ends when the import is added or
+// thrown away, or when a copy in Files was asked for.
 //
 // Amounts are negative when money leaves an account. They are in the currency of the account and
 // never converted, so no exchange rate can be missing. A line in another currency is a line that
@@ -32,6 +34,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread/aidesk"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -57,8 +60,15 @@ type API interface {
 	Offer(ctx context.Context, importID string, ask Ask) (Offer, error)
 	// ReadWithService sends what the offer named, once. An agreement that was used, or that was made
 	// for something else, is refused with ProblemAgreed. The answer of the service is read like a
-	// file. When it fails the import stays as it was.
+	// file, in one commit: all its lines are there, for every account of a statement, or none is. They
+	// take the place of those the import had, with what a person said about them. When anything fails
+	// the import stays as it was.
 	ReadWithService(ctx context.Context, importID string, agreed Agreed) (Outcome, error)
+	// AskSmart asks the service that the person switched on for categories about the new lines that have
+	// none, and keeps what it is sure of as proposals. Without one, while it is blocked or asked already,
+	// for a file that is not read and for a question that it had before it does nothing. found is how many
+	// texts got a category.
+	AskSmart(ctx context.Context, importID string) (found int, err error)
 
 	// Answer settles how the whole file is read, and reads its lines anew. What a person decided
 	// about a line stays where the line still says the same. The answer is remembered for this
@@ -127,6 +137,9 @@ type File struct {
 	TransactionID string
 	// Keep puts a copy in Files.
 	Keep bool
+	// Smart keeps the file while the import is unfinished so that Smart+ can read it through Offer and
+	// ReadWithService even when this device read it (for example a CSV or OFX file).
+	Smart bool
 }
 
 // Outcome is what reading came to.
@@ -138,8 +151,9 @@ type Outcome struct {
 	// finished, and so whether to show its details or its review.
 	Known    time.Time
 	Finished bool
-	// NeedsService: the file is kept, and can only be read by a service.
-	NeedsService bool
+	// NeedsService: the file is kept, and can only be read by a service. ServiceToo: it was read here, and
+	// a service that is set up can read it as well.
+	NeedsService, ServiceToo bool
 	// Others is how many more imports the file became, because it has as many more accounts. They are
 	// in the list of imports. Those that were taken back do not count.
 	Others int
@@ -158,27 +172,24 @@ const (
 // good for that once, for an hour.
 type Agreed string
 
-// Through says how a service is reached.
-type Through string
-
-// The ways to a service.
-const (
-	OwnKey Through = "key"    // with the person's own key
-	Server Through = "server" // through the household's server
+// Through says how a service is reached, and Blocked why nothing can be sent now.
+type (
+	Through = aidesk.Through
+	Blocked = aidesk.Blocked
 )
 
-// Blocked says why nothing can be sent now.
-type Blocked string
-
-// The reasons, the first that applies.
+// What an Offer says about the service. Package aidesk explains each.
 const (
-	BlockedOff     Blocked = "off"     // AI is switched off
-	BlockedKey     Blocked = "key"     // there is no key
-	BlockedRefused Blocked = "refused" // the service did not accept the key
-	BlockedOffline Blocked = "offline" // there is no connection
-	BlockedLimit   Blocked = "limit"   // the limit for this month is reached
-	BlockedPrice   Blocked = "price"   // there is a limit, and nobody knows what the model costs
-	BlockedCost    Blocked = "cost"    // it can cost more than is left of the limit
+	OwnKey = aidesk.OwnKey
+	Server = aidesk.Server
+
+	BlockedOff     = aidesk.BlockedOff
+	BlockedKey     = aidesk.BlockedKey
+	BlockedRefused = aidesk.BlockedRefused
+	BlockedOffline = aidesk.BlockedOffline
+	BlockedLimit   = aidesk.BlockedLimit
+	BlockedPrice   = aidesk.BlockedPrice
+	BlockedCost    = aidesk.BlockedCost
 )
 
 // Offer is what a service would get.
@@ -190,8 +201,15 @@ type Offer struct {
 	// Picture is true for a picture and false for another file. Size is what would be sent of it.
 	Picture bool
 	Size    int64
-	// Lines is how many texts would be sent when asking for categories.
-	Lines int
+	// Lines is how many texts would be sent when asking for categories, or how many lines the file has
+	// the way it was Read already. The service would replace those, with what a person said about Answered
+	// of them.
+	Lines, Answered int
+	Read            bool
+	// ReadBy is the service that read those lines, and empty when the device did.
+	ReadBy string
+	// Locked: the file is protected. Only one that opens without a password can be read.
+	Locked bool
 	// Cost is an estimate, rounded up. Nil when the price is not known.
 	Cost    *money.Money
 	Blocked Blocked
@@ -213,6 +231,10 @@ const (
 	// import of the last one, as further accounts may be missing as well, or on each import of a table
 	// that mixes their lines.
 	QuestionEnd QuestionKind = "end"
+	// QuestionSums is there when the lines that a service read miss the balances of the statement, by
+	// Amount: something was left out or read wrongly. The only option is "accept". It goes away when a line
+	// is corrected and they agree.
+	QuestionSums QuestionKind = "sums"
 )
 
 // The options that are words. The page has the text for them; Choice.Name is empty.
@@ -237,6 +259,8 @@ type Question struct {
 	// Older is for QuestionEnd: the file goes from new to old, so that what may be missing is older than
 	// Example and not newer.
 	Older bool
+	// Amount is for QuestionSums: positive when the lines come to more than the statement.
+	Amount *money.Money
 }
 
 // Column is what a column of a file can be.
@@ -279,6 +303,8 @@ type Review struct {
 	// NotCompared is NoticeNotCompared when the statement gives balances and they were not compared.
 	NotCompared *kernel.Notice
 	Lines       Lines
+	// ReadsAgain: the file is still there, and AskRead can be asked for once more.
+	ReadsAgain bool
 	// SameIDs are the lines that can all be answered with Same, each with its first Other.
 	SameIDs []string
 	// Receipt is there for a receipt.
@@ -345,6 +371,7 @@ const (
 	UnreadableText     Unreadable = "text"
 	UnreadableCurrency Unreadable = "currency" // Line.Currency is not that of the account
 	UnreadableShort    Unreadable = "short"    // it has fewer columns than the others
+	UnreadableStrange  Unreadable = "strange"  // a service read a day that does not fit the statement
 )
 
 // Line is one line of a file, or one that a person added.
@@ -495,13 +522,17 @@ const (
 const (
 	ProblemAgreed  = "documents.problem.agreed"
 	ProblemOffline = "documents.problem.offline"
-	ProblemKey     = "documents.problem.key"    // the service refused the key
-	ProblemLimit   = "documents.problem.limit"  // for this month, and it is reached
-	ProblemCost    = "documents.problem.cost"   // it can be more than is left of the limit
-	ProblemPrice   = "documents.problem.price"  // there is a limit, and nobody knows what the model costs
-	ProblemAnswer  = "documents.problem.answer" // it answered nothing that can be used
-	ProblemCredit  = "documents.problem.credit" // the account at the service has none left
-	ProblemBusy    = "documents.problem.busy"   // for a while
+	// ProblemMeanwhile: its lines were read again or somebody said something about them while the service read.
+	// What they said stays, and nothing of the answer is used.
+	ProblemMeanwhile = "documents.problem.meanwhile"
+	ProblemKey       = "documents.problem.key"    // the service refused the key
+	ProblemLimit     = "documents.problem.limit"  // for this month, and it is reached
+	ProblemCost      = "documents.problem.cost"   // it can be more than is left of the limit
+	ProblemPrice     = "documents.problem.price"  // there is a limit, and nobody knows what the model costs
+	ProblemAnswer    = "documents.problem.answer" // it answered nothing that can be used
+	ProblemLong      = "documents.problem.long"   // the file has more in it than one answer can hold
+	ProblemCredit    = "documents.problem.credit" // the account at the service has none left
+	ProblemBusy      = "documents.problem.busy"   // for a while
 	// ProblemSettings: AI is off, or its address, key or model cannot be used as it is set.
 	ProblemSettings = "documents.problem.settings"
 	// ProblemService: it did not answer as it should, and nobody knows more.

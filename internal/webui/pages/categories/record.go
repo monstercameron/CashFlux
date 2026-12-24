@@ -37,7 +37,6 @@ func (p *page) category(ctx context.Context) h.Node {
 				Href: pageOf("/transactions", "category", d.ID, "from", d.Since.Format(dayWord), "to", d.Today.Format(dayWord)),
 			}},
 			Sections: p.sections(ctx, now),
-			Close:    p.close,
 		}
 		if can.canEdit {
 			o.Main = &widgets.Action{ID: "edit", Label: kit.Msg("web.categories.do.edit"), Href: panel{verb: editVerb, id: d.ID}.href()}
@@ -102,9 +101,9 @@ func (p *page) sections(ctx context.Context, now rx.Getter[categories.Details]) 
 	}
 	return []design.Section{
 		list("web.categories.one.in", func(d categories.Details) []design.Row {
-			var out []design.Row
-			for _, c := range d.In {
-				out = append(out, p.row(ctx, showing{canEdit: d.CanEdit}, c))
+			out := make([]design.Row, len(d.In))
+			for i, c := range d.In {
+				out[i] = p.row(ctx, showing{canEdit: d.CanEdit}, c)
 			}
 			return out
 		}),

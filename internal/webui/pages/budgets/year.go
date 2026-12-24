@@ -63,7 +63,7 @@ func (p *plan) loadYear(ctx context.Context, want yearAsked) (budgets.Year, erro
 func (p *plan) views(ctx context.Context) h.Node {
 	shown := rx.New("")
 	rx.WatchSync(ctx, func(t *rx.Track) { shown.Set(p.rc.Query(t, viewKey)) })
-	return kit.Segmented(ctx, kit.SegmentedOpts{
+	return design.Segmented(ctx, kit.SegmentedOpts{
 		Common: kit.Common{Size: kit.SizeSm}, Label: kit.Msg("web.budgets.year.view"), Value: shown,
 		Options: []kit.Option{{Value: "", Label: kit.Msg("web.budgets.year.month")}, {Value: yearView, Label: kit.Msg("web.budgets.year.year")}},
 		OnChange: func(view string) {

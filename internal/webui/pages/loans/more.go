@@ -158,7 +158,7 @@ func payExtra(ctx context.Context, loan rx.Getter[loans.Loan]) h.Node {
 	}
 	return h.Key(address, func(ctx context.Context, address string) h.Node {
 		return widgets.Stack(ctx, widgets.StackOpts{Row: true, Items: []func(context.Context) h.Node{func(ctx context.Context) h.Node {
-			return kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "pay"}, Label: kit.Msg("web.loans.more.do"), Variant: kit.Outline, Href: address})
+			return design.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "pay"}, Label: kit.Msg("web.loans.more.do"), Variant: kit.Outline, Href: address})
 		}}})
 	})
 }
@@ -182,7 +182,7 @@ func (v *view) twoWeeks(ctx context.Context, loan rx.Getter[loans.Loan]) h.Node 
 	}
 	return h.Div(
 		h.P(ds.Muted, h.Text(text)),
-		kit.Button(ctx, kit.ButtonOpts{
+		design.Button(ctx, kit.ButtonOpts{
 			Common: kit.Common{ID: "weeks", Size: kit.SizeSm}, Label: kit.Msg("web.loans.more.try"), Variant: kit.Ghost,
 			OnClick: func() { v.try(addressAmount(now(rx.Untracked()).Extra)) },
 		}))

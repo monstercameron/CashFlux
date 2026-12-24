@@ -43,13 +43,20 @@ func (b *books) calendar(view View) (Calendar, error) {
 	if out.Weeks, err = b.daySums(hits, func(t time.Time) time.Time { return dateutil.WeekStart(t, starts) }); err != nil {
 		return Calendar{}, err
 	}
-	if view.Day.IsZero() {
+	chosen := chosenDaySet(view.Days)
+	if len(chosen) == 0 {
 		return out, nil
 	}
-	chosen := dateutil.CalendarDayUTC(view.Day)
-	if hits, err = f.find(func(t time.Time) bool { return dateutil.CalendarDayUTC(t).Equal(chosen) }); err != nil {
+	if hits, err = f.find(func(t time.Time) bool { return chosen[dateutil.CalendarDayUTC(t)] }); err != nil {
 		return Calendar{}, err
 	}
+	if out.ChosenTotal, err = b.summed(hits); err != nil {
+		return Calendar{}, err
+	}
+	if out.ChosenDays, err = b.daySums(hits, func(t time.Time) time.Time { return t }); err != nil {
+		return Calendar{}, err
+	}
+	slices.Reverse(out.ChosenDays)
 	for _, h := range hits {
 		row, err := b.row(h, f)
 		if err != nil {
@@ -58,6 +65,25 @@ func (b *books) calendar(view View) (Calendar, error) {
 		out.Chosen = append(out.Chosen, row)
 	}
 	return out, nil
+}
+
+// chosenDaySet normalizes requested calendar days, ignoring zero values and duplicates and keeping at most MaxCalendarDays.
+func chosenDaySet(days []time.Time) map[time.Time]bool {
+	out := make(map[time.Time]bool, min(len(days), MaxCalendarDays))
+	for _, d := range days {
+		if d.IsZero() {
+			continue
+		}
+		day := dateutil.CalendarDayUTC(d)
+		if out[day] {
+			continue
+		}
+		out[day] = true
+		if len(out) == MaxCalendarDays {
+			break
+		}
+	}
+	return out
 }
 
 // daySums adds hits up by the day that first gives for theirs, the first day first.

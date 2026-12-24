@@ -41,12 +41,17 @@ func (s sheet) found() found {
 
 // evidence is the picture, the tools, the accounts below them, and at the end those that were put away.
 func (p *page) evidence(ctx context.Context, s rx.Getter[sheet]) h.Node {
-	return widgets.Stack(ctx, widgets.StackOpts{Common: kit.Common{Attrs: []h.Item{h.Ref(p.around)}}, Items: []func(context.Context) h.Node{
-		func(context.Context) h.Node { return p.held(s) },
+	list := []func(context.Context) h.Node{
 		func(context.Context) h.Node {
 			return h.If(func(t *rx.Track) bool { return s(t).Accounts > 0 && (s(t).CanSearch || !p.phone(t)) }, func(ctx context.Context) h.Node { return p.tools(ctx, s) })
 		},
 		func(context.Context) h.Node { return p.inUse(s) },
+	}
+	return design.Stacked(ctx,
+		func(context.Context) h.Node { return p.held(s) },
+		func(ctx context.Context) h.Node {
+			return widgets.Stack(ctx, widgets.StackOpts{Common: kit.Common{Attrs: []h.Item{h.Ref(p.around)}}, Items: list})
+		},
 		func(context.Context) h.Node {
 			return h.If(func(t *rx.Track) bool { return len(s(t).Archived) > 0 }, func(ctx context.Context) h.Node {
 				return design.Rows(ctx, design.RowsOpts{Title: kit.Msg("web.accounts.archived"), Rows: func(t *rx.Track) []design.Row {
@@ -59,7 +64,7 @@ func (p *page) evidence(ctx context.Context, s rx.Getter[sheet]) h.Node {
 				}})
 			})
 		},
-	}})
+	)
 }
 
 // tools choose how the accounts are put together, and find one of many. On a phone the first is in
@@ -80,7 +85,7 @@ func (p *page) tools(ctx context.Context, s rx.Getter[sheet]) h.Node {
 func (p *page) groupings(ctx context.Context, s rx.Getter[sheet]) h.Node {
 	chosen := rx.New("")
 	rx.WatchSync(ctx, func(t *rx.Track) { chosen.Set(string(s(t).By)) })
-	return kit.Segmented(ctx, kit.SegmentedOpts{
+	return design.Segmented(ctx, kit.SegmentedOpts{
 		Common: kit.Common{ID: "view"}, Label: kit.Msg("web.accounts.view"), Value: chosen,
 		OptionsFn: func(t *rx.Track) []kit.Option { return options("web.accounts.view.", s(t).groupings()...) },
 		OnChange:  p.groupBy,
@@ -163,7 +168,7 @@ func (p *page) inUse(s rx.Getter[sheet]) h.Node {
 				})
 			}}
 		}
-		return widgets.Grid(ctx, widgets.GridOpts{Columns: now.sides, Items: items})
+		return widgets.Grid(ctx, widgets.GridOpts{Columns: now.sides, Gap: widgets.GapLG, Items: items})
 	})
 }
 
@@ -183,7 +188,7 @@ func (p *page) nothing(ctx context.Context, now shape) h.Node {
 			o.Actions = []widgets.Action{{ID: "add", Label: kit.Msg("web.accounts.add"), OnClick: func() { p.open(panel{verb: openVerb, id: design.OpenNew}) }}}
 		}
 	}
-	return widgets.EmptyState(ctx, o)
+	return design.EmptyState(ctx, o)
 }
 
 func (p *page) side(ctx context.Context, s rx.Getter[sheet], side rx.Getter[accounts.Side]) h.Node {

@@ -38,6 +38,8 @@ func manyFilters(t *testing.T, at string) *webuitest.Screen {
 			Matches: rx.Const("Show 3"), Filters: []design.Filter{
 				{ID: "for", Label: kit.Lit("For"), Several: true, Options: rx.Const(options("Ana", "Ben", "Caro"))},
 				{ID: "amount", Label: kit.Lit("Amount"), Range: amount},
+				{ID: "bank", Label: kit.Lit("Bank"), Options: rx.Const([]kit.Option{{Label: kit.Lit("Any bank")}})},
+				{ID: "tag", Label: kit.Lit("Tag"), Several: true, Options: rx.Const([]kit.Option(nil))},
 			},
 		}))
 	})
@@ -75,4 +77,25 @@ func TestFilterChipsAreTakenOff(t *testing.T) {
 	})
 	s.Press("button", "Clear filters")
 	s.WaitFor("nothing", func() bool { return address(s) == "" })
+}
+
+func TestFilterByAmountTheOtherWayRound(t *testing.T) {
+	s := manyFilters(t, "?min=300&max=100")
+	s.WaitFor("the chip", func() bool { return strings.Contains(s.Text(), "Amount: $100 to $300") })
+	if got := s.QueryAll("#limits")[0].Text(); got != "at least $100, at most $300" {
+		t.Errorf("the page hears %q", got)
+	}
+}
+
+// A filter with nothing to choose is not offered, unless it is on and somebody may want to take it off.
+func TestFiltersWithoutAChoiceAreLeftOut(t *testing.T) {
+	s := manyFilters(t, "?open=filters")
+	s.WaitFor("the drawer", func() bool { return strings.Contains(s.Text(), "Caro") })
+	for _, name := range []string{"bank", "tag"} {
+		if len(s.QueryAll("#filter-"+name)) > 0 {
+			t.Errorf("%s is offered without a choice", name)
+		}
+	}
+	s = manyFilters(t, "?open=filters&bank=gone")
+	s.WaitFor("the bank that is on", func() bool { return len(s.QueryAll("#filter-bank")) == 1 })
 }

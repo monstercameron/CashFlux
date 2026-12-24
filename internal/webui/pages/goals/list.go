@@ -58,14 +58,14 @@ func (p *page) register(ctx context.Context, s rx.Getter[sheet]) h.Node {
 	part := func(when rx.Getter[bool], view func(context.Context) h.Node) func(context.Context) h.Node {
 		return func(context.Context) h.Node { return h.If(when, view) }
 	}
-	return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapLG, Items: []func(context.Context) h.Node{
+	return design.Stacked(ctx,
 		part(func(t *rx.Track) bool { return len(s(t).drawn()) > 0 }, func(ctx context.Context) h.Node { return p.picture(ctx, s) }),
 		part(func(t *rx.Track) bool { return len(s(t).asking()) > 0 }, func(ctx context.Context) h.Node { return p.questions(ctx, s) }),
 		part(func(t *rx.Track) bool { return len(rest(t)) > 0 }, func(ctx context.Context) h.Node {
 			return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.goals.title"), OnFold: p.fold, Groups: rest})
 		}),
 		part(func(t *rx.Track) bool { return len(s(t).Places) > 0 }, func(ctx context.Context) h.Node { return p.money(ctx, s) }),
-	}})
+	)
 }
 
 func (p *page) fold(id string, folded bool) {

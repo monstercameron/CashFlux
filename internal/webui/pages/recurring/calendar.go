@@ -28,10 +28,7 @@ func (p *page) calendar(ctx context.Context, s rx.Getter[sheet]) h.Node {
 			return says(ctx, func(t *rx.Track) []design.Sentence { return stillAhead(s(t)) })
 		},
 		func(ctx context.Context) h.Node {
-			return widgets.Grid(ctx, widgets.GridOpts{Columns: 3, Gap: widgets.GapLG, Items: []widgets.GridItem{
-				{Body: func(ctx context.Context) h.Node { return p.month(ctx, s) }},
-				{Span: 2, Body: func(ctx context.Context) h.Node { return p.agenda(ctx, s) }},
-			}})
+			return design.Beside(ctx, func(ctx context.Context) h.Node { return p.month(ctx, s) }, func(ctx context.Context) h.Node { return p.agenda(ctx, s) })
 		},
 	}})
 }
@@ -88,7 +85,7 @@ func (p *page) month(ctx context.Context, s rx.Getter[sheet]) h.Node {
 		OnChange: func(day string) { p.show(map[string]string{dayKey: day}) },
 		FormatDate: func(ctx context.Context, date a11y.CalendarDate) kit.Text {
 			day, _ := time.Parse(time.DateOnly, date.ISO())
-			return kit.Lit(design.Day(ctx, day, now.Today))
+			return kit.Lit(design.DayAlone(ctx, day, now.Today))
 		},
 		// DayMeta would put the number into the name of the day as well, but it is read only once:
 		// monstercameron/GoWebFrameWidgets#214.
@@ -139,7 +136,7 @@ func (p *page) agenda(ctx context.Context, s rx.Getter[sheet]) h.Node {
 				}
 				return i18n.T(ctx, "web.recurring.calendar.empty", i18n.Str("month", design.Month(s(t).Agenda.From)))
 			}
-			return widgets.EmptyState(ctx, widgets.EmptyOpts{Title: kit.Fn(title), HeadingLevel: 2, Compact: true})
+			return design.EmptyState(ctx, widgets.EmptyOpts{Title: kit.Fn(title), HeadingLevel: 2, Compact: true})
 		},
 		func(ctx context.Context) h.Node {
 			return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.recurring.title"), Groups: groups})

@@ -55,7 +55,7 @@ func written(words []pages.Words) design.Sentence {
 		case piece.Value == nil:
 			parts[i] = design.Word("", piece.Text)
 		case piece.Value.Kind == pages.Month:
-			parts[i] = design.Word("", piece.Value.Day.Format("January"))
+			parts[i] = design.Word("", design.DateText(piece.Value.Day, design.MonthName))
 		default:
 			parts[i] = design.Figure("", valueText(*piece.Value), design.Plain)
 		}

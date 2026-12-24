@@ -68,15 +68,23 @@ func (b *selectionBar) draw(ctx context.Context, actions []BulkAction) h.Node {
 				b.End()
 			}
 		}),
-		h.Span(barCount.Sheet(), h.Text(count)),
-		kit.Button(ctx, kit.ButtonOpts{
+		h.Div(barSays.Sheet(), h.Span(barCount.Sheet(), h.Text(count)), b.says()),
+		Button(ctx, kit.ButtonOpts{
 			Common: kit.Common{Size: kit.SizeSm, Disabled: func(t *rx.Track) bool { all, _ := b.chosen(t, b.all(t)); return all }},
 			Label:  kit.Msg("web.select.all"), Variant: kit.Ghost, OnClick: func() { b.ids.Set(slices.Clone(b.all(rx.Untracked()))) },
 		}),
 		h.Div(append(b.buttons(ctx, actions), barActions.Sheet())...),
-		h.Div(barClose.Sheet(), kit.Button(ctx, kit.ButtonOpts{
+		h.Div(barClose.Sheet(), Button(ctx, kit.ButtonOpts{
 			Common: kit.Common{Size: kit.SizeSm, AriaLabel: kit.Msg("web.select.stop")}, IconOnly: true, Leading: IconClose.Draw, Variant: kit.Ghost, OnClick: b.End,
 		}))))
+}
+
+// says is what the chosen records come to.
+func (b *selectionBar) says() h.Node {
+	if b.Says == nil {
+		return h.Fragment()
+	}
+	return h.Span(barSum.Sheet(), h.Data("sum", ""), h.Text(b.Says))
 }
 
 // buttons are the first two actions and a menu with the others.
@@ -87,7 +95,7 @@ func (b *selectionBar) buttons(ctx context.Context, actions []BulkAction) []h.It
 			out = append(out, b.menu(ctx, a.Label, a.Choices))
 			continue
 		}
-		out = append(out, kit.Button(ctx, kit.ButtonOpts{
+		out = append(out, Button(ctx, kit.ButtonOpts{
 			Common: kit.Common{ID: a.ID, Size: kit.SizeSm, Disabled: b.empty}, Label: a.Label, Variant: kit.Secondary, OnClick: func() { b.do(a) },
 		}))
 	}
@@ -118,7 +126,7 @@ func (b *selectionBar) menu(ctx context.Context, label kit.Text, choices []BulkC
 			entries[i].OnSelect = func() { b.do(BulkAction{Run: c.Run, Open: c.open}) }
 		}
 	}
-	return widgets.Menu(ctx, widgets.MenuOpts{
+	return Menu(ctx, widgets.MenuOpts{
 		Common: kit.Common{Size: kit.SizeSm, Disabled: b.empty}, Label: label, Items: entries, Variant: kit.Secondary, Placement: a11y.TopEnd,
 	})
 }

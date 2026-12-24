@@ -40,7 +40,7 @@ func heldPart(ctx context.Context, _ *router.Context) h.Node {
 				})
 			},
 			func(ctx context.Context) h.Node {
-				return kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "change"}, Label: kit.Lit("Pay the mortgage, or take it back"), Variant: kit.Secondary, OnClick: func() { paid.Set(!paid.Peek()) }})
+				return design.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "change"}, Label: kit.Lit("Pay the mortgage, or take it back"), Variant: kit.Secondary, OnClick: func() { paid.Set(!paid.Peek()) }})
 			},
 		}})
 	})

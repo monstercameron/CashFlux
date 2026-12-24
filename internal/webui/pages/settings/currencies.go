@@ -220,7 +220,7 @@ func (p *page) lookup(ctx context.Context, close func()) h.Node {
 	chosen := rx.NewEqual(map[string]bool{}, never)
 	return h.IfElse(func(t *rx.Track) bool { return len(found.Get(t)) == 0 }, func(ctx context.Context) h.Node {
 		return design.Record(ctx, design.RecordOpts{
-			Answer: rx.Const([]design.Sentence{design.Say("web.settings.lookup.sent")}), Close: close,
+			Answer: rx.Const([]design.Sentence{design.Say("web.settings.lookup.sent")}),
 			Main: &widgets.Action{ID: "ask", Label: kit.Msg("web.settings.lookup.do"), Busy: p.run.IsBusy, OnClick: func() {
 				p.act(kit.Text{}, func(ctx context.Context) error {
 					proposals, err := p.area.LookUp(ctx)
@@ -236,7 +236,6 @@ func (p *page) lookup(ctx context.Context, close func()) h.Node {
 		})
 	}, func(ctx context.Context) h.Node {
 		return design.Record(ctx, design.RecordOpts{
-			Close: close,
 			Main: &widgets.Action{ID: "save-rates", Label: kit.Msg("web.settings.lookup.save"), Busy: p.run.IsBusy, OnClick: func() {
 				keep := slices.DeleteFunc(slices.Clone(found.Peek()), func(r settings.Proposal) bool { return !chosen.Peek()[r.Code] })
 				p.do(kit.Msg("web.settings.lookup.saved"), func(ctx context.Context) (kernel.Receipt, error) {

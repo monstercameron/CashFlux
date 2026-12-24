@@ -118,8 +118,8 @@ func inUnits(n, unit int64) int64 {
 	return size * (step / (unit / 10))
 }
 
-// Clock writes a time of day: "2:05 PM". English only for the reason Day gives.
-func Clock(_ context.Context, at time.Time) string { return at.Format("3:04 PM") }
+// Clock writes a time of day: "2:05 PM", or "14:05" in the languages that count to 24.
+func Clock(_ context.Context, at time.Time) string { return DateText(at, TimeOfDay) }
 
 // Moment writes when something happened: "2:24 PM" today, "yesterday, 2:24 PM" or
 // "Dec 3, 2:24 PM" before. Both come from the kernel, in the household's time zone.
@@ -128,7 +128,7 @@ func Moment(ctx context.Context, at, today time.Time) string {
 	if day.Equal(now) {
 		return Clock(ctx, at)
 	}
-	return i18n.T(ctx, "web.moment", i18n.Str("day", Day(ctx, day, now)), i18n.Str("time", Clock(ctx, at)))
+	return i18n.T(ctx, "web.moment", i18n.Str("day", DayAlone(ctx, day, now)), i18n.Str("time", Clock(ctx, at)))
 }
 
 // dateOf returns the date of a moment as a day without a time zone, so that days are 24 hours apart
@@ -139,7 +139,7 @@ func dateOf(at time.Time) time.Time {
 }
 
 // ShortMonth writes a month in three letters, for the scale of a chart: "Jan".
-func ShortMonth(day time.Time) string { return day.Format("Jan") }
+func ShortMonth(day time.Time) string { return DateText(day, MonthShort) }
 
 // ValueText writes a value the kernel returned without saying what kind it is, such as a field
 // before and after a change: amounts in full, days with their year, yes and no. A money.Rate is
@@ -172,7 +172,7 @@ func ValueText(ctx context.Context, value any) string {
 	case money.Rate:
 		return RateText(v)
 	case time.Time:
-		return v.Format("Jan 2, 2006")
+		return DateText(v, DayFull)
 	case []string:
 		return ValueText(ctx, strings.Join(v, ", "))
 	}

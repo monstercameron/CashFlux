@@ -1,0 +1,204 @@
+// SPDX-License-Identifier: MIT
+
+//go:build !js || !wasm
+
+package transactions_test
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/router"
+	"github.com/monstercameron/GoWebFrameWerks/testkit"
+	"github.com/monstercameron/GoWebFrameWerks/web/observers"
+
+	"github.com/monstercameron/GoWebFrameWidgets/ds"
+
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
+	"github.com/monstercameron/CashFlux/internal/rules"
+	page "github.com/monstercameron/CashFlux/internal/webui/pages/transactions"
+	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
+)
+
+func wideReal(t *testing.T, app *webuitest.App, address string) *webuitest.Screen {
+	t.Helper()
+	window := observers.NewMocks()
+	window.SetMediaQuery(ds.AtLG, true)
+	build := page.Page(transactions.New(app.Kernel))
+	return app.Open(t, "/transactions", address, func(ctx context.Context, rc *router.Context) h.Node {
+		return build(observers.WithMocks(ctx, window), rc)
+	}, page.Copy)
+}
+
+func phoneOpen(t *testing.T, area transactions.API, address string) *webuitest.Screen {
+	t.Helper()
+	window := observers.NewMocks()
+	window.SetMediaQuery(ds.BelowMD, true)
+	build := page.Page(area)
+	return webuitest.New(t).Open(t, "/transactions", address, func(ctx context.Context, rc *router.Context) h.Node {
+		return build(observers.WithMocks(ctx, window), rc)
+	}, page.Copy)
+}
+
+func TestReviewWideTableColumnsAndSingleButton(t *testing.T) {
+	s := wide(t, page.Example(), "/transactions?review=waiting")
+	s.WaitFor("the review table", has(s, "Day", "Paid to or from", "Category", "Account", "Amount", "Corner Market", "Use Groceries"))
+	if len(s.QueryAll("table")) != 1 {
+		t.Fatalf("expected 1 table, got %d", len(s.QueryAll("table")))
+	}
+	if strings.Contains(s.Text(), "Suggestions we are sure of") {
+		t.Error("wide review should not show tier group headings")
+	}
+	// The button names the category, so the reason does not say it again and fits on a line.
+	if text := s.Text(); !strings.Contains(text, "You filed it there 6 times") || strings.Contains(text, "Groceries, because") {
+		t.Errorf("the reason: %s", text)
+	}
+	// Every row has at most one button, inside the Category column (index 3 after checkbox, Day, Name).
+	rows := s.QueryAll("tbody tr")
+	if len(rows) == 0 {
+		t.Fatal("no review rows")
+	}
+	if n := len(s.QueryAll("tbody th button")); n != 0 {
+		t.Errorf("Name column has %d buttons, want 0", n)
+	}
+	if n := len(s.QueryAll("tbody [role=group] button")); n != len(rows) {
+		t.Errorf("expected 1 action button per row (%d rows), got %d", len(rows), n)
+	}
+	cats := column(s, 3)
+	if !strings.Contains(cats[0], "Use Groceries") || !strings.Contains(cats[1], "Choose category") {
+		t.Errorf("Category column = %q, expected buttons inside Category column", cats)
+	}
+	// Second choice ("Other category") lives in the More menu and opens the categorize drawer.
+	s.Press("button", "More for Corner Market")
+	s.Press("menuitem", "Other category")
+	s.WaitFor("categorize drawer", has(s, "Save category"))
+}
+
+func TestReviewWideUseAllAndUndo(t *testing.T) {
+	app := webuitest.New(t)
+	kerneltest.Seed(t, app.Fixture, kernel.Accounts,
+		domain.Account{ID: "checking", Name: "Everyday Checking", Type: domain.TypeChecking, Class: domain.ClassAsset, Currency: "USD", OpeningBalance: usd(1_000_00)})
+	kerneltest.Seed(t, app.Fixture, kernel.Categories,
+		domain.Category{ID: "food", Name: "Groceries", Kind: domain.KindExpense},
+		domain.Category{ID: "fun", Name: "Fun", Kind: domain.KindExpense})
+	// Two sure shops via rules (3 txns total) and one open shop that must stay untouched.
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions,
+		domain.Transaction{ID: "a1", AccountID: "checking", Date: march(10), Payee: "Market A", Desc: "Market A", Amount: usd(-10_00)},
+		domain.Transaction{ID: "a2", AccountID: "checking", Date: march(11), Payee: "Market A", Desc: "Market A", Amount: usd(-15_00)},
+		domain.Transaction{ID: "b1", AccountID: "checking", Date: march(12), Payee: "Cafe B", Desc: "Cafe B", Amount: usd(-8_00)},
+		domain.Transaction{ID: "u1", AccountID: "checking", Date: march(13), Payee: "Mystery Shop", Desc: "Mystery Shop", Amount: usd(-20_00)})
+	// Seed rules so Market A and Cafe B are TierSure.
+	kerneltest.Seed(t, app.Fixture, kernel.Rules,
+		rules.Rule{ID: "r1", Match: "Market A", SetCategoryID: "food"},
+		rules.Rule{ID: "r2", Match: "Cafe B", SetCategoryID: "fun"})
+
+	s := wideReal(t, app, "/transactions?review=waiting")
+	s.WaitFor("use all button", has(s, "Use all 3 sure suggestions", "Payments"))
+	s.Press("button", "Use all 3 sure suggestions")
+	s.WaitFor("filed", has(s, "3 transactions filed"))
+	if stored(t, app, "a1").CategoryID != "food" || stored(t, app, "b1").CategoryID != "fun" || stored(t, app, "u1").CategoryID != "" {
+		t.Fatalf("unexpected categories after use-all: a1=%q b1=%q u1=%q",
+			stored(t, app, "a1").CategoryID, stored(t, app, "b1").CategoryID, stored(t, app, "u1").CategoryID)
+	}
+	s.Press("button", "Undo")
+	s.WaitFor("undone", has(s, "Market A", "Cafe B"))
+	if stored(t, app, "a1").CategoryID != "" || stored(t, app, "a2").CategoryID != "" || stored(t, app, "b1").CategoryID != "" {
+		t.Fatal("undo did not restore all three sure transactions")
+	}
+}
+
+func TestReviewWideSelectShopsAndChangeCategory(t *testing.T) {
+	app := webuitest.New(t)
+	kerneltest.Seed(t, app.Fixture, kernel.Accounts,
+		domain.Account{ID: "checking", Name: "Everyday Checking", Type: domain.TypeChecking, Class: domain.ClassAsset, Currency: "USD", OpeningBalance: usd(1_000_00)})
+	kerneltest.Seed(t, app.Fixture, kernel.Categories,
+		domain.Category{ID: "food", Name: "Groceries", Kind: domain.KindExpense},
+		domain.Category{ID: "home", Name: "Home", Kind: domain.KindExpense})
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions,
+		domain.Transaction{ID: "s1", AccountID: "checking", Date: march(10), Payee: "Shop Alpha", Desc: "Shop Alpha", Amount: usd(-10_00)},
+		domain.Transaction{ID: "s2", AccountID: "checking", Date: march(11), Payee: "Shop Alpha", Desc: "Shop Alpha", Amount: usd(-15_00)},
+		domain.Transaction{ID: "s3", AccountID: "checking", Date: march(12), Payee: "Shop Beta", Desc: "Shop Beta", Amount: usd(-20_00)},
+		domain.Transaction{ID: "s4", AccountID: "checking", Date: march(13), Payee: "Shop Gamma", Desc: "Shop Gamma", Amount: usd(-30_00)})
+
+	s := wideReal(t, app, "/transactions?review=waiting")
+	s.WaitFor("shops", has(s, "Shop Alpha", "Shop Beta", "Shop Gamma"))
+	boxes := s.QueryAll("tbody input[type=checkbox]")
+	s.User.Click(boxes[0]) // Shop Alpha (2 txns)
+	s.User.Click(boxes[1]) // Shop Beta (1 txn)
+	// Bar honestly reports 3 transactions (not just 2 shops).
+	s.WaitFor("honest count", has(s, "3 transactions"))
+	s.Press("button", "Change")
+	s.WaitFor("change drawer", has(s, "Change 3 transactions"))
+	s.Press("radio", "Home")
+	press(t, s, "Save changes")
+	s.WaitFor("saved", has(s, "3 transactions changed"))
+	if stored(t, app, "s1").CategoryID != "home" || stored(t, app, "s2").CategoryID != "home" || stored(t, app, "s3").CategoryID != "home" {
+		t.Fatal("selected shops' waiting transactions were not updated")
+	}
+	if stored(t, app, "s4").CategoryID != "" {
+		t.Fatal("unselected shop transaction was modified")
+	}
+}
+
+func TestReviewWideSortWritesAddress(t *testing.T) {
+	window := observers.NewMocks()
+	window.SetMediaQuery(ds.AtLG, true)
+	build := page.Page(page.Example())
+	var routerCtx *router.Context
+	s := webuitest.New(t).Open(t, "/transactions", "/transactions?review=waiting", func(ctx context.Context, rc *router.Context) h.Node {
+		routerCtx = rc
+		return build(observers.WithMocks(ctx, window), rc)
+	}, page.Copy)
+	s.WaitFor("table", has(s, "Paid to or from"))
+	query := func() string { return routerCtx.PeekQuery("sort") }
+	click := func() { s.User.Click(headingOf(t, s, "Paid to or from")) }
+	click()
+	s.WaitFor("sort=payee", func() bool { return query() == "payee" })
+	click()
+	s.WaitFor("sort=-payee", func() bool { return query() == "-payee" })
+	click()
+	s.WaitFor("sort cleared", func() bool { return query() == "" })
+}
+
+func TestReviewWideViewerHasNoControls(t *testing.T) {
+	f := examples()
+	f.review = func(r *transactions.Review) { r.CanEdit = false }
+	f.page = func(p *transactions.Page) { p.CanEdit = false }
+	s := wide(t, f, "/transactions?review=waiting")
+	s.WaitFor("table", has(s, "Corner Market"))
+	if n := len(s.QueryAll("tbody input[type=checkbox]")); n != 0 {
+		t.Errorf("viewer sees %d checkboxes", n)
+	}
+	if n := len(s.QueryAll("tbody button")); n != 0 {
+		t.Errorf("viewer sees %d row buttons", n)
+	}
+	if strings.Contains(s.Text(), "sure suggestion") {
+		t.Error("viewer sees use-all button")
+	}
+}
+
+func TestReviewPhoneLayoutKeepsGroupsAndOneButton(t *testing.T) {
+	s := phoneOpen(t, page.Example(), "/transactions?review=waiting")
+	s.WaitFor("groups", has(s, "Suggestions we are sure of", "No suggestion", "Corner Market"))
+	if len(s.QueryAll("table")) != 0 {
+		t.Error("phone review should not render a table")
+	}
+	// Corner Market has one button ("Use Groceries") and "Other category" in its menu.
+	var actions []*testkit.TestEl
+	for _, b := range s.QueryAll("[data-row] [role=group] button") {
+		if strings.Contains(b.Text(), "Use Groceries") || strings.Contains(b.Text(), "Other category") {
+			actions = append(actions, b)
+		}
+	}
+	if len(actions) != 1 || !strings.Contains(actions[0].Text(), "Use Groceries") {
+		t.Fatalf("expected 1 button (Use Groceries) on phone row, got %d", len(actions))
+	}
+	s.Press("button", "More for Corner Market")
+	s.Press("menuitem", "Other category")
+	s.WaitFor("categorize drawer", has(s, "Save category"))
+}

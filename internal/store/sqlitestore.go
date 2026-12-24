@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"sync/atomic"
 
@@ -23,12 +24,15 @@ import (
 // as a JSON document keyed by id, which keeps ingress (Load) and egress
 // (Snapshot) clean and round-trippable while still giving us SQL on top.
 type SQLiteStore struct {
-	db               *sql.DB
-	revision         atomic.Uint64
-	contentRevision  atomic.Uint64
-	captureReady     bool
-	debtCaptureReady bool
-	unitsFollower    atomic.Pointer[func(currency.Units)]
+	db                   *sql.DB
+	revision             atomic.Uint64
+	contentRevision      atomic.Uint64
+	captureReady         bool
+	debtSchemaReady      bool
+	debtCaptureReady     bool
+	transferCleanupReady bool
+	setupMu              sync.Mutex // guards the three Ready fields after NewMemory
+	unitsFollower        atomic.Pointer[func(currency.Units)]
 
 	commitsMu sync.Mutex
 	commits   []commitRange // of CommitAt, oldest first, until PruneChanges
@@ -79,6 +83,30 @@ CREATE TABLE IF NOT EXISTS appkv             (k TEXT PRIMARY KEY, v TEXT NOT NUL
 CREATE TABLE IF NOT EXISTS settingskv        (k TEXT PRIMARY KEY, v TEXT NOT NULL);
 `
 
+var memoryInitSQL = sync.OnceValue(func() string {
+	var b strings.Builder
+	b.Grow(32768)
+	b.WriteString("BEGIN;\n")
+	b.WriteString(sqliteSchema)
+	b.WriteString("\n")
+	b.WriteString(transferReceiptCleanupTriggerSQL)
+	b.WriteString(";\n")
+	b.WriteString(`CREATE TEMP TABLE store_change_journal (
+ seq INTEGER PRIMARY KEY AUTOINCREMENT, table_name TEXT NOT NULL,
+ record_id TEXT NOT NULL, before_value TEXT, after_value TEXT);
+CREATE TEMP TABLE store_capture_meta (pruned INTEGER NOT NULL);
+INSERT INTO store_capture_meta VALUES(0);
+`)
+	for _, table := range allRecordTables() {
+		if table.name == "debt_payment_links" || table.name == "debt_payee_rules" || table.name == "debt_payment_link_txns" {
+			continue
+		}
+		b.WriteString(tableCaptureSQL(table))
+	}
+	b.WriteString("COMMIT;\n")
+	return b.String()
+})
+
 // NewMemory opens a fresh in-memory SQLite database and creates the schema. A
 // single connection is pinned so the in-memory database is shared across calls.
 func NewMemory() (*SQLiteStore, error) {
@@ -89,20 +117,19 @@ func NewMemory() (*SQLiteStore, error) {
 	db.SetMaxOpenConns(1)
 	// TEMP tables, triggers, and statement journals must remain in memory in
 	// browser builds, where SQLite cannot create its usual /tmp backing files.
-	if _, err := db.Exec("PRAGMA temp_store=MEMORY"); err != nil {
+	if _, err := db.Exec("PRAGMA temp_store=MEMORY; PRAGMA locking_mode=EXCLUSIVE"); err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("store: configure temporary storage: %w", err)
 	}
-	if _, err := db.Exec(sqliteSchema); err != nil {
+	if _, err := db.Exec(memoryInitSQL()); err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("store: schema: %w", err)
 	}
-	s := &SQLiteStore{db: db}
-	if err := s.installChangeCapture(); err != nil {
-		_ = db.Close()
-		return nil, err
-	}
-	return s, nil
+	return &SQLiteStore{
+		db:                   db,
+		captureReady:         true,
+		transferCleanupReady: true,
+	}, nil
 }
 
 // Close releases the database.
@@ -122,21 +149,44 @@ func (s *SQLiteStore) CheckReady() error {
 	return nil
 }
 
-func replaceRows[T any](tx *sql.Tx, table string, items []T, idOf func(T) string) error {
-	if _, err := tx.Exec("DELETE FROM " + table); err != nil {
-		return err
+const insertBatchSize = 100
+
+var batchValues2 = func() [insertBatchSize + 1]string {
+	var out [insertBatchSize + 1]string
+	var b strings.Builder
+	for i := 1; i <= insertBatchSize; i++ {
+		if i > 1 {
+			b.WriteByte(',')
+		}
+		b.WriteString("(?,?)")
+		out[i] = b.String()
 	}
-	stmt, err := tx.Prepare("INSERT INTO " + table + "(id, data) VALUES(?, ?)")
-	if err != nil {
-		return err
-	}
-	defer stmt.Close()
-	for _, it := range items {
-		data, err := json.Marshal(it)
-		if err != nil {
+	return out
+}()
+
+func replaceRows[T any](tx *sql.Tx, table string, items []T, idOf func(T) string, fresh bool) error {
+	if !fresh {
+		if _, err := tx.Exec("DELETE FROM " + table); err != nil {
 			return err
 		}
-		if _, err := stmt.Exec(idOf(it), string(data)); err != nil {
+	}
+	if len(items) == 0 {
+		return nil
+	}
+	prefix := "INSERT INTO " + table + "(id, data) VALUES "
+	var args [insertBatchSize * 2]any
+	for start := 0; start < len(items); start += insertBatchSize {
+		end := min(start+insertBatchSize, len(items))
+		chunk := items[start:end]
+		for i, it := range chunk {
+			data, err := json.Marshal(it)
+			if err != nil {
+				return err
+			}
+			args[2*i] = idOf(it)
+			args[2*i+1] = string(data)
+		}
+		if _, err := tx.Exec(prefix+batchValues2[len(chunk)], args[:2*len(chunk)]...); err != nil {
 			return err
 		}
 	}
@@ -188,117 +238,126 @@ func (s *SQLiteStore) loadPreparedRows(ds Dataset) error {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	// The triggers journal every write to every table, so a journal that never moved proves that
+	// there is nothing to clear.
+	cursor, err := changeCursor(tx)
+	if err != nil {
+		return err
+	}
+	fresh := cursor == 0
 
-	if err := replaceRows(tx, "members", ds.Members, func(m domain.Member) string { return m.ID }); err != nil {
+	if err := replaceRows(tx, "members", ds.Members, func(m domain.Member) string { return m.ID }, fresh); err != nil {
 		return err
 	}
-	if err := replaceRows(tx, "accounts", ds.Accounts, func(a domain.Account) string { return a.ID }); err != nil {
+	if err := replaceRows(tx, "accounts", ds.Accounts, func(a domain.Account) string { return a.ID }, fresh); err != nil {
 		return err
 	}
-	if err := replaceRows(tx, "categories", ds.Categories, func(c domain.Category) string { return c.ID }); err != nil {
+	if err := replaceRows(tx, "categories", ds.Categories, func(c domain.Category) string { return c.ID }, fresh); err != nil {
 		return err
 	}
-	if err := replaceRows(tx, "transactions", ds.Transactions, func(t domain.Transaction) string { return t.ID }); err != nil {
+	if err := replaceRows(tx, "transactions", ds.Transactions, func(t domain.Transaction) string { return t.ID }, fresh); err != nil {
 		return err
 	}
-	if err := replaceRows(tx, "budgets", ds.Budgets, func(b domain.Budget) string { return b.ID }); err != nil {
+	if err := replaceRows(tx, "budgets", ds.Budgets, func(b domain.Budget) string { return b.ID }, fresh); err != nil {
 		return err
 	}
-	if err := replaceRows(tx, "goals", ds.Goals, func(g domain.Goal) string { return g.ID }); err != nil {
+	if err := replaceRows(tx, "goals", ds.Goals, func(g domain.Goal) string { return g.ID }, fresh); err != nil {
 		return err
 	}
-	if err := replaceRows(tx, "realizedsales", ds.RealizedSales, func(r domain.RealizedSale) string { return r.ID }); err != nil {
+	if err := replaceRows(tx, "realizedsales", ds.RealizedSales, func(r domain.RealizedSale) string { return r.ID }, fresh); err != nil {
 		return err
 	}
-	if err := replaceRows(tx, "holdings", ds.Holdings, func(h domain.Holding) string { return h.ID }); err != nil {
+	if err := replaceRows(tx, "holdings", ds.Holdings, func(h domain.Holding) string { return h.ID }, fresh); err != nil {
 		return err
 	}
-	if err := replaceRows(tx, "balance_snapshots", ds.BalanceSnapshots, func(s domain.BalanceSnapshot) string { return s.ID }); err != nil {
+	if err := replaceRows(tx, "balance_snapshots", ds.BalanceSnapshots, func(s domain.BalanceSnapshot) string { return s.ID }, fresh); err != nil {
 		return err
 	}
-	if err := replaceRows(tx, "tasks", ds.Tasks, func(t domain.Task) string { return t.ID }); err != nil {
+	if err := replaceRows(tx, "tasks", ds.Tasks, func(t domain.Task) string { return t.ID }, fresh); err != nil {
 		return err
 	}
-	if err := replaceRows(tx, "customfielddefs", ds.CustomFields, func(d customfields.Def) string { return d.ID }); err != nil {
+	if err := replaceRows(tx, "customfielddefs", ds.CustomFields, func(d customfields.Def) string { return d.ID }, fresh); err != nil {
 		return err
 	}
-	if err := replaceRows(tx, "rules", ds.Rules, func(r rules.Rule) string { return r.ID }); err != nil {
+	if err := replaceRows(tx, "rules", ds.Rules, func(r rules.Rule) string { return r.ID }, fresh); err != nil {
 		return err
 	}
-	if err := replaceRows(tx, "documents", ds.Documents, func(d domain.Document) string { return d.ID }); err != nil {
+	if err := replaceRows(tx, "documents", ds.Documents, func(d domain.Document) string { return d.ID }, fresh); err != nil {
 		return err
 	}
-	if err := replaceRows(tx, "savedinsights", ds.SavedInsights, func(s domain.SavedInsight) string { return s.ID }); err != nil {
+	if err := replaceRows(tx, "savedinsights", ds.SavedInsights, func(s domain.SavedInsight) string { return s.ID }, fresh); err != nil {
 		return err
 	}
-	if err := replaceRows(tx, "conversations", ds.Conversations, func(c domain.Conversation) string { return c.ID }); err != nil {
+	if err := replaceRows(tx, "conversations", ds.Conversations, func(c domain.Conversation) string { return c.ID }, fresh); err != nil {
 		return err
 	}
-	if err := replaceRows(tx, "recurring", ds.Recurring, func(r domain.Recurring) string { return r.ID }); err != nil {
+	if err := replaceRows(tx, "recurring", ds.Recurring, func(r domain.Recurring) string { return r.ID }, fresh); err != nil {
 		return err
 	}
-	if err := replaceRows(tx, "allocprofiles", ds.AllocProfiles, func(p domain.AllocationProfile) string { return p.ID }); err != nil {
+	if err := replaceRows(tx, "allocprofiles", ds.AllocProfiles, func(p domain.AllocationProfile) string { return p.ID }, fresh); err != nil {
 		return err
 	}
-	if err := replaceRows(tx, "formulas", ds.Formulas, func(f domain.Formula) string { return f.ID }); err != nil {
+	if err := replaceRows(tx, "formulas", ds.Formulas, func(f domain.Formula) string { return f.ID }, fresh); err != nil {
 		return err
 	}
-	if err := replaceRows(tx, "plans", ds.Plans, func(p domain.Plan) string { return p.ID }); err != nil {
+	if err := replaceRows(tx, "plans", ds.Plans, func(p domain.Plan) string { return p.ID }, fresh); err != nil {
 		return err
 	}
-	if err := replaceRows(tx, "custompages", ds.CustomPages, func(p domain.CustomPage) string { return p.ID }); err != nil {
+	if err := replaceRows(tx, "custompages", ds.CustomPages, func(p domain.CustomPage) string { return p.ID }, fresh); err != nil {
 		return err
 	}
-	if err := replaceRows(tx, "placements", ds.Placements, placementKey); err != nil {
+	if err := replaceRows(tx, "placements", ds.Placements, placementKey, fresh); err != nil {
 		return err
 	}
-	if err := replaceRows(tx, "molecules", ds.Molecules, func(m domain.Molecule) string { return m.Name }); err != nil {
+	if err := replaceRows(tx, "molecules", ds.Molecules, func(m domain.Molecule) string { return m.Name }, fresh); err != nil {
 		return err
 	}
-	if err := replaceRows(tx, "artifacts", ds.Artifacts, func(a domain.Artifact) string { return a.ID }); err != nil {
+	if err := replaceRows(tx, "artifacts", ds.Artifacts, func(a domain.Artifact) string { return a.ID }, fresh); err != nil {
 		return err
 	}
-	if err := replaceRows(tx, "workflows", ds.Workflows, func(w workflow.Workflow) string { return w.ID }); err != nil {
+	if err := replaceRows(tx, "workflows", ds.Workflows, func(w workflow.Workflow) string { return w.ID }, fresh); err != nil {
 		return err
 	}
-	if err := replaceRows(tx, "workflowruns", ds.WorkflowRuns, func(r workflow.Run) string { return r.ID }); err != nil {
+	if err := replaceRows(tx, "workflowruns", ds.WorkflowRuns, func(r workflow.Run) string { return r.ID }, fresh); err != nil {
 		return err
 	}
-	if err := replaceRows(tx, "sharedexpenses", ds.SharedExpenses, func(e domain.SharedExpense) string { return e.ID }); err != nil {
+	if err := replaceRows(tx, "sharedexpenses", ds.SharedExpenses, func(e domain.SharedExpense) string { return e.ID }, fresh); err != nil {
 		return err
 	}
-	if err := replaceRows(tx, "settlements", ds.Settlements, func(s domain.Settlement) string { return s.ID }); err != nil {
+	if err := replaceRows(tx, "settlements", ds.Settlements, func(s domain.Settlement) string { return s.ID }, fresh); err != nil {
 		return err
 	}
-	if err := replaceRows(tx, "earmarks", ds.Earmarks, func(e domain.Earmark) string { return e.ID }); err != nil {
+	if err := replaceRows(tx, "earmarks", ds.Earmarks, func(e domain.Earmark) string { return e.ID }, fresh); err != nil {
 		return err
 	}
-	if err := replaceRows(tx, "txnlinks", ds.TxnLinks, func(l domain.TxnLink) string { return l.ID }); err != nil {
+	if err := replaceRows(tx, "txnlinks", ds.TxnLinks, func(l domain.TxnLink) string { return l.ID }, fresh); err != nil {
 		return err
 	}
-	if err := replaceRows(tx, "events", ds.Events, func(e domain.Event) string { return e.ID }); err != nil {
+	if err := replaceRows(tx, "events", ds.Events, func(e domain.Event) string { return e.ID }, fresh); err != nil {
 		return err
 	}
-	if err := replaceRows(tx, "accountgroups", ds.AccountGroups, func(g domain.AccountGroup) string { return g.ID }); err != nil {
+	if err := replaceRows(tx, "accountgroups", ds.AccountGroups, func(g domain.AccountGroup) string { return g.ID }, fresh); err != nil {
 		return err
 	}
-	if err := replaceRows(tx, "sweeprules", ds.SweepRules, func(r domain.SweepRule) string { return r.ID }); err != nil {
+	if err := replaceRows(tx, "sweeprules", ds.SweepRules, func(r domain.SweepRule) string { return r.ID }, fresh); err != nil {
 		return err
 	}
-	if err := replaceRows(tx, "payeealiases", ds.PayeeAliases, func(p domain.PayeeAlias) string { return p.ID }); err != nil {
+	if err := replaceRows(tx, "payeealiases", ds.PayeeAliases, func(p domain.PayeeAlias) string { return p.ID }, fresh); err != nil {
 		return err
 	}
-	if err := replaceRows(tx, "subcancellations", ds.SubscriptionCancellations, func(c domain.SubscriptionCancellation) string { return c.ID }); err != nil {
+	if err := replaceRows(tx, "subcancellations", ds.SubscriptionCancellations, func(c domain.SubscriptionCancellation) string { return c.ID }, fresh); err != nil {
 		return err
 	}
-	if err := replaceRows(tx, "subignores", ds.SubscriptionIgnores, func(ig domain.SubscriptionIgnore) string { return ig.ID }); err != nil {
+	if err := replaceRows(tx, "subignores", ds.SubscriptionIgnores, func(ig domain.SubscriptionIgnore) string { return ig.ID }, fresh); err != nil {
 		return err
 	}
-	if err := replaceRows(tx, "debt_payment_links", ds.DebtPaymentLinks, func(link domain.DebtPaymentLink) string { return link.ID }); err != nil {
+	if err := replaceRows(tx, "debt_payment_links", ds.DebtPaymentLinks, func(link domain.DebtPaymentLink) string { return link.ID }, fresh); err != nil {
 		return err
 	}
-	if _, err := tx.Exec("DELETE FROM debt_payment_link_txns"); err != nil {
-		return err
+	if !fresh {
+		if _, err := tx.Exec("DELETE FROM debt_payment_link_txns"); err != nil {
+			return err
+		}
 	}
 	for _, link := range ds.DebtPaymentLinks {
 		for _, transactionID := range link.TransactionIDs {
@@ -310,13 +369,13 @@ func (s *SQLiteStore) loadPreparedRows(ds Dataset) error {
 			}
 		}
 	}
-	if err := replaceRows(tx, "debt_payee_rules", ds.DebtPayeeRules, func(rule domain.DebtPayeeRule) string { return rule.ID }); err != nil {
+	if err := replaceRows(tx, "debt_payee_rules", ds.DebtPayeeRules, func(rule domain.DebtPayeeRule) string { return rule.ID }, fresh); err != nil {
 		return err
 	}
-	if err := replaceRows(tx, "institutions", ds.Institutions, func(in domain.Institution) string { return in.ID }); err != nil {
+	if err := replaceRows(tx, "institutions", ds.Institutions, func(in domain.Institution) string { return in.ID }, fresh); err != nil {
 		return err
 	}
-	if err := replaceRows(tx, "audit_log", ds.AuditEntries, func(e auditlog.Entry) string { return e.ID }); err != nil {
+	if err := replaceRows(tx, "audit_log", ds.AuditEntries, func(e auditlog.Entry) string { return e.ID }, fresh); err != nil {
 		return err
 	}
 
@@ -324,20 +383,22 @@ func (s *SQLiteStore) loadPreparedRows(ds Dataset) error {
 	if err != nil {
 		return err
 	}
-	if _, err := tx.Exec("DELETE FROM settings"); err != nil {
-		return err
+	if !fresh {
+		if _, err := tx.Exec("DELETE FROM settings"); err != nil {
+			return err
+		}
 	}
 	if _, err := tx.Exec("INSERT INTO settings(id, data) VALUES('app', ?)", string(settingsData)); err != nil {
 		return err
 	}
 	// App/UI key-value state.
-	if err := replaceKVTable(tx, "appkv", ds.KV); err != nil {
+	if err := replaceKVTable(tx, "appkv", ds.KV, fresh); err != nil {
 		return err
 	}
-	if err := replaceKVTable(tx, "settingskv", ds.SettingsKV); err != nil {
+	if err := replaceKVTable(tx, "settingskv", ds.SettingsKV, fresh); err != nil {
 		return err
 	}
-	if err := replaceTransferReceipts(tx, ds.TransferOperations); err != nil {
+	if err := s.replaceTransferReceipts(tx, ds.TransferOperations, fresh); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {

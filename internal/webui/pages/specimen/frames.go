@@ -63,7 +63,7 @@ func beside(ctx context.Context, _ *router.Context) h.Node {
 }
 
 func panel(ctx context.Context, title, text string) h.Node {
-	return widgets.Panel(ctx, widgets.PanelOpts{Title: kit.Lit(title), Body: func(context.Context) h.Node { return h.P(h.T(text)) }})
+	return design.Panel(ctx, widgets.PanelOpts{Title: kit.Lit(title), Body: func(context.Context) h.Node { return h.P(h.T(text)) }})
 }
 
 func steps(ctx context.Context, rc *router.Context) h.Node {
@@ -82,7 +82,7 @@ func steps(ctx context.Context, rc *router.Context) h.Node {
 			return &design.Opening{Answer: []design.Sentence{design.Written(design.Word("", "You count in "), design.Figure("", "US dollars", design.Plain), design.Word("", "."))}}
 		},
 		Body: func(ctx context.Context) h.Node {
-			return h.Div(kit.Button(ctx, kit.ButtonOpts{Label: kit.Lit("Next"), OnClick: func() { rc.SetQuery("step", "2") }}))
+			return h.Div(design.Button(ctx, kit.ButtonOpts{Label: kit.Lit("Next"), OnClick: func() { rc.SetQuery("step", "2") }}))
 		},
 	})
 }

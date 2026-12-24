@@ -53,15 +53,19 @@ func (s service) Calendar(ctx context.Context) (Calendar, error) {
 	return out, nil
 }
 
-// languages returns English, which the app brings, and those somebody added texts for, by tag.
+// brought are the languages besides English that the app has texts in. internal/webui/language holds them, and
+// a test there compares the two.
+var brought = []string{"es"}
+
+// languages returns English and the others the app brings, and those somebody added texts for, by tag.
 func languages(r kernel.Reader) ([]Language, error) {
 	texts := make(map[string]map[string]string)
 	if _, err := loadJSON(r, kernel.SettingValues, languagesKey, &texts); err != nil {
 		return nil, err
 	}
-	tags := []string{string(i18n.English)}
+	tags := append([]string{string(i18n.English)}, brought...)
 	for tag, catalog := range texts {
-		if tag != string(i18n.English) && len(catalog) > 0 {
+		if !slices.Contains(tags, tag) && len(catalog) > 0 {
 			tags = append(tags, tag)
 		}
 	}

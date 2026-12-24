@@ -68,7 +68,7 @@ func (p *plan) now(ctx context.Context, page rx.Getter[fixplan.Page]) h.Node {
 		if s.state == fixplan.Ask {
 			title, over = kit.Msg("web.fixplan.ask."+string(s.kind)), kit.Lit(question(ctx, s.asks, s.of))
 		}
-		return widgets.Panel(ctx, widgets.PanelOpts{
+		return design.Panel(ctx, widgets.PanelOpts{
 			Common: kit.Common{ID: "step", Size: kit.SizeLg, Attrs: []h.Item{h.TabIndex(-1), h.OnMount(p.follow(ctx))}},
 			Title:  title, Subtitle: over, HeadingLevel: 2, Variant: widgets.PanelRaised,
 			Body: func(ctx context.Context) h.Node {
@@ -198,7 +198,7 @@ func buttons(ctx context.Context, actions []widgets.Action) h.Node {
 	items := make([]part, len(actions))
 	for i, a := range actions {
 		items[i] = func(ctx context.Context) h.Node {
-			return kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{Size: kit.SizeLg}, Label: a.Label, Href: a.Href, Variant: a.Variant, OnClick: a.OnClick})
+			return design.Button(ctx, kit.ButtonOpts{Common: kit.Common{Size: kit.SizeLg}, Label: a.Label, Href: a.Href, Variant: a.Variant, OnClick: a.OnClick})
 		}
 	}
 	return widgets.Stack(ctx, widgets.StackOpts{Row: true, Wrap: true, FillNarrow: true, Gap: widgets.GapSM, Items: items})

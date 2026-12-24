@@ -31,6 +31,8 @@ const (
 	CauseRejected
 	// CauseGaveUp: the service, or something before it, gave up on an answer that may have been under way.
 	CauseGaveUp
+	// CauseCut: the answer reached its longest length and broke off, so a part of it is missing.
+	CauseCut
 )
 
 // Failure is why a request has no answer. Message is for the person.

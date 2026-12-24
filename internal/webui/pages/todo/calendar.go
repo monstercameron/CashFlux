@@ -20,10 +20,7 @@ import (
 // calendar shows how many to-dos each day has, and beside it what is due in the month, or on the day
 // a person chose.
 func (p *todo) calendar(ctx context.Context, s rx.Getter[sheet]) h.Node {
-	return widgets.Grid(ctx, widgets.GridOpts{Columns: 3, Gap: widgets.GapLG, Items: []widgets.GridItem{
-		{Body: func(ctx context.Context) h.Node { return p.month(ctx, s) }},
-		{Span: 2, Body: func(ctx context.Context) h.Node { return p.agenda(ctx, s) }},
-	}})
+	return design.Beside(ctx, func(ctx context.Context) h.Node { return p.month(ctx, s) }, func(ctx context.Context) h.Node { return p.agenda(ctx, s) })
 }
 
 // chosenDay is the day in the address, or zero for the whole month.
@@ -81,7 +78,7 @@ func (p *todo) month(ctx context.Context, s rx.Getter[sheet]) h.Node {
 		Monday: now.WeekStart == time.Monday, OnChange: func(day string) { p.put(dayKey, day) },
 		FormatDate: func(ctx context.Context, date a11y.CalendarDate) kit.Text {
 			day, _ := time.Parse(time.DateOnly, date.ISO())
-			return kit.Lit(design.Day(ctx, day, now.Today))
+			return kit.Lit(design.DayAlone(ctx, day, now.Today))
 		},
 		// Only the words: with a Count, the calendar would speak of events.
 		DayMetaFn: func(t *rx.Track, date a11y.CalendarDate) widgets.CalendarDayMeta {
@@ -129,7 +126,7 @@ func (p *todo) agenda(ctx context.Context, s rx.Getter[sheet]) h.Node {
 				if oneDay {
 					o.Title, o.Actions = kit.Msg("web.todo.calendar.empty"), []widgets.Action{month}
 				}
-				return widgets.EmptyState(ctx, o)
+				return design.EmptyState(ctx, o)
 			})
 		},
 		func(ctx context.Context) h.Node {

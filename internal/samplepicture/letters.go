@@ -82,11 +82,13 @@ func (c canvas) text(s style, text string, x, y int, col color.NRGBA) {
 	from := letters()
 	for _, sign := range text {
 		i := place(sign)
-		cell := image.Pt(i%16*cellWide, (s.row+i/16)*cellHigh)
+		cx, cy := i%16*cellWide, (s.row+i/16)*cellHigh
 		for dy := range cellHigh {
-			for dx := range cellWide {
-				if cover := from.GrayAt(cell.X+dx, cell.Y+dy).Y; cover > 0 {
-					c.blend(x-inCell+dx, y-onLine+dy, float64(cover)/255, col)
+			srcRow := from.Pix[(cy+dy)*from.Stride+cx : (cy+dy)*from.Stride+cx+cellWide]
+			py := y - onLine + dy
+			for dx, cover := range srcRow {
+				if cover > 0 {
+					c.blend(x-inCell+dx, py, float64(cover)/255, col)
 				}
 			}
 		}

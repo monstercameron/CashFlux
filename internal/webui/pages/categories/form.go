@@ -5,7 +5,9 @@ package categories
 import (
 	"context"
 
+	"github.com/monstercameron/GoWebFrameWerks/app"
 	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 	"github.com/monstercameron/GoWebFrameWerks/validate"
 
@@ -44,7 +46,7 @@ func (p *page) fields(form categories.Form) func(*validate.TypedForm[draft]) []w
 		{Value: string(categories.Income), Label: kit.Msg("web.categories.income")},
 	}
 	return func(m *validate.TypedForm[draft]) []widgets.FormField[draft] {
-		return append([]widgets.FormField[draft]{
+		out := []widgets.FormField[draft]{
 			design.TextInput(m, widgets.Field{Name: "name", Label: kit.Msg("web.categories.form.name"), Required: true},
 				func(d draft) string { return d.Name }, func(d *draft, v string) { d.Name = v }),
 			design.ChoiceInput(m, widgets.Field{Name: "kind", Label: kit.Msg("web.categories.form.kind")},
@@ -56,8 +58,99 @@ func (p *page) fields(form categories.Form) func(*validate.TypedForm[draft]) []w
 				func(ctx context.Context, d draft) ([]kit.Option, error) {
 					return p.choices(ctx, categories.Ask{For: categories.PartOf, Kind: d.Kind, ID: d.ID})
 				}),
-		}, taxFields(m, form.TaxLines)...)
+			p.glyphField(m, form),
+		}
+		return append(out, taxFields(m, form.TaxLines)...)
 	}
+}
+
+func (p *page) glyphField(m *validate.TypedForm[draft], form categories.Form) widgets.FormField[draft] {
+	storedEmpty := form.Draft.ID != "" && form.Draft.Icon == ""
+	field := widgets.Field{Name: "icon", Label: kit.Msg("web.categories.form.glyph"), Help: kit.Msg("web.categories.form.glyphHelp")}
+	typed := validate.RegisterField(m, field.Name, rx.NewLens(
+		func(d draft) string { return d.Icon },
+		func(d *draft, v string) { d.Icon = v },
+	))
+	field.Render = func(ctx context.Context, b widgets.FieldBinding) h.Node {
+		opts := make([]design.GlyphOption, len(form.Glyphs))
+		for i, name := range form.Glyphs {
+			opts[i] = design.GlyphOption{Name: name, Label: i18n.T(ctx, "web.categories.glyph."+name)}
+		}
+		busy, wrong := rx.New(false), rx.New("")
+		actions := []func(context.Context) h.Node{
+			func(ctx context.Context) h.Node {
+				return design.Button(ctx, kit.ButtonOpts{
+					Common:  kit.Common{ID: "glyph-auto"},
+					Label:   kit.Msg("web.categories.form.glyphAuto"),
+					Variant: kit.Outline,
+					Pressed: func(t *rx.Track) bool { return b.Value.Get(t) == "" },
+					OnClick: func() { b.Set("") },
+				})
+			},
+		}
+		if form.CanAsk && storedEmpty {
+			actions = append(actions, func(ctx context.Context) h.Node {
+				return design.Button(ctx, kit.ButtonOpts{
+					Common:  kit.Common{ID: "glyph-suggest"},
+					Label:   kit.Msg("web.categories.form.glyphSuggest"),
+					Variant: kit.Secondary,
+					Busy:    busy.Get,
+					OnClick: func() { p.suggestGlyph(ctx, form.Draft.ID, b.Set, busy, wrong) },
+				})
+			})
+		}
+		return design.GlyphGrid(ctx, design.GlyphGridOpts{
+			Label:   b.Label,
+			Options: opts,
+			Value:   b.Value.Get,
+			Choose:  b.Set,
+			Actions: func(ctx context.Context) h.Node {
+				return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
+					func(ctx context.Context) h.Node {
+						return widgets.Stack(ctx, widgets.StackOpts{Row: true, Wrap: true, Gap: widgets.GapSM, Items: actions})
+					},
+					func(ctx context.Context) h.Node {
+						return h.If(func(t *rx.Track) bool { return wrong.Get(t) != "" }, func(ctx context.Context) h.Node {
+							return design.Notice(ctx, widgets.AlertOpts{Tone: widgets.ToneDanger, Live: true, Text: kit.Fn(wrong.Get)})
+						})
+					},
+				}})
+			},
+		})
+	}
+	return widgets.FormField[draft]{Field: field, Binding: widgets.BindTypedField(typed.StringAdapter(
+		func(s string) (string, error) { return s, nil },
+		func(s string) string { return s },
+	))}
+}
+
+func (p *page) suggestGlyph(ctx context.Context, id string, set func(string), busy *rx.Signal[bool], wrong *rx.Signal[string]) {
+	if busy.Peek() {
+		return
+	}
+	busy.Set(true)
+	wrong.Set("")
+	app.Go(ctx, func(ctx context.Context) {
+		offer, err := p.area.OfferIcons(ctx, []string{id})
+		if err != nil || offer.Blocked != "" || offer.Agreed == "" {
+			busy.Set(false)
+			if err != nil {
+				wrong.Set(design.Use(ctx).Problem(err))
+			} else {
+				wrong.Set(i18n.T(ctx, "web.categories.form.glyphSuggestFailed"))
+			}
+			return
+		}
+		props, err := p.area.ProposeIcons(ctx, []string{id}, offer.Agreed)
+		busy.Set(false)
+		if err != nil {
+			wrong.Set(design.Use(ctx).Problem(err))
+			return
+		}
+		if len(props) > 0 {
+			set(props[0].NewIcon)
+		}
+	})
 }
 
 // taxFields are folded away, and not there at all for income.

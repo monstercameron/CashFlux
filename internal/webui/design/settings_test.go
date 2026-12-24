@@ -30,7 +30,6 @@ func TestSettingList(t *testing.T) {
 			design.Setting{ID: "shared", Label: kit.Lit("Shared"), When: household.Get, Reading: rx.Const("Ana")})
 	})
 	expect(t, len(s.QueryAll("[data-setting]")), 2)
-	expect(t, len(s.QueryAll("ul[data-untitled]")), 0)
 	s.Press("button", "Change")
 	expect(t, pressed, 1)
 	// "Change" alone does not say what.
@@ -55,7 +54,6 @@ func TestTheFirstSettingWithoutATitle(t *testing.T) {
 		id, _ := s.QueryAll("[data-setting]")[0].Attr("data-setting")
 		return id
 	}
-	expect(t, len(s.QueryAll("ul[data-untitled]")), 1)
 	expect(t, first(), "base")
 	household.Set(true)
 	s.WaitFor("the setting for several people to come first", func() bool { return first() == "shared" })

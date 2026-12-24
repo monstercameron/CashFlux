@@ -59,5 +59,15 @@ var budgetCopy = i18n.Catalog{
 		"web.budgets.open.stopped":   "Monthly top-up stopped",
 		"web.budgets.open.remove":    "Remove budget",
 		"web.budgets.open.removed":   "Budget removed. Its transactions stay.",
+
+		"web.budgets.col.shop":   "Shop",
+		"web.budgets.col.latest": "Latest",
+		"web.budgets.col.amount": "Amount",
+		"web.budgets.col.bill":   "Bill",
+		"web.budgets.col.due":    "Due",
+		"web.budgets.col.period": "Period",
+		"web.budgets.col.spent":  "Spent",
+		"web.budgets.col.limit":  "Limit",
+		"web.budgets.col.left":   "Left or over",
 	},
 }

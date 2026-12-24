@@ -158,7 +158,7 @@ func (p *page) failed(ctx context.Context, err error) h.Node {
 
 // onlyLooks stands in for a form that somebody who may only look has followed a link to.
 func (p *page) onlyLooks(ctx context.Context) h.Node {
-	return widgets.EmptyState(ctx, widgets.EmptyOpts{
+	return design.EmptyState(ctx, widgets.EmptyOpts{
 		Compact: true, HeadingLevel: 3, Title: design.WhyViewOnly(ctx),
 		Actions: []widgets.Action{{ID: "close", Label: kit.Msg("web.gone.close"), Variant: kit.Secondary, OnClick: p.close}},
 	})

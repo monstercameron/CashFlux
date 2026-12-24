@@ -73,7 +73,7 @@ func (p *page) body(ctx context.Context, now rx.Getter[checked]) h.Node {
 			return p.parts(ctx, overview)
 		}
 		if why, known := closed[access]; known {
-			return widgets.EmptyState(ctx, why)
+			return design.EmptyState(ctx, why)
 		}
 		return h.Fragment()
 	})
@@ -98,9 +98,7 @@ func (p *page) parts(ctx context.Context, overview rx.Getter[admin.Overview]) h.
 			return h.IfElse(narrow, func(ctx context.Context) h.Node {
 				return h.Fragment(p.users(ctx), below(ctx))
 			}, func(ctx context.Context) h.Node {
-				return widgets.Grid(ctx, widgets.GridOpts{Columns: 3, Gap: widgets.GapLG, Items: []widgets.GridItem{
-					{Body: p.users, Span: 2}, {Body: func(ctx context.Context) h.Node { return server(ctx, overview, 1) }},
-				}})
+				return design.Beside(ctx, p.users, func(ctx context.Context) h.Node { return server(ctx, overview, 1) })
 			})
 		}, below))
 }

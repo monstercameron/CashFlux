@@ -290,6 +290,20 @@ type AIDevice interface {
 	RemoveKey(ctx context.Context) error
 	// SetModel takes one of Service.Models or the name of another, for an own service.
 	SetModel(ctx context.Context, model string) error
+	// SetRelay lets the app's own server pass on what goes to OpenAI, instead of asking straight from this
+	// device. The server keeps nothing, and the key stays the person's own. While AI is on the key is tested
+	// on the new way first. It is refused at "relay" with ProblemOwnAddress for an own service, which no
+	// server passes on, and with ProblemNoRelay when there is no server that does it.
+	SetRelay(ctx context.Context, on bool) error
+	// SetJev lets Jev suggest categories, through the app's own server because TypeSafe takes no request
+	// from a web page. Turning it on tests the key first. It is refused at "jev" with ProblemNoKey,
+	// ProblemKeyRefused or ProblemNoRelay, and with ProblemUnreachable.
+	SetJev(ctx context.Context, on bool) error
+	// SetJevKey takes the key for Jev, for this window only. It is never saved on the device. While Jev is off it is sent nowhere. While it is on
+	// the key is tested first, and the one before it stays when that fails, as with SetKey.
+	SetJevKey(ctx context.Context, key string) error
+	// RemoveJevKey forgets the key and turns Jev off.
+	RemoveJevKey(ctx context.Context) error
 	// RemoveOldWebKey deletes the key for searching the web that an earlier version kept, everywhere on
 	// this device, also in workspaces that are not open and in copies. Nothing uses it any more. It is
 	// refused with ProblemDamaged, and nothing is changed, when a copy that may hold it cannot be read.
@@ -318,8 +332,13 @@ type Service struct {
 	// Address is that of an own service, or empty for OpenAI.
 	Address string
 	Model   string
-	// Models are those the service offers, as last asked. There are none while the key is Untested.
+	// Models are those the service offers, as last asked. Until it was asked they are the ones that the
+	// app knows of OpenAI, so that a model can be chosen first.
 	Models []string
+	// Relay says that the app's own server passes on what goes to OpenAI. It never does for an own service.
+	Relay bool
+	// Jev is the second service, which only suggests categories.
+	Jev Jev
 	// OldWebKey says that a key for searching the web is left from an earlier version. It is in no
 	// file, and stays until RemoveOldWebKey.
 	OldWebKey bool
@@ -327,6 +346,14 @@ type Service struct {
 	Limit *money.Money
 	Spent money.Money
 	Text  AIText
+}
+
+// Jev is what this window knows about the service that suggests categories.
+type Jev struct {
+	On bool
+	// KeyEnd and Untested are as in Service.
+	KeyEnd   string
+	Untested bool
 }
 
 // KeyDraft is a key as filled in on a form. An empty Address is OpenAI.

@@ -12,12 +12,13 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/kernelread/aidesk"
 	"github.com/monstercameron/CashFlux/internal/standing"
 )
 
 // propose lets the service propose changes, and returns the proposal. At Detail the payments of the
 // household are p1 (the newest) to p13, its accounts a1 (Everyday), a2 (Rainy day) and a3 (Blue card).
-func (h *home) propose(t *testing.T, id string, share Share, calls ...Call) Proposal {
+func (h *home) propose(t *testing.T, id string, share Share, calls ...aidesk.Call) Proposal {
 	t.Helper()
 	h.put(t, "c-"+id, id, unknownQuestion)
 	h.service.answer = says("Here.", calls...)
@@ -118,7 +119,7 @@ func TestChangesThatMakeNoSense(t *testing.T) {
 	if len(got.Changes) != 1 || got.Changes[0].Says.Name != "The only one" {
 		t.Errorf("%+v", got.Changes)
 	}
-	var many []Call
+	var many []aidesk.Call
 	for i := range 30 {
 		many = append(many, call("add_task", `{"title":"`+strings.Repeat("x", 300+i)+`"}`))
 	}

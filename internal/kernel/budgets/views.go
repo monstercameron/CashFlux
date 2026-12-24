@@ -304,6 +304,8 @@ type Why struct {
 	Form Form
 	// Counts names the categories and then the tags the budget counts.
 	Counts []string
+	// CountIcons holds the glyph name for each entry of Counts in the same order, empty for tags.
+	CountIcons []string
 	// Earlier are the periods before this one, the newest first, back to the first spending or to
 	// when the budget began, at most six.
 	Earlier []PastPeriod

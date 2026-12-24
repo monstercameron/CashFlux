@@ -101,10 +101,10 @@ func (s *sequence) buttons(ctx context.Context) h.Node {
 	same := func(t *rx.Track) bool { return !s.changed(t) }
 	return widgets.Stack(ctx, widgets.StackOpts{Row: true, Items: []func(context.Context) h.Node{
 		func(ctx context.Context) h.Node {
-			return kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "save-order", Disabled: same}, Label: kit.Msg("web.goals.order.save"), Busy: s.command.IsBusy, OnClick: s.save})
+			return design.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "save-order", Disabled: same}, Label: kit.Msg("web.goals.order.save"), Busy: s.command.IsBusy, OnClick: s.save})
 		},
 		func(ctx context.Context) h.Node {
-			return kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "leave-order"}, Label: kit.Msg("web.cancel"), Variant: kit.Ghost, OnClick: s.leave})
+			return design.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "leave-order", Disabled: s.command.IsBusy}, Label: kit.Msg("web.cancel"), Variant: kit.Ghost, OnClick: s.leave})
 		},
 	}})
 }

@@ -101,15 +101,30 @@ func (p *pace) full(t *rx.Track) float64 {
 	return paceMost
 }
 
+// wideBars is where a bar has its name, its lane and its words beside each other. All bars and the line
+// above them then share the columns of the picture: with columns of its own the lane of a bar with long
+// words would be shorter, and its limit would stand elsewhere.
+const (
+	wideBars  = "(min-width: 44rem)"
+	ofAllBars = "grid-column: 1 / -1; grid-template-columns: subgrid"
+)
+
 var (
 	paceStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("position: relative; display: grid; margin: 0; padding: 0; list-style: none"))
+		return css.Style(css.Decls("position: relative; display: grid; margin: 0; padding: 0"),
+			css.Container(wideBars, css.Decls("grid-template-columns: minmax(10rem, 18rem) minmax(0, 1fr) minmax(7rem, auto); column-gap: var(--fw-space-md)")))
+	}}
+	paceList = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("display: grid; margin: 0; padding: 0; list-style: none"), css.Container(wideBars, css.Decls(ofAllBars)))
+	}}
+	paceItem = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("display: grid; min-width: 0"), css.Container(wideBars, css.Decls(ofAllBars)))
 	}}
 	paceRow = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: var(--fw-space-2xs) var(--fw-space-md); width: 100%; margin: 0; padding: var(--fw-space-xs) 0; border: none; border-radius: var(--fw-radius-sm); background: none; font: inherit; line-height: var(--fw-leading-tight); text-align: start; color: inherit"),
 			css.AttrSel(`[data-whole="true"]`, css.Decls("--pace-weight: var(--fw-weight-semibold); --pace-text: var(--fw-text-lg); --pace-gap: 0.375rem; --pace-lane: 3.75rem; --pace-lane-small: 2.25rem; margin-block-end: var(--fw-space-xs)")),
 			css.AttrSel(`[type="button"]`, css.Decls("cursor: pointer"), css.Media("(hover: hover)", css.Hover(css.Decls("background: var(--fw-surface-alt)")))),
-			css.Container("(min-width: 44rem)", css.Decls("grid-template-columns: minmax(10rem, 18rem) minmax(0, 1fr) minmax(7rem, auto); align-items: center; padding-block: 0")),
+			css.Container(wideBars, css.Decls(ofAllBars+"; align-items: center; padding-block: 0")),
 			css.Container(slimList, css.Decls("grid-template-columns: minmax(0, 1fr)")), ds.FocusRing)
 	}}
 	paceName = ds.Lazy{Build: func() css.Sheet {
@@ -123,36 +138,36 @@ var (
 	}}
 	paceSays = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(append(toneRules(), css.Decls("font-variant-numeric: tabular-nums lining-nums; text-align: end; white-space: nowrap; color: var(--fw-fg-soft)"),
-			css.AttrSel(`[data-tone="bad"]`, css.Decls("font-weight: var(--fw-weight-semibold)")), css.Container("(min-width: 44rem)", css.Decls("order: 3")),
+			css.AttrSel(`[data-tone="bad"]`, css.Decls("font-weight: var(--fw-weight-semibold)")), css.Container(wideBars, css.Decls("order: 3")),
 			css.Container(slimList, css.Decls("text-align: start; white-space: normal")))...)
 	}}
 	// The rows touch each other, so that the marks of today make one line down the picture.
 	paceLane = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("grid-column: 1 / -1; position: relative; display: block; height: var(--pace-lane-small, 1.5rem); overflow: clip"),
-			css.Container("(min-width: 44rem)", css.Decls("grid-column: auto; order: 2; height: var(--pace-lane, 3.25rem)")))
+			css.Container(wideBars, css.Decls("grid-column: auto; order: 2; height: var(--pace-lane, 3.25rem)")))
 	}}
 	paceTrack = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("position: absolute; inset-block: 0.25rem; inset-inline-start: 0; width: var(--limit); background: "+emptyTrack+"; overflow: visible"),
-			css.Container("(min-width: 44rem)", css.Decls("inset-block: var(--pace-gap, 0.875rem)")))
+			css.Container(wideBars, css.Decls("inset-block: var(--pace-gap, 0.875rem)")))
 	}}
 	paceFill = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("position: absolute; inset-block: 0.25rem; inset-inline: 0; transform-origin: 0 50%; scale: var(--share) 1; background: var(--fw-chart-1)"),
 			css.AttrSel(`[data-tone="watch"]`, css.Decls("background: var(--fw-chart-3)")), css.AttrSel(`[data-over="true"]`, css.Decls("background: var(--fw-signal); scale: var(--all) 1")),
 			css.AttrSel(`[data-over="usual"]`, css.Decls("background: color-mix(in srgb, var(--fw-chart-1) 60%, var(--fw-fg)); scale: var(--all) 1")),
 			css.AttrSel(`[data-torn="true"]`, css.Decls("clip-path: polygon(0 0, 100% 0, calc(100% - 0.5rem) 16%, 100% 33%, calc(100% - 0.5rem) 50%, 100% 67%, calc(100% - 0.5rem) 84%, 100% 100%, 0 100%)")),
-			css.Container("(min-width: 44rem)", css.Decls("inset-block: var(--pace-gap, 0.875rem)")),
+			css.Container(wideBars, css.Decls("inset-block: var(--pace-gap, 0.875rem)")),
 			css.Media("(prefers-reduced-motion: no-preference)", css.Transition("scale var(--fw-duration-long) var(--fw-ease-out)")))
 	}}
 	paceLimit = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("position: absolute; inset-block: 0; inset-inline-start: var(--limit); width: var(--fw-border-width-strong); margin-inline-start: calc(-1 * var(--fw-border-width-strong)); background: var(--fw-fg)"),
-			css.Container("(min-width: 44rem)", css.Decls("inset-block: calc(var(--pace-gap, 0.875rem) - 0.25rem)")))
+			css.Container(wideBars, css.Decls("inset-block: calc(var(--pace-gap, 0.875rem) - 0.25rem)")))
 	}}
 	paceToday = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("position: absolute; inset-block: 0; inset-inline-start: var(--today); border-inline-start: var(--fw-border-width-strong) dashed var(--fw-fg)"))
 	}}
 	paceHead = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: none"),
-			css.Container("(min-width: 44rem)", css.Decls("display: grid; grid-template-columns: minmax(10rem, 18rem) minmax(0, 1fr) minmax(7rem, auto); gap: var(--fw-space-md); height: 1.25rem; font-size: var(--fw-text-sm); line-height: 1; color: var(--fw-muted)")))
+			css.Container(wideBars, css.Decls("display: grid; "+ofAllBars+"; height: 1.25rem; font-size: var(--fw-text-sm); line-height: 1; color: var(--fw-muted)")))
 	}}
 	paceHeadLane  = ds.Lazy{Build: func() css.Sheet { return css.Style(css.Decls("grid-column: 2; position: relative")) }}
 	paceTodayText = ds.Lazy{Build: func() css.Sheet {
@@ -166,9 +181,9 @@ var (
 func (p *pace) draw(ctx context.Context, s *stage) h.Node {
 	list := &h.ElRef{}
 	return h.Div(paceStyle.Sheet(), h.Ref(list), p.today(ctx),
-		h.Ol(paceStyle.Sheet(), h.Role("list"), h.ForSlice(p.bars, func(b PaceBar) string { return b.ID }, func(a, b PaceBar) bool { return a == b },
+		h.Ol(paceList.Sheet(), h.Role("list"), h.ForSlice(p.bars, func(b PaceBar) string { return b.ID }, func(a, b PaceBar) bool { return a == b },
 			func(ctx context.Context, item rx.Read[PaceBar], _ rx.Read[int]) h.Node {
-				return h.Li(reasonItem.Sheet(), h.Data("bar", item.Peek().ID), p.bar(ctx, s, item))
+				return h.Li(paceItem.Sheet(), h.Data("bar", item.Peek().ID), p.bar(ctx, s, item))
 			})),
 		p.pouring(ctx, list))
 }

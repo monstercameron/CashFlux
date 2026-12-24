@@ -7,10 +7,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/ai"
 	"github.com/monstercameron/CashFlux/internal/aicred"
 	"github.com/monstercameron/CashFlux/internal/backup"
 	"github.com/monstercameron/CashFlux/internal/device"
@@ -55,7 +57,9 @@ func nothingKept(t *testing.T, f *fixture) {
 		t.Errorf("the key is in %v", at)
 	}
 	next := f.again()
-	if s := must(t, next.Service); s.Mode != settings.AIOff || s.KeyEnd != "" || s.Remembered || s.Untested || len(s.Models) != 0 {
+	s := must(t, next.Service)
+	noKeyModels := (s.Address == "" && slices.Equal(s.Models, ai.DefaultModelIDs)) || (s.Address != "" && len(s.Models) == 0)
+	if s.Mode != settings.AIOff || s.KeyEnd != "" || s.Remembered || s.Untested || !noKeyModels {
 		t.Errorf("the next time: %+v", s)
 	}
 	if to := must(t, next.Access); to != (device.Access{}) {

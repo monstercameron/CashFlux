@@ -238,6 +238,28 @@ func (e *whole) SetModel(_ context.Context, model string) error {
 	return e.change(func() error { e.service.Model = model; return nil })
 }
 
+func (e *whole) SetRelay(_ context.Context, on bool) error {
+	return e.change(func() error { e.service.Relay = on; return nil })
+}
+
+func (e *whole) SetJev(_ context.Context, on bool) error {
+	return e.change(func() error { e.service.Jev.On, e.service.Jev.Untested = on, e.service.Jev.Untested && !on; return nil })
+}
+
+func (e *whole) SetJevKey(_ context.Context, key string) error {
+	return e.change(func() error {
+		if len(key) < 8 {
+			return refused("key", settings.ProblemKeyRefused)
+		}
+		e.service.Jev.KeyEnd, e.service.Jev.Untested = key[len(key)-4:], !e.service.Jev.On
+		return nil
+	})
+}
+
+func (e *whole) RemoveJevKey(context.Context) error {
+	return e.change(func() error { e.service.Jev = settings.Jev{}; return nil })
+}
+
 func (e *whole) SetAILimit(_ context.Context, limit *money.Money) (kernel.Receipt, error) {
 	return e.set(func() error { e.service.Limit = limit; return nil })
 }

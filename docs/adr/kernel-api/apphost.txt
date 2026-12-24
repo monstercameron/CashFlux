@@ -36,6 +36,7 @@ Helphelp.API
 Householdhousehold.API
 Investmentsinvestments.API
 Loansloans.API
+Menumenu.API
 NetWorthnetworth.API
 // OldNetWorth serves the screen that the new page replaces, and goes away with it.
 OldNetWorthnetworth.OldAPI
@@ -45,6 +46,7 @@ Planningplanning.API
 Recurringrecurring.API
 Reportsreports.API
 Rulesrules.API
+Searchsearch.API
 Settingssettings.API
 Setupsetup.API
 Studiostudio.API
@@ -61,10 +63,8 @@ OldDebtdebt.OldAPI
 OldInvestmentsinvestments.OldAPI
 }
 type Options struct {
-// FileReader reaches the AI service that reads pictures and scanned files. Nil is none.
-FileReaderdocuments.Reader
-// Asker reaches the AI service of the settings for the assistant. Nil is none.
-Askerassistant.Asker
+// AI reaches the AI services for every area that asks one. Nil is none.
+AIaidesk.Service
 // Keep is assistant.Outside.Keep.
 Keepfunc(ctx context.Context) error
 // Device is where PINs and the person using the app are kept. Without one they are forgotten when

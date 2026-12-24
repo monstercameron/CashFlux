@@ -20,7 +20,8 @@ import (
 // them has a value other than the usual one, and opens by itself when one of them is refused, so
 // that nothing that matters is out of sight.
 //
-// Stands in for monstercameron/GoWebFrameWidgets#204.
+// A heading of Widgets folds too (Field.Fold). This one looks as the design has it, with the arrow
+// before the words, and does not close over a field that is refused.
 func Fold[T any](label kit.Text, fields ...widgets.FormField[T]) []widgets.FormField[T] {
 	return FoldOpen(label, slices.ContainsFunc(fields, filledIn[T]), fields...)
 }
@@ -81,7 +82,7 @@ const (
 )
 
 func foldHeading(ctx context.Context, label kit.Text, open *rx.Signal[bool], toggle func()) h.Node {
-	return h.Div(foldStyle.Sheet(), kit.Button(ctx, kit.ButtonOpts{
+	return h.Div(foldStyle.Sheet(), Button(ctx, kit.ButtonOpts{
 		Common: kit.Common{Attrs: []h.Item{foldButtonStyle.Sheet(), h.BindAttr("aria-expanded", func(t *rx.Track) string { return strconv.FormatBool(open.Get(t)) })}},
 		Label:  label, Variant: kit.Ghost, OnClick: toggle,
 		Leading: func(context.Context) h.Node {

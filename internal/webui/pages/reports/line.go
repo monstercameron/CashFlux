@@ -93,7 +93,7 @@ func (r *report) lineRecord(ctx context.Context, page rx.Getter[reports.Page], d
 		actions = append(actions, widgets.Action{ID: "whole", Label: kit.Msg("web.reports.partOfLine", i18n.Str("name", lineName(ctx, of, wayOfID(of.ID)))), OnClick: func() { r.open(of.ID) }, Keep: true})
 	}
 	return design.Record(ctx, design.RecordOpts{
-		Answer: func(t *rx.Track) []design.Sentence { return []design.Sentence{lineAnswer(ctx, page(t), detail(t))} }, Actions: actions, Close: close,
+		Answer: func(t *rx.Track) []design.Sentence { return []design.Sentence{lineAnswer(ctx, page(t), detail(t))} }, Actions: actions,
 		Sections: []design.Section{
 			{
 				Title: kit.Fn(func(t *rx.Track) string { return i18n.T(ctx, "web.reports.over."+string(page(t).StepKind)) }),
@@ -160,13 +160,13 @@ func (r *report) payments(ctx context.Context, page rx.Getter[reports.Page], det
 			for i, payment := range all {
 				rows[i] = design.Row{
 					ID: payment.TransactionID, Title: payment.Name, Href: transactionsPage + openAddress(payment.TransactionID),
-					Detail: pair(ctx, design.Day(ctx, payment.Day, p.Today), payment.Account), Total: &kernel.Total{Amount: payment.Counted}, Note: note(ctx, payment),
+					Detail: pair(ctx, design.DayAlone(ctx, payment.Day, p.Today), payment.Account), Total: &kernel.Total{Amount: payment.Counted}, Note: note(ctx, payment),
 				}
 			}
 			return rows
 		}}),
 		h.If(func(t *rx.Track) bool { d := detail(t); return d.Count > len(d.Payments) }, func(ctx context.Context) h.Node {
-			return h.Div(kit.Button(ctx, kit.ButtonOpts{
+			return h.Div(design.Button(ctx, kit.ButtonOpts{
 				Common: kit.Common{ID: "more-payments", Size: kit.SizeSm}, Variant: kit.Ghost, Label: kit.Msg("web.reports.morePayments"),
 				OnClick: func() { r.shown.Set(r.shown.Peek() + somePayments) },
 			}))

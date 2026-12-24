@@ -139,7 +139,7 @@ func dayOrNone(ctx context.Context, day, today time.Time) string {
 	if day.IsZero() {
 		return ""
 	}
-	return design.Day(ctx, day, today)
+	return design.DayAlone(ctx, day, today)
 }
 
 // sideBySide is the comparison. What is the same is quiet, what differs is lit, and where only one
@@ -229,7 +229,7 @@ func drawCell(ctx context.Context, g duplicates.Comparison, l line, at, number i
 	case l.question != nil && g.CanEdit:
 		q := *l.question
 		option := optionOf(q, g.Ticked[at])
-		return kit.Button(ctx, kit.ButtonOpts{
+		return design.Button(ctx, kit.ButtonOpts{
 			Common: kit.Common{ID: l.id + "-" + strconv.Itoa(number), Size: kit.SizeSm, AriaLabel: kit.Msg("web.duplicates.differ.pick",
 				i18n.Str("field", l.label), i18n.Str("value", says.text), i18n.Int("number", number))},
 			Label: kit.Lit(says.text), Variant: kit.Outline, Align: kit.ButtonAlignStart,
@@ -253,7 +253,7 @@ func (d *deck) tickList(ctx context.Context, now rx.Getter[duplicates.Comparison
 				number := i18n.Int("number", i+1)
 				rows[i] = design.Row{
 					ID: entry.TransactionID, Title: i18n.T(ctx, "web.duplicates.entry", number),
-					Facts: []design.Fact{{Text: source(ctx, entry)}, {Text: design.Day(ctx, entry.Day, g.Today)}},
+					Facts: []design.Fact{{Text: source(ctx, entry)}, {Text: design.DayAlone(ctx, entry.Day, g.Today)}},
 					Tick: &design.Tick{
 						Done: slices.Contains(g.Ticked, entry.TransactionID), Label: i18n.T(ctx, "web.duplicates.entry.tick", number),
 						Set: func(on bool) { d.tick(g.Ticked, entry.TransactionID, on) },

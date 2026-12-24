@@ -110,7 +110,9 @@ func (p *page) topics(ctx context.Context, data *design.Data[settings.Page], mis
 			topic(currencies, "all", p.currencies), topic(calendar, "all", p.calendar), topic(fields, "all", p.fields),
 		}},
 		{Title: kit.Msg("web.settings.group.you"), Topics: []design.Topic{
-			perhaps(appearance, "all", p.appearance), topic(alerts, "all", p.alerts), perhaps(service, "device", p.service),
+			topic(appearance, "all", func(ctx context.Context) h.Node {
+				return h.Fragment(p.mode(ctx), orNotYet(appearance, missing, p.appearance)(ctx))
+			}), topic(alerts, "all", p.alerts), perhaps(service, "device", p.service),
 		}},
 		{Title: kit.Msg("web.settings.group.data"), Topics: []design.Topic{
 			perhaps(files, "device", p.files), perhaps(cloud, "device", p.cloud), perhaps(vault, "device", p.vault),
@@ -138,18 +140,7 @@ func (s section) draw(ctx context.Context, body h.Node) h.Node {
 	if s.viewOnly != nil {
 		parts = append(parts, h.If(s.viewOnly, func(ctx context.Context) h.Node { return h.P(ds.Prose, design.WhyViewOnly(ctx).Node(ctx)) }))
 	}
-	if s.opening != nil {
-		parts = append(parts, design.OpeningPart(ctx, s.opening))
-	}
-	if s.main != nil {
-		when := s.mainWhen
-		if when == nil {
-			when = always(true)
-		}
-		parts = append(parts, h.If(when, func(ctx context.Context) h.Node {
-			return h.Div(kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: s.main.ID}, Label: s.main.Label, OnClick: s.main.OnClick}))
-		}))
-	}
+	parts = append(parts, design.TopicLead(ctx, s.opening, s.main, s.mainWhen))
 	return h.Fragment(append(parts, body)...)
 }
 

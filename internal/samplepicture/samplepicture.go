@@ -179,8 +179,26 @@ type canvas struct{ *image.NRGBA }
 func newCanvas(title string) canvas {
 	c := newSheet(Width, Height, 20, card)
 	c.text(large, title, int(edge), 50, white)
-	c.fill(int(edge), int(bottom), Width-int(edge), int(bottom)+2, func(_, _ float64) float64 { return 1 }, rule)
+	c.fillSolid(int(edge), int(bottom), Width-int(edge), int(bottom)+2, rule)
 	return c
+}
+
+// fillSolid sets every pixel in a rectangle to an opaque colour without per-pixel blending.
+func (c canvas) fillSolid(x0, y0, x1, y1 int, col color.NRGBA) {
+	r := image.Rect(x0, y0, x1, y1).Intersect(c.Rect)
+	if r.Empty() {
+		return
+	}
+	w := r.Dx() * 4
+	first := r.Min.Y*c.Stride + r.Min.X*4
+	row := c.Pix[first : first+w]
+	for i := 0; i < w; i += 4 {
+		row[i], row[i+1], row[i+2], row[i+3] = col.R, col.G, col.B, col.A
+	}
+	for y := r.Min.Y + 1; y < r.Max.Y; y++ {
+		off := y*c.Stride + r.Min.X*4
+		copy(c.Pix[off:off+w], row)
+	}
 }
 
 // fill colours the pixels of a rectangle by how much of each the shape covers: 0 or less is not at
@@ -188,24 +206,47 @@ func newCanvas(title string) canvas {
 func (c canvas) fill(x0, y0, x1, y1 int, cover func(x, y float64) float64, col color.NRGBA) {
 	r := image.Rect(x0, y0, x1, y1).Intersect(c.Rect)
 	for y := r.Min.Y; y < r.Max.Y; y++ {
+		fy := float64(y) + 0.5
 		for x := r.Min.X; x < r.Max.X; x++ {
-			c.blend(x, y, steps(cover(float64(x)+0.5, float64(y)+0.5)), col)
+			if cov := steps(cover(float64(x)+0.5, fy)); cov > 0 {
+				c.blend(x, y, cov, col)
+			}
 		}
 	}
 }
 
 func (c canvas) blend(x, y int, cover float64, col color.NRGBA) {
-	if cover == 0 {
+	if cover == 0 || x < c.Rect.Min.X || x >= c.Rect.Max.X || y < c.Rect.Min.Y || y >= c.Rect.Max.Y {
+		return
+	}
+	off := (y-c.Rect.Min.Y)*c.Stride + (x-c.Rect.Min.X)*4
+	if cover >= 1 && col.A == 255 {
+		c.Pix[off], c.Pix[off+1], c.Pix[off+2] = col.R, col.G, col.B
 		return
 	}
 	cover *= float64(col.A) / 255
-	was := c.NRGBAAt(x, y)
-	mix := func(a, b uint8) uint8 { return uint8(math.Round(float64(a) + (float64(b)-float64(a))*cover)) }
-	c.SetNRGBA(x, y, color.NRGBA{mix(was.R, col.R), mix(was.G, col.G), mix(was.B, col.B), was.A})
+	c.Pix[off] = uint8(math.Round(float64(c.Pix[off]) + (float64(col.R)-float64(c.Pix[off]))*cover))
+	c.Pix[off+1] = uint8(math.Round(float64(c.Pix[off+1]) + (float64(col.G)-float64(c.Pix[off+1]))*cover))
+	c.Pix[off+2] = uint8(math.Round(float64(c.Pix[off+2]) + (float64(col.B)-float64(c.Pix[off+2]))*cover))
 }
 
 // bar is a rectangle that is round at the top.
 func (c canvas) bar(x0, y0, x1, y1, r float64, col color.NRGBA) {
+	topCut := int(math.Ceil(y0+r)) + 1
+	ix0, ix1, iy1 := int(math.Ceil(x0))+1, int(math.Floor(x1))-1, int(y1)
+	if topCut < iy1 && ix0 < ix1 && col.A == 255 {
+		c.fillSolid(ix0, topCut, ix1, iy1, col)
+		c.fill(int(x0)-1, int(y0)-1, int(x1)+2, topCut, func(x, y float64) float64 {
+			return 0.5 - rounded(x, y, x0, y0, x1, y1+2*r, r)
+		}, col)
+		c.fill(int(x0)-1, topCut, ix0, iy1, func(x, y float64) float64 {
+			return 0.5 - rounded(x, y, x0, y0, x1, y1+2*r, r)
+		}, col)
+		c.fill(ix1, topCut, int(x1)+2, iy1, func(x, y float64) float64 {
+			return 0.5 - rounded(x, y, x0, y0, x1, y1+2*r, r)
+		}, col)
+		return
+	}
 	c.fill(int(x0)-1, int(y0)-1, int(x1)+2, int(y1), func(x, y float64) float64 {
 		return 0.5 - rounded(x, y, x0, y0, x1, y1+2*r, r)
 	}, col)
@@ -231,12 +272,17 @@ func (c canvas) under(at []point, col color.NRGBA) {
 	col.A = 36
 	for i := range len(at) - 1 {
 		a, b := at[i], at[i+1]
-		c.fill(int(math.Round(a.x)), int(min(a.y, b.y)), int(math.Round(b.x)), int(bottom), func(x, y float64) float64 {
-			if y < a.y+(b.y-a.y)*(x-a.x)/(b.x-a.x) {
-				return 0
+		r := image.Rect(int(math.Round(a.x)), int(min(a.y, b.y)), int(math.Round(b.x)), int(bottom)).Intersect(c.Rect)
+		slope := (b.y - a.y) / (b.x - a.x)
+		for x := r.Min.X; x < r.Max.X; x++ {
+			yLine := a.y + slope*(float64(x)+0.5-a.x)
+			yStart := max(r.Min.Y, int(math.Ceil(yLine-0.5)))
+			for y := yStart; y < r.Max.Y; y++ {
+				if float64(y)+0.5 >= yLine {
+					c.blend(x, y, 1, col)
+				}
 			}
-			return 1
-		}, col)
+		}
 	}
 }
 
@@ -258,21 +304,33 @@ func (c canvas) file() []byte {
 }
 
 func listed(from *image.NRGBA) *image.Paletted {
-	to := image.NewPaletted(from.Rect, nil)
-	index := map[color.NRGBA]uint8{}
-	for y := range from.Rect.Dy() {
-		for x := range from.Rect.Dx() {
-			col := from.NRGBAAt(x, y)
-			i, known := index[col]
+	w, h := from.Rect.Dx(), from.Rect.Dy()
+	to := image.NewPaletted(from.Rect, make(color.Palette, 0, 64))
+	index := make(map[uint32]uint8, 64)
+	var lastKey uint32
+	var lastIdx uint8
+	hasLast := false
+	for y := range h {
+		srcRow := from.Pix[y*from.Stride : y*from.Stride+w*4]
+		dstRow := to.Pix[y*to.Stride : y*to.Stride+w]
+		for x := range w {
+			off := x * 4
+			key := uint32(srcRow[off])<<24 | uint32(srcRow[off+1])<<16 | uint32(srcRow[off+2])<<8 | uint32(srcRow[off+3])
+			if hasLast && key == lastKey {
+				dstRow[x] = lastIdx
+				continue
+			}
+			i, known := index[key]
 			if !known {
 				if len(to.Palette) == 256 {
 					return nil
 				}
 				i = uint8(len(to.Palette))
-				index[col] = i
-				to.Palette = append(to.Palette, col)
+				index[key] = i
+				to.Palette = append(to.Palette, color.NRGBA{srcRow[off], srcRow[off+1], srcRow[off+2], srcRow[off+3]})
 			}
-			to.Pix[to.PixOffset(x, y)] = i
+			lastKey, lastIdx, hasLast = key, i, true
+			dstRow[x] = i
 		}
 	}
 	return to

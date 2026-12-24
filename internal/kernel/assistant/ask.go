@@ -18,6 +18,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread/aibudget"
+	"github.com/monstercameron/CashFlux/internal/kernelread/aidesk"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -44,11 +45,11 @@ func isShare(share Share) bool { _, ok := ranks[share]; return ok }
 
 // connection says how the service stands on this device. It is asked before the household's records
 // are read, because it may read them itself.
-func (s service) connection(ctx context.Context) (Connection, error) {
-	if s.outside.Asker == nil {
-		return Connection{State: NoService}, nil
+func (s service) connection(ctx context.Context) (aidesk.Connection, error) {
+	if s.outside.Talker == nil {
+		return aidesk.Connection{State: NoService}, nil
 	}
-	return s.outside.Asker.Connection(ctx)
+	return s.outside.Talker.Connection(ctx)
 }
 
 // identity is that of the service of the settings. It is empty when nobody can tell, because taking a
@@ -58,10 +59,10 @@ func (s service) identity(ctx context.Context) string {
 	if err != nil {
 		return ""
 	}
-	return c.identity()
+	return string(c.To())
 }
 
-func serviceOf(c Connection, sp aibudget.Spending) Service {
+func serviceOf(c aidesk.Connection, sp aibudget.Spending) Service {
 	out := Service{State: c.State, Name: c.Name, ByServer: c.ByServer}
 	if sp.Limit != nil {
 		limit := money.New(*sp.Limit/aicost.PerCent, aicost.Currency)
@@ -73,7 +74,7 @@ func serviceOf(c Connection, sp aibudget.Spending) Service {
 	return out
 }
 
-func (b *books) service(c Connection) (Service, error) {
+func (b *books) service(c aidesk.Connection) (Service, error) {
 	sp, err := aibudget.Read(b.r, b.now)
 	return serviceOf(c, sp), err
 }
@@ -200,7 +201,7 @@ func (s service) Conversation(ctx context.Context, id string) (Conversation, err
 			return Conversation{}, notFound(kernel.Conversations, id)
 		}
 		out := Conversation{ID: stored.ID, Title: stored.Title, Helper: HelperKind(stored.Helper), Today: b.Today, Share: Share(stored.Share),
-			Moved: moved(stored, c.identity()), CanEdit: s.owns(stored), Stamp: titleStamp(stored)}
+			Moved: moved(stored, string(c.To())), CanEdit: s.owns(stored), Stamp: titleStamp(stored)}
 		if out.Service, err = b.service(c); err != nil {
 			return out, err
 		}
@@ -359,7 +360,7 @@ func (s service) Ask(ctx context.Context, q Question) (Asked, error) {
 		if at+1 < len(conversation.Messages) {
 			out.Needs = Share(conversation.Messages[at+1].Needs)
 		}
-		out.Agreed = out.Needs != Nothing && covers(allowed(conversation, c.identity()), out.Needs) && service.State == Ready
+		out.Agreed = out.Needs != Nothing && covers(allowed(conversation, string(c.To())), out.Needs) && service.State == Ready
 		return err
 	})
 	out.Receipt = receipt

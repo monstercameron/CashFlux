@@ -256,7 +256,7 @@ func (p *page) entry(ctx context.Context, g goals.Goal, entry goals.Entry) desig
 	}
 	if g.Pays != nil {
 		// The account is the debt in every entry, so the row says who was paid instead.
-		out.Detail = strings.Join(slices.DeleteFunc([]string{design.Day(ctx, entry.Day, g.Today), entry.Payee}, func(s string) bool { return s == "" }), ", ")
+		out.Detail = strings.Join(slices.DeleteFunc([]string{design.DayAlone(ctx, entry.Day, g.Today), entry.Payee}, func(s string) bool { return s == "" }), ", ")
 		if entry.Kind == goals.EntryBefore {
 			out.Title = i18n.T(ctx, "web.goals.log.began")
 		}

@@ -54,6 +54,7 @@ type Group struct {
 	Total  *kernel.Total
 	Rows   []Row
 	Folded bool
+	Fixed  bool           // always open, without an arrow, in a list whose rows fold
 	Action *widgets.Action // for all rows of the group
 	More   *widgets.Action // "Show 20 more"
 }
@@ -80,6 +81,33 @@ func RowKeys(ctx context.Context, id string, keys map[string]func(id string)) h.
 - A list that shows only some of its records says so. Pass all rows and a `Limit`; the list cuts, counts and draws the button. It never hides a single row, and while people select it shows all of them.
 - Redrawing follows the rule of today's `Rows`: new texts change in place, and only parts that come or go redraw a row.
 
+**A table of the same records.** `RecordTable` is for a long list in a wide window that people look things up in and sort, such as payments. It takes the `Row` of `Rows` and says in which column its facts stand, so a page words a record once and shows it as a list below `ds.AtLG`. The rows come sorted: `OnSort` hands the press to the kernel, which sorts all matches and not only those on screen. It has the menus, buttons, notes, letters and arrow keys of `Rows`. With a `Selection` every row has a box from the start, so the page has no "Select" button beside it. The headings stay below the bar of the app while the rows go by.
+
+```go
+type RecordColumn struct { ID string; Title kit.Text; Part RecordPart; Fact int; Sorts, Buttons, Numeric bool } // Part: FactPart, NamePart or FigurePart
+type RecordTableOpts struct {
+	Label     kit.Text
+	Rows      rx.Getter[[]Row]
+	Columns   []RecordColumn // fixed; put the table in an h.Key when they change
+	Menus     bool
+	Selection *Selection
+	Keys      map[string]func(id string)
+	Pointed   *rx.Signal[string]
+	Sort      rx.Getter[widgets.TableSortState]
+	OnSort    func(column string, down bool) // an empty column asks for the usual order
+	Plain     bool // frameless, non-sticky, non-sortable compact table for drawers and tiles
+}
+func RecordTable(ctx context.Context, o RecordTableOpts) h.Node
+```
+
+**Pages.** `Pager` goes under a list or table that the kernel hands out in parts. It says "26 to 50 of 122", turns the pages and offers how many records a page has. It is not there while everything fits on the smallest page, and a new page starts at the top of the list.
+
+```go
+type PageShown struct { Skipped, Size, Count int }
+type PagerOpts struct { Shown rx.Getter[PageShown]; Sizes []int; OnPage, OnSize func(int); List *h.ElRef }
+func Pager(ctx context.Context, o PagerOpts) h.Node
+```
+
 **Selecting several.** `Select` starts it, the whole row then toggles, and a bar at the bottom says what can be done. "All" means every record that matches, shown or not. A command that succeeds ends it, one that fails keeps it, Escape leaves it.
 
 ```go
@@ -88,6 +116,7 @@ func (s *Selection) IDs(t *rx.Track) []string
 func (s *Selection) Signal() *rx.Signal[[]string] // for a wide DataTable, which then uses the same bar
 func (s *Selection) Button(ctx context.Context) h.Node
 func (s *Selection) Start() // for "Select" as an entry of the page's menu, on phones
+s.Says rx.Getter[string] // optional: words beside the count, such as what the rows come to
 func (s *Selection) End() // after a drawer that BulkAction.Open opened has done its work
 func SelectionBar(ctx context.Context, s *Selection, actions []BulkAction) h.Node
 type BulkAction struct { ID string; Label kit.Text; Run func(ids []string) error; Open func(ids []string); Choices []BulkChoice } // Open asks for more first, instead of Run
@@ -132,6 +161,8 @@ func Arranger(ctx context.Context, o ArrangerOpts) h.Node
 
 - `Opening.Links []widgets.Action`: quiet links under the answer.
 - `PageOpts.MoreFn rx.Getter[[]widgets.MenuEntry]`: instead of `More` when the menu depends on data.
+- `PageOpts.Second *widgets.Action`: an optional secondary action drawn directly before `Main`, at most one, for something people look for next to the main action. It follows `MainWhen` like `Main`, and on phones (`ds.BelowMD`) it is not drawn as a button and stands first in the page's menu instead. Pages without `Second` stay as they are.
+- `design.SmartWith(ctx, action, titleKey)`: like `design.Smart`, marks a button with the Smart+ plus on its border using its own title key instead of "Suggested by Smart+". `design.SmartEntry(entry)` marks a menu entry so `design.Menu` draws the plus on its glyph.
 - `widgets.Action.Href` works for the main action.
 - `Notice(ctx, widgets.AlertOpts)` is every warning and hint on a page, instead of `widgets.Alert`. The widget fades in, and stays invisible when it is built while a part of the page is swapped (GoWebFrameWerks#238). `Tabs`, `Stepper`, `Accordion`, `Banner` and `EditablePanel` take the place of the widgets of the same name for the same reason, with the same options.
 - `PageOpts.Keys map[string]func()`: the keys of a page, such as `design.KeyAdd` ("n") for adding. A listener in a fragment (`h.Shortcut` beside other nodes) is dropped by the browser (GoWebFrameWerks#241), and a test refuses it.
@@ -203,7 +234,9 @@ func SharesPicture(parts rx.Getter[[]SharePart]) Picture // one bar of counted t
 func Bars(ctx context.Context, o charts.BarOpts) h.Node // charts.Bar that leaves room for large letters: use it in place of charts.Bar
 
 // Record is a record to read, inside a Drawer: its answer, what needs attention, its buttons, then sections.
-type Section struct { Title kit.Text; When rx.Getter[bool]; Body func(context.Context) h.Node } // When nil: always there
+// The drawer keeps its own button to close in sight, so there is no Close at the end of RecordOpts.
+// When the container is narrower than 24 rem, buttons fill each line.
+type Section struct { Title kit.Text; Action *widgets.Action; When rx.Getter[bool]; Body func(context.Context) h.Node } // When nil: always there; Action sits at the right end of the heading's line
 type RecordOpts struct {
 	Answer    rx.Getter[[]Sentence]
 	Attention rx.Getter[[]Attention]
@@ -212,7 +245,6 @@ type RecordOpts struct {
 	More      []widgets.MenuEntry
 	OnMore    func(id string)
 	Sections  []Section
-	Close     func()
 }
 func Record(ctx context.Context, o RecordOpts) h.Node
 ```
@@ -239,9 +271,21 @@ All of them write exact numbers and never go through a float.
 ```go
 // OpeningPart is an answer inside the body, for a page whose views each have one. Opening.More is the way to the rest, in the last line under Attention.
 func OpeningPart(ctx context.Context, get rx.Getter[*Opening]) h.Node
-// Beside is two columns, 3 to 2, where the list of pages is always there, and one below the other elsewhere.
+// Stacked puts the parts of a page under one another, with the distance all of them have.
+func Stacked(ctx context.Context, parts ...func(context.Context) h.Node) h.Node
+// Pair is two parts of the same weight next to each other where there is room, such as came in and went out.
+func Pair(ctx context.Context, parts ...func(context.Context) h.Node) h.Node
+// Beside is two columns, a wide one and a narrow one, where the list of pages is always there, and one below the other elsewhere.
 // A LinePicture or BandsPicture alone in its column grows until both end together.
 func Beside(ctx context.Context, main, aside func(context.Context) h.Node) h.Node
+// TopicLead is the start of a topic: its answer, and at the end of that line its one main action. Either may be nil.
+func TopicLead(ctx context.Context, get rx.Getter[*Opening], main *widgets.Action, when rx.Getter[bool]) h.Node
+// SectionTitle is the title of a part of a drawer that has no frame of its own.
+func SectionTitle(ctx context.Context, title kit.Text) h.Node
+// Sign draws the sign of the page with this address in the ink of its area. AreaOf names that area.
+func Sign(path string) func(context.Context) h.Node
+// PageMenu is the list of pages, for the shell only: a search, groups that fold, a button that narrows it to signs, the current page marked.
+func PageMenu(ctx context.Context, o PageMenuOpts) h.Node
 // PageOpts.Dock keeps a few words and the one main button in sight on a phone; it takes the place of Main. On a wide screen it stands at the
 // end of the page, or with Inside where the page draws it. It rests while a finger types.
 func DockPart(ctx context.Context, o DockOpts) h.Node
@@ -274,14 +318,19 @@ func NewSaved[T comparable](ctx context.Context, o SavedOpts[T]) *Saved[T]
 // ConfirmName is for what cannot be taken back: the button works once the name is typed.
 type ConfirmNameOpts struct { Open *rx.Signal[bool]; Title, Text, Button kit.Text; Name rx.Getter[string]; Other *widgets.Action; Do func() }
 func ConfirmName(ctx context.Context, o ConfirmNameOpts) h.Node
-// Shortcuts are the keys that mean the same on every page: KeySearch, KeyAdd, KeyClose.
+// Shortcuts are the keys that mean the same on every page: KeyFind, KeySearch, KeyAdd, KeyPages, KeyHelp, KeyClose.
 type Shortcut struct { Keys string; Does kit.Text }
 func Shortcuts() []Shortcut
 
+// Facts lists term-value pairs in a <dl> with the height, line and spacing of Rows(Plain). Terms sit on
+// the left and values wrap at the right edge; a value can be a link and carry a category glyph.
+func Facts(ctx context.Context, items []FactItem) h.Node
 // PickFiles adds files one after the other, each with a line. A failed one stays with "Try again". Up to 20 MB each.
 type PickedFile struct { Name, MIME string; Data []byte }
 type PickFilesOpts struct { Label kit.Text; Accept string; Multiple bool; Add func(ctx context.Context, id string, file PickedFile) (kernel.Receipt, error); Done kit.Text; Line func(id string) *widgets.Action }
 func PickFiles(ctx context.Context, o PickFilesOpts) h.Node
+// PickFilesQuiet is PickFiles as one quiet line in the body font that still takes a drop or a press.
+func PickFilesQuiet(ctx context.Context, o PickFilesOpts) h.Node
 // PageOpts.Drop takes files dropped anywhere on the page, with the same options. Only those that wait or were refused have a line. PickFiles is needed as well: a finger and the keyboard cannot drop.
 type DropOpts struct { PickFilesOpts; When rx.Getter[bool] }
 // Swipe is content that one swipe decides, on touch only; every side also needs a button and a key.
@@ -336,7 +385,8 @@ Like `TextInput` and `DayInput`: `(model *validate.TypedForm[T], field widgets.F
 - `EditorOpts.Equal func(a, b T) bool`: for drafts with slices or maps. Without it the editor compares with `reflect.DeepEqual`; it must never panic.
 - A conflict offers "Use mine" and "Use theirs", as the design language says. `EditorOpts.Reload func(context.Context) (T, func(context.Context, T) (kernel.Receipt, error), error)` reads the newest draft and how to save on top of it. The editor asks only when the other person changed something that the form shows. What they changed elsewhere always stays, and "Use theirs" saves nothing.
 - `EditorOpts.Says func(context.Context, T) ([]Sentence, error)` is what saving would do, in words under the fields, asked again when the draft has rested. With `SaysFirst` nobody can save before it has answered.
-- `EditorOpts` also has `Links`, quiet links above the fields; `Actions`, more buttons under the form; `History`, Undo and Redo for each field that was left, with Ctrl+Z, Ctrl+Shift+Z and Ctrl+Y as well; `Final`, for a change without Undo; `GiveUp` and `GiveUpLabel` instead of "Cancel". A form that is the page itself leaves `Close` out. There is no `InPage`: `widgets.Form` cannot keep its buttons at the lower edge yet.
+- `EditorOpts` also has `Links`, quiet links above the fields; `Actions`, more buttons that share the row of the form with `Remove`, `Cancel` and `Save`, standing at the other end (`data-aside`; when the container is narrower than 24 rem, `Delete` and `Cancel` share a line and `Save` fills the next); `History`, Undo and Redo for each field that was left, with Ctrl+Z, Ctrl+Shift+Z and Ctrl+Y as well; `Final`, for a change without Undo; `GiveUp` and `GiveUpLabel` instead of "Cancel". A form that is the page itself leaves `Close` out. There is no `InPage`: `widgets.Form` cannot keep its buttons at the lower edge yet.
+- `Notice`'s button below the message starts under its words when the notice has an icon, not under the icon.
 - `EvaluateAmount(currency)` reads sums for a `kit.CurrencyField` outside a form. `KindOptions(ctx, types)` names kinds of account in the one order.
 - `Command.Queue` runs a change after the ones before it, for ticking quickly down a list. `Command.Run` ignores a press while it is busy.
 
@@ -376,6 +426,26 @@ type AmountRow struct { ID, Title, Detail, Note string; NoteTone Tone; Currency 
 type AmountRowsOpts struct { Label kit.Text; Field func(AmountRow) kit.Text; Rows rx.Getter[[]AmountRow]; OnChange func(id string, amount *money.Money) }
 func AmountRows(ctx context.Context, o AmountRowsOpts) h.Node
 ```
+
+## Buttons with a sign
+
+`design.Button`, `design.Panel` and `design.EmptyState` are those of Widgets with a sign before the words of each button. `design.WithSigns` does it for the actions of any other widget. The words of a new action join the table in `actsigns.go`, in every language.
+
+`design.Segmented`, `design.Tabs` and `design.Menu` do the same for choices, tabs and the commands of a menu. A row of choices has signs only when each choice has one of its own; 30, 60 and 90 days stay plain. On a phone they are left out when the words need the room. What a choice shows is in the table in `choicesigns.go`. A page never calls `kit.Segmented` or `widgets.Menu` itself.
+
+## The search over everything
+
+`shell/find.go` has pages, settings, what one can add, and the records by name from `internal/kernel/search`. A new page of the menu is in it by itself; give it other names in `web.find.words.<id>` and `alsoCalled`. A new kind of record needs a `search.Kind`, its page in `pagesOf` and `web.find.kind.<kind>`.
+
+## The way to another page
+
+A press on a link is answered before the next page is built. `design/turn.go` holds the change until the browser has painted: the mark of the menu is at the new page and the ring is there. Then the page is built and reads its records. A page does nothing for it. `design.Whereto` is the address a person is on or has just asked for. A change that tells the router more than an address, such as `WithReplace`, goes through `Runtime.AtOnce`. Back and Forward are never held.
+
+What shows before the app is there is in `cmd/cashflux-web/index.html`, between the comments with "opening". `fw dev` shows the same.
+
+## Another language
+
+A language is a file `<tag>.<group>.json` in `internal/webui/language/texts` with `messages`, `plurals` and `kernel`, its tag in `brought` in `internal/kernel/settings/calendar.go`, its days and months in `design/dates.go`, and the first words of its buttons and choices in `design/actsigns.go` and `design/choicesigns.go`. The tests say what is missing.
 
 ## Asked for, and not made
 

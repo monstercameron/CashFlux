@@ -79,11 +79,13 @@ func (p *history) body(ctx context.Context) h.Node {
 			Title: kit.Msg("web.activity.empty.title"), Text: kit.Msg("web.activity.empty.text"), HeadingLevel: 2,
 		},
 		View: func(ctx context.Context, page rx.Getter[activity.Page]) h.Node {
-			return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
+			return design.Stacked(ctx,
 				func(ctx context.Context) h.Node { return p.strip(ctx, page) },
-				func(ctx context.Context) h.Node { return p.filters(ctx, page) },
-				func(ctx context.Context) h.Node { return p.list(ctx, page) },
-			}})
+				func(ctx context.Context) h.Node {
+					return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
+						func(ctx context.Context) h.Node { return p.filters(ctx, page) }, func(ctx context.Context) h.Node { return p.list(ctx, page) },
+					}})
+				})
 		},
 	})
 }

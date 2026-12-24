@@ -48,7 +48,7 @@ type storedView struct {
 	Table       bool               `json:"-"`
 	Sort        Sort               `json:"sort,omitempty"`
 	Down        bool               `json:"down,omitempty"`
-	Day         time.Time          `json:"-"`
+	Days        []time.Time        `json:"-"`
 	Limit       int                `json:"-"`
 	Skip        int                `json:"-"`
 }
@@ -177,7 +177,7 @@ func (b *books) viewOf(s savedtxnview.SavedTxnView) (View, error) {
 func (b *books) normal(v View) View {
 	within := daysOf(v.Time, b.today)
 	v.Time = Time{From: within.from, To: within.to}
-	v.Day, v.Limit, v.Skip, v.Table = time.Time{}, 0, 0, false
+	v.Days, v.Limit, v.Skip, v.Table = nil, 0, 0, false
 	v.Search, v.Shop = strings.ToLower(strings.TrimSpace(v.Search)), strings.ToLower(strings.TrimSpace(v.Shop))
 	v.Min, v.Max = b.inBase(v.Min), b.inBase(v.Max)
 	for _, list := range []*[]string{&v.AccountIDs, &v.CategoryIDs, &v.MemberIDs, &v.Tags} {

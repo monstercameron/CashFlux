@@ -50,6 +50,8 @@ var settingsKernelKeys = Catalog{
 	"settings.problem.keyRefused":  "The service does not accept this key.",
 	"settings.problem.noServer":    "Turn on sync first.",
 	"settings.problem.address":     "Enter an address that begins with https://.",
+	"settings.problem.noRelay":     "This copy of CashFlux runs without a server that can pass this on. Nothing was changed.",
+	"settings.problem.ownAddress":  "Our server passes on only what goes to OpenAI, not to a service of your own.",
 	"settings.problem.unreachable": "There was no answer. Check the connection and the address, then try again.",
 
 	// Sync and the lock.

@@ -5,8 +5,9 @@ package assistant
 import (
 	"context"
 	"errors"
-	"github.com/monstercameron/CashFlux/internal/aiprovider"
 	"sync"
+
+	"github.com/monstercameron/CashFlux/internal/kernelread/aidesk"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -83,15 +84,6 @@ func (r *running) showed(id, service string) bool {
 	return !ok || last == service
 }
 
-// identity stands for the service that gets what is sent: for its address, and whether the household's
-// server is in between. It is empty while there is none, and the address cannot be read from it.
-func (c Connection) identity() string {
-	if c.Address == "" || c.State == Off || c.State == NoService {
-		return ""
-	}
-	return string(aiprovider.ServiceAt(c.Address, c.ByServer))
-}
-
 // allowed is what a service may see of a conversation. What was agreed for another one, or without naming one,
 // does not count.
 func allowed(c domain.Conversation, service string) Share {
@@ -124,7 +116,7 @@ func consent(seen bool, had, share Share, was, service string) (string, error) {
 
 // switchedOff reports whether the service that was asked is not the one of the settings any more, or
 // whether nobody can tell.
-func (s service) switchedOff(ctx context.Context, asked Connection) bool {
+func (s service) switchedOff(ctx context.Context, asked aidesk.Connection) bool {
 	now, err := s.connection(ctx)
 	return err != nil || now.State == Off || now.State == NoService || now.Address != asked.Address
 }

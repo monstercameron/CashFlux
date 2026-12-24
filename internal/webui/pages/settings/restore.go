@@ -50,7 +50,7 @@ func (p *page) restore(ctx context.Context, close func()) h.Node {
 
 func (p *page) choose(ctx context.Context, r *restoring, close func()) h.Node {
 	return design.Record(ctx, design.RecordOpts{
-		Answer: always([]design.Sentence{design.Say("web.settings.restore.what")}), Close: close,
+		Answer: always([]design.Sentence{design.Say("web.settings.restore.what")}),
 		Sections: []design.Section{{Title: kit.Msg("web.settings.restore.file"), Body: func(ctx context.Context) h.Node {
 			return widgets.FileDrop(ctx, widgets.FileDropOpts{
 				Common: kit.Common{ID: "file", Disabled: p.run.IsBusy}, Title: kit.Msg("web.settings.restore.drop"), Prompt: kit.Msg("web.settings.restore.drop.text"),
@@ -103,7 +103,7 @@ func (p *page) passphrase(ctx context.Context, r *restoring, close func()) h.Nod
 
 // decide shows what the file is and what it would do, with everything that would be lost.
 func (p *page) decide(ctx context.Context, r *restoring, close func()) h.Node {
-	o := design.RecordOpts{Close: close}
+	o := design.RecordOpts{}
 	again := widgets.Action{ID: "another", Label: kit.Msg("web.settings.restore.another"), Variant: kit.Ghost, OnClick: func() { r.step.Set(chooseStep) }}
 	o.Actions = []widgets.Action{again}
 	if r.in.Kind == settings.IncomingTransactions {
@@ -144,7 +144,7 @@ func (p *page) decide(ctx context.Context, r *restoring, close func()) h.Node {
 func incomingSays(ctx context.Context, in settings.Incoming) []design.Sentence {
 	out := []design.Sentence{design.Say("web.settings.restore.kind." + string(in.Kind))}
 	if !in.Made.IsZero() {
-		out = append(out, design.Say("web.settings.restore.made", design.Word("day", in.Made.Format("Jan 2, 2006"))))
+		out = append(out, design.Say("web.settings.restore.made", design.Word("day", design.DaySaid(in.Made, design.DayFull))))
 	}
 	names := make([]string, len(in.Compare))
 	for i, compared := range in.Compare {
@@ -188,7 +188,7 @@ func comparisonRows(ctx context.Context, c settings.Comparison) []design.Row {
 	if c.Earlier {
 		day := func(name string, at string) i18n.Arg { return i18n.Str(name, at) }
 		rows[0].Facts = []design.Fact{{Tone: design.Bad, Text: i18n.T(ctx, "web.settings.restore.newest",
-			day("after", c.NewestAfter.Format("Jan 2, 2006")), day("now", c.NewestNow.Format("Jan 2, 2006")))}}
+			day("after", design.DaySaid(c.NewestAfter, design.DayFull)), day("now", design.DaySaid(c.NewestNow, design.DayFull)))}}
 	}
 	// Nothing to compare is nothing to read.
 	return slices.DeleteFunc(rows, func(r design.Row) bool {

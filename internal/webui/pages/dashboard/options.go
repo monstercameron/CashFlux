@@ -59,7 +59,7 @@ func (p *home) options(ctx context.Context, tileID string, close func()) h.Node 
 		items = append(items, func(ctx context.Context) h.Node { return draw(p, ctx, tileID) })
 	}
 	items = append(items, func(ctx context.Context) h.Node {
-		return kit.Button(ctx, kit.ButtonOpts{Label: kit.Msg("web.board.back"), Variant: kit.Outline, OnClick: func() { p.open(openTiles) }})
+		return design.Button(ctx, kit.ButtonOpts{Label: kit.Msg("web.board.back"), Variant: kit.Outline, OnClick: func() { p.open(openTiles) }})
 	})
 	return stack(ctx, items...)
 }
@@ -123,7 +123,7 @@ func (p *home) number(ctx context.Context, label string, choices []choice, saved
 	return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapXS, Items: []func(context.Context) h.Node{
 		func(ctx context.Context) h.Node { return h.P(kit.Msg(label).Node(ctx)) },
 		func(ctx context.Context) h.Node {
-			return kit.Segmented(ctx, kit.SegmentedOpts{Label: kit.Msg(label), Value: value, Options: options, OnChange: func(chosen string) {
+			return design.Segmented(ctx, kit.SegmentedOpts{Label: kit.Msg(label), Value: value, Options: options, OnChange: func(chosen string) {
 				if number, err := strconv.Atoi(chosen); err == nil {
 					set(number)
 				}

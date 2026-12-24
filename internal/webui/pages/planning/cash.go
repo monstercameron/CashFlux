@@ -140,7 +140,7 @@ func moves(cash rx.Getter[planning.Cash]) func(context.Context) h.Node {
 func moveRow(ctx context.Context, c planning.Cash, move planning.CashGroup) design.Row {
 	row := design.Row{ID: move.ItemID + move.TransactionID + move.Amount.String(), Title: move.Name, Total: &kernel.Total{Amount: move.Amount}, Signed: true}
 	for i, due := range move.Days {
-		fact := design.Fact{Text: design.Day(ctx, due, c.Today)}
+		fact := design.Fact{Text: design.DayAlone(ctx, due, c.Today)}
 		if move.Overdue && i == 0 {
 			fact = design.Fact{Text: msg(ctx, "cash.overdue", i18n.Str("day", fact.Text)), Tone: design.Bad}
 		}

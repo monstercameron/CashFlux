@@ -26,7 +26,7 @@ func Example() transactions.API {
 	row := func(id string, day int, payee string, amount int64, currency, category, account string, set ...func(*transactions.Row)) transactions.Row {
 		out := transactions.Row{
 			Ref: transactions.Ref{ID: id, Stamp: "1"}, Day: at(day), Payee: payee, Amount: money.New(amount, currency), Flow: transactions.Out,
-			CategoryID: category, Category: exampleCategories[category], AccountID: account, Account: exampleAccounts[account], Waiting: category == "",
+			CategoryID: category, Category: exampleCategories[category], CategoryIcon: exampleIcons[category], AccountID: account, Account: exampleAccounts[account], Waiting: category == "",
 		}
 		if amount > 0 {
 			out.Flow = transactions.In
@@ -68,6 +68,7 @@ func Example() transactions.API {
 
 var (
 	exampleCategories = map[string]string{"groceries": "Groceries", "eating": "Eating out", "home": "Home", "clothes": "Clothes", "travel": "Travel", "fun": "Fun", "income": "Income"}
+	exampleIcons      = map[string]string{"groceries": "groceries", "eating": "eating-out", "home": "home", "clothes": "clothes", "travel": "travel", "fun": "films", "income": "salary"}
 	exampleAccounts   = map[string]string{"card": "Rewards Card", "checking": "Everyday Checking", "savings": "Rainy Day Savings"}
 	exampleMembers    = map[string]string{"maya": "Maya", "theo": "Theo"}
 )
@@ -133,7 +134,7 @@ func (e *example) matching(view transactions.View) (rows []transactions.Row, els
 			elsewhere++
 			continue
 		}
-		rows = append(rows, r)
+		rows = append(rows, needing(r))
 	}
 	if view.Search == "" {
 		elsewhere = 0
@@ -154,12 +155,25 @@ func (e *example) Page(_ context.Context, view transactions.View) (transactions.
 	if view.Search == "" && view.Review == transactions.NotWaiting {
 		out.Concerns = []transactions.Concern{{Kind: transactions.ConcernWaiting, Count: 3, Tiers: []transactions.TierCount{{Kind: transactions.TierSure, Count: 1}, {Kind: transactions.TierOpen, Count: 1}, {Kind: transactions.TierBroken, Count: 1}}}, {Kind: transactions.ConcernTwice, Count: 1}, {Kind: transactions.ConcernNoRate, Count: 1, Missing: []string{"CHF"}}}
 	}
-	if view.By == transactions.ByAmount {
+	if view.Table {
+		tableOrder(rows, view.Sort, view.Down)
+	} else if view.By == transactions.ByAmount {
 		slices.SortStableFunc(rows, func(a, b transactions.Row) int { return cmp.Compare(b.Amount.Abs().Amount, a.Amount.Abs().Amount) })
 	}
-	for _, r := range rows {
+	paged := view.Table || view.By == transactions.ByDay || view.By == transactions.ByAmount
+	if paged && view.Skip < len(rows) {
+		out.Skipped = view.Skip
+	}
+	for i, r := range rows {
 		out.IDs = append(out.IDs, r.ID)
-		group := e.groupOf(view.By, r)
+		if paged && (i < out.Skipped || view.Limit > 0 && i >= out.Skipped+view.Limit) {
+			continue
+		}
+		by := view.By
+		if view.Table {
+			by = transactions.ByAmount // one group with everything
+		}
+		group := e.groupOf(by, r)
 		i := slices.IndexFunc(out.Groups, func(g transactions.Group) bool { return g.ID == group.ID })
 		if i < 0 {
 			i, out.Groups = len(out.Groups), append(out.Groups, group)
@@ -196,6 +210,13 @@ func (e *example) SavedAnswers(ctx context.Context, viewIDs []string, memberID s
 
 func (e *example) groupOf(by transactions.By, r transactions.Row) transactions.Group {
 	out := transactions.Group{ID: r.Day.Format(time.DateOnly), Day: r.Day, Total: kernel.Total{Amount: money.Zero("USD")}}
+	switch by {
+	case transactions.ByCategory, transactions.ByShop:
+		if r.Flow == transactions.Moved {
+			out.ID, out.Day = transactions.GroupTransfers, time.Time{}
+			return out
+		}
+	}
 	switch by {
 	case transactions.ByCategory:
 		out.ID, out.Name, out.Day = cmp.Or(r.CategoryID, transactions.None), r.Category, time.Time{}

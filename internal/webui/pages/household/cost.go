@@ -161,7 +161,7 @@ func (p *page) result(ctx context.Context, m costModel) h.Node {
 	now := func(t *rx.Track) []household.Part { all, _ := found.Data(t); return all }
 	some := func(t *rx.Track) bool { return len(now(t)) > 0 }
 	return h.Div(h.Aria("live", "polite"), h.If(some, func(ctx context.Context) h.Node {
-		return widgets.Panel(ctx, widgets.PanelOpts{
+		return design.Panel(ctx, widgets.PanelOpts{
 			Title: kit.Msg("web.household.form.result"), HeadingLevel: 3, Variant: widgets.PanelFilled, Padding: widgets.PaddingSm, Body: again(now, parts),
 		})
 	}))

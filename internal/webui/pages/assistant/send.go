@@ -234,7 +234,7 @@ func (s *sharing) buttons(ctx context.Context) h.Node {
 		})
 		other, leave = kit.Msg("web.assistant.send.keep"), func() { s.allow(assistant.Nothing) }
 	}
-	return h.Div(ds.RowWrap, kit.Button(ctx, main), button(ctx, "send-not", other, kit.Ghost, leave))
+	return h.Div(ds.RowWrap, design.Button(ctx, main), button(ctx, "send-not", other, kit.Ghost, leave))
 }
 
 // agree runs what the person agreed to and closes the drawer. When the settings name another service by

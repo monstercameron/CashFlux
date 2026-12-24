@@ -90,7 +90,7 @@ func (p *plan) body(ctx context.Context, page rx.Getter[fixplan.Page]) h.Node {
 			items = append(items, func(ctx context.Context) h.Node { return p.lately(ctx, page) })
 		}
 		items = append(items, creditReports)
-		return widgets.Stack(ctx, widgets.StackOpts{Items: items})
+		return design.Stacked(ctx, items...)
 	})
 }
 
@@ -99,7 +99,7 @@ func nothingYet(ctx context.Context, canEdit bool) h.Node {
 	if canEdit {
 		o.Actions = []widgets.Action{{ID: "add", Label: kit.Msg("web.fixplan.empty.add"), Href: "/accounts?open=" + design.OpenNew}}
 	}
-	return widgets.EmptyState(ctx, o)
+	return design.EmptyState(ctx, o)
 }
 
 // creditReports is here until Credit habits has it.

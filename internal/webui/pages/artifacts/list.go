@@ -70,7 +70,7 @@ func (f *files) body(ctx context.Context, page rx.Getter[artifacts.Page]) h.Node
 }
 
 func (f *files) noMatch(ctx context.Context) h.Node {
-	return widgets.EmptyState(ctx, widgets.EmptyOpts{
+	return design.EmptyState(ctx, widgets.EmptyOpts{
 		Compact: true, HeadingLevel: 2, Title: kit.Msg("web.artifacts.none.title"),
 		Actions: []widgets.Action{{ID: "clear", Label: kit.Msg("web.artifacts.none.clear"), Variant: kit.Secondary, OnClick: func() { design.ClearFilters(f.rc, filters()) }}},
 	})
@@ -108,7 +108,7 @@ func groupTitle(ctx context.Context, month time.Time, sort artifacts.Sort) strin
 func (f *files) row(ctx context.Context, file artifacts.Row, page artifacts.Page, narrow bool) design.Row {
 	out := design.Row{ID: file.ID, Part: string(file.Kind), Title: nameOf(ctx, file.Name), Href: openHref(file.ID), Picture: f.small(file), Facts: facts(ctx, file, page.Today)}
 	if !file.Added.IsZero() {
-		out.Reading = design.Day(ctx, file.Added, page.Today)
+		out.Reading = design.DayAlone(ctx, file.Added, page.Today)
 	}
 	broken := isBroken(file.State)
 	entry := func(id string, do func()) {

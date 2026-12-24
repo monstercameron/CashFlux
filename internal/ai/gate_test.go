@@ -175,3 +175,24 @@ func TestAnAgreementHoldsForOneService(t *testing.T) {
 		t.Errorf("no server at all: %+v", why)
 	}
 }
+
+// A request through the app's own server needs an agreement of its own, and goes to that server.
+func TestThroughTheRelay(t *testing.T) {
+	const openAI, relay = "https://api.openai.com/v1", "https://home.example/v1/relay/openai"
+	fits := func(string, string) bool { return true }
+	setRoute(t, Route{Relay: relay, KeyFits: fits})
+	if _, why := enter("sk-1", direct(openAI)); why != notSent(refusedService) {
+		t.Errorf("agreed to for the direct way: %+v", why)
+	}
+	p, why := enter("sk-1", byServer(openAI))
+	if why.refused() || p.to() != relay || !p.holds() || Pressed(false) != byServer(openAI) {
+		t.Errorf("goes to %q, %+v", p.to(), why)
+	}
+	setRoute(t, Route{KeyFits: fits})
+	if p.holds() {
+		t.Error("it goes on after the switch was turned")
+	}
+	if p, why := enter("sk-1", direct(openAI)); why.refused() || p.to() != openAI {
+		t.Errorf("goes to %q, %+v", p.to(), why)
+	}
+}

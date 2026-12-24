@@ -15,6 +15,8 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/charts"
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
+
+	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
 // choicesPart has what looks the same on every page: choices with one, two and three lines on a phone,
@@ -30,7 +32,7 @@ func choicesPart(ctx context.Context, _ *router.Context) h.Node {
 				return kit.Disclosure(ctx, kit.DisclosureOpts{Common: kit.Common{ID: "quiet"}, Summary: kit.Lit("Show the numbers"), Quiet: true, Body: words("The numbers.")})
 			},
 			func(ctx context.Context) h.Node {
-				return widgets.Panel(ctx, widgets.PanelOpts{Common: kit.Common{ID: "sum"}, Title: kit.Lit("How it adds up"), HeadingLevel: 2, Collapsible: true, Open: rx.New(false), Body: words("What it adds up from.")})
+				return design.Panel(ctx, widgets.PanelOpts{Common: kit.Common{ID: "sum"}, Title: kit.Lit("How it adds up"), HeadingLevel: 2, Collapsible: true, Open: rx.New(false), Body: words("What it adds up from.")})
 			},
 			func(ctx context.Context) h.Node {
 				// Twelve months, so that large letters have to leave some of the names out.
@@ -54,7 +56,7 @@ func choice(label string, wrap bool, texts ...string) func(context.Context) h.No
 			options[i] = kit.Option{Value: text, Label: kit.Lit(text)}
 		}
 		id := strings.ToLower(strings.ReplaceAll(label, " ", "-"))
-		return kit.Segmented(ctx, kit.SegmentedOpts{Common: kit.Common{ID: id, Size: kit.SizeSm}, Label: kit.Lit(label), Value: rx.New(texts[0]), Options: options, Wrap: wrap})
+		return design.Segmented(ctx, kit.SegmentedOpts{Common: kit.Common{ID: id, Size: kit.SizeSm}, Label: kit.Lit(label), Value: rx.New(texts[0]), Options: options, Wrap: wrap})
 	}
 }
 

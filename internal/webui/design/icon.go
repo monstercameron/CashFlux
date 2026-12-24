@@ -17,11 +17,10 @@ type Icon string
 // The icons of the bottom bar and the head, as paths on a 24 by 24 grid.
 const (
 	IconHome         Icon = "M4 11 12 4l8 7M6 9.5V20h12V9.5"
-	IconTransactions Icon = "M4 7h13M14 4l3 3-3 3M20 17H7M10 14l-3 3 3 3"
+	IconTransactions Icon = goesOut + comesIn
 	IconAdd          Icon = "M12 5v14M5 12h14"
-	IconBudgets      Icon = "M4 20V10M10 20V4M16 20v-7M22 20H2"
+	IconBudgets      Icon = mostOfIt + slice
 	IconMore         Icon = "M4 7h16M4 12h16M4 17h16"
-	IconBell         Icon = "M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"
 
 	// IconChevron points at what is folded. It is turned when that opens.
 	IconChevron Icon = "m9 5 7 7-7 7"
@@ -45,7 +44,7 @@ const (
 )
 
 var iconStyle = ds.Lazy{Build: func() css.Sheet {
-	return css.Style(css.Decls("width: 1.25em; height: 1.25em; flex: none; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round"))
+	return css.Style(css.Decls("display: inline-block; width: 1.25em; height: 1.25em; vertical-align: -0.2em; flex: none; overflow: visible; fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round"))
 }}
 
 // Draw returns the icon at the size of the text around it. The control it belongs to names it.

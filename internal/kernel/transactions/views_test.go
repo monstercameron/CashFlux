@@ -124,6 +124,35 @@ func TestViewsOfTheFormerPage(t *testing.T) {
 
 func quote(text string) string { return `"` + strings.ReplaceAll(text, `"`, `\"`) + `"` }
 
+// A sum of chosen rows is what the page says about a list of only these.
+func TestSum(t *testing.T) {
+	_, api := household(t)
+	every := transactions.View{Time: transactions.Time{Kind: transactions.AllDays}}
+	page, err := api.Page(t.Context(), every)
+	if err != nil {
+		t.Fatal(err)
+	}
+	all, err := api.Sum(t.Context(), every, page.IDs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	same(t, "everything", []any{all.Count, all.Spent, all.In, all.Moved, all.Back}, []any{page.Answer.Count, page.Answer.Spent, page.Answer.In, page.Answer.Moved, page.Answer.Back})
+	pay, err := api.Sum(t.Context(), every, []string{"pay", "gone"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	same(t, "the salary", []any{pay.Count, pay.Case, pay.In.Amount, pay.Spent.Amount.IsZero()}, []any{1, transactions.OnlyIn, usd(3000_00), true})
+	moved, err := api.Sum(t.Context(), every, []string{"out"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	same(t, "a transfer", []any{moved.Case, moved.Spent.Amount.IsZero(), moved.In.Amount.IsZero(), moved.Moved.Amount.IsPositive()}, []any{transactions.OnlyMoved, true, true, true})
+	none, err := api.Sum(t.Context(), every, nil)
+	if err != nil || none.Case != transactions.NothingListed || none.Count != 0 {
+		t.Errorf("nothing chosen comes to %+v, %v", none, err)
+	}
+}
+
 func TestExport(t *testing.T) {
 	_, api := household(t)
 	file, err := api.Export(t.Context(), transactions.View{CategoryIDs: []string{"food", "fun"}, By: transactions.ByCategory}, nil)

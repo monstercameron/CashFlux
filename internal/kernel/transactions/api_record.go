@@ -3,6 +3,8 @@
 package transactions
 
 import (
+	"path"
+	"strings"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/customfields"
@@ -29,6 +31,10 @@ type Details struct {
 	// ImportID and ImportName are the import it came with, RuleID the rule that chose its category.
 	ImportID, ImportName string
 	RuleID               string
+	// ImportForm is what kind of file the import was, and ReadBy the AI service that read it. ReadBy is empty
+	// when the device did.
+	ImportForm FileForm
+	ReadBy     string
 	// MatchedOn is the day of the statement it was matched with, or zero.
 	MatchedOn time.Time
 	// Lines are the parts of a split.
@@ -39,9 +45,40 @@ type Details struct {
 	Fields    []customfields.Def
 	Custom    map[string]any
 	Usual     *Usual
+	Similar   *Similar
 	// CanCategorize and CanSplit are not set for transfers and corrections. CanTransfer is set for
 	// what Counterparts can be asked about.
 	CanCategorize, CanSplit, CanTransfer bool
+}
+
+// FileForm is a kind of file that transactions come from.
+type FileForm string
+
+// The kinds of files. FormOther is a file whose name does not say.
+const (
+	FormOther       FileForm = ""
+	FormTable       FileForm = "csv"
+	FormBank        FileForm = "bank" // OFX or QFX
+	FormSpreadsheet FileForm = "sheet"
+	FormPDF         FileForm = "pdf"
+	FormPicture     FileForm = "picture"
+)
+
+// formOf reads the kind of a file from its name.
+func formOf(name string) FileForm {
+	switch strings.ToLower(path.Ext(name)) {
+	case ".csv", ".tsv", ".txt":
+		return FormTable
+	case ".ofx", ".qfx", ".qbo":
+		return FormBank
+	case ".xlsx", ".xls":
+		return FormSpreadsheet
+	case ".pdf":
+		return FormPDF
+	case ".jpg", ".jpeg", ".png", ".webp", ".gif", ".heic":
+		return FormPicture
+	}
+	return FormOther
 }
 
 // Line is a part of a split.
@@ -130,8 +167,12 @@ type Draft struct {
 	// MemberIDs are the people it is for; none is everyone.
 	MemberIDs []string
 	EventID   string
-	Cleared   bool
-	LeftOut   bool
+	// NewEvent is an event that does not exist yet, instead of EventID. It is created on Day together with
+	// the transaction, and its ID comes from kernel.NewID when the form opens. An event with this name is taken
+	// instead when there is one.
+	NewEvent *Choice
+	Cleared  bool
+	LeftOut  bool
 	// Custom holds the values of the household's own fields by key.
 	Custom map[string]any
 }

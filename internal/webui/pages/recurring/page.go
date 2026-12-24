@@ -118,11 +118,11 @@ func (p *page) body(ctx context.Context, s rx.Getter[sheet]) h.Node {
 			return p.nothingYet(ctx, s, c.canEdit)
 		}
 		views := map[string]func(context.Context, rx.Getter[sheet]) h.Node{aheadView: p.ahead, calendarView: p.calendar, allView: p.items}
-		return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
+		return design.Stacked(ctx,
 			func(ctx context.Context) h.Node { return p.cash(ctx, s) },
-			p.tools,
-			func(ctx context.Context) h.Node { return views[c.view](ctx, s) },
-		}})
+			func(ctx context.Context) h.Node {
+				return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{p.tools, func(ctx context.Context) h.Node { return views[c.view](ctx, s) }}})
+			})
 	})
 }
 
@@ -137,7 +137,7 @@ func (p *page) nothingYet(ctx context.Context, s rx.Getter[sheet], canEdit bool)
 		o.Text = kit.Lit(plural(ctx, "web.recurring.empty.found", found))
 		o.Actions = append(o.Actions, widgets.Action{ID: "look", Label: kit.Msg("web.recurring.empty.look"), Variant: kit.Outline, OnClick: func() { p.open(panel{openVerb, checkID}) }})
 	}
-	return widgets.EmptyState(ctx, o)
+	return design.EmptyState(ctx, o)
 }
 
 // tools switch between the three views and leave rows out of them.
@@ -198,7 +198,7 @@ func (s sheet) shown() int {
 
 // nothingMatches is the view when the filters leave nothing.
 func (p *page) nothingMatches(ctx context.Context) h.Node {
-	return widgets.EmptyState(ctx, widgets.EmptyOpts{
+	return design.EmptyState(ctx, widgets.EmptyOpts{
 		Title: kit.Msg("web.recurring.none.title"), HeadingLevel: 2, Compact: true,
 		Actions: []widgets.Action{{ID: "clear", Label: kit.Msg("web.recurring.none.clear"), Variant: kit.Outline, OnClick: func() {
 			p.show(map[string]string{kindKey: "", accountKey: "", budgetKey: "", design.SearchKey: ""})
@@ -210,7 +210,7 @@ func (p *page) nothingMatches(ctx context.Context) h.Node {
 func (p *page) views(ctx context.Context) h.Node {
 	chosen := rx.New("")
 	rx.WatchSync(ctx, func(t *rx.Track) { chosen.Set(p.look(t).layout) })
-	return kit.Segmented(ctx, kit.SegmentedOpts{
+	return design.Segmented(ctx, kit.SegmentedOpts{
 		Common: kit.Common{ID: "view"}, Label: kit.Msg("web.recurring.view"), Value: chosen,
 		Options: options("web.recurring.view.", aheadView, calendarView, allView),
 		OnChange: func(layout string) {

@@ -163,7 +163,6 @@ func (p *planner) record(ctx context.Context, data *design.Data[opened], first p
 	known := func(t *rx.Track) bool { return plan(t).State != planning.PlanUnknown }
 	o := design.RecordOpts{
 		Answer: func(t *rx.Track) []design.Sentence { return planAnswer(plan(t)) },
-		Close:  close,
 		Sections: []design.Section{
 			{Title: kit.Msg("web.planning.plan.course"), When: known, Body: func(ctx context.Context) h.Node { return planCourse(ctx, plan) }},
 			{Title: kit.Msg("web.planning.plan.happens"), When: known, Body: func(ctx context.Context) h.Node {

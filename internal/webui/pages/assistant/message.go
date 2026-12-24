@@ -206,7 +206,8 @@ func (p *page) drawProposal(ctx context.Context, m assistant.Message) h.Node {
 var reasons = map[string]string{
 	assistant.ProblemSetup: "web.assistant.reason.setup", assistant.ProblemOffline: "web.assistant.reason.offline",
 	assistant.ProblemKey: "web.assistant.key.refused", assistant.ProblemAnswer: "web.assistant.reason.answer",
-	assistant.ProblemShare: "web.assistant.needs", assistant.ProblemLimit: "web.assistant.limit.here", assistant.ProblemCost: "web.assistant.reason.cost",
+	assistant.ProblemCredit: "web.assistant.reason.credit",
+	assistant.ProblemShare:  "web.assistant.needs", assistant.ProblemLimit: "web.assistant.limit.here", assistant.ProblemCost: "web.assistant.reason.cost",
 	assistant.ProblemPrice: "web.assistant.reason.price",
 	assistant.ProblemGone:  "web.assistant.reason.gone", assistant.ProblemChanged: "web.assistant.reason.changed", assistant.ProblemDone: "web.assistant.reason.done",
 }

@@ -400,12 +400,15 @@ func (r Reconciliation) Through() time.Time {
 
 // Category classifies transactions as income or expense; categories may nest.
 type Category struct {
-	ID         string       `json:"id"`
-	Name       string       `json:"name"`
-	Kind       CategoryKind `json:"kind"`
-	Color      string       `json:"color,omitempty"`
-	ParentID   string       `json:"parentId,omitempty"`
-	Deductible bool         `json:"deductible,omitempty"`
+	ID    string       `json:"id"`
+	Name  string       `json:"name"`
+	Kind  CategoryKind `json:"kind"`
+	Color string       `json:"color,omitempty"`
+	// Icon is the name of a glyph from the fixed list, or empty when nobody chose one.
+	// Unknown names count as empty and never fail when reading.
+	Icon       string `json:"icon,omitempty"`
+	ParentID   string `json:"parentId,omitempty"`
+	Deductible bool   `json:"deductible,omitempty"`
 	// TaxLine is the Schedule C line this category's spending belongs on
 	// (FP-T1e), e.g. "18" for office expense or "24b" for deductible meals.
 	//
@@ -900,6 +903,8 @@ type Document struct {
 	// before this import committed, enabling per-run "roll back this import"
 	// from the history while the checkpoint is still in the ring.
 	CheckpointID string `json:"checkpointId,omitempty"`
+	// ReadBy names the AI service that read the file, and is empty when the device read it itself.
+	ReadBy string `json:"readBy,omitempty"`
 }
 
 // IsTransfer reports whether the transaction is a transfer between accounts.

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/monstercameron/GoWebFrameWerks/css"
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
@@ -90,9 +91,19 @@ func PickFiles(ctx context.Context, o PickFilesOpts) h.Node {
 		}))
 }
 
+// dropFocus draws the ring of the focus inside the place to drop files on. It is as wide as what it stands
+// in, and the edge of a drawer cuts off a ring around it.
+var dropFocus = ds.Lazy{Build: func() css.Sheet {
+	return css.Style(css.Decls("--fw-focus-offset: calc(-1 * var(--fw-space-2xs))"))
+}}
+
 func (p *filePicker) zone(ctx context.Context) h.Node {
-	reset := rx.New(uint64(0))
+	reset, prompt := rx.New(uint64(0)), kit.Msg("web.file.drop")
+	if p.Multiple {
+		prompt = kit.Text{} // that of the library speaks of several files
+	}
 	return widgets.FileDrop(ctx, widgets.FileDropOpts{
+		Common: kit.Common{Attrs: []h.Item{dropFocus.Sheet()}}, Prompt: prompt,
 		Title: p.Label, Accept: p.Accept, Multiple: p.Multiple, Compact: true, Reset: reset, OnFiles: p.take(ctx, reset),
 	})
 }

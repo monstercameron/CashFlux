@@ -12,6 +12,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread/aidesk"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -29,7 +30,7 @@ const (
 )
 
 func (s service) Page(ctx context.Context, view View) (Page, error) {
-	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Page, error) {
+	out, err := kernel.Query(ctx, s.k, func(r kernel.Reader) (Page, error) {
 		w, err := readWorld(r, s.k.Now())
 		if err != nil {
 			return Page{}, err
@@ -68,6 +69,19 @@ func (s service) Page(ctx context.Context, view View) (Page, error) {
 		out.Done = out.Done[:min(view.Done, len(out.Done))]
 		return out, nil
 	})
+	if err != nil {
+		return Page{}, err
+	}
+	// Report setup problems that apply before any file is chosen, without reading a file or calling a service.
+	if s.desk != nil {
+		if terms, terr := s.desk.Terms(ctx, aidesk.Job{Kind: aidesk.KindFile, For: spentOn}); terr == nil {
+			switch terms.Blocked {
+			case BlockedOff, BlockedKey, BlockedRefused, BlockedOffline, BlockedLimit:
+				out.ServiceBlocked = terms.Blocked
+			}
+		}
+	}
+	return out, nil
 }
 
 func (w *world) finishedRow(h head) Row {

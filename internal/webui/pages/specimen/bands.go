@@ -47,7 +47,7 @@ func sidesPart(ctx context.Context, _ *router.Context) h.Node {
 				})})
 			},
 			func(ctx context.Context) h.Node {
-				return kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "change"}, Label: kit.Lit("Other figures"), Variant: kit.Secondary, OnClick: func() { longer.Set(!longer.Peek()) }})
+				return design.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "change"}, Label: kit.Lit("Other figures"), Variant: kit.Secondary, OnClick: func() { longer.Set(!longer.Peek()) }})
 			},
 		}})
 	})
@@ -145,7 +145,7 @@ func pathPart(ctx context.Context, _ *router.Context) h.Node {
 					Picture: design.PathPicture(stops, func(t *rx.Track) string { return names[here.Get(t)] })})
 			},
 			func(ctx context.Context) h.Node {
-				return kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "change"}, Label: kit.Lit("This step is done"), Variant: kit.Secondary, OnClick: func() { here.Set((here.Peek() + 1) % 5) }})
+				return design.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "change"}, Label: kit.Lit("This step is done"), Variant: kit.Secondary, OnClick: func() { here.Set((here.Peek() + 1) % 5) }})
 			},
 		}})
 	})

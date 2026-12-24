@@ -62,7 +62,7 @@ func (p *ledger) likely(ctx context.Context, ref transactions.Ref, likely transa
 	}
 	return design.Row{
 		ID: likely.ID, Title: likely.Account, Total: &kernel.Total{Amount: likely.Amount}, Signed: true, Note: why,
-		Facts: []design.Fact{{Text: capital(design.Day(ctx, likely.Day, p.today(rx.Untracked())))}, {Text: titleOf(ctx, likely.Row, false)}},
+		Facts: []design.Fact{{Text: capital(design.DayAlone(ctx, likely.Day, p.today(rx.Untracked())))}, {Text: titleOf(ctx, likely.Row, false)}},
 		Actions: []widgets.Action{{ID: "use", Label: kit.Msg("web.transactions.other.use"), Variant: kit.Outline, OnClick: func() {
 			p.do.Run(design.RunOpts{
 				Do: func(ctx context.Context) (kernel.Receipt, error) {
@@ -128,7 +128,7 @@ func (p *ledger) linking(ctx context.Context, open transactions.Details) h.Node 
 func (p *ledger) linkRow(ctx context.Context, open transactions.Details, kind transactions.LinkKind, choice transactions.LinkChoice) design.Row {
 	out := design.Row{ID: choice.RecordID + choice.Day.String(), Title: choice.Name}
 	if !choice.Day.IsZero() {
-		out.Facts = []design.Fact{{Text: capital(design.Day(ctx, choice.Day, open.Today))}}
+		out.Facts = []design.Fact{{Text: capital(design.DayAlone(ctx, choice.Day, open.Today))}}
 	}
 	if choice.Amount != nil {
 		out.Total = &kernel.Total{Amount: *choice.Amount}

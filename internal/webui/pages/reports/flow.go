@@ -88,10 +88,10 @@ func (r *report) flow(ctx context.Context, page rx.Getter[reports.Page]) h.Node 
 				return h.If(inside, func(ctx context.Context) h.Node {
 					return widgets.Stack(ctx, widgets.StackOpts{Row: true, Wrap: true, Items: []func(context.Context) h.Node{
 						func(ctx context.Context) h.Node {
-							return kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "flow-back", Size: kit.SizeSm}, Label: kit.Msg("web.reports.flow.back"), Variant: kit.Outline, OnClick: func() { r.into("") }})
+							return design.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "flow-back", Size: kit.SizeSm}, Label: kit.Msg("web.reports.flow.back"), Variant: kit.Outline, OnClick: func() { r.into("") }})
 						},
 						func(ctx context.Context) h.Node {
-							return kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "flow-payments", Size: kit.SizeSm}, Label: kit.Msg("web.reports.flow.payments"), Variant: kit.Ghost,
+							return design.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "flow-payments", Size: kit.SizeSm}, Label: kit.Msg("web.reports.flow.payments"), Variant: kit.Ghost,
 								OnClick: func() { r.open(r.rc.PeekQuery(intoKey)) }})
 						},
 					}})

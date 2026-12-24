@@ -148,11 +148,16 @@ func (r *review) lineRow(ctx context.Context, now documents.Review, line documen
 			r.decide(ctx, documents.Decision{Kind: documents.Again}, nil, line.ID)
 		}}}
 	case line.State == documents.StateNew && line.CategoryID == "" && line.ProposedCategoryID != "" && now.CanEdit:
-		out.Actions = []widgets.Action{{ID: "accept", Label: kit.Msg("web.documents.do.accept"), Variant: kit.Ghost, OnClick: func() {
-			r.acceptProposal(ctx, line.ID, line.ProposedCategoryID)
-		}}}
+		out.Actions = []widgets.Action{r.accepting(ctx, line.ID, line.ProposedCategoryID)}
 	}
 	return out
+}
+
+// accepting takes the category that Smart+ proposed for a line.
+func (r *review) accepting(ctx context.Context, lineID, categoryID string) widgets.Action {
+	return design.Smart(ctx, widgets.Action{ID: "accept", Label: kit.Msg("web.documents.do.accept"), Variant: kit.Outline, OnClick: func() {
+		r.acceptProposal(ctx, lineID, categoryID)
+	}})
 }
 
 func (r *review) acceptProposal(ctx context.Context, lineID, categoryID string) {

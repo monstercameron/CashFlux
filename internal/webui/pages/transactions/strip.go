@@ -50,7 +50,7 @@ func (p *ledger) stripOf(ctx context.Context, s rx.Getter[sheet]) h.Node {
 	}
 	return h.If(there, func(ctx context.Context) h.Node {
 		return design.Showpiece(ctx, design.ShowpieceOpts{
-			ID: "days", Title: kit.Msg("web.transactions.strip"), Pointed: p.pointed,
+			ID: "days", Title: kit.Msg("web.transactions.strip"), Pointed: p.pointed, Slim: true,
 			Picture: design.StripPicture(design.StripOpts{
 				Month: func(t *rx.Track) time.Time { return s(t).calendar.Month }, Monday: s(rx.Untracked()).calendar.Monday,
 				Days: func(t *rx.Track) []design.StripDay { return inked(ctx, s(t).calendar.Days) }, Today: p.today, Chosen: chosen,
@@ -61,7 +61,7 @@ func (p *ledger) stripOf(ctx context.Context, s rx.Getter[sheet]) h.Node {
 					p.turnTo(day.Format(monthLayout))
 					return
 				}
-				words := without(append([]string{showKey}, timeKeys...)...)
+				words := without(append([]string{pageKey}, timeKeys...)...)
 				words[fromKey], words[toKey] = day.Format(time.DateOnly), day.Format(time.DateOnly)
 				p.show(words)
 			},

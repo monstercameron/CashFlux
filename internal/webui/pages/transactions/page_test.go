@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -249,7 +250,7 @@ func TestAddresses(t *testing.T) {
 		"/transactions?category=travel&account=savings&months=all":   {"No transaction fits these filters", "Clear filters"},
 		"/transactions?q=lakeside":                                   {"Search all dates (1)"},
 		"/transactions?by=category":                                  {"Eating out", "−$11.50"},
-		"/transactions?by=amount":                                    {"Largest first", "Sunday"},
+		"/transactions?by=amount":                                    {"Most spent first", "Sunday"},
 		"/transactions?view=calendar":                                {"Choose a day to see what is on it"},
 		"/transactions?view=calendar&day=2026-12-22":                 {"Corner Market"},
 		"/transactions?review=waiting":                               {"3 transactions of any date need a look.", "Suggestions we are sure of", "Groceries, because you filed it there 6 times", "One at a time"},
@@ -307,6 +308,54 @@ func TestCalendarSaysWhatADayCameTo(t *testing.T) {
 		})
 	})
 	s.WaitFor("its list with the sum", has(s, "Corner Market", "−$73.85"))
+}
+
+// The days above the list count what the list shows, also when it is filtered by amount.
+func TestStripFollowsTheAmounts(t *testing.T) {
+	area := &asked{API: page.Example()}
+	s := open(t, area, "/transactions?min=20&max=50")
+	s.WaitFor("the chips", has(s, "$20 to $50"))
+	s.WaitFor("the days", func() bool { return area.calendar.Load() != nil })
+	view := area.calendar.Load()
+	if view.Min == nil || view.Max == nil || view.Min.Amount != 20_00 || view.Max.Amount != 50_00 {
+		t.Errorf("the days are asked for between %v and %v", view.Min, view.Max)
+	}
+}
+
+type asked struct {
+	transactions.API
+	calendar atomic.Pointer[transactions.View]
+}
+
+func (f *asked) Calendar(ctx context.Context, view transactions.View) (transactions.Calendar, error) {
+	f.calendar.Store(&view)
+	return f.API.Calendar(ctx, view)
+}
+
+// A list by category or by shop puts transfers under their own name, and not among what lacks a category.
+func TestTransfersHaveTheirOwnGroup(t *testing.T) {
+	for _, by := range []string{"category", "shop"} {
+		s := open(t, page.Example(), "/transactions?months=all&by="+by)
+		s.WaitFor("the group of the transfers", has(s, "Transfers"))
+	}
+}
+
+// Somebody who always pays the same is not told a range from that amount to itself.
+func TestTheUsualAmountOfAShop(t *testing.T) {
+	s := open(t, &steady{API: page.Example()}, "/transactions?open=foods")
+	s.WaitFor("one amount", has(s, "You usually pay $38 here."))
+}
+
+type steady struct{ transactions.API }
+
+func (f *steady) Transaction(ctx context.Context, id string) (transactions.Details, error) {
+	d, err := f.API.Transaction(ctx, id)
+	if d.Usual != nil {
+		usual := *d.Usual
+		usual.High = usual.Low
+		d.Usual = &usual
+	}
+	return d, err
 }
 
 // What the app filed by itself says so, and its category comes off in one step.

@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"reflect"
 	"slices"
 	"time"
@@ -109,6 +108,8 @@ type editor struct {
 
 func (e editor) draw(ctx context.Context) h.Node {
 	saved := rx.New(false)
+	submitting := rx.New(false)
+	holdDrawerClose(ctx, submitting.Get)
 	GuardDirty(ctx, func(t *rx.Track) bool { return e.dirty(t) && !saved.Get(t) })
 	forgetRefusals(ctx, e.draft)
 	if !e.closes { // a form that stays has something to lose again
@@ -117,18 +118,27 @@ func (e editor) draw(ctx context.Context) h.Node {
 	command := NewCommand(ctx)
 	done := func(kernel.Receipt) { saved.Set(true); e.close() }
 	leaving := func(t *rx.Track) bool { return e.closes && saved.Get(t) }
-	label := func() string { return e.saveLabel.Getter(ctx)(rx.Untracked()) }
+	giveUp := e.giveUp
+	if giveUp != nil {
+		giveUp = func() {
+			if submitting.Peek() || leaving(rx.Untracked()) || command.IsBusy(rx.Untracked()) {
+				return
+			}
+			e.giveUp()
+		}
+	}
 	undecidedText := kit.Msg("web.conflict.undecided").Getter(ctx)
 	area, fields := &h.ElRef{}, e.fields()
 	opts := widgets.FormOpts[turn]{
-		Fields: fields, ErrorSummary: true, SubmitLabel: e.saveLabel, CancelLabel: e.giveUpLabel, OnCancel: e.giveUp,
-		Busy: leaving, // or a second press would save twice
+		Fields: fields, ErrorSummary: true, SubmitLabel: e.saveLabel, CancelLabel: e.giveUpLabel, OnCancel: giveUp,
+		Busy: leaving, // until it is gone, or a second press would save twice
 		OnSubmit: func(saving context.Context, _ turn) error {
+			submitting.Set(true)
+			defer submitting.Set(false)
 			receipt, refused := e.save(saving)
 			switch {
 			case errors.Is(refused, errTheirs):
 				done(receipt)
-				awaitRemoval(saving, e.closes, label)
 				return nil
 			case errors.Is(refused, errUndecided):
 				leadToProblem(ctx, area, fields, refused)
@@ -139,7 +149,6 @@ func (e editor) draw(ctx context.Context) h.Node {
 				Done: e.saved, Then: done, Final: e.final,
 			})
 			if err == nil {
-				awaitRemoval(saving, e.closes, label)
 				return nil
 			}
 			e.refuse(err) // opens a Fold with a refused field, or the form overlooks it
@@ -156,8 +165,9 @@ func (e editor) draw(ctx context.Context) h.Node {
 	}
 	items := append([]h.Item{openingStyle.Sheet(), h.Ref(area)}, e.above(ctx)...)
 	// The question is put up only when it is asked, or it would open under the drawer.
-	items = append(items, plainForm(ctx, e.changed, opts), h.If(e.question.open.Get, e.question.dialog))
-	return h.Div(append(items, e.below(ctx, command, done)...)...)
+	opts.Actions = e.beside(ctx, command, done)
+	items = append(items, h.Div(buttonRoomStyle.Sheet(), h.Data("form-room", ""), plainForm(ctx, e.changed, opts)), h.If(e.question.open.Get, e.question.dialog))
+	return h.Div(items...)
 }
 
 // complete fills in what a page left out.
@@ -191,23 +201,21 @@ var buttonsStyle = ds.Lazy{Build: func() css.Sheet {
 	return css.Style(css.Decls("display: flex; flex-wrap: wrap; align-items: center; gap: var(--fw-space-sm)"))
 }}
 
-// below draws the buttons that are not about saving.
-func (e editor) below(ctx context.Context, command *Command, done func(kernel.Receipt)) []h.Item {
-	buttons := []h.Item{buttonsStyle.Sheet()}
-	for _, action := range e.actions {
-		action.Disabled = eitherOf(command.IsBusy, action.Disabled)
-		buttons = append(buttons, recordButton(ctx, action, cmp.Or(action.Variant, kit.Outline)))
-	}
+// beside returns the buttons that are not about saving. They share the row of the form.
+func (e editor) beside(ctx context.Context, command *Command, done func(kernel.Receipt)) []widgets.Action {
+	list := slices.Clone(e.actions)
 	if e.remove != nil {
-		buttons = append(buttons, kit.Button(ctx, kit.ButtonOpts{
-			Common: kit.Common{Disabled: command.IsBusy}, Label: e.removeLabel, Variant: kit.Outline,
-			OnClick: func() { command.Run(RunOpts{Do: e.remove, Done: e.removed, Then: done, Final: e.final}) },
-		}))
+		list = append(list, widgets.Action{Label: e.removeLabel, OnClick: func() {
+			command.Run(RunOpts{Do: e.remove, Done: e.removed, Then: done, Final: e.final})
+		}})
 	}
-	if len(buttons) == 1 {
-		return nil
+	for i, action := range list {
+		action.Disabled = eitherOf(command.IsBusy, action.Disabled)
+		action.Variant = cmp.Or(action.Variant, kit.Outline)
+		action.Attrs = append(slices.Clone(action.Attrs), h.Data("aside", ""))
+		list[i] = opens(ctx, action)
 	}
-	return []h.Item{h.Div(buttons...)}
+	return WithSigns(ctx, list)
 }
 
 // saysField puts sentences between the fields and the buttons of a form, which has no other place.
@@ -216,27 +224,6 @@ func saysField(sentences rx.Getter[[]Sentence]) plainField {
 		return says(saysStyle.Sheet(), sentences)
 	}}}
 }
-
-// awaitRemoval lets a saved form be taken away before its task ends. Taken away in the moment the
-// task ends it stops the whole page: GoWebFrameWidgets#236. Nobody waits for it, because a form that
-// closes stays locked until it is gone. One without Close is there to stay, but the page may draw it
-// anew when it reads the record again.
-func awaitRemoval(saving context.Context, closes bool, label func() string) {
-	limit := untilUnlocked
-	if closes {
-		limit = untilGone
-	}
-	select {
-	case <-saving.Done():
-	case <-time.After(limit):
-		if closes {
-			slog.Warn("a saved form was not taken away by its Close", "button", label())
-		}
-	}
-}
-
-// untilGone is longer than any page takes to draw what follows a form, on a slow phone too.
-const untilGone = 2 * time.Second
 
 // leadToProblem puts the caret in the first refused field. Without one it brings the message into
 // view and leaves the caret on the button, for trying again. The form is locked while it saves,

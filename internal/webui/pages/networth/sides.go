@@ -35,7 +35,7 @@ func (w *worth) owe(ctx context.Context, page rx.Getter[networth.Page]) h.Node {
 func (w *worth) side(ctx context.Context, id string, ink design.Ink, link widgets.Action, sentences rx.Getter[[]design.Sentence], parts rx.Getter[[]networth.Part]) h.Node {
 	link.Variant = kit.Ghost
 	title := kit.Msg("web.networth." + id)
-	return widgets.Panel(ctx, widgets.PanelOpts{
+	return design.Panel(ctx, widgets.PanelOpts{
 		Common: kit.Common{ID: id}, Title: title, HeadingLevel: 2, HeaderActions: []widgets.Action{link},
 		Body: func(ctx context.Context) h.Node {
 			return h.Fragment(says(sentences), h.If(func(t *rx.Track) bool { return len(parts(t)) > 0 }, func(ctx context.Context) h.Node {

@@ -18,16 +18,17 @@ import (
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel/assistant"
+	"github.com/monstercameron/CashFlux/internal/kernelread/aidesk"
 	"github.com/monstercameron/CashFlux/internal/store"
 )
 
 // listening is an AI service that keeps what it is sent.
 type listening struct {
 	aiService
-	sent []assistant.Request
+	sent []aidesk.Talk
 }
 
-func (l *listening) Ask(ctx context.Context, request assistant.Request, words func(string)) (assistant.Reply, error) {
+func (l *listening) Ask(ctx context.Context, request aidesk.Talk, words func(string)) (aidesk.Answer, error) {
 	l.sent = append(l.sent, request)
 	return l.aiService.Ask(ctx, request, words)
 }
@@ -36,14 +37,14 @@ const skyQuestion = "why is the sky blue"
 
 // sentByTheExample asks a question in the example household, and returns the request and what the person
 // was told that goes along.
-func sentByTheExample(t *testing.T, share assistant.Share) (assistant.Request, map[assistant.ItemKind]int, store.Dataset) {
+func sentByTheExample(t *testing.T, share assistant.Share) (aidesk.Talk, map[assistant.ItemKind]int, store.Dataset) {
 	t.Helper()
 	service := &listening{aiService: aiService{state: assistant.Ready}}
 	app, err := appstate.New(io.Discard, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	h, err := New(app, Options{Asker: service})
+	h, err := New(app, Options{AI: service})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +108,7 @@ type sentData struct {
 	Payments   []line   `json:"payments"`
 }
 
-func dataOf(t *testing.T, request assistant.Request) sentData {
+func dataOf(t *testing.T, request aidesk.Talk) sentData {
 	t.Helper()
 	read := json.NewDecoder(strings.NewReader(request.Data))
 	read.DisallowUnknownFields()
@@ -245,7 +246,7 @@ func has(text, name string) bool {
 
 // ownWords is what the request says about the household, without the names that may be in it and without
 // the words that are the same for everybody.
-func ownWords(request assistant.Request, allowed known) string {
+func ownWords(request aidesk.Talk, allowed known) string {
 	names := make([]string, 0, len(allowed))
 	for name := range allowed {
 		quoted, _ := json.Marshal(name)
@@ -286,9 +287,9 @@ func holdsNone(t *testing.T, text string, names map[string][]string) {
 }
 
 // fits checks that the other parts of a request are the same for everybody.
-func fits(t *testing.T, request assistant.Request, all store.Dataset) {
+func fits(t *testing.T, request aidesk.Talk, all store.Dataset) {
 	t.Helper()
-	if len(request.Turns) != 1 || request.Turns[0] != (assistant.Turn{By: assistant.ByPerson, Text: skyQuestion}) {
+	if len(request.Turns) != 1 || request.Turns[0] != (aidesk.Turn{By: assistant.ByPerson, Text: skyQuestion}) {
 		t.Errorf("the conversation was sent as %+v", request.Turns)
 	}
 	tools, err := json.Marshal(request.Tools)

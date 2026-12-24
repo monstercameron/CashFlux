@@ -78,7 +78,7 @@ func (p *page) tileTools(ctx context.Context, all rx.Getter[studio.TileList], wa
 			})
 		},
 		func(ctx context.Context) h.Node {
-			return kit.Segmented(ctx, kit.SegmentedOpts{
+			return design.Segmented(ctx, kit.SegmentedOpts{
 				Common: kit.Common{ID: "look"}, Label: kit.Msg("web.studio.tiles.look"), Value: way, OnChange: remember,
 				Options: options("web.studio.tiles.", asWall, asList),
 			})
@@ -199,7 +199,6 @@ func (p *page) starts(ctx context.Context, asked address) h.Node {
 	ready := design.Read(ctx, p.Made.Ready)
 	leads := func(from string) string { return address{edit: design.OpenNew, from: from, place: asked.place}.href() }
 	return design.Record(ctx, design.RecordOpts{
-		Close: p.close,
 		Sections: []design.Section{
 			{Title: kit.Msg("web.studio.new.ready"), Body: func(ctx context.Context) h.Node {
 				return design.Load(ctx, design.LoadOpts[[]studio.Ready]{Data: ready, Lines: 8, View: func(ctx context.Context, all rx.Getter[[]studio.Ready]) h.Node {

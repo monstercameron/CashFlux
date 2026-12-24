@@ -10,6 +10,8 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
+	"sync"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -91,32 +93,19 @@ func qualified(expression, prefix string) string {
 	}
 }
 
-func (s *SQLiteStore) installChangeCapture() error {
-	if _, err := s.db.Exec(`CREATE TEMP TABLE store_change_journal (
- seq INTEGER PRIMARY KEY AUTOINCREMENT, table_name TEXT NOT NULL,
- record_id TEXT NOT NULL, before_value TEXT, after_value TEXT)`); err != nil {
-		return fmt.Errorf("store: create change capture: %w", err)
-	}
-	tables, err := tableNames(s.db)
-	if err != nil {
-		return err
-	}
-	if _, err := s.db.Exec("CREATE TEMP TABLE store_capture_meta (pruned INTEGER NOT NULL); INSERT INTO store_capture_meta VALUES(0)"); err != nil {
-		return fmt.Errorf("store: create capture watermark: %w", err)
-	}
-	for _, table := range recordTables() {
-		if !tables[table.name] {
-			continue
-		}
-		if err := s.installTableCapture(table); err != nil {
-			return err
-		}
-	}
-	s.captureReady = true
-	return nil
-}
+var allRecordTables = sync.OnceValue(recordTables)
 
-func (s *SQLiteStore) installTableCapture(table recordTable) error {
+var recordTableByName = sync.OnceValue(func() map[string]recordTable {
+	tables := allRecordTables()
+	out := make(map[string]recordTable, len(tables))
+	for _, t := range tables {
+		out[t.name] = t
+	}
+	return out
+})
+
+func tableCaptureSQL(table recordTable) string {
+	var b strings.Builder
 	for _, operation := range []string{"INSERT", "UPDATE", "DELETE"} {
 		before, after, key := "NULL", "NULL", qualified(table.key, "NEW")
 		if operation != "INSERT" {
@@ -131,12 +120,17 @@ func (s *SQLiteStore) installTableCapture(table recordTable) error {
 		if operation == "UPDATE" {
 			when = " WHEN " + before + " IS NOT " + after
 		}
-		query := fmt.Sprintf(`CREATE TEMP TRIGGER IF NOT EXISTS capture_%s_%s AFTER %s ON %s%s
+		fmt.Fprintf(&b, `CREATE TEMP TRIGGER IF NOT EXISTS capture_%s_%s AFTER %s ON %s%s
  BEGIN INSERT INTO store_change_journal(table_name,record_id,before_value,after_value)
- VALUES('%s',%s,%s,%s); END`, table.name, operation, operation, table.name, when, table.name, key, before, after)
-		if _, err := s.db.Exec(query); err != nil {
-			return fmt.Errorf("store: capture %s %s: %w", table.name, operation, err)
-		}
+ VALUES('%s',%s,%s,%s); END;
+`, table.name, operation, operation, table.name, when, table.name, key, before, after)
+	}
+	return b.String()
+}
+
+func (s *SQLiteStore) installTableCapture(table recordTable) error {
+	if _, err := s.db.Exec(tableCaptureSQL(table)); err != nil {
+		return fmt.Errorf("store: capture %s: %w", table.name, err)
 	}
 	return nil
 }
@@ -429,10 +423,7 @@ func (s *SQLiteStore) commitChanges(ctx context.Context, changes []RecordChange,
 	if err := s.ensureDebtPaymentSchema(); err != nil {
 		return 0, err
 	}
-	tables := make(map[string]recordTable)
-	for _, table := range recordTables() {
-		tables[table.name] = table
-	}
+	tables := recordTableByName()
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, fmt.Errorf("store: begin replay: %w", err)

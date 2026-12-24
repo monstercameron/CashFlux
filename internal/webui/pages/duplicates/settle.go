@@ -95,7 +95,7 @@ func (d *deck) panel(ctx context.Context, common kit.Common, now rx.Getter[dupli
 	if d.phone(rx.Untracked()) {
 		padding = widgets.PaddingMd
 	}
-	return widgets.Panel(ctx, widgets.PanelOpts{
+	return design.Panel(ctx, widgets.PanelOpts{
 		Common: common, Variant: widgets.PanelRaised, Padding: padding, HeadingLevel: 2,
 		Title: kit.Lit(cardTitle(ctx, group)), Badge: kit.Fn(d.place(ctx, group.ID)),
 		Body: func(ctx context.Context) h.Node {
@@ -178,7 +178,7 @@ func outcome(_ context.Context, now rx.Getter[duplicates.Comparison]) h.Node {
 	return h.If(merging, func(ctx context.Context) h.Node {
 		return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
 			func(ctx context.Context) h.Node {
-				return h.H3(ds.PlateTitle, kit.Msg("web.duplicates.outcome").Node(ctx))
+				return design.SectionTitle(ctx, kit.Msg("web.duplicates.outcome"))
 			},
 			func(ctx context.Context) h.Node {
 				return sentences(func(t *rx.Track) []design.Sentence { return outcomes(ctx, now(t)) })
@@ -199,7 +199,7 @@ func (d *deck) buttons(now rx.Getter[duplicates.Comparison], c *choice) h.Node {
 		more := func(t *rx.Track) bool { return len(d.after(t, g.Group.ID)) > 0 && !g.Kept }
 		skip := h.If(more, func(ctx context.Context) h.Node {
 			do := func() { d.skip(g.Group.ID) }
-			return kit.Button(ctx, kit.ButtonOpts{
+			return design.Button(ctx, kit.ButtonOpts{
 				Common: kit.Common{ID: "skip", Attrs: d.key(skipKey, do)}, Label: kit.Msg("web.duplicates.do.skip"), Variant: kit.Ghost, Shortcut: skipKey, Busy: d.busy, OnClick: do,
 			})
 		})
@@ -240,8 +240,8 @@ func (d *deck) buttons(now rx.Getter[duplicates.Comparison], c *choice) h.Node {
 				return h.P(ds.Muted, kit.Msg("web.duplicates.do.mergeFew").Node(ctx))
 			}),
 			widgets.Stack(ctx, widgets.StackOpts{Row: true, Wrap: true, Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
-				func(ctx context.Context) h.Node { return kit.Button(ctx, merge) },
-				func(ctx context.Context) h.Node { return kit.Button(ctx, other) },
+				func(ctx context.Context) h.Node { return design.Button(ctx, merge) },
+				func(ctx context.Context) h.Node { return design.Button(ctx, other) },
 				func(context.Context) h.Node { return skip },
 			}}))
 	})

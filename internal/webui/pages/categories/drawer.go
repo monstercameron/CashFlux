@@ -42,6 +42,7 @@ func (p *page) record(ctx context.Context, at panel) (record, error) {
 		out.form, out.err = p.area.Form(ctx, "", at.partOf)
 	case at.verb == openVerb && at.id == unusedID:
 		out.choices, out.err = p.area.Choices(ctx, categories.Ask{For: categories.Unused})
+	case at.verb == openVerb && at.id == iconsID:
 	case at.verb == openVerb && at.id == mergeID:
 		ask(categories.From)
 	case at.verb == mergeVerb:
@@ -110,12 +111,14 @@ func (p *page) shown(ctx context.Context, open record) h.Node {
 		return p.merging(ctx, open)
 	case at.id == unusedID:
 		return p.clearing(ctx, open.choices)
+	case at.id == iconsID:
+		return p.iconsDrawer(ctx)
 	}
 	return p.category(ctx)
 }
 
 // titles are the headings of the drawers that are not about one category.
-var titles = map[string]string{design.OpenNew: "form.add", mergeID: "more.merge", unusedID: "more.unused"}
+var titles = map[string]string{design.OpenNew: "form.add", mergeID: "more.merge", unusedID: "more.unused", iconsID: "icons.title"}
 
 func (p *page) drawerTitle(ctx context.Context, at panel) kit.Text {
 	if at.verb == openVerb && titles[at.id] != "" {

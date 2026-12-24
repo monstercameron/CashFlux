@@ -49,12 +49,12 @@ func (l *linePicture) dayLabels(t *rx.Track, today string) []dayLabel {
 	if l.stepped() {
 		var out []dayLabel
 		if past := l.before(t); len(past) > 0 {
-			out = append(out, dayLabel{day: past[0].Day, text: past[0].Day.Format("Jan 2"), at: place(past[0].Day, -len(past)), rank: 0.75})
+			out = append(out, dayLabel{day: past[0].Day, text: DateText(past[0].Day, DayShort), at: place(past[0].Day, -len(past)), rank: 0.75})
 		}
 		out = append(out, dayLabel{day: line[0].Day, text: dayText(line[0].Day, l.Today, today), at: place(line[0].Day, 0), rank: math.Inf(1)})
 		falls := l.falls(t)
 		for i, p := range line[1:] {
-			d := dayLabel{day: p.Day, text: p.Day.Format("Jan 2"), at: place(p.Day, i+1)}
+			d := dayLabel{day: p.Day, text: DateText(p.Day, DayShort), at: place(p.Day, i+1)}
 			for _, f := range falls {
 				if f.day == dayID(p.Day) {
 					d.rank = max(d.rank, f.big)
@@ -74,7 +74,7 @@ func dayText(day, today time.Time, word string) string {
 	if !today.IsZero() && dayID(day) == dayID(today) {
 		return word
 	}
-	return day.Format("Jan 2")
+	return DateText(day, DayShort)
 }
 
 // calendar returns the starts of years, months or weeks between two days, whichever makes at most
@@ -83,7 +83,7 @@ func calendar(first, last time.Time, place func(time.Time) float64) []dayLabel {
 	var out []dayLabel
 	add := func(day time.Time, format string) {
 		if !day.Before(first) && !day.After(last) {
-			out = append(out, dayLabel{day: day, text: day.Format(format), at: place(day)})
+			out = append(out, dayLabel{day: day, text: DateText(day, format), at: place(day)})
 		}
 	}
 	months := (last.Year()-first.Year())*12 + int(last.Month()) - int(first.Month())
@@ -121,9 +121,9 @@ func monthsOf(first, last time.Time, months, by int, place func(time.Time) float
 		if day.Before(first) || day.After(last) {
 			continue
 		}
-		text := day.Format("Jan")
+		text := DateText(day, MonthShort)
 		if day.Year() != said {
-			text, said = day.Format("Jan 2006"), day.Year()
+			text, said = DateText(day, MonthAndYear), day.Year()
 		}
 		out = append(out, dayLabel{day: day, text: text, at: place(day)})
 	}

@@ -35,12 +35,16 @@ import (
 type API interface {
 	// Page returns the transactions of a view and what they come to. View.Review is ignored.
 	Page(ctx context.Context, view View) (Page, error)
-	// Review returns what still needs a decision, over the days of the view. View.By, Day and
-	// Limit are ignored.
+	// Review returns what still needs a decision, over the days of the view. Tiers holds them grouped
+	// and unpaged; Rows holds them flat, sorted by View.Sort and View.Down, and paged by View.Limit and
+	// View.Skip (all rows when Limit is 0). View.By and Days are ignored.
 	Review(ctx context.Context, view View) (Review, error)
 	// Calendar returns what each day and week of the view's last month came to, and the
-	// transactions of View.Day.
+	// transactions of View.Days.
 	Calendar(ctx context.Context, view View) (Calendar, error)
+	// Sum says what some of the matches of a view come to, by the same rules as Page.Answer. With a filter
+	// that a split fits only in part, that part counts. Ids that do not match are left out.
+	Sum(ctx context.Context, view View, transactionIDs []string) (Answer, error)
 	// Export returns the chosen transactions as a CSV file, or all matches of the view when there
 	// are no ids. Amounts are as booked, with their currency.
 	Export(ctx context.Context, view View, transactionIDs []string) (File, error)
@@ -88,6 +92,12 @@ type API interface {
 	Categorize(ctx context.Context, choice Categorized) (kernel.Receipt, error)
 	// CategorizeAll does several Categorize at once, all of them or none.
 	CategorizeAll(ctx context.Context, choices []Categorized) (kernel.Receipt, error)
+	// AskSmart asks the service for categories about all payments that wait for one and that neither a rule
+	// nor the past knows, and keeps what it is sure of as suggestions with WhySmart. It sends the texts of
+	// the payments and the names of the categories, and no text twice. It does nothing while there is no
+	// service or it is off, while it is asked already, and for a minute after it failed. It fails when the
+	// limit for the month does not allow the request. found is how many texts got a category.
+	AskSmart(ctx context.Context) (found int, err error)
 	// Accept marks transactions as looked at, with nothing else changed. They leave the review. A
 	// payment that looked like a transfer and has no category goes on waiting for one; any other
 	// without a category is refused with ProblemCategory.
@@ -317,8 +327,9 @@ type View struct {
 	Table bool
 	Sort  Sort
 	Down  bool
-	// Day is the day whose transactions Calendar returns.
-	Day time.Time
+	// Days are the days whose transactions Calendar returns. Duplicates are ignored and at most
+	// MaxCalendarDays are kept.
+	Days []time.Time
 	// Limit is how many transactions to return; 0 is 50. In groups other than days it is ignored,
 	// and each group has at most ten.
 	Limit int
@@ -326,6 +337,9 @@ type View struct {
 	// table. When fewer match, the last page is returned.
 	Skip int
 }
+
+// MaxCalendarDays is the most days Calendar returns transactions for at once.
+const MaxCalendarDays = 62
 
 // The problems commands report.
 const (
@@ -339,6 +353,7 @@ const (
 	ProblemDirection = "transactions.problem.direction" // the category is for the other direction
 	ProblemMember    = "transactions.problem.member"
 	ProblemEvent     = "transactions.problem.event"
+	ProblemEventName = "transactions.problem.eventName"
 	ProblemDay       = "transactions.problem.day"
 	ProblemCustom    = "transactions.problem.custom" // Field is "custom.<key>"
 

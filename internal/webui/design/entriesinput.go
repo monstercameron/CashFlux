@@ -193,7 +193,7 @@ func (l *entryList[E]) draw(ctx context.Context, b widgets.FieldBinding) h.Node 
 			return l.line(ctx, b, row.Peek(), at)
 		}),
 		h.If(func(t *rx.Track) bool { return !full(t) }, func(ctx context.Context) h.Node {
-			return h.Div(kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: b.ID + "-add", Disabled: b.Disabled}, Label: l.Add, Variant: kit.Outline, OnClick: l.add}))
+			return h.Div(Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: b.ID + "-add", Disabled: b.Disabled}, Label: l.Add, Variant: kit.Outline, OnClick: l.add}))
 		}))
 	if l.Status != nil {
 		items = append(items, h.P(noteStyle.Sheet(), h.Aria("live", "polite"), h.Text(func(t *rx.Track) string { return l.Status(ctx, l.value(t)) })))
@@ -227,7 +227,7 @@ func (l *entryList[E]) line(ctx context.Context, b widgets.FieldBinding, row *en
 	line := []h.Item{entryLineStyle.Sheet(), h.Role("group"), h.BindAttr("aria-label", func(t *rx.Track) string {
 		return b.Label.Getter(ctx)(t) + " " + strconv.Itoa(at.Get(t)+1)
 	}), h.Div(controls...)}
-	remove := kit.Button(ctx, kit.ButtonOpts{
+	remove := Button(ctx, kit.ButtonOpts{
 		Common: kit.Common{Disabled: eitherOf(b.Disabled, func(t *rx.Track) bool { return l.rows.Len(t) <= l.Min })},
 		Label:  kit.Msg("web.entries.remove"), IconOnly: true, Leading: iconRemove.Draw, Variant: kit.Ghost,
 		OnClick: func() { l.remove(ctx, row.key) },
@@ -259,7 +259,7 @@ func (l *entryList[E]) arrows(ctx context.Context, b widgets.FieldBinding, key i
 		rx.AfterCommit(ctx, button.Focus)
 	})
 	arrow := func(el *h.ElRef, id, name string, icon Icon, by int, last func(*rx.Track) int) h.Node {
-		return kit.Button(ctx, kit.ButtonOpts{
+		return Button(ctx, kit.ButtonOpts{
 			Common:   kit.Common{ID: b.ID + "-" + strconv.Itoa(key) + "-" + id, Attrs: []h.Item{h.Ref(el)}, Disabled: eitherOf(b.Disabled, func(t *rx.Track) bool { return at.Get(t) == last(t) })},
 			Label:    kit.Fn(func(t *rx.Track) string { return i18n.T(ctx, name, i18n.Int("place", at.Get(t)+1)) }),
 			IconOnly: true, Leading: icon.Draw, Variant: kit.Ghost,

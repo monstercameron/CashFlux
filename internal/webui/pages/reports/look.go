@@ -156,12 +156,13 @@ func (r *report) set(key, value string) {
 	r.rc.SetQuery(key, value, router.WithReplace(), router.WithScroll(false))
 }
 
-// scope chooses the time and what it is compared with, and remembers both for the next visit.
+// scope chooses the time and what it is compared with, and remembers both for the next visit. Beside them
+// stand the filters, which rule the whole page as well.
 func (r *report) scope(ctx context.Context) h.Node {
 	return h.If(design.Field(r.data, func(p reports.Page) bool { return !p.Empty }), func(ctx context.Context) h.Node {
 		page := design.Field(r.data, func(p reports.Page) reports.Page { return p })
 		asked := design.RangeOf(r.rc)
-		return design.TimeShown(ctx, r.rc, design.RangeOpts{
+		return h.Fragment(design.TimeShown(ctx, r.rc, design.RangeOpts{
 			Today: func(t *rx.Track) time.Time { return page(t).Today }, Against: true,
 			Shown: func(t *rx.Track) design.Range {
 				shown := rangeOf(page(t).Span.Time)
@@ -172,7 +173,7 @@ func (r *report) scope(ctx context.Context) h.Node {
 				view := r.asked(rx.Untracked()).view()
 				r.remember.Queue(design.RunOpts{Do: func(ctx context.Context) (kernel.Receipt, error) { return r.area.Choose(ctx, view.Time, view.Against) }})
 			},
-		})
+		}), r.filters(ctx, page))
 	})
 }
 

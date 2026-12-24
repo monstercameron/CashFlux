@@ -15,24 +15,27 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/assistant"
 	"github.com/monstercameron/CashFlux/internal/kernel/duplicates"
+	"github.com/monstercameron/CashFlux/internal/kernelread/aidesk"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/store"
 )
 
 // aiService is an AI service that asks for the same changes each time.
 type aiService struct {
+	aidesk.Worker // it gets no jobs here
+
 	state assistant.ServiceState
-	calls []assistant.Call
+	calls []aidesk.Call
 	asked int
 }
 
-func (s *aiService) Connection(context.Context) (assistant.Connection, error) {
-	return assistant.Connection{State: s.state, Name: "Test", Address: "https://ai.example", Model: "small", Price: &assistant.Price{In: 1, Out: 1}}, nil
+func (s *aiService) Connection(context.Context) (aidesk.Connection, error) {
+	return aidesk.Connection{State: s.state, Name: "Test", Address: "https://ai.example", Model: "small", Price: &aidesk.Price{In: 1, Out: 1}}, nil
 }
 
-func (s *aiService) Ask(context.Context, assistant.Request, func(string)) (assistant.Reply, error) {
+func (s *aiService) Ask(context.Context, aidesk.Talk, func(string)) (aidesk.Answer, error) {
 	s.asked++
-	return assistant.Reply{Text: "Here.", Calls: s.calls, Counted: true, In: 10, Out: 10}, nil
+	return aidesk.Answer{Text: "Here.", Calls: s.calls, Counted: true, In: 10, Out: 10}, nil
 }
 
 func assistedHost(t *testing.T, sample bool, service *aiService) (*appstate.App, *Host) {
@@ -41,15 +44,15 @@ func assistedHost(t *testing.T, sample bool, service *aiService) (*appstate.App,
 	if err != nil {
 		t.Fatal(err)
 	}
-	host, err := New(app, Options{Asker: service})
+	host, err := New(app, Options{AI: service})
 	if err != nil {
 		t.Fatal(err)
 	}
 	return app, host
 }
 
-func toolCall(tool, input string) assistant.Call {
-	return assistant.Call{Tool: tool, Input: json.RawMessage(input)}
+func toolCall(tool, input string) aidesk.Call {
+	return aidesk.Call{Tool: tool, Input: json.RawMessage(input)}
 }
 
 // proposed asks a question the device cannot answer, and returns what the service proposes.
@@ -129,7 +132,7 @@ func TestTheAssistantChangesThroughTheAreas(t *testing.T) {
 	}}); err != nil {
 		t.Fatal(err)
 	}
-	service.calls = []assistant.Call{
+	service.calls = []aidesk.Call{
 		toolCall("add_task", `{"title":"Call the bank","day":"`+day+`"}`),
 		toolCall("add_payment", `{"name":"Baker","amount":"12.50","day":"`+day+`","account":"a1"}`),
 		toolCall("add_income", `{"name":"Aunt","amount":"100","day":"`+day+`","account":"a1"}`),
@@ -178,7 +181,7 @@ func TestTheAssistantChangesThroughTheAreas(t *testing.T) {
 		t.Errorf("one undo left something (%d entries in the history)", history)
 	}
 	// The balance of an account is set with the command of Accounts.
-	service.calls = []assistant.Call{toolCall("set_balance", `{"account":"a2","amount":"600.00"}`)}
+	service.calls = []aidesk.Call{toolCall("set_balance", `{"account":"a2","amount":"600.00"}`)}
 	set := proposed(t, h, "balance")
 	if _, err := h.Assistant.Approve(t.Context(), assistant.Approval{ProposalID: set.ID, ChangeIDs: []string{set.Changes[0].ID}, Stamp: set.Stamp}); err != nil {
 		t.Fatal(err)
@@ -204,7 +207,7 @@ func TestProposalsGoWithTheHousehold(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			app, h := assistedHost(t, true, &aiService{state: assistant.Ready, calls: []assistant.Call{toolCall("add_task", `{"title":"Call the bank"}`)}})
+			app, h := assistedHost(t, true, &aiService{state: assistant.Ready, calls: []aidesk.Call{toolCall("add_task", `{"title":"Call the bank"}`)}})
 			got := proposed(t, h, "q")
 			if !isKept(app, got.ID) {
 				t.Fatal("the proposal was not stored")
@@ -221,7 +224,7 @@ func TestProposalsGoWithTheHousehold(t *testing.T) {
 
 // While AI is off nothing is sent, neither a proposal nor a question nor what a helper asks.
 func TestNothingIsAskedWhileAIIsOff(t *testing.T) {
-	service := &aiService{state: assistant.Ready, calls: []assistant.Call{toolCall("add_task", `{"title":"Call the bank"}`)}}
+	service := &aiService{state: assistant.Ready, calls: []aidesk.Call{toolCall("add_task", `{"title":"Call the bank"}`)}}
 	_, h := assistedHost(t, true, service)
 	got := proposed(t, h, "q")
 	if _, err := h.Assistant.Allow(t.Context(), string(assistant.HelperWeek), assistant.Totals); err != nil {
@@ -280,7 +283,7 @@ func TestWhatTheAssistantAddsSaysSo(t *testing.T) {
 	}}); err != nil {
 		t.Fatal(err)
 	}
-	service.calls = []assistant.Call{toolCall("add_payment", `{"name":"Baker","amount":"12.50","day":"`+today.Format(time.DateOnly)+`","account":"a1"}`)}
+	service.calls = []aidesk.Call{toolCall("add_payment", `{"name":"Baker","amount":"12.50","day":"`+today.Format(time.DateOnly)+`","account":"a1"}`)}
 	proposal := proposed(t, h, "q")
 	if _, err := h.Assistant.Approve(t.Context(), assistant.Approval{ProposalID: proposal.ID, ChangeIDs: []string{proposal.Changes[0].ID}, Stamp: proposal.Stamp}); err != nil {
 		t.Fatal(err)

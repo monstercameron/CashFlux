@@ -5,6 +5,7 @@ package device
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 	"github.com/monstercameron/CashFlux/internal/store"
@@ -62,7 +63,8 @@ func (d *Device) erase() error {
 		return err
 	}
 	clear(d.handed)
-	d.typed = nil
+	d.typed, d.typedSince = nil, time.Time{}
+	d.typedJev, d.typedJevSince = nil, time.Time{}
 	if err := d.app.Store().Load(store.EmptyDataset()); err != nil {
 		return fmt.Errorf("empty the household: %w", err)
 	}

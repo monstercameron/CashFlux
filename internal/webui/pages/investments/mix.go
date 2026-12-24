@@ -47,7 +47,7 @@ func (p *page) mix(ctx context.Context, data rx.Getter[sheet], canEdit bool) h.N
 			return i18n.T(ctx, "web.investments.mix.ask")
 		})}}
 	}
-	return widgets.Panel(ctx, widgets.PanelOpts{
+	return design.Panel(ctx, widgets.PanelOpts{
 		Common: kit.Common{ID: "mix"}, Title: title, HeadingLevel: 2, HeaderActions: actions,
 		Body: func(ctx context.Context) h.Node {
 			return h.Fragment(
@@ -171,7 +171,7 @@ func off(ctx context.Context, points int64, amount string) string {
 // sold lists the sales by year. Few people need them, so they start closed.
 func (p *page) sold(ctx context.Context, data rx.Getter[sheet]) h.Node {
 	title := kit.Msg("web.investments.sold")
-	return widgets.Panel(ctx, widgets.PanelOpts{
+	return design.Panel(ctx, widgets.PanelOpts{
 		Common: kit.Common{ID: "sold"}, Title: title, HeadingLevel: 2, Collapsible: true, Open: rx.New(false),
 		HeaderActions: []widgets.Action{{ID: "reports", Label: kit.Msg("web.investments.sold.reports"), Href: taxReport, Variant: kit.Ghost}},
 		Body: func(ctx context.Context) h.Node {
@@ -199,7 +199,7 @@ func soldRows(ctx context.Context, today time.Time, sales []investments.Sold) []
 	for i, sale := range sales {
 		rows[i] = design.Row{
 			ID: sale.ID, Title: sale.Name, Href: openAddress(sale.ID), Signed: true,
-			Facts: []design.Fact{{Text: many(ctx, "web.investments.sale.count", sale.Shares, sale.Unit)}, {Text: design.Day(ctx, sale.Day, today)}},
+			Facts: []design.Fact{{Text: many(ctx, "web.investments.sale.count", sale.Shares, sale.Unit)}, {Text: design.DayAlone(ctx, sale.Day, today)}},
 		}
 		if sale.Unclear {
 			rows[i].Note, rows[i].NoteTone = i18n.T(ctx, "web.investments.unclear.row"), design.Watch

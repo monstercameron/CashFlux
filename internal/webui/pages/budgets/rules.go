@@ -86,7 +86,7 @@ func (p *plan) method(ctx context.Context, now rx.Getter[budgets.Rules]) h.Node 
 		},
 		func(context.Context) h.Node {
 			return h.If(sorts, func(ctx context.Context) h.Node {
-				return kit.Button(ctx, kit.ButtonOpts{
+				return design.Button(ctx, kit.ButtonOpts{
 					Common: kit.Common{ID: "sort", Size: kit.SizeSm}, Variant: kit.Outline, Label: kit.Msg("web.budgets.classes.title"),
 					OnClick: func() { p.open(panel{verb: openVerb, id: classesID}) },
 				})

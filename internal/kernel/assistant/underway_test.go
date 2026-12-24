@@ -9,6 +9,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/kernelread/aidesk"
 	"github.com/monstercameron/CashFlux/internal/smart"
 	"github.com/monstercameron/CashFlux/internal/workflow"
 )
@@ -20,7 +21,7 @@ const lateReply = "Too late."
 // same, as if nothing could stop it, and overtaken reports whether it was told to stop.
 func (h *home) overtaken(during func()) (stopped *bool) {
 	stopped = new(bool)
-	h.service.answer = func(ctx context.Context, r Request, words func(string)) (Reply, error) {
+	h.service.answer = func(ctx context.Context, r aidesk.Talk, words func(string)) (aidesk.Answer, error) {
 		words("Too")
 		during()
 		*stopped = ctx.Err() != nil

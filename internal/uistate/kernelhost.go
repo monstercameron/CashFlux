@@ -76,14 +76,13 @@ func Kernel() (*apphost.Host, error) {
 		return kernelHost, nil
 	}
 	host, err := apphost.New(app, apphost.Options{
-		Device:     memberDevice{},
-		FileReader: fileReader{app},
-		Files:      keptFiles,
-		Save:       onDisk(app),
-		Server:     adminclient.New(serverlink.NoRedirectClient(0), func() (string, string) { return ServerCredential() }),
-		Asker:      &asker{app: app},
+		Device: memberDevice{},
+		AI:     &aiService{app: app},
+		Files:  keptFiles,
+		Save:   onDisk(app),
+		Server: adminclient.New(serverlink.NoRedirectClient(0), func() (string, string) { return ServerCredential() }),
 		// Only the currencies and the calendar are used here: the old screens do the rest themselves, and
-		// the assistant reaches the AI service through Asker.
+		// the areas reach the AI service through AI.
 		Settings:  device.New(app, device.Options{}),
 		Observers: []kernel.Observer{redraw{}},
 	})

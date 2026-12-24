@@ -28,20 +28,24 @@ func (p *ledger) rows(ctx context.Context, s sheet, rows []transactions.Row) []d
 func (p *ledger) row(ctx context.Context, s sheet, row transactions.Row) design.Row {
 	out := design.Row{
 		ID: row.ID, Part: design.PartOfDay(row.Day), Title: titleOf(ctx, row, s.aboutAccount()), Href: p.addressWith(panel{openVerb, row.ID}),
-		Facts: facts(ctx, s, row), Note: note(ctx, s, row), Total: &kernel.Total{Amount: row.Amount},
+		Facts: p.facts(ctx, s, row), Note: note(ctx, s, row), Total: &kernel.Total{Amount: row.Amount},
 	}
 	out.Signed = row.Flow != transactions.Moved || s.aboutAccount()
 	if row.Flow == transactions.In {
 		out.Tone = design.Good
 	}
-	if between(s, row) {
+	if between(s, row) && !s.look.table() {
 		// Money that only changed its place is not spent: it says from where to where, and no sign.
+		// A table has a column for each of the two.
 		out.Title = i18n.T(ctx, "web.transactions.between", i18n.Str("from", row.Account), i18n.Str("to", row.Other))
 		out.Total, out.Reading = nil, i18n.T(ctx, "web.transactions.moved", i18n.Str("amount", design.FullAmount(row.Amount.Abs())))
 	}
 	switch row.Mark {
 	case transactions.MarkTwice, transactions.MarkUnpaired, transactions.MarkHigh, transactions.MarkUneven:
 		out.NoteTone = design.Watch
+	}
+	if out.Note == "" && row.NoCategory {
+		out.Note, out.NoteTone = i18n.T(ctx, "web.transactions.note.category"), design.Watch
 	}
 	if s.CanEdit {
 		out.Actions, out.Menu = p.filingActions(ctx, row), p.menu(ctx, row)
@@ -85,7 +89,7 @@ func titleOf(ctx context.Context, row transactions.Row, sided bool) string {
 //
 // A transfer names both accounts in its title and is spent on nothing and for nobody. It leaves those
 // columns to its title, which is a long one.
-func facts(ctx context.Context, s sheet, row transactions.Row) []design.Fact {
+func (p *ledger) facts(ctx context.Context, s sheet, row transactions.Row) []design.Fact {
 	var out []design.Fact
 	add := func(says bool, text func() string) {
 		fact := design.Fact{}
@@ -94,12 +98,16 @@ func facts(ctx context.Context, s sheet, row transactions.Row) []design.Fact {
 		}
 		out = append(out, fact)
 	}
+	if s.look.table() {
+		return p.tableFacts(ctx, s, row)
+	}
 	by, transfer := s.look.view().By, row.Flow == transactions.Moved && row.Other != ""
-	if by != transactions.ByDay {
-		add(true, func() string { return capital(design.Day(ctx, row.Day, s.Today)) })
+	if by != transactions.ByDay || s.look.flat() {
+		add(true, func() string { return capital(design.DayAlone(ctx, row.Day, s.Today)) })
 	}
 	if by != transactions.ByCategory {
 		add(!transfer, func() string { return categoryOf(ctx, row) })
+		out[len(out)-1].Sign = iconOf(row)
 	}
 	if by != transactions.ByAccount && !s.aboutAccount() {
 		add(!transfer, func() string { return row.Account })
@@ -122,6 +130,14 @@ func namesSome(page transactions.Page) bool {
 	})
 }
 
+// iconOf is the glyph for what categoryOf says, which only a category has.
+func iconOf(row transactions.Row) string {
+	if row.Flow == transactions.Moved {
+		return ""
+	}
+	return row.CategoryIcon
+}
+
 func categoryOf(ctx context.Context, row transactions.Row) string {
 	switch {
 	case row.Parts > 0:
@@ -140,7 +156,7 @@ func note(ctx context.Context, s sheet, row transactions.Row) string {
 		return ""
 	case transactions.MarkLater:
 		// By day they stand under one heading, and nothing else says when.
-		if s.look.layout == listing && s.look.view().By == transactions.ByDay {
+		if s.look.layout == listing && s.look.view().By == transactions.ByDay && !s.look.flat() {
 			return i18n.T(ctx, key+".day", i18n.Str("day", capital(design.Day(ctx, row.Day, s.Today))))
 		}
 	case transactions.MarkPart:
@@ -188,9 +204,7 @@ func (p *ledger) evening(id string, loose, excess *money.Money) (widgets.Action,
 }
 
 // needsCategory reports that a payment has none and could have one.
-func needsCategory(row transactions.Row) bool {
-	return row.Waiting && row.Category == "" && row.Parts == 0 && payment(row)
-}
+func needsCategory(row transactions.Row) bool { return row.NoCategory && row.Parts == 0 }
 
 // partNeedsCategory reports that a part of a split payment has no category.
 func partNeedsCategory(row transactions.Row) bool {
@@ -213,10 +227,20 @@ func (p *ledger) filingActions(ctx context.Context, row transactions.Row) []widg
 	if row.Suggested == nil {
 		return []widgets.Action{{ID: "choose", Label: kit.Msg("web.transactions.do.choose"), Variant: kit.Outline, OnClick: func() { p.open(panel{fileVerb, row.ID}) }}}
 	}
-	return []widgets.Action{{
-		ID: "use", Label: kit.Msg("web.transactions.do.use", i18n.Str("category", row.Suggested.Category)), Variant: kit.Outline,
-		OnClick: func() { p.file(ctx, *row.Suggested, row.Ref) },
-	}}
+	return []widgets.Action{p.using(ctx, *row.Suggested, row.Ref)}
+}
+
+// using is the button that files payments in a suggested category. One that a service suggested has a plus
+// on its border.
+func (p *ledger) using(ctx context.Context, use transactions.Suggestion, refs ...transactions.Ref) widgets.Action {
+	out := widgets.Action{
+		ID: "use", Label: kit.Msg("web.transactions.do.use", i18n.Str("category", use.Category)), Variant: kit.Outline,
+		OnClick: func() { p.file(ctx, use, refs...) },
+	}
+	if use.Why == transactions.WhySmart {
+		return design.Smart(ctx, out)
+	}
+	return out
 }
 
 // menu is what people do with a row without opening it.

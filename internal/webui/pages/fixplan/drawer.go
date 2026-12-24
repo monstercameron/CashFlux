@@ -72,7 +72,7 @@ func (p *plan) record(ctx context.Context, page rx.Getter[fixplan.Page], word st
 		}
 		first := step(rx.Untracked())
 		record := design.RecordOpts{
-			Answer: func(t *rx.Track) []design.Sentence { return where(ctx, step(t), page(t)) }, Close: close,
+			Answer:   func(t *rx.Track) []design.Sentence { return where(ctx, step(t), page(t)) },
 			Sections: []design.Section{{Title: kit.Msg("web.fixplan.why"), Body: prose("web.fixplan.why." + word)}},
 		}
 		if ways := p.ways(ctx, first, o.canEdit); len(ways) > 0 {
@@ -164,7 +164,7 @@ func (p *plan) plans(ctx context.Context, page fixplan.Page, close func()) h.Nod
 	}}
 	if page.CanEdit {
 		items = append(items, func(ctx context.Context) h.Node {
-			return h.Div(kit.Button(ctx, kit.ButtonOpts{Label: kit.Msg("web.fixplan.plans.use"), Busy: p.do.IsBusy, OnClick: func() {
+			return h.Div(design.Button(ctx, kit.ButtonOpts{Label: kit.Msg("web.fixplan.plans.use"), Busy: p.do.IsBusy, OnClick: func() {
 				p.do.Run(design.RunOpts{
 					Do: func(ctx context.Context) (kernel.Receipt, error) {
 						return p.area.Choose(ctx, fixplan.PlanKind(chosen.Peek()))

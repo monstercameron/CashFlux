@@ -79,7 +79,7 @@ func billRows(ctx context.Context, s sheet) []design.Row {
 	}
 	rows := make([]design.Row, len(s.Tiles.Bills.Rows))
 	for i, bill := range s.Tiles.Bills.Rows {
-		day := design.Fact{Text: design.Day(ctx, bill.Due, s.Today)}
+		day := design.Fact{Text: design.DayAlone(ctx, bill.Due, s.Today)}
 		if bill.Days < 0 {
 			day = wasDue(ctx, s, bill.Due)
 		}
@@ -206,7 +206,7 @@ func recentRows(ctx context.Context, s sheet) []design.Row {
 		}
 		rows[i] = design.Row{
 			ID: txn.ID, Title: txn.Name, Href: s.address("/transactions?open=", txn.ID),
-			Facts: []design.Fact{{Text: about}, {Text: design.Day(ctx, txn.Day, s.Today)}},
+			Facts: []design.Fact{{Text: about}, {Text: design.DayAlone(ctx, txn.Day, s.Today)}},
 			Total: total(txn.Amount), Signed: true,
 		}
 		if txn.Amount.IsPositive() && !txn.Transfer {

@@ -85,7 +85,8 @@ func (l *linePicture) nameThem(t *rx.Track, line, other string) namePlaces {
 }
 
 // nameAt looks for the place of a name along its line, first near share and on the outer side: above a
-// line that falls there is room to the right, and above one that climbs to the left. Where nothing is
+// line that falls there is room to the right, and above one that climbs to the left. When no day has a
+// free place, as on a picture of three days, it looks between the days too. Where nothing is
 // free it takes the first place where the whole name is on the drawing, and says so.
 func (l *linePicture) nameAt(t *rx.Track, points []DayAmount, text string, share float64, over bool, prints []print, taken [][]box, lines [][]float64) (at namePlace, free bool) {
 	if len(points) == 0 || text == "" {
@@ -102,11 +103,17 @@ func (l *linePicture) nameAt(t *rx.Track, points []DayAmount, text string, share
 		sides = []side{underLeft, aboveRight, underRight, aboveLeft}
 	}
 	along, down := l.across(t), l.scaleOf(t)
-	spot := func(share float64, at side) namePlace {
-		i := int(share * float64(len(points)-1))
-		return namePlace{along(points[i].Day, i), down.down(PlotValue(points[i].Amount)), at}
+	spot := func(share float64, at side, between bool) namePlace {
+		way := share * float64(len(points)-1)
+		i := int(way)
+		x, y := along(points[i].Day, i), down.down(PlotValue(points[i].Amount))
+		if next, part := i+1, way-float64(i); between && next < len(points) {
+			x += part * (along(points[next].Day, next) - x)
+			y += part * (down.down(PlotValue(points[next].Amount)) - y)
+		}
+		return namePlace{x, y, at}
 	}
-	first, whole := spot(share, sides[0]), false
+	first, whole := spot(share, sides[0], false), false
 	clear := func(place namePlace) bool {
 		out := true
 		for i, p := range prints {
@@ -121,11 +128,16 @@ func (l *linePicture) nameAt(t *rx.Track, points []DayAmount, text string, share
 		}
 		return out
 	}
-	for _, away := range []float64{0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6} {
-		for _, now := range []float64{share + away, share - away} {
-			for _, side := range sides {
-				if place := spot(math.Min(math.Max(now, 0), 1), side); clear(place) {
-					return place, true
+	for _, between := range []bool{false, true} {
+		if between && l.stepped() {
+			break // a line in steps does not run straight from one day to the next
+		}
+		for _, away := range []float64{0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6} {
+			for _, now := range []float64{share + away, share - away} {
+				for _, side := range sides {
+					if place := spot(math.Min(math.Max(now, 0), 1), side, between); clear(place) {
+						return place, true
+					}
 				}
 			}
 		}

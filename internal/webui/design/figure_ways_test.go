@@ -119,6 +119,33 @@ func TestOneFarDayDoesNotSqueezeTheOthers(t *testing.T) {
 	}
 }
 
+// On a phone of 360 pixels the drawing is 232 wide in letters twice as large, and a year 61.
+func TestNoYearIsCutInLargeLetters(t *testing.T) {
+	const half = 100 * 61.0 / 232 / 2
+	for months := 24; months <= 120; months += 3 {
+		end := onMonth(2026, time.July).AddDate(0, months, 0)
+		s := ways(t, nil, rx.Const([]design.Way{{ID: "trip", Name: "Trip", From: onMonth(2026, time.January), Day: end, End: end}}))
+		stay := s.QueryAll(`[data-slim="true"]`)
+		if len(stay) == 0 {
+			t.Errorf("no year stays over %d months", months)
+		}
+		for _, year := range stay {
+			place, _ := year.CSSVar("--at")
+			if at, err := strconv.ParseFloat(strings.TrimSuffix(place, "%"), 64); err != nil || at < half || at > 100-half {
+				t.Errorf("over %d months %s stands at %s, where the edge cuts it", months, year.Text(), place)
+			}
+		}
+	}
+}
+
+// Two years with room for both stay in large letters: one alone does not say how long a year is.
+func TestTwoYearsStayInLargeLetters(t *testing.T) {
+	s := ways(t, nil, rx.Const([]design.Way{{ID: "home", Name: "Home", From: onMonth(2023, time.August), Day: onMonth(2029, time.November), End: onMonth(2033, time.May)}}))
+	if stay := s.QueryAll(`[data-slim="true"]`); len(stay) != 2 {
+		t.Errorf("%d years stay over ten years, want 2", len(stay))
+	}
+}
+
 // Letters twice as large, on a phone, have room for less.
 func TestWaysInLargeLetters(t *testing.T) {
 	from := onMonth(2026, time.January)

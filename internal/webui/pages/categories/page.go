@@ -97,6 +97,9 @@ func (p *page) more(t *rx.Track) []widgets.MenuEntry {
 	entry := func(id string) {
 		out = append(out, widgets.MenuEntry{ID: id, Label: kit.Msg("web.categories.more." + id), OnSelect: func() { p.open(panel{verb: openVerb, id: id}) }})
 	}
+	if now.CanEdit && now.Count > 0 && now.CanAsk {
+		entry(iconsID)
+	}
 	if now.CanEdit && now.Count > 1 {
 		entry(mergeID)
 	}

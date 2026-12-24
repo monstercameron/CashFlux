@@ -18,9 +18,9 @@ import (
 func grownTile(ctx context.Context) h.Node {
 	open := rx.New(false)
 	tile := func(ctx context.Context, id, label string, lines ...string) h.Node {
-		return h.Div(design.Grown(ctx, "specimen-tile"), widgets.Panel(ctx, widgets.PanelOpts{Body: func(ctx context.Context) h.Node {
+		return h.Div(design.Grown(ctx, "specimen-tile"), design.Panel(ctx, widgets.PanelOpts{Body: func(ctx context.Context) h.Node {
 			items := []func(context.Context) h.Node{func(ctx context.Context) h.Node {
-				return kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: id}, Label: kit.Lit(label), Variant: kit.Secondary, OnClick: func() { open.Set(!open.Peek()) }})
+				return design.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: id}, Label: kit.Lit(label), Variant: kit.Secondary, OnClick: func() { open.Set(!open.Peek()) }})
 			}}
 			for _, line := range lines {
 				items = append(items, func(context.Context) h.Node { return h.P(h.T(line)) })

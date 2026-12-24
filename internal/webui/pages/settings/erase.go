@@ -60,7 +60,7 @@ func (p *page) fresh(ctx context.Context, now rx.Getter[settings.Safety]) h.Node
 
 func (p *page) sample(ctx context.Context, now settings.Safety, close func()) h.Node {
 	return design.Record(ctx, design.RecordOpts{
-		Answer: always([]design.Sentence{design.Say("web.settings.sample.replaces", design.Figure("name", now.Household, design.Plain))}), Close: close,
+		Answer: always([]design.Sentence{design.Say("web.settings.sample.replaces", design.Figure("name", now.Household, design.Plain))}),
 		Main: &widgets.Action{ID: "sample", Label: kit.Msg("web.settings.sample.do"), Busy: p.run.IsBusy, OnClick: func() {
 			var kept *settings.Copy
 			p.act(kit.Text{}, func(ctx context.Context) (err error) {

@@ -14,7 +14,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/ai"
-	"github.com/monstercameron/CashFlux/internal/kernel/assistant"
+	"github.com/monstercameron/CashFlux/internal/kernelread/aidesk"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -29,10 +29,10 @@ var ErrLate = errors.New("aiservice: the AI service took too long")
 type Sender func(messages []ai.Message, tools []ai.Tool, piece func(string), done func(ai.Message, ai.Usage), failed func(ai.Failure)) (cancel func())
 
 // Talk makes one request of the assistant with send and waits for the answer. Its errors are those of
-// assistant.Asker.
-func Talk(ctx context.Context, request assistant.Request, send Sender, words func(soFar string)) (assistant.Reply, error) {
+// aidesk.Talker.
+func Talk(ctx context.Context, request aidesk.Talk, send Sender, words func(soFar string)) (aidesk.Answer, error) {
 	if err := ctx.Err(); err != nil {
-		return assistant.Reply{}, err
+		return aidesk.Answer{}, err
 	}
 	var text soFar
 	news := make(chan struct{}, 1)
@@ -43,11 +43,11 @@ func Talk(ctx context.Context, request assistant.Request, send Sender, words fun
 		default: // the page has not looked at the last piece yet, and sees both at once
 		}
 	}
-	ends := make(chan ended[assistant.Reply], 1)
+	ends := make(chan ended[aidesk.Answer], 1)
 	messages, tools := messagesOf(request)
 	cancel := send(messages, tools, heard, func(message ai.Message, usage ai.Usage) {
-		ends <- ended[assistant.Reply]{value: replyOf(message, usage), answered: true}
-	}, func(why ai.Failure) { ends <- ended[assistant.Reply]{failed: why} })
+		ends <- ended[aidesk.Answer]{value: replyOf(message, usage), answered: true}
+	}, func(why ai.Failure) { ends <- ended[aidesk.Answer]{failed: why} })
 	late := time.NewTimer(AnswerWithin)
 	defer late.Stop()
 	for {
@@ -58,13 +58,13 @@ func Talk(ctx context.Context, request assistant.Request, send Sender, words fun
 			if end.answered {
 				return end.value, nil
 			}
-			return assistant.Reply{Text: text.String()}, whyNoAnswer(end.failed, text.String() != "")
+			return aidesk.Answer{Text: text.String()}, whyNoAnswer(end.failed, text.String() != "")
 		case <-ctx.Done():
 			cancel()
-			return assistant.Reply{Text: text.String()}, ctx.Err()
+			return aidesk.Answer{Text: text.String()}, ctx.Err()
 		case <-late.C:
 			cancel()
-			return assistant.Reply{Text: text.String()}, ErrLate
+			return aidesk.Answer{Text: text.String()}, ErrLate
 		}
 	}
 }
@@ -77,30 +77,21 @@ type ended[T any] struct {
 	failed   ai.Failure
 }
 
-// whyNoAnswer names the reasons a person can do something about. A service that has begun to answer was
-// reached, whatever ended the answer.
+// whyNoAnswer is WhyFailed for an answer that comes in pieces. A service that has begun to answer was reached,
+// whatever ended the answer.
 func whyNoAnswer(why ai.Failure, begun bool) error {
-	switch {
-	case why.Cause == ai.CauseStopped:
-		return assistant.ErrStopped
-	case why.Cause == ai.CauseOff || why.Cause == ai.CauseNotSent:
-		return assistant.ErrNotSent
-	case begun:
-	case why.Cause == ai.CauseKey:
-		return assistant.ErrKey
-	case why.Cause == ai.CauseNotReached:
-		return assistant.ErrOffline
-	case why.Free():
-		return fmt.Errorf("%w: %q", assistant.ErrDeclined, why.Message)
+	sent := why.Cause != ai.CauseStopped && why.Cause != ai.CauseOff && why.Cause != ai.CauseNotSent
+	if begun && sent {
+		return fmt.Errorf("%w: %q", aidesk.ErrService, why.Message)
 	}
-	return fmt.Errorf("aiservice: the AI service gave no answer: %q", why.Message)
+	return WhyFailed(why)
 }
 
-func messagesOf(request assistant.Request) ([]ai.Message, []ai.Tool) {
+func messagesOf(request aidesk.Talk) ([]ai.Message, []ai.Tool) {
 	messages := []ai.Message{{Role: ai.RoleSystem, Content: request.Rules}, {Role: ai.RoleUser, Content: request.Data}}
 	for _, turn := range request.Turns {
 		role := ai.RoleAssistant
-		if turn.By == assistant.ByPerson {
+		if turn.By == aidesk.ByPerson {
 			role = ai.RoleUser
 		}
 		messages = append(messages, ai.Message{Role: role, Content: turn.Text})
@@ -112,10 +103,10 @@ func messagesOf(request assistant.Request) ([]ai.Message, []ai.Tool) {
 	return messages, tools
 }
 
-func replyOf(message ai.Message, usage ai.Usage) assistant.Reply {
-	reply := assistant.Reply{Text: message.Content, Counted: usage.TotalTokens > 0, In: int64(usage.PromptTokens), Out: int64(usage.CompletionTokens)}
+func replyOf(message ai.Message, usage ai.Usage) aidesk.Answer {
+	reply := aidesk.Answer{Text: message.Content, Counted: usage.TotalTokens > 0, In: int64(usage.PromptTokens), Out: int64(usage.CompletionTokens)}
 	for _, call := range message.ToolCalls {
-		reply.Calls = append(reply.Calls, assistant.Call{Tool: call.Function.Name, Input: json.RawMessage(call.Function.Arguments)})
+		reply.Calls = append(reply.Calls, aidesk.Call{Tool: call.Function.Name, Input: json.RawMessage(call.Function.Arguments)})
 	}
 	return reply
 }
@@ -140,7 +131,7 @@ func (s *soFar) String() string {
 
 // PriceOf returns what a token of a model costs, or nil when that is not known. The list has dollars for
 // a million of them, so a dollar there is a thousand billionths for one.
-func PriceOf(model string) (*assistant.Price, error) {
+func PriceOf(model string) (*aidesk.Price, error) {
 	listed, ok := ai.PriceOf(model)
 	if !ok {
 		return nil, nil
@@ -150,7 +141,7 @@ func PriceOf(model string) (*assistant.Price, error) {
 		return nil, err
 	}
 	out, err := perToken(listed.Output)
-	return &assistant.Price{In: in, Out: out}, err
+	return &aidesk.Price{In: in, Out: out}, err
 }
 
 func perToken(dollars float64) (int64, error) {

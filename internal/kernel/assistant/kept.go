@@ -9,6 +9,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread/aidesk"
 	"github.com/monstercameron/CashFlux/internal/smart"
 )
 
@@ -32,7 +33,7 @@ func (s service) kept(ctx context.Context) error {
 // stands waits until the note that a helper asks is on the device, and reports whether it still asks. By
 // then another window may have saved something: the note is given up for that, or the consent was taken back
 // there.
-func (s service) stands(ctx context.Context, c Connection, p prepared, messageID string) (bool, error) {
+func (s service) stands(ctx context.Context, c aidesk.Connection, p prepared, messageID string) (bool, error) {
 	if err := s.kept(ctx); err != nil {
 		return false, err
 	}
@@ -50,7 +51,7 @@ func (s service) stands(ctx context.Context, c Connection, p prepared, messageID
 		if request := conversation.Messages[at].Request; request == nil || !request.Open {
 			return false, nil
 		}
-		back, err := withdrawn(b, p, conversation, c.identity())
+		back, err := withdrawn(b, p, conversation, string(c.To()))
 		return !back && err == nil, err
 	})
 }

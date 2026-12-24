@@ -46,7 +46,7 @@ func currencies(codes []string) string { return strings.Join(codes, ", ") }
 // monthName leaves the year out while it is the present one.
 func monthName(month, today time.Time) string {
 	if month.Year() == today.Year() {
-		return month.Format("January")
+		return design.DateText(month, design.MonthName)
 	}
 	return design.Month(month)
 }
@@ -107,7 +107,7 @@ func stepName(ctx context.Context, step reports.Step, kind reports.StepKind, tod
 	name := step.From.Format(yearLayout)
 	switch kind {
 	case reports.Daily:
-		return design.Day(ctx, step.From, today)
+		return design.DayAlone(ctx, step.From, today)
 	case reports.Monthly:
 		name = monthName(step.From, today)
 	}

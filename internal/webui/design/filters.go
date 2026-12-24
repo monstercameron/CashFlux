@@ -102,7 +102,8 @@ type filters struct {
 // apply at once. The search field stands beside the button, and on phones in the drawer. Filters
 // that are on show as chips below, each with a way to take it off. The key / leads to the search.
 //
-// Stands in for monstercameron/GoWebFrameWidgets#205.
+// The FilterBar of Widgets folds as well, but takes no options that load and no range of amounts:
+// monstercameron/GoWebFrameWidgets#317.
 func Filters(ctx context.Context, rc *router.Context, o FiltersOpts) h.Node {
 	f := &filters{FiltersOpts: o, rc: rc, typed: rx.New(""), button: &h.ElRef{}}
 	f.followSearch(ctx)
@@ -176,7 +177,7 @@ func (f *filters) searchField(ctx context.Context, common kit.Common) h.Node {
 func (f *filters) opener(ctx context.Context) h.Node {
 	count := func(t *rx.Track) int { return len(f.on(ctx, t)) }
 	name := f.name(ctx).Getter(ctx)
-	return kit.Button(ctx, kit.ButtonOpts{
+	return Button(ctx, kit.ButtonOpts{
 		Label: f.name(ctx), Variant: kit.Outline, OnClick: f.open,
 		Common: kit.Common{ID: "filters-open", Attrs: []h.Item{h.Ref(f.button)}, AriaLabel: kit.Fn(func(t *rx.Track) string {
 			if n := count(t); n > 0 {
@@ -236,7 +237,7 @@ func (f *filters) chips(ctx context.Context) h.Node {
 					}})
 				}),
 			h.If(func(t *rx.Track) bool { return len(on(t)) > 1 }, func(ctx context.Context) h.Node {
-				return kit.Button(ctx, kit.ButtonOpts{Label: kit.Msg("web.filter.clear"), Variant: kit.Ghost, Common: kit.Common{Size: kit.SizeSm},
+				return Button(ctx, kit.ButtonOpts{Label: kit.Msg("web.filter.clear"), Variant: kit.Ghost, Common: kit.Common{Size: kit.SizeSm},
 					OnClick: func() { ClearFilters(f.rc, f.Filters); f.button.Focus() }})
 			}))
 	})

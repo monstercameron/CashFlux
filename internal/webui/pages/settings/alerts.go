@@ -232,7 +232,7 @@ func minutesOf(text string) int {
 // ages sets for each kind of account when its balance is old.
 func (p *page) ages(ctx context.Context, now rx.Getter[[]settings.Age], close func()) h.Node {
 	return design.Record(ctx, design.RecordOpts{
-		Answer: rx.Const([]design.Sentence{design.Say("web.settings.ages.text")}), Close: close,
+		Answer: rx.Const([]design.Sentence{design.Say("web.settings.ages.text")}),
 		Sections: []design.Section{{Title: kit.Msg("web.settings.ages.kinds"), Body: func(ctx context.Context) h.Node {
 			var parts []func(context.Context) h.Node
 			for i, age := range now(rx.Untracked()) {

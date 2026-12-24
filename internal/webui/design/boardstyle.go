@@ -26,8 +26,8 @@ var (
 	// list of pages a window says little about that. With columns a row is one pixel high, so that a
 	// tile takes as many as it needs and leaves the rest to the tile below it.
 	boardGrid = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--fw-space-md); margin: 0; padding: 0; list-style: none"),
-			css.Media(atSplit, css.Decls("grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: minmax(1px, auto); grid-auto-flow: dense; align-content: start; row-gap: 0; margin-block-end: calc(-1 * var(--fw-space-md))"),
+		return css.Style(css.Decls("display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--fw-space-lg); margin: 0; padding: 0; list-style: none"),
+			css.Media(atSplit, css.Decls("grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: minmax(1px, auto); grid-auto-flow: dense; align-content: start; row-gap: 0; margin-block-end: calc(-1 * var(--fw-space-lg))"),
 				css.Container("(min-width: 60rem)", css.Decls("grid-template-columns: repeat(4, minmax(0, 1fr))"))))
 	}}
 	boardItem = ds.Lazy{Build: func() css.Sheet {
@@ -42,7 +42,7 @@ var (
 	}}
 	// The space below a tile belongs to it, because the board has none between its rows.
 	tileSpace = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Media(atSplit, css.After(css.Decls(`content: ""; display: block; height: var(--fw-space-md)`))))
+		return css.Style(css.Media(atSplit, css.After(css.Decls(`content: ""; display: block; height: var(--fw-space-lg)`))))
 	}}
 	tileStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls(`display: grid; `+tileLines+`; align-items: baseline; gap: var(--fw-space-xs) var(--fw-space-md); font-size: var(--fw-text-base); line-height: var(--fw-leading-normal)`),
@@ -71,10 +71,12 @@ var (
 			ds.FocusRing, css.After(css.Decls(`content: ""; position: absolute; inset: 0`)))
 	}}
 	tileTitle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("grid-area: title; flex: 1 1 min-content; margin: 0; min-width: 0; overflow-wrap: break-word; font-family: var(--fw-font-display); font-size: var(--fw-text-lg); font-weight: var(--fw-weight-semibold); line-height: var(--fw-leading-tight); color: var(--fw-fg-soft)"), dividedHeading())
+		return css.Style(css.Decls("grid-area: title; flex: 1 1 min-content; margin: 0; min-width: 0; overflow-wrap: break-word; font-family: var(--fw-font-display); font-size: var(--fw-text-lg); font-weight: var(--fw-weight-semibold); line-height: var(--fw-leading-tight); color: var(--fw-fg)"), dividedHeading("var(--fw-text-lg)"))
 	}}
 	tileLink = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("position: relative; z-index: 1; grid-area: link; justify-self: end; min-width: 0; overflow-wrap: break-word"))
+		return css.Style(css.Decls("position: relative; z-index: 1; grid-area: link; justify-self: end; min-width: 0; overflow-wrap: break-word"),
+			// There it has a line of its own, which goes on below the dots.
+			css.Container(slimList, css.Decls("flex: 1 1 100%; margin-inline-end: calc(-1 * var(--head-end, 0px))")))
 	}}
 	tileSays = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("grid-area: says; margin: 0; max-width: 60ch; text-wrap: pretty; font-size: var(--fw-text-body); color: var(--fw-fg)"))
@@ -88,8 +90,9 @@ var (
 			// What does not fit goes to a second column, which is out of sight. A row goes there as a whole.
 			css.Media("not all and "+atSplit, css.AttrSel(`[data-short="true"]`, css.Decls("display: block; column-count: 1; column-fill: auto; max-height: 20rem; overflow: clip"))))
 	}}
-	tileRoom    = ds.Lazy{Build: func() css.Sheet { return css.Style(css.Decls("height: var(--room)")) }}
+	tileRoom = ds.Lazy{Build: func() css.Sheet { return css.Style(css.Decls("height: var(--room)")) }}
+	// Not a grid: the title names columns of a list, and those would add their gaps beside the board.
 	titledBoard = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--fw-space-sm)"))
+		return css.Style(css.Decls("display: flex; flex-direction: column; gap: var(--fw-space-sm); min-width: 0"))
 	}}
 )

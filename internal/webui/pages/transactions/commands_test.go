@@ -224,7 +224,9 @@ func TestUseAll(t *testing.T) {
 
 func TestSplit(t *testing.T) {
 	s := open(t, page.Example(), "/transactions?open=boots")
-	press(t, s, "Split")
+	s.WaitFor("the record", has(s, "Change category", "More"))
+	s.QueryAll("[role=dialog] [data-button-row] button[aria-haspopup=menu]")[0].Click()
+	s.Press("menuitem", "Split")
 	s.WaitFor("the whole", has(s, "Split $89.90", "$89.90 in all at Summit Outfitters.", "The rest: $89.90"))
 	s = open(t, page.Example(), "/transactions?split=warehouse")
 	s.WaitFor("the parts", has(s, "$184.60 in all at Harbor Warehouse Club.", "The rest: $20"))

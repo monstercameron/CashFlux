@@ -36,7 +36,7 @@ func (r *report) folding(ctx context.Context, page rx.Getter[reports.Page], pane
 		if o.Collapsible = phone; phone {
 			o.Open = rx.New(page(rx.Untracked()).Flow == nil || r.rc.PeekQuery(byKey) != "" || r.rc.PeekQuery(sortKey) != "")
 		}
-		return widgets.Panel(ctx, o)
+		return design.Panel(ctx, o)
 	})
 }
 
@@ -130,7 +130,7 @@ func lineRows(ctx context.Context, p reports.Page, list reports.List, by reports
 		switch {
 		case line.TransactionID != "":
 			rows[i].Href = transactionsPage + openAddress(line.TransactionID)
-			rows[i].Detail = pair(ctx, design.Day(ctx, line.Day, p.Today), line.Account)
+			rows[i].Detail = pair(ctx, design.DayAlone(ctx, line.Day, p.Today), line.Account)
 		case line.ID != "":
 			rows[i].Href = openAddress(line.ID)
 		}
@@ -145,37 +145,9 @@ func lineRows(ctx context.Context, p reports.Page, list reports.List, by reports
 	return rows
 }
 
-// shortList shows the first rows of a list and a button for the rest. One row more than that is
-// shown as well, because the button would take its place.
+// shortList shows the first rows of a list and a button for the rest.
 func shortList(ctx context.Context, label kit.Text, few int, rows rx.Getter[[]design.Row]) h.Node {
-	all := rx.New(false)
-	more := func(t *rx.Track) int { return len(rows(t)) - few }
-	return h.Fragment(
-		design.Rows(ctx, design.RowsOpts{Label: label, Plain: true, Rows: func(t *rx.Track) []design.Row {
-			list := rows(t)
-			if more(t) > 1 && !all.Get(t) {
-				return list[:few]
-			}
-			return list
-		}}),
-		h.If(func(t *rx.Track) bool { return more(t) > 1 }, func(ctx context.Context) h.Node {
-			return h.Div(kit.Button(ctx, kit.ButtonOpts{
-				Common: kit.Common{Size: kit.SizeSm, Attrs: []h.Item{h.BindAttr("aria-expanded", func(t *rx.Track) string {
-					if all.Get(t) {
-						return "true"
-					}
-					return "false"
-				})}},
-				Variant: kit.Ghost, OnClick: func() { all.Set(!all.Peek()) },
-				Label: kit.Fn(func(t *rx.Track) string {
-					if all.Get(t) {
-						return i18n.T(ctx, "web.reports.fewer")
-					}
-					return i18n.T(ctx, "web.reports.more", i18n.Int("count", more(t)))
-				}),
-			}))
-		}),
-	)
+	return design.Rows(ctx, design.RowsOpts{Label: label, Plain: true, Limit: few, Rows: rows})
 }
 
 // findings are those that say something: an event does when it says what it cost.
@@ -185,7 +157,7 @@ func findings(p reports.Page) []reports.Finding {
 
 // worthKnowing is what one would not see in the figures at once.
 func worthKnowing(ctx context.Context, page rx.Getter[reports.Page]) h.Node {
-	return widgets.Panel(ctx, widgets.PanelOpts{
+	return design.Panel(ctx, widgets.PanelOpts{
 		Common: kit.Common{ID: "findings"}, Title: kit.Msg("web.reports.know"), HeadingLevel: 2,
 		Body: func(ctx context.Context) h.Node {
 			return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.reports.know"), Plain: true, Rows: func(t *rx.Track) []design.Row {
@@ -216,9 +188,9 @@ func findingRow(ctx context.Context, p reports.Page, f reports.Finding) design.R
 		row.Detail = stepName(ctx, f.Step, p.StepKind, p.Today)
 	case reports.Biggest:
 		row.Title, row.Href = i18n.T(ctx, key), transactionsPage+openAddress(f.TransactionID)
-		row.Detail = pair(ctx, f.Name, design.Day(ctx, f.Day, p.Today))
+		row.Detail = pair(ctx, f.Name, design.DayAlone(ctx, f.Day, p.Today))
 	case reports.Event:
-		row.Title, row.Detail, row.Href = f.Name, design.Day(ctx, f.Day, p.Today), eventsPage+openAddress(f.EventID)
+		row.Title, row.Detail, row.Href = f.Name, design.DayAlone(ctx, f.Day, p.Today), eventsPage+openAddress(f.EventID)
 	case reports.Fees:
 		row.Title, row.Href = i18n.T(ctx, key), openAddress(reports.FeesID)
 	case reports.Deductible:

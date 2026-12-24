@@ -119,7 +119,7 @@ func table(ctx context.Context, now facts) h.Node {
 	case now.onCloud():
 		cloud = kit.Msg("web.plans.cloud.yours")
 	}
-	return widgets.Panel(ctx, widgets.PanelOpts{Body: func(ctx context.Context) h.Node {
+	return design.Panel(ctx, widgets.PanelOpts{Body: func(ctx context.Context) h.Node {
 		return widgets.Table(ctx, widgets.TableOpts[line]{
 			Common: kit.Common{AriaLabel: kit.Msg("web.plans.compare")}, Rows: rx.NewEqual(lines(now), nil), Ruled: true,
 			Key: func(l line) string { return l.id },
@@ -138,7 +138,7 @@ func cards(ctx context.Context, now facts) h.Node {
 		if yours {
 			title += ".yours"
 		}
-		return widgets.Panel(ctx, widgets.PanelOpts{Title: kit.Msg(title), HeadingLevel: 2, Body: func(ctx context.Context) h.Node {
+		return design.Panel(ctx, widgets.PanelOpts{Title: kit.Msg(title), HeadingLevel: 2, Body: func(ctx context.Context) h.Node {
 			var items []widgets.Description
 			for _, l := range lines(now) {
 				items = append(items, widgets.Description{Term: l.name, Content: value(l)})

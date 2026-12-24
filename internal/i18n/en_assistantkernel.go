@@ -10,6 +10,7 @@ var assistantKernelKeys = Catalog{
 	"assistant.problem.setup":    "AI is switched off, or no AI service is set up. Nothing was sent.",
 	"assistant.problem.offline":  "You are offline. Your question is kept.",
 	"assistant.problem.key":      "The AI service did not accept your key. Check it in Settings.",
+	"assistant.problem.credit":   "Your account with the AI service has no credit left. Your question is kept.",
 	"assistant.problem.answer":   "The AI service did not answer. Your question is kept.",
 	"assistant.problem.share":    "Choose first what the AI service may see.",
 	// %s = the monthly limit.

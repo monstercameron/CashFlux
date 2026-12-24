@@ -3,6 +3,7 @@
 package aiservice
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"io"
@@ -16,6 +17,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/assistant"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
+	"github.com/monstercameron/CashFlux/internal/kernelread/aidesk"
 	"github.com/monstercameron/CashFlux/internal/workflow"
 )
 
@@ -23,6 +25,9 @@ const (
 	rightKey = "sk-right-key-1234"
 	ownPlace = "https://ai.example/v1"
 )
+
+// own is a service at another address than that of OpenAI.
+var own = device.Access{Mode: settings.AIKey, Address: ownPlace, Key: rightKey, Model: "small"}
 
 // world is a device with the service on it. Every request that would leave it is written down.
 type world struct {
@@ -43,8 +48,8 @@ func newWorld(t *testing.T) *world {
 	}
 	w := &world{}
 	// leave stands for package ai: what is refused by its rules is not sent.
-	leave := func(agreed aiprovider.Service, address, what string, ok func(), failed func(ai.Failure)) func() {
-		if agreed == "" || agreed != aiprovider.ServiceAt(address, false) {
+	leave := func(agreed aiprovider.Service, address, relay, what string, ok func(), failed func(ai.Failure)) func() {
+		if agreed == "" || agreed != aiprovider.ServiceAt(address, relay != "") {
 			failed(ai.Failure{Cause: ai.CauseNotSent, Message: "not agreed"})
 			return func() {}
 		}
@@ -59,15 +64,16 @@ func newWorld(t *testing.T) *world {
 		return func() { w.sent = append(w.sent, "stopped") }
 	}
 	w.Service = &Service{send: sending{
-		models: func(agreed aiprovider.Service, address, key string, done func([]string), failed func(ai.Failure)) func() {
-			return leave(agreed, address, "models "+address+" "+key, func() { done([]string{"small", "large"}) }, failed)
+		server: "https://cashflux.example",
+		models: func(agreed aiprovider.Service, address, relay, key string, done func([]string), failed func(ai.Failure)) func() {
+			return leave(agreed, address, relay, "models "+cmp.Or(relay, address)+" "+key, func() { done([]string{"small", "large"}) }, failed)
 		},
 		search: func(agreed aiprovider.Service, key, model, question string, done func(string, ai.Usage), failed func(ai.Failure)) func() {
-			return leave(agreed, w.route().Address, "search "+key+" "+model+" "+question, func() { done("1.08", ai.Usage{}) }, failed)
+			return leave(agreed, w.route().Address, w.route().Relay, "search "+key+" "+model+" "+question, func() { done("1.08", ai.Usage{}) }, failed)
 		},
 		answer: func(agreed aiprovider.Service, key, model string, _ int) Sender {
 			return func(_ []ai.Message, _ []ai.Tool, _ func(string), done func(ai.Message, ai.Usage), failed func(ai.Failure)) func() {
-				return leave(agreed, w.route().Address, "answer "+key+" "+model, func() { done(ai.Message{Content: "Yes."}, ai.Usage{}) }, failed)
+				return leave(agreed, w.route().Address, w.route().Relay, "answer "+key+" "+model, func() { done(ai.Message{Content: "Yes."}, ai.Usage{}) }, failed)
 			}
 		},
 		online: func() bool { return !w.offline },
@@ -78,7 +84,7 @@ func newWorld(t *testing.T) *world {
 	return w
 }
 
-func (w *world) state(t *testing.T) assistant.ServiceState {
+func (w *world) state(t *testing.T) aidesk.State {
 	t.Helper()
 	got, err := w.Connection(t.Context())
 	if err != nil {
@@ -101,7 +107,7 @@ func TestNothingLeavesWhileOff(t *testing.T) {
 	ok(t, w.SetKey(ctx, settings.KeyDraft{Key: rightKey, Address: ownPlace}))
 	f := kerneltest.New(t)
 	kerneltest.Seed(t, f, kernel.Workflows, workflow.Workflow{ID: "w", Name: "Friday", Actions: []workflow.Action{{Kind: workflow.ActionAgentRun, Prompt: "How are we?"}}})
-	area := assistant.NewWith(f.Kernel, assistant.Outside{Asker: w.Service})
+	area := assistant.NewWith(f.Kernel, assistant.Outside{Talker: w.Service})
 	refused := func(what string, err error) {
 		t.Helper()
 		if !errors.Is(err, kernel.ErrInvalid) {
@@ -135,7 +141,7 @@ func TestNothingLeavesWhileOff(t *testing.T) {
 	ok(t, w.SetAIMode(ctx, settings.AIOff))
 	ok(t, w.SetKey(ctx, settings.KeyDraft{Key: "sk-another-key-5678"}))
 	ok(t, w.RemoveKey(ctx))
-	if len(w.sent) != 0 || w.state(t) != assistant.Off || !w.route().Off {
+	if len(w.sent) != 0 || w.state(t) != aidesk.Off || !w.route().Off {
 		t.Errorf("%q was sent, and AI is %s", w.sent, w.state(t))
 	}
 }
@@ -146,7 +152,7 @@ func TestSwitchingOn(t *testing.T) {
 	ctx := t.Context()
 	ok(t, w.SetKey(ctx, settings.KeyDraft{Key: rightKey, Address: ownPlace}))
 	w.fails = &ai.Failure{Cause: ai.CauseKey, Message: "The key is not accepted."}
-	if err := w.SetAIMode(ctx, settings.AIKey); !errors.Is(err, kernel.ErrInvalid) || w.state(t) != assistant.Off || !w.route().Off {
+	if err := w.SetAIMode(ctx, settings.AIKey); !errors.Is(err, kernel.ErrInvalid) || w.state(t) != aidesk.Off || !w.route().Off {
 		t.Errorf("a refused key: %v, and AI is %s", err, w.state(t))
 	}
 	w.fails = nil
@@ -155,7 +161,7 @@ func TestSwitchingOn(t *testing.T) {
 		t.Errorf("%q", w.sent)
 	}
 	got, err := w.Connection(ctx)
-	if err != nil || got != (assistant.Connection{State: assistant.Ready, Name: ownPlace, Address: ownPlace, Model: "small"}) {
+	if err != nil || got != (aidesk.Connection{State: aidesk.Ready, Name: ownPlace, Address: ownPlace, Model: "small"}) {
 		t.Errorf("%+v, %v", got, err)
 	}
 	r := w.route()
@@ -165,46 +171,46 @@ func TestSwitchingOn(t *testing.T) {
 	if answer, err := w.Device.Ask(ctx, "What is a euro worth?"); answer != "1.08" || err != nil {
 		t.Errorf("%q, %v", answer, err)
 	}
-	reply, err := w.Service.Ask(ctx, assistant.Request{To: aiprovider.ServiceAt(ownPlace, false), Model: "small"}, nil)
+	reply, err := w.Service.Ask(ctx, aidesk.Talk{To: aiprovider.ServiceAt(ownPlace, false), Model: "small"}, nil)
 	if err != nil || reply.Text != "Yes." || w.sent[len(w.sent)-1] != "answer "+rightKey+" small" {
 		t.Errorf("%+v, %v after %q", reply, err, w.sent)
 	}
 	w.offline = true
-	if w.state(t) != assistant.Offline {
+	if w.state(t) != aidesk.Offline {
 		t.Error("there is no connection")
 	}
 	w.offline = false
 	// A model that is not for this key, and a request that was not made, say nothing about the key.
 	for _, cause := range []ai.Cause{ai.CauseOther, ai.CauseNotSent, ai.CauseOff, ai.CauseStopped} {
 		w.fails = &ai.Failure{Cause: cause, Message: "Your API key may not use this model."}
-		if _, err := w.Service.Ask(ctx, assistant.Request{To: aiprovider.ServiceAt(ownPlace, false)}, nil); err == nil || errors.Is(err, assistant.ErrKey) || w.state(t) != assistant.Ready {
+		if _, err := w.Service.Ask(ctx, aidesk.Talk{To: aiprovider.ServiceAt(ownPlace, false)}, nil); err == nil || errors.Is(err, aidesk.ErrKey) || w.state(t) != aidesk.Ready {
 			t.Errorf("cause %d: %v, and it is %s", cause, err, w.state(t))
 		}
 	}
 	// The service stops accepting the key, and accepts it again.
 	w.fails = &ai.Failure{Cause: ai.CauseKey, Message: "The key is not accepted."}
-	if _, err := w.Service.Ask(ctx, assistant.Request{To: aiprovider.ServiceAt(ownPlace, false)}, nil); !errors.Is(err, assistant.ErrKey) || w.state(t) != assistant.KeyRefused {
+	if _, err := w.Service.Ask(ctx, aidesk.Talk{To: aiprovider.ServiceAt(ownPlace, false)}, nil); !errors.Is(err, aidesk.ErrKey) || w.state(t) != aidesk.KeyRefused {
 		t.Errorf("%v, and it is %s", err, w.state(t))
 	}
 	w.fails = nil
-	if _, err := w.Service.Ask(ctx, assistant.Request{To: aiprovider.ServiceAt(ownPlace, false)}, nil); err != nil || w.state(t) != assistant.Ready {
+	if _, err := w.Service.Ask(ctx, aidesk.Talk{To: aiprovider.ServiceAt(ownPlace, false)}, nil); err != nil || w.state(t) != aidesk.Ready {
 		t.Errorf("%v, and it is %s", err, w.state(t))
 	}
 	// Testing the key again tells too that it is accepted.
 	w.fails = &ai.Failure{Cause: ai.CauseKey, Message: "The key is not accepted."}
-	w.Service.Ask(ctx, assistant.Request{To: aiprovider.ServiceAt(ownPlace, false)}, nil)
+	w.Service.Ask(ctx, aidesk.Talk{To: aiprovider.ServiceAt(ownPlace, false)}, nil)
 	w.fails = nil
-	if _, err := w.Models(ctx, ownPlace, rightKey); err != nil || w.state(t) != assistant.Ready {
+	if _, err := w.Models(ctx, own); err != nil || w.state(t) != aidesk.Ready {
 		t.Errorf("%v, and it is %s", err, w.state(t))
 	}
 	// A request that was agreed for another address is not made.
 	before := len(w.sent)
 	for _, to := range []aiprovider.Service{"", ownPlace, aiprovider.ServiceAt("https://elsewhere.example/v1", false), aiprovider.ServiceAt(ownPlace, true)} {
-		if _, err := w.Service.Ask(ctx, assistant.Request{To: to}, nil); !errors.Is(err, assistant.ErrNotSent) || len(w.sent) != before {
+		if _, err := w.Service.Ask(ctx, aidesk.Talk{To: to}, nil); !errors.Is(err, aidesk.ErrNotSent) || len(w.sent) != before {
 			t.Errorf("%q: %v after %q", to, err, w.sent)
 		}
 	}
-	if _, err := w.Search(ctx, "https://elsewhere.example/v1", rightKey, "small", "q"); !errors.Is(err, kernel.ErrConflict) || len(w.sent) != before {
+	if _, err := w.Search(ctx, device.Access{Address: "https://elsewhere.example/v1", Key: rightKey, Model: "small"}, "q"); !errors.Is(err, kernel.ErrConflict) || len(w.sent) != before {
 		t.Errorf("a search for another address: %v after %q", err, w.sent)
 	}
 	ok(t, w.SetKey(ctx, settings.KeyDraft{Key: rightKey}))
@@ -220,7 +226,7 @@ func TestNearWithoutInternet(t *testing.T) {
 	w.offline = true
 	ok(t, w.SetKey(t.Context(), settings.KeyDraft{Key: rightKey, Address: near}))
 	ok(t, w.SetAIMode(t.Context(), settings.AIKey))
-	if got := w.state(t); got != assistant.Ready {
+	if got := w.state(t); got != aidesk.Ready {
 		t.Errorf("it is %s", got)
 	}
 }
@@ -234,7 +240,7 @@ func TestWhyRequestsFail(t *testing.T) {
 		// The words are the service's and decide nothing, and a failure without any is one too.
 		for _, words := range []string{"Your API key is wrong. Couldn't reach it.", ""} {
 			w.fails = &ai.Failure{Cause: cause, Message: words}
-			if got, err := w.Models(t.Context(), ownPlace, rightKey); !errors.Is(err, want) {
+			if got, err := w.Models(t.Context(), own); !errors.Is(err, want) {
 				t.Errorf("cause %d, %q: %v, %v", cause, words, got, err)
 			}
 		}
@@ -245,11 +251,11 @@ func TestWhyRequestsFail(t *testing.T) {
 	w.hang = true
 	ctx, stop := context.WithCancel(t.Context())
 	go stop()
-	if _, err := w.Search(ctx, ownPlace, rightKey, "small", "q"); !errors.Is(err, context.Canceled) {
+	if _, err := w.Search(ctx, own, "q"); !errors.Is(err, context.Canceled) {
 		t.Error(err)
 	}
 	before := len(w.sent)
-	if _, err := w.Models(ctx, ownPlace, rightKey); !errors.Is(err, context.Canceled) || len(w.sent) != before {
+	if _, err := w.Models(ctx, own); !errors.Is(err, context.Canceled) || len(w.sent) != before {
 		t.Errorf("%v after %q", err, w.sent)
 	}
 }
@@ -257,10 +263,10 @@ func TestWhyRequestsFail(t *testing.T) {
 // Before it knows the device it sends nothing.
 func TestWithoutADevice(t *testing.T) {
 	s := &Service{}
-	if got, err := s.Connection(t.Context()); err != nil || got.State != assistant.NoService {
+	if got, err := s.Connection(t.Context()); err != nil || got.State != aidesk.NoService {
 		t.Errorf("%+v, %v", got, err)
 	}
-	if _, err := s.Ask(t.Context(), assistant.Request{}, nil); !errors.Is(err, assistant.ErrOffline) {
+	if _, err := s.Ask(t.Context(), aidesk.Talk{}, nil); !errors.Is(err, aidesk.ErrNotSent) {
 		t.Error(err)
 	}
 }

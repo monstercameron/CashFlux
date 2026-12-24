@@ -177,6 +177,7 @@
 2 categories[].color string
 2 categories[].custom{} interface
 2 categories[].deductible bool
+3 categories[].icon string
 2 categories[].id string
 2 categories[].kind string
 2 categories[].name string
@@ -373,6 +374,7 @@
 2 documents[].id string
 2 documents[].kind string
 2 documents[].memberId string
+3 documents[].readBy string
 2 documents[].rowCount int
 2 documents[].rowsLinked bool
 2 documents[].skippedCount int

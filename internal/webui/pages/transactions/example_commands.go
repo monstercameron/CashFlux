@@ -71,6 +71,9 @@ func (e *example) CategorizeAll(ctx context.Context, choices []transactions.Cate
 	return e.nothing()
 }
 
+// AskSmart asks nobody: the example has its suggestions already.
+func (e *example) AskSmart(context.Context) (int, error) { return 0, nil }
+
 func (e *example) Accept(_ context.Context, refs []transactions.Ref) (kernel.Receipt, error) {
 	return e.change(refs, func(r *transactions.Row) { r.Waiting = false })
 }

@@ -1,0 +1,148 @@
+// SPDX-License-Identifier: MIT
+
+//go:build !js || !wasm
+
+package categories_test
+
+import (
+	"context"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/categories"
+	"github.com/monstercameron/CashFlux/internal/kernelread/caticon"
+	"github.com/monstercameron/CashFlux/internal/webui/language"
+	page "github.com/monstercameron/CashFlux/internal/webui/pages/categories"
+)
+
+type iconFake struct {
+	*fake
+	mu        sync.Mutex
+	setIcons  [][]categories.IconChoice
+	offer     categories.Offer
+	proposals []categories.IconProposal
+}
+
+func (f *iconFake) OfferIcons(context.Context, []string) (categories.Offer, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.offer, nil
+}
+
+func (f *iconFake) ProposeIcons(context.Context, []string, categories.Agreed) ([]categories.IconProposal, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.proposals), nil
+}
+
+func (f *iconFake) SetIcons(ctx context.Context, choices []categories.IconChoice) (kernel.Receipt, error) {
+	f.mu.Lock()
+	f.setIcons = append(f.setIcons, slices.Clone(choices))
+	f.mu.Unlock()
+	return f.API.SetIcons(ctx, choices)
+}
+
+func TestEveryGlyphHasEnglishAndSpanishText(t *testing.T) {
+	es, err := language.Read("es")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, g := range caticon.All() {
+		key := "web.categories.glyph." + g.Name
+		if page.Copy.Messages[key] == "" {
+			t.Errorf("missing English copy for %s", key)
+		}
+		if es.Messages[key] == "" {
+			t.Errorf("missing Spanish copy for %s", key)
+		}
+	}
+}
+
+func TestRowsShowGlyphsBeforeNames(t *testing.T) {
+	s := open(t, page.Example(), "/categories")
+	s.WaitFor("the lists", has(s, "Food", "Getting around", "Salary"))
+	if got := s.QueryAll(`[data-category-sign="groceries"]`); len(got) == 0 {
+		t.Error("expected groceries glyph on Food row")
+	}
+	if got := s.QueryAll(`[data-category-sign="car"]`); len(got) == 0 {
+		t.Error("expected car glyph on Getting around parent row")
+	}
+	if got := s.QueryAll(`[data-category-sign="salary"]`); len(got) == 0 {
+		t.Error("expected salary glyph on Salary row")
+	}
+}
+
+func TestChooseGlyphByHandAndBackToAutomatic(t *testing.T) {
+	f := examples()
+	s := open(t, f, "/categories?edit=food")
+	s.WaitFor("the glyph picker", has(s, "Glyph", "Choose automatically"))
+	s.Press("button", "Coffee")
+	press(s, "Save changes")
+	s.WaitFor("the edit", func() bool { return len(told(f, &f.drafts)) == 1 })
+	if d := told(f, &f.drafts)[0]; d.Icon != "coffee" {
+		t.Fatalf("saved icon = %q, want coffee", d.Icon)
+	}
+
+	s = open(t, f, "/categories?edit=food")
+	s.WaitFor("the glyph picker", has(s, "Glyph", "Choose automatically"))
+	s.Press("button", "Choose automatically")
+	press(s, "Save changes")
+	s.WaitFor("clearing back to automatic", func() bool { return len(told(f, &f.drafts)) == 2 })
+	if d := told(f, &f.drafts)[1]; d.Icon != "" {
+		t.Fatalf("cleared icon = %q, want empty", d.Icon)
+	}
+}
+
+func TestSmartProposalsAcceptedInPart(t *testing.T) {
+	f := &iconFake{
+		fake: examples(),
+		offer: categories.Offer{
+			Agreed: "ok", Service: "OpenAI", Through: categories.OwnKey, Lines: 2, Names: []string{"Pets", "Gifts"},
+		},
+		proposals: []categories.IconProposal{
+			{ID: "pets", Stamp: "s1", Name: "Pets", OldIcon: "other", NewIcon: "pets"},
+			{ID: "gifts", Stamp: "s2", Name: "Gifts", OldIcon: "other", NewIcon: "gifts"},
+		},
+	}
+	s := open(t, f, "/categories?open=icons")
+	s.WaitFor("what is sent", has(s, "OpenAI with your own key", "2 category names", "No amounts or dates are shared."))
+	press(s, "Send category names")
+	s.WaitFor("proposals", has(s, "Use 2 glyphs", "Pets", "Gifts"))
+	if badges := s.QueryAll(`[data-smart="true"]`); len(badges) != 2 {
+		t.Errorf("got %d Smart+ badges, want 2", len(badges))
+	}
+	s.Press("checkbox", "Use Gifts instead of Other for Gifts")
+	s.WaitFor("updated count", has(s, "Use 1 glyph"))
+	press(s, "Use 1 glyph")
+	s.WaitFor("batch save", func() bool {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return len(f.setIcons) == 1
+	})
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if got := f.setIcons[0]; len(got) != 1 || got[0].ID != "pets" || got[0].Icon != "pets" {
+		t.Errorf("saved choices = %+v, want only pets", got)
+	}
+}
+
+func TestNoServiceHidesSmartButtonsAndExplainsInDrawer(t *testing.T) {
+	f := examples()
+	f.page = func(p *categories.Page) { p.CanAsk = false }
+	s := open(t, f, "/categories")
+	s.WaitFor("the lists", has(s, "Spending"))
+	s.User.Click(s.QueryAll("header button[aria-haspopup=menu]")[0])
+	if strings.Contains(s.Text(), "Suggest glyphs with Smart+") {
+		t.Error("menu offers Smart+ glyphs without a configured service")
+	}
+
+	noService := &iconFake{
+		fake:  examples(),
+		offer: categories.Offer{Blocked: categories.BlockedKey, Lines: 2, Names: []string{"Pets", "Gifts"}},
+	}
+	s = open(t, noService, "/categories?open=icons")
+	s.WaitFor("blocked message", has(s, "This needs a key for an AI service.", "Add an AI key"))
+}

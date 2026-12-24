@@ -26,7 +26,7 @@ func (p *ledger) savedView(ctx context.Context, id string, members []string) (tr
 				kept.View.MemberIDs = members
 			}
 			said := words(kept.View)
-			view := lookOf(said).view()
+			view := lookOf(said, false).view()
 			view.Min, view.Max = kept.View.Min, kept.View.Max
 			return view, said, err
 		}
@@ -35,14 +35,14 @@ func (p *ledger) savedView(ctx context.Context, id string, members []string) (tr
 }
 
 // lookOf is what the address asks for once it has these words.
-func lookOf(words map[string]string) look {
+func lookOf(words map[string]string, wide bool) look {
 	asked := url.Values{}
 	for key, value := range words {
 		if value != "" {
 			asked.Set(key, value)
 		}
 	}
-	return look{words: asked.Encode()}
+	return look{words: asked.Encode(), wide: wide}
 }
 
 // spellOut puts the words of a saved view into the address in place of its id. It waits until the view

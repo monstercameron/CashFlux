@@ -129,8 +129,8 @@ func (s service) Automations(ctx context.Context) (Automations, error) {
 				return out, err
 			}
 			out.Senders = append(out.Senders, Helper{ID: h.id, Kind: h.kind, Name: h.name, Often: h.often, Share: h.share, Least: h.least,
-				AtMost: costOf(p.atMost, p.priced), Last: last, Moved: h.moved(c.identity())})
-			if h.on() && !h.moved(c.identity()) {
+				AtMost: costOf(p.atMost, p.priced), Last: last, Moved: h.moved(string(c.To()))})
+			if h.on() && !h.moved(string(c.To())) {
 				out.On++
 			}
 		}
@@ -477,7 +477,7 @@ func (s service) run(ctx context.Context, id, question string) (bool, error) {
 			return nil
 		}
 		// Nobody agreed to send anything to this service.
-		if h.service == "" || h.service != c.identity() {
+		if h.service == "" || h.service != string(c.To()) {
 			return nil
 		}
 		if question != "" {

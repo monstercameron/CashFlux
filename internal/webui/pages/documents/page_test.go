@@ -11,6 +11,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/router"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/documents"
 	page "github.com/monstercameron/CashFlux/internal/webui/pages/documents"
@@ -28,6 +32,7 @@ type fake struct {
 	send    func() error
 	sent    atomic.Int32
 	answers atomic.Int32
+	filed   atomic.Int32
 }
 
 func (f *fake) Page(ctx context.Context, view documents.View) (documents.Page, error) {
@@ -71,6 +76,11 @@ func (f *fake) ReadWithService(ctx context.Context, id string, agreed documents.
 		}
 	}
 	return f.API.ReadWithService(ctx, id, agreed)
+}
+
+func (f *fake) Categorize(ctx context.Context, id, categoryID string, lines ...string) (kernel.Receipt, error) {
+	f.filed.Add(1)
+	return f.API.Categorize(ctx, id, categoryID, lines...)
 }
 
 func (f *fake) Decide(ctx context.Context, id string, decision documents.Decision, lines ...string) (kernel.Receipt, error) {
@@ -238,7 +248,7 @@ func TestNothingIsSentBeforeAPersonSaysSo(t *testing.T) {
 	if api.sent.Load() != 0 {
 		t.Fatal("the picture was sent before anybody agreed")
 	}
-	s.Press("button", "Send this picture")
+	s.Press("button", "Read with Smart+")
 	shows(s, "Corner Market, $42.10", "On the receipt", "Which payment is it?")
 	if api.sent.Load() != 1 {
 		t.Errorf("the picture was sent %d times", api.sent.Load())
@@ -263,9 +273,9 @@ func TestARefusalOfTheServiceSaysWhy(t *testing.T) {
 			s := open(t, &fake{send: func() error {
 				return &kernel.InvalidError{Problems: []kernel.Problem{{Field: "file", Code: c.code, Args: []any{"receipt.jpg"}}}}
 			}}, "/documents?send=photo")
-			shows(s, "Send this picture")
-			s.Press("button", "Send this picture")
-			shows(s, c.says, "Send this picture")
+			shows(s, "Read with Smart+")
+			s.Press("button", "Read with Smart+")
+			shows(s, c.says, "Read with Smart+")
 			if got := strings.Contains(s.Text(), "Look at the settings"); got != c.settings {
 				t.Errorf("a way to the settings: %v, not %v", got, c.settings)
 			}
@@ -276,7 +286,7 @@ func TestARefusalOfTheServiceSaysWhy(t *testing.T) {
 func TestWithoutAKeyNothingCanBeSent(t *testing.T) {
 	s := open(t, &fake{offer: func(o documents.Offer) documents.Offer { o.Blocked = documents.BlockedKey; return o }}, "/documents?send=photo")
 	shows(s, "This needs a key for an AI service. The file waits here.", "Add a key")
-	hides(s, "Send this picture")
+	hides(s, "Read with Smart+")
 }
 
 // Each reason says what is in the way. Only a lost connection has no way to the settings.
@@ -291,7 +301,7 @@ func TestWhatIsInTheWay(t *testing.T) {
 	} {
 		s := open(t, &fake{offer: func(o documents.Offer) documents.Offer { o.Blocked = blocked; return o }}, "/documents?send=photo")
 		shows(s, says)
-		hides(s, "Send this picture")
+		hides(s, "Read with Smart+")
 		hides(s, "Add a key")
 		if got := strings.Contains(s.Text(), "Look at the settings"); got != (blocked != documents.BlockedOffline) {
 			t.Errorf("%s: a way to the settings: %v", blocked, got)
@@ -343,6 +353,7 @@ func TestProposedCategoryShowsSuggestionAndAccept(t *testing.T) {
 	hides(s, "Suggested: "+wantName())
 	hides(s, "Accept")
 	shows(s, wantName())
+	s.WaitFor("the category to be saved", func() bool { return api.filed.Load() == 1 })
 
 	viewer := open(t, &fake{
 		review: func(r documents.Review) documents.Review {
@@ -359,4 +370,60 @@ func TestProposedCategoryShowsSuggestionAndAccept(t *testing.T) {
 	}, "/documents?review=june")
 	shows(viewer, "Suggested: "+wantName())
 	hides(viewer, "Accept")
+}
+
+func TestSmartImportDrawerShowsCopyBlockedStateAndPlainLink(t *testing.T) {
+	// Documents head shows Import statement beside Import a file.
+	list := open(t, &fake{}, "/documents")
+	shows(list, "Import statement", "Import a file")
+	list.Press("button", "Import statement")
+	shows(list, "Import a statement with Smart+",
+		"Smart+ reads the file, finds every transaction and sorts it into your categories. You check each line before it is added, and you can take the whole import back.",
+		"Import without Smart+",
+		"CSV, OFX, QFX, Excel, PDF, photo")
+
+	// Quiet link switches back to normal drawer.
+	list.Press("button", "Import without Smart+")
+	shows(list, "Import a file")
+	hides(list, "Import without Smart+")
+
+	// Closing the drawer clears smart=yes together with open=new.
+	var rcRef *router.Context
+	closing := webuitest.New(t).Open(t, "/documents", "/documents?open=new&smart=yes&account=checking", func(ctx context.Context, rc *router.Context) h.Node {
+		rcRef = rc
+		return page.Page(&fake{API: page.Example()})(ctx, rc)
+	}, page.Copy)
+	shows(closing, "Import a statement with Smart+")
+	closing.Press("button", "Close")
+	closing.WaitFor("drawer to close", func() bool {
+		loc := rcRef.Location(rx.Untracked())
+		return loc.RawQuery == ""
+	})
+
+	// Viewer does not see Import statement.
+	viewer := open(t, &fake{page: func(p documents.Page) documents.Page { p.CanEdit = false; return p }}, "/documents")
+	shows(viewer, "Not finished")
+	hides(viewer, "Import statement")
+
+	// Blocked states are shown before a file is chosen.
+	for _, c := range []struct {
+		blocked documents.Blocked
+		says    string
+		link    string
+	}{
+		{documents.BlockedKey, "This needs a key for an AI service. The file waits here.", "Add a key"},
+		{documents.BlockedOff, "AI is switched off in Settings. The file waits here.", "Look at the settings"},
+		{documents.BlockedOffline, "There is no connection. The file waits here.", ""},
+	} {
+		t.Run(string(c.blocked), func(t *testing.T) {
+			s := open(t, &fake{page: func(p documents.Page) documents.Page { p.ServiceBlocked = c.blocked; return p }}, "/documents?open=new&smart=yes")
+			shows(s, "Import a statement with Smart+", c.says)
+			if c.link != "" {
+				shows(s, c.link)
+			} else {
+				hides(s, "Add a key")
+				hides(s, "Look at the settings")
+			}
+		})
+	}
 }

@@ -73,7 +73,7 @@ func (p *ledger) reads(ctx context.Context, line string) (string, error) {
 func (p *ledger) templates(ctx context.Context) h.Node {
 	saved := func(t *rx.Track) []transactions.Template { now, _ := p.opened.Get(t); return now.templates }
 	none := func(ctx context.Context) h.Node {
-		return widgets.EmptyState(ctx, widgets.EmptyOpts{
+		return design.EmptyState(ctx, widgets.EmptyOpts{
 			Title: kit.Msg("web.transactions.tpl.none"), Text: kit.Msg("web.transactions.tpl.help"), Compact: true, HeadingLevel: 3,
 		})
 	}

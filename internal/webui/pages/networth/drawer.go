@@ -125,7 +125,6 @@ func (w *worth) reason(ctx context.Context, page rx.Getter[networth.Page], kind 
 				}})
 			},
 		}},
-		Close: close,
 	})
 }
 
@@ -172,6 +171,5 @@ func kind(ctx context.Context, page rx.Getter[networth.Page], kind string, close
 			return out
 		},
 		Sections: []design.Section{section("web.networth.own", own), section("web.networth.owe", owe)},
-		Close:    close,
 	})
 }

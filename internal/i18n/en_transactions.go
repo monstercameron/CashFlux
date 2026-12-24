@@ -14,6 +14,7 @@ var transactionsProblemKeys = Catalog{
 	"transactions.problem.category":         "Choose a category.",
 	"transactions.problem.direction":        "That category is for money going the other way. Choose another one.",
 	"transactions.problem.member":           "That person is no longer in the household. Choose again.",
+	"transactions.problem.eventName":        "Give the event a name.",
 	"transactions.problem.event":            "That event is gone. Choose another one, or none.",
 	"transactions.problem.day":              "Choose a day.",
 	"transactions.problem.custom":           "Check %s. This value cannot be used.",

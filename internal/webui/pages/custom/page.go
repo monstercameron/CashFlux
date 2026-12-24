@@ -94,7 +94,7 @@ func (p *custom) forward(ctx context.Context, slug string) {
 
 // nowhere stands at an address without a page.
 func nowhere(ctx context.Context) h.Node {
-	return h.Div(head.Title(i18n.T(ctx, "web.custom.none.title")), widgets.EmptyState(ctx, widgets.EmptyOpts{
+	return h.Div(head.Title(i18n.T(ctx, "web.custom.none.title")), design.EmptyState(ctx, widgets.EmptyOpts{
 		Title: kit.Msg("web.custom.none.title"), Text: kit.Msg("web.custom.none.text"), HeadingLevel: 1,
 		Actions: []widgets.Action{
 			{ID: "home", Label: kit.Msg("web.custom.none.home"), Href: "/"},

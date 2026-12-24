@@ -33,7 +33,8 @@ Under the answer stands the second thing to remember: **the page's showpiece**, 
 3. **Colour never speaks alone.** A sign, a word or an icon says the same thing.
 4. Use tokens (`--fw-*`) and tones (`widgets.ToneSuccess` and so on). Never write a colour, a font, a radius or a pixel size in a page.
 5. Chart series use `--fw-chart-1` to `-8` in order. A category keeps its colour across all charts on a page. Income and spending use green and ink.
-6. A page works in light, dark and high contrast, and with any accent the person picks in Appearance.
+6. **Each group of the menu has an ink**, taken from the chart inks that judge nothing: Every day `--fw-chart-6`, Plan `--fw-chart-5`, Understand `--fw-chart-4`, Your pages `--fw-chart-7`, Set up `--fw-chart-8`. It says where one is, and only on what nobody presses: the sign of a page, the lines under its head, the line under the open tab, and a bar without a tone. `design/areas.go` has all of them; a page never names an ink for this.
+7. A page works in light, dark and high contrast, and with any accent the person picks in Appearance.
 
 ## Type
 
@@ -42,13 +43,16 @@ Under the answer stands the second thing to remember: **the page's showpiece**, 
 | **Besley** (`--fw-font-display`), a Clarendon, the face of ledgers and banknotes | the answer, page titles, the main figure of a panel |
 | **Libre Franklin** (`--fw-font-body`) | everything else |
 
+Headings come in three steps, and a page skips none: the title of the page (`--fw-text-xl`), the title of a panel, a list, a tile or a topic (`--fw-text-lg`), and a part inside one (`--fw-text-base`, `design.SectionTitle` in a drawer). The answer is larger than all of them.
+
 Figures in columns use tabular numerals and line up at the decimal point; `design.Amount` does it. Sentence case everywhere. No all-caps labels, no small label above a heading, no monospace for figures. Prose is at most 70 characters wide.
 
 ## The page
 
 ```
-┌ rail ───────┬───────────────────────────────────────────────────────────────┐
-│ Home        │ Budgets                           ‹ March 2026 ›   [Add budget]│  title, period, one main action
+┌ CashFlux ─────Budgets──────────────────────────────── who is here, news ─────┐
+├ rail ───────┬───────────────────────────────────────────────────────────────┤
+│ Home        │ [‹ March 2026 ›]                          [⋯] [Add budget]│  filters; menu, main action
 │ Transactions│                                                               │
 │ Accounts    │ Groceries is $38 over. The other 11 budgets are on track.     │  the answer
 │ …           │                                                               │
@@ -62,7 +66,7 @@ Figures in columns use tabular numerals and line up at the decimal point; `desig
 
 Top to bottom, and in this order in the markup:
 
-1. **Head.** Title, at most one filter that rules the whole page (usually the period), one main action. Everything else goes in a "More" menu.
+1. **Head.** Two sides. On the left the title, followed by what the page is looking at: the few filters that rule all of it, usually the period and the member (`PageOpts.Scope`). On the right what can be done: the ⋯ menu with everything rare, and last the one main action. Every control is one control high (`--fw-control-icon`) and has the same frame. Where the menu stands beside the page (from 56.25 rem), the title is in the bar of the app, in line with the page below it, and stays in sight. The page then begins with one line of filters and buttons, or with its answer when it has neither. On smaller screens the title and the buttons keep the first line of the page, and the filters get a line of their own under it; the main action never drops below the title unless the text is enlarged. `design.Page` does all of this: a page never arranges its own head, and never puts an action among the filters. The sign of the page stands before the title, except on the smallest phones, and two thin lines in the ink of its area stand under it, as on the head of a ledger page: under the title in the bar, or under the whole head.
 2. **Answer.** One or two sentences, from the kernel's view model. It states the result, never a tip or a greeting. When it cannot be known, it says what is missing: "Add an account to see what you can spend."
    The answer is **one large sentence with one figure**, at most three lines on a phone. Everything else is a note under it, set as text.
 3. **Attention.** Up to three things that need a decision, worst first, each with the action that fixes it. Absent when there are none. No "all good" box. When a notice offers the main action of the page, the main button is left out or quiet; it comes back when the notice is dismissed.
@@ -70,7 +74,9 @@ Top to bottom, and in this order in the markup:
 5. **The list or table** behind it. A shortened list says how many more there are.
 6. **Everything else**, in panels, collapsed if few people need it.
 
-Left aligned. Panels sit directly on the paper. **No panel inside a panel.** A group inside a panel gets a heading and space, not another box. Do not chop a list into cards: rows are for things you compare, cards only for things you browse by picture.
+Between the parts of a page there is one distance, `--fw-space-lg`. A page takes its columns from three functions and sets no grid of its own: `design.Stacked` for one below the other, `design.Beside` for a part with something about it (wide and narrow), `design.Pair` for two parts of the same weight. All of them are one column in a narrow window.
+
+Left aligned, also where there is nothing to show yet. Panels sit directly on the paper. **No panel inside a panel.** A group inside a panel gets a heading and space, not another box. Do not chop a list into cards: rows are for things you compare, cards only for things you browse by picture.
 
 ### Six kinds of page
 
@@ -92,7 +98,13 @@ Design the phone layout first, at 360 px wide. Then say what a wide screen adds.
 - **Below 48 rem**: the rail becomes a bottom bar: Home, Transactions, Add, Budgets, More. One column. The main action of a page stays in the head as an icon button with a name; "Add" in the bar always means a transaction.
 - **Tables become rows** with two lines: what and how much on the first, when and where on the second. The amount stays at the right edge. A table never scrolls sideways, except a report matrix, inside its own box with the first column fixed.
 - **Drawers open from the bottom** and fill the height a form needs. Dialogs are for confirming only.
-- **48 to 56.25 rem**: the rail is behind "All pages" in the top bar. **From 56.25 rem** it is always there, and evidence may take two columns. The rail is text only.
+- **48 to 56.25 rem**: the rail is behind "All pages" in the top bar. **From 56.25 rem** it is always there, and evidence may take two columns. Each entry of the rail is a sign and a word. The sign has the ink of its group.
+
+  **The menu** (`design.PageMenu`) starts with a search for pages; the key `g` leads to it, and Enter opens the first page it finds. Each group folds and has a sign of its own. A closed group still shows the current page, and its sign takes the ink of the group while it stands for its pages. The button beside the search narrows the menu to its signs, which say their names when one points at them. The browser remembers both. Light, dark and high contrast are chosen in Settings under Look, not in the frame of the app.
+
+  **The search over everything** opens with Ctrl+K, or Command+K on a Mac, and with the button in the top bar. It has the pages, the settings, what one can add and every record by name. The arrow keys, Enter and Esc work in it, and so does the mouse. Before somebody types it lists only the pages and what one can add. Hidden pages and their records are not in it, and whoever may only look is not offered to add anything. Its last entry looks for the same words in all transactions.
+
+  **One grid**: every line of the menu is 2 rem high. The mark of the app, the lens in the search, the signs of the groups and the signs of the pages stand on one vertical line, the words on a second, and what is at the end of a line on a third.
 - Targets are at least 44 px under a coarse pointer (`ds.Touch()`). Nothing depends on hover. A swipe always has a visible button that does the same.
 - Filters fold into one "Filters" button that shows how many are on.
 - Respect safe areas and the on-screen keyboard: the field being typed in and the Save button stay visible.
@@ -128,7 +140,7 @@ It shows this household's own figures from the kernel, answers the page's questi
 | Categories, Rules, Files, Duplicates, Imports | a small one in proportion: a share bar, a before and after |
 | Settings, Help, About, Plans, Admin, Setup | none; motion only |
 
-### Five moves
+### Seven moves
 
 Nothing else moves. Durations and curves are motion tokens and Widgets presets, never numbers in a page.
 
@@ -136,15 +148,23 @@ Nothing else moves. Durations and curves are motion tokens and Widgets presets, 
 |---|---|---|
 | **Write** | once, when a page is opened | the answer's figure counts to its value, then the showpiece draws itself in the direction of time. One movement of at most 900 ms. Lists do not fade in. |
 | **Change** | a period, filter or amount changes | figures roll from the old value to the new one, bars and lines move to their new shape, rows glide to their new place |
-| **Connect** | going from one thing to another | a row grows into its drawer, a tile turns over, a chosen part of a chart becomes the heading of what it opens, the current mark in the menu slides |
+| **Connect** | going from one thing to another | a row grows into its drawer, a tile turns over, a chosen part of a chart becomes the heading of what it opens, the mark of the current page in the menu and the line under the open tab slide |
 | **Answer** | a person presses, drags, saves, undoes | a press gives way, a dragged thing lifts and its neighbours make room, a saved row is marked in pencil for a moment |
+| **Arrive** | the app starts, or a person goes to another page | while the app starts, the needle of its dial looks for the right place, and then the dial goes to where the mark stands in the bar. In the menu the mark goes to the new page at once; a ring turns over the old page if the new one needs longer than a moment, and the new page fades in. |
+| **Point** | a mouse points at an entry of the menu | its sign shows once what it stands for: the wallet opens, the needle of the compass swings, the coins hop. Each sign has a movement of its own, in `design/signs.go` or from Widgets |
 | **Celebrate** | a goal is reached, a debt is paid off, a month ends within its budgets | one stamp in ink, once for each event, at most 1.2 s, with a sentence that says what was achieved. The only show without a press. |
 
 1. The page can be used from the first frame. Motion never holds back a click, a key or a figure, and a new press overtakes a running one.
-2. Only place, size as a transform, turn and opacity move, so that it stays at 60 frames a second on a cheap phone. Nothing loops and nothing moves by itself afterwards.
+2. Only place, size as a transform, turn and opacity move, so that it stays at 60 frames a second on a cheap phone. Nothing loops and nothing moves by itself afterwards, except the needle and the ring of **Arrive** while somebody waits.
 3. A figure that counts is never read as true on the way: assistive technology gets the final value at once, copying gives the final value, and the last frame is the exact text of `design.Amount`. It does not count on Back, on a refresh, or for a changed cent.
 4. With reduced motion everything is at its end at once, and nothing is lost.
 5. The parts are shared: a page takes them from `internal/webui/design`, which builds them from Widgets and Werks `anim`. A page writes no animation of its own. What Widgets cannot do gets an issue there.
+
+## Languages
+
+Every text stands in the `copy.go` of its page, in English. The other languages are in `internal/webui/language/texts`, by the same keys, and a test there names each text that is missing or that puts in other values. Write no word in code outside `copy.go`, and do not put a sentence together from parts: another language has another order.
+
+A day in a sentence is `design.Day`, and a day alone in a column or a fact is `design.DayAlone`: Spanish says "vence el 3 abr", and "3 abr" in a column. For another layout use `design.DaySaid` and `design.DateText` in the same way, never `time.Format`. Leave a third more room than the English words need.
 
 ## Which component
 
@@ -175,6 +195,8 @@ Use what is in this table before looking for something else. The full list is in
 One of a few is a joined frame that wraps. What opens has one mark before its words, an angle: right is closed, down is open. It turns when that opens, and changes at once under reduced motion. A legend is a dot with a word. `internal/webui/design/onelook.go` gives every page these looks.
 
 One primary button on a page or drawer. The rest are secondary or ghost. Icon-only buttons have an accessible name and a tooltip.
+
+A button with words has a sign before them that says what it does, and one thing has one sign on every page: a plus adds, a pencil changes, a bin deletes. `design.Button` finds it by the first words of the label, so a page chooses none. The words stay; a sign alone is for the few buttons everybody knows.
 
 ## Behaviour
 
@@ -214,7 +236,7 @@ Opening adds to the history, so Back closes. One drawer is open at a time.
 
 **Keyboard.** Tab order follows the page. `/` goes to search, `n` starts the main action, `Esc` closes the top layer and returns focus. In a register, the arrow keys move, Enter opens, Space selects.
 
-**Motion** follows the five moves under "Showpieces and motion".
+**Motion** follows the seven moves under "Showpieces and motion".
 
 **Screen readers.** One `h1`, headings without gaps, landmarks from the shell. A chart has a sentence with its message and a table with its numbers. Changes are announced once.
 

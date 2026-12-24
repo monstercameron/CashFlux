@@ -45,14 +45,19 @@ func liveTransferReceipts(receipts []TransferOperationReceipt, transactions []do
 	return filtered
 }
 
-func replaceTransferReceipts(tx *sql.Tx, receipts []TransferOperationReceipt) error {
+func (s *SQLiteStore) replaceTransferReceipts(tx *sql.Tx, receipts []TransferOperationReceipt, fresh bool) error {
 	// Keep legacy receipts from retaining transfers removed before this cleanup
 	// hook existed, and remove receipts transactionally whenever a leg is deleted.
-	if err := ensureTransferReceiptCleanup(tx); err != nil {
-		return err
+	if !s.transferCleanupReady {
+		if err := ensureTransferReceiptCleanup(tx); err != nil {
+			return err
+		}
+		s.transferCleanupReady = true
 	}
-	if _, err := tx.Exec("DELETE FROM transfer_operations"); err != nil {
-		return err
+	if !fresh {
+		if _, err := tx.Exec("DELETE FROM transfer_operations"); err != nil {
+			return err
+		}
 	}
 	for _, receipt := range receipts {
 		if receipt.ID == "" {
@@ -80,8 +85,7 @@ type transferReceiptExecer interface {
 	Exec(query string, args ...any) (sql.Result, error)
 }
 
-func ensureTransferReceiptCleanup(db transferReceiptExecer) error {
-	_, err := db.Exec(`CREATE TRIGGER IF NOT EXISTS prune_transfer_receipts_after_transaction_delete
+const transferReceiptCleanupTriggerSQL = `CREATE TRIGGER IF NOT EXISTS prune_transfer_receipts_after_transaction_delete
 		AFTER DELETE ON transactions
 		BEGIN
 			DELETE FROM transfer_operations
@@ -89,8 +93,10 @@ func ensureTransferReceiptCleanup(db transferReceiptExecer) error {
 				SELECT 1 FROM json_each(transfer_operations.data) AS leg
 				WHERE json_extract(leg.value, '$.id') = OLD.id
 			);
-		END`)
-	if err != nil {
+		END`
+
+func ensureTransferReceiptCleanup(db transferReceiptExecer) error {
+	if _, err := db.Exec(transferReceiptCleanupTriggerSQL); err != nil {
 		return fmt.Errorf("store: install transfer receipt cleanup: %w", err)
 	}
 	return nil

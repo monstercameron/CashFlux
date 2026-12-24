@@ -96,21 +96,20 @@ const ask = async (page, text) => {
 };
 const same = (what, got, want) => { if (got !== want) throw new Error(`${what} is ${got}, not ${want}`); };
 
-const own = (page) => page.getByRole("radio", { name: /^A service, with our own key/ });
-const off = (page) => page.getByRole("radio", { name: "Off", exact: true });
+const own = (page) => page.getByRole("switch", { name: "Answer questions and read files" });
 const openAI = async (page) => {
   await go(page, "/settings");
   await page.locator('a[href*="view=ai"]').first().click();
 };
 // switchOn saves a key, which sends nothing, and switches AI on, which tests it with one request.
 const switchOn = async (page) => {
-  await page.getByRole("button", { name: "Add key" }).click();
+  await page.getByRole("button", { name: "Add key" }).first().click();
   await page.getByRole("textbox", { name: "Key for the AI service" }).fill(key);
   same("whether it says that the key is forgotten", await page.getByText("CashFlux forgets the key").count() > 0, !keeps);
   await page.getByRole("textbox", { name: "Address of another service" }).fill(service);
   await page.getByRole("button", { name: "Save key" }).click();
   await page.getByText("Not tested yet", { exact: true }).waitFor();
-  await page.getByText(`Choosing this sends your key to ${service} to test it.`).waitFor();
+  await page.getByText(`Turning this on sends your key to ${service} to test it.`).waitFor();
   await left(page, "a key is saved and AI is off", 0);
 
   await own(page).check();
@@ -127,7 +126,7 @@ await walk("a new household", "/?start=empty", async (page) => {
   await go(page, "/settings");
   await left(page, "in Settings", 0);
   await page.locator('a[href*="view=ai"]').first().click();
-  await page.getByRole("radio", { name: "Off", exact: true }).waitFor();
+  await own(page).waitFor();
   await left(page, "where AI is switched on", 0);
 });
 
@@ -152,7 +151,7 @@ await walk("AI on and off", "/settings?view=ai", async (page) => {
 
   // The conversation may ask from now on without a question to the person, so only the switch holds it.
   await openAI(page);
-  await off(page).check();
+  await own(page).uncheck();
   await left(page, "AI is switched off", 2);
   await go(page, "/assistant");
   await page.getByRole("link", { name: "Write a poem about rain" }).first().click();
@@ -165,7 +164,7 @@ await walk("AI on and off", "/settings?view=ai", async (page) => {
 if (keeps) {
   await walk("AI switched off and opened again", "/settings?view=ai", async (page, again) => {
     await switchOn(page);
-    await off(page).check();
+    await own(page).uncheck();
     await left(page, "AI is switched off", 1);
     page = await again("/assistant");
     await left(page, "opened again", 0);
@@ -173,8 +172,8 @@ if (keeps) {
     await page.getByRole("link", { name: "Set up an AI service" }).first().waitFor();
     await left(page, "asked after opening it again", 0);
     await openAI(page);
-    await off(page).waitFor();
-    same("whether AI is still off", await off(page).isChecked(), true);
+    await own(page).waitFor();
+    same("whether AI is still off", await own(page).isChecked(), false);
     await left(page, "in Settings after opening it again", 0);
   });
 

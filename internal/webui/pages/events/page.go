@@ -53,10 +53,10 @@ func Page(area events.API) router.PageFunc {
 							Actions: []widgets.Action{add},
 						},
 						View: func(ctx context.Context, page rx.Getter[events.Page]) h.Node {
-							return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
+							return design.Stacked(ctx,
 								func(ctx context.Context) h.Node { return picture(ctx, rc, area, page) },
 								func(ctx context.Context) h.Node { return register(ctx, page, open, choose) },
-							}})
+							)
 						},
 					})
 				},
@@ -132,13 +132,13 @@ func register(ctx context.Context, page rx.Getter[events.Page], open, choose fun
 }
 
 func row(ctx context.Context, event events.Row, page events.Page, edit, choose func()) design.Row {
-	first := i18n.Str("first", design.Day(ctx, event.FirstDay, page.Today))
-	days := i18n.T(ctx, "web.events.open", first)
+	first := design.DayAlone(ctx, event.FirstDay, page.Today)
+	days := i18n.T(ctx, "web.events.open", i18n.Str("first", design.Day(ctx, event.FirstDay, page.Today)))
 	switch {
 	case event.LastDay.Equal(event.FirstDay):
-		days = design.Day(ctx, event.FirstDay, page.Today)
+		days = first
 	case !event.LastDay.IsZero():
-		days = i18n.T(ctx, "web.events.range", first, i18n.Str("last", design.Day(ctx, event.LastDay, page.Today)))
+		days = i18n.T(ctx, "web.events.range", i18n.Str("first", first), i18n.Str("last", design.DayAlone(ctx, event.LastDay, page.Today)))
 	}
 	out := design.Row{ID: event.ID, Title: event.Name, Note: event.Note}
 	out.Detail = i18n.T(ctx, "web.events.count.none", i18n.Str("days", days))

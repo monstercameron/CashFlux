@@ -30,7 +30,6 @@ func (p *plan) closing(ctx context.Context) h.Node {
 	}
 	return design.Record(ctx, design.RecordOpts{
 		Answer: func(t *rx.Track) []design.Sentence { return ended(open(t).closing) },
-		Close:  p.close,
 		Sections: []design.Section{
 			section("over", func(c budgets.Closing) bool { return len(c.Over) > 0 }, p.closeOver),
 			section("left", func(c budgets.Closing) bool { return c.Left.Amount.IsPositive() }, p.closeLeft),
@@ -174,7 +173,7 @@ func ruleFor(left budgets.Leftover, goal string) budgets.LeftoverRule {
 // quick is a button that does one thing at once.
 func (p *plan) quick(id string, label kit.Text, look kit.Variant, done string, do func(context.Context) (kernel.Receipt, error)) func(context.Context) h.Node {
 	return func(ctx context.Context) h.Node {
-		return kit.Button(ctx, kit.ButtonOpts{
+		return design.Button(ctx, kit.ButtonOpts{
 			Common: kit.Common{ID: id, Size: kit.SizeSm}, Label: label, Variant: look, Busy: p.do.IsBusy,
 			OnClick: func() { p.do.Run(design.RunOpts{Do: do, Done: kit.Msg("web.budgets.close." + done)}) },
 		})
@@ -209,7 +208,7 @@ func (p *plan) closeRaises(ctx context.Context, open rx.Getter[record]) h.Node {
 
 func (p *plan) closeNext(ctx context.Context, open rx.Getter[record]) h.Node {
 	next := open(rx.Untracked()).closing.Next
-	return h.Div(kit.Button(ctx, kit.ButtonOpts{
+	return h.Div(design.Button(ctx, kit.ButtonOpts{
 		Common: kit.Common{ID: "plan-next", Size: kit.SizeSm}, Variant: kit.Outline, OnClick: func() { p.planFor(next) },
 		Label: kit.Msg("web.budgets.next.title", i18n.Str("month", design.Month(next))),
 	}))

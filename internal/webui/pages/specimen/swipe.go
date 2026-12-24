@@ -29,7 +29,7 @@ func swipePart(ctx context.Context, _ *router.Context) h.Node {
 	same, both := decide("The last one was the same payment."), decide("The last ones were two payments.")
 	button := func(id, label string, does func()) func(context.Context) h.Node {
 		return func(ctx context.Context) h.Node {
-			return kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: id}, Label: kit.Lit(label), Variant: kit.Secondary, OnClick: does})
+			return design.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: id}, Label: kit.Lit(label), Variant: kit.Secondary, OnClick: does})
 		}
 	}
 	return show(ctx, widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
@@ -39,7 +39,7 @@ func swipePart(ctx context.Context, _ *router.Context) h.Node {
 				Right: &design.SwipeSide{Word: kit.Lit("The same one"), Do: same},
 				Hint:  kit.Lit("Swipe right for the same payment, left for two payments."),
 				Body: func(ctx context.Context) h.Node {
-					return widgets.Panel(ctx, widgets.PanelOpts{Body: func(context.Context) h.Node {
+					return design.Panel(ctx, widgets.PanelOpts{Body: func(context.Context) h.Node {
 						return h.P(h.Text(func(t *rx.Track) string { return pairs[at.Get(t)] }))
 					}})
 				},

@@ -62,7 +62,7 @@ func (p *page) money(ctx context.Context, s rx.Getter[sheet]) h.Node {
 // back leads from the accounts to the goals.
 func (p *page) back(ctx context.Context) h.Node {
 	return widgets.Stack(ctx, widgets.StackOpts{Row: true, Items: []func(context.Context) h.Node{func(ctx context.Context) h.Node {
-		return kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "back"}, Label: kit.Msg("web.goals.back"), Variant: kit.Outline, OnClick: p.all})
+		return design.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "back"}, Label: kit.Msg("web.goals.back"), Variant: kit.Outline, OnClick: p.all})
 	}}})
 }
 
@@ -129,5 +129,5 @@ func (p *page) nothing(ctx context.Context, now shape) h.Node {
 			}})
 		}
 	}
-	return widgets.EmptyState(ctx, o)
+	return design.EmptyState(ctx, o)
 }

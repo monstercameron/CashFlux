@@ -14,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread/aibudget"
+	"github.com/monstercameron/CashFlux/internal/kernelread/aidesk"
 	"github.com/monstercameron/CashFlux/internal/settings"
 )
 
@@ -52,7 +53,7 @@ func TestProposalsFollowTheSpecification(t *testing.T) {
 	seen := map[string]int{}
 	for range 60 {
 		h := household(t)
-		h.API = NewWith(h.Kernel, Outside{Asker: h.service, Make: func(ctx context.Context, c Planned) error {
+		h.API = NewWith(h.Kernel, Outside{Talker: h.service, Make: func(ctx context.Context, c Planned) error {
 			_, err := h.Do(ctx, kernel.Command{Name: "test.make", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
 				payment, err := kernel.Require(tx, kernel.Transactions, c.TransactionIDs[0])
 				if err != nil {
@@ -179,7 +180,7 @@ type asking struct {
 	message      int
 	most, charge int64
 	at           time.Time
-	reply        Reply
+	reply        aidesk.Answer
 	err          error
 	// over says that nobody waits for it any more, and takenBack that the person took the consent back.
 	over, takenBack bool
@@ -231,13 +232,13 @@ func (w *walk) send(t *testing.T, m int) {
 	a := &asking{message: m, most: p.atMost, at: w.Clock.Now(), arrive: make(chan struct{}), done: make(chan error, 1)}
 	switch w.random.under(5) {
 	case 0:
-		a.err = ErrOffline // it reached nobody, so nothing is charged
+		a.err = aidesk.ErrOffline // it reached nobody, so nothing is charged
 	case 1:
-		a.err, a.charge = ErrStopped, 1+w.random.under(a.most)
+		a.err, a.charge = aidesk.ErrStopped, 1+w.random.under(a.most)
 	case 2:
 		a.err, a.charge = errors.New("the answer makes no sense"), 1+w.random.under(a.most)
 	default:
-		a.reply = Reply{Text: "Because.", Counted: true, In: 1 + w.random.under(500), Out: 1 + w.random.under(longestAnswer)}
+		a.reply = aidesk.Answer{Text: "Because.", Counted: true, In: 1 + w.random.under(500), Out: 1 + w.random.under(longestAnswer)}
 		a.charge = a.reply.In*100 + a.reply.Out*1000
 	}
 	open, most := w.open()
@@ -311,12 +312,12 @@ func (w *walk) receive(t *testing.T, i int) {
 		t.Fatal(err)
 	case a.reply.Counted:
 		w.booked += a.charge
-	case !errors.Is(a.err, ErrOffline):
+	case !errors.Is(a.err, aidesk.ErrOffline):
 		w.booked += a.most
 	}
 	a.over = true
 	want := map[bool]MessageState{true: Done, false: Failed}[a.err == nil]
-	if a.takenBack || errors.Is(a.err, ErrStopped) {
+	if a.takenBack || errors.Is(a.err, aidesk.ErrStopped) {
 		want = Stopped
 	}
 	if got := w.message(t, w.conversation(a.message), w.id(a.message)); got.State != want {
@@ -338,7 +339,7 @@ func TestSendingFollowsTheSpecification(t *testing.T) {
 			stamp: make([]kernel.Stamp, 4), state: make([]string, 4), next: make(chan *asking, 1), begun: make(chan struct{})}
 		w.set(t, func(s *settings.Settings) { s.AISpendCapUSD = 0.06 })
 		over := t.Context().Done()
-		w.service.answer = func(context.Context, Request, func(string)) (Reply, error) {
+		w.service.answer = func(context.Context, aidesk.Talk, func(string)) (aidesk.Answer, error) {
 			a := <-w.next
 			w.begun <- struct{}{}
 			select {

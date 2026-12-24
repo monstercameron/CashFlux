@@ -27,6 +27,8 @@ func TestTheNamesOfTwoLinesStandClear(t *testing.T) {
 	}{
 		"a purchase in steps":       {[]int64{9000, 9000, 6000, 6000, 5500, 5500, 8000, 8000, 7600, 7600}, []int64{9000, 9000, 9000, 9000, 8500, 8500, 11000, 11000, 10600, 10600}, usd(9000)},
 		"two ways that part slowly": {[]int64{100, 180, 290, 430, 610, 840, 1130, 1500, 1970, 2560}, []int64{100, 160, 230, 310, 400, 500, 610, 730, 860, 1000}, nil},
+		"three days that climb":     {[]int64{23, 652, 652}, []int64{600, 600, 600}, nil},
+		"three days that fall":      {[]int64{652, 23, 23}, []int64{600, 600, 600}, nil},
 		"two ways that fall":        {[]int64{2560, 1970, 1500, 1130, 840, 610, 430, 290, 180, 100}, []int64{2560, 2300, 2050, 1800, 1550, 1300, 1050, 800, 550, 300}, nil},
 	} {
 		l := &linePicture{LineOpts: LineOpts{Line: rx.Const(owedOver(c.line...)), Other: rx.Const(owedOver(c.other...)), Start: c.start}, words: context.Background()}

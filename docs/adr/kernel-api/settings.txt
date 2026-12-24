@@ -102,6 +102,7 @@ const ProblemNeedsPassphrase
 const ProblemNewer
 const ProblemNoKey
 const ProblemNoLock
+const ProblemNoRelay
 const ProblemNoRoom
 const ProblemNoServer
 const ProblemNotHere
@@ -109,6 +110,7 @@ const ProblemNotServer
 const ProblemOff
 const ProblemOpen
 const ProblemOtherName
+const ProblemOwnAddress
 const ProblemPage
 const ProblemPasscode
 const ProblemPassphrase
@@ -218,6 +220,20 @@ RememberKey(ctx context.Context, on bool) error
 RemoveKey(ctx context.Context) error
 // SetModel takes one of Service.Models or the name of another, for an own service.
 SetModel(ctx context.Context, model string) error
+// SetRelay lets the app's own server pass on what goes to OpenAI, instead of asking straight from this
+// device. The server keeps nothing, and the key stays the person's own. While AI is on the key is tested
+// on the new way first. It is refused at "relay" with ProblemOwnAddress for an own service, which no
+// server passes on, and with ProblemNoRelay when there is no server that does it.
+SetRelay(ctx context.Context, on bool) error
+// SetJev lets Jev suggest categories, through the app's own server because TypeSafe takes no request
+// from a web page. Turning it on tests the key first. It is refused at "jev" with ProblemNoKey,
+// ProblemKeyRefused or ProblemNoRelay, and with ProblemUnreachable.
+SetJev(ctx context.Context, on bool) error
+// SetJevKey takes the key for Jev, for this window only. It is never saved on the device. While Jev is off it is sent nowhere. While it is on
+// the key is tested first, and the one before it stays when that fails, as with SetKey.
+SetJevKey(ctx context.Context, key string) error
+// RemoveJevKey forgets the key and turns Jev off.
+RemoveJevKey(ctx context.Context) error
 // RemoveOldWebKey deletes the key for searching the web that an earlier version kept, everywhere on
 // this device, also in workspaces that are not open and in copies. Nothing uses it any more. It is
 // refused with ProblemDamaged, and nothing is changed, when a copy that may hold it cannot be read.
@@ -397,9 +413,11 @@ CanEditbool
 LookLook
 // Standard means that Look is the zero Look with a Scale of 100.
 Standardbool
-// Accent is CashFlux's own, which stands where Look.Accent is empty.
+// Themes are the ready-made sets of colours to choose from, CashFlux's own first.
+Themes[]Theme
+// Accent is that of the theme, which stands where Look.Accent is empty.
 AccentAccentColours
-// Colours are those in use: Look.Own, or the ones of CashFlux.
+// Colours are those in use: Look.Own, or the ones of the theme.
 ColoursOwnColours
 // Accents are the colours to offer instead of Accent.
 Accents[]string
@@ -665,6 +683,12 @@ Added[]string
 NeedsOwnerbool
 }
 type IncomingKind string
+type Jev struct {
+Onbool
+// KeyEnd and Untested are as in Service.
+KeyEndstring
+Untestedbool
+}
 type KeyDraft struct {
 Address, Keystring
 // Remember keeps the key on this device after the app closes.
@@ -726,7 +750,9 @@ OtherSignInsint
 SignInsUnreadbool
 }
 type Look struct {
-// Accent is the colour of buttons and links in both modes, or empty for CashFlux's own. The green that
+// Theme is the ID of the ready-made colours everything stands on, empty for CashFlux's own.
+Themestring
+// Accent is the colour of buttons and links in both modes, or empty for that of the theme. The green that
 // an earlier version saved without anybody choosing it counts as empty.
 Accentstring
 // Scale is the size of text in percent, 90 to 200.
@@ -737,7 +763,7 @@ CornersCorners
 TypefaceTypeface
 // Still switches movement off. The system's own wish for less movement always counts.
 Stillbool
-// Own are the household's own colours, or nil for those of CashFlux.
+// Own are the household's own colours, or nil for those of the theme.
 Own*OwnColours
 }
 type Member struct{ ID, Name string }
@@ -929,8 +955,13 @@ Forgetsbool
 // Address is that of an own service, or empty for OpenAI.
 Addressstring
 Modelstring
-// Models are those the service offers, as last asked. There are none while the key is Untested.
+// Models are those the service offers, as last asked. Until it was asked they are the ones that the
+// app knows of OpenAI, so that a model can be chosen first.
 Models[]string
+// Relay says that the app's own server passes on what goes to OpenAI. It never does for an own service.
+Relaybool
+// Jev is the second service, which only suggests categories.
+JevJev
 // OldWebKey says that a key for searching the web is left from an earlier version. It is in no
 // file, and stays until RemoveOldWebKey.
 OldWebKeybool
@@ -1034,6 +1065,12 @@ Householdstring
 HereAmounts
 }
 type SyncStep string
+type Theme struct {
+// ID is what Look.Theme holds, empty for the one of CashFlux.
+IDstring
+ColoursOwnColours
+AccentAccentColours
+}
 type Trouble string
 type Typeface string
 type Update struct {

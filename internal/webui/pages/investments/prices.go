@@ -116,14 +116,14 @@ func (r *pricing) ending(ctx context.Context) h.Node {
 	return widgets.Stack(ctx, widgets.StackOpts{Row: true, Wrap: true, Gap: widgets.GapSM, JustifyContent: widgets.JustifyEnd, Items: []func(context.Context) h.Node{
 		func(context.Context) h.Node {
 			return h.If(func(t *rx.Track) bool { return len(left(t)) > 1 }, func(ctx context.Context) h.Node {
-				return kit.Button(ctx, kit.ButtonOpts{
+				return design.Button(ctx, kit.ButtonOpts{
 					Common: kit.Common{ID: "all-right", Disabled: r.do.IsBusy}, Label: kit.Msg("web.investments.prices.allRight"), Variant: kit.Outline,
 					OnClick: func() { r.confirm(ctx, r.do, left(rx.Untracked()), r.done.Focus) },
 				})
 			})
 		},
 		func(ctx context.Context) h.Node {
-			return kit.Button(ctx, kit.ButtonOpts{
+			return design.Button(ctx, kit.ButtonOpts{
 				Common: kit.Common{ID: "round-done", Attrs: []h.Item{h.Ref(&r.done)}}, Label: kit.Msg("web.investments.prices.done"), Variant: kit.Secondary, OnClick: r.page.close,
 			})
 		},
@@ -211,7 +211,7 @@ func (l *priceLine) draw(context.Context) h.Node {
 			},
 			func(ctx context.Context) h.Node {
 				quote := l.quote(rx.Untracked())
-				return kit.Button(ctx, kit.ButtonOpts{
+				return design.Button(ctx, kit.ButtonOpts{
 					Common: kit.Common{Size: kit.SizeSm, AriaLabel: kit.Msg("web.investments.prices.changeOf", nameOf(quote.Name, quote.Ticker))},
 					Label:  kit.Msg("web.investments.prices.change"), Variant: kit.Ghost, OnClick: func() { l.saved.Set(false); l.field.ref.Focus() },
 				})
@@ -252,7 +252,7 @@ func (l *priceLine) button(ctx context.Context) h.Node {
 	}
 	quote := l.quote(rx.Untracked())
 	name := nameOf(quote.Name, quote.Ticker)
-	return kit.Button(ctx, kit.ButtonOpts{
+	return design.Button(ctx, kit.ButtonOpts{
 		Common: kit.Common{ID: "save-" + l.id, AriaLabel: kit.Fn(func(t *rx.Track) string { return i18n.T(ctx, word(t)+"Of", name) })},
 		Type:   kit.TypeSubmit, Busy: l.do.IsBusy, Variant: kit.Secondary, Label: kit.Fn(func(t *rx.Track) string { return i18n.T(ctx, word(t)) }),
 	})

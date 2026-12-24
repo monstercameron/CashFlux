@@ -49,12 +49,18 @@ var (
 	}}
 )
 
+// barHeight is how high the header is. With large text it takes two lines on a phone.
+const barHeight = "var(--bar-height, var(--fw-size-bar))"
+
+// BarHeight measures the header of the app, so that nothing scrolls to a place behind it.
+func BarHeight(ctx context.Context) h.Item { return heightOf(Use(ctx).bar) }
+
 // dockRules keep what has the focus clear of the header, the bottom bar and the dock, and messages above
 // the last two.
 func dockRules() []css.GlobalRule {
 	const (
 		pinned = `[data-dock][data-pinned="true"]`
-		header = "calc(var(--fw-size-bar) + var(--fw-space-sm))"
+		header = "calc(" + barHeight + " + var(--fw-space-sm))"
 		typing = `:is(textarea, input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="button"], [type="submit"])):focus`
 	)
 	return []css.GlobalRule{

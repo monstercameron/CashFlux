@@ -46,7 +46,7 @@ func (m *match) ticking(ctx context.Context) h.Node {
 		},
 		m.sums,
 		func(ctx context.Context) h.Node {
-			return h.Div(kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "restart", Disabled: m.do.IsBusy}, Label: kit.Msg("web.accounts.match.restart"), Variant: kit.Ghost, OnClick: m.restart}))
+			return h.Div(design.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "restart", Disabled: m.do.IsBusy}, Label: kit.Msg("web.accounts.match.restart"), Variant: kit.Ghost, OnClick: m.restart}))
 		},
 		func(ctx context.Context) h.Node {
 			return m.buttons(ctx, func(context.Context) h.Node {
@@ -55,7 +55,7 @@ func (m *match) ticking(ctx context.Context) h.Node {
 					if matches {
 						o.Label, o.Variant = kit.Msg("web.accounts.match.next"), kit.Primary
 					}
-					return kit.Button(ctx, o)
+					return design.Button(ctx, o)
 				})
 			})
 		},
@@ -69,7 +69,7 @@ func (m *match) allFits(t *rx.Track) bool {
 }
 
 func (m *match) tickAll(ctx context.Context) h.Node {
-	return h.Div(kit.Button(ctx, kit.ButtonOpts{
+	return h.Div(design.Button(ctx, kit.ButtonOpts{
 		Common: kit.Common{ID: "tick-all", Disabled: m.do.IsBusy}, Variant: kit.Secondary,
 		Label: kit.Fn(func(t *rx.Track) string {
 			return i18n.T(ctx, "web.accounts.match.all", i18n.Str("count", strconv.Itoa(len(m.now(t).Open))))
@@ -194,7 +194,7 @@ func (m *match) items(ctx context.Context, order []string) []widgets.ListItem {
 			name = i18n.T(ctx, "web.accounts.match.unnamed")
 		}
 		out = append(out, widgets.ListItem{
-			ID: id, Label: kit.Lit(name), Text: kit.Lit(design.Day(ctx, row.Day, m.page.today())),
+			ID: id, Label: kit.Lit(name), Text: kit.Lit(design.DayAlone(ctx, row.Day, m.page.today())),
 			Trailing: func(ctx context.Context) h.Node {
 				return design.Amount(ctx, design.AmountOpts{Value: row.Amount, Signed: true})
 			},

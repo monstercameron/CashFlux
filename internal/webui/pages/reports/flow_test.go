@@ -153,5 +153,5 @@ func TestFlowOnAPhone(t *testing.T) {
 			t.Errorf("%s is open", list)
 		}
 	}
-	lacks(t, s, "Largest", "Show 9 more")
+	lacks(t, s, "Largest", "9 more")
 }

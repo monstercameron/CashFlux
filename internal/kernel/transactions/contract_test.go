@@ -5,6 +5,7 @@ package transactions_test
 import (
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -38,7 +39,7 @@ func queries(t *testing.T) []asked {
 			return out, can, err
 		}},
 		{"Calendar", false, func(api transactions.API, _ string) (any, bool, error) {
-			out, err := api.Calendar(ctx, transactions.View{Day: day(5)})
+			out, err := api.Calendar(ctx, transactions.View{Days: []time.Time{day(5)}})
 			return out, false, err
 		}},
 		{"Export", false, func(api transactions.API, _ string) (any, bool, error) {

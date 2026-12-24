@@ -10,6 +10,7 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWerks/css"
 	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
@@ -22,7 +23,7 @@ type Attention struct {
 	ID     string
 	Tone   Tone // Watch or Bad
 	Text   Sentence
-	Action widgets.Action
+	Action widgets.Action // without a Label there is no button
 }
 
 // Opening is what a page says first.
@@ -59,11 +60,11 @@ var (
 		return css.Style(css.Decls("display: flex; flex-wrap: wrap; gap: var(--fw-space-2xs) var(--fw-space-md)"))
 	}}
 	linkStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("display: inline-flex; align-items: center; margin: 0; padding: 0; border: none; border-radius: var(--fw-radius-sm); background: none; font: inherit; font-size: var(--fw-text-base); text-align: start; color: var(--fw-fg-soft); text-decoration: underline; text-decoration-color: var(--fw-border-strong); text-underline-offset: var(--fw-size-underline-offset); cursor: pointer"),
+		return css.Style(css.Decls("display: inline-flex; align-items: center; min-block-size: var(--fw-space-lg); margin: 0; padding: 0; border: none; border-radius: var(--fw-radius-sm); background: none; font: inherit; font-size: var(--fw-text-base); text-align: start; color: var(--fw-fg-soft); text-decoration: underline; text-decoration-color: var(--fw-border-strong); text-underline-offset: var(--fw-size-underline-offset); cursor: pointer"),
 			css.Media("(hover: hover)", css.Hover(css.Decls("color: var(--fw-blue); text-decoration-color: currentColor"))), ds.FocusRing, ds.Touch())
 	}}
 	attentionStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("overflow: hidden; margin: 0; padding: 0; list-style: none; background: var(--fw-surface); border: var(--fw-line-subtle); border-radius: var(--fw-radius-md)"))
+		return css.Style(css.Decls("container-type: inline-size; overflow: hidden; margin: 0; padding: 0; list-style: none; background: var(--fw-surface); border: var(--fw-line-subtle); border-radius: var(--fw-radius-md)"))
 	}}
 	// The button goes below the text only where the two do not fit on a line. The list cuts off the
 	// line above the first one.
@@ -113,10 +114,10 @@ func opening(ctx context.Context, get rx.Getter[*Opening]) h.Node {
 // answer is read out when it changes. The first one is not: the person has just come to the page
 // and is reading it.
 func answer(ctx context.Context, sentences rx.Getter[[]Sentence]) h.Node {
-	live := rx.New("off")
+	live, language := rx.New("off"), i18n.Locale(ctx)
 	rx.AfterCommit(ctx, func() { live.Set("polite") })
 	return h.Div(answerStyle.Sheet(), h.ID(kit.Common{}.ElementID(ctx, "answer")), h.TabIndex(-1), h.Data("answer", ""), h.Aria("atomic", "true"), h.BindAttr("aria-live", live.Get),
-		h.Key(func(t *rx.Track) string { return fmt.Sprint(sentences(t)) }, func(ctx context.Context, _ string) h.Node {
+		h.Key(func(t *rx.Track) string { return language(t) + fmt.Sprint(sentences(t)) }, func(ctx context.Context, _ string) h.Node {
 			said := sentences(rx.Untracked())
 			if len(said) == 0 {
 				return h.Fragment()
@@ -169,17 +170,41 @@ func textLink(ctx context.Context, action rx.Getter[widgets.Action]) h.Node {
 func attentions(entries rx.Getter[[]Attention]) h.Node {
 	return h.ForSlice(entries, func(a Attention) string { return a.ID }, func(a, b Attention) bool { return reflect.DeepEqual(a, b) },
 		func(_ context.Context, item rx.Read[Attention], _ rx.Read[int]) h.Node {
-			return h.Li(h.Key(func(t *rx.Track) string { a := item.Get(t); return string(a.Tone) + " " + actionShape(a.Action) }, func(ctx context.Context, _ string) h.Node {
+			return h.Li(h.Key(func(t *rx.Track) string {
+				a := item.Get(t)
+				return fmt.Sprint(a.Tone, a.Action.Label.Zero(), actionShape(a.Action))
+			}, func(ctx context.Context, _ string) h.Node {
 				return attention(ctx, item)
 			}))
 		})
 }
 
-// attention is one line: what is the matter, and at its end the button that settles it.
+// linked is the sentence with its links, and with its figures set like the words around them.
+func (s Sentence) linked(ctx context.Context) h.Item {
+	return s.nodes(ctx, func(p Part) h.Node {
+		if p.Href == "" {
+			return h.T(p.Text)
+		}
+		return p.node(ctx)
+	})
+}
+
+// attention is one line: what is the matter, and at its end the button that settles it, if there is one.
 func attention(ctx context.Context, item rx.Read[Attention]) h.Node {
-	first := item.Peek()
+	first, language := item.Peek(), i18n.Locale(ctx)
+	line := []h.Item{attentionLineStyle.Sheet(), h.ID(first.ID), h.Attr("data-tone", string(first.Tone)),
+		h.Span(attentionMarkStyle.Sheet(), h.Attr("data-tone", string(first.Tone)), IconWarning.Draw(ctx)),
+		h.Span(attentionTextStyle.Sheet(), h.Key(func(t *rx.Track) string { return language(t) + fmt.Sprint(item.Get(t).Text) }, func(ctx context.Context, _ string) h.Node {
+			return h.Span(item.Get(rx.Untracked()).Text.linked(ctx))
+		}))}
+	if first.Action.Label.Zero() {
+		return h.Div(line...)
+	}
 	action := first.Action
 	action.Variant = kit.Secondary
+	if action.ID == first.ID {
+		action.ID += "-do" // the line has the name itself
+	}
 	action.Label = kit.Fn(func(t *rx.Track) string { return item.Get(t).Action.Label.Getter(ctx)(t) })
 	action = opens(ctx, action)
 	action.OnClick = func() {
@@ -187,8 +212,5 @@ func attention(ctx context.Context, item rx.Read[Attention]) h.Node {
 			click()
 		}
 	}
-	return h.Div(attentionLineStyle.Sheet(), h.ID(first.ID), h.Attr("data-tone", string(first.Tone)),
-		h.Span(attentionMarkStyle.Sheet(), h.Attr("data-tone", string(first.Tone)), IconWarning.Draw(ctx)),
-		h.Span(attentionTextStyle.Sheet(), h.Text(func(t *rx.Track) string { return item.Get(t).Text.String(ctx) })),
-		smallButton(ctx, action))
+	return h.Div(append(line, smallButton(ctx, action))...)
 }

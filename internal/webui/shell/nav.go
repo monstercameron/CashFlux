@@ -4,48 +4,26 @@ package shell
 
 import (
 	"slices"
+	"sync"
 
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
+	"github.com/monstercameron/CashFlux/internal/kernel/menu"
 	"github.com/monstercameron/CashFlux/internal/kernel/pages"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-// destination is an entry of the navigation. Its label is the message "web.nav.<id>".
-type destination struct{ id, path string }
-
-// groups is the navigation, in the order people meet it: what happens daily, what is planned, what
-// it adds up to, and how the app is set up.
-var groups = []struct {
-	id    string
-	items []destination
-}{
-	{"daily", []destination{
-		{"dashboard", "/"}, {"transactions", "/transactions"}, {"accounts", "/accounts"},
-		{"recurring", "/recurring"}, {"todo", "/todo"}, {"household", "/household"},
-	}},
-	{"plan", []destination{
-		{"budgets", "/budgets"}, {"goals", "/goals"}, {"allocate", "/allocate"}, {"debt", "/debt"},
-		{"planning", "/planning"}, {"events", "/events"},
-	}},
-	{"understand", []destination{
-		{"reports", "/reports"}, {"networth", "/networth"}, {"investments", "/investments"},
-		{"health", "/health"}, {"plan", "/plan"}, {"assistant", "/assistant"},
-	}},
-	{"setup", []destination{
-		{"categories", "/categories"}, {"rules", "/rules"}, {"documents", "/documents"},
-		{"artifacts", "/artifacts"}, {"studio", "/studio"}, {"activity", "/activity"},
-		{"settings", "/settings"}, {"help", "/help"}, {"about", "/about"},
-	}},
-}
+// groups is the navigation. The label of a page is the message "web.nav.<id>".
+var groups = menu.Standard()
 
 // parents says for the pages without an entry of their own which entry they belong to.
 var parents = map[string]string{"/duplicates": "transactions", "/plans": "settings", "/admin": "settings", "/setup": "settings"}
 
 // Copy is the wording of the shell.
-var Copy = i18n.Catalog{Messages: map[string]string{
+var Copy = withFind(withMenu(i18n.Catalog{Messages: map[string]string{
 	"web.brand":            "CashFlux",
 	"web.nav":              "Pages",
 	"web.nav.open":         "All pages",
@@ -90,6 +68,12 @@ var Copy = i18n.Catalog{Messages: map[string]string{
 	"web.nav.admin":         "Server admin",
 	"web.nav.custom":        "Your page",
 	"web.nav.own":           "Your pages",
+	"web.bell.latest":       "The newest notifications",
+	"web.bell.all":          "All notifications",
+	"web.bell.urgent":       "Urgent",
+	"web.bell.noticed":      "Noticed {day}",
+	"web.bell.empty":        "Nothing new",
+	"web.bell.empty.text":   "You read here when a bill is due, a budget runs out or a charge looks unusual.",
 	"web.person.title":      "Who is using CashFlux?",
 	"web.person.now":        "{name} is using CashFlux",
 	"web.person.current":    "Using it now",
@@ -117,31 +101,52 @@ var Copy = i18n.Catalog{Messages: map[string]string{
 	"web.person.lock.unsaved.text": "What you typed on this page is not saved yet, and it will be gone when CashFlux locks.",
 	"web.person.lock.stay":         "Stay open",
 	"web.person.lock.anyway":       "Lock without saving",
-}}
+}, Plurals: map[string]i18n.PluralForms{
+	"web.bell.new": {One: "Notifications, {count} new", Other: "Notifications, {count} new"},
+}}))
+
+var (
+	ownSign       = design.Sign("/p")
+	baseNavGroups = sync.OnceValue(func() []design.MenuGroup {
+		out := make([]design.MenuGroup, len(groups))
+		for i, group := range groups {
+			label := "web.nav." + group.ID
+			if group.ID == "plan" {
+				label += ".group" // "plan" is also the id of the Fix my finances page
+			}
+			out[i].ID, out[i].Label = group.ID, kit.Msg(label)
+			out[i].Items = make([]design.MenuItem, len(group.Entries))
+			for j, d := range group.Entries {
+				out[i].Items[j] = design.MenuItem{NavItem: widgets.NavItem{ID: d.ID, Label: kit.Msg("web.nav." + d.ID), Href: d.Address, Leading: design.Sign(d.Address)}}
+			}
+		}
+		return out
+	})
+)
 
 // withOwn puts the pages people made themselves before the ones that set up the app. Without any
 // there is no such group.
-func withOwn(groups []widgets.NavGroup, list pages.List, onPick func()) []widgets.NavGroup {
-	own := widgets.NavGroup{ID: "own", Label: kit.Msg("web.nav.own")}
+func withOwn(groups []design.MenuGroup, list pages.List, onPick func()) []design.MenuGroup {
+	own := design.MenuGroup{ID: "own", Label: kit.Msg("web.nav.own")}
 	for _, page := range list.Pages {
 		if !page.Hidden {
-			own.Items = append(own.Items, widgets.NavItem{ID: "own-" + page.ID, Label: kit.Lit(page.Name), Href: "/p/" + page.Slug, OnClick: onPick})
+			own.Items = append(own.Items, design.MenuItem{NavItem: widgets.NavItem{ID: "own-" + page.ID, Label: kit.Lit(page.Name), Href: "/p/" + page.Slug, Leading: ownSign, OnClick: onPick}})
 		}
 	}
 	return slices.Insert(groups, len(groups)-1, own)
 }
 
-func navGroups(onPick func()) []widgets.NavGroup {
-	out := make([]widgets.NavGroup, len(groups))
-	for i, group := range groups {
-		label := "web.nav." + group.id
-		if group.id == "plan" {
-			label += ".group" // "plan" is also the id of the Fix my finances page
+func navGroups(onPick func()) []design.MenuGroup {
+	base := baseNavGroups()
+	out := make([]design.MenuGroup, len(base))
+	for i, group := range base {
+		items := slices.Clone(group.Items)
+		if onPick != nil {
+			for j := range items {
+				items[j].OnClick = onPick
+			}
 		}
-		out[i].ID, out[i].Label = group.id, kit.Msg(label)
-		for _, d := range group.items {
-			out[i].Items = append(out[i].Items, widgets.NavItem{ID: d.id, Label: kit.Msg("web.nav." + d.id), Href: d.path, OnClick: onPick})
-		}
+		out[i] = design.MenuGroup{ID: group.ID, Label: group.Label, Items: items}
 	}
 	return out
 }

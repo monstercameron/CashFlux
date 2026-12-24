@@ -102,7 +102,7 @@ func TestEveryENC0InventoriedKeyHasCatalogueClassification(t *testing.T) {
 	sync-status sync-queue sync-meta:<workspace> sync-conflict:<workspace> dataset-owner auth:access-token
 	auth:refresh-token auth:expires-in-seconds auth:refresh-mode auth:csrf auth:user-id workspaces ws-data:<id>
 	webauthn-credid webauthn-salt webauthn-vault member-pins checkpoints checkpoint-data:<id>
-	quarantine:<unix>[:reason] tx-filter txn-cols layout layout-mode nav-order nav-favorites nav-favorites-set
+	quarantine:<unix>[:reason] tx-filter txn-cols layout layout-mode nav-order nav-favorites nav-favorites-set nav-menu:<id>
 	widget-config hidden-widgets hidden-modules period-res period-window active-identity active-member
 	active-scope accounts-class allocate:config debt:config networth:config networth-view planning:config
 	reports:config report-range report-scope saved-reports report-snapshots retirement-plan tax-plan

@@ -147,10 +147,10 @@ func (q *question) dialog(ctx context.Context) h.Node {
 		Common: kit.Common{ID: "conflict"}, Open: q.open, Dismissible: true,
 		Title: kit.Msg("web.conflict.title"), Text: kit.Msg("web.conflict.text"),
 		Body: func(ctx context.Context) h.Node { return conflictTable(ctx, q.differs) },
-		Actions: []widgets.Action{
+		Actions: WithSigns(ctx, []widgets.Action{
 			{ID: "theirs", Label: kit.Msg("web.conflict.useTheirs"), Variant: kit.Outline, OnClick: func() { q.decide(useTheirs) }},
 			{ID: "mine", Label: kit.Msg("web.conflict.useMine"), OnClick: func() { q.decide(useMine) }},
-		},
+		}),
 		OnOpenChange: func(open bool) {
 			if !open {
 				q.decide(undecided)

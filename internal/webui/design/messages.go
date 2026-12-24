@@ -4,6 +4,7 @@ package design
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"strconv"
 	"sync"
@@ -31,6 +32,9 @@ type Toaster struct {
 
 	mu     sync.Mutex
 	clocks map[string]*messageClock
+	// up is the id in the document of each message that has a name, while it is up.
+	up    map[string]string
+	shown int
 	// focused and pointed say why the time stands still.
 	focused, pointed bool
 	// left is where the focus was before it went to a message.
@@ -44,8 +48,8 @@ type messageClock struct {
 }
 
 func newToaster(ctx context.Context) *Toaster {
-	m := &Toaster{app: ctx, region: &h.ElRef{}, height: rx.New(0.0), clocks: map[string]*messageClock{}}
-	m.Toaster = widgets.NewToaster(ctx, widgets.ToasterOpts{Common: kit.Common{Attrs: []h.Item{
+	m := &Toaster{app: ctx, region: &h.ElRef{}, height: rx.New(0.0), clocks: map[string]*messageClock{}, up: map[string]string{}}
+	m.Toaster = widgets.NewToaster(ctx, widgets.ToasterOpts{OnDismiss: m.gone, Common: kit.Common{Attrs: []h.Item{
 		h.OnMount(m.measure), h.Ref(m.region),
 		h.OnDocument("keydown", m.tab, h.Capture()),
 		h.OnFocusIn(func(h.Event) { m.hold(&m.focused, true) }), h.OnFocusOut(func(h.Event) { m.hold(&m.focused, false) }),
@@ -54,9 +58,21 @@ func newToaster(ctx context.Context) *Toaster {
 	return m
 }
 
-// Show raises a message and returns its ID. It keeps the time itself, because the widget cannot stop it:
+// Show raises a message and returns its id in the document. A message takes the place of the one with the
+// same ID that is up. Show keeps the time itself, because the widget cannot stop it:
 // monstercameron/GoWebFrameWidgets#288.
 func (m *Toaster) Show(toast widgets.Toast) string {
+	if toast.ID != "" {
+		toast.ID = m.place(toast.ID)
+		if act := toast.OnAction; !toast.KeepOnAction {
+			toast.OnAction = func() {
+				m.gone(toast.ID) // the widget takes it away after this
+				if act != nil {
+					act()
+				}
+			}
+		}
+	}
 	stays := toast.Duration
 	if stays == 0 {
 		stays = ds.Duration("--fw-delay-toast")
@@ -64,7 +80,7 @@ func (m *Toaster) Show(toast widgets.Toast) string {
 	toast.Duration = -1
 	id := m.Toaster.Show(toast)
 	// A message that was taken away with the focus on it says nothing about that.
-	focused := m.region.Find(":focus").IsConnected()
+	focused := holdsFocus(m.region)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.focused = focused
@@ -77,6 +93,36 @@ func (m *Toaster) Show(toast widgets.Toast) string {
 		m.start(id)
 	}
 	return id
+}
+
+// Dismiss takes a message away by the id that Show returned.
+func (m *Toaster) Dismiss(id string) {
+	m.gone(id)
+	m.Toaster.Dismiss(id)
+}
+
+// place is the id in the document for a message with this name: that of the one it replaces, or a new one.
+// One that is leaving still has its id until it is out of sight, and the widget would draw the next one
+// with that id beside it: monstercameron/GoWebFrameWidgets#297.
+func (m *Toaster) place(name string) string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.up[name] == "" {
+		m.shown++
+		m.up[name] = name + "-" + strconv.Itoa(m.shown)
+	}
+	return m.up[name]
+}
+
+// gone forgets a message that leaves.
+func (m *Toaster) gone(id string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	maps.DeleteFunc(m.up, func(_, up string) bool { return up == id })
+	if clock := m.clocks[id]; clock != nil {
+		clock.halt()
+		delete(m.clocks, id)
+	}
 }
 
 // start lets the time of a message run, from its beginning. The lock is held.
@@ -124,10 +170,10 @@ func (m *Toaster) measure(ctx context.Context, el *h.ElRef) {
 	size := observers.ElementSize(ctx, el)
 	rx.WatchSync(ctx, func(t *rx.Track) {
 		m.height.Set(size(t).Height)
-		if !el.Find(":focus").IsConnected() {
+		if !holdsFocus(el) {
 			m.hold(&m.focused, false)
 		}
-		if m.left != nil && !el.Closest("body").Find(":focus").IsConnected() {
+		if m.left != nil && !holdsFocus(el.Closest("body")) {
 			m.left.Focus()
 			m.left = nil
 		}
@@ -153,8 +199,8 @@ func (m *Toaster) tab(e h.Event) {
 		step = -1
 	}
 	all := slices.Concat(theirs, said)
-	at := slices.IndexFunc(all, func(el *h.ElRef) bool { return el.Closest(":focus").IsConnected() })
-	if open.Closest(":focus").IsConnected() { // the surface itself, as after it opened without a field
+	at := slices.IndexFunc(all, hasFocus)
+	if hasFocus(open) { // the surface itself, as after it opened without a field
 		switch {
 		case step < 0:
 			at = 0
@@ -205,13 +251,13 @@ func stops(in *h.ElRef) []*h.ElRef {
 func Messages(ctx context.Context) h.Node {
 	r := Use(ctx)
 	return h.Fragment(
-		h.Style(h.Text(func(t *rx.Track) string { return messageRoom(r.Toasts.height.Get(t), r.dock.Get(t)) })),
+		h.Style(h.Text(func(t *rx.Track) string { return messageRoom(r.Toasts.height.Get(t), r.dock.Get(t), r.bar.Get(t)) })),
 		r.Toasts.Node(ctx))
 }
 
-// messageRoom tells the document how high the messages and the inside of the dock are. The messages lie in
+// messageRoom tells the document how high the messages, the inside of the dock and the header are. The messages lie in
 // another branch of the document than what makes room for them, so only its root can hold these numbers.
-func messageRoom(message, dock float64) string {
+func messageRoom(message, dock, bar float64) string {
 	var rules []css.GlobalRule
 	say := func(name string, height float64, around string) {
 		if height > 0 {
@@ -221,6 +267,7 @@ func messageRoom(message, dock float64) string {
 	}
 	say("--message-room", message, "max(var(--fw-space-md), env(safe-area-inset-bottom)) + var(--fw-space-sm)")
 	say("--dock-room", dock, "2 * var(--fw-space-sm) + var(--fw-space-xs)")
+	say("--bar-height", bar, "var(--fw-border-width)")
 	return css.RenderGlobalCSS(rules)
 }
 

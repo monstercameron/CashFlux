@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-// Package shell is the frame around every page: navigation, notifications, messages and the
-// colour mode. It belongs to the coordinator.
+// Package shell is the frame around every page: navigation, notifications and messages. It belongs to the coordinator.
 package shell
 
 import (
@@ -20,7 +19,10 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
 	"github.com/monstercameron/CashFlux/internal/kernel/household"
+	"github.com/monstercameron/CashFlux/internal/kernel/menu"
+	"github.com/monstercameron/CashFlux/internal/kernel/notifications"
 	"github.com/monstercameron/CashFlux/internal/kernel/pages"
+	"github.com/monstercameron/CashFlux/internal/kernel/search"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
@@ -28,6 +30,10 @@ import (
 var (
 	rootStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("min-height: 100dvh; background: var(--fw-bg); color: var(--fw-fg); font-family: var(--fw-font-body); line-height: var(--fw-leading-normal)"))
+	}}
+	// On the smallest phones the mark, the name and three buttons stand on one line.
+	barStyle = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Media(ds.BelowMD, css.Decls("--fw-space-nav: var(--fw-space-xs)")))
 	}}
 	barEndStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: flex; align-items: center; gap: var(--fw-space-xs)"))
@@ -55,69 +61,122 @@ type Areas struct {
 	Household household.API // who is using the app
 	Pages     pages.API     // the pages people made themselves
 	Settings  settings.API  // the look of the app and which pages the menu has, or nil
-	Gate      settings.Gate // locks CashFlux now, or nil when there is no lock
+	Menu      menu.API      // how the member arranged the menu, or nil
+	// Notifications are what the bell lists. Without them it only leads to the page.
+	Notifications notifications.API
+	// Search are the names of the records. Without it the search has only pages and actions.
+	Search search.API
+	Gate   settings.Gate // locks CashFlux now, or nil when there is no lock
 }
 
 // Frame returns the layout that draws the shell around a page. It needs a design.Runtime in ctx.
 func Frame(areas Areas) router.LayoutFunc {
 	return func(ctx context.Context, rc *router.Context, outlet h.Node) h.Node {
 		i18n.SyncDocumentLang(ctx)
+		speak(ctx, areas.Settings)
 		who, own, look := newPerson(ctx, areas.Household, areas.Settings, areas.Gate), design.Read(ctx, areas.Pages.List), readLook(ctx, areas.Settings)
-		side := rx.New(false)
-		mode := widgets.NewModeToggle(ctx, widgets.ModeToggleOpts{Common: kit.Common{ID: "colour-mode", Size: kit.SizeSm}, StorageKey: "cashflux.mode"})
+		news, side := newBell(ctx, areas.Notifications), rx.New(false)
+		find := newFinder(ctx, areas.Search, own, look)
+		mine := newArranged(ctx, areas.Menu, look)
+		closeOnMove(ctx, rc, side, who, news, find)
+		// Settings changes it, under the look of the app.
+		mode := widgets.NewModeToggle(ctx, widgets.ModeToggleOpts{StorageKey: "cashflux.mode"})
 		wide := observers.MatchMedia(ctx, "(min-width: "+ds.Value("--fw-bp-split")+")")
-		rail := func(ctx context.Context) h.Node { return railOf(ctx, mode, own, look, func() { side.Set(false) }) }
-		return h.Fragment(lookNode(look), h.Div(rootStyle.Sheet(), h.BindHTMLAttr("data-theme", mode.Mode()),
+		menu := func(column bool) func(context.Context) h.Node {
+			return func(ctx context.Context) h.Node {
+				return menuOf(ctx, mine, own, look, column, func() { side.Set(false) })
+			}
+		}
+		return h.Fragment(lookNode(look), h.Div(rootStyle.Sheet(), h.BindHTMLAttr("data-theme", mode.Mode()), design.OnTheWay(ctx),
+			h.BindAttr("data-area", func(t *rx.Track) string { return string(design.AreaOf(rc.Location(t).Path)) }),
+			// Without room for the menu beside the page, the key opens the drawer it is in.
+			h.Shortcut(design.KeyPages, func(h.Event) { side.Set(!wide(rx.Untracked())) }, h.SkipEditable()),
 			h.Shortcut(design.KeyHelp, func(h.Event) { rc.Navigate("/help?view=keys") }, h.SkipEditable()),
+			// These two work while somebody types, too. A Mac has Command where the others have Ctrl.
+			h.Shortcut(design.KeyFind, func(h.Event) { find.toggle() }), h.Shortcut("Meta+K", func(h.Event) { find.toggle() }),
 			widgets.AppShell(ctx, widgets.AppShellOpts{
-				Fit:    widgets.FitWide,
-				Header: func(ctx context.Context) h.Node { return bar(ctx, who, side, wide) },
-				Side:   func(ctx context.Context) h.Node { return h.If(wide, rail) },
+				Fit: widgets.FitWide, MainPadding: new(widgets.PaddingLg),
+				Header: func(ctx context.Context) h.Node { return bar(ctx, who, news, find, side, wide) },
+				Side:   func(ctx context.Context) h.Node { return h.If(wide, menu(true)) },
 				Main: func(ctx context.Context) h.Node {
 					return h.Fragment(hiddenNote(ctx, look, areas.Settings), outlet)
 				},
 				BottomBar: func(ctx context.Context) h.Node { return bottomBar(ctx, look, side) },
 			}),
 			widgets.Drawer(ctx, widgets.DrawerOpts{Edge: widgets.EdgeStart, SurfaceOpts: widgets.SurfaceOpts{
-				Common: kit.Common{ID: "pages"}, Open: side, Title: kit.Msg("web.nav"), Dismissible: true, Body: rail,
+				Common: kit.Common{ID: "pages"}, Open: side, Title: kit.Msg("web.nav"), Dismissible: true, Body: menu(false),
 			}}),
 			who.drawer(ctx),
+			mine.drawer(ctx),
+			find.window(ctx),
 			design.Messages(ctx),
 		))
 	}
 }
 
-// railOf is the list of pages, with the colour mode at its end.
-func railOf(ctx context.Context, mode *widgets.ModeToggle, own *design.Data[pages.List], look *design.Data[chosen], onPick func()) h.Node {
-	rc := router.From(ctx)
-	return widgets.NavRail(ctx, widgets.NavRailOpts{
-		Common: kit.Common{Attrs: []h.Item{h.BindAttr("data-within", func(t *rx.Track) string { return parents[rc.Location(t).Path] }), design.SlidingMark(ctx, func(t *rx.Track) string { return rc.Location(t).Path })}},
-		Label:  kit.Msg("web.nav"), GroupsFn: func(t *rx.Track) []widgets.NavGroup {
-			list, _ := own.Get(t)
-			c, _ := look.Get(t)
-			return withOwn(c.shown(navGroups(onPick)), list, onPick)
-		}, Footer: mode.Node,
+// closeOnMove closes the shell's overlays whenever the address changes, as a full remount used to do.
+func closeOnMove(ctx context.Context, rc *router.Context, side *rx.Signal[bool], who *person, news *bell, find *finder) {
+	if rc == nil {
+		return
+	}
+	seen := false
+	var last router.Location
+	rx.WatchSync(ctx, func(t *rx.Track) {
+		now := rc.Location(t)
+		if !seen {
+			seen, last = true, now
+			return
+		}
+		if now.Path == last.Path && now.RawQuery == last.RawQuery && now.Hash == last.Hash {
+			return
+		}
+		last = now
+		side.Set(false)
+		who.close()
+		news.open.Set(false)
+		find.open.Set(false)
 	})
 }
 
-func bar(ctx context.Context, who *person, side *rx.Signal[bool], wide rx.Getter[bool]) h.Node {
+// menuOf is the list of pages, beside the page or in the drawer. A group without pages is left out.
+func menuOf(ctx context.Context, mine *arranged, own *design.Data[pages.List], look *design.Data[chosen], column bool, onPick func()) h.Node {
+	here := design.Whereto(ctx)
+	o := design.PageMenuOpts{
+		Label: kit.Msg("web.nav"), Column: column, Belongs: func(t *rx.Track) string { return parents[here(t)] },
+		Groups: func(t *rx.Track) []design.MenuGroup {
+			if groups := mine.groups(t, onPick); groups != nil {
+				return groups
+			}
+			list, _ := own.Get(t)
+			c, _ := look.Get(t)
+			return slices.DeleteFunc(withOwn(c.shown(navGroups(onPick)), list, onPick), func(g design.MenuGroup) bool { return len(g.Items) == 0 })
+		},
+	}
+	if mine != nil {
+		o.More, o.Arrange = mine.commands, func() {
+			onPick()
+			mine.show(listing)
+		}
+	}
+	return design.PageMenu(ctx, o)
+}
+
+func bar(ctx context.Context, who *person, news *bell, find *finder, side *rx.Signal[bool], wide rx.Getter[bool]) h.Node {
 	phone := observers.MatchMedia(ctx, ds.BelowMD)
 	return widgets.NavBar(ctx, widgets.NavBarOpts{
-		Brand: kit.Msg("web.brand"), Sticky: true, Fit: widgets.FitWide,
+		Common: kit.Common{Attrs: []h.Item{design.BarHeight(ctx), barStyle.Sheet()}}, Brand: kit.Msg("web.brand"), Sticky: true, Fit: widgets.FitWide,
 		Trailing: func(ctx context.Context) h.Node {
 			return h.Div(barEndStyle.Sheet(),
 				// On phones the bottom bar has this button.
 				h.If(func(t *rx.Track) bool { return !wide(t) && !phone(t) }, func(ctx context.Context) h.Node {
-					return kit.Button(ctx, kit.ButtonOpts{
+					return design.Button(ctx, kit.ButtonOpts{
 						Common: kit.Common{ID: "all-pages"}, Label: kit.Msg("web.nav.open"), Variant: kit.Ghost,
 						Leading: design.IconMore.Draw, OnClick: func() { side.Set(true) },
 					})
 				}),
+				find.button(ctx, wide),
 				who.button(ctx),
-				kit.Button(ctx, kit.ButtonOpts{
-					Common: kit.Common{ID: "notifications", AriaLabel: kit.Msg("web.nav.notifications")}, IconOnly: true,
-					Variant: kit.Ghost, Leading: design.IconBell.Draw, Href: "/notifications",
-				}),
+				news.button(ctx),
 			)
 		},
 	})
@@ -133,16 +192,19 @@ func bottomBar(ctx context.Context, look *design.Data[chosen], side *rx.Signal[b
 		{ID: "budgets", Label: kit.Msg("web.nav.budgets"), Leading: design.IconBudgets.Draw, Href: "/budgets"},
 		{ID: "more", Label: kit.Msg("web.more"), Leading: design.IconMore.Draw, Open: side.Get, OnClick: func() { side.Set(!side.Peek()) }},
 	}
-	type without struct{ transactions, budgets bool }
+	type without struct{ transactions, budgets, home bool }
 	hidden := func(t *rx.Track) without {
 		c, _ := look.Get(t)
-		return without{c.hides("transactions"), c.hides("budgets")}
+		return without{c.hides("transactions"), c.hides("budgets"), rc.Path(t) == "/"}
 	}
-	return h.Key(hidden, func(ctx context.Context, _ without) h.Node {
+	return h.Key(hidden, func(ctx context.Context, state without) h.Node {
 		c, _ := look.Get(rx.Untracked())
+		items := slices.Clone(places)
+		// GoWebFrameWidgets#321: BottomBar trims "/" to "", which matches every page on Werks v1.22.0+.
+		items[0].Command = !state.home
 		return widgets.BottomBar(ctx, widgets.BottomBarOpts{
 			Common: kit.Common{Attrs: []h.Item{h.Data("fits", "")}}, Label: kit.Msg("web.nav"),
-			Items: slices.DeleteFunc(slices.Clone(places), func(item widgets.BottomBarItem) bool { return c.hides(item.ID) }),
+			Items: slices.DeleteFunc(items, func(item widgets.BottomBarItem) bool { return c.hides(item.ID) }),
 		})
 	})
 }
@@ -178,7 +240,7 @@ func Lost(ctx context.Context, _ *router.Context) h.Node {
 func Soon(title kit.Text) router.PageFunc {
 	return func(ctx context.Context, _ *router.Context) h.Node {
 		return design.Page(ctx, design.PageOpts{Title: title, Body: func(ctx context.Context) h.Node {
-			return widgets.EmptyState(ctx, widgets.EmptyOpts{Title: kit.Msg("web.soon.title"), Text: kit.Msg("web.soon.text"), HeadingLevel: 2})
+			return design.EmptyState(ctx, widgets.EmptyOpts{Title: kit.Msg("web.soon.title"), Text: kit.Msg("web.soon.text"), HeadingLevel: 2})
 		}})
 	}
 }

@@ -116,12 +116,12 @@ func (r *report) paper(ctx context.Context, now rx.Getter[opus]) h.Node {
 		}
 		panel := func(id string, title kit.Text, body func(context.Context) h.Node) func(context.Context) h.Node {
 			return func(ctx context.Context) h.Node {
-				return widgets.Panel(ctx, widgets.PanelOpts{Common: kit.Common{ID: id}, Title: title, HeadingLevel: 2, Body: body})
+				return design.Panel(ctx, widgets.PanelOpts{Common: kit.Common{ID: id}, Title: title, HeadingLevel: 2, Body: body})
 			}
 		}
 		list := func(id string, title kit.Text, by func(*rx.Track) reports.By, of func(*rx.Track) reports.List) func(context.Context) h.Node {
 			return func(ctx context.Context) h.Node {
-				return widgets.Panel(ctx, widgets.PanelOpts{
+				return design.Panel(ctx, widgets.PanelOpts{
 					Common: kit.Common{ID: id}, Title: title, HeadingLevel: 2, Subtitle: kit.Fn(func(t *rx.Track) string { return inAll(ctx, of(t).Total) }),
 					Body: func(ctx context.Context) h.Node {
 						return design.Rows(ctx, design.RowsOpts{Label: title, Plain: true, Rows: func(t *rx.Track) []design.Row { return lineRows(ctx, page(t), of(t), by(t)) }})

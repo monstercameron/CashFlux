@@ -29,6 +29,7 @@ const (
 const (
 	mergeID  = "merge"
 	unusedID = "unused"
+	iconsID  = "icons"
 )
 
 // The words that say more about a drawer: what a new category is part of, and which one takes over.
@@ -83,7 +84,7 @@ func (p panel) open() bool { return p != panel{} }
 
 // changes reports a drawer only somebody who may edit has a use for.
 func (p panel) changes() bool {
-	return p.verb != openVerb || p.id == design.OpenNew || p.id == mergeID || p.id == unusedID
+	return p.verb != openVerb || p.id == design.OpenNew || p.id == mergeID || p.id == unusedID || p.id == iconsID
 }
 
 func (p panel) words() url.Values {

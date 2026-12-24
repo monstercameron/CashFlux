@@ -28,7 +28,7 @@ func counts(ctx context.Context, page rx.Getter[networth.Page], close func()) h.
 			actions = []widgets.Action{{ID: "confirm", Label: kit.Msg("web.networth.counts.update"), Href: confirmBalances}}
 		}
 		return design.Record(ctx, design.RecordOpts{
-			Answer: func(t *rx.Track) []design.Sentence { return []design.Sentence{counted(page(t))} }, Actions: actions, Close: close,
+			Answer: func(t *rx.Track) []design.Sentence { return []design.Sentence{counted(page(t))} }, Actions: actions,
 			Sections: []design.Section{
 				accountSection("web.networth.counts.check", func(t *rx.Track) []design.Row { return oldRows(ctx, page(t)) }),
 				accountSection("web.networth.counts.left", func(t *rx.Track) []design.Row { return leftOutRows(ctx, page(t)) }),
@@ -108,7 +108,7 @@ func converted(ctx context.Context, page rx.Getter[networth.Page]) h.Node {
 		says(func(t *rx.Track) []design.Sentence {
 			return []design.Sentence{design.Say("web.networth.counts.converted", design.Word("currencies", strings.Join(page(t).Converted, ", ")))}
 		}),
-		h.Div(kit.Button(ctx, kit.ButtonOpts{
+		h.Div(design.Button(ctx, kit.ButtonOpts{
 			Common: kit.Common{ID: "rates", Size: kit.SizeSm}, Label: kit.Msg("web.networth.counts.rates"), Variant: kit.Outline, Href: currencyRates,
 		})),
 	)

@@ -59,7 +59,7 @@ func (p *page) documents(ctx context.Context, can buttons, now rx.Getter[account
 				return h.Fragment()
 			}
 			action := p.inPlace(panel{verb: attachVerb, id: can.id}, widgets.Action{ID: "attach", Label: kit.Msg("web.accounts.attach")})
-			return kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "attach-document"}, Label: action.Label, Href: action.Href, OnClick: action.OnClick, Variant: kit.Outline})
+			return design.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "attach-document"}, Label: action.Label, Href: action.Href, OnClick: action.OnClick, Variant: kit.Outline})
 		},
 	}})
 }
@@ -103,7 +103,7 @@ type paper struct {
 // attaching is the form for a new document. It leads back to the account.
 func (p *page) attaching(ctx context.Context, accountID string, canEdit bool) h.Node {
 	if !canEdit {
-		return widgets.EmptyState(ctx, widgets.EmptyOpts{Compact: true, HeadingLevel: 3, Title: kit.Msg("web.viewOnly")})
+		return design.EmptyState(ctx, widgets.EmptyOpts{Compact: true, HeadingLevel: 3, Title: kit.Msg("web.viewOnly")})
 	}
 	var file device.File
 	var fileID string

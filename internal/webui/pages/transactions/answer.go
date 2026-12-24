@@ -29,6 +29,9 @@ func (p *ledger) opening(ctx context.Context, s sheet) *design.Opening {
 		page := map[transactions.AboutKind]string{transactions.AboutAccount: "/accounts", transactions.AboutBudget: "/budgets", transactions.AboutEvent: "/events"}[s.About.Kind]
 		out.Links = []widgets.Action{{ID: "about", Label: kit.Msg("web.transactions.about." + string(s.About.Kind)), Href: page + "?open=" + url.QueryEscape(s.About.ID)}}
 	}
+	if id := s.look.view().ImportID; id != "" && s.CanEdit {
+		out.Links = append(out.Links, widgets.Action{ID: "take-back", Label: kit.Msg("web.transactions.takeBack"), Href: "/documents?takeback=" + url.QueryEscape(id)})
+	}
 	for _, concern := range s.Concerns {
 		out.Attention = append(out.Attention, p.attention(ctx, concern, s.CanEdit))
 	}
@@ -104,7 +107,7 @@ func span(ctx context.Context, a transactions.Answer, today time.Time) (string, 
 		if to.IsZero() {
 			to = today
 		}
-		from, until := ends(ctx, a.From, to, today)
+		from, until := ends(ctx, design.Day, a.From, to, today)
 		last := design.Word("to", until)
 		if a.From.Equal(to) {
 			return ".day", []design.Part{design.Word("day", capital(onDay(ctx, to, today)))}
@@ -117,14 +120,15 @@ func span(ctx context.Context, a transactions.Answer, today time.Time) (string, 
 	return ".all", nil
 }
 
-// ends are the first and the last day of a span. In two different years both say theirs: "Jan 12,
+// ends are the first and the last day of a span, as day writes them: design.Day or design.DayAlone. In two different years both say theirs: "Jan 12,
 // 2022 to Dec 4" would read as the December of 2022.
-func ends(ctx context.Context, from, to, today time.Time) (first, last string) {
+func ends(ctx context.Context, write func(ctx context.Context, day, today time.Time) string, from, to, today time.Time) (first, last string) {
 	apart := !from.IsZero() && !to.IsZero() && from.Year() != to.Year()
 	name := func(day time.Time) string {
-		text := design.Day(ctx, day, today)
-		if apart && text == day.Format("Jan 2") {
-			return day.Format("Jan 2, 2006")
+		text := write(ctx, day, today)
+		// The year goes to what ends with the short form, with or without an article before it.
+		if short := design.DateText(day, design.DayShort); apart && strings.HasSuffix(text, short) {
+			return strings.TrimSuffix(text, short) + design.DateText(day, design.DayFull)
 		}
 		return text
 	}
@@ -134,7 +138,7 @@ func ends(ctx context.Context, from, to, today time.Time) (first, last string) {
 // monthName leaves out the year while there is no doubt about it.
 func monthName(month, today time.Time) string {
 	if month.Year() == today.Year() {
-		return month.Format("January")
+		return design.DateText(month, design.MonthName)
 	}
 	return design.Month(month)
 }

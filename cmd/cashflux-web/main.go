@@ -199,15 +199,22 @@ func run() error {
 	here = device.New(state, devices)
 	service.Follow(here) // before anything else is made, so that nothing can ask while no answer says "off"
 	web.Copies = here
+	people := devices.Drawer
+	if !keepsHousehold {
+		var menuObserver kernel.Observer
+		people, menuObserver = openPreview(state)
+		if menuObserver != nil {
+			observers = append(observers, menuObserver)
+		}
+	}
 	hosted := apphost.Options{
-		Observers:  observers,
-		Files:      files,
-		Save:       save,
-		Settings:   here,
-		Device:     device.NewPeople(devices.Drawer),
-		Server:     adminServer(signIn),
-		Asker:      service,
-		FileReader: service,
+		Observers: observers,
+		Files:     files,
+		Save:      save,
+		Settings:  here,
+		Device:    device.NewPeople(people),
+		Server:    adminServer(signIn),
+		AI:        service,
 	}
 	if own != nil {
 		hosted.Keep = own.Keep
@@ -216,6 +223,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	connectServices(here)
 	if keeper != nil {
 		ctx := context.Background()
 		if _, err := keeper.Open(ctx, here); err != nil {

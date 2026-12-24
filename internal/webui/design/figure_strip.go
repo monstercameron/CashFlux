@@ -93,8 +93,8 @@ var (
 			css.AttrSel(`[data-chosen="true"]`, css.Decls("color: var(--fw-blue); font-weight: var(--fw-weight-semibold); box-shadow: inset 0 calc(-1 * var(--fw-border-width-strong)) 0 var(--fw-blue)")))
 	}}
 	stripWell = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("position: relative; height: clamp(6rem, 16cqi, 9rem); border-block-end: var(--fw-border-width) solid var(--fw-border-strong); overflow: clip"),
-			css.Container("(max-width: 39.99rem)", css.Decls("height: 3.5rem")),
+		return css.Style(css.Decls("position: relative; height: var(--strip-height, clamp(6rem, 16cqi, 9rem)); border-block-end: var(--fw-border-width) solid var(--fw-border-strong); overflow: clip"),
+			css.Container("(max-width: 39.99rem)", css.Decls("height: var(--strip-low, 3.5rem)")),
 			css.AttrSel(`[data-later="true"]`, css.Decls("border-block-end-style: dotted")))
 	}}
 	stripInk = ds.Lazy{Build: func() css.Sheet {
@@ -143,7 +143,7 @@ func (s *stripPicture) parts(t *rx.Track) []PicturePart {
 	days := s.days(t)
 	out := make([]PicturePart, len(days))
 	for i, d := range days {
-		out[i] = PicturePart{ID: dayID(d.Day), Name: d.Day.Format("Mon, Jan 2"), Value: FullAmount(d.Amount), Note: d.Note}
+		out[i] = PicturePart{ID: dayID(d.Day), Name: DateText(d.Day, DayWeekday), Value: FullAmount(d.Amount), Note: d.Note}
 		if d.Open != "" {
 			out[i].Value, out[i].Tone = d.Open, Watch
 		} else if d.Value != "" {
@@ -235,7 +235,7 @@ func (s *stripPicture) cell(ctx context.Context, on *stage, item rx.Read[StripDa
 // under is what stands below a day: its number, or in a stretch the name of a month that begins.
 func (s *stripPicture) under(day time.Time) string {
 	if s.From != nil && day.Day() == 1 {
-		return day.Format("Jan")
+		return DateText(day, MonthShort)
 	}
 	return day.Format("2")
 }

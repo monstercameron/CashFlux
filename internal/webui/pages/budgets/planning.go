@@ -65,7 +65,7 @@ func (p *plan) startOf() budgets.PlanStart {
 func (p *plan) planning(ctx context.Context, open record) h.Node {
 	first := open.proposal
 	if len(first.Rows) == 0 {
-		return widgets.EmptyState(ctx, widgets.EmptyOpts{Compact: true, HeadingLevel: 3, Title: kit.Msg("web.budgets.next.empty")})
+		return design.EmptyState(ctx, widgets.EmptyOpts{Compact: true, HeadingLevel: 3, Title: kit.Msg("web.budgets.next.empty")})
 	}
 	v := &planner{
 		plan: p, asked: open.asked, base: first.Total.Amount.Currency, do: design.NewCommand(ctx),
@@ -224,7 +224,7 @@ func detail(ctx context.Context, plan budgets.Proposal, row budgets.ProposalRow)
 // saveButton saves the plan on the screen, once it is the answer to what was typed last.
 func (v *planner) saveButton(ctx context.Context, now rx.Getter[proposed]) h.Node {
 	changes := func(plan budgets.Proposal) int { return len(plan.Plan.New) + len(plan.Plan.Changes) }
-	return h.Div(kit.Button(ctx, kit.ButtonOpts{
+	return h.Div(design.Button(ctx, kit.ButtonOpts{
 		Common: kit.Common{ID: "save-plan", Disabled: func(t *rx.Track) bool { return now(t).of != v.ask.Get(t) || changes(now(t).Proposal) == 0 }},
 		Label:  kit.Msg("web.budgets.next.save"), Busy: v.do.IsBusy,
 		OnClick: func() {

@@ -48,26 +48,34 @@ type ShowpieceOpts struct {
 	// Quiet is for a picture that is not the main one of its page: without a sheet of its own, in a
 	// tile or a drawer, and lower.
 	Quiet bool
+	// Slim is for a picture above a long list that people come for: lower, and with what stands below it on
+	// one line.
+	Slim bool
 	// Waits dims the picture while new figures are on their way.
 	Waits rx.Getter[bool]
 }
 
 var (
 	pieceStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("--piece-inset: var(--fw-space-md); container-type: inline-size; min-width: 0; background: var(--fw-surface-elev); border-radius: var(--fw-radius-lg); box-shadow: var(--fw-shadow-md); overflow: clip"),
-			css.Media(ds.AtMD, css.Decls("--piece-inset: var(--fw-space-lg)")))
+		return css.Style(css.Decls("--piece-inset: var(--fw-space-md); container-type: inline-size; min-width: 0; background: var(--fw-surface-elev); border-radius: var(--fw-radius-lg); box-shadow: var(--fw-shadow-md); overflow: clip"))
 	}}
 	quietStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("--piece-inset: 0px; --piece-end: 0.5rem; --piece-read: 1.375rem; --piece-height: clamp(9rem, 32cqi, 15rem); --piece-title: var(--fw-text-base); container-type: inline-size; min-width: 0"))
+		return css.Style(css.Decls("--piece-inset: 0px; --piece-end: 0.5rem; --piece-read: 1.375rem; --piece-height: clamp(9rem, 32cqi, 15rem); --piece-title: var(--fw-text-base); --piece-face: inherit; container-type: inline-size; min-width: 0"))
+	}}
+	slimStyle = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("--piece-gap: var(--fw-space-xs); --piece-read: 1.75rem; --strip-height: 4.5rem; --strip-low: 2.5rem"))
+	}}
+	slimFoot = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--fw-space-2xs) var(--fw-space-md)"))
 	}}
 	pieceBody = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--fw-space-md); padding: var(--fw-space-md) var(--piece-inset)"))
+		return css.Style(css.Decls("display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--piece-gap, var(--fw-space-md)); padding: var(--fw-space-md) var(--piece-inset)"))
 	}}
 	pieceHead = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: var(--fw-space-xs) var(--fw-space-lg)"))
 	}}
 	pieceTitle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("flex: 1 1 14rem; margin: 0; font-size: var(--piece-title, var(--fw-text-lg)); font-weight: var(--fw-weight-semibold); line-height: var(--fw-leading-tight); text-wrap: balance; color: var(--fw-fg)"))
+		return css.Style(css.Decls("flex: 1 1 14rem; margin: 0; font-family: var(--piece-face, var(--fw-font-display)); font-size: var(--piece-title, var(--fw-text-lg)); font-weight: var(--fw-weight-semibold); line-height: var(--fw-leading-tight); text-wrap: balance; color: var(--fw-fg)"))
 	}}
 	// The title lies over the longest one it can become, which nobody sees or hears.
 	pieceRoom    = ds.Lazy{Build: func() css.Sheet { return css.Style(css.Decls("display: grid")) }}
@@ -135,12 +143,18 @@ func Showpiece(ctx context.Context, o ShowpieceOpts) h.Node {
 		// What is read out can take another line while a slider moves, and must not move the slider.
 		items = append(items, o.Control(ctx), reads)
 	}
-	items = append(items, h.IfElse(o.empty, func(ctx context.Context) h.Node { return widgets.EmptyState(ctx, *o.Empty) }, func(ctx context.Context) h.Node {
+	items = append(items, h.IfElse(o.empty, func(ctx context.Context) h.Node { return EmptyState(ctx, *o.Empty) }, func(ctx context.Context) h.Node {
+		if o.Slim {
+			return h.Fragment(o.drawing(ctx, s), h.Div(slimFoot.Sheet(), h.Data("piece-foot", ""), o.under(ctx, s)))
+		}
 		return h.Fragment(o.drawing(ctx, s), o.under(ctx, s))
 	}))
-	sheet := pieceStyle.Sheet()
-	if o.Quiet {
-		sheet = quietStyle.Sheet()
+	sheet := h.Group(pieceStyle.Sheet())
+	switch {
+	case o.Quiet:
+		sheet = h.Group(quietStyle.Sheet())
+	case o.Slim:
+		sheet = h.Group(pieceStyle.Sheet(), slimStyle.Sheet())
 	}
 	return h.Section(sheet, h.Aria("labelledby", id), h.Data("showpiece", o.ID), h.Div(items...))
 }

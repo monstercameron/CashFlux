@@ -22,7 +22,7 @@ import (
 // panel compares the plan with the income. Only people who give every bit of income a job look at
 // it daily, so for the others it starts closed.
 func (p *plan) panel(ctx context.Context, page rx.Getter[budgets.Page]) h.Node {
-	return widgets.Panel(ctx, widgets.PanelOpts{
+	return design.Panel(ctx, widgets.PanelOpts{
 		Common: kit.Common{ID: "plan"}, HeadingLevel: 2, Collapsible: true, Open: rx.New(page(rx.Untracked()).Method == budgets.ZeroBased),
 		Title: kit.Fn(func(t *rx.Track) string { return planTitle(ctx, page(t)) }),
 		Body: func(ctx context.Context) h.Node {
@@ -98,7 +98,7 @@ func (p *plan) planActions(ctx context.Context, page rx.Getter[budgets.Page]) h.
 	}
 	button := func(id, key, href string, click func()) func(context.Context) h.Node {
 		return func(ctx context.Context) h.Node {
-			return kit.Button(ctx, kit.ButtonOpts{
+			return design.Button(ctx, kit.ButtonOpts{
 				Common: kit.Common{ID: id, Size: kit.SizeSm}, Label: kit.Msg(key), Variant: kit.Outline, Href: href, OnClick: click,
 			})
 		}

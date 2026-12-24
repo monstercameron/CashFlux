@@ -20,7 +20,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-func monthName(day time.Time) string { return day.Format("January") }
+func monthName(day time.Time) string { return design.DateText(day, design.MonthName) }
 
 func (p *home) monthTile(ctx context.Context) design.Tile {
 	month := figures(p, func(tiles dashboard.Tiles) *dashboard.Month { return tiles.Month })

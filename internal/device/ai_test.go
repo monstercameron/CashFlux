@@ -218,3 +218,97 @@ func TestWhatThePlatformBrings(t *testing.T) {
 		t.Errorf("goes to %s", gone.Leave)
 	}
 }
+
+// A model can be chosen before there is a key, and the choice stays when the key is tested.
+func TestModelBeforeAKey(t *testing.T) {
+	f := home(t)
+	ctx := t.Context()
+	s := must(t, f.Service)
+	if len(s.Models) == 0 || s.Model != "" {
+		t.Fatalf("service %+v", s)
+	}
+	refused(t, f.SetModel(ctx, "huge"), "model: "+settings.ProblemChoice)
+	ok(t, f.SetModel(ctx, s.Models[1]))
+	if got := must(t, f.Service).Model; got != s.Models[1] || f.ai.requests != 0 {
+		t.Errorf("%q after %d requests", got, f.ai.requests)
+	}
+}
+
+// Going through the server is tested first while AI is on, and only OpenAI is reached that way.
+func TestRelay(t *testing.T) {
+	f := home(t)
+	ctx := t.Context()
+	ok(t, f.SetRelay(ctx, true))
+	if s := must(t, f.Service); !s.Relay || f.ai.requests != 0 {
+		t.Errorf("after %d requests: %+v", f.ai.requests, s)
+	}
+	ok(t, f.SetKey(ctx, settings.KeyDraft{Key: rightKey}))
+	ok(t, f.SetAIMode(ctx, settings.AIKey))
+	if to := must(t, f.Access); !to.Relayed {
+		t.Errorf("it goes straight to %s", to.Address)
+	}
+	ok(t, f.SetRelay(ctx, false))
+	f.ai.fails = device.ErrNoRelay
+	refused(t, f.SetRelay(ctx, true), ": "+settings.ProblemNoRelay)
+	if to := must(t, f.Access); to.Relayed {
+		t.Error("it goes through a server that is not there")
+	}
+	f.ai.fails = nil
+	ok(t, f.SetKey(ctx, settings.KeyDraft{Key: rightKey, Address: "https://ai.example/v1"}))
+	refused(t, f.SetRelay(ctx, true), "relay: "+settings.ProblemOwnAddress)
+	if to := must(t, f.Access); to.Relayed {
+		t.Error("the server passes on what goes to an own service")
+	}
+}
+
+// Jev has a switch and a key of its own, which do not depend on the AI service.
+func TestJev(t *testing.T) {
+	f := home(t)
+	ctx := t.Context()
+	refused(t, f.SetJev(ctx, true), "jev: "+settings.ProblemNoKey)
+	refused(t, f.SetJevKey(ctx, " "), "key: "+settings.ProblemNoKey)
+	ok(t, f.SetJevKey(ctx, "wrong-key-5678"))
+	if s := must(t, f.Service).Jev; s.On || !s.Untested || s.KeyEnd != "5678" || f.ai.requests != 0 {
+		t.Errorf("after %d requests: %+v", f.ai.requests, s)
+	}
+	refused(t, f.SetJev(ctx, true), "key: "+settings.ProblemKeyRefused)
+	ok(t, f.SetJevKey(ctx, rightKey))
+	if to := must(t, f.Access); to.JevKey != "" {
+		t.Error("the key is handed out while Jev is off")
+	}
+	ok(t, f.SetJev(ctx, true))
+	if to := must(t, f.Access); to.JevKey != rightKey || to.Mode != settings.AIOff || to.Key != "" {
+		t.Errorf("Jev is on, and AI is %q", to.Mode)
+	}
+	// The Jev key is kept for this window only and never written to the device.
+	if at := f.holds(rightKey); len(at) != 0 {
+		t.Errorf("the Jev key is in %v", at)
+	}
+	if next := f.again(); must(t, next.Service).Jev != (settings.Jev{}) || must(t, next.Access).JevKey != "" {
+		t.Errorf("the Jev key survived reopening")
+	}
+	refused(t, f.SetJevKey(ctx, "wrong-key-5678"), "key: "+settings.ProblemKeyRefused)
+	if s := must(t, f.Service).Jev; s.KeyEnd != "1234" || !s.On || s.Untested {
+		t.Errorf("a refused key was saved: %+v", s)
+	}
+	ok(t, f.RemoveJevKey(ctx))
+	if s := must(t, f.Service).Jev; s != (settings.Jev{}) {
+		t.Errorf("Jev %+v", s)
+	}
+	// Removing the key in one window leaves the one of another window alone.
+	other := f.again()
+	ok(t, other.SetJevKey(ctx, rightKey))
+	ok(t, other.SetJev(ctx, true))
+	ok(t, f.SetJevKey(ctx, rightKey))
+	ok(t, f.RemoveJevKey(ctx))
+	if must(t, other.Access).JevKey != rightKey {
+		t.Error("removing the key in one window took it from another one")
+	}
+	// Erasing clears the Jev key in this window and in other open windows.
+	ok(t, f.SetJevKey(ctx, rightKey))
+	ok(t, f.SetJev(ctx, true))
+	ok(t, failed(f.Erase(ctx, "household")))
+	if must(t, f.Service).Jev != (settings.Jev{}) || must(t, other.Service).Jev != (settings.Jev{}) || must(t, f.Access).JevKey != "" || must(t, other.Access).JevKey != "" {
+		t.Error("erase left a Jev key in memory")
+	}
+}

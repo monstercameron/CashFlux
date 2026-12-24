@@ -12,6 +12,9 @@ import (
 // openAI is where requests go while no other address is set.
 const openAI = "https://api.openai.com/v1"
 
+// OpenAI returns the address of OpenAI, for the server, which passes requests on to it.
+func OpenAI() string { return openAI }
+
 // ErrAddress is returned for an address that cannot be used.
 var ErrAddress = errors.New("the address of the AI service cannot be used")
 

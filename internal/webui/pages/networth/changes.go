@@ -40,7 +40,7 @@ func (w *worth) changes(ctx context.Context, page rx.Getter[networth.Page]) h.No
 			Choose: func(id string) { w.rc.SetQuery(design.OpenKey, id, router.WithScroll(false)) },
 		})
 	}, func(ctx context.Context) h.Node {
-		return widgets.Panel(ctx, widgets.PanelOpts{
+		return design.Panel(ctx, widgets.PanelOpts{
 			Common: kit.Common{ID: "changes"}, Title: kit.Msg("web.networth.changed"), HeadingLevel: 2,
 			Body: func(ctx context.Context) h.Node {
 				return says(func(t *rx.Track) []design.Sentence { return unchanged(ctx, page(t), w.change(t)) })
@@ -100,7 +100,7 @@ func unchanged(ctx context.Context, p networth.Page, c shownChange) []design.Sen
 func (w *worth) movers(ctx context.Context, page rx.Getter[networth.Page]) h.Node {
 	title := kit.Msg("web.networth.movers")
 	return h.If(func(t *rx.Track) bool { return len(w.change(t).Movers) > 0 }, func(ctx context.Context) h.Node {
-		return widgets.Panel(ctx, widgets.PanelOpts{
+		return design.Panel(ctx, widgets.PanelOpts{
 			Common: kit.Common{ID: "movers"}, Title: title, HeadingLevel: 2,
 			Body: func(ctx context.Context) h.Node {
 				return shortList(ctx, title, func(t *rx.Track) []design.Row { return moverRows(ctx, w.change(t).Movers) })

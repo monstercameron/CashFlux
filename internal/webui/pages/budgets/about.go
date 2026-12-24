@@ -4,7 +4,6 @@ package budgets
 
 import (
 	"context"
-	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -23,20 +22,28 @@ func (p *plan) about(ctx context.Context, now rx.Getter[budgets.Why]) h.Node {
 	return facts(now, p.particulars)(ctx)
 }
 
-func (p *plan) particulars(ctx context.Context, why budgets.Why) []widgets.Description {
+func (p *plan) particulars(ctx context.Context, why budgets.Why) []design.FactItem {
 	form, today := why.Form, p.kernel.Today()
-	var out []widgets.Description
+	var out []design.FactItem
 	add := func(key, value string) {
 		if value != "" {
 			out = append(out, fact(key, value))
 		}
 	}
 	link := func(key, value, href string) {
-		out = append(out, widgets.Description{Term: kit.Msg("web.budgets." + key), Content: func(ctx context.Context) h.Node {
-			return kit.Link(ctx, kit.LinkOpts{Label: kit.Lit(value), Href: href})
-		}})
+		out = append(out, design.FactItem{Term: kit.Msg("web.budgets." + key), Value: value, Href: href})
 	}
-	add("open.counts", strings.Join(why.Counts, ", "))
+	if len(why.Counts) > 0 {
+		values := make([]design.FactValue, len(why.Counts))
+		for i, name := range why.Counts {
+			value := design.FactValue{Text: name}
+			if i < len(why.CountIcons) {
+				value.Sign = why.CountIcons[i]
+			}
+			values[i] = value
+		}
+		out = append(out, design.FactItem{Term: kit.Msg("web.budgets.open.counts"), Values: values})
+	}
 	add("form.period", i18n.T(ctx, "web.budgets.period."+string(form.Period)))
 	owner := why.Line.OwnerName
 	if owner == "" {
@@ -62,7 +69,7 @@ func (p *plan) particulars(ctx context.Context, why budgets.Why) []widgets.Descr
 			add("form.targetAmount", design.AmountText(form.Target.Amount))
 		}
 		if !form.Target.Date.IsZero() {
-			add("form.targetDate", design.Day(ctx, form.Target.Date, today))
+			add("form.targetDate", design.DayAlone(ctx, form.Target.Date, today))
 		}
 	}
 	if !form.PausedUntil.IsZero() {

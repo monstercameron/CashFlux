@@ -64,6 +64,8 @@ type Tile struct {
 	// Turned says which side is up.
 	Back   func(context.Context) h.Node
 	Turned rx.Getter[bool]
+	// Grows is the key under which the tile grows into something else and back, see Grown.
+	Grows string
 }
 
 // BoardOpts parameterises Board.
@@ -151,7 +153,7 @@ func emptyBoard(ctx context.Context, o BoardOpts) h.Node {
 	if o.OnAdd != nil {
 		empty.Actions = []widgets.Action{{ID: "add", Label: kit.Msg("web.board.fill"), OnClick: o.OnAdd}}
 	}
-	return widgets.EmptyState(ctx, empty)
+	return EmptyState(ctx, empty)
 }
 
 // tileHeight measures a tile in rows of a pixel. The board then knows where the next one can start.
@@ -201,10 +203,10 @@ func ranges(tiles []Placed, columns int) []columnRange {
 	return out
 }
 
-// mostlyFull is how much a tile may take of what is free below it: a quarter of its height. That closes
-// a small step between neighbours. More would make a short tile a tall one that is half empty, and the
-// room below it stays open instead.
-const mostlyFull = 4
+// mostlyFull is how much a tile may take of what is free below it: half of its height. That closes the
+// step between neighbours. More would make a short tile a tall one that is mostly empty, and the room
+// below it stays open instead.
+const mostlyFull = 2
 
 // fillBelow says how many rows each tile takes of what is free between it and the next one below it, or
 // the end of the board. It puts the tiles where the browser does, each as high up as it fits. While a
@@ -270,7 +272,7 @@ func spans(tiles []Placed, columns int) []int {
 // safely draws a tile so that a fault in it stays in it.
 func safely(draw func(context.Context) h.Node) h.Node {
 	return h.ErrorBoundary(func(_ error, reset func()) h.Node {
-		return withContext(func(ctx context.Context) h.Node { return tileFrame(ctx, "", tileFailed(ctx, nil, reset)) })
+		return withContext(func(ctx context.Context) h.Node { return tileFrame(ctx, "", "", tileFailed(ctx, nil, reset)) })
 	}, draw)
 }
 
@@ -293,7 +295,7 @@ func bothSides(ctx context.Context, board BoardOpts, o Tile, place rx.Read[Place
 	}
 	return Turning(ctx, o.Turned, front, func(ctx context.Context) h.Node {
 		id := a11y.UseID(ctx, "tile")
-		return tileFrame(ctx, id, h.Div(tileHead.Sheet(), board.tileTitle(tileTitle.Sheet(), h.ID(id), o.Title.Node(ctx))), o.Back(ctx))
+		return tileFrame(ctx, id, o.Grows, h.Div(tileHead.Sheet(), board.tileTitle(tileTitle.Sheet(), h.ID(id), o.Title.Node(ctx))), o.Back(ctx))
 	})
 }
 
@@ -332,7 +334,7 @@ func tile(ctx context.Context, board BoardOpts, o Tile, place rx.Read[Placed]) h
 		more := kit.Fn(func(t *rx.Track) string { return i18n.T(ctx, "web.row.more", i18n.Str("name", o.Title.Getter(ctx)(t))) })
 		parts = append(parts, h.Div(tileMenu.Sheet(), dots(ctx, widgets.MenuOpts{Common: kit.Common{AriaLabel: more}, Items: o.Menu})))
 	}
-	return tileFrame(ctx, id, append(parts, h.Key(state, func(ctx context.Context, now tileState) h.Node {
+	return tileFrame(ctx, id, o.Grows, append(parts, h.Key(state, func(ctx context.Context, now tileState) h.Node {
 		switch now {
 		case tileBroken:
 			return tileFailed(ctx, o.Failed(rx.Untracked()), o.Retry)
@@ -359,12 +361,12 @@ func opensTile(ctx context.Context, href string) h.Item {
 
 // tileFrame is the panel of a tile. Its heading is drawn here, because the sentence of a small tile
 // stands beside it.
-func tileFrame(ctx context.Context, titleID string, parts ...h.Item) h.Node {
-	attrs := []h.Item{tilePanel.Sheet()}
+func tileFrame(ctx context.Context, titleID, grows string, parts ...h.Item) h.Node {
+	attrs := []h.Item{tilePanel.Sheet(), Grown(ctx, grows)}
 	if titleID != "" {
 		attrs = append(attrs, h.Aria("labelledby", titleID))
 	}
-	return widgets.Panel(ctx, widgets.PanelOpts{Common: kit.Common{Attrs: attrs}, Body: func(context.Context) h.Node {
+	return Panel(ctx, widgets.PanelOpts{Common: kit.Common{Attrs: attrs}, Body: func(context.Context) h.Node {
 		return h.Div(append(parts, tileStyle.Sheet())...)
 	}})
 }
@@ -441,7 +443,7 @@ func tileFailed(ctx context.Context, err error, retry func()) h.Node {
 		parts = append(parts, h.P(tileText.Sheet(), factStyle.Sheet(), h.T(Use(ctx).Problem(err))))
 	}
 	if retry != nil {
-		parts = append(parts, h.Div(tileButtons.Sheet(), kit.Button(ctx, kit.ButtonOpts{
+		parts = append(parts, h.Div(tileButtons.Sheet(), Button(ctx, kit.ButtonOpts{
 			Common: kit.Common{Size: kit.SizeSm}, Label: kit.Msg("web.load.retry"), Variant: kit.Outline, OnClick: retry})))
 	}
 	return h.Div(parts...)

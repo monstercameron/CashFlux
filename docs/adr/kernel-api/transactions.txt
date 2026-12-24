@@ -25,13 +25,21 @@ const ConcernTwice
 const ConcernWaiting
 const Correction
 const Days
+const FormBank
+const FormOther
+const FormPDF
+const FormPicture
+const FormSpreadsheet
+const FormTable
 const Found
 const FoundBack
 const FoundBoth
 const FoundIn
 const FoundSpent
 const GroupAll
+const GroupCorrections
 const GroupLater
+const GroupTransfers
 const In
 const LeftOut
 const LinkBill
@@ -50,6 +58,7 @@ const MarkPart
 const MarkTwice
 const MarkUneven
 const MarkUnpaired
+const MaxCalendarDays
 const Month
 const Months
 const Moved
@@ -74,6 +83,7 @@ const ProblemCustom
 const ProblemDay
 const ProblemDirection
 const ProblemEvent
+const ProblemEventName
 const ProblemGroupFew
 const ProblemGroupTransfer
 const ProblemGrouped
@@ -126,20 +136,26 @@ const Unpaired
 const WhyBefore
 const WhyKnown
 const WhyRule
+const WhySmart
 const WithReceipt
 const Year
 func Invariants() []kernel.Hook
 func New(k *kernel.Kernel) API
+func NewWithDesk(k *kernel.Kernel, desk *aidesk.Desk) API
 func Reactions() []kernel.Hook
 type API interface {
 // Page returns the transactions of a view and what they come to. View.Review is ignored.
 Page(ctx context.Context, view View) (Page, error)
-// Review returns what still needs a decision, over the days of the view. View.By, Day and
-// Limit are ignored.
+// Review returns what still needs a decision, over the days of the view. Tiers holds them grouped
+// and unpaged; Rows holds them flat, sorted by View.Sort and View.Down, and paged by View.Limit and
+// View.Skip (all rows when Limit is 0). View.By and Days are ignored.
 Review(ctx context.Context, view View) (Review, error)
 // Calendar returns what each day and week of the view's last month came to, and the
-// transactions of View.Day.
+// transactions of View.Days.
 Calendar(ctx context.Context, view View) (Calendar, error)
+// Sum says what some of the matches of a view come to, by the same rules as Page.Answer. With a filter
+// that a split fits only in part, that part counts. Ids that do not match are left out.
+Sum(ctx context.Context, view View, transactionIDs []string) (Answer, error)
 // Export returns the chosen transactions as a CSV file, or all matches of the view when there
 // are no ids. Amounts are as booked, with their currency.
 Export(ctx context.Context, view View, transactionIDs []string) (File, error)
@@ -187,6 +203,12 @@ Filing(ctx context.Context, transactionID string, view View) (Filing, error)
 Categorize(ctx context.Context, choice Categorized) (kernel.Receipt, error)
 // CategorizeAll does several Categorize at once, all of them or none.
 CategorizeAll(ctx context.Context, choices []Categorized) (kernel.Receipt, error)
+// AskSmart asks the service for categories about all payments that wait for one and that neither a rule
+// nor the past knows, and keeps what it is sure of as suggestions with WhySmart. It sends the texts of
+// the payments and the names of the categories, and no text twice. It does nothing while there is no
+// service or it is off, while it is asked already, and for a minute after it failed. It fails when the
+// limit for the month does not allow the request. found is how many texts got a category.
+AskSmart(ctx context.Context) (found int, err error)
 // Accept marks transactions as looked at, with nothing else changed. They leave the review. A
 // payment that looked like a transfer and has no category goes on waiting for one; any other
 // without a category is refused with ProblemCategory.
@@ -321,8 +343,12 @@ type Calendar struct {
 Monthtime.Time
 Mondaybool
 Days, Weeks[]DaySum
-// Chosen are the transactions of View.Day.
+// Chosen are the transactions of View.Days, newest day first.
 Chosen[]Row
+// ChosenTotal is the sum of the transactions of View.Days, by the rules of DaySum.
+ChosenTotalkernel.Total
+// ChosenDays holds the sum for each chosen day that has transactions, newest day first.
+ChosenDays[]DaySum
 }
 type Case string
 type Categorized struct {
@@ -410,6 +436,10 @@ AgreedBystring
 // ImportID and ImportName are the import it came with, RuleID the rule that chose its category.
 ImportID, ImportNamestring
 RuleIDstring
+// ImportForm is what kind of file the import was, and ReadBy the AI service that read it. ReadBy is empty
+// when the device did.
+ImportFormFileForm
+ReadBystring
 // MatchedOn is the day of the statement it was matched with, or zero.
 MatchedOntime.Time
 // Lines are the parts of a split.
@@ -420,6 +450,7 @@ Receipts[]Receipt
 Fields[]customfields.Def
 Custommap[string]any
 Usual*Usual
+Similar*Similar
 // CanCategorize and CanSplit are not set for transfers and corrections. CanTransfer is set for
 // what Counterparts can be asked about.
 CanCategorize, CanSplit, CanTransferbool
@@ -442,6 +473,10 @@ Tags[]string
 // MemberIDs are the people it is for; none is everyone.
 MemberIDs[]string
 EventIDstring
+// NewEvent is an event that does not exist yet, instead of EventID. It is created on Day together with
+// the transaction, and its ID comes from kernel.NewID when the form opens. An event with this name is taken
+// instead when there is one.
+NewEvent*Choice
 Clearedbool
 LeftOutbool
 // Custom holds the values of the household's own fields by key.
@@ -456,6 +491,7 @@ Namestring
 MIMEstring
 Data[]byte
 }
+type FileForm string
 type Filing struct {
 Row
 CanEditbool
@@ -502,9 +538,10 @@ HasTemplatesbool
 }
 type Group struct {
 // ID is the day as 2026-12-22, or the id of the category or account, the name of the shop, or
-// None. GroupLater holds what is dated after today and comes first; ByAmount and a table have GroupAll.
+// None, GroupTransfers or GroupCorrections. GroupLater holds what is dated after today and comes
+// first; ByAmount and a table have GroupAll.
 IDstring
-// Name is empty for a day, for None, GroupLater and GroupAll.
+// Name is empty for a day, for None and for the groups below.
 Namestring
 Daytime.Time
 // Count is how many transactions the group has, Left how many of them were not returned.
@@ -563,6 +600,11 @@ Unbalancedbool
 Unfiledbool
 // Loose and Excess are those of Row, for an unbalanced one.
 Loose, Excess*money.Money
+// Accounts are the distinct account names of Transactions, sorted by name.
+Accounts[]string
+// Members are the distinct member names when ForOthers is true, sorted by name.
+Members[]string
+ForOthersbool
 }
 type OldFiled struct {
 Receiptkernel.Receipt
@@ -633,10 +675,24 @@ CanEditbool
 Count, Readyint
 // FirstID is where to start going through them one at a time, in the order of the tiers.
 FirstIDstring
+// Tiers holds every waiting shop grouped by tier, unpaged, in the order of the tiers.
 Tiers[]Tier
+// Rows is the flat, sorted and paged list of waiting shops, ordered by View.Sort and View.Down.
+// SortUsual keeps the tier order.
+Rows[]ReviewRow
+// ShopCount is how many shops match across all pages; Skipped is how many come before Rows.
+ShopCount, Skippedint
+// SeveralPayments says that at least one waiting shop has more than one transaction.
+SeveralPaymentsbool
+// Members says that at least one waiting shop names people other than its account's owners.
+Membersbool
 ChoicesChoices
 // NoCategories says that the household has no category at all, so nothing can be filed yet.
 NoCategoriesbool
+}
+type ReviewRow struct {
+Merchant
+TierTierKind
 }
 type Row struct {
 Ref
@@ -655,6 +711,8 @@ Back*money.Money
 FlowFlow
 // CategoryID and Category are empty without one and for a split; Parts then counts its lines.
 CategoryID, Categorystring
+// CategoryIcon is the name of the glyph for Category.
+CategoryIconstring
 Partsint
 // Loose is what of a split is in none of its parts, and Excess by how much the parts are more than
 // the whole. At most one is set, above zero, and both are nil when the parts add up.
@@ -703,6 +761,13 @@ Payeestring
 Linestring
 Amount*money.Money
 Daytime.Time
+}
+type Similar struct {
+// ByShop says that they were at the same payee. The others have the same category and differ by a quarter
+// of the amount at most.
+ByShopbool
+// Rows are the last five up to its day, the latest first.
+Rows[]Row
 }
 type Sort string
 type Source = domain.TxnSource
@@ -815,8 +880,9 @@ ByBy
 Tablebool
 SortSort
 Downbool
-// Day is the day whose transactions Calendar returns.
-Daytime.Time
+// Days are the days whose transactions Calendar returns. Duplicates are ignored and at most
+// MaxCalendarDays are kept.
+Days[]time.Time
 // Limit is how many transactions to return; 0 is 50. In groups other than days it is ignored,
 // and each group has at most ten.
 Limitint

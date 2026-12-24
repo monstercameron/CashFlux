@@ -71,7 +71,7 @@ func lastMark(line []DayAmount) *LineMark {
 		return nil
 	}
 	last := line[len(line)-1]
-	return &LineMark{Day: last.Day, Text: last.Day.Format("Jan 2") + ", " + AmountText(last.Amount)}
+	return &LineMark{Day: last.Day, Text: DateText(last.Day, DayShort) + ", " + AmountText(last.Amount)}
 }
 
 // goingOn starts what is expected at the last known point, so that the line has no hole.

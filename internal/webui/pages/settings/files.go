@@ -244,7 +244,7 @@ func sameAs(other string) func(string, func(string) string) kit.Text {
 // checks lists what is odd in the records, each with the way to put it right.
 func (p *page) checks(ctx context.Context, close func()) h.Node {
 	data := design.Read(ctx, p.area.Checks)
-	return design.Record(ctx, design.RecordOpts{Close: close, Sections: []design.Section{{Title: kit.Msg("web.settings.check.found"), Body: func(ctx context.Context) h.Node {
+	return design.Record(ctx, design.RecordOpts{Sections: []design.Section{{Title: kit.Msg("web.settings.check.found"), Body: func(ctx context.Context) h.Node {
 		return design.Load(ctx, design.LoadOpts[[]settings.Finding]{
 			Data: data, Lines: 3, Empty: func(found []settings.Finding) bool { return len(found) == 0 },
 			EmptyView: &widgets.EmptyOpts{Title: kit.Msg("web.settings.check.fine"), Text: kit.Msg("web.settings.check.fine.text"), HeadingLevel: 3},

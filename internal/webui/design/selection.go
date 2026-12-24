@@ -20,6 +20,9 @@ type Selection struct {
 	all rx.Getter[[]string]
 	ids *rx.Signal[[]string]
 	on  *rx.Signal[bool]
+	// Says is what the chosen records come to, such as "$395.63 spent". It follows the count in the
+	// SelectionBar. Nil, or empty while it is worked out, says nothing.
+	Says rx.Getter[string]
 	// anchor is the record a range starts at. extend says that Shift is held.
 	anchor guarded[string]
 	extend guarded[bool]
@@ -53,8 +56,8 @@ func (s *Selection) Signal() *rx.Signal[[]string] { return s.ids }
 // Button starts selecting, and ends it when pressed again. It is there while there are records.
 func (s *Selection) Button(context.Context) h.Node {
 	return h.If(func(t *rx.Track) bool { return len(s.all(t)) > 0 }, func(ctx context.Context) h.Node {
-		return kit.Button(ctx, kit.ButtonOpts{
-			Common: kit.Common{ID: a11y.UseID(ctx, "select"), Attrs: []h.Item{h.Ref(s.button)}}, Label: kit.Msg("web.select"), Variant: kit.Ghost, Pressed: s.active,
+		return Button(ctx, kit.ButtonOpts{
+			Common: kit.Common{ID: a11y.UseID(ctx, "select"), Attrs: []h.Item{h.Ref(s.button)}}, Label: kit.Msg("web.select"), Leading: signFor(ctx, kit.Msg("web.select")), Variant: kit.Outline, Pressed: s.active,
 			OnClick: func() {
 				if s.active(rx.Untracked()) {
 					s.End()

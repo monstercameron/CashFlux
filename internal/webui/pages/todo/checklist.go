@@ -60,7 +60,7 @@ func (p *todo) checklists(ctx context.Context, lists []tasks.Checklist) h.Node {
 			return design.Rows(ctx, design.RowsOpts{Plain: true, Label: kit.Msg("web.todo.steps"), Title: kit.Msg("web.todo.steps"), Rows: steps})
 		},
 		func(ctx context.Context) h.Node {
-			return h.Div(kit.Button(ctx, kit.ButtonOpts{
+			return h.Div(design.Button(ctx, kit.ButtonOpts{
 				Label: kit.Msg("web.todo.list.add"), Busy: p.do.IsBusy, OnClick: func() { p.addChecklist(ctx, id, picked(rx.Untracked())) },
 			}))
 		},

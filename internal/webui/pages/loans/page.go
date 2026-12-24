@@ -121,14 +121,14 @@ func oneLoan(page rx.Getter[loans.Page]) rx.Getter[loans.Loan] {
 func hasCourse(l loans.Loan) bool { return len(l.Stops) > 0 }
 
 func stack(ctx context.Context, items ...func(context.Context) h.Node) h.Node {
-	return widgets.Stack(ctx, widgets.StackOpts{Items: items, Gap: widgets.GapLG})
+	return design.Stacked(ctx, items...)
 }
 
 // nothing says that there are no loans, or none of the member the page is limited to.
 func (v *view) nothing(ctx context.Context, page rx.Getter[loans.Page]) h.Node {
 	return h.Key(func(t *rx.Track) string { return page(t).Member }, func(ctx context.Context, member string) h.Node {
 		if member != "" {
-			return widgets.EmptyState(ctx, widgets.EmptyOpts{
+			return design.EmptyState(ctx, widgets.EmptyOpts{
 				Title: kit.Msg("web.loans.empty.member", i18n.Str("member", member)), Text: kit.Msg("web.loans.empty.member.text"), HeadingLevel: 2,
 				Actions: []widgets.Action{{ID: "everyone", Label: kit.Msg("web.loans.empty.everyone"), Variant: kit.Secondary, OnClick: func() { v.rc.SetQuery(design.MemberKey, "") }}},
 			})
@@ -137,7 +137,7 @@ func (v *view) nothing(ctx context.Context, page rx.Getter[loans.Page]) h.Node {
 		if page(rx.Untracked()).CanEdit {
 			o.Actions = []widgets.Action{{ID: "add", Label: kit.Msg("web.loans.empty.add"), Variant: kit.Outline, Href: "/accounts?open=" + design.OpenNew}}
 		}
-		return widgets.EmptyState(ctx, o)
+		return design.EmptyState(ctx, o)
 	})
 }
 

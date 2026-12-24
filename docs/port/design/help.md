@@ -122,7 +122,7 @@ Focus: choosing a section moves it to the section's title; opening a question le
 
 Links of the first steps, as on Home: `/accounts?open=new`, `/transactions?open=new`, `/budgets?open=new`, `/goals?open=new`.
 
-What Keyboard lists, only keys that work. **On most pages** what `design.Shortcuts()` has: `/`, `n`, `?`, `Esc`. **In a list** `↑` `↓` Move; `Enter` Open; `←` `→` Fold or unfold a group. **In a list you can select from** `Space` Select; `Shift+↑` `Shift+↓` Select several. **On a page with a month** `[` `]`. **On a transaction in the list** `c` `e` `r`. **On Duplicates** `M` `K` `S`. A page that gets keys of its own adds them to `keys.go`.
+What Keyboard lists, only keys that work. **On most pages** what `design.Shortcuts()` has: `Ctrl+K`, `/`, `n`, `g`, `?`, `Esc`. **In a list** `↑` `↓` Move; `Enter` Open; `←` `→` Fold or unfold a group. **In a list you can select from** `Space` Select; `Shift+↑` `Shift+↓` Select several. **On a page with a month** `[` `]`. **On a transaction in the list** `c` `e` `r`. **On Duplicates** `M` `K` `S`. A page that gets keys of its own adds them to `keys.go`.
 
 ## 8. Copy
 Keys start with `web.help.`. A question is `<id>.q`, its answer `<id>.a`, words people may type instead `<id>.words` (not shown). Page names are those of the menu. "Rests on" names what decides whether the text is right. **An answer says what the app does today, not what is planned**: each was compared on 22 December 2026 with the page it speaks about. Those marked **not yet** speak of something that is missing (9d).

@@ -191,13 +191,46 @@ func TestGroups(t *testing.T) {
 		return out
 	}
 	p := page(t, api, transactions.View{By: transactions.ByCategory})
-	// 3000 salary, 140 groceries, 101 fun, then what has none.
-	same(t, "categories", names(p), []string{"pay", "groceries", "fun", "none"})
+	// 3000 salary, 140 groceries, 101 fun, then what has none, and last what needs none.
+	same(t, "categories", names(p), []string{"pay", "groceries", "fun", "none", transactions.GroupTransfers})
 	same(t, "a split is in both", []any{p.Groups[1].Count, p.Groups[1].Total.Amount, p.Groups[2].Total.Amount, p.Count}, []any{3, usd(-140_00), usd(-101_00), 16})
 	same(t, "shops", names(page(t, api, transactions.View{By: transactions.ByShop}))[:3], []string{"employer", "whole foods", "costco"})
 	same(t, "accounts", names(page(t, api, transactions.View{By: transactions.ByAccount})), []string{"checking", "card", "euro", "swiss"})
 	sized := page(t, api, transactions.View{By: transactions.ByAmount})
 	same(t, "amounts", []any{names(sized), rowIDs(sized)[:3], rowIDs(sized)[15]}, []any{[]string{"all"}, []string{"pay", "out", "split"}, "ski"})
+}
+
+// What needs no category is not among what lacks one, so that the group and the filter agree.
+func TestTransfersAndCorrectionsStandApart(t *testing.T) {
+	f, api := household(t)
+	fix := spent("fix", "", "", day(3), 7_00)
+	fix.BalanceCheckpointAt = day(3)
+	kerneltest.Seed(t, f, kernel.Transactions, fix)
+	missing := rowIDs(page(t, api, transactions.View{CategoryIDs: []string{transactions.None}}))
+	for _, by := range []transactions.By{transactions.ByCategory, transactions.ByShop} {
+		groups := map[string][]string{}
+		for _, g := range page(t, api, transactions.View{By: by}).Groups {
+			for _, row := range g.Rows {
+				groups[g.ID] = append(groups[g.ID], row.ID)
+			}
+		}
+		same(t, string(by)+": transfers", groups[transactions.GroupTransfers], []string{"lone", "out"})
+		same(t, string(by)+": corrections", groups[transactions.GroupCorrections], []string{"fix"})
+		if by == transactions.ByCategory {
+			same(t, "without a category", groups[transactions.None], missing)
+		}
+	}
+}
+
+// Days that were said the other way round are the same days.
+func TestDaysTheOtherWayRound(t *testing.T) {
+	_, api := household(t)
+	of := func(from, to int) transactions.Page {
+		return page(t, api, transactions.View{Time: transactions.Time{Kind: transactions.Days, From: day(from), To: day(to)}})
+	}
+	right, turned := of(2, 9), of(9, 2)
+	same(t, "rows", rowIDs(turned), rowIDs(right))
+	same(t, "days", []time.Time{turned.From, turned.To}, []time.Time{day(2), day(9)})
 }
 
 func TestConcernsAndChoices(t *testing.T) {
@@ -236,12 +269,12 @@ func TestConcernsAndChoices(t *testing.T) {
 
 func TestCalendar(t *testing.T) {
 	f, api := household(t)
-	c, err := api.Calendar(t.Context(), transactions.View{Day: day(7)})
+	c, err := api.Calendar(t.Context(), transactions.View{Days: []time.Time{day(7)}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	same(t, "month", []any{c.Month, len(c.Days), c.Monday}, []any{day(1), 15, false})
-	same(t, "chosen", []any{len(c.Chosen), c.Chosen[0].ID}, []any{1, "out"})
+	same(t, "chosen", []any{len(c.Chosen), c.Chosen[0].ID, c.ChosenTotal.Amount.Amount, len(c.ChosenDays)}, []any{1, "out", int64(0), 1})
 	sum, weeks := int64(0), int64(0)
 	for _, d := range c.Days {
 		sum += d.Total.Amount.Amount
@@ -284,6 +317,59 @@ func TestCalendar(t *testing.T) {
 	same(t, "only what was brought back", on(17, transactions.View{CategoryIDs: []string{"groceries"}}), []int64{0, 20_00, 20_00})
 	if c, err = api.Calendar(t.Context(), transactions.View{Time: allDays}); err != nil || !c.Month.Equal(day(1)) || c.Chosen != nil {
 		t.Errorf("%v %v", c, err)
+	}
+}
+
+// TestCalendarMultipleDays verifies totals, missing rates, transfers, empty days, ordering, and the 62-day cap.
+func TestCalendarMultipleDays(t *testing.T) {
+	f, api := household(t)
+	// day 2: -$42, day 7: transfer (counts as $0), day 11: CHF (no rate), day 20: empty, day 1: +$3,000.
+	c, err := api.Calendar(t.Context(), transactions.View{Days: []time.Time{day(2), day(11), day(7), day(20), day(2), day(1)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	same(t, "chosen total", c.ChosenTotal.Amount, usd(2958_00))
+	same(t, "missing rates", c.ChosenTotal.Missing, []string{"CHF"})
+	var gotDays []time.Time
+	for _, d := range c.ChosenDays {
+		gotDays = append(gotDays, d.Day)
+	}
+	same(t, "chosen days newest first without empty day", gotDays, []time.Time{day(11), day(7), day(2), day(1)})
+	same(t, "day 11 missing rate", c.ChosenDays[0].Total.Missing, []string{"CHF"})
+	same(t, "day 7 transfer", c.ChosenDays[1].Total.Amount, usd(0))
+	same(t, "day 2 purchase", c.ChosenDays[2].Total.Amount, usd(-42_00))
+	same(t, "day 1 income", c.ChosenDays[3].Total.Amount, usd(3000_00))
+	for i := 1; i < len(c.Chosen); i++ {
+		if c.Chosen[i].Day.After(c.Chosen[i-1].Day) {
+			t.Errorf("chosen row %d (%s) is after %s", i, c.Chosen[i].Day, c.Chosen[i-1].Day)
+		}
+	}
+	// Cross-month day is included even when viewing another month.
+	feb := on(time.February, 10)
+	c, err = api.Calendar(t.Context(), transactions.View{Days: []time.Time{feb, day(2)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	same(t, "cross-month total", c.ChosenTotal.Amount, usd(-82_00))
+	same(t, "cross-month days", len(c.ChosenDays), 2)
+	// More than MaxCalendarDays are capped at MaxCalendarDays.
+	beyond := day(1).AddDate(0, 0, transactions.MaxCalendarDays)
+	kerneltest.Seed(t, f, kernel.Transactions, spent("too-far", "Far", "fun", beyond, 99_00))
+	many := make([]time.Time, 0, transactions.MaxCalendarDays+10)
+	for i := range transactions.MaxCalendarDays + 10 {
+		many = append(many, day(1).AddDate(0, 0, i))
+	}
+	c, err = api.Calendar(t.Context(), transactions.View{Days: many})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range c.Chosen {
+		if r.ID == "too-far" {
+			t.Errorf("day beyond MaxCalendarDays (%s) was included", beyond.Format(time.DateOnly))
+		}
+	}
+	if len(c.Chosen) == 0 {
+		t.Fatal("expected chosen rows for capped range")
 	}
 }
 

@@ -15,6 +15,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/assistant"
 	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
 	"github.com/monstercameron/CashFlux/internal/kernel/workflows"
+	"github.com/monstercameron/CashFlux/internal/kernelread/aidesk"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/rules"
 	"github.com/monstercameron/CashFlux/internal/workflow"
@@ -61,15 +62,23 @@ type workflowAsker struct {
 	asked []string
 }
 
-func (s *workflowAsker) Connection(context.Context) (assistant.Connection, error) {
-	return assistant.Connection{State: s.state, Name: "Test", Address: "https://ai.example", Model: "small", Price: &assistant.Price{In: 1, Out: 1}}, nil
+func (s *workflowAsker) Connection(context.Context) (aidesk.Connection, error) {
+	return aidesk.Connection{State: s.state, Name: "Test", Address: "https://ai.example", Model: "small", Price: &aidesk.Price{In: 1, Out: 1}}, nil
 }
 
-func (s *workflowAsker) Ask(_ context.Context, req assistant.Request, _ func(string)) (assistant.Reply, error) {
+func (s *workflowAsker) Ask(_ context.Context, req aidesk.Talk, _ func(string)) (aidesk.Answer, error) {
 	if n := len(req.Turns); n > 0 {
 		s.asked = append(s.asked, req.Turns[n-1].Text)
 	}
-	return assistant.Reply{Text: "All is well.", Counted: true, In: 10, Out: 10}, nil
+	return aidesk.Answer{Text: "All is well.", Counted: true, In: 10, Out: 10}, nil
+}
+
+func (s *workflowAsker) Terms(context.Context, aidesk.Job) (aidesk.Terms, error) {
+	return aidesk.Terms{}, nil
+}
+
+func (s *workflowAsker) Send(context.Context, aidesk.Job) (aidesk.Reply, error) {
+	return aidesk.Reply{}, nil
 }
 
 func TestTheErrandsOfAWorkflowAreDoneAfterItRan(t *testing.T) {
@@ -88,7 +97,7 @@ func TestTheErrandsOfAWorkflowAreDoneAfterItRan(t *testing.T) {
 		}
 	}
 	service := &workflowAsker{state: assistant.Ready}
-	host, err := New(app, Options{Asker: service})
+	host, err := New(app, Options{AI: service})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,7 +146,7 @@ func TestAQuestionWithoutAnAssistantIsAFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	service := &workflowAsker{state: assistant.Ready}
-	host, err := New(app, Options{Asker: service})
+	host, err := New(app, Options{AI: service})
 	if err != nil {
 		t.Fatal(err)
 	}

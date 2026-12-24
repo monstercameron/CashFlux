@@ -317,11 +317,11 @@ func TestLongListsStartShort(t *testing.T) {
 		kerneltest.Seed(t, app.Fixture, kernel.Transactions, entry("early "+name, name, on(1, 5), usd(100)), entry(name, name, on(3, 5), usd(int64(700-i))))
 	}
 	s := open(t, app, api, "/networth?months=1")
-	sees(t, s, "Five", "Show 2 more")
+	sees(t, s, "Five", "2 more")
 	if has(s, "Seven")() {
 		t.Error("the whole list is there at once")
 	}
-	s.Press("button", "Show 2 more")
+	s.Press("button", "2 more")
 	sees(t, s, "Seven", "Show fewer")
 }
 

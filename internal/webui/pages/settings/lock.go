@@ -289,8 +289,8 @@ func (p *page) removeLock(ctx context.Context, now settings.LockStatus, close fu
 func (p *page) signIn(ctx context.Context, now settings.LockStatus, account string, close func()) h.Node {
 	if !now.On {
 		return design.Record(ctx, design.RecordOpts{
-			Answer: always([]design.Sentence{design.Say("web.settings.signIn.noLock")}), Close: close,
-			Main: &widgets.Action{ID: "lock-first", Label: kit.Msg("web.settings.lock.set"), OnClick: func() { p.rc.Navigate(at(vault, lockDrawer)) }},
+			Answer: always([]design.Sentence{design.Say("web.settings.signIn.noLock")}),
+			Main:   &widgets.Action{ID: "lock-first", Label: kit.Msg("web.settings.lock.set"), OnClick: func() { p.rc.Navigate(at(vault, lockDrawer)) }},
 		})
 	}
 	data := design.Read(ctx, func(ctx context.Context) (settings.SavedSignIn, error) { return p.area.SignInOf(ctx, account) })
@@ -319,7 +319,7 @@ func (p *page) signInForm(ctx context.Context, saved settings.SavedSignIn, close
 				},
 			})
 		}, func(ctx context.Context) h.Node {
-			return kit.Button(ctx, kit.ButtonOpts{Label: kit.Msg("web.settings.signIn.remove"), Variant: kit.Ghost, OnClick: func() {
+			return design.Button(ctx, kit.ButtonOpts{Label: kit.Msg("web.settings.signIn.remove"), Variant: kit.Ghost, OnClick: func() {
 				p.act(kit.Msg("web.settings.signIn.removed"), func(ctx context.Context) error { return p.area.RemoveSignIn(ctx, saved.AccountID) }, close)
 			}})
 		})

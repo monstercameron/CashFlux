@@ -113,7 +113,7 @@ func recordRows(ctx context.Context, shown studio.Shown) h.Node {
 	for i, record := range shown.Rows {
 		row := design.Row{ID: record.ID, Title: record.Title, Href: recordHref(shown.Link.Of, record.ID)}
 		if !record.Day.IsZero() {
-			row.Facts = append(row.Facts, design.Fact{Text: design.Day(ctx, record.Day, shown.Today)})
+			row.Facts = append(row.Facts, design.Fact{Text: design.DayAlone(ctx, record.Day, shown.Today)})
 		}
 		if record.About != "" {
 			row.Facts = append(row.Facts, design.Fact{Text: record.About})
@@ -255,7 +255,7 @@ func pressButton(ctx context.Context, area studio.API, shown studio.Shown) h.Nod
 	if shown.Button.Title != "" {
 		label = kit.Lit(shown.Button.Title)
 	}
-	return h.Div(kit.Button(ctx, kit.ButtonOpts{
+	return h.Div(design.Button(ctx, kit.ButtonOpts{
 		Common: kit.Common{Disabled: do.IsBusy}, Label: label, Variant: kit.Outline,
 		OnClick: func() {
 			press := kernel.NewID()

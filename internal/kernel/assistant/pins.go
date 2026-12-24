@@ -11,6 +11,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread/aidesk"
 )
 
 // keptID is the id of the read-only conversation that holds answers pinned in earlier versions.
@@ -112,7 +113,7 @@ func keptLine(r kernel.Reader, all []domain.Conversation, words string, zone *ti
 }
 
 // keptConversation builds the read-only conversation of saved insights.
-func (s service) keptConversation(b *books, c Connection, id string) (Conversation, error) {
+func (s service) keptConversation(b *books, c aidesk.Connection, id string) (Conversation, error) {
 	pins, err := sortedPins(b.r)
 	if err != nil {
 		return Conversation{}, err

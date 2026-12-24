@@ -60,13 +60,13 @@ func body(ctx context.Context, page rx.Getter[health.Page]) h.Node {
 		lists := func(ctx context.Context) h.Node { return factors(ctx, page, pointed) }
 		if c.shocks {
 			lists = func(ctx context.Context) h.Node {
-				return widgets.Stack(ctx, widgets.StackOpts{Grid: true, Responsive: widgets.ResponsiveColumns{Base: 1, MD: 1, LG: 2}, Items: []func(context.Context) h.Node{
+				return design.Beside(ctx,
 					func(ctx context.Context) h.Node { return factors(ctx, page, pointed) },
 					func(ctx context.Context) h.Node { return shocks(ctx, page) },
-				}})
+				)
 			}
 		}
-		return widgets.Stack(ctx, widgets.StackOpts{Items: append(items, lists)})
+		return design.Stacked(ctx, append(items, lists)...)
 	})
 }
 
@@ -75,5 +75,5 @@ func nothingYet(ctx context.Context, canEdit bool) h.Node {
 	if canEdit {
 		o.Actions = []widgets.Action{{ID: "add", Label: kit.Msg("web.health.empty.add"), Href: "/accounts?open=" + design.OpenNew}}
 	}
-	return widgets.EmptyState(ctx, o)
+	return design.EmptyState(ctx, o)
 }

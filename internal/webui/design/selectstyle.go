@@ -26,6 +26,12 @@ var (
 	barCount = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("font-weight: var(--fw-weight-semibold); font-variant-numeric: tabular-nums lining-nums"))
 	}}
+	barSays = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--fw-space-sm); min-width: 0"))
+	}}
+	barSum = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("color: var(--fw-fg-soft); font-variant-numeric: tabular-nums lining-nums"))
+	}}
 	barActions = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("grid-column: 1 / -1; grid-row: 2; display: flex; flex-wrap: wrap; gap: var(--fw-space-xs)"),
 			css.Media(ds.AtMD, css.Decls("grid-column: 3; grid-row: 1; justify-content: end")))

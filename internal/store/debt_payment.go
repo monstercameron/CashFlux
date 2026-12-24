@@ -6,6 +6,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"strings"
+	"sync"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 )
@@ -20,12 +22,42 @@ BEGIN
 END;
 `
 
+var debtPaymentWithCaptureSQL = sync.OnceValue(func() string {
+	var b strings.Builder
+	b.WriteString("BEGIN;\n")
+	b.WriteString(debtPaymentSchema)
+	b.WriteString("\n")
+	for _, table := range allRecordTables() {
+		if table.name == "debt_payment_links" || table.name == "debt_payee_rules" || table.name == "debt_payment_link_txns" {
+			b.WriteString(tableCaptureSQL(table))
+		}
+	}
+	b.WriteString("COMMIT;\n")
+	return b.String()
+})
+
 func (s *SQLiteStore) ensureDebtPaymentSchema() error {
-	if _, err := s.db.Exec(debtPaymentSchema); err != nil {
-		return fmt.Errorf("store: create debt-payment schema: %w", err)
+	s.setupMu.Lock()
+	defer s.setupMu.Unlock()
+	if s.debtSchemaReady && (!s.captureReady || s.debtCaptureReady) {
+		return nil
+	}
+	if !s.debtSchemaReady && s.captureReady && !s.debtCaptureReady {
+		if _, err := s.db.Exec(debtPaymentWithCaptureSQL()); err != nil {
+			return fmt.Errorf("store: create debt-payment schema: %w", err)
+		}
+		s.debtSchemaReady = true
+		s.debtCaptureReady = true
+		return nil
+	}
+	if !s.debtSchemaReady {
+		if _, err := s.db.Exec(debtPaymentSchema); err != nil {
+			return fmt.Errorf("store: create debt-payment schema: %w", err)
+		}
+		s.debtSchemaReady = true
 	}
 	if s.captureReady && !s.debtCaptureReady {
-		for _, table := range recordTables() {
+		for _, table := range allRecordTables() {
 			if table.name == "debt_payment_links" || table.name == "debt_payee_rules" || table.name == "debt_payment_link_txns" {
 				if err := s.installTableCapture(table); err != nil {
 					return err

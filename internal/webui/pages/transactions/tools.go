@@ -4,6 +4,7 @@ package transactions
 
 import (
 	"context"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -41,22 +42,24 @@ func (p *ledger) scope(ctx context.Context) h.Node {
 
 func (p *ledger) days(ctx context.Context, t *rx.Track) string {
 	asked, today := p.look(t).view().Time, p.today(t)
-	first, last := ends(ctx, asked.From, asked.To, today)
-	from, to := i18n.Str("from", first), i18n.Str("to", last)
+	args := func(write func(ctx context.Context, day, today time.Time) string) []i18n.Arg {
+		first, last := ends(ctx, write, asked.From, asked.To, today)
+		return []i18n.Arg{i18n.Str("from", first), i18n.Str("to", last)}
+	}
 	switch {
 	case asked.From.Equal(asked.To):
-		return capital(design.Day(ctx, asked.From, today))
+		return capital(design.DayAlone(ctx, asked.From, today))
 	case asked.To.IsZero():
-		return i18n.T(ctx, "web.transactions.days.since", from)
+		return i18n.T(ctx, "web.transactions.days.since", args(design.Day)...)
 	case asked.From.IsZero():
-		return i18n.T(ctx, "web.transactions.days.until", to)
+		return i18n.T(ctx, "web.transactions.days.until", args(design.Day)...)
 	}
-	return i18n.T(ctx, "web.transactions.days", from, to)
+	return i18n.T(ctx, "web.transactions.days", args(design.DayAlone)...)
 }
 
 // tools find transactions, put them in another order and start selecting.
 func (p *ledger) tools(ctx context.Context, s rx.Getter[sheet]) h.Node {
-	return widgets.Stack(ctx, widgets.StackOpts{Row: true, Wrap: true, Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
+	return widgets.Stack(ctx, widgets.StackOpts{Row: true, Wrap: true, Gap: widgets.GapSM, AlignItems: widgets.AlignItemsStart, Items: []func(context.Context) h.Node{
 		func(ctx context.Context) h.Node {
 			return design.Filters(ctx, p.rc, design.FiltersOpts{
 				Search: kit.Msg("web.transactions.search"), KeepSearch: true, Filters: p.filters(), Views: p.saved(ctx),
@@ -64,16 +67,30 @@ func (p *ledger) tools(ctx context.Context, s rx.Getter[sheet]) h.Node {
 			})
 		},
 		p.order,
+		func(ctx context.Context) h.Node { return p.useAllButton(ctx, s) },
 		func(context.Context) h.Node {
 			// It follows the data and not the address, so that a selection comes and goes with its list.
-			return h.Key(func(t *rx.Track) bool { s := s(t); return s.look.layout == listing && s.CanEdit }, func(ctx context.Context, selects bool) h.Node {
-				p.chosen = nil
-				if !selects {
-					return h.Fragment()
+			return h.Key(func(t *rx.Track) layout {
+				s := s(t)
+				if !s.CanEdit {
+					return calendar
 				}
-				p.chosen = design.NewSelection(ctx, func(t *rx.Track) []string { return listed(s(t)) })
-				// On a phone the menu of the page has it, so that the search has room.
-				return h.If(func(t *rx.Track) bool { return !p.phone(t) }, p.chosen.Button)
+				return s.look.layout
+			}, func(ctx context.Context, mode layout) h.Node {
+				p.chosen, p.reviewChosen = nil, nil
+				switch mode {
+				case listing:
+					p.chosen = design.NewSelection(ctx, func(t *rx.Track) []string { return listed(s(t)) })
+					p.chosen.Says = p.sumOf(ctx, p.chosen)
+					// On a phone the menu of the page has it, so that the search has room. A table always
+					// shows its boxes.
+					return h.If(func(t *rx.Track) bool { return !p.phone(t) && !s(t).look.table() }, p.chosen.Button)
+				case reviewing:
+					p.reviewChosen = design.NewSelection(ctx, func(t *rx.Track) []string { return reviewShopIDs(s(t)) })
+					p.reviewChosen.Says = p.reviewSumOf(ctx, p.reviewChosen)
+					return h.If(func(t *rx.Track) bool { return !p.phone(t) && !s(t).look.reviewTable() }, p.reviewChosen.Button)
+				}
+				return h.Fragment()
 			})
 		},
 	}})
@@ -86,33 +103,73 @@ func (p *ledger) order(ctx context.Context) h.Node {
 		if now.layout == calendar {
 			return "web.transactions.view.calendar"
 		}
+		if now.table() {
+			return "web.transactions.by.table"
+		} else if now.flat() {
+			return "web.transactions.sorted." + sortWord(now.view().Sort, now.view().Down)
+		}
 		return "web.transactions.by." + orderWord(now.view().By)
 	}
 	return h.If(func(t *rx.Track) bool { return p.look(t).layout != reviewing && !p.phone(t) }, func(ctx context.Context) h.Node {
-		return widgets.Menu(ctx, widgets.MenuOpts{
-			Common: kit.Common{ID: "order"}, Variant: kit.Outline, Items: p.arrangements(),
-			Label: kit.Fn(func(t *rx.Track) string { return i18n.T(ctx, name(p.look(t))) }),
+		return h.Key(p.wide, func(ctx context.Context, wide bool) h.Node {
+			return design.Menu(ctx, widgets.MenuOpts{
+				Common: kit.Common{ID: "order"}, Variant: kit.Outline, Items: p.arrangements(wide),
+				Label: kit.Fn(func(t *rx.Track) string { return i18n.T(ctx, name(p.look(t))) }),
+			})
 		})
 	})
 }
 
-// arrangements are the entries of that menu.
-func (p *ledger) arrangements() []widgets.MenuEntry {
+// arrangements are the entries of that menu. In a wide window a table takes the place of the days, and
+// its headings sort. A list without headings has the ways to sort here.
+func (p *ledger) arrangements(wide bool) []widgets.MenuEntry {
 	var entries []widgets.MenuEntry
 	for _, by := range append([]transactions.By{transactions.ByDay}, orders...) {
+		word, table := orderWord(by), wide && by == transactions.ByDay
+		if table {
+			word = "table"
+		} else if by == transactions.ByAmount { // It is one of the ways to sort.
+			continue
+		}
 		entries = append(entries, widgets.MenuEntry{
-			ID: orderWord(by), Label: kit.Msg("web.transactions.by." + orderWord(by)), Radio: true,
-			Checked: func(t *rx.Track) bool { now := p.look(t); return now.layout == listing && now.view().By == by },
+			ID: word, Label: kit.Msg("web.transactions.by." + word), Radio: true,
+			Checked: func(t *rx.Track) bool {
+				now := p.look(t)
+				return now.layout == listing && (now.view().By == by && !now.flat() || table && now.table())
+			},
 			OnSelect: func() {
-				p.show(map[string]string{byKey: string(by), viewKey: "", dayKey: "", showKey: "", reviewKey: ""})
+				p.show(map[string]string{byKey: string(by), sortKey: "", viewKey: "", dayKey: "", pageKey: "", reviewKey: ""})
 			},
 		})
 	}
+	if !wide {
+		entries = append(entries, p.sortings()...)
+	}
 	return append(entries, widgets.MenuEntry{
 		ID: calendarView, Label: kit.Msg("web.transactions.view.calendar"), Radio: true,
-		Checked:  func(t *rx.Track) bool { return p.look(t).layout == calendar },
-		OnSelect: func() { p.show(map[string]string{viewKey: calendarView, byKey: "", showKey: "", reviewKey: ""}) },
+		Checked: func(t *rx.Track) bool { return p.look(t).layout == calendar },
+		OnSelect: func() {
+			p.show(map[string]string{viewKey: calendarView, byKey: "", sortKey: "", pageKey: "", reviewKey: ""})
+		},
 	})
+}
+
+// sortings are the orders for a list without headings to press.
+func (p *ledger) sortings() []widgets.MenuEntry {
+	var out []widgets.MenuEntry
+	for _, word := range []string{"-day", "day", "payee", "category", "account", "amount", "-amount"} {
+		out = append(out, widgets.MenuEntry{
+			ID: "sort" + word, Label: kit.Msg("web.transactions.sorted." + word), Radio: true,
+			Checked: func(t *rx.Track) bool {
+				now := p.look(t)
+				return now.flat() && sortWord(now.view().Sort, now.view().Down) == word
+			},
+			OnSelect: func() {
+				p.show(map[string]string{sortKey: word, byKey: "", viewKey: "", dayKey: "", pageKey: "", reviewKey: ""})
+			},
+		})
+	}
+	return out
 }
 
 func orderWord(by transactions.By) string {

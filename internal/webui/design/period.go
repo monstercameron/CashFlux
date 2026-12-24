@@ -75,9 +75,10 @@ func (o PeriodOpts) step(first time.Time, by int) time.Time {
 }
 
 var (
-	// periodStyle hangs the padding of the first arrow out, so that it lines up with the title.
+	// periodStyle frames the name and its arrows like the choices beside them. The frame is an outline, so
+	// that it adds nothing to the height of the arrows.
 	periodStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("display: inline-flex; align-items: center; max-width: 100%; margin-inline-start: calc(-1 * var(--fw-space-sm))"))
+		return css.Style(css.Decls("box-sizing: border-box; display: inline-flex; align-items: center; justify-content: space-between; min-block-size: var(--fw-control-icon); max-width: 100%; outline: var(--fw-line-default); outline-offset: calc(-1 * var(--fw-border-width)); border-radius: var(--fw-radius-sm)"))
 	}}
 	// periodNameStyle is as wide as the longest month, so that the buttons stay under the pointer. With
 	// large text on a phone it gives way, and the year goes below the month. A long month then reaches
@@ -93,7 +94,8 @@ var (
 // Period is ‹ March 2026 ›, for the scope of a page. The address holds ?month=2026-03, or
 // ?year=2026 with Years, and neither for the current one. The keys [ and ] step as well.
 //
-// Stands in for monstercameron/GoWebFrameWidgets#198.
+// The PeriodPicker of Widgets has a layout like this one, but its buttons move with the length of the
+// month and it cuts a long one off: monstercameron/GoWebFrameWidgets#315.
 func Period(ctx context.Context, rc *router.Context, o PeriodOpts) h.Node {
 	days := PeriodDays(rc, o)
 	step := func(by int) {
@@ -117,7 +119,7 @@ func Period(ctx context.Context, rc *router.Context, o PeriodOpts) h.Node {
 		}, h.SkipEditable())
 	}
 	arrow := func(id string, icon Icon, label string, by int) h.Node {
-		return kit.Button(ctx, kit.ButtonOpts{
+		return Button(ctx, kit.ButtonOpts{
 			Common: kit.Common{ID: id}, Label: kit.Msg(label), IconOnly: true, Leading: icon.Draw,
 			Variant: kit.Ghost, OnClick: func() { step(by) },
 		})

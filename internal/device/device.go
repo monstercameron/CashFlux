@@ -96,6 +96,10 @@ type Device struct {
 	typed *aiState
 	// typedSince is state.Since when typed was set.
 	typedSince time.Time
+	// typedJev is what is known about Jev, which is always kept for this window only.
+	typedJev *jevState
+	// typedJevSince is state.Since when typedJev was set.
+	typedJevSince time.Time
 	// webKeyLeft says whether something else than the open household holds webKey. Nil means that nobody
 	// has looked since a workspace or a copy was saved.
 	webKeyLeft *bool

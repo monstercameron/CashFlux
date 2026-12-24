@@ -35,7 +35,6 @@ func (p *page) holding(ctx context.Context) h.Node {
 		o := design.RecordOpts{
 			More:   []widgets.MenuEntry{transactions},
 			Answer: func(t *rx.Track) []design.Sentence { return holds(ctx, now(t)) },
-			Close:  p.close,
 		}
 		remove := widgets.MenuEntry{ID: "remove", Label: kit.Msg("web.investments.one.remove"), Tone: widgets.ToneDanger, OnSelect: func() { p.remove(now(rx.Untracked())) }}
 		if may.edit && !may.trade {
@@ -123,7 +122,7 @@ func facts(ctx context.Context, now rx.Getter[investments.Holding]) h.Node {
 		}
 		add("shares", howMany(ctx, held.Shares, held.Unit))
 		if !held.Expires.IsZero() {
-			add("expires", design.Day(ctx, held.Expires, held.Today))
+			add("expires", design.DayAlone(ctx, held.Expires, held.Today))
 		}
 		if !held.Unclear && !held.Expired {
 			add("price", priced(ctx, held.Price, held.Priced, held.Today))
@@ -156,7 +155,7 @@ func (p *page) bought(ctx context.Context, now rx.Getter[investments.Holding], c
 		for _, purchase := range held.Purchases {
 			row := design.Row{
 				ID: purchase.ID, Title: many(ctx, "web.investments.bought.count", purchase.Shares, held.Unit), Note: purchase.Note,
-				Facts: []design.Fact{{Text: design.Day(ctx, purchase.Day, held.Today)}, {Text: i18n.T(ctx, heldKey(purchase.Long))}},
+				Facts: []design.Fact{{Text: design.DayAlone(ctx, purchase.Day, held.Today)}, {Text: i18n.T(ctx, heldKey(purchase.Long))}},
 			}
 			if !purchase.CostUnknown && !held.Unclear {
 				row.Total = total(purchase.Paid)
@@ -212,7 +211,7 @@ func paid(ctx context.Context, now rx.Getter[investments.Holding]) h.Node {
 				rows := make([]design.Row, len(held.Paid.Rows))
 				for i, payout := range held.Paid.Rows {
 					rows[i] = design.Row{
-						ID: payout.TransactionID, Title: design.Day(ctx, payout.Day, held.Today), Total: total(payout.Amount),
+						ID: payout.TransactionID, Title: design.DayAlone(ctx, payout.Day, held.Today), Total: total(payout.Amount),
 						Href: pageOf("/transactions", design.OpenKey, payout.TransactionID),
 					}
 				}

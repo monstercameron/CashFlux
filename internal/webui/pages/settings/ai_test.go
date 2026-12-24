@@ -42,7 +42,7 @@ func (o *oldKey) RemoveOldWebKey(context.Context) error {
 func TestOldWebKey(t *testing.T) {
 	s, _ := open(t, "/settings?view=ai", func(f *fake) { f.API = &oldKey{API: f.API, stuck: true} })
 	s.WaitFor("the line", has(s, "Your key for searching the web is no longer used."))
-	if has(s, "Who answers")() || has(s, "Add key")() {
+	if has(s, "Answer questions and read files")() || has(s, "Add key")() {
 		t.Errorf("something is offered that cannot work:\n%s", s.Text())
 	}
 	s.Press("button", "Remove it")
@@ -68,7 +68,7 @@ func TestKeyIsTestedOnlyWhenAIIsOn(t *testing.T) {
 	s.Fill("Address of another service", "https://ai.example")
 	s.Press("button", "Save key")
 	s.WaitFor("the key", func() bool {
-		return has(s, "Saved, ends in 9f1c")() && has(s, "Not tested yet")() && has(s, "Choosing this sends your key to https://ai.example to test it.")()
+		return has(s, "Saved, ends in 9f1c")() && has(s, "Not tested yet")() && has(s, "Turning this on sends your key to https://ai.example to test it.")()
 	})
 	if now, err := api.Service(t.Context()); err != nil || now.Mode != settings.AIOff {
 		t.Errorf("got %+v, %v", now, err)
@@ -147,5 +147,54 @@ func TestRememberKeyChoice(t *testing.T) {
 	s.WaitFor("forgets text", has(s, "CashFlux forgets the key, the model and the limit"))
 	if has(s, label)() {
 		t.Error("offered to remember the key on a device that forgets everything")
+	}
+}
+
+// noKeys is a device without any key.
+func noKeys(t *testing.T) func(*fake) {
+	return func(f *fake) {
+		if err := f.API.RemoveKey(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// Turning a service on without a key asks for the key first, and is done in one go.
+func TestSwitchesAskForAKey(t *testing.T) {
+	s, api := open(t, "/settings?view=ai", noKeys(t))
+	s.WaitFor("the switches", has(s, "Answer questions and read files"))
+	s.Press("switch", "Answer questions and read files")
+	s.WaitFor("the form", has(s, "Testing sends the key to OpenAI (api.openai.com)."))
+	s.Fill("Key for the AI service", "sk-example-9f1c")
+	s.Press("button", "Test key and turn on")
+	s.WaitFor("AI on", has(s, "The key works, and AI is on"))
+	s.Press("switch", "Suggest categories")
+	s.WaitFor("the form for Jev", has(s, "You get one at typesafe.ai."))
+	s.Fill("Key for Jev", "ts-example-7d2e")
+	s.Press("button", "Test key and turn on")
+	s.WaitFor("Jev on", has(s, "The key works, and Jev is on"))
+	now, err := api.Service(t.Context())
+	if err != nil || now.Mode != settings.AIKey || !now.Jev.On || now.Jev.KeyEnd != "7d2e" || now.KeyEnd != "9f1c" {
+		t.Errorf("got %+v, %v", now, err)
+	}
+}
+
+// The way to OpenAI is a switch, and there is none for a service of one's own.
+func TestRelaySwitch(t *testing.T) {
+	s, api := open(t, "/settings?view=ai")
+	s.WaitFor("the switch", has(s, "Send through the CashFlux server"))
+	s.Press("switch", "Send through the CashFlux server")
+	s.WaitFor("the change", func() bool { now, err := api.Service(t.Context()); return err == nil && now.Relay })
+	if err := api.SetKey(t.Context(), settings.KeyDraft{Key: "sk-example-9f1c", Address: "https://ai.example"}); err != nil {
+		t.Fatal(err)
+	}
+	s, _ = open(t, "/settings?view=ai", func(f *fake) {
+		if err := f.API.SetKey(t.Context(), settings.KeyDraft{Key: "sk-example-9f1c", Address: "https://ai.example"}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	s.WaitFor("the own service", has(s, "https://ai.example"))
+	if has(s, "Send through the CashFlux server")() {
+		t.Error("the server passes nothing on to an own service")
 	}
 }

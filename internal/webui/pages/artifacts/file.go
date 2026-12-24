@@ -47,7 +47,6 @@ func (f *files) record(ctx context.Context, close func()) h.Node {
 		now := func(t *rx.Track) artifacts.File { at, _ := f.open.Get(t); return at.file }
 		o := design.RecordOpts{
 			Answer: func(t *rx.Track) []design.Sentence { page, _ := f.page.Get(t); return isFor(ctx, now(t), page) },
-			Close:  close,
 		}
 		f.actions(ctx, file, l, &o)
 		if file.State == artifacts.Here {
@@ -212,7 +211,7 @@ func (f *files) details(ctx context.Context, file artifacts.File) h.Node {
 		add("size", design.Bytes(ctx, file.Bytes))
 	}
 	if !file.Added.IsZero() {
-		add("added", design.Day(ctx, file.Added, f.page.Peek().Today))
+		add("added", design.DayAlone(ctx, file.Added, f.page.Peek().Today))
 	}
 	add("file", file.FileName)
 	return widgets.Descriptions(ctx, widgets.DescriptionsOpts{Inline: true, Items: items})

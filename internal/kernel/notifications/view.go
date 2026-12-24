@@ -27,6 +27,8 @@ const (
 	groupFrom = 3
 	// streakDays is how far back days without spending are counted.
 	streakDays = 90
+	// latestAlerts is how many alerts the bell lists.
+	latestAlerts = 10
 )
 
 func (s service) Page(ctx context.Context, lens Lens) (Page, error) {
@@ -94,6 +96,13 @@ func (s service) Bell(ctx context.Context) (Bell, error) {
 		now := s.k.Now()
 		seen, err := lastVisit(r, now)
 		if err != nil {
+			return bell, err
+		}
+		// Those raised at one time stand in the order the page has them in.
+		latest := slices.Clone(notificationview.Visible(items, now.Unix()))
+		notificationview.SortForAttention(latest)
+		slices.SortStableFunc(latest, func(a, b notifyfeed.Item) int { return cmp.Compare(b.At, a.At) })
+		if bell.Latest, err = alerts(r, now, seen, latest[:min(len(latest), latestAlerts)]); err != nil {
 			return bell, err
 		}
 		items = notificationview.Select(items, now.Unix(), notificationview.Filter{View: notificationview.ViewNeeds})

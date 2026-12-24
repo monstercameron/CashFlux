@@ -13,41 +13,42 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/kernelread/aidesk"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/settings"
 )
 
 // helper is a service that answers as it is told, and keeps what it got.
 type helper struct {
-	terms  Terms
+	terms  aidesk.Terms
 	answer string
 	err    error
-	got    []Request
+	got    []aidesk.Job
 	before func()
 	// What Answer says about the cost.
 	reached      bool
 	tokens, cost int64
 }
 
-func (s *helper) Terms(context.Context, Request) (Terms, error) { return s.terms, nil }
+func (s *helper) Terms(context.Context, aidesk.Job) (aidesk.Terms, error) { return s.terms, nil }
 
-func (s *helper) Send(_ context.Context, r Request) (Reply, error) {
+func (s *helper) Send(_ context.Context, r aidesk.Job) (aidesk.Reply, error) {
 	s.got = append(s.got, r)
 	if s.before != nil {
 		s.before()
 	}
-	return Reply{Text: s.answer, Reached: s.reached, Tokens: s.tokens, Cost: s.cost}, s.err
+	return aidesk.Reply{Text: s.answer, Reached: s.reached, Tokens: s.tokens, Cost: s.cost}, s.err
 }
 
 var picture = []byte("\x89PNG and the rest")
 
-const photo = `{"kind":"receipt","shop":"Corner Market","day":"2026-06-14","total":"4.50","currency":"USD","balance_at_start":"","balance_at_end":"",
+const photo = `{"kind":"receipt","shop":"Corner Market","day":"2026-06-14","total":"4.50","currency":"USD","accounts":[],
 	"rows":[{"day":"","text":"Bread","amount":"3.20","category":"Food","currency":""},{"day":"","text":"Milk","amount":"?","category":"","currency":""}]}`
 
 func (h home) withService() (home, *helper) {
 	cost := money.New(1, "USD")
-	s := &helper{terms: Terms{To: "one", Service: "OpenAI", Through: OwnKey, Cost: &cost}, answer: photo}
-	h.s = newService(h.Kernel, s)
+	s := &helper{terms: aidesk.Terms{To: "one", Service: "OpenAI", Through: OwnKey, Cost: &cost}, answer: photo}
+	h.s = newService(h.Kernel, aidesk.New(h.Kernel, s))
 	return h, s
 }
 
@@ -87,8 +88,13 @@ func TestAPictureIsSentOnlyAfterAgreeing(t *testing.T) {
 	if r.Unread || r.Receipt.Total.Amount != 4_50 || r.Receipt.Rest.Amount != 1_30 || r.Receipt.Lines[0].Category != "" || r.Receipt.Lines[0].ProposedCategory != "Food" || r.Receipt.Lines[1].Amount.Amount != 0 {
 		t.Errorf("got %+v", r.Receipt)
 	}
-	_, err = h.s.Offer(t.Context(), "photo", AskRead) // It is read.
-	refused(t, err, ProblemChoice)
+	if o = h.offer("photo", AskRead); !o.Read || o.Lines != 1 || o.Agreed == "" {
+		t.Errorf("to read it again: %+v", o)
+	}
+	h.decide("photo", Decision{Kind: Wait}, r.Lines.Need[0].ID)
+	h.add("photo")
+	_, err = h.s.Offer(t.Context(), "photo", AskRead) // Its file is gone.
+	refused(t, err, ProblemFinished)
 }
 
 func TestAnAgreementHoldsForOneFileAndOneHour(t *testing.T) {
@@ -120,7 +126,7 @@ func TestAnAgreementHoldsForOneService(t *testing.T) {
 	if _, err := h.s.Read(t.Context(), "photo", File{Name: "receipt.png", MIME: "image/png", Data: picture}); err != nil {
 		t.Fatal(err)
 	}
-	for _, other := range []Terms{
+	for _, other := range []aidesk.Terms{
 		{To: "one", Service: "https://elsewhere.example", Through: OwnKey}, {To: "one", Service: "OpenAI", Through: Server}, {To: "another", Service: "OpenAI", Through: OwnKey},
 	} {
 		before := s.terms
@@ -165,7 +171,7 @@ func TestAFailedServiceLeavesTheImport(t *testing.T) {
 		t.Fatal(err)
 	}
 	for code, err := range map[string]error{
-		ProblemOffline: ErrOffline, ProblemKey: ErrKey, ProblemCredit: ErrCredit, ProblemBusy: ErrBusy, ProblemSettings: ErrSettings,
+		ProblemOffline: aidesk.ErrOffline, ProblemKey: aidesk.ErrKey, ProblemCredit: aidesk.ErrCredit, ProblemBusy: aidesk.ErrBusy, ProblemSettings: aidesk.ErrModel,
 		ProblemService: errors.New("broken"),
 	} {
 		s.err = err
@@ -204,8 +210,8 @@ func TestWhyNothingCanBeSent(t *testing.T) {
 
 func TestAStatementThatAServiceRead(t *testing.T) {
 	h, s := newHome(t).withService()
-	s.answer = `{"kind":"statement","shop":"","day":"","total":"","currency":"","balance_at_start":"100.00","balance_at_end":"140.00",
-		"rows":[{"day":"2026-06-03","text":"SHOP \"A\"","amount":"-50.00","category":"Food","currency":""},{"day":"2026-06-04","text":"PAYMENT THANK YOU","amount":"10.00","category":"","currency":""}]}`
+	s.answer = `{"kind":"statement","shop":"","day":"","total":"","currency":"","rows":[],"accounts":[{"name":"","number":"","currency":"","from":"","to":"","balance_at_start":"100.00","balance_at_end":"140.00",
+		"rows":[{"day":"2026-06-03","text":"SHOP \"A\"","amount":"-50.00","category":"Food","currency":""},{"day":"2026-06-04","text":"PAYMENT THANK YOU","amount":"10.00","category":"","currency":""}]}]}`
 	if _, err := h.s.Read(t.Context(), "scan", File{Name: "card.png", MIME: "image/png", Data: picture}); err != nil {
 		t.Fatal(err)
 	}
@@ -244,8 +250,8 @@ func TestBalancesOfAStatementThatAServiceRead(t *testing.T) {
 			yen := account("yen", "Yen", domain.TypeChecking, 0)
 			yen.Currency, yen.OpeningBalance.Currency = "JPY", "JPY"
 			kerneltest.Seed(t, h.Fixture, kernel.Accounts, yen)
-			s.answer = `{"kind":"statement","shop":"","day":"","total":"","currency":"` + c.currency + `","balance_at_start":"` + c.start + `","balance_at_end":"` + c.end + `",
-				"rows":[{"day":"2026-06-03","text":"RAMEN","amount":"-5000","category":"","currency":""}]}`
+			s.answer = `{"kind":"statement","shop":"","day":"","total":"","currency":"","rows":[],"accounts":[{"name":"","number":"","currency":"` + c.currency + `","from":"","to":"","balance_at_start":"` + c.start + `","balance_at_end":"` + c.end + `",
+				"rows":[{"day":"2026-06-03","text":"RAMEN","amount":"-5000","category":"","currency":""}]}]}`
 			if _, err := h.s.Read(t.Context(), "scan", File{Name: "page.png", MIME: "image/png", Data: picture}); err != nil {
 				t.Fatal(err)
 			}
@@ -286,8 +292,8 @@ func TestBalancesOfAStatementThatAServiceRead(t *testing.T) {
 // The import keeps saying so after it was added.
 func TestAFinishedStatementSaysWhatWasNotCompared(t *testing.T) {
 	h, s := newHome(t).withService()
-	s.answer = `{"kind":"statement","shop":"","day":"","total":"","currency":"JPY","balance_at_start":"50000","balance_at_end":"45000",
-		"rows":[{"day":"2026-06-03","text":"RAMEN","amount":"-5000","category":"","currency":""}]}`
+	s.answer = `{"kind":"statement","shop":"","day":"","total":"","currency":"","rows":[],"accounts":[{"name":"","number":"","currency":"JPY","from":"","to":"","balance_at_start":"50000","balance_at_end":"45000",
+		"rows":[{"day":"2026-06-03","text":"RAMEN","amount":"-5000","category":"","currency":""}]}]}`
 	if _, err := h.s.Read(t.Context(), "scan", File{Name: "page.png", MIME: "image/png", Data: picture}); err != nil {
 		t.Fatal(err)
 	}
@@ -321,8 +327,8 @@ func TestBalancesOfAStatementInKWDRespectHouseholdUnits(t *testing.T) {
 			dinar := account("dinar", "Dinar", domain.TypeChecking, 0)
 			dinar.Currency, dinar.OpeningBalance.Currency = "KWD", "KWD"
 			kerneltest.Seed(t, h.Fixture, kernel.Accounts, dinar)
-			s.answer = `{"kind":"statement","shop":"","day":"","total":"","currency":"KWD","balance_at_start":"` + tc.start + `","balance_at_end":"` + tc.end + `",
-				"rows":[{"day":"2026-06-03","text":"GROCERY","amount":"` + tc.amount + `","category":"","currency":""}]}`
+			s.answer = `{"kind":"statement","shop":"","day":"","total":"","currency":"","rows":[],"accounts":[{"name":"","number":"","currency":"KWD","from":"","to":"","balance_at_start":"` + tc.start + `","balance_at_end":"` + tc.end + `",
+				"rows":[{"day":"2026-06-03","text":"GROCERY","amount":"` + tc.amount + `","category":"","currency":""}]}]}`
 			if _, err := h.s.Read(t.Context(), "scan", File{Name: "page.png", MIME: "image/png", Data: picture}); err != nil {
 				t.Fatal(err)
 			}
@@ -338,6 +344,46 @@ func TestBalancesOfAStatementInKWDRespectHouseholdUnits(t *testing.T) {
 				t.Fatalf("got %+v, want start=%d end=%d KWD off=0", r.Check, tc.wantStart, tc.wantEnd)
 			}
 		})
+	}
+}
+
+// A service that was switched on for categories is asked by itself, once for each question. Any other one
+// waits until somebody agrees.
+func TestAskSmart(t *testing.T) {
+	h, s := newHome(t).withService()
+	h.read("june", "checking", "06/15/2026,ZORP,-912.34\n06/17/2026,QUUX,-7.00\n")
+	s.answer = `{"items":[{"i":0,"category":"Food"}]}`
+	ask := func(want, sent int) {
+		t.Helper()
+		if found, err := h.s.AskSmart(t.Context(), "june"); err != nil || found != want || len(s.got) != sent {
+			t.Errorf("got %d, %v after %d requests, want %d after %d", found, err, len(s.got), want, sent)
+		}
+	}
+	ask(0, 0)
+	s.terms.Standing, s.terms.Blocked = true, BlockedOffline
+	ask(0, 0)
+	s.terms.Blocked = ""
+	h.Identity.Become(domain.RoleViewer)
+	ask(0, 0)
+	h.Identity.Become(domain.RoleOwner)
+	ask(1, 1)
+	if r := h.review("june"); r.Lines.New[0].ProposedCategory != "Food" || r.Lines.New[0].Category != "" || r.Lines.New[1].ProposedCategory != "" {
+		t.Errorf("got %+v", r.Lines.New)
+	}
+	if sent := s.got[0]; len(sent.Lines) != 2 || strings.Contains(sent.Texts, "912") {
+		t.Errorf("sent %+v", sent)
+	}
+	s.answer = `{"items":[]}`
+	ask(0, 2) // about the other line alone
+	ask(0, 2)
+	if _, err := h.s.Read(t.Context(), "photo", File{Name: "receipt.png", MIME: "image/png", Data: picture}); err != nil {
+		t.Fatal(err)
+	}
+	if found, err := h.s.AskSmart(t.Context(), "photo"); found != 0 || err != nil || len(s.got) != 2 {
+		t.Errorf("a file that is not read: %d, %v", found, err)
+	}
+	if _, err := h.s.AskSmart(t.Context(), "none"); !errors.Is(err, kernel.ErrNotFound) {
+		t.Errorf("no such import: %v", err)
 	}
 }
 
@@ -368,4 +414,49 @@ func TestCategoriesAreAskedForWithoutAmounts(t *testing.T) {
 	}
 	_, err = h.s.Offer(t.Context(), "june", "sing")
 	refused(t, err, ProblemChoice)
+}
+
+func TestPageReportsServiceBlockedWithoutSending(t *testing.T) {
+	h := newHome(t)
+	if p := h.page(View{}); p.ServiceBlocked != BlockedKey {
+		t.Errorf("without worker: ServiceBlocked = %q, want %q", p.ServiceBlocked, BlockedKey)
+	}
+	h, s := h.withService()
+	for blocked, want := range map[Blocked]Blocked{
+		"":             "",
+		BlockedOff:     BlockedOff,
+		BlockedKey:     BlockedKey,
+		BlockedRefused: BlockedRefused,
+		BlockedOffline: BlockedOffline,
+		BlockedLimit:   BlockedLimit,
+		BlockedPrice:   "",
+		BlockedCost:    "",
+	} {
+		s.terms.Blocked = blocked
+		if got := h.page(View{}).ServiceBlocked; got != want {
+			t.Errorf("blocked %q: ServiceBlocked = %q, want %q", blocked, got, want)
+		}
+	}
+	if len(s.got) != 0 {
+		t.Errorf("Page sent %d requests", len(s.got))
+	}
+}
+
+func TestSmartFlagKeepsCSVForOfferWithoutChangingNormalImports(t *testing.T) {
+	h, s := newHome(t).withService()
+	plainCSV := []byte("Date,Description,Amount\n" + june)
+	smartCSV := []byte("Date,Description,Amount\n06/15/2026,CAFE,-4.50\n06/16/2026,BAKERY,-8.00\n")
+	if out, err := h.s.Read(t.Context(), "plain", File{Name: "plain.csv", AccountID: "checking", Data: plainCSV}); err != nil || out.ServiceToo {
+		t.Fatalf("plain CSV: %+v, %v", out, err)
+	}
+	if _, err := h.s.Offer(t.Context(), "plain", AskRead); err == nil {
+		t.Error("plain CSV should not be held for AskRead")
+	}
+	if out, err := h.s.Read(t.Context(), "smart", File{Name: "smart.csv", AccountID: "checking", Data: smartCSV, Smart: true}); err != nil || !out.ServiceToo {
+		t.Fatalf("smart CSV: %+v, %v", out, err)
+	}
+	o := h.offer("smart", AskRead)
+	if !o.Read || o.Lines != 2 || o.Agreed == "" || len(s.got) != 0 {
+		t.Errorf("smart CSV offer = %+v, sent %d", o, len(s.got))
+	}
 }

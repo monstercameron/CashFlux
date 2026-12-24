@@ -36,6 +36,8 @@ func (r *review) draw(ctx context.Context) h.Node {
 	r.places = map[string]*h.ElRef{"need": {}, "new": {}, "rest": {}}
 	r.data = design.ReadBy(ctx, rx.Const(r.id), look(r.area.Review))
 	r.refresh = r.data.Reload
+	// The lines are complete without it, so it is no reason to say anything when that does not work.
+	design.ReadBy(ctx, rx.Const(r.id), r.area.AskSmart)
 	main := widgets.Action{ID: "main", Label: kit.Fn(func(t *rx.Track) string { return r.mainLabel(ctx, r.now(t)) }), OnClick: func() { r.main(ctx) }, Busy: r.do.IsBusy}
 	return h.Fragment(
 		design.Page(ctx, design.PageOpts{
@@ -170,6 +172,9 @@ func (r *review) more(ctx context.Context, now documents.Review) []widgets.MenuE
 	var out []widgets.MenuEntry
 	if now.Kind == documents.Statement && !now.Unread {
 		out = append(out, widgets.MenuEntry{ID: "line", Label: kit.Msg("web.documents.review.line"), OnSelect: func() { r.open(lineKey, design.OpenNew) }})
+		if now.ReadsAgain {
+			out = append(out, r.readAgain(now))
+		}
 		if now.NoCategory > 0 {
 			out = append(out, widgets.MenuEntry{ID: "ask", Label: kit.Msg("web.documents.review.ask"), OnSelect: func() { r.open(sendKey, sendsNames) }})
 		}
@@ -180,6 +185,15 @@ func (r *review) more(ctx context.Context, now documents.Review) []widgets.MenuE
 			Then: func(kernel.Receipt) { r.rc.Navigate("/documents") },
 		})
 	}})
+}
+
+// readAgain offers to have the file read by a service, also when one did before.
+func (r *review) readAgain(now documents.Review) widgets.MenuEntry {
+	label := "web.documents.review.smart"
+	if now.ReadBy != "" {
+		label = "web.documents.review.smartAgain"
+	}
+	return widgets.MenuEntry{ID: "smart", Label: kit.Msg(label), OnSelect: func() { r.open(sendKey, sendsFile) }}
 }
 
 // opening says what the file brings and what is missing.

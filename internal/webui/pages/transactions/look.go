@@ -3,6 +3,7 @@
 package transactions
 
 import (
+	"cmp"
 	"net/url"
 	"slices"
 	"strconv"
@@ -45,7 +46,11 @@ const (
 	viewKey = "view"
 	byKey   = "by"
 	dayKey  = "day"
+	// showKey is how many transactions a page of the list has, pageKey which page it is.
 	showKey = "show"
+	pageKey = "page"
+	// sortKey is the column of the table, with a minus before it when the largest comes first.
+	sortKey = "sort"
 )
 
 const (
@@ -54,11 +59,12 @@ const (
 	allMonths = "all"
 	// calendarView is the value of viewKey for the calendar.
 	calendarView = "calendar"
-	// step is how many more transactions a press on "Show more" brings.
-	step = 50
 	// restBeforeSearch is how long typing pauses before a drawer searches.
 	restBeforeSearch = 250 * time.Millisecond
 )
+
+// pageSizes are how many transactions a page can have. The first one is the usual one.
+var pageSizes = []int{25, 50, 100}
 
 var (
 	timeKeys   = []string{monthKey, yearKey, monthsKey, fromKey, toKey}
@@ -66,11 +72,14 @@ var (
 		design.SearchKey, accountKey, categoryKey, design.MemberKey, budgetKey, eventKey, tagKey, shopKey,
 		bankKey, kindKey, documentKey, flowKey, stateKey, sourceKey, minKey, maxKey,
 	}
-	lookKeys = append(slices.Concat(timeKeys, filterKeys), reviewKey, viewKey, byKey, dayKey, showKey, savedKey)
+	lookKeys = append(slices.Concat(timeKeys, filterKeys), reviewKey, viewKey, byKey, sortKey, dayKey, showKey, pageKey, savedKey)
 
 	flows  = []transactions.Flow{transactions.In, transactions.Out, transactions.Moved, transactions.Correction}
 	states = []transactions.State{
 		transactions.Uncleared, transactions.Cleared, transactions.LeftOut, transactions.WithReceipt, transactions.Unpaired, transactions.Uneven,
+	}
+	sorts = []transactions.Sort{
+		transactions.SortDay, transactions.SortPayee, transactions.SortCategory, transactions.SortAccount, transactions.SortMember, transactions.SortAmount,
 	}
 	orders = []transactions.By{transactions.ByCategory, transactions.ByShop, transactions.ByAccount, transactions.ByAmount}
 )
@@ -89,9 +98,30 @@ const (
 type look struct {
 	layout layout
 	words  string
+	// wide says that the window has room for a table.
+	wide bool
 }
 
-func lookAt(rc *router.Context) rx.Getter[look] {
+// paged reports that the list is one long one, with pages, and not a group for each category, shop or
+// account.
+func (l look) paged() bool {
+	by := known(orders, l.values().Get(byKey))
+	return l.layout == listing && (by == transactions.ByDay || by == transactions.ByAmount)
+}
+
+// table reports that the list is a table with headings.
+func (l look) table() bool { return l.wide && l.paged() }
+
+// reviewTable reports that the review is a table with headings.
+func (l look) reviewTable() bool { return l.wide && l.layout == reviewing }
+
+// flat reports that it has no days either: a table, or on a narrow screen a list that somebody sorted.
+func (l look) flat() bool {
+	by, _ := sortIn(l.values())
+	return l.paged() && (l.wide || by != "")
+}
+
+func lookAt(rc *router.Context, wide rx.Getter[bool]) rx.Getter[look] {
 	return func(t *rx.Track) look {
 		// Location is not followed from here (monstercameron/GoWebFrameWerks#224), and the words change
 		// one after the other: between "from" and "to" they ask for days nobody chose. So the page
@@ -104,7 +134,7 @@ func lookAt(rc *router.Context) rx.Getter[look] {
 				words[key] = values
 			}
 		}
-		out := look{words: words.Encode()}
+		out := look{words: words.Encode(), wide: wide(t)}
 		switch {
 		case words.Get(reviewKey) != "":
 			out.layout = reviewing
@@ -114,6 +144,9 @@ func lookAt(rc *router.Context) rx.Getter[look] {
 		return out
 	}
 }
+
+// days returns the chosen calendar days from the address, normalized and sorted ascending.
+func (l look) days() []time.Time { return parseDays(l.values()[dayKey]) }
 
 func (l look) values() url.Values {
 	words, _ := url.ParseQuery(l.words)
@@ -147,11 +180,39 @@ func (l look) view() transactions.View {
 			out.Review = transactions.TransfersOnly
 		}
 	}
-	out.Day, _ = time.Parse(time.DateOnly, words.Get(dayKey))
+	if l.flat() || l.reviewTable() {
+		out.Table = true
+		out.Sort, out.Down = sortIn(words)
+	}
+	out.Days = parseDays(words[dayKey])
 	if n, err := strconv.Atoi(words.Get(showKey)); err == nil && n > 0 {
 		out.Limit = n
 	}
+	if l.paged() || l.reviewTable() {
+		out.Limit = cmp.Or(out.Limit, pageSizes[0])
+		if page, err := strconv.Atoi(words.Get(pageKey)); err == nil && page > 1 {
+			out.Skip = (page - 1) * out.Limit
+		}
+	}
 	return out
+}
+
+// sortIn reads the column of a table. What a phone calls the largest first is the amount here.
+func sortIn(words url.Values) (transactions.Sort, bool) {
+	word, down := strings.CutPrefix(words.Get(sortKey), "-")
+	by := known(sorts, word)
+	if by == "" && words.Get(byKey) == string(transactions.ByAmount) {
+		return transactions.SortAmount, false
+	}
+	return by, down && by != ""
+}
+
+// sortWord is sortIn turned round.
+func sortWord(by transactions.Sort, down bool) string {
+	if by != "" && down {
+		return "-" + string(by)
+	}
+	return string(by)
 }
 
 // amounts are the filter by amount, in the household's currency.
@@ -234,7 +295,7 @@ func words(view transactions.View) map[string]string {
 	}
 	for key, value := range map[string]string{
 		design.SearchKey: view.Search, shopKey: view.Shop, bankKey: view.BankID, kindKey: string(view.Kind), sourceKey: string(view.Source),
-		budgetKey: view.BudgetID, eventKey: view.EventID, documentKey: view.ImportID, flowKey: string(view.Flow), stateKey: string(view.State), byKey: string(view.By),
+		budgetKey: view.BudgetID, eventKey: view.EventID, documentKey: view.ImportID, flowKey: string(view.Flow), stateKey: string(view.State), byKey: string(view.By), sortKey: sortWord(view.Sort, view.Down),
 		accountKey: strings.Join(view.AccountIDs, ","), categoryKey: strings.Join(view.CategoryIDs, ","),
 		design.MemberKey: strings.Join(view.MemberIDs, ","), tagKey: strings.Join(view.Tags, ","),
 	} {

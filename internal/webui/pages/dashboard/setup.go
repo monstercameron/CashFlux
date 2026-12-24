@@ -26,7 +26,7 @@ func (s sheet) starting() bool {
 
 // setup lists the first steps, the ones already taken included, and how many those are.
 func (p *home) setup(ctx context.Context) h.Node {
-	return widgets.Panel(ctx, widgets.PanelOpts{
+	return design.Panel(ctx, widgets.PanelOpts{
 		Title: kit.Msg("web.dashboard.setup.title"), HeadingLevel: 2,
 		Subtitle: kit.Fn(func(t *rx.Track) string {
 			s, _ := p.data.Get(t)

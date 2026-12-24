@@ -35,6 +35,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/household"
 	"github.com/monstercameron/CashFlux/internal/kernel/investments"
 	"github.com/monstercameron/CashFlux/internal/kernel/loans"
+	"github.com/monstercameron/CashFlux/internal/kernel/menu"
 	"github.com/monstercameron/CashFlux/internal/kernel/networth"
 	"github.com/monstercameron/CashFlux/internal/kernel/notifications"
 	"github.com/monstercameron/CashFlux/internal/kernel/pages"
@@ -42,12 +43,14 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
 	"github.com/monstercameron/CashFlux/internal/kernel/reports"
 	"github.com/monstercameron/CashFlux/internal/kernel/rules"
+	"github.com/monstercameron/CashFlux/internal/kernel/search"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 	"github.com/monstercameron/CashFlux/internal/kernel/setup"
 	"github.com/monstercameron/CashFlux/internal/kernel/studio"
 	"github.com/monstercameron/CashFlux/internal/kernel/tasks"
 	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
 	"github.com/monstercameron/CashFlux/internal/kernel/workflows"
+	"github.com/monstercameron/CashFlux/internal/kernelread/aidesk"
 	"github.com/monstercameron/CashFlux/internal/memberrole"
 	"github.com/monstercameron/CashFlux/internal/store"
 )
@@ -84,6 +87,7 @@ type Host struct {
 	Household   household.API
 	Investments investments.API
 	Loans       loans.API
+	Menu        menu.API
 	NetWorth    networth.API
 	// OldNetWorth serves the screen that the new page replaces, and goes away with it.
 	OldNetWorth   networth.OldAPI
@@ -93,6 +97,7 @@ type Host struct {
 	Recurring     recurring.API
 	Reports       reports.API
 	Rules         rules.API
+	Search        search.API
 	Settings      settings.API
 	Setup         setup.API
 	Studio        studio.API
@@ -111,10 +116,8 @@ type Host struct {
 
 // Options are the parts of the host that depend on the platform.
 type Options struct {
-	// FileReader reaches the AI service that reads pictures and scanned files. Nil is none.
-	FileReader documents.Reader
-	// Asker reaches the AI service of the settings for the assistant. Nil is none.
-	Asker assistant.Asker
+	// AI reaches the AI services for every area that asks one. Nil is none.
+	AI aidesk.Service
 	// Keep is assistant.Outside.Keep.
 	Keep func(ctx context.Context) error
 	// Device is where PINs and the person using the app are kept. Without one they are forgotten when
@@ -157,10 +160,11 @@ func New(app *appstate.App, options Options) (*Host, error) {
 	if err != nil {
 		return nil, err
 	}
+	desk := aidesk.New(k, options.AI)
 	if options.Settings != nil {
 		options.Settings.Guard(replacing(k, app.Log(), device))
 	}
-	asks := assistantOutside(k, options.Asker)
+	asks := assistantOutside(k, options.AI)
 	asks.Keep = options.Keep
 	*host = Host{
 		Kernel:        k,
@@ -172,12 +176,12 @@ func New(app *appstate.App, options Options) (*Host, error) {
 		Artifacts:     artifacts.New(k),
 		Assistant:     assistant.NewWith(k, asks),
 		Budgets:       budgets.New(k),
-		Categories:    categories.New(k),
+		Categories:    categories.NewWithDesk(k, desk),
 		Credit:        credit.New(k),
 		Dashboard:     dashboard.New(k),
 		OldDashboard:  dashboard.NewOld(k),
 		Debt:          debt.New(k),
-		Documents:     documents.NewWithReader(k, options.FileReader),
+		Documents:     documents.NewWithDesk(k, desk),
 		Duplicates:    duplicates.New(k),
 		Events:        events.New(k),
 		FixPlan:       fixplan.New(k),
@@ -188,6 +192,7 @@ func New(app *appstate.App, options Options) (*Host, error) {
 		Household:     household.New(k, device, tell(options.Observers)),
 		Investments:   investments.New(k),
 		Loans:         loans.New(k),
+		Menu:          menu.New(k),
 		NetWorth:      networth.New(k),
 		OldNetWorth:   networth.NewOld(k),
 		Notifications: notifications.New(k),
@@ -196,11 +201,12 @@ func New(app *appstate.App, options Options) (*Host, error) {
 		Recurring:     recurring.New(k),
 		Reports:       reports.New(k),
 		Rules:         rules.New(k),
+		Search:        search.New(k),
 		Settings:      settings.NewWithHost(k, options.Settings),
 		Setup:         setup.New(k, sampleHousehold),
 		Studio:        studio.New(k, studioDeeds(k)),
 		Tasks:         tasks.New(k),
-		Transactions:  transactions.New(k),
+		Transactions:  transactions.NewWithDesk(k, desk),
 		Workflows:     workflows.New(k),
 		OldWorkflows:  workflows.NewOld(k),
 

@@ -45,10 +45,11 @@ type books struct {
 	names   *payeealias.Resolver
 	pairs   *transferpair.Unlinked // see unlinked
 
-	filer  *ruleapply.Filer
-	habits *kernelread.Habits
-	paid   map[habit][]domain.Transaction
-	asides reviewqueue.Resolutions
+	filer   *ruleapply.Filer
+	habits  *kernelread.Habits
+	paid    map[habit][]domain.Transaction
+	asides  reviewqueue.Resolutions
+	answers *smartAnswers
 	// copies are the groups of twice, and double has the ids of everything in them.
 	copies []dedupe.Copies
 	double map[string]bool

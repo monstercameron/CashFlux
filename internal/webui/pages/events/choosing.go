@@ -64,7 +64,7 @@ func choose(ctx context.Context, area events.API, id string, today time.Time, no
 		return cost{len(ids), net}, err
 	})
 	return design.Record(ctx, design.RecordOpts{
-		Answer: c.answer, Close: close,
+		Answer:  c.answer,
 		Actions: []widgets.Action{{ID: "transactions", Label: kit.Msg("web.events.transactions"), Href: transactionsOf(id)}},
 		Sections: []design.Section{{Body: c.body, Title: kit.Fn(func(t *rx.Track) string {
 			if now(t).CanEdit {
@@ -213,7 +213,7 @@ func (c *choosing) groups(ctx context.Context, t *rx.Track) []design.Group {
 }
 
 func (c *choosing) row(ctx context.Context, all events.Choosing, p events.Payment, on bool) design.Row {
-	row := design.Row{ID: p.ID, Title: nameOf(ctx, p), Total: &kernel.Total{Amount: p.Amount}, Signed: true, Facts: []design.Fact{{Text: design.Day(ctx, p.Day, c.today)}}}
+	row := design.Row{ID: p.ID, Title: nameOf(ctx, p), Total: &kernel.Total{Amount: p.Amount}, Signed: true, Facts: []design.Fact{{Text: design.DayAlone(ctx, p.Day, c.today)}}}
 	if p.Amount.IsPositive() {
 		row.Tone = design.Good
 	}
@@ -252,7 +252,7 @@ func nameOf(ctx context.Context, p events.Payment) string {
 func (c *choosing) save(ctx context.Context) h.Node {
 	return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
 		func(ctx context.Context) h.Node {
-			return h.Div(kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "save-choice"}, Busy: c.do.IsBusy, OnClick: c.run,
+			return h.Div(design.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "save-choice"}, Busy: c.do.IsBusy, OnClick: c.run,
 				Label: kit.Fn(func(t *rx.Track) string {
 					count := len(c.ticked(t))
 					if count == 0 {

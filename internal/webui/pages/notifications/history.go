@@ -43,7 +43,7 @@ func (p *page) history(ctx context.Context) h.Node {
 				func(t *rx.Track) bool { return len(found(t).Alerts) > 0 },
 				func(ctx context.Context) h.Node { return past(ctx, found) },
 				func(ctx context.Context) h.Node {
-					return widgets.EmptyState(ctx, widgets.EmptyOpts{
+					return design.EmptyState(ctx, widgets.EmptyOpts{
 						Compact: true, HeadingLevel: 2, Title: kit.Msg("web.notifications.none.title"),
 						Actions: []widgets.Action{{ID: "clear", Label: kit.Msg("web.notifications.none.clear"), Variant: kit.Secondary, Href: historyAddress}},
 					})

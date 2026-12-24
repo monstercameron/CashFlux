@@ -2,6 +2,13 @@ The exported API of internal/kernel/categories. Written by: go run ./tools/kerne
 
 const Active
 const AllFiled
+const BlockedCost
+const BlockedKey
+const BlockedLimit
+const BlockedOff
+const BlockedOffline
+const BlockedPrice
+const BlockedRefused
 const ByAmount
 const ByName
 const CameBack
@@ -10,17 +17,31 @@ const From
 const Income
 const Into
 const NoCategories
+const OwnKey
 const PartOf
+const ProblemAgreed
+const ProblemAnswer
+const ProblemBusy
+const ProblemCost
+const ProblemCredit
+const ProblemIcon
 const ProblemInto
 const ProblemIntoName
 const ProblemIntoSeveral
+const ProblemKey
 const ProblemKind
 const ProblemKindBudget
+const ProblemLimit
 const ProblemName
 const ProblemNameTaken
+const ProblemOffline
 const ProblemPart
+const ProblemPrice
+const ProblemService
+const ProblemSettings
 const ProblemTaxLine
 const ProblemUsed
+const Server
 const SomeWithout
 const Spending
 const Untouched
@@ -42,6 +63,7 @@ func (e *NameInUseError) Error() string
 func (e *NameInUseError) Unwrap() error
 func Invariants() []kernel.Hook
 func New(k *kernel.Kernel) API
+func NewWithDesk(k *kernel.Kernel, desk *aidesk.Desk) API
 func Reactions() []kernel.Hook
 type API interface {
 // Page returns the categories as a list to look through.
@@ -92,8 +114,21 @@ Remove(ctx context.Context, id string, stamp kernel.Stamp) (Removed, error)
 // RemoveUnused deletes several categories nothing uses, all or none, as Remove does. Ids that are
 // gone are passed over.
 RemoveUnused(ctx context.Context, ids []string) (kernel.Receipt, error)
+// SetIcons sets the glyphs of several categories in one commit with one undo. Each entry carries
+// the stamp it was loaded with: if any category changed or was removed meanwhile, or any icon is
+// unknown (ProblemIcon), nothing is saved.
+SetIcons(ctx context.Context, choices []IconChoice) (kernel.Receipt, error)
+// OfferIcons says who would receive which category names and what it costs, or why nothing can
+// be sent now. Empty ids covers every category without a chosen glyph; otherwise only the named
+// ones without a chosen glyph, up to aidesk.MostLines. It sends nothing.
+OfferIcons(ctx context.Context, ids []string) (Offer, error)
+// ProposeIcons sends the category names named by agreed to the AI service and returns its glyph
+// proposals without saving anything. Unknown answer words are ignored and hand-chosen icons are
+// never proposed.
+ProposeIcons(ctx context.Context, ids []string, agreed Agreed) ([]IconProposal, error)
 }
 type Activity string
+type Agreed string
 type Ask struct {
 ForPurpose
 // Kind limits PartOf to one kind.
@@ -102,6 +137,7 @@ KindKind
 // it, Into leaves out only this one and offers its kind.
 IDstring
 }
+type Blocked = aidesk.Blocked
 type By string
 type Case string
 type Category struct {
@@ -129,6 +165,11 @@ Deductiblebool
 // Color is the one it was given, else that of the nearest category it is in that has one, as it
 // is stored. It is empty when there is none.
 Colorstring
+// Icon is the glyph name to show for this category, always non-empty: chosen, guessed, parent's,
+// or the default for spending or income.
+Iconstring
+// IconChosen reports that a person chose Icon. False when it was chosen automatically.
+IconChosenbool
 // Twin reports that another one in the same place has this name.
 Twinbool
 // Percent is Total as a share of Side.Total in whole percent, at most 100. It is 0 unless Activity
@@ -180,6 +221,8 @@ Deductiblebool
 // TaxLine is the Key of one of Form.TaxLines, or empty. It and Deductible are saved as empty for
 // income, and TaxLine for a category that is not deductible.
 TaxLinestring
+// Icon is the chosen glyph name from the fixed list, or empty to choose automatically.
+Iconstring
 }
 type EditEffects struct {
 // Along are the names of the categories in it that get the new kind too.
@@ -210,8 +253,24 @@ TaxTaxShift
 type Form struct {
 DraftDraft
 CanEditbool
+// CanAsk is true when an AI service is set up to propose a glyph.
+CanAskbool
+// Glyphs are the valid glyph names in display order.
+Glyphs[]string
 // TaxLines are the lines of Schedule C for this year that a category can go on, in its order.
 TaxLines[]TaxLine
+}
+type IconChoice struct {
+IDstring
+Stampkernel.Stamp
+Iconstring
+}
+type IconProposal struct {
+IDstring
+Stampkernel.Stamp
+Namestring
+OldIconstring
+NewIconstring
 }
 type Kind string
 type Merge struct {
@@ -238,11 +297,25 @@ type NameInUseError struct {
 // By is the category that has the name, to be offered instead.
 By Choice
 }
+type Offer struct {
+AgreedAgreed
+Servicestring
+ThroughThrough
+// Cost is an estimate, rounded up. Nil when there is none.
+Cost*money.Money
+BlockedBlocked
+// Lines is how many category names would be sent (only those without a chosen glyph).
+Linesint
+// Names lists the category names that would be sent, in list order. No amounts or days are sent.
+Names[]string
+}
 type Page struct {
 // Since and Today are the first and last day of the figures.
 Since, Todaytime.Time
 // CanEdit is false for a member who may only look.
 CanEditbool
+// CanAsk is true when an AI service is set up to propose category glyphs.
+CanAskbool
 StandingStanding
 // Missing are the currencies without an exchange rate that a figure on the page leaves out,
 // sorted and without repeats.
@@ -312,6 +385,7 @@ Numberstring
 type TaxShift struct {
 Adds, Drops *kernel.Total
 }
+type Through = aidesk.Through
 type Twin struct {
 // ID is the one with fewer transactions, which is to be merged into IntoID.
 ID, IntoID, Namestring

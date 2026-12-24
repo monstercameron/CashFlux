@@ -9,6 +9,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread/aidesk"
 	"github.com/monstercameron/CashFlux/internal/smart"
 )
 
@@ -102,7 +103,9 @@ func TestWhatChangedUntilItWasKept(t *testing.T) {
 			stored(t, h, func(agreed *smart.Helper) { agreed.Often = string(Never) })
 		},
 		"it was allowed for another service elsewhere": func(t *testing.T, h *home) {
-			stored(t, h, func(agreed *smart.Helper) { agreed.Service = Connection{State: Ready, Address: elsewhere}.identity() })
+			stored(t, h, func(agreed *smart.Helper) {
+				agreed.Service = string(aidesk.Connection{State: Ready, Address: elsewhere}.To())
+			})
 		},
 		"AI is off":       func(_ *testing.T, h *home) { h.service.connection.State = Off },
 		"another service": func(_ *testing.T, h *home) { h.service.connection.Address = elsewhere },
@@ -120,11 +123,11 @@ func TestWhatChangedUntilItWasKept(t *testing.T) {
 
 // A request that reached nobody is made again the next time, and leaves nothing behind.
 func TestAHelperThatReachedNobody(t *testing.T) {
-	for _, why := range []error{ErrOffline, ErrNotSent} {
+	for _, why := range []error{aidesk.ErrOffline, aidesk.ErrNotSent} {
 		t.Run(why.Error(), func(t *testing.T) {
 			h := due(t, HelperWeek)
 			answers := h.service.answer
-			h.service.answer = func(context.Context, Request, func(string)) (Reply, error) { return Reply{}, why }
+			h.service.answer = func(context.Context, aidesk.Talk, func(string)) (aidesk.Answer, error) { return aidesk.Answer{}, why }
 			if err := h.RunDue(t.Context()); err != nil {
 				t.Fatal(err)
 			}

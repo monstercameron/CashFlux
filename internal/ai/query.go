@@ -55,7 +55,7 @@ func (p pass) send(q query, onSuccess func([]byte), onError func(Failure)) (canc
 			quit = func() { next.Stop() }
 		}
 		late := false
-		abort := fetch(p.address+q.path, options(q.method, q.key, q.body), q.within, func() { late = true }, func(status int, data []byte, reached bool) {
+		abort := fetch(p.to()+q.path, options(q.method, q.key, q.body), q.within, func() { late = true }, func(status int, data []byte, reached bool) {
 			switch {
 			case over:
 			case late:

@@ -61,21 +61,25 @@ func (s *SQLiteStore) GetRecord(ctx context.Context, name, id string) (RawRecord
 	if err != nil {
 		return RawRecord{}, 0, err
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return RawRecord{}, 0, fmt.Errorf("store: begin reading %s: %w", name, err)
+	var cursor uint64
+	var data sql.NullString
+	query := "SELECT COALESCE((SELECT seq FROM temp.sqlite_sequence WHERE name = ?),0)," +
+		"(SELECT " + table.value + " FROM " + table.name + " WHERE " + table.key + " = ?)"
+	if err := s.db.QueryRowContext(ctx, query, changeJournalTable, id).Scan(&cursor, &data); err != nil {
+		return RawRecord{}, 0, fmt.Errorf("store: read %s record: %w", name, err)
 	}
-	defer func() { _ = tx.Rollback() }()
-	cursor, err := changeCursor(tx)
-	if err != nil {
-		return RawRecord{}, 0, err
-	}
-	row := tx.QueryRowContext(ctx, "SELECT "+table.key+","+table.value+" FROM "+table.name+" WHERE "+table.key+" = ?", id)
-	record, err := scanRecord(name, row)
-	if errors.Is(err, sql.ErrNoRows) {
+	if !data.Valid {
 		return RawRecord{ID: id}, cursor, nil
 	}
-	return record, cursor, err
+	record := RawRecord{ID: id, Data: json.RawMessage(data.String)}
+	if name == "settings" {
+		redacted, err := redactRecordSettings(record.Data)
+		if err != nil {
+			return RawRecord{}, 0, err
+		}
+		record.Data = redacted
+	}
+	return record, cursor, nil
 }
 
 // CommitAt applies changes in one transaction, only while the change cursor still equals base,
@@ -109,10 +113,8 @@ func (s *SQLiteStore) recordTable(name string) (recordTable, error) {
 	if err := s.ensureDebtPaymentSchema(); err != nil {
 		return recordTable{}, err
 	}
-	for _, table := range recordTables() {
-		if table.name == name {
-			return table, nil
-		}
+	if table, ok := recordTableByName()[name]; ok {
+		return table, nil
 	}
 	return recordTable{}, fmt.Errorf("store: unknown table %q", name)
 }
@@ -148,7 +150,7 @@ func scanRecord(table string, row interface{ Scan(...any) error }) (RawRecord, e
 
 // RecordTables returns the names of the tables that hold records and named values.
 func RecordTables() []string {
-	tables := recordTables()
+	tables := allRecordTables()
 	names := make([]string, len(tables))
 	for i, table := range tables {
 		names[i] = table.name

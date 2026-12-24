@@ -20,10 +20,10 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-// tools choose the shape of the list and what is in it. The search has a line of its own, because
-// on a tablet it does not fit beside the views.
+// tools choose the shape of the list and what is in it, on one line. On a tablet the search goes below
+// the views.
 func (p *todo) tools(ctx context.Context, s rx.Getter[sheet]) h.Node {
-	return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
+	return widgets.Stack(ctx, widgets.StackOpts{Row: true, Wrap: true, Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
 		p.views,
 		func(context.Context) h.Node {
 			// It follows the data and not the address, so that a selection comes and goes with its list.
@@ -36,9 +36,7 @@ func (p *todo) tools(ctx context.Context, s rx.Getter[sheet]) h.Node {
 					return found
 				}
 				p.chosen = design.NewSelection(ctx, p.listed)
-				return widgets.Stack(ctx, widgets.StackOpts{Row: true, Wrap: true, Between: true, Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
-					func(context.Context) h.Node { return found }, p.chosen.Button,
-				}})
+				return h.Fragment(found, p.chosen.Button(ctx))
 			})
 		},
 	}})
@@ -50,7 +48,7 @@ func (p *todo) views(ctx context.Context) h.Node {
 	const list = "list"
 	chosen := rx.New(list)
 	rx.WatchSync(ctx, func(t *rx.Track) { chosen.Set(string(p.look(t).layout)) })
-	return kit.Segmented(ctx, kit.SegmentedOpts{
+	return design.Segmented(ctx, kit.SegmentedOpts{
 		Common: kit.Common{ID: "view"}, Label: kit.Msg("web.todo.view"), Value: chosen,
 		Options: options("web.todo.view.", list, "board", "calendar"),
 		OnChange: func(layout string) {

@@ -37,7 +37,7 @@ func (p *page) directory(ctx context.Context, d directory) h.Node {
 		},
 		func(context.Context) h.Node {
 			return h.If(d.canEdit, func(ctx context.Context) h.Node {
-				return h.Div(kit.Button(ctx, kit.ButtonOpts{
+				return h.Div(design.Button(ctx, kit.ButtonOpts{
 					Common: kit.Common{ID: d.word + "-add"}, Label: kit.Msg(copied + ".add"), Variant: kit.Outline,
 					OnClick: func() { p.open(panel{verb: openVerb, id: d.listID, sub: design.OpenNew}) },
 				}))

@@ -36,7 +36,7 @@ func (p *page) lists(ctx context.Context, now rx.Getter[categories.Page]) h.Node
 }
 
 func (p *page) noMatch(ctx context.Context) h.Node {
-	return widgets.EmptyState(ctx, widgets.EmptyOpts{
+	return design.EmptyState(ctx, widgets.EmptyOpts{
 		Compact: true, HeadingLevel: 2, Title: kit.Msg("web.categories.none.title"),
 		Actions: []widgets.Action{{ID: "clear", Label: kit.Msg("web.categories.none.clear"), Variant: kit.Secondary, OnClick: func() { design.ClearFilters(p.rc, nil) }}},
 	})
@@ -48,7 +48,7 @@ var orderNames = map[categories.By]string{categories.ByAmount: "web.categories.b
 // are in the menu of the page, so that the search has the whole line.
 func (p *page) order(context.Context) h.Node {
 	return h.If(func(t *rx.Track) bool { return !p.phone(t) }, func(ctx context.Context) h.Node {
-		return widgets.Menu(ctx, widgets.MenuOpts{
+		return design.Menu(ctx, widgets.MenuOpts{
 			Common: kit.Common{ID: "order"}, Variant: kit.Outline, Items: p.orders(),
 			Label: kit.Fn(func(t *rx.Track) string { return i18n.T(ctx, orderNames[viewAt(p.rc)(t).By]) }),
 		})

@@ -22,7 +22,6 @@ import (
 func basis(ctx context.Context, page rx.Getter[reports.Page], close func()) h.Node {
 	return design.Record(ctx, design.RecordOpts{
 		Answer: func(t *rx.Track) []design.Sentence { return counted(ctx, page(t)) },
-		Close:  close,
 		Sections: []design.Section{
 			{Title: kit.Msg("web.reports.inOut"), Body: func(ctx context.Context) h.Node { return balance(ctx, page) }},
 			{

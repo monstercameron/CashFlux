@@ -200,7 +200,7 @@ var (
 			css.Container(wideFlow, css.Decls("position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap")))
 	}}
 	flowTrack = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("flex: 1 0 100%; position: relative; height: 0.625rem; overflow: clip; background: var(--fw-surface-alt)"), css.Container(wideFlow, css.Decls("display: none")))
+		return css.Style(css.Decls("flex: 1 0 100%; position: relative; height: 0.625rem; overflow: clip; background: var(--fw-surface-alt)"), css.Media(forced, ownInk), css.Container(wideFlow, css.Decls("display: none")))
 	}}
 	flowInk = `--flow: var(--fw-chart-8)`
 	inks    = func() []css.Rule {

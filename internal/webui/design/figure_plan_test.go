@@ -4,13 +4,11 @@ package design
 
 import (
 	"fmt"
-	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/rx"
-	"github.com/monstercameron/GoWebFrameWerks/web/graphics"
 
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -70,17 +68,6 @@ func TestOnlyWhatChangedMattersToAFigure(t *testing.T) {
 	once.since("answer", "$1")
 	if _, moves := once.since("answer", "$1"); moves {
 		t.Error("it counts twice on one visit")
-	}
-}
-
-func TestHeldFramesStartAfterTheWait(t *testing.T) {
-	got := movement{wait: 100 * time.Millisecond, time: 300 * time.Millisecond, frames: []graphics.Keyframe{{"opacity": "0"}, {"opacity": "1"}}}.held()
-	var offsets []string
-	for _, frame := range got {
-		offsets = append(offsets, frame["offset"])
-	}
-	if want := []string{"0.0000", "0.2500", "1.0000"}; !slices.Equal(offsets, want) {
-		t.Errorf("offsets %v, not %v", offsets, want)
 	}
 }
 

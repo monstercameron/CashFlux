@@ -62,7 +62,7 @@ func TestWhatIsSetBeforeAnybodyChose(t *testing.T) {
 		"currency USD, 0 rates",
 		"week from sunday, payday false, days as Mar 18, 2026, language en",
 		// Without an accent it is the violet of CashFlux (#441).
-		"look {Accent: Scale:100 Compact:false Corners: Typeface: Still:false Own:<nil>}",
+		"look {Theme: Accent: Scale:100 Compact:false Corners: Typeface: Still:false Own:<nil>}",
 		"quiet hours false, 1320 to 420",
 		`assistant limit <nil>, instructions "", facts 0`,
 		"alert default-bill-due true 14 days",

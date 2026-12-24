@@ -6,7 +6,6 @@ import (
 	"context"
 	"fmt"
 	"net/url"
-	"slices"
 	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -67,7 +66,7 @@ func (p *ledger) otherSide(ctx context.Context, d transactions.Details) h.Node {
 	other := *d.OtherSide
 	return plainRows(ctx, "sec.other", []design.Row{{
 		ID: other.ID, Title: other.Account, Href: p.addressWith(panel{openVerb, other.ID}), Signed: true,
-		Total: &kernel.Total{Amount: other.Amount}, Facts: []design.Fact{{Text: capital(design.Day(ctx, other.Day, d.Today))}},
+		Total: &kernel.Total{Amount: other.Amount}, Facts: []design.Fact{{Text: capital(design.DayAlone(ctx, other.Day, d.Today))}},
 	}})
 }
 
@@ -102,17 +101,4 @@ func (p *ledger) belongs(ctx context.Context, d transactions.Details) h.Node {
 		rows[i] = row
 	}
 	return plainRows(ctx, "sec.belongs", rows)
-}
-
-// usual says what this shop costs, so that a payment out of the ordinary stands out.
-func (p *ledger) usual(ctx context.Context, d transactions.Details) h.Node {
-	words := without(append(slices.Clone(lookKeys), verbs...)...)
-	words[shopKey], words[monthsKey] = d.Payee, "12"
-	return design.Record(ctx, design.RecordOpts{
-		Answer: rx.Const([]design.Sentence{
-			design.Say("web.transactions.shop.usual", design.Figure("low", design.AmountText(d.Usual.Low), design.Plain), design.Figure("high", design.AmountText(d.Usual.High), design.Plain)),
-			design.SayCount("web.transactions.shop.sum", d.Usual.Count, design.Word("amount", design.AmountText(d.Usual.Total))),
-		}),
-		Actions: []widgets.Action{{ID: "shop-all", Label: kit.Msg("web.transactions.shop.all"), OnClick: func() { p.show(words) }}},
-	})
 }

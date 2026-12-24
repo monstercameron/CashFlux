@@ -47,9 +47,11 @@ var (
 		return css.Style(css.Decls("grid-column: var(--what-if-slider, auto); min-width: 0"))
 	}}
 	// The sentence stands behind the slider, also on a phone: a longer one above it would push the slider
-	// away from under the finger.
+	// away from under the finger. It has room for three lines there, and for two on a wide sheet, so that
+	// what follows does not move either.
 	whatIfSays = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("order: var(--what-if-says, 2); min-height: 3em; margin: 0; align-content: center; text-wrap: pretty"))
+		return css.Style(css.Decls("order: var(--what-if-says, 2); min-height: 4.5em; margin: 0; text-wrap: pretty"),
+			css.Container("(min-width: 44rem)", css.Decls("min-height: 3em; align-content: center")))
 	}}
 )
 

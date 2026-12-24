@@ -85,7 +85,7 @@ func ofDevice[T any](command func(context.Context, T) error) func(context.Contex
 
 // panel is a part of a section with controls.
 func panel(ctx context.Context, title kit.Text, parts ...func(context.Context) h.Node) h.Node {
-	return widgets.Panel(ctx, widgets.PanelOpts{Title: title, HeadingLevel: 3, Body: func(ctx context.Context) h.Node {
+	return design.Panel(ctx, widgets.PanelOpts{Title: title, HeadingLevel: 3, Body: func(ctx context.Context) h.Node {
 		return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapLG, Items: parts})
 	}})
 }
@@ -121,8 +121,10 @@ type control struct {
 	help kit.Text
 	// can and when are always true when they are nil. Whoever may not change it reads how it is.
 	can, when rx.Getter[bool]
-	reading   func(context.Context, *rx.Track) string
-	draw      func(context.Context, kit.Common) h.Node
+	// gallery puts the choices of show on a line of their own, each with its picture.
+	gallery design.GalleryLook
+	reading func(context.Context, *rx.Track) string
+	draw    func(context.Context, kit.Common) h.Node
 }
 
 // helped says what the control is for, in the words that belong to its name.
@@ -146,7 +148,7 @@ func controls(ctx context.Context, title kit.Text, all ...control) h.Node {
 		label := kit.Msg("web.settings." + c.key)
 		id := c.key[strings.LastIndex(c.key, ".")+1:]
 		lines = append(lines,
-			design.Setting{ID: id, Label: label, Help: c.help, When: shown(true), Control: func(ctx context.Context) h.Node {
+			design.Setting{ID: id, Label: label, Help: c.help, Wide: c.gallery != "", When: shown(true), Control: func(ctx context.Context) h.Node {
 				return c.draw(ctx, kit.Common{ID: id, AriaLabel: label})
 			}},
 			design.Setting{ID: id, Label: label, When: shown(false), Reading: func(t *rx.Track) string { return c.reading(ctx, t) }})
@@ -171,6 +173,24 @@ func (p *page) pick(key string, now rx.Getter[string], choices func(context.Cont
 			return kit.Select(ctx, kit.SelectOpts{Common: common, Value: value, OnChange: change, OptionsFn: func(t *rx.Track) []kit.Option { return choices(ctx, t) }})
 		},
 	}
+}
+
+// show is pick with all values in sight. The buttons are made again only
+// when shape changes, so that the one somebody presses keeps the keyboard.
+func (p *page) show(key string, look design.GalleryLook, now rx.Getter[string], shape rx.Getter[string], choices func(context.Context, *rx.Track) []kit.Option, save func(context.Context, string) (kernel.Receipt, error)) control {
+	out := p.pick(key, now, choices, save)
+	out.gallery = look
+	out.draw = func(ctx context.Context, common kit.Common) h.Node {
+		value, change := saved(ctx, p, now, save)
+		return h.Key(shape, func(ctx context.Context, _ string) h.Node {
+			o := kit.SegmentedOpts{Common: common, Label: common.AriaLabel, Wrap: true, Value: value, OnChange: change, Options: choices(ctx, rx.Untracked())}
+			if look == "" {
+				return design.Segmented(ctx, o)
+			}
+			return design.Gallery(ctx, look, o)
+		})
+	}
+	return out
 }
 
 // flag is something that is on or off.

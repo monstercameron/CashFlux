@@ -226,10 +226,10 @@ func (s *saving) stopped(ctx context.Context) h.Node {
 		widgets.Dialog(ctx, widgets.DialogOpts{Alert: true, SurfaceOpts: widgets.SurfaceOpts{
 			Open: s.asking, Title: kit.Msg("web.saving.give"), InitialFocusActionID: "keep",
 			Text: kit.Fn(func(t *rx.Track) string { return s.changes(ctx, t, "web.saving.give.text") }),
-			Actions: []widgets.Action{
+			Actions: design.WithSigns(ctx, []widgets.Action{
 				{ID: "keep", Label: kit.Msg("web.saving.give.keep"), Variant: kit.Ghost},
 				{ID: "give-up", Label: kit.Msg("web.saving.give.up"), Variant: kit.Danger, OnClick: func() { s.do("open", s.openSaved(true)) }},
-			},
+			}),
 		}}),
 	)
 }
@@ -325,10 +325,10 @@ func (s *saving) unopened(ctx context.Context, trouble settings.Trouble) h.Node 
 		}),
 		widgets.Dialog(ctx, widgets.DialogOpts{Alert: true, SurfaceOpts: widgets.SurfaceOpts{
 			Open: s.asking, Title: kit.Msg("web.saving.new"), Text: kit.Msg("web.saving.new.text"), InitialFocusActionID: "cancel",
-			Actions: []widgets.Action{
+			Actions: design.WithSigns(ctx, []widgets.Action{
 				{ID: "cancel", Label: kit.Msg("web.cancel"), Variant: kit.Ghost},
 				{ID: "start", Label: kit.Msg("web.saving.new.do"), Variant: kit.Danger, OnClick: func() { s.do("new", s.startOver) }},
-			},
+			}),
 		}}),
 	)
 }
