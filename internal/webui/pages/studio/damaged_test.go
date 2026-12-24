@@ -49,6 +49,10 @@ func (d harmed) RemoveTile(_ context.Context, id string) (kernel.Receipt, error)
 	return kernel.Receipt{}, nil
 }
 
+func (d harmed) ShowTiles(ctx context.Context, ids []string, view studio.View) (map[string]studio.Shown, error) {
+	return showTilesVia(ctx, d, ids, view)
+}
+
 // A tile that cannot be read says so, leads nowhere, and can be deleted.
 func TestDamagedTile(t *testing.T) {
 	made := harmed{page.Example(), make(chan string, 1)}

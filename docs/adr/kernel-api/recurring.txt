@@ -542,4 +542,8 @@ Searchstring
 KindKind
 // SkipReview leaves Review empty so a page can render immediately and load Review separately.
 SkipReviewbool
+// SkipGroups leaves Groups empty when the caller only renders Ahead or Calendar.
+SkipGroupsbool
+// SkipAgenda leaves Agenda empty when the caller only renders Ahead or All.
+SkipAgendabool
 }

@@ -29,7 +29,8 @@ func (p *history) day(t *rx.Track) time.Time { return viewAt(p.rc)(t).Day }
 // a day lists only that day, and a press on it again all of them. Without a change on it there is none.
 func (p *history) strip(ctx context.Context, page rx.Getter[activity.Page]) h.Node {
 	there := func(t *rx.Track) bool {
-		return !p.day(t).IsZero() || slices.ContainsFunc(page(t).Lately, func(d activity.DayCount) bool { return d.Count > 0 })
+		now := page(t)
+		return !now.Partial && (!p.day(t).IsZero() || slices.ContainsFunc(now.Lately, func(d activity.DayCount) bool { return d.Count > 0 }))
 	}
 	edge := func(end func([]activity.DayCount) activity.DayCount) rx.Getter[time.Time] {
 		return func(t *rx.Track) time.Time {

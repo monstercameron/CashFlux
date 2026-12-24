@@ -3,6 +3,7 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -756,7 +757,40 @@ func (s *SQLiteStore) ListSettlements() ([]domain.Settlement, error) {
 // non-empty ID. Callers are responsible for ensuring the summary has been passed
 // through auditlog.Redact before storage.
 func (s *SQLiteStore) PutAuditEntry(e auditlog.Entry) error {
-	return putJSON(s, "audit_log", e.ID, e)
+	if e.ID == "" {
+		return fmt.Errorf("store: audit_log: id is required")
+	}
+	if err := s.ensureAuditIndex(context.Background()); err != nil {
+		return err
+	}
+	data, err := json.Marshal(e)
+	if err != nil {
+		return err
+	}
+	tx, err := s.db.Begin()
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.Exec(
+		"INSERT INTO audit_log(id, data) VALUES(?, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data",
+		e.ID, string(data),
+	); err != nil {
+		return fmt.Errorf("store: put audit_log: %w", err)
+	}
+	if err := upsertAuditIndexJSON(tx, e.ID, data); err != nil {
+		return err
+	}
+	if done, _ := getAuditMeta(tx, "done"); done == "1" {
+		if err := syncAuditMetaCountsTx(tx); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.markMutation()
+	return nil
 }
 
 // ListAuditEntries returns at most limit entries in reverse-chronological order

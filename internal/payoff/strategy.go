@@ -160,6 +160,7 @@ func Months(debts []Debt, extra int64, strategy Strategy, months int) ([]DebtOut
 type run struct {
 	strategy Strategy
 	active   []owing
+	order    []int
 	// budget is the money of each month, and first that of the first one.
 	budget, first int64
 	month         int
@@ -197,6 +198,7 @@ func newRun(debts []Debt, extra int64, strategy Strategy) (*run, error) {
 		least += r.active[i].minimum(1)
 	}
 	r.first = max(r.first, least)
+	r.order = make([]int, len(r.active))
 	return r, nil
 }
 
@@ -207,7 +209,7 @@ func (r *run) next() ([]string, error) {
 	if r.month == 1 {
 		budget = r.first
 	}
-	owed, err := payMonth(r.active, budget, r.strategy, r.month)
+	owed, err := payMonth(r.active, r.order, budget, r.strategy, r.month)
 	if err != nil {
 		return nil, err
 	}
@@ -265,7 +267,7 @@ func (d *owing) pay(amount int64) (err error) {
 // budget to one debt after another in the order of the strategy. In the first month what was paid ahead
 // is off the minimums. The budget grows when a term ends and its last payment needs more. It returns
 // what is still owed.
-func payMonth(debts []owing, budget int64, strategy Strategy, month int) (int64, error) {
+func payMonth(debts []owing, order []int, budget int64, strategy Strategy, month int) (int64, error) {
 	least := int64(0)
 	for i := range debts {
 		d := &debts[i]
@@ -285,7 +287,6 @@ func payMonth(debts []owing, budget int64, strategy Strategy, month int) (int64,
 		}
 	}
 	budget = max(budget, least)
-	order := make([]int, len(debts))
 	for i := range debts {
 		order[i] = i
 		pay := min(debts[i].due(month), budget)
@@ -294,7 +295,16 @@ func payMonth(debts []owing, budget int64, strategy Strategy, month int) (int64,
 			return 0, err
 		}
 	}
-	sort.SliceStable(order, func(i, j int) bool { return strategy.before(debts[order[i]].Debt, debts[order[j]].Debt) })
+	// Stable insertion sort avoids sort.SliceStable's reflectlite.Swapper allocation per month.
+	for i := 1; i < len(order); i++ {
+		cur := order[i]
+		j := i - 1
+		for j >= 0 && strategy.before(debts[cur].Debt, debts[order[j]].Debt) {
+			order[j+1] = order[j]
+			j--
+		}
+		order[j+1] = cur
+	}
 	var owed int64
 	for _, i := range order {
 		pay := min(debts[i].Balance, budget)

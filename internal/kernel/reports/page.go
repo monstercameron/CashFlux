@@ -26,46 +26,91 @@ const (
 // keyAsides is where it is stored what somebody put off in the review of Transactions.
 const keyAsides = "cashflux:review-resolutions"
 
-func (f *facts) page(view View, canEdit bool) (Page, error) {
-	out := Page{Today: f.today, CanEdit: canEdit}
+func cloneList(in List) List {
+	out := in
+	out.Lines = slices.Clone(in.Lines)
+	out.Total.Missing = slices.Clone(in.Total.Missing)
+	return out
+}
+
+func (f *facts) summary(view View, canEdit bool) (*report, Page, error) {
+	out := Page{Version: kernel.SnapshotVersion(f.r), Today: f.today, CanEdit: canEdit}
 	if len(f.all) == 0 {
 		out.Empty = true
-		return out, nil
+		return nil, out, nil
 	}
 	r, err := f.reportOf(view)
 	if err != nil {
-		return Page{}, err
+		return nil, Page{}, err
 	}
 	flow, err := r.book.Flow(r.span.period())
 	if err != nil {
-		return Page{}, err
+		return nil, Page{}, err
 	}
 	categories, err := r.list(lookback.Out, ByCategory, false)
 	if err != nil {
-		return Page{}, err
+		return nil, Page{}, err
 	}
+	r.cats, r.hasCats = categories, true
 	out.Span, out.Before, out.Against, out.Ways = r.span, r.before, r.against, r.ways()
 	out.In, out.Out, out.Kept = total(flow.In), total(flow.Out), flow.Kept.Amount
 	if out.In.Amount.IsPositive() {
 		if out.KeptPercent, err = percent(out.Kept, out.In.Amount); err != nil {
-			return Page{}, err
+			return nil, Page{}, err
 		}
 	}
 	for _, fill := range []func(*Page) error{
-		func(p *Page) (err error) { p.Went, err = r.went(); return err },
-		func(p *Page) (err error) {
-			p.Came, err = r.list(lookback.In, ByCategory, r.view.MostChanged)
-			return err
-		},
 		func(p *Page) (err error) { p.Shares, err = r.shares(*p, categories.Lines); return err },
 		func(p *Page) (err error) { p.Parts, err = r.parts(r.span.period()); return err },
 		func(p *Page) (err error) { p.Flow, err = r.flow(flow, p.Parts); return err },
 		func(p *Page) (err error) { return r.answer(p, flow, categories.Lines) },
-		r.steps, r.checks, r.basis, r.rhythm, r.findings, r.choices, r.saved,
+		r.checks, r.basis, r.choices, r.saved,
 	} {
 		if err := fill(&out); err != nil {
-			return Page{}, err
+			return nil, Page{}, err
 		}
+	}
+	return r, out, nil
+}
+
+func (r *report) fillChart(p *Page) error {
+	if err := r.steps(p); err != nil {
+		return err
+	}
+	return r.rhythm(p)
+}
+
+func (r *report) fillReasons(p *Page) error {
+	// Findings rely on dearest (from steps) and FreeDays/Payments (from rhythm).
+	var scratch Page
+	scratch.Span, scratch.Today, scratch.In, scratch.Out = p.Span, p.Today, p.In, p.Out
+	if err := r.fillChart(&scratch); err != nil {
+		return err
+	}
+	p.Finished = scratch.Finished
+	p.Rhythm = scratch.Rhythm
+	went, err := r.went()
+	if err != nil {
+		return err
+	}
+	came, err := r.list(lookback.In, ByCategory, r.view.MostChanged)
+	if err != nil {
+		return err
+	}
+	p.Went, p.Came = went, came
+	return r.findings(p)
+}
+
+func (f *facts) page(view View, canEdit bool) (Page, error) {
+	r, out, err := f.summary(view, canEdit)
+	if err != nil || out.Empty {
+		return out, err
+	}
+	if err := r.fillChart(&out); err != nil {
+		return Page{}, err
+	}
+	if err := r.fillReasons(&out); err != nil {
+		return Page{}, err
 	}
 	return out, nil
 }
@@ -208,24 +253,32 @@ func (r *report) step(days lookback.Period, unit lookback.Unit) (Step, error) {
 }
 
 func (r *report) steps(p *Page) error {
+	if r.hasSteps {
+		p.StepKind, p.Steps, p.KeptIn, p.Finished = r.stepKind, slices.Clone(r.stepsOut), r.keptIn, r.finished
+		return nil
+	}
 	unit := lookback.UnitFor(r.span.period())
-	p.StepKind = map[lookback.Unit]StepKind{lookback.ByDay: Daily, lookback.ByMonth: Monthly, lookback.ByYear: Yearly}[unit]
+	r.stepKind = map[lookback.Unit]StepKind{lookback.ByDay: Daily, lookback.ByMonth: Monthly, lookback.ByYear: Yearly}[unit]
+	r.stepsOut, r.keptIn, r.finished, r.dearest = nil, 0, 0, nil
 	for _, part := range r.span.period().Steps(unit) {
 		step, err := r.step(part.Period, unit)
 		if err != nil {
 			return err
 		}
-		p.Steps = append(p.Steps, step)
+		r.stepsOut = append(r.stepsOut, step)
 		if part.Finished(r.today, r.first) {
-			p.Finished++
+			r.finished++
 			if step.Kept.IsPositive() {
-				p.KeptIn++
+				r.keptIn++
 			}
 			if step.Out.IsPositive() && (r.dearest == nil || step.Out.Amount > r.dearest.Out.Amount) {
-				r.dearest = &step
+				cp := step
+				r.dearest = &cp
 			}
 		}
 	}
+	r.hasSteps = true
+	p.StepKind, p.Steps, p.KeptIn, p.Finished = r.stepKind, slices.Clone(r.stepsOut), r.keptIn, r.finished
 	return nil
 }
 

@@ -23,11 +23,17 @@ func (s service) Trial(ctx context.Context, ask Ask, placeID string) (Trial, err
 		if err != nil {
 			return out, err
 		}
-		plan := func() (*draft, error) { return b.fill(*ready, ask) }
-		now, err := plan()
+		need, err := b.goalNeed(ask.MemberID)
+		if err != nil {
+			return Trial{}, err
+		}
+		shared := &fillShared{need: need}
+		now, err := b.fill(*ready, ask)
 		if err != nil || now.plan.Amount == nil {
 			return out, err
 		}
+		shared.compare = now.plan.Compare
+		shared.close = now.plan.Close
 		at := slices.IndexFunc(now.places, func(c candidate) bool { return c.ID == placeID })
 		if at < 0 {
 			return out, nil
@@ -44,7 +50,7 @@ func (s service) Trial(ctx context.Context, ask Ask, placeID string) (Trial, err
 		}
 		for i, amount := range stops(now.gets[at], min(top, now.places[at].most), b.Rates.TwoDecimals.Whole(code)) {
 			ask.Fixed[placeID] = money.New(amount, code)
-			d, err := plan()
+			d, err := b.fillWith(*ready, ask, shared)
 			if err != nil {
 				return Trial{}, err
 			}

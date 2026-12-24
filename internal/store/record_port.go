@@ -55,6 +55,53 @@ func (s *SQLiteStore) ListRecords(ctx context.Context, name string) ([]RawRecord
 	return out, cursor, nil
 }
 
+// ListRecordsPage returns up to limit records strictly after afterID ordered by id,
+// together with the change cursor and whether more records remain.
+func (s *SQLiteStore) ListRecordsPage(ctx context.Context, name, afterID string, limit int) ([]RawRecord, uint64, bool, error) {
+	if limit < 1 {
+		return nil, 0, false, fmt.Errorf("store: invalid page limit %d", limit)
+	}
+	table, err := s.recordTable(name)
+	if err != nil {
+		return nil, 0, false, err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, 0, false, fmt.Errorf("store: begin reading %s: %w", name, err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	cursor, err := changeCursor(tx)
+	if err != nil {
+		return nil, 0, false, err
+	}
+	var rows *sql.Rows
+	if afterID == "" {
+		rows, err = tx.QueryContext(ctx, "SELECT "+table.key+","+table.value+" FROM "+table.name+" ORDER BY "+table.key+" LIMIT ?", limit+1)
+	} else {
+		rows, err = tx.QueryContext(ctx, "SELECT "+table.key+","+table.value+" FROM "+table.name+" WHERE "+table.key+" > ? ORDER BY "+table.key+" LIMIT ?", afterID, limit+1)
+	}
+	if err != nil {
+		return nil, 0, false, fmt.Errorf("store: read %s page: %w", name, err)
+	}
+	defer rows.Close()
+	out := make([]RawRecord, 0, limit+1)
+	for rows.Next() {
+		record, err := scanRecord(name, rows)
+		if err != nil {
+			return nil, 0, false, err
+		}
+		out = append(out, record)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, 0, false, fmt.Errorf("store: read %s page: %w", name, err)
+	}
+	hasMore := len(out) > limit
+	if hasMore {
+		out = out[:limit]
+	}
+	return out, cursor, hasMore, nil
+}
+
 // GetRecord returns one record, or nil Data when it does not exist, together with the change
 // cursor the answer belongs to. Device credentials are blanked.
 func (s *SQLiteStore) GetRecord(ctx context.Context, name, id string) (RawRecord, uint64, error) {

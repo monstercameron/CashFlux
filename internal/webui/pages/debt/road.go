@@ -5,6 +5,8 @@ package debt
 import (
 	"context"
 	"strings"
+	"sync"
+	"time"
 	"unicode/utf8"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -20,6 +22,9 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
+
+// afterTyping is how long the page waits for the next digit before working out the extra payment.
+const afterTyping = 300 * time.Millisecond
 
 // road is the way out of debt: what is left of each debt over the years, one band above the other.
 // The kernel has worked out every place of the slider, so the bands follow the thumb at once.
@@ -114,6 +119,7 @@ func (p *plan) trying(ctx context.Context, page rx.Getter[debt.Page], now rx.Get
 						Says:   func(t *rx.Track) []design.Sentence { return []design.Sentence{outcome(ctx, shown(t))} },
 						Settled: func(at int) {
 							if offered := now(rx.Untracked()).Stops; at >= 0 && at < len(offered) {
+								p.clearExtra(0)
 								p.try(extraKey, decimal(offered[at].Extra))
 							}
 						},
@@ -131,34 +137,74 @@ func (p *plan) other(now rx.Getter[debt.Plan]) h.Node {
 	return h.Key(func(t *rx.Track) string { return now(t).Minimums.Currency }, func(ctx context.Context, code string) h.Node {
 		// asked is the amount the field asked for last. When that comes back, the field stays as it is,
 		// because somebody may be typing on.
-		minor, draft, asked := rx.New(int64(0)), rx.New(""), money.Zero(code)
+		minor, draft := rx.New(int64(0)), rx.New("")
+		var askedMu sync.Mutex
+		asked := money.Zero(code)
+		getAsked := func() money.Money {
+			askedMu.Lock()
+			defer askedMu.Unlock()
+			return asked
+		}
+		setAsked := func(extra money.Money) {
+			askedMu.Lock()
+			asked = extra
+			askedMu.Unlock()
+		}
 		show := func(extra money.Money) {
 			minor.Set(extra.Amount)
-			if asked = extra; extra.IsZero() {
+			setAsked(extra)
+			if extra.IsZero() {
 				draft.Set("")
 			} else {
 				draft.Set(decimal(extra))
 			}
 		}
-		ask := func(extra money.Money) {
-			asked = extra
+		schedule := rx.Debounce(ctx, afterTyping, func() {
+			if p.do.IsBusy(rx.Untracked()) {
+				return
+			}
+			extra, seq, ok := p.peekExtra()
+			if !ok || !p.markExtraSent(extra, seq) {
+				return
+			}
+			setAsked(extra)
 			p.try(extraKey, decimal(extra))
+		})
+		ask := func(extra money.Money) {
+			p.queueExtra(extra)
+			schedule()
 		}
 		rx.WatchSync(ctx, func(t *rx.Track) {
-			if extra := now(t).Chosen.Extra; extra != asked {
+			extra := now(t).Chosen.Extra
+			if pending, seq, ok := p.peekExtra(); ok {
+				if extra == pending {
+					p.clearExtra(seq)
+					setAsked(extra)
+				}
+				return
+			}
+			if extra != getAsked() {
 				show(extra)
 			}
 		})
+		decimals := currency.Decimals(code)
 		return kit.CurrencyField(ctx, kit.CurrencyFieldOpts{
 			Common: kit.Common{ID: "amount", Attrs: []h.Item{kit.Msg("web.debt.more.such").Attr(ctx, "placeholder")}},
-			Label:  kit.Msg("web.debt.more.other", i18n.Str("currency", currency.Symbol(code))), Value: minor, Draft: draft, Currency: code, Scale: uint8(min(max(currency.Decimals(code), 0), 255)),
+			Label:  kit.Msg("web.debt.more.other", i18n.Str("currency", currency.Symbol(code))), Value: minor, Draft: draft, Currency: code, Scale: uint8(min(max(decimals, 0), 255)),
 			OnInput: func(text string) {
-				if strings.TrimSpace(text) == "" {
+				trimmed := strings.TrimSpace(text)
+				if trimmed == "" {
 					ask(money.Zero(code))
+					return
+				}
+				plain := strings.ReplaceAll(trimmed, ",", "")
+				if parsed, err := money.ParseMinor(plain, decimals); err == nil && parsed >= 0 {
+					ask(money.New(parsed, code))
 				}
 			},
 			OnChange: func(typed int64) {
 				if typed < 0 {
+					p.clearExtra(0)
 					show(now(rx.Untracked()).Chosen.Extra)
 					return
 				}
@@ -213,6 +259,9 @@ func (p *plan) save() {
 		return
 	}
 	edit := plan.Edit
+	if extra, _, ok := p.peekExtra(); ok {
+		edit.Extra = extra
+	}
 	p.do.Run(design.RunOpts{
 		Do:   func(ctx context.Context) (kernel.Receipt, error) { return p.area.SetPlan(ctx, edit) },
 		Done: kit.Msg("web.debt.kept"),

@@ -562,9 +562,7 @@ func TestPoint7DeleteServerCopySafety(t *testing.T) {
 	drawer.mu.Unlock()
 
 	// 7b: If saving local state fails, server delete is NOT called.
-	drawer.mu.Lock()
 	drawer.setFailSet(errors.New("disk full"))
-	drawer.mu.Unlock()
 	srv.rpcLog = nil
 	if err := s.DeleteServerCopy(ctx, "My Family"); err == nil {
 		t.Fatal("DeleteServerCopy succeeded when drawer.Set failed")
@@ -574,9 +572,7 @@ func TestPoint7DeleteServerCopySafety(t *testing.T) {
 			t.Fatalf("server delete %s called despite local state save failure", m)
 		}
 	}
-	drawer.mu.Lock()
 	drawer.setFailSet(nil)
-	drawer.mu.Unlock()
 
 	// 7c: If server refuses v2 delete, local sync state is rolled back to enabled.
 	srv.failV2Delete = errors.New("server refused delete")

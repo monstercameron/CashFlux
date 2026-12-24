@@ -93,6 +93,10 @@ func (w wide) Tile(ctx context.Context, id string, view studio.View) (studio.Sho
 	return out, err
 }
 
+func (w wide) ShowTiles(ctx context.Context, ids []string, view studio.View) (map[string]studio.Shown, error) {
+	return showTilesVia(ctx, w, ids, view)
+}
+
 // What a small picture leaves out is counted where everybody sees it.
 func TestWallCountsWhatItLeavesOut(t *testing.T) {
 	s := open(t, wide{page.Example()}, "/studio")

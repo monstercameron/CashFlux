@@ -31,6 +31,7 @@ type SQLiteStore struct {
 	debtSchemaReady      bool
 	debtCaptureReady     bool
 	transferCleanupReady bool
+	auditIndexChecked    bool
 	setupMu              sync.Mutex // guards the three Ready fields after NewMemory
 	unitsFollower        atomic.Pointer[func(currency.Units)]
 
@@ -88,6 +89,8 @@ var memoryInitSQL = sync.OnceValue(func() string {
 	b.Grow(32768)
 	b.WriteString("BEGIN;\n")
 	b.WriteString(sqliteSchema)
+	b.WriteString("\n")
+	b.WriteString(auditIndexSchemaSQL)
 	b.WriteString("\n")
 	b.WriteString(transferReceiptCleanupTriggerSQL)
 	b.WriteString(";\n")
@@ -412,6 +415,9 @@ func (s *SQLiteStore) writeDatasetRows(tx *sql.Tx, ds Dataset, fresh bool) error
 		return err
 	}
 	if err := replaceRows(tx, "audit_log", ds.AuditEntries, func(e auditlog.Entry) string { return e.ID }, fresh); err != nil {
+		return err
+	}
+	if err := resetAuditIndexAfterLoadTx(tx, ds.AuditEntries); err != nil {
 		return err
 	}
 

@@ -270,6 +270,16 @@ func TestMissingAndDamagedAndBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	files.Damage(t, "torn")
+	// Listing all files returns immediately without reading contents.
+	before := page(t, api, artifacts.View{})
+	if len(before.Alerts) != 0 {
+		t.Errorf("initial list read contents before showing: %+v", before.Alerts)
+	}
+	// Checking broken files discovers the damage and remembers it for subsequent lists.
+	checked := page(t, api, artifacts.View{Show: artifacts.ShowBroken})
+	if len(checked.Alerts) != 1 || checked.Alerts[0] != (artifacts.Alert{Kind: artifacts.AlertDamaged, Count: 1, FileID: "torn", Name: "torn"}) {
+		t.Errorf("the broken-view alerts are %+v", checked.Alerts)
+	}
 	got := page(t, api, artifacts.View{})
 	if len(got.Alerts) != 1 || got.Alerts[0] != (artifacts.Alert{Kind: artifacts.AlertDamaged, Count: 1, FileID: "torn", Name: "torn"}) {
 		t.Errorf("the alerts are %+v", got.Alerts)

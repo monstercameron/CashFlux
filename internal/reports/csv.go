@@ -18,7 +18,7 @@ import (
 // label and amount renders a minor-units value as a plain decimal string (no
 // currency symbol or grouping, so the numbers stay spreadsheet-friendly). Pure:
 // it builds the bytes with the standard library, no platform dependencies.
-func CategoryCSV(rows []CategorySpend, name func(id string) string, amount func(int64) string) []byte {
+func CategoryCSV(rows []CategorySpend, name func(id string) string, amount func(int64) string, missing ...string) []byte {
 	var buf bytes.Buffer
 	w := csv.NewWriter(&buf)
 	_ = w.Write([]string{"Category", "Amount", "Prior", "Change %"})
@@ -30,7 +30,7 @@ func CategoryCSV(rows []CategorySpend, name func(id string) string, amount func(
 		_ = w.Write([]string{csvsafe.Guard(name(r.CategoryID)), amount(r.Amount), amount(r.Prior), change})
 	}
 	w.Flush()
-	return buf.Bytes()
+	return AppendMissingRateRow(buf.Bytes(), missing)
 }
 
 // MemberCSV renders a spending-by-member report as CSV bytes: a header row then
@@ -135,7 +135,7 @@ func YearTaxCSV(s YearTaxSummary, name func(id string) string, amount func(int64
 // Savings rate is written as a plain integer percent with no sign decoration; a
 // negative rate is a real reading (a month that spent more than it earned) and
 // must round-trip as a negative number rather than as text.
-func MonthlyFlowCSV(flows []PeriodFlow, amount func(int64) string) []byte {
+func MonthlyFlowCSV(flows []PeriodFlow, amount func(int64) string, missing ...string) []byte {
 	var buf bytes.Buffer
 	w := csv.NewWriter(&buf)
 	_ = w.Write([]string{"Month", "Income", "Spending", "Net", "Savings rate %"})
@@ -148,6 +148,23 @@ func MonthlyFlowCSV(flows []PeriodFlow, amount func(int64) string) []byte {
 			strconv.Itoa(f.SavingsRate()),
 		})
 	}
+	w.Flush()
+	return AppendMissingRateRow(buf.Bytes(), missing)
+}
+
+// AppendMissingRateRow appends the missing-exchange-rate footer row used by
+// YearTaxCSV to any report CSV when currencies were left out.
+func AppendMissingRateRow(data []byte, missing []string) []byte {
+	if len(missing) == 0 {
+		return data
+	}
+	var buf bytes.Buffer
+	buf.Write(data)
+	if buf.Len() > 0 && buf.Bytes()[buf.Len()-1] != '\n' {
+		buf.WriteByte('\n')
+	}
+	w := csv.NewWriter(&buf)
+	_ = w.Write([]string{"Missing: amounts without an exchange rate", strings.Join(missing, "; ")})
 	w.Flush()
 	return buf.Bytes()
 }

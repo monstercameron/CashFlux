@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/debt"
 )
 
@@ -34,5 +35,42 @@ func TestTheTitleKeepsRoomForTheLongestOne(t *testing.T) {
 	}
 	if room := title[1].Text(); room != "The car loan of the one and The car loan of the other are gone first, in February 2031" {
 		t.Errorf("it keeps the room for %q", room)
+	}
+}
+
+func TestAnotherAmountDebouncesAndSavesLatest(t *testing.T) {
+	b := household(t)
+	s := b.open(t, "/debt?extra=300")
+	says(t, s, triedResult)
+
+	asked := b.queries.Load()
+	field := s.Field("Another amount ($)")
+	field.Input("10")
+	field.Input("20")
+	field.Input("75")
+	if got := b.queries.Load() - asked; got != 0 {
+		t.Fatalf("typing immediately queried %d times, want 0", got)
+	}
+
+	says(t, s, "With $75 extra a month")
+	if got := b.queries.Load() - asked; got != 1 {
+		t.Fatalf("rapid typing ran %d queries, want 1", got)
+	}
+
+	// Typing a new amount and saving before debounce completes must save the latest typed amount.
+	field = s.Field("Another amount ($)")
+	field.Input("95")
+	s.Press("button", "Keep this plan")
+	says(t, s, "Plan saved")
+
+	saved, err := kernel.Query(t.Context(), b.app.Kernel, func(r kernel.Reader) (string, error) {
+		v, _, err := kernel.Value(r, kernel.Values, "extra")
+		return v, err
+	})
+	if err != nil {
+		t.Fatalf("read saved extra: %v", err)
+	}
+	if saved != "95.00" {
+		t.Fatalf("saved extra = %q, want %q", saved, "95.00")
 	}
 }

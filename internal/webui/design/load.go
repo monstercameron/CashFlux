@@ -4,6 +4,7 @@ package design
 
 import (
 	"context"
+	"sync/atomic"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
@@ -15,20 +16,73 @@ import (
 // Data is something a page reads from the kernel. It loads again after every commit and keeps
 // showing what it has meanwhile.
 type Data[T any] struct {
-	resource *rx.Resource[T]
-	// last is the newest value that loaded. The resource itself forgets it when loading
-	// fails: monstercameron/GoWebFrameWerks#212.
-	last *rx.Signal[*T]
+	raw *rawData
 }
 
+// loadKey is kept for askabout.go.
 type loadKey[K comparable] struct {
 	commits uint64
 	key     K
 }
 
+// rawBox wraps a loaded answer behind a pointer so rx compares pointer identity (never panicking on
+// uncomparable slices, maps, or structs) and WatchSync copies only a pointer into last.
+type rawBox struct {
+	value any
+}
+
+type rawKey struct {
+	commits uint64
+	key     any
+}
+
+// rawData is the non-generic core shared by every Read/ReadBy/Data[T] so GoWebFrameWerks/rx only
+// monomorphizes Resource and Signal once for all page reads.
+type rawData struct {
+	resource *rx.Resource[*rawBox]
+	// last is the newest value that loaded. The resource itself forgets it when loading
+	// fails: monstercameron/GoWebFrameWerks#212.
+	last   *rx.Signal[*rawBox]
+	closed atomic.Bool
+}
+
+func newRawData(ctx context.Context, by func(*rx.Track) any, query func(context.Context, any) (any, error)) *rawData {
+	commits := Use(ctx).refresh.version
+	source := func(t *rx.Track) rawKey { return rawKey{commits.Get(t), by(t)} }
+	r := &rawData{last: rx.New[*rawBox](nil)}
+	r.resource = rx.NewResourceSource(ctx, source, func(ctx context.Context, k rawKey) (*rawBox, error) {
+		value, err := query(ctx, k.key)
+		if err != nil {
+			return nil, err
+		}
+		return &rawBox{value: value}, nil
+	})
+	rx.WatchSync(ctx, func(t *rx.Track) {
+		if r.closed.Load() {
+			return
+		}
+		if box, ok := r.resource.Data(t); ok && !r.closed.Load() {
+			r.last.Set(box)
+		}
+	})
+	// Drop retained page answers when the owning page is left (fixes /allocate and /recurring leak).
+	rx.OnCleanup(ctx, func() {
+		r.closed.Store(true)
+		r.last.Set(nil)
+		r.resource.Mutate(nil)
+	})
+	return r
+}
+
+func (r *rawData) ready(t *rx.Track) bool { return r.last.Get(t) != nil }
+func (r *rawData) reload()                { r.resource.Refetch() }
+func (r *rawData) err(t *rx.Track) error  { return r.resource.Err(t) }
+
 // Read loads data with a query that takes no arguments.
 func Read[T any](ctx context.Context, query func(context.Context) (T, error)) *Data[T] {
-	return ReadBy(ctx, rx.Const(struct{}{}), func(ctx context.Context, _ struct{}) (T, error) { return query(ctx) })
+	return &Data[T]{raw: newRawData(ctx, func(*rx.Track) any { return struct{}{} }, func(ctx context.Context, _ any) (any, error) {
+		return query(ctx)
+	})}
 }
 
 // ReadNow is Read for the little that the first drawing already needs, such as the menu as somebody
@@ -36,8 +90,8 @@ func Read[T any](ctx context.Context, query func(context.Context) (T, error)) *D
 // query has to be quick. When that fails, the data comes as with Read.
 func ReadNow[T any](ctx context.Context, query func(context.Context) (T, error)) *Data[T] {
 	d := Read(ctx, query)
-	if value, err := query(ctx); err == nil && d.last.Peek() == nil {
-		d.last.Set(&value)
+	if value, err := query(ctx); err == nil && d.raw.last.Peek() == nil {
+		d.raw.last.Set(&rawBox{value: value})
 	}
 	return d
 }
@@ -45,36 +99,26 @@ func ReadNow[T any](ctx context.Context, query func(context.Context) (T, error))
 // ReadBy loads data with a query that depends on a value, such as the period or the open record.
 // It loads again when the value changes.
 func ReadBy[K comparable, T any](ctx context.Context, by rx.Getter[K], query func(context.Context, K) (T, error)) *Data[T] {
-	commits := Use(ctx).refresh.version
-	source := func(t *rx.Track) loadKey[K] { return loadKey[K]{commits.Get(t), by(t)} }
-	d := &Data[T]{last: rx.New[*T](nil)}
-	d.resource = rx.NewResourceSource(ctx, source, func(ctx context.Context, k loadKey[K]) (T, error) {
-		return query(ctx, k.key)
-	})
-	rx.WatchSync(ctx, func(t *rx.Track) {
-		if value, ok := d.resource.Data(t); ok {
-			d.last.Set(&value)
-		}
-	})
-	rx.OnCleanup(ctx, func() {
-		var zero T
-		d.last.Set(nil)
-		d.resource.Mutate(zero)
-	})
-	return d
+	return &Data[T]{raw: newRawData(ctx, func(t *rx.Track) any { return by(t) }, func(ctx context.Context, k any) (any, error) {
+		return query(ctx, k.(K))
+	})}
 }
 
 // Get returns the data, and whether there is any yet.
 func (d *Data[T]) Get(t *rx.Track) (T, bool) {
-	if last := d.last.Get(t); last != nil {
-		return *last, true
+	if last := d.raw.last.Get(t); last != nil {
+		if last.value == nil {
+			var zero T
+			return zero, true
+		}
+		return last.value.(T), true
 	}
 	var zero T
 	return zero, false
 }
 
 // Ready reports that there is data.
-func (d *Data[T]) Ready(t *rx.Track) bool { return d.last.Get(t) != nil }
+func (d *Data[T]) Ready(t *rx.Track) bool { return d.raw.ready(t) }
 
 // Peek returns the data without following it, for use in event handlers.
 func (d *Data[T]) Peek() T {
@@ -83,7 +127,10 @@ func (d *Data[T]) Peek() T {
 }
 
 // Reload asks again, for a "Try again" button.
-func (d *Data[T]) Reload() { d.resource.Refetch() }
+func (d *Data[T]) Reload() { d.raw.reload() }
+
+// Err returns the error from the most recent load, or nil.
+func (d *Data[T]) Err(t *rx.Track) error { return d.raw.err(t) }
 
 // Field returns a getter for one part of the data; the zero value until it has loaded.
 func Field[T, F any](d *Data[T], pick func(T) F) rx.Getter[F] {
@@ -123,7 +170,7 @@ const (
 // others keep working.
 func Load[T any](ctx context.Context, o LoadOpts[T]) h.Node {
 	l := loadView{
-		ready: o.Data.Ready, err: o.Data.resource.Err, again: o.Data.Reload, lines: o.Lines, none: o.EmptyView,
+		ready: o.Data.Ready, err: o.Data.raw.err, again: o.Data.Reload, lines: o.Lines, none: o.EmptyView,
 		view: func(ctx context.Context) h.Node {
 			return o.View(ctx, func(t *rx.Track) T {
 				value, _ := o.Data.Get(t)
@@ -175,6 +222,12 @@ func (l loadView) draw(ctx context.Context) h.Node {
 		}
 		return widgets.Skeleton(ctx, widgets.SkeletonOpts{Lines: max(l.lines, 1)})
 	})
+}
+
+// LoadFailed renders the app's standard inline error notice with a retry action for a read that
+// failed outside Load (such as a deferred opening summary or side-column suggestions).
+func LoadFailed(ctx context.Context, err error, retry func()) h.Node {
+	return loadFailed(ctx, err, retry)
 }
 
 func loadFailed(ctx context.Context, err error, retry func()) h.Node {

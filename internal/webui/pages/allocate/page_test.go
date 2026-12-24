@@ -639,6 +639,7 @@ type counting struct {
 	allocation.API
 	mu      sync.Mutex
 	sources int
+	trials  int
 	plans   []allocation.Ask
 }
 
@@ -656,6 +657,13 @@ func (c *counting) Plan(ctx context.Context, ask allocation.Ask) (allocation.Pla
 	return c.API.Plan(ctx, ask)
 }
 
+func (c *counting) Trial(ctx context.Context, ask allocation.Ask, placeID string) (allocation.Trial, error) {
+	c.mu.Lock()
+	c.trials++
+	c.mu.Unlock()
+	return c.API.Trial(ctx, ask, placeID)
+}
+
 func TestOpenUsesOnePlanCall(t *testing.T) {
 	app := webuitest.New(t)
 	api := &counting{API: newFake(app)}
@@ -663,8 +671,28 @@ func TestOpenUsesOnePlanCall(t *testing.T) {
 	s.WaitFor("the answer", has(s, free))
 	api.mu.Lock()
 	defer api.mu.Unlock()
-	if api.sources != 0 || len(api.plans) == 0 {
-		t.Errorf("opening /allocate called Sources=%d Plan=%d (%+v), want 0 and >=1", api.sources, len(api.plans), api.plans)
+	if api.sources != 0 || len(api.plans) == 0 || api.trials != 0 {
+		t.Errorf("opening /allocate called Sources=%d Plan=%d Trial=%d (%+v), want 0, >=1, 0", api.sources, len(api.plans), api.trials, api.plans)
 	}
-	t.Logf("opening /allocate called Sources=%d Plan=%d (%+v)", api.sources, len(api.plans), api.plans)
+	t.Logf("opening /allocate called Sources=%d Plan=%d Trial=%d (%+v)", api.sources, len(api.plans), api.trials, api.plans)
+}
+
+func TestOpenDoesNotCallTrialUntilTouched(t *testing.T) {
+	app := webuitest.New(t)
+	api := &counting{API: newFake(app)}
+	s := open(t, app, api, "/allocate?amount=500.00")
+	s.WaitFor("the slider", func() bool { return len(s.QueryAll(`input[type="range"]`)) == 1 })
+	api.mu.Lock()
+	initialTrials := api.trials
+	api.mu.Unlock()
+	if initialTrials != 0 {
+		t.Fatalf("expected 0 Trial calls before interaction, got %d", initialTrials)
+	}
+	s.Press("button", "Give Sapphire Card more")
+	s.WaitFor("trial called and updated", func() bool {
+		api.mu.Lock()
+		n := api.trials
+		api.mu.Unlock()
+		return n > 0 && strings.Contains(s.Text(), "$150.00")
+	})
 }

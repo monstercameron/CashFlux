@@ -68,7 +68,13 @@ func (s service) Sale(ctx context.Context, saleID string) (Sale, error) {
 }
 
 func (s service) Prices(ctx context.Context) (Prices, error) {
-	out, err := ask(ctx, s, (*books).prices)
+	out, err := kernel.Query(ctx, s.k, func(r kernel.Reader) (Prices, error) {
+		b, err := readBooksForPrices(r, s.k.Now())
+		if err != nil {
+			return Prices{}, err
+		}
+		return b.prices()
+	})
 	out.CanEdit = err == nil && s.canEdit()
 	return out, err
 }

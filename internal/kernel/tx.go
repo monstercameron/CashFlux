@@ -42,12 +42,16 @@ type Notice struct {
 }
 
 func newTx(view *View, actor Actor, now time.Time) *Tx {
+	view.noChunk = true // reads inside kernel.Do stay in one transaction and never yield
 	return &Tx{view: view, actor: actor, now: now, byKey: make(map[recordKey]*staged)}
 }
 
 // Now returns the time the command started, in the household's time zone. It stays the same for
 // the whole plan.
 func (tx *Tx) Now() time.Time { return tx.now }
+
+// Version returns the dataset version this command reads from before staging changes.
+func (tx *Tx) Version() Version { return tx.view.base }
 
 // Actor returns the member the command runs for.
 func (tx *Tx) Actor() Actor { return tx.actor }

@@ -5,6 +5,7 @@ package transactions
 import (
 	"context"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -104,11 +105,15 @@ func (p *ledger) stripOf(ctx context.Context, s rx.Getter[sheet]) h.Node {
 		return !day.IsZero() && (at == "" || at == design.PartOfDay(day))
 	}
 	return h.If(there, func(ctx context.Context) h.Node {
+		days := rx.NewMemoEqual(ctx, slices.Equal[[]design.StripDay], func(t *rx.Track) []design.StripDay {
+			c, _ := p.stripData.Get(t)
+			return inked(ctx, c.Days)
+		}).Get
 		return design.Showpiece(ctx, design.ShowpieceOpts{
 			ID: "days", Title: kit.Msg("web.transactions.strip"), Pointed: p.pointed, Slim: true,
 			Picture: design.StripPicture(design.StripOpts{
 				Month: func(t *rx.Track) time.Time { c, _ := p.stripData.Get(t); return c.Month }, Monday: p.stripData.Peek().Monday,
-				Days: func(t *rx.Track) []design.StripDay { c, _ := p.stripData.Get(t); return inked(ctx, c.Days) }, Today: p.today, Chosen: chosen,
+				Days: days, Today: p.today, Chosen: chosen,
 			}),
 			Choose: func(id string) {
 				day := design.DayOfPart(id)
@@ -132,8 +137,14 @@ func (p *ledger) stripOf(ctx context.Context, s rx.Getter[sheet]) h.Node {
 
 func inked(ctx context.Context, days []transactions.DaySum) []design.StripDay {
 	out := make([]design.StripDay, len(days))
+	counts := make(map[int]string)
 	for i, day := range days {
-		note := []string{plural(ctx, "web.transactions.strip.count", day.Count)}
+		countText, ok := counts[day.Count]
+		if !ok {
+			countText = plural(ctx, "web.transactions.strip.count", day.Count)
+			counts[day.Count] = countText
+		}
+		note := []string{countText}
 		if day.In.Amount.IsPositive() {
 			note = append(note, i18n.T(ctx, "web.transactions.strip.in", i18n.Str("amount", design.AmountText(day.In.Amount))))
 		}

@@ -248,18 +248,17 @@ func (v view) choices(form *Form) error {
 	for _, list := range [][]Choice{form.Accounts, form.Categories} {
 		slices.SortFunc(list, func(a, b Choice) int { return cmp.Or(byName(a.Name, b.Name), strings.Compare(a.ID, b.ID)) })
 	}
-	all, err := kernel.List(v.r, kernel.Transactions)
-	if err != nil {
-		return err
-	}
 	seen := map[string]bool{}
-	for _, txn := range all {
+	if err := kernel.Each(v.r, kernel.Transactions, func(txn domain.Transaction) error {
 		for _, tag := range txn.Tags {
 			if tag = strings.TrimSpace(tag); tag != "" && !seen[tag] {
 				seen[tag] = true
 				form.Tags = append(form.Tags, tag)
 			}
 		}
+		return nil
+	}); err != nil {
+		return err
 	}
 	slices.SortFunc(form.Tags, func(a, b string) int { return cmp.Or(byName(a, b), strings.Compare(a, b)) })
 	return nil

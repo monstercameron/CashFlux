@@ -715,3 +715,173 @@ func TestServiceAnswerNeverLoadsImagesAndKeepsAppLinks(t *testing.T) {
 		}
 	}
 }
+
+type gatedSplitAPI struct {
+	assistant.API
+	once     sync.Once
+	called   chan struct{}
+	gate     chan struct{}
+	mu       sync.Mutex
+	asked    []assistant.Question
+	failOnce error
+	calls    int
+	canceled chan struct{}
+}
+
+func (g *gatedSplitAPI) PageWithoutFindings(ctx context.Context, view assistant.View) (assistant.Page, error) {
+	out, err := g.API.Page(ctx, view)
+	out.Findings, out.First, out.Unchecked = 0, nil, nil
+	return out, err
+}
+
+func (g *gatedSplitAPI) FindingsSummary(ctx context.Context) (assistant.Page, error) {
+	g.once.Do(func() { close(g.called) })
+	g.mu.Lock()
+	g.calls++
+	fail := g.failOnce
+	g.failOnce = nil
+	g.mu.Unlock()
+	if g.gate != nil {
+		select {
+		case <-g.gate:
+		case <-ctx.Done():
+			if g.canceled != nil {
+				close(g.canceled)
+			}
+			return assistant.Page{}, ctx.Err()
+		}
+	}
+	if fail != nil {
+		return assistant.Page{}, fail
+	}
+	return g.API.Page(ctx, assistant.View{})
+}
+
+func (g *gatedSplitAPI) Ask(ctx context.Context, q assistant.Question) (assistant.Asked, error) {
+	g.mu.Lock()
+	g.asked = append(g.asked, q)
+	g.mu.Unlock()
+	return g.API.Ask(ctx, q)
+}
+
+func (g *gatedSplitAPI) askedTexts() []string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	out := make([]string, len(g.asked))
+	for i, q := range g.asked {
+		out[i] = q.Text
+	}
+	return out
+}
+
+func TestAskWhileFindingsPendingKeepsTextAndGetsCompleteAnswer(t *testing.T) {
+	t.Run("typing while findings arrive", func(t *testing.T) {
+		api := &gatedSplitAPI{API: page.Example(), called: make(chan struct{}), gate: make(chan struct{})}
+		s := open(t, api, "/assistant")
+		defer func() {
+			select {
+			case <-api.gate:
+			default:
+				close(api.gate)
+			}
+		}()
+		s.WaitFor("placeholder opening", has(s, "Checking your records…"))
+		<-api.called
+
+		boxBefore := s.QueryAllHandles("textarea")
+		if len(boxBefore) != 1 {
+			t.Fatalf("expected 1 textarea, got %d", len(boxBefore))
+		}
+		field := s.Field("Your question")
+		s.User.Type(field, "Which bills")
+		focusBefore := s.FocusedID()
+		if focusBefore == "" {
+			t.Fatal("expected question box to hold focus")
+		}
+
+		close(api.gate)
+		s.WaitFor("findings answer", has(s, "Netflix"))
+
+		boxAfter := s.QueryAllHandles("textarea")
+		if !slices.Equal(boxAfter, boxBefore) {
+			t.Fatalf("textarea DOM handle changed when findings arrived: before=%v after=%v", boxBefore, boxAfter)
+		}
+		if got := s.FocusedID(); got != focusBefore {
+			t.Fatalf("focus moved when findings arrived: got %q, want %q", got, focusBefore)
+		}
+		if got := field.Value(); got != "Which bills" {
+			t.Fatalf("draft lost when findings arrived: got %q, want %q", got, "Which bills")
+		}
+	})
+
+	t.Run("sending while findings are still pending", func(t *testing.T) {
+		api := &gatedSplitAPI{API: page.Example(), called: make(chan struct{}), gate: make(chan struct{})}
+		s := open(t, api, "/assistant")
+		defer func() {
+			select {
+			case <-api.gate:
+			default:
+				close(api.gate)
+			}
+		}()
+		s.WaitFor("placeholder opening", has(s, "Checking your records…"))
+		<-api.called
+
+		s.Fill("Your question", "Which bills are due?")
+		s.Press("button", "Ask")
+		s.WaitFor("complete answer while findings stay blocked", has(s, "3 bills are due until Dec 31, $218.40 together."))
+		if got := api.askedTexts(); !slices.Equal(got, []string{"Which bills are due?"}) {
+			t.Fatalf("Ask received %v, want [\"Which bills are due?\"]", got)
+		}
+		close(api.gate)
+	})
+}
+
+func TestFindingsFailureRetryAndUnmount(t *testing.T) {
+	t.Run("failure shows error, keeps page working, and retries", func(t *testing.T) {
+		api := &gatedSplitAPI{API: page.Example(), called: make(chan struct{}), failOnce: errors.New("disk offline")}
+		s := open(t, api, "/assistant")
+		s.WaitFor("error notice", has(s, "This could not be loaded"))
+		if strings.Contains(s.Text(), "Checking your records…") {
+			t.Fatal("page stayed on Checking your records… after FindingsSummary failed")
+		}
+		if s.Find("button", "Try again") == nil {
+			t.Fatal("missing Try again button")
+		}
+		// Question box and tabs remain usable while findings are failed.
+		field := s.Field("Your question")
+		s.User.Type(field, "Still works")
+		if got := field.Value(); got != "Still works" {
+			t.Fatalf("question box value %q, want %q", got, "Still works")
+		}
+		s.Press("tab", "Insights")
+		s.Press("tab", "Ask")
+		s.WaitFor("error still visible on Ask", has(s, "This could not be loaded"))
+		s.Press("button", "Try again")
+		s.WaitFor("findings after retry", has(s, "Netflix"))
+		if strings.Contains(s.Text(), "This could not be loaded") {
+			t.Fatal("error notice stayed after successful retry")
+		}
+	})
+
+	t.Run("leaving page while findings are pending cancels without updating", func(t *testing.T) {
+		api := &gatedSplitAPI{API: page.Example(), called: make(chan struct{}), gate: make(chan struct{}), canceled: make(chan struct{})}
+		app := webuitest.New(t)
+		shown := rx.New(true)
+		p := page.Page(api)
+		s := app.Open(t, "/assistant", "/assistant", func(ctx context.Context, rc *router.Context) h.Node {
+			return h.If(shown.Get, func(ctx context.Context) h.Node { return p(ctx, rc) })
+		}, page.Copy)
+		s.WaitFor("placeholder opening", has(s, "Checking your records…"))
+		<-api.called
+		shown.Set(false)
+		s.Flush()
+		select {
+		case <-api.canceled:
+		case <-time.After(3 * time.Second):
+			t.Fatal("expected FindingsSummary context to be canceled on unmount")
+		}
+		close(api.gate)
+		s.Flush()
+	})
+}

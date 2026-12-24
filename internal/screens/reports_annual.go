@@ -737,7 +737,7 @@ func reportController(p reportControllerProps) ui.Node {
 		ScopeOpen: scopeOpen.Get(), FormulasOn: showFormulas.Get(), ExportOpen: exportOpen.Get(),
 		OnToggleScope: onToggleScope, ToggleFormulas: toggleFormulas, OnToggleExport: onToggleExport, OnCloseExport: onCloseExport,
 		Transactions: scopedTxns, Spending: rows, Income: incomeRows, Payees: payees, Largest: largest,
-		Members: memberSpend, Names: catName, Resolution: w.Res, Rates: rates, Monthly: monthFlows,
+		Members: memberSpend, Names: catName, Resolution: w.Res, Rates: rates, Monthly: monthFlows, Missing: missingCurrencies,
 	})
 
 	// ── The sticky section index (jump links, zone-dotted). ──────────────────
@@ -1859,7 +1859,7 @@ func rptaToolbar(app *appstate.App, sc scope.ReportScope, accountIDs []string, s
 	scopedTxns []domain.Transaction, rows []reports.CategorySpend, incomeRows []reports.CategorySpend,
 	payees []reports.PayeeTotal, largest []reports.ExpenseItem, memberSpend []reports.MemberSpend,
 	nameOf func(string) string, base string, res period.Resolution, from time.Time, rates currency.Rates,
-	monthFlows []reports.PeriodFlow) ui.Node {
+	monthFlows []reports.PeriodFlow, missing []string) ui.Node {
 
 	allAccounts, members := app.Accounts(), app.Members()
 	scopeCount := len(sc.Institutions) + len(sc.Owners) + len(sc.Types) + len(sc.AccountIDs)
@@ -1911,10 +1911,10 @@ func rptaToolbar(app *appstate.App, sc scope.ReportScope, accountIDs []string, s
 			Span(uistate.T("reports.exportCsv"))),
 		Div(ClassStr("add-menu"+exportHidden), Attr("role", "menu"), OnClick(onCloseExport),
 			exportItem("reports-export-category", uistate.T("reports.byCategory"), func() {
-				downloadBytes(reports.ExportFilename("spending-by-category", res, from), "text/csv", reports.CategoryCSV(rows, nameOf, csvAmount))
+				downloadBytes(reports.ExportFilename("spending-by-category", res, from), "text/csv", reports.CategoryCSV(rows, nameOf, csvAmount, missing...))
 			}),
 			exportItem("reports-export-income", uistate.T("reports.incomeBySource"), func() {
-				downloadBytes(reports.ExportFilename("income-by-source", res, from), "text/csv", reports.CategoryCSV(incomeRows, nameOf, csvAmount))
+				downloadBytes(reports.ExportFilename("income-by-source", res, from), "text/csv", reports.CategoryCSV(incomeRows, nameOf, csvAmount, missing...))
 			}),
 			exportItem("reports-export-payees", uistate.T("reports.topPayees"), func() {
 				downloadBytes(reports.ExportFilename("top-payees", res, from), "text/csv", reports.PayeeCSV(payees, csvAmount))
@@ -1929,7 +1929,7 @@ func rptaToolbar(app *appstate.App, sc scope.ReportScope, accountIDs []string, s
 			// most want in a spreadsheet, and it was the largest one with no export —
 			// missed because the exports were built per analysis, and this is not one.
 			exportItem("reports-export-months", uistate.T("reports.monthlyFlow"), func() {
-				downloadBytes(reports.ExportFilename("monthly-cash-flow", res, from), "text/csv", reports.MonthlyFlowCSV(monthFlows, csvAmount))
+				downloadBytes(reports.ExportFilename("monthly-cash-flow", res, from), "text/csv", reports.MonthlyFlowCSV(monthFlows, csvAmount, missing...))
 			}),
 			exportItem("reports-export-tax", uistate.T("reports.taxSummary"), func() {
 				var taxAccounts []string

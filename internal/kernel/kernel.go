@@ -271,6 +271,9 @@ func (k *Kernel) attempt(ctx context.Context, cmd Command, draft entryDraft, act
 		k.entryAt = entry.At
 	}
 	k.cache.advance(view.base, next, stored)
+	if cmd.Whole {
+		k.cache.clearDerived()
+	}
 	return receipt, nil
 }
 

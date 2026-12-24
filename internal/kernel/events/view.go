@@ -12,6 +12,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 func (s service) Page(ctx context.Context) (Page, error) {
@@ -26,10 +27,11 @@ func buildPage(r kernel.Reader, today time.Time) (Page, error) {
 	if err != nil {
 		return Page{}, err
 	}
-	if _, err := kernel.List(r, kernel.Accounts); err != nil {
+	// Check accounts and payee aliases without cloning slices so damaged records still fail Page.
+	if _, err := kernel.HasAny(r, kernel.Accounts); err != nil {
 		return Page{}, err
 	}
-	if _, err := kernel.List(r, kernel.PayeeAliases); err != nil {
+	if _, err := kernel.HasAny(r, kernel.PayeeAliases); err != nil {
 		return Page{}, err
 	}
 	slices.SortStableFunc(events, func(a, b domain.Event) int {
@@ -69,7 +71,7 @@ func buildPage(r kernel.Reader, today time.Time) (Page, error) {
 			return Page{}, err
 		}
 		for _, m := range matched[i] {
-			if err := sum.Add(m.amount.Amount); err != nil {
+			if err := sum.Add(m.amount); err != nil {
 				return Page{}, err
 			}
 		}
@@ -92,10 +94,11 @@ func buildPage(r kernel.Reader, today time.Time) (Page, error) {
 
 type eventEntry struct {
 	id     string
-	amount domain.Transaction
+	amount money.Money
 }
 
-// tallyEvents totals matched transactions and counts proposals for every event in one ledger pass.
+// tallyEvents totals matched transactions and counts proposals for every event in one ledger pass
+// without copying whole transactions.
 func tallyEvents(events []domain.Event, transactions []domain.Transaction, categories map[string]domain.Category, links []domain.TxnLink) ([][]eventEntry, []int) {
 	taken, left := members(links, domain.TxnLinkEventTxn), members(links, domain.TxnLinkNotInEvent)
 	matched := make([][]eventEntry, len(events))
@@ -109,7 +112,7 @@ func tallyEvents(events []domain.Event, transactions []domain.Transaction, categ
 		for j, ev := range events {
 			switch {
 			case taken[ev.ID][t.ID]:
-				matched[j] = append(matched[j], eventEntry{id: t.ID, amount: *t})
+				matched[j] = append(matched[j], eventEntry{id: t.ID, amount: t.Amount})
 			case canPropose && !left[ev.ID][t.ID] && ev.Covers(t.Date):
 				proposed[j]++
 			}

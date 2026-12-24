@@ -910,7 +910,7 @@ func requestV2Sync() {
 			if errors.Is(err, syncengine.ErrLocalWaiting) {
 				return // it goes on as soon as they are saved
 			}
-			if rpcprotocol.IsCode(err, "Unimplemented") {
+			if isUnimplementedRPC(err) {
 				// Fallback gracefully if pointed at an older v1-only server.
 				flushBackendSyncQueue()
 				pullActiveWorkspaceFromBackend(true)
@@ -920,6 +920,8 @@ func requestV2Sync() {
 		}
 	}()
 }
+
+func isUnimplementedRPC(err error) bool { return rpcprotocol.IsCode(err, "Unimplemented") }
 
 func startV2Watch() {
 	scope, ok := currentV2Scope()
@@ -977,7 +979,7 @@ func runV2WatchLoop(ctx context.Context, scope conflictcheckpoint.Scope, wake <-
 				Workspace: scope.WorkspaceID,
 				Since:     cursor.AppliedSeq,
 			})
-		if rpcprotocol.IsCode(err, "Unimplemented") {
+		if isUnimplementedRPC(err) {
 			// Older server without v2 BlobSync; stop v2 watch cleanly.
 			return
 		}

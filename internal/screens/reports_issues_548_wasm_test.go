@@ -6,6 +6,7 @@ package screens
 
 import (
 	"strings"
+	"syscall/js"
 	"testing"
 	"time"
 
@@ -149,6 +150,66 @@ func TestIssue548MissingRateKeepsReportAndNamesCurrency(t *testing.T) {
 	schedNoRate := byTestID(f, "p", "tax-sched-norate")
 	if schedNoRate == nil || !strings.Contains(schedNoRate.Text(), "EUR") || !strings.Contains(schedNoRate.Text(), "JPY") {
 		t.Fatalf("schedule C did not name missing FX currencies: %v", schedNoRate)
+	}
+	// 4. Category, income, and monthly CSV exports append the missing-rate footer row.
+	var captured []string
+	origBlob := js.Global().Get("Blob")
+	origURL := js.Global().Get("URL")
+	origDoc := js.Global().Get("document")
+	onBlob := js.FuncOf(func(this js.Value, args []js.Value) any {
+		if len(args) > 0 && args[0].Length() > 0 {
+			u8 := args[0].Index(0)
+			buf := make([]byte, u8.Get("byteLength").Int())
+			js.CopyBytesToGo(buf, u8)
+			captured = append(captured, string(buf))
+		}
+		return nil
+	})
+	js.Global().Set("__cfTestCaptureBlob", onBlob)
+	blobCtor := js.Global().Get("Function").New("parts", "globalThis.__cfTestCaptureBlob(parts); return {};")
+	urlStub := js.Global().Get("Object").New()
+	createURL := js.FuncOf(func(js.Value, []js.Value) any { return "blob:test" })
+	revokeURL := js.FuncOf(func(js.Value, []js.Value) any { return nil })
+	urlStub.Set("createObjectURL", createURL)
+	urlStub.Set("revokeObjectURL", revokeURL)
+	noop := js.FuncOf(func(js.Value, []js.Value) any { return nil })
+	anchor := js.Global().Get("Object").New()
+	anchor.Set("click", noop)
+	bodyStub := js.Global().Get("Object").New()
+	bodyStub.Set("appendChild", noop)
+	bodyStub.Set("removeChild", noop)
+	docStub := js.Global().Get("Object").New()
+	createElem := js.FuncOf(func(js.Value, []js.Value) any { return anchor })
+	docStub.Set("createElement", createElem)
+	docStub.Set("body", bodyStub)
+	js.Global().Set("Blob", blobCtor)
+	js.Global().Set("URL", urlStub)
+	js.Global().Set("document", docStub)
+	defer func() {
+		js.Global().Set("Blob", origBlob)
+		js.Global().Set("URL", origURL)
+		js.Global().Set("document", origDoc)
+		js.Global().Delete("__cfTestCaptureBlob")
+		onBlob.Release()
+		createURL.Release()
+		revokeURL.Release()
+		noop.Release()
+		createElem.Release()
+	}()
+	for _, id := range []string{"reports-export-category", "reports-export-income", "reports-export-months"} {
+		btn := byTestID(f, "button", id)
+		if btn == nil {
+			t.Fatalf("missing export button %s", id)
+		}
+		before := len(captured)
+		btn.Click()
+		if len(captured) != before+1 {
+			t.Fatalf("%s did not trigger CSV download (captured=%d)", id, len(captured))
+		}
+		csvOut := captured[before]
+		if !strings.Contains(csvOut, "Missing: amounts without an exchange rate,EUR; JPY") {
+			t.Fatalf("%s CSV missing footer row:\n%s", id, csvOut)
+		}
 	}
 }
 

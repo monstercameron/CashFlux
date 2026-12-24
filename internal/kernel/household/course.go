@@ -8,6 +8,8 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/monstercameron/CashFlux/internal/counted"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/lookback"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -25,30 +27,74 @@ func (f *facts) course(period lookback.Period) (*Course, error) {
 	}
 	nothing := func() []money.Money { return slices.Repeat([]money.Money{f.zero}, len(out.Days)) }
 	in, spent, missing := map[string][]money.Money{}, map[string][]money.Money{}, map[string]bool{}
-	for i, day := range out.Days {
-		for _, side := range []struct {
-			lookback.Side
-			amounts map[string][]money.Money
-		}{{lookback.In, in}, {lookback.Out, spent}} {
-			rows, err := book.Rows(lookback.Period{From: day, To: day}, side.Side, by)
-			if err != nil {
-				return nil, err
-			}
-			for _, row := range rows {
-				if row.NoRate != "" {
-					missing[row.NoRate] = true
-					continue
-				}
-				if in[row.Key] == nil {
-					in[row.Key], spent[row.Key] = nothing(), nothing()
-				}
-				side.amounts[row.Key][i] = row.Amount
-			}
+	for _, side := range []struct {
+		lookback.Side
+		amounts map[string][]money.Money
+	}{{lookback.In, in}, {lookback.Out, spent}} {
+		if err := f.collectCourseSide(book, period, side.Side, by, len(out.Days), nothing, in, spent, side.amounts, missing); err != nil {
+			return nil, err
 		}
 	}
 	if len(in) == 0 {
 		return nil, nil
 	}
+	return f.finishCourse(out, nothing, in, spent, missing)
+}
+
+func (f *facts) collectCourseSide(
+	book *lookback.Book, period lookback.Period, side lookback.Side, by lookback.By,
+	days int, nothing func() []money.Money, in, spent, amounts map[string][]money.Money, missing map[string]bool,
+) error {
+	return book.Visit(period, side, func(entry lookback.Entry) error {
+		if entry.NoRate {
+			amount, err := entry.OwnAmount()
+			if err != nil {
+				return err
+			}
+			missing[amount.Currency] = true
+			return nil
+		}
+		idx := dateutil.DaysBetween(period.From, dateutil.CalendarDayUTC(entry.Transaction.Date))
+		if idx < 0 || idx >= days {
+			return nil
+		}
+		for _, line := range entry.Lines {
+			amount := line.Value
+			if entry.Kind == counted.Spent {
+				var err error
+				if amount, err = amount.NegChecked(); err != nil {
+					return err
+				}
+			}
+			parts := by(entry.Transaction, line)
+			weights := make([]int64, len(parts))
+			for i, part := range parts {
+				weights[i] = part.Weight
+			}
+			shares, err := money.Allocate(amount.Amount, weights)
+			if err != nil {
+				return err
+			}
+			for i, share := range shares {
+				key := parts[i].Key
+				if !f.has(key) {
+					key = ""
+				}
+				if in[key] == nil {
+					in[key], spent[key] = nothing(), nothing()
+				}
+				sum, err := amounts[key][idx].Add(money.New(share, amount.Currency))
+				if err != nil {
+					return err
+				}
+				amounts[key][idx] = sum
+			}
+		}
+		return nil
+	})
+}
+
+func (f *facts) finishCourse(out *Course, nothing func() []money.Money, in, spent map[string][]money.Money, missing map[string]bool) (*Course, error) {
 	var wrong error
 	add := func(a, b money.Money) money.Money {
 		sum, err := a.Add(b)

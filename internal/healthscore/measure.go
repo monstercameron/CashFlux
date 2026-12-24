@@ -45,41 +45,109 @@ type yearMonth struct {
 	month time.Month
 }
 
+func (a yearMonth) cmp(b yearMonth) int {
+	if a.year != b.year {
+		return cmp.Compare(a.year, b.year)
+	}
+	return cmp.Compare(a.month, b.month)
+}
+
+type monthSpan struct {
+	ym    yearMonth
+	start int
+	end   int
+}
+
+// monthIndex stores transactions >= since in one contiguous slice grouped by calendar month,
+// so any whole-month window [start, end) is returned as a zero-copy subslice.
 type monthIndex struct {
-	since   time.Time
-	buckets map[yearMonth][]domain.Transaction
+	since time.Time
+	flat  []domain.Transaction
+	spans []monthSpan // sorted by ym
 }
 
 func buildMonthIndex(txns []domain.Transaction, since time.Time) *monthIndex {
-	idx := &monthIndex{since: since, buckets: make(map[yearMonth][]domain.Transaction)}
+	counts := make(map[yearMonth]int)
+	total := 0
 	for i := range txns {
 		d := txns[i].Date
 		if !since.IsZero() && d.Before(since) {
 			continue
 		}
 		y, m, _ := d.Date()
-		key := yearMonth{y, m}
-		idx.buckets[key] = append(idx.buckets[key], txns[i])
+		counts[yearMonth{y, m}]++
+		total++
+	}
+	idx := &monthIndex{since: since}
+	if total == 0 {
+		return idx
+	}
+	keys := make([]yearMonth, 0, len(counts))
+	for ym := range counts {
+		keys = append(keys, ym)
+	}
+	slices.SortFunc(keys, func(a, b yearMonth) int { return a.cmp(b) })
+	idx.spans = make([]monthSpan, len(keys))
+	cursor := make(map[yearMonth]int, len(keys))
+	offset := 0
+	for i, ym := range keys {
+		n := counts[ym]
+		idx.spans[i] = monthSpan{ym: ym, start: offset, end: offset + n}
+		cursor[ym] = offset
+		offset += n
+	}
+	idx.flat = make([]domain.Transaction, total)
+	for i := range txns {
+		d := txns[i].Date
+		if !since.IsZero() && d.Before(since) {
+			continue
+		}
+		y, m, _ := d.Date()
+		ym := yearMonth{y, m}
+		pos := cursor[ym]
+		idx.flat[pos] = txns[i]
+		cursor[ym] = pos + 1
 	}
 	return idx
 }
 
+func isMonthStart(t time.Time) bool {
+	return t.Day() == 1 && t.Hour() == 0 && t.Minute() == 0 && t.Second() == 0 && t.Nanosecond() == 0
+}
+
 func (idx *monthIndex) between(start, end time.Time) []domain.Transaction {
-	if idx == nil || !end.After(start) {
+	if idx == nil || len(idx.spans) == 0 || !end.After(start) {
 		return nil
 	}
-	// Exact single calendar-month window: return the bucket directly with zero allocations.
-	if start.Day() == 1 && start.Hour() == 0 && start.Minute() == 0 && start.Second() == 0 && start.Nanosecond() == 0 &&
-		end.Equal(dateutil.AddMonths(start, 1)) {
-		y, mo, _ := start.Date()
-		return idx.buckets[yearMonth{y, mo}]
+	sy, sm, _ := start.Date()
+	ey, em, _ := end.Date()
+	startYM := yearMonth{sy, sm}
+	endYM := yearMonth{ey, em}
+	// Exact whole calendar-month range: return contiguous flat subslice with zero allocations.
+	if isMonthStart(start) && isMonthStart(end) {
+		lo, _ := slices.BinarySearchFunc(idx.spans, startYM, func(s monthSpan, target yearMonth) int {
+			return s.ym.cmp(target)
+		})
+		hi, _ := slices.BinarySearchFunc(idx.spans, endYM, func(s monthSpan, target yearMonth) int {
+			return s.ym.cmp(target)
+		})
+		if lo >= hi {
+			return nil
+		}
+		return idx.flat[idx.spans[lo].start:idx.spans[hi-1].end]
+	}
+	lo, _ := slices.BinarySearchFunc(idx.spans, startYM, func(s monthSpan, target yearMonth) int {
+		return s.ym.cmp(target)
+	})
+	lastYM := endYM
+	if isMonthStart(end) {
+		lastYM = yearMonth{end.AddDate(0, 0, -1).Year(), end.AddDate(0, 0, -1).Month()}
 	}
 	total := 0
-	for m := dateutil.MonthStart(start); m.Before(end); m = dateutil.AddMonths(m, 1) {
-		y, mo, _ := m.Date()
-		bucket := idx.buckets[yearMonth{y, mo}]
-		for i := range bucket {
-			d := bucket[i].Date
+	for i := lo; i < len(idx.spans) && idx.spans[i].ym.cmp(lastYM) <= 0; i++ {
+		sp := idx.spans[i]
+		for j := sp.start; j < sp.end; j++ {
+			d := idx.flat[j].Date
 			if !d.Before(start) && d.Before(end) {
 				total++
 			}
@@ -89,13 +157,12 @@ func (idx *monthIndex) between(start, end time.Time) []domain.Transaction {
 		return nil
 	}
 	out := make([]domain.Transaction, 0, total)
-	for m := dateutil.MonthStart(start); m.Before(end); m = dateutil.AddMonths(m, 1) {
-		y, mo, _ := m.Date()
-		bucket := idx.buckets[yearMonth{y, mo}]
-		for i := range bucket {
-			d := bucket[i].Date
+	for i := lo; i < len(idx.spans) && idx.spans[i].ym.cmp(lastYM) <= 0; i++ {
+		sp := idx.spans[i]
+		for j := sp.start; j < sp.end; j++ {
+			d := idx.flat[j].Date
 			if !d.Before(start) && d.Before(end) {
-				out = append(out, bucket[i])
+				out = append(out, idx.flat[j])
 			}
 		}
 	}
@@ -225,6 +292,7 @@ func MeasureSeries(records Records, points []DayPoint) []Measures {
 		typical:     map[time.Time]monthSummary{},
 		periodCache: map[periodWindow][]domain.Transaction{},
 		worthByDay:  buildWorthCache(inUse, records.View.Transactions, rates, points),
+		heldByDay:   buildBalancesCache(inUse, records.View.Transactions, rates, points),
 	}
 	out := make([]Measures, len(points))
 	for i, pt := range points {
@@ -255,6 +323,7 @@ type seriesCache struct {
 	typical     map[time.Time]monthSummary
 	periodCache map[periodWindow][]domain.Transaction
 	worthByDay  map[time.Time]worthPair
+	heldByDay   map[time.Time][]holding
 }
 
 func (c *seriesCache) monthOf(records Records, month time.Time) monthSummary {
@@ -406,7 +475,12 @@ func measureWith(records Records, day time.Time, closed bool, shared *seriesCach
 			measure.fail(err)
 		}
 	}
-	held := balancesOn(inUse, records.View.Transactions, rates, day)
+	var held []holding
+	if shared != nil && shared.heldByDay != nil {
+		held = shared.heldByDay[day]
+	} else {
+		held = balancesOn(inUse, records.View.Transactions, rates, day)
+	}
 	m.measureKept()
 	m.measureReserve(held)
 	m.measurePayments(held)
@@ -443,6 +517,74 @@ type holding struct {
 	amount  money.Money
 	rated   bool
 	err     error
+}
+
+func buildBalancesCache(accounts []domain.Account, transactions []domain.Transaction, rates currency.Rates, points []DayPoint) map[time.Time][]holding {
+	if len(points) == 0 {
+		return nil
+	}
+	days := make([]time.Time, 0, len(points))
+	for _, pt := range points {
+		days = append(days, dateutil.DayStart(pt.Day))
+	}
+	slices.SortFunc(days, func(a, b time.Time) int { return a.Compare(b) })
+	days = slices.Compact(days)
+
+	idxByAcct := make(map[string]int, len(accounts))
+	opening := make([]int64, len(accounts))
+	for i, a := range accounts {
+		if a.OpeningBalance.Currency != "" && a.OpeningBalance.Currency != a.Currency {
+			return nil // preserve exact per-account error semantics via balancesOn
+		}
+		idxByAcct[a.ID] = i
+		opening[i] = a.OpeningBalance.Amount
+	}
+	deltas := make([][]int64, len(accounts))
+	for i := range accounts {
+		deltas[i] = make([]int64, len(days))
+	}
+	for i := range transactions {
+		t := &transactions[i]
+		ai, ok := idxByAcct[t.AccountID]
+		if !ok {
+			continue
+		}
+		if t.Amount.Currency != accounts[ai].Currency {
+			return nil
+		}
+		txDay := dateutil.CalendarDayUTC(t.Date)
+		di, _ := slices.BinarySearchFunc(days, txDay, func(d, target time.Time) int { return d.Compare(target) })
+		if di >= len(days) {
+			continue
+		}
+		next, err := money.Add(deltas[ai][di], t.Amount.Amount)
+		if err != nil {
+			return nil
+		}
+		deltas[ai][di] = next
+	}
+	running := slices.Clone(opening)
+	out := make(map[time.Time][]holding, len(days))
+	for di, day := range days {
+		held := make([]holding, len(accounts))
+		for ai, a := range accounts {
+			next, err := money.Add(running[ai], deltas[ai][di])
+			if err != nil {
+				return nil
+			}
+			running[ai] = next
+			h := holding{account: a, rated: rates.Has(a.Currency)}
+			if h.rated {
+				bal := money.New(next, a.Currency)
+				if h.amount, h.err = bal.Mul(a.InflowSign()); h.err == nil {
+					h.amount, h.err = rates.Convert(h.amount, rates.Base)
+				}
+			}
+			held[ai] = h
+		}
+		out[day] = held
+	}
+	return out
 }
 
 func balancesOn(accounts []domain.Account, transactions []domain.Transaction, rates currency.Rates, day time.Time) []holding {

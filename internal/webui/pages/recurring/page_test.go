@@ -687,3 +687,20 @@ func TestRecurringSkipReviewAndOpenLeave(t *testing.T) {
 		t.Fatalf("goroutines grew from %d to %d", firstG, g)
 	}
 }
+
+func TestLeaveOutFromListAndUndo(t *testing.T) {
+	app := household(t, 2_380_00, bills()[1:]...)
+	s := open(t, app, "/recurring")
+	s.WaitFor("netflix row", has(s, "Netflix"))
+	s.Press("button", "More for Netflix")
+	s.Press("menuitem", "Leave it out this time")
+	s.WaitFor("skip message", has(s, "Netflix is left out this time."))
+	s.WaitFor("lowest point updated", has(s, "$2,335"))
+	s.Press("button", "Undo")
+	s.WaitFor("netflix restored", func() bool {
+		return strings.Contains(s.Text(), "Netflix") && strings.Contains(s.Text(), "$2,317.01")
+	})
+	if booked := kerneltest.All(t, app.Fixture, kernel.Transactions); len(booked) != 0 {
+		t.Errorf("booked %+v", booked)
+	}
+}

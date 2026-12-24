@@ -129,27 +129,22 @@ func (c *collector) add(fileID string, use Use) {
 }
 
 func (c *collector) transactions(r kernel.Reader) error {
-	transactions, err := kernel.List(r, kernel.Transactions)
-	if err != nil {
-		return err
-	}
-	for i := range transactions {
-		if len(transactions[i].Attachments) == 0 {
-			continue
+	return kernel.Each(r, kernel.Transactions, func(t domain.Transaction) error {
+		if len(t.Attachments) == 0 {
+			return nil
 		}
-		t := &transactions[i]
 		for _, attached := range t.Attachments {
 			if c.only != "" && attached.ArtifactID != c.only {
 				continue
 			}
 			account, amount := c.accounts[t.AccountID], t.Amount
 			c.add(attached.ArtifactID, Use{
-				Kind: Transaction, RecordID: t.ID, OwnerID: account.OwnerID, Name: NameOf(*t), Account: account.Name,
+				Kind: Transaction, RecordID: t.ID, OwnerID: account.OwnerID, Name: NameOf(t), Account: account.Name,
 				Amount: &amount, Day: dateutil.RecordedDay(t.Date, c.now),
 			})
 		}
-	}
-	return nil
+		return nil
+	})
 }
 
 func (c *collector) filed(kernel.Reader) error {

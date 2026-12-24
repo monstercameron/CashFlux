@@ -141,6 +141,19 @@ func TestMoreTroubleThanFits(t *testing.T) {
 	}
 }
 
+// showTilesVia calls a wrapper's Tile method for each requested id.
+func showTilesVia(ctx context.Context, api studio.API, ids []string, view studio.View) (map[string]studio.Shown, error) {
+	out := make(map[string]studio.Shown, len(ids))
+	for _, id := range ids {
+		one, err := api.Tile(ctx, id, view)
+		if err != nil {
+			continue
+		}
+		out[id] = one
+	}
+	return out, nil
+}
+
 // halfBroken cannot read one of the tiles.
 type halfBroken struct{ studio.API }
 

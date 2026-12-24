@@ -60,26 +60,50 @@ type Schedule struct {
 	Clears bool
 }
 
+// Summary holds the totals and end date of a loan payoff without allocating per-month rows.
+type Summary struct {
+	Payment   int64
+	Interest  int64
+	Paid      int64
+	Months    int
+	LastDate  time.Time
+	Clears    bool
+	AtBalance int64 // remaining balance after payment atMonth, or 0 when cleared by then
+}
+
 // Amortize works out every payment of a loan. A month's interest is rounded to the nearest minor
 // unit, as a lender books it, and the last payment takes the difference, so the balance ends at
 // exactly zero. An error means a rate that is no number, or an amount that does not fit.
 func Amortize(l Loan) (Schedule, error) {
+	out, _, err := amortize(l, 0, true)
+	return out, err
+}
+
+// Summarize computes the same totals, payment count, end date, and balance after payment atMonth
+// as Amortize without allocating the schedule rows.
+func Summarize(l Loan, atMonth int) (Summary, error) {
+	_, sum, err := amortize(l, atMonth, false)
+	return sum, err
+}
+
+func amortize(l Loan, atMonth int, keepRows bool) (Schedule, Summary, error) {
 	if l.Balance <= 0 {
-		return Schedule{Clears: true}, nil
+		return Schedule{Clears: true}, Summary{Clears: true}, nil
 	}
 	rate, err := monthlyRate(l.APRPercent)
 	if err != nil {
-		return Schedule{}, err
+		return Schedule{}, Summary{}, err
 	}
 	out := Schedule{Payment: l.Payment}
 	if l.Payment == 0 && l.Term > 0 {
 		if out.Payment, err = LevelPayment(l.Balance, l.APRPercent, l.Term); err != nil {
-			return Schedule{}, err
+			return Schedule{}, Summary{}, err
 		}
 	}
+	sum := Summary{Payment: out.Payment}
 	want, err := money.Add(out.Payment, max(0, l.Extra))
 	if err != nil {
-		return Schedule{}, fmt.Errorf("payoff: monthly payment: %w", err)
+		return Schedule{}, Summary{}, fmt.Errorf("payoff: monthly payment: %w", err)
 	}
 	months := MaxPaymentMonths
 	if l.Term > 0 {
@@ -89,10 +113,10 @@ func Amortize(l Loan) (Schedule, error) {
 	for i := 0; i < months && balance > 0; i++ {
 		interest, err := rate.Of(balance, money.RoundHalfAwayFromZero)
 		if err != nil {
-			return Schedule{}, fmt.Errorf("payoff: interest: %w", err)
+			return Schedule{}, Summary{}, fmt.Errorf("payoff: interest: %w", err)
 		}
 		if i == 0 && want <= interest {
-			return out, nil // the debt never goes down
+			return out, sum, nil // the debt never goes down
 		}
 		principal := want - interest
 		if principal >= balance || i+1 == l.Term {
@@ -100,22 +124,34 @@ func Amortize(l Loan) (Schedule, error) {
 		}
 		paid, err := money.Add(principal, interest)
 		if err != nil {
-			return Schedule{}, fmt.Errorf("payoff: payment: %w", err)
+			return Schedule{}, Summary{}, fmt.Errorf("payoff: payment: %w", err)
 		}
 		balance -= principal
 		if out.Interest, err = money.Add(out.Interest, interest); err != nil {
-			return Schedule{}, fmt.Errorf("payoff: total interest: %w", err)
+			return Schedule{}, Summary{}, fmt.Errorf("payoff: total interest: %w", err)
 		}
 		if out.Paid, err = money.Add(out.Paid, paid); err != nil {
-			return Schedule{}, fmt.Errorf("payoff: total paid: %w", err)
+			return Schedule{}, Summary{}, fmt.Errorf("payoff: total paid: %w", err)
 		}
-		out.Rows = append(out.Rows, AmortRow{
-			PaymentNo: i + 1, Date: paymentDate(l.First, l.DueDay, i),
-			PaymentMinor: paid, PrincipalMinor: principal, InterestMinor: interest, BalanceMinor: balance,
-		})
+		date := paymentDate(l.First, l.DueDay, i)
+		sum.Months = i + 1
+		sum.LastDate = date
+		if atMonth > 0 && i+1 == atMonth {
+			sum.AtBalance = balance
+		}
+		if keepRows {
+			out.Rows = append(out.Rows, AmortRow{
+				PaymentNo: i + 1, Date: date,
+				PaymentMinor: paid, PrincipalMinor: principal, InterestMinor: interest, BalanceMinor: balance,
+			})
+		}
 	}
 	out.Clears = balance == 0
-	return out, nil
+	sum.Interest, sum.Paid, sum.Clears = out.Interest, out.Paid, out.Clears
+	if atMonth <= 0 || sum.Months <= atMonth {
+		sum.AtBalance = 0
+	}
+	return out, sum, nil
 }
 
 // LevelPayment is the equal monthly payment that pays off a balance in the given number of months:

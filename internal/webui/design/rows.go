@@ -172,6 +172,7 @@ func list(ctx context.Context, o RowsOpts, id string) h.Node {
 		entries := limit.mount.flatEntries
 		full := func(t *rx.Track) int { return len(limit.mount.rows(t)) }
 		grid = append(grid, h.Ul(rowsStyle.Sheet(), Glide(ctx, limit.mount.flatIDs), o.Label.Attr(ctx, "aria-label"), rowItems(o, entries, full)),
+			limit.mount.pendingSpacer(o, limit.mount.flatPending),
 			limit.button("", limit.mount.rows))
 	}
 	menus := func(t *rx.Track) string { return strconv.FormatBool(hasMenus(limit, t)) }

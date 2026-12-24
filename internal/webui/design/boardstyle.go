@@ -96,3 +96,14 @@ var (
 		return css.Style(css.Decls("display: flex; flex-direction: column; gap: var(--fw-space-sm); min-width: 0"))
 	}}
 )
+
+// chartTileRules reserve the post-ResizeObserver height of GoWebFrameWidgets charts inside tiles
+// (charts/env.go: min(base, max(w*0.75, base*0.6))) so charts do not jump +118 px after mount.
+func chartTileRules() []css.GlobalRule {
+	return []css.GlobalRule{
+		css.Global(css.LayerWhen, `[data-tile] figure`, css.Decls("container-type: inline-size")),
+		css.Global(css.LayerWhen, `[data-tile] figure > [role="group"]`, css.Decls("min-block-size: min(var(--fw-chart-height-md), max(75cqi, calc(var(--fw-chart-height-md) * 0.6)))")),
+		css.Global(css.LayerWhen, `[data-tile] figure[data-size="sm"] > [role="group"]`, css.Decls("min-block-size: min(var(--fw-chart-height-sm), max(75cqi, calc(var(--fw-chart-height-sm) * 0.6)))")),
+		css.Global(css.LayerWhen, `[data-tile] figure[data-size="lg"] > [role="group"]`, css.Decls("min-block-size: min(var(--fw-chart-height-lg), max(75cqi, calc(var(--fw-chart-height-lg) * 0.6)))")),
+	}
+}

@@ -55,13 +55,17 @@ func cashLine(ctx context.Context, get rx.Getter[sheet]) design.LineOpts {
 		}
 		return dashboard.CashLine{}
 	}
+	past := rx.NewMemoEqual(ctx, slices.Equal[[]design.DayAmount], func(t *rx.Track) []design.DayAmount { return dayAmounts(line(t).Past) }).Get
+	days := rx.NewMemoEqual(ctx, slices.Equal[[]design.DayAmount], func(t *rx.Track) []design.DayAmount { return dayAmounts(line(t).Days) }).Get
+	mark := rx.NewMemo(ctx, func(t *rx.Track) *design.LineMark { return cashMark(ctx, get(t)) }).Get
+	drops := rx.NewMemoEqual(ctx, slices.Equal[[]design.LineDrop], func(t *rx.Track) []design.LineDrop { return cashDrops(ctx, line(t).Moves) }).Get
 	return design.LineOpts{
-		Past:  func(t *rx.Track) []design.DayAmount { return dayAmounts(line(t).Past) },
-		Line:  func(t *rx.Track) []design.DayAmount { return dayAmounts(line(t).Days) },
+		Past:  past,
+		Line:  days,
 		Start: func(t *rx.Track) money.Money { return line(t).Start.Amount },
 		Keep:  func(t *rx.Track) money.Money { return line(t).Keep },
-		Mark:  func(t *rx.Track) *design.LineMark { return cashMark(ctx, get(t)) },
-		Drops: func(t *rx.Track) []design.LineDrop { return cashDrops(ctx, line(t).Moves) },
+		Mark:  mark,
+		Drops: drops,
 		Today: get(rx.Untracked()).Today,
 	}
 }

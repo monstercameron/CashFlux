@@ -9,6 +9,7 @@ package reports
 
 import (
 	"context"
+	"errors"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/router"
@@ -19,17 +20,37 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
+	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/reports"
+	"github.com/monstercameron/CashFlux/internal/stopgap"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
+
+// askedSection identifies a deferred report section for one address and summary snapshot version.
+type askedSection struct {
+	asked
+	version kernel.Version
+	near    bool
+}
+
+// loadedSection pairs a fetched section with the exact address it was loaded for.
+type loadedSection struct {
+	ask  asked
+	page reports.Page
+	ok   bool
+}
 
 // report is the page while it is open.
 type report struct {
 	area reports.API
 	rc   *router.Context
 	// phone says that the screen is narrow.
-	phone rx.Getter[bool]
-	data  *design.Data[reports.Page]
+	phone       rx.Getter[bool]
+	data        *design.Data[reports.Page]
+	reasonsNear *rx.Signal[bool]
+	chartNear   *rx.Signal[bool]
+	reasonsData *design.Data[loadedSection]
+	chartData   *design.Data[loadedSection]
 	// line is what is behind the open line, and shown how many of its payments.
 	line  *design.Data[opened]
 	shown *rx.Signal[int]
@@ -76,8 +97,14 @@ func Page(area reports.API) router.PageFunc {
 }
 
 func reportPage(ctx context.Context, rc *router.Context, area reports.API, phone rx.Getter[bool]) h.Node {
-	r := &report{area: area, rc: rc, phone: phone, shown: rx.New(somePayments), change: design.NewCommand(ctx), remember: design.NewCommand(ctx)}
-	r.data = design.ReadBy(ctx, r.asked, func(ctx context.Context, a asked) (reports.Page, error) { return area.Page(ctx, a.view()) })
+	r := &report{
+		area: area, rc: rc, phone: phone, shown: rx.New(somePayments),
+		reasonsNear: rx.New(false), chartNear: rx.New(false),
+		change: design.NewCommand(ctx), remember: design.NewCommand(ctx),
+	}
+	r.data = design.ReadBy(ctx, r.asked, func(ctx context.Context, a asked) (reports.Page, error) { return area.Summary(ctx, a.view()) })
+	r.reasonsData = r.readSection(ctx, reports.SectionReasons, r.reasonsNear)
+	r.chartData = r.readSection(ctx, reports.SectionChart, r.chartNear)
 	r.line = design.ReadBy(ctx, r.askedLine, r.readLine)
 	return h.Fragment(
 		design.Page(ctx, design.PageOpts{
@@ -91,6 +118,85 @@ func reportPage(ctx context.Context, rc *router.Context, area reports.API, phone
 			},
 		}),
 		r.drawer(ctx),
+	)
+}
+
+func (r *report) readSection(ctx context.Context, section reports.Section, near *rx.Signal[bool]) *design.Data[loadedSection] {
+	return design.ReadBy(ctx, func(t *rx.Track) askedSection {
+		sum, ok := r.data.Get(t)
+		if !ok || sum.Empty || sum.Version == 0 || !near.Get(t) {
+			return askedSection{}
+		}
+		return askedSection{asked: r.asked(t), version: sum.Version, near: true}
+	}, func(ctx context.Context, a askedSection) (loadedSection, error) {
+		if !a.near || a.version == 0 {
+			return loadedSection{}, nil
+		}
+		part, err := r.area.Section(ctx, a.view(), a.version, section)
+		if errors.Is(err, kernel.ErrStale) {
+			// Data changed between summary and this section: reload summary so sections never disagree.
+			r.data.Reload()
+			return loadedSection{}, err
+		}
+		if err != nil {
+			return loadedSection{}, err
+		}
+		return loadedSection{ask: a.asked, page: part, ok: true}, nil
+	})
+}
+
+func (r *report) sectionReady(data *design.Data[loadedSection], t *rx.Track) (reports.Page, bool) {
+	base, hasBase := r.data.Get(t)
+	if !hasBase {
+		return reports.Page{}, false
+	}
+	// A complete static page returned with Version == 0 (such as test fakes) needs no section fetch.
+	if base.Version == 0 {
+		return base, true
+	}
+	sec, hasSec := data.Get(t)
+	if !hasSec || !sec.ok || sec.ask != r.asked(t) || sec.page.Version != base.Version {
+		return reports.Page{}, false
+	}
+	return sec.page, true
+}
+
+// merged overlays deferred sections onto the summary only when they come from the exact same
+// dataset version and address filters.
+func (r *report) merged(t *rx.Track) reports.Page {
+	base, _ := r.data.Get(t)
+	if part, ok := r.sectionReady(r.reasonsData, t); ok {
+		base.Went, base.Came, base.Findings = part.Went, part.Came, part.Findings
+	}
+	if part, ok := r.sectionReady(r.chartData, t); ok {
+		base.Steps, base.StepKind, base.KeptIn, base.Finished, base.Rhythm = part.Steps, part.StepKind, part.KeptIn, part.Finished, part.Rhythm
+	}
+	return base
+}
+
+func (r *report) reasonsReady(t *rx.Track) bool {
+	_, ok := r.sectionReady(r.reasonsData, t)
+	return ok
+}
+
+func (r *report) chartReady(t *rx.Track) bool {
+	_, ok := r.sectionReady(r.chartData, t)
+	return ok
+}
+
+func nearSlot(ready rx.Getter[bool], onNear func(), lines int, draw func(context.Context) h.Node) h.Node {
+	return h.Div(
+		h.OnMount(func(ctx context.Context, el *h.ElRef) {
+			near := stopgap.NearWindow(ctx, el, stopgap.NearMargin)
+			rx.WatchSync(ctx, func(t *rx.Track) {
+				if near(t) {
+					onNear()
+				}
+			})
+		}),
+		h.IfElse(ready, draw, func(ctx context.Context) h.Node {
+			return widgets.Skeleton(ctx, widgets.SkeletonOpts{Lines: lines})
+		}),
 	)
 }
 
@@ -114,34 +220,49 @@ func (r *report) menu(t *rx.Track) []widgets.MenuEntry {
 }
 
 // contents says which parts there are to draw.
-type contents struct{ empty, canEdit, quiet, findings bool }
+type contents struct{ empty, canEdit, quiet bool }
 
-// body is the evidence. A time in which nothing happened has none.
+// body draws the in-sight flow immediately from Summary and defers Reasons and Chart until they
+// come near the viewport, keeping every section pinned to the same dataset version.
 func (r *report) body(ctx context.Context, page rx.Getter[reports.Page]) h.Node {
 	return h.Key(func(t *rx.Track) contents {
 		p := page(t)
-		return contents{empty: p.Empty, canEdit: p.CanEdit, quiet: len(p.Went.Lines)+len(p.Came.Lines) == 0, findings: len(findings(p)) > 0}
+		quiet := p.Flow == nil && len(p.Went.Lines)+len(p.Came.Lines) == 0 && p.In.Amount.IsZero() && p.Out.Amount.IsZero() && len(p.In.Missing) == 0 && len(p.Out.Missing) == 0
+		return contents{empty: p.Empty, canEdit: p.CanEdit, quiet: quiet}
 	}, func(ctx context.Context, c contents) h.Node {
 		if c.empty {
 			return nothingYet(ctx, c.canEdit)
 		}
-		var parts []func(context.Context) h.Node
-		if !c.quiet {
-			parts = append(parts, func(ctx context.Context) h.Node { return r.flow(ctx, page) },
-				func(ctx context.Context) h.Node { return r.reasons(ctx, page, c.findings) },
-				func(ctx context.Context) h.Node { return r.chart(ctx, page) })
+		if c.quiet {
+			return design.Stacked(ctx)
+		}
+		parts := []func(context.Context) h.Node{
+			func(ctx context.Context) h.Node { return r.flow(ctx, page) },
+			func(ctx context.Context) h.Node {
+				return nearSlot(r.reasonsReady, func() { r.reasonsNear.Set(true) }, 6, func(ctx context.Context) h.Node {
+					return r.reasons(ctx, r.merged)
+				})
+			},
+			func(ctx context.Context) h.Node {
+				return nearSlot(r.chartReady, func() { r.chartNear.Set(true) }, 8, func(ctx context.Context) h.Node {
+					return r.chart(ctx, r.merged)
+				})
+			},
 		}
 		return design.Stacked(ctx, parts...)
 	})
 }
 
 // reasons are the lists: where the money went beside where it came from, where there is room.
-func (r *report) reasons(ctx context.Context, page rx.Getter[reports.Page], findings bool) h.Node {
-	var beside []func(context.Context) h.Node
-	if findings {
-		beside = append(beside, func(ctx context.Context) h.Node { return worthKnowing(ctx, page) })
+func (r *report) reasons(ctx context.Context, page rx.Getter[reports.Page]) h.Node {
+	beside := []func(context.Context) h.Node{
+		func(ctx context.Context) h.Node {
+			return h.If(func(t *rx.Track) bool { return len(findings(page(t))) > 0 }, func(ctx context.Context) h.Node {
+				return worthKnowing(ctx, page)
+			})
+		},
+		func(ctx context.Context) h.Node { return r.came(ctx, page) },
 	}
-	beside = append(beside, func(ctx context.Context) h.Node { return r.came(ctx, page) })
 	return design.Pair(ctx,
 		func(ctx context.Context) h.Node { return r.went(ctx, page) },
 		func(ctx context.Context) h.Node { return design.Stacked(ctx, beside...) },

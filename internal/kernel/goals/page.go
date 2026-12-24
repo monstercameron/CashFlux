@@ -57,7 +57,7 @@ func (in look) page(view View) (Page, error) {
 		} else {
 			shown = append(shown, goal)
 		}
-		row, err := in.row(goal)
+		row, err := in.rowView(goal, view.CourseLimit <= 0)
 		if err != nil {
 			return page, err
 		}
@@ -69,6 +69,11 @@ func (in look) page(view View) (Page, error) {
 		if rows := groups[kind]; len(rows) > 0 {
 			sortRows(rows)
 			page.Groups = append(page.Groups, Group{Kind: kind, Rows: rows})
+		}
+	}
+	if view.CourseLimit > 0 {
+		if err := in.fillCourses(&page, view.CourseLimit); err != nil {
+			return page, err
 		}
 	}
 	if page.Concerns, err = in.concerns(shown); err != nil {
@@ -86,25 +91,10 @@ func (in look) page(view View) (Page, error) {
 var groupOf = map[Standing]GroupKind{Late: LookGroup, Behind: LookGroup, Unknown: LookGroup, OnTrack: TrackGroup,
 	NoDay: NoDayGroup, Paused: PausedGroup, Reached: ReachedGroup, Finished: FinishedGroup}
 
-// sortRows puts late goals first, then goes by day. Goals without a day keep the household's order.
-func sortRows(rows []Row) {
-	last := func(yes bool) int {
-		if yes {
-			return 1
-		}
-		return 0
-	}
-	slices.SortStableFunc(rows, func(a, b Row) int {
-		return cmp.Or(
-			cmp.Compare(last(a.Standing != Late), last(b.Standing != Late)),
-			cmp.Compare(last(a.Day.IsZero()), last(b.Day.IsZero())),
-			a.Day.Compare(b.Day),
-		)
-	})
-}
+// row describes a goal in the list, including its course.
+func (in look) row(goal domain.Goal) (Row, error) { return in.rowView(goal, true) }
 
-// row describes a goal in the list.
-func (in look) row(goal domain.Goal) (Row, error) {
+func (in look) rowView(goal domain.Goal, withCourse bool) (Row, error) {
 	standing, err := in.standing(goal)
 	if err != nil {
 		return Row{}, err
@@ -139,11 +129,26 @@ func (in look) row(goal domain.Goal) (Row, error) {
 	if g.Flat != nil && !goal.MonthlyContribution.IsPositive() && g.Flat.Amount > g.ByDay.Amount {
 		row.Growth, row.Flat = goal.ExpectedReturnBips, g.Flat
 	}
-	way, err := in.going(g)
-	if err != nil {
-		return row, err
+	if g.Active() || withCourse {
+		way, err := in.going(g)
+		if err != nil {
+			return row, err
+		}
+		row.Finish = way.month()
 	}
-	row.Finish = way.month()
+	if g.Active() && g.Known() && billOf(g.Goal) == "" {
+		amounts, err := stops(g, in.Rates.TwoDecimals)
+		if err != nil {
+			return row, err
+		}
+		row.Stops = make([]money.Money, len(amounts))
+		for i, amount := range amounts {
+			row.Stops[i] = money.New(amount, g.TargetAmount.Currency)
+			if g.Part != nil && amount == g.Part.Amount {
+				row.Now = i
+			}
+		}
+	}
 	if g.Known() {
 		row.Have = ptr(g.Have)
 		if row.Percent, err = percent(g.Have.Amount, goal.TargetAmount.Amount); err != nil {

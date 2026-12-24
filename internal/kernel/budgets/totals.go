@@ -58,7 +58,7 @@ func (p picture) spending(page *Page) error {
 	page.Planned = kernel.Total{Amount: money.New(planned, p.base), Missing: p.missing(planCodes)}
 
 	until := budgeting.UnbudgetedCutoffEnd(p.from, p.to, p.now)
-	rated, unrated := p.ratedTxns, p.unratedTxns
+	unrated := p.unratedTxns
 	inView := make([]domain.Budget, len(p.views))
 	for i, v := range p.views {
 		inView[i] = v.Budget
@@ -85,11 +85,11 @@ func (p picture) spending(page *Page) error {
 		}
 	}
 	spent := budgetview.PrepareSummarySpending(budgetview.SummarySpendingInput{
-		Ledger: rated, Categories: p.figures.Categories, Statuses: plans,
+		Ledger: p.ratedMonth, Categories: p.figures.Categories, Statuses: plans,
 		Start: p.from, End: p.to, Now: dateutil.WallClockUTC(p.now), Rates: p.rates, Base: p.base,
 	})
 	page.Spent = kernel.Total{Amount: spent.Amount, Missing: p.missing(spentCodes)}
-	rest, err := budgeting.ComputeUnbudgeted(p.inPlan, p.figures.Categories, rated, p.from, until, p.rates)
+	rest, err := budgeting.ComputeUnbudgeted(p.inPlan, p.figures.Categories, p.ratedMonth, p.from, until, p.rates)
 	if err != nil {
 		return err
 	}
@@ -283,7 +283,7 @@ func (p picture) pool(r kernel.Reader, page *Page) error {
 	if err != nil {
 		return err
 	}
-	flex, err := budgeting.EvaluateFlex(p.figures.Categories, p.ratedTxns, p.figures.Recurring, allowed.Target.Amount, p.rates, p.from, p.to)
+	flex, err := budgeting.EvaluateFlex(p.figures.Categories, p.ratedMonth, p.figures.Recurring, allowed.Target.Amount, p.rates, p.from, p.to)
 	if err != nil {
 		return err
 	}

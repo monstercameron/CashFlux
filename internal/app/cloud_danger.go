@@ -7,6 +7,7 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -122,8 +123,28 @@ func cloudDangerConfirm(p cloudDangerConfirmProps) uic.Node {
 	})
 }
 
-// cloudDeleteCopy stops this device durably before issuing the existing deletion
-// RPC. A mutex waits out its in-flight snapshot push; the scope is captured here
+// deleteCloudCopyRPC removes the v2 BlobSync workspace copy first, then removes
+// the legacy v1 workspace copy. Only Unimplemented on the v2 call (an older
+// server without BlobSync) falls back to v1-only; every other error fails
+// without claiming the cloud copy was deleted.
+func deleteCloudCopyRPC(
+	ctx context.Context,
+	workspaceID, deviceID string,
+	invoke func(ctx context.Context, method string, req any, resp any) error,
+) error {
+	var v2Out backendrpc.BlobSyncDeleteWorkspaceResponse
+	if err := invoke(ctx, backendrpc.MethodBlobSyncDelete, backendrpc.BlobSyncDeleteWorkspaceRequest{Workspace: workspaceID}, &v2Out); err != nil && !isUnimplementedRPC(err) {
+		return fmt.Errorf("delete v2 cloud workspace: %w", err)
+	}
+	var v1Out backendrpc.DeleteWorkspaceResponse
+	if err := invoke(ctx, backendrpc.MethodSyncDeleteWorkspace, backendrpc.DeleteWorkspaceRequest{ID: workspaceID, DeviceID: deviceID}, &v1Out); err != nil {
+		return fmt.Errorf("delete legacy cloud workspace: %w", err)
+	}
+	return nil
+}
+
+// cloudDeleteCopy stops this device durably before issuing the deletion RPCs.
+// A mutex waits out its in-flight snapshot push; the scope is captured here
 // and never read from a different workspace after the asynchronous pause.
 func cloudDeleteCopy(pr prefs.Prefs, workspaceID string, pause func(func(error)), done func(error)) {
 	owner := signedInUserID()
@@ -145,8 +166,9 @@ func cloudDeleteCopy(pr prefs.Prefs, workspaceID string, pause func(func(error))
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 			defer cancel()
-			var out backendrpc.DeleteWorkspaceResponse
-			err := invokeAuthed(ctx, pr, backendrpc.MethodSyncDeleteWorkspace, backendrpc.DeleteWorkspaceRequest{ID: workspaceID, DeviceID: syncDeviceID()}, &out)
+			err := deleteCloudCopyRPC(ctx, workspaceID, syncDeviceID(), func(c context.Context, method string, req any, resp any) error {
+				return invokeAuthed(c, pr, method, req, resp)
+			})
 			if err != nil {
 				logSyncError("delete cloud workspace failed", err)
 			} else {

@@ -5,6 +5,7 @@ package transactions
 import (
 	"maps"
 	"slices"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/dedupe"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -129,28 +130,35 @@ func (b *books) mark(out *Row, h hit, f *filter) error {
 	return nil
 }
 
-// twice returns the groups that are probably one payment, as every page counts them. What somebody
-// kept as separate is not among them.
-func (b *books) twice() ([]dedupe.Copies, error) {
+// twice returns the number of groups that are probably one payment, as every page counts them.
+// What somebody kept as separate is not among them.
+func (b *books) twice() (int, error) {
 	if b.double == nil {
-		copies, err := kernelread.CopiesWith(b.r, dedupe.Books{
-			Transactions: b.all, Accounts: b.accounts, Links: b.links,
-			Rates: b.rates, Name: b.names.Resolve,
-		})
-		if err != nil {
-			return nil, err
-		}
-		b.copies = slices.DeleteFunc(kernelread.Open(copies), func(c dedupe.Copies) bool { return !c.Likely })
-		b.double = make(map[string]bool)
-		for _, group := range b.copies {
-			for _, entry := range group.Entries {
-				for _, t := range entry.Rows() {
-					b.double[t.ID] = true
+		got, err := kernel.Cached(b.r, "transactions.twice", "", twiceDeps, cloneTwice, func() (twiceCached, error) {
+			copies, err := kernelread.CopiesWith(b.r, dedupe.Books{
+				Transactions: b.all, Accounts: b.accounts, Links: b.links,
+				Rates: b.rates, Name: b.names.Resolve,
+			})
+			if err != nil {
+				return twiceCached{}, err
+			}
+			open := slices.DeleteFunc(kernelread.Open(copies), func(c dedupe.Copies) bool { return !c.Likely })
+			double := make(map[string]bool)
+			for _, group := range open {
+				for _, entry := range group.Entries {
+					for _, t := range entry.Rows() {
+						double[t.ID] = true
+					}
 				}
 			}
+			return twiceCached{count: len(open), double: double}, nil
+		})
+		if err != nil {
+			return 0, err
 		}
+		b.twiceCount, b.double = got.count, got.double
 	}
-	return b.copies, nil
+	return b.twiceCount, nil
 }
 
 // habit is a payee in one currency.
@@ -168,24 +176,30 @@ const enoughPayments = 3
 // payment can be left out, so that it is not compared with itself.
 func (b *books) spentAt(shop, currency, except string) []int64 {
 	if b.paid == nil {
-		b.paid = make(map[habit][]paidItem)
-		since := b.today.AddDate(-1, 0, 0)
-		for _, t := range b.all {
-			if flowOf(t) == Out && t.Date.After(since) && !b.later(t) {
-				key := habit{b.shop(t), t.Amount.Currency}
-				b.paid[key] = append(b.paid[key], paidItem{id: t.ID, abs: t.Amount.Abs().Amount})
-			}
-		}
-		for _, rows := range b.paid {
-			slices.SortStableFunc(rows, func(x, y paidItem) int {
-				switch {
-				case x.abs < y.abs:
-					return -1
-				case x.abs > y.abs:
-					return 1
+		paid, err := kernel.Cached(b.r, "transactions.paid", b.today.Format(time.DateOnly), paidDeps, clonePaid, func() (map[habit][]paidItem, error) {
+			out := make(map[habit][]paidItem)
+			since := b.today.AddDate(-1, 0, 0)
+			for _, t := range b.all {
+				if flowOf(t) == Out && t.Date.After(since) && !b.later(t) {
+					key := habit{b.shop(t), t.Amount.Currency}
+					out[key] = append(out[key], paidItem{id: t.ID, abs: t.Amount.Abs().Amount})
 				}
-				return 0
-			})
+			}
+			for _, rows := range out {
+				slices.SortStableFunc(rows, func(x, y paidItem) int {
+					switch {
+					case x.abs < y.abs:
+						return -1
+					case x.abs > y.abs:
+						return 1
+					}
+					return 0
+				})
+			}
+			return out, nil
+		})
+		if err == nil {
+			b.paid = paid
 		}
 	}
 	items := b.paid[habit{shop, currency}]

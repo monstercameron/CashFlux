@@ -85,10 +85,10 @@ func monthBars(ctx context.Context, shown studio.Shown, table, low bool) h.Node 
 			legend = charts.LegendTop
 		}
 	}
-	return charts.Bar(ctx, charts.BarOpts{
+	return design.BarRoom(ctx, low, charts.Bar(ctx, charts.BarOpts{
 		Common: kit.Common{AriaLabel: kit.Lit(shown.Title), Size: size}, Legend: legend, DataToggle: table, Labels: rx.Const(labels), Series: rx.Const(series),
 		FormatValue: func(value float64) string { return plottedText(ctx, shown.Points, value) },
-	})
+	}))
 }
 
 // plot is the height of a bar. A month that could not be worked out has none.

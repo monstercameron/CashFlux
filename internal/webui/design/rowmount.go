@@ -4,12 +4,20 @@ package design
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"time"
 
+	"github.com/monstercameron/GoWebFrameWerks/css"
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
+
+	"github.com/monstercameron/GoWebFrameWidgets/ds"
 )
+
+var rowRoomStyle = ds.Lazy{Build: func() css.Sheet {
+	return css.Style(css.Decls("height: var(--row-room); pointer-events: none"))
+}}
 
 // mountPace configures progressive row mounting for a list.
 // When initial <= 0, all rows mount synchronously.
@@ -288,6 +296,53 @@ func (m *rowMount) listeners() h.Item {
 			}
 		}),
 	)
+}
+
+func (m *rowMount) flatPending(t *rx.Track) int {
+	if !m.capped(t) {
+		return 0
+	}
+	shown := len(m.limit.shown(t, "", m.rows(t)))
+	return max(0, shown-max(0, m.budget.Get(t)))
+}
+
+func (m *rowMount) groupPending(t *rx.Track, groupID string) int {
+	if !m.capped(t) {
+		return 0
+	}
+	offset := 0
+	for _, g := range m.groups(t) {
+		shown := len(m.limit.shown(t, g.ID, g.Rows))
+		if g.ID == groupID {
+			if shown == 0 {
+				return 0
+			}
+			mounted := min(shown, max(0, m.budget.Get(t)-offset))
+			return max(0, shown-mounted)
+		}
+		if !folded(m.limit.RowsOpts, g) {
+			offset += shown
+		}
+	}
+	return 0
+}
+
+// pendingSpacer reserves approximate vertical height for rows not yet mounted so scrollHeight
+// and content below the list do not jump as progressive mounting steps forward.
+func (m *rowMount) pendingSpacer(o RowsOpts, pending rx.Getter[int]) h.Node {
+	if m.pace.initial <= 0 {
+		return h.Fragment()
+	}
+	unit := 4.0
+	if o.Abreast || o.Plain {
+		unit = 2.75
+	}
+	return h.If(func(t *rx.Track) bool { return pending(t) > 0 }, func(context.Context) h.Node {
+		return h.Div(rowRoomStyle.Sheet(), h.Data("row-room", ""), h.Aria("hidden", "true"),
+			css.BindProp("--row-room", func(t *rx.Track) string {
+				return fmt.Sprintf("%.2frem", float64(max(0, pending(t)))*unit)
+			}))
+	})
 }
 
 func wrapEntries(rows []Row, rev uint64) []rowEntry {

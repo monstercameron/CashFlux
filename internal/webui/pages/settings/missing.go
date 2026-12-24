@@ -54,7 +54,11 @@ func (p *page) missing(ctx context.Context) (absent, error) {
 	ask(err, cloud)
 	_, err = p.area.LockStatus(ctx)
 	ask(err, vault)
-	_, err = p.area.Books(ctx)
+	if probe, ok := p.area.(interface{ HasBooks(context.Context) error }); ok {
+		err = probe.HasBooks(ctx)
+	} else {
+		_, err = p.area.Books(ctx)
+	}
 	ask(err, workspaces)
 	return out, nil
 }

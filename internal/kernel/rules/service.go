@@ -174,14 +174,18 @@ func (s service) TryPast(ctx context.Context, past Past) (PastTrial, error) {
 func (h *household) tryPast(past Past) PastTrial {
 	var out PastTrial
 	now := make(map[string]bool)
+	fillOnly := ruleapply.How(past.How) == ruleapply.FillIn
 	for _, t := range h.from(past.first(h.today)) {
-		if _, changed := h.filer.Refile(t, ruleapply.FillIn, past.RuleID); changed {
+		filed, changed := h.filer.Refile(t, ruleapply.FillIn, past.RuleID)
+		if changed {
 			out.Fillable++
 		}
 		if past.How == Leave {
 			continue
 		}
-		filed, changed := h.filer.Refile(t, ruleapply.How(past.How), past.RuleID)
+		if !fillOnly {
+			filed, changed = h.filer.Refile(t, ruleapply.How(past.How), past.RuleID)
+		}
 		if !changed {
 			continue
 		}

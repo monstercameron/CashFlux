@@ -68,4 +68,13 @@ func TestCategoryDetailsAndMissingParity(t *testing.T) {
 	if repairable["gone-used"] || !repairable["gone-unused"] {
 		t.Fatalf("Missing repairable mismatch: %+v", repairable)
 	}
+	// Verify deductible Tax.Sum matches this year's net spending on food (own lines only).
+	// household() seeds row("self", today, "food", -40); t3 (-2000) is prior month; t5 is future; t6 has no CHF rate; t7 split has -600 on food.
+	wantTax := int64(640)
+	if today.AddDate(0, -1, 0).Year() == today.Year() {
+		wantTax += 2000
+	}
+	if got.Tax == nil || !got.Tax.Deductible || got.Tax.Sum == nil || got.Tax.Sum.Amount.Amount != wantTax {
+		t.Fatalf("Category(food) Tax mismatch: got=%+v sum=%+v want=%d", got.Tax, got.Tax.Sum, wantTax)
+	}
 }

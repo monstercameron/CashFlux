@@ -5,6 +5,7 @@ package studio
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -44,6 +45,60 @@ func Tile(area studio.API, picture Picture) func(ctx context.Context, id string)
 		data := design.Read(ctx, func(ctx context.Context) (studio.Shown, error) { return area.Tile(ctx, id, studio.View{}) })
 		look := source{area: area, picture: picture}.drawn(ctx, data, true)
 		return design.Tile{Title: look.title, Says: look.says, Empty: look.empty, Body: look.body}
+	}
+}
+
+// Tiles returns a batched tile drawer that evaluates all ids on a board in one ShowTiles query.
+func Tiles(area studio.API, picture Picture) func(ctx context.Context, ids rx.Getter[[]string]) func(ctx context.Context, id string) design.Tile {
+	return func(ctx context.Context, ids rx.Getter[[]string]) func(ctx context.Context, id string) design.Tile {
+		idsKey := func(t *rx.Track) string {
+			list := slices.Clone(ids(t))
+			slices.Sort(list)
+			return strings.Join(slices.Compact(list), "\x00")
+		}
+		batch := design.ReadBy(ctx, idsKey, func(ctx context.Context, key string) (map[string]studio.Shown, error) {
+			if key == "" {
+				return map[string]studio.Shown{}, nil
+			}
+			return area.ShowTiles(ctx, strings.Split(key, "\x00"), studio.View{})
+		})
+		s := source{area: area, picture: picture}
+		return func(ctx context.Context, id string) design.Tile {
+			shown := func(t *rx.Track) (studio.Shown, bool) {
+				all, ok := batch.Get(t)
+				if !ok {
+					return studio.Shown{}, false
+				}
+				one, has := all[id]
+				return one, has
+			}
+			title := kit.Fn(func(t *rx.Track) string { one, _ := shown(t); return one.Title })
+			saysFn := func(t *rx.Track) *design.Sentence {
+				one, ok := shown(t)
+				if !ok {
+					return nil
+				}
+				return says(ctx, one)
+			}
+			emptyFn := func(t *rx.Track) *widgets.EmptyOpts {
+				one, ok := shown(t)
+				if !ok {
+					return nil
+				}
+				return emptyText(ctx, one, true)
+			}
+			body := func(ctx context.Context) h.Node {
+				return h.IfElse(func(t *rx.Track) bool { _, ok := shown(t); return ok }, func(ctx context.Context) h.Node {
+					return h.Key(func(t *rx.Track) string { one, _ := shown(t); return shape(one) }, func(ctx context.Context, _ string) h.Node {
+						one, _ := shown(rx.Untracked())
+						return s.evidence(ctx, one)
+					})
+				}, func(ctx context.Context) h.Node {
+					return widgets.Skeleton(ctx, widgets.SkeletonOpts{Lines: 3})
+				})
+			}
+			return design.Tile{Title: title, Says: saysFn, Empty: emptyFn, Body: body}
+		}
 	}
 }
 

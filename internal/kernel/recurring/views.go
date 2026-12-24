@@ -27,6 +27,10 @@ type View struct {
 	Kind   Kind
 	// SkipReview leaves Review empty so a page can render immediately and load Review separately.
 	SkipReview bool
+	// SkipGroups leaves Groups empty when the caller only renders Ahead or Calendar.
+	SkipGroups bool
+	// SkipAgenda leaves Agenda empty when the caller only renders Ahead or All.
+	SkipAgenda bool
 }
 
 // NoBudget is the View.BudgetID of what no budget counts.

@@ -40,3 +40,16 @@ func (e *example) Tiles(ctx context.Context, q studio.TilesQuery) (studio.TileLi
 	}
 	return out, nil
 }
+
+// ShowTiles returns what the named saved tiles show in Example().
+func (e *example) ShowTiles(ctx context.Context, ids []string, view studio.View) (map[string]studio.Shown, error) {
+	out := make(map[string]studio.Shown, len(ids))
+	for _, id := range ids {
+		one, err := e.Tile(ctx, id, view)
+		if err != nil {
+			continue
+		}
+		out[id] = one
+	}
+	return out, nil
+}

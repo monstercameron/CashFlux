@@ -24,6 +24,12 @@ const (
 
 // rhythm says when money is spent.
 func (r *report) rhythm(p *Page) error {
+	if r.hasRhythm {
+		out := r.rhythmOut
+		out.Weekdays = slices.Clone(r.rhythmOut.Weekdays)
+		p.Rhythm = out
+		return nil
+	}
 	habits, err := r.book.Habits(r.span.period(), r.first)
 	if err != nil {
 		return err
@@ -32,13 +38,16 @@ func (r *report) rhythm(p *Page) error {
 	if err != nil {
 		return err
 	}
-	p.Rhythm = Rhythm{Payments: habits.Count, Average: habits.Average, Middle: habits.Middle, FreeDays: habits.Free}
+	out := Rhythm{Payments: habits.Count, Average: habits.Average, Middle: habits.Middle, FreeDays: habits.Free}
 	start := preferences.WeekStartWeekday()
 	for i := range daysOfWeek {
 		on := (start + time.Weekday(i)) % daysOfWeek
-		p.Rhythm.Weekdays = append(p.Rhythm.Weekdays, Weekday{Day: on, Amount: habits.Weekdays[on]})
+		out.Weekdays = append(out.Weekdays, Weekday{Day: on, Amount: habits.Weekdays[on]})
 	}
-	p.Rhythm.Busiest = slices.MaxFunc(p.Rhythm.Weekdays, func(a, b Weekday) int { return cmp.Compare(a.Amount.Amount, b.Amount.Amount) }).Day
+	out.Busiest = slices.MaxFunc(out.Weekdays, func(a, b Weekday) int { return cmp.Compare(a.Amount.Amount, b.Amount.Amount) }).Day
+	r.rhythmOut, r.hasRhythm = out, true
+	out.Weekdays = slices.Clone(r.rhythmOut.Weekdays)
+	p.Rhythm = out
 	return nil
 }
 

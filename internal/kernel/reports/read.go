@@ -185,6 +185,18 @@ type report struct {
 	dearest *Step
 	// moved are the transfers between places, once moves has read them.
 	moved []move
+
+	// Per-snapshot cached section results reused across Summary, SectionChart, and SectionReasons
+	// so categories, steps, and rhythm are never computed twice for one view and dataset version.
+	hasCats   bool
+	cats      List
+	hasSteps  bool
+	stepsOut  []Step
+	stepKind  StepKind
+	keptIn    int
+	finished  int
+	hasRhythm bool
+	rhythmOut Rhythm
 }
 
 // reportOf answers a view.

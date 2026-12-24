@@ -37,7 +37,7 @@ func (s *service) Page(ctx context.Context, view View) (Page, error) {
 		return Page{}, err
 	}
 	on, err := s.shelf(ctx)
-	if err == nil {
+	if err == nil && view.Show == ShowBroken {
 		err = s.check(ctx, on, all.files)
 	}
 	if err != nil {
@@ -288,19 +288,18 @@ func (s *service) Targets(ctx context.Context, fileID string) (Targets, error) {
 				out.Accounts = append(out.Accounts, Choice{ID: account.ID, Name: account.Name})
 			}
 		}
-		transactions, err := kernel.List(r, kernel.Transactions)
-		if err != nil {
-			return out, err
-		}
 		first := b.today.AddDate(-1, 0, 0)
-		for _, t := range transactions {
+		if err := kernel.Each(r, kernel.Transactions, func(t domain.Transaction) error {
 			day := dateutil.RecordedDay(t.Date, b.now)
 			arrives := t.IsTransfer() && !t.Amount.IsNegative()
 			if !day.After(first) || arrives || attached[Target{ForTransaction, t.ID}] || !fileuse.Shown(owners[t.AccountID], b.memberID) {
-				continue
+				return nil
 			}
 			amount := t.Amount
 			out.Transactions = append(out.Transactions, Choice{ID: t.ID, Name: fileuse.NameOf(t), Amount: &amount, Day: day})
+			return nil
+		}); err != nil {
+			return out, err
 		}
 		slices.SortFunc(out.Accounts, Choice.compare)
 		slices.SortFunc(out.Transactions, Choice.compare)

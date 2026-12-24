@@ -61,6 +61,14 @@ type held struct {
 }
 
 func readBooks(r kernel.Reader, now time.Time) (*books, error) {
+	return readBooksOpts(r, now, true)
+}
+
+func readBooksForPrices(r kernel.Reader, now time.Time) (*books, error) {
+	return readBooksOpts(r, now, false)
+}
+
+func readBooksOpts(r kernel.Reader, now time.Time, full bool) (*books, error) {
 	settings, err := kernel.Settings(r)
 	if err != nil {
 		return nil, err
@@ -83,14 +91,16 @@ func readBooks(r kernel.Reader, now time.Time) (*books, error) {
 	slices.SortFunc(b.accounts, func(x, y domain.Account) int {
 		return cmp.Or(compareNames(x.Name, y.Name), cmp.Compare(x.ID, y.ID))
 	})
-	if b.transactions, err = kernel.List(r, kernel.Transactions); err != nil {
-		return nil, err
-	}
-	if b.sales, err = kernel.List(r, kernel.RealizedSales); err != nil {
-		return nil, err
-	}
-	if b.categories, err = kernel.List(r, kernel.Categories); err != nil {
-		return nil, err
+	if full {
+		if b.transactions, err = kernel.List(r, kernel.Transactions); err != nil {
+			return nil, err
+		}
+		if b.sales, err = kernel.List(r, kernel.RealizedSales); err != nil {
+			return nil, err
+		}
+		if b.categories, err = kernel.List(r, kernel.Categories); err != nil {
+			return nil, err
+		}
 	}
 	return b, b.readHoldings()
 }
@@ -124,8 +134,23 @@ func invested(account domain.Account) bool {
 // readBalances is for the queries that say what accounts are worth. A command changes no balance, so
 // one that cannot be worked out does not keep anybody from recording a purchase.
 func (b *books) readBalances() error {
+	txns := b.transactions
+	if txns == nil {
+		want := make(map[string]bool, len(b.accounts))
+		for _, a := range b.accounts {
+			want[a.ID] = true
+		}
+		if err := kernel.Each(b.r, kernel.Transactions, func(tx domain.Transaction) error {
+			if want[tx.AccountID] {
+				txns = append(txns, tx)
+			}
+			return nil
+		}); err != nil {
+			return err
+		}
+	}
 	var err error
-	if b.balances, err = ledger.BalancesThrough(b.accounts, b.transactions, b.today); err == nil {
+	if b.balances, err = ledger.BalancesThrough(b.accounts, txns, b.today); err == nil {
 		return nil
 	}
 	var problems kernel.Problems

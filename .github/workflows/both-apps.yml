@@ -38,10 +38,9 @@ jobs:
           key: look-go-${{ hashFiles('go.sum') }}
           restore-keys: look-go-
       - name: Build the new app
-        env: { GOOS: js, GOARCH: wasm }
         run: |
           mkdir -p next
-          go build -buildvcs=false -ldflags="-s -w" -o next/app.wasm ./cmd/cashflux-web
+          go run ./tools/webrelease -build -wasm next/app.wasm
           cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" cmd/cashflux-web/index.html next/
           cp -r web/fonts next/
       - name: Build the app of main

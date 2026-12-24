@@ -59,7 +59,7 @@ func TestNoExampleServerForUsers(t *testing.T) {
 		t.Errorf("the example was not found, only %q: this test looks for the wrong thing", found)
 	}
 
-	tagged := regexp.MustCompile(`-tags[ =]*["']?[\w,]*\bpreview\b`)
+	tagged := regexp.MustCompile(`(-tags[ =]*["']?[\w,]*\bpreview\b|webrelease\b[^\n]*\s-preview\b)`)
 	var builders []string
 	for _, pattern := range []string{".github/workflows/*", "scripts/*", "Dockerfile*", "Makefile", "deploy/*"} {
 		files, err := filepath.Glob(filepath.Join(root, pattern))

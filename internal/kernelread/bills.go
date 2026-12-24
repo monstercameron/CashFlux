@@ -40,16 +40,20 @@ type DueDates struct {
 
 // ReadDueDates loads them.
 func ReadDueDates(r kernel.Reader) (DueDates, error) {
+	links, err := kernel.List(r, kernel.TxnLinks)
+	if err != nil {
+		return DueDates{}, err
+	}
+	return readDueDatesWithLinks(r, links)
+}
+
+func readDueDatesWithLinks(r kernel.Reader, links []domain.TxnLink) (DueDates, error) {
 	raw, _, err := kernel.Value(r, kernel.Values, bills.PaidKey)
 	if err != nil {
 		return DueDates{}, err
 	}
 	out := DueDates{r: r, Matched: map[string]string{}}
 	if out.Marked, err = bills.Paid(raw); err != nil {
-		return DueDates{}, err
-	}
-	links, err := kernel.List(r, kernel.TxnLinks)
-	if err != nil {
 		return DueDates{}, err
 	}
 	for _, link := range links {

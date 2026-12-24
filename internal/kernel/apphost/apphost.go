@@ -169,7 +169,7 @@ func New(app *appstate.App, options Options) (*Host, error) {
 	*host = Host{
 		Kernel:        k,
 		Accounts:      accounts.New(k),
-		Activity:      activity.New(k),
+		Activity:      activity.NewWithIndex(k, newStoreHistoryIndex(app.Store())),
 		Admin:         admin.New(k, options.Server),
 		Allocation:    allocation.New(k),
 		OldAllocation: allocation.NewOld(k),
@@ -325,6 +325,21 @@ func (s storage) List(ctx context.Context, at kernel.Version, table string) ([]k
 		records[i] = kernel.Record{ID: row.ID, Data: row.Data}
 	}
 	return records, nil
+}
+
+func (s storage) ListPage(ctx context.Context, at kernel.Version, table, afterID string, limit int) ([]kernel.Record, bool, error) {
+	rows, cursor, more, err := s.db.ListRecordsPage(ctx, table, afterID, limit)
+	if err != nil {
+		return nil, false, err
+	}
+	if kernel.Version(cursor) != at {
+		return nil, false, kernel.ErrStale
+	}
+	records := make([]kernel.Record, len(rows))
+	for i, row := range rows {
+		records[i] = kernel.Record{ID: row.ID, Data: row.Data}
+	}
+	return records, more, nil
 }
 
 func (s storage) Get(ctx context.Context, at kernel.Version, table, id string) (json.RawMessage, error) {

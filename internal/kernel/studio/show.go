@@ -279,28 +279,65 @@ func (m *moment) showFile(out *Shown, d Draft) error {
 	if d.File.ID == "" {
 		return errWaiting
 	}
-	file, err := m.file(d.File.ID)
+	type parsedFile struct {
+		file  FileShown
+		empty bool
+	}
+	cloneParsed := func(in parsedFile) parsedFile {
+		out := parsedFile{
+			empty: in.empty,
+			file: FileShown{
+				ID: in.file.ID, Name: in.file.Name,
+				Columns: slices.Clone(in.file.Columns), Count: in.file.Count,
+				Numbers: slices.Clone(in.file.Numbers),
+			},
+		}
+		if len(in.file.Cells) > 0 {
+			out.file.Cells = make([][]string, len(in.file.Cells))
+			for i, row := range in.file.Cells {
+				out.file.Cells[i] = slices.Clone(row)
+			}
+		}
+		return out
+	}
+	cached, err := kernel.Cached(m.r, "studio.file."+d.File.ID, string(d.Kind), []string{kernel.Artifacts.Table()}, cloneParsed, func() (parsedFile, error) {
+		file, err := m.file(d.File.ID)
+		if err != nil {
+			return parsedFile{}, err
+		}
+		if (file.Kind == artifacts.KindImage) != (d.Kind == Picture) {
+			return parsedFile{}, goneError{"file", d.File.ID}
+		}
+		res := parsedFile{file: FileShown{ID: file.ID, Name: file.Name}}
+		if d.Kind == Picture {
+			return res, nil
+		}
+		columns, rows, err := contents(file)
+		if err != nil {
+			return parsedFile{}, badStep("file", ProblemChoose)
+		}
+		res.file.Columns, res.file.Count = slices.Clone(columns), len(rows)
+		limit := min(tableRows, len(rows))
+		if limit > 0 {
+			res.file.Cells = make([][]string, limit)
+			for i := range limit {
+				res.file.Cells[i] = slices.Clone(rows[i])
+			}
+		}
+		res.file.Numbers = make([]bool, len(columns))
+		for i := range columns {
+			res.file.Numbers[i] = numeric(rows, i)
+		}
+		res.empty = len(rows) == 0
+		return res, nil
+	})
 	if err != nil {
 		return err
 	}
-	if (file.Kind == artifacts.KindImage) != (d.Kind == Picture) {
-		return goneError{"file", d.File.ID}
-	}
-	out.Link = Link{FileID: file.ID}
-	out.File = FileShown{ID: file.ID, Name: file.Name, Describe: d.File.Describe}
-	if d.Kind == Picture {
-		return nil
-	}
-	columns, rows, err := contents(file)
-	if err != nil {
-		return badStep("file", ProblemChoose)
-	}
-	out.File.Columns, out.File.Count, out.File.Cells = columns, len(rows), rows[:min(tableRows, len(rows))]
-	out.File.Numbers = make([]bool, len(columns))
-	for i := range columns {
-		out.File.Numbers[i] = numeric(rows, i)
-	}
-	out.Empty = len(rows) == 0
+	out.Link = Link{FileID: cached.file.ID}
+	out.File = cached.file
+	out.File.Describe = d.File.Describe
+	out.Empty = cached.empty
 	return nil
 }
 

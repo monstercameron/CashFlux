@@ -80,7 +80,7 @@ jobs:
           set -o pipefail
           (cd e2e && npm ci --no-audit --no-fund && npx playwright install --only-shell chromium) > browser.txt 2>&1 &
           mkdir -p speed-app
-          GOOS=js GOARCH=wasm go build -buildvcs=false -ldflags="-w" -o speed-app/app.wasm ./tools/webpreview/speed
+          go run ./tools/webrelease -build -speed -wasm speed-app/app.wasm
           cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" cmd/cashflux-web/index.html speed-app/
           cp -r web/fonts speed-app/
           wait $! || { cat browser.txt; exit 1; }
@@ -142,7 +142,7 @@ jobs:
           set -o pipefail
           (cd e2e && npm ci --no-audit --no-fund && npx playwright install --only-shell chromium) > browser.txt 2>&1 &
           mkdir -p speed-app
-          GOOS=js GOARCH=wasm go build -buildvcs=false -ldflags="-w" -o speed-app/app.wasm ./tools/webpreview/speed
+          go run ./tools/webrelease -build -speed -wasm speed-app/app.wasm
           cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" cmd/cashflux-web/index.html speed-app/
           cp -r web/fonts speed-app/
           wait $! || { cat browser.txt; exit 1; }

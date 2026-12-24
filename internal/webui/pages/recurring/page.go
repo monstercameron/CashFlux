@@ -58,12 +58,43 @@ func Page(area recurring.API) router.PageFunc {
 		p.data = design.ReadBy(ctx, p.look, func(ctx context.Context, asked look) (sheet, error) {
 			view := asked.view()
 			view.SkipReview = true
+			view.SkipGroups = asked.layout != allView
+			view.SkipAgenda = asked.layout != calendarView
 			out, err := area.Page(ctx, view)
 			return sheet{asked, out}, err
 		})
-		p.review = design.Read(ctx, area.Review)
-		p.choices = design.Read(ctx, area.Choices)
-		p.opened = design.ReadBy(ctx, panelAt(rc), p.record)
+		// Defer Review and Choices until after first paint on browser builds so full-ledger
+		// discovery never blocks the initial render; load immediately for direct drawer links.
+		stage := design.NewStage(ctx, design.StageOptions{Initial: 0})
+		deferred := stage.Ready(0)
+		panelNow := panelAt(rc)
+		needReview := func(t *rx.Track) bool {
+			if deferred(t) {
+				return true
+			}
+			at := panelNow(t)
+			return at == (panel{openVerb, checkID}) || at.verb == foundVerb || at.verb == priceVerb
+		}
+		p.review = design.ReadBy(ctx, needReview, func(ctx context.Context, load bool) (recurring.Review, error) {
+			if !load {
+				return recurring.Review{}, nil
+			}
+			return area.Review(ctx)
+		})
+		needChoices := func(t *rx.Track) bool {
+			if deferred(t) {
+				return true
+			}
+			at := panelNow(t)
+			return at.adds() || at.verb == editVerb || at.verb == payVerb
+		}
+		p.choices = design.ReadBy(ctx, needChoices, func(ctx context.Context, load bool) (recurring.Choices, error) {
+			if !load {
+				return recurring.Choices{}, nil
+			}
+			return area.Choices(ctx)
+		})
+		p.opened = design.ReadBy(ctx, panelNow, p.record)
 		p.trial = p.tries(ctx)
 		add := widgets.Action{ID: "add", Label: kit.Msg("web.recurring.add"), Href: panel{openVerb, design.OpenNew}.href()}
 		return h.Fragment(

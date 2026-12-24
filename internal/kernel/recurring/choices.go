@@ -15,17 +15,25 @@ import (
 	"github.com/monstercameron/CashFlux/internal/csvsafe"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/transfer"
 )
 
 func (s service) Choices(ctx context.Context) (Choices, error) {
 	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Choices, error) {
-		b, err := s.read(r)
+		household, err := kernel.Settings(r)
 		if err != nil {
 			return Choices{}, err
 		}
-		out := Choices{Base: b.base()}
-		for _, a := range b.Accounts {
+		if _, err := kernel.List(r, kernel.Transactions); err != nil {
+			return Choices{}, err
+		}
+		accounts, err := kernel.List(r, kernel.Accounts)
+		if err != nil {
+			return Choices{}, err
+		}
+		out := Choices{Base: kernelread.Rates(household).Base}
+		for _, a := range accounts {
 			if !a.Archived && transfer.CanSend(a) {
 				out.Accounts = append(out.Accounts, Choice{ID: a.ID, Name: a.Name, Currency: a.Currency})
 			}
@@ -44,7 +52,11 @@ func (s service) Choices(ctx context.Context) (Choices, error) {
 		for _, budget := range budgets {
 			out.Budgets = append(out.Budgets, Choice{ID: budget.ID, Name: budget.Name, Currency: budget.Limit.Currency})
 		}
-		for _, item := range b.Items {
+		items, err := kernelread.Recurring(r)
+		if err != nil {
+			return out, err
+		}
+		for _, item := range items {
 			if name := strings.TrimSpace(item.Provider); name != "" {
 				out.Companies = append(out.Companies, name)
 			}

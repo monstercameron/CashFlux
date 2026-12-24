@@ -67,7 +67,10 @@ func (p ViewPeriod) Own(b domain.Budget) ViewPeriod {
 type ViewInput struct {
 	// Ledger is an explicit scope-local refund read model. When nil, the legacy
 	// transaction/netting adapter is used for compatibility with older callers.
-	Ledger                  *NettedLedger
+	Ledger *NettedLedger
+	// PeriodIndex optionally holds pre-sliced transaction windows built in one pass over Ledger.
+	// Nil falls back to scanning Transactions directly.
+	PeriodIndex             *PeriodIndex
 	Period                  ViewPeriod
 	Transactions            []domain.Transaction
 	Categories              []domain.Category
@@ -77,6 +80,13 @@ type ViewInput struct {
 	PoolRollover, ShowPrior bool
 	// HouseholdMethod is how the household budgets. A budget can have a method of its own.
 	HouseholdMethod Methodology
+}
+
+func (in ViewInput) periodTxns(start, end time.Time) []domain.Transaction {
+	if txns, ok := in.PeriodIndex.lookup(start, end); ok {
+		return txns
+	}
+	return transactionsInPeriod(in.Transactions, start, end)
 }
 
 // Carries reports whether what is left in a budget, or missing from it, stays in it for the next period:
@@ -182,7 +192,7 @@ func EvaluateViewBudget(b domain.Budget, in ViewInput) ViewBudget {
 		}
 	}
 	// All current-period checks only read transactions in [start, end).
-	periodTxns := transactionsInPeriod(in.Transactions, start, end)
+	periodTxns := in.periodTxns(start, end)
 	periodLedger := NettedLedger(periodTxns)
 	st, err := evaluateWith(eval, periodLedger, start, spendEnd, in.Rates, DefaultNearThreshold, func(id string) bool { return eval.TracksCategory(id) || v.Covers[id] })
 	if err != nil {
@@ -354,7 +364,8 @@ func (v *ViewBudget) effectiveBudget(in ViewInput) domain.Budget {
 		}
 		var prev Status
 		if err == nil {
-			prev, err = evaluateWith(previous, in.Transactions, start, end, in.Rates, DefaultNearThreshold, func(id string) bool { return previous.TracksCategory(id) || v.Covers[id] })
+			prevTxns := in.periodTxns(start, end)
+			prev, err = evaluateWith(previous, NettedLedger(prevTxns), start, end, in.Rates, DefaultNearThreshold, func(id string) bool { return previous.TracksCategory(id) || v.Covers[id] })
 		}
 		switch {
 		case err != nil:
@@ -399,7 +410,7 @@ func (v *ViewBudget) previousPeriod(in ViewInput) {
 	if len(v.Rollover.Prior) > 0 {
 		eval.Limit = v.Rollover.Prior[len(v.Rollover.Prior)-1].EffectiveCap
 	}
-	prevTxns := transactionsInPeriod(in.Transactions, start, end)
+	prevTxns := in.periodTxns(start, end)
 	prev, err := evaluateWith(eval, NettedLedger(prevTxns), start, end, in.Rates, DefaultNearThreshold, func(id string) bool { return eval.TracksCategory(id) || v.Covers[id] })
 	if err != nil {
 		v.issue("evaluate prior budget spending", err)

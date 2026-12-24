@@ -198,27 +198,47 @@ func newFinder(b Books) *finder {
 // enter makes the entries. A transaction with no other transaction of the same account, currency,
 // and amount within Near days cannot match any duplicate rule and is left out at once.
 func (f *finder) enter() {
+	n := len(f.Transactions)
+	if n == 0 {
+		return
+	}
 	type dayIdx struct {
 		day int64
 		idx int
 	}
-	byAlike := make(map[alike][]dayIdx, len(f.Transactions))
+	// Intrusive per-bucket linked lists avoid allocating a slice for every unique transaction.
+	first := make(map[alike]int, n) // stores idx+1; 0 means empty
+	next := make([]int, n)          // stores next idx+1; 0 means end
+	days := make([]int64, n)
 	var moves []domain.Transaction
-	for i := range f.Transactions {
+	var idxByID map[string]int
+	for i := range n {
 		t := &f.Transactions[i]
 		if t.IsBalanceCheckpoint() {
 			continue
 		}
 		key := alikeOf(t)
-		byAlike[key] = append(byAlike[key], dayIdx{day: dayOf(*t).Unix() / 86400, idx: i})
+		days[i] = dayOf(*t).Unix() / 86400
+		next[i] = first[key]
+		first[key] = i + 1
 		if t.IsTransfer() {
+			if idxByID == nil {
+				idxByID = make(map[string]int, 64)
+			}
+			idxByID[t.ID] = i
 			moves = append(moves, *t)
 		}
 	}
-	keep := make([]bool, len(f.Transactions))
-	for _, bucket := range byAlike {
-		if len(bucket) < 2 {
+	keep := make([]bool, n)
+	var bucket []dayIdx
+	for _, head := range first {
+		if next[head-1] == 0 {
 			continue
+		}
+		bucket = bucket[:0]
+		for p := head; p != 0; p = next[p-1] {
+			idx := p - 1
+			bucket = append(bucket, dayIdx{day: days[idx], idx: idx})
 		}
 		slices.SortFunc(bucket, func(a, b dayIdx) int { return cmp.Compare(a.day, b.day) })
 		for j := range bucket {
@@ -227,27 +247,19 @@ func (f *finder) enter() {
 			}
 		}
 	}
-	idxByID := map[string]int{}
+	var paired []bool
 	if len(moves) > 0 {
-		idxByID = make(map[string]int, len(moves))
-		for i := range f.Transactions {
-			if f.Transactions[i].IsTransfer() {
-				idxByID[f.Transactions[i].ID] = i
-			}
-		}
-	}
-	var paired map[string]bool
-	if len(moves) > 0 {
-		paired = make(map[string]bool, len(moves))
+		paired = make([]bool, n)
 		for _, p := range transferpair.NewSides(moves, f.Rates, f.Books.Accounts...).Pairs() {
-			paired[p.From.ID], paired[p.To.ID] = true, true
-			if keep[idxByID[p.From.ID]] || keep[idxByID[p.To.ID]] {
+			fi, ti := idxByID[p.From.ID], idxByID[p.To.ID]
+			paired[fi], paired[ti] = true, true
+			if keep[fi] || keep[ti] {
 				f.entries = append(f.entries, Entry{From: p.From, To: &p.To})
 			}
 		}
 	}
-	for i := range f.Transactions {
-		if keep[i] && !paired[f.Transactions[i].ID] {
+	for i := range n {
+		if keep[i] && (paired == nil || !paired[i]) {
 			f.entries = append(f.entries, Entry{From: f.Transactions[i]})
 		}
 	}

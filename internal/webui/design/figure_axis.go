@@ -169,16 +169,51 @@ func (p print) stroke(line []float64, from, to float64) (box, bool) {
 	return out, there
 }
 
+// markPlace is where the marked point's words stand, and their box there.
+type markPlace struct {
+	at  side
+	own box
+}
+
+// markPlaces holds the mark placement across the three drawing widths so figures() and mark()
+// share one calculation per update.
+type markPlaces struct {
+	wide, mid, small markPlace
+}
+
+func (l *linePicture) computeMarkPlaces(t *rx.Track) markPlaces {
+	place := func(p print) markPlace {
+		at, own := l.beside(t, p)
+		return markPlace{at: at, own: own}
+	}
+	return markPlaces{wide: place(widePrint), mid: place(midPrint), small: place(smallPrint)}
+}
+
+func (l *linePicture) markAt(t *rx.Track, p print) (side, box) {
+	if l.marked == nil {
+		return l.beside(t, p)
+	}
+	mp := l.marked(t)
+	switch p {
+	case widePrint:
+		return mp.wide.at, mp.wide.own
+	case midPrint:
+		return mp.mid.at, mp.mid.own
+	default:
+		return mp.small.at, mp.small.own
+	}
+}
+
 // figures keeps the amounts of the axis clear of the lines and of their names.
 func (l *linePicture) figures(t *rx.Track) axisPlaces {
-	lines, s, names := l.strokes(t), l.scaleOf(t), l.named
+	lines, s, names := l.strokes(t), l.scale(t), l.named
 	if names == nil {
 		names = l.naming
 	}
 	places := names(t)
 	in := func(p print) map[float64]amountPlace {
 		taken := l.things(t, p)
-		if _, words := l.beside(t, p); words != (box{}) {
+		if _, words := l.markAt(t, p); words != (box{}) {
 			taken = append(taken, words)
 		}
 		if l.Other != nil {
@@ -282,7 +317,7 @@ const overEdge = 8
 func (l *linePicture) things(t *rx.Track, p print) []box {
 	var out []box
 	if l.Drops != nil {
-		for _, f := range l.falls(t) {
+		for _, f := range l.fallsOf(t) {
 			drop := box{left: f.x*p.width - 6*f.big, right: f.x*p.width + 6*f.big, top: f.to * p.height, bottom: f.to*p.height + 16*f.big}
 			if f.comes {
 				drop.top, drop.bottom = drop.top-16*f.big, drop.top
@@ -290,7 +325,7 @@ func (l *linePicture) things(t *rx.Track, p print) []box {
 			out = append(out, drop)
 		}
 	}
-	s, keep := l.scaleOf(t), l.keeping(t)
+	s, keep := l.scale(t), l.keeping(t)
 	if l.Keep != nil && keep > s.low && keep < s.high {
 		at := s.down(keep) * p.height
 		width := p.letter * float64(len([]rune(l.keepWords(t)))+1)

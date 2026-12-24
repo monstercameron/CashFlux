@@ -19,6 +19,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/stopgap"
 )
 
 // maxActions is how many buttons a row may show. More would crowd out the record itself.
@@ -240,23 +241,29 @@ func actionOpts(ctx context.Context, first widgets.Action, now rx.Getter[widgets
 }
 
 func rowMenu(ctx context.Context, item rx.Read[Row], onOpen func(open bool)) h.Node {
-	return dots(ctx, widgets.MenuOpts{
+	return dotsLazy(ctx, widgets.MenuOpts{
 		Common: kit.Common{AriaLabel: nameText(ctx, item, "web.row.more")},
-		Items:  liveEntries(ctx, func(t *rx.Track) []widgets.MenuEntry { return item.Get(t).Menu }),
 		OnSelect: func(id string) {
 			if choose := item.Peek().OnMenu; choose != nil {
 				choose(id)
 			}
 		},
 		OnOpenChange: onOpen,
+	}, func(ctx context.Context) []widgets.MenuEntry {
+		return liveEntries(ctx, func(t *rx.Track) []widgets.MenuEntry { return item.Get(t).Menu })
 	})
 }
 
 // dots is the menu of one record behind three dots.
 func dots(ctx context.Context, o widgets.MenuOpts) h.Node {
+	items := o.Items
+	return dotsLazy(ctx, o, func(context.Context) []widgets.MenuEntry { return items })
+}
+
+func dotsLazy(ctx context.Context, o widgets.MenuOpts, buildItems func(context.Context) []widgets.MenuEntry) h.Node {
 	o.Size, o.Attrs = kit.SizeSm, []h.Item{rowMenuButton.Sheet()}
 	o.IconOnly, o.Leading, o.Variant, o.Placement = true, IconDots.Draw, kit.Ghost, a11y.BottomEnd
-	return Menu(ctx, o)
+	return lazyMenu(ctx, o, buildItems, stopgap.OpenMenuSupported)
 }
 
 // nameText is a message with the name of the record in it.

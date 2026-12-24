@@ -384,8 +384,8 @@ func TestSchemaTableNamesMatchTheLiveSchema(t *testing.T) {
 		}
 	}
 	for name := range live {
-		if strings.HasPrefix(name, "sqlite_") {
-			continue // SQLite's own bookkeeping tables
+		if strings.HasPrefix(name, "sqlite_") || name == auditIndexTable || name == auditIndexMetaTable {
+			continue // SQLite bookkeeping and rebuildable derived index tables (outside backups/sync)
 		}
 		if !contains(parsed, name) {
 			t.Fatalf("the store creates table %q, which schemaTableNames misses — an import would not check it", name)

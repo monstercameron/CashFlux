@@ -1,0 +1,128 @@
+// SPDX-License-Identifier: MIT
+
+package domain
+
+import (
+	"encoding/json"
+	"fmt"
+	"math/rand/v2"
+	"reflect"
+	"testing"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/money"
+)
+
+func stdDecodeTxn(data []byte) (Transaction, error) {
+	var d transactionJSON
+	if err := json.Unmarshal(data, &d); err != nil {
+		return Transaction{}, err
+	}
+	out := Transaction(d)
+	out.NormalizeOwners()
+	return out, nil
+}
+
+func assertDecodeParity(t *testing.T, label string, raw []byte) {
+	t.Helper()
+	want, wantErr := stdDecodeTxn(raw)
+	var got Transaction
+	gotErr := DecodeTransaction(raw, &got)
+	if (gotErr != nil) != (wantErr != nil) {
+		t.Fatalf("%s: err mismatch: got=%v want=%v raw=%s", label, gotErr, wantErr, raw)
+	}
+	if wantErr != nil {
+		if gotErr.Error() != wantErr.Error() {
+			t.Fatalf("%s: err text mismatch: got=%q want=%q", label, gotErr.Error(), wantErr.Error())
+		}
+		return
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("%s: value mismatch:\n got=%+v\nwant=%+v\n raw=%s", label, got, want, raw)
+	}
+}
+
+func TestDecodeTransactionRandomAndEdgeCases(t *testing.T) {
+	edges := []string{
+		`{}`,
+		`{"id":"x","unknownField":123,"accountId":"a1","amount":{"Amount":-10,"Currency":"USD"}}`,
+		`{"ID":"upper","AccountID":"a2","Amount":{"Amount":500,"Currency":"EUR"}}`,
+		`{"id":"esc","desc":"caf\u00e9 \"quote\" \\slash","amount":{"Amount":-5,"Currency":"USD"}}`,
+		`{"id":"utf8","payee":"Zürich Ramen","amount":{"Amount":-1200,"Currency":"CHF"}}`,
+		`{"id":"frac","date":"2026-06-15T12:34:56.789Z","amount":{"Amount":100,"Currency":"USD"}}`,
+		`{"id":"tz","date":"2026-06-15T12:34:56+02:00","amount":{"Amount":100,"Currency":"USD"}}`,
+		`{"id":"leg","memberId":"alice","memberIds":null,"amount":{"Amount":-1,"Currency":"USD"}}`,
+		`{"id":"dup","desc":"first","desc":"second","memberIds":["bob","alice","alice"],"tags":[],"splits":[]}`,
+		`{"id":"nulls","payee":null,"cleared":null,"tags":null,"splits":null,"date":null,"amount":null}`,
+		`{"id":"split","splits":[{"categoryId":"c1","amount":{"Amount":-50,"Currency":"USD"},"memberId":"a"},{"categoryId":"c2","amount":{"Amount":-50,"Currency":"USD"}}]}`,
+		`{"id":"badnum","amount":{"Amount":1e3,"Currency":"USD"}}`,
+		`{"id":"badnum2","amount":{"Amount":01,"Currency":"USD"}}`,
+		`{"id":"baddate","date":"2026-02-30T00:00:00Z"}`,
+		`{"id":"trail","desc":"ok"} trailing`,
+		`{"id":"unclosed"`,
+		`{"id":"badtype","cleared":"yes"}`,
+		`{"id":"badjson",}`,
+		`not json at all`,
+		``,
+		`[]`,
+		`null`,
+		`{"id":"custom","custom":{"k":"v"},"attachments":[{"artifactId":"art1","name":"r.png"}],"debtMark":{"kind":"converted"}}`,
+		`{"id":"max","amount":{"Amount":9223372036854775807,"Currency":"USD"}}`,
+		`{"id":"min","amount":{"Amount":-9223372036854775808,"Currency":"USD"}}`,
+		`{"id":"ovf","amount":{"Amount":9223372036854775808,"Currency":"USD"}}`,
+	}
+	for i, s := range edges {
+		assertDecodeParity(t, fmt.Sprintf("edge-%d", i), []byte(s))
+	}
+
+	// Ensure dst is not partially mutated when damaged JSON fails.
+	sentinel := Transaction{ID: "keep", Desc: "original"}
+	got := sentinel
+	if err := DecodeTransaction([]byte(`{"id":"broken","desc":"changed",`), &got); err == nil {
+		t.Fatal("expected error for broken JSON")
+	}
+	if !reflect.DeepEqual(got, sentinel) {
+		t.Fatalf("dst mutated on error: got=%+v want=%+v", got, sentinel)
+	}
+
+	// Random valid transactions matching real-world shapes.
+	rng := rand.New(rand.NewPCG(485, 917))
+	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	for i := range 500 {
+		tx := Transaction{
+			ID:                 fmt.Sprintf("rnd-%04d", i),
+			AccountID:          fmt.Sprintf("acct-%d", rng.IntN(5)),
+			Date:               base.AddDate(0, 0, rng.IntN(3650)),
+			Payee:              fmt.Sprintf("Shop %d", rng.IntN(20)),
+			Desc:               fmt.Sprintf("Line %d", i),
+			CategoryID:         fmt.Sprintf("cat-%d", rng.IntN(12)),
+			Amount:             money.New(rng.Int64N(200000)-100000, []string{"USD", "EUR", "JPY"}[rng.IntN(3)]),
+			Cleared:            rng.IntN(2) == 0,
+			Reviewed:           rng.IntN(3) == 0,
+			ExcludeFromReports: rng.IntN(10) == 0,
+			Source:             []TxnSource{"", "manual", "csv"}[rng.IntN(3)],
+		}
+		if rng.IntN(3) == 0 {
+			tx.Tags = []string{"t1", fmt.Sprintf("t%d", rng.IntN(5))}
+		}
+		if rng.IntN(3) == 0 {
+			tx.MemberIDs = []string{[]string{"alice", "bob"}[rng.IntN(2)]}
+		} else if rng.IntN(4) == 0 {
+			tx.MemberID = "legacy"
+		}
+		if rng.IntN(5) == 0 {
+			tx.Splits = []CategorySplit{
+				{CategoryID: "c1", Amount: money.New(tx.Amount.Amount/2, tx.Amount.Currency)},
+				{CategoryID: "c2", Amount: money.New(tx.Amount.Amount-tx.Amount.Amount/2, tx.Amount.Currency), MemberID: "bob"},
+			}
+		}
+		if rng.IntN(4) == 0 {
+			tx.ClearedAt = base.Add(time.Duration(rng.IntN(100000)) * time.Second)
+		}
+		raw, err := json.Marshal(tx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertDecodeParity(t, fmt.Sprintf("rnd-%d", i), raw)
+	}
+}

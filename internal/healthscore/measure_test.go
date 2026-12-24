@@ -133,6 +133,8 @@ func TestCards(t *testing.T) {
 		"one pays not other": {[]domain.Account{owing("a", domain.TypeCreditCard, -400, 0, 1000), owing("b", domain.TypeCreditCard, 1000, 0, 1000)}, 50, false, ""},
 		"just above":         {[]domain.Account{owing("card", domain.TypeCreditCard, 3001, 0, 10000)}, 31, false, ""},
 		"at the target":      {[]domain.Account{owing("card", domain.TypeCreditCard, 3000, 0, 10000)}, 30, true, ""},
+		"tiny balance":       {[]domain.Account{owing("card", domain.TypeCreditCard, 1, 0, 10000)}, 1, true, ""},
+		"just over limit":    {[]domain.Account{owing("card", domain.TypeCreditCard, 10001, 0, 10000)}, 101, false, ""},
 		"no limit":           {[]domain.Account{owing("card", domain.TypeCreditCard, 3000, 0, 0)}, 0, false, NoLimits},
 		"none":               {nil, 0, false, NoCards},
 	} {

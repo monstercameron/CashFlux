@@ -448,3 +448,36 @@ func TestWholeHouseholdChangeCopy(t *testing.T) {
 	s.WaitFor("record count", has(s, "3,776 records"))
 	s.WaitFor("reason", has(s, "This replaced the whole household, so it can only be undone right afterwards."))
 }
+
+func TestPartialIndexSaysPreparingAndHidesFinalCounts(t *testing.T) {
+	today := time.Date(2026, time.December, 21, 0, 0, 0, 0, time.UTC)
+	change := activity.Change{
+		ID: "p-1", Command: "transactions.add", Day: today, At: today.Add(9 * time.Hour),
+		Action: activity.Added, Kind: activity.Transaction, Name: "Coffee", State: activity.Possible,
+	}
+	s := open(t, answers{page: activity.Page{
+		Today: today, CanEdit: true, Partial: true, Matching: 1,
+		Opening: activity.Opening{Case: activity.OnlyYou, Count: 1, Mine: 1},
+		Lately:  []activity.DayCount{{Day: today, Count: 1, Mine: 1}},
+		Days:    []activity.Day{{Day: today, Changes: []activity.Change{change}}},
+	}}, "/activity")
+	s.WaitFor("preparing notice", has(s, "Older entries are still being prepared."))
+	if has(s, "You made 1 change today.")() {
+		t.Fatalf("partial page must not show final opening count")
+	}
+	if has(s, "Show 1 change")() {
+		t.Fatalf("partial page must not show final match count")
+	}
+	if has(s, "Changes in the last four weeks")() {
+		t.Fatalf("partial page must not show incomplete 28-day strip counts")
+	}
+
+	s2 := open(t, answers{page: activity.Page{
+		Today: today, CanEdit: true, Partial: true,
+		Opening: activity.Opening{Case: activity.Empty},
+	}}, "/activity")
+	s2.WaitFor("empty partial preparing notice", has(s2, "Older entries are still being prepared."))
+	if has(s2, "Nothing has changed yet")() {
+		t.Fatalf("partial empty page must not claim nothing has changed yet")
+	}
+}

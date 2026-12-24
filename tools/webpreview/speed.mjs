@@ -28,7 +28,7 @@ const types = { ".wasm": "application/wasm", ".js": "text/javascript", ".html": 
 export const build = (app) => {
   mkdirSync(app, { recursive: true });
   // With the names of the functions, for the profile, and without what only a debugger needs.
-  execFileSync("go", ["build", "-buildvcs=false", "-ldflags=-w", "-o", join(app, "app.wasm"), "./tools/webpreview/speed"], { env: { ...process.env, GOOS: "js", GOARCH: "wasm" }, stdio: "inherit" });
+  execFileSync("go", ["run", "./tools/webrelease", "-build", "-speed", "-wasm", join(app, "app.wasm")], { stdio: "inherit" });
   const root = execFileSync("go", ["env", "GOROOT"], { encoding: "utf8" }).trim();
   cpSync(join(root, "lib/wasm/wasm_exec.js"), join(app, "wasm_exec.js"));
   cpSync("cmd/cashflux-web/index.html", join(app, "index.html"));

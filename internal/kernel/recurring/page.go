@@ -32,8 +32,12 @@ func (s service) Page(ctx context.Context, view View) (Page, error) {
 		}
 		loads := []func() error{
 			func() error { return b.coming(r, &page) },
-			func() (err error) { page.Groups, err = b.groups(page.Items); return err },
-			func() (err error) { page.Agenda, err = b.agenda(); return err },
+		}
+		if !view.SkipGroups {
+			loads = append(loads, func() (err error) { page.Groups, err = b.groups(page.Items); return err })
+		}
+		if !view.SkipAgenda {
+			loads = append(loads, func() (err error) { page.Agenda, err = b.agenda(); return err })
 		}
 		if !view.SkipReview {
 			loads = append(loads, func() (err error) { page.Review, err = b.review(r); return err })

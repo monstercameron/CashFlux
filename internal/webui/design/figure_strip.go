@@ -7,6 +7,7 @@ import (
 	"context"
 	"math"
 	"slices"
+	"strconv"
 	"sync"
 	"time"
 
@@ -122,12 +123,18 @@ const stripMost = 35
 // days are all days of the strip.
 func (s *stripPicture) days(t *rx.Track) []StripDay {
 	some := s.Days(t)
+	byDay := make(map[dayKey]StripDay, len(some))
+	for _, d := range some {
+		k := keyOfDay(d.Day)
+		if _, exists := byDay[k]; !exists {
+			byDay[k] = d
+		}
+	}
 	first, last := s.span(t)
 	var out []StripDay
 	for day := first; !day.After(last) && len(out) < stripMost; day = day.AddDate(0, 0, 1) {
-		at := slices.IndexFunc(some, func(d StripDay) bool { return dayID(d.Day) == dayID(day) })
-		if at >= 0 {
-			out = append(out, some[at])
+		if found, ok := byDay[keyOfDay(day)]; ok {
+			out = append(out, found)
 			continue
 		}
 		empty := StripDay{Day: day}
@@ -184,12 +191,8 @@ func (d StripDay) ink() float64 {
 	return PlotValue(d.Amount)
 }
 
-// share is the ink of a day against the day with the most. A little is still to be seen.
-func (s *stripPicture) share(t *rx.Track, day StripDay) float64 {
-	most := 0.0
-	for _, d := range s.Days(t) {
-		most = max(most, d.ink())
-	}
+// shareOf is the ink of a day against the precomputed maximum. A little is still to be seen.
+func shareOf(day StripDay, most float64) float64 {
 	now := day.ink()
 	if now <= 0 || most <= 0 {
 		return 0
@@ -208,15 +211,23 @@ func (s *stripPicture) place(t *rx.Track, i int) int {
 }
 
 func (s *stripPicture) draw(ctx context.Context, on *stage) h.Node {
-	days := h.ForSlice(s.days, func(d StripDay) string { return dayID(d.Day) }, func(a, b StripDay) bool { return a == b },
+	allDays := rx.NewMemoEqual(ctx, slices.Equal[[]StripDay], s.days).Get
+	most := rx.NewMemo(ctx, func(t *rx.Track) float64 {
+		best := 0.0
+		for _, d := range s.Days(t) {
+			best = max(best, d.ink())
+		}
+		return best
+	}).Get
+	days := h.ForSlice(allDays, func(d StripDay) string { return dayID(d.Day) }, func(a, b StripDay) bool { return a == b },
 		func(ctx context.Context, item rx.Read[StripDay], at rx.Read[int]) h.Node {
-			return s.cell(ctx, on, item, at)
+			return s.cell(ctx, on, item, at, most)
 		})
-	grid := h.Div(stripGrid.Sheet(), css.BindProp("--count", func(t *rx.Track) string { return writeWhole(int64(len(s.days(t)))) }), days)
+	grid := h.Div(stripGrid.Sheet(), css.BindProp("--count", func(t *rx.Track) string { return writeWhole(int64(len(allDays(t)))) }), days)
 	return h.Div(stripStyle.Sheet(), h.Div(h.Aria("hidden", "true"), opened(ctx, on.name+" ink", grid)), on.readerBy(s.find))
 }
 
-func (s *stripPicture) cell(ctx context.Context, on *stage, item rx.Read[StripDay], at rx.Read[int]) h.Node {
+func (s *stripPicture) cell(ctx context.Context, on *stage, item rx.Read[StripDay], at rx.Read[int], most rx.Getter[float64]) h.Node {
 	id, el := dayID(item.Peek().Day), &h.ElRef{}
 	s.cells.Store(id, el)
 	rx.OnCleanup(ctx, func() { s.cells.CompareAndDelete(id, el) })
@@ -227,7 +238,7 @@ func (s *stripPicture) cell(ctx context.Context, on *stage, item rx.Read[StripDa
 		css.BindProp("--place", func(t *rx.Track) string { return writeWhole(int64(s.place(t, at.Get(t)))) }),
 		h.Div(stripWell.Sheet(), h.BindAttr("data-later", func(t *rx.Track) string { return boolText(item.Get(t).Day.After(s.Today(t))) }),
 			h.IfElse(func(t *rx.Track) bool { return item.Get(t).Open != "" }, func(context.Context) h.Node { return h.Div(stripOpen.Sheet(), h.Data("open", "")) }, func(context.Context) h.Node {
-				return h.Div(stripInk.Sheet(), css.BindPercent("--share", func(t *rx.Track) float64 { return 100 * s.share(t, item.Get(t)) }))
+				return h.Div(stripInk.Sheet(), css.BindPercent("--share", func(t *rx.Track) float64 { return 100 * shareOf(item.Get(t), most(t)) }))
 			})),
 		h.Span(h.Text(func(t *rx.Track) string { return s.under(item.Get(t).Day) })))
 }
@@ -237,7 +248,7 @@ func (s *stripPicture) under(day time.Time) string {
 	if s.From != nil && day.Day() == 1 {
 		return DateText(day, MonthShort)
 	}
-	return day.Format("2")
+	return strconv.Itoa(day.Day())
 }
 
 // find is the day under the pointer, or the nearest one.

@@ -24,11 +24,21 @@ type tileBatcher interface {
 	ShowTiles(ctx context.Context, ids []string, view studio.View) (map[string]studio.Shown, error)
 }
 
+// shownMap reads precomputed wall tile outputs from a single OpenWall read or a ShowTiles batch.
+type shownMap struct {
+	get func(*rx.Track) (map[string]studio.Shown, bool)
+}
+
 // wall shows the tiles themselves, because a tile is known by how it looks: a board for each board
 // they stand on. A tile is worked out and drawn when it comes near the window.
 func (p *page) wall(ctx context.Context, found rx.Getter[studio.TileList]) h.Node {
-	var batch *design.Data[map[string]studio.Shown]
-	if batcher, ok := p.Made.(tileBatcher); ok {
+	var batch *shownMap
+	if p.opened != nil {
+		batch = &shownMap{get: func(t *rx.Track) (map[string]studio.Shown, bool) {
+			all, ok := p.opened.Get(t)
+			return all.Shown, ok
+		}}
+	} else if batcher, ok := p.Made.(tileBatcher); ok {
 		idsKey := func(t *rx.Track) string {
 			var ids []string
 			for _, one := range found(t).Boards {
@@ -39,12 +49,13 @@ func (p *page) wall(ctx context.Context, found rx.Getter[studio.TileList]) h.Nod
 			slices.Sort(ids)
 			return strings.Join(slices.Compact(ids), "\x00")
 		}
-		batch = design.ReadBy(ctx, idsKey, func(ctx context.Context, key string) (map[string]studio.Shown, error) {
+		readBatch := design.ReadBy(ctx, idsKey, func(ctx context.Context, key string) (map[string]studio.Shown, error) {
 			if key == "" {
 				return map[string]studio.Shown{}, nil
 			}
 			return batcher.ShowTiles(ctx, strings.Split(key, "\x00"), studio.View{})
 		})
+		batch = &shownMap{get: readBatch.Get}
 	}
 	board := func(t *rx.Track, id string) studio.BoardTiles {
 		for _, one := range found(t).Boards {
@@ -118,7 +129,7 @@ func roomFor(kind studio.Kind) int {
 }
 
 // onWall is one tile of the wall. All of it leads to its form.
-func (p *page) onWall(ctx context.Context, row rx.Getter[studio.TileRow], canEdit bool, batch *design.Data[map[string]studio.Shown]) design.Tile {
+func (p *page) onWall(ctx context.Context, row rx.Getter[studio.TileRow], canEdit bool, batch *shownMap) design.Tile {
 	first := row(rx.Untracked())
 	tile := design.Tile{
 		Title: kit.Fn(func(t *rx.Track) string { return row(t).Title }), Open: changeTile(first.ID).href(),
@@ -126,7 +137,7 @@ func (p *page) onWall(ctx context.Context, row rx.Getter[studio.TileRow], canEdi
 			var content func(context.Context) h.Node
 			if batch != nil {
 				ready := func(t *rx.Track) bool {
-					all, ok := batch.Get(t)
+					all, ok := batch.get(t)
 					if !ok {
 						return false
 					}
@@ -136,7 +147,7 @@ func (p *page) onWall(ctx context.Context, row rx.Getter[studio.TileRow], canEdi
 				content = func(ctx context.Context) h.Node {
 					return h.IfElse(ready, func(ctx context.Context) h.Node {
 						return p.small(ctx, func(t *rx.Track) studio.Shown {
-							all, _ := batch.Get(t)
+							all, _ := batch.get(t)
 							return all[first.ID]
 						})
 					}, func(ctx context.Context) h.Node {

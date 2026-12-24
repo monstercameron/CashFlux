@@ -60,14 +60,14 @@ func readBooks(r kernel.Reader, now time.Time) (*books, error) {
 // rowsOf returns the transactions of an account.
 func (b *books) rowsOf(accountID string) ([]domain.Transaction, error) {
 	if b.rows == nil {
-		all, err := kernel.List(b.r, kernel.Transactions)
-		if err != nil {
+		rows := map[string][]domain.Transaction{}
+		if err := kernel.Each(b.r, kernel.Transactions, func(t domain.Transaction) error {
+			rows[t.AccountID] = append(rows[t.AccountID], t)
+			return nil
+		}); err != nil {
 			return nil, err
 		}
-		b.rows = map[string][]domain.Transaction{}
-		for _, t := range all {
-			b.rows[t.AccountID] = append(b.rows[t.AccountID], t)
-		}
+		b.rows = rows
 	}
 	return b.rows[accountID], nil
 }

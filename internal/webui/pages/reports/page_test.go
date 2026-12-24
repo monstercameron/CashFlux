@@ -79,7 +79,11 @@ type fixed struct {
 	page reports.Page
 }
 
-func (f fixed) Page(context.Context, reports.View) (reports.Page, error) { return f.page, nil }
+func (f fixed) Page(context.Context, reports.View) (reports.Page, error)    { return f.page, nil }
+func (f fixed) Summary(context.Context, reports.View) (reports.Page, error) { return f.page, nil }
+func (f fixed) Section(_ context.Context, _ reports.View, _ kernel.Version, _ reports.Section) (reports.Page, error) {
+	return f.page, nil
+}
 
 // december is a month so far, compared with the one before, in which nothing is out of the ordinary.
 func december() reports.Page {

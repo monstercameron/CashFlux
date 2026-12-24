@@ -40,7 +40,7 @@ jobs:
           set -euo pipefail
           work="$(mktemp -d)"
           trap 'kill "${srv:-}" 2>/dev/null || true; rm -rf "$work"' EXIT
-          GOOS=js GOARCH=wasm go build -buildvcs=false -ldflags="-s -w" -o "$work/app.wasm" ./cmd/cashflux-web
+          go run ./tools/webrelease -build -wasm "$work/app.wasm"
           cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" "$work/"
           python3 -m http.server 18090 --bind 127.0.0.1 --directory "$work" >/dev/null 2>&1 &
           srv=$!

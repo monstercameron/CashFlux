@@ -18,6 +18,10 @@ type View struct {
 	AccountID string
 	// Finished adds the finished goals.
 	Finished bool
+	// CourseLimit caps how many drawn money goals have a non-active course (Finish) worked out by
+	// Page. Zero means all of them; active goals always keep theirs because they share what is left.
+	// A goal's course is always worked out when it is opened with Goal.
+	CourseLimit int
 }
 
 // Page is what the goals page shows.
@@ -283,6 +287,10 @@ type Row struct {
 	// counts the growth the goal names. Zero when that is never.
 	// Order and Trial mean the same by it.
 	Finish time.Time
+	// Stops are the monthly amounts Trial offers, in order, and Now is the index of today's part.
+	// Nil when nothing can be tried.
+	Stops []money.Money
+	Now   int
 	// Percent is how much of the target is reached, rounded down, from 0 to 100.
 	Percent int
 	// Expected is where a goal about money with a day should be today to get there in equal steps

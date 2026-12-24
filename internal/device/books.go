@@ -16,6 +16,14 @@ import (
 	"github.com/monstercameron/CashFlux/internal/workspace"
 )
 
+// BookCount returns how many workspaces exist without sizing the open workspace's ledger.
+func (d *Device) BookCount(context.Context) (int, error) {
+	return ask(d, func() (int, error) {
+		books, err := d.books()
+		return len(books.Workspaces), err
+	})
+}
+
 // Books is that of settings.Workspaces.
 func (d *Device) Books(context.Context) (settings.Books, error) {
 	return ask(d, func() (settings.Books, error) {

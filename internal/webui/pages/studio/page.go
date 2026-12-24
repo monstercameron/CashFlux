@@ -41,12 +41,27 @@ type Areas struct {
 // Picture reads a file by its id.
 type Picture func(ctx context.Context, fileID string) (design.PickedFile, error)
 
+// pageSource adapts either a combined WallOpen read or a plain studio.Page read.
+type pageSource struct {
+	get   func(*rx.Track) (studio.Page, bool)
+	ready func(*rx.Track) bool
+}
+
+func (s pageSource) Get(t *rx.Track) (studio.Page, bool) { return s.get(t) }
+func (s pageSource) Ready(t *rx.Track) bool              { return s.ready(t) }
+
+// wallOpener is implemented by studio.service so /studio opening reads Page, Tiles, and Shown once.
+type wallOpener interface {
+	OpenWall(ctx context.Context, q studio.TilesQuery) (studio.WallOpen, error)
+}
+
 // page is the page while it is open.
 type page struct {
 	Areas
-	rc    *router.Context
-	at    rx.Getter[address]
-	tiles *design.Data[studio.Page]
+	rc     *router.Context
+	at     rx.Getter[address]
+	tiles  pageSource
+	opened *design.Data[studio.WallOpen]
 	// own are the pages of the household, or nil without that view.
 	own *design.Data[pages.List]
 	// flows are the workflows, or nil without that view.
@@ -64,7 +79,21 @@ type page struct {
 func Page(areas Areas) router.PageFunc {
 	return func(ctx context.Context, rc *router.Context) h.Node {
 		p := &page{Areas: areas, rc: rc, at: at(rc), do: design.NewCommand(ctx), phone: observers.MatchMedia(ctx, ds.BelowMD), looked: rx.New(address{view: tilesView}), worked: rx.NewEqual([]studio.StepShown(nil), nil)}
-		p.tiles = design.Read(ctx, areas.Made.Page)
+		if opener, ok := areas.Made.(wallOpener); ok {
+			p.opened = design.Read(ctx, func(ctx context.Context) (studio.WallOpen, error) {
+				return opener.OpenWall(ctx, studio.TilesQuery{})
+			})
+			p.tiles = pageSource{
+				get: func(t *rx.Track) (studio.Page, bool) {
+					all, ok := p.opened.Get(t)
+					return all.Page, ok
+				},
+				ready: p.opened.Ready,
+			}
+		} else {
+			data := design.Read(ctx, areas.Made.Page)
+			p.tiles = pageSource{get: data.Get, ready: data.Ready}
+		}
 		if areas.Pages != nil {
 			needOwn := func(t *rx.Track) bool {
 				now := p.at(t)

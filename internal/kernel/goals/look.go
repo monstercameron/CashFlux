@@ -32,7 +32,8 @@ type look struct {
 	next map[string]money.Money
 	// ways is how the active goals go on when they share what is left in a month, by goal. It is the
 	// one answer to when a goal is reached.
-	ways map[string]path
+	ways     map[string]path
+	onCourse func(goalID string)
 }
 
 func (s service) read(r kernel.Reader) (look, error) {
@@ -246,6 +247,9 @@ func (in look) going(g goalplan.Goal) (path, error) {
 		return in.ways[g.ID], nil
 	case !g.Goes() || !g.Known() || g.Reached() || g.Archived:
 		return path{}, nil
+	}
+	if in.onCourse != nil {
+		in.onCourse(g.ID)
 	}
 	return in.pathOf(g, g.Takes())
 }

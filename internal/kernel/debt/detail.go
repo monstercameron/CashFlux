@@ -32,11 +32,15 @@ func (b *books) detail(accountID string, view View) (Detail, error) {
 		return b.settled(account, out)
 	}
 	debt := b.all[owing]
-	extra, by := b.view(view)
-	now, err := b.show(extra, by)
-	if err != nil {
-		return Detail{}, err
+	var now shown
+	if debt.Outside == kernelread.InPlan {
+		extra, by := b.view(view)
+		var err error
+		if now, err = b.show(extra, by); err != nil {
+			return Detail{}, err
+		}
 	}
+	var err error
 	if out.Row, err = b.row(debt, now); err != nil {
 		return Detail{}, err
 	}

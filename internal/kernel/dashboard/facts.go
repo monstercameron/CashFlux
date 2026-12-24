@@ -17,6 +17,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernelread/saving"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/lookback"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/prefs"
 	"github.com/monstercameron/CashFlux/internal/scope"
 	"github.com/monstercameron/CashFlux/internal/setup"
@@ -59,22 +60,34 @@ type facts struct {
 	// saved is what savings read and spend what toSpend returned, once somebody asked.
 	saved *saving.Book
 	spend *saving.ToSpend
-	// txnsByAcct groups f.all by AccountID once so account balance checks stay O(accounts + txns).
-	txnsByAcct map[string][]domain.Transaction
+	// balances memoizes BalancesThrough / ClearedBalancesThrough without copying f.all per account.
+	balDone, clearedBalDone bool
+	bals, clearedBals       map[string]money.Money
 	// todayBudgets memoizes budgetStatuses(f.today, f.end) shared by budgetNeeds and budgetList.
 	todayBudgetsDone bool
 	todayBudgets     []budgeting.Status
 	todayUnavailable []string
 }
 
-func (f *facts) byAccount() map[string][]domain.Transaction {
-	if f.txnsByAcct == nil {
-		f.txnsByAcct = make(map[string][]domain.Transaction, len(f.accounts))
-		for _, t := range f.all {
-			f.txnsByAcct[t.AccountID] = append(f.txnsByAcct[t.AccountID], t)
+func (f *facts) balances(cleared bool) (map[string]money.Money, error) {
+	if cleared {
+		if !f.clearedBalDone {
+			m, err := ledger.ClearedBalancesThrough(f.accounts, f.all, f.today)
+			if err != nil {
+				return nil, err
+			}
+			f.clearedBals, f.clearedBalDone = m, true
 		}
+		return f.clearedBals, nil
 	}
-	return f.txnsByAcct
+	if !f.balDone {
+		m, err := ledger.BalancesThrough(f.accounts, f.all, f.today)
+		if err != nil {
+			return nil, err
+		}
+		f.bals, f.balDone = m, true
+	}
+	return f.bals, nil
 }
 
 // tomorrow is the first moment that is not part of today.

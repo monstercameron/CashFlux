@@ -23,6 +23,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/assistant"
+	"github.com/monstercameron/CashFlux/internal/stopgap"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
@@ -34,10 +35,12 @@ type page struct {
 	// asking runs questions and requests, so that they do not wait for other changes.
 	asking *design.Command
 
-	start    *design.Data[assistant.Page]
-	talk     *design.Data[talk]
-	insights *design.Data[assistant.Insights]
-	runs     *design.Data[assistant.Automations]
+	start         *design.Data[assistant.Page]
+	found         *design.Data[assistant.Page]
+	deferFindings bool
+	talk          *design.Data[talk]
+	insights      *design.Data[assistant.Insights]
+	runs          *design.Data[assistant.Automations]
 
 	// draft is what stands in the question box, and means the suggestion it came from.
 	draft *rx.Signal[string]
@@ -95,11 +98,34 @@ func Page(area assistant.API) router.PageFunc {
 	}
 }
 
-// load reads what the page shows. The other two views wait until somebody looks at them.
+// load reads what the page shows. The other two views wait until somebody looks at them. When the
+// area supports splitting off findings, they follow after the first paint so opening stays fast.
 func (p *page) load(ctx context.Context) {
+	split, canSplit := p.area.(interface {
+		PageWithoutFindings(context.Context, assistant.View) (assistant.Page, error)
+		FindingsSummary(context.Context) (assistant.Page, error)
+	})
+	p.deferFindings = canSplit
 	p.start = design.ReadBy(ctx, rx.At(p.rc.Query, wordsKey), func(ctx context.Context, words string) (assistant.Page, error) {
+		if canSplit {
+			return split.PageWithoutFindings(ctx, assistant.View{Words: words})
+		}
 		return p.area.Page(ctx, assistant.View{Words: words})
 	})
+	if canSplit {
+		asked := rx.New(false)
+		stopgap.AfterFirstPaint(ctx, func() {
+			if ctx.Err() == nil {
+				asked.Set(true)
+			}
+		})
+		p.found = design.ReadBy(ctx, asked.Get, func(ctx context.Context, ready bool) (assistant.Page, error) {
+			if !ready {
+				return assistant.Page{}, nil
+			}
+			return split.FindingsSummary(ctx)
+		})
+	}
 	p.talk = design.ReadBy(ctx, rx.At(p.rc.Query, design.OpenKey), p.conversation)
 	p.insights = design.ReadBy(ctx, p.shows(insightsView), func(ctx context.Context, shown bool) (out assistant.Insights, err error) {
 		if shown {
@@ -120,6 +146,9 @@ func (p *page) load(ctx context.Context) {
 // examples of the preview have no kernel behind them.
 func (p *page) reload() {
 	p.start.Reload()
+	if p.found != nil {
+		p.found.Reload()
+	}
 	p.talk.Reload()
 	p.insights.Reload()
 	p.runs.Reload()
@@ -144,23 +173,30 @@ func (p *page) title(ctx context.Context, t *rx.Track) string {
 
 // body is a conversation, or the three views while none is open.
 func (p *page) body(ctx context.Context) h.Node {
+	findingsError := func(t *rx.Track) bool {
+		return p.deferFindings && p.found != nil && !p.isOpen(t) && p.view(t) == askView && p.found.Err(t) != nil
+	}
 	return h.IfElse(p.isOpen, p.conversationView, func(ctx context.Context) h.Node {
 		view := rx.New(p.view(rx.Untracked()))
 		rx.WatchSync(ctx, func(t *rx.Track) { view.Set(p.view(t)) })
-		return design.Tabs(ctx, widgets.TabsOpts{
-			Label: kit.Msg("web.assistant.view"), Value: view,
-			Tabs: []widgets.Tab{
-				{ID: askView, Label: kit.Msg("web.assistant.view.ask"), Body: p.startView},
-				{ID: insightsView, Label: kit.Msg("web.assistant.view.insights"), Body: p.noticed},
-				{ID: automationsView, Label: kit.Msg("web.assistant.view.automations"), Body: p.byItself},
-			},
-			OnChange: func(id string) {
-				if id == askView {
-					id = ""
-				}
-				p.rc.SetQuery(viewKey, id)
-			},
-		})
+		return h.Fragment(
+			h.If(findingsError, func(ctx context.Context) h.Node {
+				return design.LoadFailed(ctx, p.found.Err(rx.Untracked()), p.found.Reload)
+			}),
+			design.Tabs(ctx, widgets.TabsOpts{
+				Label: kit.Msg("web.assistant.view"), Value: view,
+				Tabs: []widgets.Tab{
+					{ID: askView, Label: kit.Msg("web.assistant.view.ask"), Body: p.startView},
+					{ID: insightsView, Label: kit.Msg("web.assistant.view.insights"), Body: func(ctx context.Context) h.Node { return h.If(p.shows(insightsView), p.noticed) }},
+					{ID: automationsView, Label: kit.Msg("web.assistant.view.automations"), Body: func(ctx context.Context) h.Node { return h.If(p.shows(automationsView), p.byItself) }},
+				},
+				OnChange: func(id string) {
+					if id == askView {
+						id = ""
+					}
+					p.rc.SetQuery(viewKey, id)
+				},
+			}))
 	})
 }
 

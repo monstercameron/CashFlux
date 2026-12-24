@@ -7,7 +7,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -80,16 +79,24 @@ func (b *books) service(c aidesk.Connection) (Service, error) {
 }
 
 func (s service) Page(ctx context.Context, view View) (Page, error) {
-	c, err := s.connection(ctx)
-	if err != nil {
-		return Page{}, err
-	}
+	return s.page(ctx, view, true)
+}
+
+// PageWithoutFindings returns Page without running the unusual-findings scan so the page can open
+// immediately with the question box, starters, service banner, and conversations list. Call
+// FindingsSummary after the first paint to populate Findings, First, and Unchecked.
+func (s service) PageWithoutFindings(ctx context.Context, view View) (Page, error) {
+	return s.page(ctx, view, false)
+}
+
+// FindingsSummary computes only the unusual-findings opening summary for PageWithoutFindings.
+func (s service) FindingsSummary(ctx context.Context) (Page, error) {
 	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Page, error) {
 		b, err := readPageBooks(r, s.k.Now())
 		if err != nil {
 			return Page{}, err
 		}
-		out := Page{Today: b.Today, Empty: len(b.Accounts) == 0, CanEdit: s.k.Allows(kernel.EditRecords)}
+		out := Page{Today: b.Today, Empty: len(b.Accounts) == 0}
 		found, err := b.findings()
 		if err != nil {
 			return out, err
@@ -97,6 +104,39 @@ func (s service) Page(ctx context.Context, view View) (Page, error) {
 		out.Findings, out.Unchecked = count(found.list), found.unchecked
 		if len(found.list) > 0 {
 			out.First = &found.list[0]
+		}
+		return out, nil
+	})
+}
+
+func (s service) page(ctx context.Context, view View, withFindings bool) (Page, error) {
+	c, err := s.connection(ctx)
+	if err != nil {
+		return Page{}, err
+	}
+	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Page, error) {
+		var (
+			b   *books
+			err error
+		)
+		if withFindings {
+			b, err = readPageBooks(r, s.k.Now())
+		} else {
+			b, err = readStarterBooks(r, s.k.Now())
+		}
+		if err != nil {
+			return Page{}, err
+		}
+		out := Page{Today: b.Today, Empty: len(b.Accounts) == 0, CanEdit: s.k.Allows(kernel.EditRecords)}
+		if withFindings {
+			found, err := b.findings()
+			if err != nil {
+				return out, err
+			}
+			out.Findings, out.Unchecked = count(found.list), found.unchecked
+			if len(found.list) > 0 {
+				out.First = &found.list[0]
+			}
 		}
 		if out.Service, err = b.service(c); err != nil {
 			return out, err
@@ -512,74 +552,4 @@ func (s service) Rename(ctx context.Context, title Title) (kernel.Receipt, error
 		c.Title, c.Named = text, true
 		return kernel.Put(tx, kernel.Conversations, c)
 	})})
-}
-
-var errOpenRequest = errors.New("assistant: open request")
-
-func hasOpenRequest(messages []domain.ChatMessage) bool {
-	return slices.ContainsFunc(messages, func(m domain.ChatMessage) bool {
-		return m.Request != nil && m.Request.Open
-	})
-}
-
-func (s service) Remove(ctx context.Context, id string) (kernel.Receipt, error) {
-	if kept, err := s.isKeptTarget(ctx, id); err != nil {
-		return kernel.Receipt{}, err
-	} else if kept {
-		return s.removeKept(ctx, id)
-	}
-	plan := func(allowOpen bool) func(*kernel.Tx, domain.Conversation) error {
-		return func(tx *kernel.Tx, c domain.Conversation) error {
-			if !allowOpen && hasOpenRequest(c.Messages) {
-				return errOpenRequest
-			}
-			if err := drop(tx, c, c.Messages); err != nil {
-				return err
-			}
-			_, err := kernel.Delete(tx, kernel.Conversations, id)
-			return err
-		}
-	}
-	receipt, err := s.k.Do(ctx, kernel.Command{Name: "assistant.remove", Needs: kernel.EditOwn, Plan: s.onOwn(id, plan(false))})
-	if errors.Is(err, errOpenRequest) {
-		receipt, err = s.k.Do(ctx, kernel.Command{Name: "assistant.remove", Needs: kernel.EditOwn, Final: FinalRemoved, Plan: s.onOwn(id, plan(true))})
-	}
-	if err == nil {
-		s.running.withdraw(id, Nothing)
-	}
-	return receipt, err
-}
-
-func (s service) Allow(ctx context.Context, id string, share Share) (kernel.Receipt, error) {
-	if !isShare(share) {
-		return kernel.Receipt{}, kernel.ErrInvalid
-	}
-	if err := s.refuseKept(ctx, id); err != nil {
-		return kernel.Receipt{}, err
-	}
-	service := s.identity(ctx)
-	receipt, err := s.do(ctx, "allow", kernel.EditOwn, func(tx *kernel.Tx) error {
-		if err := refuseKept(tx, id); err != nil {
-			return err
-		}
-		c, found, err := kernel.Get(tx, kernel.Conversations, id)
-		if err != nil {
-			return err
-		}
-		if found {
-			if c.Service, err = consent(s.running.showed(id, service), Share(c.Share), share, c.Service, service); err != nil {
-				return err
-			}
-			c.Share = string(share)
-			return kernel.Put(tx, kernel.Conversations, c)
-		}
-		if !s.k.Allows(kernel.EditRecords) {
-			return s.k.Actor().Refusal()
-		}
-		return s.allowHelper(tx, id, share, service)
-	})
-	if err == nil {
-		s.running.withdraw(id, share)
-	}
-	return receipt, err
 }

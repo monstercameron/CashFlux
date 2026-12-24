@@ -35,7 +35,15 @@ import (
 
 func main() {
 	var r release
-	flag.StringVar(&r.wasm, "wasm", "", "the built program")
+	var doBuild, doCheck bool
+	var b buildOpts
+	flag.BoolVar(&doBuild, "build", false, "build the new web app with -tags production and verify no dev checks remain")
+	flag.BoolVar(&doCheck, "check", false, "verify an existing WebAssembly program contains no dev-only checks")
+	flag.BoolVar(&b.preview, "preview", false, "include the preview build tag alongside production (with -build)")
+	flag.BoolVar(&b.speed, "speed", false, "build ./tools/webpreview/speed keeping symbol names (with -build)")
+	flag.BoolVar(&b.dev, "dev", false, "build without -tags production so dev checks run (with -build; refused by release publishing)")
+	flag.IntVar(&b.jobs, "p", 0, "parallel build jobs passed to go build -p (with -build)")
+	flag.StringVar(&r.wasm, "wasm", "", "the built program (or output path with -build)")
 	flag.StringVar(&r.loader, "loader", "", "wasm_exec.js of the Go version that built it")
 	flag.StringVar(&r.id, "id", "", "the build id that the program was built with")
 	flag.StringVar(&r.out, "out", "", "the folder to write; it must not exist or be empty")
@@ -47,7 +55,21 @@ func main() {
 	flag.BoolVar(&r.compress, "compress", true, "write .gz and .br siblings next to the WebAssembly program for servePrecompressed")
 	flag.IntVar(&r.brotliQuality, "brotli-quality", 9, "brotli compression quality (0-11) for the .br sibling")
 	flag.Parse()
-	if err := r.write(); err != nil {
+	var err error
+	switch {
+	case doBuild:
+		b.out, b.buildID = r.wasm, r.id
+		err = buildApp(b)
+	case doCheck:
+		var program []byte
+		program, err = os.ReadFile(r.wasm)
+		if err == nil {
+			err = checkNoDev(program)
+		}
+	default:
+		err = r.write()
+	}
+	if err != nil {
 		slog.Error("webrelease failed", "error", err)
 		os.Exit(1)
 	}
@@ -108,6 +130,9 @@ func (r release) write() error {
 	}
 	if !bytes.HasPrefix(program, []byte("\x00asm")) {
 		return fmt.Errorf("%s is not a WebAssembly program", r.wasm)
+	}
+	if err := checkNoDev(program); err != nil {
+		return err
 	}
 	loader, err := os.ReadFile(r.loader)
 	if err != nil {

@@ -58,12 +58,18 @@ func (b *Book) SetBalances(balances map[string]money.Money) { b.balances = balan
 
 // Read loads the book. now is the kernel's clock.
 func Read(r kernel.Reader, now time.Time) (Book, error) {
-	b := Book{Today: dateutil.CalendarDayUTC(now), r: r, items: map[string]domain.Recurring{},
-		accounts: map[string]domain.Account{}, payments: map[string]int{}, cash: map[string]bool{}, ahead: map[time.Time][]Due{}}
 	debts, err := kernelread.ReadDebts(r, now)
 	if err != nil {
-		return b, err
+		return Book{}, err
 	}
+	return ReadFromDebts(r, now, debts)
+}
+
+// ReadFromDebts builds a Book from an already-loaded kernelread.Debts snapshot.
+func ReadFromDebts(r kernel.Reader, now time.Time, debts *kernelread.Debts) (Book, error) {
+	b := Book{Today: dateutil.CalendarDayUTC(now), r: r, items: map[string]domain.Recurring{},
+		accounts: map[string]domain.Account{}, payments: map[string]int{}, cash: map[string]bool{}, ahead: map[time.Time][]Due{}}
+	var err error
 	b.Rates = debts.Rates
 	b.payable = debts.Payable()
 	b.DueDates, b.Accounts, b.Items, b.Transactions = debts.SharedLists()

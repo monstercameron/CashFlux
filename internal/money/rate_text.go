@@ -16,20 +16,25 @@ const maxRateText = 400
 // ParseRate reads what Rate.String writes: a decimal number such as 1.08 or 6.6e-05, or a fraction
 // of whole numbers such as 127/108. The value is exact.
 func ParseRate(text string) (Rate, error) {
-	wrong := fmt.Errorf("%w: %.40q", ErrInvalidRate, text)
 	if len(text) > maxRateText || strings.ContainsAny(text, "_xXbBoOpP") {
-		return Rate{}, wrong
+		return Rate{}, invalidRate(text)
 	}
-	if _, power, ok := strings.Cut(strings.ToLower(text), "e"); ok {
-		if n, err := json.Number(strings.TrimPrefix(power, "+")).Int64(); err != nil || n > maxRateText || n < -maxRateText {
-			return Rate{}, wrong
+	if strings.ContainsAny(text, "eE") {
+		if _, power, ok := strings.Cut(strings.ToLower(text), "e"); ok {
+			if n, err := json.Number(strings.TrimPrefix(power, "+")).Int64(); err != nil || n > maxRateText || n < -maxRateText {
+				return Rate{}, invalidRate(text)
+			}
 		}
 	}
 	value, ok := new(big.Rat).SetString(text)
 	if !ok {
-		return Rate{}, wrong
+		return Rate{}, invalidRate(text)
 	}
 	return fromRat(value), nil
+}
+
+func invalidRate(text string) error {
+	return fmt.Errorf("%w: %.40q", ErrInvalidRate, text)
 }
 
 // reduced returns the value as math/big has it.

@@ -25,9 +25,13 @@ func (p *history) list(ctx context.Context, page rx.Getter[activity.Page]) h.Nod
 			return p.days(ctx, page(t))
 		}})
 	}, func(ctx context.Context) h.Node {
-		return design.EmptyState(ctx, widgets.EmptyOpts{Title: kit.Msg("web.activity.none"), HeadingLevel: 2, Actions: []widgets.Action{
-			{ID: "clear", Label: kit.Msg("web.activity.none.clear"), Variant: kit.Secondary, OnClick: p.clear},
-		}})
+		return h.IfElse(func(t *rx.Track) bool { return page(t).Partial }, func(ctx context.Context) h.Node {
+			return design.EmptyState(ctx, widgets.EmptyOpts{Title: kit.Msg("web.activity.preparing"), HeadingLevel: 2})
+		}, func(ctx context.Context) h.Node {
+			return design.EmptyState(ctx, widgets.EmptyOpts{Title: kit.Msg("web.activity.none"), HeadingLevel: 2, Actions: []widgets.Action{
+				{ID: "clear", Label: kit.Msg("web.activity.none.clear"), Variant: kit.Secondary, OnClick: p.clear},
+			}})
+		})
 	})
 }
 
@@ -38,7 +42,11 @@ func (p *history) days(ctx context.Context, page activity.Page) []design.Group {
 		for j, change := range day.Changes {
 			rows[j] = p.row(ctx, change)
 		}
-		out[i] = design.Group{ID: "day-" + day.Day.Format(time.DateOnly), Title: heading(ctx, day.Day, page.Today), Count: len(rows), Rows: rows}
+		count := len(rows)
+		if page.Partial {
+			count = 0
+		}
+		out[i] = design.Group{ID: "day-" + day.Day.Format(time.DateOnly), Title: heading(ctx, day.Day, page.Today), Count: count, Rows: rows}
 	}
 	if page.HasOlder && len(out) > 0 {
 		out[len(out)-1].More = &widgets.Action{ID: "older", Label: kit.Msg("web.activity.older"), Variant: kit.Ghost, OnClick: p.showOlder}

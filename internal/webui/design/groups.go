@@ -55,6 +55,7 @@ func groupItems(limit *rowLimit) h.Node {
 					full := func(t *rx.Track) int { return limit.mount.groupFull(t, groupID) }
 					return h.Fragment(
 						h.Ul(rowsStyle.Sheet(), Glide(ctx, ids), h.Aria("labelledby", id), rowItems(o, entries, full)),
+						limit.mount.pendingSpacer(o, func(t *rx.Track) int { return limit.mount.groupPending(t, groupID) }),
 						limit.button(groupID, rows),
 						optionalAction(func(t *rx.Track) *widgets.Action { return group.Get(t).More }, groupMoreStyle.Sheet()))
 				})))

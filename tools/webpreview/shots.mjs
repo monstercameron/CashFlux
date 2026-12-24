@@ -141,7 +141,12 @@ for (const path of paths) {
   const address = path.replace(/^\//, "").replace(/[^a-z0-9]+/gi, "-") || "home";
   const page = await context.newPage(), before = failures;
   let name = `${address}-${looks[0].width}-${looks[0].colorScheme}`;
-  page.on("console", (m) => { if (m.type() === "error") fail(name, m.text()); });
+  const devCheckWarning = /gowebframewidgets:|duplicate id|duplicate key|unsafe HTML|FW-SEC-|has Priority/i;
+  page.on("console", (m) => {
+    if (m.type() === "error" || (m.type() === "warning" && devCheckWarning.test(m.text()))) {
+      fail(name, m.text());
+    }
+  });
   page.on("pageerror", (e) => fail(name, e.message));
   // What one address keeps in the browser is not there for the next. The compiled program stays.
   const devtools = await context.newCDPSession(page);
