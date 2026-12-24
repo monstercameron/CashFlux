@@ -42,6 +42,16 @@ number. With step 4:
   time (at most 600 seconds). At most 20 of an account wait at once. The messages of the pairing in `internal/keyring`
   have no written form yet. When they get one, the check has to know it.
 - **Workspace deletion (`DeleteWorkspace`)** stores only the tombstone timestamp for the account and workspace id.
+- **Accounts and devices (`internal/authrpc`, AuthService / AccountService)** store account ids (`local:<username>` for
+  local accounts, `<provider>:<subject>` for OAuth), usernames, optional email addresses (OAuth only; empty for local
+  accounts), roles, suspension times, subscription plans and states, bcrypt hashes of passwords and recovery codes,
+  device labels on pending requests and active sessions, pairing codes (6 digits, single-use, 5 minutes), pending device
+  ids and status history (who approved/canceled/expired/redeemed and when), refresh-token hashes and family ids, and
+  optional hashed device bindings. Passwords, raw refresh tokens, and recovery codes are never stored in clear or logged.
+- **Stored attachments (`UploadBlob` / `DownloadBlob`)** accept only sealed `internal/cryptobox` envelopes (checked with
+  `cryptobox.IsSealed`). The server sees the account, workspace id, SHA-256 hash, byte size, creation time, and the
+  forced MIME type `application/octet-stream` (client filenames and declared MIME types are dropped on Wire). It cannot
+  read an attachment's contents.
 
 The older calls and tables show more, above all names and colours of workspaces. Step 5 ends that. The older calls also
 do not check that data is sealed. Only the client sees to it there.
@@ -61,7 +71,7 @@ procedures of Wire, over plain HTTP. That also leaves out a second protocol in t
 | 3. News | Watching a workspace becomes a typed stream that ends when the session does. | A change on one device reaches the other without asking again. |
 | 4. Keys and pairing | Keyring and pairing calls move over. | A new device is paired over the new calls. |
 | 5. Names | Names and colours of workspaces are sealed as well. | The database holds none in the clear, also for households from before. |
-| 6. Sign-in, files, account, operators | The rest of the gRPC services and the console. | Nothing but old clients uses `/grpc`. |
+| 6. Sign-in, files, account, operators | Sign-in, devices, entitlement, and sealed attachments move over Wire (`internal/authrpc`). Operators and console follow. | Nothing but old clients uses `/grpc`. |
 | 7. Take away | `/grpc`, GoGRPCBridge and the first sync protocol go. | No supported version needs them. |
 
 Steps 1 and 2 come first. The new app does not sync yet, so step 2 changes nothing for anybody until it is connected.

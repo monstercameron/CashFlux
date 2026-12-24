@@ -17,6 +17,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/backendrpc"
 	"github.com/monstercameron/CashFlux/internal/syncengine"
+	"github.com/monstercameron/CashFlux/internal/wireclient"
 	"github.com/monstercameron/GoWebFrameWerks/rpc"
 )
 
@@ -209,7 +210,7 @@ func TestClientUsesPOSTAndBearerHeader(t *testing.T) {
 func TestReadSSEStreamAndSingleAttemptWatch(t *testing.T) {
 	var data []string
 	var errs []error
-	ended, err := readSSEStream(strings.NewReader(
+	ended, err := wireclient.ReadSSEStream(strings.NewReader(
 		": ping\n\n"+
 			"event: data\ndata: {\"workspace\":\"ws\",\"head\":2}\n\n"+
 			"event: error\ndata: {\"status\":403,\"code\":\"permission_denied\",\"message\":\"denied\"}\n\n"+

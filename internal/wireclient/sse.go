@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-package syncrpc
+package wireclient
 
 import (
 	"bufio"
@@ -14,9 +14,9 @@ import (
 
 const maxSSELineBytes = 4 << 20
 
-// parseStatusErrorBody decodes a JSON StatusError response body or builds a
+// ParseStatusErrorBody decodes a JSON StatusError response body or builds a
 // fallback StatusError carrying status when the body is not a StatusError.
-func parseStatusErrorBody(status int, body []byte) *rpc.StatusError {
+func ParseStatusErrorBody(status int, body []byte) *rpc.StatusError {
 	var se rpc.StatusError
 	if len(body) > 0 && json.Unmarshal(body, &se) == nil && (se.Code != "" || se.Message != "") {
 		if se.Status == 0 {
@@ -31,9 +31,9 @@ func parseStatusErrorBody(status int, body []byte) *rpc.StatusError {
 	}
 }
 
-// readSSEStream parses Server-Sent Event frames from r until EOF or an end
+// ReadSSEStream parses Server-Sent Event frames from r until EOF or an end
 // event, reporting whether an explicit end event was received.
-func readSSEStream(r io.Reader, onData func([]byte), onErr func(error)) (ended bool, err error) {
+func ReadSSEStream(r io.Reader, onData func([]byte), onErr func(error)) (ended bool, err error) {
 	scanner := bufio.NewScanner(r)
 	scanner.Buffer(make([]byte, 0, 64<<10), maxSSELineBytes)
 
@@ -54,7 +54,7 @@ func readSSEStream(r io.Reader, onData func([]byte), onErr func(error)) (ended b
 			}
 		case "error":
 			if onErr != nil {
-				onErr(parseStatusErrorBody(http.StatusInternalServerError, []byte(payload)))
+				onErr(ParseStatusErrorBody(http.StatusInternalServerError, []byte(payload)))
 			}
 		case "end":
 			ended = true

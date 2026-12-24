@@ -5,8 +5,10 @@
 package server
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -16,10 +18,13 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/backendrpc"
+	"github.com/monstercameron/CashFlux/internal/cryptobox"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
+
+var errBlobUnsealed = errors.New("blob must be a sealed cryptobox envelope")
 
 // RegisterBlobServiceServer registers the hand-rolled BlobService ServiceDesc
 // against s, following the same JSON-codec pattern as
@@ -77,19 +82,6 @@ func newBlobService(store *Store, cfg Config) *blobServer {
 // blows the hard quota cap even though the declared-size soft pre-check
 // passed.
 func (s *blobServer) UploadBlob(stream grpc.ServerStream) error {
-	if s == nil || s.store == nil {
-		return status.Error(codes.FailedPrecondition, "store is not configured")
-	}
-	user, ok := AuthUserFromContext(stream.Context())
-	if !ok || strings.TrimSpace(user.ID) == "" {
-		return status.Error(codes.Unauthenticated, "authenticated user is required")
-	}
-	if role, err := s.store.UserRole(user.ID); err != nil {
-		return status.Error(codes.Internal, "account role check failed")
-	} else if role == RoleViewer {
-		return status.Error(codes.PermissionDenied, "viewer role is read-only")
-	}
-
 	var first backendrpc.UploadBlobChunk
 	if err := stream.RecvMsg(&first); err != nil {
 		if err == io.EOF {
@@ -100,136 +92,175 @@ func (s *blobServer) UploadBlob(stream grpc.ServerStream) error {
 	if first.Header == nil {
 		return status.Error(codes.InvalidArgument, "first upload message must carry a header")
 	}
-	hash := strings.ToLower(strings.TrimSpace(first.Header.Hash))
-	if !validBlobHash(hash) {
-		return status.Error(codes.InvalidArgument, "invalid blob hash")
+	resp, err := s.uploadBlobStream(stream.Context(), *first.Header, func() ([]byte, error) {
+		var chunk backendrpc.UploadBlobChunk
+		if err := stream.RecvMsg(&chunk); err != nil {
+			return nil, err
+		}
+		return chunk.Data, nil
+	}, false)
+	if err != nil {
+		return err
 	}
-	// WorkspaceID identifies the caller's workspace this blob is being
-	// attached to (see backendrpc.UploadBlobHeader's doc comment) — verified
-	// here, before any bytes are received, exactly like blob_http.go's
-	// handlePutBlob/authorizedBlobWorkspace does for the REST PUT route.
-	// Without this check the blob is never attributed to anyone (storage
-	// quota bypass) and, on the download side, never scoped to a workspace
-	// (cross-tenant read of any blob on the server by hash).
-	workspaceID := strings.TrimSpace(first.Header.WorkspaceID)
+	return stream.SendMsg(&resp)
+}
+
+func (s *blobServer) uploadBlobStream(
+	ctx context.Context,
+	header backendrpc.UploadBlobHeader,
+	readChunk func() ([]byte, error),
+	requireSealed bool,
+) (backendrpc.UploadBlobResponse, error) {
+	if s == nil || s.store == nil {
+		return backendrpc.UploadBlobResponse{}, status.Error(codes.FailedPrecondition, "store is not configured")
+	}
+	user, ok := AuthUserFromContext(ctx)
+	if !ok || strings.TrimSpace(user.ID) == "" {
+		return backendrpc.UploadBlobResponse{}, status.Error(codes.Unauthenticated, "authenticated user is required")
+	}
+	if role, err := s.store.UserRole(user.ID); err != nil {
+		return backendrpc.UploadBlobResponse{}, status.Error(codes.Internal, "account role check failed")
+	} else if role == RoleViewer {
+		return backendrpc.UploadBlobResponse{}, status.Error(codes.PermissionDenied, "viewer role is read-only")
+	}
+
+	hash := strings.ToLower(strings.TrimSpace(header.Hash))
+	if !validBlobHash(hash) {
+		return backendrpc.UploadBlobResponse{}, status.Error(codes.InvalidArgument, "invalid blob hash")
+	}
+	workspaceID := strings.TrimSpace(header.WorkspaceID)
 	if workspaceID == "" {
-		return status.Error(codes.InvalidArgument, "workspace id is required")
+		return backendrpc.UploadBlobResponse{}, status.Error(codes.InvalidArgument, "workspace id is required")
 	}
 	if ws, ok, err := s.store.GetWorkspace(user.ID, workspaceID); err != nil {
-		return status.Error(codes.Internal, "workspace lookup failed")
+		return backendrpc.UploadBlobResponse{}, status.Error(codes.Internal, "workspace lookup failed")
 	} else if !ok {
-		return status.Error(codes.NotFound, "workspace not found")
+		return backendrpc.UploadBlobResponse{}, status.Error(codes.NotFound, "workspace not found")
 	} else if ws.Deleted {
-		return status.Error(codes.FailedPrecondition, "workspace has been deleted")
+		return backendrpc.UploadBlobResponse{}, status.Error(codes.FailedPrecondition, "workspace has been deleted")
 	}
-	declaredSize := first.Header.DeclaredSizeBytes
+	declaredSize := header.DeclaredSizeBytes
 	if declaredSize < 0 {
-		return status.Error(codes.InvalidArgument, "declared size must not be negative")
+		return backendrpc.UploadBlobResponse{}, status.Error(codes.InvalidArgument, "declared size must not be negative")
 	}
 	if s.cfg.BlobMaxBytes > 0 && declaredSize > s.cfg.BlobMaxBytes {
-		return status.Errorf(codes.ResourceExhausted, "blob is %d bytes, exceeds limit %d", declaredSize, s.cfg.BlobMaxBytes)
+		return backendrpc.UploadBlobResponse{}, status.Errorf(codes.ResourceExhausted, "blob is %d bytes, exceeds limit %d", declaredSize, s.cfg.BlobMaxBytes)
 	}
-	// Soft pre-check (C434): reject before receiving any bytes when the
-	// DECLARED size alone would already blow the account's storage quota.
 	within, err := blobWithinStorageQuota(s.store, user.ID, hash, declaredSize, s.cfg)
 	if err != nil {
-		return status.Error(codes.Internal, "storage quota check failed")
+		return backendrpc.UploadBlobResponse{}, status.Error(codes.Internal, "storage quota check failed")
 	}
 	if !within {
-		return status.Error(codes.ResourceExhausted, "storage quota exceeded")
+		return backendrpc.UploadBlobResponse{}, status.Error(codes.ResourceExhausted, "storage quota exceeded")
 	}
 
 	root := blobRoot(s.cfg)
 	partialPath, cleanup, err := createBlobPartial(root)
 	if err != nil {
-		return status.Error(codes.Internal, "blob staging failed")
+		return backendrpc.UploadBlobResponse{}, status.Error(codes.Internal, "blob staging failed")
 	}
 	defer cleanup()
 
 	errBlobExceedsLimit := fmt.Errorf("blob exceeds limit")
 	hasher := sha256.New()
 	var total int64
-	writeErr := func() error {
-		f, err := os.OpenFile(partialPath, os.O_WRONLY, 0o600)
-		if err != nil {
-			return err
-		}
-		defer f.Close()
-		for {
-			var chunk backendrpc.UploadBlobChunk
-			err := stream.RecvMsg(&chunk)
-			if err == io.EOF {
-				return nil
-			}
-			if err != nil {
-				return err
-			}
-			if len(chunk.Data) == 0 {
-				continue
-			}
-			total += int64(len(chunk.Data))
-			if s.cfg.BlobMaxBytes > 0 && total > s.cfg.BlobMaxBytes {
-				return errBlobExceedsLimit
-			}
-			if _, err := f.Write(chunk.Data); err != nil {
-				return err
-			}
-			hasher.Write(chunk.Data)
-		}
-	}()
+	writeErr := s.stageBlobChunks(partialPath, readChunk, hasher, &total, errBlobExceedsLimit)
 	if writeErr != nil {
 		if writeErr == errBlobExceedsLimit {
-			return status.Error(codes.ResourceExhausted, "blob upload exceeded the size limit")
+			return backendrpc.UploadBlobResponse{}, status.Error(codes.ResourceExhausted, "blob upload exceeded the size limit")
 		}
 		if _, ok := status.FromError(writeErr); ok {
-			return writeErr
+			return backendrpc.UploadBlobResponse{}, writeErr
 		}
-		if err := stream.Context().Err(); err != nil {
-			return status.FromContextError(err).Err()
+		if err := ctx.Err(); err != nil {
+			return backendrpc.UploadBlobResponse{}, status.FromContextError(err).Err()
 		}
-		return status.Error(codes.Internal, "blob upload stream failed")
-	}
-
-	sum := hex.EncodeToString(hasher.Sum(nil))
-	if sum != hash {
-		return status.Error(codes.InvalidArgument, "blob hash mismatch")
-	}
-
-	// Hard quota check (C434) against the ACTUAL bytes received — the soft
-	// pre-check only ever saw the caller's declared size, which the caller
-	// could understate.
-	within, err = blobWithinStorageQuota(s.store, user.ID, hash, total, s.cfg)
-	if err != nil {
-		return status.Error(codes.Internal, "storage quota check failed")
-	}
-	if !within {
-		// Rollback: the temp file is removed by the deferred cleanup and
-		// nothing is ever persisted via PutBlobContext.
-		return status.Error(codes.ResourceExhausted, "storage quota exceeded")
+		return backendrpc.UploadBlobResponse{}, status.Error(codes.Internal, "blob upload stream failed")
 	}
 
 	data, err := os.ReadFile(partialPath)
 	if err != nil {
-		return status.Error(codes.Internal, "blob staging read failed")
+		return backendrpc.UploadBlobResponse{}, status.Error(codes.Internal, "blob staging read failed")
 	}
-	mime := safeBlobMIMEGRPC(strings.TrimSpace(first.Header.Mime), data)
-	blob, err := s.store.PutLinkedBlobContext(stream.Context(), root, data, mime, strings.TrimSpace(first.Header.Name), s.cfg.BlobMaxBytes, user.ID, workspaceID)
+	if requireSealed && !cryptobox.IsSealed(data) {
+		return backendrpc.UploadBlobResponse{}, errBlobUnsealed
+	}
+	sum := hex.EncodeToString(hasher.Sum(nil))
+	if sum != hash {
+		return backendrpc.UploadBlobResponse{}, status.Error(codes.InvalidArgument, "blob hash mismatch")
+	}
+
+	within, err = blobWithinStorageQuota(s.store, user.ID, hash, total, s.cfg)
 	if err != nil {
-		return status.Error(codes.Internal, "blob write failed")
+		return backendrpc.UploadBlobResponse{}, status.Error(codes.Internal, "storage quota check failed")
+	}
+	if !within {
+		return backendrpc.UploadBlobResponse{}, status.Error(codes.ResourceExhausted, "storage quota exceeded")
+	}
+
+	mime := safeBlobMIMEGRPC(strings.TrimSpace(header.Mime), data)
+	name := strings.TrimSpace(header.Name)
+	if requireSealed {
+		mime = "application/octet-stream"
+		name = ""
+	}
+	blob, err := s.store.PutLinkedBlobContext(ctx, root, data, mime, name, s.cfg.BlobMaxBytes, user.ID, workspaceID)
+	if err != nil {
+		return backendrpc.UploadBlobResponse{}, status.Error(codes.Internal, "blob write failed")
 	}
 	if s.cfg.Metrics != nil {
 		s.cfg.Metrics.ObserveBlobStored(blob.Size)
 	}
-	return stream.SendMsg(&backendrpc.UploadBlobResponse{Hash: blob.Hash, Size: blob.Size})
+	return backendrpc.UploadBlobResponse{Hash: blob.Hash, Size: blob.Size}, nil
+}
+
+func (s *blobServer) stageBlobChunks(
+	partialPath string,
+	readChunk func() ([]byte, error),
+	hasher io.Writer,
+	total *int64,
+	errExceeds error,
+) error {
+	f, err := os.OpenFile(partialPath, os.O_WRONLY, 0o600)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	for {
+		chunk, err := readChunk()
+		if err == io.EOF {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if len(chunk) == 0 {
+			continue
+		}
+		*total += int64(len(chunk))
+		if s.cfg.BlobMaxBytes > 0 && *total > s.cfg.BlobMaxBytes {
+			return errExceeds
+		}
+		if _, err := f.Write(chunk); err != nil {
+			return err
+		}
+		_, _ = hasher.Write(chunk)
+	}
 }
 
 // DownloadBlob streams a content-addressed blob's bytes back to the caller in
 // fixed-size chunks.
 func (s *blobServer) DownloadBlob(req backendrpc.DownloadBlobRequest, stream grpc.ServerStream) error {
+	return s.downloadBlobStream(stream.Context(), req, func(data []byte) error {
+		return stream.SendMsg(&backendrpc.DownloadBlobChunk{Data: data})
+	})
+}
+
+func (s *blobServer) downloadBlobStream(ctx context.Context, req backendrpc.DownloadBlobRequest, sendChunk func([]byte) error) error {
 	if s == nil || s.store == nil {
 		return status.Error(codes.FailedPrecondition, "store is not configured")
 	}
-	user, ok := AuthUserFromContext(stream.Context())
+	user, ok := AuthUserFromContext(ctx)
 	if !ok || strings.TrimSpace(user.ID) == "" {
 		return status.Error(codes.Unauthenticated, "authenticated user is required")
 	}
@@ -237,13 +268,6 @@ func (s *blobServer) DownloadBlob(req backendrpc.DownloadBlobRequest, stream grp
 	if !validBlobHash(hash) {
 		return status.Error(codes.InvalidArgument, "invalid blob hash")
 	}
-	// Enforce the same per-user tenant isolation as the REST GET
-	// /v1/blobs/{hash}?workspaceId=... route (blob_http.go's
-	// authorizedBlobWorkspace/UserWorkspaceBlob, requireLink=true): blobs are
-	// stored content-addressed and globally deduplicated, so a bare
-	// GetBlob(hash) existence check alone would let ANY authenticated caller
-	// download ANY blob on the server just by knowing its hash. WorkspaceID
-	// must belong to the caller AND be linked to hash before bytes are served.
 	workspaceID := strings.TrimSpace(req.WorkspaceID)
 	if workspaceID == "" {
 		return status.Error(codes.InvalidArgument, "workspace id is required")
@@ -265,7 +289,7 @@ func (s *blobServer) DownloadBlob(req backendrpc.DownloadBlobRequest, stream grp
 	} else if !ok {
 		return status.Error(codes.NotFound, "blob not found")
 	}
-	data, err := s.store.ReadBlobContext(stream.Context(), blobRoot(s.cfg), hash)
+	data, err := s.store.ReadBlobContext(ctx, blobRoot(s.cfg), hash)
 	if err != nil {
 		return status.Error(codes.Internal, "blob read failed")
 	}
@@ -277,14 +301,14 @@ func (s *blobServer) DownloadBlob(req backendrpc.DownloadBlobRequest, stream grp
 		if end > len(data) {
 			end = len(data)
 		}
-		if err := stream.SendMsg(&backendrpc.DownloadBlobChunk{Data: data[offset:end]}); err != nil {
+		if err := sendChunk(data[offset:end]); err != nil {
 			return status.Error(codes.Internal, "blob stream send failed")
 		}
 	}
 	if len(data) == 0 {
 		// Send a single empty chunk so the client's stream sees at least one
 		// message for a legitimately empty blob.
-		if err := stream.SendMsg(&backendrpc.DownloadBlobChunk{Data: nil}); err != nil {
+		if err := sendChunk(nil); err != nil {
 			return status.Error(codes.Internal, "blob stream send failed")
 		}
 	}

@@ -4,108 +4,95 @@ package syncrpc
 
 import (
 	"context"
-	"fmt"
 	"net/http"
-	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/backendrpc"
 	"github.com/monstercameron/CashFlux/internal/syncengine"
-	"github.com/monstercameron/GoWebFrameWerks/rpc"
+	"github.com/monstercameron/CashFlux/internal/wireclient"
 )
 
 // Compile-time check that Client satisfies syncengine.Transport.
 var _ syncengine.Transport = (*Client)(nil)
 
 // ClientOption configures a Client.
-type ClientOption func(*Client)
+type ClientOption func(*clientOptions)
+
+type clientOptions struct {
+	opts []wireclient.Option
+}
 
 // WithHTTPClient sets the *http.Client used for outbound requests.
 func WithHTTPClient(hc *http.Client) ClientOption {
-	return func(c *Client) {
-		c.httpClient = hc
+	return func(o *clientOptions) {
+		o.opts = append(o.opts, wireclient.WithHTTPClient(hc))
 	}
 }
 
 // WithBuildVersion sets the X-FW-Build header sent on outgoing RPC requests.
 func WithBuildVersion(build string) ClientOption {
-	return func(c *Client) {
-		c.buildVersion = strings.TrimSpace(build)
+	return func(o *clientOptions) {
+		o.opts = append(o.opts, wireclient.WithBuildVersion(build))
 	}
 }
 
 // Client implements syncengine.Transport over the shared Werks RPC contract.
 type Client struct {
-	baseURL      string
-	tokenFn      func() string
-	httpClient   *http.Client
-	buildVersion string
-	rpcClient    *rpc.Client
+	base *wireclient.Base
 }
 
 // NewClient returns a Client targeting baseURL and attaching the bearer token
 // returned by tokenFn on each request. An empty baseURL uses same-origin
 // requests on js/wasm.
 func NewClient(baseURL string, tokenFn func() string, opts ...ClientOption) *Client {
-	c := &Client{
-		baseURL: strings.TrimRight(strings.TrimSpace(baseURL), "/"),
-		tokenFn: tokenFn,
+	co := clientOptions{
+		opts: []wireclient.Option{wireclient.WithOfflineError(ErrOffline)},
 	}
 	for _, opt := range opts {
 		if opt != nil {
-			opt(c)
+			opt(&co)
 		}
 	}
-	rpcOpts := []rpc.ClientOption{
-		rpc.WithClientInterceptor(rpc.AuthHeaderInterceptor(func(context.Context) string {
-			if c.tokenFn == nil {
-				return ""
-			}
-			return strings.TrimSpace(c.tokenFn())
-		})),
+	return &Client{
+		base: wireclient.NewBase("syncrpc", baseURL, tokenFn, co.opts...),
 	}
-	if c.buildVersion != "" {
-		rpcOpts = append(rpcOpts, rpc.WithClientBuildVersion(c.buildVersion))
-	}
-	c.rpcClient = rpc.NewClient(rpcOpts...)
-	return c
 }
 
 // AppendChanges sends a sealed change batch to the server.
 func (c *Client) AppendChanges(ctx context.Context, req backendrpc.AppendChangesRequest) (backendrpc.AppendChangesResponse, error) {
-	ctx = c.prepareContext(ctx)
+	ctx = c.base.PrepareContext(ctx)
 	resp, err := AppendChanges.Call(ctx, req)
 	if err != nil {
-		return backendrpc.AppendChangesResponse{}, classifyError(ctx, err)
+		return backendrpc.AppendChangesResponse{}, c.base.Classify(ctx, err)
 	}
 	return resp, nil
 }
 
 // ListChanges fetches a page of sealed changes after req.Since.
 func (c *Client) ListChanges(ctx context.Context, req backendrpc.ListChangesRequest) (backendrpc.ListChangesResponse, error) {
-	ctx = c.prepareContext(ctx)
+	ctx = c.base.PrepareContext(ctx)
 	resp, err := ListChanges.Call(ctx, req)
 	if err != nil {
-		return backendrpc.ListChangesResponse{}, classifyError(ctx, err)
+		return backendrpc.ListChangesResponse{}, c.base.Classify(ctx, err)
 	}
 	return resp, nil
 }
 
 // PutSnapshot uploads a sealed workspace snapshot covering req.CoversSeq.
 func (c *Client) PutSnapshot(ctx context.Context, req backendrpc.PutSnapshotRequest) (backendrpc.PutSnapshotResponse, error) {
-	ctx = c.prepareContext(ctx)
+	ctx = c.base.PrepareContext(ctx)
 	resp, err := PutSnapshot.Call(ctx, req)
 	if err != nil {
-		return backendrpc.PutSnapshotResponse{}, classifyError(ctx, err)
+		return backendrpc.PutSnapshotResponse{}, c.base.Classify(ctx, err)
 	}
 	return resp, nil
 }
 
 // GetSnapshot retrieves the newest sealed workspace snapshot if one exists.
 func (c *Client) GetSnapshot(ctx context.Context, req backendrpc.GetSnapshotRequest) (backendrpc.GetSnapshotResponse, error) {
-	ctx = c.prepareContext(ctx)
+	ctx = c.base.PrepareContext(ctx)
 	resp, err := GetSnapshot.Call(ctx, req)
 	if err != nil {
-		return backendrpc.GetSnapshotResponse{}, classifyError(ctx, err)
+		return backendrpc.GetSnapshotResponse{}, c.base.Classify(ctx, err)
 	}
 	return resp, nil
 }
@@ -118,42 +105,15 @@ func (c *Client) GetSnapshot(ctx context.Context, req backendrpc.GetSnapshotRequ
 // token. Watch opens one connection only (rpc.SingleAttempt), because the
 // browser transport does not reconnect either.
 func (c *Client) Watch(ctx context.Context, req backendrpc.WatchRequest, heard func(backendrpc.WatchEvent)) error {
-	ctx = c.prepareContext(ctx)
-	done := make(chan rpc.StreamResult, 1)
-	Watch.SubscribeWith(
-		ctx,
-		req,
-		func(ev backendrpc.WatchEvent) {
-			if heard != nil {
-				heard(ev)
-			}
-		},
-		nil,
-		rpc.SingleAttempt(),
-		rpc.OnDone(func(res rpc.StreamResult) {
-			done <- res
-		}),
-	)
-	res := <-done
-	switch res.Outcome {
-	case rpc.StreamCompleted:
-		return nil
-	case rpc.StreamTruncated:
-		if res.Err == nil {
-			return ErrStreamLost
-		}
-		return fmt.Errorf("%w: %w", ErrStreamLost, res.Err)
-	default:
-		return classifyError(ctx, res.Err)
-	}
+	return wireclient.SubscribeOneAttempt(ctx, c.base, Watch, req, heard)
 }
 
 // GetKeyring fetches the workspace's v2 keyring blob if present.
 func (c *Client) GetKeyring(ctx context.Context, req backendrpc.GetKeyringRequest) (backendrpc.GetKeyringResponse, error) {
-	ctx = c.prepareContext(ctx)
+	ctx = c.base.PrepareContext(ctx)
 	resp, err := GetKeyring.Call(ctx, req)
 	if err != nil {
-		return backendrpc.GetKeyringResponse{}, classifyError(ctx, err)
+		return backendrpc.GetKeyringResponse{}, c.base.Classify(ctx, err)
 	}
 	return resp, nil
 }
@@ -161,40 +121,40 @@ func (c *Client) GetKeyring(ctx context.Context, req backendrpc.GetKeyringReques
 // PutKeyring conditionally replaces the workspace's v2 keyring blob using its
 // expected version (compare-and-swap).
 func (c *Client) PutKeyring(ctx context.Context, req backendrpc.PutKeyringRequest) (backendrpc.PutKeyringResponse, error) {
-	ctx = c.prepareContext(ctx)
+	ctx = c.base.PrepareContext(ctx)
 	resp, err := PutKeyring.Call(ctx, req)
 	if err != nil {
-		return backendrpc.PutKeyringResponse{}, classifyError(ctx, err)
+		return backendrpc.PutKeyringResponse{}, c.base.Classify(ctx, err)
 	}
 	return resp, nil
 }
 
 // DeleteWorkspace tombstones a workspace log so subsequent appends are refused.
 func (c *Client) DeleteWorkspace(ctx context.Context, req backendrpc.BlobSyncDeleteWorkspaceRequest) (backendrpc.BlobSyncDeleteWorkspaceResponse, error) {
-	ctx = c.prepareContext(ctx)
+	ctx = c.base.PrepareContext(ctx)
 	resp, err := DeleteWorkspace.Call(ctx, req)
 	if err != nil {
-		return backendrpc.BlobSyncDeleteWorkspaceResponse{}, classifyError(ctx, err)
+		return backendrpc.BlobSyncDeleteWorkspaceResponse{}, c.base.Classify(ctx, err)
 	}
 	return resp, nil
 }
 
 // CreatePairing stores a sealed pairing envelope with a bounded lifetime.
 func (c *Client) CreatePairing(ctx context.Context, req backendrpc.CreatePairingRequest) (backendrpc.CreatePairingResponse, error) {
-	ctx = c.prepareContext(ctx)
+	ctx = c.base.PrepareContext(ctx)
 	resp, err := CreatePairing.Call(ctx, req)
 	if err != nil {
-		return backendrpc.CreatePairingResponse{}, classifyError(ctx, err)
+		return backendrpc.CreatePairingResponse{}, c.base.Classify(ctx, err)
 	}
 	return resp, nil
 }
 
 // ClaimPairing consumes a pairing envelope belonging to the authenticated account.
 func (c *Client) ClaimPairing(ctx context.Context, req backendrpc.ClaimPairingRequest) (backendrpc.ClaimPairingResponse, error) {
-	ctx = c.prepareContext(ctx)
+	ctx = c.base.PrepareContext(ctx)
 	resp, err := ClaimPairing.Call(ctx, req)
 	if err != nil {
-		return backendrpc.ClaimPairingResponse{}, classifyError(ctx, err)
+		return backendrpc.ClaimPairingResponse{}, c.base.Classify(ctx, err)
 	}
 	return resp, nil
 }

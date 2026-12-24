@@ -7,6 +7,7 @@ package server
 import (
 	"context"
 	"net/http"
+	"slices"
 	"sync"
 
 	"github.com/monstercameron/CashFlux/internal/backendrpc"
@@ -68,11 +69,18 @@ func watchAccessCheck(cfg Config, store *Store) func(context.Context, AuthUser) 
 	}
 }
 
-// handleWatchPreflightOrForeignOrigin runs before Wire's earlyRPC stream
-// admission because earlyRPC runs Protect on every HTTP method matching a
-// registered stream path (including CORS OPTIONS preflight without a token).
+// handleWatchPreflightOrForeignOrigin wraps handleStreamPreflightOrForeignOrigin
+// for the blind-sync Watch stream path.
 func handleWatchPreflightOrForeignOrigin(w http.ResponseWriter, r *http.Request, cfg Config) bool {
-	if r.URL.Path != "/_fw/rpc/"+syncrpc.ProcWatch {
+	return handleStreamPreflightOrForeignOrigin(w, r, cfg, "/_fw/rpc/"+syncrpc.ProcWatch)
+}
+
+// handleStreamPreflightOrForeignOrigin runs before Wire's earlyRPC stream/upload
+// admission because earlyRPC runs Protect on every HTTP method matching a
+// registered stream or upload path (including CORS OPTIONS preflight without a
+// token).
+func handleStreamPreflightOrForeignOrigin(w http.ResponseWriter, r *http.Request, cfg Config, paths ...string) bool {
+	if !slices.Contains(paths, r.URL.Path) {
 		return false
 	}
 	if !writeCORS(w, r, cfg) {

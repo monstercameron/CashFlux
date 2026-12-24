@@ -92,6 +92,14 @@ func NewMux(cfg Config, stores ...*Store) http.Handler {
 // reports when the server is about to stop. A watchPing of zero leaves the time
 // between two pings to Werks.
 func newMux(cfg Config, store *Store, blobSync *BlobSyncService, wireServer *wire.Server, watchPing time.Duration) http.Handler {
+	svc := newServerServices(store, cfg)
+	if blobSync != nil {
+		svc.blobSync = blobSync
+	}
+	return newMuxWithServices(cfg, store, svc, wireServer, nil, nil, watchPing, timing{})
+}
+
+func newMuxWithServices(cfg Config, store *Store, svc serverServices, wireServer *wire.Server, authWire *wire.Server, news *stopSignal, watchPing time.Duration, times timing) http.Handler {
 	// Fill in a server-generated session-signing key when the operator configured
 	// none, so signing can never fall back to a credential the clients hold.
 	// A failure here is not fatal: the deployment keeps serving, and
@@ -335,9 +343,9 @@ func newMux(cfg Config, store *Store, blobSync *BlobSyncService, wireServer *wir
 	mux.Handle("POST /v1/auth/refresh/logout", authLimiter(handleOAuthLogout(cfg, store)))
 	mux.HandleFunc("OPTIONS /v1/auth/logout-all", handleCORSPreflight(cfg))
 	mux.Handle("POST /v1/auth/logout-all", authLimiter(handleOAuthLogoutAll(cfg, store)))
-	mux.Handle("/grpc", newGRPCBridgeHandler(cfg, store, blobSync))
+	mux.Handle("/grpc", newGRPCBridgeHandlerWithServices(cfg, store, svc))
 	if wireServer != nil {
-		mux.Handle("/_fw/rpc/", syncRPCHandler(cfg, wireServer, watchPing))
+		mux.Handle("/_fw/rpc/", combinedRPCHandler(cfg, wireServer, authWire, svc.rawAuth, news, watchPing, times))
 	}
 	mux.HandleFunc("OPTIONS /v1/blobs/{hash}", func(w http.ResponseWriter, r *http.Request) {
 		if !writeCORS(w, r, cfg) {
@@ -641,10 +649,20 @@ func clientAddressMiddleware(cfg Config, next http.Handler) http.Handler {
 // clientIP returns the address the audit log gives for a request: what clientAddressMiddleware found,
 // or else the other end of the connection.
 func clientIP(r *http.Request) string {
-	if ip, ok := r.Context().Value(clientAddressContextKey{}).(string); ok && ip != "" {
+	if ip := clientAddressFromContext(r.Context()); ip != "" {
 		return ip
 	}
 	return remoteHost(r.RemoteAddr)
+}
+
+func clientAddressFromContext(ctx context.Context) string {
+	if ctx == nil {
+		return ""
+	}
+	if ip, ok := ctx.Value(clientAddressContextKey{}).(string); ok {
+		return ip
+	}
+	return ""
 }
 
 // remoteHost extracts the host portion of a RemoteAddr ("ip:port" → "ip"), falling

@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/authrpc"
 	"github.com/monstercameron/CashFlux/internal/backendrpc"
 	"github.com/monstercameron/CashFlux/internal/cryptobox"
 	"github.com/monstercameron/CashFlux/internal/syncrpc"
@@ -36,28 +37,67 @@ const (
 	defaultCheckpointTimeout = 5 * time.Second
 
 	// syncRPCAllowHeaders matches the exact headers sent by the Werks browser
-	// client (rpc/transport_wasm.go, rpc/version_mismatch.go) plus Bearer auth.
-	syncRPCAllowHeaders  = "Authorization, Content-Type, X-FW-Build, X-FW-Correlation-ID"
+	// client (rpc/transport_wasm.go, rpc/version_mismatch.go) plus Bearer auth
+	// and refresh-token device binding.
+	syncRPCAllowHeaders  = "Authorization, Content-Type, X-FW-Build, X-FW-Correlation-ID, " + authrpc.DeviceIDHeader
 	syncRPCAllowMethods  = "POST, OPTIONS"
 	syncRPCExposeHeaders = "X-FW-Build, X-FW-Reload-Max, X-FW-Revalidate, Retry-After"
 )
 
 // Frame is the Wire server of the process, and what tells its streams of news
 // that the process is about to stop. Wire has no hook for that: it would wait
-// for them as it does for any request.
+// for them as it does for any request. auth holds the authrpc Wire server
+// separately because Wire v0.5.0's WithRegistry accepts only one registry.
 type Frame struct {
 	*wire.Server
+	auth *wire.Server
 	news *stopSignal
+}
+
+// Draining reports whether either Wire server has begun draining.
+func (f *Frame) Draining() bool {
+	if f == nil {
+		return false
+	}
+	return f.Server.Draining() || (f.auth != nil && f.auth.Draining())
+}
+
+// BeginDrain withdraws readiness and closes admission on both Wire servers.
+func (f *Frame) BeginDrain(ctx context.Context) error {
+	if f == nil {
+		return nil
+	}
+	err1 := f.Server.BeginDrain(ctx)
+	var err2 error
+	if f.auth != nil {
+		err2 = f.auth.BeginDrain(ctx)
+	}
+	return errors.Join(err1, err2)
+}
+
+// Shutdown drains and stops both Wire servers.
+func (f *Frame) Shutdown(ctx context.Context) error {
+	if f == nil {
+		return nil
+	}
+	err1 := f.Server.Shutdown(ctx)
+	var err2 error
+	if f.auth != nil {
+		err2 = f.auth.Shutdown(ctx)
+	}
+	return errors.Join(err1, err2)
 }
 
 // timing is what tests make shorter. Zero values are what a real server uses.
 type timing struct {
-	drainDelay time.Duration // between "not ready" and "takes in nothing new"
-	ping       time.Duration // on a quiet stream of news
-	recheck    time.Duration // whether a watcher may still watch
+	drainDelay          time.Duration // between "not ready" and "takes in nothing new"
+	ping                time.Duration // on a quiet stream of news
+	recheck             time.Duration // whether a watcher may still watch
+	watchPairingPoll    time.Duration // WatchPairingStatus poll interval
+	watchPairingMaxLife time.Duration // WatchPairingStatus max stream lifetime
 }
 
-// NewServer constructs the single Wire server for the process and wraps the
+// NewServer constructs the Wire server pair for the process and wraps the
 // backend HTTP mux with it while preserving NewMux's signature and middleware
 // order. Live/health probes stay 204 during drain; /readyz reports 503.
 func NewServer(cfg Config, store *Store) (*Frame, http.Handler, error) {
@@ -74,47 +114,64 @@ func newServer(cfg Config, store *Store, times timing) (*Frame, http.Handler, er
 	if logger == nil {
 		logger = slog.Default()
 	}
-	blobSvc := NewBlobSyncService(store, cfg)
-	blobSvc.watchRecheckInterval = times.recheck
+	svc := newServerServices(store, cfg)
+	svc.blobSync.watchRecheckInterval = times.recheck
 	news := newStopSignal()
-	opts := []wire.Option{
-		wire.WithLogger(logger),
-		// The mux's requestLogMiddlewareSampled already logs every HTTP request once.
-		// Keeping WithLogger without completion records ensures panics are still
-		// recorded with type and stack only (never the panic value).
-		wire.WithAccessLog(wire.AccessLog{Skip: func(*http.Request, int) bool { return true }}),
-		wire.WithRPCMetrics(rpc.NewMetricsRegistry()),
-		wire.WithAuthenticator(wireAuthAudience, tokenAuthenticator{cfg: cfg, store: store}),
-		wire.WithErrorMapper(grpcErrorMapper{}),
-		wire.WithRegistry(syncrpc.Registry),
+	baseOpts := func(reg *rpc.Registry) []wire.Option {
+		opts := []wire.Option{
+			wire.WithLogger(logger),
+			// The mux's requestLogMiddlewareSampled already logs every HTTP request once.
+			// Keeping WithLogger without completion records ensures panics are still
+			// recorded with type and stack only (never the panic value).
+			wire.WithAccessLog(wire.AccessLog{Skip: func(*http.Request, int) bool { return true }}),
+			wire.WithRPCMetrics(rpc.NewMetricsRegistry()),
+			wire.WithAuthenticator(wireAuthAudience, tokenAuthenticator{cfg: cfg, store: store}),
+			wire.WithErrorMapper(grpcErrorMapper{}),
+			wire.WithRegistry(reg),
+		}
+		if times.drainDelay > 0 {
+			opts = append(opts, wire.WithDrainDelay(times.drainDelay))
+		}
+		return opts
 	}
-	if times.drainDelay > 0 {
-		opts = append(opts, wire.WithDrainDelay(times.drainDelay))
-	}
-	opts = append(opts, syncRPCProcedureOptions(cfg, store, blobSvc)...)
-	opts = append(opts, syncRPCStreamOptions(cfg, store, blobSvc, news)...)
-	opts = append(opts, syncRPCKeyAndPairingOptions(cfg, store, blobSvc)...)
+	opts := baseOpts(syncrpc.Registry)
+	opts = append(opts, syncRPCProcedureOptions(cfg, store, svc.blobSync)...)
+	opts = append(opts, syncRPCStreamOptions(cfg, store, svc.blobSync, news)...)
+	opts = append(opts, syncRPCKeyAndPairingOptions(cfg, store, svc.blobSync)...)
 	wireServer, err := wire.New(opts...)
 	if err != nil {
 		return nil, nil, err
 	}
-	mux := newMux(cfg, store, blobSvc, wireServer, times.ping)
+	authOpts := baseOpts(authrpc.Registry)
+	authOpts = append(authOpts, authRPCProcedureOptions(cfg, store, svc)...)
+	authWire, err := wire.New(authOpts...)
+	if err != nil {
+		return nil, nil, err
+	}
+	mux := newMuxWithServices(cfg, store, svc, wireServer, authWire, news, times.ping, times)
 	wrapped := wireServer.Wrap(mux)
+	streamPaths := []string{
+		"/_fw/rpc/" + syncrpc.ProcWatch,
+		"/_fw/rpc/" + authrpc.ProcUploadBlob,
+		"/_fw/rpc/" + authrpc.ProcDownloadBlob,
+		"/_fw/rpc/" + authrpc.ProcWatchPairingStatus,
+	}
+	frame := &Frame{Server: wireServer, auth: authWire, news: news}
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// A /grpc socket stays open for as long as an old client runs, so it is
 		// not a request to wait for: tracked, it would hold up every stop until
 		// the deadline. It ends with the process, as it always has.
-		socket := r.URL.Path == "/grpc" && !wireServer.Draining()
-		if socket || wireServer.Draining() && isLivenessProbe(r) {
+		socket := r.URL.Path == "/grpc" && !frame.Draining()
+		if socket || frame.Draining() && isLivenessProbe(r) {
 			mux.ServeHTTP(w, r)
 			return
 		}
-		if !wireServer.Draining() && handleWatchPreflightOrForeignOrigin(w, r, cfg) {
+		if !frame.Draining() && handleStreamPreflightOrForeignOrigin(w, r, cfg, streamPaths...) {
 			return
 		}
 		wrapped.ServeHTTP(w, r)
 	})
-	return &Frame{Server: wireServer, news: news}, handler, nil
+	return frame, handler, nil
 }
 
 func isLivenessProbe(r *http.Request) bool {
@@ -419,6 +476,8 @@ func statusErrorForGRPC(ctx context.Context, err error) *rpc.StatusError {
 		return &rpc.StatusError{Status: http.StatusNotFound, Code: "not_found", Message: "resource not found"}
 	case codes.Unavailable:
 		return &rpc.StatusError{Status: http.StatusServiceUnavailable, Code: "unavailable", Message: "service temporarily unavailable"}
+	case codes.Unimplemented:
+		return &rpc.StatusError{Status: http.StatusNotImplemented, Code: "unimplemented", Message: "not implemented"}
 	default:
 		return &rpc.StatusError{Status: http.StatusInternalServerError, Code: "internal", Message: "internal server error"}
 	}
@@ -436,6 +495,9 @@ func mapResourceExhausted(ctx context.Context, st *status.Status) *rpc.StatusErr
 				return &rpc.StatusError{Status: http.StatusTooManyRequests, Code: "resource_exhausted", Message: "rate limit exceeded"}
 			}
 		}
+	}
+	if strings.Contains(msg, "quota") {
+		return &rpc.StatusError{Status: http.StatusInsufficientStorage, Code: "resource_exhausted", Message: "storage quota exceeded"}
 	}
 	if strings.Contains(msg, "size") || strings.Contains(msg, "exceeds") || strings.Contains(msg, "too large") {
 		return &rpc.StatusError{Status: http.StatusRequestEntityTooLarge, Code: "resource_exhausted", Message: "payload exceeds size limit"}

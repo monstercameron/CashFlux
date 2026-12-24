@@ -7,6 +7,7 @@ package syncrpc
 
 import (
 	"github.com/monstercameron/CashFlux/internal/backendrpc"
+	"github.com/monstercameron/CashFlux/internal/wireclient"
 	"github.com/monstercameron/GoWebFrameWerks/rpc"
 )
 
@@ -28,7 +29,7 @@ const (
 
 // CodeUnsealedData is the canonical RPC error code returned when a write call
 // carries an empty blob or bytes that are not a cryptobox envelope.
-const CodeUnsealedData = "unsealed_data"
+const CodeUnsealedData = wireclient.CodeUnsealedData
 
 // Sealed payload ceilings matching the server defaults in internal/server/config.go.
 // JSON encodes []byte fields with standard base64, expanding raw sealed bytes
@@ -75,10 +76,7 @@ const (
 // Base64EncodedBytes returns the exact length of standard base64 encoding for
 // n raw bytes: ceil(n/3) * 4. Non-positive values return 0.
 func Base64EncodedBytes(n int64) int64 {
-	if n <= 0 {
-		return 0
-	}
-	return ((n + 2) / 3) * 4
+	return wireclient.Base64EncodedBytes(n)
 }
 
 // MaxAppendBodyBytes is the HTTP body limit for AppendChanges. Conditional
