@@ -27,10 +27,9 @@ func (s *service) Check(ctx context.Context) (State, error) {
 	return s.Now(), err
 }
 
-// renew gets a new short credential for who in the place of used, unless there is another one already.
-// Within one tab, concurrent renewals for the same (who, used) wait for the first one's result so a
-// rotating refresh token is never sent twice at once.
-func (s *service) renew(ctx context.Context, who Who, used Secret) (err error) {
+// beginRenew joins an in-flight renewal for the same (who, used) or registers
+// a new one. A nil call with nil error means another caller already renewed it.
+func (s *service) beginRenew(ctx context.Context, who Who, used Secret) (*renewal, error) {
 	s.mu.Lock()
 	for s.inflight != nil {
 		call := s.inflight
@@ -39,31 +38,44 @@ func (s *service) renew(ctx context.Context, who Who, used Secret) (err error) {
 		select {
 		case <-call.done:
 		case <-ctx.Done():
-			return ctx.Err()
+			return nil, ctx.Err()
 		}
 		if same && ((!errors.Is(call.err, context.Canceled) && !errors.Is(call.err, context.DeadlineExceeded)) || ctx.Err() != nil) {
-			return call.err
+			return nil, call.err
 		}
 		s.mu.Lock()
 	}
 	if s.who() != who {
 		s.mu.Unlock()
-		return ErrChanged
+		return nil, ErrChanged
 	}
 	if s.short != used {
 		s.mu.Unlock()
-		return nil
+		return nil, nil
 	}
 	call := &renewal{who: who, used: used, done: make(chan struct{})}
 	s.inflight = call
 	s.mu.Unlock()
-	defer func() {
-		s.mu.Lock()
-		call.err = err
-		s.inflight = nil
-		close(call.done)
-		s.mu.Unlock()
-	}()
+	return call, nil
+}
+
+func (s *service) finishRenew(call *renewal, err error) {
+	s.mu.Lock()
+	call.err = err
+	s.inflight = nil
+	close(call.done)
+	s.mu.Unlock()
+}
+
+// renew gets a new short credential for who in the place of used, unless there is another one already.
+// Within one tab, concurrent renewals for the same (who, used) wait for the first one's result so a
+// rotating refresh token is never sent twice at once.
+func (s *service) renew(ctx context.Context, who Who, used Secret) (err error) {
+	call, err := s.beginRenew(ctx, who, used)
+	if err != nil || call == nil {
+		return err
+	}
+	defer func() { s.finishRenew(call, err) }()
 
 	if s.ports.Turn != nil {
 		release, takeErr := s.ports.Turn.Take(ctx)
