@@ -629,8 +629,8 @@ func rhyFindingsSection(rv rhythmView, acts rhyActions) ui.Node {
 	for _, w := range cancelwatch.StillCharging(watched) {
 		acting[strings.ToLower(strings.TrimSpace(w.Name))] = true
 		rows = append(rows, ui.CreateElement(rhyFindingRow, rhyFindingRowProps{
-			Kind: findingCharged, Name: w.Name,
-			Text: stillChargingText(w, rv.Base),
+			Kind: findingCharged, Name: w.Name, Base: rv.Base,
+			Text: stillChargingText(w, rv.Rates),
 		}))
 	}
 	for _, lc := range rv.LateCharges {
@@ -640,7 +640,7 @@ func rhyFindingsSection(rv rhythmView, acts rhyActions) ui.Node {
 			continue
 		}
 		rows = append(rows, ui.CreateElement(rhyFindingRow, rhyFindingRowProps{
-			Kind: findingCharged, Name: c.SubName,
+			Kind: findingCharged, Name: c.SubName, Base: rv.Base,
 			Text: uistate.T("rhythm.findCharged", c.SubName, fmtMoney(money.New(c.Amount, rv.Base))),
 			Late: c,
 		}))
@@ -780,11 +780,19 @@ func rhythmSurfaceFocused(f rhythmFocus) ui.Node {
 // seam that makes a reader trust the finding less than it deserves — and this
 // finding is asking them to go argue with a company, so it has to read like
 // somebody wrote it.
-func stillChargingText(w cancelwatch.Status, base string) string {
-	amount := fmtMoney(money.New(w.TotalSinceMinor, base))
-	when := uistate.LoadPrefs().FormatDate(w.LastChargeOn)
-	if w.ChargesSince == 1 {
-		return uistate.T("rhythm.findStillChargingOne", w.Name, amount, when)
+func stillChargingText(w cancelwatch.Status, rates currency.Rates) string {
+	total, missing, err := w.TotalInBase(rates)
+	amount := uistate.T("common.notReady")
+	if err == nil && !(len(missing) > 0 && total.IsZero()) {
+		amount = fmtMoney(total)
 	}
-	return uistate.T("rhythm.findStillCharging", w.Name, w.ChargesSince, amount, when)
+	when := uistate.LoadPrefs().FormatDate(w.LastChargeOn)
+	text := uistate.T("rhythm.findStillCharging", w.Name, w.ChargesSince, amount, when)
+	if w.ChargesSince == 1 {
+		text = uistate.T("rhythm.findStillChargingOne", w.Name, amount, when)
+	}
+	if len(missing) > 0 {
+		text += " · " + uistate.T("rhythm.noRate", strings.Join(missing, ", "))
+	}
+	return text
 }

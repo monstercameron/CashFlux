@@ -29,15 +29,9 @@ func priceCreepNotices() ui.Node {
 	if app == nil {
 		return Fragment()
 	}
-	creeps := smartengine.DetectCreep(buildSmartInput(app, uistate.LoadPrefs().WeekStartWeekday()))
+	creeps := smartengine.CreepInOwnCurrency(buildSmartInput(app, uistate.LoadPrefs().WeekStartWeekday()))
 	if len(creeps) == 0 {
 		return Fragment()
-	}
-	// The detection is currency-blind (minor units); read each bill's currency
-	// off its recurring for display and the accept flow.
-	curOf := map[string]string{}
-	for _, r := range app.Recurring() {
-		curOf[r.ID] = r.Amount.Currency
 	}
 
 	// The open card replaces the notice list while a review is in progress.
@@ -47,7 +41,7 @@ func priceCreepNotices() ui.Node {
 				return ui.CreateElement(PriceAcceptCard, PriceAcceptProps{
 					RecurringID: c.RecurringID, Label: c.Label,
 					OldMinor: c.ExpectedMinor, NewMinor: c.NewMinor,
-					Currency: curOf[c.RecurringID],
+					Currency: c.Currency,
 					OnDone:   func() { openID.Set("") },
 				})
 			}
@@ -73,7 +67,7 @@ func priceCreepNotices() ui.Node {
 	for _, c := range creeps {
 		c := c
 		rows = append(rows, ui.CreateElement(priceCreepNoticeRow, priceCreepNoticeRowProps{
-			Creep: c, Currency: curOf[c.RecurringID],
+			Creep: c, Currency: c.Currency,
 			OnOpen: func(id string) { openID.Set(id) },
 		}))
 	}

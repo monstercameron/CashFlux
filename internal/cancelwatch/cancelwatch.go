@@ -14,10 +14,13 @@
 package cancelwatch
 
 import (
+	"errors"
+	"slices"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/textutil"
@@ -103,6 +106,39 @@ type Status struct {
 
 // Acting reports whether this needs the household to do something.
 func (s Status) Acting() bool { return s.Verdict == VerdictStillCharging }
+
+// TotalInBase converts each charge in Charges to rates.Base and sums them with
+// checked addition. Charges whose currency lacks an exchange rate are left out
+// and returned in missing (sorted, unique).
+func (s Status) TotalInBase(rates currency.Rates) (money.Money, []string, error) {
+	base := rates.Base
+	if base == "" {
+		base = "USD"
+		rates.Base = base
+	}
+	sum := money.Zero(base)
+	var missing []string
+	for _, ch := range s.Charges {
+		code := ch.Currency
+		if code == "" {
+			code = base
+		}
+		conv, err := rates.Convert(money.New(ch.Amount, code), base)
+		if err != nil {
+			if errors.Is(err, currency.ErrUnknownRate) {
+				missing = append(missing, strings.ToUpper(strings.TrimSpace(code)))
+				continue
+			}
+			return money.Money{}, nil, err
+		}
+		sum, err = sum.Add(conv)
+		if err != nil {
+			return money.Money{}, nil, err
+		}
+	}
+	slices.Sort(missing)
+	return sum, slices.Compact(missing), nil
+}
 
 // Check assesses every cancellation against the ledger.
 //

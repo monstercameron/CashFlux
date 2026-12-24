@@ -8,7 +8,9 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/bills"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 func gymRecurring() domain.Recurring {
@@ -183,5 +185,29 @@ func TestOldPricePayeesIgnoresFutureAndOtherItemLinks(t *testing.T) {
 		if got := DetectCreep(in); len(got) != 0 {
 			t.Errorf("%s: got creep %+v, want none", name, got)
 		}
+	}
+}
+
+func TestCreepInOwnCurrencyKeepsBillsOwnCurrency(t *testing.T) {
+	now := time.Date(2026, 7, 15, 0, 0, 0, 0, time.UTC)
+	in := Input{
+		Now:  now,
+		Base: "USD",
+		Rates: currency.Rates{
+			Base:  "USD",
+			Rates: currency.Quotes(map[string]float64{"EUR": 1.25}),
+		},
+		Recurring: []domain.Recurring{{
+			ID: "sub-eur", Label: "Stream", Amount: money.New(-2000, "EUR"),
+			Cadence: domain.CadenceMonthly, NextDue: time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC),
+		}},
+		Transactions: []domain.Transaction{
+			{ID: "c1", AccountID: "eur", Date: time.Date(2026, 5, 5, 0, 0, 0, 0, time.UTC), Amount: money.New(-2600, "EUR"), Desc: "Stream"},
+			{ID: "c2", AccountID: "eur", Date: time.Date(2026, 6, 5, 0, 0, 0, 0, time.UTC), Amount: money.New(-2600, "EUR"), Desc: "Stream"},
+		},
+	}
+	got := CreepInOwnCurrency(in)
+	if len(got) != 1 || got[0].Currency != "EUR" || got[0].ExpectedMinor != 2000 || got[0].NewMinor != 2600 {
+		t.Fatalf("CreepInOwnCurrency = %+v, want EUR 2000->2600", got)
 	}
 }
