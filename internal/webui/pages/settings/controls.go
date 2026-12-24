@@ -9,6 +9,7 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
+	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
@@ -18,6 +19,12 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
+// backKey says in the address where somebody came from, and backToSetup is the only place there is.
+const (
+	backKey     = "back"
+	backToSetup = "setup"
+)
+
 // messageFor is how long a message about this device stays.
 const messageFor = 8 * time.Second
 
@@ -25,7 +32,17 @@ const messageFor = 8 * time.Second
 func (p *page) refresh() { p.app.Commits.Update(func(n uint64) uint64 { return n + 1 }) }
 
 func (p *page) open(id string) func() { return func() { p.rc.SetQuery(design.OpenKey, id) } }
-func (p *page) close()                { p.rc.SetQuery(design.OpenKey, "") }
+
+// close takes the drawer away. Whom Setup sent to the form for the main currency goes back there. The
+// address only names a known page and is never followed, and it makes way for the other one, so that the
+// browser's Back button does not open the form again.
+func (p *page) close() {
+	if p.rc.Query(rx.Untracked(), backKey) == backToSetup && p.rc.Query(rx.Untracked(), design.OpenKey) == baseDrawer {
+		p.rc.Navigate("/setup", router.WithReplace())
+		return
+	}
+	p.rc.SetQuery(design.OpenKey, "")
+}
 
 // say shows a message, with a way back when there is one.
 func (p *page) say(text, back kit.Text, goBack func()) {
