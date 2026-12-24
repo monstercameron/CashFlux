@@ -157,6 +157,7 @@ var left = map[string]string{
 	"workflow.Action.step":                                          account,
 	"workflow.Effect.transferAmount":                                account,
 	"workflow.Effect.step":                                          account,
+	"websync.PutSnapshot.coversSeq":                                 counter,
 }
 
 // same are the second types for a value: the one that a former page or the assistant reads it with.
