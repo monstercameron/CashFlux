@@ -28,6 +28,9 @@ var (
 	aloneStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: grid; place-items: center; min-height: 100dvh; padding: var(--fw-space-lg) var(--fw-space-md); background: var(--fw-bg); color: var(--fw-fg); font-family: var(--fw-font-body); line-height: var(--fw-leading-normal)"))
 	}}
+	aboveStyle = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("margin-block-end: var(--fw-space-lg)"))
+	}}
 	columnStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: flex; flex-direction: column; gap: var(--fw-space-lg); width: min(100%, 40rem)"))
 	}}
@@ -67,15 +70,15 @@ func Frame(o Options, frame router.LayoutFunc) router.LayoutFunc {
 		message := h.Key(func(t *rx.Track) shown { return show(o.Status(t)) }, func(ctx context.Context, now shown) h.Node {
 			switch now.state {
 			case settings.SavingFails:
-				return s.failing(ctx)
+				return above(s.failing(ctx))
 			case settings.SavingStopped:
 				if now.trouble == settings.TroubleGone {
-					return s.gone(ctx)
+					return above(s.gone(ctx))
 				}
 				if now.trouble != "" {
-					return s.over(ctx, now.trouble)
+					return above(s.over(ctx, now.trouble))
 				}
-				return s.stopped(ctx)
+				return above(s.stopped(ctx))
 			}
 			return h.Fragment()
 		})
@@ -95,7 +98,7 @@ func (s *saving) lasting() h.Node {
 	}
 	due := func(t *rx.Track) bool { return s.Lasting.Offer(t) && s.Status(t).State == settings.SavingQuiet }
 	return h.If(due, func(ctx context.Context) h.Node {
-		return design.Notice(ctx, widgets.AlertOpts{
+		return above(design.Notice(ctx, widgets.AlertOpts{
 			Common: kit.Common{ID: "lasting"}, Tone: widgets.ToneInfo, Title: kit.Msg("web.saving.lasting"), Text: kit.Msg("web.saving.lasting.text"),
 			Actions: []widgets.Action{
 				s.action("ask", "web.saving.lasting.ask", kit.Primary, s.askLasting),
@@ -105,9 +108,12 @@ func (s *saving) lasting() h.Node {
 					}
 				}),
 			},
-		})
+		}))
 	})
 }
+
+// above keeps a message away from the page under it.
+func above(message h.Node) h.Node { return h.Div(aboveStyle.Sheet(), message) }
 
 func (s *saving) askLasting(ctx context.Context) {
 	got, err := s.Lasting.Ask(ctx)

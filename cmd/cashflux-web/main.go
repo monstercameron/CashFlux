@@ -322,41 +322,38 @@ func (o lateSyncObserver) Committed(ctx context.Context, r kernel.Receipt) {
 	}
 }
 
+// attachSyncListeners tells the syncer when the connection or the window comes and goes. Its answers read
+// saved data, which the browser cannot hand over while one of its callbacks waits, so they go through
+// websync.InOrder: calling them here directly stood the whole app still for 30 seconds.
 func attachSyncListeners(syncer *websync.Sync) {
 	win := js.Global()
-	if !win.Truthy() {
-		return
+	var row websync.InOrder
+	hear := func(on js.Value, event string, do func()) {
+		on.Call("addEventListener", event, js.FuncOf(func(js.Value, []js.Value) any {
+			do()
+			return nil
+		}))
 	}
-	onOnline := js.FuncOf(func(js.Value, []js.Value) any {
-		syncer.NotifyOnline()
-		return nil
-	})
-	onOffline := js.FuncOf(func(js.Value, []js.Value) any {
-		syncer.NotifyOffline()
-		return nil
-	})
-	win.Call("addEventListener", "online", onOnline)
-	win.Call("addEventListener", "offline", onOffline)
+	hear(win, "online", func() { row.Do(syncer.NotifyOnline) })
+	hear(win, "offline", func() { row.Do(syncer.NotifyOffline) })
 	if nav := win.Get("navigator"); nav.Truthy() {
 		if online := nav.Get("onLine"); online.Type() == js.TypeBoolean && !online.Bool() {
-			syncer.NotifyOffline()
+			row.Do(syncer.NotifyOffline)
 		}
 	}
-	if doc := win.Get("document"); doc.Truthy() {
-		notifyVis := func() {
-			if vis := doc.Get("visibilityState"); vis.Type() == js.TypeString && vis.String() == "visible" {
-				syncer.NotifyVisible()
-			} else {
-				syncer.NotifyHidden()
-			}
-		}
-		onVisible := js.FuncOf(func(js.Value, []js.Value) any {
-			notifyVis()
-			return nil
-		})
-		doc.Call("addEventListener", "visibilitychange", onVisible)
-		notifyVis()
+	doc := win.Get("document")
+	if !doc.Truthy() {
+		return
 	}
+	look := func() {
+		if vis := doc.Get("visibilityState"); vis.Type() == js.TypeString && vis.String() == "visible" {
+			row.Do(syncer.NotifyVisible)
+		} else {
+			row.Do(syncer.NotifyHidden)
+		}
+	}
+	hear(doc, "visibilitychange", look)
+	look()
 }
 
 // listenOneWindow holds a dedicated Web Lock for the sync listener so only one
