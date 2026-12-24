@@ -147,12 +147,16 @@ await step("calm motion", { ...desk, reducedMotion: "reduce" }, async (page) => 
   await page.keyboard.press("m");
   await decided(page, before, click);
 });
-await step("all four decided", desk, async (page) => {
-  for (let left = await count(page); left > 1; left--) {
+// Keeping both of a pair can settle others with the same two names. The next card is always one that waits.
+await step("all decided", desk, async (page) => {
+  for (let left = await count(page), last = false; !last;) {
     await page.keyboard.press("k");
-    await until("the place of the card", () => place(page), `1 of ${left - 1}`);
+    await until("the next card or the end", async () => {
+      last = await page.locator("#pair").count() === 0;
+      return last || (await place(page))?.startsWith("1 of ") && (await count(page)) < left;
+    }, true);
+    if (!last) left = await count(page);
   }
-  await page.keyboard.press("k");
   await page.getByText("Nothing looks entered twice.").first().waitFor({ timeout: 15000 });
 });
 await step("letters of twice the size", phone, async (page) => {
