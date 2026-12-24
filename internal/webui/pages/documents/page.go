@@ -45,7 +45,7 @@ type imports struct {
 	area   documents.API
 	rc     *router.Context
 	do     *design.Command
-	shared ReadShared
+	shared SharedStore
 	// refresh reads again what is on the page.
 	refresh func()
 }

@@ -40,6 +40,10 @@ function buildApp(v, whenClosed = false) {
     type: "text/javascript",
     body: Buffer.from(worker.replace(empty, `const RELEASE = ${JSON.stringify({ build, whenClosed, files: list })};`)),
   });
+  files.set("/device-erase.js", {
+    type: "text/javascript",
+    body: Buffer.from(text("web/device-erase.js")),
+  });
   return { build, files };
 }
 
@@ -189,6 +193,100 @@ await runTest("leaves other POST requests to the server", async (page, site) => 
   const answer = await page.evaluate(async () => (await fetch("/v1/sync", { method: "POST", body: "hi" })).text());
   same(answer, "server", "POST /v1/sync reaches server");
   same(site.asked, ["POST /v1/sync"], "only server POST hit the network");
+});
+
+await runTest("prunes files older than 7 days and records expired refusal", async (page) => {
+  const result = await page.evaluate(async () => {
+    const cache = await caches.open("cashflux-web-share");
+    const eightDaysAgo = Date.now() - 8 * 24 * 60 * 60 * 1000;
+    await cache.put("/file-old1", new Response("old"));
+    await cache.put("/pending.json", new Response(JSON.stringify({
+      files: [{ id: "old1", name: "old.csv", mime: "text/csv", size: 3, addedAt: eightDaysAgo }],
+      refused: [],
+    }), { headers: { "Content-Type": "application/json" } }));
+    const fd = new FormData();
+    fd.append("file", new File(["a,b\n1,2\n"], "fresh.csv", { type: "text/csv" }));
+    await fetch("/documents?share=1", { method: "POST", body: fd, redirect: "manual" });
+    const pending = await (await cache.match("/pending.json")).json();
+    const oldBlob = await cache.match("/file-old1");
+    return { files: pending.files.map((f) => f.name), refused: pending.refused.map((r) => [r.code, r.name]), oldGone: !oldBlob };
+  });
+  same(result.files, ["fresh.csv"], "keeps fresh file");
+  same(result.refused, [["expired", "old.csv"]], "records expired refusal");
+  same(result.oldGone, true, "deletes expired blob");
+});
+
+await runTest("recovers from damaged pending.json once and stores new share", async (page) => {
+  const result = await page.evaluate(async () => {
+    const cache = await caches.open("cashflux-web-share");
+    await cache.put("/file-orphan", new Response("junk"));
+    await cache.put("/pending.json", new Response("{broken json", { headers: { "Content-Type": "application/json" } }));
+    const fd = new FormData();
+    fd.append("file", new File(["a,b\n1,2\n"], "after.csv", { type: "text/csv" }));
+    await fetch("/documents?share=1", { method: "POST", body: fd, redirect: "manual" });
+    const pending = await (await cache.match("/pending.json")).json();
+    const orphanGone = !(await cache.match("/file-orphan"));
+    return { files: pending.files.map((f) => f.name), refused: pending.refused.map((r) => r.code), orphanGone };
+  });
+  same(result.files, ["after.csv"], "new file saved after corrupt cleanup");
+  same(result.refused, ["corrupt"], "corrupt refusal recorded once");
+  same(result.orphanGone, true, "orphan file removed");
+});
+
+await runTest("caps stored refusals at 20", async (page) => {
+  const result = await page.evaluate(async () => {
+    const fd = new FormData();
+    for (let i = 1; i <= 25; i++) {
+      fd.append("file", new File(["x"], `bad${i}.html`, { type: "text/html" }));
+    }
+    await fetch("/documents?share=1", { method: "POST", body: fd, redirect: "manual" });
+    const pending = await (await (await caches.open("cashflux-web-share")).match("/pending.json")).json();
+    return { len: pending.refused.length, last: pending.refused[pending.refused.length - 1].name };
+  });
+  same(result.len, 20, "refusals capped at 20");
+  same(result.last, "bad25.html", "keeps newest refusals");
+});
+
+await runTest("waits for cashflux:share lock so concurrent share is preserved", async (page) => {
+  const result = await page.evaluate(async () => {
+    let releaseLock;
+    let lockHeld;
+    const held = new Promise((r) => { lockHeld = r; });
+    const waiter = navigator.locks.request("cashflux:share", async () => {
+      lockHeld();
+      await new Promise((r) => { releaseLock = r; });
+      const cache = await caches.open("cashflux-web-share");
+      await cache.put("/file-w1", new Response("1,2\n", { headers: { "Content-Type": "text/csv" } }));
+      await cache.put("/pending.json", new Response(JSON.stringify({
+        files: [{ id: "w1", name: "first.csv", mime: "text/csv", size: 4, addedAt: Date.now() }],
+        refused: [],
+      }), { headers: { "Content-Type": "application/json" } }));
+    });
+    await held;
+    const fd = new FormData();
+    fd.append("file", new File(["3,4\n"], "second.csv", { type: "text/csv" }));
+    const shareReq = fetch("/documents?share=1", { method: "POST", body: fd, redirect: "manual" });
+    await new Promise((r) => setTimeout(r, 100));
+    releaseLock();
+    await Promise.all([waiter, shareReq]);
+    const pending = await (await (await caches.open("cashflux-web-share")).match("/pending.json")).json();
+    return pending.files.map((f) => f.name);
+  });
+  same(result, ["first.csv", "second.csv"], "both concurrent shares kept");
+});
+
+await runTest("device-erase.js removes cashflux-web-share", async (page, site) => {
+  await page.addScriptTag({ url: site.url + "/device-erase.js" });
+  const result = await page.evaluate(async () => {
+    const fd = new FormData();
+    fd.append("file", new File(["a,b\n1,2\n"], "erase-me.csv", { type: "text/csv" }));
+    await fetch("/documents?share=1", { method: "POST", body: fd, redirect: "manual" });
+    const hadBefore = await caches.has("cashflux-web-share");
+    await window.CashFluxDeviceErase.erase(window);
+    const hasAfter = await caches.has("cashflux-web-share");
+    return { hadBefore, hasAfter };
+  });
+  same(result, { hadBefore: true, hasAfter: false }, "erase removes share cache");
 });
 
 await browser.close();

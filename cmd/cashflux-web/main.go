@@ -248,7 +248,7 @@ func run() error {
 		browserdisk.Attach(ctx, keeper)
 		browserlock.Attach(ctx, passcode)
 	}
-	web.Update, web.Drawn, web.Shared = newUpdates(keeper), func() { go start.Drawn(context.Background()) }, readShared
+	web.Update, web.Drawn, web.Shared = newUpdates(keeper), func() { go start.Drawn(context.Background()) }, newSharedStore(save)
 	return webui.New(host, commits, web).Mount("#app")
 }
 

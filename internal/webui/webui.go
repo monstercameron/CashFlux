@@ -53,8 +53,8 @@ type Options struct {
 	// Helper runs a background suggestion job that may ask an external service, one window at a time.
 	// When nil, pages do not start it on mount.
 	Helper func(ctx context.Context, do func(context.Context) (kernel.Receipt, error)) (kernel.Receipt, error)
-	// Shared reads files kept on the device by the web share target handler. Nil disables share intake.
-	Shared documents.ReadShared
+	// Shared reads and removes files kept on the device by the web share target handler. Nil disables share intake.
+	Shared documents.SharedStore
 }
 
 // New returns the app on a host. commits must be one of the host's observers.
