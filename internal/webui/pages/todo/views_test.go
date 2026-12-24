@@ -5,7 +5,10 @@
 package todo_test
 
 import (
+	"context"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -118,5 +121,74 @@ func TestViewersGetNoSuggestions(t *testing.T) {
 	s.WaitFor("the list", has(s, "Buy filters"))
 	if strings.Contains(s.Text(), "Suggested") {
 		t.Error("a viewer is offered to-dos to add")
+	}
+}
+
+type gatedSuggestions struct {
+	tasks.API
+	once   sync.Once
+	called chan struct{}
+	gate   chan struct{}
+}
+
+func (g *gatedSuggestions) Suggestions(ctx context.Context) ([]tasks.Suggestion, error) {
+	g.once.Do(func() { close(g.called) })
+	<-g.gate
+	return g.API.Suggestions(ctx)
+}
+
+func TestSuggestionsKeepListElementsFocusAndTypedText(t *testing.T) {
+	app, base := household(t, task("Buy filters"))
+	old := today.AddDate(0, -6, 0)
+	kerneltest.Seed(t, app.Fixture, kernel.Accounts,
+		domain.Account{ID: "loan", Name: "Car loan", Currency: "USD", BalanceAsOf: old, Class: domain.ClassLiability, Type: domain.TypeLoan},
+		domain.Account{ID: "savings", Name: "Rainy day", Currency: "USD", BalanceAsOf: old, Class: domain.ClassAsset, Type: domain.TypeSavings})
+	api := &gatedSuggestions{API: base, called: make(chan struct{}), gate: make(chan struct{})}
+	s := open(t, app, api, "/todo")
+	defer func() {
+		select {
+		case <-api.gate:
+		default:
+			close(api.gate)
+		}
+	}()
+	s.WaitFor("the task list", has(s, "Buy filters"))
+	<-api.called
+	if strings.Contains(s.Text(), "Suggested for you") {
+		t.Fatal("suggestions appeared before gate opened")
+	}
+
+	// Capture DOM handles inside BesideWhen's main column (the task link & checkbox) and the quick-add input.
+	linksBefore := s.QueryAllHandles("a")
+	if len(linksBefore) == 0 {
+		t.Fatal("no task link DOM handles found before suggestions arrived")
+	}
+	inputsBefore := s.QueryAllHandles("input")
+	if len(inputsBefore) == 0 {
+		t.Fatal("no input DOM handles found before suggestions arrived")
+	}
+	addField := s.Find("textbox", "Add a to-do")
+	s.User.Type(addField, "Call the bank")
+	focusBefore := s.FocusedID()
+	if focusBefore == "" {
+		t.Fatal("expected quick-add input to hold focus")
+	}
+
+	close(api.gate)
+	s.WaitFor("suggestions beside the list", has(s, "Suggested for you 2"))
+
+	linksAfter := s.QueryAllHandles("a")
+	if len(linksAfter) < len(linksBefore) || !slices.Equal(linksAfter[:len(linksBefore)], linksBefore) {
+		t.Fatalf("task link DOM handles changed when suggestions arrived: before=%v after=%v", linksBefore, linksAfter)
+	}
+	inputsAfter := s.QueryAllHandles("input")
+	if len(inputsAfter) < len(inputsBefore) || !slices.Equal(inputsAfter[:len(inputsBefore)], inputsBefore) {
+		t.Fatalf("input DOM handles changed when suggestions arrived: before=%v after=%v", inputsBefore, inputsAfter)
+	}
+	if got := s.FocusedID(); got != focusBefore {
+		t.Fatalf("focus moved when suggestions arrived: got %q, want %q", got, focusBefore)
+	}
+	if got := addField.Value(); got != "Call the bank" {
+		t.Fatalf("typed text lost when suggestions arrived: got %q, want %q", got, "Call the bank")
 	}
 }
