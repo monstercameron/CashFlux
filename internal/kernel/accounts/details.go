@@ -142,8 +142,15 @@ func (b *books) details(account domain.Account, days int) (Details, error) {
 	if through, ok := reconcile.Through(account.Reconciliations); ok {
 		out.Matched = through
 	}
+	// Filter transactions once for this account so course and month avoid rescanning the full ledger.
+	var own []domain.Transaction
+	for _, t := range b.transactions {
+		if t.AccountID == account.ID {
+			own = append(own, t)
+		}
+	}
 	if out.Row.Amount != nil {
-		if err := b.course(account, days, &out); err != nil {
+		if err := b.course(account, own, days, &out); err != nil {
 			return Details{}, err
 		}
 	}
@@ -152,25 +159,25 @@ func (b *books) details(account domain.Account, days int) (Details, error) {
 			out.LimitUsed = &percent
 		}
 	}
-	b.month(account, &out)
+	b.month(account, own, &out)
 	out.Aside = b.aside(account)
 	out.Documents, err = documentRows(b.r, account)
 	return out, err
 }
 
 // course fills in how the balance came about and where it goes.
-func (b *books) course(account domain.Account, days int, out *Details) error {
-	history := accountview.PrepareHistory(account, b.transactions)
+func (b *books) course(account domain.Account, own []domain.Transaction, days int, out *Details) error {
+	history := accountview.PrepareHistory(account, own)
 	if days <= 0 {
 		days = 1
-		for _, t := range b.transactions {
-			if t.AccountID == account.ID && !t.Date.After(b.today) {
+		for _, t := range own {
+			if !t.Date.After(b.today) {
 				days = max(days, dateutil.DaysBetween(t.Date, b.today)+1)
 			}
 		}
 	}
 	if !history.Overflowed() {
-		began := ledger.Begins([]domain.Account{account}, b.transactions, b.now)
+		began := ledger.Begins([]domain.Account{account}, own, b.now)
 		days = min(days, dateutil.DaysBetween(began, b.today)+1)
 		for i, minor := range history.Series(b.today, days) {
 			out.Past = append(out.Past, DayBalance{Day: b.today.AddDate(0, 0, i+1-days), Amount: b.listed(account, minor)})
@@ -202,10 +209,10 @@ func (b *books) course(account domain.Account, days int, out *Details) error {
 }
 
 // month fills in what happened since the end of last month.
-func (b *books) month(account domain.Account, out *Details) {
+func (b *books) month(account domain.Account, own []domain.Transaction, out *Details) {
 	out.In, out.Out = money.Zero(account.Currency), money.Zero(account.Currency)
 	first := dateutil.MonthStart(b.today)
-	flow, err := accountflow.PeriodFlowChecked(account, b.transactions, first, b.today.AddDate(0, 0, 1))
+	flow, err := accountflow.PeriodFlowChecked(account, own, first, b.today.AddDate(0, 0, 1))
 	if err == nil {
 		out.In, out.Out = flow.In, flow.Out
 		if account.InflowSign() < 0 {
@@ -215,10 +222,10 @@ func (b *books) month(account domain.Account, out *Details) {
 	if !account.Type.IsValuation() && out.Kind != accountkind.Invested {
 		return
 	}
-	if ledger.Begins([]domain.Account{account}, b.transactions, b.now).After(first) {
+	if ledger.Begins([]domain.Account{account}, own, b.now).After(first) {
 		return // nobody knows what it was worth when the month began
 	}
-	before, err := ledger.BalanceThrough(account, b.transactions, first.AddDate(0, 0, -1))
+	before, err := ledger.BalanceThrough(account, own, first.AddDate(0, 0, -1))
 	if err != nil || out.Row.Amount == nil {
 		return
 	}

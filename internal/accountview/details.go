@@ -74,9 +74,12 @@ func (h *History) Series(asOf time.Time, days int) []int64 {
 	}
 	first := dateutil.DayStart(asOf).AddDate(0, 0, -(days - 1))
 	out := make([]int64, days)
+	i := sort.Search(len(h.points), func(i int) bool { return !h.points[i].date.Before(first.AddDate(0, 0, 1)) })
 	for d := range out {
 		end := first.AddDate(0, 0, d+1)
-		i := sort.Search(len(h.points), func(i int) bool { return !h.points[i].date.Before(end) })
+		for i < len(h.points) && h.points[i].date.Before(end) {
+			i++
+		}
 		out[d] = h.sums[i]
 	}
 	return out
