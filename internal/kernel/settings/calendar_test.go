@@ -37,6 +37,23 @@ func TestCalendar(t *testing.T) {
 	expect(t, "Friday", err, "weekStart: "+settings.ProblemChoice)
 	_, err = api.SetDateStyle(t.Context(), "roman")
 	expect(t, "Roman dates", err, "dateStyle: "+settings.ProblemChoice)
+	before := f.Store.Dump()
+	receipt, err := api.SetDateStyle(t.Context(), "eu")
+	if err != nil || !receipt.Changed() || must(t, api.Calendar).DateStyle != "eu" {
+		t.Fatalf("SetDateStyle eu = %+v, %v, style %q", receipt, err, must(t, api.Calendar).DateStyle)
+	}
+	if again, err := api.SetDateStyle(t.Context(), "eu"); err != nil || again.Changed() {
+		t.Errorf("second SetDateStyle eu = %+v, %v", again, err)
+	}
+	if _, err := f.Undo(t.Context(), receipt); err != nil {
+		t.Fatalf("Undo SetDateStyle: %v", err)
+	}
+	if got := must(t, api.Calendar).DateStyle; got != "long" {
+		t.Errorf("after Undo, DateStyle = %q, want long", got)
+	}
+	if !reflect.DeepEqual(f.Store.Dump(), before) {
+		t.Error("Undo SetDateStyle did not restore the store exactly")
+	}
 }
 
 func TestWeeklyBudgetsMoveWithTheWeek(t *testing.T) {

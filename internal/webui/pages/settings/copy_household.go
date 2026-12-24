@@ -74,14 +74,20 @@ var currencyCopy = i18n.Catalog{
 
 var calendarCopy = i18n.Catalog{
 	Messages: map[string]string{
-		"web.settings.week":          "Weeks start on",
-		"web.settings.week.help":     "Weekly budgets move with it.",
-		"web.settings.week.sunday":   "Sunday",
-		"web.settings.week.monday":   "Monday",
-		"web.settings.week.saturday": "Saturday",
-		"web.settings.payday":        "A day you were paid",
-		"web.settings.payday.none":   "Not set",
-		"web.settings.payday.help":   "Budgets of two weeks count from it.",
+		"web.settings.week":           "Weeks start on",
+		"web.settings.week.help":      "Weekly budgets move with it.",
+		"web.settings.week.sunday":    "Sunday",
+		"web.settings.week.monday":    "Monday",
+		"web.settings.week.saturday":  "Saturday",
+		"web.settings.dateStyle":      "Date style",
+		"web.settings.dateStyle.help": "Used unless a member chooses their own date style in Household.",
+		"web.settings.dateStyle.long": "{example}",
+		"web.settings.dateStyle.iso":  "{example}",
+		"web.settings.dateStyle.us":   "{example}, month first",
+		"web.settings.dateStyle.eu":   "{example}, day first",
+		"web.settings.payday":         "A day you were paid",
+		"web.settings.payday.none":    "Not set",
+		"web.settings.payday.help":    "Budgets of two weeks count from it.",
 
 		"web.settings.field.add":          "Add field",
 		"web.settings.field.edit":         "Edit field",

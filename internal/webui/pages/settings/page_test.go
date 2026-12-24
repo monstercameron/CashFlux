@@ -538,6 +538,21 @@ func TestSettingsSaveAtOnce(t *testing.T) {
 	})
 }
 
+func TestDateStyle(t *testing.T) {
+	s, api := open(t, "/settings?view=calendar")
+	s.WaitFor("the date style control", func() bool { return len(s.QueryAll(`[data-setting="dateStyle"] select`)) == 1 })
+	s.WaitFor("how it relates to a person's own choice", has(s, "Used unless a member chooses their own date style in Household."))
+	style := s.QueryAll(`[data-setting="dateStyle"] select`)[0]
+	if name, _ := style.Attr("aria-label"); name != "Date style" {
+		t.Errorf("the control is called %q", name)
+	}
+	style.Change("eu")
+	s.WaitFor("the new date style", func() bool {
+		now, err := api.Calendar(context.Background())
+		return err == nil && now.DateStyle == "eu"
+	})
+}
+
 func TestAlertSwitch(t *testing.T) {
 	s, api := open(t, "/settings?view=alerts")
 	s.Press("switch", "Unusual charges")

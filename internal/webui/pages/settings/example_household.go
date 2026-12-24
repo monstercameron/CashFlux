@@ -48,6 +48,10 @@ func (e *example) SetPayday(_ context.Context, day time.Time) (kernel.Receipt, e
 	return e.set(func() error { e.cal.Payday = day; return nil })
 }
 
+func (e *example) SetDateStyle(_ context.Context, style settings.DateStyle) (kernel.Receipt, error) {
+	return e.set(func() error { e.cal.DateStyle = style; return nil })
+}
+
 func (e *example) Fields(context.Context) (settings.Fields, error) { return read(e, &e.fields) }
 
 func (e *example) checkField(draft settings.FieldDraft) error {

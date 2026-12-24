@@ -34,6 +34,13 @@ func newExample() *example {
 		}},
 		cal: settings.Calendar{
 			Today: exampleToday, CanEdit: true, WeekStart: settings.WeekSunday, Payday: exampleDay(time.December, 11),
+			DateStyle: "long",
+			DateStyles: []settings.DateExample{
+				{Style: "long", Example: "Dec 21, 2026"},
+				{Style: "us", Example: "12/21/2026"},
+				{Style: "eu", Example: "21/12/2026"},
+				{Style: "iso", Example: "2026-12-21"},
+			},
 		},
 		fields: settings.Fields{CanEdit: true, Records: []string{"transaction", "account", "budget", "goal", "task"}, Groups: []settings.FieldGroup{
 			{For: "transaction", Fields: []settings.Field{

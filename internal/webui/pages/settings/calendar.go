@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
@@ -28,11 +29,27 @@ func (p *page) days(ctx context.Context, now rx.Getter[settings.Calendar]) h.Nod
 		func(ctx context.Context, day string) (kernel.Receipt, error) {
 			return p.area.SetWeekStart(ctx, settings.WeekStart(day))
 		}).helped()
-	all := []control{week, p.payday(now)}
+	all := []control{week, p.dateStyle(now), p.payday(now)}
 	for i := range all {
 		all[i].can = func(t *rx.Track) bool { return now(t).CanEdit }
 	}
 	return controls(ctx, kit.Text{}, all...)
+}
+
+// dateStyle is the household default for formatting dates. A member can still pick their own on Household.
+func (p *page) dateStyle(now rx.Getter[settings.Calendar]) control {
+	return p.pick("dateStyle", func(t *rx.Track) string { return string(now(t).DateStyle) },
+		func(_ context.Context, t *rx.Track) []kit.Option {
+			styles := now(t).DateStyles
+			out := make([]kit.Option, len(styles))
+			for i, each := range styles {
+				out[i] = kit.Option{Value: string(each.Style), Label: kit.Msg("web.settings.dateStyle."+string(each.Style), i18n.Str("example", each.Example))}
+			}
+			return out
+		},
+		func(ctx context.Context, style string) (kernel.Receipt, error) {
+			return p.area.SetDateStyle(ctx, settings.DateStyle(style))
+		}).helped()
 }
 
 // payday is a day somebody was paid on, which budgets of two weeks count from.
