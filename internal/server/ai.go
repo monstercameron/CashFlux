@@ -58,27 +58,30 @@ type aiHTTPDoer interface {
 }
 
 type AIService struct {
-	store           *Store
-	client          aiHTTPDoer
-	enabled         bool
-	baseURL         string
-	masterKey       []byte
-	allowedModels   map[string]struct{}
-	upstreamTimeout time.Duration // how long the AI service may be silent
-	answerTimeout   time.Duration // how long a whole answer may take
-	upstreamRetries int
-	requestMaxBytes int64
-	maxOutputTokens int
-	requestsPerDay  int64
-	tokensPerDay    int64
-	alertRequests   int64
-	alertTokens     int64
-	blockedUsers    map[string]struct{}
-	metrics         *Metrics
-	now             func() time.Time
-	circuitMu       sync.Mutex
-	circuitFailures int
-	circuitOpenTil  time.Time
+	store             *Store
+	client            aiHTTPDoer
+	enabled           bool
+	baseURL           string
+	masterKey         []byte
+	allowedModels     map[string]struct{}
+	upstreamTimeout   time.Duration // how long the AI service may be silent
+	answerTimeout     time.Duration // how long a whole answer may take
+	upstreamRetries   int
+	requestMaxBytes   int64
+	maxOutputTokens   int
+	requestsPerDay    int64
+	tokensPerDay      int64
+	alertRequests     int64
+	alertTokens       int64
+	blockedUsers      map[string]struct{}
+	metrics           *Metrics
+	now               func() time.Time
+	circuitMu         sync.Mutex
+	circuitFailures   int
+	circuitOpenTil    time.Time
+	streamMu          sync.Mutex
+	streamsPerUser    map[string]int
+	maxStreamsPerUser int
 }
 
 type AIServiceConfig struct {
@@ -95,14 +98,15 @@ type AIServiceConfig struct {
 	// MaxOutputTokens bounds one completion's output. It defaults to
 	// defaultAIMaxOutputTokens rather than to "unlimited": a reasoning model with no
 	// ceiling can burn a household's whole daily allowance on a single answer.
-	MaxOutputTokens int
-	RequestsPerDay  int64
-	TokensPerDay    int64
-	AlertRequests   int64
-	AlertTokens     int64
-	BlockedUserIDs  []string
-	Metrics         *Metrics
-	Now             func() time.Time
+	MaxOutputTokens   int
+	RequestsPerDay    int64
+	TokensPerDay      int64
+	AlertRequests     int64
+	AlertTokens       int64
+	BlockedUserIDs    []string
+	MaxStreamsPerUser int
+	Metrics           *Metrics
+	Now               func() time.Time
 }
 
 type AIChatRequest struct {
@@ -182,26 +186,61 @@ func NewAIService(store *Store, cfg AIServiceConfig) *AIService {
 			blockedUsers[userID] = struct{}{}
 		}
 	}
-	return &AIService{
-		store:           store,
-		client:          client,
-		enabled:         !cfg.Disabled,
-		baseURL:         baseURL,
-		masterKey:       cfg.MasterKey,
-		allowedModels:   allowedModels,
-		upstreamTimeout: silence,
-		answerTimeout:   all,
-		upstreamRetries: cfg.UpstreamRetries,
-		requestMaxBytes: cfg.RequestMaxBytes,
-		maxOutputTokens: maxOutputTokens,
-		requestsPerDay:  cfg.RequestsPerDay,
-		tokensPerDay:    cfg.TokensPerDay,
-		alertRequests:   cfg.AlertRequests,
-		alertTokens:     cfg.AlertTokens,
-		blockedUsers:    blockedUsers,
-		metrics:         cfg.Metrics,
-		now:             now,
+	maxStreamsPerUser := cfg.MaxStreamsPerUser
+	if maxStreamsPerUser <= 0 {
+		maxStreamsPerUser = 8
 	}
+	return &AIService{
+		store:             store,
+		client:            client,
+		enabled:           !cfg.Disabled,
+		baseURL:           baseURL,
+		masterKey:         cfg.MasterKey,
+		allowedModels:     allowedModels,
+		upstreamTimeout:   silence,
+		answerTimeout:     all,
+		upstreamRetries:   cfg.UpstreamRetries,
+		requestMaxBytes:   cfg.RequestMaxBytes,
+		maxOutputTokens:   maxOutputTokens,
+		requestsPerDay:    cfg.RequestsPerDay,
+		tokensPerDay:      cfg.TokensPerDay,
+		alertRequests:     cfg.AlertRequests,
+		alertTokens:       cfg.AlertTokens,
+		blockedUsers:      blockedUsers,
+		metrics:           cfg.Metrics,
+		now:               now,
+		streamsPerUser:    make(map[string]int),
+		maxStreamsPerUser: maxStreamsPerUser,
+	}
+}
+
+// acquireStream reserves one concurrent AI stream slot for userID across all
+// transports (/grpc and Wire).
+func (s *AIService) acquireStream(userID string) (func(), error) {
+	if s == nil {
+		return func() {}, nil
+	}
+	s.streamMu.Lock()
+	defer s.streamMu.Unlock()
+	if s.streamsPerUser == nil {
+		s.streamsPerUser = make(map[string]int)
+	}
+	if s.maxStreamsPerUser > 0 && s.streamsPerUser[userID] >= s.maxStreamsPerUser {
+		return nil, RichRateLimitError("too many concurrent ai streams", time.Second)
+	}
+	s.streamsPerUser[userID]++
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			s.streamMu.Lock()
+			defer s.streamMu.Unlock()
+			if s.streamsPerUser[userID] <= 1 {
+				delete(s.streamsPerUser, userID)
+			} else {
+				s.streamsPerUser[userID]--
+			}
+		})
+	}, nil
 }
 
 func (s *AIService) Chat(ctx context.Context, req AIChatRequest) (AICompletion, error) {

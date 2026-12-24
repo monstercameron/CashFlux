@@ -289,19 +289,26 @@ func watchPairingPublicHandler(cfg Config, rawAuth *authServer, stop *stopSignal
 	return binding.HTTPHandler(rpcOpts...)
 }
 
-func combinedRPCHandler(cfg Config, syncWire, authWire *wire.Server, rawAuth *authServer, stop *stopSignal, watchPing time.Duration, times timing) http.Handler {
+type wireMount struct {
+	server *wire.Server
+	reg    *rpc.Registry
+}
+
+func combinedRPCHandler(cfg Config, syncWire *wire.Server, mounts []wireMount, rawAuth *authServer, stop *stopSignal, watchPing time.Duration, times timing) http.Handler {
 	syncInner := wireRPCHandler(cfg, syncWire, watchPing)
-	var authInner http.Handler
 	var watchPairingInner http.Handler
-	if authWire != nil {
-		authInner = authWire.Wrap(wireRPCHandler(cfg, authWire, watchPing))
-	}
 	if rawAuth != nil {
 		watchPairingInner = watchPairingPublicHandler(cfg, rawAuth, stop, watchPing, times)
 	}
-	authProcs := make(map[string]bool)
-	for _, name := range authrpc.Registry.RPCNames() {
-		authProcs[name] = true
+	routes := make(map[string]http.Handler)
+	for _, m := range mounts {
+		if m.server == nil || m.reg == nil {
+			continue
+		}
+		wrapped := m.server.Wrap(wireRPCHandler(cfg, m.server, watchPing))
+		for _, name := range m.reg.RPCNames() {
+			routes[name] = wrapped
+		}
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		pw := &privateNoStoreWriter{ResponseWriter: w}
@@ -335,8 +342,8 @@ func combinedRPCHandler(cfg Config, syncWire, authWire *wire.Server, rawAuth *au
 			watchPairingInner.ServeHTTP(pw, r)
 			return
 		}
-		if authProcs[name] && authInner != nil {
-			authInner.ServeHTTP(pw, r)
+		if h, ok := routes[name]; ok {
+			h.ServeHTTP(pw, r)
 			return
 		}
 		syncInner.ServeHTTP(pw, r)

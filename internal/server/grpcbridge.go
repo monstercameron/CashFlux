@@ -77,24 +77,35 @@ func grpcMaxMessageBytes(cfg Config) int {
 	return limit
 }
 
-// serverServices groups the service instances shared by /grpc and Wire so
-// limits, watch streams, and caches count together across both transports.
+// serverServices groups the service instances shared by /grpc, HTTP, and Wire
+// so limits, watch streams, rate limiters, and caches count together across
+// all transports.
 type serverServices struct {
-	blobSync *BlobSyncService
-	auth     authServiceServer
-	rawAuth  *authServer
-	account  *accountServer
-	blob     *blobServer
+	blobSync    *BlobSyncService
+	auth        authServiceServer
+	rawAuth     *authServer
+	account     *accountServer
+	blob        *blobServer
+	ai          *AIService
+	billing     *billingServer
+	authLimiter *fixedWindowLimiter
 }
 
 func newServerServices(store *Store, cfg Config) serverServices {
 	rawAuth := newAuthService(store, cfg)
+	var authLimiter *fixedWindowLimiter
+	if cfg.AuthRateLimitPerMinute > 0 {
+		authLimiter = newFixedWindowLimiter(cfg.AuthRateLimitPerMinute)
+	}
 	return serverServices{
-		blobSync: NewBlobSyncService(store, cfg),
-		auth:     wrapRegistrationPolicy(rawAuth, cfg),
-		rawAuth:  rawAuth,
-		account:  newAccountService(store, cfg),
-		blob:     newBlobService(store, cfg),
+		blobSync:    NewBlobSyncService(store, cfg),
+		auth:        wrapRegistrationPolicy(rawAuth, cfg),
+		rawAuth:     rawAuth,
+		account:     newAccountService(store, cfg),
+		blob:        newBlobService(store, cfg),
+		ai:          newAIService(store, cfg),
+		billing:     newBillingService(store, cfg),
+		authLimiter: authLimiter,
 	}
 }
 
@@ -142,10 +153,10 @@ func newGRPCBridgeHandlerWithServices(cfg Config, store *Store, svc serverServic
 	)
 	RegisterSyncServiceServer(grpcServer, NewSyncServiceWithLimits(store, cfg.GRPCMaxStreamsPerUser, cfg.Metrics))
 	RegisterBlobSyncServiceServer(grpcServer, svc.blobSync)
-	RegisterAIServiceServer(grpcServer, newAIService(store, cfg))
+	RegisterAIServiceServer(grpcServer, svc.ai)
 	RegisterAuthServiceServer(grpcServer, svc.auth)
 	RegisterAccountServiceServer(grpcServer, svc.account)
-	RegisterBillingServiceServer(grpcServer, newBillingService(store, cfg))
+	RegisterBillingServiceServer(grpcServer, svc.billing)
 	RegisterBlobServiceServer(grpcServer, svc.blob)
 	readLimit := cfg.GRPCReadLimitBytes
 	if readLimit <= 0 {

@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/accountrpc"
 	"github.com/monstercameron/CashFlux/internal/authrpc"
 	"github.com/monstercameron/CashFlux/internal/backendrpc"
 	"github.com/monstercameron/CashFlux/internal/cryptobox"
@@ -37,55 +38,65 @@ const (
 	defaultCheckpointTimeout = 5 * time.Second
 
 	// syncRPCAllowHeaders matches the exact headers sent by the Werks browser
-	// client (rpc/transport_wasm.go, rpc/version_mismatch.go) plus Bearer auth
-	// and refresh-token device binding.
-	syncRPCAllowHeaders  = "Authorization, Content-Type, X-FW-Build, X-FW-Correlation-ID, " + authrpc.DeviceIDHeader
+	// client (rpc/transport_wasm.go, rpc/version_mismatch.go) plus Bearer auth,
+	// refresh-token device binding, and billing idempotency keys.
+	syncRPCAllowHeaders  = "Authorization, Content-Type, X-FW-Build, X-FW-Correlation-ID, " + authrpc.DeviceIDHeader + ", " + accountrpc.IdempotencyKeyHeader
 	syncRPCAllowMethods  = "POST, OPTIONS"
 	syncRPCExposeHeaders = "X-FW-Build, X-FW-Reload-Max, X-FW-Revalidate, Retry-After"
 )
 
 // Frame is the Wire server of the process, and what tells its streams of news
 // that the process is about to stop. Wire has no hook for that: it would wait
-// for them as it does for any request. auth holds the authrpc Wire server
-// separately because Wire v0.5.0's WithRegistry accepts only one registry.
+// for them as it does for any request. extra holds additional Wire servers
+// because Wire v0.5.0's WithRegistry accepts only one registry per server.
 type Frame struct {
 	*wire.Server
-	auth *wire.Server
-	news *stopSignal
+	extra []*wire.Server
+	news  *stopSignal
 }
 
-// Draining reports whether either Wire server has begun draining.
+// Draining reports whether any Wire server in the frame has begun draining.
 func (f *Frame) Draining() bool {
 	if f == nil {
 		return false
 	}
-	return f.Server.Draining() || (f.auth != nil && f.auth.Draining())
+	if f.Server.Draining() {
+		return true
+	}
+	for _, s := range f.extra {
+		if s != nil && s.Draining() {
+			return true
+		}
+	}
+	return false
 }
 
-// BeginDrain withdraws readiness and closes admission on both Wire servers.
+// BeginDrain withdraws readiness and closes admission on every Wire server.
 func (f *Frame) BeginDrain(ctx context.Context) error {
 	if f == nil {
 		return nil
 	}
-	err1 := f.Server.BeginDrain(ctx)
-	var err2 error
-	if f.auth != nil {
-		err2 = f.auth.BeginDrain(ctx)
+	errs := []error{f.Server.BeginDrain(ctx)}
+	for _, s := range f.extra {
+		if s != nil {
+			errs = append(errs, s.BeginDrain(ctx))
+		}
 	}
-	return errors.Join(err1, err2)
+	return errors.Join(errs...)
 }
 
-// Shutdown drains and stops both Wire servers.
+// Shutdown drains and stops every Wire server.
 func (f *Frame) Shutdown(ctx context.Context) error {
 	if f == nil {
 		return nil
 	}
-	err1 := f.Server.Shutdown(ctx)
-	var err2 error
-	if f.auth != nil {
-		err2 = f.auth.Shutdown(ctx)
+	errs := []error{f.Server.Shutdown(ctx)}
+	for _, s := range f.extra {
+		if s != nil {
+			errs = append(errs, s.Shutdown(ctx))
+		}
 	}
-	return errors.Join(err1, err2)
+	return errors.Join(errs...)
 }
 
 // timing is what tests make shorter. Zero values are what a real server uses.
@@ -148,15 +159,28 @@ func newServer(cfg Config, store *Store, times timing) (*Frame, http.Handler, er
 	if err != nil {
 		return nil, nil, err
 	}
-	mux := newMuxWithServices(cfg, store, svc, wireServer, authWire, news, times.ping, times)
+	accountOpts := baseOpts(accountrpc.Registry)
+	accountOpts = append(accountOpts, aiRPCProcedureOptions(cfg, store, svc.ai, news)...)
+	accountOpts = append(accountOpts, accountRPCProcedureOptions(cfg, store, svc)...)
+	accountWire, err := wire.New(accountOpts...)
+	if err != nil {
+		return nil, nil, err
+	}
+	mounts := []wireMount{
+		{server: authWire, reg: authrpc.Registry},
+		{server: accountWire, reg: accountrpc.Registry},
+	}
+	mux := newMuxWithServices(cfg, store, svc, wireServer, mounts, news, times.ping, times)
 	wrapped := wireServer.Wrap(mux)
 	streamPaths := []string{
 		"/_fw/rpc/" + syncrpc.ProcWatch,
 		"/_fw/rpc/" + authrpc.ProcUploadBlob,
 		"/_fw/rpc/" + authrpc.ProcDownloadBlob,
 		"/_fw/rpc/" + authrpc.ProcWatchPairingStatus,
+		"/_fw/rpc/" + accountrpc.ProcAIChatStream,
+		"/_fw/rpc/" + accountrpc.ProcAIVisionStream,
 	}
-	frame := &Frame{Server: wireServer, auth: authWire, news: news}
+	frame := &Frame{Server: wireServer, extra: []*wire.Server{authWire, accountWire}, news: news}
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// A /grpc socket stays open for as long as an old client runs, so it is
 		// not a request to wait for: tracked, it would hold up every stop until

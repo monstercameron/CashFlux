@@ -52,6 +52,18 @@ number. With step 4:
   `cryptobox.IsSealed`). The server sees the account, workspace id, SHA-256 hash, byte size, creation time, and the
   forced MIME type `application/octet-stream` (client filenames and declared MIME types are dropped on Wire). It cannot
   read an attachment's contents.
+- **AI proxy and relay (`internal/accountrpc`, AIService; `internal/airelay`)**: the server can read AI prompts,
+  attached images, tool definitions, model names, and AI answers while they pass through the relay or proxy. It keeps
+  none of that content and does not log provider keys, prompts, images, or answers; for the proxy it stores only
+  per-day request/token/estimated-cost counters and the encrypted BYO provider key. This exception to "blind" is still
+  open and undecided.
+- **Billing, own-account export/delete, and pairing codes (`internal/accountrpc`, BillingService / AccountService)**:
+  billing calls expose the chosen plan interval, provider name (`stripe` or `paypal`), optional idempotency key, and
+  subscription status (return URLs come only from server config). Stripe and PayPal webhooks and OAuth redirects remain
+  plain HTTP routes. Account export returns the caller's own server rows (profile without password/recovery/token
+  hashes, workspace/snapshot/blob metadata, usage counters, subscription handles, AI provider names, audit events, and
+  refresh-session count) with `Cache-Control: private, no-store`. Account deletion tombstones the caller's account and
+  leaves other accounts intact. Pairing-code minting returns a 6-digit single-use code and expiry.
 
 The older calls and tables show more, above all names and colours of workspaces. Step 5 ends that. The older calls also
 do not check that data is sealed. Only the client sees to it there.
@@ -71,7 +83,7 @@ procedures of Wire, over plain HTTP. That also leaves out a second protocol in t
 | 3. News | Watching a workspace becomes a typed stream that ends when the session does. | A change on one device reaches the other without asking again. |
 | 4. Keys and pairing | Keyring and pairing calls move over. | A new device is paired over the new calls. |
 | 5. Names | Names and colours of workspaces are sealed as well. | The database holds none in the clear, also for households from before. |
-| 6. Sign-in, files, account, operators | Sign-in, devices, entitlement, and sealed attachments move over Wire (`internal/authrpc`). Operators and console follow. | Nothing but old clients uses `/grpc`. |
+| 6. Sign-in, files, account, operators | Sign-in, devices, entitlement, and sealed attachments move over Wire (`internal/authrpc`). AI proxy, billing, own-account export/delete, and pairing-code minting move over Wire (`internal/accountrpc`). Stripe/PayPal webhooks, OAuth redirects, and `internal/airelay` stay plain HTTP. Operators and console follow. | Nothing but old clients uses `/grpc`. |
 | 7. Take away | `/grpc`, GoGRPCBridge and the first sync protocol go. | No supported version needs them. |
 
 Steps 1 and 2 come first. The new app does not sync yet, so step 2 changes nothing for anybody until it is connected.

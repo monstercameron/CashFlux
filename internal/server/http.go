@@ -99,7 +99,7 @@ func newMux(cfg Config, store *Store, blobSync *BlobSyncService, wireServer *wir
 	return newMuxWithServices(cfg, store, svc, wireServer, nil, nil, watchPing, timing{})
 }
 
-func newMuxWithServices(cfg Config, store *Store, svc serverServices, wireServer *wire.Server, authWire *wire.Server, news *stopSignal, watchPing time.Duration, times timing) http.Handler {
+func newMuxWithServices(cfg Config, store *Store, svc serverServices, wireServer *wire.Server, mounts []wireMount, news *stopSignal, watchPing time.Duration, times timing) http.Handler {
 	// Fill in a server-generated session-signing key when the operator configured
 	// none, so signing can never fall back to a credential the clients hold.
 	// A failure here is not fatal: the deployment keeps serving, and
@@ -123,7 +123,7 @@ func newMuxWithServices(cfg Config, store *Store, svc serverServices, wireServer
 	if strings.TrimSpace(cfg.AppDir) != "" {
 		app = appHandler(cfg)
 	}
-	authLimiter := authRateLimitMiddleware(cfg.AuthRateLimitPerMinute, cfg)
+	authLimiter := limitHandler(svc.authLimiter, cfg)
 	adminAuthService := newAuthService(store, cfg)
 	adminSetupMu := &sync.Mutex{}
 	// webhookMu serializes the check-apply-record critical section of every provider
@@ -280,11 +280,11 @@ func newMuxWithServices(cfg Config, store *Store, svc serverServices, wireServer
 	// standing attack surface with no cost to the caller.
 	mux.Handle("POST /v1/devices/pair", authLimiter(handleMintPairingCode(cfg, store)))
 	mux.HandleFunc("OPTIONS /v1/billing/checkout", handleCORSPreflight(cfg))
-	mux.HandleFunc("POST /v1/billing/checkout", handleBillingCheckout(cfg, store))
+	mux.HandleFunc("POST /v1/billing/checkout", handleBillingCheckout(cfg, store, svc.billing))
 	mux.HandleFunc("OPTIONS /v1/billing/portal", handleCORSPreflight(cfg))
-	mux.HandleFunc("POST /v1/billing/portal", handleBillingPortal(cfg, store))
+	mux.HandleFunc("POST /v1/billing/portal", handleBillingPortal(cfg, store, svc.billing))
 	mux.HandleFunc("OPTIONS /v1/billing/status", handleCORSPreflight(cfg))
-	mux.HandleFunc("GET /v1/billing/status", handleBillingStatus(cfg, store))
+	mux.HandleFunc("GET /v1/billing/status", handleBillingStatus(cfg, store, svc.billing))
 	mux.HandleFunc("POST /v1/billing/stripe/webhook", handleStripeWebhook(cfg, store, webhookMu))
 	mux.HandleFunc("POST /v1/billing/paypal/webhook", handleProviderWebhook(cfg, store, "paypal", webhookMu))
 	mux.HandleFunc("OPTIONS /v1/version", handleCORSPreflight(cfg))
@@ -345,7 +345,7 @@ func newMuxWithServices(cfg Config, store *Store, svc serverServices, wireServer
 	mux.Handle("POST /v1/auth/logout-all", authLimiter(handleOAuthLogoutAll(cfg, store)))
 	mux.Handle("/grpc", newGRPCBridgeHandlerWithServices(cfg, store, svc))
 	if wireServer != nil {
-		mux.Handle("/_fw/rpc/", combinedRPCHandler(cfg, wireServer, authWire, svc.rawAuth, news, watchPing, times))
+		mux.Handle("/_fw/rpc/", combinedRPCHandler(cfg, wireServer, mounts, svc.rawAuth, news, watchPing, times))
 	}
 	mux.HandleFunc("OPTIONS /v1/blobs/{hash}", func(w http.ResponseWriter, r *http.Request) {
 		if !writeCORS(w, r, cfg) {
@@ -620,9 +620,16 @@ func userRateLimitMiddleware(limit int, cfg Config, next http.Handler) http.Hand
 }
 
 func authRateLimitMiddleware(limit int, cfg Config) func(http.Handler) http.Handler {
-	limiter := newFixedWindowLimiter(limit)
+	var limiter *fixedWindowLimiter
+	if limit > 0 {
+		limiter = newFixedWindowLimiter(limit)
+	}
+	return limitHandler(limiter, cfg)
+}
+
+func limitHandler(limiter *fixedWindowLimiter, cfg Config) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
-		if limit <= 0 {
+		if limiter == nil {
 			return next
 		}
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -722,20 +729,21 @@ func rateLimitClientIP(r *http.Request, cfg Config) string {
 
 func newAIService(store *Store, cfg Config) *AIService {
 	return NewAIService(store, AIServiceConfig{
-		MasterKey:       []byte(cfg.MasterKey),
-		BaseURL:         cfg.OpenAIBaseURL,
-		Disabled:        cfg.AIProxyDisabled,
-		AllowedModels:   cfg.AIAllowedModels,
-		UpstreamTimeout: cfg.AIUpstreamTimeout,
-		AnswerTimeout:   cfg.AIAnswerTimeout,
-		UpstreamRetries: cfg.AIUpstreamRetries,
-		RequestMaxBytes: cfg.AIRequestMaxBytes,
-		RequestsPerDay:  cfg.AIRequestsPerDay,
-		TokensPerDay:    cfg.AITokensPerDay,
-		AlertRequests:   cfg.AIAlertRequestsPerDay,
-		AlertTokens:     cfg.AIAlertTokensPerDay,
-		BlockedUserIDs:  cfg.AIBlockedUserIDs,
-		Metrics:         cfg.Metrics,
+		MasterKey:         []byte(cfg.MasterKey),
+		BaseURL:           cfg.OpenAIBaseURL,
+		Disabled:          cfg.AIProxyDisabled,
+		AllowedModels:     cfg.AIAllowedModels,
+		UpstreamTimeout:   cfg.AIUpstreamTimeout,
+		AnswerTimeout:     cfg.AIAnswerTimeout,
+		UpstreamRetries:   cfg.AIUpstreamRetries,
+		RequestMaxBytes:   cfg.AIRequestMaxBytes,
+		RequestsPerDay:    cfg.AIRequestsPerDay,
+		TokensPerDay:      cfg.AITokensPerDay,
+		AlertRequests:     cfg.AIAlertRequestsPerDay,
+		AlertTokens:       cfg.AIAlertTokensPerDay,
+		BlockedUserIDs:    cfg.AIBlockedUserIDs,
+		MaxStreamsPerUser: cfg.GRPCMaxStreamsPerUser,
+		Metrics:           cfg.Metrics,
 	})
 }
 
