@@ -666,6 +666,10 @@ func newRealDeviceRig(t *testing.T, srv *realSyncServer, devID string, withCopie
 
 type lateCopies struct{ dev **device.Device }
 
+func (c lateCopies) KeepSample(ctx context.Context, sampleJSON []byte) error {
+	return (*c.dev).KeepSample(ctx, sampleJSON)
+}
+
 func (c lateCopies) KeepSyncCopies(ctx context.Context, localJSON, serverJSON []byte) error {
 	return (*c.dev).KeepSyncCopies(ctx, localJSON, serverJSON)
 }

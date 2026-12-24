@@ -536,6 +536,10 @@ func (f r2ObsFunc) Committed(ctx context.Context, r kernel.Receipt) { f(ctx, r) 
 
 type r2LateCopies struct{ dev **device.Device }
 
+func (c r2LateCopies) KeepSample(ctx context.Context, sampleJSON []byte) error {
+	return (*c.dev).KeepSample(ctx, sampleJSON)
+}
+
 func (c r2LateCopies) KeepSyncCopies(ctx context.Context, localJSON, serverJSON []byte) error {
 	return (*c.dev).KeepSyncCopies(ctx, localJSON, serverJSON)
 }

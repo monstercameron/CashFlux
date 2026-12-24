@@ -53,9 +53,11 @@ type Sync interface {
 	// without saying whether the name exists, with ProblemTaken at "name" for a new account, and with
 	// ProblemPassword at "password" for a new one shorter than 12 characters.
 	SignIn(ctx context.Context, draft SignInDraft) error
-	// StartSync sends the open workspace, encrypted, and turns sync on. Nothing is sent before. An
-	// empty householdID makes a new household on the server. It is refused with ProblemNoLock without
-	// a passcode, and with ProblemSample for the sample household.
+	// StartSync turns sync on. With an empty householdID it sends the open workspace, encrypted, to a
+	// new household on the server; this is refused with ProblemSample for the sample household. With an
+	// existing householdID and the sample open, it fetches the server's household in place of the sample
+	// and sends nothing from the sample. Nothing is sent before StartSync. It is refused with
+	// ProblemNoLock without a passcode.
 	StartSync(ctx context.Context, householdID string) error
 	// Unlock enters the passcode that protects the server's copy. ProblemPasscode refuses it at
 	// "passcode".
@@ -143,10 +145,26 @@ type SyncStatus struct {
 	Devices  []SyncDevice
 	// Households are those of the account, for StepStart and SyncOther.
 	Households []ServerHousehold
+	// HouseholdsState tells whether Households has been loaded from the server.
+	HouseholdsState HouseholdsState
+	// Sample reports whether the open household is the sample household.
+	Sample bool
+	// Empty reports whether the open household has no records of its own yet.
+	Empty bool
 	// Household and Here are what will be sent.
 	Household string
 	Here      Amounts
 }
+
+// HouseholdsState tells whether the list of households on the server has arrived.
+type HouseholdsState string
+
+// The states of the server household list.
+const (
+	HouseholdsUnknown HouseholdsState = ""       // not known yet; still being looked up
+	HouseholdsReady   HouseholdsState = "ready"  // loaded from the server (possibly empty)
+	HouseholdsFailed  HouseholdsState = "failed" // asking the server failed
+)
 
 // SyncStep is one step of setting sync up.
 type SyncStep string

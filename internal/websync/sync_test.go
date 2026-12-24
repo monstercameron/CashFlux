@@ -467,6 +467,10 @@ func (c *unitCopies) KeepSyncCopies(_ context.Context, localJSON, serverJSON []b
 	return nil
 }
 
+func (c *unitCopies) KeepSample(ctx context.Context, sampleJSON []byte) error {
+	return c.KeepSyncCopies(ctx, sampleJSON, nil)
+}
+
 type schedEntry struct {
 	delay time.Duration
 	fn    func()

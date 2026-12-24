@@ -6663,6 +6663,8 @@
 		"web.settings.sync.failed.unknown": "Inténtalo dentro de un rato.",
 		"web.settings.sync.household": "Hogar en el servidor",
 		"web.settings.sync.household.new": "Uno nuevo",
+		"web.settings.sync.households.failed": "No se pudo consultar a {server} por sus hogares.",
+		"web.settings.sync.households.loading": "Buscando hogares en {server}.",
 		"web.settings.sync.how": "Cómo funciona",
 		"web.settings.sync.how.text": "La sincronización guarda una copia en un servidor y en tus otros dispositivos.",
 		"web.settings.sync.last": "Última vez: {at}.",
@@ -6712,6 +6714,11 @@
 		"web.settings.sync.signedOut.do": "Iniciar sesión",
 		"web.settings.sync.signedOut.done": "Sesión cerrada. Tus datos se quedan aquí y en el servidor.",
 		"web.settings.sync.start": "Empezar a sincronizar",
+		"web.settings.sync.start.empty.join": "{there}, en {server}, se traerá a este dispositivo. No se envía nada.",
+		"web.settings.sync.start.join": "{name}, con {inside}, y {there}, en {server}, se unirán. Si los dos tienen datos, elegirás qué conservar y se guardan copias de ambos antes.",
+		"web.settings.sync.start.sample.join": "{there}, en {server}, se traerá y sustituirá el hogar de ejemplo. No se envía nada del ejemplo.",
+		"web.settings.sync.start.sample.none": "El hogar de ejemplo no se envía a {server}, y todavía no hay ningún hogar en el servidor. Empieza antes el tuyo.",
+		"web.settings.sync.start.sample.own": "Empezar con un hogar vacío",
 		"web.settings.sync.start.text": "{name}, con {inside}, se enviará a {server}. Hasta ahora no se envió nada.",
 		"web.settings.sync.started": "La sincronización está activada",
 		"web.settings.sync.step": "Paso {step} de {steps}: {name}",
@@ -9877,6 +9884,10 @@
 		"web.settings.copy.sample": {
 			"one": "Antes de empezar el hogar de ejemplo",
 			"other": "Antes de empezar el hogar de ejemplo"
+		},
+		"web.settings.copy.joined": {
+			"one": "El hogar de ejemplo, antes de sustituirlo por el del servidor",
+			"other": "El hogar de ejemplo, antes de sustituirlo por el del servidor"
 		},
 		"web.settings.copy.server": {
 			"one": "El servidor, antes de resolver un conflicto de sincronización",
