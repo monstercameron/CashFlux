@@ -11,7 +11,6 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
-	"github.com/monstercameron/CashFlux/internal/categorytree"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -224,24 +223,20 @@ func (builder *budgetViewBuilder) summarize() {
 	}
 }
 
-func (builder *budgetViewBuilder) addEnvelopes(budgets []domain.Budget, householdMethod string) {
+func (builder *budgetViewBuilder) addEnvelopes(budgets []domain.Budget) {
 	v, in := &builder.view, builder.input
 	p := in.Period
-	v.Method = budgeting.ParseMethodology(householdMethod)
+	v.Method = in.HouseholdMethod
 	for _, b := range budgets {
-		method := v.Method
-		if override := budgeting.ParseMethodology(b.Methodology); b.Methodology != "" && override.Valid() {
-			method = override
-		}
-		v.EffMethod[b.ID] = method
-		if method != budgeting.MethodEnvelope {
+		v.EffMethod[b.ID] = v.Method.Of(b)
+		if v.EffMethod[b.ID] != budgeting.MethodEnvelope {
 			continue
 		}
-		available, err := budgeting.EnvelopeAvailableForView(b, in, categorytree.DescendantsOfAll(in.Categories, b.TrackedCategoryIDs()))
-		if err != nil {
-			builder.addIssues([]budgeting.ViewIssue{{Operation: "calculate envelope availability", BudgetID: b.ID, Err: err}})
-			continue
+		view := budgeting.EvaluateViewBudget(b, in)
+		if !view.Valid {
+			continue // the row of the budget says why
 		}
+		available := view.Status.Remaining
 		if available.IsNegative() {
 			v.EnvAvail[b.ID] = fmtMoney(available.Abs()) + " " + uistate.T("budgets.overdrawnWord")
 			_, end := budgeting.PeriodRangeAnchored(b.Period, p.Anchor, p.WeekStart, p.PayCycleAnchor)

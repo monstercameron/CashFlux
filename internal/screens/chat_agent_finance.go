@@ -14,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/ai"
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/assistantdata"
+	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
@@ -85,7 +86,8 @@ func assistantFinanceForCall(app *appstate.App, fallbackBase string, currentScop
 	anchor, _ := dateutil.ParseDate(pr.PayCycleAnchor)
 	return assistantdata.BuildFinance(assistantdata.FinanceInput{Accounts: accounts, Transactions: transactions, Categories: categories,
 		Budgets: budgets, Recurring: recurring, TxnLinks: links, Now: assistantFinanceNow(), Scope: sc, Base: base,
-		Rates: settings.RatesIn(base), WeekStart: pr.WeekStartWeekday(), PayCycleAnchor: anchor, PoolRollover: pr.BudgetRolloverLeftover}), nil
+		Rates: settings.RatesIn(base), WeekStart: pr.WeekStartWeekday(), PayCycleAnchor: anchor, PoolRollover: pr.BudgetRolloverLeftover,
+		HouseholdMethod: budgeting.ParseMethodology(settings.BudgetMethodology)}), nil
 }
 
 type assistantFinanceWindowArgs struct {

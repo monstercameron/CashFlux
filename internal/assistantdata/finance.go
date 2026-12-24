@@ -36,6 +36,8 @@ type FinanceInput struct {
 	WeekStart      time.Weekday
 	PayCycleAnchor time.Time
 	PoolRollover   bool
+	// HouseholdMethod is how the household budgets.
+	HouseholdMethod budgeting.Methodology
 }
 
 // Finance prepares scope selection once. Its methods delegate financial rules
@@ -264,7 +266,7 @@ func (f Finance) Budgets(w reports.AskedWindow) []BudgetFact {
 	budgets := budgeting.ViewBudgets(f.input.Budgets, member)
 	in := budgeting.ViewInput{Ledger: &f.netted, Transactions: f.netted, Categories: f.input.Categories, Recurring: f.input.Recurring,
 		Period: budgeting.ResolveViewPeriod(w.Start, w.End, f.input.Now, f.input.WeekStart, f.input.PayCycleAnchor),
-		Rates:  f.input.Rates, Base: f.Base(), PoolRollover: f.input.PoolRollover}
+		Rates:  f.input.Rates, Base: f.Base(), PoolRollover: f.input.PoolRollover, HouseholdMethod: f.input.HouseholdMethod}
 	names := map[string]string{}
 	for _, category := range f.input.Categories {
 		names[category.ID] = category.Name

@@ -1239,9 +1239,7 @@ func budgetMethodChangeHandler(app *appstate.App, impact budgeting.MethodImpact)
 			return
 		}
 		apply := func() bool {
-			_, done := runBudgetsNoticed(func(ctx context.Context, api budgetkernel.API) (kernel.Receipt, error) {
-				return api.SetMethod(ctx, budgetkernel.Method(next))
-			})
+			done := SetBudgetMethod(next)
 			if !done {
 				uistate.BumpDataRevision() // put the picker back
 			}

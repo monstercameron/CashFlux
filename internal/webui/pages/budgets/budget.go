@@ -181,9 +181,6 @@ func amounts(ctx context.Context, why budgets.Why) []design.FactItem {
 	}
 	add("open.raised", line.Raised)
 	add("open.fromGoals", line.FromGoals)
-	if line.Envelope != nil {
-		add("open.envelope", *line.Envelope)
-	}
 	return out
 }
 

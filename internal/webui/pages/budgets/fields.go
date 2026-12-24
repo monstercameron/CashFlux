@@ -3,6 +3,7 @@
 package budgets
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"time"
@@ -169,7 +170,7 @@ func (f budgetForm) rare(m *validate.TypedForm[draft], adds bool) []widgets.Form
 	out = append(out, groupHeading("carry", "carry", false))
 	out = append(out, f.carrying(m)...)
 	out = append(out, widgets.FormField[draft]{Field: widgets.Field{
-		Name: "divider.target", Span: -1,
+		Name: "divider.target", Label: kit.Msg("web.budgets.form.target"), Span: -1,
 		Render: func(ctx context.Context, _ widgets.FieldBinding) h.Node {
 			return design.FormGroupHead(ctx, kit.Text{}, true)
 		},
@@ -237,9 +238,12 @@ func words(all []string) []kit.Option {
 func (f budgetForm) carrying(m *validate.TypedForm[draft]) []widgets.FormField[draft] {
 	most := field("carryPeriods", "carryMax")
 	most.Help = kit.Msg("web.budgets.form.carryMaxHelp")
-	most.Hidden = only(m, func(d draft) bool { return d.CarryOver })
+	envelope := func(d draft) bool { return cmp.Or(d.Method, f.method) == budgets.Envelope }
+	most.Hidden = only(m, func(d draft) bool { return d.CarryOver || envelope(d) })
+	carry := field("carry", "carry")
+	carry.Hidden = only(m, func(d draft) bool { return !envelope(d) }) // What is left stays in an envelope anyway.
 	return []widgets.FormField[draft]{
-		design.SwitchInput(m, field("carry", "carry"), func(d draft) bool { return d.CarryOver }, func(d *draft, v bool) { d.CarryOver = v }),
+		design.SwitchInput(m, carry, func(d draft) bool { return d.CarryOver }, func(d *draft, v bool) { d.CarryOver = v }),
 		design.NumberInput(m, most, func(d draft) *int {
 			if d.CarryPeriods == 0 {
 				return nil // no limit

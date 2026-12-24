@@ -106,7 +106,7 @@ func PlanCover(budgets []domain.Budget, requests []CoverRequest, in ViewInput) (
 		}
 		if request.BorrowNext.Amount != 0 {
 			amount := request.BorrowNext
-			if len(ids) != 0 || !amount.IsPositive() || to.Rollover || in.PoolRollover || request.Permanent {
+			if len(ids) != 0 || !amount.IsPositive() || in.Carries(to) || in.PoolRollover || request.Permanent {
 				return nil, fmt.Errorf("invalid next-period cover")
 			}
 			if amount.Currency != to.Limit.Currency {

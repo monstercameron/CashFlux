@@ -171,11 +171,11 @@ func TestINT3EnvelopeCardUsesSameSmoothingInputs(t *testing.T) {
 	start := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
 	b := domain.Budget{ID: "int3-envelope", CategoryID: "food", Period: domain.PeriodMonthly, Limit: money.New(100000, "USD"), RolloverStart: start}
 	ledger := budgeting.NewNettedLedger([]domain.Transaction{{ID: "annual-posted", CategoryID: "food", Amount: money.New(-60000, "USD"), Date: start.AddDate(0, 0, 9)}})
-	input := budgeting.ViewInput{Ledger: &ledger, Period: budgeting.ViewPeriod{Anchor: start.AddDate(0, 0, 14), Now: start.AddDate(0, 0, 14)}, Base: "USD", Rates: currency.Rates{Base: "USD"}, Recurring: []domain.Recurring{{ID: "annual", Label: "Annual", CategoryID: "food", Amount: money.New(-60000, "USD"), Cadence: domain.CadenceYearly, NextDue: start.AddDate(0, 0, 14), SmoothIntoBudgets: true}}}
+	input := budgeting.ViewInput{Ledger: &ledger, HouseholdMethod: budgeting.MethodEnvelope, Period: budgeting.ViewPeriod{Anchor: start.AddDate(0, 0, 14), Now: start.AddDate(0, 0, 14)}, Base: "USD", Rates: currency.Rates{Base: "USD"}, Recurring: []domain.Recurring{{ID: "annual", Label: "Annual", CategoryID: "food", Amount: money.New(-60000, "USD"), Cadence: domain.CadenceYearly, NextDue: start.AddDate(0, 0, 14), SmoothIntoBudgets: true}}}
 	view := budgeting.EvaluateViewBudget(b, input)
 	builder := newBudgetViewBuilder(input, false)
 	builder.addBudget(view)
-	builder.addEnvelopes([]domain.Budget{b}, string(budgeting.MethodEnvelope))
+	builder.addEnvelopes([]domain.Budget{b})
 	if !view.Valid || view.Status.Remaining.Amount != 100000 {
 		t.Fatalf("card=%+v", view.Status)
 	}

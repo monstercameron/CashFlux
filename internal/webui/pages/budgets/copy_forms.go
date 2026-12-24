@@ -81,7 +81,7 @@ var formCopy = i18n.Catalog{
 		"web.budgets.method.simple.help":     "Only for what you want to watch",
 		"web.budgets.method.zero-based":      "Plan everything: all income goes somewhere",
 		"web.budgets.method.zero-based.name": "Plan everything",
-		"web.budgets.method.zero-based.help": "All income goes somewhere",
+		"web.budgets.method.zero-based.help": "All income goes somewhere (zero-based)",
 		"web.budgets.method.envelope":        "Envelope: what is left stays in it",
 		"web.budgets.method.envelope.name":   "Envelope",
 		"web.budgets.method.envelope.help":   "What is left stays in its envelope",

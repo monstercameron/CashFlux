@@ -70,6 +70,7 @@ func Budgets(r kernel.Reader, now time.Time) (budgeting.ViewInput, error) {
 		return in, err
 	}
 	in.Rates, in.Base, in.PoolRollover = Rates(household), household.BaseCurrency, p.BudgetRolloverLeftover
+	in.HouseholdMethod = budgeting.ParseMethodology(household.BudgetMethodology)
 	links, err := kernel.List(r, kernel.TxnLinks)
 	if err != nil {
 		return in, err

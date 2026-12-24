@@ -96,9 +96,10 @@ func (p picture) spending(page *Page) error {
 		return err
 	}
 	page.Unbudgeted = kernel.Total{Amount: money.New(rest.Total.Amount, p.base), Missing: p.missing(unbudgetedCodes)}
+	icon := p.icons()
 	for _, c := range rest.Categories {
 		page.Untracked = append(page.Untracked, Untracked{
-			CategoryID: c.CategoryID, Name: c.Name, Spent: c.Amount, FromGoals: c.FromGoals, PassedOver: p.passedOver(c.CategoryID),
+			CategoryID: c.CategoryID, Name: c.Name, Icon: icon(c.CategoryID), Spent: c.Amount, FromGoals: c.FromGoals, PassedOver: p.passedOver(c.CategoryID),
 		})
 	}
 	return nil
@@ -287,14 +288,15 @@ func (p picture) pool(r kernel.Reader, page *Page) error {
 	}
 	pool := allowed
 	pool.Target, pool.Spent, pool.Left = flex.Target, flex.Spent, flex.Remaining
+	icon := p.icons()
 	for _, row := range flex.Everyday {
-		pool.Everyday = append(pool.Everyday, Untracked{CategoryID: row.CategoryID, Name: row.CategoryName, Spent: row.Spent})
+		pool.Everyday = append(pool.Everyday, Untracked{CategoryID: row.CategoryID, Name: row.CategoryName, Icon: icon(row.CategoryID), Spent: row.Spent})
 	}
 	for _, row := range flex.Fixed {
-		pool.Fixed = append(pool.Fixed, FixedCost{CategoryID: row.CategoryID, Name: row.CategoryName, Expected: row.Expected, Paid: row.Actual, Done: row.Paid})
+		pool.Fixed = append(pool.Fixed, FixedCost{CategoryID: row.CategoryID, Name: row.CategoryName, Icon: icon(row.CategoryID), Expected: row.Expected, Paid: row.Actual, Done: row.Paid})
 	}
 	for _, row := range flex.NonMonthly {
-		pool.SetAside = append(pool.SetAside, Irregular{CategoryID: row.CategoryID, Name: row.CategoryName, Monthly: row.Accrual, Spent: row.Spent})
+		pool.SetAside = append(pool.SetAside, Irregular{CategoryID: row.CategoryID, Name: row.CategoryName, Icon: icon(row.CategoryID), Monthly: row.Accrual, Spent: row.Spent})
 	}
 	p.standPool(&pool)
 	page.Pool = &pool

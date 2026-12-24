@@ -24,7 +24,7 @@ func budgeted(d engineenv.Data) map[string]float64 {
 	out := map[string]float64{}
 	in := budgeting.ViewInput{
 		Ledger: &d.Ledger, Transactions: d.Transactions, Categories: d.Categories, Recurring: d.Recurring,
-		Rates: d.Rates, Base: d.Rates.Base, PoolRollover: d.PoolRollover,
+		Rates: d.Rates, Base: d.Rates.Base, PoolRollover: d.PoolRollover, HouseholdMethod: d.HouseholdMethod,
 		Period: budgeting.ViewPeriod{Anchor: d.Now, Now: d.Now.Add(12 * time.Hour), WeekStart: d.WeekStart, PayCycleAnchor: d.PayCycleAnchor},
 	}
 	left, complete := int64(0), true

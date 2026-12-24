@@ -74,7 +74,7 @@ func HealthMeasures(d Data) healthscore.Measures {
 		Accounts: d.Accounts, Budgets: d.Budgets,
 		View: budgeting.ViewInput{
 			Ledger: &netted, Transactions: d.Transactions, Categories: d.Categories, Recurring: d.Recurring,
-			Rates: d.Rates, Base: d.Rates.Base, PoolRollover: d.PoolRollover,
+			Rates: d.Rates, Base: d.Rates.Base, PoolRollover: d.PoolRollover, HouseholdMethod: d.HouseholdMethod,
 			Period: budgeting.ViewPeriod{WeekStart: d.WeekStart, PayCycleAnchor: d.PayCycleAnchor},
 		},
 	}, d.Now, false)

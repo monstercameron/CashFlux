@@ -59,6 +59,13 @@ func usualOf(amounts []int64) (int64, error) {
 	return average(total, count)
 }
 
+// Rest is what is left of what a plan may give out once its other amounts have theirs: never less than
+// nothing. See CashFlux.Budgets.rest in formal/lean.
+func Rest(may, others int64) (int64, error) {
+	left, err := money.Sub(may, others)
+	return max(0, left), err
+}
+
 // FitRest shares what a plan may still give out between its amounts, in proportion and to the last
 // unit. free is what it may give out, and used the part that is gone already. Nobody gets more than
 // their amount, so a plan only shrinks. See CashFlux.Budgets.fit in formal/lean.

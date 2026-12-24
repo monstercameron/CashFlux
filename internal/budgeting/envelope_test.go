@@ -8,7 +8,19 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/money"
 )
+
+// envelopeAvailable is what a budget holds in a household that uses envelopes.
+func envelopeAvailable(b domain.Budget, all []domain.Transaction, at time.Time, weekStart time.Weekday, rates currency.Rates) (money.Money, error) {
+	v := EvaluateViewBudget(b, ViewInput{
+		Period: ViewPeriod{Anchor: at, Now: at, WeekStart: weekStart}, Transactions: all, Rates: rates, Base: rates.Base, HouseholdMethod: MethodEnvelope,
+	})
+	if v.Error != nil {
+		return money.Money{}, v.Error
+	}
+	return v.Status.Remaining, nil
+}
 
 func TestEnvelopeAvailable(t *testing.T) {
 	rates := currency.Rates{Base: "USD"}
@@ -16,22 +28,26 @@ func TestEnvelopeAvailable(t *testing.T) {
 	monthly := domain.Budget{CategoryID: "food", Period: domain.PeriodMonthly, Scope: domain.ScopeShared, Limit: usd(10000)}
 
 	tests := []struct {
-		name string
-		txns []domain.Transaction
-		want int64 // available, minor units
+		name  string
+		start string
+		txns  []domain.Transaction
+		want  int64 // available, minor units
 	}{
 		{
-			name: "no spend funds one period",
-			txns: nil,
-			want: 10000,
+			name:  "no spend funds one period",
+			start: "2026-06-01",
+			txns:  nil,
+			want:  10000,
 		},
 		{
-			name: "current period only",
-			txns: []domain.Transaction{expense(3000, "USD", "food", "", "2026-06-10")},
-			want: 7000, // 10000 - 3000
+			name:  "current period only",
+			start: "2026-06-01",
+			txns:  []domain.Transaction{expense(3000, "USD", "food", "", "2026-06-10")},
+			want:  7000, // 10000 - 3000
 		},
 		{
-			name: "carries unspent forward",
+			name:  "carries unspent forward",
+			start: "2026-05-01",
 			txns: []domain.Transaction{
 				expense(5000, "USD", "food", "", "2026-05-10"), // May: +5000 leftover
 				expense(3000, "USD", "food", "", "2026-06-10"), // June: +7000 leftover
@@ -39,7 +55,17 @@ func TestEnvelopeAvailable(t *testing.T) {
 			want: 12000, // 5000 + 7000 carried into June
 		},
 		{
-			name: "overdraw nets against the carryover",
+			name:  "payments before the envelope began stay out of it",
+			start: "2026-05-01",
+			txns: []domain.Transaction{
+				expense(90000, "USD", "food", "", "2026-04-10"),
+				expense(3000, "USD", "food", "", "2026-06-10"),
+			},
+			want: 17000, // 10000 from May + 7000
+		},
+		{
+			name:  "overdraw nets against the carryover",
+			start: "2026-05-01",
 			txns: []domain.Transaction{
 				expense(8000, "USD", "food", "", "2026-05-10"),  // May: +2000
 				expense(12000, "USD", "food", "", "2026-06-10"), // June: -2000 (over)
@@ -49,7 +75,8 @@ func TestEnvelopeAvailable(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := EnvelopeAvailableAnchored(monthly, tt.txns, curRef, time.Sunday, time.Time{}, rates, nil)
+			monthly.RolloverStart = mustDate(tt.start)
+			got, err := envelopeAvailable(monthly, tt.txns, curRef, time.Sunday, rates)
 			if err != nil {
 				t.Fatalf("error: %v", err)
 			}
@@ -62,7 +89,7 @@ func TestEnvelopeAvailable(t *testing.T) {
 
 func TestEnvelopeAvailableUsesPriorEffectiveCapChain(t *testing.T) {
 	rates := currency.Rates{Base: "USD"}
-	b := domain.Budget{CategoryID: "groceries", Period: domain.PeriodMonthly, Scope: domain.ScopeShared, Limit: usd(45000)}
+	b := domain.Budget{CategoryID: "groceries", Period: domain.PeriodMonthly, Scope: domain.ScopeShared, Limit: usd(45000), RolloverStart: mustDate("2026-09-01")}
 	sep := time.Date(2026, time.September, 1, 0, 0, 0, 0, time.UTC)
 	oct := time.Date(2026, time.October, 1, 0, 0, 0, 0, time.UTC)
 	b = b.WithPeriodBoost(sep, -24480)
@@ -71,7 +98,7 @@ func TestEnvelopeAvailableUsesPriorEffectiveCapChain(t *testing.T) {
 		expense(63564, "USD", "groceries", "", "2026-09-10"), // effective Sep cap $205.20, leaving $430.44 debt.
 		expense(24250, "USD", "groceries", "", "2026-10-10"), // effective Oct cap $205.20, leaving $37.30 debt.
 	}
-	got, err := EnvelopeAvailableAnchored(b, txns, time.Date(2026, time.November, 15, 0, 0, 0, 0, time.UTC), time.Sunday, time.Time{}, rates, nil)
+	got, err := envelopeAvailable(b, txns, time.Date(2026, time.November, 15, 0, 0, 0, 0, time.UTC), time.Sunday, rates)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +114,7 @@ func TestEnvelopeAndCardUseSameRolloverStart(t *testing.T) {
 		Scope: domain.ScopeShared, Limit: usd(30000), Rollover: true, RolloverStart: start,
 	}
 	transactions := []domain.Transaction{expense(10000, "USD", "food", "", "2026-03-10")}
-	got, err := EnvelopeAvailableAnchored(budget, transactions, mustDate("2026-04-15"), time.Sunday, time.Time{}, currency.Rates{Base: "USD"}, nil)
+	got, err := envelopeAvailable(budget, transactions, mustDate("2026-04-15"), time.Sunday, currency.Rates{Base: "USD"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +133,7 @@ func TestEnvelopeAvailableRespectsScope(t *testing.T) {
 		expense(5000, "USD", "food", "m1", "2026-05-10"), // counts
 		expense(9000, "USD", "food", "m2", "2026-05-11"), // other member, excluded
 	}
-	got, err := EnvelopeAvailableAnchored(indiv, txns, curRef, time.Sunday, time.Time{}, rates, nil)
+	got, err := envelopeAvailable(indiv, txns, curRef, time.Sunday, rates)
 	if err != nil {
 		t.Fatalf("error: %v", err)
 	}
@@ -119,34 +146,34 @@ func TestEnvelopeAvailableRespectsScope(t *testing.T) {
 func TestEnvelopeAvailableUsesReportAndTagInclusion(t *testing.T) {
 	rates := currency.Rates{Base: "USD"}
 	curRef := mustDate("2026-06-15")
-	b := domain.Budget{Period: domain.PeriodMonthly, Scope: domain.ScopeShared, Limit: usd(10000), CategoryID: "dining"}
+	b := domain.Budget{Period: domain.PeriodMonthly, Scope: domain.ScopeShared, Limit: usd(10000), CategoryID: "dining", RolloverStart: mustDate("2026-01-01")}
 	excluded := expense(4000, "USD", "dining", "", "2026-01-05")
 	excluded.ExcludeFromReports = true
-	got, err := EnvelopeAvailableAnchored(b, []domain.Transaction{excluded}, curRef, time.Sunday, time.Time{}, rates, nil)
+	got, err := envelopeAvailable(b, []domain.Transaction{excluded}, curRef, time.Sunday, rates)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Amount != 10000 {
-		t.Fatalf("excluded old spend must not start funding history; got %d want 10000", got.Amount)
+	if got.Amount != 60000 {
+		t.Fatalf("a payment left out of reports was taken from the envelope: %d, want 60000", got.Amount)
 	}
 
-	tagBudget := domain.Budget{Period: domain.PeriodMonthly, Scope: domain.ScopeShared, Limit: usd(10000), TrackedTags: []string{"trip"}}
+	tagBudget := domain.Budget{Period: domain.PeriodMonthly, Scope: domain.ScopeShared, Limit: usd(10000), TrackedTags: []string{"trip"}, RolloverStart: mustDate("2026-05-01")}
 	tagged := expense(2000, "USD", "travel", "", "2026-05-05")
 	tagged.Tags = []string{"trip"}
-	got, err = EnvelopeAvailableAnchored(tagBudget, []domain.Transaction{tagged}, curRef, time.Sunday, time.Time{}, rates, nil)
+	got, err = envelopeAvailable(tagBudget, []domain.Transaction{tagged}, curRef, time.Sunday, rates)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got.Amount != 18000 {
-		t.Fatalf("tracked tag spend should establish May funding history; got %d want 18000", got.Amount)
+		t.Fatalf("a payment with the tag was not taken from the envelope; got %d want 18000", got.Amount)
 	}
 }
 
 func TestEnvelopeAvailableIncludesHistoriesBeyondFormerWeeklyCap(t *testing.T) {
 	rates := currency.Rates{Base: "USD"}
-	b := domain.Budget{Period: domain.PeriodWeekly, Scope: domain.ScopeShared, Limit: usd(10000), CategoryID: "food"}
+	b := domain.Budget{Period: domain.PeriodWeekly, Scope: domain.ScopeShared, Limit: usd(10000), CategoryID: "food", RolloverStart: mustDate("2020-01-01")}
 	old := expense(1, "USD", "food", "", "2020-01-01")
-	got, err := EnvelopeAvailableAnchored(b, []domain.Transaction{old}, mustDate("2026-10-18"), time.Sunday, time.Time{}, rates, nil)
+	got, err := envelopeAvailable(b, []domain.Transaction{old}, mustDate("2026-10-18"), time.Sunday, rates)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -74,6 +74,14 @@ type ViewInput struct {
 	Rates                   currency.Rates
 	Base                    string
 	PoolRollover, ShowPrior bool
+	// HouseholdMethod is how the household budgets. A budget can have a method of its own.
+	HouseholdMethod Methodology
+}
+
+// Carries reports whether what is left in a budget, or missing from it, stays in it for the next period:
+// either the budget is set to, or it is an envelope.
+func (in ViewInput) Carries(b domain.Budget) bool {
+	return b.Rollover || in.HouseholdMethod.Of(b) == MethodEnvelope
 }
 
 // ViewIssue identifies a failed or informational step without hiding successfully evaluated figures.
@@ -314,7 +322,7 @@ func (v *ViewBudget) effectiveBudget(in ViewInput) domain.Budget {
 	}
 	eval.Limit = base
 	v.Status.Base = base
-	if b.Rollover {
+	if in.Carries(b) {
 		chain, err := EvaluateRolloverView(b, in, v.Covers)
 		if err != nil {
 			v.fail("evaluate prior rollover period", err)
@@ -357,7 +365,7 @@ func (v *ViewBudget) effectiveBudget(in ViewInput) domain.Budget {
 		}
 	}
 	v.Boost = eval.PeriodBoosts[PeriodKeyWithWeekStart(b.Period, p.Anchor, p.PayCycleAnchor, p.WeekStart)]
-	if v.Boost != 0 && !b.Rollover {
+	if v.Boost != 0 && !in.Carries(b) {
 		var err error
 		eval.Limit, err = eval.Limit.Add(money.New(v.Boost, eval.Limit.Currency))
 		if err != nil {

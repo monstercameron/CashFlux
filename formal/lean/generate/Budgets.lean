@@ -78,6 +78,14 @@ def plans : List String :=
     let used := draw (next (next (next s))) bits % (free + 1)
     if weights.sum = 0 then none else some s!"{free}\t{used}\t{row weights}\t{row (fit free used weights)}"
 
+/-- what may be given out, what the others have, the rest -/
+def rests : List String :=
+  (randoms 18 1500).filterMap fun s =>
+    let may : Int := draw s (if s % 3 = 0 then 5 else 62)
+    let others : Int := draw (next s) (if s % 3 = 0 then 5 else 62)
+    let r := rest may others
+    if fits r then some s!"{may}\t{others}\t{r}" else none
+
 def main (args : List String) : IO Unit := do
   write args "adjust.tsv" adjustments
   write args "cover.tsv" covers
@@ -86,3 +94,4 @@ def main (args : List String) : IO Unit := do
   write args "set-aside.tsv" setAsides
   write args "usual.tsv" usuals
   write args "fit.tsv" plans
+  write args "rest.tsv" rests

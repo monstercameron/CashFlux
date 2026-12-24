@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
+
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
@@ -23,8 +25,11 @@ func (p *plan) answer(ctx context.Context, page budgets.Page) *design.Opening {
 		return nil
 	}
 	out := &design.Opening{Answer: slices.Concat(standing(ctx, page), partial(page), unplanned(page))}
-	if spare(page) && p.canEdit() {
-		out.Links = []widgets.Action{{ID: "allocate", Label: kit.Msg("web.budgets.plan.allocate"), Href: "/allocate"}}
+	if page.Method == budgets.ZeroBased {
+		out.Answer = slices.Concat(unplanned(page), standing(ctx, page), partial(page))
+	}
+	if p.canEdit() {
+		out.Links = p.nextSteps(page)
 	}
 	for _, concern := range page.Concerns {
 		if need, known := p.need(ctx, concern, page); known {
@@ -32,6 +37,24 @@ func (p *plan) answer(ctx context.Context, page budgets.Page) *design.Opening {
 		}
 	}
 	return out
+}
+
+// nextSteps are the ways on from the answer: to give the rest of the income a job, or to say what the method
+// needs to know first.
+func (p *plan) nextSteps(page budgets.Page) []widgets.Action {
+	allocate := widgets.Action{ID: "allocate", Label: kit.Msg("web.budgets.plan.allocate"), Href: "/allocate"}
+	switch {
+	case page.Opening.Case == budgets.FlexUnset:
+		return []widgets.Action{{ID: "change", Label: kit.Msg("web.budgets.flex.set"), Href: panel{verb: openVerb, id: everydayID}.href()}}
+	case earnsNothing(page):
+		return []widgets.Action{{ID: "income", Label: kit.Msg("web.budgets.plan.setIncome"), Href: panel{verb: openVerb, id: rulesID}.href()}}
+	case !spare(page):
+		return nil
+	case page.Method == budgets.ZeroBased:
+		plan := widgets.Action{ID: "plan", Label: kit.Msg("web.budgets.next.title", i18n.Str("month", design.Month(page.From))), Href: panel{verb: openVerb, id: planID}.href()}
+		return []widgets.Action{plan, allocate}
+	}
+	return []widgets.Action{allocate}
 }
 
 func say(key string, parts ...design.Part) design.Sentence {
@@ -56,7 +79,11 @@ func lasting(ctx context.Context, page budgets.Page) []design.Sentence {
 	case whole.DaysLeft == 0:
 		return []design.Sentence{say("whole.last", left)}
 	}
-	out := []design.Sentence{say("whole.left", left, day)}
+	holds := "whole.left"
+	if page.Method == budgets.Envelope {
+		holds = "whole.envelopes"
+	}
+	out := []design.Sentence{say(holds, left, day)}
 	bills, each := design.Word("bills", design.AmountText(whole.Bills.Amount)), design.Word("each", design.AmountText(whole.PerDay))
 	switch {
 	case whole.PerDay.IsPositive() && whole.Bills.Amount.IsPositive():
@@ -149,10 +176,19 @@ func spare(page budgets.Page) bool {
 	return page.Pool == nil && page.Phase != budgets.Past && page.Unassigned != nil && page.Unassigned.IsPositive()
 }
 
+// earnsNothing reports that a plan for all the income has no income to go by.
+func earnsNothing(page budgets.Page) bool {
+	return page.Method == budgets.ZeroBased && page.Phase != budgets.Past && page.Income.Complete() && !page.Income.Amount.IsPositive()
+}
+
 // unplanned is about the income without a job. That more was given out than comes in is said below,
 // with what to do about it.
 func unplanned(page budgets.Page) []design.Sentence {
 	switch free := page.Unassigned; {
+	case earnsNothing(page):
+		return []design.Sentence{say("noIncome")}
+	case spare(page) && page.Method == budgets.ZeroBased:
+		return []design.Sentence{say("toPlan.month", design.Figure("amount", design.AmountText(*free), design.Plain), design.Word("month", design.Month(page.From)))}
 	case spare(page):
 		return []design.Sentence{say("toPlan", design.Word("amount", design.AmountText(*free)))}
 	case page.Method == budgets.ZeroBased && page.Phase != budgets.Past && free != nil && free.IsZero():

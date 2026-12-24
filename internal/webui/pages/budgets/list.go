@@ -121,7 +121,10 @@ func wholeBar(ctx context.Context, whole budgets.Whole) design.PaceBar {
 
 // signOf is the glyph before the name of a budget. One that counts tags has the tag, so that the names
 // line up.
-func signOf(line budgets.Line) string { return cmp.Or(line.Icon, "other") }
+func signOf(line budgets.Line) string { return sign(line.Icon) }
+
+// sign is the glyph of a category, or the one for all that have none, so that the names line up.
+func sign(icon string) string { return cmp.Or(icon, "other") }
 
 // note is what the figures of a bar leave open, one short thought per line: how often the budget
 // starts again, whose spending it counts, and why it allows what it allows.

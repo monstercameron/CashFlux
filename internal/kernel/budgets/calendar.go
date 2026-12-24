@@ -22,6 +22,7 @@ type calendar struct {
 	base      string
 	rates     currency.Rates
 	pooled    bool // the household rolls all leftover income forward
+	method    budgeting.Methodology
 }
 
 func (s service) view(r kernel.Reader, day time.Time) (calendar, error) {
@@ -43,7 +44,7 @@ func (s service) view(r kernel.Reader, day time.Time) (calendar, error) {
 	return calendar{
 		day: dateutil.DayStart(day), now: now, weekStart: p.WeekStartWeekday(), payday: p.PayAnchor(),
 		base: household.BaseCurrency, rates: household.RatesIn(household.BaseCurrency),
-		pooled: p.BudgetRolloverLeftover,
+		pooled: p.BudgetRolloverLeftover, method: budgeting.ParseMethodology(household.BudgetMethodology),
 	}, nil
 }
 
@@ -51,6 +52,24 @@ func (s service) view(r kernel.Reader, day time.Time) (calendar, error) {
 func (c calendar) of(b domain.Budget) calendar {
 	c.day = dateutil.DayStart(c.period().Own(b).Anchor)
 	return c
+}
+
+// carries reports whether what is left in a budget stays in it.
+func (c calendar) carries(b domain.Budget) bool {
+	return budgeting.ViewInput{HouseholdMethod: c.method}.Carries(b)
+}
+
+// startCarry lets a budget that did not carry money over until now do so from the period of the day, or from
+// its first period when it begins later. What was left before that stays out of it.
+func (c calendar) startCarry(b domain.Budget, before bool) (domain.Budget, error) {
+	if before || !c.carries(b) {
+		return b, nil
+	}
+	day := c.of(b).day
+	if day.Before(b.EffectiveFrom) {
+		day = dateutil.DayStart(b.EffectiveFrom)
+	}
+	return budgeting.StartCarry(b, day, c.weekStart, c.payday)
 }
 
 func (c calendar) period() budgeting.ViewPeriod {
@@ -84,7 +103,7 @@ func (c calendar) figures(r kernel.Reader) (budgeting.ViewInput, error) {
 	ledger := budgeting.NewNettedLedger(transactions, links)
 	return budgeting.ViewInput{
 		Ledger: &ledger, Transactions: transactions, Categories: categories, Recurring: recurring,
-		Rates: c.rates, Base: c.base, PoolRollover: c.pooled,
+		Rates: c.rates, Base: c.base, PoolRollover: c.pooled, HouseholdMethod: c.method,
 		Period: c.period(),
 	}, nil
 }

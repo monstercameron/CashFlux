@@ -167,8 +167,6 @@ type Line struct {
 	PerDay money.Money
 	// ProjectedOver is how far over the limit spending will go at this pace; zero when it will not.
 	ProjectedOver money.Money
-	// Envelope is what the envelope holds; nil under other methods.
-	Envelope *money.Money
 	// Previous is nil when the records do not have the whole period before this one.
 	Previous *Previous
 
@@ -193,7 +191,9 @@ type Bill struct {
 // Untracked is spending in a category that no budget counts, whoever is in view.
 type Untracked struct {
 	CategoryID, Name string
-	Spent            money.Money
+	// Icon is the glyph name of the category, or empty.
+	Icon  string
+	Spent money.Money
 	// FromGoals is the part of Spent that goals paid for.
 	FromGoals money.Money
 	// PassedOver are the budgets for this category, and why each does not count the spending. It is
@@ -261,6 +261,7 @@ type Pool struct {
 // FixedCost is a category with bills that are the same every month.
 type FixedCost struct {
 	CategoryID, Name string
+	Icon             string // the glyph name of the category, or empty
 	Expected, Paid   money.Money
 	Done             bool
 }
@@ -268,6 +269,7 @@ type FixedCost struct {
 // Irregular is a category with costs that do not come every month.
 type Irregular struct {
 	CategoryID, Name string
+	Icon             string // the glyph name of the category, or empty
 	Monthly, Spent   money.Money
 }
 

@@ -123,10 +123,7 @@ func (in calendar) withAmount(b, before domain.Budget, period domain.Period, amo
 			return b, err
 		}
 	}
-	if b.Rollover && !before.Rollover {
-		return budgeting.StartCarry(b, in.day, in.weekStart, in.payday)
-	}
-	return b, nil
+	return in.startCarry(b, in.carries(before))
 }
 
 func (s service) Remove(ctx context.Context, id string, stamp kernel.Stamp) (kernel.Receipt, error) {

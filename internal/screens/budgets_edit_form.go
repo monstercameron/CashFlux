@@ -530,6 +530,7 @@ func buildCoverContext(app *appstate.App, weekStart time.Weekday, payCycleAnchor
 		Base: engineenv.Vars(data), Txns: budgetLedgerForApp(app), Rates: rates, Now: now,
 		WeekStart: weekStart, PayCycleAnchor: payCycleAnchor, Defs: app.CustomFieldDefs(),
 		Categories: app.Categories(), Recurring: app.Recurring(), PoolRollover: uistate.CurrentPrefs().BudgetRolloverLeftover,
+		HouseholdMethod: budgeting.ParseMethodology(app.Settings().BudgetMethodology),
 	}
 }
 

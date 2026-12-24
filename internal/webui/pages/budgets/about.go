@@ -53,7 +53,7 @@ func (p *plan) particulars(ctx context.Context, why budgets.Why) []design.FactIt
 	if why.Line.OnlyOwner {
 		add("open.spending", i18n.T(ctx, "web.budgets.open.onlyOwner", i18n.Str("name", owner)))
 	}
-	if form.CarryOver {
+	if form.CarryOver || why.Line.Method == budgets.Envelope {
 		since := i18n.T(ctx, "web.form.yes")
 		if !form.CarriesFrom.IsZero() {
 			since = i18n.T(ctx, "web.budgets.open.since", i18n.Str("day", design.Day(ctx, form.CarriesFrom, today)))

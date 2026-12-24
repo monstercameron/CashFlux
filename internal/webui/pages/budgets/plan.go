@@ -115,7 +115,7 @@ func (p *plan) unbudgeted(ctx context.Context, page rx.Getter[budgets.Page]) h.N
 }
 
 func (p *plan) spendingRow(ctx context.Context, spending budgets.Untracked) design.Row {
-	row := design.Row{ID: spending.CategoryID, Title: spending.Name, Total: &kernel.Total{Amount: spending.Spent}}
+	row := design.Row{ID: spending.CategoryID, Title: spending.Name, Sign: sign(spending.Icon), Total: &kernel.Total{Amount: spending.Spent}}
 	if spending.CategoryID == "" {
 		row.ID, row.Title = "none", i18n.T(ctx, "web.budgets.none.category")
 		row.Actions = []widgets.Action{{ID: "sort", Label: kit.Msg("web.budgets.none.sort"), Variant: kit.Ghost, Href: "/transactions?category=none"}}

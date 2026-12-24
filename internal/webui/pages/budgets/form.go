@@ -43,10 +43,12 @@ type budgetForm struct {
 	from string
 	// hosts are the budgets that can count the spending instead.
 	hosts []budgets.Line
+	// method is how the household budgets.
+	method budgets.Method
 }
 
 func (p *plan) form(ctx context.Context, open record) budgetForm {
-	return budgetForm{Choices: open.choices, plan: p, asked: open.asked, from: design.Day(ctx, open.day, p.kernel.Today())}
+	return budgetForm{Choices: open.choices, plan: p, asked: open.asked, method: p.data.Peek().Method, from: design.Day(ctx, open.day, p.kernel.Today())}
 }
 
 // draftOf is a budget as its form opens.

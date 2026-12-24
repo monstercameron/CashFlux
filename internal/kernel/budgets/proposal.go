@@ -54,6 +54,10 @@ type PlanAsk struct {
 	// Max is the most the plan may give out in the month. What is not kept shrinks to fit, all by
 	// the same share.
 	Max *money.Money
+	// RestID is the row that gets what the others leave of the income, or of Max when that is less, so that
+	// nothing stays unassigned. It works for rows that CanTakeRest, and one without a budget gets one. An
+	// amount in Kept wins.
+	RestID string
 }
 
 // Proposal is a plan for a month that has not been saved. Its totals are for the month and in the
@@ -91,6 +95,8 @@ type ProposalRow struct {
 	// Running marks a budget whose period began before the month and goes on after it. It only
 	// changes when a person decides so.
 	Running bool
+	// CanTakeRest reports that PlanAsk.RestID can name the row, and TakesRest that it got what is left.
+	CanTakeRest, TakesRest bool
 	// Spent is what was spent in Proposal.SpentIn; nil without an exchange rate. Current is the
 	// amount as it is, zero for a new budget, and Amount the proposed one, both for one period.
 	Spent           *money.Money
@@ -213,7 +219,7 @@ func (p *planner) load(r kernel.Reader) error {
 	for _, c := range without {
 		b := domain.Budget{ID: c.ID, Name: c.Name, CategoryID: c.ID, Period: domain.PeriodMonthly, Limit: money.Zero(p.base), Scope: domain.ScopeShared, OwnerID: Shared}
 		row := planRow{budget: b, ProposalRow: ProposalRow{ID: c.ID, Name: c.Name, New: true, Period: Monthly, Current: b.Limit}}
-		row.Included = slices.Contains(p.ask.IncludeIDs, c.ID) || p.ask.IncludeIDs == nil && budgets == 0
+		row.Included = c.ID == p.ask.RestID || slices.Contains(p.ask.IncludeIDs, c.ID) || p.ask.IncludeIDs == nil && budgets == 0
 		covers := categorytree.DescendantsOfAll(p.figures.Categories, []string{c.ID})
 		before := len(p.rows)
 		if err := p.add(row, bills, covers, &problems); err != nil {
@@ -292,6 +298,7 @@ func (p *planner) add(row planRow, bills, covers map[string]bool, problems *kern
 		}
 		row.Kept, row.Amount = true, kept
 	}
+	row.CanTakeRest = !row.Running && len(row.Missing) == 0 && row.Period == Monthly && code == p.base
 	p.rows = append(p.rows, row)
 	return nil
 }
@@ -440,11 +447,31 @@ func (p *planner) split(income int64) error {
 	return nil
 }
 
+// giveRest gives a row what the others leave of the income, or of the maximum when that is less. Without
+// knowing both the income and what the others get, it keeps its amount.
+func (p *planner) giveRest(row *planRow, income kernel.Total, others int64, known bool) error {
+	if !known || !income.Complete() || !income.Amount.IsPositive() {
+		return nil
+	}
+	may := income.Amount.Amount
+	if p.ask.Max != nil {
+		may = min(may, p.ask.Max.Amount)
+	}
+	rest, err := budgeting.Rest(may, others)
+	row.Amount, row.TakesRest = money.New(rest, p.base), true
+	return err
+}
+
 // propose makes the plan fit and adds it up.
 func (p *planner) propose(r kernel.Reader) (Proposal, error) {
 	fail := func(err error) (Proposal, error) { return Proposal{}, err }
 	out := Proposal{Month: p.month, SpentIn: p.spentIn(), Accounts: p.accounts, Plan: Plan{Day: p.month}}
+	var err error
+	if out.Income, err = join(p.page.Income, p.page.CarriedIn); err != nil {
+		return fail(err)
+	}
 	fixed, free := p.accounts.Amount.Amount, int64(0)
+	var last *planRow // It gets the rest.
 	missing := slices.Clone(p.accounts.Missing)
 	var rows []*planRow
 	var weights []int64
@@ -455,6 +482,10 @@ func (p *planner) propose(r kernel.Reader) (Proposal, error) {
 		}
 		if len(row.Missing) > 0 {
 			missing = append(missing, row.Missing...)
+			continue
+		}
+		if row.ID == p.ask.RestID && row.CanTakeRest && !row.Kept {
+			last = row
 			continue
 		}
 		monthly, err := p.perMonth(row.budget, row.Amount)
@@ -493,11 +524,16 @@ func (p *planner) propose(r kernel.Reader) (Proposal, error) {
 		}
 	}
 	missing = p.missing(missing)
+	if last != nil {
+		if err := p.giveRest(last, out.Income, total, len(missing) == 0); err != nil {
+			return fail(err)
+		}
+		if total, err = money.Add(total, last.Amount.Amount); err != nil {
+			return fail(err)
+		}
+	}
 	out.Total = kernel.Total{Amount: money.New(total, p.base), Missing: missing}
 	out.Fixed = kernel.Total{Amount: money.New(fixed, p.base), Missing: missing}
-	if out.Income, err = join(p.page.Income, p.page.CarriedIn); err != nil {
-		return fail(err)
-	}
 	if out.Income.Amount.IsPositive() && out.Income.Complete() && out.Total.Complete() {
 		rest, err := out.Income.Amount.Sub(out.Total.Amount)
 		if err != nil {

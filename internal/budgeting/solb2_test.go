@@ -19,7 +19,7 @@ func TestSOLB2EnvelopeStartAndPast(t *testing.T) {
 		date string
 		want int64
 	}{{"2026-09-15", 10000}, {"2026-10-15", 17000}} {
-		got, err := EnvelopeAvailableAnchored(b, tx, mustDate(tt.date), time.Monday, time.Time{}, currency.Rates{Base: "USD"}, nil)
+		got, err := envelopeAvailable(b, tx, mustDate(tt.date), time.Monday, currency.Rates{Base: "USD"})
 		if err != nil || got.Amount != tt.want {
 			t.Errorf("%s: %v, %v; want %d", tt.date, got, err, tt.want)
 		}
@@ -29,7 +29,7 @@ func TestSOLB2SavingEnvelope(t *testing.T) {
 	b := domain.Budget{CategoryID: "save", Period: domain.PeriodMonthly, Direction: domain.DirectionSave, Limit: usd(10000), RolloverStart: mustDate("2026-09-01")}
 	tx := expense(3000, "USD", "save", "", "2026-09-10")
 	tx.TransferAccountID = "pair"
-	got, err := EnvelopeAvailableAnchored(b, []domain.Transaction{tx}, mustDate("2026-10-15"), time.Monday, time.Time{}, currency.Rates{Base: "USD"}, nil)
+	got, err := envelopeAvailable(b, []domain.Transaction{tx}, mustDate("2026-10-15"), time.Monday, currency.Rates{Base: "USD"})
 	if err != nil || got.Amount != 17000 {
 		t.Fatalf("saving envelope: %v %v; want 17000", got, err)
 	}
@@ -118,9 +118,6 @@ func TestSOLB2BoundedRolloverAndEnvelope(t *testing.T) {
 	in := ViewInput{Base: "USD", Rates: currency.Rates{Base: "USD"}, Period: ViewPeriod{Anchor: mustDate("2026-10-19"), Now: mustDate("2026-10-19"), WeekStart: time.Monday}, Transactions: []domain.Transaction{expense(1, "USD", "food", "", "0026-01-01")}}
 	if _, err := EvaluateRolloverView(b, in, nil); err == nil {
 		t.Error("unbounded rollover accepted")
-	}
-	if _, err := EnvelopeRolloverView(b, in, nil); err == nil {
-		t.Error("unbounded envelope accepted")
 	}
 	v := EvaluateViewBudget(b, in)
 	if v.Valid || v.Error == nil {

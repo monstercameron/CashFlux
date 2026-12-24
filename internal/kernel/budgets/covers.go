@@ -83,7 +83,7 @@ func checkMove(planned map[string]domain.Budget, to domain.Budget, move Move, fo
 	}
 	if !move.FromNext.IsZero() {
 		switch {
-		case to.Rollover || in.PoolRollover || forGood:
+		case in.Carries(to) || in.PoolRollover || forGood:
 			problems.Add("", ProblemFromNext, to.Name)
 		case move.FromNext.Currency != to.Limit.Currency:
 			problems.Add("", ProblemCurrency, to.Limit.Currency)
@@ -163,6 +163,6 @@ func (c calendar) formulas(r kernel.Reader) (coverformula.Context, error) {
 	}
 	return coverformula.Context{
 		Base: engineenv.Vars(data), Txns: *figures.Ledger, Rates: c.rates, Now: c.now, WeekStart: c.weekStart,
-		PayCycleAnchor: c.payday, Defs: data.CustomDefs, Categories: data.Categories, Recurring: data.Recurring, PoolRollover: c.pooled,
+		PayCycleAnchor: c.payday, Defs: data.CustomDefs, Categories: data.Categories, Recurring: data.Recurring, PoolRollover: c.pooled, HouseholdMethod: c.method,
 	}, nil
 }

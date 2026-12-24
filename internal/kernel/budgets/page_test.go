@@ -197,9 +197,6 @@ func write(out *bytes.Buffer, p budgets.Page) {
 	for _, l := range p.Budgets {
 		fmt.Fprintf(out, "  %-6s %s..%s %s %d%%: %v + %v + %v = %v; spent %v left %v; bills %v free %v; a day %v; over by %v", l.ID,
 			l.From.Format("01-02"), l.To.Format("01-02"), l.State, l.Percent, l.Base, l.CarriedIn, l.Raised, l.Limit, l.Spent, l.Left, l.BillsDue.Amount, l.Free, l.PerDay, l.ProjectedOver)
-		if l.Envelope != nil {
-			fmt.Fprintf(out, "; holds %v", *l.Envelope)
-		}
 		if l.Previous != nil {
 			fmt.Fprintf(out, "; before %v of %v", l.Previous.Spent, l.Previous.Limit)
 		}

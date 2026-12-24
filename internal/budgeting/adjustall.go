@@ -98,7 +98,7 @@ func AdjustOverlaysAt(budgets []domain.Budget, in ViewInput) AdjustOverlays {
 			}
 			continue
 		}
-		if !b.Rollover && !in.PoolRollover {
+		if !in.Carries(b) && !in.PoolRollover {
 			start, _ := PeriodRangeAnchored(b.Period, in.Period.Anchor, in.Period.WeekStart, in.Period.PayCycleAnchor)
 			out[b.ID] = b.PeriodBoost(start)
 		}

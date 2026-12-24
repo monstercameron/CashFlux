@@ -36,14 +36,16 @@ type Context struct {
 	Categories     []domain.Category
 	Recurring      []domain.Recurring
 	PoolRollover   bool
+	// HouseholdMethod is how the household budgets.
+	HouseholdMethod budgeting.Methodology
 }
 
 // ViewInput returns the shared budget evaluator inputs for formulas and covers.
 func (c Context) ViewInput() budgeting.ViewInput {
 	return budgeting.ViewInput{Ledger: &c.Txns, Transactions: c.Txns,
 		Categories: c.Categories, Recurring: c.Recurring, Rates: c.Rates, Base: c.Rates.Base,
-		PoolRollover: c.PoolRollover,
-		Period:       budgeting.ViewPeriod{Anchor: c.Now, Now: c.Now, WeekStart: c.WeekStart, PayCycleAnchor: c.PayCycleAnchor}}
+		PoolRollover: c.PoolRollover, HouseholdMethod: c.HouseholdMethod,
+		Period: budgeting.ViewPeriod{Anchor: c.Now, Now: c.Now, WeekStart: c.WeekStart, PayCycleAnchor: c.PayCycleAnchor}}
 }
 
 // EvalInBudget evaluates expr in b's context and returns the numeric result in MAJOR

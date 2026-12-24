@@ -210,3 +210,42 @@ func TestSavedProposalsAreWhatThePageShows(t *testing.T) {
 		t.Errorf("only %d plans had a maximum", shrunk)
 	}
 }
+
+// The rest goes to one budget, so that all the income has a job.
+func TestAProposalGivesTheRestAway(t *testing.T) {
+	_, api := planned(t)
+	april := date(4, 1)
+	for _, tt := range []struct {
+		name  string
+		ask   budgets.PlanAsk
+		id    string
+		want  int64
+		takes bool
+		free  int64
+	}{
+		{"to one that saves up", budgets.PlanAsk{RestID: "pot"}, "pot", 135000, true, 0},
+		{"to a category without a budget", budgets.PlanAsk{RestID: "pets"}, "pets", 115000, true, 0},
+		{"no more than the maximum", budgets.PlanAsk{RestID: "fun", Max: ptr(usd(200000))}, "fun", 25000, true, 100000},
+		{"others shrink first and leave nothing", budgets.PlanAsk{RestID: "fun", Max: ptr(usd(100000))}, "fun", 0, true, 200000},
+		{"somebody typed an amount", budgets.PlanAsk{RestID: "fun", Kept: map[string]money.Money{"fun": usd(700)}}, "fun", 700, false, 124300},
+		{"nothing is left", budgets.PlanAsk{RestID: "fun", Kept: map[string]money.Money{"rent": usd(400000)}}, "fun", 0, true, -175000},
+		{"not to one that runs on", budgets.PlanAsk{RestID: "insurance"}, "insurance", 120000, false, 115000},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			tt.ask.Day, tt.ask.Start = april, budgets.StartNow
+			got := propose(t, api, tt.ask)
+			row := got.Rows[slices.IndexFunc(got.Rows, func(r budgets.ProposalRow) bool { return r.ID == tt.id })]
+			if row.Amount.Amount != tt.want || row.TakesRest != tt.takes || !row.Included {
+				t.Errorf("the row is %+v, want %d", row, tt.want)
+			}
+			if got.Unassigned == nil || got.Unassigned.Amount != tt.free || got.Total.Amount.Amount != 300000-tt.free {
+				t.Errorf("%v of the income is left after giving out %v", got.Unassigned, got.Total.Amount)
+			}
+		})
+	}
+	// Without income there is no rest.
+	_, api = household(t)
+	if got := propose(t, api, budgets.PlanAsk{Day: april, RestID: "fun-budget"}); got.Rows[1].TakesRest || got.Total.Amount != usd(70000) || !got.Rows[1].CanTakeRest {
+		t.Errorf("without income: %+v", got)
+	}
+}

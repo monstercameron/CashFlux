@@ -4,6 +4,7 @@ package budgeting
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"slices"
@@ -130,5 +131,16 @@ func TestFitMatchesTheProvedModel(t *testing.T) {
 	}
 	if got, err := FitRest(5, 0, []int64{0, 0}); err != nil || !slices.Equal(got, []int64{0, 0}) {
 		t.Errorf("nothing to share it by: %v, %v", got, err)
+	}
+}
+
+func TestTheRestMatchesTheProvedModel(t *testing.T) {
+	for _, v := range vectors(t, "rest.tsv", 3) {
+		if got, err := Rest(v[0][0], v[1][0]); err != nil || got != v[2][0] {
+			t.Errorf("Rest(%d, %d) = %d, %v; the model says %d", v[0][0], v[1][0], got, err, v[2][0])
+		}
+	}
+	if _, err := Rest(-2, math.MaxInt64); err == nil {
+		t.Error("a rest that no amount can hold is not refused")
 	}
 }

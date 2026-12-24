@@ -45,10 +45,12 @@ func Page(area budgets.API) router.PageFunc {
 		p.opened = design.ReadBy(ctx, p.asked, p.record)
 		p.whole = design.ReadBy(ctx, p.yearAsked, p.loadYear)
 		add := panel{verb: openVerb, id: design.OpenNew}
+		// With one amount for everything there is nothing to add: the page has the way to change it.
+		adds := func(t *rx.Track) bool { page, _ := p.data.Get(t); return p.canEdit() && page.Pool == nil }
 		return h.Fragment(
 			design.Page(ctx, design.PageOpts{
 				Keys: map[string]func(){design.KeyAdd: func() {
-					if p.canEdit() && !p.asked(rx.Untracked()).panel.open() {
+					if adds(rx.Untracked()) && !p.asked(rx.Untracked()).panel.open() {
 						p.open(add)
 					}
 				}},
@@ -56,7 +58,7 @@ func Page(area budgets.API) router.PageFunc {
 				Scope: p.scope,
 				Main:  &widgets.Action{ID: "add", Label: kit.Msg("web.budgets.add"), Href: add.href()},
 				// Without budgets the empty view offers it.
-				MainWhen: func(t *rx.Track) bool { page, _ := p.data.Get(t); return p.canEdit() && len(page.Budgets) > 0 },
+				MainWhen: func(t *rx.Track) bool { page, _ := p.data.Get(t); return adds(t) && len(page.Budgets) > 0 },
 				ViewOnly: func(*rx.Track) bool { return !p.canEdit() },
 				Opening:  func(t *rx.Track) *design.Opening { return p.opening(ctx, t) },
 				MoreFn:   func(t *rx.Track) []widgets.MenuEntry { return p.monthly(t) },

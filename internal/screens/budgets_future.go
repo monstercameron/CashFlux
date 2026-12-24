@@ -260,13 +260,14 @@ func calculateBudgetFutureTotals(app *appstate.App, member string, w period.Wind
 	transactions := app.Transactions()
 	categories := app.Categories()
 	input := budgeting.ViewInput{
-		Period:       budgeting.ResolveViewPeriod(start, end, now, p.WeekStartWeekday(), budgetPayCycleAnchor(p.PayCycleAnchor)),
-		Transactions: transactions,
-		Categories:   categories,
-		Recurring:    app.Recurring(),
-		Rates:        rates,
-		Base:         base,
-		PoolRollover: p.BudgetRolloverLeftover,
+		Period:          budgeting.ResolveViewPeriod(start, end, now, p.WeekStartWeekday(), budgetPayCycleAnchor(p.PayCycleAnchor)),
+		Transactions:    transactions,
+		Categories:      categories,
+		Recurring:       app.Recurring(),
+		Rates:           rates,
+		Base:            base,
+		PoolRollover:    p.BudgetRolloverLeftover,
+		HouseholdMethod: budgeting.ParseMethodology(settings.BudgetMethodology),
 	}
 	budgets := budgeting.ViewBudgets(app.Budgets(), member)
 	statuses := make([]budgeting.Status, 0, len(budgets))

@@ -59,7 +59,7 @@ func Records(r kernel.Reader, now time.Time) (figures.Records, error) {
 		return out, err
 	}
 	start, end := dateutil.MonthRange(now)
-	data := engineenv.Data{Now: now, Rates: Rates(household), PeriodStart: start, PeriodEnd: end, IdleBenchmarkAPRPercent: p.IdleCashBenchmarkAPR}.WithPreferences(p)
+	data := engineenv.Data{Now: now, HouseholdMethod: budgeting.ParseMethodology(household.BudgetMethodology), Rates: Rates(household), PeriodStart: start, PeriodEnd: end, IdleBenchmarkAPRPercent: p.IdleCashBenchmarkAPR}.WithPreferences(p)
 	var groups []domain.AccountGroup
 	var events []domain.Event
 	for _, load := range []func() error{

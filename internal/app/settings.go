@@ -1206,10 +1206,7 @@ func settingsTabBody(props settingsTabBodyProps) uic.Node {
 		curMethod = budgeting.ParseMethodology(a.Settings().BudgetMethodology)
 	}
 	setMethod := func(val string) {
-		if a := appstate.Default; a != nil {
-			s := a.Settings()
-			s.BudgetMethodology = val
-			_ = a.PutSettings(s)
+		if screens.SetBudgetMethod(val) {
 			bump() // re-render the budgets view with the new methodology
 			// QA L2: auto-saving controls announce the save instead of persisting
 			// silently (the QA had to navigate away and back to confirm).

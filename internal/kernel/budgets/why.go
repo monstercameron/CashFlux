@@ -178,6 +178,20 @@ func categoryIconOf(category domain.Category, byID map[string]domain.Category) s
 	return caticon.ForChain(category, above)
 }
 
+// icons returns what names the glyph of a category by its id, empty for one that is not there.
+func (p picture) icons() func(id string) string {
+	byID := make(map[string]domain.Category, len(p.figures.Categories))
+	for _, c := range p.figures.Categories {
+		byID[c.ID] = c
+	}
+	return func(id string) string {
+		if c, ok := byID[id]; ok {
+			return categoryIconOf(c, byID)
+		}
+		return ""
+	}
+}
+
 func (p picture) why(line Line, v budgeting.ViewBudget, shopName func(string) string) (Why, error) {
 	out := Why{Line: line}
 	if !v.Valid {

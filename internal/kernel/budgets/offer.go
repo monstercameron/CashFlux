@@ -115,7 +115,7 @@ func (p picture) needs(r kernel.Reader, all []domain.Budget, ask CoverAsk) ([]ne
 // fromNext takes what each budget needs from its own next period, as far as that has it.
 func (p picture) fromNext(needs []need, out *CoverOffer) error {
 	for _, n := range needs {
-		if n.budget.Rollover || p.pooled {
+		if p.figures.Carries(n.budget) || p.pooled {
 			var problems kernel.Problems
 			problems.Add("", ProblemFromNext, n.budget.Name)
 			return problems.Err()

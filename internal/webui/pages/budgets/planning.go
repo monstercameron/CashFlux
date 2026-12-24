@@ -29,6 +29,8 @@ type planDraft struct {
 	Max   *money.Money
 	// Give are the ids of the categories without a budget that get one.
 	Give []string
+	// Rest is the id of the row that gets what the others leave of the income, or empty.
+	Rest string
 }
 
 // proposed is a plan with what was asked for.
@@ -43,6 +45,8 @@ type planner struct {
 	asked asked
 	// base is the currency of the totals.
 	base string
+	// rest are the rows that can get what the others leave; none without a known income.
+	rest []kit.Option
 	// without are the categories no budget counts.
 	without []kit.Option
 	draft   planDraft
@@ -71,6 +75,9 @@ func (p *plan) planning(ctx context.Context, open record) h.Node {
 		plan: p, asked: open.asked, base: first.Total.Amount.Currency, do: design.NewCommand(ctx),
 		draft: planDraft{Start: string(p.startOf()), Give: []string{}},
 		typed: rx.NewEqual(map[string]*money.Money{}, func(a, b map[string]*money.Money) bool { return reflect.DeepEqual(a, b) }),
+	}
+	if first.Unassigned != nil {
+		v.rest = restOptions(first.Rows)
 	}
 	for _, row := range first.Rows {
 		if !row.New {
@@ -124,10 +131,10 @@ func (v *planner) wanted(typed map[string]*money.Money) *budgets.PlanAsk {
 	ask := &budgets.PlanAsk{
 		Day: v.asked.day, MemberID: v.asked.member, Start: budgets.PlanStart(v.draft.Start), Max: v.draft.Max,
 		// Nil would let the kernel choose again.
-		IncludeIDs: append([]string{}, v.draft.Give...), Kept: map[string]money.Money{},
+		IncludeIDs: append([]string{}, v.draft.Give...), Kept: map[string]money.Money{}, RestID: v.draft.Rest,
 	}
 	for id, amount := range typed {
-		if amount != nil {
+		if amount != nil && id != v.draft.Rest {
 			ask.Kept[id] = *amount
 		}
 	}
@@ -160,10 +167,29 @@ func (v *planner) fields(m *validate.TypedForm[planDraft]) []widgets.FormField[p
 		design.AmountInput(m, most, func(d planDraft) *money.Money { return d.Max }, func(d *planDraft, a *money.Money) { d.Max = a },
 			func(planDraft) string { return v.base }),
 	}
+	if len(v.rest) > 0 {
+		rest := label("rest")
+		rest.Help = kit.Msg("web.budgets.next.restHelp")
+		out = append(out, design.ChoiceInput(m, rest, func(d planDraft) string { return d.Rest }, func(d *planDraft, id string) { d.Rest = id }, v.rest))
+	}
 	if len(v.without) > 0 {
 		give := label("give")
 		give.Placeholder = kit.Msg("web.budgets.form.pickCategories")
 		out = append(out, design.ListInput(m, give, func(d planDraft) []string { return d.Give }, func(d *planDraft, ids []string) { d.Give = ids }, v.without))
+	}
+	return out
+}
+
+// restOptions are the rows that can get what the others leave, and to leave it.
+func restOptions(rows []budgets.ProposalRow) []kit.Option {
+	out := []kit.Option{{Value: "", Label: kit.Msg("web.budgets.next.restNone")}}
+	for _, row := range rows {
+		if row.CanTakeRest {
+			out = append(out, kit.Option{Value: row.ID, Label: kit.Lit(row.Name)})
+		}
+	}
+	if len(out) == 1 {
+		return nil
 	}
 	return out
 }
@@ -203,12 +229,14 @@ func (v *planner) rows(ctx context.Context, t *rx.Track, plan budgets.Proposal) 
 			continue
 		}
 		line := design.AmountRow{ID: row.ID, Title: row.Name, Detail: detail(ctx, plan, row), Currency: row.Amount.Currency, Amount: &row.Amount}
-		if amount, own := typed[row.ID]; own {
+		if amount, own := typed[row.ID]; own && !row.TakesRest {
 			line.Amount = amount
 		}
 		switch {
 		case len(row.Missing) > 0:
 			line.Note, line.NoteTone = i18n.T(ctx, "web.budgets.row.rate", i18n.Str("currencies", strings.Join(row.Missing, ", "))), design.Watch
+		case row.TakesRest:
+			line.Worked, line.Note = true, i18n.T(ctx, "web.budgets.next.takesRest")
 		case row.Running:
 			line.Note = i18n.T(ctx, "web.budgets.next.running")
 		case row.Period != budgets.Monthly:

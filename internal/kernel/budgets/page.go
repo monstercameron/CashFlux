@@ -158,14 +158,11 @@ func (p picture) phase() Phase {
 }
 
 func (p picture) method() budgeting.Methodology {
-	return budgeting.ParseMethodology(p.household.BudgetMethodology)
+	return p.calendar.method
 }
 
 func (p picture) methodOf(b domain.Budget) budgeting.Methodology {
-	if own := budgeting.Methodology(b.Methodology); b.Methodology != "" && own.Valid() {
-		return own
-	}
-	return p.method()
+	return p.calendar.method.Of(b)
 }
 
 // rated reports whether amounts in a currency can be converted.
@@ -192,13 +189,7 @@ func (p picture) line(r kernel.Reader, v budgeting.ViewBudget) (Line, error) {
 	line := p.figuresOf(v)
 	line.OwnerName = p.members[line.OwnerID]
 	if len(line.CategoryIDs) > 0 {
-		byID := make(map[string]domain.Category, len(p.figures.Categories))
-		for _, c := range p.figures.Categories {
-			byID[c.ID] = c
-		}
-		if c, ok := byID[line.CategoryIDs[0]]; ok {
-			line.Icon = categoryIconOf(c, byID)
-		}
+		line.Icon = p.icons()(line.CategoryIDs[0])
 	}
 	p.stand(&line)
 	var err error
@@ -245,13 +236,6 @@ func (p picture) figuresOf(v budgeting.ViewBudget) Line {
 	p.addUnratedBills(&line, v)
 	if v.HasPrior {
 		line.Previous = &Previous{Limit: v.Prior.Limit, Spent: v.Prior.Spent}
-	}
-	if p.methodOf(b) == budgeting.MethodEnvelope {
-		if available, err := budgeting.EnvelopeAvailableForView(b, p.figures, v.Covers); err == nil {
-			line.Envelope = &available
-		} else {
-			line.Missing = p.unratedIn(v)
-		}
 	}
 	return line
 }

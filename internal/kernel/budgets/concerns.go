@@ -55,18 +55,11 @@ type Concern struct {
 }
 
 func (s service) concerns(r kernel.Reader, p picture, page *Page) error {
-	about, err := p.budgetConcerns(r, page)
-	if err != nil {
-		return err
-	}
-	if page.Unassigned != nil && page.Unassigned.IsNegative() && page.Phase != Past {
-		about[PlanTooBig] = []Concern{{Amount: page.Unassigned.Abs()}}
-	}
-	if err := incomeConcern(about, page); err != nil {
-		return err
-	}
-	if err := fundsConcern(about, page); err != nil {
-		return err
+	about := make(map[ConcernKind][]Concern)
+	if page.Pool == nil { // One amount for everything does not look at the budgets or their plan.
+		if err := p.planConcerns(r, about, page); err != nil {
+			return err
+		}
 	}
 	if page.Phase != Future {
 		left, _, err := s.leftover(r, p.member)
@@ -87,9 +80,22 @@ func (s service) concerns(r kernel.Reader, p picture, page *Page) error {
 	return nil
 }
 
+// planConcerns looks at the budgets and at what they come to.
+func (p picture) planConcerns(r kernel.Reader, about map[ConcernKind][]Concern, page *Page) error {
+	if err := p.budgetConcerns(r, about, page); err != nil {
+		return err
+	}
+	if page.Unassigned != nil && page.Unassigned.IsNegative() && page.Phase != Past {
+		about[PlanTooBig] = []Concern{{Amount: page.Unassigned.Abs()}}
+	}
+	if err := incomeConcern(about, page); err != nil {
+		return err
+	}
+	return fundsConcern(about, page)
+}
+
 // budgetConcerns looks at each budget, which are sorted with the worst first.
-func (p picture) budgetConcerns(r kernel.Reader, page *Page) (map[ConcernKind][]Concern, error) {
-	about := make(map[ConcernKind][]Concern)
+func (p picture) budgetConcerns(r kernel.Reader, about map[ConcernKind][]Concern, page *Page) error {
 	var over []Line
 	var unknown Concern
 	for _, line := range page.Budgets {
@@ -134,11 +140,11 @@ func (p picture) budgetConcerns(r kernel.Reader, page *Page) (map[ConcernKind][]
 		}
 		sum, err := p.sum(r, amounts)
 		if err != nil {
-			return nil, err
+			return err
 		}
 		about[SeveralOver] = []Concern{{Count: len(over), Amount: sum.Amount, Missing: sum.Missing}}
 	}
-	return about, nil
+	return nil
 }
 
 // incomeConcern compares what came in with what the plan counts on, once half of the days are over

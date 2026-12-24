@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
+	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/engineenv"
 	"github.com/monstercameron/CashFlux/internal/healthscore"
 	"github.com/monstercameron/CashFlux/internal/icon"
@@ -43,8 +44,8 @@ func liveHealthData(app *appstate.App, now time.Time) engineenv.Data {
 		Ledger:   budgetLedgerForApp(app),
 		Accounts: app.Accounts(), Transactions: app.Transactions(),
 		Budgets: app.Budgets(), Categories: app.Categories(), Recurring: app.Recurring(),
-		Rates: settings.RatesIn(base),
-		Now:   now,
+		Rates: settings.RatesIn(base), HouseholdMethod: budgeting.ParseMethodology(settings.BudgetMethodology),
+		Now: now,
 	}.WithPreferences(uistate.LoadPrefs())
 }
 

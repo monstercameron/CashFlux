@@ -83,12 +83,13 @@ type Data struct {
 	PeriodStart time.Time
 	PeriodEnd   time.Time
 	WeekStart   time.Weekday // week anchor for per-budget period windows (default Sunday)
-	// PayCycleAnchor and PoolRollover are the household's budget settings, so that a budget here is
+	// PayCycleAnchor, PoolRollover and HouseholdMethod are the household's budget settings, so that a budget here is
 	// judged as on the budgets page.
-	PayCycleAnchor time.Time
-	PoolRollover   bool
-	CustomDefs     []customfields.Def
-	Molecules      []domain.Molecule
+	PayCycleAnchor  time.Time
+	PoolRollover    bool
+	HouseholdMethod budgeting.Methodology
+	CustomDefs      []customfields.Def
+	Molecules       []domain.Molecule
 	// Pools are user-defined groups of accounts (see the investments page); each becomes a
 	// pool_<slug>_value engine variable so a group's combined value is usable in formulas.
 	Pools []PoolDef

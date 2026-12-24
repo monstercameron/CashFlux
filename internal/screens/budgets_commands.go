@@ -61,6 +61,14 @@ func runBudgetsNoticed(command func(context.Context, budgetkernel.API) (kernel.R
 	return receipt, err == nil
 }
 
+// SetBudgetMethod changes how the household budgets, and reports whether it did.
+func SetBudgetMethod(method string) bool {
+	_, done := runBudgetsNoticed(func(ctx context.Context, api budgetkernel.API) (kernel.Receipt, error) {
+		return api.SetMethod(ctx, budgetkernel.Method(method))
+	})
+	return done
+}
+
 // proposedBudget is a monthly budget of the whole household for one category.
 func proposedBudget(b domain.Budget) budgetkernel.Draft {
 	return budgetkernel.Draft{

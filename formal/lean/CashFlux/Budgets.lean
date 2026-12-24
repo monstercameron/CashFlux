@@ -463,6 +463,22 @@ theorem usual_le_most (l : List Nat) : usual l ≤ most l := by
     · exact roundNat_le _ _ _ (by omega) total
     · exact Nat.zero_le _
 
+/-! ### Giving the rest away -/
+
+/-- What is left of what may be given out once the other amounts of a plan have theirs. -/
+def rest (may others : Int) : Int := max (may - others) 0
+
+/-- **Nothing stays without a job**: with the rest the plan gives out exactly what it may. -/
+theorem rest_total (may others : Int) (room : others ≤ may) : others + rest may others = may := by
+  unfold rest; omega
+
+/-- A plan that gives out too much already leaves nothing, and never takes anything away. -/
+theorem rest_none (may others : Int) (over : may ≤ others) : rest may others = 0 := by
+  unfold rest; omega
+
+theorem rest_nonneg (may others : Int) : 0 ≤ rest may others := by
+  unfold rest; omega
+
 /-! ### Making a plan fit -/
 
 /-- What the amounts of a plan shrink to when it may give out `free` units and those that cannot be

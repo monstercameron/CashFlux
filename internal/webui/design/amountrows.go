@@ -26,6 +26,8 @@ type AmountRow struct {
 	NoteTone Tone
 	Currency string
 	Amount   *money.Money // nil is an empty field
+	// Worked marks an amount that follows from the others: it is there to read, not to change.
+	Worked bool
 }
 
 // AmountRowsOpts parameterises AmountRows.
@@ -54,6 +56,9 @@ var (
 	}}
 	amountRowStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: grid; grid-template-columns: minmax(0, 1fr) minmax(7rem, 9.5rem); align-items: start; gap: var(--fw-space-2xs) var(--fw-space-md); padding-block: var(--fw-space-xs); border-block-end: var(--fw-line-subtle)"))
+	}}
+	workedStyle = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("margin: 0; text-align: end; font-weight: var(--fw-weight-semibold); font-variant-numeric: tabular-nums"))
 	}}
 	amountRowNoteStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("margin: 0; color: var(--fw-muted)"),
@@ -103,7 +108,16 @@ func amountRow(ctx context.Context, o AmountRowsOpts, row rx.Read[AmountRow]) h.
 		h.Div(h.Strong(h.Text(func(t *rx.Track) string { return row.Get(t).Title })),
 			line(noteStyle.Sheet(), func(r AmountRow) string { return r.Detail }),
 			h.Div(h.Aria("live", "polite"), line(amountRowNoteStyle.Sheet(), func(r AmountRow) string { return r.Note }))),
-		fieldView(ctx, "amount-"+row.Peek().ID, plainOf(field), nil))
+		h.IfElse(func(t *rx.Track) bool { return row.Get(t).Worked },
+			func(context.Context) h.Node {
+				return h.P(workedStyle.Sheet(), h.Text(func(t *rx.Track) string {
+					if amount := row.Get(t).Amount; amount != nil {
+						return AmountText(*amount)
+					}
+					return ""
+				}))
+			},
+			func(ctx context.Context) h.Node { return fieldView(ctx, "amount-"+row.Peek().ID, plainOf(field), nil) }))
 }
 
 func sameAmount(a, b *money.Money) bool { return a == b || a != nil && b != nil && *a == *b }

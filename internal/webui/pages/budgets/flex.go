@@ -37,7 +37,7 @@ func (p *plan) flex(ctx context.Context, page rx.Getter[budgets.Page]) h.Node {
 // everydayGroup is the one amount and where it went.
 func (p *plan) everydayGroup(ctx context.Context, pool *budgets.Pool) design.Group {
 	group := design.Group{ID: "everyday", Title: i18n.T(ctx, "web.budgets.flex.everyday")}
-	if p.canEdit() {
+	if p.canEdit() && pool.Target.IsPositive() { // Until there is an amount the answer above asks for it.
 		group.Action = &widgets.Action{ID: "change", Label: kit.Msg("web.budgets.flex.change"), Variant: kit.Ghost, Href: panel{verb: openVerb, id: everydayID}.href()}
 	}
 	// The kernel judges the amount like that of a budget, so it reads like one.
@@ -52,7 +52,7 @@ func (p *plan) everydayGroup(ctx context.Context, pool *budgets.Pool) design.Gro
 		group.Rows = append(group.Rows, row)
 	}
 	for _, spending := range pool.Everyday {
-		row := design.Row{ID: "at-" + spending.CategoryID, Title: spending.Name, Total: &kernel.Total{Amount: spending.Spent}}
+		row := design.Row{ID: "at-" + spending.CategoryID, Title: spending.Name, Sign: sign(spending.Icon), Total: &kernel.Total{Amount: spending.Spent}}
 		if spending.CategoryID == "" {
 			row.Title = i18n.T(ctx, "web.budgets.none.category")
 		}
@@ -81,7 +81,7 @@ func each[T any](ctx context.Context, items []T, row func(context.Context, T) de
 }
 
 func billRow(ctx context.Context, bill budgets.FixedCost) design.Row {
-	row := design.Row{ID: bill.CategoryID, Title: bill.Name, Total: &kernel.Total{Amount: bill.Paid}}
+	row := design.Row{ID: bill.CategoryID, Title: bill.Name, Sign: sign(bill.Icon), Total: &kernel.Total{Amount: bill.Paid}}
 	switch {
 	case bill.Done:
 		row.Detail = i18n.T(ctx, "web.budgets.flex.paid")
@@ -94,7 +94,7 @@ func billRow(ctx context.Context, bill budgets.FixedCost) design.Row {
 }
 
 func irregularRow(ctx context.Context, cost budgets.Irregular) design.Row {
-	row := design.Row{ID: cost.CategoryID, Title: cost.Name, Total: &kernel.Total{Amount: cost.Spent}}
+	row := design.Row{ID: cost.CategoryID, Title: cost.Name, Sign: sign(cost.Icon), Total: &kernel.Total{Amount: cost.Spent}}
 	if cost.Monthly.IsZero() {
 		row.Detail = i18n.T(ctx, "web.budgets.flex.noAside")
 	} else {

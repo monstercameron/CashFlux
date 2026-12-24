@@ -17,7 +17,9 @@ From `Page.Opening` (section 9). Keys start with `web.budgets.answer.`; these me
 | Only saving budgets | `saving` | You have put aside **$250** of $400 this month. |
 | Past | `past.fine`, `past.over` | In February you stayed **$213** inside your budgets. / February ended **$96 over**. |
 | Future | `next.fits`, `next.over`, `next.plain` | April's plan uses **$3,720** of the $4,200 you expect. / April's plan is **$140 more** than you expect to come in. / April's plan comes to **$3,720**. |
-| Zero-based, added at the end | `toPlan`, `allPlanned` | **$480** of your income is not planned yet. / All your income is planned. |
+| Zero-based, before all else | `toPlan.month`, `allPlanned`, `noIncome` | You still have **$480** to plan for March 2026. / All your income is planned. / Say what you earn, to see what is left to plan. |
+| Other methods, added at the end | `toPlan` | **$480** of your income is not planned yet. |
+| Envelope | `whole.envelopes` instead of `whole.left` | Your envelopes hold **$512** until Mar 31. |
 | Flex | `flex.left`, `flex.over`, `flex.none` | You have **$312** left for everyday spending until Mar 31. / Everyday spending is **$58 over**. / Set an amount for everyday spending to see what is left. |
 | A rate is missing | `partial`, `unknown` | That leaves out amounts in CHF, which have no exchange rate. / Add an exchange rate for CHF to see what is left. |
 | No budgets | none | The empty view speaks (section 5). |
@@ -237,3 +239,9 @@ What differs, and why:
   - **Add / Edit** places the usual spending hint and "Use ..." directly below Amount, groups "More choices" by what it counts, whose, carrying over, target, and more options, shows fields only when relevant, and adds help text for carry limit, targets, and formula name.
   - **One budget** labels carry-over directly ("Overspent in November"), shows the earlier-period average (`Why.EarlierAverage`) in the "Earlier periods" heading, and keeps "More" left-aligned on phones instead of centered full-width.
   - **Change all amounts** opens with what budgets come to now (or monthly planned total when periods differ) and updates live while typing.
+
+## What each method changes
+
+- **Plan everything** opens with the income that still has no job. The links under it plan the month and lead to Allocate. In "Plan a month", "Give the rest to" gives one budget what the other amounts leave (`PlanAsk.RestID`), so that the plan comes to all the income. That row shows its amount to read, not to type.
+- **Envelope**: what is left, or missing, stays in every envelope for the next period, in the list, the sentences, "Move money" and every other page. Choosing the method starts the envelopes with the money of the current period; a budget that carried over before keeps what is in it. The form does not ask whether to carry over. An envelope cannot borrow from its next period.
+- **One amount** shows no budgets, so it does not offer to add one and has no concerns about them. Without an amount the answer has the link to set it.
