@@ -14,9 +14,13 @@ import (
 )
 
 func (s service) Page(ctx context.Context) (Page, error) {
-	page, err := ask(ctx, s, "", (*moment).page)
-	page.CanEdit = s.k.Allows(kernel.EditRecords)
-	return page, err
+	now := s.k.Now()
+	res, err := kernel.Query(ctx, s.k, func(r kernel.Reader) (pageWithShownResult, error) {
+		res, _, err := cachedPageWithShown(r, now)
+		return res, err
+	})
+	res.page.CanEdit = s.k.Allows(kernel.EditRecords)
+	return res.page, err
 }
 
 func (m *moment) page() (Page, error) {
