@@ -56,12 +56,23 @@ type memory struct {
 }
 
 func readWorld(r kernel.Reader, now time.Time) (*world, error) {
+	return readWorldFor(r, now, true)
+}
+
+func readListWorld(r kernel.Reader, now time.Time) (*world, error) {
+	return readWorldFor(r, now, false)
+}
+
+func readWorldFor(r kernel.Reader, now time.Time, withHabits bool) (*world, error) {
 	w := &world{r: r, today: dateutil.CalendarDayUTC(now), files: map[string]string{}}
 	household, err := kernelread.Rules(r)
 	if err != nil {
 		return nil, err
 	}
-	w.filer, w.base = ruleapply.New(household), household.Currency
+	w.base = household.Currency
+	if withHabits {
+		w.filer = ruleapply.New(household)
+	}
 	if w.units, err = kernelread.Units(r); err != nil {
 		return nil, err
 	}
@@ -80,14 +91,13 @@ func readWorld(r kernel.Reader, now time.Time) (*world, error) {
 	if w.all, err = kernel.List(r, kernel.Transactions); err != nil {
 		return nil, err
 	}
-	w.byID = make(map[string]domain.Transaction, len(w.all))
-	for _, txn := range w.all {
-		w.byID[txn.ID] = txn
+	if withHabits {
+		w.ensureByID()
+		names := payeealias.NewResolver(household.Names)
+		w.habits = kernelread.NewHabits(w.all, household.Categories, func(t domain.Transaction) string {
+			return strings.ToLower(names.Resolve(cmp.Or(strings.TrimSpace(t.Payee), strings.TrimSpace(t.Desc))))
+		})
 	}
-	names := payeealias.NewResolver(household.Names)
-	w.habits = kernelread.NewHabits(w.all, household.Categories, func(t domain.Transaction) string {
-		return strings.ToLower(names.Resolve(cmp.Or(strings.TrimSpace(t.Payee), strings.TrimSpace(t.Desc))))
-	})
 	if w.heads, w.old, err = heads(r); err != nil {
 		return nil, err
 	}
@@ -153,7 +163,35 @@ func bookedID(key string) string { return "import-" + hash(key) }
 // became returns the transaction a line with this key is, if that is known and it is there. When it
 // was there once, deleted is true, and at is when it was deleted, or zero when that is not known. One
 // that is taken by another line is not it, unless a person merged the two.
+func (w *world) ensureByID() {
+	if w.byID != nil {
+		return
+	}
+	w.byID = make(map[string]domain.Transaction, len(w.all))
+	for i := range w.all {
+		w.byID[w.all[i].ID] = w.all[i]
+	}
+}
+
+func (w *world) ensureCompare() error {
+	w.ensureByID()
+	if w.filer != nil && w.habits != nil {
+		return nil
+	}
+	household, err := kernelread.Rules(w.r)
+	if err != nil {
+		return err
+	}
+	w.filer = ruleapply.New(household)
+	names := payeealias.NewResolver(household.Names)
+	w.habits = kernelread.NewHabits(w.all, household.Categories, func(t domain.Transaction) string {
+		return strings.ToLower(names.Resolve(cmp.Or(strings.TrimSpace(t.Payee), strings.TrimSpace(t.Desc))))
+	})
+	return nil
+}
+
 func (w *world) became(key string, taken map[string]bool) (id string, deleted bool, at time.Time, err error) {
+	w.ensureByID()
 	exists := func(id string) bool { _, ok := w.byID[id]; return ok }
 	if own := bookedID(key); exists(own) {
 		return own, false, time.Time{}, nil

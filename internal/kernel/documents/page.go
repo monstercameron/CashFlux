@@ -31,7 +31,7 @@ const (
 
 func (s service) Page(ctx context.Context, view View) (Page, error) {
 	out, err := kernel.Query(ctx, s.k, func(r kernel.Reader) (Page, error) {
-		w, err := readWorld(r, s.k.Now())
+		w, err := readListWorld(r, s.k.Now())
 		if err != nil {
 			return Page{}, err
 		}
@@ -45,6 +45,9 @@ func (s service) Page(ctx context.Context, view View) (Page, error) {
 			}
 			in, err := openReview(r, h.ID)
 			if err != nil {
+				return Page{}, err
+			}
+			if err := w.ensureCompare(); err != nil {
 				return Page{}, err
 			}
 			c, err := w.compare(in)
