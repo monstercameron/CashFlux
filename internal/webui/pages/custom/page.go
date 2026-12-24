@@ -32,8 +32,8 @@ type Commands struct {
 	CustomTile func(ctx context.Context, id string) design.Tile
 }
 
-// Page shows the examples, which bring drawings of their own tiles. It is nil on real records until
-// Studio can draw theirs; New is the page.
+// Page shows the examples, which bring drawings of their own tiles. For real records it returns nil:
+// their page is New, which takes the drawings from Studio.
 func Page(area pages.API) router.PageFunc {
 	if made, ok := area.(*example); ok {
 		return New(area, Commands{CustomTile: made.draw})
