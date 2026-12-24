@@ -141,14 +141,16 @@ await step("taking a change back shows it", desk, "/activity", async (page) => {
   if (after <= before) return `${after} changes can be put back, and ${before} before`;
 });
 
-for (const address of ["/activity", "/activity?open=", "/activity?undo="]) {
-  await step(`200 percent ${address.slice(10) || "page"}`.replace(/[?=]/g, ""), doubled, "/activity", async (page) => {
-    const verb = address.split(/[?=]/)[1];
-    if (verb) {
-      const id = await page.locator("[data-row]").first().getAttribute("data-row");
-      await page.goto(`${url}/activity?${verb}=${encodeURIComponent(id)}`);
-      await page.getByRole("dialog").waitFor({ timeout: 120000 });
+// The example gets its history anew with every load, so what is open is opened by hand and not by its address.
+for (const [name, press] of [["page"], ["open", "[data-row] a"], ["undo", '[data-row] :is(a, button):has-text("Undo")']]) {
+  await step(`200 percent ${name}`, doubled, "/activity", async (page) => {
+    if (press) {
+      await page.locator(press).first().click();
+      const drawer = page.getByRole("dialog");
+      await drawer.waitFor({ timeout: 10000 });
       await page.waitForTimeout(1200);
+      if (/no longer exists/.test(await drawer.textContent())) return "the change is not there";
+      if (name === "undo" && !(await drawer.getByRole("button", { name: /^Undo (this change|\d+ changes)$/ }).count())) return "it cannot be taken back here";
     }
     const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     if (wide > 0) return `the page is ${wide} pixels wider than the window`;
