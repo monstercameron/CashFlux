@@ -34,8 +34,9 @@ type world struct {
 	base     string // the currency of the household
 	units    currency.Units
 
-	heads  []head
-	old    []domain.Document // imports from before their lines were kept
+	heads   []head
+	headIdx map[string]int
+	old     []domain.Document // imports from before their lines were kept
 	files  map[string]string // import id -> name of its file
 	memory memory
 }
@@ -68,17 +69,20 @@ func readWorld(r kernel.Reader, now time.Time) (*world, error) {
 	slices.SortStableFunc(w.accounts, func(a, b domain.Account) int {
 		return cmp.Or(cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)), cmp.Compare(a.ID, b.ID))
 	})
-	if w.account, err = kernel.ByID(r, kernel.Accounts); err != nil {
-		return nil, err
+	w.account = make(map[string]domain.Account, len(household.Accounts))
+	for _, a := range household.Accounts {
+		w.account[a.ID] = a
 	}
-	if w.category, err = kernel.ByID(r, kernel.Categories); err != nil {
-		return nil, err
+	w.category = make(map[string]domain.Category, len(household.Categories))
+	for _, c := range household.Categories {
+		w.category[c.ID] = c
 	}
 	if w.all, err = kernel.List(r, kernel.Transactions); err != nil {
 		return nil, err
 	}
-	if w.byID, err = kernel.ByID(r, kernel.Transactions); err != nil {
-		return nil, err
+	w.byID = make(map[string]domain.Transaction, len(w.all))
+	for _, txn := range w.all {
+		w.byID[txn.ID] = txn
 	}
 	names := payeealias.NewResolver(household.Names)
 	w.habits = kernelread.NewHabits(w.all, household.Categories, func(t domain.Transaction) string {
@@ -87,8 +91,10 @@ func readWorld(r kernel.Reader, now time.Time) (*world, error) {
 	if w.heads, w.old, err = heads(r); err != nil {
 		return nil, err
 	}
-	for _, h := range w.heads {
+	w.headIdx = make(map[string]int, len(w.heads))
+	for i, h := range w.heads {
 		w.files[h.ID] = h.File
+		w.headIdx[h.ID] = i
 	}
 	for _, d := range w.old {
 		w.files[d.ID] = d.Filename

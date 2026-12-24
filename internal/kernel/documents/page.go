@@ -35,7 +35,7 @@ func (s service) Page(ctx context.Context, view View) (Page, error) {
 		if err != nil {
 			return Page{}, err
 		}
-		out := Page{Today: w.today, CanEdit: s.k.Allows(kernel.EditRecords), Accounts: w.usable(), Limits: limits, Reaches: w.ends()}
+		out := Page{Today: w.today, CanEdit: s.k.Allows(kernel.EditRecords), Accounts: w.usable(), Limits: limits}
 		var open []Row
 		var done []Row
 		for _, h := range w.heads {
@@ -54,7 +54,9 @@ func (s service) Page(ctx context.Context, view View) (Page, error) {
 			open = append(open, c.row(in))
 		}
 		old := w.oldRows()
-		out.Answer, out.Concerns = w.answer(open, len(old)), w.concerns()
+		reaches := w.reaches()
+		out.Reaches = endsOf(reaches)
+		out.Answer, out.Concerns = w.answer(open, len(old), reaches), w.concerns()
 		out.Answer.Last = w.last(s.k.Now())
 		out.Kinds = kinds(open, done, old)
 		latest := func(a, b Row) int { return cmp.Or(b.At.Compare(a.At), cmp.Compare(a.ID, b.ID)) }
@@ -139,11 +141,10 @@ func (w *world) matches(row Row, view View) bool {
 }
 
 func (w *world) headOf(importID string) head {
-	at := slices.IndexFunc(w.heads, func(h head) bool { return h.ID == importID })
-	if at < 0 {
-		return head{}
+	if at, ok := w.headIdx[importID]; ok {
+		return w.heads[at]
 	}
-	return w.heads[at]
+	return head{}
 }
 
 func (w *world) accountOf(importID string) string {
@@ -192,8 +193,7 @@ func isBehind(r []reach) bool {
 	return len(r) > 1 && daysApart(r[0].through, r[1].through) >= behindDays
 }
 
-func (w *world) ends() []Reach {
-	r := w.reaches()
+func endsOf(r []reach) []Reach {
 	var out []Reach
 	for i, x := range r {
 		out = append(out, Reach{AccountID: x.account.ID, Account: x.account.Name, Through: x.through, Behind: i == 0 && isBehind(r)})
@@ -201,7 +201,7 @@ func (w *world) ends() []Reach {
 	return out
 }
 
-func (w *world) answer(open []Row, old int) Answer {
+func (w *world) answer(open []Row, old int, r []reach) Answer {
 	if len(open) > 0 {
 		out := Answer{Case: Waiting, Count: len(open)}
 		if len(open) == 1 {
@@ -210,7 +210,7 @@ func (w *world) answer(open []Row, old int) Answer {
 		}
 		return out
 	}
-	if r := w.reaches(); len(r) > 0 {
+	if len(r) > 0 {
 		if isBehind(r) {
 			return Answer{Case: Behind, Account: r[0].account.Name, AccountID: r[0].account.ID, Through: r[0].through, Others: r[1].through, Count: len(r)}
 		}
