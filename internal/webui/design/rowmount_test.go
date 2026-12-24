@@ -143,3 +143,44 @@ func TestProgressiveMountShowsNewestDataWhenDataArrivesMidStage(t *testing.T) {
 		}
 	}
 }
+
+func TestProgressiveMountReservesPendingRowHeight(t *testing.T) {
+	t.Cleanup(design.SetRowMountPaceForTest(3, 2))
+	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+		return design.Rows(ctx, design.RowsOpts{Label: kit.Lit("Tasks"), Groups: rx.Const([]design.Group{
+			{ID: "g1", Title: "First", Rows: testRows(4, "v1", func(string, string) {})},
+			{ID: "g2", Title: "Second", Rows: testRows(4, "v1", func(string, string) {})},
+		})})
+	})
+	g1Room := s.QueryAll(`[data-group="g1"] [data-row-room]`)
+	g2Room := s.QueryAll(`[data-group="g2"] [data-row-room]`)
+	if len(g1Room) != 1 || len(g2Room) != 1 {
+		t.Fatalf("initial spacers: g1=%d g2=%d, want 1 and 1", len(g1Room), len(g2Room))
+	}
+	if hidden, _ := g1Room[0].Attr("aria-hidden"); hidden != "true" {
+		t.Errorf("spacer aria-hidden = %q, want true", hidden)
+	}
+	if h1, _ := g1Room[0].CSSVar("--row-room"); h1 != "4.00rem" {
+		t.Errorf("g1 --row-room = %q, want 4.00rem", h1)
+	}
+	if h2, _ := g2Room[0].CSSVar("--row-room"); h2 != "16.00rem" {
+		t.Errorf("g2 --row-room = %q, want 16.00rem", h2)
+	}
+	design.StepLastRowMountForTest()
+	s.Flush()
+	if got := len(s.QueryAll(`[data-group="g1"] [data-row-room]`)); got != 0 {
+		t.Errorf("g1 spacer after step = %d, want 0", got)
+	}
+	g2Room = s.QueryAll(`[data-group="g2"] [data-row-room]`)
+	if len(g2Room) != 1 {
+		t.Fatalf("g2 spacer after step = %d, want 1", len(g2Room))
+	}
+	if h2, _ := g2Room[0].CSSVar("--row-room"); h2 != "12.00rem" {
+		t.Errorf("g2 --row-room after step = %q, want 12.00rem", h2)
+	}
+	design.ExpandLastRowMountForTest()
+	s.Flush()
+	if got := len(s.QueryAll(`[data-row-room]`)); got != 0 {
+		t.Errorf("spacers after expandAll = %d, want 0", got)
+	}
+}
