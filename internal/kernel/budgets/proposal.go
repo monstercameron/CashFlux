@@ -513,14 +513,11 @@ func (p *planner) propose(r kernel.Reader) (Proposal, error) {
 			if err := p.share(limit.Amount-fixed, rows, weights, true); err != nil {
 				return fail(err)
 			}
-			total = fixed
-			for _, row := range rows {
-				monthly, err := p.perMonth(row.budget, row.Amount)
-				if err != nil {
-					return fail(err)
-				}
-				total += monthly // Not more than the maximum.
+			shrunk, err := p.monthlyOf(rows)
+			if err != nil {
+				return fail(err)
 			}
+			total = fixed + shrunk // Not more than the maximum.
 		}
 	}
 	missing = p.missing(missing)
@@ -541,6 +538,27 @@ func (p *planner) propose(r kernel.Reader) (Proposal, error) {
 		}
 		out.Unassigned = &rest
 	}
+	p.write(&out)
+	return out, nil
+}
+
+// monthlyOf adds up what rows take in a month.
+func (p *planner) monthlyOf(rows []*planRow) (int64, error) {
+	total := int64(0)
+	for _, row := range rows {
+		monthly, err := p.perMonth(row.budget, row.Amount)
+		if err != nil {
+			return 0, err
+		}
+		if total, err = money.Add(total, monthly); err != nil {
+			return 0, err
+		}
+	}
+	return total, nil
+}
+
+// write puts the rows into the proposal, and what saving them changes into its plan.
+func (p *planner) write(out *Proposal) {
 	for _, row := range p.rows {
 		out.Rows = append(out.Rows, row.ProposalRow)
 		switch {
@@ -550,5 +568,4 @@ func (p *planner) propose(r kernel.Reader) (Proposal, error) {
 			out.Plan.New = append(out.Plan.New, Draft{ID: kernel.NewID(), Name: row.Name, OwnerID: Shared, CategoryIDs: []string{row.ID}, Period: Monthly, Amount: row.Amount})
 		}
 	}
-	return out, nil
 }

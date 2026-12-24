@@ -8661,10 +8661,6 @@
 			"one": "{count} cosa por decidir.",
 			"other": "{count} cosas por decidir."
 		},
-		"web.budgets.move.lead.all": {
-			"one": "{count} presupuesto se ha pasado en {amount}.",
-			"other": "{count} presupuestos se han pasado en {amount} en total."
-		},
 		"web.budgets.move.lead.count": {
 			"one": "{count} presupuesto se ha pasado.",
 			"other": "{count} presupuestos se han pasado."

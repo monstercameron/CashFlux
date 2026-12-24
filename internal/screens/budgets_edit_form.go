@@ -516,12 +516,12 @@ func coverSourceRow(props coverSourceRowProps) ui.Node {
 // surface + the live data) for the cover modal's amount/weight formula previews. Same
 // shape the recurring boot apply builds.
 func buildCoverContext(app *appstate.App, weekStart time.Weekday, payCycleAnchor time.Time) coverformula.Context {
-	now := time.Now()
-	base := app.Settings().BaseCurrency
+	now, settings := time.Now(), app.Settings()
+	base := settings.BaseCurrency
 	if base == "" {
 		base = budgetBaseCurrency(base)
 	}
-	rates := app.Settings().RatesIn(base)
+	rates := settings.RatesIn(base)
 	ms, me := dateutil.MonthRange(now)
 	data := app.EngineRecords()
 	data.Ledger, data.Rates, data.Now = budgetLedgerForApp(app), rates, now
@@ -530,7 +530,7 @@ func buildCoverContext(app *appstate.App, weekStart time.Weekday, payCycleAnchor
 		Base: engineenv.Vars(data), Txns: budgetLedgerForApp(app), Rates: rates, Now: now,
 		WeekStart: weekStart, PayCycleAnchor: payCycleAnchor, Defs: app.CustomFieldDefs(),
 		Categories: app.Categories(), Recurring: app.Recurring(), PoolRollover: uistate.CurrentPrefs().BudgetRolloverLeftover,
-		HouseholdMethod: budgeting.ParseMethodology(app.Settings().BudgetMethodology),
+		HouseholdMethod: settings.BudgetMethod(),
 	}
 }
 

@@ -29,7 +29,7 @@ func (a *App) bgRates() currency.Rates {
 
 // bgMethodology is the household budgeting methodology (defaults to simple).
 func (a *App) bgMethodology() budgeting.Methodology {
-	return budgeting.ParseMethodology(a.Settings().BudgetMethodology)
+	return a.Settings().BudgetMethod()
 }
 
 // BudgetMemberShares returns the BG13 per-member attribution for a shared budget over

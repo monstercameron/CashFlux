@@ -201,7 +201,7 @@ func budgetStatusesAt(app *appstate.App, now time.Time) []budgeting.Status {
 	input := budgeting.ViewInput{Ledger: &ledger, Transactions: ledger, Categories: app.Categories(), Recurring: app.Recurring(),
 		Period: budgeting.ResolveViewPeriod(start, end, now, pr.WeekStartWeekday(), budgetPayCycleAnchor(pr.PayCycleAnchor)),
 		Rates:  settings.RatesIn(base), Base: base, PoolRollover: pr.BudgetRolloverLeftover,
-		HouseholdMethod: budgeting.ParseMethodology(settings.BudgetMethodology)}
+		HouseholdMethod: settings.BudgetMethod()}
 	budgets := budgeting.ViewBudgets(app.Budgets(), uistate.ActiveMemberFromScope())
 	statuses := make([]budgeting.Status, 0, len(budgets))
 	for _, budget := range budgets {

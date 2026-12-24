@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -104,4 +105,9 @@ func (s Settings) Unreadable() []string {
 // that it counts each currency in.
 func (s Settings) RatesIn(base string) currency.Rates {
 	return currency.Rates{Base: base, Rates: s.FXRates, TwoDecimals: s.TwoDecimals}
+}
+
+// BudgetMethod returns how the household budgets.
+func (s Settings) BudgetMethod() budgeting.Methodology {
+	return budgeting.ParseMethodology(s.BudgetMethodology)
 }

@@ -267,7 +267,7 @@ func calculateBudgetFutureTotals(app *appstate.App, member string, w period.Wind
 		Rates:           rates,
 		Base:            base,
 		PoolRollover:    p.BudgetRolloverLeftover,
-		HouseholdMethod: budgeting.ParseMethodology(settings.BudgetMethodology),
+		HouseholdMethod: settings.BudgetMethod(),
 	}
 	budgets := budgeting.ViewBudgets(app.Budgets(), member)
 	statuses := make([]budgeting.Status, 0, len(budgets))

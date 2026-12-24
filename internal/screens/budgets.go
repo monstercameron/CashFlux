@@ -324,8 +324,9 @@ func computeBudgetView(app *appstate.App, activeMemberID string, vw period.Windo
 }
 
 func computeBudgetViewRaw(app *appstate.App, activeMemberID string, vw period.Window, pr prefs.Prefs, showLastMonth bool) budgetView {
-	base := budgetBaseCurrency(app.Settings().BaseCurrency)
-	rates := app.Settings().RatesIn(base)
+	settings := app.Settings()
+	base := budgetBaseCurrency(settings.BaseCurrency)
+	rates := settings.RatesIn(base)
 	start, end := vw.Range()
 	ledger := budgetLedgerForApp(app)
 	input := budgeting.ViewInput{
@@ -333,7 +334,7 @@ func computeBudgetViewRaw(app *appstate.App, activeMemberID string, vw period.Wi
 		Period:       budgeting.ResolveViewPeriod(start, end, time.Now(), pr.WeekStartWeekday(), budgetPayCycleAnchor(pr.PayCycleAnchor)),
 		Transactions: app.Transactions(), Categories: app.Categories(), Recurring: app.Recurring(),
 		Rates: rates, Base: base, PoolRollover: pr.BudgetRolloverLeftover, ShowPrior: showLastMonth,
-		HouseholdMethod: budgeting.ParseMethodology(app.Settings().BudgetMethodology),
+		HouseholdMethod: settings.BudgetMethod(),
 	}
 	builder := newBudgetViewBuilder(input, showLastMonth)
 	budgets := budgeting.ViewBudgets(app.Budgets(), activeMemberID)

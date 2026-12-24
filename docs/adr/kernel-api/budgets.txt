@@ -397,6 +397,7 @@ Stampkernel.Stamp
 }
 type FixedCost struct {
 CategoryID, Namestring
+Iconstring// the glyph name of the category, or empty
 Expected, Paidmoney.Money
 Donebool
 }
@@ -434,6 +435,7 @@ Monthsint
 type IncomeKind string
 type Irregular struct {
 CategoryID, Namestring
+Iconstring// the glyph name of the category, or empty
 Monthly, Spentmoney.Money
 }
 type Leftover struct {
@@ -506,8 +508,6 @@ Freemoney.Money
 PerDaymoney.Money
 // ProjectedOver is how far over the limit spending will go at this pace; zero when it will not.
 ProjectedOvermoney.Money
-// Envelope is what the envelope holds; nil under other methods.
-Envelope*money.Money
 // Previous is nil when the records do not have the whole period before this one.
 Previous*Previous
 
@@ -637,6 +637,10 @@ IncludeIDs[]string
 // Max is the most the plan may give out in the month. What is not kept shrinks to fit, all by
 // the same share.
 Max*money.Money
+// RestID is the row that gets what the others leave of the income, or of Max when that is less, so that
+// nothing stays unassigned. It works for rows that CanTakeRest, and one without a budget gets one. An
+// amount in Kept wins.
+RestIDstring
 }
 type PlanPart string
 type PlanStart string
@@ -693,6 +697,8 @@ Keptbool
 // Running marks a budget whose period began before the month and goes on after it. It only
 // changes when a person decides so.
 Runningbool
+// CanTakeRest reports that PlanAsk.RestID can name the row, and TakesRest that it got what is left.
+CanTakeRest, TakesRestbool
 // Spent is what was spent in Proposal.SpentIn; nil without an exchange rate. Current is the
 // amount as it is, zero for a new budget, and Amount the proposed one, both for one period.
 Spent*money.Money
@@ -756,6 +762,8 @@ GoalIDstring
 type TargetKind string
 type Untracked struct {
 CategoryID, Namestring
+// Icon is the glyph name of the category, or empty.
+Iconstring
 Spentmoney.Money
 // FromGoals is the part of Spent that goals paid for.
 FromGoalsmoney.Money
