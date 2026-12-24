@@ -47,6 +47,10 @@ type bookFile struct {
 
 const bookFileVersion = 1
 
+// HasFiles reports that this device supports the files and erase sections without
+// reading workspace contents or querying storage persistence.
+func (d *Device) HasFiles(context.Context) error { return nil }
+
 // Safety is that of settings.Files. The kernel adds Today, CanEdit and Findings.
 func (d *Device) Safety(ctx context.Context) (settings.Safety, error) {
 	sync, err := d.syncStatus(ctx)

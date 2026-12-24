@@ -16,6 +16,16 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 )
 
+// HasFiles reports whether the host supports the files and erase sections without
+// running household integrity checks.
+func (s service) HasFiles(ctx context.Context) error {
+	if probe, ok := s.Host.(interface{ HasFiles(context.Context) error }); ok {
+		return probe.HasFiles(ctx)
+	}
+	_, err := s.Host.Safety(ctx)
+	return err
+}
+
 // Safety adds what the household's records say to what the device knows.
 func (s service) Safety(ctx context.Context) (Safety, error) {
 	out, err := s.Host.Safety(ctx)
@@ -102,14 +112,25 @@ func check(r kernel.Reader, today time.Time) ([]Finding, error) {
 		if !account[t.AccountID] {
 			found.add(FindingNoAccount, t.AccountID, name, "/transactions")
 		}
-		for _, id := range categoriesOf(t) {
-			if !category[id] {
-				found.add(FindingNoCategory, id, name, "/transactions")
+		if t.CategoryID != "" && !category[t.CategoryID] {
+			found.add(FindingNoCategory, t.CategoryID, name, "/transactions")
+		}
+		if len(t.Splits) > 0 {
+			for _, id := range categoriesOf(t) {
+				if id != t.CategoryID && !category[id] {
+					found.add(FindingNoCategory, id, name, "/transactions")
+				}
 			}
 		}
-		for _, id := range slices.Compact(slices.Sorted(slices.Values(append([]string{t.MemberID}, t.MemberIDs...)))) {
-			if belongs(id) && !member[id] {
-				found.add(FindingNoMember, id, name, "/transactions")
+		if len(t.MemberIDs) == 0 {
+			if belongs(t.MemberID) && !member[t.MemberID] {
+				found.add(FindingNoMember, t.MemberID, name, "/transactions")
+			}
+		} else {
+			for _, id := range slices.Compact(slices.Sorted(slices.Values(append([]string{t.MemberID}, t.MemberIDs...)))) {
+				if belongs(id) && !member[id] {
+					found.add(FindingNoMember, id, name, "/transactions")
+				}
 			}
 		}
 	}
