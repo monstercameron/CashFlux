@@ -71,7 +71,7 @@ func dockRules() []css.GlobalRule {
 		// that would be twice the room. A drawer scrolls by itself, so its fields keep theirs.
 		css.Global(css.LayerWhen, `[data-page] :is(:target, [data-span]):not([role="dialog"] *)`, css.Decls("scroll-margin-top: 0")),
 		css.GlobalMedia(css.LayerBase, ds.BelowMD, ":root", css.Decls("scroll-padding-bottom: calc(var(--w-bottom-bar-space, 0rem) + var(--fw-space-sm))")),
-		css.Global(css.LayerWhen, `[data-page]:has(`+pinned+`) :is(a, button, input, select, textarea, summary, [tabindex])`, css.Decls("scroll-margin-bottom: calc(var(--dock, 0px) + 3 * var(--fw-space-sm) + var(--fw-space-xs))")),
+		css.Global(css.LayerWhen, `[data-page]:has(`+pinned+`) :is(a, button, input, select, textarea, summary, [tabindex])`, css.Decls("scroll-margin-bottom: calc(var(--dock, 0px) + 2 * var(--fw-space-sm) + var(--fw-space-xs))")),
 		css.Global(css.LayerWhen, `[data-page] > `+pinned+` :is(a, button)`, css.Decls("scroll-margin-bottom: 0")),
 		// Nothing tells a page of ours where the keyboard of a phone begins; Widgets measures that for a
 		// conversation only (monstercameron/GoWebFrameWerks#242). So the dock rests at the end of the page while

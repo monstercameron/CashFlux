@@ -10,6 +10,7 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWerks/a11y"
 	"github.com/monstercameron/GoWebFrameWerks/anim"
+	"github.com/monstercameron/GoWebFrameWerks/css"
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/router"
@@ -61,6 +62,8 @@ type pageMenu struct {
 	holds      bool
 	frame      *h.ElRef
 	topRef     *h.ElRef
+	topH       *rx.Signal[float64]
+	footH      *rx.Signal[float64]
 
 	slimVal    *rx.Memo[bool]
 	soughtVal  *rx.Memo[string]
@@ -83,6 +86,8 @@ func PageMenu(ctx context.Context, o PageMenuOpts) h.Node {
 		list = m.groups(ctx, false)
 	}
 	return h.Nav(menuStyle.Sheet(), h.Data("rail", ""), h.Data("column", strconv.FormatBool(o.Column)), h.Ref(m.frame), o.Label.Attr(ctx, "aria-label"),
+		css.BindProp("--menu-top-room", func(t *rx.Track) string { return menuTopRoom(m.topH.Get(t)) }),
+		css.BindProp("--menu-foot-room", func(t *rx.Track) string { return menuFootRoom(m.footH.Get(t), o.Arrange != nil) }),
 		h.BindAttr("data-slim", func(t *rx.Track) string { return strconv.FormatBool(m.slim(t)) }),
 		h.BindAttr("data-instant", func(t *rx.Track) string { return strconv.FormatBool(still(t) || m.sought(t) != "") }),
 		SlidingMark(ctx, m.here),
@@ -105,6 +110,7 @@ func newPageMenu(ctx context.Context, o PageMenuOpts) *pageMenu {
 	m := &pageMenu{
 		o: o, here: Whereto(ctx), rc: router.From(ctx), kept: storage.LocalSignal(ctx, "cashflux.menu", menuKept{}),
 		typed: rx.New(""), opened: rx.New(false), bare: rx.New(false), pointed: rx.New(""), frame: &h.ElRef{}, topRef: &h.ElRef{},
+		topH: rx.New(0.0), footH: rx.New(0.0),
 	}
 	if o.Column {
 		m.slimVal = rx.NewMemo(ctx, func(t *rx.Track) bool { return m.kept.Get(t).Slim && !m.opened.Get(t) })
@@ -238,7 +244,7 @@ func (m *pageMenu) fold(group string, want bool) {
 }
 
 func (m *pageMenu) top(ctx context.Context) h.Node {
-	items := []h.Item{menuTopStyle.Sheet(), h.Data("menu-top", ""), h.Ref(m.topRef)}
+	items := []h.Item{menuTopStyle.Sheet(), h.Data("menu-top", ""), h.Ref(m.topRef), heightOf(m.topH)}
 	if m.o.Column {
 		items = append(items,
 			h.IfElse(m.slim, func(ctx context.Context) h.Node {
@@ -394,6 +400,25 @@ func (m *pageMenu) entry(ctx context.Context, item rx.Read[MenuItem], slim, sign
 		where = a11y.Bottom
 	}
 	return widgets.Tooltip(ctx, widgets.TooltipOpts{Common: kit.Common{ID: "menu-" + first.ID}, Text: name, Placement: where, For: link})
+}
+
+func menuTopRoom(height float64) string {
+	inner := "var(--menu-tall)"
+	if height > 0 {
+		inner = strconv.FormatFloat(height, 'f', 1, 64) + "px"
+	}
+	return "calc(" + inner + " + var(--menu-above, 0px) + var(--fw-space-sm) + var(--fw-border-width) + var(--fw-space-2xs))"
+}
+
+func menuFootRoom(height float64, shown bool) string {
+	if !shown {
+		return "0px"
+	}
+	inner := "var(--menu-tall)"
+	if height > 0 {
+		inner = strconv.FormatFloat(height, 'f', 1, 64) + "px"
+	}
+	return "calc(" + inner + " + 2 * var(--fw-space-xs) + var(--fw-border-width) + var(--fw-space-2xs))"
 }
 
 func navGroupEqual(ctx context.Context, a, b MenuGroup) bool {

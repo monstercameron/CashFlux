@@ -73,6 +73,37 @@ func TestThePageKeepsRoomForItsHeader(t *testing.T) {
 	}
 }
 
+// The menu beside the page stops below the measured header and keeps room for its sticky search bar
+// and footer, so Tab and Shift+Tab do not hide menu links behind them (#772).
+func TestTheSideMenuKeepsRoomForHeaderAndItsBars(t *testing.T) {
+	mux := router.New()
+	mux.Handle("/t", func(ctx context.Context, _ *router.Context) h.Node {
+		return design.PageMenu(ctx, design.PageMenuOpts{
+			Label: kit.Lit("Pages"), Column: true, Arrange: func() {},
+			Groups: rx.Const([]design.MenuGroup{{ID: "g", Label: kit.Lit("Group"), Items: []design.MenuItem{
+				{NavItem: widgets.NavItem{ID: "home", Label: kit.Lit("Home"), Href: "/", Leading: design.IconHome.Draw}},
+			}}}),
+		})
+	})
+	page := testkit.RenderSSR(t, app.New(mux, app.WithGlobalCSS(design.GlobalCSS(design.Theme())...)), "/t")
+	css := strings.ReplaceAll(page.CSS, " ", "")
+	for _, want := range []string{
+		"top:var(--bar-height,var(--fw-size-bar))",
+		"height:calc(var(--fw-size-viewport)-var(--bar-height,var(--fw-size-bar)))",
+		"scroll-padding-top:var(--menu-top-room,0px)",
+		"scroll-padding-bottom:var(--menu-foot-room,0px)",
+	} {
+		if !strings.Contains(css, want) {
+			t.Errorf("side menu CSS missing %s", want)
+		}
+	}
+	for _, want := range []string{"--menu-top-room:", "--menu-foot-room:"} {
+		if !strings.Contains(page.HTML, want) {
+			t.Errorf("side menu HTML missing inline room prop %s", want)
+		}
+	}
+}
+
 // The toast alignment rules hold on to the structure widgets.Toaster draws and align the icon,
 // first line of text, action button and close button on one vertical centre line.
 func TestMessagesAlignTheirContents(t *testing.T) {

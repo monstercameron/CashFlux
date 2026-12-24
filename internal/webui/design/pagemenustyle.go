@@ -17,7 +17,7 @@ const menuSign, menuSignSlim = "1.25rem", "1.5rem"
 var (
 	menuStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("--menu-side: 0px; --menu-sign: "+menuSign+"; --menu-tall: var(--fw-control-icon-sm); --menu-entry: 0 var(--fw-space-xs); box-sizing: border-box; display: flex; flex-direction: column; gap: var(--fw-space-sm); flex: none; min-width: 0; color: var(--fw-fg)"),
-			css.AttrSel(`[data-column="true"]`, css.Decls("--menu-side: var(--fw-space-sm); --menu-top: sticky; --menu-above: var(--fw-space-sm); --menu-ground: var(--fw-bg); --menu-edge: var(--fw-line-subtle); position: sticky; top: var(--fw-size-bar); align-self: flex-start; width: var(--fw-size-nav-rail); height: calc(var(--fw-size-viewport) - var(--fw-size-bar)); overflow-y: auto; padding: 0 var(--menu-side); border-inline-end: var(--fw-line-subtle)"),
+			css.AttrSel(`[data-column="true"]`, css.Decls("--menu-side: var(--fw-space-sm); --menu-top: sticky; --menu-above: var(--fw-space-sm); --menu-ground: var(--fw-bg); --menu-edge: var(--fw-line-subtle); position: sticky; top: "+barHeight+"; align-self: flex-start; width: var(--fw-size-nav-rail); height: calc(var(--fw-size-viewport) - "+barHeight+"); overflow-y: auto; scroll-padding-top: var(--menu-top-room, 0px); scroll-padding-bottom: var(--menu-foot-room, 0px); padding: 0 var(--menu-side); border-inline-end: var(--fw-line-subtle)"),
 				css.Media(ds.Short, css.Decls("position: static; height: auto"))),
 			// In a drawer the search and the button at the end stay in sight as well.
 			css.AttrSel(`[data-column="false"]`, css.Decls("--menu-top: sticky; --menu-ground: var(--fw-bg); --menu-edge: var(--fw-line-subtle)"),

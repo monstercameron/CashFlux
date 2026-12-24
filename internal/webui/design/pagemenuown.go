@@ -169,7 +169,7 @@ func (m *pageMenu) foot(ctx context.Context) h.Node {
 	if m.slimVal == nil {
 		narrow = rx.Const(false)
 	}
-	return h.Div(menuFootStyle.Sheet(), h.Data("menu-foot", ""), h.Key(narrow, func(ctx context.Context, slim bool) h.Node {
+	return h.Div(menuFootStyle.Sheet(), h.Data("menu-foot", ""), heightOf(m.footH), h.Key(narrow, func(ctx context.Context, slim bool) h.Node {
 		press := func(id string, name, label kit.Text, icon func(context.Context) h.Node, do func(), attrs ...h.Item) h.Node {
 			attrs = append(attrs, name.Attr(ctx, "title"))
 			if slim {
