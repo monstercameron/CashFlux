@@ -23,20 +23,18 @@ func transactionsPage(host *apphost.Host) func(kerneltransactions.API) router.Pa
 	}
 }
 
-// receipts keeps a receipt with the files and then puts it with its transaction. Both do nothing the
-// second time, so trying again after a failure goes on where it stopped. The receipt that comes back
-// is that of the second step: Undo takes the file off the transaction, and it stays in Files.
+// receipts keeps a receipt with the files and puts it with its transaction, in one command. Doing it
+// again changes nothing, so it can be tried again after a failure.
 func receipts(files artifacts.API) transactions.Receipts {
 	if files == nil {
 		return transactions.Receipts{}
 	}
 	return transactions.Receipts{
 		Keep: func(ctx context.Context, fileID, transactionID string, file design.PickedFile) (kernel.Receipt, error) {
-			draft := artifacts.Draft{FileID: fileID, Upload: artifacts.Upload{Name: file.Name, MIME: file.MIME, Data: file.Data}}
-			if receipt, err := files.Add(ctx, draft); err != nil {
-				return receipt, err
-			}
-			return files.Attach(ctx, fileID, artifacts.Target{Kind: artifacts.ForTransaction, RecordID: transactionID})
+			return files.Add(ctx, artifacts.Draft{
+				FileID: fileID, Upload: artifacts.Upload{Name: file.Name, MIME: file.MIME, Data: file.Data},
+				For: artifacts.Target{Kind: artifacts.ForTransaction, RecordID: transactionID},
+			})
 		},
 		Load: func(ctx context.Context, fileID string) (design.PickedFile, error) {
 			found, err := files.Contents(ctx, fileID)

@@ -36,8 +36,11 @@ func TestReceiptsAreFilesOfTheHousehold(t *testing.T) {
 	if got, err := keeper.Load(t.Context(), "photo"); err != nil || !bytes.Equal(got.Data, file.Data) {
 		t.Errorf("read %+v, %v", got, err)
 	}
-	if _, err := f.Undo(t.Context(), done); err != nil || attached() != 0 || len(kerneltest.All(t, f, kernel.Artifacts)) != 1 {
-		t.Errorf("after Undo: %d attached, %v", attached(), err)
+	if _, err := f.Undo(t.Context(), done); err != nil || attached() != 0 || len(kerneltest.All(t, f, kernel.Artifacts)) != 0 {
+		t.Errorf("after Undo: %d attached, %d files, %v", attached(), len(kerneltest.All(t, f, kernel.Artifacts)), err)
+	}
+	if _, err := keeper.Keep(t.Context(), "other", "gone", file); err == nil || len(kerneltest.All(t, f, kernel.Artifacts)) != 0 {
+		t.Errorf("for a payment that is gone: %d files, %v", len(kerneltest.All(t, f, kernel.Artifacts)), err)
 	}
 	if got := receipts(nil); got.Keep != nil || got.Load != nil {
 		t.Errorf("without files: %+v", transactions.Receipts(got))
