@@ -175,7 +175,8 @@ func valueOf(entry lookback.Entry, line counted.Line) (int64, map[string]bool, e
 // subcategories. Proved in formal/lean/CashFlux/Categories.lean.
 func (f *figures) total(id string) (*sum, error) {
 	if cached, ok := f.totals[id]; ok {
-		return cached, nil
+		copy := *cached
+		return &copy, nil
 	}
 	out := &sum{count: f.counts[id]}
 	if own := f.own[id]; own != nil {
@@ -195,7 +196,8 @@ func (f *figures) total(id string) (*sum, error) {
 	if f.totals == nil {
 		f.totals = map[string]*sum{}
 	}
-	f.totals[id] = out
+	stored := *out
+	f.totals[id] = &stored
 	return out, nil
 }
 
