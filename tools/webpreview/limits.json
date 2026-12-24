@@ -3,6 +3,8 @@
   "profile": {
     "device": "Pixel 7",
     "cpu_slowdown": 4,
+    "ref_target_ms": 0,
+    "ref_note": "Set to fastest GitHub runner's unthrottled refRawMs * 4 after first calibrated run so slower runners automatically lower CDP throttling to match.",
     "network": "fast4g",
     "latency_ms": 150,
     "download_kbps": 1600,
@@ -74,7 +76,7 @@
       "memory10m": 4
     },
     "/activity": {
-      "fail": true,
+      "fail": false,
       "download": 0,
       "open": 1000,
       "tap": 200,

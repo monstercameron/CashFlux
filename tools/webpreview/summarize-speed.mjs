@@ -40,22 +40,32 @@ if (!files.length) {
 
 const timingRows = [];
 const memoryRows = [];
+const calibrations = [];
 const over = [];
 const warnings = [];
 const errors = [];
 let wasmBytes = 0;
 let opts = {};
+let refTargetMs = 0;
 
 for (const file of files) {
   const data = JSON.parse(readFileSync(file, "utf8"));
   if (!wasmBytes && data.wasmBytes) wasmBytes = data.wasmBytes;
   if (!opts.txns && data.opts) opts = data.opts;
+  if (!refTargetMs && data.refTargetMs) refTargetMs = data.refTargetMs;
   timingRows.push(...(data.timingRows ?? []));
   memoryRows.push(...(data.memoryRows ?? []));
+  calibrations.push(...(data.calibrations ?? []));
   over.push(...(data.over ?? []));
   warnings.push(...(data.warnings ?? []));
   errors.push(...(data.errors ?? []));
 }
+
+const shortCPU = (model) =>
+  String(model || "unknown")
+    .replace(/\(R\)|\(TM\)|Processor/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
 
 const enforcedFor = (address) => {
   if (limits.fail === true) return true;
@@ -89,20 +99,33 @@ const lines = addresses.map((address) => {
   const wrong = [...new Set([...of("wrong"), mem?.wrong].filter(Boolean))].join("; ");
   const control = of("control").find(Boolean) ?? "none";
   const mode = enforcedFor(address) ? "enforced" : "shown";
-  return `| ${address} | ${mode} | ${judge(address, "download", of("download"), 1)} | ${judge(address, "open", of("open"))} | ${judge(address, "pause", of("pause"))} | ${judge(address, "tap", of("tap"))} | ${control} | ${judge(address, "holds", [mem?.holds], 1)} | ${judge(address, "kept", [mem?.kept], 2)} | ${judge(address, "memory10m", [mem?.memory10m], 2)} |${wrong ? ` ${wrong}` : ""}`;
+  const runner = shortCPU(of("cpuModel").find(Boolean) ?? "unknown");
+  const rateVals = of("cpuRate").filter(Number.isFinite);
+  const rawVals = of("refRawMs").filter(Number.isFinite);
+  const thrVals = of("refThrottledMs").filter(Number.isFinite);
+  const factor = rateVals.length ? `${middle(rateVals).toFixed(2)}x` : "–";
+  const ref = rawVals.length ? `${middle(rawVals).toFixed(1)}/${thrVals.length ? middle(thrVals).toFixed(1) : "–"}` : "–";
+  return `| ${address} | ${mode} | ${judge(address, "download", of("download"), 1)} | ${judge(address, "open", of("open"))} | ${judge(address, "pause", of("pause"))} | ${judge(address, "tap", of("tap"))} | ${control} | ${judge(address, "holds", [mem?.holds], 1)} | ${judge(address, "kept", [mem?.kept], 2)} | ${judge(address, "memory10m", [mem?.memory10m], 2)} | ${runner} | ${factor} | ${ref} |${wrong ? ` ${wrong}` : ""}`;
 });
+
+const calLines = calibrations.map(
+  (c) =>
+    `- ${shortCPU(c.cpuModel)} (${c.label}, run ${c.run + 1}): raw **${c.rawMs} ms** (samples: ${c.samples.join(", ")}) → factor **${c.rate}x**, throttled **${c.throttledMs} ms**${c.shifted ? " *(factor updated)*" : ""}`,
+);
 
 const wasmSizeMB = (wasmBytes / 1e6).toFixed(1);
 const netDesc = opts.network === "none" ? "unthrottled" : `${opts.network ?? "fast4g"} (${profile.latency_ms ?? 150}ms, ${profile.download_kbps ?? 1600} kbps down, ${profile.upload_kbps ?? 750} kbps up)`;
+const calNote = refTargetMs > 0 ? `calibrated to ref target ${refTargetMs} ms (base ${opts.cpu ?? 4}x)` : `base ${opts.cpu ?? 4}x (uncalibrated; pin profile.ref_target_ms after measuring fastest runner)`;
 const report = [
   `## All pages speed check: ${addresses.length} page(s), ${files.length} shard(s), ${opts.runs ?? 3} runs (middle, min–max)`,
   "",
-  `Profile: Pixel 7, CPU ${opts.cpu ?? 4}x slower, network ${netDesc}, ${opts.household === "sample" ? "sample household" : `${opts.txns ?? 3000} transactions over 10 years`}.`,
+  `Profile: Pixel 7, CPU ${calNote}, network ${netDesc}, ${opts.household === "sample" ? "sample household" : `${opts.txns ?? 3000} transactions over 10 years`}.`,
   `Shared boot binary: ${wasmSizeMB} MB raw. Values over limits.json thresholds are bold; only \`enforced\` pages (\`"fail": true\`) fail CI.`,
   "",
-  "| Page | Mode | Download (KB) | Open (ms) | Pause (ms) | Tap (ms) | Tapped | Holds (MB) | Kept/visit (MB) | Mem 10m (MB) |",
-  "|---|---|---:|---:|---:|---:|---|---:|---:|---:|",
+  "| Page | Mode | Download (KB) | Open (ms) | Pause (ms) | Tap (ms) | Tapped | Holds (MB) | Kept/visit (MB) | Mem 10m (MB) | Runner | Factor | Ref (raw/thr ms) |",
+  "|---|---|---:|---:|---:|---:|---|---:|---:|---:|---|---:|---:|",
   ...lines,
+  ...(calLines.length ? ["", "### Runner calibration", ...calLines] : []),
   "",
   over.length ? `FAILED (${over.length} enforced limit(s) exceeded):\n${over.map((m) => `- ${m}`).join("\n")}` : "No enforced limits exceeded.",
   ...(warnings.length ? ["", `Warnings (${warnings.length} unenforced):\n${warnings.map((m) => `- ${m}`).join("\n")}`] : []),

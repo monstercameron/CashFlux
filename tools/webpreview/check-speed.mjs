@@ -40,6 +40,7 @@ const opts = {
   runs: profile.runs ?? 3,
   cycles: profile.cycles ?? 10,
   cpu: profile.cpu_slowdown ?? 4,
+  refTarget: profile.ref_target_ms ?? 0,
   network: profile.network ?? "fast4g",
   app: "",
   out: "speed-results",
@@ -60,6 +61,7 @@ for (let i = 0; i < args.length; i++) {
   else if (a === "--runs") opts.runs = Number(args[++i]);
   else if (a === "--cycles") opts.cycles = Number(args[++i]);
   else if (a === "--cpu") opts.cpu = Number(args[++i]);
+  else if (a === "--ref-target") opts.refTarget = Number(args[++i]);
   else if (a === "--network") opts.network = args[++i];
   else if (a === "--app") opts.app = args[++i];
   else if (a === "--out") opts.out = args[++i];
@@ -266,29 +268,107 @@ const startBrowser = async (errors) => {
   return { browser, page };
 };
 
+// refWork runs a fixed deterministic CPU loop inside the page to compare runner speeds.
+// Returns the median of 5 runs after 1 warmup run, plus all 5 raw samples.
+const refWork = () => {
+  const once = () => {
+    const t0 = performance.now();
+    let x = 0x12345678;
+    const arr = new Int32Array(32768);
+    for (let round = 0; round < 6; round++) {
+      for (let i = 0; i < arr.length; i++) {
+        x = Math.imul(x ^ (x >>> 15), 0x85ebca6b);
+        x = Math.imul(x ^ (x >>> 13), 0xc2b2ae35);
+        arr[i] = x ^ (x >>> 16);
+      }
+      arr.sort();
+    }
+    let acc = 0;
+    for (let i = 0; i < arr.length; i++) acc = (acc + (Math.imul(arr[i], 31) ^ i)) | 0;
+    return { dt: performance.now() - t0, acc };
+  };
+  once(); // warmup
+  const samples = [];
+  let checksum = 0;
+  for (let i = 0; i < 5; i++) {
+    const r = once();
+    samples.push(r.dt);
+    checksum = r.checksum ?? r.acc;
+  }
+  const sorted = [...samples].sort((a, b) => a - b);
+  return { ms: sorted[2], samples, checksum };
+};
+
+const shortCPU = (model) =>
+  String(model || "unknown")
+    .replace(/\(R\)|\(TM\)|Processor/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+
+const clampRate = (rate, maxRate) => Math.round(Math.min(maxRate, Math.max(1, rate)) * 100) / 100;
+
+const cpuModel = cpus()[0]?.model ?? "unknown";
 const timingRows = [];
 const memoryRows = [];
+const calibrations = [];
 const errors = [];
 let browserVersion = "";
 let failed = 0;
 
+const calibrate = async (page, cdp, label, run, prevRate = 0, prevRawMs = 0) => {
+  await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
+  const raw = await page.evaluate(refWork);
+  let rate = opts.cpu;
+  if (opts.refTarget > 0 && raw.ms > 0) {
+    rate = clampRate(opts.refTarget / raw.ms, opts.cpu * 2);
+  }
+  const shifted =
+    prevRate > 0 &&
+    (Math.abs(rate - prevRate) / prevRate > 0.05 || (prevRawMs > 0 && Math.abs(raw.ms - prevRawMs) / prevRawMs > 0.05));
+  await cdp.send("Emulation.setCPUThrottlingRate", { rate });
+  const throttled = await page.evaluate(refWork);
+  const entry = {
+    label,
+    run,
+    at: new Date().toISOString(),
+    cpuModel,
+    rawMs: Number(raw.ms.toFixed(2)),
+    rate,
+    throttledMs: Number(throttled.ms.toFixed(2)),
+    samples: raw.samples.map((v) => Number(v.toFixed(2))),
+    shifted,
+  };
+  if (label === "run-start" || shifted || calibrations.length === 0) {
+    calibrations.push(entry);
+    console.log(
+      `[calibrate ${label} run ${run + 1}] cpu="${shortCPU(cpuModel)}" raw=${entry.rawMs}ms factor=${rate}x throttled=${entry.throttledMs}ms${opts.refTarget > 0 ? ` target=${opts.refTarget}ms` : " (uncalibrated ref)"}${shifted ? " SHIFTED" : ""}`,
+    );
+  }
+  return entry;
+};
+
 const flush = () => {
   writeFileSync(
     join(opts.out, "numbers.json"),
-    JSON.stringify({ opts, wasmBytes: wasmBytes.length, browserVersion, timingRows, memoryRows, errors }, null, 2),
+    JSON.stringify(
+      { opts, cpuModel, refTargetMs: opts.refTarget, calibrations, wasmBytes: wasmBytes.length, browserVersion, timingRows, memoryRows, errors },
+      null,
+      2,
+    ),
   );
 };
 flush();
 
 try {
   if (opts.mode === "all" || opts.mode === "timing") {
-    // Timing & added-download runs: fixed CPU slowdown + network profile after boot.
+    // Timing & added-download runs: calibrated CPU slowdown + network profile after boot.
     for (let run = 0; run < opts.runs; run++) {
       const { browser, page } = await startBrowser(errors);
       browserVersion = browser.version();
       try {
         const cdp = await page.context().newCDPSession(page);
-        if (opts.cpu > 1) await cdp.send("Emulation.setCPUThrottlingRate", { rate: opts.cpu });
+        let cal = await calibrate(page, cdp, "run-start", run);
+        let lastCalAt = Date.now();
         await cdp.send("Network.enable");
         if (networkProfiles[opts.network]) {
           await cdp.send("Network.emulateNetworkConditions", networkProfiles[opts.network]);
@@ -300,8 +380,13 @@ try {
 
         const from = Math.floor((run * addresses.length) / Math.max(1, opts.runs));
         const order = [...addresses.slice(from), ...addresses.slice(0, from)];
-        for (const address of order) {
-          const row = { address, run };
+        for (let idx = 0; idx < order.length; idx++) {
+          const address = order[idx];
+          if (idx > 0 && (idx % 2 === 0 || Date.now() - lastCalAt > 45000)) {
+            cal = await calibrate(page, cdp, "recheck", run, cal.rate, cal.rawMs);
+            lastCalAt = Date.now();
+          }
+          const row = { address, run, cpuModel, cpuRate: cal.rate, refRawMs: cal.rawMs, refThrottledMs: cal.throttledMs };
           timingRows.push(row);
           try {
             const neutral = address === "/about" ? "/help" : "/about";
@@ -325,7 +410,7 @@ try {
               }
               await page.keyboard.press("Escape").catch(() => {});
             }
-            console.log(`[timing run ${run + 1}/${opts.runs}] ${address}: open=${row.open.toFixed(0)}ms pause=${row.pause.toFixed(0)}ms tap=${row.tap?.toFixed(0) ?? "-"}ms`);
+            console.log(`[timing run ${run + 1}/${opts.runs}] ${address}: open=${row.open.toFixed(0)}ms pause=${row.pause.toFixed(0)}ms tap=${row.tap?.toFixed(0) ?? "-"}ms cpu=${shortCPU(cpuModel)} rate=${cal.rate}x ref=${cal.rawMs}/${cal.throttledMs}ms`);
           } catch (e) {
             row.wrong = String(e).split("\n")[0].slice(0, 160);
             console.log(`[timing run ${run + 1}/${opts.runs}] ${address}: ERROR ${row.wrong}`);
@@ -411,19 +496,26 @@ const lines = addresses.map((address) => {
   const of = (k) => mine.map((r) => r[k]);
   const wrong = [...new Set([...of("wrong"), mem?.wrong].filter(Boolean))].join("; ");
   const control = of("control").find(Boolean) ?? "none";
-  return `| ${address} | ${judge(address, "download", of("download"), 1)} | ${judge(address, "open", of("open"))} | ${judge(address, "pause", of("pause"))} | ${judge(address, "tap", of("tap"))} | ${control} | ${judge(address, "holds", [mem?.holds], 1)} | ${judge(address, "kept", [mem?.kept], 2)} | ${judge(address, "memory10m", [mem?.memory10m], 2)} |${wrong ? ` ${wrong}` : ""}`;
+  const rateVals = of("cpuRate").filter(Number.isFinite);
+  const rawVals = of("refRawMs").filter(Number.isFinite);
+  const thrVals = of("refThrottledMs").filter(Number.isFinite);
+  const runnerCell = shortCPU(of("cpuModel").find(Boolean) ?? cpuModel);
+  const factorCell = rateVals.length ? `${middle(rateVals).toFixed(2)}x` : "–";
+  const refCell = rawVals.length ? `${middle(rawVals).toFixed(1)}/${thrVals.length ? middle(thrVals).toFixed(1) : "–"}` : "–";
+  return `| ${address} | ${judge(address, "download", of("download"), 1)} | ${judge(address, "open", of("open"))} | ${judge(address, "pause", of("pause"))} | ${judge(address, "tap", of("tap"))} | ${control} | ${judge(address, "holds", [mem?.holds], 1)} | ${judge(address, "kept", [mem?.kept], 2)} | ${judge(address, "memory10m", [mem?.memory10m], 2)} | ${runnerCell} | ${factorCell} | ${refCell} |${wrong ? ` ${wrong}` : ""}`;
 });
 
 const householdDesc = opts.household === "many" ? `large household (${opts.txns} transactions, 10 years, fixed seed)` : "sample household";
 const netDesc = opts.network === "none" ? "unthrottled" : `${opts.network} (${profile.latency_ms ?? 150}ms, ${profile.download_kbps ?? 1600} kbps down, ${profile.upload_kbps ?? 750} kbps up)`;
+const calNote = opts.refTarget > 0 ? `calibrated to ref target ${opts.refTarget} ms (base ${opts.cpu}x)` : `base ${opts.cpu}x (uncalibrated; set profile.ref_target_ms after first run)`;
 const report = [
   `## Page speed check: ${addresses.length} page(s), ${opts.runs} runs (middle, min–max)`,
   "",
-  `${process.env.GITHUB_ACTIONS ? "GitHub runner" : "Local"}: ${cpus().length} x ${cpus()[0].model}, Chromium ${browserVersion}, Pixel 7, CPU ${opts.cpu}x slower, network ${netDesc}, ${householdDesc}.`,
+  `${process.env.GITHUB_ACTIONS ? "GitHub runner" : "Local"}: ${cpus().length} x ${cpuModel}, Chromium ${browserVersion}, Pixel 7, CPU ${calNote}, network ${netDesc}, ${householdDesc}.`,
   `Shared boot binary (tools/webpreview/speed): ${wasmSizeMB} MB raw, ${wasmGzipMB} MB gzip. Memory after 10 minutes uses a time-lapse of ${Math.max(2, opts.cycles)} repeated open/close cycles with double GC.`,
   "",
-  "| Page | Download (KB) | Open (ms) | Pause (ms) | Tap (ms) | Tapped | Holds (MB) | Kept/visit (MB) | Mem 10m (MB) |",
-  "|---|---:|---:|---:|---:|---|---:|---:|---:|",
+  "| Page | Download (KB) | Open (ms) | Pause (ms) | Tap (ms) | Tapped | Holds (MB) | Kept/visit (MB) | Mem 10m (MB) | Runner | Factor | Ref (raw/thr ms) |",
+  "|---|---:|---:|---:|---:|---|---:|---:|---:|---|---:|---:|",
   ...lines,
   "",
   over.length ? `FAILED (${over.length} enforced limit(s) exceeded):\n${over.map((m) => `- ${m}`).join("\n")}` : "No enforced limits exceeded.",
@@ -432,6 +524,9 @@ const report = [
 ].join("\n");
 
 say(report);
-writeFileSync(join(opts.out, "numbers.json"), JSON.stringify({ opts, wasmBytes: wasmBytes.length, timingRows, memoryRows, over, warnings, errors }, null, 2));
+writeFileSync(
+  join(opts.out, "numbers.json"),
+  JSON.stringify({ opts, cpuModel, refTargetMs: opts.refTarget, calibrations, wasmBytes: wasmBytes.length, browserVersion, timingRows, memoryRows, over, warnings, errors }, null, 2),
+);
 if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, report + "\n");
 if (failed || errors.length || over.length) process.exitCode = 1;
