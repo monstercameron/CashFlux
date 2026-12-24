@@ -209,11 +209,12 @@ func (p *planner) addLater() {
 	}
 }
 
-// removedSince reports whether a change in force has removed a record after the oldest of the entries.
+// removedSince reports whether a record was removed after the oldest of the entries, also by an undo of
+// what had added it.
 func (p *planner) removedSince(key recordKey) bool {
 	oldest := p.out.Entries[len(p.out.Entries)-1]
 	return slices.ContainsFunc(p.touching[key], func(e auditlog.Entry) bool {
-		return p.trail.InForce(e) && e.Later(oldest) && changeOf(e, key).Removed()
+		return e.Later(oldest) && changeOf(e, key).Removed()
 	})
 }
 

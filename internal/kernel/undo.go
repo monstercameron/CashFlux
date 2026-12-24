@@ -106,12 +106,12 @@ func onlyOwn(tx *Tx, receipt Receipt) (map[recordKey]bool, error) {
 		written[recordKey{change.Table, change.ID}] = true
 	}
 	for _, e := range entries {
-		if !trail.InForce(e) || !e.Later(own) {
+		if !e.Later(own) {
 			continue
 		}
 		for _, change := range e.Changes {
 			key := recordKey{change.Table, change.ID}
-			if written[key] {
+			if written[key] && trail.InForce(e) {
 				return nil, recordError(ErrConflict, change.Table, change.ID)
 			}
 			if change.Removed() {

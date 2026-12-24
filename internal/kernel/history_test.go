@@ -592,6 +592,45 @@ func TestReversingAnUndoPutsBack(t *testing.T) {
 	}
 }
 
+// A payment that was taken back does not return to an account that was taken back after it. Once the
+// account is there again, so can the payment be.
+func TestNothingReturnsWithoutWhatItPointsTo(t *testing.T) {
+	putRecord := func(name string, plan func(tx *kernel.Tx) error) kernel.Command {
+		return kernel.Command{Name: name, Needs: kernel.EditRecords, Plan: plan}
+	}
+	f := kerneltest.New(t)
+	account := do(t, f, putRecord("test.account", func(tx *kernel.Tx) error {
+		return kernel.Put(tx, kernel.Accounts, domain.Account{ID: "x", Name: "X", Currency: "USD", OpeningBalance: money.New(5, "USD")})
+	}))
+	payment := do(t, f, putRecord("test.payment", func(tx *kernel.Tx) error {
+		return kernel.Put(tx, kernel.Transactions, domain.Transaction{ID: "t", AccountID: "x", Amount: money.New(-1, "USD")})
+	}))
+	paymentGone, err := f.Undo(t.Context(), payment)
+	if err != nil {
+		t.Fatal(err)
+	}
+	accountGone, err := f.Undo(t.Context(), account)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := f.Store.Dump()
+	if _, err := f.Reverse(t.Context(), paymentGone.EntryID, yes); problem(err) != kernel.ProblemUndo+string(kernel.InUse) {
+		t.Errorf("from the history: %v", err)
+	}
+	if _, err := f.Undo(t.Context(), paymentGone); !errors.Is(err, kernel.ErrConflict) {
+		t.Errorf("from the message: %v", err)
+	}
+	if !reflect.DeepEqual(before, f.Store.Dump()) {
+		t.Fatalf("a refused undo changed something: %v", f.Store.Dump())
+	}
+	if _, err := f.Undo(t.Context(), accountGone); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Undo(t.Context(), paymentGone); err != nil || len(kerneltest.All(t, f, kernel.Transactions)) != 1 {
+		t.Errorf("with its account there again: %v", err)
+	}
+}
+
 func TestStandingOf(t *testing.T) {
 	f := kerneltest.New(t)
 	standing := func(id string) [2]bool {
