@@ -39,6 +39,9 @@ func named(err error) error {
 
 // Read is that of keep.Disk.
 func (Disk) Read(ctx context.Context, names, prefixes []string) (keep.Contents, error) {
+	if erasing() {
+		return keep.Contents{}, keep.ErrErased
+	}
 	if browserstore.InitError() == nil && browserstore.Locked() {
 		return keep.Contents{}, keep.ErrLocked
 	}

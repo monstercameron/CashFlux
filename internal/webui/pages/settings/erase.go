@@ -4,6 +4,8 @@ package settings
 
 import (
 	"context"
+	"net/url"
+	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -91,11 +93,22 @@ func (p *page) eraseThis(ctx context.Context, now rx.Getter[settings.Safety], as
 		Do: func() {
 			p.act(kit.Text{}, func(ctx context.Context) error {
 				erased, err := p.area.Erase(ctx, now(rx.Untracked()).Household)
-				if err == nil {
+				if err == nil && shouldSPANavigate(erased.Leave) {
 					p.rc.Navigate(erased.Leave)
 				}
 				return err
 			}, nil)
 		},
 	})
+}
+
+// shouldSPANavigate reports whether target is an in-app route. An absolute URL or the standalone
+// erase-device.html page is already navigated to by device.Options.Leave (location.replace);
+// passing it to the SPA router mangles the URL or keeps the Wasm app open.
+func shouldSPANavigate(target string) bool {
+	if target == "" || strings.Contains(target, "://") {
+		return false
+	}
+	u, err := url.Parse(target)
+	return err == nil && !strings.HasSuffix(u.Path, "/erase-device.html")
 }

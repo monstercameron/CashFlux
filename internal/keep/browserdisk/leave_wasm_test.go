@@ -93,3 +93,23 @@ func TestLeave(t *testing.T) {
 		}
 	})
 }
+
+func TestWasErased(t *testing.T) {
+	storage := js.Global().Call("eval", "(() => { const m = new Map(); return { setItem: (k, v) => m.set(k, v), getItem: (k) => m.get(k) ?? null, removeItem: (k) => m.delete(k) }; })()")
+	setGlobal(t, "localStorage", storage)
+	if WasErased() {
+		t.Error("WasErased() = true with empty localStorage, want false")
+	}
+	storage.Call("setItem", erasedFlag, "0")
+	if WasErased() {
+		t.Error("WasErased() = true when flag is 0, want false")
+	}
+	storage.Call("setItem", erasedFlag, "1")
+	if !WasErased() {
+		t.Error("WasErased() = false when flag is 1, want true")
+	}
+	setGlobal(t, "localStorage", js.Undefined())
+	if WasErased() {
+		t.Error("WasErased() = true without localStorage, want false")
+	}
+}

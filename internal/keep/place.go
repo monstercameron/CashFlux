@@ -532,6 +532,9 @@ func (p *Place) Get(name string) (string, error) {
 	defer cancel()
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.erased {
+		return "", ErrErased
+	}
 	if name == saved.DatasetKey {
 		seen, _, err := p.look(ctx)
 		return string(seen.Dataset), err
