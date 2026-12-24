@@ -357,7 +357,7 @@ func messageRoom(message, dock, bar float64) string {
 			rules = append(rules, css.Global(css.LayerBase, ":root", css.Decls(name+": calc("+px+" + "+around+")")))
 		}
 	}
-	say("--message-room", message, "max(var(--fw-space-md), env(safe-area-inset-bottom)) + var(--fw-space-sm)")
+	say("--message-room", message, "max(var(--fw-space-md), var(--cf-safe-bottom, env(safe-area-inset-bottom))) + var(--fw-space-sm)")
 	say("--dock-room", dock, "2 * var(--fw-space-sm) + var(--fw-space-xs)")
 	say("--bar-height", bar, "var(--fw-border-width)")
 	return css.RenderGlobalCSS(rules)

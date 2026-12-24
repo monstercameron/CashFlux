@@ -140,5 +140,5 @@ func GlobalCSS(theme ds.Config) []css.GlobalRule {
 		css.Global(css.LayerWhen, `:is([role="dialog"], [role="alertdialog"]) h2:first-child`, css.Decls("font-size: min(var(--fw-text-xl), 7.5vw)")),
 		// A title has a line of its own, and without one there is nothing to keep the first setting apart from.
 		css.Global(css.LayerWhen, "[data-setting]:first-child", css.Decls("border-block-start: 0; padding-block-start: 0")),
-	}, slices.Concat(oneLook(), contrast(), areaRules(), signRules(), choiceRules(), menuSignRules(), turnRules(), formSigns(), buttonRowRules(), recordTableRules(), calendarDayRules(), galleryRules(), menuRules(), dockRules(), messageRules(), fillRules(), matrixRules())...), theme.Globals()...), paperCSS(theme)...)
+	}, slices.Concat(oneLook(), contrast(), areaRules(), signRules(), choiceRules(), menuSignRules(), turnRules(), formSigns(), buttonRowRules(), recordTableRules(), calendarDayRules(), galleryRules(), menuRules(), dockRules(), messageRules(), safeAreaRules(), fillRules(), matrixRules())...), theme.Globals()...), paperCSS(theme)...)
 }
