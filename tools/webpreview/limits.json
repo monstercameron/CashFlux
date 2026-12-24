@@ -1,10 +1,26 @@
 {
   "fail": false,
+  "profile": {
+    "device": "Pixel 7",
+    "cpu_slowdown": 4,
+    "network": "fast4g",
+    "latency_ms": 150,
+    "download_kbps": 1600,
+    "upload_kbps": 750,
+    "runs": 3,
+    "cycles": 10,
+    "txns": 50000
+  },
+  "memory_method": "Memory after 10 minutes is measured as a time-lapse of repeated open/close cycles (default 10 cycles ~= 10 minutes of use) with double runtime.GC() before measuring. 'holds' is extra live heap (MB) while open; 'kept' is average MB retained per repeat visit after closing; 'memory10m' is total net heap growth (MB) across the cycle series after first-visit warmup.",
+  "network_note": "The shared app.wasm binary and fonts are loaded before throttling so runs stay fast; boot WASM size (raw and gzip) is reported separately. CPU slowdown (4x) and Fast 4G throttling (150ms latency, 1600 kbps down, 750 kbps up) apply during every page navigation and tap.",
   "every page": {
+    "download": 50,
     "open": 1000,
     "tap": 200,
     "pause": 500,
-    "kept": 0.2
+    "holds": 10,
+    "kept": 0.2,
+    "memory10m": 4
   },
   "pages": {}
 }

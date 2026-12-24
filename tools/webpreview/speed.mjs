@@ -19,7 +19,7 @@ import { cpus, totalmem } from "node:os";
 import { extname, join, resolve } from "node:path";
 
 const require = createRequire(resolve(process.env.CASHFLUX_E2E ?? "e2e", "package.json"));
-const { chromium } = require("playwright");
+const loadChromium = () => require("playwright").chromium;
 
 const households = ["sample", "many"];
 const began = Date.now(), enough = 11 * 60 * 1000;
@@ -118,6 +118,7 @@ export const measure = async ({ name, address, answer, changes, runs = 5, width 
   const rows = [], memories = [], starts = [];
   let failed = 0, version = "";
 
+  const chromium = loadChromium();
   const visit = async (household, run, profiled) => {
     const browser = await chromium.launch();
     version = browser.version();

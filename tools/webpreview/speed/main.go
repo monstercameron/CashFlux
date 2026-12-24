@@ -14,6 +14,7 @@ import (
 	"net/url"
 	"os"
 	"runtime"
+	"strconv"
 	"syscall/js"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
@@ -59,7 +60,13 @@ func run() error {
 		return err
 	}
 	if address.Query().Get("household") == "many" {
-		if err := state.Store().PutTransactionsAtomic(many(state)); err != nil {
+		count := manyTransactions
+		if raw := address.Query().Get("txns"); raw != "" {
+			if n, err := strconv.Atoi(raw); err == nil && n > 0 {
+				count = n
+			}
+		}
+		if err := state.Store().PutTransactionsAtomic(many(state, count)); err != nil {
 			return err
 		}
 	}
@@ -96,7 +103,7 @@ func memory() map[string]any {
 // many makes up transactions like those of the sample household: its accounts, categories and people,
 // other amounts and eight times as many shops. One in twenty is split, one in fifty is half of a
 // transfer between two accounts, and all of them end today.
-func many(state *appstate.App) []domain.Transaction {
+func many(state *appstate.App, count int) []domain.Transaction {
 	random := rand.New(rand.NewPCG(seed, seed))
 	today := dateutil.CalendarDayUTC(state.ClockNow())
 	var like []domain.Transaction
@@ -106,8 +113,8 @@ func many(state *appstate.App) []domain.Transaction {
 		}
 	}
 	days := dateutil.DaysBetween(today.AddDate(-manyYears, 0, 0), today)
-	out := make([]domain.Transaction, 0, manyTransactions)
-	for i := 0; len(out) < manyTransactions; i++ {
+	out := make([]domain.Transaction, 0, count)
+	for i := 0; len(out) < count; i++ {
 		from := like[random.IntN(len(like))]
 		shop := from.Payee
 		if shop == "" {
@@ -120,7 +127,7 @@ func many(state *appstate.App) []domain.Transaction {
 		if t.Amount.IsZero() {
 			continue
 		}
-		if to := like[random.IntN(len(like))]; random.IntN(100) == 0 && to.AccountID != t.AccountID && to.Amount.Currency == t.Amount.Currency && len(out)+1 < manyTransactions {
+		if to := like[random.IntN(len(like))]; random.IntN(100) == 0 && to.AccountID != t.AccountID && to.Amount.Currency == t.Amount.Currency && len(out)+1 < count {
 			t.CategoryID, t.Tags, t.TransferAccountID, t.TransferGroupID = "", nil, to.AccountID, t.ID
 			other := t
 			other.ID, other.AccountID, other.TransferAccountID, other.Amount = t.ID+"-to", t.TransferAccountID, t.AccountID, t.Amount.Neg()
