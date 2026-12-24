@@ -53,6 +53,20 @@ type known struct {
 	order  []string
 }
 
+// Standard is the menu as CashFlux has it, without the pages that people made. It needs no household, so the
+// menu can be drawn before one is read.
+func Standard() []Group {
+	groups := apppages.Groups()
+	out := make([]Group, len(groups))
+	for i, group := range groups {
+		out[i] = Group{ID: group.ID, Entries: make([]Entry, len(group.Pages))}
+		for j, page := range group.Pages {
+			out[i].Entries[j] = Entry{ID: page.ID, Group: group.ID, Address: page.Path, Page: true}
+		}
+	}
+	return out
+}
+
 func readKnown(r kernel.Reader) (known, error) {
 	out := known{pages: map[string]Entry{}}
 	add := func(group *storedGroup, page Entry) {

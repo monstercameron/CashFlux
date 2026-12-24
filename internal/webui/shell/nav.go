@@ -11,13 +11,13 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
-	"github.com/monstercameron/CashFlux/internal/apppages"
+	"github.com/monstercameron/CashFlux/internal/kernel/menu"
 	"github.com/monstercameron/CashFlux/internal/kernel/pages"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
 // groups is the navigation. The label of a page is the message "web.nav.<id>".
-var groups = apppages.Groups()
+var groups = menu.Standard()
 
 // parents says for the pages without an entry of their own which entry they belong to.
 var parents = map[string]string{"/duplicates": "transactions", "/plans": "settings", "/admin": "settings", "/setup": "settings"}
@@ -115,9 +115,9 @@ var (
 				label += ".group" // "plan" is also the id of the Fix my finances page
 			}
 			out[i].ID, out[i].Label = group.ID, kit.Msg(label)
-			out[i].Items = make([]design.MenuItem, len(group.Pages))
-			for j, d := range group.Pages {
-				out[i].Items[j] = design.MenuItem{NavItem: widgets.NavItem{ID: d.ID, Label: kit.Msg("web.nav." + d.ID), Href: d.Path, Leading: design.Sign(d.Path)}}
+			out[i].Items = make([]design.MenuItem, len(group.Entries))
+			for j, d := range group.Entries {
+				out[i].Items[j] = design.MenuItem{NavItem: widgets.NavItem{ID: d.ID, Label: kit.Msg("web.nav." + d.ID), Href: d.Address, Leading: design.Sign(d.Address)}}
 			}
 		}
 		return out

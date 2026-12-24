@@ -7,6 +7,7 @@ package design_test
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -63,6 +64,18 @@ func TestAPressIsAnsweredBeforeTheNextPageIsBuilt(t *testing.T) {
 
 func TestAPageThatNobodyPressedForComesAtOnce(t *testing.T) {
 	s := threePages(t, never)
+	s.Find("link", "Two").Click()
+	s.Flush()
+	if title(s) != "Page two" || waits(s) {
+		t.Errorf("got %q, a ring: %v", title(s), waits(s))
+	}
+}
+
+// Back and Forward come without a press, and a press from a while ago does not count for them.
+func TestAPressIsSoonForgotten(t *testing.T) {
+	s := threePages(t, never)
+	s.DispatchDocumentEventData("pointerup", testkit.EventData{Button: 0})
+	time.Sleep(700 * time.Millisecond)
 	s.Find("link", "Two").Click()
 	s.Flush()
 	if title(s) != "Page two" || waits(s) {

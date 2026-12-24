@@ -31,7 +31,9 @@ const FoundBoth
 const FoundIn
 const FoundSpent
 const GroupAll
+const GroupCorrections
 const GroupLater
+const GroupTransfers
 const In
 const LeftOut
 const LinkBill
@@ -142,6 +144,9 @@ Review(ctx context.Context, view View) (Review, error)
 // Calendar returns what each day and week of the view's last month came to, and the
 // transactions of View.Day.
 Calendar(ctx context.Context, view View) (Calendar, error)
+// Sum says what some of the matches of a view come to, by the same rules as Page.Answer. With a filter
+// that a split fits only in part, that part counts. Ids that do not match are left out.
+Sum(ctx context.Context, view View, transactionIDs []string) (Answer, error)
 // Export returns the chosen transactions as a CSV file, or all matches of the view when there
 // are no ids. Amounts are as booked, with their currency.
 Export(ctx context.Context, view View, transactionIDs []string) (File, error)
@@ -195,8 +200,9 @@ CategorizeAll(ctx context.Context, choices []Categorized) (kernel.Receipt, error
 // service or it is off, while it is asked already, and for a minute after it failed. It fails when the
 // limit for the month does not allow the request. found is how many texts got a category.
 AskSmart(ctx context.Context) (found int, err error)
-// Accept marks transactions as looked at, with nothing else changed. They leave the review,
-// also without a category or as a payment that looked like a transfer.
+// Accept marks transactions as looked at, with nothing else changed. They leave the review. A
+// payment that looked like a transfer and has no category goes on waiting for one; any other
+// without a category is refused with ProblemCategory.
 Accept(ctx context.Context, transactions []Ref) (kernel.Receipt, error)
 // Unfile takes the category off payments that the app filed by itself, Row.ByItself. They wait for one
 // again, and as long as such a payment has none, no other one of that payee is filed by habit. A rule
@@ -509,9 +515,10 @@ HasTemplatesbool
 }
 type Group struct {
 // ID is the day as 2026-12-22, or the id of the category or account, the name of the shop, or
-// None. GroupLater holds what is dated after today and comes first; ByAmount and a table have GroupAll.
+// None, GroupTransfers or GroupCorrections. GroupLater holds what is dated after today and comes
+// first; ByAmount and a table have GroupAll.
 IDstring
-// Name is empty for a day, for None, GroupLater and GroupAll.
+// Name is empty for a day, for None and for the groups below.
 Namestring
 Daytime.Time
 // Count is how many transactions the group has, Left how many of them were not returned.
@@ -681,6 +688,9 @@ LeftOutbool
 // NoCategory says that it is a payment that should have a category and has none, or that a part of a
 // split one has none.
 NoCategorybool
+// ByItself says that the app filed it, when it arrived in a file or a picture or with FileOld, and that
+// nobody has confirmed or changed the category since.
+ByItselfbool
 // Waiting says that Review has it. Suggested is the category it would get, or nil.
 Waitingbool
 Suggested*Suggestion

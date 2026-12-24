@@ -36,8 +36,9 @@ const (
 type turning struct {
 	// to is the path of that page, or nothing.
 	to *rx.Signal[string]
-	// pressed is when somebody last pressed a button of the mouse, a finger or Enter.
-	pressed guarded[time.Time]
+	// pressed is there for a moment after somebody pressed a button of the mouse, a finger or Enter. It
+	// stops the timer that takes it away.
+	pressed guarded[func()]
 	// next is the newest page asked for. An earlier one is forgotten.
 	next guarded[*nextPage]
 	// passes is the turn whose work has begun, so that nothing holds it up again.
@@ -51,7 +52,10 @@ type nextPage struct {
 
 // presses notes when somebody presses something, anywhere on the page or in a drawer over it.
 func (m *motions) presses() h.Item {
-	press := func() { m.turning.pressed.set(time.Now()) }
+	press := func() {
+		m.turning.unpress()
+		m.turning.pressed.set(rx.After(m.app, pressCounts, func() { m.turning.pressed.set(nil) }))
+	}
 	return h.Group(
 		h.OnDocument("pointerup", func(e h.Event) {
 			if e.Button() == 0 {
@@ -64,6 +68,15 @@ func (m *motions) presses() h.Item {
 			}
 		}),
 	)
+}
+
+// unpress forgets the last press, and reports whether there was one just now.
+func (t *turning) unpress() bool {
+	stop := t.pressed.swap(nil)
+	if stop != nil {
+		stop()
+	}
+	return stop != nil
 }
 
 // watchTurns makes the router ask here before it leaves a page. It is asked before any page is, so that a
@@ -85,7 +98,7 @@ func (m *motions) holds(rc *router.Context, to router.Location) bool {
 	if to.Path == here.Path || m.turning.passes.get() != nil {
 		return false
 	}
-	if time.Since(m.turning.pressed.swap(time.Time{})) > pressCounts {
+	if !m.turning.unpress() {
 		return false
 	}
 	t := &nextPage{address: addressText(to)}
@@ -135,7 +148,7 @@ func (m *motions) afterPicture(do func()) {
 // AtOnce lets do change the page without waiting for a picture, for a change that says more to the router
 // than an address. The router does not tell what else it was told.
 func (r *Runtime) AtOnce(do func()) {
-	r.motions.turning.pressed.set(time.Time{})
+	r.motions.turning.unpress()
 	do()
 }
 

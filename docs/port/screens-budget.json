@@ -161,7 +161,7 @@
   "internal/screens/chat_agent_data_decisions.go": 14,
   "internal/screens/chat_agent_data_financial_kv.go": 17,
   "internal/screens/chat_agent_data_kv.go": 9,
-  "internal/screens/chat_agent_finance.go": 15,
+  "internal/screens/chat_agent_finance.go": 11,
   "internal/screens/chat_agent_financial_plan.go": 2,
   "internal/screens/chat_agent_flags.go": 1,
   "internal/screens/chat_agent_formula.go": 48,

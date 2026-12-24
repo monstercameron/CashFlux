@@ -5,6 +5,7 @@ package menu_test
 import (
 	"context"
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -84,6 +85,14 @@ func TestTheMenuBeginsAsCashFluxHasIt(t *testing.T) {
 	}
 	if got := entries(m.Groups[1].Entries); got != plan {
 		t.Error(got)
+	}
+}
+
+// The menu that is drawn before a household is read is the one that comes after it.
+func TestTheStandardMenuIsTheOneThatIsRead(t *testing.T) {
+	read := slices.DeleteFunc(open(t).now().Groups, func(g menu.Group) bool { return g.ID == "own" })
+	if got := menu.Standard(); !reflect.DeepEqual(got, read) {
+		t.Errorf("got %+v, want %+v", got, read)
 	}
 }
 
