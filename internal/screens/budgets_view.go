@@ -5,7 +5,6 @@
 package screens
 
 import (
-	"errors"
 	"log/slog"
 	"strings"
 	"time"
@@ -253,7 +252,7 @@ func (builder *budgetViewBuilder) addEnvelopes(budgets []domain.Budget) {
 func (builder *budgetViewBuilder) addIncome(pr prefs.Prefs) {
 	v, in := &builder.view, builder.input
 	basis := budgeting.ViewIncomeBasis{Mode: pr.BudgetIncomeMode, PaycheckMin: pr.BudgetPaycheckMinMinor, Fixed: pr.MonthlyIncomeMinor, CategoryIDs: pr.BudgetIncomeCategoryIDs, AverageMonths: pr.BudgetIncomeAvgMonths}
-	income, err := budgeting.ResolveViewIncome(basis, in.Transactions, in.Categories, in.Period, in.Base, in.Rates)
+	income, kind, missing, err := budgetview.ResolveIncomeWithDiagnostics(basis, in.Transactions, in.Categories, in.Period, in.Base, in.Rates)
 	explicit := basis.Mode == budgeting.IncomeModeAll || basis.Mode == budgeting.IncomeModePaychecks || basis.Mode == budgeting.IncomeModeFixed || basis.Mode == budgeting.IncomeModeCategories
 	if err != nil {
 		operation := "calculate budget income"
@@ -262,24 +261,13 @@ func (builder *budgetViewBuilder) addIncome(pr prefs.Prefs) {
 		}
 		slog.Error(operation, "error", err)
 		v.IncomeIncomplete = true
-		if errors.Is(err, budgeting.ErrMissingIncomeCategories) {
+		v.IncomeMissingRates = missing
+		switch {
+		case kind == budgetview.IncomeErrCategoriesGone:
 			v.Incomplete = append(v.Incomplete, uistate.T("budgets.incomeCategoriesGone"))
-		} else if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {
-			monthStart, _ := budgeting.PeriodRange(domain.PeriodMonthly, in.Period.Anchor, in.Period.WeekStart)
-			months := max(1, basis.AverageMonths)
-			missing := budgetview.UnratedIncomeCurrencies(in.Transactions, dateutil.AddMonths(monthStart, -months), monthStart, in.Rates)
-			if len(missing) == 0 {
-				if code := budgetview.MissingRateCurrency(err); code != "" {
-					missing = []string{code}
-				}
-			}
-			v.IncomeMissingRates = missing
-			if len(missing) > 0 {
-				v.Incomplete = append(v.Incomplete, uistate.T("budgets.incomeMissingRates", strings.Join(missing, ", ")))
-			} else {
-				v.Incomplete = append(v.Incomplete, uistate.T("budgets.incomplete"))
-			}
-		} else {
+		case kind == budgetview.IncomeErrMissingRates && len(missing) > 0:
+			v.Incomplete = append(v.Incomplete, uistate.T("budgets.incomeMissingRates", strings.Join(missing, ", ")))
+		default:
 			v.Incomplete = append(v.Incomplete, uistate.T("budgets.incomplete"))
 		}
 	}

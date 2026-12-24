@@ -51,22 +51,7 @@ func budgetSummaryPlan(v budgetView, app *appstate.App, vw period.Window) budget
 	// currency or cadence cannot be converted; the disclosure below says so.
 	rates := app.Settings().RatesIn(v.Base)
 	planTotal, planExcluded, planIssues := budgetSummaryWindowPlan(v.Statuses, vw, v.LastMonthMode, rates)
-	issues := append([]budgeting.ViewIssue(nil), planIssues...)
-	excluded := 0
-	for _, status := range v.Statuses {
-		if status.Error != nil {
-			excluded++
-			issues = append(issues, status.Issues...)
-			if len(status.Issues) == 0 {
-				issues = append(issues, budgeting.ViewIssue{BudgetID: status.Budget.ID, Operation: "evaluate budget", Err: status.Error})
-			}
-			continue
-		}
-		issues = append(issues, status.Issues...)
-	}
 	normalizedBudgetTotal := planTotal
-	excluded += planExcluded
-	issues = budgeting.DeduplicateViewIssues(issues)
 	normalizationOK := planExcluded == 0 && len(v.Incomplete) == 0
 	planView := v
 	planView.TotalLimit = normalizedBudgetTotal
@@ -74,7 +59,7 @@ func budgetSummaryPlan(v budgetView, app *appstate.App, vw period.Window) budget
 	if !v.SummaryReady {
 		spending = budgetSummarySpending(budgetLedgerForApp(app), app.Categories(), v.Statuses, vw, v.LastMonthMode, rates, v.Base)
 	}
-	issues = budgeting.DeduplicateViewIssues(append(issues, spending.Issues...))
+	issues, excluded := budgetview.CombinePlanIssues(planIssues, v.Statuses, spending.Issues, planExcluded)
 	planView.TotalSpent = spending.Amount.Amount
 	planView.SummaryActual, planView.SummaryUnbudgeted, planView.SummaryIssues = spending.Amount.Amount, spending.UnbudgetedAmount.Amount, spending.Issues
 	planView.SummaryKnown, planView.SummaryComplete, planView.SummaryReady = spending.Known, spending.Complete, true
@@ -829,11 +814,7 @@ func budgetSummaryDiagnosticLines(issues []budgeting.ViewIssue) ui.Node {
 		}
 		message := issue.Message
 		if message == "" {
-			if code := budgetview.MissingRateCurrency(issue.Err); code != "" {
-				message = uistate.T("budgets.incompleteMissingRates", code)
-			} else {
-				message = uistate.T("bud2.cantCalculate")
-			}
+			message = uistate.T("bud2.cantCalculate")
 		}
 		failures = append(failures, message)
 	}
@@ -844,21 +825,7 @@ func budgetSummaryDiagnosticLines(issues []budgeting.ViewIssue) ui.Node {
 }
 
 func budgetMissingRateList(v budgetView, issues []budgeting.ViewIssue) string {
-	seen := make(map[string]bool)
-	var codes []string
-	add := func(code string) {
-		if code != "" && !seen[code] {
-			seen[code] = true
-			codes = append(codes, code)
-		}
-	}
-	for _, code := range v.IncomeMissingRates {
-		add(code)
-	}
-	for _, code := range budgetview.MissingRateCurrencies(issues) {
-		add(code)
-	}
-	return strings.Join(codes, ", ")
+	return budgetview.JoinMissingRateCodes(v.IncomeMissingRates, issues)
 }
 
 func budgetHeadlineWindowLabel(vw period.Window, previous bool) string {
