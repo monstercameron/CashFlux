@@ -2578,6 +2578,7 @@
 		"web.documents.bad.old": "Esta importación es de una versión anterior y no se puede anular.",
 		"web.documents.bad.open": "Algunas líneas aún necesitan una respuesta.",
 		"web.documents.bad.price": "Hay un límite mensual y no se sabe cuánto cuesta este modelo. No se envió nada.",
+		"web.documents.bad.room": "No hay suficiente espacio en este dispositivo para guardar {file}.",
 		"web.documents.bad.service": "El servicio de IA no respondió como debía. Inténtalo más tarde. El archivo espera aquí.",
 		"web.documents.bad.settings": "El servicio de IA no se puede usar tal como está configurado. El archivo espera aquí.",
 		"web.documents.bad.size": "{file} supera {limit}.",

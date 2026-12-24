@@ -64,6 +64,7 @@ var addCopy = i18n.Catalog{
 		"web.documents.bad.damaged":   "{file} is damaged.",
 		"web.documents.bad.locked":    "{file} is protected by a password. Save it without one and try again.",
 		"web.documents.bad.size":      "{file} is larger than {limit}.",
+		"web.documents.bad.room":      "There is not enough room on this device to keep {file}.",
 		"web.documents.bad.many":      "Choose at most {limit} files at a time.",
 		"web.documents.bad.lines":     "{file} has more than {limit} lines. Download a shorter time.",
 		"web.documents.bad.empty":     "There is nothing in {file}.",

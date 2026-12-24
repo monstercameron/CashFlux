@@ -21,6 +21,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/gate"
 	"github.com/monstercameron/CashFlux/internal/webui/language"
 	"github.com/monstercameron/CashFlux/internal/webui/pages/accounts"
+	"github.com/monstercameron/CashFlux/internal/webui/pages/documents"
 	"github.com/monstercameron/CashFlux/internal/webui/pages/specimen"
 	"github.com/monstercameron/CashFlux/internal/webui/saving"
 	"github.com/monstercameron/CashFlux/internal/webui/shell"
@@ -52,11 +53,20 @@ type Options struct {
 	// Helper runs a background suggestion job that may ask an external service, one window at a time.
 	// When nil, pages do not start it on mount.
 	Helper func(ctx context.Context, do func(context.Context) (kernel.Receipt, error)) (kernel.Receipt, error)
+	// Shared reads files kept on the device by the web share target handler. Nil disables share intake.
+	Shared documents.ReadShared
 }
 
 // New returns the app on a host. commits must be one of the host's observers.
 func New(host *apphost.Host, commits *design.Commits, o Options) *app.App {
 	pages := pages(host, accounts.Device{Copies: o.Copies, Unsynced: o.Unsynced}, o.Specimen, o.Saving != nil)
+	if o.Shared != nil {
+		for i := range pages {
+			if pages[i].id == "documents" {
+				pages[i].page = on(host.Documents, documents.Example, documents.WithShared(o.Shared), o.Specimen)
+			}
+		}
+	}
 	if o.Specimen {
 		pages = append(pages, page{id: "specimen", path: "/specimen", page: specimen.Page, copy: specimen.Copy})
 	}

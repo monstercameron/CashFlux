@@ -33,6 +33,8 @@ type adding struct {
 	ctx context.Context
 	// onPage: it is the field on the page, so that Back returns to the list.
 	onPage bool
+	// sayErrors reports read failures in a persistent toast when no inline message box is visible (shared files on phones).
+	sayErrors bool
 	// smart: the drawer was opened for Smart+ reading, so every file leads to the send step.
 	smart   bool
 	page    documents.Page
@@ -276,6 +278,8 @@ func (a *adding) read(files []chosen) {
 		a.refresh()
 		if len(failed) == 0 {
 			a.lead(ctx, last, len(files))
+		} else if a.sayErrors {
+			a.say(ctx, kit.Lit(strings.Join(texts, " ")))
 		}
 	})
 }
