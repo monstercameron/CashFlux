@@ -39,6 +39,15 @@ func TestBuildArgsAlwaysIncludesProductionTag(t *testing.T) {
 			}
 		})
 	}
+	devArgs := buildArgs(buildOpts{out: "app.wasm", dev: true})
+	if slices.Contains(devArgs, "-tags") {
+		t.Fatalf("dev build unexpectedly included -tags: %v", devArgs)
+	}
+	devPreviewArgs := buildArgs(buildOpts{out: "app.wasm", dev: true, preview: true})
+	ti := slices.Index(devPreviewArgs, "-tags")
+	if ti < 0 || ti+1 >= len(devPreviewArgs) || devPreviewArgs[ti+1] != "preview" {
+		t.Fatalf("dev+preview tags = %v, want %q", devPreviewArgs, "preview")
+	}
 }
 
 func TestCheckNoDevRejectsDevMarkers(t *testing.T) {

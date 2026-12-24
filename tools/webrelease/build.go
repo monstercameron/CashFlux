@@ -42,14 +42,22 @@ type buildOpts struct {
 	out     string
 	preview bool
 	speed   bool
+	dev     bool
 	buildID string
 	jobs    int
 }
 
 func buildArgs(o buildOpts) []string {
-	tags := "production"
-	if o.preview {
+	var tags string
+	switch {
+	case o.dev && o.preview:
+		tags = "preview"
+	case o.dev:
+		tags = ""
+	case o.preview:
 		tags = "preview,production"
+	default:
+		tags = "production"
 	}
 	pkg := "./cmd/cashflux-web"
 	ldflags := "-s -w"
@@ -64,7 +72,10 @@ func buildArgs(o buildOpts) []string {
 	if o.jobs > 0 {
 		args = append(args, "-p", strconv.Itoa(o.jobs))
 	}
-	args = append(args, "-tags", tags, "-ldflags", ldflags, "-o", o.out, pkg)
+	if tags != "" {
+		args = append(args, "-tags", tags)
+	}
+	args = append(args, "-ldflags", ldflags, "-o", o.out, pkg)
 	return args
 }
 
@@ -88,6 +99,9 @@ func buildApp(o buildOpts) error {
 	}
 	if !bytes.HasPrefix(program, []byte("\x00asm")) {
 		return fmt.Errorf("%s is not a WebAssembly program", o.out)
+	}
+	if o.dev {
+		return nil
 	}
 	return checkNoDev(program)
 }

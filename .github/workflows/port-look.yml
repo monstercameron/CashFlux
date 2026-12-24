@@ -82,7 +82,7 @@ jobs:
           set -o pipefail
           (cd e2e && npm ci --no-audit --no-fund && npx playwright install --only-shell chromium) > browser.txt 2>&1 &
           if [ "$BUILT" != true ]; then
-            go run ./tools/webrelease -build -preview -wasm app/app.wasm 2>&1 | tee look/build.txt
+            go run ./tools/webrelease -build -dev -preview -wasm app/app.wasm 2>&1 | tee look/build.txt
             cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" cmd/cashflux-web/index.html app/
             cp -r web/fonts app/
           fi

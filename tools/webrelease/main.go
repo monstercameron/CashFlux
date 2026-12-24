@@ -41,6 +41,7 @@ func main() {
 	flag.BoolVar(&doCheck, "check", false, "verify an existing WebAssembly program contains no dev-only checks")
 	flag.BoolVar(&b.preview, "preview", false, "include the preview build tag alongside production (with -build)")
 	flag.BoolVar(&b.speed, "speed", false, "build ./tools/webpreview/speed keeping symbol names (with -build)")
+	flag.BoolVar(&b.dev, "dev", false, "build without -tags production so dev checks run (with -build; refused by release publishing)")
 	flag.IntVar(&b.jobs, "p", 0, "parallel build jobs passed to go build -p (with -build)")
 	flag.StringVar(&r.wasm, "wasm", "", "the built program (or output path with -build)")
 	flag.StringVar(&r.loader, "loader", "", "wasm_exec.js of the Go version that built it")
