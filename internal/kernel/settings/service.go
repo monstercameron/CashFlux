@@ -13,6 +13,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/kernelread/aidesk"
 )
 
 // Host is what the app has to bring for the settings of the device. SyncStatus and LockStatus are
@@ -41,7 +42,8 @@ type Guard func(open bool, before, after []domain.Member) (may bool, err error)
 
 type service struct {
 	Host
-	k *kernel.Kernel
+	k    *kernel.Kernel
+	desk *aidesk.Desk
 }
 
 var _ API = service{}
@@ -51,10 +53,15 @@ func New(*kernel.Kernel) API { return nil }
 
 // NewWithHost returns the settings area on k with the device's part from host, or nil without a host.
 func NewWithHost(k *kernel.Kernel, host Host) API {
+	return NewWithHostAndDesk(k, host, nil)
+}
+
+// NewWithHostAndDesk returns the settings area on k using desk for AI requests.
+func NewWithHostAndDesk(k *kernel.Kernel, host Host, desk *aidesk.Desk) API {
 	if host == nil {
 		return nil
 	}
-	return service{Host: host, k: k}
+	return service{Host: host, k: k, desk: desk}
 }
 
 func (s service) canEdit() bool { return s.k.Allows(kernel.EditRecords) }

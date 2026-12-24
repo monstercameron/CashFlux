@@ -3,6 +3,8 @@
 package ai
 
 import (
+	"encoding/json"
+	"sync"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/aiprovider"
@@ -24,22 +26,32 @@ type Route struct {
 	// Full means that nothing is left of the monthly limit. No request that costs money is begun then,
 	// and one that is under way goes on.
 	Full bool
+	// HasLimit reports whether the household has set a monthly spending limit.
+	HasLimit bool
+	// BookBroken, when set, records a request that reached the service and did not finish normally
+	// (broken off, cancelled, timed out, or empty reply). started is when the request began so it is
+	// booked into that month even if the month rolled over while waiting.
+	BookBroken func(model string, used Usage, started time.Time)
 }
 
 // The reasons a request is not made or is stopped. They are shown to the person.
 const (
-	refusedOff     = "AI is switched off in Settings, so nothing was sent."
-	refusedAddress = "The address of the AI service in Settings can't be used, so nothing was sent. It has to start with https://, or be on this device or in your own network."
-	refusedKey     = "Your key was entered for another address, so nothing was sent. Open Settings and confirm your key for the new address."
-	refusedLimit   = "Your monthly limit for AI is reached, so nothing was sent."
-	refusedService = "The settings for AI are not the ones you agreed to any more, so nothing was sent. Please try again."
-	stopped        = "The settings for AI were changed, so this request was stopped."
+	refusedOff       = "AI is switched off in Settings, so nothing was sent."
+	refusedAddress   = "The address of the AI service in Settings can't be used, so nothing was sent. It has to start with https://, or be on this device or in your own network."
+	refusedKey       = "Your key was entered for another address, so nothing was sent. Open Settings and confirm your key for the new address."
+	refusedLimit     = "Your monthly limit for AI is reached, so nothing was sent."
+	refusedUnpriced  = "The cost of this AI model is not known, so nothing was sent while a monthly limit is set."
+	refusedBusyLimit = "Another AI request is already running against your monthly limit, so nothing was sent yet."
+	refusedService   = "The settings for AI are not the ones you agreed to any more, so nothing was sent. Please try again."
+	stopped          = "The settings for AI were changed, so this request was stopped."
 )
 
 // Refused reports whether a message is one of these reasons. It tells the person what to do, so it is
 // shown as it is. What a service answers is not.
 func Refused(message string) bool {
-	return message == refusedOff || message == refusedAddress || message == refusedKey || message == refusedLimit || message == refusedService || message == stopped
+	return message == refusedOff || message == refusedAddress || message == refusedKey ||
+		message == refusedLimit || message == refusedUnpriced || message == refusedBusyLimit ||
+		message == refusedService || message == stopped
 }
 
 // route is asked before every request. Until SetRoute was called nothing is sent.
@@ -152,6 +164,69 @@ func paid(p pass, why Failure) (pass, Failure) {
 		why = notSent(refusedLimit)
 	}
 	return p, why
+}
+
+var (
+	paidMu     sync.Mutex
+	paidInView int
+)
+
+// finishPaid releases one reserved paid request and, if it reached the service without completing
+// normally, records it via Route.BookBroken.
+type finishPaid func(used Usage, reached, completed bool)
+
+func noopFinishPaid(Usage, bool, bool) {}
+
+// paidFor checks the monthly limit, model pricing, and concurrent limit guard before a paid request
+// starts, returning a finish callback that must be called when the request ends.
+func paidFor(p pass, why Failure, model string) (pass, Failure, finishPaid) {
+	p, why = paid(p, why)
+	if why.refused() {
+		return p, why, noopFinishPaid
+	}
+	r := route()
+	started := time.Now()
+	reserved := false
+	if r.HasLimit {
+		if model != "" {
+			if _, ok := PriceOf(model); !ok {
+				return p, notSent(refusedUnpriced), noopFinishPaid
+			}
+		}
+		paidMu.Lock()
+		if paidInView > 0 {
+			paidMu.Unlock()
+			return p, notSent(refusedBusyLimit), noopFinishPaid
+		}
+		paidInView++
+		reserved = true
+		paidMu.Unlock()
+	}
+	var once sync.Once
+	finish := func(used Usage, reached, completed bool) {
+		once.Do(func() {
+			if reserved {
+				paidMu.Lock()
+				paidInView--
+				paidMu.Unlock()
+			}
+			if !completed && reached && r.BookBroken != nil {
+				r.BookBroken(model, used, started)
+			}
+		})
+	}
+	return p, why, finish
+}
+
+// modelOf reads the model name from an encoded JSON request body.
+func modelOf(body []byte) string {
+	var head struct {
+		Model string `json:"model"`
+	}
+	if err := json.Unmarshal(body, &head); err != nil {
+		return ""
+	}
+	return head.Model
 }
 
 // watch calls end once as soon as the settings no longer allow the request, whoever changed them and

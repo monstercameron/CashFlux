@@ -68,7 +68,7 @@ func settle(tx *kernel.Tx, c domain.Conversation, messages []domain.ChatMessage,
 		done := *request
 		done.Open, done.Cost = false, done.AtMost
 		messages[i].Request = &done
-		if err := aibudget.Book(tx, featureOf(c), 0, done.Cost, done.Priced); err != nil {
+		if err := aibudget.BookAt(tx, done.At, featureOf(c), 0, done.Cost, done.Priced); err != nil {
 			return err
 		}
 	}

@@ -344,9 +344,11 @@ type Service struct {
 	// file, and stays until RemoveOldWebKey.
 	OldWebKey bool
 	// Limit and Spent are of the calendar month, in US dollars.
-	Limit *money.Money
-	Spent money.Money
-	Text  AIText
+	// SpentUnknown is how many calls this month had no known price, so Spent is only a floor.
+	Limit        *money.Money
+	Spent        money.Money
+	SpentUnknown int
+	Text         AIText
 }
 
 // Jev is what this window knows about the service that suggests categories.

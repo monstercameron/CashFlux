@@ -193,7 +193,7 @@ func assistantChatThread(p assistantChatThreadProps) ui.Node {
 					return ui.CreateElement(AffordResultBubble, affordResultBubbleProps{ID: t.ID, HTML: t.Text, OnDelete: p.OnDelete})
 				}
 				return ui.CreateElement(AssistantBubble, asstBubbleProps{
-					ID: t.ID, Text: t.Text, Usage: t.Usage, Model: p.Model, Sources: t.Sources, Feedback: t.Feedback,
+					ID: t.ID, Text: t.Text, Usage: t.Usage, Model: t.Model, Sources: t.Sources, Feedback: t.Feedback,
 					OnPin: p.OnPin, OnDelete: p.OnDelete, OnRetry: retryFor(t.ID), OnFeedback: p.OnFeedback,
 				})
 			},

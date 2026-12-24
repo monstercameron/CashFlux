@@ -39,7 +39,7 @@ func (s service) Service(ctx context.Context) (Service, error) {
 		if mine.Limit, err = limitIn(stored); err != nil {
 			return Service{}, err
 		}
-		if mine.Spent, err = spentIn(stored, now); err != nil {
+		if mine.Spent, mine.SpentUnknown, err = spentIn(stored, now); err != nil {
 			return Service{}, err
 		}
 		mine.Text, err = aiText(r)
@@ -48,7 +48,7 @@ func (s service) Service(ctx context.Context) (Service, error) {
 	if err != nil {
 		return Service{}, err
 	}
-	out.CanEdit, out.Limit, out.Spent, out.Text = s.canEdit(), mine.Limit, mine.Spent, mine.Text
+	out.CanEdit, out.Limit, out.Spent, out.SpentUnknown, out.Text = s.canEdit(), mine.Limit, mine.Spent, mine.SpentUnknown, mine.Text
 	return out, nil
 }
 
@@ -70,8 +70,10 @@ func limitIn(stored household.Settings) (*money.Money, error) {
 	return &limit, err
 }
 
-func spentIn(stored household.Settings, now time.Time) (money.Money, error) {
-	return dollars(aispend.NewLedger(stored.AISpend).Month(now).CostUSD)
+func spentIn(stored household.Settings, now time.Time) (money.Money, int, error) {
+	summary := aispend.NewLedger(stored.AISpend).Month(now)
+	amount, err := dollars(summary.CostUSD)
+	return amount, summary.UnpricedCalls, err
 }
 
 func aiText(r kernel.Reader) (AIText, error) {

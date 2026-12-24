@@ -32,10 +32,11 @@ var aispendKeys = Catalog{
 	// known price, so no honest verdict against the cap is possible.
 	"aispend.paceUnknown": "Some of this month ran on a model we have no pricing for, so we can't tell you how it's tracking against your %s limit.",
 
-	"aispend.capNone":  "Set a monthly limit",
-	"aispend.capSet":   "Monthly limit: %s",
-	"aispend.capClear": "No limit",
-	"aispend.capAria":  "Monthly AI spending limit in dollars",
+	"aispend.capNone":    "Set a monthly limit",
+	"aispend.capSet":     "Monthly limit: %s",
+	"aispend.capClear":   "No limit",
+	"aispend.capAria":    "Monthly AI spending limit in dollars",
+	"aispend.capInvalid": "Enter a number of dollars, or leave it empty for no limit.",
 }
 
 func init() {

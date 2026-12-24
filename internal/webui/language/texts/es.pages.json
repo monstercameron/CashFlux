@@ -6266,6 +6266,7 @@
 		"web.settings.ai.sent.text": "Una pregunta va al servicio junto con los registros que necesita para la respuesta.",
 		"web.settings.ai.shared": "Para todas las personas del hogar",
 		"web.settings.ai.spent": "{spent} hasta ahora este mes",
+		"web.settings.ai.spentUnknown": "Al menos {spent} hasta ahora este mes ({count} con costo desconocido)",
 		"web.settings.ai.text": "Lo que el asistente debe saber",
 		"web.settings.ai.text.save": "Guardar para el asistente",
 		"web.settings.ai.text.saved": "Guardado para el asistente",

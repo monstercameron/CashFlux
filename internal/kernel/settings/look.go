@@ -232,6 +232,8 @@ const (
 	ProblemPage       = "settings.problem.page"
 	ProblemFixed      = "settings.problem.fixed"
 	ProblemLimit      = "settings.problem.limit"
+	ProblemAILimit    = "settings.problem.aiLimit"
+	ProblemAIPrice    = "settings.problem.aiPrice"
 	ProblemDays       = "settings.problem.days"
 	ProblemMember     = "settings.problem.member"
 	ProblemQuiet      = "settings.problem.quiet"

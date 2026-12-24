@@ -45,6 +45,8 @@ var settingsKernelKeys = Catalog{
 
 	// The AI service.
 	"settings.problem.off":         "AI is off. Turn it on in the AI settings first.",
+	"settings.problem.aiLimit":     "Your monthly limit for AI is reached, so nothing was sent.",
+	"settings.problem.aiPrice":     "The cost of this AI request is not known, so nothing was sent while a monthly limit is set.",
 	"settings.problem.answer":      "The answer could not be used. Try again, or enter the rates yourself.",
 	"settings.problem.noKey":       "Add a key first.",
 	"settings.problem.keyRefused":  "The service does not accept this key.",

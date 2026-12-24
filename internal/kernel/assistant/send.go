@@ -320,7 +320,7 @@ func (s service) request(ctx context.Context, c aidesk.Connection, p prepared, m
 			return err
 		}
 		if cost.Reached {
-			if err := aibudget.Book(tx, featureOf(conversation), cost.Tokens, cost.Cost, request.Priced); err != nil {
+			if err := aibudget.BookAt(tx, request.At, featureOf(conversation), cost.Tokens, cost.Cost, request.Priced); err != nil {
 				return err
 			}
 		}

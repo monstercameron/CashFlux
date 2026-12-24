@@ -35,6 +35,31 @@ func TestTheMonthlyLimitIsReachedByWhatIsBooked(t *testing.T) {
 	}
 }
 
+func TestRecordAISpendSplitUnknownAndMonthRollover(t *testing.T) {
+	dec := time.Date(2026, time.December, 31, 23, 59, 0, 0, time.UTC)
+	jan := time.Date(2027, time.January, 1, 0, 1, 0, 0, time.UTC)
+	app := newTestAppAt(t, jan)
+
+	// Prompt+Completion without TotalTokens still records tokens and cost.
+	app.RecordAISpendAt("smart", "gpt-5.4-mini", ai.Usage{PromptTokens: 1000, CompletionTokens: 500}, dec)
+	decSummary := app.AISpendMonth(dec)
+	if decSummary.Calls != 1 || decSummary.Tokens != 1500 || decSummary.UnpricedCalls != 0 || decSummary.CostUSD <= 0 {
+		t.Fatalf("December split summary = %+v", decSummary)
+	}
+	if app.AISpendMonth(jan).Recorded {
+		t.Fatal("December booking leaked into January")
+	}
+
+	// TotalTokens without split is recorded with unknown cost, not $0.
+	app.RecordAISpendAt("smart", "gpt-5.4-mini", ai.Usage{TotalTokens: 400}, jan)
+	// Broken call with no token count is also recorded as unknown.
+	app.RecordAISpendUnknownAt("other", jan)
+	janSummary := app.AISpendMonth(jan)
+	if janSummary.Calls != 2 || janSummary.Tokens != 400 || janSummary.UnpricedCalls != 2 {
+		t.Fatalf("January unknown summary = %+v", janSummary)
+	}
+}
+
 // What an answer used has to be booked, or the month looks cheaper than it was (#577).
 func TestNoScreenDropsWhatAnAnswerUsed(t *testing.T) {
 	dropped := regexp.MustCompile(`_\s+ai\.Usage`)

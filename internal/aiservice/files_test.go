@@ -267,11 +267,33 @@ func TestAnAnswerWithoutCounts(t *testing.T) {
 		want  aidesk.Reply
 	}{
 		{ai.Usage{}, "gpt-6.2-sol", aidesk.Reply{Text: "x", Reached: true}},
-		{ai.Usage{PromptTokens: 10, CompletionTokens: 5}, "a-model-at-home", aidesk.Reply{Text: "x", Reached: true, Tokens: 15}},
+		{ai.Usage{PromptTokens: 10, CompletionTokens: 5}, "a-model-at-home", aidesk.Reply{Text: "x", Reached: true, Tokens: 15, PriceUnknown: true}},
+		{ai.Usage{TotalTokens: 25}, "gpt-6.2-sol", aidesk.Reply{Text: "x", Reached: true, Tokens: 25, PriceUnknown: true}},
 		{ai.Usage{PromptTokens: -10, CompletionTokens: 5}, "gpt-6.2-sol", aidesk.Reply{Text: "x", Reached: true, Tokens: 5, Cost: 50_000}},
 	} {
 		if got, err := AnswerOf("x", c.used, c.model); err != nil || !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%+v: got %+v, %v", c.used, got, err)
 		}
+	}
+}
+
+func TestSearchCostAndReplyUsage(t *testing.T) {
+	if cost, err := CostOf(aidesk.Search("fx rates"), "gpt-6.2-sol"); err != nil || cost.Priced {
+		t.Fatalf("CostOf(KindSearch) = %+v, %v; want unpriced", cost, err)
+	}
+	w := newWorld(t)
+	w.on(t)
+	w.send.search = func(_ aiprovider.Service, _, _, _ string, done func(string, ai.Usage), _ func(ai.Failure)) func() {
+		done("ok", ai.Usage{PromptTokens: 10, CompletionTokens: 5, TotalTokens: 15})
+		return func() {}
+	}
+	job := aidesk.Search("fx rates")
+	job.To = aiprovider.ServiceAt(ownPlace, false)
+	reply, err := w.Send(t.Context(), job)
+	if err != nil || reply.Text != "ok" || reply.Tokens != 15 || !reply.Reached {
+		t.Fatalf("Send(KindSearch) = %+v, %v", reply, err)
+	}
+	if ans := replyOf(ai.Message{Content: "hi"}, ai.Usage{PromptTokens: 3, CompletionTokens: 4}); !ans.Counted || ans.In != 3 || ans.Out != 4 {
+		t.Fatalf("replyOf split without TotalTokens = %+v", ans)
 	}
 }

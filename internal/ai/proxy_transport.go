@@ -214,8 +214,19 @@ func invokeProxyCompletionStream(agreed aiprovider.Service, endpoint, token, met
 	return invokeProxyCompletionStreamDelta(agreed, endpoint, token, method, req, nil, onResult, onError)
 }
 
+func proxyModelOf(req any) string {
+	switch r := req.(type) {
+	case backendrpc.ChatRequest:
+		return r.Model
+	case backendrpc.VisionRequest:
+		return r.Model
+	}
+	return ""
+}
+
 func invokeProxyCompletionStreamDelta(agreed aiprovider.Service, endpoint, token, method string, req any, onDelta func(string), onResult func(Message, Usage), onError func(Failure)) func() {
-	allowed, why := paid(enterServer(endpoint, agreed))
+	p, why := enterServer(endpoint, agreed)
+	allowed, why, finishPaidCall := paidFor(p, why, proxyModelOf(req))
 	if why.refused() {
 		onError(why)
 		return noopCancel
@@ -223,16 +234,19 @@ func invokeProxyCompletionStreamDelta(agreed aiprovider.Service, endpoint, token
 	endpoint = strings.TrimRight(strings.TrimSpace(endpoint), "/")
 	token = strings.TrimSpace(token)
 	if endpoint == "" || token == "" {
+		finishPaidCall(Usage{}, false, false)
 		onError(notSent("Backend URL and token are required."))
 		return noopCancel
 	}
 	cancelled := false
+	var usage backendrpc.Usage
 	ctx, heard, cancelContext := whileHeard(context.Background(), serverSilence)
 	cancel := func() {
 		if cancelled {
 			return
 		}
 		cancelled = true
+		finishPaidCall(rpcUsage(usage), true, false)
 		cancelContext()
 	}
 	leave := allowed.watch(func() {
@@ -250,20 +264,25 @@ func invokeProxyCompletionStreamDelta(agreed aiprovider.Service, endpoint, token
 			client, err = rpcworker.StartDefault()
 			if err != nil {
 				if !cancelled {
+					finishPaidCall(Usage{}, false, false)
 					onError(Failure{CauseNotReached, "Couldn't start the backend service worker."})
 				}
 				return
 			}
 		}
 		if client.Ready(ctx) == nil && !cancelled && !allowed.holds() {
-			cancel()
+			cancelled = true
+			finishPaidCall(Usage{}, false, false)
+			cancelContext()
 			onError(changed)
 			return
 		}
 		stream, err := client.OpenServerStream(ctx, endpoint, token, method, req)
 		if err != nil {
 			if !cancelled {
-				if tookTooLong(ctx) {
+				reached := tookTooLong(ctx)
+				finishPaidCall(Usage{}, reached, false)
+				if reached {
 					onError(Failure{Message: "The AI request took too long. Please try again."})
 				} else {
 					onError(Failure{CauseNotReached, "Couldn't reach the backend server."})
@@ -273,7 +292,6 @@ func invokeProxyCompletionStreamDelta(agreed aiprovider.Service, endpoint, token
 		}
 		defer stream.Cancel()
 		var content strings.Builder
-		var usage backendrpc.Usage
 		var toolCalls []backendrpc.ToolCall
 		var reasoning []json.RawMessage
 		var finish string
@@ -281,6 +299,7 @@ func invokeProxyCompletionStreamDelta(agreed aiprovider.Service, endpoint, token
 		// is a real answer here rather than a failure — the caller decides what to do
 		// with an empty message that has tool calls attached.
 		finished := func() {
+			finishPaidCall(rpcUsage(usage), true, true)
 			onResult(Message{
 				Role:         RoleAssistant,
 				Content:      content.String(),
@@ -301,9 +320,13 @@ func invokeProxyCompletionStreamDelta(agreed aiprovider.Service, endpoint, token
 			}
 			if err != nil {
 				if tookTooLong(ctx) {
+					finishPaidCall(rpcUsage(usage), true, false)
 					onError(Failure{Message: "The AI request took too long. Please try again."})
 				} else {
-					reportProxyError(err, onError)
+					reportProxyError(err, func(why Failure) {
+						finishPaidCall(rpcUsage(usage), !why.Free(), false)
+						onError(why)
+					})
 				}
 				return
 			}
@@ -331,6 +354,7 @@ func invokeProxyCompletionStreamDelta(agreed aiprovider.Service, endpoint, token
 					// The server refuses empty completions, so reaching here means a
 					// stream ended without ever carrying an answer. Say why rather than
 					// handing the screen a blank bubble.
+					finishPaidCall(rpcUsage(usage), true, false)
 					onError(Failure{Message: EmptyReplyMessage(finish)})
 					return
 				}

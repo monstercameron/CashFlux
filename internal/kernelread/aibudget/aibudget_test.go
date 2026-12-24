@@ -268,6 +268,80 @@ func TestBeginSettlesExpiredRequestsAndTrimsOldMonths(t *testing.T) {
 	}
 }
 
+func TestMonthRolloverAndPriceUnknown(t *testing.T) {
+	f := kerneltest.New(t)
+	setCap(t, f, 0.10)
+	dec31 := time.Date(2026, time.December, 31, 23, 55, 0, 0, time.UTC)
+	jan1 := time.Date(2027, time.January, 1, 0, 5, 0, 0, time.UTC)
+	f.Clock.Set(dec31)
+
+	// Start a request on Dec 31 and a stale conversation request on Dec 31.
+	if err := doTx(t, f, func(tx *kernel.Tx) error {
+		if err := Begin(tx, Request{ID: "dec-req", Feature: "other", AtMost: 40_000_000, Priced: true}); err != nil {
+			return err
+		}
+		return kernel.Put(tx, kernel.Conversations, domain.Conversation{
+			ID: "c-dec",
+			Messages: []domain.ChatMessage{
+				{ID: "m1", Role: "assistant", Request: &domain.AIRequest{At: dec31, Open: true, AtMost: 30_000_000, Priced: true}},
+			},
+		})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if sp := readSpending(t, f); sp.Open != 70_000_000 {
+		t.Fatalf("December open = %d, want 70M", sp.Open)
+	}
+
+	// After midnight into January, December's open requests do not block January's limit.
+	f.Clock.Set(jan1)
+	if sp := readSpending(t, f); sp.Open != 0 || sp.Booked != 0 {
+		t.Fatalf("January spending = %+v, want 0 open and 0 booked", sp)
+	}
+
+	// Ending December's request in January books it into December, not January.
+	if err := doTx(t, f, func(tx *kernel.Tx) error {
+		return End(tx, "dec-req", Outcome{Reached: true, Tokens: 100, Cost: 12_000_000})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	f.Clock.Set(jan1)
+	if sp := readSpending(t, f); sp.Booked != 0 {
+		t.Fatalf("January booked after December End = %d, want 0", sp.Booked)
+	}
+	f.Clock.Set(dec31)
+	if sp := readSpending(t, f); sp.Booked != 12_000_000 {
+		t.Fatalf("December booked after End = %d, want 12M", sp.Booked)
+	}
+
+	// Past OpenFor in January, Begin settles December's stale conversation request into December.
+	f.Clock.Set(dec31.Add(OpenFor + time.Minute))
+	if err := doTx(t, f, func(tx *kernel.Tx) error {
+		return Begin(tx, Request{ID: "jan-unknown", Feature: "other", AtMost: 10_000_000, Priced: true})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// Ending with PriceUnknown marks the call unpriced instead of $0.00.
+	if err := doTx(t, f, func(tx *kernel.Tx) error {
+		return End(tx, "jan-unknown", Outcome{Reached: true, Tokens: 200, PriceUnknown: true})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	janSP := readSpending(t, f)
+	if janSP.Booked != 0 || janSP.Unknown != 1 {
+		t.Fatalf("January after PriceUnknown End = %+v, want Booked=0 Unknown=1", janSP)
+	}
+	decSP, err := kernel.Query(t.Context(), f.Kernel, func(r kernel.Reader) (Spending, error) {
+		return Read(r, dec31)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if decSP.Booked != 42_000_000 || decSP.Open != 0 {
+		t.Fatalf("December after settling conversation = %+v, want Booked=42M Open=0", decSP)
+	}
+}
+
 func TestReadCorruptOpenValueFails(t *testing.T) {
 	f := kerneltest.New(t)
 	if err := doTx(t, f, func(tx *kernel.Tx) error {

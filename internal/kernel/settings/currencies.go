@@ -17,6 +17,8 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread/aibudget"
+	"github.com/monstercameron/CashFlux/internal/kernelread/aidesk"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
@@ -357,7 +359,7 @@ func (s service) LookUp(ctx context.Context) ([]Proposal, error) {
 		asked[rate.Code] = rate
 	}
 	codes := slices.Sorted(maps.Keys(asked))
-	answer, err := s.Ask(ctx, currency.BuildFXPrompt(page.Base, codes))
+	answer, err := s.askRates(ctx, currency.BuildFXPrompt(page.Base, codes))
 	if err != nil {
 		return nil, err
 	}
@@ -385,6 +387,93 @@ func (s service) LookUp(ctx context.Context) ([]Proposal, error) {
 		return nil, invalid("", ProblemAnswer)
 	}
 	return out, nil
+}
+
+// askRates sends a currency lookup through aidesk when wired, and otherwise enforces aibudget
+// around Host.Ask directly so no lookup can bypass the monthly limit or go uncounted.
+func (s service) askRates(ctx context.Context, prompt string) (string, error) {
+	if s.desk != nil {
+		job := aidesk.Search(prompt)
+		job.For = "other"
+		terms, err := s.desk.Terms(ctx, job)
+		if err != nil {
+			return "", err
+		}
+		if terms.Blocked != "" {
+			return "", blockedRates(terms.Blocked)
+		}
+		result, err := s.desk.Do(ctx, job, terms)
+		if err != nil {
+			return "", failedRates(err)
+		}
+		return result.Text, nil
+	}
+	id := kernel.NewID()
+	_, err := s.k.Do(ctx, kernel.Command{Name: "ai.ask", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+		return aibudget.Begin(tx, aibudget.Request{ID: id, Feature: "other", Priced: false})
+	}})
+	var over *aibudget.Refusal
+	if errors.As(err, &over) {
+		return "", refusalRates(over.Verdict)
+	}
+	if err != nil {
+		return "", err
+	}
+	answer, askErr := s.Ask(ctx, prompt)
+	reached := askErr == nil || !errors.Is(askErr, kernel.ErrConflict)
+	_, bookErr := s.k.Do(context.WithoutCancel(ctx), kernel.Command{Name: "ai.book", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+		return aibudget.End(tx, id, aibudget.Outcome{Reached: reached})
+	}})
+	if askErr != nil {
+		return "", askErr
+	}
+	if bookErr != nil && !errors.Is(bookErr, aibudget.ErrBooked) {
+		return "", bookErr
+	}
+	return answer, nil
+}
+
+func blockedRates(b aidesk.Blocked) error {
+	switch b {
+	case aidesk.BlockedOff:
+		return invalid("", ProblemOff)
+	case aidesk.BlockedKey:
+		return invalid("", ProblemNoKey)
+	case aidesk.BlockedRefused:
+		return invalid("", ProblemKeyRefused)
+	case aidesk.BlockedOffline:
+		return invalid("", ProblemUnreachable)
+	case aidesk.BlockedPrice:
+		return invalid("", ProblemAIPrice)
+	case aidesk.BlockedLimit, aidesk.BlockedCost:
+		return invalid("", ProblemAILimit)
+	}
+	return invalid("", ProblemAnswer)
+}
+
+func refusalRates(v aibudget.Verdict) error {
+	if v == aibudget.NoPrice {
+		return invalid("", ProblemAIPrice)
+	}
+	return invalid("", ProblemAILimit)
+}
+
+func failedRates(err error) error {
+	var refused *aidesk.Refused
+	if errors.As(err, &refused) {
+		return blockedRates(refused.Blocked)
+	}
+	switch {
+	case errors.Is(err, aidesk.ErrOffline):
+		return invalid("", ProblemUnreachable)
+	case errors.Is(err, aidesk.ErrKey):
+		return invalid("", ProblemKeyRefused)
+	case errors.Is(err, aidesk.ErrNotSent), errors.Is(err, aidesk.ErrStopped):
+		return invalid("", ProblemOff)
+	case errors.Is(err, aidesk.ErrService):
+		return invalid("", ProblemAnswer)
+	}
+	return err
 }
 
 // isFar reports whether a rate is more than a tenth above or below the present one.

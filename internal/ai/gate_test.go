@@ -196,3 +196,56 @@ func TestThroughTheRelay(t *testing.T) {
 		t.Errorf("goes to %q, %+v", p.to(), why)
 	}
 }
+
+func TestPaidForLimitUnpricedConcurrentAndBroken(t *testing.T) {
+	const own = "http://localhost:11434/v1"
+	var brokenModel string
+	var brokenUsed Usage
+	var brokenAt time.Time
+	r := Route{
+		Address:  own,
+		KeyFits:  func(string, string) bool { return true },
+		HasLimit: true,
+		BookBroken: func(model string, used Usage, started time.Time) {
+			brokenModel, brokenUsed, brokenAt = model, used, started
+		},
+	}
+	setRoute(t, r)
+	agreed := direct(own)
+
+	// Unpriced model is refused when a monthly limit is set.
+	p, why := enter("sk", agreed)
+	if _, fail, _ := paidFor(p, why, "unknown-model"); fail != notSent(refusedUnpriced) {
+		t.Fatalf("unpriced model: got %+v, want refusedUnpriced", fail)
+	}
+
+	// First priced request reserves the slot; a second concurrent one is refused.
+	p1, why1 := enter("sk", agreed)
+	_, fail1, finish1 := paidFor(p1, why1, "gpt-5.4-mini")
+	if fail1.refused() {
+		t.Fatalf("first request refused: %+v", fail1)
+	}
+	p2, why2 := enter("sk", agreed)
+	if _, fail2, _ := paidFor(p2, why2, "gpt-5.4-mini"); fail2 != notSent(refusedBusyLimit) {
+		t.Fatalf("concurrent request: got %+v, want refusedBusyLimit", fail2)
+	}
+
+	// Finishing a broken (reached, not completed) request releases the slot and calls BookBroken.
+	used := Usage{PromptTokens: 12, CompletionTokens: 3, TotalTokens: 15}
+	finish1(used, true, false)
+	if brokenModel != "gpt-5.4-mini" || brokenUsed != used || brokenAt.IsZero() {
+		t.Fatalf("BookBroken got (%q, %+v, %v)", brokenModel, brokenUsed, brokenAt)
+	}
+
+	// A completed request releases the slot without calling BookBroken.
+	brokenModel = ""
+	p3, why3 := enter("sk", agreed)
+	_, fail3, finish3 := paidFor(p3, why3, "gpt-5.4-mini")
+	if fail3.refused() {
+		t.Fatalf("request after release refused: %+v", fail3)
+	}
+	finish3(used, true, true)
+	if brokenModel != "" {
+		t.Fatalf("BookBroken called on completed request: %q", brokenModel)
+	}
+}

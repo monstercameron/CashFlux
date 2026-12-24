@@ -400,6 +400,8 @@
 		"rules.problem.shown": "Escribe el nombre que quieres leer.",
 		"settings.problem.address": "Escribe una dirección que empiece por https://.",
 		"settings.problem.aiKey": "La clave de IA guardada no se puede leer, así que no se cambió nada. Bórrala o escríbela otra vez en Ajustes e inténtalo de nuevo.",
+		"settings.problem.aiLimit": "Se alcanzó tu límite mensual para la IA, así que no se envió nada.",
+		"settings.problem.aiPrice": "No se conoce el costo de esta solicitud de IA, así que no se envió nada mientras haya un límite mensual.",
 		"settings.problem.answer": "La respuesta no se pudo usar. Inténtalo de nuevo o escribe tú los tipos.",
 		"settings.problem.choice": "Elige uno de la lista.",
 		"settings.problem.choiceUsed": "«%s» todavía se usa, así que tiene que quedarse en la lista.",

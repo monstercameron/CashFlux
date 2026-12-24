@@ -202,7 +202,7 @@ func New(app *appstate.App, options Options) (*Host, error) {
 		Reports:       reports.New(k),
 		Rules:         rules.New(k),
 		Search:        search.New(k),
-		Settings:      settings.NewWithHost(k, options.Settings),
+		Settings:      settings.NewWithHostAndDesk(k, options.Settings, desk),
 		Setup:         setup.New(k, sampleHousehold),
 		Studio:        studio.New(k, studioDeeds(k)),
 		Tasks:         tasks.New(k),

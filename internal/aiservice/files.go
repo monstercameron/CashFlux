@@ -84,6 +84,10 @@ type FileCost struct {
 
 // CostOf works out what a request costs a model.
 func CostOf(job aidesk.Job, model string) (FileCost, error) {
+	if job.Kind == aidesk.KindSearch {
+		// Web search calls and output length are not bounded ahead of time, so its cost cannot be promised.
+		return FileCost{}, nil
+	}
 	mime := ""
 	if job.Kind == aidesk.KindFile {
 		mime = job.MIME
@@ -111,12 +115,19 @@ func AnswerOf(text string, used ai.Usage, model string) (aidesk.Reply, error) {
 	if err != nil {
 		return out, err
 	}
-	if price != nil {
+	if price == nil {
+		out.PriceUnknown = true
+	} else {
 		if out.Cost, err = importai.Cost(price.In, price.Out, in, answer); err != nil {
 			return out, err
 		}
 	}
 	out.Tokens, err = money.Add(in, answer)
+	if err == nil && out.Tokens == 0 && used.TotalTokens > 0 {
+		out.Tokens = int64(used.TotalTokens)
+		out.Cost = 0
+		out.PriceUnknown = true
+	}
 	return out, err
 }
 
@@ -195,6 +206,15 @@ func (s *Service) Send(ctx context.Context, job aidesk.Job) (aidesk.Reply, error
 	}
 	if job.To == jevService {
 		return s.askJev(ctx, job, now.JevKey)
+	}
+	if job.Kind == aidesk.KindSearch {
+		answer, err := WaitFor(ctx, now.Model, Within(job), func(done func(string, ai.Usage), failed func(ai.Failure)) func() {
+			return s.send.search(job.To, now.Key, now.Model, job.Texts, done, failed)
+		})
+		if err == nil || errors.Is(err, aidesk.ErrKey) {
+			s.heard(now.Address, now.Key, err == nil)
+		}
+		return answer, err
 	}
 	asked, err := AskedFor(job, now.Key, now.Model)
 	if err != nil {

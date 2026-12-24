@@ -133,7 +133,7 @@ func (d *Desk) Do(ctx context.Context, job Job, terms Terms) (Result, error) {
 	}
 	reply, failed := d.worker.Send(ctx, job)
 	_, err = d.k.Do(context.WithoutCancel(ctx), kernel.Command{Name: "ai.book", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
-		return aibudget.End(tx, id, aibudget.Outcome{Tokens: reply.Tokens, Cost: reply.Cost, Reached: reply.Reached})
+		return aibudget.End(tx, id, aibudget.Outcome{Tokens: reply.Tokens, Cost: reply.Cost, Reached: reply.Reached, PriceUnknown: reply.PriceUnknown})
 	}})
 	if failed != nil {
 		return Result{}, fmt.Errorf("%w: %w", ErrService, failed)

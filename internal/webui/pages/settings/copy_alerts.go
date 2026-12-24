@@ -151,6 +151,7 @@ var aiCopy = i18n.Catalog{
 		"web.settings.ai.limit.save":        "Save limit",
 		"web.settings.ai.limit.saved":       "Limit saved",
 		"web.settings.ai.spent":             "{spent} so far this month",
+		"web.settings.ai.spentUnknown":      "At least {spent} so far this month ({count} with unknown cost)",
 		"web.settings.ai.text":              "What the assistant should know",
 		"web.settings.ai.text.save":         "Save for the assistant",
 		"web.settings.ai.text.saved":        "Saved for the assistant",

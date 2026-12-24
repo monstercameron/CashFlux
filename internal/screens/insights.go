@@ -522,8 +522,7 @@ func Insights() ui.Node {
 			if _, err := boundStore.GetSettings(); err != nil {
 				return
 			}
-			cost, costOK := ai.EstimateCostUSD(requestModel, usage)
-			uistate.AddAgentCost(conversationID, usage.TotalTokens, cost, costOK)
+			recordAgentTurnCost(conversationID, requestModel, usage)
 			app.RecordAISpend("assistant", requestModel, usage)
 		}
 		buildToolSet := func(forTier aicontext.ConversationTier) ([]ai.Tool, map[string]chatTool, error) {
@@ -728,7 +727,7 @@ func Insights() ui.Node {
 					if strings.TrimSpace(text) == "" {
 						text = uistate.T("insights.emptyReply")
 					}
-					reply := chatTurn{ID: id.New(), Role: "assistant", Text: text, Usage: total, Sources: sources, tier: tier}
+					reply := chatTurn{ID: id.New(), Role: "assistant", Text: text, Usage: total, Model: requestModel, Sources: sources, tier: tier}
 					turns.Set(append(append([]chatTurn{}, hist...), reply))
 					// AG20: usage was posted on each response callback, including
 					// partial tool loops and interrupted turns.
@@ -1023,19 +1022,40 @@ func Insights() ui.Node {
 			created = time.Now()
 			convCreated.Set(created)
 		}
+		// Keep an AI-generated name once set, rather than re-deriving from the first line,
+		// and preserve any stored request metadata on existing messages.
+		title, named := conversationTitle(ts), false
+		prevRequests := map[string]*domain.AIRequest{}
+		for _, c := range app.Conversations() {
+			if c.ID != cid {
+				continue
+			}
+			if c.Named {
+				title, named = c.Title, true
+			}
+			for _, pm := range c.Messages {
+				if pm.Request != nil {
+					reqCopy := *pm.Request
+					prevRequests[pm.ID] = &reqCopy
+				}
+			}
+			break
+		}
 		msgs := make([]domain.ChatMessage, len(ts))
 		for i, t := range ts {
+			var req *domain.AIRequest
+			if prev := prevRequests[t.ID]; prev != nil {
+				req = prev
+				if t.Model != "" && req.Model == "" {
+					req.Model = t.Model
+				}
+			} else if t.Model != "" {
+				req = &domain.AIRequest{Model: t.Model, At: time.Now()}
+			}
 			msgs[i] = domain.ChatMessage{ID: t.ID, Role: t.Role, Text: t.Text,
 				Tokens: t.Usage.TotalTokens, PromptTokens: t.Usage.PromptTokens, CompletionTokens: t.Usage.CompletionTokens,
-				CreatedAt: time.Now(), Sources: t.Sources, Feedback: string(t.Feedback)}
-		}
-		// Keep an AI-generated name once set, rather than re-deriving from the first line.
-		title, named := conversationTitle(ts), false
-		for _, c := range app.Conversations() {
-			if c.ID == cid && c.Named {
-				title, named = c.Title, true
-				break
-			}
+				CreatedAt: time.Now(), Sources: t.Sources, Feedback: string(t.Feedback),
+				MessageDetails: domain.MessageDetails{Request: req}}
 		}
 		_ = app.PutConversation(domain.Conversation{
 			ID: cid, Title: title, Named: named, Messages: msgs,
@@ -1076,11 +1096,19 @@ func Insights() ui.Node {
 				continue
 			}
 			ts := make([]chatTurn, len(c.Messages))
+			uistate.ResetAgentCost(cid)
 			for i, m := range c.Messages {
+				usage := ai.Usage{PromptTokens: m.PromptTokens, CompletionTokens: m.CompletionTokens, TotalTokens: m.Tokens}
+				var turnModel string
+				if m.Request != nil {
+					turnModel = m.Request.Model
+				}
 				ts[i] = chatTurn{ID: m.ID, Role: m.Role, Text: m.Text,
-					Usage:    ai.Usage{PromptTokens: m.PromptTokens, CompletionTokens: m.CompletionTokens, TotalTokens: m.Tokens},
+					Usage:    usage,
+					Model:    turnModel,
 					Sources:  m.Sources,
 					Feedback: chatpolish.Feedback(m.Feedback)}
+				recordAgentTurnCost(cid, turnModel, usage)
 			}
 			persistTransition.Set(true)
 			func() {
@@ -1413,8 +1441,7 @@ func Insights() ui.Node {
 				if _, err := boundStore.GetSettings(); err != nil {
 					return
 				}
-				cost, costOK := ai.EstimateCostUSD(model, usage)
-				uistate.AddAgentCost(cid, usage.TotalTokens, cost, costOK)
+				recordAgentTurnCost(cid, model, usage)
 				app.RecordAISpend("assistant-title", model, usage)
 			})
 		}
@@ -2345,12 +2372,32 @@ func ConversationPill(p convPillProps) ui.Node {
 		P(css.Class("conv-hit-excerpt"), Attr("data-testid", "conv-excerpt"), p.Excerpt))
 }
 
+// recordAgentTurnCost adds one turn's tokens and estimated cost to the live conversation tally,
+// recording cost as unknown when the model has no known price or the input/output split is missing.
+func recordAgentTurnCost(conversationID, model string, usage ai.Usage) {
+	tokens := usage.TotalTokens
+	if tokens <= 0 {
+		tokens = usage.PromptTokens + usage.CompletionTokens
+	}
+	if tokens <= 0 {
+		return
+	}
+	cost, costOK := ai.EstimateCostUSD(model, usage)
+	if costOK && usage.PromptTokens <= 0 && usage.CompletionTokens <= 0 {
+		cost, costOK = 0, false
+	}
+	uistate.AddAgentCost(conversationID, tokens, cost, costOK)
+}
+
 // chatTurn is one message in the Insights conversation.
 type chatTurn struct {
 	ID    string
 	Role  string // "user" | "assistant"
 	Text  string
 	Usage ai.Usage
+	// Model is the model that produced this answer, kept with the turn so changing
+	// the picker later does not rewrite old cost lines.
+	Model string
 	// Sources are the tool runs this answer was computed from (C387). Empty on a
 	// user turn, on an answer the model gave without consulting anything, and on
 	// the deterministic local answers, which cite themselves in their own text.

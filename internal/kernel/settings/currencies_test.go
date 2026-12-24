@@ -432,3 +432,30 @@ func TestUndoKeepsEveryDigitOfARate(t *testing.T) {
 		t.Errorf("got %v", got)
 	}
 }
+
+func TestLookUpRespectsMonthlyLimitAndRecordsUnknown(t *testing.T) {
+	f, api, h := household(t)
+	h.answer = `{"base":"USD","asOf":"2026-03-17","rates":{"EUR":1.2}}`
+
+	// With no limit set, LookUp runs and records an unpriced call (unknown cost).
+	if _, err := api.LookUp(t.Context()); err != nil {
+		t.Fatalf("LookUp without limit: %v", err)
+	}
+	svc := must(t, api.Service)
+	if svc.SpentUnknown != 1 {
+		t.Fatalf("SpentUnknown = %d, want 1", svc.SpentUnknown)
+	}
+
+	// With a limit set, LookUp refuses because Host.Ask has no bounded price.
+	limit := money.New(500, "USD")
+	if _, err := api.SetAILimit(t.Context(), &limit); err != nil {
+		t.Fatal(err)
+	}
+	h.question = ""
+	_, err := api.LookUp(t.Context())
+	expect(t, "unpriced with limit", err, ": "+settings.ProblemAIPrice)
+	if h.question != "" {
+		t.Fatalf("LookUp sent request despite limit: %q", h.question)
+	}
+	_ = f
+}

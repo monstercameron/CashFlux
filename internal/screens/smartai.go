@@ -532,12 +532,39 @@ func smartReceiptCard(props smartReceiptProps) ui.Node {
 	)
 }
 
+// smartWorstCaseCostCents returns the worst-case cent estimate for one run: the
+// first call, plus one escalation call for features that retry on the stronger
+// model when the first answer isn't acceptable. ok is false if pricing is unknown.
+func smartWorstCaseCostCents(f smart.Feature) (cents int64, ok bool) {
+	first := f.EstimateCost(false)
+	if first.Model == "" {
+		return 0, false
+	}
+	cents = first.Cents
+	if f.Code != "SMART-T8" {
+		esc := f.EstimateCost(true)
+		if esc.Model == "" {
+			return 0, false
+		}
+		cents += esc.Cents
+	}
+	return cents, true
+}
+
+func smartCostLabel(f smart.Feature) string {
+	cents, ok := smartWorstCaseCostCents(f)
+	if !ok {
+		return uistate.T("insights.costUnavailable")
+	}
+	return uistate.T("smart.aiCostPrefix") + " " + smart.FormatCents(cents) + uistate.T("smart.perUse")
+}
+
 // smartAIFeatureNode renders the interactive control for one implemented AI
 // feature (the vision receipt card for T8, otherwise the generic input/button
 // control), with its per-use cost label. Shared by the /smart hub AI section and
 // the inline per-page strips so AI is runnable from a page, not only the hub.
 func smartAIFeatureNode(f smart.Feature, conn smartAIConn) ui.Node {
-	cost := uistate.T("smart.aiCostPrefix") + " " + smart.FormatCents(f.EstimateCost(false).Cents) + uistate.T("smart.perUse")
+	cost := smartCostLabel(f)
 	if f.Code == "SMART-T8" { // vision: file upload, not the generic input/button
 		return ui.CreateElement(smartReceiptCard, smartReceiptProps{Conn: conn, Cost: cost})
 	}

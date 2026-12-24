@@ -104,7 +104,7 @@ func messagesOf(request aidesk.Talk) ([]ai.Message, []ai.Tool) {
 }
 
 func replyOf(message ai.Message, usage ai.Usage) aidesk.Answer {
-	reply := aidesk.Answer{Text: message.Content, Counted: usage.TotalTokens > 0, In: int64(usage.PromptTokens), Out: int64(usage.CompletionTokens)}
+	reply := aidesk.Answer{Text: message.Content, Counted: usage.TotalTokens > 0 || usage.PromptTokens > 0 || usage.CompletionTokens > 0, In: int64(usage.PromptTokens), Out: int64(usage.CompletionTokens)}
 	for _, call := range message.ToolCalls {
 		reply.Calls = append(reply.Calls, aidesk.Call{Tool: call.Function.Name, Input: json.RawMessage(call.Function.Arguments)})
 	}

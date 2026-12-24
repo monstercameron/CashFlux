@@ -58,6 +58,8 @@ func (r *Refusal) Error() string { return "aibudget: the request can't be made: 
 type Spending struct {
 	// Booked is what was spent. Open is kept free for the requests on their way.
 	Booked, Open int64
+	// Unknown is how many booked calls this month had no known price.
+	Unknown int
 	// Limit is nil without one.
 	Limit *int64
 }
@@ -79,6 +81,9 @@ type Outcome struct {
 	Reached bool
 	// Tokens is zero when the service did not count. The most is booked then, and not Cost.
 	Tokens, Cost int64
+	// PriceUnknown records that the price turned out to be unknown (for example, the model changed
+	// before sending or the service gave a total without input/output split).
+	PriceUnknown bool
 }
 
 // open is a request on its way, as it is stored.
@@ -114,6 +119,7 @@ func Read(r kernel.Reader, now time.Time) (Spending, error) {
 		if out.Booked, err = money.Add(out.Booked, cost); err != nil {
 			return out, err
 		}
+		out.Unknown += use.UnpricedCalls
 	}
 	if settings.AISpendCapUSD > 0 { // float: read exactly below
 		limit, err := Billionths(settings.AISpendCapUSD)
@@ -122,11 +128,15 @@ func Read(r kernel.Reader, now time.Time) (Spending, error) {
 		}
 		out.Limit = &limit
 	}
-	out.Open, err = onTheirWay(r)
+	out.Open, err = onTheirWay(r, now)
 	return out, err
 }
 
-func onTheirWay(r kernel.Reader) (int64, error) {
+func inMonth(at, now time.Time) bool {
+	return at.IsZero() || aispend.MonthOf(at).Equal(aispend.MonthOf(now))
+}
+
+func onTheirWay(r kernel.Reader, now time.Time) (int64, error) {
 	var sum int64
 	conversations, err := kernel.List(r, kernel.Conversations)
 	if err != nil {
@@ -134,7 +144,7 @@ func onTheirWay(r kernel.Reader) (int64, error) {
 	}
 	for _, c := range conversations {
 		for _, m := range c.Messages {
-			if m.Request == nil || !m.Request.Open {
+			if m.Request == nil || !m.Request.Open || !inMonth(m.Request.At, now) {
 				continue
 			}
 			if sum, err = money.Add(sum, m.Request.AtMost); err != nil {
@@ -147,6 +157,9 @@ func onTheirWay(r kernel.Reader) (int64, error) {
 		return 0, err
 	}
 	for _, request := range requests {
+		if !inMonth(request.At, now) {
+			continue
+		}
 		if sum, err = money.Add(sum, request.AtMost); err != nil {
 			return 0, err
 		}
@@ -246,28 +259,69 @@ func Begin(tx *kernel.Tx, request Request) error {
 	return kernel.SetValue(tx, kernel.Values, key, string(raw))
 }
 
-// settle books the requests that nobody waits for any more, at the most they can have cost.
+// settle books the requests that nobody waits for any more, at the most they can have cost,
+// into the month each request began in.
 func settle(tx *kernel.Tx) error {
+	if err := settleConversations(tx); err != nil {
+		return err
+	}
 	requests, err := others(tx)
 	if err != nil {
 		return err
 	}
 	for _, key := range slices.Sorted(maps.Keys(requests)) {
 		request := requests[key]
-		if tx.Now().Sub(request.At) <= OpenFor {
+		if request.At.IsZero() || tx.Now().Sub(request.At) <= OpenFor {
 			continue
 		}
 		if err := kernel.ClearValue(tx, kernel.Values, key); err != nil {
 			return err
 		}
-		if err := Book(tx, request.Feature, 0, request.AtMost, request.Priced); err != nil {
+		if err := BookAt(tx, request.At, request.Feature, 0, request.AtMost, request.Priced); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// End books what a request cost. It returns ErrBooked, and changes nothing, when it is not on its way.
+func settleConversations(tx *kernel.Tx) error {
+	conversations, err := kernel.List(tx, kernel.Conversations)
+	if err != nil {
+		return err
+	}
+	for _, c := range conversations {
+		changed := false
+		for i := range c.Messages {
+			req := c.Messages[i].Request
+			if req == nil || !req.Open || req.At.IsZero() || tx.Now().Sub(req.At) <= OpenFor {
+				continue
+			}
+			if !changed {
+				c.Messages = slices.Clone(c.Messages)
+				changed = true
+			}
+			done := *req
+			done.Open, done.Cost = false, done.AtMost
+			c.Messages[i].Request = &done
+			feature := "assistant"
+			if c.Helper != "" {
+				feature = "scheduled"
+			}
+			if err := BookAt(tx, done.At, feature, 0, done.AtMost, done.Priced); err != nil {
+				return err
+			}
+		}
+		if changed {
+			if err := kernel.Put(tx, kernel.Conversations, c); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// End books what a request cost into the month it began in. It returns ErrBooked, and changes nothing,
+// when it is not on its way.
 func End(tx *kernel.Tx, id string, outcome Outcome) error {
 	key := keyOpen + id
 	request, found, err := read(tx, key)
@@ -280,22 +334,34 @@ func End(tx *kernel.Tx, id string, outcome Outcome) error {
 	if err := kernel.ClearValue(tx, kernel.Values, key); err != nil || !outcome.Reached {
 		return err
 	}
+	priced := request.Priced && !outcome.PriceUnknown
 	cost := outcome.Cost
-	if outcome.Tokens == 0 {
+	if !priced {
+		cost = 0
+	} else if outcome.Tokens == 0 {
 		cost = request.AtMost
 	}
-	return Book(tx, request.Feature, outcome.Tokens, cost, request.Priced)
+	return BookAt(tx, request.At, request.Feature, outcome.Tokens, cost, priced)
 }
 
 // Book writes the cost of a request into the record that all of the app shares. A request that was noted
 // with Begin is booked by End.
 func Book(tx *kernel.Tx, feature string, tokens, cost int64, priced bool) error {
+	return BookAt(tx, tx.Now(), feature, tokens, cost, priced)
+}
+
+// BookAt writes the cost of a request into the month of at (or tx.Now() when at is zero), while trimming
+// old buckets relative to tx.Now().
+func BookAt(tx *kernel.Tx, at time.Time, feature string, tokens, cost int64, priced bool) error {
+	if at.IsZero() {
+		at = tx.Now()
+	}
 	settings, err := kernel.Settings(tx)
 	if err != nil {
 		return err
 	}
 	ledger := aispend.NewLedger(settings.AISpend)
-	ledger.Record(aispend.Entry{Feature: feature, At: tx.Now(), Tokens: int(tokens), HasCost: priced,
+	ledger.Record(aispend.Entry{Feature: feature, At: at, Tokens: int(tokens), HasCost: priced,
 		CostUSD: float64(cost) / aicost.PerDollar}) // float: the record keeps dollars, see Billionths
 	ledger.Trim(tx.Now(), months)
 	settings.AISpend = ledger.Buckets()

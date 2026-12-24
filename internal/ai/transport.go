@@ -297,7 +297,10 @@ func completion(apiKey string, body []byte, within time.Duration) query {
 }
 
 func post(agreed aiprovider.Service, q query, onSuccess func([]byte), onError func(Failure)) func() {
-	p, why := paid(enter(q.key, agreed))
+	model := modelOf(q.body)
+	p, why := enter(q.key, agreed)
+	var finish finishPaid
+	p, why, finish = paidFor(p, why, model)
 	if why.refused() {
 		onError(why)
 		return noopCancel
@@ -306,7 +309,28 @@ func post(agreed aiprovider.Service, q query, onSuccess func([]byte), onError fu
 	if q.path == completions {
 		q.body = NotKept(p.address, q.body)
 	}
-	return p.send(q, onSuccess, onError)
+	return p.send(q, func(data []byte) {
+		finish(usageOf(q.path, data), true, true)
+		onSuccess(data)
+	}, func(why Failure) {
+		finish(Usage{}, !why.Free(), false)
+		onError(why)
+	})
+}
+
+func usageOf(path string, data []byte) Usage {
+	if path == completions {
+		return ParseUsage(data)
+	}
+	_, u, err := ParseResponsesChat(data)
+	if err == nil {
+		return u
+	}
+	_, u, err = ParseResponsesText(data)
+	if err == nil {
+		return u
+	}
+	return Usage{}
 }
 
 // SendResponsesChatToolsStreaming is SendResponsesChatTools with the answer
@@ -333,6 +357,7 @@ func SendAnswerStreaming(agreed aiprovider.Service, apiKey, model string, messag
 	var dec StreamDecoder
 	var final []byte
 	var streamErr string
+	var finishStream finishPaid = noopFinishPaid
 	return postResponsesStream(agreed, apiKey, body,
 		func(chunk []byte) {
 			for _, ev := range dec.Feed(chunk) {
@@ -348,20 +373,24 @@ func SendAnswerStreaming(agreed aiprovider.Service, apiKey, model string, messag
 		},
 		func() {
 			if streamErr != "" {
+				finishStream(Usage{}, true, false)
 				onError(Failure{Message: streamErr})
 				return
 			}
 			if len(final) == 0 {
+				finishStream(Usage{}, true, false)
 				onError(Failure{Message: "The answer stopped part-way through. Try asking again."})
 				return
 			}
 			msg, usage, err := ParseResponsesChat(final)
 			if err != nil {
+				finishStream(Usage{}, true, false)
 				onError(unread(err))
 				return
 			}
+			finishStream(usage, true, true)
 			onResult(msg, usage)
-		}, onError)
+		}, onError, func(f finishPaid) { finishStream = f })
 }
 
 // postResponsesStream POSTs to /responses and reads the response body as it
@@ -374,11 +403,16 @@ func SendAnswerStreaming(agreed aiprovider.Service, apiKey, model string, messag
 // starting again would either duplicate that text or replace it with a different
 // answer to the same question. A failed stream reports itself and lets the person
 // decide.
-func postResponsesStream(agreed aiprovider.Service, apiKey string, body []byte, onChunk func([]byte), onDone func(), onError func(Failure)) func() {
-	p, why := paid(enter(apiKey, agreed))
+func postResponsesStream(agreed aiprovider.Service, apiKey string, body []byte, onChunk func([]byte), onDone func(), onError func(Failure), setFinish func(finishPaid)) func() {
+	p, why := enter(apiKey, agreed)
+	var finishPaidCall finishPaid
+	p, why, finishPaidCall = paidFor(p, why, modelOf(body))
 	if why.refused() {
 		onError(why)
 		return noopCancel
+	}
+	if setFinish != nil {
+		setFinish(finishPaidCall)
 	}
 	controller := js.Global().Get("AbortController").New()
 	opts := options("POST", apiKey, body)
@@ -396,7 +430,10 @@ func postResponsesStream(agreed aiprovider.Service, apiKey string, body []byte, 
 		leave()
 		tell()
 	}
-	cancel := func() { finish(func() { controller.Call("abort") }) }
+	cancel := func() {
+		finishPaidCall(Usage{}, true, false)
+		finish(func() { controller.Call("abort") })
+	}
 
 	// Every js.Func allocated below is tracked so a stream that is over releases
 	// them all — a leaked callback holds its closure (and the whole conversation it
@@ -415,6 +452,7 @@ func postResponsesStream(agreed aiprovider.Service, apiKey string, body []byte, 
 	}
 
 	fail := func(why Failure) {
+		finishPaidCall(Usage{}, !why.Free(), false)
 		release()
 		finish(func() { onError(why) })
 	}

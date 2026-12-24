@@ -80,6 +80,8 @@ const PlanPaid
 const PlanTrial
 const PlanUnknown
 const ProblemAIKey
+const ProblemAILimit
+const ProblemAIPrice
 const ProblemAddress
 const ProblemAnswer
 const ProblemChoice
@@ -189,6 +191,7 @@ func LockMinutes() []int
 func LocksLater(from, to int) bool
 func New(*kernel.Kernel) API
 func NewWithHost(k *kernel.Kernel, host Host) API
+func NewWithHostAndDesk(k *kernel.Kernel, host Host, desk *aidesk.Desk) API
 func NotHere(err error) bool
 func Reactions() []kernel.Hook
 type AI interface {
@@ -971,8 +974,10 @@ JevJev
 // file, and stays until RemoveOldWebKey.
 OldWebKeybool
 // Limit and Spent are of the calendar month, in US dollars.
+// SpentUnknown is how many calls this month had no known price, so Spent is only a floor.
 Limit*money.Money
 Spentmoney.Money
+SpentUnknownint
 TextAIText
 }
 type SignInDraft struct {

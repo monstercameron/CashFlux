@@ -21,6 +21,7 @@ type Kind string
 const (
 	KindFile       Kind = "read"
 	KindCategories Kind = "categories"
+	KindSearch     Kind = "search"
 )
 
 // Job is everything a service gets. ReadFile and PickCategories make one.
@@ -62,6 +63,11 @@ func PickCategories(lines, categories []string) (Job, error) {
 		return Job{}, err
 	}
 	return Job{Kind: KindCategories, Lines: lines, Categories: categories, Instruction: messages[0].Content, Texts: messages[1].Content, Schema: schema}, nil
+}
+
+// Search is the job to ask one question and let the service search the web.
+func Search(question string) Job {
+	return Job{Kind: KindSearch, Texts: question}
 }
 
 // Through says how a service is reached.
@@ -117,6 +123,9 @@ type Reply struct {
 	Tokens int64
 	// Cost is in billionths of a dollar, and 0 when the price is not known.
 	Cost int64
+	// PriceUnknown records that the price could not be worked out (for example, the model has no
+	// known price or the service omitted the input/output token split).
+	PriceUnknown bool
 }
 
 // Result is what a job led to.
@@ -125,10 +134,15 @@ type Result struct {
 	Document importai.Document
 	// Picks are what KindCategories found, by the place in Job.Lines. A line that got no category is not there.
 	Picks map[int]string
+	// Text is what KindSearch returned.
+	Text string
 }
 
 // result reads a reply. Whatever answered, a category that was not on the list never gets any further.
 func (j Job) result(reply Reply) (Result, error) {
+	if j.Kind == KindSearch {
+		return Result{Text: reply.Text}, nil
+	}
 	if j.Kind == KindFile {
 		document, err := importai.DecodeDocument(reply.Text, j.Categories)
 		if err != nil {

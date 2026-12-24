@@ -6,6 +6,7 @@ package uistate
 
 import (
 	"strings"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/ai"
 	"github.com/monstercameron/CashFlux/internal/aicred"
@@ -24,11 +25,30 @@ func aiRoute() ai.Route {
 		return ai.Route{Off: true}
 	}
 	pr := CurrentPrefs().Normalize()
-	out := ai.Route{Off: AIDisabled(pr), Address: aiAddress(), KeyFits: aiKeys.Fits, Full: appstate.Default.AISpendLimitReached()}
+	out := ai.Route{
+		Off:        AIDisabled(pr),
+		Address:    aiAddress(),
+		KeyFits:    aiKeys.Fits,
+		Full:       appstate.Default.AISpendLimitReached(),
+		HasLimit:   appstate.Default.AISpendCap() > 0,
+		BookBroken: bookBrokenAI,
+	}
 	if BackendAIActive(pr) {
 		out.Server = pr.ServerURL
 	}
 	return out
+}
+
+func bookBrokenAI(model string, used ai.Usage, started time.Time) {
+	app := appstate.Default
+	if app == nil {
+		return
+	}
+	if used.TotalTokens > 0 || used.PromptTokens > 0 || used.CompletionTokens > 0 {
+		app.RecordAISpendAt("other", model, used, started)
+		return
+	}
+	app.RecordAISpendUnknownAt("other", started)
 }
 
 // PressedAI is the service that the settings name at this moment, for a request that a person has just asked for
