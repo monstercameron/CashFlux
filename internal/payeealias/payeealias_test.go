@@ -32,6 +32,8 @@ func TestNormalize(t *testing.T) {
 		{"acronym preserved", "AMC LLC 0091", "AMC LLC"},
 		{"empty", "   ", ""},
 		{"whitespace collapse", "BIG   MART   0012", "Big Mart"},
+		{"tabs and multiple spaces", "CORNER\t\tMARKET   \n  CO", "Corner Market Co"},
+		{"multiple spaces no trailing ref", "LOCAL   HARDWARE   STORE", "Local Hardware Store"},
 		// Descriptor noise the recurring-discovery review strip was showing raw.
 		{"support phone stripped", "MSFT * XBOX GAME PASS 425-6816830", "Xbox Game Pass"},
 		{"msft star no space", "MSFT*XBOX GAME PASS", "Xbox Game Pass"},
