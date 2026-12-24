@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/balancesheet"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/cashflow"
 	"github.com/monstercameron/CashFlux/internal/currency"
@@ -73,7 +74,21 @@ func (idx *monthIndex) between(start, end time.Time) []domain.Transaction {
 		y, mo, _ := start.Date()
 		return idx.buckets[yearMonth{y, mo}]
 	}
-	var out []domain.Transaction
+	total := 0
+	for m := dateutil.MonthStart(start); m.Before(end); m = dateutil.AddMonths(m, 1) {
+		y, mo, _ := m.Date()
+		bucket := idx.buckets[yearMonth{y, mo}]
+		for i := range bucket {
+			d := bucket[i].Date
+			if !d.Before(start) && d.Before(end) {
+				total++
+			}
+		}
+	}
+	if total == 0 {
+		return nil
+	}
+	out := make([]domain.Transaction, 0, total)
 	for m := dateutil.MonthStart(start); m.Before(end); m = dateutil.AddMonths(m, 1) {
 		y, mo, _ := m.Date()
 		bucket := idx.buckets[yearMonth{y, mo}]
@@ -184,10 +199,165 @@ const (
 	worthMonths = 6
 )
 
+// DayPoint is one day to measure, and whether that day ends a closed month.
+type DayPoint struct {
+	Day    time.Time
+	Closed bool
+}
+
+// MeasureSeries works out the figures for multiple days at once, reusing the monthly cashflow
+// summaries, narrowed budget transaction slices, and a single balancesheet.Series sweep across all
+// points. Results match calling MeasureOn separately for each point.
+func MeasureSeries(records Records, points []DayPoint) []Measures {
+	if len(points) == 0 {
+		return nil
+	}
+	inUse := slices.DeleteFunc(slices.Clone(records.Accounts), func(a domain.Account) bool { return a.Archived })
+	rates := records.View.Rates
+	refunded := records.refunded()
+	firstWhole, haveFirst := cashflow.FirstWholeMonth(refunded)
+	shared := &seriesCache{
+		inUse:       inUse,
+		rates:       rates,
+		refunded:    refunded,
+		firstWhole:  firstWhole,
+		haveFirst:   haveFirst,
+		typical:     map[time.Time]monthSummary{},
+		periodCache: map[periodWindow][]domain.Transaction{},
+		worthByDay:  buildWorthCache(inUse, records.View.Transactions, rates, points),
+	}
+	out := make([]Measures, len(points))
+	for i, pt := range points {
+		out[i] = measureWith(records, pt.Day, pt.Closed, shared)
+	}
+	return out
+}
+
+type monthSummary struct {
+	flow    cashflow.MonthFlow
+	missing []string
+	err     error
+}
+
+type worthPair struct {
+	before, net money.Money
+	missing     []string
+	since       time.Time
+	short, noFX bool
+}
+
+type seriesCache struct {
+	inUse       []domain.Account
+	rates       currency.Rates
+	refunded    budgeting.NettedLedger
+	firstWhole  time.Time
+	haveFirst   bool
+	typical     map[time.Time]monthSummary
+	periodCache map[periodWindow][]domain.Transaction
+	worthByDay  map[time.Time]worthPair
+}
+
+func (c *seriesCache) monthOf(records Records, month time.Time) monthSummary {
+	if hit, ok := c.typical[month]; ok {
+		return hit
+	}
+	txns := []domain.Transaction(c.refunded)
+	if records.byMonth != nil && (records.byMonth.since.IsZero() || !month.Before(records.byMonth.since)) {
+		txns = records.byMonth.between(month, dateutil.AddMonths(month, 1))
+	}
+	flow, missing, err := cashflow.MonthSummary(txns, c.inUse, c.rates, month)
+	hit := monthSummary{flow: flow, missing: missing, err: err}
+	c.typical[month] = hit
+	return hit
+}
+
+func (c *seriesCache) typicalFor(records Records, through time.Time) (cashflow.TypicalMonth, error) {
+	end := dateutil.MonthStart(through)
+	start := dateutil.AddMonths(end, -averageMonths)
+	if !c.haveFirst || !c.firstWhole.Before(end) {
+		zero := money.Zero(c.rates.Base)
+		return cashflow.TypicalMonth{Income: zero, Spending: zero, Cost: zero}, nil
+	}
+	if c.firstWhole.After(start) {
+		start = c.firstWhole
+	}
+	var flows []cashflow.MonthFlow
+	var missing []string
+	for month := start; month.Before(end); month = dateutil.AddMonths(month, 1) {
+		part := c.monthOf(records, month)
+		if part.err != nil {
+			return cashflow.TypicalMonth{}, part.err
+		}
+		flows = append(flows, part.flow)
+		missing = append(missing, part.missing...)
+	}
+	return cashflow.AverageMonths(flows, missing, c.rates.Base)
+}
+
+func buildWorthCache(inUse []domain.Account, txns []domain.Transaction, rates currency.Rates, points []DayPoint) map[time.Time]worthPair {
+	counted, missing := ledger.Convertible(inUse, rates)
+	if len(counted) == 0 && len(missing) > 0 {
+		out := make(map[time.Time]worthPair, len(points))
+		for _, pt := range points {
+			day := dateutil.DayStart(pt.Day)
+			out[day] = worthPair{missing: missing, since: dateutil.AddMonths(dateutil.MonthStart(day), 1-worthMonths), noFX: true}
+		}
+		return out
+	}
+	first, ok := ledger.FirstDay(counted, txns)
+	var cutoffs []time.Time
+	seen := map[time.Time]bool{}
+	addCut := func(t time.Time) {
+		if !seen[t] {
+			seen[t] = true
+			cutoffs = append(cutoffs, t)
+		}
+	}
+	for _, pt := range points {
+		day := dateutil.DayStart(pt.Day)
+		since := dateutil.AddMonths(dateutil.MonthStart(day), 1-worthMonths)
+		if ok && !first.After(since) {
+			addCut(since)
+			addCut(day.AddDate(0, 0, 1))
+		}
+	}
+	var byCut map[time.Time]int64
+	if len(cutoffs) > 0 {
+		pts, err := balancesheet.Series(counted, txns, cutoffs, rates)
+		if err != nil {
+			return nil // fall back to per-point measureWorth to preserve per-point errors
+		}
+		byCut = make(map[time.Time]int64, len(pts))
+		for _, p := range pts {
+			byCut[p.At] = p.NetMinor
+		}
+	}
+	out := make(map[time.Time]worthPair, len(points))
+	for _, pt := range points {
+		day := dateutil.DayStart(pt.Day)
+		since := dateutil.AddMonths(dateutil.MonthStart(day), 1-worthMonths)
+		if !ok || first.After(since) {
+			out[day] = worthPair{missing: missing, since: since, short: true}
+			continue
+		}
+		out[day] = worthPair{
+			before:  money.New(byCut[since], rates.Base),
+			net:     money.New(byCut[day.AddDate(0, 0, 1)], rates.Base),
+			missing: missing,
+			since:   since,
+		}
+	}
+	return out
+}
+
 // MeasureOn works out the figures at the end of a day. closed says that the day is the last of its
 // month and over, so that the month counts as a whole one. A figure that cannot be worked out is
 // Unread and leaves the others alone.
 func MeasureOn(records Records, day time.Time, closed bool) Measures {
+	return measureWith(records, day, closed, nil)
+}
+
+func measureWith(records Records, day time.Time, closed bool, shared *seriesCache) Measures {
 	day = dateutil.DayStart(day)
 	rates := records.View.Rates
 	zero := money.Zero(rates.Base)
@@ -198,9 +368,16 @@ func MeasureOn(records Records, day time.Time, closed bool) Measures {
 	if closed {
 		through = day.AddDate(0, 0, 1)
 	}
-	inUse := slices.DeleteFunc(slices.Clone(records.Accounts), func(a domain.Account) bool { return a.Archived })
+	var inUse []domain.Account
 	var err error
-	if m.Typical, err = cashflow.Typical(records.refunded(), inUse, rates, through, averageMonths); err != nil {
+	if shared != nil {
+		inUse = shared.inUse
+		m.Typical, err = shared.typicalFor(records, through)
+	} else {
+		inUse = slices.DeleteFunc(slices.Clone(records.Accounts), func(a domain.Account) bool { return a.Archived })
+		m.Typical, err = cashflow.Typical(records.refunded(), inUse, rates, through, averageMonths)
+	}
+	if err != nil {
 		for _, measure := range []*Measure{&m.Kept, &m.Reserve, &m.Payments} {
 			measure.fail(err)
 		}
@@ -209,9 +386,17 @@ func MeasureOn(records Records, day time.Time, closed bool) Measures {
 	m.measureKept()
 	m.measureReserve(held)
 	m.measurePayments(held)
-	m.measureBudgets(records, closed)
+	var periodCache map[periodWindow][]domain.Transaction
+	if shared != nil {
+		periodCache = shared.periodCache
+	}
+	m.measureBudgetsWith(records, closed, periodCache)
 	m.measureCards(held)
-	m.measureWorth(inUse, records.View.Transactions)
+	if shared != nil && shared.worthByDay != nil {
+		m.applyWorth(shared.worthByDay[day])
+	} else {
+		m.measureWorth(inUse, records.View.Transactions)
+	}
 	return m.Measures
 }
 

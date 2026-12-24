@@ -179,6 +179,10 @@ type periodWindow struct{ start, end time.Time }
 
 // measureBudgets: the share of the budgets that limit spending and were kept.
 func (g *gauge) measureBudgets(records Records, closed bool) {
+	g.measureBudgetsWith(records, closed, nil)
+}
+
+func (g *gauge) measureBudgetsWith(records Records, closed bool, periodCache map[periodWindow][]domain.Transaction) {
 	out, missing := &g.Budgets, map[string]bool{}
 	view := records.View
 	at := g.Day
@@ -191,7 +195,9 @@ func (g *gauge) measureBudgets(records Records, closed bool) {
 	// already-refund-netted ledger slice so linked refunds are never dropped.
 	var fallbackRefunded budgeting.NettedLedger
 	haveFallback := false
-	periodCache := map[periodWindow]budgeting.ViewInput{}
+	if periodCache == nil {
+		periodCache = map[periodWindow][]domain.Transaction{}
+	}
 	for _, budget := range records.Budgets {
 		if budget.TrackingOnly || budget.IsSaving() {
 			continue
@@ -203,10 +209,8 @@ func (g *gauge) measureBudgets(records Records, closed bool) {
 		in := view
 		if !in.Carries(budget) && !in.ShowPrior {
 			key := periodWindow{start: start, end: end}
-			cached, ok := periodCache[key]
+			narrowed, ok := periodCache[key]
 			if !ok {
-				cached = view
-				var narrowed []domain.Transaction
 				if records.byMonth != nil && (records.byMonth.since.IsZero() || !start.Before(records.byMonth.since)) {
 					narrowed = records.byMonth.between(start, end)
 				} else {
@@ -221,12 +225,11 @@ func (g *gauge) measureBudgets(records Records, closed bool) {
 						}
 					}
 				}
-				ledger := budgeting.NettedLedger(narrowed)
-				cached.Transactions = narrowed
-				cached.Ledger = &ledger
-				periodCache[key] = cached
+				periodCache[key] = narrowed
 			}
-			in = cached
+			ledger := budgeting.NettedLedger(narrowed)
+			in.Transactions = narrowed
+			in.Ledger = &ledger
 		}
 		kept := budgeting.EvaluateViewBudget(budget, in)
 		switch {
@@ -355,6 +358,27 @@ func (g *gauge) measureWorth(accounts []domain.Account, transactions []domain.Tr
 		return
 	}
 	g.Before, g.Net = money.New(points[0].NetMinor, g.rates.Base), money.New(points[1].NetMinor, g.rates.Base)
+	g.finishWorth()
+}
+
+func (g *gauge) applyWorth(w worthPair) {
+	out := &g.Worth
+	out.Missing = w.missing
+	g.Since = w.since
+	switch {
+	case w.noFX:
+		out.Why = NoRate
+		return
+	case w.short:
+		out.Why = Short
+		return
+	}
+	g.Before, g.Net = w.before, w.net
+	g.finishWorth()
+}
+
+func (g *gauge) finishWorth() {
+	out := &g.Worth
 	if !g.Before.IsPositive() {
 		out.Why = Below
 		return

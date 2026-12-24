@@ -31,9 +31,7 @@ const (
 func (h *household) remember(page *Page) {
 	month := dateutil.MonthStart(h.today)
 	last := month.AddDate(0, 0, -1)
-	for back := readings - 2; back >= 0; back-- {
-		day := dateutil.AddMonths(month, -back).AddDate(0, 0, -1)
-		then := h.on(day, true)
+	for _, then := range h.prior {
 		result := healthscore.Evaluate(then.Inputs(true))
 		if result.Band == healthscore.BandNoData {
 			continue
@@ -41,7 +39,7 @@ func (h *household) remember(page *Page) {
 		for _, part := range parts {
 			h.add("", part.of(then).Missing)
 		}
-		page.History = append(page.History, Reading{Day: day, Points: result.Score})
+		page.History = append(page.History, Reading{Day: then.Day, Points: result.Score})
 	}
 	if page.Score != nil {
 		if n := len(page.History); n > 0 && page.History[n-1].Day.Equal(last) {
@@ -71,8 +69,19 @@ func (h *household) lookBack(kept *Kept) error {
 	if !ok || len(bounds)-1 < fewestMonths {
 		return nil
 	}
-	counted, missing := ledger.ConvertibleBetween(transactions, h.rates, start, end)
-	h.add(KeptFactor, missing)
+	counted := []domain.Transaction(transactions)
+	for i := range transactions {
+		d := transactions[i].Date
+		if d.Before(start) || !d.Before(end) {
+			continue
+		}
+		if !h.rates.Has(transactions[i].Amount.Currency) {
+			var missing []string
+			counted, missing = ledger.ConvertibleBetween(transactions, h.rates, start, end)
+			h.add(KeptFactor, missing)
+			break
+		}
+	}
 	spent, err := ledger.CategorySpendSeries(counted, bounds, h.rates)
 	if err != nil {
 		return err

@@ -55,28 +55,54 @@ func Typical(transactions []domain.Transaction, accounts []domain.Account, rates
 	}
 	counted, missing := ledger.ConvertibleBetween(transactions, rates, start, end)
 	paid, unpaid := ledger.ConvertibleBetween(paymentsBetween(transactions, accounts, start, end), rates, start, end)
-	out.Missing = slices.Compact(slices.Sorted(slices.Values(append(missing, unpaid...))))
+	var flows []MonthFlow
 	for month := start; month.Before(end); month = dateutil.AddMonths(month, 1) {
-		next := dateutil.AddMonths(month, 1)
-		flow := MonthFlow{From: month, To: next.AddDate(0, 0, -1)}
-		var err error
-		if flow.Income, flow.Spending, err = ledger.PeriodTotals(counted, month, next, rates); err != nil {
+		flow, err := monthFlow(counted, paid, rates, month)
+		if err != nil {
 			return TypicalMonth{}, err
 		}
-		if _, flow.Cost, err = ledger.PeriodTotals(paid, month, next, rates); err != nil {
-			return TypicalMonth{}, err
-		}
+		flows = append(flows, flow)
+	}
+	return AverageMonths(flows, append(missing, unpaid...), rates.Base)
+}
+
+// MonthSummary returns one whole calendar month's income, spending, loan-inclusive cost, and missing
+// currency codes. It uses the same filtering and conversion rules as Typical so callers evaluating
+// overlapping multi-month windows can summarize each month once.
+func MonthSummary(transactions []domain.Transaction, accounts []domain.Account, rates currency.Rates, month time.Time) (MonthFlow, []string, error) {
+	month = dateutil.MonthStart(month)
+	next := dateutil.AddMonths(month, 1)
+	counted, missing := ledger.ConvertibleBetween(transactions, rates, month, next)
+	paid, unpaid := ledger.ConvertibleBetween(paymentsBetween(transactions, accounts, month, next), rates, month, next)
+	flow, err := monthFlow(counted, paid, rates, month)
+	if err != nil {
+		return MonthFlow{}, nil, err
+	}
+	return flow, append(missing, unpaid...), nil
+}
+
+// AverageMonths averages whole-month flows and deduplicates missing currency codes using the same
+// rounding rule as Typical.
+func AverageMonths(flows []MonthFlow, missing []string, base string) (TypicalMonth, error) {
+	zero := money.Zero(base)
+	out := TypicalMonth{Income: zero, Spending: zero, Cost: zero, Flows: flows, Months: len(flows)}
+	if len(missing) > 0 {
+		out.Missing = slices.Compact(slices.Sorted(slices.Values(missing)))
+	}
+	if len(flows) == 0 {
+		return out, nil
+	}
+	for _, flow := range flows {
 		for _, sum := range []struct {
 			to  *money.Money
 			add money.Money
 		}{{&out.Income, flow.Income}, {&out.Spending, flow.Spending}, {&out.Cost, flow.Cost}} {
+			var err error
 			if *sum.to, err = sum.to.Add(sum.add); err != nil {
 				return TypicalMonth{}, err
 			}
 		}
-		out.Flows = append(out.Flows, flow)
 	}
-	out.Months = len(out.Flows)
 	for _, sum := range []*money.Money{&out.Income, &out.Spending, &out.Cost} {
 		var err error
 		if *sum, err = sum.MulDiv(1, int64(out.Months), money.RoundHalfAwayFromZero); err != nil {
@@ -84,6 +110,19 @@ func Typical(transactions []domain.Transaction, accounts []domain.Account, rates
 		}
 	}
 	return out, nil
+}
+
+func monthFlow(counted, paid []domain.Transaction, rates currency.Rates, month time.Time) (MonthFlow, error) {
+	next := dateutil.AddMonths(month, 1)
+	flow := MonthFlow{From: month, To: next.AddDate(0, 0, -1)}
+	var err error
+	if flow.Income, flow.Spending, err = ledger.PeriodTotals(counted, month, next, rates); err != nil {
+		return MonthFlow{}, err
+	}
+	if _, flow.Cost, err = ledger.PeriodTotals(paid, month, next, rates); err != nil {
+		return MonthFlow{}, err
+	}
+	return flow, nil
 }
 
 // FirstWholeMonth returns the first day of the first month with records from its first day on. It
