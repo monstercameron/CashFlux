@@ -73,8 +73,6 @@ func Plans() ui.Node {
 				[]string{
 					uistate.T("plans.cloudFeature1"),
 					uistate.T("plans.cloudFeature2"),
-					uistate.T("plans.cloudFeature3"),
-					uistate.T("plans.cloudFeature4"),
 				},
 				ui.CreateElement(cloudPlanAction, billing),
 				true,

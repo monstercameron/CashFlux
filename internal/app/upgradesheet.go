@@ -58,8 +58,6 @@ func UpgradeSheet() uic.Node {
 			P(css.Class("upsheet-title"), uistate.T("cloud.upgradeTitle")),
 			Ul(css.Class("upsheet-benefits", tw.FontSM, tw.TextDim),
 				Li(uistate.T("cloud.benefitSync")),
-				Li(uistate.T("cloud.benefitBackup")),
-				Li(uistate.T("cloud.benefitAI")),
 			),
 			uic.CreateElement(upgradeOffer, upgradeOfferProps{Open: canCheckout}),
 			// Name the self-host path too, so onboarding mentions both once (§3.4): the

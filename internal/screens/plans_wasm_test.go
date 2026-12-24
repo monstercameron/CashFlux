@@ -56,9 +56,16 @@ func TestPlansNamesAPriceOnlyWhenSomebodyCanSubscribe(t *testing.T) {
 				}
 			}
 			// What is free stays, whatever Cloud does.
-			for _, key := range []string{"plans.freePrice", "plans.freeFeature1", "plans.freeFeature4", "plans.orSelfHost"} {
+			for _, key := range []string{"plans.freePrice", "plans.freeFeature1", "plans.freeFeature4", "plans.orSelfHost", "plans.cloudTagline", "plans.cloudFeature1", "plans.cloudFeature2"} {
 				if !strings.Contains(text, uistate.T(key)) {
 					t.Errorf("%s is missing", key)
+				}
+			}
+			// Unbuilt or unqualified promises stay off the page (#640).
+			lower := strings.ToLower(text)
+			for _, bad := range []string{"bundled", "no separate key", "automatic encrypted backup", "end-to-end encrypted"} {
+				if strings.Contains(lower, bad) {
+					t.Errorf("Plans page must not promise %q in %q", bad, text)
 				}
 			}
 			for _, box := range f.AllByTag("div") {

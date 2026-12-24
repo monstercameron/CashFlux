@@ -9,6 +9,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -236,6 +238,103 @@ func TestEveryMessageIsShown(t *testing.T) {
 			if !strings.Contains(shown.String(), strings.TrimSpace(part)) {
 				t.Errorf("%s is not on the page: %q", key, part)
 			}
+		}
+	}
+}
+
+// TestEveryPromiseIsKept maps every message on the Plans page to the code, route,
+// or server capability that keeps it, and verifies unbuilt server features stay
+// off the page (#640).
+func TestEveryPromiseIsKept(t *testing.T) {
+	read := func(rel string) string {
+		t.Helper()
+		data, err := os.ReadFile(filepath.Join("..", "..", "..", "..", filepath.FromSlash(rel)))
+		if err != nil {
+			t.Fatalf("read %s: %v", rel, err)
+		}
+		return string(data)
+	}
+	type keeper struct{ file, marker string }
+	kept := map[string][]keeper{
+		"web.plans.cloud.closed": {{file: "internal/webui/pages/plans/facts.go", marker: "if !plan.CanSubscribe"}},
+		"web.plans.title":        {{file: "internal/webui/pages/plans/page.go", marker: `kit.Msg("web.plans.title")`}},
+		"web.plans.answer":       {{file: "internal/webui/pages/plans/facts.go", marker: "money.Zero("}},
+		"web.plans.trial":        {{file: "internal/websync/sync.go", marker: "settings.PlanTrial"}},
+		"web.plans.trial.until":  {{file: "internal/websync/sync.go", marker: "settings.PlanTrial"}},
+		"web.plans.has":          {{file: "internal/websync/sync.go", marker: "settings.PlanPaid"}},
+		"web.plans.has.until":    {{file: "internal/websync/sync.go", marker: "settings.PlanPaid"}},
+		"web.plans.ends":         {{file: "internal/websync/sync.go", marker: "out.Ends = true"}},
+		"web.plans.then":         {{file: "internal/webui/pages/plans/facts.go", marker: "case plan.Ends && !plan.Until.IsZero():"}},
+		"web.plans.late":         {{file: "internal/websync/sync.go", marker: "settings.PlanLate"}},
+		"web.plans.ended":        {{file: "internal/websync/sync.go", marker: "settings.PlanEnded"}},
+		"web.plans.ownServer":    {{file: "internal/websync/sync.go", marker: "settings.PlanOwnServer"}},
+		"web.plans.unknown":      {{file: "internal/websync/sync.go", marker: "settings.PlanUnknown"}},
+		"web.plans.checked":      {{file: "internal/webui/pages/plans/facts.go", marker: "!plan.Reachable && !plan.Checked.IsZero()"}},
+		"web.plans.compare":      {{file: "internal/webui/pages/plans/page.go", marker: `kit.Msg("web.plans.compare")`}},
+		"web.plans.what":         {{file: "internal/webui/pages/plans/page.go", marker: `kit.Msg("web.plans.what")`}},
+		"web.plans.free":         {{file: "internal/webui/pages/plans/page.go", marker: `"web.plans.free"`}},
+		"web.plans.free.yours":   {{file: "internal/webui/pages/plans/facts.go", marker: "func (f facts) onFree()"}},
+		"web.plans.cloud":        {{file: "internal/webui/pages/plans/page.go", marker: `"web.plans.cloud"`}},
+		"web.plans.cloud.yours":  {{file: "internal/webui/pages/plans/facts.go", marker: "func (f facts) onCloud()"}},
+		"web.plans.included":     {{file: "internal/webui/pages/plans/page.go", marker: `kit.Msg("web.plans.included")`}},
+		"web.plans.price":        {{file: "internal/webui/pages/plans/page.go", marker: `kit.Msg("web.plans.price")`}},
+		"web.plans.price.free":   {{file: "internal/webui/pages/plans/page.go", marker: "money.Zero(offer.Year.Currency)"}},
+		"web.plans.price.year": {
+			{file: "internal/webui/pages/plans/page.go", marker: "if now.plan.CanSubscribe"},
+			{file: "internal/cloudoffer/offer.go", marker: "Year:"},
+		},
+		"web.plans.price.month": {
+			{file: "internal/webui/pages/plans/page.go", marker: "if now.plan.CanSubscribe"},
+			{file: "internal/cloudoffer/offer.go", marker: "Month:"},
+		},
+		"web.plans.budgets": {
+			{file: "internal/webui/pages.go", marker: `"/budgets"`},
+			{file: "internal/webui/pages.go", marker: `"/goals"`},
+			{file: "internal/webui/pages.go", marker: `"/reports"`},
+		},
+		"web.plans.planning": {
+			{file: "internal/webui/pages.go", marker: `"/planning"`},
+			{file: "internal/webui/pages.go", marker: `"/debt"`},
+			{file: "internal/webui/pages.go", marker: `"/insights"`},
+		},
+		"web.plans.ai":            {{file: "internal/webui/pages/plans/facts.go", marker: "out.ai = err == nil && service.CanReach"}},
+		"web.plans.data":          {{file: "internal/webui/pages/plans/page.go", marker: `"web.plans.data"`}},
+		"web.plans.data.free":     {{file: "internal/webui/pages/plans/page.go", marker: `"web.plans.data.free"`}},
+		"web.plans.data.cloud":    {{file: "internal/server/sync_grpc.go", marker: "errWorkspaceEncryptionDowngrade"}},
+		"web.plans.account":       {{file: "internal/webui/pages/plans/page.go", marker: `"web.plans.account"`}},
+		"web.plans.account.free":  {{file: "internal/webui/pages/plans/page.go", marker: `"web.plans.account.free"`}},
+		"web.plans.account.cloud": {{file: "internal/server/sync_grpc.go", marker: "syncUser("}},
+		"web.plans.sync":          {{file: "internal/server/sync_grpc.go", marker: "RegisterSyncServiceServer"}},
+		"web.plans.sync.own":      {{file: "internal/webui/pages/plans/facts.go", marker: "out.sync = err == nil"}},
+		"web.plans.sync.no":       {{file: "internal/webui/pages/plans/page.go", marker: `sync := "web.plans.sync.no"`}},
+		"web.plans.selfHost":      {{file: "internal/webui/pages/plans/page.go", marker: "now.sync"}},
+		"web.plans.selfHost.text": {{file: "cmd/cashflux-server/main.go", marker: "func main("}},
+		"web.plans.selfHost.link": {{file: "internal/webui/pages/plans/page.go", marker: `Href: "/settings?view=cloud"`}},
+	}
+	for key := range plans.Copy.Messages {
+		checks, ok := kept[key]
+		if !ok {
+			t.Errorf("message %s has no keeper in TestEveryPromiseIsKept", key)
+			continue
+		}
+		for _, k := range checks {
+			if !strings.Contains(read(k.file), k.marker) {
+				t.Errorf("%s lost its keeper %q in %s", key, k.marker, k.file)
+			}
+		}
+	}
+	for key := range kept {
+		if _, ok := plans.Copy.Messages[key]; !ok {
+			t.Errorf("keeper entry %s no longer exists in plans.Copy", key)
+		}
+	}
+	aiSrc := read("internal/server/ai.go")
+	if !strings.Contains(aiSrc, "GetAIKey(") || !strings.Contains(aiSrc, `"openai key is not configured"`) {
+		t.Error("internal/server/ai.go changed AI key handling; re-check Plans AI copy (#640)")
+	}
+	for _, file := range []string{"internal/server/http.go", "internal/server/sync_grpc.go", "internal/server/sync.go"} {
+		if strings.Contains(read(file), "SnapshotHistory(") {
+			t.Errorf("%s now calls SnapshotHistory(; re-check Plans backup copy (#640)", file)
 		}
 	}
 }

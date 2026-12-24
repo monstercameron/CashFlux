@@ -1746,7 +1746,7 @@ var english = Catalog{
 	"settings.aiServerModelLoadFailed": "Couldn't load this server's models — showing the built-in defaults. Check the connection and reload.",
 
 	// C304: frame the section as the subscription/connection surface, not raw infra.
-	"settings.cloudSectionIntro":   "Connect CashFlux Cloud for sync, automatic encrypted backups, and bundled AI across your devices — or point to your own self-hosted server. The rest of the app stays free and local either way.",
+	"settings.cloudSectionIntro":   "Connect CashFlux Cloud for sync across your devices — or point to your own self-hosted server. The rest of the app stays free and local either way.",
 	"settings.cloudDataDisclosure": "When sync is on, your encrypted financial data (accounts, transactions, budgets, and more) is sent to the server you configure. While sync is off, only AI features can send financial data.",
 	// C300: persistent price teaser shown near the Cloud heading so the plan cost is
 	// discoverable in Settings without waiting for the one-shot UpgradeSheet. %s = plan price.
@@ -1772,15 +1772,13 @@ var english = Catalog{
 	"sync.conflictDiscarded":      "Backup discarded.",
 	"sync.discardConflict":        "Discard backup",
 	"cloud.mentionTitle":          "CashFlux Cloud (optional)",
-	"cloud.mentionBody":           "Sync, backup, and AI across your devices — the app stays free and local either way.",
+	"cloud.mentionBody":           "Sync across your devices — the app stays free and local either way.",
 	"cloud.mentionLearn":          "Learn more",
 	"cloud.mentionDismiss":        "Not now",
 	"cloud.upgradeTitle":          "Add CashFlux Cloud",
 	"cloud.upgradeSelfHost":       "Prefer to self-host? Run your own CashFlux server — same app, your data, no lock-in. See Settings → Cloud.",
 	"cloud.benefitSync":           "Sync across all your devices",
-	"cloud.benefitBackup":         "Automatic encrypted backups",
-	"cloud.benefitAI":             "Bundled AI — no separate key needed",
-	"cloud.upgradeTrust":          "Cancel or export anytime · end-to-end encrypted · the app stays free and local.",
+	"cloud.upgradeTrust":          "Cancel or export anytime · records and files are encrypted before upload · the app stays free and local.",
 	"cloud.upgradeBoundary":       "Everything you use today is free and stays on your device. Cloud is an optional add-on — free for 14 days, then %s. Cancel anytime.",
 	"cloud.upgradeStart":          "Start free trial",
 	"cloud.upgradeLater":          "Maybe later",
