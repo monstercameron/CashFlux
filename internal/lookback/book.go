@@ -186,16 +186,51 @@ type Flow struct {
 	In, Out, Kept Sum
 }
 
-// Flow adds up p.
+// Flow adds up p in a single pass over its entries without allocating intermediate slices.
 func (b *Book) Flow(p Period) (Flow, error) {
-	var out Flow
+	out := Flow{
+		In:   Sum{Amount: money.Zero(b.base)},
+		Out:  Sum{Amount: money.Zero(b.base)},
+		Kept: Sum{Amount: money.Zero(b.base)},
+	}
+	var inNoRate, outNoRate map[string]bool
+	for _, entry := range b.days(p.Until(b.today)) {
+		if entry.Own.IsZero() && entry.Value.IsZero() {
+			continue
+		}
+		var sum *Sum
+		var without *map[string]bool
+		switch entry.Kind {
+		case counted.Income:
+			sum, without = &out.In, &inNoRate
+		case counted.Spent:
+			sum, without = &out.Out, &outNoRate
+		default:
+			continue
+		}
+		sum.Count++
+		if entry.NoRate {
+			if *without == nil {
+				*without = map[string]bool{}
+			}
+			(*without)[entry.Own.Currency] = true
+			continue
+		}
+		amount, err := entry.Amount()
+		if err == nil {
+			sum.Amount, err = sum.Amount.Add(amount)
+		}
+		if err != nil {
+			return Flow{}, fmt.Errorf("lookback: total: %w", err)
+		}
+	}
+	if len(inNoRate) > 0 {
+		out.In.NoRate = slices.Sorted(maps.Keys(inNoRate))
+	}
+	if len(outNoRate) > 0 {
+		out.Out.NoRate = slices.Sorted(maps.Keys(outNoRate))
+	}
 	var err error
-	if out.In, err = b.sum(b.Entries(p, In)); err != nil {
-		return Flow{}, err
-	}
-	if out.Out, err = b.sum(b.Entries(p, Out)); err != nil {
-		return Flow{}, err
-	}
 	if out.Kept.Amount, err = out.In.Amount.Sub(out.Out.Amount); err != nil {
 		return Flow{}, fmt.Errorf("lookback: kept: %w", err)
 	}
