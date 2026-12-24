@@ -29,6 +29,7 @@ type tableData struct {
 	mu      sync.Mutex
 	raw     []Record
 	decoded any                 // []T, in the order of ids
+	checked bool                // raw records passed JSON decode check for HasAny
 	index   map[string]struct{} // built on first lookup when ids is non-empty
 	verify  bool                // keep check up to date
 	check   func() error        // reports a decoded record that was changed in place
@@ -123,6 +124,56 @@ func List[T any](r Reader, c Collection[T]) ([]T, error) {
 	}
 	slices.SortStableFunc(out, func(a, b T) int { return strings.Compare(c.id(a), c.id(b)) })
 	return out, nil
+}
+
+// HasAny reports whether a collection holds at least one record and still reports
+// any unreadable record in the collection. When the table is already decoded it
+// avoids cloning the slice; when it is still raw it validates each record into a
+// single reusable value without retaining a decoded slice.
+func HasAny[T any](r Reader, c Collection[T]) (bool, error) {
+	data, err := r.table(c.table)
+	if err != nil {
+		return false, err
+	}
+	changes := r.stagedIn(c.table)
+	data.mu.Lock()
+	values, isDecoded := data.decoded.([]T)
+	checked := data.checked
+	raw := data.raw
+	data.mu.Unlock()
+	if !isDecoded && !checked {
+		var zero, scratch T
+		for _, record := range raw {
+			scratch = zero
+			if err := json.Unmarshal(record.Data, &scratch); err != nil {
+				return false, fmt.Errorf("kernel: read %s %q: %w", c.table, record.ID, err)
+			}
+		}
+		data.mu.Lock()
+		data.checked = true
+		data.mu.Unlock()
+	}
+	if len(changes) == 0 {
+		if isDecoded {
+			return len(values) > 0, nil
+		}
+		return len(data.ids) > 0, nil
+	}
+	present := make(map[string]bool, len(data.ids))
+	for _, id := range data.ids {
+		present[id] = true
+	}
+	for _, s := range changes {
+		if s.after == nil {
+			delete(present, s.id)
+			continue
+		}
+		if _, err := decode[T](c.table, s.id, s.after); err != nil {
+			return false, err
+		}
+		present[s.id] = true
+	}
+	return len(present) > 0, nil
 }
 
 // Get returns one record and whether it exists.
