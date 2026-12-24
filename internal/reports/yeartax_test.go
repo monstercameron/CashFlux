@@ -87,3 +87,38 @@ func TestYearTaxMissingRateKeepsConvertibleTotalsAndNamesCurrency(t *testing.T) 
 		t.Fatalf("CSV missing convertible totals or missing-rate row:\n%s", csvText)
 	}
 }
+
+func TestYearTaxExcludesReportsFlagAndHandlesSplits(t *testing.T) {
+	start, end := dt(2025, time.January, 1), dt(2026, time.January, 1)
+	txns := []domain.Transaction{
+		{
+			CategoryID: "groceries", Date: dt(2025, time.March, 1), Amount: money.New(-10000, "USD"),
+			Splits: []domain.CategorySplit{
+				{CategoryID: "groceries", Amount: money.New(-12000, "USD")},
+				{CategoryID: "groceries", Amount: money.New(2000, "USD")},
+			},
+		},
+		{
+			CategoryID: "groceries", Date: dt(2025, time.March, 2), Amount: money.New(-30000, "USD"),
+			Splits: []domain.CategorySplit{
+				{CategoryID: "groceries", Amount: money.New(-22000, "USD")},
+				{CategoryID: "office", Amount: money.New(-8000, "USD")},
+			},
+		},
+		{CategoryID: "groceries", Date: dt(2025, time.March, 3), Amount: money.New(-99900, "USD"), ExcludeFromReports: true},
+	}
+	got, err := YearTax(txns, 2025, start, end, usdRates())
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if got.TotalExpense != 40000 || got.NetIncome != -40000 {
+		t.Fatalf("totals = %+v, want TotalExpense=40000 NetIncome=-40000", got)
+	}
+	byCat := map[string]int64{}
+	for _, r := range got.Rows {
+		byCat[r.CategoryID] = r.Expense
+	}
+	if byCat["groceries"] != 32000 || byCat["office"] != 8000 {
+		t.Fatalf("rows = %+v, want groceries=32000 office=8000", got.Rows)
+	}
+}

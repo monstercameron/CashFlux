@@ -1196,7 +1196,7 @@ func reportController(p reportControllerProps) ui.Node {
 	plan := rptaSection("rpta-10", "10", uistate.T("rpta.secPlan"), "plan", uistate.T("rpta.secPlanSub"), askPlan,
 		Div(css.Class("rpta-plan"), Attr("data-testid", "rpta-plan"), planItems))
 
-	appendix := ui.CreateElement(reportAppendixSection, reportAppendixProps{Context: sectionContext, Accounts: scopedAccounts, Transactions: scopedTxns, Categories: cats, Definitions: cfDefs, SelectedCFKey: selectedCFKey.Get(), Actions: sectionActions, Rates: rates})
+	appendix := ui.CreateElement(reportAppendixSection, reportAppendixProps{Context: sectionContext, Accounts: scopedAccounts, Transactions: scopedTxns, Activity: review.Activity, Categories: cats, Definitions: cfDefs, SelectedCFKey: selectedCFKey.Get(), Actions: sectionActions, Rates: rates})
 	metricsModal := ui.CreateElement(reportMetricsModal, reportMetricsProps{Context: sectionContext, OnClose: func() { showFormulas.Set(false) }})
 
 	// ── Summary (executive) view ──────────────────────────────────────────────

@@ -56,7 +56,11 @@ func CategoryTrends(txns []domain.Transaction, bounds []time.Time, rates currenc
 				if err != nil {
 					return err
 				}
-				add(line.CategoryID, i, conv.Abs().Amount)
+				amount, err := conv.NegChecked()
+				if err != nil {
+					return err
+				}
+				add(line.CategoryID, i, amount.Amount)
 			}
 			return nil
 		}

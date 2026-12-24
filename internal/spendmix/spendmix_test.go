@@ -147,6 +147,30 @@ func TestMissingExchangeRateIsNamed(t *testing.T) {
 	}
 }
 
+func TestSplitLinesBucketByTheirOwnCategoryAndNetCoupons(t *testing.T) {
+	from, to := month()
+	txns := []domain.Transaction{
+		{
+			CategoryID: "dining", Date: d(2026, time.March, 2), Amount: money.New(-30_000, "USD"),
+			Splits: []domain.CategorySplit{
+				{CategoryID: "dining", Amount: money.New(-22_000, "USD")},
+				{CategoryID: "rent", Amount: money.New(-8_000, "USD")},
+			},
+		},
+		{
+			CategoryID: "dining", Date: d(2026, time.March, 3), Amount: money.New(-10_000, "USD"),
+			Splits: []domain.CategorySplit{
+				{CategoryID: "dining", Amount: money.New(-12_000, "USD")},
+				{CategoryID: "dining", Amount: money.New(2_000, "USD")},
+			},
+		},
+	}
+	m := Summarize(txns, sampleCats(), from, to, rates)
+	if m.FixedMinor != 8_000 || m.FlexMinor != 32_000 || m.TotalMinor != 40_000 {
+		t.Fatalf("got %+v, want fixed=8000 flex=32000 total=40000", m)
+	}
+}
+
 func TestFlexShareRefusesAMonthThatDidNotHappen(t *testing.T) {
 	var m Mix
 	if _, ok := m.FlexSharePct(); ok {

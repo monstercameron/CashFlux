@@ -58,6 +58,26 @@ func DeductibleTotals(
 		if !dateutil.InRange(t.Date, start, end) {
 			continue
 		}
+		if t.HasSplits() {
+			for _, s := range t.Splits {
+				if !deductible[s.CategoryID] {
+					continue
+				}
+				conv, err := rates.Convert(s.Amount, rates.Base)
+				if err != nil {
+					return DeductibleSummary{}, err
+				}
+				amount, err := conv.NegChecked()
+				if err != nil {
+					return DeductibleSummary{}, fmt.Errorf("deductible category %q expense magnitude: %w", s.CategoryID, err)
+				}
+				totals[s.CategoryID], err = money.Add(totals[s.CategoryID], amount.Amount)
+				if err != nil {
+					return DeductibleSummary{}, fmt.Errorf("deductible category %q total: %w", s.CategoryID, err)
+				}
+			}
+			continue
+		}
 		if !deductible[t.CategoryID] {
 			continue
 		}
@@ -78,6 +98,9 @@ func DeductibleTotals(
 	rows := make([]DeductibleRow, 0, len(totals))
 	var grand int64
 	for id, amt := range totals {
+		if amt == 0 {
+			continue
+		}
 		rows = append(rows, DeductibleRow{CategoryID: id, Amount: amt})
 		next, err := money.Add(grand, amt)
 		if err != nil {

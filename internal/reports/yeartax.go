@@ -58,11 +58,25 @@ func YearTax(txns []domain.Transaction, year int, start, end time.Time, rates cu
 		missing[code] = true
 	}
 	for _, t := range txns {
-		if !dateutil.InRange(t.Date, start, end) {
+		if !t.CountsInReports() || !dateutil.InRange(t.Date, start, end) {
 			continue
 		}
 		switch {
 		case t.IsIncome():
+			if t.HasSplits() {
+				for _, s := range t.Splits {
+					conv, err := rates.Convert(s.Amount, rates.Base)
+					if err != nil {
+						if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {
+							noteMissing(s.Amount.Currency)
+							continue
+						}
+						return YearTaxSummary{}, err
+					}
+					income[s.CategoryID] += conv.Amount
+				}
+				continue
+			}
 			conv, err := rates.Convert(t.Amount, rates.Base)
 			if err != nil {
 				if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {
@@ -73,6 +87,24 @@ func YearTax(txns []domain.Transaction, year int, start, end time.Time, rates cu
 			}
 			income[t.CategoryID] += conv.Abs().Amount
 		case t.IsExpense():
+			if t.HasSplits() {
+				for _, s := range t.Splits {
+					conv, err := rates.Convert(s.Amount, rates.Base)
+					if err != nil {
+						if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {
+							noteMissing(s.Amount.Currency)
+							continue
+						}
+						return YearTaxSummary{}, err
+					}
+					neg, err := conv.NegChecked()
+					if err != nil {
+						return YearTaxSummary{}, err
+					}
+					expense[s.CategoryID] += neg.Amount
+				}
+				continue
+			}
 			conv, err := rates.Convert(t.Amount, rates.Base)
 			if err != nil {
 				if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {

@@ -78,30 +78,13 @@ func Summarize(txns []domain.Transaction, cats []domain.Category,
 	}
 	var m Mix
 	var missing map[string]bool
-	for _, t := range txns {
-		if !t.IsExpense() || !t.CountsInReports() || !dateutil.InRange(t.Date, start, end) {
-			continue
-		}
-		amt, err := rates.ToBase(t.Amount)
-		if err != nil {
-			if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {
-				if missing == nil {
-					missing = map[string]bool{}
-				}
-				missing[t.Amount.Currency] = true
-			}
-			continue
-		}
-		v := amt.Amount
-		if v < 0 {
-			v = -v
-		}
+	add := func(catID string, v int64) {
 		m.TotalMinor += v
-		if t.CategoryID == "" {
+		if catID == "" {
 			m.UncategorizedMinor += v
-			continue
+			return
 		}
-		switch classOf[t.CategoryID] {
+		switch classOf[catID] {
 		case domain.ClassFixed:
 			m.FixedMinor += v
 		case domain.ClassNonMonthly:
@@ -109,6 +92,42 @@ func Summarize(txns []domain.Transaction, cats []domain.Category,
 		default:
 			m.FlexMinor += v
 		}
+	}
+	noteMissing := func(code string) {
+		if missing == nil {
+			missing = map[string]bool{}
+		}
+		missing[code] = true
+	}
+	for _, t := range txns {
+		if !t.IsExpense() || !t.CountsInReports() || !dateutil.InRange(t.Date, start, end) {
+			continue
+		}
+		if t.HasSplits() {
+			for _, s := range t.Splits {
+				amt, err := rates.ToBase(s.Amount)
+				if err != nil {
+					if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {
+						noteMissing(s.Amount.Currency)
+					}
+					continue
+				}
+				add(s.CategoryID, -amt.Amount)
+			}
+			continue
+		}
+		amt, err := rates.ToBase(t.Amount)
+		if err != nil {
+			if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {
+				noteMissing(t.Amount.Currency)
+			}
+			continue
+		}
+		v := amt.Amount
+		if v < 0 {
+			v = -v
+		}
+		add(t.CategoryID, v)
 	}
 	if len(missing) > 0 {
 		m.Missing = make([]string, 0, len(missing))

@@ -75,6 +75,24 @@ func TestCategoryTrendsTooFewBounds(t *testing.T) {
 	}
 }
 
+func TestCategoryTrendsSplitCouponNetsToReceiptTotal(t *testing.T) {
+	bounds := []time.Time{dt(2026, time.April, 1), dt(2026, time.May, 1)}
+	split := domain.Transaction{
+		CategoryID: "groceries", Amount: money.New(-10000, "USD"), Date: dt(2026, time.April, 5),
+		Splits: []domain.CategorySplit{
+			{CategoryID: "groceries", Amount: money.New(-12000, "USD")},
+			{CategoryID: "groceries", Amount: money.New(2000, "USD")},
+		},
+	}
+	got, err := CategoryTrends([]domain.Transaction{split}, bounds, usdRates())
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(got) != 1 || got[0].Total != 10000 || !equalI64(got[0].Spend, []int64{10000}) {
+		t.Fatalf("got %+v, want groceries total=10000", got)
+	}
+}
+
 // equalI64 reports whether two int64 slices are element-wise equal.
 func equalI64(a, b []int64) bool {
 	if len(a) != len(b) {

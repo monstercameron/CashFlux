@@ -91,6 +91,25 @@ func TestSpendingByCategorySplits(t *testing.T) {
 	}
 }
 
+func TestSpendingByCategorySplitCouponNetsToReceiptTotal(t *testing.T) {
+	start, end := dt(2026, time.June, 1), dt(2026, time.July, 1)
+	// $100 receipt split into $120 groceries and -$20 coupon (positive line).
+	split := domain.Transaction{
+		CategoryID: "groceries", Amount: money.New(-10000, "USD"), Date: dt(2026, time.June, 5),
+		Splits: []domain.CategorySplit{
+			{CategoryID: "groceries", Amount: money.New(-12000, "USD")},
+			{CategoryID: "groceries", Amount: money.New(2000, "USD")},
+		},
+	}
+	got, err := SpendingByCategory([]domain.Transaction{split}, start, end, false, time.Time{}, time.Time{}, usdRates())
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(got) != 1 || got[0].CategoryID != "groceries" || got[0].Amount != 10000 || Total(got) != 10000 {
+		t.Fatalf("got %+v, want groceries=10000 (coupon must subtract, not add)", got)
+	}
+}
+
 func TestSpendingByCategoryComparison(t *testing.T) {
 	curStart, curEnd := dt(2026, time.June, 1), dt(2026, time.July, 1)
 	priStart, priEnd := dt(2026, time.May, 1), dt(2026, time.June, 1)

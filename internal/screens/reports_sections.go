@@ -767,6 +767,7 @@ type reportAppendixProps struct {
 	Context       reportSectionContext
 	Accounts      []domain.Account
 	Transactions  []domain.Transaction
+	Activity      []domain.Transaction
 	Categories    []domain.Category
 	Definitions   []customfields.Def
 	SelectedCFKey string
@@ -779,10 +780,14 @@ func reportAppendixSection(p reportAppendixProps) ui.Node {
 	onCFKeyChange := OnChange(p.Actions.ChangeCFKey)
 	base, as, ae := p.Context.Base, p.Context.From, p.Context.To
 	scopedAccounts, scopedTxns, cats, cfDefs, rates := p.Accounts, p.Transactions, p.Categories, p.Definitions, p.Rates
+	activityTxns := p.Activity
+	if activityTxns == nil {
+		activityTxns = scopedTxns
+	}
 	fmtMinor := p.Context.formatMinor
 	// ── 09 · Appendix (tax, custom fields, metrics). ──────────────────────────
 	winForExports := period.Window{Res: period.Year, From: as}
-	deductible := deductibleSection(p.Context, scopedTxns, cats, as, ae, rates, base, fmtMinor, winForExports)
+	deductible := deductibleSection(p.Context, activityTxns, cats, as, ae, rates, base, fmtMinor, winForExports)
 	var appendixBits []ui.Node
 	if deductible != nil {
 		appendixBits = append(appendixBits, deductible)
@@ -791,7 +796,7 @@ func reportAppendixSection(p reportAppendixProps) ui.Node {
 		appendixBits = append(appendixBits, invperf)
 	}
 	if len(cfDefs) > 0 {
-		appendixBits = append(appendixBits, customFieldSpendSection(p.Context, scopedTxns, cfDefs, p.SelectedCFKey, onCFKeyChange, as, ae, rates, base, fmtMinor, winForExports))
+		appendixBits = append(appendixBits, customFieldSpendSection(p.Context, activityTxns, cfDefs, p.SelectedCFKey, onCFKeyChange, as, ae, rates, base, fmtMinor, winForExports))
 	}
 	var appendix ui.Node = Fragment()
 	if len(appendixBits) > 0 {
