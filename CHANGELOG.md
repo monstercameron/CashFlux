@@ -6,6 +6,9 @@ and every commit updates this file under `Unreleased`.
 
 ## [Unreleased]
 
+### Security
+- GitHub Actions are pinned to exact commits, server and self-host container images are pinned by digest and tracked by Dependabot, and each job gets only the permissions it needs.
+
 ### Added
 - A goal can have a photo. It is kept together with the goal, in one step.
 - Transactions keeps the receipt of a payment with the household's files.
