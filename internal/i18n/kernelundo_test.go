@@ -9,6 +9,7 @@ import (
 	"go/token"
 	"io/fs"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -97,8 +98,16 @@ var four = auditlog.Entry{Final: "c.final"}`, 0)
 	}
 }
 
-// A command that cannot be undone says why, and what to do instead. The kernel's own reasons have
-// words too.
+// withoutUndo are the only reasons a change to the data may have for not being undoable. Every other command
+// can be taken back. Adding one is a decision about what a person can lose, not a detail of the code.
+var withoutUndo = []string{
+	"accounts.problem.debtFinal", // corrects the sign of a debt; the uncorrected copy is kept on the device
+	"artifacts.final.restore",    // brings back the contents of a file that were missing or damaged
+	"assistant.final.removed",    // deletes a conversation for good, because a person asked for that
+}
+
+// A command that cannot be undone is on the list above and says why, and what to do instead. The kernel's
+// own reasons have words too.
 func TestEveryReasonAgainstAnUndoHasWording(t *testing.T) {
 	keys := []string{"kernel.undo.noValues", "kernel.undo.tooOld", "kernel.undo.inUse", "kernel.undo.changedSince", "kernel.undo.onlyNow"}
 	packages := make(map[string][]*ast.File)
@@ -117,6 +126,11 @@ func TestEveryReasonAgainstAnUndoHasWording(t *testing.T) {
 		found, errs := finals(files)
 		for _, err := range errs {
 			t.Errorf("%s: %v", dir, err)
+		}
+		for _, key := range found {
+			if !slices.Contains(withoutUndo, key) {
+				t.Errorf("%s: a command has no undo because of %s, which is not on the list", dir, key)
+			}
 		}
 		keys = append(keys, found...)
 	}
