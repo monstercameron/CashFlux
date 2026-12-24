@@ -40,6 +40,10 @@ func (u unsure) Tile(ctx context.Context, id string, view studio.View) (studio.S
 	return out, err
 }
 
+func (u unsure) ShowTiles(ctx context.Context, ids []string, view studio.View) (map[string]studio.Shown, error) {
+	return showTilesVia(ctx, u, ids, view)
+}
+
 func mark(tiles []studio.TileRow) {
 	for i := range tiles {
 		if tiles[i].ID == "large" {

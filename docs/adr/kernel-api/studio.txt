@@ -147,6 +147,8 @@ Ready(ctx context.Context) ([]Ready, error)
 Form(ctx context.Context, seed Seed) (Form, error)
 // Tile returns what a saved tile shows.
 Tile(ctx context.Context, tileID string, view View) (Shown, error)
+// ShowTiles returns what the named saved and unread tiles show from one query moment.
+ShowTiles(ctx context.Context, ids []string, view View) (map[string]Shown, error)
 // Preview returns what a tile would show if it were saved as it is in the draft, by the same
 // calculation as Tile. A draft in which something still has to be chosen is Shown.Waiting and
 // no error.
