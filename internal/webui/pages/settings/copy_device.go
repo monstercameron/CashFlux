@@ -86,6 +86,7 @@ var fileCopy = i18n.Catalog{
 		},
 		"web.settings.copy.joined": {One: "The sample household, before the one from the server took its place", Other: "The sample household, before the one from the server took its place"},
 		"web.settings.copy.server": {One: "The server, before a sync conflict was settled", Other: "The server, before a sync conflict was settled"},
+		"web.settings.copy.sync":   {One: "Before combining changes from another device", Other: "Before combining changes from another device"},
 
 		"web.settings.check.count":       {One: "{count} thing to look at", Other: "{count} things to look at"},
 		"web.settings.check.noAccount":   {One: "{count} transaction of an account that is gone", Other: "{count} transactions of an account that is gone"},

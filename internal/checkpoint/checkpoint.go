@@ -114,3 +114,13 @@ func DecodeIndex(raw string) []Checkpoint {
 	}
 	return out
 }
+
+// SameDay reports whether a and b fall on the same calendar day in b's time zone.
+func SameDay(a, b time.Time) bool {
+	if a.IsZero() || b.IsZero() {
+		return false
+	}
+	ay, am, ad := a.In(b.Location()).Date()
+	by, bm, bd := b.Date()
+	return ay == by && am == bm && ad == bd
+}

@@ -10088,6 +10088,10 @@
 			"one": "El servidor, antes de resolver un conflicto de sincronización",
 			"other": "El servidor, antes de resolver un conflicto de sincronización"
 		},
+		"web.settings.copy.sync": {
+			"one": "Antes de combinar cambios de otro dispositivo",
+			"other": "Antes de combinar cambios de otro dispositivo"
+		},
 		"web.settings.count.accounts": {
 			"one": "{count} cuenta",
 			"other": "{count} cuentas"
@@ -10143,6 +10147,10 @@
 		"web.settings.summary.workspaces": {
 			"one": "{count} espacio",
 			"other": "{count} espacios"
+		},
+		"web.settings.sync.arrived": {
+			"one": "Se añadió {count} cambio de otro dispositivo.",
+			"other": "Se añadieron {count} cambios de otro dispositivo."
 		},
 		"web.settings.sync.differs.more": {
 			"one": "Y {count} más",

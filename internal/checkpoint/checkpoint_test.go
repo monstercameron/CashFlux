@@ -124,3 +124,25 @@ func TestTheOriginalFromBeforeARepairStays(t *testing.T) {
 		t.Error("forgot what the original is for")
 	}
 }
+
+func TestSameDay(t *testing.T) {
+	ny := time.FixedZone("EST", -5*3600)
+	utc := time.UTC
+	cases := []struct {
+		name string
+		a, b time.Time
+		want bool
+	}{
+		{"same utc day", time.Date(2026, 12, 24, 1, 0, 0, 0, utc), time.Date(2026, 12, 24, 23, 59, 0, 0, utc), true},
+		{"different utc day", time.Date(2026, 12, 23, 23, 59, 0, 0, utc), time.Date(2026, 12, 24, 0, 1, 0, 0, utc), false},
+		{"same local day across utc midnight", time.Date(2026, 12, 24, 2, 0, 0, 0, utc), time.Date(2026, 12, 23, 22, 0, 0, 0, ny), true},
+		{"zero time is never same day", time.Time{}, time.Date(2026, 12, 24, 12, 0, 0, 0, utc), false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := SameDay(tc.a, tc.b); got != tc.want {
+				t.Errorf("SameDay(%v, %v) = %v, want %v", tc.a, tc.b, got, tc.want)
+			}
+		})
+	}
+}

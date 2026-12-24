@@ -153,6 +153,44 @@ func (d *Device) KeepSyncCopies(ctx context.Context, localJSON, serverJSON []byt
 	})
 }
 
+// KeepDailySyncCopy saves one safety copy per workspace per calendar day before the first
+// combination of changes from another device. Empty households and repeated calls on the same
+// day are no-ops.
+func (d *Device) KeepDailySyncCopy(ctx context.Context, localJSON []byte) error {
+	ds, err := store.Import(localJSON)
+	if err != nil {
+		return fmt.Errorf("read local household for daily sync copy: %w", err)
+	}
+	if contentsOf(ds).bare {
+		return nil
+	}
+	return d.do(ctx, "keepDailySyncCopy", func() error {
+		books, err := d.books()
+		if err != nil {
+			return err
+		}
+		open, _ := books.Active()
+		all, err := d.copies()
+		if err != nil {
+			return err
+		}
+		now := d.app.ClockNow()
+		for _, old := range all {
+			if cmp.Or(old.BookID, books.ActiveID) == open.ID && old.Why == settings.CopySync && checkpoint.SameDay(old.At, now) {
+				return nil
+			}
+		}
+		values, keep := make(map[string]string), keeping{d: d, why: settings.CopySync}
+		if err := keep.addSide(open, ds, settings.CopySync, true); err != nil {
+			return err
+		}
+		if err := keep.into(values); err != nil {
+			return err
+		}
+		return d.save(values)
+	})
+}
+
 // into adds the copies to what a command saves. The oldest make room, but none of this command.
 func (k *keeping) into(values map[string]string) error {
 	if len(k.all) == 0 {

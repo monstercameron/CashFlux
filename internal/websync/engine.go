@@ -440,7 +440,26 @@ func (l localAdapter) apply(fnAt func(base uint64) (uint64, error)) error {
 	return nil
 }
 
+// DailySyncCopies keeps one safety copy per calendar day before the first combination of changes
+// from another device (*device.Device). It is optional so existing Copies implementations stay valid.
+type DailySyncCopies interface {
+	KeepDailySyncCopy(ctx context.Context, localJSON []byte) error
+}
+
 func (l localAdapter) ApplyRemoteChanges(changes []store.RecordChange, units currency.Units) error {
+	if len(changes) > 0 {
+		if daily, ok := l.s.o.Copies.(DailySyncCopies); ok && !l.s.unsent.Waits(l.scope) {
+			localJSON, err := l.ExportRedactedJSON()
+			if err != nil {
+				return err
+			}
+			if len(localJSON) > 0 {
+				if err := daily.KeepDailySyncCopy(context.Background(), localJSON); err != nil {
+					return fmt.Errorf("keep daily sync copy: %w", err)
+				}
+			}
+		}
+	}
 	return l.apply(func(base uint64) (uint64, error) {
 		return l.s.o.App.SaveChangesOfOthersAt(changes, units, base)
 	})
