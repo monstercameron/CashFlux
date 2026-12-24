@@ -64,7 +64,7 @@ func TestAIWireAuthAndEntitlementGuards(t *testing.T) {
 		_, _ = w.Write([]byte(`{"data":[{"id":"gpt-5.4-mini"}]}`))
 	})
 	now := time.Now().UTC()
-	if err := st.UpsertUser(User{ID: "ai-unpaid", Provider: "test", Subject: "unpaid", CreatedAt: now}); err != nil {
+	if err := st.UpsertUser(User{ID: "ai-unpaid", Provider: "local", Subject: "unpaid", CreatedAt: now}); err != nil {
 		t.Fatal(err)
 	}
 	unpaidTok := mintTestSession(t, Config{SessionKey: "0123456789abcdef0123456789abcdef"}, "ai-unpaid", 5*time.Minute)
@@ -91,11 +91,20 @@ func TestAIWireAuthAndEntitlementGuards(t *testing.T) {
 	if err := anon.VisionStream(ctx, backendrpc.VisionRequest{}, nil); !errors.Is(err, accountrpc.ErrUnauthenticated) {
 		t.Fatalf("anon VisionStream = %v", err)
 	}
-	if _, err := unpaid.SetKey(ctx, backendrpc.SetKeyRequest{Provider: "openai", Key: "sk-abc"}); !errors.Is(err, accountrpc.ErrForbidden) {
-		t.Fatalf("unpaid SetKey = %v, want ErrForbidden", err)
-	}
-	if err := unpaid.ChatStream(ctx, backendrpc.ChatRequest{}, nil); !errors.Is(err, accountrpc.ErrForbidden) {
-		t.Fatalf("unpaid ChatStream = %v, want ErrForbidden", err)
+	for name, call := range map[string]func() error{
+		"SetKey": func() error {
+			_, err := unpaid.SetKey(ctx, backendrpc.SetKeyRequest{Provider: "openai", Key: "sk-abc"})
+			return err
+		},
+		"ListModels":   func() error { _, err := unpaid.ListModels(ctx, backendrpc.ListModelsRequest{}); return err },
+		"Chat":         func() error { _, err := unpaid.Chat(ctx, backendrpc.ChatRequest{}); return err },
+		"Vision":       func() error { _, err := unpaid.Vision(ctx, backendrpc.VisionRequest{}); return err },
+		"ChatStream":   func() error { return unpaid.ChatStream(ctx, backendrpc.ChatRequest{}, nil) },
+		"VisionStream": func() error { return unpaid.VisionStream(ctx, backendrpc.VisionRequest{}, nil) },
+	} {
+		if err := call(); !errors.Is(err, accountrpc.ErrForbidden) {
+			t.Errorf("unpaid %s = %v, want ErrForbidden", name, err)
+		}
 	}
 	if _, err := paid.SetKey(ctx, backendrpc.SetKeyRequest{Provider: "openai", Key: "sk-paid-ok"}); err != nil {
 		t.Fatalf("paid SetKey = %v", err)
@@ -275,7 +284,8 @@ func TestAIWireSharedLimitsStreamStopExpiryAndCORS(t *testing.T) {
 		}
 	}
 	client := accountrpc.NewClient(srv.URL, func() string { return tok })
-	ctx := context.Background()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel() // a stream that does not end must not hold up the server of the test
 	if _, err := client.SetKey(ctx, backendrpc.SetKeyRequest{Provider: "openai", Key: "sk-shared-limit"}); err != nil {
 		t.Fatal(err)
 	}
@@ -329,11 +339,12 @@ func TestAIWireStreamStopsOnStopSignalAndExpiry(t *testing.T) {
 		_, _ = w.Write([]byte(`{"data":[{"id":"gpt-5.4-mini"}]}`))
 	})
 	client := accountrpc.NewClient(srv.URL, func() string { return tok })
-	ctx := context.Background()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel() // a stream that does not end must not hold up the server of the test
 	if _, err := client.SetKey(ctx, backendrpc.SetKeyRequest{Provider: "openai", Key: "sk-stop-test"}); err != nil {
 		t.Fatal(err)
 	}
-	// 1. Session expiry terminates an active stream with ErrUnauthenticated.
+	// 1. Wire ends an active stream when the session of the caller is over.
 	// Use >1s TTL because JWT exp is whole epoch seconds.
 	shortTok := mintTestSession(t, Config{SessionKey: "0123456789abcdef0123456789abcdef"}, "ai-paid", 2*time.Second)
 	expClient := accountrpc.NewClient(srv.URL, func() string { return shortTok })

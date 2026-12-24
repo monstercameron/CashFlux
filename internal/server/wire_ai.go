@@ -7,12 +7,10 @@ package server
 import (
 	"context"
 	"net/http"
-	"time"
 
 	"github.com/monstercameron/CashFlux/internal/accountrpc"
 	"github.com/monstercameron/CashFlux/internal/backendrpc"
 	"github.com/monstercameron/GoWebFrameWerks/rpc"
-	"github.com/monstercameron/GoWebFrameWire/identity"
 	"github.com/monstercameron/GoWebFrameWire/wire"
 )
 
@@ -103,10 +101,10 @@ func wireAIChatStreamHandler(svc *AIService, stop *stopSignal) func(context.Cont
 		defer release()
 
 		if isStopped(stop) {
-			return rpc.Error(http.StatusServiceUnavailable, "unavailable", "server is draining")
+			return errStopping()
 		}
-		streamCtx, cleanup, expired := aiStreamContext(ctx, stop)
-		defer cleanup()
+		streamCtx, end := untilStopped(ctx, stop)
+		defer end()
 
 		var (
 			sendErr      error
@@ -124,11 +122,11 @@ func wireAIChatStreamHandler(svc *AIService, stop *stopSignal) func(context.Cont
 			}
 			emittedDelta = true
 			if sendErr = w.Send(backendrpc.CompletionChunk{Content: delta}); sendErr != nil {
-				cleanup()
+				end()
 			}
 		})
-		if interrupted := aiStreamInterruptError(stop, expired, streamCtx); interrupted != nil {
-			return interrupted
+		if isStopped(stop) {
+			return errStopping()
 		}
 		if sendErr != nil {
 			return sendErr
@@ -164,14 +162,14 @@ func wireAIVisionStreamHandler(svc *AIService, stop *stopSignal) func(context.Co
 		defer release()
 
 		if isStopped(stop) {
-			return rpc.Error(http.StatusServiceUnavailable, "unavailable", "server is draining")
+			return errStopping()
 		}
-		streamCtx, cleanup, expired := aiStreamContext(ctx, stop)
-		defer cleanup()
+		streamCtx, end := untilStopped(ctx, stop)
+		defer end()
 
 		out, err := svc.Vision(streamCtx, visionReqFromRPC(req))
-		if interrupted := aiStreamInterruptError(stop, expired, streamCtx); interrupted != nil {
-			return interrupted
+		if isStopped(stop) {
+			return errStopping()
 		}
 		if err != nil {
 			return mapGRPCError(ctx, err)
@@ -197,47 +195,23 @@ func isStopped(stop *stopSignal) bool {
 	}
 }
 
-// aiStreamContext ties an AI stream to both server shutdown (stop) and the
-// caller's session expiry (Principal.ExpiresAt).
-func aiStreamContext(ctx context.Context, stop *stopSignal) (context.Context, func(), time.Time) {
-	var expiresAt time.Time
-	base := ctx
-	var deadlineCancel context.CancelFunc
-	if p, ok := identity.From(ctx); ok && !p.ExpiresAt.IsZero() {
-		expiresAt = p.ExpiresAt
-		base, deadlineCancel = context.WithDeadline(ctx, expiresAt)
-	}
-	streamCtx, cancel := context.WithCancel(base)
-	done := make(chan struct{})
+// untilStopped is ctx until the server is about to stop. Wire ends it when the
+// session of the caller does. The caller has to call the function it returns.
+func untilStopped(ctx context.Context, stop *stopSignal) (context.Context, func()) {
+	streamCtx, cancel := context.WithCancel(ctx)
 	if stop != nil {
 		go func() {
 			select {
 			case <-stop.sent:
 				cancel()
-			case <-done:
+			case <-streamCtx.Done():
 			}
 		}()
 	}
-	cleanup := func() {
-		cancel()
-		if deadlineCancel != nil {
-			deadlineCancel()
-		}
-		select {
-		case <-done:
-		default:
-			close(done)
-		}
-	}
-	return streamCtx, cleanup, expiresAt
+	return streamCtx, cancel
 }
 
-func aiStreamInterruptError(stop *stopSignal, expiresAt time.Time, streamCtx context.Context) error {
-	if isStopped(stop) {
-		return rpc.Error(http.StatusServiceUnavailable, "unavailable", "server is draining")
-	}
-	if !expiresAt.IsZero() && streamCtx.Err() != nil && !time.Now().UTC().Before(expiresAt) {
-		return rpc.Error(http.StatusUnauthorized, "unauthenticated", "session expired")
-	}
-	return nil
+// errStopping is what a stream says that ends because the server does.
+func errStopping() error {
+	return rpc.Error(http.StatusServiceUnavailable, "unavailable", "server is draining")
 }
