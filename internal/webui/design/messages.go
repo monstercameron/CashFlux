@@ -29,6 +29,9 @@ type Toaster struct {
 	region *h.ElRef
 	// height is how high the messages are, in pixels.
 	height *rx.Signal[float64]
+	// flow puts the messages below the page when they would cover more than half the room between the
+	// header and the bottom edge of the window.
+	flow *rx.Signal[bool]
 
 	mu     sync.Mutex
 	clocks map[string]*messageClock
@@ -37,6 +40,13 @@ type Toaster struct {
 	shown int
 	// focused and pointed say why the time stands still.
 	focused, pointed bool
+	// pointerKnown, pointerX and pointerY track the last non-touch pointer position. waitingMove stays
+	// true after Show until the pointer moves to a new place, so a message appearing under a resting
+	// pointer does not pause until the pointer moves away.
+	pointerKnown bool
+	pointerX     float64
+	pointerY     float64
+	waitingMove  bool
 	// left is where the focus was before it went to a message.
 	left *h.ElRef
 }
@@ -48,12 +58,17 @@ type messageClock struct {
 }
 
 func newToaster(ctx context.Context) *Toaster {
-	m := &Toaster{app: ctx, region: &h.ElRef{}, height: rx.New(0.0), clocks: map[string]*messageClock{}, up: map[string]string{}}
+	m := &Toaster{
+		app: ctx, region: &h.ElRef{}, height: rx.New(0.0), flow: rx.New(false),
+		clocks: map[string]*messageClock{}, up: map[string]string{},
+	}
 	m.Toaster = widgets.NewToaster(ctx, widgets.ToasterOpts{OnDismiss: m.gone, Common: kit.Common{Attrs: []h.Item{
 		h.OnMount(m.measure), h.Ref(m.region),
+		h.BindAttr("data-flow", said(m.flow.Get)),
 		h.OnDocument("keydown", m.tab, h.Capture()),
+		h.OnDocument("pointermove", m.notePointer, h.Capture()),
 		h.OnFocusIn(func(h.Event) { m.hold(&m.focused, true) }), h.OnFocusOut(func(h.Event) { m.hold(&m.focused, false) }),
-		h.OnPointerEnter(func(h.Event) { m.hold(&m.pointed, true) }), h.OnPointerLeave(func(h.Event) { m.hold(&m.pointed, false) }),
+		h.OnPointerEnter(m.pointerOver), h.OnPointerMove(m.pointerOver), h.OnPointerLeave(func(h.Event) { m.hold(&m.pointed, false) }),
 	}}})
 	return m
 }
@@ -88,6 +103,14 @@ func (m *Toaster) Show(toast widgets.Toast) string {
 		old.halt()
 	}
 	delete(m.clocks, id)
+	// A pointer already resting where the message appears did not move to it.
+	m.waitingMove = true
+	if m.pointed {
+		m.pointed = false
+		for other := range m.clocks {
+			m.start(other)
+		}
+	}
 	if stays > 0 {
 		m.clocks[id] = &messageClock{stays: stays}
 		m.start(id)
@@ -169,12 +192,54 @@ func (m *Toaster) hold(why *bool, on bool) {
 	}
 }
 
+// notePointer tracks non-touch pointer movement so that only a move to a new position holds a message.
+func (m *Toaster) notePointer(e h.Event) { m.notePoint(e.PointerType(), e.ClientX(), e.ClientY()) }
+
+func (m *Toaster) notePoint(pointerType string, x, y float64) {
+	if pointerType == "touch" {
+		return
+	}
+	m.mu.Lock()
+	moved := m.pointerKnown && (x != m.pointerX || y != m.pointerY)
+	m.pointerX, m.pointerY, m.pointerKnown = x, y, true
+	if moved {
+		m.waitingMove = false
+	}
+	m.mu.Unlock()
+}
+
+// pointerOver pauses the messages only after the pointer has moved since the last message appeared.
+func (m *Toaster) pointerOver(e h.Event) { m.pointerHold(e.PointerType()) }
+
+func (m *Toaster) pointerHold(pointerType string) {
+	if pointerType == "touch" {
+		return
+	}
+	m.mu.Lock()
+	waiting := m.waitingMove
+	m.mu.Unlock()
+	if waiting {
+		return
+	}
+	m.hold(&m.pointed, true)
+}
+
 // measure keeps the height of the messages. The region is empty, and so 0 high, while there are none.
 // When the one with the focus goes, the focus goes back to where it came from.
 func (m *Toaster) measure(ctx context.Context, el *h.ElRef) {
-	size := observers.ElementSize(ctx, el)
+	size, view := observers.ElementSize(ctx, el), observers.ViewportSize(ctx)
+	bar := Use(ctx).bar
 	rx.WatchSync(ctx, func(t *rx.Track) {
-		m.height.Set(size(t).Height)
+		height := size(t).Height
+		m.height.Set(height)
+		bottom := 0.0
+		if b := el.Closest("body").Find("[data-bottom-bar]"); b.IsConnected() {
+			bottom = b.BoundingRect().Height
+		}
+		m.flow.Set(flowsBelow(m.flow.Peek(), height, view(t).Height, bar.Get(t), bottom))
+		if height == 0 {
+			m.hold(&m.pointed, false)
+		}
 		if !holdsFocus(el) {
 			m.hold(&m.focused, false)
 		}
@@ -183,6 +248,23 @@ func (m *Toaster) measure(ctx context.Context, el *h.ElRef) {
 			m.left = nil
 		}
 	})
+}
+
+// flowsBelow reports whether floating messages would cover more than half the room between the header
+// and the bottom edge of the window. Once placed below the page, they stay there until they close or
+// comfortably fit again, so that a wider line cannot flicker back and forth.
+func flowsBelow(was bool, message, window, bar, bottom float64) bool {
+	if message <= 0 || window <= 0 {
+		return false
+	}
+	usable := window - bar - bottom
+	if usable <= 0 {
+		return true
+	}
+	if was {
+		return message*3 >= usable
+	}
+	return message*2 > usable
 }
 
 // openSurface is a drawer, a question, the picture viewer or a command list that is open.
@@ -277,13 +359,18 @@ func messageRoom(message, dock, bar float64) string {
 }
 
 // messageRules make the room. An open drawer or question covers the bottom bar and the dock, so the
-// messages go down to the edge of the window then.
+// messages go down to the edge of the window then. When messages would cover more than half the room
+// between the header and the bottom edge of a page without a dock or dialog, they sit below the page.
 func messageRules() []css.GlobalRule {
 	const (
 		drawer = openSurface + `[data-width][data-side]:not([data-side="top"])`
 		viewer = openSurface + `:has(> [data-arrows])`
 		middle = `[data-top]:has(> ` + openSurface + `)`
-		open   = `:root:has(` + drawer + `, [data-top] > ` + openSurface + `, ` + openSurface + ` > [data-arrows]) [data-toast-width]`
+		pinned = `[data-dock][data-pinned="true"]`
+		modal  = drawer + `, [data-top] > ` + openSurface + `, ` + openSurface + ` > [data-arrows]`
+		open   = `:root:has(` + modal + `) [data-toast-width]`
+		flow   = `[data-toast-width][data-flow="true"]`
+		page   = `:root:not(:has(` + modal + `, ` + flow + `)) [data-page]:not(:has(` + pinned + `))`
 		moving = "(prefers-reduced-motion: no-preference)"
 		how    = " var(--fw-duration-moderate) var(--fw-ease-out)"
 	)
@@ -294,9 +381,19 @@ func messageRules() []css.GlobalRule {
 		css.Global(css.LayerWhen, drawer, room("var(--fw-pad-inset-lg)")),
 		css.Global(css.LayerWhen, viewer, room("max(var(--fw-space-sm), env(safe-area-inset-bottom))")),
 		css.Global(css.LayerWhen, middle, room("var(--fw-space-md)")),
-		css.GlobalMedia(css.LayerWhen, moving, ":is("+drawer+", "+viewer+", "+middle+")", css.Decls("transition: padding-block-end"+how)),
+		css.Global(css.LayerWhen, page, room("var(--fw-space-lg)")),
+		// With a pinned dock the message sits above it, so the room belongs before the dock rather than after it.
+		css.Global(css.LayerWhen, pinned, css.Decls("margin-block-start: var(--message-room, 0px)")),
+		// Keep what takes the focus or is scrolled into view clear of a message.
+		css.Global(css.LayerWhen, ":is("+drawer+", "+viewer+", "+middle+")", css.Decls("scroll-padding-bottom: var(--message-room, 0px)")),
+		css.Global(css.LayerWhen, `:root:not(:has(`+pinned+`, `+flow+`))`, css.Decls("scroll-padding-bottom: calc(var(--w-bottom-bar-space, 0rem) + max(var(--fw-space-sm), var(--message-room, 0px)))")),
+		css.Global(css.LayerWhen, `[data-page]:has(`+pinned+`) :is(a, button, input, select, textarea, summary, [tabindex]):not([data-dock] *)`, css.Decls("scroll-margin-bottom: calc(var(--dock, 0px) + 3 * var(--fw-space-sm) + var(--fw-space-xs) + var(--message-room, 0px))")),
+		css.Global(css.LayerWhen, `:root [data-page] > `+pinned+` :is(a, button)`, css.Decls("scroll-margin-bottom: 0")),
+		css.Global(css.LayerWhen, `:root:not(:has(`+modal+`, `+pinned+`)) `+flow, css.Decls("position: relative; inset: auto; width: auto; max-width: none; margin-block-start: calc(-1 * var(--w-bottom-bar-space, 0rem)); padding-inline: var(--fw-space-md); padding-block-end: calc(var(--w-bottom-bar-space, 0rem) + var(--fw-space-md)); box-sizing: border-box")),
+		css.GlobalMedia(css.LayerWhen, moving, ":is("+drawer+", "+viewer+", "+middle+", "+page+")", css.Decls("transition: padding-block-end"+how)),
+		css.GlobalMedia(css.LayerWhen, moving, pinned, css.Decls("transition: margin-block-start"+how)),
 		css.Global(css.LayerWhen, open, css.Decls("--fw-inset-toast: 0rem; --w-bottom-bar-space: 0rem")),
-		css.GlobalMedia(css.LayerWhen, moving, "[data-toast-width]", css.Decls("transition: bottom"+how)),
+		css.GlobalMedia(css.LayerWhen, moving, `[data-toast-width]:not([data-flow="true"])`, css.Decls("transition: bottom"+how)),
 		// On a phone several messages would leave no room for the question itself. The older ones come back
 		// when it is answered, and Activity has the Undo of all of them.
 		css.GlobalMedia(css.LayerWhen, ds.BelowMD, open+" > :not(:last-child)", css.Decls("display: none")),
