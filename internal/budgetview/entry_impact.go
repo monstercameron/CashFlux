@@ -16,17 +16,18 @@ import (
 // EntryBudgetImpactInput supplies the inputs for previewing how an in-progress
 // expense affects its matching category budget (#152, #153, #154).
 type EntryBudgetImpactInput struct {
-	Budgets     []domain.Budget
-	Categories  []domain.Category
-	Recurring   []domain.Recurring
-	Ledger      budgeting.NettedLedger
-	Rates       currency.Rates
-	Base        string
-	WeekStart   time.Weekday
-	CategoryID  string
-	EntryAmount money.Money
-	EntryDate   time.Time
-	Now         time.Time
+	Budgets         []domain.Budget
+	Categories      []domain.Category
+	Recurring       []domain.Recurring
+	Ledger          budgeting.NettedLedger
+	Rates           currency.Rates
+	Base            string
+	WeekStart       time.Weekday
+	HouseholdMethod budgeting.Methodology
+	CategoryID      string
+	EntryAmount     money.Money
+	EntryDate       time.Time
+	Now             time.Time
 }
 
 // EntryBudgetImpact is the deterministic budget-impact preview for Add Expense.
@@ -80,12 +81,13 @@ func PreviewEntryBudgetImpact(in EntryBudgetImpactInput) EntryBudgetImpact {
 			evalNow = now
 		}
 		view := budgeting.EvaluateViewBudget(b, budgeting.ViewInput{
-			Ledger:     &in.Ledger,
-			Categories: in.Categories,
-			Recurring:  in.Recurring,
-			Rates:      in.Rates,
-			Base:       base,
-			Period:     budgeting.ResolveViewPeriod(bs, be, evalNow, in.WeekStart, time.Time{}),
+			Ledger:          &in.Ledger,
+			Categories:      in.Categories,
+			Recurring:       in.Recurring,
+			Rates:           in.Rates,
+			Base:            base,
+			HouseholdMethod: in.HouseholdMethod,
+			Period:          budgeting.ResolveViewPeriod(bs, be, evalNow, in.WeekStart, time.Time{}),
 		})
 		if view.Error != nil {
 			continue

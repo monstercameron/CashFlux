@@ -58,7 +58,7 @@ func (f *facts) budgetStatuses(start, end time.Time) (statuses []budgeting.Statu
 		Ledger:       &f.everything,
 		Period:       budgeting.ResolveViewPeriod(start, end, f.now, f.prefs.WeekStartWeekday(), f.prefs.PayAnchor()),
 		Transactions: f.everything, Categories: f.categories, Recurring: f.recurring,
-		Rates: f.rates, Base: f.rates.Base, PoolRollover: f.prefs.BudgetRolloverLeftover,
+		Rates: f.rates, Base: f.rates.Base, PoolRollover: f.prefs.BudgetRolloverLeftover, HouseholdMethod: f.method,
 	}
 	for _, budget := range f.budgets {
 		own, begun := input, false

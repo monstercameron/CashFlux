@@ -98,3 +98,32 @@ func TestPreviewEntryBudgetImpact152_153_154(t *testing.T) {
 		t.Fatalf("#154 backdated preview = %+v, want Over=true LeaveMinor=-43171 PeriodLabel='June 2026'", got154)
 	}
 }
+
+// Regression test for #910: in an Envelope household, Quick Add's budget-impact
+// preview must carry what stayed in the envelope even when Budget.Rollover is false.
+func TestPreviewEntryBudgetImpactCarriesEnvelope(t *testing.T) {
+	now := time.Date(2026, 7, 10, 12, 0, 0, 0, time.UTC)
+	b := domain.Budget{
+		ID: "b-food", Name: "Food", CategoryID: "food", Period: domain.PeriodMonthly,
+		Limit: money.New(10000, "USD"), Rollover: false,
+		RolloverStart: time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC),
+	}
+	txns := []domain.Transaction{
+		{ID: "t-jun", Date: time.Date(2026, 6, 5, 0, 0, 0, 0, time.UTC), CategoryID: "food", Amount: money.New(-4000, "USD")},
+	}
+	got := PreviewEntryBudgetImpact(EntryBudgetImpactInput{
+		Budgets:         []domain.Budget{b},
+		Categories:      []domain.Category{{ID: "food", Name: "Food"}},
+		Ledger:          budgeting.NewNettedLedger(txns),
+		Rates:           currency.Rates{Base: "USD"},
+		Base:            "USD",
+		HouseholdMethod: budgeting.MethodEnvelope,
+		CategoryID:      "food",
+		EntryAmount:     money.New(1000, "USD"),
+		EntryDate:       now,
+		Now:             now,
+	})
+	if !got.Found || got.Over || got.LeaveMinor != 15000 {
+		t.Fatalf("envelope preview = %+v, want Found=true Over=false LeaveMinor=15000 (6000 left + 10000 - 1000)", got)
+	}
+}

@@ -65,17 +65,18 @@ func QuickAddBudgetImpactWithContext(app *appstate.App, categoryID string, amoun
 	weekStart := uistate.LoadPrefs().WeekStartWeekday()
 
 	impact := budgetview.PreviewEntryBudgetImpact(budgetview.EntryBudgetImpactInput{
-		Budgets:     app.Budgets(),
-		Categories:  app.Categories(),
-		Recurring:   app.Recurring(),
-		Ledger:      budgetLedgerForApp(app),
-		Rates:       rates,
-		Base:        base,
-		WeekStart:   weekStart,
-		CategoryID:  categoryID,
-		EntryAmount: money.New(amountMinor, entryCur),
-		EntryDate:   entryDate,
-		Now:         now,
+		Budgets:         app.Budgets(),
+		Categories:      app.Categories(),
+		Recurring:       app.Recurring(),
+		Ledger:          budgetLedgerForApp(app),
+		Rates:           rates,
+		Base:            base,
+		WeekStart:       weekStart,
+		HouseholdMethod: app.Settings().BudgetMethod(),
+		CategoryID:      categoryID,
+		EntryAmount:     money.New(amountMinor, entryCur),
+		EntryDate:       entryDate,
+		Now:             now,
 	})
 
 	// Safe-to-spend from the live engine surface (major-unit float → minor units),

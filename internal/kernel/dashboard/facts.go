@@ -31,10 +31,11 @@ type facts struct {
 	// limited is true when not every account of the household is in view.
 	limited bool
 
-	now   time.Time
-	today time.Time
-	rates currency.Rates
-	prefs prefs.Prefs
+	now    time.Time
+	today  time.Time
+	rates  currency.Rates
+	method budgeting.Methodology
+	prefs  prefs.Prefs
 	// windows say after how many days a balance needs confirming.
 	windows freshness.Windows
 
@@ -107,7 +108,7 @@ func readScope(r kernel.Reader, now, today time.Time, view scope.ReportScope, st
 	if f.prefs, err = kernelread.Preferences(r); err != nil {
 		return nil, err
 	}
-	f.rates, f.windows = kernelread.Rates(settings), kernelread.FreshnessWindows(settings)
+	f.rates, f.method, f.windows = kernelread.Rates(settings), settings.BudgetMethod(), kernelread.FreshnessWindows(settings)
 	if err := f.records(); err != nil {
 		return nil, err
 	}
