@@ -72,7 +72,7 @@ const wide = (page) => page.evaluate(() => {
 });
 
 await step("a finger chooses payments", phone, "/events", async (page) => {
-  await tap(page, page.getByRole("button", { name: /payments on its days: choose/ }).first());
+  await tap(page, page.getByRole("button", { name: /^Choose payments$/ }).first());
   await opened(page);
   const before = await cost(page);
   const box = await unticked(page);
@@ -84,7 +84,7 @@ await step("a finger chooses payments", phone, "/events", async (page) => {
   await tap(page, drawer(page).getByRole("button", { name: /^Save with/ }));
   await drawer(page).waitFor({ state: "detached", timeout: 10000 });
   await page.waitForTimeout(700);
-  if (await page.getByRole("button", { name: /payments on its days: choose/ }).count()) return "the question is still asked after an answer";
+  if (await page.getByRole("button", { name: /^Choose payments$/ }).count()) return "the question is still asked after an answer";
   if (!(await page.getByRole("button", { name: "Undo" }).count())) return "there is no way to take it back";
 });
 
@@ -106,7 +106,7 @@ await step("fingers find the ticks", phone, nursery, async (page) => {
 });
 
 await step("the keys choose payments", desk, "/events", async (page) => {
-  const ask = page.getByRole("button", { name: /payments on its days: choose/ }).first();
+  const ask = page.getByRole("button", { name: /^Choose payments$/ }).first();
   await ask.focus();
   await page.keyboard.press("Enter");
   await opened(page);
@@ -122,7 +122,7 @@ await step("the keys choose payments", desk, "/events", async (page) => {
   await page.waitForTimeout(700);
   if (await drawer(page).count()) return "Escape does not close it";
   const back = await page.evaluate(() => document.activeElement?.textContent?.trim());
-  if (!/choose$/.test(back ?? "")) return `afterwards the focus is at "${back}"`;
+  if (back !== "Choose payments") return `afterwards the focus is at "${back}"`;
 });
 
 const line = (page) => page.getByRole("slider").first();
@@ -177,7 +177,7 @@ await step("nothing moves for who asked for that", { ...desk, reducedMotion: "re
     };
     watch();
   });
-  await page.getByRole("button", { name: /payments on its days: choose/ }).first().click();
+  await page.getByRole("button", { name: /^Choose payments$/ }).first().click();
   await opened(page);
   await (await unticked(page)).click();
   await page.waitForTimeout(600);

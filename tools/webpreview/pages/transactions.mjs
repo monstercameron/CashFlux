@@ -131,6 +131,10 @@ const cut = (page) => page.evaluate(() => {
   const root = document.querySelector("[role=dialog]") ?? document.body;
   if (root !== document.body && root.scrollWidth > root.clientWidth + 1) wrong.push(`the drawer is ${root.scrollWidth - root.clientWidth} pixels too wide`);
   const broken = new Set();
+  // What scrolls in a box of its own can be reached, such as the calendar in large text.
+  const scrolls = (e) => {
+    for (let at = e.parentElement; at && at !== root; at = at.parentElement) if (/auto|scroll/.test(getComputedStyle(at).overflowX) && at.scrollWidth > at.clientWidth + 1) return true;
+  };
   let seen;
   const range = document.createRange();
   for (const e of root.querySelectorAll("*")) {
@@ -138,7 +142,7 @@ const cut = (page) => page.evaluate(() => {
     const r = e.getBoundingClientRect(), c = getComputedStyle(e);
     if (!own.length || r.width < 2 || r.height < 2 || c.clipPath !== "none" || !e.checkVisibility({ visibilityProperty: true })) continue;
     const says = `"${e.textContent.trim().slice(0, 40)}"`;
-    if (r.right > wide + 1 || r.left < -1) wrong.push(`${says} leaves the window`);
+    if ((r.right > wide + 1 || r.left < -1) && !scrolls(e)) wrong.push(`${says} leaves the window`);
     if (c.overflowX !== "visible" && e.scrollWidth > e.clientWidth + 1) wrong.push(`${says} is cut off`);
     for (const text of own) {
       for (const word of text.data.matchAll(/[\p{L}\p{N}$.,%]+/gu)) {
@@ -171,6 +175,7 @@ const long = (page) => page.evaluate(() => {
   const wrong = [], range = document.createRange();
   for (const row of document.querySelectorAll("[data-row]")) {
     const name = row.querySelector('[data-control="title"], label');
+    if (!name) continue; // a row of a table, such as the numbers of the days
     range.selectNodeContents(name);
     const lines = new Set([...range.getClientRects()].filter((r) => r.width > 1).map((r) => Math.round(r.top))).size;
     if (lines > 1) wrong.push(`"${name.innerText.trim()}" takes ${lines} lines`);
@@ -253,6 +258,43 @@ await Promise.all([
       const wrong = [await small(phone), await cut(phone)].filter(Boolean).join("; ");
       await phone.getByRole("button", { name: "Undo" }).first().tap();
       await pictures.first().waitFor({ state: "detached", timeout: 15000 });
+      return wrong;
+    });
+
+    // The filters are a drawer, and the button of a saved view is in it. Large text comes last, because it
+    // stays until the next load.
+    await step(phone, "a saved view shows on Home and comes off again, and the button keeps the focus", async () => {
+      await visit(phone, "?q=market&open=filters");
+      await tap(phone, dialog(phone).getByRole("button", { name: "Save this view" }));
+      await dialog(phone).getByLabel("Name", { exact: true }).fill("Market of the check");
+      await tap(phone, dialog(phone).getByRole("button", { name: "Save", exact: true }));
+      const [show, off] = ["Show on Home", "Take off Home"].map((name) => dialog(phone).getByRole("button", { name }));
+      await show.waitFor({ timeout: 15000 });
+      // The fields above are looked at with the other drawers.
+      const { height } = await middle(phone, show), wrong = [await cut(phone), height < 43 ? `the button is ${height} pixels high` : ""];
+      await middle(phone, show);
+      await picture(phone, "view-off-home");
+      await show.focus();
+      await phone.keyboard.press("Enter");
+      await off.waitFor({ timeout: 15000 });
+      await phone.waitForTimeout(700);
+      if (!(await off.evaluate((e) => e === document.activeElement))) wrong.push("the button lost the focus");
+      if (await show.count()) wrong.push("both buttons are there");
+      await picture(phone, "view-on-home");
+      await tap(phone, off);
+      await show.waitFor({ timeout: 15000 });
+      await phone.getByRole("button", { name: "Undo" }).first().tap();
+      await off.waitFor({ timeout: 15000 });
+      return wrong.filter(Boolean).join("; ");
+    });
+
+    await step(phone, "text of 200 percent, a saved view on Home", async () => {
+      const off = dialog(phone).getByRole("button", { name: "Take off Home" });
+      await phone.addStyleTag({ content: "html{font-size:200% !important}" });
+      await phone.waitForTimeout(700);
+      await middle(phone, off);
+      const wrong = await cut(phone);
+      await middle(phone, off);
       return wrong;
     });
 

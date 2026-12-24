@@ -126,7 +126,7 @@ func (p *page) readyFlow(ctx context.Context, id string, now tried) h.Node {
 func (p *page) flowList(ctx context.Context) h.Node {
 	return design.Load(ctx, design.LoadOpts[workflows.Page]{
 		Data: p.flows, Lines: 4,
-		Empty:     func(made workflows.Page) bool { return len(made.On)+len(made.Off) == 0 },
+		Empty:     func(made workflows.Page) bool { return len(made.On)+len(made.Off)+len(made.Damaged) == 0 },
 		EmptyView: &widgets.EmptyOpts{Title: kit.Msg("web.studio.flow.empty"), Text: kit.Msg("web.studio.flow.empty.text"), HeadingLevel: 2, Compact: true},
 		View: func(ctx context.Context, made rx.Getter[workflows.Page]) h.Node {
 			return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.studio.view.workflows"), Groups: func(t *rx.Track) []design.Group {
@@ -135,7 +135,7 @@ func (p *page) flowList(ctx context.Context) h.Node {
 				for _, part := range []struct {
 					id   string
 					rows []workflows.Row
-				}{{"on", now.On}, {"off", now.Off}} {
+				}{{"on", now.On}, {"off", now.Off}, {"damaged", now.Damaged}} {
 					if len(part.rows) == 0 {
 						continue
 					}
@@ -153,6 +153,16 @@ func (p *page) flowList(ctx context.Context) h.Node {
 
 func (p *page) flowRow(ctx context.Context, now workflows.Page, flow workflows.Row) design.Row {
 	name := flowName(ctx, flow.ID, flow.Name)
+	if flow.Damaged {
+		row := design.Row{ID: flow.ID, Title: name, Href: showFlow(flow.ID).href(), Note: i18n.T(ctx, "web.studio.flow.isDamaged"), NoteTone: design.Watch}
+		if now.CanEdit {
+			row.Actions = []widgets.Action{{
+				ID: "delete", Variant: kit.Secondary, Label: kit.Msg("web.studio.flow.delete"), OnClick: func() { p.removeFlow(flow.ID) },
+				Attrs: []h.Item{h.Aria("label", i18n.T(ctx, "web.studio.flow.delete.of", i18n.Str("name", name)))},
+			}}
+		}
+		return row
+	}
 	row := design.Row{ID: flow.ID, Title: name, Href: showFlow(flow.ID).href(), Detail: startText(ctx, flow.Start)}
 	if !flow.NextDay.IsZero() {
 		row.Facts = append(row.Facts, design.Fact{Text: i18n.T(ctx, "web.studio.flow.next", i18n.Str("day", design.Day(ctx, flow.NextDay, now.Today)))})

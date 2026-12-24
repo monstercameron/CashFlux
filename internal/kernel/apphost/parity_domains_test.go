@@ -699,6 +699,7 @@ func (p *parityChecker) compareBillsDue() {
 	}
 	var kSum int64
 	kMissing := map[string]bool{}
+	settledMissing := map[string]bool{}
 	kCount := 0
 	settledCount := 0
 	var settledOrPartialSum int64
@@ -718,6 +719,8 @@ func (p *parityChecker) compareBillsDue() {
 			settledCount++
 			if conv, err := p.rates.Convert(d.Amount.Abs(), p.rates.Base); err == nil {
 				settledOrPartialSum += conv.Amount
+			} else {
+				settledMissing[d.Amount.Currency] = true
 			}
 			continue
 		}
@@ -754,14 +757,31 @@ func (p *parityChecker) compareBillsDue() {
 		}
 		p.cmpMoney("bills", "open upcoming bills total (30d)", money.New(oldSum, p.rates.Base), money.New(kSum, p.rates.Base), wanted)
 	}
-	var om, km []string
+	var om, km, kmWithSettled []string
 	for c := range oldMissing {
 		om = append(om, c)
 	}
 	for c := range kMissing {
 		km = append(km, c)
 	}
-	p.cmpStrings("bills", "upcoming bills missing currencies", om, km, "")
+	combined := map[string]bool{}
+	for c := range kMissing {
+		combined[c] = true
+	}
+	for c := range settledMissing {
+		combined[c] = true
+	}
+	for c := range combined {
+		kmWithSettled = append(kmWithSettled, c)
+	}
+	slices.Sort(om)
+	slices.Sort(km)
+	slices.Sort(kmWithSettled)
+	wantedMissing := ""
+	if !slices.Equal(om, km) && slices.Equal(om, kmWithSettled) {
+		wantedMissing = "W9"
+	}
+	p.cmpStrings("bills", "upcoming bills missing currencies", om, km, wantedMissing)
 }
 
 // 8. Reports (YTD totals).

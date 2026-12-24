@@ -17,12 +17,15 @@ import (
 	"syscall/js"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
+	"github.com/monstercameron/CashFlux/internal/artifactstore"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
+	"github.com/monstercameron/CashFlux/internal/device"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/i18n"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/version"
 	"github.com/monstercameron/CashFlux/internal/webui"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
@@ -60,13 +63,21 @@ func run() error {
 			return err
 		}
 	}
-	commits := design.NewCommits()
-	host, err := apphost.New(state, apphost.Options{Observers: []kernel.Observer{commits}})
+	// As in cmd/cashflux-web: without these, Settings, Files and Help have next to nothing to show.
+	if err := state.SetKV("cashflux:sampleActive", "1"); err != nil {
+		return err
+	}
+	commits, words := design.NewCommits(), i18n.DefaultBundle()
+	observers := []kernel.Observer{commits}
+	host, err := apphost.New(state, apphost.Options{
+		Observers: observers,
+		Files:     artifactstore.NewMemoryFiles(state.ClockNow),
+		Settings:  device.New(state, device.Options{Observers: observers, Version: version.Version, Texts: words.ExportJSON}),
+	})
 	if err != nil {
 		return err
 	}
 	timeQuestions(host)
-	words := i18n.DefaultBundle()
 	return webui.New(host, commits, webui.Options{Translate: func(key string, args ...any) string {
 		return words.T(i18n.English, key, args...)
 	}}).Mount("#app")

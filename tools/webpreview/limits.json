@@ -1,0 +1,10 @@
+{
+  "fail": false,
+  "every page": {
+    "open": 1000,
+    "tap": 200,
+    "pause": 500,
+    "kept": 0.2
+  },
+  "pages": {}
+}
