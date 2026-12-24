@@ -50,7 +50,13 @@ func Page(area tasks.API) router.PageFunc {
 			page, err := area.Page(ctx, asked.view())
 			return sheet{asked, page}, err
 		})
-		p.suggested = design.Read(ctx, area.Suggestions)
+		// Defer suggestions until the task list is ready so scanning transactions never delays first paint.
+		p.suggested = design.ReadBy(ctx, p.data.Ready, func(ctx context.Context, ready bool) ([]tasks.Suggestion, error) {
+			if !ready {
+				return nil, nil
+			}
+			return area.Suggestions(ctx)
+		})
 		p.opened = design.ReadBy(ctx, panelAt(rc), p.record)
 		return h.Fragment(
 			design.Page(ctx, design.PageOpts{

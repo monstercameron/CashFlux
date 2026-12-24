@@ -129,7 +129,23 @@ func newRows(r kernel.Reader, tasks []domain.Task, today time.Time) (rows, []Tar
 		ToAccount:     func() (err error) { in.Accounts, err = kernel.List(r, kernel.Accounts); return err },
 		ToBudget:      func() (err error) { in.Budgets, err = kernel.List(r, kernel.Budgets); return err },
 		ToGoal:        func() (err error) { in.Goals, err = kernel.List(r, kernel.Goals); return err },
-		ToTransaction: func() (err error) { in.Transactions, err = kernel.List(r, kernel.Transactions); return err },
+		ToTransaction: func() error {
+			seen := make(map[string]bool)
+			for _, task := range tasks {
+				if task.RelatedType != ToTransaction || task.RelatedID == "" || seen[task.RelatedID] {
+					continue
+				}
+				seen[task.RelatedID] = true
+				txn, ok, err := kernel.Get(r, kernel.Transactions, task.RelatedID)
+				if err != nil {
+					return err
+				}
+				if ok {
+					in.Transactions = append(in.Transactions, txn)
+				}
+			}
+			return nil
+		},
 	} {
 		if !linked[kind] {
 			continue
