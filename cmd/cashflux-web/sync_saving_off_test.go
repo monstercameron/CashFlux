@@ -21,6 +21,10 @@ import (
 
 type lateDeviceCopies struct{ of **device.Device }
 
+func (c lateDeviceCopies) KeepSample(ctx context.Context, sampleJSON []byte) error {
+	return (*c.of).KeepSample(ctx, sampleJSON)
+}
+
 func (c lateDeviceCopies) KeepSyncCopies(ctx context.Context, localJSON, serverJSON []byte) error {
 	return (*c.of).KeepSyncCopies(ctx, localJSON, serverJSON)
 }
