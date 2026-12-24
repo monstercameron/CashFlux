@@ -45,6 +45,7 @@ func waitSOLP2Commit(t *testing.T, commits <-chan solp2Commit) solp2Commit {
 }
 
 func testSOLP2RecordPersistence(t *testing.T) {
+	isolateDurableGlobals(t)
 	a := solp1App(t)
 	oldHydrated, oldLocal, oldSuspended := hydrationSucceeded, hadLocalDataset, suspendAutosave
 	oldQ, oldQP, oldPending := datasetQuarantined, quarantinePending, pendingEnvelopeRaw

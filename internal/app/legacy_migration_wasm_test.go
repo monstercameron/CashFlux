@@ -158,7 +158,9 @@ func TestLegacyMigrationLoadsPromptsEncryptsAndRefusesDowngrade(t *testing.T) {
 	}
 	f.AllByTag("input")[1].Input("migration-passcode")
 	submitProtection(t, f)
-	migrationWait(t, func() bool { return serverWorkspaceWasEncrypted(activeWorkspaceID()) && pendingSyncCount() == 0 })
+	migrationWait(t, func() bool {
+		return serverWorkspaceWasEncrypted(activeWorkspaceID()) && pendingSyncCount() == 0 && !legacyWorkspaceNeedsProtection()
+	})
 	var req backendrpc.PutWorkspaceRequest
 	select {
 	case req = <-pushes:
@@ -181,7 +183,8 @@ func TestLegacyMigrationLoadsPromptsEncryptsAndRefusesDowngrade(t *testing.T) {
 		t.Fatalf("encrypted replacement lost records: %v", err)
 	}
 	if !loadAppLock().Enabled || currentHostedHydration().Required || legacyWorkspaceNeedsProtection() {
-		t.Fatal("accepted migration did not release the gate and clear legacy status")
+		t.Fatalf("accepted migration did not release the gate and clear legacy status: lockEnabled=%v hydrationRequired=%v legacyNeedsProtection=%v",
+			loadAppLock().Enabled, currentHostedHydration().Required, legacyWorkspaceNeedsProtection())
 	}
 	// A later device state without App Lock still cannot accept plaintext for
 	// the encrypted workspace. A refresh/reconnect must not re-import it.

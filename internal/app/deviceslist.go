@@ -121,7 +121,7 @@ func fetchResponseBody(endpoint string, opts js.Value, operation string) (int, s
 	defer received.Release()
 	defer decoded.Release()
 	defer failed.Release()
-	js.Global().Call("fetch", endpoint, opts).Call("then", received).Call("catch", failed)
+	js.Global().Call("fetch", endpoint, enforceNoRedirect(opts)).Call("then", received).Call("catch", failed)
 	res := <-done
 	return res.status, res.body, res.err
 }

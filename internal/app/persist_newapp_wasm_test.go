@@ -175,8 +175,19 @@ func TestTheNewAppWithoutARecordAboutTheHousehold(t *testing.T) {
 	solp22Batch(t, map[string]string{datasetCheckpointBackupKey: encodeCheckpointBackup(jrnlFixtureWorkspace, before.Values[datasetStoreKey])}, nil)
 	spoil := func(key string) {
 		t.Helper()
-		original := browserstore.GetString(key)
-		t.Cleanup(func() { solp22Batch(t, map[string]string{key: original}, nil) })
+		origSnap, err := browserstore.ReadSecureSnapshotContext(t.Context(), []string{key}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		origRaw, hasOrigRaw := origSnap.EncodedRecord(key)
+		t.Cleanup(func() {
+			if hasOrigRaw {
+				enc31RawRecord(t, key, origRaw)
+			} else {
+				jrnlRemoveFixtureRecords(t, []string{key})
+			}
+			browserstore.Reload(key)
+		})
 		// The ciphertext of another record does not open under this name.
 		solp22Batch(t, map[string]string{key: "x"}, nil)
 		contents, err := browserstore.ReadSecureSnapshotContext(t.Context(), []string{datasetStoreKey}, nil)

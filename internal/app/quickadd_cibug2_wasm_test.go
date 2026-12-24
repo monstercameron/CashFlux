@@ -30,7 +30,12 @@ func TestQuickAddHostOpensSharedModalCIBUG2(t *testing.T) {
 	})
 
 	f := render.New(t)
-	defer f.Cleanup()
+	defer func() {
+		uistate.SetQuickAdd(false)
+		f.Render(Body())
+		f.Stabilize()
+		f.Cleanup()
+	}()
 	renderHost := func() {
 		f.Render(Body(ID("cibug2-body"), ui.CreateElement(QuickAddHost)))
 	}

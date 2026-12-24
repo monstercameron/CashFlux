@@ -62,6 +62,8 @@ func enc31RawRecord(t *testing.T, key, raw string) {
 func enc31FakeDocument(t *testing.T) {
 	t.Helper()
 	old := js.Global().Get("document")
+	oldHosted := hostedPage
+	hostedPage = pageFlag{}
 	js.Global().Call("eval", `(function(){
       function element(tag) {
         return {tagName:tag, id:"", textContent:"", value:"", disabled:false, style:{display:""}, children:[], attrs:{}, events:{},
@@ -79,7 +81,10 @@ func enc31FakeDocument(t *testing.T) {
       };
       var root=element("div");root.id="app";body.appendChild(root);
     })()`)
-	t.Cleanup(func() { js.Global().Set("document", old) })
+	t.Cleanup(func() {
+		js.Global().Set("document", old)
+		hostedPage = oldHosted
+	})
 }
 
 // This fixture initializes the shared Node page once: browserstore intentionally

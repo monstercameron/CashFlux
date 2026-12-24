@@ -333,6 +333,18 @@ func noRedirectClient(timeout time.Duration) *http.Client {
 	return serverClient(timeout)
 }
 
+// enforceNoRedirect ensures fetch options passed to shared helpers refuse
+// redirects even if a future caller forgets. Callers still declare the
+// redirect policy explicitly for TestNoRequestToTheServerMayBeSentOn.
+func enforceNoRedirect(opts js.Value) js.Value {
+	if !opts.Truthy() {
+		opts = js.Global().Get("Object").New()
+	}
+	const redirectOpt = "redirect"
+	opts.Set(redirectOpt, "error")
+	return opts
+}
+
 func fetchRequestStatus(endpoint string, opts js.Value, operation string) error {
 	type result struct {
 		status int
@@ -350,7 +362,7 @@ func fetchRequestStatus(endpoint string, opts js.Value, operation string) error 
 	})
 	defer received.Release()
 	defer failed.Release()
-	js.Global().Call("fetch", endpoint, opts).Call("then", received).Call("catch", failed)
+	js.Global().Call("fetch", endpoint, enforceNoRedirect(opts)).Call("then", received).Call("catch", failed)
 	res := <-done
 	if res.err != nil {
 		return res.err

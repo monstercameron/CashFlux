@@ -110,6 +110,7 @@ func TestENC35LiveSessionBoundaries(t *testing.T) {
 	document.Set("baseURI", "https://app.test/")
 	document.Set("cookie", "cashflux_csrf=enc35-csrf")
 	document.Set("querySelector", js.Global().Get("Function").New("return {}"))
+	hostedPage = pageFlag{}
 	js.Global().Set("location", map[string]any{"origin": "https://app.test", "href": "https://app.test/settings/cloud"})
 	js.Global().Call("eval", `globalThis.__enc35RPC={calls:[],error:"",next:1};
  globalThis.Worker=class {
@@ -594,6 +595,7 @@ func enc35Scan(t *testing.T, scopes []refreshScope, secrets ...string) {
 }
 
 func TestENC35CookieRuntimeAndSignOutScope(t *testing.T) {
+	enc35Storage(t)
 	oldFetch, oldLocation, oldDocument := js.Global().Get("fetch"), js.Global().Get("location"), js.Global().Get("document")
 	js.Global().Set("location", map[string]any{"origin": "https://app.test"})
 	js.Global().Set("document", map[string]any{"cookie": "cashflux_csrf=enc35-runtime-csrf"})

@@ -150,6 +150,7 @@ func newQuarantineTestDocument() js.Value {
 		return {
 			body: body,
 			createElement: element,
+			querySelector: function() { return null; },
 			getElementById: function(id) {
 				function find(node) {
 					if (node.id === id) return node;

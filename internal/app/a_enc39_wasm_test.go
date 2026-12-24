@@ -174,6 +174,7 @@ func TestENC39EraseRevokeAndLocalCredentialDeleteAreBestEffort(t *testing.T) {
 	http.DefaultTransport = enc39Transport{account: "enc39-wipe-account"}
 	document := js.Global().Get("document")
 	document.Set("querySelector", js.Global().Get("Function").New("return {}"))
+	hostedPage = pageFlag{}
 	navigations := make(chan string, 2)
 	replace := js.FuncOf(func(_ js.Value, args []js.Value) any { navigations <- args[0].String(); return nil })
 	js.Global().Set("location", map[string]any{"origin": "https://app.test", "replace": replace})

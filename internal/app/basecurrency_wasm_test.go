@@ -34,7 +34,12 @@ func baseFixture(t *testing.T) (*appstate.App, *render.Fixture, func() *uistate.
 	}
 	var dialog state.Atom[*uistate.DialogRequest]
 	f := render.New(t)
-	t.Cleanup(f.Cleanup)
+	t.Cleanup(func() {
+		dialog.Set(nil)
+		f.Render(Body())
+		f.Stabilize()
+		f.Cleanup()
+	})
 	f.Render(uic.CreateElement(func() uic.Node {
 		dialog = uistate.UseDialog()
 		uistate.UseNotice()
