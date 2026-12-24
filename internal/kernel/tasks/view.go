@@ -126,9 +126,9 @@ func newRows(r kernel.Reader, tasks []domain.Task, today time.Time) (rows, []Tar
 		return rows{}, nil, err
 	}
 	for kind, load := range map[LinkKind]func() error{
-		ToAccount:     func() (err error) { in.Accounts, err = kernel.List(r, kernel.Accounts); return err },
-		ToBudget:      func() (err error) { in.Budgets, err = kernel.List(r, kernel.Budgets); return err },
-		ToGoal:        func() (err error) { in.Goals, err = kernel.List(r, kernel.Goals); return err },
+		ToAccount: func() (err error) { in.Accounts, err = kernel.List(r, kernel.Accounts); return err },
+		ToBudget:  func() (err error) { in.Budgets, err = kernel.List(r, kernel.Budgets); return err },
+		ToGoal:    func() (err error) { in.Goals, err = kernel.List(r, kernel.Goals); return err },
 		ToTransaction: func() error {
 			seen := make(map[string]bool)
 			for _, task := range tasks {

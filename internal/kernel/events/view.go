@@ -55,29 +55,7 @@ func buildPage(r kernel.Reader, today time.Time) (Page, error) {
 	if err != nil {
 		return Page{}, err
 	}
-	taken, left := members(links, domain.TxnLinkEventTxn), members(links, domain.TxnLinkNotInEvent)
-	// Total every event and count proposals in one pass over the transactions.
-	type entry struct {
-		id     string
-		amount domain.Transaction
-	}
-	matched := make([][]entry, len(events))
-	proposed := make([]int, len(events))
-	for i := range transactions {
-		t := &transactions[i]
-		if t.IsTransfer() {
-			continue
-		}
-		canPropose := !t.IsBalanceCheckpoint() && categories[t.CategoryID].Kind != domain.KindIncome
-		for j, ev := range events {
-			switch {
-			case taken[ev.ID][t.ID]:
-				matched[j] = append(matched[j], entry{id: t.ID, amount: *t})
-			case canPropose && !left[ev.ID][t.ID] && ev.Covers(t.Date):
-				proposed[j]++
-			}
-		}
-	}
+	matched, proposed := tallyEvents(events, transactions, categories, links)
 	b := &books{r: r}
 	rows := make([]Row, 0, len(events))
 	for i, event := range events {
@@ -85,7 +63,7 @@ func buildPage(r kernel.Reader, today time.Time) (Page, error) {
 		if err != nil {
 			return Page{}, err
 		}
-		slices.SortFunc(matched[i], func(a, b entry) int { return strings.Compare(a.id, b.id) })
+		slices.SortFunc(matched[i], func(a, b eventEntry) int { return strings.Compare(a.id, b.id) })
 		sum, err := kernel.NewSummer(r)
 		if err != nil {
 			return Page{}, err
@@ -110,6 +88,34 @@ func buildPage(r kernel.Reader, today time.Time) (Page, error) {
 		return Page{}, err
 	}
 	return Page{Today: today, Events: rows, Focus: focus, Currency: currency}, nil
+}
+
+type eventEntry struct {
+	id     string
+	amount domain.Transaction
+}
+
+// tallyEvents totals matched transactions and counts proposals for every event in one ledger pass.
+func tallyEvents(events []domain.Event, transactions []domain.Transaction, categories map[string]domain.Category, links []domain.TxnLink) ([][]eventEntry, []int) {
+	taken, left := members(links, domain.TxnLinkEventTxn), members(links, domain.TxnLinkNotInEvent)
+	matched := make([][]eventEntry, len(events))
+	proposed := make([]int, len(events))
+	for i := range transactions {
+		t := &transactions[i]
+		if t.IsTransfer() {
+			continue
+		}
+		canPropose := !t.IsBalanceCheckpoint() && categories[t.CategoryID].Kind != domain.KindIncome
+		for j, ev := range events {
+			switch {
+			case taken[ev.ID][t.ID]:
+				matched[j] = append(matched[j], eventEntry{id: t.ID, amount: *t})
+			case canPropose && !left[ev.ID][t.ID] && ev.Covers(t.Date):
+				proposed[j]++
+			}
+		}
+	}
+	return matched, proposed
 }
 
 func statusOf(event domain.Event, today time.Time) Status {

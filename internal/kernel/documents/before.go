@@ -236,25 +236,9 @@ func takeBackOld(tx *kernel.Tx, importID string, changed Changed) error {
 		return err
 	}
 	keepChanged := changed == ChangedKeep
-	// If either side of a transfer booked or linked by this import was edited or
-	// removed by hand, keep both sides so take-back never leaves an orphan leg (#617, #621).
 	keptGroups := map[string]bool{}
 	if keepChanged {
-		for _, t := range b.booked {
-			if s.changed[t.ID] && t.TransferGroupID != "" {
-				keptGroups[t.TransferGroupID] = true
-			}
-		}
-		for _, e := range linked {
-			cur, ok := byID[e.ID]
-			group := e.LinkedGroup
-			if group == "" && ok {
-				group = cur.TransferGroupID
-			}
-			if (!ok || s.changed[e.ID]) && group != "" {
-				keptGroups[group] = true
-			}
-		}
+		keptGroups = keptTransferGroups(b, linked, byID, s.changed)
 	}
 	removed, keptLinked := 0, 0
 	for _, t := range b.booked {
@@ -296,4 +280,26 @@ func takeBackOld(tx *kernel.Tx, importID string, changed Changed) error {
 		return err
 	}
 	return in.save(tx)
+}
+
+// keptTransferGroups collects transfer groups where either side booked or linked by this import
+// was edited or removed by hand, so take-back keeps both sides and leaves no orphan leg (#617, #621).
+func keptTransferGroups(b before, linked []staging.TrailEntry, byID map[string]domain.Transaction, changed map[string]bool) map[string]bool {
+	kept := map[string]bool{}
+	for _, t := range b.booked {
+		if changed[t.ID] && t.TransferGroupID != "" {
+			kept[t.TransferGroupID] = true
+		}
+	}
+	for _, e := range linked {
+		cur, ok := byID[e.ID]
+		group := e.LinkedGroup
+		if group == "" && ok {
+			group = cur.TransferGroupID
+		}
+		if (!ok || changed[e.ID]) && group != "" {
+			kept[group] = true
+		}
+	}
+	return kept
 }
