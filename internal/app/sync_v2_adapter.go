@@ -607,6 +607,10 @@ func publishV2SyncStatus(snap syncengine.StatusSnapshot) {
 		Pending: snap.Pending,
 		Message: snap.Message,
 	}
+	if snap.Phase == syncstate.PhaseNewerApp {
+		// These screens know no such state and would say "Synced". The message says what to do.
+		next.State = string(syncstate.PhaseError)
+	}
 	if !snap.LastSyncedAt.IsZero() {
 		next.LastSyncedAt = snap.LastSyncedAt.UTC().Format(time.RFC3339Nano)
 	} else {

@@ -274,6 +274,19 @@ func TestFinishedV2CycleKeepsTheRebindDecisionVisible(t *testing.T) {
 	if got := loadSyncStatus(); got.State != "syncing" || got.Pending != 1 {
 		t.Fatalf("status with this account's queued work = %+v, want syncing with one pending", got)
 	}
+	// Another device has a newer version: nothing is synced, and every screen has to say so.
+	saveSyncQueue(nil)
+	publishV2SyncStatus(syncengine.StatusSnapshot{Phase: syncstate.PhaseNewerApp, Message: syncengine.ErrNewerApp.Error()})
+	if got := loadSyncStatus(); got.State != string(syncstate.PhaseError) || got.Message != syncengine.ErrNewerApp.Error() {
+		t.Fatalf("status with a newer app elsewhere = %+v, want an error that says so", got)
+	}
+	if got := syncStatusLabel(); got == "Synced" {
+		t.Fatalf("the label with a newer app elsewhere is %q", got)
+	}
+	if _, _, ok := syncChipFace(loadSyncStatus().State); !ok {
+		t.Fatal("the sync chip is hidden while a newer app elsewhere stops sync")
+	}
+	saveSyncQueue([]queuedSyncMutation{{UserID: "fixpull-account", WorkspaceID: "fixpull-workspace", Dataset: `{}`}})
 	setSyncStatus(syncStatus{State: "conflict", LegacyConflict: true, Pending: 1, Message: "client copy retained"})
 	publishV2SyncStatus(synced)
 	if got := loadSyncStatus(); got.State != "conflict" || !got.LegacyConflict || got.Pending != 1 {
