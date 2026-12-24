@@ -134,6 +134,8 @@ type SyncStatus struct {
 	// Last is when the server last had every change, or zero for never.
 	Last    time.Time
 	Waiting int
+	// Arrived is how many changes from another device were added in the last sync cycle that brought any.
+	Arrived int
 	// Reason is the code of a problem in SyncFailed, or empty when nobody knows more.
 	Reason string
 	// Steps are all that this device has to do before the first sync, in order. One that is settled

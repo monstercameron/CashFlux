@@ -6802,6 +6802,7 @@
 		"web.settings.sync.households.loading": "Buscando hogares en {server}.",
 		"web.settings.sync.how": "Cómo funciona",
 		"web.settings.sync.how.text": "La sincronización guarda una copia en un servidor y en tus otros dispositivos.",
+		"web.settings.sync.activity": "Ver actividad",
 		"web.settings.sync.last": "Última vez: {at}.",
 		"web.settings.sync.locked": "Escribe tu código para que la sincronización pueda seguir.",
 		"web.settings.sync.locked.do": "Desbloquear",

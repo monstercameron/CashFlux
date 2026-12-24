@@ -102,11 +102,15 @@ func (p *page) syncOpening(ctx context.Context, now settings.SyncStatus) *design
 		}
 	case settings.SyncDone:
 		out.Answer = append(out.Answer, design.Say("web.settings.sync.last", design.Word("at", design.Moment(ctx, now.Last, now.Today))))
+		if now.Arrived > 0 {
+			out.Answer = append(out.Answer, design.SayCount("web.settings.sync.arrived", now.Arrived))
+			out.Links = append(out.Links, widgets.Action{ID: "sync-activity", Label: kit.Msg("web.settings.sync.activity"), Href: "/activity"})
+		}
 	case settings.SyncOff:
 		out.Answer = append(out.Answer, design.Say("web.settings.sync.off.text"))
 	}
 	if action.OnClick != nil {
-		out.Links = []widgets.Action{action}
+		out.Links = append([]widgets.Action{action}, out.Links...)
 	}
 	return out
 }
