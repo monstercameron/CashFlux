@@ -103,6 +103,34 @@ func (f *filter) list(out *Page, hits []hit) error {
 	}
 	at := 0
 	out.IDs = make([]string, 0, len(hits))
+	// Prefetch stamps for visible rows in one batched query instead of one SQLite read per row.
+	var visibleIDs []string
+	var peekAt, peekListed int
+	peekSeen := map[string]bool{}
+	for _, g := range groups {
+		room := groupLimit
+		if paged {
+			room = max(limit-peekListed, 0)
+		}
+		inGroup := 0
+		for _, h := range g.hits {
+			if peekAt++; peekAt <= out.Skipped {
+				continue
+			}
+			if inGroup >= room {
+				continue
+			}
+			inGroup++
+			if !peekSeen[h.ID] {
+				peekSeen[h.ID] = true
+				visibleIDs = append(visibleIDs, h.ID)
+			}
+			peekListed++
+		}
+	}
+	if err := f.b.prefetchRefs(visibleIDs); err != nil {
+		return err
+	}
 	listed, known := map[string]bool{}, map[string]bool{}
 	for _, g := range groups {
 		total, err := f.b.summed(g.hits)

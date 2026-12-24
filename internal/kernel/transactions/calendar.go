@@ -57,6 +57,13 @@ func (b *books) calendar(view View) (Calendar, error) {
 		return Calendar{}, err
 	}
 	slices.Reverse(out.ChosenDays)
+	chosenIDs := make([]string, len(hits))
+	for i, h := range hits {
+		chosenIDs[i] = h.ID
+	}
+	if err := b.prefetchRefs(chosenIDs); err != nil {
+		return Calendar{}, err
+	}
 	for _, h := range hits {
 		row, err := b.row(h, f)
 		if err != nil {

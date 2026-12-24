@@ -338,6 +338,21 @@ func (s storage) Get(ctx context.Context, at kernel.Version, table, id string) (
 	return row.Data, nil
 }
 
+func (s storage) GetMany(ctx context.Context, at kernel.Version, table string, ids []string) (map[string]json.RawMessage, error) {
+	rows, cursor, err := s.db.GetRecords(ctx, table, ids)
+	if err != nil {
+		return nil, err
+	}
+	if kernel.Version(cursor) != at {
+		return nil, kernel.ErrStale
+	}
+	out := make(map[string]json.RawMessage, len(rows))
+	for _, row := range rows {
+		out[row.ID] = row.Data
+	}
+	return out, nil
+}
+
 func (s storage) Commit(ctx context.Context, base kernel.Version, changes []kernel.Change) (kernel.Version, error) {
 	next, err := s.db.CommitAt(ctx, uint64(base), recordChanges(changes))
 	if errors.Is(err, store.ErrStaleCommit) {

@@ -108,6 +108,80 @@ func (v *View) rememberRecord(key recordKey, raw json.RawMessage) {
 	v.mu.Unlock()
 }
 
+// batchRecordReader is optionally implemented by a Storage that can fetch several records of a
+// table in one round trip at a pinned version.
+type batchRecordReader interface {
+	GetMany(ctx context.Context, at Version, table string, ids []string) (map[string]json.RawMessage, error)
+}
+
+// prefetchRecords loads any uncached ids of table into v.records in one batched storage call when
+// supported by the backing Storage.
+func (v *View) prefetchRecords(table string, ids []string) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	br, ok := v.k.storage.(batchRecordReader)
+	if !ok {
+		return nil
+	}
+	v.mu.Lock()
+	data, loaded := v.loaded[table]
+	v.mu.Unlock()
+	if smallRecordTables[table] {
+		if rawMap, hit, err := v.loadRawMap(table); err != nil {
+			return err
+		} else if hit {
+			for _, id := range ids {
+				v.rememberRecord(recordKey{table: table, id: id}, rawMap[id])
+			}
+			return nil
+		}
+	}
+	if !loaded {
+		data, loaded = v.k.cache.get(table, v.base)
+	}
+	var missing []string
+	seen := make(map[string]bool, len(ids))
+	v.mu.Lock()
+	for _, id := range ids {
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		key := recordKey{table: table, id: id}
+		if v.records != nil {
+			if _, hit := v.records[key]; hit {
+				continue
+			}
+		}
+		if loaded && !data.has(id) {
+			if v.records == nil {
+				v.records = make(map[recordKey]json.RawMessage)
+			}
+			v.records[key] = nil
+			continue
+		}
+		missing = append(missing, id)
+	}
+	v.mu.Unlock()
+	if len(missing) == 0 {
+		return nil
+	}
+	fetched, err := br.GetMany(v.ctx, v.base, table, missing)
+	if err != nil {
+		return err
+	}
+	v.mu.Lock()
+	if v.records == nil {
+		v.records = make(map[recordKey]json.RawMessage)
+	}
+	for _, id := range missing {
+		v.records[recordKey{table: table, id: id}] = fetched[id]
+	}
+	v.mu.Unlock()
+	return nil
+}
+
 func (v *View) loadRawMap(table string) (map[string]json.RawMessage, bool, error) {
 	if rawMap, state := v.k.cache.getRaw(table, v.base); state == rawHit {
 		return rawMap, true, nil

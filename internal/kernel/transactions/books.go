@@ -60,6 +60,8 @@ type books struct {
 	shown map[string]string
 	// entries keeps what was counted.
 	entries map[string]counted.Entry
+	// stamps keeps prefetched transaction stamps for the current query.
+	stamps map[string]kernel.Stamp
 }
 
 func readBooks(r kernel.Reader, now time.Time) (*books, error) {
@@ -262,7 +264,23 @@ func (b *books) memberChoices() []Choice {
 	return out
 }
 
+func (b *books) prefetchRefs(ids []string) error {
+	stamps, err := kernel.StampsOf(b.r, kernel.Transactions, ids)
+	if err != nil || len(stamps) == 0 {
+		return err
+	}
+	if b.stamps == nil {
+		b.stamps = stamps
+		return nil
+	}
+	maps.Copy(b.stamps, stamps)
+	return nil
+}
+
 func (b *books) ref(id string) (Ref, error) {
+	if stamp, ok := b.stamps[id]; ok {
+		return Ref{ID: id, Stamp: stamp}, nil
+	}
 	stamp, err := kernel.StampOf(b.r, kernel.Transactions, id)
 	return Ref{ID: id, Stamp: stamp}, err
 }

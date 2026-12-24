@@ -258,6 +258,31 @@ func StampOf[T any](r Reader, c Collection[T], id string) (Stamp, error) {
 	return Stamp(hex.EncodeToString(sum[:16])), nil
 }
 
+// StampsOf returns the stamps of several stored records in one batched read when the Reader
+// supports it. Missing records map to the empty stamp.
+func StampsOf[T any](r Reader, c Collection[T], ids []string) (map[string]Stamp, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	if v, ok := r.(*View); ok {
+		if err := v.prefetchRecords(c.table, ids); err != nil {
+			return nil, err
+		}
+	}
+	out := make(map[string]Stamp, len(ids))
+	for _, id := range ids {
+		if _, done := out[id]; done {
+			continue
+		}
+		stamp, err := StampOf(r, c, id)
+		if err != nil {
+			return nil, err
+		}
+		out[id] = stamp
+	}
+	return out, nil
+}
+
 // RequireStamp returns a record, or ErrConflict when it no longer carries the stamp.
 func RequireStamp[T any](r Reader, c Collection[T], id string, stamp Stamp) (T, error) {
 	value, err := Require(r, c, id)
