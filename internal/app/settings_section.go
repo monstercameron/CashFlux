@@ -1135,7 +1135,7 @@ func settingsDataPaneView(p settingsRightProps) uic.Node {
 				Title:       uistate.T("data1.jsonTitle"),
 				Description: uistate.T("data1.jsonDesc"),
 				Action: Fragment(
-					ui.ActionButton(ui.ActionButtonProps{Label: uistate.T("settings.exportJSON"), OnClick: p.OnExportJSON}),
+					ui.ActionButton(ui.ActionButtonProps{Label: uistate.T("settings.exportJSON"), TestID: "settings-export", OnClick: p.OnExportJSON}),
 					ui.ActionButton(ui.ActionButtonProps{Label: uistate.T("settings.importDataset"), OnClick: p.OnImportJSON}),
 				),
 			}),

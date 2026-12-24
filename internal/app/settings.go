@@ -51,6 +51,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/widgetcfg"
 	"github.com/monstercameron/GoWebComponents/v8/css"
 	. "github.com/monstercameron/GoWebComponents/v8/html/shorthand"
+	"github.com/monstercameron/GoWebComponents/v8/interop"
 	"github.com/monstercameron/GoWebComponents/v8/router"
 	"github.com/monstercameron/GoWebComponents/v8/state"
 	uic "github.com/monstercameron/GoWebComponents/v8/ui"
@@ -994,24 +995,69 @@ type freshnessRowProps struct {
 	Label   string
 	TypeKey string
 	Days    int
-	OnSet   func(typeKey string, days int)
+	OnSet   func(typeKey string, days int) string
+}
+
+type freshnessFieldErr struct {
+	msg   string
+	saved string
 }
 
 // freshnessRow is one editable staleness-window row. Its own component so the
-// number input's change hook stays at a stable position across the list.
+// number input's change hook stays at a stable position across the list. Edits
+// stay local while typing and are checked and saved only when the field commits,
+// so clearing it to type a new number never disables reminders.
 func freshnessRow(props freshnessRowProps) uic.Node {
-	on := uic.UseEvent(func(v string) {
-		n, _ := strconv.Atoi(strings.TrimSpace(v))
-		props.OnSet(props.TypeKey, n)
+	saved := strconv.Itoa(displayFreshnessDays(props.Days))
+	draft := uic.UseState(saved)
+	errState := uic.UseState(freshnessFieldErr{})
+	curErr := errState.Get()
+	shownErr := ""
+	if curErr.msg != "" && curErr.saved == saved {
+		shownErr = curErr.msg
+	}
+	uic.UseEffect(func() func() {
+		draft.Set(saved)
+		return nil
+	}, saved)
+	onInput := uic.UseEvent(func(v string) {
+		draft.Set(v)
+	})
+	revert := func(e uic.Event) {
+		draft.Set(saved)
+		if target := e.JSValue().Get("target"); target.Truthy() {
+			target.Set("value", saved)
+			target.Set("__cfTyped", false)
+		}
+	}
+	onChange := uic.UseEvent(func(e uic.Event) {
+		days, ok := parseFreshnessDays(e.GetValue())
+		if !ok {
+			errState.Set(freshnessFieldErr{msg: uistate.T("settings.problem.days"), saved: saved})
+			revert(e)
+			return
+		}
+		if props.OnSet != nil {
+			if errMsg := props.OnSet(props.TypeKey, days); errMsg != "" {
+				errState.Set(freshnessFieldErr{msg: errMsg, saved: saved})
+				revert(e)
+				return
+			}
+		}
+		errState.Set(freshnessFieldErr{})
+		draft.Set(strconv.Itoa(displayFreshnessDays(days)))
 	})
 	return Div(css.Class("freshness-item"),
 		Span(css.Class("freshness-item-label"), props.Label),
 		Div(css.Class("freshness-item-input"),
 			Input(css.Class("rate-in"), Type("number"), Attr("min", "0"),
 				Attr("aria-label", uistate.T("settings.freshnessAria", props.Label)),
-				OnInput(on), ui.FieldValue(strconv.Itoa(props.Days))),
+				OnInput(onInput), OnChange(onChange), ui.FieldValue(draft.Get())),
 			Span(css.Class(tw.TextFaint, tw.FontXS), uistate.T("alerts1.freshnessDaysUnit")),
 		),
+		If(shownErr != "", P(css.Class("form-err", tw.FontXS),
+			Attr("data-testid", "freshness-error-"+props.TypeKey),
+			Attr("role", "alert"), shownErr)),
 	)
 }
 
@@ -1173,13 +1219,16 @@ func settingsTabBody(props settingsTabBodyProps) uic.Node {
 	}
 	aiKey := uic.UseState(curKey)
 	onKey := func(v string) {
-		aiKey.Set(v)
-		uistate.AIKeyEntered(v)
 		if a := appstate.Default; a != nil {
 			s := a.Settings()
 			s.OpenAIKey = v
-			_ = a.PutSettings(s)
+			if err := a.PutSettings(s); err != nil {
+				notify(uistate.KernelProblem(err), true)
+				return
+			}
 		}
+		aiKey.Set(v)
+		uistate.AIKeyEntered(v)
 		// Entering a key opts into remembering it on this device. It is stored
 		// separately from workspace data, encrypted whenever App Lock is active.
 		remember := prefsAtom.Get().RememberAIKey || strings.TrimSpace(v) != ""
@@ -1200,7 +1249,10 @@ func settingsTabBody(props settingsTabBodyProps) uic.Node {
 		if a := appstate.Default; a != nil {
 			s := a.Settings()
 			s.OpenAIModel = v
-			_ = a.PutSettings(s)
+			if err := a.PutSettings(s); err != nil {
+				notify(uistate.KernelProblem(err), true)
+				return
+			}
 		}
 		bump()
 	}
@@ -1216,12 +1268,15 @@ func settingsTabBody(props settingsTabBodyProps) uic.Node {
 	}
 	baseURLState := uic.UseState(curBaseURL)
 	onBaseURL := func(v string) {
-		baseURLState.Set(v)
 		if a := appstate.Default; a != nil {
 			s := a.Settings()
 			s.OpenAIBaseURL = strings.TrimSpace(v)
-			_ = a.PutSettings(s)
+			if err := a.PutSettings(s); err != nil {
+				notify(uistate.KernelProblem(err), true)
+				return
+			}
 		}
+		baseURLState.Set(v)
 	}
 	// Load models from the selected AI route only while the AI settings tab is
 	// open. Server mode must never fetch directly with this browser's provider key.
@@ -1400,19 +1455,17 @@ func settingsTabBody(props settingsTabBodyProps) uic.Node {
 
 	pr := prefsAtom.Get().Normalize()
 
-	// Freshness window editor: per-type day inputs writing Settings.FreshnessOverrides.
-	setFreshness := func(typeKey string, days int) {
-		a := appstate.Default
-		if a == nil {
-			return
+	// Freshness window editor: per-type day inputs validated and saved via the kernel.
+	setFreshness := func(typeKey string, days int) string {
+		host, err := uistate.Kernel()
+		if err == nil {
+			_, err = host.Settings.SetAge(context.Background(), typeKey, days)
 		}
-		s := a.Settings()
-		if s.FreshnessOverrides == nil {
-			s.FreshnessOverrides = map[string]int{}
+		if err != nil {
+			return uistate.KernelProblem(err)
 		}
-		s.FreshnessOverrides[typeKey] = days
-		_ = a.PutSettings(s)
 		bump()
+		return ""
 	}
 	var freshnessRows []uic.Node
 	if a := appstate.Default; a != nil {
@@ -1631,12 +1684,19 @@ func settingsTabBody(props settingsTabBodyProps) uic.Node {
 				sb.WriteString("[" + e.Level.String() + "] " + e.Message + "\n")
 			}
 		}
-		if nv := js.Global().Get("navigator"); nv.Truthy() {
-			if cb := nv.Get("clipboard"); cb.Truthy() {
-				cb.Call("writeText", sb.String())
-			}
+		clip, err := interop.NavigatorClipboard()
+		if err != nil {
+			notify(uistate.T("creds.clipboardFail"), true)
+			return
 		}
-		notify(uistate.T("settings.bugReportCopied"), false)
+		text := sb.String()
+		go func() {
+			if err := clip.WriteText(context.Background(), text); err != nil {
+				notify(uistate.T("creds.clipboardFail"), true)
+				return
+			}
+			notify(uistate.T("settings.bugReportCopied"), false)
+		}()
 	}
 	logCount := 0
 	if a := appstate.Default; a != nil {

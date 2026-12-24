@@ -27,4 +27,7 @@ func TestRoutes(t *testing.T) {
 			t.Errorf("alerts of %s link nowhere", rule.ID)
 		}
 	}
+	if got := RouteFor(DefaultRoutes(), DedupeKey(RuleMissingRate, "EUR")); got != "/settings/household" {
+		t.Errorf("missing rate route = %q, want /settings/household", got)
+	}
 }

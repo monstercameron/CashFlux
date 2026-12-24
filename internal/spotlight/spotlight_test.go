@@ -82,6 +82,19 @@ func TestGetFindsATargetByIDCaseInsensitively(t *testing.T) {
 }
 
 func TestNamesListsEveryTargetSoTheModelNeedNotInventOne(t *testing.T) {
+	for _, tc := range []struct {
+		id     string
+		route  string
+		testID string
+	}{
+		{"ai-key", "/settings/ai", "settings-ai-device-key"},
+		{"backup", "/settings/data", "settings-export"},
+	} {
+		got, ok := Get(tc.id)
+		if !ok || got.Route != tc.route || got.TestID != tc.testID {
+			t.Errorf("Get(%q) = (%+v, %v), want route=%q testID=%q", tc.id, got, ok, tc.route, tc.testID)
+		}
+	}
 	names := Names()
 	if len(names) != len(All()) {
 		t.Fatalf("Names has %d entries, targets has %d", len(names), len(All()))

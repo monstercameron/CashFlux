@@ -46,10 +46,32 @@ func AppLockSetupHost() uic.Node {
 	appLockSetupHandle = open
 	appLockSetupMounted = true
 
+	if !open.Get() {
+		return Fragment()
+	}
+
+	return uic.CreateElement(appLockSetupPanel, appLockSetupPanelProps{
+		Initial: loadAppLock(),
+		OnClose: func() { open.Set(false) },
+	})
+}
+
+type appLockSetupPanelProps struct {
+	Initial applock.Config
+	OnClose func()
+}
+
+// appLockSetupPanel mounts fresh whenever the setup dialog opens, so its
+// auto-lock minutes and hint always start from the saved lock settings.
+func appLockSetupPanel(props appLockSetupPanelProps) uic.Node {
+	initialMins := props.Initial.AutoLockMinutes
+	if initialMins < 0 {
+		initialMins = 0
+	}
 	pass := uic.UseState("")
 	confirm := uic.UseState("")
-	mins := uic.UseState("0")
-	hint := uic.UseState("")
+	mins := uic.UseState(strconv.Itoa(initialMins))
+	hint := uic.UseState(props.Initial.Hint)
 	errMsg := uic.UseState("")
 
 	resetAndClose := func() {
@@ -58,7 +80,9 @@ func AppLockSetupHost() uic.Node {
 		mins.Set("0")
 		hint.Set("")
 		errMsg.Set("")
-		open.Set(false)
+		if props.OnClose != nil {
+			props.OnClose()
+		}
 	}
 
 	onSubmit := uic.UseEvent(Prevent(func() {
@@ -94,10 +118,6 @@ func AppLockSetupHost() uic.Node {
 			}
 		}
 	}))
-
-	if !open.Get() {
-		return Fragment()
-	}
 
 	return uiw.FlipPanel(uiw.FlipPanelProps{
 		Title:        uistate.T("applock.setTitle"),
