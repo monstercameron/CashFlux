@@ -210,11 +210,22 @@ func deriveTxnScope(app *appstate.App, rows []domain.Transaction, f txnfilter.Cr
 	defer txnPerfStart("scope-derive")()
 	defer txnPerfStart("filter-sort")()
 	var accounts []domain.Account
+	var links []domain.TxnLink
 	if app != nil {
 		accounts = app.Accounts()
+		links = app.TxnLinks()
 	}
 	now := time.Now()
-	value, err := txntoolbar.DeriveWithAccounts(rows, accounts, f, labels, rates, base, now)
+	value, err := txntoolbar.DeriveWithOptions(rows, txntoolbar.DeriveOptions{
+		Accounts: accounts,
+		Links:    links,
+		AllRows:  rows,
+		Criteria: f,
+		Labels:   labels,
+		Rates:    rates,
+		Base:     base,
+		Now:      now,
+	})
 	if err != nil {
 		slog.Error("Could not total the transaction scope", "error", err)
 	}
