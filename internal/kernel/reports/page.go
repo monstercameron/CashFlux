@@ -87,10 +87,17 @@ func percent(part, whole money.Money) (*int, error) {
 // answer says in short where the money went.
 func (r *report) answer(p *Page, now lookback.Flow, categories []Line) error {
 	a := Answer{Case: Alone, Amount: now.Out.Amount}
-	spent := r.book.Entries(r.span.period(), lookback.Out)
+	hasSpent, hasRated := false, false
+	_ = r.book.Visit(r.span.period(), lookback.Out, func(e lookback.Entry) error {
+		hasSpent = true
+		if !e.NoRate {
+			hasRated = true
+		}
+		return nil
+	})
 	missing := len(p.In.Missing)+len(p.Out.Missing) > 0
 	switch {
-	case len(spent) > 0 && !slices.ContainsFunc(spent, func(e lookback.Entry) bool { return !e.NoRate }):
+	case hasSpent && !hasRated:
 		p.Answer = Answer{Case: NoRates, Amount: a.Amount}
 		return nil
 	case !a.Amount.IsPositive():
@@ -256,24 +263,27 @@ func (r *report) likelyTransfers() (Check, error) {
 	if err != nil {
 		return out, err
 	}
-	maybe := transferpair.FindUnlinked(r.all, transferpair.NewSides(r.all, r.rates, r.accounts...), r.accounts).Maybe
-	for _, entry := range r.book.Entries(r.span.period(), lookback.Out) {
+	maybe := transferpair.FindUnlinked(r.all, r.transferSides(), r.accounts).Maybe
+	if err := r.book.Visit(r.span.period(), lookback.Out, func(entry lookback.Entry) error {
 		t := entry.Transaction
 		_, filed := r.category[t.CategoryID]
 		if _, twin := maybe[t.ID]; !twin || filed || t.HasSplits() || t.Reviewed || aside.Suppressed(t.ID, r.now) {
-			continue
+			return nil
 		}
 		out.Count++
 		if entry.NoRate {
-			continue
+			return nil
 		}
 		amount, err := entry.Amount()
 		if err == nil {
 			out.Amount, err = out.Amount.Add(amount)
 		}
 		if err != nil {
-			return out, fmt.Errorf("reports: likely transfers: %w", err)
+			return fmt.Errorf("reports: likely transfers: %w", err)
 		}
+		return nil
+	}); err != nil {
+		return out, err
 	}
 	return out, nil
 }
@@ -297,20 +307,30 @@ func (r *report) basis(p *Page) error {
 func (r *report) checkedThrough() time.Time {
 	var out time.Time
 	seen := map[string]bool{}
+	unchecked := false
 	for _, side := range []lookback.Side{lookback.Out, lookback.In} {
-		for _, entry := range r.book.Entries(r.span.period(), side) {
+		_ = r.book.Visit(r.span.period(), side, func(entry lookback.Entry) error {
+			if unchecked {
+				return nil
+			}
 			id := entry.Transaction.AccountID
 			if seen[id] {
-				continue
+				return nil
 			}
 			seen[id] = true
 			through, ok := reconcile.Through(r.account[id].Reconciliations)
 			if !ok {
-				return time.Time{}
+				unchecked = true
+				out = time.Time{}
+				return nil
 			}
 			if out.IsZero() || through.Before(out) {
 				out = through
 			}
+			return nil
+		})
+		if unchecked {
+			return time.Time{}
 		}
 	}
 	return out
