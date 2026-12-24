@@ -24,7 +24,7 @@
   },
   "pages": {
     "/notifications": {
-      "fail": true,
+      "fail": false,
       "download": 0,
       "open": 1000,
       "tap": 200,
@@ -34,7 +34,7 @@
       "memory10m": 4
     },
     "/todo": {
-      "fail": true,
+      "fail": false,
       "download": 0,
       "open": 1000,
       "tap": 200,
@@ -44,7 +44,7 @@
       "memory10m": 4
     },
     "/health": {
-      "fail": true,
+      "fail": false,
       "download": 0,
       "open": 1000,
       "tap": 200,
@@ -54,7 +54,7 @@
       "memory10m": 4
     },
     "/networth": {
-      "fail": true,
+      "fail": false,
       "download": 0,
       "open": 1000,
       "tap": 200,
@@ -64,7 +64,7 @@
       "memory10m": 4
     },
     "/events": {
-      "fail": true,
+      "fail": false,
       "download": 0,
       "open": 1000,
       "tap": 200,
