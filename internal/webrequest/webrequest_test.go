@@ -108,3 +108,28 @@ func TestUntrustedContentCannotEndItself(t *testing.T) {
 		t.Fatalf("content is not marked as data:\n%s", got)
 	}
 }
+
+func TestToolArgumentsBecomeTheRequest(t *testing.T) {
+	search, err := SearchTool([]byte(`{"query":"tax  brackets"}`))
+	if want, _ := Search("tax brackets"); err != nil || search != want {
+		t.Errorf("search = %+v, %v", search, err)
+	}
+	page, err := PageTool([]byte(`{"url":"https://example.com/a"}`))
+	if want, _ := Page("https://example.com/a"); err != nil || page != want {
+		t.Errorf("page = %+v, %v", page, err)
+	}
+	for _, args := range []string{``, `{"query":7,"url":7}`, `{}`} {
+		if got, err := SearchTool([]byte(args)); err == nil {
+			t.Errorf("search with %q = %+v", args, got)
+		}
+		if got, err := PageTool([]byte(args)); err == nil {
+			t.Errorf("page with %q = %+v", args, got)
+		}
+	}
+	if got := page.Answer("hi"); got != Untrusted("example.com", "hi") {
+		t.Errorf("page answer = %q", got)
+	}
+	if got := search.Answer("hi"); got != Untrusted("a web search", "hi") {
+		t.Errorf("search answer = %q", got)
+	}
+}

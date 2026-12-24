@@ -4,6 +4,7 @@ package deploy_test
 
 import (
 	"os"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -634,13 +635,12 @@ func TestBackendToolchainPinnedForServerAndWASM(t *testing.T) {
 	// Pinning the toolchain is the invariant; the FROM line also carries a
 	// --platform=$BUILDPLATFORM prefix so the builder stays on the runner's arch
 	// while the output is cross-compiled to linux/amd64 for the droplet.
-	for _, want := range []string{
-		"golang:1.27-alpine AS build",
-		"-o /out/cashflux-server ./cmd/cashflux-server",
-	} {
-		if !strings.Contains(string(dockerfile), want) {
-			t.Fatalf("Dockerfile.server missing %q", want)
-		}
+	// The digest names the exact image, and the tag before it says which Go that is.
+	if !regexp.MustCompile(`golang:1\.27-alpine@sha256:[0-9a-f]{64} AS build\n`).Match(dockerfile) {
+		t.Fatal("Dockerfile.server does not build with golang:1.27-alpine, pinned by its digest")
+	}
+	if want := "-o /out/cashflux-server ./cmd/cashflux-server"; !strings.Contains(string(dockerfile), want) {
+		t.Fatalf("Dockerfile.server missing %q", want)
 	}
 	// Cross-compilation must be explicit: the maintainer's machine is arm64 and
 	// an image built for it runs nowhere on the droplet.

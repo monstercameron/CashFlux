@@ -20,7 +20,7 @@ func usePlansBilling() backendauth.BillingView {
 	connected, token := !pr.BackendDisabled, effectiveServerToken(pr)
 	offered := useCheckout(pr.ServerURL, connected)
 	status := useBillingStatus(pr.ServerURL, token, connected)
-	return backendauth.BillingFor(offered.CanCheckout(), connected && token != "", status.Status)
+	return offered.Billing(connected && token != "", status.Status)
 }
 
 type checkoutAnswer struct {

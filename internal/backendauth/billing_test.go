@@ -72,3 +72,13 @@ func TestPaymentIsMadeThroughAProviderTheServerOffers(t *testing.T) {
 		}
 	}
 }
+
+func TestAServerThatOffersNothingSellsNothing(t *testing.T) {
+	sells := Discovery{BillingEnabled: true, PaymentProviders: []string{"paypal"}}
+	if got := sells.Billing(false, ""); got != BillingFor(true, false, "") || sells.PayWith("stripe") != "paypal" {
+		t.Errorf("a server with PayPal: %+v, pay with %q", got, sells.PayWith("stripe"))
+	}
+	if got := (Discovery{}).Billing(false, ""); got != (BillingView{Closed: true}) || (Discovery{}).PayWith("stripe") != "" {
+		t.Errorf("no answer from a server: %+v", got)
+	}
+}

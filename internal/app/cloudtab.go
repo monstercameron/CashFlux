@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
-	"github.com/monstercameron/CashFlux/internal/backendauth"
 	"github.com/monstercameron/CashFlux/internal/prefs"
 	"github.com/monstercameron/CashFlux/internal/screens"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
@@ -96,9 +95,9 @@ func CloudConnectionPane() uic.Node {
 	subscription := useBillingStatus(pr.ServerURL, effectiveServerToken(pr), signedIn && !pr.BackendDisabled)
 	billing := cloudBillingProps{}
 	if connection.Phase == discoveryOK {
-		billing.Providers = connection.Discovery.PaymentProviders
+		billing.Server = connection.Discovery
 	}
-	billing.View = backendauth.BillingFor(connection.Phase == discoveryOK && connection.Discovery.CanCheckout(), signedIn, subscription.Status)
+	billing.View = billing.Server.Billing(signedIn, subscription.Status)
 	facts := cloudFacts{Disabled: pr.BackendDisabled, SignedIn: signedIn, Protected: protected, Hosted: hosted,
 		Setup: setup.Saved, State: status.State, Pending: status.Pending}
 	step := cloudNextStep(facts)
