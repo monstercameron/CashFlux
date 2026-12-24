@@ -13,6 +13,7 @@ package main
 
 import (
 	"bytes"
+	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -21,9 +22,11 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/buildinfo"
@@ -40,6 +43,8 @@ func main() {
 	flag.StringVar(&r.web, "web", "web", "the folder of the fonts and icons")
 	flag.IntVar(&r.schema, "schema", store.SchemaVersion, "the version of the format that this build saves")
 	flag.BoolVar(&r.whenClosed, "when-closed", false, "let this version take over without a question when no window is open")
+	flag.BoolVar(&r.compress, "compress", true, "write .gz and .br siblings next to the WebAssembly program for servePrecompressed")
+	flag.IntVar(&r.brotliQuality, "brotli-quality", 9, "brotli compression quality (0-11) for the .br sibling")
 	flag.Parse()
 	if err := r.write(); err != nil {
 		slog.Error("webrelease failed", "error", err)
@@ -51,6 +56,8 @@ type release struct {
 	wasm, loader, id, out, app, web string
 	schema                          int
 	whenClosed                      bool
+	compress                        bool
+	brotliQuality                   int
 }
 
 // file is one line of the worker's list.
@@ -136,6 +143,63 @@ func (r release) write() error {
 			return err
 		}
 	}
+	if r.compress {
+		if err := writeCompressed(r.out, path.Base(programPath), program, r.brotliQuality); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// writeCompressed writes .gz (always, stdlib) and .br (when brotli CLI or node is available) siblings
+// inside outDir beside base so internal/server's servePrecompressed can negotiate Content-Encoding.
+func writeCompressed(outDir, base string, raw []byte, brotliQuality int) error {
+	if brotliQuality < 0 || brotliQuality > 11 {
+		return fmt.Errorf("brotli quality %d is outside 0..11", brotliQuality)
+	}
+	if base == "" || base == "." || base == ".." || filepath.Base(base) != base || strings.ContainsAny(base, `/\`) {
+		return fmt.Errorf("invalid wasm filename %q", base)
+	}
+	root, err := os.OpenRoot(outDir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	var gzBuf bytes.Buffer
+	gw, err := gzip.NewWriterLevel(&gzBuf, gzip.BestCompression)
+	if err != nil {
+		return err
+	}
+	if _, err := gw.Write(raw); err != nil {
+		_ = gw.Close()
+		return err
+	}
+	if err := gw.Close(); err != nil {
+		return err
+	}
+	if err := root.WriteFile(base+".gz", gzBuf.Bytes(), 0o644); err != nil {
+		return err
+	}
+	return writeBrotli(filepath.Join(filepath.Clean(outDir), base), brotliQuality)
+}
+
+func writeBrotli(wasmPath string, quality int) error {
+	if bin, err := exec.LookPath("brotli"); err == nil {
+		cmd := exec.Command(bin, "-f", "-k", "-q", strconv.Itoa(quality), wasmPath)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			return fmt.Errorf("brotli failed: %w: %s", err, bytes.TrimSpace(out))
+		}
+		return nil
+	}
+	if node, err := exec.LookPath("node"); err == nil {
+		script := `const fs=require("node:fs"),zlib=require("node:zlib");const [src,q]=process.argv.slice(1);const raw=fs.readFileSync(src);const br=zlib.brotliCompressSync(raw,{params:{[zlib.constants.BROTLI_PARAM_QUALITY]:Number(q)}});fs.writeFileSync(src+".br",br);`
+		cmd := exec.Command(node, "-e", script, wasmPath, strconv.Itoa(quality))
+		if out, err := cmd.CombinedOutput(); err != nil {
+			return fmt.Errorf("node brotli failed: %w: %s", err, bytes.TrimSpace(out))
+		}
+		return nil
+	}
+	slog.Warn("no brotli or node found; skipping .br sibling (serving .gz fallback)", "file", wasmPath)
 	return nil
 }
 

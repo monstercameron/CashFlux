@@ -3,8 +3,12 @@
 package main
 
 import (
+	"bytes"
+	"compress/gzip"
 	"encoding/json"
+	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -19,7 +23,7 @@ func write(t *testing.T, program string) (release, string) {
 	dir := t.TempDir()
 	r := release{
 		wasm: filepath.Join(dir, "app.wasm"), loader: filepath.Join(dir, "wasm_exec.js"), id: "test-1", out: filepath.Join(dir, "out"),
-		app: "../../cmd/cashflux-web", web: "../../web", schema: 3,
+		app: "../../cmd/cashflux-web", web: "../../web", schema: 3, brotliQuality: 9,
 	}
 	for name, text := range map[string]string{r.wasm: "\x00asm" + program, r.loader: "class Go {}"} {
 		if err := os.WriteFile(name, []byte(text), 0o600); err != nil {
@@ -170,5 +174,66 @@ func TestTheWorkerKnowsTheServersAddresses(t *testing.T) {
 	worker := list(read(t, "../../cmd/cashflux-web/sw.js"), "const SERVER = [")
 	if len(server) == 0 || !slices.Equal(server, worker) {
 		t.Errorf("the server has %v, the worker %v", server, worker)
+	}
+}
+
+func TestCompressedSiblingsMatchProgram(t *testing.T) {
+	dir := t.TempDir()
+	payload := []byte("\x00asm" + strings.Repeat("cashflux-wasm-bytes-", 200))
+	r := release{
+		wasm: filepath.Join(dir, "app.wasm"), loader: filepath.Join(dir, "wasm_exec.js"), id: "test-br", out: filepath.Join(dir, "out"),
+		app: "../../cmd/cashflux-web", web: "../../web", schema: 3, compress: true, brotliQuality: 9,
+	}
+	if err := os.WriteFile(r.wasm, payload, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(r.loader, []byte("class Go {}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.write(); err != nil {
+		t.Fatal(err)
+	}
+	programPath := "/app." + hash(payload)[:16] + ".wasm"
+	list := listOf(t, r.out)
+	for _, f := range list.Files {
+		if strings.HasSuffix(f.Path, ".gz") || strings.HasSuffix(f.Path, ".br") {
+			t.Errorf("sw.js lists compressed sibling %s directly", f.Path)
+		}
+	}
+	gzRaw := read(t, r.out, programPath+".gz")
+	gr, err := gzip.NewReader(bytes.NewReader(gzRaw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gr.Close()
+	got, err := io.ReadAll(gr)
+	if err != nil || !bytes.Equal(got, payload) {
+		t.Fatalf("gzip roundtrip mismatch: err=%v len=%d want=%d", err, len(got), len(payload))
+	}
+	if len(gzRaw) >= len(payload) {
+		t.Errorf("gzip did not shrink payload: %d >= %d", len(gzRaw), len(payload))
+	}
+	_, hasBrotli := exec.LookPath("brotli")
+	node, hasNode := exec.LookPath("node")
+	if hasBrotli == nil || hasNode == nil {
+		brRaw := read(t, r.out, programPath+".br")
+		if len(brRaw) == 0 || len(brRaw) >= len(payload) {
+			t.Errorf("brotli size unexpected: %d (raw %d)", len(brRaw), len(payload))
+		}
+		if hasNode == nil {
+			out, err := exec.Command(node, "-e", `const fs=require("node:fs"),zlib=require("node:zlib");process.stdout.write(zlib.brotliDecompressSync(fs.readFileSync(process.argv[1])));`, filepath.Join(r.out, filepath.FromSlash(programPath+".br"))).Output()
+			if err != nil || !bytes.Equal(out, payload) {
+				t.Fatalf("brotli roundtrip mismatch: err=%v len=%d want=%d", err, len(out), len(payload))
+			}
+		}
+	}
+	bad := r
+	bad.out = filepath.Join(t.TempDir(), "bad")
+	bad.brotliQuality = 12
+	if err := bad.write(); err == nil {
+		t.Error("accepted out-of-range brotli quality")
+	}
+	if err := writeCompressed(r.out, "../escape.wasm", payload, 9); err == nil {
+		t.Error("accepted traversal filename")
 	}
 }
