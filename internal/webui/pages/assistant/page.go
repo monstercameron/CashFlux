@@ -187,8 +187,8 @@ func (p *page) body(ctx context.Context) h.Node {
 				Label: kit.Msg("web.assistant.view"), Value: view,
 				Tabs: []widgets.Tab{
 					{ID: askView, Label: kit.Msg("web.assistant.view.ask"), Body: p.startView},
-					{ID: insightsView, Label: kit.Msg("web.assistant.view.insights"), Body: p.noticed},
-					{ID: automationsView, Label: kit.Msg("web.assistant.view.automations"), Body: p.byItself},
+					{ID: insightsView, Label: kit.Msg("web.assistant.view.insights"), Body: func(ctx context.Context) h.Node { return h.If(p.shows(insightsView), p.noticed) }},
+					{ID: automationsView, Label: kit.Msg("web.assistant.view.automations"), Body: func(ctx context.Context) h.Node { return h.If(p.shows(automationsView), p.byItself) }},
 				},
 				OnChange: func(id string) {
 					if id == askView {
