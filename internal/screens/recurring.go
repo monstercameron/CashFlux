@@ -29,8 +29,8 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/engineenv"
 	"github.com/monstercameron/CashFlux/internal/icon"
+	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
 	recurringkernel "github.com/monstercameron/CashFlux/internal/kernel/recurring"
-	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/recurdiscover"
 	"github.com/monstercameron/CashFlux/internal/recurringview"
@@ -253,9 +253,11 @@ func addRecurringButton() ui.Node {
 type rhythmView struct {
 	recurView
 	Now         time.Time
-	PayCycle    runway.PayCycle
-	Tide        []cashflow.Event
-	Overdue     []recurOccurrence
+	PayCycle        runway.PayCycle
+	Tide            []cashflow.Event
+	ForecastErr     error
+	ForecastMissing []string
+	Overdue         []recurOccurrence
 	Agenda      []recurOccurrence
 	Discover    recurdiscover.Result
 	LateCharges []subscriptions.LateCharge
@@ -291,23 +293,14 @@ func computeRhythm(app *appstate.App, now time.Time, withDiscovery bool) rhythmV
 		}
 	}
 
-	// Tideline: liquid cash + the ACTIVE recurring flows drive the pay-cycle band.
-	active := make([]domain.Recurring, 0, len(rv.Flows))
-	for _, r := range rv.Flows {
-		if r.Active() {
-			active = append(active, r)
-		}
-	}
-	if liquid, err := ledger.LiquidBalance(app.Accounts(), app.Transactions(), rv.Rates); err == nil {
-		rv.LiquidMinor = liquid.Amount
-	}
-	if pc, err := runway.Tideline(rv.LiquidMinor, active, now, rv.Rates); err == nil {
-		rv.PayCycle = pc
-		// WindowDays+1: the window is sized to the next income event, and Events
-		// is half-open (day < days), so asking for exactly WindowDays drops the
-		// very paycheck that anchors the cycle — the band then renders with no
-		// income up-tick at all.
-		rv.Tide, _ = runway.Events(active, now, pc.WindowDays+1, rv.Rates)
+	// Forecast: read from the kernel so overdue bills, debt minimums, early
+	// payments, and future-dated entries match the rest of the app (#534).
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+	if page, err := recurringPage(app, today, today); err != nil {
+		rv.ForecastErr = err
+	} else {
+		rv.LiquidMinor = page.Forecast.Start.Amount.Amount - page.Forecast.Overdrawn.Amount.Amount
+		rv.PayCycle, rv.Tide, rv.ForecastMissing = payCycleFromForecast(page.Forecast)
 	}
 
 	// Discovery: evidence-carrying candidates + the cluster matches that belong to
@@ -541,11 +534,19 @@ func rhyHeroSection(rv rhythmView, onAddIncome any) ui.Node {
 	// schedule) is the honest threshold for calling a cycle tight.
 	keepFloor := uistate.BillsSmartConfigGet().MinKeepMinor
 	band := Div(css.Class("rhy-tide"),
-		rhyTideline(rv.PayCycle, rv.Tide, rv.Base, rv.Dec, rv.Now),
-		rhyPinchNote(rv.PayCycle, rv.Base, keepFloor),
-		If(!rv.PayCycle.HasIncome,
-			Button(css.Class("btn btn-sm", tw.Mt2), Type("button"), Attr("data-testid", "rhy-add-income"),
-				OnClick(onAddIncome), uistate.T("rhythm.tideAddIncome"))),
+		If(rv.ForecastErr != nil,
+			P(css.Class("muted"), Attr("role", "status"), Attr("data-testid", "rhy-forecast-err"),
+				uistate.KernelProblem(rv.ForecastErr))),
+		If(rv.ForecastErr == nil, Fragment(
+			rhyTideline(rv.PayCycle, rv.Tide, rv.Base, rv.Dec, rv.Now),
+			rhyPinchNote(rv.PayCycle, rv.Base, keepFloor),
+			If(len(rv.ForecastMissing) > 0,
+				P(css.Class("muted"), Attr("role", "status"), Attr("data-testid", "rhy-forecast-missing"),
+					uistate.T("rhythm.noRate", strings.Join(rv.ForecastMissing, ", ")))),
+			If(!rv.PayCycle.HasIncome,
+				Button(css.Class("btn btn-sm", tw.Mt2), Type("button"), Attr("data-testid", "rhy-add-income"),
+					OnClick(onAddIncome), uistate.T("rhythm.tideAddIncome"))),
+		)),
 	)
 	return rhySection("sec-overview", uistate.T("rhythm.heroTitle"), uistate.T("rhythm.heroNote"), nil,
 		Div(css.Class("rhy-hero"), band, stats))
@@ -795,4 +796,71 @@ func stillChargingText(w cancelwatch.Status, rates currency.Rates) string {
 		text += " · " + uistate.T("rhythm.noRate", strings.Join(missing, ", "))
 	}
 	return text
+}
+
+func recurringPage(app *appstate.App, from, to time.Time) (recurringkernel.Page, error) {
+	var host *apphost.Host
+	var err error
+	if app == appstate.Default {
+		host, err = uistate.Kernel()
+	} else {
+		host, err = apphost.New(app, apphost.Options{})
+	}
+	if err != nil {
+		return recurringkernel.Page{}, err
+	}
+	return host.Recurring.Page(context.Background(), recurringkernel.View{From: from, To: to})
+}
+
+func missingFromTotals(lists ...[]string) []string {
+	var out []string
+	for _, list := range lists {
+		out = append(out, list...)
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+func payCycleFromForecast(f recurringkernel.Forecast) (runway.PayCycle, []cashflow.Event, []string) {
+	missing := missingFromTotals(f.Start.Missing, f.Overdrawn.Missing, f.In.Missing, f.Out.Missing)
+	if len(f.Days) == 0 {
+		return runway.PayCycle{NextIncomeDay: -1}, nil, missing
+	}
+	today := f.Days[0].Day
+	windowDays := max(len(f.Days)-1, 1)
+	nextIncomeDay := -1
+	if !f.NextIncome.IsZero() {
+		nextIncomeDay = max(0, int(f.NextIncome.Sub(today).Hours()/24))
+	}
+	pc := runway.PayCycle{
+		WindowDays:    windowDays,
+		NextIncomeDay: nextIncomeDay,
+		HasIncome:     !f.NextIncome.IsZero(),
+		StartMinor:    f.Start.Amount.Amount - f.Overdrawn.Amount.Amount,
+		Cushion:       make([]cashflow.DailyBalance, len(f.Days)),
+	}
+	for i, d := range f.Days {
+		pc.Cushion[i] = cashflow.DailyBalance{Day: i, Balance: d.Amount.Amount}
+	}
+	pc.Pinch = runway.Pinch{
+		Day:         max(0, int(f.Low.Day.Sub(today).Hours()/24)),
+		Date:        f.Low.Day,
+		AmountMinor: f.Low.Amount.Amount,
+		Negative:    f.Low.Amount.IsNegative(),
+	}
+	events := make([]cashflow.Event, 0, len(f.Events))
+	for _, e := range f.Events {
+		if e.Value == nil {
+			continue
+		}
+		events = append(events, cashflow.Event{
+			Day:    max(0, int(e.Day.Sub(today).Hours()/24)),
+			Amount: e.Value.Amount,
+			Label:  e.Name,
+		})
+	}
+	return pc, events, missing
 }
