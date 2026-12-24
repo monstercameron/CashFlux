@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
@@ -34,8 +35,10 @@ func (l *list) drawerKey(t *rx.Track) string {
 	return l.rc.Query(t, design.OpenKey)
 }
 
+func (l *list) isSmart(t *rx.Track) bool { return l.rc.Query(t, smartKey) == smartValue }
+
 func (l *list) close() {
-	words := []string{design.OpenKey, "", fileKey, "", sendKey, "", takeBackKey, "", paymentKey, ""}
+	words := []string{design.OpenKey, "", smartKey, "", fileKey, "", sendKey, "", takeBackKey, "", paymentKey, ""}
 	if l.rc.PeekQuery(design.OpenKey) == design.OpenNew {
 		words = append(words, accountKey, "")
 	}
@@ -64,7 +67,12 @@ func (l *list) drawer(ctx context.Context) h.Node {
 func (l *list) drawerTitle(key string) kit.Text {
 	switch {
 	case key == design.OpenNew, strings.HasPrefix(key, keyFile):
-		return kit.Msg("web.documents.new")
+		return kit.Fn(func(t *rx.Track) string {
+			if l.isSmart(t) {
+				return i18n.T(l.ctx, "web.documents.smart.title")
+			}
+			return i18n.T(l.ctx, "web.documents.new")
+		})
 	case strings.HasPrefix(key, keySend):
 		return kit.Msg("web.documents.send")
 	case strings.HasPrefix(key, keyTakeBack):

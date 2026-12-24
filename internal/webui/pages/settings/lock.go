@@ -289,8 +289,8 @@ func (p *page) removeLock(ctx context.Context, now settings.LockStatus, close fu
 func (p *page) signIn(ctx context.Context, now settings.LockStatus, account string, close func()) h.Node {
 	if !now.On {
 		return design.Record(ctx, design.RecordOpts{
-			Answer: always([]design.Sentence{design.Say("web.settings.signIn.noLock")}), Close: close,
-			Main: &widgets.Action{ID: "lock-first", Label: kit.Msg("web.settings.lock.set"), OnClick: func() { p.rc.Navigate(at(vault, lockDrawer)) }},
+			Answer: always([]design.Sentence{design.Say("web.settings.signIn.noLock")}),
+			Main:   &widgets.Action{ID: "lock-first", Label: kit.Msg("web.settings.lock.set"), OnClick: func() { p.rc.Navigate(at(vault, lockDrawer)) }},
 		})
 	}
 	data := design.Read(ctx, func(ctx context.Context) (settings.SavedSignIn, error) { return p.area.SignInOf(ctx, account) })

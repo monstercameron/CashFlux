@@ -38,7 +38,7 @@ func (p *page) connect(ctx context.Context, now rx.Getter[settings.SyncStatus], 
 		case settings.StepStart:
 			form = p.startStep(ctx, status, close)
 		default:
-			return design.Record(ctx, design.RecordOpts{Answer: always([]design.Sentence{design.Say("web.settings.sync.connected")}), Close: close})
+			return design.Record(ctx, design.RecordOpts{Answer: always([]design.Sentence{design.Say("web.settings.sync.connected")})})
 		}
 		return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
 			func(ctx context.Context) h.Node { return h.P(ds.Prose, h.T(stepOf(ctx, status))) },
@@ -92,7 +92,7 @@ func (p *page) startStep(ctx context.Context, now settings.SyncStatus, close fun
 	if len(now.Households) == 0 {
 		return design.Record(ctx, design.RecordOpts{
 			Answer: always([]design.Sentence{design.Say("web.settings.sync.start.text", design.Figure("name", now.Household, design.Plain),
-				design.Word("inside", inside), design.Figure("server", server, design.Plain))}), Close: close,
+				design.Word("inside", inside), design.Figure("server", server, design.Plain))}),
 			Main: &widgets.Action{ID: "start-sync", Label: kit.Msg("web.settings.sync.start"), Busy: p.run.IsBusy, OnClick: func() {
 				p.act(kit.Msg("web.settings.sync.started"), func(ctx context.Context) error { return p.area.StartSync(ctx, "") }, close)
 			}},

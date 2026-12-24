@@ -47,6 +47,10 @@ func (l *list) draw(ctx context.Context) h.Node {
 	l.refresh = l.data.Reload
 	rx.WatchSync(ctx, l.toReview)
 	add := widgets.Action{ID: "add", Label: kit.Msg("web.documents.new"), OnClick: func() { l.open(design.OpenKey, design.OpenNew) }}
+	smart := design.SmartWith(ctx, widgets.Action{
+		ID: "import-smart", Label: kit.Msg("web.documents.smart.button"), Variant: kit.Outline,
+		OnClick: func() { l.open(design.OpenKey, design.OpenNew, smartKey, smartValue) },
+	}, "web.smart.import")
 	canAdd := design.Field(l.data, func(page documents.Page) bool { return page.CanEdit && page.Answer.Case != documents.Empty })
 	return h.Fragment(
 		design.Page(ctx, design.PageOpts{
@@ -55,7 +59,7 @@ func (l *list) draw(ctx context.Context) h.Node {
 					add.OnClick()
 				}
 			}},
-			Title: kit.Msg("web.documents.title"), Main: &add, MainWhen: canAdd,
+			Title: kit.Msg("web.documents.title"), Second: &smart, Main: &add, MainWhen: canAdd,
 			MoreFn: design.Field(l.data, func(page documents.Page) []widgets.MenuEntry {
 				if page.Answer.Case == documents.Empty {
 					return nil

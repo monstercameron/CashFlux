@@ -137,7 +137,7 @@ func (e *example) Read(_ context.Context, id string, file documents.File) (docum
 	}
 	fresh.count()
 	e.imports = append([]*sample{fresh}, e.imports...)
-	return documents.Outcome{ImportID: id, NeedsService: fresh.Unread}, nil
+	return documents.Outcome{ImportID: id, NeedsService: fresh.Unread, ServiceToo: strings.EqualFold(path.Ext(file.Name), ".pdf")}, nil
 }
 
 func (e *example) Offer(_ context.Context, id string, ask documents.Ask) (documents.Offer, error) {
@@ -145,7 +145,14 @@ func (e *example) Offer(_ context.Context, id string, ask documents.Ask) (docume
 	defer e.mu.Unlock()
 	s, err := e.find(id, false)
 	cost := exampleUSD(1)
-	return documents.Offer{Agreed: "yes", Ask: ask, File: s.File, Service: "OpenAI", Through: documents.OwnKey, Picture: true, Size: 1_240_000, Lines: s.NoCategory, Cost: &cost}, err
+	if err != nil {
+		return documents.Offer{}, err
+	}
+	out := documents.Offer{Agreed: "yes", Ask: ask, File: s.File, Service: "OpenAI", Through: documents.OwnKey, Picture: s.Unread, Size: 1_240_000, Lines: s.NoCategory, Cost: &cost}
+	if ask == documents.AskRead && !s.Unread {
+		out.Read, out.Lines = true, s.Counts.Lines
+	}
+	return out, nil
 }
 
 // AskSmart asks nobody: the example has its proposals already.

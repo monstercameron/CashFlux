@@ -34,6 +34,8 @@ const (
 	reviewKey   = "review"
 	sendKey     = "send"
 	showKey     = "show"
+	smartKey    = "smart"
+	smartValue  = "yes"
 	takeBackKey = "takeback"
 	paymentKey  = "transaction"
 )

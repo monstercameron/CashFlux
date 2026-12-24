@@ -95,7 +95,6 @@ func (p *page) oldWebKey(ctx context.Context, close func()) h.Node {
 			}
 			return []design.Sentence{design.Say("web.settings.ai.webKey.text")}
 		},
-		Close: close,
 		Main: &widgets.Action{ID: "web-key", Label: kit.Msg("web.settings.ai.webKey.do"), Busy: p.run.IsBusy, OnClick: func() {
 			damaged := false
 			p.act(kit.Text{}, func(ctx context.Context) error {

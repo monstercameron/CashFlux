@@ -47,6 +47,11 @@ func (r *review) read(context.Context) h.Node {
 func (r *review) settings(ctx context.Context, open bool) h.Node {
 	now := r.now(rx.Untracked())
 	var items []func(context.Context) h.Node
+	if !open && now.ReadBy != "" {
+		items = append(items, func(ctx context.Context) h.Node {
+			return h.P(kit.Msg("web.documents.read.by", i18n.Str("service", now.ReadBy)).Node(ctx))
+		})
+	}
 	for _, question := range now.Questions {
 		if question.Open || !open {
 			items = append(items, func(ctx context.Context) h.Node { return r.question(ctx, now, question) })
@@ -56,7 +61,7 @@ func (r *review) settings(ctx context.Context, open bool) h.Node {
 		items = append(items, r.columns)
 	}
 	remembered := func(q documents.Question) bool { return q.Kind != documents.QuestionEnd }
-	if !open && now.Account != "" && (len(now.Columns) > 0 || slices.ContainsFunc(now.Questions, remembered)) {
+	if !open && now.Account != "" && now.ReadBy == "" && (len(now.Columns) > 0 || slices.ContainsFunc(now.Questions, remembered)) {
 		items = append(items, func(ctx context.Context) h.Node {
 			return h.P(kit.Msg("web.documents.read.kept", i18n.Str("account", now.Account)).Node(ctx))
 		})
@@ -65,8 +70,11 @@ func (r *review) settings(ctx context.Context, open bool) h.Node {
 }
 
 func (r *review) question(ctx context.Context, now documents.Review, question documents.Question) h.Node {
-	if question.Kind == documents.QuestionEnd {
+	switch question.Kind {
+	case documents.QuestionEnd:
 		return r.ending(ctx)
+	case documents.QuestionSums:
+		return r.missing(ctx)
 	}
 	chosen := rx.New(question.Chosen)
 	rx.WatchSync(ctx, func(t *rx.Track) {
@@ -114,6 +122,49 @@ func (r *review) ending(ctx context.Context) h.Node {
 					return r.area.Answer(ctx, r.id, documents.QuestionEnd, documents.Accept)
 				}, nil)
 			}}))
+		})
+	})
+}
+
+// missing says that the lines a service read do not add up to the statement, and leads to what can be done
+// about it. Nothing is added before a person has seen that.
+func (r *review) missing(ctx context.Context) h.Node {
+	asked := func(t *rx.Track) documents.Question {
+		for _, question := range r.now(t).Questions {
+			if question.Kind == documents.QuestionSums {
+				return question
+			}
+		}
+		return documents.Question{}
+	}
+	says := kit.Fn(func(t *rx.Track) string {
+		amount := asked(t).Amount
+		if amount == nil {
+			return ""
+		}
+		key := "web.documents.read.sums.over"
+		if amount.IsNegative() {
+			key = "web.documents.read.sums.short"
+		}
+		return i18n.T(ctx, key, i18n.Str("amount", design.AmountText(amount.Abs())))
+	})
+	button := func(id, label string, variant kit.Variant, press func()) func(context.Context) h.Node {
+		return func(ctx context.Context) h.Node {
+			return design.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: id}, Label: kit.Msg(label), Variant: variant, Busy: r.do.IsBusy, OnClick: press})
+		}
+	}
+	return stack(ctx, widgets.GapSM, func(ctx context.Context) h.Node { return h.P(says.Node(ctx)) }, func(context.Context) h.Node {
+		return h.If(func(t *rx.Track) bool { return asked(t).Open && r.now(t).CanEdit }, func(ctx context.Context) h.Node {
+			items := []func(context.Context) h.Node{button("sums-line", "web.documents.review.line", kit.Secondary, func() { r.open(lineKey, design.OpenNew) })}
+			if r.now(rx.Untracked()).ReadsAgain {
+				items = append(items, button("sums-again", "web.documents.review.smartAgain", kit.Secondary, func() { r.open(sendKey, sendsFile) }))
+			}
+			items = append(items, button("question-sums", "web.documents.read.sums.do", kit.Ghost, func() {
+				r.run(ctx, kit.Msg("web.documents.did.answer"), func(ctx context.Context) (kernel.Receipt, error) {
+					return r.area.Answer(ctx, r.id, documents.QuestionSums, documents.Accept)
+				}, nil)
+			}))
+			return widgets.Stack(ctx, widgets.StackOpts{Row: true, Wrap: true, Gap: widgets.GapSM, Items: items})
 		})
 	})
 }

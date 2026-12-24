@@ -102,7 +102,6 @@ func (p *page) confirmBase(ctx context.Context, now settings.Currencies, plan pl
 			})
 		}},
 		Actions: []widgets.Action{{ID: "base-back", Label: kit.Msg("web.settings.stepBack"), Variant: kit.Ghost, OnClick: back}},
-		Close:   close,
 	})
 }
 

@@ -50,7 +50,7 @@ func (p *page) restore(ctx context.Context, close func()) h.Node {
 
 func (p *page) choose(ctx context.Context, r *restoring, close func()) h.Node {
 	return design.Record(ctx, design.RecordOpts{
-		Answer: always([]design.Sentence{design.Say("web.settings.restore.what")}), Close: close,
+		Answer: always([]design.Sentence{design.Say("web.settings.restore.what")}),
 		Sections: []design.Section{{Title: kit.Msg("web.settings.restore.file"), Body: func(ctx context.Context) h.Node {
 			return widgets.FileDrop(ctx, widgets.FileDropOpts{
 				Common: kit.Common{ID: "file", Disabled: p.run.IsBusy}, Title: kit.Msg("web.settings.restore.drop"), Prompt: kit.Msg("web.settings.restore.drop.text"),
@@ -103,7 +103,7 @@ func (p *page) passphrase(ctx context.Context, r *restoring, close func()) h.Nod
 
 // decide shows what the file is and what it would do, with everything that would be lost.
 func (p *page) decide(ctx context.Context, r *restoring, close func()) h.Node {
-	o := design.RecordOpts{Close: close}
+	o := design.RecordOpts{}
 	again := widgets.Action{ID: "another", Label: kit.Msg("web.settings.restore.another"), Variant: kit.Ghost, OnClick: func() { r.step.Set(chooseStep) }}
 	o.Actions = []widgets.Action{again}
 	if r.in.Kind == settings.IncomingTransactions {

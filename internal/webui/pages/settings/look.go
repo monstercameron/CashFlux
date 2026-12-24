@@ -171,7 +171,7 @@ func (p *page) standardRow(ctx context.Context, now settings.Appearance) design.
 // menu shows or hides each page with a switch.
 func (p *page) menu(ctx context.Context, now rx.Getter[settings.Appearance], close func()) h.Node {
 	return design.Record(ctx, design.RecordOpts{
-		Answer: rx.Const([]design.Sentence{design.Say("web.settings.menu.text")}), Close: close,
+		Answer: rx.Const([]design.Sentence{design.Say("web.settings.menu.text")}),
 		Sections: []design.Section{{Title: kit.Msg("web.settings.menu.pages"), Body: func(ctx context.Context) h.Node {
 			return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.settings.menu.pages"), Plain: true, Rows: func(t *rx.Track) []design.Row {
 				all := now(t).Pages

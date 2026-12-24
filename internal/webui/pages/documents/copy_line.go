@@ -19,6 +19,7 @@ var lineCopy = i18n.Catalog{
 		"web.documents.line.bad.amount":   "The amount cannot be read.",
 		"web.documents.line.bad.text":     "The text is missing.",
 		"web.documents.line.bad.currency": "It is in {currency}, and the account is not.",
+		"web.documents.line.bad.strange":  "Its day does not fit the days of the statement.",
 		"web.documents.line.bad.short":    "The line has too few columns.",
 
 		"web.documents.ask.count":      "Question {number} of {total}",

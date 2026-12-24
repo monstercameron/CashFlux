@@ -209,7 +209,7 @@ func (p *page) conflict(ctx context.Context, close func()) h.Node {
 			}
 			combine := end(settings.ResolveCombine, kit.Primary)
 			return design.Record(ctx, design.RecordOpts{
-				Answer: always([]design.Sentence{design.Say("web.settings.sync.conflict.text")}), Close: close, Main: &combine,
+				Answer: always([]design.Sentence{design.Say("web.settings.sync.conflict.text")}), Main: &combine,
 				Actions: []widgets.Action{end(settings.ResolveServer, kit.Ghost), end(settings.ResolveHere, kit.Ghost)},
 				Sections: []design.Section{{Title: kit.Msg("web.settings.sync.differs"), Body: func(ctx context.Context) h.Node {
 					return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.settings.sync.differs"), Plain: true, Rows: func(t *rx.Track) []design.Row {

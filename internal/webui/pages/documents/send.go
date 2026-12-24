@@ -67,12 +67,27 @@ func (s *sending) kind(o documents.Offer) string {
 	return "file"
 }
 
+// reason says why somebody may want to send this.
+func (s *sending) reason(ctx context.Context, o documents.Offer) design.Sentence {
+	file := design.Word("file", fileName(ctx, o.File))
+	switch {
+	case s.names:
+		return design.SayCount("web.documents.send.whyNames", o.Lines)
+	case o.Read && o.Answered > 0:
+		return design.SayCount("web.documents.send.whyAnswered", o.Answered, file)
+	case o.ReadBy != "":
+		return design.SayCount("web.documents.send.whyOnceMore", o.Lines, file, design.Word("service", o.ReadBy))
+	case o.Read:
+		return design.SayCount("web.documents.send.whyAgain", o.Lines, file)
+	case o.Locked:
+		return design.Say("web.documents.send.whyLocked", file)
+	}
+	return design.Say("web.documents.send.why", file)
+}
+
 func (s *sending) ask(ctx context.Context, o documents.Offer, again func()) h.Node {
 	what := s.kind(o)
-	reason := design.Say("web.documents.send.why", design.Word("file", fileName(ctx, o.File)))
-	if s.names {
-		reason = design.SayCount("web.documents.send.whyNames", o.Lines)
-	}
+	reason := s.reason(ctx, o)
 	cost := i18n.T(ctx, "web.documents.send.costUnknown")
 	if o.Cost != nil {
 		cost = i18n.T(ctx, "web.documents.send.about", i18n.Str("amount", design.AmountText(*o.Cost)))
@@ -80,14 +95,19 @@ func (s *sending) ask(ctx context.Context, o documents.Offer, again func()) h.No
 	return stack(ctx, "",
 		func(ctx context.Context) h.Node { return h.P(reason.Nodes(ctx)) },
 		func(ctx context.Context) h.Node {
-			return widgets.Descriptions(ctx, widgets.DescriptionsOpts{Inline: true, Items: []widgets.Description{
-				{Term: kit.Msg("web.documents.send.to"), Value: kit.Msg("web.documents.send.through."+string(o.Through), i18n.Str("service", o.Service))},
-				{Term: kit.Msg("web.documents.send.what"), Value: kit.Msg("web.documents.send.what."+what, i18n.Str("size", design.Bytes(ctx, o.Size)))},
-				{Term: kit.Msg("web.documents.send.cost"), Value: kit.Lit(cost)},
-			}})
+			return design.Facts(ctx, []design.FactItem{
+				{Term: kit.Msg("web.documents.send.to"), Value: i18n.T(ctx, "web.documents.send.through."+string(o.Through), i18n.Str("service", o.Service))},
+				{Term: kit.Msg("web.documents.send.what"), Value: i18n.T(ctx, "web.documents.send.what."+what, i18n.Str("size", design.Bytes(ctx, o.Size)))},
+				{Term: kit.Msg("web.documents.send.cost"), Value: cost},
+			})
 		},
 		func(ctx context.Context) h.Node { return h.P(kit.Msg("web.documents.send.care." + what).Node(ctx)) },
 		s.refusal,
+		func(context.Context) h.Node {
+			return h.If(func(t *rx.Track) bool { return s.busy.Get(t) && !s.names }, func(ctx context.Context) h.Node {
+				return design.Notice(ctx, widgets.AlertOpts{Live: true, Text: kit.Msg("web.documents.send.patience")})
+			})
+		},
 		func(ctx context.Context) h.Node { return s.buttons(ctx, o, again) },
 	)
 }
@@ -117,10 +137,17 @@ func (s *sending) buttons(ctx context.Context, o documents.Offer, again func()) 
 			return kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "setup"}, Label: kit.Msg("web.documents.send.settings"), Href: aiSettings})
 		})
 	}
-	if !s.names {
-		items = append(items, button("type", "type", kit.Ghost, func() { s.rc.Navigate("/transactions?open=new") }))
+	switch {
+	case o.Read && s.rc.PeekQuery(reviewKey) != "":
+		items = append(items, button("later", "not", kit.Ghost, func() { s.close() }))
+	case o.Read:
+		items = append(items, button("here", "here", kit.Secondary, func() { s.goTo(reviewKey, s.id) }))
+	default:
+		if !s.names {
+			items = append(items, button("type", "type", kit.Ghost, func() { s.rc.Navigate("/transactions?open=new") }))
+		}
+		items = append(items, button("later", "not", kit.Ghost, func() { s.close() }))
 	}
-	items = append(items, button("later", "not", kit.Ghost, func() { s.close() }))
 	return widgets.Stack(ctx, widgets.StackOpts{Row: true, Wrap: true, Gap: widgets.GapSM, Items: items})
 }
 
@@ -180,6 +207,7 @@ func (s *sending) send(o documents.Offer, again func()) {
 			s.close()
 			return
 		}
+		sayOthers(ctx, outcome.Others)
 		s.goTo(reviewKey, outcome.ImportID)
 	})
 }
