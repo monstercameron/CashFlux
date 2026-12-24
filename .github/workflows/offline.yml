@@ -4,6 +4,7 @@ name: Offline start
 # new one and back (#755). It uses the real worker and page with a program of a few bytes, so nothing is
 # built and it takes seconds. After a train that lands, when one of the files below has changed.
 on:
+  workflow_dispatch:
   push:
     branches: ["feature/v2", "feature/close-issues"]
     paths:
