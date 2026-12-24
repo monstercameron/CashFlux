@@ -13,10 +13,10 @@ import (
 )
 
 func refNewSides(all []domain.Transaction, rates currency.Rates, accounts ...domain.Account) Sides {
-	s := Sides{rates: rates, accounts: accounts, byID: make(map[string]domain.Transaction, len(all)),
+	s := Sides{rates: rates, accounts: accounts, all: all, byID: make(map[string]int, len(all)),
 		grouped: map[groupedSide]string{}, alike: map[alikeSide][]string{}}
-	for _, t := range all {
-		s.byID[t.ID] = t
+	for i, t := range all {
+		s.byID[t.ID] = i
 		if !t.IsTransfer() {
 			continue
 		}
