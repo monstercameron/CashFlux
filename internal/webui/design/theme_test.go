@@ -137,6 +137,12 @@ func TestMessagesAlignTheirContents(t *testing.T) {
 		"--toast-line:var(--fw-text-md)",
 		":first-child:has(>strong){--toast-line:var(--fw-text-base)",
 		"padding-block:max(0px,calc((var(--toast-row)-var(--toast-line)*var(--fw-leading-normal))/2))",
+		"flex-wrap:wrap;align-items:center;gap:var(--fw-space-2xs);padding:var(--fw-space-xs)",
+		"order:1;margin-block-start:0",
+		"display:contents",
+		"order:0;flex-basis:100%;padding-block:0",
+		":is([data-toast-width][data-tone]>span+div>span){order:2}",
+		":is([data-toast-width][data-tone]>span+div+span){order:3;margin-inline-start:auto}",
 	} {
 		if !strings.Contains(css, want) {
 			t.Errorf("missing toast alignment rule %s", want)

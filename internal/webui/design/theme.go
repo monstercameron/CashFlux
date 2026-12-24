@@ -71,6 +71,7 @@ func GlobalCSS(theme ds.Config) []css.GlobalRule {
 			Weight: weights, Style: "normal", Display: "swap", UnicodeRange: letters,
 		})
 	}
+	toastNarrow := "(max-width: " + ds.Value("--fw-size-toast-narrow") + ")"
 	return append(append(append([]css.GlobalRule{
 		face("Besley", "besley-latin", "400 900", latin),
 		face("Besley", "besley-latin-ext", "400 900", latinExt),
@@ -81,13 +82,22 @@ func GlobalCSS(theme ds.Config) []css.GlobalRule {
 		// the page. The widget always puts it below them: monstercameron/GoWebFrameWidgets#284.
 		// The icon, first line of words, action button and close button share one vertical centre line;
 		// the widget aligns them at the top edge, so a shorter icon and single line sit above the close button.
-		css.Global(css.LayerWhen, "[data-toast-width] [data-tone]", css.Decls("--toast-row: var(--fw-control-icon-sm)")),
+		// In a narrow stack at large text sizes, put the words on the first row and keep the mark, action
+		// and close button on a single row below so no empty strip sits above the words.
+		// Temporary until CashFlux upgrades to GoWebFrameWidgets v0.22.0 (with GoWebFrameWerks v1.24.0),
+		// which fixes monstercameron/GoWebFrameWidgets#319 and #322; remove these rules together then.
+		css.Global(css.LayerWhen, "[data-toast-width] [data-tone]", css.Decls("--toast-row: var(--fw-control-icon-sm)"),
+			css.Container(toastNarrow, css.Decls("flex-wrap: wrap; align-items: center; gap: var(--fw-space-2xs); padding: var(--fw-space-xs)"))),
 		css.GlobalMedia(css.LayerWhen, ds.Coarse, "[data-toast-width] [data-tone]", css.Decls("--toast-row: var(--fw-touch-target)")),
-		css.Global(css.LayerWhen, "[data-toast-width] [data-tone] > span:first-child", css.Decls("margin-block-start: calc((var(--toast-row) - var(--fw-text-xl)) / 2)")),
-		css.Global(css.LayerWhen, "[data-toast-width] [data-tone] > span + div", css.Decls("flex-flow: row wrap; align-items: center; column-gap: var(--fw-space-sm)")),
+		css.Global(css.LayerWhen, "[data-toast-width] [data-tone] > span:first-child", css.Decls("margin-block-start: calc((var(--toast-row) - var(--fw-text-xl)) / 2)"),
+			css.Container(toastNarrow, css.Decls("order: 1; margin-block-start: 0"))),
+		css.Global(css.LayerWhen, "[data-toast-width] [data-tone] > span + div", css.Decls("flex-flow: row wrap; align-items: center; column-gap: var(--fw-space-sm)"),
+			css.Container(toastNarrow, css.Decls("display: contents"))),
 		css.Global(css.LayerWhen, "[data-toast-width] [data-tone] > span + div > :first-child", css.Decls("--toast-line: var(--fw-text-md); flex: 1 1 8rem; line-height: var(--fw-leading-normal); padding-block: max(0px, calc((var(--toast-row) - var(--toast-line) * var(--fw-leading-normal)) / 2))"),
-			css.Container("(max-width: "+ds.Value("--fw-size-toast-narrow")+")", css.Decls("padding-block: 0"))),
+			css.Container(toastNarrow, css.Decls("order: 0; flex-basis: 100%; padding-block: 0"))),
 		css.Global(css.LayerWhen, "[data-toast-width] [data-tone] > span + div > :first-child:has(> strong)", css.Decls("--toast-line: var(--fw-text-base)")),
+		css.Global(css.LayerWhen, "[data-toast-width] [data-tone] > span + div > span", css.Container(toastNarrow, css.Decls("order: 2"))),
+		css.Global(css.LayerWhen, "[data-toast-width] [data-tone] > span + div + span", css.Container(toastNarrow, css.Decls("order: 3; margin-inline-start: auto"))),
 		// With large letters on a phone the words of a message and of a choice need the room more than the
 		// edges do.
 		css.Global(css.LayerWhen, "[data-toast-width] > [data-tone], [data-columns] > label[data-checked]", css.Decls("padding-inline: min(var(--fw-space-md), 4.5vw)")),
