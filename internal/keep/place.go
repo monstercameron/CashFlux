@@ -85,6 +85,8 @@ type Place struct {
 	lost bool
 	// pending says that a change of the passcode is not finished.
 	pending bool
+	// cache remembers opt-in small non-household records when cross-tab invalidation is wired.
+	cache readCache
 }
 
 var _ device.Drawer = (*Place)(nil)
@@ -112,6 +114,7 @@ func (p *Place) Open(ctx context.Context) (Seen, error) {
 	defer cancel()
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	p.cache.clear()
 	if p.erased {
 		return Seen{}, ErrErased
 	}
@@ -174,6 +177,7 @@ func (p *Place) StartOver(ctx context.Context, dataset []byte) error {
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	p.cache.clear()
 	if p.erased {
 		return ErrErased
 	}
@@ -265,6 +269,7 @@ func (p *Place) Look(ctx context.Context) (Seen, bool, error) {
 	if p.unchanged(names, now) {
 		return Seen{}, false, nil
 	}
+	p.cache.clear()
 	seen, err := p.again(ctx)
 	if errors.Is(err, ErrNewer) || errors.Is(err, ErrServer) || errors.Is(err, ErrEarlier) {
 		p.open = false // not even a setting is written beside it
@@ -494,6 +499,7 @@ func (p *Place) repair(ctx context.Context, seen Seen, at found, dataset []byte)
 	if err := p.disk.Repair(ctx, values, at.contents, compared); err != nil {
 		return Seen{}, err
 	}
+	p.cache.forgetMap(values)
 	out := Seen{Dataset: dataset, Workspace: seen.Workspace, known: pick(values), lacks: seen.lacks}
 	out.known[saved.OwnerKey] = owner
 	return out, nil
@@ -528,14 +534,21 @@ func (p *Place) relist(ctx context.Context, open string) (string, string, error)
 
 // Get is that of device.Drawer. The household comes back as a plain export.
 func (p *Place) Get(name string) (string, error) {
+	if value, ok := p.cache.lookup(name); ok {
+		return value, nil
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if value, ok := p.cache.lookup(name); ok {
+		return value, nil
+	}
 	if name == saved.DatasetKey {
 		seen, _, err := p.look(ctx)
 		return string(seen.Dataset), err
 	}
+	gen, cacheable := p.cache.token(name)
 	now, err := p.disk.Read(ctx, []string{name}, nil)
 	if name == saved.AIKey {
 		return p.aiKey(now, err)
@@ -547,6 +560,9 @@ func (p *Place) Get(name string) (string, error) {
 		return "", err
 	}
 	p.others[name] = now.Values[name]
+	if cacheable {
+		p.cache.store(name, gen, now.Values[name])
+	}
 	return now.Values[name], nil
 }
 
@@ -584,6 +600,8 @@ func (p *Place) Set(values map[string]string) error {
 		maps.Copy(expected, p.seen.known)
 		put = p.disk.Write
 	}
+	// Drop cached entries before writing so a failed or interrupted write never leaves stale values.
+	cacheGen, cacheDropped := p.cache.forgetMap(values)
 	if err = p.keepBefore(ctx, values, write); err == nil {
 		err = put(ctx, write, expected)
 	}
@@ -594,6 +612,9 @@ func (p *Place) Set(values map[string]string) error {
 		p.close()
 		clear(p.others)
 		return nil
+	}
+	if cacheDropped {
+		p.cache.replace(values, cacheGen)
 	}
 	p.hold(next)
 	if put, ok := values[saved.DatasetKey]; ok && put != "" {

@@ -36,6 +36,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/lock"
 	"github.com/monstercameron/CashFlux/internal/lock/browserlock"
 	"github.com/monstercameron/CashFlux/internal/routines"
+	"github.com/monstercameron/CashFlux/internal/saved"
 	"github.com/monstercameron/CashFlux/internal/serverlink"
 	"github.com/monstercameron/CashFlux/internal/signinstore"
 	"github.com/monstercameron/CashFlux/internal/version"
@@ -99,6 +100,9 @@ func run() error {
 		}
 		offer := rx.New(false)
 		place, status := keep.NewPlace(browserdisk.Disk{}, func(raw string) (string, error) { return passcode.Undo(raw) }), rx.New(settings.SavingStatus{State: settings.SavingUnopened, Trouble: settings.TroubleUnread})
+		// Small records read on every kernel check (PINs, active member) or save/sync check stay in
+		// memory and are dropped on local writes and cross-tab BroadcastChannel updates.
+		browserdisk.Cache(place, "cashflux:member-pins", "cashflux:active-identity", saved.WorkspacesKey, saved.LockKey, "cashflux:device-state")
 		keeper = keep.New(place, keep.Options{Tell: status.Set, Log: state.Log(), Again: func(context.Context) { own.Look() }, Saved: func() {
 			go offer.Set(here.LastingDue(context.Background()))
 		}})
