@@ -4,7 +4,9 @@ package artifacts
 
 import (
 	"context"
+	"errors"
 	"net/url"
+	"slices"
 
 	"github.com/monstercameron/GoWebFrameWerks/app"
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -71,6 +73,12 @@ func (f *files) restoreForm(ctx context.Context, close func()) h.Node {
 // contents reads a file to show or to download it.
 func (f *files) contents(ctx context.Context, fileID string) (design.PickedFile, error) {
 	found, err := f.area.Contents(ctx, fileID)
+	if err != nil {
+		var inv *kernel.InvalidError
+		if errors.As(err, &inv) && slices.ContainsFunc(inv.Problems, func(p kernel.Problem) bool { return p.Code == artifacts.ProblemDamaged }) {
+			f.checked.Update(func(n int) int { return n + 1 })
+		}
+	}
 	return design.PickedFile{Name: found.Name, MIME: found.MIME, Data: found.Data}, err
 }
 

@@ -13,9 +13,9 @@
 //     it. To anybody else it does not exist: it is in no list, count or size, and asking for it
 //     fails with kernel.ErrNotFound.
 //   - Sizes are measured from the contents. A file whose contents are missing counts with zero bytes.
-//   - Whether contents are damaged shows only when they are read. Page reads some of those that nobody
-//     has read yet, up to 16 MB each time, and File reads the one it is about. Until then they count as
-//     being here.
+//   - Whether contents are damaged shows only when they are read. Page returns the list without
+//     reading file contents; asking for ShowBroken checks unread files up to 16 MB at a time, and
+//     File and Contents read the one they are about. Until then they count as being here.
 //   - An amount is the transaction's own, negative when money left the account, in the currency of
 //     its account. Nothing is converted or added up here, so no exchange rate is needed.
 //   - Days are midnight of the household's calendar.

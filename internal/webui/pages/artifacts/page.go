@@ -6,7 +6,10 @@ package artifacts
 
 import (
 	"context"
+	"slices"
+	"sync/atomic"
 
+	"github.com/monstercameron/GoWebFrameWerks/app"
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/router"
@@ -37,23 +40,45 @@ const more = 20
 
 // files is one opened page.
 type files struct {
-	area   artifacts.API
-	rc     *router.Context
-	page   *design.Data[artifacts.Page]
-	open   *design.Data[opened]
-	limit  *rx.Signal[int]
-	change *design.Command
+	area    artifacts.API
+	rc      *router.Context
+	page    *design.Data[artifacts.Page]
+	open    *design.Data[opened]
+	limit   *rx.Signal[int]
+	checked *rx.Signal[int]
+	// checkStarted makes sure the background damage check runs once after the list loads.
+	checkStarted atomic.Bool
+	change       *design.Command
 	// pointed is the kind of file that is pointed at, in the picture or in the list.
 	pointed *rx.Signal[string]
 	// narrow is a window in which a button would take a line of its own in every row.
 	narrow rx.Getter[bool]
 }
 
+type pageKey struct {
+	view    artifacts.View
+	checked int
+}
+
 // Page returns the page on the area.
 func Page(area artifacts.API) router.PageFunc {
 	return func(ctx context.Context, rc *router.Context) h.Node {
-		f := &files{area: area, rc: rc, limit: rx.New(more), change: design.NewCommand(ctx), pointed: rx.New(""), narrow: observers.MatchMedia(ctx, ds.BelowMD)}
-		f.page = design.ReadBy(ctx, f.view, area.Page)
+		f := &files{area: area, rc: rc, limit: rx.New(more), checked: rx.New(0), change: design.NewCommand(ctx), pointed: rx.New(""), narrow: observers.MatchMedia(ctx, ds.BelowMD)}
+		f.page = design.ReadBy(ctx, func(t *rx.Track) pageKey {
+			return pageKey{view: f.view(t), checked: f.checked.Get(t)}
+		}, func(ctx context.Context, k pageKey) (artifacts.Page, error) {
+			out, err := area.Page(ctx, k.view)
+			if err == nil && !out.Opening.Closed && out.Opening.Files > 0 && k.view.Show != artifacts.ShowBroken && f.checkStarted.CompareAndSwap(false, true) {
+				// Run the content integrity check after the list is returned so opening /artifacts does not read up to 16 MiB first.
+				app.Go(ctx, func(bgCtx context.Context) {
+					checked, checkErr := area.Page(bgCtx, artifacts.View{Show: artifacts.ShowBroken})
+					if checkErr == nil && bgCtx.Err() == nil && (checked.Opening.Broken != out.Opening.Broken || !slices.Equal(checked.Alerts, out.Alerts)) {
+						f.checked.Update(func(n int) int { return n + 1 })
+					}
+				})
+			}
+			return out, err
+		})
 		f.open = design.ReadBy(ctx, f.fileID, f.readFile)
 		add := widgets.Action{ID: "add", Label: kit.Msg("web.artifacts.add"), OnClick: f.goTo(design.OpenKey, design.OpenNew)}
 		// An empty page has the same button in its middle.

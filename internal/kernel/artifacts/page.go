@@ -37,7 +37,7 @@ func (s *service) Page(ctx context.Context, view View) (Page, error) {
 		return Page{}, err
 	}
 	on, err := s.shelf(ctx)
-	if err == nil {
+	if err == nil && view.Show == ShowBroken {
 		err = s.check(ctx, on, all.files)
 	}
 	if err != nil {
