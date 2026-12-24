@@ -189,7 +189,9 @@ func (k *Kernel) Do(ctx context.Context, cmd Command) (Receipt, error) {
 		k.logFailure(ctx, cmd.Name, err)
 		return Receipt{}, err
 	}
-	k.log.InfoContext(ctx, "command done", "command", cmd.Name, "changes", len(receipt.Changes))
+	if receipt.Changed() {
+		k.log.InfoContext(ctx, "command done", "command", cmd.Name, "changes", len(receipt.Changes))
+	}
 	k.notify(ctx)
 	return receipt, nil
 }

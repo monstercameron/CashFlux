@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"strconv"
 	"strings"
 	"sync"
 )
@@ -102,25 +103,57 @@ func (h *Handler) Enabled(_ context.Context, l slog.Level) bool {
 }
 
 // Handle implements slog.Handler.
-func (h *Handler) Handle(_ context.Context, rec slog.Record) error {
-	attrs := make(map[string]any)
+func (h *Handler) Handle(ctx context.Context, rec slog.Record) error {
+	if !h.Enabled(ctx, rec.Level) || (h.w == nil && h.ring == nil) {
+		return nil
+	}
+	var attrs map[string]any
+	if h.ring != nil && (len(h.attrs) > 0 || rec.NumAttrs() > 0) {
+		attrs = make(map[string]any, len(h.attrs)+rec.NumAttrs())
+	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "[%s] %s", rec.Level.String(), rec.Message)
-
+	writeLine := h.w != nil
+	if writeLine {
+		b.WriteByte('[')
+		b.WriteString(rec.Level.String())
+		b.WriteString("] ")
+		b.WriteString(rec.Message)
+	}
+	var numBuf [32]byte
+	record := func(key string, val slog.Value) {
+		if attrs != nil {
+			attrs[key] = val.Any()
+		}
+		if !writeLine {
+			return
+		}
+		b.WriteByte(' ')
+		b.WriteString(key)
+		b.WriteByte('=')
+		switch val.Kind() {
+		case slog.KindString:
+			b.WriteString(val.String())
+		case slog.KindInt64:
+			b.Write(strconv.AppendInt(numBuf[:0], val.Int64(), 10))
+		case slog.KindUint64:
+			b.Write(strconv.AppendUint(numBuf[:0], val.Uint64(), 10))
+		case slog.KindBool:
+			b.Write(strconv.AppendBool(numBuf[:0], val.Bool()))
+		default:
+			fmt.Fprint(&b, val.Any())
+		}
+	}
 	for _, a := range h.attrs {
-		attrs[a.Key] = a.Value.Any()
-		fmt.Fprintf(&b, " %s=%v", a.Key, a.Value.Any())
+		record(a.Key, a.Value)
 	}
 	prefix := groupPrefix(h.groups)
 	rec.Attrs(func(a slog.Attr) bool {
-		key := prefix + a.Key
-		attrs[key] = a.Value.Any()
-		fmt.Fprintf(&b, " %s=%v", key, a.Value.Any())
+		record(prefix+a.Key, a.Value)
 		return true
 	})
-	b.WriteByte('\n')
 
-	if h.w != nil {
+	if writeLine {
+		b.WriteByte('\n')
 		if _, err := io.WriteString(h.w, b.String()); err != nil {
 			return err
 		}

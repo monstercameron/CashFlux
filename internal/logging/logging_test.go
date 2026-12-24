@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestRingEvictsOldest(t *testing.T) {
@@ -85,5 +86,42 @@ func TestWithAttrsAndGroup(t *testing.T) {
 
 	if ring.Len() != 2 {
 		t.Errorf("ring len = %d, want 2", ring.Len())
+	}
+}
+
+func TestHandlerSkipsHiddenAndUnusedWork(t *testing.T) {
+	// Disabled record passed directly to Handle produces nothing.
+	var buf bytes.Buffer
+	ring := NewRing(4)
+	h := NewHandler(&buf, ring, slog.LevelWarn)
+	rec := slog.NewRecord(time.Time{}, slog.LevelInfo, "quiet", 0)
+	rec.AddAttrs(slog.String("k", "v"))
+	if err := h.Handle(t.Context(), rec); err != nil {
+		t.Fatal(err)
+	}
+	if buf.Len() != 0 || ring.Len() != 0 {
+		t.Fatalf("disabled record wrote buf=%q ring=%d", buf.String(), ring.Len())
+	}
+
+	// Nil writer and nil ring succeed without writing.
+	if err := NewHandler(nil, nil, slog.LevelInfo).Handle(t.Context(), rec); err != nil {
+		t.Fatal(err)
+	}
+
+	// Scalar formatting matches expected text and ring attrs stay nil when empty.
+	buf.Reset()
+	logger, r2 := New(&buf, 4, slog.LevelInfo)
+	logger.Info("ping")
+	if buf.String() != "[INFO] ping\n" {
+		t.Fatalf("got %q, want %q", buf.String(), "[INFO] ping\n")
+	}
+	if e := r2.Entries()[0]; e.Attrs != nil {
+		t.Fatalf("expected nil attrs for empty record, got %v", e.Attrs)
+	}
+	buf.Reset()
+	logger.Info("stats", "ok", true, "u", uint64(7), "n", int64(42))
+	want := "[INFO] stats ok=true u=7 n=42\n"
+	if buf.String() != want {
+		t.Fatalf("got %q, want %q", buf.String(), want)
 	}
 }
