@@ -43,24 +43,49 @@ func (p *page) tileList(ctx context.Context) h.Node {
 			p.looked.Set(address{view: tilesView, search: now.search, kind: now.kind})
 		}
 	})
-	found := design.ReadBy(ctx, asked, p.Made.Tiles)
-	return design.Load(ctx, design.LoadOpts[studio.TileList]{
-		Data: found, Lines: 6,
-		Empty:     func(all studio.TileList) bool { return all.Total == 0 },
-		EmptyView: &widgets.EmptyOpts{Title: kit.Msg("web.studio.empty.tiles"), Text: kit.Msg("web.studio.empty.tiles.text"), HeadingLevel: 2, Compact: true},
-		View: func(ctx context.Context, all rx.Getter[studio.TileList]) h.Node {
-			none := func(t *rx.Track) bool { return all(t).Count == 0 }
-			return stacked(ctx,
-				func(ctx context.Context) h.Node { return p.tileTools(ctx, all, way, remembered.Set) },
-				func(ctx context.Context) h.Node {
-					return h.IfElse(none, func(ctx context.Context) h.Node { return h.P(ds.Muted, kit.Msg("web.studio.tiles.none").Node(ctx)) },
-						func(ctx context.Context) h.Node {
-							return h.IfElse(func(t *rx.Track) bool { return way.Get(t) == asList },
-								func(ctx context.Context) h.Node { return p.tileRows(ctx, all) },
-								func(ctx context.Context) h.Node { return p.wall(ctx, all) })
-						})
-				})
-		},
+	useOpened := func(t *rx.Track) bool {
+		q := asked(t)
+		return p.opened != nil && !q.Values && q.Search == "" && q.Kind == ""
+	}
+	found := design.ReadBy(ctx, asked, func(ctx context.Context, q studio.TilesQuery) (studio.TileList, error) {
+		if p.opened != nil && !q.Values && q.Search == "" && q.Kind == "" {
+			// Default wall open reads Tiles and Shown from p.opened instead of issuing extra queries.
+			return studio.TileList{}, nil
+		}
+		return p.Made.Tiles(ctx, q)
+	})
+	view := func(ctx context.Context, all rx.Getter[studio.TileList]) h.Node {
+		none := func(t *rx.Track) bool { return all(t).Count == 0 }
+		return stacked(ctx,
+			func(ctx context.Context) h.Node { return p.tileTools(ctx, all, way, remembered.Set) },
+			func(ctx context.Context) h.Node {
+				return h.IfElse(none, func(ctx context.Context) h.Node { return h.P(ds.Muted, kit.Msg("web.studio.tiles.none").Node(ctx)) },
+					func(ctx context.Context) h.Node {
+						return h.IfElse(func(t *rx.Track) bool { return way.Get(t) == asList },
+							func(ctx context.Context) h.Node { return p.tileRows(ctx, all) },
+							func(ctx context.Context) h.Node { return p.wall(ctx, all) })
+					})
+			})
+	}
+	emptyView := &widgets.EmptyOpts{Title: kit.Msg("web.studio.empty.tiles"), Text: kit.Msg("web.studio.empty.tiles.text"), HeadingLevel: 2, Compact: true}
+	if p.opened == nil {
+		return design.Load(ctx, design.LoadOpts[studio.TileList]{
+			Data: found, Lines: 6, Empty: func(all studio.TileList) bool { return all.Total == 0 }, EmptyView: emptyView, View: view,
+		})
+	}
+	return h.IfElse(useOpened, func(ctx context.Context) h.Node {
+		tilesFromOpen := func(t *rx.Track) studio.TileList { all, _ := p.opened.Get(t); return all.Tiles }
+		return h.IfElse(p.opened.Ready, func(ctx context.Context) h.Node {
+			return h.IfElse(func(t *rx.Track) bool { return tilesFromOpen(t).Total == 0 },
+				func(ctx context.Context) h.Node { return design.EmptyState(ctx, *emptyView) },
+				func(ctx context.Context) h.Node { return view(ctx, tilesFromOpen) })
+		}, func(ctx context.Context) h.Node {
+			return widgets.Skeleton(ctx, widgets.SkeletonOpts{Lines: 6})
+		})
+	}, func(ctx context.Context) h.Node {
+		return design.Load(ctx, design.LoadOpts[studio.TileList]{
+			Data: found, Lines: 6, Empty: func(all studio.TileList) bool { return all.Total == 0 }, EmptyView: emptyView, View: view,
+		})
 	})
 }
 

@@ -20,11 +20,17 @@ func (s service) Page(ctx context.Context) (Page, error) {
 }
 
 func (m *moment) page() (Page, error) {
+	page, _, err := m.pageWithShown()
+	return page, err
+}
+
+func (m *moment) pageWithShown() (Page, map[string]Shown, error) {
 	out := Page{OwnFigures: len(m.own)}
+	shownMap := make(map[string]Shown, len(m.made.Tiles)+len(m.made.Unread))
 	for _, tile := range m.made.Tiles {
 		shown, err := m.listed(tile)
 		if err != nil {
-			return Page{}, err
+			return Page{}, nil, err
 		}
 		row := m.rowOf(tile)
 		row.works(shown)
@@ -35,6 +41,8 @@ func (m *moment) page() (Page, error) {
 			out.Troubles = append(out.Troubles, *row.Trouble)
 		}
 		out.Tiles = append(out.Tiles, row)
+		shown.Steps = nil
+		shownMap[tile.ID] = shown
 	}
 	for _, unread := range m.made.Unread {
 		row := m.unreadRow(unread)
@@ -42,10 +50,11 @@ func (m *moment) page() (Page, error) {
 			out.Used++
 		}
 		out.Tiles, out.Troubles = append(out.Tiles, row), append(out.Troubles, *row.Trouble)
+		shownMap[unread.ID] = Shown{ID: unread.ID, Title: unread.Title, Width: Half, Today: m.today, Trouble: damaged(unread)}
 	}
 	rows, err := m.ownRows()
 	if err != nil {
-		return Page{}, err
+		return Page{}, nil, err
 	}
 	for _, row := range rows {
 		trouble := &Trouble{Kind: NoRate, Currencies: row.Missing}
@@ -58,7 +67,7 @@ func (m *moment) page() (Page, error) {
 		trouble.ID, trouble.Title, trouble.Figure = row.Name, row.Title.Text, true
 		out.Troubles = append(out.Troubles, *trouble)
 	}
-	return out, nil
+	return out, shownMap, nil
 }
 
 // listed returns what a tile shows in a list of all. Whoever has one that cannot be read still has to

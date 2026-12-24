@@ -15,6 +15,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
 	"github.com/monstercameron/CashFlux/internal/kernel/studio"
+	"github.com/monstercameron/CashFlux/internal/stopgap"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
@@ -26,7 +27,7 @@ func (p *page) tileView(ctx context.Context) h.Node {
 			return h.If(func(t *rx.Track) bool {
 				now, _ := p.tiles.Get(t)
 				return now.CanEdit && (len(now.Tiles) > 0) == made
-			}, p.samples)
+			}, func(ctx context.Context) h.Node { return p.samplesDeferred(ctx, made) })
 		}
 	}
 	return design.Stacked(ctx, samples(false), p.tileList, samples(true))
@@ -35,6 +36,34 @@ func (p *page) tileView(ctx context.Context) h.Node {
 // shownSamples are the finished tiles that stand on the page, one of each kind that people ask for
 // most. The others are behind "Add tile".
 var shownSamples = []string{"daily", "flow", "largest", "kept"}
+
+// samplesDeferred loads Ready immediately when it stands at the top of an empty Studio, and waits
+// until after the first paint (or first interaction) when it sits below the household's tiles.
+func (p *page) samplesDeferred(ctx context.Context, deferLoad bool) h.Node {
+	if !deferLoad {
+		return p.samples(ctx)
+	}
+	load := rx.New(false)
+	start := func() {
+		if !load.Peek() {
+			load.Set(true)
+		}
+	}
+	stopgap.AfterFirstPaint(ctx, start)
+	return h.Div(
+		h.On("pointerdown", func(h.Event) { start() }),
+		h.On("focusin", func(h.Event) { start() }),
+		h.On("keydown", func(h.Event) { start() }),
+		h.IfElse(load.Get, p.samples, func(ctx context.Context) h.Node {
+			return design.Panel(ctx, widgets.PanelOpts{
+				Title: kit.Msg("web.studio.samples"), HeadingLevel: 2,
+				Body: func(ctx context.Context) h.Node {
+					return widgets.Skeleton(ctx, widgets.SkeletonOpts{Lines: 6})
+				},
+			})
+		}),
+	)
+}
 
 // samples shows finished tiles one at a time, as they would look when they are kept as they are.
 func (p *page) samples(ctx context.Context) h.Node {
