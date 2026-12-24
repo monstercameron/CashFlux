@@ -154,7 +154,7 @@ func databaseVersion(data []byte) int {
 	if len(data) < at+4 {
 		return 0
 	}
-	return int(binary.BigEndian.Uint32(data[at:]))
+	return int(int32(binary.BigEndian.Uint32(data[at:])))
 }
 
 // datasetVersion reads the schema version of a dataset, or 0.

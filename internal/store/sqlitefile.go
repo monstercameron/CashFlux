@@ -5,6 +5,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -113,6 +114,28 @@ func LooksLikeSQLiteFile(data []byte) bool {
 	return len(data) >= len(sqliteFileHeader) && string(data[:len(sqliteFileHeader)]) == sqliteFileHeader
 }
 
+const sqliteHeaderSize = 100
+
+// sqliteSizeMatchesHeader checks the page size and page count recorded in the
+// SQLite header so truncated or resized files are rejected before opening.
+func sqliteSizeMatchesHeader(data []byte) bool {
+	if len(data) < sqliteHeaderSize {
+		return false
+	}
+	pageSize := int(binary.BigEndian.Uint16(data[16:18]))
+	if pageSize == 1 {
+		pageSize = 65536
+	}
+	if pageSize < 512 || pageSize > 65536 || pageSize&(pageSize-1) != 0 {
+		return false
+	}
+	pageCount := int64(binary.BigEndian.Uint32(data[28:32]))
+	if pageCount > 0 {
+		return int64(len(data)) == int64(pageSize)*pageCount
+	}
+	return len(data)%pageSize == 0
+}
+
 // ImportSQLiteFile reads a SQLite database file and returns the dataset it
 // holds, migrated to the current schema.
 //
@@ -124,7 +147,7 @@ func LooksLikeSQLiteFile(data []byte) bool {
 // fix it from — the import would have already destroyed the schema it was
 // checking.
 func ImportSQLiteFile(data []byte) (Dataset, error) {
-	if !LooksLikeSQLiteFile(data) {
+	if !LooksLikeSQLiteFile(data) || !sqliteSizeMatchesHeader(data) {
 		return Dataset{}, ErrNotSQLiteFile
 	}
 
@@ -151,6 +174,9 @@ func ImportSQLiteFile(data []byte) (Dataset, error) {
 	version, err := userVersion(scratch)
 	if err != nil {
 		return Dataset{}, err
+	}
+	if version < 0 {
+		return Dataset{}, fmt.Errorf("%w: invalid schema version %d", ErrNotSQLiteFile, version)
 	}
 
 	ds, err := (&SQLiteStore{db: scratch}).Snapshot()
