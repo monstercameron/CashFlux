@@ -175,6 +175,16 @@ func attentions(entries rx.Getter[[]Attention]) h.Node {
 		})
 }
 
+// linked is the sentence with its links, and with its figures set like the words around them.
+func (s Sentence) linked(ctx context.Context) h.Item {
+	return s.nodes(ctx, func(p Part) h.Node {
+		if p.Href == "" {
+			return h.T(p.Text)
+		}
+		return p.node(ctx)
+	})
+}
+
 // attention is one line: what is the matter, and at its end the button that settles it.
 func attention(ctx context.Context, item rx.Read[Attention]) h.Node {
 	first := item.Peek()
@@ -189,6 +199,8 @@ func attention(ctx context.Context, item rx.Read[Attention]) h.Node {
 	}
 	return h.Div(attentionLineStyle.Sheet(), h.ID(first.ID), h.Attr("data-tone", string(first.Tone)),
 		h.Span(attentionMarkStyle.Sheet(), h.Attr("data-tone", string(first.Tone)), IconWarning.Draw(ctx)),
-		h.Span(attentionTextStyle.Sheet(), h.Text(func(t *rx.Track) string { return item.Get(t).Text.String(ctx) })),
+		h.Span(attentionTextStyle.Sheet(), h.Key(func(t *rx.Track) string { return fmt.Sprint(item.Get(t).Text) }, func(ctx context.Context, _ string) h.Node {
+			return h.Span(item.Get(rx.Untracked()).Text.linked(ctx))
+		})),
 		smallButton(ctx, action))
 }
