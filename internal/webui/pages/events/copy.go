@@ -30,6 +30,7 @@ var Copy = i18n.Catalog{
 		"web.events.open":             "Since {first}, no end set",
 		"web.events.transactions":     "Show in Transactions",
 		"web.events.payments":         "Payments",
+		"web.events.proposed":         "Choose payments",
 		"web.events.edit":             "Edit",
 		"web.events.form.add":         "Add event",
 		"web.events.form.edit":        "Edit event",
@@ -89,7 +90,6 @@ var Copy = i18n.Catalog{
 
 		"web.events.course.day": {One: "{count} payment, {amount}", Other: "{count} payments, {amount}"},
 
-		"web.events.proposed":      {One: "{count} payment on its days: choose", Other: "{count} payments on its days: choose"},
 		"web.events.choose.cost":   {One: "{event} costs {amount} with {count} payment.", Other: "{event} costs {amount} with {count} payments."},
 		"web.events.choose.gained": {One: "{event} brings in {amount} with {count} payment.", Other: "{event} brings in {amount} with {count} payments."},
 		"web.events.choose.save":   {One: "Save with {count} payment", Other: "Save with {count} payments"},

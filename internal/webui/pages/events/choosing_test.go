@@ -63,7 +63,7 @@ func noDrawer(s *webuitest.Screen) func() bool {
 func TestChooseWhatBelongs(t *testing.T) {
 	app, api := nursery(t)
 	s := open(t, app, api, "/events")
-	s.Press("button", "2 payments on its days: choose")
+	s.Press("button", "Choose payments")
 	s.WaitFor("the cost as it is", has(s, "Nursery costs $80 with 1 payment."))
 	s.WaitFor("why food is offered", has(s, "Paid on one of its days."))
 	s.Press("checkbox", "Greengrocer belongs to Nursery")
@@ -74,7 +74,7 @@ func TestChooseWhatBelongs(t *testing.T) {
 	s.WaitFor("the new cost", has(s, "Nursery has cost $125.50 so far."))
 	stand(t, api, events.Taken, events.Taken, events.Left)
 	s.Press("button", "Undo") // takes back all of it
-	s.WaitFor("the question to return", has(s, "2 payments on its days: choose"))
+	s.WaitFor("the question to return", has(s, "Choose payments"))
 	stand(t, api, events.Taken, events.Proposed, events.Proposed)
 }
 
@@ -84,7 +84,7 @@ func TestLeftOutCanBeAdded(t *testing.T) {
 	s := open(t, app, api, "/events?choose=room")
 	s.Press("button", "Save with 1 payment")
 	s.WaitFor("the drawer to close", noDrawer(s))
-	s.WaitFor("the end of the question", func() bool { return !strings.Contains(s.Text(), "on its days: choose") })
+	s.WaitFor("the end of the question", func() bool { return !strings.Contains(s.Text(), "Choose payments") })
 	s.Press("button", "Payments")
 	s.WaitFor("what was left out", has(s, "Left out before"))
 	s.Press("button", "Tick all")
