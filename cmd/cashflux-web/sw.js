@@ -144,3 +144,21 @@ self.addEventListener("fetch", (event) => {
   const page = request.mode === "navigate" && !isFile(pathname);
   event.respondWith(stored(page ? "/index.html" : pathname).catch(() => undefined).then((found) => found || fetch(request)));
 });
+
+// Clicking a phone or desktop notification opens the alert (or /notifications when neutral or missing).
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const target = new URL(event.notification.data?.url || "/notifications", self.location.origin);
+  if (target.origin !== self.location.origin) return;
+  event.waitUntil((async () => {
+    const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    for (const win of windows) {
+      if (new URL(win.url).origin === self.location.origin) {
+        await win.focus();
+        if ("navigate" in win) await win.navigate(target.href).catch(() => {});
+        return;
+      }
+    }
+    await self.clients.openWindow(target.href);
+  })());
+});

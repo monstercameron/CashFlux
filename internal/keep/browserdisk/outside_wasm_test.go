@@ -126,7 +126,7 @@ func TestNotify(t *testing.T) {
 
 	// Desktop: direct Notification succeeds without touching serviceWorker.
 	install(
-		"(function(){ function N(title, opts){ globalThis.__notifyLog.push({via: 'page', title, body: opts.body, hasTag: 'tag' in opts, tag: opts.tag || ''}); } N.permission = 'granted'; N.requestPermission = () => { throw Error('asked'); }; return N; })()",
+		"(function(){ function N(title, opts){ globalThis.__notifyLog.push({via: 'page', title, body: opts.body, hasTag: 'tag' in opts, tag: opts.tag || '', url: opts.data?.url || ''}); } N.permission = 'granted'; N.requestPermission = () => { throw Error('asked'); }; return N; })()",
 		"({getRegistration: () => { throw Error('used sw'); }})",
 	)
 	browserdisk.Notify("Rent due", "Due tomorrow", "bill:rent")
@@ -136,18 +136,18 @@ func TestNotify(t *testing.T) {
 		t.Fatalf("desktop: got %d notifications, want 2", log.Length())
 	}
 	first := log.Index(0)
-	if first.Get("via").String() != "page" || first.Get("title").String() != "Rent due" || first.Get("body").String() != "Due tomorrow" || !first.Get("hasTag").Bool() || first.Get("tag").String() != "bill:rent" {
-		t.Errorf("first notification mismatch")
+	if first.Get("via").String() != "page" || first.Get("title").String() != "Rent due" || first.Get("body").String() != "Due tomorrow" || !first.Get("hasTag").Bool() || first.Get("tag").String() != "bill:rent" || first.Get("url").String() != "/notifications?open=bill%3Arent" {
+		t.Errorf("first notification mismatch: url=%q", first.Get("url").String())
 	}
 	second := log.Index(1)
-	if second.Get("via").String() != "page" || second.Get("title").String() != "Budget" || second.Get("body").String() != "Over limit" || second.Get("hasTag").Bool() {
-		t.Errorf("second notification mismatch")
+	if second.Get("via").String() != "page" || second.Get("title").String() != "Budget" || second.Get("body").String() != "Over limit" || second.Get("hasTag").Bool() || second.Get("url").String() != "/notifications" {
+		t.Errorf("second notification mismatch: url=%q", second.Get("url").String())
 	}
 
 	// Chrome on Android: direct Notification throws Illegal constructor; falls back to serviceWorker.showNotification.
 	install(
 		"(function(){ function N(){ throw new TypeError('Illegal constructor'); } N.permission = 'granted'; return N; })()",
-		"({getRegistration: async () => ({showNotification: async (title, opts) => { globalThis.__notifyLog.push({via: 'sw', title, body: opts.body, hasTag: 'tag' in opts, tag: opts.tag || ''}); }})})",
+		"({getRegistration: async () => ({showNotification: async (title, opts) => { globalThis.__notifyLog.push({via: 'sw', title, body: opts.body, hasTag: 'tag' in opts, tag: opts.tag || '', url: opts.data?.url || ''}); }})})",
 	)
 	browserdisk.Notify("CashFlux", "You have a new alert in CashFlux", "cashflux:alerts")
 	flush()
@@ -157,7 +157,7 @@ func TestNotify(t *testing.T) {
 		t.Fatalf("android fallback: got %d notifications, want 1", log.Length())
 	}
 	sw := log.Index(0)
-	if sw.Get("via").String() != "sw" || sw.Get("title").String() != "CashFlux" || sw.Get("body").String() != "You have a new alert in CashFlux" || !sw.Get("hasTag").Bool() || sw.Get("tag").String() != "cashflux:alerts" {
-		t.Errorf("service worker fallback notification mismatch")
+	if sw.Get("via").String() != "sw" || sw.Get("title").String() != "CashFlux" || sw.Get("body").String() != "You have a new alert in CashFlux" || !sw.Get("hasTag").Bool() || sw.Get("tag").String() != "cashflux:alerts" || sw.Get("url").String() != "/notifications" {
+		t.Errorf("service worker fallback notification mismatch: url=%q", sw.Get("url").String())
 	}
 }

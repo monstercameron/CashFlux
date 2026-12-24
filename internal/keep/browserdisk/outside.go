@@ -68,10 +68,15 @@ func Notify(title, body, tag string) {
 	if perm.Type() != js.TypeString || perm.String() != "granted" {
 		return
 	}
+	url := "/notifications"
 	opts := map[string]any{"body": body}
 	if tag != "" {
 		opts["tag"] = tag
+		if tag != "cashflux:alerts" {
+			url = "/notifications?open=" + js.Global().Call("encodeURIComponent", tag).String()
+		}
 	}
+	opts["data"] = map[string]any{"url": url}
 	if n.Type() == js.TypeFunction && newNotification(n, title, opts) {
 		return
 	}
