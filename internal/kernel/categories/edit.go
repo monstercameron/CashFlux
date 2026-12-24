@@ -10,12 +10,13 @@ import (
 	"github.com/monstercameron/CashFlux/internal/catname"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread/caticon"
 	"github.com/monstercameron/CashFlux/internal/schedulec"
 )
 
 func (s service) Form(ctx context.Context, id, partOfID string) (Form, error) {
-	return query(ctx, s, func(b *books) (Form, error) {
-		out := Form{Draft: Draft{Kind: Spending}, CanEdit: s.k.Allows(kernel.EditRecords)}
+	out, err := query(ctx, s, func(b *books) (Form, error) {
+		out := Form{Draft: Draft{Kind: Spending}, CanEdit: s.k.Allows(kernel.EditRecords), Glyphs: caticon.Names()}
 		for _, line := range schedulec.Form(b.today.Year()) {
 			out.TaxLines = append(out.TaxLines, TaxLine{Key: line.Key, Number: line.Code})
 		}
@@ -32,10 +33,15 @@ func (s service) Form(ctx context.Context, id, partOfID string) (Form, error) {
 		stamp, err := kernel.StampOf(b.r, kernel.Categories, id)
 		out.Draft = Draft{
 			ID: id, Stamp: stamp, Name: c.Name, Kind: kindOf(c), PartOfID: b.parent[id],
-			Deductible: deducts(c), TaxLine: string(c.TaxLine),
+			Deductible: deducts(c), TaxLine: string(c.TaxLine), Icon: caticon.Clean(c.Icon),
 		}
 		return out, err
 	})
+	if err != nil {
+		return Form{}, err
+	}
+	out.CanAsk = s.canAsk(ctx)
+	return out, nil
 }
 
 func (s service) TryEdit(ctx context.Context, draft Draft) (EditEffects, error) {
@@ -91,7 +97,7 @@ func deducts(c domain.Category) bool { return c.Deductible && kindOf(c) == Spend
 // filled returns a category with what the form says. What the form does not show stays.
 func filled(c domain.Category, draft Draft) domain.Category {
 	c.Name, c.ParentID = strings.TrimSpace(draft.Name), draft.PartOfID
-	c.Deductible, c.TaxLine = draft.Deductible, domain.TaxLine(draft.TaxLine)
+	c.Deductible, c.TaxLine, c.Icon = draft.Deductible, domain.TaxLine(draft.TaxLine), draft.Icon
 	return turned(c, draft.Kind)
 }
 
@@ -152,6 +158,9 @@ func (b *books) check(draft Draft, old *domain.Category) error {
 	stays := old != nil && draft.TaxLine == string(old.TaxLine)
 	if draft.Kind == Spending && draft.Deductible && draft.TaxLine != "" && !stays && !schedulec.Valid(draft.TaxLine) {
 		problems.Add("taxLine", ProblemTaxLine)
+	}
+	if draft.Icon != "" && !caticon.Valid(draft.Icon) {
+		problems.Add("icon", ProblemIcon)
 	}
 	return problems.Err()
 }

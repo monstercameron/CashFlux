@@ -15,6 +15,18 @@ var categoriesKernelKeys = Catalog{
 	"categories.problem.part":        "A category cannot be part of itself or of one that is in it.",
 	"categories.problem.taxLine":     "This line is not on Schedule C. Choose another.",
 	"categories.problem.into":        "Choose two different categories of the same kind.",
+	"categories.problem.icon":        "Choose a glyph from the list.",
+	"categories.problem.agreed":      "Ask for the offer again before sending.",
+	"categories.problem.offline":     "There is no connection. No glyphs were changed.",
+	"categories.problem.key":         "The AI service did not accept your key.",
+	"categories.problem.credit":      "The account at the AI service has no credit left.",
+	"categories.problem.busy":        "The AI service is busy. Try again in a moment.",
+	"categories.problem.settings":    "Check the AI settings before asking again.",
+	"categories.problem.limit":       "This month's limit for the AI service is reached.",
+	"categories.problem.cost":        "This can cost more than is left of this month's limit.",
+	"categories.problem.price":       "There is a monthly limit, and what this model costs is not known.",
+	"categories.problem.answer":      "The AI service returned an answer that cannot be used.",
+	"categories.problem.service":     "The AI service gave no answer. Try again.",
 }
 
 func init() {

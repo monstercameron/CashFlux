@@ -19,7 +19,7 @@ import (
 )
 
 func (s service) Page(ctx context.Context, view View) (Page, error) {
-	return query(ctx, s, func(b *books) (Page, error) {
+	out, err := query(ctx, s, func(b *books) (Page, error) {
 		v, err := b.view(view)
 		if err != nil {
 			return Page{}, err
@@ -49,6 +49,11 @@ func (s service) Page(ctx context.Context, view View) (Page, error) {
 		}
 		return out, nil
 	})
+	if err != nil {
+		return Page{}, err
+	}
+	out.CanAsk = s.canAsk(ctx)
+	return out, nil
 }
 
 func (b *books) standing() Standing {
@@ -137,7 +142,8 @@ func (v *viewed) side(kind Kind) (Side, error) {
 
 func (v *viewed) category(id string) (Category, error) {
 	c := v.byID[id]
-	out := Category{ID: id, Name: c.Name, Kind: kindOf(c), Deductible: deducts(c), Color: v.color(id), Twin: len(v.same[v.placed(id)]) > 0, InNames: v.names(v.in[id])}
+	icon, chosen := v.icon(id)
+	out := Category{ID: id, Name: c.Name, Kind: kindOf(c), Deductible: deducts(c), Color: v.color(id), Icon: icon, IconChosen: chosen, Twin: len(v.same[v.placed(id)]) > 0, InNames: v.names(v.in[id])}
 	var err error
 	if out.Stamp, err = kernel.StampOf(v.r, kernel.Categories, id); err != nil {
 		return Category{}, err

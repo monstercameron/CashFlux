@@ -6,14 +6,27 @@ import (
 	"context"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread/aidesk"
 )
 
-type service struct{ k *kernel.Kernel }
+type service struct {
+	k      *kernel.Kernel
+	desk   *aidesk.Desk
+	agreed *aidesk.Agreements
+}
 
 var _ API = service{}
 
-// New returns the categories area on k.
-func New(k *kernel.Kernel) API { return service{k} }
+// New returns the categories area on k without an AI service.
+func New(k *kernel.Kernel) API { return NewWithDesk(k, nil) }
+
+// NewWithDesk returns the categories area on k, sending glyph proposals through desk.
+func NewWithDesk(k *kernel.Kernel, desk *aidesk.Desk) API {
+	if desk == nil {
+		desk = aidesk.New(k, nil)
+	}
+	return service{k: k, desk: desk, agreed: &aidesk.Agreements{}}
+}
 
 // query answers from the categories and transactions as they are now.
 func query[T any](ctx context.Context, s service, answer func(*books) (T, error)) (T, error) {

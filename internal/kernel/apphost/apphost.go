@@ -172,7 +172,7 @@ func New(app *appstate.App, options Options) (*Host, error) {
 		Artifacts:     artifacts.New(k),
 		Assistant:     assistant.NewWith(k, assistantOutside(k, options.AI)),
 		Budgets:       budgets.New(k),
-		Categories:    categories.New(k),
+		Categories:    categories.NewWithDesk(k, desk),
 		Credit:        credit.New(k),
 		Dashboard:     dashboard.New(k),
 		OldDashboard:  dashboard.NewOld(k),

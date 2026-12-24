@@ -75,6 +75,18 @@ type API interface {
 	// RemoveUnused deletes several categories nothing uses, all or none, as Remove does. Ids that are
 	// gone are passed over.
 	RemoveUnused(ctx context.Context, ids []string) (kernel.Receipt, error)
+	// SetIcons sets the glyphs of several categories in one commit with one undo. Each entry carries
+	// the stamp it was loaded with: if any category changed or was removed meanwhile, or any icon is
+	// unknown (ProblemIcon), nothing is saved.
+	SetIcons(ctx context.Context, choices []IconChoice) (kernel.Receipt, error)
+	// OfferIcons says who would receive which category names and what it costs, or why nothing can
+	// be sent now. Empty ids covers every category without a chosen glyph; otherwise only the named
+	// ones without a chosen glyph, up to aidesk.MostLines. It sends nothing.
+	OfferIcons(ctx context.Context, ids []string) (Offer, error)
+	// ProposeIcons sends the category names named by agreed to the AI service and returns its glyph
+	// proposals without saving anything. Unknown answer words are ignored and hand-chosen icons are
+	// never proposed.
+	ProposeIcons(ctx context.Context, ids []string, agreed Agreed) ([]IconProposal, error)
 }
 
 // View says what to show.
@@ -102,7 +114,9 @@ type Page struct {
 	// Since and Today are the first and last day of the figures.
 	Since, Today time.Time
 	// CanEdit is false for a member who may only look.
-	CanEdit  bool
+	CanEdit bool
+	// CanAsk is true when an AI service is set up to propose category glyphs.
+	CanAsk   bool
 	Standing Standing
 	// Missing are the currencies without an exchange rate that a figure on the page leaves out,
 	// sorted and without repeats.
@@ -208,6 +222,11 @@ type Category struct {
 	// Color is the one it was given, else that of the nearest category it is in that has one, as it
 	// is stored. It is empty when there is none.
 	Color string
+	// Icon is the glyph name to show for this category, always non-empty: chosen, guessed, parent's,
+	// or the default for spending or income.
+	Icon string
+	// IconChosen reports that a person chose Icon. False when it was chosen automatically.
+	IconChosen bool
 	// Twin reports that another one in the same place has this name.
 	Twin bool
 	// Percent is Total as a share of Side.Total in whole percent, at most 100. It is 0 unless Activity
@@ -350,12 +369,18 @@ type Draft struct {
 	// TaxLine is the Key of one of Form.TaxLines, or empty. It and Deductible are saved as empty for
 	// income, and TaxLine for a category that is not deductible.
 	TaxLine string
+	// Icon is the chosen glyph name from the fixed list, or empty to choose automatically.
+	Icon string
 }
 
 // Form is what the form shows.
 type Form struct {
 	Draft   Draft
 	CanEdit bool
+	// CanAsk is true when an AI service is set up to propose a glyph.
+	CanAsk bool
+	// Glyphs are the valid glyph names in display order.
+	Glyphs []string
 	// TaxLines are the lines of Schedule C for this year that a category can go on, in its order.
 	TaxLines []TaxLine
 }
