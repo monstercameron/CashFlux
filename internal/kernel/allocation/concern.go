@@ -7,8 +7,19 @@ import (
 	"github.com/monstercameron/CashFlux/internal/safespend"
 )
 
+// goalNeed returns what the visible goals still ask for this month in the household's currency.
+func (b *book) goalNeed(memberID string) (int64, error) {
+	var needs []money.Money
+	for _, g := range b.Goals {
+		if sees(memberID, g.OwnerID) {
+			needs = append(needs, g.Needs)
+		}
+	}
+	return b.sum(needs)
+}
+
 // concern finds the one thing to know before sharing out.
-func (b *book) concern(d *draft, memberID, code string) error {
+func (b *book) concern(d *draft, memberID, code string, preNeed *int64) error {
 	p := &d.plan
 	use := func(amount int64) *money.Money {
 		if amount <= 0 {
@@ -21,14 +32,11 @@ func (b *book) concern(d *draft, memberID, code string) error {
 		p.Concern = &Concern{Kind: ConcernShort, Amount: money.New(p.Amount.Amount-p.Source.Free.Amount, code), Use: use(p.Source.Free.Amount)}
 		return nil
 	}
-	var needs []money.Money
-	for _, g := range b.Goals {
-		if sees(memberID, g.OwnerID) {
-			needs = append(needs, g.Needs)
-		}
-	}
-	need, err := b.sum(needs)
-	if err != nil {
+	var need int64
+	var err error
+	if preNeed != nil {
+		need = *preNeed
+	} else if need, err = b.goalNeed(memberID); err != nil {
 		return err
 	}
 	if p.Amount != nil {

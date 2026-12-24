@@ -60,18 +60,25 @@ func (b *book) readCash() error {
 	return err
 }
 
-// sum adds amounts up in the household's currency.
+// sum adds amounts up in the household's currency using the already-loaded rates.
 func (b *book) sum(amounts []money.Money) (int64, error) {
-	total, err := kernel.NewSummer(b.r)
-	if err != nil {
-		return 0, err
-	}
+	sum := money.Zero(b.Rates.Base)
 	for _, amount := range amounts {
-		if err := total.Add(amount); err != nil {
+		if amount.IsZero() {
+			continue
+		}
+		converted, err := b.Rates.Convert(amount, b.Rates.Base)
+		if noRate(err) {
+			continue
+		}
+		if err != nil {
+			return 0, err
+		}
+		if sum, err = sum.Add(converted); err != nil {
 			return 0, err
 		}
 	}
-	return total.Total().Amount.Amount, nil
+	return sum.Amount, nil
 }
 
 // isCash reports whether money in an account is cash of the household.

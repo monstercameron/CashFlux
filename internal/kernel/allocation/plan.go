@@ -152,18 +152,33 @@ func (b *book) ready(now time.Time, ask Ask) (*draft, error) {
 	return d, b.available(p, code)
 }
 
+// fillShared carries values that stay identical across every stop of a Trial.
+type fillShared struct {
+	need    int64
+	compare []Yearly
+	close   *money.Money
+}
+
 // fill splits the amount of a plan that is ready. What it was given stays as it was.
 func (b *book) fill(d draft, ask Ask) (*draft, error) {
+	return b.fillWith(d, ask, nil)
+}
+
+func (b *book) fillWith(d draft, ask Ask, shared *fillShared) (*draft, error) {
 	p, code := &d.plan, d.plan.Rest.Currency
 	d.places, d.gets = slices.Clone(d.places), make([]int64, len(d.places))
 	if p.Source != nil && ask.Amount != nil && ask.Amount.IsPositive() && ask.Amount.Currency == code {
 		amount := *ask.Amount
 		p.Amount = &amount
-		if err := b.split(&d, ask.Fixed, code); err != nil {
+		if err := b.split(&d, ask.Fixed, code, shared); err != nil {
 			return nil, err
 		}
 	}
-	if err := b.concern(&d, ask.MemberID, code); err != nil {
+	var preNeed *int64
+	if shared != nil {
+		preNeed = &shared.need
+	}
+	if err := b.concern(&d, ask.MemberID, code, preNeed); err != nil {
 		return nil, err
 	}
 	for _, c := range d.places {
@@ -203,7 +218,7 @@ func (b *book) short() *Short {
 }
 
 // split gives every place its part of the amount.
-func (b *book) split(d *draft, chosen map[string]money.Money, code string) error {
+func (b *book) split(d *draft, chosen map[string]money.Money, code string, shared *fillShared) error {
 	fixed := map[string]int64{}
 	for id, amount := range chosen {
 		i := slices.IndexFunc(d.places, func(c candidate) bool { return c.ID == id })
@@ -233,6 +248,14 @@ func (b *book) split(d *draft, chosen map[string]money.Money, code string) error
 		if err := b.give(c, gets[i], code); err != nil {
 			return err
 		}
+	}
+	if shared != nil {
+		p.Compare = slices.Clone(shared.compare)
+		if shared.close != nil {
+			near := *shared.close
+			p.Close = &near
+		}
+		return nil
 	}
 	return d.compare(b.Rates, code)
 }
