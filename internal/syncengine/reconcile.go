@@ -98,7 +98,7 @@ func ReconcileBatches(localPending []store.RecordChange, localHasSnapshot bool, 
 	var toApply []store.RecordChange
 	for i := startIdx; i < len(remote); i++ {
 		batch := remote[i]
-		for _, c := range batch.Changes {
+		for _, c := range store.CoalesceChanges(batch.Changes) {
 			k := RecordKey{Table: c.Table, ID: c.ID}
 			if _, ok := localKeys[k]; ok {
 				collidingSet[k] = struct{}{}
@@ -140,22 +140,27 @@ func crossed(log []logEntry) (keys []RecordKey, conflict bool) {
 	theirs, found := map[RecordKey]struct{}{}, map[RecordKey]struct{}{}
 	snapshot, any := false, false
 	for _, entry := range log {
+		changes := store.CoalesceChanges(entry.batch.Changes)
 		if !entry.own {
-			any, snapshot = true, snapshot || entry.batch.Kind == BatchKindSnapshot
-			for _, c := range entry.batch.Changes {
+			if entry.batch.Kind == BatchKindSnapshot {
+				any, snapshot = true, true
+			} else if len(changes) > 0 {
+				any = true
+			}
+			for _, c := range changes {
 				theirs[RecordKey{Table: c.Table, ID: c.ID}] = struct{}{}
 			}
-			others = append(others, entry.batch.Changes...)
+			others = append(others, changes...)
 			continue
 		}
 		conflict = conflict || snapshot || any && entry.batch.Kind == BatchKindSnapshot
-		for _, c := range entry.batch.Changes {
+		for _, c := range changes {
 			key := RecordKey{Table: c.Table, ID: c.ID}
 			if _, both := theirs[key]; both {
 				found[key] = struct{}{}
 			}
 		}
-		for _, key := range lostAccounts(entry.batch.Changes, others) {
+		for _, key := range lostAccounts(changes, others) {
 			found[key] = struct{}{}
 		}
 	}

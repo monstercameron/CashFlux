@@ -1359,10 +1359,28 @@ func TestStartSyncSameScopeClosedWindowKeepsWaitingChange(t *testing.T) {
 		r2WithTimeout(t, 15*time.Second, func(ctx context.Context) {
 			srv := newR2Server(t)
 			devA := bootR2Device(t, ctx, srv, "r4-hang-a-"+user, r2BootOpts{setPasscode: true})
-			if err := devA.app.PutAccount(edgeAccount("acc-base", "Base", 10000)); err != nil {
-				t.Fatal(err)
+			if deleteOnly {
+				// Start from a truly empty household (no seeded categories or records) plus one task,
+				// so deleting that task leaves device.IsBare(ds) == true.
+				emptyRaw, err := store.Export(store.EmptyDataset())
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := devA.app.OpenJSON(emptyRaw); err != nil {
+					t.Fatal(err)
+				}
+				if err := devA.app.PutTask(domain.Task{
+					ID: "task-base", Title: "Only task", Status: domain.StatusOpen, Priority: domain.PriorityMedium,
+				}); err != nil {
+					t.Fatal(err)
+				}
+				devA.keeper.Committed(ctx, kernel.Receipt{Command: "tasks.add"})
+			} else {
+				if err := devA.app.PutAccount(edgeAccount("acc-base", "Base", 10000)); err != nil {
+					t.Fatal(err)
+				}
+				devA.keeper.Committed(ctx, kernel.Receipt{Command: "accounts.add"})
 			}
-			devA.keeper.Committed(ctx, kernel.Receipt{Command: "accounts.add"})
 			if err := devA.keeper.Save(ctx); err != nil {
 				t.Fatal(err)
 			}
@@ -1380,11 +1398,16 @@ func TestStartSyncSameScopeClosedWindowKeepsWaitingChange(t *testing.T) {
 				return errors.New("offline")
 			})
 			if deleteOnly {
-				if _, err := devB.app.Store().DeleteAccount("acc-base"); err != nil {
+				if err := devB.app.DeleteTask("task-base"); err != nil {
 					t.Fatal(err)
 				}
-				devB.keeper.Committed(ctx, kernel.Receipt{Command: "accounts.delete"})
-				devB.syncer.Committed(ctx, kernel.Receipt{Command: "accounts.delete"})
+				ds, err := devB.app.Store().Snapshot()
+				if err != nil || !device.IsBare(ds) {
+					t.Fatalf("expected truly bare household after deleting task-base (err=%v, tasks=%d, accounts=%d, categories=%d)",
+						err, len(ds.Tasks), len(ds.Accounts), len(ds.Categories))
+				}
+				devB.keeper.Committed(ctx, kernel.Receipt{Command: "tasks.delete"})
+				devB.syncer.Committed(ctx, kernel.Receipt{Command: "tasks.delete"})
 			} else {
 				if err := devB.app.PutAccount(edgeAccount("acc-wait-hang", "Waiting Before Hang", 93000)); err != nil {
 					t.Fatal(err)
@@ -1442,13 +1465,12 @@ func TestStartSyncSameScopeClosedWindowKeepsWaitingChange(t *testing.T) {
 			devB.syncer.Close()
 			<-startDone
 
-			got := accountIDsAndBalances(devA.app)
 			if deleteOnly {
-				if _, stillThere := got["acc-base"]; stillThere {
-					t.Fatalf("waiting deletion lost when window closed during same-scope StartSync: devA=%v reopened=%v",
-						got, accountIDsAndBalances(reopened.app))
+				if gotTasks := devA.app.Tasks(); len(gotTasks) != 0 {
+					t.Fatalf("waiting deletion lost when window closed during same-scope StartSync on bare household: devA tasks=%+v reopened tasks=%+v",
+						gotTasks, reopened.app.Tasks())
 				}
-			} else if got["acc-wait-hang"] != 93000 {
+			} else if got := accountIDsAndBalances(devA.app); got["acc-wait-hang"] != 93000 {
 				t.Fatalf("waiting change lost when window closed during same-scope StartSync: devA=%v reopened=%v",
 					got, accountIDsAndBalances(reopened.app))
 			}

@@ -1570,8 +1570,10 @@ func materializeSnapshotWithBatches(baseSnapshotJSON []byte, batches []ChangeBat
 		}
 	}
 	for _, b := range batches {
-		if err := db.ReplayFrom(b.Changes, b.units()); err != nil {
-			return nil, fmt.Errorf("syncengine: replay preview batch %s: %w", b.ChangeID, err)
+		if changes := store.CoalesceChanges(b.Changes); len(changes) > 0 {
+			if err := db.ReplayFrom(changes, b.units()); err != nil {
+				return nil, fmt.Errorf("syncengine: replay preview batch %s: %w", b.ChangeID, err)
+			}
 		}
 	}
 	out, err := exportJSONFromStore(db)
