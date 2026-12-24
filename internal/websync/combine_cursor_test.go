@@ -209,7 +209,7 @@ func TestCombineRefusesWhenCopiesStoreIsNil(t *testing.T) {
 		t.Fatalf("conflict lost after nil Copies refusal: %+v", still)
 	}
 	if r1.srv.callCount() != 0 {
-		t.Fatalf("nil Copies refusal still contacted server: %v", r1.srv.calls)
+		t.Fatalf("nil Copies refusal still contacted server: %v", r1.srv.callsSnapshot())
 	}
 	if got := accountIDsAndBalances(app2); got["acc-1"] != 33300 {
 		t.Fatalf("local data modified after nil Copies refusal: %v", got)
@@ -356,12 +356,12 @@ func TestCursorNeverSkipsRecordsAndHandlesCaptureExpired(t *testing.T) {
 		wsID := r1.srv.onlyWorkspaceID(t)
 
 		// Fail outbox write on first Committed call.
-		r1.drawer.setErr = errors.New("outbox full")
+		r1.drawer.setWriteErr(errors.New("outbox full"))
 		if err := r1.app.PutAccount(edgeAccount("acc-failed-enq", "During Outbox Error", 88800)); err != nil {
 			t.Fatal(err)
 		}
 		r1.syncer.Committed(ctx, kernel.Receipt{Command: "accounts.add"})
-		r1.drawer.setErr = nil
+		r1.drawer.setWriteErr(nil)
 
 		// Next commit succeeds and must pick up BOTH acc-failed-enq and acc-after.
 		if err := r1.app.PutAccount(edgeAccount("acc-after", "After Recovery", 22200)); err != nil {
