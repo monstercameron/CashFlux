@@ -174,26 +174,97 @@ func isMarketAsset(t domain.AccountType) bool {
 // owed, never from its balance or the order of the transactions.
 func BuildBridge(in Input) (Bridge, error) {
 	b := Bridge{Since: in.Since, Until: in.Until, Base: in.Rates.Base}
-	rows := map[string][]int{}
+	type acctState struct {
+		account   domain.Account
+		out       accountLegs
+		start     int64
+		end       int64
+		adjusted  int64
+		newest    time.Time
+		err       error
+	}
+	states := make([]acctState, 0, len(in.Accounts))
+	byID := make(map[string]int, len(in.Accounts))
+	for _, account := range in.Accounts {
+		if account.Archived {
+			continue
+		}
+		idx := len(states)
+		st := acctState{
+			account: account,
+			out:     accountLegs{legs: map[LegKind]int64{}},
+			start:   account.OpeningBalance.Amount,
+			end:     account.OpeningBalance.Amount,
+		}
+		st.out.AccountID, st.out.Counted, st.out.Stated = account.ID, account.CountsInNetWorth(), true
+		if code := account.OpeningBalance.Currency; code != "" && code != account.Currency {
+			st.err = fmt.Errorf("%w: opening balance in %s", money.ErrCurrencyMismatch, code)
+		}
+		byID[account.ID] = idx
+		states = append(states, st)
+	}
+	// Single pass over transactions avoids allocating per-account index slices.
 	for i := range in.Txns {
-		rows[in.Txns[i].AccountID] = append(rows[in.Txns[i].AccountID], i)
+		txn := &in.Txns[i]
+		idx, ok := byID[txn.AccountID]
+		if !ok {
+			continue
+		}
+		st := &states[idx]
+		if st.err != nil {
+			continue
+		}
+		if txn.Amount.Currency != st.account.Currency {
+			st.err = fmt.Errorf("%w: transaction %s in %s", money.ErrCurrencyMismatch, txn.ID, txn.Amount.Currency)
+			continue
+		}
+		if !txn.Date.Before(in.Until) {
+			continue
+		}
+		stated := in.IsAdjustment != nil && in.IsAdjustment(*txn)
+		if txn.Date.After(st.newest) {
+			st.newest, st.out.Stated = txn.Date, stated
+		} else if txn.Date.Equal(st.newest) {
+			st.out.Stated = st.out.Stated || stated
+		}
+		if st.end, st.err = money.Add(st.end, txn.Amount.Amount); st.err != nil {
+			continue
+		}
+		if txn.Date.Before(in.Since) {
+			st.start, st.err = money.Add(st.start, txn.Amount.Amount)
+			continue
+		}
+		effect, err := money.Mul(txn.Amount.Amount, st.account.InflowSign())
+		if err != nil {
+			st.err = err
+			continue
+		}
+		if stated {
+			if st.adjusted, st.err = money.Add(st.adjusted, effect); st.err != nil {
+				continue
+			}
+		}
+		kind := legOf(st.account, effect, stated)
+		st.out.legs[kind], st.err = money.Add(st.out.legs[kind], effect)
 	}
 	legs := map[LegKind]*Leg{}
 	for _, kind := range BridgeLegOrder {
 		legs[kind] = &Leg{Kind: kind}
 	}
-	for _, account := range in.Accounts {
-		if account.Archived {
-			continue
+	for i := range states {
+		st := &states[i]
+		if st.err != nil {
+			return Bridge{}, fmt.Errorf("attribution: bridge: account %s: %w", st.account.ID, st.err)
 		}
-		moved, err := in.over(account, rows[account.ID])
-		if err != nil {
-			return Bridge{}, fmt.Errorf("attribution: bridge: account %s: %w", account.ID, err)
+		if err := st.out.convert(in, st.account, st.start, st.end, st.adjusted); err != nil {
+			return Bridge{}, fmt.Errorf("attribution: bridge: account %s: %w", st.account.ID, err)
 		}
+		moved := st.out
 		b.Accounts = append(b.Accounts, moved.AccountMove)
 		if !moved.Counted {
 			continue
 		}
+		var err error
 		if b.StartMinor, err = money.Add(b.StartMinor, moved.Start); err != nil {
 			return Bridge{}, err
 		}
@@ -208,7 +279,7 @@ func BuildBridge(in Input) (Bridge, error) {
 			if leg.AmountMinor, err = money.Add(leg.AmountMinor, amount); err != nil {
 				return Bridge{}, err
 			}
-			leg.Contributors = append(leg.Contributors, Contributor{AccountID: account.ID, AccountName: account.Name, AmountMinor: amount})
+			leg.Contributors = append(leg.Contributors, Contributor{AccountID: st.account.ID, AccountName: st.account.Name, AmountMinor: amount})
 		}
 	}
 	if err := b.finish(legs); err != nil {
@@ -247,60 +318,6 @@ func (b *Bridge) finish(legs map[LegKind]*Leg) error {
 type accountLegs struct {
 	AccountMove
 	legs map[LegKind]int64
-}
-
-// over adds up what one account did, first in its own currency and in the direction that favours
-// the household, then in the base currency.
-func (in Input) over(account domain.Account, rows []int) (accountLegs, error) {
-	if code := account.OpeningBalance.Currency; code != "" && code != account.Currency {
-		return accountLegs{}, fmt.Errorf("%w: opening balance in %s", money.ErrCurrencyMismatch, code)
-	}
-	start, end, adjusted := account.OpeningBalance.Amount, account.OpeningBalance.Amount, int64(0)
-	out := accountLegs{legs: map[LegKind]int64{}}
-	out.AccountID, out.Counted, out.Stated = account.ID, account.CountsInNetWorth(), true
-	var newest time.Time
-	var err error
-	for _, i := range rows {
-		txn := &in.Txns[i]
-		if txn.Amount.Currency != account.Currency {
-			return accountLegs{}, fmt.Errorf("%w: transaction %s in %s", money.ErrCurrencyMismatch, txn.ID, txn.Amount.Currency)
-		}
-		if !txn.Date.Before(in.Until) {
-			continue
-		}
-		stated := in.IsAdjustment != nil && in.IsAdjustment(*txn)
-		if txn.Date.After(newest) {
-			newest, out.Stated = txn.Date, stated
-		} else if txn.Date.Equal(newest) {
-			out.Stated = out.Stated || stated
-		}
-		if end, err = money.Add(end, txn.Amount.Amount); err != nil {
-			return accountLegs{}, err
-		}
-		if txn.Date.Before(in.Since) {
-			if start, err = money.Add(start, txn.Amount.Amount); err != nil {
-				return accountLegs{}, err
-			}
-			continue
-		}
-		effect, err := money.Mul(txn.Amount.Amount, account.InflowSign())
-		if err != nil {
-			return accountLegs{}, err
-		}
-		if stated {
-			if adjusted, err = money.Add(adjusted, effect); err != nil {
-				return accountLegs{}, err
-			}
-		}
-		kind := legOf(account, effect, stated)
-		if out.legs[kind], err = money.Add(out.legs[kind], effect); err != nil {
-			return accountLegs{}, err
-		}
-	}
-	if err = out.convert(in, account, start, end, adjusted); err != nil {
-		return accountLegs{}, err
-	}
-	return out, nil
 }
 
 // legOf names the leg a movement belongs to.
