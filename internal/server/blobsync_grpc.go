@@ -125,7 +125,7 @@ func (s *BlobSyncService) watchLoop(
 
 	cursor := req.Since
 	emitIfAdvanced := func() error {
-		_, head, _, _, err := s.store.listBlobChanges(ctx, user.ID, req.Workspace, cursor, 1)
+		_, head, _, _, _, err := s.store.listBlobChanges(ctx, user.ID, req.Workspace, cursor, 1)
 		if err != nil {
 			return mapBlobSyncError(err)
 		}

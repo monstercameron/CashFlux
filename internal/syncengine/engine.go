@@ -811,7 +811,7 @@ func (e *Engine) pullAndReconcileLocked(ctx context.Context, cursor *WorkspaceCu
 	if firstPage.Head < cursor.AppliedSeq {
 		return e.reconcileServerRollbackLocked(ctx, cursor, firstPage.Head, firstPage.HeadHash)
 	}
-	if cursor.AppliedSeq > 0 && cursor.AppliedHash != "" && firstPage.HeadHash != "" && firstPage.SinceHash != cursor.AppliedHash {
+	if cursor.AppliedSeq > 0 && cursor.AppliedHash != "" && firstPage.HeadHash != "" && !firstPage.SinceHashUnknown && firstPage.SinceHash != cursor.AppliedHash {
 		return e.reconcileServerRollbackLocked(ctx, cursor, firstPage.Head, firstPage.HeadHash)
 	}
 	if firstPage.Head == cursor.AppliedSeq {
@@ -1098,7 +1098,7 @@ func (e *Engine) readChangesLocked(ctx context.Context, since int64, sinceHash s
 		if page.Head < head || len(page.Changes) == 0 && pos < page.Head {
 			return head, headHash, ErrChangesOutOfOrder
 		}
-		if pos > 0 && posHash != "" && page.HeadHash != "" && page.SinceHash != posHash {
+		if pos > 0 && posHash != "" && page.HeadHash != "" && !page.SinceHashUnknown && page.SinceHash != posHash {
 			return page.Head, page.HeadHash, errHistoryMismatch
 		}
 		head = page.Head

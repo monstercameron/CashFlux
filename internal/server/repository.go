@@ -257,6 +257,7 @@ func (s *Store) deleteAccount(userID string, check func(*sql.Tx) error) (bool, e
 		`DELETE FROM snapshots WHERE user_id = ?`,
 		`DELETE FROM workspace_blobs WHERE user_id = ?`,
 		`DELETE FROM workspaces WHERE user_id = ?`,
+		`DELETE FROM change_hash WHERE user_id = ?`,
 		`DELETE FROM change_log WHERE user_id = ?`,
 		`DELETE FROM ws_snapshot WHERE user_id = ?`,
 		`DELETE FROM keyring WHERE user_id = ?`,

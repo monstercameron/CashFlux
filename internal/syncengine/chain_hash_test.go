@@ -615,4 +615,48 @@ func TestChainHashCompatibilityAndEdgeCases(t *testing.T) {
 			t.Fatalf("phase = %q, want PhaseSynced", engA.Status().Phase)
 		}
 	})
+
+	t.Run("SinceHashUnknown falls back to sequence check and takes snapshot cleanly", func(t *testing.T) {
+		scope := conflictcheckpoint.Scope{ServerID: "srv-1", AccountID: "acct-1", WorkspaceID: "ws-unknown-hash"}
+		srv := newChainMemServer()
+		localA, stateA := newSQLiteLocalAdapter(t), newMemStateStore()
+		localB, stateB := newSQLiteLocalAdapter(t), newMemStateStore()
+		seedHousehold(t, localA.db)
+		engA, _ := New(Config{Scope: scope, DeviceID: "dev-a", SnapshotInterval: 1}, srv, &fakeCipher{}, localA, stateA)
+		engB, _ := New(Config{Scope: scope, DeviceID: "dev-b", SnapshotInterval: 1}, srv, &fakeCipher{}, localB, stateB)
+
+		if err := engA.SyncOnce(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if err := engB.SyncOnce(ctx); err != nil {
+			t.Fatal(err)
+		}
+		// Advance A and prune seq 1 from memory without leaving a hash (simulating pre-v24 prune).
+		addTestAccount(t, localA, engA, "c2", "acc-2", 2000)
+		if err := engA.SyncOnce(ctx); err != nil {
+			t.Fatal(err)
+		}
+		addTestAccount(t, localA, engA, "c3", "acc-3", 3000)
+		if err := engA.SyncOnce(ctx); err != nil {
+			t.Fatal(err)
+		}
+		srv.changes[scope.WorkspaceID] = srv.changes[scope.WorkspaceID][2:] // keep seq 3 only
+		srv.onList = func(req backendrpc.ListChangesRequest, resp backendrpc.ListChangesResponse) backendrpc.ListChangesResponse {
+			if req.Since == 1 {
+				resp.SinceHash = ""
+				resp.SinceHashUnknown = true
+			}
+			return resp
+		}
+		if err := engB.SyncOnce(ctx); err != nil {
+			t.Fatalf("engB SyncOnce with SinceHashUnknown: %v", err)
+		}
+		if engB.Status().Phase != syncstate.PhaseSynced {
+			t.Fatalf("engB phase = %q, want PhaseSynced (must not falsely conflict on pre-v24 pruned hash)", engB.Status().Phase)
+		}
+		got := accountMap(t, localB)
+		if got["acc-2"] != 2000 || got["acc-3"] != 3000 {
+			t.Fatalf("engB accounts = %v, missing acc-2 or acc-3", got)
+		}
+	})
 }

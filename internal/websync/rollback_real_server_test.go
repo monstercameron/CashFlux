@@ -6,6 +6,7 @@ package websync_test
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"maps"
 	"net/http"
@@ -188,6 +189,42 @@ func (rs *rollbackRealServer) restoreBackup() {
 	rs.store = st
 	rs.r2.store = st
 	rs.handler.set(rs.buildHandlerLocked(st))
+}
+
+func (rs *rollbackRealServer) ageChangeLogAndCount(cutoff string, maxSeq int64) int {
+	rs.t.Helper()
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	rs.closeCallersLocked()
+	if err := rs.store.Close(); err != nil {
+		rs.t.Fatalf("close store to age change_log: %v", err)
+	}
+	db, err := sql.Open("sqlite3", rs.dbPath)
+	if err != nil {
+		rs.t.Fatalf("open sqlite3 to age change_log: %v", err)
+	}
+	if _, err := db.Exec(`UPDATE change_log SET created_at = ?`, cutoff); err != nil {
+		_ = db.Close()
+		rs.t.Fatalf("age change_log: %v", err)
+	}
+	var count int
+	if maxSeq > 0 {
+		if err := db.QueryRow(`SELECT COUNT(*) FROM change_log WHERE seq <= ?`, maxSeq).Scan(&count); err != nil {
+			_ = db.Close()
+			rs.t.Fatalf("count change_log: %v", err)
+		}
+	}
+	if err := db.Close(); err != nil {
+		rs.t.Fatalf("close sqlite3 after aging change_log: %v", err)
+	}
+	st, err := server.OpenStore(rs.dbPath)
+	if err != nil {
+		rs.t.Fatalf("reopen store after aging change_log: %v", err)
+	}
+	rs.store = st
+	rs.r2.store = st
+	rs.handler.set(rs.buildHandlerLocked(st))
+	return count
 }
 
 // TestRealServerBackupRollbackReconcilesWithoutLoss proves #752 end-to-end against the real
@@ -715,6 +752,202 @@ func testRealServerBackupRollbackReconcilesWithoutLoss(t *testing.T, useWire boo
 				"acc-other-2":   52000,
 			}
 			for label, d := range map[string]*r2Device{"devB": devB, "devC": devC, "devOther": devOther} {
+				if got := accountIDsAndBalances(d.app); !maps.Equal(got, want) {
+					t.Fatalf("%s accounts = %v, want %v", label, got, want)
+				}
+			}
+		})
+	})
+}
+
+// TestRealServerLongAwayAfterRetention verifies that a device returning after old change_log
+// entries were pruned past retention does not hit a false rollback conflict when the server
+// was never restored — both with and without local edits made while away.
+func TestRealServerLongAwayAfterRetention(t *testing.T) {
+	t.Run("without own changes takes snapshot cleanly with no conflict", func(t *testing.T) {
+		r2WithTimeout(t, 20*time.Second, func(ctx context.Context) {
+			srv := newRollbackRealServer(t, true)
+			const userID = "ret-no-edits"
+
+			devA := srv.track(bootR2Device(t, ctx, srv.r2, "ret1-a", r2BootOpts{setPasscode: true}))
+			if err := devA.app.PutAccount(edgeAccount("acc-1", "One", 10000)); err != nil {
+				t.Fatal(err)
+			}
+			devA.keeper.Committed(ctx, kernel.Receipt{Command: "accounts.add"})
+			if err := devA.keeper.Save(ctx); err != nil {
+				t.Fatal(err)
+			}
+			devA.signInAndStart(ctx, srv.r2, userID, true, "")
+			wsID := r2ServerWorkspaceID(t, ctx, devA)
+
+			// devB syncs at seq 1 and saves its chain hash for seq 1.
+			devB := srv.track(bootR2Device(t, ctx, srv.r2, "ret1-b", r2BootOpts{setPasscode: true}))
+			devB.signInAndStart(ctx, srv.r2, userID, false, wsID)
+
+			// devA advances to seq 4 while devB stays away.
+			for _, item := range []struct {
+				id  string
+				amt int64
+			}{
+				{"acc-2", 20000},
+				{"acc-3", 30000},
+				{"acc-4", 40000},
+			} {
+				if err := devA.app.PutAccount(edgeAccount(item.id, item.id, item.amt)); err != nil {
+					t.Fatal(err)
+				}
+				devA.keeper.Committed(ctx, kernel.Receipt{Command: "accounts.add"})
+				if err := devA.keeper.Save(ctx); err != nil {
+					t.Fatal(err)
+				}
+				if err := devA.syncer.SyncNow(ctx); err != nil {
+					t.Fatalf("devA SyncNow(%s): %v", item.id, err)
+				}
+			}
+
+			// Age all existing change_log rows past the 30-day retention window and put a
+			// snapshot at seq 4 through the real server, pruning seq 1..4 from change_log.
+			snapData, err := devA.app.ExportJSON()
+			if err != nil {
+				t.Fatal(err)
+			}
+			sealedSnap, err := (r2Cipher{}).Close(snapData, r2Passcode)
+			if err != nil {
+				t.Fatal(err)
+			}
+			srv.ageChangeLogAndCount("2020-01-01T00:00:00.000000000Z", 0)
+			var putResp backendrpc.PutSnapshotResponse
+			meta := struct {
+				Workspace string `json:"workspace"`
+				CoversSeq int64  `json:"coversSeq"`
+			}{Workspace: wsID, CoversSeq: 4}
+			if err := (serverlink.Calls{Door: devA.tab}).SendFile(ctx, devA.tab.Who(), backendrpc.MethodBlobSyncPutSnapshot, meta, sealedSnap, &putResp); err != nil {
+				t.Fatalf("PutSnapshot at seq 4: %v", err)
+			}
+			if !putResp.Accepted {
+				t.Fatal("PutSnapshot at seq 4 was not accepted")
+			}
+			if remaining := srv.ageChangeLogAndCount("2020-01-01T00:00:00.000000000Z", 4); remaining != 0 {
+				t.Fatalf("change_log still has %d rows <= 4 after retention prune", remaining)
+			}
+
+			// devB returns with no own changes: must take the snapshot cleanly without conflict.
+			if err := devB.syncer.SyncNow(ctx); err != nil {
+				t.Fatalf("devB SyncNow after retention prune: %v", err)
+			}
+			stB, err := devB.syncer.SyncStatus(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if stB.State != settings.SyncDone {
+				t.Fatalf("devB state = %q, want SyncDone (false conflict after normal retention prune)", stB.State)
+			}
+			want := map[string]int64{"acc-1": 10000, "acc-2": 20000, "acc-3": 30000, "acc-4": 40000}
+			if got := accountIDsAndBalances(devB.app); !maps.Equal(got, want) {
+				t.Fatalf("devB accounts = %v, want %v", got, want)
+			}
+		})
+	})
+
+	t.Run("with own changes keeps local edit and matches server history without false rollback", func(t *testing.T) {
+		r2WithTimeout(t, 20*time.Second, func(ctx context.Context) {
+			srv := newRollbackRealServer(t, true)
+			const userID = "ret-with-edits"
+
+			devA := srv.track(bootR2Device(t, ctx, srv.r2, "ret2-a", r2BootOpts{setPasscode: true}))
+			if err := devA.app.PutAccount(edgeAccount("acc-1", "One", 10000)); err != nil {
+				t.Fatal(err)
+			}
+			devA.keeper.Committed(ctx, kernel.Receipt{Command: "accounts.add"})
+			if err := devA.keeper.Save(ctx); err != nil {
+				t.Fatal(err)
+			}
+			devA.signInAndStart(ctx, srv.r2, userID, true, "")
+			wsID := r2ServerWorkspaceID(t, ctx, devA)
+
+			devB := srv.track(bootR2Device(t, ctx, srv.r2, "ret2-b", r2BootOpts{setPasscode: true}))
+			devB.signInAndStart(ctx, srv.r2, userID, false, wsID)
+
+			// devB goes offline and makes its own edit while at seq 1.
+			devB.caller.setHook(func(context.Context, string) error { return errors.New("offline") })
+			if err := devB.app.PutAccount(edgeAccount("acc-b-own", "B Own", 55000)); err != nil {
+				t.Fatal(err)
+			}
+			devB.keeper.Committed(ctx, kernel.Receipt{Command: "accounts.add"})
+			if err := devB.keeper.Save(ctx); err != nil {
+				t.Fatal(err)
+			}
+
+			// devA advances to seq 4 and prunes seq 1..4 past retention.
+			for _, item := range []struct {
+				id  string
+				amt int64
+			}{
+				{"acc-2", 20000},
+				{"acc-3", 30000},
+				{"acc-4", 40000},
+			} {
+				if err := devA.app.PutAccount(edgeAccount(item.id, item.id, item.amt)); err != nil {
+					t.Fatal(err)
+				}
+				devA.keeper.Committed(ctx, kernel.Receipt{Command: "accounts.add"})
+				if err := devA.keeper.Save(ctx); err != nil {
+					t.Fatal(err)
+				}
+				if err := devA.syncer.SyncNow(ctx); err != nil {
+					t.Fatalf("devA SyncNow(%s): %v", item.id, err)
+				}
+			}
+			snapData, err := devA.app.ExportJSON()
+			if err != nil {
+				t.Fatal(err)
+			}
+			sealedSnap, err := (r2Cipher{}).Close(snapData, r2Passcode)
+			if err != nil {
+				t.Fatal(err)
+			}
+			srv.ageChangeLogAndCount("2020-01-01T00:00:00.000000000Z", 0)
+			var putResp backendrpc.PutSnapshotResponse
+			meta := struct {
+				Workspace string `json:"workspace"`
+				CoversSeq int64  `json:"coversSeq"`
+			}{Workspace: wsID, CoversSeq: 4}
+			if err := (serverlink.Calls{Door: devA.tab}).SendFile(ctx, devA.tab.Who(), backendrpc.MethodBlobSyncPutSnapshot, meta, sealedSnap, &putResp); err != nil {
+				t.Fatalf("PutSnapshot at seq 4: %v", err)
+			}
+
+			// Confirm the server still returns seq 1's hash (not empty/unknown) after pruning.
+			var listResp backendrpc.ListChangesResponse
+			if err := (serverlink.Calls{Door: devA.tab}).Invoke(ctx, devA.tab.Who(), backendrpc.MethodBlobSyncListChanges, backendrpc.ListChangesRequest{Workspace: wsID, Since: 1, Limit: 10}, &listResp); err != nil {
+				t.Fatal(err)
+			}
+			if listResp.SinceHash == "" || listResp.SinceHashUnknown {
+				t.Fatalf("after retention prune, ListChanges(since=1) sinceHash=%q unknown=%v; want saved hash", listResp.SinceHash, listResp.SinceHashUnknown)
+			}
+
+			// devB comes back online and combines cleanly with all five accounts preserved.
+			devB.caller.setHook(nil)
+			if err := devB.syncer.SyncNow(ctx); err != nil {
+				t.Fatalf("devB SyncNow after retention prune with own edit: %v", err)
+			}
+			stB, err := devB.syncer.SyncStatus(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if stB.State == settings.SyncConflict {
+				cf, err := devB.syncer.Conflict(ctx)
+				if err != nil || cf.ID == "" {
+					t.Fatalf("Conflict() = (%+v, %v)", cf, err)
+				}
+				if err := devB.syncer.Resolve(ctx, cf.ID, settings.ResolveCombine); err != nil {
+					t.Fatalf("ResolveCombine: %v", err)
+				}
+			}
+			if err := devA.syncer.SyncNow(ctx); err != nil {
+				t.Fatal(err)
+			}
+			want := map[string]int64{"acc-1": 10000, "acc-2": 20000, "acc-3": 30000, "acc-4": 40000, "acc-b-own": 55000}
+			for label, d := range map[string]*r2Device{"devA": devA, "devB": devB} {
 				if got := accountIDsAndBalances(d.app); !maps.Equal(got, want) {
 					t.Fatalf("%s accounts = %v, want %v", label, got, want)
 				}

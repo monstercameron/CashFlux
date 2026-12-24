@@ -54,8 +54,8 @@ type rowQuerier interface {
 }
 
 // lookupChainHashTx resolves the chain hash at seq within an existing read or write transaction.
-// It checks change_log first, then ws_snapshot (for pruned prefixes whose snapshot covers seq),
-// and finally ws_head when seq == head.
+// It checks change_log first, then change_hash (retained after retention pruning), then
+// ws_snapshot (for pruned prefixes whose snapshot covers seq), and finally ws_head when seq == head.
 func lookupChainHashTx(ctx context.Context, q rowQuerier, userID, workspaceID string, seq, head int64, headHash string) (string, bool, error) {
 	if seq <= 0 {
 		return "", false, nil
@@ -73,6 +73,14 @@ func lookupChainHashTx(ctx context.Context, q rowQuerier, userID, workspaceID st
 	}
 	if err != sql.ErrNoRows {
 		return "", false, fmt.Errorf("blob sync: lookup chain hash at seq %d: %w", seq, err)
+	}
+	err = q.QueryRowContext(ctx, `SELECT chain_hash FROM change_hash WHERE user_id=? AND workspace_id=? AND seq=?`, userID, workspaceID, seq).Scan(&h)
+	if err == nil {
+		if h != "" {
+			return h, true, nil
+		}
+	} else if err != sql.ErrNoRows {
+		return "", false, fmt.Errorf("blob sync: lookup pruned chain hash at seq %d: %w", seq, err)
 	}
 	err = q.QueryRowContext(ctx, `SELECT covers_hash FROM ws_snapshot WHERE user_id=? AND workspace_id=? AND covers_seq=?`, userID, workspaceID, seq).Scan(&h)
 	if err == nil {
@@ -94,7 +102,8 @@ func lookupChainHashTx(ctx context.Context, q rowQuerier, userID, workspaceID st
 }
 
 // migrateTo24 adds rolling chain-hash columns to change_log, ws_head, and ws_snapshot,
-// and deterministically backfills hashes for any existing rows.
+// creates change_hash to retain hashes after retention pruning, and deterministically
+// backfills hashes for existing rows one blob at a time.
 func (s *Store) migrateTo24() error {
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -124,47 +133,59 @@ func (s *Store) migrateTo24() error {
 	if err := addCol("ws_snapshot", "covers_hash"); err != nil {
 		return err
 	}
+	if _, err := tx.Exec(`CREATE TABLE IF NOT EXISTS change_hash (
+  user_id TEXT NOT NULL, workspace_id TEXT NOT NULL, seq INTEGER NOT NULL,
+  chain_hash TEXT NOT NULL, PRIMARY KEY(user_id, workspace_id, seq)
+)`); err != nil {
+		return fmt.Errorf("server store: migrate v24 create change_hash: %w", err)
+	}
 
-	type wsRow struct {
+	// Read only row keys first so blobs are fetched and hashed one at a time.
+	type rowKey struct {
 		userID, workspaceID string
 		seq                 int64
-		changeID            string
-		blob                []byte
-		chainHash           string
 	}
 	type wsKey struct{ userID, workspaceID string }
-	rows, err := tx.Query(`SELECT user_id, workspace_id, seq, change_id, blob, chain_hash FROM change_log ORDER BY user_id, workspace_id, seq ASC`)
+	rows, err := tx.Query(`SELECT user_id, workspace_id, seq FROM change_log ORDER BY user_id, workspace_id, seq ASC`)
 	if err != nil {
-		return fmt.Errorf("server store: migrate v24 read change_log: %w", err)
+		return fmt.Errorf("server store: migrate v24 read change_log keys: %w", err)
 	}
-	var all []wsRow
+	var keys []rowKey
 	for rows.Next() {
-		var r wsRow
-		if err := rows.Scan(&r.userID, &r.workspaceID, &r.seq, &r.changeID, &r.blob, &r.chainHash); err != nil {
+		var k rowKey
+		if err := rows.Scan(&k.userID, &k.workspaceID, &k.seq); err != nil {
 			_ = rows.Close()
-			return fmt.Errorf("server store: migrate v24 scan change_log: %w", err)
+			return fmt.Errorf("server store: migrate v24 scan change_log key: %w", err)
 		}
-		all = append(all, r)
+		keys = append(keys, k)
 	}
 	if err := rows.Err(); err != nil {
 		_ = rows.Close()
-		return fmt.Errorf("server store: migrate v24 iterate change_log: %w", err)
+		return fmt.Errorf("server store: migrate v24 iterate change_log keys: %w", err)
 	}
 	if err := rows.Close(); err != nil {
-		return fmt.Errorf("server store: migrate v24 close change_log: %w", err)
+		return fmt.Errorf("server store: migrate v24 close change_log keys: %w", err)
 	}
 
 	prev := map[wsKey]string{}
-	for _, r := range all {
-		key := wsKey{r.userID, r.workspaceID}
-		h := r.chainHash
+	for _, k := range keys {
+		var changeID, chainHash string
+		var blob []byte
+		if err := tx.QueryRow(
+			`SELECT change_id, blob, chain_hash FROM change_log WHERE user_id=? AND workspace_id=? AND seq=?`,
+			k.userID, k.workspaceID, k.seq,
+		).Scan(&changeID, &blob, &chainHash); err != nil {
+			return fmt.Errorf("server store: migrate v24 read change_log row %d: %w", k.seq, err)
+		}
+		wk := wsKey{k.userID, k.workspaceID}
+		h := chainHash
 		if h == "" {
-			h = computeChainHash(prev[key], r.seq, r.changeID, r.blob)
-			if _, err := tx.Exec(`UPDATE change_log SET chain_hash=? WHERE user_id=? AND workspace_id=? AND seq=?`, h, r.userID, r.workspaceID, r.seq); err != nil {
+			h = computeChainHash(prev[wk], k.seq, changeID, blob)
+			if _, err := tx.Exec(`UPDATE change_log SET chain_hash=? WHERE user_id=? AND workspace_id=? AND seq=?`, h, k.userID, k.workspaceID, k.seq); err != nil {
 				return fmt.Errorf("server store: migrate v24 update change_log hash: %w", err)
 			}
 		}
-		prev[key] = h
+		prev[wk] = h
 	}
 	if _, err := tx.Exec(`
 UPDATE ws_head
@@ -268,7 +289,8 @@ func (s *Store) appendBlobChanges(ctx context.Context, userID, workspaceID strin
 			if hErr != nil {
 				return nil, 0, "", nil, hErr
 			}
-			if !ok || atHash != baseHash {
+			// If the hash is unknown (e.g., pruned before v24), fall back to the sequence check.
+			if ok && atHash != baseHash {
 				stale = true
 			}
 		}
@@ -317,35 +339,37 @@ func (s *Store) appendBlobChanges(ctx context.Context, userID, workspaceID strin
 var errHeadChanged = fmt.Errorf("workspace head changed")
 var errWorkspaceDeleted = fmt.Errorf("workspace has been deleted")
 
-func (s *Store) listBlobChanges(ctx context.Context, userID, workspaceID string, since int64, limit int) ([]storedChange, int64, string, string, error) {
+func (s *Store) listBlobChanges(ctx context.Context, userID, workspaceID string, since int64, limit int) ([]storedChange, int64, string, string, bool, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return nil, 0, "", "", fmt.Errorf("blob sync: begin list: %w", err)
+		return nil, 0, "", "", false, fmt.Errorf("blob sync: begin list: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
 	var head int64
 	var headHash, deleted string
 	err = tx.QueryRowContext(ctx, `SELECT next_seq-1,head_hash,deleted_at FROM ws_head WHERE user_id=? AND workspace_id=?`, userID, workspaceID).Scan(&head, &headHash, &deleted)
 	if err == sql.ErrNoRows {
-		return nil, 0, "", "", nil
+		return nil, 0, "", "", false, nil
 	}
 	if err != nil {
-		return nil, 0, "", "", fmt.Errorf("blob sync: read head: %w", err)
+		return nil, 0, "", "", false, fmt.Errorf("blob sync: read head: %w", err)
 	}
 	if deleted != "" {
-		return nil, head, headHash, "", errWorkspaceDeleted
+		return nil, head, headHash, "", false, errWorkspaceDeleted
 	}
 	var sinceHash string
-	if since > 0 {
-		h, _, hErr := lookupChainHashTx(ctx, tx, userID, workspaceID, since, head, headHash)
+	var sinceHashUnknown bool
+	if since > 0 && since <= head {
+		h, ok, hErr := lookupChainHashTx(ctx, tx, userID, workspaceID, since, head, headHash)
 		if hErr != nil {
-			return nil, head, headHash, "", hErr
+			return nil, head, headHash, "", false, hErr
 		}
 		sinceHash = h
+		sinceHashUnknown = !ok
 	}
 	rows, err := tx.QueryContext(ctx, `SELECT seq,change_id,device_id,blob,chain_hash FROM change_log WHERE user_id=? AND workspace_id=? AND seq>? AND seq<=? ORDER BY seq LIMIT ?`, userID, workspaceID, since, head, limit)
 	if err != nil {
-		return nil, head, headHash, sinceHash, fmt.Errorf("blob sync: list changes: %w", err)
+		return nil, head, headHash, sinceHash, sinceHashUnknown, fmt.Errorf("blob sync: list changes: %w", err)
 	}
 	defer rows.Close()
 	var out []storedChange
@@ -353,7 +377,7 @@ func (s *Store) listBlobChanges(ctx context.Context, userID, workspaceID string,
 	for rows.Next() {
 		var c storedChange
 		if err := rows.Scan(&c.Seq, &c.ChangeID, &c.DeviceID, &c.Blob, &c.ChainHash); err != nil {
-			return nil, head, headHash, sinceHash, fmt.Errorf("blob sync: scan change: %w", err)
+			return nil, head, headHash, sinceHash, sinceHashUnknown, fmt.Errorf("blob sync: scan change: %w", err)
 		}
 		// Keep large copies on their own page. The head advertises the
 		// remaining tail, including when a page ends before the row limit.
@@ -364,9 +388,9 @@ func (s *Store) listBlobChanges(ctx context.Context, userID, workspaceID string,
 		pageBytes += len(c.Blob)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, head, headHash, sinceHash, fmt.Errorf("blob sync: iterate changes: %w", err)
+		return nil, head, headHash, sinceHash, sinceHashUnknown, fmt.Errorf("blob sync: iterate changes: %w", err)
 	}
-	return out, head, headHash, sinceHash, nil
+	return out, head, headHash, sinceHash, sinceHashUnknown, nil
 }
 
 func (s *Store) putBlobSnapshot(ctx context.Context, userID, workspaceID string, covers int64, blob []byte, retention time.Duration, now time.Time) (bool, error) {
@@ -416,6 +440,9 @@ func (s *Store) putBlobSnapshot(ctx context.Context, userID, workspaceID string,
 	}
 	if retention > 0 {
 		cutoff := formatSortableTime(now.Add(-retention))
+		if _, err := conn.ExecContext(ctx, `INSERT OR REPLACE INTO change_hash(user_id,workspace_id,seq,chain_hash) SELECT user_id,workspace_id,seq,chain_hash FROM change_log WHERE user_id=? AND workspace_id=? AND seq<=? AND created_at<? AND chain_hash<>''`, userID, workspaceID, covers, cutoff); err != nil {
+			return false, fmt.Errorf("blob sync: retain pruned change hashes: %w", err)
+		}
 		if _, err := conn.ExecContext(ctx, `DELETE FROM change_log WHERE user_id=? AND workspace_id=? AND seq<=? AND created_at<?`, userID, workspaceID, covers, cutoff); err != nil {
 			return false, fmt.Errorf("blob sync: prune changes: %w", err)
 		}

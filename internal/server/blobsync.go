@@ -297,7 +297,7 @@ func (s *BlobSyncService) ListChanges(ctx context.Context, req backendrpc.ListCh
 	if limit <= 0 || limit > 1000 {
 		limit = 250
 	}
-	changes, head, headHash, sinceHash, err := s.store.listBlobChanges(ctx, u.ID, ws, req.Since, limit)
+	changes, head, headHash, sinceHash, sinceHashUnknown, err := s.store.listBlobChanges(ctx, u.ID, ws, req.Since, limit)
 	if err != nil {
 		return backendrpc.ListChangesResponse{}, mapBlobSyncError(err)
 	}
@@ -305,7 +305,7 @@ func (s *BlobSyncService) ListChanges(ctx context.Context, req backendrpc.ListCh
 	for _, c := range changes {
 		out = append(out, backendrpc.BlobChange{ChangeID: c.ChangeID, DeviceID: c.DeviceID, Seq: c.Seq, Blob: c.Blob, ChainHash: c.ChainHash})
 	}
-	return backendrpc.ListChangesResponse{Changes: out, Head: head, HeadHash: headHash, SinceHash: sinceHash}, nil
+	return backendrpc.ListChangesResponse{Changes: out, Head: head, HeadHash: headHash, SinceHash: sinceHash, SinceHashUnknown: sinceHashUnknown}, nil
 }
 
 func (s *BlobSyncService) snapshotLimit() int64 {

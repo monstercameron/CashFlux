@@ -5,7 +5,11 @@
 package server
 
 import (
+	"bytes"
 	"path/filepath"
+	"runtime"
+	"runtime/debug"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -179,15 +183,130 @@ func TestBlobSyncChainHashMigrationAndSemantics(t *testing.T) {
 		if ok, err := st.putBlobSnapshot(ctx, "chain-user", "ws", 2, []byte("snap-2"), 30*24*time.Hour, time.Now().UTC()); err != nil || !ok {
 			t.Fatalf("putBlobSnapshot: ok=%v err=%v", ok, err)
 		}
-		// seq 2 is pruned from change_log, so sinceHash at 2 must come from ws_snapshot.covers_hash.
+		// seq 2 is pruned from change_log, so sinceHash at 2 must come from change_hash/ws_snapshot.
 		after2, err := svc.ListChanges(ctx, backendrpc.ListChangesRequest{Workspace: "ws", Since: 2, Limit: 10})
-		if err != nil || after2.SinceHash != h2 {
-			t.Fatalf("pruned seq 2 sinceHash = %q, err=%v; want %q from snapshot", after2.SinceHash, err, h2)
+		if err != nil || after2.SinceHash != h2 || after2.SinceHashUnknown {
+			t.Fatalf("pruned seq 2 sinceHash = %q unknown=%v, err=%v; want %q", after2.SinceHash, after2.SinceHashUnknown, err, h2)
 		}
-		// seq 1 was pruned with no snapshot covering 1, so sinceHash at 1 is empty.
+		// seq 1 was pruned AFTER v24, so its hash must still be kept in change_hash!
 		after1, err := svc.ListChanges(ctx, backendrpc.ListChangesRequest{Workspace: "ws", Since: 1, Limit: 10})
-		if err != nil || after1.SinceHash != "" {
-			t.Fatalf("pruned seq 1 without snapshot sinceHash = %q, err=%v; want empty", after1.SinceHash, err)
+		if err != nil || after1.SinceHash != h1 || after1.SinceHashUnknown {
+			t.Fatalf("pruned seq 1 sinceHash = %q unknown=%v, err=%v; want %q from change_hash", after1.SinceHash, after1.SinceHashUnknown, err, h1)
+		}
+		// Simulate a row pruned BEFORE v24 (absent from change_log, change_hash, and ws_snapshot):
+		// server reports SinceHashUnknown=true and BaseSeq/BaseHash falls back to sequence check.
+		if _, err := st.db.Exec(`DELETE FROM change_hash WHERE user_id='chain-user' AND workspace_id='ws' AND seq=1`); err != nil {
+			t.Fatal(err)
+		}
+		after1Unknown, err := svc.ListChanges(ctx, backendrpc.ListChangesRequest{Workspace: "ws", Since: 1, Limit: 10})
+		if err != nil || after1Unknown.SinceHash != "" || !after1Unknown.SinceHashUnknown {
+			t.Fatalf("pre-v24 pruned seq 1: sinceHash=%q unknown=%v err=%v; want empty + unknown=true", after1Unknown.SinceHash, after1Unknown.SinceHashUnknown, err)
+		}
+		base1 := int64(1)
+		if resp, err := svc.AppendChanges(ctx, backendrpc.AppendChangesRequest{
+			Workspace: "ws",
+			BaseSeq:   &base1,
+			BaseHash:  "unknown-pre-v24-hash",
+			Changes:   []backendrpc.BlobChange{{ChangeID: "after-pre-v24", DeviceID: "d1", Blob: []byte("ok")}},
+		}); err != nil || resp.Stale {
+			t.Fatalf("append with pre-v24 unknown base hash: resp=%+v err=%v, want accepted (fallback to sequence check)", resp, err)
+		}
+	})
+
+	t.Run("migrateTo24 streams large blobs without loading all rows into memory", func(t *testing.T) {
+		dbPath := filepath.Join(t.TempDir(), "large-v23.db")
+		st, err := OpenStore(dbPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		const (
+			numRows  = 16
+			blobSize = 2 << 20 // 32 MiB total across all rows
+		)
+		var prev string
+		wantHashes := make([]string, numRows)
+		for seq := 1; seq <= numRows; seq++ {
+			blob := bytes.Repeat([]byte{byte(seq)}, blobSize)
+			id := "big-" + string(rune('a'+seq-1))
+			wantHashes[seq-1] = computeChainHash(prev, int64(seq), id, blob)
+			prev = wantHashes[seq-1]
+			if _, err := st.db.Exec(
+				`INSERT INTO change_log(user_id,workspace_id,seq,change_id,device_id,size,created_at,blob,chain_hash) VALUES(?,?,?,?,?,?,?,?,'')`,
+				"chain-user", "ws-big", seq, id, "d1", blobSize, "2026-01-01T00:00:00.000000000Z", blob,
+			); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := st.db.Exec(
+			`INSERT INTO ws_head(user_id,workspace_id,next_seq,head_hash) VALUES('chain-user','ws-big',?,'')`,
+			numRows+1,
+		); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := st.db.Exec(`UPDATE schema_meta SET version=23 WHERE id=1`); err != nil {
+			t.Fatal(err)
+		}
+		if err := st.Close(); err != nil {
+			t.Fatal(err)
+		}
+
+		// Measure peak Go heap growth while migrateTo24 executes with GOGC=25 so a full-table
+		// slice of 32 MiB stays visibly above the streaming budget (<= 20 MiB).
+		prevGOGC := debug.SetGCPercent(25)
+		defer debug.SetGCPercent(prevGOGC)
+		runtime.GC()
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		var peak atomic.Uint64
+		peak.Store(before.HeapAlloc)
+		stop := make(chan struct{})
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			tick := time.NewTicker(time.Millisecond)
+			defer tick.Stop()
+			for {
+				var ms runtime.MemStats
+				runtime.ReadMemStats(&ms)
+				for {
+					cur := peak.Load()
+					if ms.HeapAlloc <= cur || peak.CompareAndSwap(cur, ms.HeapAlloc) {
+						break
+					}
+				}
+				select {
+				case <-stop:
+					return
+				case <-tick.C:
+				}
+			}
+		}()
+
+		reopened, err := OpenStore(dbPath)
+		close(stop)
+		<-done
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer reopened.Close()
+		runtime.GC()
+		runtime.ReadMemStats(&after)
+
+		var gotHead string
+		if err := reopened.db.QueryRow(`SELECT head_hash FROM ws_head WHERE user_id='chain-user' AND workspace_id='ws-big'`).Scan(&gotHead); err != nil {
+			t.Fatal(err)
+		}
+		if gotHead != wantHashes[numRows-1] {
+			t.Fatalf("migrated head_hash = %q, want %q", gotHead, wantHashes[numRows-1])
+		}
+		var peakDelta int64
+		if p := peak.Load(); p > before.HeapAlloc {
+			peakDelta = int64(p - before.HeapAlloc)
+		}
+		t.Logf("migrateTo24 32 MiB log: peakDelta=%.1f MiB (before=%.1f, peak=%.1f, after=%.1f, totalAllocDelta=%.1f MiB)",
+			float64(peakDelta)/(1<<20), float64(before.HeapAlloc)/(1<<20), float64(peak.Load())/(1<<20), float64(after.HeapAlloc)/(1<<20), float64(after.TotalAlloc-before.TotalAlloc)/(1<<20))
+		if peakDelta > 20<<20 {
+			t.Fatalf("migrateTo24 peaked at +%.1f MiB heap for 32 MiB log, want <= 20 MiB", float64(peakDelta)/(1<<20))
 		}
 	})
 }

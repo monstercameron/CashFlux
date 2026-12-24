@@ -62,10 +62,11 @@ type ListChangesRequest struct {
 
 // ListChangesResponse returns changes and the current workspace head.
 type ListChangesResponse struct {
-	Changes   []BlobChange `json:"changes"`
-	Head      int64        `json:"head"`
-	HeadHash  string       `json:"headHash,omitempty"`
-	SinceHash string       `json:"sinceHash,omitempty"`
+	Changes          []BlobChange `json:"changes"`
+	Head             int64        `json:"head"`
+	HeadHash         string       `json:"headHash,omitempty"`
+	SinceHash        string       `json:"sinceHash,omitempty"`
+	SinceHashUnknown bool         `json:"sinceHashUnknown,omitempty"`
 }
 
 // PutSnapshotRequest stores an opaque snapshot covering a log sequence.
