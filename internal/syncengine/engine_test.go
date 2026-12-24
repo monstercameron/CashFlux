@@ -637,6 +637,19 @@ func (s *memBlobSyncServer) AppendChanges(_ context.Context, req backendrpc.Appe
 	if s.byChangeID[req.Workspace] == nil {
 		s.byChangeID[req.Workspace] = map[string]int64{}
 	}
+	// As the real server: only a whole household by itself may be larger than 1 MiB, and it has to say
+	// what it follows. See TestALargeHouseholdReachesTheServer in websync.
+	if req.Snapshot && (len(req.Changes) != 1 || req.ExpectedHead == nil) {
+		return backendrpc.AppendChangesResponse{}, errors.New("a snapshot requires one change with a known parent")
+	}
+	for _, ch := range req.Changes {
+		if _, known := s.byChangeID[req.Workspace][ch.ChangeID]; !known && req.ExpectedHead != nil && *req.ExpectedHead != s.head[req.Workspace] {
+			return backendrpc.AppendChangesResponse{Stale: true}, nil
+		}
+		if !req.Snapshot && len(ch.Blob) > 1<<20 {
+			return backendrpc.AppendChangesResponse{}, errors.New("change blob exceeds configured size limit")
+		}
+	}
 	seqs := make([]int64, len(req.Changes))
 	for i, ch := range req.Changes {
 		if existing, ok := s.byChangeID[req.Workspace][ch.ChangeID]; ok {

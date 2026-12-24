@@ -457,6 +457,7 @@ func (e *Engine) syncOnceLocked(ctx context.Context) error {
 		AppliedSeq: cursor.AppliedSeq,
 	}, true)
 
+	refusedAt := int64(-1)
 	for { // again as long as others send changes between the two steps; each round has less to send
 		// Step 1: Pull and reconcile remote changes from v2 BlobSync.
 		if err := e.pullLocked(ctx, &cursor); err != nil {
@@ -482,6 +483,10 @@ func (e *Engine) syncOnceLocked(ctx context.Context) error {
 		if !behind {
 			break
 		}
+		if refusedAt == cursor.AppliedSeq && len(cursor.Ahead) == 0 {
+			return e.recordFailureLocked(cursor, errors.New("syncengine: the server has changes that it does not hand out"))
+		}
+		refusedAt = cursor.AppliedSeq
 	}
 
 	// Step 3: Upload a compacted snapshot when needed (first sync or every
@@ -1237,9 +1242,24 @@ func (e *Engine) pushOutboxLocked(ctx context.Context, cursor *WorkspaceCursor) 
 			}
 		}
 
+		if parts, changed, err := splitLarge(outbox, maxRecordsPlain, e.nextID); err != nil {
+			return false, err
+		} else if changed {
+			if err := e.state.SaveOutbox(parts); err != nil {
+				return false, err
+			}
+			mine = OutboxForScope(parts, e.cfg.Scope)
+		}
+
+		// A whole household goes alone: the server takes more than a change may hold only when it is one.
+		whole := mine[0].Kind == BatchKindSnapshot
 		wireBatch := make([]backendrpc.BlobChange, 0, len(mine))
 		attemptedIDs := make(map[string]bool, len(mine))
-		for _, entry := range mine {
+		size := 0
+		for i, entry := range mine {
+			if i > 0 && (whole || entry.Kind == BatchKindSnapshot) {
+				break
+			}
 			if entry.Kind == BatchKindSnapshot {
 				if entry.SnapshotJSON, err = e.householdForOthers(entry.SnapshotJSON); err != nil {
 					return false, err
@@ -1249,6 +1269,9 @@ func (e *Engine) pushOutboxLocked(ctx context.Context, cursor *WorkspaceCursor) 
 			plain, err := batch.Encode()
 			if err != nil {
 				return false, err
+			}
+			if size += len(plain); i > 0 && size > maxRequestPlain {
+				break
 			}
 			enc, err := e.cipher.Encrypt(ctx, plain)
 			if err != nil {
@@ -1262,10 +1285,15 @@ func (e *Engine) pushOutboxLocked(ctx context.Context, cursor *WorkspaceCursor) 
 			attemptedIDs[entry.ChangeID] = true
 		}
 
-		resp, err := e.transport.AppendChanges(ctx, backendrpc.AppendChangesRequest{
-			Workspace: e.cfg.Scope.WorkspaceID,
-			Changes:   wireBatch,
-		})
+		mine = mine[:len(wireBatch)] // the others go with the next request
+
+		request := backendrpc.AppendChangesRequest{Workspace: e.cfg.Scope.WorkspaceID, Changes: wireBatch}
+		if whole {
+			// It replaces everything before it, so it may only follow what this device has seen.
+			seen := cursor.AppliedSeq
+			request.Snapshot, request.ExpectedHead = true, &seen
+		}
+		resp, err := e.transport.AppendChanges(ctx, request)
 		if err != nil {
 			// Reload outbox before marking attempts so concurrent new edits are
 			// never overwritten or lost.
@@ -1275,12 +1303,18 @@ func (e *Engine) pushOutboxLocked(ctx context.Context, cursor *WorkspaceCursor) 
 			}
 			return false, fmt.Errorf("append v2 changes: %w", err)
 		}
+		if resp.Stale {
+			return true, nil
+		}
 		if len(resp.Seqs) != len(mine) {
 			return false, fmt.Errorf("append v2 changes: server returned %d seqs for %d changes", len(resp.Seqs), len(mine))
 		}
 
 		for i, entry := range mine {
 			cursor.RecordAck(entry.ChangeID, resp.Seqs[i])
+			if entry.Kind == BatchKindSnapshot { // as a snapshot, the server need not keep it in the log
+				cursor.ChangesSinceSnapshot = e.cfg.SnapshotInterval
+			}
 		}
 		// First the mark, then the outbox: when the app is closed in between, they are sent again, and
 		// the server knows them. The other way round they would come back as the changes of somebody else.
