@@ -15,6 +15,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
 	"github.com/monstercameron/CashFlux/internal/kernel/tasks"
+	"github.com/monstercameron/CashFlux/internal/stopgap"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
@@ -50,9 +51,11 @@ func Page(area tasks.API) router.PageFunc {
 			page, err := area.Page(ctx, asked.view())
 			return sheet{asked, page}, err
 		})
-		// Defer suggestions until the task list is ready so scanning transactions never delays first paint.
-		p.suggested = design.ReadBy(ctx, p.data.Ready, func(ctx context.Context, ready bool) ([]tasks.Suggestion, error) {
-			if !ready {
+		// Defer suggestions until after the first paint so scanning transactions never delays opening.
+		suggestAsked := rx.New(false)
+		stopgap.AfterFirstPaint(ctx, func() { suggestAsked.Set(true) })
+		p.suggested = design.ReadBy(ctx, suggestAsked.Get, func(ctx context.Context, asked bool) ([]tasks.Suggestion, error) {
+			if !asked {
 				return nil, nil
 			}
 			return area.Suggestions(ctx)
