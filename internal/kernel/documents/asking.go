@@ -149,6 +149,9 @@ func (s service) ReadWithService(ctx context.Context, importID string, agreed Ag
 	if !s.k.Allows(kernel.EditRecords) {
 		return Outcome{}, s.k.Actor().Refusal()
 	}
+	if err := ctx.Err(); err != nil {
+		return Outcome{}, err
+	}
 	what, ok := s.agreed.Use(string(agreed), s.k.Now())
 	if !ok {
 		return Outcome{}, refuse("", ProblemAgreed)
@@ -158,11 +161,16 @@ func (s service) ReadWithService(ctx context.Context, importID string, agreed Ag
 	for _, ask := range []Ask{AskRead, AskCategories} {
 		found, err := kernel.Query(ctx, s.k, func(r kernel.Reader) (asked, error) { return s.asking(r, importID, ask) })
 		if err != nil {
+			if ctx.Err() != nil {
+				return Outcome{}, ctx.Err()
+			}
 			continue
 		}
 		// The service can have been changed in Settings since.
 		if now, err := s.desk.Terms(ctx, found.Job); err == nil && found.what(now) == what {
 			a, terms = found, now
+		} else if ctx.Err() != nil {
+			return Outcome{}, ctx.Err()
 		}
 	}
 	if a.in == nil {

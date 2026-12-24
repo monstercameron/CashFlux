@@ -158,7 +158,8 @@ await walk("a picture through Imports, then AI off", "/settings?view=ai", async 
   same("the request", `${read.method} ${read.to}`, `POST ${service}/chat/completions`);
   same("the key of the request", read.key, `Bearer ${key}`);
   const body = JSON.parse(read.body);
-  same("whether the service may keep the picture", body.store, false);
+  // Only OpenAI hosts receive "store": false on /chat/completions (see ai.NotKept).
+  same("whether another service gets store", body.store, undefined);
   if (!read.body.includes("data:image/png;base64,") || read.body.includes(key)) {
     throw new Error(`the request body looks wrong: ${read.body.slice(0, 300)}`);
   }
