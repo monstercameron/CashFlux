@@ -200,6 +200,20 @@ func listenEraseChannel(ctx context.Context, onErase func()) {
 	}()
 }
 
+// Cache keeps small non-household records in memory inside place and drops them
+// whenever another window writes to them. Call it right after browserstore.Init,
+// before place is opened or read.
+func Cache(place *keep.Place, names ...string) {
+	for _, name := range names {
+		key := name
+		browserstore.Watch(key, func(string, bool) { place.Forget(key) })
+	}
+	bypass := func(name string) bool {
+		return browserstore.InitError() != nil || browserstore.Locked() || browserstore.ReadError(name) != nil
+	}
+	place.KeepCached(bypass, names...)
+}
+
 // Attach connects a Keeper with the window: it looks at the other windows, saves when this one goes out
 // of view, and warns when it closes with something unsaved.
 func Attach(ctx context.Context, keeper *keep.Keeper) {

@@ -209,7 +209,16 @@ const changes = {
     await press(dialog(), "Save budget");
   }],
   "/goals": ["sets money aside", async () => { await press(main(), "Set aside"); await press(dialog(), /^Set aside/); }],
-  "/allocate": ["leaves out an account", () => menu(/^More for /, "Leave it out")],
+  "/allocate": ["leaves out an account", async () => {
+    const places = main().locator("#all-places");
+    if (await places.count()) {
+      if (!(await places.evaluate((el) => el.hasAttribute("open")))) await places.locator("summary").first().click();
+      await places.getByRole("button", { name: /^More for / }).filter({ visible: true }).first().click();
+      await page.getByRole("menuitem", { name: "Leave it out" }).first().click();
+      return;
+    }
+    await menu(/^More for /, "Leave it out");
+  }, () => main().evaluate((el) => el.textContent)],
   "/debt": ["adds a loan to the plan", () => press(main(), "Add to plan")],
   "/planning": ["adds a plan", async () => { await open("/planning?view=year&open=new"); await dialog().getByLabel("By how much").first().fill("25"); await fill(); await press(dialog(), "Add plan"); }, undefined, "/planning?view=year"],
   "/events": ["adds an event", () => form("Add event", "Save event")],
@@ -229,7 +238,7 @@ const changes = {
   "/artifacts": ["deletes a file", async () => { await menu(/^More for /, "Delete"); await agree(/^Delete/); }],
   "/household": ["adds a person", () => form("Add person", "Add person")],
   "/studio": ["copies a tile", async () => {
-    await main().getByRole("link", { name: /^Make a copy/ }).first().click();
+    await menu(/^More for /, "Make a copy");
     await main().getByRole("button", { name: "Save tile" }).click();
     await page.locator("[data-toast-width]").getByRole("button", { name: "Undo" }).first().waitFor();
     await open("/studio");
