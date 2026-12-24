@@ -202,9 +202,11 @@ func (p *page) amountActions(ctx context.Context, id string) h.Node {
 		func(ctx context.Context) h.Node {
 			return kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "part-why"}, Label: kit.Msg("web.allocate.part.why"), Variant: kit.Ghost, OnClick: func() { p.open(id) }})
 		},
-		func(context.Context) h.Node {
-			return h.If(func(t *rx.Track) bool { return p.look(t).fixed != "" }, func(ctx context.Context) h.Node {
-				return kit.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "part-back"}, Label: kit.Msg("web.allocate.part.back"), Variant: kit.Ghost, OnClick: p.startAgain})
+		// It is always there: if it came with the first change, it would push the picture down under the finger.
+		func(ctx context.Context) h.Node {
+			return kit.Button(ctx, kit.ButtonOpts{
+				Common: kit.Common{ID: "part-back", Disabled: func(t *rx.Track) bool { return p.look(t).fixed == "" }},
+				Label:  kit.Msg("web.allocate.part.back"), Variant: kit.Ghost, OnClick: p.startAgain,
 			})
 		},
 	}})
