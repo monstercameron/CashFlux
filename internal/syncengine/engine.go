@@ -272,7 +272,12 @@ func (e *Engine) EnqueueSnapshot(changeID string, snapshotJSON []byte) error {
 	}
 	e.opMu.Lock()
 	defer e.opMu.Unlock()
+	return e.enqueueSnapshotLocked(changeID, snapshotJSON)
+}
 
+// enqueueSnapshotLocked appends a validated snapshot batch while the caller
+// holds e.opMu so check-and-enqueue callers cannot race with SyncOnce.
+func (e *Engine) enqueueSnapshotLocked(changeID string, snapshotJSON []byte) error {
 	cursor, err := e.state.LoadCursor(e.cfg.Scope)
 	if err != nil {
 		return e.recordStateReadFailure(err)

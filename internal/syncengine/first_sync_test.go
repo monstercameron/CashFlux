@@ -6,10 +6,17 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/backendrpc"
 	"github.com/monstercameron/CashFlux/internal/conflictcheckpoint"
+	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/store"
 	"github.com/monstercameron/CashFlux/internal/syncstate"
 )
 
@@ -182,5 +189,208 @@ func TestResolveAfterPreserve(t *testing.T) {
 	}); !errors.Is(err, context.Canceled) {
 		t.Fatalf("cancelled context = %v, want context.Canceled", err)
 	}
+
+	// Conflict replaced while preserve runs blocks resolve.
+	resolved = false
+	err = eng.ResolveAfterPreserve(context.Background(), func(StoredConflict, []byte) error {
+		return st.SaveConflict(StoredConflict{
+			Checkpoint: conflictcheckpoint.Checkpoint{ID: "c-2", Scope: scope, State: conflictcheckpoint.StateKept},
+			LocalJSON:  json.RawMessage(raw),
+			ServerJSON: json.RawMessage(raw),
+		})
+	}, func() error {
+		resolved = true
+		return nil
+	})
+	if !errors.Is(err, ErrNoActiveConflict) || resolved {
+		t.Fatalf("changed conflict during preserve: err=%v resolved=%v, want ErrNoActiveConflict / false", err, resolved)
+	}
 	_ = syncstate.PhaseConflict
+}
+
+// countingSnapshotServer wraps memBlobSyncServer so tests can observe every snapshot
+// batch appended alongside concurrent StageWholeCopyIfFirstSync / RequestSync / Enqueue calls.
+type countingSnapshotServer struct {
+	*memBlobSyncServer
+	mu          sync.Mutex
+	snapAppends int
+}
+
+func (s *countingSnapshotServer) AppendChanges(ctx context.Context, req backendrpc.AppendChangesRequest) (backendrpc.AppendChangesResponse, error) {
+	if req.Snapshot {
+		s.mu.Lock()
+		s.snapAppends++
+		s.mu.Unlock()
+	}
+	return s.memBlobSyncServer.AppendChanges(ctx, req)
+}
+
+func (s *countingSnapshotServer) snapshotCount() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.snapAppends
+}
+
+// syncMemStateStore guards memStateStore for concurrent goroutine tests (memStateStore itself is unlocked).
+type syncMemStateStore struct {
+	mu sync.Mutex
+	*memStateStore
+}
+
+func (s *syncMemStateStore) LoadCursor(scope conflictcheckpoint.Scope) (WorkspaceCursor, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.memStateStore.LoadCursor(scope)
+}
+
+func (s *syncMemStateStore) SaveCursor(c WorkspaceCursor) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.memStateStore.SaveCursor(c)
+}
+
+func (s *syncMemStateStore) LoadOutbox() ([]OutboxEntry, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.memStateStore.LoadOutbox()
+}
+
+func (s *syncMemStateStore) SaveOutbox(entries []OutboxEntry) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.memStateStore.SaveOutbox(entries)
+}
+
+func (s *syncMemStateStore) LoadConflict(scope conflictcheckpoint.Scope) (*StoredConflict, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.memStateStore.LoadConflict(scope)
+}
+
+func (s *syncMemStateStore) SaveConflict(c StoredConflict) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.memStateStore.SaveConflict(c)
+}
+
+func (s *syncMemStateStore) ClearConflict(scope conflictcheckpoint.Scope) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.memStateStore.ClearConflict(scope)
+}
+
+type syncSQLiteLocalAdapter struct {
+	mu sync.Mutex
+	*sqliteLocalAdapter
+}
+
+func (l *syncSQLiteLocalAdapter) ExportRedactedJSON() ([]byte, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.sqliteLocalAdapter.ExportRedactedJSON()
+}
+
+func (l *syncSQLiteLocalAdapter) ApplyRemoteChanges(changes []store.RecordChange, units currency.Units) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.sqliteLocalAdapter.ApplyRemoteChanges(changes, units)
+}
+
+func (l *syncSQLiteLocalAdapter) Units() (currency.Units, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.sqliteLocalAdapter.Units()
+}
+
+func (l *syncSQLiteLocalAdapter) ApplyRemoteSnapshot(snapshotJSON []byte) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.sqliteLocalAdapter.ApplyRemoteSnapshot(snapshotJSON)
+}
+
+// TestStageWholeCopyIfFirstSyncConcurrent runs StageWholeCopyIfFirstSync alongside
+// RequestSync and EnqueueRecords so -race catches any deviceCounter race and proves
+// at most one whole-copy snapshot is ever staged and never after first sync completes.
+func TestStageWholeCopyIfFirstSyncConcurrent(t *testing.T) {
+	scope := conflictcheckpoint.Scope{ServerID: "srv-1", AccountID: "acct-1", WorkspaceID: "ws-race"}
+	now := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
+	baseLocal := newSQLiteLocalAdapter(t)
+	seedHousehold(t, baseLocal.db)
+	local := &syncSQLiteLocalAdapter{sqliteLocalAdapter: baseLocal}
+	st := &syncMemStateStore{memStateStore: newMemStateStore()}
+	srv := &countingSnapshotServer{memBlobSyncServer: newMemBlobSyncServer()}
+
+	// Intentionally omit NewID so StageWholeCopyIfFirstSync and RequestSync both hit e.deviceCounter.
+	eng, err := New(Config{
+		Scope:           scope,
+		DeviceID:        "dev-race",
+		Now:             func() time.Time { return now },
+		HasLocalDataset: func() bool { return true },
+	}, srv, &fakeCipher{}, local, st)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var wg sync.WaitGroup
+	ctx := context.Background()
+	for i := range 6 {
+		wg.Add(1)
+		go func(n int) {
+			defer wg.Done()
+			for range 20 {
+				if err := eng.StageWholeCopyIfFirstSync(); err != nil {
+					t.Errorf("StageWholeCopyIfFirstSync(%d): %v", n, err)
+				}
+			}
+		}(i)
+	}
+	for i := range 3 {
+		wg.Add(1)
+		go func(n int) {
+			defer wg.Done()
+			for range 10 {
+				if err := eng.RequestSync(ctx); err != nil {
+					t.Errorf("RequestSync(%d): %v", n, err)
+				}
+			}
+		}(i)
+	}
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		for i := range 5 {
+			txID := fmt.Sprintf("tx-race-%d", i)
+			local.mu.Lock()
+			delta := captureDelta(t, local.db, func() {
+				if err := local.db.PutTransaction(domain.Transaction{
+					ID: txID, AccountID: "acc-1", CategoryID: "cat-1",
+					Date: now, Amount: money.New(-100, "USD"), Payee: txID, Desc: txID,
+				}); err != nil {
+					t.Errorf("PutTransaction: %v", err)
+				}
+			})
+			local.mu.Unlock()
+			if err := eng.EnqueueRecords(fmt.Sprintf("chg-race-%d", i), delta); err != nil {
+				t.Errorf("EnqueueRecords(%d): %v", i, err)
+			}
+		}
+	}()
+	wg.Wait()
+
+	// Drain any pending run and verify no late snapshot is queued afterwards.
+	if err := eng.SyncOnce(ctx); err != nil {
+		t.Fatalf("final SyncOnce: %v", err)
+	}
+	if err := eng.StageWholeCopyIfFirstSync(); err != nil {
+		t.Fatalf("post-sync StageWholeCopyIfFirstSync: %v", err)
+	}
+	outbox, _ := st.LoadOutbox()
+	for _, entry := range outbox {
+		if entry.Kind == BatchKindSnapshot {
+			t.Fatalf("found late snapshot entry in outbox after first sync: %+v", entry)
+		}
+	}
+	if got := srv.snapshotCount(); got > 1 {
+		t.Fatalf("snapshot appends = %d, want at most 1", got)
+	}
 }

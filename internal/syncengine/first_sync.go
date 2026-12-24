@@ -4,6 +4,8 @@ package syncengine
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"reflect"
 
@@ -12,9 +14,13 @@ import (
 
 // StageWholeCopyIfFirstSync queues a non-bare local household as a snapshot before
 // the first v2 sync (cursor.AppliedSeq == 0) when the outbox is empty and no conflict
-// is open. With PreserveConflict left nil, this prevents an old whole copy from being
-// silently overwritten by a server snapshot on first connect.
+// is open. Check, ID allocation, and enqueue run atomically under e.opMu so a
+// concurrent RequestSync or Enqueue can never race on deviceCounter or interleave
+// a late/duplicate whole copy.
 func (e *Engine) StageWholeCopyIfFirstSync() error {
+	e.opMu.Lock()
+	defer e.opMu.Unlock()
+
 	if e.isSample() {
 		return nil
 	}
@@ -49,6 +55,9 @@ func (e *Engine) StageWholeCopyIfFirstSync() error {
 	if len(raw) == 0 {
 		return nil
 	}
+	if !json.Valid(raw) {
+		return errors.New("syncengine: snapshot JSON is invalid")
+	}
 	bare, err := isBareDatasetJSON(raw)
 	if err != nil {
 		return err
@@ -56,12 +65,13 @@ func (e *Engine) StageWholeCopyIfFirstSync() error {
 	if bare {
 		return nil
 	}
-	return e.EnqueueSnapshot(e.nextID(), raw)
+	return e.enqueueSnapshotLocked(e.nextID(), raw)
 }
 
-// ResolveAfterPreserve loads the active conflict, exports the current local household,
-// and runs preserve before calling resolve. If loading, exporting, or preserving fails,
-// resolve is never called so neither copy is lost.
+// ResolveAfterPreserve loads the active conflict and current local household together
+// under e.opMu, releases e.opMu while running preserve (so async storage I/O cannot
+// deadlock), re-checks under e.opMu that the same conflict is still active, and only
+// then calls resolve (which acquires e.opMu itself).
 func (e *Engine) ResolveAfterPreserve(
 	ctx context.Context,
 	preserve func(StoredConflict, []byte) error,
@@ -70,19 +80,35 @@ func (e *Engine) ResolveAfterPreserve(
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	e.opMu.Lock()
 	conflict, err := e.state.LoadConflict(e.cfg.Scope)
 	if err != nil {
+		e.opMu.Unlock()
 		return err
 	}
 	if conflict == nil {
+		e.opMu.Unlock()
 		return ErrNoActiveConflict
 	}
 	localJSON, err := e.local.ExportRedactedJSON()
+	e.opMu.Unlock()
 	if err != nil {
 		return fmt.Errorf("export local conflict copy: %w", err)
 	}
 	if err := preserve(*conflict, localJSON); err != nil {
 		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	e.opMu.Lock()
+	current, err := e.state.LoadConflict(e.cfg.Scope)
+	e.opMu.Unlock()
+	if err != nil {
+		return err
+	}
+	if current == nil || current.Checkpoint.ID != conflict.Checkpoint.ID {
+		return ErrNoActiveConflict
 	}
 	return resolve()
 }
