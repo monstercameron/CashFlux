@@ -23,6 +23,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/assistant"
+	"github.com/monstercameron/CashFlux/internal/stopgap"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
@@ -34,8 +35,10 @@ type page struct {
 	// asking runs questions and requests, so that they do not wait for other changes.
 	asking *design.Command
 
-	start    *design.Data[assistant.Page]
-	talk     *design.Data[talk]
+	start         *design.Data[assistant.Page]
+	found         *design.Data[assistant.Page]
+	deferFindings bool
+	talk          *design.Data[talk]
 	insights *design.Data[assistant.Insights]
 	runs     *design.Data[assistant.Automations]
 
@@ -95,11 +98,30 @@ func Page(area assistant.API) router.PageFunc {
 	}
 }
 
-// load reads what the page shows. The other two views wait until somebody looks at them.
+// load reads what the page shows. The other two views wait until somebody looks at them. When the
+// area supports splitting off findings, they follow after the first paint so opening stays fast.
 func (p *page) load(ctx context.Context) {
+	split, canSplit := p.area.(interface {
+		PageWithoutFindings(context.Context, assistant.View) (assistant.Page, error)
+		FindingsSummary(context.Context) (assistant.Page, error)
+	})
+	p.deferFindings = canSplit
 	p.start = design.ReadBy(ctx, rx.At(p.rc.Query, wordsKey), func(ctx context.Context, words string) (assistant.Page, error) {
+		if canSplit {
+			return split.PageWithoutFindings(ctx, assistant.View{Words: words})
+		}
 		return p.area.Page(ctx, assistant.View{Words: words})
 	})
+	if canSplit {
+		asked := rx.New(false)
+		stopgap.AfterFirstPaint(ctx, func() { asked.Set(true) })
+		p.found = design.ReadBy(ctx, asked.Get, func(ctx context.Context, ready bool) (assistant.Page, error) {
+			if !ready {
+				return assistant.Page{}, nil
+			}
+			return split.FindingsSummary(ctx)
+		})
+	}
 	p.talk = design.ReadBy(ctx, rx.At(p.rc.Query, design.OpenKey), p.conversation)
 	p.insights = design.ReadBy(ctx, p.shows(insightsView), func(ctx context.Context, shown bool) (out assistant.Insights, err error) {
 		if shown {
@@ -120,6 +142,9 @@ func (p *page) load(ctx context.Context) {
 // examples of the preview have no kernel behind them.
 func (p *page) reload() {
 	p.start.Reload()
+	if p.found != nil {
+		p.found.Reload()
+	}
 	p.talk.Reload()
 	p.insights.Reload()
 	p.runs.Reload()

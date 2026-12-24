@@ -44,6 +44,7 @@ var pageText = map[string]string{
 	"web.assistant.empty.text":       "Add an account first. Then you can ask what you can spend, what is due and where it went.",
 	"web.assistant.empty.add":        "Add account",
 
+	"web.assistant.answer.checking": "Checking your records…",
 	"web.assistant.answer.see":      "See it",
 	"web.assistant.answer.none":     "Nothing looks unusual in your accounts right now.",
 	"web.assistant.answer.partial":  "Nothing looks unusual in what could be checked. Amounts in {currencies} have no exchange rate.",

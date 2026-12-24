@@ -80,6 +80,37 @@ func (b *books) service(c aidesk.Connection) (Service, error) {
 }
 
 func (s service) Page(ctx context.Context, view View) (Page, error) {
+	return s.page(ctx, view, true)
+}
+
+// PageWithoutFindings returns Page without running the unusual-findings scan so the page can open
+// immediately with the question box, starters, service banner, and conversations list. Call
+// FindingsSummary after the first paint to populate Findings, First, and Unchecked.
+func (s service) PageWithoutFindings(ctx context.Context, view View) (Page, error) {
+	return s.page(ctx, view, false)
+}
+
+// FindingsSummary computes only the unusual-findings opening summary for PageWithoutFindings.
+func (s service) FindingsSummary(ctx context.Context) (Page, error) {
+	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Page, error) {
+		b, err := readPageBooks(r, s.k.Now())
+		if err != nil {
+			return Page{}, err
+		}
+		out := Page{Today: b.Today, Empty: len(b.Accounts) == 0}
+		found, err := b.findings()
+		if err != nil {
+			return out, err
+		}
+		out.Findings, out.Unchecked = count(found.list), found.unchecked
+		if len(found.list) > 0 {
+			out.First = &found.list[0]
+		}
+		return out, nil
+	})
+}
+
+func (s service) page(ctx context.Context, view View, withFindings bool) (Page, error) {
 	c, err := s.connection(ctx)
 	if err != nil {
 		return Page{}, err
@@ -90,13 +121,15 @@ func (s service) Page(ctx context.Context, view View) (Page, error) {
 			return Page{}, err
 		}
 		out := Page{Today: b.Today, Empty: len(b.Accounts) == 0, CanEdit: s.k.Allows(kernel.EditRecords)}
-		found, err := b.findings()
-		if err != nil {
-			return out, err
-		}
-		out.Findings, out.Unchecked = count(found.list), found.unchecked
-		if len(found.list) > 0 {
-			out.First = &found.list[0]
+		if withFindings {
+			found, err := b.findings()
+			if err != nil {
+				return out, err
+			}
+			out.Findings, out.Unchecked = count(found.list), found.unchecked
+			if len(found.list) > 0 {
+				out.First = &found.list[0]
+			}
 		}
 		if out.Service, err = b.service(c); err != nil {
 			return out, err

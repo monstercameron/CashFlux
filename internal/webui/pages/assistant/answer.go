@@ -37,6 +37,16 @@ func (p *page) opening(ctx context.Context, t *rx.Track) *design.Opening {
 			out.Answer = costAnswer(now)
 		}
 	default:
+		if p.deferFindings && p.found != nil {
+			if summary, ready := p.found.Get(t); ready && !summary.Today.IsZero() {
+				merged := start
+				merged.Findings, merged.First, merged.Unchecked = summary.Findings, summary.First, summary.Unchecked
+				out.Answer, out.Links = findingsAnswer(ctx, merged)
+				return out
+			}
+			out.Answer = []design.Sentence{design.Say("web.assistant.answer.checking")}
+			return out
+		}
 		out.Answer, out.Links = findingsAnswer(ctx, start)
 	}
 	return out
