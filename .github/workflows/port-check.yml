@@ -1,17 +1,106 @@
 name: Port check
-
-# Checks one commit (port/check/one) or a train of them (port/check/all) before the port branch moves.
-# scripts/port-train.py pushes them there. Many checks share a branch because a cache of Actions belongs
-# to one.
 on:
   push:
-    branches: ["port/check/**"]
+    branches:
+      - port/check/v2
 
-permissions:
-  contents: read
-  actions: read
+concurrency:
+  group: port-check-v2
+  cancel-in-progress: true
 
 jobs:
-  check:
-    name: Check
-    uses: ./.github/workflows/kernel-gates.yml
+  race-store:
+    name: Race x2 (store)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - run: go test -race -count=2 -timeout 25m ./internal/store
+
+  race-device:
+    name: Race x2 (device)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - run: go test -race -count=2 -timeout 25m ./internal/device
+
+  race-apphost:
+    name: Race x2 (apphost)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - run: go test -race -count=2 -timeout 25m ./internal/kernel/apphost
+
+  race-websync:
+    name: Race x2 (websync)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - run: go test -race -count=2 -timeout 25m ./internal/websync
+
+  race-core:
+    name: Race x2 (kernel core, domain, money, logic)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - run: go test -race -count=2 -timeout 20m ./internal/kernel ./internal/domain ./internal/money ./internal/budgeting ./internal/counted ./internal/transferpair ./internal/dedupe ./internal/payoff ./internal/healthscore ./internal/attribution ./internal/reports ./internal/kernelread/... ./internal/fileuse ./internal/stopgap ./cmd/cashflux-web
+
+  race-areas-a:
+    name: Race x2 (kernel areas A)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - run: go test -race -count=2 -timeout 20m ./internal/kernel/accounts ./internal/kernel/activity ./internal/kernel/allocation ./internal/kernel/artifacts ./internal/kernel/assistant ./internal/kernel/budgets ./internal/kernel/categories ./internal/kernel/dashboard ./internal/kernel/debt ./internal/kernel/documents ./internal/kernel/duplicates ./internal/kernel/events
+
+  race-areas-b:
+    name: Race x2 (kernel areas B)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - run: go test -race -count=2 -timeout 20m ./internal/kernel/fixplan ./internal/kernel/goals ./internal/kernel/health ./internal/kernel/help ./internal/kernel/household ./internal/kernel/investments ./internal/kernel/loans ./internal/kernel/notifications ./internal/kernel/recurring ./internal/kernel/reports ./internal/kernel/rules ./internal/kernel/settings ./internal/kernel/setup ./internal/kernel/studio ./internal/kernel/transactions ./internal/kernel/workflows
+
+  race-webui:
+    name: Race x2 (webui & design)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - run: go test -race -count=2 -timeout 20m ./internal/webui ./internal/webui/design ./internal/webui/pages/activity ./internal/webui/pages/admin ./internal/webui/pages/allocate ./internal/webui/pages/artifacts ./internal/webui/pages/assistant ./internal/webui/pages/categories ./internal/webui/pages/custom ./internal/webui/pages/dashboard ./internal/webui/pages/debt ./internal/webui/pages/goals ./internal/webui/pages/notifications ./internal/webui/pages/recurring ./internal/webui/pages/reports ./internal/webui/pages/settings ./internal/webui/pages/studio ./internal/webui/pages/todo ./internal/webui/pages/transactions
