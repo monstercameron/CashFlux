@@ -43,6 +43,7 @@ func (s *sum) add(amount int64, missing map[string]bool) error {
 type figures struct {
 	*books
 	base string
+	book *lookback.Book
 	// own is what is filed in a category itself, and without and elsewhere what belongs to no
 	// category of a side.
 	own                map[string]*sum
@@ -60,15 +61,16 @@ type figures struct {
 // during adds up what was spent and came in from one day to another.
 func (b *books) during(book *lookback.Book, base string, from, to time.Time) (*figures, error) {
 	f := &figures{
-		books: b, base: base, own: map[string]*sum{}, sides: map[Kind]*sum{Spending: {}, Income: {}},
+		books: b, base: base, book: book, own: map[string]*sum{}, sides: map[Kind]*sum{Spending: {}, Income: {}},
 		without: map[Kind]*sum{Spending: {}, Income: {}}, elsewhere: map[Kind]*sum{Spending: {}, Income: {}},
 		counts: map[string]int{}, below: map[string]int{},
 	}
+	period := lookback.Period{From: from, To: to}
 	for kind, side := range map[Kind]lookback.Side{Spending: lookback.Out, Income: lookback.In} {
-		for _, entry := range book.Entries(lookback.Period{From: from, To: to}, side) {
-			if err := f.file(kind, entry); err != nil {
-				return nil, err
-			}
+		if err := book.Visit(period, side, func(entry lookback.Entry) error {
+			return f.file(kind, entry)
+		}); err != nil {
+			return nil, err
 		}
 	}
 	return f, nil
@@ -237,6 +239,12 @@ func filed(t domain.Transaction) []string {
 
 // lookback returns the household's transactions with what each counts for, and its currency.
 func (b *books) lookback() (*lookback.Book, string, error) {
+	return b.lookbackRange(time.Time{}, time.Time{})
+}
+
+// lookbackRange returns a lookback book narrowed to [from, to] inclusive while keeping refund/link
+// counting across all transactions.
+func (b *books) lookbackRange(from, to time.Time) (*lookback.Book, string, error) {
 	household, err := kernel.Settings(b.r)
 	if err != nil {
 		return nil, "", err
@@ -245,7 +253,7 @@ func (b *books) lookback() (*lookback.Book, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	book, err := lookback.New(b.transactions, links, kernelread.Rates(household), b.today, lookback.Asked{})
+	book, err := lookback.New(b.transactions, links, kernelread.Rates(household), b.today, lookback.Asked{From: from, To: to})
 	return book, household.BaseCurrency, err
 }
 
@@ -254,9 +262,10 @@ func (b *books) since() time.Time { return lookback.LastMonths(b.today, months).
 
 // thisYear adds up what was spent from January 1 to today, for taxes.
 func (b *books) thisYear() (*figures, error) {
-	book, base, err := b.lookback()
+	from := lookback.Year(b.today.Year()).From
+	book, base, err := b.lookbackRange(from, b.today)
 	if err != nil {
 		return nil, err
 	}
-	return b.during(book, base, lookback.Year(b.today.Year()).From, b.today)
+	return b.during(book, base, from, b.today)
 }

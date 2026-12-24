@@ -14,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/lookback"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/schedulec"
 )
@@ -95,7 +96,7 @@ type viewed struct {
 }
 
 func (b *books) view(ask View) (*viewed, error) {
-	book, base, err := b.lookback()
+	book, base, err := b.lookbackRange(b.since(), b.today)
 	if err != nil {
 		return nil, err
 	}
@@ -135,7 +136,7 @@ func (b *books) view(ask View) (*viewed, error) {
 
 // singleView computes figures only for id's subtree (used by Category drawer opens).
 func (b *books) singleView(id string) (*viewed, error) {
-	book, base, err := b.lookback()
+	book, base, err := b.lookbackRange(b.since(), b.today)
 	if err != nil {
 		return nil, err
 	}
@@ -313,7 +314,7 @@ func (s service) Category(ctx context.Context, id string) (Details, error) {
 			return Details{}, err
 		}
 		out.Budgeted = slices.ContainsFunc(budgets, func(budget domain.Budget) bool { return covers(b.all, budget)[id] })
-		out.Tax, err = b.tax(b.byID[id])
+		out.Tax, err = b.taxWith(b.byID[id], v.book, v.base)
 		return out, err
 	})
 }
@@ -323,7 +324,7 @@ func covers(all []domain.Category, budget domain.Budget) map[string]bool {
 	return categorytree.DescendantsOfAll(all, budget.TrackedCategoryIDs())
 }
 
-func (b *books) tax(c domain.Category) (*Tax, error) {
+func (b *books) taxWith(c domain.Category, book *lookback.Book, base string) (*Tax, error) {
 	if !c.Deductible {
 		return &Tax{}, nil
 	}
@@ -331,7 +332,14 @@ func (b *books) tax(c domain.Category) (*Tax, error) {
 	if line, ok := schedulec.LineOf(string(c.TaxLine), b.today.Year()); ok {
 		out.Line = TaxLine{Key: string(c.TaxLine), Number: line.Code}
 	}
-	year, err := b.thisYear()
+	yearFrom := lookback.Year(b.today.Year()).From
+	var year *figures
+	var err error
+	if book != nil && !yearFrom.Before(b.since()) {
+		year, err = b.during(book, base, yearFrom, b.today)
+	} else {
+		year, err = b.thisYear()
+	}
 	if err != nil {
 		return nil, err
 	}
