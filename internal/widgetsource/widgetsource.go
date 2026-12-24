@@ -147,23 +147,16 @@ func AccountBalancesThrough(accounts []domain.Account, txns []domain.Transaction
 // Frame.Missing. The renderer formats labels and builds the chart from these.
 func NetWorthSeries(accounts []domain.Account, txns []domain.Transaction, rates currency.Rates, cutoffs []time.Time) domain.Frame {
 	rated, missing := ledger.Convertible(accounts, rates)
-	series, err := ledger.NetWorthSeries(rated, txns, cutoffs, rates)
-	if err != nil {
-		fr := domain.NewFrame(
-			domain.Field{Name: "t", Type: domain.FieldNumber},
-			domain.Field{Name: "value", Type: domain.FieldMoney},
-		)
-		fr.Missing = missing
-		return fr
-	}
 	var ts, values []any
-	for i := range series {
-		var when time.Time
-		if i < len(cutoffs) {
-			when = cutoffs[i].AddDate(0, 0, -1)
+	if series, err := ledger.NetWorthSeries(rated, txns, cutoffs, rates); err == nil {
+		for i := range series {
+			var when time.Time
+			if i < len(cutoffs) {
+				when = cutoffs[i].AddDate(0, 0, -1)
+			}
+			ts = append(ts, float64(when.Unix()))
+			values = append(values, series[i].Amount)
 		}
-		ts = append(ts, float64(when.Unix()))
-		values = append(values, series[i].Amount)
 	}
 	fr := domain.NewFrame(
 		domain.Field{Name: "t", Type: domain.FieldNumber, Values: ts},
