@@ -55,16 +55,12 @@ func read(r kernel.Reader, now time.Time, memberID string) (*moment, error) {
 	if m.made, err = made.Read(r); err != nil {
 		return nil, err
 	}
-	if m.records, err = kernelread.Records(r, now); err != nil {
+	var own []kernelread.OwnFigure
+	if m.records, m.builtIn, own, err = kernelread.RecordsWithOwn(r, now); err != nil {
 		return nil, err
 	}
 	m.rates = m.records.Data.Rates
 	m.decimals = m.rates.TwoDecimals.Decimals(m.rates.Base)
-	m.builtIn = figures.Described(m.records.Data)
-	own, err := kernelread.OwnFigures(r, m.builtIn)
-	if err != nil {
-		return nil, err
-	}
 	m.own = make(map[string]kernelread.OwnFigure, len(own))
 	for _, figure := range own {
 		m.own[figure.Name] = figure
@@ -112,16 +108,12 @@ func readTile(r kernel.Reader, now time.Time, memberID, tileID string) (*moment,
 			}
 		}
 	}
-	if m.records, err = kernelread.Records(r, now); err != nil {
+	var own []kernelread.OwnFigure
+	if m.records, m.builtIn, own, err = kernelread.RecordsWithOwn(r, now); err != nil {
 		return nil, err
 	}
 	m.rates = m.records.Data.Rates
 	m.decimals = m.rates.TwoDecimals.Decimals(m.rates.Base)
-	m.builtIn = figures.Described(m.records.Data)
-	own, err := kernelread.OwnFigures(r, m.builtIn)
-	if err != nil {
-		return nil, err
-	}
 	m.own = make(map[string]kernelread.OwnFigure, len(own))
 	for _, figure := range own {
 		m.own[figure.Name] = figure

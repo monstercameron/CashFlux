@@ -50,20 +50,27 @@ func Figures(r kernel.Reader, window figures.Window, memberID string) (*figures.
 
 // Records loads everything figures are worked out from, on a day.
 func Records(r kernel.Reader, now time.Time) (figures.Records, error) {
+	out, _, _, err := RecordsWithOwn(r, now)
+	return out, err
+}
+
+// RecordsWithOwn is Records plus the built-in figure descriptions and parsed custom figures, so
+// callers like studio do not compute figures.Described and OwnFigures a second time.
+func RecordsWithOwn(r kernel.Reader, now time.Time) (figures.Records, map[string]figures.About, []OwnFigure, error) {
 	var out figures.Records
 	household, err := kernel.Settings(r)
 	if err != nil {
-		return out, err
+		return out, nil, nil, err
 	}
 	p, err := Preferences(r)
 	if err != nil {
-		return out, err
+		return out, nil, nil, err
 	}
 	start, end := dateutil.MonthRange(now)
 	data := engineenv.Data{Now: now, HouseholdMethod: budgeting.ParseMethodology(household.BudgetMethodology), Rates: Rates(household), PeriodStart: start, PeriodEnd: end, IdleBenchmarkAPRPercent: p.IdleCashBenchmarkAPR}.WithPreferences(p)
 	debts, err := ReadDebts(r, now)
 	if err != nil {
-		return out, err
+		return out, nil, nil, err
 	}
 	payable := debts.Payable()
 	_, data.Accounts, data.Recurring, data.Transactions = debts.SharedLists()
@@ -84,19 +91,19 @@ func Records(r kernel.Reader, now time.Time) (figures.Records, error) {
 		into(r, kernel.TxnLinks, &out.Links),
 	} {
 		if err := load(); err != nil {
-			return out, err
+			return out, nil, nil, err
 		}
 	}
 	if data.Goals, err = goalplan.WithDebts(data.Goals, data.Accounts, nil, data.Transactions, data.Rates, now); err != nil {
-		return out, err
+		return out, nil, nil, err
 	}
 	data.Settled, data.Rest, data.Behind = payable.Settled, payable.Rest, payable.Behind
 	data.Dealt, data.Refunds = payable.Dealt, payable.Refunds
 	if data.Keep, err = AmountToKeep(r, data.Rates); err != nil {
-		return out, err
+		return out, nil, nil, err
 	}
 	if err := configured(r, &data, p.PayCycleAnchor); err != nil {
-		return out, err
+		return out, nil, nil, err
 	}
 	for _, group := range groups {
 		data.Groups = append(data.Groups, engineenv.AccountGroupDef{Name: group.Name, VarName: group.VarName, AccountIDs: group.AccountIDs})
@@ -106,11 +113,12 @@ func Records(r kernel.Reader, now time.Time) (figures.Records, error) {
 	}
 	data.Ledger = budgeting.NewNettedLedger(data.Transactions, out.Links)
 	out.Data = data
-	own, err := OwnFigures(r, figures.Described(data))
+	builtIn := figures.Described(data)
+	own, err := OwnFigures(r, builtIn)
 	for _, figure := range own {
 		out.Own = append(out.Own, figures.Definition{Name: figure.Name, Formula: figure.Formula})
 	}
-	return out, err
+	return out, builtIn, own, err
 }
 
 // flowOnlyNames are the built-in figures computed directly from lookback.Book flows (plus the
