@@ -38,12 +38,12 @@ func DetectUnusualFindings(in Input, expectedTxnIDs ...map[string][]string) []un
 	return append([]unusual.Finding(nil), job.findings...)
 }
 
-func adaptUnusualFinding(finding unusual.Finding, byID map[string]domain.Transaction, in Input) (smart.Insight, bool) {
-
-	txn, ok := byID[finding.TxnID]
+func adaptUnusualFinding(finding unusual.Finding, byID map[string]*domain.Transaction, in Input) (smart.Insight, bool) {
+	row, ok := byID[finding.TxnID]
 	if !ok {
 		return smart.Insight{}, false
 	}
+	txn := *row
 	amount := finding.Evidence.AmountMinor
 	currencyCode := finding.Evidence.CurrencyCode
 	if currencyCode == "" {

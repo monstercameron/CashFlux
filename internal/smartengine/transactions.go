@@ -172,6 +172,7 @@ func t7MissingTxn(in Input) []smart.Insight {
 // a recent matching charge of the same merchant and magnitude.
 func t13RefundMatch(in Input) []smart.Insight {
 	var out []smart.Insight
+	charges := newChargeIndex(in.Transactions)
 	for _, r := range in.Transactions {
 		if r.IsTransfer() || !r.Amount.IsPositive() {
 			continue
@@ -179,7 +180,7 @@ func t13RefundMatch(in Input) []smart.Insight {
 		if r.Amount.Amount < refundMinAmount {
 			continue
 		}
-		charge, ok := matchingCharge(in.Transactions, r, refundWindowDays)
+		charge, ok := charges.matching(r, refundWindowDays)
 		if !ok {
 			continue
 		}
@@ -200,25 +201,51 @@ func t13RefundMatch(in Input) []smart.Insight {
 
 // --- transaction-engine helpers ------------------------------------------
 
-// matchingCharge finds a non-transfer expense with the same merchant label and
-// magnitude as the refund r, dated within windowDays before r.
-func matchingCharge(txns []domain.Transaction, r domain.Transaction, windowDays int) (domain.Transaction, bool) {
-	cut := r.Date.AddDate(0, 0, -windowDays)
-	want := txnLabel(r)
-	for _, c := range txns {
-		if c.ID == r.ID || c.IsTransfer() || !c.Amount.IsNegative() {
+// chargeIndex groups the non-transfer expenses by currency and magnitude, each
+// group in ledger order, so matching a refund looks only at the charges that
+// could possibly match it rather than at the whole ledger.
+type chargeIndex map[chargeKey][]*domain.Transaction
+
+// chargeKey is an expense's currency and positive magnitude.
+type chargeKey struct {
+	currency string
+	minor    int64
+}
+
+func newChargeIndex(txns []domain.Transaction) chargeIndex {
+	idx := chargeIndex{}
+	for i := range txns {
+		c := &txns[i]
+		if c.IsTransfer() || !c.Amount.IsNegative() {
 			continue
 		}
-		if -c.Amount.Amount != r.Amount.Amount || c.Amount.Currency != r.Amount.Currency {
+		key := chargeKey{currency: c.Amount.Currency, minor: -c.Amount.Amount}
+		idx[key] = append(idx[key], c)
+	}
+	return idx
+}
+
+// matching finds a non-transfer expense with the same merchant label and
+// magnitude as the refund r, dated within windowDays before r. The earliest
+// such charge in ledger order wins.
+func (idx chargeIndex) matching(r domain.Transaction, windowDays int) (domain.Transaction, bool) {
+	candidates := idx[chargeKey{currency: r.Amount.Currency, minor: r.Amount.Amount}]
+	if len(candidates) == 0 {
+		return domain.Transaction{}, false
+	}
+	cut := r.Date.AddDate(0, 0, -windowDays)
+	want := txnLabel(r)
+	for _, c := range candidates {
+		if c.ID == r.ID {
 			continue
 		}
 		if c.Date.After(r.Date) || c.Date.Before(cut) {
 			continue
 		}
-		if !strings.EqualFold(txnLabel(c), want) {
+		if !strings.EqualFold(txnLabel(*c), want) {
 			continue
 		}
-		return c, true
+		return *c, true
 	}
 	return domain.Transaction{}, false
 }

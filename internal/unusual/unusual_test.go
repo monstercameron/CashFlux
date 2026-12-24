@@ -322,7 +322,7 @@ func TestSeasonalSuppressionNeedsTwoPriorCycles(t *testing.T) {
 			for _, year := range tt.years {
 				seasonal["holiday shop"][candidate.Date.Month()][year] = true
 			}
-			got := len(expectationEvidence(charge{txn: candidate, key: "holiday shop", date: candidate.Date}, in, nil, seasonal)) > 0
+			got := newExpectationIndex(in, nil, seasonal).expected(charge{txn: &candidate, key: "holiday shop", date: candidate.Date})
 			if got != tt.want {
 				t.Fatalf("seasonal expectation evidence=%t want %t", got, tt.want)
 			}

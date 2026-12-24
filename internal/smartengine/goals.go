@@ -9,7 +9,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/goals"
-	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/payoff"
 	"github.com/monstercameron/CashFlux/internal/smart"
@@ -210,7 +209,7 @@ func g19BorrowWarning(in Input) []smart.Insight {
 		if a.Archived {
 			continue
 		}
-		if bal, err := ledger.Balance(a, in.Transactions); err == nil {
+		if bal, err := in.balance(a); err == nil {
 			if base, ok := in.inBase(bal.Amount, a.Currency); ok {
 				balByAccount[a.ID] = base
 			}

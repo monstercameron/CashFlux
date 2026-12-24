@@ -7,7 +7,6 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/runway"
 	"github.com/monstercameron/CashFlux/internal/smart"
@@ -57,7 +56,7 @@ func a2DormantAccount(in Input) []smart.Insight {
 	var out []smart.Insight
 	cutoff := dateutil.AddMonths(in.Now, -dormantMonths)
 	for _, a := range activeAssetAccounts(in.Accounts) {
-		bal, err := ledger.Balance(a, in.Transactions)
+		bal, err := in.balance(a)
 		if err != nil || !bal.IsPositive() {
 			continue
 		}
@@ -126,7 +125,7 @@ func a4CashPositioning(in Input) []smart.Insight {
 		if bestAPR-a.ExpectedReturnAPR < cashPositionMinGap {
 			continue
 		}
-		bal, err := ledger.Balance(a, in.Transactions)
+		bal, err := in.balance(a)
 		if err != nil || !bal.IsPositive() {
 			continue
 		}
@@ -160,7 +159,7 @@ func a1BalanceAnomaly(in Input) []smart.Insight {
 	curStart := dateutil.MonthStart(in.Now)
 	var out []smart.Insight
 	for _, a := range activeAssetAccounts(in.Accounts) {
-		txns := txnsForAccount(in.Transactions, a.ID)
+		txns := in.transactionsFor(a.ID)
 		if len(txns) == 0 {
 			continue
 		}
@@ -210,7 +209,7 @@ func a7RecurringCharges(in Input) []smart.Insight {
 		if a.Archived {
 			continue
 		}
-		txns := txnsForAccount(in.Transactions, a.ID)
+		txns := in.transactionsFor(a.ID)
 		if len(txns) == 0 {
 			continue
 		}
@@ -239,7 +238,7 @@ func a7RecurringCharges(in Input) []smart.Insight {
 func a8OverdraftForecast(in Input) []smart.Insight {
 	var out []smart.Insight
 	for _, a := range activeAssetAccounts(in.Accounts) {
-		bal, err := ledger.Balance(a, in.Transactions)
+		bal, err := in.balance(a)
 		if err != nil {
 			continue
 		}

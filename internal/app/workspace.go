@@ -161,12 +161,11 @@ func prepareWorkspaceCommit(values map[string]string, generation string) (map[st
 	return updates, expected
 }
 
+// loadRegistry reads the workspace registry from localStorage (empty when absent).
+// The stored value is read every time; only the JSON decode is memoized, keyed by
+// that exact string, so any write is seen immediately.
 func loadRegistry() workspace.Registry {
-	var r workspace.Registry
-	if raw := lsGet(workspacesKey); raw != "" {
-		_ = json.Unmarshal([]byte(raw), &r)
-	}
-	return r
+	return workspaceRegistryMemo.load(lsGet(workspacesKey))
 }
 
 func saveRegistry(r workspace.Registry) {

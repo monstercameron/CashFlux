@@ -175,6 +175,28 @@ func Open(key, aad, sealed []byte) ([]byte, error) {
 	return plaintext, nil
 }
 
+// OpenParts is Open applied to nonce‖ciphertext without joining them first:
+// record envelopes store the two apart, and the ciphertext can hold a whole
+// household. It accepts and rejects exactly what Open does on the joined value.
+func OpenParts(key, aad, nonce, ciphertext []byte) ([]byte, error) {
+	if len(nonce) != NonceSize {
+		// The joined value would split at a different offset; let Open decide.
+		return Open(key, aad, append(append([]byte(nil), nonce...), ciphertext...))
+	}
+	gcm, err := newGCM(key)
+	if err != nil {
+		return nil, err
+	}
+	if len(ciphertext) < gcm.Overhead() {
+		return nil, &AuthenticationError{Operation: "open", Err: fmt.Errorf("sealed value is %d bytes, too short", len(nonce)+len(ciphertext))}
+	}
+	plaintext, err := gcm.Open(nil, nonce, ciphertext, aad)
+	if err != nil {
+		return nil, &AuthenticationError{Operation: "open", Err: err}
+	}
+	return plaintext, nil
+}
+
 // sealWithNonce is Seal with a caller-supplied nonce, split out so wrap
 // entries can store nonce and ciphertext in separate fields. It returns the
 // ciphertext (including the GCM tag) only.

@@ -33,6 +33,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/scope"
 	"github.com/monstercameron/CashFlux/internal/smart"
 	"github.com/monstercameron/CashFlux/internal/smartengine"
+	"github.com/monstercameron/CashFlux/internal/tasksort"
 	"github.com/monstercameron/CashFlux/internal/textutil"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
@@ -1696,8 +1697,7 @@ func smartDigestWidget(app *appstate.App) ui.Node {
 
 	digestKey := fmt.Sprintf("%s|%d|%s|%s|%v", revKey(app), pr.WeekStartWeekday(), time.Now().Format(dateutil.Layout), uistate.ActiveLanguage(), settings)
 	all := memoByRev(dashSmartDigestCache, digestKey, func() []smart.Insight {
-		in := buildSmartInput(app, pr.WeekStartWeekday())
-		res := smartengine.Run(in, settings)
+		res := smartSessionAt(app, pr.WeekStartWeekday(), time.Now()).Run(settings)
 		if len(res) > digestCap {
 			res = res[:digestCap]
 		}

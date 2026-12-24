@@ -44,7 +44,7 @@ func a9FeeBleed(in Input) []smart.Insight {
 	feeBleedMaxMinor := feeBleedMaxMajor * in.Rates.TwoDecimals.Whole(base)
 	var out []smart.Insight
 	for _, a := range activeAssetAccounts(in.Accounts) {
-		txns := txnsForAccount(in.Transactions, a.ID)
+		txns := in.transactionsFor(a.ID)
 		if len(txns) == 0 {
 			continue
 		}

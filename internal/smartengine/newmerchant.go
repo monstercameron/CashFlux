@@ -54,15 +54,25 @@ func resolvedCharges(in Input) (charges map[string][]merchantCharge, labels map[
 	r := in.payeeResolver()
 	charges = map[string][]merchantCharge{}
 	labels = map[string]string{}
+	// A ledger repeats a few hundred payees across thousands of rows, and
+	// resolving one is a pure function of its label, so each label resolves once.
+	type resolvedName struct{ disp, key string }
+	resolved := map[string]resolvedName{}
 	for _, t := range in.Transactions {
 		if t.IsTransfer() || !t.Amount.IsNegative() {
 			continue
 		}
-		disp := strings.TrimSpace(r.Resolve(txnLabel(t)))
+		label := txnLabel(t)
+		name, seen := resolved[label]
+		if !seen {
+			disp := strings.TrimSpace(r.Resolve(label))
+			name = resolvedName{disp: disp, key: strings.ToLower(disp)}
+			resolved[label] = name
+		}
+		disp, key := name.disp, name.key
 		if disp == "" {
 			continue
 		}
-		key := strings.ToLower(disp)
 		charge := merchantCharge{id: t.ID, date: t.Date, paid: mny(abs64(t.Amount.Amount), t.Amount.Currency)}
 		charge.shown = charge.paid
 		if base, ok := in.inBase(charge.paid.Amount, charge.paid.Currency); ok {

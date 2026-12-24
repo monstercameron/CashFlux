@@ -76,6 +76,10 @@ func a13EffectiveRate(in Input) []smart.Insight {
 		if a.Archived || a.Class == domain.ClassLiability || a.ExpectedReturnAPR <= 0 || !paysInterest(a.Type) {
 			continue // no stated rate means no promise to check
 		}
+		postings := byAccount[a.ID]
+		if len(postings) < realizedrate.MinPostings {
+			continue
+		}
 		// The balance also makes sure that all of the account is in one currency.
 		bal, err := ledger.BalanceThrough(a, in.Transactions, in.Now)
 		if err != nil {

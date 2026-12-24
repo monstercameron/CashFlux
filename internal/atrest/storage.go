@@ -51,14 +51,20 @@ type Storage struct {
 
 // IsSealed recognizes the envelope discriminator, including malformed envelopes
 // which must never be reinterpreted as a new legacy plaintext value.
+// A successful decode implies valid JSON, so only a failed decode pays for the
+// separate validity check that tells a damaged envelope from a type mismatch.
 func IsSealed(value string) bool {
+	raw := []byte(value)
 	var header struct {
 		Format string `json:"format"`
 	}
-	if json.Valid([]byte(value)) {
-		return json.Unmarshal([]byte(value), &header) == nil && strings.HasPrefix(header.Format, EnvelopeFormat)
+	if json.Unmarshal(raw, &header) == nil {
+		return strings.HasPrefix(header.Format, EnvelopeFormat)
 	}
-	return damagedEnvelopeMarker.MatchString(value)
+	if json.Valid(raw) {
+		return false
+	}
+	return damagedEnvelopeMarker.Match(raw)
 }
 
 var damagedEnvelopeMarker = regexp.MustCompile(`"format"\s*:\s*"cashflux-atrest`)
@@ -72,6 +78,13 @@ func (s Storage) Decode(key, value string) (string, error) {
 	if Classify(key) == MayStayPlain {
 		return value, nil
 	}
+	// Every protected record read takes this path, and the checkpoint holds the
+	// whole household. A current envelope is recognised and decoded in one
+	// parse; anything else falls through to the complete classification below.
+	var current Envelope
+	if json.Unmarshal([]byte(value), &current) == nil && current.Format == EnvelopeFormat {
+		return s.open(key, current)
+	}
 	if !IsSealed(value) {
 		return "", ErrPlaintextRecord
 	}
@@ -82,10 +95,19 @@ func (s Storage) Decode(key, value string) (string, error) {
 	if e.Kind != StoredEnvelope {
 		return "", ErrInvalidEnvelope
 	}
+	return s.open(key, *e.Envelope)
+}
+
+// open authenticates a decoded current-format envelope, reporting a malformed
+// envelope before a locked key exactly as DecodeStored followed by Open does.
+func (s Storage) open(key string, e Envelope) (string, error) {
+	if err := e.validate(); err != nil {
+		return "", err
+	}
 	if s.Cipher == nil {
 		return "", ErrLocked
 	}
-	plain, err := s.Cipher.Open(key, *e.Envelope)
+	plain, err := s.Cipher.Open(key, e)
 	if err != nil {
 		return "", fmt.Errorf("open protected record: %w", err)
 	}

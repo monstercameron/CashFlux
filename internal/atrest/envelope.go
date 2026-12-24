@@ -108,10 +108,7 @@ func OpenRecord(wk *keyring.WorkspaceKey, scope keyring.Scope, workspaceID, reco
 		return nil, fmt.Errorf("atrest: derive data key: %w", err)
 	}
 	defer zero(dataKey)
-	sealed := make([]byte, 0, len(e.Nonce)+len(e.Ciphertext))
-	sealed = append(sealed, e.Nonce...)
-	sealed = append(sealed, e.Ciphertext...)
-	plain, err := keyring.Open(dataKey, keyring.RecordAAD(scope, workspaceID, recordKey, e.KeyVersion), sealed)
+	plain, err := keyring.OpenParts(dataKey, keyring.RecordAAD(scope, workspaceID, recordKey, e.KeyVersion), e.Nonce, e.Ciphertext)
 	if err != nil {
 		return nil, fmt.Errorf("atrest: open record: %w", err)
 	}

@@ -80,6 +80,14 @@ var hydratedDatasetState struct {
 	snapshot durableDatasetSnapshot
 }
 
+// retainedHydrationSnapshot is what hydration keeps for the record writer: the
+// authenticated values it reads its checkpoint, head and journal from. The
+// ciphertexts (another full copy of the encrypted household) are only needed
+// for the hydration repair's own compare-and-swap, which has finished.
+func retainedHydrationSnapshot(s durableDatasetSnapshot) durableDatasetSnapshot {
+	return durableDatasetSnapshot{s.SecureSnapshot.WithoutCiphertexts(), s.workspace}
+}
+
 // Metadata and immutable journal records are read in one transaction. In
 // particular, compaction cannot tombstone a node between head and record reads.
 var hydrationWaitLimit = 90 * time.Second
@@ -221,7 +229,7 @@ func hydrateDurableDataset(app *appstate.App, s durableDatasetSnapshot) error {
 		hydratedRecordApp = app
 		hydratedRecordCursor, _ = app.Store().ChangeCursor()
 		hydratedRecordRevision = app.Rev()
-		hydratedDatasetState.app, hydratedDatasetState.snapshot = app, s
+		hydratedDatasetState.app, hydratedDatasetState.snapshot = app, retainedHydrationSnapshot(s)
 		datasetMyGen = s.Values[datasetGenKey]
 		for _, key := range []string{datasetStoreKey, datasetHeadKey, datasetGenKey} {
 			browserstore.SetMemory(key, s.Values[key])
@@ -293,7 +301,7 @@ func tryRecoverQuarantinedDataset(app *appstate.App, live durableDatasetSnapshot
 	hadLocalDataset, hydrationSucceeded = true, true
 	hydratedRecordApp, hydratedRecordRevision = app, app.Rev()
 	hydratedRecordCursor, _ = app.Store().ChangeCursor()
-	hydratedDatasetState.app, hydratedDatasetState.snapshot = app, live
+	hydratedDatasetState.app, hydratedDatasetState.snapshot = app, retainedHydrationSnapshot(live)
 	datasetMyGen = generation
 	app.Log().Warn("household restored from retained quarantine copy", "key", choice.Source, "workspace", live.workspace)
 	return true

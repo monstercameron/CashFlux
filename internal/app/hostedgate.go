@@ -74,12 +74,20 @@ func HostedPublicPage(props HostedPublicPageProps) uic.Node {
 
 var hostedValidatedRefreshToken string
 
+// hostedPage caches whether the server marked this page as the hosted app. The
+// marker is written into the HTML when it is served, so it is fixed for the life
+// of the page; background guards ask on every slice and must not query the DOM
+// each time.
+var hostedPage pageFlag
+
 func hostedDocument() bool {
-	doc := jsDocument()
-	if !doc.Truthy() {
-		return false
-	}
-	return doc.Call("querySelector", hostedAppMetaSelector).Truthy()
+	return hostedPage.get(func() (bool, bool) {
+		doc := jsDocument()
+		if !doc.Truthy() {
+			return false, false
+		}
+		return doc.Call("querySelector", hostedAppMetaSelector).Truthy(), true
+	})
 }
 
 func jsDocument() js.Value {

@@ -60,9 +60,8 @@ func datasetSaveGenerationError(workspaceMatches, generationMatches bool) error 
 }
 
 func recordWorkspace() string {
-	r := loadRegistry()
-	if r.ActiveID != "" {
-		return r.ActiveID
+	if active := workspaceRegistryMemo.decoded(lsGet(workspacesKey)).ActiveID; active != "" {
+		return active
 	}
 	return defaultWSID
 }

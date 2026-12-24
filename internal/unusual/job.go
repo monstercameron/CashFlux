@@ -27,9 +27,10 @@ type Job struct {
 	merchants, categories            map[string][]charge
 	seasons                          map[string]map[time.Month]map[int]bool
 	duplicates                       map[string]bool
-	refunds                          map[string]map[string]int64
+	refunds                          map[string]map[int64]int64
 	firstDuplicate                   map[string]string
 	expected                         map[string]bool
+	expectations                     *expectationIndex
 	doubles                          map[doubleKey][]charge
 	sortCharges                      *mergeJob[charge]
 	sortFindings                     *mergeJob[Finding]
@@ -55,7 +56,7 @@ func NewJob(in Input) *Job {
 	}
 	return &Job{in: in, byID: map[string]charge{}, goals: map[string]domain.Goal{},
 		merchants: map[string][]charge{}, categories: map[string][]charge{}, seasons: map[string]map[time.Month]map[int]bool{},
-		duplicates: map[string]bool{}, refunds: map[string]map[string]int64{}, firstDuplicate: map[string]string{}, expected: map[string]bool{}, doubles: map[doubleKey][]charge{}}
+		duplicates: map[string]bool{}, refunds: map[string]map[int64]int64{}, firstDuplicate: map[string]string{}, expected: map[string]bool{}, doubles: map[doubleKey][]charge{}}
 }
 
 // Step performs at most work index, history, pair or merge operations. A budget
@@ -78,16 +79,19 @@ func (j *Job) Step(work int) bool {
 				j.phase, j.position = 2, 0
 				continue
 			}
-			txn := j.in.Transactions[j.position]
+			if j.position == 0 && j.charges == nil {
+				j.charges = make([]charge, 0, len(j.in.Transactions))
+			}
+			txn := &j.in.Transactions[j.position]
 			j.position++
 			if txn.Amount.IsPositive() && txn.ID != "" && !txn.Date.IsZero() && !txn.IsTransfer() {
 				minor, ok := baseMinor(txn.Amount, j.in)
-				key := payeebase.Key(txn)
+				key := payeebase.Key(*txn)
 				if ok && key != "" {
 					if j.refunds[key] == nil {
-						j.refunds[key] = map[string]int64{}
+						j.refunds[key] = map[int64]int64{}
 					}
-					day := txn.Date.Format("2006-01-02")
+					day := civilDay(txn.Date)
 					amount, err := money.Add(j.refunds[key][day], minor)
 					if err != nil {
 						amount = math.MaxInt64
@@ -102,9 +106,9 @@ func (j *Job) Step(work int) bool {
 			if !ok || minor <= 0 {
 				continue
 			}
-			c := charge{txn: txn, minor: minor, key: payeebase.Key(txn), date: txn.Date}
+			c := charge{txn: txn, minor: minor, key: payeebase.Key(*txn), date: txn.Date}
 			j.charges = append(j.charges, c)
-			key := dedupe.Key(txn)
+			key := dedupe.Key(*txn)
 			if first := j.firstDuplicate[key]; first != "" {
 				j.duplicates[first], j.duplicates[txn.ID] = true, true
 			} else {
@@ -123,6 +127,8 @@ func (j *Job) Step(work int) bool {
 				continue
 			}
 			c := j.charges[j.position]
+			c.duplicate = j.duplicates[c.txn.ID]
+			j.charges[j.position] = c
 			j.position++
 			j.byID[c.txn.ID] = c
 			if c.key != "" {
@@ -138,15 +144,19 @@ func (j *Job) Step(work int) bool {
 			if c.txn.CategoryID != "" {
 				j.categories[c.txn.CategoryID] = append(j.categories[c.txn.CategoryID], c)
 			}
-			j.doubles[j.doubleKey(c)] = append(j.doubles[j.doubleKey(c)], c)
+			dk := j.doubleKey(c)
+			j.doubles[dk] = append(j.doubles[dk], c)
 		case 4:
 			if j.position == len(j.charges) {
 				j.phase, j.position = 5, 0
 				continue
 			}
+			if j.expectations == nil {
+				j.expectations = newExpectationIndex(j.in, j.goals, j.seasons)
+			}
 			c := j.charges[j.position]
 			j.position++
-			j.expected[c.txn.ID] = len(expectationEvidence(c, j.in, j.goals, j.seasons)) > 0
+			j.expected[c.txn.ID] = j.expectations.expected(c)
 		case 5:
 			if j.price != nil {
 				if j.price.step() {
@@ -167,10 +177,10 @@ func (j *Job) Step(work int) bool {
 			}
 			c := j.charges[j.position]
 			j.position++
-			if !withinWindow(c.date, j.in.Now, 24) || j.duplicates[c.txn.ID] || j.expected[c.txn.ID] {
+			if !withinWindow(c.date, j.in.Now, 24) || c.duplicate || j.expected[c.txn.ID] {
 				continue
 			}
-			if refund := refundAfter(c, j.refunds[c.key]); refund >= c.minor {
+			if refund := refundWithin(c, j.refunds[c.key]); refund >= c.minor {
 				continue
 			}
 			j.candidate = c
@@ -252,7 +262,7 @@ func (j *Job) stepHistory() {
 	if j.historyPosition < len(j.history) {
 		other := j.history[j.historyPosition]
 		j.historyPosition++
-		if other.txn.ID == j.candidate.txn.ID || j.duplicates[other.txn.ID] || !sameComparisonCurrency(other.txn.Amount.Currency, j.candidate.txn.Amount.Currency, j.in) {
+		if other.txn.ID == j.candidate.txn.ID || other.duplicate || !sameComparisonCurrency(other.txn.Amount.Currency, j.candidate.txn.Amount.Currency, j.in) {
 			return
 		}
 		if j.historyKind == 1 {
@@ -268,7 +278,7 @@ func (j *Job) stepHistory() {
 		return
 	}
 	candidate := j.candidate
-	if refund := refundAfter(candidate, j.refunds[candidate.key]); refund > 0 {
+	if refund := refundWithin(candidate, j.refunds[candidate.key]); refund > 0 {
 		candidate.minor -= refund
 	}
 	j.findings = append(j.findings, evaluateCandidate(candidate, j.merchantHistory, j.categoryHistory, j.in)...)
@@ -302,11 +312,16 @@ func (j *Job) stepDouble() {
 	j.doubleSeries, j.related = nil, nil
 }
 
-func refundAfter(candidate charge, refunds map[string]int64) int64 {
+// refundWithin totals the same-merchant credits on the charge's calendar day
+// and the 30 days after it, capped at the charge. refunds is keyed by civilDay.
+func refundWithin(candidate charge, refunds map[int64]int64) int64 {
+	if len(refunds) == 0 {
+		return 0
+	}
+	first := civilDay(candidate.date)
 	var total int64
-	for offset := range 31 {
-		day := candidate.date.AddDate(0, 0, offset).Format("2006-01-02")
-		next, err := money.Add(total, refunds[day])
+	for offset := range int64(31) {
+		next, err := money.Add(total, refunds[first+offset])
 		if err != nil {
 			return candidate.minor
 		}
@@ -316,6 +331,14 @@ func refundAfter(candidate charge, refunds map[string]int64) int64 {
 		return candidate.minor
 	}
 	return total
+}
+
+// civilDay numbers the calendar day t falls on in its own location, so
+// consecutive days differ by one. Refunds and charges are matched by these
+// local dates, exactly as their YYYY-MM-DD renderings would be.
+func civilDay(t time.Time) int64 {
+	y, m, d := t.Date()
+	return time.Date(y, m, d, 0, 0, 0, 0, time.UTC).Unix() / 86400
 }
 
 func doubleFinding(c charge, related []string, in Input) Finding {
@@ -386,7 +409,8 @@ func evaluateCandidate(candidate charge, merchantHistory, categoryHistory []char
 		for i, item := range baseline {
 			vals[i] = item.minor
 		}
-		median := median(vals)
+		// mad reads vals without regard to order, so the median may sort it.
+		median := sortedMedian(vals)
 		mad := mad(vals, median)
 		delta, err := money.Sub(candidate.minor, median)
 		if err != nil {
