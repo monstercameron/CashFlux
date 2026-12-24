@@ -320,6 +320,27 @@ func TestRegular(t *testing.T) {
 	}
 }
 
+// Regular rounds each monthly total once from its summed yearly total (docs/adr/0002-money.md, rule 3).
+func TestRegularRoundsOnceAtTheEnd(t *testing.T) {
+	f := home(t)
+	kerneltest.Seed(t, f, kernel.Recurring,
+		item("out-a", usd(-1000), domain.CadenceYearly, day(4, 9), "chk"),
+		item("out-b", usd(-1000), domain.CadenceYearly, day(4, 9), "chk"),
+		item("out-c", usd(-1000), domain.CadenceYearly, day(4, 9), "chk"),
+		item("in-a", usd(1000), domain.CadenceYearly, day(4, 9), "chk"),
+		item("in-b", usd(1000), domain.CadenceYearly, day(4, 9), "chk"),
+		item("in-c", usd(1000), domain.CadenceYearly, day(4, 9), "chk"),
+	)
+	type sides struct{ in, out dues.Regular }
+	got := with(t, f, func(b dues.Book) (sides, error) { in, out, err := b.Regular(); return sides{in, out}, err })
+	if got.in.Year.Amount != usd(3000) || got.in.Month.Amount != usd(250) {
+		t.Errorf("in = %+v, want $2.50/mo and $30.00/yr", got.in)
+	}
+	if got.out.Year.Amount != usd(3000) || got.out.Month.Amount != usd(250) {
+		t.Errorf("out = %+v, want $2.50/mo and $30.00/yr", got.out)
+	}
+}
+
 // A payment that the app booked is found without a match.
 func TestABookedPaymentIsKnown(t *testing.T) {
 	f := home(t)

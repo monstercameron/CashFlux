@@ -50,8 +50,8 @@ type Page struct {
 	Empty, CanSearch bool
 	// Items are all of them, also paused ones, the soonest due first.
 	Items []Item
-	// In is what the items in use bring in and Out what they cost, both above zero. Each figure is
-	// the sum of what the items show.
+	// In is what the items in use bring in and Out what they cost, both above zero. Each monthly
+	// total is a twelfth of the summed yearly amounts, rounded once at the end.
 	In, Out Regular
 	// Kinds has the same for each kind there is an item of.
 	Kinds []KindTotal

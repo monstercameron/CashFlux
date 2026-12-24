@@ -17,6 +17,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
 	"github.com/monstercameron/CashFlux/internal/kernel/tasks"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/recurringview"
 	"github.com/monstercameron/CashFlux/internal/widgetcfg"
 )
 
@@ -92,6 +93,15 @@ func TestAssistantMatchesPagesOnTheExample(t *testing.T) {
 	if err != nil || hp.Score == nil {
 		t.Fatalf("health page: %+v, %v", hp.Score, err)
 	}
+	if inMonth, err := recurringview.Monthly(rec.In.Year.Amount); err != nil || rec.In.Month.Amount != inMonth {
+		t.Errorf("recurring.In.Month = %v, rounded from %v = %v (%v)", rec.In.Month.Amount, rec.In.Year.Amount, inMonth, err)
+	}
+	if outMonth, err := recurringview.Monthly(rec.Out.Year.Amount); err != nil || rec.Out.Month.Amount != outMonth {
+		t.Errorf("recurring.Out.Month = %v, rounded from %v = %v (%v)", rec.Out.Month.Amount, rec.Out.Year.Amount, outMonth, err)
+	}
+	if hp.Kept.Bills.Amount != rec.Out.Month.Amount || !slices.Equal(hp.Kept.Bills.Missing, rec.Out.Month.Missing) {
+		t.Errorf("health bills = %+v, recurring.Out.Month = %+v", hp.Kept.Bills, rec.Out.Month)
+	}
 	hs := answer("What is our health score?")
 	if hs[0].Kind != assistant.SayHealth || hs[0].Count != hp.Score.Points || hs[0].Other != string(hp.Score.Band) {
 		t.Errorf("health: assistant says %+v, page says %+v", hs, *hp.Score)
@@ -154,6 +164,13 @@ func TestSubscriptionsAgreeWhenRoundedOnceAtTheEnd(t *testing.T) {
 		ID: "chk", Name: "Checking", Type: domain.TypeChecking, Class: domain.ClassAsset, Currency: "USD",
 		OwnerID: domain.GroupOwnerID, OpeningBalance: usd(100000), BalanceAsOf: f.Today(),
 	})
+	for back := 1; back <= 3; back++ {
+		on := time.Date(2026, time.March, 1, 0, 0, 0, 0, time.UTC).AddDate(0, -back, 0)
+		kerneltest.Seed(t, f, kernel.Transactions,
+			domain.Transaction{ID: "in-" + on.Format("200601"), AccountID: "chk", Date: on, Payee: "Employer", Amount: usd(500000)},
+			domain.Transaction{ID: "out-" + on.Format("200601"), AccountID: "chk", Date: on.AddDate(0, 0, 1), Payee: "Store", Amount: usd(-400000)},
+		)
+	}
 	kerneltest.Seed(t, f, kernel.Recurring,
 		domain.Recurring{ID: "a", Label: "Cloud Storage", Amount: usd(-1000), Cadence: domain.CadenceYearly, NextDue: due, AccountID: "chk"},
 		domain.Recurring{ID: "b", Label: "Music Plus", Amount: usd(-1000), Cadence: domain.CadenceYearly, NextDue: due, AccountID: "chk"},
@@ -178,6 +195,16 @@ func TestSubscriptionsAgreeWhenRoundedOnceAtTheEnd(t *testing.T) {
 	said, err := assistant.NewWith(f.Kernel, assistantOutside(f.Kernel, nil)).Answer(t.Context(), "How many subscriptions do I have?")
 	if err != nil {
 		t.Fatal(err)
+	}
+	hp, err := health.New(f.Kernel).Page(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page.Out.Year.Amount != usd(3000) || page.Out.Month.Amount != usd(250) {
+		t.Errorf("recurring.Page Out: month %v, year %v (want $2.50, $30.00)", page.Out.Month.Amount, page.Out.Year.Amount)
+	}
+	if hp.Kept == nil || hp.Kept.Bills.Amount != usd(250) {
+		t.Errorf("health.Page Kept.Bills: %+v (want $2.50)", hp.Kept)
 	}
 	if subsKind.Count != 3 || subsKind.Month.Amount != usd(250) || subsGroup.Month.Amount != usd(250) {
 		t.Errorf("recurring.Page subscriptions: kind count %d month %v, group month %v (want 3, $2.50)", subsKind.Count, subsKind.Month.Amount, subsGroup.Month.Amount)

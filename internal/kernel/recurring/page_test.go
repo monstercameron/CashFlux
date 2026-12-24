@@ -21,6 +21,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/recurringreview"
+	"github.com/monstercameron/CashFlux/internal/recurringview"
 )
 
 //go:embed testdata/page.txt
@@ -262,23 +263,33 @@ func TestForecastsAndAgendasAgree(t *testing.T) {
 	}
 }
 
-// totals checks that the figures of the items add up to those of the page.
+// totals checks that the yearly figures of the items add up to those of the page and that each
+// monthly total is rounded once from its yearly total (docs/adr/0002-money.md, rule 3).
 func totals(t *testing.T, p Page) {
 	t.Helper()
-	sum := map[bool]*[2]int64{true: {}, false: {}}
+	sum := map[bool]int64{}
 	for _, item := range p.Items {
 		if !item.InUse() || item.Year == nil {
 			continue
 		}
-		sum[item.Kind == Income][0] += max(item.Month.Amount, -item.Month.Amount)
-		sum[item.Kind == Income][1] += max(item.Year.Amount, -item.Year.Amount)
+		sum[item.Kind == Income] += max(item.Year.Amount, -item.Year.Amount)
 		if off := 12*item.Month.Amount - item.Year.Amount; off > 6 || off < -6 {
 			t.Fatalf("%v a month is not %v a year", item.Month, item.Year)
 		}
 	}
-	want := [4]int64{p.In.Month.Amount.Amount, p.In.Year.Amount.Amount, p.Out.Month.Amount.Amount, p.Out.Year.Amount.Amount}
-	if got := [4]int64{sum[true][0], sum[true][1], sum[false][0], sum[false][1]}; got != want {
-		t.Fatalf("the items add up to %v, the page says %v", got, want)
+	if sum[true] != p.In.Year.Amount.Amount || sum[false] != p.Out.Year.Amount.Amount {
+		t.Fatalf("the items add up to %v and %v a year, the page says %v and %v", sum[true], sum[false], p.In.Year.Amount, p.Out.Year.Amount)
+	}
+	inMonth, err := recurringview.Monthly(p.In.Year.Amount)
+	if err != nil {
+		t.Fatal(err)
+	}
+	outMonth, err := recurringview.Monthly(p.Out.Year.Amount)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.In.Month.Amount != inMonth || p.Out.Month.Amount != outMonth {
+		t.Fatalf("monthly totals %v and %v do not match rounded yearly totals %v and %v", p.In.Month.Amount, p.Out.Month.Amount, inMonth, outMonth)
 	}
 	var kinds [2]int64
 	for _, k := range p.Kinds {
@@ -288,8 +299,8 @@ func totals(t *testing.T, p Page) {
 		}
 		kinds[at] += k.Year.Amount.Amount
 	}
-	if kinds != [2]int64{want[1], want[3]} {
-		t.Fatalf("the kinds add up to %v, the page says %v", kinds, want)
+	if kinds != [2]int64{p.In.Year.Amount.Amount, p.Out.Year.Amount.Amount} {
+		t.Fatalf("the kinds add up to %v, the page says %v and %v", kinds, p.In.Year.Amount, p.Out.Year.Amount)
 	}
 }
 

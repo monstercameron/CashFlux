@@ -10,7 +10,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
-	"github.com/monstercameron/CashFlux/internal/recurringview"
 	"github.com/monstercameron/CashFlux/internal/subscriptions"
 )
 
@@ -75,12 +74,12 @@ func (b Book) SubscriptionTotal(items []domain.Recurring) (Regular, error) {
 	if err != nil {
 		return Regular{}, err
 	}
-	monthly, err := recurringview.Monthly(yearly.Amount)
+	month, err := monthlyOf(yearly)
 	if err != nil {
 		return Regular{}, err
 	}
 	return Regular{
-		Month: kernel.Total{Amount: monthly, Missing: yearly.Missing},
+		Month: month,
 		Year:  yearly,
 	}, nil
 }

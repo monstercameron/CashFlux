@@ -13,12 +13,13 @@ import (
 type Regular struct{ Month, Year kernel.Total }
 
 // Regular returns what the items in use bring in and what they and the minimum payments cost, both
-// above zero. Each figure is the sum of what the items come to, as Worth has it.
+// above zero. Each yearly total is the sum of the items' yearly amounts, and each monthly total is
+// a twelfth of that yearly sum, rounded once at the end (docs/adr/0002-money.md, rule 3).
 func (b Book) Regular() (in, out Regular, err error) {
-	var months, years []Due
+	var years []Due
 	add := func(amount money.Money, cadence domain.RecurringCadence) error {
-		month, year, err := b.Worth(amount, cadence)
-		months, years = append(months, Due{Amount: amount, Value: month}), append(years, Due{Amount: amount, Value: year})
+		_, year, err := b.Worth(amount, cadence)
+		years = append(years, Due{Amount: amount, Value: year})
 		return err
 	}
 	for _, item := range b.Items {
@@ -38,11 +39,19 @@ func (b Book) Regular() (in, out Regular, err error) {
 			return in, out, err
 		}
 	}
-	if in.Month, out.Month, err = b.Sums(months); err != nil {
+	if in.Year, out.Year, err = b.Sums(years); err != nil {
 		return in, out, err
 	}
-	in.Year, out.Year, err = b.Sums(years)
+	if in.Month, err = monthlyOf(in.Year); err != nil {
+		return in, out, err
+	}
+	out.Month, err = monthlyOf(out.Year)
 	return in, out, err
+}
+
+func monthlyOf(yearly kernel.Total) (kernel.Total, error) {
+	month, err := recurringview.Monthly(yearly.Amount)
+	return kernel.Total{Amount: month, Missing: yearly.Missing}, err
 }
 
 // Worth returns what an amount that comes back comes to by month and by year in the household's
