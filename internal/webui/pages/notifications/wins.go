@@ -10,7 +10,6 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
-	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
 	"github.com/monstercameron/CashFlux/internal/kernel/notifications"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
@@ -21,16 +20,11 @@ const firstWins = 3
 
 // goingWell lists the wins. It is not there without any.
 func (p *page) goingWell(context.Context) h.Node {
-	all := rx.New(false)
 	won := func(t *rx.Track) []notifications.Win { wins, _ := p.wins.Get(t); return wins }
 	return h.If(func(t *rx.Track) bool { return len(won(t)) > 0 }, func(ctx context.Context) h.Node {
-		return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.notifications.wins"), Groups: func(t *rx.Track) []design.Group {
-			wins, group := won(t), design.Group{ID: "wins", Title: i18n.T(ctx, "web.notifications.wins")}
-			if len(wins) > firstWins && !all.Get(t) {
-				wins = wins[:firstWins]
-				group.More = &widgets.Action{ID: "all", Label: kit.Msg("web.notifications.wins.all"), Variant: kit.Ghost, OnClick: func() { all.Set(true) }}
-			}
-			for _, win := range wins {
+		return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.notifications.wins"), Limit: firstWins, Groups: func(t *rx.Track) []design.Group {
+			group := design.Group{ID: "wins", Title: i18n.T(ctx, "web.notifications.wins")}
+			for _, win := range won(t) {
 				group.Rows = append(group.Rows, winRow(ctx, win))
 			}
 			return []design.Group{group}

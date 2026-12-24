@@ -89,12 +89,13 @@ func (p *page) alert(ctx context.Context, a notifications.Alert, close func()) h
 	)})
 }
 
-// because gives the evidence, in the figures of the moment the alert was raised.
+// because gives the evidence, in the figures of the moment the alert was raised, without what the
+// alert already says.
 func because(ctx context.Context, a notifications.Alert) h.Node {
-	var why []string
+	why, body := []string(nil), say(ctx, a.Body)
 	for _, text := range []notifications.Text{a.Why.Trigger, a.Why.Threshold, a.Why.Observed} {
-		if !text.Empty() {
-			why = append(why, say(ctx, text))
+		if said := say(ctx, text); said != "" && said != body {
+			why = append(why, said)
 		}
 	}
 	noticed := h.P(h.T(i18n.T(ctx, "web.notifications.fact.noticed", i18n.Str("day", dayOf(ctx, a.RaisedAt)))))

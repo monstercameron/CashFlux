@@ -5,6 +5,7 @@
 package notifications_test
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -63,7 +64,7 @@ func leadsTo(t *testing.T, s *webuitest.Screen, name, want string) {
 func TestAnswerAndButtons(t *testing.T) {
 	app, api := household(t)
 	s := open(t, app, api, "/notifications")
-	s.WaitFor("the answer", has(s, "One thing needs you now: Pay Rent."))
+	s.WaitFor("the answer", has(s, "1 thing needs you now."))
 	s.WaitFor("the rest of it", has(s, "more are worth a look."))
 	s.WaitFor("whose to-do it is", has(s, "For Ana"))
 	leadsTo(t, s, "Record payment", "/recurring?pay=recurring%3Arent&due="+app.Today().Format("2006-01-02"))
@@ -122,7 +123,7 @@ func TestDismiss(t *testing.T) {
 	pageMenu(s)
 	s.Press("menuitem", "Dismiss all")
 	s.WaitFor("the next message", has(s, "Alerts dismissed"))
-	s.WaitFor("the empty page", has(s, "No alerts"))
+	s.WaitFor("the empty page", has(s, "Alerts appear here"))
 	s.Press("button", "Undo")
 	s.WaitFor("the alerts to return", has(s, "See transaction"))
 	s.WaitFor("only those", lacks(s, "Pay Rent"))
@@ -163,6 +164,21 @@ func TestSeveralOfAKind(t *testing.T) {
 	if links := s.QueryAll(`[role="dialog"] a[href="/transactions?open=two"]`); len(links) != 1 {
 		t.Errorf("%d links to the second transaction", len(links))
 	}
+}
+
+func TestALongPileIsShortened(t *testing.T) {
+	app, api := household(t)
+	for i := range 40 {
+		id := fmt.Sprintf("bill%02d", i)
+		kerneltest.Seed(t, app.Fixture, kernel.Recurring,
+			domain.Recurring{ID: id, Label: "Bill " + id, AccountID: "savings", Amount: usd(-1000), Cadence: domain.CadenceMonthly, NextDue: app.Today()})
+	}
+	s := open(t, app, api, "/notifications")
+	s.WaitFor("the answer to count all of them", has(s, "41 things need you now."))
+	s.WaitFor("the others to be counted", has(s, "35 more"))
+	s.WaitFor("what is worth a look to stay in sight", has(s, "Checking is running low"))
+	s.Press("button", "35 more")
+	s.WaitFor("all of them", func() bool { return len(s.QueryAll(`[data-group="critical"] li`)) == 41 })
 }
 
 func TestHistory(t *testing.T) {

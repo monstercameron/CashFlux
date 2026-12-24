@@ -23,8 +23,8 @@ const (
 
 	searchKey = "q"
 	levelKey  = "level"
-	// atOnce is how many past alerts show, and how many more each time.
-	atOnce = 20
+	// pastAtFirst is how many past alerts show until the person asks for the others.
+	pastAtFirst = 20
 	// typingPause is how long to wait before searching for what was typed.
 	typingPause = 250 * time.Millisecond
 )
@@ -79,14 +79,9 @@ func (p *page) finder(ctx context.Context) h.Node {
 }
 
 func past(ctx context.Context, found rx.Getter[notifications.History]) h.Node {
-	limit := rx.New(atOnce)
-	return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.notifications.past"), Groups: func(t *rx.Track) []design.Group {
+	return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.notifications.past"), Limit: pastAtFirst, Groups: func(t *rx.Track) []design.Group {
 		alerts := found(t).Alerts
 		group := design.Group{ID: viewHistory, Title: i18n.T(ctx, "web.notifications.past"), Count: len(alerts)}
-		if shown := limit.Get(t); len(alerts) > shown {
-			alerts = alerts[:shown]
-			group.More = &widgets.Action{ID: "more", Label: kit.Msg("web.notifications.more"), Variant: kit.Ghost, OnClick: func() { limit.Set(shown + atOnce) }}
-		}
 		for _, alert := range alerts {
 			group.Rows = append(group.Rows, design.Row{ID: alert.ID, Title: say(ctx, alert.Title), Facts: []design.Fact{
 				{Text: i18n.T(ctx, "web.notifications.fact.noticed", i18n.Str("day", dayOf(ctx, alert.RaisedAt)))},

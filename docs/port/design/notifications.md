@@ -16,13 +16,13 @@ From `Page.Groups` and `Page.Missing` (section 9). The member in the head rules 
 
 | State | Sentence |
 | --- | --- |
-| Urgent ones, several / one | **2** things need you now. / One thing needs you now: **Pay Electricity**. |
-| … and others worth a look | … **6** more are worth a look. |
-| Nothing urgent, several / one | Nothing is urgent. **3** things are worth a look. / Nothing is urgent. One thing is worth a look: **Everyday Checking is running low**. |
+| Urgent ones, several / one | **2** things need you now. / **1** thing needs you now. |
+| … and others worth a look | … 6 more are worth a look. |
+| Nothing urgent, several / one | **3** things are worth a look. Nothing is urgent. / **1** thing is worth a look. Nothing is urgent. |
 | Neither | Nothing needs you right now. |
 | A rate is missing, after any of these | Some alerts may be missing, because CHF has no exchange rate. |
 
-History has no answer: it is a place to look something up. No attention entries: what needs a decision is the first group of the list, right below.
+The first sentence is the answer, the others are a note under it. It does not name the only alert, because the list right below does. History has no answer: it is a place to look something up. No attention entries: what needs a decision is the first group of the list, right below.
 
 ## 3. Wireframes (Monday, Dec 21)
 
@@ -83,9 +83,9 @@ WIDE, from 56.25 rem
 | The one button | the table below; always visible, on a phone below the text. A viewer who may not do it gets "Open", which leads to the record | `Kind`, `Page.CanEdit` | |
 | Row menu ⋯ | heading Remind me: Tomorrow, In a week, In a month. Then Mark as paid (bills), Open to-do (to-dos), Dismiss | | `Snooze(1, 7 or 30)`, `do.MarkPaid`, `/todo?open=<id>`, `Dismiss` |
 | Several of a kind | from three alerts of one kind on; among the urgent only to-dos, because eight late ones hid a bill due today and two budgets in the pictures: one row "4 balances are out of date", without an amount. `Href` `?open=<kind>` opens a drawer with their rows (`Plain`), each with its own button and menu. The menu of the row acts on all: Remind me, Dismiss all {n} | `Entry` | |
-| An alert | `design.Drawer`, `design.Record`. `Answer`: the amount and the body. `Main`: its button. `Actions`: Dismiss. `More`: the rest of the row menu. One section "Why you see this": `Why.Trigger`, then `widgets.Descriptions` `Inline` with Your setting, When noticed, Noticed, and the link What raises alerts | `Alert`, `Alert.Why` | |
-| Going well | `design.Rows` in its own `design.Load`: three rows, `Group.More` "Show all"; absent when there are none | `Wins` | links |
-| History | `design.Filters` with `Search`, `KeepSearch` and one filter "How much it mattered" (Any, Urgent, Worth a look, Good to know); `design.Rows`: title, the day as `Reading`; the title leads straight to the record, as there is nothing more to see here. `Group.More` "Show 20 more" raises `?show` | `History` | |
+| An alert | `design.Drawer`, `design.Record`. `Answer`: the amount and the body. `Main`: its button. `Actions`: Dismiss. `More`: the rest of the row menu. One section "Why you see this", without a sentence the body already says: `Why.Trigger`, then `widgets.Descriptions` `Inline` with Your setting, When noticed, Noticed, and the link What raises alerts | `Alert`, `Alert.Why` | |
+| Going well | `design.Rows` in its own `design.Load`: three rows, `Limit`; absent when there are none | `Wins` | links |
+| History | `design.Filters` with `Search`, `KeepSearch` and one filter "How much it mattered" (Any, Urgent, Worth a look, Good to know); `design.Rows`: title, the day as `Reading`; the title leads straight to the record, as there is nothing more to see here. Twenty show at first, `Limit` | `History` | |
 
 What the button says and where it leads:
 
@@ -110,7 +110,7 @@ What the button says and where it leads:
 ## 5. States
 
 - **Loading**: eight lines. **Failed**: `design.Load`; what was loaded stays. Going well fails by itself.
-- **Nothing now**: the answer says it. Below, a compact `EmptyState`: "No alerts", "You will read here when a bill is due, a budget runs out or a charge looks unusual.", with What raises alerts. Going well and Hidden for now still show. With a member chosen: "No alerts for Sam", "Show everyone". An empty history and a search without a match have a sentence each; the second offers "Clear filters".
+- **Nothing now**: the answer says it. Below, a compact `EmptyState`: "Alerts appear here", "You get one when a bill is due, a budget runs out or a charge looks unusual.", with What raises alerts. Going well and Hidden for now still show. With a member chosen: "No alerts for Sam", "Show everyone". An empty history and a search without a match have a sentence each; the second offers "Clear filters".
 - **View-only**: alerts are not records, so viewers remind, dismiss and clear like everyone. They get no Record payment, Move money, Update balance, Mark as paid, Mark as done, Make a backup or Add rate. The line "You can look at this page, but not change it" would be wrong here and is left out.
 - **Conflict, partial**: no forms, so no conflicts. Undo refuses when somebody changed the alerts since, and says so. The sentence about a missing rate stays when the alert about it was dismissed.
 - **Gone**: an address whose alert was settled or dismissed (often from a phone's notification) opens a drawer with "This alert is settled", "Past alerts are in the history" and the button "Open history". Not `design.Gone`, which says that something was removed.
@@ -146,15 +146,15 @@ Keys start with `web.notifications.`. Plural forms are written one / other.
 | About | Key and text |
 | --- | --- |
 | page | `title` Notifications<br>`view` View<br>`view.now` Now<br>`view.history` History<br>`settings` What raises alerts<br>`all` Dismiss all<br>`clear` Clear history |
-| answer | `answer.urgent` One thing needs you now: {alert}. / {count} things need you now.<br>`answer.also` {count} more is worth a look. / {count} more are worth a look.<br>`answer.look` Nothing is urgent. One thing is worth a look: {alert}. / Nothing is urgent. {count} things are worth a look.<br>`answer.none` Nothing needs you right now.<br>`answer.partial` Some alerts may be missing, because {currencies} has no exchange rate. / Some alerts may be missing, because {currencies} have no exchange rate. |
+| answer | `answer.urgent` {count} thing needs you now. / {count} things need you now.<br>`answer.also` {count} more is worth a look. / {count} more are worth a look.<br>`answer.look` {count} thing is worth a look. / {count} things are worth a look.<br>`answer.calm` Nothing is urgent.<br>`answer.none` Nothing needs you right now.<br>`answer.partial` Some alerts may be missing, because {currencies} has no exchange rate. / Some alerts may be missing, because {currencies} have no exchange rate. |
 | groups | `group.critical` Urgent<br>`group.warning` Worth a look<br>`group.info` Good to know<br>`group.hidden` Hidden for now |
 | facts | `fact.due` Due {day}<br>`fact.late` Was due {day}<br>`fact.range` {first} to {last}<br>`fact.noticed` Noticed {day}<br>`fact.for` For {name}<br>`fact.new` New<br>`fact.back` Back {day}<br>`over` {amount} over<br>`left` {amount} left |
 | several of a kind | `many.bill` {count} bills are coming up<br>`many.near` {count} budgets are nearly used up<br>`many.old` {count} balances are out of date<br>`many.low` {count} accounts are running low<br>`many.large` {count} large payments<br>`many.unusual` {count} charges look unusual<br>`many.paycheck` {count} paychecks arrived<br>`many.task` {count} to-dos are waiting<br>`many.rate` {count} currencies have no exchange rate |
 | buttons | `do.pay` Record payment<br>`do.bills` Open bills<br>`do.move` Move money<br>`do.budget` Open budget<br>`do.budgets` Open budgets<br>`do.balance` Update balance<br>`do.balances` Update balances<br>`do.accounts` Open accounts<br>`do.transaction` See transaction<br>`do.show` Show them<br>`do.done` Mark as done<br>`do.todo` Open to-do<br>`do.todos` Open to-dos<br>`do.report` Open report<br>`do.backup` Make a backup<br>`do.rate` Add rate<br>`do.rates` Add rates<br>`do.open` Open<br>`do.paid` Mark as paid<br>`do.wake` Show now<br>`do.dismiss` Dismiss<br>`do.dismissAll` Dismiss all {count}<br>`remind` Remind me<br>`remind.day` Tomorrow<br>`remind.week` In a week<br>`remind.month` In a month |
 | messages | `did.hidden` Alert hidden until {day} / {count} alerts hidden until {day}<br>`did.woken` Alert is back in the list<br>`did.dismissed` Alert dismissed / {count} alerts dismissed<br>`did.paid` Marked as paid<br>`did.done` To-do done<br>`did.cleared` History cleared |
 | an alert | `body` {text}<br>`body.amount` {amount}. {text}<br>`why` Why you see this<br>`why.setting` Your setting<br>`why.usual` Normally<br>`why.seen` When noticed<br>`why.noticed` Noticed<br>`gone.title` This alert is settled<br>`gone.text` Past alerts are in the history.<br>`gone.open` Open history |
-| going well | `wins` Going well<br>`wins.all` Show all<br>`wins.goal` {goal} is fully saved<br>`wins.worth` Your net worth passed {amount}<br>`wins.days` {count} day without spending / {count} days without spending<br>`wins.kept` {count} budget was kept in {month} / {count} budgets were kept in {month} |
-| history | `search` Search past alerts<br>`level` How much it mattered<br>`level.any` Any<br>`matches` Show {count} alert / Show {count} alerts<br>`more` Show 20 more |
+| going well | `wins` Going well<br>`wins.goal` {goal} is fully saved<br>`wins.worth` Your net worth passed {amount}<br>`wins.days` {count} day without spending / {count} days without spending<br>`wins.kept` {count} budget was kept in {month} / {count} budgets were kept in {month} |
+| history | `search` Search past alerts<br>`level` How much it mattered<br>`level.any` Any<br>`matches` Show {count} alert / Show {count} alerts |
 | nothing there | `empty.title` No alerts<br>`empty.text` You will read here when a bill is due, a budget runs out or a charge looks unusual.<br>`empty.member` No alerts for {name}<br>`empty.everyone` Show everyone<br>`history.empty` No past alerts yet.<br>`none.title` No past alert matches<br>`none.clear` Clear filters |
 
 Wins lead to `/goals?open=<id>`, `/networth` and `/budgets?month=2026-11`; days without spending lead nowhere. Titles, bodies and reasons of alerts are the kernel's, in `internal/i18n`, shown with `design.Wording`; an alert without a key shows its stored text.

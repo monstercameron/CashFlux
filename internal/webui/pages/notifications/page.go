@@ -7,6 +7,7 @@ package notifications
 
 import (
 	"context"
+	"strconv"
 	"sync"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -51,7 +52,7 @@ func Page(area notifications.API) router.PageFunc {
 				Title:   kit.Msg("web.notifications.title"),
 				Scope:   p.members,
 				MoreFn:  p.more,
-				Opening: func(t *rx.Track) *design.Opening { return p.opening(ctx, t) },
+				Opening: func(t *rx.Track) *design.Opening { return p.opening(t) },
 				Body: func(ctx context.Context) h.Node {
 					return h.Fragment(p.views(ctx), h.IfElse(p.inHistory, p.history, func(ctx context.Context) h.Node {
 						return h.Fragment(p.alerts(ctx), p.goingWell(ctx))
@@ -122,29 +123,23 @@ func (p *page) visit(ctx context.Context) {
 	})
 }
 
-// opening says how many things need the person, and names the only one.
-func (p *page) opening(ctx context.Context, t *rx.Track) *design.Opening {
+// opening says how many things need the person. The list right below it names them.
+func (p *page) opening(t *rx.Track) *design.Opening {
 	b, ok := p.data.Get(t)
 	if !ok || p.inHistory(t) {
 		return nil
 	}
-	count := func(key string, in notifications.Page) design.Sentence {
-		alert := design.Word("alert", "")
-		if len(in.Entries) > 0 {
-			alert = design.Figure("alert", say(ctx, in.Entries[0].Alerts[0].Title), design.Plain)
-		}
-		return design.SayCount("web.notifications.answer."+key, in.Shown, alert)
-	}
 	var answer []design.Sentence
-	switch urgent, look := b.urgent.Shown > 0, b.look.Shown > 0; {
-	case urgent && look:
-		answer = []design.Sentence{count("urgent", b.urgent), count("also", b.look)}
-	case urgent:
-		answer = []design.Sentence{count("urgent", b.urgent)}
-	case look:
-		answer = []design.Sentence{count("look", b.look)}
+	switch urgent, look := b.urgent.Shown, b.look.Shown; {
+	case urgent > 0:
+		answer = append(answer, design.SayCount("web.notifications.answer.urgent", urgent, design.Figure("count", strconv.Itoa(urgent), design.Bad)))
+		if look > 0 {
+			answer = append(answer, design.SayCount("web.notifications.answer.also", look))
+		}
+	case look > 0:
+		answer = append(answer, design.SayCount("web.notifications.answer.look", look, design.Figure("count", strconv.Itoa(look), design.Plain)), design.Say("web.notifications.answer.calm"))
 	default:
-		answer = []design.Sentence{design.Say("web.notifications.answer.none")}
+		answer = append(answer, design.Say("web.notifications.answer.none"))
 	}
 	return &design.Opening{Answer: answer}
 }
@@ -188,7 +183,7 @@ func (p *page) views(ctx context.Context) h.Node {
 func (p *page) more(t *rx.Track) []widgets.MenuEntry {
 	settings := widgets.MenuEntry{ID: "settings", Label: kit.Msg("web.notifications.settings"), OnSelect: func() { p.rc.Navigate("/settings?view=alerts") }}
 	if p.inHistory(t) {
-		return []widgets.MenuEntry{settings, {ID: "clear", Label: kit.Msg("web.notifications.clear"), Tone: widgets.ToneDanger, OnSelect: p.clearHistory}}
+		return []widgets.MenuEntry{settings, {ID: "clear", Label: kit.Msg("web.notifications.clear"), OnSelect: p.clearHistory}}
 	}
 	// "Dismiss all" is there from the start. A menu whose commands come and go is drawn anew, and
 	// closes under the finger of somebody who was quicker than the alerts.
