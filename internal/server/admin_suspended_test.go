@@ -46,6 +46,9 @@ func operatorRoutes(t *testing.T) [][2]string {
 	open := map[string]bool{
 		"GET /v1/admin/setup": true, "POST /v1/admin/setup": true,
 		"POST /v1/admin/session/login": true, "POST /v1/admin/session/logout": true,
+		// Mounted by NewServer (with Wire), not NewMux; tested by
+		// TestAdminCookieDoorMatrixMatchesLegacyRoutes.
+		"POST /v1/admin/rpc/{name}": true,
 	}
 	files, err := os.ReadDir(".")
 	if err != nil {

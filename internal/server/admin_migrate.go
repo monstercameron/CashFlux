@@ -6,10 +6,8 @@ package server
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
-	"strconv"
 	"strings"
 	"time"
 
@@ -66,16 +64,9 @@ func handleAdminMigratePreview(cfg Config, store *Store) http.HandlerFunc {
 		if !decodeJSONBody(w, r, &req) {
 			return
 		}
-		if err := store.mayTouchAccounts(callerOf(cfg, admin), req.SourceUserID, req.TargetUserID); writeOwnerRefusal(w, err) {
-			auditFromRequest(r, store, admin, "admin.migration.preview.denied", "workspace", strings.TrimSpace(req.WorkspaceID))
-			return
-		} else if err != nil {
-			writeErrorJSON(w, ErrorReasonInternal, "preview failed")
-			return
-		}
-		preview, err := migrationPreview(store, req)
-		if err != nil {
-			writeErrorJSON(w, ErrorReasonInternal, "preview failed")
+		preview, aerr := previewAdminMigrationOp(r.Context(), r, cfg, store, admin, req)
+		if aerr != nil {
+			aerr.writeHTTP(w)
 			return
 		}
 		writeJSON(w, preview)
@@ -149,87 +140,15 @@ func handleAdminMigrateCommit(cfg Config, store *Store) http.HandlerFunc {
 		if !decodeJSONBody(w, r, &req) {
 			return
 		}
-		mode, ok := parseMigrationMode(req.Mode)
-		if !ok {
-			writeErrorJSON(w, ErrorReasonInvalidArgument,
-				"unknown migration mode — use \"transfer\" or \"replace\"")
+		result, report, aerr := commitAdminMigrationOp(r.Context(), r, cfg, store, admin, req, time.Now().UTC())
+		if aerr != nil {
+			aerr.writeHTTP(w)
 			return
 		}
-		// The workspace the operator names in `confirm` must be the one being
-		// acted on. For a replace that is the TARGET, since the target is what
-		// gets overwritten and is therefore what can be lost.
-		expected := strings.TrimSpace(req.WorkspaceID)
-		if mode == MigrateReplace || mode == MigrateMerge {
-			expected = strings.TrimSpace(req.TargetWorkspaceID)
-		}
-		if strings.TrimSpace(req.Confirm) != expected || expected == "" {
-			writeErrorJSON(w, ErrorReasonFailedPrecondition,
-				"confirm must repeat the id of the workspace being changed")
+		if report != nil {
+			writeJSON(w, adminMergeResponse{MigrationResult: result, Merge: *report})
 			return
 		}
-		caller := callerOf(cfg, admin)
-		if err := store.mayTouchAccounts(caller, req.SourceUserID, req.TargetUserID); writeOwnerRefusal(w, err) {
-			auditFromRequest(r, store, admin, "admin.migration.commit.denied", "workspace", expected)
-			return
-		} else if err != nil {
-			writeErrorJSON(w, ErrorReasonInternal, "preview failed")
-			return
-		}
-		// Re-preview immediately before committing. The console's preview may be
-		// minutes old, and the thing it described may have moved since — that is
-		// exactly the window in which a second operator resolves the same case.
-		preview, err := migrationPreview(store, req.adminMigratePreviewRequest)
-		if err != nil {
-			writeErrorJSON(w, ErrorReasonInternal, "preview failed")
-			return
-		}
-		if preview.Blocked {
-			writeErrorJSON(w, ErrorReasonFailedPrecondition, preview.Reason)
-			return
-		}
-
-		now := time.Now().UTC()
-		var result MigrationResult
-		switch mode {
-		case MigrateReplace:
-			result, err = store.replaceWorkspaceSnapshotBy(
-				caller, req.SourceUserID, req.WorkspaceID, req.TargetUserID, req.TargetWorkspaceID, now, true)
-		case MigrateMerge:
-			policy, ok := parseMergePolicy(req.Policy)
-			if !ok {
-				writeErrorJSON(w, ErrorReasonInvalidArgument,
-					"unknown conflict policy — use \"prefer-target\" or \"prefer-source\"")
-				return
-			}
-			result, mergeReport, mergeErr := store.mergeWorkspaceSnapshotBy(
-				caller, req.SourceUserID, req.WorkspaceID, req.TargetUserID, req.TargetWorkspaceID, policy, now, true)
-			if writeOwnerRefusal(w, mergeErr) {
-				auditFromRequest(r, store, admin, "admin.migration.commit.denied", "workspace", expected)
-				return
-			}
-			if !writeMigrationError(w, mergeErr) {
-				return
-			}
-			// The merge's own counts go into the audit line: "merged" alone does
-			// not say whether it moved two records or two thousand.
-			auditFromRequest(r, store, admin, "admin.migration.merge", "workspace",
-				fmt.Sprintf("%s %s->%s added=%d conflicts=%d policy=%s",
-					result.WorkspaceID, result.SourceUserID, result.TargetUserID,
-					mergeReport.TotalAdded, mergeReport.Conflicts, string(policy)))
-			writeJSON(w, adminMergeResponse{MigrationResult: result, Merge: mergeReport})
-			return
-		default:
-			result, err = store.transferWorkspaceBy(caller, req.SourceUserID, req.TargetUserID, req.WorkspaceID, now, true)
-		}
-		if writeOwnerRefusal(w, err) {
-			auditFromRequest(r, store, admin, "admin.migration.commit.denied", "workspace", expected)
-			return
-		}
-		if !writeMigrationError(w, err) {
-			return
-		}
-		auditFromRequest(r, store, admin, "admin.migration."+string(mode), "workspace",
-			result.WorkspaceID+" "+result.SourceUserID+"->"+result.TargetUserID)
 		writeJSON(w, result)
 	}
 }
@@ -260,44 +179,11 @@ func handleAdminMigrateRollback(cfg Config, store *Store) http.HandlerFunc {
 		if !decodeJSONBody(w, r, &req) {
 			return
 		}
-		if strings.TrimSpace(req.Confirm) != strings.TrimSpace(req.WorkspaceID) || strings.TrimSpace(req.WorkspaceID) == "" {
-			writeErrorJSON(w, ErrorReasonFailedPrecondition,
-				"confirm must repeat the id of the workspace being restored")
+		result, aerr := rollbackAdminMigrationOp(r.Context(), r, cfg, store, admin, req, time.Now().UTC())
+		if aerr != nil {
+			aerr.writeHTTP(w)
 			return
 		}
-		result, err := store.rollbackWorkspaceSnapshotBy(callerOf(cfg, admin), req.UserID, req.WorkspaceID, req.Version, time.Now().UTC())
-		if writeOwnerRefusal(w, err) {
-			auditFromRequest(r, store, admin, "admin.migration.rollback.denied", "workspace", strings.TrimSpace(req.WorkspaceID))
-			return
-		}
-		if !writeMigrationError(w, err) {
-			return
-		}
-		auditFromRequest(r, store, admin, "admin.migration.rollback", "workspace",
-			result.WorkspaceID+"@"+strconv.FormatInt(req.Version, 10))
 		writeJSON(w, result)
 	}
-}
-
-// writeMigrationError maps a migration failure onto a precise reason and reports
-// whether the caller may continue. A migration that fails needs to say WHICH
-// precondition it failed — "internal error" leaves an operator with a
-// half-understood situation and a strong urge to try something destructive.
-func writeMigrationError(w http.ResponseWriter, err error) bool {
-	switch {
-	case err == nil:
-		return true
-	case errors.Is(err, ErrMigrationSourceMissing):
-		writeErrorJSON(w, ErrorReasonFailedPrecondition, "the source account no longer owns that workspace")
-	case errors.Is(err, ErrMigrationTargetMissing):
-		writeErrorJSON(w, ErrorReasonNotFound, "no such target account")
-	case errors.Is(err, ErrMigrationSameAccount):
-		writeErrorJSON(w, ErrorReasonInvalidArgument, "source and target are the same account")
-	case errors.Is(err, ErrMigrationTargetUnlocked):
-		writeErrorJSON(w, ErrorReasonFailedPrecondition,
-			"suspend the target account first — it must be locked while its data changes hands")
-	default:
-		writeErrorJSON(w, ErrorReasonInternal, "migration failed")
-	}
-	return false
 }

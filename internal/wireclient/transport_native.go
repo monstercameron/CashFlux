@@ -16,6 +16,9 @@ func (b *Base) PrepareContext(ctx context.Context) context.Context {
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	if b.usesCustomTransport() {
+		return rpc.WithTransport(ctx, b.doHTTPTransport)
+	}
 	if b.baseURL != "" {
 		ctx = rpc.WithBaseURL(ctx, b.baseURL)
 	}

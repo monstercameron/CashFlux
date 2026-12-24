@@ -64,6 +64,18 @@ number. With step 4:
   hashes, workspace/snapshot/blob metadata, usage counters, subscription handles, AI provider names, audit events, and
   refresh-session count) with `Cache-Control: private, no-store`. Account deletion tombstones the caller's account and
   leaves other accounts intact. Pairing-code minting returns a 6-digit single-use code and expiry.
+- **Operator console (`internal/adminrpc`, AdminService)**: operators can read installation totals, user profiles/usage/
+  subscriptions, device request lifecycles, audit events, and migration previews/commits/rollbacks. On Wire, both
+  `GetUserAccess` and `PreviewMigration` (for `transfer`, `replace`, and `merge`, including duplicate-name warnings)
+  omit readable household names. One-time recovery codes and pairing codes are returned only at
+  creation/approval/attach/reissue and never listed back or logged. Setup, cookie-session management (`/v1/admin/setup`,
+  `/v1/admin/session`, `/v1/admin/session/login`, `/v1/admin/session/refresh`, `/v1/admin/session/logout`), and
+  `/v1/admin/dev/seed` stay plain HTTP routes because they set/read cookies or are dev-only. `/_fw/rpc/` never accepts
+  cookies as a credential. Cookie-authenticated console sessions call `POST /v1/admin/rpc/{name}` (under `/v1` so the
+  access cookie keeps `Path=/v1`), which accepts only `adminrpc.Registry` names, rejects any `Authorization` header,
+  enforces same-origin and CSRF checks on every call (reads included), verifies operator authority (including refusing
+  non-operators on `ListAuditEvents` and clearing cookies), enforces the procedure's body limit before reading, and
+  forwards a bearer-authenticated clone with `Cookie` removed to the same admin Wire handler.
 
 The older calls and tables show more, above all names and colours of workspaces. Step 5 ends that. The older calls also
 do not check that data is sealed. Only the client sees to it there.
@@ -83,7 +95,7 @@ procedures of Wire, over plain HTTP. That also leaves out a second protocol in t
 | 3. News | Watching a workspace becomes a typed stream that ends when the session does. | A change on one device reaches the other without asking again. |
 | 4. Keys and pairing | Keyring and pairing calls move over. | A new device is paired over the new calls. |
 | 5. Names | Names and colours of workspaces are sealed as well. | The database holds none in the clear, also for households from before. |
-| 6. Sign-in, files, account, operators | Sign-in, devices, entitlement, and sealed attachments move over Wire (`internal/authrpc`). AI proxy, billing, own-account export/delete, and pairing-code minting move over Wire (`internal/accountrpc`). Stripe/PayPal webhooks, OAuth redirects, and `internal/airelay` stay plain HTTP. Operators and console follow. | Nothing but old clients uses `/grpc`. |
+| 6. Sign-in, files, account, operators | Sign-in, devices, entitlement, and sealed attachments move over Wire (`internal/authrpc`). AI proxy, billing, own-account export/delete, and pairing-code minting move over Wire (`internal/accountrpc`). Operator procedures move over Wire (`internal/adminrpc`): bearer sessions use `/_fw/rpc/` (never cookies), cookie sessions use `POST /v1/admin/rpc/{name}` with same-origin + CSRF checks, and `cmd/cashflux-admin` uses one typed client for both (keeping `adminDo` only for `/v1/admin/setup` and `/v1/admin/session*`). Stripe/PayPal webhooks, OAuth redirects, `/v1/admin/dev/seed`, and `internal/airelay` stay plain HTTP. | Nothing but old clients uses `/grpc`. |
 | 7. Take away | `/grpc`, GoGRPCBridge and the first sync protocol go. | No supported version needs them. |
 
 Steps 1 and 2 come first. The new app does not sync yet, so step 2 changes nothing for anybody until it is connected.

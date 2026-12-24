@@ -42,7 +42,11 @@ func seedOwnerWorkspace(t *testing.T, store *Store, userID, wsID, v1, v2 string)
 func TestEveryAdminAccountRouteProtectsOwners(t *testing.T) {
 	// Routes that never act on a named target account.
 	noAccount := map[string]bool{
-		"POST /v1/admin/setup":                        true,
+		"POST /v1/admin/setup": true,
+		// Wire cookie door forwards to the shared admin handlers, whose owner
+		// checks are tested in TestAdminWireOwnerLastOwnerAndSelfGuards and
+		// TestAdminCookieDoorMatrixMatchesLegacyRoutes.
+		"POST /v1/admin/rpc/{name}":                   true,
 		"POST /v1/admin/session/login":                true,
 		"POST /v1/admin/session/refresh":              true,
 		"POST /v1/admin/session/logout":               true,

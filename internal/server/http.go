@@ -214,6 +214,10 @@ func newMuxWithServices(cfg Config, store *Store, svc serverServices, wireServer
 	mux.Handle("POST /v1/admin/session/refresh", authLimiter(handleAdminSessionRefresh(cfg, store, adminAuthService)))
 	mux.HandleFunc("OPTIONS /v1/admin/session/logout", handleCORSPreflight(cfg))
 	mux.Handle("POST /v1/admin/session/logout", authLimiter(handleAdminSessionLogout(cfg, store, adminAuthService)))
+	if adminHandler := adminMountHandler(cfg, mounts, watchPing); adminHandler != nil {
+		mux.HandleFunc("OPTIONS /v1/admin/rpc/{name}", handleAdminCookieRPCPreflight(cfg))
+		mux.HandleFunc("POST /v1/admin/rpc/{name}", handleAdminCookieRPC(cfg, store, adminHandler))
+	}
 	mux.HandleFunc("OPTIONS /v1/audit", handleCORSPreflight(cfg))
 	mux.HandleFunc("GET /v1/audit", handleAuditEvents(cfg, store))
 	mux.HandleFunc("OPTIONS /v1/admin/usage", handleCORSPreflight(cfg))
@@ -610,6 +614,9 @@ func userRateLimitMiddleware(limit int, cfg Config, next http.Handler) http.Hand
 		// trip in front of traffic that has not been authorized yet — the actual
 		// authorization downstream does consult the store.
 		user, ok := httpBearerUser(r, cfg, nil)
+		if !ok && (strings.HasPrefix(r.URL.Path, "/v1/admin/") || r.URL.Path == "/v1/audit") {
+			user, ok = httpAdminCookieUser(r, cfg, nil)
+		}
 		if ok && !limiter.allow(user.ID, time.Now()) {
 			w.Header().Set("Retry-After", "60")
 			writeErrorJSON(w, ErrorReasonRateLimited, "user rate limit exceeded")

@@ -305,17 +305,26 @@ func (s *Store) rollbackWorkspaceSnapshotBy(caller accountCaller, userID, worksp
 	})
 }
 
-// writeOwnerRefusal answers a change that ownerChangeTx refused, and reports whether it was one.
-func writeOwnerRefusal(w http.ResponseWriter, err error) bool {
+// ownerRefusalOpError is the single source of the owner-rule refusal reasons
+// and plain-English messages shared by legacy HTTP handlers and Wire procedures.
+func ownerRefusalOpError(err error) *adminOpError {
 	switch {
 	case errors.Is(err, errOwnerOnly):
-		writeErrorJSON(w, ErrorReasonPermissionDenied, "only an owner can change an owner account or make an account an owner")
+		return newAdminOpErr(ErrorReasonPermissionDenied, "only an owner can change an owner account or make an account an owner")
 	case errors.Is(err, errLastOwner):
-		writeErrorJSON(w, ErrorReasonFailedPrecondition, "this is the last active owner; make another account an owner first")
+		return newAdminOpErr(ErrorReasonFailedPrecondition, "this is the last active owner; make another account an owner first")
 	case errors.Is(err, errOwnerNeedsSignIn):
-		writeErrorJSON(w, ErrorReasonFailedPrecondition, "this account needs a password or a linked sign-in service before it can be made an owner")
+		return newAdminOpErr(ErrorReasonFailedPrecondition, "this account needs a password or a linked sign-in service before it can be made an owner")
 	default:
-		return false
+		return nil
 	}
-	return true
+}
+
+// writeOwnerRefusal answers a change that ownerChangeTx refused, and reports whether it was one.
+func writeOwnerRefusal(w http.ResponseWriter, err error) bool {
+	if oe := ownerRefusalOpError(err); oe != nil {
+		oe.writeHTTP(w)
+		return true
+	}
+	return false
 }

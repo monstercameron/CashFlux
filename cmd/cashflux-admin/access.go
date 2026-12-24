@@ -16,23 +16,34 @@ package main
 // yet another account.
 
 import (
-	"encoding/json"
+	"context"
 	"fmt"
 	"strings"
 
+	"github.com/monstercameron/CashFlux/internal/adminrpc"
 	"github.com/monstercameron/GoWebComponents/v8/css"
 	. "github.com/monstercameron/GoWebComponents/v8/html/shorthand"
 	"github.com/monstercameron/GoWebComponents/v8/ui"
 )
 
-// adminWorkspaceRow mirrors server.AdminWorkspaceResponse.
+// adminWorkspaceRow mirrors adminrpc.WorkspaceInfo (no readable household name).
 type adminWorkspaceRow struct {
 	WorkspaceID string `json:"workspaceId"`
-	Name        string `json:"name"`
 	Deleted     bool   `json:"deleted"`
 	Version     int64  `json:"version"`
 	UpdatedAt   string `json:"updatedAt"`
 	DeviceID    string `json:"deviceId"`
+}
+
+func shortWorkspaceID(id string) string {
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return "(unnamed)"
+	}
+	if len(id) > 12 {
+		return id[:12] + "…"
+	}
+	return id
 }
 
 // adminDeviceRow mirrors server.AdminDeviceResponse.
@@ -65,34 +76,21 @@ type adminAccessView struct {
 }
 
 func fetchUserAccess(token, id string) (*adminAccessView, error) {
-	code, body, err := adminDo(token, "GET", "/v1/admin/users/"+id+"/access", "")
+	resp, err := newAdminRPCClient(token).GetUserAccess(context.Background(), id)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("access: %w", err)
 	}
-	if code != 200 {
-		return nil, fmt.Errorf("access: HTTP %d", code)
-	}
-	var v adminAccessView
-	if err := json.Unmarshal(body, &v); err != nil {
-		return nil, err
-	}
-	return &v, nil
+	return fromAdminAccessViewRPC(resp), nil
 }
 
 func postAttachDevice(token, deviceID, userID string) (string, error) {
-	body, _ := json.Marshal(map[string]string{"userId": userID})
-	code, out, err := adminDo(token, "POST", "/v1/admin/pending-devices/"+deviceID+"/attach", string(body))
+	resp, err := newAdminRPCClient(token).AttachPendingDevice(context.Background(), adminrpc.AttachDeviceRequest{
+		DeviceID: deviceID, UserID: userID,
+	})
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("attach: %w", err)
 	}
-	if code != 200 {
-		return "", fmt.Errorf("attach: HTTP %d %s", code, strings.TrimSpace(string(out)))
-	}
-	var d adminPendingDecision
-	if err := json.Unmarshal(out, &d); err != nil {
-		return "", err
-	}
-	return d.PairingCode, nil
+	return resp.PairingCode, nil
 }
 
 // deleteProvisionalAccount removes a device account an approval created that
@@ -100,29 +98,18 @@ func postAttachDevice(token, deviceID, userID string) (string, error) {
 // general account delete: that one will remove any account, and this is used in
 // exactly the moment somebody is confused about which account is which.
 func deleteProvisionalAccount(token, userID string) error {
-	code, out, err := adminDo(token, "DELETE", "/v1/admin/users/"+userID+"/provisional", "")
-	if err != nil {
-		return err
-	}
-	if code != 200 {
-		return fmt.Errorf("remove: HTTP %d %s", code, strings.TrimSpace(string(out)))
+	if _, err := newAdminRPCClient(token).DeleteProvisionalUser(context.Background(), userID); err != nil {
+		return fmt.Errorf("remove: %w", err)
 	}
 	return nil
 }
 
 func postReissuePairing(token, deviceID string) (string, error) {
-	code, out, err := adminDo(token, "POST", "/v1/admin/pending-devices/"+deviceID+"/reissue", "")
+	resp, err := newAdminRPCClient(token).ReissuePendingDevice(context.Background(), deviceID)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("reissue: %w", err)
 	}
-	if code != 200 {
-		return "", fmt.Errorf("reissue: HTTP %d %s", code, strings.TrimSpace(string(out)))
-	}
-	var d adminPendingDecision
-	if err := json.Unmarshal(out, &d); err != nil {
-		return "", err
-	}
-	return d.PairingCode, nil
+	return resp.PairingCode, nil
 }
 
 type accessProps struct {
@@ -213,10 +200,7 @@ func accessPanel(p accessProps) ui.Node {
 
 	var wsRows []ui.Node
 	for _, w := range v.Workspaces {
-		name := strings.TrimSpace(w.Name)
-		if name == "" {
-			name = "(unnamed)"
-		}
+		name := shortWorkspaceID(w.WorkspaceID)
 		// A deleted workspace is shown, not hidden: it still owns its id, and a
 		// device pinned to that id still gets `workspace not found`. Hiding the
 		// row would hide the explanation.

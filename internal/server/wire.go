@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/accountrpc"
+	"github.com/monstercameron/CashFlux/internal/adminrpc"
 	"github.com/monstercameron/CashFlux/internal/authrpc"
 	"github.com/monstercameron/CashFlux/internal/backendrpc"
 	"github.com/monstercameron/CashFlux/internal/cryptobox"
@@ -166,9 +167,16 @@ func newServer(cfg Config, store *Store, times timing) (*Frame, http.Handler, er
 	if err != nil {
 		return nil, nil, err
 	}
+	adminOpts := baseOpts(adminrpc.Registry)
+	adminOpts = append(adminOpts, adminRPCProcedureOptions(cfg, store)...)
+	adminWire, err := wire.New(adminOpts...)
+	if err != nil {
+		return nil, nil, err
+	}
 	mounts := []wireMount{
 		{server: authWire, reg: authrpc.Registry},
 		{server: accountWire, reg: accountrpc.Registry},
+		{server: adminWire, reg: adminrpc.Registry},
 	}
 	mux := newMuxWithServices(cfg, store, svc, wireServer, mounts, news, times.ping, times)
 	wrapped := wireServer.Wrap(mux)
@@ -180,7 +188,7 @@ func newServer(cfg Config, store *Store, times timing) (*Frame, http.Handler, er
 		"/_fw/rpc/" + accountrpc.ProcAIChatStream,
 		"/_fw/rpc/" + accountrpc.ProcAIVisionStream,
 	}
-	frame := &Frame{Server: wireServer, extra: []*wire.Server{authWire, accountWire}, news: news}
+	frame := &Frame{Server: wireServer, extra: []*wire.Server{authWire, accountWire, adminWire}, news: news}
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// A /grpc socket stays open for as long as an old client runs, so it is
 		// not a request to wait for: tracked, it would hold up every stop until

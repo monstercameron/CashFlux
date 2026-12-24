@@ -43,15 +43,45 @@ func WithOfflineError(err error) Option {
 	}
 }
 
+// WithPathPrefix overrides the default "/_fw/rpc/" procedure path prefix.
+// Werks v1.23.1 hardcodes "/_fw/rpc/" in rpc/transport_native.go:118,393,447,
+// rpc/transport_wasm.go:28, rpc/transport_subscribe_wasm.go:50,95, and
+// rpc/upload.go:245, so callers using another route (such as /v1/admin/rpc/)
+// route through wireclient's shared HTTP transport.
+func WithPathPrefix(prefix string) Option {
+	return func(b *Base) {
+		b.pathPrefix = strings.TrimSpace(prefix)
+	}
+}
+
+// WithResponseHeaderFunc observes response headers on every HTTP RPC reply.
+func WithResponseHeaderFunc(fn func(http.Header)) Option {
+	return func(b *Base) {
+		b.onRespHeaders = fn
+	}
+}
+
+// WithUnauthorizedRetry installs a hook invoked once after an HTTP 401 reply.
+// Returning true repeats that single call; network and read errors are never
+// retried so mutations cannot be replayed after a lost connection.
+func WithUnauthorizedRetry(fn func() bool) Option {
+	return func(b *Base) {
+		b.refreshOn401 = fn
+	}
+}
+
 // Base holds the shared HTTP, auth, build-version, and error-mapping state for
 // typed Werks/Wire RPC clients.
 type Base struct {
 	pkgName        string
 	baseURL        string
+	pathPrefix     string
 	tokenFn        func() string
 	httpClient     *http.Client
 	buildVersion   string
 	extraHeadersFn func() map[string]string
+	onRespHeaders  func(http.Header)
+	refreshOn401   func() bool
 	offlineErr     error
 	rpcClient      *rpc.Client
 }
@@ -107,6 +137,25 @@ func extraHeadersInterceptor(fn func() map[string]string) rpc.ClientInterceptor 
 
 // BaseURL returns the normalized base URL (without trailing slash).
 func (b *Base) BaseURL() string { return b.baseURL }
+
+// PathPrefix returns the normalized RPC path prefix ending with "/".
+func (b *Base) PathPrefix() string {
+	p := strings.TrimSpace(b.pathPrefix)
+	if p == "" {
+		return "/_fw/rpc/"
+	}
+	if !strings.HasPrefix(p, "/") {
+		p = "/" + p
+	}
+	if !strings.HasSuffix(p, "/") {
+		p += "/"
+	}
+	return p
+}
+
+func (b *Base) usesCustomTransport() bool {
+	return b.pathPrefix != "" || b.onRespHeaders != nil || b.refreshOn401 != nil
+}
 
 // HTTPClient returns the configured *http.Client or http.DefaultClient.
 func (b *Base) HTTPClient() *http.Client {
