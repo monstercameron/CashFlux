@@ -281,10 +281,6 @@ func changedPackages(packages []string) ([]string, error) {
 	return slices.DeleteFunc(slices.Clone(packages), func(p string) bool { return !changed[p] }), nil
 }
 
-// oldScreenTests lint the screens of the current app and have been red for long; the job "The current
-// app" of CI skips them too.
-const oldScreenTests = "^(TestHooksKeepStableOrder|TestScreensUseCanonicalFontTokens|TestNoNewHardcodedEnglish|TestScreensUseCanonicalLayoutTokens)$"
-
 // sourceTests read the source of packages that their own package does not import, so that affected
 // cannot see what breaks them. With -since they run for every commit.
 var sourceTests = map[string]string{
@@ -342,7 +338,7 @@ func checkTests(bool) (string, []string) {
 			return "", []string{err.Error()}
 		}
 		if len(others) > 0 {
-			if out, err := build(nil, append([]string{"test", "-skip", oldScreenTests}, others...)...); err != nil {
+			if out, err := build(nil, append([]string{"test"}, others...)...); err != nil {
 				return "", failure(out)
 			}
 		}

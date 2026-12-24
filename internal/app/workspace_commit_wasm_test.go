@@ -396,3 +396,59 @@ func TestReplacementWaitsForInFlightAutosave(t *testing.T) {
 	}
 	solp22AssertRow(t, loadBlob("solp22-workspace")[datasetStoreKey], fixture.row)
 }
+
+// If an in-flight autosave never settles, workspace replacement aborts after
+// workspaceWaitTimeout, restores saving, tells the person, and ignores a late callback.
+func TestReplacementTimesOutIfInFlightAutosaveNeverSettles(t *testing.T) {
+	isolateDurableGlobals(t)
+	fixture := solp22Journal(t)
+	withOtherWorkspace(t)
+	reloads := onReload(t)
+	before := replaceable()
+	oldTimeout := workspaceWaitTimeout
+	workspaceWaitTimeout = 30 * time.Millisecond
+	t.Cleanup(func() { workspaceWaitTimeout = oldTimeout })
+
+	var stalled func()
+	onAutosaveIdle = func(fn func()) { stalled = fn }
+
+	createWorkspace("Stalled Save")
+	if stalled == nil {
+		t.Fatal("commitThenReload did not wait on onAutosaveIdle")
+	}
+	time.Sleep(80 * time.Millisecond)
+	browserstore.Barrier()
+	if after := replaceable(); !maps.Equal(after, before) {
+		t.Error("workspace records changed despite autosave timeout")
+	}
+	if got := fixture.notice.Get(); !got.Err || got.Text != uistate.T("bv6d1.replaceFailed") {
+		t.Errorf("unexpected notice after timeout: %+v", got)
+	}
+	if suspendAutosave {
+		t.Fatal("autosave remained suspended after timeout")
+	}
+	if len(reloads) != 0 {
+		t.Error("the page reloaded despite autosave timeout")
+	}
+	// A late callback from the hung autosave must not replace or reload.
+	stalled()
+	browserstore.Barrier()
+	if after := replaceable(); !maps.Equal(after, before) {
+		t.Error("late autosave callback replaced workspace records after timeout")
+	}
+	if len(reloads) != 0 {
+		t.Error("late autosave callback reloaded the page after timeout")
+	}
+	// Ongoing edits continue saving normally.
+	row := fixture.row
+	row.Desc = "Saved after replacement timeout"
+	if err := fixture.app.PutTransaction(row); err != nil {
+		t.Fatal(err)
+	}
+	if err := enc31Wait(t, func(done func(error)) {
+		fixture.app.RequestDurable(func(result appstate.DurableResult) { done(result.Err) })
+	}); err != nil {
+		t.Fatal(err)
+	}
+	solp22Reload(t, row)
+}

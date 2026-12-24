@@ -105,6 +105,11 @@ func (s *Sync) NotifyHidden() {
 // NotifyAuthChanged re-evaluates whether listening should continue or start
 // after a sign-in change reported by connection.Tab (for example from another tab).
 func (s *Sync) NotifyAuthChanged() {
+	s.mu.Lock()
+	if s.authWarmed != s.o.Tab.Who() {
+		s.authWarmed = connection.Who{}
+	}
+	s.mu.Unlock()
 	s.ensureListening()
 }
 
@@ -406,6 +411,9 @@ func (s *Sync) handleListenFailure(
 func (s *Sync) openWatchStream(ctx context.Context, who connection.Who, req backendrpc.WatchRequest) (EventStream, error) {
 	if s.o.OpenStream != nil {
 		return s.o.OpenStream(ctx, who, backendrpc.MethodBlobSyncWatch, req)
+	}
+	if err := s.warmToken(ctx, who); err != nil {
+		return nil, err
 	}
 	return (serverlink.Calls{Door: s.o.Tab}).Open(ctx, who, backendrpc.MethodBlobSyncWatch, req)
 }

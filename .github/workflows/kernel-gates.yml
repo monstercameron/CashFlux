@@ -171,11 +171,9 @@ jobs:
         if: steps.can-break.outputs.app == 'true'
         run: GOOS=js GOARCH=wasm go vet ./internal/screens ./internal/uistate ./internal/app .
 
-      # The four skipped tests lint the old screens. They fail on main (7eadd6e8) too, where CI ran them
-      # on 2026-12-22, so the port did not break them and does not repair them: the old screens go away.
       - name: Run all tests of the logic
         if: steps.can-break.outputs.app == 'true'
-        run: go test ./internal/... -skip '^(TestHooksKeepStableOrder|TestScreensUseCanonicalFontTokens|TestNoNewHardcodedEnglish|TestScreensUseCanonicalLayoutTokens)$'
+        run: go test ./internal/...
 
       # screens, ui, styles, browserstore and app join as soon as they are green (#295). Until then the
       # daily run of page-races.yml shows what is left.
