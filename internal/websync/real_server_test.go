@@ -113,7 +113,7 @@ func newRealSyncServer(t *testing.T, useWire bool) *realSyncServer {
 			wire: serverlink.Wire(serverlink.WithTransport(originRT{
 				page: "https://app.example",
 				next: secure.Client().Transport,
-			})),
+			}), serverlink.WithDeviceID(func() string { return "real-test-device" })), // as the app does
 		}
 		srv.secure = secure
 		srv.calls = calls

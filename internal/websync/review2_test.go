@@ -135,7 +135,7 @@ func newR2Caller(t *testing.T, srv *r2Server, devID string) *r2Caller {
 		c.wire = serverlink.Wire(serverlink.WithTransport(originRT{
 			page: "https://app.example",
 			next: srv.secure.Client().Transport,
-		}))
+		}), serverlink.WithDeviceID(func() string { return devID })) // as the app does
 	} else {
 		c.dial = srv.plain.URL
 	}
