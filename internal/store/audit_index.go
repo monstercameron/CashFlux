@@ -1,0 +1,661 @@
+// SPDX-License-Identifier: MIT
+
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"strconv"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/auditlog"
+)
+
+const (
+	auditIndexTable      = "audit_log_index"
+	auditIndexMetaTable  = "audit_log_index_meta"
+	auditIndexVersion    = "1"
+	auditInlineThreshold = 1_000
+	auditDefaultBudget   = 20 * time.Millisecond
+	auditSubBatchSize    = 25
+)
+
+const auditIndexSchemaSQL = `
+CREATE TABLE IF NOT EXISTS audit_log_index (
+	id          TEXT PRIMARY KEY,
+	at_sec      INTEGER NOT NULL,
+	at_nsec     INTEGER NOT NULL,
+	member_id   TEXT NOT NULL,
+	actor       TEXT NOT NULL,
+	command     TEXT NOT NULL,
+	action      TEXT NOT NULL,
+	has_undoes  INTEGER NOT NULL,
+	entity_type TEXT NOT NULL,
+	entity_id   TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_audit_log_index_order
+	ON audit_log_index (at_sec DESC, at_nsec DESC, id ASC);
+CREATE INDEX IF NOT EXISTS idx_audit_log_index_time
+	ON audit_log_index (at_sec, at_nsec);
+CREATE TABLE IF NOT EXISTS audit_log_index_meta (
+	k TEXT PRIMARY KEY,
+	v TEXT NOT NULL
+);
+INSERT OR IGNORE INTO audit_log_index_meta(k, v) VALUES
+	('version', '1'),
+	('done', '1'),
+	('phase', 'done'),
+	('backfill_rowid', ''),
+	('prune_id', ''),
+	('audit_count', '0'),
+	('last_id', '');
+`
+
+// AuditCursor identifies one position in the derived time-ordered audit_log_index.
+// Ordering is strictly (AtSec DESC, AtNsec DESC, ID ASC).
+type AuditCursor struct {
+	AtSec  int64
+	AtNsec int64
+	ID     string
+}
+
+// AuditIndexStatus reports the completeness of the derived audit_log_index table.
+type AuditIndexStatus struct {
+	Ready   bool
+	Total   int64
+	Indexed int64
+	Cursor  string
+	Phase   string
+}
+
+// AuditDayRange is a half-open UTC unix-second interval [StartSec, EndSec) for one calendar day.
+type AuditDayRange struct {
+	StartSec int64
+	EndSec   int64
+}
+
+// AuditIndexRow holds the indexed metadata columns needed for Opening and Lately counts without
+// decoding full audit_log JSON blobs.
+type AuditIndexRow struct {
+	ID         string
+	AtSec      int64
+	AtNsec     int64
+	MemberID   string
+	Actor      string
+	Command    string
+	Action     string
+	HasUndoes  bool
+	EntityType string
+	EntityID   string
+	Count      int
+}
+
+// AuditDayCount summarizes one day's count rows returned by AuditIndexCounts.
+type AuditDayCount struct {
+	Count    int
+	Unsigned int
+	Rows     []AuditIndexRow
+}
+
+// AuditIndexCounts holds exact counts computed directly from audit_log_index.
+type AuditIndexCounts struct {
+	Total int
+	Days  []AuditDayCount
+}
+
+type auditExecer interface {
+	Exec(query string, args ...any) (sql.Result, error)
+	QueryRow(query string, args ...any) *sql.Row
+}
+
+// ensureAuditIndex verifies the derived table exists and passes a structural integrity check
+// once per store handle (and cheap version check on subsequent calls). If missing or damaged, it is
+// dropped and recreated without touching audit_log.
+func (s *SQLiteStore) ensureAuditIndex(ctx context.Context) error {
+	s.setupMu.Lock()
+	defer s.setupMu.Unlock()
+	if s.auditIndexChecked {
+		var ver string
+		if err := s.db.QueryRowContext(ctx, "SELECT v FROM "+auditIndexMetaTable+" WHERE k = 'version'").Scan(&ver); err == nil && ver == auditIndexVersion {
+			return nil
+		}
+		s.auditIndexChecked = false
+	}
+	if s.auditIndexHealthy(ctx) {
+		s.auditIndexChecked = true
+		return nil
+	}
+	if err := s.resetAuditIndexLocked(ctx); err != nil {
+		return err
+	}
+	s.auditIndexChecked = true
+	return nil
+}
+
+func (s *SQLiteStore) auditIndexHealthy(ctx context.Context) bool {
+	var ver string
+	err := s.db.QueryRowContext(ctx, "SELECT v FROM "+auditIndexMetaTable+" WHERE k = 'version'").Scan(&ver)
+	if err != nil || ver != auditIndexVersion {
+		return false
+	}
+	// Verify all required columns and indexes are readable.
+	rows, err := s.db.QueryContext(ctx, "SELECT id, at_sec, at_nsec, member_id, actor, command, action, has_undoes, entity_type, entity_id FROM "+auditIndexTable+" ORDER BY at_sec DESC, at_nsec DESC, id ASC LIMIT 1")
+	if err != nil {
+		return false
+	}
+	_ = rows.Close()
+	if err := rows.Err(); err != nil {
+		return false
+	}
+	var chk string
+	if err := s.db.QueryRowContext(ctx, "PRAGMA integrity_check("+auditIndexTable+")").Scan(&chk); err != nil {
+		return false
+	}
+	return chk == "ok"
+}
+
+func (s *SQLiteStore) resetAuditIndexLocked(ctx context.Context) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("store: begin reset audit index: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := recreateAuditIndexTx(tx); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func recreateAuditIndexTx(tx *sql.Tx) error {
+	if _, err := tx.Exec("DROP TABLE IF EXISTS " + auditIndexTable); err != nil {
+		return fmt.Errorf("store: drop audit index: %w", err)
+	}
+	if _, err := tx.Exec("DROP TABLE IF EXISTS " + auditIndexMetaTable); err != nil {
+		return fmt.Errorf("store: drop audit index meta: %w", err)
+	}
+	if _, err := tx.Exec(auditIndexSchemaSQL); err != nil {
+		return fmt.Errorf("store: create audit index: %w", err)
+	}
+	return setAuditMeta(tx, map[string]string{
+		"version":     auditIndexVersion,
+		"done":        "0",
+		"phase":          "scan",
+		"backfill_rowid": "",
+		"prune_id":       "",
+		"audit_count":    "-1",
+		"last_id":        "",
+	})
+}
+
+func setAuditMeta(q auditExecer, kv map[string]string) error {
+	for k, v := range kv {
+		if _, err := q.Exec(
+			"INSERT INTO "+auditIndexMetaTable+"(k, v) VALUES(?, ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v",
+			k, v,
+		); err != nil {
+			return fmt.Errorf("store: write audit index meta %s: %w", k, err)
+		}
+	}
+	return nil
+}
+
+func getAuditMeta(q rowQuerier, key string) (string, bool) {
+	var v string
+	if err := q.QueryRow("SELECT v FROM "+auditIndexMetaTable+" WHERE k = ?", key).Scan(&v); err != nil {
+		return "", false
+	}
+	return v, true
+}
+
+type auditMetaEntry struct {
+	ID         string    `json:"ID"`
+	At         time.Time `json:"At"`
+	Actor      string    `json:"Actor"`
+	Action     string    `json:"Action"`
+	EntityType string    `json:"EntityType"`
+	EntityID   string    `json:"EntityID"`
+	MemberID   string    `json:"MemberID"`
+	Undoes     []string  `json:"Undoes"`
+	Command    string    `json:"Command"`
+}
+
+func parseAuditIndexRow(id string, data []byte) AuditIndexRow {
+	var e auditMetaEntry
+	if err := json.Unmarshal(data, &e); err != nil {
+		// Keep corrupt rows indexable at zero time so history itself is never dropped or modified.
+		zero := time.Time{}
+		return AuditIndexRow{ID: id, AtSec: zero.Unix(), AtNsec: 0}
+	}
+	utc := e.At.UTC()
+	return AuditIndexRow{
+		ID:         id,
+		AtSec:      utc.Unix(),
+		AtNsec:     int64(utc.Nanosecond()),
+		MemberID:   e.MemberID,
+		Actor:      e.Actor,
+		Command:    e.Command,
+		Action:     e.Action,
+		HasUndoes:  len(e.Undoes) > 0,
+		EntityType: e.EntityType,
+		EntityID:   e.EntityID,
+	}
+}
+
+func upsertAuditIndexRow(q auditExecer, row AuditIndexRow) error {
+	hasUndoes := 0
+	if row.HasUndoes {
+		hasUndoes = 1
+	}
+	_, err := q.Exec(
+		`INSERT INTO `+auditIndexTable+` (id, at_sec, at_nsec, member_id, actor, command, action, has_undoes, entity_type, entity_id)
+		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		 ON CONFLICT(id) DO UPDATE SET
+			at_sec = excluded.at_sec,
+			at_nsec = excluded.at_nsec,
+			member_id = excluded.member_id,
+			actor = excluded.actor,
+			command = excluded.command,
+			action = excluded.action,
+			has_undoes = excluded.has_undoes,
+			entity_type = excluded.entity_type,
+			entity_id = excluded.entity_id`,
+		row.ID, row.AtSec, row.AtNsec, row.MemberID, row.Actor, row.Command, row.Action, hasUndoes, row.EntityType, row.EntityID,
+	)
+	if err != nil {
+		return fmt.Errorf("store: upsert audit index %q: %w", row.ID, err)
+	}
+	return nil
+}
+
+func upsertAuditIndexJSON(q auditExecer, id string, data []byte) error {
+	return upsertAuditIndexRow(q, parseAuditIndexRow(id, data))
+}
+
+func deleteAuditIndexRow(q auditExecer, id string) error {
+	if _, err := q.Exec("DELETE FROM "+auditIndexTable+" WHERE id = ?", id); err != nil {
+		return fmt.Errorf("store: delete audit index %q: %w", id, err)
+	}
+	return nil
+}
+
+func syncAuditMetaCountsTx(tx *sql.Tx) error {
+	var total int64
+	var lastID string
+	if err := tx.QueryRow("SELECT COUNT(*), COALESCE((SELECT id FROM audit_log ORDER BY id DESC LIMIT 1), '') FROM audit_log").Scan(&total, &lastID); err != nil {
+		return fmt.Errorf("store: read audit_log summary: %w", err)
+	}
+	return setAuditMeta(tx, map[string]string{
+		"audit_count": strconv.FormatInt(total, 10),
+		"last_id":     lastID,
+	})
+}
+
+func applyAuditIndexChangeTx(tx *sql.Tx, id string, after json.RawMessage) error {
+	if after == nil {
+		return deleteAuditIndexRow(tx, id)
+	}
+	return upsertAuditIndexJSON(tx, id, after)
+}
+
+func resetAuditIndexAfterLoadTx(tx *sql.Tx, entries []auditlog.Entry) error {
+	if err := recreateAuditIndexTx(tx); err != nil {
+		return err
+	}
+	if len(entries) > auditInlineThreshold {
+		// Leave done=0 so large backup restores stay non-blocking and backfill in <= 50 ms chunks.
+		return nil
+	}
+	for _, e := range entries {
+		utc := e.At.UTC()
+		if err := upsertAuditIndexRow(tx, AuditIndexRow{
+			ID:         e.ID,
+			AtSec:      utc.Unix(),
+			AtNsec:     int64(utc.Nanosecond()),
+			MemberID:   e.MemberID,
+			Actor:      e.Actor,
+			Command:    e.Command,
+			Action:     e.Action,
+			HasUndoes:  len(e.Undoes) > 0,
+			EntityType: e.EntityType,
+			EntityID:   e.EntityID,
+		}); err != nil {
+			return err
+		}
+	}
+	if err := syncAuditMetaCountsTx(tx); err != nil {
+		return err
+	}
+	return setAuditMeta(tx, map[string]string{
+		"done":  "1",
+		"phase": "done",
+	})
+}
+
+// AuditIndexStatus ensures the derived index exists, detects writes made by an older app version
+// (comparing counts and max id), and returns its current readiness.
+func (s *SQLiteStore) AuditIndexStatus(ctx context.Context) (AuditIndexStatus, error) {
+	if err := s.ensureAuditIndex(ctx); err != nil {
+		return AuditIndexStatus{}, err
+	}
+	var total, indexed int64
+	var lastID string
+	if err := s.db.QueryRowContext(ctx, "SELECT COUNT(*), COALESCE((SELECT id FROM audit_log ORDER BY id DESC LIMIT 1), '') FROM audit_log").Scan(&total, &lastID); err != nil {
+		return AuditIndexStatus{}, fmt.Errorf("store: audit_log counts: %w", err)
+	}
+	if err := s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM "+auditIndexTable).Scan(&indexed); err != nil {
+		return AuditIndexStatus{}, fmt.Errorf("store: audit_log_index counts: %w", err)
+	}
+	done, _ := getAuditMeta(s.db, "done")
+	phase, _ := getAuditMeta(s.db, "phase")
+	savedCount, _ := getAuditMeta(s.db, "audit_count")
+	savedLast, _ := getAuditMeta(s.db, "last_id")
+	cursor, _ := getAuditMeta(s.db, "backfill_rowid")
+	if phase == "prune" {
+		cursor, _ = getAuditMeta(s.db, "prune_id")
+	}
+
+	ready := done == "1" && indexed == total && savedCount == strconv.FormatInt(total, 10) && savedLast == lastID
+	if done == "1" && !ready {
+		// Older app version or external edit modified audit_log without updating the derived table.
+		if err := setAuditMeta(s.db, map[string]string{
+			"done":           "0",
+			"phase":          "scan",
+			"backfill_rowid": "",
+			"prune_id":       "",
+		}); err != nil {
+			return AuditIndexStatus{}, err
+		}
+		phase = "scan"
+		cursor = ""
+	}
+	return AuditIndexStatus{
+		Ready:   ready,
+		Total:   total,
+		Indexed: indexed,
+		Cursor:  cursor,
+		Phase:   phase,
+	}, nil
+}
+
+// StepAuditIndex advances background indexing of audit_log into audit_log_index in small chunks
+// bounded by budget (default 20 ms, keeping every piece under 50 ms at normal speed).
+func (s *SQLiteStore) StepAuditIndex(ctx context.Context, budget time.Duration) (AuditIndexStatus, error) {
+	if budget <= 0 {
+		budget = auditDefaultBudget
+	}
+	st, err := s.AuditIndexStatus(ctx)
+	if err != nil || st.Ready {
+		return st, err
+	}
+	start := time.Now()
+	for {
+		if err := ctx.Err(); err != nil {
+			return st, err
+		}
+		done, err := s.stepAuditIndexOnce(ctx)
+		if err != nil {
+			return AuditIndexStatus{}, err
+		}
+		if done {
+			break
+		}
+		if time.Since(start) >= budget {
+			break
+		}
+	}
+	return s.AuditIndexStatus(ctx)
+}
+
+func (s *SQLiteStore) stepAuditIndexOnce(ctx context.Context) (bool, error) {
+	phase, _ := getAuditMeta(s.db, "phase")
+	if phase == "prune" {
+		return s.stepAuditPruneOnce(ctx)
+	}
+	cursor, _ := getAuditMeta(s.db, "backfill_rowid")
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	// Scan newest rowids first so appended history entries appear in the derived index immediately.
+	var rows *sql.Rows
+	if cursor == "" {
+		rows, err = tx.QueryContext(ctx, "SELECT rowid, id, data FROM audit_log ORDER BY rowid DESC LIMIT ?", auditSubBatchSize)
+	} else {
+		rowID, parseErr := strconv.ParseInt(cursor, 10, 64)
+		if parseErr != nil {
+			rows, err = tx.QueryContext(ctx, "SELECT rowid, id, data FROM audit_log ORDER BY rowid DESC LIMIT ?", auditSubBatchSize)
+		} else {
+			rows, err = tx.QueryContext(ctx, "SELECT rowid, id, data FROM audit_log WHERE rowid < ? ORDER BY rowid DESC LIMIT ?", rowID, auditSubBatchSize)
+		}
+	}
+	if err != nil {
+		return false, fmt.Errorf("store: scan audit_log for index: %w", err)
+	}
+	type item struct {
+		rowID int64
+		id    string
+		data  []byte
+	}
+	batch := make([]item, 0, auditSubBatchSize)
+	for rows.Next() {
+		var rowID int64
+		var id, data string
+		if err := rows.Scan(&rowID, &id, &data); err != nil {
+			_ = rows.Close()
+			return false, err
+		}
+		batch = append(batch, item{rowID: rowID, id: id, data: []byte(data)})
+	}
+	_ = rows.Close()
+	if err := rows.Err(); err != nil {
+		return false, err
+	}
+	for _, it := range batch {
+		if err := upsertAuditIndexJSON(tx, it.id, it.data); err != nil {
+			return false, err
+		}
+		cursor = strconv.FormatInt(it.rowID, 10)
+	}
+	if len(batch) < auditSubBatchSize {
+		if err := setAuditMeta(tx, map[string]string{
+			"backfill_rowid": cursor,
+			"phase":          "prune",
+			"prune_id":       "",
+		}); err != nil {
+			return false, err
+		}
+		return false, tx.Commit()
+	}
+	if err := setAuditMeta(tx, map[string]string{
+		"backfill_rowid": cursor,
+		"phase":          "scan",
+	}); err != nil {
+		return false, err
+	}
+	return false, tx.Commit()
+}
+
+func (s *SQLiteStore) stepAuditPruneOnce(ctx context.Context) (bool, error) {
+	cursor, _ := getAuditMeta(s.db, "prune_id")
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	var rows *sql.Rows
+	if cursor == "" {
+		rows, err = tx.QueryContext(ctx, "SELECT id FROM "+auditIndexTable+" ORDER BY id LIMIT ?", auditSubBatchSize)
+	} else {
+		rows, err = tx.QueryContext(ctx, "SELECT id FROM "+auditIndexTable+" WHERE id > ? ORDER BY id LIMIT ?", cursor, auditSubBatchSize)
+	}
+	if err != nil {
+		return false, fmt.Errorf("store: scan audit_log_index for prune: %w", err)
+	}
+	ids := make([]string, 0, auditSubBatchSize)
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			_ = rows.Close()
+			return false, err
+		}
+		ids = append(ids, id)
+	}
+	_ = rows.Close()
+	if err := rows.Err(); err != nil {
+		return false, err
+	}
+	for _, id := range ids {
+		var exists int
+		if err := tx.QueryRowContext(ctx, "SELECT 1 FROM audit_log WHERE id = ?", id).Scan(&exists); err != nil {
+			if _, delErr := tx.ExecContext(ctx, "DELETE FROM "+auditIndexTable+" WHERE id = ?", id); delErr != nil {
+				return false, delErr
+			}
+		}
+		cursor = id
+	}
+	if len(ids) < auditSubBatchSize {
+		if err := syncAuditMetaCountsTx(tx); err != nil {
+			return false, err
+		}
+		if err := setAuditMeta(tx, map[string]string{
+			"prune_id": cursor,
+			"phase":    "done",
+			"done":     "1",
+		}); err != nil {
+			return false, err
+		}
+		return true, tx.Commit()
+	}
+	if err := setAuditMeta(tx, map[string]string{"prune_id": cursor}); err != nil {
+		return false, err
+	}
+	return false, tx.Commit()
+}
+
+// AuditIndexPage returns up to limit audit entries strictly after cursor in time order
+// (AtSec DESC, AtNsec DESC, ID ASC), loading only the matching audit_log JSON records.
+func (s *SQLiteStore) AuditIndexPage(ctx context.Context, before *AuditCursor, limit int) ([]auditlog.Entry, *AuditCursor, bool, error) {
+	if limit < 1 {
+		limit = 50
+	}
+	if err := s.ensureAuditIndex(ctx); err != nil {
+		return nil, nil, false, err
+	}
+	var rows *sql.Rows
+	var err error
+	if before == nil {
+		rows, err = s.db.QueryContext(ctx,
+			`SELECT idx.id, idx.at_sec, idx.at_nsec, log.data
+			 FROM `+auditIndexTable+` idx
+			 JOIN audit_log log ON log.id = idx.id
+			 ORDER BY idx.at_sec DESC, idx.at_nsec DESC, idx.id ASC
+			 LIMIT ?`,
+			limit+1,
+		)
+	} else {
+		rows, err = s.db.QueryContext(ctx,
+			`SELECT idx.id, idx.at_sec, idx.at_nsec, log.data
+			 FROM `+auditIndexTable+` idx
+			 JOIN audit_log log ON log.id = idx.id
+			 WHERE idx.at_sec < ? OR (idx.at_sec = ? AND (idx.at_nsec < ? OR (idx.at_nsec = ? AND idx.id > ?)))
+			 ORDER BY idx.at_sec DESC, idx.at_nsec DESC, idx.id ASC
+			 LIMIT ?`,
+			before.AtSec, before.AtSec, before.AtNsec, before.AtNsec, before.ID, limit+1,
+		)
+	}
+	if err != nil {
+		return nil, nil, false, fmt.Errorf("store: read audit index page: %w", err)
+	}
+	defer rows.Close()
+	out := make([]auditlog.Entry, 0, limit+1)
+	cursors := make([]AuditCursor, 0, limit+1)
+	for rows.Next() {
+		var id, data string
+		var sec, nsec int64
+		if err := rows.Scan(&id, &sec, &nsec, &data); err != nil {
+			return nil, nil, false, err
+		}
+		var e auditlog.Entry
+		if err := json.Unmarshal([]byte(data), &e); err != nil {
+			return nil, nil, false, fmt.Errorf("store: decode audit_log %q: %w", id, err)
+		}
+		out = append(out, e)
+		cursors = append(cursors, AuditCursor{AtSec: sec, AtNsec: nsec, ID: id})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, nil, false, err
+	}
+	hasMore := len(out) > limit
+	if hasMore {
+		out = out[:limit]
+		cursors = cursors[:limit]
+	}
+	var next *AuditCursor
+	if len(cursors) > 0 {
+		last := cursors[len(cursors)-1]
+		next = &last
+	}
+	return out, next, hasMore, nil
+}
+
+// AuditIndexCounts computes exact total count and per-day metadata rows directly from
+// audit_log_index without loading full audit_log JSON blobs.
+func (s *SQLiteStore) AuditIndexCounts(ctx context.Context, days []AuditDayRange) (AuditIndexCounts, error) {
+	if err := s.ensureAuditIndex(ctx); err != nil {
+		return AuditIndexCounts{}, err
+	}
+	var total int
+	if err := s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM "+auditIndexTable).Scan(&total); err != nil {
+		return AuditIndexCounts{}, fmt.Errorf("store: count audit index: %w", err)
+	}
+	out := AuditIndexCounts{Total: total, Days: make([]AuditDayCount, len(days))}
+	if len(days) == 0 {
+		return out, nil
+	}
+	for i, d := range days {
+		rows, err := s.db.QueryContext(ctx,
+			`SELECT member_id, actor, command, action, has_undoes, COUNT(*)
+			 FROM `+auditIndexTable+`
+			 WHERE at_sec >= ? AND at_sec < ?
+			 GROUP BY member_id, actor, command, action, has_undoes`,
+			d.StartSec, d.EndSec,
+		)
+		if err != nil {
+			return AuditIndexCounts{}, fmt.Errorf("store: query audit index day %d: %w", i, err)
+		}
+		for rows.Next() {
+			var r AuditIndexRow
+			var hasUndoes int
+			if err := rows.Scan(&r.MemberID, &r.Actor, &r.Command, &r.Action, &hasUndoes, &r.Count); err != nil {
+				_ = rows.Close()
+				return AuditIndexCounts{}, err
+			}
+			r.HasUndoes = hasUndoes != 0
+			r.AtSec = d.StartSec
+			out.Days[i].Count += r.Count
+			out.Days[i].Rows = append(out.Days[i].Rows, r)
+		}
+		_ = rows.Close()
+		if err := rows.Err(); err != nil {
+			return AuditIndexCounts{}, err
+		}
+	}
+	return out, nil
+}
+
+// DropAuditIndex drops the derived audit_log_index tables without touching audit_log.
+func (s *SQLiteStore) DropAuditIndex(ctx context.Context) error {
+	s.setupMu.Lock()
+	defer s.setupMu.Unlock()
+	s.auditIndexChecked = false
+	if _, err := s.db.ExecContext(ctx, "DROP TABLE IF EXISTS "+auditIndexTable); err != nil {
+		return err
+	}
+	_, err := s.db.ExecContext(ctx, "DROP TABLE IF EXISTS "+auditIndexMetaTable)
+	return err
+}

@@ -16,12 +16,15 @@ import (
 // The history is written by the kernel itself (kernel.History). This area puts it into words a page
 // can use, and shows what an undo would do before kernel.Reverse does it.
 
-type service struct{ k *kernel.Kernel }
+type service struct {
+	k     *kernel.Kernel
+	index HistoryIndex
+}
 
 var _ API = service{}
 
 // New returns the activity area on k.
-func New(k *kernel.Kernel) API { return service{k} }
+func New(k *kernel.Kernel) API { return service{k: k} }
 
 const (
 	usualLimit = 50 // changes on a page
@@ -30,6 +33,9 @@ const (
 )
 
 func (s service) Page(ctx context.Context, view View) (Page, error) {
+	if page, used, err := s.pageFromIndex(ctx, view); used || err != nil {
+		return page, err
+	}
 	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Page, error) {
 		h, err := s.read(r, s.k.Now())
 		if err != nil {

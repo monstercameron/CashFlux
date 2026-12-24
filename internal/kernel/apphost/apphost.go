@@ -169,7 +169,7 @@ func New(app *appstate.App, options Options) (*Host, error) {
 	*host = Host{
 		Kernel:        k,
 		Accounts:      accounts.New(k),
-		Activity:      activity.New(k),
+		Activity:      activity.NewWithIndex(k, newStoreHistoryIndex(app.Store())),
 		Admin:         admin.New(k, options.Server),
 		Allocation:    allocation.New(k),
 		OldAllocation: allocation.NewOld(k),

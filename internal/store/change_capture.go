@@ -423,6 +423,11 @@ func (s *SQLiteStore) commitChanges(ctx context.Context, changes []RecordChange,
 	if err := s.ensureDebtPaymentSchema(); err != nil {
 		return 0, err
 	}
+	if slices.ContainsFunc(changes, func(c RecordChange) bool { return c.Table == "audit_log" }) {
+		if err := s.ensureAuditIndex(ctx); err != nil {
+			return 0, err
+		}
+	}
 	tables := recordTableByName()
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -444,6 +449,7 @@ func (s *SQLiteStore) commitChanges(ctx context.Context, changes []RecordChange,
 			return 0, err
 		}
 	}
+	touchedAudit := false
 	for _, c := range changes {
 		table, ok := tables[c.Table]
 		if !ok || (c.ID == "" && c.Table != "appkv" && c.Table != "settingskv") || (c.After != nil && !json.Valid(c.After)) {
@@ -532,6 +538,12 @@ func (s *SQLiteStore) commitChanges(ctx context.Context, changes []RecordChange,
 		if err != nil {
 			return 0, fmt.Errorf("store: replay %s/%s: %w", c.Table, c.ID, err)
 		}
+		if c.Table == "audit_log" {
+			touchedAudit = true
+			if err := applyAuditIndexChangeTx(tx, c.ID, c.After); err != nil {
+				return 0, err
+			}
+		}
 		if c.Table == "debt_payment_links" && c.After != nil {
 			var link domain.DebtPaymentLink
 			if err := json.Unmarshal(c.After, &link); err != nil {
@@ -544,6 +556,13 @@ func (s *SQLiteStore) commitChanges(ctx context.Context, changes []RecordChange,
 				if _, err := tx.Exec("INSERT INTO debt_payment_link_txns(link_id,txn_id) VALUES(?,?)", c.ID, txnID); err != nil {
 					return 0, err
 				}
+			}
+		}
+	}
+	if touchedAudit {
+		if done, _ := getAuditMeta(tx, "done"); done == "1" {
+			if err := syncAuditMetaCountsTx(tx); err != nil {
+				return 0, err
 			}
 		}
 	}

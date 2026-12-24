@@ -61,6 +61,10 @@ type View struct {
 	// Limit is how many changes to return at least, when there are that many. The last day is never
 	// cut in half, so there can be more. 0 means 50.
 	Limit int
+	// Before is an optional cursor for stable time-ordered paging across concurrent writes.
+	Before *Cursor
+	// ExactCounts forces the full-scan count path while the derived index is still being built.
+	ExactCounts bool
 }
 
 // Page is a part of the history.
@@ -77,8 +81,12 @@ type Page struct {
 	Days []Day
 	// Matching is how many changes match the view, whether or not they are in Days.
 	Matching int
-	// HasOlder reports that a larger Limit would return more.
+	// HasOlder reports that a larger Limit or Next cursor would return more.
 	HasOlder bool
+	// Next is the cursor to pass as View.Before for the next page.
+	Next *Cursor
+	// Partial is true while the derived history index is still backfilling in the background.
+	Partial bool
 	// Lately counts the changes of each of the last 28 days, oldest first, today last. They match the
 	// view except its Day, Days and Limit, so a day has as many changes here as in Days for that View.Day.
 	Lately []DayCount
