@@ -130,7 +130,7 @@ func (d *Data[T]) Peek() T {
 func (d *Data[T]) Reload() { d.raw.reload() }
 
 // Err returns the error from the most recent load, or nil.
-func (d *Data[T]) Err(t *rx.Track) error { return d.resource.Err(t) }
+func (d *Data[T]) Err(t *rx.Track) error { return d.raw.err(t) }
 
 // Field returns a getter for one part of the data; the zero value until it has loaded.
 func Field[T, F any](d *Data[T], pick func(T) F) rx.Getter[F] {
