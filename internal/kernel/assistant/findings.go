@@ -102,9 +102,21 @@ func (b *books) findings() (found, error) {
 		return found{}, err
 	}
 	var all []Finding
+	var cachedEngine *smartengine.Input
+	getEngine := func() (smartengine.Input, error) {
+		if cachedEngine == nil {
+			in, err := b.engine()
+			if err != nil {
+				return smartengine.Input{}, err
+			}
+			cachedEngine = &in
+		}
+		return *cachedEngine, nil
+	}
 	for kind, look := range map[FactKind]func() ([]Finding, error){
-		FoundDuplicate: b.duplicates, FoundLarge: b.large, FoundNew: b.fresh, FoundUnsorted: b.unsorted, FoundUnpaid: b.unpaid,
-		FoundDearer: b.dearer, FoundShort: b.short, FoundFee: b.fees, FoundMoved: b.moved, FoundOldBalance: b.oldBalances,
+		FoundDuplicate: b.duplicates, FoundLarge: func() ([]Finding, error) { return b.largeWith(getEngine) },
+		FoundNew: func() ([]Finding, error) { return b.freshWith(getEngine) }, FoundUnsorted: b.unsorted, FoundUnpaid: b.unpaid,
+		FoundDearer: func() ([]Finding, error) { return b.dearerWith(getEngine) }, FoundShort: b.short, FoundFee: b.fees, FoundMoved: b.moved, FoundOldBalance: b.oldBalances,
 	} {
 		if code, _ := checkCode(kind); !on(settings, code) {
 			continue
@@ -207,8 +219,8 @@ func (b *books) engine() (smartengine.Input, error) {
 		Categories: b.categories, Budgets: b.budgets, Goals: b.All, Recurring: b.Items, Aliases: aliases}, err
 }
 
-func (b *books) large() ([]Finding, error) {
-	in, err := b.engine()
+func (b *books) largeWith(get func() (smartengine.Input, error)) ([]Finding, error) {
+	in, err := get()
 	if err != nil {
 		return nil, err
 	}
@@ -229,8 +241,8 @@ func (b *books) large() ([]Finding, error) {
 	return out, nil
 }
 
-func (b *books) fresh() ([]Finding, error) {
-	in, err := b.engine()
+func (b *books) freshWith(get func() (smartengine.Input, error)) ([]Finding, error) {
+	in, err := get()
 	if err != nil {
 		return nil, err
 	}
@@ -242,8 +254,8 @@ func (b *books) fresh() ([]Finding, error) {
 	return out, nil
 }
 
-func (b *books) dearer() ([]Finding, error) {
-	in, err := b.engine()
+func (b *books) dearerWith(get func() (smartengine.Input, error)) ([]Finding, error) {
+	in, err := get()
 	if err != nil {
 		return nil, err
 	}
@@ -331,16 +343,13 @@ func (b *books) moved() ([]Finding, error) {
 		days = append(days, dateutil.AddMonths(first, -i).AddDate(0, 0, -1))
 	}
 	days = append(days, b.Today)
-	balances := make([]map[string]money.Money, len(days))
-	for i, day := range days {
-		var err error
-		if balances[i], err = ledger.BalancesThrough(b.Accounts, b.Transactions, day); err != nil {
-			return nil, err
-		}
+	balances, hasBefore, err := balancesThroughDays(b.Accounts, b.Transactions, days)
+	if err != nil {
+		return nil, err
 	}
 	var out []Finding
 	for _, account := range b.Accounts {
-		if account.Archived || !b.sinceBefore(account.ID, days[0]) {
+		if account.Archived || !hasBefore[account.ID] {
 			continue
 		}
 		change := func(i int) (int64, error) {
@@ -371,11 +380,84 @@ func (b *books) moved() ([]Finding, error) {
 	return out, nil
 }
 
-// sinceBefore says whether an account has entries up to a day, so that it can have a usual month.
-func (b *books) sinceBefore(accountID string, day time.Time) bool {
-	return slices.ContainsFunc(b.Transactions, func(t domain.Transaction) bool {
-		return t.AccountID == accountID && !dateutil.CalendarDayUTC(t.Date).After(day)
-	})
+// balancesThroughDays computes cumulative account balances for each non-decreasing
+// calendar day in days and reports which accounts have a transaction on or before days[0],
+// in one pass over txns (matching ledger.BalancesThrough per day).
+func balancesThroughDays(accounts []domain.Account, txns []domain.Transaction, days []time.Time) ([]map[string]money.Money, map[string]bool, error) {
+	cutoffs := make([]time.Time, len(days))
+	for i, d := range days {
+		cutoffs[i] = dateutil.CalendarDayUTC(d)
+	}
+	deltas := make([]map[string]money.Money, len(days))
+	for i := range deltas {
+		deltas[i] = make(map[string]money.Money, len(accounts))
+	}
+	hasBefore := make(map[string]bool, len(accounts))
+	invalid := make(map[string]bool)
+	running, firstErr := ledger.BalancesThrough(accounts, nil, time.Time{})
+	for _, a := range accounts {
+		if _, ok := running[a.ID]; !ok {
+			invalid[a.ID] = true
+		}
+	}
+	for _, t := range txns {
+		day := dateutil.CalendarDayUTC(t.Date)
+		if !day.After(cutoffs[0]) {
+			hasBefore[t.AccountID] = true
+		}
+		if invalid[t.AccountID] {
+			continue
+		}
+		if _, ok := running[t.AccountID]; !ok {
+			continue
+		}
+		idx := -1
+		for i, c := range cutoffs {
+			if !day.After(c) {
+				idx = i
+				break
+			}
+		}
+		if idx < 0 {
+			continue
+		}
+		if cur, ok := deltas[idx][t.AccountID]; ok {
+			next, err := cur.Add(t.Amount)
+			if err != nil {
+				invalid[t.AccountID] = true
+				if firstErr == nil {
+					firstErr = err
+				}
+				continue
+			}
+			deltas[idx][t.AccountID] = next
+		} else {
+			deltas[idx][t.AccountID] = t.Amount
+		}
+	}
+	out := make([]map[string]money.Money, len(days))
+	for i := range days {
+		out[i] = make(map[string]money.Money, len(running))
+		for id, bal := range running {
+			if invalid[id] {
+				continue
+			}
+			if d, ok := deltas[i][id]; ok {
+				next, err := bal.Add(d)
+				if err != nil {
+					invalid[id] = true
+					if firstErr == nil {
+						firstErr = err
+					}
+					continue
+				}
+				bal = next
+				running[id] = bal
+			}
+			out[i][id] = bal
+		}
+	}
+	return out, hasBefore, firstErr
 }
 
 func (b *books) oldBalances() ([]Finding, error) {

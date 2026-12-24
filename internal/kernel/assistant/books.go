@@ -51,7 +51,11 @@ func readBooks(r kernel.Reader, now time.Time) (*books, error) {
 	if b.Book, err = saving.Read(r, now); err != nil {
 		return nil, err
 	}
-	if b.spent, err = kernelread.Lookback(r, b.Today, lookback.Asked{}); err != nil {
+	links, err := kernel.List(r, kernel.TxnLinks)
+	if err != nil {
+		return nil, err
+	}
+	if b.spent, err = lookback.New(b.Transactions, links, b.Rates, b.Today, lookback.Asked{}); err != nil {
 		return nil, err
 	}
 	if b.categories, err = kernel.List(r, kernel.Categories); err != nil {

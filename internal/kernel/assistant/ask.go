@@ -15,6 +15,7 @@ import (
 	"unicode"
 
 	"github.com/monstercameron/CashFlux/internal/aicost"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread/aibudget"
@@ -186,6 +187,47 @@ func (s service) Conversation(ctx context.Context, id string) (Conversation, err
 	c, err := s.connection(ctx)
 	if err != nil {
 		return Conversation{}, err
+	}
+	now := s.k.Now()
+	type fastTalk struct {
+		conv      Conversation
+		needBooks bool
+	}
+	fast, err := kernel.Query(ctx, s.k, func(r kernel.Reader) (fastTalk, error) {
+		stored, found, err := kernel.Get(r, kernel.Conversations, id)
+		if err != nil {
+			return fastTalk{}, err
+		}
+		if !found {
+			return fastTalk{needBooks: true}, nil
+		}
+		for _, m := range stored.Messages {
+			if m.ProposalID != "" {
+				return fastTalk{needBooks: true}, nil
+			}
+		}
+		out := Conversation{
+			ID: stored.ID, Title: stored.Title, Helper: HelperKind(stored.Helper),
+			Today: dateutil.DayStart(now), Share: Share(stored.Share),
+			Moved: moved(stored, string(c.To())), CanEdit: s.owns(stored), Stamp: titleStamp(stored),
+		}
+		sp, err := aibudget.Read(r, now)
+		if err != nil {
+			return fastTalk{}, err
+		}
+		out.Service = serviceOf(c, sp)
+		lite := &books{r: r, now: now}
+		for _, m := range stored.Messages {
+			message, err := lite.readMessage(m)
+			if err != nil {
+				return fastTalk{}, err
+			}
+			out.Messages = append(out.Messages, message)
+		}
+		return fastTalk{conv: out}, nil
+	})
+	if err != nil || !fast.needBooks {
+		return fast.conv, err
 	}
 	return ask(ctx, s, func(b *books) (Conversation, error) {
 		stored, found, err := kernel.Get(b.r, kernel.Conversations, id)

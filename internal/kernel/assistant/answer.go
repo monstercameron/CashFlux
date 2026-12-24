@@ -503,6 +503,9 @@ func (b *books) starters() ([]Fact, error) {
 			}
 		}
 	}
+	if len(out) >= 3 {
+		return out[:3], nil
+	}
 	list, err := b.subscriptions()
 	if err != nil {
 		return nil, err
