@@ -206,6 +206,8 @@ for (const touch of [true, false]) {
       if (touch) {
         await path.scrollIntoViewIfNeeded();
         const box = await path.boundingBox();
+        // A sheet that stayed open after a fault must not spoil the next step.
+        if (await dialog(page).count()) { await page.keyboard.press("Escape"); await dialog(page).waitFor({ state: "detached" }); }
         // A finger points at a step, and the words under the path open it.
         await page.touchscreen.tap(box.x + box.width * (i + 0.5) / 9, box.y + box.height / 2);
         const link = page.getByRole("button", { name: "Open this step" });

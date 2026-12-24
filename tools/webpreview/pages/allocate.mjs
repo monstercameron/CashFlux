@@ -18,6 +18,7 @@ const [url = "http://localhost:8090", dir] = process.argv.slice(2);
 if (dir) mkdirSync(dir, { recursive: true });
 const browser = await chromium.launch();
 let failed = 0;
+const fingers = new Set();
 
 const settled = async (page) => {
   await page.waitForFunction(() => !document.querySelector('[aria-busy="true"]'), null, { timeout: 60000 });
@@ -28,12 +29,14 @@ const visit = async (page, address = "") => {
   await page.waitForSelector("[data-showpiece='split'], h2", { timeout: 120000 });
   await settled(page);
 };
+// A picture of the whole page ends the touch emulation of that page, and what is only larger for a finger
+// would then be too small in every later step. So a page for a finger gets a picture of its window.
 const step = async (page, name, does) => {
   let wrong;
   try { wrong = await does(); } catch (e) { wrong = String(e).split("\n")[0]; }
   if (wrong) failed++;
   console.log(wrong ? "FAIL" : "ok  ", name, wrong || "");
-  if (dir) await page.screenshot({ path: join(dir, `${name.replaceAll(/[^a-z0-9]+/gi, "-")}.png`), fullPage: true });
+  if (dir) await page.screenshot({ path: join(dir, `${name.replaceAll(/[^a-z0-9]+/gi, "-")}.png`), fullPage: !fingers.has(page) });
 };
 
 const picture = (page) => page.locator("[data-showpiece='split']");
@@ -62,15 +65,52 @@ const overflow = (page) => page.evaluate(() => {
   }).map((e) => e.innerText.trim().slice(0, 30));
   return [wide > 0 ? `the page is ${wide} px too wide` : "", cut.length ? `cut off: ${cut.join(" | ")}` : ""].filter(Boolean).join("; ");
 });
-const small = (page) => page.evaluate(() => [...document.querySelectorAll("main button, main a, main select, main input:not([type=range])")]
-  .map((e) => ({ e, r: e.getBoundingClientRect() })).filter(({ r }) => r.width > 0 && r.height > 0 && r.height < 43.5)
-  .map(({ e, r }) => `${(e.getAttribute("aria-label") ?? e.innerText ?? e.id).trim().slice(0, 30)} ${Math.round(r.height)} px`).join("; "));
+// small are the controls a finger can miss, by the rule of targets.mjs: what enlarges a control without
+// being seen counts, and so does the label of a field, and the row for the link in its title.
+const small = async (page) => {
+  if (!(await page.evaluate(() => matchMedia("(pointer: coarse)").matches))) return "the browser does not act like a phone";
+  return page.evaluate(() => {
+    const found = [];
+    for (const e of document.querySelectorAll("main button, main summary, main a[href], main select, main input")) {
+      if (!e.checkVisibility({ visibilityProperty: true, opacityProperty: true }) || e.closest("[inert]") || e.disabled) continue;
+      if (e.matches("a[href]") && getComputedStyle(e).display === "inline") continue;
+      e.scrollIntoView({ block: "center", inline: "center" });
+      const r = e.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
+      if (r.width <= 1 || r.height <= 1) continue;
+      const mine = (dx, dy) => {
+        const hit = document.elementFromPoint(x + dx, y + dy);
+        return !!hit && (e.contains(hit) || hit.closest("label")?.control === e || (e.matches('[data-control="title"]') && !!e.closest("[data-row]")?.contains(hit)));
+      };
+      const far = (dx, dy) => { let n = 0; while (n < 60 && mine(dx * (n + 1), dy * (n + 1))) n++; return n; };
+      const wide = Math.max(Math.round(r.width), far(-1, 0) + far(1, 0) + 1), high = Math.max(Math.round(r.height), far(0, -1) + far(0, 1) + 1);
+      if (wide < 43 || high < 43) found.push(`${(e.getAttribute("aria-label") ?? e.innerText ?? e.id).trim().slice(0, 30)} ${wide}x${high}`); // half pixels at both edges
+    }
+    scrollTo(0, 0);
+    return found.join("; ");
+  });
+};
+// broken are the words that stand on two lines.
+const broken = (page) => page.evaluate(() => {
+  const found = new Set(), range = document.createRange(), texts = document.createTreeWalker(document.querySelector("main"), NodeFilter.SHOW_TEXT);
+  for (let text = texts.nextNode(); text; text = texts.nextNode()) {
+    const e = text.parentElement;
+    if (!text.data.trim() || !e.checkVisibility({ visibilityProperty: true, opacityProperty: true }) || e.getBoundingClientRect().width <= 1 || getComputedStyle(e).hyphens === "auto") continue;
+    for (const { 0: word, index } of text.data.matchAll(/[$€]?[\p{L}\p{N}][\p{L}\p{N}.,]*/gu)) {
+      range.setStart(text, index);
+      range.setEnd(text, index + word.length);
+      if (new Set([...range.getClientRects()].filter((r) => r.width > 0).map((r) => Math.round(r.top))).size > 1) found.add(word);
+    }
+  }
+  return found.size ? `broken: ${[...found].join(" | ")}` : "";
+});
 
 // reach says whether the button and the sum that is left are in view, above the bottom bar, while the
-// slider is.
+// slider is, and that nothing lies over the slider. A message with Undo is closed first.
 const reach = async (page) => {
-  await slider(page).evaluate((e) => e.scrollIntoView({ block: "center" }));
-  await page.waitForTimeout(300);
+  const close = page.locator("[data-toast-width] [data-tone] button").last();
+  if (await close.isVisible()) { await close.tap(); await page.waitForTimeout(600); }
+  await slider(page).evaluate((e) => e.scrollIntoView({ block: "center", behavior: "instant" }));
+  await page.waitForTimeout(800);
   const wrong = await page.evaluate(() => {
     const button = [...document.querySelectorAll("main button")].find((b) => /^Share out/.test(b.innerText.trim()));
     if (!button) return "there is no button";
@@ -82,25 +122,33 @@ const reach = async (page) => {
     if (!left || getComputedStyle(left).visibility === "hidden") return "the sum that is left is not shown";
     const l = left.getBoundingClientRect();
     if (l.top < 0 || l.bottom > innerHeight) return "the sum that is left is out of view";
-    const dock = left.closest("[data-dock]").getBoundingClientRect(), drag = document.querySelector("[data-showpiece='split'] input[type=range]").getBoundingClientRect();
-    return drag.bottom > dock.top ? "the dock lies over the slider" : "";
+    const input = document.querySelector("[data-showpiece='split'] input[type=range]"), drag = input.getBoundingClientRect();
+    const hit = document.elementFromPoint(drag.x + drag.width / 2, drag.y + drag.height / 2);
+    if (hit === input) return "";
+    const dock = left.closest("[data-dock]").getBoundingClientRect(), bar = document.querySelector("header")?.getBoundingClientRect();
+    return `the slider is covered: it is at ${Math.round(drag.top)} to ${Math.round(drag.bottom)}, the top bar ends at ${Math.round(bar?.bottom ?? 0)}, the dock begins at ${Math.round(dock.top)}`;
   });
   return wrong;
 };
 
 const phone = await browser.newPage({ viewport: { width: 360, height: 760 }, hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+fingers.add(phone);
 await step(phone, "phone: the parts add up to the amount", async () => { await visit(phone); return adds(phone); });
 await step(phone, "phone: nothing is cut off", () => overflow(phone));
 await step(phone, "phone: every target has 44 px", () => small(phone));
 await step(phone, "phone: the button is in view beside the slider", () => reach(phone));
 await step(phone, "phone: a finger on the slider moves the parts, and they still add up", async () => {
   const before = await split(phone);
-  await slider(phone).scrollIntoViewIfNeeded();
-  const box = await slider(phone).boundingBox();
+  await slider(phone).evaluate((e) => e.scrollIntoView({ block: "center" }));
+  const box = await slider(phone).boundingBox(), top = (await picture(phone).locator("li").first().boundingBox()).y;
   await phone.touchscreen.tap(box.x + box.width * 0.3, box.y + box.height / 2);
   await settled(phone);
   const after = await split(phone);
   if (before.join() === after.join()) return "nothing moved";
+  const jumped = [(await slider(phone).boundingBox()).y - box.y, (await picture(phone).locator("li").first().boundingBox()).y - top].map(Math.round);
+  if (jumped[0]) return `the slider jumped by ${jumped[0]} px`;
+  // It was seen to move by two pixels, perhaps for the amount in bold. Nobody notices that.
+  if (Math.abs(jumped[1]) > 3) return `the picture jumped by ${jumped[1]} px`;
   return adds(phone);
 });
 await step(phone, "phone: plus and minus move it by one stop and back", async () => {
@@ -157,11 +205,12 @@ for (const width of [768, 1280]) {
 }
 
 const large = await browser.newPage({ viewport: { width: 360, height: 760 }, hasTouch: true, isMobile: true });
+fingers.add(large);
 await step(large, "phone with text of 200 %: nothing is cut off", async () => {
   await visit(large);
   await large.addStyleTag({ content: "html { font-size: 200% !important }" });
   await settled(large);
-  return overflow(large);
+  return [await overflow(large), await broken(large)].filter(Boolean).join("; ");
 });
 
 await step(large, "phone with text of 200 %: the button is in view beside the slider", () => reach(large));
@@ -179,8 +228,11 @@ await step(phone, "phone: a part for all 18 places", async () => {
 await step(phone, "phone: 18 places with text of 200 %", async () => {
   await phone.addStyleTag({ content: "html { font-size: 200% !important }" });
   await settled(phone);
-  return [await overflow(phone), await reach(phone)].filter(Boolean).join("; ");
+  return [await overflow(phone), await broken(phone), await reach(phone)].filter(Boolean).join("; ");
 });
+
+// The last look at both is at the whole page.
+if (dir) for (const [name, page] of [["phone-18-places", phone], ["phone", large]]) await page.screenshot({ path: join(dir, `${name}-200-whole.png`), fullPage: true });
 
 await browser.close();
 process.exit(failed ? 1 : 0);

@@ -171,6 +171,74 @@ await step("planning it, and undo", async () => {
   if ((await page.locator("main").innerText()).includes("Moved from")) return "Undo left the payment on the other day";
 });
 
+// Text of 200 % on a phone, a window of 1280 pixels at 200 % zoom, and a phone whose keyboard takes half of
+// the window. Each has a page of its own, so they go at once.
+const addresses = { list: "/recurring", form: "/recurring?open=new", day: tried && `/recurring?open=day&due=${new URL(tried).searchParams.get("was")}`, trial: tried && tried.slice(url.length) };
+const ways = {
+  "text of 200 %": { options: { viewport: { width: 360, height: 740 }, hasTouch: true, isMobile: true }, css: "html { font-size: 200% !important }" },
+  "zoom of 200 %": { options: { viewport: { width: 640, height: 450 }, deviceScaleFactor: 2 } },
+  "half a window": { options: { viewport: { width: 360, height: 370 }, hasTouch: true, isMobile: true }, only: ["form"] },
+};
+await Promise.all(Object.entries(ways).map(async ([way, { options, css, only }]) => {
+  const large = await browser.newPage({ ...options, reducedMotion: "reduce" });
+  for (const [name, address] of Object.entries(addresses)) {
+    if (only && !only.includes(name)) continue;
+    let wrong = "";
+    try {
+      if (!address) throw new Error("no day was tried");
+      await large.goto(url + address);
+      await large.waitForSelector(name === "form" || name === "day" ? '[role="dialog"]' : "[data-drop]", { timeout: 60000 });
+      if (css) await large.addStyleTag({ content: css });
+      await large.waitForTimeout(1000);
+      wrong = await large.evaluate(() => {
+        const wide = document.documentElement.scrollWidth - innerWidth;
+        if (wide > 1) return `the page is ${wide} pixels wider than the window`;
+        const root = document.querySelector('[role="dialog"]') ?? document.querySelector("main");
+        for (const e of root.querySelectorAll("button, a, input, select, h1, h2, h3, p, span, label")) {
+          const r = e.getBoundingClientRect(), style = getComputedStyle(e);
+          if (r.width < 2 || r.height < 2 || style.visibility === "hidden" || style.clipPath !== "none") continue;
+          const text = (e.getAttribute("aria-label") ?? e.textContent).trim().slice(0, 40);
+          if (text && (r.left < -1 || r.right > innerWidth + 1)) return `"${text}" leaves the window`;
+          if (text && style.overflowX !== "visible" && e.tagName !== "INPUT" && e.scrollWidth > e.clientWidth + 1) return `"${text}" is cut off`;
+        }
+        return "";
+      });
+      if (!wrong && name === "trial") {
+        const slider = large.getByRole("slider", { name: /^When to pay / });
+        await slider.evaluate((e) => e.scrollIntoView({ block: "center" }));
+        const places = new Set();
+        for (const at of [0.1, 0.5, 0.9]) {
+          const box = await slider.boundingBox();
+          places.add(Math.round(box.y));
+          await large.mouse.click(box.x + box.width * at, box.y + box.height / 2);
+          await large.waitForTimeout(400);
+        }
+        places.add(Math.round((await slider.boundingBox()).y));
+        if (places.size > 1) wrong = `the slider moves up and down: ${[...places].join(", ")}`;
+      }
+      if (!wrong && name === "form") {
+        // Every field has to come into sight when it gets the focus, and the button that saves as well.
+        const fields = large.getByRole("dialog").locator("input:visible, select:visible, button:visible");
+        for (let i = 0; i < await fields.count() && !wrong; i++) {
+          wrong = await fields.nth(i).evaluate((e) => {
+            e.focus();
+            e.scrollIntoView({ block: "nearest" });
+            const r = e.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + Math.min(r.height / 2, 20));
+            const name = e.getAttribute("aria-label") ?? e.labels?.[0]?.textContent ?? e.textContent;
+            return hit && (e.contains(hit) || hit.contains(e) || e.closest("label")?.contains(hit)) ? "" : `"${name.trim().slice(0, 40)}" cannot be brought into sight`;
+          });
+        }
+      }
+    } catch (e) {
+      wrong = String(e).split("\n")[0];
+    }
+    if (wrong) failed++;
+    console.log(wrong ? "FAIL" : "ok  ", `${way}: ${name}`, wrong);
+    if (dir) await large.screenshot({ path: join(dir, `${way.replace(" %", "").replaceAll(" ", "-")}-${name}.png`) });
+  }
+  await large.close();
+}));
+
 // The picture draws itself once, in at most 900 ms (docs/port/DESIGN_LANGUAGE.md).
 {
   const moving = await browser.newPage({ viewport: { width: 1280, height: 900 }, reducedMotion: "no-preference" });

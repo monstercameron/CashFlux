@@ -40,11 +40,15 @@ func evidence(step rx.Getter[fixplan.Step], canEdit bool) part {
 		case s.Limits != nil:
 			return limits(ctx, *s.Limits)
 		case s.Kept != nil:
-			return h.P(ds.Prose, kit.Msg("web.fixplan.ask.kept", i18n.Str("percent", design.Percent(*s.Kept))).Node(ctx), h.T(" "),
-				kit.Link(ctx, kit.LinkOpts{Label: kit.Msg("web.fixplan.more"), Href: "/health?open=kept", Inherit: true}))
+			return h.Fragment(h.P(ds.Prose, kit.Msg("web.fixplan.ask.kept", i18n.Str("percent", design.Percent(*s.Kept))).Node(ctx)), moreOnHealth(ctx, "kept"))
 		}
 		return h.Fragment()
 	}
+}
+
+// moreOnHealth leads to a figure of Health. It stands alone, so that a finger can hit it.
+func moreOnHealth(ctx context.Context, figure string) h.Node {
+	return h.Div(kit.Link(ctx, kit.LinkOpts{Label: kit.Msg("web.fixplan.more"), Href: "/health?open=" + figure, Standalone: true}))
 }
 
 // hasEvidence reports whether evidence has something to show.
@@ -146,7 +150,7 @@ func savings(ctx context.Context, s rx.Getter[fixplan.Savings], kind fixplan.Ste
 			}))
 		}
 		if kind == fixplan.Reserve {
-			parts = append(parts, h.P(ds.Prose, kit.Link(ctx, kit.LinkOpts{Label: kit.Msg("web.fixplan.more"), Href: "/health?open=reserve", Inherit: true})))
+			parts = append(parts, moreOnHealth(ctx, "reserve"))
 		}
 		return h.Fragment(parts...)
 	})

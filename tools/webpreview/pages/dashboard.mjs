@@ -79,6 +79,14 @@ const layout = (page) => page.evaluate(() => {
     const lines = new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size;
     if (lines > e.textContent.trim().split(/\s+/).length + 1) wrong.push(`broken into letters: ${name(e)}, ${lines} lines in ${Math.round(box.width)} px`);
   }
+  if (root.matches("main")) {
+    const end = (e) => e.getBoundingClientRect().bottom + scrollY, words = [...root.querySelectorAll("*")].filter((e) => shown(e) && [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim()));
+    const last = Math.max(...words.map(end)), blank = Math.round(document.documentElement.scrollHeight - Math.max(last, innerHeight));
+    if (blank > 160) {
+      const why = [...document.querySelectorAll("body *")].filter((e) => end(e) > last + 160).slice(-4).map((e) => `${e.tagName} ${e.id} ${getComputedStyle(e).position} ${Math.round(e.getBoundingClientRect().height)} px, ends at ${Math.round(end(e))}, ${name(e)}`);
+      wrong.push(`${blank} px of nothing below the last words, which end at ${Math.round(last)}: ${why.join("; ")}`);
+    }
+  }
   if (matchMedia("(pointer: coarse)").matches) {
     for (const e of root.querySelectorAll("a, button, select, input, summary, [role=slider], [role=radio]")) {
       if (!shown(e)) continue;

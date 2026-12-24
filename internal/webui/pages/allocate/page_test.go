@@ -370,12 +370,16 @@ func TestChoosingAnotherPlaceInThePicture(t *testing.T) {
 	app := webuitest.New(t)
 	s := open(t, app, newFake(app), "/allocate?amount=500.00")
 	s.WaitFor("the places", func() bool { return len(s.QueryAll(`[data-end="goal:trip"]`)) == 1 })
+	off := func() bool { _, off := s.Find("button", "Share it again").Attr("disabled"); return off }
+	if !off() {
+		t.Error("there is nothing to share again yet")
+	}
 	s.QueryAll(`[data-end="goal:trip"]`)[0].Click()
 	s.WaitFor("its reason", has(s, "It needs $900 more by Jun 30"))
 	s.Press("button", "Give Trip to Portugal less")
 	s.WaitFor("the amount of the trip", has(s, "$50.00"))
 	s.Press("button", "Share it again")
-	s.WaitFor("no amount that was chosen", hasNot(s, "Share it again"))
+	s.WaitFor("no amount that was chosen", off)
 }
 
 func TestAmountsThatNoLongerFit(t *testing.T) {
