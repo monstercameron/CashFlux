@@ -59,7 +59,11 @@ func Page(area categories.API) router.PageFunc {
 				MainWhen: func(t *rx.Track) bool { now, _ := p.data.Get(t); return now.CanEdit && now.Count > 0 },
 				MoreFn:   p.more,
 				ViewOnly: func(t *rx.Track) bool { now, ok := p.data.Get(t); return ok && !now.CanEdit },
-				Opening:  func(t *rx.Track) *design.Opening { now, _ := p.data.Get(t); gone, _ := p.missing.Get(t); return p.opening(ctx, now, gone) },
+				Opening: func(t *rx.Track) *design.Opening {
+					now, _ := p.data.Get(t)
+					gone, _ := p.missing.Get(t)
+					return p.opening(ctx, now, gone)
+				},
 				Body: func(ctx context.Context) h.Node {
 					return design.Load(ctx, design.LoadOpts[categories.Page]{
 						Data: p.data, Lines: 8,
