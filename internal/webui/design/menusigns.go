@@ -45,7 +45,7 @@ func menuSigns(ctx context.Context, entries []widgets.MenuEntry) []widgets.MenuE
 	marks := make([]*sign, len(entries))
 	some := false
 	for i, e := range entries {
-		if e.Checked == nil && !e.Separator && !e.Heading && len(e.Children) == 0 {
+		if !e.Separator && !e.Heading && !e.Radio && len(e.Children) == 0 {
 			marks[i] = cachedMenuSign(e.Label.Resolve(ctx))
 			some = some || marks[i] != nil
 		}
@@ -56,10 +56,18 @@ func menuSigns(ctx context.Context, entries []widgets.MenuEntry) []widgets.MenuE
 	out := slices.Clone(entries)
 	for i, e := range out {
 		switch {
-		case e.Checked != nil || e.Separator || e.Heading:
+		case e.Separator || e.Heading || e.Radio:
 		case len(e.Children) > 0:
 			// Such an entry takes only a letter. The space keeps its name at the edge of the others.
 			out[i].Icon = "\u00a0"
+		case e.Checked != nil:
+			// While checked, keep the leading slot for the widget's checkmark so the on state stays visible.
+			if mark := marks[i]; mark != nil {
+				checked := e.Checked
+				out[i].Attrs = append(slices.Clone(e.Attrs), h.Data("glyph-host", ""), h.If(func(t *rx.Track) bool { return !checked(t) }, func(ctx context.Context) h.Node {
+					return h.Span(entrySignStyle.Sheet(), h.Data("entry-sign", ""), h.Aria("hidden", "true"), mark.draw(ctx, glyph.AnimSpecial, glyph.OnHover))
+				}))
+			}
 		default:
 			mark := marks[i]
 			out[i].Attrs = append(slices.Clone(e.Attrs), h.Data("glyph-host", ""), h.If(rx.Const(true), func(ctx context.Context) h.Node {
@@ -74,7 +82,15 @@ func menuSigns(ctx context.Context, entries []widgets.MenuEntry) []widgets.MenuE
 	return out
 }
 
-// menuSignRules close the gap where a menu with marks keeps an empty place for one beside the sign.
+// menuSignRules close the gap where a menu with marks keeps an empty place for one beside the sign,
+// and draw the Smart+ plus on the glyph of an entry marked with SmartEntry.
 func menuSignRules() []css.GlobalRule {
-	return []css.GlobalRule{css.Global(css.LayerWhen, `[data-entry-sign] + span:empty`, css.Decls("display: none"))}
+	return []css.GlobalRule{
+		css.Global(css.LayerWhen, `[data-entry-sign] + span:empty`, css.Decls("display: none")),
+		css.Global(css.LayerWhen, `[role="menuitem"][data-smart="true"] [data-entry-sign]`, css.Decls("position: relative")),
+		css.Global(css.LayerWhen, `[role="menuitem"][data-smart="true"] [data-entry-sign]::after`, css.Decls(
+			`content: "+" / ""; position: absolute; inset-block-start: calc(-0.5 * var(--fw-space-xs)); inset-inline-end: calc(-0.5 * var(--fw-space-xs)); `+
+				`display: grid; place-items: center; inline-size: var(--fw-space-sm); block-size: var(--fw-space-sm); border: var(--fw-border-width) solid currentColor; border-radius: 50%; `+
+				`background: var(--fw-surface); color: inherit; font-size: var(--fw-text-xs); font-weight: var(--fw-weight-bold); line-height: 1; pointer-events: none`)),
+	}
 }

@@ -41,15 +41,16 @@ func drawRow(ctx context.Context, o RowsOpts, item rx.Read[Row], tree rx.Getter[
 		return h.Div(tickStyle.Sheet(), tick(ctx, item))
 	}
 	title := func(ctx context.Context) h.Node { return h.Fragment(rowTitle(ctx, o, item, id), briefDetail(item)) }
+	sign := signBefore(ctx, func(t *rx.Track) string { return item.Get(t).Sign })
 	titlePlace := h.Group()
 	if o.Abreast {
 		titlePlace = css.BindProp("--title-end", func(t *rx.Track) string { return strconv.Itoa(titleEnd(item.Get(t))) })
 	}
 	if selection == nil {
-		parts = append(parts, left(ctx), h.Div(rowTitleStyle.Sheet(), titlePlace, title(ctx)))
+		parts = append(parts, left(ctx), h.Div(rowTitleStyle.Sheet(), titlePlace, sign, title(ctx)))
 	} else {
 		parts = append(parts, h.IfElse(selection.active, func(ctx context.Context) h.Node { return selection.rowBox(ctx, item, id) }, left),
-			h.Div(rowTitleStyle.Sheet(), titlePlace, h.IfElse(selection.active, func(context.Context) h.Node { return rowLabel(item, id) }, title)))
+			h.Div(rowTitleStyle.Sheet(), titlePlace, sign, h.IfElse(selection.active, func(context.Context) h.Node { return rowLabel(item, id) }, title)))
 	}
 	details := rowDetails(ctx, item, o.Abreast)
 	lines, below := len(details), h.Fragment()
@@ -59,14 +60,14 @@ func drawRow(ctx context.Context, o RowsOpts, item rx.Read[Row], tree rx.Getter[
 	abreast := o.Abreast && !row.Brief && len(row.Facts) > 0
 	if abreast {
 		nothing := func(t *rx.Track) string { return boolText(lines == 0 && firstWords(item.Get(t).Facts, 0) == maxFacts) }
-		below = h.Div(abreastLines.Sheet(), h.BindAttr("data-none", nothing), factsAbreast(item), below)
+		below = h.Div(abreastLines.Sheet(), h.BindAttr("data-none", nothing), factsAbreast(ctx, item), below)
 	}
 	short := row.short() && (abreast || lines == 1)
 	if !short {
 		parts = append(parts, below)
 	}
 	if row.Brief && len(row.Facts) > 0 {
-		parts = append(parts, h.Div(briefFactsStyle.Sheet(), facts(item)))
+		parts = append(parts, h.Div(briefFactsStyle.Sheet(), facts(ctx, item)))
 	}
 	if row.Meter != nil {
 		parts = append(parts, h.Div(rowMeterStyle.Sheet(), meter(func(t *rx.Track) Meter { return newest(item.Get(t).Meter) }, id+"-meter", id)))
@@ -128,7 +129,7 @@ func rowDetails(ctx context.Context, item rx.Read[Row], abreast bool) []h.Item {
 		lines = append(lines, h.Span(detailStyle.Sheet(), rowText(item, func(r Row) string { return r.Detail })))
 	}
 	if len(row.Facts) > 0 && !row.Brief && !abreast {
-		lines = append(lines, facts(item))
+		lines = append(lines, facts(ctx, item))
 	}
 	if row.Reading == "" && row.Total != nil && len(row.Total.Missing) > 0 {
 		lines = append(lines, h.Span(factStyle.Sheet(), rowText(item, func(r Row) string { return missingText(ctx, r.Total) })))
@@ -152,11 +153,11 @@ func rowText(item rx.Read[Row], pick func(Row) string) h.Node {
 	return h.Text(func(t *rx.Track) string { return pick(item.Get(t)) })
 }
 
-func facts(item rx.Read[Row]) h.Node {
+func facts(ctx context.Context, item rx.Read[Row]) h.Node {
 	line := []h.Item{factsStyle.Sheet()}
 	for i := range item.Peek().Facts {
 		fact := func(t *rx.Track) Fact { return at(item.Get(t).Facts, i) }
-		line = append(line, h.Span(factStyle.Sheet(), toneAttr(func(t *rx.Track) Tone { return fact(t).Tone }), h.Text(func(t *rx.Track) string { return fact(t).Text })))
+		line = append(line, h.Span(factStyle.Sheet(), h.BindAttr("data-none", func(t *rx.Track) string { return boolText(fact(t).Text == "") }), toneAttr(func(t *rx.Track) Tone { return fact(t).Tone }), factSign(ctx, fact), h.Text(func(t *rx.Track) string { return fact(t).Text })))
 	}
 	return h.Div(line...)
 }

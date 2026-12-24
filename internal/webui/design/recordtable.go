@@ -61,6 +61,9 @@ type RecordTableOpts struct {
 	Keys      map[string]func(id string)
 	// Pointed is the part of the page's picture that is pointed at, as in RowsOpts.
 	Pointed *rx.Signal[string]
+	// Plain leaves out the frame and background, keeps headings quiet and not sticky, disables sorting,
+	// and uses compact spacing, for a table inside a drawer or tile.
+	Plain bool
 	// Sort is the column the rows are sorted by, and OnSort is a press on a heading. The first press
 	// sorts from the smallest, the second from the largest, and the third asks for the usual order with
 	// an empty column.
@@ -87,7 +90,7 @@ func RecordTable(ctx context.Context, o RecordTableOpts) h.Node {
 		}
 		rx.Batch(ctx, func() { table.rows.SetAll(rows); table.ids.SetAll(ids) })
 	})
-	root := []h.Item{tableFrame.Sheet(), h.Data(recordsKey, ""), RowsOpts{Pointed: o.Pointed}.pointing(), table.focus.keep(ctx, table.places)}
+	root := []h.Item{tableFrame.Sheet(), h.Data(recordsKey, ""), h.Data("plain", boolText(o.Plain)), RowsOpts{Pointed: o.Pointed}.pointing(), table.focus.keep(ctx, table.places)}
 	if o.Selection != nil {
 		root = append(root, o.Selection.watchShift())
 	}
@@ -105,11 +108,12 @@ func (r *recordTable) draw(ctx context.Context) h.Node {
 	same := func(id string) string { return id }
 	opts := widgets.TableOpts[string]{
 		Common: kit.Common{AriaLabel: r.Label}, Source: widgets.KeyedTableRows(r.ids, same, same), Key: same, Columns: r.columns(ctx),
+		Dense: r.Plain,
 	}
 	if r.Selection != nil {
 		opts.Selection, opts.Selected, opts.OnSelect = widgets.SelectMultiple, r.boxes(ctx), r.Selection.ticked
 	}
-	if r.Sort != nil {
+	if r.Sort != nil && !r.Plain {
 		opts.Sort, opts.OnSort = rx.New(r.Sort(rx.Untracked())), r.OnSort
 		rx.WatchSync(ctx, func(t *rx.Track) { opts.Sort.Set(r.Sort(t)) })
 	}
@@ -149,8 +153,8 @@ func (r *recordTable) columns(ctx context.Context) []widgets.Column[string] {
 	out := make([]widgets.Column[string], len(r.Columns), len(r.Columns)+1)
 	for i, column := range r.Columns {
 		out[i] = widgets.Column[string]{
-			ID: column.ID, Title: column.Title, Sortable: column.Sorts, Numeric: column.Numeric || column.Part == FigurePart, RowHeader: column.Part == NamePart,
-			NoWrap: column.Part == FigurePart || column.Numeric || i == 0,
+			ID: column.ID, Title: column.Title, Sortable: column.Sorts && !r.Plain, Numeric: column.Numeric || column.Part == FigurePart, RowHeader: column.Part == NamePart,
+			NoWrap: column.Part == FigurePart || column.Numeric || (i == 0 && column.Part != NamePart),
 			// The rows come sorted.
 			Less: func(string, string) int { return 0 },
 			Cell: func(ctx context.Context, id string) h.Node { return r.cell(ctx, id, column) },
@@ -189,7 +193,7 @@ func (r *recordTable) cell(ctx context.Context, id string, column RecordColumn) 
 
 // tableFact is a fact in its column, as a link when it leads somewhere.
 func tableFact(ctx context.Context, fact rx.Getter[Fact]) h.Node {
-	text := h.Span(factStyle.Sheet(), toneAttr(func(t *rx.Track) Tone { return fact(t).Tone }), h.Text(func(t *rx.Track) string { return fact(t).Text }))
+	text := h.Span(factStyle.Sheet(), toneAttr(func(t *rx.Track) Tone { return fact(t).Tone }), factSign(ctx, fact), h.Text(func(t *rx.Track) string { return fact(t).Text }))
 	return h.IfElse(func(t *rx.Track) bool { return fact(t).Href != "" }, func(ctx context.Context) h.Node {
 		return link(ctx, func(t *rx.Track) string { return fact(t).Href }, factLink.Sheet(), h.Data(changesKey, ""), h.TabIndex(-1),
 			h.BindAttr("aria-label", func(t *rx.Track) string { return cmp.Or(fact(t).Label, fact(t).Text) }), text)
@@ -261,26 +265,43 @@ const (
 )
 
 // recordTableRules keep the headings below the bar of the app while the rows go by. For that the box of the
-// table must not scroll by itself. What gets the focus stays clear of them.
+// table must not scroll by itself. What gets the focus stays clear of them. Plain tables inside a drawer
+// stay frameless, compact and non-sticky.
 func recordTableRules() []css.GlobalRule {
-	const box = "[data-" + recordsKey + "]"
+	const (
+		box    = "[data-" + recordsKey + "]"
+		framed = box + `:not([data-plain="true"])`
+		plain  = box + `[data-plain="true"]`
+	)
 	return []css.GlobalRule{
-		css.Global(css.LayerWhen, box+` [role="region"]`, css.Decls("overflow: visible")),
-		css.Global(css.LayerWhen, box+" thead tr", css.Decls("background: none")),
-		css.Global(css.LayerWhen, box+" thead th", css.Decls("position: sticky; inset-block-start: "+barHeight+"; z-index: var(--fw-z-raised); box-shadow: inset 0 calc(-1 * var(--fw-border-width)) var(--fw-border-strong)")),
+		css.Global(css.LayerWhen, framed+` [role="region"]`, css.Decls("overflow: visible")),
+		css.Global(css.LayerWhen, framed+" thead tr", css.Decls("background: none")),
+		css.Global(css.LayerWhen, framed+" thead th", css.Decls("position: sticky; inset-block-start: "+barHeight+"; z-index: var(--fw-z-raised); box-shadow: inset 0 calc(-1 * var(--fw-border-width)) var(--fw-border-strong)")),
 		// More room to press than the word has, without a taller heading.
-		css.Global(css.LayerWhen, box+" thead button", css.Decls("padding-block: var(--fw-space-2xs); margin-block: calc(-1 * var(--fw-space-2xs))")),
-		css.Global(css.LayerWhen, box+" thead th:first-child", css.Decls("border-start-start-radius: var(--fw-radius-md)")),
-		css.Global(css.LayerWhen, box+" thead th:last-child", css.Decls("border-start-end-radius: var(--fw-radius-md)")),
+		css.Global(css.LayerWhen, framed+" thead button", css.Decls("padding-block: var(--fw-space-2xs); margin-block: calc(-1 * var(--fw-space-2xs))")),
+		css.Global(css.LayerWhen, framed+" thead th:first-child", css.Decls("border-start-start-radius: var(--fw-radius-md)")),
+		css.Global(css.LayerWhen, framed+" thead th:last-child", css.Decls("border-start-end-radius: var(--fw-radius-md)")),
+		// Plain tables inside drawers: no frame, no background, quiet non-sticky headings, flush edges.
+		css.Global(css.LayerWhen, plain+` [role="region"]`, css.Decls("border: none; border-radius: 0; overflow-x: auto")),
+		css.Global(css.LayerWhen, plain+" thead tr", css.Decls("background: none")),
+		css.Global(css.LayerWhen, plain+" thead th", css.Decls("position: static; background: none; font-size: var(--fw-text-sm); font-weight: var(--fw-weight-medium); color: var(--fw-muted); border-bottom: var(--fw-line-subtle); padding-block: var(--fw-space-2xs); padding-inline: var(--fw-space-xs)")),
+		css.Global(css.LayerWhen, plain+" tbody tr", css.Decls("background: none")),
+		css.Global(css.LayerWhen, plain+" tbody :is(td, th)", css.Decls("padding-block: var(--fw-space-xs); padding-inline: var(--fw-space-xs); font-size: var(--fw-text-md)")),
+		css.Global(css.LayerWhen, plain+" :is(thead, tbody) tr > :first-child", css.Decls("padding-inline-start: 0")),
+		css.Global(css.LayerWhen, plain+" :is(thead, tbody) tr > :last-child", css.Decls("padding-inline-end: 0")),
+		css.Global(css.LayerWhen, plain+" tbody tr:last-child :is(td, th)", css.Decls("border-bottom: none")),
 		// The row under the pointer shows which of its facts can be changed.
 		css.GlobalMedia(css.LayerWhen, "(hover: hover)", box+" tbody tr:hover [data-"+changesKey+"]", css.Decls("text-decoration-line: underline")),
-		css.Global(css.LayerWhen, box+" tbody :is(a, button, input)", css.Decls("scroll-margin-top: calc("+barHeight+" + 2 * var(--fw-touch-target))")),
+		css.Global(css.LayerWhen, framed+" tbody :is(a, button, input)", css.Decls("scroll-margin-top: calc("+barHeight+" + 2 * var(--fw-touch-target))")),
 	}
 }
 
 var (
 	tableFrame = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("container-type: inline-size; min-width: 0; --row-inset: 0px; border-radius: var(--fw-radius-md); background: var(--fw-surface)"))
+		return css.Style(
+			css.Decls("container-type: inline-size; min-width: 0; --row-inset: 0px; border-radius: var(--fw-radius-md); background: var(--fw-surface)"),
+			css.AttrSel(`[data-plain="true"]`, css.Decls("border-radius: 0; background: none")),
+		)
 	}}
 	// With little room the columns stand closer together, so that nothing scrolls sideways.
 	tableRoom = ds.Lazy{Build: func() css.Sheet {

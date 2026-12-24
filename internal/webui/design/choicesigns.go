@@ -118,6 +118,8 @@ func choiceRules() []css.GlobalRule {
 	return []css.GlobalRule{
 		// The place Widgets has for a sign is a line of text, on which a picture would stand too high.
 		css.Global(css.LayerWhen, "span:has(> [data-choice-sign])", css.Decls("display: flex")),
+		// On the baseline the line would keep room for the tails of letters below, and the words stand too high.
+		css.Global(css.LayerWhen, "button > span:has(> span > [data-choice-sign])", css.Decls("vertical-align: top")),
 		css.GlobalMedia(css.LayerWhen, ds.BelowMD, long+", span:has(> "+long+")", css.Decls("display: none")),
 	}
 }

@@ -241,3 +241,77 @@ func TestHeadWithoutButtonsHasNoPlaceForThem(t *testing.T) {
 		t.Error("the head has an empty part")
 	}
 }
+
+func TestSecondActionSitsBeforeMainAndMovesToMenuOnPhones(t *testing.T) {
+	pressed := ""
+	build := func(phone bool, allowed bool, more []widgets.MenuEntry) *webuitest.Screen {
+		window := observers.NewMocks()
+		window.SetMediaQuery(ds.BelowMD, phone)
+		return draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+			second := design.SmartWith(ctx, widgets.Action{
+				ID: "second", Label: kit.Lit("Import statement"), OnClick: func() { pressed = "second" },
+			}, "web.smart.import")
+			return design.Page(observers.WithMocks(ctx, window), design.PageOpts{
+				Title:    kit.Msg("t.title"),
+				Second:   &second,
+				Main:     &widgets.Action{ID: "main", Label: kit.Lit("Add"), OnClick: func() { pressed = "main" }},
+				MainWhen: rx.Const(allowed),
+				More:     more,
+			})
+		})
+	}
+	wide := build(false, true, nil)
+	buttons := wide.QueryAll("header [data-actions] button")
+	if len(buttons) != 2 || strings.TrimSpace(buttons[0].Text()) != "Import statement" || strings.TrimSpace(buttons[1].Text()) != "Add" {
+		t.Fatalf("wide head has %d buttons", len(buttons))
+	}
+	if title, _ := buttons[0].Attr("title"); title != "Reads your bank statement with Smart+" {
+		t.Errorf("second button title = %q", title)
+	}
+	if smart, _ := buttons[0].Attr("data-smart"); smart != "true" {
+		t.Errorf("second button missing data-smart")
+	}
+	wide.User.Click(buttons[0])
+	if pressed != "second" {
+		t.Errorf("pressed = %q, want second", pressed)
+	}
+
+	pressed = ""
+	phone := build(true, true, []widgets.MenuEntry{{ID: "other", Label: kit.Lit("Other")}})
+	if got := phone.QueryAll("header [data-actions] button#second"); len(got) != 0 {
+		t.Errorf("phone still draws second as a button")
+	}
+	phone.User.Click(phone.QueryAll("header button[aria-haspopup=menu]")[0])
+	items := phone.QueryAll("[role=menuitem]")
+	if len(items) != 2 || strings.TrimSpace(items[0].Text()) != "Import statement" || strings.TrimSpace(items[1].Text()) != "Other" {
+		t.Fatalf("phone menu has %d items", len(items))
+	}
+	phone.User.Click(items[0])
+	if pressed != "second" {
+		t.Errorf("phone menu pressed = %q, want second", pressed)
+	}
+
+	// Duplicate ID already present in More is not added twice on phones.
+	dedup := build(true, true, []widgets.MenuEntry{
+		design.SmartEntry(widgets.MenuEntry{ID: "second", Label: kit.Lit("Import a statement with Smart+")}),
+		{ID: "other", Label: kit.Lit("Other")},
+	})
+	dedup.User.Click(dedup.QueryAll("header button[aria-haspopup=menu]")[0])
+	items = dedup.QueryAll("[role=menuitem]")
+	if len(items) != 2 || strings.TrimSpace(items[0].Text()) != "Import a statement with Smart+" {
+		t.Fatalf("phone menu duplicated or reordered: %d items", len(items))
+	}
+	if smart, _ := items[0].Attr("data-smart"); smart != "true" {
+		t.Errorf("menu entry missing data-smart")
+	}
+
+	// Follows MainWhen on both wide and narrow windows.
+	viewerWide := build(false, false, nil)
+	if len(viewerWide.QueryAll("header [data-actions] button")) != 0 {
+		t.Errorf("viewer sees head buttons on wide screen")
+	}
+	viewerPhone := build(true, false, nil)
+	if len(viewerPhone.QueryAll("header [data-menu]")) != 0 {
+		t.Errorf("viewer sees menu created only for second on phone")
+	}
+}

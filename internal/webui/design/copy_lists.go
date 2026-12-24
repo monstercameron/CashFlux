@@ -7,11 +7,12 @@ import "github.com/monstercameron/GoWebFrameWerks/i18n"
 // copyLists is the wording of lists and boards.
 var copyLists = i18n.Catalog{
 	Messages: map[string]string{
-		"web.smart":      "Suggested by Smart+",
-		"web.row.more":   "More for {name}",
-		"web.row.share":  "{name}, {percent}%",
-		"web.rows.fewer": "Show fewer",
-		"web.table.more": "More",
+		"web.smart":        "Suggested by Smart+",
+		"web.smart.import": "Reads your bank statement with Smart+",
+		"web.row.more":     "More for {name}",
+		"web.row.share":    "{name}, {percent}%",
+		"web.rows.fewer":   "Show fewer",
+		"web.table.more":   "More",
 
 		"web.pager.shown": "{first} to {last} of {count}",
 		"web.pager.size":  "{count} per page",

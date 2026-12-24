@@ -163,7 +163,7 @@ var (
 		return css.Style(css.Decls("display: flex; flex-wrap: wrap; gap: 0 var(--fw-space-md)"))
 	}}
 	factStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(append(toneRules(), css.Decls("font-size: var(--fw-text-md); color: var(--fw-muted)"), css.Container(slimList, css.Decls(slimFact)))...)
+		return css.Style(append(toneRules(), css.Decls("font-size: var(--fw-text-md); color: var(--fw-muted)"), css.AttrSel(`[data-none="true"]`, css.Decls("display: none")), css.Container(slimList, css.Decls(slimFact)))...)
 	}}
 	briefFactsStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("grid-column: 2 / 5; grid-row: calc(2 + var(--moved, 0)); min-width: 0; overflow-wrap: anywhere"),
@@ -194,8 +194,9 @@ var (
 	// Rows below a row are indented by the width of the arrow. The padding of the last one is
 	// already there around them. The gaps of the lines above that nobody uses stay, and are room
 	// enough; in a wide list there are only two such lines.
+	// The rows below a row stand a step to the right of its title, beside a line that comes down from its arrow.
 	rowsBelowStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("--row-inset: 0px; grid-column: 1 / -1; grid-row: calc(5 + var(--moved, 0)); margin-block: 0 calc(-1 * var(--fw-space-sm)); padding-inline-start: var(--fw-control-icon-sm); border-block-start: var(--fw-line-subtle)"),
+		return css.Style(css.Decls("--row-inset: 0px; grid-column: 1 / -1; grid-row: calc(5 + var(--moved, 0)); margin-block: 0 calc(-1 * var(--fw-space-sm)); margin-inline-start: calc(var(--fw-control-icon-sm) / 2); padding-inline-start: calc(var(--fw-control-icon-sm) / 2 + var(--fw-space-lg)); border-inline-start: var(--fw-line-default)"),
 			css.Container(wideList, css.Decls("grid-row: 3; margin-block-start: var(--fw-space-2xs)")))
 	}}
 	rowArrowSpace = ds.Lazy{Build: func() css.Sheet { return css.Style(css.Decls("width: var(--fw-control-icon-sm)")) }}

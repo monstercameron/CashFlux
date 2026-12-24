@@ -165,8 +165,9 @@ func (e editor) draw(ctx context.Context) h.Node {
 	}
 	items := append([]h.Item{openingStyle.Sheet(), h.Ref(area)}, e.above(ctx)...)
 	// The question is put up only when it is asked, or it would open under the drawer.
-	items = append(items, plainForm(ctx, e.changed, opts), h.If(e.question.open.Get, e.question.dialog))
-	return h.Div(append(items, e.below(ctx, command, done)...)...)
+	opts.Actions = e.beside(ctx, command, done)
+	items = append(items, h.Div(buttonRoomStyle.Sheet(), h.Data("form-room", ""), plainForm(ctx, e.changed, opts)), h.If(e.question.open.Get, e.question.dialog))
+	return h.Div(items...)
 }
 
 // complete fills in what a page left out.
@@ -200,23 +201,21 @@ var buttonsStyle = ds.Lazy{Build: func() css.Sheet {
 	return css.Style(css.Decls("display: flex; flex-wrap: wrap; align-items: center; gap: var(--fw-space-sm)"))
 }}
 
-// below draws the buttons that are not about saving.
-func (e editor) below(ctx context.Context, command *Command, done func(kernel.Receipt)) []h.Item {
-	buttons := []h.Item{buttonsStyle.Sheet()}
-	for _, action := range e.actions {
-		action.Disabled = eitherOf(command.IsBusy, action.Disabled)
-		buttons = append(buttons, recordButton(ctx, action, cmp.Or(action.Variant, kit.Outline)))
-	}
+// beside returns the buttons that are not about saving. They share the row of the form.
+func (e editor) beside(ctx context.Context, command *Command, done func(kernel.Receipt)) []widgets.Action {
+	list := slices.Clone(e.actions)
 	if e.remove != nil {
-		buttons = append(buttons, Button(ctx, kit.ButtonOpts{
-			Common: kit.Common{Disabled: command.IsBusy}, Label: e.removeLabel, Variant: kit.Outline,
-			OnClick: func() { command.Run(RunOpts{Do: e.remove, Done: e.removed, Then: done, Final: e.final}) },
-		}))
+		list = append(list, widgets.Action{Label: e.removeLabel, OnClick: func() {
+			command.Run(RunOpts{Do: e.remove, Done: e.removed, Then: done, Final: e.final})
+		}})
 	}
-	if len(buttons) == 1 {
-		return nil
+	for i, action := range list {
+		action.Disabled = eitherOf(command.IsBusy, action.Disabled)
+		action.Variant = cmp.Or(action.Variant, kit.Outline)
+		action.Attrs = append(slices.Clone(action.Attrs), h.Data("aside", ""))
+		list[i] = opens(ctx, action)
 	}
-	return []h.Item{h.Div(buttons...)}
+	return WithSigns(ctx, list)
 }
 
 // saysField puts sentences between the fields and the buttons of a form, which has no other place.

@@ -196,3 +196,16 @@ func TestFocusStaysOnTheMenuOfARowThatChangedWhileItWasOpen(t *testing.T) {
 		t.Errorf("the focus is on %q", got)
 	}
 }
+
+// A group that never folds has a heading and no button, although its rows fold.
+func TestAFixedGroupHasNoArrow(t *testing.T) {
+	below := tasks("Mortgage")
+	house := design.Row{ID: "house", Title: "Housing", FoldLabel: "What is in Housing", Rows: below}
+	l := drawGroups(t, design.Group{ID: "spending", Title: "Spending", Fixed: true, Folded: true, Rows: []design.Row{house}})
+	if got := len(l.QueryAll(`[data-control="fold"][aria-expanded]`)); got != 1 {
+		t.Errorf("%d things fold, not only the row", got)
+	}
+	if text := l.Text(); !strings.Contains(text, "Spending") || !strings.Contains(text, "Mortgage") {
+		t.Errorf("the group is folded: %s", text)
+	}
+}

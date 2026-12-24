@@ -11,21 +11,29 @@ import (
 // A button shows what its first words say, and the longest beginning counts.
 func TestAButtonHasTheSignOfItsWords(t *testing.T) {
 	for label, want := range map[string]sign{
-		"Add account":        {glyph: glyph.Plus},
-		"Not now":            {glyph: glyph.Clock},
-		"Not this one":       {glyph: glyph.Close},
-		"Save":               {glyph: glyph.Check},
-		"Save a backup":      {glyph: glyph.Download},
-		"Show payments":      {glyph: glyph.Eye},
-		"Show 3 more":        {picture: picMore},
-		"12 more":            {picture: picMore},
-		"Undo":               {picture: picUndo},
-		"Set a passcode":     {picture: picLock},
-		"Change categories":  {glyph: glyph.Edit},
-		"Open the account":   {glyph: glyph.ArrowRight},
-		"Allocate something": {},
-		"Addis Ababa":        {},
-		"":                   {},
+		"Add account":              {glyph: glyph.Plus},
+		"Not now":                  {glyph: glyph.Clock},
+		"Not this one":             {glyph: glyph.Close},
+		"Save":                     {glyph: glyph.Check},
+		"Save a backup":            {glyph: glyph.Download},
+		"Show payments":            {glyph: glyph.Eye},
+		"Show 3 more":              {picture: picMore},
+		"12 more":                  {picture: picMore},
+		"Undo":                     {picture: picUndo},
+		"Set a passcode":           {picture: picLock},
+		"Change categories":        {glyph: glyph.Edit},
+		"Other category":           {picture: picCategories},
+		"Leave out of reports":     {picture: picHidden},
+		"Always file it like this": {glyph: glyph.Branch},
+		"Make it a transfer":       {picture: picTransactions},
+		"This was not a transfer":  {glyph: glyph.Close},
+		"Save as template":         {glyph: glyph.Copy},
+		"Take the category off":    {glyph: glyph.Close},
+		"Unlink":                   {glyph: glyph.Close},
+		"Open the account":         {glyph: glyph.ArrowRight},
+		"Allocate something":       {},
+		"Addis Ababa":              {},
+		"":                         {},
 	} {
 		got := actSign(label)
 		if got == nil {
@@ -58,7 +66,16 @@ func TestNoWordsHaveTwoSigns(t *testing.T) {
 func TestSignsOfButtonsInSpanish(t *testing.T) {
 	SetLanguage("es")
 	t.Cleanup(func() { SetLanguage("en") })
-	for label, want := range map[string]*picture{"Deshacer": picUndo, "Devolverlo": picUndo, "Mostrar 3 más": picMore, "Unirlas": picMerge, "Página": nil} {
+	for label, want := range map[string]*picture{
+		"Deshacer":                     picUndo,
+		"Devolverlo":                   picUndo,
+		"Mostrar 3 más":                picMore,
+		"Unirlas":                      picMerge,
+		"Otra categoría":               picCategories,
+		"Dejar fuera de los informes":  picHidden,
+		"Convertirlo en transferencia": picTransactions,
+		"Página":                       nil,
+	} {
 		got := actSign(label)
 		if got == nil {
 			got = &sign{}
@@ -67,7 +84,17 @@ func TestSignsOfButtonsInSpanish(t *testing.T) {
 			t.Errorf("%q has another sign", label)
 		}
 	}
-	for label, want := range map[string]*glyph.Symbol{"Añadir cuenta": glyph.Plus, "Abrirlo": glyph.ArrowRight, "Ahora no": glyph.Clock, "No": glyph.Close, "Posponer…": glyph.Clock} {
+	for label, want := range map[string]*glyph.Symbol{
+		"Añadir cuenta":            glyph.Plus,
+		"Abrirlo":                  glyph.ArrowRight,
+		"Ahora no":                 glyph.Clock,
+		"No":                       glyph.Close,
+		"No era una transferencia": glyph.Close,
+		"Quitar la categoría":      glyph.Close,
+		"Clasificarlo siempre así": glyph.Branch,
+		"Guardar como plantilla":   glyph.Copy,
+		"Posponer…":                glyph.Clock,
+	} {
 		if got := actSign(label); got == nil || got.glyph != want {
 			t.Errorf("%q has another sign", label)
 		}

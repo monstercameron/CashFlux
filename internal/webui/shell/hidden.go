@@ -45,8 +45,8 @@ func (c chosen) shown(groups []design.MenuGroup) []design.MenuGroup {
 // pageAt returns the id of the page of the menu that an address belongs to, or nothing.
 func pageAt(path string) string {
 	for _, group := range groups {
-		for _, d := range group.Pages {
-			if path == d.Path || d.Path != "/" && strings.HasPrefix(path, d.Path+"/") {
+		for _, d := range group.Entries {
+			if path == d.Address || d.Address != "/" && strings.HasPrefix(path, d.Address+"/") {
 				return d.ID
 			}
 		}

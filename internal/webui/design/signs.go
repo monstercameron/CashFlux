@@ -141,6 +141,11 @@ var (
 
 	// The label swings on its hole.
 	picCategories = &picture{"categories", []signPart{{path: "M4 4h7l9 9-7 7-9-9zM8 8v.1", x: 8, y: 8, move: swung(16)}}}
+	// The slash draws itself across the eye.
+	picHidden = &picture{"hidden", []signPart{
+		{path: "M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12zM15 12a3 3 0 1 1-6 0 3 3 0 0 1 6 0"},
+		{path: "M4 4l16 16", move: drawn(signNow)},
+	}}
 	// Both sliders are moved.
 	picSettings = &picture{"settings", []signPart{
 		{path: "M4 7h9M17 7h3M4 17h3M11 17h9"}, {path: "M15 5a2 2 0 1 0 0 4 2 2 0 0 0 0-4", move: away("translateX(-5px)", signSteady, signNow)}, {path: "M9 15a2 2 0 1 0 0 4 2 2 0 0 0 0-4", move: away("translateX(5px)", signSteady, signNow)},

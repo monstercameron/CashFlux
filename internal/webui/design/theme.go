@@ -79,8 +79,15 @@ func GlobalCSS(theme ds.Config) []css.GlobalRule {
 		css.Global(css.LayerBase, "body", css.Decls("margin: 0; background: var(--fw-bg); color-scheme: var(--fw-color-scheme)")),
 		// The button of a message stands beside its words where it fits, so that the message covers less of
 		// the page. The widget always puts it below them: monstercameron/GoWebFrameWidgets#284.
+		// The icon, first line of words, action button and close button share one vertical centre line;
+		// the widget aligns them at the top edge, so a shorter icon and single line sit above the close button.
+		css.Global(css.LayerWhen, "[data-toast-width] [data-tone]", css.Decls("--toast-row: var(--fw-control-icon-sm)")),
+		css.GlobalMedia(css.LayerWhen, ds.Coarse, "[data-toast-width] [data-tone]", css.Decls("--toast-row: var(--fw-touch-target)")),
+		css.Global(css.LayerWhen, "[data-toast-width] [data-tone] > span:first-child", css.Decls("margin-block-start: calc((var(--toast-row) - var(--fw-text-xl)) / 2)")),
 		css.Global(css.LayerWhen, "[data-toast-width] [data-tone] > span + div", css.Decls("flex-flow: row wrap; align-items: center; column-gap: var(--fw-space-sm)")),
-		css.Global(css.LayerWhen, "[data-toast-width] [data-tone] > span + div > :first-child", css.Decls("flex: 1 1 8rem")),
+		css.Global(css.LayerWhen, "[data-toast-width] [data-tone] > span + div > :first-child", css.Decls("--toast-line: var(--fw-text-md); flex: 1 1 8rem; line-height: var(--fw-leading-normal); padding-block: max(0px, calc((var(--toast-row) - var(--toast-line) * var(--fw-leading-normal)) / 2))"),
+			css.Container("(max-width: "+ds.Value("--fw-size-toast-narrow")+")", css.Decls("padding-block: 0"))),
+		css.Global(css.LayerWhen, "[data-toast-width] [data-tone] > span + div > :first-child:has(> strong)", css.Decls("--toast-line: var(--fw-text-base)")),
 		// With large letters on a phone the words of a message and of a choice need the room more than the
 		// edges do.
 		css.Global(css.LayerWhen, "[data-toast-width] > [data-tone], [data-columns] > label[data-checked]", css.Decls("padding-inline: min(var(--fw-space-md), 4.5vw)")),
@@ -123,5 +130,5 @@ func GlobalCSS(theme ds.Config) []css.GlobalRule {
 		css.Global(css.LayerWhen, `:is([role="dialog"], [role="alertdialog"]) h2:first-child`, css.Decls("font-size: min(var(--fw-text-xl), 7.5vw)")),
 		// A title has a line of its own, and without one there is nothing to keep the first setting apart from.
 		css.Global(css.LayerWhen, "[data-setting]:first-child", css.Decls("border-block-start: 0; padding-block-start: 0")),
-	}, slices.Concat(oneLook(), contrast(), areaRules(), signRules(), choiceRules(), menuSignRules(), turnRules(), formSigns(), recordTableRules(), galleryRules(), menuRules(), dockRules(), messageRules(), fillRules())...), theme.Globals()...), paperCSS(theme)...)
+	}, slices.Concat(oneLook(), contrast(), areaRules(), signRules(), choiceRules(), menuSignRules(), turnRules(), formSigns(), buttonRowRules(), recordTableRules(), calendarDayRules(), galleryRules(), menuRules(), dockRules(), messageRules(), fillRules())...), theme.Globals()...), paperCSS(theme)...)
 }

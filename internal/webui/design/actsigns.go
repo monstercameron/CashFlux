@@ -63,8 +63,8 @@ var actSigns = []labelSign{
 		"es": {"seleccionar", "pagos"},
 	}},
 	{sign{glyph: glyph.Close}, map[string][]string{
-		"en": {"clear", "cancel", "close", "stop", "dismiss", "no", "not", "leave", "skip", "forget", "unlink", "untick", "give them up", "ignore", "give up", "it does not", "does not", "disconnect", "turn off", "sign out"},
-		"es": {"vaciar", "cancelar", "cerrar", "detener", "parar", "descartar", "no", "omitir", "olvidar", "desenlazar", "quitar el enlace", "desmarcar", "renunciar", "ignorar", "desconectar", "desactivar", "cerrar sesión", "limpiar", "borrar la búsqueda", "dejar fuera", "este pago no", "excluir", "quitar filtros", "quitar los filtros", "desvincular"},
+		"en": {"clear", "cancel", "close", "stop", "dismiss", "no", "not", "leave", "skip", "forget", "unlink", "untick", "give them up", "ignore", "give up", "it does not", "does not", "disconnect", "turn off", "sign out", "take the category off", "this was not a transfer"},
+		"es": {"vaciar", "cancelar", "cerrar", "detener", "parar", "descartar", "no", "omitir", "olvidar", "desenlazar", "quitar el enlace", "desmarcar", "renunciar", "ignorar", "desconectar", "desactivar", "cerrar sesión", "limpiar", "borrar la búsqueda", "este pago no", "excluir", "quitar filtros", "quitar los filtros", "desvincular", "quitar la categoría"},
 	}},
 	{sign{glyph: glyph.Clock}, map[string][]string{
 		"en": {"today", "in a month", "not now", "later", "remind", "decide later", "snooze", "history", "tomorrow", "in a week", "next month"},
@@ -110,9 +110,13 @@ var actSigns = []labelSign{
 		"en": {"groups", "files", "file", "keep a copy in files"},
 		"es": {"grupos", "archivos", "archivar", "guardar una copia en archivos", "clasificar"},
 	}},
+	{sign{picture: picHidden}, map[string][]string{
+		"en": {"leave out of reports"},
+		"es": {"dejar fuera"},
+	}},
 	{sign{glyph: glyph.Copy}, map[string][]string{
-		"en": {"templates", "copy", "duplicate", "duplicates", "make a copy"},
-		"es": {"plantillas", "copiar", "duplicar", "duplicados", "hacer una copia"},
+		"en": {"templates", "copy", "duplicate", "duplicates", "make a copy", "save as template"},
+		"es": {"plantillas", "copiar", "duplicar", "duplicados", "hacer una copia", "guardar como plantilla"},
 	}},
 	{sign{glyph: glyph.Share}, map[string][]string{
 		"en": {"share"},
@@ -143,8 +147,8 @@ var actSigns = []labelSign{
 		"es": {"facturas y pagos fijos", "planificar", "calendario", "mes", "programar", "periodo"},
 	}},
 	{sign{glyph: glyph.Branch}, map[string][]string{
-		"en": {"split", "rules"},
-		"es": {"dividir", "reglas"},
+		"en": {"split", "rules", "always file it like this"},
+		"es": {"dividir", "reglas", "clasificarlo siempre así"},
 	}},
 	{sign{picture: picMerge}, map[string][]string{
 		"en": {"merge", "count as one", "combine"},
@@ -171,8 +175,8 @@ var actSigns = []labelSign{
 		"es": {"organizar", "colocar", "recuadros"},
 	}},
 	{sign{picture: picTransactions}, map[string][]string{
-		"en": {"move", "transfer", "exchange", "enter transfer"},
-		"es": {"mover", "transferir", "transferencia", "escribir la transferencia", "subir", "bajar", "dejarla para", "dejarlo para", "anotar transferencia"},
+		"en": {"move", "transfer", "exchange", "enter transfer", "make it a transfer"},
+		"es": {"mover", "transferir", "transferencia", "escribir la transferencia", "subir", "bajar", "dejarla para", "dejarlo para", "anotar transferencia", "convertirlo en transferencia"},
 	}},
 	{sign{picture: picDebt}, map[string][]string{
 		"en": {"pay", "record", "buy"},
@@ -183,8 +187,8 @@ var actSigns = []labelSign{
 		"es": {"dinero de sobra", "dinero libre", "redondeos", "dinero disponible", "repartir", "dar", "apartar", "apartado"},
 	}},
 	{sign{picture: picCategories}, map[string][]string{
-		"en": {"category", "categories", "change category", "choose category"},
-		"es": {"categoría", "categorías", "cambiar categoría", "cambiar la categoría", "elegir categoría", "elegir una categoría"},
+		"en": {"category", "categories", "change category", "choose category", "other category"},
+		"es": {"categoría", "categorías", "cambiar categoría", "cambiar la categoría", "elegir categoría", "elegir una categoría", "otra categoría"},
 	}},
 	{sign{picture: picBank}, map[string][]string{"en": {"banks"}, "es": {"bancos"}}},
 	{sign{picture: picGoals}, map[string][]string{"en": {"targets"}, "es": {"objetivos"}}},

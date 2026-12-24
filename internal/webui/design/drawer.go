@@ -9,6 +9,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/anim"
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
+	"github.com/monstercameron/GoWebFrameWerks/web/observers"
 
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
@@ -59,6 +60,16 @@ type DrawerOpts struct {
 }
 
 type drawerHoldKey struct{}
+type drawerNarrowKey struct{}
+
+// DrawerNarrow reports whether the drawer's owning viewport is below md, falling back to
+// observers.MatchMedia(ctx, ds.BelowMD) outside a Drawer.
+func DrawerNarrow(ctx context.Context) rx.Getter[bool] {
+	if narrow, ok := ctx.Value(drawerNarrowKey{}).(rx.Getter[bool]); ok && narrow != nil {
+		return narrow
+	}
+	return observers.MatchMedia(ctx, ds.BelowMD)
+}
 
 // drawerHold tracks saves and commands running inside an open drawer, so Escape, Cancel, or
 // clicking outside does not ask about unsaved changes or abort an in-flight save.
@@ -92,6 +103,7 @@ func Drawer(ctx context.Context, o DrawerOpts) h.Node {
 		o.id = recordID
 	}
 	hold := &drawerHold{}
+	narrow := observers.MatchMedia(ctx, ds.BelowMD)
 	open := rx.New(false)
 	shown := rx.New("") // stays while the drawer slides out
 	leaving := holdWhileLeaving(ctx)
@@ -110,7 +122,7 @@ func Drawer(ctx context.Context, o DrawerOpts) h.Node {
 	return widgets.Drawer(ctx, widgets.DrawerOpts{
 		Edge: widgets.EdgeEnd, NarrowEdge: widgets.EdgeBottom, Height: widgets.SheetHeightTall,
 		SurfaceOpts: widgets.SurfaceOpts{
-			Common: kit.Common{ID: o.id}, Open: open, Dismissible: true, CloseOnOutside: true,
+			Common: kit.Common{ID: o.id}, Open: open, Width: widgets.WidthLg, Dismissible: true, CloseOnOutside: true,
 			BeforeClose: func(widgets.CloseReason) bool {
 				if hold.busy() {
 					return false
@@ -120,9 +132,9 @@ func Drawer(ctx context.Context, o DrawerOpts) h.Node {
 			},
 			Title: kit.Fn(func(t *rx.Track) string { return o.Title(shown.Get(t)).Getter(ctx)(t) }),
 			Body: func(ctx context.Context) h.Node {
-				bodyCtx := context.WithValue(ctx, drawerHoldKey{}, hold)
+				bodyCtx := context.WithValue(context.WithValue(ctx, drawerHoldKey{}, hold), drawerNarrowKey{}, narrow)
 				return h.Div(startInForm(bodyCtx), h.Key(shown.Get, func(ctx context.Context, key string) h.Node {
-					return o.Body(context.WithValue(ctx, drawerHoldKey{}, hold), key, o.Close)
+					return o.Body(context.WithValue(context.WithValue(ctx, drawerHoldKey{}, hold), drawerNarrowKey{}, narrow), key, o.Close)
 				}))
 			},
 		},

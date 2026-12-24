@@ -3,6 +3,7 @@
 package design
 
 import (
+	"context"
 	"fmt"
 	"strconv"
 
@@ -12,12 +13,12 @@ import (
 )
 
 // factsAbreast are the facts of a row in columns of their own where the list is wide.
-func factsAbreast(item rx.Read[Row]) h.Node {
+func factsAbreast(ctx context.Context, item rx.Read[Row]) h.Node {
 	line := []h.Item{abreastStyle.Sheet()}
 	for i := range min(len(item.Peek().Facts), maxFacts) {
 		fact := func(t *rx.Track) Fact { return at(item.Get(t).Facts, i) }
 		line = append(line, h.Span(abreastFact.Sheet(), css.BindProp("--place", rx.Const(strconv.Itoa(firstFact+i))), h.BindAttr("data-none", func(t *rx.Track) string { return boolText(fact(t).Text == "") }),
-			toneAttr(func(t *rx.Track) Tone { return fact(t).Tone }), h.Text(func(t *rx.Track) string { return fact(t).Text })))
+			toneAttr(func(t *rx.Track) Tone { return fact(t).Tone }), factSign(ctx, fact), h.Text(func(t *rx.Track) string { return fact(t).Text })))
 	}
 	return h.Div(line...)
 }

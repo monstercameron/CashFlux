@@ -25,6 +25,22 @@ var smartStyle = ds.Lazy{Build: func() css.Sheet {
 // Smart marks a button as a suggestion of Smart+, which means that a service made it and not this device.
 func Smart(ctx context.Context, a widgets.Action) widgets.Action {
 	a.ID += "-smart" // so that a row is drawn again when its suggestion comes from somewhere else
-	a.Attrs = append(a.Attrs[:len(a.Attrs):len(a.Attrs)], smartStyle.Sheet(), h.Attr("title", i18n.T(ctx, "web.smart")), h.Data("smart", "true"))
+	return smartMark(ctx, a, "web.smart")
+}
+
+// SmartWith marks a button that uses Smart+ when pressed, using titleKey for its tooltip instead of saying
+// that Smart+ suggested it.
+func SmartWith(ctx context.Context, a widgets.Action, titleKey string) widgets.Action {
+	return smartMark(ctx, a, titleKey)
+}
+
+func smartMark(ctx context.Context, a widgets.Action, titleKey string) widgets.Action {
+	a.Attrs = append(a.Attrs[:len(a.Attrs):len(a.Attrs)], smartStyle.Sheet(), h.Attr("title", i18n.T(ctx, titleKey)), h.Data("smart", "true"))
 	return a
+}
+
+// SmartEntry marks a menu entry as using Smart+. menuSigns draws the plus on its glyph.
+func SmartEntry(e widgets.MenuEntry) widgets.MenuEntry {
+	e.Attrs = append(e.Attrs[:len(e.Attrs):len(e.Attrs)], h.Data("smart", "true"))
+	return e
 }

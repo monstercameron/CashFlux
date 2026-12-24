@@ -90,7 +90,7 @@ func (s *steps) buttons(ctx context.Context) h.Node {
 			Label:  kit.Msg(label), Variant: kit.Ghost, OnClick: func() { s.move(by) },
 		})
 	}
-	return h.Div(buttonsStyle.Sheet(),
+	return h.Div(filterRowStyle.Sheet(),
 		button("form-undo", "web.form.undo", "Control+Z Meta+Z", -1),
 		button("form-redo", "web.form.redo", "Control+Shift+Z Control+Y Meta+Shift+Z", 1))
 }

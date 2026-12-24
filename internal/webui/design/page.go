@@ -15,6 +15,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/css"
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/head"
+	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 	"github.com/monstercameron/GoWebFrameWerks/web/observers"
 
@@ -34,6 +35,10 @@ type PageOpts struct {
 	Scope func(context.Context) h.Node
 	// Main is the page's one primary action. Leave it out when the member may not use it.
 	Main *widgets.Action
+	// Second is an optional secondary action drawn directly before Main, at most one, for something people
+	// look for next to the main action. It follows MainWhen like Main, and on phones stands first in the
+	// page's menu instead of beside Main.
+	Second *widgets.Action
 	// MainWhen shows the main action only while it is true, for example while the member may edit.
 	MainWhen rx.Getter[bool]
 	// More are the other actions of the page, shown in a menu.
@@ -224,13 +229,40 @@ func pageHead(ctx context.Context, o PageOpts, title rx.Getter[string]) h.Node {
 	return h.Header(items...)
 }
 
-// pageActions are the menu of the page and its main action, which comes last.
+// pageActions are the menu of the page, an optional second action, and its main action, which comes last.
 func pageActions(ctx context.Context, o PageOpts) []h.Item {
 	var items []h.Item
-	if o.MoreFn != nil {
-		items = append(items, moreMenu(o.MoreFn, o.OnMore))
-	} else if len(o.More) > 0 {
-		items = append(items, moreMenu(rx.Const(o.More), o.OnMore))
+	entries := o.MoreFn
+	if entries == nil && len(o.More) > 0 {
+		entries = rx.Const(o.More)
+	}
+	var phone rx.Getter[bool]
+	if o.Second != nil {
+		phone = observers.MatchMedia(ctx, ds.BelowMD)
+		shown := o.MainWhen
+		if shown == nil {
+			shown = rx.Const(true)
+		}
+		base, entry := entries, secondEntry(ctx, *o.Second)
+		entries = func(t *rx.Track) []widgets.MenuEntry {
+			var list []widgets.MenuEntry
+			if base != nil {
+				list = base(t)
+			}
+			if !phone(t) || !shown(t) || hasEntry(list, entry.ID) {
+				return list
+			}
+			return append([]widgets.MenuEntry{entry}, list...)
+		}
+	}
+	if entries != nil {
+		items = append(items, moreMenu(entries, o.OnMore))
+	}
+	if o.Second != nil {
+		second := *o.Second
+		items = append(items, h.If(func(t *rx.Track) bool {
+			return !phone(t) && (o.MainWhen == nil || o.MainWhen(t))
+		}, func(ctx context.Context) h.Node { return secondButton(ctx, second) }))
 	}
 	if o.Main != nil {
 		button := func(ctx context.Context) h.Node { return mainButton(ctx, *o.Main) }
@@ -241,6 +273,31 @@ func pageActions(ctx context.Context, o PageOpts) []h.Item {
 		}
 	}
 	return items
+}
+
+func secondButton(ctx context.Context, action widgets.Action) h.Node {
+	if action.Variant == kit.Primary {
+		action.Variant = kit.Outline
+	}
+	return mainButton(ctx, action)
+}
+
+func secondEntry(ctx context.Context, action widgets.Action) widgets.MenuEntry {
+	onSelect := action.OnClick
+	if action.Href != "" {
+		href, before, rc := action.Href, action.OnClick, router.From(ctx)
+		onSelect = func() {
+			if before != nil {
+				before()
+			}
+			goTo(rc, href)
+		}
+	}
+	return widgets.MenuEntry{ID: action.ID, Label: action.Label, Disabled: action.Disabled, OnSelect: onSelect}
+}
+
+func hasEntry(list []widgets.MenuEntry, id string) bool {
+	return id != "" && slices.ContainsFunc(list, func(e widgets.MenuEntry) bool { return e.ID == id })
 }
 
 func mainButton(ctx context.Context, action widgets.Action) h.Node {

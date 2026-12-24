@@ -22,7 +22,7 @@ import (
 )
 
 func TestRecord(t *testing.T) {
-	left, bills, closed := rx.New("$38"), rx.New(false), rx.New(false)
+	left, bills := rx.New("$38"), rx.New(false)
 	copy := i18n.Catalog{Messages: map[string]string{"part.left": "{amount} left.", "part.late": "One bill is late."}}
 	s := webuitest.New(t).Open(t, "/part", "/part?month=2026-02", func(ctx context.Context, rc *router.Context) h.Node {
 		body := func(text string) func(context.Context) h.Node {
@@ -44,7 +44,6 @@ func TestRecord(t *testing.T) {
 				{Title: kit.Lit("Note"), Body: body("Blue folder")},
 				{Title: kit.Lit("Still to pay"), When: bills.Get, Body: body("Rent")},
 			},
-			Close: func() { closed.Set(true) },
 		}))
 	}, copy)
 	s.WaitFor("the answer", func() bool { return strings.Contains(s.Text(), "$38 left.") })
@@ -62,9 +61,10 @@ func TestRecord(t *testing.T) {
 	s.WaitFor("the address of the bill", func() bool { return address(s) == "month=2026-02&open=pay" })
 	s.Press("button", "Edit")
 	s.WaitFor("the address of the form", func() bool { return address(s) == "month=2026-02&open=edit" })
-	s.Press("button", "Close")
-	if !closed.Peek() {
-		t.Error("the record did not close")
+	for _, button := range s.QueryAll("button") {
+		if strings.TrimSpace(button.Text()) == "Close" {
+			t.Error("the record still offers a Close button at the end")
+		}
 	}
 }
 
