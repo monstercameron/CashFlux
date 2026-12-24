@@ -119,13 +119,16 @@ func firstBelow(days []dashboard.CashDay, least money.Money) *dashboard.CashDay 
 	return &days[i]
 }
 
-// cashMark is the lowest day. A line without bills has none.
+// cashMark is the lowest day from today on. A line without bills has none.
 func cashMark(ctx context.Context, s sheet) *design.LineMark {
 	if s.Cash == nil || len(s.Cash.Moves) == 0 {
 		return nil
 	}
-	low := s.Cash.Low
-	mark := &design.LineMark{Day: low.Day, Text: i18n.T(ctx, "web.dashboard.cash.lowest", i18n.Str("amount", design.AmountText(low.Amount)))}
+	low, key := s.Cash.Low, "web.dashboard.cash.lowest"
+	if firstBelow(s.Cash.Past, low.Amount) != nil {
+		key = "web.dashboard.cash.ahead" // The line shows a lower day that is over.
+	}
+	mark := &design.LineMark{Day: low.Day, Text: i18n.T(ctx, key, i18n.Str("amount", design.AmountText(low.Amount)))}
 	switch {
 	case low.Amount.IsNegative():
 		mark.Tone = design.Bad

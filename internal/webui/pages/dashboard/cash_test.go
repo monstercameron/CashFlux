@@ -175,6 +175,15 @@ func TestTheCashDayByDay(t *testing.T) {
 }
 
 // A late bill has a line of its own, and is part of the bills that are more than there is.
+func TestALowerDayThatIsOver(t *testing.T) {
+	h := household(t)
+	kerneltest.Seed(t, h.Fixture, kernel.Transactions,
+		domain.Transaction{ID: "sofa", AccountID: "checking", Date: on(3, 5), Payee: "Sofas", Amount: usd(-280000)},
+		domain.Transaction{ID: "back", AccountID: "checking", Date: on(3, 9), Payee: "Sofas", Amount: usd(280000)})
+	s := h.open(t, "/")
+	s.WaitFor("the lowest day to come", has(s, "Lowest ahead: $2,466"))
+}
+
 func TestLateBillsInTheSum(t *testing.T) {
 	h := household(t)
 	rent := bill(120050)

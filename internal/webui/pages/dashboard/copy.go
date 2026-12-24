@@ -81,6 +81,7 @@ var pageMessages = map[string]string{
 	"web.dashboard.cash.low":    "The bills leave less than the {amount} you want to keep, from {day} on.",
 	"web.dashboard.cash.out":    "The money runs out {day}.",
 	"web.dashboard.cash.lowest": "Lowest: {amount}",
+	"web.dashboard.cash.ahead":  "Lowest ahead: {amount}",
 	"web.dashboard.cash.late":   "{name} (late)",
 	"web.dashboard.cash.goals":  "This line takes off bills only. The amount at the top also takes off {amount} for goals and planned transfers.",
 	"web.dashboard.cash.keep":   "This line takes off bills only. The amount at the top also takes off {amount} for goals, planned transfers and what you keep back.",
