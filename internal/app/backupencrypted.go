@@ -5,8 +5,10 @@
 package app
 
 import (
+	"errors"
 	"strings"
 
+	"github.com/monstercameron/CashFlux/internal/backupcheck"
 	"github.com/monstercameron/CashFlux/internal/cryptobox"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 )
@@ -134,9 +136,9 @@ func openBackup(data []byte) {
 // applyPlainBackup parses and validates a decrypted (or never-encrypted) backup
 // before asking the person to confirm replacing their data.
 func applyPlainBackup(data []byte) {
-	env, err := parseBackupForRestore(data)
+	env, err := backupcheck.Read(data)
 	if err != nil {
-		if isNewerBackupErr(err) {
+		if errors.Is(err, backupcheck.ErrNewer) {
 			paletteNotify(uistate.T("backup.restoreNewer"), true)
 			return
 		}
