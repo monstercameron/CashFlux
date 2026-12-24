@@ -114,7 +114,11 @@ func (p *page) load(ctx context.Context) {
 	})
 	if canSplit {
 		asked := rx.New(false)
-		stopgap.AfterFirstPaint(ctx, func() { asked.Set(true) })
+		stopgap.AfterFirstPaint(ctx, func() {
+			if ctx.Err() == nil {
+				asked.Set(true)
+			}
+		})
 		p.found = design.ReadBy(ctx, asked.Get, func(ctx context.Context, ready bool) (assistant.Page, error) {
 			if !ready {
 				return assistant.Page{}, nil
@@ -169,10 +173,17 @@ func (p *page) title(ctx context.Context, t *rx.Track) string {
 
 // body is a conversation, or the three views while none is open.
 func (p *page) body(ctx context.Context) h.Node {
+	findingsError := func(t *rx.Track) bool {
+		return p.deferFindings && p.found != nil && !p.isOpen(t) && p.view(t) == askView && p.found.Err(t) != nil
+	}
 	return h.IfElse(p.isOpen, p.conversationView, func(ctx context.Context) h.Node {
 		view := rx.New(p.view(rx.Untracked()))
 		rx.WatchSync(ctx, func(t *rx.Track) { view.Set(p.view(t)) })
-		return design.Tabs(ctx, widgets.TabsOpts{
+		return h.Fragment(
+			h.If(findingsError, func(ctx context.Context) h.Node {
+				return design.LoadFailed(ctx, p.found.Err(rx.Untracked()), p.found.Reload)
+			}),
+			design.Tabs(ctx, widgets.TabsOpts{
 			Label: kit.Msg("web.assistant.view"), Value: view,
 			Tabs: []widgets.Tab{
 				{ID: askView, Label: kit.Msg("web.assistant.view.ask"), Body: p.startView},
@@ -185,7 +196,7 @@ func (p *page) body(ctx context.Context) h.Node {
 				}
 				p.rc.SetQuery(viewKey, id)
 			},
-		})
+		}))
 	})
 }
 

@@ -44,7 +44,12 @@ func (p *page) opening(ctx context.Context, t *rx.Track) *design.Opening {
 				out.Answer, out.Links = findingsAnswer(ctx, merged)
 				return out
 			}
+			if p.found.Err(t) != nil {
+				// The inline error notice with Try again is shown in the body; do not stay on "Checking…".
+				return out
+			}
 			out.Answer = []design.Sentence{design.Say("web.assistant.answer.checking")}
+			out.Pending = true
 			return out
 		}
 		out.Answer, out.Links = findingsAnswer(ctx, start)
