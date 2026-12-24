@@ -16,20 +16,47 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/goals"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/stopgap"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
+// placeholderStops gives the immediate pre-load slider a midpoint at the goal's present monthly
+// amount so a user can drag either left or right before the kernel's stops arrive.
+const (
+	placeholderStops = 101
+	placeholderMid   = 50
+)
+
+type pendingDrag struct {
+	goalID    string
+	amount    int64
+	hasAmount bool
+	step      int
+	settled   bool
+}
+
 // trial is the goal whose amount a month can be dragged, with everything the amounts would do. The
-// kernel has worked out every stop, so the picture follows the hand at once.
+// page draws the slider at the present value at once and loads the stops after the first paint, or
+// on the first touch, focus, or drag, whichever comes first.
 type trial struct {
 	// of is the goal that is chosen: the one in the address, or the first that gets money.
-	of   rx.Getter[string]
-	data *design.Data[goals.Trial]
-	stop *rx.Signal[float64]
+	of             rx.Getter[string]
+	asked          *rx.Signal[bool]
+	data           *design.Data[goals.Trial]
+	stop           *rx.Signal[float64]
+	placeholderVal *rx.Signal[float64]
+	pending        *pendingDrag
+	hadFocus       bool
 }
 
 func (p *page) tries(ctx context.Context) *trial {
-	tr := &trial{stop: rx.New(0.0)}
+	hasDeepLink := p.rc.Query(rx.Untracked(), tryKey) != "" || p.rc.Query(rx.Untracked(), withKey) != ""
+	tr := &trial{
+		asked:          rx.New(hasDeepLink),
+		stop:           rx.New(0.0),
+		placeholderVal: rx.New(float64(placeholderMid)),
+	}
 	tr.of = func(t *rx.Track) string {
 		asked, first := p.rc.Query(t, tryKey), ""
 		s, _ := p.data.Get(t)
@@ -44,14 +71,34 @@ func (p *page) tries(ctx context.Context) *trial {
 		}
 		return first
 	}
-	tr.data = design.ReadBy(ctx, tr.of, func(ctx context.Context, id string) (goals.Trial, error) {
+	tr.data = design.ReadBy(ctx, func(t *rx.Track) string {
+		id := tr.of(t)
+		if id == "" || !tr.asked.Get(t) {
+			return ""
+		}
+		return id
+	}, func(ctx context.Context, id string) (goals.Trial, error) {
 		if id == "" {
 			return goals.Trial{}, nil
 		}
 		return p.area.Trial(ctx, id)
 	})
 	rx.WatchSync(ctx, func(t *rx.Track) {
-		now, _ := tr.data.Get(t)
+		id := tr.of(t)
+		now, ok := tr.data.Get(t)
+		if !ok || now.GoalID == "" || now.GoalID != id {
+			return
+		}
+		if tr.pending != nil && tr.pending.goalID == id && len(now.Stops) > 0 {
+			drag := tr.pending
+			tr.pending = nil
+			at := closestStop(now.Stops, drag)
+			tr.stop.Set(float64(at))
+			if drag.settled {
+				p.put(map[string]string{tryKey: id, withKey: strconv.FormatInt(now.Stops[at].Monthly.Amount, 10)})
+			}
+			return
+		}
 		at := slices.IndexFunc(now.Stops, func(s goals.Stop) bool { return strconv.FormatInt(s.Monthly.Amount, 10) == p.rc.Query(t, withKey) })
 		if at < 0 {
 			at = now.Now
@@ -59,6 +106,33 @@ func (p *page) tries(ctx context.Context) *trial {
 		tr.stop.Set(float64(at))
 	})
 	return tr
+}
+
+func (tr *trial) request() {
+	if !tr.asked.Peek() {
+		tr.asked.Set(true)
+	}
+}
+
+func closestStop(stops []goals.Stop, drag *pendingDrag) int {
+	if !drag.hasAmount {
+		return min(max((drag.step*(len(stops)-1)+(placeholderStops-1)/2)/(placeholderStops-1), 0), len(stops)-1)
+	}
+	best := 0
+	bestDiff := stops[0].Monthly.Amount - drag.amount
+	if bestDiff < 0 {
+		bestDiff = -bestDiff
+	}
+	for i := 1; i < len(stops); i++ {
+		diff := stops[i].Monthly.Amount - drag.amount
+		if diff < 0 {
+			diff = -diff
+		}
+		if diff < bestDiff {
+			best, bestDiff = i, diff
+		}
+	}
+	return best
 }
 
 // loaded returns the trial of the chosen goal, once it is there.
@@ -83,6 +157,49 @@ func (tr *trial) trying(t *rx.Track) (goals.Stop, bool) {
 	return stop, ok && int(tr.stop.Get(t)) != now.Now
 }
 
+func placeholderAmount(row goals.Row, stop int) money.Money {
+	var cur string
+	var base int64
+	if row.Monthly != nil {
+		cur, base = row.Monthly.Currency, row.Monthly.Amount
+	} else if row.Have != nil {
+		cur = row.Have.Currency
+	} else if row.Target != nil {
+		cur = row.Target.Currency
+	}
+	if base <= 0 {
+		return money.Zero(cur)
+	}
+	amt, err := money.MulDiv(base, int64(stop), int64(placeholderMid), money.RoundHalfAwayFromZero)
+	if err != nil {
+		return money.Zero(cur)
+	}
+	return money.New(max(amt, 0), cur)
+}
+
+func placeholderSays(row goals.Row, stop int) []design.Sentence {
+	key := "web.goals.trial."
+	amt := placeholderAmount(row, stop)
+	parts := []design.Part{
+		design.Word("goal", row.Name),
+		design.Word("amount", design.AmountText(amt)),
+		design.Word("short", ""),
+		design.Figure("month", monthOf(row.Finish), design.Plain),
+	}
+	var out []design.Sentence
+	if row.Finish.IsZero() {
+		out = append(out, design.Say(key+"never", parts...))
+	} else {
+		out = append(out, design.Say(key+"month", parts...))
+	}
+	out = append(out, already(row)...)
+	if row.Flat != nil && stop == placeholderMid {
+		out = append(out, design.Say("web.goals.open.growth", design.Word("percent", design.Percent(row.Growth))))
+		out = append(out, flat(row.Flat)...)
+	}
+	return out
+}
+
 // amounts stands under the chosen goal: its amount a month to drag, what that does, and the ways on.
 func (p *page) amounts(ctx context.Context, id string) h.Node {
 	goal := func(t *rx.Track) goals.Row {
@@ -98,44 +215,91 @@ func (p *page) amounts(ctx context.Context, id string) h.Node {
 	count := func(t *rx.Track) int {
 		now, ok := p.trial.loaded(t)
 		if !ok {
-			return -1
+			return -placeholderStops
 		}
 		return len(now.Stops)
 	}
+	requestNow := func(h.Event) { p.trial.request() }
+	// Schedule loading after the first paint so opening never waits on Trial.
+	if !p.trial.asked.Peek() {
+		stopgap.AfterFirstPaint(ctx, p.trial.request)
+	}
 	return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
-		func(context.Context) h.Node {
-			// Another number of stops is another slider.
-			return h.Key(count, func(ctx context.Context, stops int) h.Node {
-				switch stops {
-				case -1:
-					return h.Fragment()
-				case 0:
-					return h.P(design.Say("web.goals.trial.bill", design.Word("goal", name(rx.Untracked()))).Nodes(ctx))
-				}
-				return design.WhatIf(ctx, design.WhatIfOpts{
-					ID: "monthly", Label: kit.Msg("web.goals.trial.amount"), Value: p.trial.stop, Stops: stops,
-					Format: func(i int) string {
-						now, _ := p.trial.loaded(rx.Untracked())
-						return design.AmountText(now.Stops[min(i, len(now.Stops)-1)].Monthly)
-					},
-					Says: func(t *rx.Track) []design.Sentence {
-						stop, _ := p.trial.at(t)
-						out := append(whatComes(name(t), id, stop), already(goal(t))...)
-						if _, tried := p.trial.trying(t); !tried && goal(t).Flat != nil {
-							out = append(out, design.Say("web.goals.open.growth", design.Word("percent", design.Percent(goal(t).Growth))))
-							out = append(out, flat(goal(t).Flat)...)
+		func(ctx context.Context) h.Node {
+			return h.Div(
+				h.On("pointerdown", requestNow),
+				h.On("focusin", func(h.Event) { p.trial.hadFocus = true; p.trial.request() }),
+				h.On("focusout", func(h.Event) { p.trial.hadFocus = false }),
+				h.On("keydown", requestNow),
+				h.On("input", requestNow),
+				// Another number of stops is another slider.
+				h.Key(count, func(ctx context.Context, stops int) h.Node {
+					switch {
+					case stops == -placeholderStops:
+						return p.placeholderSlider(ctx, id, goal)
+					case stops == 0:
+						return h.P(design.Say("web.goals.trial.bill", design.Word("goal", name(rx.Untracked()))).Nodes(ctx))
+					}
+					return h.Div(h.OnMount(func(context.Context, *h.ElRef) {
+						if p.trial.hadFocus {
+							stopgap.FocusByID("monthly")
 						}
-						return out
-					},
-					Settled: func(int) {
-						stop, _ := p.trial.at(rx.Untracked())
-						p.put(map[string]string{tryKey: id, withKey: strconv.FormatInt(stop.Monthly.Amount, 10)})
-					},
-				})
-			})
+					}), design.WhatIf(ctx, design.WhatIfOpts{
+						ID: "monthly", Label: kit.Msg("web.goals.trial.amount"), Value: p.trial.stop, Stops: stops,
+						Format: func(i int) string {
+							now, _ := p.trial.loaded(rx.Untracked())
+							return design.AmountText(now.Stops[min(i, len(now.Stops)-1)].Monthly)
+						},
+						Says: func(t *rx.Track) []design.Sentence {
+							stop, _ := p.trial.at(t)
+							out := append(whatComes(name(t), id, stop), already(goal(t))...)
+							if _, tried := p.trial.trying(t); !tried && goal(t).Flat != nil {
+								out = append(out, design.Say("web.goals.open.growth", design.Word("percent", design.Percent(goal(t).Growth))))
+								out = append(out, flat(goal(t).Flat)...)
+							}
+							return out
+						},
+						Settled: func(int) {
+							stop, _ := p.trial.at(rx.Untracked())
+							p.put(map[string]string{tryKey: id, withKey: strconv.FormatInt(stop.Monthly.Amount, 10)})
+						},
+					}))
+				}),
+			)
 		},
 		func(ctx context.Context) h.Node { return p.trialActions(ctx, id, goal) },
 	}})
+}
+
+func (p *page) placeholderSlider(ctx context.Context, id string, goal rx.Getter[goals.Row]) h.Node {
+	p.trial.placeholderVal.Set(float64(placeholderMid))
+	recordDrag := func(v float64, settled bool) {
+		row := goal(rx.Untracked())
+		step := min(max(int(v+0.5), 0), placeholderStops-1)
+		amt := placeholderAmount(row, step)
+		p.trial.pending = &pendingDrag{
+			goalID:    id,
+			amount:    amt.Amount,
+			hasAmount: row.Monthly != nil && row.Monthly.Amount > 0,
+			step:      step,
+			settled:   settled,
+		}
+		p.trial.request()
+	}
+	rx.WatchSync(ctx, func(t *rx.Track) {
+		v := p.trial.placeholderVal.Get(t)
+		if v != float64(placeholderMid) {
+			recordDrag(v, false)
+		}
+	})
+	return design.WhatIf(ctx, design.WhatIfOpts{
+		ID: "monthly", Label: kit.Msg("web.goals.trial.amount"), Value: p.trial.placeholderVal, Stops: placeholderStops,
+		Format: func(i int) string { return design.AmountText(placeholderAmount(goal(rx.Untracked()), i)) },
+		Says: func(t *rx.Track) []design.Sentence {
+			return placeholderSays(goal(t), min(max(int(p.trial.placeholderVal.Get(t)+0.5), 0), placeholderStops-1))
+		},
+		Settled: func(i int) { recordDrag(float64(i), true) },
+	})
 }
 
 // trialActions keep the amount that is tried, or lead to the other things that can be done about the
