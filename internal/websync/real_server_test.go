@@ -141,10 +141,20 @@ type realGRPCaller struct {
 	failBlob            *atomic.Bool
 	mu                  sync.Mutex
 	callMu              sync.Mutex
+	onCall              func(method string)
 	conn                *grpc.ClientConn
 	lastPutSnapshotJSON []byte
 	lastPutSnapshotFile []byte
 	lastGetSnapshotFile []byte
+}
+
+func (c *realGRPCaller) recordCall(method string) {
+	c.mu.Lock()
+	fn := c.onCall
+	c.mu.Unlock()
+	if fn != nil {
+		fn(method)
+	}
 }
 
 func (c *realGRPCaller) close() {
@@ -156,6 +166,7 @@ func (c *realGRPCaller) close() {
 }
 
 func (c *realGRPCaller) Invoke(ctx context.Context, endpoint, token, method string, request, response any) error {
+	c.recordCall(method)
 	if c.failBlob != nil && c.failBlob.Load() && strings.Contains(method, "BlobSync") {
 		return &rpcprotocol.Error{Code: "Unavailable", Message: "injected blob outage"}
 	}
@@ -314,9 +325,56 @@ func (*realGRPCaller) DownloadBlob(context.Context, string, string, string, any)
 	return nil, errors.New("realGRPCaller: DownloadBlob unimplemented")
 }
 
-func (*realGRPCaller) Stream(context.Context, string, string, string, any) (serverlink.Events, error) {
-	return nil, errors.New("realGRPCaller: Stream unimplemented")
+func (c *realGRPCaller) Stream(ctx context.Context, endpoint, token, method string, request any) (serverlink.Events, error) {
+	c.recordCall(method)
+	if c.wire != nil {
+		return c.wire.Stream(ctx, endpoint, token, method, request)
+	}
+	c.mu.Lock()
+	if c.conn == nil {
+		conn, err := syncbridge.DialEndpoint(context.Background(), c.dial)
+		if err != nil {
+			c.mu.Unlock()
+			return nil, err
+		}
+		c.conn = conn
+	}
+	conn := c.conn
+	c.mu.Unlock()
+
+	sctx, cancel := context.WithCancel(ctx)
+	callCtx := syncbridge.WithDeviceID(syncbridge.WithBearerToken(sctx, token), "real-test-device")
+	stream, err := conn.NewStream(callCtx, &grpc.StreamDesc{ServerStreams: true}, method, grpccodec.CallOptions()...)
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+	if err := stream.SendMsg(request); err != nil {
+		cancel()
+		return nil, err
+	}
+	if err := stream.CloseSend(); err != nil {
+		cancel()
+		return nil, err
+	}
+	return &realGRPCStream{stream: stream, cancel: cancel}, nil
 }
+
+type realGRPCStream struct {
+	stream grpc.ClientStream
+	cancel context.CancelFunc
+}
+
+func (s *realGRPCStream) Next(context.Context) (json.RawMessage, error) {
+	var raw json.RawMessage
+	err := s.stream.RecvMsg(&raw)
+	if err == nil || err == io.EOF {
+		return raw, err
+	}
+	return nil, &rpcprotocol.Error{Code: status.Code(err).String(), Message: status.Convert(err).Message()}
+}
+
+func (s *realGRPCStream) Close() { s.cancel() }
 
 type originRT struct {
 	page string
@@ -787,6 +845,8 @@ func testRealServerPoints1And2CombineConflictAndSafetyCopies(t *testing.T, useWi
 	}
 
 	// Point 2b: Overlapping edit on the same account enters SyncConflict (no auto-overwrite!).
+	// Pause devB's listener while staging its concurrent edit so Watch does not pull first.
+	devB.syncer.NotifyOffline()
 	putTestAccount(t, devA.app, "acc-shared", "Server Side Checking", 50000, "USD")
 	devA.syncer.Committed(ctx, kernel.Receipt{Command: "account.put"})
 	if err := devA.syncer.SyncNow(ctx); err != nil {
@@ -796,6 +856,7 @@ func testRealServerPoints1And2CombineConflictAndSafetyCopies(t *testing.T, useWi
 	beforeSynced := devB.onSynced.Load()
 	putTestAccount(t, devB.app, "acc-shared", "Local Side Checking", 77700, "USD")
 	devB.syncer.Committed(ctx, kernel.Receipt{Command: "account.put"})
+	devB.syncer.NotifyOnline()
 	if err := devB.syncer.SyncNow(ctx); err != nil {
 		t.Fatalf("devB SyncNow conflict: %v", err)
 	}
@@ -1673,6 +1734,8 @@ func testRealServerResolveCombineConvergesBothDevices(t *testing.T, useWire bool
 	}
 
 	// Both devices edit acc-shared and add a distinct account each.
+	// Pause devB's listener while both devices stage their concurrent edits.
+	devB.syncer.NotifyOffline()
 	putTestAccount(t, devA.app, "acc-shared", "Server Edit", 50000, "USD")
 	putTestAccount(t, devA.app, "acc-a-only", "From A", 21000, "USD")
 	devA.keeper.Committed(ctx, kernel.Receipt{Command: "accounts.edit"})
@@ -1689,6 +1752,7 @@ func testRealServerResolveCombineConvergesBothDevices(t *testing.T, useWire bool
 	if err := devB.keeper.Save(ctx); err != nil {
 		t.Fatal(err)
 	}
+	devB.syncer.NotifyOnline()
 	if err := devB.syncer.SyncNow(ctx); err != nil {
 		t.Fatalf("devB SyncNow conflict: %v", err)
 	}

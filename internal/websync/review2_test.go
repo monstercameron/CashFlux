@@ -338,7 +338,9 @@ func (*r2Caller) DownloadBlob(context.Context, string, string, string, any) ([]b
 }
 
 func (*r2Caller) Stream(context.Context, string, string, string, any) (serverlink.Events, error) {
-	return nil, errors.New("r2Caller: Stream unimplemented")
+	// Return Unimplemented so review2/3/4 tests that exercise unary RPCs do not
+	// flip connection.Tab to Unreachable when StartSync starts its background listener.
+	return nil, &rpcprotocol.Error{Code: "Unimplemented", Message: "watch not implemented"}
 }
 
 type r2OriginRT struct {
@@ -359,6 +361,7 @@ type r2ConnKeeper struct {
 	rec connection.Record
 }
 
+// Take lets everybody go on at once, as a browser without locks does.
 func (m *r2ConnKeeper) Take(context.Context) (func(), error) { return func() {}, nil }
 func (m *r2ConnKeeper) Read(context.Context) (connection.Record, error) {
 	m.mu.Lock()

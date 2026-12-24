@@ -30,7 +30,17 @@ client sealed, says in which order it came, and can read none of it. Everything 
 
 With the calls of step 2: the account, the ids of workspace, device and change, how large each blob is, when it came and
 in which order, and which change a snapshot covers. With step 3, a watch event carries only the workspace id and a head
-number. With step 4:
+number. `internal/websync` listens on `BlobSync.Watch` while sync is on, the household is not the sample, the app is
+unlocked, somebody is signed in, the browser is online, and the window is visible (stopping after 1 minute hidden). Only
+one window per browser holds the `cashflux:sync-listen` lock so open windows do not exhaust HTTP/1.1 connections; when
+that window closes, hides for more than a minute, locks, signs out, goes offline, or stops sync, another visible window
+takes over. Other open windows receive applied updates the same way as after a poll: writing the synced household and
+generation to `browserstore` fires `browserstore.Watch`, which runs `keeper.Elsewhere` and `device.Follow`. Incoming
+events whose head exceeds the saved `AppliedSeq` sync immediately through the same serialized path as background sync
+(ignoring echoes of this device's own writes). Lost streams retry with jittered 1 second to 1 minute backoff (resetting
+after 30 seconds open), expired tokens renew through `connection`, permanent refusals (`Unimplemented`,
+`PermissionDenied`, `FailedPrecondition`, `InvalidArgument`, `NotFound`) stop watching until the next start or sign-in,
+and the 1 minute poll remains as a safety net. With step 4:
 
 - **Keyring blobs (`PutKeyring` / `GetKeyring`)** use `internal/keyring`'s canonical v2 JSON format (checked with
   `keyring.IsSealed`). The server can read the format version, current and retained key versions, key ids, key checks,

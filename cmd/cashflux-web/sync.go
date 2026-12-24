@@ -24,6 +24,7 @@ type syncConfig struct {
 	Household   websync.SyncHousehold
 	Save        func(ctx context.Context) error
 	Alone       func(ctx context.Context, do func() error) error
+	ListenAlone func(ctx context.Context, name string, do func()) error
 	CanEdit     func() bool
 	AllowUpload bool
 	SameSite    string
@@ -48,6 +49,7 @@ func newWebSync(cfg syncConfig) *websync.Sync {
 		Household:   cfg.Household,
 		Save:        cfg.Save,
 		Alone:       cfg.Alone,
+		ListenAlone: cfg.ListenAlone,
 		CanEdit:     cfg.CanEdit,
 		AllowUpload: cfg.AllowUpload,
 		SameSite:    cfg.SameSite,

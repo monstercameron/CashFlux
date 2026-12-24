@@ -110,6 +110,10 @@ type Options struct {
 	Now          func() time.Time
 	NewID        func() string
 	Log          *slog.Logger
+	ListenAlone  func(ctx context.Context, name string, do func()) error
+	OpenStream   func(ctx context.Context, who connection.Who, method string, in any) (EventStream, error)
+	ListenAfter  func(wait time.Duration, f func()) (stop func())
+	Random       func() float64 // float: random fraction in [0,1) for reconnect jitter
 }
 
 type persistedState struct {
@@ -177,6 +181,7 @@ type Sync struct {
 	labelScope           conflictcheckpoint.Scope
 	labelCache           map[[32]byte]labelCacheEntry
 	labelCacheAge        uint64
+	listen               listenState
 }
 
 var (
@@ -273,6 +278,7 @@ func (s *Sync) Close() {
 	if s.bgCancel != nil {
 		s.bgCancel()
 	}
+	s.closeListener()
 	if stop != nil {
 		stop()
 	}
@@ -320,6 +326,7 @@ func (s *Sync) ForgetPasscode() {
 	s.passcode = ""
 	s.clearLabelCacheLocked()
 	s.mu.Unlock()
+	s.stopListener()
 }
 
 // NotifyUnlocked is called when the device lock screen unlocks CashFlux. It re-reads
@@ -330,14 +337,13 @@ func (s *Sync) NotifyUnlocked() {
 		s.scheduleSync(0)
 		s.ensurePolling()
 	}
+	s.ensureListening()
 }
 
 // NotifyVisible is called when the app window returns to view, triggering a sync check.
 func (s *Sync) NotifyVisible() {
 	_ = s.syncBook()
-	if s.canAutoSync() {
-		s.scheduleSync(0)
-	}
+	s.notifyVisible()
 }
 
 // NotifyOffline marks the device offline so automatic sync pauses until online again.
@@ -346,6 +352,7 @@ func (s *Sync) NotifyOffline() {
 	s.offline = true
 	eng := s.engine
 	s.mu.Unlock()
+	s.stopListener()
 	if eng != nil {
 		eng.NotifyOffline()
 	}
@@ -363,6 +370,7 @@ func (s *Sync) NotifyOnline() {
 	if s.canAutoSync() {
 		s.scheduleSync(0)
 	}
+	s.ensureListening()
 }
 
 // Start loads saved sign-in and sync state and schedules an opening sync when active.
@@ -377,10 +385,12 @@ func (s *Sync) Start(ctx context.Context) error {
 		return err
 	}
 	_ = s.syncBook()
+	s.resetListenRefusal()
 	if s.canAutoSync() {
 		s.scheduleSync(0)
 		s.ensurePolling()
 	}
+	s.ensureListening()
 	return nil
 }
 
@@ -681,6 +691,8 @@ func (s *Sync) FindServer(ctx context.Context, address string) error {
 		return err
 	}
 	if changedServer {
+		s.resetListenRefusal()
+		s.stopListener()
 		s.mu.Lock()
 		s.engine = nil
 		s.caughtUp = false
@@ -758,7 +770,9 @@ func (s *Sync) SignIn(ctx context.Context, draft settings.SignInDraft) error {
 	if err := s.savePersisted(next); err != nil {
 		return err
 	}
+	s.resetListenRefusal()
 	if changedServer {
+		s.stopListener()
 		s.mu.Lock()
 		s.engine = nil
 		s.caughtUp = false
@@ -970,6 +984,8 @@ func (s *Sync) StartSync(ctx context.Context, householdID string) error {
 	s.afterSyncRun(eng)
 	s.syncLabelIfNeeded(ctx, scope, devID, true)
 	s.ensurePolling()
+	s.resetListenRefusal()
+	s.ensureListening()
 	s.notify(ctx, "sync.start")
 	return nil
 }
@@ -1124,6 +1140,7 @@ func (s *Sync) Unlock(ctx context.Context, passcode string) error {
 		}
 		s.afterSyncRun(eng)
 		s.ensurePolling()
+		s.ensureListening()
 	}
 	s.notify(ctx, "sync.unlock")
 	return nil
@@ -1168,6 +1185,8 @@ func (s *Sync) SignOut(ctx context.Context) error {
 	s.lastStatus = syncengine.StatusSnapshot{}
 	s.mu.Unlock()
 
+	s.resetListenRefusal()
+	s.stopListener()
 	_, err := s.o.Tab.SignOut(ctx)
 	s.notify(ctx, "sync.signOut")
 	return err
@@ -1257,6 +1276,7 @@ func (s *Sync) StopSync(ctx context.Context) error {
 	s.lastReason = ""
 	s.lastStatus = syncengine.StatusSnapshot{}
 	s.mu.Unlock()
+	s.stopListener()
 	s.notify(ctx, "sync.stop")
 	return nil
 }
@@ -1317,6 +1337,7 @@ func (s *Sync) DeleteServerCopy(ctx context.Context, name string) error {
 	s.lastReason = ""
 	s.lastStatus = syncengine.StatusSnapshot{}
 	s.mu.Unlock()
+	s.stopListener()
 
 	calls := serverlink.Calls{Door: s.o.Tab}
 	var v2Out backendrpc.BlobSyncDeleteWorkspaceResponse
@@ -1670,6 +1691,9 @@ func (s *Sync) syncBook() error {
 	}
 	s.mu.Unlock()
 
+	if switched {
+		s.stopListener()
+	}
 	if switched && s.o.Save == nil && s.o.App != nil {
 		if cur, cErr := s.o.App.Store().ChangeCursor(); cErr == nil {
 			s.mu.Lock()
@@ -1955,6 +1979,10 @@ func (s *Sync) scheduleRetryIfNeeded(eng *syncengine.Engine) {
 func (s *Sync) backgroundSync(ctx context.Context) {
 	s.turn.Lock()
 	defer s.turn.Unlock()
+	s.backgroundSyncLocked(ctx)
+}
+
+func (s *Sync) backgroundSyncLocked(ctx context.Context) {
 	if !s.canAutoSync() {
 		return
 	}
