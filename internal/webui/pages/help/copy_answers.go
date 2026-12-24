@@ -6,8 +6,8 @@ package help
 // at most three sentences. It puts the name of a button in quotes and spells it as the page with the
 // button does, which TestHelpNamesWhatIsThere compares.
 //
-// An answer says what the app does today. where, backup, passcode, device, assistant, offline and
-// security speak of something that is not there yet: change them in the commit that adds it.
+// An answer says what the app does today. backup, passcode, device, offline and security speak of
+// something that is not there yet: change them in the commit that adds it.
 var copyAnswers = map[string]string{
 	"web.help.begin.q":     "Where do I begin?",
 	"web.help.begin.a":     "Add the account you pay from, with today's balance. Then add what you spend, or bring in a file from your bank. A budget and a goal can wait until you have seen a month.",
@@ -78,7 +78,7 @@ var copyAnswers = map[string]string{
 	"web.help.device.words": "sync, cloud, phone, tablet, server",
 
 	"web.help.where.q":     "Where is my data?",
-	"web.help.where.a":     "In this browser, on this device, and nowhere else. This version does not save it yet: what you enter is gone when you reload or close the page.",
+	"web.help.where.a":     "In this browser, on this device. It leaves the device only if you turn on sync or use an AI feature.",
 	"web.help.where.words": "privacy, private, storage, server, upload, save, lost, gone, reload, delete, erase, reset, everything",
 
 	"web.help.backup.q":     "How do I make a backup?",
@@ -94,7 +94,7 @@ var copyAnswers = map[string]string{
 	"web.help.passcode.words": "password, lock, forgot, pin, security",
 
 	"web.help.assistant.q":     "What does the assistant get to see?",
-	"web.help.assistant.a":     "It works out its answers on this device, and nothing is sent to anybody. You cannot connect an AI service yet, so it answers only what it can work out itself, such as what you can spend and which bills are due.",
+	"web.help.assistant.a":     "It answers what it can on this device, and nothing leaves until you turn on an AI service and agree. Before anything is sent, you see what would go, to whom, and the most it can cost. Helpers you turn on send without asking each time.",
 	"web.help.assistant.words": "ai, openai, key, privacy, chat",
 
 	"web.help.offline.q":     "Does it work without the internet?",
