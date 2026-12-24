@@ -53,7 +53,7 @@ func (v *View) table(name string) (*tableData, error) {
 		}
 	}
 	if !ok {
-		records, err := v.k.storage.List(v.ctx, v.base, name)
+		records, err := v.listTable(name)
 		if err != nil {
 			return nil, err
 		}
@@ -62,6 +62,54 @@ func (v *View) table(name string) (*tableData, error) {
 	}
 	v.loaded[name] = data
 	return data, nil
+}
+
+// listChunkSize keeps each cold Transactions read/decode piece under ~50 ms on Pixel 7 4x.
+const listChunkSize = 200
+
+type listChunker interface {
+	ListPage(ctx context.Context, at Version, table, afterID string, limit int) ([]Record, bool, error)
+}
+
+// listTable loads a table; on WASM it reads Transactions in bounded pages pinned
+// to v.base so the UI frame paints first and stays touchable between chunks.
+func (v *View) listTable(name string) ([]Record, error) {
+	if !chunkReadsEnabled || name != Transactions.table {
+		return v.k.storage.List(v.ctx, v.base, name)
+	}
+	chunker, ok := v.k.storage.(listChunker)
+	if !ok {
+		return v.k.storage.List(v.ctx, v.base, name)
+	}
+	return readChunked(v.ctx, chunker, v.base, name, listChunkSize, yieldChunk)
+}
+
+// readChunked fetches a table in bounded pages pinned to a single Version.
+// If storage reports ErrStale on any piece, nothing is cached and the caller retries.
+func readChunked(ctx context.Context, chunker listChunker, at Version, name string, limit int, yield func(context.Context) error) ([]Record, error) {
+	if yield != nil {
+		if err := yield(ctx); err != nil {
+			return nil, err
+		}
+	}
+	var all []Record
+	afterID := ""
+	for {
+		page, more, err := chunker.ListPage(ctx, at, name, afterID, limit)
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, page...)
+		if !more || len(page) == 0 {
+			return all, nil
+		}
+		afterID = page[len(page)-1].ID
+		if yield != nil {
+			if err := yield(ctx); err != nil {
+				return nil, err
+			}
+		}
+	}
 }
 
 func (v *View) record(table, id string) (json.RawMessage, error) {

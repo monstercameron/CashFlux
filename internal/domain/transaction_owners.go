@@ -86,8 +86,12 @@ func (t Transaction) MarshalJSON() ([]byte, error) {
 	return json.Marshal(transactionJSON(t))
 }
 
-// DecodeTransaction decodes a Transaction in one JSON pass and migrates legacy single-owner fields.
+// DecodeTransaction decodes a Transaction using a non-reflecting fast path and
+// falls back to encoding/json for uncommon fields, escapes, unknown keys, or errors.
 func DecodeTransaction(data []byte, dst *Transaction) error {
+	if fastDecodeTransaction(data, dst) {
+		return nil
+	}
 	var decoded transactionJSON
 	if err := json.Unmarshal(bytes.TrimSpace(data), &decoded); err != nil {
 		return err

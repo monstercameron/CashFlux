@@ -302,18 +302,35 @@ func decodedTable[T any](r Reader, c Collection[T]) (*tableData, []T, error) {
 		return nil, nil, err
 	}
 	data.mu.Lock()
-	defer data.mu.Unlock()
 	if values, ok := data.decoded.([]T); ok {
+		data.mu.Unlock()
 		return data, values, nil
 	}
-	values := make([]T, len(data.raw))
-	for i, record := range data.raw {
+	raw := data.raw
+	verify := data.verify
+	data.mu.Unlock()
+
+	values := make([]T, len(raw))
+	for i, record := range raw {
+		if chunkReadsEnabled && c.table == Transactions.table && i > 0 && i%listChunkSize == 0 {
+			if view, ok := r.(*View); ok {
+				if err = yieldChunk(view.ctx); err != nil {
+					return nil, nil, err
+				}
+			}
+		}
 		if err = unmarshalWith(c, record.Data, &values[i]); err != nil {
 			return nil, nil, fmt.Errorf("kernel: read %s %q: %w", c.table, record.ID, err)
 		}
 	}
+
+	data.mu.Lock()
+	defer data.mu.Unlock()
+	if existing, ok := data.decoded.([]T); ok {
+		return data, existing, nil
+	}
 	data.decoded, data.raw = values, nil
-	if data.verify {
+	if verify {
 		data.check, err = unchangedCheck(c.table, data.ids, values)
 	} else {
 		ids := data.ids
