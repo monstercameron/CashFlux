@@ -20,10 +20,11 @@ const (
 
 // BlobChange carries one opaque encrypted change and its server-assigned sequence.
 type BlobChange struct {
-	ChangeID string `json:"changeId"`
-	DeviceID string `json:"deviceId"`
-	Blob     []byte `json:"blob"`
-	Seq      int64  `json:"seq,omitempty"`
+	ChangeID  string `json:"changeId"`
+	DeviceID  string `json:"deviceId"`
+	Blob      []byte `json:"blob"`
+	Seq       int64  `json:"seq,omitempty"`
+	ChainHash string `json:"chainHash,omitempty"`
 }
 
 // AppendChangesRequest appends one encrypted batch to a workspace log.
@@ -34,12 +35,22 @@ type AppendChangesRequest struct {
 	Snapshot bool `json:"snapshot,omitempty"`
 	// ExpectedHead binds a write to the log prefix this device actually applied.
 	ExpectedHead *int64 `json:"expectedHead,omitempty"`
+	// ExpectedHash binds an ExpectedHead write to the server's chain hash at ExpectedHead.
+	ExpectedHash string `json:"expectedHash,omitempty"`
+	// BaseSeq and BaseHash let record appends verify the server's history at BaseSeq
+	// still matches what this device applied, without blocking concurrent appends on the
+	// same timeline.
+	BaseSeq  *int64 `json:"baseSeq,omitempty"`
+	BaseHash string `json:"baseHash,omitempty"`
 }
 
 // AppendChangesResponse returns the stable sequence for each requested change.
 type AppendChangesResponse struct {
-	Seqs  []int64 `json:"seqs"`
-	Stale bool    `json:"stale,omitempty"`
+	Seqs      []int64  `json:"seqs"`
+	Stale     bool     `json:"stale,omitempty"`
+	Head      int64    `json:"head,omitempty"`
+	HeadHash  string   `json:"headHash,omitempty"`
+	SeqHashes []string `json:"seqHashes,omitempty"`
 }
 
 // ListChangesRequest pages the change log after a sequence cursor.
@@ -51,8 +62,10 @@ type ListChangesRequest struct {
 
 // ListChangesResponse returns changes and the current workspace head.
 type ListChangesResponse struct {
-	Changes []BlobChange `json:"changes"`
-	Head    int64        `json:"head"`
+	Changes   []BlobChange `json:"changes"`
+	Head      int64        `json:"head"`
+	HeadHash  string       `json:"headHash,omitempty"`
+	SinceHash string       `json:"sinceHash,omitempty"`
 }
 
 // PutSnapshotRequest stores an opaque snapshot covering a log sequence.
@@ -74,9 +87,10 @@ type GetSnapshotRequest struct {
 
 // GetSnapshotResponse contains the newest snapshot when one exists.
 type GetSnapshotResponse struct {
-	Found     bool   `json:"found"`
-	CoversSeq int64  `json:"coversSeq"`
-	Blob      []byte `json:"blob,omitempty"`
+	Found      bool   `json:"found"`
+	CoversSeq  int64  `json:"coversSeq"`
+	CoversHash string `json:"coversHash,omitempty"`
+	Blob       []byte `json:"blob,omitempty"`
 }
 
 // GetKeyringRequest asks for a workspace's opaque wrapped-key blob.

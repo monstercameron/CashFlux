@@ -475,6 +475,252 @@ func testRealServerBackupRollbackReconcilesWithoutLoss(t *testing.T, useWire boo
 			}
 		})
 	})
+
+	t.Run("caught-up and passed restored server when another device writes first", func(t *testing.T) {
+		for _, extra := range []struct {
+			name   string
+			writes int
+		}{
+			{name: "exact head", writes: 2},
+			{name: "past head", writes: 3},
+		} {
+			t.Run(extra.name, func(t *testing.T) {
+				r2WithTimeout(t, 20*time.Second, func(ctx context.Context) {
+					srv := newRollbackRealServer(t, useWire)
+					userID := "rb-890-" + extra.name
+
+					devA := srv.track(bootR2Device(t, ctx, srv.r2, "rb890-a-"+extra.name, r2BootOpts{setPasscode: true}))
+					if err := devA.app.PutAccount(edgeAccount("acc-base", "Base", 10000)); err != nil {
+						t.Fatal(err)
+					}
+					devA.keeper.Committed(ctx, kernel.Receipt{Command: "accounts.add"})
+					if err := devA.keeper.Save(ctx); err != nil {
+						t.Fatal(err)
+					}
+					devA.signInAndStart(ctx, srv.r2, userID, true, "")
+					wsID := r2ServerWorkspaceID(t, ctx, devA)
+
+					devB := srv.track(bootR2Device(t, ctx, srv.r2, "rb890-b-"+extra.name, r2BootOpts{setPasscode: true}))
+					devB.signInAndStart(ctx, srv.r2, userID, false, wsID)
+
+					// Backup at seq 1 (acc-base only).
+					srv.takeBackup()
+
+					// Advance both devA and devB to seq 3.
+					for _, item := range []struct {
+						id   string
+						name string
+						amt  int64
+					}{
+						{"acc-post-1", "Post Backup 1", 42000},
+						{"acc-post-2", "Post Backup 2", 43000},
+					} {
+						if err := devA.app.PutAccount(edgeAccount(item.id, item.name, item.amt)); err != nil {
+							t.Fatal(err)
+						}
+						devA.keeper.Committed(ctx, kernel.Receipt{Command: "accounts.add"})
+						if err := devA.keeper.Save(ctx); err != nil {
+							t.Fatal(err)
+						}
+						if err := devA.syncer.SyncNow(ctx); err != nil {
+							t.Fatalf("devA SyncNow(%s): %v", item.id, err)
+						}
+					}
+					if err := devB.syncer.SyncNow(ctx); err != nil {
+						t.Fatalf("devB SyncNow to seq 3: %v", err)
+					}
+
+					// Restore server back to seq 1 backup.
+					srv.restoreBackup()
+
+					// Another device writes to the restored server FIRST, pushing head to 3 (exact) or 4 (past).
+					devOther := srv.track(bootR2Device(t, ctx, srv.r2, "rb890-other-"+extra.name, r2BootOpts{setPasscode: true}))
+					devOther.signInAndStart(ctx, srv.r2, userID, false, wsID)
+					want := map[string]int64{
+						"acc-base":   10000,
+						"acc-post-1": 42000,
+						"acc-post-2": 43000,
+					}
+					for i := 1; i <= extra.writes; i++ {
+						id := "acc-other-" + string(rune('0'+i))
+						amt := int64(50000 + i*1000)
+						want[id] = amt
+						if err := devOther.app.PutAccount(edgeAccount(id, "Other "+id, amt)); err != nil {
+							t.Fatal(err)
+						}
+						devOther.keeper.Committed(ctx, kernel.Receipt{Command: "accounts.add"})
+						if err := devOther.keeper.Save(ctx); err != nil {
+							t.Fatal(err)
+						}
+						if err := devOther.syncer.SyncNow(ctx); err != nil {
+							t.Fatalf("devOther SyncNow(%s): %v", id, err)
+						}
+					}
+
+					// Device B syncs: must detect the diverging history and enter SyncConflict.
+					if err := devB.syncer.SyncNow(ctx); err != nil {
+						t.Fatalf("devB SyncNow after caught-up restore: %v", err)
+					}
+					stB, err := devB.syncer.SyncStatus(ctx)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if stB.State != settings.SyncConflict {
+						t.Fatalf("devB state = %q, want SyncConflict (must detect caught-up restore)", stB.State)
+					}
+
+					conflict, err := devB.syncer.Conflict(ctx)
+					if err != nil || conflict.ID == "" {
+						t.Fatalf("Conflict() = (%+v, %v)", conflict, err)
+					}
+					if err := devB.syncer.Resolve(ctx, conflict.ID, settings.ResolveCombine); err != nil {
+						t.Fatalf("devB ResolveCombine: %v", err)
+					}
+					if err := devOther.syncer.SyncNow(ctx); err != nil {
+						t.Fatalf("devOther SyncNow after resolve: %v", err)
+					}
+					devC := srv.track(bootR2Device(t, ctx, srv.r2, "rb890-c-"+extra.name, r2BootOpts{setPasscode: true}))
+					devC.signInAndStart(ctx, srv.r2, userID, false, wsID)
+
+					for label, got := range map[string]map[string]int64{
+						"devB":     accountIDsAndBalances(devB.app),
+						"devOther": accountIDsAndBalances(devOther.app),
+						"devC":     accountIDsAndBalances(devC.app),
+					} {
+						if !maps.Equal(got, want) {
+							t.Fatalf("%s accounts = %v, want %v", label, got, want)
+						}
+					}
+				})
+			})
+		}
+	})
+
+	t.Run("three devices with unsent changes converge after caught-up restore", func(t *testing.T) {
+		r2WithTimeout(t, 30*time.Second, func(ctx context.Context) {
+			srv := newRollbackRealServer(t, useWire)
+			userID := "rb-890-3dev"
+
+			devA := srv.track(bootR2Device(t, ctx, srv.r2, "rb890-3-a", r2BootOpts{setPasscode: true}))
+			if err := devA.app.PutAccount(edgeAccount("acc-base", "Base", 10000)); err != nil {
+				t.Fatal(err)
+			}
+			devA.keeper.Committed(ctx, kernel.Receipt{Command: "accounts.add"})
+			if err := devA.keeper.Save(ctx); err != nil {
+				t.Fatal(err)
+			}
+			devA.signInAndStart(ctx, srv.r2, userID, true, "")
+			wsID := r2ServerWorkspaceID(t, ctx, devA)
+
+			devB := srv.track(bootR2Device(t, ctx, srv.r2, "rb890-3-b", r2BootOpts{setPasscode: true}))
+			devB.signInAndStart(ctx, srv.r2, userID, false, wsID)
+			devC := srv.track(bootR2Device(t, ctx, srv.r2, "rb890-3-c", r2BootOpts{setPasscode: true}))
+			devC.signInAndStart(ctx, srv.r2, userID, false, wsID)
+
+			// Backup at seq 1.
+			srv.takeBackup()
+
+			// Advance all three devices to seq 2 (acc-post).
+			if err := devA.app.PutAccount(edgeAccount("acc-post", "Post", 20000)); err != nil {
+				t.Fatal(err)
+			}
+			devA.keeper.Committed(ctx, kernel.Receipt{Command: "accounts.add"})
+			if err := devA.keeper.Save(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if err := devA.syncer.SyncNow(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if err := devB.syncer.SyncNow(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if err := devC.syncer.SyncNow(ctx); err != nil {
+				t.Fatal(err)
+			}
+
+			// Both B and C make offline edits while at seq 2.
+			for _, pair := range []struct {
+				d   *r2Device
+				id  string
+				amt int64
+			}{
+				{devB, "acc-b-offline", 30000},
+				{devC, "acc-c-offline", 40000},
+			} {
+				pair.d.caller.setHook(func(context.Context, string) error { return errors.New("offline") })
+				if err := pair.d.app.PutAccount(edgeAccount(pair.id, pair.id, pair.amt)); err != nil {
+					t.Fatal(err)
+				}
+				pair.d.keeper.Committed(ctx, kernel.Receipt{Command: "accounts.add"})
+				if err := pair.d.keeper.Save(ctx); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			// Restore server to seq 1; another device writes two new entries (head=3 > seq 2).
+			srv.restoreBackup()
+			devOther := srv.track(bootR2Device(t, ctx, srv.r2, "rb890-3-other", r2BootOpts{setPasscode: true}))
+			devOther.signInAndStart(ctx, srv.r2, userID, false, wsID)
+			for _, item := range []struct {
+				id  string
+				amt int64
+			}{
+				{"acc-other-1", 51000},
+				{"acc-other-2", 52000},
+			} {
+				if err := devOther.app.PutAccount(edgeAccount(item.id, item.id, item.amt)); err != nil {
+					t.Fatal(err)
+				}
+				devOther.keeper.Committed(ctx, kernel.Receipt{Command: "accounts.add"})
+				if err := devOther.keeper.Save(ctx); err != nil {
+					t.Fatal(err)
+				}
+				if err := devOther.syncer.SyncNow(ctx); err != nil {
+					t.Fatal(err)
+				}
+			}
+
+			// Both B and C come online: each must enter SyncConflict and keep all records on combine.
+			for _, d := range []*r2Device{devB, devC} {
+				d.caller.setHook(nil)
+				if err := d.syncer.SyncNow(ctx); err != nil {
+					t.Fatal(err)
+				}
+				st, err := d.syncer.SyncStatus(ctx)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if st.State != settings.SyncConflict {
+					t.Fatalf("device state = %q, want SyncConflict", st.State)
+				}
+				cf, err := d.syncer.Conflict(ctx)
+				if err != nil || cf.ID == "" {
+					t.Fatalf("Conflict() = (%+v, %v)", cf, err)
+				}
+				if err := d.syncer.Resolve(ctx, cf.ID, settings.ResolveCombine); err != nil {
+					t.Fatalf("ResolveCombine: %v", err)
+				}
+			}
+			for _, d := range []*r2Device{devB, devC, devOther} {
+				if err := d.syncer.SyncNow(ctx); err != nil {
+					t.Fatal(err)
+				}
+			}
+			want := map[string]int64{
+				"acc-base":      10000,
+				"acc-post":      20000,
+				"acc-b-offline": 30000,
+				"acc-c-offline": 40000,
+				"acc-other-1":   51000,
+				"acc-other-2":   52000,
+			}
+			for label, d := range map[string]*r2Device{"devB": devB, "devC": devC, "devOther": devOther} {
+				if got := accountIDsAndBalances(d.app); !maps.Equal(got, want) {
+					t.Fatalf("%s accounts = %v, want %v", label, got, want)
+				}
+			}
+		})
+	})
 }
 
 // TestReopenedWindowResolvesAndSyncsDuringConcurrentRefresh deterministically

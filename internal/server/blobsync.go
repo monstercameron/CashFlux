@@ -267,7 +267,10 @@ func (s *BlobSyncService) AppendChanges(ctx context.Context, req backendrpc.Appe
 	if req.ExpectedHead != nil && *req.ExpectedHead < 0 {
 		return backendrpc.AppendChangesResponse{}, status.Error(codes.InvalidArgument, "expected head must be non-negative")
 	}
-	seqs, err := s.store.appendBlobChanges(ctx, u.ID, ws, batch, req.ExpectedHead, time.Now().UTC())
+	if req.BaseSeq != nil && *req.BaseSeq < 0 {
+		return backendrpc.AppendChangesResponse{}, status.Error(codes.InvalidArgument, "base sequence must be non-negative")
+	}
+	seqs, head, headHash, seqHashes, err := s.store.appendBlobChanges(ctx, u.ID, ws, batch, req.ExpectedHead, strings.TrimSpace(req.ExpectedHash), req.BaseSeq, strings.TrimSpace(req.BaseHash), time.Now().UTC())
 	if err == errHeadChanged {
 		return backendrpc.AppendChangesResponse{Stale: true}, nil
 	}
@@ -277,7 +280,7 @@ func (s *BlobSyncService) AppendChanges(ctx context.Context, req backendrpc.Appe
 	if len(seqs) > 0 {
 		s.notifyWatchers(u.ID, ws, seqs[len(seqs)-1])
 	}
-	return backendrpc.AppendChangesResponse{Seqs: seqs}, nil
+	return backendrpc.AppendChangesResponse{Seqs: seqs, Head: head, HeadHash: headHash, SeqHashes: seqHashes}, nil
 }
 
 // ListChanges returns a bounded page of encrypted changes for the caller's workspace.
@@ -294,15 +297,15 @@ func (s *BlobSyncService) ListChanges(ctx context.Context, req backendrpc.ListCh
 	if limit <= 0 || limit > 1000 {
 		limit = 250
 	}
-	changes, head, err := s.store.listBlobChanges(ctx, u.ID, ws, req.Since, limit)
+	changes, head, headHash, sinceHash, err := s.store.listBlobChanges(ctx, u.ID, ws, req.Since, limit)
 	if err != nil {
 		return backendrpc.ListChangesResponse{}, mapBlobSyncError(err)
 	}
 	out := make([]backendrpc.BlobChange, 0, len(changes))
 	for _, c := range changes {
-		out = append(out, backendrpc.BlobChange{ChangeID: c.ChangeID, DeviceID: c.DeviceID, Seq: c.Seq, Blob: c.Blob})
+		out = append(out, backendrpc.BlobChange{ChangeID: c.ChangeID, DeviceID: c.DeviceID, Seq: c.Seq, Blob: c.Blob, ChainHash: c.ChainHash})
 	}
-	return backendrpc.ListChangesResponse{Changes: out, Head: head}, nil
+	return backendrpc.ListChangesResponse{Changes: out, Head: head, HeadHash: headHash, SinceHash: sinceHash}, nil
 }
 
 func (s *BlobSyncService) snapshotLimit() int64 {
@@ -355,11 +358,11 @@ func (s *BlobSyncService) GetSnapshot(ctx context.Context, req backendrpc.GetSna
 	} else if scanErr != nil && scanErr != sql.ErrNoRows {
 		return backendrpc.GetSnapshotResponse{}, status.Error(codes.Internal, "workspace scope could not be checked")
 	}
-	seq, b, ok, err := s.store.getBlobSnapshot(ctx, u.ID, ws)
+	seq, coversHash, b, ok, err := s.store.getBlobSnapshot(ctx, u.ID, ws)
 	if err != nil {
 		return backendrpc.GetSnapshotResponse{}, status.Error(codes.Internal, err.Error())
 	}
-	return backendrpc.GetSnapshotResponse{Found: ok, CoversSeq: seq, Blob: b}, nil
+	return backendrpc.GetSnapshotResponse{Found: ok, CoversSeq: seq, CoversHash: coversHash, Blob: b}, nil
 }
 
 // GetKeyring returns the caller's opaque wrapped workspace keys.

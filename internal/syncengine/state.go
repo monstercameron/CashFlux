@@ -28,10 +28,13 @@ const maxAckedChangeIDs = 256
 // browser storage. Every field is scoped to an exact (ServerID, AccountID,
 // WorkspaceID) triple so account or server switches can never cross-contaminate.
 type WorkspaceCursor struct {
-	ServerID             string    `json:"serverId"`
-	AccountID            string    `json:"accountId"`
-	WorkspaceID          string    `json:"workspaceId"`
-	AppliedSeq           int64     `json:"appliedSeq"`
+	ServerID    string `json:"serverId"`
+	AccountID   string `json:"accountId"`
+	WorkspaceID string `json:"workspaceId"`
+	AppliedSeq  int64  `json:"appliedSeq"`
+	// AppliedHash is the server's rolling chain hash at AppliedSeq, used to detect a
+	// restored server log even after another device writes it back up to or past AppliedSeq.
+	AppliedHash          string    `json:"appliedHash,omitempty"`
 	SnapshotSeq          int64     `json:"snapshotSeq"`
 	ChangesSinceSnapshot int       `json:"changesSinceSnapshot"`
 	LastSyncedHash       string    `json:"lastSyncedHash,omitempty"`
@@ -61,6 +64,11 @@ func (c WorkspaceCursor) HasAcked(changeID string) bool {
 // the next number. Otherwise others sent changes in between that this device still has to get, and
 // changeID is Ahead of them.
 func (c *WorkspaceCursor) RecordAck(changeID string, seq int64) {
+	c.RecordAckWithHash(changeID, seq, "")
+}
+
+// RecordAckWithHash is RecordAck carrying the server's chain hash for seq when known.
+func (c *WorkspaceCursor) RecordAckWithHash(changeID string, seq int64, hash string) {
 	changeID = strings.TrimSpace(changeID)
 	if seq > c.AppliedSeq+1 {
 		c.sentAhead(changeID)
@@ -74,6 +82,7 @@ func (c *WorkspaceCursor) RecordAck(changeID string, seq int64) {
 	}
 	if seq == c.AppliedSeq+1 {
 		c.AppliedSeq = seq
+		c.AppliedHash = hash
 		c.ChangesSinceSnapshot++
 	}
 }
@@ -86,16 +95,30 @@ func (c *WorkspaceCursor) sentAhead(changeID string) {
 
 // reached notes that this device has every change up to seq, its own included.
 func (c *WorkspaceCursor) reached(seq int64) {
+	c.reachedWithHash(seq, "")
+}
+
+// reachedWithHash notes that this device has every change up to seq with chain hash hash.
+func (c *WorkspaceCursor) reachedWithHash(seq int64, hash string) {
 	if seq > c.AppliedSeq {
 		c.ChangesSinceSnapshot += int(seq - c.AppliedSeq)
 		c.AppliedSeq = seq
+		c.AppliedHash = hash
+	} else if seq == c.AppliedSeq && c.AppliedHash == "" && hash != "" {
+		c.AppliedHash = hash
 	}
 	c.Ahead = nil
 }
 
 // rewindTo resets the cursor back to seq after the server log was restored from an older backup.
 func (c *WorkspaceCursor) rewindTo(seq int64) {
+	c.rewindToHash(seq, "")
+}
+
+// rewindToHash resets the cursor back to seq and hash after a server rollback or diverging history.
+func (c *WorkspaceCursor) rewindToHash(seq int64, hash string) {
 	c.AppliedSeq = seq
+	c.AppliedHash = hash
 	c.AckedChangeIDs = nil
 	c.Ahead = nil
 	c.SnapshotSeq = 0
@@ -290,6 +313,7 @@ type StoredConflict struct {
 	LocalJSON      json.RawMessage               `json:"localJson"`
 	ServerJSON     json.RawMessage               `json:"serverJson"`
 	ServerHeadSeq  int64                         `json:"serverHeadSeq"`
+	ServerHeadHash string                        `json:"serverHeadHash,omitempty"`
 	RequiresReview bool                          `json:"requiresReview,omitempty"`
 	CollidingKeys  []RecordKey                   `json:"collidingKeys,omitempty"`
 	PendingChanges []store.RecordChange          `json:"pendingChanges,omitempty"`
