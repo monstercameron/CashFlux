@@ -183,8 +183,10 @@ func budgetRecurringBody(props budgetRecurringBodyProps) ui.Node {
 				H2(css.Class("brc-section-title"), uistate.T("budgets.recurring.excludedTitle")),
 				Span(css.Class("brc-section-total"), props.Summary.ExcludedCount),
 			),
-			Ul(css.Class("brc-excluded-list"), Map(props.Model.Excluded, func(label string) ui.Node { return Li(label) })),
-			P(css.Class("muted"), uistate.T("budgets.recurring.excludedReason")),
+			Ul(css.Class("brc-excluded-list"), Map(props.Summary.ExcludedLines, func(line string) ui.Node { return Li(line) })),
+			P(css.Class("muted"), IfElse(props.Summary.MissingCurrencies != "",
+				Text(uistate.T("budgets.recurring.missingRates", props.Summary.MissingCurrencies)),
+				Text(uistate.T("budgets.recurring.excludedReason")))),
 		)),
 		ui.CreateElement(budgetRecurringManage, props.OnManage),
 	)

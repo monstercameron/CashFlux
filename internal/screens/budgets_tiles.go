@@ -783,7 +783,7 @@ func budgetSavingsWidget(props budgetSummaryProps) ui.Node {
 }
 
 func budgetSpreadReady(v budgetView) bool {
-	if len(v.Incomplete) > 0 || v.SavingsIncomplete {
+	if len(v.Incomplete) > 0 || v.SavingsIncomplete || v.IncomeIncomplete {
 		return false
 	}
 	for _, status := range v.Statuses {

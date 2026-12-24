@@ -54,6 +54,14 @@ func TestWindowPlan(t *testing.T) {
 			t.Errorf("%s from October %d: got %d, %v; want %d", tt.statuses[0].Budget.ID, tt.from, got, issues, tt.want)
 		}
 	}
+	// A full month plan weights each part of the month by the weekly limit in force during it:
+	// Oct 1..18 (18 days) at $500/wk ($2,166.67/mo) = $1,258.07; Oct 19..31 (13 days) at $600/wk ($2,600/mo) = $1,090.32.
+	if got, _, issues := WindowPlan(weekly, day(time.October, 1), day(time.November, 1), rates); got != 234839 || len(issues) != 0 {
+		t.Errorf("full October weekly plan with mid-month change: got %d, %v; want 234839", got, issues)
+	}
+	if got := WindowMonthlyPlanByBudget(weekly, day(time.October, 1), day(time.November, 1), rates)["w"]; got != 234839 {
+		t.Errorf("WindowMonthlyPlanByBudget full October weekly plan: got %d; want 234839", got)
+	}
 	// A budget that began within the month counts as if it had run for all of it, as its spending does. One
 	// that begins later counts nothing.
 	for begins, want := range map[time.Time]int64{day(time.October, 19): 31000, day(time.November, 1): 0} {

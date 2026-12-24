@@ -3,7 +3,9 @@
 package recurring
 
 import (
+	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -35,6 +37,15 @@ type Category struct {
 	CanBudget                bool
 }
 
+// ExcludedBill is an active recurring bill excluded from base-currency totals,
+// retaining its own amount and currency so the person can still see it.
+type ExcludedBill struct {
+	Label       string
+	Amount      money.Money
+	Currency    string
+	MissingRate bool
+}
+
 // Model is a checked, scoped summary. A missing FX rate excludes the named bill;
 // an overflowing aggregate fails the entire summary rather than showing a part.
 type Model struct {
@@ -43,6 +54,8 @@ type Model struct {
 	Categories                                      map[string]string
 	Unbudgeted                                      []Category
 	Excluded                                        []string
+	ExcludedBills                                   []ExcludedBill
+	MissingCurrencies                               []string
 	CoveredMonthly, UnbudgetedMonthly, TotalMonthly money.Money
 	Count                                           int
 	Visible                                         bool
@@ -114,7 +127,16 @@ func Build(in Input, uncategorized, unnamed string) (Model, error) {
 	for _, r := range recs {
 		amount, err := MonthlyBase(r, base, rates)
 		if err != nil {
-			out.Excluded = append(out.Excluded, ExcludedLabel(r, unnamed))
+			label := ExcludedLabel(r, unnamed)
+			missingRate := errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate)
+			code := normalize(r.Amount.Currency)
+			out.Excluded = append(out.Excluded, label)
+			out.ExcludedBills = append(out.ExcludedBills, ExcludedBill{
+				Label: label, Amount: r.Amount, Currency: code, MissingRate: missingRate,
+			})
+			if missingRate && code != "" {
+				out.MissingCurrencies = append(out.MissingCurrencies, code)
+			}
 			continue
 		}
 		out.Count++
@@ -140,6 +162,9 @@ func Build(in Input, uncategorized, unnamed string) (Model, error) {
 	out.TotalMonthly = money.New(total, base)
 	out.Unbudgeted = categoryRows(byCategory, out.Categories, base, uncategorized, in.TwoDecimals)
 	sort.Strings(out.Excluded)
+	sort.SliceStable(out.ExcludedBills, func(i, j int) bool { return out.ExcludedBills[i].Label < out.ExcludedBills[j].Label })
+	slices.Sort(out.MissingCurrencies)
+	out.MissingCurrencies = slices.Compact(out.MissingCurrencies)
 	return out, nil
 }
 

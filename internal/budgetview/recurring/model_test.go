@@ -80,6 +80,9 @@ func TestBuildPartitionsAndDoesNotMutate(t *testing.T) {
 	if !reflect.DeepEqual(got.Excluded, []string{"Unnamed bill", "alpha", "zeta"}) {
 		t.Fatalf("excluded=%v", got.Excluded)
 	}
+	if !reflect.DeepEqual(got.MissingCurrencies, []string{"ZZZ"}) || len(got.ExcludedBills) != 3 || got.ExcludedBills[0].Amount != money.New(-500, "ZZZ") || !got.ExcludedBills[0].MissingRate {
+		t.Fatalf("excluded bills=%+v missing=%v", got.ExcludedBills, got.MissingCurrencies)
+	}
 	if len(got.Unbudgeted) != 1 || got.Unbudgeted[0].CategoryName != "Food" || got.Unbudgeted[0].LimitMajor != "6.00" || !got.Unbudgeted[0].CanBudget {
 		t.Fatalf("category=%+v", got.Unbudgeted)
 	}

@@ -12,6 +12,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
+	"github.com/monstercameron/CashFlux/internal/budgetview"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -260,8 +261,24 @@ func (builder *budgetViewBuilder) addIncome(pr prefs.Prefs) {
 			operation = "calculate selected budget income"
 		}
 		slog.Error(operation, "error", err)
+		v.IncomeIncomplete = true
 		if errors.Is(err, budgeting.ErrMissingIncomeCategories) {
 			v.Incomplete = append(v.Incomplete, uistate.T("budgets.incomeCategoriesGone"))
+		} else if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {
+			monthStart, _ := budgeting.PeriodRange(domain.PeriodMonthly, in.Period.Anchor, in.Period.WeekStart)
+			months := max(1, basis.AverageMonths)
+			missing := budgetview.UnratedIncomeCurrencies(in.Transactions, dateutil.AddMonths(monthStart, -months), monthStart, in.Rates)
+			if len(missing) == 0 {
+				if code := budgetview.MissingRateCurrency(err); code != "" {
+					missing = []string{code}
+				}
+			}
+			v.IncomeMissingRates = missing
+			if len(missing) > 0 {
+				v.Incomplete = append(v.Incomplete, uistate.T("budgets.incomeMissingRates", strings.Join(missing, ", ")))
+			} else {
+				v.Incomplete = append(v.Incomplete, uistate.T("budgets.incomplete"))
+			}
 		} else {
 			v.Incomplete = append(v.Incomplete, uistate.T("budgets.incomplete"))
 		}
