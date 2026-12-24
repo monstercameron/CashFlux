@@ -34,9 +34,10 @@ func (f *facts) accountList(cleared bool, limit int) (*Accounts, error) {
 	if cleared {
 		balance = ledger.ClearedBalanceThrough
 	}
+	byAcct := f.byAccount()
 	out := &Accounts{Total: len(f.accounts)}
 	for _, account := range firstOf(f.accounts, limit) {
-		amount, err := balance(account, f.all, f.today)
+		amount, err := balance(account, byAcct[account.ID], f.today)
 		if err != nil {
 			return nil, err
 		}
@@ -54,6 +55,10 @@ func (f *facts) accountList(cleared bool, limit int) (*Accounts, error) {
 // budgetStatuses measures every budget over the period of its own that holds the given days, as
 // the Budgets page does. One that begins after their month is left out.
 func (f *facts) budgetStatuses(start, end time.Time) (statuses []budgeting.Status, unavailable []string) {
+	isToday := start.Equal(f.today) && end.Equal(f.end)
+	if isToday && f.todayBudgetsDone {
+		return slices.Clone(f.todayBudgets), slices.Clone(f.todayUnavailable)
+	}
 	input := budgeting.ViewInput{
 		Ledger:       &f.everything,
 		Period:       budgeting.ResolveViewPeriod(start, end, f.now, f.prefs.WeekStartWeekday(), f.prefs.PayAnchor()),
@@ -74,6 +79,9 @@ func (f *facts) budgetStatuses(start, end time.Time) (statuses []budgeting.Statu
 			continue
 		}
 		statuses = append(statuses, view.Status)
+	}
+	if isToday {
+		f.todayBudgets, f.todayUnavailable, f.todayBudgetsDone = slices.Clone(statuses), slices.Clone(unavailable), true
 	}
 	return statuses, unavailable
 }

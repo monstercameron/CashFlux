@@ -59,6 +59,22 @@ type facts struct {
 	// saved is what savings read and spend what toSpend returned, once somebody asked.
 	saved *saving.Book
 	spend *saving.ToSpend
+	// txnsByAcct groups f.all by AccountID once so account balance checks stay O(accounts + txns).
+	txnsByAcct map[string][]domain.Transaction
+	// todayBudgets memoizes budgetStatuses(f.today, f.end) shared by budgetNeeds and budgetList.
+	todayBudgetsDone bool
+	todayBudgets     []budgeting.Status
+	todayUnavailable []string
+}
+
+func (f *facts) byAccount() map[string][]domain.Transaction {
+	if f.txnsByAcct == nil {
+		f.txnsByAcct = make(map[string][]domain.Transaction, len(f.accounts))
+		for _, t := range f.all {
+			f.txnsByAcct[t.AccountID] = append(f.txnsByAcct[t.AccountID], t)
+		}
+	}
+	return f.txnsByAcct
 }
 
 // tomorrow is the first moment that is not part of today.

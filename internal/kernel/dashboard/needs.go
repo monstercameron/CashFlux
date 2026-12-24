@@ -64,11 +64,12 @@ func (f *facts) needs(o NeedOptions) ([]Need, error) {
 // overdrawn lists the accounts in view that are below zero.
 func (f *facts) overdrawn() ([]Need, error) {
 	var out []Need
+	byAcct := f.byAccount()
 	for _, account := range f.accounts {
 		if account.IsLiability() {
 			continue
 		}
-		balance, err := ledger.BalanceThrough(account, f.all, f.today)
+		balance, err := ledger.BalanceThrough(account, byAcct[account.ID], f.today)
 		if err != nil {
 			return nil, err
 		}
