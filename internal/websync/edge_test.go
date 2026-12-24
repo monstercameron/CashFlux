@@ -1125,6 +1125,9 @@ func TestSyncEdgeFailureHalfWay(t *testing.T) {
 	t.Run("StopSync, SignOut, and DeleteServerCopy failures preserve consistent state", func(t *testing.T) {
 		r := newEdgeRig(t, nil, 10000, "dev-hf5")
 		r.startSync(t, "")
+		// Let the background watch that starting sync opens arrive first, so that the calls
+		// counted below are only those of the action under test.
+		waitFor(t, "initial watch refused", func() bool { return r.srv.methodCount(backendrpc.MethodBlobSyncWatch) >= 1 })
 
 		r.drawer.setErr = errors.New("drawer write failed")
 		if err := r.api.StopSync(ctx); err == nil || !r.syncer.Syncing() {
