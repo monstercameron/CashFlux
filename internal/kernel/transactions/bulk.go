@@ -77,7 +77,7 @@ func (s service) PreviewChange(ctx context.Context, change Change) (ChangePrevie
 		out := ChangePreview{Categories: b.tree(), Members: b.memberChoices()}
 		var rows []domain.Transaction
 		for _, ref := range change.Transactions {
-			if t, ok := b.byID[ref.ID]; ok {
+			if t, ok := b.txnByID(ref.ID); ok {
 				rows = append(rows, t)
 			}
 		}

@@ -13,7 +13,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/ledger"
-	"github.com/monstercameron/CashFlux/internal/lookback"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
 )
@@ -80,47 +79,66 @@ func pick(a Answer, nothing, both, spent, in, back, moved Case) Case {
 	}
 }
 
-// sum adds up what the hits count for. What was spent and what came in is added up where every other
-// page has it from.
+// sum adds up what the hits count for using the already-computed counted entries on each hit,
+// matching lookback.Book.Flow(lookback.Period{To: b.today}) without rescanning the full ledger.
 func (f *filter) sum(out *Answer, hits []hit) error {
-	b, listed := f.b, make(map[string]bool, len(hits))
+	b := f.b
 	moved, err := kernel.NewSummer(b.r)
 	if err != nil {
 		return err
 	}
+	in, outSum := money.Zero(b.rates.Base), money.Zero(b.rates.Base)
+	inMiss, outMiss := map[string]bool{}, map[string]bool{}
 	for _, h := range hits {
-		listed[h.ID] = true
-		if h.entry.Kind != counted.Moved || b.later(h.Transaction) {
+		if b.later(h.Transaction) {
 			continue
 		}
-		size, err := h.entry.Value.AbsChecked()
-		if h.entry.NoRate {
-			size, err = h.entry.Own.AbsChecked()
+		if h.entry.Kind == counted.Moved {
+			size, err := h.entry.Value.AbsChecked()
+			if h.entry.NoRate {
+				size, err = h.entry.Own.AbsChecked()
+			}
+			if err == nil {
+				err = moved.Add(size)
+			}
+			if err != nil {
+				return err
+			}
+			continue
 		}
-		if err == nil {
-			err = moved.Add(size)
+		if h.entry.Own.IsZero() && h.entry.Value.IsZero() {
+			continue
 		}
-		if err != nil {
-			return err
+		switch h.entry.Kind {
+		case counted.Income:
+			if h.entry.NoRate {
+				inMiss[h.entry.Own.Currency] = true
+				continue
+			}
+			if in, err = in.Add(h.entry.Value); err != nil {
+				return err
+			}
+		case counted.Spent:
+			if h.entry.NoRate {
+				outMiss[h.entry.Own.Currency] = true
+				continue
+			}
+			val, err := h.entry.Value.NegChecked()
+			if err != nil {
+				return err
+			}
+			if outSum, err = outSum.Add(val); err != nil {
+				return err
+			}
 		}
 	}
 	out.Moved = moved.Total()
-	book, err := lookback.New(b.all, b.links, b.rates, b.today, lookback.Asked{Line: func(t domain.Transaction, l counted.Line) bool {
-		return listed[t.ID] && (!f.byLine() || f.line(t, l))
-	}})
+	out.In = kernel.Total{Amount: in, Missing: slices.Sorted(maps.Keys(inMiss))}
+	sum, err := outSum.NegChecked()
 	if err != nil {
 		return err
 	}
-	flow, err := book.Flow(lookback.Period{To: b.today})
-	if err != nil {
-		return err
-	}
-	out.In = kernel.Total{Amount: flow.In.Amount, Missing: flow.In.NoRate}
-	sum, err := flow.Out.Amount.NegChecked()
-	if err != nil {
-		return err
-	}
-	return out.spend(kernel.Total{Amount: sum, Missing: flow.Out.NoRate})
+	return out.spend(kernel.Total{Amount: sum, Missing: slices.Sorted(maps.Keys(outMiss))})
 }
 
 // spend fills in what was spent, or came back, from a sum that is negative for spending.

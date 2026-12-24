@@ -51,9 +51,13 @@ func CopiesFrom(r kernel.Reader, transactions []domain.Transaction, accounts []d
 		Recurring:    recurring,
 		Rates:        rates,
 		Name:         payeealias.NewResolver(aliases).Resolve,
-		Apart:        saidApart(r, dedupe.ApartName),
-		ApartNames:   saidApart(r, dedupe.ApartNamesName),
 	}
+	return CopiesWith(r, books)
+}
+
+// CopiesWith runs dedupe.Find on already-loaded books, filling in only Apart and ApartNames from r.
+func CopiesWith(r kernel.Reader, books dedupe.Books) ([]dedupe.Copies, error) {
+	books.Apart, books.ApartNames = saidApart(r, dedupe.ApartName), saidApart(r, dedupe.ApartNamesName)
 	return dedupe.Find(books)
 }
 

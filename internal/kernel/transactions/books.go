@@ -30,7 +30,7 @@ type books struct {
 	rates currency.Rates
 
 	all  []domain.Transaction
-	byID map[string]domain.Transaction
+	byID map[string]int
 
 	accounts   []domain.Account // by name
 	account    map[string]domain.Account
@@ -47,7 +47,7 @@ type books struct {
 
 	filer   *ruleapply.Filer
 	habits  *kernelread.Habits
-	paid    map[habit][]domain.Transaction
+	paid    map[habit][]paidItem
 	asides  reviewqueue.Resolutions
 	answers *smartAnswers
 	// copies are the groups of twice, and double has the ids of everything in them.
@@ -89,13 +89,24 @@ func readBooks(r kernel.Reader, now time.Time) (*books, error) {
 	b.names = payeealias.NewResolver(aliases)
 	b.accounts = byName(b.accounts, func(a domain.Account) (string, string) { return a.Name, a.ID })
 	b.members = byName(b.members, func(m domain.Member) (string, string) { return m.Name, m.ID })
-	b.byID = index(b.all, func(t domain.Transaction) string { return t.ID })
+	b.byID = make(map[string]int, len(b.all))
+	for i := range b.all {
+		b.byID[b.all[i].ID] = i
+	}
 	b.account = index(b.accounts, func(a domain.Account) string { return a.ID })
 	b.category = index(b.categories, func(c domain.Category) string { return c.ID })
 	b.member = index(b.members, func(m domain.Member) string { return m.ID })
 	b.counter = counted.New(b.all, b.links, b.rates)
 	b.sides = transferpair.NewSides(b.all, b.rates, b.accounts...)
 	return b, nil
+}
+
+func (b *books) txnByID(id string) (domain.Transaction, bool) {
+	i, ok := b.byID[id]
+	if !ok {
+		return domain.Transaction{}, false
+	}
+	return b.all[i], true
 }
 
 func index[T any](values []T, id func(T) string) map[string]T {

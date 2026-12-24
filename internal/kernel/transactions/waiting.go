@@ -54,16 +54,24 @@ func (b *books) tier(t domain.Transaction) (TierKind, error) {
 			return "", err
 		}
 	}
-	unlinked := b.unlinked()
-	waits := kernelread.Waiting{Exists: func(id string) bool { return b.categoryInUse(id) != "" }, Orphans: unlinked.Orphans, Asides: b.asides, Now: b.now}
+	waits := kernelread.Waiting{Exists: func(id string) bool { return b.categoryInUse(id) != "" }, Asides: b.asides, Now: b.now}
+	if t.IsTransfer() {
+		waits.Orphans = b.unlinked().Orphans
+		if !waits.Has(t) {
+			return "", nil
+		}
+		return TierBroken, nil
+	}
 	if !waits.Has(t) {
 		return "", nil
 	}
-	if t.IsTransfer() || t.HasSplits() && (!t.SplitsReconcile() || b.lacksCategory(t)) {
+	if t.HasSplits() && (!t.SplitsReconcile() || b.lacksCategory(t)) {
 		return TierBroken, nil
 	}
-	if _, ok := unlinked.Maybe[t.ID]; ok && b.unfiled(t) && !t.Reviewed && t.CountsInReports() {
-		return TierTransfer, nil
+	if b.unfiled(t) && !t.Reviewed && t.CountsInReports() {
+		if _, ok := b.unlinked().Maybe[t.ID]; ok {
+			return TierTransfer, nil
+		}
 	}
 	suggested, err := b.suggest(t)
 	switch {
