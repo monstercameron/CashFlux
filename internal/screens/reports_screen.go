@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/chartspec"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/customfields"
@@ -305,6 +304,7 @@ type deductibleRowProps struct {
 	Name       string
 	Amount     string
 	From, To   string // inclusive ledger-filter dates for the report window
+	Accounts   []domain.Account
 	Bar        ui.Node
 }
 
@@ -323,9 +323,7 @@ func deductibleRow(props deductibleRowProps) ui.Node {
 		} else {
 			f.Category = props.CategoryID
 		}
-		if app := appstate.Default; app != nil {
-			applyReportScope(&f, app.Accounts(), reportScope)
-		}
+		applyReportScope(&f, props.Accounts, reportScope)
 		f = f.Normalize()
 		filterAtom.Set(f)
 		uistate.PersistTxFilter(f)
@@ -354,6 +352,7 @@ func deductibleSection(context reportSectionContext,
 	base string,
 	fmtMinor func(int64) string,
 	win period.Window,
+	scopedAccounts []domain.Account,
 ) ui.Node {
 	// Only show the section when at least one deductible category exists.
 	hasDeductible := false
@@ -396,6 +395,7 @@ func deductibleSection(context reportSectionContext,
 			Amount:     fmtMinor(r.Amount),
 			From:       start.Format(dateutil.Layout),
 			To:         end.AddDate(0, 0, -1).Format(dateutil.Layout),
+			Accounts:   scopedAccounts,
 			Bar:        bar,
 		}))
 	}

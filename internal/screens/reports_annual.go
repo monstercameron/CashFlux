@@ -1849,8 +1849,9 @@ func rptaToolbar(app *appstate.App, sc scope.ReportScope, accountIDs []string, s
 	nameOf func(string) string, base string, res period.Resolution, from time.Time, rates currency.Rates,
 	monthFlows []reports.PeriodFlow) ui.Node {
 
+	allAccounts, members := app.Accounts(), app.Members()
 	scopeCount := len(sc.Institutions) + len(sc.Owners) + len(sc.Types) + len(sc.AccountIDs)
-	scopeChipText := rptaScopeChipText(sc, app.Accounts(), app.Members())
+	scopeChipText := rptaScopeChipText(sc, allAccounts, members)
 	scopeLabel := uistate.T("reports.scope")
 	if scopeCount > 0 {
 		scopeLabel = uistate.T("reports.scopeCount", scopeCount)
@@ -1867,7 +1868,7 @@ func rptaToolbar(app *appstate.App, sc scope.ReportScope, accountIDs []string, s
 	}
 	csvAmount := func(v int64) string { return money.FormatMinor(v, currency.Decimals(base)) }
 	memberNmMap := map[string]string{}
-	for _, m := range app.Members() {
+	for _, m := range members {
 		memberNmMap[m.ID] = m.Name
 	}
 	memberNm := func(id string) string {
@@ -1997,6 +1998,7 @@ type rptaMonthDrillProps struct {
 	Label      string
 	From, To   string // inclusive ledger-filter dates for the month
 	InProgress bool   // the month contains today — label it, don't let it read as a collapse
+	Accounts   []domain.Account
 }
 
 // rptaMonthDrill renders a month name as a drill into the ledger filtered to
@@ -2009,9 +2011,7 @@ func rptaMonthDrill(props rptaMonthDrillProps) ui.Node {
 	reportScope := uistate.UseReportScope().Get()
 	drill := ui.UseEvent(Prevent(func() {
 		f := uistate.TxFilter{From: props.From, To: props.To}
-		if app := appstate.Default; app != nil {
-			applyReportScope(&f, app.Accounts(), reportScope)
-		}
+		applyReportScope(&f, props.Accounts, reportScope)
 		f = f.Normalize()
 		filterAtom.Set(f)
 		uistate.PersistTxFilter(f)

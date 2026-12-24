@@ -266,6 +266,7 @@ func reportMotionSection(p reportMotionProps) ui.Node {
 			From:       bounds[i].Format(dateutil.Layout),
 			To:         bounds[i+1].AddDate(0, 0, -1).Format(dateutil.Layout),
 			InProgress: i == p.InProgress,
+			Accounts:   p.Series.Accounts,
 		})
 		monthRows = append(monthRows, Tr(ClassStr(rowCls),
 			Td(css.Class("rpta-td-name"), nameCell),
@@ -787,7 +788,7 @@ func reportAppendixSection(p reportAppendixProps) ui.Node {
 	fmtMinor := p.Context.formatMinor
 	// ── 09 · Appendix (tax, custom fields, metrics). ──────────────────────────
 	winForExports := period.Window{Res: period.Year, From: as}
-	deductible := deductibleSection(p.Context, activityTxns, cats, as, ae, rates, base, fmtMinor, winForExports)
+	deductible := deductibleSection(p.Context, activityTxns, cats, as, ae, rates, base, fmtMinor, winForExports, scopedAccounts)
 	var appendixBits []ui.Node
 	if deductible != nil {
 		appendixBits = append(appendixBits, deductible)

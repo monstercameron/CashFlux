@@ -44,7 +44,7 @@ func TestReportsShowUnavailableWhenCheckedPresentationCannotBePrepared(t *testin
 		{name: "deductible totals", node: func() ui.Node {
 			return deductibleSection(reportSectionContext{}, txns,
 				[]domain.Category{{ID: "medical", Name: "Medical", Deductible: true}},
-				start, end, rates, "USD", func(v int64) string { return money.FormatMinor(v, 2) }, period.Window{})
+				start, end, rates, "USD", func(v int64) string { return money.FormatMinor(v, 2) }, period.Window{}, nil)
 		}},
 	}
 	for _, tc := range cases {
