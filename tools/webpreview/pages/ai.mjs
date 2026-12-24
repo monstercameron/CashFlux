@@ -101,10 +101,12 @@ const openAI = async (page) => {
   await page.locator('a[href*="view=ai"]').first().click();
 };
 // switchOn saves a key, which sends nothing, and switches AI on, which tests it with one request.
-const switchOn = async (page) => {
+// The app forgets a key unless the person asks to keep it.
+const switchOn = async (page, remember = false) => {
   await page.getByRole("button", { name: "Add key" }).first().click();
   await page.getByRole("textbox", { name: "Key for the AI service" }).fill(key);
-  same("whether it says that the key is forgotten", await page.getByText("CashFlux forgets the key").count() > 0, false);
+  same("whether it says that the key is forgotten", await page.getByText("CashFlux forgets the key").count() > 0, true);
+  if (remember) await page.getByRole("switch", { name: "Remember my key on this device" }).check();
   await page.getByRole("textbox", { name: "Address of another service" }).fill(service);
   await page.getByRole("button", { name: "Save key" }).click();
   await page.getByText("Not tested yet", { exact: true }).waitFor();
@@ -176,7 +178,7 @@ await walk("AI switched off and opened again", "/settings?view=ai", async (page,
 });
 
 await walk("AI left on and opened again", "/settings?view=ai", async (page, again) => {
-  await switchOn(page);
+  await switchOn(page, true);
   page = await again("/");
   await left(page, "opened again, on Home", 0);
   await openAI(page);
