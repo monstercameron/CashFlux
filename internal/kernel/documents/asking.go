@@ -3,59 +3,16 @@
 package documents
 
 import (
-	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
-	"time"
 
-	"github.com/monstercameron/CashFlux/internal/amountmath"
-	"github.com/monstercameron/CashFlux/internal/currency"
-	"github.com/monstercameron/CashFlux/internal/importai"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread/aidesk"
-	"github.com/monstercameron/CashFlux/internal/statement"
 )
-
-// agreedFor is how long an agreement can be used.
-const agreedFor = time.Hour
-
-// agreements are what offers named and nobody has sent yet. They are kept on this device, and only
-// while the app runs.
-type agreements struct {
-	mu   sync.Mutex
-	open map[Agreed]agreement
-}
-
-type agreement struct {
-	what  string // the import and everything that would be sent
-	until time.Time
-}
-
-func (a *agreements) offer(what string, now time.Time) Agreed {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	for id, old := range a.open {
-		if now.After(old.until) {
-			delete(a.open, id)
-		}
-	}
-	id := Agreed(kernel.NewID())
-	a.open[id] = agreement{what: what, until: now.Add(agreedFor)}
-	return id
-}
-
-// use returns what was agreed to and forgets it, so that nothing is sent twice.
-func (a *agreements) use(id Agreed, now time.Time) (string, bool) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	found, ok := a.open[id]
-	delete(a.open, id)
-	return found.what, ok && !now.After(found.until)
-}
 
 // asked is a job for a service with the import it is for.
 type asked struct {
@@ -65,7 +22,11 @@ type asked struct {
 
 // what names a job and the service that would get it, so that an agreement holds for nothing else.
 func (a asked) what(terms aidesk.Terms) string {
-	return hash(a.in.ID, string(a.Kind), a.Name, a.MIME, string(a.Data), a.Instruction, a.Texts, string(a.Schema), string(terms.To), terms.Service, string(terms.Through))
+	said := ""
+	if a.Kind == aidesk.KindFile {
+		said = a.in.touched()
+	}
+	return hash(a.in.ID, strconv.Itoa(a.in.Readings), said, string(a.Kind), a.Name, a.MIME, string(a.Data), a.Instruction, a.Texts, string(a.Schema), string(terms.To), terms.Service, string(terms.Through))
 }
 
 // asking puts together what a service would get.
@@ -84,10 +45,11 @@ func (s service) asking(r kernel.Reader, importID string, ask Ask) (asked, error
 		names = append(names, c.Name)
 	}
 	switch {
-	case ask == AskRead && in.Unread:
+	case ask == AskRead && (in.Unread || in.Held):
 		var data []byte
 		_, err = readJSON(r, fileName(importID), &data)
-		out.Job = aidesk.ReadFile(in.File, in.MIME, data, names)
+		out.Job = aidesk.ReadFile(in.File, in.MIME, data, names, s.k.Now())
+		out.Careful = in.Readings > 0
 	case ask == AskCategories && !in.Unread:
 		out.Job, err = w.askCategories(in, names)
 	default:
@@ -123,12 +85,52 @@ func (w *world) askCategories(in *imported, names []string) (aidesk.Job, error) 
 	return aidesk.PickCategories(lines, names)
 }
 
+// canAsk reports whether a service is set up that could read the file of an import. What else is in the way
+// is for the Offer to say.
+func (s service) canAsk(ctx context.Context, importID string) bool {
+	a, err := kernel.Query(ctx, s.k, func(r kernel.Reader) (asked, error) { return s.asking(r, importID, AskRead) })
+	if err != nil {
+		return false
+	}
+	terms, err := s.desk.Terms(ctx, a.Job)
+	return err == nil && terms.Blocked != BlockedOff && terms.Blocked != BlockedKey
+}
+
+// answered is how many lines a person said something about.
+func (in *imported) answered() int {
+	n := 0
+	for _, l := range in.lines {
+		if l.Edit != nil || l.CategoryID != nil || l.Decided != nil || l.Number == 0 {
+			n++
+		}
+	}
+	return n
+}
+
+// touched stands for everything that people said about the lines and the file. It changes with each answer.
+func (in *imported) touched() string {
+	said := []any{in.Answers, in.Columns, in.Start, in.End}
+	for _, l := range in.lines {
+		if l.Edit != nil || l.CategoryID != nil || l.Decided != nil {
+			said = append(said, l.ID, l.Edit, l.CategoryID, l.Decided)
+		}
+	}
+	raw, err := json.Marshal(said)
+	if err != nil {
+		return "" // nothing here can fail to be written
+	}
+	return hash(string(raw))
+}
+
 func (s service) Offer(ctx context.Context, importID string, ask Ask) (Offer, error) {
 	a, err := kernel.Query(ctx, s.k, func(r kernel.Reader) (asked, error) { return s.asking(r, importID, ask) })
 	if err != nil {
 		return Offer{}, err
 	}
-	out := Offer{Ask: ask, File: a.in.File, Picture: strings.HasPrefix(a.MIME, "image/"), Size: int64(len(a.Data)), Lines: len(a.Lines)}
+	out := Offer{Ask: ask, File: a.in.File, Picture: strings.HasPrefix(a.MIME, "image/"), Size: int64(len(a.Data)), Lines: len(a.Lines), Locked: a.in.Locked}
+	if ask == AskRead && !a.in.Unread {
+		out.Read, out.Lines, out.Answered, out.ReadBy = true, len(a.in.lines), a.in.answered(), a.in.ReadBy
+	}
 	if ask == AskCategories && len(a.Lines) == 0 {
 		return out, nil // There is nothing to ask.
 	}
@@ -138,7 +140,7 @@ func (s service) Offer(ctx context.Context, importID string, ask Ask) (Offer, er
 	}
 	out.Service, out.Through, out.Cost, out.Blocked = terms.Service, terms.Through, terms.Cost, terms.Blocked
 	if out.Blocked == "" {
-		out.Agreed = s.agreed.offer(a.what(terms), s.k.Now())
+		out.Agreed = Agreed(s.agreed.Offer(a.what(terms), s.k.Now()))
 	}
 	return out, nil
 }
@@ -147,7 +149,7 @@ func (s service) ReadWithService(ctx context.Context, importID string, agreed Ag
 	if !s.k.Allows(kernel.EditRecords) {
 		return Outcome{}, s.k.Actor().Refusal()
 	}
-	what, ok := s.agreed.use(agreed, s.k.Now())
+	what, ok := s.agreed.Use(string(agreed), s.k.Now())
 	if !ok {
 		return Outcome{}, refuse("", ProblemAgreed)
 	}
@@ -168,17 +170,18 @@ func (s service) ReadWithService(ctx context.Context, importID string, agreed Ag
 	}
 	answer, err := s.desk.Do(ctx, a.Job, terms)
 	if err != nil {
-		return Outcome{}, notRead(ctx, err, a.in.File)
+		return Outcome{}, notRead(ctx, err, a.in)
 	}
 	out := Outcome{ImportID: importID}
 	out.Receipt, err = s.change(ctx, "documents.read-with-service", importID, func(tx *kernel.Tx, in *imported) error {
 		if a.Kind == aidesk.KindCategories {
 			return a.categorize(tx, in, answer.Picks)
 		}
-		if !in.Unread {
-			return refuse("", ProblemAgreed) // It was read meanwhile.
+		if in.Readings != a.in.Readings || in.touched() != a.in.touched() || !in.Unread && !in.Held {
+			return refuse("", ProblemMeanwhile, in.File) // Another answer was first, or somebody answered questions.
 		}
-		return s.understand(tx, in, answer.Document)
+		out.Others, err = understand(tx, in, answer.Document, terms.Service)
+		return err
 	})
 	if err != nil {
 		return Outcome{}, err
@@ -187,10 +190,11 @@ func (s service) ReadWithService(ctx context.Context, importID string, agreed Ag
 }
 
 // notRead returns why a service gave no answer.
-func notRead(ctx context.Context, err error, file string) error {
+func notRead(ctx context.Context, err error, in *imported) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
+	file := in.File
 	var refused *aidesk.Refused
 	if errors.As(err, &refused) { // since it was offered
 		return refuse("file", whyBlocked(refused.Blocked), file)
@@ -198,10 +202,14 @@ func notRead(ctx context.Context, err error, file string) error {
 	for kind, code := range map[error]string{
 		aidesk.ErrOffline: ProblemOffline, aidesk.ErrKey: ProblemKey, aidesk.ErrCredit: ProblemCredit, aidesk.ErrBusy: ProblemBusy,
 		aidesk.ErrNotSent: ProblemSettings, aidesk.ErrStopped: ProblemSettings, aidesk.ErrModel: ProblemSettings, aidesk.ErrAnswer: ProblemAnswer,
+		aidesk.ErrLong: ProblemLong,
 	} {
 		if errors.Is(err, kind) {
 			return refuse("file", code, file)
 		}
+	}
+	if in.Locked && errors.Is(err, aidesk.ErrDeclined) {
+		return refuse("file", ProblemLocked, file)
 	}
 	if errors.Is(err, aidesk.ErrService) {
 		return refuse("file", ProblemService, file)
@@ -246,91 +254,4 @@ func (a asked) categorize(tx *kernel.Tx, in *imported, picks map[int]string) err
 		}
 	}
 	return nil
-}
-
-// understand takes what a service read in a file as the lines of the import.
-func (s service) understand(tx *kernel.Tx, in *imported, document importai.Document) error {
-	if len(document.Rows) > limits.Lines {
-		return refuse("file", ProblemAnswer, in.File)
-	}
-	w, err := readWorld(tx, tx.Now())
-	if err != nil {
-		return err
-	}
-	in.Unread, in.lines = false, nil
-	if err := kernel.ClearValue(tx, kernel.Values, fileName(in.ID)); err != nil {
-		return err
-	}
-	if document.Receipt || in.PaymentID != "" {
-		in.Kind = Receipt
-		in.lines = []line{{ID: "1", Number: 1, Purchase: in.receiptOf(w, document)}}
-		return nil
-	}
-	in.Kind = Statement
-	in.tableOf(w, document)
-	return in.useFormat(tx)
-}
-
-// receiptOf is a receipt as a service read it. An amount that cannot be read is 0, and then shows in
-// what is open up to the total. Categories named by the service are kept as proposals until accepted.
-func (in *imported) receiptOf(w *world, document importai.Document) *purchase {
-	p := purchase{Shop: document.Shop, Currency: in.Currency}
-	if currency.Valid(document.Currency) {
-		p.Currency = document.Currency
-	}
-	if when, err := time.Parse(time.DateOnly, document.Day); err == nil {
-		p.Day = when
-	}
-	read := func(s string) int64 {
-		minor, err := amountmath.Read(s, currency.Decimals(p.Currency), amountmath.Separators{Decimal: '.'})
-		if err != nil {
-			return 0
-		}
-		return minor
-	}
-	for i, row := range document.Rows {
-		x := part{ID: "1." + strconv.Itoa(i+1), Text: row.Description, Amount: read(row.Amount)}
-		if id := w.categoryNamed(row.Category, -1); id != "" {
-			x.ProposedID = id
-		}
-		p.Parts = append(p.Parts, x)
-	}
-	if p.Total = read(document.Total); p.Total == 0 {
-		if rest, err := p.rest(); err == nil {
-			p.Total = -rest // There is no total, so it is the sum of the lines.
-		}
-	}
-	return &p
-}
-
-// tableOf keeps the lines that a service read as a table, which is then read like any other. Categories
-// named by the service are kept as proposals on each line rather than as a category column of the file.
-func (in *imported) tableOf(w *world, document importai.Document) {
-	in.Currency = ""
-	if currency.Valid(document.Currency) {
-		in.Currency = document.Currency
-	}
-	in.Header, in.Separator = []string{"Date", "Description", "Amount", "Currency"}, '\t'
-	for i, row := range document.Rows {
-		cells := []string{row.Date, row.Description, row.Amount, cmp.Or(row.Currency, in.Currency)}
-		for j := range cells {
-			cells[j] = strings.ReplaceAll(cells[j], `"`, "'") // A quote would join columns.
-		}
-		l := line{ID: strconv.Itoa(i + 1), Number: i + 1, Raw: strings.Join(cells, "\t")}
-		if row.Category != "" {
-			sign := int64(-1)
-			code := cmp.Or(row.Currency, in.Currency)
-			if minor, err := amountmath.Read(row.Amount, currency.Decimals(code), amountmath.Separators{Decimal: '.'}); err == nil && minor > 0 {
-				sign = 1
-			}
-			l.ProposedID = w.categoryNamed(row.Category, sign)
-		}
-		in.lines = append(in.lines, l)
-	}
-	in.StartRaw, in.EndRaw, in.Printed = document.Start, document.End, true
-	if in.Answers == nil {
-		in.Answers = map[QuestionKind]string{}
-	}
-	// The service was told how to write days and amounts, so there is nothing to ask.
-	in.Answers[QuestionDecimal], in.Answers[QuestionOrder] = ".", string(statement.MonthDay)
 }

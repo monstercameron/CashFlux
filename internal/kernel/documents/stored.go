@@ -24,7 +24,7 @@ func headName(id string) string  { return "cashflux:import:" + id }
 func linesName(id string) string { return "cashflux:import-lines:" + id }
 func draftName(id string) string { return "cashflux:import-draft:" + id }
 
-// fileName is where a file is kept that waits for a service to read it.
+// fileName is where a file is kept that a service can read, until the import is added or thrown away.
 func fileName(id string) string { return "cashflux:import-file:" + id }
 
 type draft struct {
@@ -52,8 +52,17 @@ type head struct {
 	Old bool `json:"old,omitempty"`
 	// Only is the one payment such an import brought in.
 	Only *purchase `json:"only,omitempty"`
-	// Unread: only a service can read the file, which is kept until then.
+	// Unread: only a service can read the file. Locked says that it is because the file is protected.
 	Unread bool `json:"unread,omitempty"`
+	Locked bool `json:"locked,omitempty"`
+	// Held: the file is kept until the import is added, because a service can read it, or read it again.
+	Held bool `json:"held,omitempty"`
+	// ReadBy is the service that read the lines, and Readings how often one did. An answer to an earlier
+	// question never takes the place of a later reading. Model: formal/documents/Reading.tla.
+	ReadBy   string `json:"readBy,omitempty"`
+	Readings int    `json:"readings,omitempty"`
+	// For is the account that a person chose for the file before it was read.
+	For string `json:"for,omitempty"`
 	// Text is there when it can be read as a list and as one receipt, and only until that is settled.
 	Text string `json:"text,omitempty"`
 	// PaymentID is the transaction a person wanted to divide with this receipt.
@@ -105,7 +114,7 @@ type layout struct {
 type imported struct {
 	head
 	lines []line
-	data  []byte // to be kept until a service has read it
+	data  []byte // to be kept, because a service can read it
 }
 
 // line is one line of a file as it is kept.
@@ -247,7 +256,7 @@ func writeJSON(tx *kernel.Tx, name string, value any) error {
 func (in *imported) write(tx *kernel.Tx) error {
 	if in.finished() {
 		h := in.head
-		h.Text = ""
+		h.Text, h.Held = "", false
 		if err := writeJSON(tx, headName(in.ID), h); err != nil {
 			return err
 		}
@@ -278,7 +287,7 @@ func (in *imported) save(tx *kernel.Tx) error {
 	}
 	document := domain.Document{
 		ID: in.ID, Filename: in.File, Kind: domain.DocCSV, UploadedAt: in.Begun, AccountID: in.AccountID, Status: domain.DocPending,
-		RowsLinked: true,
+		RowsLinked: true, ReadBy: in.ReadBy,
 	}
 	if in.Kind == Receipt {
 		document.Kind = domain.DocImage

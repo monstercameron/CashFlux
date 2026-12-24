@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"maps"
 	"testing"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/aicost"
 	"github.com/monstercameron/CashFlux/internal/aiprovider"
@@ -181,11 +182,11 @@ func TestResults(t *testing.T) {
 			t.Errorf("%s: %+v, %v", name, got, err)
 		}
 	}
-	file := ReadFile("a.pdf", "application/pdf", []byte("%PDF"), []string{"Food"})
-	if len(file.Schema) == 0 || file.Instruction == "" || file.Texts != "" {
+	file := ReadFile("a.pdf", "application/pdf", []byte("%PDF"), []string{"Food"}, time.Date(2026, 12, 3, 9, 0, 0, 0, time.UTC))
+	if len(file.Schema) == 0 || file.Instruction == "" || file.Texts != "Today is 2026-12-03." {
 		t.Errorf("the job is %+v", file)
 	}
-	got, err := file.result(Reply{Text: `{"kind":"receipt","shop":"Baker","day":"","total":"2.00","currency":"USD","balance_at_start":"","balance_at_end":"","rows":[]}`})
+	got, err := file.result(Reply{Text: `{"kind":"receipt","shop":"Baker","day":"","total":"2.00","currency":"USD","accounts":[],"rows":[]}`})
 	if err != nil || !got.Document.Receipt || got.Document.Shop != "Baker" {
 		t.Errorf("got %+v, %v", got, err)
 	}

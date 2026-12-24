@@ -29,8 +29,7 @@ const answer = JSON.stringify({
   day: today,
   total: "7.45",
   currency: "USD",
-  balance_at_start: "",
-  balance_at_end: "",
+  accounts: [],
   rows: [
     { day: "", text: "Sourdough loaf", amount: "5.20", category: "", currency: "" },
     { day: "", text: "Espresso", amount: "2.25", category: "", currency: "" },
@@ -145,7 +144,7 @@ await walk("a picture through Imports, then AI off", "/settings?view=ai", async 
   await go(page, "/documents");
   await bringPicture(page, "receipt.png", firstPhoto);
   await page.locator("#send").waitFor();
-  await left(page, "before Send this picture", 1);
+  await left(page, "before Read with Smart+", 1);
   if (dir) await page.screenshot({ path: join(dir, "offer.png"), fullPage: true });
 
   await page.locator("#send").click();
@@ -154,7 +153,7 @@ await walk("a picture through Imports, then AI off", "/settings?view=ai", async 
   await page.getByText("Harbor Bakery").first().waitFor();
   if (dir) await page.screenshot({ path: join(dir, "review.png"), fullPage: true });
 
-  const sent = await left(page, "after Send this picture", 2);
+  const sent = await left(page, "after Read with Smart+", 2);
   const read = sent[1];
   same("the request", `${read.method} ${read.to}`, `POST ${service}/chat/completions`);
   same("the key of the request", read.key, `Bearer ${key}`);

@@ -162,7 +162,7 @@ var recordedValues = map[string]parts{
 	"cashflux:onboard-dismissed":    allView,
 	"cashflux:setup:":               allView, // which questions of the setup somebody has seen
 	"cashflux:import-draft:":        allView, // a review that is not finished
-	"cashflux:import-file:":         allView, // a picture that waits to be read
+	"cashflux:import-file:":         allView, // a file that a service can read, until its import is finished
 	"cashflux:import-wip":           allView,
 	"workflow-errand:":              allView, // how far the app got with work a workflow asked for
 	"workflow-handled:":             allView, // the days a workflow is done with, also when its work is taken back

@@ -58,6 +58,8 @@ var (
 	ErrDeclined = errors.New("aidesk: the service declined the request")
 	// ErrAnswer is of an answer that does not have the form that was asked for.
 	ErrAnswer = errors.New("aidesk: the answer cannot be used")
+	// ErrLong is of an answer that broke off because there was more to say than one can hold.
+	ErrLong = errors.New("aidesk: the answer is too long")
 )
 
 // Free reports whether a request that failed with err cost nothing.

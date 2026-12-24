@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
@@ -48,6 +49,8 @@ func (s service) Answer(ctx context.Context, importID string, question QuestionK
 			return in.useFormat(tx)
 		case QuestionReceipt:
 			return in.readAs(tx, choice == Yes, c.world.base)
+		case QuestionSums:
+			choice = strconv.FormatInt(c.miss(in), 10)
 		}
 		if in.Answers == nil {
 			in.Answers = map[QuestionKind]string{}

@@ -15,7 +15,7 @@ const spentOn = "import"
 type service struct {
 	k      *kernel.Kernel
 	desk   *aidesk.Desk
-	agreed *agreements
+	agreed *aidesk.Agreements
 	smart  *questions
 }
 
@@ -27,7 +27,7 @@ func New(k *kernel.Kernel) API { return NewWithDesk(k, aidesk.New(k, nil)) }
 func NewWithDesk(k *kernel.Kernel, desk *aidesk.Desk) API { return newService(k, desk) }
 
 func newService(k *kernel.Kernel, desk *aidesk.Desk) service {
-	return service{k: k, desk: desk, agreed: &agreements{open: map[Agreed]agreement{}}, smart: &questions{asked: map[string]bool{}}}
+	return service{k: k, desk: desk, agreed: &aidesk.Agreements{}, smart: &questions{asked: map[string]bool{}}}
 }
 
 func (s service) do(ctx context.Context, name string, plan func(*kernel.Tx) error) (kernel.Receipt, error) {

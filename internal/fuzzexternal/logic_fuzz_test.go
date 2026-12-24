@@ -23,6 +23,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/assistant"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/kernelread/aidesk"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/responses"
 	"github.com/monstercameron/CashFlux/internal/ruleapply"
@@ -210,17 +211,17 @@ func checkAIAnswersInput(t *testing.T, data []byte) {
 }
 
 type fuzzAsker struct {
-	reply assistant.Reply
+	reply aidesk.Answer
 }
 
-func (a fuzzAsker) Connection(context.Context) (assistant.Connection, error) {
-	return assistant.Connection{
-		State: assistant.Ready, Name: "TestAI", Address: "https://ai.example", Model: "small",
-		Price: &assistant.Price{In: 10, Out: 10},
+func (a fuzzAsker) Connection(context.Context) (aidesk.Connection, error) {
+	return aidesk.Connection{
+		State: aidesk.Ready, Name: "TestAI", Address: "https://ai.example", Model: "small",
+		Price: &aidesk.Price{In: 10, Out: 10},
 	}, nil
 }
 
-func (a fuzzAsker) Ask(context.Context, assistant.Request, func(string)) (assistant.Reply, error) {
+func (a fuzzAsker) Ask(context.Context, aidesk.Talk, func(string)) (aidesk.Answer, error) {
 	return a.reply, nil
 }
 
@@ -240,9 +241,9 @@ func checkAssistantToolCallInput(t *testing.T, toolName string, input json.RawMe
 	})
 
 	api := assistant.NewWith(f.Kernel, assistant.Outside{
-		Asker: fuzzAsker{reply: assistant.Reply{
+		Talker: fuzzAsker{reply: aidesk.Answer{
 			Text:    "Suggested changes.",
-			Calls:   []assistant.Call{{Tool: toolName, Input: input}},
+			Calls:   []aidesk.Call{{Tool: toolName, Input: input}},
 			Counted: true, In: 100, Out: 50,
 		}},
 		Make: func(context.Context, assistant.Planned) error {
@@ -363,7 +364,7 @@ func FuzzRules(f *testing.F) {
 func FuzzAIAnswers(f *testing.F) {
 	f.Add([]byte(`{"transactions":[{"date":"2026-03-10","description":"Cafe","amount":"-4.50","category":"Dining","account_id":"a1","currency":"USD"}]}`))
 	f.Add([]byte("```json\n[{\"date\":\"2026-03-10\",\"merchant\":\"Market\",\"amount\":-20.00}]\n```"))
-	f.Add([]byte(`{"kind":"receipt","shop":"Bakery","day":"2026-03-10","total":"12.50","currency":"USD","balance_at_start":"","balance_at_end":"","rows":[{"day":"","text":"Bread","amount":"12.50","category":"Groceries","currency":"USD"}]}`))
+	f.Add([]byte(`{"kind":"receipt","shop":"Bakery","day":"2026-03-10","total":"12.50","currency":"USD","accounts":[],"rows":[{"day":"","text":"Bread","amount":"12.50","category":"Groceries","currency":"USD"}]}`))
 	f.Add([]byte(`{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"Hello"}]},{"type":"function_call","name":"add_task","call_id":"c1","arguments":{"title":"Pay rent"}}],"usage":{"input_tokens":10,"output_tokens":5}}`))
 	f.Add([]byte(`{"type":"message","content":[{"type":"text","text":"Done"},{"type":"tool_use","id":"t1","name":"add_payment","input":{"name":"Shop","amount":"5.00"}}],"stop_reason":"end_turn","usage":{"input_tokens":10,"output_tokens":5}}`))
 	f.Add([]byte(`{"items":[{"i":0,"category":"Groceries"}]}`))
@@ -396,7 +397,7 @@ func TestFuzzLogicAndSyncDeterministic(t *testing.T) {
 	aiCorpus := [][]byte{
 		[]byte(`{"transactions":[{"date":"2026-03-10","description":"Cafe","amount":"-4.50","category":"Dining","account_id":"a1","currency":"USD"}]}`),
 		[]byte("```json\n[{\"date\":\"2026-03-10\",\"merchant\":\"Market\",\"amount\":-20.00}]\n```"),
-		[]byte(`{"kind":"statement","shop":"","day":"","total":"","currency":"USD","balance_at_start":"100.00","balance_at_end":"80.00","rows":[{"day":"2026-03-10","text":"Cafe","amount":"-20.00","category":"Dining","currency":"USD"}]}`),
+		[]byte(`{"kind":"statement","shop":"","day":"","total":"","currency":"","rows":[],"accounts":[{"name":"Checking","number":"1234","currency":"USD","from":"2026-03-01","to":"2026-03-31","balance_at_start":"100.00","balance_at_end":"80.00","rows":[{"day":"2026-03-10","text":"Cafe","amount":"-20.00","category":"Dining","currency":""}]}]}`),
 		[]byte(`{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"Hi"}]}]}`),
 		[]byte(`{"type":"message","content":[{"type":"text","text":"Hi"}]}`),
 	}
@@ -438,7 +439,7 @@ func TestFuzzLogicAndSyncDeterministic(t *testing.T) {
 			a2 := randomSignedMinor(rng)
 			s1, s2 := money.FormatMinor(a1, 2), money.FormatMinor(a2, 2)
 			totStr := money.FormatMinor(a1+a2, 2)
-			payload := fmt.Sprintf(`{"kind":"receipt","shop":"Market","day":"2026-03-10","total":%q,"currency":"USD","balance_at_start":"","balance_at_end":"","rows":[{"day":"","text":"Item A","amount":%q,"category":"Groceries","currency":"USD"},{"day":"","text":"Item B","amount":%q,"category":"Dining","currency":"USD"}]}`, totStr, s1, s2)
+			payload := fmt.Sprintf(`{"kind":"receipt","shop":"Market","day":"2026-03-10","total":%q,"currency":"USD","accounts":[],"rows":[{"day":"","text":"Item A","amount":%q,"category":"Groceries","currency":"USD"},{"day":"","text":"Item B","amount":%q,"category":"Dining","currency":"USD"}]}`, totStr, s1, s2)
 			doc, err := importai.DecodeDocument(payload, []string{"Groceries", "Dining"})
 			if err != nil || len(doc.Rows) != 2 {
 				t.Fatalf("DecodeDocument failed for signed amounts (%s,%s): doc=%+v err=%v", s1, s2, doc, err)

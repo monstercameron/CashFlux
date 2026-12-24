@@ -38,10 +38,13 @@ func AskedFor(job aidesk.Job, key, model string) (Asked, error) {
 		return Asked{}, err
 	}
 	out := Asked{
-		Agreed: job.To, Key: key, Model: model, Instruction: job.Instruction, Text: "Return the JSON object.",
+		Agreed: job.To, Key: key, Model: model, Instruction: job.Instruction, Text: strings.TrimSpace(job.Texts + " Return the JSON object."),
 		Options: importai.RequestOptions(model), SchemaName: "document", Schema: job.Schema,
 	}
-	out.Options.Within = 2 * AnswerWithin // whoever asks waits for AnswerWithin, and stops it then
+	if job.Careful && out.Options.ReasoningEffort != "" {
+		out.Options.ReasoningEffort = "medium"
+	}
+	out.Options.Within = 2 * Within(job) // whoever asks waits half as long, and stops it then
 	if c.Priced {
 		out.Options.MaxCompletionTokens = int(c.longest) // a model that nobody knows can allow less
 	}
@@ -55,6 +58,18 @@ func AskedFor(job aidesk.Job, key, model string) (Asked, error) {
 		out.Name, out.File = job.Name, data
 	}
 	return out, nil
+}
+
+// fileWithin is how long the service has for a file with pages. A year of a busy account is some thousand
+// lines to write.
+const fileWithin = 10 * time.Minute
+
+// Within is how long the service has for the answer to a job.
+func Within(job aidesk.Job) time.Duration {
+	if job.Kind == aidesk.KindFile && !strings.HasPrefix(job.MIME, "image/") {
+		return fileWithin
+	}
+	return AnswerWithin
 }
 
 // FileCost is what a request about a file costs.
@@ -105,8 +120,8 @@ func AnswerOf(text string, used ai.Usage, model string) (aidesk.Reply, error) {
 	return out, err
 }
 
-// WaitFor makes a request about a file and waits for its answer, but no longer than AnswerWithin.
-func WaitFor(ctx context.Context, model string, start func(done func(string, ai.Usage), failed func(ai.Failure)) (cancel func())) (aidesk.Reply, error) {
+// WaitFor makes a request about a file and waits for its answer, but no longer than within.
+func WaitFor(ctx context.Context, model string, within time.Duration, start func(done func(string, ai.Usage), failed func(ai.Failure)) (cancel func())) (aidesk.Reply, error) {
 	type ending struct {
 		answer aidesk.Reply
 		err    error
@@ -118,7 +133,7 @@ func WaitFor(ctx context.Context, model string, start func(done func(string, ai.
 	}, func(why ai.Failure) {
 		ends <- ending{aidesk.Reply{Reached: !why.Free()}, WhyFailed(why)}
 	})
-	late := time.NewTimer(AnswerWithin)
+	late := time.NewTimer(within)
 	defer late.Stop()
 	select {
 	case end := <-ends:
@@ -185,7 +200,7 @@ func (s *Service) Send(ctx context.Context, job aidesk.Job) (aidesk.Reply, error
 	if err != nil {
 		return aidesk.Reply{}, err
 	}
-	answer, err := WaitFor(ctx, now.Model, func(done func(string, ai.Usage), failed func(ai.Failure)) func() {
+	answer, err := WaitFor(ctx, now.Model, Within(job), func(done func(string, ai.Usage), failed func(ai.Failure)) func() {
 		return s.send.file(asked, done, failed)
 	})
 	if err == nil || errors.Is(err, aidesk.ErrKey) {

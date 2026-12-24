@@ -145,7 +145,7 @@ func TestWhatIsSentForAFile(t *testing.T) {
 		if got.Agreed != place || got.Key != rightKey || got.Model != "gpt-6.2-sol" || got.Instruction != r.Instruction || string(got.Schema) != string(r.Schema) {
 			t.Errorf("%s: %+v", name, got)
 		}
-		if got.Options.Within <= AnswerWithin { // which is what makes it one request
+		if got.Options.Within <= Within(r) { // which is what makes it one request
 			t.Errorf("%s: it may take %v", name, got.Options.Within)
 		}
 		most, want := 16_000, [5]string{"document", "Return the JSON object."}
@@ -221,16 +221,32 @@ func TestWhyAFileWasNotRead(t *testing.T) {
 	}
 }
 
+// A file with pages takes longer than a picture, and one that was read badly gets more thought.
+func TestAFileWithPagesHasMoreTime(t *testing.T) {
+	picture, pages := readRequest(t, "image/png", []byte("abc")), readRequest(t, "application/pdf", []byte("abc"))
+	if Within(picture) != AnswerWithin || Within(pages) <= AnswerWithin || Within(aidesk.Job{Kind: aidesk.KindCategories, MIME: "application/pdf"}) != AnswerWithin {
+		t.Errorf("a picture %v, a file %v", Within(picture), Within(pages))
+	}
+	pages.Texts = "Today is 2026-12-03."
+	for careful, effort := range map[bool]string{false: "low", true: "medium"} {
+		pages.Careful = careful
+		got, err := AskedFor(pages, rightKey, "gpt-6.2-sol")
+		if err != nil || got.Options.ReasoningEffort != effort || got.Text != "Today is 2026-12-03. Return the JSON object." {
+			t.Errorf("careful %v: %q, %q, %v", careful, got.Options.ReasoningEffort, got.Text, err)
+		}
+	}
+}
+
 func TestNobodyWaitsForeverForAFile(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		stops := 0
 		never := func(func(string, ai.Usage), func(ai.Failure)) func() { return func() { stops++ } }
-		if got, err := WaitFor(t.Context(), "m", never); !errors.Is(err, aidesk.ErrBusy) || !got.Reached || stops != 1 {
+		if got, err := WaitFor(t.Context(), "m", AnswerWithin, never); !errors.Is(err, aidesk.ErrBusy) || !got.Reached || stops != 1 {
 			t.Errorf("too late: %+v, %v, stopped %d times", got, err, stops)
 		}
 		ctx, stop := context.WithCancel(t.Context())
 		stop()
-		if got, err := WaitFor(ctx, "m", never); !errors.Is(err, context.Canceled) || !got.Reached || stops != 2 {
+		if got, err := WaitFor(ctx, "m", AnswerWithin, never); !errors.Is(err, context.Canceled) || !got.Reached || stops != 2 {
 			t.Errorf("stopped: %+v, %v, stopped %d times", got, err, stops)
 		}
 	})

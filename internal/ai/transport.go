@@ -85,7 +85,7 @@ func AskStructured(agreed aiprovider.Service, apiKey, model string, messages []M
 		onError(unread(err))
 		return noopCancel
 	}
-	return post(agreed, completion(apiKey, body, opts.Within), parseContent(onResult, onError), onError)
+	return post(agreed, completion(apiKey, body, opts.Within), parseWhole(onResult, onError), onError)
 }
 
 // parseContent adapts a content+usage onResult to the raw-bytes onSuccess that
@@ -98,6 +98,19 @@ func parseContent(onResult func(string, Usage), onError func(Failure)) func([]by
 			return
 		}
 		onResult(content, ParseUsage(data))
+	}
+}
+
+// parseWhole is parseContent for an answer that has to follow a schema. One that broke off is of no use then,
+// and says so.
+func parseWhole(onResult func(string, Usage), onError func(Failure)) func([]byte) {
+	read := parseContent(onResult, onError)
+	return func(data []byte) {
+		if CutOff(data) {
+			onError(Failure{Cause: CauseCut, Message: "The answer is longer than the service can give at once."})
+			return
+		}
+		read(data)
 	}
 }
 
@@ -184,7 +197,7 @@ func AskAboutPicture(agreed aiprovider.Service, apiKey, model, systemPrompt, use
 		onError(unread(err))
 		return noopCancel
 	}
-	return post(agreed, completion(apiKey, body, opts.Within), parseContent(onResult, onError), onError)
+	return post(agreed, completion(apiKey, body, opts.Within), parseWhole(onResult, onError), onError)
 }
 
 // SendStructuredFileChat is SendStructuredVisionChat but attaches a document (PDF)
@@ -207,7 +220,7 @@ func AskAboutFile(agreed aiprovider.Service, apiKey, model, systemPrompt, userTe
 		onError(unread(err))
 		return noopCancel
 	}
-	return post(agreed, completion(apiKey, body, opts.Within), parseContent(onResult, onError), onError)
+	return post(agreed, completion(apiKey, body, opts.Within), parseWhole(onResult, onError), onError)
 }
 
 // SendResponsesWebSearch posts a Responses API request (POST /responses) with the

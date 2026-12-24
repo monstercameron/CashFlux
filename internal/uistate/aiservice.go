@@ -121,7 +121,7 @@ func (a *aiService) Send(ctx context.Context, job aidesk.Job) (aidesk.Reply, err
 	if err != nil {
 		return aidesk.Reply{}, err
 	}
-	return aiservice.WaitFor(ctx, model, func(done func(string, ai.Usage), failed func(ai.Failure)) func() {
+	return aiservice.WaitFor(ctx, model, aiservice.Within(job), func(done func(string, ai.Usage), failed func(ai.Failure)) func() {
 		if !BackendAIActive(pr) {
 			return aiservice.AskFile(asked, done, failed)
 		}

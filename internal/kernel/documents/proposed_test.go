@@ -62,8 +62,8 @@ func TestSuggestedCategoriesStayProposalsUntilAccepted(t *testing.T) {
 // category column. Unaccepted proposals book with no category and Reviewed=false.
 func TestStatementServiceCategoriesStayProposals(t *testing.T) {
 	h, s := newHome(t).withService()
-	s.answer = `{"kind":"statement","shop":"","day":"","total":"","currency":"USD","balance_at_start":"","balance_at_end":"",
-		"rows":[{"day":"2026-06-03","text":"CAFE ONE","amount":"-5.00","category":"Food","currency":"USD"},{"day":"2026-06-04","text":"CAFE TWO","amount":"-6.00","category":"Food","currency":"USD"}]}`
+	s.answer = `{"kind":"statement","shop":"","day":"","total":"","currency":"","rows":[],"accounts":[{"name":"","number":"","currency":"USD","from":"","to":"","balance_at_start":"","balance_at_end":"",
+		"rows":[{"day":"2026-06-03","text":"CAFE ONE","amount":"-5.00","category":"Food","currency":"USD"},{"day":"2026-06-04","text":"CAFE TWO","amount":"-6.00","category":"Food","currency":"USD"}]}]}`
 	if _, err := h.s.Read(t.Context(), "scan", File{Name: "stmt.png", MIME: "image/png", Data: picture}); err != nil {
 		t.Fatal(err)
 	}
@@ -99,7 +99,7 @@ func TestStatementServiceCategoriesStayProposals(t *testing.T) {
 // accepting does not book the proposed category; accepting books it and marks the payment reviewed.
 func TestReceiptServiceCategoriesStayProposals(t *testing.T) {
 	h, s := newHome(t).withService()
-	s.answer = `{"kind":"receipt","shop":"Corner Market","day":"2026-06-14","total":"4.50","currency":"USD","balance_at_start":"","balance_at_end":"",
+	s.answer = `{"kind":"receipt","shop":"Corner Market","day":"2026-06-14","total":"4.50","currency":"USD","accounts":[],
 		"rows":[{"day":"","text":"Bread","amount":"4.50","category":"Food","currency":""}]}`
 	if _, err := h.s.Read(t.Context(), "r1", File{Name: "r1.png", MIME: "image/png", Data: picture}); err != nil {
 		t.Fatal(err)
@@ -120,7 +120,7 @@ func TestReceiptServiceCategoriesStayProposals(t *testing.T) {
 	}
 
 	// A second receipt where the person accepts the proposal books the category and marks it reviewed.
-	s.answer = `{"kind":"receipt","shop":"Corner Market","day":"2026-06-15","total":"5.50","currency":"USD","balance_at_start":"","balance_at_end":"",
+	s.answer = `{"kind":"receipt","shop":"Corner Market","day":"2026-06-15","total":"5.50","currency":"USD","accounts":[],
 		"rows":[{"day":"","text":"Bread","amount":"5.50","category":"Food","currency":""}]}`
 	if _, err := h.s.Read(t.Context(), "r2", File{Name: "r2.png", MIME: "image/png", Data: append(slices.Clone(picture), '2')}); err != nil {
 		t.Fatal(err)
@@ -150,7 +150,7 @@ func TestReceiptServiceCategoriesStayProposals(t *testing.T) {
 	}
 
 	// Editing a receipt part clears its proposal too.
-	s.answer = `{"kind":"receipt","shop":"Corner Market","day":"2026-06-16","total":"6.50","currency":"USD","balance_at_start":"","balance_at_end":"",
+	s.answer = `{"kind":"receipt","shop":"Corner Market","day":"2026-06-16","total":"6.50","currency":"USD","accounts":[],
 		"rows":[{"day":"","text":"Bread","amount":"6.50","category":"Food","currency":""}]}`
 	if _, err := h.s.Read(t.Context(), "r3", File{Name: "r3.png", MIME: "image/png", Data: append(slices.Clone(picture), '3')}); err != nil {
 		t.Fatal(err)

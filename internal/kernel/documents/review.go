@@ -50,6 +50,9 @@ func (w *world) compare(in *imported) (compared, error) {
 		return c, err
 	}
 	w.plan(in, c.verdicts)
+	if q := c.sumsQuestion(in); q != nil {
+		c.questions = append(c.questions, *q)
+	}
 	if in.Kind == Receipt && len(c.verdicts) == 1 && c.verdicts[0].payer != nil {
 		c.account, c.known = *c.verdicts[0].payer, true
 	}
@@ -116,7 +119,10 @@ func (c compared) review(in *imported, canEdit bool) Review {
 		Row: c.row(in), Today: c.world.today, Stamp: kernel.Stamp(stamp(in, c.verdicts)), CanEdit: canEdit,
 		Questions: c.questions, ColumnsOpen: c.columnsOpen(), Accounts: c.world.usable(), Categories: c.world.categories(),
 		Check: c.balances(in).check(c.account), Columns: c.columns(),
-		NotCompared: in.unchecked(c.account),
+		NotCompared: in.unchecked(c.account), ReadsAgain: in.readsAgain(),
+	}
+	if in.ReadBy != "" {
+		out.Columns = nil // It was told what to put where.
 	}
 	if c.known {
 		out.AccountID, out.Currency = c.account.ID, c.account.Currency
@@ -167,7 +173,7 @@ func (in *imported) row(account domain.Account) Row {
 func (h head) row(account string) Row {
 	out := Row{
 		ID: h.ID, File: h.File, Account: account, Part: h.Part, Kind: h.Kind, From: h.From, To: h.To, At: h.Begun, Counts: h.Counts,
-		Unread: h.Unread, Waits: h.live() && h.Waiting > 0, TakenBack: !h.Taken.IsZero(),
+		Unread: h.Unread, ReadBy: h.ReadBy, Waits: h.live() && h.Waiting > 0, TakenBack: !h.Taken.IsZero(),
 	}
 	if h.finished() {
 		out.At = h.Added

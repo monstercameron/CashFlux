@@ -3,10 +3,12 @@
 package documents
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"maps"
+	"net/http"
 	"slices"
 	"strconv"
 	"strings"
@@ -37,6 +39,7 @@ func (s service) Read(ctx context.Context, importID string, file File) (Outcome,
 	if int64(len(file.Data)) > limits.Bytes {
 		return Outcome{}, refuse("file", ProblemSize, file.Name, limits.Bytes)
 	}
+	file.MIME = mimeOf(file)
 	code, err := kernel.Query(ctx, s.k, func(r kernel.Reader) (string, error) { return currencyFor(r, file) })
 	if err != nil {
 		return Outcome{}, err
@@ -69,7 +72,23 @@ func (s service) Read(ctx context.Context, importID string, file File) (Outcome,
 	if err != nil {
 		return Outcome{}, err
 	}
+	if parts[0].Held && !out.NeedsService && out.Known.IsZero() {
+		out.ServiceToo = s.canAsk(ctx, importID)
+	}
 	return out, nil
+}
+
+// mimeOf is the kind of a file. A browser on Windows does not always know that of a PDF.
+func mimeOf(file File) string {
+	switch {
+	case bytes.HasPrefix(file.Data, []byte("%PDF")):
+		return "application/pdf"
+	case file.MIME == "" && len(file.Data) > 0:
+		if kind := http.DetectContentType(file.Data); strings.HasPrefix(kind, "image/") {
+			return kind
+		}
+	}
+	return file.MIME
 }
 
 // currencyFor is the currency of a receipt that names none: that of the payment or the account it is
@@ -107,15 +126,25 @@ func alreadyRead(r kernel.Reader, importID, sum string) (first *head, others int
 
 // begin stores what was read as unfinished imports, one for each account in the file.
 func begin(tx *kernel.Tx, importID string, file File, parts []*imported) error {
-	accounts, err := kernel.List(tx, kernel.Accounts)
-	if err != nil {
-		return err
-	}
 	fileID := file.FileID
 	if file.Keep {
+		var err error
 		if fileID, err = keepCopy(tx, importID, file); err != nil {
 			return err
 		}
+	}
+	for _, in := range parts {
+		in.File, in.MIME, in.FileID, in.Begun, in.For = strings.TrimSpace(file.Name), file.MIME, fileID, tx.Now(), file.AccountID
+	}
+	return storeParts(tx, importID, parts, file.AccountID)
+}
+
+// storeParts stores the accounts of a file as one import each, the first one under the given id. chosen is the
+// account that a person said the file is for.
+func storeParts(tx *kernel.Tx, importID string, parts []*imported, chosen string) error {
+	accounts, err := kernel.List(tx, kernel.Accounts)
+	if err != nil {
+		return err
 	}
 	named := map[string]int{}
 	for _, in := range parts {
@@ -124,12 +153,12 @@ func begin(tx *kernel.Tx, importID string, file File, parts []*imported) error {
 	}
 	for i, in := range parts {
 		in.Alike = named[in.Part] > 1
-		in.ID, in.File, in.MIME, in.FileID, in.Begun = importID, strings.TrimSpace(file.Name), file.MIME, fileID, tx.Now()
+		in.ID = importID
 		if i > 0 {
 			in.ID += "-" + strconv.Itoa(i+1)
 		}
 		if in.Kind == Statement {
-			if in.AccountID, err = accountOf(tx, accounts, in, file.AccountID, len(parts) == 1); err != nil {
+			if in.AccountID, err = accountOf(tx, accounts, in, chosen, len(parts) == 1); err != nil {
 				return err
 			}
 		}
@@ -307,7 +336,8 @@ func (in *imported) formatName() string {
 
 // useFormat fills in what a person said about such a file before. What they said about this one stays.
 func (in *imported) useFormat(r kernel.Reader) error {
-	if in.AccountID == "" || in.Unread || in.Kind != Statement {
+	// A service is told how to write days and amounts, so there is nothing to remember about its lines.
+	if in.AccountID == "" || in.Unread || in.Kind != Statement || in.ReadBy != "" {
 		return nil
 	}
 	var f format
@@ -332,6 +362,9 @@ func (in *imported) keepFormat(tx *kernel.Tx) error {
 		if err := kernel.SetValue(tx, kernel.Values, partName(in.Part), in.AccountID); err != nil {
 			return err
 		}
+	}
+	if in.ReadBy != "" {
+		return nil
 	}
 	answers := maps.Clone(in.Answers)
 	delete(answers, QuestionEnd) // The next file may end too early as well.

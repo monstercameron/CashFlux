@@ -255,6 +255,12 @@ func ParseResponse(data []byte) (string, error) {
 	return content, nil
 }
 
+// CutOff reports whether an answer broke off because it reached its longest length.
+func CutOff(data []byte) bool {
+	var r ChatResponse
+	return json.Unmarshal(data, &r) == nil && len(r.Choices) > 0 && r.Choices[0].FinishReason == "length"
+}
+
 // ParseUsage decodes just the token usage from a response (zero Usage on error).
 func ParseUsage(data []byte) Usage {
 	var r ChatResponse

@@ -13,6 +13,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/monstercameron/CashFlux/internal/aiprovider"
 )
 
 // The services there are.
@@ -34,7 +36,7 @@ type service struct {
 func services() map[string]service {
 	const file = 48 << 20 // a statement with its pictures, written as text
 	return map[string]service{
-		OpenAI: {"https://api.openai.com/v1", map[string]int64{"GET /models": 0, "POST /chat/completions": file, "POST /responses": file}},
+		OpenAI: {aiprovider.OpenAI(), map[string]int64{"GET /models": 0, "POST /chat/completions": file, "POST /responses": file}},
 		Jev:    {"https://api.typesafe.ai/v1", map[string]int64{"GET /models": 0, "POST /systemone": 1 << 20}},
 	}
 }

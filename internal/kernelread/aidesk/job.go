@@ -4,6 +4,7 @@ package aidesk
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/aiprovider"
 	"github.com/monstercameron/CashFlux/internal/importai"
@@ -32,6 +33,8 @@ type Job struct {
 	// Name, MIME and Data are the file to read.
 	Name, MIME string
 	Data       []byte
+	// Careful asks for more thought than usual, for a file that was read before and not well.
+	Careful bool
 	// Lines and Categories are the texts that need a category and the names to choose from.
 	Lines, Categories []string
 	// Instruction and Texts say the same to a service that wants to be told in words. Texts are data to do it
@@ -40,9 +43,10 @@ type Job struct {
 	Schema             []byte
 }
 
-// ReadFile is the job to read a statement or a receipt. categories are the names that its lines may get.
-func ReadFile(name, mime string, data []byte, categories []string) Job {
-	return Job{Kind: KindFile, Name: name, MIME: mime, Data: data, Categories: categories,
+// ReadFile is the job to read a statement or a receipt. categories are the names that its lines may get, and
+// today helps with days that are written without a year.
+func ReadFile(name, mime string, data []byte, categories []string, today time.Time) Job {
+	return Job{Kind: KindFile, Name: name, MIME: mime, Data: data, Categories: categories, Texts: "Today is " + today.Format(time.DateOnly) + ".",
 		Instruction: importai.DocumentInstruction, Schema: importai.DocumentSchema(categories)}
 }
 

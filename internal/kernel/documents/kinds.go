@@ -38,15 +38,19 @@ func split(f File, code string) (parts []*imported, unread bool, err error) {
 			return nil, false, refuse("file", ProblemLines, f.Name, limits.Lines)
 		}
 		orders.Cut = source.CutOff
+		holdOne([]*imported{orders}, f, false)
 		return []*imported{orders}, false, nil
 	}
 	receipt := receiptFrom(base, text, code)
 	unclear := errors.Is(err, statement.ErrPicture) || errors.Is(err, statement.ErrKind)
 	switch {
 	case receipt != nil && (f.TransactionID != "" || unclear):
+		holdOne([]*imported{receipt}, f, pdf)
 		return []*imported{receipt}, false, nil
-	case errors.Is(err, statement.ErrPicture):
-		base.Kind, base.Unread, base.Currency = Receipt, true, code
+	case errors.Is(err, statement.ErrPicture), pdf && errors.Is(err, statement.ErrLocked):
+		// Banks protect files that open without a password all the same, and a service reads those.
+		base.Kind, base.Unread, base.Held, base.Currency = Receipt, true, true, code
+		base.Locked = !errors.Is(err, statement.ErrPicture)
 		return []*imported{{head: base, data: f.Data}}, true, nil
 	case err != nil:
 		return nil, false, refuse("file", problemOf(err), f.Name)
@@ -67,13 +71,22 @@ func split(f File, code string) (parts []*imported, unread bool, err error) {
 	if len(source.Accounts) > 0 {
 		parts = slices.DeleteFunc(parts, func(in *imported) bool { return len(in.lines) == 0 })
 		parts[len(parts)-1].Cut = source.CutOff
+		holdOne(parts, f, false)
 		return parts, false, nil
 	}
 	parts = byAccount(base, source)
 	if receipt != nil && source.Separator == 0 && len(parts) == 1 {
 		parts[0].Text = text
 	}
+	holdOne(parts, f, pdf)
 	return parts, false, nil
+}
+
+// holdOne keeps the raw file bytes while a single import is unfinished so that Smart+ can read it via Offer.
+func holdOne(parts []*imported, f File, always bool) {
+	if (always || f.Smart) && len(parts) == 1 {
+		parts[0].Held, parts[0].data = true, f.Data
+	}
 }
 
 // plainText returns the text of a file, or nothing when it has none.

@@ -86,6 +86,8 @@ func (in *imported) say(account domain.Account, known bool, base string) said {
 			read.Raw = l.Raw
 			switch {
 			case read.Flaw != "":
+			case l.Bad != "":
+				read.Flaw = l.Bad
 			case known && currency.Valid(read.Currency) && read.Currency != account.Currency:
 				read.Flaw = badCurrency
 			case read.Amount == 0:
@@ -148,6 +150,9 @@ func (in *imported) table(source statement.Source, decimals int, turned, card bo
 	}
 	if in.Answers[QuestionSign] != "" {
 		doubts.Sign.Settled = true
+	}
+	if in.ReadBy != "" {
+		doubts.Sign = statement.Doubt{} // It was told which sign to give. What looks contrary is still asked.
 	}
 	return reading, doubts, source.Read(reading, decimals)
 }
@@ -253,7 +258,11 @@ func (in *imported) questions(s said, code string, accounts []Choice) []Question
 			sign.Chosen = SignPlus
 		}
 	}
-	if out = append(out, sign); in.Text != "" {
+	// A service is told which sign to give, so there is nothing to show unless the lines look contrary.
+	if in.ReadBy == "" || sign.Example != "" || in.Answers[QuestionSign] != "" {
+		out = append(out, sign)
+	}
+	if in.Text != "" {
 		out = append(out, receipt)
 	}
 	if in.Cut {

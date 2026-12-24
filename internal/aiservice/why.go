@@ -14,6 +14,7 @@ var whys = map[ai.Cause]error{
 	ai.CauseOff: aidesk.ErrNotSent, ai.CauseNotSent: aidesk.ErrNotSent, ai.CauseStopped: aidesk.ErrStopped,
 	ai.CauseKey: aidesk.ErrKey, ai.CauseNotReached: aidesk.ErrOffline, ai.CauseNoCredit: aidesk.ErrCredit,
 	ai.CauseBusy: aidesk.ErrBusy, ai.CauseGaveUp: aidesk.ErrBusy, ai.CauseModel: aidesk.ErrModel,
+	ai.CauseCut: aidesk.ErrLong,
 }
 
 // WhyFailed sorts a failure by its cause. The service writes some of the words, so they decide nothing.

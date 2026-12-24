@@ -51,6 +51,10 @@ func (in *imported) add(tx *kernel.Tx, c compared) error {
 	in.Counts, in.Check = c.counts(), c.balances(in)
 	in.From, in.To = c.period(in)
 	in.Added = tx.Now()
+	// Its lines are all there is to keep of a file. Undoing this brings it back with the review.
+	if err := kernel.ClearValue(tx, kernel.Values, fileName(in.ID)); err != nil {
+		return err
+	}
 	if in.Kind == Statement {
 		if err := in.keepFormat(tx); err != nil {
 			return err
