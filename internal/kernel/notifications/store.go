@@ -59,6 +59,36 @@ func saveJSON(tx *kernel.Tx, name string, value any, empty bool) error {
 	return kernel.SetValue(tx, kernel.Values, name, string(data))
 }
 
+// checkMemo remembers the last clean Check so unchanged state, day, timezone, backup-due status,
+// and settings skip reloading inputs and re-running notifyfeed.Find.
+type checkMemo struct {
+	valid      bool
+	version    kernel.Version
+	year       int
+	month      time.Month
+	day        int
+	zoneOffset int
+	hasBackup  bool
+	nextBackup time.Time
+	backupDue  bool
+	config     notify.RuleConfig
+}
+
+func (m checkMemo) matches(version kernel.Version, now time.Time) bool {
+	if !m.valid || m.version != version {
+		return false
+	}
+	y, mo, d := now.Date()
+	_, off := now.Zone()
+	if y != m.year || mo != m.month || d != m.day || off != m.zoneOffset {
+		return false
+	}
+	if m.hasBackup && m.backupDue != !now.Before(m.nextBackup) {
+		return false
+	}
+	return true
+}
+
 // parseCache reuses the decoded alert list and delivered log while their stored JSON is unchanged.
 type parseCache struct {
 	mu           sync.Mutex
@@ -66,6 +96,48 @@ type parseCache struct {
 	items        []notifyfeed.Item
 	deliveredRaw string
 	delivered    notify.DeliveredLog
+	checked      checkMemo
+	findRuns     int64
+}
+
+func (c *parseCache) checkHit(version kernel.Version, now time.Time) (notify.RuleConfig, bool) {
+	if c == nil {
+		return notify.RuleConfig{}, false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.checked.matches(version, now) {
+		return notify.RuleConfig{}, false
+	}
+	return c.checked.config, true
+}
+
+func (c *parseCache) recordCheck(version kernel.Version, now time.Time, in notifyfeed.Input, clean bool) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.findRuns++
+	if !clean {
+		c.checked = checkMemo{}
+		return
+	}
+	y, mo, d := now.Date()
+	_, off := now.Zone()
+	next, hasNext := backup.NextDue(in.Backup, in.LastBackup.In(now.Location()))
+	c.checked = checkMemo{
+		valid:      true,
+		version:    version,
+		year:       y,
+		month:      mo,
+		day:        d,
+		zoneOffset: off,
+		hasBackup:  hasNext,
+		nextBackup: next,
+		backupDue:  hasNext && !now.Before(next),
+		config:     in.Config,
+	}
 }
 
 func (s service) loadItemsCached(r kernel.Reader) ([]notifyfeed.Item, error) {

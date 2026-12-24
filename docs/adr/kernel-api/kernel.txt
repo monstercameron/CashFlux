@@ -48,6 +48,7 @@ func (tx *Tx) Context() context.Context
 func (tx *Tx) Notify(code string, args ...any)
 func (tx *Tx) Now() time.Time
 func (tx *Tx) Today() time.Time
+func (tx *Tx) Version() Version
 func AccessOf(entry auditlog.Entry, who Actor) Access
 func ByID[T any](r Reader, c Collection[T]) (map[string]T, error)
 func CauseOf(ctx context.Context) (Cause, bool)

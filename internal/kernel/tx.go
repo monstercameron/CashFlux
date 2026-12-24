@@ -49,6 +49,9 @@ func newTx(view *View, actor Actor, now time.Time) *Tx {
 // the whole plan.
 func (tx *Tx) Now() time.Time { return tx.now }
 
+// Version returns the dataset version this command reads from before staging changes.
+func (tx *Tx) Version() Version { return tx.view.base }
+
 // Actor returns the member the command runs for.
 func (tx *Tx) Actor() Actor { return tx.actor }
 

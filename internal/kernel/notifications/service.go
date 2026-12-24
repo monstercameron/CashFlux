@@ -53,7 +53,12 @@ func (s service) Check(ctx context.Context) (Raised, error) {
 	var raised Raised
 	receipt, err := s.do(ctx, "notifications.check", func(tx *kernel.Tx) error {
 		raised = Raised{}
-		in, err := findInput(tx, tx.Now())
+		now, version := tx.Now(), tx.Version()
+		if cfg, ok := s.cache.checkHit(version, now); ok {
+			raised.Quiet = cfg.InQuietHours(now)
+			return nil
+		}
+		in, err := findInput(tx, now)
 		if err != nil {
 			return err
 		}
@@ -65,13 +70,15 @@ func (s service) Check(ctx context.Context) (Raised, error) {
 		if err != nil {
 			return err
 		}
-		out := notifyfeed.Reconcile(items, delivered, notifyfeed.Find(in), in.Config.IsEnabled, tx.Now())
-		if !sameItems(items, out.Items) {
+		out := notifyfeed.Reconcile(items, delivered, notifyfeed.Find(in), in.Config.IsEnabled, now)
+		itemsChanged := !sameItems(items, out.Items)
+		deliveredChanged := !sameDelivered(delivered, out.Delivered)
+		if itemsChanged {
 			if err := saveJSON(tx, itemsKey, out.Items, len(out.Items) == 0); err != nil {
 				return err
 			}
 		}
-		if !sameDelivered(delivered, out.Delivered) {
+		if deliveredChanged {
 			if err := saveJSON(tx, deliveredKey, out.Delivered.Keys(), len(delivered) == 0 && len(out.Delivered) == 0); err != nil {
 				return err
 			}
@@ -79,8 +86,9 @@ func (s service) Check(ctx context.Context) (Raised, error) {
 		if err := archive(tx, out.Raised); err != nil {
 			return err
 		}
-		raised.Quiet = in.Config.InQuietHours(tx.Now())
-		raised.New, err = alertsFrom(tx, tx.Now(), time.Time{}, out.Raised, in.Transactions)
+		s.cache.recordCheck(version, now, in, !itemsChanged && !deliveredChanged && len(out.Raised) == 0)
+		raised.Quiet = in.Config.InQuietHours(now)
+		raised.New, err = alertsFrom(tx, now, time.Time{}, out.Raised, in.Transactions)
 		for i := range raised.New {
 			raised.New[i].New = true
 		}
