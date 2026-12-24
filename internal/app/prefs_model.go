@@ -38,14 +38,11 @@ func prefsDateStyleExample(ds prefs.DateStyle) string {
 // prefsMinorPlain formats an exact minor-unit integer using the given number of
 // decimal places without floating point or thousands separators.
 func prefsMinorPlain(minor int64, decimals int) string {
-	neg := minor < 0
-	var mag uint64
+	digits := strconv.FormatInt(minor, 10)
+	neg := strings.HasPrefix(digits, "-")
 	if neg {
-		mag = uint64(-(minor + 1)) + 1
-	} else {
-		mag = uint64(minor)
+		digits = digits[1:]
 	}
-	digits := strconv.FormatUint(mag, 10)
 	if decimals > 0 {
 		if len(digits) <= decimals {
 			digits = strings.Repeat("0", decimals+1-len(digits)) + digits
