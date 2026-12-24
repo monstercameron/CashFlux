@@ -833,18 +833,19 @@ func TestReview2ChangeDuringSlowReceive(t *testing.T) {
 }
 
 func testReview2ChangeDuringSlowReceive(t *testing.T, useWire bool) {
+	setupCtx := t.Context()
+	srv := newR2ServerWay(t, useWire)
+	devA := bootR2Device(t, setupCtx, srv, "r2-t1-a", r2BootOpts{setPasscode: true})
+	if err := devA.app.PutAccount(edgeAccount("acc-base", "Base", 10000)); err != nil {
+		t.Fatal(err)
+	}
+	devA.signInAndStart(setupCtx, srv, "t1user", true, "")
+	wsID := r2ServerWorkspaceID(t, setupCtx, devA)
+
+	devB := bootR2Device(t, setupCtx, srv, "r2-t1-b", r2BootOpts{setPasscode: true})
+	devB.signInAndStart(setupCtx, srv, "t1user", false, wsID)
+
 	r2WithTimeout(t, 10*time.Second, func(ctx context.Context) {
-		srv := newR2ServerWay(t, useWire)
-		devA := bootR2Device(t, ctx, srv, "r2-t1-a", r2BootOpts{setPasscode: true})
-		if err := devA.app.PutAccount(edgeAccount("acc-base", "Base", 10000)); err != nil {
-			t.Fatal(err)
-		}
-		devA.signInAndStart(ctx, srv, "t1user", true, "")
-		wsID := r2ServerWorkspaceID(t, ctx, devA)
-
-		devB := bootR2Device(t, ctx, srv, "r2-t1-b", r2BootOpts{setPasscode: true})
-		devB.signInAndStart(ctx, srv, "t1user", false, wsID)
-
 		// Device A creates a remote change and pushes it to the real server.
 		if err := devA.app.PutAccount(edgeAccount("acc-from-a", "From A", 20000)); err != nil {
 			t.Fatal(err)
