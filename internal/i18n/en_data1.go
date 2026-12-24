@@ -20,6 +20,7 @@ func init() {
 		"data1.checkpointsSaved":      "%d saved",
 		"data1.healthAllClearPill":    "All clear",
 		"data1.healthFindingsPill":    "%d to review",
+		"data1.missingFilesChecking":  "Checking files…",
 		"data1.missingFilesOne":       "1 missing file",
 		"data1.missingFilesMany":      "%d missing files",
 		"data1.missingFilesTitle":     "Some attachments are missing their local file",

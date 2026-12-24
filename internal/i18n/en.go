@@ -1920,6 +1920,7 @@ var english = Catalog{
 	"settings.importRecoveryUnknown":   "This recovery database may be missing attached files. Its missing-file list could not be read.",
 	"settings.importRecoveryMissing":   "This recovery database is missing %d attached file(s). Their contents cannot be restored from this file.",
 	"sync.archivesTitle":               "Saved sync conflict copies",
+	"sync.archivesChecking":            "Checking saved sync conflict copies…",
 	"sync.archivesHint":                "Encrypted copies are saved before this device resolves a sync conflict. The local copy includes available files; the server preview may combine server changes with local data and may not contain every file.",
 	"sync.archiveLocal":                "Download local copy",
 	"sync.archiveServer":               "Download server preview",
