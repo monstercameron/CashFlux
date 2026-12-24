@@ -129,6 +129,54 @@ func (r *Routines) Start(host *apphost.Host) {
 	r.watch()
 }
 
+// Visit runs do under the same one-window lock as the app's own work, starting from what is on the device
+// and saving its changes before releasing the lock.
+func (r *Routines) Visit(ctx context.Context, do func(context.Context) (kernel.Receipt, error)) (kernel.Receipt, error) {
+	return r.alone(ctx, aloneWork, true, do)
+}
+
+// Helper runs do under the same one-window lock as the assistant's helpers, starting from what is on the
+// device and saving its changes before releasing the lock.
+func (r *Routines) Helper(ctx context.Context, do func(context.Context) (kernel.Receipt, error)) (kernel.Receipt, error) {
+	return r.alone(ctx, aloneHelpers, false, do)
+}
+
+func (r *Routines) alone(ctx context.Context, name string, holdTurn bool, do func(context.Context) (kernel.Receipt, error)) (kernel.Receipt, error) {
+	if holdTurn {
+		r.turn.Lock()
+		defer r.turn.Unlock()
+	} else if !r.idle() {
+		return kernel.Receipt{}, errWaits
+	}
+	if !r.free() {
+		return kernel.Receipt{}, errWaits
+	}
+	var receipt kernel.Receipt
+	var doErr error
+	err := r.o.Alone(ctx, name, func() {
+		if err := r.o.Saving.Elsewhere(ctx); err != nil {
+			doErr = err
+			return
+		}
+		if err := r.o.Saving.Save(ctx); err != nil {
+			doErr = err
+			return
+		}
+		if !r.free() {
+			doErr = errWaits
+			return
+		}
+		receipt, doErr = do(ctx)
+		if saveErr := r.o.Saving.Save(ctx); doErr == nil {
+			doErr = saveErr
+		}
+	})
+	if err != nil {
+		return kernel.Receipt{}, err
+	}
+	return receipt, doErr
+}
+
 // Look looks soon for everything that is due.
 func (r *Routines) Look() { r.want(wanted{alerts: true, all: true}) }
 

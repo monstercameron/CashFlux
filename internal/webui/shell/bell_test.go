@@ -81,7 +81,7 @@ func (c *countingBell) Bell(ctx context.Context) (notifications.Bell, error) {
 	return c.API.Bell(ctx)
 }
 
-func TestTheBellChecksOnceAndReusesReadAcrossPageChanges(t *testing.T) {
+func TestTheBellNeverChecksAndReusesReadAcrossPageChanges(t *testing.T) {
 	app := webuitest.New(t)
 	counted := &countingBell{API: notifications.New(app.Kernel)}
 	layout := shell.Frame(shell.Areas{Household: household.New(app.Kernel, new(household.Memory), app.Tell), Pages: pages.New(app.Kernel), Notifications: counted})
@@ -93,28 +93,31 @@ func TestTheBellChecksOnceAndReusesReadAcrossPageChanges(t *testing.T) {
 		})
 	}, shell.Copy)
 	s.WaitFor("initial bell", func() bool { return counted.bells.Load() >= 1 })
-	initialChecks, initialBells := counted.checks.Load(), counted.bells.Load()
+	initialBells := counted.bells.Load()
+	if got := counted.checks.Load(); got != 0 {
+		t.Errorf("checks on initial mount = %d, want 0", got)
+	}
 
-	// Moving to other pages remounts the shell, which must not re-run Check or Bell without a commit.
+	// Moving to other pages remounts the shell, which must not run Check or re-read Bell without a commit.
 	for _, next := range []string{"/accounts", "/budgets", "/"} {
 		at.Load().Navigate(next)
 		s.WaitFor("page "+next, has(s, "Page "+next))
 	}
-	if got := counted.checks.Load(); got != initialChecks {
-		t.Errorf("checks after page changes = %d, want %d", got, initialChecks)
+	if got := counted.checks.Load(); got != 0 {
+		t.Errorf("checks after page changes = %d, want 0", got)
 	}
 	if got := counted.bells.Load(); got != initialBells {
 		t.Errorf("bells after page changes = %d, want %d", got, initialBells)
 	}
 
-	// Posting an alert commits and must refresh Bell (still without re-running Check).
+	// Posting an alert commits and must refresh Bell (still without running Check).
 	note := notifications.Note{ID: "after-nav", Severity: notifications.Warning, Title: copytext.Plain("Fresh alert.")}
 	if _, err := counted.Post(t.Context(), note); err != nil {
 		t.Fatal(err)
 	}
 	s.Find("button", "Notifications, 1 new")
-	if got := counted.checks.Load(); got != initialChecks {
-		t.Errorf("checks after commit = %d, want %d", got, initialChecks)
+	if got := counted.checks.Load(); got != 0 {
+		t.Errorf("checks after commit = %d, want 0", got)
 	}
 	if got := counted.bells.Load(); got != initialBells+1 {
 		t.Errorf("bells after commit = %d, want %d", got, initialBells+1)

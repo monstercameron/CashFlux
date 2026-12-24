@@ -122,6 +122,9 @@ func TestAPinnedViewWithoutARate(t *testing.T) {
 // A figure of the old dashboard with a formula of its own becomes a tile with the first visit.
 func TestAnOldFigureWithItsOwnFormula(t *testing.T) {
 	h := household(t)
+	h.Visit = func(ctx context.Context, do func(context.Context) (kernel.Receipt, error)) (kernel.Receipt, error) {
+		return do(ctx)
+	}
 	must(t)(dashboard.NewOld(h.Kernel).Configure(t.Context(), "kpi-assets", widgetcfg.Config{"formula": "assets - 500"}))
 	s := h.openOwn(t, "/")
 	s.WaitFor("the tile", has(s, "drawn us:kpi-assets for []"))
@@ -145,6 +148,9 @@ func (v *notVisited) Visit(ctx context.Context) (kernel.Receipt, error) {
 // Until such a figure is stored, Studio is not asked for it, and the tile does not wait for ever.
 func TestAnOldFigureThatCannotBeStored(t *testing.T) {
 	h := household(t)
+	h.Visit = func(ctx context.Context, do func(context.Context) (kernel.Receipt, error)) (kernel.Receipt, error) {
+		return do(ctx)
+	}
 	must(t)(dashboard.NewOld(h.Kernel).Configure(t.Context(), "kpi-assets", widgetcfg.Config{"formula": "assets - 500"}))
 	api := &notVisited{API: h.api}
 	api.fails.Store(true)

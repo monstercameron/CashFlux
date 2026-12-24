@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/monstercameron/GoWebFrameWerks/app"
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
@@ -21,6 +22,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
+	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
@@ -87,9 +89,17 @@ func New(area transactions.API, files Receipts, home Home) router.PageFunc {
 		p.opened = design.ReadBy(ctx, p.asked, p.record)
 		p.pinned = p.pinnedViews(ctx)
 		p.phone = observers.MatchMedia(ctx, ds.BelowMD)
-		// Once here and after every change: what came in without a category gets a suggestion beside the
-		// list. It is no reason to say anything when that does not work, because the list is complete.
-		design.Read(ctx, p.area.AskSmart)
+		// What came in without a category gets a suggestion beside the list when the app runs its
+		// helpers under the one-window lock. It is no reason to say anything when that does not work,
+		// because the list is complete.
+		if helper := design.Use(ctx).Helper; helper != nil {
+			app.Go(ctx, func(ctx context.Context) {
+				_, _ = helper(ctx, func(ctx context.Context) (kernel.Receipt, error) {
+					_, err := p.area.AskSmart(ctx)
+					return kernel.Receipt{}, err
+				})
+			})
+		}
 		p.spellOut(ctx)
 		p.fromTheFirstPage(ctx)
 		return h.Fragment(

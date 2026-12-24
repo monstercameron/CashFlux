@@ -285,3 +285,52 @@ func (w *window) history(t *testing.T) []auditlog.Entry {
 	ok(t, err)
 	return entries
 }
+
+// TestTwoWindowsVisitWithoutStoppingSaving opens two windows at once with a due paycheck and runs
+// dashboard and notifications visits through Routines.Visit in both. Both windows finish quiet and the
+// paycheck is booked once per due date.
+func TestTwoWindowsVisitWithoutStoppingSaving(t *testing.T) {
+	c := newComputer()
+	first := c.window(t)
+	first.household(t)
+	first.bill(t, "paycheck", "checking", time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC))
+	ok(t, first.keeper.Save(t.Context()))
+	c.close()
+
+	c.now = c.now.AddDate(0, 2, 0)
+	one, two := c.window(t), c.window(t)
+	ctx := t.Context()
+	if _, err := one.own.Visit(ctx, one.host.Dashboard.Visit); err != nil {
+		t.Fatalf("first dashboard visit: %v", err)
+	}
+	if _, err := two.own.Visit(ctx, two.host.Dashboard.Visit); err != nil {
+		t.Fatalf("second dashboard visit: %v", err)
+	}
+	if _, err := one.own.Visit(ctx, func(ctx context.Context) (kernel.Receipt, error) { return one.host.Notifications.Visit(ctx) }); err != nil {
+		t.Fatalf("first notifications visit: %v", err)
+	}
+	if _, err := two.own.Visit(ctx, func(ctx context.Context) (kernel.Receipt, error) { return two.host.Notifications.Visit(ctx) }); err != nil {
+		t.Fatalf("second notifications visit: %v", err)
+	}
+	c.pass(5 * time.Second)
+
+	for i, w := range []*window{one, two} {
+		if got := w.keeper.Status().State; got != settings.SavingQuiet {
+			t.Errorf("window %d saving state = %v, want %v", i+1, got, settings.SavingQuiet)
+		}
+		byDay := map[string]int{}
+		for _, txn := range w.app.Transactions() {
+			if txn.Desc == "paycheck" || txn.Payee == "paycheck" {
+				byDay[txn.Date.Format(time.DateOnly)]++
+			}
+		}
+		if len(byDay) == 0 {
+			t.Errorf("window %d has no booked paycheck (rows: %v)", i+1, w.rows())
+		}
+		for day, n := range byDay {
+			if n != 1 {
+				t.Errorf("window %d has %d paychecks on %s, want 1", i+1, n, day)
+			}
+		}
+	}
+}

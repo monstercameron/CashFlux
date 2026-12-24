@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"sync"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/router"
@@ -104,18 +105,41 @@ func (p *home) read(ctx context.Context, member string) (sheet, error) {
 }
 
 // readChanges reads what changed once this visit is recorded: only then is it known which visit was
-// the one before.
+// the one before. Recording the visit runs through Runtime.Visit so that two windows serialize through
+// the routines lock; when unset, WhatChanged is read without writing.
 func (p *home) readChanges(ctx context.Context) *design.Data[dashboard.Changes] {
-	arrived, command := rx.New(false), design.NewCommand(ctx)
+	visit := design.Use(ctx).Visit
+	arrived, command := rx.New(visit == nil), design.NewCommand(ctx)
 	p.unvisited = rx.New(false)
+	var mu sync.Mutex
+	visiting := false
 	p.visit = func() {
+		if visit == nil {
+			return
+		}
+		mu.Lock()
+		if visiting {
+			mu.Unlock()
+			return
+		}
+		visiting = true
+		mu.Unlock()
+		p.unvisited.Set(false)
 		command.Run(design.RunOpts{
 			Do: func(ctx context.Context) (kernel.Receipt, error) {
-				receipt, err := p.area.Visit(ctx)
-				p.unvisited.Set(err != nil)
-				return receipt, err
+				defer func() {
+					mu.Lock()
+					visiting = false
+					mu.Unlock()
+				}()
+				receipt, err := visit(ctx, p.area.Visit)
+				if err != nil {
+					p.unvisited.Set(true)
+					return kernel.Receipt{}, nil
+				}
+				arrived.Set(true)
+				return receipt, nil
 			},
-			Then: func(kernel.Receipt) { arrived.Set(true) },
 		})
 	}
 	p.visit()

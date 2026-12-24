@@ -41,6 +41,12 @@ type Options struct {
 	Copies accounts.Copies
 	// Unsynced says whether other devices can have sent something that is not here yet. Nil means no sync.
 	Unsynced func() bool
+	// Visit runs a command that records a visit, one window at a time. When nil, pages do not record
+	// visits on mount.
+	Visit func(ctx context.Context, do func(context.Context) (kernel.Receipt, error)) (kernel.Receipt, error)
+	// Helper runs a background suggestion job that may ask an external service, one window at a time.
+	// When nil, pages do not start it on mount.
+	Helper func(ctx context.Context, do func(context.Context) (kernel.Receipt, error)) (kernel.Receipt, error)
 }
 
 // New returns the app on a host. commits must be one of the host's observers.
@@ -87,6 +93,8 @@ func New(host *apphost.Host, commits *design.Commits, o Options) *app.App {
 				Commits: commits.Version(),
 				Problem: func(err error) string { return kernelcopy.Problem(err, translate, saidDays) },
 				Notices: func(notices []kernel.Notice) string { return kernelcopy.Notices(notices, translate, saidDays) },
+				Visit:   o.Visit,
+				Helper:  o.Helper,
 			})
 		}),
 	)

@@ -5,6 +5,7 @@
 package dashboard_test
 
 import (
+	"context"
 	"strings"
 	"testing"
 	"time"
@@ -80,6 +81,9 @@ func TestTilesToAdd(t *testing.T) {
 
 func TestWhatChanged(t *testing.T) {
 	h := household(t)
+	h.Visit = func(ctx context.Context, do func(context.Context) (kernel.Receipt, error)) (kernel.Receipt, error) {
+		return do(ctx)
+	}
 	if _, err := h.api.Visit(t.Context()); err != nil {
 		t.Fatal(err)
 	}

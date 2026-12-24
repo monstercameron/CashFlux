@@ -193,6 +193,7 @@ func run() error {
 		})
 		// The page asks about old debts with the same knowledge that the routines correct them with.
 		web.Unsynced = func() bool { waits, _ := syncer.Unsynced(); return waits }
+		web.Visit, web.Helper = own.Visit, own.Helper
 		observers, devices.Drawer = append(observers, keeper, own, syncer), place
 		devices.Sync = syncer
 		devices.KeepUnsent = syncer.KeepUnsent

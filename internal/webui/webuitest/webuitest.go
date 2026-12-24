@@ -32,6 +32,8 @@ const patience = 10 * time.Second
 type App struct {
 	*kerneltest.Fixture
 	commits *design.Commits
+	// Visit is wired into design.Runtime.Visit for tests that verify visit-on-mount flows.
+	Visit func(context.Context, func(context.Context) (kernel.Receipt, error)) (kernel.Receipt, error)
 }
 
 // oneThread runs page tests on one processor, because a browser has one thread. On several, an answer
@@ -116,6 +118,7 @@ func (a *App) Open(tb testing.TB, path, address string, page router.PageFunc, co
 				Kernel: a.Kernel, Commits: a.commits.Version(),
 				Problem: func(err error) string { return kernelcopy.Problem(err, translate) },
 				Notices: func(notices []kernel.Notice) string { return kernelcopy.Notices(notices, translate) },
+				Visit:   a.Visit,
 			})
 		}),
 	)

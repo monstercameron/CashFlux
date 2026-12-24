@@ -5,6 +5,7 @@ package documents
 import (
 	"context"
 
+	"github.com/monstercameron/GoWebFrameWerks/app"
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
@@ -37,7 +38,14 @@ func (r *review) draw(ctx context.Context) h.Node {
 	r.data = design.ReadBy(ctx, rx.Const(r.id), look(r.area.Review))
 	r.refresh = r.data.Reload
 	// The lines are complete without it, so it is no reason to say anything when that does not work.
-	design.ReadBy(ctx, rx.Const(r.id), r.area.AskSmart)
+	if helper := design.Use(ctx).Helper; helper != nil {
+		app.Go(ctx, func(ctx context.Context) {
+			_, _ = helper(ctx, func(ctx context.Context) (kernel.Receipt, error) {
+				_, err := r.area.AskSmart(ctx, r.id)
+				return kernel.Receipt{}, err
+			})
+		})
+	}
 	main := widgets.Action{ID: "main", Label: kit.Fn(func(t *rx.Track) string { return r.mainLabel(ctx, r.now(t)) }), OnClick: func() { r.main(ctx) }, Busy: r.do.IsBusy}
 	return h.Fragment(
 		design.Page(ctx, design.PageOpts{

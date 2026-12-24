@@ -5,8 +5,10 @@
 package notifications_test
 
 import (
+	"context"
 	"fmt"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -40,7 +42,40 @@ func household(t *testing.T) (*webuitest.App, notifications.API) {
 
 func open(t *testing.T, app *webuitest.App, api notifications.API, address string) *webuitest.Screen {
 	t.Helper()
+	// Routines check for alerts before the page opens; the page itself only reads them.
+	if _, err := api.Check(t.Context()); err != nil {
+		t.Fatal(err)
+	}
 	return app.Open(t, "/notifications", address, page.Page(api), page.Copy)
+}
+
+type spyAPI struct {
+	notifications.API
+	checks atomic.Int64
+	visits atomic.Int64
+}
+
+func (s *spyAPI) Check(ctx context.Context) (notifications.Raised, error) {
+	s.checks.Add(1)
+	return s.API.Check(ctx)
+}
+
+func (s *spyAPI) Visit(ctx context.Context, wins ...string) (kernel.Receipt, error) {
+	s.visits.Add(1)
+	return s.API.Visit(ctx, wins...)
+}
+
+func TestOpeningNotificationsWritesNothing(t *testing.T) {
+	app, api := household(t)
+	spy := &spyAPI{API: api}
+	s := app.Open(t, "/notifications", "/notifications", page.Page(spy), page.Copy)
+	s.WaitFor("the empty page", has(s, "Nothing needs you right now."))
+	if got := spy.checks.Load(); got != 0 {
+		t.Errorf("Check called %d times on mount, want 0", got)
+	}
+	if got := spy.visits.Load(); got != 0 {
+		t.Errorf("Visit called %d times on mount without Runtime.Visit, want 0", got)
+	}
 }
 
 func has(s *webuitest.Screen, text string) func() bool {
@@ -92,6 +127,9 @@ func TestOneMember(t *testing.T) {
 
 func TestVisitEmptiesTheBell(t *testing.T) {
 	app, api := household(t)
+	app.Visit = func(ctx context.Context, do func(context.Context) (kernel.Receipt, error)) (kernel.Receipt, error) {
+		return do(ctx)
+	}
 	if _, err := api.Check(t.Context()); err != nil {
 		t.Fatal(err)
 	}

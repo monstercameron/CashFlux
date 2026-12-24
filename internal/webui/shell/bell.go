@@ -35,17 +35,17 @@ var bellListStyle = ds.Lazy{Build: func() css.Sheet {
 // bell is the button for the alerts in the top bar, with how many are new. It opens a panel with the
 // newest ones and the way to the page that has them all.
 type bell struct {
-	area notifications.API
-	rc   *router.Context
-	data *design.Data[notifications.Bell]
-	seen *design.Command
-	open *rx.Signal[bool]
+	area  notifications.API
+	visit func(context.Context, func(context.Context) (kernel.Receipt, error)) (kernel.Receipt, error)
+	rc    *router.Context
+	data  *design.Data[notifications.Bell]
+	seen  *design.Command
+	open  *rx.Signal[bool]
 }
 
-// bellCache remembers across shell remounts whether alerts were checked and the last bell read for a runtime.
+// bellCache remembers the last bell read for a runtime across shell remounts.
 type bellCache struct {
 	mu      sync.Mutex
-	checked bool
 	has     bool
 	version uint64
 	at      time.Time
@@ -67,15 +67,16 @@ func bellCacheFor(rt *design.Runtime) *bellCache {
 }
 
 func newBell(ctx context.Context, area notifications.API) *bell {
-	b := &bell{area: area, rc: router.From(ctx), open: rx.New(false)}
+	rt := design.Use(ctx)
+	b := &bell{area: area, visit: rt.Visit, rc: router.From(ctx), open: rx.New(false)}
 	if area != nil {
-		b.data, b.seen = design.Read(ctx, looking(design.Use(ctx), area)), design.NewCommand(ctx)
+		b.data, b.seen = design.Read(ctx, looking(rt, area)), design.NewCommand(ctx)
 	}
 	return b
 }
 
-// looking reads the bell, checking for new alerts once per runtime and reusing the result across page changes
-// while no commit has landed and the clock has not moved past a minute.
+// looking reads the bell, reusing the result across page changes while no commit has landed and the
+// clock has not moved past a minute. Checking for new alerts belongs to the routines.
 func looking(rt *design.Runtime, area notifications.API) func(context.Context) (notifications.Bell, error) {
 	cache := bellCacheFor(rt)
 	return func(ctx context.Context) (notifications.Bell, error) {
@@ -89,16 +90,8 @@ func looking(rt *design.Runtime, area notifications.API) func(context.Context) (
 		}
 		now := bellNow(rt)
 		ver := rt.Commits.Peek()
-		if cache.checked && cache.has && cache.version == ver && sameBellWindow(cache.at, now) {
+		if cache.has && cache.version == ver && sameBellWindow(cache.at, now) {
 			return cache.value, nil
-		}
-		if !cache.checked {
-			if _, err := area.Check(ctx); err != nil {
-				return notifications.Bell{}, err
-			}
-			cache.checked = true
-			ver = rt.Commits.Peek()
-			now = bellNow(rt)
 		}
 		got, err := area.Bell(ctx)
 		if err != nil {
@@ -171,7 +164,12 @@ func (b *bell) name(ctx context.Context) kit.Text {
 // looked notes that somebody has seen the alerts, once they close the list. The number on the bell goes then.
 func (b *bell) looked(open bool) {
 	if !open && b.fresh(rx.Untracked()) > 0 {
-		b.seen.Run(design.RunOpts{Do: func(ctx context.Context) (kernel.Receipt, error) { return b.area.Visit(ctx) }})
+		b.seen.Run(design.RunOpts{Do: func(ctx context.Context) (kernel.Receipt, error) {
+			if b.visit != nil {
+				return b.visit(ctx, func(ctx context.Context) (kernel.Receipt, error) { return b.area.Visit(ctx) })
+			}
+			return b.area.Visit(ctx)
+		}})
 	}
 }
 

@@ -8,7 +8,6 @@ package notifications
 import (
 	"context"
 	"strconv"
-	"sync"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/router"
@@ -69,26 +68,10 @@ func (p *page) inHistory(t *rx.Track) bool { return p.rc.Query(t, viewKey) == vi
 // board holds the current alerts by how much they matter.
 type board struct{ urgent, look, info notifications.Page }
 
-// reader reads the board, for one member or for everyone. Before the first time it looks for new alerts, because nothing else in
-// the new interface does yet. The shell will, and then this goes.
+// reader reads the board, for one member or for everyone. Checking for new alerts belongs to the routines.
 func reader(area notifications.API) func(context.Context, string) (board, error) {
-	var mu sync.Mutex
-	checked := false
-	check := func(ctx context.Context) error {
-		mu.Lock()
-		defer mu.Unlock()
-		if checked {
-			return nil
-		}
-		_, err := area.Check(ctx)
-		checked = err == nil
-		return err
-	}
 	return func(ctx context.Context, member string) (board, error) {
 		var out board
-		if err := check(ctx); err != nil {
-			return out, err
-		}
 		for _, part := range []struct {
 			into *notifications.Page
 			lens notifications.Lens
@@ -106,8 +89,13 @@ func reader(area notifications.API) func(context.Context, string) (board, error)
 	}
 }
 
-// visit notes once that the person has seen what is here, which empties the bell.
+// visit notes once that the person has seen what is here, which empties the bell. It runs through
+// Runtime.Visit so that two windows serialize through the routines lock; when unset, nothing is written.
 func (p *page) visit(ctx context.Context) {
+	visit := design.Use(ctx).Visit
+	if visit == nil {
+		return
+	}
 	noted := false
 	rx.WatchSync(ctx, func(t *rx.Track) {
 		wins, ready := p.wins.Get(t)
@@ -119,7 +107,10 @@ func (p *page) visit(ctx context.Context) {
 		for i, win := range wins {
 			keys[i] = win.Key
 		}
-		p.seen.Run(design.RunOpts{Do: func(ctx context.Context) (kernel.Receipt, error) { return p.area.Visit(ctx, keys...) }})
+		p.seen.Run(design.RunOpts{Do: func(ctx context.Context) (kernel.Receipt, error) {
+			receipt, _ := visit(ctx, func(ctx context.Context) (kernel.Receipt, error) { return p.area.Visit(ctx, keys...) })
+			return receipt, nil
+		}})
 	})
 }
 

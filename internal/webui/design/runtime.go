@@ -34,6 +34,12 @@ type Runtime struct {
 	drafts sync.Map
 	// motions is what the app remembers about its movements.
 	motions *motions
+	// Visit runs a command that records a visit, one window at a time. When nil, pages do not record
+	// visits on mount.
+	Visit func(ctx context.Context, do func(context.Context) (kernel.Receipt, error)) (kernel.Receipt, error)
+	// Helper runs a background suggestion job that may ask an external service, one window at a time.
+	// When nil, pages do not start it on mount.
+	Helper func(ctx context.Context, do func(context.Context) (kernel.Receipt, error)) (kernel.Receipt, error)
 }
 
 var runtimeKey = rx.NewKey[*Runtime]()
