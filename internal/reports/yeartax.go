@@ -34,6 +34,8 @@ type YearTaxSummary struct {
 	TotalIncome  int64
 	TotalExpense int64
 	NetIncome    int64 // TotalIncome - TotalExpense
+	// Missing names currencies left out because they have no exchange rate.
+	Missing []string
 }
 
 // YearTax rolls every income and expense transaction dated in [start, end) up by

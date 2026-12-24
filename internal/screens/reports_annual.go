@@ -5,6 +5,7 @@
 package screens
 
 import (
+	"context"
 	"fmt"
 	"sort"
 	"strings"
@@ -22,9 +23,11 @@ import (
 	goalsvc "github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/healthscore"
 	"github.com/monstercameron/CashFlux/internal/icon"
+	reportskernel "github.com/monstercameron/CashFlux/internal/kernel/reports"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/period"
 	"github.com/monstercameron/CashFlux/internal/provenance"
+	"github.com/monstercameron/CashFlux/internal/reportrange"
 	"github.com/monstercameron/CashFlux/internal/reports"
 	"github.com/monstercameron/CashFlux/internal/reportview"
 	"github.com/monstercameron/CashFlux/internal/scope"
@@ -305,6 +308,18 @@ func reportController(p reportControllerProps) ui.Node {
 	flow := review.Flow
 	cats := app.Categories()
 	nowActivity := reportNow()
+	kView := reportKernelView(rangeCfg, primarySpan, hasCompare, review.AccountIDs, sc, nowActivity, reportskernel.ByCategory)
+	kPageKey := fmt.Sprintf("%#v", kView)
+	kPage, kPageErr := askReports(reportKernelPageCache, revKey(app), nowActivity.Format(dateutil.Layout), kPageKey, func(ctx context.Context, api reportskernel.API) (reportskernel.Page, error) {
+		return api.Page(ctx, kView)
+	})
+	var missingCurrencies, beforeMissingCurrencies []string
+	if kPageErr == nil && !kPage.Empty {
+		flow.Income = kPage.In.Amount.Amount
+		flow.Expense = kPage.Out.Amount.Amount
+		missingCurrencies = reportUniqueMissing(kPage.In.Missing, kPage.Out.Missing)
+		beforeMissingCurrencies = reportUniqueMissing(kPage.BeforeMissing)
+	}
 	confirmedSubs := loadConfirmedSubs()
 	activity := ui.UseMemo(func() reportview.Activity {
 		reportModelBuilt("activity")
@@ -1285,7 +1300,11 @@ func reportController(p reportControllerProps) ui.Node {
 			uistate.T(reportview.TabCaptionKey(activeTab))),
 	)
 
-	if flow.Income == 0 && flow.Expense == 0 && sc.IsAll() {
+	isEmptyReport := flow.Income == 0 && flow.Expense == 0 && sc.IsAll()
+	if kPageErr == nil {
+		isEmptyReport = kPage.Empty
+	}
+	if isEmptyReport {
 		return ui.CreateElement(EmptyStateCTA, emptyCTAProps{Message: uistate.T("reports.empty"), CTALabel: uistate.T("reports.addFirst"), Href: "/transactions"})
 	}
 
@@ -1326,7 +1345,9 @@ func reportController(p reportControllerProps) ui.Node {
 		// them against a finished month.
 		provisionalNotice(app, as, ae),
 		leakNotice,
-		If(activity.Error != nil || categoryReview.Error != nil || review.FlowError != nil || review.CardsError != nil,
+		reportMissingNotice("rpta-norate", "rpta.noRateCurrencies", missingCurrencies),
+		reportMissingNotice("rpta-before-norate", "rpta.beforeNoRateCurrencies", beforeMissingCurrencies),
+		If(len(missingCurrencies) == 0 && (activity.Error != nil || categoryReview.Error != nil || review.FlowError != nil || review.CardsError != nil),
 			P(css.Class("rpta-muted"), Attr("data-testid", "rpta-activity-incomplete"), uistate.T("rpta.activityIncomplete"))),
 		If(position.Error != nil, P(css.Class("rpta-muted"), Attr("data-testid", "rpta-position-incomplete"), uistate.T("rpta.positionUnavailable"))),
 		If(goalFacts.Unavailable > 0, P(css.Class("rpta-muted"), Attr("role", "status"), Attr("data-testid", "rpta-goals-unavailable"), uistate.T("dashboard.goalStatesUnavailable", goalFacts.Unavailable))),
@@ -1353,6 +1374,107 @@ var (
 	reportEssBasisCache = newViewCache[emergencyfund.Basis](8)
 	reportProvCache     = newViewCache[reportProvMemo](8)
 )
+
+// reportKernelView maps the current Reports screen controls to a kernel View.
+func reportKernelView(rangeCfg reportrange.Settings, primarySpan reportrange.Span, hasCompare bool, accountIDs []string, sc scope.ReportScope, now time.Time, by reportskernel.By) reportskernel.View {
+	against := reportskernel.Nothing
+	if hasCompare {
+		switch rangeCfg.Compare {
+		case reportrange.ComparePriorPeriod:
+			against = reportskernel.TimeBefore
+		default:
+			against = reportskernel.YearBefore
+		}
+	}
+	var ids []string
+	if !sc.IsAll() {
+		if len(accountIDs) == 0 {
+			ids = []string{reportskernel.None}
+		} else {
+			ids = accountIDs
+		}
+	}
+	today := dateutil.CalendarDayUTC(now)
+	spanTime := reportskernel.Time{Kind: reportskernel.Days, From: primarySpan.Start, To: primarySpan.End.AddDate(0, 0, -1)}
+	switch {
+	case primarySpan.Months() == 1:
+		spanTime = reportskernel.Time{Kind: reportskernel.Month, From: primarySpan.Start}
+	case rangeCfg.Preset == reportrange.PresetYearToDate, rangeCfg.Preset == reportrange.PresetLastCalendarYear:
+		spanTime = reportskernel.Time{Kind: reportskernel.Year, From: primarySpan.Start}
+	case !primarySpan.End.Before(today) && (rangeCfg.Preset == reportrange.PresetTrailing12 || rangeCfg.Preset == reportrange.PresetTrailing6 || rangeCfg.Preset == reportrange.PresetTrailing3):
+		spanTime = reportskernel.Time{Kind: reportskernel.Months, Months: primarySpan.Months()}
+	}
+	return reportskernel.View{Time: spanTime, Against: against, AccountIDs: ids, By: by}
+}
+
+// buildYearTaxExport asks the kernel for a calendar year's report so refunds,
+// splits, report exclusions, and missing exchange rates are all honored.
+func buildYearTaxExport(taxYear int, accountIDs []string, nameOf func(string) string, csvAmount func(int64) string) (reports.YearTaxSummary, []byte, error) {
+	host, err := uistate.Kernel()
+	if err != nil {
+		return reports.YearTaxSummary{}, nil, err
+	}
+	ys := time.Date(taxYear, time.January, 1, 0, 0, 0, 0, time.UTC)
+	page, err := host.Reports.Page(context.Background(), reportskernel.View{
+		Time:       reportskernel.Time{Kind: reportskernel.Year, From: ys},
+		Against:    reportskernel.Nothing,
+		AccountIDs: accountIDs,
+		By:         reportskernel.ByCategory,
+	})
+	if err != nil {
+		return reports.YearTaxSummary{}, nil, err
+	}
+	income := map[string]int64{}
+	expense := map[string]int64{}
+	for _, line := range page.Came.Lines {
+		if line.Kind == reportskernel.NoRate {
+			continue
+		}
+		id := strings.TrimPrefix(line.ID, "in:")
+		if id == reportskernel.None {
+			id = ""
+		}
+		income[id] += line.Amount.Amount
+	}
+	for _, line := range page.Went.Lines {
+		if line.Kind == reportskernel.NoRate {
+			continue
+		}
+		id := line.ID
+		if id == reportskernel.None {
+			id = ""
+		}
+		expense[id] += line.Amount.Amount
+	}
+	ids := map[string]struct{}{}
+	for id := range income {
+		ids[id] = struct{}{}
+	}
+	for id := range expense {
+		ids[id] = struct{}{}
+	}
+	summary := reports.YearTaxSummary{
+		Year:         taxYear,
+		Rows:         make([]reports.YearTaxRow, 0, len(ids)),
+		TotalIncome:  page.In.Amount.Amount,
+		TotalExpense: page.Out.Amount.Amount,
+		NetIncome:    page.Kept.Amount,
+		Missing:      reportUniqueMissing(page.In.Missing, page.Out.Missing),
+	}
+	for id := range ids {
+		row := reports.YearTaxRow{CategoryID: id, Income: income[id], Expense: expense[id]}
+		row.Net = row.Income - row.Expense
+		summary.Rows = append(summary.Rows, row)
+	}
+	sort.Slice(summary.Rows, func(i, j int) bool {
+		ai, aj := absMinor(summary.Rows[i].Net), absMinor(summary.Rows[j].Net)
+		if ai != aj {
+			return ai > aj
+		}
+		return summary.Rows[i].CategoryID < summary.Rows[j].CategoryID
+	})
+	return summary, reports.YearTaxCSV(summary, nameOf, csvAmount), nil
+}
 
 // If2 is a tiny string ternary for class/detail composition.
 func If2(cond bool, a, b string) string {
@@ -1721,7 +1843,6 @@ func rptaToolbar(app *appstate.App, sc scope.ReportScope, scopeOpenV bool, onTog
 	}
 	taxYear := from.Year()
 	ys := time.Date(taxYear, time.January, 1, 0, 0, 0, 0, time.UTC)
-	ye := time.Date(taxYear+1, time.January, 1, 0, 0, 0, 0, time.UTC)
 	exportItem := func(testID, label string, on func()) ui.Node {
 		return Button(css.Class("add-item"), Type("button"), Attr("role", "menuitem"),
 			Attr("data-testid", testID), OnClick(on), label)
@@ -1763,8 +1884,22 @@ func rptaToolbar(app *appstate.App, sc scope.ReportScope, scopeOpenV bool, onTog
 				downloadBytes(reports.ExportFilename("monthly-cash-flow", res, from), "text/csv", reports.MonthlyFlowCSV(monthFlows, csvAmount))
 			}),
 			exportItem("reports-export-tax", uistate.T("reports.taxSummary"), func() {
-				summary, _ := reports.YearTax(scopedTxns, taxYear, ys, ye, rates)
-				downloadBytes(reports.ExportFilename("tax-summary", period.Year, ys), "text/csv", reports.YearTaxCSV(summary, nameOf, csvAmount))
+				var accountIDs []string
+				if !sc.IsAll() {
+					accountIDs = scope.ResolveScope(app.Accounts(), sc, func(a domain.Account) string { return a.Institution })
+					if len(accountIDs) == 0 {
+						accountIDs = []string{reportskernel.None}
+					}
+				}
+				summary, csvBytes, err := buildYearTaxExport(taxYear, accountIDs, nameOf, csvAmount)
+				if err != nil {
+					uistate.PostNotice(uistate.T("reports.taxSummaryFailed", err.Error()), true)
+					return
+				}
+				downloadBytes(reports.ExportFilename("tax-summary", period.Year, ys), "text/csv", csvBytes)
+				if len(summary.Missing) > 0 {
+					uistate.PostNotice(uistate.T("reports.taxSummaryNoRate", strings.Join(summary.Missing, ", ")), true)
+				}
 			}),
 			exportItem("reports-export-pdf", uistate.T("reports.saveAsPDF"), func() {
 				js.Global().Call("print")

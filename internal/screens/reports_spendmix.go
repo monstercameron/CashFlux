@@ -5,11 +5,13 @@
 package screens
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
+	reportskernel "github.com/monstercameron/CashFlux/internal/kernel/reports"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/reportview"
 	"github.com/monstercameron/CashFlux/internal/spendmix"
@@ -52,38 +54,67 @@ func spendMixSection(props spendMixProps) ui.Node {
 	fmtM := func(v int64) string { return fmtMoney(money.New(v, base)) }
 
 	mixKey := fmt.Sprintf("%s|%d|%d|%s|%s", revKey(app), props.From.Unix(), props.To.Unix(), base, uistate.ActiveLanguage())
-	cached := memoByRev(reportSpendMixCache, mixKey, func() spendMixMemo {
+	dayKey := reportNow().Format(time.DateOnly)
+	cached := memoByRev(reportSpendMixCache, mixKey+"|"+dayKey, func() spendMixMemo {
 		cats := app.Categories()
-		mix := spendmix.Summarize(app.Transactions(), cats, props.From, props.To, rates)
+		var mix spendmix.Mix
+		var noRate []string
+		kPage, err := askReports(reportKernelClassCache, revKey(app), dayKey, mixKey, func(ctx context.Context, api reportskernel.API) (reportskernel.Page, error) {
+			return api.Page(ctx, reportskernel.View{
+				Time:    reportskernel.Time{Kind: reportskernel.Days, From: props.From, To: props.To.AddDate(0, 0, -1)},
+				Against: reportskernel.Nothing,
+				By:      reportskernel.ByClass,
+			})
+		})
+		if err == nil {
+			noRate = kPage.Went.Total.Missing
+			for _, line := range kPage.Went.Lines {
+				switch line.Kind {
+				case reportskernel.Bills:
+					mix.FixedMinor += line.Amount.Amount
+				case reportskernel.NowAndThen:
+					mix.NonMonthlyMinor += line.Amount.Amount
+				case reportskernel.Everyday:
+					mix.FlexMinor += line.Amount.Amount
+				case reportskernel.NoValue:
+					mix.UncategorizedMinor += line.Amount.Amount
+				}
+			}
+			mix.TotalMinor = kPage.Went.Total.Amount.Amount
+		}
 		variance := reportview.BuildBudgetVariance(app.Budgets(), budgetLedgerForApp(app), cats, props.From, props.To, rates, uistate.T("reports.uncategorized"))
 		return spendMixMemo{
 			mix:      mix,
+			noRate:   noRate,
 			variance: variance,
 		}
 	})
-	mix, variance := cached.mix, cached.variance
+	mix, noRate, variance := cached.mix, cached.noRate, cached.variance
 
 	return rptaSection("rpta-mix", "13", uistate.T("mix.secTitle"), "neutral",
 		uistate.T("mix.secSub"), "", Fragment(
-			spendMixBlock(mix, fmtM),
+			spendMixBlock(mix, noRate, fmtM),
 			budgetVarianceBlock(variance, fmtM),
 		))
 }
 
 type spendMixMemo struct {
 	mix      spendmix.Mix
+	noRate   []string
 	variance reportview.BudgetVariance
 }
 
 var reportSpendMixCache = newViewCache[spendMixMemo](8)
 
 // spendMixBlock renders the committed-versus-chosen split.
-func spendMixBlock(m spendmix.Mix, fmtM func(int64) string) ui.Node {
+func spendMixBlock(m spendmix.Mix, noRate []string, fmtM func(int64) string) ui.Node {
+	missingNote := reportMissingNotice("mix-norate", "rpta.noRateCurrencies", noRate)
 	if m.TotalMinor <= 0 {
 		return Div(css.Class("rpta-inset-card", "tax-block"),
 			rptaSubG("◑", "neutral", uistate.T("mix.splitTitle"), nil),
 			P(css.Class("t-caption", tw.TextDim), Attr("data-testid", "mix-empty"),
-				uistate.T("mix.empty")))
+				uistate.T("mix.empty")),
+			missingNote)
 	}
 	// The headline is the SHARE, not the amount. "You spent $1,300 on things you
 	// chose" is a number; "31% of what you spent was a choice" is the answer to
@@ -120,6 +151,7 @@ func spendMixBlock(m spendmix.Mix, fmtM func(int64) string) ui.Node {
 		),
 		P(css.Class("t-caption", tw.TextDim), uistate.T("mix.note")),
 		unknown,
+		missingNote,
 	)
 }
 
