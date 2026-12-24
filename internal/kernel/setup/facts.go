@@ -77,13 +77,9 @@ func read(r kernel.Reader) (facts, error) {
 			f.skipped = append(f.skipped, step)
 		}
 	}
-	f.records = make(map[string]int, len(household))
-	for _, kind := range household {
-		ids, err := kind.ids(r)
-		if err != nil {
-			return f, err
-		}
-		f.records[kind.table] = len(ids)
+	f.records, err = recordCounts(r)
+	if err != nil {
+		return f, err
 	}
 	if f.accounts, err = kernel.List(r, kernel.Accounts); err != nil {
 		return f, err
@@ -99,6 +95,30 @@ func read(r kernel.Reader) (facts, error) {
 	planned, err := amountsInValues(r, f.settings)
 	f.fixed = planned || f.amounts()
 	return f, err
+}
+
+// recordCounts returns the exact count for Categories and 0/1 presence for all other household tables.
+func recordCounts(r kernel.Reader) (map[string]int, error) {
+	out := make(map[string]int, len(household))
+	categoriesTable := kernel.Categories.Table()
+	for _, kind := range household {
+		if kind.table == categoriesTable {
+			cats, err := kernel.List(r, kernel.Categories)
+			if err != nil {
+				return nil, err
+			}
+			out[kind.table] = len(cats)
+			continue
+		}
+		any, err := kind.hasAny(r)
+		if err != nil {
+			return nil, err
+		}
+		if any {
+			out[kind.table] = 1
+		}
+	}
+	return out, nil
 }
 
 // withAmounts are the kinds of record that hold an amount in a currency, whatever the amount is.

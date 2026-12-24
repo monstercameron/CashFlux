@@ -143,9 +143,10 @@ func clearValues(tx *kernel.Tx, space kernel.Keyspace, stays func(name string) b
 
 // recordKind is one kind of record of a household.
 type recordKind struct {
-	table string
-	ids   func(r kernel.Reader) ([]string, error)
-	clear func(tx *kernel.Tx) error
+	table  string
+	hasAny func(r kernel.Reader) (bool, error)
+	ids    func(r kernel.Reader) ([]string, error)
+	clear  func(tx *kernel.Tx) error
 }
 
 func records[T any](c kernel.Collection[T]) recordKind {
@@ -157,18 +158,23 @@ func records[T any](c kernel.Collection[T]) recordKind {
 		}
 		return out, err
 	}
-	return recordKind{table: c.Table(), ids: ids, clear: func(tx *kernel.Tx) error {
-		all, err := ids(tx)
-		if err != nil {
-			return err
-		}
-		for _, id := range all {
-			if _, err := kernel.Delete(tx, c, id); err != nil {
+	return recordKind{
+		table:  c.Table(),
+		hasAny: func(r kernel.Reader) (bool, error) { return kernel.HasAny(r, c) },
+		ids:    ids,
+		clear: func(tx *kernel.Tx) error {
+			all, err := ids(tx)
+			if err != nil {
 				return err
 			}
-		}
-		return nil
-	}}
+			for _, id := range all {
+				if _, err := kernel.Delete(tx, c, id); err != nil {
+					return err
+				}
+			}
+			return nil
+		},
+	}
 }
 
 // household is every kind of record there is, apart from the history: an undo needs it. That none is
@@ -222,23 +228,35 @@ func own(r kernel.Reader) (Own, error) {
 		}
 	}
 	mark := sha256.New()
-	for _, kind := range household {
-		ids, err := kind.ids(r)
-		if err != nil {
-			return Own{}, err
+	if len(added) > 0 || len(changed) > 0 {
+		touched := make(map[string]bool)
+		for rec := range added {
+			touched[rec.table] = true
 		}
-		for _, id := range ids {
-			key := record{kind.table, id}
-			switch {
-			case added[key]:
-				out.Added++
-			case changed[key]:
-				out.Changed++
-			default:
+		for rec := range changed {
+			touched[rec.table] = true
+		}
+		for _, kind := range household {
+			if !touched[kind.table] {
 				continue
 			}
-			// Quoted, so that no two lists of names read the same.
-			fmt.Fprintf(mark, "%q %q %t\n", kind.table, id, added[key])
+			ids, err := kind.ids(r)
+			if err != nil {
+				return Own{}, err
+			}
+			for _, id := range ids {
+				key := record{kind.table, id}
+				switch {
+				case added[key]:
+					out.Added++
+				case changed[key]:
+					out.Changed++
+				default:
+					continue
+				}
+				// Quoted, so that no two lists of names read the same.
+				fmt.Fprintf(mark, "%q %q %t\n", kind.table, id, added[key])
+			}
 		}
 	}
 	fmt.Fprint(mark, out.Unknown)
