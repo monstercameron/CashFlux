@@ -50,8 +50,17 @@ func Page(area notifications.API) router.PageFunc {
 			area: area, kernel: design.Use(ctx).Kernel, rc: rc, do: design.NewCommand(ctx), seen: design.NewCommand(ctx),
 			data: design.ReadBy(ctx, func(t *rx.Track) string { return rc.Query(t, design.MemberKey) }, reader(area)),
 		}
-		// Load wins after the alerts render so they never block the first screen on scanning the ledger.
-		p.wins = design.ReadBy(ctx, p.data.Ready, func(ctx context.Context, ready bool) (winsState, error) {
+		// Load wins on a macrotask after the alerts paint so scanning the ledger never blocks the first picture.
+		winsReady := rx.New(false)
+		winsScheduled := false
+		rx.WatchSync(ctx, func(t *rx.Track) {
+			if winsScheduled || !p.data.Ready(t) {
+				return
+			}
+			winsScheduled = true
+			afterFirstPicture(ctx, func() { winsReady.Set(true) })
+		})
+		p.wins = design.ReadBy(ctx, winsReady.Get, func(ctx context.Context, ready bool) (winsState, error) {
 			if !ready {
 				return winsState{}, nil
 			}
