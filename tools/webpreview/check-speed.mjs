@@ -44,6 +44,7 @@ const opts = {
   app: "",
   out: "speed-results",
   shard: "",
+  mode: "all",
   all: false,
   enforced: false,
   fail: false,
@@ -63,12 +64,13 @@ for (let i = 0; i < args.length; i++) {
   else if (a === "--app") opts.app = args[++i];
   else if (a === "--out") opts.out = args[++i];
   else if (a === "--shard") opts.shard = args[++i];
+  else if (a === "--mode") opts.mode = args[++i];
   else if (a === "--all") opts.all = true;
   else if (a === "--enforced") opts.enforced = true;
   else if (a === "--fail") opts.fail = true;
   else if (a === "--list-enforced") opts.listEnforced = true;
   else if (a === "--help" || a === "-h") {
-    console.log("usage: node tools/webpreview/check-speed.mjs [paths...] [--all|--enforced|--list-enforced] [--shard i/n] [--household many|sample] [--txns N] [--runs N] [--cycles N] [--cpu N] [--network fast4g|none] [--app dir] [--out dir] [--fail]");
+    console.log("usage: node tools/webpreview/check-speed.mjs [paths...] [--all|--enforced|--list-enforced] [--shard i/n] [--mode all|timing|memory] [--household many|sample] [--txns N] [--runs N] [--cycles N] [--cpu N] [--network fast4g|none] [--app dir] [--out dir] [--fail]");
     process.exit(0);
   } else if (a.startsWith("/")) {
     opts.pages.push(a);
@@ -145,6 +147,16 @@ const networkProfiles = {
 if (!(opts.network in networkProfiles)) {
   throw new Error(`unknown network profile: ${opts.network} (use fast4g or none)`);
 }
+if (!["all", "timing", "memory"].includes(opts.mode)) {
+  throw new Error(`unknown mode: ${opts.mode} (use all, timing, or memory)`);
+}
+
+// routeOf strips the boot query parameters so navigating to /about from the boot page is seen as a no-op.
+const routeOf = (rawUrl) => {
+  const u = new URL(rawUrl);
+  if (u.searchParams.has("household") || u.searchParams.has("txns")) return u.pathname;
+  return u.pathname + u.search;
+};
 
 // inPage observes DOM settlement, long tasks, and Event Timing tap latency.
 const inPage = () => {
@@ -260,88 +272,107 @@ const errors = [];
 let browserVersion = "";
 let failed = 0;
 
-try {
-  // Timing & added-download runs: fixed CPU slowdown + network profile after boot.
-  for (let run = 0; run < opts.runs; run++) {
-    const { browser, page } = await startBrowser(errors);
-    browserVersion = browser.version();
-    try {
-      const cdp = await page.context().newCDPSession(page);
-      if (opts.cpu > 1) await cdp.send("Emulation.setCPUThrottlingRate", { rate: opts.cpu });
-      await cdp.send("Network.enable");
-      if (networkProfiles[opts.network]) {
-        await cdp.send("Network.emulateNetworkConditions", networkProfiles[opts.network]);
-      }
-      let addedBytes = 0;
-      cdp.on("Network.loadingFinished", (evt) => {
-        addedBytes += evt.encodedDataLength ?? 0;
-      });
+const flush = () => {
+  writeFileSync(
+    join(opts.out, "numbers.json"),
+    JSON.stringify({ opts, wasmBytes: wasmBytes.length, browserVersion, timingRows, memoryRows, errors }, null, 2),
+  );
+};
+flush();
 
-      const from = Math.floor((run * addresses.length) / Math.max(1, opts.runs));
-      const order = [...addresses.slice(from), ...addresses.slice(0, from)];
-      for (const address of order) {
-        const row = { address, run };
-        timingRows.push(row);
-        try {
-          const neutral = address === "/about" ? "/help" : "/about";
-          if (new URL(page.url()).pathname === address) await navigate(page, neutral);
-          addedBytes = 0;
-          const opened = await navigate(page, address);
-          row.open = opened.time;
-          row.pause = opened.pause;
-          row.download = addedBytes / 1024;
-          if (opened.title === "This page does not exist") {
-            throw new Error("page rendered not-found");
-          }
-          row.control = await page.evaluate(() => window.speedCheck.choose());
-          if (row.control) {
-            await page.locator("[data-measured]").tap({ timeout: 5000 });
-            await page.waitForTimeout(700);
-            if (new URL(page.url()).pathname === address) {
-              row.tap = await page.evaluate(() => window.speedCheck.tapped());
-            } else {
-              row.control += " (navigated)";
+try {
+  if (opts.mode === "all" || opts.mode === "timing") {
+    // Timing & added-download runs: fixed CPU slowdown + network profile after boot.
+    for (let run = 0; run < opts.runs; run++) {
+      const { browser, page } = await startBrowser(errors);
+      browserVersion = browser.version();
+      try {
+        const cdp = await page.context().newCDPSession(page);
+        if (opts.cpu > 1) await cdp.send("Emulation.setCPUThrottlingRate", { rate: opts.cpu });
+        await cdp.send("Network.enable");
+        if (networkProfiles[opts.network]) {
+          await cdp.send("Network.emulateNetworkConditions", networkProfiles[opts.network]);
+        }
+        let addedBytes = 0;
+        cdp.on("Network.loadingFinished", (evt) => {
+          addedBytes += evt.encodedDataLength ?? 0;
+        });
+
+        const from = Math.floor((run * addresses.length) / Math.max(1, opts.runs));
+        const order = [...addresses.slice(from), ...addresses.slice(0, from)];
+        for (const address of order) {
+          const row = { address, run };
+          timingRows.push(row);
+          try {
+            const neutral = address === "/about" ? "/help" : "/about";
+            if (routeOf(page.url()) === address) await navigate(page, neutral);
+            addedBytes = 0;
+            const opened = await navigate(page, address);
+            row.open = opened.time;
+            row.pause = opened.pause;
+            row.download = addedBytes / 1024;
+            if (opened.title === "This page does not exist") {
+              throw new Error("page rendered not-found");
             }
-            await page.keyboard.press("Escape").catch(() => {});
+            row.control = await page.evaluate(() => window.speedCheck.choose());
+            if (row.control) {
+              await page.locator("[data-measured]").tap({ timeout: 5000 });
+              await page.waitForTimeout(700);
+              if (new URL(page.url()).pathname === new URL(address, server.url).pathname) {
+                row.tap = await page.evaluate(() => window.speedCheck.tapped());
+              } else {
+                row.control += " (navigated)";
+              }
+              await page.keyboard.press("Escape").catch(() => {});
+            }
+            console.log(`[timing run ${run + 1}/${opts.runs}] ${address}: open=${row.open.toFixed(0)}ms pause=${row.pause.toFixed(0)}ms tap=${row.tap?.toFixed(0) ?? "-"}ms`);
+          } catch (e) {
+            row.wrong = String(e).split("\n")[0].slice(0, 160);
+            console.log(`[timing run ${run + 1}/${opts.runs}] ${address}: ERROR ${row.wrong}`);
+            failed++;
           }
+          flush();
+        }
+      } finally {
+        await browser.close();
+      }
+    }
+  }
+
+  if (opts.mode === "all" || opts.mode === "memory") {
+    // Memory time-lapse runs: repeated open/close cycles with double GC.
+    const { browser, page } = await startBrowser(errors);
+    if (!browserVersion) browserVersion = browser.version();
+    try {
+      const used = async () => (await page.evaluate(() => window.speedMemory())).used;
+      const cycles = Math.max(2, opts.cycles);
+      for (const address of addresses) {
+        const neutral = address === "/about" ? "/help" : "/about";
+        const row = { address, cycles };
+        memoryRows.push(row);
+        try {
+          if (routeOf(page.url()) !== neutral) await navigate(page, neutral);
+          const before = await used();
+          const afterClose = [];
+          for (let c = 0; c < cycles; c++) {
+            await navigate(page, address);
+            if (c === 0) row.holds = (await used()) - before;
+            await navigate(page, neutral);
+            afterClose.push(await used());
+          }
+          row.kept = (afterClose.at(-1) - afterClose[0]) / (cycles - 1);
+          row.memory10m = afterClose.at(-1) - afterClose[0];
+          console.log(`[memory] ${address}: holds=${row.holds.toFixed(1)}MB kept=${row.kept.toFixed(2)}MB mem10m=${row.memory10m.toFixed(2)}MB`);
         } catch (e) {
           row.wrong = String(e).split("\n")[0].slice(0, 160);
+          console.log(`[memory] ${address}: ERROR ${row.wrong}`);
           failed++;
         }
+        flush();
       }
     } finally {
       await browser.close();
     }
-  }
-
-  // Memory time-lapse runs: repeated open/close cycles with double GC.
-  const { browser, page } = await startBrowser(errors);
-  try {
-    const used = async () => (await page.evaluate(() => window.speedMemory())).used;
-    const cycles = Math.max(2, opts.cycles);
-    for (const address of addresses) {
-      const neutral = address === "/about" ? "/help" : "/about";
-      const row = { address, cycles };
-      memoryRows.push(row);
-      try {
-        await navigate(page, neutral);
-        const before = await used();
-        const afterClose = [];
-        for (let c = 0; c < cycles; c++) {
-          await navigate(page, address);
-          if (c === 0) row.holds = (await used()) - before;
-          await navigate(page, neutral);
-          afterClose.push(await used());
-        }
-        row.kept = (afterClose.at(-1) - afterClose[0]) / (cycles - 1);
-        row.memory10m = afterClose.at(-1) - afterClose[0];
-      } catch (e) {
-        row.wrong = String(e).split("\n")[0].slice(0, 160);
-        failed++;
-      }
-    }
-  } finally {
-    await browser.close();
   }
 } finally {
   server.stop();
