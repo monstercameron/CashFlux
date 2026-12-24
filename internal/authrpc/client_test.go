@@ -160,3 +160,43 @@ func TestClientClassifiesErrorStatuses(t *testing.T) {
 		t.Fatalf("UploadBlob err = %v, want ErrStorageQuota", err)
 	}
 }
+
+// A server that stops ends the stream cleanly without an answer. The one who waits must not take that
+// for a decision.
+func TestWatchPairingStatusWithoutAnAnswerIsLost(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
+		_, _ = w.Write([]byte("event: end\ndata: {}\n\n"))
+	}))
+	defer srv.Close()
+	err := NewClient(srv.URL, nil).WatchPairingStatus(context.Background(), backendrpc.WatchPairingStatusRequest{DeviceID: "pd-1"}, func(ev backendrpc.PairingStatusEvent) {
+		t.Errorf("heard %+v", ev)
+	})
+	if !errors.Is(err, ErrStreamLost) {
+		t.Fatalf("err = %v, want ErrStreamLost", err)
+	}
+}
+
+func TestDownloadBlobRefusesOtherBytes(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
+		_, _ = w.Write([]byte("event: data\ndata: {\"data\":\"aGVsbG8=\"}\n\nevent: end\ndata: {}\n\n"))
+	}))
+	defer srv.Close()
+	c := NewClient(srv.URL, nil)
+	right, other := sha256.Sum256([]byte("hello")), sha256.Sum256([]byte("hellO"))
+	for _, tc := range []struct {
+		hash string
+		want error
+	}{
+		{hex.EncodeToString(right[:]), nil},
+		{strings.ToUpper(hex.EncodeToString(right[:])), nil},
+		{hex.EncodeToString(other[:]), ErrWrongBytes},
+		{"", ErrWrongBytes},
+	} {
+		got, err := c.DownloadBlob(context.Background(), backendrpc.DownloadBlobRequest{WorkspaceID: "ws-1", Hash: tc.hash})
+		if !errors.Is(err, tc.want) || (err != nil && got != nil) {
+			t.Errorf("hash %q: (%q, %v), want %v", tc.hash, got, err, tc.want)
+		}
+	}
+}

@@ -105,6 +105,9 @@ func (s *blobServer) UploadBlob(stream grpc.ServerStream) error {
 	return stream.SendMsg(&resp)
 }
 
+// uploadBlobStream takes in one blob, whichever connection it comes over. With
+// requireSealed it accepts nothing it could read, and keeps neither the name nor
+// the kind of the file.
 func (s *blobServer) uploadBlobStream(
 	ctx context.Context,
 	header backendrpc.UploadBlobHeader,
@@ -128,6 +131,13 @@ func (s *blobServer) uploadBlobStream(
 	if !validBlobHash(hash) {
 		return backendrpc.UploadBlobResponse{}, status.Error(codes.InvalidArgument, "invalid blob hash")
 	}
+	// WorkspaceID identifies the caller's workspace this blob is being
+	// attached to (see backendrpc.UploadBlobHeader's doc comment) — verified
+	// here, before any bytes are received, exactly like blob_http.go's
+	// handlePutBlob/authorizedBlobWorkspace does for the REST PUT route.
+	// Without this check the blob is never attributed to anyone (storage
+	// quota bypass) and, on the download side, never scoped to a workspace
+	// (cross-tenant read of any blob on the server by hash).
 	workspaceID := strings.TrimSpace(header.WorkspaceID)
 	if workspaceID == "" {
 		return backendrpc.UploadBlobResponse{}, status.Error(codes.InvalidArgument, "workspace id is required")
@@ -146,6 +156,8 @@ func (s *blobServer) uploadBlobStream(
 	if s.cfg.BlobMaxBytes > 0 && declaredSize > s.cfg.BlobMaxBytes {
 		return backendrpc.UploadBlobResponse{}, status.Errorf(codes.ResourceExhausted, "blob is %d bytes, exceeds limit %d", declaredSize, s.cfg.BlobMaxBytes)
 	}
+	// Soft pre-check (C434): reject before receiving any bytes when the
+	// DECLARED size alone would already blow the account's storage quota.
 	within, err := blobWithinStorageQuota(s.store, user.ID, hash, declaredSize, s.cfg)
 	if err != nil {
 		return backendrpc.UploadBlobResponse{}, status.Error(codes.Internal, "storage quota check failed")
@@ -190,6 +202,9 @@ func (s *blobServer) uploadBlobStream(
 		return backendrpc.UploadBlobResponse{}, status.Error(codes.InvalidArgument, "blob hash mismatch")
 	}
 
+	// Hard quota check (C434) against the ACTUAL bytes received — the soft
+	// pre-check only ever saw the caller's declared size, which the caller
+	// could understate.
 	within, err = blobWithinStorageQuota(s.store, user.ID, hash, total, s.cfg)
 	if err != nil {
 		return backendrpc.UploadBlobResponse{}, status.Error(codes.Internal, "storage quota check failed")
@@ -214,6 +229,7 @@ func (s *blobServer) uploadBlobStream(
 	return backendrpc.UploadBlobResponse{Hash: blob.Hash, Size: blob.Size}, nil
 }
 
+// stageBlobChunks writes what readChunk hands out to partialPath until io.EOF.
 func (s *blobServer) stageBlobChunks(
 	partialPath string,
 	readChunk func() ([]byte, error),
@@ -268,6 +284,13 @@ func (s *blobServer) downloadBlobStream(ctx context.Context, req backendrpc.Down
 	if !validBlobHash(hash) {
 		return status.Error(codes.InvalidArgument, "invalid blob hash")
 	}
+	// Enforce the same per-user tenant isolation as the REST GET
+	// /v1/blobs/{hash}?workspaceId=... route (blob_http.go's
+	// authorizedBlobWorkspace/UserWorkspaceBlob, requireLink=true): blobs are
+	// stored content-addressed and globally deduplicated, so a bare
+	// GetBlob(hash) existence check alone would let ANY authenticated caller
+	// download ANY blob on the server just by knowing its hash. WorkspaceID
+	// must belong to the caller AND be linked to hash before bytes are served.
 	workspaceID := strings.TrimSpace(req.WorkspaceID)
 	if workspaceID == "" {
 		return status.Error(codes.InvalidArgument, "workspace id is required")

@@ -8,6 +8,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"mime/multipart"
@@ -35,6 +36,9 @@ var (
 	ErrUnsealedData       = wireclient.ErrUnsealedData
 	ErrStreamLost         = wireclient.ErrStreamLost
 )
+
+// ErrWrongBytes says that a download is not the file its hash names.
+var ErrWrongBytes = errors.New("authrpc: the downloaded bytes do not match their hash")
 
 // ClientOption configures a Client.
 type ClientOption func(*clientOptions)
@@ -197,9 +201,20 @@ func (c *Client) RequestDevicePairing(ctx context.Context, req backendrpc.Reques
 }
 
 // WatchPairingStatus subscribes to the one-shot WatchPairingStatus stream and
-// calls heard when an event arrives.
+// calls heard when an event arrives. A stream that ends without one, because the
+// server stops or the time is up, is ErrStreamLost: ask again.
 func (c *Client) WatchPairingStatus(ctx context.Context, req backendrpc.WatchPairingStatusRequest, heard func(backendrpc.PairingStatusEvent)) error {
-	return wireclient.SubscribeOneAttempt(ctx, c.base, WatchPairingStatus, req, heard)
+	answered := false
+	err := wireclient.SubscribeOneAttempt(ctx, c.base, WatchPairingStatus, req, func(ev backendrpc.PairingStatusEvent) {
+		answered = true
+		if heard != nil {
+			heard(ev)
+		}
+	})
+	if err == nil && !answered {
+		return ErrStreamLost
+	}
+	return err
 }
 
 // CancelDevicePairing calls AuthService.CancelDevicePairing.
@@ -307,7 +322,8 @@ func encodeBlobMultipart(workspaceID, hash string, payload []byte) (*bytes.Buffe
 }
 
 // DownloadBlob streams a content-addressed attachment from ProcDownloadBlob and
-// concatenates all chunks.
+// concatenates all chunks. Bytes that are not the ones asked for are
+// ErrWrongBytes.
 func (c *Client) DownloadBlob(ctx context.Context, req backendrpc.DownloadBlobRequest) ([]byte, error) {
 	var out []byte
 	err := wireclient.SubscribeOneAttempt(ctx, c.base, DownloadBlob, req, func(chunk backendrpc.DownloadBlobChunk) {
@@ -315,6 +331,10 @@ func (c *Client) DownloadBlob(ctx context.Context, req backendrpc.DownloadBlobRe
 	})
 	if err != nil {
 		return nil, err
+	}
+	sum := sha256.Sum256(out)
+	if !strings.EqualFold(hex.EncodeToString(sum[:]), strings.TrimSpace(req.Hash)) {
+		return nil, ErrWrongBytes
 	}
 	return out, nil
 }
