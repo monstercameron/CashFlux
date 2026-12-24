@@ -17,8 +17,16 @@ func TestAFailureIsNotHiddenByThePackagesAfterIt(t *testing.T) {
 		t.Errorf("%s", got)
 	}
 	long := failure(broken + strings.Repeat("    more\n", 500) + "FAIL\n")
-	if len(long) != 161 || long[0] != "--- FAIL: TestTotal (0.00s)" || long[160] != "FAIL" {
-		t.Errorf("%d lines, from %q to %q", len(long), long[0], long[len(long)-1])
+	if long[0] != "--- FAIL: TestTotal (0.00s)" || long[1] != "FAIL" || long[2] != "FAIL\tcashflux/budgets\t0.1s" || long[3] != "FAIL" {
+		t.Errorf("fail lines not printed first: %v", long[:min(len(long), 6)])
+	}
+	if len(long) != 165 {
+		t.Errorf("%d lines, want 165 (4 fail lines + 161 cut lines)", len(long))
+	}
+	hidden := strings.Repeat("    log\n", 200) + "--- FAIL: TestHidden (0.01s)\n    hidden_test.go:9: boom\n" + strings.Repeat("    after\n", 200) + "FAIL\tcashflux/websync\t1.0s\nFAIL\n"
+	got := failure(hidden)
+	if len(got) < 3 || got[0] != "--- FAIL: TestHidden (0.01s)" || got[1] != "FAIL\tcashflux/websync\t1.0s" || got[2] != "FAIL" {
+		t.Errorf("hidden fail lines lost: %v", got[:min(len(got), 6)])
 	}
 }
 
