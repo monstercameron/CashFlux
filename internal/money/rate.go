@@ -174,12 +174,23 @@ func (r Rate) Div(s Rate) (Rate, error) {
 
 // Of returns amount×r, rounded once. Only the rounded result has to fit in int64.
 func (r Rate) Of(amount int64, mode RoundingMode) (int64, error) {
-	num, den := new(big.Int), big.NewInt(1)
-	if r.num != nil {
-		num.Mul(big.NewInt(amount), r.num)
-		den = r.den
+	if r.num == nil {
+		result, _, err := mulDivFast(amount, 0, 1, mode)
+		if err != nil {
+			return 0, fmt.Errorf("money: apply a rate to %d: %w", amount, err)
+		}
+		return result, nil
 	}
-	result, err := roundQuotient(num, den, mode)
+	if r.num.IsInt64() && r.den.IsInt64() {
+		if result, ok, err := mulDivFast(amount, r.num.Int64(), r.den.Int64(), mode); ok {
+			if err != nil {
+				return 0, fmt.Errorf("money: apply a rate to %d: %w", amount, err)
+			}
+			return result, nil
+		}
+	}
+	num := new(big.Int).Mul(big.NewInt(amount), r.num)
+	result, err := roundQuotient(num, r.den, mode)
 	if err != nil {
 		return 0, fmt.Errorf("money: apply a rate to %d: %w", amount, err)
 	}
