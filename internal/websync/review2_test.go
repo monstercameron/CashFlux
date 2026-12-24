@@ -553,8 +553,10 @@ func (h r2LateHousehold) ExportForSync(expectedBookID string) ([]byte, error) {
 	return (*h.dev).ExportForSync(expectedBookID)
 }
 
-func (h r2LateHousehold) ApplySync(ctx context.Context, expectedBookID string, checkWaiting func() bool, apply func() error) error {
-	return (*h.dev).ApplySync(ctx, expectedBookID, checkWaiting, apply)
+var _ websync.SyncHousehold = r2LateHousehold{}
+
+func (h r2LateHousehold) ApplySyncAt(ctx context.Context, expectedBookID string, checkWaiting func() bool, apply func(base uint64) (uint64, error)) error {
+	return (*h.dev).ApplySyncAt(ctx, expectedBookID, checkWaiting, apply)
 }
 
 type r2FaultDrawer struct {

@@ -85,10 +85,14 @@ type Copies interface {
 	KeepSample(ctx context.Context, sampleJSON []byte) error
 }
 
-// SyncHousehold binds export and remote apply atomically to the active local household (*device.Device).
+// SyncHousehold binds export and cursor-gated remote apply atomically to the active local
+// household (*device.Device).
 type SyncHousehold interface {
 	ExportForSync(expectedBookID string) ([]byte, error)
-	ApplySync(ctx context.Context, expectedBookID string, checkWaiting func() bool, apply func() error) error
+	// ApplySyncAt verifies the store's change cursor still equals base inside the same SQLite
+	// transaction and uses the exact returned post-write cursor so concurrent local edits are
+	// never swallowed into savedThrough or pruned from the change journal.
+	ApplySyncAt(ctx context.Context, expectedBookID string, checkWaiting func() bool, apply func(base uint64) (uint64, error)) error
 }
 
 // Options configures a Sync coordinator.

@@ -374,7 +374,7 @@ func (l localAdapter) ExportRedactedJSON() ([]byte, error) {
 	return l.s.exportForBook(l.bookID)
 }
 
-func (l localAdapter) apply(fn func() error, fnAt func(base uint64) (uint64, error)) error {
+func (l localAdapter) apply(fnAt func(base uint64) (uint64, error)) error {
 	if l.s.o.App == nil {
 		return errors.New("websync: app state unavailable")
 	}
@@ -384,7 +384,7 @@ func (l localAdapter) apply(fn func() error, fnAt func(base uint64) (uint64, err
 	}
 	if l.s.o.Household != nil {
 		run := func() error {
-			err := l.s.o.Household.ApplySync(ctx, l.bookID, waiting, fn)
+			err := l.s.o.Household.ApplySyncAt(ctx, l.bookID, waiting, fnAt)
 			if errors.Is(err, device.ErrUnsaved) {
 				return syncengine.ErrLocalWaiting
 			}
@@ -441,14 +441,9 @@ func (l localAdapter) apply(fn func() error, fnAt func(base uint64) (uint64, err
 }
 
 func (l localAdapter) ApplyRemoteChanges(changes []store.RecordChange, units currency.Units) error {
-	return l.apply(
-		func() error {
-			return l.s.o.App.SaveChangesOfOthers(changes, units)
-		},
-		func(base uint64) (uint64, error) {
-			return l.s.o.App.SaveChangesOfOthersAt(changes, units, base)
-		},
-	)
+	return l.apply(func(base uint64) (uint64, error) {
+		return l.s.o.App.SaveChangesOfOthersAt(changes, units, base)
+	})
 }
 
 // Units returns what the household of this adapter counts its amounts in. The answer goes with changes
@@ -482,14 +477,9 @@ func (l localAdapter) stillOpen() error {
 }
 
 func (l localAdapter) ApplyRemoteSnapshot(snapshotJSON []byte) error {
-	return l.apply(
-		func() error {
-			return l.s.o.App.ImportJSONWithBlobs(snapshotJSON)
-		},
-		func(base uint64) (uint64, error) {
-			return l.s.o.App.ImportJSONWithBlobsAt(snapshotJSON, base)
-		},
-	)
+	return l.apply(func(base uint64) (uint64, error) {
+		return l.s.o.App.ImportJSONWithBlobsAt(snapshotJSON, base)
+	})
 }
 
 // drawerStore implements syncengine.StateStore over device.Drawer.

@@ -211,6 +211,21 @@ func (d *Device) ApplySync(ctx context.Context, expectedBookID string, checkWait
 	if apply == nil {
 		return errors.New("device: nobody applies the sync")
 	}
+	return d.applySync(ctx, expectedBookID, checkWaiting, apply, nil)
+}
+
+// ApplySyncAt is ApplySync gated on the store's change cursor still equalling base inside the
+// same SQLite transaction. apply must return store.ErrStaleCommit when a local commit intervened
+// and otherwise return the exact in-transaction post-write cursor so concurrent local edits are
+// never swallowed into savedThrough or pruned from the change journal.
+func (d *Device) ApplySyncAt(ctx context.Context, expectedBookID string, checkWaiting func() bool, apply func(base uint64) (uint64, error)) error {
+	if apply == nil {
+		return errors.New("device: nobody applies the sync")
+	}
+	return d.applySync(ctx, expectedBookID, checkWaiting, nil, apply)
+}
+
+func (d *Device) applySync(ctx context.Context, expectedBookID string, checkWaiting func() bool, apply func() error, applyAt func(base uint64) (uint64, error)) error {
 	d.mu.Lock()
 	books, err := d.books()
 	if err != nil {
@@ -257,16 +272,31 @@ func (d *Device) ApplySync(ctx context.Context, expectedBookID string, checkWait
 			}
 		}
 	}
-	if err := apply(); err != nil {
-		rollbackIfUnchanged(cur)
-		d.mu.Unlock()
-		return err
-	}
-	after, err := d.app.Store().ChangeCursor()
-	if err != nil {
-		rollbackIfUnchanged(cur)
-		d.mu.Unlock()
-		return err
+	var after uint64
+	if applyAt != nil {
+		after, err = applyAt(cur)
+		if errors.Is(err, store.ErrStaleCommit) {
+			rollbackIfUnchanged(cur)
+			d.mu.Unlock()
+			return ErrUnsaved
+		}
+		if err != nil {
+			rollbackIfUnchanged(cur)
+			d.mu.Unlock()
+			return err
+		}
+	} else {
+		if err := apply(); err != nil {
+			rollbackIfUnchanged(cur)
+			d.mu.Unlock()
+			return err
+		}
+		after, err = d.app.Store().ChangeCursor()
+		if err != nil {
+			rollbackIfUnchanged(cur)
+			d.mu.Unlock()
+			return err
+		}
 	}
 	ds, err := d.open()
 	if err != nil {
@@ -280,14 +310,60 @@ func (d *Device) ApplySync(ctx context.Context, expectedBookID string, checkWait
 		d.mu.Unlock()
 		return fmt.Errorf("export received household: %w", err)
 	}
-	if err := d.save(map[string]string{datasetKey: string(raw)}); err != nil {
+	values := map[string]string{datasetKey: string(raw)}
+	var release func()
+	if applyAt != nil && d.options.KeepUnsent != nil {
+		// If a local edit committed after applyAt's SQLite transaction, include it in unsent
+		// in the same save so even a crash before the next Save cannot leave it in dataset alone.
+		if curNow, cErr := d.app.Store().ChangeCursor(); cErr != nil {
+			rollbackIfUnchanged(after)
+			d.mu.Unlock()
+			return cErr
+		} else if curNow != after {
+			changes, whole, capErr := d.captureUnsentFrom(after)
+			if capErr != nil {
+				rollbackIfUnchanged(after)
+				d.mu.Unlock()
+				return capErr
+			}
+			if whole || len(changes) > 0 {
+				var kErr error
+				release, kErr = d.options.KeepUnsent(books.ActiveID, changes, whole, values)
+				if kErr != nil {
+					rollbackIfUnchanged(after)
+					d.mu.Unlock()
+					return kErr
+				}
+			}
+		}
+	}
+	if err := d.save(values); err != nil {
+		if release != nil {
+			release()
+		}
 		rollbackIfUnchanged(after)
 		d.mu.Unlock()
 		return err
+	}
+	if release != nil {
+		release()
 	}
 	d.took(ctx, after)
 	d.mu.Unlock()
 	// Notify pages (Keeper ignores CommandFollow because the household is already saved on disk).
 	d.tell(ctx, kernel.Receipt{Command: CommandFollow, At: d.app.ClockNow(), Whole: true})
 	return nil
+}
+
+// captureUnsentFrom returns outbound household changes strictly after from.
+// Caller must hold d.mu.
+func (d *Device) captureUnsentFrom(from uint64) ([]store.RecordChange, bool, error) {
+	_, changes, err := d.app.Store().ChangesSince(from)
+	if errors.Is(err, store.ErrCaptureExpired) {
+		return nil, true, nil
+	}
+	if err != nil {
+		return nil, false, fmt.Errorf("capture household changes: %w", err)
+	}
+	return appstate.ChangesForOthers(changes), false, nil
 }

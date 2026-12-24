@@ -125,6 +125,9 @@ var commands = map[string]func(context.Context, *device.Device, things) error{
 	"ApplySync": func(ctx context.Context, d *device.Device, _ things) error {
 		return d.ApplySync(ctx, saved.DefaultWorkspace, nil, func() error { return nil })
 	},
+	"ApplySyncAt": func(ctx context.Context, d *device.Device, _ things) error {
+		return d.ApplySyncAt(ctx, saved.DefaultWorkspace, nil, func(base uint64) (uint64, error) { return base, nil })
+	},
 	"KeepSyncCopies": func(ctx context.Context, d *device.Device, _ things) error {
 		raw, err := store.Export(store.EmptyDataset())
 		if err != nil {

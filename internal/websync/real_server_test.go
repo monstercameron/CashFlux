@@ -738,8 +738,10 @@ func (h lateHousehold) ExportForSync(expectedBookID string) ([]byte, error) {
 	return (*h.dev).ExportForSync(expectedBookID)
 }
 
-func (h lateHousehold) ApplySync(ctx context.Context, expectedBookID string, checkWaiting func() bool, apply func() error) error {
-	return (*h.dev).ApplySync(ctx, expectedBookID, checkWaiting, apply)
+var _ websync.SyncHousehold = lateHousehold{}
+
+func (h lateHousehold) ApplySyncAt(ctx context.Context, expectedBookID string, checkWaiting func() bool, apply func(base uint64) (uint64, error)) error {
+	return (*h.dev).ApplySyncAt(ctx, expectedBookID, checkWaiting, apply)
 }
 
 func waitServerHouseholds(t *testing.T, ctx context.Context, rig *realDeviceRig) []settings.ServerHousehold {

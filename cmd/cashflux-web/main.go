@@ -307,15 +307,20 @@ func (c copies) KeepSample(ctx context.Context, sampleJSON []byte) error {
 	return (*c.of).KeepSample(ctx, sampleJSON)
 }
 
-// lateHousehold forwards ExportForSync and ApplySync to a device created later.
+// lateHousehold forwards ExportForSync and ApplySyncAt to a device created later.
 type lateHousehold struct{ of **device.Device }
+
+var (
+	_ websync.SyncHousehold = (*device.Device)(nil)
+	_ websync.SyncHousehold = lateHousehold{}
+)
 
 func (h lateHousehold) ExportForSync(expectedBookID string) ([]byte, error) {
 	return (*h.of).ExportForSync(expectedBookID)
 }
 
-func (h lateHousehold) ApplySync(ctx context.Context, expectedBookID string, checkWaiting func() bool, apply func() error) error {
-	return (*h.of).ApplySync(ctx, expectedBookID, checkWaiting, apply)
+func (h lateHousehold) ApplySyncAt(ctx context.Context, expectedBookID string, checkWaiting func() bool, apply func(base uint64) (uint64, error)) error {
+	return (*h.of).ApplySyncAt(ctx, expectedBookID, checkWaiting, apply)
 }
 
 // lateSyncObserver forwards lock observer receipts to a Sync coordinator created later.
