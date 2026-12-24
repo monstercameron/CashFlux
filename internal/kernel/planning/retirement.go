@@ -370,9 +370,29 @@ func (o *Retirement) after(with assumed, end int64, years int, day func(int) tim
 		return nil
 	}
 	chances := montecarlo.Config{MeanReturnPct: with.growth.ReturnPct, InflationPct: with.growth.InflationPct}
-	if result, ok := montecarlo.Run(end, first, horizon, chances); ok {
-		of := result.Successes * 100 / result.Iterations
-		o.Futures, o.Simulated = &of, result.Iterations
+	if run, ok := montecarlo.RunWithBands(end, first, horizon, chances); ok {
+		of := run.Result.Successes * 100 / run.Result.Iterations
+		o.Futures, o.Simulated = &of, run.Result.Iterations
+		likely := make([]Range, len(o.Years))
+		for i, yr := range o.Years {
+			if i <= years {
+				likely[i] = Range{From: yr.Amount, To: yr.Amount}
+				continue
+			}
+			y := i - years // 1..horizon
+			if y > len(run.YearlyP10Minor) || y > len(run.YearlyP90Minor) {
+				likely[i] = Range{From: yr.Amount, To: yr.Amount}
+				continue
+			}
+			low, okLow := retirement.InToday(run.YearlyP10Minor[y-1], years+y, with.growth)
+			high, okHigh := retirement.InToday(run.YearlyP90Minor[y-1], years+y, with.growth)
+			if !okLow || !okHigh {
+				likely = nil
+				break
+			}
+			likely[i] = Range{From: amount(low), To: amount(high)}
+		}
+		o.Likely = likely
 	}
 	return nil
 }

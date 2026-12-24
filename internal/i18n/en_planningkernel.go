@@ -62,6 +62,8 @@ var planningScreenKeys = Catalog{
 	"retire.enoughNow": "You would need about %s to stop working. You have that already.",
 	// %d = in how many of 100 futures, then years.
 	"retire.futures": "In %d of 100 simulated futures the money lasts %d years.",
+	// %d = year, %s = lower amount, %s = upper amount.
+	"retire.likelyRange": "Likely range in %d: %s to %s in today's money — not a promise (10 of 100 simulated futures end below, 10 above).",
 	// %d = how many were worked out.
 	"retire.futuresMethod": "%d futures were worked out, with good and bad years around the return you expect. Real markets can have worse years than these.",
 }

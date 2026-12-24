@@ -5233,6 +5233,8 @@
 		"web.planning.old.inflationHelp": "El año próximo también lo usa.",
 		"web.planning.old.kept": "Añadir {amount} al año",
 		"web.planning.old.keptWhy": "En los últimos 12 meses conservaste unos {amount} después de los pagos de deudas. Los próximos años pueden ser distintos.",
+		"web.planning.old.likely": "Rango probable",
+		"web.planning.old.likely.note": "La zona sombreada es un rango probable según los futuros simulados (10 de 100 terminan por debajo y 10 por encima), no una promesa.",
 		"web.planning.old.mark": "{amount} en {year}",
 		"web.planning.old.more": "Más",
 		"web.planning.old.moving": "Tu plan guardado cuenta desde hoy, así que su año se va moviendo.",

@@ -20,6 +20,12 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
+// DayRange is a lower and upper amount on one day, for a shaded likely range around a line.
+type DayRange struct {
+	Day      time.Time
+	From, To money.Money
+}
+
 // LineOpts parameterises LinePicture. All amounts are in one currency and all lists in the order of
 // their days.
 type LineOpts struct {
@@ -37,6 +43,10 @@ type LineOpts struct {
 	// Between fills the space between the two lines, green where Line is above and red where it is
 	// below. Both need amounts on the same days.
 	Between bool
+	// Range shades the likely range around the line for each day it covers.
+	Range rx.Getter[[]DayRange]
+	// RangeName names Range when a screen reader announces a day.
+	RangeName kit.Text
 	// Says is a word of the page about a day, first in what is read out. Nil or "": nothing.
 	Says func(t *rx.Track, day time.Time) string
 	// Name and OtherName stand at the end of the two lines. One line needs no name.
@@ -146,6 +156,16 @@ func (l *linePicture) parts(t *rx.Track) []PicturePart {
 				paid = append(paid, l.OtherName.Resolve(l.words)+" "+l.written(*other))
 			}
 		}
+		if l.Range != nil {
+			if r := l.rangeOn(t, p.Day); r != nil && r.From != r.To {
+				span := i18n.T(l.words, "web.picture.stretch", i18n.Str("from", l.written(r.From)), i18n.Str("to", l.written(r.To)))
+				if name := l.RangeName.Resolve(l.words); name != "" {
+					paid = append(paid, name+" "+span)
+				} else {
+					paid = append(paid, span)
+				}
+			}
+		}
 		drops, whole := l.dropsOn(t, p.Day), ""
 		for _, drop := range drops {
 			sign := " \u2212"
@@ -176,6 +196,15 @@ func (l *linePicture) otherOn(t *rx.Track, day time.Time) *money.Money {
 	for _, p := range l.Other(t) {
 		if dayID(p.Day) == dayID(day) {
 			return &p.Amount
+		}
+	}
+	return nil
+}
+
+func (l *linePicture) rangeOn(t *rx.Track, day time.Time) *DayRange {
+	for _, p := range l.Range(t) {
+		if dayID(p.Day) == dayID(day) {
+			return &p
 		}
 	}
 	return nil
@@ -250,6 +279,12 @@ func (l *linePicture) scaleOf(t *rx.Track) scale {
 	if l.Other != nil {
 		for _, p := range l.Other(t) {
 			add(PlotValue(p.Amount))
+		}
+	}
+	if l.Range != nil {
+		for _, p := range l.Range(t) {
+			add(PlotValue(p.From))
+			add(PlotValue(p.To))
 		}
 	}
 	if l.stepped() {
@@ -360,6 +395,35 @@ func (l *linePicture) gap(t *rx.Track, above bool) []float64 {
 	return append(out, back...)
 }
 
+// rangeBand is the closed outline of the shaded range around the line: upper edge left-to-right,
+// then lower edge right-to-left.
+func (l *linePicture) rangeBand(t *rx.Track) []float64 {
+	ranges := l.Range(t)
+	first := slices.IndexFunc(ranges, func(r DayRange) bool { return r.From != r.To })
+	if first < 0 {
+		return nil
+	}
+	if first > 0 {
+		first-- // start from the point where the range opens so it meets the line cleanly
+	}
+	s, place := l.scaleOf(t), l.across(t)
+	line := l.known(t)
+	indexOf := func(day time.Time) int {
+		if i := slices.IndexFunc(line, func(p DayAmount) bool { return dayID(p.Day) == dayID(day) }); i >= 0 {
+			return i
+		}
+		return 0
+	}
+	var out, back []float64
+	for _, r := range ranges[first:] {
+		x := place(r.Day, indexOf(r.Day))
+		out = append(out, x, s.down(PlotValue(r.To)))
+		back = append(back, s.down(PlotValue(r.From)), x)
+	}
+	slices.Reverse(back)
+	return append(out, back...)
+}
+
 // turn is where what was ends and what comes begins.
 func (l *linePicture) turn(t *rx.Track) float64 {
 	past := len(l.before(t))
@@ -422,6 +486,10 @@ func (l *linePicture) draw(ctx context.Context, s *stage) h.Node {
 	} else {
 		// The height of the wash reads as an amount, so there is none where the drawing does not begin at zero.
 		ink = append(ink, h.If(func(t *rx.Track) bool { return l.scaleOf(t).low == 0 }, func(ctx context.Context) h.Node { return washOf(ctx, line) }))
+	}
+	if l.Range != nil {
+		band := v.glide(ctx, moves, l.rangeBand)
+		ink = append(ink, svgSheet(h.Path(rangeStyle.Sheet(), h.Data("range", "likely"), h.BindAttr("d", func(t *rx.Track) string { return path(band(t), false) }))))
 	}
 	if l.Other != nil {
 		other := v.glide(ctx, moves, l.otherWay)

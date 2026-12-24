@@ -132,6 +132,15 @@ type Result struct {
 	MeanReturnPct, StdDevPct, InflationPct float64
 }
 
+// Bands is a Result together with the per-year 10th and 90th percentile balances
+// (index y-1 for drawdown year y), in that year's money. Runs that have already
+// depleted count as zero in every later year.
+type Bands struct {
+	Result         Result
+	YearlyP10Minor []int64
+	YearlyP90Minor []int64
+}
+
 // Run simulates a drawdown and reports how often the money lasted.
 //
 // startMinor and annualSpendMinor are both in the money of the first year: when
@@ -143,16 +152,34 @@ type Result struct {
 // of success" for a plan nobody described is the most alarming possible way to
 // say "we could not compute this".
 func Run(startMinor, annualSpendMinor int64, years int, cfg Config) (Result, bool) {
+	b, ok := run(startMinor, annualSpendMinor, years, cfg, false)
+	return b.Result, ok
+}
+
+// RunWithBands runs the exact same simulation as Run and also returns the yearly
+// 10th and 90th percentile balances.
+func RunWithBands(startMinor, annualSpendMinor int64, years int, cfg Config) (Bands, bool) {
+	return run(startMinor, annualSpendMinor, years, cfg, true)
+}
+
+func run(startMinor, annualSpendMinor int64, years int, cfg Config, wantBands bool) (Bands, bool) {
 	c, ok := cfg.normalized()
 	if !ok || startMinor <= 0 || years < 1 || years > MaxYears {
-		return Result{}, false
+		return Bands{}, false
 	}
 	if annualSpendMinor < 0 {
-		return Result{}, false
+		return Bands{}, false
 	}
 
 	rng := newPCG(c.Seed)
 	endings := make([]int64, 0, c.Iterations)
+	var byYear [][]int64
+	if wantBands {
+		byYear = make([][]int64, years)
+		for y := range byYear {
+			byYear[y] = make([]int64, c.Iterations)
+		}
+	}
 	successes := 0
 	worstYear := 0
 	depleted := false
@@ -187,6 +214,9 @@ func Run(startMinor, annualSpendMinor int64, years int, cfg Config) (Result, boo
 			if balance < 0 {
 				balance = 0
 			}
+			if wantBands {
+				byYear[y-1][i] = int64(math.Round(balance))
+			}
 			spend *= 1 + infl
 		}
 		if survived {
@@ -195,20 +225,35 @@ func Run(startMinor, annualSpendMinor int64, years int, cfg Config) (Result, boo
 		endings = append(endings, int64(math.Round(balance)))
 	}
 
+	var yearlyP10, yearlyP90 []int64
+	if wantBands {
+		yearlyP10 = make([]int64, years)
+		yearlyP90 = make([]int64, years)
+		for y := range years {
+			slices.Sort(byYear[y])
+			yearlyP10[y] = percentile(byYear[y], 10)
+			yearlyP90[y] = percentile(byYear[y], 90)
+		}
+	}
+
 	slices.Sort(endings)
-	return Result{
-		SuccessRatePct:     float64(successes) / float64(c.Iterations) * 100,
-		Successes:          successes,
-		MedianEndingMinor:  percentile(endings, 50),
-		P10EndingMinor:     percentile(endings, 10),
-		P90EndingMinor:     percentile(endings, 90),
-		WorstDepletionYear: worstYear,
-		Depleted:           depleted,
-		Iterations:         c.Iterations,
-		Seed:               c.Seed,
-		MeanReturnPct:      c.MeanReturnPct,
-		StdDevPct:          c.StdDevPct,
-		InflationPct:       c.InflationPct,
+	return Bands{
+		Result: Result{
+			SuccessRatePct:     float64(successes) / float64(c.Iterations) * 100,
+			Successes:          successes,
+			MedianEndingMinor:  percentile(endings, 50),
+			P10EndingMinor:     percentile(endings, 10),
+			P90EndingMinor:     percentile(endings, 90),
+			WorstDepletionYear: worstYear,
+			Depleted:           depleted,
+			Iterations:         c.Iterations,
+			Seed:               c.Seed,
+			MeanReturnPct:      c.MeanReturnPct,
+			StdDevPct:          c.StdDevPct,
+			InflationPct:       c.InflationPct,
+		},
+		YearlyP10Minor: yearlyP10,
+		YearlyP90Minor: yearlyP90,
 	}, true
 }
 

@@ -85,6 +85,17 @@ func (p path) inYear(today int64, years int) (int64, error) {
 	return factor.Of(today, money.RoundHalfAwayFromZero)
 }
 
+// InToday converts a nominal amount `years` ahead into today's money under a.
+// Reports ok=false when a is invalid or the conversion overflows.
+func InToday(nominal int64, years int, a Assumptions) (int64, bool) {
+	rates, ok := a.path()
+	if !ok || years < 0 {
+		return 0, false
+	}
+	real, err := rates.inToday(nominal, years)
+	return real, err == nil
+}
+
 // inToday is what an amount of that year's money is worth in today's.
 func (p path) inToday(nominal int64, years int) (int64, error) {
 	factor, err := p.prices.Pow(years)

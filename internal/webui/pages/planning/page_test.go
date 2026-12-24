@@ -440,7 +440,10 @@ func TestDeleteAPlan(t *testing.T) {
 
 func TestRetirement(t *testing.T) {
 	s := household(t).open(t, "/planning?view=retirement")
-	says(t, s, "after you stop working in 2051.", "in today's money, and spend $52,000 a year.", "About $1,300,000", "41 of 100", "In 2051")
+	says(t, s, "after you stop working in 2051.", "in today's money, and spend $52,000 a year.", "About $1,300,000", "41 of 100", "In 2051", "not a promise")
+	if bands := s.QueryAll(`path[data-range="likely"]`); len(bands) != 1 {
+		t.Errorf("retirement chart has %d likely range bands, want 1", len(bands))
+	}
 	before := s.Text()
 	if strings.Contains(before, "Added each year") {
 		t.Error("Retirement asks for more than the year at first")

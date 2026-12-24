@@ -48,6 +48,9 @@ var (
 		return css.Style(css.AttrSel(`[data-above="true"]`, css.Decls("fill: color-mix(in srgb, var(--fw-emerald) 30%, transparent)")),
 			css.AttrSel(`[data-above="false"]`, css.Decls("fill: color-mix(in srgb, var(--fw-signal) 30%, transparent)")))
 	}}
+	rangeStyle = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("fill: color-mix(in srgb, var(--ink) 16%, transparent)"))
+	}}
 	expectedStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("fill: none; stroke: var(--ink); stroke-width: 2.25; stroke-dasharray: 1 6; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke"))
 	}}

@@ -180,3 +180,41 @@ func TestRetirementProblems(t *testing.T) {
 		t.Run(name, func(t *testing.T) { refused(t, err, c.field, c.code) })
 	}
 }
+
+func TestRetirementLikelyRange(t *testing.T) {
+	_, api := setup(t, pension(100000000))
+	try := Assumptions{Year: some(2036), Added: some(usd(1000000)), Spent: some(usd(4000000)), Return: some(700), Inflation: some(300)}
+	first := must(api.Retirement(t.Context(), &try))(t)
+	again := must(api.Retirement(t.Context(), &try))(t)
+	if len(first.Likely) != len(first.Years) {
+		t.Fatalf("likely len = %d, want len(Years) = %d", len(first.Likely), len(first.Years))
+	}
+	if first.Likely[0] != (Range{From: first.Years[0].Amount, To: first.Years[0].Amount}) {
+		t.Errorf("likely[0] = %+v, want exact today amount %+v", first.Likely[0], first.Years[0].Amount)
+	}
+	spread := false
+	for i, r := range first.Likely {
+		if r != again.Likely[i] {
+			t.Fatalf("year %d not deterministic: %+v vs %+v", i, r, again.Likely[i])
+		}
+		if r.From.Amount > r.To.Amount {
+			t.Fatalf("year %d inverted range: %+v", i, r)
+		}
+		if i > 0 && (r.From.Amount%first.Step.Amount != 0 || r.To.Amount%first.Step.Amount != 0) {
+			t.Errorf("year %d not rounded to step %v: %+v", i, first.Step, r)
+		}
+		if i > 10 && r.From.Amount < r.To.Amount {
+			spread = true
+		}
+	}
+	if !spread {
+		t.Error("expected simulated years after retirement to show a non-zero likely range")
+	}
+
+	// Without spending there is no simulation and no likely range.
+	noSpend := nest(some(2036), nil)
+	without := must(api.Retirement(t.Context(), &noSpend))(t)
+	if without.Likely != nil {
+		t.Errorf("expected nil Likely without spending, got len %d", len(without.Likely))
+	}
+}

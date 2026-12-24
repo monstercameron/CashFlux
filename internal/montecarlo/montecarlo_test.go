@@ -243,3 +243,42 @@ func TestThePlanWorksWhenTheLastYearSpendsTheLastCent(t *testing.T) {
 		t.Errorf("the assumptions that were used are not returned: %+v", r)
 	}
 }
+
+func TestYearlyLikelyRangeMatchesEndingAndSeed(t *testing.T) {
+	cfg := Config{MeanReturnPct: 7, StdDevPct: 15, InflationPct: 3, Seed: 99, Iterations: 200}
+	a, ok := RunWithBands(100_000_000, 4_000_000, 30, cfg)
+	if !ok {
+		t.Fatal("expected a result")
+	}
+	b, ok := RunWithBands(100_000_000, 4_000_000, 30, cfg)
+	if !ok {
+		t.Fatal("expected a second result")
+	}
+	plain, ok := Run(100_000_000, 4_000_000, 30, cfg)
+	if !ok || a.Result != plain {
+		t.Fatalf("RunWithBands.Result %+v != Run %+v", a.Result, plain)
+	}
+	if len(a.YearlyP10Minor) != 30 || len(a.YearlyP90Minor) != 30 {
+		t.Fatalf("yearly range lengths = (%d, %d), want (30, 30)", len(a.YearlyP10Minor), len(a.YearlyP90Minor))
+	}
+	for y := range 30 {
+		if a.YearlyP10Minor[y] != b.YearlyP10Minor[y] || a.YearlyP90Minor[y] != b.YearlyP90Minor[y] {
+			t.Fatalf("year %d differed for same seed: (%d,%d) vs (%d,%d)", y+1, a.YearlyP10Minor[y], a.YearlyP90Minor[y], b.YearlyP10Minor[y], b.YearlyP90Minor[y])
+		}
+		if a.YearlyP10Minor[y] < 0 || a.YearlyP10Minor[y] > a.YearlyP90Minor[y] {
+			t.Fatalf("year %d invalid range [%d, %d]", y+1, a.YearlyP10Minor[y], a.YearlyP90Minor[y])
+		}
+	}
+	if a.YearlyP10Minor[29] != a.Result.P10EndingMinor || a.YearlyP90Minor[29] != a.Result.P90EndingMinor {
+		t.Errorf("final year range = (%d, %d), want ending (%d, %d)", a.YearlyP10Minor[29], a.YearlyP90Minor[29], a.Result.P10EndingMinor, a.Result.P90EndingMinor)
+	}
+	flat, ok := RunWithBands(100_000_000, 4_000_000, 10, Config{MeanReturnPct: 7, NoVolatility: true, Iterations: 20})
+	if !ok {
+		t.Fatal("expected flat result")
+	}
+	for y := range 10 {
+		if flat.YearlyP10Minor[y] != flat.YearlyP90Minor[y] {
+			t.Errorf("flat year %d: p10 %d != p90 %d", y+1, flat.YearlyP10Minor[y], flat.YearlyP90Minor[y])
+		}
+	}
+}

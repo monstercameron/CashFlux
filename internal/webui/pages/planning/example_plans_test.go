@@ -165,6 +165,16 @@ func (e *example) Retirement(ctx context.Context, try *planning.Assumptions) (pl
 		v.LastsYears = i
 		v.Years = append(v.Years, at(date(*used.Year+i, 12, 31), real))
 	}
+	v.Likely = make([]planning.Range, len(v.Years))
+	work := *used.Year - today.Year()
+	for i, yr := range v.Years {
+		if i <= work {
+			v.Likely[i] = planning.Range{From: yr.Amount, To: yr.Amount}
+			continue
+		}
+		spread := yr.Amount.Amount * int64(i-work) / 20
+		v.Likely[i] = planning.Range{From: *usd(max(yr.Amount.Amount-spread, 0)), To: *usd(yr.Amount.Amount + spread)}
+	}
 	v.Lower.LastsYears = max(v.LastsYears-5, 0)
 	if v.LastsYears == v.Horizon {
 		v.State = planning.RetirementLasts

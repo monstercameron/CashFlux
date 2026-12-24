@@ -87,6 +87,9 @@ type Retirement struct {
 	// and Simulated how many were worked out. The same input gives the same answer. Nil without Spent.
 	Futures   *int
 	Simulated int
+	// Likely holds, for each of Years, the lower and upper amount in today's money from the same
+	// simulation as Futures, rounded once. Before work ends From and To equal Years. Nil without Futures.
+	Likely []Range
 	// Then is End in the money of the year work ends.
 	Then *Then
 	// KeptYear is what the household kept of its income in the last twelve whole months after spending and
@@ -98,6 +101,9 @@ type Retirement struct {
 	// above Lower.Return.
 	Lower *LowerReturn
 }
+
+// Range is what the futures of a year lie between: 10 of 100 end below From and 10 above To.
+type Range struct{ From, To money.Money }
 
 // LowerReturn is an estimate with a Return of 4% a year, in hundredths of a percent like Assumptions.Return.
 // The other fields are as in Retirement.

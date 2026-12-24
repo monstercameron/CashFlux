@@ -13,6 +13,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	planningkernel "github.com/monstercameron/CashFlux/internal/kernel/planning"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 	"github.com/monstercameron/GoWebComponents/v8/css"
 	"github.com/monstercameron/GoWebComponents/v8/testkit/render"
@@ -130,4 +131,23 @@ func TestRetirementFollowsAChangedRate(t *testing.T) {
 	}
 	says(t, f, "plan-retire-basis", "30,000.00")
 	says(t, f, "plan-retire-pot", "32,100.00")
+}
+
+func TestRetirementShowsLikelyRangeNotAPromise(t *testing.T) {
+	_, f, again := planTiles(t, nil, netWorthFixtureAccount("ira", "USD", 100_000_000, false))
+	if problem := withPlanning(func(ctx context.Context, api planningkernel.API) error {
+		now, err := api.Retirement(ctx, nil)
+		if err != nil {
+			return err
+		}
+		spent := money.New(4_000_000, "USD")
+		next := now.Saved
+		next.Spent = &spent
+		_, err = api.SetRetirement(ctx, next)
+		return err
+	}); problem != "" {
+		t.Fatal(problem)
+	}
+	again()
+	says(t, f, "plan-retire-range", "not a promise")
 }

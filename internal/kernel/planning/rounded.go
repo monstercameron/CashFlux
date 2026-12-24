@@ -62,6 +62,11 @@ func (o *Retirement) round() (err error) {
 	}
 	near(&o.End, o.Needed)
 	years(o.Years)
+	for i := range o.Likely {
+		if i > 0 {
+			near(&o.Likely[i].From, &o.Likely[i].To)
+		}
+	}
 	if o.Lower != nil {
 		near(&o.Lower.End)
 		years(o.Lower.Years)
