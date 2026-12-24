@@ -52,27 +52,14 @@ type Book struct {
 func Read(r kernel.Reader, now time.Time) (Book, error) {
 	b := Book{Today: dateutil.CalendarDayUTC(now), r: r, items: map[string]domain.Recurring{},
 		accounts: map[string]domain.Account{}, payments: map[string]int{}, cash: map[string]bool{}, ahead: map[time.Time][]Due{}}
-	household, err := kernel.Settings(r)
+	debts, err := kernelread.ReadDebts(r, now)
 	if err != nil {
 		return b, err
 	}
-	b.Rates = kernelread.Rates(household)
-	if b.DueDates, err = kernelread.ReadDueDates(r); err != nil {
-		return b, err
-	}
-	if b.payable, err = kernelread.Payable(r, now); err != nil {
-		return b, err
-	}
+	b.Rates = debts.Rates
+	b.payable = debts.Payable()
+	b.DueDates, b.Accounts, b.Items, b.Transactions = debts.SharedLists()
 	if b.Keep, err = Keep(r, b.Rates); err != nil {
-		return b, err
-	}
-	if b.Accounts, err = kernel.List(r, kernel.Accounts); err != nil {
-		return b, err
-	}
-	if b.Items, err = kernelread.Recurring(r); err != nil {
-		return b, err
-	}
-	if b.Transactions, err = kernel.List(r, kernel.Transactions); err != nil {
 		return b, err
 	}
 	for _, a := range b.Accounts {

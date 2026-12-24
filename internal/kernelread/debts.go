@@ -34,10 +34,14 @@ type Debts struct {
 	// InUse are the accounts that are not archived, by name.
 	InUse []domain.Account
 
-	windows freshness.Windows
-	rows    map[string][]domain.Transaction
-	stored  map[string]money.Money
-	bills   repay.Household
+	windows      freshness.Windows
+	rows         map[string][]domain.Transaction
+	stored       map[string]money.Money
+	bills        repay.Household
+	dueDates     DueDates
+	transactions []domain.Transaction
+	accounts     []domain.Account
+	items        []domain.Recurring
 }
 
 // ReadDebts loads them. now is the kernel's clock.
@@ -52,6 +56,7 @@ func ReadDebts(r kernel.Reader, now time.Time) (*Debts, error) {
 	if err != nil {
 		return nil, err
 	}
+	d.accounts = accounts
 	for _, account := range accounts {
 		if !account.Archived {
 			d.InUse = append(d.InUse, account)
@@ -64,6 +69,7 @@ func ReadDebts(r kernel.Reader, now time.Time) (*Debts, error) {
 	if err != nil {
 		return nil, err
 	}
+	d.transactions = all
 	for _, row := range all {
 		d.rows[row.AccountID] = append(d.rows[row.AccountID], row)
 		if row.BillAccountID != "" && row.BillAccountID != row.AccountID {
@@ -79,9 +85,22 @@ func ReadDebts(r kernel.Reader, now time.Time) (*Debts, error) {
 	if d.bills.Items, err = Recurring(r); err != nil {
 		return nil, err
 	}
+	d.items = d.bills.Items
 	d.bills.TakenBack = takenBack(r)
-	d.bills.Dealt, err = Settled(r)
+	if d.dueDates, err = ReadDueDates(r); err != nil {
+		return nil, err
+	}
+	d.bills.Dealt = d.dueDates.Settled
 	return d, err
+}
+
+// Payable returns the household bill tracker built during ReadDebts.
+func (d *Debts) Payable() repay.Household { return d.bills }
+
+// SharedLists returns the already-loaded accounts, recurring items, transactions, and due dates so
+// callers such as dues.Read do not clone every table a second time.
+func (d *Debts) SharedLists() (DueDates, []domain.Account, []domain.Recurring, []domain.Transaction) {
+	return d.dueDates, d.accounts, d.items, d.transactions
 }
 
 // takenBack returns the question whether somebody undid the booking of a due date that is not booked now.

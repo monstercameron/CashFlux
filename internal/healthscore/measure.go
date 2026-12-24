@@ -25,7 +25,66 @@ type Records struct {
 	Budgets  []domain.Budget
 	// View is what evaluating a budget needs. Its transactions, refunds, categories and exchange rates
 	// serve the other figures too. Its Period.Anchor and Now are set by Measure.
-	View budgeting.ViewInput
+	View    budgeting.ViewInput
+	byMonth *monthIndex
+}
+
+// PrepareIndex buckets the netted transactions once by calendar month so repeated MeasureOn calls
+// (such as a 12-month history sparkline) avoid rescanning the entire ledger per month.
+// When since is non-zero, only months overlapping [since, +inf) are indexed.
+func (r *Records) PrepareIndex(since time.Time) {
+	if r == nil || r.byMonth != nil {
+		return
+	}
+	r.byMonth = buildMonthIndex(r.refunded(), since)
+}
+
+type yearMonth struct {
+	year  int
+	month time.Month
+}
+
+type monthIndex struct {
+	since   time.Time
+	buckets map[yearMonth][]domain.Transaction
+}
+
+func buildMonthIndex(txns []domain.Transaction, since time.Time) *monthIndex {
+	idx := &monthIndex{since: since, buckets: make(map[yearMonth][]domain.Transaction)}
+	for i := range txns {
+		d := txns[i].Date
+		if !since.IsZero() && d.Before(since) {
+			continue
+		}
+		y, m, _ := d.Date()
+		key := yearMonth{y, m}
+		idx.buckets[key] = append(idx.buckets[key], txns[i])
+	}
+	return idx
+}
+
+func (idx *monthIndex) between(start, end time.Time) []domain.Transaction {
+	if idx == nil || !end.After(start) {
+		return nil
+	}
+	// Exact single calendar-month window: return the bucket directly with zero allocations.
+	if start.Day() == 1 && start.Hour() == 0 && start.Minute() == 0 && start.Second() == 0 && start.Nanosecond() == 0 &&
+		end.Equal(dateutil.AddMonths(start, 1)) {
+		y, mo, _ := start.Date()
+		return idx.buckets[yearMonth{y, mo}]
+	}
+	var out []domain.Transaction
+	for m := dateutil.MonthStart(start); m.Before(end); m = dateutil.AddMonths(m, 1) {
+		y, mo, _ := m.Date()
+		bucket := idx.buckets[yearMonth{y, mo}]
+		for i := range bucket {
+			d := bucket[i].Date
+			if !d.Before(start) && d.Before(end) {
+				out = append(out, bucket[i])
+			}
+		}
+	}
+	return out
 }
 
 // Reason says why a figure does not count.

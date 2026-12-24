@@ -54,7 +54,7 @@ func Typical(transactions []domain.Transaction, accounts []domain.Account, rates
 		start = first
 	}
 	counted, missing := ledger.ConvertibleBetween(transactions, rates, start, end)
-	paid, unpaid := ledger.ConvertibleBetween(payments(transactions, accounts), rates, start, end)
+	paid, unpaid := ledger.ConvertibleBetween(paymentsBetween(transactions, accounts, start, end), rates, start, end)
 	out.Missing = slices.Compact(slices.Sorted(slices.Values(append(missing, unpaid...))))
 	for month := start; month.Before(end); month = dateutil.AddMonths(month, 1) {
 		next := dateutil.AddMonths(month, 1)
@@ -122,18 +122,26 @@ func MonthsCovered(cash, cost money.Money) (tenths int64, known bool, err error)
 	return tenths, err == nil, err
 }
 
-// payments returns the transactions that are paid from the household's own money: those that are not on
-// a loan, with the payments to a loan as the spending they are. A transfer to a card is no payment
-// here, for what was bought with the card is spending already.
-func payments(transactions []domain.Transaction, accounts []domain.Account) []domain.Transaction {
-	loans := map[string]bool{}
+// paymentsBetween returns the transactions in [start, end) that are paid from the household's own
+// money: those that are not on a loan, with the payments to a loan as the spending they are. A
+// transfer to a card is no payment here, for what was bought with the card is spending already.
+func paymentsBetween(transactions []domain.Transaction, accounts []domain.Account, start, end time.Time) []domain.Transaction {
+	var loans map[string]bool
 	for _, account := range accounts {
 		if accountkind.OfType(account.Type) == accountkind.Loans {
+			if loans == nil {
+				loans = map[string]bool{}
+			}
 			loans[account.ID] = true
 		}
 	}
-	out := make([]domain.Transaction, 0, len(transactions))
-	for _, txn := range transactions {
+	var out []domain.Transaction
+	for i := range transactions {
+		date := transactions[i].Date
+		if date.Before(start) || !date.Before(end) {
+			continue
+		}
+		txn := transactions[i]
 		if loans[txn.AccountID] {
 			continue
 		}
