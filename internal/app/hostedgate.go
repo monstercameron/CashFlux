@@ -200,6 +200,7 @@ func hostedAuthGateActive(props HostedAuthGateProps) uic.Node {
 
 		phase.Set(string(hostedGateChecking))
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		var queue uistate.RenderQueue
 		go func() {
 			var out backendrpc.ListDevicesResponse
 			err := invokeAuthed(ctx, pr, backendrpc.MethodAuthListDevices, backendrpc.ListDevicesRequest{}, &out)
@@ -218,21 +219,38 @@ func hostedAuthGateActive(props HostedAuthGateProps) uic.Node {
 					}
 					setSyncStatus(st)
 				}
-				errMsg.Set("")
-				phase.Set(string(hostedGateAllowed))
+				queue.Post(func() {
+					if ctx.Err() == nil && hostedSessionKey() == refresh {
+						errMsg.Set("")
+						phase.Set(string(hostedGateAllowed))
+					}
+				})
 				return
 			}
 			if isAuthError(err) || rpcprotocol.IsCode(err, "PermissionDenied") {
 				hostedValidatedRefreshToken = ""
 				clearHostedUserSession(prefsAtom)
-				errMsg.Set(customSyncErrorMessage(err, uistate.T("hostedAuth.sessionEnded")))
-				phase.Set(string(hostedGateSignIn))
+				msg := customSyncErrorMessage(err, uistate.T("hostedAuth.sessionEnded"))
+				queue.Post(func() {
+					if ctx.Err() == nil && hostedSessionKey() == refresh {
+						errMsg.Set(msg)
+						phase.Set(string(hostedGateSignIn))
+					}
+				})
 				return
 			}
-			errMsg.Set(customSyncErrorMessage(err, uistate.T("hostedAuth.checkFailed")))
-			phase.Set(string(hostedGateError))
+			msg := customSyncErrorMessage(err, uistate.T("hostedAuth.checkFailed"))
+			queue.Post(func() {
+				if ctx.Err() == nil && hostedSessionKey() == refresh {
+					errMsg.Set(msg)
+					phase.Set(string(hostedGateError))
+				}
+			})
 		}()
-		return cancel
+		return func() {
+			cancel()
+			queue.Close()
+		}
 	}, sessionKey, authFailed)
 	onRetry := uic.UseEvent(func() { retry.Set(retry.Get() + 1) })
 

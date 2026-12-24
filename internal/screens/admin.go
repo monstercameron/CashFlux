@@ -64,12 +64,22 @@ func AdminConsole() ui.Node {
 
 	ui.UseEffect(func() func() {
 		ctx, leave := context.WithCancel(context.Background())
+		var queue renderQueue
 		go func() {
-			if out := loadAdmin(ctx, count.Get()); ctx.Err() == nil {
-				loaded.Set(out)
+			out := loadAdmin(ctx, count.Get())
+			if ctx.Err() != nil {
+				return
 			}
+			queue.post(func() {
+				if ctx.Err() == nil {
+					loaded.Set(out)
+				}
+			})
 		}()
-		return leave
+		return func() {
+			leave()
+			queue.close()
+		}
 	}, fmt.Sprintf("%s|%t|%d|%d", pr.ServerURL, pr.BackendDisabled, count.Get(), again.Get()))
 
 	retry := ui.UseEvent(func() {

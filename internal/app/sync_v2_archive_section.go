@@ -70,32 +70,42 @@ func syncConflictArchivesCard() uic.Node {
 		reqID := seq.Add(1)
 		cancelled := false
 		targetKey := candidateKey
+		var queue uistate.RenderQueue
 		go func() {
 			scope, ok := currentV2Scope()
 			if cancelled || seq.Load() != reqID {
 				return
 			}
 			if !ok {
-				loadState.Set(v2ArchiveLoadState{key: targetKey, reqID: reqID, ready: true, ok: false})
+				queue.Post(func() {
+					if !cancelled && seq.Load() == reqID {
+						loadState.Set(v2ArchiveLoadState{key: targetKey, reqID: reqID, ready: true, ok: false})
+					}
+				})
 				return
 			}
 			items, _, err := v2ArchiveIndex(scope)
 			if cancelled || seq.Load() != reqID {
 				return
 			}
-			loadState.Set(v2ArchiveLoadState{
-				key:   targetKey,
-				reqID: reqID,
-				ready: true,
-				ok:    true,
-				scope: scope,
-				items: items,
-				err:   err,
+			queue.Post(func() {
+				if !cancelled && seq.Load() == reqID {
+					loadState.Set(v2ArchiveLoadState{
+						key:   targetKey,
+						reqID: reqID,
+						ready: true,
+						ok:    true,
+						scope: scope,
+						items: items,
+						err:   err,
+					})
+				}
 			})
 		}()
 		return func() {
 			cancelled = true
 			seq.Add(1)
+			queue.Close()
 		}
 	}, active, candidateKey)
 

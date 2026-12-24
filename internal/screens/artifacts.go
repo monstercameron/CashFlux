@@ -7,6 +7,7 @@ package screens
 import (
 	"context"
 	"strings"
+	"sync/atomic"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/artifacts"
@@ -32,21 +33,42 @@ type filesRead struct {
 // useFiles reads the newest files again after every change to the household.
 func useFiles(limit int) filesRead {
 	read := ui.UseState(filesRead{})
+	app := appstate.Default
+	rev := uistate.UseDataRevision().Get()
+	seqRef := ui.UseRef((*atomic.Uint64)(nil))
+	if seqRef.Get() == nil {
+		seqRef.Set(&atomic.Uint64{})
+	}
 	ui.UseEffect(func() func() {
-		gone := false
+		seq := seqRef.Get()
+		reqID := seq.Add(1)
+		ctx, cancel := context.WithCancel(context.Background())
+		var queue renderQueue
+		current := func() bool {
+			return ctx.Err() == nil && seq.Load() == reqID && appstate.Default == app
+		}
 		go func() {
 			next := filesRead{done: true}
 			host, err := uistate.Kernel()
 			if err == nil {
-				next.page, err = host.Artifacts.Page(context.Background(), files.View{Limit: limit})
+				next.page, err = host.Artifacts.Page(ctx, files.View{Limit: limit})
 			}
 			next.err = err
-			if !gone {
-				read.Set(next)
+			if !current() {
+				return
 			}
+			queue.post(func() {
+				if current() {
+					read.Set(next)
+				}
+			})
 		}()
-		return func() { gone = true }
-	}, uistate.UseDataRevision().Get(), limit)
+		return func() {
+			seq.Add(1)
+			cancel()
+			queue.close()
+		}
+	}, app, rev, limit)
 	return read.Get()
 }
 
@@ -234,19 +256,41 @@ func fileContents(id string) (files.Contents, error) {
 func useFilePicture(row files.Row) string {
 	type shown struct{ id, url string }
 	got := ui.UseState(shown{})
+	app := appstate.Default
+	seqRef := ui.UseRef((*atomic.Uint64)(nil))
+	if seqRef.Get() == nil {
+		seqRef.Set(&atomic.Uint64{})
+	}
 	wanted := row.Kind == files.Picture && row.State == files.Here
 	ui.UseEffect(func() func() {
 		if !wanted {
 			return nil
 		}
-		gone := false
+		seq := seqRef.Get()
+		reqID := seq.Add(1)
+		ctx, cancel := context.WithCancel(context.Background())
+		var queue renderQueue
+		current := func() bool {
+			return ctx.Err() == nil && seq.Load() == reqID && appstate.Default == app
+		}
 		go func() {
-			if contents, err := fileContents(row.ID); err == nil && !gone {
-				got.Set(shown{row.ID, artifacts.DataURL(contents.MIME, contents.Data)})
+			contents, err := fileContents(row.ID)
+			if err != nil || !current() {
+				return
 			}
+			next := shown{row.ID, artifacts.DataURL(contents.MIME, contents.Data)}
+			queue.post(func() {
+				if current() {
+					got.Set(next)
+				}
+			})
 		}()
-		return func() { gone = true }
-	}, row.ID, row.Bytes, wanted)
+		return func() {
+			seq.Add(1)
+			cancel()
+			queue.close()
+		}
+	}, app, row.ID, row.Bytes, wanted)
 	if now := got.Get(); wanted && now.id == row.ID {
 		return now.url
 	}
@@ -265,26 +309,47 @@ func ArtifactRenameForm(props ArtifactRenameFormProps) ui.Node {
 	file := ui.UseState(files.File{})
 	errS := ui.UseState("")
 	nameS := ui.UseState("")
+	app := appstate.Default
+	seqRef := ui.UseRef((*atomic.Uint64)(nil))
+	if seqRef.Get() == nil {
+		seqRef.Set(&atomic.Uint64{})
+	}
 	onName := ui.UseEvent(func(v string) { nameS.Set(v) })
 	ui.UseEffect(func() func() {
-		gone := false
+		seq := seqRef.Get()
+		reqID := seq.Add(1)
+		ctx, cancel := context.WithCancel(context.Background())
+		var queue renderQueue
+		current := func() bool {
+			return ctx.Err() == nil && seq.Load() == reqID && appstate.Default == app
+		}
 		go func() {
 			host, err := uistate.Kernel()
 			var read files.File
 			if err == nil {
-				read, err = host.Artifacts.File(context.Background(), props.ArtifactID)
+				read, err = host.Artifacts.File(ctx, props.ArtifactID)
 			}
-			switch {
-			case gone:
-			case err != nil:
-				errS.Set(uistate.KernelProblem(err))
-			default:
+			if !current() {
+				return
+			}
+			queue.post(func() {
+				if !current() {
+					return
+				}
+				if err != nil {
+					errS.Set(uistate.KernelProblem(err))
+					return
+				}
 				file.Set(read)
 				nameS.Set(read.Name)
-			}
+			})
 		}()
-		return func() { gone = true }
-	}, props.ArtifactID)
+		return func() {
+			seq.Add(1)
+			cancel()
+			queue.close()
+		}
+	}, app, props.ArtifactID)
 	saveRename := ui.UseEvent(Prevent(func() {
 		host, err := uistate.Kernel()
 		if err == nil {

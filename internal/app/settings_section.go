@@ -1065,21 +1065,28 @@ func settingsDataPaneView(p settingsRightProps) uic.Node {
 		reqID := seq.Add(1)
 		cancelled := false
 		targetApp, targetKey := a, checkKey
+		var queue uistate.RenderQueue
 		go func() {
 			files := targetApp.UnavailableArtifacts()
 			if cancelled || seq.Load() != reqID {
 				return
 			}
-			missingState.Set(missingFilesCheckState{
-				key:     targetKey,
-				reqID:   reqID,
-				ready:   true,
-				missing: files,
+			queue.Post(func() {
+				if cancelled || seq.Load() != reqID {
+					return
+				}
+				missingState.Set(missingFilesCheckState{
+					key:     targetKey,
+					reqID:   reqID,
+					ready:   true,
+					missing: files,
+				})
 			})
 		}()
 		return func() {
 			cancelled = true
 			seq.Add(1)
+			queue.Close()
 		}
 	}, checkKey)
 
