@@ -771,3 +771,287 @@ func TestListenScopePersistsAppliedSeqAcrossTakeover(t *testing.T) {
 		t.Fatalf("takeover Watch Since = %d, want %d", gotSince, wantSince)
 	}
 }
+
+type hookedWatchStream struct {
+	inner     *fakeWatchStream
+	onNextErr func(error)
+	onClose   func()
+	closeOnce sync.Once
+}
+
+func (s *hookedWatchStream) Next(out any) error {
+	err := s.inner.Next(out)
+	if err != nil && s.onNextErr != nil {
+		s.onNextErr(err)
+	}
+	return err
+}
+
+func (s *hookedWatchStream) Close() error {
+	err := s.inner.Close()
+	if s.onClose != nil {
+		s.closeOnce.Do(s.onClose)
+	}
+	return err
+}
+
+func TestListenRefusalOrdering(t *testing.T) {
+	permErr := &rpcprotocol.Error{Code: "PermissionDenied", Message: "forbidden"}
+
+	t.Run("offlineOnStreamCloseKeepsRefusal", func(t *testing.T) {
+		rig := newListenRig(t)
+		done := make(chan struct{}, 1)
+		rig.openMu.Lock()
+		rig.openFn = func(context.Context, connection.Who, string, any) (websync.EventStream, error) {
+			fs := newFakeWatchStream()
+			rig.openCh <- fs
+			return &hookedWatchStream{
+				inner: fs,
+				onClose: func() {
+					rig.syncer.NotifyOffline()
+					rig.syncer.NotifyOnline()
+					rig.syncer.NotifyVisible()
+					done <- struct{}{}
+				},
+			}, nil
+		}
+		rig.openMu.Unlock()
+
+		st := startRig(t, rig, "")
+		st.Fail(permErr)
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			t.Fatal("timed out waiting for refused stream close")
+		}
+		rig.clock.Advance(5 * time.Minute)
+		waitNoStream(t, rig.openCh)
+		if got := rig.openCount.Load(); got != 1 {
+			t.Fatalf("openCount = %d, want 1 (refusal lost across NotifyOffline)", got)
+		}
+	})
+
+	t.Run("startOnStreamCloseOpensExactlyOneListener", func(t *testing.T) {
+		rig := newListenRig(t)
+		restarted := make(chan error, 1)
+		var call atomic.Int32
+		rig.openMu.Lock()
+		rig.openFn = func(context.Context, connection.Who, string, any) (websync.EventStream, error) {
+			n := call.Add(1)
+			fs := newFakeWatchStream()
+			rig.openCh <- fs
+			if n == 1 {
+				return &hookedWatchStream{
+					inner: fs,
+					onClose: func() {
+						restarted <- rig.syncer.Start(t.Context())
+					},
+				}, nil
+			}
+			return fs, nil
+		}
+		rig.openMu.Unlock()
+
+		st := startRig(t, rig, "")
+		st.Fail(&rpcprotocol.Error{Code: "Unimplemented", Message: "no such method"})
+		select {
+		case err := <-restarted:
+			if err != nil {
+				t.Fatalf("Start: %v", err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("timed out waiting for Start on stream close")
+		}
+		_ = waitStream(t, rig.openCh)
+		waitFor(t, "replacement stream active", func() bool {
+			return rig.activeOpen.Load() == 1
+		})
+		rig.clock.Advance(5 * time.Minute)
+		waitNoStream(t, rig.openCh)
+		if got := rig.openCount.Load(); got != 2 {
+			t.Fatalf("openCount = %d, want 2", got)
+		}
+	})
+
+	t.Run("startBeforeRefusalRecordedOpensExactlyOneListener", func(t *testing.T) {
+		rig := newListenRig(t)
+		restarted := make(chan error, 1)
+		var call atomic.Int32
+		rig.openMu.Lock()
+		rig.openFn = func(context.Context, connection.Who, string, any) (websync.EventStream, error) {
+			n := call.Add(1)
+			fs := newFakeWatchStream()
+			rig.openCh <- fs
+			if n == 1 {
+				return &hookedWatchStream{
+					inner: fs,
+					onNextErr: func(error) {
+						restarted <- rig.syncer.Start(t.Context())
+					},
+				}, nil
+			}
+			return fs, nil
+		}
+		rig.openMu.Unlock()
+
+		st := startRig(t, rig, "")
+		st.Fail(permErr)
+		select {
+		case err := <-restarted:
+			if err != nil {
+				t.Fatalf("Start: %v", err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("timed out waiting for Start before refusal recorded")
+		}
+		_ = waitStream(t, rig.openCh)
+		waitFor(t, "replacement stream active", func() bool {
+			return rig.activeOpen.Load() == 1
+		})
+		rig.clock.Advance(5 * time.Minute)
+		waitNoStream(t, rig.openCh)
+		if got := rig.openCount.Load(); got != 2 {
+			t.Fatalf("openCount = %d, want 2", got)
+		}
+	})
+
+	t.Run("startBeforeOpenRefusalRecordedOpensExactlyOneListener", func(t *testing.T) {
+		rig := newListenRig(t)
+		restarted := make(chan error, 1)
+		var call atomic.Int32
+		rig.openMu.Lock()
+		rig.openFn = func(context.Context, connection.Who, string, any) (websync.EventStream, error) {
+			if call.Add(1) == 1 {
+				restarted <- rig.syncer.Start(t.Context())
+				return nil, permErr
+			}
+			fs := newFakeWatchStream()
+			rig.openCh <- fs
+			return fs, nil
+		}
+		rig.openMu.Unlock()
+
+		if err := rig.syncer.StartSync(t.Context(), ""); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case err := <-restarted:
+			if err != nil {
+				t.Fatalf("Start: %v", err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("timed out waiting for Start before open refusal")
+		}
+		_ = waitStream(t, rig.openCh)
+		waitFor(t, "replacement stream active", func() bool {
+			return rig.activeOpen.Load() == 1
+		})
+		if got := rig.openCount.Load(); got != 2 {
+			t.Fatalf("openCount = %d, want 2", got)
+		}
+	})
+
+	t.Run("ownCancelDoesNotRecordRefusal", func(t *testing.T) {
+		rig := newListenRig(t)
+		var call atomic.Int32
+		rig.openMu.Lock()
+		rig.openFn = func(context.Context, connection.Who, string, any) (websync.EventStream, error) {
+			n := call.Add(1)
+			fs := newFakeWatchStream()
+			rig.openCh <- fs
+			if n == 1 {
+				return &cancelAsPermStream{inner: fs, err: permErr}, nil
+			}
+			return fs, nil
+		}
+		rig.openMu.Unlock()
+
+		_ = startRig(t, rig, "")
+		rig.syncer.NotifyOffline()
+		waitFor(t, "canceled stream closed", func() bool {
+			return rig.activeOpen.Load() == 0
+		})
+		rig.syncer.NotifyOnline()
+		_ = waitStream(t, rig.openCh)
+		if got := rig.openCount.Load(); got != 2 {
+			t.Fatalf("openCount = %d, want 2", got)
+		}
+	})
+
+	t.Run("wrappedCancelOnOpenDoesNotRecordRefusal", func(t *testing.T) {
+		rig := newListenRig(t)
+		var call atomic.Int32
+		rig.openMu.Lock()
+		rig.openFn = func(context.Context, connection.Who, string, any) (websync.EventStream, error) {
+			if call.Add(1) == 1 {
+				return nil, errors.Join(context.Canceled, permErr)
+			}
+			fs := newFakeWatchStream()
+			rig.openCh <- fs
+			return fs, nil
+		}
+		rig.openMu.Unlock()
+
+		if err := rig.syncer.StartSync(t.Context(), ""); err != nil {
+			t.Fatal(err)
+		}
+		waitFor(t, "first open returned", func() bool {
+			return rig.openCount.Load() == 1 && rig.activeOpen.Load() == 0
+		})
+		rig.clock.Advance(2 * time.Second)
+		_ = waitStream(t, rig.openCh)
+		if got := rig.openCount.Load(); got != 2 {
+			t.Fatalf("openCount = %d, want 2", got)
+		}
+	})
+
+	t.Run("ownCancelOnOpenDoesNotRecordRefusal", func(t *testing.T) {
+		rig := newListenRig(t)
+		opened := make(chan struct{}, 1)
+		var call atomic.Int32
+		rig.openMu.Lock()
+		rig.openFn = func(ctx context.Context, _ connection.Who, _ string, _ any) (websync.EventStream, error) {
+			if call.Add(1) == 1 {
+				opened <- struct{}{}
+				<-ctx.Done()
+				return nil, permErr
+			}
+			fs := newFakeWatchStream()
+			rig.openCh <- fs
+			return fs, nil
+		}
+		rig.openMu.Unlock()
+
+		if err := rig.syncer.StartSync(t.Context(), ""); err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case <-opened:
+		case <-time.After(5 * time.Second):
+			t.Fatal("timed out waiting for first open")
+		}
+		rig.syncer.NotifyOffline()
+		waitFor(t, "first open canceled and returned", func() bool {
+			return rig.activeOpen.Load() == 0
+		})
+		rig.syncer.NotifyOnline()
+		_ = waitStream(t, rig.openCh)
+		if got := rig.openCount.Load(); got != 2 {
+			t.Fatalf("openCount = %d, want 2", got)
+		}
+	})
+}
+
+type cancelAsPermStream struct {
+	inner *fakeWatchStream
+	err   error
+}
+
+func (s *cancelAsPermStream) Next(out any) error {
+	if err := s.inner.Next(out); err != nil {
+		return s.err
+	}
+	return nil
+}
+
+func (s *cancelAsPermStream) Close() error { return s.inner.Close() }
