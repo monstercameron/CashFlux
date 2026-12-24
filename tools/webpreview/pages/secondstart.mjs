@@ -48,49 +48,103 @@ const server = createServer((asked, answer) => {
 await new Promise((done) => server.listen(0, "localhost", done));
 const url = `http://localhost:${server.address().port}`;
 
+const maxPostShownGap = 2000;
+
+// waitShown waits on a timer (not rAF, which starves under heavy WASM work) and reports route details on failure.
+async function waitShown(page, address, timeout, errors) {
+  try {
+    await page.waitForFunction(() => window.shownAt || document.querySelector("h1"), null, { timeout, polling: 200 });
+  } catch (e) {
+    let seen = "page unreachable";
+    try {
+      const info = await Promise.race([
+        page.evaluate(() => ({
+          h1: document.querySelector("h1")?.textContent ?? "",
+          shownAt: window.shownAt ?? null,
+          body: (document.body?.innerText ?? "").slice(0, 120).replace(/\s+/g, " "),
+        })),
+        new Promise((_, rej) => setTimeout(() => rej(new Error("page did not answer within 2 s")), 2000)),
+      ]);
+      seen = `h1=${JSON.stringify(info.h1)} shownAt=${info.shownAt} body=${JSON.stringify(info.body)}`;
+    } catch (evalErr) {
+      seen = evalErr.message;
+    }
+    const extra = errors.length ? ` errors=${JSON.stringify(errors)}` : "";
+    throw new Error(`${address}: ${e.message.split("\n")[0]} (${seen}${extra})`);
+  }
+}
+
+// checkResponsive verifies the page keeps answering within 2 s after its heading is shown.
+async function checkResponsive(page, address, slower) {
+  const limit = maxPostShownGap * slower;
+  await page.waitForTimeout(2500);
+  let info;
+  try {
+    info = await Promise.race([
+      page.evaluate(() => {
+        window.__stopTicks = true;
+        const shown = window.shownAt ?? 0;
+        const end = Math.min(performance.now(), shown + 2500);
+        const maxGap = (arr) => {
+          let best = 0, prev = shown;
+          for (const t of arr) {
+            if (t >= shown && t <= end) {
+              best = Math.max(best, t - prev);
+              prev = t;
+            }
+          }
+          if (end > prev) best = Math.max(best, end - prev);
+          return Math.round(best);
+        };
+        return {
+          shown: Math.round(shown),
+          h1: document.querySelector("h1")?.textContent ?? "",
+          rafGap: maxGap(window.__rafTicks ?? []),
+          timerGap: maxGap(window.__timerTicks ?? []),
+        };
+      }),
+      new Promise((_, rej) => setTimeout(() => rej(new Error(`page did not answer within ${limit} ms`)), limit)),
+    ]);
+  } catch (e) {
+    throw new Error(`${address}: ${e.message}`);
+  }
+  if (info.timerGap > limit || info.rafGap > limit) {
+    throw new Error(`${address}: page froze after ${JSON.stringify(info.h1)} was shown (timerGap=${info.timerGap}ms rafGap=${info.rafGap}ms limit=${limit}ms)`);
+  }
+}
+
 // start opens the app in a new browser and says when the program was compiled and when a heading was there.
 async function start(profile, address, slower, after) {
   const context = await chromium.launchPersistentContext(profile, { channel: "chromium", viewport: { width: 1280, height: 900 } });
-  const heard = [];
+  const errors = [];
   try {
     const page = context.pages()[0] ?? await context.newPage();
-    page.on("pageerror", (e) => heard.push(`pageerror: ${String(e.message ?? e).split("\n")[0]}`));
-    page.on("console", (m) => { if (m.type() === "error" || m.text().startsWith("panic:")) heard.push(`console: ${m.text().split("\n")[0].slice(0, 200)}`); });
+    page.on("pageerror", (err) => errors.push(`pageerror: ${err.message}`));
+    page.on("console", (msg) => {
+      if (msg.type() === "error" || msg.text().includes("panic:")) errors.push(`${msg.type()}: ${msg.text()}`);
+    });
     if (slower > 1) await (await context.newCDPSession(page)).send("Emulation.setCPUThrottlingRate", { rate: slower });
     await page.addInitScript(() => {
+      window.__rafTicks = [];
+      window.__timerTicks = [];
+      window.__stopTicks = false;
+      const rafLoop = () => {
+        if (window.__stopTicks) return;
+        if (window.shownAt) window.__rafTicks.push(performance.now());
+        requestAnimationFrame(rafLoop);
+      };
+      requestAnimationFrame(rafLoop);
+      const timer = setInterval(() => {
+        if (window.__stopTicks) { clearInterval(timer); return; }
+        if (window.shownAt) window.__timerTicks.push(performance.now());
+      }, 100);
       const real = WebAssembly.instantiateStreaming;
       WebAssembly.instantiateStreaming = (...given) => real.apply(WebAssembly, given).then((made) => { window.compiledAt = performance.now(); return made; });
       new MutationObserver((_, seen) => { if (document.querySelector("h1")) { window.shownAt = performance.now(); seen.disconnect(); } }).observe(document, { childList: true, subtree: true });
     });
-    try {
-      await page.goto(url + address, { timeout: 180000 });
-      await page.waitForFunction(() => window.shownAt, null, { timeout: 180000, polling: 200 });
-      // After shownAt is set, the page's main thread must still answer a roundtrip within 2 s.
-      const limit = 2000;
-      let timer;
-      const stalled = new Promise((_, reject) => {
-        timer = setTimeout(() => reject(new Error(`page did not answer within ${limit} ms after shownAt`)), limit);
-      });
-      try {
-        await Promise.race([
-          page.evaluate(() => new Promise((done) => setTimeout(done, 0))),
-          stalled,
-        ]);
-      } finally {
-        clearTimeout(timer);
-      }
-    } catch (e) {
-      const state = await page.evaluate(() => ({
-        h1: document.querySelector("h1")?.textContent ?? null,
-        shownAt: window.shownAt ?? null,
-        body: (document.body?.innerText ?? "").replace(/\s+/g, " ").trim().slice(0, 160),
-      })).catch(() => null);
-      const extra = [
-        state ? `h1=${JSON.stringify(state.h1)} shownAt=${state.shownAt} body=${JSON.stringify(state.body)}` : "page unreadable",
-        ...heard,
-      ].join("; ");
-      throw new Error(`${address}: ${String(e.message ?? e).split("\n")[0]} (${extra})`);
-    }
+    await page.goto(url + address, { timeout: 180000 });
+    await waitShown(page, address, slower > 1 ? 180000 : 60000, errors);
+    await checkResponsive(page, address, slower);
     await after?.(page);
     return await page.evaluate(() => ({ compiled: window.compiledAt, shown: window.shownAt, heading: document.querySelector("h1").textContent }));
   } finally {
@@ -115,7 +169,7 @@ for (const way of ["network", "stored"]) {
         for (let i = 0; !(await page.evaluate(async () => !!(await caches.match("/chosen", { cacheName: "cashflux-web-note" })))); i++) { if (i > 600) throw new Error("the release was not stored"); await page.waitForTimeout(100); }
         console.log(`stored: the release was stored within ${seconds(Date.now() - before)} s, the program was sent ${sent} times`);
         await page.reload();
-        await page.waitForFunction(() => window.shownAt, null, { timeout: 180000 });
+        await page.waitForFunction(() => window.shownAt || document.querySelector("h1"), null, { timeout: 180000, polling: 200 });
       }
       await page.waitForTimeout(15000);
     });

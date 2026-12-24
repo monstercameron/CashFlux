@@ -85,6 +85,7 @@ func run() error {
 	web := webui.Options{Specimen: isPreview, Translate: func(key string, args ...any) string { return words.T(i18n.English, key, args...) }}
 	var keeper *keep.Keeper
 	start := newStart(nil, nil)
+	bg := newStartupWork(nil, nil)
 	var passcode *lock.Lock
 	var here *device.Device
 	var host *apphost.Host
@@ -98,6 +99,8 @@ func run() error {
 	if keeps {
 		browserstore.Init()
 		start = newStart(func() settings.SavingStatus { return keeper.Status() }, func() bool { return keeper.Lacks() })
+		bg = newStartupWork(start.Ready, afterBrowserPaint)
+		observers = append(observers, bg)
 		files = nil
 		if kept, err := browserdisk.OpenFiles(state.ClockNow); err != nil {
 			state.Log().Warn("file storage is unavailable; files cannot be kept on this device", "err", err)
@@ -129,7 +132,7 @@ func run() error {
 				go checkSwitched()
 			}
 		}
-		keeper = keep.New(place, keep.Options{Tell: tellStatus, Ready: start.Ready, Log: state.Log(), Again: func(context.Context) { own.Look() }, Saved: func() {
+		keeper = keep.New(place, keep.Options{Tell: tellStatus, Ready: bg.Ready, Log: state.Log(), Again: func(context.Context) { own.Look() }, Saved: func() {
 			go func() {
 				ctx := context.Background()
 				offer.Set(here.LastingDue(ctx))
@@ -264,9 +267,11 @@ func run() error {
 	connectServices(here)
 	if keeper != nil {
 		ctx := context.Background()
-		if _, err := keeper.Open(ctx, here); err != nil {
+		opened, err := keeper.Open(ctx, here)
+		if err != nil {
 			state.Log().WarnContext(ctx, "the window saves nothing until the person decides", "err", err)
 		}
+		bg.SetOpened(opened)
 		if syncer != nil {
 			if err := syncer.Start(ctx); err != nil {
 				state.Log().WarnContext(ctx, "could not start sync", "err", err)
@@ -276,11 +281,15 @@ func run() error {
 			state.Log().WarnContext(ctx, "could not read saved sign-in", "err", err)
 		}
 		errands = apphost.Automations(state, host).DoErrands
-		own.Start(host)
+		bg.SetStartRoutines(func() { own.Start(host) })
+		attachSaveOpenListeners(bg)
 		browserdisk.Attach(ctx, keeper)
 		browserlock.Attach(ctx, passcode)
 	}
-	web.Update, web.Before, web.Drawn, web.Shared = newUpdates(keeper), beforeAt.Get, func() { go start.Drawn(context.Background()) }, newSharedStore(save)
+	web.Update, web.Before, web.Drawn, web.Shared = newUpdates(keeper), beforeAt.Get, func() {
+		go start.Drawn(context.Background())
+		bg.Drawn()
+	}, newSharedStore(save)
 	return webui.New(host, commits, web).Mount("#app")
 }
 
@@ -377,6 +386,55 @@ func (o lateSyncObserver) Committed(ctx context.Context, r kernel.Receipt) {
 	if *o.of != nil {
 		(*o.of).Committed(ctx, r)
 	}
+}
+
+// afterBrowserPaint waits for two animation frames (so the first painted heading is already on
+// screen) and then starts a browser timer before running fn. Unlike time.AfterFunc started inside
+// app.WithOnMount, the wait cannot expire before the initial synchronous WASM render finishes.
+func afterBrowserPaint(wait time.Duration, fn func()) {
+	win := js.Global()
+	if !win.Truthy() || win.Get("requestAnimationFrame").Type() != js.TypeFunction || win.Get("setTimeout").Type() != js.TypeFunction {
+		time.AfterFunc(wait, fn)
+		return
+	}
+	ms := max(0, int(wait/time.Millisecond))
+	var f1, f2, t js.Func
+	t = js.FuncOf(func(js.Value, []js.Value) any {
+		t.Release()
+		go fn()
+		return nil
+	})
+	f2 = js.FuncOf(func(js.Value, []js.Value) any {
+		f2.Release()
+		win.Call("setTimeout", t, ms)
+		return nil
+	})
+	f1 = js.FuncOf(func(js.Value, []js.Value) any {
+		f1.Release()
+		win.Call("requestAnimationFrame", f2)
+		return nil
+	})
+	win.Call("requestAnimationFrame", f1)
+}
+
+// attachSaveOpenListeners releases the deferred initial sample save immediately if the tab hides
+// or closes during startupSettle so no save waits on a timer during unload.
+func attachSaveOpenListeners(bg *startupWork) {
+	win := js.Global()
+	win.Call("addEventListener", "pagehide", js.FuncOf(func(js.Value, []js.Value) any {
+		bg.OpenSave()
+		return nil
+	}))
+	doc := win.Get("document")
+	if !doc.Truthy() {
+		return
+	}
+	doc.Call("addEventListener", "visibilitychange", js.FuncOf(func(js.Value, []js.Value) any {
+		if vis := doc.Get("visibilityState"); vis.Type() == js.TypeString && vis.String() == "hidden" {
+			bg.OpenSave()
+		}
+		return nil
+	}))
 }
 
 // attachSyncListeners tells the syncer when the connection or the window comes and goes. Its answers read
