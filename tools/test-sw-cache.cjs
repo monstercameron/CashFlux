@@ -38,7 +38,7 @@ class MemoryCacheStorage {
   }
   async open(name) {
     if (!this.items.has(name)) {
-      const failAfter = name === "cashflux-new-build" && this.failNextBuildCache ? 1 : undefined;
+      const failAfter = name === "cashflux-fav1-new-build" && this.failNextBuildCache ? 1 : undefined;
       this.items.set(name, new MemoryCache(name, failAfter));
     }
     return this.items.get(name);
@@ -56,6 +56,7 @@ async function main() {
   const caches = new MemoryCacheStorage();
   const self = {
     location: { href: "https://cashflux.test/sw.js?build=new-build", origin: "https://cashflux.test" },
+    registration: { scope: "https://cashflux.test/" },
     addEventListener(name, listener) { listeners.set(name, listener); },
     async skipWaiting() {},
     clients: { async claim() {}, async matchAll() { return []; } },
@@ -80,8 +81,12 @@ async function main() {
   };
   vm.runInNewContext(fs.readFileSync("web/sw.js", "utf8"), context, { filename: "web/sw.js" });
 
-  const previous = await caches.open("cashflux-old-build");
-  for (const key of ["./", "./index.html", "./wasm_exec.js", "./manifest.webmanifest", "./favicon.svg", "./fonts.css", "./bin/main.wasm"]) {
+  const previous = await caches.open("cashflux-fav1-old-build");
+  for (const key of [
+    "./", "./index.html", "./gwc-csp.js", "./wasm_exec.js", "./manifest.webmanifest",
+    "./favicon.ico", "./favicon.svg", "./favicon-32.png", "./fonts.css",
+    "./erase-device.html", "./device-erase.js", "./bin/main.wasm",
+  ]) {
     await previous.put(key, new Response("old shell"));
   }
   await previous.put("./__cashflux_complete__.json", new Response(JSON.stringify({ buildId: "old-build", complete: true })));
@@ -91,9 +96,9 @@ async function main() {
   listeners.get("install")({ waitUntil(promise) { installPromise = promise; } });
   await assert.rejects(installPromise, /simulated interrupted cache promotion/);
 
-  const staged = await caches.open("cashflux-new-build-staging");
+  const staged = await caches.open("cashflux-fav1-new-build-staging");
   assert.ok((await staged.keys()).length > 0, "failed install should leave staging data for the test");
-  const partial = await caches.open("cashflux-new-build");
+  const partial = await caches.open("cashflux-fav1-new-build");
   assert.equal(await partial.match("./__cashflux_complete__.json"), undefined, "partial cache must have no completion marker");
 
   context.fetch = async () => { throw new Error("offline"); };
