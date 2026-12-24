@@ -32,6 +32,10 @@ var copyKinds = i18n.Catalog{
 		"web.activity.did.events.untag":                   "Taken out of an event",
 		"web.activity.did.events.choose":                  "Payments of an event chosen",
 		"web.activity.did.recurring.match":                "Matched with a payment",
+		"web.activity.did.assistant.send":                 "Suggestion from the assistant saved",
+		"web.activity.did.assistant.decline":              "Suggestion from the assistant declined",
+		"web.activity.did.assistant.remove":               "Suggestion from the assistant removed",
+		"web.activity.did.assistant.ask":                  "Suggestion from the assistant replaced",
 	},
 	Plurals: map[string]i18n.PluralForms{
 		"web.activity.added.transaction":   {One: "Transaction added", Other: "Transactions added"},
