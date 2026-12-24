@@ -98,6 +98,7 @@ const Unsigned
 const Workflow
 func Invariants() []kernel.Hook
 func New(k *kernel.Kernel) API
+func NewWithIndex(k *kernel.Kernel, idx HistoryIndex) API
 func Reactions() []kernel.Hook
 type API interface {
 // Page returns the changes that match the view, newest first. A member or a record nobody
@@ -163,6 +164,11 @@ Finalstring
 // Undone says who undid it, and is nil unless State is Undone or UndoneForGood.
 Undone*Undoing
 }
+type Cursor struct {
+AtSecint64
+AtNsecint64
+IDstring
+}
 type Day struct {
 Daytime.Time
 Changes[]Change
@@ -170,6 +176,10 @@ Changes[]Change
 type DayCount struct {
 Daytime.Time
 Count, Mineint
+}
+type DayRange struct {
+StartSecint64
+EndSecint64
 }
 type Details struct {
 ChangeChange
@@ -196,6 +206,37 @@ Now, Beforeany
 }
 type FieldKey string
 type Group string
+type HistoryIndex interface {
+Status(ctx context.Context) (IndexStatus, error)
+Step(ctx context.Context, budget time.Duration) (IndexStatus, error)
+Page(ctx context.Context, before *Cursor, limit int) ([]auditlog.Entry, *Cursor, bool, error)
+Counts(ctx context.Context, days []DayRange) (IndexCounts, error)
+}
+type IndexCounts struct {
+Totalint
+Days[]IndexDay
+}
+type IndexDay struct {
+Rows []IndexRow
+}
+type IndexRow struct {
+IDstring
+AtSecint64
+AtNsecint64
+MemberIDstring
+Actorstring
+Commandstring
+Actionstring
+HasUndoesbool
+EntityTypestring
+EntityIDstring
+Countint
+}
+type IndexStatus struct {
+Readybool
+Totalint64
+Indexedint64
+}
 type Item struct {
 IDstring
 ActionAction
@@ -231,8 +272,12 @@ OpeningOpening
 Days[]Day
 // Matching is how many changes match the view, whether or not they are in Days.
 Matchingint
-// HasOlder reports that a larger Limit would return more.
+// HasOlder reports that a larger Limit or Next cursor would return more.
 HasOlderbool
+// Next is the cursor to pass as View.Before for the next page.
+Next*Cursor
+// Partial is true while the derived history index is still backfilling in the background.
+Partialbool
 // Lately counts the changes of each of the last 28 days, oldest first, today last. They match the
 // view except its Day, Days and Limit, so a day has as many changes here as in Days for that View.Day.
 Lately[]DayCount
@@ -310,4 +355,8 @@ Daytime.Time
 // Limit is how many changes to return at least, when there are that many. The last day is never
 // cut in half, so there can be more. 0 means 50.
 Limitint
+// Before is an optional cursor for stable time-ordered paging across concurrent writes.
+Before*Cursor
+// ExactCounts forces the full-scan count path while the derived index is still being built.
+ExactCountsbool
 }
