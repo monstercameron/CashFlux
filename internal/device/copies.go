@@ -98,6 +98,30 @@ func (k *keeping) addSide(book workspace.Workspace, ds store.Dataset, why settin
 	return nil
 }
 
+// KeepSample keeps the sample household before one from the server takes its place, so that nothing is
+// lost that somebody entered into it.
+func (d *Device) KeepSample(ctx context.Context, sampleJSON []byte) error {
+	sample, err := store.Import(sampleJSON)
+	if err != nil {
+		return fmt.Errorf("read the sample: %w", err)
+	}
+	return d.do(ctx, "keepSample", func() error {
+		books, err := d.books()
+		if err != nil {
+			return err
+		}
+		open, _ := books.Active()
+		values, keep := make(map[string]string), keeping{d: d, why: settings.CopyJoined}
+		if err := keep.add(open, sample, true); err != nil {
+			return err
+		}
+		if err := keep.into(values); err != nil {
+			return err
+		}
+		return d.save(values)
+	})
+}
+
 // KeepSyncCopies saves both sides of a sync conflict (this device's household and the server's copy)
 // atomically so a person can inspect or restore either copy later from Settings -> Data.
 func (d *Device) KeepSyncCopies(ctx context.Context, localJSON, serverJSON []byte) error {

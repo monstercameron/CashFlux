@@ -161,6 +161,7 @@ func (s *Sync) ensureEngine() (*syncengine.Engine, conflictcheckpoint.Scope, err
 		HasLocalDataset: func() bool {
 			return s.o.App != nil && !s.isSample()
 		},
+		IsSample: s.isSample,
 		LocalRevision: func() uint64 {
 			if s.o.App == nil {
 				return ^uint64(0)

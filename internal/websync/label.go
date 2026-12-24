@@ -35,6 +35,8 @@ func (s *Sync) clearLabelCacheLocked() {
 	s.labelChecked = false
 	s.households = nil
 	s.householdsAt = time.Time{}
+	s.householdsLoaded = false
+	s.householdsFailed = false
 }
 
 func (s *Sync) sealLabel(ctx context.Context, name string) ([]byte, error) {
@@ -129,7 +131,7 @@ func (s *Sync) persistAgreedLabel(localName string) {
 // the current passcode and this device has a non-default name.
 // Caller holds s.turn.
 func (s *Sync) syncLabelIfNeeded(ctx context.Context, scope conflictcheckpoint.Scope, devID string, syncSucceeded bool) {
-	if !s.o.AllowUpload || !s.canEdit() || !s.hasUsablePasscode() {
+	if !s.o.AllowUpload || !s.canEdit() || !s.hasUsablePasscode() || s.isSample() {
 		return
 	}
 	localName := strings.TrimSpace(s.activeHouseholdName())

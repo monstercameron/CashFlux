@@ -54,7 +54,7 @@ func (p *page) cloud(ctx context.Context) h.Node {
 			now := design.Field(data, func(s settings.SyncStatus) settings.SyncStatus { return s })
 			switch id {
 			case connectDrawer:
-				return p.connect(ctx, now, close)
+				return p.connect(ctx, now, close, data.Reload)
 			case conflictDrawer:
 				return p.conflict(ctx, close)
 			case codeDrawer:

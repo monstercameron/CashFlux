@@ -471,6 +471,10 @@ func (c *edgeCopies) KeepSyncCopies(_ context.Context, localJSON, serverJSON []b
 	return nil
 }
 
+func (c *edgeCopies) KeepSample(ctx context.Context, sampleJSON []byte) error {
+	return c.KeepSyncCopies(ctx, sampleJSON, nil)
+}
+
 type edgeDrawer struct {
 	mu     sync.Mutex
 	values map[string]string

@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
+	"github.com/monstercameron/CashFlux/internal/auditlog"
 	"github.com/monstercameron/CashFlux/internal/backendrpc"
 	"github.com/monstercameron/CashFlux/internal/conflictcheckpoint"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
@@ -51,6 +52,7 @@ const (
 	syncSettleDelay       = time.Second
 	defaultPollInterval   = 60 * time.Second
 	statusRefreshInterval = 30 * time.Second
+	statusRetryInterval   = 2 * time.Second
 	maxLocalWaitingRetry  = 16
 )
 
@@ -79,6 +81,8 @@ type Cipher interface {
 // Copies keeps safety copies of both sides of a sync conflict before resolution (*device.Device).
 type Copies interface {
 	KeepSyncCopies(ctx context.Context, localJSON, serverJSON []byte) error
+	// KeepSample keeps the sample household before one from the server takes its place.
+	KeepSample(ctx context.Context, sampleJSON []byte) error
 }
 
 // SyncHousehold binds export and remote apply atomically to the active local household (*device.Device).
@@ -170,6 +174,8 @@ type Sync struct {
 	households           []settings.ServerHousehold
 	householdsAt         time.Time
 	householdsRefreshing bool
+	householdsLoaded     bool
+	householdsFailed     bool
 	engine               *syncengine.Engine
 	engineScope          conflictcheckpoint.Scope
 	engineBook           string
@@ -474,6 +480,8 @@ func (s *Sync) SyncStatus(ctx context.Context) (settings.SyncStatus, error) {
 	lastReason := s.lastReason
 	devices := append([]settings.SyncDevice(nil), s.devices...)
 	households := append([]settings.ServerHousehold(nil), s.households...)
+	householdsLoaded := s.householdsLoaded
+	householdsFailed := s.householdsFailed
 	s.mu.Unlock()
 
 	server := st.Server
@@ -509,6 +517,9 @@ func (s *Sync) SyncStatus(ctx context.Context) (settings.SyncStatus, error) {
 
 	lockOn := s.lockOn(ctx)
 	sample := s.isSample()
+	out.Sample = sample
+	out.Empty = s.isBareHousehold()
+	out.HouseholdsState = householdsState(householdsLoaded, householdsFailed)
 
 	active := st.Enabled && st.WorkspaceID != ""
 	if !active {
@@ -676,6 +687,8 @@ func (s *Sync) FindServer(ctx context.Context, address string) error {
 	s.devicesAt = time.Time{}
 	s.households = nil
 	s.householdsAt = time.Time{}
+	s.householdsLoaded = false
+	s.householdsFailed = false
 	s.mu.Unlock()
 	if err := s.savePersisted(next); err != nil {
 		return err
@@ -754,6 +767,8 @@ func (s *Sync) SignIn(ctx context.Context, draft settings.SignInDraft) error {
 	s.devicesAt = time.Time{}
 	s.households = nil
 	s.householdsAt = time.Time{}
+	s.householdsLoaded = false
+	s.householdsFailed = false
 	s.mu.Unlock()
 	if err := s.savePersisted(next); err != nil {
 		return err
@@ -789,7 +804,10 @@ func (s *Sync) StartSync(ctx context.Context, householdID string) error {
 		return err
 	}
 
-	if s.isSample() {
+	wsID := strings.TrimSpace(householdID)
+	creating := wsID == ""
+	joiningSample := s.isSample()
+	if joiningSample && creating {
 		return invalid("", settings.ProblemSample)
 	}
 	if !s.o.AllowUpload {
@@ -797,12 +815,9 @@ func (s *Sync) StartSync(ctx context.Context, householdID string) error {
 	}
 	who := s.o.Tab.Who()
 	tabState := s.o.Tab.Now()
-	if who == (connection.Who{}) || tabState.Kind != connection.SignedIn {
+	if who == (connection.Who{}) || (tabState.Kind != connection.SignedIn && tabState.Kind != connection.Unreachable) {
 		return invalid("", settings.ProblemNoServer)
 	}
-
-	wsID := strings.TrimSpace(householdID)
-	creating := wsID == ""
 	s.mu.Lock()
 	bookID := s.activeBook
 	prev := s.persisted
@@ -904,10 +919,16 @@ func (s *Sync) StartSync(ctx context.Context, householdID string) error {
 		s.labelChecked = true
 		s.labelScope = nextScope
 		s.mu.Unlock()
-	} else if !creating && !sameActiveScope {
+	} else if !creating && !sameActiveScope && !joiningSample {
 		next.AgreedLabelName = strings.TrimSpace(s.activeHouseholdName())
 		s.mu.Lock()
 		s.persisted.AgreedLabelName = next.AgreedLabelName
+		s.labelChecked = false
+		s.mu.Unlock()
+	} else if joiningSample {
+		next.AgreedLabelName = ""
+		s.mu.Lock()
+		s.persisted.AgreedLabelName = ""
 		s.labelChecked = false
 		s.mu.Unlock()
 	}
@@ -916,6 +937,14 @@ func (s *Sync) StartSync(ctx context.Context, householdID string) error {
 	if err != nil {
 		rollbackStart()
 		return err
+	}
+
+	if joiningSample {
+		if err := s.joinServerFromSample(ctx, eng, scope, next); err != nil {
+			rollbackStart()
+			return s.classifySyncError(err)
+		}
+		return nil
 	}
 
 	// A8 & A9: When joining an existing server workspace from a household that holds any data
@@ -1159,6 +1188,8 @@ func (s *Sync) SignOut(ctx context.Context) error {
 	s.devicesAt = time.Time{}
 	s.households = nil
 	s.householdsAt = time.Time{}
+	s.householdsLoaded = false
+	s.householdsFailed = false
 	s.caughtUp = false
 	s.wrongPasscode = false
 	s.passcode = ""
@@ -1580,11 +1611,143 @@ func (s *Sync) maybeRefreshDevices(now time.Time, tabState connection.State) {
 	}()
 }
 
-// maybeRefreshHouseholds starts at most one background refresh of server households every 30s (S4).
-// Both successes and failures count toward the cooldown so offline callers never block or spam.
+func (s *Sync) joinServerFromSample(ctx context.Context, eng *syncengine.Engine, scope conflictcheckpoint.Scope, next persistedState) error {
+	serverJSON, head, snapSeq, err := eng.FetchRemote(ctx)
+	if err != nil {
+		return err
+	}
+	cleanJSON, err := withoutSampleFlag(serverJSON)
+	if err != nil {
+		return err
+	}
+	beforeSample, err := s.exportForBook(next.LocalBookID)
+	if err != nil {
+		return err
+	}
+	if s.o.Save != nil {
+		if err := s.o.Save(ctx); err != nil {
+			return err
+		}
+	} else if s.o.App != nil {
+		if cur, cErr := s.o.App.Store().ChangeCursor(); cErr == nil {
+			s.mu.Lock()
+			s.fallbackCur = cur
+			s.mu.Unlock()
+		}
+	}
+	if err := s.keepEnteredSample(ctx, beforeSample); err != nil {
+		return err
+	}
+	adapter := localAdapter{s: s, bookID: next.LocalBookID, scope: scope}
+	if err := adapter.ApplyRemoteSnapshot(cleanJSON); err != nil {
+		return err
+	}
+	restoreSample := func() { _ = adapter.ApplyRemoteSnapshot(beforeSample) }
+	afterJSON, err := s.exportForBook(next.LocalBookID)
+	if err != nil {
+		restoreSample()
+		return err
+	}
+	ds := drawerStore{drawer: s.o.Drawer}
+	cur := syncengine.WorkspaceCursor{
+		ServerID:       scope.ServerID,
+		AccountID:      scope.AccountID,
+		WorkspaceID:    scope.WorkspaceID,
+		AppliedSeq:     head,
+		SnapshotSeq:    snapSeq,
+		LastSyncedHash: syncengine.HashBytes(afterJSON),
+	}
+	if err := ds.SaveCursor(cur); err != nil {
+		restoreSample()
+		return err
+	}
+	next.LastSyncedAt = s.o.Now()
+	if err := s.savePersisted(next); err != nil {
+		_ = ds.SaveCursor(syncengine.WorkspaceCursor{
+			ServerID:    scope.ServerID,
+			AccountID:   scope.AccountID,
+			WorkspaceID: scope.WorkspaceID,
+		})
+		restoreSample()
+		return err
+	}
+	s.mu.Lock()
+	s.starting = nil
+	s.caughtUp = true
+	s.wrongPasscode = false
+	s.lastReason = ""
+	s.lastStatus = syncengine.StatusSnapshot{
+		Phase:        syncstate.PhaseSynced,
+		AppliedSeq:   head,
+		LastSyncedAt: next.LastSyncedAt,
+	}
+	s.mu.Unlock()
+	if s.o.OnSynced != nil {
+		s.o.OnSynced()
+	}
+	s.ensurePolling()
+	s.notify(ctx, "sync.start")
+	return nil
+}
+
+// keepEnteredSample keeps a copy of the sample when somebody entered something into it. Nobody misses an
+// untouched one.
+func (s *Sync) keepEnteredSample(ctx context.Context, sampleJSON []byte) error {
+	sample, err := store.Import(sampleJSON)
+	if err != nil {
+		return err
+	}
+	if s.o.Copies == nil || !slices.ContainsFunc(sample.AuditEntries, byPerson) {
+		return nil
+	}
+	if err := s.o.Copies.KeepSample(ctx, sampleJSON); err != nil {
+		return fmt.Errorf("keep the sample: %w", err)
+	}
+	return nil
+}
+
+// byPerson says whether somebody did it, and not the app or the start of the sample. The entries that come
+// with the sample tell its story and name no command.
+func byPerson(entry auditlog.Entry) bool {
+	return entry.Command != "" && entry.Command != "setup.loadSample" && kernel.AccessOf(entry, kernel.Actor{}) != kernel.Automatic
+}
+
+func withoutSampleFlag(serverJSON []byte) ([]byte, error) {
+	var ds store.Dataset
+	if len(serverJSON) == 0 {
+		ds = store.EmptyDataset()
+	} else {
+		var err error
+		ds, err = store.Import(serverJSON)
+		if err != nil {
+			return nil, err
+		}
+	}
+	delete(ds.KV, sampleKey)
+	delete(ds.SettingsKV, sampleKey)
+	return store.Export(ds)
+}
+
+func householdsState(loaded, failed bool) settings.HouseholdsState {
+	switch {
+	case loaded:
+		return settings.HouseholdsReady
+	case failed:
+		return settings.HouseholdsFailed
+	default:
+		return settings.HouseholdsUnknown
+	}
+}
+
+// maybeRefreshHouseholds starts at most one background refresh of server households every 30s (S4),
+// or after a shorter retry interval when the last lookup failed.
 func (s *Sync) maybeRefreshHouseholds(now time.Time, tabState connection.State) {
 	s.mu.Lock()
-	if s.closed || s.householdsRefreshing || (!s.householdsAt.IsZero() && now.Sub(s.householdsAt) < statusRefreshInterval) {
+	wait := statusRefreshInterval
+	if s.householdsFailed {
+		wait = statusRetryInterval
+	}
+	if s.closed || s.householdsRefreshing || (!s.householdsAt.IsZero() && now.Sub(s.householdsAt) < wait) {
 		s.mu.Unlock()
 		return
 	}
@@ -1605,9 +1768,18 @@ func (s *Sync) maybeRefreshHouseholds(now time.Time, tabState connection.State) 
 		s.householdsRefreshing = false
 		if !s.closed {
 			s.householdsAt = s.o.Now()
-			if err == nil && sameIdentity && !slices.Equal(s.households, list) {
-				s.households = list
-				changed = true
+			if sameIdentity {
+				wasLoaded, wasFailed := s.householdsLoaded, s.householdsFailed
+				if err == nil {
+					changed = !wasLoaded || wasFailed || !slices.Equal(s.households, list)
+					s.households = list
+					s.householdsLoaded = true
+					s.householdsFailed = false
+				} else {
+					changed = !wasFailed || wasLoaded
+					s.householdsFailed = true
+					s.householdsLoaded = false
+				}
 			}
 		}
 		s.mu.Unlock()

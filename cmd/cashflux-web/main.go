@@ -304,6 +304,10 @@ func (c copies) KeepSyncCopies(ctx context.Context, localJSON, serverJSON []byte
 	return (*c.of).KeepSyncCopies(ctx, localJSON, serverJSON)
 }
 
+func (c copies) KeepSample(ctx context.Context, sampleJSON []byte) error {
+	return (*c.of).KeepSample(ctx, sampleJSON)
+}
+
 // lateHousehold forwards ExportForSync and ApplySync to a device created later.
 type lateHousehold struct{ of **device.Device }
 
