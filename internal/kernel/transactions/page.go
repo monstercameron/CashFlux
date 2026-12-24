@@ -392,7 +392,7 @@ func (f *filter) concerns(hits []hit, views []SavedView) ([]Concern, error) {
 			}
 		}
 		if len(b.asides) == 0 {
-			waiting, err = kernel.Cached(b.r, "transactions.waiting", b.today.Format(time.DateOnly), waitingDeps, func() (Concern, error) {
+			waiting, err = kernel.Cached(b.r, "transactions.waiting", b.today.Format(time.DateOnly), waitingDeps, cloneConcern, func() (Concern, error) {
 				review, err := b.filterOf(View{Time: Time{Kind: AllDays}})
 				if err != nil {
 					return Concern{}, err
@@ -402,7 +402,6 @@ func (f *filter) concerns(hits []hit, views []SavedView) ([]Concern, error) {
 			if err != nil {
 				return nil, err
 			}
-			waiting.Tiers = slices.Clone(waiting.Tiers)
 		} else {
 			review, err := b.filterOf(View{Time: Time{Kind: AllDays}})
 			if err != nil {
@@ -428,8 +427,8 @@ func (f *filter) concerns(hits []hit, views []SavedView) ([]Concern, error) {
 	if err != nil {
 		return nil, err
 	}
-	if len(copies) > 0 {
-		out = append(out, Concern{Kind: ConcernTwice, Count: len(copies)})
+	if copies > 0 {
+		out = append(out, Concern{Kind: ConcernTwice, Count: copies})
 	}
 	missing, n := map[string]bool{}, 0
 	for _, h := range hits {
@@ -479,11 +478,7 @@ func (f *filter) about() (*About, error) {
 
 // choices returns what the filters can offer: what transactions of the household use.
 func (b *books) choices() (Choices, error) {
-	got, err := kernel.Cached(b.r, "transactions.choices", "", choicesDeps, b.choicesUncached)
-	if err != nil {
-		return Choices{}, err
-	}
-	return cloneChoices(got), nil
+	return kernel.Cached(b.r, "transactions.choices", "", choicesDeps, cloneChoices, b.choicesUncached)
 }
 
 func (b *books) choicesUncached() (Choices, error) {

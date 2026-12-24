@@ -19,6 +19,7 @@ package counted
 import (
 	"errors"
 	"fmt"
+	"maps"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -87,6 +88,11 @@ func New(all []domain.Transaction, links []domain.TxnLink, rates currency.Rates)
 		}
 	}
 	return Counter{rates: rates, back: txnlinks.NetAdjustments(rows, links)}
+}
+
+// Clone returns a copy whose internal map is detached from the receiver.
+func (c Counter) Clone() Counter {
+	return Counter{rates: c.rates, back: maps.Clone(c.back)}
 }
 
 // Back returns how much of a purchase came back, or how much of a refund belongs to a purchase.

@@ -13,7 +13,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/counted"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
-	"github.com/monstercameron/CashFlux/internal/dedupe"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
@@ -52,9 +51,9 @@ type books struct {
 	paid    map[habit][]paidItem
 	asides  reviewqueue.Resolutions
 	answers *smartAnswers
-	// copies are the groups of twice, and double has the ids of everything in them.
-	copies []dedupe.Copies
-	double map[string]bool
+	// twiceCount is the number of likely duplicate groups, and double has the ids of everything in them.
+	twiceCount int
+	double     map[string]bool
 
 	// shown keeps the names that were worked out, by what the transaction says.
 	shown map[string]string
@@ -100,7 +99,7 @@ func readBooks(r kernel.Reader, now time.Time) (*books, error) {
 	b.account = index(b.accounts, func(a domain.Account) string { return a.ID })
 	b.category = index(b.categories, func(c domain.Category) string { return c.ID })
 	b.member = index(b.members, func(m domain.Member) string { return m.ID })
-	b.counter, err = kernel.Cached(r, "transactions.counter", "", counterDeps, func() (counted.Counter, error) {
+	b.counter, err = kernel.Cached(r, "transactions.counter", "", counterDeps, cloneCounter, func() (counted.Counter, error) {
 		return counted.New(b.all, b.links, b.rates), nil
 	})
 	if err != nil {
@@ -112,7 +111,7 @@ func readBooks(r kernel.Reader, now time.Time) (*books, error) {
 // transferSides builds the transfer-pair index on first use so queries like Calendar skip it.
 func (b *books) transferSides() transferpair.Sides {
 	if b.sides == nil {
-		s, err := kernel.Cached(b.r, "transactions.sides", "", sidesDeps, func() (transferpair.Sides, error) {
+		s, err := kernel.Cached(b.r, "transactions.sides", "", sidesDeps, cloneSides, func() (transferpair.Sides, error) {
 			return transferpair.NewSides(b.all, b.rates, b.accounts...), nil
 		})
 		if err != nil {

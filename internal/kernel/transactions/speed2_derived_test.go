@@ -190,3 +190,118 @@ func TestDerivedCacheSafeAcrossBackupRestoreAndActorChange(t *testing.T) {
 		t.Fatalf("row still marked MarkTwice after marking apart")
 	}
 }
+
+func TestPaymentEditedDeletedUndoneAndSyncedUpdatesAllDerived(t *testing.T) {
+	d := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
+	day := time.Date(2026, 3, 10, 0, 0, 0, 0, time.UTC)
+	view := transactions.View{Time: transactions.Time{Kind: transactions.Month, From: d}}
+
+	f := kerneltest.New(t)
+	seedBasic(t, f, "Checking", "Cafe", -1200, true)
+	api := transactions.New(f.Kernel)
+
+	hasRow := func(p transactions.Page, id string) (transactions.Row, bool) {
+		for _, g := range p.Groups {
+			for _, r := range g.Rows {
+				if r.ID == id {
+					return r, true
+				}
+			}
+		}
+		return transactions.Row{}, false
+	}
+
+	mustPage := func(step string) transactions.Page {
+		t.Helper()
+		p, err := api.Page(t.Context(), view)
+		if err != nil {
+			t.Fatalf("%s: Page: %v", step, err)
+		}
+		return p
+	}
+
+	// Initial: t1 (-$12 manual) + t2 (-$12 imported) -> $24 spent, 1 duplicate concern, MarkTwice.
+	p := mustPage("initial")
+	if p.Count != 2 || p.Answer.Spent.Amount != money.New(2400, "USD") || concernCount(p, transactions.ConcernTwice) != 1 {
+		t.Fatalf("initial: count=%d spent=%v twice=%d", p.Count, p.Answer.Spent.Amount, concernCount(p, transactions.ConcernTwice))
+	}
+	if r, ok := hasRow(p, "t1"); !ok || r.Mark != transactions.MarkTwice {
+		t.Fatalf("initial t1: ok=%v mark=%q", ok, r.Mark)
+	}
+
+	// Edit t1 to -$25 -> immediately updates list, totals, copies, and MarkTwice.
+	editRec, err := f.Kernel.Do(t.Context(), kernel.Command{
+		Name: "test.edit", Needs: kernel.EditRecords,
+		Plan: func(tx *kernel.Tx) error {
+			txn, ok, err := kernel.Get(tx, kernel.Transactions, "t1")
+			if err != nil || !ok {
+				t.Fatalf("get t1: ok=%v err=%v", ok, err)
+			}
+			txn.Amount = money.New(-2500, "USD")
+			return kernel.Put(tx, kernel.Transactions, txn)
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p = mustPage("after-edit")
+	if p.Count != 2 || p.Answer.Spent.Amount != money.New(3700, "USD") || concernCount(p, transactions.ConcernTwice) != 0 {
+		t.Fatalf("after-edit: count=%d spent=%v twice=%d", p.Count, p.Answer.Spent.Amount, concernCount(p, transactions.ConcernTwice))
+	}
+	if r, ok := hasRow(p, "t1"); !ok || r.Amount != money.New(-2500, "USD") || r.Mark == transactions.MarkTwice {
+		t.Fatalf("after-edit t1: ok=%v amt=%v mark=%q", ok, r.Amount, r.Mark)
+	}
+
+	// Delete t1 -> immediately drops from list and totals.
+	delRec, err := f.Kernel.Do(t.Context(), kernel.Command{
+		Name: "test.delete", Needs: kernel.EditRecords,
+		Plan: func(tx *kernel.Tx) error {
+			_, err := kernel.Delete(tx, kernel.Transactions, "t1")
+			return err
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	p = mustPage("after-delete")
+	if p.Count != 1 || p.Answer.Spent.Amount != money.New(1200, "USD") || concernCount(p, transactions.ConcernTwice) != 0 {
+		t.Fatalf("after-delete: count=%d spent=%v twice=%d", p.Count, p.Answer.Spent.Amount, concernCount(p, transactions.ConcernTwice))
+	}
+	if _, ok := hasRow(p, "t1"); ok {
+		t.Fatalf("after-delete: t1 still in list")
+	}
+
+	// Undo delete -> t1 returns at its edited amount ($25).
+	if _, err := f.Undo(t.Context(), delRec); err != nil {
+		t.Fatal(err)
+	}
+	p = mustPage("after-undo-delete")
+	if p.Count != 2 || p.Answer.Spent.Amount != money.New(3700, "USD") || concernCount(p, transactions.ConcernTwice) != 0 {
+		t.Fatalf("after-undo-delete: count=%d spent=%v twice=%d", p.Count, p.Answer.Spent.Amount, concernCount(p, transactions.ConcernTwice))
+	}
+
+	// Undo edit -> t1 reverts to -$12 and becomes a duplicate with t2 again.
+	if _, err := f.Undo(t.Context(), editRec); err != nil {
+		t.Fatal(err)
+	}
+	p = mustPage("after-undo-edit")
+	if p.Count != 2 || p.Answer.Spent.Amount != money.New(2400, "USD") || concernCount(p, transactions.ConcernTwice) != 1 {
+		t.Fatalf("after-undo-edit: count=%d spent=%v twice=%d", p.Count, p.Answer.Spent.Amount, concernCount(p, transactions.ConcernTwice))
+	}
+	if r, ok := hasRow(p, "t1"); !ok || r.Amount != money.New(-1200, "USD") || r.Mark != transactions.MarkTwice {
+		t.Fatalf("after-undo-edit t1: ok=%v amt=%v mark=%q", ok, r.Amount, r.Mark)
+	}
+
+	// Arrive by sync (direct store write bypassing Kernel.Do): adds a second duplicate pair.
+	kerneltest.Seed(t, f, kernel.Transactions,
+		domain.Transaction{ID: "s1", AccountID: "chk", Date: day, Payee: "Bakery", Desc: "Bakery", CategoryID: "food", Amount: money.New(-700, "USD"), Source: domain.TxnSourceManual},
+		domain.Transaction{ID: "s2", AccountID: "chk", Date: day, Payee: "Bakery", Desc: "Bakery", CategoryID: "food", Amount: money.New(-700, "USD"), Source: domain.TxnSourceImported, SourceDocID: "sync1"},
+	)
+	p = mustPage("after-sync")
+	if p.Count != 4 || p.Answer.Spent.Amount != money.New(3800, "USD") || concernCount(p, transactions.ConcernTwice) != 2 {
+		t.Fatalf("after-sync: count=%d spent=%v twice=%d", p.Count, p.Answer.Spent.Amount, concernCount(p, transactions.ConcernTwice))
+	}
+	if r, ok := hasRow(p, "s1"); !ok || r.Mark != transactions.MarkTwice {
+		t.Fatalf("after-sync s1: ok=%v mark=%q", ok, r.Mark)
+	}
+}

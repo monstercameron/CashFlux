@@ -3,10 +3,12 @@
 package transactions
 
 import (
+	"maps"
 	"slices"
 
-	"github.com/monstercameron/CashFlux/internal/dedupe"
+	"github.com/monstercameron/CashFlux/internal/counted"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/transferpair"
 )
 
 // Dependency tables for derived answers stored in kernel.Cached.
@@ -34,10 +36,36 @@ var (
 )
 
 type twiceCached struct {
-	copies []dedupe.Copies
+	count  int
 	double map[string]bool
 }
 
+func cloneCounter(in counted.Counter) counted.Counter     { return in.Clone() }
+func cloneSides(in transferpair.Sides) transferpair.Sides { return in.Clone() }
+func cloneUnlinked(in transferpair.Unlinked) transferpair.Unlinked {
+	return transferpair.Unlinked{
+		Orphans: maps.Clone(in.Orphans),
+		Maybe:   maps.Clone(in.Maybe),
+	}
+}
+func cloneTwice(in twiceCached) twiceCached {
+	return twiceCached{count: in.count, double: maps.Clone(in.double)}
+}
+func clonePaid(in map[habit][]paidItem) map[habit][]paidItem {
+	if in == nil {
+		return nil
+	}
+	out := make(map[habit][]paidItem, len(in))
+	for k, v := range in {
+		out[k] = slices.Clone(v)
+	}
+	return out
+}
+func cloneConcern(in Concern) Concern {
+	in.Tiers = slices.Clone(in.Tiers)
+	in.Missing = slices.Clone(in.Missing)
+	return in
+}
 func cloneChoices(in Choices) Choices {
 	in.Accounts = slices.Clone(in.Accounts)
 	in.Categories = slices.Clone(in.Categories)

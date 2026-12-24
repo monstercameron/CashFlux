@@ -3,6 +3,9 @@
 package transferpair
 
 import (
+	"maps"
+	"slices"
+
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -54,6 +57,26 @@ type Sides struct {
 	extra    map[string]domain.Transaction
 	grouped  map[groupedSide]string
 	alike    map[alikeSide][]string
+}
+
+// Clone returns a copy whose internal maps and slices are detached from the receiver.
+func (s Sides) Clone() Sides {
+	var alike map[alikeSide][]string
+	if s.alike != nil {
+		alike = make(map[alikeSide][]string, len(s.alike))
+		for k, v := range s.alike {
+			alike[k] = slices.Clone(v)
+		}
+	}
+	return Sides{
+		rates:    s.rates,
+		accounts: slices.Clone(s.accounts),
+		all:      slices.Clone(s.all),
+		byID:     maps.Clone(s.byID),
+		extra:    maps.Clone(s.extra),
+		grouped:  maps.Clone(s.grouped),
+		alike:    alike,
+	}
 }
 
 // groupedSide is one side of a transfer whose rows name their group.

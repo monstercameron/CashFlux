@@ -130,11 +130,11 @@ func (b *books) mark(out *Row, h hit, f *filter) error {
 	return nil
 }
 
-// twice returns the groups that are probably one payment, as every page counts them. What somebody
-// kept as separate is not among them.
-func (b *books) twice() ([]dedupe.Copies, error) {
+// twice returns the number of groups that are probably one payment, as every page counts them.
+// What somebody kept as separate is not among them.
+func (b *books) twice() (int, error) {
 	if b.double == nil {
-		got, err := kernel.Cached(b.r, "transactions.twice", "", twiceDeps, func() (twiceCached, error) {
+		got, err := kernel.Cached(b.r, "transactions.twice", "", twiceDeps, cloneTwice, func() (twiceCached, error) {
 			copies, err := kernelread.CopiesWith(b.r, dedupe.Books{
 				Transactions: b.all, Accounts: b.accounts, Links: b.links,
 				Rates: b.rates, Name: b.names.Resolve,
@@ -151,14 +151,14 @@ func (b *books) twice() ([]dedupe.Copies, error) {
 					}
 				}
 			}
-			return twiceCached{copies: open, double: double}, nil
+			return twiceCached{count: len(open), double: double}, nil
 		})
 		if err != nil {
-			return nil, err
+			return 0, err
 		}
-		b.copies, b.double = got.copies, got.double
+		b.twiceCount, b.double = got.count, got.double
 	}
-	return b.copies, nil
+	return b.twiceCount, nil
 }
 
 // habit is a payee in one currency.
@@ -176,7 +176,7 @@ const enoughPayments = 3
 // payment can be left out, so that it is not compared with itself.
 func (b *books) spentAt(shop, currency, except string) []int64 {
 	if b.paid == nil {
-		paid, err := kernel.Cached(b.r, "transactions.paid", b.today.Format(time.DateOnly), paidDeps, func() (map[habit][]paidItem, error) {
+		paid, err := kernel.Cached(b.r, "transactions.paid", b.today.Format(time.DateOnly), paidDeps, clonePaid, func() (map[habit][]paidItem, error) {
 			out := make(map[habit][]paidItem)
 			since := b.today.AddDate(-1, 0, 0)
 			for _, t := range b.all {
