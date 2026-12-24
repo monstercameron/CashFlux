@@ -26,6 +26,8 @@ func init() {
 		"prefs1.transactionsCardTitle": "Transactions & Quick-Add",
 		"prefs1.learnUnit":             "times",
 		"prefs1.percentUnit":           "%",
+		"prefs1.incomeInvalid":         "Enter a number using your currency's decimals.",
+		"prefs1.incomeZero":            "Enter an amount above zero, or leave blank to estimate from income.",
 	} {
 		english[key] = value
 	}

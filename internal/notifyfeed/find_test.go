@@ -337,3 +337,44 @@ func TestDaysOfASummary(t *testing.T) {
 		t.Errorf("got %+v", found.Candidates)
 	}
 }
+
+// Alerts compare whole minor units in JPY (0 decimals), USD (2 decimals) and KWD (3 decimals) (#649).
+func TestAlertThresholdsAcrossDecimals(t *testing.T) {
+	cases := []struct {
+		name      string
+		base      string
+		saved     int64
+		below     int64
+		atOrAbove int64
+		wantBody  string
+	}{
+		{"jpy default", "JPY", 0, 49999, 50000, "More than the ¥50,000 you set"},
+		{"jpy saved 3000", "JPY", 3000, 2999, 3000, "More than the ¥3,000 you set"},
+		{"usd default", "USD", 0, 49999, 50000, "More than the $500.00 you set"},
+		{"usd saved 125.50", "USD", 12550, 12549, 12550, "More than the $125.50 you set"},
+		{"kwd default", "KWD", 0, 499999, 500000, "More than the KWD500.000 you set"},
+		{"kwd saved 12.345", "KWD", 12345, 12344, 12345, "More than the KWD12.345 you set"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := notify.DefaultRuleConfig()
+			if tc.saved > 0 {
+				cfg.Thresholds = map[string]int64{notify.RuleLarge: tc.saved}
+				cfg.LimitIn = map[string]string{notify.RuleLarge: tc.base}
+			}
+			in := input(func(in *Input) {
+				in.Config = cfg
+				in.Rates = currency.Rates{Base: tc.base}
+				in.Transactions = []domain.Transaction{
+					spent("below", "Small", day(time.March, 10), money.New(-tc.below, tc.base)),
+					spent("hit", "Big", day(time.March, 11), money.New(-tc.atOrAbove, tc.base)),
+				}
+			})
+			got := told(Find(in), notify.RuleLarge)
+			want := []string{"txn:hit: warning: Large payment to Big / " + tc.wantBody}
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("got  %q\nwant %q", got, want)
+			}
+		})
+	}
+}
