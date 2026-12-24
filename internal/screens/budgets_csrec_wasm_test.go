@@ -141,10 +141,23 @@ func TestCSRECBodyKeepsSectionsAndExclusionCopy(t *testing.T) {
 		}
 	}
 	list := f.AllByTag("ul")[2]
-	if list.Attr("class") != "brc-excluded-list" || list.Text() != "Euro bill" {
+	if list.Attr("class") != "brc-excluded-list" || list.Text() != "Euro bill — (€10.00) (EUR)" {
 		t.Fatalf("excluded=%v", list)
 	}
+	wantReason := uistate.T("budgets.recurring.missingRates", "EUR")
+	hasReason := false
+	for _, node := range f.AllByTag("p") {
+		if node.Text() == wantReason {
+			hasReason = true
+			break
+		}
+	}
+	if !hasReason {
+		t.Fatalf("missing exclusion rate reason %q", wantReason)
+	}
 	p.Model.Excluded = nil
+	p.Model.ExcludedBills = nil
+	p.Model.MissingCurrencies = nil
 	p.Summary = recurringview.PresentSummary(p.Model, p.Text)
 	f.Render(ui.CreateElement(budgetRecurringBody, p))
 	if len(f.AllByTag("h2")) != 2 || len(f.AllByTag("ul")) != 2 {
