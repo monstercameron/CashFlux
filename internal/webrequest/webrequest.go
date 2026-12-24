@@ -15,6 +15,7 @@
 package webrequest
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/netip"
@@ -223,6 +224,36 @@ func Visible(s string) string {
 		}
 	}
 	return b.String()
+}
+
+// SearchTool builds the search that the model asks for with the arguments of web_search.
+func SearchTool(args json.RawMessage) (Request, error) {
+	var a struct {
+		Query string `json:"query"`
+	}
+	if err := json.Unmarshal(args, &a); err != nil {
+		return Request{}, fmt.Errorf("read the search text: %w", err)
+	}
+	return Search(a.Query)
+}
+
+// PageTool builds the page request that the model asks for with the arguments of fetch_webpage.
+func PageTool(args json.RawMessage) (Request, error) {
+	var a struct {
+		URL string `json:"url"`
+	}
+	if err := json.Unmarshal(args, &a); err != nil {
+		return Request{}, fmt.Errorf("read the address: %w", err)
+	}
+	return Page(a.URL)
+}
+
+// Answer wraps what this request brought back, for the model. See Untrusted.
+func (r Request) Answer(body string) string {
+	if r.Page != "" {
+		return Untrusted(r.Page, body)
+	}
+	return Untrusted("a web search", body)
 }
 
 const (

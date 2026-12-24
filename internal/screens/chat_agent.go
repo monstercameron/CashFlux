@@ -6,7 +6,6 @@ package screens
 
 import (
 	"encoding/json"
-	"fmt"
 	"strings"
 	"syscall/js"
 	"time"
@@ -137,13 +136,19 @@ func dupGroupMatches(g dedupe.Group, byID map[string]domain.Transaction, match s
 			return false
 		}
 	}
-	if hasAmount && absMinor(g.Amount) != absMinor(currency.MinorFromMajor(amount, g.Currency)) {
+	if hasAmount && !sameAmount(g.Amount, amount, g.Currency) {
 		return false
 	}
 	if hasDate && g.Date != strings.TrimSpace(dateStr) {
 		return false
 	}
 	return true
+}
+
+// sameAmount reports whether minor units of code are the amount that the model named in major units,
+// whichever way the money went.
+func sameAmount(minor int64, major float64, code string) bool {
+	return absMinor(minor) == absMinor(currency.MinorFromMajor(major, code))
 }
 
 // removalMatches returns non-transfer transactions whose payee/description contains
@@ -166,7 +171,7 @@ func removalMatches(txns []domain.Transaction, match string, amount float64, has
 		if q != "" && !strings.Contains(strings.ToLower(t.Payee+" "+t.Desc), q) {
 			continue
 		}
-		if hasAmount && absMinor(t.Amount.Amount) != absMinor(currency.MinorFromMajor(amount, t.Amount.Currency)) {
+		if hasAmount && !sameAmount(t.Amount.Amount, amount, t.Amount.Currency) {
 			continue
 		}
 		if hasDay && !sameYMD(t.Date, day) {
@@ -186,70 +191,46 @@ func categoryNames(cats []domain.Category) string {
 	return strings.Join(ns, ", ")
 }
 
-// webTools are the two tools that contact an outside service. request and run build
-// the call with the same function, so the card shows what is sent.
+// webTools are the two tools that contact an outside service.
 func webTools() []chatTool {
-	search := func(raw json.RawMessage) (webrequest.Request, error) {
-		var a struct {
-			Query string `json:"query"`
-		}
-		if err := json.Unmarshal(raw, &a); err != nil {
-			return webrequest.Request{}, fmt.Errorf("read the search text: %w", err)
-		}
-		return webrequest.Search(a.Query)
-	}
-	page := func(raw json.RawMessage) (webrequest.Request, error) {
-		var a struct {
-			URL string `json:"url"`
-		}
-		if err := json.Unmarshal(raw, &a); err != nil {
-			return webrequest.Request{}, fmt.Errorf("read the address: %w", err)
-		}
-		return webrequest.Page(a.URL)
-	}
 	return []chatTool{
-		{
-			spec: ai.FunctionTool("web_search",
-				"Search the web for current or external facts (tax brackets, rates, prices, definitions). Returns a short summary. The user approves the exact query before it goes to a public search engine; do not include the user's private details in it.",
-				json.RawMessage(`{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]}`)),
-			request: search,
-			run: func(raw json.RawMessage) string {
-				req, err := search(raw)
-				if err != nil {
-					return requestRefused(err)
-				}
-				body, ok := fetchWebRequest(req)
-				if !ok {
-					return "Web search is unavailable (offline or blocked)."
-				}
-				return summarizeDDG(req.Sent, body)
-			},
-		},
-		{
-			spec: ai.FunctionTool("fetch_webpage",
-				"Fetch a public web page by URL and return its readable text content. Use a URL from web_search results to read the full details. The user approves the exact address first; do not put the user's private details in it.",
-				json.RawMessage(`{"type":"object","properties":{"url":{"type":"string"}},"required":["url"]}`)),
-			request: page,
-			run: func(raw json.RawMessage) string {
-				req, err := page(raw)
-				if err != nil {
-					return requestRefused(err)
-				}
-				body, ok := fetchWebRequest(req)
-				if !ok {
-					return "Couldn't fetch that page (it may block reading)."
-				}
-				body = strings.TrimSpace(body)
-				if body == "" {
-					return "The page returned no readable text."
-				}
-				if r := []rune(body); len(r) > 2500 {
-					body = string(r[:2500]) + "…"
-				}
-				return webrequest.Untrusted(req.Page, body)
-			},
-		},
+		outsideTool(ai.FunctionTool("web_search",
+			"Search the web for current or external facts (tax brackets, rates, prices, definitions). Returns a short summary. The user approves the exact query before it goes to a public search engine; do not include the user's private details in it.",
+			json.RawMessage(`{"type":"object","properties":{"query":{"type":"string"}},"required":["query"]}`)),
+			webrequest.SearchTool, "Web search is unavailable (offline or blocked).", summarizeDDG),
+		outsideTool(ai.FunctionTool("fetch_webpage",
+			"Fetch a public web page by URL and return its readable text content. Use a URL from web_search results to read the full details. The user approves the exact address first; do not put the user's private details in it.",
+			json.RawMessage(`{"type":"object","properties":{"url":{"type":"string"}},"required":["url"]}`)),
+			webrequest.PageTool, "Couldn't fetch that page (it may block reading).", pageText),
 	}
+}
+
+// outsideTool makes a tool that sends what build returns, and reads the answer with read. The approval
+// card gets its request from the same build, so it shows what is sent.
+func outsideTool(spec ai.Tool, build func(json.RawMessage) (webrequest.Request, error), blocked string, read func(webrequest.Request, string) string) chatTool {
+	return chatTool{spec: spec, request: build, run: func(raw json.RawMessage) string {
+		req, err := build(raw)
+		if err != nil {
+			return requestRefused(err)
+		}
+		body, ok := fetchWebRequest(req)
+		if !ok {
+			return blocked
+		}
+		return read(req, body)
+	}}
+}
+
+// pageText is the beginning of a page, for the model.
+func pageText(req webrequest.Request, body string) string {
+	body = strings.TrimSpace(body)
+	if body == "" {
+		return "The page returned no readable text."
+	}
+	if r := []rune(body); len(r) > 2500 {
+		body = string(r[:2500]) + "…"
+	}
+	return req.Answer(body)
 }
 
 // requestRefused is what the model is told when its request was not sent.
@@ -466,7 +447,8 @@ func blockingFetchText(u string, headers map[string]any) (string, bool) {
 // summarizeDDG turns a DuckDuckGo Instant-Answer JSON body into a short text
 // summary (answer/abstract/definition + a few related topics), or a clear
 // "nothing found" note keyed to the query.
-func summarizeDDG(query, body string) string {
+func summarizeDDG(req webrequest.Request, body string) string {
+	query := req.Sent
 	var d struct {
 		AbstractText  string `json:"AbstractText"`
 		AbstractURL   string `json:"AbstractURL"`
@@ -513,5 +495,5 @@ func summarizeDDG(query, body string) string {
 	if len(urls) > 0 {
 		res += "\nSources (use fetch_webpage to read): " + strings.Join(urls, ", ")
 	}
-	return webrequest.Untrusted("a web search", res)
+	return req.Answer(res)
 }
