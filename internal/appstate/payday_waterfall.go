@@ -407,6 +407,9 @@ func (a *App) earmarkRoom(account domain.Account, all []domain.Goal, rates curre
 //
 // When an amount cannot be converted, it returns the error and nothing has changed.
 func (a *App) ApplyWaterfall(proposal WaterfallProposal, handledUpTo time.Time) error {
+	if err := a.roleGuard(); err != nil {
+		return err
+	}
 	if len(proposal.Lines) == 0 {
 		return fmt.Errorf("appstate: waterfall: nothing to fund")
 	}

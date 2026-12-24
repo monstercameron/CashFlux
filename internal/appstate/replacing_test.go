@@ -6,9 +6,11 @@ import (
 	"bytes"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/prefs"
 	"github.com/monstercameron/CashFlux/internal/store"
 )
 
@@ -226,5 +228,33 @@ func TestMayReplace(t *testing.T) {
 	}
 	if !bytes.Equal(before, exported(t, app)) {
 		t.Error("an unreadable file changed the household")
+	}
+}
+
+func TestAViewerCannotWipeOrSaveBudgetPrefsOrApplyWaterfall(t *testing.T) {
+	role := domain.RoleOwner
+	app := makeApp(t, role)
+	app.SetActiveRoleFunc(func() domain.MemberRole { return role })
+	if err := app.PutAccount(validAccount()); err != nil {
+		t.Fatal(err)
+	}
+	before := exported(t, app)
+	role = domain.RoleViewer
+
+	if err := app.Wipe(); !errors.Is(err, appstate.ErrReadOnly) {
+		t.Errorf("Wipe as viewer: got %v, want ErrReadOnly", err)
+	}
+	if err := app.SaveBudgetPeriodPreferences(prefs.Default()); !errors.Is(err, appstate.ErrReadOnly) {
+		t.Errorf("SaveBudgetPeriodPreferences as viewer: got %v, want ErrReadOnly", err)
+	}
+	zeroLine := appstate.WaterfallProposal{
+		Currency: "USD",
+		Lines:    []appstate.WaterfallLine{{GoalID: "missing", AccountID: "missing", AmountMinor: 0}},
+	}
+	if err := app.ApplyWaterfall(zeroLine, time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)); !errors.Is(err, appstate.ErrReadOnly) {
+		t.Errorf("ApplyWaterfall as viewer: got %v, want ErrReadOnly", err)
+	}
+	if !bytes.Equal(before, exported(t, app)) {
+		t.Error("a viewer changed the household")
 	}
 }

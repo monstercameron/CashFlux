@@ -425,6 +425,9 @@ func (a *App) DeleteSettingKV(key string) error   { return a.store.DeleteSetting
 
 // Wipe removes all data from the store (the "wipe data" action).
 func (a *App) Wipe() error {
+	if err := a.roleGuard(); err != nil {
+		return err
+	}
 	if err := a.store.Wipe(); err != nil {
 		a.log.Error("wipe", "err", err)
 		return err

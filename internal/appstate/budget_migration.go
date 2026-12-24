@@ -148,6 +148,9 @@ func (a *App) migrateBudgetPeriods(writes []domain.Budget, weekStart time.Weekda
 // in one SQL transaction; a failure cannot leave the grid and its amounts apart.
 // The UI must await its normal durable boundary before acknowledging success.
 func (a *App) SaveBudgetPeriodPreferences(next prefs.Prefs) error {
+	if err := a.roleGuard(); err != nil {
+		return err
+	}
 	next = next.Normalize()
 	old, _, err := a.budgetPreferences()
 	if err != nil {
