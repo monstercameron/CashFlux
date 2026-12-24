@@ -1,0 +1,56 @@
+# The server on GoWebFrameWire
+
+The sync server moves from hand-made HTTP and gRPC code to
+[GoWebFrameWire](https://github.com/monstercameron/GoWebFrameWire) v0.5.0 on Go 1.28rc1. It moves in steps, and the
+server works after each of them.
+
+## What it is for
+
+**The client owns the data. The server is blind: it passes sealed data from client to client.** It stores what a
+client sealed, says in which order it came, and can read none of it. Everything below follows from that.
+
+## Rules
+
+1. **Only sealed data comes in.** A call that carries household data is refused unless every blob is an envelope of
+   `internal/cryptobox`. The server checks the form of the envelope. It has no key and cannot open one.
+2. **What the server can see is written down** and stays small: who the account is, which device wrote, sizes, times and
+   the order of changes. A new readable field needs a decision.
+3. **No secret and no blob is logged**, whether a call succeeds or fails.
+4. **One contract.** Names, inputs and outputs of the calls are declared once, in a package that the browser and the
+   server both use. No framework code is generated.
+5. **Everything is refused by default.** A call names who may make it. An account that is deleted, suspended or not
+   entitled is refused, as it is today.
+6. **Old clients keep working.** `/grpc` stays, unchanged, until no supported version uses it.
+
+## Why not Wire's tunnel
+
+Wire's gRPC tunnel passes calls on to separate HTTPS services, and it wants to know who somebody is before the socket
+opens. CashFlux is one program, and signs in and pairs devices over the socket itself. The calls therefore become typed
+procedures of Wire, over plain HTTP. That also leaves out a second protocol in the browser.
+
+## Steps
+
+| Step | What changes | Done when |
+|---|---|---|
+| 1. Frame | Wire admits, tracks and drains all requests, also those of the old routes. A panic no longer ends a connection without an answer. | Every test of the server passes, and a stop lets running requests finish and still writes the database log back. |
+| 2. Blind sync | The four calls of `syncengine.Transport` (append, list, put snapshot, get snapshot) are Wire procedures that take sealed data only. | Two sync engines exchange a household through a real server over the new calls, and readable data is refused. |
+| 3. News | Watching a workspace becomes a typed stream that ends when the session does. | A change on one device reaches the other without asking again. |
+| 4. Keys and pairing | Keyring and pairing calls move over. | A new device is paired over the new calls. |
+| 5. Names | Names and colours of workspaces are sealed as well. | The database holds none in the clear, also for households from before. |
+| 6. Sign-in, files, account, operators | The rest of the gRPC services and the console. | Nothing but old clients uses `/grpc`. |
+| 7. Take away | `/grpc`, GoGRPCBridge and the first sync protocol go. | No supported version needs them. |
+
+Steps 1 and 2 come first. The new app does not sync yet, so step 2 changes nothing for anybody until it is connected.
+
+## Requests to AI services
+
+`internal/airelay` passes requests on for people who choose that, and always for Jev. The server can read these while
+they pass, and keeps nothing. This is the one exception to "blind", and it is not decided yet whether it stays.
+
+## Risks
+
+- **Go 1.28rc1 and Wire 0.5 are not final.** Wire can change before 1.0. Only `internal/server` and the shared contract
+  may import it, so that a change stays in one place. No release is made from this branch before Go 1.28 is out, unless
+  somebody decides so.
+- **Wire is tested with Werks up to v1.21.0**, and CashFlux uses v1.23.1.
+- **Sealed data is a third larger as JSON.** Limits count the encoded size. A binary form comes when sizes ask for it.

@@ -27,6 +27,8 @@ github.com/monstercameron/GoWebFrameWerks v1.23.1 h1:FLVsyCB1pOJJ4jVg6Jol+tFkD6i
 github.com/monstercameron/GoWebFrameWerks v1.23.1/go.mod h1:ncHcpfFbXy5aygAEO4xdnjtfwxqCnm3Rlelyx2uGDYc=
 github.com/monstercameron/GoWebFrameWidgets v0.21.0 h1:m5uFOyZ2ZhO/l0vB+OunbjYbN1hzg9tXRdkUrV/eLJM=
 github.com/monstercameron/GoWebFrameWidgets v0.21.0/go.mod h1:dKC6Cxi8nOl9LqRi+cpplQ1WoKKKylC59c7zDsBbC9s=
+github.com/monstercameron/GoWebFrameWire v0.5.0 h1:7Dull4AOz91Is9Bpj9xDdJQKy4SEXol+9FVCYx07+II=
+github.com/monstercameron/GoWebFrameWire v0.5.0/go.mod h1:nfajLNmnZ9ZbIbCSa9B1kB+XMCH22qyDX8ryzBYiaJY=
 github.com/ncruces/go-sqlite3 v0.39.0 h1:5cwfq3dsCPAo0DZBKALA3r4KEaxjxTHwddi/Lqq3Bro=
 github.com/ncruces/go-sqlite3 v0.39.0/go.mod h1:GizfQbcbzxtQFuxwUNRC5nmQCWmLJVC6qqgq1W4XqeU=
 github.com/ncruces/go-sqlite3-wasm/v6 v6.8.35500 h1:3OpU6umShLMvdcUlk5sCNDgr/Lb0p49kHeXXE9ZRu/Q=

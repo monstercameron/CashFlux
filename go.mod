@@ -1,8 +1,6 @@
 module github.com/monstercameron/CashFlux
 
-go 1.27.0
-
-toolchain go1.27.5
+go 1.28rc1
 
 require (
 	github.com/monstercameron/GoGRPCBridge v1.1.2
@@ -30,6 +28,7 @@ require (
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/gorilla/websocket v1.5.4-0.20240701034025-d67f41855da4 // indirect
 	github.com/grpc-ecosystem/grpc-gateway/v2 v2.34.0 // indirect
+	github.com/monstercameron/GoWebFrameWire v0.5.0 // indirect
 	github.com/ncruces/go-sqlite3-wasm/v6 v6.8.35500 // indirect
 	github.com/ncruces/julianday v1.0.0 // indirect
 	github.com/x448/float16 v0.8.4 // indirect
