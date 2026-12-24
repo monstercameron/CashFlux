@@ -540,11 +540,12 @@ type importAutomationContext struct {
 func (a *App) newImportAutomationContext(txns []domain.Transaction) importAutomationContext {
 	all := append(append([]domain.Transaction(nil), a.Transactions()...), txns...)
 	accounts, categories := a.Accounts(), a.Categories()
-	base := a.Settings().BaseCurrency
+	settings := a.Settings()
+	base := settings.BaseCurrency
 	if base == "" {
 		base = "USD"
 	}
-	c := importAutomationContext{defs: a.CustomFieldDefsFor("transaction"), accounts: map[string]string{}, categories: map[string]string{}, merchants: map[string][]int64{}, positions: map[string]int{}, units: a.Settings().TwoDecimals}
+	c := importAutomationContext{defs: a.CustomFieldDefsFor("transaction"), accounts: map[string]string{}, categories: map[string]string{}, merchants: map[string][]int64{}, positions: map[string]int{}, units: settings.TwoDecimals}
 	// The engine sees the complete imported ledger once, before automation. Row
 	// fields override this frozen aggregate surface in event().
 	links := a.TxnLinks()
@@ -553,7 +554,7 @@ func (a *App) newImportAutomationContext(txns []domain.Transaction) importAutoma
 		Ledger: budgeting.NewNettedLedger(all, links), Accounts: accounts,
 		Transactions: all, Members: a.Members(), Budgets: a.Budgets(), Goals: a.Goals(), Tasks: a.Tasks(),
 		Recurring: a.Recurring(), Earmarks: a.Earmarks(), Settled: dealt, Dealt: dealt, Refunds: repay.Refunds(links), Keep: a.AmountToKeep(), Categories: categories, CustomDefs: a.CustomFieldDefs(), Molecules: a.Molecules(),
-		Rates: a.Settings().RatesIn(base), Now: a.clock(),
+		Rates: settings.RatesIn(base), Now: a.clock(), HouseholdMethod: settings.BudgetMethod(),
 	})
 	for _, account := range accounts {
 		c.accounts[account.ID] = account.Name
