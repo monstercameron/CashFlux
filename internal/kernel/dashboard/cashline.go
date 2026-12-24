@@ -7,6 +7,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/balancesheet"
 	"github.com/monstercameron/CashFlux/internal/bills"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
 	"github.com/monstercameron/CashFlux/internal/ledger"
@@ -58,18 +59,43 @@ func (f *facts) cashBefore() ([]CashDay, error) {
 	}
 	accounts := spend.Accounts
 	from := balancesheet.Opens(ledger.Begins(accounts, f.all, f.now), f.today, 1)
-	theirs := slices.DeleteFunc(slices.Clone(f.all), func(t domain.Transaction) bool {
-		return !slices.ContainsFunc(accounts, func(a domain.Account) bool { return a.ID == t.AccountID })
-	})
-	var out []CashDay
-	for _, day := range balancesheet.Moments(from, f.today, 0) {
-		balances := make([]money.Money, len(accounts))
-		for i, account := range accounts {
-			if balances[i], err = ledger.BalanceThrough(account, theirs, day); err != nil {
-				return nil, err
+	days := balancesheet.Moments(from, f.today, 0)
+	if len(days) == 0 {
+		return nil, nil
+	}
+	want := make(map[string]int, len(accounts))
+	for i, a := range accounts {
+		want[a.ID] = i
+	}
+	byAcct := make([][]domain.Transaction, len(accounts))
+	for _, t := range f.all {
+		if i, ok := want[t.AccountID]; ok {
+			byAcct[i] = append(byAcct[i], t)
+		}
+	}
+	running := make([]money.Money, len(accounts))
+	pos := make([]int, len(accounts))
+	for i, account := range accounts {
+		slices.SortStableFunc(byAcct[i], func(a, b domain.Transaction) int {
+			return dateutil.CalendarDayUTC(a.Date).Compare(dateutil.CalendarDayUTC(b.Date))
+		})
+		if running[i], err = ledger.BalanceThrough(account, nil, days[0]); err != nil {
+			return nil, err
+		}
+	}
+	out := make([]CashDay, 0, len(days))
+	for _, day := range days {
+		cutoff := dateutil.CalendarDayUTC(day)
+		for i := range accounts {
+			rows := byAcct[i]
+			for pos[i] < len(rows) && !dateutil.CalendarDayUTC(rows[pos[i]].Date).After(cutoff) {
+				if running[i], err = running[i].Add(rows[pos[i]].Amount); err != nil {
+					return nil, err
+				}
+				pos[i]++
 			}
 		}
-		held, err := f.sum(balances)
+		held, err := f.sum(running)
 		if err != nil {
 			return nil, err
 		}

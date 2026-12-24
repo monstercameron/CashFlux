@@ -281,13 +281,23 @@ func (f *facts) forecast() (*Forecast, error) {
 	if err != nil {
 		return nil, err
 	}
+	want := make(map[string]int, len(spend.Accounts))
+	for i, a := range spend.Accounts {
+		want[a.ID] = i
+	}
+	byAcct := make([][]domain.Transaction, len(spend.Accounts))
+	for _, t := range f.all {
+		if i, ok := want[t.AccountID]; ok {
+			byAcct[i] = append(byAcct[i], t)
+		}
+	}
 	after := func(days int) (kernel.Total, error) {
 		sum, err := kernel.NewSummer(f.r)
 		if err != nil {
 			return kernel.Total{}, err
 		}
-		for _, account := range spend.Accounts {
-			balance, err := ledger.BalanceThrough(account, f.all, f.today.AddDate(0, 0, days))
+		for i, account := range spend.Accounts {
+			balance, err := ledger.BalanceThrough(account, byAcct[i], f.today.AddDate(0, 0, days))
 			if err != nil {
 				return kernel.Total{}, err
 			}
