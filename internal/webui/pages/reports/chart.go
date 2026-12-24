@@ -172,5 +172,5 @@ func bars(ctx context.Context, title kit.Text, series []barSeries, data rx.Gette
 	if open != nil {
 		opts.OnActivate = func(at charts.Active) { open(at.Key) }
 	}
-	return charts.Bar(ctx, opts)
+	return design.BarRoom(ctx, false, charts.Bar(ctx, opts))
 }
