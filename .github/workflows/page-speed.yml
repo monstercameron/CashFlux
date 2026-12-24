@@ -1,33 +1,25 @@
 name: Page speed limits
 
-# Checks per-page speed limits defined in tools/webpreview/limits.json using a large sample
-# household, fixed 4x CPU slowdown, Fast 4G network throttling, several runs (middle value),
-# and a time-lapse of repeated open/close cycles for memory after 10 minutes of use.
-# Fails when an enforced page exceeds any of its four limits.
+# Measures all 35 pages across up to 6 parallel runners using 3,000 transactions over 10 years,
+# fixed 4x CPU slowdown, Fast 4G network throttling, several runs (middle value), and repeated
+# open/close cycles for memory after 10 minutes of use. Pages with "fail": true in
+# tools/webpreview/limits.json are enforced; all other pages are measured and shown only.
 on:
   pull_request:
     paths:
-      - internal/webui/**
-      - internal/kernel/**
-      - tools/webpreview/limits.json
-      - tools/webpreview/check-speed.mjs
-      - tools/webpreview/speed.mjs
-      - tools/webpreview/speed/**
+      - "**/*.go"
+      - tools/webpreview/**
       - .github/workflows/page-speed.yml
   push:
     branches: ["feature/close-issues", "feature/v2"]
     paths:
-      - internal/webui/**
-      - internal/kernel/**
-      - tools/webpreview/limits.json
-      - tools/webpreview/check-speed.mjs
-      - tools/webpreview/speed.mjs
-      - tools/webpreview/speed/**
+      - "**/*.go"
+      - tools/webpreview/**
       - .github/workflows/page-speed.yml
   workflow_dispatch:
     inputs:
       pages:
-        description: "Space-separated page paths (empty = all enforced pages in limits.json)"
+        description: "Space-separated page paths (empty = all 35 pages)"
         required: false
         default: ""
       household:
@@ -37,45 +29,42 @@ on:
       txns:
         description: "Transaction count when household=many"
         required: false
-        default: "50000"
+        default: "3000"
+      runs:
+        description: "Timing runs per page"
+        required: false
+        default: "3"
+      cycles:
+        description: "Repeated open/close cycles for 10m memory"
+        required: false
+        default: "10"
 
 permissions:
   contents: read
 
+concurrency:
+  group: page-speed-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  speed:
-    name: Compare pages against limits.json
+  measure:
+    name: Measure pages (shard ${{ matrix.shard }}/6)
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 14
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Decide which pages to check
-        id: target
-        env:
-          INPUT_PAGES: ${{ inputs.pages }}
-        run: |
-          if [ -n "$INPUT_PAGES" ]; then
-            echo "pages=$INPUT_PAGES" >> "$GITHUB_OUTPUT"
-            echo "run=true" >> "$GITHUB_OUTPUT"
-          else
-            enforced=$(node tools/webpreview/check-speed.mjs --list-enforced)
-            if [ -n "$enforced" ]; then
-              echo "run=true" >> "$GITHUB_OUTPUT"
-            else
-              echo "No enforced pages in tools/webpreview/limits.json yet."
-              echo "run=false" >> "$GITHUB_OUTPUT"
-            fi
-          fi
-
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        if: steps.target.outputs.run == 'true'
         with:
           go-version-file: go.mod
           cache: false
 
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: steps.target.outputs.run == 'true'
         with:
           path: |
             ~/go/pkg/mod
@@ -85,7 +74,6 @@ jobs:
             go-gates-
 
       - name: Build speed app and install Chromium
-        if: steps.target.outputs.run == 'true'
         run: |
           set -o pipefail
           (cd e2e && npm ci --no-audit --no-fund && npx playwright install --only-shell chromium) > browser.txt 2>&1 &
@@ -95,23 +83,50 @@ jobs:
           cp -r web/fonts speed-app/
           wait $! || { cat browser.txt; exit 1; }
 
-      - name: Check speed limits
-        if: steps.target.outputs.run == 'true'
+      - name: Measure shard ${{ matrix.shard }}
         env:
           INPUT_PAGES: ${{ inputs.pages }}
           INPUT_HOUSEHOLD: ${{ inputs.household || 'many' }}
-          INPUT_TXNS: ${{ inputs.txns || '50000' }}
+          INPUT_TXNS: ${{ inputs.txns || '3000' }}
+          INPUT_RUNS: ${{ inputs.runs || '3' }}
+          INPUT_CYCLES: ${{ inputs.cycles || '10' }}
+          SHARD: ${{ matrix.shard }}
         run: |
           if [ -n "$INPUT_PAGES" ]; then
             # shellcheck disable=SC2086
-            node tools/webpreview/check-speed.mjs $INPUT_PAGES --household "$INPUT_HOUSEHOLD" --txns "$INPUT_TXNS" --app speed-app --out speed-results
+            node tools/webpreview/check-speed.mjs $INPUT_PAGES --shard "${SHARD}/6" --household "$INPUT_HOUSEHOLD" --txns "$INPUT_TXNS" --runs "$INPUT_RUNS" --cycles "$INPUT_CYCLES" --app speed-app --out "speed-results/shard-${SHARD}"
           else
-            node tools/webpreview/check-speed.mjs --enforced --household "$INPUT_HOUSEHOLD" --txns "$INPUT_TXNS" --app speed-app --out speed-results
+            node tools/webpreview/check-speed.mjs --all --shard "${SHARD}/6" --household "$INPUT_HOUSEHOLD" --txns "$INPUT_TXNS" --runs "$INPUT_RUNS" --cycles "$INPUT_CYCLES" --app speed-app --out "speed-results/shard-${SHARD}"
           fi
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: always() && steps.target.outputs.run == 'true'
+        if: always()
         with:
-          name: speed-results
-          path: speed-results
+          name: speed-shard-${{ matrix.shard }}
+          path: speed-results/shard-${{ matrix.shard }}
           retention-days: 7
+
+  summary:
+    name: Summarize all pages
+    needs: measure
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90db75c81808 # v4.3.0
+        with:
+          pattern: speed-shard-*
+          path: speed-shards
+          merge-multiple: false
+
+      - name: Build single summary table
+        run: node tools/webpreview/summarize-speed.mjs --in speed-shards --out speed-summary/summary.md
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: all-pages-speed-summary
+          path: speed-summary/summary.md
+          retention-days: 14

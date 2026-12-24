@@ -42,6 +42,7 @@ const opts = {
   network: profile.network ?? "fast4g",
   app: "",
   out: "speed-results",
+  shard: "",
   all: false,
   enforced: false,
   fail: false,
@@ -59,12 +60,13 @@ for (let i = 0; i < args.length; i++) {
   else if (a === "--network") opts.network = args[++i];
   else if (a === "--app") opts.app = args[++i];
   else if (a === "--out") opts.out = args[++i];
+  else if (a === "--shard") opts.shard = args[++i];
   else if (a === "--all") opts.all = true;
   else if (a === "--enforced") opts.enforced = true;
   else if (a === "--fail") opts.fail = true;
   else if (a === "--list-enforced") opts.listEnforced = true;
   else if (a === "--help" || a === "-h") {
-    console.log("usage: node tools/webpreview/check-speed.mjs [paths...] [--all|--enforced|--list-enforced] [--household many|sample] [--txns N] [--runs N] [--cycles N] [--cpu N] [--network fast4g|none] [--app dir] [--out dir] [--fail]");
+    console.log("usage: node tools/webpreview/check-speed.mjs [paths...] [--all|--enforced|--list-enforced] [--shard i/n] [--household many|sample] [--txns N] [--runs N] [--cycles N] [--cpu N] [--network fast4g|none] [--app dir] [--out dir] [--fail]");
     process.exit(0);
   } else if (a.startsWith("/")) {
     opts.pages.push(a);
@@ -82,17 +84,38 @@ if (opts.listEnforced) {
   process.exit(0);
 }
 
-const allRoutes = () =>
-  [...readFileSync("internal/webui/pages.go", "utf8").matchAll(/path: "([^"]+)", page:/g)]
+const allRoutes = () => {
+  const routes = [...readFileSync("internal/webui/pages.go", "utf8").matchAll(/path: "([^"]+)", page:/g)]
     .map(([, path]) => path.replace("{slug}", "side-hustle"));
+  // Include debt tab views whose legacy routes (/credit, /loans) have dedicated speed issues (#473, #479).
+  for (const extra of ["/debt?view=credit", "/debt?view=loans"]) {
+    if (!routes.includes(extra)) routes.push(extra);
+  }
+  return routes;
+};
 
-const addresses = opts.pages.length
+let addresses = opts.pages.length
   ? opts.pages
   : opts.all
     ? allRoutes()
     : opts.enforced
       ? enforcedPages
       : [];
+
+if (opts.shard) {
+  const match = /^(\d+)\/(\d+)$/.exec(opts.shard);
+  if (!match) throw new Error(`invalid --shard value: ${opts.shard} (expected i/n)`);
+  const index = Number(match[1]);
+  const total = Number(match[2]);
+  if (total < 1 || index < 0 || index >= total) {
+    throw new Error(`invalid --shard bounds: ${opts.shard}`);
+  }
+  addresses = addresses.filter((_, i) => i % total === index);
+  if (!addresses.length) {
+    console.log(`Shard ${opts.shard} has no pages assigned; skipping.`);
+    process.exit(0);
+  }
+}
 
 if (!addresses.length) {
   console.log(opts.enforced ? "No enforced pages in tools/webpreview/limits.json; nothing to check." : "No page addresses given. Pass paths, --all, or --enforced.");
