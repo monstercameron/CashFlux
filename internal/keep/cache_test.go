@@ -254,8 +254,7 @@ func TestPlaceReadCacheClearedByCloseAndReplaced(t *testing.T) {
 
 	disk.setDirect(pinsKey, `{"ana":{"hash":"v3"}}`)
 	place.Close()
-	got, err = place.Get(pinsKey)
-	if err != nil || got != `{"ana":{"hash":"v3"}}` {
-		t.Fatalf("Get after Close = %q, %v; want v3", got, err)
+	if got, err = place.Get(pinsKey); !errors.Is(err, ErrErased) || got != "" {
+		t.Fatalf("Get after Close = %q, %v; want nothing and ErrErased", got, err)
 	}
 }
