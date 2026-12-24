@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -138,89 +139,157 @@ func VisualBuilder() ui.Node {
 	row := ui.UseState(vbDim(loaded.Rows, 3))
 	graph := ui.UseState(loaded)
 	selected := ui.UseState(cardgraph.NodeID(""))
-	undoStack := ui.UseState([]cardgraph.Graph{})
-	redoStack := ui.UseState([]cardgraph.Graph{})
+	histRef := ui.UseRef(cardgraph.History{})
+	liveRef := ui.UseRef(loaded)
+	histRev := ui.UseState(0)
+	bumpHist := func() { histRev.Set(histRev.Get() + 1) }
 
 	g := graph.Get()
+	liveRef.Set(cardgraph.Graph{
+		Nodes: g.Nodes, Edges: g.Edges, Root: g.Root,
+		Cols: col.Get(), Rows: row.Get(),
+	})
 	// sized stamps the card's current width/height onto a graph so the size travels with
 	// it everywhere it is persisted (working draft, library, published tile).
 	sized := func(gr cardgraph.Graph) cardgraph.Graph {
 		gr.Cols, gr.Rows = col.Get(), row.Get()
 		return gr
 	}
-	// setCol/setRow change the card size and immediately persist it onto the working
-	// draft (no undo entry — resizing is a view choice, not a structural edit) so the
-	// chosen size survives a reload of the in-progress card.
-	setCol := func(n int) {
-		col.Set(n)
-		ng := g
-		ng.Cols, ng.Rows = n, row.Get()
-		vbSaveGraph(ng)
-	}
-	setRow := func(n int) {
-		row.Set(n)
-		ng := g
-		ng.Cols, ng.Rows = col.Get(), n
-		vbSaveGraph(ng)
-	}
-	// setGraph records the prior graph for undo (and clears the redo stack), so every
-	// structural edit is reversible.
-	setGraph := func(ng cardgraph.Graph) {
-		undoStack.Set(append(append([]cardgraph.Graph{}, undoStack.Get()...), g))
-		redoStack.Set(nil)
-		ng = sized(ng)
+	commitGraph := func(ng cardgraph.Graph) {
+		liveRef.Set(ng)
 		vbSaveGraph(ng)
 		graph.Set(ng)
+		bumpHist()
+	}
+	// setCol/setRow change the card size, push the prior sized graph onto undo, and persist
+	// it onto the working draft so resizing is both undoable and reload-safe.
+	setCol := func(n int) {
+		cur := liveRef.Get()
+		if n == cur.Cols {
+			return
+		}
+		h := histRef.Get()
+		h.Push(cur)
+		histRef.Set(h)
+		col.Set(n)
+		ng := cur
+		ng.Cols = n
+		commitGraph(ng)
+	}
+	setRow := func(n int) {
+		cur := liveRef.Get()
+		if n == cur.Rows {
+			return
+		}
+		h := histRef.Get()
+		h.Push(cur)
+		histRef.Set(h)
+		row.Set(n)
+		ng := cur
+		ng.Rows = n
+		commitGraph(ng)
+	}
+	// setGraph records the prior sized graph for undo (and clears the redo stack), so every
+	// structural edit is reversible.
+	setGraph := func(ng cardgraph.Graph) {
+		cur := liveRef.Get()
+		h := histRef.Get()
+		h.Push(cur)
+		histRef.Set(h)
+		ng = sized(ng)
+		commitGraph(ng)
+	}
+	// setGraphTyped collapses consecutive keystrokes in the same fieldKey into one undo step.
+	setGraphTyped := func(ng cardgraph.Graph, fieldKey string) {
+		cur := liveRef.Get()
+		h := histRef.Get()
+		h.PushTyped(cur, fieldKey)
+		histRef.Set(h)
+		ng = sized(ng)
+		commitGraph(ng)
+	}
+	selectNode := func(id cardgraph.NodeID) {
+		h := histRef.Get()
+		h.BreakCoalesce()
+		histRef.Set(h)
+		selected.Set(id)
 	}
 	undo := ui.UseEvent(func() {
-		h := undoStack.Get()
-		if len(h) == 0 {
+		cur := liveRef.Get()
+		h := histRef.Get()
+		prev, ok := h.PopUndo(cur)
+		if !ok {
 			return
 		}
-		prev := h[len(h)-1]
-		undoStack.Set(h[:len(h)-1])
-		redoStack.Set(append(append([]cardgraph.Graph{}, redoStack.Get()...), g))
-		vbSaveGraph(prev)
-		graph.Set(prev)
+		histRef.Set(h)
+		col.Set(vbDim(prev.Cols, 4))
+		row.Set(vbDim(prev.Rows, 3))
 		selected.Set("")
+		commitGraph(prev)
 	})
 	redo := ui.UseEvent(func() {
-		f := redoStack.Get()
-		if len(f) == 0 {
+		cur := liveRef.Get()
+		h := histRef.Get()
+		nx, ok := h.PopRedo(cur)
+		if !ok {
 			return
 		}
-		nx := f[len(f)-1]
-		redoStack.Set(f[:len(f)-1])
-		undoStack.Set(append(append([]cardgraph.Graph{}, undoStack.Get()...), g))
-		vbSaveGraph(nx)
-		graph.Set(nx)
+		histRef.Set(h)
+		col.Set(vbDim(nx.Cols, 4))
+		row.Set(vbDim(nx.Rows, 3))
 		selected.Set("")
+		commitGraph(nx)
 	})
 
 	// Drag-to-wire bridge: the canvas shim drags from an output port to an input port
 	// and calls window.__wbConnect(from, to, port); clicking a wire calls
 	// window.__wbDisconnect(to, port). These mutate the graph via graph.Update (which
-	// reads the live value, so it's safe from this once-installed callback).
+	// reads the live value, so it's safe from this once-installed callback) and push
+	// the prior graph onto histRef so dragging is undoable.
 	ui.UseEffect(func() func() {
 		connect := js.FuncOf(func(_ js.Value, a []js.Value) any {
 			if len(a) >= 3 {
 				from, to, port := a[0].String(), a[1].String(), a[2].String()
+				changed := false
 				graph.Update(func(old cardgraph.Graph) cardgraph.Graph {
-					ng := vbWireEdge(old, from, to, port)
+					base := liveRef.Get()
+					ng := vbWireEdge(base, from, to, port)
+					if !slices.Equal(ng.Edges, base.Edges) {
+						h := histRef.Get()
+						h.Push(base)
+						histRef.Set(h)
+						changed = true
+					}
+					liveRef.Set(ng)
 					vbSaveGraph(ng)
 					return ng
 				})
+				if changed {
+					bumpHist()
+				}
 			}
 			return nil
 		})
 		disconnect := js.FuncOf(func(_ js.Value, a []js.Value) any {
 			if len(a) >= 2 {
 				to, port := a[0].String(), a[1].String()
+				changed := false
 				graph.Update(func(old cardgraph.Graph) cardgraph.Graph {
-					ng := vbUnwire(old, to, port)
+					base := liveRef.Get()
+					ng := vbUnwire(base, to, port)
+					if !slices.Equal(ng.Edges, base.Edges) {
+						h := histRef.Get()
+						h.Push(base)
+						histRef.Set(h)
+						changed = true
+					}
+					liveRef.Set(ng)
 					vbSaveGraph(ng)
 					return ng
 				})
+				if changed {
+					bumpHist()
+				}
 			}
 			return nil
 		})
@@ -268,7 +337,7 @@ func VisualBuilder() ui.Node {
 		selected.Set("")
 	}
 	setProp := func(id cardgraph.NodeID, key, val string) {
-		ng := vbCloneGraph(g)
+		ng := vbCloneGraph(liveRef.Get())
 		for i := range ng.Nodes {
 			if ng.Nodes[i].ID == id {
 				if ng.Nodes[i].Props == nil {
@@ -277,16 +346,16 @@ func VisualBuilder() ui.Node {
 				ng.Nodes[i].Props[key] = val
 			}
 		}
-		setGraph(ng)
+		setGraphTyped(ng, "prop:"+string(id)+":"+key)
 	}
 	setVar := func(id cardgraph.NodeID, v string) {
-		ng := vbCloneGraph(g)
+		ng := vbCloneGraph(liveRef.Get())
 		for i := range ng.Nodes {
 			if ng.Nodes[i].ID == id {
 				ng.Nodes[i].Var = strings.TrimSpace(v)
 			}
 		}
-		setGraph(ng)
+		setGraphTyped(ng, "var:"+string(id))
 	}
 	setRoot := func(id cardgraph.NodeID) {
 		ng := vbCloneGraph(g)
@@ -510,7 +579,7 @@ func VisualBuilder() ui.Node {
 		// stays in view while wiring.
 		Div(css.Class("vb-main"),
 			vbPalette(addNode),
-			vbCanvas(g, selected.Get(), func(id cardgraph.NodeID) { selected.Set(id) }),
+			vbCanvas(g, selected.Get(), selectNode),
 			Div(css.Class("vb-dock"),
 				vbInspector(g, selected.Get(), issues, prepared.Datasets, setProp, setVar, setRoot, deleteNode, wireInput),
 				Div(css.Class("vb-previewpane"),
@@ -1760,7 +1829,7 @@ func vbInspector(g cardgraph.Graph, selected cardgraph.NodeID, issues []cardgrap
 				OnSet: func(v string) { setProp(node.ID, pm.Key, v) }}))
 		case colKeys[pm.Key] && len(upstreamCols) > 0:
 			cur := node.Props[pm.Key]
-			opts := [][2]string{{"", "— pick a column —"}}
+			opts := [][2]string{{"", uistate.T("vbld.pickColumn")}}
 			found := cur == ""
 			for _, c := range upstreamCols {
 				opts = append(opts, [2]string{c, c})
@@ -1769,7 +1838,7 @@ func vbInspector(g cardgraph.Graph, selected cardgraph.NodeID, issues []cardgrap
 				}
 			}
 			if !found {
-				opts = append(opts, [2]string{cur, cur + " (not in source)"})
+				opts = append(opts, [2]string{cur, uistate.T("vbld.notInSource", cur)})
 			}
 			children = append(children, ui.CreateElement(vbSelectField, vbSelectFieldProps{Label: pm.Label, Value: cur, Opts: opts,
 				OnSet: func(v string) { setProp(node.ID, pm.Key, v) }}))

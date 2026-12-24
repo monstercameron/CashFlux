@@ -160,7 +160,7 @@ func CustomFieldsManager() ui.Node {
 			Required:   required.Get() == "yes",
 		}
 		if err := app.PutCustomFieldDef(def); err != nil {
-			errMsg.Set(err.Error())
+			errMsg.Set(customFieldError(err))
 			return
 		}
 		clearComposer()
@@ -169,7 +169,7 @@ func CustomFieldsManager() ui.Node {
 
 	deleteDef := func(defID string) {
 		if err := app.DeleteCustomFieldDef(defID); err != nil {
-			errMsg.Set(err.Error())
+			errMsg.Set(customFieldError(err))
 			return
 		}
 		if defID == editingID.Get() {

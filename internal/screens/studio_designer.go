@@ -132,7 +132,7 @@ func studioDesignerPanel(_ studioDesignerPanelProps) ui.Node {
 		}
 		editingID.Set(tileID)
 		published.Set(true)
-		status.Set("“" + title.Get() + "” is on your dashboard.")
+		status.Set(uistate.T("studio.publishedMsg", title.Get()))
 	}
 
 	loadTile := func(p domain.Placement) {
@@ -407,13 +407,13 @@ func studioFriendlyError(err error) string {
 	msg := err.Error()
 	switch {
 	case strings.Contains(msg, "scalar"):
-		return "Pick a metric to show."
+		return uistate.T("studio.errScalar")
 	case strings.Contains(msg, "pipeline"):
-		return "Pick what this widget should show."
+		return uistate.T("studio.errPipeline")
 	case strings.Contains(msg, "block"):
-		return "Add at least one block to your layout."
+		return uistate.T("studio.errBlock")
 	}
-	return "Almost there — finish setting up this widget."
+	return uistate.T("studio.errIncomplete")
 }
 
 // studioSpecInput is the designer's form state, passed to studioBuildSpec.
