@@ -115,7 +115,15 @@ func (s service) page(ctx context.Context, view View, withFindings bool) (Page, 
 		return Page{}, err
 	}
 	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Page, error) {
-		b, err := readPageBooks(r, s.k.Now())
+		var (
+			b   *books
+			err error
+		)
+		if withFindings {
+			b, err = readPageBooks(r, s.k.Now())
+		} else {
+			b, err = readStarterBooks(r, s.k.Now())
+		}
 		if err != nil {
 			return Page{}, err
 		}

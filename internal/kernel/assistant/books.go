@@ -11,6 +11,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/auditlog"
 	"github.com/monstercameron/CashFlux/internal/balancesheet"
+	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/categorytree"
 	"github.com/monstercameron/CashFlux/internal/counted"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
@@ -69,6 +70,31 @@ func readPageBooks(r kernel.Reader, now time.Time) (*books, error) {
 	}
 	b.Book = saving.Book{Book: d, All: goals}
 	return finishBooks(b, lookback.Asked{From: dateutil.AddMonthsClamped(b.Today, -unsortedMonths), To: b.Today})
+}
+
+// readStarterBooks loads only what PageWithoutFindings needs (service, starters, conversations):
+// it skips Goals, Budgets, Preferences, and shrinks lookback to the single month b.starters() reads.
+func readStarterBooks(r kernel.Reader, now time.Time) (*books, error) {
+	b := &books{r: r, now: now, names: map[string]string{}}
+	d, err := dues.Read(r, now)
+	if err != nil {
+		return nil, err
+	}
+	b.Book = saving.Book{Book: d}
+	if b.links, err = kernel.List(r, kernel.TxnLinks); err != nil {
+		return nil, err
+	}
+	last := lookback.Month(dateutil.AddMonths(dateutil.MonthStart(b.Today), -1))
+	if b.spent, err = lookback.New(b.Transactions, b.links, b.Rates, b.Today, lookback.Asked{From: last.From, To: last.To}); err != nil {
+		return nil, err
+	}
+	if b.categories, err = kernel.List(r, kernel.Categories); err != nil {
+		return nil, err
+	}
+	for _, c := range b.categories {
+		b.names[c.ID] = c.Name
+	}
+	return b, nil
 }
 
 func finishBooks(b *books, asked lookback.Asked) (*books, error) {
@@ -137,6 +163,23 @@ func (b *books) stated(account domain.Account) (money.Money, error) {
 		return money.Money{}, err
 	}
 	return money.New(reconcile.Stated(balance.Amount, reconcile.ConventionFor(account)), account.Currency), nil
+}
+
+// hasBillsUntil reports whether any bill (open, overdue, or behind debt minimum) is due up to day,
+// without running dues.Book.Ahead's incomes, entered future transactions, or totals.
+func (b *books) hasBillsUntil(day time.Time) (bool, error) {
+	open, err := bills.Outstanding(b.Accounts, b.Items, b.Settled, b.Today, day)
+	if err != nil {
+		return false, err
+	}
+	if len(open) > 0 {
+		return true, nil
+	}
+	open, err = bills.WithBehind(open, b.Accounts, b.Behind)
+	if err != nil {
+		return false, err
+	}
+	return len(open) > 0, nil
 }
 
 // billsUntil lists the bills nobody has paid, up to a day, with those that are late.

@@ -483,11 +483,11 @@ func (b *books) starters() ([]Fact, error) {
 	if len(b.CashAccounts()) > 0 {
 		out = append(out, Fact{Kind: StartSpendable})
 	}
-	open, _, err := b.billsUntil(monthEnd(b.Today))
+	hasBills, err := b.hasBillsUntil(monthEnd(b.Today))
 	if err != nil {
 		return nil, err
 	}
-	if len(open) > 0 {
+	if hasBills {
 		out = append(out, Fact{Kind: StartBills})
 	}
 	last := lookback.Month(dateutil.AddMonths(dateutil.MonthStart(b.Today), -1))
