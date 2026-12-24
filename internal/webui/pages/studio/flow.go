@@ -118,7 +118,11 @@ func flowAnswer(ctx context.Context, now workflows.Details) []design.Sentence {
 	case now.Damaged:
 		return []design.Sentence{design.Say("web.studio.flow.is.damaged", name)}
 	case !now.On:
-		return []design.Sentence{design.Say("web.studio.flow.is.off", name), design.Say("web.studio.flow.then." + string(now.Start.Kind))}
+		out := []design.Sentence{design.Say("web.studio.flow.is.off", name), design.Say("web.studio.flow.then." + string(now.Start.Kind))}
+		if !now.Start.FirstDay.IsZero() {
+			out = append(out, design.Say("web.studio.flow.is.first", design.Figure("day", design.Day(ctx, now.Start.FirstDay, now.Today), design.Plain)))
+		}
+		return out
 	}
 	out := []design.Sentence{design.Say("web.studio.flow.is.on", name)}
 	if !now.NextDay.IsZero() {

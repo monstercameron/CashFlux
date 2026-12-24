@@ -377,6 +377,19 @@ for (const [name, width, height, size] of [["touch", 360, 740, "100%"], ["letter
     if (!(await main(page)).includes("What they did")) return "the history is not there";
     return looks("history");
   });
+  await step(page, `${name}: one on a schedule names its first day before it is on`, async () => {
+    await go(page, "/studio?view=workflows&open=new&from=monthly-reconciliation");
+    await larger();
+    await press(page, dialog(page).getByRole("button", { name: "Save workflow" }));
+    await dialog(page).waitFor({ state: "hidden" });
+    await press(page, page.getByRole("switch", { name: "Tidy up every month is on" }));
+    await press(page, page.getByRole("link", { name: "Look and turn on: Tidy up every month" }));
+    await says(/Its first day would be: .+\./);
+    const day = (await dialog(page).innerText()).match(/Its first day would be: (.+?)\./)[1], wrong = await looks("first-day");
+    await press(page, dialog(page).getByRole("button", { name: "Turn on", exact: true }));
+    await says(`Next: ${day}.`);
+    return wrong;
+  });
   await page.close();
 });
 

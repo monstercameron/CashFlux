@@ -132,6 +132,7 @@ var flowCopy = map[string]string{
 	"web.studio.flow.deleted":              "Workflow deleted",
 	"web.studio.flow.is.on":                "{name} is on.",
 	"web.studio.flow.is.off":               "{name} is off.",
+	"web.studio.flow.is.first":             "Its first day would be: {day}.",
 	"web.studio.flow.is.damaged":           "{name} cannot be read. The way it was saved is damaged, so it does nothing.",
 	"web.studio.flow.is.lost":              "You can only delete it.",
 	"web.studio.flow.is.next":              "Next: {day}.",
