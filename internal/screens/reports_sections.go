@@ -841,6 +841,7 @@ type reportToolbarProps struct {
 	Context                                                      reportSectionContext
 	App                                                          *appstate.App
 	Scope                                                        scope.ReportScope
+	AccountIDs                                                   []string
 	ScopeOpen, FormulasOn, ExportOpen                            bool
 	OnToggleScope, ToggleFormulas, OnToggleExport, OnCloseExport ui.Handler
 	Transactions                                                 []domain.Transaction
@@ -855,7 +856,7 @@ type reportToolbarProps struct {
 }
 
 func reportToolbar(p reportToolbarProps) ui.Node {
-	return rptaToolbar(p.App, p.Scope, p.ScopeOpen, p.OnToggleScope, p.FormulasOn, p.ToggleFormulas,
+	return rptaToolbar(p.App, p.Scope, p.AccountIDs, p.ScopeOpen, p.OnToggleScope, p.FormulasOn, p.ToggleFormulas,
 		p.ExportOpen, p.OnToggleExport, p.OnCloseExport, p.Transactions, p.Spending, p.Income, p.Payees, p.Largest,
 		p.Members, p.Context.categoryName(p.Names), p.Context.Base, p.Resolution, p.Context.From, p.Rates, p.Monthly)
 }

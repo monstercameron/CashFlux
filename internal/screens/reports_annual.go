@@ -729,7 +729,7 @@ func reportController(p reportControllerProps) ui.Node {
 
 	// ── Toolbar (tabless): scope, metrics, export. ───────────────────────────
 	toolbar := ui.CreateElement(reportToolbar, reportToolbarProps{
-		Context: sectionContext, App: app, Scope: sc,
+		Context: sectionContext, App: app, Scope: sc, AccountIDs: review.AccountIDs,
 		ScopeOpen: scopeOpen.Get(), FormulasOn: showFormulas.Get(), ExportOpen: exportOpen.Get(),
 		OnToggleScope: onToggleScope, ToggleFormulas: toggleFormulas, OnToggleExport: onToggleExport, OnCloseExport: onCloseExport,
 		Transactions: scopedTxns, Spending: rows, Income: incomeRows, Payees: payees, Largest: largest,
@@ -1842,7 +1842,7 @@ func rptaIndex() ui.Node {
 }
 
 // rptaToolbar renders the tabless control strip: scope, metrics, export.
-func rptaToolbar(app *appstate.App, sc scope.ReportScope, scopeOpenV bool, onToggleScope ui.Handler,
+func rptaToolbar(app *appstate.App, sc scope.ReportScope, accountIDs []string, scopeOpenV bool, onToggleScope ui.Handler,
 	formulasOn bool, toggleFormulas ui.Handler, exportOpenV bool, onToggleExport, onCloseExport ui.Handler,
 	scopedTxns []domain.Transaction, rows []reports.CategorySpend, incomeRows []reports.CategorySpend,
 	payees []reports.PayeeTotal, largest []reports.ExpenseItem, memberSpend []reports.MemberSpend,
@@ -1919,14 +1919,14 @@ func rptaToolbar(app *appstate.App, sc scope.ReportScope, scopeOpenV bool, onTog
 				downloadBytes(reports.ExportFilename("monthly-cash-flow", res, from), "text/csv", reports.MonthlyFlowCSV(monthFlows, csvAmount))
 			}),
 			exportItem("reports-export-tax", uistate.T("reports.taxSummary"), func() {
-				var accountIDs []string
+				var taxAccounts []string
 				if !sc.IsAll() {
-					accountIDs = scope.ResolveScope(app.Accounts(), sc, func(a domain.Account) string { return a.Institution })
-					if len(accountIDs) == 0 {
-						accountIDs = []string{reportskernel.None}
+					taxAccounts = accountIDs
+					if len(taxAccounts) == 0 {
+						taxAccounts = []string{reportskernel.None}
 					}
 				}
-				summary, csvBytes, err := buildYearTaxExport(taxYear, accountIDs, nameOf, csvAmount)
+				summary, csvBytes, err := buildYearTaxExport(taxYear, taxAccounts, nameOf, csvAmount)
 				if err != nil {
 					uistate.PostNotice(uistate.T("reports.taxSummaryFailed", err.Error()), true)
 					return
