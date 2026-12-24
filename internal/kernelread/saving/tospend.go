@@ -70,7 +70,9 @@ func (b Book) ToSpend(view View) (ToSpend, error) {
 	}
 	out := ToSpend{Until: safespend.Until(b.Today), Lacking: money.Zero(b.Rates.Base)}
 	var err error
-	if h.Balances, err = ledger.BalancesThrough(h.Accounts, h.Transactions, h.Today); err != nil {
+	if b.balances != nil {
+		h.Balances = b.balances
+	} else if h.Balances, err = ledger.BalancesThrough(h.Accounts, h.Transactions, h.Today); err != nil {
 		return out, err
 	}
 	holdings, err := h.Cash()

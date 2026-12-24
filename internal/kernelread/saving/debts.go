@@ -83,6 +83,7 @@ func (b Book) left() (*money.Money, error) {
 // spending as well, so the bill of a card counts only while a goal pays off what is owed on it.
 func (b Book) debtBills() (money.Money, error) {
 	total := money.Zero(b.Rates.Base)
+	var rows []domain.Transaction
 	for _, debt := range b.Accounts {
 		each := b.owed.Each[debt.ID]
 		loan := accountkind.OfType(debt.Type) == accountkind.Loans
@@ -96,7 +97,10 @@ func (b Book) debtBills() (money.Money, error) {
 		if err != nil {
 			return total, err
 		}
-		paid, err := b.usually(func(t domain.Transaction) bool {
+		if rows == nil {
+			rows = b.usuallyRows()
+		}
+		paid, err := b.usuallyFrom(rows, func(t domain.Transaction) bool {
 			from, _ := b.Account(t.AccountID)
 			return t.TransferAccountID == debt.ID && !from.IsLiability()
 		})
@@ -105,7 +109,7 @@ func (b Book) debtBills() (money.Money, error) {
 		}
 		paid.Amount = min(paid.Amount, most.Amount)
 		if loan {
-			interest, err := b.usually(func(t domain.Transaction) bool { return t.AccountID == debt.ID && !t.IsTransfer() })
+			interest, err := b.usuallyFrom(rows, func(t domain.Transaction) bool { return t.AccountID == debt.ID && !t.IsTransfer() })
 			if err != nil {
 				return total, err
 			}
@@ -126,24 +130,38 @@ func (b Book) paysOff(debt domain.Account) bool {
 	})
 }
 
-// usually is what some transactions took out of their accounts in an average month of the usual one, in the
-// household's currency and rounded down.
-func (b Book) usually(counts func(domain.Transaction) bool) (money.Money, error) {
-	total, err := b.sumUsually(counts)
+// usuallyRows returns the negative transactions within the whole months of the usual month,
+// scanned once so multiple debt checks avoid repeated calendar-day conversions.
+func (b Book) usuallyRows() []domain.Transaction {
+	from, to := b.Month.Flows[0].From, b.Month.Flows[len(b.Month.Flows)-1].To
+	out := make([]domain.Transaction, 0)
+	for i := range b.netted {
+		t := &b.netted[i]
+		if !t.Amount.IsNegative() {
+			continue
+		}
+		day := dateutil.CalendarDayUTC(t.Date)
+		if day.Before(from) || day.After(to) {
+			continue
+		}
+		out = append(out, *t)
+	}
+	return out
+}
+
+func (b Book) usuallyFrom(rows []domain.Transaction, counts func(domain.Transaction) bool) (money.Money, error) {
+	total, err := b.sumUsuallyFrom(rows, counts)
 	if err != nil {
 		return total, err
 	}
 	return money.New(total.Amount/int64(b.Month.Months), total.Currency), nil
 }
 
-// sumUsually is what some transactions took out of their accounts over all whole months of the usual month,
-// in the household's currency.
-func (b Book) sumUsually(counts func(domain.Transaction) bool) (money.Money, error) {
+func (b Book) sumUsuallyFrom(rows []domain.Transaction, counts func(domain.Transaction) bool) (money.Money, error) {
 	total := money.Zero(b.Rates.Base)
-	from, to := b.Month.Flows[0].From, b.Month.Flows[len(b.Month.Flows)-1].To
-	for _, t := range b.netted {
-		day := dateutil.CalendarDayUTC(t.Date)
-		if !t.Amount.IsNegative() || day.Before(from) || day.After(to) || !counts(t) {
+	for i := range rows {
+		t := &rows[i]
+		if !counts(*t) {
 			continue
 		}
 		amount, err := b.Rates.Convert(t.Amount, total.Currency)
@@ -172,6 +190,7 @@ func (b Book) DebtGoalOverlap() (money.Money, error) {
 	if err != nil || len(asked) == 0 {
 		return zero, err
 	}
+	rows := b.usuallyRows()
 	months := int64(b.Month.Months)
 	overlap := int64(0)
 	for _, debt := range b.Accounts {
@@ -179,7 +198,7 @@ func (b Book) DebtGoalOverlap() (money.Money, error) {
 		if want <= 0 || accountkind.OfType(debt.Type) != accountkind.Loans {
 			continue
 		}
-		paid, err := b.sumUsually(func(t domain.Transaction) bool {
+		paid, err := b.sumUsuallyFrom(rows, func(t domain.Transaction) bool {
 			from, _ := b.Account(t.AccountID)
 			return t.TransferAccountID == debt.ID && accountkind.OfType(from.Type) != accountkind.Loans
 		})
@@ -189,7 +208,7 @@ func (b Book) DebtGoalOverlap() (money.Money, error) {
 		if !paid.IsPositive() {
 			continue
 		}
-		interest, err := b.sumUsually(func(t domain.Transaction) bool { return t.AccountID == debt.ID && !t.IsTransfer() })
+		interest, err := b.sumUsuallyFrom(rows, func(t domain.Transaction) bool { return t.AccountID == debt.ID && !t.IsTransfer() })
 		if err != nil {
 			return zero, err
 		}

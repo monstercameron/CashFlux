@@ -70,10 +70,22 @@ func ReadDebts(r kernel.Reader, now time.Time) (*Debts, error) {
 		return nil, err
 	}
 	d.transactions = all
-	for _, row := range all {
-		d.rows[row.AccountID] = append(d.rows[row.AccountID], row)
+	counts := make(map[string]int, len(accounts))
+	for i := range all {
+		row := &all[i]
+		counts[row.AccountID]++
 		if row.BillAccountID != "" && row.BillAccountID != row.AccountID {
-			d.rows[row.BillAccountID] = append(d.rows[row.BillAccountID], row)
+			counts[row.BillAccountID]++
+		}
+	}
+	for id, n := range counts {
+		d.rows[id] = make([]domain.Transaction, 0, n)
+	}
+	for i := range all {
+		row := &all[i]
+		d.rows[row.AccountID] = append(d.rows[row.AccountID], *row)
+		if row.BillAccountID != "" && row.BillAccountID != row.AccountID {
+			d.rows[row.BillAccountID] = append(d.rows[row.BillAccountID], *row)
 		}
 	}
 	// The error is about the first account that could not be worked out; all of those are missing.

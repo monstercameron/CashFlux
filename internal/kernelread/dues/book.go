@@ -433,7 +433,8 @@ func (b Book) Incomes(to time.Time) ([]Due, error) {
 // entered lists the transactions that are entered for a day after today, up to a day.
 func (b Book) entered(to time.Time) ([]Due, error) {
 	var out []Due
-	for _, t := range b.Transactions {
+	for i := range b.Transactions {
+		t := &b.Transactions[i]
 		if _, known := b.accounts[t.AccountID]; !known || t.Amount.IsZero() {
 			continue
 		}
@@ -441,11 +442,12 @@ func (b Book) entered(to time.Time) ([]Due, error) {
 		if !day.After(b.Today) || day.After(to) {
 			continue
 		}
-		d, err := b.complete(Due{Name: cmp.Or(t.Payee, t.Desc), Day: day, State: Entered, Amount: t.Amount, AccountID: t.AccountID})
+		amount := t.Amount
+		d, err := b.complete(Due{Name: cmp.Or(t.Payee, t.Desc), Day: day, State: Entered, Amount: amount, AccountID: t.AccountID})
 		if err != nil {
 			return nil, err
 		}
-		d.TransactionID, d.Paid, d.PaidOn = t.ID, &t.Amount, day
+		d.TransactionID, d.Paid, d.PaidOn = t.ID, &amount, day
 		out = append(out, d)
 	}
 	return out, nil

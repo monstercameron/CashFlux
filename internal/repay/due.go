@@ -93,8 +93,10 @@ func NewPayments(account domain.Account, rows []domain.Transaction, refunds map[
 			return nil, err
 		}
 	}
-	convention, buys := reconcile.ConventionFor(account), bought(account, rows)
-	for _, row := range rows {
+	convention := reconcile.ConventionFor(account)
+	var buys purchases
+	for i := range rows {
+		row := &rows[i]
 		m := move{day: dateutil.CalendarDayUTC(row.Date)}
 		if m.day.After(p.today) {
 			continue
@@ -103,11 +105,16 @@ func NewPayments(account domain.Account, rows []domain.Transaction, refunds map[
 		case row.AccountID == account.ID:
 			m.in = reconcile.Stated(row.Amount.Amount, convention)
 			switch {
-			case m.in <= 0 || corrects(row):
+			case m.in <= 0 || corrects(*row):
 			case row.IsTransfer():
 				m.pay = m.in
-			case !refunds[row.ID] && !buys.refunds(row, m):
-				m.unsure = &Credit{ID: row.ID, Day: m.day, Amount: m.in, Name: name(row)}
+			case !refunds[row.ID]:
+				if buys == nil {
+					buys = bought(account, rows)
+				}
+				if !buys.refunds(*row, m) {
+					m.unsure = &Credit{ID: row.ID, Day: m.day, Amount: m.in, Name: name(*row)}
+				}
 			}
 		case row.BillAccountID == account.ID:
 			m.pay = row.Amount.Abs().Amount
