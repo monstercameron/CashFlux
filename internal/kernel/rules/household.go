@@ -61,14 +61,32 @@ func load(r kernel.Reader, now time.Time) (*household, error) {
 	for _, m := range in.Members {
 		h.members[m.ID] = m.Name
 	}
+	type indexed struct {
+		txn domain.Transaction
+		day time.Time
+	}
+	var pending []indexed
 	for _, t := range all {
-		if ruleapply.Concerns(t) && !h.day(t).After(today) {
-			h.transactions = append(h.transactions, t)
+		if !ruleapply.Concerns(t) {
+			continue
+		}
+		day := h.day(t)
+		if !day.After(today) {
+			pending = append(pending, indexed{txn: t, day: day})
 		}
 	}
-	slices.SortFunc(h.transactions, func(a, b domain.Transaction) int {
-		return cmp.Or(h.day(b).Compare(h.day(a)), b.Date.Compare(a.Date), strings.Compare(b.ID, a.ID))
+	order := make([]int, len(pending))
+	for i := range order {
+		order[i] = i
+	}
+	slices.SortFunc(order, func(i, j int) int {
+		a, b := pending[i], pending[j]
+		return cmp.Or(b.day.Compare(a.day), b.txn.Date.Compare(a.txn.Date), strings.Compare(b.txn.ID, a.txn.ID))
 	})
+	h.transactions = make([]domain.Transaction, len(order))
+	for i, idx := range order {
+		h.transactions[i] = pending[idx].txn
+	}
 	return h, nil
 }
 
