@@ -1483,7 +1483,8 @@ func App() ui.Node {
 	})
 	handleCloseAudit := ui.UseEvent(func() { view.Set(screenReady) })
 
-	// Render based on current navigation state.
+	// Render based on current navigation state. The audit log and the overview start with the same elements.
+	// Without keys the framework reuses them, and the first figure of the overview stays empty on the way back.
 	switch view.Get() {
 	case screenLoading:
 		return loadingView()
@@ -1496,7 +1497,7 @@ func App() ui.Node {
 	case screenCreate:
 		return ui.CreateElement(createUserView, createUserProps{token: lsGet(), onClose: handleCloseUser})
 	case screenAudit:
-		return auditView(auditEvents.Get(), handleCloseAudit)
+		return WithKey(auditView(auditEvents.Get(), handleCloseAudit), "audit")
 	case screenSetup:
 		return ownerSetupView(
 			setupKeyInput.Get(), usernameInput.Get(), passwordInput.Get(), setupPasswordConfirm.Get(), setupMessage.Get(),
@@ -1510,7 +1511,7 @@ func App() ui.Node {
 		if ov == nil {
 			return loadingView()
 		}
-		return readyView(ov, us, readyViewControls{
+		return WithKey(readyView(ov, us, readyViewControls{
 			token:         lsGet(),
 			search:        userSearch.Get(),
 			offset:        userOffset.Get(),
@@ -1524,7 +1525,7 @@ func App() ui.Node {
 			onSearchGo:    onUserSearchSubmit,
 			onPrev:        onUsersPrev,
 			onNext:        onUsersNext,
-		})
+		}), "overview")
 	case screenLogin:
 		return credentialLoginView(
 			usernameInput.Get(), passwordInput.Get(), tokenInput.Get(), devToken.Get(),
