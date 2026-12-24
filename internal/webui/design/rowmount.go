@@ -78,7 +78,7 @@ func newRowMount(ctx context.Context, limit *rowLimit) *rowMount {
 			return &versioned[[]Group]{value: limit.Groups(t), rev: rev}
 		})
 	}
-	if m.pace.initial <= 0 {
+	if m.pace.initial <= 0 || hasURLHash() {
 		m.all = rx.New(true)
 		m.budget = rx.New(0)
 		return m
@@ -281,6 +281,7 @@ func (m *rowMount) listeners() h.Item {
 	}
 	return h.Group(
 		h.OnWindow("beforeprint", func(h.Event) { m.expandAll() }),
+		h.OnWindow("hashchange", func(h.Event) { m.expandAll() }),
 		h.OnWindow("keydown", func(e h.Event) {
 			if (e.CtrlKey() || e.MetaKey()) && !e.AltKey() && (e.Key() == "f" || e.Key() == "F") {
 				m.expandAll()

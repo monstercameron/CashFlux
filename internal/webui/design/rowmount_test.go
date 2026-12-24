@@ -7,6 +7,7 @@ package design_test
 import (
 	"context"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -114,5 +115,31 @@ func TestProgressiveMountSlicesGroupsAndKeepsSourceMemoized(t *testing.T) {
 	s.User.Click(s.QueryAll(`[data-group="g1"] [data-row] button[data-control="action-act"]`)[0])
 	if len(clicked) != 1 || clicked[0] != "1:v2" {
 		t.Fatalf("clicked = %v, want [1:v2]", clicked)
+	}
+}
+
+func TestProgressiveMountShowsNewestDataWhenDataArrivesMidStage(t *testing.T) {
+	t.Cleanup(design.SetRowMountPaceForTest(2, 2))
+
+	ver := rx.New("old")
+	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+		return design.Rows(ctx, design.RowsOpts{
+			Label: kit.Lit("Tasks"),
+			Rows:  func(tr *rx.Track) []design.Row { return testRows(5, ver.Get(tr), func(string, string) {}) },
+		})
+	})
+	if got := len(s.QueryAll("[data-row]")); got != 2 {
+		t.Fatalf("initial rows = %d, want 2", got)
+	}
+	ver.Set("new")
+	s.Flush()
+	design.StepLastRowMountForTest()
+	s.Flush()
+	design.ExpandLastRowMountForTest()
+	s.Flush()
+	for _, el := range s.QueryAll("[data-row]") {
+		if text := el.Text(); !strings.Contains(text, "new") || strings.Contains(text, "old") {
+			t.Fatalf("row showed stale data: %q", text)
+		}
 	}
 }
