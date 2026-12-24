@@ -105,6 +105,7 @@ func CustomFieldsManager() ui.Node {
 	bump := func() { rev.Set(rev.Get() + 1) }
 
 	entity := ui.UseState("account")
+	editingID := ui.UseState("")
 	key := ui.UseState("")
 	label := ui.UseState("")
 	ftype := ui.UseState(string(customfields.TypeText))
@@ -119,9 +120,38 @@ func CustomFieldsManager() ui.Node {
 	onOptions := ui.UseEvent(func(v string) { options.Set(v) })
 	onRequired := ui.UseEvent(func(e ui.Event) { required.Set(e.GetValue()) })
 
+	clearComposer := func() {
+		editingID.Set("")
+		key.Set("")
+		label.Set("")
+		options.Set("")
+		required.Set("no")
+		errMsg.Set("")
+	}
+	cancelEdit := ui.UseEvent(Prevent(clearComposer))
+	startEdit := func(d customfields.Def) {
+		editingID.Set(d.ID)
+		entity.Set(d.EntityType)
+		key.Set(d.Key)
+		label.Set(d.Label)
+		ftype.Set(string(d.Type))
+		options.Set(strings.Join(d.Options, ", "))
+		req := "no"
+		if d.Required {
+			req = "yes"
+		}
+		required.Set(req)
+		errMsg.Set("")
+		focusComposerKey()
+	}
+
 	add := ui.UseEvent(Prevent(func() {
+		defID := editingID.Get()
+		if defID == "" {
+			defID = id.New()
+		}
 		def := customfields.Def{
-			ID:         id.New(),
+			ID:         defID,
 			EntityType: entity.Get(),
 			Key:        strings.TrimSpace(key.Get()),
 			Label:      strings.TrimSpace(label.Get()),
@@ -133,10 +163,7 @@ func CustomFieldsManager() ui.Node {
 			errMsg.Set(err.Error())
 			return
 		}
-		key.Set("")
-		label.Set("")
-		options.Set("")
-		errMsg.Set("")
+		clearComposer()
 		bump()
 	}))
 
@@ -145,7 +172,11 @@ func CustomFieldsManager() ui.Node {
 			errMsg.Set(err.Error())
 			return
 		}
-		errMsg.Set("")
+		if defID == editingID.Get() {
+			clearComposer()
+		} else {
+			errMsg.Set("")
+		}
 		bump()
 	}
 
@@ -187,6 +218,7 @@ func CustomFieldsManager() ui.Node {
 			Entity:   e.Value,
 			Title:    uistate.T(e.Key),
 			Defs:     rows,
+			OnEdit:   startEdit,
 			OnDelete: deleteDef,
 			OnDefine: defineFor,
 		}))
@@ -254,6 +286,10 @@ func CustomFieldsManager() ui.Node {
 			P(css.Class("fld-foot-line"), uistate.T("fld.footRequired"))),
 	)
 
+	submitLabel := uistate.T("cf.addField")
+	if editingID.Get() != "" {
+		submitLabel = uistate.T("action.save")
+	}
 	composer := Div(css.Class("fld-composer"), Attr("data-testid", "fields-composer"),
 		H2(css.Class("fld-comp-title"), uistate.T("cf.addTitle")),
 		P(css.Class("fld-comp-lede"), uistate.T("fld.compLede")),
@@ -277,7 +313,9 @@ func CustomFieldsManager() ui.Node {
 					Option(Value("yes"), SelectedIf(required.Get() == "yes"), uistate.T("cf.required")),
 				)),
 			foot,
-			Button(css.Class("btn btn-primary fld-submit"), Type("submit"), uistate.T("cf.addField")),
+			Button(css.Class("btn btn-primary fld-submit"), Type("submit"), submitLabel),
+			If(editingID.Get() != "",
+				Button(css.Class("btn"), Type("button"), Attr("data-testid", "fld-cancel-edit"), OnClick(cancelEdit), uistate.T("action.cancel"))),
 		),
 		errText("cf-err", errMsg.Get()),
 	)
@@ -301,6 +339,7 @@ type fldGroupProps struct {
 	Entity   string
 	Title    string
 	Defs     []customfields.Def
+	OnEdit   func(customfields.Def)
 	OnDelete func(string)
 	OnDefine func(string)
 }
@@ -320,7 +359,7 @@ func fldGroup(p fldGroupProps) ui.Node {
 	)
 
 	renderRow := func(d customfields.Def) ui.Node {
-		return ui.CreateElement(CustomFieldRow, customFieldRowProps{Def: d, OnDelete: p.OnDelete})
+		return ui.CreateElement(CustomFieldRow, customFieldRowProps{Def: d, OnEdit: p.OnEdit, OnDelete: p.OnDelete})
 	}
 	keyOf := func(d customfields.Def) any { return d.ID }
 
@@ -348,6 +387,7 @@ func fldDefineChip(p fldDefineChipProps) ui.Node {
 
 type customFieldRowProps struct {
 	Def      customfields.Def
+	OnEdit   func(customfields.Def)
 	OnDelete func(string)
 }
 
@@ -362,6 +402,11 @@ type customFieldRowProps struct {
 // fires off a single click.
 func CustomFieldRow(props customFieldRowProps) ui.Node {
 	confirming := ui.UseState(false)
+	edit := ui.UseEvent(Prevent(func() {
+		if props.OnEdit != nil {
+			props.OnEdit(props.Def)
+		}
+	}))
 	ask := ui.UseEvent(Prevent(func() {
 		confirming.Set(true)
 		fldFocusSoon("#fld-keep-" + props.Def.ID) // land on the safe choice
@@ -398,6 +443,8 @@ func CustomFieldRow(props customFieldRowProps) ui.Node {
 				ID:           "fld-menu-" + d.ID,
 				ToggleTestID: "fld-menu-btn-" + d.ID,
 				Items: []ui.Node{
+					If(props.OnEdit != nil,
+						Button(css.Class("add-item"), Type("button"), Attr("role", "menuitem"), Attr("data-testid", "fld-edit-btn-"+d.ID), OnClick(edit), uistate.T("action.edit"))),
 					Button(css.Class("add-item danger"), Type("button"), Attr("role", "menuitem"), Attr("data-testid", "fld-delete-btn-"+d.ID), OnClick(ask), uistate.T("cf.deleteTitle")),
 				},
 			})),

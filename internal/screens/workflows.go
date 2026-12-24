@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/accountpicker"
 	"github.com/monstercameron/CashFlux/internal/appstate"
@@ -49,6 +50,7 @@ func doWorkflow(ask func(context.Context, workflows.OldAPI) error) string {
 // What a workflow does, and when, is decided by internal/kernel/workflows.
 func Workflows() ui.Node {
 	rev := ui.UseState(0)
+	editing := ui.UseState((*workflows.OldDraft)(nil))
 	var page workflows.OldPage
 	if appstate.Default == nil {
 		return uiw.Card(uiw.CardProps{Body: P(css.Class("empty"), uistate.T("common.notReady"))})
@@ -63,7 +65,11 @@ func Workflows() ui.Node {
 	rows := MapKeyed(wfs,
 		func(row workflows.OldRow) any { return row.Draft.ID },
 		func(row workflows.OldRow) ui.Node {
-			return ui.CreateElement(workflowRow, workflowRowProps{Row: row, Refresh: refresh})
+			return ui.CreateElement(workflowRow, workflowRowProps{Row: row, Refresh: refresh, OnEdit: func(d workflows.OldDraft) {
+				cp := d
+				cp.Actions = slices.Clone(d.Actions)
+				editing.Set(&cp)
+			}})
 		},
 	)
 	var registryBody ui.Node = P(css.Class("wf-empty"), uistate.T("wfs.emptyRegistry"))
@@ -110,7 +116,12 @@ func Workflows() ui.Node {
 				ui.CreateElement(workflowHistory, workflowHistoryProps{Runs: page.Runs}),
 			),
 			Div(css.Class("wf-aside"),
-				ui.CreateElement(addWorkflowForm, addWorkflowFormProps{Page: page, Refresh: refresh}),
+				ui.CreateElement(addWorkflowForm, addWorkflowFormProps{
+					Page:    page,
+					Refresh: refresh,
+					Editing: editing.Get(),
+					OnDone:  func() { editing.Set(nil) },
+				}),
 			),
 		),
 	)
@@ -508,16 +519,22 @@ func roundUpForm(props savingsFormProps) ui.Node {
 type addWorkflowFormProps struct {
 	Page    workflows.OldPage
 	Refresh func()
+	Editing *workflows.OldDraft
+	OnDone  func()
 }
 
-// addWorkflowForm builds a new workflow: name, trigger, optional condition, and a
-// list of actions assembled one at a time. A single stable component so its many
-// form hooks never run inside a loop.
+// addWorkflowForm builds or edits a workflow: name, trigger, schedule cadence
+// and next run day, optional condition, and actions assembled one at a time. A
+// single stable component so its many form hooks never run inside a loop.
 func addWorkflowForm(props addWorkflowFormProps) ui.Node {
+	loadedID := ui.UseState("")
+	editStamp := ui.UseState(kernel.Stamp(""))
+	editEnabled := ui.UseState(true)
 	draftID := ui.UseState(kernel.NewID())
 	name := ui.UseState("")
 	trigger := ui.UseState(string(workflow.TriggerManual))
 	cadence := ui.UseState(string(domain.CadenceMonthly))
+	firstDay := ui.UseState("")
 	condition := ui.UseState("")
 	actions := ui.UseState([]workflows.OldAction(nil))
 	draftKind := ui.UseState(string(workflow.ActionCreateTask))
@@ -527,6 +544,52 @@ func addWorkflowForm(props addWorkflowFormProps) ui.Node {
 	draftTo := ui.UseState("")
 	draftAmt := ui.UseState("")
 	msg := ui.UseState("")
+
+	resetForm := func() {
+		loadedID.Set("")
+		editStamp.Set(kernel.Stamp(""))
+		editEnabled.Set(true)
+		draftID.Set(kernel.NewID())
+		name.Set("")
+		trigger.Set(string(workflow.TriggerManual))
+		cadence.Set(string(domain.CadenceMonthly))
+		firstDay.Set("")
+		condition.Set("")
+		actions.Set(nil)
+		draftText.Set("")
+		draftCat.Set("")
+		draftFrom.Set("")
+		draftTo.Set("")
+		draftAmt.Set("")
+		msg.Set("")
+	}
+	if props.Editing != nil && props.Editing.ID != loadedID.Get() {
+		e := props.Editing
+		loadedID.Set(e.ID)
+		editStamp.Set(e.Stamp)
+		editEnabled.Set(e.Enabled)
+		draftID.Set(e.ID)
+		name.Set(e.Name)
+		trigger.Set(string(e.Trigger))
+		cad := string(e.Cadence)
+		if cad == "" {
+			cad = string(domain.CadenceMonthly)
+		}
+		cadence.Set(cad)
+		if !e.FirstDay.IsZero() {
+			firstDay.Set(e.FirstDay.Format(time.DateOnly))
+		} else {
+			firstDay.Set("")
+		}
+		condition.Set(e.Condition)
+		actions.Set(slices.Clone(e.Actions))
+		draftText.Set("")
+		draftCat.Set("")
+		draftFrom.Set("")
+		draftTo.Set("")
+		draftAmt.Set("")
+		msg.Set("")
+	}
 
 	onName := ui.UseEvent(func(v string) { name.Set(v) })
 	onTrigger := ui.UseEvent(func(v string) {
@@ -543,7 +606,14 @@ func addWorkflowForm(props addWorkflowFormProps) ui.Node {
 		}
 	})
 	onCadence := ui.UseEvent(func(v string) { cadence.Set(v) })
+	onFirstDay := ui.UseEvent(func(v string) { firstDay.Set(v) })
 	onCondition := ui.UseEvent(func(v string) { condition.Set(v) })
+	cancelEdit := ui.UseEvent(Prevent(func() {
+		resetForm()
+		if props.OnDone != nil {
+			props.OnDone()
+		}
+	}))
 	onDraftKind := ui.UseEvent(func(v string) { draftKind.Set(v) })
 	onDraftText := ui.UseEvent(func(v string) { draftText.Set(v) })
 	onDraftCat := ui.UseEvent(func(e ui.Event) { draftCat.Set(e.GetValue()) })
@@ -618,13 +688,23 @@ func addWorkflowForm(props addWorkflowFormProps) ui.Node {
 	}
 	// draft is the form as it stands. It folds in a still-pending action the user typed but didn't
 	// click "Add action" for, so a filled-but-unstaged action isn't silently lost (C37).
-	draft := workflows.OldDraft{ID: draftID.Get(), Name: name.Get(), Enabled: true, Trigger: workflow.TriggerKind(trigger.Get()),
-		Cadence: domain.RecurringCadence(cadence.Get()), Condition: condition.Get(), Actions: slices.Clone(actions.Get())}
+	var nextDay time.Time
+	if raw := strings.TrimSpace(firstDay.Get()); raw != "" {
+		nextDay, _ = time.Parse(time.DateOnly, raw)
+	}
+	isEditing := loadedID.Get() != ""
+	draft := workflows.OldDraft{ID: draftID.Get(), Stamp: editStamp.Get(), Name: name.Get(), Enabled: editEnabled.Get(),
+		Trigger: workflow.TriggerKind(trigger.Get()), Cadence: domain.RecurringCadence(cadence.Get()), FirstDay: nextDay,
+		Condition: condition.Get(), Actions: slices.Clone(actions.Get())}
 	if a, ok := buildDraft(); ok {
 		draft.Actions = append(draft.Actions, a)
 	}
 	save := func() {
 		if problem := doWorkflow(func(ctx context.Context, api workflows.OldAPI) error {
+			if isEditing {
+				_, err := api.Edit(ctx, draft)
+				return err
+			}
 			_, err := api.Add(ctx, draft)
 			return err
 		}); problem != "" {
@@ -632,16 +712,10 @@ func addWorkflowForm(props addWorkflowFormProps) ui.Node {
 			return
 		}
 		agreeToQuestions(draft.Actions)
-		draftID.Set(kernel.NewID())
-		name.Set("")
-		condition.Set("")
-		actions.Set(nil)
-		draftText.Set("")
-		draftCat.Set("")
-		draftFrom.Set("")
-		draftTo.Set("")
-		draftAmt.Set("")
-		msg.Set("")
+		resetForm()
+		if props.OnDone != nil {
+			props.OnDone()
+		}
 		if props.Refresh != nil {
 			props.Refresh()
 		}
@@ -785,6 +859,10 @@ func addWorkflowForm(props addWorkflowFormProps) ui.Node {
 		return Label(css.Class("fld-field"), Span(css.Class("fld-lbl"), lbl), control)
 	}
 
+	saveLabel := uistate.T("workflows.save")
+	if isEditing {
+		saveLabel = uistate.T("action.save")
+	}
 	return Div(css.Class("wf-composer"), Attr("data-testid", "wf-composer"),
 		H3(css.Class("wf-comp-title"), uistate.T("workflows.create")),
 		P(css.Class("wf-comp-lede"), uistate.T("wfs.compLede")),
@@ -799,7 +877,7 @@ func addWorkflowForm(props addWorkflowFormProps) ui.Node {
 				Option(Value(string(workflow.TriggerGoalReached)), SelectedIf(trigger.Get() == string(workflow.TriggerGoalReached)), uistate.T("workflows.triggerGoalReached")),
 				Option(Value(string(workflow.TriggerBillDue)), SelectedIf(trigger.Get() == string(workflow.TriggerBillDue)), uistate.T("workflows.triggerBillDue")),
 			)),
-		If(trigger.Get() == string(workflow.TriggerScheduled),
+		If(trigger.Get() == string(workflow.TriggerScheduled), Fragment(
 			fld(uistate.T("wfs.cadence"),
 				Select(css.Class("field"), Attr("data-testid", "wf-draft-cadence"), Attr("aria-label", uistate.T("wfs.cadence")), OnChange(onCadence),
 					Option(Value(string(domain.CadenceWeekly)), SelectedIf(cadence.Get() == string(domain.CadenceWeekly)), uistate.T("workflows.cadenceWeekly")),
@@ -807,7 +885,9 @@ func addWorkflowForm(props addWorkflowFormProps) ui.Node {
 					Option(Value(string(domain.CadenceQuarterly)), SelectedIf(cadence.Get() == string(domain.CadenceQuarterly)), uistate.T("workflows.cadenceQuarterly")),
 					Option(Value(string(domain.CadenceYearly)), SelectedIf(cadence.Get() == string(domain.CadenceYearly)), uistate.T("workflows.cadenceYearly")),
 				)),
-		),
+			fld(uistate.T("wfs.firstDay"),
+				Input(css.Class("field"), Type("date"), Attr("data-testid", "wf-draft-firstday"), Attr("aria-label", uistate.T("wfs.firstDay")), OnInput(onFirstDay), uiw.FieldValue(firstDay.Get()))),
+		)),
 		fld(uistate.T("workflows.conditionLabel"),
 			Input(css.Class("field"), Attr("placeholder", uistate.T("wfs.condPlaceholder")), Attr("aria-label", uistate.T("workflows.conditionLabel")), OnInput(onCondition), uiw.FieldValue(condition.Get()))),
 		If(condWarn != "", P(css.Class("wf-cond-warn"), Attr("role", "status"), Attr("data-testid", "wf-cond-warn"), uistate.T("wfs.condWarn", condWarn))),
@@ -859,13 +939,15 @@ func addWorkflowForm(props addWorkflowFormProps) ui.Node {
 		If(len(staged) > 0, Div(css.Class("wf-staged"), staged)),
 		Div(footKids...),
 		If(msg.Get() != "", P(css.Class("err"), Attr("role", "alert"), msg.Get())),
-		Button(css.Class("btn btn-primary wf-save"), Type("button"), OnClick(save), uistate.T("workflows.save")),
+		Button(css.Class("btn btn-primary wf-save"), Type("button"), OnClick(save), saveLabel),
+		If(isEditing, Button(css.Class("btn"), Type("button"), Attr("data-testid", "wf-cancel-edit"), OnClick(cancelEdit), uistate.T("action.cancel"))),
 	)
 }
 
 type workflowRowProps struct {
 	Row     workflows.OldRow
 	Refresh func()
+	OnEdit  func(workflows.OldDraft)
 }
 
 // workflowRow is one automation's ledger row: a status dot, the name, its
@@ -896,6 +978,10 @@ func workflowRow(props workflowRowProps) ui.Node {
 		fldFocusSoon("#wf-menu-" + w.ID + " button")
 	}))
 	startEdit := ui.UseEvent(Prevent(func() {
+		if props.OnEdit != nil {
+			props.OnEdit(w)
+			return
+		}
 		editName.Set(w.Name)
 		editCond.Set(w.Condition)
 		editErr.Set("")

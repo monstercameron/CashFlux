@@ -89,6 +89,7 @@ func studioDesignerPanel(_ studioDesignerPanelProps) ui.Node {
 	blocks := ui.UseState(widgetcatalog.IncomeVsSpendingBlocks())
 	cols := ui.UseState("2")
 	rows := ui.UseState("1")
+	editingID := ui.UseState("")
 	status := ui.UseState("")
 	published := ui.UseState(false)
 	advanced := ui.UseState(false)
@@ -116,7 +117,11 @@ func studioDesignerPanel(_ studioDesignerPanelProps) ui.Node {
 			status.Set(studioFriendlyError(err))
 			return
 		}
-		s.ID = userSpecPrefix + kernel.NewID()
+		tileID := editingID.Get()
+		if tileID == "" {
+			tileID = userSpecPrefix + kernel.NewID()
+		}
+		s.ID = tileID
 		if !uistate.ChangeDashboard(func(ctx context.Context, api dashboard.OldAPI) (kernel.Receipt, error) {
 			return api.AddTile(ctx, dashboard.NewTile{ID: s.ID, Spec: &s,
 				Width: clampSpan(atoiOr(cols.Get(), 2), 4), Height: clampSpan(atoiOr(rows.Get(), 1), 4)})
@@ -124,8 +129,58 @@ func studioDesignerPanel(_ studioDesignerPanelProps) ui.Node {
 			published.Set(false)
 			return
 		}
+		editingID.Set(tileID)
 		published.Set(true)
 		status.Set("“" + title.Get() + "” is on your dashboard.")
+	}
+
+	loadTile := func(p domain.Placement) {
+		s := p.Spec
+		editingID.Set(p.ID)
+		title.Set(s.Title)
+		cols.Set(fmt.Sprintf("%d", clampSpan(p.Layout.ColSpan, 4)))
+		rows.Set(fmt.Sprintf("%d", clampSpan(p.Layout.RowSpan, 4)))
+		switch s.Kind {
+		case domain.KindKPI:
+			kind.Set("kpi")
+			if s.Scalar != nil {
+				formula.Set(s.Scalar.Expr)
+				format.Set(s.Scalar.Format)
+				sub.Set(s.Scalar.Sub)
+			}
+		case domain.KindList:
+			kind.Set("list")
+			if s.Pipeline != nil && s.Pipeline.Source.Collection != "" {
+				collection.Set(s.Pipeline.Source.Collection)
+				applyDefaultSort(s.Pipeline.Source.Collection)
+			}
+			if s.Settings != nil {
+				if d := s.Settings["display"]; d != "" {
+					listDisplay.Set(d)
+				}
+				if c := s.Settings["count"]; c != "" {
+					limit.Set(c)
+				}
+				listLink.Set(s.Settings["viewall"] != "false")
+			}
+		case domain.KindChart:
+			kind.Set("chart")
+			if s.Pipeline != nil {
+				if s.Pipeline.Source.Kind == domain.SourceSeries {
+					chartIsSeries.Set(true)
+					series.Set(s.Pipeline.Source.Series.Metric)
+				} else {
+					chartIsSeries.Set(false)
+					collection.Set(s.Pipeline.Source.Collection)
+				}
+			}
+		case domain.KindText:
+			kind.Set("compound")
+			blocks.Set(append([]domain.Block(nil), s.Content.Blocks...))
+		}
+		activeStarter.Set("")
+		published.Set(false)
+		status.Set("")
 	}
 
 	// applyStarter pre-fills the form from a preset so the user never starts blank.
@@ -253,6 +308,28 @@ func studioDesignerPanel(_ studioDesignerPanelProps) ui.Node {
 		},
 	})
 
+	var publishedTiles []domain.Placement
+	for _, p := range app.Placements("dashboard") {
+		if strings.HasPrefix(p.ID, userSpecPrefix) && p.Spec.Kind != "" {
+			publishedTiles = append(publishedTiles, p)
+		}
+	}
+	publishedChips := make([]ui.Node, 0, len(publishedTiles))
+	for _, p := range publishedTiles {
+		p := p
+		lbl := p.Spec.Title
+		if lbl == "" {
+			lbl = p.ID
+		}
+		cls := "studio-starter"
+		if editingID.Get() == p.ID {
+			cls = "studio-starter is-active"
+		}
+		publishedChips = append(publishedChips, ui.CreateElement(studioButton, studioButtonProps{
+			Label: lbl, Class: cls, OnClick: func() { loadTile(p) },
+		}))
+	}
+
 	// Starter presets row.
 	starterChips := make([]ui.Node, 0)
 	for _, st := range widgetcatalog.Starters() {
@@ -293,12 +370,18 @@ func studioDesignerPanel(_ studioDesignerPanelProps) ui.Node {
 		),
 	)
 
+	publishLabel := uistate.T("studio.publish")
+	if editingID.Get() != "" {
+		publishLabel = uistate.T("action.save")
+	}
+
 	return Div(css.Class("studio-design"),
 		Div(css.Class("studio-design-head"),
 			Span(css.Class("studio-eyebrow"), uistate.T("studio.eyebrow")),
 			H2(css.Class("studio-design-title"), uistate.T("studio.designTitle")),
 			P(css.Class("studio-design-sub"), uistate.T("studio.designSub")),
 			Div(css.Class("studio-starter-row"), starterChips),
+			If(len(publishedChips) > 0, Div(css.Class("studio-starter-row"), Attr("data-testid", "studio-published-tiles"), publishedChips)),
 		),
 		Div(css.Class("studio-design-grid"),
 			Div(css.Class("studio-config"), form),
@@ -308,7 +391,9 @@ func studioDesignerPanel(_ studioDesignerPanelProps) ui.Node {
 					Span(css.Class("studio-stage-hint"), uistate.T("studio.liveHint")),
 				),
 				stage,
-				ui.CreateElement(studioButton, studioButtonProps{Label: uistate.T("studio.publish"), Class: "btn btn-primary studio-publish", OnClick: publishFn}),
+				ui.CreateElement(studioButton, studioButtonProps{Label: publishLabel, Class: "btn btn-primary studio-publish", OnClick: publishFn}),
+				If(editingID.Get() != "",
+					ui.CreateElement(studioButton, studioButtonProps{Label: uistate.T("action.cancel"), Class: "btn", OnClick: func() { editingID.Set(""); published.Set(false); status.Set("") }})),
 				statusNode,
 			),
 		),
