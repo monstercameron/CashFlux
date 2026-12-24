@@ -1421,6 +1421,45 @@ func TestTwoDecimalsConflictNeverMultipliesAmounts(t *testing.T) {
 	forBothWays(t, testTwoDecimalsConflictNeverMultipliesAmounts)
 }
 
+// saveAndSync keeps what was put on a device and syncs it.
+func saveAndSync(t *testing.T, dev *realDeviceRig) {
+	t.Helper()
+	dev.keeper.Committed(t.Context(), kernel.Receipt{Command: "accounts.add"})
+	if err := dev.keeper.Save(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := dev.syncer.SyncNow(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// joinedPair puts the household of one device on the server as a new account and joins it on the other
+// device, which it returns.
+func joinedPair(t *testing.T, first, second *realDeviceRig, address, name string) *realDeviceRig {
+	t.Helper()
+	ctx := t.Context()
+	first.keeper.Committed(ctx, kernel.Receipt{Command: "accounts.add"})
+	if err := first.keeper.Save(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for i, dev := range []*realDeviceRig{first, second} {
+		if err := dev.syncer.FindServer(ctx, address); err != nil {
+			t.Fatal(err)
+		}
+		if err := dev.syncer.SignIn(ctx, settings.SignInDraft{Name: name, Password: realPassword, New: i == 0}); err != nil {
+			t.Fatal(err)
+		}
+		household := ""
+		if i > 0 {
+			household = waitServerHouseholds(t, ctx, dev)[0].ID
+		}
+		if err := dev.syncer.StartSync(ctx, household); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return second
+}
+
 func testTwoDecimalsConflictNeverMultipliesAmounts(t *testing.T, useWire bool) {
 	ctx := t.Context()
 
@@ -1456,6 +1495,11 @@ func testTwoDecimalsConflictNeverMultipliesAmounts(t *testing.T, useWire bool) {
 			t.Fatalf("devB StartSync: %v", err)
 		}
 
+		// Device B counts KRW with zero decimals (100 = 100 KRW). It has them before device A sends
+		// anything, because B also listens in the background: without KRW of its own it would take A's
+		// over together with the way A counts them, and there would be nothing to ask.
+		putTestAccount(t, devB.app, "acc-krw-b", "Won B", 100, "KRW")
+
 		// Device A counts KRW with two decimals (10000 = 100.00 KRW) and pushes an incremental batch.
 		stA := devA.app.Settings()
 		stA.TwoDecimals = currency.Units{"KRW"}
@@ -1471,8 +1515,7 @@ func testTwoDecimalsConflictNeverMultipliesAmounts(t *testing.T, useWire bool) {
 			t.Fatalf("devA SyncNow KRW: %v", err)
 		}
 
-		// Device B counts KRW with zero decimals (100 = 100 KRW) locally, then syncs.
-		putTestAccount(t, devB.app, "acc-krw-b", "Won B", 100, "KRW")
+		// Then device B syncs what it had before.
 		devB.keeper.Committed(ctx, kernel.Receipt{Command: "accounts.add"})
 		if err := devB.keeper.Save(ctx); err != nil {
 			t.Fatal(err)
@@ -1510,6 +1553,40 @@ func testTwoDecimalsConflictNeverMultipliesAmounts(t *testing.T, useWire bool) {
 		}
 		if err := devB.syncer.Resolve(ctx, conflict.ID, settings.ResolveCombine); !errors.Is(err, store.ErrOtherDecimals) {
 			t.Fatalf("Resolve(ResolveCombine) err = %v, want store.ErrOtherDecimals", err)
+		}
+	})
+
+	t.Run("incremental change brings its decimals along to a device without that currency", func(t *testing.T) {
+		srv := newRealSyncServer(t, useWire)
+		devA := newRealDeviceRig(t, srv, "dev-dec3-a", true)
+		putTestAccount(t, devA.app, "acc-usd", "Shared USD", 10000, "USD")
+		devB := joinedPair(t, devA, newRealDeviceRig(t, srv, "dev-dec3-b", true), srv.secure.URL, "wonuser3")
+
+		stA := devA.app.Settings()
+		stA.TwoDecimals = currency.Units{"KRW"}
+		if err := devA.app.PutSettings(stA); err != nil {
+			t.Fatal(err)
+		}
+		putTestAccount(t, devA.app, "acc-krw-a", "Won A", 10000, "KRW")
+		saveAndSync(t, devA)
+		if err := devB.syncer.SyncNow(ctx); err != nil {
+			t.Fatalf("devB SyncNow KRW: %v", err)
+		}
+
+		if st, err := devB.syncer.SyncStatus(ctx); err != nil || st.State == settings.SyncConflict {
+			t.Fatalf("devB state = %q (%v), want no question: only one side has KRW", st.State, err)
+		}
+		if got := devB.app.Settings().TwoDecimals.Decimals("KRW"); got != 2 {
+			t.Fatalf("devB counts KRW with %d decimals, want the 2 its amounts came with", got)
+		}
+		found := false
+		for _, a := range devB.app.Accounts() {
+			if a.ID == "acc-krw-a" {
+				found = a.OpeningBalance.Amount == 10000
+			}
+		}
+		if !found {
+			t.Fatalf("devB does not hold the 100.00 KRW of devA: %+v", devB.app.Accounts())
 		}
 	})
 
