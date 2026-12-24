@@ -335,6 +335,9 @@ type cache struct {
 	tables  map[string]cached
 	raw     map[string]cachedRaw
 	derived map[string]derivedEntry
+	seq     uint64
+	latest  Version
+	useSeq  uint64
 }
 
 type cached struct {

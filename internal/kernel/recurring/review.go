@@ -55,13 +55,9 @@ var reviewDeps = []string{
 
 func (b records) review(r kernel.Reader) (Review, error) {
 	key := b.Today.Format(time.DateOnly)
-	out, err := kernel.Cached(r, "recurring.review", key, reviewDeps, func() (Review, error) {
+	return kernel.Cached(r, "recurring.review", key, reviewDeps, cloneReview, func() (Review, error) {
 		return b.reviewUncached(r)
 	})
-	if err != nil {
-		return out, err
-	}
-	return cloneReview(out), nil
 }
 
 func cloneReview(in Review) Review {

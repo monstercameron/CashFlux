@@ -283,7 +283,24 @@ func (m *moment) showFile(out *Shown, d Draft) error {
 		file  FileShown
 		empty bool
 	}
-	cached, err := kernel.Cached(m.r, "studio.file."+d.File.ID, string(d.Kind), []string{kernel.Artifacts.Table()}, func() (parsedFile, error) {
+	cloneParsed := func(in parsedFile) parsedFile {
+		out := parsedFile{
+			empty: in.empty,
+			file: FileShown{
+				ID: in.file.ID, Name: in.file.Name,
+				Columns: slices.Clone(in.file.Columns), Count: in.file.Count,
+				Numbers: slices.Clone(in.file.Numbers),
+			},
+		}
+		if len(in.file.Cells) > 0 {
+			out.file.Cells = make([][]string, len(in.file.Cells))
+			for i, row := range in.file.Cells {
+				out.file.Cells[i] = slices.Clone(row)
+			}
+		}
+		return out
+	}
+	cached, err := kernel.Cached(m.r, "studio.file."+d.File.ID, string(d.Kind), []string{kernel.Artifacts.Table()}, cloneParsed, func() (parsedFile, error) {
 		file, err := m.file(d.File.ID)
 		if err != nil {
 			return parsedFile{}, err
@@ -318,17 +335,8 @@ func (m *moment) showFile(out *Shown, d Draft) error {
 		return err
 	}
 	out.Link = Link{FileID: cached.file.ID}
-	out.File = FileShown{
-		ID: cached.file.ID, Name: cached.file.Name, Describe: d.File.Describe,
-		Columns: slices.Clone(cached.file.Columns), Count: cached.file.Count,
-		Numbers: slices.Clone(cached.file.Numbers),
-	}
-	if len(cached.file.Cells) > 0 {
-		out.File.Cells = make([][]string, len(cached.file.Cells))
-		for i, row := range cached.file.Cells {
-			out.File.Cells[i] = slices.Clone(row)
-		}
-	}
+	out.File = cached.file
+	out.File.Describe = d.File.Describe
 	out.Empty = cached.empty
 	return nil
 }
