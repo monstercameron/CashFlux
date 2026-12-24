@@ -1959,8 +1959,11 @@
 		"web.credit.course.same.member": "{member} debe lo mismo que {day}",
 		"web.credit.course.target": "30 % de los límites",
 		"web.credit.due": "El próximo pago vence {day}",
+		"web.credit.due.booked": "No debes nada, pero el {day} sigue programado un pago automático",
 		"web.credit.due.least": "Al menos {amount}, vence {day}",
-		"web.credit.due.paid": "Pago encontrado para el {day}",
+		"web.credit.due.marked": "Marcado como pagado, vence {day}",
+		"web.credit.due.paid": "Pagado el {paid}, vence {day}",
+		"web.credit.due.today": "Vence hoy, todavía sin pagar",
 		"web.credit.empty.add": "Añadir cuenta",
 		"web.credit.empty.everyone": "Mostrar a todos",
 		"web.credit.empty.member": "{member} no tiene tarjetas de crédito",
@@ -1988,6 +1991,9 @@
 		"web.credit.pay": "Pagar",
 		"web.credit.toPay": "Paga {amount} para llegar al 30 %",
 		"web.credit.unbalanced": "No se puede calcular el saldo",
+		"web.credit.unsure.entry": "{name}, {amount}, {day}",
+		"web.credit.unsure.entry.noName": "{amount}, {day}",
+		"web.credit.unsure.look": "Ver lo que entró",
 		"web.credit.used": "{percent} usado",
 		"web.custom.answer.change": "Cambiarla",
 		"web.custom.answer.failed": "No se puede calcular la frase de arriba.",
@@ -2278,10 +2284,13 @@
 		"web.debt.answer.nothing.word": "nada",
 		"web.debt.answer.one": "Lo próximo: paga {amount} como tarde {day}.",
 		"web.debt.answer.one.month": "Lo próximo: paga {amount} este mes.",
+		"web.debt.answer.one.today": "Lo próximo: paga {amount} hoy.",
 		"web.debt.answer.pay": "Lo próximo: paga {amount} de {debt} como tarde {day}, y el mínimo de las demás.",
 		"web.debt.answer.pay.month": "Lo próximo: paga {amount} de {debt} este mes, y el mínimo de las demás.",
+		"web.debt.answer.pay.today": "Lo próximo: paga {amount} de {debt} hoy, y el mínimo de las demás.",
 		"web.debt.answer.payOff": "Lo próximo: paga {amount} de {debt} como tarde {day}. Con eso queda pagada.",
 		"web.debt.answer.payOff.month": "Lo próximo: paga {amount} de {debt} este mes. Con eso queda pagada.",
+		"web.debt.answer.payOff.today": "Lo próximo: paga {amount} de {debt} hoy. Con eso queda pagada.",
 		"web.debt.answer.rate": "Añade el tipo de interés de {debt} para ver cuándo queda pagada.",
 		"web.debt.answer.unknown": "No se puede calcular el saldo de {debt}, así que no hay plan.",
 		"web.debt.back": "Volver a tu plan",
@@ -2333,6 +2342,7 @@
 		"web.debt.one.account": "Ver cuenta",
 		"web.debt.one.by": "{amount} como tarde {day}",
 		"web.debt.one.by.month": "{amount} este mes",
+		"web.debt.one.by.today": "{amount} hoy",
 		"web.debt.one.card": "Ver tarjetas",
 		"web.debt.one.costs": "Hasta entonces cuesta {interest} en intereses.",
 		"web.debt.one.done": "{debt} está {done}.",
@@ -2383,6 +2393,7 @@
 		"web.debt.row.more.two": "Recibe más desde {month}, cuando desaparecen {debt} y {other}",
 		"web.debt.row.pay": "Paga {amount} como tarde {day}",
 		"web.debt.row.pay.month": "Paga {amount} este mes",
+		"web.debt.row.pay.today": "Paga {amount} hoy",
 		"web.debt.row.rate": "{rate} al año",
 		"web.debt.row.wrong": "Debes unos {amount} más que esto",
 		"web.debt.span.both": "{years} y {months}",
@@ -8638,6 +8649,14 @@
 			"one": "{count} tarjeta no está en este dibujo, porque no tiene límite o su moneda no tiene tipo de cambio.",
 			"other": "{count} tarjetas no están en este dibujo, porque no tienen límite o su moneda no tiene tipo de cambio."
 		},
+		"web.credit.paid.after": {
+			"one": "Pagado para {day}, registrado {count} día después del vencimiento",
+			"other": "Pagado para {day}, registrado {count} días después del vencimiento"
+		},
+		"web.credit.paid.afterMore": {
+			"one": "{payments} pagos registrados después del vencimiento, el último {count} día después de {day}",
+			"other": "{payments} pagos registrados después del vencimiento, el último {count} días después de {day}"
+		},
 		"web.credit.paid.missingMore": {
 			"one": "Sin pago para {count} fecha, la última {day}",
 			"other": "Sin pago para {count} fechas, la última {day}"
@@ -8646,9 +8665,21 @@
 			"one": "En el último mes",
 			"other": "En los últimos {count} meses"
 		},
+		"web.credit.paid.onlyUnsure": {
+			"one": "No se puede saber para {count} vencimiento",
+			"other": "No se puede saber para {count} vencimientos"
+		},
 		"web.credit.paid.title": {
 			"one": "Pagos encontrados para {paid} de {count} vencimiento",
 			"other": "Pagos encontrados para {paid} de {count} vencimientos"
+		},
+		"web.credit.paid.unsure": {
+			"one": "No se puede saber para {count} vencimiento más",
+			"other": "No se puede saber para {count} vencimientos más"
+		},
+		"web.credit.unsure": {
+			"one": "No se puede saber si esto fue un pago o un reembolso: {entry}",
+			"other": "No se puede saber si estos {count} fueron pagos o reembolsos. El último: {entry}"
 		},
 		"web.dashboard.answer.old": {
 			"one": "{count} saldo lleva tiempo sin confirmarse, así que puede no ser exacto.",
