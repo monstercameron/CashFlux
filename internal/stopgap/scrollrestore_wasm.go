@@ -12,22 +12,16 @@ import (
 
 var (
 	scrollInitOnce sync.Once
-	scrollMu       sync.Mutex
-	scrollTimer    *time.Timer
 	origScrollTo   js.Value
-	pendingScroll  struct {
-		key    string
-		x, y   float64
-		tries  int
-		active bool
-	}
 	scrollToWrap   js.Func
 	cancelListener js.Func
-)
-
-const (
-	maxRestoreTries = 200
-	restoreStepWait = 25 * time.Millisecond
+	rafCallback    js.Func
+	rafID          js.Value
+	rafHasID       bool
+	rafMu          sync.Mutex
+	rafPendingFn   func()
+	fallbackTimer  *time.Timer
+	winRestorer    *scrollRestorer
 )
 
 func locationKey() string {
@@ -38,32 +32,67 @@ func locationKey() string {
 	return loc.Get("pathname").String() + loc.Get("search").String()
 }
 
-func stopScrollTimer() {
-	scrollMu.Lock()
-	defer scrollMu.Unlock()
-	if scrollTimer != nil {
-		scrollTimer.Stop()
-		scrollTimer = nil
+func readMaxScrollY() (float64, bool) {
+	win := js.Global()
+	if win.IsUndefined() || win.IsNull() {
+		return 0, false
 	}
+	doc := win.Get("document")
+	if doc.IsUndefined() || doc.IsNull() {
+		return 0, false
+	}
+	el := doc.Get("documentElement")
+	if el.IsUndefined() || el.IsNull() {
+		return 0, false
+	}
+	return el.Get("scrollHeight").Float() - win.Get("innerHeight").Float(), true
 }
 
-func cancelPendingScroll() {
-	pendingScroll.active = false
-	stopScrollTimer()
-}
-
-func scheduleRestoreScroll() {
-	scrollMu.Lock()
-	defer scrollMu.Unlock()
-	if scrollTimer != nil || !pendingScroll.active {
+func scheduleScrollFrame(fn func()) {
+	win := js.Global()
+	rafMu.Lock()
+	rafPendingFn = fn
+	hasRAF := !win.IsUndefined() && !win.IsNull() && win.Get("requestAnimationFrame").Type() == js.TypeFunction
+	if hasRAF {
+		id := win.Call("requestAnimationFrame", rafCallback)
+		rafID = id
+		rafHasID = true
+		rafMu.Unlock()
 		return
 	}
-	scrollTimer = time.AfterFunc(restoreStepWait, func() {
-		scrollMu.Lock()
-		scrollTimer = nil
-		scrollMu.Unlock()
-		TryRestoreScroll()
+	if fallbackTimer != nil {
+		fallbackTimer.Stop()
+	}
+	fallbackTimer = time.AfterFunc(16*time.Millisecond, func() {
+		rafMu.Lock()
+		next := rafPendingFn
+		rafPendingFn = nil
+		fallbackTimer = nil
+		rafMu.Unlock()
+		if next != nil {
+			next()
+		}
 	})
+	rafMu.Unlock()
+}
+
+func cancelScrollFrame() {
+	rafMu.Lock()
+	rafPendingFn = nil
+	hadRAF := rafHasID
+	id := rafID
+	rafHasID = false
+	if fallbackTimer != nil {
+		fallbackTimer.Stop()
+		fallbackTimer = nil
+	}
+	rafMu.Unlock()
+	if hadRAF {
+		win := js.Global()
+		if !win.IsUndefined() && !win.IsNull() && win.Get("cancelAnimationFrame").Type() == js.TypeFunction {
+			win.Call("cancelAnimationFrame", id)
+		}
+	}
 }
 
 func initScrollRestore() {
@@ -77,32 +106,33 @@ func initScrollRestore() {
 			return
 		}
 		origScrollTo = orig
+		rafCallback = js.FuncOf(func(js.Value, []js.Value) any {
+			rafMu.Lock()
+			rafHasID = false
+			next := rafPendingFn
+			rafPendingFn = nil
+			rafMu.Unlock()
+			if next != nil {
+				next()
+			}
+			return nil
+		})
+		winRestorer = &scrollRestorer{
+			now:           time.Now,
+			currentKey:    locationKey,
+			readMaxY:      readMaxScrollY,
+			applyScroll:   func(x, y float64) { origScrollTo.Invoke(x, y) },
+			scheduleFrame: scheduleScrollFrame,
+			cancelFrame:   cancelScrollFrame,
+		}
 		// Router restores its exact saved scroll position synchronously during popstate while the
 		// page is still a short skeleton or mid-stage, so Chromium clamps it to 0. Capture any
 		// scrollTo(x, y) whose target exceeds the current scrollHeight and replay it once the
-		// page finishes growing.
+		// page finishes growing (at most one layout check per frame, bounded to 1s / 60 looks).
 		scrollToWrap = js.FuncOf(func(_ js.Value, args []js.Value) any {
 			if len(args) >= 2 && args[0].Type() == js.TypeNumber && args[1].Type() == js.TypeNumber {
-				x, y := args[0].Float(), args[1].Float()
-				if y > 0 {
-					doc := win.Get("document")
-					if !doc.IsUndefined() && !doc.IsNull() {
-						if el := doc.Get("documentElement"); !el.IsUndefined() && !el.IsNull() {
-							maxY := el.Get("scrollHeight").Float() - win.Get("innerHeight").Float()
-							if maxY+4 < y {
-								pendingScroll.key = locationKey()
-								pendingScroll.x = x
-								pendingScroll.y = y
-								pendingScroll.tries = 0
-								pendingScroll.active = true
-								scheduleRestoreScroll()
-								return nil
-							}
-						}
-					}
-					cancelPendingScroll()
-				} else {
-					cancelPendingScroll()
+				if winRestorer.onScrollTo(args[0].Float(), args[1].Float()) {
+					return nil
 				}
 			}
 			callArgs := make([]any, len(args))
@@ -113,63 +143,34 @@ func initScrollRestore() {
 		})
 		win.Set("scrollTo", scrollToWrap)
 		cancelListener = js.FuncOf(func(js.Value, []js.Value) any {
-			cancelPendingScroll()
+			winRestorer.onUserScroll()
 			return nil
 		})
-		for _, ev := range []string{"wheel", "touchmove", "touchstart", "pointerdown", "mousedown", "keydown"} {
+		for _, ev := range []string{"wheel", "touchmove", "touchstart", "pointerdown", "mousedown", "keydown", "scroll"} {
 			win.Call("addEventListener", ev, cancelListener)
 		}
 	})
 }
 
 // TrackPageScroll installs the one-time clamped-scroll replay wrapper and drops any pending
-// scroll left over from a previous route.
+// scroll left over from a previous route. When nothing is pending it performs no JS reads.
 //
 // Temporary until GoWebFrameWerks router defers popstate scroll restoration until after async
 // page content commits: https://github.com/monstercameron/CashFlux/issues/295
 func TrackPageScroll() {
 	initScrollRestore()
-	if pendingScroll.active && locationKey() != pendingScroll.key {
-		cancelPendingScroll()
+	if winRestorer != nil {
+		winRestorer.trackRoute()
 	}
 }
 
-// TryRestoreScroll replays a pending clamped Back scroll position once document scrollHeight
-// covers it.
+// TryRestoreScroll schedules at most one animation-frame check to replay a pending clamped Back
+// scroll position. When nothing is pending it returns immediately with no JS calls.
 //
 // Temporary until GoWebFrameWerks router defers popstate scroll restoration:
 // https://github.com/monstercameron/CashFlux/issues/295
 func TryRestoreScroll() {
-	if !pendingScroll.active {
-		return
+	if winRestorer != nil {
+		winRestorer.requestCheck()
 	}
-	win := js.Global()
-	if win.IsUndefined() || win.IsNull() {
-		return
-	}
-	if locationKey() != pendingScroll.key {
-		cancelPendingScroll()
-		return
-	}
-	doc := win.Get("document")
-	if doc.IsUndefined() || doc.IsNull() {
-		return
-	}
-	el := doc.Get("documentElement")
-	if el.IsUndefined() || el.IsNull() {
-		return
-	}
-	maxY := el.Get("scrollHeight").Float() - win.Get("innerHeight").Float()
-	if maxY+4 < pendingScroll.y {
-		pendingScroll.tries++
-		if pendingScroll.tries < maxRestoreTries {
-			scheduleRestoreScroll()
-		} else {
-			cancelPendingScroll()
-		}
-		return
-	}
-	x, y := pendingScroll.x, pendingScroll.y
-	cancelPendingScroll()
-	origScrollTo.Invoke(x, y)
 }
