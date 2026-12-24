@@ -901,3 +901,16 @@ func TestSpace(t *testing.T) {
 		t.Errorf("got %+v", got.Space)
 	}
 }
+
+func TestFileSkipsRereadForCheckedPicture(t *testing.T) {
+	_, files, api := start(t)
+	add(t, api, "pic", "receipt.png", "image/png", pngText)
+	page(t, api, artifacts.View{})
+
+	files.Fail("Get", errors.New("unexpected reread"))
+	got := file(t, api, "pic")
+	if got.State != artifacts.Here || got.Bytes != int64(len(pngText)) {
+		t.Fatalf("got state=%v bytes=%d, want Here %d", got.State, got.Bytes, len(pngText))
+	}
+	files.Fail("Get", nil)
+}

@@ -215,10 +215,18 @@ func (s *service) File(ctx context.Context, fileID string) (File, error) {
 	if err != nil {
 		return File{}, err
 	}
-	// Reading it once is also what tells whether it is damaged.
-	found, readErr := s.contents(ctx, on, file.Artifact)
-	if err := ctx.Err(); err != nil {
-		return File{}, err
+	// Skip re-reading bytes when this exact file version was already verified and no CSV parse is needed.
+	var found kernel.FileContents
+	var readErr error
+	seen, alreadyRead := on.read[fileID]
+	needData := !alreadyRead || (kindOf(file.Artifact) == Sheet && len(file.Artifact.Columns) == 0 && !seen.damaged)
+	if needData {
+		found, readErr = s.contents(ctx, on, file.Artifact)
+		if err := ctx.Err(); err != nil {
+			return File{}, err
+		}
+	} else if seen.damaged {
+		readErr = refuse("", ProblemDamaged)
 	}
 	e := b.entry(on, file.Artifact)
 	out := File{Row: e.row, Stamp: file.stamp, HiddenUses: file.hidden, FileName: fileName(file.Artifact)}
