@@ -26,30 +26,90 @@ func buildPage(r kernel.Reader, today time.Time) (Page, error) {
 	if err != nil {
 		return Page{}, err
 	}
-	b, err := readBooks(r)
-	if err != nil {
+	if _, err := kernel.List(r, kernel.Accounts); err != nil {
+		return Page{}, err
+	}
+	if _, err := kernel.List(r, kernel.PayeeAliases); err != nil {
 		return Page{}, err
 	}
 	slices.SortStableFunc(events, func(a, b domain.Event) int {
 		return cmp.Or(b.Start.Compare(a.Start), strings.Compare(a.Name, b.Name))
 	})
+	base, err := kernel.NewSummer(r)
+	if err != nil {
+		return Page{}, err
+	}
+	currency := base.Total().Amount.Currency
+	if len(events) == 0 {
+		return Page{Today: today, Events: []Row{}, Currency: currency}, nil
+	}
+	transactions, err := kernel.List(r, kernel.Transactions)
+	if err != nil {
+		return Page{}, err
+	}
+	categories, err := kernel.ByID(r, kernel.Categories)
+	if err != nil {
+		return Page{}, err
+	}
+	links, err := kernel.List(r, kernel.TxnLinks)
+	if err != nil {
+		return Page{}, err
+	}
+	taken, left := members(links, domain.TxnLinkEventTxn), members(links, domain.TxnLinkNotInEvent)
+	// Total every event and count proposals in one pass over the transactions.
+	type entry struct {
+		id     string
+		amount domain.Transaction
+	}
+	matched := make([][]entry, len(events))
+	proposed := make([]int, len(events))
+	for i := range transactions {
+		t := &transactions[i]
+		if t.IsTransfer() {
+			continue
+		}
+		canPropose := !t.IsBalanceCheckpoint() && categories[t.CategoryID].Kind != domain.KindIncome
+		for j, ev := range events {
+			switch {
+			case taken[ev.ID][t.ID]:
+				matched[j] = append(matched[j], entry{id: t.ID, amount: *t})
+			case canPropose && !left[ev.ID][t.ID] && ev.Covers(t.Date):
+				proposed[j]++
+			}
+		}
+	}
+	b := &books{r: r}
 	rows := make([]Row, 0, len(events))
-	for _, event := range events {
-		row, err := b.row(event, today)
+	for i, event := range events {
+		stamp, err := kernel.StampOf(r, kernel.Events, event.ID)
 		if err != nil {
 			return Page{}, err
 		}
-		rows = append(rows, row)
+		slices.SortFunc(matched[i], func(a, b entry) int { return strings.Compare(a.id, b.id) })
+		sum, err := kernel.NewSummer(r)
+		if err != nil {
+			return Page{}, err
+		}
+		for _, m := range matched[i] {
+			if err := sum.Add(m.amount.Amount); err != nil {
+				return Page{}, err
+			}
+		}
+		net := sum.Total()
+		leftAmount, used, err := b.rest(event.Planned, net)
+		if err != nil {
+			return Page{}, err
+		}
+		rows = append(rows, Row{
+			Draft: Draft{ID: event.ID, Name: event.Name, FirstDay: event.Start, LastDay: event.End, Note: event.Note, Planned: event.Planned},
+			Stamp: stamp, Status: statusOf(event, today), Transactions: len(matched[i]), Net: net, Left: leftAmount, Used: used, Proposed: proposed[i],
+		})
 	}
 	focus, err := focusOn(rows)
 	if err != nil {
 		return Page{}, err
 	}
-	base, err := kernel.NewSummer(r)
-	if err != nil {
-		return Page{}, err
-	}
-	return Page{Today: today, Events: rows, Focus: focus, Currency: base.Total().Amount.Currency}, nil
+	return Page{Today: today, Events: rows, Focus: focus, Currency: currency}, nil
 }
 
 func statusOf(event domain.Event, today time.Time) Status {
