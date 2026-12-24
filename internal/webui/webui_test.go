@@ -60,6 +60,9 @@ func TestEveryAddressRenders(t *testing.T) {
 			}
 		}
 	}
+	if got, want := moved["/settings/household"], "/settings?view=currencies"; got != want {
+		t.Errorf("/settings/household redirects to %q, want %q", got, want)
+	}
 	if res := testkit.RenderSSR(t, a, "/nowhere"); !strings.Contains(res.HTML, "There is no page here") {
 		t.Error("an unknown address has no page of its own")
 	}

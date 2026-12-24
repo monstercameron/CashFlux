@@ -138,7 +138,7 @@ var moved = map[string]string{
 	"/settings/appearance": "/settings?view=appearance",
 	"/settings/cloud":      "/settings?view=cloud",
 	"/settings/data":       "/settings?view=data",
-	"/settings/household":  "/settings",
+	"/settings/household":  "/settings?view=currencies",
 	"/settings/prefs":      "/settings?view=calendar",
 
 	"/todo/board":    "/todo?view=board",
