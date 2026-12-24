@@ -40,19 +40,22 @@ type Group struct {
 
 func groupItems(limit *rowLimit) h.Node {
 	o := limit.RowsOpts
-	return h.ForSlice(o.Groups, func(g Group) string { return g.ID }, func(a, b Group) bool { return reflect.DeepEqual(a, b) },
+	return h.ForSlice(limit.mount.groups, func(g Group) string { return g.ID }, func(a, b Group) bool { return reflect.DeepEqual(a, b) },
 		func(ctx context.Context, group rx.Read[Group], index rx.Read[int]) h.Node {
 			id := a11y.UseID(ctx, "group")
+			groupID := group.Peek().ID
 			open := func(t *rx.Track) bool { return !folded(o, group.Get(t)) }
 			first := func(t *rx.Track) string { return strconv.FormatBool(index.Get(t) == 0) }
-			return h.Section(groupStyle.Sheet(), h.Data("group", group.Peek().ID), h.BindAttr("data-first", first), h.Aria("labelledby", id),
+			return h.Section(groupStyle.Sheet(), h.Data("group", groupID), h.BindAttr("data-first", first), h.Aria("labelledby", id),
 				groupHead(ctx, o, group, id),
 				h.Div(h.ID(id+"-rows"), groupRowsStyle.Sheet(), h.If(open, func(ctx context.Context) h.Node {
 					rows := func(t *rx.Track) []Row { return group.Get(t).Rows }
-					shown := func(t *rx.Track) []Row { return limit.shown(t, group.Peek().ID, rows(t)) }
+					entries := func(t *rx.Track) []rowEntry { return limit.mount.groupEntries(t, groupID) }
+					ids := func(t *rx.Track) []string { return limit.mount.groupIDs(t, groupID) }
+					full := func(t *rx.Track) int { return limit.mount.groupFull(t, groupID) }
 					return h.Fragment(
-						h.Ul(rowsStyle.Sheet(), Glide(ctx, rowIDs(shown)), h.Aria("labelledby", id), rowItems(o, shown)),
-						limit.button(group.Peek().ID, rows),
+						h.Ul(rowsStyle.Sheet(), Glide(ctx, ids), h.Aria("labelledby", id), rowItems(o, entries, full)),
+						limit.button(groupID, rows),
 						optionalAction(func(t *rx.Track) *widgets.Action { return group.Get(t).More }, groupMoreStyle.Sheet()))
 				})))
 		})

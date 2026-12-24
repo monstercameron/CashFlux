@@ -1,0 +1,118 @@
+// SPDX-License-Identifier: MIT
+
+//go:build !js || !wasm
+
+package design_test
+
+import (
+	"context"
+	"strconv"
+	"testing"
+
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
+
+	"github.com/monstercameron/CashFlux/internal/webui/design"
+	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
+)
+
+func testRows(count int, version string, onClick func(id, version string)) []design.Row {
+	rows := make([]design.Row, count)
+	for i := range rows {
+		id := strconv.Itoa(i + 1)
+		idCopy := id
+		rows[i] = design.Row{
+			ID:      id,
+			Title:   "Item " + id + " " + version,
+			Href:    "?open=" + id,
+			Actions: []widgets.Action{{ID: "act", Label: kit.Lit("Act " + version), OnClick: func() { onClick(idCopy, version) }}},
+		}
+	}
+	return rows
+}
+
+func TestRowsAriaSetSizeAndPosInSet(t *testing.T) {
+	rows := testRows(8, "v1", func(string, string) {})
+	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+		return design.Rows(ctx, design.RowsOpts{Label: kit.Lit("Payments"), Limit: 4, Rows: rx.Const(rows)})
+	})
+	items := s.QueryAll("[data-row]")
+	if len(items) != 4 {
+		t.Fatalf("got %d mounted rows, want 4", len(items))
+	}
+	for i, el := range items {
+		if got, _ := el.Attr("aria-setsize"); got != "8" {
+			t.Errorf("row %d aria-setsize = %q, want %q", i, got, "8")
+		}
+		if got, _ := el.Attr("aria-posinset"); got != strconv.Itoa(i+1) {
+			t.Errorf("row %d aria-posinset = %q, want %d", i, got, i+1)
+		}
+	}
+}
+
+func TestProgressiveMountSlicesGroupsAndKeepsSourceMemoized(t *testing.T) {
+	t.Cleanup(design.SetRowMountPaceForTest(3, 2))
+
+	var calls []string
+	var clicked []string
+	ver := rx.New("v1")
+	click := func(id, v string) { clicked = append(clicked, id+":"+v) }
+
+	groups := func(t *rx.Track) []design.Group {
+		v := ver.Get(t)
+		calls = append(calls, v)
+		return []design.Group{
+			{ID: "g1", Title: "First", Rows: testRows(4, v, click)},
+			{ID: "g2", Title: "Second", Rows: testRows(4, v, click)},
+		}
+	}
+	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+		return design.Rows(ctx, design.RowsOpts{Label: kit.Lit("Tasks"), Groups: groups})
+	})
+	openCalls := len(calls)
+	if openCalls == 0 {
+		t.Fatalf("groups getter was not called on open")
+	}
+	if got := len(s.QueryAll("[data-row]")); got != 3 {
+		t.Fatalf("initial mounted rows = %d, want 3", got)
+	}
+	// Group 1 still reports full set size of 4 even while only 3 rows are mounted.
+	for i, el := range s.QueryAll(`[data-group="g1"] [data-row]`) {
+		if got, _ := el.Attr("aria-setsize"); got != "4" {
+			t.Errorf("row %d aria-setsize = %q, want 4", i, got)
+		}
+	}
+	// Advancing the mount budget must NOT re-call the source getter.
+	design.StepLastRowMountForTest()
+	s.Flush()
+	if len(calls) != openCalls {
+		t.Fatalf("groups getter called %d times after step (open was %d), want no extra calls", len(calls), openCalls)
+	}
+	if got := len(s.QueryAll("[data-row]")); got != 5 {
+		t.Fatalf("mounted rows after step = %d, want 5", got)
+	}
+	// Expanding mounts all remaining rows without re-calling the source getter.
+	if !design.ExpandLastRowMountForTest() {
+		t.Fatal("expandAll reported no pending rows")
+	}
+	s.Flush()
+	if got := len(s.QueryAll("[data-row]")); got != 8 {
+		t.Fatalf("mounted rows after expandAll = %d, want 8", got)
+	}
+	if len(calls) != openCalls {
+		t.Fatalf("groups getter called %d times after expandAll (open was %d), want no extra calls", len(calls), openCalls)
+	}
+	// Updating data increments rev and refreshes closures on already-mounted rows.
+	ver.Set("v2")
+	s.Flush()
+	if len(calls) != openCalls+1 {
+		t.Fatalf("groups getter called %d times after update (open was %d), want %d", len(calls), openCalls, openCalls+1)
+	}
+	t.Logf("openCalls=%d afterStep=%d afterExpand=%d afterUpdate=%d", openCalls, openCalls, openCalls, len(calls))
+	s.User.Click(s.QueryAll(`[data-group="g1"] [data-row] button[data-control="action-act"]`)[0])
+	if len(clicked) != 1 || clicked[0] != "1:v2" {
+		t.Fatalf("clicked = %v, want [1:v2]", clicked)
+	}
+}
