@@ -122,40 +122,116 @@ func Build(in Input, uncategorized, unnamed string) (Model, error) {
 	out.Visible = len(recs) > 0
 	covered := Coverage(in.Budgets, in.Categories, in.MemberID)
 	byCategory := make(map[string]int64)
+	byCategoryYearly := make(map[string]int64)
+	catAllYearly := make(map[string]bool)
 	var coveredTotal, unbudgetedTotal int64
+	var coveredYearly, unbudgetedYearly int64
+	coveredAllYearly, unbudgetedAllYearly := true, true
 	rates := currency.Rates{Base: base, Rates: in.Rates, TwoDecimals: in.TwoDecimals}
+	recordExcluded := func(r domain.Recurring, err error) {
+		label := ExcludedLabel(r, unnamed)
+		missingRate := errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate)
+		code := normalize(r.Amount.Currency)
+		out.Excluded = append(out.Excluded, label)
+		out.ExcludedBills = append(out.ExcludedBills, ExcludedBill{
+			Label: label, Amount: r.Amount, Currency: code, MissingRate: missingRate,
+		})
+		if missingRate && code != "" {
+			out.MissingCurrencies = append(out.MissingCurrencies, code)
+		}
+	}
 	for _, r := range recs {
-		amount, err := MonthlyBase(r, base, rates)
-		if err != nil {
-			label := ExcludedLabel(r, unnamed)
-			missingRate := errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate)
-			code := normalize(r.Amount.Currency)
-			out.Excluded = append(out.Excluded, label)
-			out.ExcludedBills = append(out.ExcludedBills, ExcludedBill{
-				Label: label, Amount: r.Amount, Currency: code, MissingRate: missingRate,
-			})
-			if missingRate && code != "" {
-				out.MissingCurrencies = append(out.MissingCurrencies, code)
+		var amount, yearly int64
+		hasYear := false
+		if y, yErr := YearlyBase(r, base, rates); yErr == nil {
+			yearly = y
+			hasYear = true
+			var mErr error
+			amount, mErr = money.MulDiv(y, 1, 12, money.RoundHalfAwayFromZero)
+			if mErr != nil {
+				recordExcluded(r, mErr)
+				continue
 			}
-			continue
+		} else {
+			var err error
+			amount, err = MonthlyBase(r, base, rates)
+			if err != nil {
+				recordExcluded(r, err)
+				continue
+			}
 		}
 		out.Count++
+		var err error
 		if covered[r.CategoryID] {
 			out.Covered = append(out.Covered, r)
 			coveredTotal, err = money.Add(coveredTotal, amount)
+			if hasYear && coveredAllYearly {
+				var yErr error
+				coveredYearly, yErr = money.Add(coveredYearly, yearly)
+				if yErr != nil {
+					coveredAllYearly = false
+				}
+			} else {
+				coveredAllYearly = false
+			}
 		} else {
+			if _, seen := catAllYearly[r.CategoryID]; !seen {
+				catAllYearly[r.CategoryID] = true
+			}
 			byCategory[r.CategoryID], err = money.Add(byCategory[r.CategoryID], amount)
 			if err == nil {
 				unbudgetedTotal, err = money.Add(unbudgetedTotal, amount)
+			}
+			if hasYear && catAllYearly[r.CategoryID] {
+				var yErr error
+				byCategoryYearly[r.CategoryID], yErr = money.Add(byCategoryYearly[r.CategoryID], yearly)
+				if yErr != nil {
+					catAllYearly[r.CategoryID] = false
+				}
+			} else {
+				catAllYearly[r.CategoryID] = false
+			}
+			if hasYear && unbudgetedAllYearly {
+				var yErr error
+				unbudgetedYearly, yErr = money.Add(unbudgetedYearly, yearly)
+				if yErr != nil {
+					unbudgetedAllYearly = false
+				}
+			} else {
+				unbudgetedAllYearly = false
 			}
 		}
 		if err != nil {
 			return Model{}, fmt.Errorf("recurring section total: %w", err)
 		}
 	}
+	if coveredAllYearly {
+		if m, err := money.MulDiv(coveredYearly, 1, 12, money.RoundHalfAwayFromZero); err == nil {
+			coveredTotal = m
+		}
+	}
+	if unbudgetedAllYearly {
+		if m, err := money.MulDiv(unbudgetedYearly, 1, 12, money.RoundHalfAwayFromZero); err == nil {
+			unbudgetedTotal = m
+		}
+	}
 	total, err := money.Add(coveredTotal, unbudgetedTotal)
 	if err != nil {
 		return Model{}, fmt.Errorf("recurring total: %w", err)
+	}
+	if coveredAllYearly && unbudgetedAllYearly {
+		if totalYearly, yErr := money.Add(coveredYearly, unbudgetedYearly); yErr == nil {
+			if m, mErr := money.MulDiv(totalYearly, 1, 12, money.RoundHalfAwayFromZero); mErr == nil {
+				total = m
+			}
+		}
+	}
+	for id, allY := range catAllYearly {
+		if allY {
+			if m, err := money.MulDiv(byCategoryYearly[id], 1, 12, money.RoundHalfAwayFromZero); err == nil {
+				byCategory[id] = m
+			}
+		}
 	}
 	out.CoveredMonthly = money.New(coveredTotal, base)
 	out.UnbudgetedMonthly = money.New(unbudgetedTotal, base)

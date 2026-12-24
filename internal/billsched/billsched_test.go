@@ -35,6 +35,15 @@ func TestIncomePerPaydayCheckedCadenceFXPauseAndFrequency(t *testing.T) {
 	if err != nil || got != 30000 {
 		t.Fatalf("monthly IncomePerPayday = %d, %v; want 30000, nil", got, err)
 	}
+	// Three $20/quarter incomes = $240/yr -> $20.00/mo (not $20.01).
+	qFlows := []domain.Recurring{
+		{Amount: money.New(2000, "USD"), Cadence: domain.CadenceQuarterly},
+		{Amount: money.New(2000, "USD"), Cadence: domain.CadenceQuarterly},
+		{Amount: money.New(2000, "USD"), Cadence: domain.CadenceQuarterly},
+	}
+	if got, err = IncomePerPayday(qFlows, rates, "monthly"); err != nil || got != 2000 {
+		t.Fatalf("three $20/quarter IncomePerPayday = %d, %v; want 2000, nil", got, err)
+	}
 }
 
 func TestIncomePerPaydayRejectsMissingFXAndOverflow(t *testing.T) {

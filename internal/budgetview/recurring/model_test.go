@@ -91,6 +91,24 @@ func TestBuildPartitionsAndDoesNotMutate(t *testing.T) {
 	}
 }
 
+func TestBuildRoundsOnceFromYearlySum533(t *testing.T) {
+	in := Input{
+		BaseCurrency: "USD",
+		Recurring: []domain.Recurring{
+			bill("q1", -2000, "USD", domain.CadenceQuarterly),
+			bill("q2", -2000, "USD", domain.CadenceQuarterly),
+			bill("q3", -2000, "USD", domain.CadenceQuarterly),
+		},
+	}
+	got, err := Build(in, "Uncategorized", "Unnamed")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.TotalMonthly.Amount != 2000 || got.UnbudgetedMonthly.Amount != 2000 {
+		t.Fatalf("three $20/quarter = %+v, want 2000 ($240/yr / 12)", got.TotalMonthly)
+	}
+}
+
 func TestBuildEdgeCases(t *testing.T) {
 	for _, tc := range []struct {
 		name              string

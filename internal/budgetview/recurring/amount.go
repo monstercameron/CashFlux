@@ -30,6 +30,20 @@ func AnnualEquivalent(r domain.Recurring) (int64, error) {
 	return money.MulDiv(r.Amount.Amount, r.Cadence.TimesAYear(), 1, money.RoundTowardZero)
 }
 
+// YearlyBase negates the bill's exact yearly amount into base-currency minor
+// units using decimal rates, rounding once half away from zero (#533).
+func YearlyBase(r domain.Recurring, base string, rates currency.Rates) (int64, error) {
+	yearly, err := money.Mul(r.Amount.Amount, r.Cadence.TimesAYear())
+	if err != nil {
+		return 0, fmt.Errorf("recurring yearly amount: %w", err)
+	}
+	positive, err := money.Neg(yearly)
+	if err != nil {
+		return 0, fmt.Errorf("recurring bill magnitude: %w", err)
+	}
+	return convertMinorBase(positive, r.Amount.Currency, base, rates)
+}
+
 // MonthlyBase negates the normalized bill into base-currency minor units.
 // Same-currency values never consult FX. Conversion uses decimal rates and
 // rounds once, half away from zero; amounts never pass through floating point.
@@ -42,7 +56,11 @@ func MonthlyBase(r domain.Recurring, base string, rates currency.Rates) (int64, 
 	if err != nil {
 		return 0, fmt.Errorf("recurring bill magnitude: %w", err)
 	}
-	from, to := normalize(r.Amount.Currency), normalize(base)
+	return convertMinorBase(positive, r.Amount.Currency, base, rates)
+}
+
+func convertMinorBase(positive int64, fromCode, base string, rates currency.Rates) (int64, error) {
+	from, to := normalize(fromCode), normalize(base)
 	if from == to {
 		return positive, nil
 	}
