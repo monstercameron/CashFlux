@@ -365,6 +365,7 @@ Pricestring
 // Purchase.Months mean now.
 Monthtime.Time
 }
+type Range struct{ From, To money.Money }
 type Reach string
 type Retirement struct {
 Todaytime.Time
@@ -402,6 +403,9 @@ ReachYearint
 // and Simulated how many were worked out. The same input gives the same answer. Nil without Spent.
 Futures*int
 Simulatedint
+// Likely holds, for each of Years, the lower and upper amount in today's money from the same
+// simulation as Futures, rounded once. Before work ends From and To equal Years. Nil without Futures.
+Likely[]Range
 // Then is End in the money of the year work ends.
 Then*Then
 // KeptYear is what the household kept of its income in the last twelve whole months after spending and
