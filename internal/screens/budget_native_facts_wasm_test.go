@@ -34,7 +34,8 @@ func TestBudgetSavingsAdapterRetainsWideProjectionAndTypeLabel(t *testing.T) {
 		t.Fatal(err)
 	}
 	rows := computeSavingsAccounts(app, "", now, "USD", currency.Rates{Base: "USD"})
-	if len(rows) != 1 || rows[0].Type != humanizeType("savings") || rows[0].RateMonths != math.MaxInt64/2+1 || rows[0].DeltaMonths != math.MaxInt64/2 || rows[0].SyncMinor != 2 {
+	// The goal has October and November, two months, and 2 cents a month take MaxInt64/2+1 of them (#731).
+	if len(rows) != 1 || rows[0].Type != humanizeType("savings") || rows[0].RateMonths != math.MaxInt64/2+1 || rows[0].PlannedMonths != 2 || rows[0].DeltaMonths != math.MaxInt64/2+1-2 || rows[0].SyncMinor != 2 {
 		t.Fatalf("WASM savings adapter narrowed the projection or lost row labels: %+v", rows)
 	}
 }

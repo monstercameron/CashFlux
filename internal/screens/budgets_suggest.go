@@ -16,6 +16,7 @@
 package screens
 
 import (
+	"context"
 	"fmt"
 	"time"
 
@@ -26,6 +27,8 @@ import (
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/icon"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	budgetkernel "github.com/monstercameron/CashFlux/internal/kernel/budgets"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/smart"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
@@ -85,28 +88,18 @@ func budgetSuggestHint(props budgetSuggestProps) ui.Node {
 		if a == nil || !ok {
 			return
 		}
-		// Re-read the budget at click time: the list behind this hint may have been
-		// re-rendered from newer data since it was drawn.
-		var cur domain.Budget
-		found := false
-		for _, x := range a.Budgets() {
-			if x.ID == b.ID {
-				cur, found = x, true
-				break
-			}
-		}
-		if !found {
+		seen, err := openBudget(b.ID, budgetViewAnchor(viewedPeriod, budgetNow()))
+		if err != nil {
+			uistate.PostNotice(uistate.KernelProblem(err), true)
 			return
 		}
 		auditview.CaptureNow()
-		cur.Limit = displayAmount
-		if err := a.PutBudgetAt(cur, budgetViewAnchor(viewedPeriod, budgetNow())); err != nil {
-			uistate.PostNotice(budgetErrorText(err), true)
-			return
+		seen.Amount = displayAmount
+		if receipt, done := runBudgetsNoticed(func(ctx context.Context, api budgetkernel.API) (kernel.Receipt, error) {
+			return api.Edit(ctx, budgetkernel.Edit{Draft: seen.Draft, Stamp: seen.Stamp})
+		}); done {
+			uistate.PostKernelUndo(uistate.T("sm12.appliedUndo", seen.Name, fmtMoney(displayAmount)), receipt)
 		}
-		uistate.RequestPersist()
-		uistate.BumpDataRevision()
-		uistate.PostUndoable(uistate.T("sm12.appliedUndo", cur.Name, fmtMoney(cur.Limit)))
 	}
 
 	if !ok {
@@ -235,7 +228,7 @@ func budgetRecommendationAtMember(app *appstate.App, b domain.Budget, anchor tim
 	if base == "" {
 		base = budgetBaseCurrency(base)
 	}
-	rates := currency.Rates{Base: base, Rates: app.Settings().FXRates}
+	rates := app.Settings().RatesIn(base)
 	// Match the card's category descendants and tracked tags without rewriting rows.
 	covers := categorytree.DescendantsOfAll(app.Categories(), b.TrackedCategoryIDs())
 	scope := budgeting.ScopeOf(b, covers)

@@ -4,11 +4,7 @@
 
 package uistate
 
-import (
-	"strconv"
-
-	"github.com/monstercameron/CashFlux/internal/inflation"
-)
+import "github.com/monstercameron/CashFlux/internal/inflation"
 
 // inflationPctKey is the SettingKV key for the household's inflation assumption
 // (FP-T2d).
@@ -40,16 +36,4 @@ func LoadInflationPct() float64 {
 		return inflation.DefaultRatePct
 	}
 	return f
-}
-
-// SaveInflationPct persists the household's inflation assumption, clamping an
-// unusable rate to the default so a stored value can never make a projection
-// refuse on reload.
-func SaveInflationPct(pct float64) {
-	if !inflation.Valid(pct) {
-		pct = inflation.DefaultRatePct
-	}
-	SettingKVSet(inflationPctKey, strconv.FormatFloat(pct, 'f', -1, 64))
-	RequestPersist()
-	BumpDataRevision()
 }

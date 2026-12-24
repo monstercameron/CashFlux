@@ -89,6 +89,7 @@ func AttributeByMember(budget domain.Budget, all NettedLedger, start, end time.T
 		if !t.CountsInReports() || !matchesScope(budget, t, start, end) {
 			continue
 		}
+		t = WholeIn(t, rates, limit.Currency)
 		// Mirror spentCovered's cross-category tag tracking: a tag-matched charge attributes
 		// in full to its payer, once, ahead of category/split matching (no double count).
 		if budget.TracksAnyTag(t.Tags) {

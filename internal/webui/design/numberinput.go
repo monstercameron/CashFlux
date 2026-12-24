@@ -1,0 +1,208 @@
+// SPDX-License-Identifier: MIT
+
+package design
+
+import (
+	"context"
+	"errors"
+	"strings"
+
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+	"github.com/monstercameron/GoWebFrameWerks/validate"
+
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
+
+	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/money"
+)
+
+// AmountInput returns a form field for an amount of money. An empty field is nil, which is not the
+// same as zero. currency names the currency of the record as it stands, so the field follows a
+// currency chosen in the same form: what was typed stays and is read again in the new one.
+func AmountInput[T any](model *validate.TypedForm[T], field widgets.Field, get func(T) *money.Money, set func(*T, *money.Money), currencyOf func(T) string) widgets.FormField[T] {
+	return numberInput(model, field, get, set, amounts(model, currencyOf))
+}
+
+// amounts is how money is written in the currency of a record.
+func amounts[T any](model *validate.TypedForm[T], currencyOf func(T) string) notation[money.Money] {
+	return notation[money.Money]{
+		read: func(text string) (*money.Money, kit.Text) {
+			code := currencyOf(model.Peek())
+			amount, wrong := readAmount(text, code)
+			return new(money.New(amount, code)), wrong
+		},
+		write: func(m money.Money) string { return writeAmount(m.Amount, m.Currency) }, keypad: "decimal",
+		unit: func(t *rx.Track) string { return currency.Symbol(currencyOf(model.Value(t))) },
+	}
+}
+
+// NumberInput returns a form field for a whole number. An empty field is nil.
+func NumberInput[T any](model *validate.TypedForm[T], field widgets.Field, get func(T) *int, set func(*T, *int)) widgets.FormField[T] {
+	return numberInput(model, field, get, set, wholeNumbers(readWhole, writeWhole, "numeric", kit.Text{}))
+}
+
+// PercentInput returns a form field for a percentage, kept in hundredths of a percent: "4.25" is
+// 425. An empty field is nil.
+func PercentInput[T any](model *validate.TypedForm[T], field widgets.Field, get func(T) *int, set func(*T, *int)) widgets.FormField[T] {
+	return numberInput(model, field, get, set, wholeNumbers(readPercent, writePercent, "decimal", kit.Lit("%")))
+}
+
+// notation is how a kind of number is written in a field.
+type notation[V any] struct {
+	read   func(text string) (*V, kit.Text)
+	write  func(V) string
+	keypad string            // of a phone: "numeric" or "decimal"
+	unit   rx.Getter[string] // shown before the number; it may change with the record
+	suffix kit.Text
+	unseen bool // the label is only read out, because the words beside the field say it
+}
+
+func wholeNumbers(read func(string) (int64, kit.Text), write func(int64) string, keypad string, suffix kit.Text) notation[int] {
+	return notation[int]{
+		read: func(text string) (*int, kit.Text) {
+			number, wrong := read(text)
+			return new(int(number)), wrong
+		},
+		write: func(number int) string { return write(int64(number)) }, keypad: keypad, suffix: suffix,
+	}
+}
+
+// errUnread stops an unreadable number from reaching the record. The person never sees it: the
+// field's Validate says what is wrong, in words that can be translated.
+var errUnread = errors.New("the number cannot be read")
+
+func numberInput[T any, V comparable](model *validate.TypedForm[T], field widgets.Field, get func(T) *V, set func(*T, *V), n notation[V]) widgets.FormField[T] {
+	read := func(text string) (*V, kit.Text) {
+		if strings.TrimSpace(text) == "" {
+			return nil, kit.Text{}
+		}
+		return n.read(text)
+	}
+	write := func(value *V) string {
+		if value == nil {
+			return ""
+		}
+		return n.write(*value)
+	}
+	typed := validate.RegisterFieldEqual(model, field.Name, rx.NewLens(get, set), func(a, b *V) bool {
+		return a == b || a != nil && b != nil && *a == *b
+	})
+	binding := widgets.BindTypedField(typed.StringAdapter(func(text string) (*V, error) {
+		value, wrong := read(text)
+		if !wrong.Zero() {
+			return nil, errUnread
+		}
+		return value, nil
+	}, write))
+	drawn := numberField{Field: field, keypad: n.keypad, unit: n.unit, suffix: n.suffix, unseen: n.unseen, tidy: func(text string) (string, kit.Text) {
+		value, wrong := read(text)
+		if !wrong.Zero() {
+			return "", wrong
+		}
+		return write(value), kit.Text{}
+	}}
+	return widgets.FormField[T]{Field: drawn.complete(), Binding: binding}
+}
+
+// numberField is how a number is drawn, whatever its kind and its record are.
+type numberField struct {
+	widgets.Field
+	// tidy writes a number that was typed the way the app does, or says what is wrong with it.
+	tidy   func(text string) (string, kit.Text)
+	keypad string
+	unit   rx.Getter[string]
+	suffix kit.Text
+	unseen bool
+}
+
+func (n numberField) complete() widgets.Field {
+	field, reread := n.Field, func(context.Context, widgets.FieldBinding) {}
+	if n.unit != nil {
+		reread = rereadWith(n.unit) // from now on, not only while the field is on screen
+	}
+	field.Validate = func(text string, values func(string) string) kit.Text {
+		if _, wrong := n.tidy(text); !wrong.Zero() || n.Validate == nil {
+			return wrong
+		}
+		return n.Validate(text, values)
+	}
+	field.Render = func(ctx context.Context, b widgets.FieldBinding) h.Node {
+		if !isReading(ctx) {
+			reread(ctx, b)
+		}
+		return n.draw(ctx, b)
+	}
+	return field
+}
+
+func (n numberField) draw(ctx context.Context, b widgets.FieldBinding) h.Node {
+	prefix := kit.Text{}
+	if n.unit != nil {
+		prefix = kit.Fn(n.unit)
+	}
+	if isReading(ctx) {
+		return h.T(withUnit(ctx, prefix.Resolve(ctx), b.Value.Peek(), n.suffix))
+	}
+	wrong := rx.NewEqual(kit.Text{}, nil)
+	common, label := controlOf(b), b.Label
+	if n.unseen {
+		common.AriaLabel, label = label, kit.Text{}
+	}
+	return kit.TextField(ctx, kit.TextFieldOpts{
+		Common: common, Label: label, Placeholder: n.Placeholder, Required: n.Required,
+		Value: mirror(ctx, b.Value), Prefix: prefix, Suffix: n.suffix, InputMode: n.keypad, Autocomplete: "off", NoSpellcheck: true,
+		Invalid: func(t *rx.Track) bool { return !b.Error(t).Zero() || !wrong.Get(t).Zero() },
+		Error:   kit.Fn(func(t *rx.Track) string { return firstOf(b.Error(t), wrong.Get(t)).Getter(ctx)(t) }),
+		OnInput: func(text string) { wrong.Set(kit.Text{}); b.Set(text) },
+		OnChange: func(text string) {
+			tidied, why := n.tidy(text)
+			if wrong.Set(why); why.Zero() {
+				b.Set(tidied)
+			}
+		},
+	})
+}
+
+// rereadWith reads a field again when its unit changes, because "12.50" is an amount in dollars but
+// not in yen. Zeros after the point go, so that changing the currency of $20.00 just works. The
+// unit may also change while the field is not on screen.
+func rereadWith(unit rx.Getter[string]) func(context.Context, widgets.FieldBinding) {
+	before := unit(rx.Untracked())
+	return func(ctx context.Context, b widgets.FieldBinding) {
+		rx.WatchSync(ctx, func(t *rx.Track) {
+			after := unit(t)
+			if after == before {
+				return
+			}
+			before = after
+			text := b.Value.Peek()
+			if whole, fraction, _ := strings.Cut(text, "."); strings.Trim(fraction, "0") == "" {
+				text = whole
+			}
+			b.Set(text)
+		})
+	}
+}
+
+// mirror gives a control a signal of its own that follows the form's value.
+func mirror(ctx context.Context, value rx.Read[string]) *rx.Signal[string] {
+	out := rx.New(value.Peek())
+	rx.WatchSync(ctx, func(t *rx.Track) { out.Set(value.Get(t)) })
+	return out
+}
+
+// controlOf is what the form tells a control that draws itself.
+func controlOf(b widgets.FieldBinding) kit.Common {
+	return kit.Common{ID: b.ID, Disabled: b.Disabled, Description: b.Help, Attrs: []h.Item{h.Ref(b.Ref)}}
+}
+
+func firstOf(texts ...kit.Text) kit.Text {
+	for _, text := range texts {
+		if !text.Zero() {
+			return text
+		}
+	}
+	return kit.Text{}
+}

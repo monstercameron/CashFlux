@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/store"
@@ -18,7 +19,7 @@ func TestPutSettingsViewerWritesPerPersonStateButNotHouseholdSettings(t *testing
 	app.SetActiveRoleFunc(func() domain.MemberRole { return role })
 	base := app.Settings()
 	base.BaseCurrency = "USD"
-	base.FXRates = map[string]float64{"EUR": 0.9}
+	base.FXRates = currency.Quotes(map[string]float64{"EUR": 0.9})
 	if err := app.PutSettings(base); err != nil {
 		t.Fatalf("owner PutSettings: %v", err)
 	}
@@ -36,7 +37,7 @@ func TestPutSettingsViewerWritesPerPersonStateButNotHouseholdSettings(t *testing
 	}
 
 	rates := app.Settings()
-	rates.FXRates = map[string]float64{"EUR": 2}
+	rates.FXRates = currency.Quotes(map[string]float64{"EUR": 2})
 	if err := app.PutSettings(rates); !errors.Is(err, ErrReadOnly) {
 		t.Fatalf("viewer changing FXRates = %v, want ErrReadOnly", err)
 	}
@@ -50,7 +51,7 @@ func TestPutSettingsViewerWritesPerPersonStateButNotHouseholdSettings(t *testing
 	if err := app.PutSettings(flex); !errors.Is(err, ErrReadOnly) {
 		t.Fatalf("viewer changing FlexBudget = %v, want ErrReadOnly", err)
 	}
-	if got := app.Settings(); got.BaseCurrency != "USD" || got.FXRates["EUR"] != 0.9 || got.FlexBudget != 0 {
+	if got := app.Settings(); got.BaseCurrency != "USD" || got.FXRates["EUR"].String() != "0.9" || got.FlexBudget != 0 {
 		t.Fatalf("a refused write changed household settings: %+v", got)
 	}
 
@@ -101,64 +102,5 @@ func TestPutAccountRefusesAClassOrSignChangeOnceTransactionsExist(t *testing.T) 
 	unset.LiabilitySign = ""
 	if err := app.PutAccount(unset); err != nil {
 		t.Fatalf("an unset sign keeps the stored one, got %v", err)
-	}
-}
-
-func widgetPageUsing(artifactID string) domain.CustomPage {
-	return domain.CustomPage{ID: "pg", Slug: "pg", Name: "Page", CreatedAt: time.Now(),
-		Widgets: []domain.PageWidget{{ID: "w1", Type: "image", Binding: domain.WidgetBinding{ArtifactID: artifactID}}}}
-}
-
-func TestRemoveAccountDocumentKeepsAFileACustomPageWidgetUses(t *testing.T) {
-	app := newTestAppAt(t, time.Date(2026, 3, 20, 0, 0, 0, 0, time.UTC))
-	ac := docTestAccount(t, app)
-	if err := app.AttachAccountDocument(ac.ID, AccountDocumentInput{Name: "pic.pdf", MIME: "application/pdf", Data: []byte("%PDF-1.4")}); err != nil {
-		t.Fatal(err)
-	}
-	artID := app.Artifacts()[0].ID
-	if err := app.PutCustomPage(widgetPageUsing(artID)); err != nil {
-		t.Fatal(err)
-	}
-	if err := app.RemoveAccountDocument(ac.ID, artID); err != nil {
-		t.Fatal(err)
-	}
-	if len(app.Artifacts()) != 1 {
-		t.Fatal("the file was deleted although a custom-page widget is bound to it")
-	}
-}
-
-func TestDeleteAccountKeepsAFileACustomPageWidgetOrGoalImageUses(t *testing.T) {
-	app := newApp(t, false)
-	for _, id := range []string{"a", "b"} {
-		if err := app.PutAccount(refsAccount(id)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for _, name := range []string{"page.pdf", "goal.pdf", "orphan.pdf"} {
-		if err := app.AttachAccountDocument("a", AccountDocumentInput{Name: name, MIME: "application/pdf", Data: []byte("x" + name)}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	refs := storedAccount(app, "a").DocRefs
-	if len(refs) != 3 {
-		t.Fatalf("%d document refs, want 3", len(refs))
-	}
-	pageArt, goalArt, orphanArt := refs[0].ArtifactID, refs[1].ArtifactID, refs[2].ArtifactID
-	if err := app.PutCustomPage(widgetPageUsing(pageArt)); err != nil {
-		t.Fatal(err)
-	}
-	if err := app.PutGoal(domain.Goal{ID: "g", Name: "Goal", Scope: domain.ScopeShared, OwnerID: domain.GroupOwnerID, TargetAmount: money.New(1000, "USD"), CurrentAmount: money.New(0, "USD"), GoalImageArtifactID: goalArt}); err != nil {
-		t.Fatal(err)
-	}
-	if err := app.DeleteAccount("a"); err != nil {
-		t.Fatal(err)
-	}
-	for name, art := range map[string]string{"widget": pageArt, "goal image": goalArt} {
-		if _, ok, _ := app.Store().GetArtifact(art); !ok {
-			t.Fatalf("the %s artifact was deleted with the account", name)
-		}
-	}
-	if _, ok, _ := app.Store().GetArtifact(orphanArt); ok {
-		t.Fatal("an unreferenced artifact survived the account delete")
 	}
 }

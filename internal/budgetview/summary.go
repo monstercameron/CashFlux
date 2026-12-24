@@ -84,7 +84,7 @@ func PrepareSummarySpending(in SummarySpendingInput) SummarySpending {
 		if txn.Date.Before(in.Start) || !txn.Date.Before(spendEnd) {
 			continue
 		}
-		contribution, matched, issues := union.Contribution(txn)
+		contribution, matched, issues := union.Contribution(budgeting.WholeIn(txn, in.Rates, in.Base))
 		out.Issues = append(out.Issues, issues...)
 		if len(issues) > 0 {
 			out.Complete = false

@@ -10,7 +10,6 @@ var accountsViewFixKeys = Catalog{
 	// A write the accounts page could not complete. The detail is logged, not shown.
 	"accounts.writeFailed":   "That change could not be saved. Try again. If it keeps happening, reload the page.",
 	"accounts.writeReadOnly": "This household is open in a viewing role, so accounts cannot be changed here.",
-	"accounts.writeNotFound": "That account no longer exists. Reload the page and try again.",
 
 	// A write rejected because of what the person entered. One sentence per field that can fail.
 	"accounts.issue.name":            "Give the account a name.",
@@ -26,9 +25,8 @@ var accountsViewFixKeys = Catalog{
 	"accounts.issue.generic":         "Some account details are not valid. Check the form and try again.",
 
 	// More reasons a write can fail.
-	"accounts.writeRateUnavailable": "There is no exchange rate for these currencies. Enter the amount received.",
-	"accounts.writeStale":           "Your data changed in another tab. Reload and try again.",
-	"accounts.writeNotReady":        "Saving is not ready yet, so nothing was changed. Keep this page open and try again.",
+	"accounts.writeStale":    "Your data changed in another tab. Reload and try again.",
+	"accounts.writeNotReady": "Saving is not ready yet, so nothing was changed. Keep this page open and try again.",
 
 	// Names for buttons that repeat down a list. %s = the thing the button acts on.
 	"accounts.editInstitutionAria": "Edit institution %s",
@@ -39,13 +37,9 @@ var accountsViewFixKeys = Catalog{
 	"sm6.trackRateUnavailable":     "There is no exchange rate for %s, so this repeating charge could not be tracked. Add the rate in Settings and try again.",
 
 	// An institution that was removed while its editor was open.
-	"accounts.institutionGone": "That institution no longer exists. Close this and reopen the directory.",
 
-	// A sweep whose money moved but whose suggestion could not be marked as handled.
-	"acctSweep.postedUnmarked": "The money was moved, but this suggestion could not be marked as done. Check your transfers before approving it again.",
-
-	// A sweep approved for a different amount than the one this rule already moved in this period.
-	"acctSweep.alreadyPosted": "This rule already moved money in this period, so nothing new was moved.",
+	// A suggestion approved a second time.
+	"acctSweep.alreadyPosted": "This was already moved, so nothing new was moved.",
 
 	// Sweep rule removal. %s = the rule, written out as a sentence.
 	"acctSweepCfg.removeAria":    "Remove this rule: %s",

@@ -5,7 +5,7 @@ package screens
 import (
 	"testing"
 
-	"github.com/monstercameron/CashFlux/internal/rules"
+	rulekernel "github.com/monstercameron/CashFlux/internal/kernel/rules"
 	"github.com/monstercameron/GoWebComponents/v8/testkit/render"
 	"github.com/monstercameron/GoWebComponents/v8/ui"
 )
@@ -15,12 +15,11 @@ func TestRuleRowKeepsPreparedCountAndLazyPreview(t *testing.T) {
 	f := render.New(t)
 	defer f.Cleanup()
 	f.Render(ui.CreateElement(RuleRow, ruleRowProps{
-		Rule:           rules.Rule{ID: "coverage-row", Match: "cafe"},
+		Rule:           rulekernel.Row{ID: "coverage-row", Text: "cafe", Decided: 3},
 		Precedence:     1,
-		MatchCount:     3,
 		MaxMatchCount:  5,
 		ShowMatchCount: true,
-		PreviewMatches: func(limit int) ([]ruleMatchLine, int) {
+		Matches: func(_ string, limit int) ([]ruleMatchLine, int) {
 			previewCalls++
 			return []ruleMatchLine{{Date: "Jun 15, 2026", Desc: "Corner Cafe", Amount: "-$4.50"}}, 3
 		},

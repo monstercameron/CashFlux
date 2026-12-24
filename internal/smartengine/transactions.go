@@ -95,7 +95,7 @@ func t11Timeline(in Input) []smart.Insight {
 		Key:      "SMART-T11:big:" + curStart.Format("2006-01") + ":" + big.ID,
 		Severity: smart.SeverityInfo,
 	}.
-		WithTitle("smart.t11.title", "Biggest expense this month: %s", hmoneyc(bigMag, in.Base)).
+		WithTitle("smart.t11.title", "Biggest expense this month: %s", in.money(bigMag, in.Base)).
 		WithDetail("smart.t11.detail", "%s on %s is your largest single expense so far this month.", txnLabel(big), big.Date.Format("Jan 2")).
 		WithAmount(mny(bigMag, in.Base)).
 		WithAction(smart.Action{Kind: smart.ActionNavigate, Route: "/transactions", RelatedType: "transaction", RelatedID: big.ID}.
@@ -125,7 +125,7 @@ func t2Duplicates(in Input) []smart.Insight {
 			Severity: smart.SeverityWarn,
 		}.
 			WithTitle("smart.t2.title", "%s of %s", plural(int64(extra), "possible duplicate"), g.Description).
-			WithDetail("smart.t2.detail", "%s identical entries on %s for %s — merge or remove the extras.", itoa64(int64(len(g.IDs))), g.Date, hmoneyc(abs64(g.Amount), g.Currency)).
+			WithDetail("smart.t2.detail", "%s identical entries on %s for %s — merge or remove the extras.", itoa64(int64(len(g.IDs))), g.Date, in.money(abs64(g.Amount), g.Currency)).
 			WithAmount(mny(abs64(g.Amount), g.Currency)).
 			WithAction(smart.Action{Kind: smart.ActionNavigate, Route: "/transactions"}.
 				WithLabel("smart.t2.action", "Review transactions")))
@@ -154,7 +154,7 @@ func t7MissingTxn(in Input) []smart.Insight {
 			Severity: smart.SeverityWarn,
 		}.
 			WithTitle("smart.t7.title", "%s hasn't posted yet", s.Name).
-			WithDetail("smart.t7.detail", "%s usually charges about %s by %s, but no charge is recorded — check for a forgotten entry or a failed payment.", s.Name, hmoneyc(s.Amount, s.Currency), expected.Format("Jan 2")).
+			WithDetail("smart.t7.detail", "%s usually charges about %s by %s, but no charge is recorded — check for a forgotten entry or a failed payment.", s.Name, in.money(s.Amount, s.Currency), expected.Format("Jan 2")).
 			WithAmount(mny(s.Amount, s.Currency)).
 			// RelatedID is the subscription NAME, not an id: a detected subscription
 			// has no stable id (the app already links transactions to one by name via
@@ -172,6 +172,7 @@ func t7MissingTxn(in Input) []smart.Insight {
 // a recent matching charge of the same merchant and magnitude.
 func t13RefundMatch(in Input) []smart.Insight {
 	var out []smart.Insight
+	charges := newChargeIndex(in.Transactions)
 	for _, r := range in.Transactions {
 		if r.IsTransfer() || !r.Amount.IsPositive() {
 			continue
@@ -179,7 +180,7 @@ func t13RefundMatch(in Input) []smart.Insight {
 		if r.Amount.Amount < refundMinAmount {
 			continue
 		}
-		charge, ok := matchingCharge(in.Transactions, r, refundWindowDays)
+		charge, ok := charges.matching(r, refundWindowDays)
 		if !ok {
 			continue
 		}
@@ -189,7 +190,7 @@ func t13RefundMatch(in Input) []smart.Insight {
 			Key:      "SMART-T13:" + r.ID,
 			Severity: smart.SeverityInfo,
 		}.
-			WithTitle("smart.t13.title", "Refund of %s from %s", hm(r.Amount), txnLabel(r)).
+			WithTitle("smart.t13.title", "Refund of %s from %s", in.amount(r.Amount), txnLabel(r)).
 			WithDetail("smart.t13.detail", "This %s credit looks like a refund of your %s charge — they net out, so it won't distort category totals.", r.Date.Format("Jan 2"), charge.Date.Format("Jan 2")).
 			WithAmount(r.Amount).
 			WithAction(smart.Action{Kind: smart.ActionNavigate, Route: "/transactions", RelatedType: "transaction", RelatedID: r.ID}.
@@ -200,25 +201,51 @@ func t13RefundMatch(in Input) []smart.Insight {
 
 // --- transaction-engine helpers ------------------------------------------
 
-// matchingCharge finds a non-transfer expense with the same merchant label and
-// magnitude as the refund r, dated within windowDays before r.
-func matchingCharge(txns []domain.Transaction, r domain.Transaction, windowDays int) (domain.Transaction, bool) {
-	cut := r.Date.AddDate(0, 0, -windowDays)
-	want := txnLabel(r)
-	for _, c := range txns {
-		if c.ID == r.ID || c.IsTransfer() || !c.Amount.IsNegative() {
+// chargeIndex groups the non-transfer expenses by currency and magnitude, each
+// group in ledger order, so matching a refund looks only at the charges that
+// could possibly match it rather than at the whole ledger.
+type chargeIndex map[chargeKey][]*domain.Transaction
+
+// chargeKey is an expense's currency and positive magnitude.
+type chargeKey struct {
+	currency string
+	minor    int64
+}
+
+func newChargeIndex(txns []domain.Transaction) chargeIndex {
+	idx := chargeIndex{}
+	for i := range txns {
+		c := &txns[i]
+		if c.IsTransfer() || !c.Amount.IsNegative() {
 			continue
 		}
-		if -c.Amount.Amount != r.Amount.Amount || c.Amount.Currency != r.Amount.Currency {
+		key := chargeKey{currency: c.Amount.Currency, minor: -c.Amount.Amount}
+		idx[key] = append(idx[key], c)
+	}
+	return idx
+}
+
+// matching finds a non-transfer expense with the same merchant label and
+// magnitude as the refund r, dated within windowDays before r. The earliest
+// such charge in ledger order wins.
+func (idx chargeIndex) matching(r domain.Transaction, windowDays int) (domain.Transaction, bool) {
+	candidates := idx[chargeKey{currency: r.Amount.Currency, minor: r.Amount.Amount}]
+	if len(candidates) == 0 {
+		return domain.Transaction{}, false
+	}
+	cut := r.Date.AddDate(0, 0, -windowDays)
+	want := txnLabel(r)
+	for _, c := range candidates {
+		if c.ID == r.ID {
 			continue
 		}
 		if c.Date.After(r.Date) || c.Date.Before(cut) {
 			continue
 		}
-		if !strings.EqualFold(txnLabel(c), want) {
+		if !strings.EqualFold(txnLabel(*c), want) {
 			continue
 		}
-		return c, true
+		return *c, true
 	}
 	return domain.Transaction{}, false
 }

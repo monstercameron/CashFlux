@@ -19,12 +19,15 @@ func TestNoSpendStreak(t *testing.T) {
 	transfer.TransferAccountID = "other"
 	income := expense(-1)
 	income.Amount = money.New(100, "USD")
+	old := expense(-200)
 	for _, tc := range []struct {
 		name      string
 		txns      []domain.Transaction
 		max, want int
 	}{
-		{"bounded empty history", nil, 90, 90},
+		{"no history yet", nil, 90, 0},
+		{"only since the first transaction", []domain.Transaction{income}, 90, 1},
+		{"at most the limit", []domain.Transaction{old}, 90, 90},
 		{"yesterday expense", []domain.Transaction{expense(-1)}, 90, 0},
 		{"today excluded", []domain.Transaction{expense(0), expense(-3)}, 90, 2},
 		{"transfers and income excluded", []domain.Transaction{transfer, income, expense(-3)}, 90, 2},

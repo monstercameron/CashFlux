@@ -168,7 +168,6 @@ var i18nSweep3Keys = Catalog{
 	"workflows.flowchartOf":        "Flowchart of %s",
 	"members.dateLongSample":       "Jan 2, 2006",
 	"paydayPre.payTask":            "Pay %s",
-	"rulecond.fieldPlaceholder":    "— Field —",
 	"smart.useSuggestionAria":      "Use suggestion: %s",
 	"smart.useSuggestion":          "Use \"%s\"",
 	"studio.rowsCap":               "Up to %d rows are loaded.",

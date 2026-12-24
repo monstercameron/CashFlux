@@ -59,9 +59,9 @@ type Metrics struct {
 	queueMu     sync.Mutex
 	queueDepths map[string]int64
 
-	billingMu       sync.Mutex
-	billingEvents   map[billingMetricKey]int64
-	billingMRRCents int64
+	billingMu     sync.Mutex
+	billingEvents map[billingMetricKey]int64
+	income        func() (SubscriptionIncome, error)
 }
 
 type metricKey struct {
@@ -275,16 +275,15 @@ func (m *Metrics) ObserveBillingEvent(event, plan, status string) {
 	m.billingEvents[billingMetricKey{Event: normalizedMetricLabel(event, "unknown"), Plan: normalizedMetricLabel(plan, "unknown"), Status: normalizedMetricLabel(status, "unknown")}]++
 }
 
-func (m *Metrics) ObserveBillingMRRDelta(cents int64) {
-	if m == nil || cents == 0 {
+// MeasureIncome sets how the monthly income is worked out whenever the metrics are read. It comes from
+// the stored subscriptions, so a restart does not start it from nothing.
+func (m *Metrics) MeasureIncome(income func() (SubscriptionIncome, error)) {
+	if m == nil {
 		return
 	}
 	m.billingMu.Lock()
 	defer m.billingMu.Unlock()
-	m.billingMRRCents += cents
-	if m.billingMRRCents < 0 {
-		m.billingMRRCents = 0
-	}
+	m.income = income
 }
 
 // observeLocked accumulates one duration sample into a keyed family. Callers
@@ -394,9 +393,14 @@ func (m *Metrics) WritePrometheus(w io.Writer) {
 	for _, row := range snap.billingRows {
 		_, _ = fmt.Fprintf(w, "cashflux_billing_events_total{event=%q,plan=%q,status=%q} %d\n", row.Key.Event, row.Key.Plan, row.Key.Status, row.Value)
 	}
-	_, _ = io.WriteString(w, "# HELP cashflux_billing_mrr_cents Estimated active monthly recurring revenue in cents from billing webhooks.\n")
-	_, _ = io.WriteString(w, "# TYPE cashflux_billing_mrr_cents gauge\n")
-	_, _ = fmt.Fprintf(w, "cashflux_billing_mrr_cents %d\n", snap.billingMRRCents)
+	if snap.income != nil {
+		_, _ = io.WriteString(w, "# HELP cashflux_billing_mrr_cents Monthly income in cents from the stored subscriptions that are active and paid for.\n")
+		_, _ = io.WriteString(w, "# TYPE cashflux_billing_mrr_cents gauge\n")
+		_, _ = fmt.Fprintf(w, "cashflux_billing_mrr_cents %d\n", snap.income.Cents)
+		_, _ = io.WriteString(w, "# HELP cashflux_billing_unpriced_subscriptions Active and paid subscriptions that the income leaves out because the price of their plan is not known.\n")
+		_, _ = io.WriteString(w, "# TYPE cashflux_billing_unpriced_subscriptions gauge\n")
+		_, _ = fmt.Fprintf(w, "cashflux_billing_unpriced_subscriptions %d\n", snap.income.Unpriced)
+	}
 }
 
 type metricRow struct {
@@ -447,7 +451,7 @@ type metricsSnapshot struct {
 	dbRows                   []namedMetricRow
 	queueDepths              []labelMetricRow
 	billingRows              []billingMetricRow
-	billingMRRCents          int64
+	income                   *SubscriptionIncome // nil when it cannot be worked out
 }
 
 func (m *Metrics) snapshot() metricsSnapshot {
@@ -489,8 +493,13 @@ func (m *Metrics) snapshot() metricsSnapshot {
 
 	m.billingMu.Lock()
 	snap.billingRows = billingMetricRows(m.billingEvents)
-	snap.billingMRRCents = m.billingMRRCents
+	measure := m.income
 	m.billingMu.Unlock()
+	if measure != nil {
+		if income, err := measure(); err == nil {
+			snap.income = &income
+		}
+	}
 
 	return snap
 }

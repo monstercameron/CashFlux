@@ -1,0 +1,200 @@
+// SPDX-License-Identifier: MIT
+
+package accounts_test
+
+import (
+	"errors"
+	"math"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/monstercameron/CashFlux/internal/bills"
+	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
+	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/settings"
+)
+
+// The checking account holds 86.00 after its two transactions, and 100.00 is owed on the card.
+
+func payCard() accounts.Transfer {
+	return accounts.Transfer{ID: "pay", FromAccountID: "checking", ToAccountID: "card", Amount: usd(20_00), Description: "Pay the card"}
+}
+
+func TestTransferDoesWhatThePreviewSays(t *testing.T) {
+	f, api := household(t)
+	ask := payCard()
+	fee := usd(1_50)
+	ask.Fee = &fee
+	ask.Bill = &accounts.BillDue{ID: "card", Day: day(9)}
+	preview, err := api.PreviewTransfer(t.Context(), ask)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := accounts.TransferPreview{Day: preview.Day, Fee: fee,
+		From: accounts.TransferSide{AccountID: "checking", Account: "Checking", Before: usd(86_00), Change: usd(-21_50), After: usd(64_50)},
+		To:   accounts.TransferSide{AccountID: "card", Account: "Card", Debt: true, Before: usd(-100_00), Change: usd(20_00), After: usd(-80_00)},
+	}
+	if preview != want {
+		t.Fatalf("preview = %+v\nwant      %+v", preview, want)
+	}
+	if y, m, d := preview.Day.Date(); y != kerneltest.Now.Year() || m != kerneltest.Now.Month() || d != kerneltest.Now.Day() {
+		t.Fatalf("a transfer without a day is on %v", preview.Day)
+	}
+
+	ask.Shown = &preview
+	done, err := api.Transfer(t.Context(), ask)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id, shown := range map[string]accounts.TransferSide{"checking": want.From, "card": want.To} {
+		if got, err := api.Balance(t.Context(), id); err != nil || got.Now != shown.After {
+			t.Errorf("%s holds %v, %v; the preview said %v", id, got.Now, err, shown.After)
+		}
+	}
+	out, in := record(t, f, kernel.Transactions, done.OutID), record(t, f, kernel.Transactions, done.InID)
+	if out.TransferGroupID == "" || out.TransferGroupID != in.TransferGroupID || out.Payee != "Card" || in.Payee != "Checking" ||
+		out.Desc != "Pay the card" || out.Source != domain.TxnSourceManual {
+		t.Errorf("booked %+v and %+v", out, in)
+	}
+	paid, err := kernel.Query(t.Context(), f.Kernel, func(r kernel.Reader) (string, error) {
+		raw, _, err := kernel.Value(r, kernel.Values, bills.PaidKey)
+		return raw, err
+	})
+	if err != nil || !strings.Contains(paid, "card|2026-03-09") {
+		t.Errorf("paid bills = %q, %v", paid, err)
+	}
+	if again, err := api.Transfer(t.Context(), ask); err != nil || again.Changed() || again.OutID != done.OutID {
+		t.Errorf("sending it twice: %+v, %v", again, err)
+	}
+}
+
+func TestTransferIsRefusedWhenSomethingElseWouldHappen(t *testing.T) {
+	f, api := household(t)
+	ask := payCard()
+	preview, err := api.PreviewTransfer(t.Context(), ask)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ask.Shown = &preview
+	kerneltest.Seed(t, f, kernel.Transactions,
+		domain.Transaction{ID: "late", AccountID: "checking", Date: day(4), Amount: usd(-50_00), Desc: "Late"})
+	before := f.Store.Dump()
+	if _, err := api.Transfer(t.Context(), ask); !errors.Is(err, kernel.ErrConflict) {
+		t.Errorf("with another balance than shown: %v", err)
+	}
+	if !reflect.DeepEqual(before, f.Store.Dump()) {
+		t.Error("a refused transfer wrote something")
+	}
+	ask.Shown = nil
+	if _, err := api.Transfer(t.Context(), ask); err != nil {
+		t.Fatal(err)
+	}
+	ask.Amount = usd(21_00)
+	if _, err := api.Transfer(t.Context(), ask); !errors.Is(err, kernel.ErrExists) {
+		t.Errorf("the same id for another amount: %v", err)
+	}
+}
+
+func TestTransferBetweenCurrencies(t *testing.T) {
+	f, api := household(t)
+	euro := asset("euro", "Euro", domain.TypeSavings)
+	euro.Currency, euro.OpeningBalance = "EUR", money.New(0, "EUR")
+	kerneltest.Seed(t, f, kernel.Accounts, euro)
+	ask := accounts.Transfer{ID: "x", FromAccountID: "checking", ToAccountID: "euro", Amount: usd(10_00)}
+
+	if _, err := api.PreviewTransfer(t.Context(), ask); err == nil {
+		t.Fatal("moved money without a rate")
+	} else if got := problemCodes(t, err); !reflect.DeepEqual(got, []string{"received=accounts.problem.noRate"}) {
+		t.Fatalf("problems = %v", got)
+	}
+	received := money.New(9_10, "EUR")
+	ask.Received = &received
+	if got, err := api.PreviewTransfer(t.Context(), ask); err != nil || got.To.Change != received || got.Converted {
+		t.Fatalf("with what arrived: %+v, %v", got, err)
+	}
+	if _, err := f.Kernel.Do(t.Context(), kernel.Command{Name: "test.rates", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+		return kernel.PutSettings(tx, settings.Settings{BaseCurrency: "USD", FXRates: currency.Quotes(map[string]float64{"EUR": 2})})
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	ask.Received = nil
+	if got, err := api.PreviewTransfer(t.Context(), ask); err != nil || got.To.Change != money.New(5_00, "EUR") || !got.Converted {
+		t.Fatalf("at the saved rate: %+v, %v", got, err)
+	}
+}
+
+func TestAPlannedTransferCountsWhatHappensUntilThen(t *testing.T) {
+	f, api := household(t)
+	later := kerneltest.Now.AddDate(0, 0, 10)
+	kerneltest.Seed(t, f, kernel.Transactions,
+		domain.Transaction{ID: "rent", AccountID: "checking", Date: later.AddDate(0, 0, -1), Amount: usd(-30_00), Desc: "Rent"},
+		domain.Transaction{ID: "far", AccountID: "checking", Date: later.AddDate(0, 0, 1), Amount: usd(-5_00), Desc: "Far"})
+	ask := payCard()
+	if got, err := api.PreviewTransfer(t.Context(), ask); err != nil || got.From.Before != usd(86_00) {
+		t.Errorf("today: %+v, %v", got.From, err)
+	}
+	ask.Day = later
+	if got, err := api.PreviewTransfer(t.Context(), ask); err != nil || got.From.Before != usd(56_00) {
+		t.Errorf("later: %+v, %v", got.From, err)
+	}
+	ask.Day = day(1)
+	if got, err := api.PreviewTransfer(t.Context(), ask); err != nil || got.From.Before != usd(86_00) {
+		t.Errorf("earlier: %+v, %v", got.From, err)
+	}
+}
+
+func TestTransferRefusals(t *testing.T) {
+	f, api := household(t)
+	kerneltest.Seed(t, f, kernel.Accounts, asset("house", "House", domain.TypeProperty))
+	euros, negative, most := money.New(1, "EUR"), usd(-1), usd(math.MaxInt64)
+	for name, tt := range map[string]struct {
+		change func(*accounts.Transfer)
+		want   []string
+	}{
+		"without an id":         {func(a *accounts.Transfer) { a.ID = "" }, []string{"id=accounts.problem.missing"}},
+		"to itself":             {func(a *accounts.Transfer) { a.ToAccountID = "checking" }, []string{"to=accounts.problem.sameAccount"}},
+		"from an archived one":  {func(a *accounts.Transfer) { a.FromAccountID = "old" }, []string{"from=accounts.problem.archived"}},
+		"into a house":          {func(a *accounts.Transfer) { a.ToAccountID = "house" }, []string{"to=accounts.problem.noCash"}},
+		"nothing":               {func(a *accounts.Transfer) { a.Amount = usd(0) }, []string{"amount=accounts.problem.notPositive"}},
+		"in another currency":   {func(a *accounts.Transfer) { a.Amount = euros }, []string{"amount=accounts.problem.unusable"}},
+		"with a fee below zero": {func(a *accounts.Transfer) { a.Fee = &negative }, []string{"fee=accounts.problem.notPositive"}},
+		"with too much":         {func(a *accounts.Transfer) { a.Amount, a.Fee = most, &most }, []string{"amount=accounts.problem.unusable"}},
+	} {
+		ask := payCard()
+		tt.change(&ask)
+		before := f.Store.Dump()
+		_, err := api.Transfer(t.Context(), ask)
+		if err == nil {
+			t.Errorf("%s: accepted", name)
+			continue
+		}
+		if got := problemCodes(t, err); !reflect.DeepEqual(got, tt.want) {
+			t.Errorf("%s: %v, want %v", name, got, tt.want)
+		}
+		if !reflect.DeepEqual(before, f.Store.Dump()) {
+			t.Errorf("%s: something was written", name)
+		}
+	}
+	for _, ask := range []accounts.Transfer{
+		{ID: "a", FromAccountID: "nope", ToAccountID: "card", Amount: usd(1)},
+		{ID: "a", FromAccountID: "checking", ToAccountID: "nope", Amount: usd(1)},
+	} {
+		if _, err := api.Transfer(t.Context(), ask); !errors.Is(err, kernel.ErrNotFound) {
+			t.Errorf("an account that is gone: %v", err)
+		}
+	}
+	kerneltest.Seed(t, f, kernel.Accounts)
+	f.Unreadable("nothing is paid without knowing what is paid")
+	f.Store.Write(t, "appkv", bills.PaidKey, "not a list")
+	ask := payCard()
+	ask.Bill = &accounts.BillDue{ID: "card", Day: day(9)}
+	before := f.Store.Dump()
+	if _, err := api.Transfer(t.Context(), ask); err == nil || !reflect.DeepEqual(before, f.Store.Dump()) {
+		t.Errorf("an unreadable list of paid bills was replaced: %v", err)
+	}
+}

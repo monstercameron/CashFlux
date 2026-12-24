@@ -1,0 +1,251 @@
+// SPDX-License-Identifier: MIT
+
+package budgets
+
+import (
+	"context"
+	"maps"
+	"slices"
+
+	"github.com/monstercameron/CashFlux/internal/budgeting"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/goals"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/settings"
+)
+
+func (s service) SetMethod(ctx context.Context, method Method) (kernel.Receipt, error) {
+	return s.do(ctx, "budgets.setMethod", func(tx *kernel.Tx) error {
+		var problems kernel.Problems
+		if !budgeting.Methodology(method).Valid() {
+			problems.Add("method", ProblemMethod)
+			return problems.Err()
+		}
+		household, err := kernel.Settings(tx)
+		if err != nil || household.BudgetMethodology == string(method) {
+			return err
+		}
+		before, err := s.view(tx, tx.Now())
+		if err != nil {
+			return err
+		}
+		household.BudgetMethodology = string(method)
+		if err := kernel.PutSettings(tx, household); err != nil {
+			return err
+		}
+		return startEnvelopes(tx, before, budgeting.Methodology(method))
+	})
+}
+
+// startEnvelopes starts the budgets that a change of the household's method turns into envelopes with the
+// money of their period, so that what was left or overspent long ago does not come back.
+func startEnvelopes(tx *kernel.Tx, before calendar, method budgeting.Methodology) error {
+	all, err := kernel.List(tx, kernel.Budgets)
+	if err != nil {
+		return err
+	}
+	now := before
+	now.method = method
+	for _, b := range all {
+		if before.carries(b) || !now.carries(b) {
+			continue
+		}
+		if b, err = now.startCarry(b.WithBaseCurrency(before.base), false); err != nil {
+			return err
+		}
+		if err := kernel.Put(tx, kernel.Budgets, b); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s service) SetFlexAmount(ctx context.Context, change FlexAmount) (kernel.Receipt, error) {
+	return s.do(ctx, "budgets.setFlexAmount", func(tx *kernel.Tx) error {
+		household, err := kernel.Settings(tx)
+		if err != nil {
+			return err
+		}
+		if err := checkAmount(change.Amount, household.BaseCurrency); err != nil {
+			return err
+		}
+		in, err := s.view(tx, change.Day)
+		if err != nil {
+			return err
+		}
+		plan, err := flexPlan(tx, household)
+		if err != nil {
+			return err
+		}
+		plan = plan.With(in.day, change.Amount, change.ForGood)
+		raw, err := plan.Stored()
+		if err != nil {
+			return err
+		}
+		if household.FlexBudget != plan.Usual.Amount {
+			household.FlexBudget = plan.Usual.Amount
+			if err := kernel.PutSettings(tx, household); err != nil {
+				return err
+			}
+		}
+		if raw == "" {
+			return kernel.ClearValue(tx, kernel.Values, budgeting.FlexPlanKey)
+		}
+		return kernel.SetValue(tx, kernel.Values, budgeting.FlexPlanKey, raw)
+	})
+}
+
+func flexPlan(r kernel.Reader, household settings.Settings) (budgeting.FlexPlan, error) {
+	raw, _, err := kernel.Value(r, kernel.Values, budgeting.FlexPlanKey)
+	if err != nil {
+		return budgeting.FlexPlan{}, err
+	}
+	return budgeting.ReadFlexPlan(raw, money.New(household.FlexBudget, household.BaseCurrency))
+}
+
+// checkAmount accepts zero and more in the given currency.
+func checkAmount(amount money.Money, currency string) error {
+	var problems kernel.Problems
+	if amount.Currency != currency {
+		problems.Add("amount", ProblemCurrency, currency)
+	} else if amount.IsNegative() {
+		problems.Add("amount", ProblemAmount)
+	}
+	return problems.Err()
+}
+
+func (s service) Classify(ctx context.Context, classes map[string]Class) (kernel.Receipt, error) {
+	return s.do(ctx, "budgets.classify", func(tx *kernel.Tx) error {
+		for _, id := range slices.Sorted(maps.Keys(classes)) {
+			class := domain.CategoryClass(classes[id])
+			if !class.Valid() {
+				var problems kernel.Problems
+				problems.Add(id, ProblemClass)
+				return problems.Err()
+			}
+			category, err := kernel.Require(tx, kernel.Categories, id)
+			if err != nil {
+				return err
+			}
+			if category.CategoryClass == class {
+				continue
+			}
+			category.CategoryClass = class
+			if err := kernel.Put(tx, kernel.Categories, category); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+func (s service) SetMonthlySavings(ctx context.Context, accountID string, amount money.Money) (kernel.Receipt, error) {
+	return s.do(ctx, "budgets.setMonthlySavings", func(tx *kernel.Tx) error {
+		account, err := savingsAccount(tx, accountID)
+		if err != nil {
+			return err
+		}
+		if err := checkAmount(amount, account.Currency); err != nil || account.MonthlySavings == amount {
+			return err
+		}
+		account.MonthlySavings = amount
+		return kernel.Put(tx, kernel.Accounts, account)
+	})
+}
+
+// savingsAccount returns an account with its currency, and that of its monthly amount, filled in.
+func savingsAccount(tx *kernel.Tx, id string) (domain.Account, error) {
+	account, err := kernel.Require(tx, kernel.Accounts, id)
+	if err != nil {
+		return account, err
+	}
+	if account.Currency == "" {
+		household, err := kernel.Settings(tx)
+		if err != nil {
+			return account, err
+		}
+		account.Currency = household.BaseCurrency
+	}
+	return account, nil
+}
+
+func (s service) SpreadSavings(ctx context.Context, spread Spread) (kernel.Receipt, error) {
+	return s.do(ctx, "budgets.spreadSavings", func(tx *kernel.Tx) error {
+		in, err := s.view(tx, tx.Today())
+		if err != nil {
+			return err
+		}
+		if err := checkAmount(spread.Amount, in.base); err != nil {
+			return err
+		}
+		var accounts []domain.Account
+		var refused string
+		for _, seen := range spread.Accounts {
+			account, err := savingsAccount(tx, seen.AccountID)
+			if err != nil {
+				return err
+			}
+			if account.MonthlySavings.Amount != seen.Amount.Amount {
+				return kernel.ErrConflict
+			}
+			if _, err := in.rates.Convert(spread.Amount, account.Currency); err != nil {
+				tx.Notify(NoticeLeftOut, account.Name, account.Currency)
+				refused = account.Currency
+				continue
+			}
+			accounts = append(accounts, account)
+		}
+		if len(accounts) == 0 || !spread.Amount.IsPositive() {
+			var problems kernel.Problems
+			if refused != "" {
+				problems.Add("", ProblemRate, refused)
+			} else {
+				problems.Add("amount", ProblemNothingLeft)
+			}
+			return problems.Err()
+		}
+		return in.spread(tx, spread.Amount, accounts)
+	})
+}
+
+func (in calendar) spread(tx *kernel.Tx, amount money.Money, accounts []domain.Account) error {
+	shares, err := money.Allocate(amount.Amount, slices.Repeat([]int64{1}, len(accounts)))
+	if err != nil {
+		return err
+	}
+	for i, account := range accounts {
+		share, err := in.rates.Convert(money.New(shares[i], amount.Currency), account.Currency)
+		if err != nil {
+			return err
+		}
+		total, err := money.Add(account.MonthlySavings.Amount, share.Amount)
+		if err != nil {
+			return err
+		}
+		account.MonthlySavings = money.New(total, account.Currency)
+		if err := kernel.Put(tx, kernel.Accounts, account); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s service) MatchGoal(ctx context.Context, goalID string, amount money.Money) (kernel.Receipt, error) {
+	return s.do(ctx, "budgets.matchGoal", func(tx *kernel.Tx) error {
+		goal, err := kernel.Require(tx, kernel.Goals, goalID)
+		if err != nil {
+			return err
+		}
+		if !goals.AcceptsMoney(goal) {
+			var problems kernel.Problems
+			problems.Add("goal", ProblemGoal)
+			return problems.Err()
+		}
+		if err := checkAmount(amount, goal.TargetAmount.Currency); err != nil {
+			return err
+		}
+		goal.MonthlyContribution = amount
+		return kernel.Put(tx, kernel.Goals, goal)
+	})
+}

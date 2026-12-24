@@ -39,7 +39,7 @@ func (a *App) ResumeGoal(goalID string) (domain.Goal, error) {
 }
 
 // SweepEndedGoalPauses clears any goal whose pause has elapsed (PausedUntil set
-// and not after `now`) and, for each, files ONE gentle, dismissible nudge task
+// and its day has come by `now`) and, for each, files ONE gentle, dismissible nudge task
 // linked to the goal so it resurfaces exactly once at pause end (GL7's guardrail
 // against quiet abandonment). Clearing PausedUntil is the once-guard: a swept
 // goal has a zero PausedUntil, so a later sweep won't re-fire. It returns the
@@ -55,7 +55,7 @@ func (a *App) SweepEndedGoalPauses(now time.Time, titleFor func(goalName string)
 	}
 	resumed := 0
 	for _, g := range a.Goals() {
-		if g.PausedUntil.IsZero() || g.PausedUntil.After(now) {
+		if g.PausedUntil.IsZero() || g.IsPaused(now) {
 			continue
 		}
 		g.PausedUntil = time.Time{}

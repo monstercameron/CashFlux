@@ -18,7 +18,7 @@ func TestNotificationCenterLazyFeedInitializationPreservesLiveActionsAndRemount(
 	previousCSS := css.SetSink(reportTestCSSSink{})
 	defer css.SetSink(previousCSS)
 	primaryTodoNotificationsApp(t)
-	uistate.PersistNotifyFeed([]uistate.FeedItem{{ID: "initial-seed", Title: "Seeded alert", Severity: "warning"}})
+	storeAlerts(t, []uistate.FeedItem{{ID: "initial-seed", Title: "Seeded alert", Severity: "warning"}})
 	f := render.New(t)
 	defer f.Cleanup()
 	var mount func(bool)
@@ -42,14 +42,14 @@ func TestNotificationCenterLazyFeedInitializationPreservesLiveActionsAndRemount(
 		}
 	}
 	assertRead()
-	uistate.PrependNotifyFeed([]uistate.FeedItem{{ID: "initial-new", Title: "New live alert", Severity: "critical"}})
+	storeAlerts(t, append(storedAlerts(t), uistate.FeedItem{ID: "initial-new", Title: "New live alert", Severity: "critical"}))
 	f.Stabilize()
 	if byTestID(f, "div", "notif-initial-new") == nil {
 		t.Fatal("boot/live catch-up did not reach production subscribers")
 	}
 	assertRead()
 	primaryClick(t, f, "notif-view-history")
-	uistate.PrependNotifyFeed([]uistate.FeedItem{{ID: "initial-hidden", Title: "Arrived in History", Severity: "warning"}})
+	storeAlerts(t, append(storedAlerts(t), uistate.FeedItem{ID: "initial-hidden", Title: "Arrived in History", Severity: "warning"}))
 	f.Stabilize()
 	primaryClick(t, f, "notif-view-live")
 	if byTestID(f, "div", "notif-initial-hidden") == nil {
@@ -64,8 +64,7 @@ func TestNotificationCenterLazyFeedInitializationPreservesLiveActionsAndRemount(
 		t.Fatal("remount reused an earlier feed snapshot")
 	}
 	assertRead()
-	uistate.DismissFeedItem("initial-seed")
-	f.Stabilize()
+	primaryClick(t, f, "notif-dismiss-initial-seed")
 	if byTestID(f, "div", "notif-initial-seed") != nil {
 		t.Fatal("dismissed alert reappeared from the persisted default")
 	}

@@ -131,3 +131,36 @@ func TestParseFXReply(t *testing.T) {
 		})
 	}
 }
+
+func TestACurrencyThatIsThereTwiceIsDropped(t *testing.T) {
+	rates, _, err := ParseFXReply(`{"base":"USD","asOf":"2026-03-17","rates":{"eur":1.08,"EUR":1.1,"GBP":1.27}}`, "USD")
+	if err != nil || len(rates) != 1 || rates["GBP"].String() != "1.27" {
+		t.Errorf("%v, %v", rates, err)
+	}
+}
+
+func TestParseFXReplyPlausibleBoundaries(t *testing.T) {
+	// Plausible rates satisfy 1e-12 <= rate < 1e12.
+	reply := `{"base":"USD","asOf":"2026-03-17","rates":{` +
+		`"EUR":0.000000000001,` + // exact lower bound 1e-12: kept
+		`"GBP":0.0000000000009,` + // below 1e-12: dropped
+		`"CAD":999999999999,` + // just below 1e12: kept
+		`"JPY":1000000000000` + // exact upper bound 1e12: dropped
+		`}}`
+	rates, _, err := ParseFXReply(reply, "USD")
+	if err != nil {
+		t.Fatalf("ParseFXReply error: %v", err)
+	}
+	if _, ok := rates["EUR"]; !ok {
+		t.Error("expected 1e-12 lower bound to be accepted")
+	}
+	if _, ok := rates["GBP"]; ok {
+		t.Error("expected rate below 1e-12 to be dropped")
+	}
+	if _, ok := rates["CAD"]; !ok {
+		t.Error("expected 999999999999 below 1e12 to be accepted")
+	}
+	if _, ok := rates["JPY"]; ok {
+		t.Error("expected exact 1e12 upper bound to be dropped")
+	}
+}

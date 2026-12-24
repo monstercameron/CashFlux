@@ -5,6 +5,7 @@ package store
 import (
 	"testing"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/validate"
 )
 
@@ -19,7 +20,7 @@ func TestSettingsAccessor(t *testing.T) {
 		t.Errorf("empty settings base = %q, want empty", got.BaseCurrency)
 	}
 
-	want := Settings{BaseCurrency: "EUR", OpenAIModel: "gpt-x", FXRates: map[string]float64{"USD": 0.9}}
+	want := Settings{BaseCurrency: "EUR", OpenAIModel: "gpt-x", FXRates: currency.Quotes(map[string]float64{"USD": 0.9})}
 	if err := s.PutSettings(want); err != nil {
 		t.Fatalf("PutSettings: %v", err)
 	}
@@ -27,7 +28,7 @@ func TestSettingsAccessor(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetSettings: %v", err)
 	}
-	if got.BaseCurrency != "EUR" || got.OpenAIModel != "gpt-x" || got.FXRates["USD"] != 0.9 {
+	if got.BaseCurrency != "EUR" || got.OpenAIModel != "gpt-x" || got.FXRates["USD"].String() != "0.9" {
 		t.Errorf("settings round trip = %+v", got)
 	}
 

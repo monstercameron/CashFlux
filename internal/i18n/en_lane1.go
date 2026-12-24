@@ -11,12 +11,10 @@ var lane1Keys = Catalog{
 	"rpta.scopeReset":   "Reset scope",
 	// %s = the snapshot's period label (e.g. "Jul 2026").
 	"reports.snapModalTitle": "Snapshot — %s",
-	// #54 financial audit trail: cause badges + the downstream-figures line.
+	// #54 financial audit trail: cause badges.
 	"activity.causeRule":   "Rule",
 	"activity.causeImport": "Import",
 	"activity.causeAI":     "AI assistant",
-	// %s = " · "-joined figure names (e.g. "account balance · budget progress").
-	"activity.recalc": "Recalculated: %s",
 	// #56 number provenance: the masthead figures' click-to-explain popovers.
 	"rpta.provHint": "How is this number built?",
 	// %s = "N income transactions" / "N spending transactions", %s = "N accounts".

@@ -4,114 +4,113 @@
 
 package ai
 
-import "syscall/js"
+import (
+	"syscall/js"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/aiprovider"
+)
 
 // noopCancel is returned when a request never started (e.g. a build error), so
 // callers can always invoke the returned cancel safely.
 func noopCancel() {}
 
-// FetchModels GETs the available model list from baseURL using apiKey and returns
+// FetchModels GETs the available model list of the service using apiKey and returns
 // the chat-capable model ids (via ChatModelIDs) through onResult, or a plain-English
 // message through onError. Single-shot (no retry). Returns a cancel function that
 // aborts the in-flight request and suppresses the callbacks.
-func FetchModels(apiKey, baseURL string, onResult func([]string), onError func(string)) func() {
-	return whileOn(onError, func(finish func() bool, onError func(string)) func() {
-		return fetchModels(apiKey, addressOf(baseURL), func(ids []string) {
-			if finish() {
-				onResult(ids)
-			}
-		}, onError)
-	})
+func FetchModels(agreed aiprovider.Service, apiKey string, onResult func([]string), onError func(string)) func() {
+	p, why := enter(apiKey, agreed)
+	if why.refused() {
+		onError(why.Message)
+		return noopCancel
+	}
+	return p.models(apiKey, onResult, told(onError))
 }
 
-func fetchModels(apiKey, baseURL string, onResult func([]string), onError func(string)) func() {
-	controller := js.Global().Get("AbortController").New()
-	opts := options("GET", apiKey, nil)
-	opts["signal"] = controller.Get("signal")
-	cancelled := false
-	cancel := func() {
-		if !cancelled {
-			cancelled = true
-			controller.Call("abort")
-		}
+// TryKey asks the service at an address for its models, to see whether it takes a key. It is how AI is
+// switched on: the page names the address before the person does that, and AI stays off when the key is
+// refused. So it is the one request that is made while AI is off, and nothing else may use it. agreed is the
+// service at the address that the page named, and relay is that of Route.
+func TryKey(agreed aiprovider.Service, address, relay, apiKey string, onResult func([]string), onError func(Failure)) func() {
+	address, err := aiprovider.Address(address)
+	if err != nil {
+		onError(notSent(refusedAddress))
+		return noopCancel
 	}
-	var onResp, onText, onCatch js.Func
-	release := func() { onResp.Release(); onText.Release(); onCatch.Release() }
-	status := 0
-	onResp = js.FuncOf(func(_ js.Value, args []js.Value) any {
-		status = args[0].Get("status").Int()
-		return args[0].Call("text")
-	})
-	onText = js.FuncOf(func(_ js.Value, args []js.Value) any {
-		data := []byte(args[0].String())
-		release()
-		if cancelled {
-			return nil
-		}
-		if status >= 400 {
-			onError(ErrorMessage(status, data))
-			return nil
-		}
+	if agreed == "" || agreed != aiprovider.ServiceAt(address, relay != "") {
+		onError(notSent(refusedService))
+		return noopCancel
+	}
+	return pass{address: address, relay: relay, holds: func() bool { return true }}.models(apiKey, onResult, onError)
+}
+
+func (p pass) models(apiKey string, onResult func([]string), onError func(Failure)) func() {
+	return p.send(query{method: "GET", path: "/models", key: apiKey, once: true}, func(data []byte) {
 		ids, err := ChatModelIDs(data)
 		if err != nil {
-			onError("Couldn't read the model list from OpenAI.")
-			return nil
+			onError(Failure{Message: "Couldn't read the model list from " + ServiceName(p.address) + "."})
+			return
 		}
 		onResult(ids)
-		return nil
-	})
-	onCatch = js.FuncOf(func(_ js.Value, args []js.Value) any {
-		release()
-		if cancelled {
-			return nil
-		}
-		onError("Couldn't reach OpenAI to load the model list.")
-		return nil
-	})
-	js.Global().Call("fetch", baseURL+"/models", opts).
-		Call("then", onResp).
-		Call("then", onText).
-		Call("catch", onCatch)
-	return cancel
+	}, onError)
 }
 
-// SendChat posts a chat-completions request to baseURL using the user's apiKey,
+// SendChat posts a chat-completions request to the service using the user's apiKey,
 // asynchronously. On success it calls onResult with the assistant's content and
 // the call's token usage; on any failure (build, network, API, or empty response)
 // it calls onError with a plain-English message. Exactly one of the callbacks
 // runs. It returns a cancel function that aborts the in-flight request (and any
 // pending retry); after cancel the callbacks won't fire. This is the only place
 // that talks to the network; the request/response shaping is pure (ai.go).
-func SendChat(apiKey, baseURL, model string, messages []Message, temperature float64, onResult func(string, Usage), onError func(string)) func() {
+func SendChat(agreed aiprovider.Service, apiKey, model string, messages []Message, temperature float64, onResult func(string, Usage), onError func(string)) func() {
 	body, err := BuildRequest(model, messages, temperature)
 	if err != nil {
 		onError(err.Error())
 		return noopCancel
 	}
-	return postCompletions(apiKey, baseURL, body, parseContent(onResult, onError), onError)
+	return postCompletions(agreed, apiKey, body, parseContent(onResult, told(onError)), told(onError))
 }
 
 // SendStructuredChat sends a schema-constrained chat request with model-aware
 // options. The caller must strictly decode and validate the returned JSON.
-func SendStructuredChat(apiKey, baseURL, model string, messages []Message, opts ChatOptions, schemaName string, schema []byte, onResult func(string, Usage), onError func(string)) func() {
+func SendStructuredChat(agreed aiprovider.Service, apiKey, model string, messages []Message, opts ChatOptions, schemaName string, schema []byte, onResult func(string, Usage), onError func(string)) func() {
+	return AskStructured(agreed, apiKey, model, messages, opts, schemaName, schema, onResult, told(onError))
+}
+
+// AskStructured is SendStructuredChat that says why it failed.
+func AskStructured(agreed aiprovider.Service, apiKey, model string, messages []Message, opts ChatOptions, schemaName string, schema []byte, onResult func(string, Usage), onError func(Failure)) func() {
 	body, err := BuildStructuredRequestWithOptions(model, messages, opts, schemaName, schema)
 	if err != nil {
-		onError(err.Error())
+		onError(unread(err))
 		return noopCancel
 	}
-	return postCompletions(apiKey, baseURL, body, parseContent(onResult, onError), onError)
+	return post(agreed, completion(apiKey, body, opts.Within), parseWhole(onResult, onError), onError)
 }
 
 // parseContent adapts a content+usage onResult to the raw-bytes onSuccess that
 // postCompletions expects, parsing the assistant's text via ParseResponse.
-func parseContent(onResult func(string, Usage), onError func(string)) func([]byte) {
+func parseContent(onResult func(string, Usage), onError func(Failure)) func([]byte) {
 	return func(data []byte) {
 		content, err := ParseResponse(data)
 		if err != nil {
-			onError(err.Error())
+			onError(unread(err))
 			return
 		}
 		onResult(content, ParseUsage(data))
+	}
+}
+
+// parseWhole is parseContent for an answer that has to follow a schema. One that broke off is of no use then,
+// and says so.
+func parseWhole(onResult func(string, Usage), onError func(Failure)) func([]byte) {
+	read := parseContent(onResult, onError)
+	return func(data []byte) {
+		if CutOff(data) {
+			onError(Failure{Cause: CauseCut, Message: "The answer is longer than the service can give at once."})
+			return
+		}
+		read(data)
 	}
 }
 
@@ -121,7 +120,7 @@ func parseContent(onResult func(string, Usage), onError func(string)) func([]byt
 // On success it calls onResult with the assistant's full Message (its content and/or
 // tool_calls) and the call's token usage; the caller drives the tool loop. Same async
 // contract as SendChat; returns a cancel function.
-func SendChatTools(apiKey, baseURL, model string, messages []Message, temperature float64, reasoningEffort string, tools []Tool, onResult func(Message, Usage), onError func(string)) func() {
+func SendChatTools(agreed aiprovider.Service, apiKey, model string, messages []Message, temperature float64, reasoningEffort string, tools []Tool, onResult func(Message, Usage), onError func(string)) func() {
 	// Some reasoning models reject reasoning_effort when function tools are advertised
 	// on /chat/completions (they'd need /v1/responses). Skip a known-incompatible model
 	// upfront; otherwise try with the effort and, if OpenAI rejects it for that reason,
@@ -159,7 +158,7 @@ func SendChatTools(apiKey, baseURL, model string, messages []Message, temperatur
 			}
 			onError(msg)
 		}
-		active = postCompletions(apiKey, baseURL, body, success, onErr)
+		active = postCompletions(agreed, apiKey, body, success, told(onErr))
 	}
 	start(effort)
 	return cancel
@@ -168,50 +167,60 @@ func SendChatTools(apiKey, baseURL, model string, messages []Message, temperatur
 // SendVisionChat posts a multimodal chat-completions request (a system prompt, a
 // user instruction, and one image as a data/URL) using a vision-capable model.
 // Same async contract as SendChat; returns a cancel function.
-func SendVisionChat(apiKey, baseURL, model, systemPrompt, userText, imageURL string, temperature float64, onResult func(string, Usage), onError func(string)) func() {
+func SendVisionChat(agreed aiprovider.Service, apiKey, model, systemPrompt, userText, imageURL string, temperature float64, onResult func(string, Usage), onError func(string)) func() {
 	body, err := BuildVisionRequest(model, systemPrompt, userText, imageURL, temperature)
 	if err != nil {
 		onError(err.Error())
 		return noopCancel
 	}
-	return postCompletions(apiKey, baseURL, body, parseContent(onResult, onError), onError)
+	return postCompletions(agreed, apiKey, body, parseContent(onResult, told(onError)), told(onError))
 }
 
 // SendStructuredVisionChat is SendVisionChat that additionally constrains the
 // reply to the given JSON schema (structured outputs). The reply's content is a
 // JSON string matching the schema — decode it with json.Unmarshal. Same async
 // contract; returns a cancel function.
-func SendStructuredVisionChat(apiKey, baseURL, model, systemPrompt, userText, imageURL string, temperature float64, schemaName string, schema []byte, onResult func(string, Usage), onError func(string)) func() {
-	return SendStructuredVisionChatWithOptions(apiKey, baseURL, model, systemPrompt, userText, imageURL, ChatOptions{Temperature: temperature, MaxCompletionTokens: DefaultStructuredMaxCompletionTokens}, schemaName, schema, onResult, onError)
+func SendStructuredVisionChat(agreed aiprovider.Service, apiKey, model, systemPrompt, userText, imageURL string, temperature float64, schemaName string, schema []byte, onResult func(string, Usage), onError func(string)) func() {
+	return SendStructuredVisionChatWithOptions(agreed, apiKey, model, systemPrompt, userText, imageURL, ChatOptions{Temperature: temperature, MaxCompletionTokens: DefaultStructuredMaxCompletionTokens}, schemaName, schema, onResult, onError)
 }
 
 // SendStructuredVisionChatWithOptions sends a strict-schema vision request using
 // only options supported by the selected model.
-func SendStructuredVisionChatWithOptions(apiKey, baseURL, model, systemPrompt, userText, imageURL string, opts ChatOptions, schemaName string, schema []byte, onResult func(string, Usage), onError func(string)) func() {
+func SendStructuredVisionChatWithOptions(agreed aiprovider.Service, apiKey, model, systemPrompt, userText, imageURL string, opts ChatOptions, schemaName string, schema []byte, onResult func(string, Usage), onError func(string)) func() {
+	return AskAboutPicture(agreed, apiKey, model, systemPrompt, userText, imageURL, opts, schemaName, schema, onResult, told(onError))
+}
+
+// AskAboutPicture is SendStructuredVisionChatWithOptions that says why it failed.
+func AskAboutPicture(agreed aiprovider.Service, apiKey, model, systemPrompt, userText, imageURL string, opts ChatOptions, schemaName string, schema []byte, onResult func(string, Usage), onError func(Failure)) func() {
 	body, err := BuildStructuredVisionRequestWithOptions(model, systemPrompt, userText, imageURL, opts, schemaName, schema)
 	if err != nil {
-		onError(err.Error())
+		onError(unread(err))
 		return noopCancel
 	}
-	return postCompletions(apiKey, baseURL, body, parseContent(onResult, onError), onError)
+	return post(agreed, completion(apiKey, body, opts.Within), parseWhole(onResult, onError), onError)
 }
 
 // SendStructuredFileChat is SendStructuredVisionChat but attaches a document (PDF)
 // to the user message instead of an image — the model reads the PDF's text and page
 // images natively. Same async contract; returns a cancel function.
-func SendStructuredFileChat(apiKey, baseURL, model, systemPrompt, userText, filename, fileData string, temperature float64, schemaName string, schema []byte, onResult func(string, Usage), onError func(string)) func() {
-	return SendStructuredFileChatWithOptions(apiKey, baseURL, model, systemPrompt, userText, filename, fileData, ChatOptions{Temperature: temperature, MaxCompletionTokens: DefaultStructuredMaxCompletionTokens}, schemaName, schema, onResult, onError)
+func SendStructuredFileChat(agreed aiprovider.Service, apiKey, model, systemPrompt, userText, filename, fileData string, temperature float64, schemaName string, schema []byte, onResult func(string, Usage), onError func(string)) func() {
+	return SendStructuredFileChatWithOptions(agreed, apiKey, model, systemPrompt, userText, filename, fileData, ChatOptions{Temperature: temperature, MaxCompletionTokens: DefaultStructuredMaxCompletionTokens}, schemaName, schema, onResult, onError)
 }
 
 // SendStructuredFileChatWithOptions sends a strict-schema file request using
 // only options supported by the selected model.
-func SendStructuredFileChatWithOptions(apiKey, baseURL, model, systemPrompt, userText, filename, fileData string, opts ChatOptions, schemaName string, schema []byte, onResult func(string, Usage), onError func(string)) func() {
+func SendStructuredFileChatWithOptions(agreed aiprovider.Service, apiKey, model, systemPrompt, userText, filename, fileData string, opts ChatOptions, schemaName string, schema []byte, onResult func(string, Usage), onError func(string)) func() {
+	return AskAboutFile(agreed, apiKey, model, systemPrompt, userText, filename, fileData, opts, schemaName, schema, onResult, told(onError))
+}
+
+// AskAboutFile is SendStructuredFileChatWithOptions that says why it failed.
+func AskAboutFile(agreed aiprovider.Service, apiKey, model, systemPrompt, userText, filename, fileData string, opts ChatOptions, schemaName string, schema []byte, onResult func(string, Usage), onError func(Failure)) func() {
 	body, err := BuildStructuredFileRequestWithOptions(model, systemPrompt, userText, filename, fileData, opts, schemaName, schema)
 	if err != nil {
-		onError(err.Error())
+		onError(unread(err))
 		return noopCancel
 	}
-	return postCompletions(apiKey, baseURL, body, parseContent(onResult, onError), onError)
+	return post(agreed, completion(apiKey, body, opts.Within), parseWhole(onResult, onError), onError)
 }
 
 // SendResponsesWebSearch posts a Responses API request (POST /responses) with the
@@ -222,16 +231,21 @@ func SendStructuredFileChatWithOptions(apiKey, baseURL, model, systemPrompt, use
 // Same async contract as SendChat: exactly one of onResult / onError fires;
 // the returned func() aborts the in-flight request. Retries follow the same
 // IsRetryable / RetryDelayMS policy as postCompletions.
-func SendResponsesWebSearch(apiKey, baseURL, model, input string, onResult func(text string, u Usage), onError func(string)) func() {
+func SendResponsesWebSearch(agreed aiprovider.Service, apiKey, model, input string, onResult func(text string, u Usage), onError func(string)) func() {
+	return Search(agreed, apiKey, model, input, onResult, told(onError))
+}
+
+// Search is SendResponsesWebSearch that says why it failed.
+func Search(agreed aiprovider.Service, apiKey, model, input string, onResult func(text string, u Usage), onError func(Failure)) func() {
 	body, err := BuildResponsesWebSearchRequest(model, input)
 	if err != nil {
-		onError(err.Error())
+		onError(unread(err))
 		return noopCancel
 	}
-	return postResponses(apiKey, baseURL, body, func(data []byte) {
+	return postResponses(agreed, apiKey, body, func(data []byte) {
 		text, usage, err := ParseResponsesText(data)
 		if err != nil {
-			onError(err.Error())
+			onError(unread(err))
 			return
 		}
 		onResult(text, usage)
@@ -245,257 +259,78 @@ func SendResponsesWebSearch(apiKey, baseURL, model, input string, onResult func(
 // reasoning models), the thinking level works here for gpt-5.x / o-series. On success
 // it calls onResult with the assistant's Message (content and/or tool_calls) and the
 // token usage; the caller drives the tool loop. Returns a cancel function.
-func SendResponsesChatTools(apiKey, baseURL, model string, messages []Message, temperature float64, reasoningEffort string, tools []Tool, onResult func(Message, Usage), onError func(string)) func() {
+func SendResponsesChatTools(agreed aiprovider.Service, apiKey, model string, messages []Message, temperature float64, reasoningEffort string, tools []Tool, onResult func(Message, Usage), onError func(string)) func() {
 	body, err := BuildResponsesToolRequest(model, messages, temperature, reasoningEffort, tools)
 	if err != nil {
 		onError(err.Error())
 		return noopCancel
 	}
-	return postResponses(apiKey, baseURL, body, func(data []byte) {
+	return postResponses(agreed, apiKey, body, func(data []byte) {
 		msg, usage, err := ParseResponsesChat(data)
 		if err != nil {
 			onError(err.Error())
 			return
 		}
 		onResult(msg, usage)
-	}, onError)
+	}, told(onError))
 }
 
-// postResponses is the low-level fetch helper for the Responses API endpoint
-// (POST /responses). It mirrors postCompletions in structure — AbortController,
-// retry-on-transient, js.Func lifecycle — but targets /responses instead of
-// /chat/completions.
-func postResponses(apiKey, baseURL string, body []byte, onSuccess func([]byte), onError func(string)) func() {
-	return whileOn(onError, func(finish func() bool, onError func(string)) func() {
-		return postResponsesNow(apiKey, addressOf(baseURL), body, func(data []byte) {
-			if finish() {
-				onSuccess(data)
-			}
-		}, onError)
+// postResponses sends a body to /responses. A model may think for minutes before it answers there, so
+// nothing but the caller ends the wait.
+func postResponses(agreed aiprovider.Service, apiKey string, body []byte, onSuccess func([]byte), onError func(Failure)) func() {
+	return post(agreed, query{path: "/responses", key: apiKey, body: body}, onSuccess, onError)
+}
+
+const completions = "/chat/completions"
+
+// postCompletions sends a body to /chat/completions. Each attempt has 45 seconds.
+func postCompletions(agreed aiprovider.Service, apiKey string, body []byte, onSuccess func([]byte), onError func(Failure)) func() {
+	return post(agreed, completion(apiKey, body, 0), onSuccess, onError)
+}
+
+// completion is a request to /chat/completions. within is that of ChatOptions.
+func completion(apiKey string, body []byte, within time.Duration) query {
+	if within > 0 {
+		return query{path: completions, key: apiKey, body: body, within: within, once: true}
+	}
+	return query{path: completions, key: apiKey, body: body, within: 45 * time.Second}
+}
+
+func post(agreed aiprovider.Service, q query, onSuccess func([]byte), onError func(Failure)) func() {
+	model := modelOf(q.body)
+	p, why := enter(q.key, agreed)
+	var finish finishPaid
+	p, why, finish = paidFor(p, why, model)
+	if why.refused() {
+		onError(why)
+		return noopCancel
+	}
+	q.method = "POST"
+	if q.path == completions {
+		q.body = NotKept(p.address, q.body)
+	}
+	return p.send(q, func(data []byte) {
+		finish(usageOf(q.path, data), true, true)
+		onSuccess(data)
+	}, func(why Failure) {
+		finish(Usage{}, !why.Free(), false)
+		onError(why)
 	})
 }
 
-func postResponsesNow(apiKey, baseURL string, body []byte, onSuccess func([]byte), onError func(string)) func() {
-	controller := js.Global().Get("AbortController").New()
-	opts := options("POST", apiKey, body)
-	opts["signal"] = controller.Get("signal")
-
-	cancelled := false
-	var pendingTimer js.Value
-	timerSet := false
-	cancel := func() {
-		if cancelled {
-			return
-		}
-		cancelled = true
-		controller.Call("abort")
-		if timerSet {
-			js.Global().Call("clearTimeout", pendingTimer)
-			timerSet = false
-		}
+func usageOf(path string, data []byte) Usage {
+	if path == completions {
+		return ParseUsage(data)
 	}
-
-	var attempt func(n int)
-	attempt = func(n int) {
-		if cancelled || route().Off { // whileOn reports the switch
-			return
-		}
-		var onText, onResp, onCatch js.Func
-		release := func() { onText.Release(); onResp.Release(); onCatch.Release() }
-
-		retryOrFail := func(status int, msg string) {
-			ms, ok := RetryDelayMS(n)
-			if !IsRetryable(status) || !ok {
-				onError(msg)
-				return
-			}
-			var timer js.Func
-			timer = js.FuncOf(func(js.Value, []js.Value) any {
-				timer.Release()
-				timerSet = false
-				attempt(n + 1)
-				return nil
-			})
-			pendingTimer = js.Global().Call("setTimeout", timer, ms)
-			timerSet = true
-		}
-
-		status := 0
-		onResp = js.FuncOf(func(_ js.Value, args []js.Value) any {
-			status = args[0].Get("status").Int()
-			return args[0].Call("text")
-		})
-		onText = js.FuncOf(func(_ js.Value, args []js.Value) any {
-			data := []byte(args[0].String())
-			release()
-			if cancelled {
-				return nil
-			}
-			switch {
-			case status >= 400:
-				retryOrFail(status, ErrorMessage(status, data))
-			default:
-				onSuccess(data)
-			}
-			return nil
-		})
-		onCatch = js.FuncOf(func(_ js.Value, args []js.Value) any {
-			release()
-			if cancelled {
-				return nil
-			}
-			retryOrFail(0, "Couldn't reach OpenAI. Check your internet connection and try again.")
-			return nil
-		})
-
-		js.Global().Call("fetch", baseURL+"/responses", opts).
-			Call("then", onResp).
-			Call("then", onText).
-			Call("catch", onCatch)
+	_, u, err := ParseResponsesChat(data)
+	if err == nil {
+		return u
 	}
-	attempt(0)
-	return cancel
-}
-
-// postCompletions sends a prebuilt request body to the chat-completions endpoint
-// and routes the parsed result (or a plain-English error) to the callbacks. It
-// owns the fetch promise chain, releases its js.Funcs per attempt, and retries
-// transient failures (429/5xx/network) with exponential backoff (see
-// IsRetryable / RetryDelayMS), giving up with the last error after MaxRetries.
-// It returns a cancel function: calling it aborts the in-flight fetch via an
-// AbortController, clears any pending retry timer, and suppresses the callbacks.
-func postCompletions(apiKey, baseURL string, body []byte, onSuccess func([]byte), onError func(string)) func() {
-	return whileOn(onError, func(finish func() bool, onError func(string)) func() {
-		return postCompletionsNow(apiKey, addressOf(baseURL), body, func(data []byte) {
-			if finish() {
-				onSuccess(data)
-			}
-		}, onError)
-	})
-}
-
-func postCompletionsNow(apiKey, baseURL string, body []byte, onSuccess func([]byte), onError func(string)) func() {
-	body = NotKept(baseURL, body)
-	cancelled := false
-	var pendingTimer js.Value
-	timerSet := false
-	var timeoutTimer js.Value
-	timeoutSet := false
-	var controller js.Value
-	cancel := func() {
-		if cancelled {
-			return
-		}
-		cancelled = true
-		if !controller.IsUndefined() && !controller.IsNull() {
-			controller.Call("abort")
-		}
-		if timerSet {
-			js.Global().Call("clearTimeout", pendingTimer)
-			timerSet = false
-		}
-		if timeoutSet {
-			js.Global().Call("clearTimeout", timeoutTimer)
-			timeoutSet = false
-		}
+	_, u, err = ParseResponsesText(data)
+	if err == nil {
+		return u
 	}
-
-	var attempt func(n int)
-	attempt = func(n int) {
-		if cancelled || route().Off { // whileOn reports the switch
-			return
-		}
-		controller = js.Global().Get("AbortController").New()
-		opts := options("POST", apiKey, body)
-		opts["signal"] = controller.Get("signal")
-		var onText, onResp, onCatch js.Func
-		release := func() { onText.Release(); onResp.Release(); onCatch.Release() }
-
-		// retryOrFail schedules another attempt after a backoff when the failure is
-		// transient and attempts remain; otherwise it reports msg.
-		retryOrFail := func(status int, msg string) {
-			ms, ok := RetryDelayMS(n)
-			if !IsRetryable(status) || !ok {
-				onError(msg)
-				return
-			}
-			var timer js.Func
-			timer = js.FuncOf(func(js.Value, []js.Value) any {
-				timer.Release()
-				timerSet = false
-				attempt(n + 1)
-				return nil
-			})
-			pendingTimer = js.Global().Call("setTimeout", timer, ms)
-			timerSet = true
-		}
-
-		// status is captured from the response in onResp and read in onText.
-		status := 0
-		timedOut := false
-		var timeoutFn js.Func
-		timeoutFn = js.FuncOf(func(js.Value, []js.Value) any {
-			timeoutFn.Release()
-			timeoutSet = false
-			if cancelled {
-				return nil
-			}
-			timedOut = true
-			controller.Call("abort")
-			return nil
-		})
-		timeoutTimer = js.Global().Call("setTimeout", timeoutFn, 45000)
-		timeoutSet = true
-		onResp = js.FuncOf(func(_ js.Value, args []js.Value) any {
-			status = args[0].Get("status").Int()
-			return args[0].Call("text") // a promise resolving to the response body
-		})
-		onText = js.FuncOf(func(_ js.Value, args []js.Value) any {
-			if timeoutSet {
-				js.Global().Call("clearTimeout", timeoutTimer)
-				timeoutSet = false
-				timeoutFn.Release()
-			}
-			data := []byte(args[0].String())
-			release()
-			if cancelled {
-				return nil
-			}
-			switch {
-			case status >= 400:
-				retryOrFail(status, ErrorMessage(status, data))
-			default:
-				onSuccess(data)
-			}
-			return nil
-		})
-		onCatch = js.FuncOf(func(_ js.Value, args []js.Value) any {
-			// fetch rejects on network failure, a blocked cross-origin request, or an
-			// abort; a cancelled request stays silent, otherwise treat as retryable.
-			release()
-			if cancelled {
-				return nil
-			}
-			if timeoutSet {
-				js.Global().Call("clearTimeout", timeoutTimer)
-				timeoutSet = false
-				timeoutFn.Release()
-			}
-			if timedOut {
-				retryOrFail(0, "The AI request took too long. Please try again.")
-				return nil
-			}
-			retryOrFail(0, "Couldn't reach OpenAI. Check your internet connection and try again.")
-			return nil
-		})
-
-		js.Global().Call("fetch", baseURL+"/chat/completions", opts).
-			Call("then", onResp).
-			Call("then", onText).
-			Call("catch", onCatch)
-	}
-	attempt(0)
-	return cancel
+	return Usage{}
 }
 
 // SendResponsesChatToolsStreaming is SendResponsesChatTools with the answer
@@ -507,16 +342,23 @@ func postCompletionsNow(apiKey, baseURL string, body []byte, onSuccess func([]by
 // A stream that ends without a completed event is an error, not an answer: the
 // visible text may look finished while the tool calls, token counts and finish
 // reason never arrived, and acting on that half-state is worse than retrying.
-func SendResponsesChatToolsStreaming(apiKey, baseURL, model string, messages []Message, temperature float64, reasoningEffort string, tools []Tool, onDelta func(string), onResult func(Message, Usage), onError func(string)) func() {
-	body, err := BuildStreamingResponsesToolRequest(model, messages, temperature, reasoningEffort, tools, 0)
+func SendResponsesChatToolsStreaming(agreed aiprovider.Service, apiKey, model string, messages []Message, temperature float64, reasoningEffort string, tools []Tool, onDelta func(string), onResult func(Message, Usage), onError func(string)) func() {
+	return SendAnswerStreaming(agreed, apiKey, model, messages, temperature, reasoningEffort, tools, 0, onDelta, onResult, told(onError))
+}
+
+// SendAnswerStreaming is SendResponsesChatToolsStreaming for an answer of at most longest tokens, with
+// what the model thinks before it, that says why it failed. 0 leaves the length to the model.
+func SendAnswerStreaming(agreed aiprovider.Service, apiKey, model string, messages []Message, temperature float64, reasoningEffort string, tools []Tool, longest int, onDelta func(string), onResult func(Message, Usage), onError func(Failure)) func() {
+	body, err := BuildStreamingResponsesToolRequest(model, messages, temperature, reasoningEffort, tools, longest)
 	if err != nil {
-		onError(err.Error())
+		onError(unread(err))
 		return noopCancel
 	}
 	var dec StreamDecoder
 	var final []byte
 	var streamErr string
-	return postResponsesStream(apiKey, baseURL, body,
+	var finishStream finishPaid = noopFinishPaid
+	return postResponsesStream(agreed, apiKey, body,
 		func(chunk []byte) {
 			for _, ev := range dec.Feed(chunk) {
 				switch {
@@ -531,20 +373,24 @@ func SendResponsesChatToolsStreaming(apiKey, baseURL, model string, messages []M
 		},
 		func() {
 			if streamErr != "" {
-				onError(streamErr)
+				finishStream(Usage{}, true, false)
+				onError(Failure{Message: streamErr})
 				return
 			}
 			if len(final) == 0 {
-				onError("The answer stopped part-way through. Try asking again.")
+				finishStream(Usage{}, true, false)
+				onError(Failure{Message: "The answer stopped part-way through. Try asking again."})
 				return
 			}
 			msg, usage, err := ParseResponsesChat(final)
 			if err != nil {
-				onError(err.Error())
+				finishStream(Usage{}, true, false)
+				onError(unread(err))
 				return
 			}
+			finishStream(usage, true, true)
 			onResult(msg, usage)
-		}, onError)
+		}, onError, func(f finishPaid) { finishStream = f })
 }
 
 // postResponsesStream POSTs to /responses and reads the response body as it
@@ -557,34 +403,42 @@ func SendResponsesChatToolsStreaming(apiKey, baseURL, model string, messages []M
 // starting again would either duplicate that text or replace it with a different
 // answer to the same question. A failed stream reports itself and lets the person
 // decide.
-func postResponsesStream(apiKey, baseURL string, body []byte, onChunk func([]byte), onDone func(), onError func(string)) func() {
-	return whileOn(onError, func(finish func() bool, onError func(string)) func() {
-		return postResponsesStreamNow(apiKey, addressOf(baseURL), body, onChunk, func() {
-			if finish() {
-				onDone()
-			}
-		}, onError)
-	})
-}
-
-func postResponsesStreamNow(apiKey, baseURL string, body []byte, onChunk func([]byte), onDone func(), onError func(string)) func() {
+func postResponsesStream(agreed aiprovider.Service, apiKey string, body []byte, onChunk func([]byte), onDone func(), onError func(Failure), setFinish func(finishPaid)) func() {
+	p, why := enter(apiKey, agreed)
+	var finishPaidCall finishPaid
+	p, why, finishPaidCall = paidFor(p, why, modelOf(body))
+	if why.refused() {
+		onError(why)
+		return noopCancel
+	}
+	if setFinish != nil {
+		setFinish(finishPaidCall)
+	}
 	controller := js.Global().Get("AbortController").New()
 	opts := options("POST", apiKey, body)
 	opts["headers"].(map[string]any)["Accept"] = "text/event-stream"
 	opts["signal"] = controller.Get("signal")
 
-	cancelled := false
-	cancel := func() {
-		if cancelled {
+	// over is set once the caller has its answer or its error, or wants none any more.
+	over := false
+	leave := noopCancel
+	finish := func(tell func()) {
+		if over {
 			return
 		}
-		cancelled = true
-		controller.Call("abort")
+		over = true
+		leave()
+		tell()
+	}
+	cancel := func() {
+		finishPaidCall(Usage{}, true, false)
+		finish(func() { controller.Call("abort") })
 	}
 
-	// Every js.Func allocated below is tracked so a cancelled or failed stream
-	// releases them all — a leaked callback holds its closure (and the whole
-	// conversation it captured) for the life of the page.
+	// Every js.Func allocated below is tracked so a stream that is over releases
+	// them all — a leaked callback holds its closure (and the whole conversation it
+	// captured) for the life of the page. Each step of the promise ends in one of
+	// them, so an aborted stream gets here too.
 	var funcs []js.Func
 	track := func(f js.Func) js.Func {
 		funcs = append(funcs, f)
@@ -597,11 +451,10 @@ func postResponsesStreamNow(apiKey, baseURL string, body []byte, onChunk func([]
 		funcs = nil
 	}
 
-	fail := func(msg string) {
+	fail := func(why Failure) {
+		finishPaidCall(Usage{}, !why.Free(), false)
 		release()
-		if !cancelled {
-			onError(msg)
-		}
+		finish(func() { onError(why) })
 	}
 
 	status := 0
@@ -609,16 +462,14 @@ func postResponsesStreamNow(apiKey, baseURL string, body []byte, onChunk func([]
 	var pump func()
 
 	onRead := track(js.FuncOf(func(_ js.Value, args []js.Value) any {
-		if cancelled {
+		if over {
 			release()
 			return nil
 		}
 		res := args[0]
 		if res.Get("done").Bool() {
 			release()
-			if !cancelled {
-				onDone()
-			}
+			finish(onDone)
 			return nil
 		}
 		// The chunk is a Uint8Array; copy it into Go memory before it is reused.
@@ -630,11 +481,11 @@ func postResponsesStreamNow(apiKey, baseURL string, body []byte, onChunk func([]
 		return nil
 	}))
 	onReadErr := track(js.FuncOf(func(js.Value, []js.Value) any {
-		fail("The connection to OpenAI dropped part-way through the answer. Try asking again.")
+		fail(Failure{Message: "The connection to " + ServiceName(p.address) + " dropped part-way through the answer. Try asking again."})
 		return nil
 	}))
 	pump = func() {
-		if cancelled {
+		if over {
 			release()
 			return
 		}
@@ -643,11 +494,11 @@ func postResponsesStreamNow(apiKey, baseURL string, body []byte, onChunk func([]
 
 	// An error response is JSON, not a stream, so it is read whole and explained.
 	onErrText := track(js.FuncOf(func(_ js.Value, args []js.Value) any {
-		fail(ErrorMessage(status, []byte(args[0].String())))
+		fail(answered(p.address, status, []byte(args[0].String())))
 		return nil
 	}))
 	onResp := track(js.FuncOf(func(_ js.Value, args []js.Value) any {
-		if cancelled {
+		if over {
 			release()
 			return nil
 		}
@@ -661,7 +512,7 @@ func postResponsesStreamNow(apiKey, baseURL string, body []byte, onChunk func([]
 		if !bodyStream.Truthy() {
 			// No readable body means this browser cannot stream; the caller falls
 			// back rather than showing an empty answer.
-			fail(errStreamUnsupported)
+			fail(Failure{Message: errStreamUnsupported})
 			return nil
 		}
 		reader = bodyStream.Call("getReader")
@@ -669,12 +520,18 @@ func postResponsesStreamNow(apiKey, baseURL string, body []byte, onChunk func([]
 		return nil
 	}))
 	onCatch := track(js.FuncOf(func(js.Value, []js.Value) any {
-		fail("Couldn't reach OpenAI. Check your internet connection and try again.")
+		fail(unreachable(p.address))
 		return nil
 	}))
 
-	js.Global().Call("fetch", baseURL+"/responses", opts).
+	js.Global().Call("fetch", p.to()+"/responses", opts).
 		Call("then", onResp).
 		Call("catch", onCatch)
+	leave = p.watch(func() {
+		finish(func() {
+			controller.Call("abort")
+			onError(changed)
+		})
+	})
 	return cancel
 }

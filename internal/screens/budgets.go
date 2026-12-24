@@ -5,6 +5,7 @@
 package screens
 
 import (
+	"context"
 	"encoding/json"
 	"strings"
 	"sync"
@@ -18,6 +19,8 @@ import (
 	"github.com/monstercameron/CashFlux/internal/customfields"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	budgetkernel "github.com/monstercameron/CashFlux/internal/kernel/budgets"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/period"
 	"github.com/monstercameron/CashFlux/internal/prefs"
@@ -44,25 +47,25 @@ type budgetView struct {
 	// fixtures to use the uncached helper without making production renders scan.
 	SummaryActual     int64
 	SummaryUnbudgeted int64
-	SummaryIssues   []budgeting.ViewIssue
-	SummaryReady    bool
-	SummaryKnown    bool
-	SummaryComplete bool
-	Base            string
-	Method          budgeting.Methodology
-	Statuses        []budgeting.Status
-	CatName         map[string]string
-	PaceOver        map[string]string         // budgetID → projected overspend (in-progress only)
-	PaceMark        map[string]budgetPaceMark // budgetID → even-pace tick + caption (BG3, in-progress only)
-	RollCarry       map[string]string         // budgetID → previous-period carry phrase
-	RollNeg         map[string]bool           // budgetID → carry is negative
-	RollEffCap      map[string]string         // budgetID → effective cap (when it differs from the base limit)
-	RollEffCapMath  map[string]string         // budgetID → the cap's arithmetic ("$250 limit + $50 top-up")
-	ProratedRest    map[string]string         // budgetID → even-pace amount left
-	EnvAvail        map[string]string         // budgetID → envelope balance (envelope method)
-	EnvNeg          map[string]bool           // budgetID → envelope overdrawn
-	EnvDebtStart    map[string]string         // budgetID → BG5 "starts <month> down $X" when overdrawn
-	Covered         map[string]bool           // budgetID → received cover money this period
+	SummaryIssues     []budgeting.ViewIssue
+	SummaryReady      bool
+	SummaryKnown      bool
+	SummaryComplete   bool
+	Base              string
+	Method            budgeting.Methodology
+	Statuses          []budgeting.Status
+	CatName           map[string]string
+	PaceOver          map[string]string         // budgetID → projected overspend (in-progress only)
+	PaceMark          map[string]budgetPaceMark // budgetID → even-pace tick + caption (BG3, in-progress only)
+	RollCarry         map[string]string         // budgetID → previous-period carry phrase
+	RollNeg           map[string]bool           // budgetID → carry is negative
+	RollEffCap        map[string]string         // budgetID → effective cap (when it differs from the base limit)
+	RollEffCapMath    map[string]string         // budgetID → the cap's arithmetic ("$250 limit + $50 top-up")
+	ProratedRest      map[string]string         // budgetID → even-pace amount left
+	EnvAvail          map[string]string         // budgetID → envelope balance (envelope method)
+	EnvNeg            map[string]bool           // budgetID → envelope overdrawn
+	EnvDebtStart      map[string]string         // budgetID → BG5 "starts <month> down $X" when overdrawn
+	Covered           map[string]bool           // budgetID → received cover money this period
 	// EarlyPeriod marks budgets whose own period is too young to score (C344).
 	// Three days in, nothing has been broken yet, and a card that renders that as
 	// "On track" is making a claim about the calendar, not about the household.
@@ -321,8 +324,9 @@ func computeBudgetView(app *appstate.App, activeMemberID string, vw period.Windo
 }
 
 func computeBudgetViewRaw(app *appstate.App, activeMemberID string, vw period.Window, pr prefs.Prefs, showLastMonth bool) budgetView {
-	base := budgetBaseCurrency(app.Settings().BaseCurrency)
-	rates := currency.Rates{Base: base, Rates: app.Settings().FXRates}
+	settings := app.Settings()
+	base := budgetBaseCurrency(settings.BaseCurrency)
+	rates := settings.RatesIn(base)
 	start, end := vw.Range()
 	ledger := budgetLedgerForApp(app)
 	input := budgeting.ViewInput{
@@ -330,6 +334,7 @@ func computeBudgetViewRaw(app *appstate.App, activeMemberID string, vw period.Wi
 		Period:       budgeting.ResolveViewPeriod(start, end, time.Now(), pr.WeekStartWeekday(), budgetPayCycleAnchor(pr.PayCycleAnchor)),
 		Transactions: app.Transactions(), Categories: app.Categories(), Recurring: app.Recurring(),
 		Rates: rates, Base: base, PoolRollover: pr.BudgetRolloverLeftover, ShowPrior: showLastMonth,
+		HouseholdMethod: settings.BudgetMethod(),
 	}
 	builder := newBudgetViewBuilder(input, showLastMonth)
 	budgets := budgeting.ViewBudgets(app.Budgets(), activeMemberID)
@@ -340,7 +345,7 @@ func computeBudgetViewRaw(app *appstate.App, activeMemberID string, vw period.Wi
 		builder.addBudget(budgeting.EvaluateViewBudget(budget, input))
 	}
 	builder.summarize()
-	builder.addEnvelopes(budgets, app.Settings().BudgetMethodology)
+	builder.addEnvelopes(budgets)
 	builder.addIncome(pr)
 	builder.addSavings(app, activeMemberID)
 	summary := budgetSummarySpending(ledger, app.Categories(), builder.view.Statuses, vw, showLastMonth, rates, base)
@@ -447,16 +452,19 @@ func buildBudgetRowCallbacks(app *appstate.App, base string, catName map[string]
 			// confirmations are noise, the same defect C571 fixed for duplicates.
 			// It now says what actually happens to the transactions, and the shared
 			// impact line states the reach and the reversibility.
+			seen, err := openBudget(budgetID, time.Time{})
+			if err != nil {
+				uistate.PostNotice(uistate.KernelProblem(err), true)
+				return
+			}
 			msg := uistate.T("budgets.deleteConfirmHonest", name) + " " + fundsImpactLine(budgeting.ImpactDeleteBudget)
 			uistate.ConfirmModal(msg, true, func(ok bool) {
 				if !ok {
 					return
 				}
-				if err := app.DeleteBudget(budgetID); err != nil {
-					uistate.PostNotice(budgetErrorText(err), true)
-					return
-				}
-				uistate.BumpDataRevision()
+				runBudgetsNoticed(func(ctx context.Context, api budgetkernel.API) (kernel.Receipt, error) {
+					return api.Remove(ctx, budgetID, seen.Stamp)
+				})
 			})
 		},
 		OnRemoveRecurring: func(budgetID string) {
@@ -477,18 +485,9 @@ func buildBudgetRowCallbacks(app *appstate.App, base string, catName map[string]
 				if !ok {
 					return
 				}
-				for _, b := range app.Budgets() {
-					if b.ID != budgetID {
-						continue
-					}
-					b.RecurringCover = nil
-					if err := app.PutBudget(b); err != nil {
-						uistate.PostNotice(budgetErrorText(err), true)
-						return
-					}
-					break
-				}
-				uistate.BumpDataRevision()
+				runBudgetsNoticed(func(ctx context.Context, api budgetkernel.API) (kernel.Receipt, error) {
+					return api.StopStandingCover(ctx, budgetID)
+				})
 			})
 		},
 	}

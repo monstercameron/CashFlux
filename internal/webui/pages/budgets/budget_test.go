@@ -1,0 +1,273 @@
+// SPDX-License-Identifier: MIT
+
+//go:build !js || !wasm
+
+package budgets_test
+
+import (
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/monstercameron/GoWebFrameWerks/testkit"
+
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
+	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
+)
+
+// enter puts an amount into a field at once, as pasting does. What the kernel says about it can
+// arrive between two keys, and in a native build it does.
+func enter(s *webuitest.Screen, label, amount string) { s.Field(label).Input(amount) }
+
+// line is a budget as the kernel shows it for a stretch of time.
+func line(t *testing.T, api budgets.API, view budgets.View, id string) budgets.Line {
+	t.Helper()
+	page, err := api.Page(t.Context(), view)
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(page.Budgets, func(l budgets.Line) bool { return l.ID == id })
+	if i < 0 {
+		return budgets.Line{}
+	}
+	return page.Budgets[i]
+}
+
+// inDrawer presses a button of the drawer. The page behind it may have one with the same name.
+func inDrawer(s *webuitest.Screen, name string) {
+	pressed := false
+	s.WaitFor("the button "+name+" of the drawer", func() bool {
+		for _, button := range s.QueryAll(`[role="dialog"] button`) {
+			_, disabled := button.Attr("disabled")
+			busy, _ := button.Attr("aria-busy")
+			if !pressed && strings.TrimSuffix(button.Text(), "▾") == name && !disabled && busy != "true" {
+				button.Click()
+				pressed = true
+			}
+		}
+		return pressed
+	})
+}
+
+var february = budgets.View{From: date(2, 1), To: date(2, 28)}
+
+// spare is a budget with $50 left in February.
+func spare(t *testing.T, app *webuitest.App) {
+	t.Helper()
+	kerneltest.Seed(t, app.Fixture, kernel.Budgets,
+		domain.Budget{ID: "car", Name: "Car", CategoryID: "car", OwnerID: budgets.Shared, Period: domain.PeriodMonthly, Limit: usd(10000)})
+}
+
+func TestReadABudget(t *testing.T) {
+	app, api := household(t)
+	s := open(t, app, api, "/budgets?month=2026-02&open=food")
+	s.WaitFor("the budget", has(s, "$38 over.", "$638.00 of $600.00", "Set amount", "$600.00", "Where it went", "Earlier periods", "January 2026", "$290 left", "Without a name", "Counts", "Every month"))
+	s.WaitFor("the way to help it", func() bool { return len(s.QueryAll(`[role="dialog"]`)) == 1 })
+	inDrawer(s, "Edit")
+	s.WaitFor("its form", has(s, "Edit budget", "Counts from Feb 1 on"))
+}
+
+func TestReadABudgetThatIsGone(t *testing.T) {
+	app, api := household(t)
+	s := open(t, app, api, "/budgets?open=nothing")
+	s.WaitFor("the news", has(s, "This no longer exists"))
+	inDrawer(s, "Close")
+	s.WaitFor("the drawer to close", closed(s))
+}
+
+func TestAddABudget(t *testing.T) {
+	app, api := household(t)
+	s := open(t, app, api, "/budgets")
+	s.Press("button", "Make a budget")
+	s.WaitFor("the form", has(s, "What is it for?", "You usually spend about"))
+	enter(s, "Amount", "60")
+	inDrawer(s, "Save budget")
+	s.WaitFor("the message", has(s, "Budget added"))
+	s.WaitFor("the drawer to close", closed(s))
+	s.WaitFor("its bar", has(s, "of $60"))
+	s.Press("button", "Undo")
+	s.WaitFor("the budget to go", func() bool { return len(current(t, api).Budgets) == 2 })
+}
+
+func TestTheKeyToAddABudget(t *testing.T) {
+	app, api := household(t)
+	s := open(t, app, api, "/budgets")
+	s.DispatchDocumentEventData("keydown", testkit.EventData{Key: "n"})
+	s.WaitFor("the form", has(s, "What is it for?"))
+}
+
+func TestCountItInABudgetThatExists(t *testing.T) {
+	app, api := household(t)
+	s := open(t, app, api, "/budgets")
+	s.Press("button", "Make a budget")
+	s.WaitFor("the form", has(s, "Count it in", "What is it for?"))
+	s.Press("radio", "Food")
+	s.WaitFor("what changes", has(s, "Food then counts ", " as well, in earlier periods too. Its amount stays $600"))
+	if strings.Contains(s.Text(), "What is it for?") {
+		t.Error("the fields of a new budget are still there")
+	}
+	inDrawer(s, "Save budget")
+	s.WaitFor("the message", has(s, "Food counts it now"))
+	food := func() budgets.Line {
+		lines := current(t, api).Budgets
+		return lines[slices.IndexFunc(lines, func(line budgets.Line) bool { return line.ID == "food" })]
+	}
+	if line := food(); len(line.CategoryIDs) != 2 || line.Base != usd(60000) {
+		t.Errorf("it counts %v with %v", line.CategoryIDs, line.Base)
+	}
+	s.WaitFor("the drawer to close", closed(s))
+	s.Press("button", "Undo")
+	s.WaitFor("the old budget", func() bool { return len(food().CategoryIDs) == 1 })
+}
+
+func TestAddABudgetForSomethingNew(t *testing.T) {
+	app, api := household(t)
+	s := open(t, app, api, "/budgets?open=new")
+	s.WaitFor("the form", has(s, "What is it for?"))
+	enter(s, "What is it for?", "Gifts")
+	s.Field("What is it for?").KeyDown("Enter")
+	enter(s, "Amount", "25")
+	inDrawer(s, "Save budget")
+	s.WaitFor("the message", has(s, "Budget added"))
+	names := []string{}
+	for _, category := range kerneltest.All(t, app.Fixture, kernel.Categories) {
+		names = append(names, category.Name)
+	}
+	if !slices.Contains(names, "Gifts") {
+		t.Errorf("the categories are %v", names)
+	}
+}
+
+func TestChangeAnAmount(t *testing.T) {
+	app, api := household(t)
+	s := open(t, app, api, "/budgets?edit=food")
+	s.WaitFor("the form", func() bool { return s.Field("Amount").Value() == "600.00" })
+	enter(s, "Amount", "650")
+	inDrawer(s, "Save budget")
+	s.WaitFor("the message", has(s, "Budget saved"))
+	s.WaitFor("the budget again", has(s, "$478 left, 13 days left.", "Set amount"))
+	if got := line(t, api, february, "food").Limit; got != usd(60000) {
+		t.Errorf("February has %v now", got)
+	}
+}
+
+func TestSomebodyElseChangedTheBudget(t *testing.T) {
+	app, api := household(t)
+	s := open(t, app, api, "/budgets?edit=food")
+	s.WaitFor("the form", func() bool { return s.Field("Amount").Value() == "600.00" })
+	form, err := api.Form(t.Context(), "food", date(3, 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	form.Amount = usd(70000)
+	if _, err := api.Edit(t.Context(), budgets.Edit{Draft: form.Draft, Stamp: form.Stamp}); err != nil {
+		t.Fatal(err)
+	}
+	enter(s, "Amount", "650")
+	inDrawer(s, "Save budget")
+	s.WaitFor("the question", has(s, "Use mine", "Use theirs"))
+	s.Press("button", "Use mine")
+	s.WaitFor("my amount", func() bool { return line(t, api, budgets.View{}, "food").Limit == usd(65000) })
+}
+
+func TestMoveMoney(t *testing.T) {
+	app, api := household(t)
+	spare(t, app)
+	s := open(t, app, api, "/budgets?month=2026-02")
+	s.Press("button", "Move money")
+	s.WaitFor("what the other budget gives", has(s, "gives $38, $12 left", "All covered. $38 moves now."))
+	s.Press("checkbox", "Car")
+	s.WaitFor("the free amount", has(s, "$50 free"))
+	s.Press("checkbox", "Car")
+	s.WaitFor("what it gives again", has(s, "gives $38, $12 left"))
+	inDrawer(s, "Move $38")
+	s.WaitFor("the message", has(s, "Money moved"))
+	if food, car := line(t, api, february, "food"), line(t, api, february, "car"); food.Limit != usd(63800) || car.Limit != usd(6200) {
+		t.Errorf("Food has %v and Car %v", food.Limit, car.Limit)
+	}
+	s.Press("button", "Undo")
+	s.WaitFor("the money to go back", func() bool { return line(t, api, february, "food").Limit == usd(60000) })
+}
+
+func TestTooLittleToMove(t *testing.T) {
+	app, api := household(t)
+	spare(t, app)
+	s := open(t, app, api, "/budgets?month=2026-02&cover=food")
+	s.WaitFor("the form", has(s, "gives $38, $12 left"))
+	enter(s, "Amount", "80")
+	s.WaitFor("what is missing", has(s, "$50 can move now. $30 is still missing."))
+	inDrawer(s, "Move $50")
+	s.WaitFor("the partial move", has(s, "Money moved"))
+	if food, car := line(t, api, february, "food"), line(t, api, february, "car"); food.Limit != usd(65000) || car.Limit != usd(5000) {
+		t.Errorf("Food has %v and Car %v", food.Limit, car.Limit)
+	}
+}
+
+func TestAllowMore(t *testing.T) {
+	app, api := household(t)
+	s := open(t, app, api, "/budgets?month=2026-02&cover=food")
+	s.WaitFor("what happens", has(s, "Food may spend $38 more."))
+	inDrawer(s, "Allow $38 more")
+	s.WaitFor("the message", has(s, "Money moved"))
+	if got := line(t, api, february, "food"); got.Limit != usd(63800) || got.Raised != usd(3800) {
+		t.Errorf("Food has %v, raised by %v", got.Limit, got.Raised)
+	}
+}
+
+func TestMoveMoneyToAll(t *testing.T) {
+	app, api := household(t)
+	spare(t, app)
+	kerneltest.Seed(t, app.Fixture, kernel.Budgets,
+		domain.Budget{ID: "hair", Name: "Haircuts", CategoryID: "hair", OwnerID: budgets.Shared, Period: domain.PeriodMonthly, Limit: usd(4000)})
+	s := open(t, app, api, "/budgets?month=2026-02")
+	s.WaitFor("what is over", has(s, "2 budgets need a look"))
+	s = open(t, app, api, "/budgets?month=2026-02&cover=all")
+	s.WaitFor("what the other budget gives", has(s, "gives $43, $7 left"))
+	inDrawer(s, "Move $43")
+	s.WaitFor("the money", func() bool { return line(t, api, february, "hair").Limit == usd(4500) })
+}
+
+func TestRemoveABudget(t *testing.T) {
+	app, api := household(t)
+	s := open(t, app, api, "/budgets?open=food")
+	s.WaitFor("the budget", has(s, "Where it went"))
+	inDrawer(s, "More")
+	s.Press("menuitem", "Remove budget")
+	s.WaitFor("the message", has(s, "Budget removed"))
+	s.WaitFor("the drawer to close", closed(s))
+	s.Press("button", "Undo")
+	s.WaitFor("the budget to return", func() bool { return len(current(t, api).Budgets) == 2 })
+}
+
+func TestViewersReadABudget(t *testing.T) {
+	app, api := household(t)
+	app.Identity.Become(domain.RoleViewer)
+	s := open(t, app, api, "/budgets?open=food")
+	s.WaitFor("the budget", has(s, "Where it went"))
+	for _, name := range []string{"Edit", "Move money", "Add budget", "Make a budget"} {
+		if strings.Contains(s.Text(), name) {
+			t.Errorf("a viewer is offered %q", name)
+		}
+	}
+	s = open(t, app, api, "/budgets?edit=food")
+	s.WaitFor("the page", has(s, "Every budget is on track"))
+	if !closed(s)() {
+		t.Error("a form opened")
+	}
+}
+
+func TestBudgetsOfOneMember(t *testing.T) {
+	app, api := household(t)
+	kerneltest.Seed(t, app.Fixture, kernel.Members, domain.Member{ID: "ana", Name: "Ana"}, domain.Member{ID: "ben", Name: "Ben"})
+	kerneltest.Seed(t, app.Fixture, kernel.Budgets,
+		domain.Budget{ID: "ben-car", Name: "Ben’s car", CategoryID: "car", OwnerID: "ben", Scope: domain.ScopeIndividual, Period: domain.PeriodMonthly, Limit: money.New(9000, "USD")})
+	s := open(t, app, api, "/budgets?member=ana")
+	s.WaitFor("shared budgets", has(s, "Food", "Rent"))
+	if strings.Contains(s.Text(), "Ben’s car, ") {
+		t.Error("Ana sees the budget of Ben")
+	}
+}

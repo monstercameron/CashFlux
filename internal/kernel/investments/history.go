@@ -1,0 +1,225 @@
+// SPDX-License-Identifier: MIT
+
+package investments
+
+import (
+	"slices"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/dateutil"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/holdings"
+	"github.com/monstercameron/CashFlux/internal/ledger"
+	"github.com/monstercameron/CashFlux/internal/money"
+)
+
+// moves are what happened since the window opened, none of them negative.
+type moves struct{ in, out, income, fees int64 }
+
+// state is how things stand at the end of a day.
+type state struct {
+	day   time.Time
+	worth int64
+	moves
+}
+
+// paidIn is what the worth would be without gains and losses.
+func (s state) paidIn(start int64) (int64, error) {
+	sum, err := money.Add(start, s.in)
+	if err != nil {
+		return 0, err
+	}
+	return money.Sub(sum, s.out)
+}
+
+// history is how a number of accounts did over a window, in the base currency. It has a state for
+// each day asked for and for each day on which money was paid in or taken out.
+type history []state
+
+// window says which accounts and days a history is about. The window opens with the end of from.
+type window struct {
+	accounts []domain.Account
+	from     time.Time
+	// adjustment is View.Adjustment.
+	adjustment string
+}
+
+// history works out the states. Each account is added up in its own currency, and each of its sums
+// is converted once, so that no cent is lost however many payments there were.
+func (b *books) history(w window, days []time.Time) (history, error) {
+	set := make(map[string]bool, len(w.accounts))
+	for _, account := range w.accounts {
+		set[account.ID] = true
+	}
+	entries := make(map[string][]entry, len(w.accounts))
+	stated := ledger.StatedBalances(w.adjustment)
+	days = append(slices.Clone(days), w.from, b.today)
+	for i := range b.transactions {
+		txn := &b.transactions[i]
+		if day := dayOf(txn.Date); set[txn.AccountID] && !day.After(b.today) {
+			e := entry{day: day, amount: txn.Amount.Amount, kind: kindOf(txn, stated(*txn), set)}
+			entries[txn.AccountID] = append(entries[txn.AccountID], e)
+			if e.kind == paid && day.After(w.from) {
+				days = append(days, day)
+			}
+		}
+	}
+	for _, account := range w.accounts {
+		if first, ok := ledger.FirstDay([]domain.Account{account}, b.transactions); ok && first.After(w.from) && !first.After(b.today) {
+			entries[account.ID] = append(entries[account.ID], entry{day: first, amount: account.OpeningBalance.Amount, kind: paid})
+			days = append(days, first)
+		} else {
+			entries[account.ID] = append(entries[account.ID], entry{amount: account.OpeningBalance.Amount, kind: other})
+		}
+	}
+	slices.SortFunc(days, time.Time.Compare)
+	days = slices.Compact(days)
+	out := make(history, len(days))
+	for i := range out {
+		out[i].day = days[i]
+	}
+	for _, account := range w.accounts {
+		if err := b.add(out, account, entries[account.ID], w.from); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+// kind is what a transaction means for the result.
+type kind int
+
+const (
+	// other is a change of worth that nobody paid: a stated balance, or money that went from one of
+	// the accounts to another.
+	other kind = iota
+	paid
+	income
+	spent
+)
+
+// entry is a transaction as the result sees it.
+type entry struct {
+	day    time.Time
+	amount int64
+	kind   kind
+}
+
+func kindOf(txn *domain.Transaction, stated bool, inside map[string]bool) kind {
+	switch {
+	case stated, txn.IsTransfer() && inside[txn.TransferAccountID]:
+		return other
+	case txn.IsTransfer():
+		return paid
+	case txn.Amount.IsNegative():
+		return spent
+	case txn.HoldingID != "":
+		return income
+	}
+	return paid
+}
+
+// add puts what one account did into the states.
+func (b *books) add(out history, account domain.Account, entries []entry, from time.Time) error {
+	slices.SortStableFunc(entries, func(x, y entry) int { return x.day.Compare(y.day) })
+	var now state
+	next := 0
+	for i := range out {
+		for ; next < len(entries) && !entries[next].day.After(out[i].day); next++ {
+			if err := now.take(entries[next], from); err != nil {
+				return err
+			}
+		}
+		for _, part := range []struct {
+			native int64
+			sum    *int64
+		}{{now.worth, &out[i].worth}, {now.in, &out[i].in}, {now.out, &out[i].out}, {now.income, &out[i].income}, {now.fees, &out[i].fees}} {
+			converted, err := b.rates.Convert(money.New(part.native, account.Currency), b.rates.Base)
+			if err != nil {
+				return err
+			}
+			if *part.sum, err = money.Add(*part.sum, converted.Amount); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
+// take counts one entry. What happened until the end of from is part of the start.
+func (s *state) take(e entry, from time.Time) error {
+	var err error
+	if s.worth, err = money.Add(s.worth, e.amount); err != nil || !e.day.After(from) {
+		return err
+	}
+	size, sum := e.amount, (*int64)(nil)
+	switch {
+	case e.kind == income:
+		sum = &s.income
+	case e.kind == paid && e.amount >= 0:
+		sum = &s.in
+	case e.kind == paid:
+		sum = &s.out
+	case e.kind == spent:
+		sum = &s.fees
+	default:
+		return nil
+	}
+	if size, err = money.Abs(size); err != nil {
+		return err
+	}
+	*sum, err = money.Add(*sum, size)
+	return err
+}
+
+// at returns the state on a day that is one of the history.
+func (h history) at(day time.Time) state {
+	i, _ := slices.BinarySearchFunc(h, day, func(s state, day time.Time) int { return s.day.Compare(day) })
+	return h[i]
+}
+
+// until returns the part of the history up to a day.
+func (h history) until(day time.Time) history {
+	return h[:slices.IndexFunc(h, func(s state) bool { return s.day.Equal(day) })+1]
+}
+
+// flows are the payments between the states, in the amounts that make them add up.
+func (h history) flows() ([]holdings.Worth, []holdings.Flow, error) {
+	worths := make([]holdings.Worth, len(h))
+	var flows []holdings.Flow
+	for i, s := range h {
+		worths[i] = holdings.Worth{Day: s.day, Amount: s.worth}
+		if i == 0 {
+			continue
+		}
+		before := h[i-1]
+		if s.in == before.in && s.out == before.out {
+			continue
+		}
+		amount, err := money.Sub(s.in-before.in, s.out-before.out) // neither part ever becomes less
+		if err != nil {
+			return nil, nil, err
+		}
+		flows = append(flows, holdings.Flow{Day: s.day, Amount: amount})
+	}
+	return worths, flows, nil
+}
+
+// days are those of the points of a window: from, the last day of each month, and today, or every day
+// of a window of one month.
+func (b *books) days(from time.Time, months int) []time.Time {
+	out := []time.Time{from}
+	next := func(day time.Time) time.Time {
+		return dateutil.AddMonths(dateutil.MonthStart(day.AddDate(0, 0, 1)), 1).AddDate(0, 0, -1)
+	}
+	if months == 1 {
+		next = func(day time.Time) time.Time { return day.AddDate(0, 0, 1) }
+	}
+	for day := next(from); day.Before(b.today); day = next(day) {
+		out = append(out, day)
+	}
+	if from.Before(b.today) {
+		out = append(out, b.today)
+	}
+	return out
+}

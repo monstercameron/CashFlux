@@ -23,6 +23,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/prefs"
 	"github.com/monstercameron/CashFlux/internal/smart"
+	"github.com/monstercameron/CashFlux/internal/toolperm"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 )
 
@@ -80,7 +81,7 @@ func TestAssistantFormulaCatalogRegistrationGroupsAndStrictArguments(t *testing.
 	for _, tool := range buildChatTools(app, "USD", currency.Rates{Base: "USD"}, aicontext.TierFull) {
 		if tool.spec.Function.Name == "list_formula_metrics" || tool.spec.Function.Name == "evaluate_formula" {
 			count++
-			if tool.mutates || !strings.Contains(string(tool.spec.Function.Parameters), `"snapshot"`) {
+			if tool.effect() != toolperm.EffectLocalRead || !strings.Contains(string(tool.spec.Function.Parameters), `"snapshot"`) {
 				t.Fatal("registered formula tool is not the snapshot-aware read handler")
 			}
 		}
@@ -315,7 +316,7 @@ func TestAssistantFormulaContinuationRejectsTransactionAndFXChanges(t *testing.T
 			case "fx":
 				settings := app.Settings()
 				settings.BaseCurrency = "USD"
-				settings.FXRates = map[string]float64{"EUR": 1.1}
+				settings.FXRates = currency.Quotes(map[string]float64{"EUR": 1.1})
 				if err := app.PutSettings(settings); err != nil {
 					t.Fatal(err)
 				}

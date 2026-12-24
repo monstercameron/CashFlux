@@ -3,11 +3,12 @@
 package budgetview
 
 import (
-	"math"
+	"fmt"
 	"strings"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -171,11 +172,8 @@ func (p NextMonthPlan) SetUnbudgetedAction(categoryID, action string) NextMonthP
 }
 
 // NewBudgetsToCreate builds new monthly domain.Budget records for every
-// unbudgeted category the user chose to include in the destination month (#196),
-// anchored with EffectiveFrom = DestMonth so historical months stay unchanged (#197).
+// unbudgeted category the user chose to include in the destination month (#196).
 func (p NextMonthPlan) NewBudgetsToCreate(idFn func() string) []domain.Budget {
-	destMonth := time.Date(p.DestMonth.Year(), p.DestMonth.Month(), 1, 0, 0, 0, 0, time.UTC)
-	monthKey := destMonth.Format("2006-01-02")
 	var out []domain.Budget
 	for _, r := range p.Rows {
 		if !r.IsNew || r.CategoryID == "" || r.ProposedMinor <= 0 {
@@ -186,16 +184,13 @@ func (p NextMonthPlan) NewBudgetsToCreate(idFn func() string) []domain.Budget {
 			ccy = p.Currency
 		}
 		out = append(out, domain.Budget{
-			ID:            idFn(),
-			Name:          r.Name,
-			Scope:         domain.ScopeShared,
-			OwnerID:       domain.GroupOwnerID,
-			CategoryID:    r.CategoryID,
-			Period:        domain.PeriodMonthly,
-			Limit:         money.New(r.ProposedMinor, ccy),
-			LimitHistory:  map[string]int64{monthKey: r.ProposedMinor},
-			EffectiveFrom: destMonth,
-			RolloverStart: destMonth,
+			ID:         idFn(),
+			Name:       r.Name,
+			Scope:      domain.ScopeShared,
+			OwnerID:    domain.GroupOwnerID,
+			CategoryID: r.CategoryID,
+			Period:     domain.PeriodMonthly,
+			Limit:      money.New(r.ProposedMinor, ccy),
 		})
 	}
 	return out
@@ -302,11 +297,11 @@ func (p NextMonthPlan) FitUnlockedToCeiling() NextMonthPlan {
 				monthlyIdx = i
 			}
 		}
-		scaled := int64(math.Round(float64(rows[i].ProposedMinor) * float64(targetUnlockedProj) / float64(sum.UnlockedTotal)))
-		if scaled < 0 {
-			scaled = 0
+		scaled, err := money.MulDiv(rows[i].ProposedMinor, targetUnlockedProj, sum.UnlockedTotal, money.RoundHalfAwayFromZero)
+		if err != nil {
+			return p
 		}
-		rows[i].ProposedMinor = scaled
+		rows[i].ProposedMinor = max(scaled, 0)
 		// Snap non-monthly rows to their exact round-trip monthly equivalent so
 		// displayed ProposedMinor and persisted ProjectedMonthlyMinor agree (#221).
 		if rows[i].Period != "" && rows[i].Period != domain.PeriodMonthly {
@@ -377,78 +372,29 @@ func (p NextMonthPlan) FitUnlockedToCeiling() NextMonthPlan {
 	return p
 }
 
-// ApplyToBudgets produces updated copies of only the budgets whose proposed
-// monthly limit changed, converting each monthly figure to the budget's native
-// cadence (#168) and recording LimitHistory for DestMonth while preserving the
-// source month's historical plan and any shared quarterly/annual period start
-// (#170).
-func (p NextMonthPlan) ApplyToBudgets(existing []domain.Budget) []domain.Budget {
-	byID := make(map[string]NextMonthRow, len(p.Rows))
-	for _, r := range p.Rows {
-		byID[r.BudgetID] = r
+// Amounts returns the planned amount of every budget whose monthly figure changed, by id, in the
+// budget's own cadence and currency. Zero is a plan too: no money for that month (#177).
+func (p NextMonthPlan) Amounts(existing []domain.Budget, rates currency.Rates) (map[string]money.Money, error) {
+	rows := make(map[string]NextMonthRow, len(p.Rows))
+	for _, row := range p.Rows {
+		rows[row.BudgetID] = row
 	}
-	destMonth := time.Date(p.DestMonth.Year(), p.DestMonth.Month(), 1, 0, 0, 0, 0, time.UTC)
-	monthKey := destMonth.Format("2006-01-02")
-	srcMonth := p.SourceMonth
-	if srcMonth.IsZero() {
-		srcMonth = destMonth.AddDate(0, -1, 0)
-	}
-	srcMonth = time.Date(srcMonth.Year(), srcMonth.Month(), 1, 0, 0, 0, 0, time.UTC)
-	srcMonthKey := srcMonth.Format("2006-01-02")
-
-	var updated []domain.Budget
+	amounts := map[string]money.Money{}
 	for _, b := range existing {
-		row, ok := byID[b.ID]
-		// Allow explicit $0 allocations for the destination month (#177); reject negative.
+		row, ok := rows[b.ID]
 		if !ok || row.ProposedMinor < 0 || row.ProposedMinor == row.CurrentLimitMinor {
 			continue
 		}
-		if row.Period == "" {
-			row.Period = b.Period
-		}
+		b = b.WithBaseCurrency(rates.Base)
 		if row.Currency == "" {
 			row.Currency = b.Limit.Currency
 		}
-		nativeProposed := row.NativeProposedMinor()
-		if nativeProposed < 0 {
-			continue
+		row.Period = b.Period
+		amount, err := rates.Convert(money.New(row.NativeProposedMinor(), row.Currency), b.Limit.Currency)
+		if err != nil {
+			return nil, fmt.Errorf("plan %q: %w", b.Name, err)
 		}
-		next := b
-		cp := make(map[string]int64, len(b.LimitHistory)+2)
-		hasPriorEntry := false
-		for k, v := range b.LimitHistory {
-			cp[k] = v
-			if k <= srcMonthKey {
-				hasPriorEntry = true
-			}
-		}
-		// Preserve historical source-month (and shared non-monthly period start)
-		// limit before writing the destination month (#170, #178).
-		if !hasPriorEntry {
-			priorNative := b.Limit.Amount
-			if baseAtSrc, err := budgeting.BudgetBaseAt(b, srcMonth); err == nil && baseAtSrc.Amount >= 0 {
-				priorNative = baseAtSrc.Amount
-			}
-			// Seed at the earlier of srcMonth or the budget's period start containing srcMonth
-			// so quarterly/annual periods that span srcMonth keep their original base.
-			seedTime := srcMonth
-			if ps, _ := budgeting.PeriodRange(b.Period, srcMonth, time.Sunday); !ps.IsZero() && ps.Before(seedTime) {
-				seedTime = ps
-			}
-			cp[seedTime.Format("2006-01-02")] = priorNative
-		}
-		cp[monthKey] = nativeProposed
-		next.LimitHistory = cp
-		// Update standing Limit for positive native proposals across all cadences
-		// so PutBudgetsAtomicAt(changed, destMonth) persists weekly/quarterly/annual
-		// proposals into LimitHistory at destMonth (#222, #223). Keep standing Limit
-		// positive when nativeProposed == 0 (ValidateBudget requires Limit > 0
-		// unless TrackingOnly); PutBudgetsAtomicAt records the explicit $0 at
-		// destMonth in LimitHistory (#177, #225).
-		if nativeProposed > 0 {
-			next.Limit = money.New(nativeProposed, next.Limit.Currency)
-		}
-		updated = append(updated, next)
+		amounts[b.ID] = amount
 	}
-	return updated
+	return amounts, nil
 }

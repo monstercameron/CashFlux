@@ -58,6 +58,16 @@ func (s SecureSnapshot) Read(key string) (string, bool, error) {
 	return value, present, nil
 }
 
+// WithoutCiphertexts returns the same authenticated values and read errors
+// without the original stored bytes, which are as large as the whole encrypted
+// household. Keep this form when a snapshot outlives hydration only to be read.
+// It cannot vouch for any ciphertext: EncodedRecord reports nothing, and a
+// SetSecureSnapshotBatch conditioned on it treats every record as absent, so
+// such a write fails closed rather than replacing newer data.
+func (s SecureSnapshot) WithoutCiphertexts() SecureSnapshot {
+	return SecureSnapshot{Values: s.Values, Errors: s.Errors}
+}
+
 // EncodedRecord returns the original stored bytes for an opaque recovery copy.
 // It never decrypts an unreadable record or changes the live source.
 func (s SecureSnapshot) EncodedRecord(key string) (string, bool) {

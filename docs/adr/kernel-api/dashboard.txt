@@ -1,0 +1,668 @@
+The exported API of internal/kernel/dashboard. Written by: go run ./tools/kernelgate -update
+
+const AsideShort
+const ChangeAccount
+const ChangeCategory
+const ChangeIncome
+const ChangeLarge
+const ChangePayee
+const ChangeWorth
+const Fine
+const FocusDebt
+const FocusEverything
+const FocusGoals
+const FocusMonthEnd
+const FocusPayday
+const Full
+const GoalsShort
+const Half
+const High
+const Highest
+const KeepShort
+const Less
+const Low
+const More
+const NeedBalances
+const NeedBill
+const NeedBillLate
+const NeedCopies
+const NeedImport
+const NeedNear
+const NeedOver
+const NeedOverdrawn
+const NeedRate
+const NeedReview
+const NeedStatement
+const NeedTask
+const NeedTaskDue
+const NeedTaskLate
+const Normal
+const NotCompared
+const Now
+const ProblemFocus
+const ProblemOrder
+const ProblemPeriod
+const ProblemReminder
+const ProblemTile
+const Same
+const Short
+const Small
+const Soon
+const Spent
+const TileAccounts
+const TileAttention
+const TileBills
+const TileBreakdown
+const TileBudgets
+const TileCashFlow
+const TileChanges
+const TileForecast
+const TileGoalStates
+const TileGoals
+const TileHighlight
+const TileMonth
+const TileRecap
+const TileRecent
+const TileTasks
+const TileTrend
+const TileUnconfirmed
+const TileWorth
+const Unknown
+const Wrong
+func (a Arrangement) Importance(tileID string) Importance
+func (a Arrangement) NeedOptions() NeedOptions
+func (a Arrangement) Options(tileID string) Options
+func (a Arrangement) Own(tileID string) bool
+func (a Arrangement) Place(tileID string) int
+func (o NeedOptions) Settings() widgetcfg.Config
+func (o Options) Settings() widgetcfg.Config
+func (s Setup) Done() bool
+func Focuses() []string
+func Invariants() []kernel.Hook
+func New(k *kernel.Kernel) API
+func NewOld(k *kernel.Kernel) OldAPI
+func Reactions() []kernel.Hook
+type API interface {
+// Page returns what can be spent, what needs somebody, and the figures of every tile that is
+// shown.
+Page(ctx context.Context, view View) (Page, error)
+// WhatChanged explains what moved since the previous visit.
+WhatChanged(ctx context.Context, view ChangesView) (Changes, error)
+// Arrangement returns which tiles are shown, in which order and with which settings.
+Arrangement(ctx context.Context) (Arrangement, error)
+
+// Move puts a tile in a place of the arrangement, counted from zero with hidden tiles included.
+Move(ctx context.Context, tileID string, place int) (kernel.Receipt, error)
+// Resize changes how wide a tile is: Small, Half or Full. A standard tile cannot be small, and one
+// of the household's own takes only its OwnTile.Widths. A tile is as tall as its content, so the
+// height is 1.
+Resize(ctx context.Context, tileID string, width, height int) (kernel.Receipt, error)
+// SetHidden hides tiles or shows them again.
+SetHidden(ctx context.Context, tileIDs []string, hidden bool) (kernel.Receipt, error)
+// Focus replaces the tiles with a ready-made set, one of the Focus constants.
+Focus(ctx context.Context, focus string) (kernel.Receipt, error)
+// Configure replaces the settings of a tile, or of TileAttention, which says what Needs lists.
+// Empty settings restore the standard ones.
+Configure(ctx context.Context, tileID string, settings widgetcfg.Config) (kernel.Receipt, error)
+// AddTile puts a composed tile at the end of the dashboard. A tile that is there already changes in
+// its place.
+AddTile(ctx context.Context, tile NewTile) (kernel.Receipt, error)
+// RemoveTile takes a tile off the dashboard. A composed tile is deleted.
+RemoveTile(ctx context.Context, tileID string) (kernel.Receipt, error)
+// PinnedViews returns the ids of the saved views of transactions that show on the dashboard.
+PinnedViews(ctx context.Context) ([]string, error)
+// PinView puts a saved view of transactions at the end of the dashboard, under the given tile ID: "us:"
+// and a kernel.NewID. A view has one tile. One that is there already stays as it is, and shows
+// again when it was hidden.
+PinView(ctx context.Context, tileID, viewID, title string) (kernel.Receipt, error)
+// UnpinView deletes every tile of a saved view from the dashboard, hidden ones included. The view stays.
+UnpinView(ctx context.Context, viewID string) (kernel.Receipt, error)
+
+// DismissUnconfirmed hides the balances that need confirming now, until they are confirmed and
+// become old again.
+DismissUnconfirmed(ctx context.Context) (kernel.Receipt, error)
+// DismissSetup hides the getting-started steps for good.
+DismissSetup(ctx context.Context) (kernel.Receipt, error)
+// Visit records that the dashboard was opened. After a long enough absence, what changed is
+// counted from the visit before.
+Visit(ctx context.Context) (kernel.Receipt, error)
+// CaughtUp clears what changed.
+CaughtUp(ctx context.Context) (kernel.Receipt, error)
+}
+type AccountRow struct {
+ID, Namestring
+Balancemoney.Money
+}
+type Accounts struct {
+Rows[]AccountRow
+// Total is how many accounts there are, shown or not.
+Totalint
+}
+type Arrangement struct {
+// Tiles are in the order they are shown, hidden ones included. ColSpan is Small, Half or Full.
+Tiles[]dashlayout.Item
+Hiddenwidgetvis.Set
+// Focus is the ready-made set that was chosen last.
+Focusstring
+// Settings are saved options by tile. Options and NeedOptions read them.
+Settingsmap[string]widgetcfg.Config
+// Specs are the contents of the person's own tiles, by tile.
+Specsmap[string]domain.WidgetSpec
+// Order is how the old dashboard sorts its tiles.
+Orderdashlayout.Mode
+}
+type Bill struct {
+// ID names the bill: "recurring:" and the id of a repeating payment, or the id of a debt.
+IDstring
+// AccountID is the debt the bill pays, empty for a repeating payment.
+AccountID, RecurringIDstring
+Namestring
+Duetime.Time
+// Days counts from today. It is negative for a late bill.
+Daysint
+Amountmoney.Money
+}
+type Bills struct {
+Rows[]Bill
+// Total is how many there are, shown or not, and Due what they come to.
+Totalint
+Duekernel.Total
+// Until is the last day that is looked at.
+Untiltime.Time
+}
+type Breakdown struct {
+Totalkernel.Total
+Slices[]Slice
+}
+type BudgetRow struct {
+ID, Namestring
+// Owner is the name of the member whose spending alone counts, and empty for a budget that
+// everyone shares.
+Ownerstring
+Statebudgeting.State
+Spent, Limitmoney.Money
+Percentint
+// Lacking is how far the spending is above the limit, zero below it.
+Lackingmoney.Money
+// Saving is a budget to put money into, and Short how much it still has to get, zero for others.
+Savingbool
+Shortmoney.Money
+// Pace is where Percent would be by today if the spending were even.
+Paceint
+}
+type Budgets struct {
+Rows[]BudgetRow
+// Total is how many budgets there are, shown or not. Over, Behind, Near and Fine count those that
+// could be worked out. Over are those whose limit is spent and more, and they are listed first.
+// Behind are those for saving that are short of what they are to get.
+Total, Over, Behind, Near, Fineint
+// Unavailable names the budgets that cannot be worked out, and Missing the currencies without
+// an exchange rate that keep them from it.
+Unavailable, Missing[]string
+}
+type CashDay struct {
+Daytime.Time
+Amountmoney.Money
+}
+type CashFlow struct {
+Months[]Flow
+// Compared says whether more or less came in than went out in the last of them, and Difference
+// how much.
+ComparedComparison
+Differencemoney.Money
+}
+type CashLine struct {
+// Start is Spendable.Cash, before anything of the line is paid.
+Startkernel.Total
+// Past is what the same accounts held at the end of every day of this month before today, oldest
+// first. It begins with their first record when that is later, and is nil without such a day.
+Past[]CashDay
+// Days is the balance at the end of every day, today first. What is late is taken off today.
+Days[]CashDay
+// Moves are the payments in the order they are taken off.
+Moves[]CashMove
+// Low is the first of the days with the lowest balance, and Tight whether it is one to worry about.
+LowCashDay
+Tightdues.Tightness
+// Keep is the cash that the household wants to have at all times, zero when it did not say or
+// when the page is about one member.
+Keepmoney.Money
+// Missing are the currencies without an exchange rate. Their payments are in Moves and are not
+// taken off.
+Missing[]string
+}
+type CashMove struct {
+RecordID, Namestring
+// Day is the day it is taken off: today for one that was due before.
+Daytime.Time
+// Amount is below zero, in the currency of the bill.
+Amountmoney.Money
+// Late is one that is missing. The minimum payment of a debt is not Late while it can still be
+// booked, or when a part of it came in.
+Latebool
+}
+type Change struct {
+KindChangeKind
+// Amount is not negative. Up says whether the household has more for it, and is false for net
+// worth that stayed the same.
+Amountmoney.Money
+Upbool
+AccountID, Accountstring
+// Category is empty for spending without a category.
+CategoryID, Categorystring
+Payeestring
+Countint
+// Flow is what money in and out did, and Balances what balance updates and everything else did.
+// Both can be negative.
+Flow, Balancesmoney.Money
+Evidence[]Evidence
+}
+type ChangeKind string
+type Changes struct {
+// Since is the moment of the previous visit. It is zero before there is one.
+Sincetime.Time
+// Items are the most important changes, net worth first.
+Items[]Change
+// Missing lists the currencies left out for lack of an exchange rate.
+Missing[]string
+}
+type ChangesView struct {
+// Adjustment is the description the app gives to balance corrections, in the person's language.
+Adjustment string
+}
+type Comparison string
+type Evidence struct {
+Daytime.Time
+Labelstring
+Amountmoney.Money
+}
+type Flow struct {
+// Start is the first day and End the day after the last.
+Start, Endtime.Time
+Income, Spending, Netkernel.Total
+IncomeCount, SpendingCountint
+// SavedPercent is the share of income that was kept. It is meaningless unless SavedKnown, which
+// is false without income and while an exchange rate is missing.
+SavedPercentint64
+SavedKnownbool
+}
+type Forecast struct {
+Today, In30, In60, In90kernel.Total
+// Accounts is how many accounts are counted.
+Accountsint
+}
+type GoalRow struct {
+ID, Namestring
+// Financial is false for a goal that is not about an amount of money.
+Financialbool
+Saved, Targetmoney.Money
+Percentint
+// Month is the target day, zero without one.
+Monthtime.Time
+// OnTrack means reached, or neither past its day nor behind. A goal that lacks an exchange rate
+// is Unknown and not on track.
+OnTrack, Reached, Unknownbool
+}
+type Goals struct {
+Rows[]GoalRow
+// Total is how many goals there are, shown or not, and OnTrack how many of them are on track.
+Total, OnTrackint
+}
+type Importance int
+type Late struct {
+Totalkernel.Total
+Countint
+}
+type Member struct{ ID, Name string }
+type Month struct {
+Flow
+// Before is the first day of the month before. Compared says whether less or more was spent
+// than by the same day of that month, and Difference how much.
+Beforetime.Time
+ComparedComparison
+Differencemoney.Money
+// Mover is the main category whose spending changed most, empty for spending without a
+// category. MoverChange is how much, zero when nothing changed, and MoverUp means more.
+Moverstring
+MoverUpbool
+MoverChangemoney.Money
+}
+type Need struct {
+KindNeedKind
+LevelNeedLevel
+RecordID, Namestring
+Amountmoney.Money
+Daytime.Time
+DaysLeftint
+Countint
+// Missed counts the later due dates of a late bill that have passed and are open too.
+Missedint
+// Household marks what is about the household's to-dos and not about money.
+Householdbool
+}
+type NeedKind string
+type NeedLevel int
+type NeedOptions struct {
+Bills, Budgets, Balances, Tasks, Unfinishedbool
+// BillDays is how many days ahead bills are listed: 3, 7 or 14.
+BillDaysint
+}
+type NewTile struct {
+IDstring
+Spec*domain.WidgetSpec
+Width, Heightint
+}
+type OldAPI interface {
+API
+// OldPage returns the headline figures and the figures of every tile that is shown.
+OldPage(ctx context.Context, view OldView) (OldPage, error)
+// OldWhatChanged is WhatChanged as the old screen words it.
+OldWhatChanged(ctx context.Context, view ChangesView) (OldChanges, error)
+// SetOrder picks how tiles are ordered. Changing to the person's own order keeps what is on
+// screen.
+SetOrder(ctx context.Context, order dashlayout.Mode) (kernel.Receipt, error)
+// Reset restores the standard tiles.
+Reset(ctx context.Context) (kernel.Receipt, error)
+// SetImportance ranks a tile for the order by importance.
+SetImportance(ctx context.Context, tileID string, importance Importance) (kernel.Receipt, error)
+// RemindToConfirm adds one to-do about balances that need confirming. While that to-do is
+// open, asking again returns it instead of adding another.
+RemindToConfirm(ctx context.Context, reminder Reminder) (Reminded, error)
+}
+type OldChange struct {
+attribution.Item
+Amountmoney.Money
+// Category is empty for spending without a category.
+Categorystring
+Evidence[]Evidence
+}
+type OldChanges struct {
+// Since is the moment of the previous visit. It is zero before there is one.
+Sincetime.Time
+// Items are the most important changes, net worth first.
+Items[]OldChange
+// Missing lists the currencies left out for lack of an exchange rate.
+Missing[]string
+}
+type OldGoals struct {
+dashboardview.GoalFacts
+// Featured is the goal the tile shows, nil without goals.
+Featured*dashboardview.EvaluatedGoal
+}
+type OldMovement struct {
+From, Totime.Time
+Start, End, Changemoney.Money
+}
+type OldPage struct {
+Todaytime.Time
+// Empty is true while there are neither accounts nor transactions.
+Emptybool
+// CanEdit is false for a member who may only look.
+CanEditbool
+Accountsint
+WorthOldWorth
+PeriodFlow
+SetupSetup
+TilesOldTiles
+}
+type OldRecap struct {
+recap.MonthRecap
+// Day is the last day that is counted.
+Daytime.Time
+// TopCategory and Mover are category names, empty for spending without a category.
+TopCategory, Moverstring
+// Missing lists the currencies left out for lack of an exchange rate.
+Missing[]string
+}
+type OldTaskRow struct {
+Taskdomain.Task
+// Overdue is true for an open to-do whose day has passed.
+Overduebool
+}
+type OldTasks struct {
+Rows[]OldTaskRow
+// Open and Done count all to-dos, More the open ones that do not fit.
+Open, Done, Moreint
+}
+type OldTiles struct {
+Accounts*Accounts
+Attention[]attention.Item
+Bills*Bills
+Breakdown*Breakdown
+Budgets*Budgets
+CashFlow[]Flow
+Forecast*Forecast
+Goals*OldGoals
+Highlight*insights.Anomaly
+Recap*OldRecap
+Recent[]domain.Transaction
+Tasks*OldTasks
+Trend*OldTrend
+Unconfirmed*OldUnconfirmed
+}
+type OldTrend struct {
+Points[]Point
+// Low and High include the current figure. Change runs from the first point to the current one.
+Low, High, Changemoney.Money
+// Missing lists the currencies left out for lack of an exchange rate.
+Missing[]string
+}
+type OldUnconfirmed struct {
+freshness.Coverage
+Rows[]UnconfirmedRow
+}
+type OldView struct {
+// Start is the first day of the period and End the day after its last.
+Start, Endtime.Time
+// Scope limits the accounts. The zero value is the whole household.
+Scopescope.ReportScope
+// Tiles overrides the saved arrangement: the tiles to calculate, with their settings.
+Tilesmap[string]widgetcfg.Config
+}
+type OldWorth struct {
+Assets, Debts, Netkernel.Total
+// NoRate names the accounts left out because their currency has no exchange rate.
+NoRate[]string
+// ByChoice names the accounts the household keeps out of net worth.
+ByChoice[]string
+// Converted is true when a balance in another currency is part of the total.
+Convertedbool
+// Household is the whole household's net worth, set only when the view is limited.
+Household*OldWorth
+// Month is the movement since the month began, and History the last six months.
+MonthOldMovement
+History[]Point
+}
+type Options struct {
+// Rows is how many rows a list has: 3, 5 or 10.
+Rowsint
+// Months is how far back net worth goes: 6, 12 or 60.
+Monthsint
+// AtRisk limits budgets to those that are near their limit or over it.
+AtRiskbool
+// Cleared counts only cleared transactions in account balances.
+Clearedbool
+}
+type OwnTile struct {
+Titlestring
+// Widths are those that suit it, narrowest first: Small, Half and Full. Width is the one to show it
+// in. It differs from the Arrangement when the tile was changed in Studio since it was placed.
+Widths[]int
+Widthint
+// Pinned is the saved view it shows. It is nil for a tile from Studio, which Studio draws.
+Pinned*PinnedView
+// Broken is set when it cannot be shown: its record is damaged, or it is of a kind that nothing shows
+// any more. It keeps its place and has no Widths. Title says which one it is, "—" when it has none.
+// RemoveTile takes it off the dashboard; a tile that was saved in Studio stays there as it is.
+Brokenbool
+// Unsaved is set for a figure of the old dashboard with a formula of its own, until the first Visit or
+// change stores it as a tile. Until then Studio does not know it and cannot draw it. All else is right.
+Unsavedbool
+}
+type Page struct {
+Todaytime.Time
+// Empty is true while there are neither accounts nor transactions.
+Emptybool
+// CanEdit is false for a member who may only look.
+CanEditbool
+Members[]Member
+SpendableSpendable
+// Late is every payment that is late, whatever Needs lists.
+LateLate
+// Cash is how Spendable comes about day by day. It is nil when no account holds cash.
+Cash*CashLine
+// Needs is everything that deserves a look, worst first.
+Needs[]Need
+SetupSetup
+TilesTiles
+// Own are the household's own tiles on the dashboard by tile, hidden ones included. One that cannot be
+// shown is Broken and takes nothing else away. When nothing of Studio can be read, only the pinned
+// views are here, and OwnFailed says why.
+Ownmap[string]OwnTile
+OwnFailederror
+}
+type PinnedView struct{ ViewID string }
+type Point struct {
+Daytime.Time
+Amountmoney.Money
+Nowbool
+}
+type RecentRow struct {
+ID, Namestring
+// Category is empty without one. For a split transaction it is the largest part.
+Category, Accountstring
+Daytime.Time
+Amountmoney.Money
+Transferbool
+}
+type Reminded struct {
+kernel.Receipt
+TaskIDstring
+}
+type Reminder struct {
+IDstring
+Titlestring
+}
+type Setup struct {
+// Account is done with an account that is not archived.
+Account, Transaction, Budget, Goalbool
+Dismissedbool
+// AllArchived is true when the household has accounts and every one is archived. Account is open
+// then, and the page offers to bring one back as well as to add one, even when Dismissed.
+AllArchivedbool
+}
+type Slice struct {
+// Name is empty for spending without a category and for the rest.
+Namestring
+// Rest marks the slice that joins everything after the largest categories.
+Restbool
+// CategoryIDs are the categories in the slice, subcategories included. The empty id stands for
+// spending without a category.
+CategoryIDs[]string
+Amountmoney.Money
+Percentint
+}
+type SpendState string
+type Spendable struct {
+StateSpendState
+// Until is the last day whose bills count, the last of the month.
+Untiltime.Time
+// Cash is what the cash and savings accounts hold at the end of today.
+Cashkernel.Total
+// Late are the LateCount payments whose day has passed, an item that is behind once. Bills are the
+// BillCount payments due from today until then. In both, what somebody has dealt with does not
+// count, nor what is charged to a card: it takes cash when the card is paid. For one member they
+// are the bills of the accounts they own or share, and the repeating payments that name no
+// account. A shared bill counts in full, not divided between the members.
+Latekernel.Total
+LateCountint
+Billskernel.Total
+BillCountint
+// Aside is set aside for goals in the accounts of Cash, whoever owns the goal, for each account at
+// most what it holds.
+Asidekernel.Total
+// Goals is what goals with a target day still ask for this month. Setting it aside moves it to
+// Aside and leaves Left as it is. A shared goal counts in full.
+Goalskernel.Total
+// GoalsFlat is what Goals would be if no money grew. Nil when no goal asks for less because it counts
+// on growth. Growth is an estimate, so a page that explains Goals names this too.
+GoalsFlat*money.Money
+// Planned was shared out on Allocate and still has to be transferred out of Cash.
+Plannedkernel.Total
+// Keep is what stays because the household wants to have an amount at all times, and at most what the
+// other lines leave, so Left is never below zero because of it. KeepLacking is what is missing of
+// that amount. Both are zero when nobody set one, and on the page of one member, whose cash is only a
+// part of it.
+Keep, KeepLackingmoney.Money
+Leftkernel.Total
+// Loose is what goals are said to have in these accounts without saying in which one. It may be
+// anywhere, so it is not taken off.
+Loosekernel.Total
+// Lacking is how much is missing: in KeepShort of the amount to keep, in GoalsShort for the goals and
+// what was shared out, in AsideShort of what is set aside, and in Short for the bills. It is zero in
+// the other states.
+Lackingmoney.Money
+// Daily is what can be spent every day until the next income, over the next saving.DaysAhead days.
+// It is planning.Cash.Daily, which has the same: DailyShort says that a later day ends below the
+// amount to keep. Nil without an income in reach, without anything due, and for one member.
+Daily*saving.Daily
+// Old are the accounts behind Cash whose balance nobody has confirmed for too long.
+Old[]UnconfirmedRow
+}
+type TaskRow struct {
+ID, Titlestring
+// Due is zero without a day.
+Duetime.Time
+// Late means that the day has passed.
+Late, Importantbool
+}
+type Tasks struct {
+Rows[]TaskRow
+// Open counts all open to-dos and Late those of them whose day has passed.
+Open, Lateint
+}
+type Tiles struct {
+Accounts*Accounts
+Bills*Bills
+Breakdown*Breakdown
+Budgets*Budgets
+CashFlow*CashFlow
+Forecast*Forecast
+Goals*Goals
+Month*Month
+Recent[]RecentRow
+Tasks*Tasks
+Worth*Worth
+// Failed holds the tiles that could not be worked out. The others are not affected. When
+// TileAttention is among them, something is missing in Page.Needs.
+Failedmap[string]error
+}
+type UnconfirmedRow struct {
+ID, Namestring
+// Since is the day of the last confirmation, zero when there was none, and Days how long ago
+// that is, -1 when there was none.
+Sincetime.Time
+Daysint
+}
+type View struct {
+// MemberID limits every figure to the records of one member and the shared ones. Empty is the
+// whole household.
+MemberIDstring
+// Tiles overrides the saved arrangement: the tiles to calculate, with their settings.
+Tilesmap[string]widgetcfg.Config
+}
+type Worth struct {
+Own, Owe, Netkernel.Total
+// NoRate names the accounts left out because their currency has no exchange rate.
+NoRate[]string
+// Since is the first day of this month. Compared says whether net worth is more or less than at
+// its start, and Difference how much. There is no comparison when the records began later.
+Sincetime.Time
+ComparedComparison
+Differencemoney.Money
+// Points is net worth at the start of each month and now. The first one is the day the records began
+// when that is later, and there is only the current figure when that is today.
+Points[]Point
+// Household is the net worth of the whole household, set only when the view is limited.
+Household*kernel.Total
+}

@@ -54,6 +54,9 @@ write_env() {
       log "It holds the keys of the server, and other accounts of this machine can read it."
       log "To keep it to root, run: chmod 600 $ENV_FILE"
     fi
+    if grep -q '^CASHFLUX_SERVER_TRUSTED_PROXIES=[[:space:]]*$' "$ENV_FILE"; then
+      log "CASHFLUX_SERVER_TRUSTED_PROXIES is empty: set it to the value in deploy/cashflux-server.env.example so that the server knows the bundled Caddy proxy."
+    fi
     return
   fi
   log "Generating server token, master key and session key ..."

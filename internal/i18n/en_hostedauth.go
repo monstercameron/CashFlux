@@ -10,6 +10,7 @@ var hostedAuthKeys = Catalog{
 	"hostedAuth.sessionEnded": "Your session ended. Sign in again to continue.",
 	"hostedAuth.retry":        "Try again",
 	"hostedAuth.newAccount":   "New account",
+	"hostedAuth.signIn":       "Sign in",
 	"hostedAuth.adminConsole": "Open the owner console",
 }
 

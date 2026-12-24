@@ -41,7 +41,6 @@ func agToolsTrust(app *appstate.App, base string, rates currency.Rates) []chatTo
 			spec: ai.FunctionTool("remember_fact",
 				"Save a durable fact the user tells you to remember for future conversations (e.g. \"I'm paid biweekly\", \"don't suggest cutting eating out\"). Use this ONLY when the user asks you to remember something or clearly states a standing preference — the user approves before it's stored, and every remembered fact is visible and editable in Settings. Do not store one-off values, secrets, or anything the user didn't mean to keep.",
 				json.RawMessage(`{"type":"object","properties":{"fact":{"type":"string","description":"the fact to remember, in a short first-person or descriptive sentence"}},"required":["fact"]}`)),
-			mutates: true,
 			preview: func(raw json.RawMessage) string {
 				previewState = trustMemoryPreview{}
 				fact, err := parseRememberFactArgs(raw)

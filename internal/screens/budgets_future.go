@@ -15,7 +15,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/period"
 	"github.com/monstercameron/CashFlux/internal/prefs"
@@ -93,7 +92,7 @@ func renderBudgetFutureWidget(props budgetSummaryProps, w period.Window, now tim
 	if base == "" {
 		base = budgetBaseCurrency(base)
 	}
-	rates := currency.Rates{Base: base, Rates: app.Settings().FXRates}
+	rates := app.Settings().RatesIn(base)
 
 	// Active recurrings only, with a currency lookup for base conversion (Ghost
 	// carries a signed minor amount but not its currency).
@@ -255,19 +254,20 @@ func cachedBudgetFutureView(app *appstate.App, member string, w period.Window, p
 func calculateBudgetFutureTotals(app *appstate.App, member string, w period.Window, p prefs.Prefs) (budgetFutureTotals, error) {
 	settings := app.Settings()
 	base := budgetBaseCurrency(settings.BaseCurrency)
-	rates := currency.Rates{Base: base, Rates: settings.FXRates}
+	rates := settings.RatesIn(base)
 	start, end := w.Range()
 	now := dateutil.WallClockUTC(time.Now())
 	transactions := app.Transactions()
 	categories := app.Categories()
 	input := budgeting.ViewInput{
-		Period:       budgeting.ResolveViewPeriod(start, end, now, p.WeekStartWeekday(), budgetPayCycleAnchor(p.PayCycleAnchor)),
-		Transactions: transactions,
-		Categories:   categories,
-		Recurring:    app.Recurring(),
-		Rates:        rates,
-		Base:         base,
-		PoolRollover: p.BudgetRolloverLeftover,
+		Period:          budgeting.ResolveViewPeriod(start, end, now, p.WeekStartWeekday(), budgetPayCycleAnchor(p.PayCycleAnchor)),
+		Transactions:    transactions,
+		Categories:      categories,
+		Recurring:       app.Recurring(),
+		Rates:           rates,
+		Base:            base,
+		PoolRollover:    p.BudgetRolloverLeftover,
+		HouseholdMethod: settings.BudgetMethod(),
 	}
 	budgets := budgeting.ViewBudgets(app.Budgets(), member)
 	statuses := make([]budgeting.Status, 0, len(budgets))
@@ -290,13 +290,6 @@ func calculateBudgetFutureTotals(app *appstate.App, member string, w period.Wind
 	income, err := budgeting.ResolveViewIncome(basis, transactions, categories, incomePeriod, base, rates)
 	if err != nil {
 		return budgetFutureTotals{}, err
-	}
-	explicitIncome := basis.Mode == budgeting.IncomeModeAll || basis.Mode == budgeting.IncomeModePaychecks || basis.Mode == budgeting.IncomeModeFixed || basis.Mode == budgeting.IncomeModeCategories
-	if !explicitIncome && income == 0 {
-		monthStart, _ := budgeting.PeriodRange(domain.PeriodMonthly, incomePeriod.Anchor, incomePeriod.WeekStart)
-		if prior, _, priorErr := ledger.PeriodTotals(transactions, dateutil.AddMonths(monthStart, -1), monthStart, rates); priorErr == nil {
-			income = prior.Amount
-		}
 	}
 	var savingsAssigned int64
 	for _, account := range computeSavingsAccounts(app, member, input.Period.Anchor, base, rates) {

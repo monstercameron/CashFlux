@@ -24,7 +24,7 @@ func TestResolveWindowPresets(t *testing.T) {
 		{"last_quarter", day(2026, 4, 1), day(2026, 7, 1), day(2026, 1, 1), day(2026, 4, 1), "Q2 2026"},
 		{"this_year", day(2026, 1, 1), day(2027, 1, 1), day(2025, 1, 1), day(2026, 1, 1), "2026"},
 		{"last_year", day(2025, 1, 1), day(2026, 1, 1), day(2024, 1, 1), day(2025, 1, 1), "2025"},
-		{"year_to_date", day(2026, 1, 1), day(2026, 8, 18), day(2025, 1, 1), day(2026, 1, 1), "2026 so far"},
+		{"year_to_date", day(2026, 1, 1), day(2026, 8, 18), day(2025, 1, 1), day(2025, 8, 18), "2026 so far"},
 		{"last_12_months", day(2025, 9, 1), day(2026, 9, 1), day(2024, 9, 1), day(2025, 9, 1), "Sep 2025 – Aug 2026"},
 	}
 	for _, tc := range cases {
@@ -37,6 +37,32 @@ func TestResolveWindowPresets(t *testing.T) {
 		}
 		if w.Label != tc.label {
 			t.Errorf("%s: label = %q, want %q", tc.preset, w.Label, tc.label)
+		}
+	}
+}
+
+// TestWindowsOnTheLastDayAndInTheEvening (#674) checks that a named period has the same days on the
+// 31st, when the month before has no such day, and in a time zone behind UTC, where records are
+// still stored at midnight UTC.
+func TestWindowsOnTheLastDayAndInTheEvening(t *testing.T) {
+	west := time.FixedZone("west", -5*3600)
+	for _, now := range []time.Time{day(2026, 12, 31), time.Date(2026, 12, 31, 21, 0, 0, 0, west)} {
+		for _, tc := range []struct {
+			preset                   string
+			start, end, pStart, pEnd time.Time
+		}{
+			{"this_month", day(2026, 12, 1), day(2027, 1, 1), day(2026, 11, 1), day(2026, 12, 1)},
+			{"last_month", day(2026, 11, 1), day(2026, 12, 1), day(2026, 10, 1), day(2026, 11, 1)},
+			{"this_quarter", day(2026, 10, 1), day(2027, 1, 1), day(2026, 7, 1), day(2026, 10, 1)},
+			{"last_quarter", day(2026, 7, 1), day(2026, 10, 1), day(2026, 4, 1), day(2026, 7, 1)},
+			{"this_year", day(2026, 1, 1), day(2027, 1, 1), day(2025, 1, 1), day(2026, 1, 1)},
+			{"last_year", day(2025, 1, 1), day(2026, 1, 1), day(2024, 1, 1), day(2025, 1, 1)},
+			{"year_to_date", day(2026, 1, 1), day(2027, 1, 1), day(2025, 1, 1), day(2026, 1, 1)},
+		} {
+			w := ResolveWindow(tc.preset, "", "", now)
+			if !w.Start.Equal(tc.start) || !w.End.Equal(tc.end) || !w.PrevStart.Equal(tc.pStart) || !w.PrevEnd.Equal(tc.pEnd) {
+				t.Errorf("%s at %s: %s to %s after %s to %s", tc.preset, now, w.Start, w.End, w.PrevStart, w.PrevEnd)
+			}
 		}
 	}
 }

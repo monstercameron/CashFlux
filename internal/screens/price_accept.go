@@ -5,9 +5,12 @@
 package screens
 
 import (
+	"context"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	recurringkernel "github.com/monstercameron/CashFlux/internal/kernel/recurring"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/smartengine"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
@@ -48,35 +51,38 @@ func PriceAcceptCard(props PriceAcceptProps) ui.Node {
 			props.OnDone()
 		}
 	}
+	taskID := ui.UseState(kernel.NewID())
+	accept := func(raiseBudgetID string) bool {
+		return doRecurring(func(ctx context.Context, api recurringkernel.API) error {
+			_, err := api.AcceptPrice(ctx, recurringkernel.PriceChange{ID: props.RecurringID,
+				Price: money.New(props.NewMinor, props.Currency), BudgetID: raiseBudgetID})
+			return err
+		})
+	}
 	onAccept := ui.UseEvent(func() {
-		if err := app.AcceptNewPrice(props.RecurringID, props.NewMinor); err != nil {
-			uistate.PostNotice(err.Error(), true)
+		if !accept("") {
 			return
 		}
-		uistate.RequestPersist()
-		uistate.BumpDataRevision()
 		uistate.PostNotice(uistate.T("pricecreep.accepted", props.Label,
 			fmtMoney(money.New(props.NewMinor, props.Currency))), false)
 		done()
 	})
 	onAcceptRaise := ui.UseEvent(func() {
-		if err := app.AcceptPriceAndRaiseBudgetForCreep(props.RecurringID, budgetID, props.NewMinor); err != nil {
-			uistate.PostNotice(uistate.T("pricecreep.saveFailed"), true)
+		if !accept(budgetID) {
 			return
 		}
-		uistate.RequestPersist()
-		uistate.BumpDataRevision()
 		uistate.PostNotice(uistate.T("pricecreep.acceptedAndRaised", props.Label,
 			fmtMoney(money.New(props.NewMinor, props.Currency))), false)
 		done()
 	})
 	onMakeTask := ui.UseEvent(func() {
-		if err := app.CreatePriceCreepTask(props.RecurringID, props.OldMinor); err != nil {
-			uistate.PostNotice(err.Error(), true)
+		if !doRecurring(func(ctx context.Context, api recurringkernel.API) error {
+			_, err := api.QuestionPrice(ctx, recurringkernel.PriceQuestion{TaskID: taskID.Get(), ID: props.RecurringID,
+				OldPrice: money.New(props.OldMinor, props.Currency)})
+			return err
+		}) {
 			return
 		}
-		uistate.RequestPersist()
-		uistate.BumpDataRevision()
 		uistate.PostNotice(uistate.T("pricecreep.taskCreated", props.Label), false)
 		done()
 	})

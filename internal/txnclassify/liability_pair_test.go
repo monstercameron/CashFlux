@@ -68,7 +68,7 @@ func TestLegacyBothNegativePairRequiresMatchingMagnitude(t *testing.T) {
 		t.Fatalf("unequal amounts paired: %+v", summary)
 	}
 	in.Amount = money.New(-5000, "EUR")
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})}
 	summary = SummarizeVisibleTransfersWithAccounts([]domain.Transaction{out, in}, accounts, rates)
 	counted := 0
 	for _, count := range summary.CountedRows {

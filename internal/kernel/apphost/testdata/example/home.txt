@@ -1,0 +1,72 @@
+to spend until 2026-03-31: fine
+  cash 4374807 USD, late 5000 USD (1), bills 0 USD (0), aside 750000 USD, goals 351943 USD, planned 0 USD, left 3267864 USD, loose 1550000 USD
+needs
+  billLate, level 0: "Gym membership" 5000 USD 2026-03-03, 0 days, 0
+  over, level 0: "Entertainment" 7700 USD -, 3 days, 0
+  over, level 0: "Subscriptions" 4997 USD -, 13 days, 0
+  over, level 0: "Groceries" 9189 USD -, 13 days, 0
+  over, level 0: "Travel" 3000 USD -, 13 days, 0
+  taskLate, level 0: "Pay down the credit card balance" 0  2026-02-22, 0 days, 0
+  taskLate, level 0: "Replace all the air filters (set a quarterly reminder)" 0  2026-03-01, 0 days, 0
+  taskLate, level 0: "Fix the dripping bathroom faucet (or call the plumber)" 0  2026-03-05, 0 days, 0
+  taskLate, level 0: "Get the duplicate DoorDash charge reversed" 0  2026-03-08, 0 days, 0
+  taskLate, level 0: "Dispute the MasterClass charge — we cancelled in September" 0  2026-03-10, 0 days, 0
+  taskLate, level 0: "Test smoke + CO detectors and swap batteries" 0  2026-03-12, 0 days, 0
+  taskLate, level 0: "Submit the prenatal-vitamin receipt to the HSA" 0  2026-03-15, 0 days, 0
+  near, level 2: "Dining" 5670 USD -, 14 days, 0
+  task, level 2: "Rebuild the emergency fund — we've been through two layoffs already" 0  2026-04-01, 0 days, 0
+  task, level 2: "Repaint the guest room as the nursery (sage green)" 0  2026-04-15, 0 days, 0
+  task, level 2: "Assemble the crib and changing table" 0  2026-05-01, 0 days, 0
+  task, level 2: "Tour two pediatricians and pick one" 0  2026-05-20, 0 days, 0
+  task, level 2: "Set up the nursery and finalize baby budget" 0  2026-06-01, 0 days, 0
+  task, level 2: "Install the car seat and get it inspected" 0  2026-07-01, 0 days, 0
+  balances, level 2: "" 0  -, 0 days, 2
+  review, level 2: "" 0  -, 0 days, 16
+net worth 13747892 USD = 37831807 USD - 24083915 USD, more by 307600 USD since 2026-03-01
+  2025-10-01 12002824 USD
+  2025-11-01 12188385 USD
+  2025-12-01 12597366 USD
+  2026-01-01 12978169 USD
+  2026-02-01 13251884 USD
+  2026-03-01 13440292 USD
+  2026-03-18 13747892 USD
+month, more by 15790 USD than before 2026-02-01, mostly "Shopping" 218350 USD
+  2026-03-01 to 2026-03-19: income 698800 USD (3), spending 391200 USD (28), net 307600 USD, saved 44%
+cash flow, more by 307600 USD
+  2025-12-01 to 2026-01-01: income 925400 USD (7), spending 544597 USD (42), net 380803 USD, saved 41%
+  2026-01-01 to 2026-02-01: income 709850 USD (5), spending 436135 USD (43), net 273715 USD, saved 39%
+  2026-02-01 to 2026-03-01: income 706300 USD (4), spending 517892 USD (52), net 188408 USD, saved 27%
+  2026-03-01 to 2026-03-19: income 698800 USD (3), spending 391200 USD (28), net 307600 USD, saved 44%
+breakdown of 391200 USD
+  "Shopping" 227000 USD 58%
+  "Housing" 38000 USD 10%
+  "Groceries" 29709 USD 8%
+  "Utilities" 27300 USD 7%
+  "Dining" 24330 USD 6%
+  "" 44861 USD 11%
+budgets: 10, 4 over, 0 behind, 1 near, 5 fine
+  Entertainment: over, 10200 USD of 2500 USD, 408%
+  Subscriptions: over, 8997 USD of 4000 USD, 224%
+  Groceries: over, 29709 USD of 20520 USD, 144%
+  Travel: over, 63000 USD of 60000 USD, 105%
+  Dining: near, 24330 USD of 30000 USD, 81%
+bills until 2026-03-31: 0 USD for 0
+goals: 6, 6 on track
+  Baby fund: 820000 USD of 1200000 USD, 68%, 2026-08-01, on track true
+  Emergency fund: 730000 USD of 1500000 USD, 48%, 2027-02-01, on track true
+  Trade up to a bigger family home: 750000 USD of 8000000 USD, 9%, 2029-02-01, on track true
+  Pay off Priya's student loan: 1952000 USD of 3800000 USD, 51%, 2029-08-01, on track true
+  Pay off Marcus's car loan: 1178000 USD of 3800000 USD, 31%, 2029-09-01, on track true
+forecast of 4 accounts: 4374807 USD, then 4349107 USD, 4432407 USD, 4609707 USD
+accounts: 15
+  Marcus's 401(k) 1695000 USD
+  Priya's Business Checking 355540 USD
+  Stonks (Fun Money) 822000 USD
+  Rewards Credit Card -1312135 USD
+  Marcus's Car Loan -2622000 USD
+tasks: 37 open, 7 late
+  2026-02-22 Pay down the credit card balance, late true
+  2026-03-01 Replace all the air filters (set a quarterly reminder), late true
+  2026-03-05 Fix the dripping bathroom faucet (or call the plumber), late true
+  2026-03-08 Get the duplicate DoorDash charge reversed, late true
+  2026-03-10 Dispute the MasterClass charge — we cancelled in September, late true

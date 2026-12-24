@@ -48,7 +48,7 @@ func TestPlanTrackUntracked(t *testing.T) {
 	destination.Limit = money.New(5000, "EUR")
 	destination.CategoryIDs = make([]string, 1, 5)
 	destination.CategoryIDs[0] = "existing"
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": .8}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": .8})}
 	for _, member := range []string{"", "m"} {
 		creates, updates, err := PlanTrackUntracked(candidates, map[string]TrackRow{"other": {Include: true, Amount: 15000, BudgetID: "dest", Raise: true}}, []domain.Budget{destination}, "USD", rates, member, func() string { return "new" })
 		if err != nil || len(creates) != 1 || len(updates) != 1 || updates[0].Limit.Amount != 6563 {
@@ -149,7 +149,7 @@ func TestTrackInputsAndScan(t *testing.T) {
 		raw, base string
 		want      int64
 	}{{"0", "USD", 0}, {"1.23", "USD", 123}, {"-1", "USD", 99}, {"", "USD", 99}, {"no", "USD", 99}, {"9223372036854775808", "JPY", 99}, {"123", "JPY", 123}} {
-		if got := TrackAmountEdit(TrackRow{Amount: 99}, tc.raw, tc.base); got.Amount != tc.want {
+		if got := TrackAmountEdit(TrackRow{Amount: 99}, tc.raw, tc.base, nil); got.Amount != tc.want {
 			t.Fatal(tc, got)
 		}
 	}
@@ -225,7 +225,6 @@ func TestTrackRowSelectionEdits(t *testing.T) {
 		}
 	}
 }
-
 
 func TestResolveTrackRowsForPeriodOnlyPreselectsActiveMonth(t *testing.T) {
 	cands := []untracked.Candidate{

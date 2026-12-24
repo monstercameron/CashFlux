@@ -5,11 +5,11 @@
 package screens
 
 import (
+	"strings"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/bills"
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/id"
 	"github.com/monstercameron/CashFlux/internal/ledger"
@@ -60,24 +60,15 @@ func paydayPreflightCard() ui.Node {
 		base = "USD"
 	}
 	cl := memoByRev(paydayPreflightCache, revKey(app)+"|"+now.Format("2006-01-02")+"|"+cycleKey+"|"+base, func() preflight.Checklist {
-		rates := currency.Rates{Base: base, Rates: settings.FXRates}
+		rates := settings.RatesIn(base)
 		allAccts := app.Accounts()
 		allRecur := app.Recurring()
 
 		// Bills due this cycle.
 		occs := bills.OccurrencesWithin(allAccts, allRecur, now, nextPay)
-		items := make([]preflight.BillItem, 0, len(occs))
 		paid := map[string]bool{}
 		for _, b := range occs {
-			amt, err := rates.Convert(b.Amount, base)
-			if err != nil {
-				amt = money.New(b.Amount.Amount, base)
-			}
 			itemID := billItemID(b)
-			items = append(items, preflight.BillItem{
-				ID: itemID, Name: b.Name, AmountMinor: abs64i(amt.Amount),
-				Due: b.DueDate, Autopay: b.Autopay, AccountID: b.AccountID, Currency: base,
-			})
 			// TX9: drop bills already settled by a matched transaction. A recurring bill's
 			// occurrence carries a durable bill-match link when a real payment matched it;
 			// treat those as done rather than "still due this cycle".
@@ -90,25 +81,14 @@ func paydayPreflightCard() ui.Node {
 
 		// Projected low over the cycle (smart schedule) + account balances.
 		plan := computeBillsSmart(app, now, nextPay)
-		var accts []preflight.AccountBalance
-		if bals, err := ledger.Balances(allAccts, app.Transactions()); err == nil {
-			for _, a := range allAccts {
-				if a.Archived || a.Class == domain.ClassLiability {
-					continue
-				}
-				if m, ok := bals[a.ID]; ok {
-					accts = append(accts, preflight.AccountBalance{
-						ID: a.ID, Name: a.Name,
-						BalanceMinor: convertMinorScreen(m.Amount, a.Currency, base, rates),
-					})
-				}
-			}
-		}
+		bals, _ := ledger.Balances(allAccts, app.Transactions())
 
-		return preflight.Build(preflight.Input{
+		return preflight.Assemble(preflight.AssembleInput{
 			Now: now, CycleStart: nextPaydayOnOrBefore(bd.Paydays, now), NextPayday: nextPay,
-			Bills: items, ProjectedLowMinor: plan.Res.Smart.Low, ProjectedLowDate: plan.Res.Smart.LowDate,
-			KeepFloorMinor: bd.MinKeepMinor, Accounts: accts, Paid: paid,
+			Rates: rates, Occurrences: occs, BillID: billItemID,
+			Accounts: allAccts, Balances: bals,
+			ProjectedLowMinor: plan.Res.Smart.Low, ProjectedLowDate: plan.Res.Smart.LowDate,
+			KeepFloorMinor: bd.MinKeepMinor, Paid: paid,
 		})
 	})
 	if !cl.HasItems() {
@@ -189,6 +169,8 @@ func paydayPreflightCard() ui.Node {
 				P(css.Class("t-caption", tw.TextDim, tw.Mt3), uistate.T("preflight.dippingHeading")),
 				Div(append([]any{css.Class(tw.Flex, tw.FlexCol, tw.Gap1)}, dipRows...)...),
 			)),
+			If(len(cl.Missing) > 0, P(css.Class("t-caption", tw.TextDim, tw.Mt2), Attr("data-testid", "preflight-missing"),
+				uistate.T("preflight.noRate", strings.Join(cl.Missing, ", ")))),
 			Div(css.Class(tw.Flex, tw.ItemsCenter, tw.Gap2, tw.Mt3),
 				Button(css.Class("btn btn-sm btn-primary"), Type("button"),
 					Attr("data-testid", "preflight-move"), OnClick(onMove), uistate.T("preflight.transfer")),
@@ -251,23 +233,4 @@ func nextPaydayOnOrBefore(paydays []time.Time, t time.Time) time.Time {
 		}
 	}
 	return best
-}
-
-// abs64i returns the absolute value of an int64.
-func abs64i(n int64) int64 {
-	if n < 0 {
-		return -n
-	}
-	return n
-}
-
-// convertMinorScreen converts minor units between currencies for screen assembly.
-func convertMinorScreen(minor int64, from, to string, rates currency.Rates) int64 {
-	if from == "" || from == to {
-		return minor
-	}
-	if v, err := currency.ConvertBetween(minor, from, to, rates); err == nil {
-		return v
-	}
-	return minor
 }

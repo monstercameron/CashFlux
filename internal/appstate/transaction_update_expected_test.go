@@ -10,6 +10,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/transfer"
 )
 
 func TestExpectedUpdateValidatesFullRowAndProtectsPreview(t *testing.T) {
@@ -246,7 +247,7 @@ func TestExpectedUpdateGuardsCanonicalFeeAbsenceAndAddedGroupRows(t *testing.T) 
 			if err != nil {
 				t.Fatal(err)
 			}
-			extra := creationTxn(transferID("no-fee", "fee"))
+			extra := creationTxn(transfer.RowID("no-fee", "fee"))
 			if kind == "extra leg" {
 				extra.ID = "extra"
 				extra.TransferGroupID = row.TransferGroupID

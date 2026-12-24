@@ -11,15 +11,22 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/store"
 )
 
-// BatchFormatVersion is the wire schema version of a decrypted v2 ChangeBatch.
-const BatchFormatVersion = 1
+// BatchFormatVersion is the wire schema version of a decrypted v2 ChangeBatch. It follows the version
+// of a saved household, one behind it: a batch carries the same records, so a new field in them needs a
+// new version here as well (#774). A device refuses the batches of a newer app and keeps its own changes
+// until it is updated. Otherwise it would drop what it does not know and hand that on.
+//
+// Version 2 carries debts that were converted to one sign (#530). Version 1 is read as before.
+const BatchFormatVersion = store.SchemaVersion - 1
 
 // BatchKind distinguishes incremental record-change batches from full dataset
 // snapshot replacements inside the v2 append-only change log.
@@ -52,11 +59,43 @@ type ChangeBatch struct {
 	Changes      []store.RecordChange `json:"changes,omitempty"`
 	SnapshotJSON json.RawMessage      `json:"snapshotJson,omitempty"`
 	CreatedAt    time.Time            `json:"createdAt"`
+	// TwoDecimals are the units that the sender counts the amounts of Changes in. Version 1 does not say
+	// so and kept every currency with two decimals that it did not know.
+	TwoDecimals currency.Units `json:"twoDecimals,omitempty"`
+}
+
+// units returns what the amounts of the changed records are counted in.
+func (b ChangeBatch) units() currency.Units {
+	if b.Version < 2 {
+		return currency.OnceTwoDecimals()
+	}
+	return b.TwoDecimals
+}
+
+// unitsOf returns what the amounts of several batches are counted in. When they do not agree about a
+// currency, the error is store.ErrOtherDecimals.
+func unitsOf(batches []ChangeBatch) (currency.Units, error) {
+	var two, own currency.Units
+	for _, b := range batches {
+		for _, code := range store.OnceTwoAmong(b.Changes) {
+			if slices.Contains(b.units(), code) {
+				two = two.With(code)
+			} else {
+				own = own.With(code)
+			}
+		}
+	}
+	for _, code := range own {
+		if slices.Contains(two, code) {
+			return nil, fmt.Errorf("%w: %s", store.ErrOtherDecimals, code)
+		}
+	}
+	return two, nil
 }
 
 // Validate enforces structural invariants before encoding or applying a batch.
 func (b ChangeBatch) Validate() error {
-	if b.Version > supportedBatchVersion {
+	if b.Version > BatchFormatVersion {
 		return ErrNewerApp
 	}
 	if b.Version < 1 {
@@ -83,7 +122,7 @@ func (b ChangeBatch) Validate() error {
 		if len(b.SnapshotJSON) == 0 || !json.Valid(b.SnapshotJSON) {
 			return errors.New("syncengine: snapshot batch requires valid JSON")
 		}
-		if snapshotNewer(b.SnapshotJSON) {
+		if store.Newer(b.SnapshotJSON) {
 			return ErrNewerApp
 		}
 	default:

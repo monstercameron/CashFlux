@@ -11,7 +11,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/healthscore"
-	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -28,9 +27,8 @@ func assertHealthUnavailable(t *testing.T, d Data, key string) {
 			t.Fatalf("failed factor scored: %+v", f)
 		}
 	}
-	bals, _ := ledger.Balances(d.Accounts, d.Transactions)
 	out := map[string]float64{}
-	addHealthVars(out, d, bals)
+	addHealthVars(out, d)
 	for _, name := range []string{healthFactorVar(key), healthFactorVar(key) + "_weight"} {
 		if _, ok := out[name]; ok {
 			t.Fatalf("unavailable %s became a valid atom", name)
@@ -49,9 +47,9 @@ func TestHealthCheckedMissingPaymentFXPreservesIndependentFactors(t *testing.T) 
 	if !in.HasIncome || in.SavingsRatePct != 25 || !in.HasCredit || in.AggUtilizationPct != 30 || in.Unavailable["savings"] != nil || in.Unavailable["utilization"] != nil {
 		t.Fatalf("independent factors changed: %+v", in)
 	}
-	d.Rates.Rates = map[string]float64{"EUR": 2}
+	d.Rates.Rates = currency.Quotes(map[string]float64{"EUR": 2})
 	in = HealthInputs(d)
-	if in.Unavailable["debt"] != nil || in.ObligationRatioPct != 1 {
+	if in.Unavailable["debt"] != nil || in.ObligationRatioPct != 2 {
 		t.Fatalf("fresh complete payment ratio not restored: %+v", in)
 	}
 }
@@ -78,8 +76,8 @@ func TestHealthCheckedMinimumMagnitudeAndAggregateOverflow(t *testing.T) {
 		count                   int
 		key                     string
 	}{
-		{"minimum payment", math.MinInt64, 0, 0, 1, "debt"},
-		{"payment sum", math.MaxInt64/2 + 1, 0, 0, 2, "debt"},
+		{"minimum payment", math.MinInt64, 0, -1, 1, "debt"},
+		{"payment sum", math.MaxInt64/2 + 1, 0, -1, 2, "debt"},
 		{"minimum card balance", 0, 1000, math.MinInt64, 1, "utilization"},
 		{"card limits", 0, math.MaxInt64/2 + 1, 0, 2, "utilization"},
 		{"card balances", 0, 1000, -(math.MaxInt64/2 + 1), 2, "utilization"},
@@ -109,7 +107,7 @@ func TestHealthCheckedBudgetRequiresEveryEvaluation(t *testing.T) {
 	if in.HasBudgets || !errors.Is(in.Unavailable["budget"], currency.ErrUnknownRate) {
 		t.Fatalf("partial budget set claimed adherence: %+v", in)
 	}
-	d.Rates.Rates = map[string]float64{"EUR": 2}
+	d.Rates.Rates = currency.Quotes(map[string]float64{"EUR": 2})
 	in = HealthInputs(d)
 	if !in.HasBudgets || in.BudgetAdherencePct != 100 || in.Unavailable["budget"] != nil {
 		t.Fatalf("complete budgets did not restore adherence: %+v", in)
@@ -128,9 +126,8 @@ func TestHealthCheckedFlowFailurePreservesCreditAndOmitsDependentAtoms(t *testin
 	if !in.HasCredit || in.AggUtilizationPct != 30 || in.Unavailable["utilization"] != nil {
 		t.Fatalf("independent credit removed: %+v", in)
 	}
-	bals, _ := ledger.Balances(d.Accounts, d.Transactions)
 	out := map[string]float64{}
-	addHealthVars(out, d, bals)
+	addHealthVars(out, d)
 	for _, name := range []string{"health_savings", "health_debt", "health_emergency_months", "health_obligation_pct", "health_penalty"} {
 		if _, ok := out[name]; ok {
 			t.Fatalf("failed input published %s", name)
@@ -141,31 +138,9 @@ func TestHealthCheckedFlowFailurePreservesCreditAndOmitsDependentAtoms(t *testin
 	}
 }
 
-func TestHealthCheckedWidePercentagesAndTrend(t *testing.T) {
-	pct, err := healthPercent(math.MaxInt64, math.MaxInt64, money.RoundTowardZero)
-	if err != nil || pct != 100 {
-		t.Fatalf("representable wide ratio: %d %v", pct, err)
-	}
-	if _, err = healthPercent(math.MaxInt64, 1, money.RoundTowardZero); !errors.Is(err, money.ErrOverflow) {
-		t.Fatalf("oversized percent accepted: %v", err)
-	}
-	pct, err = healthPercent(1783, 10000, money.RoundHalfAwayFromZero)
-	if err != nil || pct != 18 {
-		t.Fatalf("utilization rounding changed: %d %v", pct, err)
-	}
-	trend, err := healthTrendPercent(math.MaxInt64, math.MinInt64)
-	if err != nil || trend != -200 {
-		t.Fatalf("wide negative change wrapped: %v %v", trend, err)
-	}
-	trend, err = healthTrendPercent(1000, 1051)
-	if err != nil || math.Abs(trend-5.1) > 1e-12 {
-		t.Fatalf("fractional trend precision changed: %v %v", trend, err)
-	}
-}
-
 func TestHealthCheckedSavingsOverflowDoesNotInvalidateKnownDebt(t *testing.T) {
 	now := healthCheckedData().Now
-	d := Data{Now: now, Rates: currency.Rates{Base: "USD"}, Transactions: []domain.Transaction{{Date: now.AddDate(0, -1, 0), Amount: money.New(3, "USD")}, {Date: now.AddDate(0, -1, 0), Amount: money.New(-math.MaxInt64, "USD")}}}
+	d := Data{Now: now, Rates: currency.Rates{Base: "USD"}, Transactions: []domain.Transaction{{Date: now.AddDate(0, -1, 1-now.Day()), Amount: money.New(3, "USD")}, {Date: now.AddDate(0, -1, 0), Amount: money.New(-math.MaxInt64, "USD")}}}
 	in := HealthInputs(d)
 	if !errors.Is(in.Unavailable["savings"], money.ErrOverflow) || !in.HasIncome || in.Unavailable["debt"] != nil {
 		t.Fatalf("shared income hid independent debt: %+v", in)

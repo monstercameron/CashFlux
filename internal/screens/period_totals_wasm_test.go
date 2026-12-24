@@ -12,146 +12,19 @@ import (
 	"testing"
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/dashlayout"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
-	"github.com/monstercameron/CashFlux/internal/period"
-	"github.com/monstercameron/CashFlux/internal/periodview"
-	"github.com/monstercameron/CashFlux/internal/scope"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 	"github.com/monstercameron/CashFlux/internal/widgetcfg"
 	"github.com/monstercameron/CashFlux/internal/widgetrender"
 	"github.com/monstercameron/CashFlux/internal/widgetspec"
-	"github.com/monstercameron/CashFlux/internal/widgetvis"
 	"github.com/monstercameron/GoWebComponents/v8/css"
-	"github.com/monstercameron/GoWebComponents/v8/state"
 	"github.com/monstercameron/GoWebComponents/v8/testkit/render"
 	"github.com/monstercameron/GoWebComponents/v8/ui"
 )
 
-func TestDashboardPeriodTotalsUnknownScopeAndFXRecovery(t *testing.T) {
-	stubBudgetRowBrowser(t)
-	previousLog := slog.Default()
-	slog.SetDefault(slog.New(slog.NewTextHandler(io.Discard, nil)))
-	defer slog.SetDefault(previousLog)
-	doc := js.Global().Get("document")
-	previousQuery := doc.Get("querySelectorAll")
-	query := js.FuncOf(func(js.Value, []js.Value) any { return []any{} })
-	doc.Set("querySelectorAll", query)
-	defer func() { doc.Set("querySelectorAll", previousQuery); query.Release() }()
-	previousCSS := css.SetSink(reportTestCSSSink{})
-	defer css.SetSink(previousCSS)
-	app := agrApp(t)
-	defer app.Store().Close()
-	if err := app.PutAccount(domain.Account{ID: "foreign", Name: "Foreign", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "EUR"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := app.PutTransaction(domain.Transaction{ID: "foreign-expense", AccountID: "foreign", Desc: "Foreign purchase", Date: agrDay, Amount: money.New(-1000, "EUR")}); err != nil {
-		t.Fatal(err)
-	}
-	settings := app.Settings()
-	settings.FXRates = nil
-	if err := app.PutSettings(settings); err != nil {
-		t.Fatal(err)
-	}
-	var observed periodview.Totals
-	ready := make(chan struct{}, 1)
-	widgetrender.RegisterFrame("recent", func(frame domain.Frame, ctx widgetrender.RenderCtx) ui.Node {
-		observed = ctx.PeriodTotals
-		select {
-		case ready <- struct{}{}:
-		default:
-		}
-		return recentFrame(frame, ctx)
-	})
-	defer widgetrender.RegisterFrame("recent", recentFrame)
-	f := render.New(t)
-	defer f.Cleanup()
-	var items state.Atom[[]dashlayout.Item]
-	var configs state.Atom[uistate.WidgetConfigs]
-	var hidden state.Atom[widgetvis.Set]
-	var lens state.Atom[scope.ReportScope]
-	var window state.Atom[period.Window]
-	var mount func(bool)
-	f.Render(ui.CreateElement(func() ui.Node {
-		items, configs, hidden = uistate.UseLayoutItems(), uistate.UseWidgetConfigs(), uistate.UseHiddenWidgets()
-		lens, window = uistate.UseActiveScope(), uistate.UsePeriod()
-		mounted := ui.UseState(false)
-		mount = mounted.Set
-		if mounted.Get() {
-			return ui.CreateElement(Dashboard)
-		}
-		return nil
-	}))
-	oldItems, oldConfigs, oldHidden, oldLens, oldWindow := items.Get(), configs.Get(), hidden.Get(), lens.Get(), window.Get()
-	defer func() {
-		mount(false)
-		items.Set(oldItems)
-		configs.Set(oldConfigs)
-		hidden.Set(oldHidden)
-		lens.Set(oldLens)
-		window.Set(oldWindow)
-	}()
-	items.Set([]dashlayout.Item{{ID: "kpi-income", ColSpan: 1, RowSpan: 1}, {ID: "savings", ColSpan: 2, RowSpan: 1}, {ID: "recent", ColSpan: 2, RowSpan: 2}})
-	configs.Set(uistate.WidgetConfigs{})
-	hidden.Set(widgetvis.Set{})
-	lens.Set(scope.ReportScope{})
-	window.Set(period.NewWindow(period.Month, agrDay, time.Monday))
-	mount(true)
-	select {
-	case <-ready:
-	case <-time.After(3 * time.Second):
-		t.Fatal("Dashboard did not finish deferred KPI render")
-	}
-	f.Stabilize()
-	widgetText := func(id string) string {
-		for _, node := range f.AllByTag("div") {
-			if node.Attr("data-widget") == id {
-				return node.Text()
-			}
-		}
-		return ""
-	}
-	assertUnknown := func() {
-		t.Helper()
-		if observed.Known || observed.Error == nil {
-			t.Fatalf("context exposed unavailable totals as valid: %+v", observed)
-		}
-		if byTestID(f, "p", "hero-totals-unavailable") == nil || byTestID(f, "div", "savings-unavailable") == nil {
-			t.Fatalf("missing unknown disclosure: %s", f.Text())
-		}
-		if text := widgetText("kpi-income"); !strings.Contains(text, "—") {
-			t.Fatalf("income looked valid: %q", text)
-		}
-	}
-	assertUnknown()
-	// A valid scope recovers independently of missing household FX.
-	lens.Set(scope.ReportScope{AccountIDs: []string{"a-check"}})
-	f.Stabilize()
-	if !observed.Known || observed.Income.Amount != 450000 || byTestID(f, "p", "hero-totals-unavailable") != nil || byTestID(f, "div", "savings-unavailable") != nil {
-		t.Fatalf("scope recovery: %+v %s", observed, f.Text())
-	}
-	lens.Set(scope.ReportScope{})
-	f.Stabilize()
-	assertUnknown()
-	settings.FXRates = map[string]float64{"EUR": 2}
-	if err := app.PutSettings(settings); err != nil {
-		t.Fatal(err)
-	}
-	uistate.BumpDataRevision()
-	f.Stabilize()
-	if !observed.Known || observed.Net.Amount != 275500 || !strings.Contains(widgetText("savings"), "61%") || byTestID(f, "p", "hero-totals-unavailable") != nil {
-		t.Fatalf("FX recovery: %+v %s", observed, f.Text())
-	}
-	// An empty valid period remains known zero rather than an error disclosure.
-	window.Set(period.NewWindow(period.Month, agrDay.AddDate(0, 1, 0), time.Monday))
-	f.Stabilize()
-	if !observed.Known || observed.Income.Amount != 0 || observed.Expense.Amount != 0 || byTestID(f, "p", "hero-totals-unavailable") != nil {
-		t.Fatalf("empty period: %+v %s", observed, f.Text())
-	}
-}
-
-func TestAssistantAffordabilityWaitsForKnownPeriodTotals(t *testing.T) {
+func TestAssistantAffordabilityNamesWhatItLeavesOut(t *testing.T) {
 	stubBudgetRowBrowser(t)
 	previousLog := slog.Default()
 	slog.SetDefault(slog.New(slog.NewTextHandler(io.Discard, nil)))
@@ -194,7 +67,6 @@ func TestAssistantAffordabilityWaitsForKnownPeriodTotals(t *testing.T) {
 			el, ok := markdown[key]
 			if !ok {
 				el = js.Global().Get("Object").New()
-				el.Set("innerHTML", "")
 				el.Set("textContent", "")
 				el.Set("dataset", js.Global().Get("Object").New())
 				markdown[key] = el
@@ -226,30 +98,24 @@ func TestAssistantAffordabilityWaitsForKnownPeriodTotals(t *testing.T) {
 		button.Click()
 		f.Stabilize()
 	}
-	affordCount := func() int {
-		n := 0
+	answers := func() (all, partial int) {
 		for _, node := range f.AllByTag("div") {
 			if node.Attr("data-cf") == "afford-result" {
-				n++
+				all++
 			}
 		}
-		return n
+		for _, el := range markdown {
+			if strings.Contains(el.Get("textContent").String(), "leaves out amounts in EUR") {
+				partial++
+			}
+		}
+		return all, partial
 	}
 	send()
-	renderedUnavailable := false
-	for _, el := range markdown {
-		body := el.Get("innerHTML").String()
-		if body == "" {
-			body = el.Get("textContent").String()
-		}
-		if strings.Contains(body, uistate.T("insights.affordTotalsUnavailable")) {
-			renderedUnavailable = true
-		}
+	if all, partial := answers(); all != 1 || partial != 1 {
+		t.Fatalf("an answer without the euros does not say so: %s", f.Text())
 	}
-	if !renderedUnavailable || affordCount() != 0 {
-		t.Fatalf("unknown totals produced recommendation: %s", f.Text())
-	}
-	settings.FXRates = map[string]float64{"EUR": 2}
+	settings.FXRates = currency.Quotes(map[string]float64{"EUR": 2})
 	if err := app.PutSettings(settings); err != nil {
 		t.Fatal(err)
 	}
@@ -259,8 +125,8 @@ func TestAssistantAffordabilityWaitsForKnownPeriodTotals(t *testing.T) {
 		t.Fatal("Assistant retained missing FX disclosure")
 	}
 	send()
-	if affordCount() != 1 {
-		t.Fatalf("known totals did not recover deterministic affordability card: %s", f.Text())
+	if all, partial := answers(); all != 2 || partial != 1 {
+		t.Fatalf("with a rate the answer still leaves something out: %s", f.Text())
 	}
 }
 

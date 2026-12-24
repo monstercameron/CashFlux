@@ -6,18 +6,11 @@ package screens
 
 import (
 	"fmt"
-	"time"
+	"strconv"
+	"strings"
 
-	"github.com/monstercameron/CashFlux/internal/appstate"
-	"github.com/monstercameron/CashFlux/internal/currency"
-	"github.com/monstercameron/CashFlux/internal/dateutil"
-	"github.com/monstercameron/CashFlux/internal/healthscore"
-	"github.com/monstercameron/CashFlux/internal/healthview"
 	"github.com/monstercameron/CashFlux/internal/icon"
-	"github.com/monstercameron/CashFlux/internal/money"
-	"github.com/monstercameron/CashFlux/internal/moneyleaks"
-	"github.com/monstercameron/CashFlux/internal/reports"
-	"github.com/monstercameron/CashFlux/internal/resilience"
+	"github.com/monstercameron/CashFlux/internal/kernel/health"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
 	"github.com/monstercameron/CashFlux/internal/uistate"
@@ -26,25 +19,6 @@ import (
 	"github.com/monstercameron/GoWebComponents/v8/router"
 	"github.com/monstercameron/GoWebComponents/v8/ui"
 )
-
-// liveResilienceInputs gathers the health route's current account/transaction
-// snapshot and delegates availability-aware derivation to the native model.
-func liveResilienceInputs(app *appstate.App, now time.Time) healthview.ResilienceFacts {
-	settings := app.Settings()
-	base := settings.BaseCurrency
-	if base == "" {
-		base = "USD"
-	}
-	facts, err := healthview.ResilienceInputs(app.Accounts(), app.Transactions(), currency.Rates{Base: base, Rates: settings.FXRates}, now)
-	if err == nil {
-		return facts
-	}
-	return healthview.ResilienceFacts{Unavailable: map[string]error{
-		"cash_flow": err, "liquidity": err, "card_balances": err, "card_apr": err,
-	}}
-}
-
-// --- Hero: "why this score" contribution breakdown ------------------------------
 
 // contribTone maps a factor score to the contribution-bar segment class.
 func contribTone(score int) string {
@@ -58,63 +32,40 @@ func contribTone(score int) string {
 	}
 }
 
-// healthContribBar answers "why this number?" at a glance: a single 0–100 bar
-// segmented by each applicable factor's actual points contributed (its score ×
-// its weight), coloured by how strong that factor is, with the empty tail showing
-// the points still on the table. It fills the hero's spare space so the score is
-// legible without opening the six disclosures.
-func healthContribBar(r healthscore.Result) ui.Node {
-	if r.Band == healthscore.BandNoData {
+// healthContribBar answers "why this number?" at a glance: a single 0–100 bar segmented by the points
+// each factor has, coloured by how strong it is, with the empty tail showing the points that are lost.
+// The points add up to the score, less what overspending takes off.
+func healthContribBar(page health.Page) ui.Node {
+	if page.Score == nil {
 		return Fragment()
 	}
-	type seg struct {
-		label string
-		pts   int
-		tone  string
+	bars := make([]ui.Node, 0, len(page.Factors))
+	legend := make([]ui.Node, 0, len(page.Factors)+1)
+	key := func(tone, name string, points int) ui.Node {
+		return Span(css.Class("hlt-contrib-key"),
+			Span(ClassStr("hlt-contrib-dot "+tone), Attr("aria-hidden", "true")),
+			Span(css.Class("hlt-contrib-name"), name),
+			Span(css.Class("hlt-contrib-pts", tw.TextDim), fmt.Sprintf("%+d", points)))
 	}
-	var segs []seg
-	for _, f := range r.Factors {
-		if !f.Applicable {
-			continue
+	for _, f := range page.Factors {
+		name, tone := healthName(f.Kind), contribTone(f.Percent)
+		if f.Points > 0 {
+			bars = append(bars, Div(ClassStr("hlt-contrib-seg "+tone), Attr("title", fmt.Sprintf("%s +%d", name, f.Points)),
+				Style(map[string]string{"width": fmt.Sprintf("%d%%", f.Points)})))
 		}
-		pts := int(float64(f.Score)*f.Weight + 0.5)
-		// A factor scoring near 0 (e.g. debt payments over the 43%-of-income
-		// critical line) rounds its point contribution down to 0 — that used to
-		// drop it from segs entirely, silently omitting the exact factor most
-		// responsible for a low score from its own "why this score" breakdown.
-		// Every applicable factor stays listed; only its BAR segment (which a 0%
-		// width can't render anyway) is conditional below.
-		segs = append(segs, seg{f.Label, pts, contribTone(f.Score)})
+		legend = append(legend, key(tone, name, f.Points))
 	}
-	if len(segs) == 0 {
-		return Fragment()
-	}
-	bars := make([]ui.Node, 0, len(segs))
-	legend := make([]ui.Node, 0, len(segs))
-	for _, s := range segs {
-		if s.pts > 0 {
-			bars = append(bars, Div(ClassStr("hlt-contrib-seg "+s.tone),
-				Attr("title", fmt.Sprintf("%s +%d", s.label, s.pts)),
-				Style(map[string]string{"width": fmt.Sprintf("%d%%", s.pts)})))
-		}
-		legend = append(legend, Span(css.Class("hlt-contrib-key"),
-			Span(ClassStr("hlt-contrib-dot "+s.tone), Attr("aria-hidden", "true")),
-			Span(css.Class("hlt-contrib-name"), s.label),
-			Span(css.Class("hlt-contrib-pts", tw.TextDim), fmt.Sprintf("+%d", s.pts))))
+	if page.Score.Deducted > 0 {
+		legend = append(legend, key("is-bad", uistate.T("healthx.deducted"), -page.Score.Deducted))
 	}
 	return Div(css.Class("hlt-contrib"),
 		Span(css.Class("hlt-detail-label"), uistate.T("healthx.whyScore")),
-		Div(withNodes([]any{css.Class("hlt-contrib-bar"), Attr("role", "img"), Attr("aria-label", uistate.T("healthx.whyScoreAria", r.Score))}, bars)...),
+		Div(withNodes([]any{css.Class("hlt-contrib-bar"), Attr("role", "img"), Attr("aria-label", uistate.T("healthx.whyScoreAria", page.Score.Points))}, bars)...),
 		Div(withNodes([]any{css.Class("hlt-contrib-legend")}, legend)...),
 	)
 }
 
-// --- Stress-test tile -----------------------------------------------------------
-
-type healthStressProps struct {
-	Facts healthview.ResilienceFacts
-	Base  string
-}
+type healthStressProps struct{ Page health.Page }
 
 // healthChipProps is one selectable value chip in the stress controls; its own
 // component so the per-chip OnClick hook sits at a stable position.
@@ -141,238 +92,144 @@ func healthStressChip(p healthChipProps) ui.Node {
 	return Button(args...)
 }
 
-// healthStressTile is the interactive what-if surface: pick a shock (a pay cut, a
-// surprise bill, a rate hike) and read the concrete outcome, all recomputed live
-// from the resilience engine. The runway (no income at all) is the fixed headline.
+// healthStressTile is the what-if surface: pick a size of a shock and read what it would do.
 func healthStressTile(props healthStressProps) ui.Node {
-	incomeDrop := ui.UseState(20)
-	ratePts := ui.UseState(5)
-	surpriseSel := ui.UseState(1) // index into the surprise presets
-
-	facts := props.Facts
-	in := facts.Input
-	base := props.Base
-	dec := currency.Decimals(base)
-	unit := int64(1)
-	for i := 0; i < dec; i++ {
-		unit *= 10
+	cut, bill, rates := ui.UseState(-1), ui.UseState(-1), ui.UseState(-1)
+	shocks := map[health.ShockKind]health.Shock{}
+	for _, shock := range props.Page.Shocks {
+		shocks[shock.Kind] = shock
 	}
-	fmtB := func(minor int64) string { return fmtMoney(money.New(minor, base)) }
-
-	// Runway headline.
-	var runwayLine ui.Node = P(css.Class("hlt-stress-lead"), Attr("data-testid", "stress-runway"), uistate.T("healthx.stressUnavailable"))
-	if facts.CashFlowKnown && facts.LiquidityKnown {
-		runway := resilience.RunwayMonths(in)
-		runwayLine = P(css.Class("hlt-stress-lead"), Attr("data-testid", "stress-runway"),
-			uistate.T("healthx.runwayLead", fmtB(in.LiquidCash), fmtMonthsHuman(int(runway+0.0001))))
+	runway := uistate.T("healthx.stressUnavailable")
+	if reserve := props.Page.Reserve; reserve != nil {
+		runway = uistate.T("healthx.runwayLead", fmtMoney(reserve.Cash), uistate.T("health.value.months", healthMonths(reserve.Tenths)))
+		for _, factor := range props.Page.Factors {
+			if factor.Kind == health.ReserveFactor {
+				runway = healthWithout(runway, factor.Missing)
+			}
+		}
 	}
-
-	// Income cut.
-	dropPcts := []int{10, 20, 30, 50}
-	dropChips := make([]ui.Node, 0, len(dropPcts))
-	for _, p := range dropPcts {
-		v := p
-		dropChips = append(dropChips, ui.CreateElement(healthStressChip, healthChipProps{
-			Label: fmt.Sprintf("%d%%", v), Aria: uistate.T("healthx.dropAria", v),
-			Active: incomeDrop.Get() == v, Key: fmt.Sprintf("drop-%d", v),
-			OnPick: func() { incomeDrop.Set(v) },
-		}))
-	}
-	drop := resilience.IncomeDrop(in, incomeDrop.Get())
-	var dropOut string
-	if !facts.CashFlowKnown || !facts.LiquidityKnown {
-		dropOut = uistate.T("healthx.stressUnavailable")
-	} else if drop.GoesNegative {
-		dropOut = uistate.T("healthx.dropNegative", drop.DropPct, fmtMonthsHuman(drop.MonthsToNegative))
-	} else {
-		dropOut = uistate.T("healthx.dropOk", drop.DropPct, fmtB(drop.NewSurplus))
-	}
-
-	// Surprise expense. A final "over the buffer" preset (a hair more than the liquid
-	// cash) guarantees the scary branch is reachable — otherwise a large buffer makes
-	// every fixed preset land on the same reassuring outcome (review finding #6).
-	surprisePresets := []int64{500 * unit, 1000 * unit, 2500 * unit, 5000 * unit}
-	if over := in.LiquidCash + in.MonthlySpend; over > 5000*unit {
-		surprisePresets = append(surprisePresets, over)
-	}
-	surChips := make([]ui.Node, 0, len(surprisePresets))
-	for i, amt := range surprisePresets {
-		idx := i
-		a := amt
-		surChips = append(surChips, ui.CreateElement(healthStressChip, healthChipProps{
-			Label: fmtB(a), Aria: uistate.T("healthx.surpriseAria", fmtB(a)),
-			Active: surpriseSel.Get() == idx, Key: fmt.Sprintf("sur-%d", idx),
-			OnPick: func() { surpriseSel.Set(idx) },
-		}))
-	}
-	sIdx := surpriseSel.Get()
-	if sIdx < 0 || sIdx >= len(surprisePresets) {
-		sIdx = 0
-	}
-	sur := resilience.SurpriseExpense(in, surprisePresets[sIdx])
-	var surOut string
-	if !facts.LiquidityKnown || sur.PushedToDebt > 0 && !facts.CardAPRKnown {
-		surOut = uistate.T("healthx.stressUnavailable")
-	} else if sur.PushedToDebt > 0 {
-		surOut = uistate.T("healthx.surpriseDebt", fmtB(sur.Amount), fmtB(sur.PushedToDebt), fmtB(sur.ExtraMonthlyInterest))
-	} else {
-		surOut = uistate.T("healthx.surpriseOk", fmtB(sur.Amount), fmtB(sur.BufferAfter))
-	}
-
-	// Rate hike.
-	ratePresets := []int{3, 5, 10}
-	rateChips := make([]ui.Node, 0, len(ratePresets))
-	for _, p := range ratePresets {
-		v := p
-		rateChips = append(rateChips, ui.CreateElement(healthStressChip, healthChipProps{
-			Label: fmt.Sprintf("+%d", v), Aria: uistate.T("healthx.rateAria", v),
-			Active: ratePts.Get() == v, Key: fmt.Sprintf("rate-%d", v),
-			OnPick: func() { ratePts.Set(v) },
-		}))
-	}
-	hike := resilience.RateHike(in, float64(ratePts.Get()))
-	var rateOut string
-	if !facts.CardBalancesKnown {
-		rateOut = uistate.T("healthx.stressUnavailable")
-	} else if in.RevolvingBalance > 0 {
-		rateOut = uistate.T("healthx.rateOut", ratePts.Get(), fmtB(hike.ExtraMonthlyInterest), fmtB(hike.ExtraAnnualInterest))
-	} else {
-		rateOut = uistate.T("healthx.rateNoCards")
-	}
-
-	block := func(label string, chips []ui.Node, out, testid string) ui.Node {
+	row := func(shock health.Shock, picked int, pick func(int), label, testid string) ui.Node {
+		if picked < 0 || picked >= len(shock.Sizes) {
+			picked = shock.Standard
+		}
+		chips, out := []any{css.Class("hlt-stress-chips")}, uistate.T("healthx.stressUnavailable")
+		for i, size := range shock.Sizes {
+			chip := healthChipProps{Active: i == picked, OnPick: func() { pick(i) }}
+			chip.Label, chip.Aria, chip.Key = healthShockSize(shock.Kind, size)
+			chips = append(chips, ui.CreateElement(healthStressChip, chip))
+			if chip.Active {
+				out = healthWithout(healthOutcome(size), shock.Missing)
+			}
+		}
 		return Div(css.Class("hlt-stress-row"),
-			Div(css.Class("hlt-stress-ctrl"),
-				Span(css.Class("hlt-stress-label", tw.TextDim), label),
-				Div(withNodes([]any{css.Class("hlt-stress-chips")}, chips)...),
-			),
+			Div(css.Class("hlt-stress-ctrl"), Span(css.Class("hlt-stress-label", tw.TextDim), uistate.T(label)), Div(chips...)),
 			P(css.Class("hlt-stress-out"), Attr("data-testid", testid), out),
 		)
 	}
-
-	body := Fragment(
+	return hltTile("hlt-stress", "1 / span 4", hltSection("sec-health-stress", uistate.T("healthx.stressTitle"), nil, Fragment(
 		P(css.Class("muted"), uistate.T("healthx.stressHint")),
-		runwayLine,
-		block(uistate.T("healthx.dropLabel"), dropChips, dropOut, "stress-drop"),
-		block(uistate.T("healthx.surpriseLabel"), surChips, surOut, "stress-surprise"),
-		block(uistate.T("healthx.rateLabel"), rateChips, rateOut, "stress-rate"),
-	)
-	return hltTile("hlt-stress", "1 / span 4",
-		hltSection("sec-health-stress", uistate.T("healthx.stressTitle"), nil, body))
+		P(css.Class("hlt-stress-lead"), Attr("data-testid", "stress-runway"), runway),
+		row(shocks[health.PayCut], cut.Get(), func(i int) { cut.Set(i) }, "healthx.dropLabel", "stress-drop"),
+		row(shocks[health.Bill], bill.Get(), func(i int) { bill.Set(i) }, "healthx.surpriseLabel", "stress-surprise"),
+		row(shocks[health.Rates], rates.Get(), func(i int) { rates.Set(i) }, "healthx.rateLabel", "stress-rate"),
+	)))
 }
 
-// --- Leaks / recurring-load tile ------------------------------------------------
+// healthWithout adds to a sentence which currencies its figures leave out.
+func healthWithout(text string, missing []string) string {
+	if len(missing) == 0 {
+		return text
+	}
+	return text + " " + uistate.T("health.missing", strings.Join(missing, ", "))
+}
 
-type healthLeaksProps struct{ App *appstate.App }
+// healthShockSize names one size of a shock, briefly, in full, and for tests.
+func healthShockSize(kind health.ShockKind, size health.Outcome) (label, aria, key string) {
+	percent := strconv.Itoa(size.Percent)
+	switch kind {
+	case health.PayCut:
+		return percent + "%", uistate.T("healthx.dropAria", size.Percent), "drop-" + percent
+	case health.Bill:
+		amount := fmtMoney(size.Bill)
+		return amount, uistate.T("healthx.surpriseAria", amount), "sur-" + strconv.FormatInt(size.Bill.Amount, 10)
+	default:
+		return "+" + percent, uistate.T("healthx.rateAria", size.Percent), "rate-" + percent
+	}
+}
 
-// healthLeaksTile analyses the money that quietly leaves every month: the total
-// recurring commitment load (with the biggest few named) and the categories whose
-// recent spend has crept above their own norm (reusing reports.TrimTargets). Both
-// read off the user's own data; nothing here is a hardcoded budget.
+// healthOutcome says what one size of a shock would do.
+func healthOutcome(size health.Outcome) string {
+	switch size.Case {
+	case health.Spares:
+		return uistate.T("healthx.dropOk", size.Percent, fmtMoney(size.Amount))
+	case health.Lasts:
+		return uistate.T("healthx.dropNegative", size.Percent, uistate.T("health.value.months", healthMonths(size.Tenths)))
+	case health.NoCash:
+		return uistate.T("healthx.dropNoCash", size.Percent)
+	case health.Leaves:
+		return uistate.T("healthx.surpriseOk", fmtMoney(size.Bill), fmtMoney(size.Amount))
+	case health.Owes:
+		if size.Interest == nil {
+			return uistate.T("healthx.surpriseDebtOnly", fmtMoney(size.Bill), fmtMoney(size.Amount))
+		}
+		return uistate.T("healthx.surpriseDebt", fmtMoney(size.Bill), fmtMoney(size.Amount), fmtMoney(*size.Interest))
+	case health.CostsMore:
+		return uistate.T("healthx.rateOut", size.Percent, fmtMoney(size.Amount), fmtMoney(size.Year))
+	default:
+		return uistate.T("healthx.rateNoCards")
+	}
+}
+
+type healthLeaksProps struct{ Kept health.Kept }
+
+// healthLeaksTile shows the money that quietly leaves every month: what the repeating payments cost, and
+// the categories that cost more lately than they usually do.
 func healthLeaksTile(props healthLeaksProps) ui.Node {
-	app := props.App
 	nav := router.UseNavigate()
 	txFilter := uistate.UseTxFilter()
 	// Drill a creep category to its contributing transactions (review finding #4).
-	openCat := func(catID string) {
-		f := uistate.TxFilter{Category: catID}.Normalize()
+	openCategory := func(id string) {
+		f := uistate.TxFilter{Category: id}.Normalize()
 		txFilter.Set(f)
 		uistate.PersistTxFilter(f)
 		nav.Navigate(uistate.RoutePath("/transactions"))
 	}
-	base := app.Settings().BaseCurrency
-	if base == "" {
-		base = "USD"
+	load := P(css.Class("empty"), uistate.T("healthx.noRecurring"))
+	if bills := props.Kept.Bills; !bills.Amount.IsZero() {
+		load = Div(css.Class("hlt-leak-head"),
+			Span(ClassStr("hlt-leak-figure "+tw.Fold(tw.FontDisplay)), uistate.T("healthx.recurringPerMo", fmtMoney(bills.Amount))))
 	}
-	rates := currency.Rates{Base: base, Rates: app.Settings().FXRates}
-	now := time.Now()
-	fmtB := func(minor int64) string { return fmtMoney(money.New(minor, base)) }
-
-	// Recurring load: monthly-equivalent of every recurring OUTFLOW, base-converted.
-	monthlyIncome := majorMoney(liveEngineVars(app)["income"], base).Amount
-	var subs []moneyleaks.Sub
-	for _, r := range app.Recurring() {
-		me := r.MonthlyEquivalent()
-		if me >= 0 {
-			continue // income / inflow — not a commitment
-		}
-		conv, err := currency.ConvertBetween(-me, r.Amount.Currency, base, rates)
-		if err != nil || conv <= 0 {
-			continue
-		}
-		subs = append(subs, moneyleaks.Sub{Label: r.Label, MonthlyMinor: conv, Autopay: r.Autopay})
-	}
-	rep := moneyleaks.Subscriptions(subs, monthlyIncome, 3)
-
-	var loadNode ui.Node = P(css.Class("empty"), uistate.T("healthx.noRecurring"))
-	if rep.Count > 0 {
-		shareNote := Fragment()
-		if rep.SharePct > 0 {
-			shareNote = Span(css.Class("t-caption", tw.TextFaint),
-				uistate.T("healthx.recurringShare", fmt.Sprintf("%.0f", rep.SharePct)))
-		}
-		topParts := make([]string, 0, len(rep.Top))
-		for _, s := range rep.Top {
-			topParts = append(topParts, s.Label+" "+fmtB(s.MonthlyMinor))
-		}
-		loadNode = Fragment(
-			Div(css.Class("hlt-leak-head"),
-				Span(ClassStr("hlt-leak-figure "+tw.Fold(tw.FontDisplay)), uistate.T("healthx.recurringPerMo", fmtB(rep.TotalMonthly))),
-				Span(css.Class("t-caption", tw.TextDim), uistate.T("healthx.recurringCount", rep.Count, fmtB(rep.TotalAnnual))),
-			),
-			shareNote,
-			If(len(topParts) > 0, P(css.Class("t-caption", tw.TextDim, tw.Mt1),
-				uistate.T("healthx.recurringBiggest")+" "+joinMid(topParts))),
-		)
-	}
-
-	// Spending creep: categories whose recent 3-month average runs above their own
-	// median — reuses reports.TrimTargets over a trailing 12-month series.
-	bounds := make([]time.Time, 0, 13)
-	as := dateutil.AddMonths(dateutil.MonthStart(now), -12)
-	for k := 0; k <= 12; k++ {
-		bounds = append(bounds, dateutil.AddMonths(as, k))
-	}
-	trends, _ := reports.CategoryTrends(app.Transactions(), bounds, rates)
-	// Ignore trivial creep — a $20/mo floor keeps the list to categories worth acting on.
-	minMonthly := 20 * powInt64(10, currency.Decimals(base))
-	targets := reports.TrimTargets(trends, minMonthly, 3)
-	var creepNode ui.Node = P(css.Class("t-caption", tw.TextFaint), uistate.T("healthx.noCreep"))
-	if len(targets) > 0 {
-		rows := make([]ui.Node, 0, len(targets))
-		for _, t := range targets {
-			cid := t.CategoryID
+	creep := P(css.Class("t-caption", tw.TextFaint), uistate.T("healthx.noCreep"))
+	if len(props.Kept.Higher) > 0 {
+		rows := make([]ui.Node, 0, len(props.Kept.Higher))
+		for _, habit := range props.Kept.Higher {
 			rows = append(rows, ui.CreateElement(healthCreepRow, healthCreepRowProps{
-				Name:   budgetCategoryName(app, cid),
-				Detail: uistate.T("healthx.creepDetail", fmtB(t.RecentAvgMinor), fmtB(t.MedianMinor)),
-				Save:   uistate.T("healthx.creepSave", fmtB(t.MonthlySaveMinor)),
-				OnOpen: func() { openCat(cid) },
+				Name:   habit.Name,
+				Detail: uistate.T("healthx.creepDetail", fmtMoney(habit.Recent), fmtMoney(habit.Usual)),
+				OnOpen: func() { openCategory(habit.CategoryID) },
 			}))
 		}
-		creepNode = Fragment(withNodes(nil, rows)...)
+		creep = Fragment(withNodes(nil, rows)...)
 	}
-
-	body := Fragment(
-		Div(css.Class("hlt-leak-block"),
-			Span(css.Class("hlt-detail-label"), uistate.T("healthx.recurringSubtitle")),
-			loadNode,
-		),
-		Div(css.Class("hlt-leak-block", tw.Mt3),
-			Span(css.Class("hlt-detail-label"), uistate.T("healthx.creepSubtitle")),
-			P(css.Class("muted"), uistate.T("healthx.creepHint")),
-			creepNode,
-		),
-	)
-	return hltTile("hlt-leaks", "1 / span 4",
-		hltSection("sec-health-leaks", uistate.T("healthx.leaksTitle"),
-			debtOwnerLink("/recurring", uistate.T("healthx.manageRecurring")), body))
+	return hltTile("hlt-leaks", "1 / span 4", hltSection("sec-health-leaks", uistate.T("healthx.leaksTitle"),
+		debtOwnerLink("/recurring", uistate.T("healthx.manageRecurring")), Fragment(
+			Div(css.Class("hlt-leak-block"),
+				Span(css.Class("hlt-detail-label"), uistate.T("healthx.recurringSubtitle")),
+				load,
+			),
+			Div(css.Class("hlt-leak-block", tw.Mt3),
+				Span(css.Class("hlt-detail-label"), uistate.T("healthx.creepSubtitle")),
+				P(css.Class("muted"), uistate.T("healthx.creepHint")),
+				creep,
+			),
+		)))
 }
 
 // healthCreepRowProps drives one spending-creep row; its own component so the
 // per-row drill hook sits at a stable position (rows render in a loop).
 type healthCreepRowProps struct {
-	Name, Detail, Save string
-	OnOpen             func()
+	Name, Detail string
+	OnOpen       func()
 }
 
 // healthCreepRow renders a creep finding as a button that drills to the category's
@@ -384,7 +241,6 @@ func healthCreepRow(p healthCreepRowProps) ui.Node {
 		Attr("aria-label", uistate.T("healthx.creepAria", p.Name)), OnClick(open),
 		Span(css.Class("hlt-creep-name", tw.Fold(tw.FontMedium)), p.Name),
 		Span(css.Class("t-caption", tw.TextDim), p.Detail),
-		Span(ClassStr("hlt-creep-save "+tw.ColorClass("text-down")), p.Save),
 		uiw.Icon(icon.ChevronRight, css.Class("hlt-creep-chev", tw.ShrinkO, tw.W4, tw.H4, tw.TextFaint)),
 	)
 }
@@ -396,25 +252,4 @@ func withNodes(head []any, nodes []ui.Node) []any {
 		head = append(head, n)
 	}
 	return head
-}
-
-// joinMid joins parts with a middot separator.
-func joinMid(parts []string) string {
-	out := ""
-	for i, p := range parts {
-		if i > 0 {
-			out += " · "
-		}
-		out += p
-	}
-	return out
-}
-
-// powInt64 returns base**exp for small non-negative exp (currency decimal scaling).
-func powInt64(base int64, exp int) int64 {
-	out := int64(1)
-	for i := 0; i < exp; i++ {
-		out *= base
-	}
-	return out
 }

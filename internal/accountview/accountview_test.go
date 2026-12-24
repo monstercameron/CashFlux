@@ -90,7 +90,7 @@ func TestAssetsScopeOrderAndStableTies(t *testing.T) {
 		{ID: "archived", OwnerID: "m", Archived: true},
 	}
 	balances := map[string]money.Money{"a": money.New(200, "USD"), "b": money.New(100, "EUR"), "c": money.New(200, "USD")}
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})}
 	active, archived := Assets(accounts, balances, rates, "USD", "m")
 	if got := ids(active); !reflect.DeepEqual(got, []string{"a", "b", "c"}) {
 		t.Fatalf("active = %v", got)
@@ -213,7 +213,7 @@ func TestContributionAndGroupsUseTheStatedSignForEitherLiabilityConvention(t *te
 func TestGroupSectionRejectsBalanceInAnotherCurrencyAndNamesTheBalanceCurrency(t *testing.T) {
 	accounts := []domain.Account{{ID: "usd", Currency: "USD"}, {ID: "mismatch", Currency: "USD"}, {ID: "gbp", Currency: "GBP"}}
 	balances := map[string]money.Money{"usd": money.New(100, "USD"), "mismatch": money.New(900, "EUR"), "gbp": money.New(5, "GBP")}
-	got := Groups(accounts, nil, balances, currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1}}, "USD")
+	got := Groups(accounts, nil, balances, currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1})}, "USD")
 	if len(got) != 1 || got[0].Subtotal.Amount != 100 || !got[0].Incomplete {
 		t.Fatalf("mismatched-currency balance leaked into the subtotal: %+v", got)
 	}

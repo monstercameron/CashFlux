@@ -5,6 +5,7 @@
 package screens
 
 import (
+	"context"
 	"fmt"
 	"sort"
 	"strings"
@@ -349,21 +350,18 @@ func goalListWidget(props goalListProps) ui.Node {
 		}
 	}
 	undoContribution := func(goalID string) {
-		for _, g := range app.Goals() {
-			if g.ID != goalID {
-				continue
-			}
-			undone, ok, err := app.UndoLastContribution(g)
-			if err != nil {
-				errMsg.Set(err.Error())
-				return
-			}
-			if !ok {
-				return // nothing to undo
-			}
-			uistate.BumpDataRevision()
-			uistate.PostNotice(uistate.T("goals.undoneToast", fmtMoney(undone)), false)
+		host, err := uistate.Kernel()
+		if err != nil {
+			errMsg.Set(uistate.KernelProblem(err))
 			return
+		}
+		back, err := host.OldGoals.TakeBackLast(context.Background(), goalID)
+		if err != nil {
+			errMsg.Set(uistate.KernelProblem(err))
+			return
+		}
+		if back.Amount != nil {
+			uistate.PostNotice(uistate.T("goals.undoneToast", fmtMoney(*back.Amount)), false)
 		}
 	}
 	resetGoal := func(goalID string) {
@@ -520,7 +518,7 @@ func goalListWidget(props goalListProps) ui.Node {
 			urgency = goalsvc.ClassifyPlanUrgency(p.RequiredMinor, p.SurplusMinor, p.FairMinor)
 		}
 		if g.IsSinkingFund {
-			return rowForU(g, goalsvc.FundSetAsideMinor(g, now), categoryNameByID(v.Categories, g.CategoryID), urgency)
+			return rowForU(g, v.Rows[g.ID].Evaluation.MonthlyNeeded.Amount, categoryNameByID(v.Categories, g.CategoryID), urgency)
 		}
 		return rowForU(g, 0, "", urgency)
 	}
@@ -549,7 +547,7 @@ func goalListWidget(props goalListProps) ui.Node {
 	var fundsSection ui.Node = Fragment()
 	if len(healthyFund) > 0 {
 		fundRows := MapKeyed(healthyFund, func(g domain.Goal) any { return g.ID }, func(g domain.Goal) ui.Node {
-			return rowFor(g, goalsvc.FundSetAsideMinor(g, now), categoryNameByID(v.Categories, g.CategoryID))
+			return rowFor(g, v.Rows[g.ID].Evaluation.MonthlyNeeded.Amount, categoryNameByID(v.Categories, g.CategoryID))
 		})
 		fundsSection = uiw.Card(uiw.CardProps{
 			ClassParts: []any{"goals-sec-card", "goals-sec-funds"},

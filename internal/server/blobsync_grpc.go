@@ -86,12 +86,34 @@ func blobSyncWatchHandler(s any, stream grpc.ServerStream) error {
 // DeleteWorkspace without polling SQLite every second. Account deletion and
 // suspension are re-checked periodically so revoked sessions are evicted.
 func (s *BlobSyncService) Watch(req backendrpc.WatchRequest, stream grpc.ServerStream) error {
-	user, err := s.caller(stream.Context())
+	return s.watchLoop(stream.Context(), req, nil, nil, func(ev backendrpc.WatchEvent) error {
+		return stream.SendMsg(&ev)
+	})
+}
+
+// watchLoop sends the news of one workspace until ctx or the server ends. Both
+// ways to watch use it. checkAccess, which may be nil, is asked before every
+// message and every few seconds, beside what applies to every account.
+func (s *BlobSyncService) watchLoop(
+	ctx context.Context,
+	req backendrpc.WatchRequest,
+	drain <-chan struct{},
+	checkAccess func(context.Context, AuthUser) error,
+	send func(backendrpc.WatchEvent) error,
+) error {
+	user, err := s.caller(ctx)
 	if err != nil {
 		return err
 	}
 	if req.Workspace == "" {
 		return status.Error(codes.InvalidArgument, "workspace is required")
+	}
+	if drain != nil {
+		select {
+		case <-drain:
+			return nil
+		default:
+		}
 	}
 	// Subscribe BEFORE reading initial head so no append between the initial
 	// check and subscription can be missed.
@@ -103,12 +125,12 @@ func (s *BlobSyncService) Watch(req backendrpc.WatchRequest, stream grpc.ServerS
 
 	cursor := req.Since
 	emitIfAdvanced := func() error {
-		_, head, err := s.store.listBlobChanges(stream.Context(), user.ID, req.Workspace, cursor, 1)
+		_, head, _, _, _, err := s.store.listBlobChanges(ctx, user.ID, req.Workspace, cursor, 1)
 		if err != nil {
 			return mapBlobSyncError(err)
 		}
 		if head > cursor {
-			if err := stream.SendMsg(&backendrpc.WatchEvent{Workspace: req.Workspace, Head: head}); err != nil {
+			if err := send(backendrpc.WatchEvent{Workspace: req.Workspace, Head: head}); err != nil {
 				return err
 			}
 			cursor = head
@@ -119,36 +141,51 @@ func (s *BlobSyncService) Watch(req backendrpc.WatchRequest, stream grpc.ServerS
 		return err
 	}
 
-	recheck := time.NewTicker(15 * time.Second)
+	recheck := time.NewTicker(s.recheckInterval())
 	defer recheck.Stop()
 	for {
 		select {
-		case <-stream.Context().Done():
+		case <-ctx.Done():
+			return nil
+		case <-drain:
 			return nil
 		case head := <-notifyCh:
 			if head < 0 {
 				return status.Error(codes.FailedPrecondition, "workspace has been deleted")
 			}
+			if err := s.checkWatcherStanding(ctx, user, checkAccess); err != nil {
+				return err
+			}
 			if head > cursor {
-				if err := stream.SendMsg(&backendrpc.WatchEvent{Workspace: req.Workspace, Head: head}); err != nil {
+				if err := send(backendrpc.WatchEvent{Workspace: req.Workspace, Head: head}); err != nil {
 					return err
 				}
 				cursor = head
 			}
 		case <-recheck.C:
-			if deleted, err := s.store.AccountDeleted(user.ID); err != nil {
-				return status.Error(codes.Internal, "account status check failed")
-			} else if deleted {
-				return status.Error(codes.Unauthenticated, "account has been deleted")
-			}
-			if suspended, err := s.store.IsUserSuspended(user.ID); err != nil {
-				return status.Error(codes.Internal, "account suspension check failed")
-			} else if suspended {
-				return status.Error(codes.PermissionDenied, "account is suspended")
+			if err := s.checkWatcherStanding(ctx, user, checkAccess); err != nil {
+				return err
 			}
 			if err := emitIfAdvanced(); err != nil {
 				return err
 			}
 		}
 	}
+}
+
+func (s *BlobSyncService) checkWatcherStanding(ctx context.Context, user AuthUser, checkAccess func(context.Context, AuthUser) error) error {
+	if deleted, err := s.store.AccountDeleted(user.ID); err != nil {
+		return status.Error(codes.Internal, "account status check failed")
+	} else if deleted {
+		return status.Error(codes.Unauthenticated, "account has been deleted")
+	}
+	if suspended, err := s.store.IsUserSuspended(user.ID); err != nil {
+		return status.Error(codes.Internal, "account suspension check failed")
+	} else if suspended {
+		return status.Error(codes.PermissionDenied, "account is suspended")
+	}
+	if checkAccess != nil {
+		return checkAccess(ctx, user)
+	}
+	return nil
 }

@@ -4,13 +4,26 @@
 
 package app
 
-import "syscall/js"
+import (
+	"syscall/js"
 
-// downloadBytes triggers a browser download of data as filename with the given
-// MIME type, by building a Blob and clicking a transient anchor. This is the one
-// spot that touches the DOM for file egress; the data itself comes from the pure
-// store/appstate layer.
+	"github.com/monstercameron/CashFlux/internal/kernel/artifacts"
+)
+
+// downloadBytes triggers a browser download of data as filename with a safe
+// non-executable MIME type, by building a Blob and clicking a transient anchor.
 func downloadBytes(filename, mime string, data []byte) {
+	safe, _ := artifacts.SafeMIME(mime, data)
+	downloadBlobBytes(filename, safe, data)
+}
+
+// downloadGeneratedHTML triggers a browser download of app-generated HTML
+// (such as the printable emergency pack), where text/html is intentional.
+func downloadGeneratedHTML(filename string, data []byte) {
+	downloadBlobBytes(filename, "text/html", data)
+}
+
+func downloadBlobBytes(filename, mime string, data []byte) {
 	doc := js.Global().Get("document")
 
 	buf := js.Global().Get("Uint8Array").New(len(data))

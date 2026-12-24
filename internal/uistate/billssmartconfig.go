@@ -4,16 +4,19 @@
 
 package uistate
 
-import "encoding/json"
+import (
+	"encoding/json"
 
-const billsSmartConfigKey = "cashflux:bills:smartconfig"
+	"github.com/monstercameron/CashFlux/internal/bills"
+)
 
 // BillsSmartConfigGet returns the effective config: the persisted override
 // layered over the defaults.
 func BillsSmartConfigGet() BillsSmartConfig {
-	cfg, err := ParseBillsSmartConfig(kvGet(billsSmartConfigKey))
+	cfg, err := ParseBillsSmartConfig(kvGet(bills.PlanKey))
 	if err != nil {
-		return defaultBillsSmartConfig()
+		cfg, _ = bills.ParsePlan("")
+		return cfg
 	}
 	return cfg
 }
@@ -21,6 +24,6 @@ func BillsSmartConfigGet() BillsSmartConfig {
 // SetBillsSmartConfig persists the smart-schedule config.
 func SetBillsSmartConfig(cfg BillsSmartConfig) {
 	if data, err := json.Marshal(cfg); err == nil {
-		kvSet(billsSmartConfigKey, string(data))
+		kvSet(bills.PlanKey, string(data))
 	}
 }

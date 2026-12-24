@@ -83,3 +83,16 @@ func TestTotals(t *testing.T) {
 		t.Errorf("restricted = %d, want 0", got[Restricted])
 	}
 }
+
+// A lock ends when its day begins where the person is (#719).
+func TestALockEndsWithTheDayOfThePerson(t *testing.T) {
+	locked := domain.Account{Type: domain.TypeSavings, LockUntil: time.Date(2026, time.March, 20, 0, 0, 0, 0, time.UTC)}
+	for hours, zone := range map[int]*time.Location{-4: time.FixedZone("west", -4*3600), 13: time.FixedZone("east", 13*3600)} {
+		if got := Of(locked, time.Date(2026, time.March, 19, 22, 30, 0, 0, zone)); got != Restricted {
+			t.Errorf("%d: the evening before it is %s", hours, got)
+		}
+		if got := Of(locked, time.Date(2026, time.March, 20, 0, 30, 0, 0, zone)); got != Available {
+			t.Errorf("%d: on the day it is %s", hours, got)
+		}
+	}
+}

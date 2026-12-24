@@ -71,7 +71,7 @@ func TestGoalContributionHistoryShowsUnavailableForAssignmentError(t *testing.T)
 
 func TestGoalCardHistoryUsesCanonicalFXAdjustedDeadlinePlan(t *testing.T) {
 	now := time.Date(2026, time.August, 16, 12, 0, 0, 0, time.UTC)
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.2}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.2})}
 	g := domain.Goal{
 		ID: "goal-history-fx-plan", TargetAmount: money.New(10000, "USD"),
 		TargetDate:    now.AddDate(0, 2, 0),
@@ -79,15 +79,18 @@ func TestGoalCardHistoryUsesCanonicalFXAdjustedDeadlinePlan(t *testing.T) {
 		Contributions: []domain.GoalContribution{{Amount: money.New(100, "USD"), At: now}},
 	}
 	e := goalsvc.EvaluateGoal(g, goalsvc.TaskSummary{}, rates, now)
-	if e.Err != nil || !e.HasMonthlyNeeded || e.MonthlyNeeded.Amount != 4400 {
-		t.Fatalf("canonical deadline plan = %+v, want $44.00/mo: %v", e.MonthlyNeeded, e.Err)
+	// €10.00 at 1.2 is $12.00, and $1.00 of it came this month. The part of a month stays the same while money is
+	// set aside in it, so it is what was missing on August 1st, $100.00 less $11.00, over August, September and
+	// October: $89.00 / 3 = $29.67, rounded up (#731).
+	if e.Err != nil || !e.HasMonthlyNeeded || e.MonthlyNeeded.Amount != 2967 {
+		t.Fatalf("canonical deadline plan = %+v, want $29.67/mo: %v", e.MonthlyNeeded, e.Err)
 	}
 	details := buildGoalCardDetails(g, e, nil, rates, now)
 	f := render.New(t)
 	defer f.Cleanup()
 	f.Render(ui.CreateElement(func() ui.Node { return details.History }))
 	f.Stabilize()
-	if byTestID(f, "p", "goal-hist-unavailable-"+g.ID) != nil || byTestID(f, "div", "goal-hist-"+g.ID) == nil || !strings.Contains(f.Text(), "$44.00") {
+	if byTestID(f, "p", "goal-hist-unavailable-"+g.ID) != nil || byTestID(f, "div", "goal-hist-"+g.ID) == nil || !strings.Contains(f.Text(), "$29.67") {
 		t.Fatalf("history omitted FX-adjusted deadline plan: %s", f.Text())
 	}
 }

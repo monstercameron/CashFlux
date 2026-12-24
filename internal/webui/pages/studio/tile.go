@@ -1,0 +1,202 @@
+// SPDX-License-Identifier: MIT
+
+package studio
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+
+	"github.com/monstercameron/GoWebFrameWidgets/ds"
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
+
+	"github.com/monstercameron/CashFlux/internal/kernel/studio"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
+)
+
+// source is where a tile gets what it shows. Without an area it is a picture of the tile, in which
+// nothing can be pressed.
+type source struct {
+	area    studio.API
+	picture Picture
+	// short leaves out the way to the page behind the tile.
+	short bool
+}
+
+func (p *page) source() source { return source{area: p.Made, picture: p.Picture} }
+
+// look is how a tile is drawn, wherever it stands.
+type look struct {
+	title kit.Text
+	// says and empty return nil when there is nothing of the kind.
+	says  rx.Getter[*design.Sentence]
+	empty rx.Getter[*widgets.EmptyOpts]
+	body  func(context.Context) h.Node
+}
+
+// Tile returns how a board draws the tiles that were made here.
+func Tile(area studio.API, picture Picture) func(ctx context.Context, id string) design.Tile {
+	return func(ctx context.Context, id string) design.Tile {
+		data := design.Read(ctx, func(ctx context.Context) (studio.Shown, error) { return area.Tile(ctx, id, studio.View{}) })
+		look := source{area: area, picture: picture}.drawn(ctx, data, true)
+		return design.Tile{Title: look.title, Says: look.says, Empty: look.empty, Body: look.body}
+	}
+}
+
+// drawn is a tile on what the kernel says it shows. Only a saved tile has a way back to its form.
+func (s source) drawn(ctx context.Context, data *design.Data[studio.Shown], saved bool) look {
+	return look{
+		title: kit.Fn(design.Field(data, func(s studio.Shown) string { return s.Title })),
+		says:  design.Field(data, func(s studio.Shown) *design.Sentence { return says(ctx, s) }),
+		empty: func(t *rx.Track) *widgets.EmptyOpts {
+			shown, ok := data.Get(t)
+			if !ok {
+				return nil
+			}
+			return emptyText(ctx, shown, saved)
+		},
+		body: func(ctx context.Context) h.Node {
+			return design.Load(ctx, design.LoadOpts[studio.Shown]{Data: data, Lines: 3, View: func(ctx context.Context, shown rx.Getter[studio.Shown]) h.Node {
+				return h.Key(func(t *rx.Track) string { return shape(shown(t)) }, func(ctx context.Context, _ string) h.Node {
+					return s.evidence(ctx, shown(rx.Untracked()))
+				})
+			}})
+		},
+	}
+}
+
+// still is a picture of a tile.
+func (s source) still(ctx context.Context, shown studio.Shown) look {
+	s.area = nil
+	return look{
+		title: kit.Lit(shown.Title), says: rx.Const(says(ctx, shown)), empty: rx.Const(emptyText(ctx, shown, false)),
+		body: func(ctx context.Context) h.Node { return s.evidence(ctx, shown) },
+	}
+}
+
+// panel draws the tile by itself, with its title as a heading of this level.
+func (l look) panel(ctx context.Context, level int) h.Node {
+	return design.Panel(ctx, widgets.PanelOpts{Title: l.title, HeadingLevel: level, Body: func(ctx context.Context) h.Node {
+		return h.Key(func(t *rx.Track) string { return emptyShape(ctx, l.empty(t)) }, func(ctx context.Context, _ string) h.Node {
+			if nothing := l.empty(rx.Untracked()); nothing != nil {
+				return design.EmptyState(ctx, *nothing)
+			}
+			return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapSM, Items: []func(context.Context) h.Node{l.sentence, l.body}})
+		})
+	}})
+}
+
+func (l look) sentence(ctx context.Context) h.Node {
+	text := func(t *rx.Track) string {
+		if now := l.says(t); now != nil {
+			return now.String(ctx)
+		}
+		return ""
+	}
+	return h.Key(text, func(ctx context.Context, _ string) h.Node {
+		if now := l.says(rx.Untracked()); now != nil {
+			return h.P(ds.Prose, now.Nodes(ctx))
+		}
+		return h.Fragment()
+	})
+}
+
+func emptyShape(ctx context.Context, nothing *widgets.EmptyOpts) string {
+	if nothing == nil {
+		return ""
+	}
+	return nothing.Title.Resolve(ctx)
+}
+
+// shape changes with anything in a tile or a draft, so that it is drawn or asked for again only then.
+func shape[T any](shown T) string {
+	text, _ := json.Marshal(shown)
+	return string(text)
+}
+
+// emptyText is what stands in a tile that has nothing to show, or nil.
+func emptyText(ctx context.Context, shown studio.Shown, saved bool) *widgets.EmptyOpts {
+	switch {
+	case shown.Waiting:
+		return &widgets.EmptyOpts{Title: kit.Msg("web.studio.preview.wait")}
+	case shown.Trouble != nil:
+		out := &widgets.EmptyOpts{Title: kit.Lit(troubleShort(ctx, *shown.Trouble))}
+		switch {
+		case !saved:
+		case isDamaged(shown.Trouble):
+			out.Actions = []widgets.Action{{ID: "studio", Label: kit.Msg("web.studio.tile.toWall"), Href: address{view: tilesView}.href()}}
+		default:
+			out.Actions = []widgets.Action{{ID: "change", Label: kit.Msg("web.studio.tile.change"), Href: changeTile(shown.ID).href()}}
+		}
+		return out
+	case shown.Empty:
+		return &widgets.EmptyOpts{Title: kit.Msg("web.studio.tile.empty")}
+	}
+	return nil
+}
+
+// says is the one sentence of a tile: its only figure, or what its chart has to say.
+func says(ctx context.Context, shown studio.Shown) *design.Sentence {
+	switch {
+	case shown.Kind == studio.Figure && len(shown.Lines) == 1:
+		line := shown.Lines[0]
+		value, below := design.Figure("value", valueText(ctx, line.Value), design.Plain), design.Word("below", wordsText(ctx, line.Below))
+		without := design.Word("currencies", strings.Join(line.Missing, ", "))
+		out := design.Say("web.studio.says.figure", value, below)
+		switch {
+		case len(line.Missing) == 0:
+		case below.Text == "":
+			out = design.Say("web.studio.part", value, without)
+		default:
+			out = design.Say("web.studio.says.part", value, below, without)
+		}
+		return &out
+	case shown.Kind == studio.Chart && course(shown) == nil: // a line says it itself
+		return message(ctx, shown)
+	}
+	return nil
+}
+
+func message(ctx context.Context, shown studio.Shown) *design.Sentence {
+	var out design.Sentence
+	m := shown.Says
+	value := design.Figure("value", valueText(ctx, m.Value), design.Plain)
+	change := design.Figure("change", valueText(ctx, m.Change), design.Plain)
+	switch m.Kind {
+	case studio.Rose, studio.Fell:
+		since, month := design.Word("since", design.Month(m.Since)), design.Word("month", design.Month(m.Day))
+		if out = design.Say("web.studio.says."+string(m.Kind), change, since, month); m.Change.Kind == studio.Percent {
+			// From 68% to 26% is 42 points, which nobody should read as 42%.
+			first, last := shortPercents(ctx, m.From, m.Value)
+			out = design.Say("web.studio.says.went", design.Figure("from", first, design.Plain), since, design.Figure("to", last, design.Plain), month)
+		}
+	case studio.Same:
+		out = design.Say("web.studio.says.same", design.Word("since", design.Month(m.Since)), design.Word("month", design.Month(m.Day)), value)
+	case studio.Highest:
+		out = design.Say("web.studio.says.highest", design.Word("month", design.Month(m.Day)), value)
+	case studio.Leads:
+		out = design.Say("web.studio.says.leads", design.Word("name", m.Name), value)
+	case studio.Kept, studio.Overspent:
+		out = design.Say("web.studio.says."+string(m.Kind), value)
+	default:
+		return nil
+	}
+	return &out
+}
+
+// wordsText is a text with its figures filled in, as plain text.
+func wordsText(ctx context.Context, words []studio.Words) string {
+	var out strings.Builder
+	for _, word := range words {
+		if word.Value != nil {
+			out.WriteString(valueText(ctx, *word.Value))
+			continue
+		}
+		out.WriteString(word.Text)
+	}
+	return out.String()
+}

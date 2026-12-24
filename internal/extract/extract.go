@@ -19,10 +19,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/id"
-	"github.com/monstercameron/CashFlux/internal/money"
-	"github.com/monstercameron/CashFlux/internal/staging"
 )
 
 // Row is one extracted transaction candidate, before it is mapped to a real
@@ -44,6 +41,17 @@ type Row struct {
 	// TransferAccountID optionally names the paying/counterpart account for a
 	// reviewed card repayment row (#276).
 	TransferAccountID string
+	// File is the line as the file has it. It stays when the row is edited in the review, so that the
+	// next file with the same line is recognized (#617).
+	File Line
+}
+
+// Line is what identifies a line of a file.
+type Line struct{ Date, Description, Amount, Currency, AccountID string }
+
+// Line returns what identifies the row as it is now.
+func (r Row) Line() Line {
+	return Line{Date: r.Date, Description: r.Description, Amount: r.Amount, Currency: r.Currency, AccountID: r.AccountID}
 }
 
 // ParseRows reads a model reply and returns the extracted rows. It accepts a bare
@@ -118,14 +126,6 @@ func statusString(m map[string]any) string {
 	return ""
 }
 
-// Signature keys a reviewed row by date, normalized amount, merchant, account,
-// and currency. Status is omitted because imported transaction status may differ
-// from the status stored in the ledger for the same transaction.
-func (r Row) Signature() string {
-	merchant := strings.ToLower(strings.Join(strings.Fields(strings.TrimSpace(r.Description)), " "))
-	return strings.TrimSpace(r.Date) + "|" + normalizeAmountForCurrency(r.Amount, r.Currency) + "|" + merchant + "|" + strings.TrimSpace(r.AccountID) + "|" + strings.ToUpper(strings.TrimSpace(r.Currency))
-}
-
 func normalizedStatus(s string) string {
 	s = strings.ToLower(strings.TrimSpace(s))
 	switch s {
@@ -136,16 +136,6 @@ func normalizedStatus(s string) string {
 	default:
 		return s
 	}
-}
-
-// normalizeAmountForCurrency compares amounts without converting money to floats.
-func normalizeAmountForCurrency(s, code string) string {
-	s = strings.ReplaceAll(strings.TrimSpace(s), "\u2212", "-")
-	decimals := currency.Decimals(code)
-	if minor, err := staging.ParseAmount(s, decimals); err == nil {
-		return money.FormatMinor(minor, decimals)
-	}
-	return s
 }
 
 func decodeNumbers(data []byte, target any) error {

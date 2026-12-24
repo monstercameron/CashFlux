@@ -29,9 +29,6 @@ var accountsTilesKeys = Catalog{
 
 	// Transfer form: the date is not a calendar date.
 	"accounts.transferInvalidDate": "Enter the transfer date as a real date.",
-
-	// Balance update toast for a debt whose sign had to be inferred. %s = account, %s = new balance.
-	"accounts.balanceUpdatedGuessed": "Updated %s to %s. This debt has no opening balance, so whether you entered it as owed or as credit was inferred. Check that it reads right.",
 }
 
 func init() {

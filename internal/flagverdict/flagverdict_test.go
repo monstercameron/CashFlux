@@ -100,6 +100,35 @@ func TestANonHidingVerdictNeverSuppresses(t *testing.T) {
 	}
 }
 
+func TestSuppressedForCategory(t *testing.T) {
+	known := map[string]bool{"food": true, "d1": true, "d2": true, "alias": true}
+	key := func(sub string) string { return sub + "|" + day0.Format("2006-01") }
+
+	mem := Memory{}.Record(Record{Key: key("food"), Subject: "food", Verdict: OneTime, At: day0})
+	if !mem.SuppressedForCategory("food", "Groceries", known, day0) {
+		t.Error("expected food to be suppressed by its ID judgement")
+	}
+	if !mem.SuppressedForCategory("food", "Market", known, day0) {
+		t.Error("expected renamed food category to keep its ID judgement")
+	}
+	if mem.SuppressedForCategory("alias", "food", known, day0) {
+		t.Error("category named 'food' must not inherit judgement for ID 'food'")
+	}
+
+	mem2 := Memory{}.Record(Record{Key: key("d1"), Subject: "d1", Verdict: Expected, At: day0})
+	if !mem2.SuppressedForCategory("d1", "Dining", known, day0) {
+		t.Error("expected d1 to be suppressed")
+	}
+	if mem2.SuppressedForCategory("d2", "Dining", known, day0) {
+		t.Error("d2 shares a name with d1 and must not share its judgement")
+	}
+
+	legacy := Memory{}.Record(Record{Key: key("Dining"), Subject: "Dining", Verdict: OneTime, At: day0})
+	if !legacy.SuppressedForCategory("d1", "Dining", known, day0) {
+		t.Error("expected legacy name-keyed verdict to apply when name is not a category ID")
+	}
+}
+
 // One wrong tap must not permanently blind the app to a category.
 func TestEverySuppressionIsReversible(t *testing.T) {
 	m := Memory{}.Record(Record{Key: "k|2026-03", Subject: "Travel", Verdict: Expected, At: day0})

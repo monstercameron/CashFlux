@@ -2,6 +2,8 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <!-- Content-Security-Policy: see the comment in web/index.html. -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval' 'sha256-r6xLLBVuz3hXN4WzaSqDNo7EnIe6Amz1rOMN7f9MBJI='; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <base href="/portal/" />
     <link rel="icon" href="/favicon.ico" sizes="48x48" />
@@ -172,6 +174,8 @@
   <body>
     <div class="bg-grid"></div>
     <div id="app"></div>
+    <!-- Must come before the Go program starts: it runs the framework without eval. -->
+    <script src="./gwc-csp.js"></script>
     <script src="./wasm_exec.js"></script>
     <script>
       const go = new Go();

@@ -3,6 +3,7 @@
 package cancelwatch
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -60,6 +61,9 @@ func TestOneChargeInsideTheGraceWindowIsTheExpectedEnding(t *testing.T) {
 	}
 	if got[0].ChargesSince != 1 || got[0].TotalSinceMinor != 1_499 {
 		t.Errorf("counted %d charges totalling %d, want 1 / 1499", got[0].ChargesSince, got[0].TotalSinceMinor)
+	}
+	if want := []money.Money{money.New(1_499, txns[0].Amount.Currency)}; !slices.Equal(got[0].Charges, want) {
+		t.Errorf("charges %v, want %v", got[0].Charges, want)
 	}
 }
 
@@ -137,6 +141,14 @@ func TestADifferentMerchantIsNotMatched(t *testing.T) {
 	}
 }
 
+func TestANameInsideAnotherIsAnotherMerchant(t *testing.T) {
+	txns := []domain.Transaction{charge("CARMAX AUTO FINANCE", day(2026, time.May, 10), 41_200), charge("CARMAX AUTO FINANCE", day(2026, time.June, 10), 41_200)}
+	got := Check([]domain.SubscriptionCancellation{cancellation("Max", day(2026, time.April, 1))}, txns, day(2026, time.August, 1))
+	if got[0].Acting() || got[0].ChargesSince != 0 {
+		t.Errorf("a car loan was taken for the subscription: %+v", got[0])
+	}
+}
+
 func TestMatchingIsCaseInsensitiveAndPartial(t *testing.T) {
 	cancelled := day(2026, time.April, 1)
 	txns := []domain.Transaction{charge("STREAMLY PREMIUM *UK", day(2026, time.June, 10), 1_499)}
@@ -200,5 +212,17 @@ func TestStillChargingFiltersToWhatNeedsAction(t *testing.T) {
 	acting := StillCharging(Check(cs, txns, now))
 	if len(acting) != 1 || acting[0].Name != "Noisy" {
 		t.Errorf("acting = %+v, want just Noisy", acting)
+	}
+}
+
+func TestMark(t *testing.T) {
+	when := time.Date(2026, time.March, 12, 9, 0, 0, 0, time.UTC)
+	items := []domain.Recurring{{ID: "a", Label: " Netflix"}, {ID: "b", Label: "Rent"}}
+	got := Mark(items, []domain.SubscriptionCancellation{{SubName: "NETFLIX ", CancelledOn: when}})
+	if !got[0].CancelledOn.Equal(when) || got[0].Active() || !got[1].Active() || !items[0].Active() {
+		t.Errorf("marked %+v, from %+v", got, items)
+	}
+	if same := Mark(items, nil); len(same) != 2 || !same[0].Active() {
+		t.Errorf("%+v without a cancellation", same)
 	}
 }

@@ -5,12 +5,14 @@
 package screens
 
 import (
+	"context"
 	"strings"
 
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
-	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	rulekernel "github.com/monstercameron/CashFlux/internal/kernel/rules"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 	"github.com/monstercameron/GoWebComponents/v8/css"
@@ -28,8 +30,7 @@ func PayeeAliasSection() ui.Node {
 }
 
 func payeeAliasSection(_ struct{}) ui.Node {
-	app := appstate.Default
-	if app == nil {
+	if appstate.Default == nil {
 		return Fragment()
 	}
 	_ = uistate.UseDataRevision().Get()
@@ -42,49 +43,41 @@ func payeeAliasSection(_ struct{}) ui.Node {
 	onDisp := ui.UseEvent(func(v string) { dispS.Set(v) })
 
 	add := ui.UseEvent(Prevent(func() {
-		raw := strings.TrimSpace(rawS.Get())
-		disp := strings.TrimSpace(dispS.Get())
-		if raw == "" || disp == "" {
-			errS.Set(uistate.T("payeealias.needBoth"))
-			return
-		}
-		if err := app.PutPayeeAlias(domain.PayeeAlias{RawPayee: raw, Display: disp}); err != nil {
+		if err := nameMerchant(rawS.Get(), dispS.Get()); err != nil {
 			errS.Set(err.Error())
 			return
 		}
 		rawS.Set("")
 		dispS.Set("")
 		errS.Set("")
-		uistate.RequestPersist()
-		uistate.BumpDataRevision()
 	}))
 
-	aliases := app.PayeeAliases()
+	var names rulekernel.Names
+	if problem := withRules(func(ctx context.Context, api rulekernel.API) (err error) {
+		names, err = api.Names(ctx, "")
+		return err
+	}); problem != "" {
+		return P(css.Class("empty"), problem)
+	}
 
 	// Row callbacks are plain funcs passed to a per-row component (loop-hook-safe).
-	saveRow := func(a domain.PayeeAlias, display string) {
-		a.Display = strings.TrimSpace(display)
-		if a.Display == "" {
-			return
-		}
-		if err := app.PutPayeeAlias(a); err != nil {
+	saveRow := func(n rulekernel.NameRow, shown string) {
+		if err := nameMerchant(n.Raw, shown); err != nil {
 			uistate.PostNotice(err.Error(), true)
-			return
 		}
-		uistate.RequestPersist()
-		uistate.BumpDataRevision()
 	}
-	deleteRow := func(a domain.PayeeAlias) {
-		uistate.ConfirmModal(uistate.T("payeealias.deleteConfirm", a.Display), true, func(ok bool) {
+	deleteRow := func(n rulekernel.NameRow) {
+		uistate.ConfirmModal(uistate.T("payeealias.deleteConfirm", n.Shown), true, func(ok bool) {
 			if !ok {
 				return
 			}
-			if err := app.DeletePayeeAlias(a.ID); err != nil {
-				uistate.PostNotice(err.Error(), true)
-				return
+			var receipt kernel.Receipt
+			if doRules(func(ctx context.Context, api rulekernel.API) (err error) {
+				receipt, err = api.RemoveName(ctx, n.ID)
+				return err
+			}) {
+				uistate.PostKernelUndo(uistate.T("payeealias.deleted"), receipt)
 			}
-			uistate.RequestPersist()
-			uistate.BumpDataRevision()
 		})
 	}
 
@@ -98,15 +91,15 @@ func payeeAliasSection(_ struct{}) ui.Node {
 	)
 
 	var body ui.Node
-	if len(aliases) == 0 {
+	if len(names.Names) == 0 {
 		body = P(css.Class("empty"), uistate.T("payeealias.empty"))
 	} else {
 		body = Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap1),
-			MapKeyed(aliases,
-				func(a domain.PayeeAlias) any { return a.ID },
-				func(a domain.PayeeAlias) ui.Node {
+			MapKeyed(names.Names,
+				func(n rulekernel.NameRow) any { return n.ID },
+				func(n rulekernel.NameRow) ui.Node {
 					return ui.CreateElement(payeeAliasRow, payeeAliasRowProps{
-						Alias:    a,
+						Name:     n,
 						OnSave:   saveRow,
 						OnDelete: deleteRow,
 					})
@@ -127,9 +120,9 @@ func payeeAliasSection(_ struct{}) ui.Node {
 
 // payeeAliasRowProps configures one editable alias row.
 type payeeAliasRowProps struct {
-	Alias    domain.PayeeAlias
-	OnSave   func(domain.PayeeAlias, string)
-	OnDelete func(domain.PayeeAlias)
+	Name     rulekernel.NameRow
+	OnSave   func(rulekernel.NameRow, string)
+	OnDelete func(rulekernel.NameRow)
 }
 
 // payeeAliasRow is one alias in the management list: the raw name (read-only,
@@ -137,14 +130,14 @@ type payeeAliasRowProps struct {
 // Its own component so the edit-state hook is a stable render position (never a
 // loop-registered On* handler).
 func payeeAliasRow(props payeeAliasRowProps) ui.Node {
-	dispS := ui.UseState(props.Alias.Display)
+	dispS := ui.UseState(props.Name.Shown)
 	onDisp := ui.UseEvent(func(v string) { dispS.Set(v) })
-	save := ui.UseEvent(func() { props.OnSave(props.Alias, dispS.Get()) })
-	del := ui.UseEvent(func() { props.OnDelete(props.Alias) })
-	dirty := strings.TrimSpace(dispS.Get()) != strings.TrimSpace(props.Alias.Display)
+	save := ui.UseEvent(func() { props.OnSave(props.Name, dispS.Get()) })
+	del := ui.UseEvent(func() { props.OnDelete(props.Name) })
+	dirty := strings.TrimSpace(dispS.Get()) != strings.TrimSpace(props.Name.Shown)
 
 	return Div(css.Class(tw.Flex, tw.ItemsCenter, tw.Gap2), Attr("data-testid", "payeealias-row"),
-		Span(css.Class(tw.Flex1, "t-caption"), props.Alias.RawPayee),
+		Span(css.Class(tw.Flex1, "t-caption"), props.Name.Raw),
 		Span(css.Class("muted"), "→"),
 		Input(css.Class("field"), Type("text"), Attr("aria-label", uistate.T("payeealias.displayLabel")), OnInput(onDisp), uiw.FieldValue(dispS.Get())),
 		If(dirty, Button(css.Class("btn btn-tool"), Type("button"), OnClick(save), uistate.T("action.save"))),

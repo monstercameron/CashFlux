@@ -5,106 +5,84 @@
 package screens
 
 import (
-	"encoding/csv"
+	"context"
+	"maps"
 	"strconv"
 	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/accountpicker"
-	uiw "github.com/monstercameron/CashFlux/internal/ui"
-
-	"github.com/monstercameron/CashFlux/internal/appstate"
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/holdingimport"
-	"github.com/monstercameron/CashFlux/internal/id"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/investments"
+	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 	"github.com/monstercameron/GoWebComponents/v8/css"
 	. "github.com/monstercameron/GoWebComponents/v8/html/shorthand"
 	"github.com/monstercameron/GoWebComponents/v8/ui"
 )
 
-// holdingImportProps carries the accounts a paste can land in.
-type holdingImportProps struct {
-	Accounts []domain.Account
-	// OnDone refreshes the surrounding surface after a commit.
-	OnDone func()
-}
+// holdingImportProps carries the investment accounts a paste can land in.
+type holdingImportProps struct{ Accounts []domain.Account }
 
 // holdingImportPanel is the paste-a-brokerage-export importer (C376).
 //
 // Adding an investment account meant typing every position by hand while every
-// brokerage exports exactly this table. The panel takes a paste, guesses the
-// column mapping from the header, and shows what committing WOULD do — added,
-// updated, or skipped with a reason — before writing anything.
-//
-// The preview is the feature, not the parser. An import that just says "12 rows"
-// asks the user to trust a black box with their portfolio; showing that 3 are
-// new, 8 update existing positions and 1 could not be read is what makes the
-// commit button safe to press.
+// brokerage exports exactly this table. The panel takes a paste and shows what
+// committing WOULD do before writing anything: that, and not the reading, is what
+// makes the button safe to press. A column that could mean two things is asked
+// about, because a guess would be saved as money (#623).
 func holdingImportPanel(props holdingImportProps) ui.Node {
 	open := ui.UseState(false)
+	idS := ui.UseState("")
 	raw := ui.UseState("")
 	acct := ui.UseState("")
+	columns := ui.UseState(map[int]investments.ColumnUse{})
 	// committed keeps the last result on screen after a commit, so the panel
 	// reports what it did rather than resetting to an empty box that looks like
 	// nothing happened.
 	committed := ui.UseState("")
 
 	toggle := ui.UseEvent(Prevent(func() { open.Set(!open.Get()); committed.Set("") }))
-	onRaw := ui.UseEvent(func(v string) { raw.Set(v); committed.Set("") })
+	onRaw := ui.UseEvent(func(v string) {
+		raw.Set(v)
+		columns.Set(map[int]investments.ColumnUse{})
+		committed.Set("")
+	})
 
-	// Investment accounts only: pasting a portfolio into a checking account is
-	// not a thing to make possible and then warn about.
-	eligible := make([]domain.Account, 0, len(props.Accounts))
-	for _, a := range props.Accounts {
-		// Investment, retirement and crypto accounts all hold positions; the
-		// importer is about a table of holdings, not about one account type.
-		switch a.Type {
-		case domain.TypeInvestment, domain.TypeRetirement, domain.TypeCrypto:
-		default:
-			continue
-		}
-		if !a.Archived {
-			eligible = append(eligible, a)
-		}
-	}
 	target := acct.Get()
-	if target == "" && len(eligible) == 1 {
+	if target == "" && len(props.Accounts) == 1 {
 		// One investment account is not a choice; picking it for the user removes
 		// a required step that has exactly one answer.
-		target = eligible[0].ID
+		target = props.Accounts[0].ID
 	}
-
-	profile, rows, plan, parseErr := holdingImportPlan(raw.Get(), target)
+	file := investments.Import{ID: idS.Get(), AccountID: target, Day: investToday(), Table: raw.Get(), Columns: columns.Get()}
+	ready := open.Get() && target != "" && strings.TrimSpace(file.Table) != ""
+	var preview investments.ImportPreview
+	problem := ""
+	if ready {
+		preview, problem = askInvestments(func(ctx context.Context, api investments.API) (investments.ImportPreview, error) {
+			return api.PreviewImport(ctx, file)
+		})
+	}
+	canCommit := ready && problem == "" && !preview.Unsure && preview.Count > 0
 
 	commit := ui.UseEvent(Prevent(func() {
-		app := appstate.Default
-		if app == nil || target == "" {
+		if !canCommit {
 			return
 		}
-		_, _, cur, err := holdingImportPlan(raw.Get(), target)
-		if err != "" {
+		order := file
+		// Of this very preview: the kernel refuses to do anything else than what is on the screen.
+		order.ID, order.Stamp = formID(idS.Get(), idS.Set), preview.Stamp
+		done := uistate.T("holdingImport.saved", len(preview.New), len(preview.Changed))
+		if !changeInvestmentsNoticed(done, func(ctx context.Context, api investments.API) (kernel.Receipt, error) {
+			return api.Import(ctx, order)
+		}) {
 			return
 		}
-		var wrote int
-		for _, c := range cur {
-			if c.Action == holdingimport.ActionSkip {
-				continue
-			}
-			if putErr := app.PutHolding(c.After); putErr != nil {
-				uistate.PostNotice(putErr.Error(), true)
-				return
-			}
-			wrote++
-		}
-		s := holdingimport.Summarize(cur)
-		committed.Set(uistate.T("holdingImport.done", s.Add, s.Update, s.Skip))
+		committed.Set(done)
+		idS.Set("")
 		raw.Set("")
-		uistate.PostNotice(uistate.T("holdingImport.done", s.Add, s.Update, s.Skip), false)
-		uistate.BumpDataRevision()
-		if props.OnDone != nil {
-			props.OnDone()
-		}
+		columns.Set(map[int]investments.ColumnUse{})
 	}))
 
 	if !open.Get() {
@@ -113,27 +91,19 @@ func holdingImportPanel(props holdingImportProps) ui.Node {
 				OnClick(toggle), uistate.T("holdingImport.open")))
 	}
 
-	summary := holdingimport.Summarize(plan)
-	var body ui.Node = Fragment()
+	var body ui.Node
 	switch {
-	case strings.TrimSpace(raw.Get()) == "":
+	case !ready:
 		body = P(css.Class("muted"), uistate.T("holdingImport.hint"))
-	case parseErr != "":
-		body = P(css.Class("err"), Attr("role", "alert"), Attr("data-testid", "hld-import-error"), parseErr)
+	case problem != "":
+		body = P(css.Class("err"), Attr("role", "alert"), Attr("data-testid", "hld-import-error"), problem)
 	default:
-		body = Fragment(
-			P(css.Class("muted"), Attr("data-testid", "hld-import-summary"),
-				Attr("role", "status"), Attr("aria-live", "polite"),
-				uistate.T("holdingImport.summary", summary.Add, summary.Update, summary.Skip)),
-			holdingImportTable(plan, target, props.Accounts),
-			// The mapping the header produced, stated plainly. A guess the user
-			// cannot see is a guess they cannot correct.
-			P(css.Class("hld-import-map"), uistate.T("holdingImport.mapped", holdingImportMapping(profile, rows))),
-		)
+		body = holdingImportPreview(preview, columns.Get(), func(column int, use investments.ColumnUse) {
+			next := maps.Clone(columns.Get())
+			next[column] = use
+			columns.Set(next)
+		})
 	}
-
-	canCommit := target != "" && parseErr == "" && summary.Writes() > 0
-
 	return Div(css.Class("hld-import"), Attr("data-testid", "hld-import"),
 		Div(css.Class("hld-import-head"),
 			H4(css.Class("t-caption"), uistate.T("holdingImport.title")),
@@ -144,7 +114,7 @@ func holdingImportPanel(props holdingImportProps) ui.Node {
 			accountpicker.Picker(accountpicker.Props{
 				ID:         "hld-import-account",
 				Label:      uistate.T("holdingImport.account"),
-				Accounts:   eligible,
+				Accounts:   props.Accounts,
 				Selected:   target,
 				OnChange:   func(id string) { acct.Set(id) },
 				ClearLabel: uistate.T("holdingImport.pickAccount"),
@@ -163,73 +133,113 @@ func holdingImportPanel(props holdingImportProps) ui.Node {
 		If(committed.Get() != "", P(css.Class("muted"), Attr("data-testid", "hld-import-done"), committed.Get())),
 		Button(css.Class("btn btn-primary"), Type("button"), Attr("data-testid", "hld-import-commit"),
 			Attr("aria-disabled", ariaBool(!canCommit)), Attr("disabled", disabledIf(!canCommit)),
-			OnClick(commit), uistate.T("holdingImport.commit", summary.Writes())),
+			OnClick(commit), uistate.T("holdingImport.commit", preview.Count)),
 	)
 }
 
-// holdingImportPlan parses a paste and plans it against the target account.
-// Returns the profile, the parsed rows, the plan, and a human-readable error.
-//
-// It is a plain function rather than state so the preview and the commit are
-// computed the SAME way: a commit that re-derived the plan differently from the
-// preview would write something other than what the user approved.
-func holdingImportPlan(text, accountID string) (holdingimport.Profile, [][]string, []holdingimport.Change, string) {
-	text = strings.TrimSpace(text)
-	if text == "" {
-		return holdingimport.Profile{}, nil, nil, ""
+// holdingImportPreview says what an import would do, or asks what a column is first.
+func holdingImportPreview(preview investments.ImportPreview, chosen map[int]investments.ColumnUse, choose func(int, investments.ColumnUse)) ui.Node {
+	var ask []investments.Column
+	var read []string
+	for _, column := range preview.Columns {
+		if _, said := chosen[column.Index]; said || column.Unsure {
+			ask = append(ask, column)
+		}
+		if column.Use != investments.NotUsed && !column.Unsure {
+			read = append(read, column.Title+" → "+columnUseLabel(column.Use))
+		}
 	}
-	rows, err := parseDelimited(text)
-	if err != nil {
-		return holdingimport.Profile{}, nil, nil, uistate.T("holdingImport.errParse", err.Error())
+	mapping := uistate.T("holdingImport.mapNone")
+	if len(read) > 0 {
+		mapping = strings.Join(read, " · ")
 	}
-	if len(rows) < 2 {
-		return holdingimport.Profile{}, rows, nil, uistate.T("holdingImport.errNoRows")
+	names := make([]string, len(preview.Missing))
+	for i, row := range preview.Missing {
+		names[i] = importName(row)
 	}
-	dec := 2
-	if app := appstate.Default; app != nil {
-		dec = currency.Decimals(app.Settings().BaseCurrency)
-	}
-	p := holdingimport.GuessProfile(rows[0], dec)
-	if vErr := p.Validate(); vErr != nil {
-		return p, rows, nil, uistate.T("holdingImport.errProfile", vErr.Error())
-	}
-	parsed := holdingimport.Parse(p, rows)
-	if accountID == "" {
-		return p, rows, nil, ""
-	}
-	var existing []domain.Holding
-	if app := appstate.Default; app != nil {
-		existing = app.Holdings()
-	}
-	return p, rows, holdingimport.Plan(accountID, existing, parsed, id.New), ""
+	return Fragment(
+		If(len(ask) > 0, Div(css.Class("hld-import-ask"), Attr("role", "group"), Attr("data-testid", "hld-import-ask"),
+			P(css.Class("t-caption"), uistate.T("holdingImport.ask")),
+			MapKeyed(ask, func(c investments.Column) any { return c.Index }, func(c investments.Column) ui.Node {
+				return ui.CreateElement(importColumn, importColumnProps{Column: c, Choose: choose})
+			}))),
+		If(!preview.Unsure, Fragment(
+			P(css.Class("muted"), Attr("data-testid", "hld-import-summary"),
+				Attr("role", "status"), Attr("aria-live", "polite"),
+				uistate.T("holdingImport.found", len(preview.New), len(preview.Changed), len(preview.Same), len(preview.LeftOut))),
+			holdingImportTable(preview),
+			If(len(names) > 0, P(css.Class("muted"), Attr("data-testid", "hld-import-missing"),
+				uistate.T("holdingImport.missing", strings.Join(names, ", ")))))),
+		// How the titles were read, stated plainly. A reading the user cannot see
+		// is one they cannot correct.
+		P(css.Class("hld-import-map"), uistate.T("holdingImport.mapped", mapping)),
+	)
 }
 
-// parseDelimited reads a paste as CSV, falling back to TAB when the first line
-// has no comma. Spreadsheet copy-paste is tab-separated, and it is the most
-// likely way a portfolio reaches this box.
-func parseDelimited(text string) ([][]string, error) {
-	comma := ','
-	if first, _, _ := strings.Cut(text, "\n"); !strings.Contains(first, ",") && strings.Contains(first, "\t") {
-		comma = '\t'
-	}
-	r := csv.NewReader(strings.NewReader(text))
-	r.Comma = comma
-	// Brokerage exports are not always rectangular — a trailing total row or a
-	// disclaimer line has a different field count, and rejecting the whole file
-	// for it would be useless. Ragged rows are parsed and then judged per row.
-	r.FieldsPerRecord = -1
-	return r.ReadAll()
+func columnUseLabel(use investments.ColumnUse) string {
+	return uistate.T("holdingImport.use." + string(use))
 }
 
-// holdingImportTable renders the preview: one row per source row with what
-// committing would do to it.
-func holdingImportTable(plan []holdingimport.Change, accountID string, accounts []domain.Account) ui.Node {
-	if len(plan) == 0 {
+type importColumnProps struct {
+	Column investments.Column
+	Choose func(int, investments.ColumnUse)
+}
+
+// importColumn asks what one column is.
+func importColumn(props importColumnProps) ui.Node {
+	c := props.Column
+	options := make([]uiw.SelectOption, 0, len(investments.ColumnUses())+1)
+	selected := string(c.Use)
+	if c.Unsure {
+		selected = ""
+		options = append(options, uiw.SelectOption{Label: uistate.T("holdingImport.choose")})
+	}
+	for _, use := range investments.ColumnUses() {
+		options = append(options, uiw.SelectOption{Value: string(use), Label: columnUseLabel(use)})
+	}
+	label := uistate.T("holdingImport.askColumn", c.Title, c.Sample)
+	return labeledField(label, uiw.SelectInput(uiw.SelectInputProps{
+		Options: options, Selected: selected, AriaLabel: label, TestID: "hld-import-column-" + strconv.Itoa(c.Index),
+		OnChange: func(v string) {
+			if v != "" {
+				props.Choose(c.Index, investments.ColumnUse(v))
+			}
+		},
+	}))
+}
+
+// holdingImportTable renders the preview: one row for each holding of the table and for each line that is
+// left out, with what committing would do to it.
+func holdingImportTable(preview investments.ImportPreview) ui.Node {
+	var rows []any
+	add := func(line int, class, action, name, shares, note string) {
+		rows = append(rows, Tr(Attr("data-testid", "hld-import-row-"+strconv.Itoa(line)),
+			Td(Span(ClassStr("hld-import-tag "+class), action)), Td(name), Td(shares), Td(css.Class("muted"), note)))
+	}
+	for _, row := range preview.New {
+		add(row.Line, "hld-import-add", uistate.T("holdingImport.actionAdd"), importName(row), row.After.Shares.String(), "")
+	}
+	for _, row := range preview.Changed {
+		note := ""
+		if row.Fewer > 0 {
+			note = uistate.T("holdingImport.fewer", row.Fewer.String())
+		}
+		// The count it REPLACES is stated, because "12" alone does not tell whether that is a change.
+		add(row.Line, "hld-import-update", uistate.T("holdingImport.changed"), importName(row),
+			uistate.T("holdingImport.sharesFrom", row.Before.Shares.String(), row.After.Shares.String()), note)
+	}
+	for _, row := range preview.Same {
+		add(row.Line, "hld-import-skip", uistate.T("holdingImport.same"), importName(row), row.After.Shares.String(), "")
+	}
+	for _, line := range preview.LeftOut {
+		note := uistate.T("holdingImport.skip." + string(line.Reason))
+		if line.Text != "" {
+			note = uistate.T("holdingImport.skip."+string(line.Reason), line.Text)
+		}
+		add(line.Line, "hld-import-skip", uistate.T("holdingImport.left"), line.Name, "", note)
+	}
+	if len(rows) == 0 {
 		return Fragment()
-	}
-	rows := make([]any, 0, len(plan))
-	for _, c := range plan {
-		rows = append(rows, holdingImportRow(c))
 	}
 	return uiw.DataTable(uiw.DataTableProps{
 		Class:  "hld-import-table",
@@ -244,81 +254,11 @@ func holdingImportTable(plan []holdingimport.Change, accountID string, accounts 
 	})
 }
 
-// holdingImportRow is one preview row. An update states the share count it
-// REPLACES, because "12" alone does not tell you whether that is a change.
-func holdingImportRow(c holdingimport.Change) ui.Node {
-	label := uistate.T("holdingImport.actionSkip")
-	cls := "hld-import-skip"
-	switch c.Action {
-	case holdingimport.ActionAdd:
-		label, cls = uistate.T("holdingImport.actionAdd"), "hld-import-add"
-	case holdingimport.ActionUpdate:
-		label, cls = uistate.T("holdingImport.actionUpdate"), "hld-import-update"
+func importName(row investments.ImportRow) string {
+	if row.Ticker == "" {
+		return row.Name
 	}
-	name := c.Row.Ticker
-	if name == "" {
-		name = c.Row.Name
-	}
-	shares := ""
-	switch c.Action {
-	case holdingimport.ActionUpdate:
-		shares = uistate.T("holdingImport.sharesFrom",
-			trimFloat(c.Before.Shares), trimFloat(c.After.Shares))
-	case holdingimport.ActionAdd:
-		shares = trimFloat(c.After.Shares)
-	}
-	return Tr(Attr("data-testid", "hld-import-row-"+strconv.Itoa(c.Row.Line)),
-		Td(Span(ClassStr("hld-import-tag "+cls), label)),
-		Td(name),
-		Td(shares),
-		Td(css.Class("muted"), c.Reason))
-}
-
-// holdingImportMapping states, in words, which source column became which field.
-// A guess the user cannot see is a guess they cannot correct.
-func holdingImportMapping(p holdingimport.Profile, rows [][]string) string {
-	if len(rows) == 0 {
-		return ""
-	}
-	var parts []string
-	for i, h := range rows[0] {
-		f := p.Field(i)
-		if f == holdingimport.FieldNone {
-			continue
-		}
-		parts = append(parts, strings.TrimSpace(h)+" → "+holdingImportFieldLabel(f))
-	}
-	if len(parts) == 0 {
-		return uistate.T("holdingImport.mapNone")
-	}
-	return strings.Join(parts, " · ")
-}
-
-func holdingImportFieldLabel(f holdingimport.Field) string {
-	switch f {
-	case holdingimport.FieldTicker:
-		return uistate.T("holdingImport.fTicker")
-	case holdingimport.FieldName:
-		return uistate.T("holdingImport.fName")
-	case holdingimport.FieldShares:
-		return uistate.T("holdingImport.fShares")
-	case holdingimport.FieldCostBasis:
-		return uistate.T("holdingImport.fCost")
-	case holdingimport.FieldPrice:
-		return uistate.T("holdingImport.fPrice")
-	case holdingimport.FieldAssetClass:
-		return uistate.T("holdingImport.fClass")
-	case holdingimport.FieldSector:
-		return uistate.T("holdingImport.fSector")
-	case holdingimport.FieldRegion:
-		return uistate.T("holdingImport.fRegion")
-	}
-	return string(f)
-}
-
-// trimFloat renders a share count without trailing zeros — "12" not "12.000000".
-func trimFloat(v float64) string {
-	return strconv.FormatFloat(v, 'f', -1, 64)
+	return row.Ticker
 }
 
 // disabledIf returns the value for a boolean HTML attribute.

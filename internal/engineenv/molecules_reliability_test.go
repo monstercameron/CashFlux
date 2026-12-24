@@ -24,7 +24,7 @@ func reliabilityData(mols []domain.Molecule) Data {
 			{ID: "t1", AccountID: "a1", Date: now, Amount: money.New(420000, "USD")},
 			{ID: "t2", AccountID: "a1", Date: now, Amount: money.New(-5000, "USD")},
 		},
-		Rates:     currency.Rates{Base: "USD", Rates: map[string]float64{}},
+		Rates:     currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{})},
 		Now:       now,
 		Molecules: mols,
 	}

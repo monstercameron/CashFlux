@@ -80,7 +80,7 @@ func (s *AIService) SetKey(ctx context.Context, req backendrpc.SetKeyRequest) (b
 	if provider != "openai" || !strings.HasPrefix(key, "sk-") {
 		return backendrpc.SetKeyResponse{}, status.Error(codes.InvalidArgument, "invalid openai key")
 	}
-	if err := s.store.UpsertUser(User{ID: user.ID, Provider: "token", Subject: user.ID, CreatedAt: time.Now().UTC()}); err != nil {
+	if err := ensureUserRow(s.store, user); err != nil {
 		return backendrpc.SetKeyResponse{}, err
 	}
 	if err := s.store.PutAIKey(user.ID, provider, key, s.masterKey); err != nil {
@@ -133,7 +133,7 @@ func (s *AIService) VisionRPC(ctx context.Context, req backendrpc.VisionRequest)
 	if err != nil {
 		return backendrpc.Completion{}, err
 	}
-	return backendrpc.Completion{Content: out.Content, Usage: rpcUsage(out.Usage)}, nil
+	return backendrpc.Completion{Content: out.Content, Usage: rpcUsage(out.Usage), FinishReason: out.FinishReason}, nil
 }
 
 func (s *AIService) ChatStreamRPC(req backendrpc.ChatRequest, stream grpc.ServerStream) error {
@@ -144,11 +144,20 @@ func (s *AIService) ChatStreamRPC(req backendrpc.ChatRequest, stream grpc.Server
 			s.metrics.ObserveStreamDuration(backendrpc.MethodAIChatStream, statusCode, time.Since(start))
 		}
 	}()
+	if user, err := syncUser(stream.Context()); err == nil {
+		release, limitErr := s.acquireStream(user.ID)
+		if limitErr != nil {
+			statusCode = status.Code(limitErr).String()
+			return limitErr
+		}
+		defer release()
+	}
 	// Each fragment goes out as its own chunk, so the browser paints the answer as
 	// it is written instead of waiting for the whole thing. A send failure means the
 	// client has gone, and stop ends the request at the AI service rather than letting
 	// it run on for a connection nobody is holding.
 	var sendErr error
+	delivered := false
 	ctx, stop := context.WithCancel(stream.Context())
 	defer stop()
 	completion, err := s.ChatStream(ctx, AIChatRequest{
@@ -161,6 +170,7 @@ func (s *AIService) ChatStreamRPC(req backendrpc.ChatRequest, stream grpc.Server
 		if sendErr != nil || delta == "" {
 			return
 		}
+		delivered = true
 		if sendErr = stream.SendMsg(&backendrpc.CompletionChunk{Content: delta}); sendErr != nil {
 			stop()
 		}
@@ -175,8 +185,14 @@ func (s *AIService) ChatStreamRPC(req backendrpc.ChatRequest, stream grpc.Server
 	}
 	// The final chunk carries the accounting and the tool calls, and repeats no
 	// text: the deltas already delivered it, and sending it twice would double the
-	// answer on screen.
+	// answer on screen. A model that answers in one piece had no deltas, so its
+	// text comes here.
+	text := completion.Content
+	if delivered {
+		text = ""
+	}
 	if err := stream.SendMsg(&backendrpc.CompletionChunk{
+		Content:      text,
 		Usage:        rpcUsage(completion.Usage),
 		ToolCalls:    rpcToolCalls(completion.ToolCalls),
 		FinishReason: completion.FinishReason,
@@ -197,12 +213,20 @@ func (s *AIService) VisionStreamRPC(req backendrpc.VisionRequest, stream grpc.Se
 			s.metrics.ObserveStreamDuration(backendrpc.MethodAIVisionStream, statusCode, time.Since(start))
 		}
 	}()
+	if user, err := syncUser(stream.Context()); err == nil {
+		release, limitErr := s.acquireStream(user.ID)
+		if limitErr != nil {
+			statusCode = status.Code(limitErr).String()
+			return limitErr
+		}
+		defer release()
+	}
 	completion, err := s.VisionRPC(stream.Context(), req)
 	if err != nil {
 		statusCode = status.Code(err).String()
 		return err
 	}
-	if err := stream.SendMsg(&backendrpc.CompletionChunk{Content: completion.Content, Usage: completion.Usage, Done: true}); err != nil {
+	if err := stream.SendMsg(&backendrpc.CompletionChunk{Content: completion.Content, Usage: completion.Usage, FinishReason: completion.FinishReason, Done: true}); err != nil {
 		statusCode = status.Code(err).String()
 		return err
 	}

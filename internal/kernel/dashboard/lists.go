@@ -1,0 +1,316 @@
+// SPDX-License-Identifier: MIT
+
+package dashboard
+
+import (
+	"cmp"
+	"maps"
+	"slices"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/accountview"
+	"github.com/monstercameron/CashFlux/internal/budgeting"
+	"github.com/monstercameron/CashFlux/internal/dashboardview"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/goals"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/ledger"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/tasksort"
+)
+
+// firstOf returns at most the first limit rows; a limit of zero returns them all.
+func firstOf[T any](rows []T, limit int) []T {
+	if limit > 0 && len(rows) > limit {
+		return rows[:limit]
+	}
+	return rows
+}
+
+// accountList returns the balances of the accounts in view.
+func (f *facts) accountList(cleared bool, limit int) (*Accounts, error) {
+	balance := ledger.BalanceThrough
+	if cleared {
+		balance = ledger.ClearedBalanceThrough
+	}
+	out := &Accounts{Total: len(f.accounts)}
+	for _, account := range firstOf(f.accounts, limit) {
+		amount, err := balance(account, f.all, f.today)
+		if err != nil {
+			return nil, err
+		}
+		// A debt is stored negative or as the amount owed. An overpaid one is money owned.
+		if account.InflowSign() < 0 {
+			if amount, err = amount.NegChecked(); err != nil {
+				return nil, err
+			}
+		}
+		out.Rows = append(out.Rows, AccountRow{ID: account.ID, Name: account.Name, Balance: amount})
+	}
+	return out, nil
+}
+
+// budgetStatuses measures every budget over the period of its own that holds the given days, as
+// the Budgets page does. One that begins after their month is left out.
+func (f *facts) budgetStatuses(start, end time.Time) (statuses []budgeting.Status, unavailable []string) {
+	input := budgeting.ViewInput{
+		Ledger:       &f.everything,
+		Period:       budgeting.ResolveViewPeriod(start, end, f.now, f.prefs.WeekStartWeekday(), f.prefs.PayAnchor()),
+		Transactions: f.everything, Categories: f.categories, Recurring: f.recurring,
+		Rates: f.rates, Base: f.rates.Base, PoolRollover: f.prefs.BudgetRolloverLeftover,
+	}
+	for _, budget := range f.budgets {
+		own, begun := input, false
+		if own.Period, begun = input.Period.For(budget, monthAfter(end)); !begun {
+			continue
+		}
+		view := budgeting.EvaluateViewBudget(budget, own)
+		if view.Status.Budget.Name == "" {
+			view.Status.Budget.Name = f.categoryName(budget.CategoryID)
+		}
+		if view.Error != nil {
+			unavailable = append(unavailable, view.Status.Budget.Name)
+			continue
+		}
+		statuses = append(statuses, view.Status)
+	}
+	return statuses, unavailable
+}
+
+// monthAfter returns the first day after the month of the last day before end.
+func monthAfter(end time.Time) time.Time {
+	return dateutil.AddMonths(dateutil.MonthStart(end.AddDate(0, 0, -1)), 1)
+}
+
+// budgetRow is a budget with its figures.
+func budgetRow(status budgeting.Status) (BudgetRow, error) {
+	row := BudgetRow{
+		ID: status.Budget.ID, Name: status.Budget.Name, State: status.State, Percent: status.Percent,
+		Spent: status.Spent, Limit: status.Limit, Lacking: money.Zero(status.Spent.Currency),
+		Saving: status.Budget.IsSaving(), Short: money.Zero(status.Spent.Currency),
+	}
+	way, difference, err := compare(status.Limit, status.Spent)
+	if err != nil {
+		return BudgetRow{}, err
+	}
+	switch {
+	case way == More && !row.Saving:
+		row.Lacking = difference
+	case way == Less && row.Saving:
+		row.Short = difference
+	}
+	return row, nil
+}
+
+// budgetList returns the budgets today, worst first.
+func (f *facts) budgetList(atRisk bool, limit int) (*Budgets, error) {
+	statuses, unavailable := f.budgetStatuses(f.today, f.end)
+	budgeting.SortViewStatuses(statuses, nil)
+	// To save too little is not to spend too much, so what is overspent goes before it.
+	slices.SortStableFunc(statuses, func(a, b budgeting.Status) int { return overspent(b) - overspent(a) })
+	out := &Budgets{Total: len(statuses) + len(unavailable), Unavailable: unavailable, Missing: f.budgetsWithoutRate()}
+	members, err := kernel.List(f.r, kernel.Members)
+	if err != nil {
+		return nil, err
+	}
+	for _, status := range statuses {
+		saving := status.Budget.IsSaving()
+		switch {
+		case overspent(status) == 1:
+			out.Over++
+		case saving && status.State == budgeting.StateOver:
+			out.Behind++
+		case !saving && status.State == budgeting.StateNear:
+			out.Near++
+		default: // a budget for saving that has nearly got its money is on track
+			out.Fine++
+			if atRisk {
+				continue
+			}
+		}
+		if len(out.Rows) == limit {
+			continue
+		}
+		row, err := budgetRow(status)
+		if err != nil {
+			return nil, err
+		}
+		pace := budgeting.ProjectPaceMarker(status, money.Zero(status.Spent.Currency), status.Start, status.End, f.end)
+		if pace.Error != nil {
+			return nil, pace.Error
+		}
+		row.Pace, row.Owner = pace.MarkerPct, domain.OwnerName(members, status.Budget.OwnerID)
+		out.Rows = append(out.Rows, row)
+	}
+	return out, nil
+}
+
+// overspent is 1 for a budget whose limit is spent and more, and 0 for others.
+func overspent(status budgeting.Status) int {
+	if status.State == budgeting.StateOver && !status.Budget.IsSaving() {
+		return 1
+	}
+	return 0
+}
+
+// budgetsWithoutRate lists the currencies of budgets that have no exchange rate.
+func (f *facts) budgetsWithoutRate() []string {
+	missing := map[string]bool{}
+	for _, budget := range f.budgets {
+		if _, begun := (budgeting.ViewPeriod{}).For(budget, monthAfter(f.end)); !begun {
+			continue
+		}
+		if code := budget.Limit.Currency; code != "" && !f.rates.Has(code) {
+			missing[code] = true
+		}
+	}
+	return slices.Sorted(maps.Keys(missing))
+}
+
+// recent returns the latest transactions up to today, newest first.
+func (f *facts) recent(limit int) []RecentRow {
+	accounts := map[string]string{}
+	for _, account := range f.household {
+		accounts[account.ID] = account.Name
+	}
+	rows := []RecentRow{}
+	for _, txn := range f.latest(limit) {
+		category := txn.CategoryID
+		var largest int64
+		for _, split := range txn.Splits {
+			if size := split.Amount.Abs().Amount; size > largest {
+				category, largest = split.CategoryID, size
+			}
+		}
+		row := RecentRow{
+			ID: txn.ID, Name: txn.Payee, Category: f.categoryName(category), Account: accounts[txn.AccountID],
+			Day: txn.Date, Amount: txn.Amount, Transfer: txn.IsTransfer(),
+		}
+		if row.Name == "" {
+			row.Name = txn.Desc
+		}
+		rows = append(rows, row)
+	}
+	return rows
+}
+
+// latest returns the latest transactions up to today, newest first; a limit of zero returns all.
+func (f *facts) latest(limit int) []domain.Transaction {
+	past := make([]domain.Transaction, 0, len(f.transactions))
+	for _, txn := range f.transactions {
+		if txn.Date.Before(f.tomorrow()) {
+			past = append(past, txn)
+		}
+	}
+	if limit <= 0 {
+		limit = len(past)
+	}
+	return ledger.Recent(past, limit)
+}
+
+// openTasks returns the open to-dos by day, late ones first, those without a day last.
+func (f *facts) openTasks() []TaskRow {
+	var rows []TaskRow
+	for _, task := range tasksort.OrderBy(f.tasks, tasksort.ModeDue) {
+		if task.Status == domain.StatusDone {
+			continue
+		}
+		rows = append(rows, TaskRow{
+			ID: task.ID, Title: task.Title, Due: task.Due, Important: task.Priority == domain.PriorityHigh,
+			Late: !task.Due.IsZero() && dateutil.DaysBetween(task.Due, f.today) > 0,
+		})
+	}
+	return rows
+}
+
+func (f *facts) taskList(limit int) *Tasks {
+	open := f.openTasks()
+	out := &Tasks{Rows: firstOf(open, limit), Open: len(open)}
+	for _, row := range open {
+		if row.Late {
+			out.Late++
+		}
+	}
+	return out
+}
+
+// goalList returns the goals in use, soonest first, then those without a day, then reached ones.
+func (f *facts) goalList(limit int) *Goals {
+	out := &Goals{}
+	for _, goal := range dashboardview.DeriveGoals(f.goals, f.tasks, f.rates, f.today).Rows {
+		e := goal.Evaluation
+		saved, pct := e.Coverage.Saved, e.Progress.Percent
+		if goal.Goal.IsFinancial() {
+			saved, pct = e.Coverage.Covered, e.Coverage.CoveragePercent
+		}
+		row := GoalRow{
+			ID: goal.Goal.ID, Name: goal.Goal.Name, Financial: goal.Goal.IsFinancial(),
+			Saved: saved, Target: goal.Goal.TargetAmount, Percent: pct,
+			Month: goal.Goal.TargetDate, Reached: e.State == goals.StateCompleted, Unknown: e.Err != nil,
+		}
+		row.OnTrack = !row.Unknown && e.State != goals.StateMissed && e.Pace != goals.PaceDueSoon
+		if row.OnTrack {
+			out.OnTrack++
+		}
+		out.Rows = append(out.Rows, row)
+	}
+	slices.SortStableFunc(out.Rows, func(a, b GoalRow) int {
+		return cmp.Or(yesLast(a.Reached, b.Reached), yesLast(a.Month.IsZero(), b.Month.IsZero()), a.Month.Compare(b.Month))
+	})
+	out.Total, out.Rows = len(out.Rows), firstOf(out.Rows, limit)
+	return out
+}
+
+// yesLast orders false before true.
+func yesLast(a, b bool) int {
+	switch {
+	case a == b:
+		return 0
+	case b:
+		return -1
+	}
+	return 1
+}
+
+// forecast adds up the cash that is free to use, now and after planned payments. Transactions that
+// are already entered for a later day count from that day.
+func (f *facts) forecast() (*Forecast, error) {
+	planned := accountview.PrepareProjectionInputs(f.recurring)
+	spend, err := f.toSpend()
+	if err != nil {
+		return nil, err
+	}
+	after := func(days int) (kernel.Total, error) {
+		sum, err := kernel.NewSummer(f.r)
+		if err != nil {
+			return kernel.Total{}, err
+		}
+		for _, account := range spend.Accounts {
+			balance, err := ledger.BalanceThrough(account, f.all, f.today.AddDate(0, 0, days))
+			if err != nil {
+				return kernel.Total{}, err
+			}
+			projection, err := planned.ProjectFor(account, balance, f.today, days)
+			if err != nil {
+				return kernel.Total{}, err
+			}
+			if err := sum.Add(money.New(projection.End, balance.Currency)); err != nil {
+				return kernel.Total{}, err
+			}
+		}
+		return sum.Total(), nil
+	}
+	out := &Forecast{Accounts: len(spend.Accounts)}
+	for _, step := range []struct {
+		days  int
+		total *kernel.Total
+	}{{0, &out.Today}, {30, &out.In30}, {60, &out.In60}, {90, &out.In90}} {
+		total, err := after(step.days)
+		if err != nil {
+			return nil, err
+		}
+		*step.total = total
+	}
+	return out, nil
+}

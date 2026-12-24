@@ -99,7 +99,7 @@ func trailingSpend(catID string, txns NettedLedger, now time.Time, rates currenc
 		if t.Date.Before(windowStart) || !t.Date.Before(windowEnd) {
 			continue
 		}
-		part, ok, err := ContributionChecked(domain.Budget{}, t, func(id string) bool { return id == catID })
+		part, ok, err := ContributionChecked(domain.Budget{}, WholeIn(t, rates, rates.Base), func(id string) bool { return id == catID })
 		if err != nil {
 			return 0, err
 		}

@@ -27,6 +27,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 )
 
@@ -109,13 +110,22 @@ type parser struct {
 	low      []string
 	consumed []bool
 	now      time.Time
+	// past takes a day without a year or week as one that has been.
+	past bool
 }
 
 // Parse reads s against now (its date and location are the reference point) and
 // returns the draft. A sentence with no recognizable date and no repeat comes
 // back with the title equal to the trimmed input, which is exactly what a caller
 // should put in the title field.
-func Parse(s string, now time.Time) Draft {
+func Parse(s string, now time.Time) Draft { return parse(s, now, false) }
+
+// ParsePast reads s as Parse does, but as something that has happened: "friday" is the last one,
+// today included, "dec 5" and "the 3rd" are the last days of that name, and nothing repeats. Only
+// "tomorrow", "next friday", "in 3 days" and a date with its year can lie ahead.
+func ParsePast(s string, now time.Time) Draft { return parse(s, now, true) }
+
+func parse(s string, now time.Time, past bool) Draft {
 	fields := strings.Fields(s)
 	if len(fields) == 0 {
 		return Draft{}
@@ -125,12 +135,16 @@ func Parse(s string, now time.Time) Draft {
 		low:      make([]string, len(fields)),
 		consumed: make([]bool, len(fields)),
 		now:      dayOf(now),
+		past:     past,
 	}
 	for i, f := range fields {
 		p.low[i] = strings.ToLower(strings.TrimFunc(f, isTrailingPunct))
 	}
 
-	cadence := p.takeCadence()
+	var cadence domain.RecurringCadence
+	if !past {
+		cadence = p.takeCadence()
+	}
 	due, ok := p.takeDate()
 	// A repeat with no start date starts at its first occurrence from today, so
 	// "every month" lands on a real date rather than an empty due field.
@@ -185,21 +199,18 @@ func (p *parser) takeCadence() domain.RecurringCadence {
 		if p.low[i] != "every" && p.low[i] != "each" {
 			continue
 		}
-		// "every other week" — a fortnight by another name.
+		// "every other week", "every other friday", "every 2 weeks", "every 3 months"
+		n, err := strconv.Atoi(p.word(i + 1))
 		if p.word(i+1) == "other" {
-			if c, ok := unitCadences[p.word(i+2)]; ok {
-				p.take(i, i+3)
-				return doubled(c)
+			n, err = 2, nil
+			if _, ok := weekdays[p.word(i+2)]; ok {
+				p.take(i, i+2)
+				return domain.CadenceBiweekly
 			}
-			continue
 		}
-		// "every 2 weeks"
-		if n, err := strconv.Atoi(p.word(i + 1)); err == nil && n > 0 {
-			if c, ok := unitCadences[p.word(i+2)]; ok {
+		if err == nil {
+			if c, ok := everyFew(n, unitCadences[p.word(i+2)]); ok {
 				p.take(i, i+3)
-				if n == 2 {
-					return doubled(c)
-				}
 				return c
 			}
 			continue
@@ -218,12 +229,19 @@ func (p *parser) takeCadence() domain.RecurringCadence {
 	return ""
 }
 
-// doubled maps a cadence onto its every-other form where the app has one.
-func doubled(c domain.RecurringCadence) domain.RecurringCadence {
-	if c == domain.CadenceWeekly {
-		return domain.CadenceBiweekly
+// everyFew names the cadence that comes every n units. Most have none, such as every three
+// weeks; those words stay in the title instead of becoming a different repeat.
+func everyFew(n int, unit domain.RecurringCadence) (domain.RecurringCadence, bool) {
+	if n == 1 && unit != "" {
+		return unit, true
 	}
-	return c
+	c, ok := map[domain.RecurringCadence]map[int]domain.RecurringCadence{
+		domain.CadenceDaily:     {7: domain.CadenceWeekly, 14: domain.CadenceBiweekly},
+		domain.CadenceWeekly:    {2: domain.CadenceBiweekly},
+		domain.CadenceMonthly:   {3: domain.CadenceQuarterly, 12: domain.CadenceYearly},
+		domain.CadenceQuarterly: {4: domain.CadenceYearly},
+	}[unit][n]
+	return c, ok
 }
 
 // takeDate lifts the first date phrase it recognizes, most specific form first so
@@ -282,9 +300,12 @@ func (p *parser) trySlash() (time.Time, bool) {
 			}
 			year = y
 		}
-		t := time.Date(year, time.Month(m), d, 0, 0, 0, 0, p.now.Location())
-		if len(parts) == 2 && t.Before(p.now) {
-			t = t.AddDate(1, 0, 0) // a bare month/day already past means next year
+		t, ok := p.date(year, time.Month(m), d)
+		if len(parts) == 2 {
+			t, ok = p.monthDay(time.Month(m), d)
+		}
+		if !ok {
+			continue
 		}
 		p.take(i, i+1)
 		return t, true
@@ -300,29 +321,51 @@ func (p *parser) tryMonthDay() (time.Time, bool) {
 		}
 		if m, ok := months[p.low[i]]; ok {
 			if d, ok := ordinal(p.word(i + 1)); ok {
-				p.take(i, i+2)
-				return p.monthDay(m, d), true
+				if t, ok := p.monthDay(m, d); ok {
+					p.take(i, i+2)
+					return t, true
+				}
 			}
 			continue
 		}
 		if d, ok := ordinal(p.low[i]); ok {
 			if m, ok := months[p.word(i+1)]; ok {
-				p.take(i, i+2)
-				return p.monthDay(m, d), true
+				if t, ok := p.monthDay(m, d); ok {
+					p.take(i, i+2)
+					return t, true
+				}
 			}
 		}
 	}
 	return time.Time{}, false
 }
 
-// monthDay resolves a month/day to this year, rolling to next year when the date
-// has already passed — "jan 5" said in December means the January coming.
-func (p *parser) monthDay(m time.Month, day int) time.Time {
-	t := time.Date(p.now.Year(), m, day, 0, 0, 0, 0, p.now.Location())
-	if t.Before(p.now) {
-		t = t.AddDate(1, 0, 0)
+// date is a day that exists: 30 February does not become 2 March.
+func (p *parser) date(year int, m time.Month, day int) (time.Time, bool) {
+	t := time.Date(year, m, day, 0, 0, 0, 0, p.now.Location())
+	return t, t.Day() == day
+}
+
+// monthDay finds the next time a month has a day, today included: "jan 5" said in December
+// means the January coming, and "feb 29" the next leap year. In the past it is the last time.
+func (p *parser) monthDay(m time.Month, day int) (time.Time, bool) {
+	for years := range 9 {
+		if p.past {
+			years = -years
+		}
+		if t, ok := p.date(p.now.Year()+years, m, day); ok && p.fits(t) {
+			return t, true
+		}
 	}
-	return t
+	return time.Time{}, false
+}
+
+// fits reports whether a day lies in the direction that is asked for. Today always does.
+func (p *parser) fits(t time.Time) bool {
+	if p.past {
+		return !t.After(p.now)
+	}
+	return !t.Before(p.now)
 }
 
 // tryRelativeWord reads today / tonight / tomorrow / yesterday.
@@ -370,10 +413,10 @@ func (p *parser) tryInN() (time.Time, bool) {
 			return p.now.AddDate(0, 0, 7*n), true
 		case "month", "months":
 			p.take(i, i+3)
-			return p.now.AddDate(0, n, 0), true
+			return dateutil.AddMonthsClamped(p.now, n), true
 		case "year", "years":
 			p.take(i, i+3)
-			return p.now.AddDate(n, 0, 0), true
+			return dateutil.AddMonthsClamped(p.now, 12*n), true
 		}
 	}
 	return time.Time{}, false
@@ -391,10 +434,10 @@ func (p *parser) tryNextUnit() (time.Time, bool) {
 			return p.now.AddDate(0, 0, 7), true
 		case "month":
 			p.take(i, i+2)
-			return p.now.AddDate(0, 1, 0), true
+			return dateutil.AddMonthsClamped(p.now, 1), true
 		case "year":
 			p.take(i, i+2)
-			return p.now.AddDate(1, 0, 0), true
+			return dateutil.AddMonthsClamped(p.now, 12), true
 		}
 	}
 	return time.Time{}, false
@@ -432,6 +475,8 @@ func (p *parser) tryWeekday() (time.Time, bool) {
 				delta = 7
 			}
 			delta += 7
+		} else if p.past && delta > 0 {
+			delta -= 7
 		}
 		p.take(from, i+1)
 		return p.now.AddDate(0, 0, delta), true
@@ -460,26 +505,21 @@ func (p *parser) tryOrdinal() (time.Time, bool) {
 				from = k
 			}
 		}
-		t := time.Date(p.now.Year(), p.now.Month(), d, 0, 0, 0, 0, p.now.Location())
-		if t.Before(p.now) {
-			t = addMonth(t)
+		// The next month that has the day: "the 31st" said in April is 31 May. In the past the last one.
+		step := 1
+		if p.past {
+			step = -1
+		}
+		first := time.Date(p.now.Year(), p.now.Month(), 1, 0, 0, 0, 0, p.now.Location())
+		t, ok := p.date(first.Year(), first.Month(), d)
+		for !ok || !p.fits(t) {
+			first = first.AddDate(0, step, 0)
+			t, ok = p.date(first.Year(), first.Month(), d)
 		}
 		p.take(from, i+1)
 		return t, true
 	}
 	return time.Time{}, false
-}
-
-// addMonth advances one month, clamping to the last day of a shorter target
-// month so the 31st of a 31-day month never lands in the month after next.
-func addMonth(t time.Time) time.Time {
-	y, m, d := t.Year(), t.Month(), t.Day()
-	first := time.Date(y, m, 1, 0, 0, 0, 0, t.Location()).AddDate(0, 1, 0)
-	last := first.AddDate(0, 1, -1).Day()
-	if d > last {
-		d = last
-	}
-	return time.Date(first.Year(), first.Month(), d, 0, 0, 0, 0, t.Location())
 }
 
 // matchedPhrase renders the consumed words, in order, in the user's own spelling.

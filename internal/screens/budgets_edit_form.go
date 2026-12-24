@@ -13,7 +13,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/categorytree"
 	"github.com/monstercameron/CashFlux/internal/coverformula"
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/engineenv"
@@ -44,6 +43,8 @@ type BudgetEditFormProps struct {
 // ancestors, so the modal centers on the viewport.
 func BudgetEditForm(props BudgetEditFormProps) ui.Node {
 	editData := useBudgetEditData(props)
+	openedS := ui.UseState(editData.form)
+	opened := currentBudgetForm(openedS.Get(), editData.form)
 	nameS := ui.UseState(editData.b.Name)
 	editDraft := useBudgetEditDraft(budgetEditDraftProps{
 		nameS: nameS, b: editData.b, limitMajor: editData.limitMajor, props: props, coverDefaultStr: editData.coverDefaultStr,
@@ -63,7 +64,7 @@ func BudgetEditForm(props BudgetEditFormProps) ui.Node {
 	cancel, onCustom, _ := useBudgetEditCustomCallbacks(editData.done, editDraft.customEditVals, editDraft.coverCustomVals)
 
 	saveEdit := useBudgetEditSave(budgetEditSaveProps{
-		app: editData.app, done: editData.done, props: props, nameS: nameS, ev: editDraft.ev, errS: editDraft.errS,
+		app: editData.app, done: editData.done, opened: opened, limitMajor: editData.limitMajor, nameS: nameS, ev: editDraft.ev, errS: editDraft.errS,
 		limitS: editDraft.limitS, dec: editData.dec, cur: editData.cur, periodS: editDraft.periodS, ownerS: editDraft.ownerS,
 		rolloverS: editDraft.rolloverS, rolloverCapS: editDraft.rolloverCapS, methodologyS: editDraft.methodologyS,
 		customEditVals: editDraft.customEditVals, targetKindS: editDraft.targetKindS, targetAmtS: editDraft.targetAmtS,
@@ -71,13 +72,14 @@ func BudgetEditForm(props BudgetEditFormProps) ui.Node {
 	})
 
 	saveNotes, removeNote := useBudgetEditNotesSave(budgetEditNotesSaveProps{
-		app: editData.app, props: props, errS: editDraft.errS, done: editData.done, notesS: editDraft.notesS,
+		app: editData.app, opened: opened, title: budgetTitle(editData.b.Name, budgetCategoryName(editData.app, editData.b.CategoryID)),
+		errS: editDraft.errS, done: editData.done, notesS: editDraft.notesS,
 	})
 
 	submitTopup := useBudgetEditTopupSave(budgetEditTopupSaveProps{
 		app: editData.app, done: editData.done, topupAmt: editDraft.topupAmt, dec: editData.dec, errS: editDraft.errS,
-		topupPermanentS: editDraft.topupPermanentS, b: editData.b, viewAnchor: editData.viewAnchor, coverPayAnchor: editData.coverPayAnchor,
-		pr: editData.pr, coverSelS: editDraft.coverSelS, coverSrcs: editData.coverSrcs, cur: editData.cur, props: props,
+		topupPermanentS: editDraft.topupPermanentS, b: editData.b, opened: opened,
+		coverSelS: editDraft.coverSelS, coverSrcs: editData.coverSrcs, cur: editData.cur,
 	})
 
 	if editData.app == nil || !editData.found {
@@ -297,7 +299,7 @@ func budgetRecommendationLine(app *appstate.App, b domain.Budget, status budgeti
 	if base == "" {
 		base = budgetBaseCurrency(base)
 	}
-	rates := currency.Rates{Base: base, Rates: app.Settings().FXRates}
+	rates := app.Settings().RatesIn(base)
 	projected, err := budgeting.PeriodEquivalent(status.Projection.Projected, b.Period, domain.PeriodMonthly)
 	if err != nil {
 		return P(css.Class("t-caption", tw.TextWarn), Attr("data-testid", "budget-limit-recommendation-incomplete"), uistate.T("budgets.recommendationIncomplete"))
@@ -514,24 +516,21 @@ func coverSourceRow(props coverSourceRowProps) ui.Node {
 // surface + the live data) for the cover modal's amount/weight formula previews. Same
 // shape the recurring boot apply builds.
 func buildCoverContext(app *appstate.App, weekStart time.Weekday, payCycleAnchor time.Time) coverformula.Context {
-	now := time.Now()
-	base := app.Settings().BaseCurrency
+	now, settings := time.Now(), app.Settings()
+	base := settings.BaseCurrency
 	if base == "" {
 		base = budgetBaseCurrency(base)
 	}
-	rates := currency.Rates{Base: base, Rates: app.Settings().FXRates}
+	rates := settings.RatesIn(base)
 	ms, me := dateutil.MonthRange(now)
-	surface := engineenv.Vars(engineenv.Data{
-		Ledger:   budgetLedgerForApp(app),
-		Accounts: app.Accounts(), Transactions: app.Transactions(), Members: app.Members(),
-		Budgets: app.Budgets(), Goals: app.Goals(), Tasks: app.Tasks(), Recurring: app.Recurring(),
-		Rates: rates, Now: now, PeriodStart: ms, PeriodEnd: me, WeekStart: weekStart,
-		CustomDefs: app.CustomFieldDefs(), Molecules: app.Molecules(),
-	})
+	data := app.EngineRecords()
+	data.Ledger, data.Rates, data.Now = budgetLedgerForApp(app), rates, now
+	data.PeriodStart, data.PeriodEnd, data.WeekStart = ms, me, weekStart
 	return coverformula.Context{
-		Base: surface, Txns: budgetLedgerForApp(app), Rates: rates, Now: now,
+		Base: engineenv.Vars(data), Txns: budgetLedgerForApp(app), Rates: rates, Now: now,
 		WeekStart: weekStart, PayCycleAnchor: payCycleAnchor, Defs: app.CustomFieldDefs(),
 		Categories: app.Categories(), Recurring: app.Recurring(), PoolRollover: uistate.CurrentPrefs().BudgetRolloverLeftover,
+		HouseholdMethod: settings.BudgetMethod(),
 	}
 }
 

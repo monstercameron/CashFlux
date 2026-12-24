@@ -30,7 +30,7 @@ func TestHabitSeriesPreservesWindowZeroesAndReportedFlows(t *testing.T) {
 		questionTxn("too late", "", "USD", -9000, now.AddDate(0, 0, 1)),
 		questionTxn("missing FX", "", "JPY", -9000, now), excluded, transfer, excludedIncome,
 	}
-	days, paydays := HabitSeries(txns, currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}}, now)
+	days, paydays := HabitSeries(txns, currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})}, now)
 	if len(days) != HabitWindowDays+1 || !days[0].Date.Equal(start) || days[0].Minor != 50 || days[len(days)-1].Minor != 200 || days[1].Minor != 0 {
 		t.Fatalf("wrong boundaries, zeroes or converted reported spend: first=%+v last=%+v count=%d", days[0], days[len(days)-1], len(days))
 	}

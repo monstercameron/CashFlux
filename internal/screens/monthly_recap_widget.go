@@ -6,13 +6,9 @@ package screens
 
 import (
 	"strconv"
-	"strings"
-	"time"
 
-	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/icon"
 	"github.com/monstercameron/CashFlux/internal/money"
-	"github.com/monstercameron/CashFlux/internal/recap"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
 	"github.com/monstercameron/CashFlux/internal/uistate"
@@ -47,42 +43,10 @@ func recapStat(testID string, glyph icon.Name, label, value, sub, tone string) u
 // lacks), followed by the "where did it go" story (top category, biggest
 // expense, biggest change) and a no-spend-days streak. Read-only, so its cells
 // inline safely.
-type recapCacheEntry struct {
-	rec recap.MonthRecap
-	err error
-}
-
-var monthlyRecapCache = newViewCache[recapCacheEntry](8)
-
-func recapScopeSig(accts []domain.Account) string {
-	var b strings.Builder
-	for i, a := range accts {
-		if i > 0 {
-			b.WriteByte(',')
-		}
-		b.WriteString(a.ID)
-	}
-	return b.String()
-}
-
 func monthlyRecapWidget(c widgetrender.RenderCtx) ui.Node {
 	const widgetID = "monthly-recap"
-	// The recap follows the dashboard's SELECTED period, not the wall clock: a
-	// past month recaps as its own completed month, the current month recaps
-	// live up to today (parity-scan defect: paging the period left the recap on
-	// "July 1–17"). A future month has no activity and shows the empty state.
-	now := time.Now()
-	anchor := now
-	if now.Before(c.Start) || !now.Before(c.End) {
-		anchor = c.End.Add(-time.Second) // last instant of the viewed period
-	}
-	recKey := revKey(c.App) + "|" + anchor.Format("2006-01-02") + "|" + c.Rates.Base + "|" + recapScopeSig(c.ScopedAccounts) + "|" + strconv.Itoa(len(c.ScopedTxns))
-	cached := memoByRev(monthlyRecapCache, recKey, func() recapCacheEntry {
-		r, err := recap.Compute(anchor, c.ScopedTxns, c.ScopedAccounts, c.Rates)
-		return recapCacheEntry{rec: r, err: err}
-	})
-	rec, err := cached.rec, cached.err
-	if err != nil || !rec.HasData {
+	rec := c.Page.Tiles.Recap
+	if rec == nil || !rec.HasData {
 		return uiw.Widget(uiw.WidgetProps{
 			ID: widgetID, Title: uistate.T("dashboard.monthlyRecap"),
 			Draggable: !c.Preview, Resizable: !c.Preview, Preview: c.Preview,
@@ -97,9 +61,9 @@ func monthlyRecapWidget(c widgetrender.RenderCtx) ui.Node {
 
 	// Header: an explicit day range ("July 1–15") — one phrase, no redundant
 	// "as of" stamp. A completed month shows just its name.
-	heading := anchor.Month().String()
+	heading := rec.Day.Month().String()
 	if !rec.Complete {
-		heading += " 1–" + strconv.Itoa(anchor.Day())
+		heading += " 1–" + strconv.Itoa(rec.Day.Day())
 	}
 
 	// Stat 1 — the lead: spend CHANGE vs the same span last month (the hero shows
@@ -121,14 +85,9 @@ func monthlyRecapWidget(c widgetrender.RenderCtx) ui.Node {
 			m(rec.Expense), uistate.T("dashboard.recapSpendNew"), "")
 	}
 
-	var cats []domain.Category
-	if rec.TopCategoryID != "" || (rec.MoverHasData && rec.MoverDelta != 0 && rec.MoverID != "") {
-		cats = c.App.Categories()
-	}
-
 	// Stat 2 — Top category.
 	topStat := recapStat("recap-top", icon.Tag, uistate.T("dashboard.recapTopCategory"),
-		categoryDisplayNameFrom(cats, rec.TopCategoryID), m(rec.TopCategoryAmount), "")
+		recapCategory(rec.TopCategory), m(rec.TopCategoryAmount), "")
 
 	stats := []any{css.Class("cf-recap-stats"), stat1, topStat}
 
@@ -150,7 +109,7 @@ func monthlyRecapWidget(c widgetrender.RenderCtx) ui.Node {
 			glyph, tone, arrow, d = icon.TrendingDown, "good", "↓", -d
 		}
 		stats = append(stats, recapStat("recap-mover", glyph, uistate.T("dashboard.recapBiggestChange"),
-			categoryDisplayNameFrom(cats, rec.MoverID), arrow+" "+m(d)+" "+vsLast, tone))
+			recapCategory(rec.Mover), arrow+" "+m(d)+" "+vsLast, tone))
 	}
 
 	// Stat 4b — this month against TYPICAL, not against last month (EC-1). The
@@ -184,6 +143,7 @@ func monthlyRecapWidget(c widgetrender.RenderCtx) ui.Node {
 			Span(css.Class("cf-recap-title"), heading),
 		),
 		Div(stats...),
+		withoutRateNote(rec.Missing),
 	)
 
 	return uiw.Widget(uiw.WidgetProps{
@@ -193,16 +153,10 @@ func monthlyRecapWidget(c widgetrender.RenderCtx) ui.Node {
 	})
 }
 
-// categoryDisplayNameFrom resolves a category id from a preloaded category list,
-// labelling the empty id (uncategorized spend) with a friendly fallback.
-func categoryDisplayNameFrom(cats []domain.Category, id string) string {
-	if id == "" {
+// recapCategory names spending without a category.
+func recapCategory(name string) string {
+	if name == "" {
 		return uistate.T("dashboard.recapUncategorized")
 	}
-	for _, cat := range cats {
-		if cat.ID == id {
-			return cat.Name
-		}
-	}
-	return uistate.T("dashboard.recapUncategorized")
+	return name
 }

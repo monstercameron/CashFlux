@@ -16,7 +16,7 @@ import (
 func TestTotalsDistinguishKnownZeroFromUnknownAndConvertExactly(t *testing.T) {
 	start := time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC)
 	end := start.AddDate(0, 1, 0)
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})}
 	if (Totals{}).Known || (Totals{}).SavingsKnown() {
 		t.Fatal("empty result claimed valid zero")
 	}
@@ -36,7 +36,7 @@ func TestTotalsDistinguishKnownZeroFromUnknownAndConvertExactly(t *testing.T) {
 	if missing.Known || !errors.Is(missing.Error, currency.ErrUnknownRate) || missing.SavingsKnown() || missing.Income != (money.Money{}) || missing.Expense != (money.Money{}) || missing.Net != (money.Money{}) {
 		t.Fatalf("missing FX looked usable: %+v", missing)
 	}
-	rates.Rates = map[string]float64{"EUR": 2}
+	rates.Rates = currency.Quotes(map[string]float64{"EUR": 2})
 	if recovered := BuildTotals(rows, start, end, rates); !recovered.Known || recovered.Net != got.Net {
 		t.Fatalf("FX recovery=%+v", recovered)
 	}

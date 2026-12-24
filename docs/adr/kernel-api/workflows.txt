@@ -1,0 +1,586 @@
+The exported API of internal/kernel/workflows. Written by: go run ./tools/kernelgate -update
+
+const AboutHousehold
+const AboutRecord
+const AboutTransaction
+const ActionAddTag
+const ActionAgentRun
+const ActionApplyRules
+const ActionCreateTask
+const ActionFlagBudgetOver
+const ActionFlagReview
+const ActionNotify
+const ActionPostRecurring
+const ActionRoundUp
+const ActionSetCategory
+const ActionSpareMoney
+const ActionTransfer
+const Amount
+const Biweekly
+const Contains
+const Daily
+const Done
+const Equal
+const Failed
+const Less
+const Monthly
+const More
+const NoticeFailed
+const NoticeMessage
+const Number
+const ProblemAccountGone
+const ProblemAccountUnusable
+const ProblemActions
+const ProblemAlreadyMoved
+const ProblemAlreadySo
+const ProblemCategory
+const ProblemCategoryGone
+const ProblemCondition
+const ProblemDamaged
+const ProblemElsewhere
+const ProblemErrandFailed
+const ProblemFirstDay
+const ProblemGoalAccount
+const ProblemID
+const ProblemKeep
+const ProblemLapsed
+const ProblemMessage
+const ProblemName
+const ProblemNameLong
+const ProblemNeedsTransaction
+const ProblemNoAssistant
+const ProblemNoBalance
+const ProblemNoFigure
+const ProblemNoRate
+const ProblemNoTransactions
+const ProblemNoneOver
+const ProblemNothingToMove
+const ProblemOff
+const ProblemOncePerChange
+const ProblemQuestion
+const ProblemReady
+const ProblemRoundUp
+const ProblemSavingExists
+const ProblemSavingExistsOff
+const ProblemSchedule
+const ProblemSplit
+const ProblemStep
+const ProblemStopped
+const ProblemTag
+const ProblemTaskOpen
+const ProblemTaskTitle
+const ProblemTransactionGone
+const ProblemTransferAmount
+const ProblemTransferFrom
+const ProblemTransferSame
+const ProblemTransferTo
+const ProblemTransferTrigger
+const ProblemTrigger
+const ProblemUnfinished
+const ProblemUnknown
+const ProblemUnknownAction
+const Quarterly
+const RoundUpID
+const Semimonthly
+const Skipped
+const SpareMoneyID
+const StartBillDue
+const StartBudgetExceeded
+const StartGoalReached
+const StartManual
+const StartScheduled
+const StartTxnAdded
+const Weekly
+const Words
+const Would
+const Yearly
+func (r OldRun) Idle() bool
+func Invariants() []kernel.Hook
+func New(k *kernel.Kernel) API
+func NewOld(k *kernel.Kernel) OldAPI
+func Quietly(ctx context.Context) context.Context
+func Reactions() []kernel.Hook
+type API interface {
+// Page returns the workflows, what they did last and what went wrong.
+Page(ctx context.Context) (Page, error)
+// Workflow returns one workflow with what it would do now and its latest five runs. A damaged one has
+// only those runs.
+Workflow(ctx context.Context, id string) (Details, error)
+// Runs returns the latest runs of all workflows that did something or failed, newest first, at
+// most limit of them. Trying a workflow is no run.
+Runs(ctx context.Context, limit int) (Runs, error)
+// Form returns the workflow to change or a new one to start with, and what its fields can choose
+// from. A damaged workflow is refused with ProblemDamaged, here and in every command but Remove.
+Form(ctx context.Context, seed Seed) (Form, error)
+// Try says what a workflow would do at this moment if it were saved as it is in the draft, by the
+// same calculation as a real run, and changes nothing. One that starts with a new transaction is
+// tried on the latest transaction it would start for, among the latest 500; without any the
+// condition does not count as met, and the reason is ProblemNoTransactions. A draft that Add
+// would refuse is a run that failed, with the first problem as its reason.
+Try(ctx context.Context, draft Draft) (Run, error)
+
+// Add saves a new workflow. One on a schedule runs first on Draft.FirstDay.
+Add(ctx context.Context, draft Draft) (kernel.Receipt, error)
+// Edit replaces a workflow. The runs so far stay, and money that a schedule has moved in a
+// period is not moved again in it.
+Edit(ctx context.Context, edit Edit) (kernel.Receipt, error)
+// SetOn turns a workflow on or off. A schedule that is turned on again goes on with its next
+// day; the days while it was off are left out.
+SetOn(ctx context.Context, id string, on bool) (kernel.Receipt, error)
+// Remove deletes a workflow. What it did stays, and so does the list of its runs. SpareMoneyID is
+// refused with ProblemElsewhere.
+Remove(ctx context.Context, id string) (kernel.Receipt, error)
+// Run carries out a workflow now, whether its schedule asks for it or not. The caller chooses the
+// id of the press, so that the same press runs it once. Either all its actions are done or
+// none. An action that finds nothing to do is skipped and does not stop the others. A run that
+// failed is no error: it is kept, and Ran.Run says why. One that is off is refused with
+// ProblemOff, and one that starts with a new transaction with ProblemNeedsTransaction.
+Run(ctx context.Context, workflowID, pressID string) (Ran, error)
+// RunDue carries out the schedules whose day has come and the workflows that wait for a bill to be
+// due. The app calls it when it opens, after recurring.API.PostDue, so that a bill that books
+// itself counts as well. Calling it again does nothing, also in a second window.
+//
+// Days that were missed count as one turn. A run that failed is no error: it is among Due.Runs
+// with its reason, and the workflow waits for its next turn or bill. What somebody undoes is not
+// done again by itself for that day or that due date; Run still does it. A member who may only
+// look gets kernel.ErrForbidden.
+//
+// It leaves two things to the caller: the work that a run asked other parts of the app for, and
+// RoundUpID and SpareMoneyID, which accounts carries out.
+RunDue(ctx context.Context) (Due, error)
+}
+type Account struct {
+ID, Namestring
+Typedomain.AccountType
+Currencystring
+}
+type Action struct {
+KindActionKind
+// Title and Notes are those of a to-do (ActionCreateTask).
+Title, Notesstring
+// DoneWhen is a formula that ticks the to-do by itself once it is true. Empty is never.
+DoneWhenstring
+// Text is the message of ActionNotify and the question of ActionAgentRun.
+Textstring
+Tagstring
+// CategoryID is the category for ActionSetCategory.
+CategoryIDstring
+// FromAccountID, ToAccountID and Amount are what ActionTransfer moves. The amount is in
+// the currency of the account it leaves; the other account gets it converted by the rate of
+// that day. Without a rate the run fails with nothing moved. It is nil when that account is
+// gone, because nobody knows its currency then. In an effect it is what was moved, also for the
+// two workflows that work it out.
+FromAccountID, ToAccountIDstring
+Amount*money.Money
+// Step is what ActionRoundUp rounds up to: 1, 5 or 10 of the currency the account has. A currency
+// without cents, like the yen, is counted in hundreds.
+Stepint
+}
+type ActionKind = workflow.ActionKind
+type Cadence = domain.RecurringCadence
+type Category struct{ ID, Name string }
+type Change struct {
+Eventworkflow.TriggerKind
+// TransactionIDs are the added transactions.
+TransactionIDs[]string
+}
+type Check struct {
+// Problems name the field: name, trigger, condition, actions, or actions.0 and so on.
+Problems[]kernel.Problem
+// Clause is the condition taken apart when it is simple enough to put in words.
+Clause*OldClause
+// FirstDay is the day a schedule will first run.
+FirstDaytime.Time
+}
+type Choice struct{ ID, Name, Currency string }
+type Clause struct {
+Namestring
+IsComparison
+Amount*money.Money
+Hundredths*int
+Textstring
+}
+type Compared struct {
+// Name is what formulas call it.
+Namestring
+// Code and Args are its title as a copy key. Title is set instead for the household's own.
+Codestring
+Args[]any
+Titlestring
+KindValueKind
+// OfTransaction is true for one that exists only when a new transaction starts the workflow.
+OfTransactionbool
+}
+type Comparison string
+type Details struct {
+Row
+Todaytime.Time
+CanEditbool
+DraftDraft
+// Names has the names of the accounts and categories in Draft by their ids. One that was deleted
+// is missing.
+Namesmap[string]string
+// CompareAs says what the figure in Draft.Only is, nil without one.
+CompareAs*Compared
+// Now is what it would do at this moment.
+NowRun
+Last[]Run
+}
+type Draft struct {
+// ID comes with the form.
+IDstring
+// Name is at most 60 characters. Two workflows may have the same.
+Namestring
+Onbool
+// Start says when it runs.
+StartStart
+// Only is the condition, nil for none and for one that is written as a formula.
+Only*Clause
+// Formula is a condition that is more than one comparison. It is empty when Only is set.
+Formulastring
+// Actions are done in their order, one at least.
+Actions[]Action
+}
+type Due struct {
+kernel.Receipt
+// Runs are what was carried out and what failed. The id of a run follows from the workflow and the
+// day or the due dates it is about, so it is the same on every device.
+Runs[]Run
+}
+type Edit struct {
+Draft
+Stampkernel.Stamp
+}
+type Effect struct {
+ActionAction
+StateState
+// Reason is a copy key that says why it was skipped or failed, and Args what stands in it.
+Reasonstring
+Args[]string
+// Names has the names of the accounts and the category by their ids.
+Namesmap[string]string
+// Arrives is what the other account gets when it has a different currency.
+Arrives*money.Money
+}
+type Errand struct {
+RunIDstring
+// Place is where the effect is in the run, counted from zero.
+Placeint
+Kindworkflow.ActionKind
+// Question is what to ask the assistant.
+Questionstring
+}
+type Failure struct {
+ID, Namestring
+Daytime.Time
+Reasonstring
+Args[]string
+}
+type Form struct {
+// Draft is the workflow to change, or a new one with a new id. The name of a new one is empty
+// unless it is a copy.
+DraftDraft
+// Stamp is empty for a new workflow.
+Stampkernel.Stamp
+// CanEdit is false for a member who may only look.
+CanEditbool
+// Currency is the main currency, in which a condition compares amounts.
+Currencystring
+// Ready are the ids of the workflows that can be started with, in a fixed order. RoundUpID is one
+// of them until it has been set up.
+Ready[]string
+// Accounts that money can go to, with those that the draft names, and Categories, both by name.
+Accounts, Categories[]Choice
+Tags[]string
+// Figures are what a condition can compare, by title. Those of a transaction are marked.
+Figures[]Compared
+}
+type NewPreset struct {
+// ID is the id of the new workflow, from kernel.NewID.
+IDstring
+PresetIDstring
+Namestring
+}
+type OldAPI interface {
+// Page returns everything the Workflows page shows.
+Page(ctx context.Context) (OldPage, error)
+// Check reads a form while it is being filled in and says what is still wrong with it.
+Check(ctx context.Context, draft OldDraft) (Check, error)
+// Preview says what a workflow would do now without doing it. A workflow that waits for a
+// transaction is tried on the latest one.
+Preview(ctx context.Context, workflowID string) (OldRun, error)
+
+// Add creates a workflow.
+Add(ctx context.Context, draft OldDraft) (kernel.Receipt, error)
+// AddPreset creates a workflow from a ready-made one.
+AddPreset(ctx context.Context, preset NewPreset) (kernel.Receipt, error)
+// AddSaving creates a workflow that moves an amount to savings on a schedule. There is at most
+// one for each pair of accounts and schedule.
+AddSaving(ctx context.Context, draft SavingDraft) (kernel.Receipt, error)
+// Edit changes a workflow. The draft carries the stamp of the row it was opened from.
+Edit(ctx context.Context, draft OldDraft) (kernel.Receipt, error)
+// SetEnabled turns a workflow on or off. A schedule that is turned on again starts with its
+// next day to come and does not catch up on what it missed while it was off.
+SetEnabled(ctx context.Context, workflowID string, enabled bool) (kernel.Receipt, error)
+// Remove deletes a workflow. The record of its runs stays.
+Remove(ctx context.Context, workflowID string) (kernel.Receipt, error)
+
+// SetSweep saves the monthly transfer of what is left over in an account.
+SetSweep(ctx context.Context, sweep Sweep) (kernel.Receipt, error)
+// SetRoundUp saves the monthly transfer of spare change.
+SetRoundUp(ctx context.Context, roundUp RoundUp) (kernel.Receipt, error)
+
+// Run carries out a workflow now because somebody asked for it. The id comes from kernel.NewID
+// when the button is shown, so that pressing it twice runs the workflow once.
+Run(ctx context.Context, runID, workflowID string) (OldRan, error)
+// RunDue carries out the schedules whose day has come and the workflows that wait for a bill
+// to be due. The app calls it when it starts. Calling it again does nothing.
+RunDue(ctx context.Context) (OldRan, error)
+// Follow carries out the workflows that wait for something that was saved without the kernel.
+// It goes away with the last part of the app that saves by itself.
+Follow(ctx context.Context, change Change) (OldRan, error)
+
+// Errands returns the work other parts of the app still have to do for workflows.
+Errands(ctx context.Context) ([]Errand, error)
+// Begin takes on an errand. It fails with kernel.ErrConflict when that has already happened, so
+// an errand is never done twice. A to-do for each budget over its limit is added by Begin
+// itself, and needs no Finish.
+Begin(ctx context.Context, errand Errand) (kernel.Receipt, error)
+// Finish records how an errand ended. An empty problem means that it was done.
+Finish(ctx context.Context, errand Errand, problem string) (kernel.Receipt, error)
+}
+type OldAction struct {
+Kindworkflow.ActionKind
+// Title and Notes are for a new to-do. ResolveCondition finishes that to-do by itself.
+Title, Notes, ResolveConditionstring
+Messagestring
+Tagstring
+// Question is asked of the assistant.
+Questionstring
+// CategoryID is set on the transaction. Category is its name, or "" when it is gone.
+CategoryID, Categorystring
+// FromAccountID, ToAccountID and Amount are for a transfer. From and To are the names. The
+// amount leaves the first account and is in its currency.
+FromAccountID, Fromstring
+ToAccountID, Tostring
+Amountmoney.Money
+}
+type OldClause struct {
+Variablestring
+Compareworkflow.Comparison
+Valuestring
+}
+type OldDraft struct {
+// ID comes from kernel.NewID when the form for a new workflow opens.
+IDstring
+// Stamp is needed for Edit.
+Stampkernel.Stamp
+Namestring
+Enabledbool
+Triggerworkflow.TriggerKind
+// Cadence belongs to a schedule. Monthly when it is left out.
+Cadencedomain.RecurringCadence
+// FirstDay is the day a schedule runs next. Left out, or in the past, it is the first day of
+// the rhythm after today.
+FirstDaytime.Time
+// Condition is a formula. Empty means always.
+Conditionstring
+Actions[]OldAction
+}
+type OldEffect struct {
+OldAction
+Stateworkflow.EffectState
+// Problem is the reason why it was skipped or failed, or "".
+Problemstring
+}
+type OldPage struct {
+Workflows[]OldRow
+// Runs are the latest runs, newest first.
+Runs[]OldRun
+SavingsSavings
+Presets[]Preset
+// Accounts and Categories are what a form can choose from, and Variables what a condition or a
+// text can refer to.
+Accounts[]Account
+Categories[]Category
+Variables[]Variable
+// Currency is the household's.
+Currencystring
+CanEditbool
+}
+type OldRan struct {
+kernel.Receipt
+Runs[]OldRun
+}
+type OldRow struct {
+// Draft is the workflow as its form shows it.
+DraftOldDraft
+// NextRun is the day of the next run of a schedule, or zero.
+NextRuntime.Time
+// Clause is the condition taken apart when it is simple enough to put in words.
+Clause*OldClause
+// Problems say why the workflow cannot do what it says, such as an account that is gone.
+Problems[]kernel.Problem
+// CanRun reports whether it can be run by hand: it is on and does not wait for a transaction.
+CanRunbool
+// Saving reports whether it was made with AddSaving.
+Savingbool
+// Last is the latest run, or nil.
+Last*OldRun
+}
+type OldRun struct {
+IDstring
+WorkflowIDstring
+// Workflow is the name, or "" when the workflow is gone.
+Workflowstring
+Attime.Time
+// DayOnly means that only the day of At is known.
+DayOnlybool
+Eventworkflow.TriggerKind
+// Matched reports whether the condition held. Effects are empty when it did not.
+Matchedbool
+Effects[]OldEffect
+// Transaction is the transaction it was about, if there was one and it still exists.
+Transaction*OldTransaction
+}
+type OldTransaction struct {
+IDstring
+Payeestring
+Daytime.Time
+Amountmoney.Money
+}
+type Page struct {
+Todaytime.Time
+// CanEdit is false for a member who may only look.
+CanEditbool
+// On and Off are the workflows by name, those without one last.
+On, Off[]Row
+// Next is the workflow on a schedule that runs next, nil when none that is on has a schedule.
+Next*Row
+// Failed are workflows that are on and whose latest run failed, or that cannot run as they are,
+// those that cannot run first, then the latest.
+Failed[]Failure
+// Damaged are the workflows whose record cannot be read, by name. They are in none of the others.
+Damaged[]Row
+}
+type Preset struct {
+IDstring
+// NameKey and TextKey are copy keys.
+NameKey, TextKeystring
+Triggerworkflow.TriggerKind
+Cadencedomain.RecurringCadence
+Conditionstring
+Actions[]OldAction
+}
+type Ran struct {
+kernel.Receipt
+RunRun
+}
+type RoundUp struct {
+Enabledbool
+FromAccountIDstring
+ToAccountIDstring
+// Step is what each expense is rounded up to, one of Savings.Steps.
+Stepint
+}
+type Row struct {
+ID, Namestring
+Onbool
+StartStart
+// NextDay is the next day of its schedule, zero without one or while it is off.
+NextDaytime.Time
+// LastDay is the day it last did something, zero when it has not.
+LastDaytime.Time
+// CanRun is false for a workflow that is off, cannot run as it is, or waits for a transaction.
+CanRunbool
+// Damaged is true for one whose record cannot be read. Only ID and Name are set then, and Name is
+// empty when that cannot be read either. All that can be done with it is Remove.
+Damagedbool
+}
+type Run struct {
+// ID is empty for one that was only tried.
+IDstring
+// Name is that of the workflow today, empty when it was deleted.
+WorkflowID, Namestring
+Daytime.Time
+// Matched is false when the condition was not met. There are no effects then.
+Matchedbool
+// Failed means that nothing was done. Reason and Args say why when no single action is to blame.
+Failedbool
+Reasonstring
+Args[]string
+// Transaction is the one that started it, nil for others.
+Transaction*Transaction
+Effects[]Effect
+// Done, Skipped and Broken count the effects by their state; Done counts Would as well.
+Done, Skipped, Brokenint
+}
+type Runs struct {
+Todaytime.Time
+Runs[]Run
+// More is true when there are older ones.
+Morebool
+}
+type Saving struct {
+WorkflowIDstring
+From, Tostring
+Amountmoney.Money
+Cadencedomain.RecurringCadence
+Enabledbool
+}
+type SavingDraft struct {
+// ID comes from kernel.NewID when the form opens.
+IDstring
+// Name can be left out for a goal, whose name it then is.
+Namestring
+// FromAccountID can be left out for a goal. The app then takes an account for everyday money.
+FromAccountIDstring
+// ToAccountID can be left out for a goal, whose own account it then is.
+ToAccountIDstring
+GoalIDstring
+// Amount is converted when it is not in the currency of the account it leaves.
+Amountmoney.Money
+Cadencedomain.RecurringCadence
+}
+type Savings struct {
+Transfers[]Saving
+SweepSweep
+RoundUpRoundUp
+// Steps are the sizes a round-up can round to, as in Action.Step.
+Steps[]int
+}
+type Seed struct {
+// WorkflowID is the workflow to change. The other fields are then ignored.
+WorkflowIDstring
+// ReadyID is a ready workflow, and CopyID one of the household's own to copy, but neither of the
+// two that exist once. Without either the draft is empty and starts when somebody presses.
+ReadyID, CopyIDstring
+}
+type Start struct {
+KindStartKind
+// Every and FirstDay count only for StartScheduled. FirstDay is today or later in a form; for a
+// workflow that has run it is the next day, and for one that is off the day it would start on if it
+// were turned on now. A schedule for the 31st takes the last day of a shorter month.
+EveryCadence
+FirstDaytime.Time
+}
+type StartKind = workflow.TriggerKind
+type State string
+type Sweep struct {
+Enabledbool
+FromAccountIDstring
+ToAccountIDstring
+// Keep is what stays in the account, in the household's currency.
+Keepmoney.Money
+}
+type Transaction struct {
+ID, Payeestring
+Amountmoney.Money
+}
+type ValueKind string
+type Variable struct {
+Namestring
+// About says what kind of thing it describes.
+AboutVariableKind
+}
+type VariableKind string

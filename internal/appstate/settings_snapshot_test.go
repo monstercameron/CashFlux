@@ -5,6 +5,7 @@ package appstate
 import (
 	"errors"
 	"github.com/monstercameron/CashFlux/internal/aispend"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/store"
 	"testing"
 	"time"
@@ -14,7 +15,7 @@ func TestSettingsCheckedReturnsOwnedSnapshotAndInvalidatesOnStoreWrite(t *testin
 	a := newApp(t, false)
 	initial := store.Settings{
 		BaseCurrency:       "USD",
-		FXRates:            map[string]float64{"EUR": 1.1},
+		FXRates:            currency.Quotes(map[string]float64{"EUR": 1.1}),
 		FXUpdatedAt:        map[string]time.Time{"EUR": time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)},
 		FreshnessOverrides: map[string]int{"cash": 9},
 		PayoffBaseline:     &store.PayoffBaseline{TotalOwed: 1234, Currency: "USD"},
@@ -28,7 +29,7 @@ func TestSettingsCheckedReturnsOwnedSnapshotAndInvalidatesOnStoreWrite(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	first.FXRates["EUR"] = 9
+	first.FXRates["EUR"] = currency.Quote(9)
 	first.FXUpdatedAt["EUR"] = time.Time{}
 	first.FreshnessOverrides["cash"] = 99
 	first.PayoffBaseline.TotalOwed = 0
@@ -38,7 +39,7 @@ func TestSettingsCheckedReturnsOwnedSnapshotAndInvalidatesOnStoreWrite(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	if second.FXRates["EUR"] != 1.1 || second.FXUpdatedAt["EUR"].IsZero() || second.FreshnessOverrides["cash"] != 9 {
+	if second.FXRates["EUR"].String() != "1.1" || second.FXUpdatedAt["EUR"].IsZero() || second.FreshnessOverrides["cash"] != 9 {
 		t.Fatalf("caller mutation changed maps: %+v", second)
 	}
 	if second.PayoffBaseline.TotalOwed != 1234 || second.Music.Volume != .4 || second.AISpend[0].Tokens != 80 {
@@ -46,7 +47,7 @@ func TestSettingsCheckedReturnsOwnedSnapshotAndInvalidatesOnStoreWrite(t *testin
 	}
 	updated := initial
 	updated.BaseCurrency = "CAD"
-	updated.FXRates = map[string]float64{"EUR": 1.2}
+	updated.FXRates = currency.Quotes(map[string]float64{"EUR": 1.2})
 	if err := a.Store().PutSettings(updated); err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +55,7 @@ func TestSettingsCheckedReturnsOwnedSnapshotAndInvalidatesOnStoreWrite(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	if third.BaseCurrency != "CAD" || third.FXRates["EUR"] != 1.2 {
+	if third.BaseCurrency != "CAD" || third.FXRates["EUR"].String() != "1.2" {
 		t.Fatalf("direct write did not invalidate snapshot: %+v", third)
 	}
 }
@@ -94,7 +95,7 @@ func TestSettingsSnapshotRetriesFailureAndLoadsOncePerRevision(t *testing.T) {
 	if _, err := cache.get(43, load); err != nil || attempts != 3 {
 		t.Fatal("new revision did not reload source")
 	}
-	for _, value := range []store.Settings{{}, {FXRates: map[string]float64{}, AISpend: []aispend.Bucket{}}} {
+	for _, value := range []store.Settings{{}, {FXRates: currency.Quotes(map[string]float64{}), AISpend: []aispend.Bucket{}}} {
 		cloned := cloneSettingsSnapshot(value)
 		if (cloned.FXRates == nil) != (value.FXRates == nil) || (cloned.AISpend == nil) != (value.AISpend == nil) {
 			t.Fatal("clone changed nil/empty shape")

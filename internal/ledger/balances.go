@@ -4,6 +4,7 @@ package ledger
 
 import (
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
@@ -130,4 +131,43 @@ func LiquidFromBalances(accounts []domain.Account, balances map[string]money.Mon
 		}
 	}
 	return total, nil
+}
+
+// Begins returns the day the household's records about these accounts begin, on the calendar at now's
+// place, and today when there are none. No page says anything about a day before it: balances can be
+// worked out for those days too, but nobody knows whether they are right.
+func Begins(accounts []domain.Account, all []domain.Transaction, now time.Time) time.Time {
+	dated := slices.Clone(accounts)
+	for i := range dated {
+		dated[i].BalanceAsOf = dateutil.RecordedDay(dated[i].BalanceAsOf, now)
+	}
+	today := dateutil.CalendarDayUTC(now)
+	if first, ok := FirstDay(dated, all); ok && first.Before(today) {
+		return first
+	}
+	return today
+}
+
+// FirstDay returns the day of the first record about these accounts: a transaction, or a balance
+// somebody confirmed.
+func FirstDay(accounts []domain.Account, all []domain.Transaction) (time.Time, bool) {
+	var first time.Time
+	earlier := func(day time.Time) {
+		if day = dateutil.CalendarDayUTC(day); !day.IsZero() && (first.IsZero() || day.Before(first)) {
+			first = day
+		}
+	}
+	known := make(map[string]bool, len(accounts))
+	for _, account := range accounts {
+		known[account.ID] = true
+		if !account.BalanceAsOf.IsZero() {
+			earlier(account.BalanceAsOf)
+		}
+	}
+	for i := range all {
+		if known[all[i].AccountID] && !all[i].Date.IsZero() {
+			earlier(all[i].Date)
+		}
+	}
+	return first, !first.IsZero()
 }

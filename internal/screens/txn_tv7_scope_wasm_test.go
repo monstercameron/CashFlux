@@ -175,13 +175,13 @@ func TestTV7CountFactsNeverUsesAnotherSearchView(t *testing.T) {
 	}
 	f := render.New(t)
 	defer f.Cleanup()
-	f.Render(txnTableScopedCountFacts(app, uistate.CurrentTxFilter(), rows, "USD", nil))
+	f.Render(txnTableScopedCountFacts(app, uistate.CurrentTxFilter(), rows, currency.Rates{Base: "USD"}))
 	if value := byTestID(f, "span", "txn-count-moved"); value == nil || !strings.Contains(value.Text(), "$480.00") {
 		t.Fatalf("table facts reused the coffee-only view: %s", f.Text())
 	}
 	// A helper with only row inputs must also derive from those rows, rather
 	// than reading whichever App happens to be the process default.
-	f.Render(txnTableCountFacts(rows, "USD", nil))
+	f.Render(txnTableCountFacts(rows, currency.Rates{Base: "USD"}))
 	if value := byTestID(f, "span", "txn-count-moved"); value == nil || !strings.Contains(value.Text(), "$480.00") {
 		t.Fatal("row-only facts reused the active App's unrelated cached scope")
 	}

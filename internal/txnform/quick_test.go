@@ -196,12 +196,15 @@ func TestQuickTransitions(t *testing.T) {
 			t.Fatal(next)
 		}
 	}
-	for _, tc := range []struct{ raw, want string }{{"2*3", "6.00"}, {"(12+8)*2", "40.00"}, {" -12.50 ", "12.50"}, {"-2*3", "2*3"}, {"oops", "old"}, {"12.5", "old"}, {"1/0", "old"}} {
+	for _, tc := range []struct{ raw, want string }{{"2*3", "6.00"}, {"(12+8)*2", "40.00"}, {" -12.50 ", "12.50"}, {"-2*3", "2*3"}, {"oops", "old"}, {"12.5", "old"}, {"1/0", "old"}, {"12,50*2", "25.00"}} {
 		d := NewQuickDraft("")
 		d.Amount = "old"
-		if got := QuickBlurAmount(d, tc.raw).Amount; got != tc.want {
+		if got := QuickBlurAmount(d, tc.raw, s.Accounts, "usd").Amount; got != tc.want {
 			t.Fatalf("blur %q=%q want %q", tc.raw, got, tc.want)
 		}
+	}
+	if got := QuickBlurAmount(NewQuickDraft(""), "1000/3", s.Accounts, "jpy").Amount; got != "333" {
+		t.Fatalf("a third of 1000 yen = %q, want 333", got)
 	}
 	for _, minor := range []int64{0, 1, -125, math.MaxInt64, math.MinInt64} {
 		d := NewQuickDraft("")

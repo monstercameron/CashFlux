@@ -9,6 +9,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/artifacts"
 	"github.com/monstercameron/CashFlux/internal/artifactstore"
 	"github.com/monstercameron/CashFlux/internal/browserstore"
+	"github.com/monstercameron/CashFlux/internal/uistate"
 )
 
 var localEncryptedArtifactStore artifactstore.EncryptedStore
@@ -29,6 +30,7 @@ func initBlobStore() {
 	}
 	localEncryptedArtifactStore = artifactstore.EncryptedStore{Raw: idb, Cipher: browserstore.LocalArtifactCipher{}}
 	app.SetBlobStore(localEncryptedArtifactStore)
+	uistate.KeepFiles()
 	app.Log().Info("encrypted IndexedDB artifact store ready")
 	// Prime the usage cache asynchronously so startup/first paint never blocks on
 	// scanning every IndexedDB artifact record before the UI mounts.
@@ -56,7 +58,7 @@ func migrateReferencedArtifactBlobs() {
 		}
 		if activeSaved {
 			for _, art := range app.Artifacts() {
-				if !artifacts.IsBinaryKind(art.Kind) || len(art.Bytes) > 0 || (art.Size == 0 && art.BlobRef == nil) {
+				if !artifacts.KeepsFile(art) || len(art.Bytes) > 0 || (art.Size == 0 && art.BlobRef == nil) {
 					continue
 				}
 				if data, err := app.GetBlobForArtifact(art.ID); err != nil {

@@ -1,0 +1,125 @@
+// SPDX-License-Identifier: MIT
+
+package events
+
+import (
+	"cmp"
+	"context"
+	"maps"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+)
+
+func (s service) Page(ctx context.Context) (Page, error) {
+	today := s.k.Today()
+	page, err := kernel.Query(ctx, s.k, func(r kernel.Reader) (Page, error) { return buildPage(r, today) })
+	page.CanEdit = s.k.Allows(kernel.EditRecords)
+	return page, err
+}
+
+func buildPage(r kernel.Reader, today time.Time) (Page, error) {
+	events, err := kernel.List(r, kernel.Events)
+	if err != nil {
+		return Page{}, err
+	}
+	b, err := readBooks(r)
+	if err != nil {
+		return Page{}, err
+	}
+	slices.SortStableFunc(events, func(a, b domain.Event) int {
+		return cmp.Or(b.Start.Compare(a.Start), strings.Compare(a.Name, b.Name))
+	})
+	rows := make([]Row, 0, len(events))
+	for _, event := range events {
+		row, err := b.row(event, today)
+		if err != nil {
+			return Page{}, err
+		}
+		rows = append(rows, row)
+	}
+	focus, err := focusOn(rows)
+	if err != nil {
+		return Page{}, err
+	}
+	base, err := kernel.NewSummer(r)
+	if err != nil {
+		return Page{}, err
+	}
+	return Page{Today: today, Events: rows, Focus: focus, Currency: base.Total().Amount.Currency}, nil
+}
+
+func statusOf(event domain.Event, today time.Time) Status {
+	switch {
+	case today.Before(event.Start):
+		return Upcoming
+	case event.Covers(today):
+		return Current
+	}
+	return Past
+}
+
+// focusOn picks from rows sorted latest first.
+func focusOn(rows []Row) (*Focus, error) {
+	if len(rows) == 0 {
+		return nil, nil
+	}
+	pick := rows[0]
+	for _, row := range rows {
+		if row.Status == Current {
+			pick = row
+			break
+		}
+		// Going backwards in time, the last upcoming event met is the next one to start.
+		if row.Status == Upcoming {
+			pick = row
+		}
+	}
+	focus := Focus{ID: pick.ID, Name: pick.Name, Status: pick.Status, FirstDay: pick.FirstDay, Amount: pick.Net, Gained: pick.Net.Amount.Amount > 0,
+		Planned: pick.Planned, Left: pick.Left}
+	if focus.Gained {
+		return &focus, nil
+	}
+	var err error
+	focus.Amount, err = costOf(pick.Net)
+	return &focus, err
+}
+
+func (b *books) row(event domain.Event, today time.Time) (Row, error) {
+	stamp, err := kernel.StampOf(b.r, kernel.Events, event.ID)
+	if err != nil {
+		return Row{}, err
+	}
+	count, net, err := b.sum(b.taken[event.ID])
+	if err != nil {
+		return Row{}, err
+	}
+	left, used, err := b.rest(event.Planned, net)
+	return Row{
+		Draft: Draft{ID: event.ID, Name: event.Name, FirstDay: event.Start, LastDay: event.End, Note: event.Note, Planned: event.Planned},
+		Stamp: stamp, Status: statusOf(event, today), Transactions: count, Net: net, Left: left, Used: used, Proposed: b.proposed(event),
+	}, err
+}
+
+// sum adds up transactions. Transfers and what is gone do not count.
+func (b *books) sum(chosen map[string]bool) (int, kernel.Total, error) {
+	sum, err := kernel.NewSummer(b.r)
+	if err != nil {
+		return 0, kernel.Total{}, err
+	}
+	count := 0
+	for _, id := range slices.Sorted(maps.Keys(chosen)) {
+		t, ok := b.byID[id]
+		if !ok || t.IsTransfer() {
+			continue
+		}
+		count++
+		if err := sum.Add(t.Amount); err != nil {
+			return 0, kernel.Total{}, err
+		}
+	}
+	return count, sum.Total(), nil
+}

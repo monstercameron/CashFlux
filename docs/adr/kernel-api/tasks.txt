@@ -1,0 +1,332 @@
+The exported API of internal/kernel/tasks. Written by: go run ./tools/kernelgate -update
+
+const All
+const AllDone
+const Behind
+const Board
+const Busy
+const ByDay
+const ByDue
+const ByHand
+const ByLevel
+const ByPriority
+const ByStatus
+const ByTitle
+const Calendar
+const DueLate
+const DueLater
+const DueNever
+const DueNow
+const DueToday
+const Empty
+const High
+const InOrder
+const List
+const Low
+const Medium
+const Monthly
+const NextMonth
+const NextWeek
+const NoDay
+const NoticeDoneForYou
+const NoticeNextKept
+const OnTrack
+const Overdue
+const OverspentBudget
+const ProblemLink
+const ProblemMember
+const ProblemParent
+const ProblemPlace
+const ProblemPriority
+const ProblemReminder
+const ProblemRepeat
+const ProblemSteps
+const ProblemTitle
+const ProblemViewName
+const ProblemViewsFull
+const ProblemWhen
+const PushWeek
+const Quarterly
+const ReviewWaiting
+const SectionDone
+const SectionLate
+const SectionLater
+const SectionOpen
+const SectionSomeday
+const SectionSoon
+const SectionToday
+const Smart
+const StaleAccount
+const ToAccount
+const ToBudget
+const ToGoal
+const ToReview
+const ToTransaction
+const Today
+const Tomorrow
+const Unlinked
+const Weekly
+const Yearly
+func Invariants() []kernel.Hook
+func New(k *kernel.Kernel) API
+func Reactions() []kernel.Hook
+type API interface {
+// Page returns the to-do list as one view of it shows.
+Page(ctx context.Context, view View) (Page, error)
+// Open returns one task for its form.
+Open(ctx context.Context, id string) (Details, error)
+// Read takes the day and the repeat out of a line a person typed, for the household's today.
+// Words it does not know stay in the title.
+Read(ctx context.Context, line string) (Reading, error)
+// Targets returns the records of a kind that a task can be linked to.
+Targets(ctx context.Context, kind LinkKind) ([]Target, error)
+// Suggestions returns tasks worth adding, apart from dismissed ones and ones already on the list.
+Suggestions(ctx context.Context) ([]Suggestion, error)
+// Checklists returns the ready-made checklists as they would be added today.
+Checklists(ctx context.Context) ([]Checklist, error)
+// RemovalSize counts the tasks Remove would delete, steps included.
+RemovalSize(ctx context.Context, ids ...string) (int, error)
+
+// Add creates a task, or a step when the draft has a parent.
+Add(ctx context.Context, draft Draft) (kernel.Receipt, error)
+// AddChecklist creates a checklist with all its steps.
+AddChecklist(ctx context.Context, draft ChecklistDraft) (Outcome, error)
+// Edit replaces a task's details.
+Edit(ctx context.Context, edit Edit) (kernel.Receipt, error)
+// Complete marks tasks done and creates the next one of each repeating task, due on the
+// first day of its rhythm that is not past.
+Complete(ctx context.Context, ids ...string) (Outcome, error)
+// Reopen marks tasks as not done. The next task that Complete created is removed again,
+// unless it was changed or given steps since.
+Reopen(ctx context.Context, ids ...string) (Outcome, error)
+// Remove deletes tasks and every step below them.
+Remove(ctx context.Context, ids ...string) (Outcome, error)
+// Prioritize sets the priority of tasks.
+Prioritize(ctx context.Context, priority Priority, ids ...string) (Outcome, error)
+// Assign gives tasks to a member, or to nobody when memberID is empty.
+Assign(ctx context.Context, memberID string, ids ...string) (Outcome, error)
+// Reschedule moves the due day of tasks. A task without a due day no longer repeats.
+Reschedule(ctx context.Context, to When, ids ...string) (Outcome, error)
+// RescheduleTo moves tasks to one day.
+RescheduleTo(ctx context.Context, day time.Time, ids ...string) (Outcome, error)
+// Move puts a task in the place another one has in the household's own order.
+Move(ctx context.Context, id, targetID string) (kernel.Receipt, error)
+
+// AcceptSuggestion adds a suggested task under a new id and the wording the page showed.
+AcceptSuggestion(ctx context.Context, key, id, title string) (kernel.Receipt, error)
+// DismissSuggestion hides a suggestion for thirty days.
+DismissSuggestion(ctx context.Context, key string) (kernel.Receipt, error)
+
+// SaveView keeps a view under a name, replacing the one that has it.
+SaveView(ctx context.Context, name string, view View) (kernel.Receipt, error)
+// RemoveView forgets a saved view.
+RemoveView(ctx context.Context, name string) (kernel.Receipt, error)
+}
+type Checklist struct {
+Keystring
+Duetime.Time
+Steps[]Step
+}
+type ChecklistDraft struct {
+// ID comes from kernel.NewID. The steps' ids are made from it.
+IDstring
+Keystring
+Titlestring
+// Steps holds one title per step, in order.
+Steps[]string
+}
+type Column struct {
+Keystring
+Rows[]Row
+}
+type Counts struct {
+Open, Overdue, DueToday, Done, Total, DonePercent int
+}
+type Day struct {
+Datetime.Time
+Rows[]Row
+}
+type Details struct {
+Edit
+// TitleKey and TitleArgs are as in Wording.
+TitleKeystring
+TitleArgs[]any
+Donebool
+DueStatusDueStatus
+// Steps is how many tasks would be removed along with it.
+Stepsint
+// Row is the task as a list shows it, StepRows the steps directly below it in the
+// household's own order.
+RowRow
+StepRows[]Row
+}
+type Draft struct {
+// ID comes from kernel.NewID when the form opens.
+IDstring
+// ParentID makes the task a step of another one.
+ParentIDstring
+Fields
+}
+type DueStatus string
+type Edit struct {
+IDstring
+Stampkernel.Stamp
+Fields
+}
+type Fields struct {
+Titlestring
+Notesstring
+// Due is a calendar day, or zero. Repeat and RemindDays need it and are dropped without it.
+Duetime.Time
+PriorityPriority// empty for Medium
+LinkKindLinkKind
+LinkIDstring
+MemberIDstring
+RepeatRepeat
+// RemindDays is how many days before Due to start reminding.
+RemindDaysint
+}
+type Group string
+type Layout string
+type Lens = tasksort.QuickView
+type Link struct {
+KindLinkKind// empty for none
+IDstring
+Namestring
+Missingbool
+}
+type LinkKind = domain.RelatedType
+type Outcome struct {
+kernel.Receipt
+// Tasks is how many tasks changed, steps included, not counting next tasks that were created.
+Tasksint
+// Next is the day the next task is due when Complete finished exactly one repeating task.
+Nexttime.Time
+}
+type Page struct {
+Todaytime.Time
+// CanEdit is false for a member who may only look. They can still save views.
+CanEditbool
+CountsCounts
+StandingStanding
+// WeekStart is the first day of the household's week.
+WeekStarttime.Weekday
+// Next is the open task that is due first, whatever the filters. It is nil when none has a day.
+Next*Row
+// About is the record the view's LinkID names, or nil.
+About*Link
+// Sections hold every matching task once, empty sections included. A step stands on its own
+// when it has a day, when the task it belongs to is not in the list, or when it was searched
+// for; in the household's own order its day does not count. The calendar has none.
+Sections[]Section
+// Matching is how many tasks the view's filters let through.
+Matchingint
+// Rows is one page of the list, each task followed by its steps.
+Rows[]Row
+// Page is the page Rows are from, Pages how many there are, TopLevel how many tasks are not
+// a step of another one shown.
+Page, Pages, TopLevelint
+// Columns is the board.
+Columns[]Column
+// Month is the first day of the calendar's month, Days the days in it with something due.
+Monthtime.Time
+Days[]Day
+// Members are the people a task can be given to.
+Members[]Target
+// SavedViews are in the order they were added. ActiveView is the name of the one on screen.
+SavedViews[]SavedView
+ActiveViewstring
+}
+type Parent struct {
+IDstring
+Wording
+}
+type Priority = domain.TaskPriority
+type Reading struct {
+FieldsFields
+Matchedstring
+}
+type Repeat = domain.RecurringCadence
+type Row struct {
+IDstring
+Wording
+Notesstring
+Donebool
+PriorityPriority
+Duetime.Time// zero when it has no due day
+DueStatusDueStatus
+RepeatRepeat
+RemindDaysint
+// Depth is 0 for a top-level task, 1 for its steps and so on. List only.
+Depthint
+// Steps and StepsDone count the steps directly below the task.
+Steps, StepsDoneint
+Collapsedbool
+LinkLink
+// Parent is the task this one is a step of, or nil.
+Parent*Parent
+// AssigneeID is empty when the task is nobody's. Assignee is empty when they left.
+AssigneeID, Assigneestring
+// ClosesItself is set for a task that waits for something to happen in the household's data.
+ClosesItselfbool
+}
+type SavedView struct {
+Namestring
+ViewView
+}
+type Section struct {
+Keystring
+Countint
+Rows[]Row
+}
+type Sort = tasksort.Mode
+type Standing string
+type Step struct {
+Keystring
+Duetime.Time
+}
+type Suggestion struct {
+Keystring
+KindSuggestionKind
+Namestring
+// Count is the number of transactions waiting for review.
+Countint
+Duetime.Time
+LinkLink
+}
+type SuggestionKind = tasksuggest.Kind
+type Target struct {
+ID, Namestring
+// Date and Amount tell transactions with the same payee apart. Only they have them.
+Datetime.Time
+Amountmoney.Money
+}
+type View struct {
+LayoutLayout
+LensLens
+PriorityPriority// empty for any
+LinkLinkKind// empty for any
+LinkIDstring// empty for any
+// MemberID keeps that member's tasks and nobody's, in Counts, Standing and Next too. Empty
+// keeps all.
+MemberIDstring
+// Done is how many finished tasks Sections returns, the latest first.
+Doneint
+HideDonebool
+Searchstring
+SortSort
+// Page counts from 1 and PageSize counts top-level tasks; 0 shows them all. List only.
+Page, PageSizeint
+// Collapsed holds the ids of tasks whose steps are hidden. List only.
+Collapsed[]string
+// Group is how Sections and Columns divide the tasks.
+GroupGroup
+// Month is any day of the month the calendar shows; zero is the current one.
+Monthtime.Time
+}
+type When = taskbulk.DueShift
+type Wording struct {
+Titlestring
+TitleKeystring
+TitleArgs[]any
+}

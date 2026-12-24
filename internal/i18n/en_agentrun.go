@@ -11,6 +11,8 @@ var agentRunKeys = Catalog{
 	// The two things that surprise people about a scheduled question: it spends
 	// money, and its answer waits rather than arriving as a change.
 	"workflows.agentRunHint": "Each run costs one AI call. The answer waits for you in the assistant — a scheduled run never changes your data.",
+	// %s = the AI service of the settings.
+	"workflow.agentRunWaits": "A scheduled question was not sent, because nobody agreed yet that it goes to %s. To agree, switch its workflow off and on again.",
 	// %s = the provider's own error.
 	"workflow.agentRunFailed": "A scheduled question for the assistant didn't go through: %s",
 }

@@ -43,6 +43,17 @@ func BillingFor(canCheckout, signedIn bool, status string) BillingView {
 	return BillingView{Manage: true, Offer: canCheckout, Closed: !canCheckout}
 }
 
+// Billing is BillingFor with what this server offers. The empty Discovery, of a server that was not
+// asked or did not answer, offers nothing.
+func (d Discovery) Billing(signedIn bool, status string) BillingView {
+	return BillingFor(d.CanCheckout(), signedIn, status)
+}
+
+// PayWith is PaymentProvider among the providers of this server.
+func (d Discovery) PayWith(selected string) string {
+	return PaymentProvider(selected, d.PaymentProviders)
+}
+
 // PaymentProvider is the provider to pay through: the selected one when the server offers it, and
 // otherwise the first that it offers.
 func PaymentProvider(selected string, offered []string) string {

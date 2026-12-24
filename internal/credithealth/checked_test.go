@@ -35,7 +35,7 @@ func TestCreditCheckedSameCurrencyParityAndExplicitTargets(t *testing.T) {
 }
 func TestCreditCheckedMixedCurrencyAggregateAndForeignLimit(t *testing.T) {
 	usd, eur := checkedCreditCard("usd", "USD", 100000), checkedCreditCard("eur", "EUR", 100000)
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})}
 	got := credithealth.EvaluateWithRates(credithealth.Inputs{Accounts: []domain.Account{usd, eur}, Balances: map[string]int64{"usd": -80000, "eur": 0}, Now: baseNow}, rates)
 	if got.UtilErr != nil || got.UtilPct != 27 || got.Balance != money.New(80000, "USD") || got.Limit != money.New(300000, "USD") || got.PayTo30 != money.New(50000, "USD") || got.Cards[1].Limit.Currency != "EUR" {
 		t.Fatalf("mixed native units: %+v", got)
@@ -49,14 +49,14 @@ func TestCreditCheckedMixedCurrencyAggregateAndForeignLimit(t *testing.T) {
 func TestCreditCheckedDifferentMinorUnitsAndRoundedZeroLimit(t *testing.T) {
 	jpy := checkedCreditCard("yen", "JPY", 1000)
 	in := credithealth.Inputs{Accounts: []domain.Account{jpy}, Balances: map[string]int64{"yen": -800}, Now: baseNow}
-	got := credithealth.EvaluateWithRates(in, currency.Rates{Base: "USD", Rates: map[string]float64{"JPY": 0.01}})
+	got := credithealth.EvaluateWithRates(in, currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"JPY": 0.01})})
 	if got.UtilErr != nil || got.UtilPct != 80 || got.PayTo30 != money.New(500, "USD") || got.Cards[0].Target30 != money.New(500, "JPY") {
 		t.Fatalf("minor units: %+v", got)
 	}
 	in.Balances["yen"] = 0
 	jpy.CreditLimit = money.New(1, "JPY")
 	in.Accounts = []domain.Account{jpy}
-	got = credithealth.EvaluateWithRates(in, currency.Rates{Base: "USD", Rates: map[string]float64{"JPY": 0.00001}})
+	got = credithealth.EvaluateWithRates(in, currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"JPY": 0.00001})})
 	if got.UtilErr == nil || got.ProxyKnown || got.PayTo30Err != nil || got.PayTo30.Amount != 0 {
 		t.Fatalf("rounded-away limit became known utilization: %+v", got)
 	}
@@ -64,7 +64,7 @@ func TestCreditCheckedDifferentMinorUnitsAndRoundedZeroLimit(t *testing.T) {
 func TestCreditCheckedMissingFXPreservesIndependentFactsAndZeroTargets(t *testing.T) {
 	a := checkedCreditCard("card", "EUR", 100000)
 	for _, amount := range []int64{-80000, 0} {
-		got := credithealth.EvaluateWithRates(credithealth.Inputs{Accounts: []domain.Account{a}, Balances: map[string]int64{a.ID: amount}, Now: baseNow}, currency.Rates{Base: "USD"})
+		got := credithealth.EvaluateWithRates(credithealth.Inputs{Accounts: []domain.Account{a}, Balances: map[string]int64{a.ID: amount}, Transactions: paymentsOnTime(a.ID, 15, baseNow), Now: baseNow}, currency.Rates{Base: "USD"})
 		if !errors.Is(got.UtilErr, currency.ErrUnknownRate) || got.ProxyKnown || got.AgeScore < 0 || got.OnTimeScore < 0 || got.Weights.Util == 0 {
 			t.Fatalf("independent factors lost: %+v", got)
 		}
@@ -99,7 +99,7 @@ func TestCreditCheckedInvalidSourceMissingBalanceAndOverflow(t *testing.T) {
 				a.CreditLimit = money.New(math.MaxInt64, "EUR")
 				in.Accounts[0] = a
 				in.Balances[a.ID] = -math.MaxInt64
-				rates.Rates = map[string]float64{"EUR": 2}
+				rates.Rates = currency.Quotes(map[string]float64{"EUR": 2})
 			case "sum overflow":
 				a.CreditLimit = money.New(math.MaxInt64, "USD")
 				in.Accounts[0] = a

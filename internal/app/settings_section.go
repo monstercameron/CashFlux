@@ -5,8 +5,13 @@
 package app
 
 import (
+	"cmp"
+	"context"
+	"fmt"
 	"strconv"
 	"strings"
+	"sync/atomic"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/accountpicker"
 	"github.com/monstercameron/CashFlux/internal/ai"
@@ -32,6 +37,7 @@ type settingsLeftProps struct {
 	DefaultAccountName  string
 	OnManageMembers     func()
 	OnBase              uic.Handler // UseEvent(func(e uic.Event){…})
+	PickedBase          string      // a main currency that is picked and not confirmed yet
 	Base                string
 	OnMethod            uic.Handler // UseEvent(func(e uic.Event){…})
 	OnMethodSelect      func(string)
@@ -183,7 +189,7 @@ func settingsHouseholdPane(p settingsLeftProps) uic.Node {
 					Attr("aria-label", uistate.T("settings.baseCurrency")),
 					Title(uistate.T("settings.baseCurrency")),
 					OnChange(p.OnBase),
-					baseCurrencyOptions(summary.BaseCode),
+					baseCurrencyOptions(cmp.Or(p.PickedBase, summary.BaseCode)),
 				),
 			}),
 			ui.SettingRow(ui.SettingRowProps{
@@ -279,19 +285,16 @@ func settingsDefaultAccountControl(_ struct{}) uic.Node {
 	}
 	selected := app.DefaultAccountID()
 	onChange := func(id string) {
-		var err error
-		if strings.TrimSpace(id) == "" {
-			err = app.ClearDefaultAccountID()
-		} else {
-			err = app.SetDefaultAccountID(id)
+		id = strings.TrimSpace(id)
+		host, err := uistate.Kernel()
+		if err == nil {
+			_, err = host.Accounts.SetHouseholdDefault(context.Background(), id)
 		}
 		if err != nil {
-			uistate.PostNotice(err.Error(), true)
+			uistate.PostNotice(uistate.KernelProblem(err), true)
 			return
 		}
-		uistate.BumpDataRevision()
-		uistate.RequestPersist()
-		if strings.TrimSpace(id) == "" {
+		if id == "" {
 			uistate.PostNotice(uistate.T("defaultAccount.householdCleared"), false)
 		} else {
 			uistate.PostNotice(uistate.T("defaultAccount.householdSet"), false)
@@ -364,11 +367,16 @@ type settingsRightProps struct {
 	OnReloadModels   uic.Handler // UseEvent — refetch the model list
 	ModelsLoading    bool
 	ModelsErr        string
+	WsAllowed        bool
+	OnWsAllowed      func(bool)
 	WsKey            string
 	OnWsKey          func(string)
 	// AG18 — OpenAI-compatible base-URL override (Ollama/LM Studio/proxy).
 	BaseURL   string
 	OnBaseURL func(string)
+	// KeyWaits means that the key was entered for another address and is held back.
+	KeyWaits     bool
+	OnConfirmKey func()
 	// Cloud & server: owned entirely by CloudConnectionPane (cloudtab.go) now —
 	// see settingsCloudPane's doc comment.
 	// Data
@@ -380,6 +388,7 @@ type settingsRightProps struct {
 	OnRecoverSQLite func()
 	OnImportSQLite  func()
 	OnBackupAll     func() // C297: full multi-workspace backup, also in the palette
+	OnRestoreAll    func() // the way back from such a backup
 	OnImportJSON    func()
 	OnLoadSample    func()
 	OnResetSample   func() // one-step wipe + reseed (the demo reset)
@@ -773,6 +782,10 @@ func settingsAIPane(p settingsRightProps) uic.Node {
 							AriaLabel: uistate.T("settings.aiBaseUrlTitle"), Placeholder: uistate.T("settings.aiBaseUrlPlaceholder"),
 							Extra: []any{Attr("spellcheck", "false"), Attr("data-testid", "settings-ai-base-url")}}),
 						P(css.Class(tw.FontXS, tw.TextDim), uistate.T("settings.aiBaseUrlHint")),
+						If(hasKey && p.KeyWaits, ui.Callout(ui.CalloutProps{Tone: ui.CalloutInfo, Body: Fragment(
+							Span(uistate.T("settings.aiKeyWaits")),
+							ui.ActionButton(ui.ActionButtonProps{Label: uistate.T("settings.aiKeyConfirm"), OnClick: p.OnConfirmKey, TestID: "settings-ai-confirm-key"}),
+						)})),
 						If(localEP, ui.Callout(ui.CalloutProps{Tone: ui.CalloutOK, Body: Span(uistate.T("settings.aiBaseUrlLocal"))})),
 					),
 					ui.Callout(ui.CalloutProps{
@@ -869,8 +882,8 @@ func settingsAIPane(p settingsRightProps) uic.Node {
 		),
 	})
 
-	wsPill := ui.Pill(ui.PillProps{Label: uistate.T("ai1.webSearchOptional"), Tone: ui.PillNeutral})
-	if strings.TrimSpace(p.WsKey) != "" {
+	wsPill := ui.Pill(ui.PillProps{Label: uistate.T("ai1.webSearchOff"), Tone: ui.PillNeutral})
+	if p.WsAllowed {
 		wsPill = ui.Pill(ui.PillProps{Label: uistate.T("ai1.webSearchActive"), Tone: ui.PillPositive})
 	}
 	webSearchCard := ui.Card(ui.CardProps{
@@ -881,6 +894,10 @@ func settingsAIPane(p settingsRightProps) uic.Node {
 		),
 		Body: Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap3),
 			P(css.Class(tw.FontMD, tw.TextDim), uistate.T("ai1.webSearchSub")),
+			Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap1),
+				ui.ToggleRow(ui.ToggleRowProps{Label: uistate.T("ai1.webSearchEnable"), On: p.WsAllowed, OnChange: p.OnWsAllowed}),
+				P(css.Class(tw.FontXS, tw.TextDim), uistate.T("ai1.webSearchEnableNote")),
+			),
 			ui.TextInput(ui.TextFieldProps{Class: "set-input", Value: p.WsKey, OnInput: p.OnWsKey,
 				AriaLabel: uistate.T("settings.webSearchKeyPlaceholder"), Placeholder: uistate.T("settings.webSearchKeyPlaceholder"),
 				Extra: []any{Type("password")}}),
@@ -977,10 +994,25 @@ func settingsCloudPane() uic.Node {
 	return uic.CreateElement(CloudConnectionPane)
 }
 
-// settingsDataPane renders the Data tab using the shared StatusHero, StatGrid,
-// Card, SettingRow/SettingList, Callout, Pill, and ActionButton primitives —
-// matching the structure and clarity of Settings → Cloud. Pure rendering helper.
+type missingFilesCheckState struct {
+	key     string
+	reqID   uint64
+	ready   bool
+	missing []appstate.RecoveryMissingFile
+}
+
+// settingsDataPane mounts the Data tab as a self-contained component so its
+// async file-availability hooks mount and unmount cleanly with the tab.
 func settingsDataPane(p settingsRightProps) uic.Node {
+	return uic.CreateElement(settingsDataPaneView, p)
+}
+
+// settingsDataPaneView renders the Data tab using the shared StatusHero,
+// StatGrid, Card, SettingRow/SettingList, Callout, Pill, and ActionButton
+// primitives — matching the structure and clarity of Settings → Cloud.
+// Attachment availability checks run in a goroutine because IndexedDB reads
+// must never block render or DOM event callbacks in WASM.
+func settingsDataPaneView(p settingsRightProps) uic.Node {
 	hasBackup := !loadLastBackup().IsZero()
 	findingsCount := len(localIntegrityFindings())
 	heroTone, heroTitleKey := dataHeroState(hasBackup, findingsCount)
@@ -994,41 +1026,83 @@ func settingsDataPane(p settingsRightProps) uic.Node {
 		healthPill = ui.Pill(ui.PillProps{Label: uistate.T("data1.healthFindingsPill", findingsCount), Tone: ui.PillAttention})
 	}
 
+	a := appstate.Default
+	checkKey := ""
+	if a != nil {
+		checkKey = fmt.Sprintf("%p:%s:%d", a, activeWorkspaceID(), a.Rev())
+	}
+	missingState := uic.UseState(missingFilesCheckState{})
+	reqSeqRef := uic.UseRef((*atomic.Uint64)(nil))
+	if reqSeqRef.Get() == nil {
+		reqSeqRef.Set(&atomic.Uint64{})
+	}
+	uic.UseEffect(func() func() {
+		if a == nil || checkKey == "" {
+			return nil
+		}
+		seq := reqSeqRef.Get()
+		reqID := seq.Add(1)
+		cancelled := false
+		targetApp, targetKey := a, checkKey
+		go func() {
+			files := targetApp.UnavailableArtifacts()
+			if cancelled || seq.Load() != reqID {
+				return
+			}
+			missingState.Set(missingFilesCheckState{
+				key:     targetKey,
+				reqID:   reqID,
+				ready:   true,
+				missing: files,
+			})
+		}()
+		return func() {
+			cancelled = true
+			seq.Add(1)
+		}
+	}, checkKey)
+
 	var stats uic.Node
-	var missingFiles []appstate.RecoveryMissingFile
-	if a := appstate.Default; a != nil {
-		missingFiles = a.UnavailableArtifacts()
+	var missingNotice uic.Node
+	var missingPill uic.Node
+	if a != nil {
 		stats = ui.StatGrid([]ui.Stat{
 			{Label: uistate.T("cloud1.statAccounts"), Value: strconv.Itoa(len(a.Accounts()))},
 			{Label: uistate.T("cloud1.statTransactions"), Value: strconv.Itoa(len(a.Transactions()))},
 			{Label: uistate.T("cloud1.statBudgets"), Value: strconv.Itoa(len(a.Budgets()))},
 			{Label: uistate.T("cloud1.statFiles"), Value: strconv.Itoa(len(a.Artifacts()))},
 		})
-	}
-	var missingNotice uic.Node
-	var missingPill uic.Node
-	if len(missingFiles) > 0 {
-		pillKey := "data1.missingFilesMany"
-		pillArgs := []any{len(missingFiles)}
-		if len(missingFiles) == 1 {
-			pillKey = "data1.missingFilesOne"
-			pillArgs = nil
-		}
-		missingPill = ui.Pill(ui.PillProps{Label: uistate.T(pillKey, pillArgs...), Tone: ui.PillAttention, TestID: "data-missing-files-pill"})
-		names := make([]string, 0, len(missingFiles))
-		for _, m := range missingFiles {
-			name := m.Name
-			if name == "" {
-				name = m.ID
+		st := missingState.Get()
+		if !st.ready || st.key != checkKey {
+			missingPill = ui.Pill(ui.PillProps{
+				Label:  uistate.T("data1.missingFilesChecking"),
+				Tone:   ui.PillNeutral,
+				TestID: "data-missing-files-checking",
+			})
+		} else if len(st.missing) > 0 {
+			missingFiles := st.missing
+			pillKey := "data1.missingFilesMany"
+			pillArgs := []any{len(missingFiles)}
+			if len(missingFiles) == 1 {
+				pillKey = "data1.missingFilesOne"
+				pillArgs = nil
 			}
-			names = append(names, name)
+			missingPill = ui.Pill(ui.PillProps{Label: uistate.T(pillKey, pillArgs...), Tone: ui.PillAttention, TestID: "data-missing-files-pill"})
+			names := make([]string, 0, len(missingFiles))
+			for _, m := range missingFiles {
+				name := m.Name
+				if name == "" {
+					name = m.ID
+				}
+				names = append(names, name)
+			}
+			missingNotice = ui.Callout(ui.CalloutProps{
+				Tone:   ui.CalloutWarn,
+				Title:  uistate.T("data1.missingFilesTitle"),
+				Body:   P(uistate.T("data1.missingFilesDesc", strings.Join(names, ", "))),
+				TestID: "data-missing-attachments",
+			})
 		}
-		missingNotice = ui.Callout(ui.CalloutProps{
-			Tone:   ui.CalloutWarn,
-			Title:  uistate.T("data1.missingFilesTitle"),
-			Body:   P(uistate.T("data1.missingFilesDesc", strings.Join(names, ", "))),
-			TestID: "data-missing-attachments",
-		})
 	}
 
 	exportImportCard := ui.Card(ui.CardProps{
@@ -1057,6 +1131,11 @@ func settingsDataPane(p settingsRightProps) uic.Node {
 				Title:       uistate.T("data1.csvTitle"),
 				Description: uistate.T("data1.csvDesc"),
 				Action:      ui.ActionButton(ui.ActionButtonProps{Label: uistate.T("settings.exportCSV"), OnClick: p.OnExportCSV}),
+			}),
+			ui.SettingRow(ui.SettingRowProps{
+				Title:       uistate.T("replace.restoreTitle"),
+				Description: uistate.T("replace.restoreDesc"),
+				Action:      ui.ActionButton(ui.ActionButtonProps{Label: uistate.T("replace.restoreBtn"), OnClick: p.OnRestoreAll}),
 			}),
 		),
 	})
@@ -1250,4 +1329,58 @@ func monthlyIncomeInput(props monthlyIncomeInputProps) uic.Node {
 		Attr("aria-label", uistate.T("settings.monthlyIncome")),
 		Attr("placeholder", uistate.T("settings.monthlyIncomePlaceholder")),
 		OnInput(on), ui.FieldValue(displayVal))
+}
+
+// lastBackupKey holds the timestamp (RFC3339) of the user's most recent JSON
+// export, so the backup reminder knows how long it's been (B28).
+const lastBackupKey = "cashflux:lastBackupAt"
+
+// backupCadenceKey holds the user's chosen backup-reminder cadence (B28); unset
+// defaults to the gentle monthly cadence.
+const backupCadenceKey = "cashflux:backupCadence"
+
+// loadBackupCadence reads the chosen reminder cadence, defaulting to the gentle
+// monthly cadence when unset (an explicit "off" disables reminders).
+func loadBackupCadence() backup.Cadence {
+	raw := uistate.SettingKVGet(backupCadenceKey)
+	if raw == "" {
+		return backup.DefaultCadence
+	}
+	return backup.ParseCadence(raw)
+}
+
+// saveBackupCadence persists the chosen reminder cadence (Settings → Data).
+func saveBackupCadence(c backup.Cadence) {
+	uistate.SettingKVSet(backupCadenceKey, string(c))
+}
+
+// recordBackupNow stamps the current time as the last backup — called after a
+// successful data export.
+func recordBackupNow() {
+	uistate.SettingKVSet(lastBackupKey, time.Now().Format(time.RFC3339))
+}
+
+// loadLastBackup reads the last-backup timestamp, or the zero time when never set
+// or unparseable (which reads as "never backed up").
+func loadLastBackup() time.Time {
+	raw := uistate.SettingKVGet(lastBackupKey)
+	if raw == "" {
+		return time.Time{}
+	}
+	t, err := time.Parse(time.RFC3339, raw)
+	if err != nil {
+		return time.Time{}
+	}
+	return t
+}
+
+// lastBackupSummary is the plain-English "Last backed up <date>" line for the
+// Settings → Data section (C299), or a never-backed-up nudge. Formats with the
+// user's preferred date format (the non-hook formatter, safe anywhere).
+func lastBackupSummary() string {
+	t := loadLastBackup()
+	if t.IsZero() {
+		return uistate.T("settings.lastBackupNever")
+	}
+	return uistate.T("settings.lastBackup", uistate.LoadPrefs().FormatDate(t))
 }

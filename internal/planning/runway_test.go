@@ -22,7 +22,7 @@ func TestRunwayMonthsSteadyDrawdown(t *testing.T) {
 		HorizonMonths: 12,
 		Items:         []domain.PlanItem{recItem("Expenses", -400000)}, // -$4,000.00/mo
 	}
-	months, depletes := RunwayMonths(p)
+	months, depletes := runwayOf(t, p)
 	if !depletes {
 		t.Fatal("expected depletes=true")
 	}
@@ -44,7 +44,7 @@ func TestRunwayMonthsNeverDepletes(t *testing.T) {
 		HorizonMonths: 6,
 		Items:         []domain.PlanItem{recItem("Salary", 100000)},
 	}
-	months, depletes := RunwayMonths(p)
+	months, depletes := runwayOf(t, p)
 	if depletes {
 		t.Errorf("expected depletes=false, got true (months=%.2f)", months)
 	}
@@ -60,7 +60,7 @@ func TestRunwayMonthsAlreadyNegativeNonIncreasing(t *testing.T) {
 		HorizonMonths: 3,
 		Items:         []domain.PlanItem{recItem("Expenses", -5000)},
 	}
-	months, depletes := RunwayMonths(p)
+	months, depletes := runwayOf(t, p)
 	if !depletes {
 		t.Fatal("expected depletes=true for already-negative start")
 	}
@@ -76,7 +76,7 @@ func TestRunwayMonthsExactlyHitsZero(t *testing.T) {
 		HorizonMonths: 3,
 		Items:         []domain.PlanItem{recItem("Expenses", -100000)}, // 3 × 100000 = 300000
 	}
-	months, depletes := RunwayMonths(p)
+	months, depletes := runwayOf(t, p)
 	if depletes {
 		t.Errorf("expected depletes=false when balance hits exactly zero (months=%.2f)", months)
 	}
@@ -95,7 +95,7 @@ func TestRunwayMonthsOneTimeDip(t *testing.T) {
 		HorizonMonths: 6,
 		Items:         []domain.PlanItem{oneItem("Big expense", 3, -600000)},
 	}
-	months, depletes := RunwayMonths(p)
+	months, depletes := runwayOf(t, p)
 	if !depletes {
 		t.Fatal("expected depletes=true")
 	}
@@ -112,7 +112,7 @@ func TestRunwayMonthsHorizonShorterThanDepletion(t *testing.T) {
 		HorizonMonths: 4,
 		Items:         []domain.PlanItem{recItem("Draw", -400000)}, // depletes at month 10
 	}
-	months, depletes := RunwayMonths(p)
+	months, depletes := runwayOf(t, p)
 	if depletes {
 		t.Errorf("expected depletes=false when horizon ends before depletion (months=%.2f)", months)
 	}
@@ -123,7 +123,7 @@ func TestRunwayMonthsHorizonShorterThanDepletion(t *testing.T) {
 
 func TestRunwayMonthsZeroHorizon(t *testing.T) {
 	p := domain.Plan{StartBalance: 100000, HorizonMonths: 0, Items: []domain.PlanItem{recItem("Draw", -10000)}}
-	months, depletes := RunwayMonths(p)
+	months, depletes := runwayOf(t, p)
 	if depletes || months != 0 {
 		t.Errorf("zero horizon: got (%.2f, %v), want (0, false)", months, depletes)
 	}
@@ -139,12 +139,19 @@ func TestRunwayMonthsFirstMonthCrossing(t *testing.T) {
 		HorizonMonths: 3,
 		Items:         []domain.PlanItem{recItem("Burn", -200000)},
 	}
-	months, depletes := RunwayMonths(p)
+	months, depletes := runwayOf(t, p)
 	if !depletes {
 		t.Fatal("expected depletes=true")
 	}
 	want := 0.25
 	if !approxEqual(months, want, 1e-9) {
 		t.Errorf("RunwayMonths = %.9f, want %.9f", months, want)
+	}
+}
+
+// Nothing in and nothing out is not running out of money.
+func TestANothingPlanDoesNotRunOut(t *testing.T) {
+	if months, depletes := runwayOf(t, domain.Plan{HorizonMonths: 2}); depletes || months != 0 {
+		t.Errorf("an empty plan runs out after %v months", months)
 	}
 }

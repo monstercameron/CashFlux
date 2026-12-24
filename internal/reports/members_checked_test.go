@@ -72,14 +72,14 @@ func TestSpendingByMemberRetainsFXErrorRoundingAndInputs(t *testing.T) {
 	if !errors.Is(err, currency.ErrUnknownRate) || got != nil {
 		t.Fatalf("missing rate became a partial/zero result: %v,%v", got, err)
 	}
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.5}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.5})}
 	got, err = SpendingByMember(txns, start, end, rates)
 	// Convert -1001 EUR minor once to -1502 USD minor, then split equally.
 	if err != nil || !reflect.DeepEqual(got, []MemberSpend{{MemberID: "alice", Amount: 751}, {MemberID: "bob", Amount: 751}}) {
 		t.Fatalf("conversion/split order changed: %v,%v", got, err)
 	}
 	after, _ := json.Marshal(txns)
-	if string(before) != string(after) || rates.Rates["EUR"] != 1.5 {
+	if string(before) != string(after) || rates.Rates["EUR"].String() != "1.5" {
 		t.Fatal("spending calculation mutated source data")
 	}
 	empty, err := SpendingByMember(nil, start, end, usdRates())

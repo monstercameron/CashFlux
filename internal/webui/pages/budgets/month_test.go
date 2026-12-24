@@ -1,0 +1,161 @@
+// SPDX-License-Identifier: MIT
+
+//go:build !js || !wasm
+
+package budgets_test
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
+	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+)
+
+func TestPlanAMonth(t *testing.T) {
+	app, api := household(t)
+	april := budgets.View{From: date(4, 1), To: date(4, 30)}
+	s := open(t, app, api, "/budgets")
+	s.Press("button", "More")
+	s.Press("menuitem", "Plan April 2026")
+	s.WaitFor("the plan", has(s, "This gives out", "$638 in Feb, now $600", "Also give a budget to"))
+	s.Find("textbox", "Amount for Food").Input("650")
+	s.WaitFor("what it comes to", has(s, "$2,100"))
+	inDrawer(s, "Save the plan")
+	s.WaitFor("the message", has(s, "April 2026 is planned, 1 budget changed"))
+	s.WaitFor("the drawer to close", closed(s))
+	if food, now := line(t, api, april, "food").Limit, line(t, api, budgets.View{}, "food").Limit; food != usd(65000) || now != usd(60000) {
+		t.Errorf("April has %v and March %v", food, now)
+	}
+	s.Press("button", "Undo")
+	s.WaitFor("the old plan", func() bool { return line(t, api, april, "food").Limit == usd(60000) })
+}
+
+func TestPlanFromWhatIsSpent(t *testing.T) {
+	app, api := household(t)
+	s := open(t, app, api, "/budgets?open=plan&start=usual&month=2026-04")
+	s.WaitFor("the plan", has(s, "What you usually spend", "This gives out"))
+	enter(s, "Give out at most", "1500")
+	s.WaitFor("a plan that fits", has(s, "This gives out $1,500"))
+	s.Find("textbox", "Amount for Rent").Input("1400")
+	s.Find("textbox", "Amount for Food").Input("200")
+	s.WaitFor("why it does not fit", has(s, "The amounts that stay already come to"))
+}
+
+func TestFinishAMonth(t *testing.T) {
+	app, api := household(t)
+	spare(t, app)
+	s := open(t, app, api, "/budgets?month=2026-02&open=close")
+	s.WaitFor("the month", has(s, "In February 2026 $4,200 came in", "Overspent", "$38 over", "Your budgets have $50 left.", "Give it to a goal"))
+	inDrawer(s, "Move money")
+	s.WaitFor("where it can come from", has(s, "gives $38, $12 left"))
+}
+
+func TestRepeatAnAddition(t *testing.T) {
+	app, api := household(t)
+	food := line(t, api, february, "food")
+	if _, err := api.Raise(t.Context(), budgets.Raise{ID: "food", Stamp: food.Stamp, Day: date(2, 1), Amount: usd(3800)}); err != nil {
+		t.Fatal(err)
+	}
+	s := open(t, app, api, "/budgets?month=2026-02&open=close")
+	s.WaitFor("the addition", has(s, "One-time additions", "Allow the same again in March 2026?"))
+	inDrawer(s, "Repeat 1 addition")
+	s.WaitFor("the message", has(s, "Additions repeated"))
+	if got := line(t, api, budgets.View{}, "food"); got.Raised != usd(3800) {
+		t.Errorf("March has %v more", got.Raised)
+	}
+	s.WaitFor("nothing to repeat", func() bool { return !has(s, "One-time additions")() })
+}
+
+func TestChangeAllAmounts(t *testing.T) {
+	app, api := household(t)
+	s := open(t, app, api, "/budgets?open=adjust&by=1000")
+	s.WaitFor("what changes", has(s, "2 budgets go from $1,800 to $1,980 together.", "Food: $600 becomes $660."))
+	enter(s, "Change by", "-10")
+	s.WaitFor("what changes now", has(s, "Food: $600 becomes $540."))
+	inDrawer(s, "Change amounts")
+	s.WaitFor("the message", has(s, "Amounts changed"))
+	if got := line(t, api, budgets.View{}, "food").Limit; got != usd(54000) {
+		t.Errorf("Food has %v", got)
+	}
+}
+
+func TestChangeHowToBudget(t *testing.T) {
+	app, api := household(t)
+	s := open(t, app, api, "/budgets?open=rules")
+	s.WaitFor("the rules", has(s, "Plan everything", "Income you count on"))
+	s.Press("radio", "Plan everything")
+	s.WaitFor("the message", has(s, "Changes saved"))
+	s.WaitFor("the method", func() bool { return current(t, api).Method == budgets.ZeroBased })
+	s.Press("radio", "A fixed amount a month")
+	enter(s, "Amount a month", "3000")
+	inDrawer(s, "Save income")
+	s.WaitFor("the income", func() bool { return current(t, api).Income.Amount == usd(300000) })
+}
+
+func TestTakeATypedIncomeOutAgain(t *testing.T) {
+	app, api := household(t)
+	typed := func() budgets.Income {
+		rules, err := api.Rules(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rules.Income
+	}
+	income := typed()
+	income.Kind, income.Fixed = budgets.FixedIncome, usd(300000)
+	if _, err := api.SetIncome(t.Context(), income); err != nil {
+		t.Fatal(err)
+	}
+	s := open(t, app, api, "/budgets?open=rules")
+	s.WaitFor("the amount", has(s, "Monthly income you typed", "Your plan counts on it.", "$3,000.00", "Amount a month"))
+	inDrawer(s, "Remove amount")
+	s.WaitFor("the form for all income", func() bool {
+		return has(s, "Amount removed", "Average over this many months")() && !strings.Contains(s.Text(), "Monthly income you typed")
+	})
+	if now := typed(); now.Kind != budgets.AllIncome || !now.Fixed.IsZero() {
+		t.Errorf("the plan counts on %v, %v", now.Kind, now.Fixed)
+	}
+	s.Press("button", "Undo")
+	s.WaitFor("the amount to return", has(s, "Monthly income you typed", "Amount a month"))
+
+	income.Kind = budgets.AllIncome
+	if _, err := api.SetIncome(t.Context(), income); err != nil {
+		t.Fatal(err)
+	}
+	s = open(t, app, api, "/budgets?open=rules")
+	s.WaitFor("an amount nobody counts on", has(s, "Monthly income you typed", "This is only kept."))
+}
+
+func TestSortCategories(t *testing.T) {
+	app, api := household(t)
+	s := open(t, app, api, "/budgets?open=categories")
+	s.WaitFor("the categories", has(s, "Haircuts", "Now and then"))
+	selects := s.QueryAll(`[role="dialog"] select`)
+	if len(selects) != 4 {
+		t.Fatalf("there are %d choices", len(selects))
+	}
+	selects[2].Change("fixed") // by name: Car, Food, Haircuts, Rent
+	s.WaitFor("the change", func() bool {
+		for _, category := range kerneltest.All(t, app.Fixture, kernel.Categories) {
+			if category.ID == "hair" {
+				return category.CategoryClass == "fixed"
+			}
+		}
+		return false
+	})
+}
+
+func TestAWholeYear(t *testing.T) {
+	app, api := household(t)
+	s := open(t, app, api, "/budgets")
+	s.WaitFor("the month", has(s, "Every budget is on track"))
+	s.Press("button", "Year")
+	s.WaitFor("the year", has(s, "Your budgets allow $21,600 in 2026", "All budgets", "Expected by bills and goals", "$38 over"))
+	if strings.Contains(s.Text(), "$38 over plan") {
+		t.Errorf("year cell should read '$38 over' without 'plan'")
+	}
+	s = open(t, app, api, "/budgets?view=year&year=2026&month=2026-02&open=food")
+	s.WaitFor("the budget as it was", has(s, "$38 over."))
+}

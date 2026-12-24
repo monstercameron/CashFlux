@@ -33,10 +33,10 @@ func TestLoadMigratesLegacyRuleSemanticsOnce(t *testing.T) {
 	if len(byID["spend"].Conditions) != 2 || byID["spend"].Conditions[0].Value != "5000" || byID["spend"].Conditions[1].Value != "outflow" {
 		t.Fatalf("signed amount condition was not migrated: %+v", byID["spend"].Conditions)
 	}
-	if got := rules.FirstMatchFull([]rules.Rule{byID["merchant"]}, "POS1234NETFLIX", "", 0, "", rules.TxnDate{}); got != nil {
-		t.Fatalf("migrated rule matched inside a word: %+v", got)
+	if byID["merchant"].Fits(rules.Facts{Payee: "POS1234NETFLIX"}, "USD") {
+		t.Fatal("migrated rule matched inside a word")
 	}
-	if got := rules.FirstMatchFull([]rules.Rule{byID["merchant"]}, "NETFLIX.COM", "", 0, "", rules.TxnDate{}); got == nil {
+	if !byID["merchant"].Fits(rules.Facts{Payee: "NETFLIX.COM"}, "USD") {
 		t.Fatal("migrated rule did not match at a word start")
 	}
 	if err := s.Load(first); err != nil {

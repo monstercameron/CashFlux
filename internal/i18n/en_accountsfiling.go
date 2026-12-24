@@ -18,7 +18,6 @@ var accountsFilingKeys = Catalog{
 	// %s = number of accounts linked, e.g. "3 accounts".
 	"accounts.institutionNameLabel":    "Name",
 	"accounts.institutionNamePh":       "Chase, Fidelity, Ally…",
-	"accounts.institutionNameRequired": "Give the institution a name.",
 	"accounts.institutionColorLabel":   "Color tag",
 	"accounts.institutionPhoneLabel":   "Support phone",
 	"accounts.institutionPhonePh":      "(optional)",

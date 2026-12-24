@@ -5,6 +5,7 @@
 package screens
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -25,6 +26,8 @@ import (
 	"github.com/monstercameron/CashFlux/internal/freshness"
 	"github.com/monstercameron/CashFlux/internal/icon"
 	"github.com/monstercameron/CashFlux/internal/idlecash"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
 	"github.com/monstercameron/CashFlux/internal/liquidity"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/nwchange"
@@ -106,32 +109,12 @@ func accountRowKey(ac domain.Account) any { return ac.ID }
 type acctRowCallbacks struct {
 	OnDelete  func(string)
 	OnArchive func(domain.Account)
-	// OnRefresh marks the account's balance as confirmed today and posts a notice. OnRerender only
-	// redraws the surface; the reconcile panel uses it after a change that needs no stamp.
+	// OnRefresh marks the account's balance as confirmed today and posts a notice.
 	OnRefresh               func(domain.Account)
-	OnRerender              func(domain.Account)
-	OnSave                  func(domain.Account) bool
-	OnSetBalance            func(ac domain.Account, newBalStr, catID, asOfISO string) bool
-	OnTransfer              func(fromID, toID, amountStr, dateStr, desc string) bool
 	OnSetDefaultHousehold   func(string)
 	OnClearDefaultHousehold func()
 	OnSetDefaultMember      func(accountID, memberID string)
 	OnClearDefaultMember    func(memberID string)
-}
-
-// deleteTemplatesFor removes the quick-add templates that post to the account, so a deleted account
-// leaves no favourite that points at it. The ids are gathered first because deleting rewrites the list
-// being read.
-func deleteTemplatesFor(accountID string) {
-	var ids []string
-	for _, t := range uistate.TxnTemplates() {
-		if t.AccountID == accountID {
-			ids = append(ids, t.ID)
-		}
-	}
-	for _, id := range ids {
-		uistate.DeleteTxnTemplate(id)
-	}
 }
 
 // buildAcctRowCallbacks wires the store mutations for AccountRow. Errors surface
@@ -140,10 +123,9 @@ func deleteTemplatesFor(accountID string) {
 func buildAcctRowCallbacks(app *appstate.App) acctRowCallbacks {
 	return acctRowCallbacks{
 		OnDelete: func(accountID string) {
-			// Refuse to delete an account that still has transactions, including the far
-			// leg of a transfer, because deleting it would orphan them. Archiving keeps history.
+			// An account that still has transactions is refused before the confirm rather than after.
 			if app.AccountHasTransactions(accountID) {
-				uistate.PostNotice(uistate.T("accounts.deleteHasTxns"), true)
+				uistate.PostNotice(uistate.T(accounts.ProblemHasTransactions), true)
 				return
 			}
 			name := ""
@@ -158,150 +140,78 @@ func buildAcctRowCallbacks(app *appstate.App) acctRowCallbacks {
 			// the modal opens, because opening it moves focus away.
 			restoreFocus := captureRowFocus(".rows", ".row")
 			uistate.ConfirmModal(uistate.T("accounts.deleteConfirm", name), true, func(ok bool) {
-				if !ok {
+				if !ok || !changeAccounts(func(ctx context.Context, api accounts.API) error {
+					_, err := api.Remove(ctx, accountID)
+					return err
+				}) {
 					return
 				}
-				if err := app.DeleteAccount(accountID); err != nil {
-					postAcctWriteError("delete account", err)
-					return
-				}
-				deleteTemplatesFor(accountID)
-				uistate.BumpDataRevision()
 				restoreFocus()
 				auditview.CaptureNow()
 				uistate.PostUndoable(uistate.T("toast.accountDeleted"))
 			})
 		},
 		OnArchive: func(ac domain.Account) {
-			ac.Archived = !ac.Archived
-			if err := app.PutAccount(ac); err != nil {
-				postAcctWriteError("archive account", err)
+			archive := !ac.Archived
+			if !changeAccounts(func(ctx context.Context, api accounts.API) error {
+				_, err := api.SetArchived(ctx, ac.ID, archive)
+				return err
+			}) {
 				return
 			}
-			uistate.BumpDataRevision()
+			auditview.CaptureNow()
 			// Name the change and offer a one-click undo, so archiving does not look like
 			// the row simply vanished.
-			if ac.Archived {
+			if archive {
 				uistate.PostUndoable(uistate.T("accounts.archivedToast", ac.Name))
 			} else {
 				uistate.PostUndoable(uistate.T("accounts.restoredToast", ac.Name))
 			}
 		},
 		OnRefresh: func(ac domain.Account) {
-			if _, err := app.MarkBalancesUpdated([]string{ac.ID}, time.Now()); err != nil {
-				postAcctWriteError("mark balance updated", err)
-				return
+			if changeAccounts(func(ctx context.Context, api accounts.API) error {
+				_, err := api.ConfirmBalances(ctx, ac.ID)
+				return err
+			}) {
+				uistate.PostNotice(uistate.T("accounts.markUpdatedToast", ac.Name), false)
 			}
-			uistate.BumpDataRevision()
-			uistate.PostNotice(uistate.T("accounts.markUpdatedToast", ac.Name), false)
 		},
-		OnRerender: func(domain.Account) { uistate.BumpDataRevision() },
-		OnSave: func(ac domain.Account) bool {
-			if err := app.PutAccount(ac); err != nil {
-				postAcctWriteError("save account", err)
-				return false
-			}
-			uistate.BumpDataRevision()
-			return true
-		},
-		OnSetDefaultHousehold: func(accountID string) {
-			if err := app.SetDefaultAccountID(accountID); err != nil {
-				postAcctWriteError("set default account", err)
-				return
-			}
-			uistate.BumpDataRevision()
-			uistate.RequestPersist()
-			uistate.PostNotice(uistate.T("defaultAccount.householdSet"), false)
-		},
-		OnClearDefaultHousehold: func() {
-			if err := app.ClearDefaultAccountID(); err != nil {
-				postAcctWriteError("clear default account", err)
-				return
-			}
-			uistate.BumpDataRevision()
-			uistate.RequestPersist()
-			uistate.PostNotice(uistate.T("defaultAccount.householdCleared"), false)
-		},
-		OnSetDefaultMember: func(accountID, memberID string) {
-			name, err := app.SetMemberDefaultAccount(memberID, accountID)
-			if err != nil {
-				postMemberDefaultError(err)
-				return
-			}
-			uistate.BumpDataRevision()
-			uistate.RequestPersist()
-			uistate.PostNotice(uistate.T("defaultAccount.memberSet", name), false)
-		},
-		OnClearDefaultMember: func(memberID string) {
-			name, err := app.ClearMemberDefaultAccount(memberID)
-			if err != nil {
-				postMemberDefaultError(err)
-				return
-			}
-			uistate.BumpDataRevision()
-			uistate.RequestPersist()
-			uistate.PostNotice(uistate.T("defaultAccount.memberCleared", name), false)
-		},
-		OnSetBalance: func(ac domain.Account, newStr, catID, asOfISO string) bool {
-			typed, err := money.ParseMinor(strings.TrimSpace(newStr), currency.Decimals(ac.Currency))
-			if err != nil {
-				uistate.PostNotice(uistate.T("accounts.invalidBalance"), true)
-				return false
-			}
-			// The date the balance was true as of. A figure read on Friday and entered on Monday
-			// belongs to Friday; a blank one means today, and a date that does not parse is refused.
-			asOf, asOfOK := balanceAsOfDate(asOfISO, time.Now())
-			if !asOfOK {
-				uistate.PostNotice(uistate.T("accounts.setBalanceAsOfInvalid"), true)
-				return false
-			}
-			// The account's own edits are saved first, so the preview reads the account as it now is.
-			if err := app.PutAccount(ac); err != nil {
-				postAcctWriteError("save account before balance update", err)
-				return false
-			}
-			// The account's own edits are stored from here on, so the surface redraws even when
-			// the balance step below fails.
-			uistate.BumpDataRevision()
-			// The difference is posted as one provisional balance checkpoint, which replaces any
-			// earlier checkpoint for the account in the same atomic commit. It moves the balance but
-			// stays out of reports, because the money was not earned or spent.
-			preview, err := app.PreviewAccountReconciliation(ac.ID, typed, asOf)
-			if err != nil {
-				postAcctWriteError("preview balance update", err)
-				return false
-			}
-			if _, err := app.CommitAccountReconciliation(preview.WithCategory(catID), uistate.T("accounts.balanceCheckpointDesc")); err != nil {
-				postAcctWriteError("commit balance update", err)
-				return false
-			}
-			uistate.BumpDataRevision()
-			// A debt with no opening balance has no recorded sign convention, so the sign it
-			// was entered in was inferred from the booked balance. The toast says so.
-			_, conventionKnown := reconcile.ConventionOf(ac, accountSnapshot(app).Balances[ac.ID].Amount)
-			key := "accounts.balanceUpdated"
-			if !conventionKnown {
-				key = "accounts.balanceUpdatedGuessed"
-			}
-			// The toast offers undo.
-			uistate.PostUndoable(uistate.T(key, ac.Name, fmtMoney(money.New(typed, ac.Currency))))
-			return true
-		},
-		OnTransfer: func(fromID, toID, amountStr, dateStr, desc string) bool {
-			return doAccountTransfer(app, fromID, toID, amountStr, "", "", dateStr, desc)
-		},
+		OnSetDefaultHousehold:   func(accountID string) { setHouseholdDefault(accountID) },
+		OnClearDefaultHousehold: func() { setHouseholdDefault("") },
+		OnSetDefaultMember:      setMemberDefault,
+		OnClearDefaultMember:    func(memberID string) { setMemberDefault("", memberID) },
 	}
 }
 
-// postMemberDefaultError tells the user why a member default could not be saved.
-func postMemberDefaultError(err error) {
-	switch {
-	case errors.Is(err, appstate.ErrAccountNotFound), errors.Is(err, appstate.ErrDefaultAccountArchived):
-		uistate.PostNotice(uistate.T("defaultAccount.archivedError"), true)
-	case errors.Is(err, appstate.ErrMemberNotFound):
-		uistate.PostNotice(uistate.T("defaultAccount.memberMissing"), true)
-	default:
-		postAcctWriteError("set member default account", err)
+// setHouseholdDefault saves the household's default account, or clears it, and says so.
+func setHouseholdDefault(accountID string) {
+	if !changeAccounts(func(ctx context.Context, api accounts.API) error {
+		_, err := api.SetHouseholdDefault(ctx, accountID)
+		return err
+	}) {
+		return
+	}
+	if accountID == "" {
+		uistate.PostNotice(uistate.T("defaultAccount.householdCleared"), false)
+	} else {
+		uistate.PostNotice(uistate.T("defaultAccount.householdSet"), false)
+	}
+}
+
+// setMemberDefault saves one member's default account, or clears it, and says so.
+func setMemberDefault(accountID, memberID string) {
+	var name string
+	if !changeAccounts(func(ctx context.Context, api accounts.API) error {
+		saved, err := api.SetMemberDefault(ctx, memberID, accountID)
+		name = saved.Member
+		return err
+	}) {
+		return
+	}
+	if accountID == "" {
+		uistate.PostNotice(uistate.T("defaultAccount.memberCleared", name), false)
+	} else {
+		uistate.PostNotice(uistate.T("defaultAccount.memberSet", name), false)
 	}
 }
 
@@ -343,30 +253,36 @@ func acctTransferFXNote(app *appstate.App, fromID, toID, amountStr string) ui.No
 	}
 }
 
-// acctTransferBalancePreview shows what the transfer would do to both booked balances
-// before it posts, such as "Checking: $1,000.00 → $950.00" for each side. It uses
-// appstate.PreviewTransferPair, which shares the exact leg math (FX conversion and the
-// liability payment sign) with the real post. Renders nothing until both accounts are
-// picked and a valid positive amount is typed. receivedStr and feeStr are the optional
-// landed-amount override (destination currency) and fee (source currency). Pass ""
-// for none. Invalid text counts as absent here, since the form gates submit separately.
-func acctTransferBalancePreview(app *appstate.App, fromID, toID, amountStr, receivedStr, feeStr string) ui.Node {
+// previewTransfer is what the text in a transfer form would do. It is nil until the form can be
+// sent.
+func previewTransfer(app *appstate.App, in accountselect.TransferInput) *accounts.TransferPreview {
 	if app == nil {
-		return Fragment()
+		return nil
 	}
-	pending, ok := accountselect.PreviewTransfer(app.Accounts(), fromID, toID, amountStr, receivedStr, feeStr)
-	if !ok {
-		return Fragment()
-	}
-	preview, err := app.PreviewTransferPair(pending.Params)
+	request, err := accountselect.ParseTransfer(app.Accounts(), in)
 	if err != nil {
+		return nil
+	}
+	var preview accounts.TransferPreview
+	if err := runAccounts(func(ctx context.Context, api accounts.API) (err error) {
+		preview, err = api.PreviewTransfer(ctx, request)
+		return err
+	}); err != nil {
+		return nil
+	}
+	return &preview
+}
+
+// acctTransferBalancePreview shows what the transfer would do to both balances, such as
+// "Checking: $1,000.00 → $950.00" for each side. One plain sentence states what each side does and
+// that neither is spending. Money to a debt reads as paying down what is owed.
+func acctTransferBalancePreview(preview *accounts.TransferPreview) ui.Node {
+	if preview == nil {
 		return Fragment()
 	}
-	// One plain sentence states what each side does and that neither leg is spending.
-	// A liability destination reads as paying down what is owed, not as an increase.
-	amtStr := money.FormatMinor(pending.Params.AmountMinor, currency.Decimals(accountselect.CurrencyOf(app.Accounts(), fromID)))
+	from, to := preview.From, preview.To
 	semanticsKey := "accounts.xferSemanticsAsset"
-	if pending.ToLiability {
+	if to.Debt {
 		semanticsKey = "accounts.xferSemanticsLiability"
 	}
 	return uiw.Callout(uiw.CalloutProps{
@@ -374,11 +290,11 @@ func acctTransferBalancePreview(app *appstate.App, fromID, toID, amountStr, rece
 		Body: Div(css.Class("acct-xfer-preview"),
 			Span(uistate.T("accounts.xferPreviewTitle")),
 			Span(Attr("data-testid", "xfer-preview-from"),
-				uistate.T("accounts.xferPreviewLine", pending.FromName, fmtMoney(preview.FromBefore), fmtMoney(preview.FromAfter))),
+				uistate.T("accounts.xferPreviewLine", from.Account, fmtMoney(from.Before), fmtMoney(from.After))),
 			Span(Attr("data-testid", "xfer-preview-to"),
-				uistate.T("accounts.xferPreviewLine", pending.ToName, fmtMoney(preview.ToBefore), fmtMoney(preview.ToAfter))),
+				uistate.T("accounts.xferPreviewLine", to.Account, fmtMoney(to.Before), fmtMoney(to.After))),
 			Span(css.Class(tw.TextDim), Attr("data-testid", "xfer-semantics"),
-				uistate.T(semanticsKey, pending.FromName, amtStr, pending.ToName)),
+				uistate.T(semanticsKey, from.Account, fmtMoney(to.Change), to.Account)),
 		),
 	})
 }
@@ -397,40 +313,28 @@ func amountStep(ccy string) string {
 // source account's minor units. Both transfer forms use it to decide whether submit is
 // enabled, so a blank amount never enables the button.
 func acctTransferAmountOK(app *appstate.App, fromID, amountStr string) bool {
-	return accountselect.AmountOK(app.Accounts(), fromID, amountStr)
+	return accountselect.AmountOK(app.Accounts(), fromID, amountStr, uistate.Units())
 }
 
-// doAccountTransfer creates a transfer pair from the page or row transfer forms and reports
-// whether it posted, so a form can stay open with its input when it did not. It has no hooks.
-// accountselect.ParseTransfer validates the amounts and the date and fills in the description when
-// it is blank, then the revision is bumped. receivedStr and feeStr are the optional cross-currency
-// landed amount (destination currency) and transfer fee (source currency). Blank means none.
-func doAccountTransfer(app *appstate.App, fromID, toID, amountStr, receivedStr, feeStr, dateStr, desc string) bool {
-	params, err := accountselect.ParseTransfer(app.Accounts(), accountselect.TransferInput{
-		FromID: fromID, ToID: toID, Amount: amountStr, Received: receivedStr, Fee: feeStr,
-		Date: dateStr, Desc: desc, DefaultDesc: uistate.T("accounts.transferDefaultDesc"),
-	})
+// sendTransfer moves the money a transfer form describes and reports whether it did, so the form can
+// stay open with its text when it did not. id makes a second click do nothing, shown is the preview on
+// screen, and bill is the bill the transfer pays, if any.
+func sendTransfer(app *appstate.App, id string, in accountselect.TransferInput, shown *accounts.TransferPreview, bill *accounts.BillDue) bool {
+	in.DefaultDesc = uistate.T("accounts.transferDefaultDesc")
+	request, err := accountselect.ParseTransfer(app.Accounts(), in)
 	if err != nil {
 		uistate.PostNotice(transferFormError(err), true)
 		return false
 	}
-	outID, inID, err := app.CreateTransferPair(params)
-	if err != nil {
-		postAcctWriteError("transfer", err)
+	request.ID, request.Shown, request.Bill = id, shown, bill
+	var done accounts.Transferred
+	if !changeAccounts(func(ctx context.Context, api accounts.API) (err error) {
+		done, err = api.Transfer(ctx, request)
+		return err
+	}) {
 		return false
 	}
-	uistate.BumpDataRevision()
-	// A transfer posts two real transactions; bind Undo directly to this pair so
-	// navigating months or screens before clicking Undo still removes both legs.
-	uistate.PostUndoableAction(uistate.T("accounts.transferDone"), func() {
-		if _, err := app.DeleteTransactionsBulk([]string{outID, inID}); err != nil {
-			uistate.PostNotice(uistate.T("tv8h.undoNotSaved"), true)
-			return
-		}
-		uistate.BumpDataRevision()
-		uistate.RequestPersist()
-		uistate.PostNotice(uistate.T("tv8h.undone"), false)
-	})
+	uistate.PostKernelUndo(uistate.T("accounts.transferDone"), done.Receipt)
 	return true
 }
 
@@ -726,9 +630,10 @@ func acctIdleCashLine(app *appstate.App, rates currency.Rates, onAllocate ui.Han
 		res idlecash.Result
 		err error
 	} {
+		records := app.EngineRecords()
 		res, err := idlecash.FromLedger(idlecash.LedgerInputs{
-			Accounts: app.Accounts(), Balances: accountSnapshot(app).Balances,
-			Recurring: app.Recurring(), Goals: app.Goals(),
+			Accounts: records.Accounts, Balances: accountSnapshot(app).Balances, Transactions: records.Transactions,
+			Settled: records.Settled, Recurring: records.Recurring, Goals: records.Goals, Earmarks: records.Earmarks, Keep: records.Keep,
 			Rates: rates, Now: now, BenchmarkAPRPercent: benchmark,
 		})
 		return struct {
@@ -847,14 +752,12 @@ func markAllStalePrompt(app *appstate.App) {
 			if !ok {
 				return
 			}
-			written, err := app.MarkBalancesUpdated(ids, time.Now())
-			if err != nil {
-				postAcctWriteError("mark balances updated", err)
-			}
-			uistate.BumpDataRevision()
-			if written > 0 {
+			if changeAccounts(func(ctx context.Context, api accounts.API) error {
+				_, err := api.ConfirmBalances(ctx, ids...)
+				return err
+			}) {
 				auditview.CaptureNow()
-				uistate.PostUndoable(uistate.TN("accounts.markedUpdatedOne", "accounts.markedUpdatedMany", written))
+				uistate.PostUndoable(uistate.TN("accounts.markedUpdatedOne", "accounts.markedUpdatedMany", len(ids)))
 			}
 		})
 }
@@ -1071,7 +974,7 @@ func acctToolbarWidget(props acctToolbarProps) ui.Node {
 
 // AccountPageTransferForm is the page-level "Transfer money" editor: pick any two
 // accounts and move money between them. It owns its own field hooks and reuses
-// doAccountTransfer / CreateTransferPair, then calls OnDone. It renders inside the
+// sendTransfer, then calls OnDone. It renders inside the
 // shell-root flip modal (AccountTransferHost) — not an inline tile — so it centers on
 // the viewport like the other account editors. From/To option lists each exclude the
 // other side, so the same account cannot be picked for both.
@@ -1095,6 +998,9 @@ func AccountPageTransferForm(props AccountPageTransferProps) ui.Node {
 	feeS := ui.UseState("")
 	dateS := ui.UseState(initDate)
 	descS := ui.UseState(seed.Desc)
+	_ = uistate.UseDataRevision().Get()
+	transferID, _ := useNewID()
+	shown := ui.UseRef[*accounts.TransferPreview](nil)
 	finish := func() {
 		seedAtom.Set(uistate.TransferDraftSeed{})
 		done()
@@ -1113,7 +1019,8 @@ func AccountPageTransferForm(props AccountPageTransferProps) ui.Node {
 			received = recvS.Get()
 		}
 		return accountselect.TransferInput{
-			FromID: fromS.Get(), ToID: toS.Get(), Amount: amtS.Get(), Received: received, Fee: feeS.Get(),
+			TwoDecimals: uistate.Units(),
+			FromID:      fromS.Get(), ToID: toS.Get(), Amount: amtS.Get(), Received: received, Fee: feeS.Get(),
 			Date: dateS.Get(), Desc: descS.Get(),
 		}
 	}
@@ -1122,13 +1029,11 @@ func AccountPageTransferForm(props AccountPageTransferProps) ui.Node {
 		if !accountselect.CanPostTransfer(app.Accounts(), in) {
 			return
 		}
-		if doAccountTransfer(app, in.FromID, in.ToID, in.Amount, in.Received, in.Fee, in.Date, in.Desc) {
-			if seed.MarkBillID != "" && !seed.MarkBillDate.IsZero() {
-				if err := app.MarkOccurrencePaid(seed.MarkBillID, seed.MarkBillDate); err != nil {
-					app.Log().Error("mark occurrence paid after transfer", "billID", seed.MarkBillID, "err", err)
-				}
-				uistate.BumpDataRevision()
-			}
+		var bill *accounts.BillDue
+		if seed.MarkBillID != "" && !seed.MarkBillDate.IsZero() {
+			bill = &accounts.BillDue{ID: seed.MarkBillID, Day: seed.MarkBillDate}
+		}
+		if sendTransfer(app, transferID, in, shown.Get(), bill) {
 			finish()
 		}
 	}))
@@ -1136,16 +1041,17 @@ func AccountPageTransferForm(props AccountPageTransferProps) ui.Node {
 	pfrom, pto := fromS.Get(), toS.Get()
 	// One shared eligibility rule for both transfer forms (liquid sources; no
 	// property/vehicle destinations; liabilities labelled as payments).
-	accounts := app.Accounts()
-	fromAccts, toAccts := accountselect.TransferAccounts(accounts, pfrom, pto)
+	all := app.Accounts()
+	fromAccts, toAccts := accountselect.TransferAccounts(all, pfrom, pto)
 	sameAcct := pfrom != "" && pto != "" && pfrom == pto
-	fromCcy, toCcy := accountselect.CurrencyOf(accounts, pfrom), accountselect.CurrencyOf(accounts, pto)
-	crossCcy := accountselect.IsCrossCurrency(accounts, pfrom, pto)
-	_, recvOK := accountselect.ParseOptionalMinor(recvS.Get(), toCcy)
+	fromCcy, toCcy := accountselect.CurrencyOf(all, pfrom), accountselect.CurrencyOf(all, pto)
+	crossCcy := accountselect.IsCrossCurrency(all, pfrom, pto)
+	_, recvOK := accountselect.ParseOptionalMinor(recvS.Get(), toCcy, uistate.Units())
 	recvOK = recvOK || !crossCcy
-	_, feeOK := accountselect.ParseOptionalMinor(feeS.Get(), fromCcy)
+	_, feeOK := accountselect.ParseOptionalMinor(feeS.Get(), fromCcy, uistate.Units())
 	// The button stays disabled until the form would actually post.
-	submitDisabled := !accountselect.CanPostTransfer(accounts, formInput())
+	submitDisabled := !accountselect.CanPostTransfer(all, formInput())
+	shown.Set(previewTransfer(app, formInput()))
 
 	return Form(css.Class("acct-edit-form", "acct-xfer-form"), Attr("data-testid", "page-transfer-form"),
 		AriaLabel(uistate.T("accounts.transferFormLabel")), OnSubmit(submit),
@@ -1207,10 +1113,8 @@ func AccountPageTransferForm(props AccountPageTransferProps) ui.Node {
 					})
 				},
 			})),
-			// Before/after balances for both sides, straight from the same leg
-			// math the post will use (PreviewTransferPair) — including the typed
-			// received override and fee.
-			acctTransferBalancePreview(app, pfrom, pto, amtS.Get(), recvS.Get(), feeS.Get()),
+			// Before/after balances for both sides, with the typed received amount and fee.
+			acctTransferBalancePreview(shown.Get()),
 			uiw.Field(uiw.FieldProps{
 				Label: uistate.T("accounts.transferDateLabel"),
 				Control: func(a uiw.FieldA11y) ui.Node {
@@ -1229,7 +1133,7 @@ func AccountPageTransferForm(props AccountPageTransferProps) ui.Node {
 			}),
 		),
 		Div(css.Class("modal-foot"),
-			If(seed.ReturnToQuickAdd, Button(css.Class("btn"), Type("button"), Attr("data-testid", "page-xfer-back-draft"), OnClick(backToDraft), "Back to draft")),
+			If(seed.ReturnToQuickAdd, Button(css.Class("btn"), Type("button"), Attr("data-testid", "page-xfer-back-draft"), OnClick(backToDraft), uistate.T("accounts.transferBackToDraft"))),
 			Button(css.Class("btn"), Type("button"), OnClick(cancel), uistate.T("action.cancel")),
 			IfElse(submitDisabled,
 				Button(css.Class("btn btn-primary"), Type("submit"), Attr("disabled", "disabled"), uistate.T("accounts.transferSubmit")),
@@ -1293,7 +1197,7 @@ func (f acctRowFeed) props(ac domain.Account) accountRowProps {
 		Stale: freshness.IsStale(ac, f.Windows, f.Now), DaysStale: freshness.DaysSinceUpdate(ac, f.Now),
 		Members:  f.Members,
 		OnDelete: f.Callbacks.OnDelete, OnArchive: f.Callbacks.OnArchive, OnRefresh: f.Callbacks.OnRefresh,
-		OnSave: f.Callbacks.OnSave, OnView: f.OnView,
+		OnView:      f.OnView,
 		AccountDefs: f.AccountDefs, InstByID: f.InstByID,
 		BillPayment: f.Snapshot.BillPayments[ac.ID], OnViewBills: f.OnViewBills,
 	}
@@ -1358,8 +1262,7 @@ func acctListWidget(props acctListProps) ui.Node {
 
 	smartSettings := uistate.LoadSmartSettings()
 	pr := uistate.UsePrefs().Get()
-	smartIn := buildSmartInput(app, pr.WeekStartWeekday())
-	accountInsights := accountsPageInsights(app, smartIn, smartSettings, pr.WeekStartWeekday())
+	accountInsights := accountsPageInsights(app, smartSettings, pr.WeekStartWeekday())
 	accountByEntity := insightsByEntity(accountInsights)
 
 	feed := newAcctRowFeed(app, snapshot, acctViewTransactions(nav, txFilter), acctViewBillPayments(nav, txFilter), now)
@@ -1649,6 +1552,25 @@ func acctFormulaWidget(props acctFormulaProps) ui.Node {
 		ID: "acct-formula", Title: "", GridColumn: "1 / span 4", Draggable: false, Resizable: false, Preview: true,
 		Body: body,
 	})
+}
+
+// typedBalance reads the "new balance" fields of the account editor: the amount, and the day it was
+// right on, which is today when left blank.
+func typedBalance(amount, asOf, currencyCode string) (target money.Money, day time.Time, amountOK, dayOK bool) {
+	minor, err := money.ParseMinor(strings.TrimSpace(amount), currency.Decimals(currencyCode))
+	day, dayOK = balanceAsOfDate(asOf, time.Now())
+	return money.New(minor, currencyCode), day, err == nil, dayOK
+}
+
+// useNewID returns the id for the record a form is about to create. It stays the same until renew,
+// so submitting twice creates one record.
+func useNewID() (current string, renew func()) {
+	ref := ui.UseRef("")
+	renew = func() { ref.Set(kernel.NewID()) }
+	if ref.Get() == "" {
+		renew()
+	}
+	return ref.Get(), renew
 }
 
 // balanceAsOfDate reads the date a balance update was true as of. A blank date means now; any other

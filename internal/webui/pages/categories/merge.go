@@ -1,0 +1,161 @@
+// SPDX-License-Identifier: MIT
+
+package categories
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"slices"
+
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+	"github.com/monstercameron/GoWebFrameWerks/validate"
+
+	"github.com/monstercameron/GoWebFrameWidgets/ds"
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
+
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/categories"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
+)
+
+type merge = categories.Merge
+
+// merging moves everything from one category to another, and deletes the first. Which one goes is
+// known, unless the drawer was opened from the menu of the page.
+func (p *page) merging(ctx context.Context, open record) h.Node {
+	from := open.details
+	text := kit.Msg("web.categories.merge.textAny")
+	if from.ID != "" {
+		text = kit.Msg("web.categories.merge.text", nameArg(from.Name))
+	}
+	into, taken := rx.New(""), rx.NewEqual[*categories.Choice](nil, nil)
+	saved := kit.Fn(func(t *rx.Track) string {
+		return i18n.T(ctx, "web.categories.did.merge", i18n.Str("into", into.Get(t)))
+	})
+	initial := merge{FromID: from.ID, Stamp: from.Stamp, Into: categories.MergeTarget{ID: open.panel.into}, NewID: kernel.NewID()}
+	var refused merge
+	save := func(ctx context.Context, m merge) (kernel.Receipt, error) {
+		merged, err := p.area.Merge(ctx, m)
+		into.Set(merged.Name)
+		var inUse *categories.NameInUseError
+		if errors.As(err, &inUse) {
+			refused = m
+			taken.Set(&inUse.By)
+		} else {
+			taken.Set(nil)
+		}
+		return merged.Receipt, err
+	}
+	var drafts []*validate.TypedForm[merge] // Editor asks for the fields of drafts nobody sees as well
+	form := func(ctx context.Context) h.Node {
+		return design.Editor(ctx, design.EditorOpts[merge]{
+			Initial: initial,
+			Fields: func(m *validate.TypedForm[merge]) []widgets.FormField[merge] {
+				drafts = append(drafts, m)
+				fields := []widgets.FormField[merge]{p.intoField(m, open.choices)}
+				if from.ID == "" {
+					fields = append([]widgets.FormField[merge]{fromField(ctx, m, open.choices)}, fields...)
+				}
+				return fields
+			},
+			Close: p.close, Save: save, SaveLabel: kit.Msg("web.categories.merge.save"), Saved: saved,
+		})
+	}
+	instead := func(ctx context.Context) h.Node {
+		return h.Key(taken.Get, func(ctx context.Context, by *categories.Choice) h.Node {
+			if by == nil {
+				return h.Fragment()
+			}
+			return p.offer(ctx, *by, func() {
+				m := refused
+				m.Into = categories.MergeTarget{ID: by.ID}
+				p.do.Run(design.RunOpts{
+					Do:   func(ctx context.Context) (kernel.Receipt, error) { return save(ctx, m) },
+					Done: saved,
+					Then: func(kernel.Receipt) {
+						for _, draft := range drafts {
+							// Or the page asks whether to give the form up. Reset would never return.
+							draft.Store().Set(initial)
+						}
+						p.close()
+					},
+				})
+			})
+		})
+	}
+	return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
+		func(ctx context.Context) h.Node { return explained(ctx, text, form) }, instead,
+	}})
+}
+
+// offer is the way out when a new category would have the name of one there is.
+func (p *page) offer(ctx context.Context, by categories.Choice, use func()) h.Node {
+	return design.Notice(ctx, widgets.AlertOpts{
+		Live: true, Text: kit.Msg("web.categories.merge.taken", nameArg(placed(ctx, by))),
+		Actions: []widgets.Action{{ID: "instead", Label: kit.Msg("web.categories.merge.instead", nameArg(by.Name)), Variant: kit.Secondary, OnClick: use}},
+	})
+}
+
+func find(all []categories.Choice, id string) (categories.Choice, bool) {
+	i := slices.IndexFunc(all, func(c categories.Choice) bool { return c.ID == id })
+	if i < 0 {
+		return categories.Choice{}, false
+	}
+	return all[i], true
+}
+
+func fromField(ctx context.Context, m *validate.TypedForm[merge], all []categories.Choice) widgets.FormField[merge] {
+	options := asOptions(ctx, all)
+	return design.PickInput(m, widgets.Field{Name: "from", Label: kit.Msg("web.categories.merge.from"), Required: true},
+		func(m merge) string { return m.FromID },
+		func(m *merge, id string) {
+			from, _ := find(all, id)
+			// What takes over is chosen from those of the same kind.
+			m.FromID, m.Stamp, m.Into = id, from.Stamp, categories.MergeTarget{}
+		},
+		func(context.Context, merge) ([]kit.Option, error) { return options, nil })
+}
+
+// intoField takes a category there is, or words for a new one.
+func (p *page) intoField(m *validate.TypedForm[merge], all []categories.Choice) widgets.FormField[merge] {
+	return design.PickInput(m, widgets.Field{Name: "into", Label: kit.Msg("web.categories.merge.into"), Help: kit.Msg("web.categories.merge.intoHelp"), Required: true},
+		func(m merge) string { return cmp.Or(m.Into.ID, m.Into.NewName) },
+		func(m *merge, v string) {
+			if _, known := find(all, v); known {
+				m.Into = categories.MergeTarget{ID: v}
+			} else {
+				m.Into = categories.MergeTarget{NewName: v}
+			}
+		},
+		func(ctx context.Context, m merge) ([]kit.Option, error) {
+			return p.choices(ctx, categories.Ask{For: categories.Into, ID: m.FromID})
+		}, design.Free)
+}
+
+// cleared are the unused categories to delete.
+type cleared struct{ IDs []string }
+
+func (p *page) clearing(ctx context.Context, unused []categories.Choice) h.Node {
+	return explained(ctx, kit.Msg("web.categories.unused.text"), func(ctx context.Context) h.Node {
+		return design.Editor(ctx, design.EditorOpts[cleared]{
+			Fields: func(m *validate.TypedForm[cleared]) []widgets.FormField[cleared] {
+				return []widgets.FormField[cleared]{design.ListInput(m, widgets.Field{Name: "ids", Label: kit.Msg("web.categories.unused.list")},
+					func(c cleared) []string { return c.IDs }, func(c *cleared, v []string) { c.IDs = v }, asOptions(ctx, unused))}
+			},
+			Close:     p.close,
+			Save:      func(ctx context.Context, c cleared) (kernel.Receipt, error) { return p.area.RemoveUnused(ctx, c.IDs) },
+			SaveLabel: kit.Msg("web.categories.unused.save"), Saved: kit.Msg("web.categories.did.unused"),
+		})
+	})
+}
+
+// explained puts a sentence above a form.
+func explained(ctx context.Context, text kit.Text, form func(context.Context) h.Node) h.Node {
+	return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
+		func(ctx context.Context) h.Node { return h.P(ds.Prose, text.Node(ctx)) }, form,
+	}})
+}

@@ -34,7 +34,6 @@ func (f PeriodFlow) SavingsRate() int { return ledger.SavingsRate(f.Income, f.Ex
 // [start, end) in the base currency (transfers excluded), reusing
 // ledger.PeriodTotals so it matches the rest of the app.
 func IncomeVsExpense(txns []domain.Transaction, start, end time.Time, rates currency.Rates) (PeriodFlow, error) {
-	txns = netted(txns) // XC2: fold refund-pair netting into period totals
 	inc, exp, err := ledger.PeriodTotals(txns, start, end, rates)
 	if err != nil {
 		return PeriodFlow{}, err
@@ -47,16 +46,6 @@ func IncomeVsExpense(txns []domain.Transaction, start, end time.Time, rates curr
 // the cash-flow trend chart. It returns exactly len(bounds)-1 flows; fewer than
 // two bounds yields an empty result.
 func IncomeExpenseSeries(txns []domain.Transaction, bounds []time.Time, rates currency.Rates) ([]PeriodFlow, error) {
-	return incomeExpenseSeries(netted(txns), bounds, rates)
-}
-
-// IncomeExpenseSeriesFromLedger reuses an explicit refund ledger without the
-// legacy global refund overlay. It retains checked sums and magnitude errors.
-func IncomeExpenseSeriesFromLedger(txns budgeting.NettedLedger, bounds []time.Time, rates currency.Rates) ([]PeriodFlow, error) {
-	return incomeExpenseSeries(txns, bounds, rates)
-}
-
-func incomeExpenseSeries(txns []domain.Transaction, bounds []time.Time, rates currency.Rates) ([]PeriodFlow, error) {
 	n := len(bounds) - 1
 	if n < 1 {
 		return nil, nil
@@ -97,6 +86,12 @@ func incomeExpenseSeries(txns []domain.Transaction, bounds []time.Time, rates cu
 		return nil, err
 	}
 	return out, nil
+}
+
+// IncomeExpenseSeriesFromLedger is IncomeExpenseSeries for a ledger with its refunds already
+// counted; the type says so to the reader.
+func IncomeExpenseSeriesFromLedger(txns budgeting.NettedLedger, bounds []time.Time, rates currency.Rates) ([]PeriodFlow, error) {
+	return IncomeExpenseSeries(txns, bounds, rates)
 }
 
 // TrailingMonthlyNet returns the average monthly net cash flow (income minus

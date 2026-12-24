@@ -9,10 +9,8 @@ var accountDocsKeys = Catalog{
 	"accounts.documentMeta": "%s · %s",
 	// Shown when the renewal date typed on the attach form is not a calendar date.
 	"accounts.documentExpiryInvalid": "That renewal date isn't a valid date. Pick one from the calendar, or leave it blank.",
-	// Shown when the account was removed before the document could be filed.
-	"accounts.documentAccountMissing": "This account no longer exists, so the document was not attached.",
-	// Shown when the document is no longer filed on the account.
-	"accounts.documentMissing": "This document is no longer filed on the account.",
+	// The name of a document that was never given one and whose file is gone.
+	"accounts.documentUnnamed": "Document",
 }
 
 func init() {

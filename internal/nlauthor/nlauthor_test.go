@@ -6,45 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/monstercameron/CashFlux/internal/rules"
 	"github.com/monstercameron/CashFlux/internal/workflow"
 )
-
-func TestCompileRuleValid(t *testing.T) {
-	r, errs := CompileRule(RuleInput{
-		ID: "r1", Match: "Trader Joe's", SetCategoryID: "cat-groceries",
-		SetTags: []string{"errands", "errands", " "}, Order: 3,
-	})
-	if len(errs) != 0 {
-		t.Fatalf("unexpected errors: %v", errs)
-	}
-	if r.Match != "Trader Joe's" || r.SetCategoryID != "cat-groceries" || r.Order != 3 {
-		t.Fatalf("rule = %+v", r)
-	}
-	if len(r.SetTags) != 1 || r.SetTags[0] != "errands" {
-		t.Fatalf("tags not cleaned: %v", r.SetTags)
-	}
-}
-
-func TestCompileRuleRejectsNoMatchAndNoAction(t *testing.T) {
-	_, errs := CompileRule(RuleInput{ID: "r1"})
-	joined := strings.Join(errs, " | ")
-	if !strings.Contains(joined, "phrase to match") || !strings.Contains(joined, "needs an action") {
-		t.Fatalf("expected match+action errors, got: %v", errs)
-	}
-}
-
-func TestRuleMatchCount(t *testing.T) {
-	r, _ := CompileRule(RuleInput{ID: "r1", Match: "coffee", SetCategoryID: "c"})
-	txns := []rules.TxnCtx{
-		{Payee: "Blue Bottle Coffee", Desc: "latte"},
-		{Payee: "Shell", Desc: "gas"},
-		{Payee: "Coffee shop", Desc: ""},
-	}
-	if n := RuleMatchCount(r, txns); n != 2 {
-		t.Fatalf("match count = %d, want 2", n)
-	}
-}
 
 func TestCompileWorkflowValidatesCondition(t *testing.T) {
 	known := func(name string) bool { return name == "txn_abs" }

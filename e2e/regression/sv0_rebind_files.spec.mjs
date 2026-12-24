@@ -11,7 +11,7 @@ for (const action of ["merge", "replace"]) {
 test(`workspace recovery ${action}s an encrypted server copy with a local file`, async ({ app, request, browser }) => {
   test.setTimeout(360_000);
   const suffix = crypto.randomUUID().slice(0, 8);
-  const filename = `rebind-${suffix}.png`;
+  const filename = `rebind-${suffix}`;
   const account = { username: `sv0-rebind-${suffix}`, password: `CashFlux-R-${suffix}-Pass!` };
   await createPasswordAccount(request, server.origin, account.username, account.password);
   await app.clock.setFixedTime(new Date());
@@ -20,9 +20,9 @@ test(`workspace recovery ${action}s an encrypted server copy with a local file`,
   await nav(app, "/artifacts");
   const [chooser] = await Promise.all([
     app.waitForEvent("filechooser"),
-    app.getByRole("button", { name: /upload image/i }).click(),
+    app.getByTestId("artifact-add").click(),
   ]);
-  await chooser.setFiles({ name: filename, mimeType: "image/png", buffer: image });
+  await chooser.setFiles({ name: filename + ".png", mimeType: "image/png", buffer: image });
   await expect(app.getByTestId("artifact-name").filter({ hasText: filename })).toBeVisible();
 
   await configureRemote(app, server.origin);
@@ -32,14 +32,14 @@ test(`workspace recovery ${action}s an encrypted server copy with a local file`,
   const token = await accessToken(app);
   const before = await accountSnapshots(request, server.origin, token);
 
-  const localName = `local-only-${suffix}.png`;
+  const localName = `local-only-${suffix}`;
   await app.context().setOffline(true);
   await nav(app, "/artifacts");
   const [localChooser] = await Promise.all([
     app.waitForEvent("filechooser"),
-    app.getByRole("button", { name: /upload image/i }).click(),
+    app.getByTestId("artifact-add").click(),
   ]);
-  await localChooser.setFiles({ name: localName, mimeType: "image/png", buffer: image });
+  await localChooser.setFiles({ name: localName + ".png", mimeType: "image/png", buffer: image });
   await expect(app.getByTestId("artifact-name").filter({ hasText: localName })).toBeVisible();
   let previousGeneration = "";
   let settled = 0;

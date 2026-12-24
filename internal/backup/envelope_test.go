@@ -3,6 +3,7 @@
 package backup
 
 import (
+	"errors"
 	"reflect"
 	"testing"
 )
@@ -44,9 +45,28 @@ func TestUnmarshalEnvelopeVersioning(t *testing.T) {
 	if err != nil || v0.SchemaVersion != 1 {
 		t.Errorf("unversioned envelope: ver=%d err=%v", v0.SchemaVersion, err)
 	}
-	// A newer-than-supported version is rejected, not silently mishandled.
-	if _, err := UnmarshalEnvelope([]byte(`{"schemaVersion":999,"datasets":[]}`)); err == nil {
-		t.Error("a newer schema version should be rejected")
+	// A newer-than-supported version is rejected as ErrNewer, even if a future
+	// version changes the shape of other fields.
+	for _, raw := range []string{
+		`{"schemaVersion":999,"datasets":[]}`,
+		`{"schemaVersion":999,"datasets":{"not":"a list"}}`,
+	} {
+		if !NewerEnvelope([]byte(raw)) {
+			t.Errorf("NewerEnvelope(%s) = false, want true", raw)
+		}
+		if _, err := UnmarshalEnvelope([]byte(raw)); !errors.Is(err, ErrNewer) {
+			t.Errorf("UnmarshalEnvelope(%s) err = %v, want ErrNewer", raw, err)
+		}
+	}
+	for _, raw := range []string{
+		`{"schemaVersion":1,"datasets":["{}"]}`,
+		`{"datasets":["{}"]}`,
+		`{"schemaVersion":"999"}`,
+		`not json`,
+	} {
+		if NewerEnvelope([]byte(raw)) {
+			t.Errorf("NewerEnvelope(%s) = true, want false", raw)
+		}
 	}
 }
 
@@ -90,5 +110,24 @@ func TestIsEnvelope(t *testing.T) {
 	}
 	if IsEnvelope([]byte("not json")) {
 		t.Error("garbage is not an envelope")
+	}
+}
+
+// The datasets are in the order of the workspaces in the file, whatever the order is on this device.
+func TestHouseholdIsFoundByItsWorkspace(t *testing.T) {
+	const home, business = `{"home":1}`, `{"business":1}`
+	registry := `{"activeId":"home","workspaces":[{"id":"business"},{"id":"home"}]}`
+	for name, tt := range map[string]struct {
+		envelope Envelope
+		id, want string
+	}{
+		"the open one":              {Envelope{WorkspaceRegistry: registry, Datasets: []string{business, home}}, "business", business},
+		"the second one":            {Envelope{WorkspaceRegistry: registry, Datasets: []string{business, home}}, "home", home},
+		"not in the backup":         {Envelope{WorkspaceRegistry: registry, Datasets: []string{business, home}}, "holiday", home},
+		"a backup without any list": {Envelope{Datasets: []string{home}}, "business", home},
+	} {
+		if got := tt.envelope.Household(tt.id); got != tt.want {
+			t.Errorf("%s: %s, want %s", name, got, tt.want)
+		}
 	}
 }

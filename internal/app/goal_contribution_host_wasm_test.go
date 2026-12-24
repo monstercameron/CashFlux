@@ -8,10 +8,12 @@ import (
 	"io"
 	"math"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/scope"
@@ -116,7 +118,7 @@ func TestGoalContributionHostUsesLatestProgressMetadataAndNativeCompletion(t *te
 	goal := contributionHostGoal(100)
 	goal.Allocations = []domain.GoalAllocation{{AccountID: "reserved", Amount: money.New(400, "EUR")}}
 	app, edit, notice := contributionHostApp(t, goal)
-	if err := app.PutSettings(store.Settings{BaseCurrency: "USD", FXRates: map[string]float64{"EUR": 2}}); err != nil {
+	if err := app.PutSettings(store.Settings{BaseCurrency: "USD", FXRates: currency.Quotes(map[string]float64{"EUR": 2})}); err != nil {
 		t.Fatal(err)
 	}
 	for _, id := range []string{"bank", "new-bank"} {
@@ -141,11 +143,13 @@ func TestGoalContributionHostUsesLatestProgressMetadataAndNativeCompletion(t *te
 	contributionHostForm(t, f).Submit()
 	f.Stabilize()
 	stored := app.Goals()[0]
-	if stored.Name != latest.Name || stored.Notes != latest.Notes || stored.Priority != latest.Priority || stored.AccountID != latest.AccountID || stored.CurrentAmount.Amount != 250 || len(stored.Contributions) != 2 || !reflect.DeepEqual(stored.Allocations, goal.Allocations) {
+	if stored.Name != latest.Name || stored.Notes != latest.Notes || stored.Priority != latest.Priority || stored.AccountID != latest.AccountID || stored.CurrentAmount.Amount != 150 || len(stored.Contributions) != 2 || !reflect.DeepEqual(stored.Allocations, append(goal.Allocations, domain.GoalAllocation{AccountID: "new-bank", Amount: money.New(100, "USD")})) {
 		t.Fatalf("mounted contribution overwrote current state: %+v", stored)
 	}
-	if txns := app.Transactions(); len(txns) != 1 || txns[0].AccountID != latest.AccountID || txns[0].Amount != money.New(-100, "USD") {
-		t.Fatalf("stale linked account determined the debit: %+v", txns)
+	if txns := app.Transactions(); len(txns) != 2 || !slices.ContainsFunc(txns, func(t domain.Transaction) bool {
+		return t.AccountID == latest.AccountID && t.Amount == money.New(100, "USD")
+	}) {
+		t.Fatalf("stale linked account determined where the money went: %+v", txns)
 	}
 	if edit.Get().ID != "" || notice.Get().Text != uistate.T("goals.completionPrompt") {
 		t.Fatalf("canonical foreign-reservation completion did not close/prompt: edit=%+v notice=%+v", edit.Get(), notice.Get())
@@ -184,10 +188,7 @@ func TestGoalContributionHostOverflowDeletedGoalAndCurrencyConflictDoNotMutate(t
 				goal.CurrentAmount, goal.TargetAmount = money.New(math.MaxInt64, "USD"), money.New(math.MaxInt64, "USD")
 			}
 			app, edit, notice := contributionHostApp(t, goal)
-			if err := app.PutAccount(domain.Account{ID: "bank", Name: "Bank", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared,
-				Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD"}); err != nil {
-				t.Fatal(err)
-			}
+			contributionAccounts(t, app)
 			f := render.New(t, render.WithQueuedScheduler())
 			defer f.Cleanup()
 			renderContributionHost(f, goal.ID)

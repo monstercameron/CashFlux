@@ -12,6 +12,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/atrest"
 	"github.com/monstercameron/CashFlux/internal/prefs"
 	"github.com/monstercameron/CashFlux/internal/store"
+	"github.com/monstercameron/CashFlux/internal/theme"
 )
 
 // ownNames are saved values that belong to this device, besides those that should not be saved at all.
@@ -54,17 +55,20 @@ func (a *App) keepOwn(ds *store.Dataset) error {
 	if err != nil {
 		return err
 	}
-	keepOwnOf(ds, here)
+	KeepOwn(ds, here)
 	return nil
 }
 
-func keepOwnOf(ds *store.Dataset, here store.Dataset) {
+// KeepOwn puts what belongs to this device, as it is in here, into ds in place of what ds has of it.
+func KeepOwn(ds *store.Dataset, here store.Dataset) {
 	ds.Settings.OpenAIKey, ds.Settings.OpenAIBaseURL = here.Settings.OpenAIKey, here.Settings.OpenAIBaseURL
 	ds.KV, ds.SettingsKV = withOwn(ds.KV, here.KV), withOwn(ds.SettingsKV, here.SettingsKV)
 	// Older versions had the preferences among the other values. They only count when there are no newer.
 	own := cmp.Or(here.SettingsKV[prefs.StorageKey], here.KV[prefs.StorageKey])
 	ds.KV = withPreferences(ds.KV, prefs.WithoutConnection(ds.KV[prefs.StorageKey]))
 	ds.SettingsKV = withPreferences(ds.SettingsKV, prefs.WithConnectionOf(ds.SettingsKV[prefs.StorageKey], own))
+	theme.CheckSaved(ds.KV)
+	theme.CheckSaved(ds.SettingsKV)
 }
 
 // withOwn returns values with those of the device as they are in here, in place of what values has.
@@ -162,11 +166,54 @@ func ValuesForFile(values map[string]string, dataset string) map[string]string {
 	return out
 }
 
+// ValuesFromFile returns a copy of the saved values of an imported workspace bundle without
+// device-local keys, with connection fields stripped from prefs, and with any saved household
+// cleaned via DatasetFromFile (failing if the household cannot be read).
+func ValuesFromFile(values map[string]string, dataset string) (map[string]string, error) {
+	out := make(map[string]string, len(values))
+	for name, value := range values {
+		if !OfDevice(name) {
+			out[name] = value
+		}
+	}
+	if saved, ok := out[prefs.StorageKey]; ok {
+		if out[prefs.StorageKey] = prefs.WithoutConnection(saved); out[prefs.StorageKey] == "" {
+			delete(out, prefs.StorageKey)
+		}
+	}
+	if saved := out[dataset]; strings.TrimSpace(saved) != "" {
+		clean, err := DatasetFromFile([]byte(saved), nil)
+		if err != nil {
+			return nil, err
+		}
+		out[dataset] = string(clean)
+	}
+	return out, nil
+}
+
+// BackupAppearance validates the appearance fields of a full backup and preserves this device's server
+// connection in prefs. Every appearance key is present in the returned map (empty when absent or left
+// out), so restoring clears any prior value. leftOut reports whether any unsafe value was removed or
+// replaced.
+func BackupAppearance(themeJSON, fontsJSON, bannerJSON, prefsJSON, currentPrefs string) (values map[string]string, leftOut bool) {
+	look := map[string]string{
+		theme.ThemeKey:  themeJSON,
+		theme.FontsKey:  fontsJSON,
+		theme.BannerKey: bannerJSON,
+	}
+	leftOut = theme.CheckSaved(look)
+	return map[string]string{
+		theme.ThemeKey:   look[theme.ThemeKey],
+		theme.FontsKey:   look[theme.FontsKey],
+		theme.BannerKey:  look[theme.BannerKey],
+		prefs.StorageKey: prefs.WithConnectionOf(prefsJSON, currentPrefs),
+	}, leftOut
+}
+
 // DatasetFromFile returns a household from a file as this device may save it, with what belongs to the
-// device as it is in here, the household that it takes the place of. When there is none, or it cannot be
-// read, the household is connected to no server and asks the AI service at aiAddress. That is the one the
-// key of this device is meant for.
-func DatasetFromFile(data, here []byte, aiAddress string) ([]byte, error) {
+// device as it is in here, the household that it takes the place of. One that is empty or cannot be read
+// has nothing of the device.
+func DatasetFromFile(data, here []byte) ([]byte, error) {
 	ds, err := store.Import(data)
 	if err != nil {
 		return nil, err
@@ -174,8 +221,15 @@ func DatasetFromFile(data, here []byte, aiAddress string) ([]byte, error) {
 	now, err := store.Import(here)
 	if err != nil {
 		now = store.Dataset{}
-		now.Settings.OpenAIBaseURL = aiAddress
 	}
-	keepOwnOf(&ds, now)
+	KeepOwn(&ds, now)
 	return store.Export(ds)
+}
+
+// omitTransient removes transient ShouldNotPersist secrets (such as a legacy
+// web-search key or session tokens) while keeping the device's own connection
+// and AI service address needed to reopen the household locally.
+func omitTransient(ds *store.Dataset) {
+	maps.DeleteFunc(ds.KV, func(name, _ string) bool { return atrest.Classify(name) == atrest.ShouldNotPersist })
+	maps.DeleteFunc(ds.SettingsKV, func(name, _ string) bool { return atrest.Classify(name) == atrest.ShouldNotPersist })
 }

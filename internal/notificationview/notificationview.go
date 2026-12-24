@@ -1,55 +1,58 @@
 // SPDX-License-Identifier: MIT
 
-// Package notificationview prepares notification triage and collapsed groups
-// using pure Go so the screen's filtering and grouping can be tested natively.
+// Package notificationview sorts, counts and groups stored alerts for display.
 package notificationview
 
 import (
-	"strings"
+	"cmp"
+	"slices"
 
-	"github.com/monstercameron/CashFlux/internal/uistate"
+	"github.com/monstercameron/CashFlux/internal/notifyfeed"
 )
+
+// NeedsAttention reports whether an alert asks for a decision or an action. The others are only
+// worth keeping an eye on.
+func NeedsAttention(item notifyfeed.Item) bool { return notifyfeed.Rank(item.Severity) > 1 }
+
+// Visible returns the alerts that are not snoozed at now, in Unix seconds.
+func Visible(items []notifyfeed.Item, now int64) []notifyfeed.Item {
+	return slices.DeleteFunc(slices.Clone(items), func(i notifyfeed.Item) bool { return i.SnoozedUntil > now })
+}
 
 // Filter selects a triage bucket, household member and optional severity.
 // "watching" selects informational items; every other View selects attention.
 type Filter struct{ View, MemberID, Severity string }
 
-// Select hides snoozed items, keeps the first copy of each title/body event,
-// then applies the triage, member and severity lenses. Household-wide items
-// pass every member lens. Empty severity is treated as info. Input is immutable.
-func Select(feed []uistate.FeedItem, now int64, f Filter) []uistate.FeedItem {
-	type signature struct{ title, body string }
-	seen := make(map[signature]struct{}, len(feed))
-	out := make([]uistate.FeedItem, 0, len(feed))
-	for _, it := range feed {
-		if it.SnoozedUntil > now {
-			continue
+// Select returns the visible alerts a filter lets through. Everyone's alerts pass for every
+// member: something nobody was assigned to must not go unseen.
+func Select(items []notifyfeed.Item, now int64, f Filter) []notifyfeed.Item {
+	return slices.DeleteFunc(Visible(items, now), func(i notifyfeed.Item) bool {
+		severity := cmp.Or(i.Severity, "info")
+		return NeedsAttention(i) == (f.View == ViewWatching) ||
+			(f.MemberID != "" && i.MemberID != "" && i.MemberID != f.MemberID) ||
+			(f.Severity != "" && f.Severity != severity)
+	})
+}
+
+// SortForAttention puts the most severe first, then what is due soonest, then the newest. Within
+// a severity, something with a due day comes before something without.
+func SortForAttention(items []notifyfeed.Item) {
+	slices.SortStableFunc(items, func(a, b notifyfeed.Item) int {
+		if c := cmp.Compare(notifyfeed.Rank(b.Severity), notifyfeed.Rank(a.Severity)); c != 0 {
+			return c
 		}
-		key := signature{it.Title, it.Body}
-		if _, exists := seen[key]; exists {
-			continue
+		if (a.DueAt > 0) != (b.DueAt > 0) {
+			return cmp.Compare(b.DueAt, a.DueAt)
 		}
-		seen[key] = struct{}{}
-		if uistate.NeedsAttention(it) == (f.View == "watching") || !it.MatchesMemberFilter(f.MemberID) {
-			continue
-		}
-		sev := it.Severity
-		if sev == "" {
-			sev = "info"
-		}
-		if f.Severity != "" && f.Severity != sev {
-			continue
-		}
-		out = append(out, it)
-	}
-	return out
+		return cmp.Or(cmp.Compare(a.DueAt, b.DueAt), cmp.Compare(b.At, a.At))
+	})
 }
 
 // Counts describes the currently selected bucket before severity filtering.
 type Counts struct{ Critical, Warning, Info, Unread, New int }
 
 // Count tallies visible items without allocating intermediate unread/new lists.
-func Count(items []uistate.FeedItem, lastSeen int64) Counts {
+func Count(items []notifyfeed.Item, lastSeen int64) Counts {
 	var c Counts
 	for _, it := range items {
 		switch it.Severity {
@@ -70,20 +73,12 @@ func Count(items []uistate.FeedItem, lastSeen int64) Counts {
 	return c
 }
 
-// Kind returns the rule prefix of a notification ID, or empty for legacy IDs.
-func Kind(id string) string {
-	if i := strings.IndexByte(id, '@'); i >= 0 {
-		return id[:i]
-	}
-	return ""
-}
-
 // Group is one render entry. Kind is empty for an individual item. Grouped
 // entries carry all items in their existing attention order and appear where
 // their first item appeared; critical items disqualify the entire rule kind.
 type Group struct {
 	Kind  string
-	Items []uistate.FeedItem
+	Items []notifyfeed.Item
 }
 
 // Key identifies an entry across removals and filter changes, preserving a
@@ -100,14 +95,14 @@ func (g Group) Key() string {
 
 // GroupItems collapses kinds at or above minimum unless any item is critical.
 // minimum <= 0 disables grouping. The input order and storage are untouched.
-func GroupItems(items []uistate.FeedItem, minimum int) []Group {
+func GroupItems(items []notifyfeed.Item, minimum int) []Group {
 	type tally struct {
 		count    int
 		critical bool
 	}
 	counts := make(map[string]tally)
 	for _, it := range items {
-		k := Kind(it.ID)
+		k := it.Rule()
 		if k == "" {
 			continue
 		}
@@ -119,10 +114,10 @@ func GroupItems(items []uistate.FeedItem, minimum int) []Group {
 	out := make([]Group, 0, len(items))
 	positions := make(map[string]int)
 	for _, it := range items {
-		k := Kind(it.ID)
+		k := it.Rule()
 		c := counts[k]
 		if minimum <= 0 || k == "" || c.count < minimum || c.critical {
-			out = append(out, Group{Items: []uistate.FeedItem{it}})
+			out = append(out, Group{Items: []notifyfeed.Item{it}})
 			continue
 		}
 		if pos, ok := positions[k]; ok {
@@ -130,7 +125,7 @@ func GroupItems(items []uistate.FeedItem, minimum int) []Group {
 			continue
 		}
 		positions[k] = len(out)
-		out = append(out, Group{Kind: k, Items: make([]uistate.FeedItem, 0, c.count)})
+		out = append(out, Group{Kind: k, Items: make([]notifyfeed.Item, 0, c.count)})
 		out[len(out)-1].Items = append(out[len(out)-1].Items, it)
 	}
 	return out

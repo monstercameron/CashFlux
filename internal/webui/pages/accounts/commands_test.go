@@ -1,0 +1,163 @@
+// SPDX-License-Identifier: MIT
+
+//go:build !js || !wasm
+
+package accounts_test
+
+import (
+	"testing"
+
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
+)
+
+// choose picks an entry of the menu in the open drawer.
+func choose(s *webuitest.Screen, entry string) {
+	inDrawer(s, "More")
+	s.Press("menuitem", entry)
+}
+
+func TestAddAccount(t *testing.T) {
+	app, api := household(t, checking())
+	s := open(t, app, api, "/accounts?open=new")
+	enter(s, "Name", "Holiday Fund")
+	s.Press("button", "Save account")
+	s.WaitFor("the refusal", has(s, "How much is in it now?"))
+	if n := len(kerneltest.All(t, app.Fixture, kernel.Accounts)); n != 1 {
+		t.Fatalf("%d accounts after a refused form", n)
+	}
+	enter(s, "How much is in it now?", "1,250.50")
+	s.Press("button", "Save account")
+	s.WaitFor("the message", has(s, "Account added"))
+	s.WaitFor("the drawer to close", closed(s))
+	s.WaitFor("the total", has(s, "You have $3,681.68 in cash and savings."))
+	s.Press("button", "Undo")
+	s.WaitFor("the total before", has(s, "You have $2,431.18 in cash and savings."))
+}
+
+func TestAddDebt(t *testing.T) {
+	app, api := household(t, checking())
+	s := open(t, app, api, "/accounts?open=new")
+	enter(s, "Name", "Blue Card")
+	s.Find("combobox", "Kind").Change("credit_card")
+	enter(s, "How much do you owe now?", "100")
+	enter(s, "Credit limit", "2000")
+	enter(s, "Interest per year (%)", "19.125")
+	s.Press("button", "Save account")
+	s.WaitFor("the debt", has(s, "owe $100 on cards"))
+	for _, a := range kerneltest.All(t, app.Fixture, kernel.Accounts) {
+		if a.Name != "Blue Card" {
+			continue
+		}
+		if rate, ok := a.RateAPR(); a.CreditLimit != usd(2_000_00) || !ok || rate != 19.125 || today(t, api, a.ID) != usd(-100_00) {
+			t.Errorf("stored %+v", a)
+		}
+	}
+}
+
+func TestEditAccount(t *testing.T) {
+	app, api := household(t, checking(), sapphire())
+	s := open(t, app, api, "/accounts?edit=checking")
+	enter(s, "Name", "Shared Checking")
+	s.Press("button", "Save account")
+	s.WaitFor("the message", has(s, "Account saved"))
+	s.WaitFor("the account", has(s, "Shared Checking holds $2,431.18."))
+	if got := stored(t, app, "checking"); got.OpeningBalance != usd(2_431_18) || got.Type != domain.TypeChecking {
+		t.Errorf("editing the name changed more: %+v", got)
+	}
+	s.Press("button", "Undo")
+	s.WaitFor("the name before", has(s, "Everyday Checking holds"))
+}
+
+func TestEditConflict(t *testing.T) {
+	app, api := household(t, checking())
+	s := open(t, app, api, "/accounts?edit=checking")
+	enter(s, "Name", "Mine")
+	theirs := checking()
+	theirs.Name = "Theirs"
+	kerneltest.Seed(t, app.Fixture, kernel.Accounts, theirs)
+	s.Press("button", "Save account")
+	s.Press("button", "Use mine")
+	s.WaitFor("the message", has(s, "Account saved"))
+	if got := stored(t, app, "checking").Name; got != "Mine" {
+		t.Errorf("the name is %q", got)
+	}
+}
+
+func TestArchiveRestoreRemove(t *testing.T) {
+	app, api := household(t, checking(), savings())
+	s := open(t, app, api, "/accounts?open=savings")
+	choose(s, "Archive")
+	s.WaitFor("the message", has(s, "Account archived"))
+	s.WaitFor("the drawer to close", closed(s))
+	s = open(t, app, api, "/accounts?open=savings")
+	choose(s, "Restore")
+	s.WaitFor("the message", has(s, "Account restored"))
+	s = open(t, app, api, "/accounts?open=savings")
+	choose(s, "Delete account")
+	s.WaitFor("the message", has(s, "Account deleted"))
+	s.Press("button", "Undo")
+	s.WaitFor("the account to return", has(s, "Rainy Day Savings"))
+}
+
+func TestMoveMoney(t *testing.T) {
+	app, api := household(t, checking(), savings(), sapphire())
+	s := open(t, app, api, "/accounts?open=transfer&account=checking&to=savings")
+	enter(s, "Amount", "500")
+	s.WaitFor("what it does", has(s, "Everyday Checking: $2,431.18 becomes $1,931.18"))
+	s.WaitFor("what it does there", has(s, "Rainy Day Savings: $9,310 becomes $9,810"))
+	s.Press("button", "Move money")
+	s.WaitFor("the message", has(s, "Money moved"))
+	if from, to := today(t, api, "checking"), today(t, api, "savings"); from != usd(1_931_18) || to != usd(9_810_00) {
+		t.Errorf("the accounts hold %v and %v", from, to)
+	}
+	s.Press("button", "Undo")
+	s.WaitFor("the money to return", func() bool { return today(t, api, "checking") == usd(2_431_18) })
+}
+
+// Other pages link to a move with its amount and its day.
+func TestMoveFromAnotherPage(t *testing.T) {
+	app, api := household(t, checking(), savings())
+	s := open(t, app, api, "/accounts?open=transfer&account=checking&to=savings&amount=250.5&day=2026-03-20")
+	s.WaitFor("what it does", has(s, "Everyday Checking: $2,431.18 becomes $2,180.68"))
+	if day := s.Field("Day").Value(); day != "2026-03-20" {
+		t.Errorf("the day is %q", day)
+	}
+	s = open(t, app, api, "/accounts?open=transfer&account=checking&amount=lots&day=soon")
+	if amount := s.Field("Amount").Value(); amount != "" {
+		t.Errorf("the amount is %q", amount)
+	}
+}
+
+func TestPayACard(t *testing.T) {
+	app, api := household(t, checking(), sapphire())
+	s := open(t, app, api, "/accounts?open=sapphire")
+	inDrawer(s, "Pay")
+	s.Field("From").Change("checking")
+	enter(s, "Amount", "112.40")
+	s.WaitFor("what is owed then", has(s, "Sapphire Card: you owe $500 instead of $612.40"))
+	s.Press("button", "Move money")
+	s.WaitFor("the message", has(s, "Money moved"))
+	if got := today(t, api, "sapphire"); got != usd(-500_00) {
+		t.Errorf("the card stands at %v", got)
+	}
+}
+
+func TestMoveBetweenCurrencies(t *testing.T) {
+	euro := asset("euro", "Girokonto", domain.TypeChecking, 0)
+	euro.Currency, euro.OpeningBalance = "EUR", money.New(90_00, "EUR")
+	app, api := household(t, checking(), euro)
+	s := open(t, app, api, "/accounts?open=transfer&account=checking&to=euro")
+	s.WaitFor("the question", has(s, "There is no exchange rate between the two accounts"))
+	enter(s, "Amount", "100")
+	enter(s, "Arrives as", "92")
+	s.WaitFor("what it does there", has(s, "Girokonto: €90 becomes €182"))
+	s.Press("button", "Move money")
+	s.WaitFor("the message", has(s, "Money moved"))
+	if got := today(t, api, "euro"); got != money.New(182_00, "EUR") {
+		t.Errorf("the account holds %v", got)
+	}
+}

@@ -10,10 +10,10 @@ import (
 
 func TestFilterGroupsBySourceDoc173(t *testing.T) {
 	txns := map[string]domain.Transaction{
-		"stmt-1":  {ID: "stmt-1", AccountID: "chk", SourceDocID: "doc-new"},
-		"old-1":   {ID: "old-1", AccountID: "chk", SourceDocID: ""},
-		"card-1":  {ID: "card-1", AccountID: "cc", SourceDocID: "doc-old"},
-		"card-2":  {ID: "card-2", AccountID: "cc", SourceDocID: ""},
+		"stmt-1": {ID: "stmt-1", AccountID: "chk", SourceDocID: "doc-new"},
+		"old-1":  {ID: "old-1", AccountID: "chk", SourceDocID: ""},
+		"card-1": {ID: "card-1", AccountID: "cc", SourceDocID: "doc-old"},
+		"card-2": {ID: "card-2", AccountID: "cc", SourceDocID: ""},
 	}
 	groups := []Group{
 		{IDs: []string{"card-1", "card-2"}}, // unrelated credit-card duplicate

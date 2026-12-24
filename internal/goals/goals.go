@@ -100,11 +100,9 @@ func Project(goal domain.Goal, monthly money.Money, from time.Time) (date time.T
 	// Pause honesty (#65): a paused goal contributes nothing until PausedUntil,
 	// so the amortization starts THERE — projecting from `from` while paused
 	// showed a landing date the pause makes impossible.
-	if goal.IsPaused(from) {
-		from = goal.PausedUntil
-	}
-	// Contributions land during the CURRENT month first (the same convention
-	// MonthlyNeeded amortizes with — its month count includes this month), so
+	from = SavingFrom(goal, from)
+	// Contributions land during the CURRENT month first (goalplan.MonthsLeft
+	// counts this month too), so
 	// the Nth and final payment happens in month N-1. Projecting the first
 	// payment a month out made "pay exactly the suggested monthly" read as one
 	// month late whenever the deadline fell mid-month.
@@ -112,108 +110,7 @@ func Project(goal domain.Goal, monthly money.Money, from time.Time) (date time.T
 	if rem.Amount%monthly.Amount != 0 {
 		payments++
 	}
-	return dateutil.AddMonths(from, payments-1), true, nil
-}
-
-// MonthlyNeeded returns the contribution per remaining month required to reach the
-// goal by its TargetDate, counting whole months from `from` (rounding a partial
-// month up, minimum one). It returns ok=false when the goal has no target date, is
-// already covered, or the target date is not in the future.
-//
-// Coverage-aware and month-to-month: the amount amortizes the COVERED remaining
-// gap (target − saved − earmarked) over the months left from `from`, so every
-// earmark, contribution, or passing month re-derives a fresh figure — set aside
-// more this month and next month's ask shrinks.
-func MonthlyNeeded(goal domain.Goal, from time.Time) (money.Money, bool, error) {
-	// Pause honesty (#65): while paused no contributions happen, so the gap
-	// amortizes over the months AFTER the pause lifts — otherwise the shown
-	// "needed / mo" undercounts what resuming will actually require. A pause
-	// extending past the target date leaves no contributing months at all, so
-	// the shifted `from` falls through the next check to ok=false.
-	if goal.IsPaused(from) {
-		from = goal.PausedUntil
-	}
-	if goal.TargetDate.IsZero() || !goal.TargetDate.After(from) {
-		return money.Money{}, false, nil
-	}
-	rem, err := CoveredRemaining(goal)
-	if err != nil {
-		return money.Money{}, false, err
-	}
-	if rem.IsZero() {
-		return money.Money{}, false, nil
-	}
-	months := (goal.TargetDate.Year()-from.Year())*12 + int(goal.TargetDate.Month()) - int(from.Month())
-	if goal.TargetDate.Day() > from.Day() {
-		months++ // a partial final month still needs a contribution
-	}
-	if months < 1 {
-		months = 1
-	}
-	per := rem.Amount / int64(months)
-	if rem.Amount%int64(months) != 0 {
-		per++
-	}
-	return money.New(per, rem.Currency), true, nil
-}
-
-// MonthlyAssignment returns the amount to assign to a goal each month under
-// zero-based budgeting, with ok=false when the goal takes no monthly assignment.
-// It prefers the goal's explicit MonthlyContribution — so an open-ended savings/
-// investing goal (no target date) can still take a flat monthly — and otherwise
-// falls back to the target-date-derived pace (MonthlyNeeded). Only financial goals
-// are assignable.
-func MonthlyAssignment(goal domain.Goal, from time.Time) (money.Money, bool, error) {
-	if !goal.IsFinancial() {
-		return money.Money{}, false, nil
-	}
-	if goal.MonthlyContribution.Amount > 0 {
-		return goal.MonthlyContribution, true, nil
-	}
-	return MonthlyNeeded(goal, from)
-}
-
-// Assignment is one active goal's monthly zero-based assignment, in base-currency
-// minor units — the per-goal line the Budgets savings section renders.
-type Assignment struct {
-	GoalID string
-	Name   string
-	Minor  int64
-}
-
-// MonthlyAssignments returns one Assignment per active, assignable goal, each
-// FX-converted to the base currency. Archived goals, non-financial goals, and
-// goals with no assignment (no explicit contribution and no future target date)
-// are skipped; a goal whose amount can't be converted (missing FX rate) is skipped
-// rather than aborting the whole list.
-func MonthlyAssignments(gs []domain.Goal, from time.Time, base string, rates currency.Rates) []Assignment {
-	var out []Assignment
-	for _, g := range gs {
-		if g.Archived {
-			continue
-		}
-		m, ok, err := MonthlyAssignment(g, from)
-		if err != nil || !ok || m.Amount <= 0 {
-			continue
-		}
-		conv, err := currency.ConvertBetween(m.Amount, m.Currency, base, rates)
-		if err != nil {
-			continue
-		}
-		out = append(out, Assignment{GoalID: g.ID, Name: g.Name, Minor: conv})
-	}
-	return out
-}
-
-// TotalMonthlyAssigned sums every active goal's MonthlyAssignment (base-currency
-// minor units) — the income assigned to savings/investments under zero-based
-// budgeting.
-func TotalMonthlyAssigned(gs []domain.Goal, from time.Time, base string, rates currency.Rates) int64 {
-	var total int64
-	for _, a := range MonthlyAssignments(gs, from, base, rates) {
-		total += a.Minor
-	}
-	return total
+	return dateutil.AddMonthsClamped(from, payments-1), true, nil
 }
 
 // OnTrack reports whether, at the given monthly contribution, the goal is

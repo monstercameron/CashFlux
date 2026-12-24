@@ -22,7 +22,7 @@ var payeeAliasKeys = Catalog{
 	"payeealias.addBtn":             "Add name",
 	"payeealias.empty":              "No custom merchant names yet. Add one, or rename a payee while editing a transaction.",
 	"payeealias.deleteConfirm":      "Remove the merchant name “%s”? Transactions keep their original names.",
-	"payeealias.needBoth":           "Enter both the original name and the name to show.",
+	"payeealias.deleted":            "Name removed.",
 
 	// TX7 — apply-to-similar recategorize offer, shown after a category change.
 	// %d = number of similar transactions found.

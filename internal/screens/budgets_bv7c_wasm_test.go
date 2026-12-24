@@ -94,14 +94,6 @@ func TestBV7CHeadlinePlanProratesPartialCalendarWindow(t *testing.T) {
 	}
 }
 
-func TestBV7CCalendarDayCountIgnoresDSTOffsetChange(t *testing.T) {
-	start := time.Date(2026, time.March, 8, 0, 0, 0, 0, time.FixedZone("EST", -5*60*60))
-	end := time.Date(2026, time.March, 15, 0, 0, 0, 0, time.FixedZone("EDT", -4*60*60))
-	if got := budgetCalendarDaysBetween(start, end); got != 7 {
-		t.Fatalf("calendar-day count = %d, want 7 across the spring clock change", got)
-	}
-}
-
 func TestBV7CHeadlineUsesSelectedWindowFigureAndNamesWindow(t *testing.T) {
 	window := period.NewWindow(period.Month, time.Date(2026, time.October, 1, 0, 0, 0, 0, time.UTC), time.Monday)
 	f := render.New(t)

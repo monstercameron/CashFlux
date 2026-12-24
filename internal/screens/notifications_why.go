@@ -5,7 +5,7 @@
 package screens
 
 import (
-	"github.com/monstercameron/CashFlux/internal/notify"
+	"github.com/monstercameron/CashFlux/internal/kernel/notifications"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 	"github.com/monstercameron/GoWebComponents/v8/css"
 	. "github.com/monstercameron/GoWebComponents/v8/html/shorthand"
@@ -28,7 +28,7 @@ import (
 // Alerts written before this shipped carry no Reason and simply show no drawer.
 // Backfilling one would mean recomputing against today's data, which answers a
 // different question from the one the reader asked.
-func notifyWhyDrawer(id string, r notify.Reason) ui.Node {
+func notifyWhyDrawer(id string, r notifications.Why) ui.Node {
 	if r.Empty() {
 		return Fragment()
 	}

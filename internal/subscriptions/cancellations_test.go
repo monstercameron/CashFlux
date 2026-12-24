@@ -16,7 +16,7 @@ func date(y int, m time.Month, d int) time.Time {
 }
 
 func TestChargedAfterCancel(t *testing.T) {
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.1}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.1})}
 
 	cancels := []domain.SubscriptionCancellation{
 		{ID: "c1", SubName: "Netflix", CancelledOn: date(2026, 3, 2)},
@@ -60,7 +60,7 @@ func TestChargedAfterCancel(t *testing.T) {
 }
 
 func TestChargedAfterCancel_CaseInsensitive(t *testing.T) {
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{})}
 	cancels := []domain.SubscriptionCancellation{
 		{ID: "c1", SubName: "NETFLIX", CancelledOn: date(2026, 1, 1)},
 	}
@@ -78,7 +78,7 @@ func TestChargedAfterCancel_CaseInsensitive(t *testing.T) {
 
 func TestChargedAfterCancel_FXConversion(t *testing.T) {
 	// 1 EUR = 1.1 USD; a €10 charge is $11.00
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.1}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.1})}
 	cancels := []domain.SubscriptionCancellation{
 		{ID: "c1", SubName: "Deezer", CancelledOn: date(2026, 1, 1)},
 	}
@@ -98,7 +98,7 @@ func TestChargedAfterCancel_FXConversion(t *testing.T) {
 }
 
 func TestChargedAfterCancel_MultipleCancels(t *testing.T) {
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{})}
 	cancels := []domain.SubscriptionCancellation{
 		{ID: "c1", SubName: "ServiceA", CancelledOn: date(2026, 1, 10)},
 		{ID: "c2", SubName: "ServiceB", CancelledOn: date(2026, 2, 5)},
@@ -118,7 +118,7 @@ func TestChargedAfterCancel_MultipleCancels(t *testing.T) {
 }
 
 func TestChargedAfterCancel_EmptyCancels(t *testing.T) {
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{})}
 	txns := []domain.Transaction{
 		{ID: "t1", Desc: "Netflix", Date: date(2026, 4, 1), Amount: money.New(-1599, "USD")},
 	}

@@ -1,0 +1,127 @@
+// SPDX-License-Identifier: MIT
+
+package recurring
+
+import (
+	"context"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
+
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
+
+	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
+)
+
+// opening says whether the money reaches, and leads to what is behind the answer.
+func opening(ctx context.Context, s sheet) *design.Opening {
+	if s.Today.IsZero() || s.Empty {
+		return nil
+	}
+	out := &design.Opening{Answer: answer(ctx, s)}
+	link := func(id string, label kit.Text, at panel) {
+		out.Links = append(out.Links, widgets.Action{ID: id, Label: label, Href: at.href()})
+	}
+	link("sum", kit.Msg("web.recurring.link.sum"), panel{openVerb, sumID})
+	if n := s.Review.Count; n > 0 {
+		link("check", kit.Lit(plural(ctx, "web.recurring.link.check", n)), panel{openVerb, checkID})
+	}
+	switch s.Opening.Case {
+	case recurring.CaseTight, recurring.CaseUnderKeep, recurring.CaseRunsOut:
+		link("help", kit.Msg("web.recurring.link.help"), panel{openVerb, helpID})
+	}
+	if s.CanEdit && s.Forecast.NextIncome.IsZero() {
+		out.Links = append(out.Links, widgets.Action{ID: "pay", Label: kit.Msg("web.recurring.link.pay"),
+			Href: "?" + url.Values{openVerb: {design.OpenNew}, wayKey: {comesIn}}.Encode()})
+	}
+	for _, need := range s.Needs {
+		out.Attention = append(out.Attention, attention(ctx, s, need))
+	}
+	return out
+}
+
+func attention(ctx context.Context, s sheet, need recurring.Need) design.Attention {
+	name, amount := design.Word("name", need.Name), design.Word("amount", design.AmountText(need.Amount.Amount))
+	id := string(need.Kind) + "-" + need.ID + need.Name
+	if need.Kind == recurring.ChargingAgain {
+		return design.Attention{
+			ID: id, Tone: design.Watch, Text: design.Say("web.recurring.need.charging", name, amount, design.Word("day", onDay(ctx, need.Day, s.Today))),
+			Action: widgets.Action{ID: "do-" + id, Label: kit.Msg("web.recurring.act.review"), Href: panel{openVerb, checkID}.href()},
+		}
+	}
+	out := design.Attention{ID: id, Tone: design.Bad, Text: after("web.recurring.need.short", need.Cause, name, amount, design.Word("day", onDay(ctx, need.Day, s.Today)))}
+	if s.CanEdit {
+		out.Action = widgets.Action{ID: "do-" + id, Label: kit.Msg("web.recurring.act.move"), Href: transferTo(need.ID)}
+	}
+	return out
+}
+
+// answer is about the whole household, cash and savings together. What is late comes first.
+func answer(ctx context.Context, s sheet) []design.Sentence {
+	o := s.Opening
+	until := design.Word("day", design.Day(ctx, o.Until, s.Today))
+	amount := func(text string, tone design.Tone) design.Part { return design.Figure("amount", text, tone) }
+	on := func(day time.Time) design.Part { return design.Word("on", onDay(ctx, day, s.Today)) }
+	var out []design.Sentence
+	if o.Late > 0 {
+		out = append(out, late(s))
+	}
+	switch o.Case {
+	case recurring.CaseNoCash:
+		out = append(out, design.Say("web.recurring.answer.noCash"))
+	case recurring.CaseNothingDue:
+		out = append(out, design.Say("web.recurring.answer.none", until))
+	case recurring.CaseRunsOut:
+		out = append(out, after("web.recurring.answer.short", o.ShortAfter, amount(design.AmountText(o.Short.Amount), design.Bad), on(o.Short.Day)))
+		if o.Low.Day.After(o.Short.Day) {
+			out = append(out, design.Say("web.recurring.answer.worse", amount(size(o.Low.Amount), design.Bad), on(o.Low.Day)))
+		}
+	case recurring.CaseUnderKeep:
+		out = append(out, design.Say("web.recurring.answer.tight", until, amount(design.AmountText(o.Low.Amount), design.Watch), on(o.Low.Day)),
+			design.Say("web.recurring.answer.keep", design.Word("keep", design.AmountText(o.Keep))))
+	case recurring.CaseTight:
+		out = append(out, design.Say("web.recurring.answer.tight", until, amount(design.AmountText(o.Low.Amount), design.Watch), on(o.Low.Day)))
+	default:
+		if o.Late > 0 {
+			out = append(out, design.SayCount("web.recurring.answer.lateEnough", o.Late, until))
+			break
+		}
+		out = append(out, design.Say("web.recurring.answer.enough", until, amount(design.AmountText(o.Low.Amount), design.Plain)))
+	}
+	if len(o.Missing) > 0 {
+		out = append(out, design.Say("web.recurring.answer.missing", design.Word("currencies", strings.Join(o.Missing, ", "))))
+	}
+	return out
+}
+
+// late says how many bills are late and what they come to. While a filter hides some of them the sum
+// is not that of all, and neither is one without an exchange rate or with what a card paid.
+func late(s sheet) design.Sentence {
+	for _, stretch := range s.Ahead {
+		if stretch.Kind == recurring.StretchLate && stretch.Count == s.Opening.Late && len(stretch.ToPay.Missing) == 0 {
+			return design.SayCount("web.recurring.answer.lateSum", s.Opening.Late, design.Figure("amount", design.AmountText(stretch.ToPay.Amount), design.Bad))
+		}
+	}
+	return design.SayCount("web.recurring.answer.late", s.Opening.Late)
+}
+
+// after is a sentence that names the bill after which something happens, when it is known.
+func after(key, bill string, parts ...design.Part) design.Sentence {
+	if bill == "" {
+		return design.Say(key, parts...)
+	}
+	return design.Say(key+".after", append(parts, design.Word("bill", bill))...)
+}
+
+// onDay writes a day for the middle of a sentence: "tomorrow", "on Monday", "on Dec 28".
+func onDay(ctx context.Context, day, today time.Time) string {
+	text := design.Day(ctx, day, today)
+	if day.Sub(today).Abs() <= 24*time.Hour {
+		return text
+	}
+	return i18n.T(ctx, "web.recurring.on", i18n.Str("day", text))
+}

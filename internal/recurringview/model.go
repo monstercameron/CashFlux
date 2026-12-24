@@ -241,8 +241,7 @@ func Build(flows []domain.Recurring, now time.Time, base string, rates currency.
 		if !flow.Active() {
 			continue
 		}
-		date := flow.NextDue
-		for i := 0; i < 8 && !calendarDay(date).After(cutoff); i++ {
+		for _, date := range shownDates(flow, cutoff) {
 			fact := OccurrenceFact{
 				Recurring: flow,
 				Date:      date,
@@ -277,7 +276,6 @@ func Build(flows []domain.Recurring, now time.Time, base string, rates currency.
 				}
 			}
 			model.Occurrences = append(model.Occurrences, fact)
-			date = flow.Cadence.Next(date)
 		}
 	}
 	sort.SliceStable(model.Flows, func(i, j int) bool {
@@ -290,4 +288,20 @@ func Build(flows []domain.Recurring, now time.Time, base string, rates currency.
 		model.UpcomingIn, model.UpcomingOut = upcomingIn, upcomingOut
 	}
 	return model
+}
+
+// shownDates returns when the next payments of a flow are due, up to a day.
+func shownDates(flow domain.Recurring, cutoff time.Time) []time.Time {
+	var out []time.Time
+	date := flow.NextDue
+	for i := 0; i < 8 && !calendarDay(date).After(cutoff); i++ {
+		if !flow.MovedAway(date) {
+			out = append(out, date)
+		}
+		date = flow.DueAfter(date)
+	}
+	for _, moved := range flow.MovedIn(time.Time{}, cutoff) {
+		out = append(out, moved.Day)
+	}
+	return out
 }

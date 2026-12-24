@@ -1,0 +1,107 @@
+// SPDX-License-Identifier: MIT
+
+package assistant
+
+import (
+	"context"
+	"strings"
+
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
+
+	"github.com/monstercameron/CashFlux/internal/kernel/assistant"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
+)
+
+const (
+	aiSettings       = "/settings?view=ai"
+	currencySettings = "/settings?view=currencies"
+)
+
+// opening is what each view says first. An open conversation is its own answer.
+func (p *page) opening(ctx context.Context, t *rx.Track) *design.Opening {
+	start, ok := p.start.Get(t)
+	if !ok || start.Empty || p.isOpen(t) {
+		return nil
+	}
+	out := &design.Opening{Attention: attention(start.Service)}
+	switch p.view(t) {
+	case insightsView:
+		if now, _ := p.insights.Get(t); !now.Today.IsZero() {
+			out.Answer = monthAnswer(ctx, now)
+		}
+	case automationsView:
+		if now, _ := p.runs.Get(t); now.Digest != "" {
+			out.Answer = costAnswer(now)
+		}
+	default:
+		out.Answer, out.Links = findingsAnswer(ctx, start)
+	}
+	return out
+}
+
+func attention(service assistant.Service) []design.Attention {
+	switch service.State {
+	case assistant.LimitReached:
+		text := design.Say("web.assistant.limit.reached")
+		if service.Limit != nil {
+			text = design.Say("web.assistant.limit.reachedOf", design.Word("amount", design.AmountText(*service.Limit)))
+		}
+		return []design.Attention{{ID: "limit", Tone: design.Watch, Text: text,
+			Action: widgets.Action{ID: "limit-change", Label: kit.Msg("web.assistant.limit.change"), Href: aiSettings}}}
+	case assistant.KeyRefused:
+		return []design.Attention{{ID: "key", Tone: design.Watch, Text: design.Say("web.assistant.key.refused", design.Word("service", service.Name)),
+			Action: widgets.Action{ID: "key-check", Label: kit.Msg("web.assistant.key.check"), Href: aiSettings}}}
+	}
+	return nil
+}
+
+func findingsAnswer(ctx context.Context, start assistant.Page) ([]design.Sentence, []widgets.Action) {
+	currencies := strings.Join(start.Unchecked, ", ")
+	switch {
+	case start.Findings > 0 && start.First != nil:
+		see := kit.Msg("web.assistant.answer.see")
+		if start.Findings > 1 {
+			see = kit.Lit(count(ctx, "web.assistant.answer.seeAll", start.Findings))
+		}
+		return []design.Sentence{
+			design.SayCount("web.assistant.answer.findings", start.Findings, design.Word("finding", said(ctx, start.First.Says, start.Today))),
+		}, []widgets.Action{{ID: "see", Label: see, Href: to("/assistant", viewKey, insightsView)}}
+	case currencies != "":
+		return []design.Sentence{design.Say("web.assistant.answer.partial", design.Word("currencies", currencies))},
+			[]widgets.Action{{ID: "rate", Label: kit.Lit(design.Say("web.assistant.answer.rate", design.Word("currencies", currencies)).String(ctx)), Href: currencySettings}}
+	}
+	return []design.Sentence{design.Say("web.assistant.answer.none")}, nil
+}
+
+func monthAnswer(ctx context.Context, now assistant.Insights) []design.Sentence {
+	m := now.Month
+	if m.Spent.Amount.IsZero() && len(m.Spent.Missing) == 0 {
+		return []design.Sentence{design.Say("web.assistant.month.none")}
+	}
+	key := map[assistant.Comparison]string{
+		assistant.More: "web.assistant.month.more", assistant.Less: "web.assistant.month.less", assistant.Same: "web.assistant.month.same",
+		assistant.NotCompared: "web.assistant.month.first",
+	}[m.Compared]
+	out := []design.Sentence{design.Say(key,
+		design.Figure("amount", design.AmountText(m.Spent.Amount), design.Plain), design.Figure("change", design.AmountText(m.Difference), design.Plain),
+		design.Word("before", design.Day(ctx, m.Before, now.Today)))}
+	if mover := map[assistant.Comparison]string{assistant.More: "web.assistant.month.rose", assistant.Less: "web.assistant.month.fell"}[m.MoverCompared]; mover != "" {
+		out = append(out, design.Say(mover, design.Word("category", m.Mover)))
+	}
+	if len(m.Spent.Missing) > 0 {
+		out = append(out, design.Say("web.assistant.month.missing", design.Word("currencies", strings.Join(m.Spent.Missing, ", "))))
+	}
+	return out
+}
+
+func costAnswer(now assistant.Automations) []design.Sentence {
+	out := []design.Sentence{design.Say("web.assistant.auto.none")}
+	cost := design.Figure("amount", design.AmountText(now.Cost.Total), design.Plain)
+	if limit := now.Service.Limit; limit != nil {
+		return append(out, design.Say("web.assistant.auto.costOf", cost, design.Word("limit", design.AmountText(*limit))))
+	}
+	return append(out, design.Say("web.assistant.auto.cost", cost))
+}

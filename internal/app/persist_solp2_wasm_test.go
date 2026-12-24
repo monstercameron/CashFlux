@@ -8,7 +8,6 @@ import (
 	"encoding/json"
 	"errors"
 	"reflect"
-	"strings"
 	"testing"
 	"time"
 
@@ -21,7 +20,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/history"
 	"github.com/monstercameron/CashFlux/internal/keyring"
 	"github.com/monstercameron/CashFlux/internal/money"
-	"github.com/monstercameron/CashFlux/internal/notify"
 	"github.com/monstercameron/CashFlux/internal/screens"
 	"github.com/monstercameron/CashFlux/internal/store"
 	"github.com/monstercameron/CashFlux/internal/uistate"
@@ -565,44 +563,14 @@ func TestSOLP2SlicedMirrorEncodingAndCancellation(t *testing.T) {
 	}
 }
 
-func TestSOLP2NotifyJobProfile3300(t *testing.T) {
-	a := solp1App(t)
-	job := newNotifyCandidateJob(a, time.Now(), notify.RuleConfig{})
-	var longest time.Duration
-	steps := 0
-	for {
-		start := time.Now()
-		done := job.Step()
-		longest = max(longest, time.Since(start))
-		steps++
-		if done {
-			break
-		}
-	}
-	t.Logf("SOLP2 notification producers: steps=%d longest=%.3f ms", steps, float64(longest.Microseconds())/1000)
-	if longest > 50*time.Millisecond {
-		t.Fatalf("notification slice exceeded 50 ms: %s", longest)
-	}
-	if steps < 10 {
-		t.Fatal("candidate producers were not separated")
-	}
-	// No dropped or renamed candidates: the preview and scheduled runner share
-	// this exact producer list, including owner routing.
-	for _, candidate := range job.candidates {
-		if strings.TrimSpace(candidate.RuleID) == "" {
-			t.Fatal("candidate lost its rule")
-		}
-	}
-}
-
 func TestSOLP2NotificationObserverDefersAndCancelsObsoleteWork(t *testing.T) {
 	a := solp1App(t)
-	oldSuspended := suspendAutosave
-	suspendAutosave = false
+	oldSuspended, oldHydrated := suspendAutosave, hydrationSucceeded
+	suspendAutosave, hydrationSucceeded = false, true
 	_ = a.Transactions()
 	oldObserve := notifySliceObserve
 	t.Cleanup(func() {
-		suspendAutosave = oldSuspended
+		suspendAutosave, hydrationSucceeded = oldSuspended, oldHydrated
 		notifySchedule.epoch++
 		if notifySchedule.timer != nil {
 			notifySchedule.timer.Stop()
@@ -614,7 +582,7 @@ func TestSOLP2NotificationObserverDefersAndCancelsObsoleteWork(t *testing.T) {
 		notifySchedule.timer.Stop()
 	}
 	steps := make(chan uint64, 4)
-	notifySliceObserve = func(time.Duration) {
+	notifySliceObserve = func() {
 		select {
 		case steps <- notifySchedule.epoch:
 		default:
@@ -650,7 +618,7 @@ func TestSOLP2NotificationObserverDefersAndCancelsObsoleteWork(t *testing.T) {
 	}
 }
 
-func TestSOLP2NotificationHighExpenseSlices3300(t *testing.T) {
+func TestSOLP2NotificationCheckTime3300(t *testing.T) {
 	a := solp1App(t)
 	rows := a.Transactions()
 	for i := range rows {
@@ -659,18 +627,51 @@ func TestSOLP2NotificationHighExpenseSlices3300(t *testing.T) {
 	if err := a.Store().PutTransactionsAtomic(rows); err != nil {
 		t.Fatal(err)
 	}
-	job := newNotifyCandidateJob(a, time.Now(), notify.RuleConfig{})
-	var longest time.Duration
-	for {
-		start := time.Now()
-		done := job.Step()
-		longest = max(longest, time.Since(start))
-		if done {
-			break
+	var took []time.Duration
+	notifyCheckObserve = func(d time.Duration) { took = append(took, d) }
+	t.Cleanup(func() {
+		notifyCheckObserve = nil
+		notifySchedule.epoch++
+		stopNotifyTimer()
+	})
+	checkAlerts(a)
+	checked := a.Rev()
+	checkAlerts(a)
+	if a.Rev() != checked {
+		t.Error("a check that finds nothing new wrote something")
+	}
+	rows[0].Desc = "Changed"
+	if err := a.PutTransaction(rows[0]); err != nil {
+		t.Fatal(err)
+	}
+	checkAlerts(a)
+	read := readTime(t, rows)
+	t.Logf("SOLP2 notification check over %d rows: first %s, unchanged %s, after one edit %s, reading them once %s", len(rows), took[0], took[1], took[2], read)
+	if took[2] > maxReads*read {
+		t.Errorf("the check after one edit took %s, as long as reading every row %.1f times", took[2], float64(took[2])/float64(read))
+	}
+}
+
+// maxReads is how many times as long as reading every row once a check may take. Of 20 runs on GitHub
+// the quickest took 3.3 times as long and the slowest, before the browser had compiled anything, 4.2.
+const maxReads = 8
+
+// readTime is how long this machine needs now to read the rows from JSON once. It is the clock for work
+// that grows with the rows: a time in milliseconds would measure the machine, and how far the browser
+// has got with compiling, instead of the work.
+func readTime(t *testing.T, rows []domain.Transaction) time.Duration {
+	t.Helper()
+	stored, err := json.Marshal(rows)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const times = 5
+	start := time.Now()
+	for range times {
+		var read []domain.Transaction
+		if err := json.Unmarshal(stored, &read); err != nil {
+			t.Fatal(err)
 		}
 	}
-	t.Logf("SOLP2 high-expense notifications: rows=3300 longest=%s candidates=%d", longest, len(job.candidates))
-	if longest > 50*time.Millisecond {
-		t.Fatalf("notification slice exceeded 50 ms: %s", longest)
-	}
+	return time.Since(start) / times
 }

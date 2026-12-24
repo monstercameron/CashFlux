@@ -3,6 +3,7 @@
 package tasksort
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -60,6 +61,48 @@ func TestReorderAdjacentOnlyChangesTwo(t *testing.T) {
 	applied := applyChanges(tasks, changed)
 	if got := ids(OrderBy(applied, ModeManual)); !eq(got, []string{"b", "a", "c"}) {
 		t.Fatalf("got %v, want [b a c]", got)
+	}
+}
+
+func TestReorderDownTakesTheTargetsSlot(t *testing.T) {
+	tasks := []domain.Task{mkT("a", 0, ""), mkT("b", 1, ""), mkT("c", 2, "")}
+	for target, want := range map[string][]string{"b": {"b", "a", "c"}, "c": {"b", "c", "a"}} {
+		changed, ok := Reorder(tasks, "a", target)
+		if !ok {
+			t.Fatalf("Reorder(a,%s) refused", target)
+		}
+		if got := ids(OrderBy(applyChanges(tasks, changed), ModeManual)); !eq(got, want) {
+			t.Errorf("a onto %s = %v, want %v", target, got, want)
+		}
+	}
+}
+
+// Every task keeps exactly one place, and the moved one ends up where the target was.
+func TestReorderKeepsEveryTaskOnce(t *testing.T) {
+	var tasks []domain.Task
+	for i, id := range []string{"a", "b", "c", "d", "e", "f"} {
+		tasks = append(tasks, mkT(id, i%2, "")) // positions shared, as before any drag
+	}
+	for _, src := range tasks {
+		for _, target := range tasks {
+			if src.ID == target.ID {
+				continue
+			}
+			before := ids(OrderBy(tasks, ModeManual))
+			changed, ok := Reorder(tasks, src.ID, target.ID)
+			if !ok {
+				t.Fatalf("Reorder(%s,%s) refused", src.ID, target.ID)
+			}
+			after := ids(OrderBy(applyChanges(tasks, changed), ModeManual))
+			if after[slices.Index(before, target.ID)] != src.ID {
+				t.Errorf("%s onto %s: %v became %v", src.ID, target.ID, before, after)
+			}
+			slices.Sort(before)
+			slices.Sort(after)
+			if !eq(before, after) {
+				t.Errorf("%s onto %s lost or repeated a task: %v", src.ID, target.ID, after)
+			}
+		}
 	}
 }
 

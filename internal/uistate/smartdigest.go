@@ -34,7 +34,7 @@ func LoadDigestDeliveredLog() notify.DeliveredLog {
 // at 120 entries (enough to hold 10 years of weekly keys) so it never grows
 // without bound. The oldest keys are dropped when the cap is exceeded — the
 // worst case is a period that was already delivered could post again, which is
-// acceptable since the feed's ID-based dedup in PrependNotifyFeed provides a
+// acceptable since the notifications area posts an ID only once: a
 // second line of defence.
 func SaveDigestDeliveredLog(log notify.DeliveredLog) {
 	const cap = 120

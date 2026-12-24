@@ -31,6 +31,37 @@ func ResolveViewPeriod(start, end, now time.Time, weekStart time.Weekday, payCyc
 	return ViewPeriod{Anchor: anchor, Now: now, WeekStart: weekStart, PayCycleAnchor: payCycleAnchor}
 }
 
+// For returns when to measure a budget in a view that ends before end: the moment of the view, or the
+// first day of the budget when it began later. ok is false for a budget that begins after the view. A
+// budget with a period shorter than a month can begin in the middle of one.
+func (p ViewPeriod) For(b domain.Budget, end time.Time) (at ViewPeriod, ok bool) {
+	if b.EffectiveFrom.IsZero() {
+		return p, true
+	}
+	begins := dateutil.DayStart(b.EffectiveFrom)
+	if p.Anchor.Before(begins) {
+		p.Anchor = begins
+	}
+	return p, begins.Before(end)
+}
+
+// Begun reports whether a budget began by the day of the view. Until then it has no limit, so nothing can be
+// over it.
+func (p ViewPeriod) Begun(b domain.Budget) bool {
+	return b.EffectiveFrom.IsZero() || b.EffectiveFrom.Format(time.DateOnly) <= p.Anchor.Format(time.DateOnly)
+}
+
+// Own returns the view for a budget that began within its month but after its day, and by now: that is its
+// first day. A month that is over is looked at from its first day, and until a budget began it has no limit.
+// For every other budget it is the view itself.
+func (p ViewPeriod) Own(b domain.Budget) ViewPeriod {
+	at, within := p.For(b, dateutil.AddMonths(dateutil.MonthStart(p.Anchor), 1))
+	if !within || at.Anchor.After(p.Now) {
+		return p
+	}
+	return at
+}
+
 // ViewInput contains the immutable ledger inputs for evaluating one budget.
 type ViewInput struct {
 	// Ledger is an explicit scope-local refund read model. When nil, the legacy
@@ -43,6 +74,14 @@ type ViewInput struct {
 	Rates                   currency.Rates
 	Base                    string
 	PoolRollover, ShowPrior bool
+	// HouseholdMethod is how the household budgets. A budget can have a method of its own.
+	HouseholdMethod Methodology
+}
+
+// Carries reports whether what is left in a budget, or missing from it, stays in it for the next period:
+// either the budget is set to, or it is an envelope.
+func (in ViewInput) Carries(b domain.Budget) bool {
+	return b.Rollover || in.HouseholdMethod.Of(b) == MethodEnvelope
 }
 
 // ViewIssue identifies a failed or informational step without hiding successfully evaluated figures.
@@ -169,7 +208,11 @@ func EvaluateViewBudget(b domain.Budget, in ViewInput) ViewBudget {
 	commitBudget := b
 	commitBudget.CategoryIDs = ScopeOf(b, v.Covers).CategoryIDs
 	if !b.IsSaving() {
-		v.Committed, err = CommittedWithRates(commitBudget, in.Recurring, in.Transactions, st.Remaining, start, end, in.Rates)
+		upcoming := in.Recurring
+		if !p.Now.IsZero() && !p.Now.Before(end) {
+			upcoming = nil // a period that is over has no bills left to pay
+		}
+		v.Committed, err = CommittedWithRates(commitBudget, upcoming, in.Transactions, st.Remaining, start, end, in.Rates)
 		if err == nil {
 			v.FreeAfterCommitted, err = st.Remaining.Sub(v.Committed.Required)
 		}
@@ -190,7 +233,7 @@ func EvaluateViewBudget(b domain.Budget, in ViewInput) ViewBudget {
 	postedRecurring := money.Zero(st.Spent.Currency)
 	var matchErr error
 	if !b.IsSaving() {
-		postedRecurring, matchErr = matchedRecurringPosted(commitBudget, in.Recurring, in.Transactions, start, end, st.Spent.Currency, in.Rates)
+		postedRecurring, matchErr = PostedRecurring(commitBudget, in.Recurring, in.Transactions, start, end, st.Spent.Currency, in.Rates)
 		if matchErr != nil {
 			v.issue("match posted recurring spending", matchErr)
 		}
@@ -216,7 +259,11 @@ func EvaluateViewBudget(b domain.Budget, in ViewInput) ViewBudget {
 		v.PaceOver = pace.OverBy
 	}
 	if st.Remaining.Amount > 0 {
-		left := int((end.Sub(p.Now).Hours() + 23) / 24)
+		from := p.Now
+		if from.Before(start) {
+			from = start // a period that has not begun is spread over its own days
+		}
+		left := int((end.Sub(from) + 23*time.Hour) / (24 * time.Hour))
 		if left > 0 {
 			v.RestPerDay, err = money.MulDiv(st.Remaining.Amount, 1, int64(left), money.RoundTowardZero)
 			if err != nil {
@@ -235,7 +282,9 @@ func EvaluateViewBudget(b domain.Budget, in ViewInput) ViewBudget {
 	return v
 }
 
-func matchedRecurringPosted(budget domain.Budget, recurrings []domain.Recurring, posted []domain.Transaction, start, end time.Time, targetCurrency string, rates currency.Rates) (money.Money, error) {
+// PostedRecurring adds up what posted transactions paid for the recurring charges a budget tracks, from
+// start to before end, in one currency. A charge that is spread over months is not in it.
+func PostedRecurring(budget domain.Budget, recurrings []domain.Recurring, posted []domain.Transaction, start, end time.Time, targetCurrency string, rates currency.Rates) (money.Money, error) {
 	total := money.Zero(targetCurrency)
 	for _, recurring := range recurrings {
 		if !recurring.Active() || !recurring.Amount.IsNegative() || recurring.CategoryID == "" || !budget.TracksCategory(recurring.CategoryID) || recurring.Smooths() {
@@ -273,7 +322,7 @@ func (v *ViewBudget) effectiveBudget(in ViewInput) domain.Budget {
 	}
 	eval.Limit = base
 	v.Status.Base = base
-	if b.Rollover {
+	if in.Carries(b) {
 		chain, err := EvaluateRolloverView(b, in, v.Covers)
 		if err != nil {
 			v.fail("evaluate prior rollover period", err)
@@ -316,7 +365,7 @@ func (v *ViewBudget) effectiveBudget(in ViewInput) domain.Budget {
 		}
 	}
 	v.Boost = eval.PeriodBoosts[PeriodKeyWithWeekStart(b.Period, p.Anchor, p.PayCycleAnchor, p.WeekStart)]
-	if v.Boost != 0 && !b.Rollover {
+	if v.Boost != 0 && !in.Carries(b) {
 		var err error
 		eval.Limit, err = eval.Limit.Add(money.New(v.Boost, eval.Limit.Currency))
 		if err != nil {

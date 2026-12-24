@@ -2,24 +2,64 @@
 
 package aiprovider
 
-import "testing"
+import (
+	"errors"
+	"testing"
+)
 
-func TestResolveBaseURL(t *testing.T) {
-	const def = "https://api.openai.com/v1"
-	cases := []struct {
-		override, fallback, want string
-	}{
-		{"", def, def},    // no override -> default
-		{"   ", def, def}, // blank override -> default
-		{"http://localhost:11434/v1", def, "http://localhost:11434/v1"},   // override wins
-		{"http://localhost:1234/v1/", def, "http://localhost:1234/v1"},    // trailing slash trimmed
-		{"  https://proxy.example/v1  ", def, "https://proxy.example/v1"}, // trimmed
-		{"http://x/v1", "", "http://x/v1"},                                // override wins over blank fallback
-		{"", "", ""},                                                      // both blank -> blank
+func TestAddress(t *testing.T) {
+	for set, want := range map[string]string{
+		"":                               "https://api.openai.com/v1",
+		"   ":                            "https://api.openai.com/v1",
+		"http://localhost:11434/v1":      "http://localhost:11434/v1",
+		"http://127.0.0.1:1234/v1/":      "http://127.0.0.1:1234/v1",
+		"http://[::1]:8080":              "http://[::1]:8080",
+		"http://192.168.1.20:11434/v1":   "http://192.168.1.20:11434/v1",
+		"http://nas:11434":               "http://nas:11434",
+		"http://mymac.local/v1":          "http://mymac.local/v1",
+		"  https://Proxy.Example/v1//  ": "https://proxy.example/v1",
+	} {
+		if got, err := Address(set); err != nil || got != want {
+			t.Errorf("Address(%q) = %q, %v, want %q", set, got, err, want)
+		}
 	}
-	for _, c := range cases {
-		if got := ResolveBaseURL(c.override, c.fallback); got != c.want {
-			t.Errorf("ResolveBaseURL(%q,%q) = %q, want %q", c.override, c.fallback, got, c.want)
+	for _, set := range []string{
+		"localhost:11434", "proxy.example/v1", "/v1", "https://", "https:///v1", "ftp://nas/v1", "javascript:alert(1)",
+		"http://proxy.example/v1", "http://8.8.8.8/v1", "http://127.0.0.1.example.com/v1",
+		"https://someone:secret@proxy.example/v1", "https://proxy.example/v1?to=x", "https://proxy.example/v1?",
+		"https://proxy.example/#v1", "https://proxy .example", "%zz",
+	} {
+		if got, err := Address(set); !errors.Is(err, ErrAddress) || got != "" {
+			t.Errorf("Address(%q) = %q, %v, want ErrAddress", set, got, err)
+		}
+	}
+}
+
+func TestNear(t *testing.T) {
+	for address, want := range map[string]bool{
+		"http://localhost:11434/v1": true, "https://192.168.1.20/v1": true, "http://nas:11434": true, "https://mymac.local/v1": true, "http://[::1]:8080": true,
+		"https://api.openai.com/v1": false, "https://proxy.example/v1": false, "https://localhost.example/v1": false, "": false, "%zz": false,
+	} {
+		if Near(address) != want {
+			t.Errorf("Near(%q) = %v", address, !want)
+		}
+	}
+}
+
+func TestSameService(t *testing.T) {
+	for _, c := range []struct {
+		a, b string
+		want bool
+	}{
+		{"https://proxy.example/v1", "https://PROXY.example/v2", true},
+		{"https://proxy.example/v1", "http://proxy.example/v1", false},
+		{"https://proxy.example/v1", "https://proxy.example:8443/v1", false},
+		{"https://proxy.example/v1", "https://other.example/v1", false},
+		{"", "", false},
+		{"%zz", "https://proxy.example", false},
+	} {
+		if got := SameService(c.a, c.b); got != c.want {
+			t.Errorf("SameService(%q, %q) = %v", c.a, c.b, got)
 		}
 	}
 }

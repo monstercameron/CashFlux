@@ -13,7 +13,9 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	kernelgoals "github.com/monstercameron/CashFlux/internal/kernel/goals"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/uistate"
 )
 
 func TestAssistantGoalCoachUsesCanonicalCoverageFreshFXAndTargetCurrency(t *testing.T) {
@@ -24,7 +26,7 @@ func TestAssistantGoalCoachUsesCanonicalCoverageFreshFXAndTargetCurrency(t *test
 	assistantGoalCoachNow = func() time.Time { return now }
 	t.Cleanup(func() { assistantGoalCoachNow = oldNow })
 	settings := app.Settings()
-	settings.FXRates = map[string]float64{"EUR": 2}
+	settings.FXRates = currency.Quotes(map[string]float64{"EUR": 2})
 	if err := app.PutSettings(settings); err != nil {
 		t.Fatal(err)
 	}
@@ -32,7 +34,7 @@ func TestAssistantGoalCoachUsesCanonicalCoverageFreshFXAndTargetCurrency(t *test
 	if err := app.PutGoal(g); err != nil {
 		t.Fatal(err)
 	}
-	tools := agToolsCoach(app, "USD", currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 999}})
+	tools := agToolsCoach(app, "USD", currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 999})})
 	tool := assistantFinanceTestTool(t, tools, "check_goal_pace")
 	raw := json.RawMessage(`{"goal":"Euro trip"}`)
 	out := tool.run(raw)
@@ -44,7 +46,7 @@ func TestAssistantGoalCoachUsesCanonicalCoverageFreshFXAndTargetCurrency(t *test
 	if strings.Contains(out, "$") {
 		t.Fatalf("goal values relabeled as captured USD: %s", out)
 	}
-	settings.FXRates = map[string]float64{"EUR": 4}
+	settings.FXRates = currency.Quotes(map[string]float64{"EUR": 4})
 	if err := app.PutSettings(settings); err != nil {
 		t.Fatal(err)
 	}
@@ -103,12 +105,26 @@ func TestAssistantGoalCoachReadsCanonicalContributionHistoryAndQuietTransitions(
 			t.Fatalf("history was doubled or used as a monthly plan (%q): %s", want, before)
 		}
 	}
-	if _, err := app.ContributeToGoal(g, money.New(1000, "EUR"), false); err != nil {
+	host, err := uistate.Kernel()
+	if err != nil {
+		t.Fatal(err)
+	}
+	amount := money.New(1000, "EUR")
+	if _, err := host.OldGoals.Save(t.Context(), kernelgoals.SetAside{ID: "more", GoalID: g.ID, Amount: &amount}); err != nil {
 		t.Fatal(err)
 	}
 	updated := assistantStoredGoal(t, app, g.ID)
 	if updated.CurrentAmount.Amount != 3000 || len(updated.Contributions) != 2 {
 		t.Fatalf("canonical contribution not stored: %+v", updated)
+	}
+	if updated.LastReviewedAt.IsZero() {
+		t.Fatal("setting money aside did not count as a review")
+	}
+	// The kernel stamps the review with the clock of the computer. The goal is due two months after
+	// now, so the test puts the review on its own day, or it fails once that has passed.
+	updated.LastReviewedAt = now
+	if err := app.PutGoal(updated); err != nil {
+		t.Fatal(err)
 	}
 	now = updated.LastReviewedAt.Add(14*24*time.Hour - time.Nanosecond)
 	quiet := tool.run(raw)

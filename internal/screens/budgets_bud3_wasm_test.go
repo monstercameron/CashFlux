@@ -80,9 +80,13 @@ func renderContainsNode(root, target *render.QueryNode) bool {
 
 func TestBR2EDCompactLimitEditorStaysInsideBudgetRow(t *testing.T) {
 	stubBudgetRowBrowser(t)
-	guardTestApp(t)
+	app := guardTestApp(t)
 	b := quickFillFixtureBudget()
 	b.Name = "Groceries"
+	// The editor opens with the amount as it is saved, so the budget has to be there.
+	if err := app.PutBudget(b); err != nil {
+		t.Fatal(err)
+	}
 	f := render.New(t)
 	f.Render(ui.CreateElement(BudgetRow, budgetRowProps{
 		Status:  budgeting.Status{Budget: b, Limit: b.Limit, Remaining: b.Limit},
@@ -172,7 +176,7 @@ func TestBud3CompactLimitEditAndRolloverMenu(t *testing.T) {
 	input := byTestID(f, "input", "budget-limit-input-"+b.ID)
 	input.Dispatch("oninput", render.Event{Value: "470"})
 	input.Dispatch("onkeydown", render.Event{Key: "Enter"})
-	f.Stabilize()
+	awaitSave(t, f, func() bool { return app.Budgets()[0].Limit.Amount != 45000 })
 	if got := app.Budgets()[0].Limit.Amount; got != 47000 {
 		t.Fatalf("Enter saved limit %d minor units, want 47000", got)
 	}

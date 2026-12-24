@@ -138,7 +138,6 @@ test.describe("merging categories", () => {
     // the merge, so a lookup made afterwards yields a raw id — which is exactly
     // what the first cut of this did.
     await expect(app.locator("body")).toContainText(new RegExp(`Merged ${escapeRe(sourceName)} into`, "i"));
-    await expect(app.locator("body")).toContainText(/references moved/i);
   });
 
   test("the merge is durable, not just a repaint", async ({ app }) => {

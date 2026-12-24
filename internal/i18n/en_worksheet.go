@@ -15,7 +15,12 @@ var worksheetKeys = Catalog{
 	"worksheet.moneyOut":    "Money out",
 	"worksheet.transfers":   "Moved between your accounts",
 	"worksheet.checkpoints": "Balance checkpoints",
-	"worksheet.computed":    "Balance this adds up to",
+	"worksheet.working":     "Working balance (includes outstanding)",
+	"worksheet.outstanding": "Outstanding (%d uncleared)",
+	"worksheet.cleared":     "Cleared balance",
+	"worksheet.matches":     "Cleared balance matches your statement.",
+	// The transactions that are not ticked are expected on a later statement.
+	"worksheet.matchesWithOpen": "Cleared balance matches your statement. %d outstanding item(s) remain uncleared for future statements.",
 	// Said only when there is something left over — the number to go looking for.
 	// Two strings rather than one signed number: "your statement is -$100.00 away
 	// from this" makes a reader work out which way the gap runs before they can

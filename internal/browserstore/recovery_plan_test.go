@@ -56,3 +56,36 @@ func TestBOOTUniqueStaleEditSurvivesCap(t *testing.T) {
 		t.Fatal("other scope authorized pruning")
 	}
 }
+
+func TestHasRetainedRecovery(t *testing.T) {
+	tests := []struct {
+		name string
+		keys []string
+		want bool
+	}{
+		{name: "empty store", want: false},
+		{name: "dataset and journal only", keys: []string{"cashflux:dataset", "cashflux:dataset:head", "cashflux:dataset:record:abc:gen:0", "cashflux:recovery-index:v1"}, want: false},
+		{name: "journal recovery copies are not pruned here", keys: []string{"cashflux:journal-recovery:1"}, want: false},
+		{name: "quarantine reason alone", keys: []string{"cashflux:quarantine:1:reason"}, want: false},
+		{name: "quarantine copy", keys: []string{"cashflux:dataset", "cashflux:quarantine:1"}, want: true},
+		{name: "stale recovery copy", keys: []string{"cashflux:stale-recovery:x"}, want: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := HasRetainedRecovery(tt.keys); got != tt.want {
+				t.Fatalf("HasRetainedRecovery(%q) = %v, want %v", tt.keys, got, tt.want)
+			}
+		})
+	}
+}
+
+// Without any retained copy the plan is empty whatever live evidence says, so
+// pruning may skip building that evidence without changing its outcome.
+func TestRecoveryPlanWithoutCopiesIgnoresLiveEvidence(t *testing.T) {
+	for _, live := range []map[string][]string{nil, {"stale:a:b": {"accounts/1@x", "transactions/2@y"}}} {
+		keep, remove := PlanRecoveryRetention(nil, live)
+		if len(keep) != 0 || len(remove) != 0 {
+			t.Fatalf("plan with no copies and live %v = keep %v remove %v", live, keep, remove)
+		}
+	}
+}

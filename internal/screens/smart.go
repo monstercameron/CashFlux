@@ -486,8 +486,12 @@ func tierBadge(f smart.Feature, hasProvider bool) ui.Node {
 			Tone:  uiw.PillPositive,
 		})
 	}
-	cost := f.EstimateCost(false)
-	label := uistate.T("smart.tierAI") + " · " + smart.FormatCents(cost.Cents) + uistate.T("smart.perUse")
+	cents, ok := smartWorstCaseCostCents(f)
+	costText := uistate.T("insights.costUnavailable")
+	if ok {
+		costText = smart.FormatCents(cents) + uistate.T("smart.perUse")
+	}
+	label := uistate.T("smart.tierAI") + " · " + costText
 	if !hasProvider {
 		label += " · " + uistate.T("smart.needsProvider")
 	}
@@ -508,7 +512,12 @@ func smartFeatureRow(props smartRowProps) ui.Node {
 	muted := settings.IsMuted(f.Code)
 	cad := settings.CadenceFor(f.Code)
 
+	agree := func() { uistate.AgreeToAI(f.Code, uistate.BackendAIActive(uistate.CurrentPrefs().Normalize())) }
+
 	onChange := func(on bool) {
+		if on && f.IsAI() {
+			agree()
+		}
 		uistate.SetSmartFeatureEnabled(f.Code, on)
 		rev.Set(rev.Get() + 1)
 	}
@@ -517,6 +526,9 @@ func smartFeatureRow(props smartRowProps) ui.Node {
 		rev.Set(rev.Get() + 1)
 	})
 	onCadence := ui.UseEvent(func(v string) {
+		if f.IsAI() {
+			agree()
+		}
 		uistate.SetSmartCadence(f.Code, smart.Cadence(v))
 		rev.Set(rev.Get() + 1)
 	})

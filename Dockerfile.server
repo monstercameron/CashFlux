@@ -16,7 +16,7 @@
 # workflow sets platforms explicitly and this file must stay arch-agnostic so it
 # can honour that.
 
-FROM --platform=$BUILDPLATFORM golang:1.27-alpine AS build
+FROM --platform=$BUILDPLATFORM golang:1.28rc1-alpine@sha256:f62017a298229283c5a023ccb5eb77c8d22bfd33641d24e8fcd40f969cdaf981 AS build
 
 WORKDIR /src
 
@@ -77,7 +77,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 # match the host account that owns the data.
 RUN mkdir -p /out/emptydata && chown 65532:65532 /out/emptydata
 
-FROM gcr.io/distroless/static:nonroot
+FROM gcr.io/distroless/static:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
 
 COPY --from=build --chown=65532:65532 /out/cashflux-server /usr/local/bin/cashflux-server
 COPY --from=build --chown=65532:65532 /src/web /app/web

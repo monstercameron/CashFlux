@@ -5,17 +5,16 @@
 package screens
 
 import (
+	"context"
 	"fmt"
-	"math"
 	"strings"
 	"syscall/js"
 
-	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/debtcoach"
 	"github.com/monstercameron/CashFlux/internal/icon"
+	"github.com/monstercameron/CashFlux/internal/kernel/debt"
 	"github.com/monstercameron/CashFlux/internal/money"
-	"github.com/monstercameron/CashFlux/internal/payoff"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
 	"github.com/monstercameron/CashFlux/internal/uistate"
@@ -26,62 +25,30 @@ import (
 
 // --- shared coaching model ------------------------------------------------------
 
-// coachAlerts builds the debtcoach snapshot from the shared debt view and evaluates
-// the rules. Per-account figures stay in each debt's own currency (the per-debt rules
-// are currency-consistent); the portfolio aggregates come pre-converted from the
-// engine surface via computeDebtView.
-func coachAlerts(app *appstate.App) []debtcoach.Alert {
-	v := computeDebtView(app)
-	lines := make([]debtcoach.DebtLine, 0, len(v.Liabs))
-	for _, ac := range v.Liabs {
-		owed := v.OwedByID[ac.ID]
-		lines = append(lines, debtcoach.DebtLine{
-			Name:       ac.Name,
-			Balance:    owed.Amount,
-			AprPercent: ac.RateAPROrZero(),
-			MinPayment: ac.MinPayment.Amount,
-			Limit:      ac.CreditLimit.Amount,
-			Revolving:  ac.CreditLimit.Amount > 0,
-			Currency:   owed.Currency,
-		})
+// coachAlerts hands the coach the kernel's figures: each debt in its own currency, and what the plan
+// takes in the base currency.
+func coachAlerts(v debtView) []debtcoach.Alert {
+	in := debtcoach.Input{
+		Assets: v.Assets.Amount.Amount, Liabilities: v.Owed.Amount.Amount,
+		CreditUtilPct: float64(max(0, creditUse())),
+		MinOnlyMonths: v.Alone, MinOnlyOK: v.Alone > 0,
+		WarnUtilPct: v.Cfg.WarnUtilizationPct, HighUtilPct: v.Cfg.HighUtilizationPct,
 	}
-	debts := v.Prepared.Debts
-	var monthlyInterest int64
-	minMonths, minOK := 0, false
-	if v.Prepared.PlanKnown {
-		interestKnown := true
-		for _, d := range debts {
-			charge := math.Round(float64(d.Balance) * d.AprPercent / 1200.0)
-			if math.IsNaN(charge) || math.IsInf(charge, 0) || charge >= float64(math.MaxInt64) || charge < 0 {
-				interestKnown = false
-				break
-			}
-			var err error
-			monthlyInterest, err = money.Add(monthlyInterest, int64(charge))
-			if err != nil {
-				interestKnown = false
-				break
-			}
-		}
-		if !interestKnown {
-			monthlyInterest = 0
-		}
-		if v.Prepared.MinimumPlanValid {
-			minMonths, minOK = v.Prepared.MinimumPlan.Months, true
-		}
+	if v.Plan != nil {
+		in.MinPaymentsTotal, in.MonthlyInterestTotal = v.Plan.Minimums.Amount, v.Plan.Interest.Amount
 	}
-	return debtcoach.Evaluate(debtcoach.Input{
-		Debts:                lines,
-		Assets:               majorMoney(v.Vars["assets"], v.Base).Amount,
-		Liabilities:          v.TotalOwed.Amount,
-		MinPaymentsTotal:     majorMoney(v.Vars["min_payments_total"], v.Base).Amount,
-		MonthlyInterestTotal: monthlyInterest,
-		CreditUtilPct:        v.Vars["credit_utilization"],
-		MinOnlyMonths:        minMonths,
-		MinOnlyOK:            minOK,
-		WarnUtilPct:          v.Cfg.WarnUtilizationPct,
-		HighUtilPct:          v.Cfg.HighUtilizationPct,
-	})
+	for _, d := range v.Debts {
+		if d.Owed == nil {
+			continue
+		}
+		line := debtcoach.DebtLine{Name: d.Account.Name, Balance: d.Owed.Amount, AprPercent: d.Account.RateAPROrZero(),
+			Interest: d.Interest.Amount, Unbooked: d.Unbooked.Amount, MinPayment: d.Minimum.Amount, Currency: d.Owed.Currency}
+		if d.Free != nil && d.Account.CreditLimit.Currency == d.Owed.Currency {
+			line.Limit, line.Revolving = d.Account.CreditLimit.Amount, true
+		}
+		in.Debts = append(in.Debts, line)
+	}
+	return debtcoach.Evaluate(in)
 }
 
 // --- debt-alerts: the "Watch-outs" tile -----------------------------------------
@@ -92,12 +59,11 @@ func coachAlerts(app *appstate.App) []debtcoach.Alert {
 // blank tile — the "you're on top of this" read is itself worth showing.
 func debtAlertsWidget(props debtPanelProps) ui.Node {
 	_ = uistate.UseDataRevision().Get()
-	app := props.App
-	base := app.Settings().BaseCurrency
-	if base == "" {
-		base = "USD"
+	v := computeDebtView(props.App)
+	if v.Problem != "" {
+		return Fragment() // the summary says why
 	}
-	alerts := coachAlerts(app)
+	alerts := coachAlerts(v)
 
 	var body ui.Node
 	if len(alerts) == 0 {
@@ -112,17 +78,14 @@ func debtAlertsWidget(props debtPanelProps) ui.Node {
 	} else {
 		body = Div(css.Class("debt-alerts"), Attr("role", "list"),
 			MapKeyed(alerts,
-				func(a debtcoach.Alert) any { return a.Kind },
-				func(a debtcoach.Alert) ui.Node { return debtAlertRow(a, base) },
+				func(a debtcoach.Alert) any { return a.Kind + "|" + a.Subject },
+				func(a debtcoach.Alert) ui.Node { return debtAlertRow(a, v.Currency()) },
 			),
 		)
 	}
 
 	sec := debtSection("sec-watchouts", uistate.T("debt.alerts.title"), nil, body)
-	return uiw.Widget(uiw.WidgetProps{
-		ID: "debt-alerts", Title: "", GridColumn: "1 / span 4", Draggable: false, Resizable: false, Preview: true,
-		Body: sec,
-	})
+	return debtTile("debt-alerts", sec)
 }
 
 // debtAlertRow renders one watch-out. No hooks (the action is a plain anchor), so it
@@ -174,6 +137,9 @@ func alertCopy(a debtcoach.Alert, base string) (title, text string) {
 	case "min-underwater":
 		return uistate.T("debt.alert.underwater.title"),
 			uistate.T("debt.alert.underwater.body", a.Subject) + more
+	case "wrong-balance":
+		return uistate.T("debt.alert.wrongBalance.title"),
+			uistate.T("debt.alert.wrongBalance.body", a.Subject, amt())
 	case "utilization-high":
 		return uistate.T("debt.alert.utilHigh.title"),
 			uistate.T("debt.alert.utilHigh.body", fmt.Sprintf("%.0f", a.Pct))
@@ -200,7 +166,7 @@ func alertCopy(a debtcoach.Alert, base string) (title, text string) {
 // fix is right here on the page (e.g. the slow-payoff nudge points at the tuner).
 func alertAction(a debtcoach.Alert) ui.Node {
 	switch a.Kind {
-	case "min-missing":
+	case "min-missing", "wrong-balance":
 		return debtOwnerLink("/accounts", uistate.T("debt.linkAccounts"))
 	case "over-limit", "utilization-high", "utilization-warn":
 		return debtOwnerLink("/accounts", uistate.T("debt.linkCards"))
@@ -227,24 +193,15 @@ func debtPlanBarWidget(props debtPanelProps) ui.Node {
 	// them; see the /networth measured-offset lesson).
 	publishDebtHeaderOffset()
 	v := computeDebtView(props.App)
-	if len(v.Liabs) == 0 {
+	if v.Problem != "" || len(v.Debts) == 0 {
 		return Fragment()
 	}
-	method := uistate.T("planning.avalanche")
-	if v.Cfg.DefaultStrategy == "snowball" {
-		method = uistate.T("planning.snowball")
-	}
-	free := v.DebtFree
-	planOwed := fmtMoney(v.PlanOwed)
+	free := v.debtFree()
 	switch {
-	case !v.Prepared.PlanKnown:
-		free, planOwed = uistate.T("calculation.unavailable"), uistate.T("calculation.unavailable")
-	case !v.Prepared.PlanValid:
-		free, planOwed = uistate.T("calculation.unavailable"), uistate.T("calculation.unavailable")
-	case len(v.Prepared.Debts) == 0:
-		free = uistate.T("debt.debtFreeLabel")
+	case v.Plan == nil:
+		free = "—"
 	case free == "":
-		free = uistate.T("calculation.unavailable")
+		free = uistate.T("debt.neverPaidOff")
 	}
 	item := func(label, val string) ui.Node {
 		return Div(css.Class("debt-planbar-item"),
@@ -252,9 +209,9 @@ func debtPlanBarWidget(props debtPanelProps) ui.Node {
 			Span(css.Class("debt-planbar-value", tw.FontDisplay), val))
 	}
 	return Div(css.Class("debt-planbar"), Attr("data-testid", "debt-planbar"), Attr("aria-label", uistate.T("debt.planbar.aria")),
-		item(uistate.T("debt.planbar.method"), method),
-		item(uistate.T("debt.planbar.extra"), fmtMoney(money.New(v.Cfg.DefaultExtraMinor, v.Base))),
-		item(uistate.T("debt.planbar.inPlan"), planOwed),
+		item(uistate.T("debt.planbar.method"), methodName(v.Edit.By)),
+		item(uistate.T("debt.planbar.extra"), fmtMoney(v.Edit.Extra)),
+		item(uistate.T("debt.planbar.inPlan"), fmtMoney(v.Planned.Amount)),
 		item(uistate.T("debt.planbar.free"), free),
 	)
 }
@@ -302,52 +259,59 @@ func publishDebtHeaderOffset() {
 func debtTunerWidget(props debtPanelProps) ui.Node {
 	_ = uistate.UseDataRevision().Get()
 	app := props.App
-	view := computeDebtView(app)
-	base := view.Base
-	dec := currency.Decimals(base)
 
-	// $25 in this currency's minor units — the stepper increment.
-	step := int64(25)
-	for i := 0; i < dec; i++ {
-		step *= 10
-	}
-
-	cfg := view.Cfg
-
-	// Handlers sit at fixed positions (the control set is fixed, never a loop), each
-	// re-reading the config so concurrent edits don't clobber. Every write persists
-	// (SetDebtConfig flushes) and bumps the data revision so the ladder/summary redraw.
-	commit := func(mut func(*uistate.DebtConfig)) {
-		c := uistate.DebtConfigGet()
-		mut(&c)
-		if c.DefaultExtraMinor < 0 {
-			c.DefaultExtraMinor = 0
-		}
-		uistate.SetDebtConfig(c)
-		uistate.BumpDataRevision()
-	}
-	setSnow := ui.UseEvent(Prevent(func() { commit(func(c *uistate.DebtConfig) { c.DefaultStrategy = "snowball" }) }))
-	setAval := ui.UseEvent(Prevent(func() { commit(func(c *uistate.DebtConfig) { c.DefaultStrategy = "avalanche" }) }))
-	incExtra := ui.UseEvent(Prevent(func() { commit(func(c *uistate.DebtConfig) { c.DefaultExtraMinor += step }) }))
-	decExtra := ui.UseEvent(Prevent(func() { commit(func(c *uistate.DebtConfig) { c.DefaultExtraMinor -= step }) }))
-	clearExtra := ui.UseEvent(Prevent(func() { commit(func(c *uistate.DebtConfig) { c.DefaultExtraMinor = 0 }) }))
-	suggestExtra := ui.UseEvent(Prevent(func() {
-		prepared := computeDebtView(app).Prepared
-		if !prepared.PlanKnown {
+	// Handlers sit at fixed positions (the control set is fixed, never a loop). Each one reads the
+	// saved plan again, so that quick clicks add up, and saves it as a command of the kernel.
+	commit := func(change func(v debtView, edit *debt.PlanEdit)) {
+		now := computeDebtView(app)
+		if now.Problem != "" {
 			return
 		}
-		s := payoff.SuggestedExtra(prepared.Debts)
-		commit(func(c *uistate.DebtConfig) { c.DefaultExtraMinor = s })
-	}))
-	onExactExtra := ui.UseEvent(func(v string) {
-		minor, err := money.ParseMinor(strings.TrimSpace(v), dec)
+		edit := now.Edit
+		change(now, &edit)
+		edit.Extra.Amount = max(0, edit.Extra.Amount)
+		host, err := uistate.Kernel()
+		if err == nil {
+			_, err = host.Debt.SetPlan(context.Background(), edit)
+		}
 		if err != nil {
-			return
+			uistate.PostNotice(uistate.KernelProblem(err), true)
 		}
-		commit(func(c *uistate.DebtConfig) { c.DefaultExtraMinor = minor })
+	}
+	// $25 in the smallest unit of the currency — the stepper increment.
+	step := func(v debtView) int64 {
+		out := int64(25)
+		for range currency.Decimals(v.Currency()) {
+			out *= 10
+		}
+		return out
+	}
+	setSnow := ui.UseEvent(Prevent(func() { commit(func(_ debtView, e *debt.PlanEdit) { e.By = debt.ByBalance }) }))
+	setAval := ui.UseEvent(Prevent(func() { commit(func(_ debtView, e *debt.PlanEdit) { e.By = debt.ByRate }) }))
+	incExtra := ui.UseEvent(Prevent(func() { commit(func(v debtView, e *debt.PlanEdit) { e.Extra.Amount += step(v) }) }))
+	decExtra := ui.UseEvent(Prevent(func() { commit(func(v debtView, e *debt.PlanEdit) { e.Extra.Amount -= step(v) }) }))
+	clearExtra := ui.UseEvent(Prevent(func() { commit(func(_ debtView, e *debt.PlanEdit) { e.Extra.Amount = 0 }) }))
+	suggestExtra := ui.UseEvent(Prevent(func() {
+		commit(func(v debtView, e *debt.PlanEdit) {
+			if v.Plan != nil {
+				e.Extra = v.Suggested
+			}
+		})
+	}))
+	onExactExtra := ui.UseEvent(func(text string) {
+		commit(func(v debtView, e *debt.PlanEdit) {
+			if minor, err := money.ParseMinor(strings.TrimSpace(text), currency.Decimals(v.Currency())); err == nil {
+				e.Extra.Amount = minor
+			}
+		})
 	})
 
-	isSnow := cfg.DefaultStrategy == "snowball"
+	view := computeDebtView(app)
+	if view.Problem != "" {
+		return Fragment() // the summary says why
+	}
+	base := view.Currency()
+	isSnow := view.Edit.By == debt.ByBalance
 	segSnow := "seg-btn"
 	segAval := "seg-btn"
 	if isSnow {
@@ -361,11 +325,11 @@ func debtTunerWidget(props debtPanelProps) ui.Node {
 		Span(css.Class("debt-tuner-label", tw.TextDim), uistate.T("debt.tuner.methodLabel")),
 		Div(css.Class("seg"), Attr("role", "group"), Attr("aria-label", uistate.T("debt.tuner.methodLabel")),
 			Button(ClassStr(segSnow), Type("button"), Attr("aria-pressed", ariaBool(isSnow)),
-				Attr("data-testid", "debt-tuner-snowball"), OnClick(setSnow),
+				Attr("data-testid", "debt-tuner-snowball"), OnClick(ui.Handler(setSnow)),
 				Span(css.Class("seg-btn-title"), uistate.T("planning.snowball")),
 				Span(css.Class("seg-btn-sub"), uistate.T("debt.tuner.snowballSub"))),
 			Button(ClassStr(segAval), Type("button"), Attr("aria-pressed", ariaBool(!isSnow)),
-				Attr("data-testid", "debt-tuner-avalanche"), OnClick(setAval),
+				Attr("data-testid", "debt-tuner-avalanche"), OnClick(ui.Handler(setAval)),
 				Span(css.Class("seg-btn-title"), uistate.T("planning.avalanche")),
 				Span(css.Class("seg-btn-sub"), uistate.T("debt.tuner.avalancheSub"))),
 		),
@@ -373,24 +337,24 @@ func debtTunerWidget(props debtPanelProps) ui.Node {
 
 	// Extra-payment stepper: a big tappable −/value/+ with an exact field and quick
 	// "suggested"/"clear" chips beside it.
-	extraStr := money.FormatMinor(cfg.DefaultExtraMinor, dec)
+	extraStr := money.FormatMinor(view.Edit.Extra.Amount, currency.Decimals(base))
 	extraPick := Div(css.Class("debt-tuner-block"),
 		Span(css.Class("debt-tuner-label", tw.TextDim), uistate.T("debt.tuner.extraLabel", base)),
 		Div(css.Class("debt-stepper"),
 			Button(css.Class("debt-step-btn"), Type("button"), Attr("data-testid", "debt-extra-dec"),
-				Attr("aria-label", uistate.T("debt.tuner.decrease")), OnClick(decExtra), "−"),
+				Attr("aria-label", uistate.T("debt.tuner.decrease")), OnClick(ui.Handler(decExtra)), "−"),
 			Input(css.Class("field debt-step-input"), Type("number"), Attr("min", "0"), Step("1"),
 				Attr("data-testid", "debt-extra-input"), Attr("aria-label", uistate.T("debt.tuner.extraLabel", base)),
-				Value(extraStr), OnChange(onExactExtra)),
+				Value(extraStr), OnChange(ui.Handler(onExactExtra))),
 			Button(css.Class("debt-step-btn"), Type("button"), Attr("data-testid", "debt-extra-inc"),
-				Attr("aria-label", uistate.T("debt.tuner.increase")), OnClick(incExtra), "+"),
+				Attr("aria-label", uistate.T("debt.tuner.increase")), OnClick(ui.Handler(incExtra)), "+"),
 		),
 		Div(css.Class("debt-tuner-chips"),
 			Button(css.Class("chip-btn"), Type("button"), Attr("data-testid", "debt-extra-suggest"),
-				Title(uistate.T("planning.fillSensibleTitle")), Disabled(!view.Prepared.PlanKnown), OnClick(suggestExtra), uistate.T("debt.tuner.suggest")),
-			If(cfg.DefaultExtraMinor > 0,
+				Title(uistate.T("planning.fillSensibleTitle")), Disabled(view.Plan == nil), OnClick(ui.Handler(suggestExtra)), uistate.T("debt.tuner.suggest")),
+			If(view.Edit.Extra.IsPositive(),
 				Button(css.Class("chip-btn"), Type("button"), Attr("data-testid", "debt-extra-clear"),
-					OnClick(clearExtra), uistate.T("debt.tuner.clear"))),
+					OnClick(ui.Handler(clearExtra)), uistate.T("debt.tuner.clear"))),
 		),
 	)
 
@@ -401,55 +365,48 @@ func debtTunerWidget(props debtPanelProps) ui.Node {
 			Div(css.Class("debt-tuner-grid"), methodPick, extraPick),
 			debtTunerReadout(view),
 		))
-	return uiw.Widget(uiw.WidgetProps{
-		ID: "debt-tuner", Title: "", GridColumn: "1 / span 4", Draggable: false, Resizable: false, Preview: true,
-		Body: body,
-	})
+	return debtTile("debt-tuner", body)
 }
 
-// debtTunerReadout renders the prepared outcome and comparison without doing
-// aggregation or payoff calculations in the view.
+// debtTunerReadout shows what the saved plan leads to, and names the debts that are missing from it.
 func debtTunerReadout(v debtView) ui.Node {
-	prepared := v.Prepared
-	switch {
-	case !prepared.PlanKnown:
-		return P(css.Class("debt-tuner-impact muted"), Attr("data-testid", "debt-tuner-unavailable"), Attr("title", debtSourceError(prepared.PlanErr)),
-			uistate.T("calculation.unavailable"))
-	case !prepared.PlanValid:
-		if prepared.PlanErrCalc != nil {
-			return P(css.Class("debt-tuner-impact muted"), Attr("data-testid", "debt-tuner-unavailable"), Attr("title", debtSourceError(prepared.PlanErrCalc)),
-				uistate.T("calculation.unavailable"))
+	if v.Plan == nil {
+		text := uistate.T("debt.nothingPlanned")
+		if v.owing() == 0 {
+			text = uistate.T("debt.noDebts")
 		}
-		return P(css.Class("debt-tuner-impact muted"), Attr("data-testid", "debt-tuner-not-viable"), uistate.T("planning.strategyNotViable"))
-	case len(prepared.Debts) == 0:
-		return P(css.Class("debt-tuner-impact muted"), Attr("data-testid", "debt-tuner-debt-free"), uistate.T("debt.debtFreeLabel"))
+		return Fragment(P(css.Class("debt-tuner-impact muted"), Attr("data-testid", "debt-tuner-no-plan"), text), debtLeftOut(v))
 	}
-
-	plan := prepared.Plan
-	freeDate := prepared.DebtFree.Format("Jan 2006")
-
+	order, chosen := v.saved(), v.Plan.Chosen
+	if !order.Ends {
+		return Fragment(P(css.Class("debt-tuner-impact muted"), Attr("data-testid", "debt-tuner-not-viable"), uistate.T("planning.strategyNotViable")), debtLeftOut(v))
+	}
 	stats := Div(css.Class("debt-tuner-stats"),
 		Attr("data-testid", "debt-tuner-stats"),
-		tunerStat(uistate.T("debt.debtFreeLabel"), freeDate),
-		tunerStat(uistate.T("debt.tuner.timeToFree"), fmtMonthsHuman(plan.Months)),
-		tunerStat(uistate.T("debt.totalInterestLabel"), fmtMoney(money.New(plan.TotalInterest, v.Base))),
+		tunerStat(uistate.T("debt.debtFreeLabel"), order.Done.Format("Jan 2006")),
+		tunerStat(uistate.T("debt.tuner.timeToFree"), fmtMonthsHuman(order.Months)),
+		tunerStat(uistate.T("debt.totalInterestLabel"), fmtMoney(order.Interest)),
 	)
 
-	// The payoff of the extra: only meaningful once there IS an extra and minimums
-	// alone also clear the debt (so there's a baseline to beat).
-	var impact ui.Node = Fragment()
-	if v.Cfg.DefaultExtraMinor > 0 {
-		if !prepared.SavingsKnown {
-			impact = P(css.Class("debt-tuner-impact muted"), Attr("data-testid", "debt-tuner-impact-unavailable"), Attr("title", debtSourceError(prepared.SavingsErr)),
-				uistate.T("calculation.unavailable"))
-		} else if prepared.MonthsSaved > 0 || prepared.InterestSaved.Amount > 0 {
-			impact = P(css.Class("debt-tuner-impact"), Attr("data-testid", "debt-tuner-impact"),
-				uistate.T("debt.tuner.impact", fmtMonthsHuman(prepared.MonthsSaved), fmtMoney(prepared.InterestSaved)))
-		}
-	} else {
-		impact = P(css.Class("debt-tuner-impact muted"), uistate.T("debt.tuner.addExtraHint"))
+	// What the plan does compared with every debt by itself at its minimum. Handing the payment of a
+	// debt that is gone to the next one saves something even without an extra.
+	impact := func(text string) ui.Node {
+		return P(css.Class("debt-tuner-impact"), Attr("data-testid", "debt-tuner-impact"), text)
 	}
-	return Fragment(stats, impact)
+	var does ui.Node = Fragment()
+	switch chosen.Effect {
+	case debt.Sooner:
+		does = impact(uistate.T("debt.tuner.impact", fmtSpan(chosen.By), fmtMoney(chosen.Saves)))
+	case debt.Cheaper:
+		does = impact(uistate.T("debt.tuner.impactCheaper", fmtMoney(chosen.Saves)))
+	case debt.Ends:
+		does = impact(uistate.T("debt.tuner.impactEnds"))
+	}
+	var hint ui.Node = Fragment()
+	if chosen.Extra.IsZero() {
+		hint = P(css.Class("debt-tuner-impact muted"), uistate.T("debt.tuner.addExtraHint"))
+	}
+	return Fragment(stats, does, hint, debtLeftOut(v))
 }
 
 // tunerStat is one label/value pair in the readout row.
@@ -491,10 +448,7 @@ func debtLearnWidget(props debtPanelProps) ui.Node {
 			learn("consolidate", uistate.T("debt.learn.consolidateQ"), "debt.learn.consolidateA", false),
 		),
 	))
-	return uiw.Widget(uiw.WidgetProps{
-		ID: "debt-learn", Title: "", GridColumn: "1 / span 4", Draggable: false, Resizable: false, Preview: true,
-		Body: body,
-	})
+	return debtTile("debt-learn", body)
 }
 
 // --- shared helpers -------------------------------------------------------------

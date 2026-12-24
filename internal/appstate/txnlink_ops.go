@@ -9,7 +9,6 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/id"
-	"github.com/monstercameron/CashFlux/internal/reports"
 	"github.com/monstercameron/CashFlux/internal/rules"
 	"github.com/monstercameron/CashFlux/internal/validate"
 )
@@ -164,18 +163,7 @@ func (a *App) PutTxnLink(l domain.TxnLink) error {
 		return fmt.Errorf("appstate: save transaction link: %w", err)
 	}
 	a.log.Info("transaction link saved", "id", l.ID, "kind", l.Kind, "members", len(l.TxnIDs))
-	a.SyncTxnLinkNetting()
 	return nil
-}
-
-// SyncTxnLinkNetting installs the current refund-pair links into the reports
-// read-model overlay (XC2), so a paired refund nets in its
-// original purchase's period across budget bars and reports. It is idempotent
-// and cheap; it runs after every link change and once after each dataset
-// load/import/wipe (wired in New, ImportJSON, ImportJSONWithBlobs, Wipe).
-func (a *App) SyncTxnLinkNetting() {
-	links := a.TxnLinks()
-	reports.SetRefundLinks(links)
 }
 
 // DeleteTxnLink removes a transaction link by id, releasing its members. The
@@ -190,7 +178,6 @@ func (a *App) DeleteTxnLink(linkID string) error {
 	if err := a.del("txn link", linkID, a.store.DeleteTxnLink); err != nil {
 		return err
 	}
-	a.SyncTxnLinkNetting()
 	return nil
 }
 

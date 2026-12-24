@@ -5,36 +5,51 @@
 package screens
 
 import (
-	"fmt"
 	"reflect"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/uistate"
+	"github.com/monstercameron/GoWebComponents/v8/css"
 	"github.com/monstercameron/GoWebComponents/v8/testkit/render"
 	"github.com/monstercameron/GoWebComponents/v8/ui"
 )
 
+// creditPreparedFixture has a card with $800 of $1,000 and one with €500 of €1,000, at 2 dollars for a
+// euro.
 func creditPreparedFixture(t *testing.T) (*appstate.App, domain.Account, domain.Account) {
 	t.Helper()
-	app, usd := creditHistoryHostFixture(t)
-	usd.OpeningBalance = money.New(-80000, "USD")
-	usd.CreditLimit = money.New(100000, "USD")
-	usd.BalanceAsOf = time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
-	usd.DueDayOfMonth = 15
+	stubBudgetRowBrowser(t)
+	previousCSS := css.SetSink(reportTestCSSSink{})
+	t.Cleanup(func() { css.SetSink(previousCSS) })
+	app := primaryAccountsGoalsApp(t)
+	creditRate(t, app, map[string]float64{"EUR": 2})
+	usd := domain.Account{ID: "usd-card", Name: "Dollar card", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, Class: domain.ClassLiability, Type: domain.TypeCreditCard, Currency: "USD",
+		OpeningBalance: money.New(-80_000, "USD"), CreditLimit: money.New(100_000, "USD"), DueDayOfMonth: 15}
 	eur := usd
 	eur.ID, eur.Name, eur.Currency = "eur-card", "Euro card", "EUR"
-	eur.OpeningBalance, eur.CreditLimit = money.New(-50000, "EUR"), money.New(100000, "EUR")
+	eur.OpeningBalance, eur.CreditLimit = money.New(-50_000, "EUR"), money.New(100_000, "EUR")
 	for _, a := range []domain.Account{usd, eur} {
 		if err := app.Store().PutAccount(a); err != nil {
 			t.Fatal(err)
 		}
 	}
 	return app, usd, eur
+}
+
+func creditRate(t *testing.T, app *appstate.App, rates map[string]float64) {
+	t.Helper()
+	settings := app.Settings()
+	settings.BaseCurrency, settings.FXRates = "USD", currency.Quotes(rates)
+	if err := app.PutSettings(settings); err != nil {
+		t.Fatal(err)
+	}
+	uistate.BumpDataRevision()
 }
 
 func creditPreparedWait(t *testing.T, f *render.Fixture, ready func() bool) {
@@ -50,66 +65,64 @@ func creditPreparedWait(t *testing.T, f *render.Fixture, ready func() bool) {
 	t.Fatalf("Credit host did not reach expected state: %s", f.Text())
 }
 
-func TestCreditPreparedHostSharesCanonicalFXFactsAndContext(t *testing.T) {
-	app, _, eur := creditPreparedFixture(t)
+// The page and the assistant say the same, in facts and never as a score (#541).
+func TestCreditSaysHowMuchIsUsedAndGivesNoScore(t *testing.T) {
+	app, usd, eur := creditPreparedFixture(t)
 	f := render.New(t, render.WithQueuedScheduler())
 	defer f.Cleanup()
-	// The actual route owns its subscription; the fixture parent subscribes to none.
 	f.Render(ui.CreateElement(CreditScreen))
-	creditPreparedWait(t, f, func() bool { return byTestID(f, "div", "credit-score") != nil })
-	model := prepareCredit(app, time.Now(), true, true)
-	if model.UtilPct != 60 || !model.ProxyKnown || byTestID(f, "span", "credit-aggregate-util").Text() != "60%" || byTestID(f, "div", "credit-score").Text() != fmt.Sprint(model.ProxyScore) {
-		t.Fatalf("visual/canonical facts disagree: %+v %s", model, f.Text())
+	answer := func() string {
+		if n := byTestID(f, "p", "credit-answer"); n != nil {
+			return n.Text()
+		}
+		return ""
 	}
+	// $800 and €500 are $1,800 of $3,000. $500 and €200 bring both to 30%, together $900.
+	creditPreparedWait(t, f, func() bool { return strings.Contains(answer(), "60%") })
+	more := byTestID(f, "div", "credit-more")
 	pay := byTestID(f, "p", "credit-card-payment-"+eur.ID)
-	if pay == nil || !strings.Contains(pay.Text(), fmtMoney(money.New(20000, "EUR"))) || strings.Contains(pay.Text(), fmtMoney(money.New(20000, "USD"))) {
-		t.Fatalf("native payment currency lost: %s", f.Text())
+	if more == nil || !strings.Contains(more.Text(), fmtMoney(money.New(90_000, "USD"))) || pay == nil || !strings.Contains(pay.Text(), fmtMoney(money.New(20_000, "EUR"))) {
+		t.Errorf("what brings the cards to 30%% is missing: %s", f.Text())
 	}
-	context := creditContextString(app)
-	if !strings.Contains(context, "Scope: household; base currency: USD;") || !strings.Contains(context, "Overall utilization: 60%") || !strings.Contains(context, fmt.Sprintf("Overall score: %d/100", model.ProxyScore)) || !strings.Contains(context, uistate.T("credit.adviceLowerUtil", fmtMoney(money.New(20000, "EUR")), eur.Name, 30)) {
-		t.Fatalf("AI facts differ from visible canonical facts: %s", context)
+	context := creditContextString()
+	for _, text := range []string{f.Text(), context} {
+		if strings.Contains(text, "out of 100") || strings.Contains(text, "/100") || strings.Contains(text, " pts") {
+			t.Errorf("a score is back: %s", text)
+		}
+	}
+	if note := byTestID(f, "p", "credit-no-score"); note == nil || note.Text() != uistate.T("credit.noScore") {
+		t.Errorf("the page does not say that the score is gone: %s", f.Text())
+	}
+	for _, want := range []string{"60%", "Dollar card: 80% used", "Euro card: 50% used", fmtMoney(money.New(20_000, "EUR")), "not a credit score"} {
+		if !strings.Contains(context, want) {
+			t.Errorf("the assistant is not told %q: %s", want, context)
+		}
 	}
 
-	settings := app.Settings()
-	settings.FXRates = nil
-	if err := app.PutSettings(settings); err != nil {
-		t.Fatal(err)
+	creditRate(t, app, nil)
+	creditPreparedWait(t, f, func() bool { return strings.Contains(answer(), "80%") })
+	if more := byTestID(f, "div", "credit-more"); more == nil || !strings.Contains(more.Text(), "EUR") {
+		t.Errorf("the card without an exchange rate is not named: %s", f.Text())
 	}
-	uistate.BumpDataRevision()
-	creditPreparedWait(t, f, func() bool { return byTestID(f, "div", "credit-score-unavailable") != nil })
-	if byTestID(f, "div", "credit-score") != nil || byTestID(f, "span", "credit-aggregate-util").Text() != uistate.T("credit.modelUnavailable") || byTestID(f, "span", "credit-card-util-"+eur.ID).Text() != "50%" || byTestID(f, "div", "cf-var-age") == nil || byTestID(f, "div", "cf-var-ontime") == nil || strings.Contains(f.Text(), uistate.T("credit.adviceAddLimit", eur.Name)) {
-		t.Fatalf("unknown FX became zero/no-limit or discarded independent facts: %s", f.Text())
+	if util := byTestID(f, "span", "credit-card-util-"+usd.ID); util == nil || !strings.Contains(util.Text(), "80%") {
+		t.Errorf("the other card lost its figures: %s", f.Text())
 	}
-	context = creditContextString(app)
-	if !strings.Contains(context, "Overall score: unavailable") || !strings.Contains(context, "score impact unavailable") || !strings.Contains(context, fmtMoney(money.New(20000, "EUR"))) {
-		t.Fatalf("AI context fabricated score or dropped native advice: %s", context)
-	}
-	settings.FXRates = map[string]float64{"EUR": 2}
-	if err := app.PutSettings(settings); err != nil {
-		t.Fatal(err)
-	}
-	uistate.BumpDataRevision()
-	creditPreparedWait(t, f, func() bool {
-		return byTestID(f, "div", "credit-score") != nil && byTestID(f, "div", "credit-score-unavailable") == nil
-	})
 }
 
-func TestCreditPreparedSummarySkipsDetailsAndSharesHeadline(t *testing.T) {
-	app, _, _ := creditPreparedFixture(t)
+func TestCreditSummaryOnDebtLeadsToThePage(t *testing.T) {
+	creditPreparedFixture(t)
 	f := render.New(t)
 	defer f.Cleanup()
 	f.Render(ui.CreateElement(CreditHealthPanel, CreditHealthPanelProps{Summary: true}))
-	summary := prepareCredit(app, time.Now(), false, false)
-	full := prepareCredit(app, time.Now(), true, true)
-	if summary.ProxyScore != full.ProxyScore || summary.UtilPct != full.UtilPct || summary.BalanceFolds != 1 || summary.HistoryBuilds != 0 || len(summary.Cards) != 0 || len(summary.Advice) != 0 {
-		t.Fatalf("summary prepared details or disagreed: %+v %+v", summary, full)
+	if n := byTestID(f, "p", "credit-answer"); n == nil || !strings.Contains(n.Text(), "60%") || byTestID(f, "p", "credit-handoff") == nil {
+		t.Errorf("the short form lost its answer: %s", f.Text())
 	}
-	if byTestID(f, "div", "credit-score") == nil || byTestID(f, "div", "credit-score").Text() != fmt.Sprint(full.ProxyScore) || byTestID(f, "p", "credit-handoff") == nil || byTestID(f, "input", "credit-limit-edit-history-card") != nil || byTestID(f, "div", "credit-history") != nil || byTestID(f, "div", "credit-advice") != nil {
-		t.Fatalf("summary emitted deep children or lost headline: %s", f.Text())
+	if byTestID(f, "input", "credit-limit-edit-usd-card") != nil || byTestID(f, "div", "credit-card-usd-card") != nil {
+		t.Errorf("the short form shows the whole page: %s", f.Text())
 	}
 }
 
-func TestCreditPreparedKeyedLimitDraftPreservesLiveAccountAndRejectsChangedCurrency(t *testing.T) {
+func TestCreditLimitDraftKeepsTheAccountAndRejectsAnotherCurrency(t *testing.T) {
 	app, usd, eur := creditPreparedFixture(t)
 	f := render.New(t, render.WithQueuedScheduler())
 	defer f.Cleanup()
@@ -161,7 +174,7 @@ func TestCreditPreparedKeyedLimitDraftPreservesLiveAccountAndRejectsChangedCurre
 	}
 }
 
-func TestCreditPreparedReadFailureIsUnavailableAcrossVisualAndContext(t *testing.T) {
+func TestCreditProblemIsNoAnswer(t *testing.T) {
 	app, _, _ := creditPreparedFixture(t)
 	if err := app.Store().Close(); err != nil {
 		t.Fatal(err)
@@ -169,12 +182,12 @@ func TestCreditPreparedReadFailureIsUnavailableAcrossVisualAndContext(t *testing
 	for _, node := range []ui.Node{ui.CreateElement(CreditScreen), ui.CreateElement(CreditHealthPanel, CreditHealthPanelProps{Summary: true})} {
 		f := render.New(t)
 		f.Render(node)
-		if byTestID(f, "section", "credit-source-unavailable") == nil || byTestID(f, "div", "credit-score") != nil || strings.Contains(f.Text(), uistate.T("credit.emptyBody")) {
-			t.Errorf("source failure masqueraded as empty/zero: %s", f.Text())
+		if byTestID(f, "section", "credit-problem") == nil || byTestID(f, "p", "credit-answer") != nil || strings.Contains(f.Text(), uistate.T("credit.emptyBody")) {
+			t.Errorf("a problem reads like an answer: %s", f.Text())
 		}
 		f.Cleanup()
 	}
-	if context := creditContextString(app); !strings.Contains(context, "Credit data unavailable") || strings.Contains(context, "Overall score:") {
-		t.Fatalf("unread context fabricated a score: %s", context)
+	if context := creditContextString(); !strings.Contains(context, "unavailable") || strings.Contains(context, "%") {
+		t.Errorf("the assistant is told figures nobody could read: %s", context)
 	}
 }

@@ -35,7 +35,7 @@ func hasPostedLiabilityPayment(b Bill, txns []domain.Transaction) bool {
 	winStart := dueDay.AddDate(0, 0, -3)
 	winEnd := dueDay.AddDate(0, 0, 1)
 	for _, t := range txns {
-		if t.AccountID != b.AccountID {
+		if t.AccountID != b.AccountID || !t.IsTransfer() { // a purchase for the same amount pays nothing
 			continue
 		}
 		td := time.Date(t.Date.Year(), t.Date.Month(), t.Date.Day(), 0, 0, 0, 0, time.UTC)

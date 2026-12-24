@@ -1,0 +1,340 @@
+// SPDX-License-Identifier: MIT
+
+package settings
+
+import (
+	"context"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/money"
+)
+
+// SyncState is where sync stands. Whatever the engine says that is not in this list is SyncFailed,
+// never SyncDone.
+type SyncState string
+
+// The states.
+const (
+	SyncOff     SyncState = ""
+	SyncSetup   SyncState = "setup"   // somebody began to set it up; SyncStatus.Step is next
+	SyncDone    SyncState = "done"    // the server has every change
+	SyncRunning SyncState = "running" // SyncStatus.Waiting changes are on their way
+	SyncOffline SyncState = "offline"
+	// SyncConflict: this device and the server changed the same things. Conflict says which.
+	SyncConflict  SyncState = "conflict"
+	SyncLocked    SyncState = "locked"    // the passcode has to be entered
+	SyncOtherCode SyncState = "otherCode" // the server's copy is protected with another passcode
+	SyncOther     SyncState = "other"     // this household belongs to another account
+	SyncSignedOut SyncState = "signedOut"
+	SyncSample    SyncState = "sample" // the sample household is never sent
+	SyncFailed    SyncState = "failed"
+)
+
+// Waits reports the states in which nothing goes on until a person does something.
+func (s SyncState) Waits() bool {
+	switch s {
+	case SyncConflict, SyncLocked, SyncOtherCode, SyncOther, SyncSignedOut, SyncFailed:
+		return true
+	}
+	return false
+}
+
+// Sync keeps a copy on a server and other devices up to date.
+type Sync interface {
+	SyncStatus(ctx context.Context) (SyncStatus, error)
+	// SyncNow sends and fetches at once. In SyncFailed it tries again.
+	SyncNow(ctx context.Context) error
+
+	// FindServer looks for a CashFlux server and remembers it for the next step. It is refused at
+	// "address" with ProblemAddress unless that starts with https or is this device, and with
+	// ProblemUnreachable or ProblemNotServer.
+	FindServer(ctx context.Context, address string) error
+	// SignIn signs in, or makes a new account first. It is refused with ProblemSignIn at "password",
+	// without saying whether the name exists, with ProblemTaken at "name" for a new account, and with
+	// ProblemPassword at "password" for a new one shorter than 12 characters.
+	SignIn(ctx context.Context, draft SignInDraft) error
+	// StartSync turns sync on. With an empty householdID it sends the open workspace, encrypted, to a
+	// new household on the server; this is refused with ProblemSample for the sample household. With an
+	// existing householdID and the sample open, it fetches the server's household in place of the sample
+	// and sends nothing from the sample. Nothing is sent before StartSync. It is refused with
+	// ProblemNoLock without a passcode.
+	StartSync(ctx context.Context, householdID string) error
+	// Unlock enters the passcode that protects the server's copy. ProblemPasscode refuses it at
+	// "passcode".
+	Unlock(ctx context.Context, passcode string) error
+
+	// Conflict returns what differs. It is empty when there is no conflict any more.
+	Conflict(ctx context.Context) (Conflict, error)
+	// Resolve ends a conflict. Copies of both sides are kept first. It fails with kernel.ErrConflict
+	// when either side changed since the Conflict with this id was read.
+	Resolve(ctx context.Context, conflictID string, how Resolution) error
+
+	// SignOut leaves the account. The data stays here and on the server.
+	SignOut(ctx context.Context) error
+	// SignOutDevice makes another device sign in again before it can sync.
+	SignOutDevice(ctx context.Context, deviceID string) error
+	// SetPassword is refused with ProblemSignIn at "old" and with ProblemPassword at "new".
+	SetPassword(ctx context.Context, draft PasswordDraft) error
+	// StopSync turns sync off here. Both copies stay.
+	StopSync(ctx context.Context) error
+	// DeleteServerCopy deletes this household from the server for good and turns sync off. It is
+	// refused with ProblemOtherName at "name" as Files.Erase is. The data on this device stays.
+	DeleteServerCopy(ctx context.Context, name string) error
+
+	// Plan returns what this device knows about the subscription to CashFlux Cloud. It never waits for
+	// the network. The host asks the server at the start of the app and when a page about it opens,
+	// keeps the answer apart for each server and account, and forgets it on signing out.
+	Plan(ctx context.Context) (Plan, error)
+}
+
+// Plan is the subscription. What it costs is in internal/cloudoffer.
+type Plan struct {
+	State PlanState
+	// Yearly is false for a plan that is paid by the month. It counts for PlanPaid and PlanLate only.
+	Yearly bool
+	// Until is the last day of the trial or of the time that is paid for, or zero when unknown.
+	Until time.Time
+	// Ends means that it was cancelled and stops after Until.
+	Ends  bool
+	Today time.Time
+	// Checked is the day the server last answered, or zero for never. Reachable is false after a try
+	// that failed, so that the rest may be out of date.
+	Checked   time.Time
+	Reachable bool
+	// CanSubscribe means that the server this device is connected to says that somebody can pay on it:
+	// its version answer has billingEnabled and names a payment provider. It is false in every other
+	// case: no server, billing off, not asked, or no answer to the last question. Only when it is true
+	// may a page name a price of Cloud, a trial or a way to subscribe. It says nothing about State:
+	// whoever has a subscription keeps it.
+	CanSubscribe bool
+}
+
+// PlanState is where a subscription stands.
+type PlanState string
+
+// The states.
+const (
+	PlanNone      PlanState = ""
+	PlanTrial     PlanState = "trial"
+	PlanPaid      PlanState = "paid"
+	PlanLate      PlanState = "late" // the last payment did not go through
+	PlanEnded     PlanState = "ended"
+	PlanOwnServer PlanState = "ownServer"
+	PlanUnknown   PlanState = "unknown" // signed in, and the server never said
+)
+
+// SyncStatus is the section about sync.
+type SyncStatus struct {
+	Today time.Time
+	State SyncState
+	// Last is when the server last had every change, or zero for never.
+	Last    time.Time
+	Waiting int
+	// Reason is the code of a problem in SyncFailed, or empty when nobody knows more.
+	Reason string
+	// Steps are all that this device has to do before the first sync, in order. One that is settled
+	// already, such as the passcode, is left out. Step is the next of them; empty once sync is on.
+	Steps []SyncStep
+	Step  SyncStep
+	// Server is its address without "https://", and Own whether it is another than CashFlux Cloud.
+	Server string
+	Own    bool
+	// SameSite is the address of the server the app itself came from, or empty.
+	SameSite string
+	Account  string
+	Devices  []SyncDevice
+	// Households are those of the account, for StepStart and SyncOther.
+	Households []ServerHousehold
+	// HouseholdsState tells whether Households has been loaded from the server.
+	HouseholdsState HouseholdsState
+	// Sample reports whether the open household is the sample household.
+	Sample bool
+	// Empty reports whether the open household has no records of its own yet.
+	Empty bool
+	// Household and Here are what will be sent.
+	Household string
+	Here      Amounts
+}
+
+// HouseholdsState tells whether the list of households on the server has arrived.
+type HouseholdsState string
+
+// The states of the server household list.
+const (
+	HouseholdsUnknown HouseholdsState = ""       // not known yet; still being looked up
+	HouseholdsReady   HouseholdsState = "ready"  // loaded from the server (possibly empty)
+	HouseholdsFailed  HouseholdsState = "failed" // asking the server failed
+)
+
+// SyncStep is one step of setting sync up.
+type SyncStep string
+
+// The steps, in order.
+const (
+	StepServer SyncStep = "server"
+	StepSignIn SyncStep = "signIn"
+	StepLock   SyncStep = "lock"
+	StepStart  SyncStep = "start"
+)
+
+// SignInDraft is an account as filled in on a form.
+type SignInDraft struct {
+	Name, Password string
+	New            bool
+}
+
+// PasswordDraft is another password for the account.
+type PasswordDraft struct{ Old, New string }
+
+// SyncDevice is a device that is signed in.
+type SyncDevice struct {
+	ID, Name string
+	This     bool
+	Last     time.Time
+}
+
+// ServerHousehold is a household on the server.
+type ServerHousehold struct{ ID, Name string }
+
+// Conflict is what this device and the server disagree about.
+type Conflict struct {
+	ID string
+	// Differences are the first six, by kind and then by name, and More how many others there are.
+	Differences []Difference
+	More        int
+}
+
+// Difference is one record with two versions.
+type Difference struct {
+	// Record is the kind of record, such as "budget".
+	Record, Name string
+	// Here and There are its amounts, when that is what differs. Both are nil otherwise.
+	Here, There *money.Money
+	// GoneHere and GoneThere: one side deleted it.
+	GoneHere, GoneThere bool
+}
+
+// Resolution is how to end a conflict.
+type Resolution string
+
+// The ways out. ResolveCombine takes every record that only one side changed, and for a record that
+// both changed the later change.
+const (
+	ResolveCombine Resolution = "combine"
+	ResolveServer  Resolution = "server"
+	ResolveHere    Resolution = "here"
+)
+
+// Lock protects the data on this device with a passcode, and keeps the sign-ins of accounts.
+type Lock interface {
+	LockStatus(ctx context.Context) (LockStatus, error)
+	// SetPasscode encrypts the data on this device. Old is ignored unless LockStatus.NeedsOld, and then
+	// refused with ProblemPasscode at "old". ProblemWeak at "new" refuses fewer than 4 characters,
+	// one character repeated and rows such as 1234. Minutes, sign-ins and sync stay.
+	SetPasscode(ctx context.Context, draft PasscodeDraft) error
+	// SetLockMinutes takes one of LockMinutes. With 0 CashFlux locks only when it is closed. When it then
+	// LocksLater than now, the passcode is needed as for RemoveLock.
+	SetLockMinutes(ctx context.Context, minutes int, passcode string) error
+	// SetDeviceUnlock lets the device's own lock, such as a fingerprint, open CashFlux. It is refused
+	// with ProblemDeviceUnlock when the device cannot or the person stopped it.
+	SetDeviceUnlock(ctx context.Context, on bool) error
+	// RemoveLock takes the passcode off, deletes the saved sign-ins and stops sync. It is refused with
+	// ProblemPasscode at "passcode".
+	RemoveLock(ctx context.Context, passcode string) error
+
+	// SignInOf returns what is saved for an account, never the password. Without anything saved only
+	// AccountID and Account are set. It fails with kernel.ErrNotFound without the account.
+	SignInOf(ctx context.Context, accountID string) (SavedSignIn, error)
+	// SaveSignIn is refused with ProblemNoLock without a lock, and with ProblemAddress at "address"
+	// for one that is not a web address. An empty password keeps the saved one.
+	SaveSignIn(ctx context.Context, draft SignInOfDraft) error
+	RemoveSignIn(ctx context.Context, accountID string) error
+	// CopyPassword puts the password into the clipboard for 30 seconds. ProblemPasscode refuses it at
+	// "passcode".
+	CopyPassword(ctx context.Context, accountID, passcode string) error
+}
+
+// LockMinutes are the choices for SetLockMinutes.
+func LockMinutes() []int { return []int{0, 1, 5, 15, 30, 60} }
+
+// LocksLater reports whether CashFlux stays open for longer with the minutes to than with those from.
+func LocksLater(from, to int) bool { return from != 0 && (to == 0 || to > from) }
+
+// LockStatus is the section about the lock.
+type LockStatus struct {
+	On bool
+	// Paused is a lock that a person has paused in an early version, whose passcode never closed what is
+	// saved here. Then On is false and CashFlux asks for nothing. SetPasscode turns the lock on again.
+	Paused bool
+	// NeedsOld is whether SetPasscode needs the old passcode. With a paused lock that is so only when
+	// sign-ins or the key of the AI service were saved under it.
+	NeedsOld bool
+	// ClosedSignIns and ClosedAIKey are what a paused lock has closed with a passcode that nobody has
+	// typed since. PasscodeDraft.Forgot gives them up.
+	ClosedSignIns, ClosedAIKey bool
+	Minutes                    int
+	// DeviceUnlock is whether the device's own lock opens CashFlux, CanDeviceUnlock whether it could.
+	DeviceUnlock, CanDeviceUnlock bool
+	// Syncing means that sync is on and would stop with the lock.
+	Syncing bool
+	// SignIns are the accounts that have one saved, by name.
+	SignIns []SavedSignIn
+	// OtherSignIns are saved for accounts that this household does not have, such as those of another
+	// workspace. SignInsUnread means that nothing can be read of any.
+	OtherSignIns  int
+	SignInsUnread bool
+}
+
+// PasscodeDraft is a passcode as filled in on a form.
+type PasscodeDraft struct {
+	Old, New string
+	// Forgot sets the passcode of a paused lock without the old one. ClosedSignIns and ClosedAIKey of
+	// LockStatus are deleted in the same step, and nobody can bring them back. Otherwise it does nothing.
+	Forgot bool
+}
+
+// SavedSignIn is how to sign in at a bank. HasPassword stands in for the password.
+type SavedSignIn struct {
+	AccountID, Account  string
+	User, Address, Note string
+	HasPassword         bool
+}
+
+// SignInOfDraft is a sign-in as filled in on a form.
+type SignInOfDraft struct{ AccountID, User, Password, Address, Note string }
+
+// The problems of the device.
+const (
+	ProblemPassphrase      = "settings.problem.passphrase"
+	ProblemNeedsPassphrase = "settings.problem.needsPassphrase"
+	ProblemWrongPassphrase = "settings.problem.wrongPassphrase"
+	ProblemUnknown         = "settings.problem.unknown"
+	ProblemDamaged         = "settings.problem.damaged"
+	ProblemNewer           = "settings.problem.newer"
+	ProblemTooLarge        = "settings.problem.tooLarge" // its argument is the largest size in MB, an int
+	ProblemNoRoom          = "settings.problem.noRoom"
+	ProblemOpen            = "settings.problem.open"
+	ProblemFileMembers     = "settings.problem.fileMembers"
+	ProblemCopyMembers     = "settings.problem.copyMembers"
+	ProblemSampleMembers   = "settings.problem.sampleMembers"
+	ProblemOtherName       = "settings.problem.otherName"
+	ProblemOff             = "settings.problem.off"
+	ProblemAnswer          = "settings.problem.answer"
+	ProblemNoKey           = "settings.problem.noKey"
+	ProblemKeyRefused      = "settings.problem.keyRefused"
+	ProblemNoServer        = "settings.problem.noServer"
+	ProblemAddress         = "settings.problem.address"
+	ProblemUnreachable     = "settings.problem.unreachable"
+	ProblemNoRelay         = "settings.problem.noRelay"
+	ProblemOwnAddress      = "settings.problem.ownAddress"
+	ProblemNotServer       = "settings.problem.notServer"
+	ProblemSignIn          = "settings.problem.signIn"
+	ProblemTaken           = "settings.problem.taken"
+	ProblemPassword        = "settings.problem.password"
+	ProblemNoLock          = "settings.problem.noLock"
+	ProblemSample          = "settings.problem.sample"
+	ProblemPasscode        = "settings.problem.passcode"
+	ProblemWeak            = "settings.problem.weak"
+	ProblemDeviceUnlock    = "settings.problem.deviceUnlock"
+	ProblemNotHere         = "settings.problem.notHere" // this version of the app cannot do it yet
+)

@@ -12,11 +12,18 @@
 package auditlog
 
 import (
+	"bytes"
+	"cmp"
 	"encoding/json"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 // Entry is one event in the audit trail. Every write-path mutation that the app
@@ -46,6 +53,71 @@ type Entry struct {
 	// the notable fields of a deleted row), display-ready and redacted. Empty
 	// for adds and for entries recorded before details existed.
 	Details []FieldChange
+	// MemberID and MemberName are the member who used the app when the change was made. The name is
+	// kept too, so the entry still says who it was after they have left. Both are empty in entries
+	// of earlier versions, and when nobody had said who is using the app.
+	MemberID   string `json:",omitempty"`
+	MemberName string `json:",omitempty"`
+	// Undoes lists the entries this one took back (Action "undone"), or the undo it reversed
+	// ("redone").
+	Undoes []string `json:",omitempty"`
+
+	// Command is what made the change, such as "budgets.cover", and Needs the access it asked for.
+	// Both are empty in entries of earlier versions, which cannot be undone.
+	Command string `json:",omitempty"`
+	Needs   string `json:",omitempty"`
+	// Cause is what started the command when no person did, and CauseID which one it was.
+	Cause   string `json:",omitempty"`
+	CauseID string `json:",omitempty"`
+	// Changes are the records it changed, in the order they were written.
+	Changes Changes `json:",omitempty"`
+	// Final is set when its command cannot be undone, because the way back is another one. It is the
+	// key of the sentence that says so.
+	Final string `json:",omitempty"`
+	// Dropped says that the values needed for an undo are no longer kept, or were too large to keep.
+	Dropped bool `json:",omitempty"`
+	// Size is how large the values were that were dropped to clear up, and 0 when they are still here.
+	Size int `json:",omitempty"`
+	// Whole says that the command replaced the whole household, such as loading the sample or starting
+	// with an empty one. Its entry keeps only Records (how many it changed), without Changes, and it
+	// can be undone from its message only.
+	Whole bool `json:",omitempty"`
+	// Records is how many records a Whole entry changed when Changes are not kept.
+	Records int `json:",omitempty"`
+}
+
+// The actions of an entry about other entries.
+const (
+	ActionUndone = "undone"
+	ActionRedone = "redone"
+)
+
+// Sort puts entries in the order they are read in: newest first, and those without a time last. Ids
+// say nothing about time; they only decide between entries of the same instant, so that the order is
+// the same on every device.
+func Sort(entries []Entry) {
+	slices.SortFunc(entries, func(a, b Entry) int {
+		if a.At.IsZero() != b.At.IsZero() {
+			if a.At.IsZero() {
+				return 1
+			}
+			return -1
+		}
+		return cmp.Or(b.At.Compare(a.At), strings.Compare(b.ID, a.ID))
+	})
+}
+
+// Undone returns the entries that are taken back as things stand, each with the entry that did it. An
+// entry that was put back later is not among them.
+func Undone(entries []Entry) map[string]Entry {
+	trail := NewTrail(entries)
+	out := make(map[string]Entry)
+	for id := range trail.undoneBy {
+		if undo, undone := trail.Standing(id); undone {
+			out[id] = undo
+		}
+	}
+	return out
 }
 
 // FieldChange is one field's before → after in a recorded change. All three
@@ -126,23 +198,6 @@ func (l *Log) ByEntity(entityType, entityID string) []Entry {
 	return out
 }
 
-// FilterByEntityType returns the entries whose EntityType matches the given type,
-// preserving order. An empty entityType returns the input unchanged (no filter).
-// This is a pure helper extracted from the activity screen so the filtering logic
-// is unit-tested on native Go rather than leaking into view code (§1.9).
-func FilterByEntityType(entries []Entry, entityType string) []Entry {
-	if entityType == "" {
-		return entries
-	}
-	out := make([]Entry, 0, len(entries))
-	for _, e := range entries {
-		if e.EntityType == entityType {
-			out = append(out, e)
-		}
-	}
-	return out
-}
-
 // Len returns the total number of stored entries.
 func (l *Log) Len() int {
 	l.mu.Lock()
@@ -170,12 +225,20 @@ const redactPlaceholder = "[REDACTED]"
 //
 // Callers MUST pass user-supplied string fields through Redact before storing them
 // in Entry.Summary.
+//
+// A key starts a word: "risk-free" and "task-list" are left alone.
 func Redact(s string) string {
 	for _, pat := range redactPatterns {
+		from := 0
 		for {
-			idx := strings.Index(s, pat)
+			idx := strings.Index(s[from:], pat)
 			if idx == -1 {
 				break
+			}
+			idx += from
+			if before, _ := utf8.DecodeLastRuneInString(s[:idx]); unicode.IsLetter(before) {
+				from = idx + len(pat)
+				continue
 			}
 			// Find the extent of the token: everything after the pattern until
 			// the next whitespace character (or end of string).
@@ -184,6 +247,7 @@ func Redact(s string) string {
 				end++
 			}
 			s = s[:idx] + redactPlaceholder + s[end:]
+			from = idx + len(redactPlaceholder)
 		}
 	}
 	return s
@@ -192,7 +256,7 @@ func Redact(s string) string {
 // ─── Field-level diffs ─────────────────────────────────────────────────────────
 
 // ValueFormatter renders one raw JSON value (as decoded by encoding/json: string,
-// float64, bool, nil, map[string]any, []any) for display. key is the JSON field
+// json.Number, bool, nil, map[string]any, []any) for display. key is the JSON field
 // name, so a caller can resolve IDs to names or format money shapes.
 type ValueFormatter func(key string, v any) string
 
@@ -205,10 +269,7 @@ type ValueFormatter func(key string, v any) string
 // the summary still describes the change).
 func DiffJSON(before, after []byte, fmtVal ValueFormatter, skip map[string]bool) []FieldChange {
 	var b, a map[string]any
-	if err := json.Unmarshal(before, &b); err != nil {
-		return nil
-	}
-	if err := json.Unmarshal(after, &a); err != nil {
+	if decodeExact(before, &b) != nil || decodeExact(after, &a) != nil {
 		return nil
 	}
 	if fmtVal == nil {
@@ -250,6 +311,73 @@ func DiffJSON(before, after []byte, fmtVal ValueFormatter, skip map[string]bool)
 	return out
 }
 
+// decodeExact reads JSON without turning its numbers into binary floating point, so an amount of any
+// size is recorded as it is.
+func decodeExact(raw []byte, into any) error {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.UseNumber()
+	return decoder.Decode(into)
+}
+
+// ReadAmount returns the amount a recorded value stands for. Amounts are recorded as whole minor
+// units with their currency, {"Amount":-4000,"Currency":"USD"}, and entries of every version have
+// them in that form, so what was recorded can always be shown as money, to the cent.
+func ReadAmount(recorded string) (money.Money, bool) {
+	var fields map[string]any
+	if !strings.HasPrefix(recorded, "{") || decodeExact([]byte(recorded), &fields) != nil || len(fields) != 2 {
+		return money.Money{}, false
+	}
+	var amount json.Number
+	var code string
+	for name, value := range fields {
+		switch v := value.(type) {
+		case json.Number:
+			if strings.EqualFold(name, "amount") {
+				amount = v
+			}
+		case string:
+			if strings.EqualFold(name, "currency") {
+				code = v
+			}
+		}
+	}
+	minor, err := amount.Int64()
+	if err != nil || code == "" {
+		return money.Money{}, false
+	}
+	return money.New(minor, code), true
+}
+
+// Value is one side of a change as a page shows it: an amount, or text, which is empty when there was
+// nothing.
+type Value struct {
+	Amount *money.Money
+	Text   string
+}
+
+// Values returns both sides of the change. When one of them is data that nobody can read, such as the
+// parts of a split, readable is false: the page says that the field changed and shows neither.
+func (c FieldChange) Values() (before, after Value, readable bool) {
+	if isRaw(c.Before) || isRaw(c.After) {
+		return Value{}, Value{}, false
+	}
+	return readValue(c.Before), readValue(c.After), true
+}
+
+func readValue(recorded string) Value {
+	if amount, ok := ReadAmount(recorded); ok {
+		return Value{Amount: &amount}
+	}
+	return Value{Text: recorded}
+}
+
+func isRaw(recorded string) bool {
+	if _, ok := ReadAmount(recorded); ok {
+		return false
+	}
+	return strings.HasPrefix(recorded, "{\"") || strings.HasPrefix(recorded, "[{\"") || strings.HasPrefix(recorded, "[\"")
+}
+
 // jsonEqual reports deep equality of two decoded-JSON values by re-marshalling
 // (cheap at row scale, and immune to map ordering).
 func jsonEqual(a, b any) bool {
@@ -278,23 +406,48 @@ func DefaultValueFormatter(_ string, v any) string {
 			return "yes"
 		}
 		return "no"
-	case float64:
-		b, _ := json.Marshal(t)
-		return string(b)
-	default:
-		bs, err := json.Marshal(v)
-		if err != nil {
-			return "…"
+	case json.Number:
+		return t.String()
+	case []any:
+		if text, ok := words(t); ok {
+			return truncateVal(text)
 		}
-		return truncateVal(string(bs))
 	}
+	bs, err := json.Marshal(v)
+	if err != nil {
+		return "…"
+	}
+	if _, isAmount := ReadAmount(string(bs)); isAmount {
+		return string(bs)
+	}
+	return truncateVal(string(bs))
+}
+
+// words writes a list of plain words, such as tags. Lists of anything else are not for reading.
+func words(list []any) (string, bool) {
+	out := make([]string, len(list))
+	for i, item := range list {
+		word, ok := item.(string)
+		if !ok {
+			return "", false
+		}
+		out[i] = word
+	}
+	if len(out) == 0 {
+		return "—", true
+	}
+	return strings.Join(out, ", "), true
 }
 
 // truncateVal caps a display value at a readable length.
 func truncateVal(s string) string {
-	const max = 60
-	if len(s) <= max {
+	const longest = 60
+	if len(s) <= longest {
 		return s
 	}
-	return s[:max-1] + "…"
+	end := longest - 1
+	for end > 0 && !utf8.RuneStart(s[end]) {
+		end--
+	}
+	return s[:end] + "…"
 }

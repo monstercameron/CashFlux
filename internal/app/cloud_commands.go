@@ -36,7 +36,7 @@ func cloudCommitPreferences(atom state.Atom[prefs.Prefs], next prefs.Prefs, done
 		return
 	}
 	suspendAutosave = true
-	generation := datasetMyGen
+	generation, old := datasetMyGen, changeRecords(recordWorkspace())
 	data, err := cloudPreferenceSnapshot(a, string(raw))
 	if err != nil {
 		suspendAutosave = false
@@ -61,6 +61,9 @@ func cloudCommitPreferences(atom state.Atom[prefs.Prefs], next prefs.Prefs, done
 		}
 		cloudWritePreferenceSnapshot(a, string(raw), data, func(data []byte, done func(error)) {
 			values, expected := prepareWorkspaceCommit(map[string]string{datasetStoreKey: string(data)}, generation)
+			for _, key := range old {
+				values[key] = ""
+			}
 			browserstore.SetSecureBatch(values, expected, func(err error) {
 				if err == nil {
 					datasetMyGen = values[datasetGenKey]

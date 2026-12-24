@@ -41,9 +41,10 @@ func (p *priceJob) step() bool {
 			return true
 		}
 		block := p.history[p.block : p.block+3]
-		values := []int64{block[0].minor, block[1].minor, block[2].minor}
-		typical := median(values)
-		if !stableAmounts(values, typical, p.candidate.txn.Amount, p.in) || p.candidate.minor-typical < increaseThresholdFor(typical, p.candidate.txn.Amount, p.in) {
+		values := [3]int64{block[0].minor, block[1].minor, block[2].minor}
+		// stableAmounts is order-insensitive, so the median may sort in place.
+		typical := sortedMedian(values[:])
+		if !stableAmounts(values[:], typical, p.candidate.txn.Amount, p.in) || p.candidate.minor-typical < increaseThresholdFor(typical, p.candidate.txn.Amount, p.in) {
 			p.block--
 			return false
 		}

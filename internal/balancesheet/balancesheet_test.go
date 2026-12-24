@@ -3,6 +3,9 @@
 package balancesheet
 
 import (
+	"errors"
+	"math"
+	"slices"
 	"testing"
 	"time"
 
@@ -51,6 +54,29 @@ func TestBucketOf(t *testing.T) {
 				t.Fatalf("BucketOf = %s, want %s", got, tc.want)
 			}
 		})
+	}
+}
+
+func TestTheBalanceDecidesTheSide(t *testing.T) {
+	checking := acct("checking", domain.ClassAsset, domain.TypeChecking, 0)
+	card := acct("card", domain.ClassLiability, domain.TypeCreditCard, 0)
+	for _, tt := range []struct {
+		name         string
+		account      domain.Account
+		contribution int64
+		owned        bool
+		bucket       Bucket
+	}{
+		{"money in the bank", checking, 5, true, BucketCash},
+		{"empty account", checking, 0, true, BucketCash},
+		{"overdrawn account", checking, -5, false, BucketLoans},
+		{"card with a balance", card, -5, false, BucketCredit},
+		{"paid card", card, 0, false, BucketCredit},
+		{"overpaid card", card, 5, true, BucketOtherAsset},
+	} {
+		if owned, bucket := SideOf(tt.account, tt.contribution); owned != tt.owned || bucket != tt.bucket {
+			t.Errorf("%s: owned %v, %s", tt.name, owned, bucket)
+		}
 	}
 }
 
@@ -139,6 +165,33 @@ func TestSeriesAgreesWithLedger(t *testing.T) {
 	for i := range pts {
 		if pts[i].NetMinor != want[i].Amount {
 			t.Fatalf("cutoff %d: composed net %d != ledger net %d", i, pts[i].NetMinor, want[i].Amount)
+		}
+	}
+}
+
+// An amount in another currency than its account is no figure of that account. The balance fails on
+// the ledger, so it must not show up here as a total that looks right.
+func TestSeriesRefusesAnotherCurrency(t *testing.T) {
+	pounds := func(minor int64) money.Money { return money.New(minor, "GBP") }
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"GBP": 2})}
+	opened, booked, later := acct("a", domain.ClassAsset, domain.TypeChecking, 5000), tx("t", "a", 3, 0), tx("t", "a", 20, 0)
+	opened.OpeningBalance, booked.Amount, later.Amount = pounds(5000), pounds(-100), pounds(-100)
+	fine := acct("a", domain.ClassAsset, domain.TypeChecking, 5000)
+	empty := acct("a", domain.ClassAsset, domain.TypeChecking, 0)
+	empty.OpeningBalance = pounds(0)
+	for name, c := range map[string]struct {
+		account domain.Account
+		txn     domain.Transaction
+		wrong   bool
+	}{
+		"opening balance":  {opened, tx("t", "a", 3, 100), true},
+		"transaction":      {fine, booked, true},
+		"after the cutoff": {fine, later, false},
+		"nothing":          {empty, tx("t", "a", 3, 100), false},
+	} {
+		_, err := Series([]domain.Account{c.account}, []domain.Transaction{c.txn}, []time.Time{day(10)}, rates)
+		if wrong := errors.Is(err, money.ErrCurrencyMismatch); wrong != c.wrong || !wrong && err != nil {
+			t.Errorf("%s: %v", name, err)
 		}
 	}
 }
@@ -781,4 +834,57 @@ func TestMilestones(t *testing.T) {
 			seen[m.ValueMinor] = true
 		}
 	})
+}
+
+// An overpaid card is money owned, as in ledger.NetWorth, and stays out of what is owed.
+func TestSeriesCountsAnOverpaidCardAsMoneyOwned(t *testing.T) {
+	accounts := []domain.Account{
+		acct("cash", domain.ClassAsset, domain.TypeChecking, 1000), acct("card", domain.ClassLiability, domain.TypeCreditCard, -300),
+	}
+	txns := []domain.Transaction{tx("payment", "card", 3, 500)}
+	cutoffs := []time.Time{day(1), day(5)}
+	rates := currency.Rates{Base: "USD"}
+	points, err := Series(accounts, txns, cutoffs, rates)
+	if err != nil {
+		t.Fatal(err)
+	}
+	worth, err := ledger.NetWorthSeries(accounts, txns, cutoffs, rates)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, after := points[0], points[1]
+	if before.LiabilitiesMinor != 300 || before.NetMinor != worth[0].Amount || after.LiabilitiesMinor != 0 ||
+		after.Assets[BucketOtherAsset] != 200 || after.AssetsMinor != 1200 || after.NetMinor != worth[1].Amount {
+		t.Fatalf("got %+v, net worth %v", points, worth)
+	}
+}
+
+// Amounts near the largest possible one must neither panic, nor run on, nor turn negative.
+func TestFiguresNearTheLimitStayUsable(t *testing.T) {
+	const largest = math.MaxInt64
+	if h := Assess(largest, largest, largest, 1); h.LiquidShare.Pct != 100 || h.DebtToAsset.Pct != 100 || h.RunwayOK {
+		t.Errorf("health %+v", h)
+	}
+	if h := Assess(1, largest, 0, 0); h.DebtToAsset.OK {
+		t.Errorf("debt share %+v", h.DebtToAsset)
+	}
+	if got := Shares([]int64{largest - 1, 1}, largest); got[0] != 100 || got[1] != 0 {
+		t.Errorf("shares %v", got)
+	}
+	for _, ticks := range [][]int64{AxisTicks(0, largest, 4), AxisTicks(largest-10, largest, 4), AxisTicks(math.MinInt64, largest, 4)} {
+		if len(ticks) > 12 || !slices.IsSorted(ticks) {
+			t.Errorf("ticks %v", ticks)
+		}
+	}
+	if next := nextRoundAbove(largest); next != 0 {
+		t.Errorf("next round figure %d", next)
+	}
+	pts := []Point{{At: day(1), NetMinor: largest}, {At: day(5), NetMinor: math.MinInt64}}
+	if p := BuildPace(pts); p.Next.OK {
+		t.Errorf("pace %+v", p)
+	}
+	debt := acct("loan", domain.ClassLiability, domain.TypeLoan, math.MaxInt64)
+	if _, err := Series([]domain.Account{debt, debt}, nil, []time.Time{day(1)}, currency.Rates{Base: "USD"}); !errors.Is(err, money.ErrOverflow) {
+		t.Errorf("series: %v", err)
+	}
 }

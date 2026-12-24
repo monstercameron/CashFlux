@@ -1,0 +1,187 @@
+name: Kernel gates
+
+# The quality gates of docs/adr/0001-kernel.md, on Linux so that the race detector runs too.
+# port-check.yml runs them on single commits, without what the commit cannot break.
+# TLA+ and Lean run separately in proofs.yml (nightly on port/proofs and on demand); Go tests that
+# walk the models and check the proof numbers still run here every time.
+on:
+  push:
+    branches: ["feature/v2", "test/compile-*"]
+    paths-ignore: ["docs/port/**", "docs/**/*.md", "*.md"]
+  pull_request:
+  workflow_call:
+  workflow_dispatch:
+
+# On the port branch one run waits at most, and a newer push takes its place. Checks of single
+# commits do not wait for each other.
+concurrency:
+  group: kernel-gates-${{ startsWith(github.ref, 'refs/heads/port/check/') && github.sha || github.ref }}
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  # The port branch only moves to commits that a train has checked. The checks need not run on the same
+  # commit twice, unless it is the first one of a day, which runs everything whatever it changed.
+  checked:
+    name: Checked on a train
+    if: github.event_name == 'push' && github.ref == 'refs/heads/feature/v2'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      green: ${{ steps.look.outputs.green }}
+    steps:
+      - id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          count() { gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/$1/runs" "${@:2}" --jq .total_count; }
+          train=$(count port-check.yml -f head_sha="$GITHUB_SHA" -f branch=port/check/all -f status=success) || train=0
+          today=$(count kernel-gates.yml -f branch="$GITHUB_REF_NAME" -f status=success -f "created=>=$(date -u +%F)") || today=0
+          green=false
+          if [ "$train" -gt 0 ] && [ "$today" -gt 0 ]; then green=true; fi
+          echo "green train checks of this commit: $train, green runs of the branch today: $today"
+          echo "green=$green" >> "$GITHUB_OUTPUT"
+
+  # Fast merged-tree compile check for trains and agent test/compile-* branches: stops a train in
+  # ~2 minutes when commits clash at compile time, and gives agents a 2-minute compile proof link.
+  build:
+    name: Compile check
+    needs: checked
+    if: ${{ !cancelled() && needs.checked.outputs.green != 'true' && (github.ref == 'refs/heads/port/check/all' || startsWith(github.ref, 'refs/heads/test/compile-') || github.event_name == 'workflow_dispatch') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Name the cache of this hour
+        id: hour
+        run: echo "now=$(date -u +%Y%m%d%H)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-gates-${{ hashFiles('go.sum') }}-${{ steps.hour.outputs.now }}
+          restore-keys: |
+            go-gates-${{ hashFiles('go.sum') }}-
+            go-gates-
+
+      - name: Vet all native packages and tests
+        run: go vet ./internal/... ./cmd/...
+
+      - name: Vet the browser apps and tests
+        run: GOOS=js GOARCH=wasm go vet ./cmd/cashflux-web ./internal/screens ./internal/uistate ./internal/app .
+
+  # A commit that is checked alone (port/check/one) gets the tests of the packages it touches. The
+  # train it leaves with (port/check/all) gets everything. Each of the two branches keeps a cache of
+  # its own, renewed every hour, because a branch cannot read the cache of another one.
+  gates:
+    name: Kernel gates
+    needs: [checked, build]
+    if: ${{ !cancelled() && needs.checked.outputs.green != 'true' && !startsWith(github.ref, 'refs/heads/test/compile-') && github.event_name != 'workflow_dispatch' && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Name the cache of this hour
+        id: hour
+        run: echo "now=$(date -u +%Y%m%d%H)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-gates-${{ hashFiles('go.sum') }}-${{ steps.hour.outputs.now }}
+          restore-keys: |
+            go-gates-${{ hashFiles('go.sum') }}-
+            go-gates-
+
+      - name: Fetch the port branch for -since
+        if: github.ref == 'refs/heads/port/check/one'
+        run: git fetch -q --depth=1 origin refs/heads/feature/v2
+
+      - name: Run the gates
+        run: go run ./tools/kernelgate -quick ${{ github.ref == 'refs/heads/port/check/one' && '-since FETCH_HEAD' || '' }}
+
+      - name: Vet the new app
+        run: GOOS=js GOARCH=wasm go vet ./cmd/cashflux-web
+
+  app:
+    name: The current app
+    needs: [checked, build]
+    if: ${{ !cancelled() && needs.checked.outputs.green != 'true' && github.ref != 'refs/heads/port/check/one' && !startsWith(github.ref, 'refs/heads/test/compile-') && github.event_name != 'workflow_dispatch' && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Name the cache of this hour
+        id: hour
+        run: echo "now=$(date -u +%Y%m%d%H)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+
+      - name: See what the commit can break
+        id: can-break
+        run: |
+          if [[ "$GITHUB_REF" == refs/heads/port/check/* ]]; then
+            git fetch -q --depth=1 origin refs/heads/feature/v2
+            scripts/port-changed.sh FETCH_HEAD HEAD | tee -a "$GITHUB_OUTPUT"
+          else
+            printf 'app=true\n' | tee -a "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: steps.can-break.outputs.app == 'true'
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.can-break.outputs.app == 'true'
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-app-${{ hashFiles('go.sum') }}-${{ steps.hour.outputs.now }}
+          restore-keys: |
+            go-app-${{ hashFiles('go.sum') }}-
+            go-app-
+
+      - name: Vet the screens
+        if: steps.can-break.outputs.app == 'true'
+        run: GOOS=js GOARCH=wasm go vet ./internal/screens ./internal/uistate ./internal/app .
+
+      - name: Run all tests of the logic
+        if: steps.can-break.outputs.app == 'true'
+        run: go test ./internal/...
+
+      # screens, ui, styles, browserstore and app join as soon as they are green (#295). Until then the
+      # daily run of page-races.yml shows what is left.
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.can-break.outputs.app == 'true'
+        with:
+          node-version: 22
+
+      - name: Run the tests that need a browser's Go
+        if: steps.can-break.outputs.app == 'true'
+        run: bash tools/wasm-test.sh ./internal/ai ./internal/store ./internal/accountpicker ./internal/localdb ./internal/atrest ./internal/uistate ./internal/ui ./internal/styles

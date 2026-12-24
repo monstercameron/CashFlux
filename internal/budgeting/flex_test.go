@@ -181,7 +181,7 @@ func TestEvaluateFlexUsesContributionRulesFXAndRefundNetting(t *testing.T) {
 		{ID: "refund", Date: flexDate(2026, 6, 6), CategoryID: "parent", Payee: "Shop", Amount: money.New(2000, "USD")},
 	}
 	links := []domain.TxnLink{{ID: "pair", Kind: domain.TxnLinkRefundPair, TxnIDs: []string{"purchase", "refund"}, Amount: money.New(2000, "USD")}}
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"JPY": 0.01}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"JPY": 0.01})}
 	view, err := EvaluateFlex(cats, NewNettedLedger(txns, links), nil, 50000, rates, start, end)
 	if err != nil {
 		t.Fatal(err)
@@ -307,16 +307,18 @@ func TestEvaluateFlexRecurringAndRows(t *testing.T) {
 	}
 	recs := []domain.Recurring{
 		rec("monthly", "z", -100, domain.CadenceMonthly, false), rec("positive", "z", 200, domain.CadenceMonthly, false),
-		rec("quarterly", "q", -300, domain.CadenceQuarterly, true), rec("yearly", "y", 1200, domain.CadenceYearly, true),
+		rec("quarterly", "q", -300, domain.CadenceQuarterly, true), rec("yearly", "y", -1200, domain.CadenceYearly, true),
 		rec("not smoothed", "q", -999, domain.CadenceMonthly, true), rec("zero", "z", 0, domain.CadenceMonthly, false),
 		rec("flex", "f", -100, domain.CadenceMonthly, false), rec("income", "income", math.MinInt64, domain.CadenceMonthly, false),
 		rec("unknown", "missing", math.MinInt64, domain.CadenceMonthly, false), rec("unassigned", "", math.MinInt64, domain.CadenceMonthly, false),
 	}
-	recs = append(recs, domain.Recurring{ID: "no due date", CategoryID: "a", Amount: money.New(-100, "USD")})
+	paused := rec("paused", "z", -5000, domain.CadenceMonthly, false)
+	paused.Paused = true
+	recs = append(recs, paused, domain.Recurring{ID: "no due date", CategoryID: "a", Amount: money.New(-100, "USD")})
 	got := evaluateFlexForTest(t, cats, []domain.Transaction{flexTxn("z", -300, start)}, recs, 1000, "USD", start, end)
 	wantFixed := []FixedRow{
 		{CategoryID: "a", CategoryName: "A bill", Expected: money.Zero("USD"), Actual: money.Zero("USD")},
-		{CategoryID: "z", CategoryName: "Z bill", Expected: money.New(300, "USD"), Actual: money.New(300, "USD"), Paid: true},
+		{CategoryID: "z", CategoryName: "Z bill", Expected: money.New(100, "USD"), Actual: money.New(300, "USD"), Paid: true},
 	}
 	wantNonMonthly := []NonMonthlyRow{
 		{CategoryID: "y", CategoryName: "Annual", Accrual: money.New(100, "USD"), Spent: money.Zero("USD")},
@@ -333,7 +335,7 @@ func TestEvaluateFlexRecurringFX(t *testing.T) {
 		t.Run(string(class), func(t *testing.T) {
 			cats := []domain.Category{flexCat("c", "Category", class)}
 			recs := []domain.Recurring{{ID: "foreign", CategoryID: "c", Amount: money.New(-12000, "EUR"), Cadence: domain.CadenceYearly, NextDue: start, SmoothIntoBudgets: true}}
-			rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.5}}
+			rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.5})}
 			got, err := EvaluateFlex(cats, NewNettedLedger([]domain.Transaction{flexTxn("c", -100, start)}), recs, 0, rates, start, end)
 			if err != nil {
 				t.Fatal(err)
@@ -373,7 +375,7 @@ func TestEvaluateFlexFailureContexts(t *testing.T) {
 			}
 			for _, tt := range tests {
 				t.Run(tt.name, func(t *testing.T) {
-					got, err := EvaluateFlex([]domain.Category{flexCat("c", "Category", class)}, NewNettedLedger(tt.txns), nil, 0, currency.Rates{Base: "USD"}, start, end)
+					got, err := EvaluateFlex([]domain.Category{flexCat("c", "Category", class)}, NettedLedger(tt.txns), nil, 0, currency.Rates{Base: "USD"}, start, end)
 					assertFlexError(t, got, err, tt.want, tt.cause)
 				})
 			}
@@ -406,7 +408,6 @@ func TestEvaluateFlexRecurringFailures(t *testing.T) {
 	}{
 		{"minimum amount", domain.ClassFixed, []domain.Recurring{rec(math.MinInt64, "USD", domain.CadenceMonthly)}, "recurring \"r\" amount:", money.ErrOverflow},
 		{"missing rate", domain.ClassFlex, []domain.Recurring{rec(-1, "EUR", domain.CadenceMonthly)}, "convert recurring \"r\":", currency.ErrUnknownRate},
-		{"zero still needs rate", domain.ClassNonMonthly, []domain.Recurring{rec(0, "EUR", domain.CadenceYearly)}, "convert recurring \"r\":", currency.ErrUnknownRate},
 		{"occurrence multiplication", domain.ClassFixed, []domain.Recurring{rec(-math.MaxInt64, "USD", domain.CadenceDaily)}, "calculate recurring \"r\" occurrences:", money.ErrOverflow},
 		{"expected sum", domain.ClassFixed, []domain.Recurring{rec(-math.MaxInt64, "USD", domain.CadenceMonthly), rec(-1, "USD", domain.CadenceMonthly)}, "sum expected recurring for \"c\":", money.ErrOverflow},
 		{"accrual sum", domain.ClassNonMonthly, []domain.Recurring{large, large, large, large}, "sum recurring accrual for \"c\":", money.ErrOverflow},
@@ -505,7 +506,7 @@ func FuzzEvaluateFlexReconcilesAndPreservesInputs(f *testing.F) {
 			{ID: "fixed", CategoryID: "b", Amount: money.New(-1000, "USD"), Cadence: domain.CadenceMonthly, NextDue: start},
 			{ID: "annual", CategoryID: "n", Amount: money.New(-1200, "EUR"), Cadence: domain.CadenceYearly, NextDue: start, SmoothIntoBudgets: true},
 		}
-		rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.5}}
+		rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.5})}
 		var txns []domain.Transaction
 		var totals [3]int64
 		for i, b := range data {
@@ -563,5 +564,15 @@ func TestEvaluateFlexLargeLedger(t *testing.T) {
 	got := evaluateFlexForTest(t, []domain.Category{flexCat("c", "Flex", domain.ClassFlex)}, txns, nil, 10000, "USD", start, end)
 	if got.Spent.Amount != 10000 || got.Remaining.Amount != 0 || got.Over {
 		t.Fatalf("large ledger = %+v", got)
+	}
+}
+
+func TestEverydayRowsAddUpToThePool(t *testing.T) {
+	start, end := flexDate(2028, 2, 1), flexDate(2028, 3, 1)
+	cats := []domain.Category{flexCat("food", "Food", domain.ClassFlex), flexCat("fun", "Fun", ""), flexCat("rent", "Rent", domain.ClassFixed), flexCat("idle", "Idle", domain.ClassFlex)}
+	got := evaluateFlexForTest(t, cats, []domain.Transaction{flexTxn("food", -300, start), flexTxn("fun", -700, start), flexTxn("rent", -9000, start)}, nil, 1000, "USD", start, end)
+	want := []EverydayRow{{CategoryID: "fun", CategoryName: "Fun", Spent: money.New(700, "USD")}, {CategoryID: "food", CategoryName: "Food", Spent: money.New(300, "USD")}}
+	if !reflect.DeepEqual(got.Everyday, want) || got.Spent != money.New(1000, "USD") {
+		t.Errorf("everyday %+v of %v, want %+v", got.Everyday, got.Spent, want)
 	}
 }

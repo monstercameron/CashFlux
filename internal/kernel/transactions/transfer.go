@@ -1,0 +1,241 @@
+// SPDX-License-Identifier: MIT
+
+package transactions
+
+import (
+	"cmp"
+	"context"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/dateutil"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/transfer"
+	"github.com/monstercameron/CashFlux/internal/transferpair"
+)
+
+// closeRate is how many hundredths two amounts in different currencies may be apart to be offered as
+// one transfer: banks have rates and fees of their own.
+const closeRate = 3
+
+// canPair reports whether a transaction can become a side of a transfer.
+func (b *books) canPair(t domain.Transaction) bool {
+	_, paired := b.sides.Of(t.ID)
+	return !paired && !t.IsBalanceCheckpoint() && !t.Amount.IsZero()
+}
+
+func (s service) Counterparts(ctx context.Context, transactionID string) (Counterparts, error) {
+	return query(ctx, s, func(b *books) (Counterparts, error) {
+		t, err := b.one(transactionID)
+		if err != nil {
+			return Counterparts{}, err
+		}
+		out := Counterparts{CanEdit: s.canEdit(), ComesIn: b.arrives(t),
+			Accounts: b.accountChoices(func(a domain.Account) bool { return a.ID != t.AccountID && transfer.CanReceive(a) })}
+		if out.Row, err = b.rowOf(t); err != nil || !b.canPair(t) {
+			return out, err
+		}
+		out.Likely, err = b.likely(t)
+		return out, err
+	})
+}
+
+// likely returns what may be the other side of a transaction, the best first.
+func (b *books) likely(t domain.Transaction) ([]Likely, error) {
+	type found struct {
+		domain.Transaction
+		days        int
+		named, same bool
+	}
+	var all []found
+	for _, other := range b.all {
+		if other.AccountID == t.AccountID || !b.canPair(other) || b.arrives(other) == b.arrives(t) {
+			continue
+		}
+		if other.IsTransfer() && other.TransferAccountID != t.AccountID {
+			continue // it is the side of a transfer to somewhere else
+		}
+		apart := daysBetween(t.Date, other.Date)
+		same, near, err := b.near(t.Amount, other.Amount)
+		if err != nil {
+			return nil, err
+		}
+		if apart > int(transferpair.Window/(24*time.Hour)) || !near {
+			continue
+		}
+		all = append(all, found{other, apart, b.mentions(t, other) || b.mentions(other, t) || t.TransferAccountID == other.AccountID, same})
+	}
+	slices.SortStableFunc(all, func(x, y found) int {
+		if x.named != y.named {
+			if x.named {
+				return -1
+			}
+			return 1
+		}
+		return cmp.Or(cmp.Compare(x.days, y.days), newestFirst(x.Transaction, y.Transaction))
+	})
+	var out []Likely
+	for _, f := range all {
+		row, err := b.rowOf(f.Transaction)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, Likely{Row: row, Days: f.days, SameAmount: f.same})
+	}
+	return out, nil
+}
+
+// mentions reports whether what the bank wrote about one transaction has the name of the account of the
+// other in it.
+func (b *books) mentions(t, other domain.Transaction) bool {
+	name := strings.ToLower(strings.TrimSpace(b.account[other.AccountID].Name))
+	return name != "" && strings.Contains(strings.ToLower(t.Payee+" "+t.Desc), name)
+}
+
+func daysBetween(x, y time.Time) int {
+	apart := int(dateutil.CalendarDayUTC(x).Sub(dateutil.CalendarDayUTC(y)) / (24 * time.Hour))
+	return max(apart, -apart)
+}
+
+// near reports whether two amounts are the same size, or nearly so at the saved rate when they are in
+// two currencies.
+func (b *books) near(x, y money.Money) (same, near bool, err error) {
+	if x, err = x.AbsChecked(); err != nil {
+		return false, false, err
+	}
+	if y, err = y.AbsChecked(); err != nil {
+		return false, false, err
+	}
+	if x.Currency == y.Currency {
+		same = x.Amount == y.Amount
+		return same, same, nil
+	}
+	converted, err := b.rates.Convert(x, y.Currency)
+	if missingRate(err) {
+		return false, false, nil
+	}
+	if err != nil {
+		return false, false, err
+	}
+	off, err := converted.Sub(y)
+	if err != nil {
+		return false, false, err
+	}
+	allowed, err := y.MulDiv(closeRate, 100, money.RoundFloor)
+	return false, err == nil && off.Abs().Amount <= allowed.Amount, err
+}
+
+func (s service) MakeTransfer(ctx context.Context, pairing Pairing) (kernel.Receipt, error) {
+	return s.change(ctx, "makeTransfer", func(tx *kernel.Tx, b *books) error {
+		t, err := kernel.RequireStamp(tx, kernel.Transactions, pairing.Transaction.ID, pairing.Transaction.Stamp)
+		if err != nil {
+			return err
+		}
+		if !b.canPair(t) {
+			return problem("transaction", ProblemPairTaken)
+		}
+		var other domain.Transaction
+		if pairing.Other != nil {
+			other, err = b.found(tx, t, *pairing.Other)
+		} else {
+			other, err = b.created(t, pairing)
+		}
+		if err != nil {
+			return err
+		}
+		group := "transfer-group-" + t.ID + "-" + other.ID
+		asides, err := readAsides(tx)
+		if err != nil {
+			return err
+		}
+		for _, side := range []struct{ t, other domain.Transaction }{{t, other}, {other, t}} {
+			row := lookedAt(side.t)
+			row.TransferAccountID, row.TransferGroupID = side.other.AccountID, group
+			row.CategoryID, row.Splits, row.BillAccountID, row.SubscriptionName = "", nil, "", ""
+			if err := kernel.Put(tx, kernel.Transactions, row); err != nil {
+				return err
+			}
+			asides.Reopen(row.ID)
+		}
+		return saveAsides(tx, asides)
+	})
+}
+
+// found is the other side of a transfer that is booked already.
+func (b *books) found(tx *kernel.Tx, t domain.Transaction, ref Ref) (domain.Transaction, error) {
+	other, err := kernel.RequireStamp(tx, kernel.Transactions, ref.ID, ref.Stamp)
+	if err != nil {
+		return other, err
+	}
+	switch {
+	case other.AccountID == t.AccountID:
+		return other, problem("other", ProblemPairSame)
+	case !b.canPair(other):
+		return other, problem("other", ProblemPairTaken)
+	case b.arrives(other) == b.arrives(t):
+		return other, problem("other", ProblemPairWay)
+	case other.Amount.Currency != t.Amount.Currency:
+		return other, nil
+	}
+	same, _, err := b.near(t.Amount, other.Amount)
+	if err == nil && !same {
+		err = problem("other", ProblemPairAmount)
+	}
+	return other, err
+}
+
+// created is the other side of a transfer that nobody booked.
+func (b *books) created(t domain.Transaction, pairing Pairing) (domain.Transaction, error) {
+	account, ok := b.account[pairing.AccountID]
+	switch {
+	case !ok || !transfer.CanReceive(account):
+		return domain.Transaction{}, problem("account", ProblemAccount)
+	case account.ID == t.AccountID:
+		return domain.Transaction{}, problem("account", ProblemPairSame)
+	}
+	size, err := t.Amount.AbsChecked()
+	if err != nil {
+		return domain.Transaction{}, err
+	}
+	if account.Currency != t.Amount.Currency {
+		if pairing.Received == nil || !pairing.Received.IsPositive() || pairing.Received.Currency != account.Currency {
+			return domain.Transaction{}, problem("received", ProblemReceived)
+		}
+		size = *pairing.Received
+	}
+	booked := transfer.Arriving(account, size.Amount)
+	if b.arrives(t) {
+		booked = transfer.Leaving(account, size.Amount)
+	}
+	out := domain.Transaction{ID: pairing.NewID, AccountID: account.ID, Date: t.Date, Payee: b.account[t.AccountID].Name,
+		Desc: cmp.Or(t.Desc, transfer.DefaultDescription), Amount: money.New(booked, account.Currency), Note: t.Note,
+		Source: domain.TxnSourceManual, ExcludeFromReports: t.ExcludeFromReports}
+	out.SetOwners(t.Owners())
+	if _, taken := b.byID[out.ID]; taken || out.ID == "" {
+		return domain.Transaction{}, kernel.ErrExists
+	}
+	return out, nil
+}
+
+func (s service) EndTransfer(ctx context.Context, transaction Ref) (kernel.Receipt, error) {
+	return s.change(ctx, "endTransfer", func(tx *kernel.Tx, b *books) error {
+		rows, err := choose(tx, []Ref{transaction})
+		if err != nil {
+			return err
+		}
+		for _, t := range b.withSides(rows) {
+			if !t.IsTransfer() {
+				continue // it is a payment already, and keeps its category
+			}
+			// Looked at, because somebody just said that these two do not belong together.
+			t.TransferAccountID, t.TransferGroupID, t.CategoryID, t.Reviewed = "", "", "", true
+			if err := kernel.Put(tx, kernel.Transactions, t); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}

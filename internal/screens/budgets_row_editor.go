@@ -5,14 +5,15 @@
 package screens
 
 import (
+	"context"
 	"syscall/js"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/currency"
-	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	budgetkernel "github.com/monstercameron/CashFlux/internal/kernel/budgets"
 	"github.com/monstercameron/CashFlux/internal/money"
-	"github.com/monstercameron/CashFlux/internal/period"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 	. "github.com/monstercameron/GoWebComponents/v8/html/shorthand"
 	"github.com/monstercameron/GoWebComponents/v8/ui"
@@ -23,6 +24,7 @@ type budgetRowLimitDraftResult struct {
 	limitEditing      ui.State[bool]
 	limitRestoreFocus ui.State[bool]
 	limitDraft        ui.State[string]
+	opened            ui.State[budgetkernel.Form]
 	limitInputRef     ui.DOMRef
 	limitButtonRef    ui.DOMRef
 	limitDec          int
@@ -42,6 +44,8 @@ func useBudgetRowLimitDraft(s budgeting.Status) budgetRowLimitDraftResult {
 	limitEditing := ui.UseState(false)
 	limitRestoreFocus := ui.UseState(false)
 	limitDraft := ui.UseState("")
+	opened := ui.UseState(budgetkernel.Form{})
+	viewedPeriod := uistate.UsePeriod().Get()
 	limitInputRef := ui.UseDOMRef()
 	limitButtonRef := ui.UseDOMRef()
 	limitDec := currency.Decimals(s.Budget.Limit.Currency)
@@ -74,11 +78,13 @@ func useBudgetRowLimitDraft(s budgeting.Status) budgetRowLimitDraftResult {
 	}, limitEditing.Get())
 	startLimitEdit := ui.UseEvent(Prevent(func() {
 		// The displayed period can precede later edits to the standing plan.
-		seed := s.Base
-		if seed.Currency == "" {
-			seed = s.Budget.Limit
+		form, err := openBudget(s.Budget.ID, budgetViewAnchor(viewedPeriod, budgetNow()))
+		if err != nil {
+			uistate.PostNotice(uistate.KernelProblem(err), true)
+			return
 		}
-		limitDraft.Set(money.FormatMinor(seed.Amount, limitDec))
+		opened.Set(form)
+		limitDraft.Set(money.FormatMinor(form.Amount.Amount, limitDec))
 		limitEditing.Set(true)
 	}))
 	cancelLimitEdit := ui.UseEvent(Prevent(func() {
@@ -86,7 +92,7 @@ func useBudgetRowLimitDraft(s budgeting.Status) budgetRowLimitDraftResult {
 		limitEditing.Set(false)
 	}))
 	return budgetRowLimitDraftResult{
-		limitEditing: limitEditing, limitRestoreFocus: limitRestoreFocus, limitDraft: limitDraft, limitInputRef: limitInputRef, limitButtonRef: limitButtonRef, limitDec: limitDec,
+		limitEditing: limitEditing, limitRestoreFocus: limitRestoreFocus, limitDraft: limitDraft, opened: opened, limitInputRef: limitInputRef, limitButtonRef: limitButtonRef, limitDec: limitDec,
 		limitErrID: limitErrID, limitErrMsg: limitErrMsg, limitSaveTitle: limitSaveTitle, startLimitEdit: startLimitEdit,
 		cancelLimitEdit: cancelLimitEdit,
 	}
@@ -98,12 +104,11 @@ type budgetRowLimitKeyboardProps struct {
 	limitEditing      ui.State[bool]
 	limitDraft        ui.State[string]
 	limitDec          int
-	s                 budgeting.Status
+	opened            ui.State[budgetkernel.Form]
 }
 
 // useBudgetRowLimitKeyboard registers the inline editor keyboard and input handlers.
 func useBudgetRowLimitKeyboard(p budgetRowLimitKeyboardProps) (ui.Handler, ui.Handler) {
-	viewedPeriod := uistate.UsePeriod().Get()
 	limitKeyDown := ui.UseEvent(func(e ui.KeyboardEvent) {
 		switch e.GetKey() {
 		case "Escape":
@@ -115,7 +120,7 @@ func useBudgetRowLimitKeyboard(p budgetRowLimitKeyboardProps) (ui.Handler, ui.Ha
 			// The form submit owns validation and persistence.
 			amt, prob := budgeting.ParseLimitMajor(p.limitDraft.Get(), p.limitDec)
 			if prob.OK() {
-				queueBudgetLimitSave(p.s, amt, viewedPeriod, p.limitEditing, p.limitRestoreFocus)
+				saveBudgetLimit(p.opened.Get(), amt, p.limitEditing, p.limitRestoreFocus)
 			}
 		}
 	})
@@ -128,7 +133,7 @@ func useBudgetRowLimitKeyboard(p budgetRowLimitKeyboardProps) (ui.Handler, ui.Ha
 type budgetRowLimitSaveProps struct {
 	limitDraft        ui.State[string]
 	limitDec          int
-	s                 budgeting.Status
+	opened            ui.State[budgetkernel.Form]
 	limitEditing      ui.State[bool]
 	limitRestoreFocus ui.State[bool]
 	limitButtonRef    ui.DOMRef
@@ -136,7 +141,6 @@ type budgetRowLimitSaveProps struct {
 
 // useBudgetRowLimitSave registers the submit handler and focus-restoration effect.
 func useBudgetRowLimitSave(p budgetRowLimitSaveProps) ui.Handler {
-	viewedPeriod := uistate.UsePeriod().Get()
 	saveLimitEdit := ui.UseEvent(Prevent(func() {
 		amt, prob := budgeting.ParseLimitMajor(p.limitDraft.Get(), p.limitDec)
 		if !prob.OK() {
@@ -146,7 +150,7 @@ func useBudgetRowLimitSave(p budgetRowLimitSaveProps) ui.Handler {
 			// indistinguishable from a saved one.
 			return
 		}
-		queueBudgetLimitSave(p.s, amt, viewedPeriod, p.limitEditing, p.limitRestoreFocus)
+		saveBudgetLimit(p.opened.Get(), amt, p.limitEditing, p.limitRestoreFocus)
 	}))
 	ui.UseEffect(func() func() {
 		if !p.limitRestoreFocus.Get() {
@@ -160,146 +164,47 @@ func useBudgetRowLimitSave(p budgetRowLimitSaveProps) ui.Handler {
 	return saveLimitEdit
 }
 
-// queueBudgetLimitSave closes the editor before scheduling the write. The
-// store update and its dependent budget calculations then run after the browser
-// has had a chance to paint the completed interaction. Success remains withheld
-// until RequestDurable confirms the strict persistence commit.
-type budgetLimitSaveKey struct {
-	app      *appstate.App
-	budgetID string
-}
-
-type budgetLimitSaveRequest struct {
-	amount       int64
-	viewedPeriod period.Window
-}
-
-// budgetLimitSaveQueue serializes durable writes for one app and budget while
-// retaining only the most recent edit made during an in-flight write.
-type budgetLimitSaveQueue struct {
-	active  bool
-	pending *budgetLimitSaveRequest
-}
-
-func (q *budgetLimitSaveQueue) enqueue(request budgetLimitSaveRequest) bool {
-	if q.active {
-		q.pending = &request
-		return false
-	}
-	q.active = true
-	return true
-}
-
-func (q *budgetLimitSaveQueue) complete() (budgetLimitSaveRequest, bool) {
-	if q.pending != nil {
-		request := *q.pending
-		q.pending = nil
-		return request, true
-	}
-	q.active = false
-	return budgetLimitSaveRequest{}, false
-}
-
-var budgetLimitSaveInFlight = map[budgetLimitSaveKey]*budgetLimitSaveQueue{}
-
-func queueBudgetLimitSave(s budgeting.Status, amount int64, viewedPeriod period.Window, editing, restoreFocus ui.State[bool]) {
-	app := appstate.Default
-	if app == nil {
+// saveBudgetLimit closes the editor and saves after the browser has had a chance to paint that. A
+// failed save opens the editor again with what was typed. Success is withheld until the change is
+// durable.
+func saveBudgetLimit(opened budgetkernel.Form, amount int64, editing, restoreFocus ui.State[bool]) {
+	editing.Set(false)
+	restoreFocus.Set(true)
+	if opened.Amount.Amount == amount {
 		return
 	}
-	key := budgetLimitSaveKey{app: app, budgetID: s.Budget.ID}
-	request := budgetLimitSaveRequest{amount: amount, viewedPeriod: viewedPeriod}
-	if queue := budgetLimitSaveInFlight[key]; queue != nil {
-		queue.enqueue(request)
-		editing.Set(false)
-		restoreFocus.Set(true)
-		return
-	}
-	queue := &budgetLimitSaveQueue{}
-	queue.enqueue(request)
-	budgetLimitSaveInFlight[key] = queue
-	startBudgetLimitSave(key, request, &editing, &restoreFocus)
-}
-
-func startBudgetLimitSave(key budgetLimitSaveKey, request budgetLimitSaveRequest, editing, restoreFocus *ui.State[bool]) {
-	app := key.app
-	var budget domain.Budget
-	found := false
-	for _, candidate := range app.Budgets() {
-		if candidate.ID == key.budgetID {
-			budget, found = candidate, true
-			break
+	edit := budgetkernel.Edit{Draft: opened.Draft, Stamp: opened.Stamp}
+	edit.Amount = money.New(amount, opened.Amount.Currency)
+	after(0, func() {
+		receipt, done := runBudgetsNoticed(func(ctx context.Context, api budgetkernel.API) (kernel.Receipt, error) { return api.Edit(ctx, edit) })
+		if !done {
+			editing.Set(true)
+			return
 		}
-	}
-	if !found {
-		completeBudgetLimitSave(key)
-		return
-	}
-	priorBase, err := budgeting.BudgetBaseAt(budget, budgetViewAnchor(request.viewedPeriod, budgetNow()))
-	if err != nil {
-		uistate.PostNotice(budgetErrorText(err), true)
-		completeBudgetLimitSave(key)
-		return
-	}
-	if priorBase.Amount == request.amount {
-		if editing != nil && restoreFocus != nil {
-			editing.Set(false)
-			restoreFocus.Set(true)
-		}
-		completeBudgetLimitSave(key)
-		return
-	}
-
-	budget.Limit = money.New(request.amount, budget.Limit.Currency)
-	if err := app.PutBudgetAt(budget, budgetViewAnchor(request.viewedPeriod, budgetNow())); err != nil {
-		uistate.PostNotice(budgetErrorText(err), true)
-		completeBudgetLimitSave(key)
-		return
-	}
-	if editing != nil && restoreFocus != nil {
-		editing.Set(false)
-		restoreFocus.Set(true)
-	}
-
-	var slowTimer js.Func
-	saveFinished := false
-	slowTimer = js.FuncOf(func(js.Value, []js.Value) any {
-		if !saveFinished {
-			uistate.PostNotice(uistate.T("budgets.limitSaving"), false)
-		}
-		slowTimer.Release()
-		return nil
-	})
-	js.Global().Call("setTimeout", slowTimer, 300)
-
-	var write js.Func
-	write = js.FuncOf(func(js.Value, []js.Value) any {
-		uistate.BumpDataRevision()
-		uistate.RequestPersist()
-		app.RequestDurable(func(result appstate.DurableResult) {
-			saveFinished = true
+		finished := false
+		after(300, func() {
+			if !finished {
+				uistate.PostNotice(uistate.T("budgets.limitSaving"), false)
+			}
+		})
+		appstate.Default.RequestDurable(func(result appstate.DurableResult) {
+			finished = true
 			if result.Err != nil {
 				uistate.PostNotice(budgetErrorText(result.Err), true)
-			} else {
-				uistate.PostUndoable(uistate.T("budgets.limitChangedToast", fmtMoney(budget.Limit)))
+				return
 			}
-			completeBudgetLimitSave(key)
+			uistate.PostKernelUndo(uistate.T("budgets.limitChangedToast", fmtMoney(edit.Amount)), receipt)
 		})
-		write.Release()
-		return nil
 	})
-	js.Global().Call("setTimeout", write, 0)
 }
 
-func completeBudgetLimitSave(key budgetLimitSaveKey) {
-	queue := budgetLimitSaveInFlight[key]
-	if queue == nil {
-		return
-	}
-	request, hasPending := queue.complete()
-	if !hasPending {
-		delete(budgetLimitSaveInFlight, key)
-		return
-	}
-	startBudgetLimitSave(key, request, nil, nil)
+// after runs a function once, some milliseconds from now.
+func after(milliseconds int, run func()) {
+	var callback js.Func
+	callback = js.FuncOf(func(js.Value, []js.Value) any {
+		callback.Release()
+		run()
+		return nil
+	})
+	js.Global().Call("setTimeout", callback, milliseconds)
 }

@@ -34,7 +34,7 @@ func TestIncomeSourcesPreserveAverageRoundingAndLastMonthRanking(t *testing.T) {
 		incomeSourceTransaction("uncat", "", 10, in.MonthStart.AddDate(0, -1, 9)),
 	}
 	got := PrepareIncomeSources(in)
-	want := []IncomeSource{{"b", "Beta", 66, true}, {"a", "Alpha", 166, true}, {"", "Uncategorized", 3, true}, {"empty", "Zero", 0, true}}
+	want := []IncomeSource{{"b", "Beta", 67, true}, {"a", "Alpha", 167, true}, {"", "Uncategorized", 3, true}, {"empty", "Zero", 0, true}}
 	if got.AmountErr != nil || got.RankErr != nil || !reflect.DeepEqual(got.Rows, want) {
 		t.Fatalf("got %+v; want %+v", got, want)
 	}
@@ -54,7 +54,7 @@ func TestIncomeSourcesPreserveAverageRoundingAndLastMonthRanking(t *testing.T) {
 func TestIncomeSourcesUseCanonicalSplitsFiltersBoundariesAndFXWithoutMutation(t *testing.T) {
 	in := incomeSourceInput()
 	in.Months = 1
-	in.Rates.Rates = map[string]float64{"EUR": 1.5}
+	in.Rates.Rates = currency.Quotes(map[string]float64{"EUR": 1.5})
 	start := in.MonthStart.AddDate(0, -1, 0)
 	row := incomeSourceTransaction("split", "a", 100, start)
 	row.Amount.Currency = "EUR"

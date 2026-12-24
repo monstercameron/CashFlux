@@ -7,16 +7,17 @@ package screens
 import (
 	"encoding/json"
 	"errors"
-	"math"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel/planning"
 	"github.com/monstercameron/CashFlux/internal/money"
-	"github.com/monstercameron/CashFlux/internal/reports"
 	"github.com/monstercameron/CashFlux/internal/scope"
+	"github.com/monstercameron/CashFlux/internal/toolperm"
+	"github.com/monstercameron/CashFlux/internal/uistate"
 )
 
 func assistantFinanceTestTool(t *testing.T, tools []chatTool, name string) chatTool {
@@ -37,6 +38,9 @@ func TestAssistantFinanceToolsPreserveStoreReadFailure(t *testing.T) {
 	if out := assistantFinanceTestTool(t, tools, "account_balances").run(json.RawMessage(`{}`)); !strings.Contains(out, "Checking") || strings.Contains(out, "Calculation unavailable:") {
 		t.Fatalf("healthy account read failed: %s", out)
 	}
+	if out := assistantFinanceTestTool(t, tools, "check_affordability").run(json.RawMessage(`{"amount":"1.00"}`)); !strings.Contains(out, "Planning, about paying $1.00") {
+		t.Fatalf("healthy question about a price failed: %s", out)
+	}
 	if err := app.Store().Close(); err != nil {
 		t.Fatal(err)
 	}
@@ -54,10 +58,14 @@ func TestAssistantFinanceToolsPreserveStoreReadFailure(t *testing.T) {
 	for _, tool := range tools {
 		t.Run(tool.spec.Function.Name, func(t *testing.T) {
 			out := tool.run(args)
-			if !strings.HasPrefix(out, "Calculation unavailable: read finance settings:") {
+			want := "Calculation unavailable: read finance settings:"
+			if tool.spec.Function.Name == "check_affordability" {
+				want = "Calculation unavailable: store:" // the kernel read it, and names the store
+			}
+			if !strings.HasPrefix(out, want) || !strings.Contains(out, "database is closed") {
 				t.Fatalf("store failure became financial data or an empty list: %s", out)
 			}
-			for _, falseClaim := range []string{"No active accounts", "No visible budgets", "No spending", "Income $0.00", "Spent $0.00", "Projected cash covers"} {
+			for _, falseClaim := range []string{"No active accounts", "No visible budgets", "No spending", "Income $0.00", "Spent $0.00", "Projected cash covers", "it fits", "it does not fit"} {
 				if strings.Contains(out, falseClaim) {
 					t.Fatalf("failed read claimed %q: %s", falseClaim, out)
 				}
@@ -68,7 +76,7 @@ func TestAssistantFinanceToolsPreserveStoreReadFailure(t *testing.T) {
 
 func TestAssistantFinanceToolsReadLiveRefundSplitScopeAndFX(t *testing.T) {
 	app := agrApp(t)
-	t.Cleanup(func() { _ = app.Store().Close(); reports.SetRefundLinks(nil) })
+	t.Cleanup(func() { _ = app.Store().Close() })
 	clock := agrDay.AddDate(0, 0, 11)
 	oldClock := assistantFinanceNow
 	assistantFinanceNow = func() time.Time { return clock }
@@ -79,7 +87,7 @@ func TestAssistantFinanceToolsReadLiveRefundSplitScopeAndFX(t *testing.T) {
 		t.Fatalf("replacement tools=%d", len(tools))
 	}
 	for _, tool := range tools {
-		if !json.Valid(tool.spec.Function.Parameters) || tool.mutates {
+		if !json.Valid(tool.spec.Function.Parameters) || tool.effect() != toolperm.EffectLocalRead {
 			t.Fatalf("bad read-tool schema/mutability: %s", tool.spec.Function.Name)
 		}
 	}
@@ -121,7 +129,7 @@ func TestAssistantFinanceToolsReadLiveRefundSplitScopeAndFX(t *testing.T) {
 	}
 	settings := app.Settings()
 	settings.BaseCurrency = "USD"
-	settings.FXRates = map[string]float64{"EUR": 2}
+	settings.FXRates = currency.Quotes(map[string]float64{"EUR": 2})
 	if err := app.PutSettings(settings); err != nil {
 		t.Fatal(err)
 	}
@@ -164,17 +172,24 @@ func TestAssistantFinanceToolsExactAmountAvailabilityAndDateRefresh(t *testing.T
 	t.Cleanup(func() { assistantFinanceNow = oldClock })
 	tools := agToolsFinance(app, "USD", currency.Rates{Base: "USD"})
 	afford := assistantFinanceTestTool(t, tools, "check_affordability")
-	if out := afford.run(json.RawMessage(`{"amount":"100.00","months":0,"reserve":"25.00"}`)); !strings.Contains(out, "Projected cash covers") || !strings.Contains(out, "explicit reserve $25.00") || !strings.Contains(out, "goal earmarks are not deducted") || !strings.Contains(out, "not a safe-to-spend amount") {
-		t.Fatalf("projection basis omitted: %s", out)
+	host, err := uistate.Kernel()
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, raw := range []string{`{"amount":"1.001"}`, `{"amount":1e100}`, `{"amount":-1}`, `{"amount":100,"months":-1}`, `{"amount":"92233720368547758.08"}`} {
-		if out := afford.run(json.RawMessage(raw)); !strings.Contains(out, "Calculation unavailable:") {
-			t.Fatalf("invalid amount/horizon accepted %s: %s", raw, out)
-		}
+	// The answer is the one of the Planning page. Its words have their own tests in package apphost.
+	page, err := host.Planning.Purchase(t.Context(), planning.PurchaseTry{Price: "100.00"})
+	if err != nil || page.State != planning.PurchaseFits {
+		t.Fatalf("%+v, %v", page, err)
+	}
+	if out := afford.run(json.RawMessage(`{"amount":"100.00","months":0}`)); !strings.Contains(out, "it fits, and "+fmtMoney(page.Left)+" is left") {
+		t.Fatalf("not what Planning says: %s", out)
+	}
+	if out := afford.run(json.RawMessage(`{"amount":"1.001"}`)); !strings.Contains(out, "Calculation unavailable:") {
+		t.Fatalf("invalid amount accepted: %s", out)
 	}
 	settings := app.Settings()
 	settings.BaseCurrency = "JPY"
-	settings.FXRates = map[string]float64{"USD": 1}
+	settings.FXRates = currency.Quotes(map[string]float64{"USD": 1})
 	if err := app.PutSettings(settings); err != nil {
 		t.Fatal(err)
 	}
@@ -199,13 +214,5 @@ func TestAssistantFinanceToolsExactAmountAvailabilityAndDateRefresh(t *testing.T
 	}
 	if out := assistantFinanceTestTool(t, tools, "spending_breakdown").run(json.RawMessage(`{"from":"bad-date","to":"2026-09-30"}`)); !strings.Contains(out, "Calculation unavailable:") {
 		t.Fatalf("bad window silently fell back: %s", out)
-	}
-	// A valid int64 amount whose two-month projection exceeds int64 must not
-	// produce the old wrapped yes/no result, on the actual WASM architecture.
-	if _, err := money.ParseMinor("92233720368547758.07", 2); err != nil {
-		t.Fatal(err)
-	}
-	if result, err := assistantFinanceAmount(json.RawMessage(`92233720368547758.07`), "USD", false); err != nil || result.Amount != math.MaxInt64 {
-		t.Fatalf("exact amount boundary=%+v %v", result, err)
 	}
 }

@@ -1,0 +1,444 @@
+/-
+SPDX-License-Identifier: MIT
+
+Paying off one debt: every month interest is added on what is owed, and then a payment is made.
+Go: payoff.Amortize, payoff.LevelPayment and payoff.RoundingAtMost.
+-/
+import CashFlux.Rounding
+
+namespace CashFlux.Amortize
+
+/-- A month's interest on a balance, at `p / q` a month. -/
+def interest (p q balance : Nat) : Nat := roundNat (balance * p) q
+
+/-- **More debt never costs less.** -/
+theorem interest_mono (p q : Nat) {a b : Nat} (h : a ≤ b) : interest p q a ≤ interest p q b := by
+  have : a * p ≤ b * p := Nat.mul_le_mul_right p h
+  exact Nat.div_le_div_right (by omega)
+
+/-- One payment: what was paid, how much of it was interest, and what is owed afterwards. -/
+structure Row where
+  paid : Nat
+  interest : Nat
+  left : Nat
+  deriving DecidableEq, Repr
+
+/-- What one payment takes off the balance. A payment that covers everything takes only what is
+owed, and so does the last one of a loan with a term (`settle`). -/
+def part (want interest balance : Nat) (last : Bool) : Nat :=
+  if last || balance + interest ≤ want then balance else want - interest
+
+/-- Pays `want` a month for at most the given number of months, until nothing is owed. -/
+def pay (p q want : Nat) (settle : Bool) : Nat → Nat → List Row
+  | 0, _ => []
+  | n + 1, b =>
+    if b = 0 then []
+    else
+      let i := interest p q b
+      let off := part want i b (settle && n == 0)
+      ⟨off + i, i, b - off⟩ :: pay p q want settle n (b - off)
+
+/-- What is owed after all payments. -/
+def left : List Row → Nat → Nat
+  | [], b => b
+  | r :: rest, _ => left rest r.left
+
+theorem part_le (want i b : Nat) (last : Bool) (h : i < want) : part want i b last ≤ b := by
+  unfold part
+  split
+  · exact Nat.le_refl _
+  · rename_i h'
+    simp only [Bool.or_eq_true, decide_eq_true_eq, not_or, Nat.not_le] at h'
+    omega
+
+theorem part_pos (want i b : Nat) (last : Bool) (h : i < want) (hb : 0 < b) : 0 < part want i b last := by
+  unfold part; split <;> omega
+
+/-- **The parts make the whole.** What is paid is the interest and what the debt went down by, to
+the cent. A balance never goes below zero, because it is a natural number. -/
+theorem pay_ties_out (p q want : Nat) (settle : Bool) (n : Nat) :
+    ∀ b, interest p q b < want →
+      ((pay p q want settle n b).map Row.paid).sum + left (pay p q want settle n b) b =
+        b + ((pay p q want settle n b).map Row.interest).sum := by
+  induction n with
+  | zero => intro b _; simp [pay, left]
+  | succ n ih =>
+    intro b h
+    unfold pay
+    split
+    · simp [left]
+    · have hle := part_le want (interest p q b) b (settle && n == 0) h
+      have := ih (b - part want (interest p q b) b (settle && n == 0))
+        (Nat.lt_of_le_of_lt (interest_mono p q (by omega)) h)
+      simp only [List.map_cons, List.sum_cons, left]
+      omega
+
+/-- **A payment is never more than was asked for**, except the last one of a loan with a term, which
+takes the difference. -/
+theorem pay_at_most (p q want : Nat) (n : Nat) :
+    ∀ b, interest p q b < want → ∀ r ∈ pay p q want false n b, r.paid ≤ want := by
+  induction n with
+  | zero => intro b _ r hr; simp [pay] at hr
+  | succ n ih =>
+    intro b h r hr
+    unfold pay at hr
+    split at hr
+    · simp at hr
+    · simp only [List.mem_cons] at hr
+      rcases hr with hr | hr
+      · subst hr
+        simp only [part, Bool.false_and, Bool.false_or, decide_eq_true_eq]
+        split <;> omega
+      · exact ih _ (Nat.lt_of_le_of_lt (interest_mono p q (by omega)) h) r hr
+
+/-- **A loan with a term ends at zero.** -/
+theorem pay_term_ends (p q want : Nat) (n : Nat) :
+    ∀ b, 0 < n → left (pay p q want true n b) b = 0 := by
+  induction n with
+  | zero => intro b h; omega
+  | succ n ih =>
+    intro b _
+    unfold pay
+    split
+    · simpa [left]
+    · by_cases hn : n = 0
+      · subst hn; simp [part, pay, left]
+      · simp only [left]; exact ih _ (by omega)
+
+/-- **A payment above the interest ends the debt**, whatever the balance and the rate. -/
+theorem pay_ends (p q want : Nat) (settle : Bool) (n : Nat) :
+    ∀ b, interest p q b < want → b ≤ n → left (pay p q want settle n b) b = 0 := by
+  induction n with
+  | zero => intro b _ h; simp [pay, left]; omega
+  | succ n ih =>
+    intro b h hn
+    unfold pay
+    split
+    · simpa [left]
+    · have hpos := part_pos want (interest p q b) b (settle && n == 0) h (by omega)
+      simp only [left]
+      exact ih _ (Nat.lt_of_le_of_lt (interest_mono p q (by omega)) h) (by omega)
+
+/-- What is owed when only `want` is paid each month and the unpaid interest is added. -/
+def after (p q want b : Nat) : Nat → Nat
+  | 0 => b
+  | n + 1 => after p q want b n + interest p q (after p q want b n) - want
+
+/-- **A payment that does not exceed the interest never ends the debt**: at no time is less owed
+than at the start. -/
+theorem never_ends (p q want b : Nat) (h : want ≤ interest p q b) : ∀ n, b ≤ after p q want b n := by
+  intro n
+  induction n with
+  | zero => exact Nat.le_refl _
+  | succ n ih =>
+    have := interest_mono p q ih
+    unfold after
+    omega
+
+/-- The payment that ends a debt in exactly `months` equal payments, to the nearest minor unit, and
+always above the first interest. Without interest it is the balance in equal parts, rounded up. -/
+def level (p q months balance : Nat) : Nat :=
+  if p = 0 then (balance + months - 1) / months
+  else max (interest p q balance + 1)
+    (roundNat (balance * p * (q + p) ^ months) (q * ((q + p) ^ months - q ^ months)))
+
+/-- **It is above the interest**, so the debt goes down with every payment. -/
+theorem level_above_interest (p q months balance : Nat) (hp : 0 < p) :
+    interest p q balance < level p q months balance := by
+  unfold level
+  rw [ite_eq_right (by omega)]
+  omega
+
+/-- What is owed after `k` months without rounding, times `q ^ k` to stay in whole numbers. -/
+def exact (p q b m : Int) : Nat → Int
+  | 0 => b
+  | k + 1 => exact p q b m k * (q + p) - m * q ^ (k + 1)
+
+theorem exact_closed (p q b m : Int) (k : Nat) :
+    p * exact p q b m k = p * b * (q + p) ^ k - m * q * ((q + p) ^ k - q ^ k) := by
+  induction k with
+  | zero => simp [exact]
+  | succ k ih =>
+    unfold exact
+    rw [Int.pow_succ, Int.pow_succ]
+    generalize (q + p) ^ k = x at *
+    generalize q ^ k = y at *
+    grind
+
+/-- **The formula is the right one.** Before rounding, the payment that `level` rounds leaves nothing
+after the last month. -/
+theorem level_formula (p q b m : Int) (hp : p ≠ 0) (k : Nat)
+    (h : m * (q * ((q + p) ^ k - q ^ k)) = b * p * (q + p) ^ k) : exact p q b m k = 0 := by
+  have c := exact_closed p q b m k
+  have z : p * exact p q b m k = 0 := by
+    rw [c]; generalize (q + p) ^ k = x at *; generalize q ^ k = y at *; grind
+  rcases Int.mul_eq_zero.mp z with h' | h'
+  · exact absurd h' hp
+  · exact h'
+
+/-! ### The last payment
+
+A lender rounds the level payment to the nearest unit, and the last payment takes the rest. How much
+that can be: each month's interest and the payment are at most half a unit off, and both go on to
+earn interest until the end. -/
+
+/-- What is owed after one month in which exactly `want` is paid. Below zero is what was paid too
+much, and it earns interest as a debt does. -/
+def step (p q want : Nat) (b : Int) : Int := b + round (b * p) q - want
+
+/-- What is owed after `k` such months. -/
+def steps (p q want : Nat) (b : Int) : Nat → Int
+  | 0 => b
+  | k + 1 => step p q want (steps p q want b k)
+
+/-- What rounding can add up to in `k` months, times `q ^ k` to stay in whole numbers: the sum of
+`(1 + p / q) ^ j` for each month `j`. Go: payoff.RoundingAtMost. -/
+def drift (p q : Int) : Nat → Int
+  | 0 => 0
+  | k + 1 => drift p q k * (q + p) + q ^ (k + 1)
+
+/-- It is the usual formula `((1 + r) ^ k - 1) / r`. -/
+theorem drift_closed (p q : Int) (k : Nat) : p * drift p q k = q * ((q + p) ^ k - q ^ k) := by
+  induction k with
+  | zero => simp [drift]
+  | succ k ih =>
+    unfold drift
+    rw [Int.pow_succ, Int.pow_succ]
+    generalize (q + p) ^ k = x at *
+    generalize q ^ k = y at *
+    grind
+
+theorem power_nonneg (q k : Nat) : (0 : Int) ≤ (q : Int) ^ k := by
+  induction k with
+  | zero => simp
+  | succ k ih => rw [Int.pow_succ]; exact Int.mul_nonneg ih (by omega)
+
+/-- Rounding the interest of each month moves what is owed by at most half of `drift`. -/
+theorem steps_error (p q want : Nat) (hq : 0 < q) (b : Int) (k : Nat) :
+    2 * ((q : Int) ^ k * steps p q want b k - exact p q b want k) ≤ drift p q k ∧
+      -(drift p q k) ≤ 2 * ((q : Int) ^ k * steps p q want b k - exact p q b want k) := by
+  induction k with
+  | zero => simp [steps, exact, drift]
+  | succ k ih =>
+    obtain ⟨h1, h2⟩ := round_accurate (steps p q want b k * p) q hq
+    have hp := power_nonneg q k
+    have s : (0 : Int) ≤ (q : Int) + p := by omega
+    have e1 := Int.mul_le_mul_of_nonneg_left h1 hp
+    have e2 := Int.mul_le_mul_of_nonneg_left h2 hp
+    have i1 := Int.mul_le_mul_of_nonneg_right ih.1 s
+    have i2 := Int.mul_le_mul_of_nonneg_right ih.2 s
+    simp only [steps, step, exact, drift]
+    rw [Int.pow_succ]
+    generalize round (steps p q want b k * p) q = i at *
+    generalize steps p q want b k = x at *
+    generalize (q : Int) ^ k = y at *
+    generalize exact p q b want k = c at *
+    generalize drift p q k = d at *
+    have whole : 2 * (y * q * (x + i - want) - (c * (q + p) - want * (y * q))) =
+        2 * (y * x - c) * (q + p) + y * (2 * (i * q - x * p)) := by grind
+    have low : -(d * (q + p) + y * q) = -d * (q + p) + y * -(q : Int) := by grind
+    rw [whole, low]
+    exact ⟨Int.add_le_add i1 e1, Int.add_le_add i2 e2⟩
+
+/-- Rounding the payment to the nearest unit moves it by at most the other half. -/
+theorem exact_small (p q b want n : Nat) (hp : 0 < p)
+    (h1 : 2 * ((want : Int) * (q * ((q + p) ^ n - q ^ n)) - b * p * (q + p) ^ n) ≤ q * ((q + p) ^ n - q ^ n))
+    (h2 : -(q * ((q + p) ^ n - q ^ n) : Int) ≤ 2 * ((want : Int) * (q * ((q + p) ^ n - q ^ n)) - b * p * (q + p) ^ n)) :
+    2 * exact p q b want n ≤ drift p q n ∧ -(drift p q n) ≤ 2 * exact p q b want n := by
+  have c := exact_closed p q b want n
+  have d := drift_closed p q n
+  have hp' : (0 : Int) < p := by omega
+  generalize exact (p : Int) q b want n = e at *
+  generalize drift (p : Int) q n = g at *
+  generalize ((q : Int) + p) ^ n = x at *
+  generalize (q : Int) ^ n = y at *
+  have twice : (p : Int) * (2 * e) = -(2 * (want * (q * (x - y)) - b * p * x)) := by grind
+  have less : (p : Int) * -g = -(q * (x - y)) := by grind
+  constructor
+  · refine Int.le_of_mul_le_mul_left ?_ hp'
+    rw [twice, d]; omega
+  · refine Int.le_of_mul_le_mul_left ?_ hp'
+    rw [twice, less]; omega
+
+/-- **What is left after the last level payment is at most what rounding adds up to.** -/
+theorem rest_small (p q b want n : Nat) (hp : 0 < p) (hq : 0 < q)
+    (h1 : 2 * ((want : Int) * (q * ((q + p) ^ n - q ^ n)) - b * p * (q + p) ^ n) ≤ q * ((q + p) ^ n - q ^ n))
+    (h2 : -(q * ((q + p) ^ n - q ^ n) : Int) ≤ 2 * ((want : Int) * (q * ((q + p) ^ n - q ^ n)) - b * p * (q + p) ^ n)) :
+    (q : Int) ^ n * steps p q want b n ≤ drift p q n ∧ -(drift p q n) ≤ (q : Int) ^ n * steps p q want b n := by
+  have a := steps_error p q want hq b n
+  have c := exact_small p q b want n hp h1 h2
+  constructor <;> omega
+
+/-- The last payment of a schedule. -/
+def lastPaid : List Row → Nat → Nat
+  | [], paid => paid
+  | r :: rest, _ => lastPaid rest r.paid
+
+theorem round_interest (p q b : Nat) : round ((b : Int) * p) q = interest p q b := by
+  unfold round interest
+  rw [← Int.natCast_mul, ite_eq_right (by omega), Int.natAbs_natCast]
+
+theorem steps_succ (p q want : Nat) (b : Int) (k : Nat) :
+    steps p q want b (k + 1) = steps p q want (step p q want b) k := by
+  induction k with
+  | zero => rfl
+  | succ k ih => exact congrArg (step p q want) ih
+
+/-- **While something is left before each payment, there are as many payments as the term has
+months, and the last one is the level payment and what is left after it.** -/
+theorem pay_runs (p q want : Nat) (n : Nat) :
+    ∀ (b x : Nat), interest p q b < want → (∀ k, k < n + 1 → 0 < steps p q want b k) →
+      (pay p q want true (n + 1) b).length = n + 1 ∧
+        (lastPaid (pay p q want true (n + 1) b) x : Int) = steps p q want b (n + 1) + want := by
+  induction n with
+  | zero =>
+    intro b x _ h
+    have h0 : (0 : Int) < b := h 0 (by omega)
+    have r := round_interest p q b
+    have e : pay p q want true (0 + 1) b = [⟨b + interest p q b, interest p q b, b - b⟩] := by
+      conv => lhs; unfold pay
+      rw [ite_eq_right (by omega)]
+      simp [part, pay]
+    rw [e]
+    refine ⟨rfl, ?_⟩
+    have s : steps p q want b (0 + 1) = b + round ((b : Int) * p) q - want := rfl
+    rw [s, r]
+    show ((b + interest p q b : Nat) : Int) = b + interest p q b - want + want
+    omega
+  | succ n ih =>
+    intro b x hi h
+    have h0 : (0 : Int) < b := h 0 (by omega)
+    have h1 : (0 : Int) < b + round ((b : Int) * p) q - want := h 1 (by omega)
+    have r := round_interest p q b
+    rw [r] at h1
+    have off : part want (interest p q b) b false = want - interest p q b := by
+      unfold part
+      rw [ite_eq_right]
+      simp only [Bool.false_or, decide_eq_true_eq]
+      omega
+    have next : ((b - (want - interest p q b) : Nat) : Int) = step p q want b := by
+      unfold step; rw [r]; omega
+    have less : interest p q (b - (want - interest p q b)) < want :=
+      Nat.lt_of_le_of_lt (interest_mono p q (by omega)) hi
+    have rest := ih (b - (want - interest p q b)) (want - interest p q b + interest p q b) less (by
+      intro k hk
+      rw [next, ← steps_succ]
+      exact h (k + 1) (by omega))
+    rw [next, ← steps_succ] at rest
+    have e : pay p q want true (n + 1 + 1) b =
+        ⟨want - interest p q b + interest p q b, interest p q b, b - (want - interest p q b)⟩ ::
+          pay p q want true (n + 1) (b - (want - interest p q b)) := by
+      conv => lhs; unfold pay
+      rw [ite_eq_right (by omega)]
+      show (⟨part want (interest p q b) b false + interest p q b, interest p q b,
+          b - part want (interest p q b) b false⟩ ::
+        pay p q want true (n + 1) (b - part want (interest p q b) b false) : List Row) = _
+      rw [off]
+    rw [e]
+    exact ⟨congrArg (· + 1) rest.1, rest.2⟩
+
+theorem step_past_zero (p q want : Nat) (hq : 0 < q) (b : Int) (h : b ≤ 0) : step p q want b ≤ -(want : Int) := by
+  have below : b * p ≤ 0 * (q : Int) := by
+    have := Int.mul_le_mul_of_nonneg_right h (show (0 : Int) ≤ p by omega)
+    omega
+  have r := round_mono q below
+  rw [round_exact 0 q hq] at r
+  unfold step
+  omega
+
+/-- Once nothing is owed, a whole payment too much was made by the end of the next month. -/
+theorem steps_past_zero (p q want : Nat) (hq : 0 < q) (b : Int) (k : Nat) (h : steps p q want b k ≤ 0) (j : Nat) :
+    steps p q want b (k + j + 1) ≤ -(want : Int) := by
+  induction j with
+  | zero => exact step_past_zero p q want hq (steps p q want b k) h
+  | succ j ih => exact step_past_zero p q want hq (steps p q want b (k + j + 1)) (by omega)
+
+/-- **A level payment above what rounding adds up to is paid in every month of the term, and the
+last payment differs from it by at most that.** `want` is the exact payment rounded to the nearest
+unit, which is what `h1` and `h2` say; `level_nearest` gives them. -/
+theorem last_payment (p q b want n x : Nat) (hp : 0 < p) (hq : 0 < q) (hi : interest p q b < want)
+    (h1 : 2 * ((want : Int) * (q * ((q + p) ^ (n + 1) - q ^ (n + 1))) - b * p * (q + p) ^ (n + 1)) ≤ q * ((q + p) ^ (n + 1) - q ^ (n + 1)))
+    (h2 : -(q * ((q + p) ^ (n + 1) - q ^ (n + 1)) : Int) ≤ 2 * ((want : Int) * (q * ((q + p) ^ (n + 1) - q ^ (n + 1))) - b * p * (q + p) ^ (n + 1)))
+    (enough : drift p q (n + 1) < (q : Int) ^ (n + 1) * want) :
+    (pay p q want true (n + 1) b).length = n + 1 ∧
+      (q : Int) ^ (n + 1) * (lastPaid (pay p q want true (n + 1) b) x - want) ≤ drift p q (n + 1) ∧
+      -(drift p q (n + 1)) ≤ (q : Int) ^ (n + 1) * (lastPaid (pay p q want true (n + 1) b) x - want) := by
+  have small := rest_small p q b want (n + 1) hp hq h1 h2
+  have owes : ∀ k, k < n + 1 → 0 < steps p q want b k := by
+    intro k hk
+    apply Int.not_le.mp
+    intro past
+    have e : n + 1 = k + (n - k) + 1 := by omega
+    have low := steps_past_zero p q want hq b k past (n - k)
+    rw [← e] at low
+    have m := Int.mul_le_mul_of_nonneg_left low (power_nonneg q (n + 1))
+    rw [Int.mul_neg] at m
+    omega
+  have run := pay_runs p q want n b x hi owes
+  have d : (lastPaid (pay p q want true (n + 1) b) x : Int) - want = steps p q want b (n + 1) := by omega
+  rw [d]
+  exact ⟨run.1, small⟩
+
+/-- The payment of a term is the nearest to the exact one, unless that is not above the interest. -/
+theorem level_nearest (p q n b : Nat) (hp : 0 < p) (hq : 0 < q) (hn : 0 < n)
+    (above : interest p q b < roundNat (b * p * (q + p) ^ n) (q * ((q + p) ^ n - q ^ n))) :
+    2 * ((level p q n b : Int) * (q * ((q + p) ^ n - q ^ n)) - b * p * (q + p) ^ n) ≤ q * ((q + p) ^ n - q ^ n) ∧
+      -(q * ((q + p) ^ n - q ^ n) : Int) ≤ 2 * ((level p q n b : Int) * (q * ((q + p) ^ n - q ^ n)) - b * p * (q + p) ^ n) := by
+  have more : q ^ n < (q + p) ^ n := Nat.pow_lt_pow_left (by omega) (by omega)
+  have pos : 0 < q * ((q + p) ^ n - q ^ n) := Nat.mul_pos hq (by omega)
+  have l : level p q n b = roundNat (b * p * (q + p) ^ n) (q * ((q + p) ^ n - q ^ n)) := by
+    unfold level
+    rw [ite_eq_right (by omega)]
+    omega
+  obtain ⟨r1, r2⟩ := roundNat_bounds (b * p * (q + p) ^ n) (q * ((q + p) ^ n - q ^ n)) pos
+  rw [← l] at r1 r2
+  have apart : (((q + p) ^ n - q ^ n : Nat) : Int) = (((q + p) ^ n : Nat) : Int) - ((q ^ n : Nat) : Int) := by omega
+  have d : ((q * ((q + p) ^ n - q ^ n) : Nat) : Int) = (q : Int) * (((q : Int) + p) ^ n - (q : Int) ^ n) := by
+    rw [Int.natCast_mul, apart, Int.natCast_pow, Int.natCast_pow, Int.natCast_add]
+  have a : ((b * p * (q + p) ^ n : Nat) : Int) = (b : Int) * p * ((q : Int) + p) ^ n := by
+    rw [Int.natCast_mul, Int.natCast_mul, Int.natCast_pow, Int.natCast_add]
+  rw [← d, ← a]
+  generalize q * ((q + p) ^ n - q ^ n) = m at *
+  generalize b * p * (q + p) ^ n = t at *
+  generalize level p q n b = v at *
+  have e : 2 * m * v = 2 * (v * m) := by rw [Nat.mul_assoc, Nat.mul_comm m]
+  rw [e] at r1 r2
+  have c : (v : Int) * (m : Int) = ((v * m : Nat) : Int) := (Int.natCast_mul v m).symm
+  rw [c]
+  constructor <;> omega
+
+/-- Without interest every payment takes its part of the balance. -/
+theorem steps_free (q want : Nat) (hq : 0 < q) (b : Int) (k : Nat) :
+    steps 0 q want b k = b - k * want := by
+  induction k with
+  | zero =>
+    show b = b - ((0 : Nat) : Int) * want
+    omega
+  | succ k ih =>
+    have nothing : steps 0 q want b k * ((0 : Nat) : Int) = 0 * (q : Int) := by omega
+    have more : ((k + 1 : Nat) : Int) = k + 1 := by omega
+    show steps 0 q want b k + round (steps 0 q want b k * ((0 : Nat) : Int)) q - want = _
+    rw [nothing, round_exact 0 q hq, ih, more, Int.add_mul, Int.one_mul]
+    omega
+
+/-- **Without interest** the balance is paid in equal parts that are rounded up, and the last one is
+smaller by less than a unit for each month. -/
+theorem last_payment_free (q b want n x : Nat) (hq : 0 < q)
+    (h1 : b ≤ (n + 1) * want) (h2 : (n + 1) * want < b + (n + 1)) (enough : n + 1 ≤ want) :
+    (pay 0 q want true (n + 1) b).length = n + 1 ∧
+      lastPaid (pay 0 q want true (n + 1) b) x ≤ want ∧ want < lastPaid (pay 0 q want true (n + 1) b) x + (n + 1) := by
+  have none : interest 0 q b = 0 := by
+    unfold interest roundNat
+    exact Nat.div_eq_of_lt (by omega)
+  have parts : (n + 1) * want = n * want + want := Nat.succ_mul n want
+  have owes : ∀ k, k < n + 1 → 0 < steps 0 q want b k := by
+    intro k hk
+    have before : k * want ≤ n * want := Nat.mul_le_mul_right want (by omega)
+    rw [steps_free q want hq, ← Int.natCast_mul]
+    omega
+  have run := pay_runs 0 q want n b x (by omega) owes
+  have rest := run.2
+  rw [steps_free q want hq, ← Int.natCast_mul] at rest
+  exact ⟨run.1, by omega, by omega⟩
+
+end CashFlux.Amortize

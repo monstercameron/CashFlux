@@ -114,6 +114,21 @@ func TestHoldingsThatDoNotMatchTheBalance(t *testing.T) {
 	}
 }
 
+// The last price of an option counts until its last day is over (#689).
+func TestAnExpiredOptionIsWorthNothingKnown(t *testing.T) {
+	d := Data{Accounts: []domain.Account{acct("inv", 300000)}, Now: day, Holdings: []domain.Holding{
+		{ID: "shares", AccountID: "inv", Shares: 10, CurrentPriceMinorPerShare: 30000},
+		{ID: "calls", AccountID: "inv", Shares: 2, CurrentPriceMinorPerShare: 22000, SecurityType: domain.SecurityOption, HoldingDetails: domain.HoldingDetails{Expires: day}},
+	}}
+	if got := Check(d); len(got) != 1 || got[0].DeltaMinor != 44000 {
+		t.Errorf("on its last day: %+v", got)
+	}
+	d.Now = day.AddDate(0, 0, 1)
+	if got := Check(d); len(got) != 0 {
+		t.Errorf("the day after: %+v", got)
+	}
+}
+
 // Prices are entered by hand and go stale; a few dollars is a stale price, not a
 // disagreement, and reporting it would bury the real ones.
 func TestHoldingsWithinToleranceAreClean(t *testing.T) {

@@ -8,52 +8,38 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/monstercameron/CashFlux/internal/kernel/investments"
 	"github.com/monstercameron/CashFlux/internal/money"
-	"github.com/monstercameron/CashFlux/internal/portfolio"
 	"github.com/monstercameron/GoWebComponents/v8/testkit/render"
 	"github.com/monstercameron/GoWebComponents/v8/ui"
 )
 
 type growthTestID struct{ tag, id string }
 
-func TestInvestGrowthHeadlineRendersPreparedFactsAndAvailability(t *testing.T) {
+// The change under the chart is what was earned: money that was paid in is no gain (#627).
+func TestInvestGrowthHeadlineSaysWhatWasEarned(t *testing.T) {
+	usd := func(amount int64) money.Money { return money.New(amount, "USD") }
+	known := []growthTestID{{"span", "invest-growth-now"}, {"span", "invest-growth-delta"}, {"p", "invest-growth-paid"}}
 	tests := []struct {
 		name      string
-		props     investGrowthHeadlineProps
+		result    *investments.Result
 		want      []string
 		wantNodes []growthTestID
 	}{
 		{
-			name: "normal series preserves signed delta and percent",
-			props: investGrowthHeadlineProps{Change: portfolio.GrowthChange{
-				Start: money.New(10000, "USD"), End: money.New(12500, "USD"),
-				Delta: money.New(2500, "USD"), Percent: 25, CurrentKnown: true,
-				DeltaKnown: true, PercentKnown: true,
-			}, Symbol: "$", Decimals: 2},
-			want:      []string{"$125.00", "▲ $25.00 (+25.0%)"},
-			wantNodes: []growthTestID{{"span", "invest-growth-now"}, {"span", "invest-growth-delta"}},
+			name:      "a gain beside what was paid in",
+			result:    &investments.Result{Start: usd(10000), In: usd(2000), Out: usd(0), Earned: usd(500), Now: usd(12500)},
+			want:      []string{"$125.00", "▲ $5.00", "$20.00 was paid in"},
+			wantNodes: known,
 		},
 		{
-			name: "zero baseline states percent unavailable",
-			props: investGrowthHeadlineProps{Change: portfolio.GrowthChange{
-				End: money.New(100, "USD"), Delta: money.New(100, "USD"),
-				CurrentKnown: true, DeltaKnown: true,
-			}, Symbol: "$", Decimals: 2},
-			want:      []string{"$1.00", "percent unavailable from a zero starting value"},
-			wantNodes: []growthTestID{{"span", "invest-growth-now"}, {"span", "invest-growth-delta"}},
+			name:      "a loss although the balance rose",
+			result:    &investments.Result{Start: usd(10000), In: usd(5000), Out: usd(0), Earned: usd(-2500), Now: usd(12500)},
+			want:      []string{"$125.00", "▼ −$25.00"},
+			wantNodes: known,
 		},
 		{
-			name: "negative delta preserves signed-money presentation",
-			props: investGrowthHeadlineProps{Change: portfolio.GrowthChange{
-				End: money.New(7500, "USD"), Delta: money.New(-2500, "USD"), Percent: -25,
-				CurrentKnown: true, DeltaKnown: true, PercentKnown: true,
-			}, Symbol: "$", Decimals: 2},
-			want:      []string{"$75.00", "▼ −$25.00 (-25.0%)"},
-			wantNodes: []growthTestID{{"span", "invest-growth-now"}, {"span", "invest-growth-delta"}},
-		},
-		{
-			name:      "failed series does not render a zero figure",
-			props:     investGrowthHeadlineProps{SeriesErr: true, Symbol: "$", Decimals: 2},
+			name:      "no figure is not zero",
 			want:      []string{"Growth history unavailable", "Change unavailable"},
 			wantNodes: []growthTestID{{"p", "invest-growth-current-unavailable"}, {"p", "invest-growth-change-unavailable"}},
 		},
@@ -62,7 +48,7 @@ func TestInvestGrowthHeadlineRendersPreparedFactsAndAvailability(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			f := render.New(t)
 			defer f.Cleanup()
-			f.Render(ui.CreateElement(investGrowthHeadline, tt.props))
+			f.Render(ui.CreateElement(investGrowthHeadline, investGrowthHeadlineProps{Result: tt.result}))
 			f.Stabilize()
 			for _, text := range tt.want {
 				if !strings.Contains(f.Text(), text) {

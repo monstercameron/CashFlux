@@ -1,0 +1,394 @@
+The exported API of internal/kernel. Written by: go run ./tools/kernelgate -update
+
+const Automatic
+const CauseAssistant
+const CauseImport
+const CauseRule
+const CauseWorkflow
+const ChangedSince
+const EditOwn
+const EditRecords
+const Final
+const InUse
+const ManageMembers
+const NoObstacle
+const NoValues
+const ProblemUndo
+const TooOld
+func (a Actor) Refusal() error
+func (c Collection[T]) ID(value T) string
+func (c Collection[T]) Table() string
+func (e *InvalidError) Error() string
+func (e *InvalidError) Is(target error) bool
+func (e *NoRoomError) Error() string
+func (e *NoRoomError) Is(target error) bool
+func (k *Kernel) Actor() Actor
+func (k *Kernel) Allows(needs Access) bool
+func (k *Kernel) Do(ctx context.Context, cmd Command) (Receipt, error)
+func (k *Kernel) DoWithFiles(ctx context.Context, contents []FileContents, cmd Command) (Receipt, error)
+func (k *Kernel) DropStray(ctx context.Context, files []HeldFile, named func(Reader) (map[string]bool, error)) error
+func (k *Kernel) Files() Files
+func (k *Kernel) Now() time.Time
+func (k *Kernel) Reverse(ctx context.Context, entryID string, agree func(tx *Tx, reversal Reversal) error) (Receipt, error)
+func (k *Kernel) StrayFiles(ctx context.Context, named func(Reader) (map[string]bool, error)) ([]HeldFile, error)
+func (k *Kernel) TidyFiles(ctx context.Context, named func(Reader) (map[string]bool, error)) (int, error)
+func (k *Kernel) Today() time.Time
+func (k *Kernel) Together(ctx context.Context, cmd Command, do func(ctx context.Context, tx *Tx) error) (Receipt, error)
+func (k *Kernel) TrimHistory(ctx context.Context) (Receipt, error)
+func (k *Kernel) Undo(ctx context.Context, receipt Receipt) (Receipt, error)
+func (p *Problems) Add(field, code string, args ...any)
+func (p *Problems) Err() error
+func (r Receipt) Changed() bool
+func (r Reversal) After() Reader
+func (s *Summer) Add(amount money.Money) error
+func (s *Summer) Total() Total
+func (t Total) Complete() bool
+func (tx *Tx) Actor() Actor
+func (tx *Tx) Context() context.Context
+func (tx *Tx) Notify(code string, args ...any)
+func (tx *Tx) Now() time.Time
+func (tx *Tx) Today() time.Time
+func AccessOf(entry auditlog.Entry, who Actor) Access
+func ByID[T any](r Reader, c Collection[T]) (map[string]T, error)
+func CauseOf(ctx context.Context) (Cause, bool)
+func ClearValue(tx *Tx, space Keyspace, name string) error
+func Create[T any](tx *Tx, c Collection[T], value T, ignoring ...func(*T)) error
+func Delete[T any](tx *Tx, c Collection[T], id string) (bool, error)
+func Deltas[T any](tx *Tx, c Collection[T]) ([]Delta[T], error)
+func Describe(changes []Change) auditlog.Changes
+func Get[T any](r Reader, c Collection[T], id string) (T, bool, error)
+func List[T any](r Reader, c Collection[T]) ([]T, error)
+func Names(r Reader, space Keyspace) ([]string, error)
+func New(cfg Config) (*Kernel, error)
+func NewID() string
+func NewSummer(r Reader) (*Summer, error)
+func ObstacleOf(e auditlog.Entry, now time.Time) Obstacle
+func PutSettings(tx *Tx, value settings.Settings) error
+func Put[T any](tx *Tx, c Collection[T], value T) error
+func Query[T any](ctx context.Context, k *Kernel, read func(Reader) (T, error)) (T, error)
+func Recorded(r Reader, change auditlog.RecordChange) (raw json.RawMessage, untouched bool, err error)
+func RequireStamp[T any](r Reader, c Collection[T], id string, stamp Stamp) (T, error)
+func Require[T any](r Reader, c Collection[T], id string) (T, error)
+func ReversalOf(r Reader, now time.Time, entryID string) (Reversal, error)
+func SetValue(tx *Tx, space Keyspace, name, value string) error
+func Settings(r Reader) (settings.Settings, error)
+func StampOf[T any](r Reader, c Collection[T], id string) (Stamp, error)
+func StandingOf(r Reader) (func(entryID string) (undone, known bool), error)
+func Through(ctx context.Context, cause Cause) context.Context
+func Value(r Reader, space Keyspace, name string) (string, bool, error)
+type Access uint8
+type Actor struct {
+MemberIDstring
+Roledomain.MemberRole
+// Unread means that who is using the app could not be read. Nothing may be changed then, whatever
+// the Role.
+Unreadbool
+}
+type Cause struct {
+KindCauseKind
+// ID is the rule, workflow or file, if there is one.
+IDstring
+}
+type CauseKind string
+type Change struct {
+Tablestring
+IDstring
+Beforejson.RawMessage
+Afterjson.RawMessage
+}
+type Clock interface {
+Now() time.Time
+}
+type Collection[T any] struct {
+tablestring
+idfunc(T) string
+}
+type Command struct {
+// Name is "area.verb", for example "accounts.archive".
+Namestring
+NeedsAccess
+// Plan stages the command's records. It may run more than once.
+Planfunc(tx *Tx) error
+// Final says that the command cannot be undone, not from its message either, because the way back
+// is another one. It is the copy key of the sentence that says so, and which way that is.
+Finalstring
+// Whole says that the command puts another household in place of the present one, such as the sample
+// or a backup. Reactions stay out, because nothing of what it writes has just happened: rules do not
+// sort it, bills are not matched and workflows do not start. Invariants run. Only the commands on the
+// list of TestOnlyWholeHouseholdsKeepReactionsOut set it.
+Wholebool
+
+// undoes are the entries that an undo takes back, or the undo that is reversed when putsBack.
+undoes[]string
+putsBackbool
+}
+type Config struct {
+StorageStorage
+ClockClock
+IdentityIdentity
+Log*slog.Logger
+// Reactions run in order after the plan and may stage more records. Each runs once.
+Reactions[]Hook
+// Invariants run after the reactions and may only accept or refuse the result.
+Invariants[]Hook
+Observers[]Observer
+// Files keeps the contents of files. Without it none can be kept.
+FilesFiles
+// Save writes what commands have changed so far to the disk, and returns when it is there. Without it
+// a commit counts as saved.
+Savefunc(ctx context.Context) error
+// VerifyReads makes every command and query check that no record was changed in place. It is
+// meant for tests.
+VerifyReadsbool
+}
+type Delta[T any] struct {
+IDstring
+Before*T
+After*T
+}
+type FileContents struct {
+ID, MIMEstring
+Data[]byte
+}
+type FileRoom struct {
+Used, Allowedint64
+// MayVanish says that the browser did not promise to keep the files when the device gets full.
+MayVanishbool
+}
+type Files interface {
+// Put keeps contents. They are on the disk when it returns nil, and nothing has changed when it
+// returns an error. Contents never change under one ID: the same again renew the time, others are
+// refused with ErrExists, and only damaged ones are replaced. Without room it fails with ErrNoRoom.
+Put(ctx context.Context, contents FileContents) error
+// Get returns contents, or fails with ErrNotFound or ErrDamaged.
+Get(ctx context.Context, id string) (FileContents, error)
+// Held lists everything that is kept, also what no household knows.
+Held(ctx context.Context) ([]HeldFile, error)
+// Drop deletes those of the files that are still as they were listed. It cannot be taken back.
+Drop(ctx context.Context, files []HeldFile) error
+// Room says how much is taken.
+Room(ctx context.Context) (FileRoom, error)
+// NamedElsewhere returns those of the IDs that anything outside the open household names, or can name
+// again with an undo: what is saved of every household on the device, including this one, copies to go
+// back to, and changes that are still to be sent. When one of these places cannot be read, it fails.
+NamedElsewhere(ctx context.Context, ids []string) (map[string]bool, error)
+// Alone runs work while no other window of the app is open, and lets none open until it is done.
+// Otherwise it fails with ErrOpenElsewhere, also when it cannot tell.
+Alone(ctx context.Context, work func() error) error
+}
+type HeldFile struct {
+IDstring
+Bytesint64
+// Written is the last time they were put, and Ours says that it was with this interface. Contents of
+// earlier versions have neither.
+Writtentime.Time
+Oursbool
+}
+type Hook struct {
+// Name identifies the hook in logs, for example "goals.draw-down-fund".
+Namestring
+// Tables are the tables whose changes it cares about.
+Tables[]string
+// Run reads the staged changes with Deltas. An error abandons the whole command.
+Runfunc(tx *Tx) error
+}
+type Identity interface {
+Actor() Actor
+}
+type InvalidError struct {
+Problems []Problem
+}
+type Kernel struct {
+storageStorage
+clockClock
+identityIdentity
+log*slog.Logger
+reactions[]Hook
+invariants[]Hook
+observers[]Observer
+verifybool
+cachecache
+filesFiles
+savefunc(ctx context.Context) error
+
+// filesMu is held from the contents of a file until the record that names them is saved, and while
+// contents are deleted. It is taken before commands.
+filesMusync.Mutex
+commandssync.Mutex
+// entryAt is the time of the last entry. Two commands never have the same, so that the history
+// is in the order things happened.
+entryAttime.Time
+
+notifyMusync.Mutex
+pending[]Receipt
+notifyingbool
+}
+type Keyspace struct{ table string }
+type NoRoomError struct {
+// Missing is how many more bytes are needed, or 0 when the device does not say.
+Missing int64
+}
+type Notice struct {
+Codestring
+Args[]any
+}
+type Observer interface {
+Committed(ctx context.Context, receipt Receipt)
+}
+type Obstacle string
+type Problem struct {
+Fieldstring
+Codestring
+Args[]any
+}
+type Problems struct {
+list []Problem
+}
+type Reader interface {
+table(name string) (*tableData, error)
+record(table, id string) (json.RawMessage, error)
+stagedIn(table string) []*staged
+}
+type Receipt struct {
+Commandstring
+Attime.Time
+Changes[]Change
+Notices[]Notice
+// EntryID is the command's entry in the history. It is empty for a command that changed only how
+// somebody looks at things.
+EntryIDstring
+// Reverses says that the command undid something or put it back. Work outside the kernel that
+// follows from what happens, such as starting workflows, does not start again then.
+Reversesbool
+// Final is the command's Final: when it is set there is no undo.
+Finalstring
+// OnlyNow says that the command changed too much to keep the values. It can be undone with this
+// receipt and not from the history later, and its message has to say so.
+OnlyNowbool
+// Whole is the command's Whole, also in the receipt of its undo. Work outside the kernel that follows
+// from single records, such as starting workflows, stays out too.
+Wholebool
+
+needsAccess
+// takesBack says that the command was an undo, so that undoing it puts something back.
+takesBackbool
+// part says that the command was one of a Together, which is what can be undone.
+partbool
+}
+type Record struct {
+IDstring
+Datajson.RawMessage
+}
+type Reversal struct {
+// Entries are those that are taken back, newest first: the one that was asked for and every other
+// one that has to go with it. When PutsBack it is the one undo that is reversed.
+Entries[]auditlog.Entry
+PutsBackbool
+// Changes are what it writes.
+Changes[]Change
+// Obstacle says why it is not possible, and ObstacleTable and ObstacleID which record or entry
+// is in the way.
+ObstacleObstacle
+ObstacleTable, ObstacleIDstring
+
+after*Tx
+}
+type Stamp string
+type Storage interface {
+// Version returns the current version.
+Version(ctx context.Context) (Version, error)
+// List returns a table's records ordered by id. It fails with ErrStale unless the dataset is
+// still at the given version.
+List(ctx context.Context, at Version, table string) ([]Record, error)
+// Get returns one record's data, nil when it does not exist, under the same condition.
+Get(ctx context.Context, at Version, table, id string) (json.RawMessage, error)
+// Commit applies every change or none, and only while the dataset is still at base; otherwise
+// it fails with ErrStale. It returns the version after the write.
+Commit(ctx context.Context, base Version, changes []Change) (Version, error)
+}
+type Summer struct {
+ratescurrency.Rates
+tostring
+summoney.Money
+missingmap[string]bool
+}
+type Total struct {
+Amountmoney.Money
+// Missing lists the currencies, sorted and without repeats, that have no exchange rate.
+Missing[]string
+}
+type Tx struct {
+view*View
+actorActor
+nowtime.Time
+sealedbool// invariants are running: nothing more may be staged
+reversingbool// the command is an undo: reactions stay out of it
+byKeymap[recordKey]*staged
+order[]*staged
+notices[]Notice
+needsAccess// the strictest of the commands of a Together, unset without one
+}
+type Version uint64
+type View struct {
+ctxcontext.Context
+k*Kernel
+baseVersion
+
+musync.Mutex
+loadedmap[string]*tableData
+}
+var AccountGroups
+var Accounts
+var AllocProfiles
+var Artifacts
+var BalanceSnapshots
+var Budgets
+var Cancellations
+var Categories
+var Conversations
+var CustomFields
+var CustomPages
+var DebtPayeeRules
+var DebtPayments
+var Documents
+var Earmarks
+var ErrBusy
+var ErrConflict
+var ErrDamaged
+var ErrExists
+var ErrForbidden
+var ErrInternal
+var ErrInvalid
+var ErrNoFiles
+var ErrNoRoom
+var ErrNotFound
+var ErrNotSaved
+var ErrOpenElsewhere
+var ErrStale
+var ErrUnread
+var Events
+var Formulas
+var Goals
+var History
+var Holdings
+var Ignores
+var Institutions
+var Members
+var Molecules
+var PayeeAliases
+var Placements
+var Plans
+var RealizedSales
+var Recurring
+var Rules
+var SavedInsights
+var SettingValues
+var Settlements
+var SharedExpenses
+var SweepRules
+var Tasks
+var Transactions
+var TxnLinks
+var Values
+var WorkflowRuns
+var Workflows

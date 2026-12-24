@@ -28,9 +28,7 @@ var assistantSurfaceKeys = Catalog{
 	"assistant.moreModels":    "All models…",
 	"assistant.fewerModels":   "Recommended only",
 	"assistant.allModelsHint": "Show every catalog model, including dated snapshots and legacy or research families. The short list covers current chat models; smaller \"mini\" variants cost less.",
-	// QA CF-18: keyless starter questions — each phrased to match the on-device
-	// localqa intents (net worth / upcoming bills / goal progress / health score),
-	// so every offered chip answers instantly without a key.
+	// Questions the kernel answers on the device, for a chat without a service.
 	"insights.keylessQ1":           "What's my net worth?",
 	"insights.keylessQ2":           "What bills are due soon?",
 	"insights.keylessQ3":           "How are my savings goals doing?",

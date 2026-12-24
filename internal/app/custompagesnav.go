@@ -5,13 +5,15 @@
 package app
 
 import (
-	"time"
+	"context"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/icon"
-	"github.com/monstercameron/CashFlux/internal/id"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	kernelpages "github.com/monstercameron/CashFlux/internal/kernel/pages"
 	"github.com/monstercameron/CashFlux/internal/pages"
+	"github.com/monstercameron/CashFlux/internal/screens"
 	"github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
 	"github.com/monstercameron/CashFlux/internal/uistate"
@@ -25,8 +27,7 @@ import (
 // pages in their chosen order (drag to reorder), each navigating to /p/<slug>
 // with a per-row menu (rename / hide / delete); a "New page" action that creates
 // a page and jumps to it; and a collapsible "Hidden pages" list to bring hidden
-// pages back. It reuses the pure internal/pages logic for ordering, slugging, and
-// reordering, and writes through appstate (autosave persists to localStorage).
+// pages back. The kernel's pages area makes every change.
 // CustomPagesNavProps threads the sidebar's pin state down, so a custom page can
 // be pinned from the section it lives in rather than only by finding it through
 // the filter.
@@ -79,24 +80,13 @@ func CustomPagesNav(props CustomPagesNavProps) uic.Node {
 		if src == "" || src == targetSlug {
 			return
 		}
-		srcPage, ok := pages.BySlug(all, src)
-		if !ok {
-			return
+		page, ok := pages.BySlug(all, src)
+		neighbour, there := pages.BySlug(all, targetSlug)
+		if ok && there && screens.ChangePages(func(ctx context.Context, api kernelpages.API) (kernel.Receipt, error) {
+			return api.Move(ctx, page.ID, neighbour.ID)
+		}) {
+			bump()
 		}
-		ordered := pages.Ordered(all)
-		ti := 0
-		for i, p := range ordered {
-			if p.Slug == targetSlug {
-				ti = i
-				break
-			}
-		}
-		for _, p := range pages.Reorder(all, srcPage.ID, ti) {
-			if err := app.PutCustomPage(p); err != nil {
-				return
-			}
-		}
-		bump()
 	}
 
 	create := func() {
@@ -104,21 +94,18 @@ func CustomPagesNav(props CustomPagesNavProps) uic.Node {
 			if name == "" {
 				return
 			}
-			p := domain.CustomPage{
-				ID:        id.New(),
-				Slug:      pages.UniqueSlug(name, all, ""),
-				Name:      name,
-				Icon:      "page",
-				Order:     pages.NextOrder(all),
-				CreatedAt: time.Now(),
-			}
-			if err := app.PutCustomPage(p); err != nil {
+			pageID := kernel.NewID()
+			if !screens.ChangePages(func(ctx context.Context, api kernelpages.API) (kernel.Receipt, error) {
+				return api.Add(ctx, kernelpages.Draft{ID: pageID, Name: name})
+			}) {
 				return
 			}
 			// bump() re-renders the nav so the new page appears in MY PAGES
 			// immediately after navigation (C32 gap #67).
 			bump()
-			nav.Navigate(uistate.RoutePath("/p/" + p.Slug))
+			if p, ok := pages.ByID(app.CustomPages(), pageID); ok {
+				nav.Navigate(uistate.RoutePath("/p/" + p.Slug))
+			}
 		})
 	}
 
@@ -127,25 +114,21 @@ func CustomPagesNav(props CustomPagesNavProps) uic.Node {
 			if name == "" || name == p.Name {
 				return
 			}
-			p.Name = name
-			p.Slug = pages.UniqueSlug(name, all, p.ID)
-			if err := app.PutCustomPage(p); err != nil {
+			if !screens.ChangePages(editPage(p.ID, func(d *kernelpages.Draft) { d.Name = name })) {
 				return
 			}
 			// The slug may have changed; if we're viewing this page, follow it.
-			if current == uistate.RoutePath("/p/"+p.Slug) || current != uistate.RoutePath("/") {
-				nav.Navigate(uistate.RoutePath("/p/" + p.Slug))
+			if now, ok := pages.ByID(app.CustomPages(), p.ID); ok && current == uistate.RoutePath("/p/"+p.Slug) {
+				nav.Navigate(uistate.RoutePath("/p/" + now.Slug))
 			}
 			bump()
 		})
 	}
 
 	toggleHide := func(p domain.CustomPage) {
-		p.Hidden = !p.Hidden
-		if err := app.PutCustomPage(p); err != nil {
-			return
+		if screens.ChangePages(editPage(p.ID, func(d *kernelpages.Draft) { d.Hidden = !p.Hidden })) {
+			bump()
 		}
-		bump()
 	}
 
 	del := func(p domain.CustomPage) {
@@ -153,7 +136,7 @@ func CustomPagesNav(props CustomPagesNavProps) uic.Node {
 			if !ok {
 				return
 			}
-			if err := app.DeleteCustomPage(p.ID); err != nil {
+			if !screens.ChangePages(func(ctx context.Context, api kernelpages.API) (kernel.Receipt, error) { return api.Remove(ctx, p.ID) }) {
 				return
 			}
 			if current == uistate.RoutePath("/p/"+p.Slug) {
@@ -232,6 +215,24 @@ func CustomPagesNav(props CustomPagesNavProps) uic.Node {
 		)
 	}
 	return Div(body...)
+}
+
+// editPage returns the command that changes what the menu can change of a page.
+func editPage(id string, change func(*kernelpages.Draft)) func(context.Context, kernelpages.API) (kernel.Receipt, error) {
+	return func(ctx context.Context, api kernelpages.API) (kernel.Receipt, error) {
+		list, err := api.List(ctx)
+		if err != nil {
+			return kernel.Receipt{}, err
+		}
+		for _, row := range list.Pages {
+			if row.ID == id {
+				edit := kernelpages.Edit{Draft: row.Draft, Stamp: row.Stamp}
+				change(&edit.Draft)
+				return api.Edit(ctx, edit)
+			}
+		}
+		return kernel.Receipt{}, kernel.ErrNotFound
+	}
 }
 
 type customPageRowProps struct {

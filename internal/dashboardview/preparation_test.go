@@ -28,7 +28,7 @@ func frameFixture() widgetengine.DataCtx {
 		{ID: "refund", AccountID: "a", Desc: "Refund", CategoryID: "food", Date: start.AddDate(0, 0, 3), Amount: money.New(3000, "USD")},
 		{ID: "foreign", AccountID: "b", Desc: "Foreign groceries", CategoryID: "food", Date: start.AddDate(0, 0, 4), Amount: money.New(-1000, "EUR")},
 	}
-	return widgetengine.DataCtx{Base: "USD", Rates: currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}},
+	return widgetengine.DataCtx{Base: "USD", Rates: currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})},
 		Accounts:     []domain.Account{{ID: "a", Name: "Checking", Currency: "USD", Class: domain.ClassAsset, Type: domain.TypeChecking}, {ID: "b", Name: "Euro", Currency: "EUR", Class: domain.ClassAsset, Type: domain.TypeChecking}},
 		Transactions: txns, Ledger: budgeting.NewNettedLedger(txns), Categories: []domain.Category{{ID: "food", Name: "Food", Kind: domain.KindExpense}},
 		Budgets: []domain.Budget{{ID: "food-budget", Name: "Food", CategoryID: "food", Period: domain.PeriodMonthly, Limit: money.New(20000, "USD")}},
@@ -126,28 +126,25 @@ func layoutFixture() LayoutInput {
 	custom := domain.WidgetSpec{SchemaVersion: domain.WidgetSpecVersion, ID: "us:custom", Kind: domain.KindList, Title: "Custom", Pipeline: &domain.Pipeline{Source: domain.Source{Kind: domain.SourceCollection, Collection: "transactions"}}}
 	return LayoutInput{Instance: 1, Ready: true, Items: []dashlayout.Item{{ID: "recent", ColSpan: 2, RowSpan: 2}, {ID: "wb:published", ColSpan: 1, RowSpan: 1}, {ID: "accounts", ColSpan: 2, RowSpan: 1}, {ID: "us:custom", ColSpan: 2, RowSpan: 1}},
 		Defaults: defaults, Configs: map[string]widgetcfg.Config{"recent": {"count": "2"}}, Hidden: widgetvis.Set{"accounts": true},
-		Stored: []domain.Placement{{ID: "recent", Spec: domain.WidgetSpec{ID: "recent", Title: "My recent", Kind: domain.KindNative, NativeID: "bogus", Style: domain.Style{Accent: "#123456"}}}, {ID: "us:custom", Spec: custom}}}
+		Specs: map[string]domain.WidgetSpec{"recent": {ID: "recent", Title: "My recent", Kind: domain.KindNative, NativeID: "bogus", Style: domain.Style{Accent: "#123456"}}, "us:custom": custom}}
 }
 
 func TestPreparedLayoutPreservesCompositionAndReusesUnchangedInputs(t *testing.T) {
 	var cache LayoutCache
 	input := layoutFixture()
 	got, hit := cache.Prepare(input)
-	if hit || got.Err != nil || len(got.Entries) != 3 || len(got.Placements) != 4 || got.Hero == nil {
+	if hit || len(got.Entries) != 3 || got.Hero == nil {
 		t.Fatalf("prepared layout %+v hit=%t", got, hit)
 	}
 	if got.Entries[0].Placement.Spec.Kind != domain.KindList || got.Entries[0].Placement.Spec.Title != "My recent" || got.Entries[0].Placement.Spec.Settings["count"] != "2" || got.Entries[1].Published.ID != "wb:published" || got.Entries[2].Placement.ID != "us:custom" {
 		t.Fatal("placement overlay/order changed")
-	}
-	if got.Placements[1].ID != "accounts" || !got.Placements[1].Hidden {
-		t.Fatal("hidden placement dropped from persistence")
 	}
 	if again, hit := cache.Prepare(input); !hit || again != got {
 		t.Fatal("unchanged layout rebuilt/serialized")
 	}
 	input.Ready = false
 	first, _ := cache.Prepare(input)
-	if len(first.Entries) != 0 || len(first.Placements) != 1 {
+	if len(first.Entries) != 0 || first.Hero == nil {
 		t.Fatal("first paint built a partial ready grid")
 	}
 	input.Ready = true
@@ -159,14 +156,14 @@ func TestPreparedLayoutPreservesCompositionAndReusesUnchangedInputs(t *testing.T
 func TestLayoutCacheFreezesEveryNestedSpecReference(t *testing.T) {
 	var cache LayoutCache
 	input := layoutFixture()
-	spec := input.Stored[1].Spec
+	spec := input.Specs["us:custom"]
 	spec.Scalar = &domain.ScalarBind{Expr: "original"}
 	spec.Settings = widgetcfg.Config{"sample": "original"}
 	spec.Graph = []byte(`{"nodes":{"original":1}}`)
 	spec.Content = domain.ContentLayout{Mode: domain.LayoutCustom, Blocks: []domain.Block{{Kind: domain.BlockText, Text: "original"}}}
 	// A list cannot also bind a scalar/graph; the cache must still freeze invalid
 	// inputs, since later edits can make them valid without changing their ID.
-	input.Stored[1].Spec = spec
+	input.Specs["us:custom"] = spec
 	first, _ := cache.Prepare(input)
 	encoded, err := json.Marshal(input)
 	if err != nil {
@@ -176,12 +173,12 @@ func TestLayoutCacheFreezesEveryNestedSpecReference(t *testing.T) {
 	if err := json.Unmarshal(encoded, &frozen); err != nil {
 		t.Fatal(err)
 	}
-	input.Stored[1].Spec.Scalar.Expr = "changed"
-	input.Stored[1].Spec.Pipeline.Source.Collection = "accounts"
-	input.Stored[1].Spec.Pipeline.Transform = append(input.Stored[1].Spec.Pipeline.Transform, domain.Transform{Kind: domain.TransformLimit, N: 1})
-	input.Stored[1].Spec.Settings["sample"] = "changed"
-	input.Stored[1].Spec.Graph[2] = 'X'
-	input.Stored[1].Spec.Content.Blocks[0].Text = "changed"
+	input.Specs["us:custom"].Scalar.Expr = "changed"
+	input.Specs["us:custom"].Pipeline.Source.Collection = "accounts"
+	input.Specs["us:custom"].Pipeline.Transform = append(input.Specs["us:custom"].Pipeline.Transform, domain.Transform{Kind: domain.TransformLimit, N: 1})
+	input.Specs["us:custom"].Settings["sample"] = "changed"
+	input.Specs["us:custom"].Graph[2] = 'X'
+	input.Specs["us:custom"].Content.Blocks[0].Text = "changed"
 	input.Configs["recent"]["count"] = "3"
 	input.Items[0].ColSpan = 3
 	input.Hidden["accounts"] = false

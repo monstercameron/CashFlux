@@ -42,6 +42,28 @@ func TestAddRecurringVars(t *testing.T) {
 	}
 }
 
+// A gym that is paused and a magazine that was cancelled cost nothing now, so no total counts them. Each
+// still tells what it costs when it runs.
+func TestRecurringVarsLeaveOutWhatDoesNotRun(t *testing.T) {
+	now := time.Date(2026, 7, 15, 12, 0, 0, 0, time.UTC)
+	item := func(id string, amount int64) domain.Recurring {
+		return domain.Recurring{ID: id, Label: id, Amount: money.New(amount, "USD"), Cadence: domain.CadenceMonthly, NextDue: now}
+	}
+	gym, magazine, side := item("gym", -5000), item("magazine", -1200), item("side job", 30000)
+	gym.Paused, side.Paused, magazine.CancelledOn = true, true, now.AddDate(0, 0, -3)
+	vars := Vars(Data{
+		Recurring: []domain.Recurring{item("salary", 200000), item("rent", -90000), gym, magazine, side}, Rates: currency.Rates{Base: "USD"}, Now: now,
+	})
+	for name, want := range map[string]float64{
+		"recurring_monthly_in": 2000, "recurring_monthly_out": 900, "recurring_monthly_net": 1100, "recurring_count": 2,
+		"recurring_gym_monthly": -50, "recurring_magazine_amount": -12,
+	} {
+		if got, ok := vars[name]; !ok || got != want {
+			t.Errorf("%s = %v (%v), want %v", name, got, ok, want)
+		}
+	}
+}
+
 func TestRecurringVarBasesCollision(t *testing.T) {
 	bases := RecurringVarBases([]domain.Recurring{{Label: "Rent"}, {Label: "Rent"}})
 	if len(bases) != 2 || bases[0].Prefix != "recurring_rent_" || bases[1].Prefix != "recurring_rent_2_" {

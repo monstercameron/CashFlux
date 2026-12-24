@@ -25,6 +25,9 @@ func assistantAuthoringApp(t *testing.T) *appstate.App {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = app.Store().Close() })
+	before := appstate.Default
+	appstate.Default = app // the household the kernel works on
+	t.Cleanup(func() { appstate.Default = before })
 	for _, category := range []domain.Category{
 		{ID: "food", Name: "Food", Kind: domain.KindExpense},
 		{ID: "food-other", Name: "Food delivery", Kind: domain.KindExpense},
@@ -115,6 +118,21 @@ func TestAssistantAuthoringWorkflowPreviewNamesEveryPersistedEffect(t *testing.T
 	rev := app.Rev()
 	if out := tool.run(raw); !strings.Contains(out, "already saved") || app.Rev() != rev || len(app.Workflows()) != 1 {
 		t.Fatalf("workflow retry duplicated/rewrote it: %q", out)
+	}
+}
+
+// A workflow is checked against the household it was asked for. When another one is open at the moment of
+// the approval, it is saved in neither.
+func TestAssistantAuthoringWorkflowStaysInItsHousehold(t *testing.T) {
+	first := assistantAuthoringApp(t)
+	tool := assistantAuthoringTool(t, first, "create_workflow")
+	raw := json.RawMessage(`{"name":"Review","trigger":"txn-added","actions":[{"kind":"setCategory","category":"Food"}]}`)
+	if out := tool.preview(raw); !strings.Contains(out, "enabled workflow") {
+		t.Fatal(out)
+	}
+	second := assistantAuthoringApp(t)
+	if out := tool.run(raw); !strings.HasPrefix(out, "Couldn't save") || len(first.Workflows()) != 0 || len(second.Workflows()) != 0 {
+		t.Fatalf("saved in another household: %q", out)
 	}
 }
 

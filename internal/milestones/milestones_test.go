@@ -29,7 +29,7 @@ func TestHighestRungBelow(t *testing.T) {
 
 func TestDetect(t *testing.T) {
 	in := Input{
-		ReachedGoals:  []string{"Emergency fund", ""},
+		ReachedGoals:  []Goal{{ID: "fund", Name: "Emergency fund"}, {}},
 		NetWorthMinor: 12_000_000, // $120k → $100k rung
 		NoSpendDays:   5,
 		KeptBudgets:   3,
@@ -37,7 +37,7 @@ func TestDetect(t *testing.T) {
 	}
 	got := Detect(in)
 	want := []Milestone{
-		{Key: "goal:Emergency fund", Kind: KindGoalReached, Name: "Emergency fund"},
+		{Key: "goal:Emergency fund", Kind: KindGoalReached, ID: "fund", Name: "Emergency fund"},
 		{Key: "networth:10000000", Kind: KindNetWorth, Value: 10_000_000},
 		// 5-day streak keys on rung 3 (fired once per crossing) but reports the real 5.
 		{Key: "nospend:3", Kind: KindNoSpendStreak, Value: 5},

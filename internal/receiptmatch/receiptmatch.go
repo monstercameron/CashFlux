@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 // Candidate is one existing transaction a receipt plausibly documents.
@@ -41,11 +42,11 @@ const DefaultWindowDays = 5
 const maxCandidates = 3
 
 // Match returns the best existing-transaction candidates for a receipt with
-// the given positive total, merchant, and date. Only expense transactions with
+// the given positive total in its currency, merchant, and date. Only expense transactions with
 // EXACTLY the receipt's amount qualify; transfers and already-split rows are
 // skipped (a split row has already been documented). Results are best-first.
-func Match(totalMinor int64, merchant string, when time.Time, txns []domain.Transaction, windowDays int) []Candidate {
-	if totalMinor <= 0 {
+func Match(total money.Money, merchant string, when time.Time, txns []domain.Transaction, windowDays int) []Candidate {
+	if !total.IsPositive() {
 		return nil
 	}
 	if windowDays <= 0 {
@@ -54,7 +55,7 @@ func Match(totalMinor int64, merchant string, when time.Time, txns []domain.Tran
 	mTokens := tokens(merchant)
 	var out []Candidate
 	for _, t := range txns {
-		if t.IsTransfer() || t.HasSplits() || t.Amount.Amount != -totalMinor {
+		if t.IsTransfer() || t.HasSplits() || t.Amount != money.New(-total.Amount, total.Currency) {
 			continue
 		}
 		days := int(when.Sub(t.Date).Hours() / 24)

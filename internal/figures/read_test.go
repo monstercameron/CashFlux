@@ -1,0 +1,308 @@
+// SPDX-License-Identifier: MIT
+
+package figures
+
+import (
+	"maps"
+	"math"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/customfields"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/engineenv"
+	"github.com/monstercameron/CashFlux/internal/money"
+)
+
+func on(month time.Month, d int) time.Time { return time.Date(2026, month, d, 0, 0, 0, 0, time.UTC) }
+
+func usd(cents int64) money.Money { return money.New(cents, "USD") }
+
+func entry(id, account, category string, date time.Time, amount money.Money) domain.Transaction {
+	return domain.Transaction{ID: id, AccountID: account, CategoryID: category, Date: date, Amount: amount, Payee: "Shop"}
+}
+
+// records is a household with one of everything.
+func records() Records {
+	return Records{Data: engineenv.Data{
+		Rates:   currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.25})},
+		Members: []domain.Member{{ID: "ann", Name: "Ann"}},
+		Accounts: []domain.Account{
+			{ID: "cash", Name: "Checking", OwnerID: "ann", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD", OpeningBalance: usd(100_000)},
+			{ID: "euro", Name: "Euro", Class: domain.ClassAsset, Type: domain.TypeSavings, Currency: "EUR", OpeningBalance: money.New(10_000, "EUR")},
+			{ID: "card", Name: "Visa", Class: domain.ClassLiability, Type: domain.TypeCreditCard, Currency: "USD", OpeningBalance: usd(-30_000), CreditLimit: usd(90_000), InterestRateAPR: new(19.99), MinPayment: usd(2_500), DueDayOfMonth: 28},
+		},
+		Transactions: []domain.Transaction{
+			entry("pay", "cash", "work", on(time.December, 1), usd(300_000)),
+			entry("food", "cash", "food", on(time.December, 3), usd(-10_001)),
+			entry("back", "cash", "food", on(time.December, 5), usd(4_000)),
+			entry("trip", "euro", "food", on(time.December, 6), money.New(-1_000, "EUR")),
+			entry("later", "cash", "food", on(time.December, 30), usd(-77_700)),
+			entry("before", "cash", "food", on(time.November, 28), usd(-5_000)),
+		},
+		Categories: []domain.Category{{ID: "food", Name: "Food", Kind: domain.KindExpense}, {ID: "work", Name: "Work", Kind: domain.KindIncome}},
+		Budgets:    []domain.Budget{{ID: "b", Name: "Food", CategoryID: "food", Period: domain.PeriodMonthly, Limit: usd(30_000)}},
+		Goals:      []domain.Goal{{ID: "g", Name: "Trip", TargetAmount: usd(300_000), CurrentAmount: usd(100_000)}},
+		Tasks:      []domain.Task{{ID: "t", Title: "Call"}},
+		Recurring:  []domain.Recurring{{ID: "r", Label: "Rent", Amount: usd(-90_000), Cadence: domain.CadenceMonthly, NextDue: on(time.December, 29)}},
+		Plans:      []domain.Plan{{ID: "p", Name: "Move"}},
+		Pools:      []engineenv.PoolDef{{Name: "Safe", AccountIDs: []string{"cash", "euro"}}},
+		Groups:     []engineenv.AccountGroupDef{{Name: "Ours", AccountIDs: []string{"cash", "card"}}},
+		Events:     []engineenv.EventDef{{Name: "Summer", TxnIDs: []string{"trip"}}},
+		CustomDefs: []customfields.Def{{ID: "f", EntityType: "transaction", Key: "tip", Label: "Tip", Type: customfields.TypeNumber}},
+		Alloc:      engineenv.AllocData{AmountMinor: 30_000, ReserveMinor: 10_000},
+		Planning:   engineenv.PlanningData{RunwayDays: 60, ForecastMonths: 12},
+	}, Links: []domain.TxnLink{{ID: "l", Kind: domain.TxnLinkRefundPair, TxnIDs: []string{"food", "back"}}}}
+}
+
+func read(t *testing.T, r Records, w Window) *Household {
+	t.Helper()
+	h, err := Of(r, w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return h
+}
+
+// is checks figures by their exact values.
+func is(t *testing.T, h *Household, want map[string]string) {
+	t.Helper()
+	for name, value := range want {
+		v, err := h.Value(name)
+		if err != nil || v.String() != value {
+			t.Errorf("%s = %v, %v, want %s", name, v, err, value)
+		}
+	}
+}
+
+func TestRead(t *testing.T) {
+	r := records()
+	r.Own = []Definition{{"kept", "income - expense - 100"}, {"daily_allowance", "42"}}
+	h := read(t, r, MonthOf(on(time.December, 22)))
+	is(t, h, map[string]string{
+		// A refund makes the purchase smaller and is no income. Nothing after today counts.
+		"income": "3000", "expense": "7251/100", "income_count": "1", "expense_count": "2",
+		"report_prev_spend": "50", "report_prev_income": "0", "report_spend_delta_pct": "2251/50",
+		"assets": "400249/100", "liabilities": "300", "net_worth": "370249/100",
+		"kept":              "282749/100",
+		"budget_food_limit": "300", "budget_food_spent": "7251/100", "budget_food_remaining": "22749/100", "budget_food_over": "0",
+		"budget_food_percent": "2417/100", "remaining_discretionary": "22749/100", "days_left": "10", "daily_allowance": "42",
+		"goal_trip_percent": "100/3", "goal_trip_done": "0",
+		"debt_visa_apr": "1999/100", "debt_visa_carry": "1999/400", "interest_drag_monthly": "1999/400",
+		"debt_visa_utilization": "100/3", "credit_utilization": "100/3",
+		"account_euro_balance": "225/2", "pool_safe_value": "400249/100", "event_summer_spend": "25/2",
+		"alloc_reserved_pct": "100/3", "alloc_allocatable": "200", "runway_days": "60", "cf_txn_tip": "0",
+		"recurring_rent_monthly": "-900",
+	})
+	if about := h.BuiltIn["budget_food_remaining"]; about.Meaning != "budget.remaining" || about.Of != "Food" || about.Subject != OfBudgets || about.Unit != Amount {
+		t.Errorf("a figure is described as %+v", about)
+	}
+	if left, err := h.Value("goal_trip_percent"); err != nil {
+		t.Error(err)
+	} else if n, err := left.Hundredths(); n != 3333 || err != nil {
+		t.Errorf("a third is shown as %d, %v", n, err)
+	}
+}
+
+// TestRead_Everything checks that every name formulas have ever known is described, and that every
+// figure described has a value or says that it has none. Before, the check of a workflow's
+// condition knew names that a run could not work out (#634).
+func TestRead_Everything(t *testing.T) {
+	r := records()
+	h := read(t, r, MonthOf(on(time.December, 22)))
+	d := r.Data
+	d.Now = on(time.December, 22)
+	known := slices.Concat(engineenv.Names, slices.Collect(maps.Keys(engineenv.Vars(d))))
+	for _, name := range known {
+		if _, ok := h.BuiltIn[name]; !ok {
+			t.Errorf("%s is not described", name)
+		}
+	}
+	for name, about := range h.BuiltIn {
+		unit, err := h.Unit(name)
+		if err != nil {
+			t.Errorf("%s: %v", name, err)
+			continue
+		}
+		if unit != about.Unit && !(unit == Typed && about.Unit == Number) {
+			t.Errorf("%s counts %d, it is described as %d", name, unit, about.Unit)
+		}
+		if _, err := h.Value(name); err != nil && ProblemOf(err).Reason != NoValue {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+// TestRead_NoRate checks that an amount without an exchange rate is left out and named, in every
+// figure it has a part in and in no other.
+func TestRead_NoRate(t *testing.T) {
+	r := records()
+	r.Data.Rates.Rates = nil
+	r.Data.Budgets = append(r.Data.Budgets, domain.Budget{ID: "x", Name: "Abroad", CategoryID: "none", Period: domain.PeriodMonthly, Limit: money.New(9_000, "JPY")})
+	h := read(t, r, MonthOf(on(time.December, 22)))
+	is(t, h, map[string]string{
+		"assets": "388999/100", "net_worth": "358999/100", "account_euro_balance": "0", "expense": "6001/100",
+		"liabilities": "300", "account_checking_balance": "388999/100", "accounts": "3", "transactions": "6",
+		"budget_abroad_limit": "0",
+	})
+	for name, want := range map[string][]string{
+		"assets": {"EUR"}, "net_worth": {"EUR"}, "account_euro_balance": {"EUR"}, "expense": {"EUR"}, "pool_safe_value": {"EUR"},
+		"liabilities": nil, "account_checking_balance": nil, "accounts": nil, "income": nil, "budget_abroad_limit": {"JPY"},
+		"group_ours_total": nil, "remaining_discretionary": {"EUR", "JPY"}, "budget_food_spent": {"EUR"},
+	} {
+		v, err := h.Value(name)
+		if err != nil || !slices.Equal(v.Missing, want) {
+			t.Errorf("%s misses %v, %v, want %v", name, v.Missing, err, want)
+		}
+	}
+	if r.Data.Accounts[1].OpeningBalance.Amount != 10_000 {
+		t.Error("the records were changed")
+	}
+}
+
+// TestRead_BudgetAbroad checks a budget in another currency. Its limit used to be taken for an amount
+// in the main one: 9000 yen were 90 dollars.
+func TestRead_BudgetAbroad(t *testing.T) {
+	r := records()
+	r.Data.Rates.Rates["JPY"] = currency.Quote(0.01)
+	r.Data.Categories = append(r.Data.Categories, domain.Category{ID: "snacks", Name: "Snacks", ParentID: "fun", Kind: domain.KindExpense}, domain.Category{ID: "fun", Name: "Fun", Kind: domain.KindExpense})
+	r.Data.Budgets = append(r.Data.Budgets,
+		domain.Budget{ID: "x", Name: "Abroad", CategoryID: "fun", Period: domain.PeriodMonthly, Limit: money.New(9_000, "JPY")},
+		domain.Budget{ID: "y", Name: "Watched", CategoryID: "fun", Period: domain.PeriodMonthly, TrackingOnly: true, Limit: usd(5_000)})
+	r.Data.Transactions = append(r.Data.Transactions, entry("s", "cash", "snacks", on(time.December, 8), usd(-1_000)))
+	is(t, read(t, r, MonthOf(on(time.December, 22))), map[string]string{
+		"budget_abroad_limit": "90", "budget_abroad_spent": "10", "budget_abroad_remaining": "80", "remaining_discretionary": "30749/100",
+	})
+}
+
+// TestRead_OneMember checks the figures of some accounts, with a refund that came to another one.
+func TestRead_OneMember(t *testing.T) {
+	r := records()
+	r.Data.Rates.Base = ""
+	r.Data.Transactions[2].AccountID = "euro"
+	r.Data.Transactions[2].Amount = usd(4_000)
+	r.All = r.Data.Transactions
+	r.Data.Accounts = r.Data.Accounts[:1]
+	r.Data.Transactions = slices.DeleteFunc(slices.Clone(r.All), func(t domain.Transaction) bool { return t.AccountID != "cash" })
+	h := read(t, r, MonthOf(on(time.December, 22)))
+	is(t, h, map[string]string{"expense": "6001/100", "income": "3000", "accounts": "1", "interest_drag_monthly": "0"})
+	r.Data.Rates.Rates = currency.Quotes(map[string]float64{})
+	r.Data.Transactions = append(r.Data.Transactions, entry("odd", "cash", "food", on(time.December, 7), money.New(5, "JPY")))
+	r.All = append(slices.Clone(r.All), r.Data.Transactions[len(r.Data.Transactions)-1])
+	if h, err := Of(r, MonthOf(on(time.December, 22))); err != nil {
+		t.Error(err)
+	} else if v, err := h.Value("income"); err != nil || !slices.Equal(v.Missing, []string{"JPY"}) {
+		t.Errorf("income misses %v, %v", v.Missing, err)
+	}
+}
+
+// TestOfMember checks that sums are those of a member and what is shared, and that a figure which
+// names a record stays about that record. Two accounts with the same name are told apart by a number
+// at the end, and that number may not change with who looks.
+func TestOfMember(t *testing.T) {
+	r := records()
+	r.Data.Accounts[0].OwnerID, r.Data.Accounts[2].OwnerID = "bob", "bob"
+	r.Data.Accounts[1].Scope = domain.ScopeShared
+	r.Data.Accounts = append(r.Data.Accounts,
+		domain.Account{ID: "hers", Name: "Checking", OwnerID: "ann", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD", OpeningBalance: usd(700)},
+		domain.Account{ID: "loan", Name: "Visa", OwnerID: "ann", Class: domain.ClassLiability, Type: domain.TypeCreditCard, Currency: "USD", OpeningBalance: usd(-12_000), InterestRateAPR: new(10.0)})
+	r.Data.Budgets[0].OwnerID, r.Data.Goals[0].OwnerID, r.Data.Tasks[0].MemberID = "bob", "bob", "bob"
+	r.Own = []Definition{{"both", "account_checking_balance + account_checking_2_balance"}}
+	h, err := OfMember(r, MonthOf(on(time.December, 22)), "ann")
+	if err != nil {
+		t.Fatal(err)
+	}
+	is(t, h, map[string]string{
+		"accounts": "3", "assets": "239/2", "liabilities": "120", "income": "0", "expense": "25/2", "budgets": "0", "goals": "0", "tasks": "0",
+		"account_checking_balance": "388999/100", "account_checking_2_balance": "7", "both": "389699/100",
+		"interest_drag_monthly": "1", "debt_visa_2_carry": "1", "budget_food_limit": "300", "goal_trip_saved": "1000",
+	})
+	for _, late := range []string{"bob", "ann"} {
+		r.Data.Accounts[3].OwnerID = late
+		r.Data.Transactions = []domain.Transaction{
+			entry("a", "hers", "food", on(time.December, 1), usd(-math.MaxInt64)), entry("b", "hers", "food", on(time.December, 1), usd(-math.MaxInt64)),
+		}
+		if _, err := OfMember(r, MonthOf(on(time.December, 22)), "ann"); err == nil {
+			t.Error("the total fits")
+		}
+	}
+}
+
+// TestVars checks the numbers conditions compare: those of the figures where there are any, those of
+// the engine for a definition that adds an amount to a count, and none for a part of the money.
+func TestVars(t *testing.T) {
+	r := records()
+	r.Data.Rates.Rates = nil
+	r.Own = []Definition{{"odd", "income + income_count"}}
+	h := read(t, r, MonthOf(on(time.December, 22)))
+	h.Without("goals", Number)
+	got := h.Vars(map[string]float64{"goals": 9, "income": 1, "expense": 2, "odd": 3, "unheard": 4, "days_left": 5})
+	if want := map[string]float64{"income": 3000, "odd": 3, "unheard": 4, "days_left": 10, "month": 2026*12 + 11}; !maps.Equal(got, want) {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
+// TestRead_TooLarge checks that an amount which a figure cannot hold exactly is no figure.
+func TestRead_TooLarge(t *testing.T) {
+	r := records()
+	r.Data.Transactions = nil
+	r.Data.Accounts[0].OpeningBalance = usd(1<<51 + 1)
+	h := read(t, r, MonthOf(on(time.December, 22)))
+	if v, err := h.Value("account_checking_balance"); err == nil {
+		t.Errorf("the balance is %v", v)
+	}
+	r.Data.Transactions = []domain.Transaction{
+		entry("a", "cash", "food", on(time.December, 1), usd(-math.MaxInt64)), entry("b", "cash", "food", on(time.December, 1), usd(-math.MaxInt64)),
+	}
+	if _, err := Of(r, MonthOf(on(time.December, 22))); err == nil {
+		t.Error("the total fits")
+	}
+	if _, err := Of(r, MonthOf(on(time.November, 22))); err != nil {
+		t.Errorf("another month: %v", err)
+	}
+	r.Data.Transactions[0].Date, r.Data.Transactions[1].Date = on(time.November, 29), on(time.November, 29)
+	if _, err := Of(r, MonthOf(on(time.December, 22))); err == nil {
+		t.Error("the total of the time before fits")
+	}
+	h = &Household{Decimals: 2}
+	if _, ok := h.value(About{Name: "x"}, reading{values: map[string]float64{"x": math.NaN()}}); ok {
+		t.Error("not a number is a value")
+	}
+}
+
+// TestThisMonth checks that the month is the one figures are about, not always the present one.
+func TestThisMonth(t *testing.T) {
+	r := records()
+	for w, want := range map[Window]time.Time{
+		MonthOf(on(time.December, 22)): on(time.December, 1),
+		{Today: on(time.November, 30), From: on(time.November, 1), To: on(time.November, 30)}: on(time.November, 1),
+	} {
+		v, err := read(t, r, w).Value(ThisMonth)
+		if err != nil || v.Unit != Month || !v.FirstDay(time.UTC).Equal(want) {
+			t.Errorf("got %v, %v, want %v", v, err, want)
+		}
+	}
+	if about := Described(r.Data)[ThisMonth]; about.Unit != Month || about.Subject != OfOthers {
+		t.Errorf("it is described as %+v", about)
+	}
+}
+
+// TestAverageMonth checks that the figures about an average month rest on finished ones, and that there
+// are none before one is over.
+func TestAverageMonth(t *testing.T) {
+	r := records()
+	w := Window{Today: on(time.December, 20), From: on(time.December, 1), To: on(time.December, 31)}
+	for _, name := range []string{"typical_income", "typical_spending", "typical_cost"} {
+		// The first record is from late November, so no month is known from its first day.
+		if v, err := read(t, r, w).Value(name); ProblemOf(err) == nil || ProblemOf(err).Reason != NoValue {
+			t.Errorf("%s = %v, %v without a finished month", name, v, err)
+		}
+	}
+	r.Data.Transactions = append(r.Data.Transactions, entry("oct", "cash", "work", on(time.October, 1), usd(100_000)), entry("nov", "cash", "food", on(time.November, 4), usd(-15_000)),
+		domain.Transaction{ID: "repay", AccountID: "cash", TransferAccountID: "loan", Date: on(time.November, 9), Amount: usd(-8_000)},
+		domain.Transaction{ID: "repay2", AccountID: "loan", TransferAccountID: "cash", Date: on(time.November, 9), Amount: usd(8_000)})
+	r.Data.Accounts = append(r.Data.Accounts, domain.Account{ID: "loan", Name: "Loan", Class: domain.ClassLiability, Type: domain.TypeLoan, Currency: "USD", OpeningBalance: usd(-500_000)})
+	is(t, read(t, r, w), map[string]string{"typical_income": "500", "typical_spending": "100", "typical_cost": "140"})
+}

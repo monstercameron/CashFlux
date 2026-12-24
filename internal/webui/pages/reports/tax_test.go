@@ -1,0 +1,104 @@
+// SPDX-License-Identifier: MIT
+
+//go:build !js || !wasm
+
+package reports_test
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/kernel/reports"
+	"github.com/monstercameron/CashFlux/internal/money"
+)
+
+// taxed answers Tax with one year, for the states the examples do not have.
+type taxed struct {
+	reports.API
+	tax reports.Tax
+}
+
+func (f taxed) Tax(context.Context, int) (reports.Tax, error) { return f.tax, nil }
+
+func TestTaxes(t *testing.T) {
+	app := household(t)
+	area := reports.New(app.Kernel)
+	sold := func(id, name string, day time.Time, short, long int64) domain.RealizedSale {
+		return domain.RealizedSale{ID: id, AccountID: "joint", Name: name, Date: day, GainMinor: short + long, ShortTermGainMinor: short, LongTermGainMinor: long}
+	}
+	kerneltest.Seed(t, app.Fixture, kernel.RealizedSales, sold("sale-1", "World index fund", on(5, 12), 0, 1_140_00), sold("sale-2", "Halden Robotics", on(8, 3), -5_340_00, 0))
+	s := at(t, app, "/reports?view=tax")
+	sees(t, s, "You can deduct", "in 2026 so far.", "This is for the whole household.", "Line 27b, other expenses", "No line chosen yet",
+		"Held for more than a year", "$3,000 of the loss counts this year.", "$1,200 goes over to next year.", "Do you earn money without tax taken out?", "It is not tax advice.")
+	linksTo(t, s, "Choose a line", "/categories?open=courses")
+	linksTo(t, s, "Back to the report", "/reports")
+
+	draft := reports.TaxDraft{Year: 2026, IncomeCategoryIDs: []string{"freelance"}, Rate: new(int), LastTax: &money.Money{Amount: 200000, Currency: "USD"}}
+	*draft.Rate = 2200
+	before, err := area.Tax(t.Context(), 2026)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := area.EditTax(t.Context(), reports.TaxEdit{TaxDraft: draft, Stamp: before.Stamp}); err != nil {
+		t.Fatal(err)
+	}
+	s = at(t, app, "/reports?view=tax")
+	sees(t, s, "by Jan 15, 2027", "Tax for the year at 22%", "100% of last year's tax", "Sent so far")
+	s.Press("button", "Edit")
+	sees(t, s, "Your taxes in 2026", "Which income has no tax taken out?", "Sent by Apr 15")
+	s.Fill("Your tax rate (%)", "0")
+	s.Press("button", "Save")
+	sees(t, s, "Enter a rate above 0% and below 100%")
+	s.Fill("Your tax rate (%)", "24")
+	s.Press("button", "Save")
+	sees(t, s, "Tax for the year at 24%")
+}
+
+func TestTaxesOfOtherYears(t *testing.T) {
+	year := reports.Span{Time: reports.Time{Kind: reports.Year, From: on(1, 1)}, From: on(1, 1), To: on(12, 31), Days: 365}
+	tax := reports.Tax{Today: on(12, 22), CanEdit: true, Span: year, NoRules: true, Deductible: kernel.Total{Amount: usd(0)}, Draft: reports.TaxDraft{Year: 2026}}
+	s := open(t, taxed{tax: tax}, "/reports?view=tax")
+	sees(t, s, "Nothing is marked as deductible in 2026.", "Mark a category as deductible")
+	lacks(t, s, "Tax to send", "Sold investments")
+	sees(t, open(t, taxed{tax: tax}, "/reports?view=tax&open=taxes"), "This no longer exists")
+
+	tax.Deductible, tax.CanEdit = total(5000, "CHF"), false
+	tax.Sales = &reports.Sales{LongGain: usd(0), ShortGain: usd(0), Unknown: 1, LeftOut: []reports.LeftOut{
+		{ID: "free", Name: "Free shares", Day: on(2, 20), Why: reports.CostUnknown}, {ID: "euros", Name: "Old euro fund", Day: on(1, 9), Why: reports.CurrencyUnclear},
+	}}
+	s = open(t, taxed{tax: tax}, "/reports?view=tax")
+	sees(t, s, "You can deduct $50 in 2026.", "amounts in CHF", "Not in the sums", "Free shares", "Cost not known", "Old euro fund", "Currency not known")
+	if got, _ := s.Find("link", "Old euro fund").Attr("href"); got != "/investments?open=euros" {
+		t.Errorf("the sale leads to %q", got)
+	}
+}
+
+func TestOlderCopies(t *testing.T) {
+	app := household(t)
+	seed(t, app, func(tx *kernel.Tx) error {
+		return kernel.SetValue(tx, kernel.Values, "cashflux:report-snapshots", `[{"id":"1","takenAt":"2026-01-03T10:00:00Z","periodLabel":"Year-end 2025","base":"USD","income":6288000,"expense":3641000,
+			"categories":[{"label":"Housing","amount":1540560}],"payees":[{"label":"Green Market","amount":784000}]}]`)
+	})
+	s := at(t, app, "/reports?open=copies")
+	sees(t, s, "Older copies", "Year-end 2025", "Kept on", "$26,470", "Green Market")
+	s.Press("button", "Delete copy")
+	sees(t, s, "There are no older copies")
+}
+
+func TestFilesHaveTheFiguresOfThePage(t *testing.T) {
+	s := real(t, "/reports?open=files")
+	sees(t, s, "Tables with the figures of this report in the last 12 months", "Month by month", "Every payment", "All that count in the report")
+}
+
+func TestFullReport(t *testing.T) {
+	s := real(t, "/reports?view=full")
+	sees(t, s, "Full report", "in the last 12 months", "Every category over time", "Jan 2026", "By shop", "Maple Street Apartments", "By person", "Everyday spending and bills", "transactions count")
+	s.Find("button", "Print or save as PDF")
+	s.Press("button", "Back to the report")
+	sees(t, s, "Worth knowing")
+	sees(t, open(t, fixed{page: reports.Page{Today: on(12, 22), Empty: true}}, "/reports?view=full"), "See where your money goes")
+}

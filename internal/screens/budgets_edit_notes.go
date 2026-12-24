@@ -5,10 +5,13 @@
 package screens
 
 import (
+	"context"
 	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	budgetkernel "github.com/monstercameron/CashFlux/internal/kernel/budgets"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
 	"github.com/monstercameron/CashFlux/internal/uistate"
@@ -20,7 +23,8 @@ import (
 // budgetEditNotesSaveProps carries the explicit inputs for useBudgetEditNotesSave.
 type budgetEditNotesSaveProps struct {
 	app    *appstate.App
-	props  BudgetEditFormProps
+	opened budgetkernel.Form
+	title  string
 	errS   ui.State[string]
 	done   func()
 	notesS ui.State[string]
@@ -32,70 +36,39 @@ func useBudgetEditNotesSave(p budgetEditNotesSaveProps) (ui.Handler, ui.Handler)
 	// the field and pressing Save cannot behave differently from pressing Remove.
 	// An empty result IS a removal and says so; announcing "Note saved" for a
 	// deletion would be the interface making a false statement about what it did.
+	noteExists := func() bool { return strings.TrimSpace(p.opened.Note) != "" }
 	writeNote := func(next string) {
-		for _, bb := range p.app.Budgets() {
-			if bb.ID != p.props.BudgetID {
-				continue
-			}
-			had := strings.TrimSpace(bb.Notes) != ""
-			bb.Notes = next
-			if err := p.app.PutBudget(bb); err != nil {
-				p.errS.Set(budgetErrorText(err))
-				return
-			}
-			// Writing through the store updates memory; RequestPersist is what puts
-			// it in the dataset. Without it the note survives only until a reload.
-			uistate.RequestPersist()
-			uistate.BumpDataRevision()
-			// Say so at the moment of the click. The row does change, but the user
-			// is looking at the modal, and a modal that just closes is what made a
-			// working save read as a broken one. The budget is named because notes
-			// are per-budget and several get written in a row.
-			// Report what actually changed. Opening the editor on a budget with no
-			// note and closing it with Save leaves an empty note empty — announcing
-			// "Note removed" there would claim a deletion that never happened, which
-			// is the same class of untruth as the "Note saved" this replaced.
-			switch title := budgetTitle(bb.Name, budgetCategoryName(p.app, bb.CategoryID)); {
-			case next == "" && had:
-				uistate.PostNotice(uistate.T("budgets.notesRemoved", title), false)
-			case next != "":
-				uistate.PostNotice(uistate.T("budgets.notesSaved", title), false)
-			}
-			p.done()
+		edit := budgetkernel.Edit{Draft: p.opened.Draft, Stamp: p.opened.Stamp}
+		edit.Note = next
+		if _, err := runBudgets(func(ctx context.Context, api budgetkernel.API) (kernel.Receipt, error) { return api.Edit(ctx, edit) }); err != nil {
+			// Stay open so the text is not lost.
+			p.errS.Set(uistate.KernelProblem(err))
 			return
 		}
-		// A save that matched nothing used to close the editor as though it had
-		// worked: the note simply never appeared on the card, with no error to
-		// explain it. Silence is the worst outcome for a write — say so and stay
-		// open so the text is not lost.
-		p.errS.Set(uistate.T("budgets.notesSaveFailed"))
+		// Say so at the moment of the click. The row does change, but the user
+		// is looking at the modal, and a modal that just closes is what made a
+		// working save read as a broken one. The budget is named because notes
+		// are per-budget and several get written in a row.
+		// Report what actually changed. Opening the editor on a budget with no
+		// note and closing it with Save leaves an empty note empty — announcing
+		// "Note removed" there would claim a deletion that never happened, which
+		// is the same class of untruth as the "Note saved" this replaced.
+		switch title := p.title; {
+		case next == "" && noteExists():
+			uistate.PostNotice(uistate.T("budgets.notesRemoved", title), false)
+		case next != "":
+			uistate.PostNotice(uistate.T("budgets.notesSaved", title), false)
+		}
+		p.done()
 	}
 
-	// confirmRemoval asks before discarding text that cannot be recovered. Read
-	// fresh from the store rather than from the budget captured at render, so the
-	// question is asked about what is actually there.
+	// confirmRemoval asks before discarding text that cannot be recovered.
 	confirmRemoval := func(then func()) {
-		title := ""
-		for _, bb := range p.app.Budgets() {
-			if bb.ID == p.props.BudgetID {
-				title = budgetTitle(bb.Name, budgetCategoryName(p.app, bb.CategoryID))
-			}
-		}
-		uistate.ConfirmModal(uistate.T("budgets.notesRemoveConfirm", title), true, func(ok bool) {
+		uistate.ConfirmModal(uistate.T("budgets.notesRemoveConfirm", p.title), true, func(ok bool) {
 			if ok {
 				then()
 			}
 		})
-	}
-
-	// noteExists reports whether there is currently a note to lose.
-	noteExists := func() bool {
-		for _, bb := range p.app.Budgets() {
-			if bb.ID == p.props.BudgetID {
-				return strings.TrimSpace(bb.Notes) != ""
-			}
-		}
-		return false
 	}
 
 	saveNotes := ui.UseEvent(Prevent(func() {

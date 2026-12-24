@@ -22,7 +22,7 @@ func TestTC3_5SummaryAndCalendarParityForSamePeriodIncludingExcludedRows(t *test
 		{ID: "move-out", Date: date, AccountID: "checking", TransferAccountID: "savings", Amount: money.New(-12_500, "USD")},
 		{ID: "move-in", Date: date, AccountID: "savings", TransferAccountID: "checking", Amount: money.New(10_000, "EUR")},
 	}
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.25}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.25})}
 	summary, err := txnview.Summarize(rows, rates, "USD")
 	if err != nil {
 		t.Fatal(err)

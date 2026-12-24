@@ -241,8 +241,8 @@ func PlanTrackUntracked(cands []untracked.Candidate, rows map[string]TrackRow, b
 
 // TrackAmountEdit accepts nonnegative, representable input and otherwise keeps
 // the previous amount, including when parsing an incomplete input string.
-func TrackAmountEdit(r TrackRow, raw, base string) TrackRow {
-	if amount, err := money.ParseMinor(raw, currency.Decimals(base)); err == nil && amount >= 0 {
+func TrackAmountEdit(r TrackRow, raw, base string, units currency.Units) TrackRow {
+	if amount, err := money.ParseMinor(raw, units.Decimals(base)); err == nil && amount >= 0 {
 		r.Amount = amount
 	}
 	return r

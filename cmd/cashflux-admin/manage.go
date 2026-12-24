@@ -11,13 +11,14 @@ package main
 // self-contained; main.go only adds a small navigation hook.
 
 import (
-	"encoding/json"
+	"context"
 	"fmt"
 	"io"
 	"net/http"
 	"strings"
 	"syscall/js"
 
+	"github.com/monstercameron/CashFlux/internal/adminrpc"
 	"github.com/monstercameron/CashFlux/internal/ai"
 	"github.com/monstercameron/GoWebComponents/v8/css"
 	. "github.com/monstercameron/GoWebComponents/v8/html/shorthand"
@@ -193,138 +194,101 @@ func adminDo(token, method, url, body string) (int, []byte, error) {
 }
 
 func fetchUserDetail(token, id string) (*adminUserDetail, error) {
-	code, body, err := adminDo(token, "GET", "/v1/admin/users/"+id, "")
+	resp, err := newAdminRPCClient(token).GetUser(context.Background(), id)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("detail: %w", err)
 	}
-	if code != 200 {
-		return nil, fmt.Errorf("detail: HTTP %d", code)
-	}
-	var d adminUserDetail
-	if err := json.Unmarshal(body, &d); err != nil {
-		return nil, err
-	}
-	return &d, nil
+	return fromAdminUserDetailRPC(resp), nil
 }
 
 func fetchUserUsage(token, id string, days int) ([]adminUsageRow, error) {
-	code, body, err := adminDo(token, "GET", fmt.Sprintf("/v1/admin/users/%s/usage?days=%d", id, days), "")
+	resp, err := newAdminRPCClient(token).GetUserUsage(context.Background(), adminrpc.GetUserUsageRequest{UserID: id, Days: days})
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("usage: %w", err)
 	}
-	if code != 200 {
-		return nil, fmt.Errorf("usage: HTTP %d", code)
-	}
-	var r adminUsageResp
-	if err := json.Unmarshal(body, &r); err != nil {
-		return nil, err
-	}
-	return r.Usage, nil
+	return fromAdminUsageRowsRPC(resp.Usage), nil
 }
 
 // actionResult reports the outcome of a management action for the status line.
 func postSetPlan(token, id, plan, status string) error {
-	body, _ := json.Marshal(map[string]string{"plan": plan, "status": status})
-	code, _, err := adminDo(token, "POST", "/v1/admin/users/"+id+"/plan", string(body))
+	_, err := newAdminRPCClient(token).SetUserPlan(context.Background(), adminrpc.SetUserPlanRequest{
+		UserID: id, Plan: plan, Status: status,
+	})
 	if err != nil {
-		return err
-	}
-	if code != 200 {
-		return fmt.Errorf("set plan: HTTP %d", code)
+		return fmt.Errorf("set plan: %w", err)
 	}
 	return nil
 }
 
 func postRevokeSessions(token, id string) error {
-	code, _, err := adminDo(token, "POST", "/v1/admin/users/"+id+"/revoke-sessions", "")
-	if err != nil {
-		return err
-	}
-	if code != 200 {
-		return fmt.Errorf("revoke: HTTP %d", code)
+	if _, err := newAdminRPCClient(token).RevokeUserSessions(context.Background(), id); err != nil {
+		return fmt.Errorf("revoke: %w", err)
 	}
 	return nil
 }
 
 func deleteUser(token, id string) error {
-	code, _, err := adminDo(token, "DELETE", "/v1/admin/users/"+id, "")
-	if err != nil {
-		return err
-	}
-	if code != 200 {
-		return fmt.Errorf("delete: HTTP %d", code)
+	if _, err := newAdminRPCClient(token).DeleteUser(context.Background(), id); err != nil {
+		return fmt.Errorf("delete: %w", err)
 	}
 	return nil
 }
 
 func postSuspend(token, id string, suspended bool) error {
-	body, _ := json.Marshal(map[string]bool{"suspended": suspended})
-	code, _, err := adminDo(token, "POST", "/v1/admin/users/"+id+"/suspend", string(body))
+	_, err := newAdminRPCClient(token).SetUserSuspended(context.Background(), adminrpc.SetUserSuspendedRequest{
+		UserID: id, Suspended: suspended,
+	})
 	if err != nil {
-		return err
-	}
-	if code != 200 {
-		return fmt.Errorf("suspend: HTTP %d", code)
+		return fmt.Errorf("suspend: %w", err)
 	}
 	return nil
 }
 
 func createAdminUser(token, username, password, role string) (*adminCreateUserResp, error) {
-	body, _ := json.Marshal(map[string]string{"username": username, "password": password, "role": role})
-	code, responseBody, err := adminDo(token, "POST", "/v1/admin/users", string(body))
+	resp, err := newAdminRPCClient(token).CreateUser(context.Background(), adminrpc.CreateUserRequest{
+		Username: username, Password: password, Role: role,
+	})
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("create user: %w", err)
 	}
-	if code != http.StatusOK {
-		return nil, fmt.Errorf("create user: HTTP %d", code)
-	}
-	var created adminCreateUserResp
-	if err := json.Unmarshal(responseBody, &created); err != nil {
-		return nil, err
-	}
-	return &created, nil
+	return &adminCreateUserResp{
+		ID: resp.ID, Username: resp.Username, Role: resp.Role, RecoveryCode: resp.RecoveryCode,
+	}, nil
 }
 
 func patchUserIdentity(token, id, username, role string) error {
-	body, _ := json.Marshal(map[string]string{"username": username, "role": role})
-	code, _, err := adminDo(token, "PATCH", "/v1/admin/users/"+id, string(body))
+	_, err := newAdminRPCClient(token).UpdateUser(context.Background(), adminrpc.UpdateUserRequest{
+		UserID: id, Username: username, Role: role,
+	})
 	if err != nil {
-		return err
-	}
-	if code != http.StatusOK {
-		return fmt.Errorf("update user: HTTP %d", code)
+		return fmt.Errorf("update user: %w", err)
 	}
 	return nil
 }
 
 func fetchPendingDevices(token string) ([]adminPendingDevice, error) {
-	code, body, err := adminDo(token, http.MethodGet, "/v1/admin/pending-devices", "")
+	resp, err := newAdminRPCClient(token).ListPendingDevices(context.Background())
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("pending requests: %w", err)
 	}
-	if code != http.StatusOK {
-		return nil, fmt.Errorf("pending requests: HTTP %d", code)
-	}
-	var pending []adminPendingDevice
-	if err := json.Unmarshal(body, &pending); err != nil {
-		return nil, err
-	}
-	return pending, nil
+	return fromAdminPendingDevicesRPC(resp.Devices), nil
 }
 
 func decidePendingDevice(token, deviceID, action string) (*adminPendingDecision, error) {
-	code, body, err := adminDo(token, http.MethodPost, "/v1/admin/pending-devices/"+deviceID+"/"+action, "")
+	c := newAdminRPCClient(token)
+	var (
+		resp adminrpc.PendingDeviceDecisionResponse
+		err  error
+	)
+	if action == "approve" {
+		resp, err = c.ApprovePendingDevice(context.Background(), deviceID)
+	} else {
+		resp, err = c.RejectPendingDevice(context.Background(), deviceID)
+	}
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%s request: %w", action, err)
 	}
-	if code != http.StatusOK {
-		return nil, fmt.Errorf("%s request: HTTP %d", action, code)
-	}
-	var decision adminPendingDecision
-	if err := json.Unmarshal(body, &decision); err != nil {
-		return nil, err
-	}
-	return &decision, nil
+	return fromAdminPendingDecisionRPC(resp), nil
 }
 
 // ---------------------------------------------------------------------------
@@ -1058,12 +1022,12 @@ func manageView(p manageProps) ui.Node {
 	// understands (matches the server's validSubscriptionStatus) — never free text.
 	hasSub := d != nil && strings.TrimSpace(d.SubscriptionStatus) != ""
 	planBtnLabel := "Save plan"
-	planCardDesc := "Change the user's plan or subscription status."
+	planCardDesc := "Change the user's plan or subscription status. Canceled keeps access until the paid period ends; revoked ends access immediately."
 	if !hasSub {
 		planBtnLabel = "Create subscription"
 		planCardDesc = "This user has no subscription — set a plan and status to comp or create one."
 	}
-	statusOptions := []string{"active", "trialing", "past_due", "canceled", "none"}
+	statusOptions := []string{"active", "trialing", "past_due", "canceled", "revoked", "none"}
 
 	// Suspend/reinstate affordance reflects the account's current state.
 	isSuspended := d != nil && d.Suspended

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/browserstore"
+	"github.com/monstercameron/CashFlux/internal/kernel/connection"
 )
 
 // AuthAccessTokenKey holds this device's ROTATED access token for a Custom Sync
@@ -16,30 +17,54 @@ import (
 // self-host token.
 const AuthAccessTokenKey = "cashflux:auth:access-token"
 
+// AuthAccessTokenOriginKey records the server origin (scheme, host, port) that
+// AuthAccessTokenKey was issued for. EffectiveServerToken and Session only hand
+// out the rotating token for requests to that same origin.
+const AuthAccessTokenOriginKey = "cashflux:auth:access-token-origin"
+
 // AuthRefreshTokenKey holds the rotating REFRESH token. Named here, beside the
 // access token, so the cross-tab credential watch can name both without
 // internal/app having to export its private copy of the string.
 const AuthRefreshTokenKey = "cashflux:auth:refresh-token"
 
-// EffectiveServerToken returns the bearer token a backend RPC must send.
+// SetAuthAccessToken stores the rotating access token in page memory bound to
+// the origin of serverURL. Passing an empty token clears both token and origin.
+func SetAuthAccessToken(serverURL, token string) {
+	token = strings.TrimSpace(token)
+	if token == "" {
+		ClearAuthAccessToken()
+		return
+	}
+	browserstore.SetMemory(AuthAccessTokenOriginKey, connection.NormalizeOrigin(serverURL))
+	browserstore.SetMemory(AuthAccessTokenKey, token)
+}
+
+// ClearAuthAccessToken clears the rotating access token and its bound server origin.
+func ClearAuthAccessToken() {
+	browserstore.SetMemory(AuthAccessTokenKey, "")
+	browserstore.SetMemory(AuthAccessTokenOriginKey, "")
+}
+
+// rotatingTokenFor returns the rotating access token only when its stored origin
+// matches endpoint's origin.
+func rotatingTokenFor(endpoint string) string {
+	t := strings.TrimSpace(browserstore.GetString(AuthAccessTokenKey))
+	if t == "" {
+		return ""
+	}
+	if !connection.SameOrigin(browserstore.GetString(AuthAccessTokenOriginKey), endpoint) {
+		return ""
+	}
+	return t
+}
+
+// EffectiveServerToken returns the bearer token a backend RPC to endpoint must send.
 //
-// The rotated access token wins when a Custom Sync session exists; otherwise the
-// caller's static token from prefs (self-host token mode, which never rotates).
-//
-// It exists in uistate rather than in internal/app because both sides need it and
-// only one of them could have it: internal/app imports internal/screens, so the
-// screens cannot reach back for internal/app's copy. That asymmetry is exactly how
-// every Smart+ feature came to send prefs.ServerToken directly — the rule was
-// written down in the one package the callers could not import, so the callers
-// each did the plausible wrong thing instead.
-//
-// On a hosted instance prefs.ServerToken is stale or empty, so sending it gets
-// `codes.Unauthenticated, "invalid bearer token"` from the server (internal/server
-// auth.go) — visible to the user as "invalid bearer token" under a category
-// suggestion, while features that call OpenAI directly keep working and make it
-// look like the AI key is at fault.
-func EffectiveServerToken(staticToken string) string {
-	if t := strings.TrimSpace(browserstore.GetString(AuthAccessTokenKey)); t != "" {
+// The rotated access token wins when a Custom Sync session exists for endpoint's
+// server origin; otherwise the caller's static token from prefs (self-host token
+// mode, which never rotates).
+func EffectiveServerToken(endpoint, staticToken string) string {
+	if t := rotatingTokenFor(endpoint); t != "" {
 		return t
 	}
 	return staticToken

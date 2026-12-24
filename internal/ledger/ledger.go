@@ -333,37 +333,46 @@ func ratioPercentTrunc(a, b, denom int64) int64 {
 // SavingsRate returns the share of income that wasn't spent, as a whole percent
 // (income and expense in the same minor units). It returns 0 when income is
 // non-positive (no meaningful rate), can go negative when spending exceeds
-// income, and truncates toward zero — matching the dashboard's KPI.
+// income, and rounds to the nearest whole percent, halves away from zero, so that
+// every page says the same.
 func SavingsRate(income, expense int64) int {
 	if income <= 0 {
 		return 0
 	}
-	pct := ratioPercentTrunc(income, expense, income)
-	if pct > math.MaxInt {
-		return math.MaxInt
-	}
-	if pct < math.MinInt {
+	// Twice the ratio, plus or minus one half, cut off: in big numbers, so nothing overflows.
+	kept := new(big.Int).Sub(big.NewInt(income), big.NewInt(expense))
+	twice := new(big.Int).Mul(kept, big.NewInt(200))
+	twice.Add(twice, big.NewInt(int64(kept.Sign())*income))
+	pct := twice.Quo(twice, new(big.Int).Mul(big.NewInt(income), big.NewInt(2)))
+	switch {
+	case pct.IsInt64() && pct.Int64() <= math.MaxInt && pct.Int64() >= math.MinInt:
+		return int(pct.Int64())
+	case pct.Sign() < 0:
 		return math.MinInt
 	}
-	return int(pct)
+	return math.MaxInt
 }
 
 // Utilization returns credit utilization as a whole percent — how much of a
 // credit limit is used — from a balance and limit (same minor units). It uses
-// the magnitude of the balance (a liability owed is typically negative) and
-// returns ok=false when the limit is non-positive (no meaningful utilization).
+// the magnitude of the balance (a liability owed is typically negative), rounds
+// half away from zero in exact integer arithmetic, and returns ok=false when
+// the limit is non-positive (no meaningful utilization).
 func Utilization(balance, limit int64) (pct int, ok bool) {
 	if limit <= 0 {
 		return 0, false
 	}
-	// Round to the nearest whole percent (not truncate) so every surface that shows
-	// utilization agrees — 17.83% reads as 18% here and in the payoff ladder, which
-	// derives its percent from the engine's rounded float.
-	rounded := math.Round(math.Abs(float64(balance)) * 100 / float64(limit))
-	if rounded >= float64(math.MaxInt) {
+	// Exact half-away-from-zero whole percent in big.Int: no float64 precision loss
+	// and safe for MinInt64 balances.
+	owed := new(big.Int).Abs(big.NewInt(balance))
+	lim := big.NewInt(limit)
+	twice := new(big.Int).Mul(owed, big.NewInt(200))
+	twice.Add(twice, lim)
+	q := twice.Quo(twice, new(big.Int).Mul(lim, big.NewInt(2)))
+	if !q.IsInt64() || q.Int64() > math.MaxInt {
 		return math.MaxInt, true
 	}
-	return int(rounded), true
+	return int(q.Int64()), true
 }
 
 // PercentChange returns the whole-percent change from prev to curr (both in the

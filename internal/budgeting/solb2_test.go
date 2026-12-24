@@ -19,7 +19,7 @@ func TestSOLB2EnvelopeStartAndPast(t *testing.T) {
 		date string
 		want int64
 	}{{"2026-09-15", 10000}, {"2026-10-15", 17000}} {
-		got, err := EnvelopeAvailableAnchored(b, tx, mustDate(tt.date), time.Monday, time.Time{}, currency.Rates{Base: "USD"}, nil)
+		got, err := envelopeAvailable(b, tx, mustDate(tt.date), time.Monday, currency.Rates{Base: "USD"})
 		if err != nil || got.Amount != tt.want {
 			t.Errorf("%s: %v, %v; want %d", tt.date, got, err, tt.want)
 		}
@@ -29,7 +29,7 @@ func TestSOLB2SavingEnvelope(t *testing.T) {
 	b := domain.Budget{CategoryID: "save", Period: domain.PeriodMonthly, Direction: domain.DirectionSave, Limit: usd(10000), RolloverStart: mustDate("2026-09-01")}
 	tx := expense(3000, "USD", "save", "", "2026-09-10")
 	tx.TransferAccountID = "pair"
-	got, err := EnvelopeAvailableAnchored(b, []domain.Transaction{tx}, mustDate("2026-10-15"), time.Monday, time.Time{}, currency.Rates{Base: "USD"}, nil)
+	got, err := envelopeAvailable(b, []domain.Transaction{tx}, mustDate("2026-10-15"), time.Monday, currency.Rates{Base: "USD"})
 	if err != nil || got.Amount != 17000 {
 		t.Fatalf("saving envelope: %v %v; want 17000", got, err)
 	}
@@ -119,9 +119,6 @@ func TestSOLB2BoundedRolloverAndEnvelope(t *testing.T) {
 	if _, err := EvaluateRolloverView(b, in, nil); err == nil {
 		t.Error("unbounded rollover accepted")
 	}
-	if _, err := EnvelopeRolloverView(b, in, nil); err == nil {
-		t.Error("unbounded envelope accepted")
-	}
 	v := EvaluateViewBudget(b, in)
 	if v.Valid || v.Error == nil {
 		t.Fatal("long history must make status incomplete")
@@ -149,7 +146,7 @@ func TestSOLB2SweepUsesCardStatus(t *testing.T) {
 	euro.Limit = money.New(10000, "EUR")
 	euro.Rollover = false
 	euro.PeriodBoosts = nil
-	in := ViewInput{Base: "USD", Rates: currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}}, Period: ViewPeriod{Anchor: mustDate("2026-09-01"), Now: mustDate("2026-10-19"), WeekStart: time.Monday}, Categories: []domain.Category{{ID: "food"}, {ID: "child", ParentID: "food"}}, Transactions: []domain.Transaction{expense(28000, "USD", "child", "", "2026-08-10"), expense(28000, "USD", "child", "", "2026-09-10")}}
+	in := ViewInput{Base: "USD", Rates: currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})}, Period: ViewPeriod{Anchor: mustDate("2026-09-01"), Now: mustDate("2026-10-19"), WeekStart: time.Monday}, Categories: []domain.Category{{ID: "food"}, {ID: "child", ParentID: "food"}}, Transactions: []domain.Transaction{expense(28000, "USD", "child", "", "2026-08-10"), expense(28000, "USD", "child", "", "2026-09-10")}}
 	// Sept cap = 30000 + 2000 Aug carry + 1000 boost; its remainder is not swept.
 	cfg := SweepConfig{Enabled: true, BudgetIDs: []string{"food", "annual", "saving", "ordinary", "other", "eur"}}
 	plan, err := EvaluateSweep([]domain.Budget{b, annual, saving, ordinary, other, euro}, in, cfg, "alice", nil)
@@ -187,7 +184,7 @@ func TestSOLB2AdjustOverflowAndBasisPoints(t *testing.T) {
 }
 func TestSOLB2AutoBudgetNormalized(t *testing.T) {
 	budgets := []domain.Budget{{ID: "annual", CategoryID: "travel", Period: domain.PeriodYearly, Limit: usd(120000)}, {ID: "food", CategoryID: "food", Period: domain.PeriodMonthly, Limit: money.New(10000, "EUR")}}
-	got, err := AutoBudgetImpactWithRates(budgets, 100000, map[string]int64{"food": 30000}, currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}})
+	got, err := AutoBudgetImpactWithRates(budgets, 100000, map[string]int64{"food": 30000}, currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})})
 	if err != nil || got.BudgetedBefore != 30000 || got.BudgetedAfter != 40000 {
 		t.Fatalf("impact=%+v %v", got, err)
 	}
@@ -296,17 +293,6 @@ func TestSOLB2TrueUpRoundingOverflow(t *testing.T) {
 		t.Fatal("unrepresentable rounded value accepted")
 	}
 }
-func TestSOLB2ApplyAdjustChecksBoost(t *testing.T) {
-	b := domain.Budget{ID: "b", Limit: usd(100), Period: domain.PeriodMonthly, PeriodBoosts: map[string]int64{"2026-10-01": math.MaxInt64}}
-	p := AdjustPreview{Lines: []AdjustLine{{Budget: b, Before: 100, After: 200}}}
-	if _, err := ApplyAdjustChecked(p, AdjustThisPeriod, func(domain.Budget) time.Time { return mustDate("2026-10-01") }); err == nil {
-		t.Fatal("boost overflow hidden")
-	}
-	if b.PeriodBoosts["2026-10-01"] != math.MaxInt64 {
-		t.Fatal("mutated input boost")
-	}
-}
-
 func TestSOLB2HistoricalBaseBeforeFirstChange(t *testing.T) {
 	b := domain.Budget{Limit: usd(20000), LimitHistory: map[string]int64{"2026-09-01": 10000, "2026-11-01": 20000}}
 	got, err := BudgetBaseAt(b, mustDate("2026-08-01"))

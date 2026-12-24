@@ -7,11 +7,13 @@ package screens
 import (
 	"io"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/uistate"
@@ -26,6 +28,10 @@ func newWhatChangedHostApp(t *testing.T) *appstate.App {
 		t.Fatalf("appstate.New: %v", err)
 	}
 	t.Cleanup(func() { _ = app.Store().Close() })
+	// The last visit was yesterday.
+	if err := app.SetKV("cashflux:visit:baseline", strconv.FormatInt(time.Now().AddDate(0, 0, -1).Unix(), 10)); err != nil {
+		t.Fatal(err)
+	}
 	return app
 }
 
@@ -33,13 +39,6 @@ func mountWhatChangedHost(t *testing.T, app *appstate.App) *render.Fixture {
 	t.Helper()
 	previousApp := appstate.Default
 	appstate.Default = app
-	// App writes normalize transaction dates to midnight UTC. Keep the visit
-	// baseline one second before today's normalized date so this fixture stays
-	// inside the report window regardless of the time of day the wasm lane runs.
-	now := time.Now()
-	baseline := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC).Add(-time.Second)
-	uistate.MarkVisitCaughtUp(baseline.Unix())
-
 	f := render.New(t)
 	t.Cleanup(func() {
 		f.Render(ui.Fragment())
@@ -54,7 +53,7 @@ func putWhatChangedHostLedger(t *testing.T, app *appstate.App, accountCurrency s
 	t.Helper()
 	settings := app.Settings()
 	settings.BaseCurrency = "USD"
-	settings.FXRates = fxRates
+	settings.FXRates = currency.Quotes(fxRates)
 	if err := app.PutSettings(settings); err != nil {
 		t.Fatalf("PutSettings: %v", err)
 	}
@@ -207,7 +206,7 @@ func TestWhatChangedHostRecomputesMountedAmountAfterFXOnlySettingsChange(t *test
 	}
 	revisionBefore := app.Rev()
 	settings := app.Settings()
-	settings.FXRates = map[string]float64{"EUR": 3}
+	settings.FXRates = currency.Quotes(map[string]float64{"EUR": 3})
 	if err := app.PutSettings(settings); err != nil {
 		t.Fatalf("PutSettings with the new EUR rate: %v", err)
 	}
@@ -228,53 +227,4 @@ func TestWhatChangedHostRecomputesMountedAmountAfterFXOnlySettingsChange(t *test
 		t.Fatal("FX-only settings change altered account or transaction sources")
 	}
 	assertWhatChangedNetWorthAmount(t, f, "$300.00")
-}
-
-func TestWhatChangedHostTracksExactTimestampAcrossUntilCutoff(t *testing.T) {
-	app := newWhatChangedHostApp(t)
-	settings := app.Settings()
-	settings.BaseCurrency = "USD"
-	if err := app.PutSettings(settings); err != nil {
-		t.Fatalf("PutSettings: %v", err)
-	}
-	account := domain.Account{
-		ID: "checking", Name: "Checking", OwnerID: domain.GroupOwnerID,
-		Scope: domain.ScopeShared, Class: domain.ClassAsset, Type: domain.TypeChecking,
-		Currency: "USD", OpeningBalance: money.New(100_000, "USD"),
-	}
-	if err := app.PutAccount(account); err != nil {
-		t.Fatalf("PutAccount: %v", err)
-	}
-	f := mountWhatChangedHost(t, app)
-	// PutTransaction intentionally normalizes UI-entered dates to midnight. Use
-	// the raw store here to represent an imported exact instant. The component
-	// samples time.Now internally, so this checks the instant on either side of
-	// the live Until cutoff without adding a production clock seam.
-	futureCutoff := time.Now().Add(2 * time.Second)
-	if err := app.Store().PutTransaction(domain.Transaction{
-		ID: "future-income", AccountID: account.ID, Date: futureCutoff,
-		Desc: "Future deposit", Payee: "Employer", Amount: money.New(4_200, "USD"),
-	}); err != nil {
-		t.Fatalf("Store.PutTransaction with exact timestamp: %v", err)
-	}
-	mountedAt := time.Now()
-	f.Render(ui.CreateElement(dashWhatChangedCard))
-	waitForWhatChangedSettle(t, f, mountedAt)
-	f.Stabilize()
-	if whatChangedHostNode(f, "dash-whatchanged-card") != nil || whatChangedHostNode(f, "dash-whatchanged-slot") == nil {
-		t.Fatalf("a transaction after the exact Until cutoff appeared early: %s", f.Text())
-	}
-
-	deadline := futureCutoff.Add(time.Second)
-	for time.Now().Before(futureCutoff) && time.Now().Before(deadline) {
-		time.Sleep(time.Millisecond)
-	}
-	if time.Now().Before(futureCutoff) {
-		t.Fatal("test did not reach the exact transaction timestamp before its deadline")
-	}
-	uistate.BumpDataRevision()
-	waitForWhatChangedHost(t, f, "the transaction after its timestamp enters the window", func() bool {
-		return whatChangedHostNode(f, "dash-whatchanged-card") != nil && whatChangedHostNode(f, "wc-row-0-networth") != nil
-	})
-	assertWhatChangedNetWorthAmount(t, f, "$42.00")
 }

@@ -41,7 +41,6 @@ func TestAppErrorsOnClosedStore(t *testing.T) {
 		{"PutTask", a.PutTask(domain.Task{ID: "k1", Title: "Pay rent", Status: domain.StatusOpen, Priority: domain.PriorityLow})},
 		{"PutCustomFieldDef", a.PutCustomFieldDef(customfields.Def{ID: "d1", EntityType: "account", Key: "branch", Label: "Branch", Type: customfields.TypeText})},
 		{"PutSettings", a.PutSettings(a.Settings())},
-		{"DeleteMember", a.DeleteMember("m1")},
 		{"ImportJSON", a.ImportJSON(validJSON)},
 		{"LoadSample", a.LoadSample()},
 		{"Wipe", a.Wipe()},

@@ -8,6 +8,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 func TestAddPlanningVars(t *testing.T) {
@@ -17,8 +18,8 @@ func TestAddPlanningVars(t *testing.T) {
 		ID: "p1", Name: "Sabbatical", HorizonMonths: 12, StartBalance: 100000,
 		Items: []domain.PlanItem{{ID: "i1", Kind: domain.PlanItemRecurring, Amount: -10000}},
 	}
-	pd := PlanningData{RunwayBufferMinor: 50000, RunwayDays: 90, ForecastMonths: 18}
-	vars := Vars(Data{Plans: []domain.Plan{plan}, Planning: pd, Rates: currency.Rates{Base: "USD"}, Now: now})
+	pd := PlanningData{RunwayDays: 90, ForecastMonths: 18}
+	vars := Vars(Data{Plans: []domain.Plan{plan}, Planning: pd, Keep: money.New(50000, "USD"), Rates: currency.Rates{Base: "USD"}, Now: now})
 
 	if got := vars["runway_buffer"]; got != 500 {
 		t.Errorf("runway_buffer = %v, want 500", got)
@@ -48,5 +49,10 @@ func TestAddPlanningVarsEmpty(t *testing.T) {
 		if _, ok := vars[k]; !ok {
 			t.Errorf("%s should always be present", k)
 		}
+	}
+	// Without an exchange rate nobody knows how much it is, and zero would be a wrong answer.
+	vars = Vars(Data{Keep: money.New(100, "CHF"), Rates: currency.Rates{Base: "USD"}, Now: time.Now()})
+	if got, ok := vars["runway_buffer"]; ok {
+		t.Errorf("runway_buffer = %v without a rate", got)
 	}
 }

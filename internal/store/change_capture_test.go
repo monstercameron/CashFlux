@@ -5,7 +5,10 @@ package store
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -35,6 +38,139 @@ func cursor(t *testing.T, s *SQLiteStore) uint64 {
 		t.Fatal(err)
 	}
 	return n
+}
+
+func TestChangesSinceReadsEveryPage(t *testing.T) {
+	s := newStore(t)
+	from := cursor(t, s)
+	for i := range 300 {
+		if err := s.PutMember(domain.Member{ID: fmt.Sprintf("m%03d", i), Name: "Ana"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	target := cursor(t, s)
+	through, changes, err := s.ChangesSince(from)
+	if err != nil || through != target || !reflect.DeepEqual(changes, captureAll(t, s, from, target, 7)) || len(changes) < 300 {
+		t.Fatalf("read %d changes through %d of %d: %v", len(changes), through, target, err)
+	}
+	if through, changes, err = s.ChangesSince(target); err != nil || through != target || len(changes) != 0 {
+		t.Fatalf("nothing new gave %d changes through %d: %v", len(changes), through, err)
+	}
+}
+
+// Each CommitAt is a group of its own, and what is written in between is one too.
+func TestAnEditStaysOneStepAroundACommitThatIsNone(t *testing.T) {
+	group := func(through uint64, kind string, ids ...string) ChangeGroup {
+		out := ChangeGroup{Through: through, Committed: kind != "edit" && kind != "follows", FollowsUp: kind == "follows"}
+		if kind == "step" {
+			out.Changes = append(out.Changes, RecordChange{Table: "audit_log", ID: "entry"})
+		}
+		for _, id := range ids {
+			out.Changes = append(out.Changes, RecordChange{Table: "t", ID: id})
+		}
+		return out
+	}
+	for name, c := range map[string]struct {
+		groups []ChangeGroup
+		want   string
+	}{
+		"nothing":             {nil, ""},
+		"split once":          {[]ChangeGroup{group(1, "edit", "a"), group(2, "aside", "s"), group(3, "edit", "b", "a")}, "0 s;3 a b a;"},
+		"split twice":         {[]ChangeGroup{group(1, "edit", "a"), group(2, "aside", "s"), group(3, "edit", "b"), group(4, "aside", "u"), group(5, "edit", "c")}, "0 s;0 u;5 a b c;"},
+		"two commits between": {[]ChangeGroup{group(1, "edit", "a"), group(2, "aside", "s"), group(3, "aside", "u"), group(4, "edit", "b")}, "0 s;0 u;4 a b;"},
+		"nothing after it":    {[]ChangeGroup{group(1, "edit", "a"), group(2, "aside", "s")}, "1 a;2 s;"},
+		"nothing before it":   {[]ChangeGroup{group(1, "aside", "s"), group(2, "edit", "a")}, "1 s;2 a;"},
+		"a step between":      {[]ChangeGroup{group(1, "edit", "a"), group(2, "step", "x"), group(3, "edit", "b")}, "1 a;2 entry x;3 b;"},
+		"a step and another":  {[]ChangeGroup{group(1, "edit", "a"), group(2, "step", "x"), group(3, "aside", "s"), group(4, "edit", "b")}, "1 a;2 entry x;3 s;4 b;"},
+		"the first wrote it":  {[]ChangeGroup{group(1, "edit", "s"), group(2, "aside", "s"), group(3, "edit", "b")}, "1 s;2 s;3 b;"},
+		"the second wrote it": {[]ChangeGroup{group(1, "edit", "a"), group(2, "aside", "s"), group(3, "edit", "s")}, "1 a;2 s;3 s;"},
+		"it follows up":       {[]ChangeGroup{group(1, "edit", "a"), group(2, "aside", "s"), group(3, "follows", "b")}, "1 a;2 s;3 b;"},
+		"both follow up":      {[]ChangeGroup{group(1, "follows", "a"), group(2, "aside", "s"), group(3, "follows", "b")}, "0 s;3 a b;"},
+	} {
+		before := fmt.Sprint(c.groups)
+		var out strings.Builder
+		for _, g := range JoinEdits(c.groups, func(g ChangeGroup) bool { return g.Committed && g.Changes[0].Table != "audit_log" }) {
+			fmt.Fprint(&out, g.Through)
+			for _, change := range g.Changes {
+				out.WriteString(" " + change.ID)
+			}
+			out.WriteString(";")
+		}
+		if out.String() != c.want {
+			t.Errorf("%s: got %q, want %q", name, out.String(), c.want)
+		}
+		if fmt.Sprint(c.groups) != before {
+			t.Errorf("%s: it changed what it was given", name)
+		}
+	}
+}
+
+func TestChangeGroups(t *testing.T) {
+	s := newStore(t)
+	from := cursor(t, s)
+	member := func(id string) {
+		t.Helper()
+		if err := s.PutMember(domain.Member{ID: id, Name: "Ana"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	commit := func(ids ...string) {
+		t.Helper()
+		var changes []RecordChange
+		for _, id := range ids {
+			changes = append(changes, RecordChange{Table: "members", ID: id, After: json.RawMessage(`{"id":"` + id + `"}`)})
+		}
+		if _, err := s.CommitAt(t.Context(), cursor(t, s), changes); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func(from uint64) string {
+		t.Helper()
+		target, groups, err := s.ChangeGroups(from)
+		if err != nil || target != cursor(t, s) {
+			t.Fatalf("through %d: %v", target, err)
+		}
+		var out strings.Builder
+		for _, group := range groups {
+			fmt.Fprintf(&out, "%t", group.Committed)
+			for _, change := range group.Changes {
+				out.WriteString(" " + change.ID)
+			}
+			out.WriteString(";")
+		}
+		if n := len(groups); n > 0 && groups[n-1].Through != target {
+			t.Errorf("the last group ends at %d of %d", groups[n-1].Through, target)
+		}
+		return out.String()
+	}
+	commit("a", "b")
+	member("c")
+	member("d")
+	commit("e")
+	middle := cursor(t, s)
+	commit("f")
+	member("g")
+	if err := s.PruneChanges(from); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(from); got != "true a b;false c d;true e;true f;false g;" {
+		t.Errorf("got %s", got)
+	}
+	if got := read(middle); got != "true f;false g;" {
+		t.Errorf("from the middle: %s", got)
+	}
+	if err := s.PruneChanges(middle); err != nil {
+		t.Fatal(err)
+	}
+	if got := read(middle); got != "true f;false g;" || len(s.commits) != 1 {
+		t.Errorf("after pruning: %s, %d commits kept", got, len(s.commits))
+	}
+	if got := read(cursor(t, s)); got != "" {
+		t.Errorf("nothing new gave %s", got)
+	}
+	if _, err := s.CommitAt(t.Context(), from, []RecordChange{{Table: "members", ID: "late", After: json.RawMessage(`{}`)}}); !errors.Is(err, ErrStaleCommit) || len(s.commits) != 1 {
+		t.Errorf("a refused commit left %d commits: %v", len(s.commits), err)
+	}
 }
 
 func TestChangeCaptureEveryMutationPathAndReplay(t *testing.T) {
@@ -424,5 +560,69 @@ func TestCoalescedCaptureKeepsOnlyFinalChangedRecords(t *testing.T) {
 	}
 	if s.Rev() <= beforeRev {
 		t.Fatal("receipt-only mutation did not wake persistence")
+	}
+}
+
+// What the app did because of a change is a group of its own, whoever wrote it.
+func TestFollowUpsAreMarked(t *testing.T) {
+	s := newStore(t)
+	from := cursor(t, s)
+	write := func(id string) {
+		t.Helper()
+		if err := s.PutMember(domain.Member{ID: id, Name: "Ana"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	commit := func(id string) uint64 {
+		t.Helper()
+		through, err := s.CommitAt(t.Context(), cursor(t, s), []RecordChange{{Table: "members", ID: id, After: json.RawMessage(`{"id":"` + id + `"}`)}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return through
+	}
+	mark := func(after uint64) {
+		t.Helper()
+		if err := s.MarkFollowUps(after); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("before")
+	done := commit("command")
+	write("follows")
+	inner := commit("its command")
+	write("follows that")
+	mark(inner)
+	write("follows too")
+	mark(done)
+	write("after")
+	mark(cursor(t, s)) // nothing followed
+	_, groups, err := s.ChangeGroups(from)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, group := range groups {
+		for _, change := range group.Changes {
+			got = append(got, fmt.Sprintf("%s %t %t", change.ID, group.Committed, group.FollowsUp))
+		}
+	}
+	want := []string{"before false false", "command true false", "follows false true", "its command true true", "follows that false true", "follows too false true", "after false false"}
+	if !slices.Equal(got, want) || len(groups) != len(want) {
+		t.Errorf("got %d groups %q", len(groups), got)
+	}
+	if err := s.PruneChanges(cursor(t, s)); err != nil {
+		t.Fatal(err)
+	}
+	if len(s.commits) != 0 || len(s.followUps) != 0 {
+		t.Errorf("%d commits and %d follow-ups are kept after everybody has read them", len(s.commits), len(s.followUps))
+	}
+	at := cursor(t, s)
+	write("last")
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.MarkFollowUps(at); err == nil {
+		t.Error("nobody hears that the follow-ups could not be marked")
 	}
 }

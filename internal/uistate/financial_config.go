@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+
+	"github.com/monstercameron/CashFlux/internal/bills"
 )
 
 // AllocConfig is the allocation page's persisted plan. Monetary values use the
@@ -81,34 +83,11 @@ func ParsePlanningConfig(raw string) (PlanningConfig, error) {
 	return c, nil
 }
 
-// BillsSmartConfig is the smart bill schedule's persisted policy. MinKeepMinor
-// is the base-currency liquidity floor; pay-cycle anchor lives in preferences.
-type BillsSmartConfig struct {
-	Enabled      bool   `json:"enabled"`
-	ViewSmart    bool   `json:"viewSmart"`
-	PayFrequency string `json:"payFrequency"`
-	MinKeepMinor int64  `json:"minKeepMinor"`
-}
+// BillsSmartConfig is the smart bill schedule's saved plan.
+type BillsSmartConfig = bills.Plan
 
-func defaultBillsSmartConfig() BillsSmartConfig { return BillsSmartConfig{PayFrequency: "biweekly"} }
-
-// ParseBillsSmartConfig shares the schedule's canonical defaults/normalization,
-// returning an error for malformed or wrong-shaped stored JSON.
-func ParseBillsSmartConfig(raw string) (BillsSmartConfig, error) {
-	c := defaultBillsSmartConfig()
-	if err := decodeFinancialConfig(raw, &c); err != nil {
-		return BillsSmartConfig{}, err
-	}
-	switch c.PayFrequency {
-	case "weekly", "biweekly", "semimonthly", "monthly":
-	default:
-		c.PayFrequency = "biweekly"
-	}
-	if c.MinKeepMinor < 0 {
-		c.MinKeepMinor = 0
-	}
-	return c, nil
-}
+// ParseBillsSmartConfig reads a saved plan.
+func ParseBillsSmartConfig(raw string) (BillsSmartConfig, error) { return bills.ParsePlan(raw) }
 
 func decodeFinancialConfig(raw string, v any) error {
 	if raw == "" {

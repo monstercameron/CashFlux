@@ -144,7 +144,7 @@ func reportController(p reportControllerProps) ui.Node {
 	if base == "" {
 		base = "USD"
 	}
-	rates := currency.Rates{Base: base, Rates: app.Settings().FXRates}
+	rates := app.Settings().RatesIn(base)
 	txns := app.Transactions()
 	accounts := app.Accounts()
 
@@ -196,7 +196,7 @@ func reportController(p reportControllerProps) ui.Node {
 	}
 	review := ui.UseMemo(func() reportview.Series {
 		reportModelBuilt("series")
-		return reportview.BuildSeries(accounts, txns, sc, bounds, rates)
+		return reportview.BuildSeries(accounts, txns, budgetLedgerForApp(app), sc, bounds, rates)
 	}, revKey(app), as.Unix(), ae.Unix(), fmt.Sprintf("%#v", sc))
 	scopedTxns := review.Transactions
 	scopedAccounts := review.Accounts
@@ -992,12 +992,20 @@ func reportController(p reportControllerProps) ui.Node {
 	// shows up as both spending and income, so every figure in this report built
 	// on either side is wrong — which makes the report itself the right place to
 	// say so.
-	if dc := doublecount.Find(scopedTxns); dc.Any() {
+	dc := doublecount.Find(scopedTxns)
+	if twice, err := dc.Totals(); err != nil {
+		problemBits = append(problemBits, P(css.Class("rpta-prob-line", "rpta-tone-down"), err.Error()))
+	} else if dc.Any() {
+		amounts := make([]string, len(twice))
+		for i, amount := range twice {
+			amounts[i] = fmtMoney(amount)
+		}
+		total := strings.Join(amounts, " + ")
 		// One gets its own wording. "1 movement(s)" is the third plural seam this
 		// week, and it makes a reader trust a finding less than it deserves.
-		line := uistate.T("rpta.doubleCounted", len(dc.Findings), fmtMinor(dc.MirrorMinor))
+		line := uistate.T("rpta.doubleCounted", len(dc.Findings), total)
 		if len(dc.Findings) == 1 {
-			line = uistate.T("rpta.doubleCountedOne", fmtMinor(dc.MirrorMinor))
+			line = uistate.T("rpta.doubleCountedOne", total)
 		}
 		problemBits = append(problemBits, P(css.Class("rpta-prob-line", "rpta-tone-down"),
 			Attr("data-testid", "rpta-doublecount"), line))
@@ -1294,12 +1302,10 @@ func reportController(p reportControllerProps) ui.Node {
 			watch,
 			problems,
 			plan,
-			// FP-T1e: the business-and-tax section, given the SAME window as the
-			// report above it so the two can never describe different periods.
 			// FP-T3b: how much of the period was a commitment rather than a choice,
 			// and how far each budget landed from plan.
 			ui.CreateElement(spendMixSection, spendMixProps{From: as, To: ae}),
-			ui.CreateElement(taxDepthSection, taxSectionProps{From: as, To: ae, Year: as.Year()}),
+			ui.CreateElement(taxDepthSection, taxSectionFor(as, ae)),
 			appendix,
 		)
 	}
@@ -1315,7 +1321,7 @@ func reportController(p reportControllerProps) ui.Node {
 		// them against a finished month.
 		provisionalNotice(app, as, ae),
 		leakNotice,
-		If(activity.Error != nil || categoryReview.Error != nil || review.FlowError != nil,
+		If(activity.Error != nil || categoryReview.Error != nil || review.FlowError != nil || review.CardsError != nil,
 			P(css.Class("rpta-muted"), Attr("data-testid", "rpta-activity-incomplete"), uistate.T("rpta.activityIncomplete"))),
 		If(position.Error != nil, P(css.Class("rpta-muted"), Attr("data-testid", "rpta-position-incomplete"), uistate.T("rpta.positionUnavailable"))),
 		If(goalFacts.Unavailable > 0, P(css.Class("rpta-muted"), Attr("role", "status"), Attr("data-testid", "rpta-goals-unavailable"), uistate.T("dashboard.goalStatesUnavailable", goalFacts.Unavailable))),
@@ -1901,7 +1907,7 @@ func rptaCatRow(props rptaCatRowProps) ui.Node {
 // the chart normalizes to its own data range, so these ARE the axis. An empty
 // series anchors at 0: chart axes are built as eager If(...) arguments, so
 // these run even when the guard hides the chart (a card-less report scope
-// empties creditSeries — QA CF-01).
+// empties the card series — QA CF-01).
 func seriesMax(vs []float64) float64 {
 	if len(vs) == 0 {
 		return 0

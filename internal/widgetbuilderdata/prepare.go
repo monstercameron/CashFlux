@@ -13,6 +13,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/nwchange"
@@ -24,7 +25,8 @@ import (
 type Snapshot struct {
 	At           time.Time
 	BaseCurrency string
-	FXRates      map[string]float64
+	FXRates      map[string]money.Rate
+	TwoDecimals  currency.Units
 	Categories   []domain.Category
 	Transactions []domain.Transaction
 	Accounts     []domain.Account
@@ -53,7 +55,7 @@ func Prepare(snapshot Snapshot) (Prepared, error) {
 	if base == "" {
 		base = "USD"
 	}
-	rates := currency.Rates{Base: base, Rates: snapshot.FXRates}
+	rates := currency.Rates{Base: base, Rates: snapshot.FXRates, TwoDecimals: snapshot.TwoDecimals}
 	major := func(m money.Money) float64 {
 		divisor := 1.0
 		for i := 0; i < currency.Decimals(m.Currency); i++ {
@@ -145,9 +147,13 @@ func Prepare(snapshot Snapshot) (Prepared, error) {
 
 	goalRows := make([]cardgraph.Row, 0, len(snapshot.Goals))
 	for _, goal := range snapshot.Goals {
+		saved := goal.CurrentAmount
+		if cov, err := goals.EvaluateCoverage(goal, rates); err == nil {
+			saved = cov.Covered
+		}
 		goalRows = append(goalRows, cardgraph.Row{
 			"name": cardgraph.Text(goal.Name), "target": cardgraph.Num(major(goal.TargetAmount)),
-			"saved": cardgraph.Num(major(goal.CurrentAmount)),
+			"saved": cardgraph.Num(major(saved)),
 		})
 	}
 	datasets["goals"] = cardgraph.Collection{

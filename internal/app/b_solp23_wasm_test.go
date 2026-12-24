@@ -42,9 +42,8 @@ func solp23PreserveStorage(t *testing.T) {
 	})
 }
 
-// Fail a specific put in the real secure adapter's transaction. Choosing a late
-// key proves rollback of preceding puts, rather than only failure before writing.
-func solp23FailPut(t *testing.T, key string) *bool {
+// objectStores is what all stores of the pretend browser database have in common, to replace a method.
+func objectStores(t *testing.T) js.Value {
 	t.Helper()
 	req := js.Global().Get("indexedDB").Call("open", "solp23-hook")
 	upgrade := js.FuncOf(func(js.Value, []js.Value) any {
@@ -68,6 +67,14 @@ func solp23FailPut(t *testing.T, key string) *bool {
 	}
 	upgrade.Release()
 	opened.Release()
+	return prototype
+}
+
+// Fail a specific put in the real secure adapter's transaction. Choosing a late
+// key proves rollback of preceding puts, rather than only failure before writing.
+func solp23FailPut(t *testing.T, key string) *bool {
+	t.Helper()
+	prototype := objectStores(t)
 	original := prototype.Get("put")
 	triggered := false
 	failure := js.Global().Get("Function").New(`var err = new Error("SOLP23 interrupted write"); err.name = "QuotaExceededError"; throw err;`)

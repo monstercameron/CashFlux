@@ -461,7 +461,7 @@ func TestDataCalendarBoundariesAndMissingFX(t *testing.T) {
 	if _, got := Data([]budgeting.Status{st}, in, in.Period); len(got) != 0 {
 		t.Fatal("missing FX donor offered")
 	}
-	in.Rates.Rates = map[string]float64{"EUR": 1.1}
+	in.Rates.Rates = currency.Quotes(map[string]float64{"EUR": 1.1})
 	if _, got := Data([]budgeting.Status{st}, in, in.Period); len(got) != 1 || got[0].Currency != "EUR" {
 		t.Fatalf("native FX donor=%+v", got)
 	}

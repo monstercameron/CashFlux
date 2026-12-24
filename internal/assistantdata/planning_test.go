@@ -19,7 +19,7 @@ import (
 
 func planningFixture() PlanningInput {
 	now := time.Date(2026, 10, 20, 12, 0, 0, 0, time.UTC)
-	return PlanningInput{Now: now, Rates: currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}}, Accounts: []domain.Account{{ID: "a", Name: "Bank", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD", OpeningBalance: money.New(10000, "USD")}}, Goals: []domain.Goal{{ID: "g", Name: "Trip", TargetAmount: money.New(10000, "EUR"), CurrentAmount: money.New(2000, "USD"), TargetDate: now.AddDate(0, 4, 0), Allocations: []domain.GoalAllocation{{AccountID: "a", Amount: money.New(1000, "EUR")}}}}}
+	return PlanningInput{Now: now, Rates: currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})}, Accounts: []domain.Account{{ID: "a", Name: "Bank", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD", OpeningBalance: money.New(10000, "USD")}}, Goals: []domain.Goal{{ID: "g", Name: "Trip", TargetAmount: money.New(10000, "EUR"), CurrentAmount: money.New(2000, "USD"), TargetDate: now.AddDate(0, 4, 0), Allocations: []domain.GoalAllocation{{AccountID: "a", Amount: money.New(1000, "EUR")}}}}}
 }
 
 func TestPlanningGoalFactsMatchCanonicalAndRetainUnknown(t *testing.T) {
@@ -32,7 +32,7 @@ func TestPlanningGoalFactsMatchCanonicalAndRetainUnknown(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			in := planningFixture()
-			in.Rates.Rates = tc.rates
+			in.Rates.Rates = currency.Quotes(tc.rates)
 			in.Goals[0].CurrentAmount = money.New(tc.saved, "USD")
 			p := NewPlanning(in)
 			facts, err := p.Goals("g", false)
@@ -50,7 +50,9 @@ func TestPlanningGoalFactsMatchCanonicalAndRetainUnknown(t *testing.T) {
 				}
 				return
 			}
-			if f.Covered.Amount.Minor != "2000" || f.Covered.Amount.Currency != "EUR" || f.Remaining.Amount.Minor != "8000" || !f.MonthlyNeeded.Known || f.MonthlyNeeded.Amount.Minor != "2000" {
+			// 8000 are missing, and October to February are five months: 1600 each. It was 2000 by the old
+			// rule, which left October out and named another amount than the Goals page (#731).
+			if f.Covered.Amount.Minor != "2000" || f.Covered.Amount.Currency != "EUR" || f.Remaining.Amount.Minor != "8000" || !f.MonthlyNeeded.Known || f.MonthlyNeeded.Amount.Minor != "1600" {
 				t.Fatalf("incorrect converted facts: %+v", f)
 			}
 		})

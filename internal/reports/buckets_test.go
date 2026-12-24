@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/ledger"
@@ -118,7 +119,7 @@ func TestBucketSeriesMatchesRangeReference(t *testing.T) {
 	}
 	// Exact boundaries and unsorted spelling changes expose bucket/label drift.
 	txns = append(txns, domain.Transaction{Date: ordered[1], Amount: money.New(-100, "USD"), Desc: "shop"}, domain.Transaction{Date: ordered[3], Amount: money.New(-999999, "USD")})
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.13, "JPY": 0.0067}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.13, "JPY": 0.0067})}
 	for name, bounds := range map[string][]time.Time{"ordered": ordered, "repeated": {ordered[0], ordered[1], ordered[1], ordered[3]}, "overlap": {ordered[0], ordered[2], ordered[1], ordered[3]}, "none": nil, "single": {start}} {
 		t.Run(name, func(t *testing.T) {
 			wantFlow, wantCats, wantPayees, err := legacySeries(txns, bounds, rates)
@@ -150,14 +151,13 @@ func TestBucketSeriesRefundsNetOnceAcrossMonths(t *testing.T) {
 		{ID: "buy", Date: start.AddDate(0, 0, 2), Amount: money.New(-12000, "USD"), CategoryID: "clothing"},
 		{ID: "refund", Date: start.AddDate(0, 1, 2), Amount: money.New(4000, "USD"), CategoryID: "clothing"},
 	}
-	SetRefundLinks([]domain.TxnLink{{ID: "pair", Kind: domain.TxnLinkRefundPair, TxnIDs: []string{"buy", "refund"}, Amount: money.New(4000, "USD")}})
-	defer SetRefundLinks(nil)
+	netted := budgeting.NewNettedLedger(txns, []domain.TxnLink{{ID: "pair", Kind: domain.TxnLinkRefundPair, TxnIDs: []string{"buy", "refund"}, Amount: money.New(4000, "USD")}})
 	bounds := []time.Time{start, start.AddDate(0, 1, 0), start.AddDate(0, 2, 0)}
-	flows, err := IncomeExpenseSeries(txns, bounds, usdRates())
+	flows, err := IncomeExpenseSeries(netted, bounds, usdRates())
 	if err != nil {
 		t.Fatal(err)
 	}
-	cats, err := CategoryTrends(txns, bounds, usdRates())
+	cats, err := CategoryTrends(netted, bounds, usdRates())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -295,7 +295,7 @@
       "entry": null,
       "boundary_class": "prepared-model",
       "native_model_evidence": [
-        "finplan, planningmodel"
+        "kernel/fixplan"
       ],
       "typed_child_evidence": [
         "PlanScreen sections",
@@ -371,15 +371,13 @@
       "entry": null,
       "boundary_class": "prepared-model",
       "native_model_evidence": [
-        "planningmodel, planning, forecast, cashflow, runway, planningmodel retirement, retirement"
+        "internal/kernel/planning, internal/kernelread/saving, internal/planning, internal/afford, internal/retirement"
       ],
       "typed_child_evidence": [
-        "RecurringRow",
-        "PlanRow",
-        "detectedRecurringRow"
+        "PlanRow"
       ],
-      "known_exceptions_or_residuals": "Forecast, runway, safe-spend and trim/compare computations are native through planningmodel.Prepare; `preparePlanning` is the typed adapter for money parsing and nonnegative month validation, and the screen formats prepared values/builds chart points. Retirement preparation is present in native models; its host/native verification remains pending root final gates.",
-      "test_evidence_pointer": "internal/planningmodel/planningmodel_test.go; internal/planningmodel/retirement_test.go; internal/retirement/retirement_test.go; internal/screens/planning_retirement_host_wasm_test.go",
+      "known_exceptions_or_residuals": "The screen asks the planning kernel for every figure and shows its answers; it works nothing out itself.",
+      "test_evidence_pointer": "internal/kernel/planning/planning_test.go; internal/kernel/planning/purchase_test.go; internal/screens/planning_host_wasm_test.go",
       "route_source": "internal/screens/screens.go:All"
     },
     {
@@ -441,7 +439,7 @@
       "entry": null,
       "boundary_class": "prepared-model",
       "native_model_evidence": [
-        "healthview, healthscore, resilience, vitals"
+        "kernel/health, healthscore, resilience"
       ],
       "typed_child_evidence": [
         "healthRing",
@@ -449,7 +447,7 @@
         "healthStepRow"
       ],
       "known_exceptions_or_residuals": "",
-      "test_evidence_pointer": "See the corresponding internal native model package tests; no dedicated screen test pointer recorded in this audit.",
+      "test_evidence_pointer": "internal/kernel/health/health_test.go",
       "route_source": "internal/screens/screens.go:All"
     },
     {
@@ -552,14 +550,14 @@
       "entry": null,
       "boundary_class": "prepared-model",
       "native_model_evidence": [
-        "activityview, auditview, auditlog, auditundo"
+        "internal/kernel/activity"
       ],
       "typed_child_evidence": [
         "activityRow",
         "activity prepared host"
       ],
       "known_exceptions_or_residuals": "",
-      "test_evidence_pointer": "internal/screens/activity_prepared_host_wasm_test.go; internal/activityview/activity_test.go",
+      "test_evidence_pointer": "internal/screens/activity_prepared_host_wasm_test.go; internal/kernel/activity/service_test.go",
       "route_source": "internal/screens/screens.go:All"
     },
     {
@@ -992,14 +990,14 @@
     {
       "area": "Retirement",
       "source": [
-        "internal/planningmodel/retirement.go",
+        "internal/kernel/planning/retirement.go",
         "internal/retirement/retirement.go",
         "internal/screens/planning_retirement.go"
       ],
       "validation_sources": [
-        "internal/planningmodel/retirement_test.go",
+        "internal/kernel/planning/planning_test.go",
         "internal/retirement/retirement_test.go",
-        "internal/screens/planning_retirement_host_wasm_test.go"
+        "internal/screens/planning_host_wasm_test.go"
       ],
       "status": "Source and test files are present; verification pending root final gates."
     },

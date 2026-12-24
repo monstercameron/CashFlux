@@ -1,0 +1,519 @@
+// SPDX-License-Identifier: MIT
+
+package workflows
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/sweep"
+	"github.com/monstercameron/CashFlux/internal/transfer"
+	"github.com/monstercameron/CashFlux/internal/txncontext"
+	"github.com/monstercameron/CashFlux/internal/wfpreset"
+	"github.com/monstercameron/CashFlux/internal/workflow"
+)
+
+// area answers API. It shares its commands with service, which answers for the old screen.
+type area struct{ s service }
+
+var _ API = area{}
+
+// New returns the workflows of a household.
+func New(k *kernel.Kernel) API { return area{service{k}} }
+
+// mostRunsOfOne is how many runs a page of one workflow lists.
+const mostRunsOfOne = 5
+
+// mostTried is how many of the latest transactions are looked through for one to try a workflow on.
+const mostTried = 500
+
+func (a area) canEdit() bool { return a.s.k.Allows(kernel.EditRecords) }
+
+// look answers a query with the workflows and their runs at hand.
+func look[T any](ctx context.Context, a area, read func(view) (T, error)) (T, error) {
+	return kernel.Query(ctx, a.s.k, func(r kernel.Reader) (T, error) {
+		v, err := readView(r, a.s.k.Now(), a.s.k.Today())
+		if err != nil {
+			var none T
+			return none, err
+		}
+		return read(v)
+	})
+}
+
+func (a area) Page(ctx context.Context) (Page, error) {
+	page, err := look(ctx, a, func(v view) (Page, error) {
+		page := Page{Today: v.today}
+		known, err := readNames(v.r, v.now)
+		if err != nil {
+			return page, err
+		}
+		flows := slices.SortedStableFunc(slices.Values(v.flows), func(a, b workflow.Workflow) int {
+			if (a.Name == "") != (b.Name == "") {
+				return strings.Compare(b.Name, a.Name)
+			}
+			return cmp.Or(byName(a.Name, b.Name), strings.Compare(a.ID, b.ID))
+		})
+		for _, w := range flows {
+			row := v.row(w, known)
+			if row.Damaged {
+				page.Damaged = append(page.Damaged, row)
+				continue
+			}
+			if !w.Enabled {
+				page.Off = append(page.Off, row)
+				continue
+			}
+			page.On = append(page.On, row)
+			if !row.NextDay.IsZero() && (page.Next == nil || row.NextDay.Before(page.Next.NextDay)) {
+				page.Next = &row
+			}
+			failure, err := v.failure(w, known)
+			if err != nil {
+				return page, err
+			}
+			if failure != nil {
+				page.Failed = append(page.Failed, *failure)
+			}
+		}
+		slices.SortStableFunc(page.Failed, func(a, b Failure) int {
+			if a.Day.IsZero() != b.Day.IsZero() {
+				return a.Day.Compare(b.Day)
+			}
+			return b.Day.Compare(a.Day)
+		})
+		return page, nil
+	})
+	page.CanEdit = a.canEdit()
+	return page, err
+}
+
+func (a area) Workflow(ctx context.Context, id string) (Details, error) {
+	out, err := look(ctx, a, func(v view) (Details, error) {
+		w, ok := v.flow(id)
+		if !ok {
+			return Details{}, fmt.Errorf("workflow %q: %w", id, kernel.ErrNotFound)
+		}
+		out, err := v.details(w)
+		if err != nil {
+			return out, err
+		}
+		for _, run := range v.runs {
+			if run.WorkflowID != w.ID || len(out.Last) == mostRunsOfOne {
+				continue
+			}
+			shown, err := v.run(run, false)
+			if err != nil {
+				return out, err
+			}
+			out.Last = append(out.Last, shown)
+		}
+		return out, nil
+	})
+	out.CanEdit = a.canEdit()
+	return out, err
+}
+
+// details returns a workflow without its runs.
+func (v view) details(w workflow.Workflow) (Details, error) {
+	if w.Damaged() {
+		return Details{Row: v.row(w, names{}), Today: v.today}, nil
+	}
+	d, err := readDesk(v.r, v.now, v.today)
+	if err != nil {
+		return Details{}, err
+	}
+	out := Details{Row: v.row(w, d.known), Today: v.today, Draft: d.draft(w)}
+	out.Names = v.names(out.Draft.Actions...)
+	if out.Draft.Only != nil {
+		figure := d.words.figures[out.Draft.Only.Name]
+		out.CompareAs = &figure
+	}
+	out.Now, err = v.try(w, d.known)
+	return out, err
+}
+
+func (a area) Runs(ctx context.Context, limit int) (Runs, error) {
+	return look(ctx, a, func(v view) (Runs, error) {
+		out := Runs{Today: v.today}
+		for _, run := range v.runs {
+			if !did(run) && !troubled(run) {
+				continue
+			}
+			if len(out.Runs) >= limit {
+				out.More = true
+				break
+			}
+			shown, err := v.run(run, false)
+			if err != nil {
+				return out, err
+			}
+			out.Runs = append(out.Runs, shown)
+		}
+		return out, nil
+	})
+}
+
+func (a area) Form(ctx context.Context, seed Seed) (Form, error) {
+	form, err := look(ctx, a, func(v view) (Form, error) {
+		var out Form
+		p, err := kernelread.Preferences(v.r)
+		if err != nil {
+			return out, err
+		}
+		if !hasRoundUp(p) {
+			out.Ready = append(out.Ready, RoundUpID)
+		}
+		for _, ready := range wfpreset.All() {
+			out.Ready = append(out.Ready, ready.ID)
+		}
+		d, err := readDesk(v.r, v.now, v.today)
+		if err != nil {
+			return out, err
+		}
+		switch {
+		case seed.WorkflowID == SpareMoneyID:
+			return out, refused("id", ProblemElsewhere)
+		case seed.WorkflowID != "":
+			w, ok := v.flow(seed.WorkflowID)
+			if !ok {
+				return out, fmt.Errorf("workflow %q: %w", seed.WorkflowID, kernel.ErrNotFound)
+			}
+			if err := readable(w); err != nil {
+				return out, err
+			}
+			out.Draft = d.draft(w)
+			if w.ID == RoundUpID {
+				out.Stamp, err = stampRoundUp(p)
+			} else {
+				out.Stamp, err = kernel.StampOf(v.r, kernel.Workflows, w.ID)
+			}
+		default:
+			out.Draft, err = v.start(d, seed, out.Ready)
+		}
+		if err != nil {
+			return out, err
+		}
+		out.Figures = d.words.list()
+		return out, v.choices(&out)
+	})
+	form.CanEdit = a.canEdit()
+	return form, err
+}
+
+// start returns a new workflow.
+func (v view) start(d desk, seed Seed, ready []string) (Draft, error) {
+	switch {
+	case seed.CopyID != "":
+		w, ok := v.flow(seed.CopyID)
+		if !ok || isMonthly(w.ID) || w.Damaged() {
+			return Draft{}, fmt.Errorf("copy workflow %q: %w", seed.CopyID, kernel.ErrNotFound)
+		}
+		out := d.draft(w)
+		out.ID, out.On = kernel.NewID(), true
+		return out, nil
+	case seed.ReadyID == "":
+		return Draft{ID: kernel.NewID(), On: true, Start: Start{Kind: workflow.TriggerManual}}, nil
+	case !slices.Contains(ready, seed.ReadyID):
+		return Draft{}, refused("ready", ProblemReady)
+	case seed.ReadyID == RoundUpID:
+		return newRoundUp(v.today), nil
+	}
+	found, _ := wfpreset.Find(seed.ReadyID)
+	return d.draft(found.Instantiate(kernel.NewID(), "")), nil
+}
+
+// choices fills in what the fields can choose from. An account that takes no money any more is only
+// there while the draft still names it.
+func (v view) choices(form *Form) error {
+	form.Currency = v.home.base
+	named := map[string]bool{}
+	for _, a := range form.Draft.Actions {
+		named[a.FromAccountID], named[a.ToAccountID] = true, true
+	}
+	for id, account := range v.home.accounts {
+		if transfer.CanReceive(account) || named[id] {
+			form.Accounts = append(form.Accounts, Choice{ID: id, Name: account.Name, Currency: account.Currency})
+		}
+	}
+	for id, category := range v.home.categories {
+		form.Categories = append(form.Categories, Choice{ID: id, Name: category.Name})
+	}
+	for _, list := range [][]Choice{form.Accounts, form.Categories} {
+		slices.SortFunc(list, func(a, b Choice) int { return cmp.Or(byName(a.Name, b.Name), strings.Compare(a.ID, b.ID)) })
+	}
+	all, err := kernel.List(v.r, kernel.Transactions)
+	if err != nil {
+		return err
+	}
+	seen := map[string]bool{}
+	for _, txn := range all {
+		for _, tag := range txn.Tags {
+			if tag = strings.TrimSpace(tag); tag != "" && !seen[tag] {
+				seen[tag] = true
+				form.Tags = append(form.Tags, tag)
+			}
+		}
+	}
+	slices.SortFunc(form.Tags, func(a, b string) int { return cmp.Or(byName(a, b), strings.Compare(a, b)) })
+	return nil
+}
+
+func (a area) Try(ctx context.Context, draft Draft) (Run, error) {
+	return look(ctx, a, func(v view) (Run, error) {
+		failed := func(problems []kernel.Problem) Run {
+			return Run{WorkflowID: draft.ID, Name: strings.TrimSpace(draft.Name), Day: v.today, Failed: true,
+				Reason: problems[0].Code, Args: texts(problems[0].Args)}
+		}
+		d, err := readDesk(v.r, v.now, v.today)
+		if err != nil {
+			return Run{}, err
+		}
+		var w workflow.Workflow
+		var problems kernel.Problems
+		if draft.ID == RoundUpID {
+			p, err := kernelread.Preferences(v.r)
+			if err != nil {
+				return Run{}, err
+			}
+			_, problems = d.roundUp(draft, p)
+		} else {
+			before, _ := v.flow(draft.ID)
+			if w, problems = d.record(draft, before); before.Damaged() {
+				problems = kernel.Problems{}
+				problems.Add("id", ProblemDamaged)
+			}
+		}
+		if found := listed(problems); len(found) > 0 {
+			return failed(found), nil
+		}
+		if draft.ID == RoundUpID {
+			action := draft.Actions[0].record()
+			action.Step = int64(draft.Actions[0].Step) * sweep.Unit(v.home.accounts[action.TransferFromAccountID].Currency, v.home.rates.TwoDecimals)
+			w = monthlyWorkflow(RoundUpID, draft.Name, true, v.today, action)
+		}
+		run, err := v.try(w, d.known)
+		run.Name = strings.TrimSpace(draft.Name)
+		return run, err
+	})
+}
+
+// try says what a workflow would do now. It is the calculation of a real run without the writing.
+func (v view) try(w workflow.Workflow, known names) (Run, error) {
+	e := trial(v.r, v.now, v.today)
+	at := occasion{event: w.Trigger.Kind}
+	if w.Trigger.Kind == workflow.TriggerTxnAdded {
+		txn, err := v.example(e, w)
+		if err != nil && !isBroken(err) {
+			return Run{}, err
+		}
+		if err == nil && txn == nil {
+			none := begin(w, at, v.now)
+			none.Problem = ProblemNoTransactions
+			out, err := v.run(none, true)
+			out.Failed = false // Nothing is wrong with it.
+			return out, err
+		}
+		if txn != nil {
+			at.transaction, at.causes = txn, []string{txn.ID}
+		}
+	}
+	run, _, err := e.prepare(w, at)
+	if isBroken(err) {
+		run.Problem, run.ProblemArgs = known.reason(v.home, w)
+		err = nil
+	}
+	if err != nil {
+		return Run{}, err
+	}
+	return v.run(run, true)
+}
+
+// example returns the latest transaction that a workflow would start for, or nil.
+func (v view) example(e *engine, w workflow.Workflow) (*domain.Transaction, error) {
+	all, err := kernel.List(v.r, kernel.Transactions)
+	if err != nil {
+		return nil, err
+	}
+	all = slices.DeleteFunc(all, func(t domain.Transaction) bool { return t.IsTransfer() || t.IsBalanceCheckpoint() })
+	slices.SortStableFunc(all, func(a, b domain.Transaction) int { return b.Date.Compare(a.Date) })
+	if len(all) == 0 {
+		return nil, nil
+	}
+	data, err := e.facts.data(w)
+	if err != nil {
+		return nil, err
+	}
+	for i := range all[:min(len(all), mostTried)] {
+		matched, err := workflow.Eval(w.Condition, txncontext.New(all[i], *data))
+		if err != nil {
+			return nil, brokenError{err}
+		}
+		if matched {
+			return &all[i], nil
+		}
+	}
+	return nil, nil
+}
+
+func (a area) Add(ctx context.Context, draft Draft) (kernel.Receipt, error) {
+	return a.s.do(ctx, "add", kernel.EditRecords, func(tx *kernel.Tx) error {
+		switch draft.ID {
+		case RoundUpID:
+			return addRoundUp(tx, draft)
+		case SpareMoneyID:
+			return refused("id", ProblemElsewhere)
+		}
+		d, err := readDesk(tx, tx.Now(), tx.Today())
+		if err != nil {
+			return err
+		}
+		w, problems := d.record(draft, workflow.Workflow{})
+		if err := problems.Err(); err != nil {
+			return err
+		}
+		// A schedule moves on when it runs, so a second submit is told apart by everything else.
+		return kernel.Create(tx, kernel.Workflows, w, func(w *workflow.Workflow) { w.Trigger = workflow.Trigger{Kind: w.Trigger.Kind} })
+	})
+}
+
+func (a area) Edit(ctx context.Context, edit Edit) (kernel.Receipt, error) {
+	return a.s.do(ctx, "edit", kernel.EditRecords, func(tx *kernel.Tx) error {
+		switch edit.ID {
+		case RoundUpID:
+			return editRoundUp(tx, edit)
+		case SpareMoneyID:
+			return refused("id", ProblemElsewhere)
+		}
+		before, err := kernel.RequireStamp(tx, kernel.Workflows, edit.ID, edit.Stamp)
+		if err := cmp.Or(readable(before), err); err != nil {
+			return err
+		}
+		d, err := readDesk(tx, tx.Now(), tx.Today())
+		if err != nil {
+			return err
+		}
+		w, problems := d.record(edit.Draft, before)
+		if err := problems.Err(); err != nil {
+			return err
+		}
+		return kernel.Put(tx, kernel.Workflows, w)
+	})
+}
+
+func (a area) SetOn(ctx context.Context, id string, on bool) (kernel.Receipt, error) {
+	name := "disable"
+	if on {
+		name = "enable"
+	}
+	return a.s.do(ctx, name, kernel.EditRecords, func(tx *kernel.Tx) error {
+		if isMonthly(id) {
+			return setMonthlyOn(tx, id, on)
+		}
+		w, err := kernel.Require(tx, kernel.Workflows, id)
+		if err := cmp.Or(err, readable(w)); err != nil || w.Enabled == on {
+			return err
+		}
+		if w.Enabled = on; on {
+			w.Trigger = fromToday(w.Trigger, tx.Today())
+			d, err := readDesk(tx, tx.Now(), tx.Today())
+			if err != nil {
+				return err
+			}
+			only, _ := d.words.split(w.Condition)
+			problems := inDraft(d.home.problems(w, d.known), only != nil)
+			if err := problems.Err(); err != nil {
+				return err
+			}
+		}
+		return kernel.Put(tx, kernel.Workflows, w)
+	})
+}
+
+func (a area) Remove(ctx context.Context, id string) (kernel.Receipt, error) {
+	return a.s.do(ctx, "remove", kernel.EditRecords, func(tx *kernel.Tx) error {
+		switch id {
+		case RoundUpID:
+			return removeRoundUp(tx)
+		case SpareMoneyID:
+			return refused("id", ProblemElsewhere)
+		}
+		_, err := kernel.Require(tx, kernel.Workflows, id)
+		if err == nil {
+			_, err = kernel.Delete(tx, kernel.Workflows, id)
+		}
+		return err
+	})
+}
+
+func (a area) Run(ctx context.Context, workflowID, pressID string) (Ran, error) {
+	var out Ran
+	receipt, err := a.s.do(ctx, "run", kernel.EditRecords, func(tx *kernel.Tx) error {
+		w, err := readFlow(tx, workflowID, tx.Today())
+		if err := cmp.Or(err, readable(w)); err != nil {
+			return err
+		}
+		switch {
+		case strings.TrimSpace(pressID) == "":
+			return refused("press", ProblemID)
+		case !w.Enabled:
+			return refused("id", ProblemOff)
+		case w.Trigger.Kind == workflow.TriggerTxnAdded:
+			return refused("start.kind", ProblemNeedsTransaction)
+		}
+		e := newEngine(tx)
+		at := occasion{event: workflow.TriggerManual, runID: pressID}
+		run, err := e.run(w, at)
+		if isBroken(err) {
+			run, err = e.refuse(w, at)
+		}
+		if err != nil {
+			return err
+		}
+		v, err := readView(tx, tx.Now(), tx.Today())
+		if err != nil {
+			return err
+		}
+		out.Run, err = v.run(run, false)
+		return err
+	})
+	if err != nil {
+		return Ran{}, err
+	}
+	out.Receipt = receipt
+	return out, nil
+}
+
+func (a area) RunDue(ctx context.Context) (Due, error) {
+	var out Due
+	receipt, err := a.s.runDue(ctx, func(tx *kernel.Tx, e *engine) error {
+		out.Runs = nil
+		runs := slices.Concat(e.runs, e.refused)
+		if len(runs) == 0 {
+			return nil
+		}
+		v, err := readView(tx, tx.Now(), tx.Today())
+		if err != nil {
+			return err
+		}
+		for _, run := range runs {
+			shown, err := v.run(run, false)
+			if err != nil {
+				return err
+			}
+			out.Runs = append(out.Runs, shown)
+		}
+		return nil
+	})
+	if !receipt.Changed() {
+		out.Runs = nil
+	}
+	out.Receipt = receipt
+	return out, err
+}

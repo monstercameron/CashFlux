@@ -3,11 +3,14 @@
 package appstate
 
 import (
+	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/goalplan"
 	"github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -17,7 +20,7 @@ import (
 // This file implements the read + write sides of the payday waterfall (GL1): when
 // income lands, propose funding goals in priority order until each goal's monthly
 // quota is met, cascading the remainder. It composes the pure waterfall package
-// (ordering + XC7 cap), the goals pace math (MonthlyAssignment), and the same
+// (ordering + XC7 cap), the part of the month that goalplan works out, and the same
 // virtual-earmark write path as the leftover sweep (XC6). No syscall/js — the
 // wasm layer calls in, renders the preview card, and persists on approval.
 //
@@ -49,6 +52,9 @@ type WaterfallProposal struct {
 	IncomeCount int
 	IncomeFrom  time.Time
 	IncomeTo    time.Time
+	// IncomeMissing are the currencies of income that is not in IncomeMinor, because they have no
+	// exchange rate. Sorted.
+	IncomeMissing []string
 	// Currency is the base currency the amounts are expressed in.
 	Currency string
 	// Lines are the per-goal funding proposals in priority order.
@@ -74,6 +80,7 @@ const (
 	SkipLiabilityAccount WaterfallSkipReason = "liability_account"
 	SkipNoFreeBalance    WaterfallSkipReason = "no_free_balance"
 	SkipNoMonthlyQuota   WaterfallSkipReason = "no_monthly_quota"
+	SkipNoRate           WaterfallSkipReason = "no_rate" // see WaterfallSkipped.Currency
 )
 
 // WaterfallSkipped records one funding-order goal excluded from the proposal (#63).
@@ -82,6 +89,8 @@ type WaterfallSkipped struct {
 	GoalName    string
 	AccountName string
 	Reason      WaterfallSkipReason
+	// Currency is the one that lacks an exchange rate, with SkipNoRate.
+	Currency string
 }
 
 // WaterfallShortfall is one goal that came up short this payday.
@@ -128,6 +137,8 @@ type waterfallIncomeSummary struct {
 	count int
 	from  time.Time
 	to    time.Time
+	// missing are the currencies without a rate. Income in them is not in total.
+	missing []string
 }
 
 // incomeSinceStamp sums income transactions dated strictly after stamp and no
@@ -141,11 +152,23 @@ func (a *App) incomeSinceStamp(stamp, now time.Time, base string, rates currency
 		if !t.Date.After(stamp) || t.Date.After(now) {
 			continue
 		}
-		conv := convertMinor(t.Amount.Amount, t.Amount.Currency, base, rates)
-		if conv <= 0 {
+		worth, err := rates.Convert(t.Amount, base)
+		if err != nil {
+			a.log.Warn("payday waterfall: income left out", "transaction", t.ID, "err", err)
+			if !slices.Contains(out.missing, t.Amount.Currency) {
+				out.missing = append(out.missing, t.Amount.Currency)
+			}
 			continue
 		}
-		out.total += conv
+		if !worth.IsPositive() {
+			continue
+		}
+		total, err := money.Add(out.total, worth.Amount)
+		if err != nil {
+			a.log.Warn("payday waterfall: income left out", "transaction", t.ID, "err", err)
+			continue
+		}
+		out.total = total
 		out.count++
 		if out.from.IsZero() || t.Date.Before(out.from) {
 			out.from = t.Date
@@ -154,20 +177,18 @@ func (a *App) incomeSinceStamp(stamp, now time.Time, base string, rates currency
 			out.to = t.Date
 		}
 	}
-	if out.total < 0 {
-		out.total = 0
-	}
+	slices.Sort(out.missing)
 	return out
 }
 
 // WaterfallPlan builds the payday funding proposal from live state: it detects
 // income since the last handled waterfall, ranks the fundable goals in their
 // stored order (the priority source the /goals list controls), computes each
-// goal's monthly quota via goals.MonthlyAssignment, caps every account at its real
+// goal's part of this month via goalplan.Of, caps every account at its real
 // free balance (XC7), and runs the pure waterfall. `now` anchors the pace math.
 func (a *App) WaterfallPlan(now time.Time) WaterfallProposal {
 	base := a.baseCurrency()
-	rates := currency.Rates{Base: base, Rates: a.Settings().FXRates}
+	rates := a.Settings().RatesIn(base)
 	// Clamp the detection floor to the recent past so a never-handled waterfall (fresh
 	// install / sample data) proposes funding from the LAST paycheck, not the sum of
 	// all historical income. Once the user handles one, the stamp advances past this
@@ -182,6 +203,7 @@ func (a *App) WaterfallPlan(now time.Time) WaterfallProposal {
 	proposal.IncomeCount = summary.count
 	proposal.IncomeFrom = summary.from
 	proposal.IncomeTo = summary.to
+	proposal.IncomeMissing = summary.missing
 	return proposal
 }
 
@@ -190,7 +212,7 @@ func (a *App) WaterfallPlan(now time.Time) WaterfallProposal {
 // written; the caller supplies the expected paycheck in base minor units.
 func (a *App) WaterfallPreview(now time.Time, incomeMinor int64) WaterfallProposal {
 	base := a.baseCurrency()
-	rates := currency.Rates{Base: base, Rates: a.Settings().FXRates}
+	rates := a.Settings().RatesIn(base)
 	return a.waterfallProposalFor(now, incomeMinor, base, rates)
 }
 
@@ -200,15 +222,15 @@ func (a *App) WaterfallPreview(now time.Time, incomeMinor int64) WaterfallPropos
 // as an estimate.
 func (a *App) EstimatedNextPaycheckMinor(now time.Time) int64 {
 	base := a.baseCurrency()
-	rates := currency.Rates{Base: base, Rates: a.Settings().FXRates}
+	rates := a.Settings().RatesIn(base)
 	floor := now.AddDate(0, 0, -45)
 	var best int64
 	for _, t := range a.Transactions() {
 		if !t.IsIncome() || t.IsTransfer() || t.Date.Before(floor) || t.Date.After(now) {
 			continue
 		}
-		if conv := convertMinor(t.Amount.Amount, t.Amount.Currency, base, rates); conv > best {
-			best = conv
+		if worth, err := rates.Convert(t.Amount, base); err == nil {
+			best = max(best, worth.Amount)
 		}
 	}
 	return best
@@ -231,56 +253,68 @@ func (a *App) waterfallProposalFor(now time.Time, income int64, base string, rat
 	for _, ac := range accts {
 		acctByID[ac.ID] = ac
 	}
+	skip := func(g domain.Goal, account string, reason WaterfallSkipReason, code string) {
+		proposal.Skipped = append(proposal.Skipped, WaterfallSkipped{GoalID: g.ID, GoalName: g.Name, AccountName: account, Reason: reason, Currency: code})
+	}
 
 	// Per-account free balance (XC7): real balance minus every existing earmark.
 	free := waterfall.AccountFree{}
 	quotas := make([]waterfall.GoalQuota, 0, len(allGoals))
+	remainingOf := map[string]int64{}
 	for _, g := range goals.FundingOrdered(allGoals) {
 		if g.Archived || !g.IsFinancial() || g.IsPaused(now) {
 			continue
 		}
-		complete, err := goals.IsComplete(g)
-		if err != nil || complete {
+		plan, err := goalplan.Of(g, rates, now)
+		if err != nil {
+			a.log.Warn("payday waterfall: goal left out", "goal", g.ID, "err", err)
+			continue
+		}
+		if plan.Reached() {
 			continue
 		}
 		linked := g.LinkedAccountIDs()
 		if len(linked) == 0 {
-			proposal.Skipped = append(proposal.Skipped, WaterfallSkipped{
-				GoalID: g.ID, GoalName: g.Name, Reason: SkipNoLinkedAccount,
-			})
+			skip(g, "", SkipNoLinkedAccount, "")
 			continue
 		}
 		acctID := linked[0]
-		acc, hasAcct := acctByID[acctID]
-		if hasAcct && acc.Class == domain.ClassLiability {
-			proposal.Skipped = append(proposal.Skipped, WaterfallSkipped{
-				GoalID: g.ID, GoalName: g.Name, AccountName: acc.Name, Reason: SkipLiabilityAccount,
-			})
+		acc := acctByID[acctID]
+		if acc.Class == domain.ClassLiability {
+			skip(g, acc.Name, SkipLiabilityAccount, "")
 			continue
 		}
-		m, ok, err := goals.MonthlyAssignment(g, now)
-		if err != nil || !ok || m.Amount <= 0 {
-			proposal.Skipped = append(proposal.Skipped, WaterfallSkipped{
-				GoalID: g.ID, GoalName: g.Name, AccountName: acc.Name, Reason: SkipNoMonthlyQuota,
-			})
+		if !plan.Known() {
+			skip(g, acc.Name, SkipNoRate, plan.Missing[0])
 			continue
 		}
-		quotaMinor := convertMinor(m.Amount, m.Currency, base, rates)
-		if quotaMinor <= 0 {
-			proposal.Skipped = append(proposal.Skipped, WaterfallSkipped{
-				GoalID: g.ID, GoalName: g.Name, AccountName: acc.Name, Reason: SkipNoMonthlyQuota,
-			})
+		if plan.Part != nil && plan.Needs.IsZero() {
+			continue // It has its part of this month, so Goals asks for nothing more.
+		}
+		quota, err := rates.Convert(plan.Needs, base)
+		remaining, bad := rates.Convert(plan.ToGo, base)
+		if err = errors.Join(err, bad); err != nil {
+			a.log.Warn("payday waterfall: goal left out", "goal", g.ID, "err", err)
 			continue
 		}
+		if !quota.IsPositive() {
+			skip(g, acc.Name, SkipNoMonthlyQuota, "")
+			continue
+		}
+		quotaMinor := quota.Amount
 		if _, seen := free[acctID]; !seen {
-			free[acctID] = a.accountFreeToEarmarkIndexed(acctID, acctByID, allGoals, base, rates)
+			var missing string
+			if free[acctID], missing = a.freeToEarmark(acc, allGoals, base, rates); missing != "" {
+				delete(free, acctID)
+				skip(g, acc.Name, SkipNoRate, missing)
+				continue
+			}
 		}
 		if free[acctID] <= 0 {
-			proposal.Skipped = append(proposal.Skipped, WaterfallSkipped{
-				GoalID: g.ID, GoalName: g.Name, AccountName: acc.Name, Reason: SkipNoFreeBalance,
-			})
+			skip(g, acc.Name, SkipNoFreeBalance, "")
 			continue
 		}
+		remainingOf[g.ID] = remaining.Amount
 		quotas = append(quotas, waterfall.GoalQuota{
 			GoalID:     g.ID,
 			Name:       g.Name,
@@ -296,12 +330,6 @@ func (a *App) waterfallProposalFor(now time.Time, income int64, base string, rat
 	funded := make(map[string]int64, len(plan.Lines))
 	for _, l := range plan.Lines {
 		funded[l.GoalID] = l.AmountMinor
-	}
-	remainingOf := map[string]int64{}
-	for _, g := range allGoals {
-		if rem, err := goals.CoveredRemaining(g); err == nil {
-			remainingOf[g.ID] = convertMinor(rem.Amount, rem.Currency, base, rates)
-		}
 	}
 	for _, q := range quotas {
 		short := q.QuotaMinor - funded[q.GoalID]
@@ -326,84 +354,111 @@ func (a *App) waterfallProposalFor(now time.Time, income int64, base string, rat
 	return proposal
 }
 
-// accountFreeToEarmarkIndexed computes the account's real balance (in base
-// currency minor units) minus what every goal already earmarks against it,
-// using the pre-indexed account map and the per-account ledger index so
-// waterfall evaluation stays O(T) overall instead of scanning the full ledger
-// per linked account. Never negative.
-func (a *App) accountFreeToEarmarkIndexed(acctID string, acctByID map[string]domain.Account, allGoals []domain.Goal, base string, rates currency.Rates) int64 {
-	acc, ok := acctByID[acctID]
-	if !ok {
-		return 0
+// freeToEarmark is the largest amount in the base currency that is worth no more than what an account
+// holds beyond what every goal has set aside there. missing is a currency without an exchange rate, and
+// nothing is known then.
+func (a *App) freeToEarmark(account domain.Account, all []domain.Goal, base string, rates currency.Rates) (free int64, missing string) {
+	if account.ID == "" {
+		return 0, ""
 	}
-	bal, err := ledger.Balance(acc, a.TransactionsByAccount(acctID))
+	for _, code := range append([]string{account.Currency}, setAsideIn(account.ID, all)...) {
+		if code != "" && !rates.Has(code) {
+			return 0, code
+		}
+	}
+	room, err := a.earmarkRoom(account, all, rates)
+	if err == nil {
+		room, err = goals.MostWithin(room, base, rates)
+	}
 	if err != nil {
-		a.log.Warn("payday waterfall: balance lookup failed", "account", acctID, "err", err)
-		return 0
+		a.log.Warn("payday waterfall: free balance not known", "account", account.ID, "err", err)
+		return 0, ""
 	}
-	balMinor := convertMinor(bal.Amount, bal.Currency, base, rates)
-	free := balMinor - goals.AccountEarmarkedMinor(allGoals, acctID, "")
-	if free < 0 {
-		return 0
-	}
-	return free
+	return room.Amount, ""
 }
 
-// ApplyWaterfall writes the proposal's funding lines as virtual earmarks (merging
-// into an existing earmark against the same account, matching the leftover-sweep
-// write path) and stamps the waterfall as handled so it stops re-proposing. It
-// never posts a transaction and never auto-commits — the caller invokes it only on
-// the user's explicit approval, then persists (RequestPersist). handledUpTo is the
-// income cut-off to stamp (typically the caller's `now`).
+// setAsideIn returns the currencies in which money is set aside in an account.
+func setAsideIn(accountID string, all []domain.Goal) []string {
+	var codes []string
+	for _, g := range all {
+		for _, allocation := range g.Allocations {
+			if allocation.AccountID == accountID {
+				codes = append(codes, allocation.Amount.Currency)
+			}
+		}
+	}
+	return codes
+}
+
+// earmarkRoom is what an account holds beyond what goals have set aside there, in its currency.
+func (a *App) earmarkRoom(account domain.Account, all []domain.Goal, rates currency.Rates) (money.Money, error) {
+	balance, err := ledger.Balance(account, a.TransactionsByAccount(account.ID))
+	if err != nil {
+		return money.Money{}, err
+	}
+	return goals.EarmarkRoom(account, balance, all, rates)
+}
+
+// ApplyWaterfall sets the amounts of a proposal aside, each in the currency of what is set aside in that
+// account already, or else in the one of the account. It writes them down as Goals does, so that this
+// month's part is not asked for twice, and stamps the income as handled so that it stops proposing. It
+// never posts a transaction. The caller invokes it only when the user approves, then persists
+// (RequestPersist). handledUpTo is the income cut-off to stamp (typically the caller's now).
+//
+// When an amount cannot be converted, it returns the error and nothing has changed.
 func (a *App) ApplyWaterfall(proposal WaterfallProposal, handledUpTo time.Time) error {
+	if err := a.roleGuard(); err != nil {
+		return err
+	}
 	if len(proposal.Lines) == 0 {
 		return fmt.Errorf("appstate: waterfall: nothing to fund")
 	}
+	rates := a.Settings().RatesIn(a.baseCurrency())
+	all, accounts := slices.Clone(a.Goals()), a.Accounts()
+	var changed []int
 	for _, line := range proposal.Lines {
 		if line.AmountMinor <= 0 {
 			continue
 		}
-		var target domain.Goal
-		found := false
-		for _, g := range a.Goals() {
-			if g.ID == line.GoalID {
-				target = g
-				found = true
-				break
-			}
-		}
-		if !found {
-			a.log.Warn("payday waterfall: goal vanished before apply", "goal", line.GoalID)
+		i := slices.IndexFunc(all, func(g domain.Goal) bool { return g.ID == line.GoalID })
+		at := slices.IndexFunc(accounts, func(account domain.Account) bool { return account.ID == line.AccountID })
+		if i < 0 || at < 0 {
+			a.log.Warn("payday waterfall: goal or account vanished before apply", "goal", line.GoalID, "account", line.AccountID)
 			continue
 		}
-		cur := target.TargetAmount.Currency
-		if cur == "" {
-			cur = proposal.Currency
+		account := accounts[at]
+		amount, err := rates.Convert(money.New(line.AmountMinor, proposal.Currency), account.Currency)
+		if err != nil {
+			return fmt.Errorf("appstate: waterfall: goal %q: %w", line.GoalID, err)
 		}
-		amtMinor := convertMinor(line.AmountMinor, proposal.Currency, cur,
-			currency.Rates{Base: a.baseCurrency(), Rates: a.Settings().FXRates})
-		merged := false
-		for i, al := range target.Allocations {
-			if al.AccountID == line.AccountID {
-				target.Allocations[i].Amount = money.New(al.Amount.Amount+amtMinor, al.Amount.Currency)
-				merged = true
-				break
-			}
+		room, err := a.earmarkRoom(account, all, rates)
+		if err != nil {
+			return fmt.Errorf("appstate: waterfall: account %q: %w", line.AccountID, err)
 		}
-		if !merged {
-			target.Allocations = append(target.Allocations, domain.GoalAllocation{
-				AccountID: line.AccountID,
-				Amount:    money.New(amtMinor, cur),
-			})
+		// Rounding several amounts can come to a cent more than there is.
+		amount.Amount = min(amount.Amount, room.Amount)
+		if !amount.IsPositive() {
+			continue
 		}
-		if err := a.PutGoal(target); err != nil {
-			return fmt.Errorf("appstate: waterfall: save goal %q: %w", line.GoalID, err)
+		goal, err := goals.Earmark(all[i], account, amount, rates)
+		if err == nil {
+			goal, err = goal.RecordContributionChecked(domain.GoalContribution{AccountID: account.ID, At: handledUpTo, Amount: amount})
+		}
+		if err != nil {
+			return fmt.Errorf("appstate: waterfall: goal %q: %w", line.GoalID, err)
+		}
+		all[i] = goal
+		changed = append(changed, i)
+	}
+	for _, i := range changed {
+		if err := a.PutGoal(all[i]); err != nil {
+			return fmt.Errorf("appstate: waterfall: save goal %q: %w", all[i].ID, err)
 		}
 	}
 	if err := a.SetKV(waterfallStampKVKey, handledUpTo.Format(time.RFC3339)); err != nil {
 		return fmt.Errorf("appstate: waterfall: stamp: %w", err)
 	}
-	a.log.Info("payday waterfall applied", "lines", len(proposal.Lines), "funded", proposal.FundedMinor)
+	a.log.Info("payday waterfall applied", "lines", len(changed))
 	return nil
 }
 

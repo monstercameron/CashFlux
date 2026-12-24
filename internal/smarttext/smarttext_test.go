@@ -97,6 +97,12 @@ func TestParseWish(t *testing.T) {
 		// Decimal amounts.
 		{"save $99.99 for a book", "Book", 9999, true},
 
+		{"save $19.99 for a mug", "Mug", 1999, true},
+		{"save 12,50 for lunch", "Lunch", 1250, true},
+		{"save 1.500,50 for a bike", "Bike", 150050, true},
+		{"iPhone 15 for $800", "Iphone 15", 80000, true},
+		{"save 1,2,3 for a car", "", 0, false},
+
 		// "I want to" prefix.
 		{"i want to save $200 for shoes", "Shoes", 20000, true},
 
@@ -108,7 +114,7 @@ func TestParseWish(t *testing.T) {
 	}
 
 	for _, tc := range cases {
-		name, minor, ok := smarttext.ParseWish(tc.in)
+		name, minor, ok := smarttext.ParseWish(tc.in, 2)
 		if ok != tc.wantOK {
 			t.Errorf("ParseWish(%q) ok=%v; want %v", tc.in, ok, tc.wantOK)
 			continue
@@ -121,6 +127,11 @@ func TestParseWish(t *testing.T) {
 		}
 		if minor != tc.wantMinor {
 			t.Errorf("ParseWish(%q) minor=%d; want %d", tc.in, minor, tc.wantMinor)
+		}
+	}
+	for decimals, want := range map[int]int64{0: 800, 3: 800000} {
+		if _, minor, ok := smarttext.ParseWish("trip 800", decimals); !ok || minor != want {
+			t.Errorf("800 with %d decimals = %d, %v, want %d", decimals, minor, ok, want)
 		}
 	}
 }

@@ -4,11 +4,12 @@ package reconcile
 
 import (
 	"testing"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 )
 
-func TestUnclearedKeepsOnlyThisAccountsUnclearedRows(t *testing.T) {
+func TestUnclearedThroughKeepsOnlyThisAccountsUnclearedRows(t *testing.T) {
 	txns := []domain.Transaction{
 		{ID: "a1", AccountID: "a", Cleared: false},
 		{ID: "a2", AccountID: "a", Cleared: true},
@@ -28,9 +29,9 @@ func TestUnclearedKeepsOnlyThisAccountsUnclearedRows(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := Uncleared(tt.accountID, tt.txns)
+			got, _ := UnclearedThrough(tt.accountID, tt.txns, time.Time{})
 			if len(got) != len(tt.want) {
-				t.Fatalf("Uncleared = %d rows, want %d", len(got), len(tt.want))
+				t.Fatalf("UnclearedThrough = %d rows, want %d", len(got), len(tt.want))
 			}
 			for i, id := range tt.want {
 				if got[i].ID != id {

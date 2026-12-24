@@ -29,7 +29,7 @@ func enc33SetGlobal(name string, value any) {
 
 func enc33Fixture(t *testing.T) {
 	t.Helper()
-	oldIDB, oldCrypto := js.Global().Get("indexedDB"), js.Global().Get("crypto")
+	oldIDB, oldFakeIDB, oldCrypto := js.Global().Get("indexedDB"), js.Global().Get("__fakeIDB"), js.Global().Get("crypto")
 	if !oldCrypto.Truthy() || !oldCrypto.Get("subtle").Truthy() {
 		js.Global().Set("crypto", js.Global().Get("require").Invoke("node:crypto").Get("webcrypto"))
 	}
@@ -43,6 +43,7 @@ func enc33Fixture(t *testing.T) {
 	t.Cleanup(func() {
 		clearRefreshMemory()
 		js.Global().Set("indexedDB", oldIDB)
+		js.Global().Set("__fakeIDB", oldFakeIDB)
 		js.Global().Set("crypto", oldCrypto)
 		enc33SetGlobal("navigator", oldNavigator)
 	})

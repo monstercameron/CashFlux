@@ -1,0 +1,179 @@
+// SPDX-License-Identifier: MIT
+
+package transactions
+
+import (
+	"context"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
+
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
+)
+
+// opening says what the listed transactions come to, and what needs a decision. Nothing to list has
+// no answer: the empty view speaks for it.
+func (p *ledger) opening(ctx context.Context, s sheet) *design.Opening {
+	if s.look.layout == reviewing {
+		return p.reviewOpening(s)
+	}
+	out := &design.Opening{Answer: answer(ctx, s)}
+	if s.About != nil {
+		page := map[transactions.AboutKind]string{transactions.AboutAccount: "/accounts", transactions.AboutBudget: "/budgets", transactions.AboutEvent: "/events"}[s.About.Kind]
+		out.Links = []widgets.Action{{ID: "about", Label: kit.Msg("web.transactions.about." + string(s.About.Kind)), Href: page + "?open=" + url.QueryEscape(s.About.ID)}}
+	}
+	if id := s.look.view().ImportID; id != "" && s.CanEdit {
+		out.Links = append(out.Links, widgets.Action{ID: "take-back", Label: kit.Msg("web.transactions.takeBack"), Href: "/documents?takeback=" + url.QueryEscape(id)})
+	}
+	for _, concern := range s.Concerns {
+		out.Attention = append(out.Attention, p.attention(ctx, concern, s.CanEdit))
+	}
+	return out
+}
+
+func answer(ctx context.Context, s sheet) []design.Sentence {
+	a := s.Answer
+	spent, in, out := figure("spent", a.Spent, design.Plain), figure("in", a.In, design.Good), figure("out", a.Out, design.Plain)
+	back, moved := figure("back", a.Back, design.Good), figure("moved", a.Moved, design.Plain)
+	count := design.Figure("count", strconv.Itoa(a.Count), design.Plain)
+	name := design.Word("name", "")
+	if s.About != nil {
+		name.Text = s.About.Name
+	}
+	found := design.SayCount("web.transactions.found", a.Count, count)
+	var said []design.Sentence
+	switch a.Case {
+	case transactions.NothingListed, transactions.Uncounted:
+		if a.Case == transactions.NothingListed {
+			return nil
+		}
+		said = append(said, found)
+	case transactions.SpentAndIn, transactions.OnlySpent, transactions.OnlyIn, transactions.CameBack, transactions.OnlyMoved:
+		key, days := span(ctx, a, s.Today)
+		said = append(said, design.Say("web.transactions.answer."+string(a.Case)+key, append(days, spent, in, back, moved)...))
+	case transactions.OneAccount:
+		said = append(said, holding(a, name, in, out))
+	case transactions.OneBudget, transactions.OneEvent:
+		said = append(said, design.SayCount("web.transactions.answer."+string(a.Case), a.Count, count, name, spent))
+	case transactions.Found:
+		said = append(said, found)
+	default:
+		// Only what was spent on them has a plural, "on it" and "on them".
+		said = append(said, found, design.SayCount("web.transactions."+string(a.Case), a.Count, spent, in, back))
+	}
+	switch a.Also {
+	case transactions.AlsoNoRate:
+		if slices.ContainsFunc(s.Concerns, func(c transactions.Concern) bool { return c.Kind == transactions.ConcernNoRate }) {
+			break // said below, with what to do about it
+		}
+		said = append(said, design.Say("web.transactions.also.rate", design.Word("currencies", strings.Join(a.Missing, ", "))))
+	case transactions.AlsoParts:
+		said = append(said, design.Say("web.transactions.also.parts"))
+	case transactions.AlsoLeftOut, transactions.AlsoLater:
+		said = append(said, design.SayCount("web.transactions.also."+string(a.Also), a.AlsoCount, design.Figure("count", strconv.Itoa(a.AlsoCount), design.Plain)))
+	}
+	return said
+}
+
+func figure(name string, total kernel.Total, tone design.Tone) design.Part {
+	return design.Figure(name, design.AmountText(total.Amount), tone)
+}
+
+func holding(a transactions.Answer, name, in, out design.Part) design.Sentence {
+	if a.Balance == nil {
+		return design.Say("web.transactions.answer.flow", name, in, out)
+	}
+	key := "web.transactions.answer.holds"
+	if a.Owed {
+		key = "web.transactions.answer.owes"
+	}
+	return design.Say(key, name, design.Figure("balance", design.AmountText(*a.Balance), design.Plain), in, out)
+}
+
+// span is the end of the key for the days of an answer, and the days themselves.
+func span(ctx context.Context, a transactions.Answer, today time.Time) (string, []design.Part) {
+	switch a.Span {
+	case transactions.SoFar, transactions.OneMonth:
+		return "." + string(a.Span), []design.Part{design.Word("month", monthName(a.From, today))}
+	case transactions.Between:
+		to := a.To
+		if to.IsZero() {
+			to = today
+		}
+		from, until := ends(ctx, design.Day, a.From, to, today)
+		last := design.Word("to", until)
+		if a.From.Equal(to) {
+			return ".day", []design.Part{design.Word("day", capital(onDay(ctx, to, today)))}
+		}
+		if a.From.IsZero() {
+			return ".until", []design.Part{last}
+		}
+		return ".range", []design.Part{design.Word("from", from), last}
+	}
+	return ".all", nil
+}
+
+// ends are the first and the last day of a span, as day writes them: design.Day or design.DayAlone. In two different years both say theirs: "Jan 12,
+// 2022 to Dec 4" would read as the December of 2022.
+func ends(ctx context.Context, write func(ctx context.Context, day, today time.Time) string, from, to, today time.Time) (first, last string) {
+	apart := !from.IsZero() && !to.IsZero() && from.Year() != to.Year()
+	name := func(day time.Time) string {
+		text := write(ctx, day, today)
+		// The year goes to what ends with the short form, with or without an article before it.
+		if short := design.DateText(day, design.DayShort); apart && strings.HasSuffix(text, short) {
+			return strings.TrimSuffix(text, short) + design.DateText(day, design.DayFull)
+		}
+		return text
+	}
+	return name(from), name(to)
+}
+
+// monthName leaves out the year while there is no doubt about it.
+func monthName(month, today time.Time) string {
+	if month.Year() == today.Year() {
+		return design.DateText(month, design.MonthName)
+	}
+	return design.Month(month)
+}
+
+func (p *ledger) attention(ctx context.Context, concern transactions.Concern, canEdit bool) design.Attention {
+	key := "web.transactions.alert." + string(concern.Kind)
+	out := design.Attention{ID: string(concern.Kind), Tone: design.Watch, Action: widgets.Action{ID: string(concern.Kind), Label: kit.Msg(key + ".do")}}
+	out.Text = design.SayCount(key, concern.Count, design.Word("currencies", strings.Join(concern.Missing, ", ")))
+	switch concern.Kind {
+	case transactions.ConcernLimit:
+		out.ID += concern.View.ID
+		parts := []design.Part{design.Word("view", concern.View.Name), figure("spent", concern.Spent, design.Watch)}
+		if limit := concern.View.Limit; limit != nil {
+			parts = append(parts, design.Word("limit", design.AmountText(*limit)))
+		}
+		out.Text = design.Say(key, parts...)
+		if !canEdit {
+			out.Action.OnClick = func() { p.show(words(concern.View.View)) }
+			break
+		}
+		out.Action.Label = kit.Msg("web.transactions.alert.limit.remove")
+		out.Action.OnClick = func() {
+			p.run(ctx, "web.transactions.did.limit", func(ctx context.Context) (kernel.Receipt, error) { return p.area.RemoveLimit(ctx, concern.View.ID) })
+		}
+	case transactions.ConcernWaiting:
+		// Only what to do first. The review behind the button has the rest, by its reasons.
+		if len(concern.Tiers) > 0 {
+			first := concern.Tiers[0]
+			out.Text = design.SayCount(key+"."+string(first.Kind), first.Count)
+		}
+		out.Action.OnClick = p.review
+	case transactions.ConcernTwice:
+		out.Action.Href = "/duplicates"
+	case transactions.ConcernNoRate:
+		out.Action.Href = "/settings?view=currencies"
+	}
+	return out
+}

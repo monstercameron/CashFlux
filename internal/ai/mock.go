@@ -28,16 +28,16 @@ type Provider interface {
 	// Chat sends a plain-text chat request and returns the assistant's response
 	// plus token usage, or an error string. The returned func() aborts an
 	// in-flight call; after abort, neither callback fires.
-	Chat(apiKey, baseURL, model string, messages []Message, temperature float64, onResult func(string, Usage), onError func(string)) func()
+	Chat(apiKey, model string, messages []Message, temperature float64, onResult func(string, Usage), onError func(string)) func()
 
 	// VisionChat sends a multimodal request (text + one image URL) and returns
 	// the assistant's plain-text response plus usage.
-	VisionChat(apiKey, baseURL, model, systemPrompt, userText, imageURL string, temperature float64, onResult func(string, Usage), onError func(string)) func()
+	VisionChat(apiKey, model, systemPrompt, userText, imageURL string, temperature float64, onResult func(string, Usage), onError func(string)) func()
 
 	// StructuredVisionChat sends a multimodal request whose reply is
 	// schema-constrained JSON. The content string in onResult is a JSON object
 	// matching the given schema — decode with json.Unmarshal.
-	StructuredVisionChat(apiKey, baseURL, model, systemPrompt, userText, imageURL string, temperature float64, schemaName string, schema []byte, onResult func(string, Usage), onError func(string)) func()
+	StructuredVisionChat(apiKey, model, systemPrompt, userText, imageURL string, temperature float64, schemaName string, schema []byte, onResult func(string, Usage), onError func(string)) func()
 }
 
 // MockProvider is a deterministic, offline AI backend for development and
@@ -110,14 +110,14 @@ func userTurn(messages []Message) string {
 
 // Chat satisfies Provider. The mock fires onResult synchronously with a canned
 // reply and returns a no-op cancel.
-func (m MockProvider) Chat(_, _, _ string, messages []Message, _ float64, onResult func(string, Usage), _ func(string)) func() {
+func (m MockProvider) Chat(_, _ string, messages []Message, _ float64, onResult func(string, Usage), _ func(string)) func() {
 	onResult(m.canned(userTurn(messages)), mockUsage)
 	return mockNoop
 }
 
 // VisionChat satisfies Provider. The mock ignores the image URL and returns a
 // canned receipt/vision reply based on the user-text hint.
-func (m MockProvider) VisionChat(_, _, _, _, userText, _ string, _ float64, onResult func(string, Usage), _ func(string)) func() {
+func (m MockProvider) VisionChat(_, _, _, userText, _ string, _ float64, onResult func(string, Usage), _ func(string)) func() {
 	onResult(m.canned("vision "+userText), mockUsage)
 	return mockNoop
 }
@@ -125,7 +125,7 @@ func (m MockProvider) VisionChat(_, _, _, _, userText, _ string, _ float64, onRe
 // StructuredVisionChat satisfies Provider. It validates that the provided schema
 // is well-formed JSON (so callers catch schema bugs early), then returns a canned
 // JSON string keyed on schemaName. The reply is compatible with json.Unmarshal.
-func (m MockProvider) StructuredVisionChat(_, _, _, _, _, _ string, _ float64, schemaName string, schema []byte, onResult func(string, Usage), onError func(string)) func() {
+func (m MockProvider) StructuredVisionChat(_, _, _, _, _ string, _ float64, schemaName string, schema []byte, onResult func(string, Usage), onError func(string)) func() {
 	if len(schema) > 0 {
 		var check json.RawMessage
 		if err := json.Unmarshal(schema, &check); err != nil {

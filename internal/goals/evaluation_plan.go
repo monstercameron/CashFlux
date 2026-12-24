@@ -71,9 +71,7 @@ func (e Evaluation) Project(g domain.Goal, monthly money.Money, from time.Time) 
 	if monthly.Amount <= 0 {
 		return time.Time{}, false, nil
 	}
-	if g.IsPaused(from) {
-		from = g.PausedUntil
-	}
+	from = SavingFrom(g, from)
 	payments := rem / monthly.Amount
 	if rem%monthly.Amount != 0 {
 		payments++
@@ -82,7 +80,7 @@ func (e Evaluation) Project(g domain.Goal, monthly money.Money, from time.Time) 
 	if payments > maxWorkableMonths {
 		return time.Time{}, false, nil
 	}
-	return dateutil.AddMonths(from, int(payments)-1), true, nil
+	return dateutil.AddMonthsClamped(from, int(payments)-1), true, nil
 }
 
 // SliderRange sizes a contribution planner from known coverage without creating
@@ -129,4 +127,19 @@ func (e Evaluation) SliderRange(g domain.Goal, rates currency.Rates) (lo, hi, st
 		}
 	}
 	return money.New(lower, g.TargetAmount.Currency), money.New(upper, g.TargetAmount.Currency), money.New(st, g.TargetAmount.Currency), true
+}
+
+// roundStep rounds a raw step size to a friendly increment (whole dollars where
+// possible) so the slider snaps to readable amounts rather than odd cents.
+func roundStep(raw int64) int64 {
+	switch {
+	case raw <= 0:
+		return 1
+	case raw < 100:
+		return raw // sub-dollar goals: keep the fine step
+	case raw < 1000: // under $10: snap to the nearest dollar
+		return (raw / 100) * 100
+	default: // snap to the nearest $5
+		return (raw / 500) * 500
+	}
 }

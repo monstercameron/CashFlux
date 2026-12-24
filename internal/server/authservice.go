@@ -779,6 +779,18 @@ func (s *authServer) RequestDevicePairing(ctx context.Context, req backendrpc.Re
 // imperceptible to a human is far simpler than a subscription registry
 // built for a fundamentally different traffic shape.
 func (s *authServer) WatchPairingStatusRPC(req backendrpc.WatchPairingStatusRequest, stream grpc.ServerStream) error {
+	return s.watchPairingStatus(stream.Context(), req, nil, time.Second, func(ev backendrpc.PairingStatusEvent) error {
+		return stream.SendMsg(&ev)
+	})
+}
+
+func (s *authServer) watchPairingStatus(
+	ctx context.Context,
+	req backendrpc.WatchPairingStatusRequest,
+	stop <-chan struct{},
+	pollInterval time.Duration,
+	send func(backendrpc.PairingStatusEvent) error,
+) error {
 	if s == nil || s.store == nil {
 		return status.Error(codes.FailedPrecondition, "store is not configured")
 	}
@@ -790,12 +802,16 @@ func (s *authServer) WatchPairingStatusRPC(req backendrpc.WatchPairingStatusRequ
 	if !s.watchPairingStatusLimiter.allow(deviceID, now) || !s.watchPairingStatusGlobalLimiter.allow(watchPairingStatusGlobalLimiterKey, now) {
 		return status.Error(codes.ResourceExhausted, "too many watch requests — try again in a minute")
 	}
-	const pollInterval = time.Second
+	if pollInterval <= 0 {
+		pollInterval = time.Second
+	}
 	ticker := time.NewTicker(pollInterval)
 	defer ticker.Stop()
 	for {
 		select {
-		case <-stream.Context().Done():
+		case <-ctx.Done():
+			return nil
+		case <-stop:
 			return nil
 		case <-ticker.C:
 			pd, ok, err := s.store.GetPendingDevice(deviceID)
@@ -809,7 +825,7 @@ func (s *authServer) WatchPairingStatusRPC(req backendrpc.WatchPairingStatusRequ
 				if time.Now().UTC().Before(pd.ExpiresAt) {
 					continue
 				}
-				_ = stream.SendMsg(&backendrpc.PairingStatusEvent{Status: "expired"})
+				_ = send(backendrpc.PairingStatusEvent{Status: "expired"})
 				return nil
 			}
 			ev := backendrpc.PairingStatusEvent{Status: pd.Status}
@@ -822,7 +838,7 @@ func (s *authServer) WatchPairingStatusRPC(req backendrpc.WatchPairingStatusRequ
 			if pd.Status == PendingDeviceStatusApproved || pd.Status == PendingDeviceStatusRedeemed {
 				ev.PairingCode = pd.PairingCode
 			}
-			if err := stream.SendMsg(&ev); err != nil {
+			if err := send(ev); err != nil {
 				return err
 			}
 			return nil
@@ -1035,6 +1051,10 @@ const refreshReuseGrace = 10 * time.Second
 // configured grace window receives a fresh access token and the existing
 // successor refresh token; any other reuse revokes the family.
 func (s *authServer) RefreshToken(ctx context.Context, req backendrpc.RefreshTokenRequest) (backendrpc.TokenPairResponse, error) {
+	return s.refreshTokenWithBinding(ctx, req, grpcRefreshBinding(ctx), "grpc")
+}
+
+func (s *authServer) refreshTokenWithBinding(ctx context.Context, req backendrpc.RefreshTokenRequest, binding, transport string) (backendrpc.TokenPairResponse, error) {
 	if s == nil || s.store == nil {
 		return backendrpc.TokenPairResponse{}, status.Error(codes.FailedPrecondition, "store is not configured")
 	}
@@ -1055,7 +1075,6 @@ func (s *authServer) RefreshToken(ctx context.Context, req backendrpc.RefreshTok
 	if err != nil {
 		return backendrpc.TokenPairResponse{}, status.Error(codes.Internal, "session issue failed")
 	}
-	binding := grpcRefreshBinding(ctx)
 	presentedHash := sessionTokenHash(refreshToken)
 	session, rotated, err := s.store.RotateRefreshSessionBound(claims.JTI, presentedHash, binding, now, successor)
 	if err != nil {
@@ -1076,14 +1095,14 @@ func (s *authServer) RefreshToken(ctx context.Context, req backendrpc.RefreshTok
 					return backendrpc.TokenPairResponse{}, status.Error(codes.PermissionDenied, "account is suspended")
 				}
 				s.auditActor(ctx, session.UserID, "auth.token.refresh.grace", "session_family", session.FamilyID)
-				slog.InfoContext(ctx, "refresh token reuse grace granted", "transport", "grpc", "family_id", session.FamilyID)
+				slog.InfoContext(ctx, "refresh token reuse grace granted", "transport", transport, "family_id", session.FamilyID)
 				return pair, nil
 			}
 		}
 		if strings.TrimSpace(session.FamilyID) != "" {
 			_ = s.store.RevokeRefreshSessionFamily(session.FamilyID, now)
 			s.auditActor(ctx, session.UserID, "auth.token.reuse", "session_family", session.FamilyID)
-			slog.WarnContext(ctx, "refresh token reuse revoked session family", "transport", "grpc", "family_id", session.FamilyID)
+			slog.WarnContext(ctx, "refresh token reuse revoked session family", "transport", transport, "family_id", session.FamilyID)
 		}
 		return backendrpc.TokenPairResponse{}, status.Error(codes.Unauthenticated, "refresh token is invalid")
 	}
@@ -1123,7 +1142,11 @@ func grpcRefreshBinding(ctx context.Context) string {
 	if !ok || len(md.Get("x-cashflux-device-id")) == 0 {
 		return ""
 	}
-	deviceID := strings.TrimSpace(md.Get("x-cashflux-device-id")[0])
+	return refreshBindingFromDeviceID(md.Get("x-cashflux-device-id")[0])
+}
+
+func refreshBindingFromDeviceID(deviceID string) string {
+	deviceID = strings.TrimSpace(deviceID)
 	if deviceID == "" {
 		return ""
 	}

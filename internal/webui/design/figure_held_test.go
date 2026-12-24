@@ -1,0 +1,90 @@
+// SPDX-License-Identifier: MIT
+
+//go:build !js || !wasm
+
+package design_test
+
+import (
+	"testing"
+
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
+)
+
+func heldPart(id string, minor int64) design.HeldPart {
+	return design.HeldPart{ID: id, Name: "The " + id, Amount: money.New(minor, "USD"), Note: "some of it"}
+}
+
+func TestHeldBarsHaveOneScale(t *testing.T) {
+	house := rx.New(int64(300_000))
+	s := showpiece(t, design.ShowpieceOpts{Picture: design.HeldPicture(design.HeldOpts{
+		Owned: func(t *rx.Track) design.HeldSide {
+			return design.HeldSide{Says: "You own much", Parts: []design.HeldPart{heldPart("house", house.Get(t)), heldPart("savings", 100_000)}}
+		},
+		Owed: rx.Const(design.HeldSide{Says: "You owe less", Parts: []design.HeldPart{heldPart("mortgage", 200_000)}}),
+	})})
+	check := func(id, start, size string) {
+		t.Helper()
+		part := s.QueryAll(`[data-part="` + id + `"]`)[0]
+		a, _ := part.CSSVar("--start")
+		if b, _ := part.CSSVar("--size"); a != start || b != size {
+			t.Errorf("%s starts at %s and takes %s, want %s and %s", id, a, b, start, size)
+		}
+	}
+	check("house", "0.000%", "75.000%")
+	check("savings", "75.000%", "25.000%")
+	check("mortgage", "0.000%", "50.000%")
+	house.Set(100_000)
+	s.Flush()
+	check("house", "0.000%", "50.000%")
+	check("savings", "50.000%", "50.000%")
+	check("mortgage", "0.000%", "100.000%")
+}
+
+func TestHeldPartsAreReadOutAndChosen(t *testing.T) {
+	var chosen []string
+	doubtful := heldPart("card", 200_000)
+	doubtful.Doubt = true
+	s := showpiece(t, design.ShowpieceOpts{Choose: func(id string) { chosen = append(chosen, id) }, Picture: design.HeldPicture(design.HeldOpts{
+		Owned: rx.Const(design.HeldSide{Parts: []design.HeldPart{heldPart("house", 300_000), heldPart("purse", 1)}}),
+		Owed:  rx.Const(design.HeldSide{Parts: []design.HeldPart{doubtful}}),
+	})})
+	slider := s.Find("slider", "Rent takes most of it")
+	says := func(want string) {
+		t.Helper()
+		if got, _ := slider.Attr("aria-valuetext"); got != want {
+			t.Errorf("it says %q, want %q", got, want)
+		}
+	}
+	press := func(key string) { slider.KeyDown(key); s.Flush() }
+	says("The card: $2,000.00, some of it") // the title speaks of what is owned
+	press("Home")
+	says("The house: $3,000.00, some of it")
+	press("ArrowRight")
+	says("The purse: $0.01, some of it") // too small to see, and still told
+	press("ArrowRight")
+	says("The card: $2,000.00, some of it")
+	press("Enter")
+	if len(chosen) != 1 || chosen[0] != "card" {
+		t.Errorf("chose %q", chosen)
+	}
+	if on, _ := s.QueryAll(`[data-part="house"]`)[0].Attr("data-on"); on != "false" {
+		t.Errorf("a part beside the one that is read out is marked %q", on)
+	}
+	for id, want := range map[string]string{"house": "false", "card": "true"} {
+		if got, _ := s.QueryAll(`[data-part="` + id + `"]`)[0].Attr("data-doubt"); got != want {
+			t.Errorf("%s in doubt: %q, want %q", id, got, want)
+		}
+	}
+}
+
+func TestHeldLeavesAnEmptySideOut(t *testing.T) {
+	s := showpiece(t, design.ShowpieceOpts{Picture: design.HeldPicture(design.HeldOpts{
+		Owned: rx.Const(design.HeldSide{}), Owed: rx.Const(design.HeldSide{Says: "You owe", Parts: []design.HeldPart{heldPart("card", 5)}}),
+	})})
+	if len(s.QueryAll(`[data-side="owned"]`)) != 0 || len(s.QueryAll(`[data-side="owed"]`)) != 1 {
+		t.Error("a side with nothing on it has a bar")
+	}
+}

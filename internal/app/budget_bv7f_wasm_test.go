@@ -12,6 +12,18 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
+// answerOf waits for an answer, but not until the time of the whole package is over.
+func answerOf(t *testing.T, answer <-chan error) error {
+	t.Helper()
+	select {
+	case err := <-answer:
+		return err
+	case <-time.After(10 * time.Second):
+		t.Fatal("no answer: this needs another save than the one that was finished")
+		return nil
+	}
+}
+
 func TestBV7FRepeatedBudgetUndoIsIncrementalAndReliable(t *testing.T) {
 	isolateDurableGlobals(t)
 	a, commits := bv6dJournal(t, true)
@@ -37,7 +49,7 @@ func TestBV7FRepeatedBudgetUndoIsIncrementalAndReliable(t *testing.T) {
 			t.Fatalf("edit %d exported the full dataset", index+1)
 		}
 		bv6dFinish(t, commit)
-		if err := <-durable; err != nil {
+		if err := answerOf(t, durable); err != nil {
 			t.Fatalf("edit %d durability: %v", index+1, err)
 		}
 
@@ -48,7 +60,7 @@ func TestBV7FRepeatedBudgetUndoIsIncrementalAndReliable(t *testing.T) {
 			t.Fatalf("undo %d exported the full dataset", index+1)
 		}
 		bv6dFinish(t, undoCommit)
-		if err := <-completed; err != nil {
+		if err := answerOf(t, completed); err != nil {
 			t.Fatalf("undo %d: %v", index+1, err)
 		}
 		got := a.Budgets()[0].Limit.Amount

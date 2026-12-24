@@ -34,7 +34,11 @@ func TestPrepareWinsGoalKindsAndSeparateRawNettedLedgers(t *testing.T) {
 		Tasks: []domain.Task{{ID: "step", Status: domain.StatusDone, RelatedType: domain.RelatedGoal, RelatedID: "checklist"}},
 	}
 	got := PrepareWins(in)
-	if !reflect.DeepEqual(got.ReachedGoals, []string{"Funded", "Checklist", "Habit", "Milestone"}) {
+	var reached []string
+	for _, goal := range got.ReachedGoals {
+		reached = append(reached, goal.Name)
+	}
+	if !reflect.DeepEqual(reached, []string{"Funded", "Checklist", "Habit", "Milestone"}) {
 		t.Fatalf("reached goals %v", got.ReachedGoals)
 	}
 	if got.NetWorthMinor != 1999800 || got.NoSpendDays != 0 || got.KeptBudgets != 1 || got.KeptPeriodKey != "2028-02" || got.Now != now {

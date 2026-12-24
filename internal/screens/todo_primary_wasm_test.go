@@ -83,36 +83,31 @@ func TestPrimaryTodoEmptyViewsAndKeyedRowState(t *testing.T) {
 	}
 }
 
-type primaryTodoSuggestionsProps struct {
-	App *appstate.App
-	Now time.Time
-}
+func primaryTodoSuggestionsFixture(app *appstate.App) ui.Node { return todoSuggestStrip(app) }
 
-func primaryTodoSuggestionsFixture(props primaryTodoSuggestionsProps) ui.Node {
-	return todoSuggestStripAt(props.App, props.Now)
-}
-
+// A balance turns old when a day begins, also while the page is open and nothing is saved.
 func TestPrimaryTodoSuggestionsRefreshAtFreshnessDeadlineWithoutWrite(t *testing.T) {
 	app := primaryTodoNotificationsApp(t)
-	deadline := time.Date(2026, 10, 20, 12, 0, 0, 0, time.UTC)
+	now := time.Date(2026, time.October, 20, 23, 59, 0, 0, time.Local)
+	app.SetClock(func() time.Time { return now })
 	account := domain.Account{ID: "checking", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking,
-		Currency: "USD", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, BalanceAsOf: deadline.AddDate(0, 0, -30)}
+		Currency: "USD", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, BalanceAsOf: time.Date(2026, time.September, 21, 12, 0, 0, 0, time.Local)}
 	if err := app.PutAccount(account); err != nil {
 		t.Fatal(err)
 	}
-	props := primaryTodoSuggestionsProps{App: app, Now: deadline.Add(-time.Nanosecond)}
 	f := render.New(t)
-	f.Render(ui.CreateElement(primaryTodoSuggestionsFixture, props))
+	f.Render(ui.CreateElement(primaryTodoSuggestionsFixture, app))
 	if byTestID(f, "div", "todo-suggest-strip") != nil {
 		t.Fatal("fresh account suggested a stale-balance task")
 	}
 	revision := app.Rev()
-	props.Now = deadline.Add(time.Nanosecond)
-	f.Render(ui.CreateElement(primaryTodoSuggestionsFixture, props))
+	now = now.Add(time.Minute)
+	uistate.BumpDataRevision()
+	f.Stabilize()
 	if app.Rev() != revision {
 		t.Fatal("fixture changed stored data instead of crossing only the clock boundary")
 	}
 	if byTestID(f, "div", "todo-suggest-strip") == nil {
-		t.Fatal("same-day freshness deadline did not invalidate suggestions")
+		t.Fatal("the day that began did not invalidate suggestions")
 	}
 }

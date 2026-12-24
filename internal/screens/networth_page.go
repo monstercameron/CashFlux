@@ -8,11 +8,11 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/attribution"
 	"github.com/monstercameron/CashFlux/internal/balancesheet"
+	"github.com/monstercameron/CashFlux/internal/kernel/networth"
 	"github.com/monstercameron/CashFlux/internal/money"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
@@ -42,7 +42,7 @@ import (
 // nwsWindowLabel names a window length the way a person would say it.
 func nwsWindowLabel(months int) string {
 	switch months {
-	case nwsAllTime:
+	case networth.AllTime:
 		return uistate.T("nws.winAll")
 	case 1:
 		return uistate.T("nws.winMonth")
@@ -64,7 +64,7 @@ func nwsWindowLabel(months int) string {
 // its own wording and carries its own preposition.
 func nwsWindowSpan(months int) string {
 	switch months {
-	case nwsAllTime:
+	case networth.AllTime:
 		return uistate.T("nws.spanAll")
 	case 1:
 		return uistate.T("nws.spanMonth")
@@ -78,7 +78,7 @@ func nwsWindowSpan(months int) string {
 // can say "where you stood 6 months ago" rather than "where you stood 6 months".
 func nwsWindowAgo(months int) string {
 	switch months {
-	case nwsAllTime:
+	case networth.AllTime:
 		return uistate.T("nws.agoAll")
 	case 1:
 		return uistate.T("nws.agoMonth")
@@ -155,16 +155,19 @@ func nwsRatioCards(v nwsView) ui.Node {
 	liquidRead := uistate.T("nws.ratioUnknownRead")
 	if h.LiquidShare.OK {
 		liquidRead = uistate.T("nws.readLiquid"+nwsBandKey(h.LiquidShare.Band),
-			fmtMoney(money.New(v.CashMinor, v.Base)))
+			fmtMoney(v.Cash))
 	}
 	runwayRead := uistate.T("nws.readRunwayUnknown")
 	if h.RunwayOK {
 		runwayRead = uistate.T("nws.readRunway"+nwsBandKey(h.RunwayBand),
-			fmtMoney(money.New(v.MonthlyExpenseMinor, v.Base)))
+			fmtMoney(v.Typical.Spending.Amount))
 	}
 	debtRead := uistate.T("nws.ratioUnknownRead")
 	if h.DebtToAsset.OK {
 		debtRead = uistate.T("nws.readDebt" + nwsBandKey(h.DebtToAsset.Band))
+	}
+	if h.RunwayOK && !v.Typical.Spending.Complete() {
+		runwayRead += " " + uistate.T("nws.runwayNoRate", strings.Join(v.Typical.Spending.Missing, ", "))
 	}
 	return Div(css.Class("nws-ratios"), Attr("data-testid", "nws-ratios"),
 		nwsRatioCard("nws-ratio-liquid", uistate.T("nws.ratioLiquid"),
@@ -182,47 +185,20 @@ func nwsRatioCards(v nwsView) ui.Node {
 // by magnitude names the cause. The residual is never offered as an
 // explanation — it is an honesty disclosure, not an answer.
 func nwsTakeaway(v nwsView) string {
-	if v.BridgeErr != nil {
-		return uistate.T("nws.windowUnavailable")
-	}
-	b := v.Bridge
-	delta := b.DeltaMinor()
-	window := nwsWindowSpan(v.Months)
+	window := nwsWindowSpan(v.Window.Months)
+	delta := v.Bridge.DeltaMinor()
 	if delta == 0 {
-		return uistate.T("nws.takeFlat", fmtMoney(money.New(b.EndMinor, v.Base)), window)
+		return uistate.T("nws.takeFlat", fmtMoney(v.Net.Amount), window)
 	}
-	var top attribution.LegKind
-	var topAbs int64
-	for _, k := range attribution.BridgeLegOrder {
-		if k == attribution.LegResidual {
-			continue
-		}
-		if a := absMinor(b.Leg(k)); a > topAbs {
-			top, topAbs = k, a
-		}
-	}
-	mag := fmtMoney(money.New(absMinor(delta), v.Base))
 	dir := "nws.takeUp"
 	if delta < 0 {
 		dir = "nws.takeDown"
 	}
-	if topAbs == 0 {
+	mag := fmtMoney(money.New(absMinor(delta), v.Base))
+	if v.Cause == nil {
 		return uistate.T(dir+"Plain", mag, window)
 	}
-	// The share is of everything that MOVED, not of the net change. Against the
-	// net change a leg can read as "99% of the move" while two other legs of
-	// £6,700 each quietly cancel out — arithmetically true and materially
-	// misleading, because it implies the others were negligible when they were
-	// not. Gross movement is the honest denominator for "how much of what
-	// happened was this".
-	var gross int64
-	for _, k := range attribution.BridgeLegOrder {
-		if k != attribution.LegResidual {
-			gross += absMinor(b.Leg(k))
-		}
-	}
-	share := topAbs * 100 / nwsAtLeastOne(gross)
-	return uistate.T(dir, mag, window, nwsLegCause(top), share)
+	return uistate.T(dir, mag, window, nwsLegCause(v.Cause.Leg), v.Cause.Percent)
 }
 
 // nwsLegCause phrases a leg as the CAUSE of a movement ("paying down debt"),
@@ -241,27 +217,19 @@ func nwsLegCause(k attribution.LegKind) string {
 	return uistate.T("nws.causeRevaluation")
 }
 
-// nwsAtLeastOne guards a share from dividing by zero.
-func nwsAtLeastOne(v int64) int64 {
-	if v < 1 {
-		return 1
-	}
-	return v
-}
-
 // nwsWindowBtnProps drives one period option.
 type nwsWindowBtnProps struct {
 	Months   int
-	Selected string
-	OnSelect func(string)
+	Selected int
+	OnSelect func(int)
 }
 
 // nwsWindowBtn is one period option. Its own component so the click hook sits at
 // a stable call-site per option rather than inside a loop.
 func nwsWindowBtn(p nwsWindowBtnProps) ui.Node {
 	val := strconv.Itoa(p.Months)
-	on := p.Selected == val
-	click := ui.UseEvent(Prevent(func() { p.OnSelect(val) }))
+	on := p.Selected == p.Months
+	click := ui.UseEvent(Prevent(func() { p.OnSelect(p.Months) }))
 	return Button(ClassStr("nws-view"+If2(on, " is-on", "")), Type("button"),
 		Attr("data-testid", "nws-win-"+val), Attr("aria-pressed", boolStr(on)),
 		OnClick(click), nwsWindowLabel(p.Months))
@@ -311,40 +279,32 @@ func nwsSlot(body ui.Node) ui.Node { return Div(css.Class("nws-slot"), body) }
 // nwsHero is the calm headline: the net figure in the display serif, the signed
 // movement over the selected window, and the two side totals. No chart junk.
 func nwsHero(v nwsView) ui.Node {
-	p := v.Latest()
-	delta := int64(0)
-	if v.BridgeErr == nil {
-		delta = v.Bridge.DeltaMinor()
-	}
+	delta := v.Bridge.DeltaMinor()
 	valCls := "nws-hero-value " + tw.Fold(tw.FontDisplay)
 	// A negative net worth is the one balance-sheet state that is unambiguously
 	// alarming, so it is the only one that turns the headline red.
-	if p.NetMinor < 0 {
+	if v.Net.Amount.IsNegative() {
 		valCls += " is-negative"
 	}
 	var deltaNode ui.Node = Fragment()
-	if v.BridgeErr != nil {
-		deltaNode = Span(css.Class("nws-hero-delta", tw.TextDim), Attr("data-testid", "nw-delta"), uistate.T("nws.windowUnavailable"))
-	} else if delta != 0 {
+	if delta != 0 {
 		arrow, tone := "▲", " "+tw.ColorClass("text-up")
 		if delta < 0 {
 			arrow, tone = "▼", ""
 		}
 		deltaNode = Span(ClassStr("nws-hero-delta"+tone), Attr("data-testid", "nw-delta"),
-			Attr("title", uistate.T("nws.deltaTitle", nwsWindowSpan(v.Months))),
-			arrow+" "+fmtMoney(money.New(absMinor(delta), v.Base))+" "+nwsWindowSpan(v.Months))
+			Attr("title", uistate.T("nws.deltaTitle", nwsWindowSpan(v.Window.Months))),
+			arrow+" "+fmtMoney(money.New(absMinor(delta), v.Base))+" "+nwsWindowSpan(v.Window.Months))
 	}
 
 	// Exclusions are disclosed, never silently folded into the figure.
 	var missingNote, byChoiceNote ui.Node = Fragment(), Fragment()
-	if v.SnapshotErr != nil {
-		missingNote = P(css.Class("err"), Attr("role", "alert"), uistate.T("networth.unavailable"))
-	} else if len(v.Snapshot.MissingCurrencies) > 0 {
+	if !v.Net.Complete() {
 		missingNote = P(css.Class("err"), Attr("role", "alert"),
-			uistate.T("accounts.nwExcludes", plural(len(v.Snapshot.ExcludedAccounts), "account"),
-				strings.Join(v.Snapshot.MissingCurrencies, ", ")))
+			uistate.T("accounts.nwExcludes", plural(len(v.NoRate), "account"),
+				strings.Join(v.Net.Missing, ", ")))
 	}
-	if n := len(v.Snapshot.ExcludedByChoice); n > 0 {
+	if n := len(v.ByChoice); n > 0 {
 		byChoiceNote = P(css.Class("t-caption", tw.TextDim), Attr("role", "status"),
 			Attr("data-testid", "nw-excludes-by-choice"), uistate.T(excludesByChoiceKey(n), n))
 	}
@@ -352,11 +312,11 @@ func nwsHero(v nwsView) ui.Node {
 	return nwsSection("", "", "", nil, Div(css.Class("nws-hero"),
 		Div(
 			ui.CreateElement(nwsQuality, nwsQualityProps{
-				Q: nwsAssessQuality(v), Base: v.Base, App: appstate.Default,
-				AsOfLine: uistate.T("nw.asOf", uistate.LoadPrefs().FormatDate(v.Now)) + " ",
+				Q: v.Quality, App: appstate.Default,
+				AsOfLine: uistate.T("nw.asOf", uistate.LoadPrefs().FormatDate(v.Today)) + " ",
 			}),
 			Div(ClassStr(valCls), Attr("data-countup", ""), Attr("data-testid", "nw-hero-value"),
-				IfElse(v.SeriesErr == nil, Text(fmtMoney(money.New(p.NetMinor, v.Base))), Text("—"))),
+				Text(fmtMoney(v.Net.Amount))),
 			deltaNode,
 			missingNote,
 			byChoiceNote,
@@ -365,12 +325,12 @@ func nwsHero(v nwsView) ui.Node {
 			Div(css.Class("nws-side", "is-assets"),
 				Span(css.Class("nws-side-label"), uistate.T("accounts.assets")),
 				Span(ClassStr("nws-side-value "+tw.Fold(tw.FontDisplay)), Attr("data-testid", "nws-assets"),
-					IfElse(v.SeriesErr == nil, Text(fmtMoney(money.New(p.AssetsMinor, v.Base))), Text("—"))),
+					Text(fmtMoney(v.Assets.Amount))),
 			),
 			Div(css.Class("nws-side", "is-liabilities"),
 				Span(css.Class("nws-side-label"), uistate.T("dashboard.liabilities")),
 				Span(ClassStr("nws-side-value "+tw.Fold(tw.FontDisplay)), Attr("data-testid", "nws-liabilities"),
-					IfElse(v.SeriesErr == nil, Text(fmtMoney(money.New(p.LiabilitiesMinor, v.Base))), Text("—"))),
+					Text(fmtMoney(v.Debts.Amount))),
 			),
 		),
 	), true)
@@ -385,25 +345,18 @@ func NetWorth() ui.Node {
 	_ = uistate.UseDataRevision().Get()
 	_ = uistate.UsePrefs().Get() // re-render when the accent/theme changes
 
-	cfg := uistate.NetWorthConfigGet()
-	window := ui.UseState(fmt.Sprintf("%d", cfg.TrendMonths))
-	view := ui.UseState(uistate.NetWorthViewGet())
+	choice := ui.UseState(netWorthChoice())
 	showFormulas := ui.UseState(false)
 
-	setWindow := func(val string) {
-		window.Set(val)
-		months := 6
-		fmt.Sscanf(val, "%d", &months)
-		uistate.SetNetWorthConfig(uistate.NetWorthConfig{TrendMonths: months})
+	choose := func(change func(*networth.Choice)) {
+		next := choice.Get()
+		change(&next)
+		choice.Set(next)
+		chooseNetWorth(next)
 	}
-	onGlance := ui.UseEvent(Prevent(func() {
-		view.Set(uistate.NetWorthViewGlance)
-		uistate.NetWorthViewSet(uistate.NetWorthViewGlance)
-	}))
-	onDetail := ui.UseEvent(Prevent(func() {
-		view.Set(uistate.NetWorthViewDetail)
-		uistate.NetWorthViewSet(uistate.NetWorthViewDetail)
-	}))
+	setWindow := func(months int) { choose(func(c *networth.Choice) { c.Months = months }) }
+	onGlance := ui.UseEvent(Prevent(func() { choose(func(c *networth.Choice) { c.Full = false }) }))
+	onDetail := ui.UseEvent(Prevent(func() { choose(func(c *networth.Choice) { c.Full = true }) }))
 	toggleFormulas := ui.UseEvent(Prevent(func() { showFormulas.Set(!showFormulas.Get()) }))
 
 	// The hero and THE BRIDGE paint immediately; the mirrored chart, the
@@ -411,10 +364,15 @@ func NetWorth() ui.Node {
 	// route has settled, so mount never blocks on the history math.
 	settled := useAfterSettle("networth")
 	// The scroll-spy runs only in Detail, and its hook stays unconditional.
-	nwsPublishNavOffset(view.Get())
-	nwsScrollSpy(view.Get() == uistate.NetWorthViewDetail)
+	isGlance := !choice.Get().Full
+	nwsPublishNavOffset(!isGlance)
+	nwsScrollSpy(!isGlance)
 
-	if len(app.Accounts()) == 0 {
+	v, err := readNetWorth(app, choice.Get().Months)
+	if err != nil {
+		return uiw.Card(uiw.CardProps{Body: P(css.Class("err"), Attr("role", "alert"), Attr("data-testid", "nw-unavailable"), uistate.T("networth.unavailable"))})
+	}
+	if v.Empty {
 		return ui.CreateElement(EmptyStateCTA, emptyCTAProps{
 			Message:   uistate.T("reports.emptyNetWorth"),
 			CTALabel:  uistate.T("accounts.addFirst"),
@@ -422,11 +380,7 @@ func NetWorth() ui.Node {
 		})
 	}
 
-	months := 6
-	fmt.Sscanf(window.Get(), "%d", &months)
-	v := computeNwsView(app, months, time.Now())
-
-	isGlance := view.Get() == uistate.NetWorthViewGlance
+	windows := []int{1, 6, 12, 24, networth.AllTime}
 	toggle := Div(css.Class("nws-views"),
 		Div(css.Class("nws-viewset"), Attr("role", "group"), Attr("aria-label", uistate.T("nws.viewAria")),
 			Button(ClassStr("nws-view"+If2(isGlance, " is-on", "")), Type("button"),
@@ -442,11 +396,11 @@ func NetWorth() ui.Node {
 		// change the control inventory of every other route that uses it.
 		Div(css.Class("nws-window", "nws-viewset"), Attr("role", "group"),
 			Attr("aria-label", uistate.T("nws.windowLabel")),
-			ui.CreateElement(nwsWindowBtn, nwsWindowBtnProps{Months: nwsWindowMonths[0], Selected: window.Get(), OnSelect: setWindow}),
-			ui.CreateElement(nwsWindowBtn, nwsWindowBtnProps{Months: nwsWindowMonths[1], Selected: window.Get(), OnSelect: setWindow}),
-			ui.CreateElement(nwsWindowBtn, nwsWindowBtnProps{Months: nwsWindowMonths[2], Selected: window.Get(), OnSelect: setWindow}),
-			ui.CreateElement(nwsWindowBtn, nwsWindowBtnProps{Months: nwsWindowMonths[3], Selected: window.Get(), OnSelect: setWindow}),
-			ui.CreateElement(nwsWindowBtn, nwsWindowBtnProps{Months: nwsWindowMonths[4], Selected: window.Get(), OnSelect: setWindow}),
+			ui.CreateElement(nwsWindowBtn, nwsWindowBtnProps{Months: windows[0], Selected: choice.Get().Months, OnSelect: setWindow}),
+			ui.CreateElement(nwsWindowBtn, nwsWindowBtnProps{Months: windows[1], Selected: choice.Get().Months, OnSelect: setWindow}),
+			ui.CreateElement(nwsWindowBtn, nwsWindowBtnProps{Months: windows[2], Selected: choice.Get().Months, OnSelect: setWindow}),
+			ui.CreateElement(nwsWindowBtn, nwsWindowBtnProps{Months: windows[3], Selected: choice.Get().Months, OnSelect: setWindow}),
+			ui.CreateElement(nwsWindowBtn, nwsWindowBtnProps{Months: windows[4], Selected: choice.Get().Months, OnSelect: setWindow}),
 		),
 	)
 
@@ -458,7 +412,7 @@ func NetWorth() ui.Node {
 	// for a view called Glance is a contradiction in terms.
 	glance := Div(css.Class("nws-glance"),
 		nwsSection("sec-nw-bridge", uistate.T("nws.bridgeTitle"),
-			uistate.T("nws.bridgeNote", nwsWindowAgo(v.Months)), nwsBridgeExplain(), nwsBridge(v), false),
+			uistate.T("nws.bridgeNote", nwsWindowAgo(v.Window.Months)), nwsBridgeExplain(), nwsBridge(v), false),
 		nwsSlot(If(settled, nwsSectionCls("sec-nw-read", "nws-read", uistate.T("nws.readTitle"), "", nil, Fragment(
 			P(ClassStr("nws-takeaway "+tw.Fold(tw.FontDisplay)), Attr("data-testid", "nw-takeaway"), nwsTakeaway(v)),
 			Div(Style(map[string]string{"margin-top": "var(--space-4)"}), nwsRatioCards(v)),

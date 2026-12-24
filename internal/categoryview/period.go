@@ -102,7 +102,8 @@ func PreparePeriod(input PeriodInput, start, end time.Time, rates currency.Rates
 		}
 	}
 
-	incomeRows, err := reports.IncomeByCategoryChecked(input.Transactions, start, end, rates)
+	// Without the links nothing is netted, but what counts is the same as for spending.
+	incomeRows, err := reports.IncomeByCategoryChecked(budgeting.NewNettedLedger(input.Transactions), start, end, rates)
 	if err != nil {
 		facts.IncomeErr = err
 	} else {

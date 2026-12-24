@@ -10,12 +10,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
 
 	"github.com/monstercameron/CashFlux/internal/ai"
+	"github.com/monstercameron/CashFlux/internal/amountmath"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/extract"
@@ -238,8 +239,9 @@ func DecodeExtraction(raw string) ([]extract.Row, error) {
 }
 
 // ValidateReceiptRows validates receipt line items against the transaction
-// currency. Receipt dates may be absent because the transaction already has one.
-func ValidateReceiptRows(rows []extract.Row, transactionCurrency string) []ValidatedRow {
+// currency. Dates may be absent because the transaction already has one, and a line may be
+// negative: a discount, or every line where the model writes spending with a minus.
+func ValidateReceiptRows(rows []extract.Row, transactionCurrency string, units currency.Units) []ValidatedRow {
 	cur := strings.ToUpper(strings.TrimSpace(transactionCurrency))
 	if !currency.Valid(cur) {
 		cur = "USD"
@@ -248,13 +250,13 @@ func ValidateReceiptRows(rows []extract.Row, transactionCurrency string) []Valid
 	for _, row := range rows {
 		v := ValidatedRow{Row: row, Valid: true}
 		v.Row.Description = Sanitize(row.Description)
-		minor, err := parseAmount(row.Amount, cur)
+		minor, err := parseAmount(row.Amount, cur, units)
 		if err != nil {
 			v.add("Amount is missing or invalid.")
-		} else if minor <= 0 || minor > MaxAmountMinor {
+		} else if minor == 0 || minor < -MaxAmountMinor || minor > MaxAmountMinor {
 			v.add("Amount is outside the supported range.")
 		} else {
-			v.Row.Amount = money.FormatMinor(minor, currency.Decimals(cur))
+			v.Row.Amount = money.FormatMinor(minor, units.Decimals(cur))
 		}
 		if row.Currency != "" && strings.ToUpper(strings.TrimSpace(row.Currency)) != cur {
 			v.add("Receipt currency does not match the transaction.")
@@ -316,8 +318,10 @@ func strictDecode(data []byte, dst any) error {
 
 // ValidationOptions supplies known account IDs and a deterministic date window.
 type ValidationOptions struct {
-	AccountIDs          map[string]bool
-	DefaultCurrency     string
+	AccountIDs      map[string]bool
+	DefaultCurrency string
+	// TwoDecimals are the decimals that the household counts each currency in.
+	TwoDecimals         currency.Units
 	Today               time.Time
 	AllowUnknownAccount bool
 }
@@ -366,13 +370,13 @@ func ValidateRows(rows []extract.Row, opts ValidationOptions) []ValidatedRow {
 		} else {
 			v.Row.Currency = cur
 		}
-		minor, e := parseAmount(row.Amount, cur)
+		minor, e := parseAmount(row.Amount, cur, opts.TwoDecimals)
 		if e != nil {
 			v.add("Amount is missing or invalid.")
 		} else if minor == 0 || minor > MaxAmountMinor || minor < -MaxAmountMinor {
 			v.add("Amount is outside the supported range.")
 		} else {
-			v.Row.Amount = money.FormatMinor(minor, currency.Decimals(cur))
+			v.Row.Amount = money.FormatMinor(minor, opts.TwoDecimals.Decimals(cur))
 		}
 		if row.AccountID != "" && !opts.AllowUnknownAccount && !opts.AccountIDs[row.AccountID] {
 			v.add("Account does not match an available account.")
@@ -396,16 +400,13 @@ func normalizeDate(s string) (string, error) {
 	return "", errors.New("invalid date")
 }
 
-var amountChars = regexp.MustCompile(`[^0-9.+\-()]`)
-
-func parseAmount(s, cur string) (int64, error) {
-	s = strings.TrimSpace(strings.ReplaceAll(strings.ReplaceAll(s, "−", "-"), "–", "-"))
-	neg := strings.HasPrefix(s, "(") && strings.HasSuffix(s, ")")
-	s = amountChars.ReplaceAllString(s, "")
-	if neg {
-		s = "-" + strings.Trim(s, "()")
-	}
-	return money.ParseMinor(s, currency.Decimals(cur))
+// parseAmount reads an amount from a model, which may write a dash for the minus or name the currency.
+// The name of another currency makes it an error.
+func parseAmount(s, cur string, units currency.Units) (int64, error) {
+	words := slices.DeleteFunc(strings.Fields(strings.ReplaceAll(s, "\u2013", "-")), func(word string) bool {
+		return strings.EqualFold(word, cur)
+	})
+	return amountmath.Read(strings.Join(words, " "), units.Decimals(cur), amountmath.Separators{})
 }
 
 func uniqueTrimmed(values []string) []string {

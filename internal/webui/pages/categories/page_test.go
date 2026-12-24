@@ -1,0 +1,492 @@
+// SPDX-License-Identifier: MIT
+
+//go:build !js || !wasm
+
+package categories_test
+
+import (
+	"context"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/router"
+	"github.com/monstercameron/GoWebFrameWerks/testkit"
+	"github.com/monstercameron/GoWebFrameWerks/web/observers"
+
+	"github.com/monstercameron/GoWebFrameWidgets/ds"
+
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/categories"
+	page "github.com/monstercameron/CashFlux/internal/webui/pages/categories"
+	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
+)
+
+// fake answers like the examples, with something different about the page or a category, and
+// remembers what it was told to change.
+type fake struct {
+	categories.API
+	page   func(*categories.Page)
+	record func(*categories.Details)
+
+	mu      sync.Mutex
+	drafts  []categories.Draft
+	merges  []categories.Merge
+	removed []string
+	refuse  error
+	// taken is a category somebody else adds with the name of the first new one.
+	taken *categories.Choice
+}
+
+func examples() *fake { return &fake{API: page.Example()} }
+
+func (f *fake) Page(ctx context.Context, view categories.View) (categories.Page, error) {
+	out, err := f.API.Page(ctx, view)
+	if f.page != nil {
+		f.page(&out)
+	}
+	return out, err
+}
+
+func (f *fake) Category(ctx context.Context, id string) (categories.Details, error) {
+	out, err := f.API.Category(ctx, id)
+	if f.record != nil {
+		f.record(&out)
+	}
+	return out, err
+}
+
+func (f *fake) save(ctx context.Context, d categories.Draft, do func(context.Context, categories.Draft) (kernel.Receipt, error)) (kernel.Receipt, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.refuse != nil {
+		return kernel.Receipt{}, f.refuse
+	}
+	f.drafts = append(f.drafts, d)
+	return do(ctx, d)
+}
+
+func (f *fake) Add(ctx context.Context, d categories.Draft) (kernel.Receipt, error) {
+	return f.save(ctx, d, f.API.Add)
+}
+
+func (f *fake) Edit(ctx context.Context, d categories.Draft) (kernel.Receipt, error) {
+	return f.save(ctx, d, f.API.Edit)
+}
+
+func (f *fake) Merge(ctx context.Context, m categories.Merge) (categories.Merged, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.merges = append(f.merges, m)
+	if f.taken != nil && m.Into.NewName != "" {
+		return categories.Merged{}, &categories.NameInUseError{By: *f.taken}
+	}
+	return f.API.Merge(ctx, m)
+}
+
+func (f *fake) Remove(ctx context.Context, id string, stamp kernel.Stamp) (categories.Removed, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.removed = append(f.removed, id)
+	return f.API.Remove(ctx, id, stamp)
+}
+
+func (f *fake) RemoveUnused(ctx context.Context, ids []string) (kernel.Receipt, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.removed = append(f.removed, ids...)
+	return f.API.RemoveUnused(ctx, ids)
+}
+
+// told reads what the fake remembers.
+func told[T any](f *fake, list *[]T) []T {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(*list)
+}
+
+func viewer(p *categories.Page) { p.CanEdit = false }
+
+func open(t *testing.T, area categories.API, address string) *webuitest.Screen {
+	t.Helper()
+	return webuitest.New(t).Open(t, "/categories", address, page.Page(area), page.Copy)
+}
+
+func has(s *webuitest.Screen, texts ...string) func() bool {
+	return func() bool {
+		return !slices.ContainsFunc(texts, func(text string) bool { return !strings.Contains(s.Text(), text) })
+	}
+}
+
+func TestAnswer(t *testing.T) {
+	for name, c := range map[string]struct {
+		standing categories.Standing
+		missing  []string
+		says     []string
+		not      string
+	}{
+		"some":    {categories.Standing{Case: categories.SomeWithout, Without: 18}, nil, []string{"18 transactions have no category yet.", "This is about the last 12 months.", "Sort them", "See spending by category"}, "Add rate"},
+		"one":     {categories.Standing{Case: categories.SomeWithout, Without: 1}, nil, []string{"1 transaction has no category yet."}, "Add rate"},
+		"all":     {categories.Standing{Case: categories.AllFiled}, []string{"CHF", "SEK"}, []string{"Every transaction of the last 12 months has a category.", "Amounts in CHF and SEK are left out, because they have no exchange rate.", "Add rate"}, "Sort them"},
+		"waiting": {categories.Standing{Case: categories.Waiting, Categories: 24}, nil, []string{"Your 24 categories are ready for the first transactions."}, "See spending by category"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := examples()
+			f.page = func(p *categories.Page) { p.Standing, p.Missing = c.standing, c.missing }
+			s := open(t, f, "/categories")
+			s.WaitFor("the answer", has(s, c.says...))
+			if strings.Contains(s.Text(), c.not) {
+				t.Errorf("the page says %q", c.not)
+			}
+		})
+	}
+}
+
+func TestEmpty(t *testing.T) {
+	f := examples()
+	f.page = func(p *categories.Page) {
+		*p = categories.Page{CanEdit: true, Standing: categories.Standing{Case: categories.NoCategories}}
+	}
+	s := open(t, f, "/categories")
+	s.WaitFor("the invitation", has(s, "Name what your money is for"))
+	s.Press("button", "Add category")
+	s.Field("Name")
+	// Whoever passed over the set in the setup finds it here again.
+	s.Find("button", "Start with a ready set")
+}
+
+func TestLists(t *testing.T) {
+	s := open(t, page.Example(), "/categories")
+	s.WaitFor("both lists", has(s, "Spending", "$39,644.05", "Income", "$1,286,192.89",
+		"Eating out, Groceries", "$120 in Food itself", "Last used", "Nothing in it", "$40 came back", "No exchange rate for CHF", "Without CHF", "“Gas” is in it more than once",
+		"Without a category", "Received in spending categories"))
+	href, _ := s.Find("link", "Without a category").Attr("href")
+	if href != "/transactions?category=none&from=2026-01-01&to=2026-12-22" {
+		t.Errorf("what has no category is at %q", href)
+	}
+}
+
+// The bar has a part for each subcategory, and the row says the share in words.
+func TestShares(t *testing.T) {
+	f := examples()
+	f.page = func(p *categories.Page) {
+		for i := range p.Spending.Categories {
+			switch c := &p.Spending.Categories[i]; c.ID {
+			case "food":
+				c.Percent = 30
+				c.Parts = []categories.Part{{ID: "groceries", Name: "Groceries", Color: "#22c55e", Percent: 21}, {ID: "eating", Name: "Eating out", Percent: 9}, {ID: "food", Name: "Food"}}
+			case "school":
+				c.Percent = 5
+			}
+		}
+	}
+	s := open(t, f, "/categories")
+	s.WaitFor("the shares", has(s, "30% of spending", "5% of spending"))
+	var bars []string
+	for _, bar := range s.QueryAll("[role=img]") {
+		label, _ := bar.Attr("aria-label")
+		bars = append(bars, label)
+	}
+	if want := []string{"Groceries, 21%, Eating out, 9%", "School trips, music lessons and everything the children need for them, 5%"}; !slices.Equal(bars, want) {
+		t.Errorf("the bars say %q", bars)
+	}
+}
+
+func TestSearch(t *testing.T) {
+	s := open(t, page.Example(), "/categories?q=electric")
+	s.WaitFor("that nothing matches", has(s, "Nothing matches"))
+	s.Press("button", "Clear search")
+	s.WaitFor("the list", has(s, "Salary"))
+	s = open(t, page.Example(), "/categories?q=repairs")
+	s.WaitFor("what matches, below what it is in", has(s, "Getting around", "Repairs"))
+	if strings.Contains(s.Text(), "Salary") {
+		t.Error("the search left out nothing")
+	}
+}
+
+// What is in a category opens below it, and the address remembers it.
+func TestFold(t *testing.T) {
+	s := open(t, page.Example(), "/categories")
+	s.Press("button", "Show what is in Getting around")
+	s.WaitFor("what is in it", has(s, "$1,480.00", "Another one has the same name"))
+	s.Press("button", "Show what is in Getting around")
+	s.WaitFor("it to fold", func() bool { return !has(s, "$1,480.00")() })
+	s = open(t, page.Example(), "/categories?in=around&in=food")
+	s.WaitFor("both", has(s, "$1,480.00", "$5,710.00"))
+}
+
+func TestOrder(t *testing.T) {
+	s := open(t, page.Example(), "/categories")
+	before := func(first, second string) func() bool {
+		return func() bool {
+			_, after, found := strings.Cut(s.Text(), first)
+			return found && strings.Contains(after, second)
+		}
+	}
+	s.WaitFor("the largest first", before("$26,438.00", "$8,140.00"))
+	s.User.Click(s.QueryAll("#order button")[0])
+	s.Press("menuitemradio", "By name")
+	s.WaitFor("the order of the names", before("$8,140.00", "$26,438.00"))
+	s = open(t, page.Example(), "/categories?by=whatever")
+	s.WaitFor("the usual order for one nobody knows", before("$26,438.00", "$8,140.00"))
+}
+
+// On a phone the search has the whole line, and the menu of the page has the order.
+func TestOnAPhone(t *testing.T) {
+	window := observers.NewMocks()
+	window.SetMediaQuery(ds.BelowMD, true)
+	build := page.Page(page.Example())
+	s := webuitest.New(t).Open(t, "/categories", "/categories", func(ctx context.Context, rc *router.Context) h.Node {
+		return build(observers.WithMocks(ctx, window), rc)
+	}, page.Copy)
+	s.Find("searchbox", "Search categories")
+	if len(s.QueryAll("#order")) > 0 {
+		t.Error("the order stands beside the search")
+	}
+	s.User.Click(s.QueryAll("header button[aria-haspopup=menu]")[0])
+	s.Press("menuitemradio", "By name")
+	s.WaitFor("the order of the names", func() bool {
+		_, after, found := strings.Cut(s.Text(), "$8,140.00")
+		return found && strings.Contains(after, "$26,438.00")
+	})
+}
+
+// The key n opens the form for a new category, but not while something is typed or for a viewer.
+func TestKeyForANewCategory(t *testing.T) {
+	press := func(s *webuitest.Screen) { s.DispatchDocumentEventData("keydown", testkit.EventData{Key: "n"}) }
+	s := open(t, examples(), "/categories")
+	s.WaitFor("the lists", has(s, "Income"))
+	press(s)
+	s.WaitFor("the form", func() bool { return len(s.QueryAll("form")) > 0 })
+	f := examples()
+	f.page = viewer
+	s = open(t, f, "/categories")
+	s.WaitFor("the lists", has(s, "Income"))
+	press(s)
+	if len(s.QueryAll("form")) > 0 {
+		t.Error("a viewer gets the form")
+	}
+}
+
+func TestViewer(t *testing.T) {
+	f := examples()
+	f.page, f.record = viewer, func(d *categories.Details) { d.CanEdit = false }
+	s := open(t, f, "/categories?open=food")
+	s.WaitFor("the category", has(s, "In it", "Look at one"))
+	for _, text := range []string{"Add category", "Merge them"} {
+		if strings.Contains(s.Text(), text) {
+			t.Errorf("a viewer is offered %q", text)
+		}
+	}
+	for _, button := range s.QueryAll("button") {
+		if button.Text() == "Edit" || strings.HasPrefix(button.Text(), "More") {
+			t.Errorf("a viewer has the button %q", button.Text())
+		}
+	}
+	for _, link := range s.QueryAll("[role=dialog] a") {
+		if link.Text() == "Edit" {
+			t.Error("a viewer can edit")
+		}
+	}
+	s = open(t, f, "/categories?edit=food")
+	s.WaitFor("a refusal", func() bool { return len(s.QueryAll("[role=alert]")) > 0 })
+	if len(s.QueryAll("form")) > 0 {
+		t.Error("a viewer gets the form")
+	}
+}
+
+func TestCategory(t *testing.T) {
+	s := open(t, page.Example(), "/categories?open=food")
+	s.WaitFor("the category", has(s, "In it", "Used by", "3 rules", "Tax-deductible"))
+	href, _ := s.Find("link", "3 rules").Attr("href")
+	if href != "/rules?category=food" {
+		t.Errorf("the rules are at %q", href)
+	}
+	s = open(t, page.Example(), "/categories?open=office")
+	s.WaitFor("its tax line", has(s, "Taxes", "18: Office expense", "This year so far", "$450.00"))
+	s = open(t, page.Example(), "/categories?open=gone")
+	s.WaitFor("that it is gone", func() bool { return len(s.QueryAll("[role=dialog]")) > 0 && !strings.Contains(s.Text(), "Edit") })
+}
+
+// The drawer of a category begins with what it stands for, as the kernel reads its total.
+func TestWhatWentToACategory(t *testing.T) {
+	for name, c := range map[string]struct {
+		id, says string
+		record   func(*categories.Details)
+	}{
+		"with others in it": {"food", "$8,140.00 went to Food in the last 12 months, in 214 transactions. $120.00 is in Food itself.", nil},
+		"income":            {"house", "$1,234,567.89 came from Sale of the house in the last 12 months, in 1 transaction.", nil},
+		"more came back":    {"returns", "$40.00 more came back to Returns and deposits than was spent in the last 12 months.", nil},
+		"more given back": {"salary", "$48,000.00 more was given back from Salary than came in during the last 12 months.", func(d *categories.Details) {
+			d.Activity = categories.CameBack
+		}},
+		"long ago":                 {"gifts", "Nothing was filed in Gifts in the last 12 months. The last time was in March 2024.", nil},
+		"never":                    {"pets", "Nothing is filed in Pets yet.", nil},
+		"without an exchange rate": {"swiss", "Amounts in CHF are left out, because they have no exchange rate.", nil},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := examples()
+			f.record = c.record
+			s := open(t, f, "/categories?open="+c.id)
+			answer := func() string {
+				if said := s.QueryAll("[role=dialog] [data-answer]"); len(said) > 0 {
+					return said[0].Text()
+				}
+				return ""
+			}
+			s.WaitFor("the answer", func() bool { return answer() != "" })
+			if got := answer(); got != c.says {
+				t.Errorf("it says %q", got)
+			}
+		})
+	}
+}
+
+// What other pages can do with a category is in the menu of its drawer, a budget only when none counts it.
+func TestMenuOfACategory(t *testing.T) {
+	offers := func(budgeted bool) string {
+		f := examples()
+		f.record = func(d *categories.Details) { d.Budgeted = budgeted }
+		s := open(t, f, "/categories?open=pets")
+		s.WaitFor("the category", has(s, "Nothing is filed in Pets yet."))
+		s.User.Click(s.QueryAll("[role=dialog] button[aria-haspopup=menu]")[0])
+		var out []string
+		for _, entry := range s.QueryAll("[role=menuitem]") {
+			out = append(out, entry.Text())
+		}
+		return strings.Join(out, ", ")
+	}
+	if got := offers(false); got != "Add a rule, Give it a budget, Merge into another, Add a category in it, Delete" {
+		t.Errorf("without a budget it offers %q", got)
+	}
+	if got := offers(true); got != "Add a rule, Merge into another, Add a category in it, Delete" {
+		t.Errorf("with a budget it offers %q", got)
+	}
+}
+
+func TestAdd(t *testing.T) {
+	f := examples()
+	s := open(t, f, "/categories?open=new&category=salary")
+	s.Fill("Name", "Overtime")
+	press(s, "Add category")
+	s.WaitFor("the new category", func() bool { return len(told(f, &f.drafts)) == 1 })
+	if d := told(f, &f.drafts)[0]; d.ID == "" || d.Name != "Overtime" || d.Kind != categories.Income || d.PartOfID != "salary" {
+		t.Errorf("saved %+v", d)
+	}
+	s.WaitFor("the drawer to close", func() bool { return len(s.QueryAll("form")) == 0 })
+}
+
+func TestEdit(t *testing.T) {
+	f := examples()
+	s := open(t, f, "/categories?edit=gas")
+	s.WaitFor("its name", has(s, "Edit Gas"))
+	s.Fill("Name", "Fuel")
+	press(s, "Save changes")
+	s.WaitFor("the change", func() bool { return len(told(f, &f.drafts)) == 1 })
+	if d := told(f, &f.drafts)[0]; d.ID != "gas" || d.Name != "Fuel" || d.PartOfID != "around" {
+		t.Errorf("saved %+v", d)
+	}
+	s.WaitFor("the category", func() bool { return len(s.QueryAll("form")) == 0 && len(s.QueryAll("[role=dialog]")) > 0 })
+}
+
+func TestRefusedStaysOpen(t *testing.T) {
+	f := examples()
+	f.refuse = kernel.ErrBusy
+	s := open(t, f, "/categories?edit=gas")
+	s.WaitFor("the form", has(s, "Edit Gas"))
+	s.Fill("Name", "Fuel")
+	press(s, "Save changes")
+	s.WaitFor("the reason", func() bool { return len(s.QueryAll("[role=alert]")) > 0 })
+	if len(s.QueryAll("form")) == 0 {
+		t.Error("the form closed")
+	}
+}
+
+func TestKindClearsPartOf(t *testing.T) {
+	f := examples()
+	s := open(t, f, "/categories?edit=gas")
+	s.WaitFor("the form", has(s, "Edit Gas"))
+	s.Press("radio", "Income")
+	press(s, "Save changes")
+	s.WaitFor("the change", func() bool { return len(told(f, &f.drafts)) == 1 })
+	if d := told(f, &f.drafts)[0]; d.Kind != categories.Income || d.PartOfID != "" {
+		t.Errorf("saved %+v", d)
+	}
+}
+
+func TestMerge(t *testing.T) {
+	f := examples()
+	s := open(t, f, "/categories")
+	s.Press("button", "Merge them")
+	s.WaitFor("what happens", has(s, "Everything in Gas moves to the category you choose, and Gas is deleted."))
+	press(s, "Merge")
+	s.WaitFor("the merge", func() bool { return len(told(f, &f.merges)) == 1 })
+	if m := told(f, &f.merges)[0]; m.FromID != "gas2" || m.Into != (categories.MergeTarget{ID: "gas"}) || m.NewID == "" {
+		t.Errorf("merged %+v", m)
+	}
+	s.WaitFor("the drawer to close", func() bool { return len(s.QueryAll("form")) == 0 })
+}
+
+func TestMergeOffersTheOneThereIs(t *testing.T) {
+	f := examples()
+	f.taken = &categories.Choice{ID: "groceries", Name: "Snacks", Kind: categories.Spending}
+	s := open(t, f, "/categories?merge=eating")
+	s.WaitFor("the form", has(s, "Everything in Eating out moves"))
+	s.WaitFor("the choices", func() bool { // the field is drawn anew when they arrive
+		if len(s.QueryAll("[role=option]")) == 0 {
+			s.User.Press(s.Field("Move everything to"), "ArrowDown")
+		}
+		return len(s.QueryAll("[role=option]")) > 0
+	})
+	for _, letter := range "Snacks" {
+		s.User.Type(s.Field("Move everything to"), string(letter)) // the field is drawn anew as fewer match
+	}
+	press(s, "Merge")
+	s.WaitFor("the offer", has(s, "You already have Snacks."))
+	if m := told(f, &f.merges)[0]; m.Into != (categories.MergeTarget{NewName: "Snacks"}) {
+		t.Errorf("asked for %+v", m.Into)
+	}
+	press(s, "Merge into Snacks")
+	s.WaitFor("the merge", func() bool { return len(told(f, &f.merges)) == 2 })
+	if m := told(f, &f.merges)[1]; m.FromID != "eating" || m.Into != (categories.MergeTarget{ID: "groceries"}) {
+		t.Errorf("merged %+v", m)
+	}
+	s.WaitFor("the drawer to close", func() bool { return len(s.QueryAll("form")) == 0 })
+}
+
+func TestUnused(t *testing.T) {
+	f := examples()
+	s := open(t, f, "/categories?open=unused")
+	s.WaitFor("what nothing uses", has(s, "No transaction, budget, rule or anything else uses these.", "Pets"))
+	s.Press("checkbox", "Pets")
+	press(s, "Delete")
+	s.WaitFor("the deletion", func() bool { return slices.Equal(told(f, &f.removed), []string{"pets"}) })
+}
+
+func TestDelete(t *testing.T) {
+	f := examples()
+	s := open(t, f, "/categories")
+	s.Press("button", "More for Pets")
+	s.Press("menuitem", "Delete")
+	s.WaitFor("the deletion", func() bool { return slices.Equal(told(f, &f.removed), []string{"pets"}) })
+
+	s = open(t, f, "/categories?open=food")
+	s.Press("button", "More for Eating out")
+	s.Press("menuitem", "Delete")
+	s.WaitFor("the question where it goes", has(s, "Everything in Eating out moves to the category you choose"))
+	if got := told(f, &f.removed); len(got) != 1 {
+		t.Errorf("deleted %v", got)
+	}
+}
+
+// press presses a button of the drawer. The page below may have one with the same name.
+func press(s *webuitest.Screen, name string) {
+	for _, button := range s.QueryAll("[role=dialog] button") {
+		if strings.HasPrefix(strings.TrimSpace(button.Text()), name) {
+			s.User.Click(button)
+			return
+		}
+	}
+}

@@ -5,6 +5,7 @@
 package screens
 
 import (
+	"context"
 	"strconv"
 	"strings"
 	"time"
@@ -20,6 +21,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/importai"
 	"github.com/monstercameron/CashFlux/internal/importdraft"
 	"github.com/monstercameron/CashFlux/internal/importmap"
+	"github.com/monstercameron/CashFlux/internal/kernel/documents"
 	"github.com/monstercameron/CashFlux/internal/ofx"
 	"github.com/monstercameron/CashFlux/internal/prefs"
 	"github.com/monstercameron/CashFlux/internal/receiptmatch"
@@ -790,7 +792,7 @@ func (c *documentsController) useRemoveDraft() {
 		if !c.receiptMode.Get() {
 			return nil
 		}
-		return importdraft.ReceiptCandidates(c.rows, c.receiptMerchant.Get(), c.receiptTotal.Get(), c.recDec, c.app.Transactions(), receiptMatchDate)
+		return importdraft.ReceiptCandidates(c.rows, c.receiptMerchant.Get(), c.receiptTotal.Get(), c.reviewCur, c.app.Transactions(), receiptMatchDate, uistate.Units())
 	}, c.app, c.app.Rev(), c.model.Revision, len(c.rows), c.receiptMode.Get(), c.receiptTotal.Get(), c.receiptMerchant.Get(), c.reviewCur, receiptMatchDate)
 	c.batch = ui.UseMemo(func() appstate.StagedImport {
 		batch, err := c.app.Stage(c.documentKind(), c.rows, c.importAcct.Get())
@@ -834,15 +836,40 @@ func (c *documentsController) useSeenSigs() {
 		})
 	})
 	c.rollbackImport = func(d domain.Document) {
-		uistate.ConfirmModal(uistate.T("documents.rollbackConfirm"), true, func(ok bool) {
+		host, err := uistate.Kernel()
+		if err != nil {
+			c.msg.Set(err.Error())
+			return
+		}
+		details, err := host.Documents.Details(context.Background(), d.ID)
+		if err != nil {
+			c.msg.Set(uistate.KernelProblem(err))
+			return
+		}
+		if !details.CanTakeBack {
+			c.msg.Set(uistate.T("documents.problem.old"))
+			return
+		}
+		prompt := uistate.T("documents.takeBackConfirm")
+		if details.Changed > 0 || details.Ticked > 0 {
+			prompt = uistate.T("documents.takeBackChangedConfirm")
+		}
+		uistate.ConfirmModal(prompt, true, func(ok bool) {
 			if !ok || c.busy() {
 				return
 			}
-			if uistate.RestoreCheckpoint(d.CheckpointID) {
-				c.rev.Set(c.rev.Get() + 1)
-			} else {
-				c.msg.Set(uistate.T("ckpt.restoreErr"))
+			receipt, err := host.Documents.TakeBack(context.Background(), d.ID, documents.ChangedKeep)
+			if err != nil {
+				c.msg.Set(uistate.KernelProblem(err))
+				return
 			}
+			text := uistate.KernelNotices(receipt.Notices)
+			if text == "" {
+				text = uistate.T("documents.takeBackDone")
+			}
+			c.msg.Set(text)
+			uistate.PostKernelUndo(text, receipt)
+			c.rev.Set(c.rev.Get() + 1)
 		})
 	}
 }
@@ -909,7 +936,8 @@ func (c *documentsController) usePdfCard() {
 		}
 		keyChecking.Set(true)
 		keyErr.Set("")
-		ai.FetchModels(trimmed, "", func(_ []string) {
+		uistate.AIKeyEntered(trimmed)
+		ai.FetchModels(uistate.PressedAI(false), trimmed, func(_ []string) {
 			keyChecking.Set(false)
 			if keyRemember.Get() && c.app != nil {
 				s := c.app.Settings()
@@ -984,21 +1012,21 @@ func (c *documentsController) usePdfCard() {
 						uiw.Icon(icon.Lock, css.Class(tw.W4, tw.H4))),
 					Span(uistate.T("statementimport.needsKey"))),
 				Div(css.Class(tw.Flex, tw.FlexWrap, tw.Gap2, tw.ItemsCenter),
-					If(!keySetupOpen.Get(), Button(css.Class("btn btn-primary btn-sm"), Type("button"), Attr("data-testid", "statementimport-add-key-btn"), OnClick(openKeySetup), "Add OpenAI key")),
+					If(!keySetupOpen.Get(), Button(css.Class("btn btn-primary btn-sm"), Type("button"), Attr("data-testid", "statementimport-add-key-btn"), OnClick(openKeySetup), uistate.T("statementimport.addOpenAIKey"))),
 					Button(css.Class("btn btn-ghost btn-sm"), Type("button"), Attr("data-testid", "statementimport-open-ai-settings"), OnClick(openAISettings), uistate.T("documents.goToSettings"))))),
 			If(!canSend && keySetupOpen.Get(), Form(css.Class("pdf-key-inline"), Attr("data-testid", "statementimport-inline-key-form"), OnSubmit(saveInlineKey),
 				Style(map[string]string{"display": "flex", "flex-direction": "column", "gap": "var(--space-3)", "padding": "var(--space-4)", "border": "var(--border-hairline)", "border-radius": "var(--radius-md)", "background": "var(--bg-elev)"}),
-				P(css.Class(importMuted), Style(map[string]string{"margin": "0"}), "Your key is used directly from this browser to send your PDF to OpenAI when you choose Read statement."),
+				P(css.Class(importMuted), Style(map[string]string{"margin": "0"}), uistate.T("statementimport.keyGoesTo", uistate.AIServiceName())),
 				Input(css.Class("field"), Type("password"), Attr("autocomplete", "off"), Attr("data-testid", "statementimport-key-input"),
-					Attr("aria-label", "OpenAI API key"), Placeholder("sk-..."), Disabled(keyChecking.Get()), OnInput(onKeyInput), uiw.FieldValue(keyDraft.Get())),
+					Attr("aria-label", uistate.T("statementimport.openAIKeyAria")), Placeholder("sk-..."), Disabled(keyChecking.Get()), OnInput(onKeyInput), uiw.FieldValue(keyDraft.Get())),
 				Label(css.Class("statement-savedoc"), Style(map[string]string{"display": "flex", "align-items": "center", "gap": "var(--space-2)"}),
 					Input(append([]any{css.Class("cf-check"), Type("checkbox"), Attr("data-testid", "statementimport-key-remember"), Disabled(keyChecking.Get()), OnChange(onToggleRemember)}, checkedAttr(keyRemember.Get())...)...),
-					Span("Remember key on this device")),
+					Span(uistate.T("statementimport.rememberKeyDevice"))),
 				If(keyErr.Get() != "", P(css.Class("err"), Attr("role", "alert"), Attr("data-testid", "statementimport-key-err"), Style(map[string]string{"margin": "0"}), keyErr.Get())),
 				Div(css.Class(tw.Flex, tw.Gap2, tw.JustifyEnd),
 					Button(css.Class("btn btn-ghost btn-sm"), Type("button"), Attr("data-testid", "statementimport-key-cancel"), Disabled(keyChecking.Get()), OnClick(cancelKeySetup), uistate.T("action.cancel")),
 					Button(css.Class("btn btn-primary btn-sm"), Type("submit"), Attr("data-testid", "statementimport-key-save"), Disabled(keyChecking.Get()),
-						IfElse(keyChecking.Get(), Text("Checking key…"), Text("Save & verify key")))))),
+						IfElse(keyChecking.Get(), Text(uistate.T("statementimport.checkingKey")), Text(uistate.T("statementimport.saveAndVerifyKey"))))))),
 			Div(css.Class("pdf-action-bar"),
 				Button(css.Class("btn btn-ghost pdf-back-btn"), Type("button"), Attr("data-testid", "statementimport-back"), Disabled(busyOrLoading), OnClick(c.backToTypes),
 					uiw.Icon(icon.ChevronLeft, css.Class(tw.ShrinkO, tw.W4, tw.H4)), Span(uistate.T("importux.back"))),

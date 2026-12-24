@@ -32,6 +32,7 @@ func makeCard(id, name string, limitCents, balanceAsOfMonthsAgo int, dueDayOfMon
 		Type:          domain.TypeCreditCard,
 		Class:         domain.ClassLiability,
 		Currency:      "USD",
+		LiabilitySign: domain.LiabilityNegativeOwed, // the balances in these tests are negative when owed
 		CreditLimit:   limit,
 		DueDayOfMonth: dueDayOfMonth,
 		BalanceAsOf:   balanceAsOf,
@@ -39,13 +40,19 @@ func makeCard(id, name string, limitCents, balanceAsOfMonthsAgo int, dueDayOfMon
 }
 
 // makeTxn is a test helper to build a transaction.
+// makeTxn is a purchase on a card, or a payment from the checking account when the amount is above zero.
 func makeTxn(accountID string, date time.Time, amountCents int64) domain.Transaction {
+	from := ""
+	if amountCents > 0 {
+		from = "checking"
+	}
 	return domain.Transaction{
-		ID:        accountID + date.String(),
-		AccountID: accountID,
-		Date:      date,
-		Amount:    money.New(amountCents, "USD"),
-		Desc:      "payment",
+		TransferAccountID: from,
+		ID:                accountID + date.String(),
+		AccountID:         accountID,
+		Date:              date,
+		Amount:            money.New(amountCents, "USD"),
+		Desc:              "payment",
 	}
 }
 
@@ -118,7 +125,7 @@ func paymentsOnTime(accountID string, dueDayOfMonth int, now time.Time) []domain
 	for i := 1; i <= 3; i++ {
 		// Payment on the exact due date, i months back.
 		date := time.Date(now.Year(), now.Month()-time.Month(i), dueDayOfMonth, 12, 0, 0, 0, now.Location())
-		txns = append(txns, makeTxn(accountID, date, -15000))
+		txns = append(txns, makeTxn(accountID, date, 15000))
 	}
 	return txns
 }
@@ -143,7 +150,8 @@ func TestOnTime1of3(t *testing.T) {
 	card := makeCard("c4", "MC", 300000, 60, 20, 0)
 	// Only one payment (2 months ago).
 	date := time.Date(baseNow.Year(), baseNow.Month()-2, 20, 12, 0, 0, 0, baseNow.Location())
-	txns := []domain.Transaction{makeTxn("c4", date, -20000)}
+	// The purchase before it shows that the card was in use, with money owed, in all three months.
+	txns := []domain.Transaction{makeTxn("c4", baseNow.AddDate(0, -6, 0), -90000), makeTxn("c4", date, 20000)}
 
 	res := credithealth.Evaluate(credithealth.Inputs{
 		Accounts:     []domain.Account{card},
@@ -356,7 +364,9 @@ func TestDemeritsAndAdvice(t *testing.T) {
 	res := credithealth.Evaluate(credithealth.Inputs{
 		Accounts: []domain.Account{hot, noLimit},
 		Balances: map[string]int64{"hot": -900000, "nl": -20000}, // owe $9,000 / $200
-		Now:      baseNow,
+		// Bought before any of the bills that are judged, and never paid since.
+		Transactions: []domain.Transaction{makeTxn("hot", baseNow.AddDate(0, -6, 0), -900000)},
+		Now:          baseNow,
 	})
 
 	// Demerits: aggregate utilization, the hot card, missing-limit, and on-time misses.
@@ -415,9 +425,9 @@ func TestHealthyCardNoDemerits(t *testing.T) {
 	// A well-managed card: 8% utilization, on-time every month, aged ~7 years.
 	card := makeCard("c1", "Visa", 1000000, 84, 15, 0) // $10,000 limit, 7yr old
 	txns := []domain.Transaction{
-		makeTxn("c1", time.Date(2026, 5, 15, 0, 0, 0, 0, time.UTC), -80000),
-		makeTxn("c1", time.Date(2026, 4, 15, 0, 0, 0, 0, time.UTC), -80000),
-		makeTxn("c1", time.Date(2026, 3, 15, 0, 0, 0, 0, time.UTC), -80000),
+		makeTxn("c1", time.Date(2026, 5, 15, 0, 0, 0, 0, time.UTC), 80000),
+		makeTxn("c1", time.Date(2026, 4, 15, 0, 0, 0, 0, time.UTC), 80000),
+		makeTxn("c1", time.Date(2026, 3, 15, 0, 0, 0, 0, time.UTC), 80000),
 	}
 	res := credithealth.Evaluate(credithealth.Inputs{
 		Accounts:     []domain.Account{card},

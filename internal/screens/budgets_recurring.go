@@ -44,7 +44,7 @@ func budgetRecurringWidget(props budgetSummaryProps) ui.Node {
 		settings := app.Settings()
 		input := recurringview.Input{
 			Recurring: app.Recurring(), Budgets: app.Budgets(), Categories: app.Categories(), Accounts: app.Accounts(),
-			BaseCurrency: settings.BaseCurrency, Rates: settings.FXRates, MemberID: member,
+			BaseCurrency: settings.BaseCurrency, Rates: settings.FXRates, TwoDecimals: settings.TwoDecimals, MemberID: member,
 			Now: now, Start: start, End: end,
 		}
 		model, err := recurringview.Build(input, uistate.T("budgets.recurring.uncategorized"), uistate.T("budgets.recurring.unnamedBill"))

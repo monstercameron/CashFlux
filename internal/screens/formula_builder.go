@@ -13,7 +13,6 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/billsched"
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/engineenv"
@@ -123,22 +122,17 @@ func liveEngineVarsRaw(app *appstate.App, in liveEngineVarInputs) map[string]flo
 	if base == "" {
 		base = "USD"
 	}
-	rates := currency.Rates{Base: base, Rates: app.Settings().FXRates}
-	return engineenv.Vars(engineenv.Data{
-		Ledger:   budgetLedgerForApp(app),
-		Accounts: app.Accounts(), Transactions: app.Transactions(), Members: app.Members(),
-		Budgets: app.Budgets(), Goals: app.Goals(), Tasks: app.Tasks(), Recurring: app.Recurring(),
-		Categories: app.Categories(), WeekStart: in.WeekStart,
-		Rates: rates, Now: now, PeriodStart: start, PeriodEnd: end,
-		CustomDefs: app.CustomFieldDefs(), Molecules: app.Molecules(), Pools: in.Pools,
-		Groups: liveGroupDefs(app),
-		Alloc:  in.Alloc, Plans: app.Plans(), Planning: in.Planning,
-		BillsSmart: liveBillsSmartDataAt(app, in.BillsConfig, in.PayCycleAnchor, now), Smart: in.Smart,
-		Events: liveEventDefs(app),
-		// AC15: the user-entered idle-cash benchmark rate (a Settings preference, not
-		// a live feed). Zero disables idle_cash_forgone_annual — nothing to compare to.
-		IdleBenchmarkAPRPercent: in.IdleBenchmark,
-	})
+	rates := app.Settings().RatesIn(base)
+	data := app.EngineRecords()
+	data.Ledger, data.Rates, data.Now = budgetLedgerForApp(app), rates, now
+	data.PeriodStart, data.PeriodEnd, data.WeekStart = start, end, in.WeekStart
+	data.Pools, data.Groups, data.Events, data.Plans = in.Pools, liveGroupDefs(app), liveEventDefs(app), app.Plans()
+	data.Alloc, data.Planning, data.Smart = in.Alloc, in.Planning, in.Smart
+	data.BillsSmart = liveBillsSmartDataAt(app, in.BillsConfig, in.PayCycleAnchor, now)
+	// AC15: the user-entered idle-cash benchmark rate (a Settings preference, not
+	// a live feed). Zero disables idle_cash_forgone_annual — nothing to compare to.
+	data.IdleBenchmarkAPRPercent = in.IdleBenchmark
+	return engineenv.Vars(data)
 }
 
 // liveEventDefs converts the persisted events + their transaction membership into
@@ -169,7 +163,7 @@ func liveBillsSmartDataAt(app *appstate.App, cfg uistate.BillsSmartConfig, ancho
 	}
 	out.Paydays = billsched.Paydays(anchor, cfg.PayFrequency, now, engineenv.BillsSmartHorizonDays)
 	settings := app.Settings()
-	out.IncomePerPayday, err = billsched.IncomePerPayday(app.Recurring(), currency.Rates{Base: settings.BaseCurrency, Rates: settings.FXRates}, cfg.PayFrequency)
+	out.IncomePerPayday, err = billsched.IncomePerPayday(app.Recurring(), settings.RatesIn(settings.BaseCurrency), cfg.PayFrequency)
 	out.Unavailable = err != nil
 	return out
 }
@@ -188,16 +182,16 @@ func liveBillsSmartHorizon(app *appstate.App, horizonDays int) engineenv.BillsSm
 	out.Paydays = billsched.Paydays(anchor, cfg.PayFrequency, time.Now(), horizonDays)
 	var incomeErr error
 	settings := app.Settings()
-	out.IncomePerPayday, incomeErr = billsched.IncomePerPayday(app.Recurring(), currency.Rates{Base: settings.BaseCurrency, Rates: settings.FXRates}, cfg.PayFrequency)
+	out.IncomePerPayday, incomeErr = billsched.IncomePerPayday(app.Recurring(), settings.RatesIn(settings.BaseCurrency), cfg.PayFrequency)
 	out.Unavailable = incomeErr != nil
 	return out
 }
 
 // livePlanningData converts the persisted planning config into engine PlanningData, so the
-// runway_* / forecast_horizon variables reflect the current policy wherever a formula runs.
+// runway_days / forecast_horizon variables reflect the current policy wherever a formula runs.
 func livePlanningData() engineenv.PlanningData {
 	c := uistate.PlanningConfigGet()
-	return engineenv.PlanningData{RunwayBufferMinor: c.RunwayBufferMinor, RunwayDays: c.RunwayDays, ForecastMonths: c.ForecastMonths}
+	return engineenv.PlanningData{RunwayDays: c.RunwayDays, ForecastMonths: c.ForecastMonths}
 }
 
 // liveAllocData converts the persisted allocate plan into engine AllocData, so the alloc_*
@@ -317,10 +311,15 @@ func FormulaBuilder(props FormulaBuilderProps) ui.Node {
 	}))
 	loadFormula := func(f domain.Formula) { emit(f.Expr); fName.Set(f.Name); editID.Set(f.ID); fMsg.Set("") }
 	deleteFormula := func(fid string) {
-		_ = app.DeleteFormula(fid)
+		if err := app.DeleteFormula(fid); err != nil {
+			fMsg.Set(err.Error())
+			uistate.PostNotice(err.Error(), true)
+			return
+		}
 		if editID.Get() == fid {
 			editID.Set("")
 		}
+		fMsg.Set("")
 		rev.Set(rev.Get() + 1)
 	}
 

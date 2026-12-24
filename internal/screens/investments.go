@@ -5,7 +5,6 @@
 package screens
 
 import (
-	"fmt"
 	"strings"
 	"time"
 
@@ -13,8 +12,9 @@ import (
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/icon"
-	"github.com/monstercameron/CashFlux/internal/investview"
-	"github.com/monstercameron/CashFlux/internal/portfolio"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/investments"
+	"github.com/monstercameron/CashFlux/internal/money"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
 	"github.com/monstercameron/CashFlux/internal/uistate"
@@ -49,6 +49,8 @@ func securityTypeLabel(s domain.SecurityType) string {
 		return uistate.T("investments.secBond")
 	case domain.SecurityCrypto:
 		return uistate.T("investments.secCrypto")
+	case domain.SecurityOption:
+		return uistate.T("investments.secOption")
 	case domain.SecurityCash:
 		return uistate.T("investments.secCash")
 	default:
@@ -56,22 +58,54 @@ func securityTypeLabel(s domain.SecurityType) string {
 	}
 }
 
-// securityTypeOptions builds the security-type picker options.
-func securityTypeOptions() []uiw.SelectOption {
-	out := make([]uiw.SelectOption, 0, len(domain.AllSecurityTypes))
-	for _, s := range domain.AllSecurityTypes {
-		out = append(out, uiw.SelectOption{Value: string(s), Label: securityTypeLabel(s)})
+// holdingKindLabel says what a holding is: its type if it was entered with one, else its class.
+func holdingKindLabel(h investments.OldHolding) string {
+	if h.Type == "" {
+		return investClassLabel(h.Details.Class)
+	}
+	return securityTypeLabel(h.Type)
+}
+
+func investClassLabel(class investments.Class) string {
+	return uistate.T("investments.class." + string(class))
+}
+
+// investClassOptions builds the picker of classes.
+func investClassOptions() []uiw.SelectOption {
+	out := []uiw.SelectOption{{Value: string(investments.Unsorted), Label: investClassLabel(investments.Unsorted)}}
+	for _, class := range investments.Classes() {
+		out = append(out, uiw.SelectOption{Value: string(class), Label: investClassLabel(class)})
 	}
 	return out
 }
 
-// fmtShares formats a share count, trimming trailing zeros up to 6 decimals.
-func fmtShares(v float64) string {
-	s := fmt.Sprintf("%.6f", v)
-	s = strings.TrimRight(s, "0")
-	s = strings.TrimRight(s, ".")
-	return s
+// fmtSigned formats an amount with the symbol of its own currency; negatives get "−".
+func fmtSigned(m money.Money) string {
+	return fmtSignedMoney(m.Amount, currency.Symbol(m.Currency), currency.Decimals(m.Currency))
 }
+
+// fmtKnown formats an amount that may be unknown.
+func fmtKnown(m *money.Money, unknown string) string {
+	if m == nil {
+		return unknown
+	}
+	return fmtSigned(*m)
+}
+
+// fmtSharePrice formats a price with as many decimals as it has, and at least those of its currency.
+func fmtSharePrice(p investments.Price) string {
+	number, fraction, _ := strings.Cut(p.Units.String(), ".")
+	for len(fraction) < currency.Decimals(p.Currency) {
+		fraction += "0"
+	}
+	if fraction != "" {
+		number += "." + fraction
+	}
+	return currency.Symbol(p.Currency) + number
+}
+
+// fmtTenths formats tenths of a percent.
+func fmtTenths(tenths int64) string { return money.FormatMinor(tenths, 1) + "%" }
 
 // fmtSignedMoney formats a signed minor-unit amount with symbol; negatives get "−".
 func fmtSignedMoney(minor int64, sym string, dec int) string {
@@ -94,80 +128,13 @@ func gainToneClass(gainMinor int64) string {
 	return "text-up"
 }
 
-// --- shared view -----------------------------------------------------------------
-
-// investView is the derived render model the investment tiles share: the securities
-// (per-ticker holdings) and their portfolio summary, the "traditional" balance-tracked
-// investment accounts, and the combined total — so every tile reads one consistent model.
-// An account is EITHER securities-tracked (has holdings) OR balance-tracked (traditional);
-// it is never counted both ways, so the total can't double-count.
-type investView struct {
-	Base            string
-	Sym             string
-	Dec             int
-	Securities      []domain.Holding // holdings on active investment accounts, value desc
-	Traditional     []domain.Account // investment accounts with no holdings (balance-tracked)
-	BalByID         map[string]int64 // traditional account balances (base currency)
-	SecSummary      portfolio.Summary
-	TradValueMinor  int64
-	TotalValueMinor int64
-	AllocClass      []portfolio.Weight
-	AllocType       []portfolio.Weight
-	// C377: two further allocation dimensions. Nothing fills these in
-	// automatically, so a portfolio will often be mostly unclassified — which the
-	// view shows rather than hides.
-	AllocSector []portfolio.Weight
-	AllocRegion []portfolio.Weight
-	// C378: what the funds cost to hold, and how much of the portfolio that
-	// figure actually speaks for.
-	Fees   portfolio.FeeDrag
-	HasAny bool // any investment account exists at all
-	// Reconcile explains the tracked-securities value against the investment-account
-	// balances that feed net worth: securities + cash&untracked = accounts total.
-	Reconcile        portfolio.Reconciliation
-	TraditionalKnown bool
-	TotalKnown       bool
-	ReconcileKnown   bool
-}
-
-// investViewCache memoizes computeInvestView by store revision — the investments
-// surface has ~6 tiles that each call it once per render.
-var investViewCache = newViewCache[investView]()
-
-// computeInvestView returns the shared investments model, memoized on the store
-// revision so a multi-tile render aggregates the ledger once, not once per tile.
-func computeInvestView(app *appstate.App) investView {
-	return memoByRev(investViewCache, revKey(app), func() investView { return computeInvestViewRaw(app) })
-}
-
-// computeInvestViewRaw builds the shared model over the live store. Pure (no hooks).
-func computeInvestViewRaw(app *appstate.App) investView {
-	base := app.Settings().BaseCurrency
-	if base == "" {
-		base = "USD"
+// noRateNote names the currencies a total leaves out.
+func noRateNote(total kernel.Total) ui.Node {
+	if len(total.Missing) == 0 {
+		return Fragment()
 	}
-	rates := currency.Rates{Base: base, Rates: app.Settings().FXRates}
-	prepared := investview.Prepare(investview.Input{
-		Accounts: app.Accounts(), Transactions: app.Transactions(),
-		Holdings: app.Holdings(), Rates: rates,
-	})
-	v := investView{
-		Base: base, Sym: currency.Symbol(base), Dec: currency.Decimals(base),
-		Securities: prepared.Securities, Traditional: prepared.Traditional,
-		BalByID:    make(map[string]int64, len(prepared.BalanceByID)),
-		SecSummary: prepared.Summary, AllocClass: prepared.AllocationByClass,
-		AllocType: prepared.AllocationByType, AllocSector: prepared.AllocationBySector,
-		AllocRegion: prepared.AllocationByRegion, Fees: prepared.Fees,
-		TradValueMinor:  prepared.TraditionalValue.Amount,
-		TotalValueMinor: prepared.TotalValue.Amount,
-		HasAny:          prepared.HasAccounts(), Reconcile: prepared.Reconciliation,
-		TraditionalKnown: prepared.TraditionalKnown, TotalKnown: prepared.TotalKnown,
-		ReconcileKnown: prepared.ReconciliationKnown,
-	}
-	for id, balance := range prepared.BalanceByID {
-		v.BalByID[id] = balance.Amount
-	}
-	return v
+	return P(css.Class("t-caption", tw.TextDim), Attr("data-testid", "invest-no-rate"),
+		uistate.T("investments.noRate", strings.Join(total.Missing, ", ")))
 }
 
 // investOwnerLink is a section's link to the page that owns its data (accounts).
@@ -221,7 +188,7 @@ func InvestmentsScreen() ui.Node {
 	if base == "" {
 		base = "USD"
 	}
-	rates := currency.Rates{Base: base, Rates: app.Settings().FXRates}
+	rates := app.Settings().RatesIn(base)
 	accounts := app.Accounts()
 	txns := app.Transactions()
 	rctx := widgetrender.RenderCtx{
@@ -231,7 +198,10 @@ func InvestmentsScreen() ui.Node {
 		Start: time.Time{}, End: time.Now(),
 	}
 
-	v := computeInvestView(app)
+	page, err := readInvestments(app, investYear)
+	if err != nil {
+		return uiw.Card(uiw.CardProps{Body: P(css.Class("empty"), Attr("role", "alert"), uistate.KernelProblem(err))})
+	}
 
 	// Above the fold on mount: the portfolio summary, the toolbar, and the holdings
 	// list. The growth chart, allocation breakdown, per-account pools, and the formula
@@ -249,7 +219,7 @@ func InvestmentsScreen() ui.Node {
 			investNativeSpec("invest-toolbar"),
 			investNativeSpec("invest-securities"),
 		}
-		if len(v.Securities) > 0 {
+		if len(page.Holdings) > 0 {
 			specs = append(specs, investNativeSpec("invest-allocation"))
 			// C379: the drift read, which renders nothing until targets exist.
 			specs = append(specs, investNativeSpec("invest-rebalance"))

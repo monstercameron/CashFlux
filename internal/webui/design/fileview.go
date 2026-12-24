@@ -1,0 +1,108 @@
+// SPDX-License-Identifier: MIT
+
+package design
+
+import (
+	"context"
+
+	"github.com/monstercameron/GoWebFrameWerks/app"
+	"github.com/monstercameron/GoWebFrameWerks/css"
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+	"github.com/monstercameron/GoWebFrameWerks/web/device"
+
+	"github.com/monstercameron/GoWebFrameWidgets/ds"
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
+
+	"github.com/monstercameron/CashFlux/internal/kernel/artifacts"
+	"github.com/monstercameron/CashFlux/internal/stopgap"
+)
+
+// PickedFile is a file with its contents: one a person chose, or one to show or download.
+type PickedFile struct {
+	Name, MIME string
+	Data       []byte
+}
+
+// FileViewOpts parameterises FileView.
+type FileViewOpts struct {
+	ID string
+	// Name is what the picture shows, for people who cannot see it.
+	Name kit.Text
+	// Load reads the file. It runs once, when the view is drawn, and again for "Try again".
+	Load func(ctx context.Context, id string) (PickedFile, error)
+}
+
+type fileState int
+
+const (
+	fileLoading fileState = iota
+	fileFailed
+	fileHidden // it is there, and the browser cannot draw it
+	fileShown
+)
+
+var pictureStyle = ds.Lazy{Build: func() css.Sheet {
+	return css.Style(css.Decls("display: block; max-width: 100%; height: auto; margin-inline: auto; border: var(--fw-line-subtle); border-radius: var(--fw-radius-md); background: var(--fw-surface)"))
+}}
+
+// FileView shows a picture the app keeps itself, as wide as its place, and in full on the whole screen
+// when it is pressed. It says so when the file cannot be read, and when the browser cannot draw it: a
+// contract as PDF, or a photo in a format of its own.
+func FileView(ctx context.Context, o FileViewOpts) h.Node {
+	state, problem, picture := rx.New(fileLoading), rx.New(error(nil)), rx.New(h.PreviewURL{})
+	var full PickedFile
+	load := func() {
+		state.Set(fileLoading)
+		app.Go(ctx, func(ctx context.Context) {
+			file, err := o.Load(ctx, o.ID)
+			if ctx.Err() != nil {
+				return
+			}
+			if err != nil {
+				problem.Set(err)
+				state.Set(fileFailed)
+				return
+			}
+			preview := stopgap.PreviewPicture(ctx, file.MIME, file.Data)
+			if preview.IsZero() {
+				state.Set(fileHidden)
+				return
+			}
+			full = file
+			picture.Set(preview)
+			state.Set(fileShown)
+		})
+	}
+	load()
+	return h.Key(state.Get, func(ctx context.Context, now fileState) h.Node {
+		switch now {
+		case fileFailed:
+			return loadFailed(ctx, problem.Peek(), load)
+		case fileHidden:
+			return h.P(noteStyle.Sheet(), kit.Msg("web.file.hidden").Node(ctx))
+		case fileShown:
+			// The viewer makes an address of its own, which lasts as long as it is open.
+			viewer := widgets.NewLightbox(ctx, widgets.LightboxOpts{Common: kit.Common{ID: "full-" + o.ID}, Images: []widgets.LightboxImage{{
+				Alt: o.Name, Load: func(ctx context.Context) (h.PreviewURL, error) {
+					return stopgap.PreviewPicture(ctx, full.MIME, full.Data), nil
+				},
+			}}})
+			return h.Fragment(viewer.Trigger(0, h.Img(pictureStyle.Sheet(), h.SrcPreview(picture.Peek()), o.Name.Attr(ctx, "alt"), h.OnError(func(h.Event) { state.Set(fileHidden) }))), viewer.Node(ctx))
+		}
+		return widgets.Skeleton(ctx, widgets.SkeletonOpts{Lines: 6})
+	})
+}
+
+// DownloadFile hands a file to the browser, which puts it where downloads go. Active or unknown types
+// go as application/octet-stream so a browser that opens files instead of saving them cannot run scripts.
+func DownloadFile(ctx context.Context, file PickedFile) error {
+	mime, _ := artifacts.SafeMIME(file.MIME, file.Data)
+	return device.DownloadBlob(ctx, file.Name, mime, file.Data)
+}
+
+// Print opens the browser's print window, once everything that changed is on the page, and returns
+// when it has closed. GlobalCSS leaves out on paper what is only for the screen. It blocks, so call
+// it in app.Go and not in an event handler. Off the browser it returns device.ErrUnavailable.
+func Print(ctx context.Context) error { return stopgap.Print(ctx) }

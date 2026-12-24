@@ -6,6 +6,7 @@ package screens
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -16,7 +17,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/id"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/pagination"
 	"github.com/monstercameron/CashFlux/internal/recurdiscover"
@@ -34,7 +34,7 @@ import (
 // resolved payees, positive magnitudes in the base currency, and the in/out
 // direction. Transfers between the household's own accounts are excluded (they
 // aren't recurring commitments).
-func buildDiscoverTxns(app *appstate.App, rates currency.Rates) []recurdiscover.Txn {
+func buildDiscoverTxns(app *appstate.App, rates currency.Rates) ([]recurdiscover.Txn, []string) {
 	txns := app.Transactions()
 	// ONE resolver for the whole sweep. app.ResolvePayee builds a fresh resolver —
 	// which re-queries the alias table — on every call, so calling it per
@@ -43,6 +43,7 @@ func buildDiscoverTxns(app *appstate.App, rates currency.Rates) []recurdiscover.
 	// doc says to build one when resolving many payees; this is that case.
 	resolver := app.PayeeResolver()
 	out := make([]recurdiscover.Txn, 0, len(txns))
+	var missing []string
 	for _, t := range txns {
 		if t.TransferAccountID != "" || t.Amount.Amount == 0 {
 			continue
@@ -58,6 +59,9 @@ func buildDiscoverTxns(app *appstate.App, rates currency.Rates) []recurdiscover.
 		// labelling it as base currency would misstate it, so the transaction is left out.
 		conv, err := rates.Convert(money.New(mag, t.Amount.Currency), rates.Base)
 		if err != nil {
+			if code := t.Amount.Currency; code != "" {
+				missing = append(missing, code)
+			}
 			continue
 		}
 		mag = conv.Amount
@@ -66,7 +70,9 @@ func buildDiscoverTxns(app *appstate.App, rates currency.Rates) []recurdiscover.
 			AmountMinor: mag, AccountID: t.AccountID, Direction: dir, Currency: rates.Base,
 		})
 	}
-	return out
+	slices.Sort(missing)
+	missing = slices.Compact(missing)
+	return out, missing
 }
 
 // rhyCommitments describes every existing recurring flow to the discovery engine
@@ -78,7 +84,7 @@ func buildDiscoverTxns(app *appstate.App, rates currency.Rates) []recurdiscover.
 //     TxnLinks and BillAccountID-tagged transactions that settled it; and
 //   - an amount + cadence fingerprint, for the (common) case where nothing has
 //     been linked to it yet.
-func rhyCommitments(app *appstate.App, rates currency.Rates) []recurdiscover.Commitment {
+func rhyCommitments(app *appstate.App, rates currency.Rates) ([]recurdiscover.Commitment, []string) {
 	resolver := app.PayeeResolver() // one resolver for the sweep — see buildDiscoverTxns
 	payeeOf := map[string]string{}
 	sigsFor := map[string]map[string]bool{}
@@ -114,6 +120,7 @@ func rhyCommitments(app *appstate.App, rates currency.Rates) []recurdiscover.Com
 
 	recs := app.Recurring()
 	out := make([]recurdiscover.Commitment, 0, len(recs))
+	var missing []string
 	for _, r := range recs {
 		dir := recurdiscover.Out
 		if !r.Amount.IsNegative() {
@@ -124,18 +131,22 @@ func rhyCommitments(app *appstate.App, rates currency.Rates) []recurdiscover.Com
 			sigs = append(sigs, s)
 		}
 		sort.Strings(sigs) // deterministic input to a deterministic engine
-		amt := r.Amount.Abs()
-		if conv, err := rates.Convert(amt, rates.Base); err == nil {
-			amt = conv
+		var amtMinor int64
+		if conv, err := rates.Convert(r.Amount.Abs(), rates.Base); err == nil {
+			amtMinor = conv.Amount
+		} else if code := r.Amount.Currency; code != "" {
+			missing = append(missing, code)
 		}
 		out = append(out, recurdiscover.Commitment{
 			ID: r.ID, Payee: r.Label, AccountID: r.AccountID, Direction: dir,
 			Signatures:  sigs,
-			AmountMinor: amt.Amount,
+			AmountMinor: amtMinor,
 			Cadence:     recurdiscover.FromDomainCadence(r.Cadence),
 		})
 	}
-	return out
+	slices.Sort(missing)
+	missing = slices.Compact(missing)
+	return out, missing
 }
 
 // rhyDemoteNoise lowers candidates that do not read as household commitments to
@@ -336,7 +347,7 @@ func rhyReviewSection(_ rhyReviewProps) ui.Node {
 	if base == "" {
 		base = "USD"
 	}
-	rates := currency.Rates{Base: base, Rates: app.Settings().FXRates}
+	rates := app.Settings().RatesIn(base)
 	txns := discoverTxns(app, rates)
 	groupA, leftovers := rhySplitCandidates(app, now, base)
 
@@ -353,7 +364,7 @@ func rhyReviewSection(_ rhyReviewProps) ui.Node {
 	// and the bills surface reports every past cycle as missed — so it lives in one
 	// place rather than in two that stay identical only until one is edited.
 	onConfirm := func(c recurdiscover.Candidate) {
-		ConfirmRecurCandidate(app, c, now, base)
+		ConfirmRecurCandidate(c, base)
 	}
 	onReject := func(c recurdiscover.Candidate) {
 		// The display name rides along so Detection preferences can offer the way
@@ -414,12 +425,16 @@ func rhyReviewSection(_ rhyReviewProps) ui.Node {
 			{Role: ai.RoleSystem, Content: "You are a concise personal-finance assistant. From the leftover charge patterns, name any that look like real recurring subscriptions or bills. 2-3 sentences, plain English, never invent amounts."},
 			{Role: ai.RoleUser, Content: payload},
 		}
-		done := func(c string, _ ai.Usage) { aiLoading.Set(false); aiText.Set(c) }
+		done := func(c string, used ai.Usage) {
+			uistate.BookAI("smart", model, used)
+			aiLoading.Set(false)
+			aiText.Set(c)
+		}
 		fail := func(e string) { aiLoading.Set(false); aiErr.Set(e) }
 		if uistate.BackendAIActive(pr) {
-			ai.SendProxyChat(pr.ServerURL, uistate.EffectiveServerToken(pr.ServerToken), model, messages, 0.4, done, fail)
+			ai.SendProxyChat(uistate.PressedAI(true), pr.ServerURL, uistate.EffectiveServerToken(pr.ServerURL, pr.ServerToken), model, messages, 0.4, done, fail)
 		} else {
-			ai.SendChat(settings.OpenAIKey, "", model, messages, 0.4, done, fail)
+			ai.SendChat(uistate.PressedAI(false), settings.OpenAIKey, model, messages, 0.4, done, fail)
 		}
 	}))
 
@@ -507,12 +522,21 @@ func rhyReviewSection(_ rhyReviewProps) ui.Node {
 		}
 	}
 
+	var missingNote ui.Node
+	if missing := discoverMissingCurrencies(app, rates); len(missing) > 0 {
+		missingNote = P(css.Class("muted"), Attr("data-testid", "rhy-review-missing"),
+			uistate.T("bills.smartNoRate", strings.Join(missing, ", ")))
+	}
+
 	// Nothing to review and the deeper lane is idle → hide the strip entirely
 	// (all hooks above have already run, so this early return is hook-safe).
-	if len(groups) == 0 && footer == nil {
+	if len(groups) == 0 && footer == nil && missingNote == nil {
 		return Fragment()
 	}
 	secBody := append([]any{}, groups...)
+	if missingNote != nil {
+		secBody = append(secBody, missingNote)
+	}
 	if footer != nil {
 		secBody = append(secBody, footer)
 	}
@@ -555,7 +579,7 @@ const rhyReviewPageSize = 5
 // previously each counted something different, and the page ended up stating
 // three totals — 57, 6 and 5 — of which only the last was reachable.
 func rhySplitCandidates(app *appstate.App, now time.Time, base string) (review, weak []recurdiscover.Candidate) {
-	rates := currency.Rates{Base: base, Rates: app.Settings().FXRates}
+	rates := app.Settings().RatesIn(base)
 	res := rhyDiscover(app, rates, now)
 	for _, c := range rhyDemoteNoise(app, res.Candidates) {
 		// Every candidate must be able to justify itself. One whose evidence
@@ -659,16 +683,6 @@ func rhyLeftoverPayload(leftovers []recurdiscover.Candidate, base string) string
 	return b.String()
 }
 
-// rhyNextDue steps a domain cadence forward from lastSeen to the first occurrence
-// strictly after now.
-func rhyNextDue(cad domain.RecurringCadence, lastSeen, now time.Time) time.Time {
-	d := cad.Next(lastSeen)
-	for i := 0; i < 400 && !d.After(now); i++ {
-		d = cad.Next(d)
-	}
-	return d
-}
-
 // rhyReviewCandProps drives one review candidate.
 type rhyReviewCandProps struct {
 	Cand recurdiscover.Candidate
@@ -722,18 +736,14 @@ func rhyReviewCand(props rhyReviewCandProps) ui.Node {
 	// disagree about what a confident rule looks like.
 	ruleSug, hasRuleSug := rhyRuleSuggestionFor(c.Payee)
 	addRule := ui.UseEvent(Prevent(func() {
-		app := appstate.Default
-		if app == nil || !hasRuleSug {
+		if !hasRuleSug {
 			return
 		}
-		r := ruleSug.Rule
-		r.ID = id.New()
-		if err := app.PutRule(r); err != nil {
-			uistate.PostNotice(err.Error(), true)
+		if problem := addCategoryRule(ruleSug.Text, ruleSug.CategoryID); problem != "" {
+			uistate.PostNotice(problem, true)
 			return
 		}
-		uistate.PostNotice(uistate.T("rhythm.ruleAdded", r.Match, ruleSug.Support), false)
-		uistate.BumpDataRevision()
+		uistate.PostNotice(uistate.T("rhythm.ruleAdded", ruleSug.Text, ruleSug.Agree), false)
 	}))
 	return Div(css.Class("rhy-cand"), Attr("data-testid", "rhy-review-"+sig),
 		Div(css.Class("rhy-cand-top"),
@@ -748,7 +758,7 @@ func rhyReviewCand(props rhyReviewCandProps) ui.Node {
 			// ignore it.
 			If(hasRuleSug, Button(css.Class("btn btn-sm"), Type("button"),
 				Attr("data-testid", "rhy-review-rule-"+sig),
-				Attr("title", uistate.T("rhythm.ruleHint", ruleSug.Support, ruleSug.Total)),
+				Attr("title", uistate.T("rhythm.ruleHint", ruleSug.Agree, ruleSug.Seen)),
 				OnClick(addRule), uistate.T("rhythm.alsoFile"))),
 		),
 		P(css.Class("rhy-cand-ev"), rhyEvidenceSentence(c.Evidence, props.Base)),
@@ -876,10 +886,10 @@ func rhyOrdinal(n int) string {
 // and the suggestions on /rules apply one definition of "confident enough". A
 // merchant offered a rule on one screen and refused it on another is worse than
 // no offer at all.
-func rhyRuleSuggestionFor(payee string) (rulesuggest.Suggestion, bool) {
+func rhyRuleSuggestionFor(payee string) (rulesuggest.Idea, bool) {
 	app := appstate.Default
 	if app == nil {
-		return rulesuggest.Suggestion{}, false
+		return rulesuggest.Idea{}, false
 	}
-	return rulesuggest.ForPayee(app.Transactions(), app.Rules(), payee, 3)
+	return rulesuggest.For(app.RuleFiler(), app.Transactions(), payee)
 }

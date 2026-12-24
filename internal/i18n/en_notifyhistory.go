@@ -7,7 +7,6 @@ package i18n
 // the empty state. Merged via init so this file does not touch en.go.
 var notifyHistoryKeys = Catalog{
 	// View toggle at the top of the Notifications surface.
-	"notifHistory.live":    "Live",
 	"notifHistory.history": "History",
 	// Search + filter controls.
 	"notifHistory.searchPlaceholder": "Search notifications",

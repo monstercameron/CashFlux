@@ -4,11 +4,16 @@ package store
 
 import (
 	"bytes"
+	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
+	"sync"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 )
 
@@ -88,32 +93,19 @@ func qualified(expression, prefix string) string {
 	}
 }
 
-func (s *SQLiteStore) installChangeCapture() error {
-	if _, err := s.db.Exec(`CREATE TEMP TABLE store_change_journal (
- seq INTEGER PRIMARY KEY AUTOINCREMENT, table_name TEXT NOT NULL,
- record_id TEXT NOT NULL, before_value TEXT, after_value TEXT)`); err != nil {
-		return fmt.Errorf("store: create change capture: %w", err)
-	}
-	tables, err := tableNames(s.db)
-	if err != nil {
-		return err
-	}
-	if _, err := s.db.Exec("CREATE TEMP TABLE store_capture_meta (pruned INTEGER NOT NULL); INSERT INTO store_capture_meta VALUES(0)"); err != nil {
-		return fmt.Errorf("store: create capture watermark: %w", err)
-	}
-	for _, table := range recordTables() {
-		if !tables[table.name] {
-			continue
-		}
-		if err := s.installTableCapture(table); err != nil {
-			return err
-		}
-	}
-	s.captureReady = true
-	return nil
-}
+var allRecordTables = sync.OnceValue(recordTables)
 
-func (s *SQLiteStore) installTableCapture(table recordTable) error {
+var recordTableByName = sync.OnceValue(func() map[string]recordTable {
+	tables := allRecordTables()
+	out := make(map[string]recordTable, len(tables))
+	for _, t := range tables {
+		out[t.name] = t
+	}
+	return out
+})
+
+func tableCaptureSQL(table recordTable) string {
+	var b strings.Builder
 	for _, operation := range []string{"INSERT", "UPDATE", "DELETE"} {
 		before, after, key := "NULL", "NULL", qualified(table.key, "NEW")
 		if operation != "INSERT" {
@@ -128,12 +120,17 @@ func (s *SQLiteStore) installTableCapture(table recordTable) error {
 		if operation == "UPDATE" {
 			when = " WHEN " + before + " IS NOT " + after
 		}
-		query := fmt.Sprintf(`CREATE TEMP TRIGGER IF NOT EXISTS capture_%s_%s AFTER %s ON %s%s
+		fmt.Fprintf(&b, `CREATE TEMP TRIGGER IF NOT EXISTS capture_%s_%s AFTER %s ON %s%s
  BEGIN INSERT INTO store_change_journal(table_name,record_id,before_value,after_value)
- VALUES('%s',%s,%s,%s); END`, table.name, operation, operation, table.name, when, table.name, key, before, after)
-		if _, err := s.db.Exec(query); err != nil {
-			return fmt.Errorf("store: capture %s %s: %w", table.name, operation, err)
-		}
+ VALUES('%s',%s,%s,%s); END;
+`, table.name, operation, operation, table.name, when, table.name, key, before, after)
+	}
+	return b.String()
+}
+
+func (s *SQLiteStore) installTableCapture(table recordTable) error {
+	if _, err := s.db.Exec(tableCaptureSQL(table)); err != nil {
+		return fmt.Errorf("store: capture %s: %w", table.name, err)
 	}
 	return nil
 }
@@ -141,12 +138,151 @@ func (s *SQLiteStore) installTableCapture(table recordTable) error {
 // ChangeCursor returns this store's committed high-water sequence. Unlike Rev,
 // it is local to this store and includes every SQL mutation and batch receipt.
 func (s *SQLiteStore) ChangeCursor() (uint64, error) {
-	var cursor uint64
-	err := s.db.QueryRow("SELECT COALESCE((SELECT seq FROM temp.sqlite_sequence WHERE name = ?),0)", changeJournalTable).Scan(&cursor)
+	return changeCursor(s.db)
+}
+
+// ChangesSince returns every change after the given place, oldest first, and the place up to which it
+// read. Later writes belong to the next call.
+func (s *SQLiteStore) ChangesSince(after uint64) (uint64, []RecordChange, error) {
+	target, err := s.ChangeCursor()
 	if err != nil {
-		return 0, fmt.Errorf("store: read change cursor: %w", err)
+		return 0, nil, err
 	}
-	return cursor, nil
+	changes, err := s.changesBetween(after, target)
+	if err != nil {
+		return 0, nil, err
+	}
+	return target, changes, nil
+}
+
+func (s *SQLiteStore) changesBetween(after, target uint64) ([]RecordChange, error) {
+	var changes []RecordChange
+	for after < target {
+		page, err := s.CaptureChanges(after, target, 128)
+		if err != nil {
+			return nil, err
+		}
+		changes = append(changes, page.Changes...)
+		after = page.Through
+	}
+	return changes, nil
+}
+
+// ChangeGroup is changes that belong together, up to a place among all changes.
+type ChangeGroup struct {
+	Through uint64
+	Changes []RecordChange
+	// Committed is set for the changes of one CommitAt. Otherwise they are everything that was
+	// written in between, however many edits that was.
+	Committed bool
+	// FollowsUp is set for changes that MarkFollowUps marked.
+	FollowsUp bool
+}
+
+// JoinEdits puts an edit back together that a commit split in two, where aside reports the commit to be
+// no step: an old setting that moved in because the edit read it. The commit goes before the edit then,
+// without a place among the changes, because the edit began before it. That needs both to be about other
+// records. The order of what changes a record never changes.
+func JoinEdits(groups []ChangeGroup, aside func(ChangeGroup) bool) []ChangeGroup {
+	var out []ChangeGroup
+	for _, group := range groups {
+		begin := len(out) - 1
+		for begin >= 0 && aside(out[begin]) && !shareRecord(out[begin], group) {
+			begin--
+		}
+		if group.Committed || begin < 0 || begin == len(out)-1 || out[begin].Committed || out[begin].FollowsUp != group.FollowsUp ||
+			slices.ContainsFunc(out[begin+1:], func(between ChangeGroup) bool { return shareRecord(out[begin], between) }) {
+			out = append(out, group)
+			continue
+		}
+		edit := group
+		edit.Changes = slices.Concat(out[begin].Changes, group.Changes)
+		between := slices.Clone(out[begin+1:])
+		for i := range between {
+			between[i].Through = 0
+		}
+		out = append(append(out[:begin], between...), edit)
+	}
+	return out
+}
+
+func shareRecord(a, b ChangeGroup) bool {
+	return slices.ContainsFunc(a.Changes, func(one RecordChange) bool {
+		return slices.ContainsFunc(b.Changes, func(other RecordChange) bool { return one.Table == other.Table && one.ID == other.ID })
+	})
+}
+
+// MarkFollowUps notes that everything written after the given place up to now was the app's own work
+// that followed from the change before it. After an error they are changes like any other.
+func (s *SQLiteStore) MarkFollowUps(after uint64) error {
+	through, err := s.ChangeCursor()
+	if err != nil || through <= after {
+		return err
+	}
+	s.commitsMu.Lock()
+	defer s.commitsMu.Unlock()
+	s.followUps = append(s.followUps, commitRange{after, through})
+	return nil
+}
+
+// ChangeGroups returns what ChangesSince returns, with every CommitAt by itself.
+func (s *SQLiteStore) ChangeGroups(after uint64) (uint64, []ChangeGroup, error) {
+	target, err := s.ChangeCursor()
+	if err != nil {
+		return 0, nil, err
+	}
+	s.commitsMu.Lock()
+	commits, followUps := slices.Clone(s.commits), slices.Clone(s.followUps)
+	s.commitsMu.Unlock()
+	var groups []ChangeGroup
+	one := func(through uint64, committed bool) error {
+		if through <= after {
+			return nil
+		}
+		changes, err := s.changesBetween(after, through)
+		if err == nil && len(changes) > 0 {
+			follows := slices.ContainsFunc(followUps, func(r commitRange) bool { return r.after <= after && through <= r.through })
+			groups = append(groups, ChangeGroup{Through: through, Changes: changes, Committed: committed, FollowsUp: follows})
+		}
+		after = through
+		return err
+	}
+	add := func(through uint64, committed bool) error {
+		if !committed { // what follows up and what does not are no group together
+			for _, edge := range edges(followUps, after, through) {
+				if err := one(edge, false); err != nil {
+					return err
+				}
+			}
+		}
+		return one(through, committed)
+	}
+	for _, commit := range commits {
+		if commit.after < after || commit.through > target {
+			continue
+		}
+		if err := errors.Join(add(commit.after, false), add(commit.through, true)); err != nil {
+			return 0, nil, err
+		}
+	}
+	return target, groups, add(target, false)
+}
+
+// commitRange is where changes that belong together lie among all changes.
+type commitRange struct{ after, through uint64 }
+
+// edges returns where ranges begin and end between two places, in order.
+func edges(ranges []commitRange, after, through uint64) []uint64 {
+	var out []uint64
+	for _, r := range ranges {
+		for _, edge := range []uint64{r.after, r.through} {
+			if after < edge && edge < through {
+				out = append(out, edge)
+			}
+		}
+	}
+	slices.Sort(out)
+	return out
 }
 
 // CaptureChanges reads at most limit transitions after after, never beyond the
@@ -247,6 +383,10 @@ func (s *SQLiteStore) PruneChanges(through uint64) error {
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("store: commit capture pruning: %w", err)
 	}
+	s.commitsMu.Lock()
+	defer s.commitsMu.Unlock()
+	old := func(r commitRange) bool { return r.through <= through }
+	s.commits, s.followUps = slices.DeleteFunc(s.commits, old), slices.DeleteFunc(s.followUps, old)
 	return nil
 }
 
@@ -254,54 +394,79 @@ func (s *SQLiteStore) PruneChanges(through uint64) error {
 // are checked against the schema allowlist. Replay itself is captured, allowing
 // imports/sync/undo to use the same persistence path as ordinary edits.
 func (s *SQLiteStore) ReplayChanges(changes []RecordChange) error {
-	return s.replayChanges(changes, false)
+	_, err := s.commitChanges(context.Background(), changes, replayOptions{})
+	return err
 }
 
 // ReplayChangesExpected refuses to overwrite a record whose current value no
 // longer matches Before. Undo uses this guard to preserve intervening edits.
 func (s *SQLiteStore) ReplayChangesExpected(changes []RecordChange) error {
-	return s.replayChanges(changes, true)
+	_, err := s.commitChanges(context.Background(), changes, replayOptions{expected: true})
+	return err
 }
 
-func (s *SQLiteStore) replayChanges(changes []RecordChange, expected bool) error {
+// replayOptions selects how strictly a set of changes is checked before it is written.
+type replayOptions struct {
+	expected bool   // every record must still equal its Before value
+	atCursor bool   // the change cursor must still equal base
+	base     uint64 // the cursor the changes were planned against
+	whole    bool   // they turn this household into another, whose units count
+	foreign  bool   // they come from elsewhere and were written with units
+	units    currency.Units
+}
+
+// commitChanges writes changes in one transaction and returns the change cursor after the write.
+func (s *SQLiteStore) commitChanges(ctx context.Context, changes []RecordChange, options replayOptions) (uint64, error) {
 	if len(changes) == 0 {
-		return nil
+		return s.ChangeCursor()
 	}
 	if err := s.ensureDebtPaymentSchema(); err != nil {
-		return err
+		return 0, err
 	}
-	tables := make(map[string]recordTable)
-	for _, table := range recordTables() {
-		tables[table.name] = table
-	}
-	tx, err := s.db.Begin()
+	tables := recordTableByName()
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("store: begin replay: %w", err)
+		return 0, fmt.Errorf("store: begin replay: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
+	if options.atCursor {
+		current, err := changeCursor(tx)
+		if err != nil {
+			return 0, err
+		}
+		if current != options.base {
+			return 0, ErrStaleCommit
+		}
+	}
+	var first currency.Units
+	if options.foreign {
+		if first, err = meet(ctx, tx, changes, options.units); err != nil {
+			return 0, err
+		}
+	}
 	for _, c := range changes {
 		table, ok := tables[c.Table]
 		if !ok || (c.ID == "" && c.Table != "appkv" && c.Table != "settingskv") || (c.After != nil && !json.Valid(c.After)) {
-			return fmt.Errorf("store: invalid replay record %q/%q", c.Table, c.ID)
+			return 0, fmt.Errorf("store: invalid replay record %q/%q", c.Table, c.ID)
 		}
-		if expected {
+		if options.expected {
 			var current string
 			var readErr error
 			if c.Table == "appkv" || c.Table == "settingskv" {
 				readErr = tx.QueryRow("SELECT json_quote(v) FROM "+table.name+" WHERE k=?", c.ID).Scan(&current)
 			} else if c.Table == "debt_payment_link_txns" {
-				return fmt.Errorf("store: membership cannot be independently undone")
+				return 0, fmt.Errorf("store: membership cannot be independently undone")
 			} else {
 				readErr = tx.QueryRow("SELECT data FROM "+table.name+" WHERE id=?", c.ID).Scan(&current)
 			}
 			if readErr != nil && readErr != sql.ErrNoRows {
-				return fmt.Errorf("store: read expected replay value: %w", readErr)
+				return 0, fmt.Errorf("store: read expected replay value: %w", readErr)
 			}
 			raw := json.RawMessage(current)
 			if c.Table == "settings" && readErr == nil {
 				raw, err = redactRecordSettings(raw)
 				if err != nil {
-					return err
+					return 0, err
 				}
 			}
 			var compactCurrent, compactBefore bytes.Buffer
@@ -312,27 +477,28 @@ func (s *SQLiteStore) replayChanges(changes []RecordChange, expected bool) error
 				_ = json.Compact(&compactBefore, c.Before)
 			}
 			if (readErr == sql.ErrNoRows) != (c.Before == nil) || !bytes.Equal(compactCurrent.Bytes(), compactBefore.Bytes()) {
-				return fmt.Errorf("store: %s/%s changed since this undo point; it was not overwritten", c.Table, c.ID)
+				return 0, fmt.Errorf("store: %s/%s changed since this undo point; it was not overwritten", c.Table, c.ID)
 			}
 		}
-		if c.Table == "settings" && c.After != nil {
-			var next Settings
-			if err := json.Unmarshal(c.After, &next); err != nil {
-				return err
+		if c.Table == "settings" {
+			prior, err := savedSettings(tx)
+			if err != nil {
+				return 0, err
 			}
-			var current string
-			if err := tx.QueryRow("SELECT data FROM settings WHERE id=?", c.ID).Scan(&current); err == nil {
-				var prior Settings
-				if err := json.Unmarshal([]byte(current), &prior); err != nil {
-					return err
+			var next Settings
+			if c.After != nil {
+				if err := json.Unmarshal(c.After, &next); err != nil {
+					return 0, err
 				}
 				next.OpenAIKey = prior.OpenAIKey
-			} else if err != sql.ErrNoRows {
-				return err
 			}
-			c.After, err = json.Marshal(next)
-			if err != nil {
-				return err
+			if !options.whole {
+				next.TwoDecimals = prior.TwoDecimals.With(next.TwoDecimals...)
+			}
+			if c.After != nil || len(next.TwoDecimals) > 0 {
+				if c.After, err = json.Marshal(next); err != nil {
+					return 0, err
+				}
 			}
 		}
 
@@ -349,7 +515,7 @@ func (s *SQLiteStore) replayChanges(changes []RecordChange, expected bool) error
 		case "debt_payment_link_txns":
 			var keys []string
 			if err = json.Unmarshal([]byte(c.ID), &keys); err != nil || len(keys) != 2 {
-				return fmt.Errorf("store: invalid debt-payment replay key")
+				return 0, fmt.Errorf("store: invalid debt-payment replay key")
 			}
 			if c.After == nil {
 				_, err = tx.Exec("DELETE FROM debt_payment_link_txns WHERE link_id=? AND txn_id=?", keys[0], keys[1])
@@ -364,28 +530,36 @@ func (s *SQLiteStore) replayChanges(changes []RecordChange, expected bool) error
 			}
 		}
 		if err != nil {
-			return fmt.Errorf("store: replay %s/%s: %w", c.Table, c.ID, err)
+			return 0, fmt.Errorf("store: replay %s/%s: %w", c.Table, c.ID, err)
 		}
 		if c.Table == "debt_payment_links" && c.After != nil {
 			var link domain.DebtPaymentLink
 			if err := json.Unmarshal(c.After, &link); err != nil {
-				return err
+				return 0, err
 			}
 			if _, err := tx.Exec("DELETE FROM debt_payment_link_txns WHERE link_id=?", c.ID); err != nil {
-				return err
+				return 0, err
 			}
 			for _, txnID := range link.TransactionIDs {
 				if _, err := tx.Exec("INSERT INTO debt_payment_link_txns(link_id,txn_id) VALUES(?,?)", c.ID, txnID); err != nil {
-					return err
+					return 0, err
 				}
 			}
 		}
 	}
+	if err := keepTwo(tx, first); err != nil {
+		return 0, err
+	}
+	cursor, err := changeCursor(tx)
+	if err != nil {
+		return 0, err
+	}
 	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("store: commit replay: %w", err)
+		return 0, fmt.Errorf("store: commit replay: %w", err)
 	}
-	if len(changes) > 0 {
-		s.markMutation()
+	if len(first) > 0 || slices.ContainsFunc(changes, func(c RecordChange) bool { return c.Table == "settings" }) {
+		s.tellUnits()
 	}
-	return nil
+	s.markMutation()
+	return cursor, nil
 }

@@ -37,7 +37,7 @@ func TestPrepareWinsUsesRateAwareGoalCompletionAndPreservesMilestoneKeys(t *test
 		{"unknown saved rate", savedGoal, nil, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			rates := currency.Rates{Base: "USD", Rates: tc.rates}
+			rates := currency.Rates{Base: "USD", Rates: currency.Quotes(tc.rates)}
 			got := PrepareWins(WinsInput{Goals: []domain.Goal{tc.goal}, Rates: rates, Now: now})
 			if (len(got.ReachedGoals) == 1) != tc.want {
 				t.Fatalf("reached goals %v, want celebrated=%t", got.ReachedGoals, tc.want)
@@ -48,7 +48,7 @@ func TestPrepareWinsUsesRateAwareGoalCompletionAndPreservesMilestoneKeys(t *test
 			}
 			wins := milestones.Detect(got)
 			if tc.want {
-				if got.ReachedGoals[0] != name || len(wins) != 1 || wins[0].Kind != milestones.KindGoalReached || wins[0].Key != "goal:"+name || wins[0].Name != name {
+				if got.ReachedGoals[0].Name != name || len(wins) != 1 || wins[0].Kind != milestones.KindGoalReached || wins[0].Key != "goal:"+name || wins[0].Name != name {
 					t.Fatalf("goal name or persisted milestone key changed: %+v", wins)
 				}
 			} else if len(wins) != 0 {
@@ -69,7 +69,7 @@ func TestPrepareWinsReevaluatesGoalWhenOnlyRatesChange(t *testing.T) {
 		rates map[string]float64
 		want  bool
 	}{{map[string]float64{"EUR": .5}, false}, {map[string]float64{"EUR": 2}, true}, {nil, false}} {
-		in.Rates.Rates = tc.rates
+		in.Rates.Rates = currency.Quotes(tc.rates)
 		if got := PrepareWins(in); (len(got.ReachedGoals) == 1) != tc.want {
 			t.Fatalf("rate table %v produced reached goals %v, want celebrated=%t", tc.rates, got.ReachedGoals, tc.want)
 		}

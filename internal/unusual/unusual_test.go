@@ -126,7 +126,7 @@ func TestDoubleChargeFindingsIgnoreHistoryOlderThan24Months(t *testing.T) {
 }
 
 func TestThresholdsUseFXValueInsteadOfMinorUnitScale(t *testing.T) {
-	rates := currency.Rates{Base: "JPY", Rates: map[string]float64{"USD": 150}}
+	rates := currency.Rates{Base: "JPY", Rates: currency.Quotes(map[string]float64{"USD": 150})}
 	for _, tc := range []struct {
 		name   string
 		amount int64
@@ -170,7 +170,7 @@ func TestRefundSuppressesNetSpikeAndThresholdScalesByCurrency(t *testing.T) {
 			want  bool
 		}{{"below USD 250 equivalent", 37499, false}, {"at USD 250 equivalent", 37500, true}} {
 			t.Run(tc.name, func(t *testing.T) {
-				input := Input{Now: testNow, Rates: currency.Rates{Base: "JPY", Rates: map[string]float64{"USD": 150}}, Transactions: []domain.Transaction{{ID: "candidate", Payee: "Shop", Date: testNow.AddDate(0, 0, -1), Amount: money.New(-tc.minor, "JPY")}}}
+				input := Input{Now: testNow, Rates: currency.Rates{Base: "JPY", Rates: currency.Quotes(map[string]float64{"USD": 150})}, Transactions: []domain.Transaction{{ID: "candidate", Payee: "Shop", Date: testNow.AddDate(0, 0, -1), Amount: money.New(-tc.minor, "JPY")}}}
 				if got := hasFinding(Detect(input), "candidate", FirstTimeMerchantLarge); got != tc.want {
 					t.Fatalf("first-time finding=%t, want %t", got, tc.want)
 				}
@@ -195,7 +195,7 @@ func TestRefundSuppressesNetSpikeAndThresholdScalesByCurrency(t *testing.T) {
 					rows = append(rows, row)
 				}
 				rows[0].Amount.Currency = "JPY"
-				if got := hasFinding(Detect(Input{Now: testNow, Rates: currency.Rates{Base: "JPY", Rates: map[string]float64{"USD": 150}}, Transactions: rows}), "candidate", Spike); got != tc.want {
+				if got := hasFinding(Detect(Input{Now: testNow, Rates: currency.Rates{Base: "JPY", Rates: currency.Quotes(map[string]float64{"USD": 150})}, Transactions: rows}), "candidate", Spike); got != tc.want {
 					t.Fatalf("spike finding=%t, want %t", got, tc.want)
 				}
 			})
@@ -322,7 +322,7 @@ func TestSeasonalSuppressionNeedsTwoPriorCycles(t *testing.T) {
 			for _, year := range tt.years {
 				seasonal["holiday shop"][candidate.Date.Month()][year] = true
 			}
-			got := len(expectationEvidence(charge{txn: candidate, key: "holiday shop", date: candidate.Date}, in, nil, seasonal)) > 0
+			got := newExpectationIndex(in, nil, seasonal).expected(charge{txn: &candidate, key: "holiday shop", date: candidate.Date})
 			if got != tt.want {
 				t.Fatalf("seasonal expectation evidence=%t want %t", got, tt.want)
 			}
@@ -343,7 +343,7 @@ func TestPermutedInputHasStableFindingOutput(t *testing.T) {
 }
 
 func TestFXFirstTimeFloorUsesCapturedBaseRates(t *testing.T) {
-	in := Input{Now: testNow, Rates: currency.Rates{Base: "USD", Rates: map[string]float64{"CAD": .75}}, Transactions: []domain.Transaction{
+	in := Input{Now: testNow, Rates: currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"CAD": .75})}, Transactions: []domain.Transaction{
 		{ID: "small", Payee: "First Store", Date: testNow.AddDate(0, 0, -1), Amount: money.New(-33000, "CAD")},
 		{ID: "large", Payee: "Second Store", Date: testNow.AddDate(0, 0, -2), Amount: money.New(-40000, "CAD")},
 	}}

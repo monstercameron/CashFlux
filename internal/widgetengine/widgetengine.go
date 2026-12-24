@@ -85,6 +85,8 @@ type Scope struct {
 	Vars map[string]float64
 	Strs map[string]string
 	Base string
+	// TwoDecimals are the decimals that the household counts each currency in.
+	TwoDecimals currency.Units
 }
 
 // KPIView is the hydrated result of a Kind==KPI spec: the numeric value (for tone /
@@ -114,7 +116,7 @@ func HydrateKPI(s *domain.ScalarBind, sc Scope) (KPIView, error) {
 	}
 	return KPIView{
 		Value: val,
-		Text:  widgetdata.KPIText(val, format, sc.Base),
+		Text:  widgetdata.KPIText(val, format, sc.Base, sc.TwoDecimals),
 		Sub:   RenderTemplate(s.Sub, sc),
 	}, nil
 }
@@ -178,18 +180,18 @@ func renderToken(token string, sc Scope) string {
 	if err != nil {
 		return "—"
 	}
-	return formatVerb(val, verb, sc.Base)
+	return formatVerb(val, verb, sc.Base, sc.TwoDecimals)
 }
 
 // formatVerb formats a numeric value per a template verb (see RenderTemplate).
-func formatVerb(val float64, verb, base string) string {
+func formatVerb(val float64, verb, base string, units currency.Units) string {
 	switch {
 	case verb == "signed":
 		sign := "+"
 		if val < 0 {
 			sign = "-"
 		}
-		return sign + widgetdata.KPIText(abs(val), widgetspec.FormatCurrency, base)
+		return sign + widgetdata.KPIText(abs(val), widgetspec.FormatCurrency, base, units)
 	case verb == "arrow":
 		switch {
 		case val > 0:
@@ -209,7 +211,7 @@ func formatVerb(val float64, verb, base string) string {
 		}
 		return fmt.Sprintf("%d %s", n, noun)
 	default:
-		return widgetdata.KPIText(val, verb, base)
+		return widgetdata.KPIText(val, verb, base, units)
 	}
 }
 
@@ -324,7 +326,7 @@ func resolveSource(s domain.Source, dc DataCtx) (domain.Frame, error) {
 			return widgetsource.FormulaSeries(dc.chartNow(), s.Series.Months, s.Series.Format, dc.Base, func(start, end time.Time) (float64, bool) {
 				v, err := widgetspec.EvalKPI(s.Series.Expr, dc.MonthVars(start, end))
 				return v, err == nil
-			}), nil
+			}, dc.Rates.TwoDecimals), nil
 		case "flow":
 			// Monthly sums of the user's own selection — a tag, a category, or
 			// a custom-field value on the transactions.

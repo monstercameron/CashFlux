@@ -26,8 +26,8 @@ func TestCloudSettingsNameAPriceOnlyWhenSomebodyCanSubscribe(t *testing.T) {
 		price, closed, manage, provider bool
 	}{
 		{"no server", cloudBillingProps{View: backendauth.BillingFor(false, false, "")}, false, true, false, false},
-		{"checkout possible", cloudBillingProps{View: backendauth.BillingFor(true, true, "none"), Providers: stripe}, true, false, false, false},
-		{"two ways to pay", cloudBillingProps{View: backendauth.BillingFor(true, true, "none"), Providers: both}, true, false, false, true},
+		{"checkout possible", cloudBillingProps{View: backendauth.BillingFor(true, true, "none"), Server: backendauth.Discovery{PaymentProviders: stripe}}, true, false, false, false},
+		{"two ways to pay", cloudBillingProps{View: backendauth.BillingFor(true, true, "none"), Server: backendauth.Discovery{PaymentProviders: both}}, true, false, false, true},
 		{"subscriber, checkout closed", cloudBillingProps{View: backendauth.BillingFor(false, true, "active")}, false, false, true, false},
 		{"signed in, server does not answer", cloudBillingProps{View: backendauth.BillingFor(false, true, "")}, false, false, true, false},
 	} {

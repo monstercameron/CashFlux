@@ -86,11 +86,14 @@ func (w Windows) Merge(overrides Windows) Windows {
 // accounts, freshness-exempt accounts, accounts snoozed past now, and
 // exempt/untracked types are never stale; a tracked account whose balance has
 // never been confirmed (zero BalanceAsOf) is treated as stale.
+//
+// A snooze and a window end with a day of the calendar at now's place, not at an hour.
 func IsStale(account domain.Account, windows Windows, now time.Time) bool {
 	if account.Archived || account.FreshnessExempt {
 		return false
 	}
-	if !account.FreshnessSnoozeUntil.IsZero() && now.Before(account.FreshnessSnoozeUntil) {
+	today := dateutil.CalendarDayUTC(now)
+	if !account.FreshnessSnoozeUntil.IsZero() && today.Before(dateutil.RecordedDay(account.FreshnessSnoozeUntil, now)) {
 		return false
 	}
 	days, ok := windows.EffectiveWindowDays(account)
@@ -100,8 +103,7 @@ func IsStale(account domain.Account, windows Windows, now time.Time) bool {
 	if account.BalanceAsOf.IsZero() {
 		return true
 	}
-	deadline := account.BalanceAsOf.AddDate(0, 0, days)
-	return now.After(deadline)
+	return !today.Before(dateutil.RecordedDay(account.BalanceAsOf, now).AddDate(0, 0, days))
 }
 
 // DaysSinceUpdate returns whole days since the balance was confirmed, or -1 if
@@ -110,7 +112,7 @@ func DaysSinceUpdate(account domain.Account, now time.Time) int {
 	if account.BalanceAsOf.IsZero() {
 		return -1
 	}
-	return dateutil.DaysBetween(account.BalanceAsOf, now)
+	return dateutil.DaysBetween(dateutil.RecordedDay(account.BalanceAsOf, now), now)
 }
 
 // StaleAccounts returns the accounts whose balances are stale, in input order.

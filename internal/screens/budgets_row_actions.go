@@ -5,12 +5,14 @@
 package screens
 
 import (
+	"context"
 	"syscall/js"
 
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	budgetkernel "github.com/monstercameron/CashFlux/internal/kernel/budgets"
 	"github.com/monstercameron/CashFlux/internal/prefs"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/uistate"
@@ -123,40 +125,31 @@ func useBudgetRowFundingActions(s budgeting.Status, props budgetRowProps, menuOp
 		snoozeLabel = uistate.T("budgets.resumeTarget")
 	}
 	toggleSnooze := ui.UseEvent(Prevent(func() {
-		app := appstate.Default
-		if app == nil {
+		// A month, not a date picker. The common case is "not this month", and
+		// asking somebody to choose a date for something they want to stop
+		// thinking about is the friction that sends them back to deleting it.
+		pause := !s.Budget.TargetSnoozed(time.Now())
+		if _, done := runBudgetsNoticed(func(ctx context.Context, api budgetkernel.API) (kernel.Receipt, error) {
+			return api.PauseTarget(ctx, s.Budget.ID, pause)
+		}); !done {
 			return
 		}
-		b := s.Budget
-		now := time.Now()
-		if b.TargetSnoozed(now) {
-			b.TargetSnoozedUntil = time.Time{}
-			if err := app.PutBudget(b); err != nil {
-				uistate.PostNotice(budgetErrorText(err), true)
-				return
-			}
-			uistate.PostNotice(uistate.T("budgets.resumedNotice", budgetTitle(s.Budget.Name, props.Category)), false)
-		} else {
-			// A month, not a date picker. The common case is "not this month", and
-			// asking somebody to choose a date for something they want to stop
-			// thinking about is the friction that sends them back to deleting it.
-			until := now.AddDate(0, 1, 0)
-			b.TargetSnoozedUntil = until
-			if err := app.PutBudget(b); err != nil {
-				uistate.PostNotice(budgetErrorText(err), true)
-				return
-			}
-			uistate.PostNotice(uistate.T("budgets.snoozedNotice",
-				budgetTitle(s.Budget.Name, props.Category),
-				uistate.LoadPrefs().FormatDate(until)), false)
+		title := budgetTitle(s.Budget.Name, props.Category)
+		if saved, err := openBudget(s.Budget.ID, time.Time{}); pause && err == nil {
+			uistate.PostNotice(uistate.T("budgets.snoozedNotice", title, uistate.LoadPrefs().FormatDate(saved.PausedUntil)), false)
+		} else if !pause {
+			uistate.PostNotice(uistate.T("budgets.resumedNotice", title), false)
 		}
-		uistate.BumpDataRevision()
 	}))
 
 	releaseUnused := ui.UseEvent(Prevent(func() {
 		menuOpen.Set(false)
-		app := appstate.Default
-		if app == nil || s.Remaining.Amount <= 0 {
+		if s.Remaining.Amount <= 0 {
+			return
+		}
+		seen, err := openBudget(s.Budget.ID, props.Anchor)
+		if err != nil {
+			uistate.PostNotice(uistate.KernelProblem(err), true)
 			return
 		}
 		remaining := s.Remaining
@@ -167,23 +160,11 @@ func useBudgetRowFundingActions(s budgeting.Status, props budgetRowProps, menuOp
 			if !ok {
 				return
 			}
-			for _, b := range app.Budgets() {
-				if b.ID != s.Budget.ID {
-					continue
-				}
-				prefs := uistate.LoadPrefs()
-				start := budgetPeriodKeyStartWithWeekStart(b.Period, props.Anchor, budgetPayCycleAnchor(prefs.PayCycleAnchor), prefs.WeekStartWeekday())
-				updated, err := b.WithPeriodBoostChecked(start, -remaining.Amount)
-				if err == nil {
-					err = app.PutBudgetAt(updated, props.Anchor)
-				}
-				if err != nil {
-					uistate.PostNotice(budgetErrorText(err), true)
-					return
-				}
-				uistate.BumpDataRevision()
-				uistate.PostUndoable(uistate.T("budgets.releasedToast", fmtMoney(remaining), b.Name))
-				return
+			receipt, done := runBudgetsNoticed(func(ctx context.Context, api budgetkernel.API) (kernel.Receipt, error) {
+				return api.Release(ctx, seen.ID, seen.Stamp, props.Anchor)
+			})
+			if done {
+				uistate.PostKernelUndo(uistate.T("budgets.releasedToast", fmtMoney(remaining), seen.Name), receipt)
 			}
 		})
 	}))

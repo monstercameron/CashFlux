@@ -125,7 +125,7 @@ func comparableBudgetSpend(budget domain.Budget, covers map[string]bool, txns Ne
 			if !txn.IsExpense() || !txn.CountsInReports() || !dateutil.InRange(txn.Date, windowStart, windowEnd) {
 				continue
 			}
-			part, ok, err := ContributionChecked(budget, txn, func(id string) bool { return covers[id] })
+			part, ok, err := ContributionChecked(budget, WholeIn(txn, rates, rates.Base), func(id string) bool { return covers[id] })
 			if err != nil {
 				return nil, err
 			}

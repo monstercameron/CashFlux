@@ -64,6 +64,19 @@ func (b *Bundle) T(lang Lang, key string, args ...any) string {
 	return msg
 }
 
+// Source returns the English source text of key, formatted with args. Logic that stores a sentence
+// next to its key uses it, so the stored text and the catalog cannot drift apart.
+func Source(key string, args ...any) string {
+	msg, ok := english[key]
+	if !ok {
+		msg = key
+	}
+	if len(args) > 0 {
+		return fmt.Sprintf(msg, args...)
+	}
+	return msg
+}
+
 // lookup returns the non-empty translation for key in lang, if present.
 func (b *Bundle) lookup(lang Lang, key string) (string, bool) {
 	if c, ok := b.Langs[lang]; ok {

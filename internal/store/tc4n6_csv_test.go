@@ -39,7 +39,7 @@ func TestAccountAwareCSVParserUsesResolvedAccountAndRowCurrency(t *testing.T) {
 	accounts := []CSVAccount{{ID: "usd-account", Name: "Travel Card", Currency: "USD"}}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			rows, skipped, err := TransactionsFromCSVResilientForAccountList([]byte(tc.csv), "JPY", tc.fallback, accounts)
+			rows, skipped, err := TransactionsFromCSVResilientForAccountList([]byte(tc.csv), "JPY", tc.fallback, accounts, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -62,7 +62,7 @@ func TestAccountAwareCSVParserUsesResolvedAccountAndRowCurrency(t *testing.T) {
 
 func TestAccountAwareCSVParserKeepsRowFailures(t *testing.T) {
 	data := []byte("date,payee,amount,account\n2026-01-02,Hotel,-12.345,Travel Card\n")
-	rows, skipped, err := TransactionsFromCSVResilientForAccountList(data, "JPY", "", []CSVAccount{{ID: "usd-account", Name: "Travel Card", Currency: "USD"}})
+	rows, skipped, err := TransactionsFromCSVResilientForAccountList(data, "JPY", "", []CSVAccount{{ID: "usd-account", Name: "Travel Card", Currency: "USD"}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

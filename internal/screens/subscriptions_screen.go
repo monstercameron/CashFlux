@@ -5,6 +5,7 @@
 package screens
 
 import (
+	"context"
 	"fmt"
 	"net/url"
 	"strings"
@@ -15,10 +16,10 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/icon"
 	"github.com/monstercameron/CashFlux/internal/id"
+	recurringkernel "github.com/monstercameron/CashFlux/internal/kernel/recurring"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/smart"
-	"github.com/monstercameron/CashFlux/internal/smartengine"
 	"github.com/monstercameron/CashFlux/internal/subscriptions"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
@@ -128,7 +129,7 @@ func SubscriptionsPanel(p SubscriptionsPanelProps) ui.Node {
 			cancelMap[strings.ToLower(strings.TrimSpace(c.SubName))] = c.CancelledOn
 		}
 		sel := selectedState.Get()
-		now := time.Now()
+		var names []string
 		for name, isSelected := range sel {
 			if !isSelected {
 				continue
@@ -137,10 +138,11 @@ func SubscriptionsPanel(p SubscriptionsPanelProps) ui.Node {
 			if _, alreadyCancelled := cancelMap[key]; alreadyCancelled {
 				continue
 			}
-			if err := a.MarkSubscriptionCancelled(name, now); err != nil {
-				notice.Set(notice.Get().With(err.Error(), true))
-				return
-			}
+			names = append(names, name)
+		}
+		if problem := cancelSubscriptions(names...); problem != "" {
+			notice.Set(notice.Get().With(problem, true))
+			return
 		}
 		selectedState.Set(map[string]bool{})
 	}
@@ -159,7 +161,7 @@ func SubscriptionsPanel(p SubscriptionsPanelProps) ui.Node {
 	if settingsErr != nil {
 		settingsErr = fmt.Errorf("read subscription settings: %w", settingsErr)
 	}
-	rates := currency.Rates{Base: base, Rates: settings.FXRates}
+	rates := settings.RatesIn(base)
 
 	// C166: load detection preferences and filter transactions before detection so
 	// charges from ignored categories or account types are never considered. This
@@ -211,9 +213,10 @@ func SubscriptionsPanel(p SubscriptionsPanelProps) ui.Node {
 		}
 	}
 
+	modelNow := app.ClockNow()
 	var rawSubs []subscriptions.Subscription
 	if detectErr == nil {
-		rawSubs, detectErr = subscriptions.Detect(filteredTxns, rates, detectPrefs.MinOccurrencesOrDefault()) // C166: user-tunable sensitivity
+		rawSubs, detectErr = subscriptions.DetectThrough(filteredTxns, rates, detectPrefs.MinOccurrencesOrDefault(), modelNow) // C166: user-tunable sensitivity
 	}
 
 	// Build a lookup of ignored subscriptions by lower-case name so we can
@@ -292,7 +295,7 @@ func SubscriptionsPanel(p SubscriptionsPanelProps) ui.Node {
 	// filter, so Cigarettes/Gas/Pharmacy "price changes" survived the M5 cleanup.
 	// It now shares the exact rule the active list applies (essential spend,
 	// liability payments, planned recurring flows all excluded).
-	rawChanges, priceChangeErr := subscriptions.DetectPriceChanges(allTxns, rates, 3)
+	rawChanges, priceChangeErr := subscriptions.DetectPriceChangesThrough(allTxns, rates, 3, modelNow)
 	if detectErr == nil && priceChangeErr != nil {
 		detectErr = priceChangeErr
 	}
@@ -327,7 +330,6 @@ func SubscriptionsPanel(p SubscriptionsPanelProps) ui.Node {
 	}
 	// Prepare checked subscription totals and the trailing spend denominator once,
 	// before constructing any row or summary markup.
-	modelNow := app.ClockNow()
 	trailingSpend, shareErr := subscriptions.TrailingSpendChecked(allTxns, txnReadErr, modelNow, rates)
 	trailingExpense, trailingMonths := trailingSpend.TotalExpense, trailingSpend.EligibleMonths
 	if shareErr != nil {
@@ -418,12 +420,8 @@ func SubscriptionsPanel(p SubscriptionsPanelProps) ui.Node {
 	}
 
 	doCancel := func(name string) {
-		app := appstate.Default
-		if app == nil {
-			return
-		}
-		if err := app.MarkSubscriptionCancelled(name, time.Now()); err != nil {
-			notice.Set(notice.Get().With(err.Error(), true))
+		if problem := cancelSubscriptions(name); problem != "" {
+			notice.Set(notice.Get().With(problem, true))
 			return
 		}
 		// Success notice triggers a re-render so the row immediately shows its
@@ -431,12 +429,11 @@ func SubscriptionsPanel(p SubscriptionsPanelProps) ui.Node {
 		notice.Set(notice.Get().With(uistate.T("subs.cancelledConfirm", name), false))
 	}
 	doUncancel := func(name string) {
-		app := appstate.Default
-		if app == nil {
-			return
-		}
-		if err := app.UnmarkSubscriptionCancelled(name); err != nil {
-			notice.Set(notice.Get().With(err.Error(), true))
+		if problem := withRecurring(func(ctx context.Context, api recurringkernel.API) error {
+			_, err := api.Uncancel(ctx, name)
+			return err
+		}); problem != "" {
+			notice.Set(notice.Get().With(problem, true))
 			return
 		}
 		// Success notice triggers a re-render so the row immediately shows its
@@ -454,12 +451,11 @@ func SubscriptionsPanel(p SubscriptionsPanelProps) ui.Node {
 	}
 
 	doIgnore := func(name string) {
-		app := appstate.Default
-		if app == nil {
-			return
-		}
-		if err := app.IgnoreSubscription(name); err != nil {
-			notice.Set(notice.Get().With(err.Error(), true))
+		if problem := withRecurring(func(ctx context.Context, api recurringkernel.API) error {
+			_, err := api.Ignore(ctx, name)
+			return err
+		}); problem != "" {
+			notice.Set(notice.Get().With(problem, true))
 			return
 		}
 		// Success notice triggers a re-render so the row immediately disappears from
@@ -467,12 +463,11 @@ func SubscriptionsPanel(p SubscriptionsPanelProps) ui.Node {
 		notice.Set(notice.Get().With(uistate.T("subs.ignoredConfirm", name), false))
 	}
 	doUnignore := func(name string) {
-		app := appstate.Default
-		if app == nil {
-			return
-		}
-		if err := app.UnignoreSubscription(name); err != nil {
-			notice.Set(notice.Get().With(err.Error(), true))
+		if problem := withRecurring(func(ctx context.Context, api recurringkernel.API) error {
+			_, err := api.Unignore(ctx, name)
+			return err
+		}); problem != "" {
+			notice.Set(notice.Get().With(problem, true))
 			return
 		}
 		// Success notice triggers a re-render so the subscription reappears in the
@@ -544,10 +539,10 @@ func SubscriptionsPanel(p SubscriptionsPanelProps) ui.Node {
 	// empty and badges are silent today — the wiring is forward-compatible with
 	// future engines that do set RelatedID = subscription.Name or a real ID.
 	subSmartSettings := uistate.LoadSmartSettings()
-	subSmartIn := buildSmartInput(app, pr.WeekStartWeekday())
+	subSmart := smartSessionAt(app, pr.WeekStartWeekday(), time.Now())
 	var subInsights []smart.Insight
 	if subReady {
-		subInsights = smartengine.RunPage(subSmartIn, subSmartSettings, smart.PageSubscriptions)
+		subInsights = subSmart.RunPage(subSmartSettings, smart.PageSubscriptions)
 	}
 	subByEntity := insightsByEntity(subInsights)
 	// SM-9: the missing-transaction finding is catalogued under Transactions but is
@@ -556,7 +551,7 @@ func SubscriptionsPanel(p SubscriptionsPanelProps) ui.Node {
 	// carries it — a detected subscription has no stable id).
 	if subReady {
 		subByEntity = mergeEntityInsights(subByEntity,
-			smartengine.RunPage(subSmartIn, subSmartSettings, smart.PageTransactions), subRowSmartCodes)
+			subSmart.RunPage(subSmartSettings, smart.PageTransactions), subRowSmartCodes)
 	}
 
 	// C162: the "Renewing soon" section reuses the same SubscriptionRow, so any sub

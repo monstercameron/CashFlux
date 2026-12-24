@@ -135,7 +135,7 @@ func useTxnCalendarMonthAt(props txnCalendarProps, filter txnfilter.Criteria, di
 			Now: now, DisplayAnchor: displayAnchor, WeekStart: labels.Prefs.WeekStartWeekday(), Filter: filter, MemberLens: lens,
 			Shown: props.Shown, Transactions: props.App.Transactions(), Recurring: props.App.Recurring(),
 			Accounts: props.App.Accounts(), Settled: props.App.BillMatchPaidOccurrences(),
-			Rates: currency.Rates{Base: props.Base, Rates: props.App.Settings().FXRates},
+			Rates: props.App.Settings().RatesIn(props.Base),
 		})
 		return &month
 	}, revKey(props.App), filter, displayAnchor.Format("2006-01"), fmt.Sprintf("%#v", lens), props.Shown, len(props.Shown), props.Base,

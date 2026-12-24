@@ -5,16 +5,13 @@
 package screens
 
 import (
+	"context"
 	"strconv"
 	"strings"
-	"time"
 
-	"github.com/monstercameron/CashFlux/internal/appstate"
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/icon"
-	"github.com/monstercameron/CashFlux/internal/milestones"
-	"github.com/monstercameron/CashFlux/internal/money"
-	"github.com/monstercameron/CashFlux/internal/notificationview"
+	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
+	"github.com/monstercameron/CashFlux/internal/kernel/notifications"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 	"github.com/monstercameron/GoWebComponents/v8/css"
@@ -22,82 +19,32 @@ import (
 	"github.com/monstercameron/GoWebComponents/v8/ui"
 )
 
-// winsSeenKey stores the milestone keys the user has already been shown, so the
-// fresh-win entrance plays once per newly-reached win rather than on every visit.
-const winsSeenKey = "cashflux:wins-seen"
-
-// noSpendScanDays bounds how far back the no-spend streak is counted.
-const noSpendScanDays = 90
-
-type notificationWinsSnapshot struct {
-	Base  string
-	Found []milestones.Milestone
-}
-
-var notificationWinsCache = newViewCache[notificationWinsSnapshot](1)
-
-// winsSnapshot owns browser/store wiring; the full calculation is native Go.
-func winsSnapshot(app *appstate.App, now time.Time, weekStart time.Weekday) notificationWinsSnapshot {
-	key := revKey(app) + "|" + now.Format("2006-01-02 -0700") + "|" + strconv.Itoa(int(weekStart))
-	return memoByRev(notificationWinsCache, key, func() notificationWinsSnapshot {
-		if app == nil {
-			return notificationWinsSnapshot{}
-		}
-		settings := app.Settings()
-		base := settings.BaseCurrency
-		if base == "" {
-			base = "USD"
-		}
-		rates := currency.Rates{Base: base, Rates: settings.FXRates}
-		accounts, txns := app.Accounts(), app.Transactions()
-		netWorth := netWorthSnapshot(app, accounts, txns, rates)
-		input := notificationview.PrepareWins(notificationview.WinsInput{
-			Accounts: accounts, Transactions: txns, Tasks: app.Tasks(), Goals: app.Goals(), Budgets: app.Budgets(),
-			BudgetLedger: budgetLedgerForApp(app), Rates: rates, Now: now, WeekStart: weekStart,
-			NoSpendLimit: noSpendScanDays, NetWorth: &netWorth,
-		})
-		return notificationWinsSnapshot{Base: base, Found: milestones.Detect(input)}
-	})
-}
-
-// milestoneCopy renders the localized title + message for a milestone. Net-worth
-// amounts are formatted in the base currency.
-func milestoneCopy(m milestones.Milestone, base string) (title, msg string) {
+// milestoneCopy renders the localized title + message for a win.
+func milestoneCopy(m notifications.Win) (title, msg string) {
 	switch m.Kind {
-	case milestones.KindGoalReached:
+	case notifications.GoalReached:
 		return uistate.T("wins.goalTitle", m.Name), uistate.T("wins.goalMsg", m.Name)
-	case milestones.KindNetWorth:
-		amt := fmtMoney(money.New(m.Value, base))
+	case notifications.NetWorthReached:
+		amt := fmtMoney(m.Amount)
 		return uistate.T("wins.netWorthTitle", amt), uistate.T("wins.netWorthMsg", amt)
-	case milestones.KindNoSpendStreak:
-		return uistate.T("wins.noSpendTitle", m.Value), uistate.T("wins.noSpendMsg", m.Value)
-	case milestones.KindKeptBudgets:
-		return uistate.T("wins.keptTitle", m.Value), uistate.T("wins.keptMsg", m.Value)
+	case notifications.DaysWithoutSpend:
+		return uistate.T("wins.noSpendTitle", m.Count), uistate.T("wins.noSpendMsg", m.Count)
+	case notifications.BudgetsKept:
+		return uistate.T("wins.keptTitle", m.Count), uistate.T("wins.keptMsg", m.Count)
 	}
 	return "", ""
 }
 
 // milestoneIcon picks the glyph for a milestone kind.
-func milestoneIcon(k milestones.Kind) icon.Name {
-	switch k {
-	case milestones.KindNetWorth:
+func milestoneIcon(m notifications.Win) icon.Name {
+	switch m.Kind {
+	case notifications.NetWorthReached:
 		return icon.TrendingUp
-	case milestones.KindNoSpendStreak:
+	case notifications.DaysWithoutSpend:
 		return icon.Sparkles
 	default:
 		return icon.CheckCircle
 	}
-}
-
-// loadWinsSeen returns the set of milestone keys already celebrated.
-func loadWinsSeen() map[string]bool {
-	seen := map[string]bool{}
-	for _, k := range strings.Split(uistate.KVGet(winsSeenKey), "\n") {
-		if k = strings.TrimSpace(k); k != "" {
-			seen[k] = true
-		}
-	}
-	return seen
 }
 
 // notifWinsWidget is the celebratory counterweight to the warning feed: a warm
@@ -111,62 +58,39 @@ func notifWinsWidget(props notifProps) ui.Node {
 	// App is a stable pointer. Subscribe here so goal/ledger writes refresh the
 	// tile even when the parent's next render has equal component props.
 	_ = uistate.UseDataRevision().Get()
-	weekStart := uistate.UsePrefs().Get().WeekStartWeekday()
-	app := props.App
-	if app == nil {
-		app = appstate.Default
-	}
-	model := winsSnapshot(app, time.Now(), weekStart)
-	if len(model.Found) == 0 {
+	found := notifyQuery(func(ctx context.Context, n notifications.API) ([]notifications.Win, error) { return n.Wins(ctx) })
+	if len(found) == 0 {
 		return Fragment()
 	}
-
-	return ui.CreateElement(notifWinsContent, notifWinsContentProps{Found: model.Found, Base: model.Base})
+	return ui.CreateElement(notifWinsContent, notifWinsContentProps{Found: found})
 }
 
-type notifWinsContentProps struct {
-	Found []milestones.Milestone
-	Base  string
-}
+type notifWinsContentProps struct{ Found []notifications.Win }
 
 func notifWinsContent(props notifWinsContentProps) ui.Node {
-	found, base := props.Found, props.Base
-	seen := loadWinsSeen()
-	hasFresh := false
-	for _, m := range found {
-		if !seen[m.Key] {
-			hasFresh = true
-			break
-		}
-	}
-	// Latch the celebration for this mount: recomputing from storage after the
-	// mark-seen effect would otherwise cut the fresh-win entrance mid-view.
-	celebrate := ui.UseState(hasFresh)
-
-	// Remember every currently-present win so the entrance doesn't replay next visit.
+	found := props.Found
+	// A win that is new when the card appears stays new while it is on screen.
+	fresh := ui.UseState(map[string]bool{})
 	keys := make([]string, 0, len(found))
 	for _, m := range found {
 		keys = append(keys, m.Key)
+		if m.New {
+			fresh.Get()[m.Key] = true
+		}
 	}
-	joined := strings.Join(keys, "\n")
+	celebrate := ui.UseState(len(fresh.Get()) > 0)
 	ui.UseEffect(func() func() {
-		merged := loadWinsSeen()
-		for _, k := range keys {
-			merged[k] = true
-		}
-		out := make([]string, 0, len(merged))
-		for k := range merged {
-			out = append(out, k)
-		}
-		uistate.KVSet(winsSeenKey, strings.Join(out, "\n"))
+		notifyRun(func(ctx context.Context, host *apphost.Host) error {
+			_, err := host.Notifications.Visit(ctx, keys...)
+			return err
+		})
 		return nil
-	}, joined)
+	}, strings.Join(keys, "\n"))
 
 	rows := make([]ui.Node, 0, len(found))
 	for i, m := range found {
-		title, msg := milestoneCopy(m, base)
-		fresh := !seen[m.Key]
-		rows = append(rows, winsRow(i, m, title, msg, fresh))
+		title, msg := milestoneCopy(m)
+		rows = append(rows, winsRow(i, m, title, msg, fresh.Get()[m.Key]))
 	}
 
 	// v1.2.3 motion spec: no confetti for financial actions. A fresh win gets the
@@ -191,13 +115,13 @@ func notifWinsContent(props notifWinsContentProps) ui.Node {
 // winsRow renders one milestone line. A freshly-reached win carries a small "New"
 // badge so the eye finds it among any it's already seen. idx keeps the testid unique
 // even when two wins share a kind (e.g. two goals reached in the same window).
-func winsRow(idx int, m milestones.Milestone, title, msg string, fresh bool) ui.Node {
+func winsRow(idx int, m notifications.Win, title, msg string, fresh bool) ui.Node {
 	var badge ui.Node = Fragment()
 	if fresh {
 		badge = Span(css.Class("wins-new"), uistate.T("wins.newBadge"))
 	}
 	return Div(css.Class("wins-row"), Attr("data-testid", "wins-row-"+string(m.Kind)+"-"+strconv.Itoa(idx)),
-		Span(css.Class("wins-row-icon"), uiw.Icon(milestoneIcon(m.Kind), css.Class("wins-icon-svg"))),
+		Span(css.Class("wins-row-icon"), uiw.Icon(milestoneIcon(m), css.Class("wins-icon-svg"))),
 		Div(css.Class("wins-row-text"),
 			Div(css.Class("wins-row-title"), title, badge),
 			Div(css.Class("wins-row-msg"), msg),

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 )
 
@@ -36,6 +37,33 @@ const minRunCharges = 2
 
 // Increased reports whether the price went up (rather than down).
 func (p PriceChange) Increased() bool { return p.Delta > 0 }
+
+// DetectPriceChangesThrough is DetectPriceChanges over entries dated on or
+// before now in now's local calendar day. Payments entered for a later day have
+// not been charged yet (#743).
+func DetectPriceChangesThrough(txns []domain.Transaction, rates currency.Rates, minCount int, now time.Time) ([]PriceChange, error) {
+	return DetectPriceChanges(postedThrough(txns, now), rates, minCount)
+}
+
+// DetectThrough is Detect over entries dated on or before now in now's local
+// calendar day (#743).
+func DetectThrough(txns []domain.Transaction, rates currency.Rates, minCount int, now time.Time) ([]Subscription, error) {
+	return Detect(postedThrough(txns, now), rates, minCount)
+}
+
+func postedThrough(txns []domain.Transaction, now time.Time) []domain.Transaction {
+	if now.IsZero() {
+		return txns
+	}
+	today := dateutil.CalendarDayUTC(now)
+	out := make([]domain.Transaction, 0, len(txns))
+	for _, t := range txns {
+		if !dateutil.RecordedDay(t.Date, now).After(today) {
+			out = append(out, t)
+		}
+	}
+	return out
+}
 
 // DetectPriceChanges finds recurring charges whose amount has changed. Unlike
 // Detect (which groups by name AND amount, so a price change would split into two

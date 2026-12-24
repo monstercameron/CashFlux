@@ -47,7 +47,7 @@ func TestComputeMidMonth(t *testing.T) {
 		// still counted in the entering net worth (it's before June 1).
 		exp("fun", "Concert", 30000, dtu(2026, time.May, 20)),
 	}
-	r, err := Compute(now, txns, []domain.Account{checking()}, usdRates())
+	r, err := Compute(now, txns, txns, []domain.Account{checking()}, usdRates())
 	if err != nil {
 		t.Fatalf("Compute: %v", err)
 	}
@@ -99,7 +99,7 @@ func TestComputeMidMonth(t *testing.T) {
 
 func TestComputeEmpty(t *testing.T) {
 	now := dtu(2026, time.June, 15)
-	r, err := Compute(now, nil, []domain.Account{checking()}, usdRates())
+	r, err := Compute(now, nil, nil, []domain.Account{checking()}, usdRates())
 	if err != nil {
 		t.Fatalf("Compute: %v", err)
 	}
@@ -123,7 +123,7 @@ func TestComputeSpendDown(t *testing.T) {
 		exp("food", "Groceries", 20000, dtu(2026, time.June, 4)),
 		exp("food", "Groceries", 100000, dtu(2026, time.May, 4)),
 	}
-	r, err := Compute(now, txns, []domain.Account{checking()}, usdRates())
+	r, err := Compute(now, txns, txns, []domain.Account{checking()}, usdRates())
 	if err != nil {
 		t.Fatalf("Compute: %v", err)
 	}
@@ -142,7 +142,7 @@ func TestComputeCompleteMonth(t *testing.T) {
 	txns := []domain.Transaction{
 		exp("food", "Groceries", 10000, dtu(2026, time.June, 4)),
 	}
-	r, err := Compute(now, txns, []domain.Account{checking()}, usdRates())
+	r, err := Compute(now, txns, txns, []domain.Account{checking()}, usdRates())
 	if err != nil {
 		t.Fatalf("Compute: %v", err)
 	}
@@ -182,7 +182,7 @@ func TestTypicalUsesTheMedianNotOneMonth(t *testing.T) {
 		domain.Transaction{ID: "in-now", AccountID: "a", Date: now.AddDate(0, 0, -18), Amount: money.New(300_000, "USD")},
 		domain.Transaction{ID: "out-now", AccountID: "a", Date: now.AddDate(0, 0, -17), Amount: money.New(-200_000, "USD"), CategoryID: "c"})
 
-	rec, err := Compute(now, txns, accts, rates)
+	rec, err := Compute(now, txns, txns, accts, rates)
 	if err != nil {
 		t.Fatalf("compute: %v", err)
 	}
@@ -205,7 +205,7 @@ func TestTooLittleHistoryHasNoTypical(t *testing.T) {
 	txns := []domain.Transaction{
 		{ID: "in", AccountID: "a", Date: now.AddDate(0, 0, -5), Amount: money.New(300_000, "USD")},
 	}
-	rec, err := Compute(now, txns, accts, rates)
+	rec, err := Compute(now, txns, txns, accts, rates)
 	if err != nil {
 		t.Fatalf("compute: %v", err)
 	}
@@ -214,5 +214,34 @@ func TestTooLittleHistoryHasNoTypical(t *testing.T) {
 	}
 	if _, below := rec.BelowTypical(); below {
 		t.Error("an unknown typical reported the month as below it")
+	}
+}
+
+// A month that is over is compared with whole months, also when it is shorter than they are. Every
+// month here is the same: rent on the first, pay on the last day (#665).
+func TestAShortMonthIsComparedWithWholeMonths(t *testing.T) {
+	var txns []domain.Transaction
+	for m := time.August; m <= time.February+12; m++ {
+		txns = append(txns, exp("rent", "Rent", 120000, dtu(2025, m, 1)), exp("food", "Groceries", 30000, dtu(2025, m+1, 0)),
+			inc("Pay", 300000, dtu(2025, m+1, 0)))
+	}
+	r, err := Compute(dtu(2026, time.February, 28), txns, txns, []domain.Account{checking()}, usdRates())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Expense != 150000 || r.PrevExpense != 150000 || r.SpendDeltaPct != 0 {
+		t.Errorf("spent %d after %d (%d%%), want the same", r.Expense, r.PrevExpense, r.SpendDeltaPct)
+	}
+	if !r.TypicalKnown || r.TypicalNet != 150000 || r.NetVsTypical != 0 {
+		t.Errorf("typically %d is left, %d off, want 150000 and 0", r.TypicalNet, r.NetVsTypical)
+	}
+	if r.MoverHasData {
+		t.Errorf("%q moved by %d, and nothing did", r.MoverID, r.MoverDelta)
+	}
+
+	// The 28th of March is compared with 28 days of the longer months before it.
+	r, err = Compute(dtu(2026, time.March, 28), txns, txns, []domain.Account{checking()}, usdRates())
+	if err != nil || r.PrevExpense != 150000 || r.TypicalNet != -120000 {
+		t.Errorf("a month under way: spent %d before, typically %d, %v", r.PrevExpense, r.TypicalNet, err)
 	}
 }

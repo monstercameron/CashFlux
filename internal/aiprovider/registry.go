@@ -10,7 +10,7 @@ package aiprovider
 var registry = []Provider{
 	{
 		ID: "openai", Label: "OpenAI", Dialect: DialectOpenAI, Auth: AuthBearer,
-		BaseURL: "https://api.openai.com/v1", KeyURL: "https://platform.openai.com/api-keys",
+		BaseURL: openAI, KeyURL: "https://platform.openai.com/api-keys",
 		Models: []Model{
 			{ID: "gpt-5.5", Label: "GPT-5.5", InputCentsPerMTok: 200, OutputCentsPerMTok: 800,
 				Caps: Capabilities{Vision: true, Streaming: true, ToolUse: true, Reasoning: true, Structured: StructuredJSONSchema}},

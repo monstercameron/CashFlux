@@ -2,7 +2,11 @@
 
 package domain
 
-import "time"
+import (
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/money"
+)
 
 // Event is a first-class spending event — a trip, a wedding, a home project —
 // that transactions are MAPPED to (TX10). It is a real entity, stored and
@@ -11,9 +15,8 @@ import "time"
 // per the strong-schema rule, and a transaction can belong to an event AND carry
 // other relations at once.
 //
-// The date range is inclusive of Start and exclusive of End ([Start, End)), the
-// half-open convention the auto-association logic uses. A zero End means the
-// event is open-ended (only Start bounds it).
+// Start and End are both part of the event: End is the last day the person entered. A zero End
+// means the event is open-ended (only Start bounds it).
 type Event struct {
 	// ID is the stable identifier for the event.
 	ID string `json:"id"`
@@ -21,25 +24,22 @@ type Event struct {
 	Name string `json:"name"`
 	// Start is the first day the event covers (inclusive).
 	Start time.Time `json:"start"`
-	// End is the day the event's range ends (exclusive). Zero = open-ended.
+	// End is the last day the event covers. Zero = open-ended.
 	End time.Time `json:"end,omitempty"`
 	// Note is an optional free-text description.
 	Note string `json:"note,omitempty"`
 	// Icon is an optional icon name (from the shared icon set) for the event chip.
 	Icon string `json:"icon,omitempty"`
+	// Planned is what the event was to cost at most. Nil means that nobody planned anything.
+	Planned *money.Money `json:"planned,omitempty"`
 	// CreatedAt is when the event was created.
 	CreatedAt time.Time `json:"createdAt"`
 }
 
-// Covers reports whether the given date falls inside the event's half-open
-// range [Start, End). An open-ended event (zero End) covers every date on or
-// after Start. Comparison is date-only against the calendar day of when.
+// Covers reports whether the given date falls on a day of the event, from Start to End
+// inclusive. An open-ended event (zero End) covers every day from Start on. Only the calendar
+// day of when counts, not its time.
 func (e Event) Covers(when time.Time) bool {
-	if when.Before(e.Start) {
-		return false
-	}
-	if e.End.IsZero() {
-		return true
-	}
-	return when.Before(e.End)
+	day := time.Date(when.Year(), when.Month(), when.Day(), 0, 0, 0, 0, time.UTC)
+	return !day.Before(e.Start) && (e.End.IsZero() || !day.After(e.End))
 }

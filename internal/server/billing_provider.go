@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -28,9 +29,10 @@ type PaymentProvider interface {
 	// so an unconfigured provider is offered to nobody.
 	Configured(cfg Config) bool
 	// Checkout starts a subscription purchase for the given plan interval
-	// ("annual"|"monthly", empty = annual) and returns a redirect URL plus the
-	// resolved plan id recorded on the pending subscription.
-	Checkout(ctx context.Context, cfg Config, userID, interval string) (redirectURL, plan string, err error)
+	// ("annual"|"monthly", empty = annual) and trial length in days (0 = no trial),
+	// returning a redirect URL plus the resolved plan id recorded on the pending
+	// subscription.
+	Checkout(ctx context.Context, cfg Config, userID, interval string, trialDays int) (redirectURL, plan string, err error)
 	// Portal returns a manage/cancel URL for an existing subscriber.
 	Portal(ctx context.Context, cfg Config, sub Subscription) (redirectURL string, err error)
 	// VerifyWebhook authenticates a raw webhook against the provider's signature
@@ -38,7 +40,7 @@ type PaymentProvider interface {
 	VerifyWebhook(ctx context.Context, cfg Config, header http.Header, body []byte, now time.Time) (WebhookEvent, error)
 	// ApplyWebhook maps a verified event to a subscription mutation and applies it
 	// to the store. A no-op event returns nil without touching the store.
-	ApplyWebhook(store *Store, ev WebhookEvent, now time.Time, metrics *Metrics) error
+	ApplyWebhook(ctx context.Context, cfg Config, store *Store, ev WebhookEvent, now time.Time, metrics *Metrics) error
 }
 
 // WebhookEvent is a provider-verified webhook: a stable ID for replay dedupe, the
@@ -61,19 +63,26 @@ func paymentProviders() map[string]PaymentProvider {
 	return providers
 }
 
-// ConfiguredPaymentProviders returns the sorted names of the providers that can
-// sell a subscription now: billing is on, and the provider has its secrets and at
-// least one price. The app shows prices and a way to subscribe only when there is
-// one, so a provider whose checkout would fail must not be named.
+// ConfiguredPaymentProviders returns the names of providers with complete
+// configuration and at least one price, sorted, so the client's version discovery
+// offers only working buttons. Only
+// billing-enabled deployments have any.
 func (c Config) ConfiguredPaymentProviders() []string {
 	if !c.Billing {
 		return nil
 	}
 	var names []string
 	for name, p := range paymentProviders() {
-		if p.Configured(c) && c.sells(name) {
-			names = append(names, name)
+		if !p.Configured(c) || !c.sells(name) {
+			continue
 		}
+		if strings.TrimSpace(c.BillingOfferErrors[name]) != "" {
+			continue
+		}
+		if c.BillingOfferGate != nil && c.BillingOfferGate.hasMismatch(name) {
+			continue
+		}
+		names = append(names, name)
 	}
 	sort.Strings(names)
 	return names
@@ -111,7 +120,7 @@ func (stripeProvider) Configured(cfg Config) bool {
 	return strings.TrimSpace(cfg.StripeSecretKey) != ""
 }
 
-func (stripeProvider) Checkout(ctx context.Context, cfg Config, userID, interval string) (string, string, error) {
+func (stripeProvider) Checkout(ctx context.Context, cfg Config, userID, interval string, trialDays int) (string, string, error) {
 	price, plan, err := stripePriceForIntervalValue(cfg, interval)
 	if err != nil {
 		return "", "", err
@@ -127,6 +136,12 @@ func (stripeProvider) Checkout(ctx context.Context, cfg Config, userID, interval
 	form.Set("metadata[plan]", plan)
 	form.Set("subscription_data[metadata][user_id]", userID)
 	form.Set("subscription_data[metadata][plan]", plan)
+	if trialDays > 0 {
+		form.Set("subscription_data[trial_period_days]", strconv.Itoa(trialDays))
+		form.Set("metadata[subscription_status]", "trialing")
+	} else {
+		form.Set("metadata[subscription_status]", "active")
+	}
 	form.Set("allow_promotion_codes", "true")
 	sessionURL, err := createStripeSession(ctx, cfg, "/checkout/sessions", form)
 	if err != nil {
@@ -160,12 +175,12 @@ func (stripeProvider) VerifyWebhook(_ context.Context, cfg Config, header http.H
 	return WebhookEvent{ID: strings.TrimSpace(event.ID), Type: strings.TrimSpace(event.Type), Raw: body}, nil
 }
 
-func (stripeProvider) ApplyWebhook(store *Store, ev WebhookEvent, now time.Time, metrics *Metrics) error {
+func (stripeProvider) ApplyWebhook(ctx context.Context, cfg Config, store *Store, ev WebhookEvent, now time.Time, metrics *Metrics) error {
 	var event stripeEvent
 	if err := json.Unmarshal(ev.Raw, &event); err != nil {
 		return fmt.Errorf("stripe event is invalid")
 	}
-	return applyStripeEvent(store, event, now, metrics)
+	return applyStripeEventWithConfig(ctx, cfg, store, event, now, metrics)
 }
 
 // stripePriceForIntervalValue is the non-HTTP twin of stripePriceForInterval: it
@@ -178,13 +193,13 @@ func stripePriceForIntervalValue(cfg Config, interval string) (string, string, e
 		if price == "" {
 			return "", "", fmt.Errorf("annual stripe price is not configured")
 		}
-		return price, "personal_annual", nil
+		return price, planAnnual, nil
 	case "monthly":
 		price := strings.TrimSpace(cfg.StripePriceMonthly)
 		if price == "" {
 			return "", "", fmt.Errorf("monthly stripe price is not configured")
 		}
-		return price, "personal_monthly", nil
+		return price, planMonthly, nil
 	default:
 		return "", "", fmt.Errorf("billing interval is invalid")
 	}

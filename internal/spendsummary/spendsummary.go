@@ -19,8 +19,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/amountmath"
 	"github.com/monstercameron/CashFlux/internal/extract"
-	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 // MonthSpend summarizes one calendar month. Amounts are minor units (e.g. cents):
@@ -66,15 +66,6 @@ func monthKey(date string) (string, bool) {
 	return "", false
 }
 
-// cleanAmount strips currency symbols, grouping commas, and surrounding spaces so
-// the remainder is a plain decimal money.ParseMinor can read.
-func cleanAmount(s string) string {
-	s = strings.TrimSpace(s)
-	s = strings.ReplaceAll(s, ",", "")
-	s = strings.ReplaceAll(s, "$", "")
-	return strings.TrimSpace(s)
-}
-
 // Summarize buckets rows by calendar month and totals spend (negative amounts)
 // versus money in (positive amounts), with amounts read at the given decimal
 // precision (2 for most currencies). Months are returned ascending; rows whose
@@ -91,7 +82,7 @@ func Summarize(rows []extract.Row, decimals int) []MonthSpend {
 			byMonth[key] = m
 		}
 		m.Count++
-		amt, err := money.ParseMinor(cleanAmount(r.Amount), decimals)
+		amt, err := amountmath.Read(r.Amount, decimals, amountmath.Separators{})
 		if err != nil {
 			continue
 		}

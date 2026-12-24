@@ -68,7 +68,7 @@ func TestSummarizePairsCrossCurrencyTransfersUsingRates(t *testing.T) {
 		{ID: "out", AccountID: "checking", TransferAccountID: "savings", Amount: money.New(-12_500, "USD")},
 		{ID: "in", AccountID: "savings", TransferAccountID: "checking", Amount: money.New(10_000, "EUR")},
 	}
-	view, err := Summarize(rows, currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.25}}, "USD")
+	view, err := Summarize(rows, currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.25})}, "USD")
 	if err != nil {
 		t.Fatal(err)
 	}

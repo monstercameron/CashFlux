@@ -1,0 +1,84 @@
+// SPDX-License-Identifier: MIT
+
+package kernelread_test
+
+import (
+	"testing"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/budgeting"
+	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/settings"
+)
+
+func read[T any](t *testing.T, f *kerneltest.Fixture, load func(kernel.Reader) (T, error)) T {
+	t.Helper()
+	value, err := kernel.Query(t.Context(), f.Kernel, load)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return value
+}
+
+func day(d int) time.Time { return time.Date(2026, time.March, d, 0, 0, 0, 0, time.UTC) }
+
+func seeded(t *testing.T) *kerneltest.Fixture {
+	f := kerneltest.New(t)
+	f.Store.Write(t, "settings", "app", settings.Settings{BaseCurrency: "EUR", FXRates: currency.Quotes(map[string]float64{"USD": 0.5}), FreshnessOverrides: map[string]int{"checking": 3}})
+	f.Store.Write(t, "settingskv", kernelread.PreferencesKey, `{"weekStart":"monday","payCycleAnchor":"2026-03-06"}`)
+	kerneltest.Seed(t, f, kernel.Budgets, domain.Budget{ID: "food", Name: "Food", CategoryID: "food", Period: domain.PeriodWeekly, Limit: money.New(1000, "EUR")})
+	kerneltest.Seed(t, f, kernel.Accounts, domain.Account{ID: "euro", Name: "Euro", Currency: "EUR"}, domain.Account{ID: "dollar", Name: "Dollar", Currency: "USD"})
+	kerneltest.Seed(t, f, kernel.Transactions,
+		domain.Transaction{ID: "sunday", AccountID: "euro", CategoryID: "food", Date: day(15), Amount: money.New(-900, "EUR")},
+		domain.Transaction{ID: "tuesday", AccountID: "dollar", CategoryID: "food", Date: day(17), Amount: money.New(-800, "USD")},
+		domain.Transaction{ID: "refund", AccountID: "dollar", CategoryID: "food", Date: day(18), Amount: money.New(200, "USD")})
+	kerneltest.Seed(t, f, kernel.TxnLinks, domain.TxnLink{ID: "pair", Kind: domain.TxnLinkRefundPair, TxnIDs: []string{"tuesday", "refund"}, Amount: money.New(200, "USD")})
+	kerneltest.Seed(t, f, kernel.Molecules, domain.Molecule{Name: "double_food", Formula: "budget_food_spent * 2"})
+	return f
+}
+
+// Conditions and budgets agree on what was spent: this week only, converted, refunds taken off.
+func TestConditionsAndBudgetsAgree(t *testing.T) {
+	f := seeded(t)
+	in := read(t, f, func(r kernel.Reader) (budgeting.ViewInput, error) { return kernelread.Budgets(r, kerneltest.Now) })
+	view := budgeting.EvaluateViewBudget(kerneltest.All(t, f, kernel.Budgets)[0], in)
+	if !view.Valid || view.Status.Spent != money.New(300, "EUR") {
+		t.Fatalf("the budget says %+v (%v), want 3.00 EUR", view.Status.Spent, view.Error)
+	}
+	if want, _ := time.Parse(time.DateOnly, "2026-03-06"); !in.Period.PayCycleAnchor.Equal(want) || in.Base != "EUR" {
+		t.Errorf("got %+v", in.Period)
+	}
+	data, err := kernel.Query(t.Context(), f.Kernel, func(r kernel.Reader) (map[string]float64, error) {
+		d, err := kernelread.Conditions(r, kerneltest.Now)
+		return d.Vars, err
+	})
+	if err != nil || data["budget_food_spent"] != 3 || data["double_food"] != 6 {
+		t.Errorf("a condition sees %v and %v, want 3 and 6 (%v)", data["budget_food_spent"], data["double_food"], err)
+	}
+}
+
+func TestDefaultsAndDamagedPreferences(t *testing.T) {
+	f := kerneltest.New(t)
+	if p := read(t, f, kernelread.Preferences); p.PayCycleAnchor != "" {
+		t.Errorf("got %+v", p)
+	}
+	for _, raw := range []string{"{", `{"payCycleAnchor":"soon"}`} {
+		f.Store.Write(t, "settingskv", kernelread.PreferencesKey, raw)
+		_, err := kernel.Query(t.Context(), f.Kernel, func(r kernel.Reader) (budgeting.ViewInput, error) { return kernelread.Budgets(r, kerneltest.Now) })
+		if raw == "{" && err == nil {
+			t.Errorf("damaged preferences were read as if nothing was wrong")
+		}
+	}
+}
+
+func TestFreshnessWindows(t *testing.T) {
+	household := read(t, seeded(t), kernel.Settings)
+	if got := kernelread.FreshnessWindows(household)[domain.TypeChecking]; got != 3 {
+		t.Errorf("the household's own window is ignored: %d days", got)
+	}
+}

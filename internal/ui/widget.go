@@ -5,12 +5,15 @@
 package ui
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/dashlayout"
 	"github.com/monstercameron/CashFlux/internal/icon"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/dashboard"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 	"github.com/monstercameron/CashFlux/internal/widgetstyle"
@@ -196,10 +199,8 @@ func widget(props WidgetProps) uic.Node {
 	// reflow without overlap. The layout mode decides the order before packing: Custom uses the
 	// stored sequence as it is, and the auto modes reorder it. Sizes are not changed by the mode.
 	// Pack returns 1-based rows. The dashboard has no header row, so tiles start at row 1.
-	itemsAtom := uistate.UseLayoutItems()
-	items := itemsAtom.Get()
-	modeAtom := uistate.UseLayoutMode()
-	mode := modeAtom.Get()
+	arrangement := uistate.UseDashboard()
+	items := arrangement.Tiles
 	// Roving tabindex and grab state are read unconditionally, and used only for draggable tiles.
 	// The grid is a single Tab stop: arrows move focus between tiles, and Space or Enter grabs a
 	// tile so that arrows can move or resize it.
@@ -215,7 +216,7 @@ func widget(props WidgetProps) uic.Node {
 	// Drop hidden widgets before packing so the visible tiles reflow into the gaps. The dashboard
 	// skips rendering hidden tiles, and this keeps everyone else's placement correct. Visibility is
 	// owned by the Widget Manager.
-	if hidden := uistate.UseHiddenWidgets().Get(); len(hidden) > 0 {
+	if hidden := arrangement.Hidden; len(hidden) > 0 {
 		kept := items[:0:0]
 		for _, it := range items {
 			if !hidden.IsHidden(it.ID) {
@@ -235,8 +236,7 @@ func widget(props WidgetProps) uic.Node {
 	// The drag is driven by the DOM, not by state. The coordinator dims the dragged tile directly on
 	// its element (internal/ui/bentoflip.go), and the reorder is written once, on drop. A render
 	// during the drag would recompute the whole dashboard for every dragover.
-	arranged := dashlayout.Arrange(items, mode)
-	packed := dashlayout.Pack(arranged, gridCols)
+	packed := dashlayout.Pack(items, gridCols)
 	gridCol, gridRow := props.GridColumn, props.GridRow
 	colSpan, rowSpan := 1, 1
 	if p, ok := packed.Get(props.ID); ok {
@@ -265,7 +265,7 @@ func widget(props WidgetProps) uic.Node {
 	if style == nil {
 		style = map[string]string{}
 	}
-	cfgs := uistate.UseWidgetConfigs().Get()
+	cfgs := uistate.WidgetConfigs(arrangement.Settings)
 	for k, v := range widgetstyle.InlineStyle(widgetstyle.Effective(cfgs.For(widgetstyle.GlobalID), cfgs.For(props.ID))) {
 		style[k] = v
 	}
@@ -287,10 +287,9 @@ func widget(props WidgetProps) uic.Node {
 		id := props.ID
 		// Roving tabindex: the grid is one Tab stop. Only the current tile has tabindex 0, and it
 		// defaults to the first tile in document order.
-		baked := dashlayout.Arrange(items, mode)
 		firstID := ""
-		if len(baked) > 0 {
-			firstID = baked[0].ID
+		if len(items) > 0 {
+			firstID = items[0].ID
 		}
 		cur := rovingAtom.Get()
 		isTabStop := id != "" && (id == cur || (cur == "" && id == firstID))
@@ -353,28 +352,16 @@ func widget(props WidgetProps) uic.Node {
 							dr = 1
 						}
 						curCol, curRow := tileSpan(items, id)
-						next := dashlayout.ResizeItem(items, id, dashlayout.ClampSpan(curCol+dc, maxColSpan), dashlayout.ClampSpan(curRow+dr, maxRowSpan))
-						itemsAtom.Set(next)
-						uistate.PersistItems(next)
+						resizeTile(id, dashlayout.ClampSpan(curCol+dc, maxColSpan), dashlayout.ClampSpan(curRow+dr, maxRowSpan))
 						return
 					}
-					bk := dashlayout.Arrange(items, mode)
-					ci := tileIndex(bk, id)
-					if ci < 0 {
-						return
-					}
-					next := dashlayout.Move(bk, id, ci+delta)
-					itemsAtom.Set(next)
-					uistate.PersistItems(next)
-					if mode != dashlayout.ModeCustom {
-						modeAtom.Set(dashlayout.ModeCustom)
-						uistate.PersistLayoutMode(dashlayout.ModeCustom)
+					if ci := tileIndex(items, id); ci >= 0 && ci+delta >= 0 && ci+delta < len(items) {
+						moveTile(id, items[ci+delta].ID)
 					}
 					return
 				}
 				// NOT grabbed: arrows move FOCUS between tiles (roving tabindex).
-				bk := dashlayout.Arrange(items, mode)
-				ci := tileIndex(bk, id)
+				ci := tileIndex(items, id)
 				if ci < 0 {
 					return
 				}
@@ -382,10 +369,10 @@ func widget(props WidgetProps) uic.Node {
 				if ni < 0 {
 					ni = 0
 				}
-				if ni >= len(bk) {
-					ni = len(bk) - 1
+				if ni >= len(items) {
+					ni = len(items) - 1
 				}
-				nextID := bk[ni].ID
+				nextID := items[ni].ID
 				rovingAtom.Set(nextID)
 				if el := domValue(domDocument(), "querySelector", "[data-widget=\""+nextID+"\"]"); el.Truthy() {
 					domValue(el, "focus")
@@ -414,18 +401,7 @@ func widget(props WidgetProps) uic.Node {
 				if src == "" || target == "" || src == target {
 					return
 				}
-				baked := dashlayout.Arrange(items, mode)
-				ti := tileIndex(baked, target)
-				if ti < 0 {
-					return
-				}
-				next := dashlayout.Move(baked, src, ti)
-				itemsAtom.Set(next)
-				uistate.PersistItems(next)
-				if mode != dashlayout.ModeCustom {
-					modeAtom.Set(dashlayout.ModeCustom)
-					uistate.PersistLayoutMode(dashlayout.ModeCustom)
-				}
+				moveTile(src, target)
 			}),
 		}
 	}()
@@ -489,11 +465,7 @@ func widget(props WidgetProps) uic.Node {
 	if props.Resizable {
 		id := props.ID
 		curCol, curRow := tileSpan(items, id)
-		resize := func(cs, rs int) {
-			next := dashlayout.ResizeItem(items, id, cs, rs)
-			itemsAtom.Set(next)
-			uistate.PersistItems(next)
-		}
+		resize := func(cs, rs int) { resizeTile(id, cs, rs) }
 		resizeHandle := func(dir, label string, disabled bool, onClick func()) uic.Node {
 			// Every resizable tile renders all four handles, so each accessible name says
 			// which tile it resizes as well as the direction.
@@ -622,4 +594,18 @@ func gearButton(props gearButtonProps) uic.Node {
 		}),
 		Icon(icon.Settings, css.Class(tw.W4, tw.H4)),
 	)
+}
+
+// moveTile puts a tile in the place of another one. The place counts hidden tiles too.
+func moveTile(id, targetID string) {
+	place := uistate.UntrackedDashboard().Place(targetID)
+	uistate.ChangeDashboard(func(ctx context.Context, api dashboard.OldAPI) (kernel.Receipt, error) {
+		return api.Move(ctx, id, place)
+	})
+}
+
+func resizeTile(id string, width, height int) {
+	uistate.ChangeDashboard(func(ctx context.Context, api dashboard.OldAPI) (kernel.Receipt, error) {
+		return api.Resize(ctx, id, width, height)
+	})
 }

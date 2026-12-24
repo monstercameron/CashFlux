@@ -79,7 +79,7 @@ func unbudgetedStrip(props unbudgetedStripProps) ui.Node {
 		if base == "" {
 			base = budgetBaseCurrency(base)
 		}
-		rates := currency.Rates{Base: base, Rates: settings.FXRates}
+		rates := settings.RatesIn(base)
 		cats := app.Categories()
 		budgets := app.Budgets()
 		ledgerTxns := budgetLedgerForApp(app)

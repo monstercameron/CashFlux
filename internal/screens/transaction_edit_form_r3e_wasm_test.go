@@ -117,7 +117,7 @@ func TestR3EEditFormUsesSharedOrderAndKeepsBodyActions(t *testing.T) {
 
 func TestR3ESuggestionIsOfferedOnlyForMatchingDirection(t *testing.T) {
 	app := newR3EEditApp(t)
-	if err := app.PutRule(rules.Rule{ID: "r3e-rule", Match: "SAMPLE MERCHANT", SetCategoryID: "cat-food"}); err != nil {
+	if err := app.Store().PutRule(rules.Rule{ID: "r3e-rule", Match: "SAMPLE MERCHANT", SetCategoryID: "cat-food"}); err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {

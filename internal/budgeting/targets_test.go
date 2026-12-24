@@ -56,17 +56,17 @@ func TestNeeded(t *testing.T) {
 			wantTarget: 6000,
 		},
 		{
-			name:       "by date inline pace three months out",
+			name:       "by date inline pace with four months to go",
 			budget:     domain.Budget{TargetKind: domain.TargetByDate, TargetAmount: usd(30000), TargetDate: time.Date(2026, time.June, 10, 0, 0, 0, 0, time.UTC)},
 			remaining:  usd(0),
-			wantNeeded: 10000, // 30000 over 3 months
+			wantNeeded: 7500, // 30000 in March, April, May and June, which begins before the day
 			wantTarget: 30000,
 		},
 		{
 			name:       "by date inline credits funded",
 			budget:     domain.Budget{TargetKind: domain.TargetByDate, TargetAmount: usd(30000), TargetDate: time.Date(2026, time.June, 10, 0, 0, 0, 0, time.UTC)},
 			remaining:  usd(12000),
-			wantNeeded: 6000, // (30000-12000)/3
+			wantNeeded: 4500, // (30000-12000)/4
 			wantTarget: 30000,
 		},
 		{
@@ -82,7 +82,7 @@ func TestNeeded(t *testing.T) {
 			remaining:  usd(0),
 			linked:     usd(4200),
 			hasLinked:  true,
-			wantNeeded: 4200, // goal pace used verbatim, not inline 10000
+			wantNeeded: 4200, // goal pace used verbatim, not inline 7500
 			wantTarget: 30000,
 		},
 	}
@@ -107,7 +107,7 @@ func TestNeededWithRatesConvertsGoalCurrencyAndScalesCadence(t *testing.T) {
 	b := domain.Budget{Period: domain.PeriodWeekly, TargetKind: domain.TargetByDate,
 		TargetAmount: money.New(30000, "EUR"), TargetDate: time.Date(2026, time.June, 10, 0, 0, 0, 0, time.UTC)}
 	status := Status{Remaining: usd(0)}
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.1}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.1})}
 	got, err := NeededWithRates(b, status, time.Date(2026, time.March, 10, 0, 0, 0, 0, time.UTC), money.Zero("USD"), false, rates)
 	if err != nil {
 		t.Fatal(err)
@@ -115,7 +115,7 @@ func TestNeededWithRatesConvertsGoalCurrencyAndScalesCadence(t *testing.T) {
 	if got.Target.Currency != "USD" || got.Target.Amount != 33000 {
 		t.Fatalf("converted target = %+v, want USD 33000", got.Target)
 	}
-	want, err := PeriodEquivalent(usd(11000), domain.PeriodMonthly, domain.PeriodWeekly)
+	want, err := PeriodEquivalent(usd(8250), domain.PeriodMonthly, domain.PeriodWeekly)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -8,13 +8,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
-	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/backup"
-	"github.com/monstercameron/CashFlux/internal/id"
-	"github.com/monstercameron/CashFlux/internal/prefs"
 	"github.com/monstercameron/CashFlux/internal/restorepreview"
 	"github.com/monstercameron/CashFlux/internal/store"
 	"github.com/monstercameron/CashFlux/internal/uistate"
@@ -29,6 +27,17 @@ const (
 	bannerKey = "cashflux:banner"
 	prefsKey  = "cashflux:prefs"
 )
+
+// stripConnectionPrefs returns a copy of the values of a workspace without what belongs to this device.
+// The preferences are one of perWorkspaceKeys, so they are in every workspace that is put aside and in
+// every exported one.
+func stripConnectionPrefs(bundle map[string]string) map[string]string {
+	return appstate.ValuesForFile(bundle, datasetStoreKey)
+}
+
+// stripDatasetDeviceSecrets is the last step before a whole household is sent. Older ones may still
+// carry values of this device. It reports whether there was something.
+func stripDatasetDeviceSecrets(ds *store.Dataset) bool { return appstate.LeaveOut(ds) }
 
 // gatherBackupDatasets returns every workspace's dataset JSON. The active
 // workspace's dataset is taken live (activeDS) so the backup is current even if the
@@ -141,101 +150,87 @@ func restoreFromBackup() {
 	restoreFromBackupEncrypted()
 }
 
-// applyBackup writes every restored key durably before reloading. The dataset
-// generation is adopted only after the active dataset has committed. What belongs
-// to this device stays as it is here, in each workspace for itself.
+// applyBackup saves everything in a backup at once and reloads the page with it. The connection to a
+// server stays as it is on this device, in each workspace for itself: a backup has none.
 func applyBackup(env backup.Envelope) {
 	if datasetQuarantined {
 		paletteNotify("This data is quarantined. Download or recover it before restoring a backup.", true)
 		return
 	}
-	r := loadRegistry()
-	open := r.ActiveID
-	if env.WorkspaceRegistry != "" {
-		var restored workspace.Registry
-		if json.Unmarshal([]byte(env.WorkspaceRegistry), &restored) == nil {
-			r = restored
-		}
+	values, leftOut := appstate.BackupAppearance(env.Appearance.Theme, env.Appearance.Fonts, env.Appearance.Banner, env.Appearance.Prefs, lsGet(prefsKey))
+	if leftOut {
+		slog.Warn("restore: left out appearance that is not safe to use")
 	}
-	datasets, err := datasetsFromFile(env.Datasets, func(i int) []byte {
-		if i >= len(r.Workspaces) || r.Workspaces[i].ID == open {
-			return openDataset()
-		}
-		return []byte(loadBlob(r.Workspaces[i].ID)[datasetStoreKey])
-	}, deviceAIAddress())
+	r := env.Registry()
+	datasets, err := connectedDatasets(env, r)
 	if err != nil {
-		paletteNotify(uistate.T("backup.restoreErr"), true)
+		if errors.Is(err, store.ErrNewer) {
+			paletteNotify(uistate.T("backup.restoreNewer"), true)
+			return
+		}
+		paletteNotify(uistate.ReplaceFailure(err, uistate.T("backup.restoreErr")), true)
 		return
 	}
-	env.Datasets = datasets
-	suspendAutosave = true
-	var writes []workspaceKeyValue
-	if env.WorkspaceRegistry != "" {
-		writes = append(writes, workspaceKeyValue{workspacesKey, env.WorkspaceRegistry})
-	}
-	for _, pair := range []struct{ key, value string }{
-		{themeKey, env.Appearance.Theme}, {fontsKey, env.Appearance.Fonts},
-		{bannerKey, env.Appearance.Banner}, {prefsKey, prefs.WithConnectionOf(env.Appearance.Prefs, lsGet(prefsKey))},
-	} {
-		writes = append(writes, workspaceKeyValue{pair.key, pair.value})
-	}
-	activeDataset := ""
-	if len(r.Workspaces) == 0 {
-		if len(env.Datasets) > 0 {
-			activeDataset = env.Datasets[0]
-			writes = append(writes, workspaceKeyValue{datasetStoreKey, activeDataset})
-		}
+	if len(r.Workspaces) > 0 {
+		values[workspacesKey] = env.WorkspaceRegistry
 	} else {
-		for i, w := range r.Workspaces {
-			if i >= len(env.Datasets) {
-				break
-			}
-			if w.ID == r.ActiveID {
-				activeDataset = env.Datasets[i]
-				writes = append(writes, workspaceKeyValue{datasetStoreKey, activeDataset})
-			} else {
-				b, _ := json.Marshal(map[string]string{datasetStoreKey: env.Datasets[i]})
-				writes = append(writes, workspaceKeyValue{wsBlobKey(w.ID), string(b)})
-			}
-		}
+		// The backup of a device without a list of workspaces takes the place of the open one.
+		values[datasetStoreKey] = datasets[0]
 	}
-	generation := id.New()
-	if activeDataset != "" {
-		writes = append(writes, workspaceKeyValue{datasetGenKey, generation})
-	}
-	reloadAfterDurableWrites(func(done func()) { writeKeyValuesThen(writes, done) }, func() {
-		if activeDataset != "" {
-			datasetMyGen = generation
+	for i, w := range r.Workspaces {
+		if i >= len(datasets) {
+			break
 		}
-	}, reloadPage)
+		if w.ID == r.ActiveID {
+			values[datasetStoreKey] = datasets[i]
+			continue
+		}
+		b, _ := json.Marshal(map[string]string{datasetStoreKey: datasets[i]})
+		values[wsBlobKey(w.ID)] = string(b)
+	}
+	replaced := []string{recordWorkspace()}
+	for _, w := range r.Workspaces {
+		replaced = append(replaced, w.ID)
+	}
+	replaceHousehold(uistate.T("replace.beforeRestore"), func(bool) {
+		commitThenReload(values, replaced...)
+	})
 }
 
-// openDataset is the open household as this device saves it for itself, or nothing when it cannot be
-// read. That is a reason to restore a backup and must not be in the way.
-func openDataset() []byte {
-	app := appstate.Default
-	if app == nil {
-		return nil
-	}
-	data, err := app.ExportJSONRedacted()
-	if err != nil {
-		return nil
-	}
-	return data
-}
-
-// deviceAIAddress is the address of the AI service that somebody set on this device, or empty.
-func deviceAIAddress() string {
+// connectedDatasets returns the datasets of a backup, each with the connection that the workspace of the
+// same id has on this device. One that is new here has none.
+func connectedDatasets(env backup.Envelope, r workspace.Registry) ([]string, error) {
+	// A household that cannot be read any more is a reason to restore one, so it is not in the way.
+	var open []byte
 	if app := appstate.Default; app != nil {
-		return app.Settings().OpenAIBaseURL
+		open, _ = app.ExportJSONRedacted()
 	}
-	return ""
+	openID := loadRegistry().ActiveID
+	out := make([]string, 0, len(env.Datasets))
+	for i, saved := range env.Datasets {
+		var here []byte
+		switch {
+		case i >= len(r.Workspaces) || r.Workspaces[i].ID == openID:
+			here = open
+		default:
+			here = []byte(loadBlob(r.Workspaces[i].ID)[datasetStoreKey])
+		}
+		if err := uistate.MayReplace(here, []byte(saved)); err != nil {
+			return nil, err
+		}
+		data, err := appstate.DatasetFromFile([]byte(saved), here)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, string(data))
+	}
+	return out, nil
 }
 
 // strippedPrefsForBackup reads this device's prefs with the connection fields
 // removed, ready to travel in a backup file.
 func strippedPrefsForBackup() string {
-	return stripConnectionPrefsJSON(lsGet(prefsKey))
+	return stripConnectionPrefs(map[string]string{prefsKey: lsGet(prefsKey)})[prefsKey]
 }
 
 // restoreConfirmMessage builds the confirmation, with a before-and-after when
@@ -248,6 +243,9 @@ func restoreConfirmMessage(env backup.Envelope) string {
 	base := uistate.T("backup.restoreConfirm")
 	if uistate.LoadPrefs().ServerURL == "" {
 		base += " " + uistate.T("backup.restoreConnect")
+	}
+	if len(loadRegistry().Workspaces) > 1 && len(env.Registry().Workspaces) > 0 {
+		base += " " + uistate.T("replace.others")
 	}
 	nowSide, ok1 := currentSide()
 	backupSide, ok2 := envelopeSide(env)
@@ -284,58 +282,29 @@ func currentSide() (restorepreview.Side, bool) {
 	if app == nil {
 		return restorepreview.Side{}, false
 	}
-	txns := app.Transactions()
-	var newest time.Time
-	for _, t := range txns {
-		if t.Date.After(newest) {
-			newest = t.Date
-		}
-	}
-	return restorepreview.Side{
-		Counts: restorepreview.Counts{
-			Accounts: len(app.Accounts()), Transactions: len(txns),
-			Budgets: len(app.Budgets()), Goals: len(app.Goals()),
-			Categories: len(app.Categories()), Tasks: len(app.Tasks()),
-			Holdings: len(app.Holdings()), Rules: len(app.Rules()),
-		},
-		Newest: newest,
-	}, true
+	ds, err := app.Store().Snapshot()
+	return restorepreview.SideOf(ds), err == nil
 }
 
-// envelopeSide counts the ACTIVE workspace's dataset inside a backup.
+// envelopeSide counts the dataset in a backup that belongs to the open workspace.
 //
-// The active one only: a restore replaces every workspace, but the comparison a
+// That one only: a restore replaces every workspace, but the comparison a
 // person can actually check is against the data they are looking at. Counting
 // all of them together would produce a total that matches nothing on screen.
 func envelopeSide(env backup.Envelope) (restorepreview.Side, bool) {
 	if len(env.Datasets) == 0 {
 		return restorepreview.Side{}, false
 	}
-	idx := 0
-	r := loadRegistry()
-	for i, w := range r.Workspaces {
-		if w.ID == r.ActiveID && i < len(env.Datasets) {
-			idx = i
-			break
-		}
-	}
 	var ds store.Dataset
-	if err := json.Unmarshal([]byte(env.Datasets[idx]), &ds); err != nil {
+	if err := json.Unmarshal([]byte(env.Household(loadRegistry().ActiveID)), &ds); err != nil {
 		return restorepreview.Side{}, false
 	}
-	var newest time.Time
-	for _, t := range ds.Transactions {
-		if t.Date.After(newest) {
-			newest = t.Date
-		}
-	}
-	return restorepreview.Side{
-		Counts: restorepreview.Counts{
-			Accounts: len(ds.Accounts), Transactions: len(ds.Transactions),
-			Budgets: len(ds.Budgets), Goals: len(ds.Goals),
-			Categories: len(ds.Categories), Tasks: len(ds.Tasks),
-			Holdings: len(ds.Holdings), Rules: len(ds.Rules),
-		},
-		Newest: newest,
-	}, true
+	return restorepreview.SideOf(ds), true
+}
+
+// checkHouseholdFile says what is wrong with the file of a household, before a person is asked whether
+// it may replace theirs.
+func checkHouseholdFile(data []byte) error {
+	_, err := store.Import(data)
+	return err
 }

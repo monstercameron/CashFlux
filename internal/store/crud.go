@@ -14,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/auditlog"
 	"github.com/monstercameron/CashFlux/internal/customfields"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
+	"github.com/monstercameron/CashFlux/internal/debtsign"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/rules"
 	"github.com/monstercameron/CashFlux/internal/workflow"
@@ -128,15 +129,20 @@ func (s *SQLiteStore) ListMembers() ([]domain.Member, error) {
 // --- Accounts ---
 
 func (s *SQLiteStore) PutAccount(a domain.Account) error {
-	// Old callers may omit the convention on an edit. Retain the stored value
-	// rather than deriving it again from a corrected opening balance.
-	if a.IsLiability() && a.LiabilitySign == "" {
+	// Old callers may omit the convention on an edit, or what a conversion left on the account.
+	// Retain the stored value rather than deriving it again from a corrected opening balance.
+	if a.IsLiability() && (a.LiabilitySign == "" || a.DebtRepair == nil) {
 		prior, found, err := s.GetAccount(a.ID)
 		if err != nil {
 			return fmt.Errorf("store: read account convention: %w", err)
 		}
 		if found && prior.IsLiability() {
-			a.LiabilitySign = prior.WithLiabilitySign().LiabilitySign
+			if a.LiabilitySign == "" {
+				a.LiabilitySign = prior.WithLiabilitySign().LiabilitySign
+			}
+			if a.DebtRepair == nil && a.LiabilitySign == prior.LiabilitySign {
+				a.DebtRepair = prior.DebtRepair
+			}
 		}
 	}
 	a = a.WithLiabilitySign()
@@ -171,6 +177,10 @@ func (s *SQLiteStore) ListCategories() ([]domain.Category, error) {
 // --- Transactions ---
 
 func (s *SQLiteStore) PutTransaction(t domain.Transaction) error {
+	t, err := s.MarkEntry(t)
+	if err != nil {
+		return err
+	}
 	t.NormalizeOwners()
 	return putJSON(s, "transactions", t.ID, t)
 }
@@ -261,7 +271,11 @@ func (s *SQLiteStore) ListGoals() ([]domain.Goal, error) {
 
 // PutBalanceSnapshot persists a single balance snapshot, inserting or replacing by ID.
 func (s *SQLiteStore) PutBalanceSnapshot(snap domain.BalanceSnapshot) error {
-	return putJSON(s, "balance_snapshots", snap.ID, snap)
+	converted, err := s.convertedDebts()
+	if err != nil {
+		return err
+	}
+	return putJSON(s, "balance_snapshots", snap.ID, debtsign.MarkSnapshot(snap, converted[snap.AccountID]))
 }
 
 // ListBalanceSnapshots returns every balance snapshot for the given account, in
@@ -367,7 +381,7 @@ func (s *SQLiteStore) ListRules() ([]rules.Rule, error) {
 		return nil, err
 	}
 	// Precedence is the user-controlled Order (lower runs first); ties fall back to
-	// id for a stable order. First matching rule wins (internal/rules.FirstMatch).
+	// id for a stable order. They run in this order (internal/rules.Compare).
 	sort.SliceStable(rs, func(i, j int) bool {
 		if rs[i].Order != rs[j].Order {
 			return rs[i].Order < rs[j].Order
@@ -489,9 +503,6 @@ func (s *SQLiteStore) PutCustomPage(p domain.CustomPage) error {
 }
 func (s *SQLiteStore) GetCustomPage(id string) (domain.CustomPage, bool, error) {
 	return getJSON[domain.CustomPage](s.db, "custompages", id)
-}
-func (s *SQLiteStore) DeleteCustomPage(id string) (bool, error) {
-	return deleteRow(s, "custompages", id)
 }
 func (s *SQLiteStore) ListCustomPages() ([]domain.CustomPage, error) {
 	return loadRows[domain.CustomPage](s.db, "custompages")

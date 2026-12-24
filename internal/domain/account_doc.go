@@ -12,8 +12,8 @@ import (
 // contract, title, or payoff letter. It references a stored domain.Artifact by ID
 // and carries the filing metadata the drawer renders — the display label, the date
 // it was filed, and an optional renewal / expiry date (AC17) that drives a reminder
-// task. The referenced artifact's bytes are retained by the blob GC as long as this
-// ref exists (see internal/artifactref).
+// task. The file cannot be deleted as long as this ref exists (see
+// internal/kernelread/fileuse).
 type AccountDocRef struct {
 	// ArtifactID references the stored domain.Artifact holding the document's bytes
 	// or parsed content. Required; a ref with a blank ArtifactID is ignored.

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/smart"
 	"github.com/monstercameron/CashFlux/internal/subscriptions"
 )
@@ -31,13 +32,14 @@ func realSubs(in Input) ([]subscriptions.Subscription, error) {
 // detectRealSubs runs the detection + liability filter itself. Only realSubs and
 // the priming in withDetectedSubs call it.
 func detectRealSubs(in Input) ([]subscriptions.Subscription, error) {
-	subs, err := subscriptions.Detect(in.Transactions, in.Rates, recurringMinCount)
+	txns := postedTransactions(in)
+	subs, err := subscriptions.Detect(txns, in.Rates, recurringMinCount)
 	if err != nil {
 		return nil, err
 	}
 	out := subs[:0:0]
 	for _, s := range subs {
-		if subscriptions.IsLiabilityPayment(s, in.Transactions, in.Accounts) {
+		if subscriptions.IsLiabilityPayment(s, txns, in.Accounts) {
 			continue
 		}
 		out = append(out, s)
@@ -71,7 +73,7 @@ const su15MinCharges = 3 // need this many charges to judge a seasonal pattern
 func su15Pause(in Input) []smart.Insight {
 	type info struct {
 		months map[int]bool // year*12+month buckets that had a charge
-		amt    int64        // a representative amount (base)
+		amt    money.Money  // a representative amount, in the base currency if there is a rate
 		label  string
 	}
 	byMerchant := map[string]*info{}
@@ -89,7 +91,10 @@ func su15Pause(in Input) []smart.Insight {
 			byMerchant[key] = m
 		}
 		m.months[t.Date.Year()*12+int(t.Date.Month())-1] = true
-		m.amt = abs64(in.toBaseMinor(t.Amount.Amount, t.Amount.Currency))
+		m.amt = mny(abs64(t.Amount.Amount), t.Amount.Currency)
+		if base, ok := in.inBase(m.amt.Amount, m.amt.Currency); ok {
+			m.amt = in.baseMoney(base)
+		}
 	}
 	var out []smart.Insight
 	for key, m := range byMerchant {
@@ -119,7 +124,7 @@ func su15Pause(in Input) []smart.Insight {
 		}.
 			WithTitle("smart.su15.title", "%s looks seasonal", m.label).
 			WithDetail("smart.su15.detail", "%s charges only part of the year. Pausing it in the off-months — rather than cancelling and re-subscribing — keeps your settings and saves the gap months.", m.label).
-			WithAmount(mny(m.amt, in.Base)).
+			WithAmount(m.amt).
 			WithAction(smart.Action{Kind: smart.ActionNavigate, Route: "/subscriptions"}.
 				WithLabel("smart.su15.action", "Review subscriptions")))
 	}
@@ -166,7 +171,7 @@ func su7UsageVsCost(in Input) []smart.Insight {
 			Severity: smart.SeverityInfo,
 		}.
 			WithTitle("smart.su7.title", "You may be paying for %s without using it", s.Name).
-			WithDetail("smart.su7.detail", "%s is the only activity in %s — %s a month with nothing else in that category. Worth a look.", s.Name, catName, hmoneyc(s.Amount, s.Currency)).
+			WithDetail("smart.su7.detail", "%s is the only activity in %s — %s a month with nothing else in that category. Worth a look.", s.Name, catName, in.money(s.Amount, s.Currency)).
 			// Cancelling it saves this every month (WF-SM3).
 			WithMonthlyAmount(mny(s.Amount, s.Currency)).
 			WithAction(smart.Action{Kind: smart.ActionNavigate, Route: "/subscriptions"}.
@@ -198,7 +203,7 @@ func su12Attribution(in Input) []smart.Insight {
 			Severity: smart.SeverityInfo,
 		}.
 			WithTitle("smart.su12.title", "%s isn't assigned to anyone", s.Name).
-			WithDetail("smart.su12.detail", "%s (%s) isn't attributed to a household member. Assign it so everyone's share is clear.", s.Name, hmoneyc(s.Amount, s.Currency)).
+			WithDetail("smart.su12.detail", "%s (%s) isn't attributed to a household member. Assign it so everyone's share is clear.", s.Name, in.money(s.Amount, s.Currency)).
 			WithAmount(mny(s.Amount, s.Currency)).
 			WithAction(smart.Action{Kind: smart.ActionNavigate, Route: "/subscriptions"}.
 				WithLabel("smart.su12.action", "Review subscriptions")))
@@ -275,10 +280,10 @@ func su9RenewalReminders(in Input) []smart.Insight {
 			Severity: smart.SeverityInfo,
 		}.
 			WithTitle("smart.su9.title", "%s renews %s", s.Name, s.NextRenewal.Format("Jan 2")).
-			WithDetail("smart.su9.detail", "%s (%s) renews on %s. Decide whether to keep it before it charges again.", s.Name, hmoneyc(s.Amount, s.Currency), s.NextRenewal.Format("Jan 2")).
+			WithDetail("smart.su9.detail", "%s (%s) renews on %s. Decide whether to keep it before it charges again.", s.Name, in.money(s.Amount, s.Currency), s.NextRenewal.Format("Jan 2")).
 			WithAmount(mny(s.Amount, s.Currency)).
 			WithAction(smart.Action{Kind: smart.ActionCreateTask, TaskTitle: "Keep " + s.Name + "? Renews " + s.NextRenewal.Format("Jan 2"),
-				TaskNotes: s.Name + " renews " + s.NextRenewal.Format("Jan 2") + " for " + hmoneyc(s.Amount, s.Currency) + "."}.
+				TaskNotes: s.Name + " renews " + s.NextRenewal.Format("Jan 2") + " for " + in.money(s.Amount, s.Currency) + "."}.
 				WithLabel("smart.su9.action", "Add a to-do")))
 	}
 	return out
@@ -287,7 +292,7 @@ func su9RenewalReminders(in Input) []smart.Insight {
 // SMART-SU6 — Per-subscription cost-creep history. Surfaces how much a
 // subscription's price has crept up over time, making silent walk-ups visible.
 func su6CostCreep(in Input) []smart.Insight {
-	changes, err := subscriptions.DetectPriceChanges(in.Transactions, in.Rates, recurringMinCount)
+	changes, err := subscriptions.DetectPriceChanges(postedTransactions(in), in.Rates, recurringMinCount)
 	if err != nil {
 		return nil
 	}
@@ -303,7 +308,7 @@ func su6CostCreep(in Input) []smart.Insight {
 			Severity: smart.SeverityInfo,
 		}.
 			WithTitle("smart.su6.title", "%s costs %s%% more than before", c.Name, itoa64(int64(c.PercentChange))).
-			WithDetail("smart.su6.detail", "%s has crept from %s to %s — a silent price walk-up worth noticing.", c.Name, hmoneyc(c.OldAmount, in.Base), hmoneyc(c.NewAmount, in.Base)).
+			WithDetail("smart.su6.detail", "%s has crept from %s to %s — a silent price walk-up worth noticing.", c.Name, in.money(c.OldAmount, in.Base), in.money(c.NewAmount, in.Base)).
 			// The walk-up is what reversing it is worth, every month (WF-SM3).
 			WithMonthlyAmount(mny(c.Delta, in.Base)).
 			WithAction(smart.Action{Kind: smart.ActionNavigate, Route: "/subscriptions"}.
@@ -363,7 +368,7 @@ func su11Zombie(in Input) []smart.Insight {
 			Severity: smart.SeverityInfo,
 		}.
 			WithTitle("smart.su11.title", "%s has quietly charged for %s", s.Name, plural(int64(s.Count), "period")).
-			WithDetail("smart.su11.detail", "A small recurring charge (%s) that's been running a long time — easy to forget. Worth a check that you still use it.", hmoneyc(s.Amount, s.Currency)).
+			WithDetail("smart.su11.detail", "A small recurring charge (%s) that's been running a long time — easy to forget. Worth a check that you still use it.", in.money(s.Amount, s.Currency)).
 			WithAmount(mny(s.Amount, s.Currency)).
 			WithAction(smart.Action{Kind: smart.ActionNavigate, Route: "/subscriptions"}.
 				WithLabel("smart.su11.action", "Review subscriptions")))
@@ -387,6 +392,7 @@ func su3TrialConversion(in Input) []smart.Insight {
 		amount int64 // base minor, magnitude
 	}
 	byMerchant := map[string][]charge{}
+	unknown := map[string]bool{} // with a price that has no exchange rate, which is not a free one
 	for _, t := range in.Transactions {
 		if t.IsTransfer() || !t.Amount.IsNegative() {
 			continue
@@ -395,11 +401,18 @@ func su3TrialConversion(in Input) []smart.Insight {
 		if name == "" {
 			continue
 		}
-		byMerchant[name] = append(byMerchant[name], charge{date: t.Date, amount: abs64(in.toBaseMinor(t.Amount.Amount, t.Amount.Currency))})
+		base, ok := in.inBase(t.Amount.Amount, t.Amount.Currency)
+		if !ok {
+			unknown[name] = true
+		}
+		byMerchant[name] = append(byMerchant[name], charge{date: t.Date, amount: abs64(base)})
 	}
 	recentCut := in.Now.AddDate(0, 0, -trialRecentDays)
 	var out []smart.Insight
 	for name, charges := range byMerchant {
+		if unknown[name] {
+			continue
+		}
 		sort.Slice(charges, func(i, j int) bool { return charges[i].date.Before(charges[j].date) })
 		// Find a recent first real charge preceded by an intro/$0 charge.
 		for i, c := range charges {
@@ -425,7 +438,7 @@ func su3TrialConversion(in Input) []smart.Insight {
 				Severity: smart.SeverityWarn,
 			}.
 				WithTitle("smart.su3.title", "%s just converted to a paid charge", label).
-				WithDetail("smart.su3.detail", "After a free or intro period, %s posted its first real charge of %s on %s — cancel now if you're not using it.", label, hmoneyc(c.amount, in.Base), c.date.Format("Jan 2")).
+				WithDetail("smart.su3.detail", "After a free or intro period, %s posted its first real charge of %s on %s — cancel now if you're not using it.", label, in.money(c.amount, in.Base), c.date.Format("Jan 2")).
 				WithAmount(mny(c.amount, in.Base)).
 				WithAction(smart.Action{Kind: smart.ActionNavigate, Route: "/subscriptions"}.
 					WithLabel("smart.su3.action", "Review subscriptions")))
@@ -486,7 +499,7 @@ func su1CancelCandidates(in Input) []smart.Insight {
 			Key:      "SMART-SU1:" + strings.ToLower(s.Name),
 			Severity: smart.SeverityNudge,
 		}.
-			WithTitle("smart.su1.title", "Consider cutting %s — save %s/yr", s.Name, hmoneyc(annual, s.Currency)).
+			WithTitle("smart.su1.title", "Consider cutting %s — save %s/yr", s.Name, in.money(annual, s.Currency)).
 			WithDetail("smart.su1.detail", "%s stands out because %s.", s.Name, joinReasons(reasons)).
 			WithAmount(mny(annual, s.Currency)).
 			WithAction(smart.Action{
@@ -521,8 +534,8 @@ func su4AnnualSavings(in Input) []smart.Insight {
 			Key:      "SMART-SU4:" + strings.ToLower(s.Name),
 			Severity: smart.SeverityNudge,
 		}.
-			WithTitle("smart.su4.title", "Pay %s annually to save %s/yr", s.Name, hmoneyc(saving, s.Currency)).
-			WithDetail("smart.su4.detail", "%s costs about %s/yr monthly; many services are roughly two months cheaper on an annual plan.", s.Name, hmoneyc(annual, s.Currency)).
+			WithTitle("smart.su4.title", "Pay %s annually to save %s/yr", s.Name, in.money(saving, s.Currency)).
+			WithDetail("smart.su4.detail", "%s costs about %s/yr monthly; many services are roughly two months cheaper on an annual plan.", s.Name, in.money(annual, s.Currency)).
 			WithAmount(mny(saving, s.Currency)).
 			WithAction(smart.Action{Kind: smart.ActionNavigate, Route: "/subscriptions"}.
 				WithLabel("smart.su4.action", "Review subscriptions")))
@@ -554,7 +567,7 @@ func su14CancellationTally(in Input) []smart.Insight {
 // a recent price increase, for the cancel-candidate signal.
 func increasedNames(in Input) map[string]bool {
 	out := map[string]bool{}
-	changes, err := subscriptions.DetectPriceChanges(in.Transactions, in.Rates, recurringMinCount)
+	changes, err := subscriptions.DetectPriceChanges(postedTransactions(in), in.Rates, recurringMinCount)
 	if err != nil {
 		return out
 	}

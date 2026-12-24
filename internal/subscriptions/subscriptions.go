@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 )
 
@@ -228,15 +229,15 @@ func classify(days int) (Cadence, bool) {
 	}
 }
 
-// advance returns t moved forward by one cadence interval.
+// advance returns t moved forward by one cadence interval. A month without that day has it on its last.
 func advance(t time.Time, c Cadence) time.Time {
 	switch c {
 	case CadenceWeekly:
 		return t.AddDate(0, 0, 7)
 	case CadenceYearly:
-		return t.AddDate(1, 0, 0)
+		return dateutil.AddMonthsClamped(t, 12)
 	default: // monthly
-		return t.AddDate(0, 1, 0)
+		return dateutil.AddMonthsClamped(t, 1)
 	}
 }
 

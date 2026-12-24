@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <!-- Content-Security-Policy: see the comment in web/index.html. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval' 'sha256-qN3AaSh0KG2uEFdf1sJ/woyLa00DTtNoD4lI6yjjFFA='; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; media-src 'self'; connect-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Back to CashFlux</title>
+  <style>
+    :root { color-scheme: light dark; font: 16px/1.55 system-ui, sans-serif; }
+    body { min-height: 100vh; display: grid; place-items: center; margin: 0; padding: 1rem; box-sizing: border-box; }
+    main { width: min(30rem, 100%); }
+    h1 { margin: 0 0 .5rem; font-size: 1.4rem; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Back to CashFlux</h1>
+    <p>You can close this window. CashFlux finishes signing in where you started.</p>
+  </main>
+  <script>
+    // The window of Google or GitHub ends here. It tells the app, internal/serverlink/window_js.go, for
+    // which try it is back and with which code. Only the app that started the try can use the code.
+    (function () {
+      const query = new URLSearchParams(location.search);
+      const code = new URLSearchParams(location.hash.slice(1)).get("oauthCode") || "";
+      history.replaceState(null, "", location.pathname);
+      const app = new BroadcastChannel("cashflux-sign-in-window");
+      app.postMessage({ for: query.get("for") || "", code: code });
+      app.close();
+      window.close();
+    })();
+  </script>
+</body>
+</html>

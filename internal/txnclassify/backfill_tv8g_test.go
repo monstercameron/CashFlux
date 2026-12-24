@@ -17,7 +17,7 @@ import (
 
 func TestTV8GBackfillAndReportingParity(t *testing.T) {
 	day := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.25}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.25})}
 	for _, tt := range []struct {
 		name      string
 		class     domain.AccountClass

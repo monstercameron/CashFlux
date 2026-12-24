@@ -7,6 +7,7 @@ import (
 	"cmp"
 	"encoding/json"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/prefs"
 	"github.com/monstercameron/CashFlux/internal/store"
 )
@@ -97,12 +98,24 @@ func (a *App) ChangesForHere(changes []store.RecordChange) ([]store.RecordChange
 }
 
 // SaveChangesOfOthers saves the changes of another device, without touching what belongs to this one.
-func (a *App) SaveChangesOfOthers(changes []store.RecordChange) error {
+// units are what the other device counts its amounts in.
+func (a *App) SaveChangesOfOthers(changes []store.RecordChange, units currency.Units) error {
 	changes, err := a.ChangesForHere(changes)
 	if err != nil {
 		return err
 	}
-	return a.store.ReplayChanges(changes)
+	return a.store.ReplayFrom(changes, units)
+}
+
+// SaveChangesOfOthersAt is SaveChangesOfOthers gated on the store's change cursor still equalling
+// base inside the same SQLite transaction. It returns store.ErrStaleCommit if any local write
+// intervened, and otherwise returns the exact in-transaction change cursor after the replay.
+func (a *App) SaveChangesOfOthersAt(changes []store.RecordChange, units currency.Units, base uint64) (uint64, error) {
+	changes, err := a.ChangesForHere(changes)
+	if err != nil {
+		return 0, err
+	}
+	return a.store.ReplayFromAt(changes, units, base)
 }
 
 func isValue(c store.RecordChange) bool {

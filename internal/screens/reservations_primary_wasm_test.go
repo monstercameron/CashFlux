@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/goalview"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -25,7 +26,7 @@ func reservationHostFixture(t *testing.T) (*appstate.App, domain.Account, domain
 	t.Helper()
 	app := primaryAccountsGoalsApp(t)
 	s := app.Settings()
-	s.BaseCurrency, s.FXRates = "USD", map[string]float64{"EUR": 2}
+	s.BaseCurrency, s.FXRates = "USD", currency.Quotes(map[string]float64{"EUR": 2})
 	if err := app.PutSettings(s); err != nil {
 		t.Fatal(err)
 	}
@@ -115,14 +116,14 @@ func TestPrimaryReservationWarningsStayCoherentAcrossHealthyBreachAndUnknown(t *
 	uistate.BumpDataRevision()
 	f.Stabilize()
 	assertState("unknown")
-	s.FXRates = map[string]float64{"EUR": 1}
+	s.FXRates = currency.Quotes(map[string]float64{"EUR": 1})
 	if err := app.PutSettings(s); err != nil {
 		t.Fatal(err)
 	}
 	uistate.BumpDataRevision()
 	f.Stabilize()
 	assertState("healthy")
-	s.FXRates["EUR"] = 2
+	s.FXRates["EUR"] = currency.Quote(2)
 	if err := app.PutSettings(s); err != nil {
 		t.Fatal(err)
 	}

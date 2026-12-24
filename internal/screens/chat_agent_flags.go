@@ -75,7 +75,6 @@ func agToolsFlags(app *appstate.App, _ string, _ currency.Rates) []chatTool {
 		spec: ai.FunctionTool("dismiss_flagged_activity",
 			"Dismiss the exact currently flagged activities shown in the approval preview. Omit match to select all current flags, or supply a title/detail phrase. This hides flags through dismissal preferences; it never deletes or edits transactions. If matching flags change before approval is applied, review the new set first.",
 			json.RawMessage(`{"type":"object","properties":{"match":{"type":"string"}},"additionalProperties":false}`)),
-		mutates: true,
 		preview: func(raw json.RawMessage) string {
 			value := prepare(raw)
 			if value.err != nil {

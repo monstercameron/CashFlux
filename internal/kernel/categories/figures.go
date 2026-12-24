@@ -1,0 +1,211 @@
+// SPDX-License-Identifier: MIT
+
+package categories
+
+import (
+	"maps"
+	"slices"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/counted"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/lookback"
+	"github.com/monstercameron/CashFlux/internal/money"
+)
+
+// months is how many months the figures are about, the running one included.
+const months = 12
+
+// sum is an amount in the household's currency, the currencies that are not in it, and how many
+// transactions it is made of.
+type sum struct {
+	amount  int64
+	missing map[string]bool
+	count   int
+}
+
+func (s *sum) add(amount int64, missing map[string]bool) error {
+	total, err := money.Add(s.amount, amount)
+	if err != nil {
+		return err
+	}
+	if s.amount = total; len(missing) > 0 && s.missing == nil {
+		s.missing = map[string]bool{}
+	}
+	maps.Copy(s.missing, missing)
+	return nil
+}
+
+// figures are what the categories came to in a stretch of days.
+type figures struct {
+	*books
+	base string
+	// own is what is filed in a category itself, and without and elsewhere what belongs to no
+	// category of a side.
+	own                map[string]*sum
+	sides              map[Kind]*sum
+	without, elsewhere map[Kind]*sum
+	// counts is the number of transactions of a category with those in it, and below that of those in
+	// it alone. One with lines in several of them counts once.
+	counts, below map[string]int
+	// uneven are the transactions whose parts do not add up to them.
+	uneven []lookback.Entry
+}
+
+// during adds up what was spent and came in from one day to another.
+func (b *books) during(book *lookback.Book, base string, from, to time.Time) (*figures, error) {
+	f := &figures{
+		books: b, base: base, own: map[string]*sum{}, sides: map[Kind]*sum{Spending: {}, Income: {}},
+		without: map[Kind]*sum{Spending: {}, Income: {}}, elsewhere: map[Kind]*sum{Spending: {}, Income: {}},
+		counts: map[string]int{}, below: map[string]int{},
+	}
+	for kind, side := range map[Kind]lookback.Side{Spending: lookback.Out, Income: lookback.In} {
+		for _, entry := range book.Entries(lookback.Period{From: from, To: to}, side) {
+			if err := f.file(kind, entry); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return f, nil
+}
+
+// file adds a transaction to the side it is on and each of its lines to the category it is in.
+func (f *figures) file(kind Kind, entry lookback.Entry) error {
+	if uneven(entry) {
+		f.uneven = append(f.uneven, entry)
+	}
+	touched := map[*sum]bool{}
+	within, under := map[string]bool{}, map[string]bool{}
+	for _, line := range entry.Lines {
+		amount, missing, err := valueOf(entry, line)
+		if err != nil {
+			return err
+		}
+		c, there := f.byID[line.CategoryID]
+		into := f.without[kind]
+		switch {
+		case there && kindOf(c) != kind:
+			into = f.elsewhere[kind]
+		case there:
+			if into = f.own[c.ID]; into == nil {
+				into = &sum{}
+				f.own[c.ID] = into
+			}
+			within[c.ID] = true
+			for _, id := range f.above(c.ID) {
+				within[id], under[id] = true, true
+			}
+		}
+		for _, to := range []*sum{into, f.sides[kind]} {
+			if err := to.add(amount, missing); err != nil {
+				return err
+			}
+			touched[to] = true
+		}
+	}
+	for to := range touched {
+		to.count++
+	}
+	for id := range within {
+		f.counts[id]++
+	}
+	for id := range under {
+		f.below[id]++
+	}
+	return nil
+}
+
+// valueOf returns what a line counts for: spending as an amount above zero.
+func valueOf(entry lookback.Entry, line counted.Line) (int64, map[string]bool, error) {
+	if entry.NoRate {
+		return 0, map[string]bool{entry.Own.Currency: true}, nil
+	}
+	value := line.Value
+	if entry.Kind == counted.Spent {
+		var err error
+		if value, err = value.NegChecked(); err != nil {
+			return 0, nil, err
+		}
+	}
+	return value.Amount, nil, nil
+}
+
+// total returns what is in a category and everything in it: its own part and the totals of its
+// subcategories. Proved in formal/lean/CashFlux/Categories.lean.
+func (f *figures) total(id string) (*sum, error) {
+	out := &sum{count: f.counts[id]}
+	if own := f.own[id]; own != nil {
+		if err := out.add(own.amount, own.missing); err != nil {
+			return nil, err
+		}
+	}
+	for _, child := range f.in[id] {
+		in, err := f.total(child)
+		if err != nil {
+			return nil, err
+		}
+		if err := out.add(in.amount, in.missing); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+func (f *figures) shown(s *sum) kernel.Total {
+	return kernel.Total{Amount: money.New(s.amount, f.base), Missing: slices.Sorted(maps.Keys(s.missing))}
+}
+
+// lastUsed returns the day of the latest transaction of each category itself, up to today.
+func (b *books) lastUsed() map[string]time.Time {
+	out := map[string]time.Time{}
+	for _, t := range b.transactions {
+		day := dateutil.CalendarDayUTC(t.Date)
+		if day.After(b.today) {
+			continue
+		}
+		for _, id := range filed(t) {
+			if day.After(out[id]) {
+				out[id] = day
+			}
+		}
+	}
+	return out
+}
+
+// filed returns the categories a transaction counts in: those of its lines when they add up, else its
+// own.
+func filed(t domain.Transaction) []string {
+	if !t.HasSplits() || !domain.SplitsReconcile(t.Amount, t.Splits) {
+		return []string{t.CategoryID}
+	}
+	var out []string
+	for _, line := range t.Splits {
+		out = append(out, line.CategoryID)
+	}
+	return out
+}
+
+// lookback returns the household's transactions with what each counts for, and its currency.
+func (b *books) lookback() (*lookback.Book, string, error) {
+	household, err := kernel.Settings(b.r)
+	if err != nil {
+		return nil, "", err
+	}
+	book, err := kernelread.Lookback(b.r, b.today, lookback.Asked{})
+	return book, household.BaseCurrency, err
+}
+
+// since is the first day of the figures.
+func (b *books) since() time.Time { return lookback.LastMonths(b.today, months).From }
+
+// thisYear adds up what was spent from January 1 to today, for taxes.
+func (b *books) thisYear() (*figures, error) {
+	book, base, err := b.lookback()
+	if err != nil {
+		return nil, err
+	}
+	return b.during(book, base, lookback.Year(b.today.Year()).From, b.today)
+}

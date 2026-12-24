@@ -21,7 +21,6 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/auditview"
 	"github.com/monstercameron/CashFlux/internal/changeset"
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/id"
@@ -245,7 +244,11 @@ func init() {
 				desc = "Expense"
 			}
 		}
-		amt := money.New(currency.MinorFromMajor(p.Amount, acc.Currency), acc.Currency)
+		minor, err := a.Settings().TwoDecimals.Minor(p.Amount, acc.Currency)
+		if err != nil {
+			return "", err
+		}
+		amt := money.New(minor, acc.Currency)
 		t := domain.Transaction{ID: id.New(), AccountID: acc.ID, Amount: amt, Payee: strings.TrimSpace(p.Payee), Desc: desc, Date: time.Now(), Source: domain.TxnSourceAssistant}
 		if d, err := dateutil.ParseDate(p.Date); err == nil && p.Date != "" {
 			t.Date = d
@@ -313,7 +316,13 @@ func init() {
 		q := strings.ToLower(strings.TrimSpace(p.Goal))
 		for _, g := range a.Goals() {
 			if q != "" && strings.Contains(strings.ToLower(g.Name), q) {
-				g.CurrentAmount = money.New(g.CurrentAmount.Amount+currency.MinorFromMajor(p.Amount, g.CurrentAmount.Currency), g.CurrentAmount.Currency)
+				minor, err := a.Settings().TwoDecimals.Minor(p.Amount, g.CurrentAmount.Currency)
+				if err != nil {
+					return "", err
+				}
+				if g.CurrentAmount, err = g.CurrentAmount.Add(money.New(minor, g.CurrentAmount.Currency)); err != nil {
+					return "", err
+				}
 				if err := a.PutGoal(g); err != nil {
 					return "", err
 				}

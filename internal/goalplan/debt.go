@@ -1,0 +1,239 @@
+// SPDX-License-Identifier: MIT
+
+package goalplan
+
+import (
+	"slices"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/ledger"
+	"github.com/monstercameron/CashFlux/internal/money"
+)
+
+// PaidOff names the entries of a goal that WithDebts makes: PaidOff and the id of the transaction on the
+// debt, or PaidOff alone for what was paid before the goal began.
+const PaidOff = "paid-off:"
+
+// DebtOf returns the debt that a goal pays off: the one whose account it names. A goal that was put away
+// keeps what it had then, and pays off nothing any more. One that has money set aside in accounts, which
+// older versions allowed, goes on saving until somebody has said what it is for; see SeemsToPay.
+func DebtOf(goal domain.Goal, accounts []domain.Account) (domain.Account, bool) {
+	if len(goal.Allocations) > 0 && slices.ContainsFunc(goal.Allocations, func(a domain.GoalAllocation) bool { return a.Amount.IsPositive() }) {
+		return domain.Account{}, false
+	}
+	return named(goal, accounts)
+}
+
+// SeemsToPay returns the debt that a goal may be there to pay off, among some debts: the one whose account
+// it names, or else the one it looks like. It is a question to ask and never an answer.
+func SeemsToPay(goal domain.Goal, debts []domain.Account) (domain.Account, bool) {
+	if debt, ok := named(goal, debts); ok {
+		return debt, true
+	}
+	return LooksLike(goal.Name, debts)
+}
+
+func named(goal domain.Goal, accounts []domain.Account) (domain.Account, bool) {
+	if goal.AccountID == "" || goal.Archived || !goal.IsFinancial() {
+		return domain.Account{}, false
+	}
+	i := slices.IndexFunc(accounts, func(a domain.Account) bool { return a.ID == goal.AccountID && a.IsLiability() })
+	if i < 0 {
+		return domain.Account{}, false
+	}
+	return accounts[i], true
+}
+
+// Owed turns the balance of a debt into what is owed. It is below zero when more was paid than that.
+func Owed(debt domain.Account, balance money.Money) (money.Money, error) {
+	if balance.Currency == "" {
+		balance.Currency = debt.Currency
+	}
+	return balance.Mul(-debt.InflowSign())
+}
+
+// WithDebts returns the goals with those that pay off a debt worked out from it, and all others as they
+// are. balances are those at the end of today, or nil for a caller that has none.
+//
+// Such a goal has what was paid off, and what people wrote down for it counts for nothing, so no payment
+// counts twice. The debt it began with is the target, or what was owed on the day it was added when that
+// was more: then the goal is to pay off a part. What it lacks is never more than what is owed; see
+// CashFlux.DebtGoal. Money that is set aside for it somewhere is not paid yet, and is not in it. It counts
+// on no growth.
+//
+// When nobody knows on what day a goal began and its target is less than what is owed, nobody knows what
+// was paid for it either. It has what people wrote down then.
+func WithDebts(goals []domain.Goal, accounts []domain.Account, balances map[string]money.Money, transactions []domain.Transaction, rates currency.Rates, today time.Time) ([]domain.Goal, error) {
+	out := slices.Clone(goals)
+	for i, goal := range out {
+		debt, ok := DebtOf(goal, accounts)
+		if !ok {
+			continue
+		}
+		if balances == nil {
+			var err error
+			if balances, err = ledger.BalancesThrough(accounts, transactions, today); err != nil {
+				return nil, err
+			}
+		}
+		owed, err := Owed(debt, balances[debt.ID])
+		if err != nil {
+			return nil, err
+		}
+		if out[i], err = paying(goal, debt, owed, transactions, rates, dateutil.CalendarDayUTC(today)); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+func paying(goal domain.Goal, debt domain.Account, owed money.Money, transactions []domain.Transaction, rates currency.Rates, today time.Time) (domain.Goal, error) {
+	written := goal.Contributions
+	goal.ExpectedReturnBips, goal.Allocations, goal.ContributionHistory = 0, nil, nil
+	goal.Contributions, goal.Moves = nil, nil
+	code := goal.TargetAmount.Currency
+	in := func(amount money.Money) (int64, error) {
+		there, err := rates.Convert(amount, code)
+		return max(there.Amount, 0), err
+	}
+	now, err := in(owed)
+	if noRate(err) {
+		goal.CurrentAmount = money.New(1, debt.Currency) // Of names the currency, and nothing is known
+		return goal, nil
+	}
+	if err != nil {
+		return goal, err
+	}
+	known := !goal.CreatedAt.IsZero()
+	if !known && goal.TargetAmount.Amount < now {
+		for _, c := range written {
+			if c.AccountID == "" {
+				goal.Contributions = append(goal.Contributions, c)
+			}
+		}
+		return goal, nil
+	}
+	first := dateutil.CalendarDayUTC(goal.CreatedAt)
+
+	// The payments after the day it began, the latest first, take what is owed back to that day.
+	var paid []domain.Transaction
+	for _, t := range transactions {
+		day := dateutil.CalendarDayUTC(t.Date)
+		if t.AccountID == debt.ID && !day.After(today) && (!known || day.After(first)) {
+			paid = append(paid, t)
+		}
+	}
+	slices.SortStableFunc(paid, func(a, b domain.Transaction) int { return b.Date.Compare(a.Date) })
+	after := make([]int64, len(paid)) // what was owed after each of them
+	for i, t := range paid {
+		if after[i], err = in(owed); err != nil {
+			return goal, err
+		}
+		comes, err := t.Amount.Mul(debt.InflowSign())
+		if err == nil {
+			owed, err = owed.Add(comes)
+		}
+		if err != nil {
+			return goal, err
+		}
+	}
+	started, err := in(owed)
+	if err != nil {
+		return goal, err
+	}
+	base := goal.TargetAmount.Amount
+	if known {
+		base = max(base, started)
+	}
+	has := func(owed int64) int64 { return paidOff(goal.TargetAmount.Amount, base, owed) }
+
+	so := has(started)
+	if so != 0 {
+		if !known {
+			first = dateutil.CalendarDayUTC(today)
+			if len(paid) > 0 {
+				first = dateutil.CalendarDayUTC(paid[len(paid)-1].Date)
+			}
+		}
+		goal.Contributions = append(goal.Contributions, domain.GoalContribution{ID: PaidOff, At: first, Amount: money.New(so, code), Opening: true})
+	}
+	for i := len(paid) - 1; i >= 0; i-- {
+		next := has(after[i])
+		if next != so {
+			goal.Contributions = append(goal.Contributions, domain.GoalContribution{ID: PaidOff + paid[i].ID, At: paid[i].Date, Amount: money.New(next-so, code)})
+		}
+		so = next
+	}
+	goal.CurrentAmount = money.New(has(now), code)
+	return goal, nil
+}
+
+// paidOff is what a goal has that pays off a debt: what is gone of the debt it began with, and not more
+// than its target. All amounts are not below zero, and base is not below target.
+func paidOff(target, base, owed int64) int64 { return min(max(base-owed, 0), target) }
+
+// StillAsks is what a goal that pays off a debt still asks for in a month when others pay some of its
+// part: bills and planned transfers to the debt, and goals for the same debt that come before it. With
+// them it never comes to more than the part, or than the others when they pay more; see CashFlux.DebtGoal.
+func StillAsks(needs, others int64) int64 { return max(needs-max(others, 0), 0) }
+
+// about are words that say that a goal is there to pay something off. They are English, like the names
+// the app suggests; a goal in another language is found by the name of the account.
+var about = [][]string{{"pay", "off"}, {"payoff"}, {"paying", "off"}, {"pay", "down"}, {"paying", "down"}, {"pay", "back"}, {"debt", "free"}}
+
+// common are words that say what a debt is, and not which one.
+var common = map[string]bool{"loan": true, "loans": true, "card": true, "credit": true, "debt": true, "mortgage": true}
+
+// little are words that say nothing.
+var little = map[string]bool{"the": true, "my": true, "our": true, "and": true, "for": true, "with": true, "account": true, "bank": true, "pay": true, "off": true}
+
+// LooksLike picks the debt that a goal seems to pay off by their names, and false when it looks like
+// none. It is a question to ask and never an answer. The whole name of an account in that of the goal
+// counts most. Otherwise the goal has to say that it pays something off, and the debt that shares most
+// words with it counts, of several the first.
+func LooksLike(goal string, debts []domain.Account) (domain.Account, bool) {
+	name := words(goal)
+	best, most := domain.Account{}, 0
+	for _, debt := range debts {
+		other := words(debt.Name)
+		points := 0
+		switch {
+		case within(name, other) && slices.ContainsFunc(other, func(word string) bool { return len(word) > 2 && !little[word] }):
+			points = 1000 + len(other)
+		case slices.ContainsFunc(about, func(phrase []string) bool { return within(name, phrase) }):
+			for _, word := range other {
+				switch {
+				case len(word) < 3 || little[word] || !slices.Contains(name, word):
+				case common[word]:
+					points++
+				default:
+					points += 10
+				}
+			}
+		}
+		if points > most {
+			best, most = debt, points
+		}
+	}
+	return best, most > 0
+}
+
+// words are the words of a name in small letters.
+func words(name string) []string {
+	return strings.FieldsFunc(strings.ToLower(name), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+}
+
+// within reports whether some words stand together in others.
+func within(all, some []string) bool {
+	for i := 0; i+len(some) <= len(all); i++ {
+		if slices.Equal(all[i:i+len(some)], some) {
+			return true
+		}
+	}
+	return false
+}

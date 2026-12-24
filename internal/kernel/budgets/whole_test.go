@@ -1,0 +1,108 @@
+// SPDX-License-Identifier: MIT
+
+package budgets_test
+
+import (
+	"testing"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
+	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/money"
+)
+
+func wholeOf(t *testing.T, api budgets.API) budgets.Whole {
+	t.Helper()
+	p := page(t, api, monthView(time.March, ""))
+	if p.Whole == nil {
+		t.Fatal("there is no whole")
+	}
+	w := *p.Whole
+	if w.Limit.Amount.Amount-w.Spent.Amount.Amount != w.Left.Amount.Amount || w.Lasts == w.EndsWith.IsNegative() || w.Day != 18 || w.Days != 31 || w.DaysLeft != 13 || w.Elapsed != 58 || w.TooEarly {
+		t.Errorf("%+v", w)
+	}
+	return w
+}
+
+// The rent is no pace: paid on the first, it does not come again, and what is over is gone for the rest.
+func TestAllBudgetsAsOne(t *testing.T) {
+	f, api := small(t, limit("rent", 100000), limit("food", 50000), limit("fun", 10000), saving("trip", 20000))
+	kerneltest.Seed(t, f, kernel.Recurring, due("rent", date(3, 1), 100000), due("food", date(3, 25), 5000))
+	kerneltest.Seed(t, f, kernel.Transactions, spend("1", "rent", date(3, 1), 100000), spend("2", "food", date(3, 5), 10000), spend("3", "fun", date(3, 6), 12000),
+		spend("4", "food", date(3, 28), 7777)) // entered for a later day
+	w := wholeOf(t, api)
+	if w.Limit.Amount != usd(160000) || w.Spent.Amount != usd(122000) || w.Bills.Amount != usd(5000) || w.PerDay != usd(33000/14) {
+		t.Errorf("%+v", w)
+	}
+	// $220 in 17 to 18 days comes to $379 to $402 in all.
+	if ends := w.EndsWith.Amount; !w.Lasts || !w.RunsOut.IsZero() || ends < 14000 || ends > 18000 {
+		t.Errorf("%+v", w)
+	}
+
+	kerneltest.Seed(t, f, kernel.Transactions, spend("5", "food", date(3, 18), 28000))
+	w = wholeOf(t, api)
+	// $500 so far is about $28 a day, so that $100 is used up on the fourth day from now.
+	if w.Lasts || w.Left.Amount != usd(10000) || w.PerDay != usd(5000/14) || !w.RunsOut.Equal(date(3, 22)) {
+		t.Errorf("%+v", w)
+	}
+	kerneltest.Seed(t, f, kernel.Transactions, spend("6", "food", date(3, 18), 10001))
+	if w = wholeOf(t, api); w.Left.Amount != usd(-1) || !w.PerDay.IsZero() || !w.RunsOut.Equal(date(3, 18)) {
+		t.Errorf("%+v", w)
+	}
+}
+
+// A bill is what uses the money up, on its day, and one that is late is paid today.
+func TestABillThatUsesItUp(t *testing.T) {
+	for name, c := range map[string]struct {
+		item domain.Recurring
+		want time.Time
+	}{
+		"later": {due("home", date(3, 25), 6000), date(3, 25)},
+		"late":  {due("home", date(3, 10), 6000), date(3, 18)},
+	} {
+		f, api := small(t, limit("home", 5000))
+		kerneltest.Seed(t, f, kernel.Recurring, c.item)
+		if w := wholeOf(t, api); w.Lasts || w.EndsWith != usd(-1000) || !w.RunsOut.Equal(c.want) || !w.PerDay.IsZero() {
+			t.Errorf("%s: %+v", name, w)
+		}
+	}
+	// Each week of a weekly bill counts on its own day: the 20th fits, the 27th does not.
+	f, api := small(t, limit("home", 10000))
+	weekly := due("home", date(3, 20), 3000)
+	weekly.Cadence = domain.CadenceWeekly
+	kerneltest.Seed(t, f, kernel.Recurring, weekly)
+	kerneltest.Seed(t, f, kernel.Transactions, spend("2", "home", date(3, 6), 3000), spend("3", "home", date(3, 13), 3000))
+	if w := wholeOf(t, api); w.Bills.Amount != usd(6000) || !w.RunsOut.Equal(date(3, 27)) {
+		t.Errorf("%+v", w)
+	}
+}
+
+func TestWhatTheWholeCounts(t *testing.T) {
+	weekly, yearly, carried, raised := limit("week", 7000), limit("year", 365000), limit("carried", 10000), limit("raised", 10000)
+	weekly.Period, yearly.Period, carried.Rollover, carried.RolloverStart = domain.PeriodWeekly, domain.PeriodYearly, true, date(2, 1)
+	raised.PeriodBoosts = map[string]int64{"2026-03-01": 2500}
+	tracking := limit("tracking", 100)
+	tracking.TrackingOnly = true
+	twice := limit("twice", 3000)
+	twice.CategoryIDs = []string{"twice", "raised"}
+	zloty := domain.Budget{ID: "zloty", Limit: money.New(100, "PLN")}
+	f, api := small(t, weekly, yearly, carried, raised, tracking, twice, zloty)
+	kerneltest.Seed(t, f, kernel.Transactions, spend("1", "carried", date(2, 5), 6000), spend("2", "raised", date(3, 5), 1000), spend("3", "tracking", date(3, 5), 9999))
+	w := wholeOf(t, api)
+	p := page(t, api, monthView(time.March, ""))
+	// 40.00 was carried in and 25.00 raised. "raised" is in two budgets and counts once.
+	if want := p.Planned.Amount.Amount + 4000 + 2500; w.Limit.Amount.Amount != want || w.Spent.Amount != usd(1000) || len(w.Limit.Missing) != 1 || len(w.Left.Missing) != 1 {
+		t.Errorf("%+v, planned %+v", w, p.Planned)
+	}
+	for name, view := range map[string]budgets.View{"past": monthView(time.February, ""), "future": monthView(time.April, "")} {
+		if p := page(t, api, view); p.Whole != nil {
+			t.Errorf("%s: %+v", name, p.Whole)
+		}
+	}
+	_, api = small(t, saving("trip", 100))
+	if p := page(t, api, monthView(time.March, "")); p.Whole != nil {
+		t.Errorf("only saving: %+v", p.Whole)
+	}
+}

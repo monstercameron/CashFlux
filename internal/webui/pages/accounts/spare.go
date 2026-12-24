@@ -1,0 +1,175 @@
+// SPDX-License-Identifier: MIT
+
+package accounts
+
+import (
+	"context"
+	"slices"
+
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+	"github.com/monstercameron/GoWebFrameWerks/validate"
+
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
+
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
+)
+
+// spareMoney lists what the rules suggest to move today, and below it the rules themselves.
+func (p *page) spareMoney(ctx context.Context) h.Node {
+	open := p.follow(ctx)
+	now := func(t *rx.Track) accounts.Sweeps { return open(t).spare }
+	list := func(label string, rows func(*rx.Track, accounts.Sweeps) []design.Row) func(context.Context) h.Node {
+		get := func(t *rx.Track) []design.Row { return rows(t, now(t)) }
+		return func(context.Context) h.Node {
+			return h.If(func(t *rx.Track) bool { return len(get(t)) > 0 }, func(ctx context.Context) h.Node {
+				return design.Rows(ctx, design.RowsOpts{Label: kit.Msg(label), Title: kit.Msg(label), Plain: true, Rows: get})
+			})
+		}
+	}
+	return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapLG, Items: []func(context.Context) h.Node{
+		func(context.Context) h.Node { return quiet(kit.Msg("web.accounts.rule.text").Getter(ctx)) },
+		list("web.accounts.spare.now", func(_ *rx.Track, s accounts.Sweeps) []design.Row {
+			out := make([]design.Row, len(s.Suggestions))
+			for i, suggestion := range s.Suggestions {
+				out[i] = p.suggestion(ctx, suggestion, s.CanEdit)
+			}
+			return out
+		}),
+		list("web.accounts.spare.rules", func(_ *rx.Track, s accounts.Sweeps) []design.Row {
+			out := make([]design.Row, len(s.Rules))
+			for i, rule := range s.Rules {
+				out[i] = p.rule(ctx, rule, s.CanEdit)
+			}
+			return out
+		}),
+		func(context.Context) h.Node {
+			return h.If(func(t *rx.Track) bool { return now(t).CanEdit }, func(ctx context.Context) h.Node {
+				return h.Div(design.Button(ctx, kit.ButtonOpts{
+					Common: kit.Common{ID: "rule-add"}, Label: kit.Msg("web.accounts.rule.add"), Variant: kit.Outline,
+					OnClick: func() { p.open(panel{verb: openVerb, id: spareID, sub: design.OpenNew}) },
+				}))
+			})
+		},
+	}})
+}
+
+func (p *page) suggestion(ctx context.Context, s accounts.SweepSuggestion, canEdit bool) design.Row {
+	amount := i18n.Str("amount", design.AmountText(s.Amount))
+	key := "web.accounts.spare.text"
+	if s.Reserved.IsZero() {
+		key = "web.accounts.spare.textFree"
+	}
+	row := design.Row{
+		ID: s.ID, Title: i18n.T(ctx, "web.accounts.spare.title", i18n.Str("from", s.From), i18n.Str("to", s.To)), Total: &kernel.Total{Amount: s.Amount},
+		Detail: i18n.T(ctx, key, i18n.Str("from", s.From), i18n.Str("balance", design.AmountText(s.Balance)),
+			i18n.Str("keep", design.AmountText(s.Keep)), i18n.Str("reserved", design.AmountText(s.Reserved))),
+	}
+	if !canEdit {
+		return row
+	}
+	row.Actions = []widgets.Action{
+		{ID: "move", Label: kit.Msg("web.accounts.spare.move", amount), OnClick: func() {
+			p.do.Run(design.RunOpts{Done: kit.Msg("web.accounts.spare.moved", amount, i18n.Str("to", s.To)), Do: func(context.Context) (kernel.Receipt, error) {
+				done, err := p.area.ApproveSweep(ctx, s, i18n.T(ctx, "web.accounts.move.entry"))
+				return done.Receipt, err
+			}})
+		}},
+		{ID: "skip", Label: kit.Msg("web.accounts.spare.skip"), OnClick: func() {
+			p.do.Run(design.RunOpts{Done: kit.Msg("web.accounts.spare.skipped"), Do: func(ctx context.Context) (kernel.Receipt, error) { return p.area.DismissSweep(ctx, s) }})
+		}},
+	}
+	return row
+}
+
+func (p *page) rule(ctx context.Context, r accounts.SweepRule, canEdit bool) design.Row {
+	named := func(account string) string {
+		if account == "" {
+			return i18n.T(ctx, "web.accounts.rule.gone")
+		}
+		return account
+	}
+	often := string(r.Cadence)
+	if often == "" {
+		often = "monthly" // as the kernel reads a rule that does not say
+	}
+	row := design.Row{ID: r.ID, Title: i18n.T(ctx, "web.accounts.spare."+often,
+		i18n.Str("keep", design.AmountText(r.Keep)), i18n.Str("from", named(r.From)), i18n.Str("to", named(r.To)))}
+	if r.Paused {
+		row.Facts = []design.Fact{{Text: i18n.T(ctx, "web.accounts.rule.paused")}}
+	}
+	if r.Problem != nil {
+		row.Note, row.NoteTone = design.Use(ctx).Problem(&kernel.InvalidError{Problems: []kernel.Problem{*r.Problem}}), design.Watch
+	}
+	if canEdit {
+		row.Actions = []widgets.Action{{ID: "remove", Label: kit.Msg("web.accounts.rule.remove"), OnClick: func() {
+			p.do.Run(design.RunOpts{Done: kit.Msg("web.accounts.rule.removed"), Do: func(ctx context.Context) (kernel.Receipt, error) { return p.area.RemoveSweepRule(ctx, r.ID) }})
+		}}}
+	}
+	return row
+}
+
+// cadences are how often a rule can suggest a transfer.
+var cadences = []string{"weekly", "biweekly", "monthly", "quarterly"}
+
+func (p *page) ruleForm(ctx context.Context, form accounts.TransferForm) h.Node {
+	return design.Editor(ctx, design.EditorOpts[accounts.SweepDraft]{
+		Initial: accounts.SweepDraft{ID: kernel.NewID(), Cadence: "monthly"}, Close: p.back(spareID),
+		SaveLabel: kit.Msg("web.accounts.rule.add"), Saved: kit.Msg("web.accounts.rule.added"),
+		Save: p.area.AddSweepRule,
+		Fields: func(m *validate.TypedForm[accounts.SweepDraft]) []widgets.FormField[accounts.SweepDraft] {
+			return ruleFields(ctx, m, form.Accounts)
+		},
+	})
+}
+
+func ruleFields(ctx context.Context, m *validate.TypedForm[accounts.SweepDraft], choices []accounts.TransferChoice) []widgets.FormField[accounts.SweepDraft] {
+	names := accountOptions(ctx, choices)
+	return []widgets.FormField[accounts.SweepDraft]{
+		design.ChoiceInput(m, widgets.Field{Name: "from", Label: kit.Msg("web.accounts.rule.from"), Required: true},
+			func(d accounts.SweepDraft) string { return d.FromAccountID }, func(d *accounts.SweepDraft, v string) { d.FromAccountID = v }, names),
+		design.AmountInput(m, widgets.Field{Name: "keep", Label: kit.Msg("web.accounts.rule.keep"), Required: true},
+			func(d accounts.SweepDraft) *money.Money {
+				if d.Keep == (money.Money{}) {
+					return nil
+				}
+				return &d.Keep
+			}, func(d *accounts.SweepDraft, v *money.Money) {
+				if d.Keep = (money.Money{}); v != nil {
+					d.Keep = *v
+				}
+			}, func(d accounts.SweepDraft) string { return currencyIn(choices, d.FromAccountID) }),
+		design.ChoiceInput(m, widgets.Field{Name: "to", Label: kit.Msg("web.accounts.rule.to"), Required: true},
+			func(d accounts.SweepDraft) string { return d.ToAccountID }, func(d *accounts.SweepDraft, v string) { d.ToAccountID = v }, names),
+		design.ChoiceInput(m, widgets.Field{Name: "cadence", Label: kit.Msg("web.accounts.rule.often")},
+			func(d accounts.SweepDraft) string { return string(d.Cadence) }, func(d *accounts.SweepDraft, v string) { setText(&d.Cadence, v) },
+			options("web.accounts.rule.", cadences...)),
+	}
+}
+
+// currencyIn is the currency of an account among the choices, or "" while none is chosen.
+func currencyIn(choices []accounts.TransferChoice, accountID string) string {
+	i := slices.IndexFunc(choices, func(c accounts.TransferChoice) bool { return c.AccountID == accountID })
+	if i < 0 || choices[i].Balance == nil {
+		return ""
+	}
+	return choices[i].Balance.Currency
+}
+
+// accountOptions are the accounts by kind, each with what it holds.
+func accountOptions(ctx context.Context, choices []accounts.TransferChoice) []kit.Option {
+	out := make([]kit.Option, len(choices))
+	for i, choice := range choices {
+		label := choice.Name
+		if choice.Balance != nil {
+			label = i18n.T(ctx, "web.accounts.move.option", i18n.Str("account", choice.Name), i18n.Str("amount", design.AmountText(*choice.Balance)))
+		}
+		out[i] = kit.Option{Value: choice.AccountID, Label: kit.Lit(label), Group: kit.Msg("web.accounts.kind." + string(choice.Kind))}
+	}
+	return out
+}

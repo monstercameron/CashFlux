@@ -1,0 +1,222 @@
+// SPDX-License-Identifier: MIT
+
+package debt
+
+import (
+	"context"
+	"fmt"
+	"strconv"
+
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
+
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/debt"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
+)
+
+// setInPlan puts a debt into the plan or takes it out.
+func (d *debts) setInPlan(do *design.Command, r debt.Row, in bool) {
+	done := "web.debt.take.done"
+	if in {
+		done = "web.debt.put.done"
+	}
+	do.Run(design.RunOpts{
+		Do:   func(ctx context.Context) (kernel.Receipt, error) { return d.area.SetInPlan(ctx, r.AccountID, in) },
+		Done: kit.Msg(done, i18n.Str("debt", r.Name)),
+	})
+}
+
+// one names a debt and the plan it is looked at in.
+type one struct {
+	id   string
+	view debt.View
+}
+
+// drawer shows one debt for open=<account id>, over any view.
+func (d *debts) drawer(ctx context.Context) h.Node {
+	at := func(t *rx.Track) one { return one{id: d.rc.Query(t, openKey), view: asked(d.rc)(t)} }
+	data := design.ReadBy(ctx, at, func(ctx context.Context, o one) (debt.Detail, error) {
+		if o.id == "" || o.id == openCombine || o.id == openEstimate {
+			return debt.Detail{}, nil
+		}
+		return d.area.Detail(ctx, o.id, o.view)
+	})
+	do := design.NewCommand(ctx)
+	return design.Drawer(ctx, design.DrawerOpts{
+		Key: func(t *rx.Track) string { return d.rc.Query(t, openKey) },
+		Ready: func(t *rx.Track) bool {
+			switch id := d.rc.Query(t, openKey); id {
+			case openCombine, openEstimate:
+				_, ok := d.frame.Get(t)
+				return ok
+			default:
+				now, ok := data.Get(t)
+				return ok && (now.Gone || now.AccountID == id)
+			}
+		},
+		Close: func() { d.rc.SetQuery(openKey, "") },
+		Title: func(id string) kit.Text {
+			if id == openCombine || id == openEstimate {
+				return kit.Msg("web.debt." + id)
+			}
+			return kit.Fn(func(t *rx.Track) string {
+				if now, ok := data.Get(t); ok && now.Name != "" {
+					return now.Name
+				}
+				return i18n.T(ctx, "web.debt.title")
+			})
+		},
+		Body: func(ctx context.Context, id string, close func()) h.Node {
+			switch id {
+			case openCombine:
+				return d.combining(ctx)
+			case openEstimate:
+				return d.estimating(ctx)
+			}
+			gone := design.Field(data, func(now debt.Detail) bool { return now.Gone })
+			return h.IfElse(gone, func(ctx context.Context) h.Node { return design.Gone(ctx, close) }, func(ctx context.Context) h.Node {
+				now := func(t *rx.Track) debt.Detail { detail, _ := data.Get(t); return detail }
+				return h.Key(func(t *rx.Track) shape { return shapeOf(now(t)) }, func(ctx context.Context, _ shape) h.Node {
+					return d.record(ctx, do, now, close)
+				})
+			})
+		},
+	})
+}
+
+// shape is what the drawer is built for. Texts change in place, buttons do not.
+type shape struct {
+	state         debt.State
+	edit, canPlan bool
+	loan, card    bool
+}
+
+func shapeOf(now debt.Detail) shape {
+	return shape{state: now.State, edit: now.CanEdit, canPlan: now.CanPlan, loan: now.IsLoan, card: now.IsCard}
+}
+
+func (d *debts) record(ctx context.Context, do *design.Command, now rx.Getter[debt.Detail], close func()) h.Node {
+	is := now(rx.Untracked())
+	o := design.RecordOpts{
+		Answer: func(t *rx.Track) []design.Sentence { return about(ctx, now(t)) },
+		Attention: func(t *rx.Track) []design.Attention {
+			var out []design.Attention
+			if is.CanEdit {
+				for _, concern := range now(t).Concerns {
+					out = append(out, attention(ctx, concern, now(t).More))
+				}
+			}
+			return out
+		},
+		Sections: []design.Section{
+			{Title: kit.Msg("web.debt.one.figures"), Body: func(ctx context.Context) h.Node { return figures(ctx, now) }},
+			{Title: kit.Msg("web.debt.one.years"), When: func(t *rx.Track) bool { return len(now(t).Years) > 0 }, Body: func(ctx context.Context) h.Node { return years(ctx, now) }},
+		},
+	}
+	in := is.State == debt.InPlan || is.State == debt.Endless
+	// The payments of a plan that is only tried are not to be made yet.
+	if trying := asked(d.rc)(rx.Untracked()) != (debt.View{}); is.CanEdit && in && !trying {
+		o.Main = &widgets.Action{ID: "pay-one", Label: kit.Msg("web.debt.pay"), OnClick: func() { d.rc.Navigate(payHref(now(rx.Untracked()).Next)) }}
+	}
+	if is.CanPlan && in {
+		o.Actions = append(o.Actions, widgets.Action{ID: "take", Label: kit.Msg("web.debt.take"), Variant: kit.Outline, OnClick: func() { d.setInPlan(do, now(rx.Untracked()).Row, false) }})
+	}
+	if is.CanPlan && is.State == debt.OutOfPlan && (is.Reason == debt.Chosen || is.Reason == debt.Mortgage) {
+		o.Actions = append(o.Actions, widgets.Action{ID: "put", Label: kit.Msg("web.debt.put"), Variant: kit.Outline, OnClick: func() { d.setInPlan(do, now(rx.Untracked()).Row, true) }})
+	}
+	o.Actions = append(o.Actions, widgets.Action{ID: "account", Label: kit.Msg("web.debt.one.account"), Variant: kit.Ghost, Href: accountHref(is.AccountID)})
+	switch {
+	case is.IsLoan && d.views.Loans != nil:
+		o.Actions = append(o.Actions, widgets.Action{ID: "loan", Label: kit.Msg("web.debt.one.loan"), Variant: kit.Ghost, Href: "/debt?view=loans&account=" + is.AccountID})
+	case is.IsCard && d.views.Cards != nil:
+		o.Actions = append(o.Actions, widgets.Action{ID: "card", Label: kit.Msg("web.debt.one.card"), Variant: kit.Ghost, Href: "/debt?view=credit"})
+	}
+	return design.Record(ctx, o)
+}
+
+// about says when one debt is gone and what it costs until then.
+func about(ctx context.Context, now debt.Detail) []design.Sentence {
+	name := design.Word("debt", now.Name)
+	gone := design.Figure("done", i18n.T(ctx, "web.debt.one.done.word"), design.Good)
+	switch now.State {
+	case debt.InPlan:
+		cost := design.Say("web.debt.one.free")
+		if now.Interest.IsPositive() {
+			cost = design.Say("web.debt.one.costs", design.Word("interest", design.AmountText(now.Interest)))
+		}
+		return []design.Sentence{design.Say("web.debt.one.ends", name, month(now.Done)), cost}
+	case debt.Endless:
+		return []design.Sentence{design.Say("web.debt.one.never", name, design.Figure("never", i18n.T(ctx, "web.debt.answer.never.word"), design.Bad))}
+	case debt.OutOfPlan:
+		return []design.Sentence{design.Say("web.debt.one.out", name)}
+	case debt.PaidOff:
+		return []design.Sentence{design.Say("web.debt.one.done", name, gone)}
+	case debt.InFavor:
+		return []design.Sentence{design.Say("web.debt.one.favor", name, gone, design.Word("amount", design.AmountText(now.Favor)))}
+	}
+	return nil
+}
+
+// figures are the facts behind the answer. What nobody entered is left out.
+func figures(ctx context.Context, now rx.Getter[debt.Detail]) h.Node {
+	type fact struct{ key, value string }
+	facts := func(t *rx.Track) []fact {
+		d := now(t)
+		var out []fact
+		add := func(when bool, key string, value func() string) {
+			if when {
+				out = append(out, fact{key, value()})
+			}
+		}
+		add(d.Owed != nil, "owed", func() string { return design.FullAmount(*d.Owed) })
+		add(d.Reason != "", "why", func() string { return i18n.T(ctx, "web.debt.why."+string(d.Reason), i18n.Str("currency", d.Currency)) })
+		add(d.Next.AccountID != "", "next", func() string { return nextText(ctx, "web.debt.one.by", d.Next, d.Today) })
+		add(d.Next.AccountID != "" && d.NextInterest.IsPositive(), "interest", func() string { return design.FullAmount(d.NextInterest) })
+		add(d.Minimum != nil, "minimum", func() string { return design.FullAmount(*d.Minimum) })
+		add(d.Rate != nil, "rate", func() string { return design.RateText(*d.Rate) })
+		add(!d.Own.IsZero(), "own", func() string { return design.Month(d.Own) })
+		return out
+	}
+	return h.Key(func(t *rx.Track) string { return fmt.Sprint(facts(t)) }, func(ctx context.Context, _ string) h.Node {
+		var items []widgets.Description
+		for _, f := range facts(rx.Untracked()) {
+			items = append(items, widgets.Description{Term: kit.Msg("web.debt.one." + f.key), Value: kit.Lit(f.value)})
+		}
+		return widgets.Descriptions(ctx, widgets.DescriptionsOpts{Items: items, Inline: true})
+	})
+}
+
+// years are the payments that are still to come, folded by calendar year.
+func years(ctx context.Context, now rx.Getter[debt.Detail]) h.Node {
+	open := rx.New("")
+	return design.Rows(ctx, design.RowsOpts{
+		Plain: true, Label: kit.Msg("web.debt.one.years"),
+		OnFold: func(id string, folded bool) {
+			if folded {
+				id = ""
+			}
+			open.Set(id)
+		},
+		Groups: func(t *rx.Track) []design.Group {
+			var out []design.Group
+			for _, year := range now(t).Years {
+				id := strconv.Itoa(year.Year)
+				group := design.Group{ID: id, Title: id, Folded: open.Get(t) != id, Total: &kernel.Total{Amount: year.Left},
+					Note: i18n.T(ctx, "web.debt.one.paid", i18n.Str("paid", design.Whole(year.Paid)), i18n.Str("interest", design.Whole(year.Interest)))}
+				for _, m := range year.Months {
+					group.Rows = append(group.Rows, design.Row{
+						ID: m.Day.Format("2006-01"), Title: design.Month(m.Day), Total: &kernel.Total{Amount: m.Left},
+						Detail: i18n.T(ctx, "web.debt.one.paid", i18n.Str("paid", design.AmountText(m.Paid)), i18n.Str("interest", design.AmountText(m.Interest))),
+					})
+				}
+				out = append(out, group)
+			}
+			return out
+		},
+	})
+}

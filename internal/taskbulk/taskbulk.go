@@ -1,25 +1,14 @@
 // SPDX-License-Identifier: MIT
 
-// Package taskbulk computes what a bulk edit over a selection of to-dos would
-// change, without applying it. The to-do list had no selection mechanism at all
-// (C402): reassigning six tasks to one person, or pushing a week of overdue
-// items out, meant opening six edit modals. The gesture is the easy half; the
-// hard half is deciding precisely what a bulk edit means, and that decision
-// belongs in a pure package with tests rather than inside a click handler.
-//
-// Two rules shape everything here:
-//
-//   - A plan returns only the tasks that actually CHANGE. Writing a row whose
-//     fields already match is not a no-op — it bumps its revision, appears in
-//     the undo snapshot, and inflates the "12 tasks updated" toast into a lie.
-//   - Completion is not part of a plan. Completing a recurring task spawns its
-//     successor, which is a store-level transaction, so the caller drives that
-//     through appstate.CompleteTask. Plan covers only field edits.
+// Package taskbulk holds the two rules of working on several to-dos at once that
+// need no other data: where a reschedule moves a due date, and which rows a
+// shift-click covers. The edits themselves are commands of internal/kernel/tasks.
 package taskbulk
 
 import (
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 )
 
@@ -52,119 +41,43 @@ const (
 	ShiftClear DueShift = "clear"
 )
 
-// Unassigned is the MemberID sentinel meaning "take the owner off these tasks".
-// An empty MemberID cannot mean that, because empty already means "leave the
-// owner alone" — without a distinct sentinel there is no way to bulk-unassign.
-const Unassigned = "-"
-
-// Edit is one bulk field change. A zero Edit changes nothing.
-type Edit struct {
-	// MemberID assigns an owner. Empty leaves the owner untouched; Unassigned
-	// clears it.
-	MemberID string
-	// Due moves the due date. ShiftNone leaves it untouched.
-	Due DueShift
+// Valid reports whether s says where to move a date.
+func (s DueShift) Valid() bool {
+	switch s {
+	case ShiftToday, ShiftTomorrow, ShiftNextWeek, ShiftNextMonth, ShiftPushWeek, ShiftClear:
+		return true
+	}
+	return false
 }
 
-// Empty reports whether the edit would change nothing regardless of selection.
-func (e Edit) Empty() bool { return e.MemberID == "" && e.Due == ShiftNone }
+// Unassigned is the assignee picker's value for "take the owner off these tasks".
+// Empty cannot mean that there, because it is the picker's "nothing chosen yet".
+const Unassigned = "-"
 
 // DueAfter reports the due date a shift produces for task t at time now, and
-// whether the task ends up with a due date at all. Dates land on midnight in
-// now's location: a to-do is due on a day, not at a moment, and carrying a
-// stale time-of-day through a reschedule makes "due tomorrow" sort against
-// tasks due the same day in an order nobody chose.
+// whether the task ends up with a due date at all. now is in the household's time
+// zone. Dates are calendar days in the form every record date is stored in, and
+// "next month" on the 31st lands on the last day of a shorter month.
 func DueAfter(t domain.Task, s DueShift, now time.Time) (time.Time, bool) {
-	midnight := func(x time.Time) time.Time {
-		return time.Date(x.Year(), x.Month(), x.Day(), 0, 0, 0, 0, now.Location())
-	}
+	today := dateutil.DayStart(now)
 	switch s {
 	case ShiftToday:
-		return midnight(now), true
+		return today, true
 	case ShiftTomorrow:
-		return midnight(now).AddDate(0, 0, 1), true
+		return today.AddDate(0, 0, 1), true
 	case ShiftNextWeek:
-		return midnight(now).AddDate(0, 0, 7), true
+		return today.AddDate(0, 0, 7), true
 	case ShiftNextMonth:
-		return midnight(now).AddDate(0, 1, 0), true
+		return dateutil.AddMonthsClamped(today, 1), true
 	case ShiftPushWeek:
 		if t.Due.IsZero() {
-			return midnight(now).AddDate(0, 0, 7), true
+			return today.AddDate(0, 0, 7), true
 		}
-		return midnight(t.Due).AddDate(0, 0, 7), true
+		return dateutil.DayStart(t.Due).AddDate(0, 0, 7), true
 	case ShiftClear:
 		return time.Time{}, false
 	}
 	return t.Due, !t.Due.IsZero()
-}
-
-// Plan returns the selected tasks that the edit would actually change, each
-// already carrying its new field values, in the order they appear in tasks.
-// Tasks that are not selected, or that the edit would leave identical, are
-// omitted — see the package comment.
-func Plan(tasks []domain.Task, selected map[string]bool, e Edit, now time.Time) []domain.Task {
-	if e.Empty() || len(selected) == 0 {
-		return nil
-	}
-	var out []domain.Task
-	for _, t := range tasks {
-		if !selected[t.ID] {
-			continue
-		}
-		next := t
-		if e.MemberID == Unassigned {
-			next.MemberID = ""
-		} else if e.MemberID != "" {
-			next.MemberID = e.MemberID
-		}
-		if e.Due != ShiftNone {
-			due, has := DueAfter(t, e.Due, now)
-			if has {
-				next.Due = due
-			} else {
-				next.Due = time.Time{}
-			}
-		}
-		if next.MemberID == t.MemberID && next.Due.Equal(t.Due) {
-			continue
-		}
-		out = append(out, next)
-	}
-	return out
-}
-
-// Completable returns the ids of the selected tasks that are still open, in the
-// order they appear in tasks. Bulk-completing a selection that includes already
-// done tasks must not re-complete them: a second completion on a recurring task
-// would spawn a second successor.
-func Completable(tasks []domain.Task, selected map[string]bool) []string {
-	if len(selected) == 0 {
-		return nil
-	}
-	var out []string
-	for _, t := range tasks {
-		if selected[t.ID] && t.Status == domain.StatusOpen {
-			out = append(out, t.ID)
-		}
-	}
-	return out
-}
-
-// Deletable returns the ids of the selected tasks, in the order they appear in
-// tasks, skipping ids in the selection that no longer exist. A selection can
-// outlive the rows it names — another tab, a rule, or a completed recurrence
-// can remove one between the click and the confirm.
-func Deletable(tasks []domain.Task, selected map[string]bool) []string {
-	if len(selected) == 0 {
-		return nil
-	}
-	var out []string
-	for _, t := range tasks {
-		if selected[t.ID] {
-			out = append(out, t.ID)
-		}
-	}
-	return out
 }
 
 // Range returns every id in order between a and b inclusive, for shift-click

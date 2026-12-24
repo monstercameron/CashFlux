@@ -1,0 +1,144 @@
+// SPDX-License-Identifier: MIT
+
+package transactions
+
+import (
+	"context"
+
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+	"github.com/monstercameron/GoWebFrameWerks/validate"
+
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
+
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
+)
+
+// landing is the other side of a transfer that has no entry yet.
+type landing struct {
+	accountID string
+	received  *money.Money
+}
+
+// pairing asks where the money went: to an entry that is there already, or to an account that has
+// none yet.
+func (p *ledger) pairing(ctx context.Context, open transactions.Counterparts) h.Node {
+	rows := make([]design.Row, len(open.Likely))
+	for i, likely := range open.Likely {
+		rows[i] = p.likely(ctx, open.Ref, likely)
+	}
+	id := kernel.NewID()
+	editor := func(ctx context.Context) h.Node {
+		return design.Editor(ctx, design.EditorOpts[landing]{
+			Close: p.close, SaveLabel: kit.Msg("web.transactions.do.transfer"), Saved: kit.Msg("web.transactions.did.transfer"),
+			Fields: func(m *validate.TypedForm[landing]) []widgets.FormField[landing] { return landingFields(m, open) },
+			Save: func(ctx context.Context, to landing) (kernel.Receipt, error) {
+				return p.area.MakeTransfer(ctx, transactions.Pairing{Transaction: open.Ref, NewID: id, AccountID: to.accountID, Received: to.received})
+			},
+		})
+	}
+	return design.Record(ctx, design.RecordOpts{
+		Answer: rx.Const(p.filingSays(ctx, transactions.Filing{Row: open.Row})),
+		Sections: []design.Section{
+			{Title: kit.Msg("web.transactions.other.likely"), When: rx.Const(len(rows) > 0), Body: func(ctx context.Context) h.Node { return plainRows(ctx, "other.likely", rows) }},
+			{Title: kit.Msg("web.transactions.other.make"), When: rx.Const(len(open.Accounts) > 0), Body: editor},
+		},
+	})
+}
+
+// likely is an entry of another account that may be the other side, and says why.
+func (p *ledger) likely(ctx context.Context, ref transactions.Ref, likely transactions.Likely) design.Row {
+	why := plural(ctx, "web.transactions.other.days", likely.Days)
+	switch {
+	case !likely.SameAmount:
+		why = i18n.T(ctx, "web.transactions.other.about")
+	case likely.Days == 0:
+		why = i18n.T(ctx, "web.transactions.other.sameDay")
+	}
+	return design.Row{
+		ID: likely.ID, Title: likely.Account, Total: &kernel.Total{Amount: likely.Amount}, Signed: true, Note: why,
+		Facts: []design.Fact{{Text: capital(design.DayAlone(ctx, likely.Day, p.today(rx.Untracked())))}, {Text: titleOf(ctx, likely.Row, false)}},
+		Actions: []widgets.Action{{ID: "use", Label: kit.Msg("web.transactions.other.use"), Variant: kit.Outline, OnClick: func() {
+			p.do.Run(design.RunOpts{
+				Do: func(ctx context.Context) (kernel.Receipt, error) {
+					return p.area.MakeTransfer(ctx, transactions.Pairing{Transaction: ref, Other: &likely.Ref})
+				},
+				Done: kit.Msg("web.transactions.did.transfer"), Then: func(kernel.Receipt) { p.close() },
+			})
+		}}},
+	}
+}
+
+func landingFields(m *validate.TypedForm[landing], open transactions.Counterparts) []widgets.FormField[landing] {
+	there := func(to landing) string { return currencyOf(open.Accounts, to.accountID) }
+	oneCurrency := func(t *rx.Track, _ func(string) string) bool {
+		code := there(m.Value(t))
+		return code == "" || code == open.Amount.Currency
+	}
+	return []widgets.FormField[landing]{
+		design.ChoiceInput(m, widgets.Field{Name: "accountId", Label: kit.Msg("web.transactions.form.account")},
+			func(to landing) string { return to.accountID }, func(to *landing, v string) { to.accountID = v }, accountOptions(open.Accounts)),
+		design.AmountInput(m, widgets.Field{Name: "received", Label: kit.Msg("web.transactions.form.received"), Hidden: oneCurrency},
+			func(to landing) *money.Money { return to.received }, func(to *landing, v *money.Money) { to.received = v }, there),
+	}
+}
+
+// linking asks what a transaction belongs to. Without a search only what is likely comes.
+func (p *ledger) linking(ctx context.Context, open transactions.Details) h.Node {
+	typed, asked := rx.New(""), rx.New("")
+	pause := rx.Debounce(ctx, restBeforeSearch, func() { asked.Set(typed.Peek()) })
+	offer := design.ReadBy(ctx, asked.Get, func(ctx context.Context, search string) ([]transactions.LinkGroup, error) {
+		return p.area.LinkOffer(ctx, open.ID, search)
+	})
+	groups := func(t *rx.Track) []design.Group {
+		found, _ := offer.Get(t)
+		out := make([]design.Group, len(found))
+		for i, group := range found {
+			out[i] = design.Group{ID: string(group.Kind), Title: i18n.T(ctx, "web.transactions.link."+string(group.Kind))}
+			for _, choice := range group.Choices {
+				out[i].Rows = append(out[i].Rows, p.linkRow(ctx, open, group.Kind, choice))
+			}
+		}
+		return out
+	}
+	return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
+		func(ctx context.Context) h.Node {
+			return kit.SearchField(ctx, kit.SearchFieldOpts{
+				Common: kit.Common{ID: "link-search"}, Label: kit.Msg("web.transactions.link.find"), Value: typed, Clearable: true,
+				OnInput: func(string) { pause() }, OnSearch: func(text string) { asked.Set(text) },
+			})
+		},
+		func(ctx context.Context) h.Node {
+			return design.Load(ctx, design.LoadOpts[[]transactions.LinkGroup]{
+				Data: offer, Empty: func(found []transactions.LinkGroup) bool { return len(found) == 0 },
+				EmptyView: &widgets.EmptyOpts{Title: kit.Msg("web.transactions.link.none"), Compact: true, HeadingLevel: 3},
+				View: func(ctx context.Context, _ rx.Getter[[]transactions.LinkGroup]) h.Node {
+					return design.Rows(ctx, design.RowsOpts{Plain: true, Label: kit.Msg("web.transactions.link.title"), Groups: groups})
+				},
+			})
+		},
+	}})
+}
+
+func (p *ledger) linkRow(ctx context.Context, open transactions.Details, kind transactions.LinkKind, choice transactions.LinkChoice) design.Row {
+	out := design.Row{ID: choice.RecordID + choice.Day.String(), Title: choice.Name}
+	if !choice.Day.IsZero() {
+		out.Facts = []design.Fact{{Text: capital(design.DayAlone(ctx, choice.Day, open.Today))}}
+	}
+	if choice.Amount != nil {
+		out.Total = &kernel.Total{Amount: *choice.Amount}
+	}
+	link := transactions.Link{Transaction: open.Ref, Kind: kind, RecordID: choice.RecordID, Due: choice.Day}
+	out.Actions = []widgets.Action{{ID: "link", Label: kit.Msg("web.transactions.link.do"), Variant: kit.Outline, OnClick: func() {
+		p.do.Run(design.RunOpts{
+			Do:   func(ctx context.Context) (kernel.Receipt, error) { return p.area.Link(ctx, link) },
+			Done: kit.Msg("web.transactions.did.link"), Then: func(kernel.Receipt) { p.open(panel{openVerb, open.ID}) },
+		})
+	}}}
+	return out
+}

@@ -11,8 +11,9 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
-	"github.com/monstercameron/CashFlux/internal/rules"
+	"github.com/monstercameron/CashFlux/internal/ruleapply"
 	"github.com/monstercameron/CashFlux/internal/txnfilter"
+	"github.com/monstercameron/CashFlux/internal/txnprov"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 	"github.com/monstercameron/GoWebComponents/v8/html/shorthand"
 	"github.com/monstercameron/GoWebComponents/v8/testkit/render"
@@ -61,15 +62,15 @@ func BenchmarkTxnSummary3300(b *testing.B) {
 	}
 }
 
-func BenchmarkTxnProvenanceMap3300(b *testing.B) {
+func BenchmarkTxnProvenance3300(b *testing.B) {
 	txns := perfTransactions(3300)
-	var ruleset []rules.Rule
-	provCache = txnProvenanceCache{}
-	_ = txnAutoByID(nil, txns, ruleset, 1)
+	provCache = txnProvenanceCache{revision: 1, filer: ruleapply.New(ruleapply.Household{}), values: map[string]txnprov.Provenance{}}
 	b.ReportAllocs()
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		_ = txnAutoByID(nil, txns, ruleset, 1)
+		for _, txn := range txns {
+			_ = txnProvenance(nil, txn, 1)
+		}
 	}
 }
 
@@ -154,20 +155,21 @@ func TestTxnRenderCounterHarness(t *testing.T) {
 	t.Logf("row component render deltas: search=0 sort=0 single-row-edit=1 page-change=40")
 }
 
-func TestTxnProvenanceCacheReusesClassificationsAcrossSorts(t *testing.T) {
+func TestTxnProvenanceIsWorkedOutOnceUntilTheHouseholdChanges(t *testing.T) {
+	app := assistantAuthoringApp(t)
 	provCache = txnProvenanceCache{}
 	txns := perfTransactions(3)
-	_ = txnAutoByID(nil, txns, nil, 9)
-	if got := len(provCache.seen); got != len(txns) {
-		t.Fatalf("first provenance pass classified %d IDs, want %d", got, len(txns))
+	for _, order := range [][]int{{0, 1, 2}, {2, 0}} {
+		for _, i := range order {
+			_ = txnProvenance(app, txns[i], 9)
+		}
+		if got := len(provCache.values); got != len(txns) {
+			t.Fatalf("%d answers are kept, want %d", got, len(txns))
+		}
 	}
-	_ = txnAutoByID(nil, []domain.Transaction{txns[2], txns[0]}, nil, 9)
-	if got := len(provCache.seen); got != len(txns) {
-		t.Fatalf("resorted provenance pass classified %d IDs, want cached %d", got, len(txns))
-	}
-	_ = txnAutoByID(nil, txns, nil, 10)
-	if got := len(provCache.seen); got != len(txns) || provCache.revision != 10 {
-		t.Fatalf("new revision cache = %d IDs at revision %d, want %d at revision 10", got, provCache.revision, len(txns))
+	_ = txnProvenance(app, txns[0], 10)
+	if got := len(provCache.values); got != 1 || provCache.revision != 10 {
+		t.Fatalf("after a change there are %d answers of revision %d", got, provCache.revision)
 	}
 }
 

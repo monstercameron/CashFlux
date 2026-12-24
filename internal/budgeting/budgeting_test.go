@@ -360,7 +360,7 @@ func TestSpentScopeAggregationMixedMembers(t *testing.T) {
 
 func TestSpentMultiCurrency(t *testing.T) {
 	start, end := june()
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.10}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.10})}
 	budget := domain.Budget{CategoryID: "food", Scope: domain.ScopeShared, Limit: usd(50000)}
 	all := []domain.Transaction{
 		expense(10000, "USD", "food", "", "2026-06-03"), // 100 USD

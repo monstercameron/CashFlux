@@ -68,6 +68,37 @@ type Settings struct {
 	// device for the quote unless the user turns this on. A preference (kept by
 	// ClearGenerated).
 	QuoteUseContext bool `json:"quoteUseContext,omitempty"`
+
+	// Helpers are what the AI service may be asked without anybody there, by the id of the helper. One
+	// that is not in it was never agreed to. ClearGenerated drops them: they were agreed to for data
+	// that is gone then.
+	Helpers map[string]Helper `json:"helpers,omitempty"`
+	// Digests are how often each member hears of new findings, by member. A member who is not in it
+	// has the schedule of SMART-DIGEST, which all of the household shared before.
+	Digests map[string]Digest `json:"digests,omitempty"`
+}
+
+// Helper is what somebody agreed that a helper may send, and how often.
+type Helper struct {
+	Share string `json:"share,omitempty"`
+	Often string `json:"often,omitempty"`
+	// Service stands for the AI service this was agreed for. It is not its address, because these
+	// settings are exported and shared.
+	Service string `json:"service,omitempty"`
+	// Since is when it was switched on or agreed for another service, in Unix seconds. The first run
+	// is counted from then.
+	Since int64 `json:"since,omitempty"`
+	// LastRun is in Unix seconds, and LastAnswer the id of the message it left then.
+	LastRun    int64  `json:"lastRun,omitempty"`
+	LastAnswer string `json:"lastAnswer,omitempty"`
+}
+
+// Digest is how often a member hears of new findings.
+type Digest struct {
+	Often   string `json:"often,omitempty"`
+	LastRun int64  `json:"lastRun,omitempty"`
+	// Told are the ids of the findings the member has heard of.
+	Told []string `json:"told,omitempty"`
 }
 
 // DefaultQuoteTheme is the fallback theme for the daily quote when the user
@@ -94,6 +125,14 @@ func (s Settings) ClearGenerated() Settings {
 	s.LastRun = nil
 	s.Results = nil
 	s.SnoozedUntil = 0
+	s.Helpers = nil
+	digests := map[string]Digest{}
+	for member, digest := range s.Digests {
+		digests[member] = Digest{Often: digest.Often}
+	}
+	if s.Digests = digests; len(digests) == 0 {
+		s.Digests = nil
+	}
 	return s
 }
 

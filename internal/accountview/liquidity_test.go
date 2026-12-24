@@ -29,7 +29,7 @@ func TestLiquidityMatchesExistingBucketsAndExactLockExpiry(t *testing.T) {
 	for _, a := range accounts {
 		balances[a.ID] = money.New(100, a.Currency)
 	}
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})}
 	want := liquidity.Totals(accounts, now, func(a domain.Account) (int64, bool) {
 		c, err := rates.Convert(balances[a.ID], "USD")
 		return c.Amount, err == nil

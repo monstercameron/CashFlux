@@ -44,7 +44,7 @@ func TestAssistantTaxGatherReadsFreshBoundCurrencyRefundsAndSplits(t *testing.T)
 	// Capture the real tool before settings change and before another workspace
 	// becomes Default. Neither the old parameters nor that global may supply FX.
 	tool := assistantFinanceTestTool(t, agToolsTax(app, "USD", currency.Rates{Base: "USD"}), "gather_tax_records")
-	if err := app.Store().PutSettings(store.Settings{BaseCurrency: "JPY", FXRates: map[string]float64{"USD": 150, "EUR": 200}}); err != nil {
+	if err := app.Store().PutSettings(store.Settings{BaseCurrency: "JPY", FXRates: currency.Quotes(map[string]float64{"USD": 150, "EUR": 200})}); err != nil {
 		t.Fatal(err)
 	}
 	_ = primaryAccountsGoalsApp(t)
@@ -75,7 +75,7 @@ func TestAssistantTaxGatherKeepsUnknownAndAmbiguousInputsUnavailable(t *testing.
 	if err := app.Store().Load(ds); err != nil {
 		t.Fatal(err)
 	}
-	tool := assistantFinanceTestTool(t, agToolsTax(app, "USD", currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 100}}), "gather_tax_records")
+	tool := assistantFinanceTestTool(t, agToolsTax(app, "USD", currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 100})}), "gather_tax_records")
 	checkUnavailable := func(want string) {
 		t.Helper()
 		out := tool.run(json.RawMessage(`{"year":2025}`))

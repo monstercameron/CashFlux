@@ -16,6 +16,10 @@ var healthAnalysisKeys = Catalog{
 	"healthx.stressHint":        "Try a shock and read the concrete outcome. Nothing here changes your data.",
 	"healthx.stressUnavailable": "This estimate is unavailable because part of the account or transaction data could not be read.",
 	"healthx.dropLabel":         "Pay cut",
+	"healthx.surpriseDebtOnly":  "A %s surprise would leave you owing %s.",
+	"healthx.dropNoCash":        "A %d%% pay cut leaves less than you spend, and there is no cash to make up for it.",
+	"healthx.deducted":          "Spending more than comes in",
+	"healthx.windowSixMonths":   "Over the last six months",
 	"healthx.surpriseLabel":     "Surprise bill",
 	"healthx.rateLabel":         "Card rate hike",
 	// %d = drop percent, %s = duration.
@@ -33,22 +37,13 @@ var healthAnalysisKeys = Catalog{
 	// Money-leaks tile.
 	"healthx.leaksTitle":        "Where the money leaks",
 	"healthx.recurringSubtitle": "Recurring commitments",
-	"healthx.recurringPerMo":    "%s / mo",                                 // %s = total monthly recurring
-	"healthx.recurringCount":    "across %d recurring charges · %s a year", // %d count, %s annual
-	"healthx.recurringShare":    "That's %s%% of your income.",             // %s = share percent
-	"healthx.recurringBiggest":  "Biggest:",
+	"healthx.recurringPerMo":    "%s / mo", // %s = total monthly recurring
 	"healthx.noRecurring":       "No recurring charges on file yet.",
 	"healthx.creepSubtitle":     "Spending creep",
 	"healthx.creepHint":         "Categories running above their own usual — often the easiest savings to find.",
 	"healthx.creepDetail":       "%s lately vs %s usual", // %s recent avg, %s median
-	"healthx.creepSave":         "save %s/mo",            // %s monthly saving
 	"healthx.noCreep":           "Nothing creeping — recent spending is in line with your norm.",
 	"healthx.manageRecurring":   "Bills & recurring",
-
-	// Trend-narrated history takeaways. %d = streak length (months), %d = latest score.
-	"healthx.historyStreakUp":   "Up %d months running — now %d.",
-	"healthx.historyStreakDown": "Slipping %d months running — now %d.",
-	"healthx.historyRecover":    "Recovering — up %d months after a dip, now %d.",
 
 	// Hero "why this score" contribution breakdown.
 	"healthx.whyScore":     "Why this score",
@@ -59,10 +54,6 @@ var healthAnalysisKeys = Catalog{
 	"healthx.dropAria":     "Model a %d%% pay cut",
 	"healthx.surpriseAria": "Model a %s surprise bill",
 	"healthx.rateAria":     "Model a %d-point card rate increase",
-
-	// Savings factor: name the averaging window so it isn't read as the current-period
-	// savings_rate formula of the same name.
-	"healthx.savingsPeriod": "Averaged over the last 3 full months",
 
 	// Accessible name for each factor's scoring disclosure. %s = factor label.
 	"healthx.curveAria": "How %s is measured and scored",

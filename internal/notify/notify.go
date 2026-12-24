@@ -127,32 +127,6 @@ func (r Rule) CanFireAt(t time.Time) bool {
 	return r.Enabled && len(r.Channels) > 0 && !r.InQuietHours(t)
 }
 
-// Notification is a single emitted item shown in the center / as a toast or
-// browser pop-up. DedupeKey identifies the occurrence so catch-up on repeated
-// opens doesn't re-fire the same thing.
-type Notification struct {
-	ID     string
-	RuleID string
-	Event  Event
-	Title  string
-	Body   string
-	// TitleText / BodyText carry the same copy as key + args so it can be
-	// re-rendered in a language chosen after it fired (C362).
-	TitleText copytext.Text
-	BodyText  copytext.Text
-	At        time.Time
-	Severity  Severity
-	DedupeKey string
-	// MemberID is the household member this alert belongs to (C407), empty for
-	// household-wide.
-	MemberID string
-	// Reason is the evidence behind the alert (C408), carried from the candidate
-	// so the center can answer "why did this fire" without re-deriving it — a
-	// re-derivation would answer with TODAY's data, which is a different
-	// question from the one the reader is asking.
-	Reason Reason
-}
-
 // DedupeKey builds the idempotency key for one occurrence of a rule — the rule
 // id plus a string identifying the occurrence it covers (e.g. a due date, a
 // budget period, or a digest period). The catch-up engine records delivered

@@ -63,7 +63,7 @@ func expandEvents(recs []domain.Recurring, from time.Time, days int, rates curre
 		occ := r.NextDue
 		// Fast-forward a stale schedule up to the first occurrence on/after `from`.
 		for dayOffset(from, occ) < 0 {
-			occ = r.Cadence.Next(occ)
+			occ = r.DueAfter(occ)
 		}
 		for {
 			d := dayOffset(from, occ)
@@ -73,8 +73,15 @@ func expandEvents(recs []domain.Recurring, from time.Time, days int, rates curre
 			if maxEvents > 0 && len(out) >= maxEvents {
 				return nil, fmt.Errorf("runway: recurring event count exceeds checked limit %d", maxEvents)
 			}
-			out = append(out, cashflow.Event{Day: d, Amount: amt, Label: r.Label})
-			occ = r.Cadence.Next(occ)
+			if !r.MovedAway(occ) {
+				out = append(out, cashflow.Event{Day: d, Amount: amt, Label: r.Label})
+			}
+			occ = r.DueAfter(occ)
+		}
+		for _, moved := range r.MovedIn(time.Time{}, from.AddDate(0, 0, days)) {
+			if d := dayOffset(from, moved.Day); d >= 0 && d < days {
+				out = append(out, cashflow.Event{Day: d, Amount: amt, Label: r.Label})
+			}
 		}
 	}
 	return out, nil

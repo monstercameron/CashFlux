@@ -91,13 +91,8 @@ func (c Cadence) evidenceFloor() int {
 	}
 }
 
-// DomainCadence maps a detected cadence to the nearest persistable
-// domain.RecurringCadence for confirming a commitment. The domain enum has no
-// exact every-4-weeks or semiannual value, so those map to the cadence with the
-// closest inter-arrival gap — every-4-weeks → monthly, semiannual → quarterly —
-// and the confirm flow should surface the true rhythm from Evidence.Cadence
-// (e.g. "detected every 4 weeks; scheduled monthly"). CadenceUnknown maps to
-// monthly as a neutral default.
+// DomainCadence returns the cadence an item gets for a detected one. CadenceUnknown is taken as
+// monthly.
 func DomainCadence(c Cadence) domain.RecurringCadence {
 	switch c {
 	case CadenceWeekly:
@@ -106,10 +101,12 @@ func DomainCadence(c Cadence) domain.RecurringCadence {
 		return domain.CadenceBiweekly
 	case CadenceSemimonthly:
 		return domain.CadenceSemimonthly
-	case CadenceMonthly, CadenceEvery4Weeks:
-		return domain.CadenceMonthly
-	case CadenceQuarterly, CadenceSemiannual:
+	case CadenceEvery4Weeks:
+		return domain.CadenceFourWeeks
+	case CadenceQuarterly:
 		return domain.CadenceQuarterly
+	case CadenceSemiannual:
+		return domain.CadenceTwiceAYear
 	case CadenceAnnual:
 		return domain.CadenceYearly
 	default:

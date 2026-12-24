@@ -3,6 +3,8 @@
 package budgeting
 
 import (
+	"slices"
+
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/txnlinks"
 )
@@ -13,7 +15,10 @@ import (
 // An ordinary transaction slice is assignable when no refund links apply.
 type NettedLedger []domain.Transaction
 
-// NewNettedLedger folds explicit refund links into a scope-local read model.
+// NewNettedLedger folds explicit refund links into a scope-local read model that counts what package
+// counted does: a balance correction counts as nothing, and lines that do not add up to their
+// payment are left aside, so that the payment counts under its own category.
+//
 // Passing an existing NettedLedger is idempotent, even with the same links:
 // refunds are never applied a second time. Rebuild from raw transactions when
 // the data revision or links change. Omitting links means no refund netting.
@@ -22,7 +27,7 @@ func NewNettedLedger[T ~[]domain.Transaction](all T, links ...[]domain.TxnLink) 
 		return ledger
 	}
 	if len(links) == 0 || len(links[0]) == 0 {
-		return NettedLedger(all)
+		return settled(all, false)
 	}
 	// Only linked rows need the refund resolver's ID index. Indexing the entire
 	// ledger as Transaction values would copy hundreds of bytes per row again.
@@ -33,7 +38,7 @@ func NewNettedLedger[T ~[]domain.Transaction](all T, links ...[]domain.TxnLink) 
 		}
 	}
 	if len(wanted) == 0 {
-		return NettedLedger(all)
+		return settled(all, false)
 	}
 	linked := make([]domain.Transaction, 0, len(wanted))
 	for i := range all {
@@ -43,7 +48,7 @@ func NewNettedLedger[T ~[]domain.Transaction](all T, links ...[]domain.TxnLink) 
 	}
 	adjustments := txnlinks.NetAdjustments(linked, links[0])
 	if len(adjustments) == 0 {
-		return NettedLedger(all)
+		return settled(all, false)
 	}
 	out := make(NettedLedger, len(all))
 	copy(out, all)
@@ -56,7 +61,29 @@ func NewNettedLedger[T ~[]domain.Transaction](all T, links ...[]domain.TxnLink) 
 			}
 		}
 	}
-	return out
+	return settled(out, true)
+}
+
+// settled leaves out what counts as nothing. It copies the transactions when it has to change one of
+// them and they are not a copy already.
+func settled(all []domain.Transaction, copied bool) NettedLedger {
+	for i := range all {
+		correction := all[i].IsBalanceCheckpoint() && all[i].CountsInReports()
+		loose := !all[i].SplitsReconcile()
+		if !correction && !loose {
+			continue
+		}
+		if !copied {
+			all, copied = slices.Clone(all), true
+		}
+		if correction {
+			all[i].ExcludeFromReports = true
+		}
+		if loose {
+			all[i].Splits = nil
+		}
+	}
+	return NettedLedger(all)
 }
 
 // Transactions returns the read-only ledger view without allocating or copying.

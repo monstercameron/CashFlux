@@ -8,47 +8,62 @@ package i18n
 var adminKeys = Catalog{
 	// Nav + screen chrome
 	"nav.admin":       "Admin",
-	"screen.adminSub": "Operator overview and user management",
+	"screen.adminSub": "How your server is doing, and who uses it",
 
-	// Overview card labels
-	"admin.totalUsers":    "Total users",
-	"admin.subsActive":    "Active",
-	"admin.subsTrialing":  "Trialing",
-	"admin.subsPastDue":   "Past due",
+	// The figures
+	"admin.overviewTitle": "The server",
+	"admin.totalUsers":    "Users",
+	"admin.waiting":       "Devices waiting for access",
+	"admin.income":        "Income per month",
+	"admin.unpriced":      "Subscriptions without a known price",
+	"admin.subsActive":    "Active subscriptions",
+	"admin.subsTrialing":  "On trial",
+	"admin.subsPastDue":   "Payment late",
 	"admin.subsCanceled":  "Canceled",
-	"admin.estimatedMRR":  "Est. MRR",
-	"admin.totalStorage":  "Total storage",
-	"admin.todayRequests": "Requests today",
-	"admin.todayTokens":   "Tokens today",
-	"admin.dayLabel":      "Stats as of",
-	"admin.fetchedAt":     "%s fetched at %s",
-	"admin.cached":        "cached within the last 30 seconds",
+	"admin.totalStorage":  "Stored files",
+	"admin.todayRequests": "AI requests today (UTC)",
+	"admin.todayTokens":   "AI tokens today (UTC)",
+	"admin.checked":       "Checked %s",
 
-	// Users table headers
-	"admin.colEmail":    "Email",
-	"admin.colProvider": "Provider",
-	"admin.colPlan":     "Plan",
-	"admin.colStatus":   "Status",
-	"admin.colCreated":  "Joined",
+	// The users
+	"admin.usersTitle":         "Users",
+	"admin.noUsers":            "Your server has no users yet.",
+	"admin.more":               "Show more",
+	"admin.usersIncomplete":    "Your server did not send all of its users, so this list may not be complete.",
+	"admin.colName":            "Name",
+	"admin.colRole":            "Role",
+	"admin.colPlan":            "Plan",
+	"admin.colStatus":          "Status",
+	"admin.colCreated":         "Joined",
+	"admin.deviceUser":         "Device user, ends in %s",
+	"admin.unnamedUser":        "User, ends in %s",
+	"admin.role.owner":         "Owner",
+	"admin.role.member":        "Member",
+	"admin.role.viewer":        "Can only look",
+	"admin.plan.none":          "—",
+	"admin.plan.monthly":       "Pays monthly",
+	"admin.plan.yearly":        "Pays yearly",
+	"admin.plan.trial":         "On trial",
+	"admin.plan.canceled":      "Canceled",
+	"admin.status.suspended":   "Suspended",
+	"admin.status.late":        "Payment late",
+	"admin.status.unknown":     "—",
+	"admin.status.neverSynced": "Never synced",
+	"admin.status.synced":      "Synced %s",
 
-	// Empty / access states
-	"admin.signInTitle":  "Admin console",
-	"admin.signInPrompt": "The admin console manages your synced household — its devices, sign-in sessions, and audit log. It's available once you sign in to CashFlux Cloud. Your local data stays on this device either way.",
-	"admin.signInCta":    "Sign in to Cloud",
-	"admin.accessDenied": "Admin access only. Your account does not have operator permissions.",
-	"admin.noUsers":      "No users found.",
+	// When there is nothing to see
+	"admin.signInTitle":  "Sign in to see your server",
+	"admin.signInPrompt": "This page is for people who run a CashFlux server. Sign in to it as its owner. Your budget stays on this device either way.",
+	"admin.signInCta":    "Connect or sign in",
+	"admin.accessDenied": "Only the owner of the server can see this. Whoever runs it can change that in its console.",
+	"admin.unsupported":  "This server has no admin page. It may be an older version, or part of another app.",
+	"admin.loading":      "Loading how the server is doing…",
+	"admin.retry":        "Try again",
 
-	// Loading / error
-	"admin.loading":         "Loading admin data…",
-	"admin.loadingOverview": "Loading overview",
-	"admin.loadingUsers":    "Loading users",
-	"admin.errorOverview":   "Couldn't load the overview right now.",
-	"admin.errorUsers":      "Couldn't load users right now.",
-	"admin.retry":           "Retry",
-
-	// Section headings
-	"admin.overviewTitle": "Platform overview",
-	"admin.usersTitle":    "Users",
+	// Why the kernel has no answer
+	"admin.problem.unreachable": "The server does not answer. Check that it is running and that you are online.",
+	"admin.problem.failed":      "The server answered with an error (%v).",
+	"admin.problem.unreadable":  "The server's answer could not be read.",
 }
 
 func init() {

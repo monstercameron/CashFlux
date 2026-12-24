@@ -8,7 +8,6 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
-	"github.com/monstercameron/CashFlux/internal/reviewqueue"
 )
 
 func TestWaterfallExcludesFutureIncomeAndReportsSkippedGoals(t *testing.T) {
@@ -44,27 +43,43 @@ func TestWaterfallExcludesFutureIncomeAndReportsSkippedGoals(t *testing.T) {
 	}
 }
 
-func TestGoalContributionDebitExcludedFromSpendingAndReviewQueue(t *testing.T) {
-	app := newApp(t, false)
-	if err := app.PutAccount(domain.Account{ID: "chk", Name: "Checking", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD", OpeningBalance: money.New(100_000, "USD")}); err != nil {
-		t.Fatal(err)
-	}
-	g := domain.Goal{ID: "g1", Name: "Emergency", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, TargetAmount: money.New(500_000, "USD"), AccountID: "chk"}
-	if err := app.PutGoal(g); err != nil {
-		t.Fatal(err)
-	}
-	res, err := app.ContributeToGoalFrom(g, money.New(10_000, "USD"), true, "chk")
-	if err != nil {
-		t.Fatal(err)
-	}
-	tx, ok := app.TransactionByID(res.TransactionID)
-	if !ok {
-		t.Fatal("debit transaction not found")
-	}
-	if !tx.ExcludeFromReports {
-		t.Fatal("goal contribution debit must set ExcludeFromReports=true (#73)")
-	}
-	if reviewqueue.Needs(tx) {
-		t.Fatal("goal contribution debit must not enter review queue (#73)")
+// The split of a payday names what Goals asks for this month: the growth the goal counts on is in it,
+// what was set aside since the first is off it, and a goal that has its part is not named (#731).
+func TestThePaydaySplitAsksForWhatGoalsAsksFor(t *testing.T) {
+	now := time.Date(2026, time.March, 18, 0, 0, 0, 0, time.UTC)
+	for name, tc := range map[string]struct{ since, want int64 }{
+		"nothing yet":    {0, 190184}, // $7,500 to $80,000 in 35 months at 5% a year: docs/adr/0002-money.md
+		"a part of it":   {10_000, 180184},
+		"all of it":      {190184, 0},
+		"more than that": {200_000, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			app := newApp(t, false)
+			if err := app.PutAccount(domain.Account{ID: "chk", Name: "Checking", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD", OpeningBalance: money.New(5_000_000, "USD")}); err != nil {
+				t.Fatal(err)
+			}
+			if err := app.PutTransaction(domain.Transaction{ID: "pay", AccountID: "chk", Desc: "Paycheck", Date: now.AddDate(0, 0, -2), Amount: money.New(1_000_000, "USD")}); err != nil {
+				t.Fatal(err)
+			}
+			house := domain.Goal{ID: "house", Name: "House", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, AccountID: "chk", CurrentAmount: money.Zero("USD"),
+				TargetAmount: money.New(8_000_000, "USD"), TargetDate: time.Date(2029, time.February, 1, 0, 0, 0, 0, time.UTC), ExpectedReturnBips: 500,
+				Allocations: []domain.GoalAllocation{{AccountID: "chk", Amount: money.New(750_000+tc.since, "USD")}}}
+			if tc.since > 0 {
+				house.Contributions = []domain.GoalContribution{{ID: "now", AccountID: "chk", Amount: money.New(tc.since, "USD"), At: now.AddDate(0, 0, -10)}}
+			}
+			if err := app.PutGoal(house); err != nil {
+				t.Fatal(err)
+			}
+			p := app.WaterfallPlan(now)
+			if tc.want == 0 {
+				if len(p.Lines) != 0 || len(p.Skipped) != 0 || len(p.Shortfalls) != 0 {
+					t.Errorf("it asks for no more, and the split says %+v", p)
+				}
+				return
+			}
+			if len(p.Lines) != 1 || p.Lines[0].AmountMinor != tc.want || p.RemainderMinor != 1_000_000-tc.want {
+				t.Errorf("the split says %+v, want %d", p, tc.want)
+			}
+		})
 	}
 }

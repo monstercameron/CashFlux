@@ -1,0 +1,84 @@
+// SPDX-License-Identifier: MIT
+
+package budgeting
+
+import (
+	"slices"
+
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/money"
+)
+
+const (
+	// usualPeriods is how many complete periods the usual amount looks back.
+	usualPeriods = 6
+	// spikePeriods is how many of them it takes to tell a spike from the rule.
+	spikePeriods = 3
+)
+
+// UsualSpend returns what a budget counts in one of its own periods as a rule: the average of the
+// last six complete periods, from the first one with spending on. From three of them on the highest
+// is left out, so that a holiday or a repair does not raise the rest of the year. It is zero when
+// nothing was spent, and an error when an exchange rate is missing. in.Now picks the period that is
+// not complete yet.
+func UsualSpend(budget domain.Budget, all NettedLedger, in QuickFillInput) (money.Money, error) {
+	limit := normalizedLimit(budget, in.Rates)
+	var spends []int64
+	end, _ := PeriodRangeAnchored(budget.Period, in.Now, in.WeekStart, in.PayAnchor)
+	for range usualPeriods {
+		start, _ := PeriodRangeAnchored(budget.Period, end.AddDate(0, 0, -1), in.WeekStart, in.PayAnchor)
+		spent, err := SpentRollup(budget, all, start, end, in.Rates, in.Covers)
+		if err != nil {
+			return money.Money{}, err
+		}
+		spends, end = append(spends, max(0, spent.Amount)), start
+	}
+	for len(spends) > 0 && spends[len(spends)-1] == 0 {
+		spends = spends[:len(spends)-1]
+	}
+	usual, err := usualOf(spends)
+	return money.New(usual, limit.Currency), err
+}
+
+// usualOf is the average of amounts, without the highest one when there are enough of them. See
+// CashFlux.Budgets.usual in formal/lean.
+func usualOf(amounts []int64) (int64, error) {
+	if len(amounts) == 0 {
+		return 0, nil
+	}
+	total, count := int64(0), len(amounts)
+	for _, amount := range amounts {
+		var err error
+		if total, err = money.Add(total, amount); err != nil {
+			return 0, err
+		}
+	}
+	if count >= spikePeriods {
+		total, count = total-slices.Max(amounts), count-1
+	}
+	return average(total, count)
+}
+
+// Rest is what is left of what a plan may give out once its other amounts have theirs: never less than
+// nothing. See CashFlux.Budgets.rest in formal/lean.
+func Rest(may, others int64) (int64, error) {
+	left, err := money.Sub(may, others)
+	return max(0, left), err
+}
+
+// FitRest shares what a plan may still give out between its amounts, in proportion and to the last
+// unit. free is what it may give out, and used the part that is gone already. Nobody gets more than
+// their amount, so a plan only shrinks. See CashFlux.Budgets.fit in formal/lean.
+func FitRest(free, used int64, amounts []int64) ([]int64, error) {
+	var total int64
+	for _, amount := range amounts {
+		var err error
+		if total, err = money.Add(total, amount); err != nil {
+			return nil, err
+		}
+	}
+	if total == 0 {
+		return make([]int64, len(amounts)), nil
+	}
+	return money.Allocate(max(0, min(free-used, total)), amounts)
+}

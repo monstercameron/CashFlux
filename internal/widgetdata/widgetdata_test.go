@@ -158,8 +158,8 @@ func TestKPIText(t *testing.T) {
 		{-200, widgetspec.FormatCurrency, "USD", "($200.00)"},
 	}
 	for _, c := range cases {
-		if got := KPIText(c.v, c.format, c.base); got != c.want {
-			t.Errorf("KPIText(%v,%q) = %q, want %q", c.v, c.format, got, c.want)
+		if got := KPIText(c.v, c.format, c.base, nil); got != c.want {
+			t.Errorf("KPIText(%v,%q, nil) = %q, want %q", c.v, c.format, got, c.want)
 		}
 	}
 }

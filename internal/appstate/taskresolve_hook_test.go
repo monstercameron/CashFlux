@@ -6,9 +6,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/monstercameron/CashFlux/internal/customfields"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 func TestResolveTasksForTxnSkipsEngineVarsWithoutOpenResolveTask(t *testing.T) {
@@ -75,27 +73,5 @@ func TestTaskResolveVarsCacheIsScopedToAppRevision(t *testing.T) {
 	updated := a.taskResolveVars()
 	if reflect.ValueOf(other).Pointer() == reflect.ValueOf(updated).Pointer() {
 		t.Fatal("new store revision reused the cached variable map")
-	}
-}
-
-func TestTaskResolveEventVarsAddsTxnFieldsWithoutChangingBase(t *testing.T) {
-	base := map[string]float64{"household_total": 12, "txn_amount": 999}
-	txn := domain.Transaction{
-		Amount: money.Money{Amount: -1234, Currency: "USD"},
-		Custom: map[string]any{"reimbursable": true, "project": "Kitchen"},
-	}
-	defs := []customfields.Def{
-		{Key: "reimbursable", Type: customfields.TypeBool},
-		{Key: "project", Type: customfields.TypeText},
-	}
-	got := taskResolveEventVars(base, txn, nil, defs)
-	if got["household_total"] != 12 || got["txn_amount"] != -12.34 || got["txn_abs"] != 12.34 {
-		t.Fatalf("event vars = %v", got)
-	}
-	if got["cf_txn_reimbursable"] != 1 {
-		t.Errorf("boolean custom field = %v, want 1", got["cf_txn_reimbursable"])
-	}
-	if base["txn_amount"] != 999 {
-		t.Errorf("base vars were mutated: %v", base)
 	}
 }

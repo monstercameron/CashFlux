@@ -219,18 +219,6 @@ func TestApplyAdjustWritesPerScope(t *testing.T) {
 	}
 }
 
-// A this-period adjustment with no way to resolve the period must write nothing
-// rather than fall back to rewriting base limits — the one outcome the scope
-// exists to prevent.
-func TestApplyAdjustThisPeriodWithoutAPeriodWritesNothing(t *testing.T) {
-	budgets := []domain.Budget{{ID: "b1", CategoryID: "c1", Period: domain.PeriodMonthly, Limit: money.New(100000, "USD")}}
-	preview := AdjustAllPreviewFor(budgets, -40, AdjustEveryPeriod, zeroOverlays(budgets))
-	got, err := ApplyAdjustChecked(preview, AdjustThisPeriod, nil)
-	if err == nil || len(got) != 0 {
-		t.Errorf("ApplyAdjustChecked without period resolver = %d budgets, %v; want no writes and an error", len(got), err)
-	}
-}
-
 // C671 (review round 1): a this-period adjustment lands on the EFFECTIVE cap —
 // base plus rollover carry-in plus any boost already recorded — so the preview
 // has to measure against that, not the base. Measuring against the base promised
@@ -442,11 +430,27 @@ func TestAdjustChainedScopesStayHonest(t *testing.T) {
 		}
 	}
 }
+
+// checkedApplyAdjust writes a preview the way the kernel does: into the standing limit, or as a
+// change to one period.
 func checkedApplyAdjust(t *testing.T, preview AdjustPreview, scope AdjustScope, periodStart func(domain.Budget) time.Time) []domain.Budget {
 	t.Helper()
-	out, err := ApplyAdjustChecked(preview, scope, periodStart)
-	if err != nil {
-		t.Fatalf("ApplyAdjustChecked: %v", err)
+	if preview.Error != nil {
+		t.Fatal(preview.Error)
+	}
+	out := make([]domain.Budget, 0, len(preview.Lines))
+	for _, line := range preview.Lines {
+		b := line.Budget
+		if scope == AdjustThisPeriod {
+			changed, err := b.WithPeriodBoostChecked(periodStart(b), line.Delta())
+			if err != nil {
+				t.Fatal(err)
+			}
+			b = changed
+		} else {
+			b.Limit.Amount = line.After
+		}
+		out = append(out, b)
 	}
 	return out
 }

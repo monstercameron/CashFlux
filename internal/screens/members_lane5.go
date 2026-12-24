@@ -5,12 +5,13 @@
 package screens
 
 import (
+	"context"
 	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/icon"
-	"github.com/monstercameron/CashFlux/internal/memberimpact"
+	"github.com/monstercameron/CashFlux/internal/kernel/household"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
 	"github.com/monstercameron/CashFlux/internal/uistate"
@@ -82,10 +83,43 @@ func membersRolesExplainer(_ struct{}) ui.Node {
 	)
 }
 
+// askLeaving returns what belongs to a person and what stands in the way of removing them.
+func askLeaving(personID string) (household.Leaving, string) {
+	return askHousehold(func(ctx context.Context, api household.API) (household.Leaving, error) {
+		return api.Leaving(ctx, personID)
+	})
+}
+
+// leavingList names what a person would leave behind.
+func leavingList(leaving household.Leaving) ui.Node {
+	var owned, shared []string
+	for _, account := range leaving.Accounts {
+		if account.Percent == 100 {
+			owned = append(owned, account.Name)
+		} else {
+			shared = append(shared, uistate.T("members.leavePercent", account.Name, account.Percent))
+		}
+	}
+	line := func(testID, key string, names []string) ui.Node {
+		if len(names) == 0 {
+			return Fragment()
+		}
+		return Li(Attr("data-testid", testID),
+			Span(uistate.T(key, len(names))), Span(css.Class(tw.TextDim), " — "+strings.Join(names, ", ")))
+	}
+	return Ul(css.Class(tw.Mt1),
+		line("member-leave-accounts", "members.leaveAccounts", owned),
+		line("member-leave-shares", "members.leaveShares", shared),
+		line("member-leave-budgets", "members.leaveBudgets", leaving.Budgets),
+		line("member-leave-goals", "members.leaveGoals", leaving.Goals),
+		If(leaving.Transactions > 0, Li(Attr("data-testid", "member-leave-txns"), uistate.T("members.leaveTxns", leaving.Transactions))),
+		If(leaving.Tasks > 0, Li(Attr("data-testid", "member-leave-tasks"), uistate.T("members.leaveTasks", leaving.Tasks))),
+	)
+}
+
 // membersLeavePreview is the read-only "What changes when a member leaves?"
-// panel (#66): pick a member and see exactly which accounts, shares, budgets,
-// goals, and tagged transactions would need reassignment — the same facts the
-// reassign-before-delete flow acts on, previewed without touching anything.
+// panel (#66): pick a member and see exactly what would need a new owner, which
+// is what removing them asks about.
 func membersLeavePreview(_ struct{}) ui.Node {
 	_ = uistate.UseDataRevision().Get()
 	sel := ui.UseState("")
@@ -104,29 +138,17 @@ func membersLeavePreview(_ struct{}) ui.Node {
 	}
 	var detail ui.Node = Fragment()
 	if id := sel.Get(); id != "" {
-		b := memberimpact.Compute(id, app.Accounts(), app.Budgets(), app.Goals(), app.Transactions())
-		name := ownerDisplayName(members, id)
-		line := func(testid, key string, names []string) ui.Node {
-			if len(names) == 0 {
-				return Fragment()
-			}
-			return Li(Attr("data-testid", testid),
-				Span(uistate.T(key, len(names))), Span(css.Class(tw.TextDim), " — "+strings.Join(names, ", ")))
-		}
-		var body ui.Node
-		if b.Empty() {
+		leaving, problem := askLeaving(id)
+		body := householdProblem("member-leave-problem", problem)
+		switch {
+		case problem != "":
+		case leaving.Nothing:
 			body = P(css.Class("muted"), Attr("data-testid", "member-leave-empty"),
-				uistate.T("members.leaveNothing", name))
-		} else {
+				uistate.T("members.leaveNothing", leaving.Name))
+		default:
 			body = Fragment(
-				P(Attr("data-testid", "member-leave-total"), uistate.T("members.leaveIntro", name, b.Total())),
-				Ul(css.Class(tw.Mt1),
-					line("member-leave-accounts", "members.leaveAccounts", b.AccountsOwned),
-					line("member-leave-shares", "members.leaveShares", b.AccountShares),
-					line("member-leave-budgets", "members.leaveBudgets", b.Budgets),
-					line("member-leave-goals", "members.leaveGoals", b.Goals),
-					If(b.TxnCount > 0, Li(Attr("data-testid", "member-leave-txns"), uistate.T("members.leaveTxns", b.TxnCount))),
-				),
+				P(Attr("data-testid", "member-leave-total"), uistate.T("members.leaveIntro", leaving.Name)),
+				leavingList(leaving),
 				P(css.Class("muted", tw.FontXS, tw.Mt2), uistate.T("members.leaveNote")),
 			)
 		}

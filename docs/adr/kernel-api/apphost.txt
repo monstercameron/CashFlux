@@ -1,0 +1,84 @@
+The exported API of internal/kernel/apphost. Written by: go run ./tools/kernelgate -update
+
+func Acting(app *appstate.App, device household.Device) kernel.Actor
+func AddSampleHistory(ctx context.Context, app *appstate.App) error
+func Automations(app *appstate.App, host *Host) appstate.Automations
+func New(app *appstate.App, options Options) (*Host, error)
+func OpenExample() (host *Host, forget func() error, err error)
+func PriceTool(ctx context.Context, h *Host, input json.RawMessage) (string, error)
+type Host struct {
+Kernel*kernel.Kernel
+
+Accountsaccounts.API
+Activityactivity.API
+Adminadmin.API
+Allocationallocation.API
+// OldAllocation serves the screen that the new page replaces, and goes away with it.
+OldAllocationallocation.OldAPI
+Artifactsartifacts.API
+Assistantassistant.API
+Budgetsbudgets.API
+Categoriescategories.API
+Creditcredit.API
+Dashboarddashboard.API
+// OldDashboard serves the screen that the new dashboard replaces, and goes away with it.
+OldDashboarddashboard.OldAPI
+Debtdebt.API
+Documentsdocuments.API
+Duplicatesduplicates.API
+Eventsevents.API
+FixPlanfixplan.API
+Goalsgoals.API
+// OldGoals serves the screen that the new page replaces, and goes away with it.
+OldGoalsgoals.OldAPI
+Healthhealth.API
+Helphelp.API
+Householdhousehold.API
+Investmentsinvestments.API
+Loansloans.API
+Menumenu.API
+NetWorthnetworth.API
+// OldNetWorth serves the screen that the new page replaces, and goes away with it.
+OldNetWorthnetworth.OldAPI
+Notificationsnotifications.API
+Pagespages.API
+Planningplanning.API
+Recurringrecurring.API
+Reportsreports.API
+Rulesrules.API
+Searchsearch.API
+Settingssettings.API
+Setupsetup.API
+Studiostudio.API
+Taskstasks.API
+Transactionstransactions.API
+Workflowsworkflows.API
+// OldWorkflows serves the screen that Studio replaces, and goes away with it.
+OldWorkflowsworkflows.OldAPI
+
+// OldDebt serves the screen that the new page replaces, and goes away with it.
+OldDebtdebt.OldAPI
+
+// OldInvestments serves the screen that the new page replaces, and goes away with it.
+OldInvestmentsinvestments.OldAPI
+}
+type Options struct {
+// AI reaches the AI services for every area that asks one. Nil is none.
+AIaidesk.Service
+// Keep is assistant.Outside.Keep.
+Keepfunc(ctx context.Context) error
+// Device is where PINs and the person using the app are kept. Without one they are forgotten when
+// the app ends.
+Devicehousehold.Device
+// Server reaches the server the app is connected to, for its owners. Nil is an app without one.
+Serveradmin.Server
+// Settings is what the settings page can do with the device. Without it there are no settings.
+Settingssettings.Host
+// Observers are told about each commit after the App itself.
+Observers[]kernel.Observer
+// Files keeps the contents of files. Without it none can be added or opened.
+Fileskernel.Files
+// Save writes the dataset to the disk and returns when it is there. Without it a commit counts as
+// saved.
+Savefunc(ctx context.Context) error
+}

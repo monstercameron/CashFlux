@@ -5,6 +5,7 @@
 package screens
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"sort"
@@ -19,6 +20,8 @@ import (
 	"github.com/monstercameron/CashFlux/internal/debounce"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/icon"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	budgetkernel "github.com/monstercameron/CashFlux/internal/kernel/budgets"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/reportrange"
 	"github.com/monstercameron/CashFlux/internal/smart"
@@ -625,7 +628,7 @@ func budgetBasisBodyReady(_ struct{}) ui.Node {
 	// averaging window), so the running total and per-source amounts preview unsaved edits
 	// and use the same window. Source rows truncate individually; the canonical
 	// combined preview may retain a minor-unit rounding remainder.
-	rates := currency.Rates{Base: base, Rates: app.Settings().FXRates}
+	rates := app.Settings().RatesIn(base)
 	// C531: anchor the preview on the month the PAGE is showing, not on today, so
 	// the figure approved here is the figure the page will use. Paging back to a
 	// closed month previews that month.
@@ -683,8 +686,16 @@ func budgetSavingsWidget(props budgetSummaryProps) ui.Node {
 		if !complete {
 			return
 		}
-		rates := currency.Rates{Base: vv.Base, Rates: app.Settings().FXRates}
-		spreadLeftoverAcrossSavings(app, vv.SavingsAccts, leftover, vv.Base, rates)
+		if leftover <= 0 || len(vv.SavingsAccts) == 0 {
+			return
+		}
+		spread := budgetkernel.Spread{Amount: money.New(leftover, vv.Base)}
+		for _, account := range vv.SavingsAccts {
+			spread.Accounts = append(spread.Accounts, budgetkernel.MonthlySavings{AccountID: account.AccountID, Amount: money.New(account.Monthly, account.Currency)})
+		}
+		runBudgetsNoticed(func(ctx context.Context, api budgetkernel.API) (kernel.Receipt, error) {
+			return api.SpreadSavings(ctx, spread)
+		})
 	}))
 	spreadOnClick := OnClick(onSpread)
 	toggleOnClick := OnClick(toggleOpen)
@@ -814,7 +825,6 @@ type budgetSavingsAcctRowProps struct {
 // "Sync to goal" button that writes the monthly amount into the goal's planned monthly
 // contribution. Owns its own edit + sync hooks.
 func budgetSavingsAcctRow(props budgetSavingsAcctRowProps) ui.Node {
-	app := props.App
 	sa := props.Acct
 	cur := sa.Currency
 	if cur == "" {
@@ -833,14 +843,9 @@ func budgetSavingsAcctRow(props budgetSavingsAcctRowProps) ui.Node {
 		if !ok {
 			return
 		}
-		ac, found := findAccount(app, sa.AccountID)
-		if !found || (ac.MonthlySavings.Amount == v && ac.MonthlySavings.Currency == cur) {
-			return
-		}
-		ac.MonthlySavings = money.New(v, cur)
-		if err := app.PutAccount(ac); err == nil {
-			uistate.BumpDataRevision()
-			uistate.RequestPersist()
+		if receipt, done := runBudgetsNoticed(func(ctx context.Context, api budgetkernel.API) (kernel.Receipt, error) {
+			return api.SetMonthlySavings(ctx, sa.AccountID, money.New(v, cur))
+		}); done && receipt.Changed() {
 			uistate.PostNotice(uistate.T("common.savedToast"), false) // QA L2
 		}
 	}
@@ -854,17 +859,11 @@ func budgetSavingsAcctRow(props budgetSavingsAcctRowProps) ui.Node {
 		commit(e.GetValue())
 	})
 	onSync := ui.UseEvent(Prevent(func() {
-		g, found := findGoal(app, sa.GoalID)
-		if !found {
-			return
-		}
-		// Written in the goal's currency (computed upstream) so the goal's pace math
-		// stays currency-consistent even when the account currency differs.
-		g.MonthlyContribution = money.New(sa.SyncMinor, sa.SyncCurrency)
-		if err := app.PutGoal(g); err == nil {
-			uistate.BumpDataRevision()
-			uistate.RequestPersist()
-		}
+		// The amount was converted to the goal's currency upstream, so the goal's pace
+		// stays right even when the account has another one.
+		runBudgetsNoticed(func(ctx context.Context, api budgetkernel.API) (kernel.Receipt, error) {
+			return api.MatchGoal(ctx, sa.GoalID, money.New(sa.SyncMinor, sa.SyncCurrency))
+		})
 	}))
 
 	val := minorToMajorStr(sa.Monthly, cur)
@@ -949,17 +948,6 @@ func budgetSavingsGoalNode(sa savingsAcct, onSync ui.Handler) ui.Node {
 		action)
 }
 
-// findAccount returns the current stored account by id (false when missing), so a row's
-// edit handler mutates a fresh copy rather than a possibly-stale captured value.
-func findAccount(app *appstate.App, id string) (domain.Account, bool) {
-	for _, a := range app.Accounts() {
-		if a.ID == id {
-			return a, true
-		}
-	}
-	return domain.Account{}, false
-}
-
 // findGoal returns the current stored goal by id (false when missing).
 func findGoal(app *appstate.App, id string) (domain.Goal, bool) {
 	for _, g := range app.Goals() {
@@ -968,61 +956,6 @@ func findGoal(app *appstate.App, id string) (domain.Goal, bool) {
 		}
 	}
 	return domain.Goal{}, false
-}
-
-// spreadLeftoverAcrossSavings raises each savings/investment account's monthly savings
-// budget by an even share of the month's leftover (To-Assign), so the smart button
-// drives To-Assign toward $0. The base-currency leftover is split evenly (the rounding
-// remainder goes to the earliest accounts) and each share is converted into the
-// account's own currency before being added. Persists once when anything changed.
-func spreadLeftoverAcrossSavings(app *appstate.App, accts []savingsAcct, leftoverBase int64, base string, rates currency.Rates) {
-	n := int64(len(accts))
-	if n == 0 || leftoverBase <= 0 {
-		return
-	}
-	share := leftoverBase / n
-	remainder := leftoverBase - share*n
-	changed := false
-	for i, sa := range accts {
-		add := share
-		if int64(i) < remainder {
-			add++ // hand the leftover minor units to the first few accounts
-		}
-		if add <= 0 {
-			continue
-		}
-		ac, ok := findAccount(app, sa.AccountID)
-		if !ok {
-			continue
-		}
-		cur := ac.Currency
-		if cur == "" {
-			cur = base
-		}
-		// Convert the base-currency share into the account's own currency. If the rate
-		// is missing, skip this account rather than persist the base figure as if it
-		// were the account's currency (which would silently corrupt its saved amount).
-		addAcct := add
-		if cur != base {
-			conv, err := currency.ConvertBetween(add, base, cur, rates)
-			if err != nil {
-				continue
-			}
-			addAcct = conv
-		}
-		updated, err := money.Add(ac.MonthlySavings.Amount, addAcct)
-		if err != nil {
-			continue
-		}
-		ac.MonthlySavings = money.New(updated, cur)
-		if err := app.PutAccount(ac); err == nil {
-			changed = true
-		}
-	}
-	if changed {
-		uistate.BumpDataRevision()
-		uistate.RequestPersist()
-	}
 }
 
 // budgetFundSetAsideNode shows the household's total monthly sinking-fund commitment,
@@ -1306,15 +1239,11 @@ func budgetMethodChangeHandler(app *appstate.App, impact budgeting.MethodImpact)
 			return
 		}
 		apply := func() bool {
-			s := app.Settings()
-			s.BudgetMethodology = next
-			if budgetWriteFailed("switch budgeting method", app.PutSettings(s)) {
-				uistate.BumpDataRevision()
-				return false
+			done := SetBudgetMethod(next)
+			if !done {
+				uistate.BumpDataRevision() // put the picker back
 			}
-			uistate.BumpDataRevision()
-			uistate.RequestPersist()
-			return true
+			return done
 		}
 		commit := func() {
 			if !apply() {
@@ -1478,7 +1407,7 @@ func budgetAnnualGridWidget(props budgetListProps) ui.Node {
 	annualGrid := ui.CreateElement(BudgetAnnualGrid, budgetAnnualGridProps{
 		Budgets: budgetsForGrid,
 		App:     app, Scope: uistate.ActiveMemberFromScope(),
-		Rates:     currency.Rates{Base: v.Base, Rates: app.Settings().FXRates},
+		Rates:     app.Settings().RatesIn(v.Base),
 		WeekStart: pr.WeekStartWeekday(),
 		Now:       budgetNow(),
 		OnCell:    drillMonth,

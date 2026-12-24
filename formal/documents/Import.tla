@@ -1,0 +1,199 @@
+---- MODULE Import ----
+(***************************************************************************)
+(* Importing files and taking an import back                               *)
+(* (internal/kernel/documents).                                            *)
+(*                                                                         *)
+(* Files of a bank overlap: the same payment is a line in two of them.     *)
+(* Reading compares every line with what is there. A person answers what   *)
+(* the comparison leaves open, and adding books the lines that are new in  *)
+(* one commit. Between any two steps somebody types a payment in by hand,  *)
+(* gives an entry another name, changes its day or amount, or deletes it,  *)
+(* and another file is added or taken back.                                *)
+(*                                                                         *)
+(* What a file's line became is remembered: the entry it was booked as, or *)
+(* was found to be. So a changed or deleted entry is still recognized.     *)
+(*                                                                         *)
+(* Each guard is a constant:                                               *)
+(*   Remember    lines are looked up in what earlier imports made of them  *)
+(*   KeepFound   taking back forgets only entries it removes               *)
+(*   SameIDs     the id of an entry follows from its line, so two devices  *)
+(*               that add the same review book the same entries             *)
+(*   CheckNeed   adding is refused while a line needs an answer            *)
+(*   CheckSeen   adding is refused when a line would be decided otherwise  *)
+(*   HandOver    an entry that another import also has passes to it        *)
+(*   OnlyOwn     taking back removes the entries of that import, instead   *)
+(*               of putting back a copy of everything                      *)
+(***************************************************************************)
+EXTENDS Integers, FiniteSets
+
+CONSTANTS Remember, KeepFound, SameIDs, CheckNeed, CheckSeen, HandOver, OnlyOwn
+
+Files == {"June", "summer"}
+Payments == {"rent", "coffee"}
+Lines(f) == IF f = "June" THEN Payments ELSE {"coffee"}
+
+Nothing == <<"none", "none">>
+Booked(p) == <<"file", p>>
+Second(p) == <<"file again", p>>
+Typed(p) == <<"hand", p>>
+
+VARIABLES
+    ledger,    \* entries: the id, the payment it stands for, and how much of it still looks like that
+    state,     \* file -> "new", "open", "done" or "back"
+    line,      \* file -> payment -> what the line becomes, and the entry it is
+    known,     \* payment -> the ids that lines of it became
+    copy,      \* file -> the ledger before it was added, for a model without OnlyOwn
+    deleted,   \* ghost: payments whose entry a person deleted
+    hurt       \* ghost: taking back removed something else
+
+vars == <<ledger, state, line, known, copy, deleted, hurt>>
+
+Is(what, id) == [what |-> what, id |-> id]
+Entry(id) == {e \in ledger : e.id = id}
+There(id) == Entry(id) # {}
+
+\* What a comparison makes of a line. What is there comes before what was deleted: somebody may have
+\* deleted the entry of the file and typed the payment in again. Two entries never stand for one payment while the rules hold,
+\* so the choice below is not one.
+Judge(p) ==
+    LET mine == {id \in known[p] : There(id)}
+        same == {e \in ledger : e.payment = p /\ e.looks = "same"}
+        near == {e \in ledger : e.payment = p /\ e.looks = "renamed"}
+    IN IF Remember /\ mine # {} THEN Is("here", CHOOSE id \in mine : TRUE)
+       ELSE IF same # {} THEN Is("here", (CHOOSE e \in same : TRUE).id)
+       ELSE IF near # {} THEN Is("same?", (CHOOSE e \in near : TRUE).id)
+       ELSE IF Remember /\ known[p] # {} THEN Is("deleted?", Nothing)
+       ELSE Is("add", Nothing)
+
+Open(l) == l.what \in {"same?", "deleted?"}
+
+\* Whether what was decided still follows from what is there.
+Current(p, l) ==
+    CASE l.what = "add"       -> Judge(p).what = "add"
+      [] l.what = "add again" -> Judge(p).what = "deleted?"
+      [] l.what = "here"      -> There(l.id)
+      [] l.what = "left out"  -> TRUE
+      [] OTHER                -> Judge(p) = l
+
+Init ==
+    /\ ledger = {}
+    /\ state = [f \in Files |-> "new"]
+    /\ line = [f \in Files |-> [p \in Lines(f) |-> Is("add", Nothing)]]
+    /\ known = [p \in Payments |-> {}]
+    /\ copy = [f \in Files |-> {}]
+    /\ deleted = {}
+    /\ hurt = FALSE
+
+Read(f) ==
+    /\ state[f] \in {"new", "back"}
+    /\ state' = [state EXCEPT ![f] = "open"]
+    /\ line' = [line EXCEPT ![f] = [p \in Lines(f) |-> Judge(p)]]
+    /\ UNCHANGED <<ledger, known, copy, deleted, hurt>>
+
+\* The lines are compared again after something changed. Answers that still hold stay.
+Compare(f) ==
+    /\ state[f] = "open"
+    /\ \E p \in Lines(f) : ~Current(p, line[f][p])
+    /\ line' = [line EXCEPT ![f] = [p \in Lines(f) |-> IF Current(p, @[p]) THEN @[p] ELSE Judge(p)]]
+    /\ UNCHANGED <<ledger, state, known, copy, deleted, hurt>>
+
+\* A person answers, and knows what is true.
+Answer(f, p) ==
+    /\ state[f] = "open"
+    /\ \/ /\ line[f][p].what = "same?"
+          /\ There(line[f][p].id)
+          /\ line' = [line EXCEPT ![f][p] = Is("here", @.id)]
+       \/ /\ line[f][p].what = "deleted?"
+          /\ \E what \in {"left out", "add again"} : line' = [line EXCEPT ![f][p] = Is(what, Nothing)]
+    /\ UNCHANGED <<ledger, state, known, copy, deleted, hurt>>
+
+\* Without the check, a line that needs an answer is added all the same, as it used to be.
+Adds(l) == l.what \in {"add", "add again"} \/ Open(l)
+
+\* devices is 2 when two devices add the same review before they hear of each other.
+Add(f, devices) ==
+    LET new == {p \in Lines(f) : Adds(line[f][p])}
+        ids(p) == IF devices = 2 /\ ~SameIDs THEN {Booked(p), Second(p)} ELSE {Booked(p)}
+        entries == {[id |-> id, payment |-> p, looks |-> "same"] : id \in UNION {ids(q) : q \in new}, p \in new}
+    IN
+    /\ state[f] = "open"
+    /\ CheckNeed => \A p \in Lines(f) : ~Open(line[f][p])
+    /\ CheckSeen => \A p \in Lines(f) : Current(p, line[f][p])
+    /\ ledger' = {e \in ledger : e.id \notin UNION {ids(p) : p \in new}} \cup {e \in entries : e.id[2] = e.payment}
+    /\ state' = [state EXCEPT ![f] = "done"]
+    /\ line' = [line EXCEPT ![f] = [p \in Lines(f) |-> 
+         IF p \in new THEN Is(IF @[p].what = "add again" THEN "add again" ELSE "add", Booked(p)) ELSE @[p]]]
+    /\ known' = [p \in Payments |->
+         IF p \in new THEN known[p] \cup {Booked(p)}
+         ELSE IF p \in Lines(f) /\ line[f][p].what = "here" THEN known[p] \cup {line[f][p].id}
+         ELSE known[p]]
+    /\ copy' = IF OnlyOwn THEN copy ELSE [copy EXCEPT ![f] = ledger]
+    /\ deleted' = deleted \ new
+    /\ UNCHANGED hurt
+
+\* The entries that were changed since can be kept.
+TakeBack(f, keepChanged) ==
+    LET own == {p \in Lines(f) : line[f][p].what \in {"add", "add again"} /\ There(Booked(p))}
+        others(p) == {g \in Files \ {f} : state[g] = "done" /\ p \in Lines(g) /\ line[g][p].id = Booked(p)}
+        passed == IF HandOver THEN {p \in own : others(p) # {}} ELSE {}
+        kept == IF keepChanged THEN {p \in own : \E e \in Entry(Booked(p)) : e.looks # "same"} ELSE {}
+        gone == own \ (passed \cup kept)
+        heir(p) == CHOOSE g \in others(p) : TRUE
+    IN
+    /\ state[f] = "done"
+    /\ ledger' = IF OnlyOwn THEN {e \in ledger : e.id \notin {Booked(p) : p \in gone}} ELSE copy[f]
+    /\ state' = [state EXCEPT ![f] = "back"]
+    /\ line' = [g \in Files |-> [p \in Lines(g) |->
+         IF p \in passed /\ heir(p) = g THEN Is("add", Booked(p)) ELSE line[g][p]]]
+    /\ known' = [p \in Payments |->
+         IF p \in gone THEN known[p] \ {Booked(p)}
+         ELSE IF ~KeepFound /\ p \in Lines(f) THEN {}
+         ELSE known[p]]
+    /\ hurt' = (hurt \/ \E e \in ledger \ ledger' : e.id \notin {Booked(p) : p \in own})
+    \* What a person had deleted before this import brought it back is deleted again.
+    /\ deleted' = deleted \cup {p \in gone : line[f][p].what = "add again"}
+    /\ UNCHANGED copy
+
+\* Somebody types in what they do not see. They may call it something else than the bank does.
+Type(p, looks) ==
+    /\ \A e \in ledger : e.payment # p
+    /\ ledger' = ledger \cup {[id |-> Typed(p), payment |-> p, looks |-> looks]}
+    /\ deleted' = deleted \ {p}
+    /\ UNCHANGED <<state, line, known, copy, hurt>>
+
+\* An entry gets another name or, once a file has confirmed it, another day or amount.
+Change(e, looks) ==
+    /\ e.looks # looks
+    /\ looks = "changed" => e.id \in known[e.payment]
+    /\ ledger' = (ledger \ {e}) \cup {[e EXCEPT !.looks = looks]}
+    /\ UNCHANGED <<state, line, known, copy, deleted, hurt>>
+
+Delete(e) ==
+    /\ ledger' = ledger \ {e}
+    /\ deleted' = deleted \cup {e.payment}
+    /\ UNCHANGED <<state, line, known, copy, hurt>>
+
+Next ==
+    \/ \E f \in Files :
+         \/ Read(f) \/ Compare(f)
+         \/ \E p \in Lines(f) : Answer(f, p)
+         \/ \E devices \in {1, 2} : Add(f, devices)
+         \/ \E keepChanged \in BOOLEAN : TakeBack(f, keepChanged)
+    \/ \E p \in Payments, looks \in {"same", "renamed"} : Type(p, looks)
+    \/ \E e \in ledger : Delete(e) \/ \E looks \in {"renamed", "changed"} : Change(e, looks)
+
+Spec == Init /\ [][Next]_vars
+
+----
+\* No payment is there twice.
+NeverTwice == \A p \in Payments : Cardinality({e \in ledger : e.payment = p}) <= 1
+
+\* A line of an added file is there, or a person left it out or deleted it.
+NeverSilent == \A f \in Files : state[f] = "done" => \A p \in Lines(f) :
+    \/ line[f][p].what = "left out"
+    \/ p \in deleted
+    \/ \E e \in ledger : e.payment = p
+
+\* Taking an import back removes nothing else.
+OneStepBack == ~hurt
+====

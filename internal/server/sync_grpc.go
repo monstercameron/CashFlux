@@ -243,10 +243,18 @@ func (s *SyncService) WatchWorkspacesRPC(req backendrpc.WatchWorkspacesRequest, 
 }
 
 func rpcWorkspace(workspace Workspace) backendrpc.Workspace {
+	name := workspace.Name
+	color := workspace.Color
+	if len(workspace.Label) > 0 {
+		color = ""
+		if strings.TrimSpace(name) == "" {
+			name = NeutralWorkspaceName
+		}
+	}
 	return backendrpc.Workspace{
 		ID:        workspace.ID,
-		Name:      workspace.Name,
-		Color:     workspace.Color,
+		Name:      name,
+		Color:     color,
 		Sort:      workspace.Sort,
 		Deleted:   workspace.Deleted,
 		Version:   workspace.Version,

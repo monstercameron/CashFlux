@@ -21,7 +21,7 @@ func TestToDateIncludesRowsWithClockTimes(t *testing.T) {
 }
 
 func TestAmountFiltersAndSearchUseBaseCurrency(t *testing.T) {
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"JPY": 0.0067, "EUR": 1.08}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"JPY": 0.0067, "EUR": 1.08})}
 	labels := Labels{BaseCurrency: "USD", ToBase: rates.ToBase}
 	tests := []struct {
 		name string
@@ -80,7 +80,7 @@ func TestAmountFilterReportsFailedConversion(t *testing.T) {
 }
 
 func TestLargePresetUsesBaseCurrency(t *testing.T) {
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"JPY": 0.0067, "EUR": 1.08}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"JPY": 0.0067, "EUR": 1.08})}
 	rows := []domain.Transaction{
 		{ID: "yen", Amount: money.New(-5000, "JPY")},
 		{ID: "euro", Amount: money.New(-9000, "EUR")},

@@ -176,7 +176,7 @@ func accountMeta(a domain.Account, bal money.Money) string {
 func accountBaseAndRates(app *appstate.App) (string, currency.Rates) {
 	settings := app.Settings()
 	base := accountedit.BaseCurrencyOrDefault(settings.BaseCurrency)
-	return base, currency.Rates{Base: base, Rates: settings.FXRates}
+	return base, settings.RatesIn(base)
 }
 
 // accountSnapshot shares the ledger index between account page tiles. Store and

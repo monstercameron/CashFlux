@@ -6,11 +6,13 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/backendrpc"
 	"github.com/monstercameron/CashFlux/internal/conflictcheckpoint"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/store"
 )
 
@@ -26,16 +28,22 @@ const maxAckedChangeIDs = 256
 // browser storage. Every field is scoped to an exact (ServerID, AccountID,
 // WorkspaceID) triple so account or server switches can never cross-contaminate.
 type WorkspaceCursor struct {
-	ServerID             string    `json:"serverId"`
-	AccountID            string    `json:"accountId"`
-	WorkspaceID          string    `json:"workspaceId"`
-	AppliedSeq           int64     `json:"appliedSeq"`
+	ServerID    string `json:"serverId"`
+	AccountID   string `json:"accountId"`
+	WorkspaceID string `json:"workspaceId"`
+	AppliedSeq  int64  `json:"appliedSeq"`
+	// AppliedHash is the server's rolling chain hash at AppliedSeq, used to detect a
+	// restored server log even after another device writes it back up to or past AppliedSeq.
+	AppliedHash          string    `json:"appliedHash,omitempty"`
 	SnapshotSeq          int64     `json:"snapshotSeq"`
 	ChangesSinceSnapshot int       `json:"changesSinceSnapshot"`
 	LastSyncedHash       string    `json:"lastSyncedHash,omitempty"`
 	LastAuthorityHash    string    `json:"lastAuthorityHash,omitempty"`
 	LastAuthorityAt      time.Time `json:"lastAuthorityAt,omitempty"`
 	AckedChangeIDs       []string  `json:"ackedChangeIds,omitempty"`
+	// Ahead are the changes of this device that the server has taken past AppliedSeq. Before them are
+	// changes of others that this device has not seen yet.
+	Ahead []string `json:"ahead,omitempty"`
 }
 
 // Scope returns the conflictcheckpoint.Scope corresponding to this cursor.
@@ -49,18 +57,23 @@ func (c WorkspaceCursor) Scope() conflictcheckpoint.Scope {
 
 // HasAcked reports whether changeID was already appended by this device.
 func (c WorkspaceCursor) HasAcked(changeID string) bool {
-	for _, id := range c.AckedChangeIDs {
-		if id == changeID {
-			return true
-		}
-	}
-	return false
+	return slices.Contains(c.AckedChangeIDs, changeID) || slices.Contains(c.Ahead, changeID)
 }
 
-// RecordAck remembers changeID in the bounded ring and advances AppliedSeq if
-// this change immediately follows the applied cursor.
+// RecordAck remembers that the server took changeID as number seq. AppliedSeq moves on only when seq is
+// the next number. Otherwise others sent changes in between that this device still has to get, and
+// changeID is Ahead of them.
 func (c *WorkspaceCursor) RecordAck(changeID string, seq int64) {
+	c.RecordAckWithHash(changeID, seq, "")
+}
+
+// RecordAckWithHash is RecordAck carrying the server's chain hash for seq when known.
+func (c *WorkspaceCursor) RecordAckWithHash(changeID string, seq int64, hash string) {
 	changeID = strings.TrimSpace(changeID)
+	if seq > c.AppliedSeq+1 {
+		c.sentAhead(changeID)
+		return
+	}
 	if changeID != "" && !c.HasAcked(changeID) {
 		c.AckedChangeIDs = append(c.AckedChangeIDs, changeID)
 		if len(c.AckedChangeIDs) > maxAckedChangeIDs {
@@ -69,8 +82,47 @@ func (c *WorkspaceCursor) RecordAck(changeID string, seq int64) {
 	}
 	if seq == c.AppliedSeq+1 {
 		c.AppliedSeq = seq
+		c.AppliedHash = hash
+		c.ChangesSinceSnapshot++
 	}
-	c.ChangesSinceSnapshot++
+}
+
+func (c *WorkspaceCursor) sentAhead(changeID string) {
+	if changeID != "" && !c.HasAcked(changeID) {
+		c.Ahead = append(slices.Clip(c.Ahead), changeID)
+	}
+}
+
+// reached notes that this device has every change up to seq, its own included.
+func (c *WorkspaceCursor) reached(seq int64) {
+	c.reachedWithHash(seq, "")
+}
+
+// reachedWithHash notes that this device has every change up to seq with chain hash hash.
+func (c *WorkspaceCursor) reachedWithHash(seq int64, hash string) {
+	if seq > c.AppliedSeq {
+		c.ChangesSinceSnapshot += int(seq - c.AppliedSeq)
+		c.AppliedSeq = seq
+		c.AppliedHash = hash
+	} else if seq == c.AppliedSeq && c.AppliedHash == "" && hash != "" {
+		c.AppliedHash = hash
+	}
+	c.Ahead = nil
+}
+
+// rewindTo resets the cursor back to seq after the server log was restored from an older backup.
+func (c *WorkspaceCursor) rewindTo(seq int64) {
+	c.rewindToHash(seq, "")
+}
+
+// rewindToHash resets the cursor back to seq and hash after a server rollback or diverging history.
+func (c *WorkspaceCursor) rewindToHash(seq int64, hash string) {
+	c.AppliedSeq = seq
+	c.AppliedHash = hash
+	c.AckedChangeIDs = nil
+	c.Ahead = nil
+	c.SnapshotSeq = 0
+	c.ChangesSinceSnapshot = 0
 }
 
 // OutboxEntry is one durable, idempotent v2 change batch waiting to be
@@ -89,6 +141,10 @@ type OutboxEntry struct {
 	QueuedAt     time.Time            `json:"queuedAt"`
 	Attempts     int                  `json:"attempts,omitempty"`
 	LastError    string               `json:"lastError,omitempty"`
+	// Version is the BatchFormatVersion of the app that queued the entry. The apps with version 1 did not
+	// note it. TwoDecimals goes with it as in a ChangeBatch.
+	Version     int            `json:"v,omitempty"`
+	TwoDecimals currency.Units `json:"twoDecimals,omitempty"`
 }
 
 // MatchesScope reports whether the outbox entry belongs to the exact scope.
@@ -101,7 +157,8 @@ func (e OutboxEntry) MatchesScope(scope conflictcheckpoint.Scope) bool {
 // ToBatch constructs the wire ChangeBatch for this outbox entry.
 func (e OutboxEntry) ToBatch() ChangeBatch {
 	return ChangeBatch{
-		Version:      BatchFormatVersion,
+		Version:      max(e.Version, 1),
+		TwoDecimals:  e.TwoDecimals,
 		ChangeID:     e.ChangeID,
 		WorkspaceID:  e.WorkspaceID,
 		DeviceID:     e.DeviceID,
@@ -205,7 +262,25 @@ func FlattenedPendingChanges(entries []OutboxEntry, scope conflictcheckpoint.Sco
 		}
 		all = append(all, e.Changes...)
 	}
-	return store.CoalesceChanges(all), hasFullSnapshot
+	return flatten(all), hasFullSnapshot
+}
+
+// flatten makes one change of all the changes of a record. Unlike store.CoalesceChanges it keeps a
+// record that ended as it began. The changes that wait are sent one by one, the server may have taken
+// some of them already, and others may have changed the record in between: it is not untouched.
+func flatten(changes []store.RecordChange) []store.RecordChange {
+	at := map[RecordKey]int{}
+	var out []store.RecordChange
+	for _, c := range changes {
+		key := RecordKey{Table: c.Table, ID: c.ID}
+		if i, found := at[key]; found {
+			out[i].After = c.After
+			continue
+		}
+		at[key] = len(out)
+		out = append(out, c)
+	}
+	return out
 }
 
 // DetectLogTruncation reports whether server-side retention pruning has removed
@@ -238,6 +313,7 @@ type StoredConflict struct {
 	LocalJSON      json.RawMessage               `json:"localJson"`
 	ServerJSON     json.RawMessage               `json:"serverJson"`
 	ServerHeadSeq  int64                         `json:"serverHeadSeq"`
+	ServerHeadHash string                        `json:"serverHeadHash,omitempty"`
 	RequiresReview bool                          `json:"requiresReview,omitempty"`
 	CollidingKeys  []RecordKey                   `json:"collidingKeys,omitempty"`
 	PendingChanges []store.RecordChange          `json:"pendingChanges,omitempty"`

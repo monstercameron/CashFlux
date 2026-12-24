@@ -1,0 +1,6 @@
+name = "cashflux"
+defaultTargets = ["CashFlux"]
+
+[[lean_lib]]
+name = "CashFlux"
+globs = ["CashFlux.+"]

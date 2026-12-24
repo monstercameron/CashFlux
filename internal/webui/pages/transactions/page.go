@@ -1,0 +1,249 @@
+// SPDX-License-Identifier: MIT
+
+// Package transactions is the page that lists what came in and what went out. page.go holds the
+// page, look.go what its address asks for, answer.go what it says first, list.go and row.go the list,
+// panel.go the drawers with a file for each, commands.go what a press does, and the copy files the
+// wording.
+package transactions
+
+import (
+	"context"
+	"net/url"
+	"sync/atomic"
+	"time"
+
+	"github.com/monstercameron/GoWebFrameWerks/app"
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/router"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+	"github.com/monstercameron/GoWebFrameWerks/web/observers"
+
+	"github.com/monstercameron/GoWebFrameWidgets/ds"
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
+
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
+)
+
+// ledger is the page while it is open.
+type ledger struct {
+	area   transactions.API
+	files  Receipts
+	home   Home
+	rc     *router.Context
+	look   rx.Getter[look]
+	data   *design.Data[sheet]
+	opened *design.Data[record]
+	// pinned are the saved views that show on Home.
+	pinned *design.Data[map[string]bool]
+	do     *design.Command
+	phone  rx.Getter[bool]
+	// wide says that the list has room for a table.
+	wide rx.Getter[bool]
+	// first is the household's day until the kernel has answered.
+	first time.Time
+	// currency is the household's, once the kernel has said it. The first read runs beside the building
+	// of the page, before data is there to ask.
+	currency atomic.Value
+	// unfolded holds the groups a person opened, when the list is not by day.
+	unfolded *rx.Signal[[]string]
+	// pointed is the day somebody points at in the strip or in the list.
+	pointed *rx.Signal[string]
+	// chosen are the rows a person selected. Each time the list opens it begins with none.
+	chosen *design.Selection
+	// reviewChosen are the shops selected in Review, kept separate from transaction ids.
+	reviewChosen *design.Selection
+}
+
+// sheet is what the kernel returned, with what it was asked for. While another view loads, the page
+// keeps showing the one before in its own shape.
+type sheet struct {
+	look look
+	transactions.Page
+	review   transactions.Review
+	calendar transactions.Calendar
+	// noAccount says that there is no account in use yet, which every transaction needs. It is looked up
+	// only while there is no transaction either.
+	noAccount bool
+	// saved are the words of the saved view that the address named by its id.
+	saved map[string]string
+	// forSome says that a row on screen names whom it is for, so that the list has a column for it.
+	forSome bool
+}
+
+// Page returns the page on the transactions area, without new receipts and without Home.
+func Page(area transactions.API) router.PageFunc { return New(area, Receipts{}, nil) }
+
+// New returns the page on the transactions area, with the files that receipts are kept in and
+// with Home for saved views.
+func New(area transactions.API, files Receipts, home Home) router.PageFunc {
+	return func(ctx context.Context, rc *router.Context) h.Node {
+		if made, ok := area.(*example); ok {
+			made.commits = design.Use(ctx).Commits
+		}
+		wide := observers.MatchMedia(ctx, ds.AtLG)
+		p := &ledger{area: area, files: files, home: home, rc: rc, wide: wide, look: lookAt(rc, wide), do: design.NewCommand(ctx), first: design.Use(ctx).Kernel.Today(), unfolded: rx.NewEqual(nil, sameIDs), pointed: rx.New("")}
+		p.data = design.ReadBy(ctx, p.look, p.read)
+		p.opened = design.ReadBy(ctx, p.asked, p.record)
+		p.pinned = p.pinnedViews(ctx)
+		p.phone = observers.MatchMedia(ctx, ds.BelowMD)
+		// What came in without a category gets a suggestion beside the list when the app runs its
+		// helpers under the one-window lock. It is no reason to say anything when that does not work,
+		// because the list is complete.
+		if helper := design.Use(ctx).Helper; helper != nil {
+			app.Go(ctx, func(ctx context.Context) {
+				_, _ = helper(ctx, func(ctx context.Context) (kernel.Receipt, error) {
+					_, err := p.area.AskSmart(ctx)
+					return kernel.Receipt{}, err
+				})
+			})
+		}
+		p.spellOut(ctx)
+		p.fromTheFirstPage(ctx)
+		return h.Fragment(
+			design.Page(ctx, design.PageOpts{
+				Keys: map[string]func(){design.KeyAdd: func() {
+					if p.data.Peek().CanEdit && p.asked(rx.Untracked()) == (panel{}) {
+						p.open(panel{openVerb, design.OpenNew})
+					}
+				}},
+				Title:  kit.Msg("web.transactions.title"),
+				Scope:  p.scope,
+				Second: p.smartImport(ctx),
+				Main:   p.adding(),
+				MainWhen: func(t *rx.Track) bool {
+					s, _ := p.data.Get(t)
+					// On a phone the bar at the bottom has this button.
+					return s.CanEdit && s.found() != nothingYet && !p.phone(t)
+				},
+				MoreFn: func(t *rx.Track) []widgets.MenuEntry {
+					s, _ := p.data.Get(t)
+					out := p.more(ctx, s)
+					if p.phone(t) && s.look.layout != reviewing && s.found() != nothingYet {
+						if s.look.layout == listing && s.CanEdit && s.Count > 0 {
+							out = append(out, widgets.MenuEntry{ID: "select", Label: kit.Msg("web.select"), OnSelect: func() { p.chosen.Start() }})
+						}
+						out = append(append(out, widgets.MenuEntry{Separator: true}), p.arrangements(false)...)
+					} else if p.phone(t) && s.look.layout == reviewing && s.CanEdit && s.review.Count > 0 {
+						out = append(out, widgets.MenuEntry{ID: "select", Label: kit.Msg("web.select"), OnSelect: func() { p.reviewChosen.Start() }})
+					}
+					return out
+				},
+				ViewOnly: func(t *rx.Track) bool { s, ok := p.data.Get(t); return ok && !s.CanEdit },
+				Opening:  func(t *rx.Track) *design.Opening { s, _ := p.data.Get(t); return p.opening(ctx, s) },
+				Body: func(ctx context.Context) h.Node {
+					return design.Load(ctx, design.LoadOpts[sheet]{Data: p.data, Lines: 8, View: p.evidence})
+				},
+			}),
+			p.drawer(ctx),
+		)
+	}
+}
+
+// read asks the kernel for what the address shows.
+func (p *ledger) read(ctx context.Context, asked look) (sheet, error) {
+	out, view := sheet{look: asked}, asked.view()
+	var err error
+	switch words := asked.values(); {
+	case words.Get(savedKey) != "":
+		if view, out.saved, err = p.savedView(ctx, words.Get(savedKey), several(words[design.MemberKey])); err != nil {
+			return out, err
+		}
+		asked = lookOf(out.saved, asked.wide)
+		out.look = asked
+	case words.Get(minKey)+words.Get(maxKey) != "":
+		// How much "100" is depends on the household's currency, which a link asks for before the page
+		// has it.
+		code, _ := p.currency.Load().(string)
+		if code == "" {
+			if out.Page, err = p.area.Page(ctx, view); err != nil {
+				return out, err
+			}
+			code = out.Currency
+		}
+		view.Min, view.Max = design.AmountRange{Min: minKey, Max: maxKey, Currency: rx.Const(code)}.Of(p.rc)(rx.Untracked())
+	}
+	if out.Page, err = p.area.Page(ctx, view); err != nil {
+		return out, err
+	}
+	p.currency.Store(out.Currency)
+	if out.Empty && out.CanEdit {
+		form, err := p.area.Form(ctx, "", transactions.Seed{})
+		out.noAccount = len(form.Accounts) == 0
+		return out, err
+	}
+	out.forSome = namesSome(out.Page)
+	if month, _, there := asked.strip(); there {
+		month.Min, month.Max = view.Min, view.Max // the look does not know the currency
+		out.calendar, err = p.area.Calendar(ctx, month)
+		return out, err
+	}
+	switch asked.layout {
+	case reviewing:
+		out.review, err = p.area.Review(ctx, view)
+	case calendar:
+		out.calendar, err = p.area.Calendar(ctx, view)
+	}
+	return out, err
+}
+
+func (p *ledger) today(t *rx.Track) time.Time {
+	if s, ok := p.data.Get(t); ok {
+		return s.Today
+	}
+	return p.first
+}
+
+func (p *ledger) adding() *widgets.Action {
+	return &widgets.Action{ID: "add", Label: kit.Msg("web.transactions.add"), OnClick: func() { p.open(panel{openVerb, design.OpenNew}) }}
+}
+
+// smartImport opens the Smart+ statement import drawer, carrying the account when filtered to one.
+func (p *ledger) smartImport(ctx context.Context) *widgets.Action {
+	a := design.SmartWith(ctx, widgets.Action{
+		ID: "import-smart", Label: kit.Msg("web.transactions.importSmart"), Variant: kit.Outline,
+		OnClick: func() { p.rc.Navigate(importHref(p.data.Peek(), true)) },
+	}, "web.smart.import")
+	return &a
+}
+
+func importHref(s sheet, smart bool) string {
+	file := "/documents?open=new"
+	if smart {
+		file += "&smart=yes"
+	}
+	if accounts := s.look.view().AccountIDs; len(accounts) == 1 {
+		file += "&account=" + url.QueryEscape(accounts[0])
+	}
+	return file
+}
+
+// imports lead to the files transactions come from. Imports books nothing twice, shows every line before it
+// is added, and can take a whole file back.
+func (p *ledger) imports(s sheet) []widgets.MenuEntry {
+	smart, file := importHref(s, true), importHref(s, false)
+	return []widgets.MenuEntry{
+		design.SmartEntry(widgets.MenuEntry{ID: "import-smart", Label: kit.Msg("web.transactions.importSmart.menu"), OnSelect: func() { p.rc.Navigate(smart) }}),
+		{ID: "import", Label: kit.Msg("web.transactions.import"), OnSelect: func() { p.rc.Navigate(file) }},
+		{ID: "imports", Label: kit.Msg("web.transactions.imports"), OnSelect: func() { p.rc.Navigate("/documents") }},
+		{Separator: true},
+	}
+}
+
+// more are the rarer things to do, and the pages about transactions as a whole.
+func (p *ledger) more(ctx context.Context, s sheet) []widgets.MenuEntry {
+	open := func(id string) widgets.MenuEntry {
+		return widgets.MenuEntry{ID: id, Label: kit.Msg("web.transactions." + id), OnSelect: func() { p.open(panel{openVerb, id}) }}
+	}
+	leave := func(id, href string) widgets.MenuEntry {
+		return widgets.MenuEntry{ID: id, Label: kit.Msg("web.transactions." + id), OnSelect: func() { p.rc.Navigate(href) }}
+	}
+	var out []widgets.MenuEntry
+	if s.CanEdit && !s.noAccount {
+		out = append(p.imports(s), open(lineID), leave("lately", "/activity"), leave("move", "/accounts?open=transfer"), open(templatesID), leave("duplicates", "/duplicates"))
+	}
+	return append(out, leave("rules", "/rules"), leave("bills", "/recurring"),
+		widgets.MenuEntry{ID: "download", Label: kit.Msg("web.transactions.download"), OnSelect: p.download(ctx)})
+}

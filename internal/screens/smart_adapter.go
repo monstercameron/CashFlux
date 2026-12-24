@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/smart"
 	"github.com/monstercameron/CashFlux/internal/smartengine"
 	"github.com/monstercameron/CashFlux/internal/uistate"
@@ -25,6 +24,22 @@ import (
 // for the wall-clock Now — the same 60s staleness the dashboard engine memo accepts for
 // time-relative figures. wasm is single-threaded, so no lock is needed.
 var smartInputCache = newViewCache[smartengine.Input](1)
+
+// smartSessionCache holds one engine session per Smart context (the same key as
+// smartInputCache). Every surface that asks the engines a question in that
+// context — the top-bar peek, the page strips, the digest, the dashboard and
+// subscriptions widgets, the free and anomaly passes — goes through it, so each
+// detector runs at most once per data revision, week start and minute however
+// many surfaces, pages or settings ask. The session reuses raw engine output
+// only; each answer is still filtered, sorted and translated afresh.
+var smartSessionCache = newViewCache[*smartengine.Session](1)
+
+// smartSessionAt returns the shared engine session for the context at now.
+func smartSessionAt(app *appstate.App, weekStart time.Weekday, now time.Time) *smartengine.Session {
+	return memoByRev(smartSessionCache, smartContextKey(app, weekStart, now), func() *smartengine.Session {
+		return smartengine.NewSession(buildSmartInputAt(app, weekStart, now))
+	})
+}
 
 // Next-action sections share their full free-findings pass.
 var freeFindingsCache = newViewCache[[]smart.Insight](1)
@@ -66,30 +81,7 @@ func buildSmartInputRaw(app *appstate.App, weekStart time.Weekday) smartengine.I
 }
 
 func buildSmartInputRawAt(app *appstate.App, weekStart time.Weekday, now time.Time) smartengine.Input {
-	s := app.Settings()
-	base := s.BaseCurrency
-	if base == "" {
-		base = "USD"
-	}
-	return smartengine.Input{
-		Ledger:        budgetLedgerForApp(app),
-		Now:           now,
-		Base:          base,
-		Rates:         currency.Rates{Base: base, Rates: s.FXRates},
-		WeekStart:     weekStart,
-		Accounts:      app.Accounts(),
-		Transactions:  app.Transactions(),
-		Categories:    app.Categories(),
-		Budgets:       app.Budgets(),
-		Goals:         app.Goals(),
-		Recurring:     app.Recurring(),
-		Members:       app.Members(),
-		Tasks:         app.Tasks(),
-		Subscriptions: app.Cancellations(),
-		// Matched bill occurrences count as paid, so the missing-transaction detector
-		// skips what a bill-match link already settled.
-		PaidOccurrences: app.BillMatchPaidOccurrences(),
-	}
+	return app.SmartInput(budgetLedgerForApp(app), weekStart, now)
 }
 
 // freeSmartFindings runs the engine over the Free-tier features only, cached per
@@ -97,14 +89,14 @@ func buildSmartInputRawAt(app *appstate.App, weekStart time.Weekday, now time.Ti
 func freeSmartFindings(app *appstate.App, weekStart time.Weekday, now time.Time) []smart.Insight {
 	key := smartContextKey(app, weekStart, now) + "|" + string(uistate.ActiveLanguage())
 	return memoByRev(freeFindingsCache, key, func() []smart.Insight {
-		return smartengine.Run(buildSmartInputAt(app, weekStart, now), smart.EnableFreeOnly(smart.Settings{}))
+		return smartSessionAt(app, weekStart, now).Run(smart.EnableFreeOnly(smart.Settings{}))
 	})
 }
 
 // runSmart computes the active insights (enabled features, not dismissed) over
 // the live data for the given settings, sorted for display.
 func runSmart(app *appstate.App, weekStart time.Weekday, s smart.Settings) []smart.Insight {
-	return smartengine.Run(buildSmartInput(app, weekStart), s)
+	return smartSessionAt(app, weekStart, time.Now()).Run(s)
 }
 
 // runAnomalyDetectors runs the four SMART anomaly detectors (A1/T2/T6/T7) with
@@ -116,7 +108,7 @@ func runAnomalyDetectors(app *appstate.App, weekStart time.Weekday) []smart.Insi
 	now := time.Now()
 	key := smartContextKey(app, weekStart, now) + "|" + string(uistate.ActiveLanguage())
 	all := memoByRev(anomalyFindingsCache, key, func() []smart.Insight {
-		return smartengine.RunAnomalies(buildSmartInputAt(app, weekStart, now))
+		return smartSessionAt(app, weekStart, now).RunAnomalies()
 	})
 	anomalyCodes := map[string]bool{
 		"SMART-A1": true,
@@ -172,9 +164,10 @@ func aiProviderConfigured(app *appstate.App, backendAI bool) bool {
 
 // accountsPageInsights runs the Accounts page's insight pass once per data revision,
 // minute, week start and Smart settings, rather than on every list render.
-func accountsPageInsights(app *appstate.App, in smartengine.Input, s smart.Settings, weekStart time.Weekday) []smart.Insight {
-	key := smartContextKey(app, weekStart, time.Now()) + "|" + fmt.Sprint(s)
+func accountsPageInsights(app *appstate.App, s smart.Settings, weekStart time.Weekday) []smart.Insight {
+	now := time.Now()
+	key := smartContextKey(app, weekStart, now) + "|" + fmt.Sprint(s)
 	return memoByRev(accountsPageInsightsCache, key, func() []smart.Insight {
-		return smartengine.RunPage(in, s, smart.PageAccounts)
+		return smartSessionAt(app, weekStart, now).RunPage(s, smart.PageAccounts)
 	})
 }

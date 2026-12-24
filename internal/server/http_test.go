@@ -338,6 +338,7 @@ func TestFromEnvLoadsStorageQuota(t *testing.T) {
 }
 
 func TestFromEnvLoadsStripeBillingConfig(t *testing.T) {
+	t.Setenv("CASHFLUX_SERVER_DEV_MODE", "true")
 	t.Setenv("CASHFLUX_SERVER_STRIPE_API_BASE_URL", "http://127.0.0.1:1212/v1")
 	t.Setenv("CASHFLUX_SERVER_STRIPE_SECRET_KEY", "sk_test")
 	t.Setenv("CASHFLUX_SERVER_STRIPE_WEBHOOK_SECRET", "whsec_test")
@@ -579,7 +580,7 @@ func TestSecurityHeaders(t *testing.T) {
 		"Referrer-Policy":              "no-referrer",
 		"Cross-Origin-Opener-Policy":   "same-origin",
 		"Cross-Origin-Embedder-Policy": "require-corp",
-		"Content-Security-Policy":      "frame-ancestors 'none'",
+		"Content-Security-Policy":      apiCSP,
 	}
 	for name, value := range want {
 		if got := rr.Header().Get(name); got != value {
@@ -2625,6 +2626,7 @@ func TestStripeWebhookRecordsBusinessMetrics(t *testing.T) {
 			"customer":"cus_123",
 			"subscription":"sub_123",
 			"client_reference_id":"u1",
+			"payment_status":"no_payment_required",
 			"metadata":{"plan":"personal_annual","status":"trialing"}
 		}}
 	}`))
@@ -2689,6 +2691,7 @@ func TestBillingCheckoutCreatesStripeSession(t *testing.T) {
 	defer stripe.Close()
 	cfg := Config{
 		AuthMode:           "token",
+		DevMode:            true,
 		Token:              "dev-token",
 		Billing:            true,
 		StripeAPIBaseURL:   stripe.URL,
@@ -2745,6 +2748,7 @@ func TestBillingPortalCreatesStripeSession(t *testing.T) {
 	defer stripe.Close()
 	cfg := Config{
 		AuthMode:              "token",
+		DevMode:               true,
 		Token:                 "dev-token",
 		Billing:               true,
 		StripeAPIBaseURL:      stripe.URL,
@@ -2775,6 +2779,7 @@ func TestBillingCheckoutReplaysIdempotencyKey(t *testing.T) {
 	defer stripe.Close()
 	cfg := Config{
 		AuthMode:           "token",
+		DevMode:            true,
 		Token:              "dev-token",
 		Billing:            true,
 		StripeAPIBaseURL:   stripe.URL,
@@ -2814,6 +2819,7 @@ func TestBillingCheckoutRejectsIdempotencyKeyReuseForDifferentRequest(t *testing
 	defer stripe.Close()
 	cfg := Config{
 		AuthMode:           "token",
+		DevMode:            true,
 		Token:              "dev-token",
 		Billing:            true,
 		StripeAPIBaseURL:   stripe.URL,
@@ -2870,6 +2876,7 @@ func TestBillingPortalReplaysIdempotencyKey(t *testing.T) {
 	defer stripe.Close()
 	cfg := Config{
 		AuthMode:              "token",
+		DevMode:               true,
 		Token:                 "dev-token",
 		Billing:               true,
 		StripeAPIBaseURL:      stripe.URL,
@@ -2929,6 +2936,7 @@ func TestBillingCheckoutRejectsMalformedJSON(t *testing.T) {
 	defer stripe.Close()
 	cfg := Config{
 		AuthMode:          "token",
+		DevMode:           true,
 		Token:             "dev-token",
 		Billing:           true,
 		StripeAPIBaseURL:  stripe.URL,
@@ -2977,6 +2985,7 @@ func TestBillingCheckoutRejectsUnsupportedContentType(t *testing.T) {
 	defer stripe.Close()
 	cfg := Config{
 		AuthMode:          "token",
+		DevMode:           true,
 		Token:             "dev-token",
 		Billing:           true,
 		StripeAPIBaseURL:  stripe.URL,
@@ -3024,6 +3033,7 @@ func TestBillingCheckoutRejectsUsedTrial(t *testing.T) {
 	defer stripe.Close()
 	cfg := Config{
 		AuthMode:          "token",
+		DevMode:           true,
 		Token:             "dev-token",
 		Billing:           true,
 		StripeAPIBaseURL:  stripe.URL,

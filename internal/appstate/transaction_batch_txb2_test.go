@@ -3,7 +3,6 @@
 package appstate
 
 import (
-	"strconv"
 	"testing"
 	"time"
 
@@ -22,7 +21,7 @@ func TestDeleteTransactionWithTransferPairMatchesLegacyFXPair(t *testing.T) {
 	for _, bulk := range []bool{false, true} {
 		t.Run(map[bool]string{false: "single", true: "bulk"}[bulk], func(t *testing.T) {
 			a := newApp(t, false)
-			if err := a.PutSettings(store.Settings{BaseCurrency: "USD", FXRates: map[string]float64{"EUR": 100.0 / 92.0}}); err != nil {
+			if err := a.PutSettings(store.Settings{BaseCurrency: "USD", FXRates: currency.Quotes(map[string]float64{"EUR": 100.0 / 92.0})}); err != nil {
 				t.Fatal(err)
 			}
 			when := time.Date(2026, 2, 3, 0, 0, 0, 0, time.UTC)
@@ -95,23 +94,3 @@ func TestPutTransactionWithTransferPairWritesBothLegsAndNotifiesOnce(t *testing.
 		t.Fatalf("observer calls = %d, want 1", mutations)
 	}
 }
-
-func TestExpandTransferPairsUsesOneIndexedSnapshot(t *testing.T) {
-	when := time.Date(2026, 2, 3, 0, 0, 0, 0, time.UTC)
-	const pairs = 3300
-	all := make([]domain.Transaction, 0, pairs*2)
-	ids := make([]string, 0, pairs)
-	for i := 0; i < pairs; i++ {
-		left, right := "left-"+strconv.Itoa(i), "right-"+strconv.Itoa(i)
-		group := "group-" + strconv.Itoa(i)
-		all = append(all, txb2Transfer(left, "a", "b", group, "USD", -int64(i+1), when),
-			txb2Transfer(right, "b", "a", group, "USD", int64(i+1), when))
-		ids = append(ids, left)
-	}
-	got := expandTransferPairs(all, ids, aTestRates())
-	if len(got) != pairs*2 {
-		t.Fatalf("expanded IDs = %d, want %d", len(got), pairs*2)
-	}
-}
-
-func aTestRates() currency.Rates { return currency.Rates{Base: "USD"} }

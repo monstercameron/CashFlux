@@ -1,0 +1,141 @@
+// SPDX-License-Identifier: MIT
+
+// Package kernelread loads the inputs that several kernel areas hand to the same calculation:
+// the variables a condition may use, the evaluation of budgets, and the household's preferences.
+package kernelread
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/budgeting"
+	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/engineenv"
+	"github.com/monstercameron/CashFlux/internal/figures"
+	"github.com/monstercameron/CashFlux/internal/freshness"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/prefs"
+	"github.com/monstercameron/CashFlux/internal/revalue"
+	"github.com/monstercameron/CashFlux/internal/settings"
+	"github.com/monstercameron/CashFlux/internal/txncontext"
+)
+
+// PreferencesKey is the name the household's preferences are stored under in SettingValues.
+const PreferencesKey = "cashflux:prefs"
+
+// Preferences returns the household's preferences with defaults applied.
+func Preferences(r kernel.Reader) (prefs.Prefs, error) {
+	p := prefs.Default()
+	raw, ok, err := kernel.Value(r, kernel.SettingValues, PreferencesKey)
+	if err != nil {
+		return p, err
+	}
+	if ok && strings.TrimSpace(raw) != "" {
+		if err := json.Unmarshal([]byte(raw), &p); err != nil {
+			return p, fmt.Errorf("read preferences: %w", err)
+		}
+	}
+	return p.Normalize(), nil
+}
+
+// Rates returns the household's exchange rates and base currency.
+func Rates(s settings.Settings) currency.Rates {
+	return s.RatesIn(s.BaseCurrency)
+}
+
+// Units returns the decimals that the household counts each currency in.
+func Units(r kernel.Reader) (currency.Units, error) {
+	household, err := kernel.Settings(r)
+	return household.TwoDecimals, err
+}
+
+// Budgets returns what evaluating a budget in the period containing now needs.
+func Budgets(r kernel.Reader, now time.Time) (budgeting.ViewInput, error) {
+	var in budgeting.ViewInput
+	p, err := Preferences(r)
+	if err != nil {
+		return in, err
+	}
+	in.Period = budgeting.ViewPeriod{Anchor: now, Now: now, WeekStart: p.WeekStartWeekday()}
+	if p.PayCycleAnchor != "" {
+		if in.Period.PayCycleAnchor, err = time.Parse(time.DateOnly, p.PayCycleAnchor); err != nil {
+			return in, fmt.Errorf("read pay cycle: %w", err)
+		}
+	}
+	household, err := kernel.Settings(r)
+	if err != nil {
+		return in, err
+	}
+	in.Rates, in.Base, in.PoolRollover = Rates(household), household.BaseCurrency, p.BudgetRolloverLeftover
+	in.HouseholdMethod = budgeting.ParseMethodology(household.BudgetMethodology)
+	links, err := kernel.List(r, kernel.TxnLinks)
+	if err != nil {
+		return in, err
+	}
+	if in.Transactions, err = kernel.List(r, kernel.Transactions); err != nil {
+		return in, err
+	}
+	if in.Categories, err = kernel.List(r, kernel.Categories); err != nil {
+		return in, err
+	}
+	if in.Recurring, err = Recurring(r); err != nil {
+		return in, err
+	}
+	ledger := budgeting.NewNettedLedger(in.Transactions, links)
+	in.Ledger = &ledger
+	return in, nil
+}
+
+// Conditions returns everything a condition may refer to at now, apart from a transaction's own
+// names, which txncontext.New adds. They are the names Figures knows, with the same values.
+func Conditions(r kernel.Reader, now time.Time) (txncontext.Dataset, error) {
+	var none txncontext.Dataset
+	records, err := Records(r, now)
+	if err != nil {
+		return none, err
+	}
+	data := records.Data
+	worked, err := figures.Of(records, figures.MonthOf(now))
+	if err != nil {
+		return none, err
+	}
+	theirs := Replacing(data.Molecules)
+	data.Molecules = engineenv.WithDefaultMolecules(data.Molecules)
+	vars := worked.Vars(engineenv.Vars(data))
+	for name, own := range theirs {
+		// A condition from before means the household's own definition.
+		if v, err := worked.Value(own); err == nil && len(v.Missing) == 0 {
+			vars[name] = v.Float()
+		} else {
+			delete(vars, name)
+		}
+	}
+	return txncontext.Dataset{
+		Vars:         vars,
+		Transactions: data.Transactions,
+		Accounts:     data.Accounts,
+		Categories:   data.Categories,
+		CustomFields: data.CustomDefs,
+		TwoDecimals:  data.Rates.TwoDecimals,
+	}, nil
+}
+
+// FreshnessWindows returns how long each kind of account's balance stays current.
+func FreshnessWindows(s settings.Settings) freshness.Windows {
+	overrides := make(freshness.Windows, len(s.FreshnessOverrides))
+	for kind, days := range s.FreshnessOverrides {
+		overrides[domain.AccountType(kind)] = days
+	}
+	return freshness.DefaultWindows().Merge(revalue.DefaultCadences()).Merge(overrides)
+}
+
+func into[T any](r kernel.Reader, c kernel.Collection[T], to *[]T) func() error {
+	return func() error {
+		values, err := kernel.List(r, c)
+		*to = values
+		return err
+	}
+}

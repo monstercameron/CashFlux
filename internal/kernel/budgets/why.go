@@ -1,0 +1,316 @@
+// SPDX-License-Identifier: MIT
+
+package budgets
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/budgeting"
+	"github.com/monstercameron/CashFlux/internal/budgetview"
+	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread/caticon"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/payeealias"
+	"github.com/monstercameron/CashFlux/internal/whyover"
+)
+
+// shopsShown is how many shops Why lists.
+const shopsShown = 5
+
+var reasons = map[whyover.Reason]Reason{
+	whyover.ReasonOneCharge: OneShop, whyover.ReasonMoreOften: MoreOften, whyover.ReasonPricier: Pricier,
+	whyover.ReasonEarlyPace: TooFast, whyover.ReasonSteady: NoSingleCause,
+}
+
+func (s service) Why(ctx context.Context, id string, day time.Time) (Why, error) {
+	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Why, error) {
+		b, err := kernel.Require(r, kernel.Budgets, id)
+		if err != nil {
+			return Why{}, err
+		}
+		in, err := s.view(r, day)
+		if err != nil {
+			return Why{}, err
+		}
+		in.day = in.day.UTC()
+		// The page's own picture of the budget, so that the two never disagree.
+		p, err := s.picture(r, View{From: in.day, To: in.day})
+		if err != nil {
+			return Why{}, err
+		}
+		aliases, err := kernel.List(r, kernel.PayeeAliases)
+		if err != nil {
+			return Why{}, err
+		}
+		p.views = nil
+		if _, err := p.people(r); err != nil {
+			return Why{}, err
+		}
+		view := budgeting.EvaluateViewBudget(b, p.figures)
+		line, err := p.line(r, view)
+		if err != nil {
+			return Why{}, err
+		}
+		out, err := p.why(line, view, payeealias.NewResolver(aliases).Resolve)
+		if err != nil {
+			return Why{}, err
+		}
+		if out.Form, err = form(r, b, in); err != nil {
+			return Why{}, err
+		}
+		out.Earlier = p.earlier(view)
+		out.EarlierAverage = averageSpent(out.Earlier)
+		out.CanRelease = s.k.Allows(kernel.EditRecords) && !line.Saving && line.Left.IsPositive() && dateutil.DayStart(in.now).Before(view.End)
+		return out, p.around(r, b, &out)
+	})
+}
+
+// periodsShown is how many earlier periods Why lists.
+const periodsShown = 6
+
+// earlier looks back at the periods before one. A period without figures ends the list.
+func (p picture) earlier(v budgeting.ViewBudget) []PastPeriod {
+	first := v.Budget.EffectiveFrom
+	if first.IsZero() {
+		first = v.Start
+		for _, t := range *p.figures.Ledger {
+			if t.Date.Before(first) && counts(v, t) {
+				first = t.Date
+			}
+		}
+	}
+	in := p.figures
+	in.ShowPrior = false
+	var out []PastPeriod
+	for start := v.Start; len(out) < periodsShown && start.After(first); {
+		in.Period.Anchor = lastDay(start)
+		before := budgeting.EvaluateViewBudget(v.Budget, in)
+		if !before.Valid {
+			break
+		}
+		st := before.Status
+		out = append(out, PastPeriod{From: before.Start, To: lastDay(before.End), Limit: st.Limit, Spent: st.Spent, Left: st.Remaining})
+		start = before.Start
+	}
+	return out
+}
+
+// averageSpent returns the exact average spent across earlier periods, rounded half away from zero,
+// or nil when there are none or their currencies differ.
+func averageSpent(periods []PastPeriod) *money.Money {
+	if len(periods) == 0 {
+		return nil
+	}
+	code := periods[0].Spent.Currency
+	var sum int64
+	for _, p := range periods {
+		if p.Spent.Currency != code {
+			return nil
+		}
+		next, err := money.Add(sum, p.Spent.Amount)
+		if err != nil {
+			return nil
+		}
+		sum = next
+	}
+	average, err := money.MulDiv(sum, 1, int64(len(periods)), money.RoundHalfAwayFromZero)
+	if err != nil {
+		return nil
+	}
+	out := money.New(average, code)
+	return &out
+}
+
+// around fills in what belongs to a budget besides its figures.
+func (p picture) around(r kernel.Reader, b domain.Budget, out *Why) error {
+	byID := make(map[string]domain.Category, len(p.figures.Categories))
+	for _, c := range p.figures.Categories {
+		byID[c.ID] = c
+	}
+	for _, id := range b.TrackedCategoryIDs() {
+		if c, ok := byID[id]; ok {
+			out.Counts = append(out.Counts, c.Name)
+			out.CountIcons = append(out.CountIcons, categoryIconOf(c, byID))
+		}
+	}
+	for _, tag := range b.TrackedTags {
+		out.Counts = append(out.Counts, tag)
+		out.CountIcons = append(out.CountIcons, "")
+	}
+	goals, err := kernel.List(r, kernel.Goals)
+	if err != nil {
+		return err
+	}
+	for _, goal := range goals {
+		linked := goal.ID == b.LinkedGoalID
+		if linked || out.Goal == nil && !goal.Archived && slices.Contains(goal.BudgetIDs, b.ID) {
+			out.Goal = &Choice{ID: goal.ID, Name: goal.Name}
+		}
+		if linked {
+			break
+		}
+	}
+	tasks, err := kernel.List(r, kernel.Tasks)
+	for _, task := range tasks {
+		if task.RelatedType == domain.RelatedBudget && task.RelatedID == b.ID && task.Status != domain.StatusDone {
+			out.OpenTasks++
+		}
+	}
+	return err
+}
+
+// categoryIconOf names the glyph of a category: its own, or the one of an ancestor above it.
+func categoryIconOf(category domain.Category, byID map[string]domain.Category) string {
+	var above []domain.Category
+	for at := category; at.ParentID != "" && len(above) < len(byID); {
+		parent, ok := byID[at.ParentID]
+		if !ok {
+			break
+		}
+		above, at = append(above, parent), parent
+	}
+	return caticon.ForChain(category, above)
+}
+
+// icons returns what names the glyph of a category by its id, empty for one that is not there.
+func (p picture) icons() func(id string) string {
+	byID := make(map[string]domain.Category, len(p.figures.Categories))
+	for _, c := range p.figures.Categories {
+		byID[c.ID] = c
+	}
+	return func(id string) string {
+		if c, ok := byID[id]; ok {
+			return categoryIconOf(c, byID)
+		}
+		return ""
+	}
+}
+
+func (p picture) why(line Line, v budgeting.ViewBudget, shopName func(string) string) (Why, error) {
+	out := Why{Line: line}
+	if !v.Valid {
+		return out, nil
+	}
+	covers := func(id string) bool { return v.Budget.TracksCategory(id) || v.Covers[id] }
+	ledger, code := *p.figures.Ledger, v.Status.Spent.Currency
+	until := budgeting.UnbudgetedCutoffEnd(v.Start, v.End, p.now)
+	drivers, err := budgeting.TopDrivers(v.Budget, ledger, v.Start, until, p.rates, covers, shopsShown, shopName)
+	if err != nil {
+		return Why{}, err
+	}
+	var most int64
+	for i, d := range drivers {
+		if i == 0 {
+			most = d.Amount
+		}
+		out.Shops = append(out.Shops, Shop{Name: d.Label, Amount: money.New(d.Amount, d.Currency), Last: d.Date})
+	}
+	counted := slices.Clone(budgeting.Contributing(v.Budget, ledger, v.Start, until, covers))
+	slices.SortStableFunc(counted, func(a, b domain.Transaction) int { return b.Date.Compare(a.Date) })
+	for _, t := range counted {
+		out.TransactionIDs = append(out.TransactionIDs, t.ID)
+	}
+	out.Payments = len(counted)
+	var before int64
+	if v.HasPrior {
+		start, end := budgeting.PreviousPeriodRangeAnchored(v.Budget.Period, p.day, p.weekStart, p.payday)
+		before = v.Prior.Spent.Amount
+		out.PreviousPayments = budgeting.ContributingCount(v.Budget, ledger, start, end, covers)
+	}
+	found, _ := budgetview.ExplainOver(v.Status, most, out.Payments, before, out.PreviousPayments)
+	out.Reason = reasons[found.Reason]
+	out.By = money.New(max(found.OverMinor, found.ProjectedOverMinor), code)
+	out.Average, out.PreviousAverage = money.New(found.AvgMinor, code), money.New(found.PriorAvgMinor, code)
+	return out, nil
+}
+
+func (s service) Year(ctx context.Context, year int, memberID string) (Year, error) {
+	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Year, error) {
+		in, err := s.view(r, time.Time{})
+		if err != nil {
+			return Year{}, err
+		}
+		figures, err := in.figures(r)
+		if err != nil {
+			return Year{}, err
+		}
+		all, err := kernel.List(r, kernel.Budgets)
+		if err != nil {
+			return Year{}, err
+		}
+		goals, err := kernel.List(r, kernel.Goals)
+		if err != nil {
+			return Year{}, err
+		}
+		var budgets []domain.Budget
+		for _, b := range budgeting.ViewBudgets(all, memberID) {
+			budgets = append(budgets, b.WithBaseCurrency(in.base))
+		}
+		return in.year(year, budgets, figures, goals)
+	})
+}
+
+func (c calendar) year(year int, budgets []domain.Budget, figures budgeting.ViewInput, goals []domain.Goal) (Year, error) {
+	built := budgetview.BuildAnnual(budgets, *figures.Ledger, figures.Categories, year, c.rates, c.weekStart, c.now)
+	if built.Err != nil {
+		return Year{}, built.Err
+	}
+	grid := built.Grid
+	ahead := budgetview.ProjectAnnual(grid, built.Covers, figures.Recurring, goals, c.now, c.rates)
+	out := Year{Year: year, Base: c.base, Ahead: ahead.FromMonth, Planned: grid.GrandPlan, Spent: grid.GrandActual}
+	if ahead.FromMonth < 12 {
+		out.Missing = c.unratedAhead(figures.Recurring, goals)
+	}
+	if ahead.Err != nil && !errors.Is(ahead.Err, currency.ErrUnknownRate) && !errors.Is(ahead.Err, currency.ErrInvalidRate) {
+		return Year{}, ahead.Err
+	}
+	month := func(cell budgeting.AnnualGridCell, expected int64) Month {
+		by := money.Zero(c.base)
+		if cell.Over {
+			by = money.New(cell.Actual.Amount-cell.Plan.Amount, c.base) // No overflow: both are amounts of the same grid.
+		}
+		return Month{Planned: cell.Plan, Spent: cell.Actual, Expected: money.New(expected, c.base), Over: cell.Over, By: by}
+	}
+	for i, row := range grid.Rows {
+		line := YearLine{ID: row.BudgetID, Name: row.Name, Saving: row.Saving, Planned: row.PlanTotal, Spent: row.ActualTotal}
+		if row.Error != nil {
+			line = YearLine{ID: row.BudgetID, Name: row.Name, Saving: row.Saving}
+			covers := budgeting.ViewBudget{Budget: budgets[i], Covers: built.Covers[row.BudgetID]}
+			line.Missing = picture{calendar: c, figures: figures}.unratedIn(covers)
+			out.LeftOut = append(out.LeftOut, row.Name)
+			out.Budgets = append(out.Budgets, line)
+			continue
+		}
+		for m, cell := range row.Cells {
+			line.Months[m] = month(cell, ahead.PerBudget[row.BudgetID][m])
+		}
+		out.Budgets = append(out.Budgets, line)
+	}
+	for m := range out.Months {
+		plan, actual := grid.MonthPlanTotals[m], grid.MonthActualTotals[m]
+		out.Months[m] = month(budgeting.AnnualGridCell{Plan: plan, Actual: actual, Over: actual.Amount > plan.Amount}, ahead.Totals[m])
+	}
+	return out, nil
+}
+
+// unratedAhead lists the currencies without a rate among bills and goals still to be paid.
+func (c calendar) unratedAhead(bills []domain.Recurring, goals []domain.Goal) []string {
+	var codes []string
+	for _, bill := range bills {
+		if bill.Active() && bill.Amount.IsNegative() && !bill.NextDue.IsZero() {
+			codes = append(codes, bill.Amount.Currency)
+		}
+	}
+	for _, goal := range goals {
+		if !goal.Archived && goal.IsFinancial() {
+			codes = append(codes, goal.TargetAmount.Currency)
+		}
+	}
+	return c.missing(codes)
+}

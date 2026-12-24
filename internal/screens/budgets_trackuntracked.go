@@ -5,7 +5,7 @@
 package screens
 
 import (
-	"fmt"
+	"context"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
@@ -14,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/id"
+	budgetkernel "github.com/monstercameron/CashFlux/internal/kernel/budgets"
 	"github.com/monstercameron/CashFlux/internal/money"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/uistate"
@@ -118,7 +119,7 @@ func trackUntrackedForm(_ trackUntrackedFormProps) ui.Node {
 		if settings.BaseCurrency != "" {
 			base = settings.BaseCurrency
 		}
-		rates = currency.Rates{Base: base, Rates: settings.FXRates}
+		rates = settings.RatesIn(base)
 		appRevision = app.Rev()
 	}
 	wStart, wEnd := vw.Range()
@@ -185,7 +186,7 @@ func trackUntrackedForm(_ trackUntrackedFormProps) ui.Node {
 	}
 	applyFn = func() {
 		if err := applyTrackUntracked(app, cands, base, rates, activeMemberID, wStart, rowsAtom.Get, rowsAtom.Set, func() { openAtom.Set(false) }); err != nil {
-			uistate.PostNotice(budgetErrorText(err), true)
+			uistate.PostNotice(uistate.KernelProblem(err), true)
 		}
 	}
 
@@ -269,20 +270,40 @@ func renderTrackUntrackedSheetWithScope(scopeToggle ui.Node, introText string, b
 }
 
 func applyTrackUntracked(app *appstate.App, cands []untracked.Candidate, base string, rates currency.Rates, activeMemberID string, ref time.Time, readRows func() string, clearRows func(string), close func()) error {
-	live := parseTrackRows(readRows())
-	creates, updates, err := planTrackUntracked(cands, live, app.Budgets(), base, rates, activeMemberID)
+	host, err := uistate.Kernel()
 	if err != nil {
 		return err
 	}
-	writes := append(updates, creates...)
-	n := len(writes)
-	if n > 0 {
-		if err := app.PutBudgetsAtomicAt(writes, ref); err != nil {
-			return fmt.Errorf("track untracked: save budgets: %w", err)
+	forms, err := host.Budgets.Forms(context.Background(), ref)
+	if err != nil {
+		return err
+	}
+	// Raise what each budget has in the period that is looked at, not what is planned for later.
+	seen := make(map[string]budgetkernel.Form, len(forms))
+	for _, form := range forms {
+		seen[form.ID] = form
+	}
+	budgets := app.Budgets()
+	for i := range budgets {
+		budgets[i].Limit = seen[budgets[i].ID].Amount
+	}
+	creates, updates, err := planTrackUntracked(cands, parseTrackRows(readRows()), budgets, base, rates, activeMemberID)
+	if err != nil {
+		return err
+	}
+	plan := budgetkernel.Plan{Day: ref}
+	for _, b := range creates {
+		plan.New = append(plan.New, proposedBudget(b))
+	}
+	for _, b := range updates {
+		plan.Changes = append(plan.Changes, budgetkernel.Change{ID: b.ID, Stamp: seen[b.ID].Stamp, Amount: b.Limit, AlsoCountIDs: b.TrackedCategoryIDs()})
+	}
+	if n := len(creates) + len(updates); n > 0 {
+		receipt, err := host.Budgets.SavePlan(context.Background(), plan)
+		if err != nil {
+			return err
 		}
-		uistate.PostUndoable(uistate.TN("track.appliedOne", "track.appliedOther", n))
-		uistate.RequestPersist()
-		uistate.BumpDataRevision()
+		uistate.PostKernelUndo(uistate.TN("track.appliedOne", "track.appliedOther", n), receipt)
 	}
 	clearRows("")
 	close()
@@ -314,7 +335,7 @@ func trackUntrackedRow(props trackUntrackedRowProps) ui.Node {
 	toggleRaise := ui.UseEvent(func() { props.OnChange(r.ToggleRaise()) })
 	raiseOnChange := OnChange(toggleRaise)
 	setAmount := ui.UseEvent(func(s string) {
-		props.OnChange(budgetview.TrackAmountEdit(r, s, props.Base))
+		props.OnChange(budgetview.TrackAmountEdit(r, s, props.Base, uistate.Units()))
 	})
 	setDest := ui.UseEvent(func(s string) { props.OnChange(r.WithDestination(s)) })
 

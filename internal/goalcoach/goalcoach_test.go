@@ -3,169 +3,104 @@
 package goalcoach
 
 import (
+	"math"
+	"slices"
 	"testing"
 	"time"
+
+	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/goals"
+	"github.com/monstercameron/CashFlux/internal/money"
 )
 
-var now = time.Date(2026, time.August, 16, 12, 0, 0, 0, time.UTC)
-
-func on(y int, m time.Month, d int) time.Time {
-	return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
-}
-
-// The silences are the feature. Each of these is a case where a tracker that
-// commented would become one you stop opening.
-
-func TestAPausedGoalIsNeverNagged(t *testing.T) {
-	g := Goal{ID: "g", Name: "Holiday", TargetMinor: 100000, MonthlyMinor: 1000,
-		TargetDate: on(2026, time.October, 1), PausedUntil: on(2026, time.December, 1)}
-	if got := Coach(g, now); !got.Silent() {
-		t.Fatalf("a paused goal produced %v — pausing was the household's decision", got.Kind)
+// The silences are the feature: a tracker that commented on every goal would become one you stop
+// opening. The rest is told from the money that is there, whatever currency it is in.
+func TestOnlyAGoalThatNeedsADecisionCounts(t *testing.T) {
+	now := time.Date(2026, time.August, 16, 12, 0, 0, 0, time.UTC)
+	usd := func(minor int64) money.Money { return money.New(minor, "USD") }
+	// $1,000 by December 16th is $200.00 a month from August to December, as on the Goals page. The first
+	// day of December comes before that day, so December counts. This test had $250.00 for four months,
+	// which was the old rule beside the one of the Goals page (#731).
+	goal := func(saved, monthly money.Money) domain.Goal {
+		return domain.Goal{ID: "g", Name: "Car", TargetAmount: usd(100_000), CurrentAmount: saved, MonthlyContribution: monthly,
+			TargetDate: time.Date(2026, time.December, 16, 0, 0, 0, 0, time.UTC)}
+	}
+	with := func(g domain.Goal, edit func(*domain.Goal)) domain.Goal { edit(&g); return g }
+	behind := goal(usd(0), usd(10_000))
+	cases := []struct {
+		name  string
+		goal  domain.Goal
+		kind  Kind
+		extra int64
+		count int
+	}{
+		{"behind", behind, KindBehind, 10_000, 1},
+		{"no planned amount", goal(usd(0), usd(0)), KindUnfunded, 0, 1},
+		{"reached", goal(usd(100_000), usd(0)), KindReached, 0, 1},
+		{"in time", goal(usd(0), usd(25_000)), KindAhead, 0, 0},
+		{"early", goal(usd(0), usd(90_000)), KindAhead, 0, 0},
+		{"in time with money set aside", with(goal(usd(40_000), usd(100)), func(g *domain.Goal) {
+			g.Allocations = []domain.GoalAllocation{{AccountID: "a", Amount: usd(59_900)}}
+		}), KindAhead, 0, 0},
+		{"in time with euros", goal(money.New(50_000, "EUR"), usd(10_000)), KindAhead, 0, 0},
+		{"a currency without a rate", goal(money.New(50_000, "GBP"), usd(10_000)), KindUnavailable, 0, 0},
+		{"paused", with(behind, func(g *domain.Goal) { g.PausedUntil = now.AddDate(0, 2, 0) }), KindSilent, 0, 0},
+		{"no date", with(behind, func(g *domain.Goal) { g.TargetDate = time.Time{} }), KindSilent, 0, 0},
+		{"date passed", with(behind, func(g *domain.Goal) { g.TargetDate = now.AddDate(0, -1, 0) }), KindSilent, 0, 0},
+		{"archived", with(behind, func(g *domain.Goal) { g.Archived = true }), KindSilent, 0, 0},
+		{"reviewed two days ago", with(behind, func(g *domain.Goal) { g.LastReviewedAt = now.AddDate(0, 0, -2) }), KindSilent, 0, 0},
+		{"reviewed a month ago", with(behind, func(g *domain.Goal) { g.LastReviewedAt = now.AddDate(0, 0, -30) }), KindBehind, 10_000, 1},
+		{"reached, and said so an hour ago", with(goal(usd(100_000), usd(0)), func(g *domain.Goal) { g.LastReviewedAt = now.Add(-time.Hour) }), KindSilent, 0, 0},
+	}
+	var all []domain.Goal
+	total := 0
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.25})}
+	for _, tt := range cases {
+		t.Run(tt.name, func(t *testing.T) {
+			reviews := ReviewAll([]domain.Goal{tt.goal}, nil, rates, now)
+			if r := reviews[0]; r.Kind != tt.kind || r.Extra.Amount != tt.extra {
+				t.Errorf("kind %d and %v more a month, want %d and %d", r.Kind, r.Extra, tt.kind, tt.extra)
+			}
+			got, left := Undecided(reviews)
+			if got != tt.count {
+				t.Errorf("%d goals need a decision, want %d", got, tt.count)
+			}
+			if (len(left) == 1) != (tt.kind == KindUnavailable) {
+				t.Errorf("left out %+v", left)
+			}
+		})
+		all = append(all, tt.goal)
+		total += tt.count
+	}
+	reviews := ReviewAll(all, nil, rates, now)
+	if got, left := Undecided(reviews); got != total || len(left) != 1 || !slices.Equal(left[0].Missing, []string{"GBP"}) {
+		t.Errorf("%d of all the goals need a decision, want %d, and %+v left out", got, total, left)
+	}
+	if reviews[0].Kind != KindUnavailable || reviews[1].Kind != KindBehind || reviews[len(reviews)-1].Kind != KindSilent {
+		t.Error("what matters most does not come first")
 	}
 }
 
-func TestAGoalWithNoDeadlineCannotBeBehind(t *testing.T) {
-	// Saying it is behind would invent a commitment nobody made.
-	g := Goal{ID: "g", Name: "Rainy day", TargetMinor: 500000, SavedMinor: 1000, MonthlyMinor: 100}
-	if got := Coach(g, now); !got.Silent() {
-		t.Fatalf("a goal with no deadline produced %v", got.Kind)
-	}
-}
-
-func TestAGoalSeenRecentlyIsLeftAlone(t *testing.T) {
-	g := Goal{ID: "g", Name: "Car", TargetMinor: 100000, MonthlyMinor: 100,
-		TargetDate: on(2026, time.December, 1), LastCheckedAt: now.Add(-48 * time.Hour)}
-	if got := Coach(g, now); !got.Silent() {
-		t.Fatalf("a goal coached two days ago produced %v again", got.Kind)
-	}
-	// Past the quiet period it speaks again.
-	g.LastCheckedAt = now.Add(-30 * 24 * time.Hour)
-	if got := Coach(g, now); got.Silent() {
-		t.Fatal("a goal not seen for a month stayed silent")
-	}
-}
-
-func TestAnArchivedGoalSaysNothing(t *testing.T) {
-	g := Goal{ID: "g", Name: "Old", TargetMinor: 100, Archived: true, TargetDate: on(2026, time.December, 1)}
-	if got := Coach(g, now); !got.Silent() {
-		t.Fatalf("an archived goal produced %v", got.Kind)
-	}
-}
-
-func TestAPassedDeadlineProposesNothing(t *testing.T) {
-	// Proposing a monthly increase for a goal already due is arithmetic pretending
-	// to be advice — the household can see the date has gone.
-	g := Goal{ID: "g", Name: "Late", TargetMinor: 100000, SavedMinor: 1000,
-		MonthlyMinor: 500, TargetDate: on(2026, time.July, 1)}
-	if got := Coach(g, now); !got.Silent() {
-		t.Fatalf("a passed deadline produced %v", got.Kind)
-	}
-}
-
-func TestABehindGoalProposesTheExtraThatWouldFixIt(t *testing.T) {
-	// $1,000 needed over 4 months on $100/month: short by $600, needs $250/month,
-	// which is $150 more than the current plan.
-	g := Goal{ID: "g", Name: "Car", TargetMinor: 100000, SavedMinor: 0,
-		MonthlyMinor: 10000, TargetDate: on(2026, time.December, 16)}
-	got := Coach(g, now)
-	if got.Kind != KindBehind {
-		t.Fatalf("kind = %v, want behind", got.Kind)
-	}
-	if got.MonthsRemaining != 4 {
-		t.Fatalf("months = %d, want 4", got.MonthsRemaining)
-	}
-	if got.ShortfallMinor != 60000 {
-		t.Fatalf("shortfall = %d, want 60000", got.ShortfallMinor)
-	}
-	if got.SuggestedMonthlyMinor != 25000 || got.ExtraMonthlyMinor != 15000 {
-		t.Fatalf("proposal = %d/mo (%d more), want 25000/15000", got.SuggestedMonthlyMinor, got.ExtraMonthlyMinor)
-	}
-}
-
-func TestTheProposalNeverLandsAPennyShort(t *testing.T) {
-	// $1,000 over 3 months is $333.34, not $333.33 — rounding down would miss the
-	// deadline by a cent, which is the one outcome the proposal exists to prevent.
-	g := Goal{ID: "g", Name: "Odd", TargetMinor: 100000, MonthlyMinor: 1,
-		TargetDate: on(2026, time.November, 16)}
-	got := Coach(g, now)
-	if got.SuggestedMonthlyMinor*int64(got.MonthsRemaining) < 100000-1 {
-		t.Fatalf("%d/mo × %d months does not cover 100000", got.SuggestedMonthlyMinor, got.MonthsRemaining)
-	}
-}
-
-func TestAnUnfundedGoalWithADeadlineIsTheOneCaseWorthRaising(t *testing.T) {
-	g := Goal{ID: "g", Name: "Wedding", TargetMinor: 120000, TargetDate: on(2026, time.December, 16)}
-	got := Coach(g, now)
-	if got.Kind != KindUnfunded {
-		t.Fatalf("kind = %v, want unfunded", got.Kind)
-	}
-	if got.SuggestedMonthlyMinor != 30000 {
-		t.Fatalf("suggested = %d, want 30000 over 4 months", got.SuggestedMonthlyMinor)
-	}
-}
-
-func TestAnOnTrackGoalIsAcknowledgedNotAdvised(t *testing.T) {
-	g := Goal{ID: "g", Name: "Laptop", TargetMinor: 100000, MonthlyMinor: 25000,
-		TargetDate: on(2026, time.December, 16)}
-	got := Coach(g, now)
-	if got.Kind != KindOnTrack {
-		t.Fatalf("kind = %v, want on track", got.Kind)
-	}
-	if got.ExtraMonthlyMinor != 0 {
-		t.Fatalf("an on-track goal was given an adjustment to make: %+v", got)
-	}
-}
-
-func TestAGoalLandingEarlyIsNoticed(t *testing.T) {
-	// Finishing ahead is the household's own doing, and noticing it is the
-	// cheapest encouragement the app can offer.
-	g := Goal{ID: "g", Name: "Laptop", TargetMinor: 100000, MonthlyMinor: 90000,
-		TargetDate: on(2026, time.December, 16)}
-	if got := Coach(g, now); got.Kind != KindAhead {
-		t.Fatalf("kind = %v, want ahead", got.Kind)
-	}
-}
-
-func TestAFundedGoalIsCelebratedOnce(t *testing.T) {
-	g := Goal{ID: "g", Name: "Done", TargetMinor: 100000, SavedMinor: 100000,
-		TargetDate: on(2026, time.December, 16)}
-	if got := Coach(g, now); got.Kind != KindReached {
-		t.Fatalf("kind = %v, want reached", got.Kind)
-	}
-	// And then left alone.
-	g.LastCheckedAt = now.Add(-time.Hour)
-	if got := Coach(g, now); !got.Silent() {
-		t.Fatalf("a goal celebrated an hour ago said %v again", got.Kind)
-	}
-}
-
-func TestCoachAllReturnsOnlyWhatIsWorthSayingMostUrgentFirst(t *testing.T) {
-	goals := []Goal{
-		{ID: "ok", Name: "On track", TargetMinor: 100000, MonthlyMinor: 25000, TargetDate: on(2026, time.December, 16)},
-		{ID: "paused", Name: "Paused", TargetMinor: 100000, TargetDate: on(2026, time.December, 16), PausedUntil: on(2027, time.January, 1)},
-		{ID: "small", Name: "Slightly behind", TargetMinor: 100000, MonthlyMinor: 24000, TargetDate: on(2026, time.December, 16)},
-		{ID: "big", Name: "Well behind", TargetMinor: 400000, MonthlyMinor: 10000, TargetDate: on(2026, time.December, 16)},
-		{ID: "none", Name: "No deadline", TargetMinor: 100000},
-	}
-	got := CoachAll(goals, now)
-	if len(got) != 3 {
-		t.Fatalf("notes = %d (%+v), want the two behind and the one on track", len(got), got)
-	}
-	if got[0].GoalID != "big" || got[1].GoalID != "small" {
-		t.Fatalf("order = %s,%s — the biggest shortfall should lead", got[0].GoalID, got[1].GoalID)
-	}
-	if got[2].Kind != KindOnTrack {
-		t.Fatalf("last note = %v, want the acknowledgement last", got[2].Kind)
-	}
-}
-
-func TestWholeMonthsRoundsDownSoNoGoalIsToldItHasLonger(t *testing.T) {
-	// 16 August to 15 December is three whole months and most of a fourth; telling
-	// the household four would understate what they need to put aside each month.
-	if got := wholeMonthsBetween(now, on(2026, time.December, 15)); got != 3 {
-		t.Fatalf("months = %d, want 3", got)
-	}
-	if got := wholeMonthsBetween(now, on(2026, time.December, 16)); got != 4 {
-		t.Fatalf("months = %d, want 4 on the exact day", got)
+func TestWhatAGoalIsMissing(t *testing.T) {
+	now := time.Date(2026, 7, 10, 0, 0, 0, 0, time.UTC)
+	yen := domain.Goal{ID: "g", Name: "Trip", TargetAmount: money.New(100_000, "USD"), CurrentAmount: money.New(1000, "JPY"),
+		MonthlyContribution: money.New(500, "CHF"), TargetDate: now.AddDate(1, 0, 0)}
+	trip := domain.Goal{ID: "t", Name: "Trip", TargetAmount: money.New(300_000, "JPY"), CurrentAmount: money.New(50_000, "USD"),
+		TargetDate: now.AddDate(1, 0, 0)}
+	huge := yen
+	huge.CurrentAmount, huge.MonthlyContribution = money.New(1, "USD"), money.Money{}
+	huge.Allocations = []domain.GoalAllocation{{Amount: money.New(math.MaxInt64, "USD")}}
+	for name, c := range map[string]struct {
+		goal domain.Goal
+		want []string
+	}{
+		"rates":                      {yen, []string{"CHF", "JPY"}},
+		"target without a rate":      {trip, []string{"JPY"}},
+		"amounts that do not add up": {huge, nil},
+	} {
+		if r := ReviewGoal(c.goal, goals.TaskSummary{}, currency.Rates{Base: "USD"}, now); r.Kind != KindUnavailable || !slices.Equal(r.Missing, c.want) {
+			t.Errorf("%s: %+v", name, r)
+		}
 	}
 }

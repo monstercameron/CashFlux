@@ -96,26 +96,6 @@ func TestLevelValid(t *testing.T) {
 	}
 }
 
-func TestTrailingAverageMinor(t *testing.T) {
-	cases := []struct {
-		name    string
-		monthly []int64
-		want    int64
-	}{
-		{"empty", nil, 0},
-		{"single", []int64{100000}, 100000},
-		{"average", []int64{90000, 100000, 110000}, 100000},
-		{"truncates", []int64{100, 100, 101}, 100},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			if got := TrailingAverageMinor(c.monthly); got != c.want {
-				t.Fatalf("TrailingAverageMinor = %d, want %d", got, c.want)
-			}
-		})
-	}
-}
-
 func TestDriftExceeds(t *testing.T) {
 	cases := []struct {
 		name           string

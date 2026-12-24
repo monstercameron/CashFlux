@@ -59,7 +59,7 @@ func EmptyStateCTA(props emptyCTAProps) ui.Node {
 		if props.AddTarget == "transaction" {
 			if app := appstate.Default; app != nil && len(app.Accounts()) == 0 {
 				uistate.SetAddTarget("account")
-				uistate.PostNotice("Add an account first, then record your first transaction.", false)
+				uistate.PostNotice(uistate.T("empty.addAccountFirst"), false)
 				return
 			}
 			uistate.SetQuickAdd(true)

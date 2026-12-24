@@ -4,6 +4,7 @@ package appstate
 
 import (
 	"bytes"
+	"strings"
 	"testing"
 	"time"
 
@@ -349,5 +350,65 @@ func TestLegacyAccountDocumentSurvivesBlobBackedRestore(t *testing.T) {
 	got, err := destination.GetBlobForArtifact(art.ID)
 	if err != nil || !bytes.Equal(got, want) {
 		t.Fatalf("legacy document restore bytes = %q, %v", got, err)
+	}
+}
+
+// The original of a table is kept beside its record like a picture, so every way out of the device has to
+// carry it, and a file that cannot be carried is named the way the person knows it (#606).
+func TestOriginalOfATableTravels(t *testing.T) {
+	original := []byte("Day;Amount\r\n01.02.2026;\"1,50\"\r\n")
+	from, blobs := newApp(t, false), newMemBlobStore()
+	from.SetBlobStore(blobs)
+	if err := blobs.Put("table", "text/csv", original); err != nil {
+		t.Fatal(err)
+	}
+	if err := from.PutArtifact(domain.Artifact{
+		ID: "table", Name: "February", File: "feb.csv", Kind: artifacts.KindCSV, MIME: "text/csv", Size: len(original), Digest: "abc",
+		Columns: []string{"Day", "Amount"}, Rows: [][]string{{"01.02.2026", "1,50"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	arrives := func(name string, bring func(*App) error) {
+		t.Helper()
+		to, kept := newApp(t, false), newMemBlobStore()
+		to.SetBlobStore(kept)
+		if err := bring(to); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if _, got, _, _ := kept.Get("table"); !bytes.Equal(got, original) {
+			t.Errorf("%s: got %q", name, got)
+		}
+		if there := to.Artifacts(); len(there) != 1 || len(there[0].Bytes) != 0 || there[0].File != "feb.csv" || there[0].Digest != "abc" {
+			t.Errorf("%s: the record is %+v", name, there)
+		}
+	}
+	backup, err := from.ExportJSONWithBlobs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	arrives("a backup", func(to *App) error { return to.ImportJSONWithBlobs(backup) })
+	database, err := from.ExportSQLite()
+	if err != nil {
+		t.Fatal(err)
+	}
+	arrives("a database", func(to *App) error { return to.ImportSQLite(database) })
+	saved, err := from.ExportJSONRedacted()
+	if err != nil {
+		t.Fatal(err)
+	}
+	synced, err := from.CompleteArtifactSnapshot(saved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	arrives("a sync", func(to *App) error { return to.ImportJSONWithBlobs(synced) })
+
+	if err := blobs.Delete("table"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := from.ExportJSONWithBlobs(); err == nil || !strings.Contains(err.Error(), `"February"`) {
+		t.Errorf("a backup without the file: %v", err)
+	}
+	if missing := from.UnavailableArtifacts(); len(missing) != 1 || missing[0].Name != "February" {
+		t.Errorf("missing: %+v", missing)
 	}
 }

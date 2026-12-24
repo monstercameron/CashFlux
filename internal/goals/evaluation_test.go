@@ -15,7 +15,7 @@ import (
 )
 
 func TestEvaluateCoverageForeignReservationsAndParity(t *testing.T) {
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})}
 	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	for _, foreign := range []bool{false, true} {
 		g := mkGoalWithAlloc("g", 10000, 2000, alloc("a", 1000))
@@ -64,7 +64,7 @@ func TestEvaluateCoverageUnknownAndOverflowAreNotCompletion(t *testing.T) {
 func TestEvaluateCoverageAggregatesRoundingAndLegacyZero(t *testing.T) {
 	g := mkGoalWithAlloc("g", 100, 0, domain.GoalAllocation{Amount: money.New(1, "EUR")}, domain.GoalAllocation{Amount: money.New(1, "EUR")})
 	g.CurrentAmount = money.Money{}
-	c, err := EvaluateCoverage(g, currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.0 / 3}})
+	c, err := EvaluateCoverage(g, currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.0 / 3})})
 	if err != nil || c.SetAside.Amount != 1 || c.Covered.Amount != 1 || !c.SavedKnown {
 		t.Fatalf("aggregate rounding: %+v, %v", c, err)
 	}
@@ -88,7 +88,7 @@ func TestEvaluateGoalDeadlinePauseAndKinds(t *testing.T) {
 		t.Fatalf("fully reserved: %+v", e)
 	}
 	g.Allocations = nil
-	g.PausedUntil = now.Add(time.Hour)
+	g.PausedUntil = now.AddDate(0, 0, 1) // An hour was enough before: a pause ends with a day (#720).
 	if e := EvaluateGoal(g, TaskSummary{}, currency.Rates{}, now); e.State != StateCurrent || e.Pace != PacePaused {
 		t.Fatalf("pause: %+v", e)
 	}
@@ -122,7 +122,7 @@ func TestEvaluatedPlanUsesCoverageWithoutChangingGoal(t *testing.T) {
 	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	g := mkGoalWithAlloc("g", 10000, 1000, domain.GoalAllocation{Amount: money.New(1000, "EUR")})
 	g.TargetDate = now.AddDate(0, 7, 0)
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})}
 	e := EvaluateGoal(g, TaskSummary{}, rates, now)
 	if e.Err != nil || !e.HasMonthlyNeeded || e.MonthlyNeeded.Amount != 1000 {
 		t.Fatalf("needed: %+v", e)
@@ -147,5 +147,41 @@ func TestEvaluatedPlanUsesCoverageWithoutChangingGoal(t *testing.T) {
 	lo, hi, _, ok = e.SliderRange(g, rates)
 	if !ok || lo.Amount <= 0 || hi.Amount != math.MaxInt64 {
 		t.Fatalf("overflowed range: %v %v", lo, hi)
+	}
+}
+
+// A goal is not missed or overdue on its own target day, including later in that day (#854).
+func TestGoalIsNotMissedOnTargetDay(t *testing.T) {
+	day := time.Date(2026, 6, 30, 0, 0, 0, 0, time.UTC)
+	fin := mkGoalWithAlloc("g", 1000, 500)
+	fin.TargetDate = day
+	mile := domain.Goal{ID: "m", Name: "m", Kind: domain.GoalKindMilestone, TargetDate: day}
+
+	for _, tc := range []struct {
+		name      string
+		at        time.Time
+		wantState GoalState
+		wantPace  Pace
+	}{
+		{"day before", time.Date(2026, 6, 29, 0, 0, 0, 0, time.UTC), StateCurrent, PaceDueSoon},
+		{"target day midnight", time.Date(2026, 6, 30, 0, 0, 0, 0, time.UTC), StateCurrent, PaceDueSoon},
+		{"target day afternoon", time.Date(2026, 6, 30, 15, 30, 0, 0, time.UTC), StateCurrent, PaceDueSoon},
+		{"day after", time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC), StateMissed, PaceOverdue},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := EvaluateGoal(fin, TaskSummary{}, currency.Rates{Base: "USD"}, tc.at)
+			if e.State != tc.wantState || e.Pace != tc.wantPace {
+				t.Errorf("EvaluateGoal(fin): state=%s pace=%s, want %s %s", e.State, e.Pace, tc.wantState, tc.wantPace)
+			}
+			if got := Classify(fin, nil, tc.at); got != tc.wantState {
+				t.Errorf("Classify(fin) = %s, want %s", got, tc.wantState)
+			}
+			if got := ClassifyPace(fin, tc.at); got != tc.wantPace {
+				t.Errorf("ClassifyPace(fin) = %s, want %s", got, tc.wantPace)
+			}
+			if got := Classify(mile, nil, tc.at); got != tc.wantState {
+				t.Errorf("Classify(mile) = %s, want %s", got, tc.wantState)
+			}
+		})
 	}
 }

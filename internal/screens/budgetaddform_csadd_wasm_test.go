@@ -415,8 +415,10 @@ func TestCSADDStorageFailureUsesCatalogAndKeepsFormOpen(t *testing.T) {
 	}
 	byTestID(f, "form", "budget-add-form").Dispatch("onsubmit", render.Event{})
 	f.Stabilize()
+	// Who may change something is read from the household too (apphost.Acting), so the refusal comes
+	// before the write that would fail, and it says why.
 	message := f.ByID("budget-err")
-	if message == nil || message.Text() != uistate.T("budgets.writeFailed") || done != 0 {
+	if message == nil || message.Text() != uistate.T("kernel.unread") || done != 0 {
 		t.Fatal(message, done, f.Text())
 	}
 }

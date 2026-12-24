@@ -17,7 +17,7 @@ func TestProjectWithGoalRatesUsesConvertedRemainingWithoutMutation(t *testing.T)
 		Allocations: []domain.GoalAllocation{{AccountID: "foreign", Amount: money.New(400, "EUR")}}}
 	before := goal
 	before.Allocations = append([]domain.GoalAllocation(nil), goal.Allocations...)
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})}
 	projection := ProjectWithGoalRates(nil, []domain.Goal{goal}, 2026, 10, "USD", rates)
 	if projection.Error != nil || projection.GoalsByCategory["food"][10] != 100 || projection.GoalsByCategory["food"][11] != 0 {
 		t.Fatalf("rate-aware remaining should require $1 in November: %+v", projection)
@@ -51,7 +51,7 @@ func TestProjectWithGoalRatesReportsUnknownCoverageInsteadOfZero(t *testing.T) {
 func TestProjectWithGoalRatesPreservesKnownExplicitContributions(t *testing.T) {
 	goal := domain.Goal{ID: "explicit", CategoryID: "food", TargetAmount: usd(1000), CurrentAmount: usd(100), MonthlyContribution: money.New(100, "EUR"),
 		Allocations: []domain.GoalAllocation{{Amount: money.New(2000, "JPY")}}}
-	projection := ProjectWithGoalRates(nil, []domain.Goal{goal}, 2026, 10, "USD", currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}})
+	projection := ProjectWithGoalRates(nil, []domain.Goal{goal}, 2026, 10, "USD", currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})})
 	if projection.Error != nil || projection.GoalsByCategory["food"][10] != 200 || projection.GoalsByCategory["food"][11] != 200 {
 		t.Fatalf("known explicit contributions incorrectly depended on unknown coverage: %+v", projection)
 	}

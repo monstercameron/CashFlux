@@ -1,0 +1,278 @@
+// SPDX-License-Identifier: MIT
+
+package budgets
+
+import (
+	"context"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
+
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
+
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
+)
+
+// answer says what is left and what went over. Without budgets the empty view speaks for it.
+func (p *plan) answer(ctx context.Context, page budgets.Page) *design.Opening {
+	if page.Opening.Case == "" || page.Opening.Case == budgets.NoBudgets {
+		return nil
+	}
+	out := &design.Opening{Answer: slices.Concat(standing(ctx, page), partial(page), unplanned(page))}
+	if page.Method == budgets.ZeroBased {
+		out.Answer = slices.Concat(unplanned(page), standing(ctx, page), partial(page))
+	}
+	if p.canEdit() {
+		out.Links = p.nextSteps(page)
+	}
+	for _, concern := range page.Concerns {
+		if need, known := p.need(ctx, concern, page); known {
+			out.Attention = append(out.Attention, need)
+		}
+	}
+	return out
+}
+
+// nextSteps are the ways on from the answer: to give the rest of the income a job, or to say what the method
+// needs to know first.
+func (p *plan) nextSteps(page budgets.Page) []widgets.Action {
+	allocate := widgets.Action{ID: "allocate", Label: kit.Msg("web.budgets.plan.allocate"), Href: "/allocate"}
+	switch {
+	case page.Opening.Case == budgets.FlexUnset:
+		return []widgets.Action{{ID: "change", Label: kit.Msg("web.budgets.flex.set"), Href: panel{verb: openVerb, id: everydayID}.href()}}
+	case earnsNothing(page):
+		return []widgets.Action{{ID: "income", Label: kit.Msg("web.budgets.plan.setIncome"), Href: panel{verb: openVerb, id: rulesID}.href()}}
+	case !spare(page):
+		return nil
+	case page.Method == budgets.ZeroBased:
+		plan := widgets.Action{ID: "plan", Label: kit.Msg("web.budgets.next.title", i18n.Str("month", design.Month(page.From))), Href: panel{verb: openVerb, id: planID}.href()}
+		return []widgets.Action{plan, allocate}
+	}
+	return []widgets.Action{allocate}
+}
+
+func say(key string, parts ...design.Part) design.Sentence {
+	return design.Say("web.budgets.answer."+key, parts...)
+}
+
+// sum is a total inside a sentence.
+func sum(name string, total kernel.Total, tone design.Tone) design.Part {
+	return design.Figure(name, design.AmountText(total.Amount), tone)
+}
+
+// lasting is what is left of all budgets together, and whether it lasts to the end. What went over
+// stands below it, with what to do about it.
+func lasting(ctx context.Context, page budgets.Page) []design.Sentence {
+	whole, day := page.Whole, design.Word("day", design.Day(ctx, page.To, page.Today))
+	left := sum("amount", whole.Left, design.Plain)
+	switch {
+	case whole.Left.Amount.IsNegative():
+		return []design.Sentence{say("whole.over", design.Figure("amount", design.AmountText(whole.Left.Amount.Abs()), design.Bad), design.Word("month", design.Month(page.From)))}
+	case whole.Left.Amount.IsZero():
+		return []design.Sentence{say("spent", day)}
+	case whole.DaysLeft == 0:
+		return []design.Sentence{say("whole.last", left)}
+	}
+	holds := "whole.left"
+	if page.Method == budgets.Envelope {
+		holds = "whole.envelopes"
+	}
+	out := []design.Sentence{say(holds, left, day)}
+	bills, each := design.Word("bills", design.AmountText(whole.Bills.Amount)), design.Word("each", design.AmountText(whole.PerDay))
+	switch {
+	case whole.PerDay.IsPositive() && whole.Bills.Amount.IsPositive():
+		out = append(out, say("whole.billsAndDay", bills, each))
+	case whole.PerDay.IsPositive():
+		out = append(out, say("whole.day", each))
+	case whole.Bills.Amount.IsPositive():
+		out = append(out, say("whole.bills", bills))
+	}
+	switch {
+	case whole.TooEarly:
+	case !whole.Lasts && !whole.RunsOut.IsZero():
+		out = append(out, say("whole.runsOut", design.Figure("day", design.Day(ctx, whole.RunsOut, page.Today), design.Watch)))
+	case !whole.Lasts:
+		out = append(out, say("whole.aside", design.Word("amount", roughly(whole.EndsWith.Abs()))))
+	case whole.EndsWith.IsPositive():
+		out = append(out, say("whole.lasts", design.Word("amount", roughly(whole.EndsWith))))
+	default:
+		out = append(out, say("whole.just"))
+	}
+	return out
+}
+
+func standing(ctx context.Context, page budgets.Page) []design.Sentence {
+	if page.Whole != nil {
+		return lasting(ctx, page)
+	}
+	o := page.Opening
+	day := design.Word("day", design.Day(ctx, page.To, page.Today))
+	month := design.Word("month", design.Month(page.From))
+	plain, bad := sum("amount", o.Amount, design.Plain), sum("amount", o.Amount, design.Bad)
+	rest := func(first design.Sentence) []design.Sentence {
+		if o.Left.Amount.IsPositive() {
+			return []design.Sentence{first, say("rest", design.Word("left", design.AmountText(o.Left.Amount)), day)}
+		}
+		return []design.Sentence{first}
+	}
+	switch o.Case {
+	case budgets.AllFine:
+		return []design.Sentence{say("fine", sum("amount", o.Left, design.Plain), day)}
+	case budgets.OneOver:
+		return rest(say("over", design.Word("budget", o.Budget), bad))
+	case budgets.ManyOver:
+		return rest(design.SayCount("web.budgets.answer.overMany", o.Count, bad))
+	case budgets.NothingLeft:
+		return []design.Sentence{say("spent", day)}
+	case budgets.OnlySaving:
+		return []design.Sentence{say("saving", plain, design.Word("of", design.AmountText(o.Of.Amount)))}
+	case budgets.PastFine:
+		return []design.Sentence{say("past.fine", plain, month)}
+	case budgets.PastOver:
+		return []design.Sentence{say("past.over", bad, month)}
+	case budgets.NextFits:
+		return []design.Sentence{say("next.fits", plain, month, design.Word("of", design.AmountText(o.Of.Amount)))}
+	case budgets.NextOver:
+		return []design.Sentence{say("next.over", bad, month)}
+	case budgets.NextPlain:
+		return []design.Sentence{say("next.plain", plain, month)}
+	case budgets.FlexLeft:
+		return []design.Sentence{say("flex.left", plain, day)}
+	case budgets.FlexOver:
+		return []design.Sentence{say("flex.over", bad)}
+	case budgets.FlexUnset:
+		if page.Pool != nil && page.Pool.NoRate != "" {
+			return []design.Sentence{say("flex.noRate", design.Word("currency", page.Pool.NoRate))}
+		}
+		return []design.Sentence{say("flex.none")}
+	case budgets.NoRates:
+		return []design.Sentence{say("unknown", design.Word("currencies", strings.Join(o.Left.Missing, ", ")))}
+	}
+	return nil
+}
+
+// partial names the currencies the amounts leave out.
+func partial(page budgets.Page) []design.Sentence {
+	o := page.Opening
+	missing := slices.Concat(o.Amount.Missing, o.Left.Missing, o.Of.Missing)
+	if whole := page.Whole; whole != nil {
+		missing = append(missing, slices.Concat(whole.Left.Missing, whole.Bills.Missing)...)
+	}
+	if len(missing) == 0 || o.Case == budgets.NoRates {
+		return nil
+	}
+	slices.Sort(missing)
+	return []design.Sentence{say("partial", design.Word("currencies", strings.Join(slices.Compact(missing), ", ")))}
+}
+
+// spare reports that some of the income has no job yet and can still get one.
+func spare(page budgets.Page) bool {
+	return page.Pool == nil && page.Phase != budgets.Past && page.Unassigned != nil && page.Unassigned.IsPositive()
+}
+
+// earnsNothing reports that a plan for all the income has no income to go by.
+func earnsNothing(page budgets.Page) bool {
+	return page.Method == budgets.ZeroBased && page.Phase != budgets.Past && page.Income.Complete() && !page.Income.Amount.IsPositive()
+}
+
+// unplanned is about the income without a job. That more was given out than comes in is said below,
+// with what to do about it.
+func unplanned(page budgets.Page) []design.Sentence {
+	switch free := page.Unassigned; {
+	case earnsNothing(page):
+		return []design.Sentence{say("noIncome")}
+	case spare(page) && page.Method == budgets.ZeroBased:
+		return []design.Sentence{say("toPlan.month", design.Figure("amount", design.AmountText(*free), design.Plain), design.Word("month", design.Month(page.From)))}
+	case spare(page):
+		return []design.Sentence{say("toPlan", design.Word("amount", design.AmountText(*free)))}
+	case page.Method == budgets.ZeroBased && page.Phase != budgets.Past && free != nil && free.IsZero():
+		return []design.Sentence{say("allPlanned")}
+	}
+	return nil
+}
+
+// need words a concern and offers what settles it. It leaves out what this person can do nothing
+// about.
+func (p *plan) need(ctx context.Context, c budgets.Concern, page budgets.Page) (design.Attention, bool) {
+	out := design.Attention{ID: "need-" + string(c.Kind) + "-" + c.BudgetID, Tone: design.Watch}
+	parts := []design.Part{
+		design.Word("budget", c.Budget), design.Figure("amount", design.AmountText(c.Amount), design.Plain),
+		design.Word("day", design.Day(ctx, c.Day, page.Today)), design.Word("month", design.Month(c.Day)), design.Word("currencies", strings.Join(c.Missing, ", ")),
+	}
+	act := func(key string, href string) {
+		out.Action = widgets.Action{ID: "act-" + string(c.Kind), Label: kit.Msg("web.budgets." + key), Href: href}
+	}
+	see := func() { act("alert.see", panel{verb: openVerb, id: c.BudgetID}.href()) }
+	move := func(id string) {
+		if act("row.move", panel{verb: coverVerb, id: id}.href()); !page.CanEdit {
+			see()
+		}
+	}
+	text := func(key string, count int) {
+		if out.Text = design.Say("web.budgets.alert."+key, parts...); count > 0 {
+			out.Text = design.SayCount("web.budgets.alert."+key, count, parts...)
+		}
+	}
+	switch c.Kind {
+	case budgets.IsOver:
+		out.Tone = design.Bad
+		move(c.BudgetID)
+		text("over", c.DaysLeft)
+	case budgets.EndsOver:
+		out.Tone = design.Bad
+		move(c.BudgetID)
+		text("over.last", 0)
+	case budgets.EndedOver:
+		out.Tone = design.Bad
+		move(c.BudgetID)
+		text("over.past", 0)
+	case budgets.SeveralOver:
+		out.Tone = design.Bad
+		if move(everyID); !page.CanEdit {
+			act("alert.see", panel{verb: openVerb, id: page.Budgets[0].ID}.href()) // the worst comes first
+		}
+		text("many", c.Count)
+	case budgets.BillsShort:
+		move(c.BudgetID)
+		text("bills", 0)
+	case budgets.TooFastNow:
+		see()
+		text("pace", 0)
+	case budgets.RateMissing:
+		act("alert.rate.add", "/settings?view=currencies")
+		text("rate", c.Count)
+		return out, page.CanEdit
+	case budgets.PlanTooBig:
+		act("alert.replan", panel{verb: openVerb, id: planID}.href())
+		text("plan", 0)
+		return out, page.CanEdit
+	case budgets.IncomeLate:
+		act("alert.lower", p.elsewhere("month", page.From.Format("2006-01"), openVerb, adjustID, byKey, strconv.Itoa(c.Hundredths)))
+		text("income", 0)
+		return out, page.CanEdit && c.Hundredths != 0
+	case budgets.LeftoverWaits:
+		act("alert.decide", p.elsewhere("month", c.Day.Format("2006-01"), openVerb, closeID))
+		text("leftover", 0)
+		return out, page.CanEdit
+	case budgets.FundsShort:
+		act("alert.goals", "/goals")
+		text("funds", 0)
+	default:
+		return out, false
+	}
+	return out, true
+}
+
+// roughly is an amount without cents, as a forecast deserves, but never a bare zero.
+func roughly(m money.Money) string {
+	if text := design.Whole(m); text != design.Whole(money.Zero(m.Currency)) {
+		return text
+	}
+	return design.AmountText(m)
+}

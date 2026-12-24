@@ -16,27 +16,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/store"
 )
 
-func TestInstitutionReassignOnDelete(t *testing.T) {
-	app := newApp(t, false)
-	if err := app.PutInstitution(domain.Institution{ID: "chase", Name: "Chase"}); err != nil {
-		t.Fatalf("put institution: %v", err)
-	}
-	acc := domain.Account{ID: "a1", Name: "Checking", Currency: "USD", Class: domain.ClassAsset, Type: domain.TypeChecking, OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, InstitutionID: "chase"}
-	if err := app.PutAccount(acc); err != nil {
-		t.Fatalf("put account: %v", err)
-	}
-	if err := app.DeleteInstitution("chase"); err != nil {
-		t.Fatalf("delete institution: %v", err)
-	}
-	got := app.Accounts()
-	if len(got) != 1 || got[0].InstitutionID != "" {
-		t.Errorf("account should fall back to no-institution, got %+v", got)
-	}
-	if len(app.Institutions()) != 0 {
-		t.Errorf("institution should be deleted")
-	}
-}
-
 func TestProjectAccountLowPoint(t *testing.T) {
 	app := newApp(t, false)
 	asOf := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
@@ -120,43 +99,9 @@ func TestProjectAccountMatchesAccountview(t *testing.T) {
 	}
 }
 
-func TestDocExpiryReconcile(t *testing.T) {
-	app := newApp(t, false)
-	now := time.Date(2026, 3, 20, 0, 0, 0, 0, time.UTC)
-	acc := domain.Account{ID: "a1", Name: "Car", Currency: "USD", Class: domain.ClassAsset, Type: domain.TypeOther, OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared,
-		DocRefs: []domain.AccountDocRef{{ArtifactID: "pol", Label: "Registration", AttachedAt: now.AddDate(0, -2, 0), ExpiresAt: time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC)}}}
-	if err := app.PutAccount(acc); err != nil {
-		t.Fatalf("put account: %v", err)
-	}
-	created, resolved, err := app.ReconcileDocExpiryTasks(now, 30)
-	if err != nil {
-		t.Fatalf("reconcile: %v", err)
-	}
-	if created != 1 || resolved != 0 {
-		t.Fatalf("first reconcile created=%d resolved=%d, want 1/0", created, resolved)
-	}
-	// Idempotent: running again creates nothing.
-	created2, _, _ := app.ReconcileDocExpiryTasks(now, 30)
-	if created2 != 0 {
-		t.Errorf("second reconcile should be a no-op, created=%d", created2)
-	}
-	// File a newer Registration → the old reminder auto-resolves.
-	acc.DocRefs = append(acc.DocRefs, domain.AccountDocRef{ArtifactID: "pol2", Label: "Registration", AttachedAt: now, ExpiresAt: time.Date(2027, 4, 1, 0, 0, 0, 0, time.UTC)})
-	if err := app.PutAccount(acc); err != nil {
-		t.Fatalf("put account 2: %v", err)
-	}
-	_, resolved3, err := app.ReconcileDocExpiryTasks(now, 30)
-	if err != nil {
-		t.Fatalf("reconcile 3: %v", err)
-	}
-	if resolved3 != 1 {
-		t.Errorf("renewing the doc should resolve the reminder, resolved=%d", resolved3)
-	}
-}
-
 func TestBuildEmergencyPackNoCredentials(t *testing.T) {
 	app := newApp(t, false)
-	if err := app.PutInstitution(domain.Institution{ID: "chase", Name: "Chase", SupportPhone: "1-800-935-9935"}); err != nil {
+	if err := app.store.PutInstitution(domain.Institution{ID: "chase", Name: "Chase", SupportPhone: "1-800-935-9935"}); err != nil {
 		t.Fatalf("put institution: %v", err)
 	}
 	acc := domain.Account{ID: "a1", Name: "Checking", Currency: "USD", Class: domain.ClassAsset, Type: domain.TypeChecking, OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared,
@@ -170,57 +115,6 @@ func TestBuildEmergencyPackNoCredentials(t *testing.T) {
 	}
 	if len(pack.Institutions) != 1 {
 		t.Errorf("pack should list the institution: %+v", pack.Institutions)
-	}
-}
-
-func TestDeleteInstitutionTouchesOnlyAccountsThatUsedIt(t *testing.T) {
-	app := newApp(t, false)
-	for _, in := range []domain.Institution{{ID: "chase", Name: "Chase"}, {ID: "ally", Name: "Ally"}} {
-		if err := app.PutInstitution(in); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for id, inst := range map[string]string{"a1": "chase", "a2": "ally", "a3": ""} {
-		acc := refsAccount(id)
-		acc.InstitutionID = inst
-		if err := app.PutAccount(acc); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := app.DeleteInstitution("chase"); err != nil {
-		t.Fatal(err)
-	}
-	if got := storedAccount(app, "a1").InstitutionID; got != "" {
-		t.Errorf("a1 institution = %q, want cleared", got)
-	}
-	if got := storedAccount(app, "a2").InstitutionID; got != "ally" {
-		t.Errorf("a2 institution = %q, want ally kept", got)
-	}
-	if len(app.Institutions()) != 1 {
-		t.Errorf("institutions = %+v, want only ally", app.Institutions())
-	}
-	// Deleting an id nothing references changes nothing and is not an error.
-	if err := app.DeleteInstitution("ghost"); err != nil {
-		t.Errorf("deleting an unknown institution = %v, want nil", err)
-	}
-	if err := app.DeleteInstitution("ally"); err != nil {
-		t.Fatal(err)
-	}
-	if got := storedAccount(app, "a2").InstitutionID; got != "" {
-		t.Errorf("a2 institution = %q after deleting ally, want cleared", got)
-	}
-}
-
-func TestDeleteInstitutionReportsUnreadableAccountsAndChangesNothing(t *testing.T) {
-	app := newApp(t, false)
-	if err := app.PutInstitution(domain.Institution{ID: "chase", Name: "Chase"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := app.Store().Close(); err != nil {
-		t.Fatal(err)
-	}
-	if err := app.DeleteInstitution("chase"); err == nil {
-		t.Fatal("DeleteInstitution succeeded although accounts could not be read")
 	}
 }
 
@@ -248,12 +142,6 @@ func TestProjectAccountStatesALiabilityFromItsOwnSign(t *testing.T) {
 
 func TestReadersOnAnAppWithoutAStoreReturnNothing(t *testing.T) {
 	var app *App
-	if got := app.SweepRules(); got != nil {
-		t.Errorf("SweepRules = %v, want nil", got)
-	}
-	if got := app.SweepProposals(time.Now()); got != nil {
-		t.Errorf("SweepProposals = %v, want nil", got)
-	}
 	if got := app.Institutions(); got != nil {
 		t.Errorf("Institutions = %v, want nil", got)
 	}

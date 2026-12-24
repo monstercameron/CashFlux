@@ -37,6 +37,19 @@ func currentDatasetOwner() syncstate.DatasetOwner {
 	return syncstate.DatasetOwner{ServerID: currentDatasetServerID(), UserID: signedInUserID()}
 }
 
+// cachedDatasetServerID returns the cached server ID for serverURL without
+// performing any network I/O, so render paths can check warm identity safely.
+func cachedDatasetServerID(serverURL string) (string, bool) {
+	endpoint := normalizedDatasetServerURL(serverURL)
+	if endpoint == "" {
+		return "", false
+	}
+	datasetServerIDCache.Lock()
+	id := datasetServerIDCache.ids[endpoint]
+	datasetServerIDCache.Unlock()
+	return id, id != ""
+}
+
 // currentDatasetServerID uses the stable server ID when supported. Older or
 // unreachable servers are scoped by their normalized configured URL.
 func currentDatasetServerID() string {
@@ -58,7 +71,7 @@ func datasetServerIDForURL(serverURL string) string {
 	serverID := ""
 	req, err := http.NewRequest(http.MethodGet, endpoint+"/v1/version", nil)
 	if err == nil {
-		client := serverClient(3 * time.Second)
+		client := noRedirectClient(3 * time.Second)
 		if resp, requestErr := client.Do(req); requestErr == nil {
 			var version serverVersionIdentity
 			if resp.StatusCode == http.StatusOK {
@@ -87,7 +100,7 @@ func stableSessionServerID(ctx context.Context, endpoint string) (string, error)
 	if err != nil {
 		return "", fmt.Errorf("resolve session server: %w", err)
 	}
-	resp, err := serverClient(15 * time.Second).Do(req)
+	resp, err := noRedirectClient(15 * time.Second).Do(req)
 	if err != nil {
 		return "", fmt.Errorf("resolve session server: %w", err)
 	}
@@ -198,7 +211,7 @@ func refreshSignedInUserID(serverURL, token string) (string, bool) {
 		return "", false
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
-	client := serverClient(15 * time.Second)
+	client := noRedirectClient(15 * time.Second)
 	resp, err := client.Do(req)
 	if err != nil {
 		return "", false

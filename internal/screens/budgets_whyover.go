@@ -18,8 +18,8 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
+	"github.com/monstercameron/CashFlux/internal/budgetview"
 	"github.com/monstercameron/CashFlux/internal/categorytree"
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/smart"
@@ -70,7 +70,7 @@ func budgetWhyOver(status budgeting.Status, anchor time.Time, drivers []budgetin
 	if base == "" {
 		base = budgetBaseCurrency(base)
 	}
-	rates := currency.Rates{Base: base, Rates: app.Settings().FXRates}
+	rates := app.Settings().RatesIn(base)
 	if anchor.IsZero() {
 		anchor = time.Now()
 	}
@@ -91,7 +91,7 @@ func budgetWhyOver(status budgeting.Status, anchor time.Time, drivers []budgetin
 	if len(drivers) > 0 {
 		topLabel, topMinor = drivers[0].Label, drivers[0].Amount
 	}
-	res, ok := explainWhyOverStatus(status, topMinor,
+	res, ok := budgetview.ExplainOver(status, topMinor,
 		budgeting.ContributingCount(b, budgetLedgerForApp(app), start, end, covers), prior.Spent.Amount,
 		budgeting.ContributingCount(b, budgetLedgerForApp(app), prevStart, prevEnd, covers))
 	if !ok {
@@ -108,19 +108,6 @@ func budgetWhyOver(status budgeting.Status, anchor time.Time, drivers []budgetin
 		Avg:           fmtMoney(money.New(res.AvgMinor, cur)),
 		PriorAvg:      fmtMoney(money.New(res.PriorAvgMinor, cur)),
 	}, true
-}
-
-func explainWhyOverStatus(status budgeting.Status, topDriver int64, count int, priorSpent int64, priorCount int) (whyover.Result, bool) {
-	return whyover.Explain(whyover.Input{
-		LimitMinor:      status.Limit.Amount,
-		SpentMinor:      status.Spent.Amount,
-		TopDriverMinor:  topDriver,
-		Count:           count,
-		PriorSpentMinor: priorSpent,
-		PriorCount:      priorCount,
-		ElapsedBP:       int(status.Projection.Elapsed * 10000),
-		ProjectedMinor:  status.Projection.Projected.Amount,
-	})
 }
 
 // whyOverSentence renders the finding as one plain-English sentence. Returns ""

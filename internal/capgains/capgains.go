@@ -1,85 +1,176 @@
 // SPDX-License-Identifier: MIT
 
-// Package capgains reports what a year's disposals realized (FP-T1e, part 2).
+// Package capgains adds up what the investments sold in a year brought, for the tax return.
 //
-// FP-T1d computed the gain on each sale; this is the year-level view — what has
-// to be carried onto a tax return, split the way the return splits it, with the
-// individual sales still visible underneath so a figure can be checked rather
-// than only trusted.
-//
-// The split between short-term and long-term is the whole reason this is not one
-// number: they are taxed at different rates, and a household that nets them into
-// a single "capital gains" figure has lost the fact that decides what they owe.
+// Gains on shares held for more than a year are taxed at other rates than the rest, so the two sums
+// stay apart, and the sales stay visible under them so that every sum can be checked.
 package capgains
 
 import (
-	"sort"
+	"cmp"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/dateutil"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/holdings"
+	"github.com/monstercameron/CashFlux/internal/money"
 )
 
-// Summary is a period's realized gains and losses.
+// Books is what a sale needs besides itself.
+type Books struct {
+	// Rates has the household's currency as its base.
+	Rates currency.Rates
+	// Accounts are the currencies of the accounts by id.
+	Accounts map[string]string
+}
+
+// Why says why a sale is not in the sums.
+type Why string
+
+const (
+	// CostUnknown means that nobody has said what some of the shares cost.
+	CostUnknown Why = "costUnknown"
+	// CurrencyUnclear means that nobody knows in which currency the sale was entered.
+	CurrencyUnclear Why = "currencyUnclear"
+	// NoRate means that there is no exchange rate for its currency.
+	NoRate Why = "noRate"
+)
+
+// Sale is one sale with its amounts in the household's currency.
+type Sale struct {
+	domain.RealizedSale
+	// Left is empty for a sale that is in the sums.
+	Left Why
+	// Currency is what the amounts are in: the household's currency, or the sale's own when Left is
+	// NoRate or CostUnknown.
+	Currency string
+	// Received is zero when Left is CurrencyUnclear. The others are zero for every sale left out,
+	// except with NoRate.
+	Received, Cost, Gain, Short, Long money.Money
+}
+
+// Summary is what the sales of some days brought. The sums are in the household's currency and only
+// of the sales without a Left.
 type Summary struct {
-	// Sales are the disposals in the window, newest first.
-	Sales []domain.RealizedSale
-	// ShortTermMinor and LongTermMinor are the netted gains for each holding
-	// period. Either can be negative — a net loss is a real and useful outcome,
-	// not an error to clamp away.
+	// Sales are all sales in those days, newest first.
+	Sales []Sale
+	// ShortTermMinor and LongTermMinor are the gains less the losses of shares held for up to a year
+	// and for longer. Shares nobody has given a day of purchase for count as short.
 	ShortTermMinor, LongTermMinor int64
-	// NetMinor is the two together.
-	NetMinor int64
-	// ProceedsMinor and BasisMinor are the year's totals, which is what a return
-	// asks for alongside the gain.
+	// NetMinor is the two together, and ProceedsMinor less BasisMinor.
+	NetMinor                  int64
 	ProceedsMinor, BasisMinor int64
-	// Methods are the basis methods used across the window, sorted.
-	//
-	// Surfaced because MIXING them across a year is legitimate but worth knowing:
-	// the figures are then not reproducible from one rule, and a preparer asking
-	// "how did you pick the shares" deserves a truthful answer.
+	// Methods are the ways of choosing which shares were sold, sorted. More than one is allowed, but
+	// then the sums do not follow from a single rule.
 	Methods []string
+	// Missing are the currencies without an exchange rate, sorted.
+	Missing []string
+	// NoCost and Unclear count the sales left out as CostUnknown and CurrencyUnclear.
+	NoCost, Unclear int
 }
 
 // MaxLossOffsetMinor is the amount of net capital loss usually deductible
-// against ordinary income in one year, in minor units ($3,000).
-//
-// A convention with a real cutoff, not a computation: it is stated as a stated
-// assumption wherever it is shown, because it is a rule that changes and that
-// does not apply to everyone.
+// against ordinary income in one year: $3,000 in cents, by section 1211(b) of the
+// Internal Revenue Code. It says nothing about amounts in another currency.
 const MaxLossOffsetMinor = 300_000
 
-// Gather summarizes disposals dated in [start, end).
-func Gather(sales []domain.RealizedSale, start, end time.Time) Summary {
-	var s Summary
-	methods := map[string]bool{}
-	for _, r := range sales {
-		if !dateutil.InRange(r.Date, start, end) {
+// Gather adds up the sales from one day until before another. It compares calendar days, so a sale on
+// January 1 is in the new year wherever the household lives.
+func Gather(sales []domain.RealizedSale, books Books, from, until time.Time) (Summary, error) {
+	var out Summary
+	methods, missing := map[string]bool{}, map[string]bool{}
+	for _, stored := range sales {
+		if day := dayOf(stored.Date); day.Before(dayOf(from)) || !day.Before(dayOf(until)) {
 			continue
 		}
-		s.Sales = append(s.Sales, r)
-		s.ShortTermMinor += r.ShortTermGainMinor
-		s.LongTermMinor += r.LongTermGainMinor
-		s.ProceedsMinor += r.ProceedsMinor
-		s.BasisMinor += r.BasisMinor
-		if r.Method != "" {
-			methods[r.Method] = true
+		sale, err := books.sale(stored)
+		if err != nil {
+			return Summary{}, fmt.Errorf("capgains: sale %s: %w", stored.ID, err)
+		}
+		out.Sales = append(out.Sales, sale)
+		if stored.Method != "" {
+			methods[stored.Method] = true
+		}
+		switch sale.Left {
+		case NoRate:
+			missing[sale.Currency] = true
+		case CostUnknown:
+			out.NoCost++
+		case CurrencyUnclear:
+			out.Unclear++
+		default:
+			if err := out.add(sale); err != nil {
+				return Summary{}, fmt.Errorf("capgains: add up: %w", err)
+			}
 		}
 	}
-	s.NetMinor = s.ShortTermMinor + s.LongTermMinor
-	// Newest first: the sales a reader is reconciling are the recent ones, and
-	// ties break on ID so the same year always renders in the same order.
-	sort.SliceStable(s.Sales, func(i, j int) bool {
-		if !s.Sales[i].Date.Equal(s.Sales[j].Date) {
-			return s.Sales[i].Date.After(s.Sales[j].Date)
-		}
-		return s.Sales[i].ID < s.Sales[j].ID
+	slices.SortFunc(out.Sales, func(a, b Sale) int {
+		return cmp.Or(dayOf(b.Date).Compare(dayOf(a.Date)), cmp.Compare(a.ID, b.ID))
 	})
-	for m := range methods {
-		s.Methods = append(s.Methods, m)
+	out.Methods, out.Missing = slices.Sorted(maps.Keys(methods)), slices.Sorted(maps.Keys(missing))
+	return out, nil
+}
+
+func dayOf(t time.Time) time.Time {
+	y, m, d := t.Date()
+	return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
+}
+
+// sale works out one sale. Its cost and the short part of its gain follow from the other amounts after
+// they are converted, so that what is shown adds up to the cent.
+func (b Books) sale(stored domain.RealizedSale) (Sale, error) {
+	base := b.Rates.Base
+	code, known := holdings.Currency(stored.Currency, cmp.Or(b.Accounts[stored.AccountID], base), base)
+	zero := money.Zero(code)
+	out := Sale{RealizedSale: stored, Currency: code, Received: zero, Cost: zero, Gain: zero, Short: zero, Long: zero}
+	if !known {
+		out.Left = CurrencyUnclear
+		return out, nil
 	}
-	sort.Strings(s.Methods)
-	return s
+	out.Received.Amount = stored.ProceedsMinor
+	if stored.CostUnknown {
+		out.Left = CostUnknown
+		return out, nil
+	}
+	out.Gain.Amount, out.Long.Amount = stored.GainMinor, stored.LongTermGainMinor
+	for _, amount := range []*money.Money{&out.Received, &out.Gain, &out.Long} {
+		converted, err := b.Rates.Convert(*amount, base)
+		if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {
+			out.Left = NoRate
+			break
+		}
+		if err != nil {
+			return out, err
+		}
+		*amount, out.Currency = converted, base
+	}
+	var err error
+	if out.Short, err = out.Gain.Sub(out.Long); err != nil {
+		return out, err
+	}
+	out.Cost, err = out.Received.Sub(out.Gain)
+	return out, err
+}
+
+func (s *Summary) add(sale Sale) error {
+	for _, part := range []struct {
+		sum *int64
+		of  money.Money
+	}{
+		{&s.ProceedsMinor, sale.Received}, {&s.BasisMinor, sale.Cost}, {&s.NetMinor, sale.Gain},
+		{&s.ShortTermMinor, sale.Short}, {&s.LongTermMinor, sale.Long},
+	} {
+		sum, err := money.Add(*part.sum, part.of.Amount)
+		if err != nil {
+			return err
+		}
+		*part.sum = sum
+	}
+	return nil
 }
 
 // DeductibleLossMinor is how much of a net loss can offset ordinary income this
@@ -87,16 +178,16 @@ func Gather(sales []domain.RealizedSale, start, end time.Time) Summary {
 //
 // Reports ok=false when the year is not a net loss, so a surface says nothing
 // rather than showing "0 deductible, 0 carried forward" on a profitable year —
-// two zeroes that read as a failed calculation.
-func (s Summary) DeductibleLossMinor() (deduct, carry int64, ok bool) {
-	if s.NetMinor >= 0 {
+// two zeroes that read as a failed calculation. It does the same for a household
+// whose main currency is not the US dollar, because the limit is a rule in dollars.
+func (s Summary) DeductibleLossMinor(currency string) (deduct, carry int64, ok bool) {
+	if s.NetMinor >= 0 || currency != "USD" {
 		return 0, 0, false
 	}
-	loss := -s.NetMinor
-	if loss <= MaxLossOffsetMinor {
-		return loss, 0, true
+	if s.NetMinor >= -MaxLossOffsetMinor {
+		return -s.NetMinor, 0, true
 	}
-	return MaxLossOffsetMinor, loss - MaxLossOffsetMinor, true
+	return MaxLossOffsetMinor, -(s.NetMinor + MaxLossOffsetMinor), true
 }
 
 // MixedMethods reports whether the window used more than one basis method.

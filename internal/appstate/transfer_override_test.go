@@ -7,9 +7,33 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
+
+// seedAssetPair creates two same-owner USD asset accounts with the given
+// opening balances (minor units).
+func seedAssetPair(t *testing.T, a *App, fromMinor, toMinor int64) (from, to domain.Account) {
+	t.Helper()
+	from = domain.Account{
+		ID: "pchk", Name: "Preview Checking", OwnerID: "m1", Scope: domain.ScopeIndividual,
+		Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD",
+		OpeningBalance: money.New(fromMinor, "USD"),
+	}
+	to = domain.Account{
+		ID: "psav", Name: "Preview Savings", OwnerID: "m1", Scope: domain.ScopeIndividual,
+		Class: domain.ClassAsset, Type: domain.TypeSavings, Currency: "USD",
+		OpeningBalance: money.New(toMinor, "USD"),
+	}
+	if err := a.PutAccount(from); err != nil {
+		t.Fatalf("seedAssetPair PutAccount from: %v", err)
+	}
+	if err := a.PutAccount(to); err != nil {
+		t.Fatalf("seedAssetPair PutAccount to: %v", err)
+	}
+	return from, to
+}
 
 // seedFXPair creates a USD source, a EUR destination, and a 1 EUR = 2 USD
 // saved rate (base USD), returning both accounts.
@@ -26,7 +50,7 @@ func seedFXPair(t *testing.T, a *App) (from, eur domain.Account) {
 	}
 	s := a.Settings()
 	s.BaseCurrency = "USD"
-	s.FXRates = map[string]float64{"EUR": 2.0}
+	s.FXRates = currency.Quotes(map[string]float64{"EUR": 2.0})
 	if err := a.PutSettings(s); err != nil {
 		t.Fatalf("PutSettings: %v", err)
 	}
@@ -158,15 +182,6 @@ func TestTransferReceivedOverride(t *testing.T) {
 	a := newApp(t, false)
 	from, eur := seedFXPair(t, a)
 
-	pv, err := a.PreviewTransferPair(TransferParams{
-		FromAccountID: from.ID, ToAccountID: eur.ID, AmountMinor: 5000, ReceivedMinor: 4610,
-	})
-	if err != nil {
-		t.Fatalf("PreviewTransferPair: %v", err)
-	}
-	if pv.ToAfter.Amount != 10000+4610 {
-		t.Errorf("preview to after = %d, want %d", pv.ToAfter.Amount, 10000+4610)
-	}
 	if _, _, err := a.CreateTransferPair(TransferParams{
 		FromAccountID: from.ID, ToAccountID: eur.ID, AmountMinor: 5000, ReceivedMinor: 4610,
 	}); err != nil {
@@ -197,20 +212,11 @@ func TestTransferReceivedOverrideIgnoredSameCurrency(t *testing.T) {
 }
 
 // TestTransferFee posts a third real expense on the source account, outside the
-// transfer pair (it must count as spending), and the preview includes it.
+// transfer pair (it must count as spending),.
 func TestTransferFee(t *testing.T) {
 	a := newApp(t, false)
 	from, to := seedAssetPair(t, a, 100000, 25000)
 
-	pv, err := a.PreviewTransferPair(TransferParams{
-		FromAccountID: from.ID, ToAccountID: to.ID, AmountMinor: 5000, FeeMinor: 250,
-	})
-	if err != nil {
-		t.Fatalf("PreviewTransferPair: %v", err)
-	}
-	if pv.FromAfter.Amount != 100000-5000-250 {
-		t.Errorf("preview from after = %d, want %d", pv.FromAfter.Amount, 100000-5000-250)
-	}
 	if _, _, err := a.CreateTransferPair(TransferParams{
 		FromAccountID: from.ID, ToAccountID: to.ID, AmountMinor: 5000, FeeMinor: 250,
 	}); err != nil {
@@ -252,10 +258,5 @@ func TestTransferNegativeOverrideAndFeeRejected(t *testing.T) {
 		FromAccountID: from.ID, ToAccountID: to.ID, AmountMinor: 5000, FeeMinor: -1,
 	}); err == nil {
 		t.Error("negative FeeMinor: expected an error, got nil")
-	}
-	if _, err := a.PreviewTransferPair(TransferParams{
-		FromAccountID: from.ID, ToAccountID: to.ID, AmountMinor: 5000, FeeMinor: -1,
-	}); err == nil {
-		t.Error("preview negative FeeMinor: expected an error, got nil")
 	}
 }

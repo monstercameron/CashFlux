@@ -140,16 +140,16 @@ var incomeAllocKeys = Catalog{
 	"categories.mergeChooseSource": "Choose the category to fold away",
 	// %d = total references, %s = the surviving category.
 	"categories.mergePreview": "Moves %d things into %s.",
-	// %s = source, %s = destination, %d = how many references moved.
-	"categories.mergedToast":        "Merged %s into %s — %d references moved.",
-	"categories.mergePartTxns":      "%d transactions",
-	"categories.mergePartSplits":    "%d split lines",
-	"categories.mergePartBudgets":   "%d budgets",
-	"categories.mergePartGoals":     "%d goals",
-	"categories.mergePartRules":     "%d rules",
-	"categories.mergePartRecurring": "%d recurring",
-	"categories.mergePartChildren":  "%d sub-categories",
-	"categories.mergePartNothing":   "(nothing points at it yet)",
+	// %s = source, %s = destination.
+	"categories.mergedToast":       "Merged %s into %s.",
+	"categories.mergePartTxns":     "%d transactions",
+	"categories.mergePartBudgets":  "%d budgets",
+	"categories.mergePartRules":    "%d rules",
+	"categories.mergePartChildren": "%d sub-categories",
+	"categories.mergePartOthers":   "%d other things",
+	// %s = names of budgets.
+	"categories.mergeDouble":      "The budgets %s would then count the same spending.",
+	"categories.mergePartNothing": "Nothing points at it, so it is only deleted.",
 	// C517: the direction filter on /transactions. The Criteria field and its chip
 	// already existed and were only reachable through natural-language search.
 	"transactions.flowLabel": "Money in or out",

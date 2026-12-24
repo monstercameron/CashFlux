@@ -1,0 +1,155 @@
+// SPDX-License-Identifier: MIT
+
+package design
+
+import (
+	"context"
+	"fmt"
+	"strconv"
+
+	"github.com/monstercameron/GoWebFrameWerks/css"
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+	"github.com/monstercameron/GoWebFrameWerks/web/observers"
+
+	"github.com/monstercameron/GoWebFrameWidgets/ds"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
+)
+
+// DockOpts is what a long page keeps in sight on a phone: where the person is, such as the sum that is
+// left, and the one main button. It lies above the bottom bar while the page scrolls. While somebody
+// types on a touch screen it lies at the end of the page, so that it never hides the field.
+type DockOpts struct {
+	// Words are short: with large text there is no room for them when they and the button together would
+	// take more than a third of the screen.
+	Words rx.Getter[[]Sentence]
+	Main  widgets.Action
+	// When shows the dock only while it is true. Nil shows it always.
+	When rx.Getter[bool]
+	// Inside says that the page draws a DockPart where the dock belongs on a wide screen. Without it the
+	// dock stands at the end of the page there.
+	Inside bool
+}
+
+// dockShare is the part of the height of the screen that the dock may take: one third.
+const dockShare = 3
+
+var (
+	dockStyle = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("position: relative; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--fw-space-xs) var(--fw-space-md)"),
+			css.AttrSel(`[data-pinned="true"]`, css.Decls("position: sticky; inset-block-end: calc(var(--w-bottom-bar-space, env(safe-area-inset-bottom)) + var(--fw-space-xs)); z-index: var(--fw-z-sticky); box-sizing: border-box; padding: var(--fw-space-sm) var(--fw-space-md); border: var(--fw-line-subtle); border-radius: var(--fw-radius-md); background: var(--fw-surface-elev); box-shadow: var(--fw-shadow-md)")))
+	}}
+	// Words without room are measured on, so that they come back when there is some.
+	dockWords = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("flex: 1 1 8rem; min-width: 0; margin: 0; color: var(--fw-fg); font-variant-numeric: tabular-nums lining-nums; line-height: var(--fw-leading-tight)"),
+			css.AttrSel(`[data-crowded="true"]`, css.Decls("position: absolute; inset-inline: var(--fw-space-md); visibility: hidden")))
+	}}
+	dockButton = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("display: grid; flex: 0 1 auto; max-width: 100%"), css.AttrSel(`[data-crowded="true"]`, css.Decls("flex: 1 1 auto")))
+	}}
+)
+
+// barHeight is how high the header is. With large text it takes two lines on a phone.
+const barHeight = "var(--bar-height, var(--fw-size-bar))"
+
+// BarHeight measures the header of the app, so that nothing scrolls to a place behind it.
+func BarHeight(ctx context.Context) h.Item { return heightOf(Use(ctx).bar) }
+
+// dockRules keep what has the focus clear of the header, the bottom bar and the dock, and messages above
+// the last two.
+func dockRules() []css.GlobalRule {
+	const (
+		pinned = `[data-dock][data-pinned="true"]`
+		header = "calc(" + barHeight + " + var(--fw-space-sm))"
+		typing = `:is(textarea, input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="button"], [type="submit"])):focus`
+	)
+	return []css.GlobalRule{
+		css.Global(css.LayerBase, ":root", css.Decls("scroll-padding-top: "+header)),
+		// What is in the header is always in sight, so the page has no need to scroll for it.
+		css.Global(css.LayerWhen, `header[data-sticky="true"] :is(a, button)`, css.Decls("scroll-margin-top: calc(-1 * "+header+")")),
+		// Widgets keeps this room itself for what a link jumps to and for the fields of a form. In a page
+		// that would be twice the room. A drawer scrolls by itself, so its fields keep theirs.
+		css.Global(css.LayerWhen, `[data-page] :is(:target, [data-span]):not([role="dialog"] *)`, css.Decls("scroll-margin-top: 0")),
+		css.GlobalMedia(css.LayerBase, ds.BelowMD, ":root", css.Decls("scroll-padding-bottom: calc(var(--w-bottom-bar-space, 0rem) + var(--fw-space-sm))")),
+		css.Global(css.LayerWhen, `[data-page]:has(`+pinned+`) :is(a, button, input, select, textarea, summary, [tabindex])`, css.Decls("scroll-margin-bottom: calc(var(--dock, 0px) + 2 * var(--fw-space-sm) + var(--fw-space-xs))")),
+		css.Global(css.LayerWhen, `[data-page] > `+pinned+` :is(a, button)`, css.Decls("scroll-margin-bottom: 0")),
+		// Nothing tells a page of ours where the keyboard of a phone begins; Widgets measures that for a
+		// conversation only (monstercameron/GoWebFrameWerks#242). So the dock rests at the end of the page while
+		// somebody types.
+		css.GlobalMedia(css.LayerWhen, ds.Coarse, `:root:has(`+typing+`) `+pinned, css.Decls("position: relative; inset-block-end: auto")),
+		css.Global(css.LayerBase, `body:has(`+pinned+`)`, css.Decls("--fw-inset-toast: var(--dock-room, 4.5rem)")),
+	}
+}
+
+// onPhone says whether the dock stays in sight. A phone on its side is too low for that.
+func onPhone(ctx context.Context) rx.Getter[bool] { return observers.MatchMedia(ctx, ds.TallPhone) }
+
+// DockPart is the dock in its place in a page on a wide screen, for DockOpts with Inside. On a phone it
+// is not there, because the page keeps the dock in sight.
+func DockPart(ctx context.Context, o DockOpts) h.Node {
+	phone := onPhone(ctx)
+	return h.If(func(t *rx.Track) bool { return !phone(t) }, func(ctx context.Context) h.Node {
+		return o.draw(ctx, rx.Const(false), rx.New(0.0))
+	})
+}
+
+// dock is the last part of a page. The page says with --dock how high it is inside.
+func dock(ctx context.Context, o DockOpts) []h.Item {
+	phone, height := onPhone(ctx), rx.New(0.0)
+	there := func(t *rx.Track) bool { return phone(t) || !o.Inside }
+	return []h.Item{
+		css.BindProp("--dock", func(t *rx.Track) string { return strconv.FormatFloat(height.Get(t), 'f', -1, 64) + "px" }),
+		h.If(there, func(ctx context.Context) h.Node { return o.draw(ctx, phone, height) }),
+	}
+}
+
+func (o DockOpts) draw(ctx context.Context, pinned rx.Getter[bool], height *rx.Signal[float64]) h.Node {
+	shown := func(ctx context.Context) h.Node {
+		words, button, screen := rx.New(0.0), rx.New(0.0), observers.ViewportSize(ctx)
+		crowded := func(t *rx.Track) bool {
+			return pinned(t) && dockShare*(words.Get(t)+button.Get(t)+4*ds.Pixels("--fw-space-sm")) > screen(t).Height
+		}
+		rx.OnCleanup(ctx, func() { height.Set(0) })
+		// The room for messages above the dock counts only while there is one, so its last height may stay.
+		room := Use(ctx).dock
+		rx.WatchSync(ctx, func(t *rx.Track) {
+			if now := height.Get(t); now > 0 {
+				room.Set(now)
+			}
+		})
+		return h.Div(dockStyle.Sheet(), onScreen(), h.Data("dock", ""), h.BindAttr("data-pinned", said(pinned)), heightOf(height),
+			h.Div(dockWords.Sheet(), h.BindAttr("data-crowded", said(crowded)), heightOf(words), o.words()),
+			h.Div(dockButton.Sheet(), h.BindAttr("data-crowded", said(crowded)), heightOf(button), mainButton(ctx, o.Main)))
+	}
+	if o.When == nil {
+		return shown(ctx)
+	}
+	return h.If(o.When, shown)
+}
+
+// words are not read out as they change: the answer of the page is.
+func (o DockOpts) words() h.Node {
+	return h.Key(func(t *rx.Track) string { return fmt.Sprint(o.Words(t)) }, func(ctx context.Context, _ string) h.Node {
+		var lines []h.Item
+		for _, sentence := range o.Words(rx.Untracked()) {
+			lines = append(lines, h.P(plainStyle.Sheet(), sentence.Nodes(ctx)))
+		}
+		return h.Fragment(lines...)
+	})
+}
+
+func said(is rx.Getter[bool]) rx.Getter[string] {
+	return func(t *rx.Track) string { return strconv.FormatBool(is(t)) }
+}
+
+// heightOf keeps the height of what is inside an element, without its padding. Without a browser it stays as it is.
+func heightOf(height *rx.Signal[float64]) h.Item {
+	return h.OnMount(func(ctx context.Context, el *h.ElRef) {
+		size := observers.ElementSize(ctx, el)
+		rx.WatchSync(ctx, func(t *rx.Track) {
+			if now := size(t).Height; now > 0 {
+				height.Set(now)
+			}
+		})
+	})
+}

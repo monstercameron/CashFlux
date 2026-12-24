@@ -38,7 +38,7 @@ const COMPLETE_ENTRY = "./__cashflux_complete__.json";
 // shell — new index.html over an old wasm — must never become the offline
 // boot path.
 const CORE_REQUIRED = [
-  "./", "./index.html", "./wasm_exec.js", "./manifest.webmanifest",
+  "./", "./index.html", "./gwc-csp.js", "./wasm_exec.js", "./manifest.webmanifest",
   "./favicon.ico", "./favicon.svg", "./favicon-32.png", "./fonts.css",
   "./erase-device.html", "./device-erase.js",
 ];
@@ -51,11 +51,11 @@ const CORE_WASM_ALTERNATIVES = ["./bin/main.wasm", "./bin/main.wasm.gz"];
 // same build cache, failures logged. A missing chart library degrades one
 // view offline; it must not block the whole update.
 const CORE_OPTIONAL = [
-  "./services-worker.js", "./bin/services.wasm.gz", "./bin/services.wasm",
+  "./widget-canvas.js", "./services-worker.js", "./bin/services.wasm.gz", "./bin/services.wasm",
   "./icon-192.png", "./icon-512.png", "./icon-maskable-192.png",
   "./icon-maskable-512.png", "./apple-touch-icon.png", "./favicon-16.png",
   "./chart.js", "./muzak.js", "./wonder.js", "./countup.js", "./mermaid.min.js", "./mermaid.js",
-  "./marked.min.js", "./purify.min.js", "./d3.min.js",
+  "./marked.min.js", "./purify.min.js", "./markdown.js", "./d3.min.js",
 ];
 const CORE_ALL = new Set([...CORE_REQUIRED, ...CORE_WASM_ALTERNATIVES, ...CORE_OPTIONAL]);
 

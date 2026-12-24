@@ -103,6 +103,7 @@ var recurringSurfaceKeys = Catalog{
 	"bills.calLegendRaw":       "Showing raw due dates: hollow dots are where the pay-on plan would move payments.",
 	"bills.smartVarHint":       "A live engine variable from this schedule — usable in any formula or dashboard widget.",
 	"bills.smartStatusOff":     "Off — answer two questions and get a paycheck-aligned plan.",
+	"bills.smartNoRate":        "Amounts in %s are left out here because there is no exchange rate for them. Add one in Settings.",
 	"bills.smartStatusOn":      "On — %d payment(s) grouped onto paydays, heaviest paycheck lighter by %s.",
 	"bills.smartStatusOnEven":  "On — %d payment(s) grouped onto paydays, loads balanced.",
 	"bills.smartSetUp":         "Set up",

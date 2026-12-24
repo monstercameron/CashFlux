@@ -58,7 +58,7 @@ func TestBCS1BudgetViewSharesRefundLedgerAndCachedSummary(t *testing.T) {
 	}
 }
 
-func TestBCS1ReviewAndInsightsUseBudgetCadence(t *testing.T) {
+func TestBCS1ReviewUsesBudgetCadence(t *testing.T) {
 	app := br2sugTestApp(t)
 	old := uistate.LoadPrefs()
 	uistate.PersistPrefs(prefs.Prefs{WeekStart: prefs.WeekMonday})
@@ -97,11 +97,6 @@ func TestBCS1ReviewAndInsightsUseBudgetCadence(t *testing.T) {
 			}
 		}
 	}
-	source := &insightsQASource{app: app, now: now, base: "USD", rates: currency.Rates{Base: "USD"}}
-	total, over, worst, amount, ok := source.BudgetStatus()
-	if !ok || total != 2 || over != 1 || worst != "Yearly" || amount != 3000 {
-		t.Fatalf("insights: %d %d %q %d %v", total, over, worst, amount, ok)
-	}
 }
 
 func TestBCS1BudgetViewCacheTracksPreferencesAndStoreSettings(t *testing.T) {
@@ -121,7 +116,7 @@ func TestBCS1BudgetViewCacheTracksPreferencesAndStoreSettings(t *testing.T) {
 	}
 	settings := app.Settings()
 	settings.BaseCurrency = "EUR"
-	settings.FXRates = map[string]float64{"USD": 1}
+	settings.FXRates = currency.Quotes(map[string]float64{"USD": 1})
 	if err := app.PutSettings(settings); err != nil {
 		t.Fatal(err)
 	}
@@ -134,32 +129,5 @@ func TestBCS1BudgetViewCacheTracksPreferencesAndStoreSettings(t *testing.T) {
 	budgetViewCache.Unlock()
 	if entries > 8 {
 		t.Fatalf("unbounded cache: %d", entries)
-	}
-}
-
-func TestBCS1InsightsSavingsShortfallAndMissingFX(t *testing.T) {
-	for _, tt := range []struct {
-		name, currency string
-		wantOK         bool
-	}{
-		{"savings shortfall", "USD", true},
-		{"unavailable conversion", "EUR", false},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			app := br2sugTestApp(t)
-			b := domain.Budget{ID: "saving", Name: "Savings", CategoryID: "transport-cat", Period: domain.PeriodMonthly, Direction: domain.DirectionSave,
-				Limit: money.New(10000, tt.currency), OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared}
-			if err := app.PutBudget(b); err != nil {
-				t.Fatal(err)
-			}
-			source := &insightsQASource{app: app, now: time.Now(), base: "USD", rates: currency.Rates{Base: "USD"}}
-			total, over, name, amount, ok := source.BudgetStatus()
-			if ok != tt.wantOK {
-				t.Fatalf("available=%v want=%v", ok, tt.wantOK)
-			}
-			if tt.wantOK && (total != 1 || over != 1 || name != "Savings" || amount != 10000) {
-				t.Fatalf("saving shortfall=%d %d %q %d", total, over, name, amount)
-			}
-		})
 	}
 }

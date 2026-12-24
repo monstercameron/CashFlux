@@ -128,3 +128,36 @@ func TestStackCoalesceDifferentRowDoesNotMerge(t *testing.T) {
 		t.Errorf("len = %d, want 2 (different rows don't coalesce)", s.Len())
 	}
 }
+
+// A step that was undone from its message is not undone a second time, and can be put back.
+func TestStackSettle(t *testing.T) {
+	undone := map[string]bool{"a": false, "b": false, "c": false}
+	state := func(id string) (bool, bool) { undone, known := undone[id]; return undone, known }
+	s := NewStack(0)
+	for _, id := range []string{"a", "old", "b", "c"} {
+		step := cs("txn", id, `{"v":1}`, `{"v":2}`)
+		step.UndoID, step.Command = id, id != "old"
+		s.Push(step)
+	}
+	at := func(undo, redo string) {
+		t.Helper()
+		if s.Settle(state); s.UndoID() != undo || s.RedoID() != redo {
+			t.Errorf("undo %q and redo %q come next, want %q and %q", s.UndoID(), s.RedoID(), undo, redo)
+		}
+	}
+	at("c", "")
+	undone["b"], undone["c"] = true, true
+	at("old", "b")
+	if cs, ok := s.Undo(); !ok || cs.UndoID != "old" || cs.Command {
+		t.Errorf("got %+v", cs)
+	}
+	at("a", "old") // nothing is known about it, so it stays where it is
+	if _, ok := s.Redo(); !ok {
+		t.Fatal("nothing to redo")
+	}
+	undone["b"] = false
+	at("b", "c")
+	if cs, ok := s.Undo(); !ok || cs.UndoID != "b" || !cs.Command {
+		t.Errorf("got %+v", cs)
+	}
+}

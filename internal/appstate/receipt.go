@@ -7,7 +7,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/extract"
 	"github.com/monstercameron/CashFlux/internal/id"
@@ -24,10 +23,7 @@ func (a *App) mapReceiptCategory(cats []domain.Category, userRules []rules.Rule,
 	if cid := resolveCategoryName(cats, line.Category); cid != "" {
 		return cid
 	}
-	if r := rules.FirstMatch(userRules, strings.TrimSpace(line.Description+" "+merchant)); r != nil {
-		return r.SetCategoryID
-	}
-	return ""
+	return rules.Category(userRules, merchant, line.Description)
 }
 
 // resolveCategoryName maps a free-text category name to an existing expense
@@ -81,7 +77,7 @@ func receiptAmounts(r extract.Receipt) []string {
 }
 
 func accountReceiptCurrency(a *App, accountID string) (string, error) {
-	account, ok := findAccount(a, accountID)
+	account, ok := a.findAccount(accountID)
 	if !ok {
 		return "", fmt.Errorf("appstate: account %q not found", accountID)
 	}
@@ -120,7 +116,7 @@ func (a *App) ImportReceipt(r extract.Receipt, accountID string, date time.Time)
 	if err := validateReceiptCurrency(r, accountCurrency); err != nil {
 		return domain.Transaction{}, err
 	}
-	dec := currency.Decimals(accountCurrency)
+	dec := a.Settings().TwoDecimals.Decimals(accountCurrency)
 	if !r.Reconciles(dec) {
 		return domain.Transaction{}, fmt.Errorf("appstate: receipt line splits do not sum to the total")
 	}
@@ -201,7 +197,7 @@ func (a *App) AttachReceiptToTransaction(txnID string, r extract.Receipt) (domai
 	if err := validateReceiptCurrency(r, accountCurrency); err != nil {
 		return domain.Transaction{}, err
 	}
-	dec := currency.Decimals(accountCurrency)
+	dec := a.Settings().TwoDecimals.Decimals(accountCurrency)
 	if !r.Reconciles(dec) {
 		return domain.Transaction{}, fmt.Errorf("appstate: receipt line splits do not sum to the total")
 	}

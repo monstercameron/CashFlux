@@ -96,13 +96,13 @@ func TestCatalogReturnsCopy(t *testing.T) {
 
 func TestEveryENC0InventoriedKeyHasCatalogueClassification(t *testing.T) {
 	keys := strings.Fields(`
-	theme fonts banner prefs active-lang languages applock openai-key cred:openai websearch-key cloud-ai-key-set
+	theme fonts banner prefs active-lang languages applock openai-key cred:openai ai-agreed websearch-key websearch-allowed cloud-ai-key-set
 	cloud-mention-snoozed chat-system-prompt rail-collapsed rail-tool-groups backupCadence lastBackupAt muzak
 	muzak-pos muzak-volume muzak-noticed notify:browser notify:delivered seeded sampleActive sync-device-id
 	sync-status sync-queue sync-meta:<workspace> sync-conflict:<workspace> dataset-owner auth:access-token
 	auth:refresh-token auth:expires-in-seconds auth:refresh-mode auth:csrf auth:user-id workspaces ws-data:<id>
 	webauthn-credid webauthn-salt webauthn-vault member-pins checkpoints checkpoint-data:<id>
-	quarantine:<unix>[:reason] tx-filter txn-cols layout layout-mode nav-order nav-favorites nav-favorites-set
+	quarantine:<unix>[:reason] tx-filter txn-cols layout layout-mode nav-order nav-favorites nav-favorites-set nav-menu:<id>
 	widget-config hidden-widgets hidden-modules period-res period-window active-identity active-member
 	active-scope accounts-class allocate:config debt:config networth:config networth-view planning:config
 	reports:config report-range report-scope saved-reports report-snapshots retirement-plan tax-plan
@@ -242,6 +242,17 @@ func TestDecodeStoredDistinguishesLegacyJSONAndEnvelope(t *testing.T) {
 	badEnvelope := []byte(`{"format":"cashflux-atrest","version":1}`)
 	if _, err := DecodeStored(badEnvelope); !errors.Is(err, ErrInvalidEnvelope) {
 		t.Fatalf("malformed envelope err = %v, want ErrInvalidEnvelope", err)
+	}
+	if _, err := DecodeStored(badEnvelope); errors.Is(err, ErrNewer) || errors.Is(err, ErrUnsupportedEnvelopeVersion) {
+		t.Fatal("a damaged envelope counts as written by a newer version")
+	}
+	later := []byte(`{"format":"cashflux-atrest","version":2,"nonce":"in another form"}`)
+	if _, err := DecodeStored(later); !errors.Is(err, ErrNewer) || !errors.Is(err, ErrUnsupportedEnvelopeVersion) || errors.Is(err, ErrInvalidEnvelope) {
+		t.Fatalf("an envelope of a newer version: %v, want ErrNewer and ErrUnsupportedEnvelopeVersion (not ErrInvalidEnvelope)", err)
+	}
+	newerEnvelope := []byte(`{"format":"cashflux-atrest","version":999,"keyId":"AAAAAAAAAAAAAAAAAAAAAA==","keyVersion":1,"nonce":"AAAAAAAAAAAAAAAA","ciphertext":"AAAAAAAAAAAAAAAAAAAAAA=="}`)
+	if _, err := DecodeStored(newerEnvelope); !errors.Is(err, ErrUnsupportedEnvelopeVersion) || !errors.Is(err, ErrNewer) || errors.Is(err, ErrInvalidEnvelope) {
+		t.Fatalf("newer envelope err = %v, want ErrUnsupportedEnvelopeVersion and ErrNewer (not ErrInvalidEnvelope)", err)
 	}
 }
 

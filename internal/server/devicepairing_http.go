@@ -4,7 +4,11 @@
 
 package server
 
-import "net/http"
+import (
+	"errors"
+	"net/http"
+	"time"
+)
 
 // pairingCodeResponse is the response to POST /v1/devices/pair: a short-lived,
 // single-use code the portal shows the user so they can link a new device via
@@ -12,6 +16,19 @@ import "net/http"
 type pairingCodeResponse struct {
 	Code      string `json:"code"`
 	ExpiresAt string `json:"expiresAt"`
+}
+
+// mintOwnPairingCode checks suspension and mints a single-use pairing code for
+// userID. Both POST /v1/devices/pair and Wire MintPairingCode call this helper.
+func mintOwnPairingCode(store *Store, userID string, now time.Time) (string, time.Time, error) {
+	suspended, err := store.IsUserSuspended(userID)
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	if suspended {
+		return "", time.Time{}, errAccountSuspended
+	}
+	return store.MintPairingCode(userID, now)
 }
 
 // handleMintPairingCode mints a new pairing code for the authenticated portal
@@ -33,10 +50,11 @@ func handleMintPairingCode(cfg Config, store *Store) http.HandlerFunc {
 			writeErrorJSON(w, ErrorReasonUnauthenticated, "missing bearer token")
 			return
 		}
-		if !accountInUse(w, store, user.ID) {
+		code, expiresAt, err := mintOwnPairingCode(store, user.ID, timeNowUTC())
+		if errors.Is(err, errAccountSuspended) {
+			writeErrorJSON(w, ErrorReasonPermissionDenied, "account is suspended")
 			return
 		}
-		code, expiresAt, err := store.MintPairingCode(user.ID, timeNowUTC())
 		if err != nil {
 			writeErrorJSON(w, ErrorReasonInternal, "pairing code mint failed")
 			return

@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"strings"
 
+	"github.com/monstercameron/CashFlux/internal/ai"
 	"github.com/monstercameron/CashFlux/internal/extract"
 	"github.com/monstercameron/CashFlux/internal/importmap"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -48,10 +49,14 @@ func ClassifyAIError(message string) AIFailureKind {
 }
 
 // FriendlyError classifies an AI extraction failure into plain-English copy
-// without echoing raw provider errors or imported text.
+// without echoing raw provider errors or imported text. Why nothing was sent is shown as it is, because
+// it is our own wording and says what to do.
 func FriendlyError(message string, translate Translate) string {
 	if strings.TrimSpace(message) == "" {
 		return ""
+	}
+	if ai.Refused(message) {
+		return message
 	}
 	switch ClassifyAIError(message) {
 	case AIFailureConfig:

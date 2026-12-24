@@ -1,0 +1,476 @@
+The exported API of internal/kernel/planning. Written by: go run ./tools/kernelgate -update
+
+const CashBelowKeep
+const CashLasts
+const CashNoAccount
+const CashNothingDue
+const CashRunsOut
+const DailyFree
+const DailyGoals
+const DailyNone
+const DailyShort
+const Less
+const LineDebts
+const LineFree
+const LineGoals
+const LineHave
+const LineKeep
+const LineLeft
+const LineMissing
+const LinePrice
+const LineUsual
+const More
+const PlanDips
+const PlanLasts
+const PlanShort
+const PlanUnknown
+const ProblemAmount
+const ProblemCurrency
+const ProblemEmpty
+const ProblemLong
+const ProblemMonth
+const ProblemName
+const ProblemOrder
+const ProblemOutside
+const ProblemPercent
+const ProblemRate
+const ProblemStart
+const ProblemTooLarge
+const ProblemYear
+const PurchaseFits
+const PurchaseLater
+const PurchaseNever
+const PurchaseNoAccount
+const PurchaseNoPace
+const PurchaseNoPrice
+const PurchaseNotNow
+const ReachLater
+const ReachNever
+const ReachNow
+const RetirementLasts
+const RetirementNoAccount
+const RetirementNoRate
+const RetirementNoSpending
+const RetirementNoYear
+const RetirementShort
+const Same
+const StartAmount
+const StartHousehold
+const StuckEven
+const StuckGoals
+const StuckLong
+const StuckOverspent
+const TouchedBill
+const TouchedCash
+const TouchedGoal
+const TouchedKeep
+const YearBelowZero
+const YearDown
+const YearNoAccount
+const YearNoPace
+const YearSame
+const YearUp
+func Invariants() []kernel.Hook
+func New(k *kernel.Kernel) API
+func Reactions() []kernel.Hook
+type API interface {
+// Cash plays what is due against the cash there is, from today until so many days from now. It
+// takes 30, 60 or 90 days; every other number is 60.
+Cash(ctx context.Context, days int) (Cash, error)
+// Purchase says whether something can be paid for, now or by the end of a later month.
+Purchase(ctx context.Context, try PurchaseTry) (Purchase, error)
+// Year goes on with the usual month for twelve months, and once more when this much less is spent in
+// each of them.
+Year(ctx context.Context, less string) (Year, error)
+// Retirement works out what the savings for retirement become, with the saved assumptions, or with
+// others that are tried and not saved. Assumptions that cannot be worked with fail as in SetRetirement.
+Retirement(ctx context.Context, try *Assumptions) (Retirement, error)
+
+// Plan returns one plan, and fails with kernel.ErrNotFound when it is gone.
+Plan(ctx context.Context, planID string) (Plan, error)
+// PlanForm returns a plan as its form shows it. An empty id gives the form of a new one, without an
+// ID, that starts with what the household has, in the coming month and for a year. The form of an
+// Undated plan proposes this month as the first one and as many months as the plan has.
+PlanForm(ctx context.Context, planID string) (PlanForm, error)
+// AddPlan saves a new plan. Sending one with the same ID and contents again changes nothing.
+AddPlan(ctx context.Context, draft PlanDraft) (kernel.Receipt, error)
+// EditPlan replaces a plan. It fails with kernel.ErrConflict when the plan changed since the stamp.
+EditPlan(ctx context.Context, edit PlanEdit) (kernel.Receipt, error)
+// RemovePlan deletes a plan. Nothing else depends on one.
+RemovePlan(ctx context.Context, planID string) (kernel.Receipt, error)
+// SetRetirement saves the assumptions. Inflation goes to the household's one setting for it, which
+// Year uses too. It fails with kernel.ErrConflict when either changed since the stamp.
+SetRetirement(ctx context.Context, assumptions Assumptions) (kernel.Receipt, error)
+}
+type Ahead struct {
+// Start is what there is now.
+Startmoney.Money
+// Days are the ends of the days without the purchase, and After those with it.
+Days, After[]DayAmount
+// Moves are what is due in those days, in the order in which it counts, as in Cash.Moves. The purchase
+// is not one of them.
+Moves[]CashMove
+// Low is the first of the days of After with the lowest amount.
+LowDayAmount
+// Touches is what the purchase takes the money from, nil when no day falls short of anything. In
+// the state PurchaseFits it is about a later day: Free leaves alone what this month asks for, and
+// nothing that is due after it.
+Touches*Touched
+}
+type Assumptions struct {
+Stampkernel.Stamp
+// Year is the calendar year in which work ends, from this one to 100 years ahead.
+Year*int
+// Added is saved each year until then and stays the same amount. Spent is a year's spending
+// afterwards in today's money, and rises with prices. Neither is below zero.
+Added, Spent*money.Money
+// Return is the yearly growth of the savings, and Inflation that of prices, both above -100% and up to 100%.
+Return, Inflation*int
+}
+type Cash struct {
+Todaytime.Time
+CanEditbool
+StateCashState
+// Span is how many days after today are looked at, 30, 60 or 90, and To is the last of them.
+Spanint
+Totime.Time
+// Start is what there is now. Start and what comes In, less what goes Out, is End. In and Out are
+// not below zero.
+Start, In, Outkernel.Total
+Endmoney.Money
+// Tonight is what there is at the end of today, after DueToday: everything that is due by today and
+// not settled yet, late items included, below zero when more goes out. Start and DueToday add up to
+// Tonight, which is the first of Days.
+DueToday, Tonightmoney.Money
+// Days are the ends of the days, from today to To.
+Days[]DayAmount
+// Low is the first of the days with the lowest amount.
+LowDayAmount
+// Trouble is the first day in the state CashRunsOut or CashBelowKeep. Its amount is what is missing,
+// above zero, or what is left. It is empty in the other states.
+TroubleDayAmount
+// Moves are all amounts of In and Out in the order in which they count: what is overdue first, and
+// then day by day.
+Moves[]CashMove
+// Grouped are the up to five largest payments, with all payments of one item that have the same amount
+// as one of the five, so that a paycheck that comes four times leaves room for the others.
+Grouped[]CashGroup
+// Others are the Moves that are not in Grouped. Grouped and Others add up to In and Out.
+OthersCashOthers
+// Payday is the next day that income is expected on, and what there is at the end of the day before.
+// Nil without one in reach. Daily is there exactly when Payday is.
+Payday*DayAmount
+Daily*Daily
+// Keep is the amount to keep, nil when it is zero or was never set.
+Keep*money.Money
+// Everyday is the spending of the usual month that was not for something on the list of dues. Nil
+// without a usual month.
+Everyday*money.Money
+// WithEveryday is what is left at the end of To when Everyday is spent as well, on each of the Span
+// days alike. Twelve usual months are 365 days for that, so 30 days are a little less than a month. It
+// may be below zero, and is nil without Everyday or Days.
+WithEveryday*money.Money
+// DaysWithEveryday are Days with Everyday spent as well, from the day after today on. The last of them
+// is WithEveryday, and they are nil without it.
+DaysWithEveryday[]DayAmount
+// Missing are all currencies left out, sorted and without repeats.
+Missing[]string
+}
+type CashGroup struct {
+// ItemID, TransactionID and Name are as in CashMove. A transaction entered for a later day stands alone.
+ItemID, TransactionID, Namestring
+// Amount is that of one payment, and Days are all days it is due on, in order.
+Amountmoney.Money
+Days[]time.Time
+// Overdue means that the first of Days is before today.
+Overduebool
+}
+type CashMove struct {
+// ItemID is what recurring.API.Item takes: an item, or the debt whose minimum payment it is. It is
+// empty for a transaction entered for a later day.
+ItemID, TransactionID, Namestring
+// Day is when it is due. Overdue means before today.
+Daytime.Time
+Overduebool
+Amountmoney.Money
+}
+type CashOthers struct {
+// In and Out are nil when no payment of that kind is left over.
+In, Out *CashSum
+}
+type CashState string
+type CashSum struct {
+Countint
+Amountmoney.Money
+}
+type Compared struct {
+WayWay
+Bymoney.Money
+}
+type Daily = saving.Daily
+type DailyState = saving.DailyState
+type DayAmount struct {
+Daytime.Time
+Amountmoney.Money
+}
+type Line struct {
+KindLineKind
+// Months is how many months LineUsual, LineDebts and LineGoals are for.
+Monthsint
+Amountmoney.Money
+}
+type LineKind string
+type LowerReturn struct {
+Returnint
+Endmoney.Money
+LastsYearsint
+Years[]DayAmount
+}
+type Once struct {
+ID, Namestring
+// Amount is above zero, and GoesOut says that it is spent.
+Amount*money.Money
+GoesOutbool
+// Day is within the months of the plan.
+Daytime.Time
+}
+type Pace struct {
+// Before is what is left of Income after spending. Below zero, more goes out than comes in. It is the
+// same amount for a purchase and for net worth.
+Before, Incomemoney.Money
+// Debts is what payments to debts take out of Before in the pace of a purchase, because that money
+// cannot be spent. Interest that was booked as spending is off Before already and not in it, so it can
+// be below zero when nobody paid. Nil when it is nothing, and for net worth, which payments to debts
+// do not change.
+Debts*money.Money
+// Kept is Before less Debts.
+Keptmoney.Money
+// Months are the one to three whole months behind it, oldest first, with what each of them kept in the
+// terms of Before.
+Months[]DayAmount
+// Goals is what the goals ask for in the coming month, nil when that is nothing. It is a part of Kept.
+Goals*money.Money
+// Missing are the currencies left out, sorted and without repeats.
+Missing[]string
+}
+type Plan struct {
+PlanRow
+Todaytime.Time
+CanEditbool
+Stampkernel.Stamp
+// Household plans are changes to what the household does; the others stand on their own.
+Householdbool
+// Undated plans were saved before plans had a first month. They start in the current month, so their
+// end keeps moving. Nothing is changed about them until somebody saves a first month.
+Undatedbool
+// Start is what the plan begins with, on the first day of its first month.
+StartDayAmount
+// Monthly is above zero for more money each month, and Once are the single amounts in the order of
+// their days, above zero when they come in.
+Monthlymoney.Money
+Once[]PlanMove
+// Growth and Return are yearly.
+Growth, Returnint
+// Days are the months of the plan. Usual is the same time at the usual pace, and Compared says how
+// far apart the ends are. Both are only there for a plan of the Household with a usual month.
+Days, Usual[]DayAmount
+Compared*Compared
+// Missing are all currencies left out, sorted and without repeats.
+Missing[]string
+}
+type PlanDraft struct {
+// ID comes from kernel.NewID when the form opens.
+IDstring
+Namestring
+// StartsWith is StartHousehold, StartAmount or the id of an account from Starts. The balance of an
+// account is converted once, when the plan is saved, and from then on is an amount like any other.
+// It keeps its sign: money owed starts below zero.
+StartsWithstring
+// Amount is what the plan begins with under StartAmount, of either sign. It is ignored otherwise.
+Amount*money.Money
+// From and To are any day of the first and the last month, at most 600 months.
+From, Totime.Time
+// Monthly is not below zero, and Spends says that it goes out. Nil is nothing.
+Monthly*money.Money
+Spendsbool
+Once[]Once
+// Growth and Return are yearly, above -100% and up to 100%. Nil is none.
+Growth, Return*int
+}
+type PlanEdit struct {
+PlanDraft
+Stampkernel.Stamp
+}
+type PlanForm struct {
+PlanEdit
+// Currency is the household's.
+Currencystring
+// Starts are the cash accounts in use, by name.
+Starts[]Start
+}
+type PlanMove struct {
+ID, Namestring
+Daytime.Time
+Amountmoney.Money
+}
+type PlanRow struct {
+ID, Namestring
+StatePlanState
+// End is the last month of the plan. Short is how far that is below zero, above zero.
+EndDayAmount
+Short*money.Money
+// RunsOut is the first month that ends below zero.
+RunsOuttime.Time
+}
+type PlanState string
+type Purchase struct {
+Todaytime.Time
+CanEditbool
+StatePurchaseState
+// Price is nil while nobody has said one.
+Price*money.Money
+// Month is the first day of the month asked for, zero for now.
+Monthtime.Time
+// Until is the last day of this month, until which Free has to do. Free is what Home says can be
+// spent, by the same function: the amount to keep is off it already. It may be below zero; Overspent
+// is then what is missing, above zero.
+Untiltime.Time
+Freekernel.Total
+Overspent*money.Money
+// Left is what there is to spend after the purchase, and Short what is missing. Neither is below zero.
+Left, Shortmoney.Money
+// By is the first month in which it fits.
+Bytime.Time
+// Stuck says why it never does.
+StuckStuck
+// Ready is the first day on which there is a usual month.
+Readytime.Time
+// Months are the ones that can be asked for: the 24 after this one.
+Months[]time.Time
+// Lines add up to the last of them, which is LineLeft or LineMissing. There are none without a price
+// and in the state PurchaseNoPace.
+Lines[]Line
+// Pace is nil without a usual month.
+Pace*Pace
+// Ahead is what the purchase does to the next 60 days. Nil without a price and for a later month.
+Ahead*Ahead
+// Missing are all currencies left out, sorted and without repeats.
+Missing[]string
+}
+type PurchaseState string
+type PurchaseTry struct {
+// Price is an amount to try.
+Pricestring
+// Month is any day of the month it is for. The zero time and every month that is not one of
+// Purchase.Months mean now.
+Monthtime.Time
+}
+type Reach string
+type Retirement struct {
+Todaytime.Time
+CanEditbool
+StateRetirementState
+// Now is what the retirement accounts in use hold today, to the cent.
+Nowkernel.Total
+// Step is what the estimates are rounded to: 1,000 of the currency's main unit when End is 100,000 or
+// more, and 100 below. From 10 million on it is ten times as much with every further zero, and below
+// 1,000 a single unit. Without a year it goes by Now.
+Stepmoney.Money
+// Used are the assumptions of this answer, with the ones nobody has given filled in: Added nothing,
+// Return 7% and Inflation 3%. Year and Spent stay nil. Saved are the saved ones, filled in alike,
+// and Differs says that Used are others.
+Used, SavedAssumptions
+Differsbool
+// CountsFromToday means that the saved plan is from before plans had a year. It says how many years
+// are left, and Year is counted from the current one, so it keeps moving until somebody saves a year.
+CountsFromTodaybool
+// End is what there is when work ends, in today's money.
+Endmoney.Money
+// LastsYears is how many whole years of spending are paid for in full, at most Horizon.
+LastsYears, Horizonint
+// Years are the ends of all years from today until the money ends or Horizon years after work ends,
+// in today's money, starting with today. WorkEnds is the day of End among them.
+Years[]DayAmount
+WorkEndstime.Time
+// Needed is Spent divided by NeededShare, in today's money. Reach says when the savings get there,
+// and ReachYear the calendar year of ReachLater.
+Needed*money.Money
+NeededShareint
+ReachReach
+ReachYearint
+// Futures is in how many of 100 simulated futures the money lasts for Horizon years, rounded down,
+// and Simulated how many were worked out. The same input gives the same answer. Nil without Spent.
+Futures*int
+Simulatedint
+// Then is End in the money of the year work ends.
+Then*Then
+// KeptYear is what the household kept of its income in the last twelve whole months after spending and
+// payments to debts, as in the Pace of a purchase. What moved to a retirement account is part of it.
+// It is rounded down. Nil with fewer months of records, when nothing is left, and when part of it has
+// no exchange rate.
+KeptYear*money.Money
+// Lower is the same with savings that grow less. Nil without a year, and when Used.Return is not
+// above Lower.Return.
+Lower*LowerReturn
+}
+type RetirementState string
+type Start struct {
+AccountID, Namestring
+// Balance is in the account's own currency.
+Balancemoney.Money
+}
+type Stuck string
+type Then struct{ Total, Now, Added, Growth money.Money }
+type Touched struct {
+KindTouchedKind
+// Name is that of the largest payment due on Day, for TouchedBill, and that of the goal for
+// TouchedGoal when a single one has money there or asks for it. It is empty otherwise.
+Namestring
+// Day is the first day on which it goes short, and Short what is missing on it, above zero.
+Daytime.Time
+Shortmoney.Money
+// Already says that a day goes short of the same without the purchase too.
+Alreadybool
+}
+type TouchedKind string
+type Tried struct {
+// Less is what is not spent each month. Most is set when more was tried than a usual month spends:
+// it is that spending, and Less is the same.
+Lessmoney.Money
+Most*money.Money
+// End is the last month, and More how much more that is than at the usual pace.
+EndDayAmount
+Moremoney.Money
+Days[]DayAmount
+}
+type Way string
+type Year struct {
+Todaytime.Time
+CanEditbool
+StateYearState
+// Now is net worth today, by the definition of Net worth.
+Nowkernel.Total
+// End is the last month. Change is how much more or less that is than Now, never below zero.
+EndDayAmount
+Changemoney.Money
+// BelowFrom is the first month that ends below zero.
+BelowFromtime.Time
+// Ready is the first day on which there is a usual month.
+Readytime.Time
+// Past is net worth at the end of the last twelve months that have records, oldest first, and today.
+// Usual are the twelve months after this one.
+Past, Usual[]DayAmount
+// Tried is nil when nothing is tried or there is no usual month.
+Tried*Tried
+// Real is End, or the end of Tried when there is one, in today's money, with prices rising by
+// Inflation each year. Nil when prices do not rise.
+Real*money.Money
+Inflationint
+// Plans are in the order of their names.
+Plans[]PlanRow
+// Pace is nil without a usual month.
+Pace*Pace
+// Missing are all currencies left out, sorted and without repeats.
+Missing[]string
+}
+type YearState string

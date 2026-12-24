@@ -372,7 +372,7 @@ func PasscodeStrength(passcode string) Strength {
 	if n < MinPasscodeLength {
 		return StrengthTooShort
 	}
-	if isTrivialPasscode(r) {
+	if IsTrivial(passcode) {
 		return StrengthWeak
 	}
 	classes := charClasses(r)
@@ -414,10 +414,11 @@ func charClasses(r []rune) int {
 	return n
 }
 
-// isTrivialPasscode reports whether the passcode is all the same character or a
+// IsTrivial reports whether the passcode is all the same character or a
 // strictly ascending/descending run of consecutive code points (e.g. "1111",
 // "1234", "4321", "abcd") — patterns a brute-forcer tries first.
-func isTrivialPasscode(r []rune) bool {
+func IsTrivial(passcode string) bool {
+	r := []rune(passcode)
 	if len(r) < 2 {
 		return true
 	}

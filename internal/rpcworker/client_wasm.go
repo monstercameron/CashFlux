@@ -410,6 +410,10 @@ func (c *Client) waitReady(ctx context.Context) error {
 	}
 }
 
+// Ready waits until the worker can take requests. Whoever has to look at something at the moment of sending
+// waits here first, since a worker that starts can take seconds.
+func (c *Client) Ready(ctx context.Context) error { return c.waitReady(ctx) }
+
 func (c *Client) newID() string {
 	c.mu.Lock()
 	defer c.mu.Unlock()

@@ -3,26 +3,24 @@
 package orderimport
 
 import (
-	"sort"
+	"cmp"
+	"slices"
 	"time"
+
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 )
 
 // DateWindowDays is how far a charge may sit from the order date and still be a
 // candidate (±3 days; a card posts a day or two after the order).
 const DateWindowDays = 3
 
-// driftToleranceMinor is the largest order-total-vs-charge gap still treated as a
-// single match (with the drift stated). A larger gap means gift-card / promo
-// credit covered part of the order and no card charge matches the full total.
-const driftToleranceMinor = 5
-
 // maxSubsetCharges bounds the multi-shipment subset-sum search: an order that
 // posted as several card charges (one per shipment) rarely exceeds three.
 const maxSubsetCharges = 3
 
 // Charge is one candidate card transaction the matcher may assign to an order.
-// AmountMinor is signed as it reads in the ledger (an expense is negative); the
-// matcher compares magnitudes.
+// AmountMinor is signed as it reads in the ledger: only an expense, which is negative, can
+// have paid for an order.
 type Charge struct {
 	TxnID       string
 	Date        time.Time
@@ -43,173 +41,112 @@ const (
 	MatchMulti
 )
 
-// Match is the matcher's decision for one order: which charges settle it, the
-// matched magnitude, and the drift between the order total and what the cards
-// actually charged (order total − matched charges). A positive drift means the
-// cards charged LESS than the order total — a gift card or promo covered the
-// rest; it is surfaced plainly, never hidden.
+// Match is the matcher's decision for one order: the charges that add up to its
+// total, or none.
 type Match struct {
-	Order        Order
-	Kind         MatchKind
-	TxnIDs       []string
-	MatchedMinor int64
-	DriftMinor   int64
+	Order  Order
+	Kind   MatchKind
+	TxnIDs []string
 }
 
-// magnitude returns the absolute value of a signed minor amount.
-func magnitude(v int64) int64 {
-	if v < 0 {
-		return -v
-	}
-	return v
+// daysApart returns the calendar days between two dates.
+func daysApart(a, b time.Time) int {
+	days := int(dateutil.DayStart(a).Sub(dateutil.DayStart(b)).Hours() / 24)
+	return max(days, -days)
 }
 
-// withinWindow reports whether a charge date is within DateWindowDays of the
-// order date (calendar days, zone-insensitive). An order with no parsed date
-// accepts any charge date (best-effort).
-func withinWindow(orderDate, chargeDate time.Time) bool {
-	if orderDate.IsZero() {
-		return true
-	}
-	od := time.Date(orderDate.Year(), orderDate.Month(), orderDate.Day(), 0, 0, 0, 0, time.UTC)
-	cd := time.Date(chargeDate.Year(), chargeDate.Month(), chargeDate.Day(), 0, 0, 0, 0, time.UTC)
-	diff := int(cd.Sub(od).Hours() / 24)
-	if diff < 0 {
-		diff = -diff
-	}
-	return diff <= DateWindowDays
-}
-
-// MatchOrder assigns card charges to one order: an exact single-charge total
-// first (±driftTolerance), then a subset of up to maxSubsetCharges charges whose
-// magnitudes sum to the order total (multi-shipment), then a single closest
-// charge within the drift tolerance (gift-card drift). used marks charges
-// already assigned to another order so a charge is never double-counted. The
-// returned Match has Kind MatchNone when nothing covers the order.
+// MatchOrder looks for the charge of exactly the order's total, then for up to
+// maxSubsetCharges charges that add up to it, because parts are often charged when they are
+// sent. Anything else is no match: a smaller charge that happens to be near is somebody else's
+// coffee, not an order partly paid with a gift card. used marks charges that belong to another
+// order, so none is taken twice.
+//
+// An order without a date only matches when a single charge in the whole ledger has its amount.
 func MatchOrder(o Order, charges []Charge, used map[string]bool) Match {
-	total := o.TotalMinor
-	// Restrict to same-currency, in-window, unused charges.
-	var cand []Charge
+	if m := matchOne(o, charges, used); m.Kind != MatchNone {
+		return m
+	}
+	return matchParts(o, charges, used)
+}
+
+// candidates returns the unused payments in the currency and around the day of an order.
+func candidates(o Order, charges []Charge, used map[string]bool) []Charge {
+	var out []Charge
 	for _, c := range charges {
-		if used[c.TxnID] {
-			continue
+		if c.AmountMinor < 0 && !used[c.TxnID] && (o.Currency == "" || c.Currency == "" || o.Currency == c.Currency) &&
+			(o.Date.IsZero() || daysApart(o.Date, c.Date) <= DateWindowDays) {
+			out = append(out, c)
 		}
-		if o.Currency != "" && c.Currency != "" && o.Currency != c.Currency {
-			continue
-		}
-		if !withinWindow(o.Date, c.Date) {
-			continue
-		}
-		cand = append(cand, c)
 	}
-	// Deterministic order: closest to the order date, then largest magnitude, then id.
-	sort.SliceStable(cand, func(i, j int) bool {
-		if magnitude(cand[i].AmountMinor) != magnitude(cand[j].AmountMinor) {
-			return magnitude(cand[i].AmountMinor) > magnitude(cand[j].AmountMinor)
-		}
-		return cand[i].TxnID < cand[j].TxnID
+	slices.SortFunc(out, func(a, b Charge) int {
+		return cmp.Or(daysApart(o.Date, a.Date)-daysApart(o.Date, b.Date), cmp.Compare(a.TxnID, b.TxnID))
 	})
-
-	// 1) Exact single charge for the whole total.
-	for _, c := range cand {
-		if diff := magnitude(c.AmountMinor) - total; diff <= driftToleranceMinor && diff >= -driftToleranceMinor {
-			return Match{Order: o, Kind: MatchSingle, TxnIDs: []string{c.TxnID},
-				MatchedMinor: magnitude(c.AmountMinor), DriftMinor: total - magnitude(c.AmountMinor)}
-		}
-	}
-
-	// 2) Subset of 2..maxSubsetCharges charges summing to the total (multi-shipment).
-	if subset, sum, ok := findSubset(cand, total, maxSubsetCharges); ok {
-		ids := make([]string, len(subset))
-		for i, c := range subset {
-			ids[i] = c.TxnID
-		}
-		return Match{Order: o, Kind: MatchMulti, TxnIDs: ids,
-			MatchedMinor: sum, DriftMinor: total - sum}
-	}
-
-	// 3) Single charge within drift tolerance-of-total is handled in (1); anything
-	// larger is a real gift-card/promo drift. Offer the closest single charge that
-	// is not larger than the total by more than a small margin, stating the drift.
-	best := -1
-	var bestDiff int64
-	for i, c := range cand {
-		d := total - magnitude(c.AmountMinor) // positive when charge < total (gift card)
-		if d <= 0 {
-			continue // charge >= total but not within exact tolerance — not this order
-		}
-		if best < 0 || d < bestDiff {
-			best, bestDiff = i, d
-		}
-	}
-	if best >= 0 {
-		c := cand[best]
-		return Match{Order: o, Kind: MatchSingle, TxnIDs: []string{c.TxnID},
-			MatchedMinor: magnitude(c.AmountMinor), DriftMinor: bestDiff}
-	}
-
-	return Match{Order: o, Kind: MatchNone, DriftMinor: total}
+	return out
 }
 
-// findSubset searches for a subset of size 2..maxN of charges whose magnitudes
-// sum exactly to target (±driftTolerance). It returns the first such subset in
-// deterministic order, the summed magnitude, and ok. Bounded at maxN (≤3) so the
-// search is cheap.
-func findSubset(cand []Charge, target int64, maxN int) ([]Charge, int64, bool) {
-	n := len(cand)
-	mags := make([]int64, n)
-	for i, c := range cand {
-		mags[i] = magnitude(c.AmountMinor)
+// matchOne looks for one payment of exactly the total, the nearest first.
+func matchOne(o Order, charges []Charge, used map[string]bool) Match {
+	exact := slices.DeleteFunc(candidates(o, charges, used), func(c Charge) bool { return c.AmountMinor != -o.TotalMinor })
+	if o.TotalMinor <= 0 || len(exact) == 0 || o.Date.IsZero() && len(exact) > 1 {
+		return Match{Order: o}
 	}
-	near := func(sum int64) bool {
-		d := sum - target
-		return d <= driftToleranceMinor && d >= -driftToleranceMinor
-	}
-	// size 2
-	for i := 0; i < n; i++ {
-		for j := i + 1; j < n; j++ {
-			if s := mags[i] + mags[j]; near(s) {
-				return []Charge{cand[i], cand[j]}, s, true
+	return Match{Order: o, Kind: MatchSingle, TxnIDs: []string{exact[0].TxnID}}
+}
+
+// matchParts looks for a few payments that add up to the total.
+func matchParts(o Order, charges []Charge, used map[string]bool) Match {
+	if o.TotalMinor > 0 && !o.Date.IsZero() {
+		near := candidates(o, charges, used)
+		for size := 2; size <= maxSubsetCharges; size++ {
+			if ids := findSubset(near, o.TotalMinor, size); ids != nil {
+				return Match{Order: o, Kind: MatchMulti, TxnIDs: ids}
 			}
 		}
 	}
-	if maxN < 3 {
-		return nil, 0, false
-	}
-	// size 3
-	for i := 0; i < n; i++ {
-		for j := i + 1; j < n; j++ {
-			for k := j + 1; k < n; k++ {
-				if s := mags[i] + mags[j] + mags[k]; near(s) {
-					return []Charge{cand[i], cand[j], cand[k]}, s, true
-				}
-			}
-		}
-	}
-	return nil, 0, false
+	return Match{Order: o}
 }
 
-// MatchOrders matches every order against the charges, greatest-total order
-// first (large multi-shipment orders claim their charges before small ones can
-// grab a shared charge), and never assigns a charge to two orders. Orders are
-// returned in their input order, each with its Match (Kind MatchNone when
-// unmatched).
+// findSubset returns the first size charges that add up to target, or nil. What is still open only
+// shrinks, so nothing can overflow.
+func findSubset(cand []Charge, target int64, size int) []string {
+	if size == 0 {
+		if target == 0 {
+			return []string{}
+		}
+		return nil
+	}
+	for i, c := range cand {
+		if c.AmountMinor < -target {
+			continue
+		}
+		if rest := findSubset(cand[i+1:], target+c.AmountMinor, size-1); rest != nil {
+			return append([]string{c.TxnID}, rest...)
+		}
+	}
+	return nil
+}
+
+// MatchOrders matches every order and gives no charge to two of them. First each order gets a
+// charge of exactly its total, so that an order in parts cannot take it; then the greatest totals
+// choose their parts first. The result has the order of the input.
 func MatchOrders(orders []Order, charges []Charge) []Match {
-	idx := make([]int, len(orders))
+	byTotal := make([]int, len(orders))
 	for i := range orders {
-		idx[i] = i
+		byTotal[i] = i
 	}
-	sort.SliceStable(idx, func(a, b int) bool {
-		return orders[idx[a]].TotalMinor > orders[idx[b]].TotalMinor
-	})
+	slices.SortStableFunc(byTotal, func(a, b int) int { return cmp.Compare(orders[b].TotalMinor, orders[a].TotalMinor) })
 	used := map[string]bool{}
 	results := make([]Match, len(orders))
-	for _, i := range idx {
-		m := MatchOrder(orders[i], charges, used)
-		for _, id := range m.TxnIDs {
-			used[id] = true
+	for _, match := range []func(Order, []Charge, map[string]bool) Match{matchOne, matchParts} {
+		for _, i := range byTotal {
+			if results[i].Kind != MatchNone {
+				continue
+			}
+			results[i] = match(orders[i], charges, used)
+			for _, id := range results[i].TxnIDs {
+				used[id] = true
+			}
 		}
-		results[i] = m
 	}
 	return results
 }

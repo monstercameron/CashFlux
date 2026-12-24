@@ -43,7 +43,9 @@ func TestSavingsAccountsPreservesVisibilityAndGoalSelection(t *testing.T) {
 	if len(got) != 2 || got[0].AccountID != "mine" || got[1].AccountID != "shared" {
 		t.Fatalf("member-visible sorted savings = %+v", got)
 	}
-	if row := got[0]; row.GoalID != "nearest" || row.MoreGoals != 1 || row.PlannedMonths != 2 || row.RateMonths != 5 || row.DeltaMonths != 3 || !row.Synced || row.SyncMinor != 100 || row.Type != "savings" {
+	// October 20th to December 20th are three months to pay in: October, November and December. It was two
+	// by the old rule (#731).
+	if row := got[0]; row.GoalID != "nearest" || row.MoreGoals != 1 || row.PlannedMonths != 3 || row.RateMonths != 5 || row.DeltaMonths != 2 || !row.Synced || row.SyncMinor != 100 || row.Type != "savings" {
 		t.Fatalf("nearest incomplete goal projection = %+v", row)
 	}
 	if !got[1].HasGoal || !got[1].GoalComplete || got[1].RateMonths != 0 {
@@ -62,7 +64,7 @@ func TestSavingsAccountsConvertsMonthlyAssignmentsAndGoalRate(t *testing.T) {
 	account := savingsTestAccount("foreign", "alice")
 	account.Currency, account.MonthlySavings = "EUR", money.New(100, "")
 	goal := savingsTestGoal("goal", "foreign", "alice", 1000, now.AddDate(0, 5, 0))
-	got := SavingsAccounts([]domain.Account{account}, []domain.Goal{goal}, "alice", now, "USD", currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}})[0]
+	got := SavingsAccounts([]domain.Account{account}, []domain.Goal{goal}, "alice", now, "USD", currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})})[0]
 	if got.AssignedBase != 200 || got.Monthly != 100 || got.Currency != "EUR" || got.SyncMinor != 200 || got.SyncCurrency != "USD" || got.RateMonths != 5 || got.ConversionError != nil {
 		t.Fatalf("cross-currency savings facts = %+v", got)
 	}
@@ -83,12 +85,12 @@ func TestSavingsAccountsHugeProjectionDoesNotOverflowOrNarrow(t *testing.T) {
 	account.MonthlySavings = money.New(2, "USD")
 	goal := savingsTestGoal("large", "large", "alice", math.MaxInt64, now.AddDate(0, 1, 0))
 	got := SavingsAccounts([]domain.Account{account}, []domain.Goal{goal}, "alice", now, "USD", currency.Rates{Base: "USD"})[0]
-	if got.RateMonths != math.MaxInt64/2+1 || got.DeltaMonths != math.MaxInt64/2 || got.SyncMinor != 2 {
+	if got.RateMonths != math.MaxInt64/2+1 || got.DeltaMonths != math.MaxInt64/2-1 || got.SyncMinor != 2 {
 		t.Fatalf("huge projection wrapped or narrowed: %+v", got)
 	}
 }
 
-func TestSavingsMonthsUntilKeepsCalendarRounding(t *testing.T) {
+func TestSavingsMonthsUntilCountsAsGoalsDo(t *testing.T) {
 	from := time.Date(2026, 1, 31, 0, 0, 0, 0, time.UTC)
 	for _, test := range []struct {
 		target time.Time
@@ -96,8 +98,10 @@ func TestSavingsMonthsUntilKeepsCalendarRounding(t *testing.T) {
 	}{
 		{time.Time{}, 0}, {from, 0}, {from.AddDate(0, 0, -1), 0},
 		{time.Date(2026, 2, 1, 0, 0, 0, 0, time.UTC), 1},
-		{time.Date(2026, 3, 31, 0, 0, 0, 0, time.UTC), 2},
-		{time.Date(2027, 1, 31, 0, 0, 0, 0, time.UTC), 12},
+		// January, February and March, and then twelve months and the January after them. Two and twelve
+		// left out the month of the day, though something can be saved in it before that.
+		{time.Date(2026, 3, 31, 0, 0, 0, 0, time.UTC), 3},
+		{time.Date(2027, 1, 31, 0, 0, 0, 0, time.UTC), 13},
 	} {
 		if got := MonthsUntil(from, test.target); got != test.want {
 			t.Errorf("MonthsUntil(%v, %v) = %d, want %d", from, test.target, got, test.want)

@@ -111,21 +111,6 @@ func agToolsCoach(app *appstate.App, base string, rates currency.Rates) []chatTo
 	}
 }
 
-// coachGoal adapts a stored goal to the coach's input.
-func coachGoal(g domain.Goal) goalcoach.Goal {
-	return goalcoach.Goal{
-		ID:            g.ID,
-		Name:          g.Name,
-		TargetMinor:   g.TargetAmount.Amount,
-		SavedMinor:    g.CurrentAmount.Amount,
-		MonthlyMinor:  g.MonthlyContribution.Amount,
-		TargetDate:    g.TargetDate,
-		PausedUntil:   g.PausedUntil,
-		Archived:      g.Archived,
-		LastCheckedAt: g.LastReviewedAt,
-	}
-}
-
 var assistantGoalCoachNow = time.Now
 
 // assistantGoalCoachForCall loads each stored Goal with its embedded contribution
@@ -159,7 +144,7 @@ func assistantGoalCoachForCall(app *appstate.App, want string, now time.Time) ([
 	if currentBase == "" {
 		currentBase = "USD"
 	}
-	return goalcoach.ReviewAll(selected, tasks, currency.Rates{Base: currentBase, Rates: settings.FXRates}, now), nil
+	return goalcoach.ReviewAll(selected, tasks, settings.RatesIn(currentBase), now), nil
 }
 
 func goalReviewMoney(m money.Money) string { return fmtMoney(m) + " " + m.Currency }
@@ -219,5 +204,5 @@ func assistantSubscriptionForCall(app *appstate.App, selection negotiationprep.S
 	if base == "" {
 		base = "USD"
 	}
-	return negotiationprep.Prepare(negotiationprep.Input{Recurring: recurring, Transactions: transactions, Rates: currency.Rates{Base: base, Rates: settings.FXRates}, Now: now}, selection)
+	return negotiationprep.Prepare(negotiationprep.Input{Recurring: recurring, Transactions: transactions, Rates: settings.RatesIn(base), Now: now}, selection)
 }

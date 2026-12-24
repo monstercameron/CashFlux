@@ -5,6 +5,7 @@
 package screens
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"strconv"
@@ -20,6 +21,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/icon"
 	"github.com/monstercameron/CashFlux/internal/institution"
+	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
@@ -56,7 +58,6 @@ type accountRowProps struct {
 	OnDelete                func(string)
 	OnArchive               func(domain.Account)
 	OnRefresh               func(domain.Account)
-	OnSave                  func(domain.Account) bool
 	OnView                  func(string)
 	DefaultHousehold        bool
 	DefaultMembers          []string
@@ -470,21 +471,23 @@ func accountOverflowMenu(props accountRowProps) ui.Node {
 	acctCredsAtom := uistate.UseAccountCredentials()
 
 	// Quick institution assignment: a prompt seeded with the current value. The
-	// answer is normalised by domain.NormalizeInstitution, with no modal in between.
+	// kernel links the answer to the directory or keeps it as text, with no modal in between.
 	setInstitution := func() {
 		uistate.PromptModalChoices(uistate.T("accounts.setInstitutionPrompt", a.Name), institutionLabel(props.InstByID, a), institution.Choices(props.InstByID), func(ok bool, v string) {
 			if !ok {
 				return
 			}
-			ac := a
-			ac.InstitutionID, ac.Institution = institutionFields(props.InstByID, v)
-			if !props.OnSave(ac) {
+			var chosen accounts.InstitutionChoice
+			if !changeAccounts(func(ctx context.Context, api accounts.API) (err error) {
+				chosen, err = api.SetInstitution(ctx, a.ID, v)
+				return err
+			}) {
 				return
 			}
-			if ac.InstitutionID == "" && ac.Institution == "" {
+			if chosen.Name == "" {
 				uistate.PostNotice(uistate.T("accounts.institutionCleared"), false)
 			} else {
-				uistate.PostNotice(uistate.T("accounts.institutionSet", institutionLabel(props.InstByID, ac)), false)
+				uistate.PostNotice(uistate.T("accounts.institutionSet", chosen.Name), false)
 			}
 		})
 	}
@@ -624,9 +627,9 @@ func accountDetailsPanel(props accountDetailsPanelProps) ui.Node {
 
 	// Month-to-date value change for valuation-type accounts (home, car, investment): one
 	// signed figure such as "▲ $2,000.00 this month". Shown only when there is history
-	// to compare against.
-	valChange := ui.If(a.Type.IsValuation() && len(details.Valuations) >= 2, func() ui.Node {
-		chg, ok := valuation.MonthToDateChange(details.Valuations, row.Balance, time.Now())
+	// to compare against, and not on an archived account, whose row has no transactions.
+	valChange := ui.If(row.DetailContext != nil && a.Type.IsValuation() && len(details.Valuations) >= 2, func() ui.Node {
+		chg, ok := valuation.MonthToDateChange(details.Valuations, details.Transactions, row.Balance, time.Now())
 		if !ok {
 			return Fragment()
 		}
@@ -763,35 +766,6 @@ func accountDetailsPanel(props accountDetailsPanelProps) ui.Node {
 	)
 }
 
-// reconcileTxnRowProps holds the data and callback for a single uncleared
-// transaction row inside the reconcile-to-statement panel.
-type reconcileTxnRowProps struct {
-	Txn domain.Transaction
-	// OnToggle is a plain func — never an On* hook — so the parent can pass it
-	// into MapKeyed without violating the no-On*-in-loop rule (CLAUDE.md §gotchas).
-	OnToggle func(domain.Transaction)
-}
-
-// ReconcileTxnRow renders a single uncleared transaction for the reconcile panel. It
-// owns its click handler, and its "Mark cleared" button label doubles as a status badge.
-func ReconcileTxnRow(props reconcileTxnRowProps) ui.Node {
-	t := props.Txn
-	toggle := ui.UseEvent(Prevent(func() { props.OnToggle(t) }))
-	return Div(css.Class("row"), Attr("data-testid", "reconcile-txn-row"), Attr("data-id", t.ID),
-		Div(css.Class("row-main"),
-			Span(css.Class("row-desc"), t.Desc),
-			Span(css.Class("row-meta"), uistate.CurrentPrefs().FormatDate(t.Date)),
-		),
-		// Standard accounting figure — "$807.45" / "($620.00)" — to match the rest
-		// of the app, not a bare "807.45" / "-620.00".
-		Span(ClassStr("fig "+amountClass(t.Amount)), fmtMoney(t.Amount)),
-		Button(css.Class("btn"), Type("button"),
-			Attr("data-testid", "reconcile-txn-clear-btn"),
-			Title(uistate.T("accounts.markClearedTitle")),
-			OnClick(toggle), uistate.T("transactions.markCleared")),
-	)
-}
-
 // ownerShareRowProps carries data and the callback for one member's percentage
 // field in the fractional-ownership sub-form.
 type ownerShareRowProps struct {
@@ -824,27 +798,6 @@ func OwnerShareRow(props ownerShareRowProps) ui.Node {
 			Span(css.Class(tw.TextDim), uistate.T("account.percentSuffix")),
 		),
 	)
-}
-
-// institutionFields turns the text of the "Set institution" prompt into the account's two
-// institution fields, which are exclusive. A name that matches a directory entry (ignoring case)
-// links that entry and leaves the free text empty; any other text is kept as normalised free text
-// with no link; blank text clears both. When two entries share a name, the lowest id is linked, so
-// the result does not depend on map order.
-func institutionFields(byID map[string]domain.Institution, text string) (institutionID, free string) {
-	text = strings.TrimSpace(text)
-	if text == "" {
-		return "", ""
-	}
-	for id, in := range byID {
-		if strings.EqualFold(in.CleanName(), text) && (institutionID == "" || id < institutionID) {
-			institutionID = id
-		}
-	}
-	if institutionID != "" {
-		return institutionID, ""
-	}
-	return "", domain.NormalizeInstitution(text)
 }
 
 // institutionLabel is the institution an account shows: the linked directory entry's name, or the

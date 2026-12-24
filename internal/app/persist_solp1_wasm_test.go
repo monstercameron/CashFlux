@@ -15,7 +15,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/keyring"
 	"github.com/monstercameron/CashFlux/internal/money"
-	"github.com/monstercameron/CashFlux/internal/notify"
 	"github.com/monstercameron/CashFlux/internal/store"
 )
 
@@ -62,7 +61,7 @@ func TestSOLP1PersistProfile3300(t *testing.T) {
 			t.Fatal(err)
 		}
 	})
-	measure("notification candidates", func() { _ = buildNotifyCandidates(a, time.Now(), notify.RuleConfig{}) })
+	measure("notification check", func() { checkAlerts(a) })
 	wk, err := keyring.NewWorkspaceKey()
 	if err != nil {
 		t.Fatal(err)

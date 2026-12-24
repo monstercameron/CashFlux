@@ -9,7 +9,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
+
+	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 // BuildFXPrompt returns the user-turn prompt that instructs an AI to fetch
@@ -38,9 +41,9 @@ Rules:
 
 // fxRatesPayload is the JSON structure the AI is asked to return.
 type fxRatesPayload struct {
-	Base  string             `json:"base"`
-	AsOf  string             `json:"asOf"`
-	Rates map[string]float64 `json:"rates"`
+	Base  string                     `json:"base"`
+	AsOf  string                     `json:"asOf"`
+	Rates map[string]json.RawMessage `json:"rates"`
 }
 
 // ParseFXReply leniently extracts the first balanced JSON object from the
@@ -50,12 +53,14 @@ type fxRatesPayload struct {
 // Validation rules applied:
 //   - Only codes returned by Codes() (the registered currency set) are kept.
 //   - The base currency code itself is dropped (it always converts at 1.0).
-//   - Non-positive rates are dropped.
+//   - What is not a number above zero, or no currency could be worth, is dropped.
+//   - A currency that is there twice, as "eur" and "EUR", is dropped.
 //   - Unknown or extra keys are silently discarded.
+//   - An answer that names another base is refused, because all its rates would be wrong.
 //
 // Returns an error when no JSON object is found, the JSON cannot be parsed,
 // or no valid rates remain after filtering.
-func ParseFXReply(reply, base string) (rates map[string]float64, asOf string, err error) {
+func ParseFXReply(reply, base string) (rates map[string]money.Rate, asOf string, err error) {
 	obj, err := extractFirstJSON(reply)
 	if err != nil {
 		return nil, "", fmt.Errorf("currency: could not find JSON in AI reply: %w", err)
@@ -72,8 +77,12 @@ func ParseFXReply(reply, base string) (rates map[string]float64, asOf string, er
 	}
 
 	baseNorm := strings.ToUpper(strings.TrimSpace(base))
-	clean := make(map[string]float64, len(payload.Rates))
-	for code, rate := range payload.Rates {
+	if about := strings.ToUpper(strings.TrimSpace(payload.Base)); about != "" && about != baseNorm {
+		return nil, "", errors.New("currency: AI reply is about another main currency")
+	}
+	clean := make(map[string]money.Rate, len(payload.Rates))
+	times := make(map[string]int, len(payload.Rates))
+	for code, written := range payload.Rates {
 		code = strings.ToUpper(strings.TrimSpace(code))
 		if code == baseNorm {
 			continue // base always at 1.0 — never store it
@@ -81,11 +90,15 @@ func ParseFXReply(reply, base string) (rates map[string]float64, asOf string, er
 		if !known[code] {
 			continue // not a registered currency
 		}
-		if rate <= 0 {
-			continue // non-positive rates are invalid
+		var rate money.Rate
+		if json.Unmarshal(written, &rate) != nil || !plausible(rate) {
+			continue // one that cannot be a rate does not spoil the others
 		}
 		clean[code] = rate
+		times[code]++
 	}
+	// Of two rates for "eur" and "EUR" nobody can say which one is right.
+	maps.DeleteFunc(clean, func(code string, _ money.Rate) bool { return times[code] > 1 })
 
 	if len(clean) == 0 {
 		return nil, "", errors.New("currency: AI reply contained no valid exchange rates")

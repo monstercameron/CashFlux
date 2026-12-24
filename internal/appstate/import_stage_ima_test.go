@@ -35,7 +35,7 @@ func TestIMAUIParserStageAndCommitAgree(t *testing.T) {
 			a := newApp(t, false)
 			seedAgreementAccount(t, a)
 			raw := []byte("date,account,desc,amount\n2026-06-01," + tc.account + ",Coffee,-4.50\n")
-			parsed, failed, err := store.TransactionsFromCSVResilientForAccountList(raw, "USD", "chk", []store.CSVAccount{{ID: "chk", Name: "Checking", Currency: "USD"}})
+			parsed, failed, err := store.TransactionsFromCSVResilientForAccountList(raw, "USD", "chk", []store.CSVAccount{{ID: "chk", Name: "Checking", Currency: "USD"}}, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -376,24 +376,24 @@ func TestIMARepeatedCSVTransactionIDIsARowError(t *testing.T) {
 	}
 }
 
-func TestIMARuleHitsUseOriginalDescription(t *testing.T) {
+func TestIMARulesSeeOriginalDescription(t *testing.T) {
 	a := newApp(t, false)
 	seedAgreementAccount(t, a)
 	if err := a.PutCategory(domain.Category{ID: "food", Name: "Food", Kind: domain.KindExpense}); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.PutRule(rules.Rule{ID: "coffee", Match: "CARD COFFEE", RenameDesc: "Coffee", SetCategoryID: "food"}); err != nil {
+	if err := a.Store().PutRule(rules.Rule{ID: "coffee", Match: "CARD COFFEE", RenameDesc: "Coffee", SetCategoryID: "food"}); err != nil {
 		t.Fatal(err)
 	}
 	batch, err := a.StageCSV([]byte("date,desc,amount\n2026-06-01,CARD COFFEE,-4.50\n"), "chk")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if batch.Rows[0].Transaction.Desc != "Coffee" || batch.Rows[0].RawDescription != "CARD COFFEE" || a.Rules()[0].HitCount != 0 {
-		t.Fatal("preview should transform without crediting a rule hit")
+	if batch.Rows[0].Transaction.Desc != "Coffee" || batch.Rows[0].RawDescription != "CARD COFFEE" {
+		t.Fatal("the rule should rename the staged row and keep its raw description")
 	}
 	result, err := a.Commit(batch, "run", "")
-	if err != nil || result.Imported != 1 || a.Rules()[0].HitCount != 1 {
-		t.Fatalf("result=%+v rule=%+v err=%v", result, a.Rules()[0], err)
+	if err != nil || result.Imported != 1 || a.Transactions()[0].CategoryID != "food" {
+		t.Fatalf("result=%+v transactions=%+v err=%v", result, a.Transactions(), err)
 	}
 }

@@ -51,7 +51,7 @@ func BenchmarkAccountValuePreparation(b *testing.B) {
 			for i := range cutoffs {
 				cutoffs[i] = start.AddDate(0, -(i * 7 % size.cutoffs), 0)
 			}
-			rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.1}}
+			rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.1})}
 			policy := accountTotalsPolicy{}
 			want, err := frozenAccountValueSeries(accounts, all, cutoffs, rates, policy, "net worth")
 			if err != nil {

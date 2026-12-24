@@ -6,6 +6,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -201,6 +202,21 @@ func TestParse_ZipBombEntryCount(t *testing.T) {
 	}
 }
 
+// Excel stores the binary number closest to what was typed, with up to 17 digits.
+func TestNumbersAreWhatWasTyped(t *testing.T) {
+	for stored, want := range map[string]string{
+		"42.369999999999997": "42.37", "-42.369999999999997": "-42.37", "4.3499999999999996": "4.35",
+		"0.30000000000000004": "0.3", "1234.5": "1234.5", "1850": "1850", "45306": "45306", "0": "0", "-0": "0",
+		"1.2345E7": "12345000", "5.0000000000000003E-2": "0.05", "123456789012.35001": "123456789012.35",
+		"": "", "#N/A": "#N/A", "1e999999999": "1e999999999",
+	} {
+		got, err := xlsx.Parse(buildXLSX(nil, [][]testCell{{{0, "", stored}}}))
+		if err != nil || len(got) != 1 || got[0][0] != want {
+			t.Errorf("%s was read as %v, %v, want %s", stored, got, err, want)
+		}
+	}
+}
+
 // sheet is a file with these rows as they stand in the worksheet.
 func sheet(rows string) []byte {
 	var buf bytes.Buffer
@@ -225,6 +241,19 @@ func TestAFileThatSaysItIsHugeIsRefused(t *testing.T) {
 	got, err := xlsx.Parse(sheet(`<row><c r="XFD1"><v>1</v></c></row>`))
 	if err != nil || len(got) != 1 || len(got[0]) != 16384 || got[0][16383] != "1" {
 		t.Errorf("the last column: %v", err)
+	}
+}
+
+// The place of a cell may be left out. Then it is the one after the cell before.
+func TestCellsThatDoNotSayWhereTheyAre(t *testing.T) {
+	got, err := xlsx.Parse(sheet(`<row><c><v>1</v></c><c><v>2</v></c><c r="D2"><v>4</v></c><c><v>5</v></c></row>` +
+		`<row r="3"><c r="B3"><v>2</v></c><c r="3"><v>3</v></c></row>`))
+	want := [][]string{{"1", "2", "", "4", "5"}, {"", "2", "3"}}
+	if err != nil || len(got) != 2 || !slices.Equal(got[0], want[0]) || !slices.Equal(got[1], want[1]) {
+		t.Errorf("got %q, %v", got, err)
+	}
+	if _, err := xlsx.Parse(sheet(`<row><c r="XFD1"><v>1</v></c><c><v>2</v></c></row>`)); err == nil {
+		t.Error("a cell after the last column was read")
 	}
 }
 

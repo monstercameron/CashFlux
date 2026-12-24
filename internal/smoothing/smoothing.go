@@ -15,8 +15,8 @@ package smoothing
 import (
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 // GoalCustomKey is the Goal.Custom entry that marks a goal as the system-managed
@@ -24,68 +24,60 @@ import (
 // Readers use IsSmoothingGoal / SmoothingGoalFor rather than the raw key.
 const GoalCustomKey = "smoothingRecurringID"
 
-// MonthlyAccrual returns the virtual per-month set-aside (a positive magnitude in
-// minor units) for a smoothed recurring: a yearly amount divided across twelve
-// months, a quarterly amount across three. It returns 0 when the recurring does
-// not smooth (flag off, or a cadence with no off periods to accrue across).
-func MonthlyAccrual(r domain.Recurring) int64 {
-	if !r.Smooths() {
-		return 0
+// SetAside returns what a budget puts aside from start up to but not including end for an amount
+// that comes with a cadence: nearly the same every month, and by its days in a part of a month. Periods
+// that follow each other add up to what is set aside in all of them, and a whole cycle to the amount,
+// to the cent. It is zero for a cadence without months in between. See CashFlux.Budgets.saved in
+// formal/lean.
+func SetAside(amount money.Money, c domain.RecurringCadence, start, end time.Time) (money.Money, error) {
+	months := c.Months()
+	if months < 2 || !end.After(start) {
+		return money.Zero(amount.Currency), nil
 	}
-	eq := r.MonthlyEquivalent()
-	if eq < 0 {
-		eq = -eq
+	from, before, err := saved(amount.Amount, months, start)
+	if err != nil {
+		return money.Money{}, err
 	}
-	return eq
+	to, after, err := saved(amount.Amount, months, end)
+	if err != nil {
+		return money.Money{}, err
+	}
+	whole, err := amount.Mul(int64(to - from))
+	if err != nil {
+		return money.Money{}, err
+	}
+	return whole.Add(money.New(after-before, amount.Currency))
 }
 
-// prevDue returns the due date one cadence step BEFORE from — the inverse of
-// domain.RecurringCadence.Next, used to walk a schedule backwards to the start of
-// a period window.
-func prevDue(c domain.RecurringCadence, from time.Time) time.Time {
-	switch c {
-	case domain.CadenceDaily:
-		return from.AddDate(0, 0, -1)
-	case domain.CadenceWeekly:
-		return from.AddDate(0, 0, -7)
-	case domain.CadenceBiweekly:
-		return from.AddDate(0, 0, -14)
-	case domain.CadenceSemimonthly:
-		return dateutil.AddMonths(from, -1)
-	case domain.CadenceQuarterly:
-		return dateutil.AddMonths(from, -3)
-	case domain.CadenceYearly:
-		return dateutil.AddMonths(from, -12)
-	default: // monthly and unknown
-		return dateutil.AddMonths(from, -1)
-	}
+// saved returns how many whole cycles lie before a day, and how much of the amount the current one
+// has put aside by then.
+func saved(minor int64, months int, day time.Time) (cycle int, part int64, err error) {
+	inMonth := time.Date(day.Year(), day.Month()+1, 0, 0, 0, 0, 0, time.UTC).Day()
+	month := day.Year()*12 + int(day.Month()) - 1
+	part, err = money.MulDiv(minor, int64(month%months*inMonth+day.Day()-1), int64(months*inMonth), money.RoundHalfAwayFromZero)
+	return month / months, part, err
 }
 
-// OccurrencesIn returns the recurring's due dates that fall within the half-open
-// window [start, end), ordered ascending. It walks the schedule backward from
-// NextDue to the window start, then forward, so occurrences on either side of
-// NextDue are found. A degenerate or empty window returns nil.
+// OccurrencesIn returns the days on which the recurring's payments are due within the half-open
+// window [start, end), ordered ascending, on either side of NextDue. A degenerate
+// or empty window returns nil.
 func OccurrencesIn(r domain.Recurring, start, end time.Time) []time.Time {
-	if !end.After(start) || r.NextDue.IsZero() || r.Cadence == "" {
+	if !end.After(start) {
 		return nil
 	}
-	d := r.NextDue
-	// Walk back until strictly before the window start.
-	for guard := 0; !d.Before(start) && guard < 4000; guard++ {
-		p := prevDue(r.Cadence, d)
-		if !p.Before(d) {
-			break // no progress — avoid an infinite loop
-		}
-		d = p
-	}
 	var out []time.Time
-	for guard := 0; d.Before(end) && guard < 4000; guard++ {
-		if !d.Before(start) {
-			out = append(out, d)
-		}
-		d = r.Cadence.Next(d)
+	for _, payment := range r.Payments(start, end.Add(-1)) {
+		out = append(out, payment.Day)
 	}
 	return out
+}
+
+// NextFrom returns the first due date on or after a day, or the zero time when the recurring has none.
+func NextFrom(r domain.Recurring, day time.Time) time.Time {
+	if days := OccurrencesIn(r, day, day.AddDate(1, 0, 1)); len(days) > 0 {
+		return days[0]
+	}
+	return time.Time{}
 }
 
 // LandsIn reports whether a smoothed recurring's bill lands within [start, end) —

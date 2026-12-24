@@ -1,0 +1,251 @@
+// SPDX-License-Identifier: MIT
+
+package kernel
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+	"sync"
+)
+
+// Reader is one consistent view of the dataset. A *View and a *Tx are the only Readers; a Tx also
+// sees what it has staged itself. Records read from it may be shared with other readers: copy a
+// record's slices and maps before changing them.
+type Reader interface {
+	table(name string) (*tableData, error)
+	record(table, id string) (json.RawMessage, error)
+	stagedIn(table string) []*staged
+}
+
+// tableData is one table's records. Its raw form is dropped once the records are decoded.
+type tableData struct {
+	ids []string
+
+	mu      sync.Mutex
+	raw     []Record
+	decoded any                 // []T, in the order of ids
+	index   map[string]struct{} // built on first lookup when ids is non-empty
+	verify  bool                // keep check up to date
+	check   func() error        // reports a decoded record that was changed in place
+}
+
+func newTableData(records []Record, verify bool) *tableData {
+	ids := make([]string, len(records))
+	for i, record := range records {
+		ids[i] = record.ID
+	}
+	return &tableData{ids: ids, raw: records, verify: verify}
+}
+
+// has reports whether id belongs to the table at the version this tableData was loaded from.
+func (d *tableData) has(id string) bool {
+	if len(d.ids) == 0 {
+		return false
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.index == nil {
+		d.index = make(map[string]struct{}, len(d.ids))
+		for _, existing := range d.ids {
+			d.index[existing] = struct{}{}
+		}
+	}
+	_, ok := d.index[id]
+	return ok
+}
+
+// List returns every record of a collection ordered by id.
+func List[T any](r Reader, c Collection[T]) ([]T, error) {
+	data, values, err := decodedTable(r, c)
+	if err != nil {
+		return nil, err
+	}
+	changes := r.stagedIn(c.table)
+	if len(changes) == 0 {
+		return slices.Clone(values), nil
+	}
+	overlay := make(map[string]T, len(changes))
+	gone := make(map[string]bool)
+	for _, s := range changes {
+		if s.after == nil {
+			gone[s.id] = true
+			continue
+		}
+		value, err := decode[T](c.table, s.id, s.after)
+		if err != nil {
+			return nil, err
+		}
+		overlay[s.id] = value
+	}
+	out := make([]T, 0, len(values)+len(overlay))
+	for i, id := range data.ids {
+		if gone[id] {
+			continue
+		}
+		if value, ok := overlay[id]; ok {
+			out = append(out, value)
+			delete(overlay, id)
+			continue
+		}
+		out = append(out, values[i])
+	}
+	if len(overlay) == 0 {
+		return out, nil
+	}
+	for _, id := range slices.Sorted(maps.Keys(overlay)) {
+		out = append(out, overlay[id])
+	}
+	slices.SortStableFunc(out, func(a, b T) int { return strings.Compare(c.id(a), c.id(b)) })
+	return out, nil
+}
+
+// Get returns one record and whether it exists.
+func Get[T any](r Reader, c Collection[T], id string) (T, bool, error) {
+	var zero T
+	raw, err := r.record(c.table, id)
+	if err != nil || raw == nil {
+		return zero, false, err
+	}
+	value, err := decode[T](c.table, id, raw)
+	if err != nil {
+		return zero, false, err
+	}
+	return value, true, nil
+}
+
+// Require returns one record, or ErrNotFound.
+func Require[T any](r Reader, c Collection[T], id string) (T, error) {
+	value, ok, err := Get(r, c, id)
+	if err == nil && !ok {
+		err = recordError(ErrNotFound, c.table, id)
+	}
+	return value, err
+}
+
+// ByID returns a collection as a map from id to record.
+func ByID[T any](r Reader, c Collection[T]) (map[string]T, error) {
+	values, err := List(r, c)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]T, len(values))
+	for _, value := range values {
+		out[c.id(value)] = value
+	}
+	return out, nil
+}
+
+// Value returns a named text value and whether it is set.
+func Value(r Reader, space Keyspace, name string) (string, bool, error) {
+	raw, err := r.record(space.table, name)
+	if err != nil || raw == nil {
+		return "", false, err
+	}
+	value, err := decode[string](space.table, name, raw)
+	return value, err == nil, err
+}
+
+// Names returns the names of the text values that are set, in order.
+func Names(r Reader, space Keyspace) ([]string, error) {
+	data, err := r.table(space.table)
+	if err != nil {
+		return nil, err
+	}
+	set := make(map[string]bool, len(data.ids))
+	for _, name := range data.ids {
+		set[name] = true
+	}
+	for _, s := range r.stagedIn(space.table) {
+		if s.after == nil {
+			delete(set, s.id)
+		} else {
+			set[s.id] = true
+		}
+	}
+	return slices.Sorted(maps.Keys(set)), nil
+}
+
+// Stamp identifies one record's exact contents. A form keeps the stamp of the record it was
+// opened with and passes it back when saving, so it cannot overwrite a change it never saw.
+type Stamp string
+
+// StampOf returns the stamp of a stored record, or an empty stamp when it does not exist.
+func StampOf[T any](r Reader, c Collection[T], id string) (Stamp, error) {
+	raw, err := r.record(c.table, id)
+	if err != nil || raw == nil {
+		return "", err
+	}
+	sum := sha256.Sum256(raw)
+	return Stamp(hex.EncodeToString(sum[:16])), nil
+}
+
+// RequireStamp returns a record, or ErrConflict when it no longer carries the stamp.
+func RequireStamp[T any](r Reader, c Collection[T], id string, stamp Stamp) (T, error) {
+	value, err := Require(r, c, id)
+	if err != nil {
+		return value, err
+	}
+	current, err := StampOf(r, c, id)
+	if err == nil && current != stamp {
+		err = recordError(ErrConflict, c.table, id)
+	}
+	return value, err
+}
+
+func decodedTable[T any](r Reader, c Collection[T]) (*tableData, []T, error) {
+	data, err := r.table(c.table)
+	if err != nil {
+		return nil, nil, err
+	}
+	data.mu.Lock()
+	defer data.mu.Unlock()
+	if values, ok := data.decoded.([]T); ok {
+		return data, values, nil
+	}
+	values := make([]T, len(data.raw))
+	for i, record := range data.raw {
+		if values[i], err = decode[T](c.table, record.ID, record.Data); err != nil {
+			return nil, nil, err
+		}
+	}
+	data.decoded, data.raw = values, nil
+	if data.verify {
+		data.check, err = unchangedCheck(c.table, data.ids, values)
+	}
+	return data, values, err
+}
+
+// unchangedCheck returns a function that reports a record whose contents differ from now.
+func unchangedCheck[T any](table string, ids []string, values []T) (func() error, error) {
+	sums := make([][sha256.Size]byte, len(values))
+	for i, value := range values {
+		raw, err := json.Marshal(value)
+		if err != nil {
+			return nil, fmt.Errorf("kernel: encode %s %q: %w", table, ids[i], err)
+		}
+		sums[i] = sha256.Sum256(raw)
+	}
+	return func() error {
+		for i, value := range values {
+			raw, err := json.Marshal(value)
+			if err != nil || sha256.Sum256(raw) != sums[i] {
+				return fmt.Errorf("%w: %s %q was changed in place instead of through Put", ErrInternal, table, ids[i])
+			}
+		}
+		return nil
+	}, nil
+}
+
+func decode[T any](table, id string, raw json.RawMessage) (T, error) {
+	var value T
+	if err := json.Unmarshal(raw, &value); err != nil {
+		var zero T
+		return zero, fmt.Errorf("kernel: read %s %q: %w", table, id, err)
+	}
+	return value, nil
+}

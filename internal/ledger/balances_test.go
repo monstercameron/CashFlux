@@ -39,7 +39,7 @@ func bulkFixture() ([]domain.Account, []domain.Transaction, currency.Rates) {
 		{ID: "t5", AccountID: "card", Date: now, Amount: money.New(-15000, "USD")},
 		{ID: "t6", AccountID: "ghost", Date: now, Amount: money.New(999, "USD")}, // unknown account
 	}
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{}} // EUR has NO rate
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{})} // EUR has NO rate
 	return accounts, txns, rates
 }
 

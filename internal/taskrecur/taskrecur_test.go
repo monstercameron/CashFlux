@@ -223,3 +223,37 @@ func TestReminderDue(t *testing.T) {
 		})
 	}
 }
+
+func TestReminderDueUsesTheHouseholdsDay(t *testing.T) {
+	west := time.FixedZone("west", -8*60*60)
+	task := domain.Task{Status: domain.StatusOpen, Due: date(2026, 6, 11)}
+	if ReminderDue(task, time.Date(2026, 6, 10, 20, 0, 0, 0, west)) {
+		t.Error("the reminder opened on the evening before the due day")
+	}
+	if !ReminderDue(task, time.Date(2026, 6, 11, 0, 5, 0, 0, west)) {
+		t.Error("the reminder is not open on the due day")
+	}
+}
+
+func TestSeriesKeepsItsDayOfTheMonth(t *testing.T) {
+	for _, tc := range []struct {
+		every domain.RecurringCadence
+		first time.Time
+		want  []string
+	}{
+		{domain.CadenceMonthly, date(2026, 1, 31), []string{"2026-02-28", "2026-03-31", "2026-04-30", "2026-05-31"}},
+		{domain.CadenceMonthly, date(2026, 1, 30), []string{"2026-02-28", "2026-03-30", "2026-04-30"}},
+		{domain.CadenceQuarterly, date(2025, 11, 30), []string{"2026-02-28", "2026-05-30"}},
+		{domain.CadenceYearly, date(2024, 2, 29), []string{"2025-02-28", "2026-02-28", "2027-02-28", "2028-02-29"}},
+		{domain.CadenceWeekly, date(2026, 1, 28), []string{"2026-02-04", "2026-02-11"}},
+	} {
+		task := domain.Task{ID: "1", Title: "Pay rent", Due: tc.first, Recurrence: tc.every}
+		for _, want := range tc.want {
+			next, ok := NextOccurrence(task, "next", tc.first)
+			if !ok || next.Due.Format(time.DateOnly) != want {
+				t.Fatalf("%s from %s: got %s, want %s", tc.every, tc.first.Format(time.DateOnly), next.Due.Format(time.DateOnly), want)
+			}
+			task = next
+		}
+	}
+}

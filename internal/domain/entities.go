@@ -4,10 +4,12 @@ package domain
 
 import (
 	"fmt"
+	"math"
 	"strings"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/dashlayout"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/widgetcfg"
 )
@@ -51,6 +53,9 @@ type Member struct {
 	Role   MemberRole     `json:"role,omitempty"`
 	Prefs  MemberPrefs    `json:"prefs,omitempty"`
 	Custom map[string]any `json:"custom,omitempty"`
+	// Order is the place in the list: higher than that of everybody who was there before. It is 0
+	// for people added before CashFlux kept it. See memberrole.Ordered.
+	Order int `json:"order,omitempty"`
 }
 
 // MemberPrefs holds a member's personal overrides layered over the household
@@ -116,9 +121,9 @@ type Account struct {
 	InstitutionID string `json:"institutionId,omitempty"`
 	// DocRefs are the documents attached to this account (AC8): statements, contracts,
 	// titles, payoff letters — each a reference to a stored domain.Artifact plus dated
-	// filing metadata and an optional renewal/expiry date (AC17). The blob GC retains
-	// any artifact referenced here (see internal/artifactref). Additive; empty for
-	// existing rows.
+	// filing metadata and an optional renewal/expiry date (AC17). A file named here
+	// counts as used (see internal/kernelread/fileuse). Additive; empty for existing
+	// rows.
 	DocRefs []AccountDocRef `json:"docRefs,omitempty"`
 	// BeneficiaryNote is a free-text beneficiary / transfer-on-death (TOD) note for
 	// this account (AC16) — e.g. "TOD to Jane Doe (spouse)", "beneficiary form on file
@@ -131,7 +136,9 @@ type Account struct {
 	// LiabilitySign fixes how debt is booked, even after the balance crosses zero.
 	// Missing legacy values are derived once from OpeningBalance on store ingress.
 	LiabilitySign LiabilitySign `json:"liabilitySign,omitempty"`
-	BalanceAsOf   time.Time     `json:"balanceAsOf"`
+	// DebtRepair is set once a debt that stored what is owed as positive was converted (#530).
+	DebtRepair  *DebtRepair `json:"debtRepair,omitempty"`
+	BalanceAsOf time.Time   `json:"balanceAsOf"`
 	// VarName is an optional explicit variable name for this account in the formula/widget
 	// engine. When set, the account's figures are exposed as account_<slug(VarName)>_* (e.g.
 	// account_checking_balance) instead of the name-derived slug. Empty = derive from Name.
@@ -157,7 +164,10 @@ type Account struct {
 	// same "unknown" those datasets already meant.
 	InterestRateAPR *float64    `json:"interestRateApr,omitempty"`
 	MinPayment      money.Money `json:"minPayment,omitempty"`
-	DueDayOfMonth   int         `json:"dueDayOfMonth,omitempty"`
+	// PaymentIncludes is the part of MinPayment that pays for something else than the loan, such as
+	// taxes and insurance. It never lowers the debt. Nil means that nobody said, zero that there is none.
+	PaymentIncludes *money.Money `json:"paymentIncludes,omitempty"`
+	DueDayOfMonth   int          `json:"dueDayOfMonth,omitempty"`
 	// TermMonths and OriginationDate are the two facts an INSTALLMENT loan needs
 	// that a revolving one does not (C204). A credit card has no term — it is
 	// paid down, not paid off on a schedule — which is why these sit beside the
@@ -390,12 +400,15 @@ func (r Reconciliation) Through() time.Time {
 
 // Category classifies transactions as income or expense; categories may nest.
 type Category struct {
-	ID         string       `json:"id"`
-	Name       string       `json:"name"`
-	Kind       CategoryKind `json:"kind"`
-	Color      string       `json:"color,omitempty"`
-	ParentID   string       `json:"parentId,omitempty"`
-	Deductible bool         `json:"deductible,omitempty"`
+	ID    string       `json:"id"`
+	Name  string       `json:"name"`
+	Kind  CategoryKind `json:"kind"`
+	Color string       `json:"color,omitempty"`
+	// Icon is the name of a glyph from the fixed list, or empty when nobody chose one.
+	// Unknown names count as empty and never fail when reading.
+	Icon       string `json:"icon,omitempty"`
+	ParentID   string `json:"parentId,omitempty"`
+	Deductible bool   `json:"deductible,omitempty"`
 	// TaxLine is the Schedule C line this category's spending belongs on
 	// (FP-T1e), e.g. "18" for office expense or "24b" for deductible meals.
 	//
@@ -468,6 +481,8 @@ type Transaction struct {
 	// auto-review workflows (ActionFlagReview) skip tagging it "needs-review"
 	// (L43 — suppress the auto-tag on confident manual entry).
 	Reviewed bool `json:"reviewed,omitempty"`
+	// Filing says what became of the category that the app chose by itself, if it did.
+	Filing Filing `json:"filing,omitempty"`
 	// ExcludeFromReports, when true, keeps this transaction in account balances
 	// and net worth (it IS a real money movement) but drops it from budget spend,
 	// income/expense totals, category spend, and reports — for reimbursements,
@@ -541,6 +556,8 @@ type Transaction struct {
 	// most recent such payment as the subscription's last confirmed payment and links
 	// back to the payments as proof. Empty = not a subscription payment.
 	SubscriptionName string `json:"subscriptionName,omitempty"`
+	// DebtMark says how the amount got the sign it has, on a debt that was converted (#530).
+	DebtMark *DebtMark `json:"debtMark,omitempty"`
 }
 
 // AttachmentRef links a transaction to an Artifact-backed receipt, document, or
@@ -599,6 +616,9 @@ type PlanItem struct {
 	Kind   PlanItemKind `json:"kind"`
 	Amount int64        `json:"amount"`
 	Month  int          `json:"month,omitempty"` // one-time only: 1-based month within the horizon
+	// Day is the day of a one-time amount, within the month that Month names. Plans of older versions
+	// only have the month.
+	Day time.Time `json:"day,omitzero"`
 	// AnnualGrowthPct makes a RECURRING item change every year — a raise, or an
 	// expense that tracks inflation (FP-T3a). Zero means flat, which is what
 	// every plan did before this existed.
@@ -623,6 +643,12 @@ type Plan struct {
 	HorizonMonths int        `json:"horizonMonths"`
 	StartBalance  int64      `json:"startBalance"`
 	Items         []PlanItem `json:"items,omitempty"`
+	// From is the first day of its first month. Plans of older versions have none, so they start in the
+	// month in which somebody looks.
+	From time.Time `json:"from,omitzero"`
+	// Household plans start with what the household has, and go on with what it usually keeps.
+	// StartBalance means nothing for them.
+	Household bool `json:"household,omitempty"`
 	// AnnualReturnPct makes the projected balance EARN a return each month
 	// (FP-T3a). Zero means the balance only moves by the plan's items, which is
 	// what every plan did before this existed.
@@ -651,19 +677,26 @@ const (
 // its currency, mirroring Transaction; Autopost (later) turns due ones into real
 // transactions. The forecast/planning features read these.
 type Recurring struct {
-	ID         string           `json:"id"`
-	Label      string           `json:"label"`
-	Amount     money.Money      `json:"amount"`
-	Cadence    RecurringCadence `json:"cadence"`
-	NextDue    time.Time        `json:"nextDue"`
-	AccountID  string           `json:"accountId,omitempty"`
-	CategoryID string           `json:"categoryId,omitempty"`
-	Autopost   bool             `json:"autopost,omitempty"`
+	ID      string           `json:"id"`
+	Label   string           `json:"label"`
+	Amount  money.Money      `json:"amount"`
+	Cadence RecurringCadence `json:"cadence"`
+	NextDue time.Time        `json:"nextDue"`
+	// DueDay is the day of the month the item falls on when NextDue had to move to the end of a
+	// shorter month: 31 while NextDue is February 28. Zero means the day of NextDue.
+	DueDay     int    `json:"dueDay,omitempty"`
+	AccountID  string `json:"accountId,omitempty"`
+	CategoryID string `json:"categoryId,omitempty"`
+	Autopost   bool   `json:"autopost,omitempty"`
 	// Autopay marks a bill the biller charges automatically (the user doesn't pay it
 	// by hand). Distinct from Autopost (which posts the due occurrence into the
 	// ledger): Autopay is informational — it relaxes "you need to pay this" framing
 	// and lets reminders read "Autopay — make sure funds are available" (C157).
 	Autopay bool `json:"autopay,omitempty"`
+	// Moves are the payments that somebody put on another day than the rhythm does. Most items have
+	// none. A move stays until the schedule or a later move passes its payment, so that undoing the
+	// payment finds the day again. Payments applies them.
+	Moves []DueMove `json:"moves,omitempty"`
 	// SmoothIntoBudgets opts an annual/quarterly bill into sinking-fund smoothing
 	// (XC3): instead of a single large hit landing in one budget period, the off
 	// periods accrue a virtual monthly set-aside and the landing period is offset so
@@ -689,48 +722,37 @@ type Recurring struct {
 	// Provider names who the service comes from, such as "Comcast Xfinity". It is free text,
 	// and the add form suggests the household's institutions.
 	Provider string `json:"provider,omitempty"`
+	// CancelledOn is when somebody said that they cancelled it. It is not saved with the item: a
+	// SubscriptionCancellation knows it, and cancelwatch.Mark fills it in for those who read items.
+	CancelledOn time.Time `json:"-"`
 }
 
-// Active reports whether this recurring participates in scheduling and
-// forecasting — true unless it has been paused. It is the single predicate
-// callers use so "skip paused items" reads the same everywhere.
-func (r Recurring) Active() bool { return !r.Paused }
+// Active reports whether this recurring participates in scheduling and forecasting: true unless it
+// is paused or was cancelled. It is the single predicate callers use so "skip those" reads the same
+// everywhere. A due date from before it was cancelled may still be open; DueDates has it.
+func (r Recurring) Active() bool { return !r.Paused && r.CancelledOn.IsZero() }
 
 // Smooths reports whether this recurring participates in sinking-fund smoothing:
 // the opt-in flag is set AND the cadence is one that benefits from smoothing
-// (annual or quarterly — a large amount spread over several off periods). Monthly
+// (rarer than monthly — a large amount spread over several off periods). Monthly
 // and shorter cadences never smooth even with the flag set, because there are no
 // off periods to accrue across.
 func (r Recurring) Smooths() bool {
-	if !r.SmoothIntoBudgets {
-		return false
-	}
-	switch r.Cadence {
-	case CadenceQuarterly, CadenceYearly:
-		return true
-	default:
-		return false
-	}
+	return r.SmoothIntoBudgets && r.Cadence.Months() > 1
 }
 
-// MonthlyEquivalent normalizes the amount to a per-month figure (minor units) so
-// cadences can be summed or compared: weekly is scaled by 52/12, quarterly by
-// 1/3, yearly by 1/12; monthly is unchanged. Integer math truncates.
+// MonthlyEquivalent returns what the item comes to by month in minor units: a twelfth of what it is
+// in a year, rounded once, an exact half away from zero. What does not fit is cut off at the largest
+// amount there is; recurringview.Yearly and Monthly report it instead.
 func (r Recurring) MonthlyEquivalent() int64 {
-	a := r.Amount.Amount
-	switch r.Cadence {
-	case CadenceWeekly:
-		return a * 52 / 12
-	case CadenceBiweekly:
-		return a * 26 / 12 // 26 biweekly periods a year
-	case CadenceSemimonthly:
-		return a * 2 // twice a month
-	case CadenceQuarterly:
-		return a / 3
-	case CadenceYearly:
-		return a / 12
+	month, err := money.MulDiv(r.Amount.Amount, r.Cadence.TimesAYear(), 12, money.RoundHalfAwayFromZero)
+	switch {
+	case err == nil:
+		return month
+	case r.Amount.IsNegative():
+		return -math.MaxInt64
 	default:
-		return a
+		return math.MaxInt64
 	}
 }
 
@@ -765,6 +787,7 @@ type ChatMessage struct {
 	// the conversation — it marks which answers were worth keeping, and is not
 	// sent anywhere.
 	Feedback string `json:"feedback,omitempty"`
+	MessageDetails
 }
 
 // ChatSource is one tool run behind an assistant answer: what was consulted, over
@@ -797,6 +820,7 @@ type Conversation struct {
 	// TokenBudget caps what this conversation may spend in total, in tokens. 0 is
 	// no cap.
 	TokenBudget int `json:"tokenBudget,omitempty"`
+	ConversationDetails
 }
 
 // DocumentKind is the source type of an imported document.
@@ -879,6 +903,8 @@ type Document struct {
 	// before this import committed, enabling per-run "roll back this import"
 	// from the history while the checkpoint is still in the ring.
 	CheckpointID string `json:"checkpointId,omitempty"`
+	// ReadBy names the AI service that read the file, and is empty when the device read it itself.
+	ReadBy string `json:"readBy,omitempty"`
 }
 
 // IsTransfer reports whether the transaction is a transfer between accounts.
@@ -1076,9 +1102,14 @@ func (b Budget) IsSaving() bool { return b.Direction.IsSaving() }
 // avoid.
 func (b Budget) HasTarget() bool { return b.TargetKind != TargetNone && b.TargetKind != "" }
 
-// TargetSnoozed reports whether the target is paused as of now.
-func (b Budget) TargetSnoozed(now time.Time) bool {
-	return !b.TargetSnoozedUntil.IsZero() && now.Before(b.TargetSnoozedUntil)
+// TargetSnoozed reports whether the target is paused on the day of now, at the place of now. It asks for
+// money again on the day TargetSnoozedUntil.
+func (b Budget) TargetSnoozed(now time.Time) bool { return before(now, b.TargetSnoozedUntil) }
+
+// before reports whether the day of now, at the place of now, comes before a day that a record names.
+// Those are kept as midnight UTC, which is another moment than midnight at that place.
+func before(now, day time.Time) bool {
+	return !day.IsZero() && dateutil.CalendarDayUTC(now).Before(dateutil.CalendarDayUTC(day))
 }
 
 // TargetActive reports whether the budget is demanding funding right now — it
@@ -1361,7 +1392,7 @@ type Goal struct {
 	// flat monthly assignment. Optional/additive — existing goals load with zero.
 	MonthlyContribution money.Money `json:"monthlyContribution,omitempty"`
 	// ExpectedReturnBips is the expected annual return on this goal's balance in
-	// basis points (e.g. 700 = 7.00% APR), for an investment/long-horizon goal where
+	// basis points (e.g. 700 = 7% more after a year), for an investment/long-horizon goal where
 	// compounding materially changes the completion date. When > 0 the goal projects
 	// its completion by growing the balance at this rate plus monthly contributions;
 	// zero means no growth assumed (the default — a plain savings goal). The rate is
@@ -1371,6 +1402,9 @@ type Goal struct {
 	// generalises the single AccountID (kept for the linked-account drill-down and
 	// back-compat); LinkedAccountIDs unions the two so readers see one list. Additive.
 	AccountIDs []string `json:"accountIds,omitempty"`
+	// NotDebts are accounts with a debt that the goal looks like and does not pay off. A person said so,
+	// and is not asked again. A goal whose AccountID is a debt does pay that one off (#734).
+	NotDebts []string `json:"notDebts,omitempty"`
 	// BudgetIDs are the budgets this goal is associated with (0..N) — the budget
 	// lines that feed it. Additive; JSON round-trips; no store migration.
 	BudgetIDs []string `json:"budgetIds,omitempty"`
@@ -1380,6 +1414,19 @@ type Goal struct {
 	// from CurrentAmount (committed contributions) and Contributions (the undo log).
 	// Additive; JSON round-trips.
 	Allocations []GoalAllocation `json:"allocations,omitempty"`
+	// Spent is what recorded purchases took out of this goal, so that exactly that comes back when
+	// one of them is deleted, merged or changed (#582). See goals.ApplySpending.
+	Spent []GoalSpending `json:"spent,omitempty"`
+	// Moves is the money that left the goal or came back to it other than by being set aside, oldest
+	// first. See RecordMove.
+	Moves []GoalMove `json:"moves,omitempty"`
+	// FinishedOn is the day a person put the goal away. It is zero for goals archived by older
+	// versions, which did not keep it.
+	FinishedOn time.Time `json:"finishedOn,omitzero"`
+	// Idea names the suggestion the goal was started from, when that still matters.
+	Idea string `json:"idea,omitempty"`
+	// Pauses are the times it waited, oldest first. PausedUntil says whether it waits now.
+	Pauses []GoalPause `json:"pauses,omitempty"`
 	// ReviewCadence is how often the household wants to revisit this goal (weekly,
 	// monthly, quarterly, …). When set, the Goals screen flags the goal for review
 	// once the cadence has elapsed since LastReviewedAt. Empty = never nags. Additive.
@@ -1391,10 +1438,13 @@ type Goal struct {
 	// GoalImageArtifactID references a domain.Artifact (an image) shown as a small
 	// "vision" banner on the goal card (GL6) — the picture of what you're saving for.
 	// It reuses the artifacts/blobstore join exactly like transaction receipts: the
-	// goal holds only the artifact ID, and the blob GC (internal/artifactref) counts
-	// it as a live reference so the image is never swept. Empty = no image. Optional/
+	// goal holds only the artifact ID, and internal/kernelread/fileuse counts it as a use,
+	// so the image is never deleted. Empty = no image. Optional/
 	// additive; JSON round-trips; no store migration needed.
 	GoalImageArtifactID string `json:"goalImageArtifactId,omitempty"`
+	// GoalImageText says what is in that image, for somebody who cannot see it. Another image starts
+	// without words. Empty when nobody wrote any. Additive.
+	GoalImageText string `json:"goalImageText,omitempty"`
 	// PausedUntil pauses the goal until this date (GL7). While paused, contributions
 	// aren't expected and the pace logic treats the goal as not-behind (it stops
 	// scolding) — pausing is a CHOSEN state, not a failure. Zero = not paused. The
@@ -1419,12 +1469,10 @@ type Goal struct {
 	Notes string `json:"notes,omitempty"`
 }
 
-// IsPaused reports whether the goal is paused at reference time now — its
-// PausedUntil is set and still in the future. A paused goal's pace stops
-// scolding and its contributions aren't expected (GL7).
-func (g Goal) IsPaused(now time.Time) bool {
-	return !g.PausedUntil.IsZero() && g.PausedUntil.After(now)
-}
+// IsPaused reports whether the goal is paused on the day of now, at the place of
+// now. It goes on on the day PausedUntil. A paused goal's pace stops scolding and
+// its contributions aren't expected (GL7).
+func (g Goal) IsPaused(now time.Time) bool { return before(now, g.PausedUntil) }
 
 // PriorityRank returns the goal's sortable priority: its Priority when set
 // (1 = high sorts first), and a sentinel far past any real priority when unset
@@ -1492,6 +1540,26 @@ type GoalContribution struct {
 	// counts toward overall progress without being reported as a new monthly
 	// contribution (#192).
 	Opening bool `json:"opening,omitempty"`
+	// ID names the request this entry was made by, so that sending it twice counts once. It is
+	// empty on entries that were only written down.
+	ID string `json:"id,omitempty"`
+	// AccountID is the account the money was set aside in. It is empty for money that was only
+	// written down and is part of CurrentAmount.
+	AccountID string `json:"accountId,omitempty"`
+	// RoundUp marks what came together by rounding up purchases.
+	RoundUp bool `json:"roundUp,omitempty"`
+}
+
+// GoalSpending is what one purchase took out of a goal at one place.
+type GoalSpending struct {
+	TransactionID string `json:"txnId"`
+	// AccountID is the account the money was set aside in. It is empty for money that was not tied
+	// to an account.
+	AccountID string `json:"accountId,omitempty"`
+	// Amount is not negative and in the currency it was set aside in. It is zero when the goal had
+	// nothing left to give, which is remembered so that correcting the purchase later does not
+	// take money that was set aside after it.
+	Amount money.Money `json:"amount"`
 }
 
 // MaxGoalContributions bounds the retained contribution log per goal. Contributions
@@ -1604,6 +1672,14 @@ type Earmark struct {
 	Currency        string      `json:"currency"`
 	CreatedAt       time.Time   `json:"createdAt"`
 	Note            string      `json:"note,omitempty"`
+
+	// FromID is the account that holds the money until somebody transfers it. Amount is in its
+	// currency then. It is empty for entries of older versions, which did not know where the money
+	// is; their Amount is in the household's currency.
+	FromID string `json:"fromId,omitempty"`
+	// Arrives is Amount in the currency of the destination, at the rate of the day it was shared
+	// out. Nil for entries of older versions.
+	Arrives *money.Money `json:"arrives,omitempty"`
 }
 
 // WidgetBinding declares where a custom widget gets its data, kept as plain,
@@ -1661,6 +1737,11 @@ type CustomPage struct {
 	Layout    []dashlayout.Item `json:"layout,omitempty"`
 	Widgets   []PageWidget      `json:"widgets,omitempty"`
 	CreatedAt time.Time         `json:"createdAt,omitempty"`
+
+	// Opening is the sentence at the top, with formulas in double braces.
+	Opening string `json:"opening,omitempty"`
+	// Former are the addresses it had before, the newest last. They still lead to it.
+	Former []string `json:"former,omitempty"`
 }
 
 // Artifact is a user-stored binary or tabular asset — an uploaded image or an
@@ -1680,6 +1761,10 @@ type Artifact struct {
 	Rows      [][]string `json:"rows,omitempty"`
 	Size      int        `json:"size,omitempty"`
 	CreatedAt time.Time  `json:"createdAt,omitempty"`
+	// File is the name the file had when it was added, for downloading it, and Digest the SHA-256 of its
+	// contents. Files of older versions have neither.
+	File   string `json:"file,omitempty"`
+	Digest string `json:"digest,omitempty"`
 }
 
 // BlobRef points to a backend content-addressed blob that carries artifact bytes
@@ -1708,6 +1793,13 @@ type Task struct {
 	// a fresh open occurrence is created with Due advanced one cadence step.
 	// Empty (zero value) means the task is a one-shot and no successor is spawned.
 	Recurrence RecurringCadence `json:"recurrence,omitempty"`
+	// AnchorDay is the day of the month a repeating task belongs on when a shorter month
+	// made this occurrence earlier: 31 on the 28 February occurrence of a task due on the
+	// last day of each month. 0 means Due itself is the anchor. Additive.
+	AnchorDay int `json:"anchorDay,omitempty"`
+	// DoneAt is when the task was finished, in the household's time zone. It is zero for an
+	// open task and for one finished before this was recorded. Additive.
+	DoneAt time.Time `json:"doneAt,omitzero"`
 	// ReminderLeadDays is how many days before Due the task should start surfacing
 	// in the in-app needs-attention digest. 0 (the zero value) means remind on the
 	// due date itself; a positive value opens the reminder window that many days
@@ -1762,6 +1854,8 @@ type BalanceSnapshot struct {
 	BalanceMinor int64     `json:"balanceMinor"`
 	Currency     string    `json:"currency,omitempty"`
 	AsOf         time.Time `json:"asOf"`
+	// DebtMark says how the balance got the sign it has, on a debt that was converted (#530).
+	DebtMark *DebtMark `json:"debtMark,omitempty"`
 }
 
 // Holding is a single investment position within an investment account. All
@@ -1782,6 +1876,8 @@ type Lot struct {
 	CostBasisMinor int64 `json:"costBasisMinor"`
 	// Note is free text — "employer match", "DRIP", a broker confirmation number.
 	Note string `json:"note,omitempty"`
+
+	LotDetails
 }
 
 // RealizedSale records a disposal and what it realized (FP-T1d).
@@ -1813,6 +1909,8 @@ type RealizedSale struct {
 	// the choice changes the number, and a gain figure whose method is unknown
 	// cannot be reproduced or defended.
 	Method string `json:"method,omitempty"`
+
+	SaleDetails
 }
 
 type Holding struct {
@@ -1888,6 +1986,8 @@ type Holding struct {
 	// and a household can hold an expensive fund for a decade with nothing in the
 	// ledger saying so. Zero means UNKNOWN, never free.
 	ExpenseRatioBps int `json:"expenseRatioBps,omitempty"`
+
+	HoldingDetails
 }
 
 // MaskDigits returns the account's mask reduced to the last four digits, with

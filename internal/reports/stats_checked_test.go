@@ -25,8 +25,8 @@ func TestSpendingStatsCheckedErrorsHaveNoPartialResult(t *testing.T) {
 		{"minimum magnitude", []domain.Transaction{statsCheckedRow("minimum", math.MinInt64, "USD", start)}, usdRates(), money.ErrOverflow},
 		{"sum overflow", []domain.Transaction{statsCheckedRow("maximum", -math.MaxInt64, "USD", start), statsCheckedRow("one", -1, "USD", start)}, usdRates(), money.ErrOverflow},
 		{"unknown FX", []domain.Transaction{statsCheckedRow("foreign", -1, "EUR", start)}, usdRates(), currency.ErrUnknownRate},
-		{"FX overflow", []domain.Transaction{statsCheckedRow("foreign", -math.MaxInt64, "EUR", start)}, currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}}, money.ErrOverflow},
-		{"invalid FX", []domain.Transaction{statsCheckedRow("foreign", -1, "EUR", start)}, currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": math.NaN()}}, currency.ErrInvalidRate},
+		{"FX overflow", []domain.Transaction{statsCheckedRow("foreign", -math.MaxInt64, "EUR", start)}, currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})}, money.ErrOverflow},
+		{"invalid FX", []domain.Transaction{statsCheckedRow("foreign", -1, "EUR", start)}, currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": math.NaN()})}, currency.ErrInvalidRate},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got, err := SpendingStats(tc.rows, start, end, tc.rates)
@@ -63,7 +63,7 @@ func TestSpendingStatsCheckedBoundariesAndExclusions(t *testing.T) {
 func TestSpendingStatsCheckedMixedFXHalfOpenAndRounding(t *testing.T) {
 	start, end := dt(2026, 6, 1), dt(2026, 7, 1)
 	rows := []domain.Transaction{statsCheckedRow("start", -101, "USD", start), statsCheckedRow("euro", -101, "EUR", start.Add(time.Hour)), statsCheckedRow("end", -99999, "USD", end)}
-	got, err := SpendingStats(rows, start, end, currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.5}})
+	got, err := SpendingStats(rows, start, end, currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.5})})
 	if err != nil || got != (SpendStats{Count: 2, Total: 253, Average: 126, Median: 126}) {
 		t.Fatalf("mixed FX %+v %v", got, err)
 	}

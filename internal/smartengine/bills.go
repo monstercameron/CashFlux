@@ -10,7 +10,8 @@ import (
 	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/ledger"
+	"github.com/monstercameron/CashFlux/internal/reconcile"
+	"github.com/monstercameron/CashFlux/internal/repay"
 	"github.com/monstercameron/CashFlux/internal/runway"
 	"github.com/monstercameron/CashFlux/internal/smart"
 	"github.com/monstercameron/CashFlux/internal/subscriptions"
@@ -30,6 +31,11 @@ func init() {
 	register("SMART-BL7", bl7BillIncrease)
 	register("SMART-BL9", bl9SinkingFund)
 	register("SMART-BL13", bl13StatementClarity)
+}
+
+// linkedItem returns the id of the recurring item that a payment was linked to.
+func linkedItem(t domain.Transaction) (string, bool) {
+	return bills.RecurringIDFromAccount(t.BillAccountID)
 }
 
 // labelOpenBills is the shared navigate-action label used by every bills engine,
@@ -52,6 +58,7 @@ func bl1PredictVariable(in Input) []smart.Insight {
 		amount int64 // base minor, magnitude
 	}
 	byMerchant := map[string][]charge{}
+	unknown := map[string]bool{} // merchants with a charge that has no exchange rate
 	labels := map[string]string{}
 	for _, t := range in.Transactions {
 		if t.IsTransfer() || !t.Amount.IsNegative() {
@@ -62,12 +69,16 @@ func bl1PredictVariable(in Input) []smart.Insight {
 		if key == "" {
 			continue
 		}
-		byMerchant[key] = append(byMerchant[key], charge{date: t.Date, amount: abs64(in.toBaseMinor(t.Amount.Amount, t.Amount.Currency))})
+		base, ok := in.inBase(abs64(t.Amount.Amount), t.Amount.Currency)
+		if !ok {
+			unknown[key] = true
+		}
+		byMerchant[key] = append(byMerchant[key], charge{date: t.Date, amount: base})
 		labels[key] = label
 	}
 	var out []smart.Insight
 	for key, charges := range byMerchant {
-		if len(charges) < bl1MinCharges {
+		if unknown[key] || len(charges) < bl1MinCharges {
 			continue
 		}
 		sort.Slice(charges, func(i, j int) bool { return charges[i].date.Before(charges[j].date) })
@@ -139,7 +150,9 @@ func bl14SeasonalBill(in Input) []smart.Insight {
 			m = &info{label: txnLabel(t)}
 			byMerchant[key] = m
 		}
-		m.amounts = append(m.amounts, abs64(in.toBaseMinor(t.Amount.Amount, t.Amount.Currency)))
+		// Without a rate it is 0, and a merchant with a charge of 0 is left out below.
+		base, _ := in.inBase(abs64(t.Amount.Amount), t.Amount.Currency)
+		m.amounts = append(m.amounts, base)
 	}
 	var out []smart.Insight
 	for key, m := range byMerchant {
@@ -253,7 +266,7 @@ func bl15GracePeriod(in Input) []smart.Insight {
 		var sumDays, n int
 		for k := 1; k <= 4; k++ {
 			due := dateutil.AddMonths(bills.NextDue(a.DueDayOfMonth, in.Now), -k)
-			if pd, ok := firstPaymentOnOrAfter(in.Transactions, a.ID, due, due.AddDate(0, 0, 25)); ok {
+			if pd, ok := firstPaymentOnOrAfter(in.Transactions, a, due, due.AddDate(0, 0, 25)); ok {
 				sumDays += dateutil.DaysBetween(due, pd)
 				n++
 			}
@@ -277,16 +290,16 @@ func bl15GracePeriod(in Input) []smart.Insight {
 	return out
 }
 
-// firstPaymentOnOrAfter returns the date of the first transaction touching the
+// firstPaymentOnOrAfter returns the date of the first linked payment for the
 // account within [from, to], and whether one was found.
-func firstPaymentOnOrAfter(txns []domain.Transaction, accountID string, from, to time.Time) (time.Time, bool) {
+func firstPaymentOnOrAfter(txns []domain.Transaction, a domain.Account, from, to time.Time) (time.Time, bool) {
 	var best time.Time
 	found := false
 	for _, t := range txns {
-		if t.AccountID != accountID && t.TransferAccountID != accountID {
+		if !isLinkedPayment(t, a) {
 			continue
 		}
-		if t.Date.Before(from) || t.Date.After(to) {
+		if !withinDayWindow(t.Date, from, to) {
 			continue
 		}
 		if !found || t.Date.Before(best) {
@@ -381,7 +394,7 @@ func bl4Autopay(in Input) []smart.Insight {
 		// A payment within a few days either side of the due date looks like autopay.
 		from := prevDue.AddDate(0, 0, -3)
 		to := prevDue.AddDate(0, 0, 5)
-		if !paymentInWindow(in.Transactions, a.ID, from, to) {
+		if !paymentInWindowFor(in.Transactions, a, from, to) {
 			continue
 		}
 		out = append(out, smart.Insight{
@@ -410,19 +423,19 @@ func bl13StatementClarity(in Input) []smart.Insight {
 		if a.Archived || a.Class != domain.ClassLiability || !known || rate <= 0 {
 			continue
 		}
-		minPay := abs64(in.toBaseMinor(a.MinPayment.Amount, a.Currency))
-		if minPay == 0 {
+		minPay, ok := in.inBase(abs64(a.MinPayment.Amount), a.Currency)
+		if !ok || minPay == 0 {
 			continue
 		}
-		bal, err := ledger.Balance(a, in.Transactions)
+		bal, err := in.balance(a)
 		if err != nil {
 			continue
 		}
-		owed := abs64(in.toBaseMinor(bal.Amount, a.Currency))
-		if owed <= minPay { // not revolving — the minimum clears it
+		owed, ok := in.inBase(abs64(bal.Amount), a.Currency)
+		if !ok || owed <= minPay { // not revolving — the minimum clears it
 			continue
 		}
-		monthlyInterest := pctOf(owed, rate) / 12
+		monthlyInterest := interest(owed, rate, 12)
 		out = append(out, smart.Insight{
 			Feature:  "SMART-BL13",
 			Page:     smart.PageBills,
@@ -464,13 +477,13 @@ func bl6LateFeeRisk(in Input) []smart.Insight {
 		if days < 0 || days > lateFeeWindowDays {
 			continue
 		}
-		bal, err := ledger.Balance(a, in.Transactions)
+		bal, err := in.balance(a)
 		if err != nil {
 			continue
 		}
-		owed := abs64(in.toBaseMinor(bal.Amount, a.Currency))
+		owed, _ := in.inBase(abs64(bal.Amount), a.Currency) // 0 without a rate, and then nothing is said
 		// A week of interest at the card's APR ≈ balance × APR/52.
-		weekInterest := pctOf(owed, rate) / 52
+		weekInterest := interest(owed, rate, 52)
 		if weekInterest < lateFeeMinCost {
 			continue
 		}
@@ -490,8 +503,8 @@ func bl6LateFeeRisk(in Input) []smart.Insight {
 }
 
 const (
-	billsHorizon      = 45     // days to look ahead for bill coverage
-	missedGraceDays   = 3      // days past due before calling a bill possibly missed
+	billsHorizon      = 45                  // days to look ahead for bill coverage
+	missedGraceDays   = repay.GraceDays + 1 // open through day 5, missed from day 6 (ADR 0002 rule 14)
 	missedWindowDays  = 45     // ignore due dates older than this (stale)
 	priceMinCount     = 3      // occurrences before a price change is trusted
 	priceMinIncrease  = 5      // ignore < 5% wobble as noise
@@ -514,7 +527,7 @@ func bl2CanCover(in Input) []smart.Insight {
 	if up := bills.UpcomingAll(in.Accounts, in.Recurring, in.Now); len(up) > 0 {
 		soon := up[0]
 		detailKey, detailFmt = "smart.bl2.detailSoon", detailFmt+" %s (%s) is due %s."
-		detailArgs = append(detailArgs, soon.Name, hm(soon.Amount), soon.DueDate.Format("Jan 2"))
+		detailArgs = append(detailArgs, soon.Name, in.amount(soon.Amount), soon.DueDate.Format("Jan 2"))
 	}
 	ins := smart.Insight{
 		Feature:  "SMART-BL2",
@@ -541,6 +554,7 @@ func bl2CanCover(in Input) []smart.Insight {
 // Every finding carries its own evidence: what was searched and what was found.
 func bl3MissedBill(in Input) []smart.Insight {
 	var out []smart.Insight
+	today := dateutil.CalendarDayUTC(in.Now)
 	for _, a := range in.Accounts {
 		if a.Archived || a.Class != domain.ClassLiability {
 			continue
@@ -553,8 +567,34 @@ func bl3MissedBill(in Input) []smart.Insight {
 		if days < missedGraceDays || days > missedWindowDays {
 			continue // not yet overdue, or too old to be actionable
 		}
-		expected := abs64(in.toBaseMinor(a.MinPayment.Amount, a.Currency))
-		m := in.matchBillPayment(a, expected, prevDue, in.Now)
+		from := prevDue
+		h := repay.Household{
+			Accounts: in.Accounts,
+			Items:    in.Recurring,
+			Rows:     func(string) []domain.Transaction { return in.Transactions },
+			Stated:   func(domain.Account) (int64, bool) { return 0, false },
+			Refunds:  in.Refunds,
+			Today:    today,
+			Dealt:    in.Dealt,
+		}
+		if of, err := h.Payments(a); err == nil {
+			if due, err := of.On(dateutil.CalendarDayUTC(prevDue)); err == nil {
+				from = due.From
+				switch due.Verdict {
+				case repay.Paid, repay.Waiting, repay.Unsure:
+					continue
+				}
+				if len(due.Unsure) > 0 {
+					continue
+				}
+			}
+		}
+		expected, known := in.inBase(abs64(a.MinPayment.Amount), a.Currency)
+		m := in.matchBillPayment(a, expected, from, in.Now)
+		shown := in.hmoney(expected)
+		if !known { // no payment can look like it, and it is shown in its own currency
+			m.Candidate, shown = nil, in.amount(a.MinPayment.Abs())
+		}
 		if m.Linked {
 			continue // a payment posted to the account — nothing was missed
 		}
@@ -586,7 +626,7 @@ func bl3MissedBill(in Input) []smart.Insight {
 			Severity: smart.SeverityAlert,
 		}.
 			WithTitle("smart.bl3.title2", "%s may have been missed", a.Name).
-			WithDetail("smart.bl3.detail2", "%s payment of about %s was due %s. No matching payment turned up in any account in the %s since — check whether it was paid.", a.Name, in.hmoney(expected), prevDue.Format("Jan 2"), plural(int64(days), "day")).
+			WithDetail("smart.bl3.detail2", "%s payment of about %s was due %s. No matching payment turned up in any account in the %s since — check whether it was paid.", a.Name, shown, prevDue.Format("Jan 2"), plural(int64(days), "day")).
 			WithAmount(a.MinPayment.Abs()).
 			WithAction(smart.Action{Kind: smart.ActionNavigate, Route: "/bills", RelatedType: "account", RelatedID: a.ID}.
 				WithLabel("smart.bills.openAction", labelOpenBills)))
@@ -597,7 +637,7 @@ func bl3MissedBill(in Input) []smart.Insight {
 // SMART-BL7 — Bill increase detection. Reuses the recurring price-change detector
 // to flag bills whose amount has gone up.
 func bl7BillIncrease(in Input) []smart.Insight {
-	changes, err := subscriptions.DetectPriceChanges(in.Transactions, in.Rates, priceMinCount)
+	changes, err := subscriptions.DetectPriceChanges(postedTransactions(in), in.Rates, priceMinCount)
 	if err != nil {
 		return nil
 	}
@@ -629,17 +669,17 @@ func bl9SinkingFund(in Input) []smart.Insight {
 		if !r.Amount.IsNegative() {
 			continue
 		}
-		if r.Cadence != domain.CadenceYearly && r.Cadence != domain.CadenceQuarterly {
+		if r.Cadence.Months() < 2 {
 			continue
 		}
-		annual := abs64(in.toBaseMinor(annualMinor(r), r.Amount.Currency))
-		if annual < sinkingMinAnnual {
+		annual, ok := in.inBase(abs64(annualMinor(r)), r.Amount.Currency)
+		if !ok || annual < sinkingMinAnnual {
 			continue
 		}
 		monthly := abs64(in.toBaseMinor(r.MonthlyEquivalent(), r.Amount.Currency))
 		due := r.NextDue
 		if due.Before(in.Now) {
-			due = r.Cadence.Next(due)
+			due = r.DueAfter(due)
 		}
 		out = append(out, smart.Insight{
 			Feature:  "SMART-BL9",
@@ -653,7 +693,7 @@ func bl9SinkingFund(in Input) []smart.Insight {
 			WithAction(smart.Action{
 				Kind:              smart.ActionCreateGoal,
 				GoalName:          r.Label + " Fund",
-				GoalTarget:        abs64(in.toBaseMinor(annualMinor(r), r.Amount.Currency)),
+				GoalTarget:        annual,
 				GoalCurrency:      in.Base,
 				GoalIsSinkingFund: true,
 				GoalCategoryID:    r.CategoryID,
@@ -675,7 +715,7 @@ func totalLiquidBase(in Input) int64 {
 		if !liquidTypes[a.Type] {
 			continue
 		}
-		bal, err := ledger.Balance(a, in.Transactions)
+		bal, err := in.balance(a)
 		if err != nil {
 			continue
 		}
@@ -684,15 +724,36 @@ func totalLiquidBase(in Input) int64 {
 	return total
 }
 
-// paymentInWindow reports whether any transaction touches the account (directly
-// or as a transfer counterpart) within [start, end], at DAY granularity:
-// transaction dates are UTC-midnight stamps while due dates are built in local
-// time, so an instant comparison drops a payment made ON the due date whenever
-// the local zone is behind UTC — which read as "Car Loan may have been missed"
-// against a ledger that plainly held the Jun 15 payment.
+// isLinkedPayment reports whether t is a real payment linked to liability a:
+// a transfer into a, an outgoing transfer leg to a, or an expense linked to
+// a's bill. Purchases, refunds, balance corrections, and unexplained credits are not.
+func isLinkedPayment(t domain.Transaction, a domain.Account) bool {
+	if t.IsBalanceCheckpoint() || strings.HasPrefix(t.ID, reconcile.AdjustmentPrefix) {
+		return false
+	}
+	switch {
+	case t.AccountID == a.ID:
+		return t.IsTransfer() && reconcile.Stated(t.Amount.Amount, reconcile.ConventionFor(a)) > 0
+	case t.TransferAccountID == a.ID:
+		return t.Amount.IsNegative()
+	case t.BillAccountID == a.ID:
+		return t.Amount.IsNegative()
+	default:
+		return false
+	}
+}
+
+// paymentInWindow reports whether any linked payment for accountID falls within
+// [start, end], at DAY granularity: transaction dates are UTC-midnight stamps
+// while due dates are built in local time, so an instant comparison drops a
+// payment made ON the due date whenever the local zone is behind UTC.
 func paymentInWindow(txns []domain.Transaction, accountID string, start, end time.Time) bool {
+	return paymentInWindowFor(txns, domain.Account{ID: accountID, Class: domain.ClassLiability, LiabilitySign: domain.LiabilityNegativeOwed}, start, end)
+}
+
+func paymentInWindowFor(txns []domain.Transaction, a domain.Account, start, end time.Time) bool {
 	for _, t := range txns {
-		if t.AccountID != accountID && t.TransferAccountID != accountID {
+		if !isLinkedPayment(t, a) {
 			continue
 		}
 		if withinDayWindow(t.Date, start, end) {
@@ -730,7 +791,7 @@ type billMatch struct {
 // payment never binds to a $320 student loan. Deterministic: on ties it prefers
 // the closest amount, then the most recent date.
 func (in Input) matchBillPayment(a domain.Account, expectedBase int64, from, to time.Time) billMatch {
-	if paymentInWindow(in.Transactions, a.ID, from, to) {
+	if paymentInWindowFor(in.Transactions, a, from, to) {
 		return billMatch{Linked: true}
 	}
 	acctTokens := billNameTokens(a.Name + " " + a.Lender)
@@ -750,8 +811,8 @@ func (in Input) matchBillPayment(a domain.Account, expectedBase int64, from, to 
 		if !withinDayWindow(t.Date, from, to) {
 			continue
 		}
-		candBase := abs64(in.toBaseMinor(t.Amount.Amount, t.Amount.Currency))
-		if !amountsClose(candBase, expectedBase) {
+		candBase, ok := in.inBase(abs64(t.Amount.Amount), t.Amount.Currency)
+		if !ok || !amountsClose(candBase, expectedBase) {
 			continue
 		}
 		if !tokensOverlap(acctTokens, billNameTokens(txnLabel(t))) {
@@ -834,15 +895,5 @@ func (in Input) accountName(id string) string {
 // annualMinor returns the cadence-annualized magnitude of a recurring amount, in
 // its own currency minor units (sign preserved as the raw amount's sign).
 func annualMinor(r domain.Recurring) int64 {
-	a := r.Amount.Amount
-	switch r.Cadence {
-	case domain.CadenceWeekly:
-		return a * 52
-	case domain.CadenceQuarterly:
-		return a * 4
-	case domain.CadenceYearly:
-		return a
-	default: // monthly
-		return a * 12
-	}
+	return r.Amount.Amount * r.Cadence.TimesAYear()
 }

@@ -24,10 +24,10 @@ test("encrypted restore commits before reload and later edits survive", async ({
   await app.getByText(/back up everything, encrypted/i).click();
   const phrase = `CashFlux backup phrase ${suffix}!`;
   const prompt = app.locator("#cf-dialog-input");
-  await expect(app.getByText(/choose a passphrase/i).first()).toBeVisible();
+  await expect(app.getByRole("heading", { name: /choose a passphrase/i })).toBeVisible();
   await prompt.fill(phrase);
   await prompt.press("Enter");
-  await expect(app.getByText("Type the passphrase again").first()).toBeVisible();
+  await expect(app.getByRole("heading", { name: "Type the passphrase again" })).toBeVisible();
   await expect(prompt).toBeVisible();
   await prompt.fill(phrase);
   const [download] = await Promise.all([
@@ -56,6 +56,7 @@ test("encrypted restore commits before reload and later edits survive", async ({
   await Promise.all([app.waitForEvent("load"), app.locator("#cf-dialog-confirm").click()]);
   await unlockAndWaitReady(app);
   await expect(await ledgerEntry(app, baseline)).toBeVisible({ timeout: 25_000 });
+  await expect(app.locator("#cashflux-quarantine-banner"), "a restore leaves nothing that cannot be read").toHaveCount(0);
   await expect(await ledgerEntry(app, editBeforeRestore)).toHaveCount(0);
 
   const after = `SV0-AFTER-RESTORE-${suffix}`;

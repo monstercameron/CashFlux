@@ -3,8 +3,10 @@
 package appstate
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/artifacts"
 	"github.com/monstercameron/CashFlux/internal/artifactstore"
@@ -43,13 +45,13 @@ func (a *App) RefreshBlobUsage() {
 	a.blobUsageCache = n
 }
 
-// StoreBlobForArtifact moves the binary bytes for an image or PDF artifact into
+// StoreBlobForArtifact moves the binary bytes of an artifact that keeps its file into
 // the blob store, stripping them from the artifact record so the main dataset
 // JSON stays small. If the blob store is unavailable, the bytes remain on the
 // artifact (the inline fallback path). Returns the modified artifact (bytes
 // cleared if the put succeeded) so the caller can decide what to persist.
 func (a *App) StoreBlobForArtifact(art domain.Artifact) (domain.Artifact, error) {
-	if a.blobs == nil || !artifacts.IsBinaryKind(art.Kind) || len(art.Bytes) == 0 {
+	if a.blobs == nil || !artifacts.KeepsFile(art) || len(art.Bytes) == 0 {
 		return art, nil
 	}
 	if err := a.blobs.Put(art.ID, art.MIME, art.Bytes); err != nil {
@@ -57,6 +59,30 @@ func (a *App) StoreBlobForArtifact(art domain.Artifact) (domain.Artifact, error)
 	}
 	art.Bytes = nil
 	return art, nil
+}
+
+// KeepFile puts the contents of a file into this device's file store. It reports false when there
+// is no such store, so the contents have to stay in the record. It waits for the browser, so it
+// must not run inside an event callback.
+func (a *App) KeepFile(id, mime string, data []byte) (bool, error) {
+	if a.blobs == nil || len(data) == 0 {
+		return false, nil
+	}
+	if err := a.blobs.Put(id, mime, data); err != nil {
+		return false, fmt.Errorf("appstate: store file %s: %w", id, err)
+	}
+	return true, nil
+}
+
+// DropFile takes the contents of a file out of the file store. A failure only wastes space, so it
+// is logged. Like KeepFile it must not run inside an event callback.
+func (a *App) DropFile(id string) {
+	if a.blobs == nil {
+		return
+	}
+	if err := a.blobs.Delete(id); err != nil {
+		a.log.Warn("delete a stored file", "id", id, "err", err)
+	}
 }
 
 // GetBlobForArtifact fetches binary bytes from the blob store for the given
@@ -76,7 +102,12 @@ func (a *App) GetBlobForArtifact(id string) ([]byte, error) {
 	return data, nil
 }
 
-// rehydrateArtifactBytes fills in Bytes for each binary artifact that has none
+// fileLabel is what a person calls a file, for messages about one that is missing.
+func fileLabel(art domain.Artifact) string {
+	return cmp.Or(strings.TrimSpace(art.Name), art.File, art.ID)
+}
+
+// rehydrateArtifactBytes fills in Bytes for each artifact whose file is kept outside its record and has none
 // stored in the dataset by fetching them from the blob store. This is safe to
 // call only from non-render paths (export/import)
 // because the wasm IDB implementation blocks on a channel — calling it from a
@@ -84,31 +115,31 @@ func (a *App) GetBlobForArtifact(id string) ([]byte, error) {
 func (a *App) rehydrateArtifactBytes(arts []domain.Artifact) error {
 	for i := range arts {
 		if len(arts[i].Bytes) > 0 {
-			if artifacts.IsBinaryKind(arts[i].Kind) && arts[i].Size > 0 && len(arts[i].Bytes) != arts[i].Size {
-				return fmt.Errorf("appstate: artifact %s has %d inline bytes, expected %d", arts[i].ID, len(arts[i].Bytes), arts[i].Size)
+			if artifacts.KeepsFile(arts[i]) && arts[i].Size > 0 && len(arts[i].Bytes) != arts[i].Size {
+				return fmt.Errorf("appstate: file %q has %d inline bytes, expected %d", fileLabel(arts[i]), len(arts[i].Bytes), arts[i].Size)
 			}
-			continue // already present (legacy record or CSV artifact)
+			continue // already present
 		}
-		if !artifacts.IsBinaryKind(arts[i].Kind) {
-			continue // only binary artifacts (image/pdf) need rehydration
+		if !artifacts.KeepsFile(arts[i]) {
+			continue // everything there is of it is in the record
 		}
 		if a.blobs == nil {
 			if arts[i].Size > 0 || arts[i].BlobRef != nil {
-				return fmt.Errorf("appstate: artifact %s has no local blob store", arts[i].ID)
+				return fmt.Errorf("appstate: file %q has no local blob store", fileLabel(arts[i]))
 			}
 			continue
 		}
 		_, data, ok, err := a.blobs.Get(arts[i].ID)
 		if err != nil {
-			return fmt.Errorf("appstate: read artifact %s for export: %w", arts[i].ID, err)
+			return fmt.Errorf("appstate: read file %q for export: %w", fileLabel(arts[i]), err)
 		}
 		if ok && len(data) > 0 {
 			if arts[i].Size > 0 && len(data) != arts[i].Size {
-				return fmt.Errorf("appstate: artifact %s has %d local bytes, expected %d", arts[i].ID, len(data), arts[i].Size)
+				return fmt.Errorf("appstate: file %q has %d local bytes, expected %d", fileLabel(arts[i]), len(data), arts[i].Size)
 			}
 			arts[i].Bytes = data
 		} else if arts[i].Size > 0 || arts[i].BlobRef != nil {
-			return fmt.Errorf("appstate: artifact %s is missing local bytes", arts[i].ID)
+			return fmt.Errorf("appstate: file %q is missing local bytes", fileLabel(arts[i]))
 		}
 	}
 	return nil
@@ -148,7 +179,7 @@ func (a *App) stashArtifactBytes(arts []domain.Artifact) {
 	}
 	for i := range arts {
 		art := &arts[i]
-		if !artifacts.IsBinaryKind(art.Kind) || len(art.Bytes) == 0 {
+		if !artifacts.KeepsFile(*art) || len(art.Bytes) == 0 {
 			continue
 		}
 		if err := a.blobs.Put(art.ID, art.MIME, art.Bytes); err != nil {
@@ -211,7 +242,7 @@ func (a *App) CompleteArtifactSnapshotWithResolver(data []byte, resolve func(dom
 	}
 	needBlobs := false
 	for _, art := range probe.Artifacts {
-		if artifacts.IsBinaryKind(art.Kind) && ((len(art.Bytes) == 0 && (art.Size > 0 || art.BlobRef != nil)) || (art.Size > 0 && len(art.Bytes) > 0 && len(art.Bytes) != art.Size)) {
+		if artifacts.KeepsFile(art) && ((len(art.Bytes) == 0 && (art.Size > 0 || art.BlobRef != nil)) || (art.Size > 0 && len(art.Bytes) > 0 && len(art.Bytes) != art.Size)) {
 			needBlobs = true
 			break
 		}
@@ -233,16 +264,70 @@ func (a *App) CompleteArtifactSnapshotWithResolver(data []byte, resolve func(dom
 // ImportJSONWithBlobs replaces all data with the given dataset JSON. When a
 // blob store is wired in, artifact image bytes embedded in the import are moved
 // to IndexedDB and cleared from the in-memory record, so the next autosave does
-// not write them back into localStorage. What belongs to this device, such as the AI service and the
-// connection to a server, stays as it is here, whatever the import has.
+// not write them back into localStorage. The key of the AI service and the connection to a server stay
+// as they are on this device, whatever the import has.
 func (a *App) ImportJSONWithBlobs(data []byte) error {
 	ds, err := store.Import(data)
 	if err != nil {
 		return err
 	}
+	return a.replaceWith(ds)
+}
+
+// ImportJSONWithBlobsAt is ImportJSONWithBlobs gated on the store's change cursor still equalling
+// base inside the same SQLite transaction. It returns store.ErrStaleCommit if any local write
+// intervened, and otherwise returns the exact in-transaction change cursor after the load.
+func (a *App) ImportJSONWithBlobsAt(data []byte, base uint64) (uint64, error) {
+	ds, err := store.Import(data)
+	if err != nil {
+		return 0, err
+	}
+	if err := a.keepOwn(&ds); err != nil {
+		return 0, err
+	}
+	a.stashArtifactBytes(ds.Artifacts)
+	after, err := a.store.LoadAt(ds, base)
+	if err != nil {
+		return 0, err
+	}
+	a.log.Info("imported dataset with blob migration", "accounts", len(ds.Accounts), "transactions", len(ds.Transactions), "artifacts", len(ds.Artifacts))
+	return after, nil
+}
+
+func (a *App) replaceWith(ds store.Dataset) error {
 	if err := a.keepOwn(&ds); err != nil {
 		return err
 	}
+	return a.takePlace(ds)
+}
+
+// ImportFile is ImportJSONWithBlobs for a file or a copy that a person has chosen, and needs the right
+// to replace the household. What comes from the server needs none, so that it also reaches people who
+// only look.
+func (a *App) ImportFile(data []byte) error {
+	ds, err := store.Import(data)
+	if err != nil {
+		return err
+	}
+	if err := a.mayReplace(ds); err != nil {
+		return err
+	}
+	return a.replaceWith(ds)
+}
+
+// OpenJSON replaces all data with a household that this device has saved itself, such as another
+// workspace, with the connection to a server that was saved with it. A file, or what came from another
+// device, is for ImportJSONWithBlobs.
+func (a *App) OpenJSON(data []byte) error {
+	ds, err := store.Import(data)
+	if err != nil {
+		return err
+	}
+	ds.Settings.OpenAIKey = a.Settings().OpenAIKey
+	return a.takePlace(ds)
+}
+
+func (a *App) takePlace(ds store.Dataset) error {
 	// Move image bytes to the blob store before loading, so SQLite stores only
 	// the lightweight record.
 	a.stashArtifactBytes(ds.Artifacts)
@@ -250,7 +335,6 @@ func (a *App) ImportJSONWithBlobs(data []byte) error {
 		return err
 	}
 	a.log.Info("imported dataset with blob migration", "accounts", len(ds.Accounts), "transactions", len(ds.Transactions), "artifacts", len(ds.Artifacts))
-	a.SyncTxnLinkNetting()
 	return nil
 }
 
@@ -432,6 +516,9 @@ func (a *App) ImportSQLite(data []byte) error {
 	if err != nil {
 		return err
 	}
+	if err := a.mayReplace(ds); err != nil {
+		return err
+	}
 	if err := a.keepOwn(&ds); err != nil {
 		return err
 	}
@@ -441,6 +528,5 @@ func (a *App) ImportSQLite(data []byte) error {
 	}
 	a.log.Info("imported sqlite database",
 		"accounts", len(ds.Accounts), "transactions", len(ds.Transactions), "artifacts", len(ds.Artifacts))
-	a.SyncTxnLinkNetting()
 	return nil
 }

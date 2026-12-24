@@ -120,30 +120,25 @@ func accumulateAccountTotals(accounts []domain.Account, rates currency.Rates, ba
 			return NetWorthResult{}, err
 		}
 		if a.Class == domain.ClassLiability {
-			// Preserve the signed direction of a liability balance using its fixed
-			// booking convention (#262): an amount owed adds to Liabilities, while
-			// a genuine credit/overpayment adds to Assets (increasing net worth).
-			stated, signErr := liabilityContributionChecked(a, conv)
-			if signErr != nil {
-				return NetWorthResult{}, signErr
+			// A debt may be stored as a positive or a negative number (#262).
+			if conv, err = liabilityContributionChecked(a, conv); err != nil {
+				return NetWorthResult{}, err
 			}
-			if stated.Amount < 0 {
-				owed, negErr := stated.NegChecked()
-				if negErr != nil {
-					return NetWorthResult{}, fmt.Errorf("ledger: account %s liability magnitude: %w", a.ID, negErr)
-				}
-				if res.Liabilities, err = res.Liabilities.Add(owed); err != nil {
-					return NetWorthResult{}, err
-				}
-			} else if stated.Amount > 0 {
-				if res.Assets, err = res.Assets.Add(stated); err != nil {
-					return NetWorthResult{}, err
-				}
-			}
-		} else {
+		}
+		// The balance decides the side, as balancesheet.SideOf does: an overpaid card is money
+		// owned, and an overdrawn account money owed.
+		if conv.Amount >= 0 {
 			if res.Assets, err = res.Assets.Add(conv); err != nil {
 				return NetWorthResult{}, err
 			}
+			continue
+		}
+		owed, err := conv.NegChecked()
+		if err != nil {
+			return NetWorthResult{}, fmt.Errorf("ledger: account %s liability magnitude: %w", a.ID, err)
+		}
+		if res.Liabilities, err = res.Liabilities.Add(owed); err != nil {
+			return NetWorthResult{}, err
 		}
 	}
 	net, err := res.Assets.Sub(res.Liabilities)

@@ -224,7 +224,7 @@ func TestCSVImportKeepsDistinctSameDayPurchasesAndPreviewMatchesCommit(t *testin
 	if err := a.PutCategory(domain.Category{ID: "food", Name: "Food", Kind: domain.KindExpense}); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.PutRule(rules.Rule{ID: "food-rule", Match: "coffee", SetCategoryID: "food"}); err != nil {
+	if err := a.Store().PutRule(rules.Rule{ID: "food-rule", Match: "coffee", SetCategoryID: "food"}); err != nil {
 		t.Fatal(err)
 	}
 	csv := []byte("date,account_id,desc,amount\n2026-01-02,chk,Coffee Shop,-4.50\n2026-01-02,chk,Parking,-4.50\n")
@@ -261,7 +261,7 @@ func TestReviewedDocumentPreviewAndCommitShareAutoCategory(t *testing.T) {
 	if err := a.PutCategory(domain.Category{ID: "food", Name: "Food", Kind: domain.KindExpense}); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.PutRule(rules.Rule{ID: "food-rule", Match: "coffee", SetCategoryID: "food"}); err != nil {
+	if err := a.Store().PutRule(rules.Rule{ID: "food-rule", Match: "coffee", SetCategoryID: "food"}); err != nil {
 		t.Fatal(err)
 	}
 	rows := []extract.Row{{Date: "2026-01-02", Description: "Coffee Shop", Amount: "-4.50"}}

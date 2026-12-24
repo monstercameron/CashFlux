@@ -65,6 +65,10 @@ func handleOAuthStart(cfg Config) http.HandlerFunc {
 			return
 		}
 		returnTo := validatedOAuthReturnTo(r, cfg)
+		if returnTo == "" && strings.TrimSpace(r.URL.Query().Get("returnTo")) != "" {
+			writeErrorJSON(w, ErrorReasonInvalidArgument, "This server is not set up for the address you opened CashFlux at. Open CashFlux at the address in CASHFLUX_SERVER_APP_ORIGIN, or have whoever runs the server change that setting.")
+			return
+		}
 		clientChallenge := r.URL.Query().Get("code_challenge")
 		if returnTo != "" && !sameSessionOrigin(returnTo, r) {
 			if !validOAuthCodeReturnTo(returnTo, cfg) || !validPKCEChallenge(clientChallenge) || r.URL.Query().Get("code_challenge_method") != "S256" {
@@ -597,7 +601,8 @@ func requestIsSecure(r *http.Request) bool {
 }
 
 // validatedOAuthReturnTo resolves the ?returnTo= a sign-in should hand its
-// session back to, or "" to fall back to a plain JSON response.
+// session back to, or "" when it names none or one that is not allowed. A
+// sign-in with one that is not allowed does not begin.
 //
 // The destination is entirely attacker-choosable — it is a query parameter on
 // an unauthenticated GET — and writeOAuthCallbackHTML posts the ACCESS TOKEN and

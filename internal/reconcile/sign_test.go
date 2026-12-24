@@ -141,26 +141,6 @@ func TestJulyCheckingReconcilesToZero(t *testing.T) {
 	if clearedStated != closingMinor {
 		t.Fatalf("cleared states as %d, want %d", clearedStated, closingMinor)
 	}
-	if got := Diff(clearedStated, closingMinor); !got.Reconciled {
-		t.Errorf("Diff = %+v, want reconciled with no difference", got)
-	}
-}
-
-// The reported symptom: an $8,441.80 gap on a closing balance of $4,493.95. That
-// is 4,493.95 + 3,947.85 — the statement diffed against a cleared figure carrying
-// the opposite sign. Comparing in one stated convention removes it.
-func TestOppositeSignedClearedProducesTheReportedGap(t *testing.T) {
-	const (
-		closingMinor = 449395
-		clearedMinor = 394785
-	)
-	if got := Diff(-clearedMinor, closingMinor); got.DifferenceMinor != 844180 {
-		t.Fatalf("sign-flipped diff = %d, want the reported 844180", got.DifferenceMinor)
-	}
-	// Stated on both sides, the same figures are merely out by the real amount.
-	if got := Diff(clearedMinor, closingMinor); got.DifferenceMinor != closingMinor-clearedMinor {
-		t.Errorf("diff = %d, want %d", got.DifferenceMinor, closingMinor-clearedMinor)
-	}
 }
 
 // A debt reconciles the same way whichever convention it is stored in — the bug
@@ -178,10 +158,8 @@ func TestDebtReconcilesIdenticallyInBothStorageConventions(t *testing.T) {
 	if posStated != negStated {
 		t.Fatalf("the same debt states as %d and %d", posStated, negStated)
 	}
-	for _, stated := range []int64{posStated, negStated} {
-		if got := Diff(stated, -owed); !got.Reconciled {
-			t.Errorf("Diff(%d, %d) = %+v, want reconciled", stated, -owed, got)
-		}
+	if posStated != -owed {
+		t.Errorf("the debt states as %d, want %d", posStated, -owed)
 	}
 }
 
@@ -221,20 +199,15 @@ func TestAdjustmentLandsOnTheStatementInBothConventions(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			conv, _ := ConventionOf(c.acc, c.storedMinor)
-			diff := Diff(Stated(c.storedMinor, conv), c.statementMinor)
-			if diff.Reconciled {
-				t.Fatalf("fixture should not already reconcile")
+			adjustment, err := Correction(c.storedMinor, c.statementMinor, conv)
+			if err != nil || adjustment == 0 {
+				t.Fatalf("Correction = %d, %v; the fixture should not already match", adjustment, err)
 			}
-			// What the dialog posts.
-			adjustment := Stored(diff.DifferenceMinor, conv)
 			after := c.storedMinor + adjustment
 
 			if got := Stated(after, conv); got != c.statementMinor {
 				t.Errorf("after adjusting, the account states as %d, want the statement's %d",
 					got, c.statementMinor)
-			}
-			if got := Diff(Stated(after, conv), c.statementMinor); !got.Reconciled {
-				t.Errorf("reconciling again = %+v, want a clean match", got)
 			}
 		})
 	}

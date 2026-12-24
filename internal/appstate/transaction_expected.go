@@ -9,7 +9,6 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/monstercameron/CashFlux/internal/dedupe"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/store"
@@ -362,7 +361,11 @@ func (a *App) UpdateTransactionExpected(p TransactionUpdatePreview) error {
 	if sameTransactionSet(p.before, p.after) {
 		return nil
 	}
-	if err := a.store.ReplayChangesExpected(p.changes); err != nil {
+	changes, err := a.withFunds(p.changes)
+	if err != nil {
+		return fmt.Errorf("update transaction: %w", err)
+	}
+	if err := a.store.ReplayChangesExpected(changes); err != nil {
 		return fmt.Errorf("update transaction: %w", err)
 	}
 	a.fireTxnMutated()
@@ -404,89 +407,11 @@ func (a *App) DeleteTransactionExpected(targetID string, expected []domain.Trans
 	if err := setExpectedTransactionBefores(changes, byID); err != nil {
 		return fmt.Errorf("delete transaction: %w", err)
 	}
-	if err := a.store.ReplayChangesExpected(changes); err != nil {
+	if changes, err = a.withFunds(changes); err != nil {
 		return fmt.Errorf("delete transaction: %w", err)
 	}
-	a.afterTransactionsDeleted(changes, deleted)
-	return nil
-}
-
-// MergeDuplicateTransactionsExpected merges one complete canonical duplicate
-// group only while every previewed row and affected relationship remains
-// unchanged. The merge result is computed here so callers cannot alter identity
-// or financial fields in the surviving row.
-func (a *App) MergeDuplicateTransactionsExpected(expected []domain.Transaction, survivorID string) error {
-	if err := a.roleGuard(); err != nil {
-		return err
-	}
-	if survivorID == "" || len(expected) < 2 {
-		return fmt.Errorf("merge duplicates: expected a complete group and survivor")
-	}
-	expectedByID, err := uniqueExpectedTransactions(expected)
-	if err != nil {
-		return fmt.Errorf("merge duplicates: %w", err)
-	}
-	survivor, ok := expectedByID[survivorID]
-	if !ok {
-		return fmt.Errorf("merge duplicates: survivor was not in the preview")
-	}
-	live := a.Transactions()
-	liveByID := make(map[string]domain.Transaction, len(live))
-	for _, t := range live {
-		liveByID[t.ID] = t
-	}
-	for id, prior := range expectedByID {
-		current, ok := liveByID[id]
-		if !ok || !sameTransaction(current, prior) {
-			return fmt.Errorf("merge duplicates: %s changed since preview", id)
-		}
-	}
-	var canonical []string
-	for _, group := range dedupe.FindDuplicates(live) {
-		if containsID(group.IDs, survivorID) {
-			canonical = group.IDs
-			break
-		}
-	}
-	if !sameStringSet(canonical, expectedIDs(expected)) {
-		return fmt.Errorf("merge duplicates: duplicate group changed since preview")
-	}
-	others := make([]domain.Transaction, 0, len(expected)-1)
-	for _, id := range canonical {
-		if id != survivorID {
-			others = append(others, expectedByID[id])
-		}
-	}
-	merged := dedupe.Merge(survivor, others)
-	deleteIDs := make([]string, 0, len(others))
-	for _, other := range others {
-		deleteIDs = append(deleteIDs, other.ID)
-	}
-	changes, deleted, err := a.transactionDeleteChanges(deleteIDs)
-	if err != nil {
-		return fmt.Errorf("merge duplicates: plan deletion: %w", err)
-	}
-	if len(deleted) != len(deleteIDs) {
-		return fmt.Errorf("merge duplicates: a group member is no longer present")
-	}
-	deleteExpected := make(map[string]domain.Transaction, len(others))
-	for _, other := range others {
-		deleteExpected[other.ID] = other
-	}
-	if err := setExpectedTransactionBefores(changes, deleteExpected); err != nil {
-		return fmt.Errorf("merge duplicates: %w", err)
-	}
-	before, err := json.Marshal(survivor)
-	if err != nil {
-		return fmt.Errorf("merge duplicates: encode survivor: %w", err)
-	}
-	after, err := json.Marshal(merged)
-	if err != nil {
-		return fmt.Errorf("merge duplicates: encode merged survivor: %w", err)
-	}
-	changes = append(changes, store.RecordChange{Table: "transactions", ID: survivorID, Before: before, After: after})
 	if err := a.store.ReplayChangesExpected(changes); err != nil {
-		return fmt.Errorf("merge duplicates: %w", err)
+		return fmt.Errorf("delete transaction: %w", err)
 	}
 	a.afterTransactionsDeleted(changes, deleted)
 	return nil

@@ -5,6 +5,7 @@
 package screens
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"strconv"
@@ -20,6 +21,8 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/goalfunded"
 	"github.com/monstercameron/CashFlux/internal/icon"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	budgetkernel "github.com/monstercameron/CashFlux/internal/kernel/budgets"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/prefs"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
@@ -326,7 +329,7 @@ func budgetRowGoalFunding(lastMonthMode bool, s budgeting.Status, props budgetRo
 		goalFunding := memoGoalFunded(app, dataRevision, s.Budget.ID, pStart, pEnd, func() (goalfunded.Split, error) {
 			transactions := budgetLedgerForApp(app)
 			summary, err := budgetGoalFundedSummary(s.Budget, transactions, app.Categories(), pStart, pEnd,
-				currency.Rates{Base: base, Rates: app.Settings().FXRates})
+				app.Settings().RatesIn(base))
 			if err != nil {
 				slog.Error("calculate goal-funded budget contributions", "budget_id", s.Budget.ID, "error", err)
 				return goalfunded.Split{}, err
@@ -338,7 +341,7 @@ func budgetRowGoalFunding(lastMonthMode bool, s budgeting.Status, props budgetRo
 				Attr("data-testid", "budget-goalfunded-unavailable-"+s.Budget.ID), uistate.T("budgets.fundingUnavailable"))
 		} else if goalFunding.split.HasFunded() {
 			split := goalFunding.split
-			rates := currency.Rates{Base: base, Rates: app.Settings().FXRates}
+			rates := app.Settings().RatesIn(base)
 			ordinaryOver, err := budgetGoalFundedOverBy(split, s.Limit, rates)
 			if err != nil {
 				slog.Error("convert goal-funded budget limit", "budget_id", s.Budget.ID, "error", err)
@@ -410,15 +413,11 @@ func budgetRolloverStartPicker(props budgetRolloverStartPickerProps) ui.Node {
 			errText.Set(uistate.T("bc4b2.chooseStartError"))
 			return
 		}
-		app := appstate.Default
-		if app == nil {
+		if _, done := runBudgetsNoticed(func(ctx context.Context, api budgetkernel.API) (kernel.Receipt, error) {
+			return api.StartCarryOver(ctx, props.BudgetID, selected)
+		}); !done {
 			return
 		}
-		if err := app.SetRolloverStart(props.BudgetID, selected); err != nil {
-			uistate.PostNotice(budgetErrorText(err), true)
-			return
-		}
-		uistate.BumpDataRevision()
 		uistate.PostNotice(uistate.T("bc4b2.startSaved", props.BudgetName), false)
 		open.Set(false)
 	}))

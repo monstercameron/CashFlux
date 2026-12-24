@@ -238,3 +238,14 @@ func TestThePermanentListIsShortEnoughToActuallyRead(t *testing.T) {
 		}
 	}
 }
+
+func TestWebLookupPermissionsAreReadOnlyAndShowExactTarget(t *testing.T) {
+	ws := For("web_search", json.RawMessage(`{"query":"2026 IRA limit"}`))
+	if !ws.Known || !ws.ReadOnly() || len(ws.Reads) != 1 || !strings.Contains(ws.Reads[0].Line(), `"2026 IRA limit"`) || !strings.Contains(ws.Reads[0].Line(), "api.duckduckgo.com") {
+		t.Fatalf("web_search permission = %+v", ws)
+	}
+	fw := For("fetch_webpage", json.RawMessage(`{"url":"https://example.org/rates"}`))
+	if !fw.Known || !fw.ReadOnly() || len(fw.Reads) != 1 || !strings.Contains(fw.Reads[0].Line(), `"https://example.org/rates"`) || !strings.Contains(fw.Reads[0].Line(), "r.jina.ai") {
+		t.Fatalf("fetch_webpage permission = %+v", fw)
+	}
+}

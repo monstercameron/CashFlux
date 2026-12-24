@@ -16,6 +16,9 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/monstercameron/CashFlux/internal/airelay"
+	"github.com/monstercameron/GoWebFrameWire/wire"
 )
 
 // VersionResponse is returned by /v1/version for client compatibility checks.
@@ -82,28 +85,48 @@ func NewMux(cfg Config, stores ...*Store) http.Handler {
 	if len(stores) > 0 {
 		store = stores[0]
 	}
+	return newMux(cfg, store, NewBlobSyncService(store, cfg), nil, 0)
+}
+
+// newMux builds every route.
+// With a wireServer it serves the Wire calls too and reports when the server is
+// about to stop. A watchPing of zero leaves the time between two pings to Werks.
+func newMux(cfg Config, store *Store, blobSync *BlobSyncService, wireServer *wire.Server, watchPing time.Duration) http.Handler {
 	// Fill in a server-generated session-signing key when the operator configured
 	// none, so signing can never fall back to a credential the clients hold.
 	// A failure here is not fatal: the deployment keeps serving, and
 	// sessionSigningSecret returns nothing, so session issue fails closed rather
-	// than silently signing with something guessable.
+	// than silently signing with something guessable. It comes before
+	// newServerServices, which keeps cfg.
 	if resolved, err := ResolveSessionKey(cfg, store); err == nil {
 		cfg = resolved
 	} else if cfg.Logger != nil {
 		cfg.Logger.Error("session signing key unavailable; sessions cannot be issued", "err", err)
 	}
+	svc := newServerServices(store, cfg)
+	if blobSync != nil {
+		svc.blobSync = blobSync
+	}
+	return newMuxWithServices(cfg, store, svc, wireServer, nil, nil, watchPing, timing{})
+}
+
+// newMuxWithServices expects cfg to already have passed through ResolveSessionKey
+// (done by both newMux and newServer before constructing svc).
+func newMuxWithServices(cfg Config, store *Store, svc serverServices, wireServer *wire.Server, mounts []wireMount, news *stopSignal, watchPing time.Duration, times timing) http.Handler {
 	if cfg.Metrics == nil {
 		cfg.Metrics = NewMetrics()
 	}
 	if store != nil {
 		store.SetMetrics(cfg.Metrics)
+		pricing := cfg
+		cfg.Metrics.MeasureIncome(func() (SubscriptionIncome, error) { return store.SubscriptionIncome(pricing) })
 	}
 	mux := http.NewServeMux()
 	var app http.Handler
 	if strings.TrimSpace(cfg.AppDir) != "" {
 		app = appHandler(cfg)
 	}
-	authLimiter := authRateLimitMiddleware(cfg.AuthRateLimitPerMinute, cfg)
+	authLimiter := limitHandler(svc.authLimiter, cfg)
 	adminAuthService := newAuthService(store, cfg)
 	adminSetupMu := &sync.Mutex{}
 	// webhookMu serializes the check-apply-record critical section of every provider
@@ -147,10 +170,18 @@ func NewMux(cfg Config, stores ...*Store) http.Handler {
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	})
+	draining := func() bool {
+		return wireServer != nil && wireServer.Draining()
+	}
 	mux.HandleFunc("GET /status", func(w http.ResponseWriter, _ *http.Request) {
 		code := http.StatusOK
 		status := "ok"
 		components := map[string]string{"process": "ok", "database": "ok"}
+		if draining() {
+			code = http.StatusServiceUnavailable
+			status = "draining"
+			components["process"] = "draining"
+		}
 		if err := store.Ready(); err != nil {
 			code = http.StatusServiceUnavailable
 			status = "degraded"
@@ -164,6 +195,10 @@ func NewMux(cfg Config, stores ...*Store) http.Handler {
 		})
 	})
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, _ *http.Request) {
+		if draining() {
+			writeErrorJSON(w, ErrorReasonServerUnavailable, "server is draining")
+			return
+		}
 		if err := store.Ready(); err != nil {
 			writeErrorJSON(w, ErrorReasonServerUnavailable, "store is not ready")
 			return
@@ -182,6 +217,10 @@ func NewMux(cfg Config, stores ...*Store) http.Handler {
 	mux.Handle("POST /v1/admin/session/refresh", authLimiter(handleAdminSessionRefresh(cfg, store, adminAuthService)))
 	mux.HandleFunc("OPTIONS /v1/admin/session/logout", handleCORSPreflight(cfg))
 	mux.Handle("POST /v1/admin/session/logout", authLimiter(handleAdminSessionLogout(cfg, store, adminAuthService)))
+	if adminHandler := adminMountHandler(cfg, mounts, watchPing); adminHandler != nil {
+		mux.HandleFunc("OPTIONS /v1/admin/rpc/{name}", handleAdminCookieRPCPreflight(cfg))
+		mux.HandleFunc("POST /v1/admin/rpc/{name}", handleAdminCookieRPC(cfg, store, adminHandler))
+	}
 	mux.HandleFunc("OPTIONS /v1/audit", handleCORSPreflight(cfg))
 	mux.HandleFunc("GET /v1/audit", handleAuditEvents(cfg, store))
 	mux.HandleFunc("OPTIONS /v1/admin/usage", handleCORSPreflight(cfg))
@@ -248,11 +287,11 @@ func NewMux(cfg Config, stores ...*Store) http.Handler {
 	// standing attack surface with no cost to the caller.
 	mux.Handle("POST /v1/devices/pair", authLimiter(handleMintPairingCode(cfg, store)))
 	mux.HandleFunc("OPTIONS /v1/billing/checkout", handleCORSPreflight(cfg))
-	mux.HandleFunc("POST /v1/billing/checkout", handleBillingCheckout(cfg, store))
+	mux.HandleFunc("POST /v1/billing/checkout", handleBillingCheckout(cfg, store, svc.billing))
 	mux.HandleFunc("OPTIONS /v1/billing/portal", handleCORSPreflight(cfg))
-	mux.HandleFunc("POST /v1/billing/portal", handleBillingPortal(cfg, store))
+	mux.HandleFunc("POST /v1/billing/portal", handleBillingPortal(cfg, store, svc.billing))
 	mux.HandleFunc("OPTIONS /v1/billing/status", handleCORSPreflight(cfg))
-	mux.HandleFunc("GET /v1/billing/status", handleBillingStatus(cfg, store))
+	mux.HandleFunc("GET /v1/billing/status", handleBillingStatus(cfg, store, svc.billing))
 	mux.HandleFunc("POST /v1/billing/stripe/webhook", handleStripeWebhook(cfg, store, webhookMu))
 	mux.HandleFunc("POST /v1/billing/paypal/webhook", handleProviderWebhook(cfg, store, "paypal", webhookMu))
 	mux.HandleFunc("OPTIONS /v1/version", handleCORSPreflight(cfg))
@@ -311,7 +350,10 @@ func NewMux(cfg Config, stores ...*Store) http.Handler {
 	mux.Handle("POST /v1/auth/refresh/logout", authLimiter(handleOAuthLogout(cfg, store)))
 	mux.HandleFunc("OPTIONS /v1/auth/logout-all", handleCORSPreflight(cfg))
 	mux.Handle("POST /v1/auth/logout-all", authLimiter(handleOAuthLogoutAll(cfg, store)))
-	mux.Handle("/grpc", NewGRPCBridgeHandler(cfg, store))
+	mux.Handle("/grpc", newGRPCBridgeHandlerWithServices(cfg, store, svc))
+	if wireServer != nil {
+		mux.Handle("/_fw/rpc/", combinedRPCHandler(cfg, wireServer, mounts, svc.rawAuth, news, watchPing, times))
+	}
 	mux.HandleFunc("OPTIONS /v1/blobs/{hash}", func(w http.ResponseWriter, r *http.Request) {
 		if !writeCORS(w, r, cfg) {
 			writeErrorJSON(w, ErrorReasonPermissionDenied, "origin not allowed")
@@ -339,12 +381,25 @@ func NewMux(cfg Config, stores ...*Store) http.Handler {
 	mux.Handle("GET /portal/", portalHandler(cfg))
 	mux.HandleFunc("OPTIONS /v1/me", handleCORSPreflight(cfg))
 	mux.HandleFunc("GET /v1/me", handleMe(cfg, store))
+	mux.Handle(airelay.Path, relayHandler(cfg))
 	if app != nil {
 		// The primary SPA is the final GET catch-all. Go's ServeMux chooses all
 		// exact and longer API/console/portal patterns above before this route.
 		mux.Handle("/", app)
 	}
 	return maxInFlightMiddleware(cfg.HTTPMaxInFlight, securityHeadersMiddleware(requestIDMiddleware(clientAddressMiddleware(cfg, requestLogMiddlewareSampled(cfg.Logger, cfg.Metrics, cfg.LogHotPathSampleRate, userRateLimitMiddleware(cfg.HTTPUserRateLimitPerMinute, cfg, rateLimitMiddleware(cfg.HTTPRateLimitPerMinute, cfg, mux)))))))
+}
+
+// relayPerMinute is how many requests of one address are passed on to an AI service in a minute.
+const relayPerMinute = 60
+
+// relayHandler passes on what the app asks an AI service with the person's own key. It is off together
+// with the AI of the server.
+func relayHandler(cfg Config) http.Handler {
+	if cfg.AIProxyDisabled {
+		return http.NotFoundHandler()
+	}
+	return authRateLimitMiddleware(relayPerMinute, cfg)(airelay.New(nil))
 }
 
 func handleLegalDocument(doc LegalResponse) http.HandlerFunc {
@@ -436,7 +491,8 @@ func securityHeadersMiddleware(next http.Handler) http.Handler {
 		// error responses and endpoints that use cookies instead of bearer auth.
 		// Keep the public discovery response under the same policy so new API
 		// routes cannot accidentally become cacheable by omission.
-		if strings.HasPrefix(r.URL.Path, "/v1/") || r.URL.Path == "/grpc" {
+		if strings.HasPrefix(r.URL.Path, "/v1/") || r.URL.Path == "/grpc" ||
+			r.URL.Path == "/_fw" || strings.HasPrefix(r.URL.Path, "/_fw/") {
 			header.Set("Cache-Control", "private, no-store")
 		}
 		header.Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
@@ -444,9 +500,27 @@ func securityHeadersMiddleware(next http.Handler) http.Handler {
 		header.Set("Referrer-Policy", "no-referrer")
 		header.Set("Cross-Origin-Opener-Policy", "same-origin")
 		header.Set("Cross-Origin-Embedder-Policy", "require-corp")
-		header.Set("Content-Security-Policy", "frame-ancestors 'none'")
+		header.Set("Content-Security-Policy", pageCSP)
+		if apiPath(r.URL.Path) {
+			header.Set("Content-Security-Policy", apiCSP)
+		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// pageCSP is the header for the app's own files. The pages carry their real policy in a
+// meta tag (see web/index.html): its script hashes must match the HTML, and the service
+// worker can pair cached HTML with newer headers or the reverse. The header holds only
+// what a meta tag cannot say.
+const pageCSP = "frame-ancestors 'none'"
+
+// apiCSP is for responses that are data. Opened as a page, one can run and load nothing.
+// A handler that answers with HTML, such as the sign-in callback, sets its own.
+const apiCSP = "default-src 'none'; frame-ancestors 'none'"
+
+// apiPath reports whether a path belongs to the API rather than to a web app.
+func apiPath(p string) bool {
+	return appReservedPath(p) && !strings.HasPrefix(p, "/console") && !strings.HasPrefix(p, "/portal")
 }
 
 func maxInFlightMiddleware(limit int, next http.Handler) http.Handler {
@@ -543,6 +617,9 @@ func userRateLimitMiddleware(limit int, cfg Config, next http.Handler) http.Hand
 		// trip in front of traffic that has not been authorized yet — the actual
 		// authorization downstream does consult the store.
 		user, ok := httpBearerUser(r, cfg, nil)
+		if !ok && (strings.HasPrefix(r.URL.Path, "/v1/admin/") || r.URL.Path == "/v1/audit") {
+			user, ok = httpAdminCookieUser(r, cfg, nil)
+		}
 		if ok && !limiter.allow(user.ID, time.Now()) {
 			w.Header().Set("Retry-After", "60")
 			writeErrorJSON(w, ErrorReasonRateLimited, "user rate limit exceeded")
@@ -553,9 +630,16 @@ func userRateLimitMiddleware(limit int, cfg Config, next http.Handler) http.Hand
 }
 
 func authRateLimitMiddleware(limit int, cfg Config) func(http.Handler) http.Handler {
-	limiter := newFixedWindowLimiter(limit)
+	var limiter *fixedWindowLimiter
+	if limit > 0 {
+		limiter = newFixedWindowLimiter(limit)
+	}
+	return limitHandler(limiter, cfg)
+}
+
+func limitHandler(limiter *fixedWindowLimiter, cfg Config) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
-		if limit <= 0 {
+		if limiter == nil {
 			return next
 		}
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -582,10 +666,20 @@ func clientAddressMiddleware(cfg Config, next http.Handler) http.Handler {
 // clientIP returns the address the audit log gives for a request: what clientAddressMiddleware found,
 // or else the other end of the connection.
 func clientIP(r *http.Request) string {
-	if ip, ok := r.Context().Value(clientAddressContextKey{}).(string); ok && ip != "" {
+	if ip := clientAddressFromContext(r.Context()); ip != "" {
 		return ip
 	}
 	return remoteHost(r.RemoteAddr)
+}
+
+func clientAddressFromContext(ctx context.Context) string {
+	if ctx == nil {
+		return ""
+	}
+	if ip, ok := ctx.Value(clientAddressContextKey{}).(string); ok {
+		return ip
+	}
+	return ""
 }
 
 // remoteHost extracts the host portion of a RemoteAddr ("ip:port" → "ip"), falling
@@ -645,20 +739,21 @@ func rateLimitClientIP(r *http.Request, cfg Config) string {
 
 func newAIService(store *Store, cfg Config) *AIService {
 	return NewAIService(store, AIServiceConfig{
-		MasterKey:       []byte(cfg.MasterKey),
-		BaseURL:         cfg.OpenAIBaseURL,
-		Disabled:        cfg.AIProxyDisabled,
-		AllowedModels:   cfg.AIAllowedModels,
-		UpstreamTimeout: cfg.AIUpstreamTimeout,
-		AnswerTimeout:   cfg.AIAnswerTimeout,
-		UpstreamRetries: cfg.AIUpstreamRetries,
-		RequestMaxBytes: cfg.AIRequestMaxBytes,
-		RequestsPerDay:  cfg.AIRequestsPerDay,
-		TokensPerDay:    cfg.AITokensPerDay,
-		AlertRequests:   cfg.AIAlertRequestsPerDay,
-		AlertTokens:     cfg.AIAlertTokensPerDay,
-		BlockedUserIDs:  cfg.AIBlockedUserIDs,
-		Metrics:         cfg.Metrics,
+		MasterKey:         []byte(cfg.MasterKey),
+		BaseURL:           cfg.OpenAIBaseURL,
+		Disabled:          cfg.AIProxyDisabled,
+		AllowedModels:     cfg.AIAllowedModels,
+		UpstreamTimeout:   cfg.AIUpstreamTimeout,
+		AnswerTimeout:     cfg.AIAnswerTimeout,
+		UpstreamRetries:   cfg.AIUpstreamRetries,
+		RequestMaxBytes:   cfg.AIRequestMaxBytes,
+		RequestsPerDay:    cfg.AIRequestsPerDay,
+		TokensPerDay:      cfg.AITokensPerDay,
+		AlertRequests:     cfg.AIAlertRequestsPerDay,
+		AlertTokens:       cfg.AIAlertTokensPerDay,
+		BlockedUserIDs:    cfg.AIBlockedUserIDs,
+		MaxStreamsPerUser: cfg.GRPCMaxStreamsPerUser,
+		Metrics:           cfg.Metrics,
 	})
 }
 

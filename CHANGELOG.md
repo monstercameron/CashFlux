@@ -6,7 +6,126 @@ and every commit updates this file under `Unreleased`.
 
 ## [Unreleased]
 
+### Security
+- Assistant answers can no longer load remote pictures or run code, and a link that leaves the app shows where it goes.
+- The assistant asks before it searches the web or opens a page, and shows exactly what it will send. A tool nobody classified asks too.
+- The web search key is no longer sent to the page-reading service.
+
+### Changed
+- DOMPurify, the library that cleans assistant answers, is updated to 3.5.2.
+### Fixed
+- The desktop window stays on the bundled `app://cashflux/` app, refuses new windows, opens `http` and `https` links in the system browser, and returns `400 Bad Request` for malformed `app://` addresses instead of failing in the protocol handler. Saved account documents fall back to downloading the file when no new window opens (`desktop/links.js`, `desktop/main.js`, `desktop/check.js`, `desktop/links.test.js`, `internal/screens/accounts_docs.go`, `internal/i18n/en_acctformfixes.go`, `.github/workflows/ci.yml`).
+- The desktop app starts again. It stopped at "wasm_exec.js failed to load" because the page's `<base href="/">` sent every asset to the root of the disk when loaded from a file. It now serves the bundled web app from its own `app://cashflux/` address, so the app's files, the WebAssembly download and the background services worker all load (`desktop/main.js`, `internal/rpcworker/workerurl.go`). `npm run build:wasm` also builds `services.wasm` and copies `wasm_exec.js` from the Go in use, and the desktop app has its CashFlux icon (`desktop/icon.png`).
+
+### Security
+- The desktop app moves from Electron 31 to Electron 45.7.0 and electron-builder 26.18, outside every vulnerable range Dependabot reports for `electron` (44 advisories, the newest fixed in 42.11.16). npm overrides lift the build tools' `tar` to 8.x (high-severity extraction bugs), `semver` 7 to 7.8.6 and `minimatch` 9/10 to 11. One moderate advisory remains: `glob` 7 inside `@electron/asar`, which only runs at build time and has no compatible fix. `desktop/package-lock.json` is now committed.
+
 ### Added
+- Smart insights can now reuse their work within one version of your data, so moving between pages, dismissing an insight or muting a feature no longer re-runs every detector. The results are the same.
+- Added standalone CI coverage for the encrypted relay and device reconciliation.
+### Security
+- GitHub Actions are pinned to exact commits, server and self-host container images are pinned by digest and tracked by Dependabot, and each job gets only the permissions it needs.
+
+### Added
+- A goal can have a photo. It is kept together with the goal, in one step.
+- Transactions keeps the receipt of a payment with the household's files.
+- Events shows how the cost of an event grew day by day and how it stands to what was planned. Activity names the event that a payment was put into or taken out of.
+- Allocate opens with all that is free shared out, and a finger can change it.
+- Plans compares the plans in a table, and as cards on a phone.
+- Insights draws this month against the usual amount of each category.
+- Assistant says which bills are late, and has words for the largest payment, the score and the budgets of a month. The conversations stand beside the open one.
+- Studio makes and changes a tile step by step, puts its steps in another order, and counts months and days. It says when a tile of an earlier version shows something else, and a damaged tile can be seen and deleted there.
+- Duplicates names both payments of a pair, and says when CashFlux will not ask about them again.
+- The next step of Fix my finances repeats the last answer quietly.
+- Forms can undo and redo with the keys.
+- Goals asks whether a goal pays off a debt. If it does, it shows what is paid off and what is still owed, and leads to recording a payment.
+- Planning puts its four questions in tabs, each with its answer, and draws the cash with and without a purchase.
+- Assistant answers on the device what the old chat understood, and says how the budgets stood in a month and what took the most.
+- A saved view of Transactions can be pinned to Home, and Home names the tiles that a household made itself.
+- A receipt can be added to a payment where the payment is shown.
+- Accounts keeps documents such as a contract with the account, and a to-do comes 30 days before one runs out.
+- Several files can be attached to one record at once, and one undo takes them all off again.
+- Workflows can be tried before they run, and a try says exactly what a run would do. When one step of a run cannot be done, none of it is.
+- Studio opens with the finished tiles as they look on their boards.
+- Net worth says how it ran over the time that is shown, and names the day on which it turned.
+- Assistant names the largest payment, the latest ones and the health score on the device.
+- The files that Reports writes have the earlier amounts beside each amount.
+- Activity of the example household shows four weeks of changes.
+- Assistant answers on the device first, from the same figures as the pages. What only the AI service can answer is sent after asking each time, with what goes along and the most it can cost. It can propose changes, and a person chooses which of them are made.
+- Reports shows where the money that was kept went: paid off debts, saved and invested, into property, or left in the accounts.
+- Files says how many files nothing uses and how much room they take, and names every place that uses a file before it is deleted. One undo brings the file and its places back.
+- Charts in Studio can show what came in or what was left, over any time, and name the first and the last month they compare.
+- Setup says when the main currency is already fixed and leads straight to the place where it can be changed. What was typed stays.
+- Planning marks paydays on the line of cash and reads them out with their name.
+- Planning draws everyday spending day by day, puts equal payments of one item together, and rounds what nobody can know exactly.
+- Settings says that the AI key is forgotten when the app closes.
+- The pages of the example household begin with a sentence that says how they are doing.
+- Tiles can open as a whole and have a menu. Studio shows its finished tiles, sorted by the boards they stand on, and says of every figure what it leaves out.
+- Home stays short when there are very many records, and an empty one begins with Setup. It says how far over a budget is, and shows no history from before the first record.
+- Goals says what a goal takes each month without the growth it counts on, and when growth is a risk for a goal that is close.
+- Allocate shows every amount for a place before one is chosen, and says when the amount takes what bills and goals need.
+- Investments reads out the gain of each day, and names the investments without a yearly fee and the sold ones whose gain cannot be worked out.
+- Settings shows the household's own settings in the preview of the new app.
+- Admin says whether the server is all right, and since when it is not.
+- Financial health names the parts on its ring and lights up a row together with its part.
+- The search of Help forgives one slip in a word, and says so.
+- A typed monthly income can be taken out again.
+- The files that Reports writes name the columns of the time they compare with.
+- One payment can move to another day or be left out once, and Planning shows first what that does to the cash.
+- One month can have another amount for everyday spending, and the other months keep theirs.
+- Allocate and Files work on the household's real figures. Allocate shows where the money goes, and Files says what each file belongs to.
+- Goals shows every goal as a way towards its day, and dragging the amount a month moves the end.
+- Loans show the way out of each loan with an extra amount, and Cards show what was owed month by month.
+- Net worth begins with one line that shows how it moved and says which round figure comes next.
+- Investments say the gain at every point of their history and why two results differ.
+- Transactions can be found, selected and filed with fewer steps. Categories say where they come from and which transactions a rule files.
+- A household can choose the look of CashFlux and the pages of its menu in Settings. The name and the sentence of an own page change where they stand.
+- Studio shows its ready tiles whole. Files can be dropped anywhere on a page that takes them, and a picture opens on the whole screen.
+- Setup says what can be spent after one question.
+- Transactions and Categories say when a receipt counts whole because its parts do not add up.
+- Planning works on the household's real figures: how the cash goes from day to day, the day it gets tight, each payment by name, and what everyday spending leaves.
+- An amount to keep at all times is no longer part of "You can spend" on Home. It has a line of its own, and Home says when less than that is left.
+- The kernel asks the first questions of a new household, answers common ones on Help and counts the first steps. Help opens with those questions.
+- Financial health shows where each part of the score stands and where good begins. "What if something goes wrong?" names the money it leaves out.
+- Reports fits on a phone: where the money went in five lines, a flow that opens down to the transactions, and a table that prints all its months.
+- Loans say when the next payment is due, and what is left along the way with an extra amount. Cards say when they are paid next, how much at least, and whether that is done.
+- Imports say what each one brought and how far the files of each account go.
+- Transactions says by how much a split does not add up, and its search looks in more names.
+- Duplicates asks with more sense about a bill and the bank's entry for it.
+- Activity counts the changes of each day and calls an import by its file.
+- The kernel answers and saves goals (#327, #587), categories (#417, #646), budgets as every page counts them (#607, #608), duplicates and files with imports (#481, #620), the Reports page (#359), financial health (#375, #376), Planning (#345, #598), loans and credit (#475, #559, #541), what the members owe each other (#611, #612), pages people make and the studio (#609, #631), Allocate (#339, #566) and the settings of a household (#441).
+- New pages: Imports (#483), Help (#449), Planning (#347) and Settings (#443). Transactions can be listed, added, split and reviewed, with the days of the month above them (#303, #305).
+- Pictures that answer the page's question: the cash of the coming weeks with every bill on it (#317), the way of the money from where it came to where it went (#359), the way out of debt (#335), goals on the way to their day (#329), net worth over time (#371), the plan as a path (#401) and the health score as a dial made of its parts (#377).
+- Home shows day by day how the cash comes to what can be spent (#299, #300), and Budgets says whether the month lasts (#323, #324).
+- A pair of duplicates is decided side by side, or with one swipe (#489, #490).
+- The menu says who is using CashFlux and lists the pages people made (#414, #499).
+- Investments shows what is gain and what is new money, and keeps options as holdings of their own (#365, #366, #689).
+- Rebuilt pages: Household (#414), Activity (#437, #438), Files (#218, #219), Loans (#559, #560, #561), Credit (#471, #472), Rules (#562, #563, #564), Plans (#493), Fix my finances (#401), the studio for own pages (#221) and the pages people made with it (#499, #500).
+- Net worth explains any stretch of its curve and marks what stands out (#368), and every part of a report can be opened (#357).
+- The kernel merges duplicates and says first what that changes (#487, #579, #583), says why a transaction needs a look (#303), and works out what planned transfers still take from each account (#570).
+- Shortened lists say how many more records there are.
+- Every change can be undone exactly, and the history shows the records as they were (#435, #594, #595, #597).
+- Rebuilt pages, on the kernel or on examples until their kernel area is there: Accounts, Categories, Budgets, Net worth, Debt, Allocate, Notifications, Financial health, the Assistant, the first steps of a new household, Admin and About.
+- The kernel answers and saves everything about transactions (#303), investments with exact shares, prices and costs (#363, #364), and the Reports page (#357).
+- Home says what needs attention, shows one member's figures (#299), and tells day by day how the cash comes to what can be spent (#298).
+- CashFlux finds what was probably entered twice by one rule for every page, and shows what merging does (#487, #489).
+- One date for when a debt is paid off, on every page, and what a debt plan does with each debt in each month (#333, #334, #475).
+- Forms say what saving would do, and show both versions when somebody else changed the same record. The search, filters and saved views of a page are in its address.
+- The kernel describes, before they are built, what Imports, Admin, Health, Planning, Fix my finances, Files, Debt, Reports, Loans, Settings and the Assistant can do, so their pages can be built on examples meanwhile.
+- Addresses of the earlier app keep their view: `/bills`, `/loans`, `/smart`, `/settings/cloud` and twenty more open the right place on the page that took over.
+- `docs/adr/0002-money.md`: the standard every figure has to meet, in twelve rules, with where each one is checked.
+- Every page of the rebuilt interface has its own address and package. The addresses of earlier versions, such as `/bills`, `/loans` and `/members`, lead to the page that took over.
+- The shared parts of rebuilt pages can group and fold rows, tick them, show a meter and a menu, and have every kind of form field.
+- Home knows which bills are not paid yet and what is free to spend (`internal/kernel/dashboard`).
+- `docs/port/KIT.md`: the parts all rebuilt pages share, and one set of address words (`?open=`, `?month=`, `?member=` and so on) in `docs/port/DESIGN_LANGUAGE.md`. Designs for the dashboard and Budgets are in `docs/port/design`.
+- `tools/kernelgate -area` checks one area while others are being changed, and pages may no longer have raw HTML, hand-made controls, colours or sizes.
+- `docs/port/DESIGN_LANGUAGE.md`: how every rebuilt page looks, reads and behaves.
+- `internal/webui`: the new interface on GoWebFrameWerks and GoWebFrameWidgets, with its navigation, the shared parts every page is made of (`design`, `shell`) and the first rebuilt page, Events. `go run ./tools/webpreview` shows it on the sample household, and with `-shots` takes pictures at three widths in light and dark and checks them for accessibility. The current app is unchanged until every page is rebuilt.
+- Quality gates for the kernel and new pages: `go run ./tools/kernelgate`, also run by CI, described in `docs/adr/0001-kernel.md` and required by `AGENTS.md`.
+- `internal/kernel`: the core all business logic is moving to. Commands commit in one step or not at all, check the member's role, notice conflicting edits and can be undone. The commit rules are specified in TLA+ (`formal/kernel`).
+- `money.Rate`: exact exchange, interest and share rates, with the rounding, splitting and conversion rules proved in Lean 4 (`formal/lean`) and Go tested against the proved model.
+- `docs/port/COMPONENT_MAP.md` and `component-map.csv`: the GoWebFrameWidgets replacement for each of the 1,739 CashFlux components.
+- `internal/stopgap`: our own versions of 13 components that GoWebFrameWidgets does not have yet, for the move to GoWebFrameWerks: `BottomBar`, `TargetMeter`, `ShareBar`, `ShowMore`, `SectionNav`, `BackToTop`, `RelativeTime`, `Spotlight`, `CalcField`, `FlowSteps`, `MonthGrid`, `ThemeScope` and `Markdown`. Each names the upstream issue that will replace it. No page uses them yet. Adds GoWebFrameWerks v1.19.0 and GoWebFrameWidgets v0.15.3 as dependencies.
 - `accountpicker.Picker`, the one account picker every screen will use: a searchable list grouped by kind of account and sorted A to Z, with an optional "All accounts" / "No account" choice and per-screen label decoration; its option builder is pure and unit-tested, and its wasm tests run in CI (`internal/accountpicker/`, `.github/workflows/ci.yml`).
 - `ui.Picker` can list options under group headings (`PickerOption.Group`); filtering hides a heading with nothing left under it, and headings are not options, so keyboard navigation is unchanged. It also gains `ClearLabel` (a leading "All accounts" / "No account" choice that commits an empty value), `Disabled` and `DescribedBy` (`internal/ui/picker.go`, `picker_pure.go`, `picker_groups_wasm_test.go`).
 - Account pickers order accounts by kind, then A to Z: bank accounts (checking, debit, savings, cash), then credit cards and lines of credit, loans, investments, property and vehicles, and other accounts. `acctsort.GroupOf` maps each type to its group and `acctsort.Choices` builds the picker entries, keeping an archived account only when it is already selected (`internal/acctsort/group.go`, `choices.go`, `internal/i18n/en_acctgroup.go`).
@@ -19,6 +138,54 @@ and every commit updates this file under `Unreleased`.
 - Added #119 (`Explain overage` side panel on Budgets): added `budgetview.OverageContributor`, `OverageBreakdown`, and `BuildOverageBreakdown` (`internal/budgetview/overage_explain.go` + unit test `TestBuildOverageBreakdownReconcilesNetMonthlyOverage`) reconciling net monthly overage across over-plan categories, under-plan offsets, and unbudgeted/uncategorized expenses without AI, and wired the right-side `OverlaySheet` breakdown panel (`internal/screens/budgets_overage_explain.go`) with transaction drill-down links.
 
 ### Changed
+- Tests that pin the Smart insights and the data-disagreement checks on a large generated household, plus speed benchmarks, so upcoming speedups can be proven not to change any result, including a test that the faster transfer matching finds exactly the same pairs.
+- CashFlux keeps one fewer copy of the encrypted household in memory after it opens. The stored encrypted bytes read at startup were held for the whole session although only the decrypted values are used after loading.
+- The Smart button in the top bar, the page Smart strips, the proactive digest, the dashboard and Subscriptions Smart widgets now share one set of Smart results for each version of your data instead of each working them out separately, and the data-disagreement strip is checked once per change rather than on every redraw. The app should pause less on large ledgers, especially right after it opens. The results are the same.
+- Opening CashFlux after recent edits decodes the saved household one time fewer. Replaying the edits saved since the last full save reused nothing from the check that had just read the same copy.
+- Reading the encrypted household from this device's storage is about twice as fast and uses about 40% less memory. A stored record used to be parsed five times before it was decrypted; it is now parsed once.
+- Opening CashFlux does less work after the first screen appears. The cleanup of old recovery copies used to read, decrypt and rebuild the whole saved household on every start, even when there were no copies to clean up. It now does that only when a copy exists.
+- Checking transfers for legs that disagree or are missing their other half is many times faster on large ledgers, so opening Accounts no longer pauses. The results are the same.
+- A sync, bank import or burst of settings saves no longer restarts the background reminder check over and over; it waits until the changes settle (about 1.5 seconds) and runs once on the latest data.
+- The background reminder check now works in short bursts of about 5 ms with a pause between them, instead of hundreds of tiny steps that each paid the full set of safety checks, which should cut the pauses it caused while scrolling big ledgers. A single heavy step can still take longer than one burst.
+- The background check for new reminders does less work while you scroll: it no longer re-reads the workspace list from scratch many times a second.
+- Spotting unusual charges is about five times faster and uses far less memory on large ledgers. The results are the same.
+- Smart insights work out each account's balance once per refresh instead of once per insight type. The results are the same.
+- Smart insights for refunds, new merchants, card limits and per-account activity are computed with far less repeated work on large ledgers. The results are the same.
+- Telling debt payments apart from spending, before looking for unusual charges, no longer re-reads and lower-cases every payee when there are no payee rules or matching schedules to compare with. The results are the same.
+- Spotting unusual charges is about four times faster and uses far less memory on large ledgers. The results are the same.
+- Spotting unusual charges is faster and uses less memory on large ledgers. The results are the same.
+- Tests that pin the Smart insights and the data-disagreement checks on a large generated household, plus speed benchmarks, so upcoming speedups can be proven not to change any result.
+- The background reminder check now works in short bursts of about 5 ms with a pause between them, instead of hundreds of tiny steps that each paid the full set of safety checks, so scrolling stays smooth on big ledgers.
+- Background checks no longer search the page on every step to learn whether this is the hosted app; the answer is read once per page load.
+- Scrolling no longer stutters while CashFlux checks for new reminders in the background: the check stopped re-reading the workspace list from scratch many times a second.
+- Hardening: `index.html`, the erase page, the operator console and the customer portal now carry a full Content-Security-Policy in a meta tag. Scripts run only from the app's own files or when they match a hash, without `'unsafe-inline'` or `'unsafe-eval'`, and pictures load only from the app itself. API responses get a tight header. Tests check the policy against each page's inline scripts (`UPDATE_CSP=1 go test ./internal/server -run TestPagePolicies` rewrites it) and check `web/gwc-csp.js`, which holds the framework's runtime-built helpers as real code, against the framework version. An AI server on plain http must be on this device, `host.docker.internal` or a `.local` name; other addresses need https (`internal/server/csp_test.go`, `internal/server/http.go`, `web/`, `e2e/regression/csp.spec.mjs`).
+- The widget builder's canvas script is now a file (`web/widget-canvas.js`), and the placeholder for a picture that cannot be shown in Files uses a Go event handler (`internal/screens/widget_builder.go`, `artifacts.go`).
+- Cards and loans that were entered with what is owed as a positive number are corrected, so that a purchase raises the debt and a payment lowers it. Before that, the app keeps a full copy of the household, "Before debts were corrected". What cannot be told for sure is asked, and such a debt stays as it is until then.
+- All devices of a household need the new version. A device with an older version refuses the new changes of the others until it is updated.
+- Alerts stay until they are dealt with.
+- Another main currency converts plans, tax figures and the amounts in saved views too, and one undo takes all of it back.
+- Plan, Loans and Cards are tabs of one page and use the same names for the same things.
+- Exchange rates are kept exactly as somebody typed them. An amount that lies exactly on half a cent can come out one cent different from before.
+- Households are saved in a new version of the file (3). Files of earlier versions open as before. The app released before this change says that such a file is newer, instead of dropping what it does not know.
+- The old Rules page works through the kernel, like the new one.
+- An archived account no longer counts as an account to plan with, and Home says when every account is archived.
+- Goals takes what can be spent from the same figure as Home.
+- On a phone, short rows keep their buttons on the line of their details, choices stand before their slider, and all arrows are large enough for a finger.
+- A goal that counts on growth asks for less each month, because the growth counts for the amount as well as for the date. An expected growth of 6% is what a whole year brings: $10,000.00 become $10,600.00 and not $10,616.79. Goals without growth ask for the same as before.
+- Goals and Allocate offer what Home says is free to spend.
+- Allocate shares out money without giving a debt or a goal more than it needs. It sets the money aside where it is, and Undo takes back only that.
+- Files are on the disk of the browser before a record names them.
+- The history keeps changes by age and size, not the newest 200, and one press of the undo key takes back one command (#594, #595, #597, #683).
+- There is one plan for the debts on every page (#642, #644).
+- The standard accent is violet, and a chosen green stays apart from it (#441).
+- A commit of the port that only adds its own entry to a list all pages or areas share is put together with its neighbours by the queue. Browser tests, other orders of the tests and a search for data races run once a day (#295).
+- Commits of the port wait in one queue. Each is checked alone by what it touches, and trains of them get every check, up to three trains on top of each other (`scripts/port-train.py`).
+- Commits to the port branch are checked by GitHub and not on the computer they are written on. `scripts/port-commit.sh` puts them in a queue, checks what waits together, and moves the branch only to the exact tree that passed. A check runs only what the change can break; the port branch itself always gets every check.
+- The rebuilt interface uses GoWebFrameWidgets v0.19.0, so most of our own stand-ins are gone. Fields that suggest names no longer lose letters while somebody types.
+- Tests of pages run on one processor, as a browser has one thread.
+- Bills, notifications and the whole Accounts page are answered by the kernel. Kinds of accounts come in one order on every page.
+- Money moved by rules, round-ups and transfers, and the net worth report, now come from the kernel (`internal/kernel/accounts`, `internal/kernel/networth`).
+- The household settings type moved from `internal/store` to `internal/settings`, so code above the store can use it without SQLite.
 - Updated the Go toolchain to 1.27.5 and golang.org/x/net to v0.64.0 following the dependency scan on #285.
 - Every screen that picks one account now uses the shared searchable, grouped account picker instead of a plain dropdown. That covers 35 screens, including the Documents receipt and statement review: Quick add, transaction edit (account and "moved to"), payment links, transfer review, transfers and sweeps, workflows, the protected-balance panel, debt payoff, copy an existing account, settings and member defaults, recurring, plans, holdings, page scope, import, goals, rules and to-do links.
   - Archived accounts are no longer offered unless one is already chosen.
@@ -33,6 +200,10 @@ and every commit updates this file under `Unreleased`.
 - Optimized Transactions search, filter, and sort hot paths (`internal/txnfilter/txnfilter.go`, `internal/txnfilter/count_and_fold_test.go`, `internal/screens/txn_countline.go`): added allocation-free `txnfilter.CountWithLabels` for `Search all dates (N)` counts (662 B/op vs 1.5 MB/op over 3,295 rows), zero-allocation ASCII case-insensitive substring/prefix/sort folding (`containsLower`, `hasPrefixLower`, `compareFoldASCII`) with full Unicode fallback, precomputed exclusive upper date bounds (`toExclusive`), and bounded initial result capacity for filtered queries (6.5× lower allocation on search/filter).
 
 ### Fixed
+- Custom fonts, the dashboard banner and theme colors only use what is saved with them: font and picture data, plain gradients and plain colors. Values that would load something from another address are left out when they are imported or restored and are never applied. Fonts, banners and themes chosen in the app stay as they are, and font names with brackets or quotes now work.
+- The address of the AI service stays with the device, like its key. Importing a file, restoring a backup, adding a workspace from a file and syncing no longer change it, so a custom address has to be entered once on each device (`internal/appstate/aiaddress.go`).
+- A single damaged encrypted household record (`cashflux:dataset`, its head, backup, or journal) no longer locks a person out of the whole store on boot or passcode unlock: those records are isolated per key while their exact bytes stay untouched on disk and cannot be overwritten before snapshot recovery keeps a copy; damaged non-household records, wrong/missing keys, and newer envelope versions (`atrest.ErrUnsupportedEnvelopeVersion`) continue to fail the whole store for recovery without writing (`internal/atrest/envelope.go`, `internal/browserstore/`, `internal/app/`).
+- Display and budget preferences read before a household is loaded or unlocked are no longer returned from the 250 ms in-memory cache after the household opens (`internal/uistate/prefs.go`, #710).
 - Assistant answers now show as plain text if the Markdown parser or sanitizer is unavailable, sanitize HTML with a strict allowlist of Markdown tags and attributes (omitting images, remote backgrounds, media, inline styles, data/aria attributes, and forms), and add `rel="noopener noreferrer"` to rendered links while keeping external `http`/`https`/`mailto` and in-app links working (`internal/screens/insights.go`, #829).
 - Aggregates-only mode in the assistant now uses a strict allowlist of aggregate and non-record tools (defaulting newly added tools to unavailable), omits individual accounts, budgets, goals, remembered personal facts, custom-field definitions, starter-chip record names, attached flagged-activity details (including on resend and edit-and-resend, with a notice in the composer), and prior Full-detail or untiered answers from requests and share previews, hides detail report sections and scoped account IDs, and restricts formula metrics and evaluations to built-in household aggregates and unmodified default molecules (#834).
 - Privacy copy across About (`/about`, `/privacy`), Help, FAQ, Settings, Assistant, Health, README, and page metadata now states what stays on the device by default and what leaves when Cloud sync or an AI feature is used, removing inaccurate absolute claims (#614).
@@ -40,6 +211,7 @@ and every commit updates this file under `Unreleased`.
 - Caddy in the self-host Compose stack now reads only `CASHFLUX_DOMAIN` and `CASHFLUX_TLS_EMAIL` from `deploy/caddy.env` instead of `deploy/cashflux-server.env`, and `deploy/install.sh` creates `deploy/caddy.env` on fresh installs or copies those two lines from an existing server env file without changing anything else. Existing hosts upgrading with `git pull` need `deploy/caddy.env` before `docker compose up`; running `sudo CASHFLUX_INSTALL_DIR="$PWD" sh deploy/install.sh` once creates it from the existing server env file (`docker-compose.selfhost.yml`, `deploy/caddy.env.example`, `deploy/install.sh`, `docs/SELF_HOSTING.md`).
 - Server accounts, owners, pairing, files, billing and activity log (no database migration; existing active accounts keep working): operator routes, `/metrics` and console sessions require an active account and operators cannot change their own suspension; managing an owner account, migrating an owner workspace, revoking another owner's sessions or changing an owner's plan requires a saved active owner or the server's static token and keeps the last active owner (the static token may temporarily suspend the sole active owner for a workspace migration and reinstate them afterward, while deleting or demoting the last active owner stays refused); promoting an account to `owner` requires a password or linked sign-in service and signs out its prior sessions and pairing codes; renewing a pairing code follows the same rules as attaching a device and ends the earlier code; resetting credentials clears the previous recovery code in the same update; blob uploads require an active editor of an active workspace; repeated sign-ins and resets re-check current account standing; suspended accounts see suspended status on `/v1/me`, cannot pair devices or start checkout, and may open the billing portal only to cancel; browser `Origin` checks compare scheme when known across TLS, trusted proxy headers, and configured public addresses (reverse-proxy hosts without `CASHFLUX_SERVER_TRUSTED_PROXIES` still work by host and port and log one warning); activity logs record entries after the action succeeds in newest-first order with sortable UTC timestamps; and Stripe `checkout.session.completed` leaves known subscription state to its own events (#820) and grants access only for `paid` or `no_payment_required` (`internal/server/`, `pkg/embed/`).
 - Every request to OpenAI now says that it should not be kept, also those through the server of a household. Before, a setting of the OpenAI account decided for some of them. Other AI services do not get the word, because they may refuse what they do not know.
+- Stripe and PayPal subscription webhooks now keep Cloud active after PayPal renewals (`#636`), keep paid time after voluntary cancellation while ending access immediately on full refunds, chargebacks, or payment-failed deletions (`#637`, `#849`), offer `revoked` alongside `canceled` in the operator console (where `canceled` keeps remaining paid time and `revoked` ends access immediately), read both top-level and item-level `current_period_end` on Stripe (`2025-03-31.basil` pinned on outbound requests), map checkout `payment_status` and async payment events directly with bounded end dates (`#638`), keep a running subscription when another subscription sends an older or ended event across Stripe, PayPal, and manual rows, promote another active Stripe subscription with paginated running-status lookups when one ends, resolve PayPal refunds via `sale_id` while leaving partial refunds active, and release the webhook lock safely during outbound provider lookups (`#849`) (`internal/server/billing_http.go`, `internal/server/billing_paypal.go`, `internal/server/billing_provider.go`, `internal/server/entitlements.go`, `internal/server/admin_manage.go`, `cmd/cashflux-admin/manage.go`).
 - Excel and PDF files have limits for what they may take (#482). An Excel file with a cell after column XFD, the last one there is, or with more than five million cells is refused as damaged, and the import says so. Of the packed parts of a PDF 50 MB are read, as in Excel and Word files. The three readers have fuzz tests (`internal/xlsx/xlsx.go`, `internal/pdftext/pdftext.go`, `internal/docx/docx_test.go`).
 - A PDF whose text names its fonts, as nearly every PDF does, is read to the end (#758). Reading takes no longer than the file is long, also when a bracket or a string in it is never closed (`internal/pdftext/pdftext.go`).
 - Signing in with Google or GitHub and opening a payment page with Stripe or PayPal go only to the address they are made for. If such a service answers with a redirect, the request ends: nobody is signed in, nothing is bought, and the person reads why. All requests of the server to other services use one client (`internal/server/outbound.go`), and a test holds that there is no second one.
@@ -50,6 +222,139 @@ and every commit updates this file under `Unreleased`.
 - Pressing Escape or clicking Cancel/Close while a transaction edit or Quick Add save is still writing to IndexedDB is now ignored and disables Cancel until the save completes, preventing a stranded "Discard your unsaved changes?" dialog (#856; `internal/app/txnedithost.go`, `internal/app/quickadd.go`, `internal/screens/transaction_edit_form.go`).
 - Artifacts in the vault are now ordered newest-first (`CreatedAt` descending, tie-breaking by `ID` ascending) and uploading an image or importing a CSV returns to page 1, so newly uploaded files always appear at the top of page 1 (#857; `internal/artifactview/vault.go`, `internal/screens/artifacts.go`).
 - Switching AI off now holds for everything on the device: every request asks the setting first, also scheduled questions, quotes and lists of models, and one that is under way is stopped. All requests go to the address in Settings, including imports, receipts and Smart cards; before, only the Assistant and scheduled questions did, and the others always asked OpenAI, so a service in Settings that cannot read pictures now makes those fail. A service that sends a request on to another address gets nothing more, and the app says that it could not be reached.
+- Retry an ordinary local edit during sync without displaying a stale conflict warning or losing the new edit.
+- Keep old queued uploads from competing with device sync, preserve differing copies and keep connection settings on the device.
+- Start new encrypted workspaces with one sync path and create workspace metadata before sending attached files.
+- Apply the configured snapshot limit to single encrypted replacement batches so an initial device sync can exceed the smaller record limit.
+- Check large local deletions before upload even when other devices have been idle.
+- Keep changes made during a sync checkpoint eligible for autosave and reject adapters bound to another workspace.
+- The browser sync tests now verify an unchanged device accepts new edits, a conflicting edit pauses for review and a chosen merge reaches the encrypted backup.
+- A committed record revision now drives the encrypted compatibility snapshot used at first sign-in. A second device no longer answers a new snapshot by sending its stale copy.
+- Sync now combines independent edits, tracks deletions, and keeps both versions of conflicting records for review.
+- Added a version check to encrypted sync writes. A device that missed a change now gets a retry response.
+- Browser tests that start their own sync server no longer leave it running when they finish. Without a prebuilt server they start it with `go run`, and stopping only the go tool left the compiled server behind on macOS and Linux; hundreds of these piled up over repeated runs.
+- On phones and narrow windows, a long Monthly recap value (such as a bank-imported payee in "Biggest expense") no longer spills over the amount under it, over the next cell, or off the bottom of the card. It now wraps to two lines and ends with "…"; with a mouse, hover over it to see the full text.
+- On a phone the notifications panel no longer runs off the left of the screen. It hung from the bell, which sits in the middle of the top bar on small screens; it now spans the screen under the top bar.
+- "We couldn't read your saved data" no longer appears when nothing is wrong with it. It could come after a restore, a change of the cloud settings or of App Lock.
+- A bill that booked itself on an old card counts as a purchase when that card is corrected.
+- The next charge of a subscription is expected in the next month.
+- A bill or a transfer is left alone after somebody took back what it booked by itself.
+- The monthly limit for AI is kept, and every answer counts towards it. A conversation asks again when the AI service changes.
+- "Friday" in a typed expense means the last one, not the next.
+- Excel files whose cells do not say where they stand can be read.
+- One damaged tile no longer closes Studio, custom pages or Home.
+- Allocate does not offer the account the money comes from as a place for it.
+- Goals no longer asks to set money aside for a goal that pays off a debt, and spreads what was spent from a goal over the months after it.
+- Duplicates shows no pair that a decision about another one has settled.
+- An open menu lies above the rows and tiles below it.
+- Household says from which day last month counts for a person when the records began in it.
+- Sliders and pictures on Debt and Plan stay still while an amount is tried.
+- A change that two devices sent at the same moment no longer gets lost on one of them, and a bill that both marked as paid stays paid.
+- A loan and the goal to pay it off count as one place for money, so Allocate no longer gives both of them money for the same debt. What a bill already pays off is not asked for again.
+- Goals says when a goal asks for more after money was spent from it, and what debts take is apart from what to set aside.
+- A card or loan payment that was missed stays on the list after its day.
+- Importing tells two payments that look the same apart, and asks about a deleted payment only when a person deleted it. Taking a file back keeps a payment that another file brought too.
+- Files with the orders of a shop are read by the full names of their columns, with the day first where the file has it so, and a voucher is taken off the total.
+- Reports and Budgets name corrected balances by themselves, no longer among what somebody left out.
+- A sum that is exactly at a limit is neither over nor below it.
+- A budget counts for nothing in the days before it began, and says which currency is in its way.
+- The reminder of a backup comes on the last day of a month that is too short for its day.
+- When a household cannot be read, the app says so, and no longer that you may only look.
+- Setup lists people in the order in which they were added.
+- What can be spent leaves out planned transfers in tiles, formulas and conditions too, as on Home.
+- A pause of a goal or a budget ends with the chosen day, wherever somebody is.
+- A payment stops being marked as dearer a year after its price rose.
+- A workflow that somebody took back does not come again at the next start, and one that waits for a bill starts also when the bill books itself.
+- A payment that the assistant added says so, and names who agreed to it. Monthly transfers that the app makes are not shown as done by a person.
+- Exchange rates come back to the last digit after the main currency was changed and changed back. A rate keeps the day it is from, and a removed one can be brought back.
+- What was changed without a network reaches the other devices once the sign-in is confirmed.
+- Alerts are looked for also on a day that begins without a midnight.
+- What weekly budgets have saved stays when Setup changes the first day of the week.
+- A bill without a name in a loaded file is called "Payment without a name" and counts in every list and sum.
+- A refund on a card is not taken for a payment any more.
+- Goals name the same amount a month on every page.
+- The charts of tiles begin with the first record.
+- Options are counted by themselves in what the household is invested in.
+- A payment of today that has a time of day is filed by the rules like any other.
+- The sync ends when a server sends the same changes again or leaves some out, and tries again after a pause.
+- An undo says that a record was changed since when another device wrote the same value to it.
+- A card or loan payment that was made for its payment day counts on every page. Home, Planning, Bills and Budgets no longer take the minimum off a second time.
+- A payday is shared out in the currency of each account, and what has no exchange rate is left out and named.
+- A backup comes back even when one of its exchange rates cannot be read. The rate stays as written, and a message names the currency.
+- Setup keeps the currency and the first day of the week that were chosen in Settings, with every exchange rate.
+- Home, Net worth and Budgets say nothing about days before the first record.
+- A payment counts for a subscription only when its payee has that name, or has charged that price before.
+- An Excel or PDF file that would need far too much memory is reported as damaged instead of stopping the app.
+- Asking a question on the Assistant no longer leads to Home.
+- The advice about cards says that it is one card which a payment brings to 30%.
+- Labels and the keyboard reach every button of what needs somebody now on Home.
+- With large letters, long words are divided with a hyphen, and the choices of Financial health are no longer cut off.
+- A copy of the household is kept before it is replaced, and a backup is compared with the household it belongs to.
+- A file that ends too early is only added after a question.
+- PDF files whose fonts have names no longer stop the app, every page of them is read, and each line for itself.
+- Accounts says when a payment is late, not that it is still coming up.
+- Reminders come back, and a balance's window ends, when the day ends where the person is.
+- Every debt that is gone in the first month is named in the way out of debt.
+- The import says why the AI service did not read a file, and which file still has a question.
+- The slider that moves a payment to another day keeps still while a finger is on it.
+- Large letters no longer cut off questions of Help, numbers or the names in charts, and no line crosses a name.
+- A line of a file that was imported once is not booked again after its payment was renamed, moved or deleted. The new import also knows the lines that the old page brought in.
+- A weekly budget plans each week with the limit it has in that week.
+- Gains of sold investments are added up in the currency of the sale, and sales without a known cost are named instead of counted as nothing.
+- A statement that is matched again replaces a correction made by hand in between.
+- What was paid off a loan is no longer listed as money without an account.
+- Budgets opens when a coming payment has no exchange rate.
+- Charts of income and lists limited to a tag show their entries again on pages made in earlier versions.
+- Paused bills are left out of repeating totals, and refunds do not shorten the days the cash lasts.
+- A snooze and a hidden payment end when the chosen day begins, also where the clocks change at midnight.
+- When a file cannot be read by the AI service, the import names the reason: no credit, a busy service, settings that do not fit, or the file itself.
+- The keys n and / work on every page that names them.
+- On phones long titles, large text and buttons have the room they need, the sum and the button of a long page stay in sight, and messages no longer cover buttons.
+- Undo takes back the change you just made, and no longer a setting instead of it.
+- No money is set aside for a goal that cannot count it. The reason is shown and nothing is booked.
+- The payment of a loan is worked out to the cent as the lender does it, and the page says why the last one differs.
+- An amount in another currency is no longer counted as if it were the account's own. Home says that its figures cannot be worked out.
+- Health names loan payments that are booked as transfers beside what you keep.
+- A debt without an interest rate no longer counts as 0% in the annual report. The report names it.
+- A sweep leaves alone what is meant for another account.
+- After opening or switching a household, its own settings count from the first moment.
+- Taking an import back says in words what it did, not with a code.
+- Money set aside for goals no longer counts as money to spend (#584).
+- A refund counts with its purchase in every report and formula (#549).
+- Credit makes up no score any more, and each due date is judged once (#541).
+- The day a balance was confirmed is right west of UTC too (#309), and is read where the household is (#583).
+- Alerts have a limit that fits the main currency (#649).
+- Fields that suggest names no longer lose what you type.
+- Debts added earlier that were stored as positive are converted exactly once, and a first card or loan gets the one sign from the start (#530).
+- What can be spent takes late bills off and leaves paid ones alone, and formulas about covered budgets do too (#537, #682).
+- All pages read what falls due from one list (#574, #576, #578, #581), and an essential month counts a bill once (#673).
+- Transfers, accounts and exchange rates stay whole when two devices sync (#666). Every transaction and account of a bank file is read (#620). A shop order is matched only to payments that add up to it (#618).
+- Written amounts are read in one place, with their direction and currency (#657, #658, #659).
+- Tax is estimated for the calendar year and aims at what avoids a penalty (#546, #551). Business spending goes to the lines of the Schedule C of its year (#677). Donations and interest are found by whole words (#671).
+- Interest is measured against the average balance (#667), a loan's schedule starts from what is left of its term (#655), consolidating compares the same debts with the fee (#654), and a debt that is paid off saves no interest (#669).
+- Money without an exchange rate is named and no longer counts as zero in insights (#678), and the currencies of doubly recorded transfers stay apart (#675).
+- "Last month" on the 31st is the month before, and a year starts on its first day (#674). "This month" on an investment has only the money of the month (#676).
+- A corrected balance counts as neither income nor spending (#679). Insights agree with the pages about essentials, goals and debts (#681). Formulas read debts, days left and foreign budgets correctly (#672).
+- The health score says why it leaves something out and gives no score before a whole month (#557), and judges card payments by their due dates (#550).
+- Saving goes on when a workspace or a backup could not be put in place (#651).
+- "Stop" in the Assistant works from the moment it appears (#395), and a saved form leaves the page before it is thrown away, which could lock the page up.
+- The rebuilt Home page works with the figures the kernel gives it now. For half an hour the port branch did not build, because two commits that had each passed on their own did not fit together.
+- A purchase typed on a new card or loan raises what is owed and counts as spending. It used to lower the debt (#530). Cards and loans added earlier are not changed yet.
+- An overdrawn account counts as money owed on every page, and accounts left out of net worth no longer appear among the reasons it changed (#531, #532).
+- Each due date of a bill is booked, matched or marked at most once.
+- A document that renews reminds of every renewal and not only of the first (#523).
+- Alerts are raised once, stay dismissed, and come back from a snooze at the start of the chosen day.
+- A to-do that is finished late plans the next one on the right day (#528), and Accounts shows the same figures everywhere on the page (#529).
+- A transfer between accounts is saved with its fee and the bill it pays in one step, so it cannot happen twice or leave the bill unpaid (#517).
+- Net worth: an overpaid card or a missing exchange rate no longer takes most of the page away. Figures agree with each other, and accounts that are left out are named (#518).
+- Extra money swept from an account is moved at most once, also with several tabs or devices, and a rule that cannot work says why. Round-ups cover the whole month before (#519).
+- Dashboard tiles agree with the pages they come from, and changing the layout keeps hidden tiles (#514).
+- To-do: repeating tasks no longer stop, double up or drift to other days, and reordering and bulk changes do what they say (#507, #508).
+- Budgets: an amount changes the month you are looking at, leftover moves once, forms keep bad input, and amounts without an exchange rate are shown as missing (#510, #511, #512, #515).
+- Accounts: deleting one leaves nothing behind, saving one with its balance and reconciling it with a statement each happen in one step or not at all, and group and institution forms no longer overwrite each other (#505, #506, #513).
+- Income that arrives during an event is no longer counted as part of what the event cost (#516).
+- Events: totals convert currencies and name any without a rate, saving is all or nothing, read-only members cannot edit, the last day counts, a rejected edit keeps the form open, and an edit no longer replaces a newer one (#503).
+- Currency conversion and amounts entered as decimals are exact to the cent. Binary rounding could make them a cent too low (#502).
 - Release v1.19.162 includes installer, sign-in, PayPal and portal fixes, category refresh, searchable account pickers, app updates, mobile date fields and dependency updates. Operators using example secrets must replace them before restarting.
 - Opening or closing a picker no longer changes its hook order (`GWC-RUNTIME-HOOK-ORDER`, "32 hooks last render, 33 now"), and its option rows are keyed. The framework's `Overlay` calls one more hook while open, so `pickerOverlay` now hosts it in a component of a different type while open and while closed (`internal/ui/picker.go`, `picker_hooks_wasm_test.go`).
 - The update banner's Reload button now always reaches the new version. Before, if the new version was still downloading, or its download had failed, Reload refreshed the page and the old offline copy loaded again, so the banner came straight back. Now Reload waits for a download in progress ("Downloading the update…") and then switches. If no download is coming, it removes the old offline copy and loads the new version from the server; offline, it keeps the old copy. `buildinfo.PlanApply` and `AfterInstall` decide each step and have unit tests. `swupdate.go` reads the service worker registration itself, and `index.html` drops `__cashfluxApplyUpdate` (`internal/buildinfo/apply.go`, `internal/app/swupdate.go`, `web/index.html`, `internal/i18n/en_swupdate.go`).

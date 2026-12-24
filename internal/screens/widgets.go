@@ -5,6 +5,8 @@
 package screens
 
 import (
+	"context"
+	"maps"
 	"strconv"
 	"strings"
 	"syscall/js"
@@ -12,11 +14,12 @@ import (
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/dashlayout"
 	"github.com/monstercameron/CashFlux/internal/icon"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/dashboard"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 	"github.com/monstercameron/CashFlux/internal/widgetstyle"
-	"github.com/monstercameron/CashFlux/internal/widgetvis"
 	"github.com/monstercameron/GoWebComponents/v8/css"
 	. "github.com/monstercameron/GoWebComponents/v8/html/shorthand"
 	"github.com/monstercameron/GoWebComponents/v8/ui"
@@ -188,28 +191,34 @@ func wmanFlash(id string) {
 // studio beneath. Every change writes the same shared atoms the dashboard reads
 // (layout items + hidden set + per-widget config), so edits apply live.
 func WidgetManager() ui.Node {
-	itemsAtom := uistate.UseLayoutItems()
-	hiddenAtom := uistate.UseHiddenWidgets()
-	list := itemsAtom.Get()
-	hidden := hiddenAtom.Get()
+	arrangement := uistate.UseDashboard()
+	list, hidden := arrangement.Tiles, arrangement.Hidden
 
-	setItems := func(next []dashlayout.Item) {
-		itemsAtom.Set(next)
-		uistate.PersistItems(next)
+	setHidden := func(tileIDs []string, hide bool) {
+		uistate.ChangeDashboard(func(ctx context.Context, api dashboard.OldAPI) (kernel.Receipt, error) {
+			return api.SetHidden(ctx, tileIDs, hide)
+		})
 	}
-	setHidden := func(next widgetvis.Set) {
-		hiddenAtom.Set(next)
-		uistate.PersistHiddenWidgets(next)
-	}
-
-	showAll := ui.UseEvent(func() { setHidden(widgetvis.Set{}) })
-	hideAll := ui.UseEvent(func() {
-		next := widgetvis.Set{}
-		for _, it := range list {
-			next = next.With(it.ID, true)
+	move := func(tileID string, place int) {
+		if place < 0 || place >= len(list) {
+			return
 		}
-		setHidden(next)
-	})
+		uistate.ChangeDashboard(func(ctx context.Context, api dashboard.OldAPI) (kernel.Receipt, error) {
+			return api.Move(ctx, tileID, place)
+		})
+	}
+	resize := func(tileID string, width, height int) {
+		uistate.ChangeDashboard(func(ctx context.Context, api dashboard.OldAPI) (kernel.Receipt, error) {
+			return api.Resize(ctx, tileID, width, height)
+		})
+	}
+	every := make([]string, len(list))
+	for i, it := range list {
+		every[i] = it.ID
+	}
+
+	showAll := ui.UseEvent(func() { setHidden(every, false) })
+	hideAll := ui.UseEvent(func() { setHidden(every, true) })
 
 	hiddenCount := 0
 	for _, it := range list {
@@ -235,10 +244,10 @@ func WidgetManager() ui.Node {
 				Index:       idx,
 				Total:       len(list),
 				Hidden:      hidden.IsHidden(it.ID),
-				OnToggleVis: func() { setHidden(hidden.Toggle(it.ID)) },
-				OnUp:        func() { setItems(dashlayout.Move(list, it.ID, idx-1)) },
-				OnDown:      func() { setItems(dashlayout.Move(list, it.ID, idx+1)) },
-				OnResize:    func(col, row int) { setItems(dashlayout.ResizeItem(list, it.ID, col, row)) },
+				OnToggleVis: func() { setHidden([]string{it.ID}, !hidden.IsHidden(it.ID)) },
+				OnUp:        func() { move(it.ID, idx-1) },
+				OnDown:      func() { move(it.ID, idx+1) },
+				OnResize:    func(col, row int) { resize(it.ID, col, row) },
 			})
 		},
 	)
@@ -320,24 +329,21 @@ func wmanMapTile(p wmanMapTileProps) ui.Node {
 // border / shadow, and watch a live preview tile. Saves to the same per-widget
 // config store the dashboard reads, so the real tiles update live.
 func tileStyleEditor(struct{}) ui.Node {
-	cfgAtom := uistate.UseWidgetConfigs()
-	all := cfgAtom.Get()
+	arrangement := uistate.UseDashboard()
+	all := uistate.WidgetConfigs(arrangement.Settings)
 	target := ui.UseState(widgetstyle.GlobalID)
 	tid := target.Get()
 	cfg := all.For(tid)
 
-	set := func(key, val string) {
-		next := all.WithField(tid, key, val)
-		cfgAtom.Set(next)
-		uistate.PersistWidgetConfigs(next)
-	}
+	set := func(key, val string) { uistate.SetTileOption(tid, key, val) }
 	reset := ui.UseEvent(func() {
-		next := all
+		next := maps.Clone(cfg)
 		for _, k := range widgetstyle.Keys {
-			next = next.WithField(tid, k, "")
+			delete(next, k)
 		}
-		cfgAtom.Set(next)
-		uistate.PersistWidgetConfigs(next)
+		uistate.ChangeDashboard(func(ctx context.Context, api dashboard.OldAPI) (kernel.Receipt, error) {
+			return api.Configure(ctx, tid, next)
+		})
 	})
 	onTarget := ui.UseEvent(func(e ui.Event) { target.Set(e.GetValue()) })
 
@@ -350,7 +356,7 @@ func tileStyleEditor(struct{}) ui.Node {
 	preview := widgetstyle.InlineStyle(eff)
 
 	targetOpts := []ui.Node{Option(Value(widgetstyle.GlobalID), SelectedIf(tid == widgetstyle.GlobalID), uistate.T("widgetManager.allWidgets"))}
-	for _, it := range uistate.UseLayoutItems().Get() {
+	for _, it := range arrangement.Tiles {
 		targetOpts = append(targetOpts, Option(Value(it.ID), SelectedIf(tid == it.ID), widgetDisplayName(it.ID)))
 	}
 

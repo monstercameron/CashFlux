@@ -5,6 +5,7 @@
 package screens
 
 import (
+	"context"
 	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
@@ -94,6 +95,10 @@ func csvPreflightCard(info *csvPreflightInfo, confirm, cancel ui.Handler) ui.Nod
 		extra = append(extra, P(css.Class("muted", tw.FontXS), Attr("data-testid", "csv-preflight-repeated"),
 			uistate.T("documents.preflightRepeated", c.RepeatedInFile)))
 	}
+	if c.Deleted > 0 {
+		extra = append(extra, P(css.Class("muted", tw.FontXS), Attr("data-testid", "csv-preflight-deleted"),
+			uistate.TN("ima.deletedOne", "ima.deletedMany", c.Deleted)))
+	}
 	if c.Unusable > 0 {
 		extra = append(extra, P(css.Class("t-caption"), Attr("data-testid", "csv-preflight-unusable"),
 			Attr("role", "alert"), uistate.T("documents.preflightUnusable", c.Unusable)))
@@ -164,9 +169,9 @@ func csvPreflightCard(info *csvPreflightInfo, confirm, cancel ui.Handler) ui.Nod
 			uistate.T("documents.preflightCounts", importCount(newRows, "new transaction", "new transactions"), info.Dupes)),
 		extra,
 		If(newRows == 0 && len(info.Failures) > 0, P(css.Class("muted", tw.FontXS), Attr("data-testid", "csv-preflight-columns-hint"),
-			"Expected columns: Date (or Posted), Payee/Merchant/Description, and either Amount (with optional Debit/Credit Type) or separate Debit/Money Out and Credit/Money In columns.")),
+			uistate.T("documents.preflightExpectedColumns"))),
 		If(len(sampleRows) > 0, Div(css.Class(tw.Mt1), Attr("data-testid", "csv-preflight-samples"),
-			P(css.Class(tw.FontSM), "Row preview"),
+			P(css.Class(tw.FontSM), uistate.T("documents.preflightRowPreview")),
 			Div(sampleRows))),
 		If(info.HasBal, P(Attr("data-testid", "csv-preflight-balance"),
 			uistate.T("documents.preflightBalance", info.AcctName,
@@ -198,7 +203,7 @@ func reviewImpactCard(app *appstate.App, accounts []domain.Account, acctID strin
 	if len(rows) == 0 || receiptMode || app == nil {
 		return Fragment()
 	}
-	preview := importdraft.RawPreview(accounts, app.Transactions(), acctID, rows)
+	preview := importdraft.RawPreview(accounts, app.Transactions(), acctID, rows, uistate.Units())
 	if !preview.HasBalance {
 		return Fragment()
 	}
@@ -300,9 +305,23 @@ type importRunRowProps struct {
 	OnRollback func(domain.Document)
 }
 
+// importCanTakeBack asks the kernel whether an import run can be taken back
+// without replacing the whole dataset (#621).
+func importCanTakeBack(docID string) bool {
+	if docID == "" {
+		return false
+	}
+	host, err := uistate.Kernel()
+	if err != nil {
+		return false
+	}
+	details, err := host.Documents.Details(context.Background(), docID)
+	return err == nil && details.CanTakeBack
+}
+
 // importRunRow is its own component so its click hook sits at a stable
-// position per row. The roll-back button only renders while the run's
-// checkpoint is still in the ring.
+// position per row. The roll-back button renders whenever the kernel can take
+// this import back — even after five newer checkpoints.
 func importRunRow(p importRunRowProps) ui.Node {
 	rollback := ui.UseEvent(Prevent(func() { p.OnRollback(p.Doc) }))
 	stmtDocAtom := useStatementReviewDocID()
@@ -326,10 +345,10 @@ func importRunRow(p importRunRowProps) ui.Node {
 			Details(Summary(css.Class(importFocus), uistate.T("importux.review")), P(result))),
 		Div(css.Class(tw.Flex, tw.ItemsCenter, tw.Gap2, tw.ShrinkO),
 			Button(css.Class("btn btn-sm"), Type("button"), Attr("data-testid", "import-history-resume-review"),
-				OnClick(resumeReview), "Resume statement review"),
-			If(uistate.HasCheckpoint(d.CheckpointID),
+				OnClick(resumeReview), uistate.T("documents.resumeStatementReview")),
+			If(d.RowsLinked && importCanTakeBack(d.ID),
 				Button(css.Class("btn", tw.ShrinkO), Type("button"), Attr("data-testid", "import-rollback"),
-					Title(uistate.T("documents.rollbackTitle")), OnClick(rollback), uistate.T("documents.rollbackBtn"))),
+					Title(uistate.T("documents.takeBackTitle")), OnClick(rollback), uistate.T("documents.rollbackBtn"))),
 		),
 	)
 }

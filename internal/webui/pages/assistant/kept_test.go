@@ -1,0 +1,107 @@
+// SPDX-License-Identifier: MIT
+
+//go:build !js || !wasm
+
+package assistant_test
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/assistant"
+	page "github.com/monstercameron/CashFlux/internal/webui/pages/assistant"
+)
+
+type keptAPI struct {
+	assistant.API
+	removed string
+}
+
+func (k *keptAPI) Page(ctx context.Context, view assistant.View) (assistant.Page, error) {
+	out, err := k.API.Page(ctx, view)
+	if err != nil {
+		return out, err
+	}
+	out.Conversations = append([]assistant.Line{{ID: "kept-answers", Kept: true, At: time.Time{}}}, out.Conversations...)
+	out.Total++
+	return out, nil
+}
+
+func (k *keptAPI) Conversation(ctx context.Context, id string) (assistant.Conversation, error) {
+	if id != "kept-answers" {
+		return k.API.Conversation(ctx, id)
+	}
+	return assistant.Conversation{
+		ID:      "kept-answers",
+		Kept:    true,
+		Today:   time.Date(2026, 12, 24, 0, 0, 0, 0, time.UTC),
+		Share:   assistant.Nothing,
+		Service: assistant.Service{State: assistant.Ready, Name: "OpenAI"},
+		CanEdit: true,
+		Messages: []assistant.Message{
+			{ID: "pin-1", By: assistant.ByKept, Text: "Groceries averaged $412 in autumn.", State: assistant.Done},
+		},
+	}, nil
+}
+
+func (k *keptAPI) Explain(ctx context.Context, id string) (assistant.Explanation, error) {
+	if id == "pin-1" {
+		return assistant.Explanation{}, kernel.ErrNotFound
+	}
+	return k.API.Explain(ctx, id)
+}
+
+func (k *keptAPI) Remove(_ context.Context, id string) (kernel.Receipt, error) {
+	k.removed = id
+	return kernel.Receipt{Command: "assistant.remove"}, nil
+}
+
+func TestKeptAnswersConversation(t *testing.T) {
+	api := &keptAPI{API: page.Example()}
+
+	// In the conversation list, Kept answers has its own title and an undated pin shows no fake year 1 date.
+	s := open(t, api, "/assistant")
+	s.WaitFor("kept title in list", has(s, "Kept answers"))
+	if strings.Contains(s.Text(), "0001") || strings.Contains(s.Text(), "Jan 1, 1") {
+		t.Errorf("undated kept conversation rendered a bogus date: %s", s.Text())
+	}
+
+	// Open Kept answers: read-only, titled, proper author, no AI attribution, no composer, no Rename/Share/Why, Download & Delete kept.
+	s = open(t, api, "/assistant?open=kept-answers")
+	s.WaitFor("kept header title", func() bool { return s.Title() == "Kept answers" })
+	s.WaitFor("kept answer body", has(s, "Groceries averaged $412 in autumn."))
+	s.WaitFor("kept author", has(s, "Kept from an earlier version"))
+	if has(s, "From OpenAI")() || has(s, "From an AI service")() {
+		t.Errorf("kept answer was attributed to an AI service: %s", s.Text())
+	}
+	if len(s.QueryAll("textarea")) != 0 {
+		t.Error("kept answers should not show a question box")
+	}
+	if strings.Contains(s.Text(), "How I got this") {
+		t.Error("kept answers should not offer How I got this")
+	}
+	if s.Find("button", "Copy") == nil {
+		t.Error("kept answers should still offer Copy")
+	}
+	s.Press("button", "More")
+	s.WaitFor("menu items", func() bool { return len(s.QueryAll(`[role="menuitem"]`)) > 0 })
+	var items []string
+	for _, el := range s.QueryAll(`[role="menuitem"]`) {
+		items = append(items, strings.TrimSpace(el.Text()))
+	}
+	joined := strings.Join(items, "|")
+	if strings.Contains(joined, "Rename") {
+		t.Errorf("kept answers should not offer Rename: %s", joined)
+	}
+	if strings.Contains(joined, "Change") {
+		t.Errorf("kept answers should not offer Change share: %s", joined)
+	}
+	if !strings.Contains(joined, "Download") {
+		t.Errorf("kept answers should offer Download: %s", joined)
+	}
+	s.Press("menuitem", "Delete")
+	s.WaitFor("kept delete called", func() bool { return api.removed == "kept-answers" })
+}

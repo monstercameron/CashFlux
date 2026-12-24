@@ -33,7 +33,7 @@ func assistantPlanningSnapshot(app *appstate.App, now time.Time) (*assistantdata
 	if base == "" {
 		base = "USD"
 	}
-	in := assistantdata.PlanningInput{Now: now, Rates: currency.Rates{Base: base, Rates: settings.FXRates}}
+	in := assistantdata.PlanningInput{Now: now, Rates: settings.RatesIn(base)}
 	in.Accounts, err = s.ListAccounts()
 	if err != nil {
 		return nil, fmt.Errorf("read planning accounts: %w", err)

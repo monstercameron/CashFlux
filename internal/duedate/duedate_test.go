@@ -170,8 +170,8 @@ func TestParse(t *testing.T) {
 			name:        "every N units",
 			in:          "rotate passwords every 3 months",
 			wantTitle:   "rotate passwords",
-			wantCadence: domain.CadenceMonthly,
-			wantDue:     day(2026, time.September, 12),
+			wantCadence: domain.CadenceQuarterly,
+			wantDue:     day(2026, time.November, 12),
 		},
 		{
 			name:        "every other week is a fortnight",
@@ -266,11 +266,35 @@ func TestParse_TrailingPunctuation(t *testing.T) {
 
 // The ordinal roll-forward must clamp rather than skip a month: the 31st of a
 // month whose successor is shorter lands on that successor's last day.
-func TestAddMonth_ClampsShortMonths(t *testing.T) {
-	got := addMonth(day(2026, time.January, 31))
-	want := day(2026, time.February, 28)
-	if !got.Equal(want) {
-		t.Errorf("addMonth(31 Jan) = %v, want %v", got, want)
+// What cannot be read exactly stays in the title.
+func TestParseNeverGuesses(t *testing.T) {
+	jan31 := time.Date(2026, time.January, 31, 9, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		in      string
+		now     time.Time
+		title   string
+		due     time.Time
+		cadence domain.RecurringCadence
+	}{
+		{"pay in a month", jan31, "pay", day(2026, time.February, 28), ""},
+		{"pay next month", jan31, "pay", day(2026, time.February, 28), ""},
+		{"pay the 31st", day(2026, time.April, 2), "pay", day(2026, time.May, 31), ""},
+		{"pay on feb 29", ref, "pay", day(2028, time.February, 29), ""},
+		{"pay on 2/29", ref, "pay", day(2028, time.February, 29), ""},
+		{"pay feb 30", ref, "pay feb 30", time.Time{}, ""},
+		{"pay 2/30/2027", ref, "pay 2/30/2027", time.Time{}, ""},
+		{"water every 3 weeks", ref, "water every 3 weeks", time.Time{}, ""},
+		{"water every 2 months", ref, "water every 2 months", time.Time{}, ""},
+		{"water every other month", ref, "water every other month", time.Time{}, ""},
+		{"water every 0 weeks", ref, "water every 0 weeks", time.Time{}, ""},
+		{"water every 2 weeks", ref, "water", day(2026, time.August, 26), domain.CadenceBiweekly},
+		{"water every 3 months", ref, "water", day(2026, time.November, 12), domain.CadenceQuarterly},
+		{"water every other friday", ref, "water", day(2026, time.August, 14), domain.CadenceBiweekly},
+	} {
+		got := Parse(tc.in, tc.now)
+		if got.Title != tc.title || !got.Due.Equal(tc.due) || got.Cadence != tc.cadence {
+			t.Errorf("%q: %q due %v every %q, want %q due %v every %q", tc.in, got.Title, got.Due, got.Cadence, tc.title, tc.due, tc.cadence)
+		}
 	}
 }
 

@@ -33,7 +33,7 @@ func goalRates(app *appstate.App) currency.Rates {
 	if base == "" {
 		base = "USD"
 	}
-	return currency.Rates{Base: base, Rates: settings.FXRates}
+	return settings.RatesIn(base)
 }
 
 // Each model retains the full task/account snapshots, so keep only the current
@@ -58,7 +58,7 @@ func goalFunding(app *appstate.App) goalview.FundingIndex {
 			base = "USD"
 		}
 		return goalview.BuildFundingWithReservations(app.Goals(), app.Accounts(), goalReservations(app),
-			currency.Rates{Base: base, Rates: settings.FXRates}, base)
+			settings.RatesIn(base), base)
 	})
 }
 
@@ -79,7 +79,7 @@ func computeGoalViewAt(app *appstate.App, activeMemberID string, now time.Time) 
 	funding := goalFunding(app)
 	return goalview.Build(goalview.Input{
 		Base: base, MemberID: activeMemberID,
-		Rates: currency.Rates{Base: base, Rates: settings.FXRates},
+		Rates: settings.RatesIn(base),
 		Goals: app.Goals(), Accounts: app.Accounts(), Members: app.Members(),
 		Categories: app.Categories(), Tasks: app.Tasks(), Transactions: app.Transactions(), Now: now,
 		Funding: &funding,
@@ -137,7 +137,7 @@ type goalRowProps struct {
 	OnUndoContribution func(string) // reverse the goal's most recent contribution
 	OnResetGoal        func(string) // reset the goal's saved progress to zero
 	// C189/C192: sinking-fund display data (zero values = not a fund / no link).
-	// FundSetAside is the monthly set-aside in minor units (from FundSetAsideMinor).
+	// FundSetAside is the monthly set-aside in minor units (goals.MonthlyNeeded).
 	// LinkedCategoryName is the resolved name of CategoryID (empty when unlinked).
 	FundSetAside       int64
 	LinkedCategoryName string

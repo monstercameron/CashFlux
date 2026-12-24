@@ -11,6 +11,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	budgetkernel "github.com/monstercameron/CashFlux/internal/kernel/budgets"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/period"
 	"github.com/monstercameron/CashFlux/internal/prefs"
@@ -38,6 +39,7 @@ type budgetEditDataResult struct {
 	selfEffCap        string
 	selfCapMath       string
 	viewAnchor        time.Time
+	form              budgetkernel.Form
 }
 
 // useBudgetEditData resolves the editor subscriptions, budget, period, and funding sources.
@@ -77,9 +79,18 @@ func useBudgetEditData(props BudgetEditFormProps) budgetEditDataResult {
 		}
 	}
 	dec := currency.Decimals(cur)
+	// C667: the period the card is reporting on. computeBudgetView anchors every
+	// budget to this, so anything that quotes history beside those figures — the
+	// quick-fill chips — has to walk back from here, not from the wall clock.
+	viewAnchor := budgetViewAnchor(vw, budgetNow())
+	// The amount is that of the viewed period; a later one may already be planned.
+	form, err := openBudget(props.BudgetID, viewAnchor)
+	if err != nil {
+		found = false
+	}
 	limitMajor := ""
 	if found {
-		limitMajor = money.FormatMinor(b.Limit.Amount, dec)
+		limitMajor = money.FormatMinor(form.Amount.Amount, dec)
 	}
 
 	// Cover-editor data: the over-budget's shortfall (prefills the amount) and every
@@ -96,10 +107,6 @@ func useBudgetEditData(props BudgetEditFormProps) budgetEditDataResult {
 	// is about to change instead of quoting the base limit under the word
 	// "currently" beside a card reading a different one.
 	selfEffCap, selfCapMath := "", ""
-	// C667: the period the card is reporting on. computeBudgetView anchors every
-	// budget to this, so anything that quotes history beside those figures — the
-	// quick-fill chips — has to walk back from here, not from the wall clock.
-	viewAnchor := budgetViewAnchor(vw, time.Now())
 	if app != nil {
 		cv := computeBudgetView(app, activeMemberID, vw, pr, false)
 		selfEffCap, selfCapMath = cv.RollEffCap[props.BudgetID], cv.RollEffCapMath[props.BudgetID]
@@ -152,6 +159,6 @@ func useBudgetEditData(props BudgetEditFormProps) budgetEditDataResult {
 		vw: vw, pr: pr, coverPayAnchor: coverPayAnchor, app: app, done: done, b: b, found: found, cur: cur, dec: dec,
 		limitMajor: limitMajor, coverSrcs: coverSrcs, coverIncomplete: coverIncomplete, coverDefaultStr: coverDefaultStr,
 		coverShortfallStr: coverShortfallStr, selfStatus: selfStatus, selfFound: selfFound, selfEffCap: selfEffCap,
-		selfCapMath: selfCapMath, viewAnchor: viewAnchor,
+		selfCapMath: selfCapMath, viewAnchor: viewAnchor, form: form,
 	}
 }

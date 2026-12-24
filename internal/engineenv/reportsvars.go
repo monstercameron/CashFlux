@@ -56,9 +56,11 @@ func addReportsVars(out map[string]float64, d Data, major func(int64) float64, l
 		start, end = dateutil.MonthRange(d.Now)
 	}
 	ps, pe := start.Add(-end.Sub(start)), start
+	end = d.countedTo(start, end)
 
-	cur, curErr := reports.IncomeVsExpense(d.Transactions, start, end, d.Rates)
-	prev, prevErr := reports.IncomeVsExpense(d.Transactions, ps, pe, d.Rates)
+	paid := d.budgetLedger() // each refund counts where its purchase was made
+	cur, curErr := reports.IncomeVsExpense(paid, start, end, d.Rates)
+	prev, prevErr := reports.IncomeVsExpense(paid, ps, pe, d.Rates)
 	if prevErr == nil {
 		out["report_prev_income"] = major(prev.Income)
 		out["report_prev_spend"] = major(prev.Expense)
@@ -72,15 +74,15 @@ func addReportsVars(out map[string]float64, d Data, major func(int64) float64, l
 			out["report_spend_delta_pct"] = pct
 		}
 	}
-	if stats, err := reports.SpendingStats(d.Transactions, start, end, d.Rates); err == nil {
+	if stats, err := reports.SpendingStats(paid, start, end, d.Rates); err == nil {
 		out["report_avg_expense"] = major(stats.Average)
 		out["report_median_expense"] = major(stats.Median)
 	}
-	out["report_no_spend_days"] = float64(reports.NoSpendDays(d.Transactions, start, end, d.Now))
+	out["report_no_spend_days"] = float64(reports.NoSpendDays(paid, start, end, d.Now))
 
 	// Payee totals are independently useful even if another report reducer is
 	// unavailable. A failed ranking never becomes a known zero concentration.
-	if payees, err := reports.TopPayees(d.Transactions, start, end, d.Rates, 1); err == nil {
+	if payees, err := reports.TopPayees(paid, start, end, d.Rates, 1); err == nil {
 		var top int64
 		if len(payees) > 0 {
 			top = payees[0].Amount
@@ -103,7 +105,7 @@ func addReportsVars(out map[string]float64, d Data, major func(int64) float64, l
 	for k := 0; k <= reportsBurnMonths; k++ {
 		monthBounds = append(monthBounds, dateutil.AddMonths(curMonth, k-reportsBurnMonths))
 	}
-	flows, err := reports.IncomeExpenseSeries(d.Transactions, monthBounds, d.Rates)
+	flows, err := reports.IncomeExpenseSeries(paid, monthBounds, d.Rates)
 	if err != nil {
 		return
 	}

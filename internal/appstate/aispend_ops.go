@@ -30,10 +30,27 @@ const aiSpendKeepMonths = 12
 // provider cost nothing, and recording it would make the call count disagree with
 // the bill.
 func (a *App) RecordAISpend(feature, model string, usage ai.Usage) {
-	if a == nil || usage.TotalTokens <= 0 {
+	a.RecordAISpendAt(feature, model, usage, time.Now())
+}
+
+// RecordAISpendAt books one AI call into the month of at.
+func (a *App) RecordAISpendAt(feature, model string, usage ai.Usage, at time.Time) {
+	tokens := usage.TotalTokens
+	if tokens <= 0 {
+		tokens = usage.PromptTokens + usage.CompletionTokens
+	}
+	if a == nil || tokens <= 0 {
 		return
 	}
 	cost, hasCost := ai.EstimateCostUSD(model, usage)
+	// When only TotalTokens survived without an input/output split, cost cannot be
+	// worked out accurately, so record the call with unknown cost instead of $0.
+	if hasCost && usage.PromptTokens <= 0 && usage.CompletionTokens <= 0 {
+		cost, hasCost = 0, false
+	}
+	if at.IsZero() {
+		at = time.Now()
+	}
 	// Metering is a side effect of using AI, open to every role, while PutSettings reserves the
 	// spend record for editors, so the ledger entry goes straight to the store.
 	if err := a.ready(); err != nil {
@@ -42,10 +59,30 @@ func (a *App) RecordAISpend(feature, model string, usage ai.Usage) {
 	}
 	a.logErr("recordAISpend", writeAISpend(a.SettingsChecked, a.store.PutSettings, aispend.Entry{
 		Feature: feature,
-		At:      time.Now(),
-		Tokens:  usage.TotalTokens,
+		At:      at,
+		Tokens:  tokens,
 		CostUSD: cost,
 		HasCost: hasCost,
+	}))
+}
+
+// RecordAISpendUnknownAt books a call that reached the service and broke off without
+// reporting token usage, so its cost is honestly recorded as unknown.
+func (a *App) RecordAISpendUnknownAt(feature string, at time.Time) {
+	if a == nil {
+		return
+	}
+	if at.IsZero() {
+		at = time.Now()
+	}
+	if err := a.ready(); err != nil {
+		a.logErr("recordAISpendUnknown", err)
+		return
+	}
+	a.logErr("recordAISpendUnknown", writeAISpend(a.SettingsChecked, a.store.PutSettings, aispend.Entry{
+		Feature: feature,
+		At:      at,
+		HasCost: false,
 	}))
 }
 
@@ -60,7 +97,9 @@ func writeAISpend(read func() (store.Settings, error), write func(store.Settings
 	}
 	ledger := aispend.NewLedger(s.AISpend)
 	ledger.Record(entry)
-	ledger.Trim(entry.At, aiSpendKeepMonths)
+	// Trim relative to the current clock so a late booking into last month still
+	// trims only truly expired history.
+	ledger.Trim(time.Now(), aiSpendKeepMonths)
 	s.AISpend = ledger.Buckets()
 	return write(s)
 }
@@ -87,6 +126,15 @@ func (a *App) AISpendCap() float64 {
 		return 0
 	}
 	return a.Settings().AISpendCapUSD
+}
+
+// AISpendLimitReached reports whether this month has used up the household's monthly ceiling.
+func (a *App) AISpendLimitReached() bool {
+	if a == nil {
+		return false
+	}
+	s := a.Settings()
+	return s.AISpendCapUSD > 0 && aispend.NewLedger(s.AISpend).Month(time.Now()).CostUSD >= s.AISpendCapUSD
 }
 
 // SetAISpendCap sets or clears the monthly ceiling. A negative cap is treated as

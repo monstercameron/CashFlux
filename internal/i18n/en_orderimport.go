@@ -20,7 +20,7 @@ var orderImportKeys = Catalog{
 	"orderimport.matchedSingle": "Matched to one charge",
 	"orderimport.matchedMulti":  "Matched to %d shipment charges",
 	"orderimport.unmatched":     "No matching charge found",
-	"orderimport.drift":         "Amounts differ by %s. Could a gift card, promo, or partial charge explain the gap?",
+	"orderimport.unread":        "Lines that could not be read and are left out: %d. Check them in the file.",
 	"orderimport.apply":         "Apply",
 	"orderimport.grouped":       "Grouped %d charges into this order.",
 	"orderimport.groupErr":      "Couldn't group the charges: %s",

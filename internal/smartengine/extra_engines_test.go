@@ -341,9 +341,9 @@ func TestSU8Forgotten(t *testing.T) {
 func TestBL4Autopay(t *testing.T) {
 	in := baseInput() // now June 15, prev due June 5
 	in.Accounts = []domain.Account{liabilityCard("c", "Visa", 5, 5000)}
-	in.Transactions = []domain.Transaction{
-		txn("p", "c", time.Date(2026, 6, 4, 0, 0, 0, 0, time.UTC), 5000), // payment near due date
-	}
+	pay := txn("p", "c", time.Date(2026, 6, 4, 0, 0, 0, 0, time.UTC), 5000)
+	pay.TransferAccountID = "checking"
+	in.Transactions = []domain.Transaction{pay}
 	got := bl4Autopay(in)
 	if len(got) != 1 {
 		t.Fatalf("want 1 autopay insight, got %d: %+v", len(got), got)
@@ -514,10 +514,10 @@ func TestBL5OptimalPayDate(t *testing.T) {
 func TestBL15GracePeriod(t *testing.T) {
 	in := baseInput() // now June 15; due day 5 → recent dues June 5, May 5, ...
 	in.Accounts = []domain.Account{liabilityCard("c", "Visa", 5, 5000)}
-	in.Transactions = []domain.Transaction{
-		txn("p1", "c", time.Date(2026, 6, 8, 0, 0, 0, 0, time.UTC), 5000), // 3 days after June 5
-		txn("p2", "c", time.Date(2026, 5, 7, 0, 0, 0, 0, time.UTC), 5000), // 2 days after May 5
-	}
+	p1 := txn("p1", "c", time.Date(2026, 6, 8, 0, 0, 0, 0, time.UTC), 5000) // 3 days after June 5
+	p2 := txn("p2", "c", time.Date(2026, 5, 7, 0, 0, 0, 0, time.UTC), 5000) // 2 days after May 5
+	p1.TransferAccountID, p2.TransferAccountID = "checking", "checking"
+	in.Transactions = []domain.Transaction{p1, p2}
 	got := bl15GracePeriod(in)
 	if len(got) != 1 {
 		t.Fatalf("want 1 grace-period insight, got %d: %+v", len(got), got)

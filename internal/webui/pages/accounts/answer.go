@@ -1,0 +1,214 @@
+// SPDX-License-Identifier: MIT
+
+package accounts
+
+import (
+	"context"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
+
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
+
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
+)
+
+// opening says what there is and whether that is still true. Without accounts there is no answer: the
+// empty view speaks for it. A debt to settle can be one that is archived.
+func opening(ctx context.Context, s sheet) *design.Opening {
+	if s.Accounts == 0 && len(s.debts) == 0 {
+		return nil
+	}
+	answer, missing := standing(s)
+	if len(missing) > 0 {
+		answer = append(answer, design.Say("web.accounts.answer.partial", design.Word("currencies", listed(ctx, missing))))
+	}
+	if len(s.Opening.Unknown) > 0 {
+		answer = append(answer, design.Say("web.accounts.answer.unknown", design.Word("accounts", listed(ctx, s.Opening.Unknown))))
+	}
+	out := &design.Opening{Answer: append(answer, freshness(s.Opening)...)}
+	if need := debtNeed(ctx, s.debts, s.CanEdit); need != nil {
+		out.Attention = append(out.Attention, *need) // first, because the figures of the page depend on it
+	}
+	for _, concern := range s.Concerns {
+		if concern.Kind == accounts.NoRate && !s.CanEdit {
+			continue // the answer has said it, and there is nothing this person can do
+		}
+		out.Attention = append(out.Attention, attention(ctx, concern, s.can(), panelHref))
+	}
+	return out
+}
+
+// standing is the first sentence, and the currencies its amounts leave out.
+func standing(s sheet) (answer []design.Sentence, missing []string) {
+	o := s.Opening
+	member := design.Word("member", s.member())
+	say := func(key string, parts ...design.Part) {
+		if s.look.member != "" {
+			key, parts = key+".member", append(parts, member)
+		}
+		answer = append(answer, design.Say("web.accounts.answer."+key, parts...))
+	}
+	figure := func(name string, amount kernel.Total) design.Part {
+		return design.Figure(name, design.AmountText(amount.Amount), design.Plain)
+	}
+	switch o.Case {
+	case accounts.NoRates:
+		return []design.Sentence{design.Say("web.accounts.answer.noRate", design.Word("currencies", strings.Join(rateless(o), ", ")))}, nil
+	case accounts.OneOverdrawn:
+		answer = append(answer, design.Say("web.accounts.answer.overdrawn",
+			design.Word("account", o.Account), design.Figure("amount", design.AmountText(o.Short), design.Bad)))
+		if o.Cash.Amount.IsPositive() {
+			answer = append(answer, design.Say("web.accounts.answer.elsewhere", design.Word("cash", design.AmountText(o.Cash.Amount))))
+		}
+		return answer, o.Cash.Missing
+	case accounts.CashAndCards:
+		say("cards", figure("cash", o.Cash), figure("cards", o.Cards))
+		return answer, together(o.Cash.Missing, o.Cards.Missing)
+	case accounts.CashOnly:
+		say("cash", figure("cash", o.Cash))
+		return answer, o.Cash.Missing
+	case accounts.OnlyOwned:
+		say("owned", figure("amount", o.Owned))
+		return answer, o.Owned.Missing
+	case accounts.OnlyOwed:
+		say("owed", figure("amount", o.Owed))
+		return answer, o.Owed.Missing
+	}
+	return nil, nil
+}
+
+// member is the name of the member the page is about, or "".
+func (s sheet) member() string {
+	for _, member := range s.Members {
+		if member.ID == s.look.member {
+			return member.Name
+		}
+	}
+	return ""
+}
+
+// rateless are the currencies that have no exchange rate, when no amount has one.
+func rateless(o accounts.Opening) []string { return together(o.Owned.Missing, o.Owed.Missing) }
+
+func together(lists ...[]string) []string {
+	all := slices.Concat(lists...)
+	slices.Sort(all)
+	return slices.Compact(all)
+}
+
+// freshness is the second sentence. An overdrawn account comes before it: its own sentences say what
+// matters today.
+func freshness(o accounts.Opening) []design.Sentence {
+	switch {
+	case o.Case == accounts.OneOverdrawn || o.Counted == 0:
+		return nil
+	case o.Old == 0:
+		return []design.Sentence{design.Say("web.accounts.answer.current")}
+	}
+	if o.Counted == 1 {
+		return []design.Sentence{design.Say("web.accounts.answer.doubt.only")}
+	}
+	key := "web.accounts.answer.check"
+	if o.MostlyOld {
+		key = "web.accounts.answer.doubt"
+	}
+	return []design.Sentence{design.SayCount(key, o.Old,
+		design.Word("count", strconv.Itoa(o.Old)), design.Word("total", strconv.Itoa(o.Counted)))}
+}
+
+// leads turns a panel into an action. On the page a link opens it; inside a drawer it takes the
+// place of the one that is open.
+type leads func(at panel, action widgets.Action) widgets.Action
+
+func panelHref(at panel, action widgets.Action) widgets.Action {
+	action.Href = at.href()
+	return action
+}
+
+func (p *page) inPlace(at panel, action widgets.Action) widgets.Action {
+	action.OnClick = func() { p.open(at) }
+	return action
+}
+
+// rights are what the person can do about a concern, and the day to compare its own with.
+type rights struct {
+	today          time.Time
+	edit, transfer bool
+}
+
+func (s sheet) can() rights { return rights{s.Today, s.CanEdit, s.CanTransfer} }
+
+// attention words a concern. Whoever cannot do something about it can look at the transactions.
+func attention(ctx context.Context, c accounts.Concern, can rights, lead leads) design.Attention {
+	out := need(ctx, c, can.today, lead)
+	covers := c.Kind == accounts.Overdrawn || c.Kind == accounts.OverLimit || c.Kind == accounts.WillRunShort
+	if !can.edit || covers && !can.transfer {
+		out.Action = widgets.Action{ID: "transactions", Label: kit.Msg("web.accounts.transactions"), Href: pageOf("/transactions", accountKey, c.AccountID)}
+	}
+	return out
+}
+
+// need is the sentence and what settles it. Without a cause or a day the sentence is a shorter one.
+func need(ctx context.Context, c accounts.Concern, today time.Time, lead leads) design.Attention {
+	account := design.Word("account", c.Account)
+	amount := design.Figure("amount", design.AmountText(c.Amount), design.Plain)
+	cover := panel{verb: openVerb, id: transferID, to: c.AccountID}
+	out := design.Attention{ID: "need-" + string(c.Kind) + "-" + c.AccountID, Tone: design.Watch}
+	act := func(key string) widgets.Action {
+		return widgets.Action{ID: "act-" + string(c.Kind), Label: kit.Msg("web.accounts." + key)}
+	}
+	say := func(key string, parts ...design.Part) {
+		out.Text = design.Say("web.accounts.need."+key, append(parts, account, amount)...)
+	}
+	switch c.Kind {
+	case accounts.Overdrawn:
+		out.Tone, out.Action = design.Bad, lead(cover, act("transfer"))
+		say("overdrawn")
+	case accounts.OverLimit:
+		out.Tone, out.Action = design.Bad, lead(cover, act("pay"))
+		say("overLimit", design.Word("limit", design.AmountText(c.Limit)))
+	case accounts.WillRunShort:
+		out.Action = lead(cover, act("transfer"))
+		day := design.Word("when", on(ctx, c.Day, today))
+		if c.Cause == "" {
+			say("shortly", day)
+		} else {
+			say("short", day, design.Word("cause", c.Cause))
+		}
+	case accounts.NoRate:
+		out.Action = act("act.rate")
+		out.Action.Href = "/settings?view=currencies"
+		out.Text = design.SayCount("web.accounts.need.rate", c.Count, design.Word("count", strconv.Itoa(c.Count)), design.Word("currencies", listed(ctx, c.Missing)))
+	case accounts.Overbooked:
+		out.Action = act("act.goals")
+		out.Action.Href = pageOf("/goals", accountKey, c.AccountID)
+		say("goals", design.Word("balance", design.AmountText(c.Balance)))
+	case accounts.Unfinished:
+		out.Action = lead(panel{verb: matchVerb, id: c.AccountID}, act("act.continue"))
+		if c.Day.IsZero() {
+			say("matching")
+		} else {
+			say("match", design.Word("day", statementDay(c.Day)))
+		}
+	case accounts.Spare:
+		out.Action = lead(panel{verb: openVerb, id: spareID}, act("act.review"))
+		say("spare")
+	}
+	return out
+}
+
+// listed writes names one after another: "Rent, Food and Power".
+func listed(ctx context.Context, names []string) string {
+	if len(names) < 2 {
+		return strings.Join(names, "")
+	}
+	last := len(names) - 1
+	return i18n.T(ctx, "web.accounts.parts.two", i18n.Str("first", strings.Join(names[:last], ", ")), i18n.Str("second", names[last]))
+}

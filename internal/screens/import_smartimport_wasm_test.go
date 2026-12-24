@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/ai"
+	"github.com/monstercameron/CashFlux/internal/aiprovider"
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/uistate"
@@ -39,7 +40,7 @@ func TestSmartImportServerStatementReachesReview(t *testing.T) {
 	t.Cleanup(func() { importProxyStatementChat = previous })
 	var reply func(string, ai.Usage)
 	sends := 0
-	importProxyStatementChat = func(endpoint, token, model string, messages []ai.Message, temperature float64, result func(string, ai.Usage), fail func(string)) func() {
+	importProxyStatementChat = func(_ aiprovider.Service, endpoint, token, model string, messages []ai.Message, temperature float64, result func(string, ai.Usage), fail func(string)) func() {
 		sends++
 		if endpoint != "https://example.invalid" || token != "fake-token" || len(messages) != 2 || !strings.Contains(messages[0].Content, `"transactions"`) {
 			t.Fatalf("incorrect proxy request: endpoint=%q token=%q messages=%+v", endpoint, token, messages)
@@ -81,7 +82,7 @@ func TestSmartImportStaleConsentCannotChangeCurrentJob(t *testing.T) {
 			c.chooseSource("stmt")
 			sends := 0
 			var reply func(string, ai.Usage)
-			send := func(result func(string, ai.Usage), _ func(string)) func() {
+			send := func(_ aiprovider.Service, result func(string, ai.Usage), _ func(string)) func() {
 				sends++
 				reply = result
 				return func() {}
@@ -92,7 +93,7 @@ func TestSmartImportStaleConsentCannotChangeCurrentJob(t *testing.T) {
 			c.startAI(send, c.acceptExtraction)
 			next := dialog()
 			old.OnResult(oldChoice, "")
-			if !c.aiLoading.Get() || c.job.consented || sends != 0 {
+			if !c.aiLoading.Get() || c.job.consented != "" || sends != 0 {
 				t.Fatal("stale consent changed or authorized the current job")
 			}
 			next.OnResult(true, "")
@@ -160,6 +161,30 @@ func waitForImportReview(t *testing.T, f *render.Fixture, current func() *docume
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Fatalf("import did not reach %d-row review: %s", rows, f.Text())
+}
+
+// Why nothing was sent is said as it is, because trying again would not help.
+func TestSmartImportSaysWhyNothingWasSent(t *testing.T) {
+	calls := fakeImportFetch(t)
+	f, current, dialog := mountImportControllerSurface(t, true)
+	c := current()
+	settings := c.app.Settings()
+	settings.OpenAIBaseURL = "https://other.example/v1" // the key was entered for OpenAI
+	if err := c.app.PutSettings(settings); err != nil {
+		t.Fatal(err)
+	}
+	c.chooseSource("stmt")
+	c.stmtText.Set("2026-03-01 First purchase -1.25")
+	f.Stabilize()
+	current().requestExtraction("stmt")
+	if dialog() == nil {
+		t.Fatal("nobody was asked")
+	}
+	dialog().OnResult(true, "")
+	f.Stabilize()
+	if calls.Length() != 0 || !strings.Contains(f.Text(), "confirm your key for the new address") {
+		t.Fatalf("%d requests; %s", calls.Length(), f.Text())
+	}
 }
 
 func TestSmartImportReviewAndAccountPlacement(t *testing.T) {

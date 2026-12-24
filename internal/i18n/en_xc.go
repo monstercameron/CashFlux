@@ -21,6 +21,7 @@ var xcKeys = Catalog{
 	"preflight.dippingItem":    "%s holds %s — below your keep-floor.",
 	"preflight.dismiss":        "Dismiss",
 	"preflight.empty":          "Nothing needs attention this cycle.",
+	"preflight.noRate":         "Amounts in %s are left out here because there is no exchange rate for them. Add one in Settings.",
 
 	// --- XC5 price-creep accept flow ---
 	"pricecreep.acceptTitle":    "Accept the new price?",

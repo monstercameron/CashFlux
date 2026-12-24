@@ -19,7 +19,7 @@ func TestCommittedWithRatesConvertsRecurringToBudgetCurrency(t *testing.T) {
 	b := cmtBudget(domain.PeriodMonthly, 10000)
 	r := cmtRec("eur", -1000, domain.CadenceMonthly, cmtDate(2026, 6, 15), false)
 	r.Amount.Currency = "EUR"
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.1}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.1})}
 	got, err := CommittedWithRates(b, []domain.Recurring{r}, nil, money.New(9000, "USD"), cmtDate(2026, 6, 1), cmtDate(2026, 7, 1), rates)
 	if err != nil {
 		t.Fatal(err)
@@ -32,21 +32,42 @@ func TestCommittedWithRatesConvertsRecurringToBudgetCurrency(t *testing.T) {
 	}
 }
 
+// A payment in yen says nothing about a bill in dollars as long as nobody knows what a yen is worth.
+func TestAPaymentWithoutARatePaysNoBill(t *testing.T) {
+	b, start, end := cmtBudget(domain.PeriodMonthly, 10000), cmtDate(2026, 6, 1), cmtDate(2026, 7, 1)
+	bill := cmtRec("rent", -1000, domain.CadenceMonthly, cmtDate(2026, 6, 15), false)
+	paid := domain.Transaction{ID: "yen", CategoryID: bill.CategoryID, Date: cmtDate(2026, 6, 20), Amount: money.New(-1000, "JPY")}
+	rates := currency.Rates{Base: "USD"}
+	got, err := CommittedWithRates(b, []domain.Recurring{bill}, []domain.Transaction{paid}, money.New(9000, "USD"), start, end, rates)
+	if err != nil || got.Committed != money.New(1000, "USD") {
+		t.Errorf("still to pay: %+v, %v", got, err)
+	}
+	posted, err := PostedRecurring(b, []domain.Recurring{bill}, []domain.Transaction{paid}, start, end, "USD", rates)
+	if err != nil || !posted.IsZero() {
+		t.Errorf("already paid: %v, %v", posted, err)
+	}
+	paid.Amount.Currency = "USD"
+	if got, err = CommittedWithRates(b, []domain.Recurring{bill}, []domain.Transaction{paid}, money.New(9000, "USD"), start, end, rates); err != nil || !got.Committed.IsZero() {
+		t.Errorf("paid in dollars: %+v, %v", got, err)
+	}
+}
+
 func TestCommittedWithRatesScalesSmoothedAccrualToBudgetCadence(t *testing.T) {
 	annual := cmtRec("insurance", -60000, domain.CadenceYearly, cmtDate(2026, 12, 15), true)
 	for _, tc := range []struct {
 		period domain.Period
+		end    time.Time
 		want   int64
 	}{
-		{domain.PeriodWeekly, 1154},
-		{domain.PeriodMonthly, 5000},
-		{domain.PeriodQuarterly, 15000},
-		{domain.PeriodYearly, 60000},
+		{domain.PeriodWeekly, cmtDate(2026, 6, 8), 1167}, // seven of the thirty days of June
+		{domain.PeriodMonthly, cmtDate(2026, 7, 1), 5000},
+		{domain.PeriodQuarterly, cmtDate(2026, 9, 1), 15000},
+		{domain.PeriodYearly, cmtDate(2027, 6, 1), 60000},
 	} {
 		t.Run(string(tc.period), func(t *testing.T) {
 			budget := cmtBudget(tc.period, 100_000)
 			got, err := CommittedWithRates(budget, []domain.Recurring{annual}, nil,
-				money.New(100_000, "USD"), cmtDate(2026, 6, 1), cmtDate(2026, 7, 1), currency.Rates{Base: "USD"})
+				money.New(100_000, "USD"), cmtDate(2026, 6, 1), tc.end, currency.Rates{Base: "USD"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -126,12 +147,12 @@ func TestCommitted(t *testing.T) {
 			wantFree:      5000,
 		},
 		{
-			name:          "smoothed annual landing-month: no committed set-aside",
+			name:          "the month a yearly bill lands in sets its part aside too",
 			budget:        cmtBudget(domain.PeriodMonthly, 10000),
 			recurrings:    []domain.Recurring{cmtRec("ins", -60000, domain.CadenceYearly, cmtDate(2026, 6, 15), true)},
 			remaining:     10000,
-			wantCommitted: 0,
-			wantFree:      10000,
+			wantCommitted: 5000,
+			wantFree:      5000,
 		},
 		{
 			name:          "committed capped at remaining",
@@ -153,7 +174,10 @@ func TestCommitted(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := Committed(tt.budget, tt.recurrings, tt.posted, money.New(tt.remaining, "USD"), start, end)
+			got, err := CommittedWithRates(tt.budget, tt.recurrings, tt.posted, money.New(tt.remaining, "USD"), start, end, currency.Rates{Base: "USD"})
+			if err != nil {
+				t.Fatal(err)
+			}
 			if got.Committed.Amount != tt.wantCommitted {
 				t.Errorf("Committed = %d, want %d", got.Committed.Amount, tt.wantCommitted)
 			}
@@ -174,7 +198,10 @@ func TestCommittedWeeklyBudget(t *testing.T) {
 	end := cmtDate(2026, 6, 8)
 	budget := cmtBudget(domain.PeriodWeekly, 5000)
 	rs := []domain.Recurring{cmtRec("gym", -2000, domain.CadenceWeekly, cmtDate(2026, 6, 4), false)}
-	got := Committed(budget, rs, nil, money.New(5000, "USD"), start, end)
+	got, err := CommittedWithRates(budget, rs, nil, money.New(5000, "USD"), start, end, currency.Rates{Base: "USD"})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if got.Committed.Amount != 2000 {
 		t.Errorf("weekly committed = %d, want 2000", got.Committed.Amount)
 	}
@@ -221,5 +248,20 @@ func TestCommittedSinglePostingClearsOnlyOneBill138(t *testing.T) {
 	got2, err := CommittedWithRates(budget, rs, []domain.Transaction{txMusic, txVideo}, money.New(6000, "USD"), start, end, rates)
 	if err != nil || got2.Committed.Amount != 0 || got2.Free.Amount != 6000 {
 		t.Fatalf("both posted = (%+v, %v), want committed=0 free=6000", got2, err)
+	}
+}
+
+// A bill says when it is due: the first date that is still open, and for a set-aside the next one.
+func TestCommittedDueDays(t *testing.T) {
+	budget := domain.Budget{ID: "b", CategoryID: "home", Period: domain.PeriodMonthly, Limit: money.New(100000, "USD")}
+	weekly := domain.Recurring{ID: "w", CategoryID: "home", Amount: money.New(-1000, "USD"), Cadence: domain.CadenceWeekly, NextDue: cmtDate(2026, 6, 1)}
+	yearly := domain.Recurring{ID: "y", CategoryID: "home", Amount: money.New(-1200, "USD"), Cadence: domain.CadenceYearly, NextDue: cmtDate(2026, 11, 20), SmoothIntoBudgets: true}
+	paid := domain.Transaction{ID: "t", CategoryID: "home", Amount: money.New(-1000, "USD"), Date: cmtDate(2026, 6, 1)}
+	got, err := CommittedWithRates(budget, []domain.Recurring{weekly, yearly}, []domain.Transaction{paid}, budget.Limit, cmtDate(2026, 6, 1), cmtDate(2026, 7, 1), currency.Rates{Base: "USD"})
+	if err != nil || len(got.Items) != 2 {
+		t.Fatalf("%+v, %v", got, err)
+	}
+	if !got.Items[0].Due.Equal(cmtDate(2026, 6, 8)) || got.Items[0].Amount.Amount != 4000 || !got.Items[1].Due.Equal(cmtDate(2026, 11, 20)) {
+		t.Errorf("bills %+v", got.Items)
 	}
 }

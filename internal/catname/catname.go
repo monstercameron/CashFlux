@@ -202,6 +202,18 @@ func FindByName(cats []domain.Category, name string) []domain.Category {
 	return out
 }
 
+// Meant returns the category a typed name means: a top-level one first, then the only one of that
+// name anywhere.
+func Meant(cats []domain.Category, name string) (domain.Category, bool) {
+	if c, ok := FindSibling(cats, "", name); ok {
+		return c, true
+	}
+	if all := FindByName(cats, name); len(all) == 1 {
+		return all[0], true
+	}
+	return domain.Category{}, false
+}
+
 // Path renders a category's full display path ("Auto > Auto loans"), so a
 // message about reusing a nested category can say WHICH one. Depth is bounded by
 // the category count, so a cycle in stored data cannot hang the walk.

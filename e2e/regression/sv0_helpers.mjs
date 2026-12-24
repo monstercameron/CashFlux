@@ -8,7 +8,7 @@ import path from "node:path";
 import { gunzipSync } from "node:zlib";
 import { expect } from "@playwright/test";
 import { nav, startEmpty, openAddAccount } from "./fixtures.mjs";
-import { serverCommand } from "../server-command.mjs";
+import { serverCommand, stopServer } from "../server-command.mjs";
 
 export const APP_ORIGIN = process.env.E2E_BASE_URL || `http://127.0.0.1:${process.env.E2E_PORT || "8099"}`;
 export const ADMIN_TOKEN = "sv0-e2e-admin-token";
@@ -59,7 +59,7 @@ export async function startServer() {
         try { execFileSync("taskkill.exe", ["/PID", String(child.pid), "/T", "/F"], { stdio: "ignore" }); } catch {}
       }
     } else {
-      child.kill();
+      stopServer(child);
     }
     await new Promise((resolve) => {
       if (exited) return resolve();

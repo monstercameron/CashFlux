@@ -19,8 +19,14 @@ const (
 )
 
 var (
-	// ErrInvalidEnvelope indicates malformed or unsupported envelope data.
+	// ErrInvalidEnvelope indicates malformed envelope data.
 	ErrInvalidEnvelope = errors.New("atrest: invalid envelope")
+	// ErrNewer indicates an envelope that a newer version of CashFlux wrote. It
+	// comes with ErrUnsupportedEnvelopeVersion.
+	ErrNewer = errors.New("atrest: written by a newer version of CashFlux")
+	// ErrUnsupportedEnvelopeVersion indicates a record sealed with a newer or
+	// unsupported envelope format version rather than corrupted bytes.
+	ErrUnsupportedEnvelopeVersion = errors.New("atrest: unsupported envelope version")
 	// ErrKeyMismatch indicates the envelope names a different workspace key.
 	ErrKeyMismatch = errors.New("atrest: key identity mismatch")
 	// ErrInvalidStoredValue indicates bytes that are neither a valid envelope
@@ -105,10 +111,7 @@ func OpenRecord(wk *keyring.WorkspaceKey, scope keyring.Scope, workspaceID, reco
 		return nil, fmt.Errorf("atrest: derive data key: %w", err)
 	}
 	defer zero(dataKey)
-	sealed := make([]byte, 0, len(e.Nonce)+len(e.Ciphertext))
-	sealed = append(sealed, e.Nonce...)
-	sealed = append(sealed, e.Ciphertext...)
-	plain, err := keyring.Open(dataKey, keyring.RecordAAD(scope, workspaceID, recordKey, e.KeyVersion), sealed)
+	plain, err := keyring.OpenParts(dataKey, keyring.RecordAAD(scope, workspaceID, recordKey, e.KeyVersion), e.Nonce, e.Ciphertext)
 	if err != nil {
 		return nil, fmt.Errorf("atrest: open record: %w", err)
 	}
@@ -119,8 +122,11 @@ func (e Envelope) validate() error {
 	if e.Format != EnvelopeFormat {
 		return fmt.Errorf("%w: format is %q", ErrInvalidEnvelope, e.Format)
 	}
+	if e.Version > EnvelopeVersion {
+		return fmt.Errorf("%w: %w: version %d", ErrUnsupportedEnvelopeVersion, ErrNewer, e.Version)
+	}
 	if e.Version != EnvelopeVersion {
-		return fmt.Errorf("%w: unsupported version %d", ErrInvalidEnvelope, e.Version)
+		return fmt.Errorf("%w: version %d", ErrUnsupportedEnvelopeVersion, e.Version)
 	}
 	if e.KeyID.IsZero() || e.KeyVersion == 0 {
 		return fmt.Errorf("%w: key identity is incomplete", ErrInvalidEnvelope)
@@ -163,7 +169,8 @@ func DecodeStored(raw []byte) (StoredValue, error) {
 		return StoredValue{}, fmt.Errorf("%w: bytes are not valid JSON", ErrInvalidStoredValue)
 	}
 	var marker struct {
-		Format string `json:"format"`
+		Format  string `json:"format"`
+		Version int    `json:"version"`
 	}
 	if err := json.Unmarshal(raw, &marker); err != nil {
 		return StoredValue{}, fmt.Errorf("%w: inspect JSON: %w", ErrInvalidStoredValue, err)
@@ -173,6 +180,9 @@ func DecodeStored(raw []byte) (StoredValue, error) {
 	}
 	var e Envelope
 	if err := json.Unmarshal(raw, &e); err != nil {
+		if marker.Version > EnvelopeVersion {
+			return StoredValue{}, fmt.Errorf("%w: %w: decode envelope: %w", ErrUnsupportedEnvelopeVersion, ErrNewer, err)
+		}
 		return StoredValue{}, fmt.Errorf("%w: decode envelope: %w", ErrInvalidEnvelope, err)
 	}
 	if err := e.validate(); err != nil {

@@ -29,7 +29,7 @@ var aboutKeys = Catalog{
 	// AI-key disclosure (C292).
 	"about.aiKeyOwnKey":   "AI features use the provider you choose, such as OpenAI, with your own API key (bring-your-own-key), or through your sync server's AI proxy.",
 	"about.aiKeyStorage":  "Your key is stored on this device. If you save it on your server instead, the server sends AI requests for you and can read both the requests and answers.",
-	"about.aiKeyUsage":    "An AI request carries what it needs for the answer. That can include single transactions, documents, and the photo of a receipt you want read. When the assistant looks up public web pages, search words go to DuckDuckGo and page addresses go to r.jina.ai. In the assistant, “Aggregates only” keeps individual records on this device.",
+	"about.aiKeyUsage":    "An AI request carries what it needs for the answer. That can include single transactions, documents, and the photo of a receipt you want read. Looking up exchange rates sends your currency codes to the AI service. When the assistant looks up public web pages, search words go to DuckDuckGo and page addresses go to r.jina.ai. In the assistant, “Aggregates only” keeps individual records on this device.",
 	"about.aiKeySettings": "Add or remove your key in Settings → AI.",
 
 	// Version card.

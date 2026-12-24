@@ -1,0 +1,20 @@
+// SPDX-License-Identifier: MIT
+
+package recurring
+
+import "github.com/monstercameron/CashFlux/internal/kernel"
+
+// Reactions returns the consequences this area adds to other areas' commands.
+func Reactions() []kernel.Hook {
+	return []kernel.Hook{
+		{Name: "recurring.forget", Tables: []string{kernel.Recurring.Table()}, Run: forget},
+		{Name: "recurring.reopen", Tables: []string{kernel.Transactions.Table(), kernel.TxnLinks.Table()}, Run: reopen},
+		{Name: "recurring.match", Tables: []string{kernel.Transactions.Table()}, Run: matchChanged},
+		{Name: "recurring.setAside", Tables: []string{kernel.Recurring.Table()}, Run: setAside},
+	}
+}
+
+// Invariants returns the rules every command must leave intact.
+func Invariants() []kernel.Hook {
+	return []kernel.Hook{{Name: "recurring.oneMatch", Tables: []string{kernel.TxnLinks.Table()}, Run: oneMatch}}
+}

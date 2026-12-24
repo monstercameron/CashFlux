@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/uistate"
@@ -44,7 +43,7 @@ func DebtPlanner() ui.Node {
 	if base == "" {
 		base = "USD"
 	}
-	rates := currency.Rates{Base: base, Rates: app.Settings().FXRates}
+	rates := app.Settings().RatesIn(base)
 	accounts := app.Accounts()
 	txns := app.Transactions()
 	rctx := widgetrender.RenderCtx{
@@ -54,21 +53,7 @@ func DebtPlanner() ui.Node {
 		Start: time.Time{}, End: time.Now(),
 	}
 
-	// Which optional panels to place: mirror the old page's conditional credit/loans
-	// sections, driven by what liability types actually exist.
-	var hasCC, hasLoans, hasDebts bool
-	for _, ac := range accounts {
-		if ac.Archived || ac.Class != domain.ClassLiability {
-			continue
-		}
-		hasDebts = true
-		if ac.Type == domain.TypeCreditCard {
-			hasCC = true
-		}
-		if isInstallmentLoan(ac.Type) {
-			hasLoans = true
-		}
-	}
+	view := computeDebtView(app)
 
 	specs := []domain.WidgetSpec{
 		debtNativeSpec("debt-summary"),
@@ -77,11 +62,11 @@ func DebtPlanner() ui.Node {
 	// The sticky plan bar and Watch-outs go high — right under the headline — so the
 	// active plan stays in view and anything getting out of control reads first,
 	// before the ladder of individual debts.
-	if hasDebts {
+	if len(view.Debts) > 0 {
 		specs = append(specs, debtNativeSpec("debt-planbar"), debtNativeSpec("debt-alerts"))
 	}
 	specs = append(specs, debtNativeSpec("debt-list"))
-	if hasDebts {
+	if len(view.Debts) > 0 {
 		// The tuner drives the ladder + summary, so it sits just above the strategy
 		// comparison it feeds.
 		specs = append(specs, debtNativeSpec("debt-tuner"), debtNativeSpec("debt-strategy"))
@@ -89,10 +74,10 @@ func DebtPlanner() ui.Node {
 		// strategy comparison — they are the same question (what would pay this off
 		// faster) asked two other ways.
 		specs = append(specs, debtNativeSpec("debt-accelerate"))
-		if hasCC {
+		if view.HasCC {
 			specs = append(specs, debtNativeSpec("debt-credit"))
 		}
-		if hasLoans {
+		if view.HasLoans {
 			specs = append(specs, debtNativeSpec("debt-loans"))
 		}
 		specs = append(specs, debtNativeSpec("debt-payoff"))

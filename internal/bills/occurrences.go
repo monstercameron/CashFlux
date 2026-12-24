@@ -3,6 +3,7 @@
 package bills
 
 import (
+	"slices"
 	"sort"
 	"time"
 
@@ -31,7 +32,14 @@ import (
 // three of the four callers had simply forgotten to, and a correctness rule a
 // caller can forget is not a rule.
 func OccurrencesWithin(accounts []domain.Account, recurring []domain.Recurring, now, until time.Time) []Bill {
-	return DedupeObligations(occurrencesRaw(accounts, recurring, now, until), recurring)
+	return Within(DedupeObligations(occurrencesRaw(accounts, recurring, now, until), recurring), now, until)
+}
+
+// Within returns the bills that are due from from to until, both included. A payment that somebody
+// moved out of that time has to be there while duplicates are looked for, and goes afterwards.
+func Within(list []Bill, from, until time.Time) []Bill {
+	from, until = dateutil.CalendarDayUTC(from), dateutil.CalendarDayUTC(until)
+	return slices.DeleteFunc(list, func(b Bill) bool { return b.DueDate.Before(from) || b.DueDate.After(until) })
 }
 
 // occurrencesRaw projects the schedules without collapsing the dual bill
@@ -47,7 +55,7 @@ func occurrencesRaw(accounts []domain.Account, recurring []domain.Recurring, now
 		if a.DueDayOfMonth <= 0 || a.MinPayment.Amount == 0 {
 			continue
 		}
-		for due, i := NextDue(a.DueDayOfMonth, now), 0; !due.After(end) && i < 60; i++ {
+		for due, i := NextDue(a.DueDayOfMonth, now), 0; !due.After(end) && i < 120; i++ {
 			out = append(out, Bill{
 				AccountID: a.ID,
 				Name:      a.Name,
@@ -59,27 +67,12 @@ func occurrencesRaw(accounts []domain.Account, recurring []domain.Recurring, now
 		}
 	}
 	for _, r := range recurring {
-		if !r.Active() || !r.Amount.IsNegative() {
+		if r.Paused || !r.Amount.IsNegative() || r.ID == "" || r.Label == "" {
 			continue
 		}
-		due, ok := nextRecurringDue(r, now)
-		if !ok {
-			continue
-		}
-		for i := 0; !due.After(end) && i < 120; i++ {
-			out = append(out, Bill{
-				AccountID: "recurring:" + r.ID,
-				Name:      r.Label,
-				Amount:    r.Amount.Abs(),
-				DueDate:   due,
-				DaysUntil: daysBetween(now, due),
-				Autopay:   r.Autopay,
-			})
-			next := dateOnly(r.Cadence.Next(due))
-			if !next.After(due) {
-				break
-			}
-			due = next
+		r = byDay(r)
+		for _, p := range append(r.OpenPayments(dateOnly(now), end), r.MovedOut(dateOnly(now), end)...) {
+			out = append(out, ofItem(r, p, now))
 		}
 	}
 	sort.Slice(out, func(i, j int) bool {

@@ -5,19 +5,13 @@
 package screens
 
 import (
-	"encoding/json"
+	"context"
 	"fmt"
-	"strings"
-	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
-	"github.com/monstercameron/CashFlux/internal/currency"
-	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/freshness"
 	"github.com/monstercameron/CashFlux/internal/icon"
-	"github.com/monstercameron/CashFlux/internal/id"
-	"github.com/monstercameron/CashFlux/internal/tasksuggest"
-	"github.com/monstercameron/CashFlux/internal/taskview"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/tasks"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
 	"github.com/monstercameron/CashFlux/internal/uistate"
@@ -26,36 +20,12 @@ import (
 	"github.com/monstercameron/GoWebComponents/v8/ui"
 )
 
-// suggestDismissKey is the KV slot holding dismissed suggestion keys → unix
-// seconds. A dismissal suppresses that suggestion for suggestSnoozeDays, then
-// the condition (if still unresolved) may propose again — self-healing, never
-// forever-silent.
-const suggestDismissKey = "cashflux:tasksuggest:dismissed"
-
-const suggestSnoozeDays = 30
-
-func loadSuggestDismissals() map[string]int64 {
-	out := map[string]int64{}
-	if raw := uistate.KVGet(suggestDismissKey); raw != "" {
-		_ = json.Unmarshal([]byte(raw), &out)
-	}
-	return out
-}
-
-func saveSuggestDismissal(key string, at time.Time) {
-	m := loadSuggestDismissals()
-	m[key] = at.Unix()
-	if b, err := json.Marshal(m); err == nil {
-		uistate.KVSet(suggestDismissKey, string(b))
-	}
-}
-
 // suggestTitle renders a suggestion's localized task title.
-func suggestTitle(s tasksuggest.Suggestion) string {
+func suggestTitle(s tasks.Suggestion) string {
 	switch s.Kind {
-	case tasksuggest.KindStaleAccount:
+	case tasks.StaleAccount:
 		return uistate.T("todo.suggestStale", s.Name)
-	case tasksuggest.KindUnreviewed:
+	case tasks.ReviewWaiting:
 		// UX-10: same count, same name as the transactions page's Review inbox.
 		return uistate.T("todo.suggestReviewInbox", s.Count)
 	default:
@@ -63,63 +33,23 @@ func suggestTitle(s tasksuggest.Suggestion) string {
 	}
 }
 
-// todoSuggestStrip is the "Suggested" section above the task list: deterministic
-// condition scans (tasksuggest.Scan) proposed as one-click tasks — never created
-// silently. Add posts the task (with its self-resolve condition where one
-// exists); Dismiss snoozes the proposal for a month.
+// todoSuggestStrip is the "Suggested" section below the task list: things in the household's
+// data worth a task, proposed one click away and never added silently. Dismissing one hides it
+// for a month.
 func todoSuggestStrip(app *appstate.App) ui.Node {
-	return todoSuggestStripAt(app, time.Now())
-}
-
-// todoSuggestStripAt keeps the clock explicit for freshness-boundary tests.
-func todoSuggestStripAt(app *appstate.App, now time.Time) ui.Node {
 	_ = uistate.UseDataRevision().Get()
-	// Collapse state declared before any early return so the hook slot is stable.
 	sectionOpen := uistate.UseTodoSuggestOpen()
 	toggle := ui.UseEvent(Prevent(func() { sectionOpen.Set(!sectionOpen.Get()) }))
 	toggleClick := OnClick(toggle)
-	key := ""
-	var freshnessKey strings.Builder
-	if app != nil {
-		key = revKey(app)
-		// Freshness deadlines and snoozes can expire within the same calendar
-		// day without a write. Include their current state in the memo key so
-		// those transitions refresh suggestions on the next render.
-		windows := app.FreshnessWindows()
-		for _, account := range app.Accounts() {
-			if freshness.IsStale(account, windows, now) {
-				freshnessKey.WriteByte('1')
-			} else {
-				freshnessKey.WriteByte('0')
-			}
-		}
-	}
-	suggestions := ui.UseMemo(func() []tasksuggest.Suggestion {
-		if app == nil {
-			return nil
-		}
-		s := app.Settings()
-		rates := currency.Rates{Base: s.BaseCurrency, Rates: s.FXRates}
-		return tasksuggest.Scan(app.Accounts(), budgetLedgerForApp(app), app.Budgets(),
-			app.FreshnessWindows(), rates, now, uistate.LoadPrefs().WeekStartWeekday())
-	}, key, now.Format("2006-01-02"), freshnessKey.String())
-	dismissed := ui.UseMemo(loadSuggestDismissals, key)
 	if app == nil {
 		return Fragment()
 	}
-
-	// Drop dismissed-within-snooze and already-open proposals (an open task
-	// linked to the same entity from a prior Add).
-	open := taskSnapshot(app, now.Format("2006-01-02")).OpenLinks
-	kept := suggestions[:0:0]
-	for _, sg := range suggestions {
-		if at, ok := dismissed[sg.Key]; ok && now.Sub(time.Unix(at, 0)) < suggestSnoozeDays*24*time.Hour {
-			continue
-		}
-		if sg.RelatedID != "" && open[taskview.Link{Type: sg.RelatedType, ID: sg.RelatedID}] {
-			continue
-		}
-		kept = append(kept, sg)
+	var kept []tasks.Suggestion
+	if problem := withTasks(func(ctx context.Context, api tasks.API) (err error) {
+		kept, err = api.Suggestions(ctx)
+		return err
+	}); problem != "" {
+		return P(css.Class("err"), Attr("role", "alert"), problem)
 	}
 	if len(kept) == 0 {
 		return Fragment()
@@ -144,16 +74,15 @@ func todoSuggestStripAt(app *appstate.App, now time.Time) ui.Node {
 	var body ui.Node = Fragment()
 	if sectionOpen.Get() {
 		body = Div(css.Class("todo-suggest-body cf-reveal"), Attr("id", "todo-suggest-body"),
-			MapKeyed(kept, func(sg tasksuggest.Suggestion) any { return sg.Key }, func(sg tasksuggest.Suggestion) ui.Node {
-				return ui.CreateElement(todoSuggestRow, todoSuggestRowProps{S: sg, App: app})
+			MapKeyed(kept, func(sg tasks.Suggestion) any { return sg.Key }, func(sg tasks.Suggestion) ui.Node {
+				return ui.CreateElement(todoSuggestRow, todoSuggestRowProps{S: sg})
 			}))
 	}
 	return Div(css.Class("todo-suggest"), Attr("data-testid", "todo-suggest-strip"), header, body)
 }
 
 type todoSuggestRowProps struct {
-	S   tasksuggest.Suggestion
-	App *appstate.App
+	S tasks.Suggestion
 }
 
 // todoSuggestRow is one proposal line with its Add / Dismiss actions. Its own
@@ -162,28 +91,24 @@ func todoSuggestRow(props todoSuggestRowProps) ui.Node {
 	sg := props.S
 	title := suggestTitle(sg)
 	add := ui.UseEvent(Prevent(func() {
-		app := props.App
-		if app == nil {
+		var receipt kernel.Receipt
+		if problem := withTasks(func(ctx context.Context, api tasks.API) (err error) {
+			receipt, err = api.AcceptSuggestion(ctx, sg.Key, kernel.NewID(), title)
+			return err
+		}); problem != "" {
+			uistate.PostNotice(problem, true)
 			return
 		}
-		task := domain.Task{
-			ID: id.New(), Title: title, Status: domain.StatusOpen,
-			Priority: domain.PriorityMedium, Source: domain.SourceNudge,
-			Due:         time.Now().AddDate(0, 0, sg.DueDays),
-			RelatedType: sg.RelatedType, RelatedID: sg.RelatedID,
-			Resolve: sg.Resolve,
-		}
-		if err := app.PutTask(task); err != nil {
-			uistate.PostNotice(err.Error(), true)
-			return
-		}
-		saveSuggestDismissal(sg.Key, time.Now())
-		uistate.BumpDataRevision()
-		uistate.PostUndoable(uistate.T("todo.suggestAdded", title))
+		uistate.PostKernelUndo(uistate.T("todo.suggestAdded", title), receipt)
 	}))
 	dismiss := ui.UseEvent(Prevent(func() {
-		saveSuggestDismissal(sg.Key, time.Now())
-		uistate.BumpDataRevision()
+		if problem := withTasks(func(ctx context.Context, api tasks.API) error {
+			_, err := api.DismissSuggestion(ctx, sg.Key)
+			return err
+		}); problem != "" {
+			uistate.PostNotice(problem, true)
+			return
+		}
 		uistate.PostNotice(uistate.T("todo.suggestDismissed"), false)
 	}))
 	return Div(css.Class("todo-suggest-row"), Attr("data-testid", "todo-suggest-"+sg.Key),

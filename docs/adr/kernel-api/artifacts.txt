@@ -1,0 +1,317 @@
+The exported API of internal/kernel/artifacts. Written by: go run ./tools/kernelgate -update
+
+const AlertDamaged
+const AlertFull
+const AlertMissing
+const Damaged
+const FinalRestore
+const ForAccount
+const ForGoal
+const ForImport
+const ForPage
+const ForTile
+const ForTransaction
+const Here
+const MaxAgain
+const MaxBytes
+const Missing
+const NoticeDiffers
+const Other
+const PDF
+const Picture
+const ProblemDamaged
+const ProblemEmpty
+const ProblemInUse
+const ProblemInUseHidden
+const ProblemInUseUnnamed
+const ProblemMissing
+const ProblemName
+const ProblemNoRoom
+const ProblemNoRoomFor
+const ProblemNotBroken
+const ProblemStrayDamaged
+const ProblemTarget
+const ProblemTooLarge
+const ProblemType
+const ProblemUnnamed
+const ProblemUnsure
+const Sheet
+const ShowAccounts
+const ShowAll
+const ShowBroken
+const ShowGoals
+const ShowImports
+const ShowPages
+const ShowTransactions
+const ShowUnused
+const SortName
+const SortNewest
+const SortSize
+const Unknown
+func Invariants() []kernel.Hook
+func New(k *kernel.Kernel) API
+func Reactions() []kernel.Hook
+func SafeMIME(declared string, data []byte) (safe string, inline bool)
+type API interface {
+// Page returns the files of a view and what there is to say about all of them.
+Page(ctx context.Context, view View) (Page, error)
+// File returns everything about one file, whether or not its contents can be read.
+File(ctx context.Context, fileID string) (File, error)
+// Contents returns what is in a file, to show or to download it. When the contents are missing
+// or damaged it fails with a kernel.InvalidError that holds ProblemMissing or ProblemDamaged.
+Contents(ctx context.Context, fileID string) (Contents, error)
+// Targets returns what a file can be attached to and is not attached to yet. Without a file id it
+// returns everything that files can be attached to.
+Targets(ctx context.Context, fileID string) (Targets, error)
+
+// Add keeps a new file. The contents are written first and the record second, so that no record
+// is ever without its contents; when the record is refused, the contents stay until the next
+// kernel.TidyFiles. The name of the file without its ending becomes its name. The same id with the
+// same contents again changes nothing, so it is safe to repeat after a failure; with other contents
+// it fails with kernel.ErrExists. The upload is refused with ProblemEmpty, ProblemTooLarge,
+// ProblemUnnamed, ProblemType, ProblemNoRoom or ProblemNoRoomFor.
+//
+// With Draft.For it attaches the file as Attach does, in the same command: one Undo takes back
+// both, and when the target is refused, there is no new file either.
+Add(ctx context.Context, draft Draft) (kernel.Receipt, error)
+// Restore puts contents back under a file whose contents are missing or damaged. Name, day and
+// uses stay. It is refused as Add is, only that a file may be as large as
+// MaxAgain, and with ProblemNotBroken when the contents are fine. When
+// they are known to be others than before, it still works and NoticeDiffers says so. There is no
+// undo, because there is nothing to go back to. When they are the same as before, the receipt has
+// no changes, and a page has to read the file again by itself.
+Restore(ctx context.Context, fileID string, upload Upload) (kernel.Receipt, error)
+// Rename changes the name a person sees. The name of the file for downloading stays. Spaces at
+// both ends are cut off; an empty name is refused with ProblemName. It fails with
+// kernel.ErrConflict when the file changed since the stamp was read.
+Rename(ctx context.Context, fileID, name string, stamp kernel.Stamp) (kernel.Receipt, error)
+// Attach says that a file belongs to a transaction or an account. Twice the same is no error.
+// Any other kind of target is refused with ProblemTarget.
+Attach(ctx context.Context, fileID string, to Target) (kernel.Receipt, error)
+// AttachAll attaches several files to one target, with one receipt to undo. Those that belong to it
+// already stay as they are. When one of the files is gone, none is attached.
+AttachAll(ctx context.Context, fileIDs []string, to Target) (kernel.Receipt, error)
+// Detach takes a file off a transaction or an account; the file stays. When it is not attached,
+// nothing changes. Any other kind of target is refused with ProblemTarget.
+Detach(ctx context.Context, fileID string, from Target) (kernel.Receipt, error)
+// Remove deletes files that nothing uses. When one of them is used, none goes, and the refusal is
+// ProblemInUse or ProblemInUseHidden. Undo brings the files back with their contents: those stay
+// on the device until Undo is no longer possible.
+Remove(ctx context.Context, fileIDs []string) (kernel.Receipt, error)
+// RemoveUsed takes a file off every transaction, account and goal that uses it and deletes it, in
+// one commit. known are the uses the person was shown; when the file has another one by now, it
+// fails with kernel.ErrConflict. When something else uses the file too, or something the member may
+// not see, it is refused with a problem of Remove. Undo brings back the file, its contents and all
+// its uses.
+RemoveUsed(ctx context.Context, fileID string, known []Target) (kernel.Receipt, error)
+
+// Stray lists them, the largest first. It reads everything that is saved on the device, so ask for
+// it only when a person wants to know.
+Stray(ctx context.Context) ([]Stray, error)
+// StrayContents returns what is in one of them, or fails with kernel.ErrNotFound when it is none.
+StrayContents(ctx context.Context, fileID string) (Contents, error)
+// DropStray deletes them as they were listed, all or none. There is no undo. It fails with
+// kernel.ErrConflict when one of them belongs to something by now, and with
+// kernel.ErrOpenElsewhere while CashFlux is open in another window.
+DropStray(ctx context.Context, files []Stray) error
+}
+type Alert struct {
+KindAlertKind
+// Count is how many files it is about, and zero for AlertFull. FileID and Name are set when it
+// is about exactly one.
+Countint
+FileID, Namestring
+}
+type AlertKind string
+type Choice struct {
+IDstring
+// Name as in Use.
+Namestring
+// Amount and Day are set for a transaction.
+Amount*money.Money
+Daytime.Time
+}
+type Contents struct {
+// Name is File.FileName.
+//
+// MIME is application/octet-stream for a type that is not taken any more. Only a picture that is an
+// SVG drawing keeps image/svg+xml: earlier versions took those. It may be shown with design.FileView
+// and downloaded, and never be opened as a page.
+Name, MIMEstring
+Data[]byte
+// CanShow reports whether the contents may be shown inline as a picture.
+CanShowbool
+}
+type Draft struct {
+// FileID comes from kernel.NewID when the person picks the file.
+FileIDstring
+Upload
+// For is the transaction or the account that the file belongs to from the start. It may be empty.
+ForTarget
+}
+type File struct {
+Row
+Stampkernel.Stamp
+// Uses are the records that use it and that the member may see: transactions, accounts, goals,
+// pages, tiles, imports, and among the same kind the latest day first, then by name.
+Uses[]Use
+// HiddenUses is how many more there are that the member may not see. Such a file cannot be
+// deleted.
+HiddenUsesint
+// CanRemoveUsed means that the member may edit and that RemoveUsed can take the file off everything
+// that uses it: only transactions, accounts and goals do, and the member sees all of them. It is
+// false for a file that nothing uses.
+CanRemoveUsedbool
+// FileName is the name for downloading, always with an ending.
+FileNamestring
+// Table is set for a table whose contents can be read.
+Table*Table
+// CanImport means that Imports can read transactions from it: a table or a PDF that can be
+// opened and was not imported yet, for a member who may edit.
+CanImportbool
+}
+type Group struct {
+// Month is the first day of the month in which the files were added. It is zero for the one
+// group of SortName and SortSize, and for the last group of SortNewest when it holds files
+// without a day.
+Monthtime.Time
+// Count is how many files of the view belong to the group, also those beyond the limit.
+Countint
+Rows[]Row
+}
+type Kind string
+type KindSpace struct {
+KindKind
+Filesint
+Bytesint64
+}
+type Opening struct {
+Filesint
+// Broken is how many of them are missing or damaged. It is zero when Closed.
+Brokenint
+// Bytes is the size of the files alone, not of the rest of CashFlux.
+Bytesint64
+// Unused is how many files nothing uses, the same ones as ShowUnused, and UnusedBytes their size.
+Unusedint
+UnusedBytesint64
+// Closed means that the browser gives no access to contents, so nobody knows which files can be
+// opened. Every State is then Unknown, all sizes are those in the records, and files can be
+// neither added nor read.
+Closedbool
+}
+type Page struct {
+// Today is the household's day.
+Todaytime.Time
+// CanEdit is false for a member who may only look.
+CanEditbool
+// Opening and Alerts are about all files, whatever the view.
+OpeningOpening
+// Alerts are what needs attention, worst first, at most one of each kind.
+Alerts[]Alert
+// Groups hold the files of the view, up to its limit. A group without files is left out.
+Groups[]Group
+// IDs are all files that match the view, in its order, also those beyond the limit.
+IDs[]string
+// Found is how many files match, Left how many of them are beyond the limit.
+Found, Leftint
+SpaceSpace
+}
+type Row struct {
+IDstring
+// Name is empty when the file never had one.
+Namestring
+KindKind
+StateState
+Bytesint64
+// Added is the day the file was added, or zero for an old file without one.
+Addedtime.Time
+// Use is the first of the file's uses, in the order of File.Uses, and MoreUses how many others
+// there are that the member may see. Use is nil when there is none to see.
+Use*Use
+MoreUsesint
+// Until is the day the paper runs out: the earliest day of its uses that is today or later, else
+// the latest that is over, or zero without one. It is still good on that day.
+Untiltime.Time
+// Soon means that Until is today or at most 30 days away, Over that it is before today.
+Soon, Overbool
+// CanRemove means that nothing uses the file and the member may edit.
+CanRemovebool
+}
+type Show string
+type Sort string
+type Space struct {
+// Used and Allowed are what the browser says. Both are zero when it does not say.
+Used, Allowedint64
+// Percent is Used of Allowed, from 0 to 100, rounded down, and at least 1 when anything is used.
+Percentint
+// Nearly means that Used is at least 90 percent of Allowed.
+Nearlybool
+// MayVanish means that the browser did not promise to keep the files when the device gets full.
+MayVanishbool
+// Kinds are the kinds that have files, the largest first and those of the same size in the order of
+// the constants. Their bytes add up to Opening.Bytes and their files to Opening.Files.
+Kinds[]KindSpace
+}
+type State string
+type Stray struct {
+IDstring
+// Kind is empty when State is not Here. State is Unknown for large contents that were not read.
+KindKind
+StateState
+Bytesint64
+// Stored is when they were kept, or zero for contents of an earlier version.
+Storedtime.Time
+}
+type Table struct {
+// Columns are the headings, from the first line of the file.
+Columns[]string
+// Rows are the first 50 lines after the headings, each as long as Columns.
+Rows[][]string
+// Count is how many lines there are after the headings.
+Countint
+}
+type Target struct {
+KindUseKind
+RecordIDstring
+}
+type Targets struct {
+// Transactions are those of the last twelve months, today included, newest first. Transactions
+// dated later are included too. Of a transfer only the side that money leaves is offered.
+Transactions[]Choice
+// Accounts are those not archived, by name.
+Accounts[]Choice
+}
+type Upload struct {
+Name, MIMEstring
+Data[]byte
+}
+type Use struct {
+Target
+// Name is the payee of a transaction, or its description without one; the name of an account,
+// goal or page; the title of a tile; and empty for an import. Slug is the address of a page, and empty otherwise.
+Name, Slugstring
+// Account is the name of the transaction's account, and empty otherwise.
+Accountstring
+// Amount is set for a transaction.
+Amount*money.Money
+// Day is the day of the transaction, the day of the import, or the day the file was filed with
+// the account. It is zero for goals and pages.
+Daytime.Time
+// Until is the day the paper runs out, as set with the account, or zero.
+Untiltime.Time
+// CanDetach means that Detach takes it off: a transaction or an account, for a member who may
+// edit.
+CanDetachbool
+}
+type UseKind string
+type View struct {
+// Search looks in the name, the name of the file, and the names of the records that use it that
+// the member may see. Every word has to be found somewhere. Capitals and accents do not matter.
+Searchstring
+ShowShow
+// Kind leaves only files of that kind. Empty, or a kind that does not exist, is all of them.
+KindKind
+SortSort
+// Limit is how many files to return at most, over all groups. Zero means 20.
+Limitint
+}

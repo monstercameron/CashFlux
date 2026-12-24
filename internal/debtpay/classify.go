@@ -53,11 +53,11 @@ func Classify(txn Transaction, data Dataset) Candidate {
 		if matchingPayeeRule(txn, account, data.PayeeRules) {
 			evidence = append(evidence, Evidence{Kind: EvidencePayeeRule, Description: "Previously confirmed payee rule", Score: 90})
 		}
-		if descriptorMatches(txn, account) {
-			if recurringMatches(txn, account, data.Recurring) {
-				evidence = append(evidence, Evidence{Kind: EvidenceDescriptorPattern, Description: "Payee or description names the lender", Score: 25})
-				evidence = append(evidence, Evidence{Kind: EvidenceRecurringPattern, Description: "Amount and date match the debt payment schedule", Score: 35})
-			}
+		// The schedule check is cheap and usually fails, so it runs before the
+		// descriptor check, which normalizes free text. Both must hold.
+		if recurringMatches(txn, account, data.Recurring) && descriptorMatches(txn, account) {
+			evidence = append(evidence, Evidence{Kind: EvidenceDescriptorPattern, Description: "Payee or description names the lender", Score: 25})
+			evidence = append(evidence, Evidence{Kind: EvidenceRecurringPattern, Description: "Amount and date match the debt payment schedule", Score: 35})
 		}
 		if len(evidence) == 0 {
 			continue
@@ -126,12 +126,15 @@ func withinDays(a, b time.Time, window time.Duration) bool {
 }
 
 func matchingPayeeRule(txn Transaction, account Account, rules []PayeeRule) bool {
+	if len(rules) == 0 {
+		return false
+	}
 	payee := normalize(txn.Payee)
 	if payee == "" {
 		return false
 	}
 	for _, rule := range rules {
-		if rule.ScopeID == txn.ScopeID && rule.DebtAccountID == account.ID && normalize(rule.Payee) == payee {
+		if rule.ScopeID == txn.ScopeID && rule.DebtAccountID == account.ID && SamePayee(rule.Payee, payee) {
 			return true
 		}
 	}
@@ -160,6 +163,13 @@ func recurringMatches(txn Transaction, account Account, recurrings []RecurringPa
 		return true
 	}
 	return false
+}
+
+// SamePayee reports whether two payees are the same but for capitals and spaces. No payee is not the
+// same as any.
+func SamePayee(a, b string) bool {
+	a = normalize(a)
+	return a != "" && a == normalize(b)
 }
 
 func normalize(value string) string {

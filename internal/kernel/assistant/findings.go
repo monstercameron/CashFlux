@@ -1,0 +1,465 @@
+// SPDX-License-Identifier: MIT
+
+package assistant
+
+import (
+	"cmp"
+	"encoding/json"
+	"maps"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/dateutil"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/freshness"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
+	"github.com/monstercameron/CashFlux/internal/ledger"
+	"github.com/monstercameron/CashFlux/internal/lookback"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/smart"
+	"github.com/monstercameron/CashFlux/internal/smartengine"
+	"github.com/monstercameron/CashFlux/internal/unusual"
+)
+
+const (
+	keySmart     = "cashflux:smart-settings"
+	keyFreshness = "cashflux:freshness-dismissals"
+
+	// recentDays is how old a payment can be to be worth a second look.
+	recentDays = 30
+	// shortDays is how far ahead accounts are watched, as on Accounts and Bills.
+	shortDays = 30
+	// unsortedMonths is how far back payments without a category are looked for.
+	unsortedMonths = 12
+	// groupFrom is how many findings of a kind are said as one.
+	groupFrom = 3
+	// movedMonths is with how many months before the change of a balance is compared. It is unusual from
+	// movedTimes of the largest of them on.
+	movedMonths, movedTimes = 3, 3
+	// movedLeast is the change below which nobody looks, in the smallest unit.
+	movedLeast = 100_00
+)
+
+// checks are the kinds of findings, by the page they belong to. code is under which earlier versions
+// of the app keep whether somebody switched the check off.
+var checks = []struct {
+	owner Owner
+	kind  FactKind
+	code  string
+}{
+	{OfTransactions, FoundDuplicate, "SMART-T2"},
+	{OfTransactions, FoundLarge, "SMART-U1"},
+	{OfTransactions, FoundNew, "SMART-T20"},
+	{OfTransactions, FoundUnsorted, string(FoundUnsorted)},
+	{OfBills, FoundUnpaid, "SMART-T7"},
+	{OfBills, FoundDearer, "SMART-BL16"},
+	{OfAccounts, FoundShort, "SMART-A8"},
+	{OfAccounts, FoundFee, "SMART-A9"},
+	{OfAccounts, FoundMoved, "SMART-A1"},
+	{OfAccounts, FoundOldBalance, string(FoundOldBalance)},
+}
+
+func checkCode(kind FactKind) (string, bool) {
+	for _, check := range checks {
+		if check.kind == kind {
+			return check.code, true
+		}
+	}
+	return "", false
+}
+
+// found is what looks unusual and was not dismissed.
+type found struct {
+	list []Finding
+	// unchecked are the currencies whose amounts could not be compared.
+	unchecked []string
+}
+
+// count counts single findings.
+func count(list []Finding) int {
+	n := 0
+	for _, f := range list {
+		n += max(len(f.Each), 1)
+	}
+	return n
+}
+
+func hints(r kernel.Reader) (smart.Settings, error) {
+	settings, err := storedIn[smart.Settings](r, kernel.SettingValues, keySmart)
+	return smart.Migrate(settings), err
+}
+
+func on(settings smart.Settings, code string) bool { return !settings.ExplicitOff[code] }
+
+// findings looks for everything unusual, worst first.
+func (b *books) findings() (found, error) {
+	settings, err := hints(b.r)
+	if err != nil {
+		return found{}, err
+	}
+	var all []Finding
+	for kind, look := range map[FactKind]func() ([]Finding, error){
+		FoundDuplicate: b.duplicates, FoundLarge: b.large, FoundNew: b.fresh, FoundUnsorted: b.unsorted, FoundUnpaid: b.unpaid,
+		FoundDearer: b.dearer, FoundShort: b.short, FoundFee: b.fees, FoundMoved: b.moved, FoundOldBalance: b.oldBalances,
+	} {
+		if code, _ := checkCode(kind); !on(settings, code) {
+			continue
+		}
+		list, err := look()
+		if err != nil {
+			return found{}, err
+		}
+		all = append(all, list...)
+	}
+	all = slices.DeleteFunc(all, func(f Finding) bool { return settings.IsDismissed(f.ID) })
+	if err := b.rank(all); err != nil {
+		return found{}, err
+	}
+	unchecked, err := b.unchecked()
+	return found{list: grouped(all), unchecked: unchecked}, err
+}
+
+// level says what is worse: money that may be lost, what is late, and the rest.
+var level = map[FactKind]int{
+	FoundDuplicate: 0, FoundLarge: 0, FoundNew: 0, FoundDearer: 0, FoundFee: 0, FoundShort: 0, FoundMoved: 0,
+	FoundUnpaid: 1, FoundOldBalance: 2, FoundUnsorted: 2,
+}
+
+// rank sorts findings: money that may be lost, then what is late, and in each the larger amount.
+func (b *books) rank(list []Finding) error {
+	size := map[string]int64{}
+	for _, f := range list {
+		if f.Says.Amount.Currency == "" {
+			continue
+		}
+		value, err := b.Value(f.Says.Amount)
+		if err != nil {
+			return err
+		}
+		if value != nil {
+			size[f.ID] = value.Amount
+		}
+	}
+	slices.SortFunc(list, func(x, y Finding) int {
+		return cmp.Or(level[x.Says.Kind]-level[y.Says.Kind], cmp.Compare(size[y.ID], size[x.ID]), y.Says.Day.Compare(x.Says.Day), cmp.Compare(x.ID, y.ID))
+	})
+	return nil
+}
+
+// grouped makes one entry of three or more findings of a kind, in the place of the worst of them.
+func grouped(list []Finding) []Finding {
+	each := map[FactKind][]Finding{}
+	for _, f := range list {
+		each[f.Says.Kind] = append(each[f.Says.Kind], f)
+	}
+	var out []Finding
+	for _, f := range list {
+		same := each[f.Says.Kind]
+		switch {
+		case len(same) < groupFrom:
+			out = append(out, f)
+		case same[0].ID == f.ID:
+			out = append(out, Finding{ID: "all:" + string(f.Says.Kind), Says: Fact{Kind: f.Says.Kind, Count: len(same)}, Fix: f.Fix, Each: same})
+		}
+	}
+	return out
+}
+
+func (b *books) duplicates() ([]Finding, error) {
+	copies, err := kernelread.Copies(b.r)
+	if err != nil {
+		return nil, err
+	}
+	var out []Finding
+	for _, c := range kernelread.Open(copies) {
+		if !c.Likely {
+			continue
+		}
+		first := c.Entries[0]
+		amount, err := first.From.Amount.AbsChecked()
+		if err != nil {
+			return nil, err
+		}
+		var ids []string
+		for _, entry := range c.Entries {
+			ids = append(ids, entry.ID())
+		}
+		slices.Sort(ids)
+		out = append(out, Finding{ID: string(FoundDuplicate) + ":" + strings.Join(ids, "+"), Fix: FixCompare, RecordID: first.ID(),
+			Says: Fact{Kind: FoundDuplicate, Name: shop(first.From), Amount: amount, Count: len(c.Entries), Day: dateutil.CalendarDayUTC(first.From.Date)}})
+	}
+	return out, nil
+}
+
+// shop is what a payment is called.
+func shop(t domain.Transaction) string {
+	return cmp.Or(strings.TrimSpace(t.Payee), strings.TrimSpace(t.Desc))
+}
+
+// engine is what the detectors of the app read.
+func (b *books) engine() (smartengine.Input, error) {
+	aliases, err := kernel.List(b.r, kernel.PayeeAliases)
+	return smartengine.Input{Now: b.now, Base: b.Rates.Base, Rates: b.Rates, Accounts: b.Accounts, Transactions: b.Transactions,
+		Categories: b.categories, Budgets: b.budgets, Goals: b.All, Recurring: b.Items, Aliases: aliases}, err
+}
+
+func (b *books) large() ([]Finding, error) {
+	in, err := b.engine()
+	if err != nil {
+		return nil, err
+	}
+	var out []Finding
+	since := b.Today.AddDate(0, 0, -recentDays)
+	for _, f := range smartengine.DetectUnusualFindings(in) {
+		t, ok := b.Payment(f.TxnID)
+		if !ok || f.Suppressed || f.Signal != unusual.Spike && f.Signal != unusual.FirstTimeMerchantLarge || dateutil.CalendarDayUTC(t.Date).Before(since) {
+			continue
+		}
+		amount, err := t.Amount.AbsChecked()
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, Finding{ID: "SMART-U1:" + string(f.Signal) + ":" + t.ID, Fix: FixPayment, RecordID: t.ID,
+			Says: Fact{Kind: FoundLarge, Name: shop(t), Amount: amount, Day: dateutil.CalendarDayUTC(t.Date)}})
+	}
+	return out, nil
+}
+
+func (b *books) fresh() ([]Finding, error) {
+	in, err := b.engine()
+	if err != nil {
+		return nil, err
+	}
+	var out []Finding
+	for _, s := range smartengine.NewSubscriptions(in) {
+		out = append(out, Finding{ID: "SMART-T20:" + s.Key, Fix: FixPayment, RecordID: s.LastTxnID,
+			Says: Fact{Kind: FoundNew, Name: s.Name, Amount: s.Paid, Day: dateutil.CalendarDayUTC(s.First)}})
+	}
+	return out, nil
+}
+
+func (b *books) dearer() ([]Finding, error) {
+	in, err := b.engine()
+	if err != nil {
+		return nil, err
+	}
+	in.Recurring = slices.DeleteFunc(slices.Clone(b.Items), func(item domain.Recurring) bool { return !item.Active() })
+	var out []Finding
+	for _, c := range smartengine.CreepInOwnCurrency(in) {
+		out = append(out, Finding{ID: "SMART-BL16:" + c.RecurringID + ":" + strconv.FormatInt(c.NewMinor, 10), Fix: FixBill, RecordID: c.RecurringID,
+			Says: Fact{Kind: FoundDearer, Name: c.Label, Amount: money.New(c.NewMinor, c.Currency), Than: money.New(c.ExpectedMinor, c.Currency)}})
+	}
+	return out, nil
+}
+
+func (b *books) unpaid() ([]Finding, error) {
+	all, err := b.Listed(b.Today)
+	if err != nil {
+		return nil, err
+	}
+	var out []Finding
+	for _, d := range all {
+		if d.State != dues.Overdue || d.BillID == "" {
+			continue
+		}
+		amount, err := d.Amount.AbsChecked()
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, Finding{ID: string(FoundUnpaid) + ":" + d.BillID + ":" + d.Day.Format(time.DateOnly), Fix: FixPay, RecordID: cmp.Or(d.ItemID, d.BillID),
+			Says: Fact{Kind: FoundUnpaid, Name: d.Name, Amount: amount, Day: d.Day}})
+	}
+	return out, nil
+}
+
+func (b *books) short() ([]Finding, error) {
+	var out []Finding
+	for _, account := range b.CashAccounts() {
+		short, ok, err := b.RunsShort(account.ID, b.Today.AddDate(0, 0, shortDays))
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			out = append(out, Finding{ID: string(FoundShort) + ":" + account.ID + ":" + short.Day.Format(time.DateOnly), RecordID: account.ID,
+				Says: Fact{Kind: FoundShort, Name: account.Name, Amount: short.Amount, Day: short.Day}})
+		}
+	}
+	return out, nil
+}
+
+func (b *books) fees() ([]Finding, error) {
+	month := lookback.Month(b.Today).Until(b.Today)
+	sums := map[string]money.Money{}
+	for _, entry := range b.spent.Entries(month, lookback.Out) {
+		t := entry.Transaction
+		if lookback.ChargeOf(t.Payee, t.Desc, b.names[t.CategoryID]) == lookback.NoCharge {
+			continue
+		}
+		amount, err := entry.OwnAmount()
+		if err != nil {
+			return nil, err
+		}
+		if sum, ok := sums[t.AccountID]; ok {
+			if amount, err = sum.Add(amount); err != nil {
+				return nil, err
+			}
+		}
+		sums[t.AccountID] = amount
+	}
+	var out []Finding
+	for _, id := range slices.Sorted(maps.Keys(sums)) {
+		account, ok := b.Account(id)
+		if !ok || !sums[id].IsPositive() {
+			continue
+		}
+		out = append(out, Finding{ID: string(FoundFee) + ":" + id + ":" + month.From.Format("2006-01") + ":" + strconv.FormatInt(sums[id].Amount, 10), RecordID: id,
+			Says: Fact{Kind: FoundFee, Name: account.Name, Amount: sums[id], Day: month.From}})
+	}
+	return out, nil
+}
+
+// moved finds accounts whose balance changed since the first of the month by far more than in any of
+// the months before.
+func (b *books) moved() ([]Finding, error) {
+	first := dateutil.MonthStart(b.Today)
+	var days []time.Time
+	for i := movedMonths; i >= 0; i-- {
+		days = append(days, dateutil.AddMonths(first, -i).AddDate(0, 0, -1))
+	}
+	days = append(days, b.Today)
+	balances := make([]map[string]money.Money, len(days))
+	for i, day := range days {
+		var err error
+		if balances[i], err = ledger.BalancesThrough(b.Accounts, b.Transactions, day); err != nil {
+			return nil, err
+		}
+	}
+	var out []Finding
+	for _, account := range b.Accounts {
+		if account.Archived || !b.sinceBefore(account.ID, days[0]) {
+			continue
+		}
+		change := func(i int) (int64, error) {
+			by, err := money.Sub(balances[i][account.ID].Amount, balances[i-1][account.ID].Amount)
+			if err != nil {
+				return 0, err
+			}
+			return money.Abs(by)
+		}
+		var usual int64
+		for i := 1; i <= movedMonths; i++ {
+			by, err := change(i)
+			if err != nil {
+				return nil, err
+			}
+			usual = max(usual, by)
+		}
+		now, err := change(len(days) - 1)
+		if err != nil {
+			return nil, err
+		}
+		if now < movedLeast || usual == 0 || now/movedTimes < usual {
+			continue
+		}
+		out = append(out, Finding{ID: string(FoundMoved) + ":" + account.ID + ":" + first.Format("2006-01"), RecordID: account.ID,
+			Says: Fact{Kind: FoundMoved, Name: account.Name, Amount: money.New(now, account.Currency), Day: first}})
+	}
+	return out, nil
+}
+
+// sinceBefore says whether an account has entries up to a day, so that it can have a usual month.
+func (b *books) sinceBefore(accountID string, day time.Time) bool {
+	return slices.ContainsFunc(b.Transactions, func(t domain.Transaction) bool {
+		return t.AccountID == accountID && !dateutil.CalendarDayUTC(t.Date).After(day)
+	})
+}
+
+func (b *books) oldBalances() ([]Finding, error) {
+	settings, err := kernel.Settings(b.r)
+	if err != nil {
+		return nil, err
+	}
+	dismissed, err := storedIn[freshness.Dismissals](b.r, kernel.Values, keyFreshness)
+	if err != nil {
+		return nil, err
+	}
+	var out []Finding
+	for _, account := range freshness.VisibleStaleAccounts(b.Accounts, kernelread.FreshnessWindows(settings), dismissed, b.now) {
+		day := time.Time{}
+		if !account.BalanceAsOf.IsZero() {
+			day = dateutil.RecordedDay(account.BalanceAsOf, b.now)
+		}
+		out = append(out, Finding{ID: string(FoundOldBalance) + ":" + account.ID + ":" + day.Format(time.DateOnly), Fix: FixConfirm, RecordID: account.ID,
+			Says: Fact{Kind: FoundOldBalance, Name: account.Name, Day: day}})
+	}
+	return out, nil
+}
+
+func (b *books) unsorted() ([]Finding, error) {
+	exists := func(id string) bool { _, ok := b.names[id]; return ok }
+	sum, err := kernel.NewSummer(b.r)
+	if err != nil {
+		return nil, err
+	}
+	since, n, latest := dateutil.AddMonthsClamped(b.Today, -unsortedMonths), 0, ""
+	for _, entry := range b.spent.Entries(lookback.Period{From: since, To: b.Today}, lookback.Out) {
+		if !entry.Transaction.NeedsCategory(exists) {
+			continue
+		}
+		amount, err := entry.OwnAmount()
+		if err != nil {
+			return nil, err
+		}
+		if err := sum.Add(amount); err != nil {
+			return nil, err
+		}
+		n, latest = n+1, entry.Transaction.ID
+	}
+	if n == 0 {
+		return nil, nil
+	}
+	return []Finding{{ID: string(FoundUnsorted) + ":" + latest, Fix: FixSort,
+		Says: Fact{Kind: FoundUnsorted, Count: n, Amount: sum.Total().Amount, Currencies: sum.Total().Missing}}}, nil
+}
+
+// unchecked lists the currencies of accounts and recent payments that have no exchange rate.
+func (b *books) unchecked() ([]string, error) {
+	flow, err := b.spent.Flow(lookback.LastMonths(b.Today, movedMonths+1).Until(b.Today))
+	if err != nil {
+		return nil, err
+	}
+	missing := map[string]bool{}
+	for _, code := range slices.Concat(flow.Out.NoRate, flow.In.NoRate) {
+		missing[code] = true
+	}
+	for _, account := range b.Accounts {
+		if !account.Archived && account.Currency != "" && !b.Rates.Has(account.Currency) {
+			missing[account.Currency] = true
+		}
+	}
+	return slices.Sorted(maps.Keys(missing)), nil
+}
+
+// storedIn reads a named value. One that cannot be read counts as never set, so that a damaged
+// preference cannot take the page away.
+func storedIn[T any](r kernel.Reader, values kernel.Keyspace, key string) (T, error) {
+	var value, none T
+	raw, ok, err := kernel.Value(r, values, key)
+	if err != nil || !ok || json.Unmarshal([]byte(raw), &value) != nil {
+		return none, err
+	}
+	return value, nil
+}
+
+// keep saves a named value.
+func keep(tx *kernel.Tx, values kernel.Keyspace, key string, value any) error {
+	raw, err := json.Marshal(value)
+	if err != nil {
+		return err
+	}
+	return kernel.SetValue(tx, values, key, string(raw))
+}

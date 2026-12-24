@@ -1,138 +1,123 @@
 // SPDX-License-Identifier: MIT
 
-// Package sweep evaluates per-account surplus-sweep rules (AC7) into PROPOSED
-// transfers. A rule says "keep checking at $3,000; move the excess to savings
-// monthly"; on its cadence this package computes the sweepable excess and returns
-// a Proposal the UI shows for preview-and-approve. Nothing here executes a
-// transfer — the app never auto-moves money; it renders the proposal on the same
-// approval surface as the payday waterfall (GL1) and only the transfer flow, once
-// the user confirms, mutates the ledger.
+// Package sweep works out what an account holds beyond what it should keep, for the rules that
+// suggest moving the rest to another account and for the monthly automatic transfers.
 //
-// The excess respects earmark integrity (XC7): money virtually reserved against
-// the source account for goals is NOT swept. All amounts are int64 minor units in
-// the source account's currency. Pure Go, unit-tested on native Go.
+// Money that is set aside for goals stays where it is. All amounts are in the currency of the account
+// that sends the money.
 package sweep
 
 import (
+	"fmt"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/goals"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/savings"
+	"github.com/monstercameron/CashFlux/internal/transfer"
+	"github.com/monstercameron/CashFlux/internal/waiting"
 )
 
-// Proposal is a single computed sweep the user can approve. It is plain data; the
-// UI turns it into a transfer via the existing transfer flow on approval.
-type Proposal struct {
-	// RuleID is the sweep rule that produced this proposal.
-	RuleID string
-	// SourceAccountID / DestAccountID are the transfer legs.
-	SourceAccountID string
-	DestAccountID   string
-	// AmountMinor is the excess to move, in the source account's currency minor
-	// units. Always positive when a proposal is returned.
-	AmountMinor int64
-	// Currency is the source account's currency.
-	Currency string
-	// KeepMinor / BalanceMinor / EarmarkedMinor are the inputs, retained so the UI
-	// can show an explainable breakdown ("balance $5,000 − keep $3,000 − earmarked
-	// $500 = sweep $1,500").
-	KeepMinor      int64
-	BalanceMinor   int64
-	EarmarkedMinor int64
+// Fits reports whether a rule can move money from one account to the other: from holds cash, both are
+// in use, and they have the same currency.
+func Fits(from, to domain.Account) bool {
+	return from.ID != to.ID && from.Currency == to.Currency && transfer.CanSend(from) && transfer.CanReceive(to)
 }
 
-// Inputs is the per-rule context the caller supplies from the current data
-// snapshot: the source account's balance and how much of it is earmarked for goals
-// (goals.AccountEarmarkedMinor). Currency is the source account's currency.
-type Inputs struct {
-	BalanceMinor   int64
-	EarmarkedMinor int64
-	Currency       string
-}
-
-// IsDue reports whether a rule's cadence has elapsed as of now. A disabled rule is
-// never due. A rule that has never proposed (empty LastProposed) is due
-// immediately. LastProposed is an RFC3339 or date-only ("2006-01-02") string.
-//
-// The cadence counts calendar days: now and the stamp are each reduced to the calendar date they
-// show in their own location, so a rule falls due on the same local day whatever the time zone and
-// time of day, and agrees with the day arithmetic used to name a sweep's cadence window.
-func IsDue(r domain.SweepRule, now time.Time) bool {
-	if !r.Enabled {
+// Due reports whether a rule may suggest a transfer on a day. After one was approved or dismissed it
+// waits for as many calendar days as its cadence says. Every date counts as the day it shows where it
+// was written.
+func Due(rule domain.SweepRule, today time.Time) bool {
+	if !rule.Enabled {
 		return false
 	}
-	last, ok := parseDate(r.LastProposed)
-	if !ok {
-		return true // never proposed
-	}
-	return !calendarDay(now).Before(calendarDay(last).AddDate(0, 0, r.Cadence.CadenceDays()))
+	last, ok := parseDay(rule.LastProposed)
+	return !ok || !dateutil.CalendarDayUTC(today).Before(last.AddDate(0, 0, rule.Cadence.CadenceDays()))
 }
 
-// calendarDay returns the calendar date t shows in its own location as midnight UTC.
-func calendarDay(t time.Time) time.Time {
-	year, month, day := t.Date()
-	return time.Date(year, month, day, 0, 0, 0, 0, time.UTC)
-}
-
-// ExcessMinor returns the sweepable amount for a rule given its inputs, respecting
-// the keep floor and earmark integrity (XC7). It is never negative. Earmarked money
-// is protected first: only balance above BOTH the keep floor and the earmarked
-// reservation is sweepable.
-func ExcessMinor(r domain.SweepRule, in Inputs) int64 {
-	floor := r.KeepMinor
-	if in.EarmarkedMinor > 0 {
-		floor += in.EarmarkedMinor
-	}
-	excess := in.BalanceMinor - floor
-	if excess < 0 {
-		return 0
-	}
-	return excess
-}
-
-// Propose builds a Proposal for a rule if one is warranted right now: the cadence
-// must be due, source and destination must differ, and the excess must clear the
-// rule's MinSweepMinor threshold (and be positive). The boolean is false when no
-// proposal should surface. now drives the cadence check.
-func Propose(r domain.SweepRule, in Inputs, now time.Time) (Proposal, bool) {
-	if r.SourceAccountID == "" || r.DestAccountID == "" || r.SourceAccountID == r.DestAccountID {
-		return Proposal{}, false
-	}
-	if !IsDue(r, now) {
-		return Proposal{}, false
-	}
-	excess := ExcessMinor(r, in)
-	if excess <= 0 {
-		return Proposal{}, false
-	}
-	min := r.MinSweepMinor
-	if min < 1 {
-		min = 1
-	}
-	if excess < min {
-		return Proposal{}, false
-	}
-	return Proposal{
-		RuleID:          r.ID,
-		SourceAccountID: r.SourceAccountID,
-		DestAccountID:   r.DestAccountID,
-		AmountMinor:     excess,
-		Currency:        in.Currency,
-		KeepMinor:       r.KeepMinor,
-		BalanceMinor:    in.BalanceMinor,
-		EarmarkedMinor:  in.EarmarkedMinor,
-	}, true
-}
-
-// parseDate parses an RFC3339 or date-only timestamp; ok is false on empty/invalid.
-func parseDate(s string) (time.Time, bool) {
-	if s == "" {
-		return time.Time{}, false
-	}
-	if t, err := time.Parse(time.RFC3339, s); err == nil {
-		return t, true
-	}
-	if t, err := time.Parse("2006-01-02", s); err == nil {
-		return t, true
+func parseDay(text string) (time.Time, bool) {
+	for _, layout := range []string{time.RFC3339, time.DateOnly} {
+		if t, err := time.Parse(layout, text); err == nil {
+			return dateutil.CalendarDayUTC(t), true
+		}
 	}
 	return time.Time{}, false
 }
+
+// Reserved returns how much of an account is set aside for goals and other plans. A transfer that was
+// decided and not made yet counts where the money still is (#690). An entry of an older version does
+// not say where that is, and counts at the account it is for. It fails when a part of it cannot be
+// converted, because sweeping would then take money that is spoken for.
+func Reserved(account domain.Account, all []domain.Goal, earmarks []domain.Earmark, rates currency.Rates) (money.Money, error) {
+	position := goals.BuildAccountReservations(all, []domain.Account{account}, nil, rates).ByAccount[account.ID]
+	if !position.ReservedKnown {
+		return money.Money{}, position.Err
+	}
+	var aside []money.Money
+	var leaving []domain.Earmark
+	for _, earmark := range earmarks {
+		switch {
+		case earmark.FromID == account.ID:
+			leaving = append(leaving, earmark)
+		case earmark.FromID == "" && earmark.DestinationID == account.ID:
+			aside = append(aside, waiting.Amount(earmark))
+		}
+	}
+	leaves, err := waiting.Leaving(leaving, func(string, string) money.Money { return money.Money{} })
+	if err != nil {
+		return money.Money{}, fmt.Errorf("money that leaves %q: %w", account.ID, err)
+	}
+	if amount, ok := leaves[account.ID]; ok {
+		aside = append(aside, amount)
+	}
+	total := position.Reserved
+	for _, amount := range aside {
+		converted, err := rates.Convert(amount, account.Currency)
+		if err != nil {
+			return money.Money{}, fmt.Errorf("money set aside in %q: %w", account.ID, err)
+		}
+		if total, err = total.Add(converted); err != nil {
+			return money.Money{}, fmt.Errorf("money set aside in %q: %w", account.ID, err)
+		}
+	}
+	return total, nil
+}
+
+// Excess returns what can leave a balance while keep and the reserved money stay. It is never negative.
+func Excess(balance, keep, reserved int64) (int64, error) {
+	floor, err := money.Add(keep, max(0, reserved))
+	if err != nil {
+		return 0, err
+	}
+	if balance <= floor {
+		return 0, nil
+	}
+	return money.Sub(balance, floor)
+}
+
+// RoundUps returns what rounding every expense of an account in [start, end) up to a multiple of step
+// adds up to. Balance corrections are not expenses.
+func RoundUps(transactions []domain.Transaction, accountID string, step int64, start, end time.Time) (int64, error) {
+	var total int64
+	for _, t := range transactions {
+		if t.AccountID != accountID || !t.IsExpense() || t.IsBalanceCheckpoint() || !dateutil.InRange(t.Date, start, end) {
+			continue
+		}
+		spent, err := money.Sub(0, t.Amount.Amount)
+		if err != nil {
+			return 0, err
+		}
+		if total, err = money.Add(total, savings.RoundUpDelta(spent, step)); err != nil {
+			return 0, err
+		}
+	}
+	return total, nil
+}
+
+// Unit returns what rounding up by the size 1 means for an account, in the smallest units that the
+// household counts its currency in: one whole unit, or a hundred for a currency without decimals, where
+// rounding to 1 would do nothing.
+func Unit(code string, units currency.Units) int64 { return max(units.Whole(code), 100) }

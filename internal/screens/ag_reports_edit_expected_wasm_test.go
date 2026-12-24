@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -254,7 +255,7 @@ func TestAssistantExpectedUpdateUnknownFXAndChangedRatesRefuse(t *testing.T) {
 	assistantUpdateRejectUnchanged(t, app, tool, raw)
 	s := app.Settings()
 	s.BaseCurrency = "USD"
-	s.FXRates = map[string]float64{"EUR": 2}
+	s.FXRates = currency.Quotes(map[string]float64{"EUR": 2})
 	if err := app.PutSettings(s); err != nil {
 		t.Fatal(err)
 	}
@@ -262,7 +263,7 @@ func TestAssistantExpectedUpdateUnknownFXAndChangedRatesRefuse(t *testing.T) {
 	if strings.Contains(preview, "Can't prepare") || !strings.Contains(preview, "4.00 USD") {
 		t.Fatal(preview)
 	}
-	s.FXRates = map[string]float64{"EUR": 3}
+	s.FXRates = currency.Quotes(map[string]float64{"EUR": 3})
 	if err := app.PutSettings(s); err != nil {
 		t.Fatal(err)
 	}

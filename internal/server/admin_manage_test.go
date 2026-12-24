@@ -140,7 +140,7 @@ func TestAdminUserDetail(t *testing.T) {
 	if resp.ID != "ua" || resp.Email != "alice@example.com" {
 		t.Errorf("identity = %+v", resp)
 	}
-	if resp.SubscriptionPlan != "monthly" || resp.SubscriptionStatus != "active" {
+	if resp.SubscriptionPlan != planMonthly || resp.SubscriptionStatus != "active" {
 		t.Errorf("subscription = %q/%q, want monthly/active", resp.SubscriptionPlan, resp.SubscriptionStatus)
 	}
 	if resp.UsageTodayRequests != 5 || resp.UsageTodayTokens != 105 {
@@ -270,6 +270,51 @@ func TestAdminUserSetPlanRejectsBadStatus(t *testing.T) {
 	sub, ok, _ := store.GetSubscription("ua")
 	if !ok || sub.Status != "active" {
 		t.Errorf("status = %q, want unchanged active", sub.Status)
+	}
+}
+
+func TestAdminUserSetPlanCanceledVsRevoked(t *testing.T) {
+	adminToken := "admin-secret"
+	mux, store := newAdminTestMux(t, resolvedAdminID(adminToken))
+	seedAdminFixture(t, store) // ua: monthly/active
+	now := time.Now().UTC()
+	periodEnd := now.Add(20 * 24 * time.Hour)
+	if err := store.PutSubscription(Subscription{
+		UserID:               "ua",
+		Provider:             "stripe",
+		ProviderCustomer:     "cus_ua",
+		ProviderSubscription: "sub_ua",
+		Status:               "active",
+		Plan:                 "annual",
+		CurrentPeriodEnd:     periodEnd,
+		UpdatedAt:            now,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	w := adminReq(t, mux, http.MethodPost, "/v1/admin/users/ua/plan", adminToken, `{"status":"canceled"}`)
+	if w.Code != http.StatusOK {
+		t.Fatalf("canceled status = %d, want 200; body: %s", w.Code, w.Body.String())
+	}
+	var resp AdminActionResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	if !strings.Contains(resp.Detail, "access continues until") || !strings.Contains(resp.Detail, "revoked") {
+		t.Fatalf("canceled detail = %q, want note about remaining period and revoked", resp.Detail)
+	}
+	sub, ok, err := store.GetSubscription("ua")
+	if err != nil || !ok || sub.Status != "canceled" || !subscriptionCloudActive(sub, now) {
+		t.Fatalf("after canceled: %+v (ok=%v err=%v), want canceled+active until period end", sub, ok, err)
+	}
+
+	w = adminReq(t, mux, http.MethodPost, "/v1/admin/users/ua/plan", adminToken, `{"status":"revoked"}`)
+	if w.Code != http.StatusOK {
+		t.Fatalf("revoked status = %d, want 200; body: %s", w.Code, w.Body.String())
+	}
+	sub, ok, err = store.GetSubscription("ua")
+	if err != nil || !ok || sub.Status != "revoked" || subscriptionCloudActive(sub, now) {
+		t.Fatalf("after revoked: %+v (ok=%v err=%v), want revoked+inactive immediately", sub, ok, err)
 	}
 }
 

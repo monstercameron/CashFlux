@@ -40,7 +40,7 @@ func TestTQ1ApplyRulesPreservesCategoriesAndReviewedRows(t *testing.T) {
 				{ID: "bill-only", Match: "cafe", SetBillAccountID: "bill"},
 				{ID: "category", Match: "cafe", SetCategoryID: "food"},
 			} {
-				if err := a.PutRule(r); err != nil {
+				if err := a.Store().PutRule(r); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -60,10 +60,11 @@ func TestTQ1ApplyRulesPreservesCategoriesAndReviewedRows(t *testing.T) {
 
 func TestTQ1EntryCategoryRuleIgnoresCategorylessRule(t *testing.T) {
 	a := newApp(t, false)
-	if err := a.PutRule(rules.Rule{ID: "bill", Match: "cafe", SetBillAccountID: "bill-account"}); err != nil {
+	putCat(t, a, "food", "Food", domain.KindExpense)
+	if err := a.Store().PutRule(rules.Rule{ID: "bill", Match: "cafe", SetBillAccountID: "bill-account"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.PutRule(rules.Rule{ID: "category", Match: "cafe", SetCategoryID: "food"}); err != nil {
+	if err := a.Store().PutRule(rules.Rule{ID: "category", Match: "cafe", SetCategoryID: "food"}); err != nil {
 		t.Fatal(err)
 	}
 	got := a.AutoCategorizeTransaction(domain.Transaction{Payee: "Cafe", Desc: "Cafe", Amount: money.New(-500, "USD"), Date: thisMonth()})
@@ -79,7 +80,8 @@ func TestTQ1CategorylessBackfillPreservesExistingCategory(t *testing.T) {
 	if err := a.PutTransaction(tx); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.PutRule(rules.Rule{ID: "bill-only", Match: "cafe", SetBillAccountID: "bill", RenameDesc: "Coffee"}); err != nil {
+	putAccount(t, a, "bill", "Card")
+	if err := a.Store().PutRule(rules.Rule{ID: "bill-only", Match: "cafe", SetBillAccountID: "bill", RenameDesc: "Coffee"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := a.ApplyRules(); err != nil {
@@ -105,7 +107,8 @@ func TestTQ1ApplyRulesHonorsRoleGuardAndValidation(t *testing.T) {
 		if err := a.store.PutTransaction(domain.Transaction{ID: "invalid", AccountID: "acc1", Date: thisMonth(), Payee: "Cafe", Amount: money.New(-500, "USD")}); err != nil {
 			t.Fatal(err)
 		}
-		if err := a.PutRule(rules.Rule{ID: "category", Match: "cafe", SetCategoryID: "food"}); err != nil {
+		putCat(t, a, "food", "Food", domain.KindExpense)
+		if err := a.Store().PutRule(rules.Rule{ID: "category", Match: "cafe", SetCategoryID: "food"}); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := a.ApplyRules(); err == nil {

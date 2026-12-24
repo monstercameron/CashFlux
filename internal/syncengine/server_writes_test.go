@@ -40,16 +40,27 @@ func TestServerWriteCallSitesAreAudited(t *testing.T) {
 	}
 
 	want := map[string]bool{
-		// Worker binary-framing proxies (do not initiate writes themselves).
+		// Worker and serverlink binary-framing proxies (do not initiate writes themselves).
 		"cmd/cashflux-services/main.go handleUnary -> MethodSyncPutWorkspace":    true,
 		"cmd/cashflux-services/main.go handleUnary -> MethodBlobSyncPutSnapshot": true,
 		"internal/app/rpcworker.go invokeWorkerRPC -> MethodSyncPutWorkspace":    true,
 		"internal/app/rpcworker.go invokeWorkerRPC -> MethodBlobSyncPutSnapshot": true,
+		"internal/serverlink/carry.go <pkg> -> MethodSyncPutWorkspace":           true,
+		"internal/serverlink/carry.go <pkg> -> MethodBlobSyncPutSnapshot":        true,
+
+		// The GoWebFrameWire caller carries what the engine and websync hand it (does not initiate writes itself).
+		"internal/serverlink/wire.go <pkg> -> MethodBlobSyncAppendChanges":                 true,
+		"internal/serverlink/wire.go <pkg> -> MethodBlobSyncDelete":                        true,
+		"internal/serverlink/wire.go InvokeWithBinaryRequest -> MethodBlobSyncPutSnapshot": true,
+		"internal/serverlink/wire.go InvokeWithBinaryRequest -> PutSnapshot":               true,
 
 		// v2 BlobSync transport and engine (all guarded by pull-before-push,
-		// ExpectedHead server check, snapshotNewer, and BatchFormatVersion check).
+		// store.Newer, and BatchFormatVersion check; websync also gates on AllowUpload).
 		"internal/app/sync_v2_adapter.go AppendChanges -> MethodBlobSyncAppendChanges": true,
 		"internal/app/sync_v2_adapter.go PutSnapshot -> MethodBlobSyncPutSnapshot":     true,
+		"internal/websync/engine.go AppendChanges -> MethodBlobSyncAppendChanges":      true,
+		"internal/websync/engine.go PutSnapshot -> MethodBlobSyncPutSnapshot":          true,
+		"internal/websync/sync.go DeleteServerCopy -> MethodBlobSyncDelete":            true,
 		"internal/syncengine/engine.go pushOutboxLocked -> AppendChanges":              true,
 		"internal/syncengine/engine.go maybeUploadSnapshotLocked -> PutSnapshot":       true,
 

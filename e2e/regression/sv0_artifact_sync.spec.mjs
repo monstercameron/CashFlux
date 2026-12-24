@@ -118,7 +118,7 @@ test("encrypted file and later edits sync across both devices", async ({ app, br
   // months earlier for UI screenshots and would make this edit look stale.
   await app.clock.setFixedTime(new Date());
   const suffix = crypto.randomUUID().slice(0, 8);
-  const filename = `private-receipt-${suffix}.png`;
+  const filename = `private-receipt-${suffix}`;
   const pixels = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=", "base64");
   const user = { username: `sv0-file-${suffix}`, password: `CashFlux-F-${suffix}-Pass!` };
   await createPasswordAccount(request, server.origin, user.username, user.password);
@@ -160,9 +160,9 @@ test("encrypted file and later edits sync across both devices", async ({ app, br
   await nav(app, "/artifacts");
   const [chooser] = await Promise.all([
     app.waitForEvent("filechooser", { timeout: 20_000 }),
-    app.getByRole("button", { name: /upload image/i }).click({ timeout: 20_000 }),
+    app.getByTestId("artifact-add").click({ timeout: 20_000 }),
   ]);
-  await chooser.setFiles({ name: filename, mimeType: "image/png", buffer: pixels });
+  await chooser.setFiles({ name: filename + ".png", mimeType: "image/png", buffer: pixels });
   const uploadedName = app.getByTestId("artifact-name").filter({ hasText: filename });
   await expect(uploadedName).toBeVisible();
   const uploadedRow = app.locator(".row").filter({ has: uploadedName });

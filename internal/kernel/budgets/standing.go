@@ -1,0 +1,140 @@
+// SPDX-License-Identifier: MIT
+
+package budgets
+
+import (
+	"cmp"
+	"slices"
+
+	"github.com/monstercameron/CashFlux/internal/budgeting"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
+	"github.com/monstercameron/CashFlux/internal/money"
+)
+
+// Standing is how a budget is doing, in the words of its row.
+type Standing string
+
+// The standings of a budget that is spent from. HeadingOver looks at the pace of spending;
+// ShortForBills means that bills still to be paid need more than is left, and ForBills that they
+// need all of it. UsedUp has nothing left, Ended is over, and Planned has not begun.
+const (
+	OverLimit     Standing = "over"
+	ShortForBills Standing = "short-for-bills"
+	HeadingOver   Standing = "heading-over"
+	NearlyUsed    Standing = "near"
+	Fine          Standing = "fine"
+	UsedUp        Standing = "all-used"
+	ForBills      Standing = "for-bills"
+	Ended         Standing = "ended"
+	Planned       Standing = "planned"
+)
+
+// The standings of a budget that saves up, which can be Planned as well.
+const (
+	StillSaving Standing = "saving"
+	Reached     Standing = "reached"
+	FellShort   Standing = "fell-short"
+)
+
+// Unknown is the standing of a budget without figures.
+const Unknown Standing = "unknown"
+
+// nearPercent is from when on everyday spending is NearlyUsed, as for budgets.
+const nearPercent = int(budgeting.DefaultNearThreshold * 100)
+
+// Group is the part of the list a budget belongs to.
+type Group string
+
+// The groups, in the order they are shown.
+const (
+	NeedsLook Group = "look"
+	InOrder   Group = "track"
+	SavingUp  Group = "saving"
+	NoFigures Group = "unknown"
+)
+
+// Group returns the part of the list the budget belongs to.
+func (l Line) Group() Group {
+	switch {
+	case l.Standing == Unknown:
+		return NoFigures
+	case l.Saving:
+		return SavingUp
+	case slices.Contains(needLook, l.Standing):
+		return NeedsLook
+	}
+	return InOrder
+}
+
+// needLook are the standings that need a look, the worst first.
+var needLook = []Standing{OverLimit, ShortForBills, HeadingOver, NearlyUsed}
+
+// stand works out the standing of a budget and where today is in its period.
+func (p picture) stand(line *Line) {
+	today := dateutil.DayStart(p.now)
+	line.Days = dateutil.DaysBetween(line.From, line.To) + 1
+	begun, ended := !today.Before(line.From), today.After(line.To)
+	if begun && !ended {
+		line.Day = dateutil.DaysBetween(line.From, today) + 1
+		line.DaysLeft, line.Elapsed = line.Days-line.Day, line.Day*100/line.Days
+	}
+	if line.State == Unavailable {
+		line.Standing = Unknown
+		return
+	}
+	line.By = money.Zero(line.Left.Currency)
+	open := line.Left.IsPositive()
+	switch {
+	case line.Saving && !open && line.Spent.IsPositive():
+		line.Standing = Reached
+	case line.Saving && ended:
+		line.Standing, line.By = FellShort, line.Left
+	case line.Saving && begun:
+		line.Standing, line.By = StillSaving, line.Left
+	case line.Left.IsNegative() && !line.Saving:
+		line.Standing, line.By = OverLimit, line.Left.Abs()
+	case !begun:
+		line.Standing = Planned
+	case ended:
+		line.Standing = Ended
+	case line.Free.IsNegative():
+		line.Standing, line.By = ShortForBills, line.Free.Abs()
+	case line.ProjectedOver.IsPositive():
+		line.Standing, line.By = HeadingOver, line.ProjectedOver
+	case !open && line.Spent.IsPositive():
+		line.Standing = UsedUp
+	case open && line.Free.IsZero():
+		line.Standing = ForBills
+	case line.State == Near:
+		line.Standing = NearlyUsed
+	default:
+		line.Standing = Fine
+	}
+}
+
+// standPool judges the amount for everyday spending like a budget for the days in view.
+func (p picture) standPool(pool *Pool) {
+	line := Line{From: p.from, To: lastDay(p.to), Limit: pool.Target, Spent: pool.Spent, Left: pool.Left, Free: pool.Left, State: Unavailable}
+	if pool.Target.IsPositive() {
+		line.State, line.Percent = OnTrack, budgeting.PercentSpent(pool.Spent, pool.Target)
+		if line.Percent >= nearPercent {
+			line.State = Near
+		}
+	}
+	p.stand(&line)
+	pool.Standing, pool.By, pool.Percent = line.Standing, line.By, line.Percent
+	pool.Day, pool.Days, pool.DaysLeft, pool.Elapsed = line.Day, line.Days, line.DaysLeft, line.Elapsed
+}
+
+// sortLines puts the groups in their order, what needs a look by how bad it is and the rest by name.
+func sortLines(lines []Line) {
+	groups := []Group{NeedsLook, InOrder, SavingUp, NoFigures}
+	slices.SortStableFunc(lines, func(a, b Line) int {
+		group := a.Group()
+		order := cmp.Compare(slices.Index(groups, group), slices.Index(groups, b.Group()))
+		if order == 0 && group == NeedsLook {
+			order = cmp.Or(cmp.Compare(slices.Index(needLook, a.Standing), slices.Index(needLook, b.Standing)), cmp.Compare(b.Percent, a.Percent))
+		}
+		return cmp.Or(order, cmp.Compare(a.Name, b.Name), cmp.Compare(a.ID, b.ID))
+	})
+}

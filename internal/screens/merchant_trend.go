@@ -26,7 +26,7 @@ func toBaseMag(app *appstate.App, m money.Money, base string) (int64, bool) {
 	if m.Currency == "" || m.Currency == base {
 		return absMinor(m.Amount), true
 	}
-	rates := currency.Rates{Base: base, Rates: app.Settings().FXRates}
+	rates := app.Settings().RatesIn(base)
 	v, err := currency.ConvertBetween(m.Amount, m.Currency, base, rates)
 	if err != nil {
 		return 0, false
@@ -46,7 +46,7 @@ func computeMerchantStats(app *appstate.App, merchant string) (merchantstats.Sta
 	if base == "" {
 		base = "USD"
 	}
-	rates := currency.Rates{Base: base, Rates: app.Settings().FXRates}
+	rates := app.Settings().RatesIn(base)
 	resolver := app.PayeeResolver()
 	target := strings.ToLower(merchant)
 

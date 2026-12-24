@@ -11,25 +11,21 @@
 package appstate
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
-	"errors"
 	"fmt"
 	"strings"
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/id"
-	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
-	"github.com/monstercameron/CashFlux/internal/txnclassify"
+	"github.com/monstercameron/CashFlux/internal/transfer"
+	"github.com/monstercameron/CashFlux/internal/transferpair"
 	"github.com/monstercameron/CashFlux/internal/validate"
 )
 
 // ErrTransferRateUnavailable identifies a cross-currency transfer that cannot
 // be priced from the saved rates and has no user-supplied received amount.
-var ErrTransferRateUnavailable = errors.New("transfer: exchange rate unavailable; enter the amount received")
+var ErrTransferRateUnavailable = transfer.ErrNoRate
 
 // TransferParams holds the caller-supplied inputs for a transfer pair.
 type TransferParams struct {
@@ -73,7 +69,7 @@ type TransferParams struct {
 // one account and not the other: the legs stopped summing to zero, so the net
 // total moved by the edit even though no money entered or left the household, and
 // every downstream figure that sums transactions inherited the error. It also
-// broke delete-both, because isReciprocalTransferLeg matches on equal dates and
+// broke delete-both, because the two sides are found by equal dates and
 // exactly opposite amounts — an edited leg no longer looks reciprocal, so deleting
 // it silently orphaned its counterpart.
 //
@@ -152,38 +148,9 @@ func (a *App) PutTransactionWithTransferPairReceived(prior, next domain.Transact
 	return nil
 }
 
+// transferPartner returns the other side of a transfer.
 func (a *App) transferPartner(prior domain.Transaction) (domain.Transaction, bool) {
-	rates := a.transactionPairRates()
-	accounts := a.Accounts()
-	for _, txn := range a.Transactions() {
-		if txn.ID == prior.ID {
-			continue
-		}
-		if prior.TransferGroupID != "" && txn.TransferGroupID == prior.TransferGroupID && txn.IsTransfer() && txn.AccountID == prior.TransferAccountID && txn.TransferAccountID == prior.AccountID {
-			return txn, true
-		}
-		// Normalize the amounts to the same currency before the account-aware
-		// legacy match. Explicit groups never fall back to resemblance.
-		if prior.TransferGroupID == "" && txn.TransferGroupID == "" && prior.IsTransfer() &&
-			txn.TransferAccountID == prior.AccountID && prior.Date.Equal(txn.Date) {
-			left, right := prior, txn
-			if left.Amount.Currency != right.Amount.Currency {
-				var err error
-				left.Amount, err = rates.Convert(left.Amount, rates.Base)
-				if err != nil {
-					continue
-				}
-				right.Amount, err = rates.Convert(right.Amount, rates.Base)
-				if err != nil {
-					continue
-				}
-			}
-			if match, ok := txnclassify.FindReciprocal(left, prior.TransferAccountID, []domain.Transaction{right}, accounts...); ok && match.Exact {
-				return txn, true
-			}
-		}
-	}
-	return domain.Transaction{}, false
+	return transferpair.OtherSide(prior, a.Transactions(), a.transactionPairRates(), a.Accounts()...)
 }
 
 // mirroredLegAmount converts the edited magnitude to the partner's currency,
@@ -272,14 +239,19 @@ func (a *App) CreateTransferPair(p TransferParams) (outID, inID string, err erro
 	if p.Date.IsZero() {
 		p.Date = a.clock()
 		// A retry without a date keeps the date its first attempt booked.
-		if existing, found, gerr := a.store.GetTransaction(transferID(p.OperationID, "out")); gerr == nil && found {
+		if existing, found, gerr := a.store.GetTransaction(transfer.RowID(p.OperationID, "out")); gerr == nil && found {
 			p.Date = existing.Date
 		}
 	}
-	txns, outID, inID, err := buildTransferRows(p, fromAcc, toAcc, a.transactionPairRates())
+	rows, err := transfer.Build(fromAcc, toAcc, transfer.Details{
+		ID: p.OperationID, Amount: p.AmountMinor, Received: p.ReceivedMinor, Fee: p.FeeMinor,
+		Date: p.Date, Description: p.Desc, Source: p.Source,
+	}, a.transactionPairRates())
 	if err != nil {
 		return "", "", err
 	}
+	txns := rows.All()
+	outID, inID = rows.Out.ID, rows.In.ID
 	if err := a.roleGuard(); err != nil {
 		return "", "", err
 	}
@@ -298,31 +270,10 @@ func (a *App) CreateTransferPair(p TransferParams) (outID, inID string, err erro
 	}
 	if committed {
 		a.log.Info("transfer committed", "operation_id", p.OperationID, "ids", []string{outID, inID})
+		a.settleLoans(inID)
 		a.fireTxnMutated()
 	}
 	return outID, inID, nil
-}
-
-func transferID(operationID, leg string) string {
-	sum := sha256.Sum256([]byte(operationID))
-	return "transfer-" + hex.EncodeToString(sum[:16]) + "-" + leg
-}
-
-func transferGroupID(p TransferParams, when time.Time, desc string, source domain.TxnSource) string {
-	payload := fmt.Sprintf("%s|%s|%s|%d|%d|%d|%s|%s|%s", p.OperationID, p.FromAccountID, p.ToAccountID,
-		p.AmountMinor, p.ReceivedMinor, p.FeeMinor, when.UTC().Format(time.RFC3339Nano), desc, source)
-	sum := sha256.Sum256([]byte(payload))
-	return "transfer-group-" + hex.EncodeToString(sum[:16])
-}
-
-// liabilityPaymentMinor signs a payment using the account's fixed convention, so
-// live balances never decide the direction, including at zero and after an
-// overpayment.
-func liabilityPaymentMinor(acc domain.Account, amountMinor int64) int64 {
-	if amountMinor < 0 {
-		amountMinor = -amountMinor
-	}
-	return acc.InflowSign() * amountMinor
 }
 
 // transferAccounts resolves the two accounts of a transfer pair.
@@ -336,112 +287,4 @@ func (a *App) transferAccounts(fromID, toID string) (fromAcc, toAcc domain.Accou
 		return domain.Account{}, domain.Account{}, fmt.Errorf("transfer: destination account %q not found", toID)
 	}
 	return fromAcc, toAcc, nil
-}
-
-// transferLegs books outgoing and incoming money using each account's fixed
-// convention. Liability sources increase debt (cash advances); destinations
-// reduce debt (payments). Cross-currency legs require saved rates or an explicit
-// receivedMinor magnitude; same-currency legs always share a magnitude.
-func (a *App) transferLegs(fromAcc, toAcc domain.Account, amountMinor, receivedMinor int64) (fromMoney, toMoney money.Money, err error) {
-	return transferLegsWithRates(fromAcc, toAcc, amountMinor, receivedMinor, a.transactionPairRates())
-}
-
-func transferLegsWithRates(fromAcc, toAcc domain.Account, amountMinor, receivedMinor int64, rates currency.Rates) (fromMoney, toMoney money.Money, err error) {
-	fromMoney = money.New(-fromAcc.InflowSign()*amountMinor, fromAcc.Currency)
-	toMoney = money.New(amountMinor, toAcc.Currency)
-	if fromAcc.Currency != toAcc.Currency {
-		if receivedMinor > 0 {
-			toMoney = money.New(receivedMinor, toAcc.Currency)
-		} else {
-			srcAbs := money.New(amountMinor, fromAcc.Currency)
-			conv, cerr := rates.Convert(srcAbs, toAcc.Currency)
-			if cerr != nil {
-				return money.Money{}, money.Money{}, fmt.Errorf("%w: %s to %s", ErrTransferRateUnavailable, fromAcc.Currency, toAcc.Currency)
-			}
-			toMoney = conv
-		}
-	}
-	if toAcc.Class == domain.ClassLiability {
-		toMoney.Amount = liabilityPaymentMinor(toAcc, toMoney.Amount)
-	}
-	return fromMoney, toMoney, nil
-}
-
-// TransferPreview reports what a transfer pair would do to both booked
-// balances, before anything posts. Amounts are in each account's own currency.
-type TransferPreview struct {
-	// FromBefore/FromAfter are the source account's booked balance now and
-	// after the out leg.
-	FromBefore, FromAfter money.Money
-	// ToBefore/ToAfter are the destination account's booked balance now and
-	// after the in leg (FX-converted and liability-signed like the real post).
-	ToBefore, ToAfter money.Money
-}
-
-// PreviewTransferPair computes the before/after balances a CreateTransferPair
-// call with the same params would produce, without writing anything. It builds the
-// legs with the same function CreateTransferPair uses and applies them with the same
-// signed fee, so the figures match what posts for the same ledger and rates.
-func (a *App) PreviewTransferPair(p TransferParams) (TransferPreview, error) {
-	if err := a.ready(); err != nil {
-		return TransferPreview{}, err
-	}
-	if p.FromAccountID == "" || p.ToAccountID == "" {
-		return TransferPreview{}, fmt.Errorf("transfer preview: both accounts are required")
-	}
-	if p.FromAccountID == p.ToAccountID {
-		return TransferPreview{}, fmt.Errorf("transfer preview: source and destination accounts must differ")
-	}
-	if p.AmountMinor <= 0 {
-		return TransferPreview{}, fmt.Errorf("transfer preview: amount must be greater than zero")
-	}
-	if p.ReceivedMinor < 0 || p.FeeMinor < 0 {
-		return TransferPreview{}, fmt.Errorf("transfer preview: received amount and fee must not be negative")
-	}
-	fromAcc, toAcc, err := a.transferAccounts(p.FromAccountID, p.ToAccountID)
-	if err != nil {
-		return TransferPreview{}, err
-	}
-	if fromAcc.Archived || toAcc.Archived {
-		return TransferPreview{}, fmt.Errorf("transfer preview: archived accounts cannot be used")
-	}
-	txns := a.Transactions()
-	fromBal, err := ledger.Balance(fromAcc, txns)
-	if err != nil {
-		return TransferPreview{}, fmt.Errorf("transfer preview: source balance: %w", err)
-	}
-	toBal, err := ledger.Balance(toAcc, txns)
-	if err != nil {
-		return TransferPreview{}, fmt.Errorf("transfer preview: destination balance: %w", err)
-	}
-	fromMoney, toMoney, err := a.transferLegs(fromAcc, toAcc, p.AmountMinor, p.ReceivedMinor)
-	if err != nil {
-		return TransferPreview{}, err
-	}
-	return transferPreviewBalances(fromAcc, toAcc, fromBal, toBal, fromMoney, toMoney, p.FeeMinor)
-}
-
-// transferPreviewBalances applies a transfer's two legs and its fee to the booked balances of
-// both accounts. The fee is the signed row the transfer posts on the source account, and every
-// addition is checked for overflow.
-func transferPreviewBalances(from, to domain.Account, fromBal, toBal, fromLeg, toLeg money.Money, feeMinor int64) (TransferPreview, error) {
-	feeDelta := int64(0)
-	if feeMinor > 0 {
-		feeDelta = -from.InflowSign() * feeMinor
-	}
-	fromAfter, err := checkedAdd(fromBal.Amount, fromLeg.Amount)
-	if err == nil {
-		fromAfter, err = checkedAdd(fromAfter, feeDelta)
-	}
-	if err != nil {
-		return TransferPreview{}, fmt.Errorf("transfer preview: source balance overflows")
-	}
-	toAfter, err := checkedAdd(toBal.Amount, toLeg.Amount)
-	if err != nil {
-		return TransferPreview{}, fmt.Errorf("transfer preview: destination balance overflows")
-	}
-	return TransferPreview{
-		FromBefore: fromBal, FromAfter: money.New(fromAfter, from.Currency),
-		ToBefore: toBal, ToAfter: money.New(toAfter, to.Currency),
-	}, nil
 }

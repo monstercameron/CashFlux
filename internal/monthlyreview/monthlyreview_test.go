@@ -29,6 +29,14 @@ func TestAStepWithNothingInItIsSkippedNotShownEmpty(t *testing.T) {
 	}
 }
 
+// A goal that cannot be worked out is worth a step, even when no other goal needs a decision.
+func TestAGoalThatWasLeftOutIsShown(t *testing.T) {
+	a := Availability{GoalsLeftOut: 1}
+	if steps := VisibleSteps(a); !Worthwhile(a) || len(steps) != 3 || steps[1] != StepGoals {
+		t.Errorf("steps %v, worth it %v", steps, Worthwhile(a))
+	}
+}
+
 func TestTheRecapAndTheCloseAreAlwaysThere(t *testing.T) {
 	// The recap is the orientation everything else depends on; the close is what
 	// makes the review feel finished rather than abandoned.

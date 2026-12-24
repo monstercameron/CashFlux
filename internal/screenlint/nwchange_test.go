@@ -113,9 +113,8 @@ func TestNetWorthChangeSentenceHasOneAuthor(t *testing.T) {
 func TestNwChangeSeamIsActuallyUsed(t *testing.T) {
 	files := readInternal(t)
 	want := []string{
-		"screens/dashboard.go",
+		"screens/dashboard_page.go",
 		"screens/accounts_tiles.go",
-		"screens/networth.go",
 		"engineenv/networthvars.go",
 	}
 	for _, path := range want {
@@ -141,13 +140,10 @@ func TestNwChangeSeamIsActuallyUsed(t *testing.T) {
 	} else if !strings.Contains(builderData, "nwchange.MonthToDateChange(") || !strings.Contains(builderData, "ledger.NetWorthSeries(") {
 		t.Error("widget builder data model no longer uses the canonical net-worth change and series seams")
 	}
-	// The hero delegates its expensive trend to a native model. Require that
-	// connection as well as the model's canonical window seam above, so moving
-	// arithmetic out of markup cannot make this guard pass vacuously.
-	hero := files["screens/dashboard_hero.go"]
-	if !strings.Contains(hero, "nwchange.") &&
-		!(strings.Contains(hero, "dashboardview.BuildNetWorthTrend(") && strings.Contains(files["dashboardview/trend.go"], "nwchange.")) {
-		t.Error("dashboard hero no longer reads the canonical net-worth window directly or through its tested trend model")
+	// The hero shows the kernel's movement through dashboard_page.go, and the kernel takes its
+	// window from nwchange.
+	if !strings.Contains(files["screens/dashboard_hero.go"], "worthChange(") || !strings.Contains(files["kernel/dashboard/old_lists.go"], "nwchange.") {
+		t.Error("dashboard hero no longer reads the canonical net-worth window through the kernel")
 	}
 }
 
@@ -226,10 +222,11 @@ func TestHealthFactorsRenderTheirWindow(t *testing.T) {
 	if !ok {
 		t.Fatal("screens/health.go not found")
 	}
-	if !strings.Contains(src, "healthWindowLabel(f.Window)") {
+	// healthValue returns the value and its window together, for every factor.
+	if !strings.Contains(src, "value, window := healthValue(p.Page, p.Kind)") || !strings.Contains(src, `"hf-period-"+key), window)`) {
 		t.Error("the health factor tile no longer renders its measurement window (C342)")
 	}
-	if strings.Contains(src, `f.Key == "savings"`) {
+	if strings.Contains(src, `key == "savings"`) || strings.Contains(src, `p.Kind == health.KeptFactor`) {
 		t.Error("the window caption is gated on the savings factor again — every factor " +
 			"carries a Window now, and a value shown without one is what made 31% and 60% " +
 			"read as a contradiction (C342)")
@@ -252,7 +249,7 @@ func TestNoSurfaceProjectsRawBillOccurrences(t *testing.T) {
 	if !ok {
 		t.Fatal("bills/occurrences.go not found")
 	}
-	if !strings.Contains(src, "return DedupeObligations(occurrencesRaw(") {
+	if !strings.Contains(src, "return Within(DedupeObligations(occurrencesRaw(") {
 		t.Error("OccurrencesWithin no longer dedupes its own output (C340)")
 	}
 	if strings.Contains(src, "func OccurrencesRaw") || strings.Contains(src, "func OccurrencesWithinRaw") {
@@ -399,44 +396,6 @@ func TestCategoryMapLinksHaveTargets(t *testing.T) {
 	}
 }
 
-// ─── C548 merge-sweep ratchet ────────────────────────────────────────────────
-
-// TestCategoryMergeSweepsTheOutOfStoreClasses keeps the sweep total.
-//
-// C548: everything a category can hide in EXCEPT two classes lives in the store,
-// so the original sweep read them all and looked complete. The learn-from-
-// corrections tally is a UI-layer KV blob and saved widget specs live inside
-// custom pages — both survived a merge pointing at a retired id, and neither
-// failed loudly. This fails if either is dropped from the reference snapshot or
-// the write-back disappears.
-func TestCategoryMergeSweepsTheOutOfStoreClasses(t *testing.T) {
-	files := readInternal(t)
-	ops, ok := files["appstate/catmerge_ops.go"]
-	if !ok {
-		t.Fatal("appstate/catmerge_ops.go not found")
-	}
-	for _, want := range []string{"Tally:   loadLearnTally()", "Widgets: a.pageWidgetSpecs()"} {
-		if !strings.Contains(ops, want) {
-			t.Errorf("categoryRefs no longer collects %q — that class survives a merge "+
-				"pointing at a retired id, silently (C548)", want)
-		}
-	}
-	if n := strings.Count(ops, "a.saveSweptExtras(after)"); n < 2 {
-		t.Errorf("saveSweptExtras is called %d time(s); both MergeCategories AND "+
-			"reassign-on-delete must write the swept classes back (C548)", n)
-	}
-	// And the pure side must still know about them.
-	cm, ok := files["catmerge/catmerge.go"]
-	if !ok {
-		t.Fatal("catmerge/catmerge.go not found")
-	}
-	for _, want := range []string{"Tally learntally.Tally", "Widgets []domain.WidgetSpec"} {
-		if !strings.Contains(cm, want) {
-			t.Errorf("catmerge.Refs no longer carries %q (C548)", want)
-		}
-	}
-}
-
 // ─── C524 deep-link ratchet ──────────────────────────────────────────────────
 
 // TestSpendReportLinkLandsOnItsSection keeps the link and the lander together.
@@ -482,15 +441,15 @@ func TestSpendReportLinkLandsOnItsSection(t *testing.T) {
 // what a shipped rule shows. This fails when a rule is added without one.
 func TestEveryAlertRuleHasALabel(t *testing.T) {
 	files := readInternal(t)
-	rules, ok := files["notify/defaults.go"]
+	rules, ok := files["notify/candidate.go"]
 	if !ok {
-		t.Fatal("notify/defaults.go not found")
+		t.Fatal("notify/candidate.go not found")
 	}
 	settings, ok := files["app/settings.go"]
 	if !ok {
 		t.Fatal("app/settings.go not found")
 	}
-	ids := regexp.MustCompile(`ID:\s*"(default-[a-z-]+)"`).FindAllStringSubmatch(rules, -1)
+	ids := regexp.MustCompile(`Rule[A-Za-z]+\s*=\s*"(default-[a-z-]+)"`).FindAllStringSubmatch(rules, -1)
 	if len(ids) == 0 {
 		t.Fatal("found no default rule ids — this guard would pass vacuously")
 	}

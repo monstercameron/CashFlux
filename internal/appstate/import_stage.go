@@ -10,7 +10,6 @@ import (
 	"math"
 	"sort"
 	"strings"
-	"time"
 
 	"github.com/monstercameron/CashFlux/internal/auditview"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
@@ -25,10 +24,13 @@ import (
 	"github.com/monstercameron/CashFlux/internal/id"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/payeebase"
+	"github.com/monstercameron/CashFlux/internal/repay"
 	"github.com/monstercameron/CashFlux/internal/staging"
 	"github.com/monstercameron/CashFlux/internal/store"
 	"github.com/monstercameron/CashFlux/internal/taskrecur"
 	"github.com/monstercameron/CashFlux/internal/taskresolve"
+	"github.com/monstercameron/CashFlux/internal/txnclassify"
+	"github.com/monstercameron/CashFlux/internal/txncontext"
 	"github.com/monstercameron/CashFlux/internal/validate"
 	"github.com/monstercameron/CashFlux/internal/workflow"
 )
@@ -49,7 +51,6 @@ type StagedImport struct {
 	owner     *App
 	context   [32]byte
 	seal      [32]byte
-	ruleHits  map[string]int
 }
 
 // ImportRowOutcome identifies the disposition of each source row after Commit.
@@ -75,14 +76,14 @@ func (a *App) StageCSV(data []byte, accountID string) (StagedImport, error) {
 	if base == "" {
 		base = "USD"
 	}
-	txns, failed, err := store.TransactionsFromCSVResilientForAccountList(data, base, accountID, list)
+	txns, failed, err := store.TransactionsFromCSVResilientForAccountList(data, base, accountID, list, a.Settings().TwoDecimals)
 	if err != nil {
 		return StagedImport{}, err
 	}
 	_, resolveCategory, resolveMember := a.importResolvers()
 	resolveAccount := idResolver(accountPairs(accounts))
 	inputs := make([]staging.Input, 0, len(txns)+len(failed))
-	ruleIDs := make(map[string]string, len(txns))
+	filer := a.RuleFiler()
 	for i, tx := range txns {
 		tx.TransferAccountID = resolveAccount(tx.TransferAccountID)
 		tx.CategoryID = resolveCategory(tx.CategoryID)
@@ -93,12 +94,10 @@ func (a *App) StageCSV(data []byte, accountID string) (StagedImport, error) {
 		tx.SetOwners(owners)
 		line := csvSourceLine(i, failed)
 		rowID := fmt.Sprintf("csv-row-%d", line)
-		if !tx.IsTransfer() {
-			ruleIDs[rowID] = a.autoRuleForTransaction(tx)
-		}
-		description := tx.Desc
-		tx = a.AutoCategorizeTransaction(tx)
-		input := importInput(tx, rowID, line)
+		description, key := tx.Desc, dedupe.Key(tx)
+		tx, _ = filer.File(tx)
+		input := importInput(tx, rowID, line, a.Settings().TwoDecimals)
+		input.Key = key
 		input.Description = description
 		input.Error = a.importRowError(tx, accounts)
 		inputs = append(inputs, input)
@@ -119,18 +118,7 @@ func (a *App) StageCSV(data []byte, accountID string) (StagedImport, error) {
 	}
 
 	sort.SliceStable(inputs, func(i, j int) bool { return inputs[i].Line < inputs[j].Line })
-	batch, err := a.stageImport(domain.DocCSV, accountID, inputs)
-	if err != nil {
-		return StagedImport{}, err
-	}
-	for _, row := range batch.Rows {
-		if row.Approved() {
-			if rid := ruleIDs[row.ID]; rid != "" {
-				batch.ruleHits[rid]++
-			}
-		}
-	}
-	return batch, nil
+	return a.stageImport(domain.DocCSV, accountID, inputs)
 }
 
 // Stage normalizes reviewed statement, PDF, receipt, or AI-extracted rows into
@@ -140,7 +128,12 @@ func (a *App) Stage(kind domain.DocumentKind, rows []extract.Row, accountID stri
 	accounts := a.Accounts()
 	resolve := idResolver(accountPairs(accounts))
 	inputs := make([]staging.Input, 0, len(rows))
-	ruleIDs := map[string]string{}
+	pick := func(stated string) (domain.Account, bool) {
+		if strings.TrimSpace(stated) == "" {
+			stated = accountID
+		}
+		return domain.AccountByID(accounts, resolve(strings.TrimSpace(stated)))
+	}
 	for i, row := range rows {
 		rowID := row.ID
 		if rowID == "" {
@@ -162,8 +155,8 @@ func (a *App) Stage(kind domain.DocumentKind, rows []extract.Row, accountID stri
 			if err != nil {
 				input.Error = err.Error()
 			} else {
-				ruleIDs[rowID] = a.autoRuleForTransaction(domain.Transaction{Payee: "", Desc: strings.TrimSpace(row.Description), AccountID: tx.AccountID, Date: tx.Date, Amount: tx.Amount})
-				input = importInput(tx, rowID, i+1)
+				input = importInput(tx, rowID, i+1, a.Settings().TwoDecimals)
+				input.Key = lineKey(row, pick, a.Settings().TwoDecimals)
 				input.InflowSign = ac.InflowSign()
 				input.Description = row.Description
 				input.RawDate, input.RawAmount, input.RawCurrency, input.RawAccount = row.Date, row.Amount, row.Currency, row.AccountID
@@ -172,18 +165,7 @@ func (a *App) Stage(kind domain.DocumentKind, rows []extract.Row, accountID stri
 		}
 		inputs = append(inputs, input)
 	}
-	batch, err := a.stageImport(kind, accountID, inputs)
-	if err != nil {
-		return StagedImport{}, err
-	}
-	for _, row := range batch.Rows {
-		if row.Approved() {
-			if rid := ruleIDs[row.ID]; rid != "" {
-				batch.ruleHits[rid]++
-			}
-		}
-	}
-	return batch, nil
+	return a.stageImport(kind, accountID, inputs)
 }
 
 func accountPairs(accounts []domain.Account) [][2]string {
@@ -194,10 +176,10 @@ func accountPairs(accounts []domain.Account) [][2]string {
 	return pairs
 }
 
-func importInput(tx domain.Transaction, rowID string, line int) staging.Input {
+func importInput(tx domain.Transaction, rowID string, line int, units currency.Units) staging.Input {
 	return staging.Input{ID: rowID, Line: line, Transaction: &tx, Date: tx.Date,
 		Description: tx.Desc, AccountID: tx.AccountID, AmountMinor: tx.Amount.Amount, HasAmount: true, Currency: tx.Amount.Currency,
-		RawDate: dateutil.FormatDate(tx.Date), RawAmount: money.FormatMinor(tx.Amount.Amount, currency.Decimals(tx.Amount.Currency)), RawCurrency: tx.Amount.Currency, RawAccount: tx.AccountID}
+		RawDate: dateutil.FormatDate(tx.Date), RawAmount: units.Plain(tx.Amount), RawCurrency: tx.Amount.Currency, RawAccount: tx.AccountID}
 }
 
 func (a *App) importRowError(tx domain.Transaction, accounts []domain.Account) string {
@@ -236,7 +218,11 @@ func (a *App) stageImport(kind domain.DocumentKind, accountID string, inputs []s
 		}
 		transactionIDs[transactionID] = true
 	}
-	batch := StagedImport{Batch: staging.Stage(inputs, existing, accountID, ""), Kind: kind, AccountID: accountID, owner: a, ruleHits: map[string]int{}}
+	trails, err := a.importTrails(existing)
+	if err != nil {
+		return StagedImport{}, fmt.Errorf("stage import: %w", err)
+	}
+	batch := StagedImport{Batch: staging.Stage(inputs, existing, accountID, "", trails...), Kind: kind, AccountID: accountID, owner: a}
 	ids := map[string]bool{}
 	for i := range batch.Rows {
 		row := &batch.Rows[i]
@@ -265,14 +251,7 @@ func (a *App) importContext() ([32]byte, error) {
 	if err != nil {
 		return [32]byte{}, fmt.Errorf("stage import: read ledger: %w", err)
 	}
-	data, err := json.Marshal(struct {
-		Accounts     []domain.Account
-		Transactions []domain.Transaction
-	}{accounts, txns})
-	if err != nil {
-		return [32]byte{}, fmt.Errorf("stage import: encode context: %w", err)
-	}
-	return sha256.Sum256(data), nil
+	return a.importContextOf(accounts, txns)
 }
 
 func importSeal(batch StagedImport) ([32]byte, error) {
@@ -318,7 +297,7 @@ func (a *App) Commit(batch StagedImport, documentID, checkpointID string) (CSVIm
 			outcome.Status, outcome.Reason = "failed", row.Reason
 			result.Failed = append(result.Failed, store.CSVRowError{Line: row.Line, Reason: row.Reason})
 		case staging.Duplicate:
-			outcome.Status, outcome.Reason = "duplicate", "already in the ledger"
+			outcome.Status, outcome.Reason = "duplicate", duplicateReason(row)
 			result.Duplicates++
 		default:
 			if !row.Approved() {
@@ -350,13 +329,17 @@ func (a *App) Commit(batch StagedImport, documentID, checkpointID string) (CSVIm
 			Extracted: documentRowsFromExtract(extracted), RowCount: len(prepared),
 			SkippedCount: result.Duplicates + len(result.Failed), DuplicateCount: result.Duplicates, FailedCount: len(result.Failed)}
 	}
-	plan, err := a.planImportAutomation(prepared, batch.ruleHits)
+	plan, err := a.planImportAutomation(prepared)
+	if err != nil {
+		return CSVImportResult{}, err
+	}
+	trail, err := importTrailChange(batch, documentID, prepared)
 	if err != nil {
 		return CSVImportResult{}, err
 	}
 	auditview.SetSessionActor(auditview.ActorImport)
 	defer func() { auditview.CaptureNow(); auditview.SetSessionActor("") }()
-	if err := a.store.PutImportBatchWithChanges(prepared, doc, plan.changes); err != nil {
+	if err := a.store.PutImportBatchWithChanges(prepared, doc, append(plan.changes, trail...)); err != nil {
 		for _, i := range preparedOutcomes {
 			outcome := &result.Outcomes[i]
 			outcome.Status, outcome.Reason = "failed", "import batch was not saved: "+err.Error()
@@ -373,16 +356,11 @@ func (a *App) Commit(batch StagedImport, documentID, checkpointID string) (CSVIm
 		result.Outcomes[i].Status = "imported"
 		result.Outcomes[i].TransactionID = prepared[j].ID
 	}
-	// Dataset actions are batch actions, even when many rows matched. They
-	// run only after the import transaction commits, with triggers suspended.
-	previous := a.triggersSuspended
+	// Actions on the whole household are errands of the batch, even when many rows matched. They run
+	// once, after the import is saved.
 	previousObservers := a.suppressTxnObservers
-	a.triggersSuspended = true
 	a.suppressTxnObservers = true
-	for _, effect := range plan.deferred {
-		a.applyEffect(effect)
-	}
-	a.triggersSuspended = previous
+	a.doErrands()
 	a.suppressTxnObservers = previousObservers
 	if result.Imported > 0 {
 		a.fireTxnMutated()
@@ -399,7 +377,7 @@ func (a *App) extractStagedRow(row staging.Row) extract.Row {
 		status = "cleared"
 	}
 	return extract.Row{ID: row.ID, Date: dateutil.FormatDate(tx.Date), Description: tx.Desc,
-		Amount:   money.FormatMinor(tx.Amount.Amount, currency.Decimals(tx.Amount.Currency)),
+		Amount:   a.Settings().TwoDecimals.Plain(tx.Amount),
 		Category: a.categoryNameByID(tx.CategoryID), AccountID: tx.AccountID, Currency: tx.Amount.Currency, Status: status}
 }
 
@@ -408,7 +386,7 @@ func (a *App) transactionFromDocumentRow(acc domain.Account, row extract.Row) (d
 	if code != "" && code != acc.Currency {
 		return domain.Transaction{}, fmt.Errorf("currency %s does not match account currency %s", code, acc.Currency)
 	}
-	minor, err := staging.ParseAmount(row.Amount, currency.Decimals(acc.Currency))
+	minor, err := staging.ParseAmount(row.Amount, a.Settings().TwoDecimals.Decimals(acc.Currency))
 	if err != nil {
 		return domain.Transaction{}, fmt.Errorf("invalid amount: %w", err)
 	}
@@ -452,32 +430,7 @@ func (a *App) transactionFromDocumentRow(acc domain.Account, row extract.Row) (d
 }
 
 func isLikelyCardRepaymentRow(acc domain.Account, description string, statedMinor int64) bool {
-	if !acc.IsLiability() || statedMinor <= 0 {
-		return false
-	}
-	lower := strings.ToLower(strings.TrimSpace(description))
-	if lower == "" {
-		return false
-	}
-	for _, exclude := range []string{
-		"refund", "return", "rebate", "cashback", "cash back",
-		"reward", "reversal", "dispute", "merchant credit", "statement credit",
-		"credit adjustment", "price adjustment",
-	} {
-		if strings.Contains(lower, exclude) {
-			return false
-		}
-	}
-	for _, cue := range []string{
-		"payment", "principal", "autopay", "auto pay", "auto-pay",
-		"online pmt", "card pmt", "ach pmt", "bill pay", "billpay",
-		"epay", "e-pay", "thank you", "payoff", "pay off",
-	} {
-		if strings.Contains(lower, cue) {
-			return true
-		}
-	}
-	return false
+	return acc.IsLiability() && statedMinor > 0 && txnclassify.ReadsLikeDebtPayment(description)
 }
 
 // CommitDurable commits a reviewed batch and calls done only after the page's
@@ -520,10 +473,9 @@ func (a *App) CommitDurable(batch StagedImport, documentID, checkpointID string,
 }
 
 // importAutomationPlan retains all row-local writes and audit runs for one SQL
-// transaction. Dataset-wide actions are deduplicated and run once afterwards.
+// transaction. Dataset-wide actions stay behind as errands and run once afterwards.
 type importAutomationPlan struct {
 	importEffects
-	deferred       []workflow.Effect
 	resolveChanges []store.RecordChange
 	resolvedTitles []string
 }
@@ -536,6 +488,7 @@ type importAutomationContext struct {
 	accounts, categories map[string]string
 	merchants            map[string][]int64
 	positions            map[string]int
+	units                currency.Units
 }
 
 func (a *App) newImportAutomationContext(txns []domain.Transaction) importAutomationContext {
@@ -545,14 +498,16 @@ func (a *App) newImportAutomationContext(txns []domain.Transaction) importAutoma
 	if base == "" {
 		base = "USD"
 	}
-	c := importAutomationContext{defs: a.CustomFieldDefsFor("transaction"), accounts: map[string]string{}, categories: map[string]string{}, merchants: map[string][]int64{}, positions: map[string]int{}}
+	c := importAutomationContext{defs: a.CustomFieldDefsFor("transaction"), accounts: map[string]string{}, categories: map[string]string{}, merchants: map[string][]int64{}, positions: map[string]int{}, units: a.Settings().TwoDecimals}
 	// The engine sees the complete imported ledger once, before automation. Row
 	// fields override this frozen aggregate surface in event().
+	links := a.TxnLinks()
+	dealt := a.BillSettled()
 	c.vars = engineenv.Vars(engineenv.Data{
-		Ledger: budgeting.NewNettedLedger(all, a.TxnLinks()), Accounts: accounts,
+		Ledger: budgeting.NewNettedLedger(all, links), Accounts: accounts,
 		Transactions: all, Members: a.Members(), Budgets: a.Budgets(), Goals: a.Goals(), Tasks: a.Tasks(),
-		Recurring: a.Recurring(), Categories: categories, CustomDefs: a.CustomFieldDefs(), Molecules: a.Molecules(),
-		Rates: currency.Rates{Base: base, Rates: a.Settings().FXRates}, Now: a.clock(),
+		Recurring: a.Recurring(), Earmarks: a.Earmarks(), Settled: dealt, Dealt: dealt, Refunds: repay.Refunds(links), Keep: a.AmountToKeep(), Categories: categories, CustomDefs: a.CustomFieldDefs(), Molecules: a.Molecules(),
+		Rates: a.Settings().RatesIn(base), Now: a.clock(),
 	})
 	for _, account := range accounts {
 		c.accounts[account.ID] = account.Name
@@ -586,7 +541,7 @@ func importMerchantKey(txn domain.Transaction) string {
 }
 
 func (c importAutomationContext) event(txn domain.Transaction) workflow.Context {
-	ctx := workflow.Context{Vars: taskResolveEventVars(c.vars, txn, nil, c.defs), Strs: map[string]string{}, TxnID: txn.ID}
+	ctx := workflow.Context{Vars: txncontext.Vars(c.vars, txn, nil, c.defs, c.units), Strs: map[string]string{}, TxnID: txn.ID}
 	ctx.Strs["txn_payee"], ctx.Strs["txn_desc"] = txn.Payee, txn.Desc
 	ctx.Strs["txn_tags"] = strings.Join(txn.Tags, ",")
 	ctx.Strs["txn_account"], ctx.Strs["txn_category"] = c.accounts[txn.AccountID], c.categories[txn.CategoryID]
@@ -614,21 +569,19 @@ func (c importAutomationContext) event(txn domain.Transaction) workflow.Context 
 			median = low + (median-low)/2
 		}
 		if median > 0 {
-			div := math.Pow10(currency.Decimals(txn.Amount.Currency))
-			ctx.Vars["txn_payee_typical"] = float64(median) / div
+			ctx.Vars["txn_payee_typical"] = c.units.Major(median, txn.Amount.Currency)
 			ctx.Vars["txn_vs_typical"] = math.Abs(float64(txn.Amount.Amount)) / float64(median)
 		}
 	}
 	return ctx
 }
 
-func (a *App) planImportAutomation(txns []domain.Transaction, ruleHits map[string]int) (importAutomationPlan, error) {
+func (a *App) planImportAutomation(txns []domain.Transaction) (importAutomationPlan, error) {
 	plan := importAutomationPlan{}
 	if len(txns) == 0 {
 		return plan, nil
 	}
 	context := a.newImportAutomationContext(txns)
-	datasetActions := map[workflow.ActionKind]bool{}
 	born := map[string]int{}
 	originalTxns := append([]domain.Transaction(nil), txns...)
 	appendChange := func(table, recordID string, before, after any) error {
@@ -638,83 +591,18 @@ func (a *App) planImportAutomation(txns []domain.Transaction, ruleHits map[strin
 		}
 		return err
 	}
-	var local []workflow.Workflow
-	for _, w := range a.Workflows() {
-		if !w.Enabled || !workflow.Match(w.Trigger, workflow.TriggerTxnAdded) {
-			continue
-		}
-		local = append(local, w)
-	}
-
-	tasks := a.Tasks()
-	openTaskTitles := make(map[string]bool, len(tasks))
-	for _, task := range tasks {
-		if task.Status == domain.StatusOpen {
-			openTaskTitles[task.Title] = true
-		}
-	}
-
+	flows, tasks := a.importWorkflows(), a.Tasks()
 	for i := range txns {
-		original := txns[i]
-		ctx := context.event(original)
-		for _, w := range local {
-			effects, matched, err := workflow.Plan(w, ctx)
-			if err != nil {
-				a.logErr("workflowTriggered", err)
-				continue
-			}
-			if !matched {
-				continue
-			}
-			for _, effect := range effects {
-				switch effect.Kind {
-				case workflow.ActionSetCategory:
-					txns[i].CategoryID = effect.CategoryID
-				case workflow.ActionAddTag:
-					txns[i].Tags = addTagUnique(txns[i].Tags, effect.Tag)
-				case workflow.ActionFlagReview:
-					if !txns[i].Reviewed {
-						txns[i].Tags = addTagUnique(txns[i].Tags, effect.Tag)
-					}
-				case workflow.ActionCreateTask:
-					if !openTaskTitles[effect.Title] {
-						task := domain.Task{ID: id.New(), Title: effect.Title, Notes: effect.Notes, Status: domain.StatusOpen, Priority: domain.PriorityMedium, Source: domain.SourceManual}
-						if effect.ResolveCondition != "" {
-							task.Resolve = &domain.TaskResolve{Condition: effect.ResolveCondition}
-						}
-						if issues := validate.ValidateTask(task); !issues.OK() {
-							a.logErr("workflowCreateTask", issues)
-							continue
-						}
-						if err := a.validateCustom("task", task.Custom); err != nil {
-							a.logErr("workflowCreateTask", err)
-							continue
-						}
-						openTaskTitles[task.Title] = true
-						born[task.ID] = i
-						tasks = append(tasks, task)
-						if err := appendChange("tasks", task.ID, nil, task); err != nil {
-							return plan, err
-						}
-					}
-				case workflow.ActionApplyRules, workflow.ActionPostRecurring, workflow.ActionFlagBudgetOver:
-					if !datasetActions[effect.Kind] {
-						datasetActions[effect.Kind] = true
-						plan.deferred = append(plan.deferred, effect)
-					}
-				case workflow.ActionAgentRun, workflow.ActionTransfer:
-					return plan, fmt.Errorf("this workflow action requires a scheduled run, not a transaction import")
-				case workflow.ActionNotify:
-					plan.notices = append(plan.notices, effect.Message)
-				}
-			}
-			run := workflow.Run{ID: id.New(), WorkflowID: w.ID, At: a.clock().Format(time.RFC3339), Matched: true, Effects: effects}
-			if err := appendChange("workflowruns", run.ID, nil, run); err != nil {
-				return plan, err
-			}
+		added, err := flows.follow(&txns[i], context.event(txns[i]))
+		if err != nil {
+			return plan, err
 		}
-
+		for _, task := range added {
+			born[task.ID] = i
+		}
+		tasks = append(tasks, added...)
 	}
+	plan.changes, plan.notices = flows.changes, flows.notices
 	// Resolve against the same batch context used by workflows. Each task is
 	// completed at most once; tasks created by row i cannot see earlier events.
 	for _, task := range tasks {
@@ -752,52 +640,23 @@ func (a *App) planImportAutomation(txns []domain.Transaction, ruleHits map[strin
 			break
 		}
 	}
-	// Drawdown uses the staged category, before transaction-added workflows,
-	// matching the ordinary transaction write path. Aggregate each goal once.
-	base := a.Settings().BaseCurrency
-	if base == "" {
-		base = "USD"
+	// Funds pay for the staged category, before transaction-added workflows, as in the ordinary
+	// transaction write path.
+	spent := make([]goals.TransactionChange, len(originalTxns))
+	for i := range originalTxns {
+		spent[i].After = &originalTxns[i]
 	}
-	rates := currency.Rates{Base: base, Rates: a.Settings().FXRates}
+	funds, err := a.spending(spent)
+	if err != nil {
+		return plan, fmt.Errorf("plan imported purchases: %w", err)
+	}
+	before := map[string]domain.Goal{}
 	for _, goal := range a.Goals() {
-		if !goal.IsSinkingFund || goal.Archived {
-			continue
-		}
-		updated := goal
-		for _, txn := range originalTxns {
-			if txn.IsTransfer() || !txn.Amount.IsNegative() || txn.CategoryID != goal.CategoryID || txn.CategoryID == "" {
-				continue
-			}
-			amount, err := txn.Amount.AbsChecked()
-			if err != nil {
-				return plan, fmt.Errorf("plan imported sinking-fund amount: %w", err)
-			}
-			if amount.Currency != updated.CurrentAmount.Currency {
-				converted, err := rates.Convert(amount, updated.CurrentAmount.Currency)
-				if err != nil {
-					a.log.Warn("sinking-fund drawdown skipped: no FX rate", "goal", goal.ID, "err", err)
-					continue
-				}
-				amount = converted
-			}
-			updated, err = goals.DrawDownFund(updated, amount.Amount)
-			if err != nil {
-				return plan, fmt.Errorf("plan imported sinking-fund drawdown: %w", err)
-			}
-		}
-		if updated.CurrentAmount != goal.CurrentAmount {
-			if err := appendChange("goals", goal.ID, goal, updated); err != nil {
-				return plan, err
-			}
-		}
+		before[goal.ID] = goal
 	}
-	if len(ruleHits) > 0 {
-		for _, rule := range a.Rules() {
-			if count := ruleHits[rule.ID]; count > 0 {
-				if err := appendChange("rules", rule.ID, rule, rule.RecordHits(count, a.clock())); err != nil {
-					return plan, err
-				}
-			}
+	for _, goal := range funds {
+		if err := appendChange("goals", goal.ID, before[goal.ID], goal); err != nil {
+			return plan, err
 		}
 	}
 	return plan, nil

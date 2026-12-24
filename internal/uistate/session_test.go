@@ -18,14 +18,21 @@ import (
 // happily, and offered "Set a password" in the same breath, which is only shown
 // to a device that is already authorized.
 
-func TestSessionPrefersTheCredentialSyncActuallySends(t *testing.T) {
+func clearTestAuthTokens() {
 	browserstore.Remove(AuthAccessTokenKey)
-	t.Cleanup(func() { browserstore.Remove(AuthAccessTokenKey) })
+	browserstore.Remove(AuthAccessTokenOriginKey)
+	ClearAuthAccessToken()
+}
 
+func TestSessionPrefersTheCredentialSyncActuallySends(t *testing.T) {
+	clearTestAuthTokens()
+	t.Cleanup(clearTestAuthTokens)
+
+	const server = "https://cashflux.example"
 	// A rotating session with NO static token is the hosted/paired case that was
 	// being reported as signed out.
-	browserstore.Set(AuthAccessTokenKey, "rotating-abc")
-	s := Session("")
+	SetAuthAccessToken(server, "rotating-abc")
+	s := Session(server, "")
 	if !s.Present() {
 		t.Fatal("a device holding a rotating session must read as signed in")
 	}
@@ -33,27 +40,69 @@ func TestSessionPrefersTheCredentialSyncActuallySends(t *testing.T) {
 		t.Fatalf("session = %+v, want the rotating credential", s)
 	}
 
-	// The rotating credential outranks a stale static one, matching what
-	// EffectiveServerToken sends on the wire — the two must not disagree.
-	s = Session("static-xyz")
+	// The rotating credential outranks a stale static one for the same origin,
+	// matching what EffectiveServerToken sends on the wire — the two must not disagree.
+	s = Session(server, "static-xyz")
 	if s.Source != CredentialRotating || s.Token != "rotating-abc" {
 		t.Fatalf("session = %+v, want the rotating credential to win", s)
 	}
-	if s.Token != EffectiveServerToken("static-xyz") {
-		t.Fatalf("Session and EffectiveServerToken disagree: %q vs %q", s.Token, EffectiveServerToken("static-xyz"))
+	if s.Token != EffectiveServerToken(server, "static-xyz") {
+		t.Fatalf("Session and EffectiveServerToken disagree: %q vs %q", s.Token, EffectiveServerToken(server, "static-xyz"))
+	}
+}
+
+func TestTokenIsBoundToServerOrigin(t *testing.T) {
+	clearTestAuthTokens()
+	t.Cleanup(clearTestAuthTokens)
+
+	SetAuthAccessToken("https://one.example:443/v1", "rotating-one")
+
+	// Same origin (case, default port, and path normalized) receives the rotating token.
+	for _, same := range []string{"https://one.example", "https://ONE.EXAMPLE:443/", "https://one.example/v1/me"} {
+		if got := EffectiveServerToken(same, "static-fallback"); got != "rotating-one" {
+			t.Errorf("EffectiveServerToken(%q) = %q, want rotating-one", same, got)
+		}
+		if s := Session(same, ""); s.Source != CredentialRotating || s.Token != "rotating-one" {
+			t.Errorf("Session(%q) = %+v, want rotating-one", same, s)
+		}
+	}
+
+	// Different host, scheme, port, or empty target must never receive the rotating token.
+	for _, other := range []string{"https://two.example", "http://one.example", "https://one.example:8443", ""} {
+		if got := EffectiveServerToken(other, "static-fallback"); got != "static-fallback" {
+			t.Errorf("EffectiveServerToken(%q) = %q, want static-fallback", other, got)
+		}
+		if s := Session(other, ""); s.Present() {
+			t.Errorf("Session(%q) = %+v, want absent", other, s)
+		}
+	}
+
+	// A rotating token with no recorded origin is never handed out.
+	clearTestAuthTokens()
+	browserstore.SetMemory(AuthAccessTokenKey, "unbound-token")
+	if got := EffectiveServerToken("https://one.example", ""); got != "" {
+		t.Fatalf("unbound rotating token was returned: %q", got)
+	}
+	if s := Session("https://one.example", ""); s.Present() {
+		t.Fatalf("Session returned unbound token: %+v", s)
 	}
 }
 
 func TestBackendConnectionActiveRecognizesMemoryOnlySession(t *testing.T) {
-	browserstore.Remove(AuthAccessTokenKey)
-	browserstore.SetMemory(AuthAccessTokenKey, "memory-access")
-	t.Cleanup(func() { browserstore.SetMemory(AuthAccessTokenKey, "") })
+	clearTestAuthTokens()
+	SetAuthAccessToken("https://cashflux.example", "memory-access")
+	t.Cleanup(clearTestAuthTokens)
 	pr := prefs.Default()
 	pr.ServerURL = "https://cashflux.example"
 	pr.BackendDisabled = false
 	if !BackendConnectionActive(pr) {
 		t.Fatal("backend should be active with a configured URL and memory-only access token")
 	}
+	pr.ServerURL = "https://other.example"
+	if BackendConnectionActive(pr) {
+		t.Fatal("backend must not be active when ServerURL points to a different origin")
+	}
+	pr.ServerURL = "https://cashflux.example"
 	pr.BackendDisabled = true
 	if BackendConnectionActive(pr) {
 		t.Fatal("disabled backend must not be active")
@@ -66,9 +115,9 @@ func TestBackendConnectionActiveRecognizesMemoryOnlySession(t *testing.T) {
 }
 
 func TestAIProviderSwitchDoesNotDisableCloudSync(t *testing.T) {
-	browserstore.Remove(AuthAccessTokenKey)
-	browserstore.SetMemory(AuthAccessTokenKey, "memory-access")
-	t.Cleanup(func() { browserstore.SetMemory(AuthAccessTokenKey, "") })
+	clearTestAuthTokens()
+	SetAuthAccessToken("https://cashflux.example", "memory-access")
+	t.Cleanup(clearTestAuthTokens)
 	pr := prefs.Default()
 	pr.ServerURL = "https://cashflux.example"
 	pr.BackendDisabled = false
@@ -96,32 +145,33 @@ func TestAIProviderSwitchDoesNotDisableCloudSync(t *testing.T) {
 }
 
 func TestSessionFallsBackToTheStaticToken(t *testing.T) {
-	browserstore.Remove(AuthAccessTokenKey)
-	t.Cleanup(func() { browserstore.Remove(AuthAccessTokenKey) })
+	clearTestAuthTokens()
+	t.Cleanup(clearTestAuthTokens)
 
-	s := Session("static-xyz")
+	s := Session("https://cashflux.example", "static-xyz")
 	if !s.Present() || s.Source != CredentialStatic || s.Token != "static-xyz" {
 		t.Fatalf("session = %+v, want the self-host token", s)
 	}
-	if s.Token != EffectiveServerToken("static-xyz") {
-		t.Fatalf("Session and EffectiveServerToken disagree: %q vs %q", s.Token, EffectiveServerToken("static-xyz"))
+	if s.Token != EffectiveServerToken("https://cashflux.example", "static-xyz") {
+		t.Fatalf("Session and EffectiveServerToken disagree: %q vs %q", s.Token, EffectiveServerToken("https://cashflux.example", "static-xyz"))
 	}
 }
 
 func TestSessionIsAbsentOnlyWhenThereIsNoCredentialAtAll(t *testing.T) {
-	browserstore.Remove(AuthAccessTokenKey)
-	t.Cleanup(func() { browserstore.Remove(AuthAccessTokenKey) })
+	clearTestAuthTokens()
+	t.Cleanup(clearTestAuthTokens)
 
-	if s := Session(""); s.Present() || s.Source != CredentialNone {
+	const server = "https://cashflux.example"
+	if s := Session(server, ""); s.Present() || s.Source != CredentialNone {
 		t.Fatalf("session = %+v, want none", s)
 	}
 	// Whitespace is not a credential; treating it as one would show a signed-out
 	// device the signed-in surface, which is the same class of error inverted.
-	if s := Session("   "); s.Present() {
+	if s := Session(server, "   "); s.Present() {
 		t.Fatalf("session = %+v, want none for a blank token", s)
 	}
-	browserstore.Set(AuthAccessTokenKey, "   ")
-	if s := Session(""); s.Present() {
+	SetAuthAccessToken(server, "   ")
+	if s := Session(server, ""); s.Present() {
 		t.Fatalf("session = %+v, want none for a blank rotating token", s)
 	}
 }
@@ -131,10 +181,10 @@ func TestAuthWatchFiresOncePerCredentialNotOncePerWrite(t *testing.T) {
 	// made every other tab drop its socket, rebuild the watch stream and
 	// re-flush the queue twice for one rotation. Reacting to the CREDENTIAL
 	// collapses that back to one, whichever order the two writes land in.
-	browserstore.Remove(AuthAccessTokenKey)
+	clearTestAuthTokens()
 	browserstore.Remove(AuthRefreshTokenKey)
 	t.Cleanup(func() {
-		browserstore.Remove(AuthAccessTokenKey)
+		clearTestAuthTokens()
 		browserstore.Remove(AuthRefreshTokenKey)
 		authWatchStarted = false
 	})

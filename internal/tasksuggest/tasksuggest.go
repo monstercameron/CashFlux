@@ -12,10 +12,8 @@ package tasksuggest
 
 import (
 	"fmt"
-	"time"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/engineenv"
 	"github.com/monstercameron/CashFlux/internal/freshness"
@@ -63,9 +61,16 @@ type Suggestion struct {
 }
 
 // Scan produces the current suggestions in a stable order (stale accounts,
-// review backlog, overspent budgets).
-func Scan(accounts []domain.Account, txns budgeting.NettedLedger, budgets []domain.Budget,
-	windows freshness.Windows, rates currency.Rates, now time.Time, weekStart time.Weekday) []Suggestion {
+// review backlog, overspent budgets). in is the same input the Budgets page
+// evaluates its cards with, so both call the same budgets overspent.
+func Scan(accounts []domain.Account, budgets []domain.Budget, windows freshness.Windows, in budgeting.ViewInput) []Suggestion {
+	var txns budgeting.NettedLedger
+	if in.Ledger != nil {
+		txns = *in.Ledger
+	} else {
+		txns = budgeting.NewNettedLedger(in.Transactions)
+	}
+	now := in.Period.Now
 
 	var out []Suggestion
 
@@ -105,17 +110,26 @@ func Scan(accounts []domain.Account, txns budgeting.NettedLedger, budgets []doma
 			break
 		}
 		b := base.Budget
-		start, end := budgeting.PeriodRange(b.Period, now, weekStart)
-		spent, err := budgeting.Spent(b, txns, start, end, rates)
-		if err != nil || spent.Amount <= b.Limit.Amount || b.Limit.Amount <= 0 {
+		if b.IsSaving() || b.Limit.Amount <= 0 {
+			continue // passing a savings target is good news
+		}
+		view := budgeting.EvaluateViewBudget(b, in)
+		if !view.Valid || view.Status.State != budgeting.StateOver {
 			continue
 		}
-		out = append(out, Suggestion{
+		suggestion := Suggestion{
 			Key: "overspent:" + b.ID, Kind: KindOverspentBudget, Name: b.Name,
 			RelatedType: domain.RelatedBudget, RelatedID: b.ID,
-			Resolve: &domain.TaskResolve{Condition: fmt.Sprintf("%sover <= 0", base.Prefix)},
 			DueDays: 5,
-		})
+		}
+		// The engine variable compares spending with the standing limit, without
+		// money carried over or added this period. When the budget is only over
+		// because of those, the variable already reads "not over" and the task
+		// would close at once, so it is left to be closed by hand.
+		if spent := view.Status.Spent; spent.Currency == b.Limit.Currency && spent.Amount > b.Limit.Amount {
+			suggestion.Resolve = &domain.TaskResolve{Condition: fmt.Sprintf("%sover <= 0", base.Prefix)}
+		}
+		out = append(out, suggestion)
 		over++
 	}
 

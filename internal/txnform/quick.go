@@ -4,7 +4,6 @@ package txnform
 
 import (
 	"fmt"
-	"strconv"
 	"strings"
 	"time"
 
@@ -226,11 +225,12 @@ func QuickInputAmount(d QuickDraft, raw string, categories []domain.Category) Qu
 	return d
 }
 
-// QuickBlurAmount evaluates the existing arithmetic syntax and removes a leading minus.
-// Evaluation is delegated to amountmath; monetary parsing remains integer-only.
-func QuickBlurAmount(d QuickDraft, raw string) QuickDraft {
-	if v, ok := amountmath.EvalAmount(raw); ok {
-		raw = strconv.FormatFloat(v, 'f', 2, 64)
+// QuickBlurAmount works out a calculation in the amount field, to the decimals of the currency of the
+// chosen account, and removes a leading minus.
+func QuickBlurAmount(d QuickDraft, raw string, accounts []domain.Account, accountID string) QuickDraft {
+	account, _ := domain.AccountByID(accounts, accountID)
+	if v, ok := amountmath.EvalAmount(raw, currency.Decimals(account.Currency)); ok {
+		raw = v
 		d.Amount = raw
 	}
 	if s := strings.TrimSpace(raw); strings.HasPrefix(s, "-") {

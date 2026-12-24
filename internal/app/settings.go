@@ -5,6 +5,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -12,6 +13,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -28,10 +31,12 @@ import (
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/buildinfo"
 	"github.com/monstercameron/CashFlux/internal/currency"
-	"github.com/monstercameron/CashFlux/internal/dashlayout"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/emergencypack"
 	"github.com/monstercameron/CashFlux/internal/i18n"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/dashboard"
+	"github.com/monstercameron/CashFlux/internal/kernel/notifications"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/notify"
 	"github.com/monstercameron/CashFlux/internal/prefs"
@@ -451,25 +456,21 @@ func alertRow(props alertRowProps) uic.Node {
 		uistate.RequestPersist() // same landmine as the toggle above
 	})
 
-	// C408: "Test this rule" runs buildNotifyCandidates against today's data
-	// without consuming occurrences.
+	// C408: "Test this rule" shows what the rule finds today without raising it.
 	preview := uic.UseState("")
 	runTest := func() {
-		app := appstate.Default
-		if app == nil {
+		host, err := uistate.Kernel()
+		var found []notifications.Alert
+		if err == nil {
+			found, err = host.Notifications.Preview(context.Background(), props.RuleID)
+		}
+		if err != nil {
+			preview.Set(uistate.KernelProblem(err))
 			return
 		}
-		cfg := notify.UnmarshalRuleConfig(uistate.SettingKVGet(notify.RuleConfigKey()))
-		var n int
-		var first string
-		for _, c := range buildNotifyCandidates(app, time.Now(), cfg) {
-			if c.RuleID != props.RuleID {
-				continue
-			}
-			n++
-			if first == "" {
-				first = c.Title
-			}
+		n, first := len(found), ""
+		if n > 0 {
+			first = uistate.ResolveText(found[0].Title)
 		}
 		switch {
 		case n == 0:
@@ -739,14 +740,8 @@ func digestCadenceRow(props notifySubRowProps) uic.Node {
 }
 
 func widgetSettingsForm(props widgetSettingsFormProps) uic.Node {
-	cfgAtom := uistate.UseWidgetConfigs()
-	all := cfgAtom.Get()
-	cfg := all.For(props.ID)
-	set := func(key, val string) {
-		next := all.WithField(props.ID, key, val)
-		cfgAtom.Set(next)
-		uistate.PersistWidgetConfigs(next)
-	}
+	cfg := uistate.WidgetConfigs(uistate.UseDashboard().Settings).For(props.ID)
+	set := func(key, val string) { uistate.SetTileOption(props.ID, key, val) }
 	// Every tile can be ranked for the auto-importance layout mode and tinted with
 	// a per-widget accent color (B20), so both controls always render — a tile's
 	// panel is never empty (C21/C24).
@@ -807,37 +802,33 @@ type importanceRowProps struct {
 	ID string
 }
 
-// importanceLevels are the friendly importance choices shown in the per-tile
-// settings panel; the value is the priority the auto-importance layout mode
-// sorts by (higher first), with Normal = 0 the default.
+// importanceLevels are the choices shown in the per-tile settings panel.
 var importanceLevels = []struct {
 	Label string // i18n key
-	Value int
+	Value dashboard.Importance
 }{
-	{"widget.importanceHighest", 2},
-	{"widget.importanceHigh", 1},
-	{"widget.importanceNormal", 0},
-	{"widget.importanceLow", -1},
+	{"widget.importanceHighest", dashboard.Highest},
+	{"widget.importanceHigh", dashboard.High},
+	{"widget.importanceNormal", dashboard.Normal},
+	{"widget.importanceLow", dashboard.Low},
 }
 
-// importanceRow lets the user rank this tile for the auto-importance layout mode
-// (C24). Its own component so the select's change hook stays at a stable
-// position; it writes the shared layout-items atom and persists.
+// importanceRow lets the user rank this tile for the order by importance. It is its own component
+// so the select's change hook stays at a stable position.
 func importanceRow(props importanceRowProps) uic.Node {
-	itemsAtom := uistate.UseLayoutItems()
-	cur := dashlayout.ImportanceOf(itemsAtom.Get(), props.ID)
+	cur := uistate.UseDashboard().Importance(props.ID)
 	on := uic.UseEvent(func(e uic.Event) {
 		n, err := strconv.Atoi(e.GetValue())
 		if err != nil {
 			return
 		}
-		next := dashlayout.SetImportance(itemsAtom.Get(), props.ID, n)
-		itemsAtom.Set(next)
-		uistate.PersistItems(next)
+		uistate.ChangeDashboard(func(ctx context.Context, api dashboard.OldAPI) (kernel.Receipt, error) {
+			return api.SetImportance(ctx, props.ID, dashboard.Importance(n))
+		})
 	})
 	opts := []any{css.Class("set-input"), Title(uistate.T("widget.importance")), Attr("aria-label", uistate.T("widget.importance")), OnChange(on)}
 	for _, lvl := range importanceLevels {
-		opts = append(opts, Option(Value(strconv.Itoa(lvl.Value)), SelectedIf(cur == lvl.Value), uistate.T(lvl.Label)))
+		opts = append(opts, Option(Value(strconv.Itoa(int(lvl.Value))), SelectedIf(cur == lvl.Value), uistate.T(lvl.Label)))
 	}
 	return Div(css.Class("toggle-row"), Span(uistate.T("widget.importance")), Select(opts...))
 }
@@ -1094,6 +1085,7 @@ func settingsTabBody(props settingsTabBodyProps) uic.Node {
 	aiKey := uic.UseState(curKey)
 	onKey := func(v string) {
 		aiKey.Set(v)
+		uistate.AIKeyEntered(v)
 		if a := appstate.Default; a != nil {
 			s := a.Settings()
 			s.OpenAIKey = v
@@ -1166,7 +1158,7 @@ func settingsTabBody(props settingsTabBodyProps) uic.Node {
 		done := func(ids []string) { modelsLoading.Set(false); modelList.Set(ids); modelsLoaded.Set(true) }
 		fail := func(msg string) { modelsLoading.Set(false); modelsErr.Set(msg) }
 		if uistate.BackendAIActive(aiPrefs) {
-			return ai.FetchProxyModels(aiPrefs.ServerURL, uistate.EffectiveServerToken(aiPrefs.ServerToken), done, fail)
+			return ai.FetchProxyModels(uistate.PressedAI(true), aiPrefs.ServerURL, uistate.EffectiveServerToken(aiPrefs.ServerURL, aiPrefs.ServerToken), done, fail)
 		}
 		k := strings.TrimSpace(a.Settings().OpenAIKey)
 		baseURL := strings.TrimSpace(a.Settings().OpenAIBaseURL)
@@ -1174,10 +1166,7 @@ func settingsTabBody(props settingsTabBodyProps) uic.Node {
 			modelsLoading.Set(false)
 			return nil
 		}
-		if baseURL == "" {
-			baseURL = ai.DefaultBaseURL
-		}
-		return ai.FetchModels(k, baseURL, done, fail)
+		return ai.FetchModels(uistate.PressedAI(false), k, done, fail)
 	}
 	startModels := func() {
 		if cancel := activeModelLookup.Get(); cancel != nil {
@@ -1201,8 +1190,12 @@ func settingsTabBody(props settingsTabBodyProps) uic.Node {
 			}
 		}
 	}, tab, aiPrefs.ServerURL, aiPrefs.ServerToken, aiPrefs.BackendDisabled, aiPrefs.AIDisabled, aiPrefs.AIProxyDisabled, directKeyReady, localEndpointReady)
-	// Optional web-search API key for the chat's web_search tool (paid/higher-limit
-	// access); kept on-device in its own localStorage entry.
+	// Device-local opt-in and optional webpage-reader API key for the chat's web tools.
+	wsAllowed := uic.UseState(uistate.WebSearchAllowed())
+	onWsAllowed := func(v bool) {
+		wsAllowed.Set(v)
+		uistate.SetWebSearchAllowed(v)
+	}
 	wsKey := uic.UseState(uistate.LoadWebSearchKey())
 	onWsKey := func(v string) {
 		wsKey.Set(v)
@@ -1213,10 +1206,7 @@ func settingsTabBody(props settingsTabBodyProps) uic.Node {
 		curMethod = budgeting.ParseMethodology(a.Settings().BudgetMethodology)
 	}
 	setMethod := func(val string) {
-		if a := appstate.Default; a != nil {
-			s := a.Settings()
-			s.BudgetMethodology = val
-			_ = a.PutSettings(s)
+		if screens.SetBudgetMethod(val) {
 			bump() // re-render the budgets view with the new methodology
 			// QA L2: auto-saving controls announce the save instead of persisting
 			// silently (the QA had to navigate away and back to confirm).
@@ -1226,37 +1216,30 @@ func settingsTabBody(props settingsTabBodyProps) uic.Node {
 	onMethod := uic.UseEvent(func(e uic.Event) {
 		setMethod(e.GetValue())
 	})
+	// The list shows the currency a person picked until they have decided, and then the one that is saved.
+	pickedBase := uic.UseState("")
 	onBase := uic.UseEvent(func(e uic.Event) {
-		if a := appstate.Default; a != nil {
-			s := a.Settings()
-			s.BaseCurrency = e.GetValue()
-			_ = a.PutSettings(s)
-			bump()                                                     // re-window every currency-aware figure to the new base
-			uistate.PostNotice(uistate.T("settings.baseSaved"), false) // QA L2
-		}
-	})
-	// setRate writes (or clears, when 0/blank) one currency's rate against the base.
-	setRate := func(code string, rate float64) {
 		a := appstate.Default
 		if a == nil {
 			return
 		}
-		rate = settingsinput.NormalizeFXRate(rate)
-		s := a.Settings()
-		if s.FXRates == nil {
-			s.FXRates = map[string]float64{}
+		from, code := cmp.Or(a.Settings().BaseCurrency, "USD"), e.GetValue()
+		if code == from {
+			return
 		}
-		if s.FXUpdatedAt == nil {
-			s.FXUpdatedAt = map[string]time.Time{}
-		}
-		if rate > 0 {
-			s.FXRates[code] = rate
-			s.FXUpdatedAt[code] = time.Now() // stamp so staleness can be shown (L4)
-		} else {
-			delete(s.FXRates, code)
-			delete(s.FXUpdatedAt, code)
-		}
-		_ = a.PutSettings(s)
+		pickedBase.Set(code)
+		changeBaseCurrency(from, code, func() {
+			pickedBase.Set("")
+			bump()
+		})
+	})
+	// setRate saves one currency's rate against the base as of today, or removes it when the rate is zero.
+	setRate := func(code string, rate money.Rate) {
+		saveRate(code, rate, time.Time{})
+		bump()
+	}
+	setRateOf := func(code string, rate money.Rate, day time.Time) {
+		saveRate(code, rate, day)
 		bump()
 	}
 
@@ -1265,7 +1248,7 @@ func settingsTabBody(props settingsTabBodyProps) uic.Node {
 	base := "USD"
 	var fxRows []uic.Node
 	var fxNonBaseCodes []string
-	var fxCurrentRates map[string]float64
+	var fxCurrentRates map[string]money.Rate
 	fxConfiguredCount := 0
 	fxStaleCount := 0
 	if app := appstate.Default; app != nil {
@@ -1283,13 +1266,17 @@ func settingsTabBody(props settingsTabBodyProps) uic.Node {
 			base = s.BaseCurrency
 		}
 		fxCurrentRates = s.FXRates
-		for _, code := range currency.Codes() {
+		inUse := slices.Collect(maps.Keys(s.FXRates))
+		for _, account := range app.Accounts() {
+			inUse = append(inUse, account.Currency)
+		}
+		for _, code := range currency.Offered(inUse...) {
 			if code == base {
 				continue
 			}
 			fxNonBaseCodes = append(fxNonBaseCodes, code)
 			rate := s.FXRates[code]
-			if rate > 0 {
+			if rate.Sign() > 0 {
 				fxConfiguredCount++
 			}
 			stale := false
@@ -1304,7 +1291,7 @@ func settingsTabBody(props settingsTabBodyProps) uic.Node {
 				fxStaleCount++
 			}
 			fxRows = append(fxRows, uic.CreateElement(fxRateRow, fxRateRowProps{
-				Code: code, Base: base, Rate: rate, OnSet: setRate, Stale: stale, AsOf: asOf,
+				Code: code, Base: base, Rate: rate, Unread: s.UnreadRate(code), OnSet: setRate, Stale: stale, AsOf: asOf,
 			}))
 		}
 	}
@@ -1363,20 +1350,18 @@ func settingsTabBody(props settingsTabBodyProps) uic.Node {
 	}
 
 	// fxAIFetchNode is the live-rate fetch panel; it owns its async hooks so it
-	// must be created via CreateElement (not inlined). Pass the resolved API key
-	// and base URL directly so the component never reads appstate inside a hook.
+	// must be created via CreateElement (not inlined). Pass the API key
+	// directly so the component never reads appstate inside a hook.
 	fxAIFetchAPIKey := ""
-	fxAIFetchBaseURL := "" // the one in Settings
 	if a := appstate.Default; a != nil {
 		fxAIFetchAPIKey = a.Settings().OpenAIKey
 	}
 	fxAIFetchNode := uic.CreateElement(fxAIFetch, fxAIFetchProps{
 		APIKey:       fxAIFetchAPIKey,
-		BaseURL:      fxAIFetchBaseURL,
 		Base:         base,
 		Codes:        fxNonBaseCodes,
 		CurrentRates: fxCurrentRates,
-		OnSet:        setRate,
+		OnSet:        setRateOf,
 	})
 
 	leftProps := settingsLeftProps{
@@ -1385,6 +1370,7 @@ func settingsTabBody(props settingsTabBodyProps) uic.Node {
 		DefaultAccountName:  defaultAcctName,
 		OnManageMembers:     goManageMembers,
 		OnBase:              onBase,
+		PickedBase:          pickedBase.Get(),
 		Base:                base,
 		OnMethod:            onMethod,
 		OnMethodSelect:      setMethod,
@@ -1468,10 +1454,18 @@ func settingsTabBody(props settingsTabBodyProps) uic.Node {
 		OnReloadModels:   onReloadModels,
 		ModelsLoading:    modelsLoading.Get(),
 		ModelsErr:        modelsErr.Get(),
+		WsAllowed:        wsAllowed.Get(),
+		OnWsAllowed:      onWsAllowed,
 		WsKey:            wsKey.Get(),
 		OnWsKey:          onWsKey,
 		BaseURL:          baseURLState.Get(),
 		OnBaseURL:        onBaseURL,
+		KeyWaits:         uistate.AIKeyWaits(aiKey.Get()),
+		OnConfirmKey: func() {
+			// The person says that the key they have is for the new address as well.
+			onKey(aiKey.Get())
+			startModels()
+		},
 
 		OnExportJSON:    func() { exportJSON(notify) },
 		OnExportCSV:     func() { exportCSV(notify) },
@@ -1488,6 +1482,7 @@ func settingsTabBody(props settingsTabBodyProps) uic.Node {
 			})
 		},
 		OnBackupAll:     backupEverything,
+		OnRestoreAll:    restoreFromBackup,
 		OnImportJSON:    func() { importJSON(bump, notify) },
 		OnLoadSample:    func() { loadSample(bump, notify) },
 		OnResetSample:   func() { resetSampleData(notify) },
@@ -1679,8 +1674,9 @@ func baseCurrencyOptions(base string) []uic.Node {
 
 type fxRateRowProps struct {
 	Code, Base string
-	Rate       float64
-	OnSet      func(code string, rate float64)
+	Rate       money.Rate
+	Unread     string // what is saved in place of a rate that can't be read
+	OnSet      func(code string, rate money.Rate)
 	Stale      bool   // the rate hasn't been refreshed in a while (L4)
 	AsOf       string // C80: formatted date the rate was last set (empty if never)
 }
@@ -1691,35 +1687,45 @@ type fxRateRowProps struct {
 // empty/zero value clears the rate.
 func fxRateRow(props fxRateRowProps) uic.Node {
 	on := uic.UseEvent(func(e uic.Event) {
-		r := settingsinput.ParseFXRate(e.GetValue())
-		props.OnSet(props.Code, r)
+		text := strings.TrimSpace(e.GetValue())
+		if text == "" {
+			props.OnSet(props.Code, money.Rate{})
+			return
+		}
+		rate, unsure, err := currency.ReadQuote(text)
+		if err != nil {
+			// The old rate stays. Reading a slip as "no rate" would drop the currency from every total.
+			uistate.PostNotice(uistate.T("settings.fxRateWrong", props.Code), true)
+			return
+		}
+		props.OnSet(props.Code, rate)
+		if unsure {
+			uistate.PostNotice(uistate.T("settings.fxReadAs", rate), false)
+		}
 	})
-	val := ""
-	if props.Rate > 0 {
-		val = strconv.FormatFloat(props.Rate, 'f', -1, 64)
-	}
+	val, inv := rateTexts(props.Rate)
 	// C81/C82: when a rate is set, disclose the inverse direction so the user can
 	// confirm they entered it the right way round and see the conversion at a glance
 	// — e.g. "1 USD = 0.92 EUR" (the row) ⇒ "1 EUR = 1.0870 USD" (this hint).
 	var inverseHint uic.Node = Fragment()
-	if props.Rate > 0 {
-		inv := strconv.FormatFloat(1/props.Rate, 'f', 4, 64)
+	if inv != "" {
 		inverseHint = Span(Attr("data-testid", "fx-inverse"),
 			uistate.T("settings.fxInverse", props.Base, inv, props.Code))
 	}
-	hasMeta := props.Rate > 0 || props.AsOf != ""
+	hasMeta := props.Rate.Sign() > 0 || props.AsOf != "" || props.Unread != ""
 	return Div(css.Class("fx-card", "rate-row"),
 		Div(css.Class("fx-card-main"),
 			Span(css.Class("fx-code"), props.Code),
 			Span(css.Class(tw.TextDim, tw.FontXS), uistate.T("settings.fxRateLabel", props.Code)),
 			If(props.Stale, Span(css.Class("fx-stale-badge"), Attr("data-testid", "fx-stale"), Attr("title", uistate.T("settings.fxStaleTitle")), uistate.T("settings.fxStale"))),
 			Div(css.Class("fx-card-input"),
-				Input(css.Class("rate-in"), Type("number"), Attr("step", "any"), Attr("min", "0"), Attr("placeholder", "—"), Attr("aria-label", uistate.T("settings.fxRateAria", props.Code, props.Base)), Value(val), OnChange(on)),
+				Input(css.Class("rate-in"), Type("text"), Attr("inputmode", "decimal"), Attr("placeholder", "—"), Attr("aria-label", uistate.T("settings.fxRateAria", props.Code, props.Base)), Value(val), OnChange(on)),
 				Span(css.Class(tw.TextDim, tw.FontXS), props.Base),
 			),
 		),
 		If(hasMeta, Div(css.Class("fx-card-meta"),
 			inverseHint,
+			If(props.Unread != "", Span(Attr("data-testid", "fx-unread"), uistate.T("settings.fxUnread", props.Unread))),
 			// C80: show when this rate was last set so the user can judge its freshness.
 			If(props.AsOf != "", Span(Attr("data-testid", "fx-asof"), uistate.T("settings.fxAsOf", props.AsOf))),
 		)),
@@ -1730,22 +1736,20 @@ func fxRateRow(props fxRateRowProps) uic.Node {
 type fxAIFetchProps struct {
 	// APIKey is the user's OpenAI key; empty means no key is configured.
 	APIKey string
-	// BaseURL is the OpenAI API base URL (for proxy compatibility).
-	BaseURL string
 	// Base is the base currency code (e.g. "USD").
 	Base string
 	// Codes is the list of non-base currency codes to fetch rates for.
 	Codes []string
 	// CurrentRates holds the rates already stored (code → current rate).
-	CurrentRates map[string]float64
-	// OnSet applies a rate; mirrors the outer setRate signature.
-	OnSet func(code string, rate float64)
+	CurrentRates map[string]money.Rate
+	// OnSet applies a rate of a day, which is zero when the answer names none.
+	OnSet func(code string, rate money.Rate, day time.Time)
 }
 
 // proposedRate holds one AI-proposed rate and its per-row apply state.
 type proposedRate struct {
 	Code     string
-	Proposed float64
+	Proposed money.Rate
 }
 
 // fxAIFetch is the "Fetch live rates with AI" panel inside the Settings FX
@@ -1778,11 +1782,12 @@ func fxAIFetch(props fxAIFetchProps) uic.Node {
 		prompt := currency.BuildFXPrompt(props.Base, props.Codes)
 		model := "gpt-5.5"
 		cancel := ai.SendResponsesWebSearch(
+			uistate.PressedAI(false),
 			props.APIKey,
-			props.BaseURL,
 			model,
 			prompt,
 			func(text string, u ai.Usage) {
+				uistate.BookAI("other", model, u)
 				loading.Set(false)
 				rates, date, err := currency.ParseFXReply(text, props.Base)
 				if err != nil {
@@ -1809,9 +1814,17 @@ func fxAIFetch(props fxAIFetchProps) uic.Node {
 		cancelRef.Set(cancel)
 	}
 
+	// apply keeps the day the answer gives, so that an old rate does not look new.
+	apply := func(r proposedRate) {
+		day, err := time.Parse(time.DateOnly, asOf.Get())
+		if err != nil {
+			day = time.Time{}
+		}
+		props.OnSet(r.Code, r.Proposed, day)
+	}
 	doApplyAll := func() {
 		for _, r := range proposed.Get() {
-			props.OnSet(r.Code, r.Proposed)
+			apply(r)
 		}
 		proposed.Set(nil)
 	}
@@ -1868,7 +1881,7 @@ func fxAIFetch(props fxAIFetchProps) uic.Node {
 							Current:  props.CurrentRates[r.Code],
 							Proposed: r.Proposed,
 							OnApply: func() {
-								props.OnSet(r.Code, r.Proposed)
+								apply(r)
 								// Remove the row from proposed after applying.
 								next := make([]proposedRate, 0, len(proposed.Get()))
 								for _, p2 := range proposed.Get() {
@@ -1899,19 +1912,22 @@ func fxAIFetch(props fxAIFetchProps) uic.Node {
 type fxAIProposedRowProps struct {
 	Code     string
 	Base     string
-	Current  float64
-	Proposed float64
+	Current  money.Rate
+	Proposed money.Rate
 	OnApply  func()
 }
+
+// rateTexts writes a rate for a row, and the same rate the other way round. Both are empty without one.
+func rateTexts(rate money.Rate) (text, inverse string) { return currency.QuoteTexts(rate) }
 
 // fxAIProposedRow renders one proposed FX rate with the current rate for
 // comparison and an individual Apply button.
 func fxAIProposedRow(props fxAIProposedRowProps) uic.Node {
-	curStr := "—"
-	if props.Current > 0 {
-		curStr = strconv.FormatFloat(props.Current, 'f', -1, 64)
+	curStr, _ := rateTexts(props.Current)
+	if curStr == "" {
+		curStr = "—"
 	}
-	propStr := strconv.FormatFloat(props.Proposed, 'f', -1, 64)
+	propStr, _ := rateTexts(props.Proposed)
 	return Div(css.Class("rate-row", tw.Mt1),
 		Span(css.Class("fx-code"), props.Code),
 		Span(css.Class(tw.TextDim, tw.FontXS), uistate.T("settings.fxAICurrent")+": "+curStr),
@@ -2033,7 +2049,7 @@ func importSQLiteFile(onChange func(), notify func(string, bool)) {
 		go func() {
 			dataset, err := store.ImportSQLiteFile(data)
 			if err != nil {
-				notify(uistate.T("settings.importSQLiteErr", err.Error()), true)
+				notify(uistate.ReplaceFailure(err, uistate.T("settings.importSQLiteErr", err.Error())), true)
 				return
 			}
 			if appstate.Default != app || activeWorkspaceID() != workspace || tabSuperseded() {
@@ -2065,14 +2081,16 @@ func importSQLiteFile(onChange func(), notify func(string, bool)) {
 							notify(uistate.T("settings.importSQLiteWorkspaceChanged"), true)
 							return
 						}
-						if err := app.ImportSQLite(data); err != nil {
-							notify(uistate.T("settings.importSQLiteErr", err.Error()), true)
-							return
-						}
-						// A real import means the user is no longer on sample data (L6).
-						uistate.SetSampleActive(false)
-						onChange()
-						notify(uistate.T("settings.importedSQLite"), false)
+						replaceHousehold(uistate.T("replace.beforeImport"), func(copied bool) {
+							if err := app.ImportSQLite(data); err != nil {
+								notify(uistate.ReplaceFailure(err, uistate.T("settings.importSQLiteErr", err.Error())), true)
+								return
+							}
+							// A real import means the user is no longer on sample data (L6).
+							uistate.SetSampleActive(false)
+							onChange()
+							notify(uistate.Restored(replaced("settings.importedSQLite", copied)))
+						})
 					}()
 				},
 			)
@@ -2112,7 +2130,7 @@ func exportEmergencyPack(notify func(string, bool)) {
 	}
 	build := func(vaultHasEntries bool) {
 		pack := app.BuildEmergencyPack(ownerName, "", nil, vaultHasEntries, time.Now())
-		downloadBytes("cashflux-emergency-pack.html", "text/html", []byte(emergencypack.RenderHTML(pack)))
+		downloadGeneratedHTML("cashflux-emergency-pack.html", []byte(emergencypack.RenderHTML(pack)))
 		notify(uistate.T("settings.emergencyPackDone"), false)
 	}
 	if !credVaultAvailable() {
@@ -2161,6 +2179,11 @@ func importJSON(onChange func(), notify func(string, bool)) {
 		if app == nil {
 			return
 		}
+		if err := checkHouseholdFile(data); err != nil {
+			notify(uistate.ReplaceFailure(err, uistate.T("settings.importErr", err.Error())), true)
+			return
+		}
+		workspace := activeWorkspaceID()
 		// C295: confirm before overwriting all current data.
 		uistate.ConfirmModalLabeled(
 			uistate.T("settings.importConfirm"),
@@ -2170,36 +2193,66 @@ func importJSON(onChange func(), notify func(string, bool)) {
 				if !ok {
 					return
 				}
-				// ImportJSONWithBlobs moves embedded artifact image bytes
-				// into IndexedDB so the autosave doesn't write them back to
-				// localStorage (C294 — blob-complete round-trip on import).
-				if err := app.ImportJSONWithBlobs(data); err != nil {
-					notify(uistate.T("settings.importErr", err.Error()), true)
-					return
-				}
-				// A real import means the user is no longer on sample data (L6).
-				uistate.SetSampleActive(false)
-				onChange()
-				notify(uistate.T("settings.importedData"), false)
+				replaceHousehold(uistate.T("replace.beforeImport"), func(copied bool) {
+					importJSONConfirmed(app, workspace, data, onChange, func(msg string, bad bool) {
+						if !bad && msg == uistate.T("settings.importedData") {
+							notify(uistate.Restored(replaced("settings.importedData", copied)))
+							return
+						}
+						notify(msg, bad)
+					})
+				})
 			},
 		)
 	})
 }
 
-// loadSample replaces all data with the built-in sample dataset and refreshes.
+func importJSONConfirmed(app *appstate.App, workspace string, data []byte, onChange func(), notify func(string, bool)) {
+	// Off the click handler: ImportFile writes embedded artifact image
+	// bytes into IndexedDB (C294 — blob-complete round-trip on import), which
+	// blocks on a channel and would deadlock the browser click callback if run inline.
+	go func() {
+		if appstate.Default != app || activeWorkspaceID() != workspace || tabSuperseded() {
+			notify(uistate.T("settings.importSQLiteWorkspaceChanged"), true)
+			return
+		}
+		if err := app.ImportFile(data); err != nil {
+			notify(uistate.ReplaceFailure(err, uistate.T("settings.importErr", err.Error())), true)
+			return
+		}
+		// A real import means the user is no longer on sample data (L6).
+		uistate.SetSampleActive(false)
+		onChange()
+		notify(uistate.T("settings.importedData"), false)
+	}()
+}
+
+// loadSample replaces all data with the built-in sample dataset and refreshes. It asks first when
+// there is something to lose.
 func loadSample(onChange func(), notify func(string, bool)) {
 	app := appstate.Default
 	if app == nil {
 		return
 	}
-	if err := app.LoadSample(); err != nil {
-		notify(uistate.T("settings.loadSampleErr", err.Error()), true)
+	load := func(copied bool) {
+		if err := app.LoadSample(); err != nil {
+			notify(uistate.ReplaceFailure(err, uistate.T("settings.loadSampleErr", err.Error())), true)
+			return
+		}
+		onChange()
+		uistate.SetSampleActive(true)
+		uistate.RequestPersist() // C2: flush before a fast reload can race the autosave ticker
+		notify(replaced("settings.loadedSample", copied), false)
+	}
+	if householdEmpty() {
+		load(false)
 		return
 	}
-	onChange()
-	uistate.SetSampleActive(true)
-	uistate.RequestPersist() // C2: flush before a fast reload can race the autosave ticker
-	notify(uistate.T("settings.loadedSample"), false)
+	uistate.ConfirmModalLabeled(uistate.T("replace.sampleConfirm"), uistate.T("replace.sampleBtn"), true, func(ok bool) {
+		if ok && appstate.Default == app {
+			replaceHousehold(uistate.T("replace.beforeSample"), load)
+		}
+	})
 }
 
 // resetSampleData is the ONE-step demo reset: wipe + load-sample without the
@@ -2218,18 +2271,20 @@ func resetSampleData(notify func(string, bool)) {
 		if app == nil {
 			return
 		}
-		if err := app.LoadSample(); err != nil {
-			notify(uistate.T("settings.loadSampleErr", err.Error()), true)
-			return
-		}
-		auditview.Feed.Clear()
-		uistate.ClearSmartGenerated()
-		uistate.SetSampleActive(true)
-		// Persist the fresh sample and reload after the write commits;
-		// wipeFinancialLocalState snapshots whatever the store now holds — the
-		// sample — while sweeping the satellite keys derived from the old data.
-		suspendAutosave = true
-		wipeFinancialLocalState(reloadPage)
+		replaceHousehold(uistate.T("replace.beforeSample"), func(bool) {
+			if err := app.LoadSample(); err != nil {
+				notify(uistate.ReplaceFailure(err, uistate.T("settings.loadSampleErr", err.Error())), true)
+				return
+			}
+			auditview.Feed.Clear()
+			uistate.ClearSmartGenerated()
+			uistate.SetSampleActive(true)
+			// Persist the fresh sample and reload after the write commits;
+			// wipeFinancialLocalState snapshots whatever the store now holds — the
+			// sample — while sweeping the satellite keys derived from the old data.
+			suspendAutosave = true
+			wipeFinancialLocalState(reloadPage)
+		})
 	})
 }
 

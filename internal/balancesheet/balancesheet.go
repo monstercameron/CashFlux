@@ -13,8 +13,8 @@
 //
 // Conventions match the rest of the app exactly so no surface can disagree with
 // another: a balance "as of" a cutoff counts transactions STRICTLY BEFORE it
-// (ledger.NetWorthSeries), liabilities contribute the magnitude of their balance
-// (ledger.NetWorth), archived and chosen-excluded accounts are omitted, and every figure is in
+// (ledger.NetWorthSeries), a debt counts as what is owed and an overpaid one as
+// money owned (ledger.NetWorth), archived and chosen-excluded accounts are omitted, and every figure is in
 // base-currency minor units.
 //
 // Pure Go, no syscall/js; unit-tested on native Go.
@@ -23,6 +23,7 @@ package balancesheet
 import (
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"time"
 
@@ -103,50 +104,108 @@ type Point struct {
 	AssetsMinor, LiabilitiesMinor, NetMinor int64
 }
 
-// Series returns the composed balance sheet at each cutoff, in cutoff order.
-// Every point's NetMinor agrees with ledger.NetWorthSeries for the same cutoff.
+// Series returns the composed balance sheet at each cutoff, in the order given.
+// Every point's NetMinor agrees with ledger.NetWorthSeries for the same cutoff. An amount in another
+// currency than its account fails with money.ErrCurrencyMismatch: added up as it stands it would be a
+// wrong total that looks right.
 func Series(accounts []domain.Account, txns []domain.Transaction, cutoffs []time.Time, rates currency.Rates) ([]Point, error) {
-	base := rates.Base
-	out := make([]Point, 0, len(cutoffs))
-	for _, at := range cutoffs {
-		p := Point{At: at, Assets: map[Bucket]int64{}, Liabilities: map[Bucket]int64{}}
-		for _, b := range AssetBuckets {
-			p.Assets[b] = 0
+	out := make([]Point, len(cutoffs))
+	for i, at := range cutoffs {
+		out[i] = newPoint(at)
+	}
+	rows := map[string][]int{}
+	for i := range txns {
+		rows[txns[i].AccountID] = append(rows[txns[i].AccountID], i)
+	}
+	for _, account := range accounts {
+		if !account.CountsInNetWorth() {
+			continue
 		}
-		for _, b := range LiabilityBuckets {
-			p.Liabilities[b] = 0
+		if err := inCurrencyOf(account, account.OpeningBalance); err != nil {
+			return nil, err
 		}
-		for _, a := range accounts {
-			if !a.CountsInNetWorth() {
-				continue
-			}
-			bal := a.OpeningBalance.Amount
-			for _, t := range txns {
-				if t.AccountID == a.ID && t.Date.Before(at) {
-					bal += t.Amount.Amount
+		for i := range out {
+			balance := account.OpeningBalance.Amount
+			var err error
+			for _, row := range rows[account.ID] {
+				if txns[row].Date.Before(out[i].At) {
+					if err := inCurrencyOf(account, txns[row].Amount); err != nil {
+						return nil, err
+					}
+					if balance, err = money.Add(balance, txns[row].Amount.Amount); err != nil {
+						return nil, fmt.Errorf("balancesheet: account %s: %w", account.ID, err)
+					}
 				}
 			}
-			conv, err := rates.Convert(money.New(bal, a.Currency), base)
+			converted, err := rates.Convert(money.New(balance, account.Currency), rates.Base)
 			if err != nil {
-				return nil, fmt.Errorf("balancesheet: account %s: %w", a.ID, err)
+				return nil, fmt.Errorf("balancesheet: account %s: %w", account.ID, err)
 			}
-			bucket := BucketOf(a)
-			if a.Class == domain.ClassLiability {
-				mag := conv.Amount
-				if mag < 0 {
-					mag = -mag
-				}
-				p.Liabilities[bucket] += mag
-				p.LiabilitiesMinor += mag
-				continue
+			if err := out[i].add(account, converted.Amount); err != nil {
+				return nil, fmt.Errorf("balancesheet: account %s: %w", account.ID, err)
 			}
-			p.Assets[bucket] += conv.Amount
-			p.AssetsMinor += conv.Amount
 		}
-		p.NetMinor = p.AssetsMinor - p.LiabilitiesMinor
-		out = append(out, p)
 	}
 	return out, nil
+}
+
+// inCurrencyOf checks that an amount can be added to the balance of an account. Nothing is nothing in
+// every currency.
+func inCurrencyOf(account domain.Account, amount money.Money) error {
+	if amount.IsZero() || amount.Currency == account.Currency {
+		return nil
+	}
+	return fmt.Errorf("balancesheet: account %s holds %s, and an amount is in %s: %w", account.ID, account.Currency, amount.Currency, money.ErrCurrencyMismatch)
+}
+
+func newPoint(at time.Time) Point {
+	p := Point{At: at, Assets: map[Bucket]int64{}, Liabilities: map[Bucket]int64{}}
+	for _, b := range AssetBuckets {
+		p.Assets[b] = 0
+	}
+	for _, b := range LiabilityBuckets {
+		p.Liabilities[b] = 0
+	}
+	return p
+}
+
+// SideOf says where an account with this contribution to net worth stands: what is owned or what is
+// owed, and in which part. The balance decides and not the kind of account: an overpaid card is money
+// owned, and an overdrawn account is money the bank has lent. An empty account stays where its kind
+// belongs.
+func SideOf(account domain.Account, contribution int64) (owned bool, bucket Bucket) {
+	switch debt := account.IsLiability(); {
+	case debt && contribution > 0:
+		return true, BucketOtherAsset
+	case !debt && contribution < 0:
+		return false, BucketLoans
+	default:
+		return !debt, BucketOf(account)
+	}
+}
+
+// add counts an account's balance, given in the base currency.
+func (p *Point) add(account domain.Account, balance int64) error {
+	contribution, err := money.Mul(balance, account.InflowSign())
+	if err != nil {
+		return err
+	}
+	owned, bucket := SideOf(account, contribution)
+	parts, total, amount := p.Assets, &p.AssetsMinor, contribution
+	if !owned {
+		parts, total = p.Liabilities, &p.LiabilitiesMinor
+		if amount, err = money.Neg(contribution); err != nil {
+			return err
+		}
+	}
+	if parts[bucket], err = money.Add(parts[bucket], amount); err != nil {
+		return err
+	}
+	if *total, err = money.Add(*total, amount); err != nil {
+		return err
+	}
+	p.NetMinor, err = money.Sub(p.AssetsMinor, p.LiabilitiesMinor)
+	return err
 }
 
 // Band is the interpretation of a ratio: what the number MEANS, decided once
@@ -200,19 +259,26 @@ func Assess(assetsMinor, liabilitiesMinor, cashMinor, monthlyExpenseMinor int64)
 	var h Health
 	h.NetNegative = liabilitiesMinor > assetsMinor
 
-	if assetsMinor > 0 {
-		pct := cashMinor * 100 / assetsMinor
-		h.LiquidShare = Ratio{Pct: pct, OK: true, Band: bandForLiquid(pct)}
-
-		dta := liabilitiesMinor * 100 / assetsMinor
-		h.DebtToAsset = Ratio{Pct: dta, OK: true, Band: bandForDebt(dta)}
-	}
-
+	h.LiquidShare = ratio(cashMinor, assetsMinor, bandForLiquid)
+	h.DebtToAsset = ratio(liabilitiesMinor, assetsMinor, bandForDebt)
 	if monthlyExpenseMinor > 0 && cashMinor >= 0 {
-		tenths := cashMinor * 10 / monthlyExpenseMinor
-		h.RunwayTenths, h.RunwayOK, h.RunwayBand = tenths, true, bandForRunway(tenths)
+		if tenths, err := money.MulDiv(cashMinor, 10, monthlyExpenseMinor, money.RoundTowardZero); err == nil {
+			h.RunwayTenths, h.RunwayOK, h.RunwayBand = tenths, true, bandForRunway(tenths)
+		}
 	}
 	return h
+}
+
+// ratio is part as a whole percentage of a total. It is unknown without a total.
+func ratio(part, total int64, band func(int64) Band) Ratio {
+	if total <= 0 {
+		return Ratio{}
+	}
+	pct, err := money.MulDiv(part, 100, total, money.RoundTowardZero)
+	if err != nil {
+		return Ratio{}
+	}
+	return Ratio{Pct: pct, OK: true, Band: band(pct)}
 }
 
 // bandForLiquid reads the liquid share. A low share is not automatically bad —
@@ -272,28 +338,49 @@ func AxisTicks(loMinor, hiMinor int64, want int) []int64 {
 	if hiMinor <= loMinor || want < 2 {
 		return nil
 	}
-	span := float64(hiMinor - loMinor)
-	raw := span / float64(want-1)
-	mag := math.Pow(10, math.Floor(math.Log10(raw)))
-	// The multipliers a reader recognizes as round at any magnitude. Take the
-	// LARGEST round step that still fits inside the ideal spacing: rounding the
-	// step up instead would routinely overshoot the band and leave a chart with
-	// one lonely gridline, which is worse than a slightly denser axis.
-	step := mag
-	for _, m := range []float64{1, 2, 2.5, 5, 10} {
-		if mag*m <= raw {
-			step = mag * m
-		}
-	}
-	if step <= 0 {
+	span, err := money.Sub(hiMinor, loMinor)
+	if err != nil {
 		return nil
 	}
-	first := math.Ceil(float64(loMinor)/step) * step
-	out := make([]int64, 0, want+1)
-	for v := first; v <= float64(hiMinor)+0.5; v += step {
-		out = append(out, int64(math.Round(v)))
+	spacing := max(span/int64(want-1), 1)
+	// Take the LARGEST round step that still fits inside the ideal spacing:
+	// rounding the step up instead would routinely overshoot the band and leave
+	// a chart with one lonely gridline, which is worse than a slightly denser axis.
+	step := decadeOf(spacing)
+	for _, rounded := range roundFigures(step) {
+		if rounded <= spacing {
+			step = rounded
+		}
+	}
+	first := loMinor - loMinor%step
+	if first < loMinor {
+		first += step
+	}
+	var out []int64
+	for tick := first; tick <= hiMinor; tick += step {
+		out = append(out, tick)
+		if tick > math.MaxInt64-step {
+			break
+		}
 	}
 	return out
+}
+
+// decadeOf is the largest power of ten that is not above a positive figure.
+func decadeOf(figure int64) int64 {
+	decade := int64(1)
+	for figure/decade >= 10 {
+		decade *= 10
+	}
+	return decade
+}
+
+// roundFigures are the figures of a decade a reader recognizes as round: 1, 2, 2.5 and 5 times.
+func roundFigures(decade int64) []int64 {
+	if decade < 10 {
+		return []int64{decade, 2 * decade, 5 * decade}
+	}
+	return []int64{decade, 2 * decade, decade / 10 * 25, decade * 5}
 }
 
 // Shares turns an exhaustive set of parts into whole percentages that sum to
@@ -317,32 +404,14 @@ func Shares(parts []int64, total int64) []int64 {
 	if total <= 0 {
 		return out
 	}
-	var sum, given int64
-	for _, p := range parts {
-		sum += p
-	}
-	type rem struct {
-		i int
-		r int64
-	}
-	rems := make([]rem, 0, len(parts))
-	for i, p := range parts {
-		if p == 0 {
-			continue
+	negative := slices.ContainsFunc(parts, func(part int64) bool { return part < 0 })
+	if sum, err := money.SumMinor(parts...); err == nil && sum == total && !negative {
+		if shares, err := money.Allocate(100, parts); err == nil {
+			return shares
 		}
-		out[i] = p * 100 / total
-		given += out[i]
-		rems = append(rems, rem{i: i, r: p * 100 % total})
 	}
-	if sum != total {
-		return out
-	}
-	// Hand out the remaining points, biggest rounding loss first; ties go to the
-	// earlier part so the result is stable across renders.
-	sort.SliceStable(rems, func(a, b int) bool { return rems[a].r > rems[b].r })
-	for k := 0; given < 100 && k < len(rems); k++ {
-		out[rems[k].i]++
-		given++
+	for i, part := range parts {
+		out[i], _ = money.MulDiv(part, 100, total, money.RoundTowardZero)
 	}
 	return out
 }
@@ -634,21 +703,18 @@ func milestoneLadder(peakMinor int64) []int64 {
 	if peakMinor <= 0 {
 		return nil
 	}
-	top := math.Floor(math.Log10(float64(peakMinor)))
+	top := decadeOf(peakMinor)
 	var out []int64
-	for e := top - 1; e <= top; e++ {
-		if e < 0 {
+	for _, decade := range []int64{top / 10, top} {
+		if decade == 0 {
 			continue
 		}
-		mag := math.Pow(10, e)
-		for _, m := range []float64{1, 2.5, 5} {
-			v := int64(math.Round(mag * m))
-			if v > 0 && v <= peakMinor && !containsInt64(out, v) {
-				out = append(out, v)
+		for _, rung := range roundFigures(decade) {
+			if rung != 2*decade && rung <= peakMinor {
+				out = append(out, rung)
 			}
 		}
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
 	return out
 }
 
@@ -675,7 +741,7 @@ func milestoneReversals(pts []Point) []Milestone {
 	peak, troughIdx := pts[0].NetMinor, -1
 	trough := peak
 	flush := func() {
-		if troughIdx >= 0 && peak > 0 && (peak-trough)*100 >= peak*reversalPctOfPeak {
+		if troughIdx >= 0 && peak > 0 && fellFar(peak, trough) {
 			out = append(out, Milestone{
 				Kind: MilestoneKindReversal, AtIndex: troughIdx,
 				ValueMinor: trough, FromMinor: peak,
@@ -696,6 +762,16 @@ func milestoneReversals(pts []Point) []Milestone {
 	}
 	flush()
 	return out
+}
+
+// fellFar reports whether the fall from a positive peak is an event.
+func fellFar(peak, trough int64) bool {
+	least, err := money.MulDiv(peak, reversalPctOfPeak, 100, money.RoundCeiling)
+	if err != nil {
+		return false
+	}
+	fall, err := money.Sub(peak, trough)
+	return err != nil || fall >= least
 }
 
 // PaceRung is one round figure reached, and how long the climb to it took.
@@ -810,7 +886,14 @@ func projectNext(pts []Point) PaceNext {
 	if months <= 0 {
 		return PaceNext{}
 	}
-	perMonth := (now - pts[from].NetMinor) / int64(months)
+	gained, err := money.Sub(now, pts[from].NetMinor)
+	if err != nil {
+		return PaceNext{}
+	}
+	perMonth, err := money.MulDiv(gained, 1, int64(months), money.RoundHalfAwayFromZero)
+	if err != nil {
+		return PaceNext{}
+	}
 	// The method travels with every outcome, including the ones that decline to
 	// project — a reader is owed the working whether or not there is an answer.
 	method := PaceNext{PerMonthMinor: perMonth, LookbackMonths: months}
@@ -823,11 +906,11 @@ func projectNext(pts []Point) PaceNext {
 	if target <= 0 {
 		return method
 	}
-	away := int((target - now + perMonth - 1) / perMonth) // round up: the month it lands in
-	if away > paceMaxProjection {
+	away, err := money.CeilDiv(target-now, perMonth) // the month it lands in
+	if err != nil || away > paceMaxProjection {
 		return method
 	}
-	method.ValueMinor, method.Months, method.OK = target, away, true
+	method.ValueMinor, method.Months, method.OK = target, int(away), true
 	return method
 }
 
@@ -848,12 +931,15 @@ func nextRoundAbove(now int64) int64 {
 	if now <= 0 {
 		return 0
 	}
-	decade := math.Pow(10, math.Floor(math.Log10(float64(now))))
-	step := int64(decade / 2)
-	if step <= 0 {
+	step := decadeOf(now) / 2
+	if step == 0 {
 		return 0
 	}
-	return (now/step + 1) * step
+	next, err := money.Mul(now/step+1, step)
+	if err != nil {
+		return 0
+	}
+	return next
 }
 
 // monthsBetween counts whole calendar months from a to b, never negative.
@@ -863,13 +949,4 @@ func monthsBetween(a, b time.Time) int {
 		return 0
 	}
 	return m
-}
-
-func containsInt64(s []int64, v int64) bool {
-	for _, x := range s {
-		if x == v {
-			return true
-		}
-	}
-	return false
 }

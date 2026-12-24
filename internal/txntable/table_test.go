@@ -168,7 +168,7 @@ func TestIndexAndRegister(t *testing.T) {
 }
 
 func TestGroupSum(t *testing.T) {
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})}
 	for _, tt := range []struct {
 		name    string
 		amounts []money.Money

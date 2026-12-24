@@ -43,7 +43,7 @@ func importAccountPlacement(p importPlacementProps) ui.Node {
 				Class:       string(importAccountSelect),
 			}),
 			If(p.AccountID == "" && len(p.Rows) > 0, P(css.Class("err"), Attr("data-testid", "import-choose-account-prompt"), Style(map[string]string{"margin": "0"}),
-				"Choose an account for these ", len(p.Rows), " extracted transactions before importing.")),
+				uistate.T("importux.chooseAccountPrompt", len(p.Rows)))),
 			Div(css.Class(importMuted), Attr("data-testid", "import-statement-dates"),
 				Span(uistate.T("importux.transactions", len(p.Rows))),
 				If(!first.IsZero(), P(Style(map[string]string{"margin": "var(--space-2) 0 0"}), uistate.T("importux.dateRange", first.Format("Jan 2, 2006"), last.Format("Jan 2, 2006"))))),

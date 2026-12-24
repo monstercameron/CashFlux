@@ -73,10 +73,9 @@ func TestFontFaceCSS(t *testing.T) {
 			t.Errorf("FontFaceCSS missing %q in:\n%s", want, css)
 		}
 	}
-	// Unknown MIME → still emits a rule, just without the format() hint.
-	css2 := FontFaceCSS(FontAsset{Family: "X", MIME: "application/octet-stream", DataURL: "data:x;base64,AAAA"})
-	if !strings.Contains(css2, "@font-face") || strings.Contains(css2, "format(") {
-		t.Errorf("unknown-MIME asset should emit a rule with no format() hint, got:\n%s", css2)
+	// The type of the data counts, not the one beside it.
+	if css := FontFaceCSS(FontAsset{Family: "X", MIME: "font/woff2", DataURL: "data:x;base64,AAAA"}); css != "" {
+		t.Errorf("data of an unknown type should yield no CSS, got %q", css)
 	}
 }
 

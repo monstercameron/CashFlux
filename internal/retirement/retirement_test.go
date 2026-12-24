@@ -123,8 +123,8 @@ func TestProjectRefusesRatherThanReturningZero(t *testing.T) {
 // the same life. A flat nominal withdrawal reports a nest egg lasting far longer
 // than it does.
 func TestWithdrawalsAreInflationIndexed(t *testing.T) {
-	indexed := RunDrawdown(100000000, 6000000, 40, std)
-	flat := RunDrawdown(100000000, 6000000, 40, Assumptions{ReturnPct: 7})
+	indexed := RunDrawdown(Spending{BalanceMinor: 100000000, AnnualMinor: 6000000, HorizonYears: 40}, std)
+	flat := RunDrawdown(Spending{BalanceMinor: 100000000, AnnualMinor: 6000000, HorizonYears: 40}, Assumptions{ReturnPct: 7})
 	if !indexed.Known || !flat.Known {
 		t.Fatal("unknown")
 	}
@@ -145,7 +145,7 @@ func TestWithdrawalsAreInflationIndexed(t *testing.T) {
 // Surviving the horizon is the GOOD outcome and must not read as "we did not
 // check".
 func TestSurvivingTheHorizonIsNotDepletion(t *testing.T) {
-	d := RunDrawdown(100000000, 1000000, 30, std)
+	d := RunDrawdown(Spending{BalanceMinor: 100000000, AnnualMinor: 1000000, HorizonYears: 30}, std)
 	if !d.Known {
 		t.Fatal("unknown")
 	}
@@ -163,7 +163,7 @@ func TestSurvivingTheHorizonIsNotDepletion(t *testing.T) {
 // The final year takes what is LEFT, not what was wanted — reporting a
 // withdrawal the balance could not fund would overstate the last year.
 func TestTheFinalYearTakesOnlyWhatRemains(t *testing.T) {
-	d := RunDrawdown(1500000, 1000000, 10, Assumptions{})
+	d := RunDrawdown(Spending{BalanceMinor: 1500000, AnnualMinor: 1000000, HorizonYears: 10}, Assumptions{})
 	if !d.Depleted {
 		t.Fatalf("$15,000 against $10,000/yr did not deplete: %+v", d)
 	}
@@ -187,13 +187,18 @@ func TestDrawdownRefusesBadInputs(t *testing.T) {
 		horizon int
 		a       Assumptions
 	}{
-		{"no withdrawal", 0, 30, std},
 		{"negative withdrawal", -100, 30, std},
 		{"no horizon", 100, 0, std},
 		{"impossible return", 100, 30, Assumptions{ReturnPct: -150}},
 	} {
-		if got := RunDrawdown(100000000, c.draw, c.horizon, c.a); got.Known {
+		if got := RunDrawdown(Spending{BalanceMinor: 100000000, AnnualMinor: c.draw, HorizonYears: c.horizon}, c.a); got.Known {
 			t.Errorf("%s: reported a known drawdown", c.name)
+		}
+	}
+	// Whoever spends nothing never runs out, also with nothing.
+	for _, balance := range []int64{0, 100000000} {
+		if got := RunDrawdown(Spending{BalanceMinor: balance, HorizonYears: 30}, std); !got.Known || got.Depleted || got.LastsYears != 30 || got.EndingRealMinor < balance {
+			t.Errorf("nothing spent of %d: %+v", balance, got)
 		}
 	}
 }
@@ -230,16 +235,16 @@ func TestFIRENumberRefusesTheDegenerateCases(t *testing.T) {
 
 func TestYearsToFI(t *testing.T) {
 	// Already there.
-	if n, ok := YearsToFI(200000000, 0, 150000000, 4); !ok || n != 0 {
+	if n, ok := YearsToFI(200000000, 0, 150000000, Assumptions{ReturnPct: 4}); !ok || n != 0 {
 		t.Errorf("already-past-target = %d,%v want 0,true", n, ok)
 	}
 	// Saving with real growth gets there eventually.
-	n, ok := YearsToFI(10000000, 3000000, 150000000, 4)
+	n, ok := YearsToFI(10000000, 3000000, 150000000, Assumptions{ReturnPct: 4})
 	if !ok || n <= 0 {
 		t.Fatalf("YearsToFI = %d,%v", n, ok)
 	}
 	// More saving gets there sooner.
-	faster, _ := YearsToFI(10000000, 6000000, 150000000, 4)
+	faster, _ := YearsToFI(10000000, 6000000, 150000000, Assumptions{ReturnPct: 4})
 	if faster >= n {
 		t.Errorf("doubling contributions took %d years vs %d", faster, n)
 	}
@@ -247,13 +252,13 @@ func TestYearsToFI(t *testing.T) {
 
 // "Never" must not be presented as "eventually" via a large number.
 func TestYearsToFIRefusesTheUnreachable(t *testing.T) {
-	if _, ok := YearsToFI(1000, 0, 150000000, 0); ok {
+	if _, ok := YearsToFI(1000, 0, 150000000, Assumptions{ReturnPct: 0}); ok {
 		t.Error("no contribution and no growth reported a path to the target")
 	}
-	if _, ok := YearsToFI(0, 100, 1<<62, 1); ok {
+	if _, ok := YearsToFI(0, 100, 1<<62, Assumptions{ReturnPct: 1}); ok {
 		t.Error("an unreachable target inside the horizon reported success")
 	}
-	if _, ok := YearsToFI(1000, 1000, 0, 4); ok {
+	if _, ok := YearsToFI(1000, 1000, 0, Assumptions{ReturnPct: 4}); ok {
 		t.Error("a zero target reported success")
 	}
 }
@@ -265,7 +270,7 @@ func TestResultsCarryTheirAssumptions(t *testing.T) {
 	if p.Assumptions != std {
 		t.Errorf("Projection assumptions = %+v", p.Assumptions)
 	}
-	d := RunDrawdown(100000, 1000, 5, std)
+	d := RunDrawdown(Spending{BalanceMinor: 100000, AnnualMinor: 1000, HorizonYears: 5}, std)
 	if d.Assumptions != std {
 		t.Errorf("Drawdown assumptions = %+v", d.Assumptions)
 	}
@@ -274,5 +279,29 @@ func TestResultsCarryTheirAssumptions(t *testing.T) {
 	bad := Project(1000, 100, 0, std)
 	if bad.Assumptions != std {
 		t.Errorf("a refused projection dropped its assumptions: %+v", bad.Assumptions)
+	}
+}
+
+// Amounts that do not fit are unknown. They never come back as a wrong number.
+func TestAmountsThatDoNotFitAreUnknown(t *testing.T) {
+	most := int64(1<<63 - 1)
+	steep := Assumptions{ReturnPct: 100, InflationPct: 100}
+	if p := Project(most, 0, 5, steep); p.Known || p.GrowthMinor() != 0 {
+		t.Errorf("a balance beyond every number is known: %+v", p)
+	}
+	if p := Project(0, most/2, 5, Assumptions{}); p.Known {
+		t.Errorf("payments beyond every number are known: %+v", p)
+	}
+	if d := RunDrawdown(Spending{BalanceMinor: most, AnnualMinor: 1, HorizonYears: 5}, steep); d.Known {
+		t.Errorf("growth beyond every number is known: %+v", d)
+	}
+	if d := RunDrawdown(Spending{BalanceMinor: most, AnnualMinor: most/2 + 2, HorizonYears: 5}, Assumptions{InflationPct: 100}); d.Known {
+		t.Errorf("spending beyond every number is known: %+v", d)
+	}
+	if n, ok := FIRENumber(most, 1); ok {
+		t.Errorf("FIRENumber = %d", n)
+	}
+	if n, ok := YearsToFI(1, 1, most, steep); ok {
+		t.Errorf("YearsToFI = %d", n)
 	}
 }

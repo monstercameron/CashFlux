@@ -406,7 +406,7 @@ func TestCSLINKSaveClearsLinksAndDeduplicatesRules(t *testing.T) {
 			if mode == "duplicate rule" {
 				draft = txnlink.Draft{BillAccountID: "debt", AutoLink: true}
 				rule, _ := txnlink.BillRule(nil, txn, draft, "existing", 1)
-				if err := app.PutRule(rule); err != nil {
+				if err := app.Store().PutRule(rule); err != nil {
 					t.Fatal(err)
 				}
 				wantNotice = "txnlink.saved"

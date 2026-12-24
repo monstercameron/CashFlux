@@ -1,0 +1,381 @@
+// SPDX-License-Identifier: MIT
+
+package healthscore
+
+import (
+	"cmp"
+	"errors"
+	"maps"
+	"slices"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/accountkind"
+	"github.com/monstercameron/CashFlux/internal/balancesheet"
+	"github.com/monstercameron/CashFlux/internal/budgeting"
+	"github.com/monstercameron/CashFlux/internal/cashflow"
+	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/ledger"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/periodage"
+)
+
+// Where each figure is good: a fifth of the income kept, three months covered, at most 36% of the
+// income for debts and 30% of the limits in use, and 5% more net worth in six months.
+const (
+	goodKept     = 20
+	goodReserve  = 30
+	goodPayments = 36
+	goodCards    = 30
+	goodWorth    = 50
+)
+
+// measureKept: the share of what comes in that is not spent.
+func (g *gauge) measureKept() {
+	typical, out := g.Typical, &g.Kept
+	out.Missing = typical.Missing
+	if out.Err != nil {
+		return
+	}
+	switch {
+	case !typical.Known():
+		out.Why = NoMonth
+		return
+	case g.incomeUnknown():
+		out.Why = NoRate
+		return
+	case typical.Income.IsZero() && typical.Spending.IsZero():
+		out.Why = NothingMoved
+		return
+	}
+	left, err := typical.Income.Sub(typical.Spending)
+	if err != nil {
+		out.fail(err)
+		return
+	}
+	g.Left = left
+	if typical.Income.IsPositive() {
+		out.Value, err = share(left.Amount, 100, typical.Income.Amount, goodKept)
+		out.fail(err)
+	}
+	out.Met = out.Err == nil && out.Value >= goodKept
+	missing, err := toReach(left.Amount, goodKept, typical.Income.Amount)
+	out.short(left.Currency, missing, err)
+}
+
+// incomeUnknown reports whether there is no income apart from what may be among the amounts without an
+// exchange rate. Nobody may then say that nothing came in.
+func (g *gauge) incomeUnknown() bool {
+	return !g.Typical.Income.IsPositive() && len(g.Typical.Missing) > 0
+}
+
+// measureReserve: how long cash and savings last when nothing comes in.
+func (g *gauge) measureReserve(held []holding) {
+	out, missing := &g.Reserve, map[string]bool{}
+	for _, h := range held {
+		switch {
+		case !accountkind.Counts(h.account) || accountkind.Of(h.account, g.Day) != accountkind.Cash:
+		case h.err != nil:
+			out.fail(h.err)
+		case !h.rated:
+			missing[h.account.Currency] = true
+		case accountkind.Spendable(h.account, h.amount.Amount, g.Day):
+			g.Funds = append(g.Funds, Amount{ID: h.account.ID, Name: h.account.Name, Amount: h.amount, Known: true})
+			var err error
+			g.Cash, err = g.Cash.Add(h.amount)
+			out.fail(err)
+		}
+	}
+	largestFirst(g.Funds)
+	unrated := len(missing) > 0
+	out.Missing = join(missing, g.Typical.Missing)
+	if out.Err != nil {
+		return
+	}
+	switch {
+	case !g.Typical.Known():
+		out.Why = NoMonth
+		return
+	case !g.Typical.Cost.IsPositive() && len(g.Typical.Missing) > 0, len(g.Funds) == 0 && unrated:
+		out.Why = NoRate
+		return
+	case !g.Typical.Cost.IsPositive():
+		out.Why = NoSpending
+		return
+	}
+	tenths, _, err := cashflow.MonthsCovered(g.Cash, g.Typical.Cost)
+	out.Value = int(tenths)
+	out.fail(err)
+	out.Met = out.Err == nil && out.Value >= goodReserve
+	short, err := toReach(g.Cash.Amount, goodReserve*10, g.Typical.Cost.Amount)
+	out.short(g.Cash.Currency, short, err)
+}
+
+// measurePayments: the share of what comes in that debts take.
+func (g *gauge) measurePayments(held []holding) {
+	out, missing := &g.Payments, map[string]bool{}
+	for _, h := range held {
+		debt := h.account
+		if !debt.IsLiability() || h.err == nil && h.rated && !h.amount.IsNegative() {
+			continue
+		}
+		if h.err != nil {
+			out.fail(h.err)
+			continue
+		}
+		entry := Amount{ID: debt.ID, Name: debt.Name, Amount: money.Zero(g.Payment.Currency), Known: !debt.MinPayment.IsZero()}
+		if entry.Known {
+			due, ok, err := g.inBase(debt.MinPayment, missing)
+			if out.fail(err); err != nil || !ok {
+				continue
+			}
+			if entry.Amount, err = due.AbsChecked(); err == nil {
+				g.Payment, err = g.Payment.Add(entry.Amount)
+			}
+			out.fail(err)
+		}
+		g.Debts = append(g.Debts, entry)
+	}
+	largestFirst(g.Debts)
+	out.Missing = join(missing, g.Typical.Missing)
+	if out.Err != nil {
+		return
+	}
+	entered := slices.ContainsFunc(g.Debts, func(debt Amount) bool { return debt.Known })
+	switch {
+	case !g.Typical.Known():
+		out.Why = NoMonth
+	case !entered && len(missing) > 0:
+		out.Why = NoRate
+	case len(g.Debts) == 0:
+		out.Met = true
+	case !entered:
+		out.Why = NoPayments
+	case g.incomeUnknown():
+		out.Why = NoRate
+	case g.Typical.Income.IsPositive():
+		value, err := share(g.Payment.Amount, 100, g.Typical.Income.Amount, goodPayments)
+		out.Value = value
+		out.fail(err)
+		out.Met = out.Err == nil && value <= goodPayments
+		short, err := toStay(g.Payment.Amount, goodPayments, g.Typical.Income.Amount)
+		out.short(g.Payment.Currency, short, err)
+	}
+}
+
+// inBase converts an amount, or names its currency when it has no exchange rate.
+func (g *gauge) inBase(amount money.Money, missing map[string]bool) (money.Money, bool, error) {
+	if !g.rates.Has(amount.Currency) {
+		missing[amount.Currency] = true
+		return money.Money{}, false, nil
+	}
+	converted, err := g.rates.Convert(amount, g.rates.Base)
+	return converted, err == nil, err
+}
+
+// measureBudgets: the share of the budgets that limit spending and were kept.
+func (g *gauge) measureBudgets(records Records, closed bool) {
+	out, missing := &g.Budgets, map[string]bool{}
+	view := records.View
+	at := g.Day
+	if start, end := budgeting.PeriodRange(domain.PeriodMonthly, at, view.Period.WeekStart); !closed && periodage.Of(start, end, at.Add(noon)).Early() {
+		at, g.Prior = start.AddDate(0, 0, -1), true
+	}
+	g.Month = at
+	view.Period.Anchor, view.Period.Now, view.ShowPrior = at, at.Add(noon), false
+	for _, budget := range records.Budgets {
+		if budget.TrackingOnly || budget.IsSaving() {
+			continue
+		}
+		kept := budgeting.EvaluateViewBudget(budget, view)
+		switch {
+		case !budget.EffectiveFrom.IsZero() && kept.Start.Before(budget.EffectiveFrom):
+			continue
+		case kept.Error != nil && isRate(kept.Error):
+			g.unrated(kept.Budget, view.Transactions, missing)
+			continue
+		case kept.Error != nil:
+			out.fail(kept.Error)
+			continue
+		}
+		g.Limited++
+		if kept.Status.State != budgeting.StateOver {
+			g.Held++
+			continue
+		}
+		over, err := kept.Status.Remaining.NegChecked()
+		if err == nil {
+			over, err = view.Rates.Convert(over, view.Rates.Base)
+		}
+		out.fail(err)
+		g.Over = append(g.Over, Amount{ID: budget.ID, Name: budget.Name, Amount: over, Known: true})
+	}
+	largestFirst(g.Over)
+	out.Missing = join(missing)
+	switch {
+	case out.Err != nil:
+	case g.Limited > 0:
+		out.Value, out.Met = 100*g.Held/g.Limited, g.Held == g.Limited
+	case len(missing) > 0:
+		out.Why = NoRate
+	default:
+		out.Why = NoBudgets
+	}
+}
+
+// unrated names what a budget cannot be compared for: its own currency, or those it was spent in.
+func (g *gauge) unrated(budget domain.Budget, transactions []domain.Transaction, missing map[string]bool) {
+	if !g.rates.Has(budget.Limit.Currency) {
+		missing[budget.Limit.Currency] = true
+		return
+	}
+	for i := range transactions {
+		if code := transactions[i].Amount.Currency; !g.rates.Has(code) {
+			missing[code] = true
+		}
+	}
+}
+
+// measureCards: the share of the limits of the cards that is in use.
+func (g *gauge) measureCards(held []holding) {
+	out, missing := &g.Cards, map[string]bool{}
+	cards := 0
+	for _, h := range held {
+		if accountkind.OfType(h.account.Type) != accountkind.Cards {
+			continue
+		}
+		cards++
+		line := Amount{ID: h.account.ID, Name: h.account.Name, Amount: money.Zero(g.rates.Base), Known: h.account.CreditLimit.IsPositive()}
+		if h.err != nil {
+			out.fail(h.err)
+			continue
+		}
+		if !h.rated {
+			missing[h.account.Currency] = true
+			continue
+		}
+		// An overpaid card uses nothing of its limit, and gives nothing to another card.
+		var err error
+		if h.amount.IsNegative() {
+			line.Amount, err = h.amount.NegChecked()
+			out.fail(err)
+		}
+		if line.Known {
+			limit, ok, err := g.inBase(h.account.CreditLimit, missing)
+			if out.fail(err); err != nil || !ok {
+				continue
+			}
+			line.Limit = limit
+			if g.Limits, err = g.Limits.Add(limit); err == nil {
+				g.Owed, err = g.Owed.Add(line.Amount)
+			}
+			out.fail(err)
+		}
+		g.Lines = append(g.Lines, line)
+	}
+	largestFirst(g.Lines)
+	out.Missing = join(missing)
+	switch {
+	case out.Err != nil:
+	case cards == 0:
+		out.Why = NoCards
+	case g.Limits.IsPositive():
+		value, err := share(g.Owed.Amount, 100, g.Limits.Amount, goodCards)
+		out.Value = value
+		out.fail(err)
+		out.Met = out.Err == nil && value <= goodCards
+		short, err := toStay(g.Owed.Amount, goodCards, g.Limits.Amount)
+		out.short(g.Owed.Currency, short, err)
+	case len(missing) > 0:
+		out.Why = NoRate
+	default:
+		out.Why = NoLimits
+	}
+}
+
+// measureWorth: how much net worth changed in six months, the current one included.
+func (g *gauge) measureWorth(accounts []domain.Account, transactions []domain.Transaction) {
+	out := &g.Worth
+	counted, missing := ledger.Convertible(accounts, g.rates)
+	out.Missing = missing
+	g.Since = dateutil.AddMonths(dateutil.MonthStart(g.Day), 1-worthMonths)
+	first, ok := ledger.FirstDay(counted, transactions)
+	switch {
+	case len(counted) == 0 && len(missing) > 0:
+		out.Why = NoRate
+		return
+	case !ok || first.After(g.Since):
+		out.Why = Short
+		return
+	}
+	points, err := balancesheet.Series(counted, transactions, []time.Time{g.Since, g.Day.AddDate(0, 0, 1)}, g.rates)
+	if err != nil {
+		out.fail(err)
+		return
+	}
+	g.Before, g.Net = money.New(points[0].NetMinor, g.rates.Base), money.New(points[1].NetMinor, g.rates.Base)
+	if !g.Before.IsPositive() {
+		out.Why = Below
+		return
+	}
+	change, err := g.Net.Sub(g.Before)
+	if err == nil {
+		out.Value, err = share(change.Amount, 1000, g.Before.Amount, goodWorth)
+	}
+	if out.Value == 0 && change.IsPositive() {
+		out.Value = 1 // A little more is not the same as no change.
+	}
+	out.fail(err)
+	out.Met = out.Err == nil && out.Value >= goodWorth
+	short, err := toReach(g.Net.Amount, 100+goodWorth/10, g.Before.Amount)
+	out.short(g.Net.Currency, short, err)
+}
+
+// noon keeps the time of day clear of both ends of a period.
+const noon = 12 * time.Hour
+
+func isRate(err error) bool {
+	return errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate)
+}
+
+// largestFirst sorts by amount, and what nobody entered last.
+func largestFirst(list []Amount) {
+	slices.SortStableFunc(list, func(a, b Amount) int {
+		return cmp.Or(cmp.Compare(b.Amount.Amount, a.Amount.Amount), cmp.Compare(a.ID, b.ID))
+	})
+}
+
+func join(missing map[string]bool, more ...[]string) []string {
+	for _, codes := range more {
+		for _, code := range codes {
+			missing[code] = true
+		}
+	}
+	return slices.Sorted(maps.Keys(missing))
+}
+
+// share returns part of whole in units (100 for percent), rounded to the nearest. A share that is not
+// target never reads as target, and one below nothing never reads as nothing.
+func share(part, units, whole int64, target int) (int, error) {
+	near, err := money.MulDiv(part, units, whole, money.RoundTowardZero)
+	if err != nil {
+		return 0, err
+	}
+	far, err := money.MulDiv(part, units, whole, money.RoundAwayFromZero)
+	if err != nil {
+		return 0, err
+	}
+	value, err := money.MulDiv(part, units, whole, money.RoundHalfAwayFromZero)
+	switch {
+	case err != nil:
+		return 0, err
+	case near == far:
+	case value == int64(target) || value == 0 && part < 0:
+		value = near + far - value
+	}
+	if int64(int(value)) != value {
+		return 0, money.ErrOverflow
+	}
+	return int(value), nil
+}

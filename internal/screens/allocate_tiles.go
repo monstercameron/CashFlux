@@ -9,7 +9,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/icon"
-	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/kernel/allocation"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
 	"github.com/monstercameron/CashFlux/internal/uistate"
@@ -57,14 +57,13 @@ func allocStatChip(label, value, valueCls string) ui.Node {
 // --- alloc-hero ------------------------------------------------------------------
 
 type allocHeroProps struct {
-	View              allocView
-	AmountStr         string
-	OnAmount          ui.Handler
-	ShowIncomeNudge   bool
-	IncomeUnavailable bool
-	MonthIncome       money.Money
-	OnPrefillIncome   any
-	OnDismissIncome   any
+	View      allocView
+	AmountStr string
+	OnAmount  ui.Handler
+	// OfferFree shows what is free, to fill it in.
+	OfferFree     bool
+	OnUseFree     any
+	OnDismissFree any
 }
 
 // allocAmountIsZero reports whether the hero amount string carries no value — an
@@ -80,45 +79,41 @@ func allocAmountIsZero(s string) bool {
 }
 
 // allocHeroTile is the command center: the amount to put to work (a prominent input) with an
-// income pre-fill nudge, and the derived split figures (allocatable / reserve / destinations).
+// offer to fill in what is free, and the derived split figures (allocatable / reserve / destinations).
 func allocHeroTile(props allocHeroProps) ui.Node {
 	v := props.View
-	base := v.Base
 
-	var nudge ui.Node = Fragment()
-	if props.ShowIncomeNudge {
-		nudge = Div(css.Class("alloc-income-nudge"), Attr("data-testid", "income-nudge"),
-			Attr("aria-label", uistate.T("allocate.incomeNudgeLabel")),
-			P(css.Class("muted"), uistate.T("allocate.incomeNudgeDesc", fmtMoney(props.MonthIncome))),
+	var offer ui.Node = Fragment()
+	if props.OfferFree {
+		offer = Div(css.Class("alloc-income-nudge"), Attr("data-testid", "free-offer"), Attr("role", "group"),
+			Attr("aria-label", uistate.T("allocate.freeLabel")),
+			P(css.Class("muted"), uistate.T("allocate.freeDesc", fmtMoney(v.Available))),
 			Div(css.Class(tw.Flex, tw.Gap2, tw.ItemsCenter),
-				Button(css.Class("btn btn-primary btn-sm"), Type("button"), Attr("data-testid", "income-nudge-apply"),
-					OnClick(props.OnPrefillIncome), uistate.T("allocate.incomeNudgeApply", fmtMoney(props.MonthIncome))),
-				Button(css.Class("btn btn-sm"), Type("button"), OnClick(props.OnDismissIncome), uistate.T("allocate.incomeNudgeDismiss")),
+				Button(css.Class("btn btn-primary btn-sm"), Type("button"), Attr("data-testid", "free-offer-use"),
+					OnClick(props.OnUseFree), uistate.T("allocate.freeApply", fmtMoney(v.Available))),
+				Button(css.Class("btn btn-sm"), Type("button"), OnClick(props.OnDismissFree), uistate.T("allocate.incomeNudgeDismiss")),
 			),
 		)
 	}
-	if props.IncomeUnavailable {
-		nudge = P(css.Class("muted alloc-income-unavailable"), Attr("data-testid", "income-unavailable"), uistate.T("allocate.incomeUnavailable"))
-	}
 
 	var kept ui.Node = Fragment()
-	if v.TotalMinor > 0 && v.Remainder > 0 {
-		kept = P(css.Class("muted alloc-kept"), uistate.T("allocate.keptBack", fmtMoney(money.New(v.Remainder, base))))
+	if v.split() && v.Kept > 0 {
+		kept = P(css.Class("muted alloc-kept"), uistate.T("allocate.keptBack", v.in(v.Kept)))
 	}
 
 	figs := Div(css.Class("debt-chips"),
-		allocStatChip(uistate.T("allocate.figAllocatable"), fmtMoney(money.New(v.AllocatableMinor, base)), " "+tw.ColorClass("text-up")),
+		allocStatChip(uistate.T("allocate.figAllocatable"), v.in(v.Shared), " "+tw.ColorClass("text-up")),
 		// QA M4: the chip must state the money ACTUALLY held back from the plan —
-		// v.Remainder (reserve buffer + caps/rounding leftovers), the same figure
+		// v.Kept (reserve buffer + what no place can take), the same figure
 		// the "Kept back" sentence and the destination totals reconcile against.
 		// Showing only the configured reserve read "Held back $0.00" beside
 		// "Kept back: $0.10".
-		allocStatChip(uistate.T("allocate.figReserve"), fmtMoney(money.New(v.Remainder, base)), ""),
-		allocStatChip(uistate.T("allocate.figDestinations"), fmt.Sprintf("%d", len(v.Ranked)), ""),
+		allocStatChip(uistate.T("allocate.figReserve"), v.in(v.Kept), ""),
+		allocStatChip(uistate.T("allocate.figDestinations"), fmt.Sprintf("%d", len(v.Places)), ""),
 	)
 
 	// When the amount is still zero, dim the hero figure so an inert "$0.00" doesn't
-	// read as "nothing to do here" — the actionable income nudge (Put $X to work)
+	// read as "nothing to do here" — the offer to use what is free
 	// should carry the eye instead. The field stays fully editable.
 	fieldCls := "alloc-amount-field"
 	if allocAmountIsZero(props.AmountStr) {
@@ -128,14 +123,15 @@ func allocHeroTile(props allocHeroProps) ui.Node {
 		Div(css.Class("alloc-hero-main"),
 			Div(css.Class("alloc-hero-label", tw.TextDim), uistate.T("allocate.heroLabel")),
 			Div(ClassStr(fieldCls),
-				Span(css.Class("alloc-amount-affix", tw.FontDisplay), Attr("aria-hidden", "true"), currency.Symbol(base)),
+				Span(css.Class("alloc-amount-affix", tw.FontDisplay), Attr("aria-hidden", "true"), currency.Symbol(v.Base)),
 				Input(css.Class("alloc-amount-input", tw.FontDisplay), Type("number"), Attr("min", "0"), Step("0.01"),
 					Attr("data-testid", "allocate-amount"), Attr("aria-label", uistate.T("allocate.heroLabel")),
 					Placeholder(uistate.T("allocate.amountFieldPlaceholder")), OnInput(props.OnAmount), uiw.FieldValue(props.AmountStr)),
 			),
-			nudge,
-			If(v.InputUnavailable, P(css.Class("t-caption text-down"), Attr("role", "alert"), uistate.T("allocate.dataUnavailable"))),
-			If(v.InputInvalid && !v.InputUnavailable, P(css.Class("t-caption text-down"), Attr("role", "alert"), uistate.T("allocate.invalidAmount"))),
+			offer,
+			If(v.Unavailable, P(css.Class("t-caption text-down"), Attr("role", "alert"), uistate.T("allocate.dataUnavailable"))),
+			If(v.Unreadable, P(css.Class("t-caption text-down"), Attr("role", "alert"), uistate.T("allocate.invalidAmount"))),
+			If(allocConcern(v) != "", P(css.Class("muted"), Attr("data-testid", "alloc-concern"), allocConcern(v))),
 			kept,
 		),
 		figs,
@@ -149,8 +145,6 @@ type allocStrategyProps struct {
 	View             allocView
 	Profile          string
 	Mode             string
-	ReserveMinor     int64
-	MaxPerMinor      int64
 	ShowFormulas     bool
 	OnEditStrategy   any
 	OnToggleFormulas any
@@ -160,8 +154,7 @@ type allocStrategyProps struct {
 // split mode (and any buffer/cap) as read-only chips, an "Adjust strategy" button that opens the
 // flip modal where they're edited, a plan-metrics toggle, and a Manage-accounts link.
 func allocStrategyTile(props allocStrategyProps) ui.Node {
-	base := props.View.Base
-
+	v := props.View
 	metricsCls := "strip-toggle"
 	if props.ShowFormulas {
 		metricsCls += " is-on"
@@ -172,11 +165,11 @@ func allocStrategyTile(props allocStrategyProps) ui.Node {
 		allocStrategyChip(uistate.T("allocate.profileLabel"), allocProfileLabel(props.Profile)),
 		allocStrategyChip(uistate.T("allocate.modeLabel"), allocModeLabel(props.Mode)),
 	)
-	if props.ReserveMinor > 0 {
-		chips = append(chips, allocStrategyChip(uistate.T("allocate.reserveFieldLabel"), fmtMoney(money.New(props.ReserveMinor, base))))
+	if v.Reserve > 0 {
+		chips = append(chips, allocStrategyChip(uistate.T("allocate.reserveFieldLabel"), v.in(v.Reserve)))
 	}
-	if props.MaxPerMinor > 0 {
-		chips = append(chips, allocStrategyChip(uistate.T("allocate.maxPerFieldLabel"), fmtMoney(money.New(props.MaxPerMinor, base))))
+	if v.Most > 0 {
+		chips = append(chips, allocStrategyChip(uistate.T("allocate.maxPerFieldLabel"), v.in(v.Most)))
 	}
 
 	editBtn := Button(css.Class("btn btn-sm", tw.InlineFlex, tw.ItemsCenter, tw.Gap15), Type("button"),
@@ -196,11 +189,6 @@ func allocStrategyTile(props allocStrategyProps) ui.Node {
 		Fragment(
 			P(css.Class("muted"), uistate.T("allocate.profileDesc")),
 			Div(chips...),
-			// WF-SM4: a buffer that appeared without anybody typing it reads as a
-			// bug, so when it came from the household's standing cash floor, say so.
-			If(props.View.ReserveFromStanding && props.ReserveMinor > 0,
-				P(css.Class("muted"), Attr("data-testid", "alloc-reserve-standing"),
-					uistate.T("standing.reserveFromFloor", fmtMoney(money.New(props.ReserveMinor, base))))),
 			toolbar,
 		))
 	return allocTile("alloc-controls", body)
@@ -239,10 +227,8 @@ func allocMetricsLabel(on bool) string {
 
 type allocPlanProps struct {
 	View         allocView
-	AmountFor    func(string) string
-	OnExclude    func(string)
+	OnLeaveOut   func(placeID string, out bool)
 	OnViewSource func(route string)
-	ExcludedRows []ui.Node
 }
 
 // allocPlanTile is the ranked, explainable list of destinations — the core output.
@@ -250,27 +236,37 @@ func allocPlanTile(props allocPlanProps) ui.Node {
 	v := props.View
 
 	var listBody ui.Node
-	if len(v.Ranked) == 0 {
+	if len(v.Places) == 0 {
 		listBody = P(css.Class("empty"), Attr("data-testid", "alloc-empty"), uistate.T("allocate.emptyRanked"))
 	} else {
-		cards := make([]any, 0, len(v.Ranked)+1)
+		cards := make([]any, 0, len(v.Places)+1)
 		cards = append(cards, css.Class("alloc-plan-list"))
-		for i, r := range v.Ranked {
+		for i, p := range v.Places {
+			amount := ""
+			if v.split() && p.Gets != nil {
+				amount = fmtMoney(*p.Gets)
+			}
 			cards = append(cards, ui.CreateElement(allocDestRow, allocDestRowProps{
-				R: r, Rank: i + 1, Amount: props.AmountFor(r.Candidate.ID),
-				OnExclude: props.OnExclude, OnViewSource: props.OnViewSource,
+				P: p, Rank: i + 1, Amount: amount, CanEdit: v.CanEdit, OnLeaveOut: props.OnLeaveOut, OnViewSource: props.OnViewSource,
 			}))
 		}
 		listBody = Div(cards...)
 	}
+	var left []ui.Node
+	for _, l := range v.LeftOut {
+		if l.Why == allocation.Chosen {
+			left = append(left, ui.CreateElement(excludedChip, excludedChipProps{
+				ID: l.ID, Name: allocPlaceName(l.Kind, l.Name), CanEdit: v.CanEdit, OnLeaveOut: props.OnLeaveOut,
+			}))
+		}
+	}
 
 	extras := Fragment(
-		If(v.HiddenZero, P(css.Class("muted alloc-hidden-note"), uistate.T("allocate.hiddenZero"))),
-		If(len(props.ExcludedRows) > 0, Div(css.Class("alloc-excluded"),
+		If(len(left) > 0, Div(css.Class("alloc-excluded"),
 			Div(css.Class("alloc-excluded-label", tw.TextDim), uistate.T("allocate.excludedLabel")),
-			Div(css.Class("alloc-excluded-list"), props.ExcludedRows),
+			Div(css.Class("alloc-excluded-list"), left),
 		)),
-		If(v.TotalMinor == 0, P(css.Class("muted alloc-apply-hint"), uistate.T("allocate.applyHint"))),
+		If(v.Amount == 0, P(css.Class("muted alloc-apply-hint"), uistate.T("allocate.applyHint"))),
 	)
 
 	body := allocSection("sec-ranked", uistate.T("allocate.rankedTitle"),
@@ -361,7 +357,7 @@ func allocApplyTile(props allocApplyProps) ui.Node {
 			P(css.Class("muted"), uistate.T("allocate.applyConfirmDesc")),
 			Div(css.Class("alloc-confirm-rows"), confirmRows),
 			Div(css.Class(tw.Flex, tw.Gap2),
-				Button(css.Class("btn btn-primary"), Type("button"), OnClick(props.OnConfirm), uistate.T("allocate.applyConfirm")),
+				Button(css.Class("btn btn-primary"), Type("button"), Attr("data-testid", "allocate-confirm"), OnClick(props.OnConfirm), uistate.T("allocate.applyConfirm")),
 				Button(css.Class("btn"), Type("button"), OnClick(props.OnCancel), uistate.T("allocate.applyCancel")),
 			),
 		),
@@ -376,7 +372,7 @@ func allocApplyTile(props allocApplyProps) ui.Node {
 			If(props.Err != "", P(css.Class("err"), Attr("role", "alert"), props.Err)),
 			If(props.Msg != "", Div(css.Class(tw.Flex, tw.Gap2, tw.ItemsCenter),
 				P(css.Class("muted"), props.Msg),
-				If(props.DidApply, Button(css.Class("btn btn-sm"), Type("button"),
+				If(props.DidApply, Button(css.Class("btn btn-sm"), Type("button"), Attr("data-testid", "allocate-undo"),
 					Attr("aria-label", uistate.T("allocate.undoTitle")), OnClick(props.OnUndo), uistate.T("allocate.undoButton"))),
 			)),
 			inner,

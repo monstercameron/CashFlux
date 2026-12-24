@@ -16,7 +16,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/debounce"
 	"github.com/monstercameron/CashFlux/internal/engineenv"
-	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
@@ -50,6 +49,7 @@ type billsSmartPlan struct {
 	HasAnchor bool
 	Res       billsched.Result
 	Base      string
+	Missing   []string
 }
 
 // computeBillsSmart runs the billsched optimizer over every bill OCCURRENCE in
@@ -64,7 +64,7 @@ func computeBillsSmart(app *appstate.App, now, until time.Time) billsSmartPlan {
 	if base == "" {
 		base = "USD"
 	}
-	rates := currency.Rates{Base: base, Rates: app.Settings().FXRates}
+	rates := app.Settings().RatesIn(base)
 	cfg := uistate.BillsSmartConfigGet()
 	horizonDays := int(until.Sub(now).Hours() / 24)
 	if minDays := engineenv.BillsSmartHorizonDays; horizonDays < minDays {
@@ -73,22 +73,13 @@ func computeBillsSmart(app *appstate.App, now, until time.Time) billsSmartPlan {
 	in := liveBillsSmartHorizon(app, horizonDays)
 
 	occurrences := bills.OccurrencesWithin(app.Accounts(), app.Recurring(), now, until)
-	items := make([]billsched.Item, 0, len(occurrences))
-	for _, b := range occurrences {
-		amt, err := rates.Convert(b.Amount, base)
-		if err != nil {
-			amt = money.New(b.Amount.Amount, base)
-		}
-		items = append(items, billsched.Item{
-			ID: billItemID(b), Name: b.Name, Amount: amt.Amount, Due: b.DueDate, Movable: !b.Autopay,
-		})
-	}
-	liquid, _ := ledger.LiquidBalance(app.Accounts(), app.Transactions(), rates)
+	liquidMinor, items, missing := billsched.Prepare(occurrences, app.Accounts(), app.Transactions(), rates, billItemID)
 	return billsSmartPlan{
 		Cfg:       cfg,
 		HasAnchor: len(in.Paydays) > 0,
-		Res:       billsched.Optimize(liquid.Amount, items, in.Paydays, in.IncomePerPayday, now, horizonDays, in.MinKeepMinor),
+		Res:       billsched.Optimize(liquidMinor, items, in.Paydays, in.IncomePerPayday, now, horizonDays, in.MinKeepMinor),
 		Base:      base,
+		Missing:   missing,
 	}
 }
 
@@ -141,6 +132,8 @@ func billsSmartSummaryTile(props billsSmartSummaryProps) ui.Node {
 				{Value: "smart", Label: uistate.T("bills.viewSmart"), TestID: "bills-view-smart"},
 			},
 		})),
+		If(len(plan.Missing) > 0, P(css.Class("t-caption", tw.TextDim), Attr("data-testid", "bills-smart-missing"),
+			uistate.T("bills.smartNoRate", strings.Join(plan.Missing, ", ")))),
 	)
 	return recurTile("bills-smart", recurSection("sec-bills-smart", uistate.T("bills.smartTitle"), nil, strip))
 }
@@ -286,12 +279,16 @@ func BillsSmartForm(props BillsSmartFormProps) ui.Node {
 			{Role: ai.RoleSystem, Content: "You are a concise, friendly personal-finance assistant. In 2-3 sentences, explain this bill-payment plan's benefit and the single most valuable next step. Plain English; never invent numbers."},
 			{Role: ai.RoleUser, Content: b.String()},
 		}
-		done := func(c string, _ ai.Usage) { aiLoading.Set(false); aiResult.Set(c) }
+		done := func(c string, used ai.Usage) {
+			uistate.BookAI("smart", model, used)
+			aiLoading.Set(false)
+			aiResult.Set(c)
+		}
 		fail := func(e string) { aiLoading.Set(false); aiErr.Set(e) }
 		if useBackend {
-			ai.SendProxyChat(pr.ServerURL, uistate.EffectiveServerToken(pr.ServerToken), model, messages, 0.5, done, fail)
+			ai.SendProxyChat(uistate.PressedAI(true), pr.ServerURL, uistate.EffectiveServerToken(pr.ServerURL, pr.ServerToken), model, messages, 0.5, done, fail)
 		} else {
-			ai.SendChat(settings.OpenAIKey, "", model, messages, 0.5, done, fail)
+			ai.SendChat(uistate.PressedAI(false), settings.OpenAIKey, model, messages, 0.5, done, fail)
 		}
 	})
 
@@ -423,6 +420,8 @@ func BillsSmartForm(props BillsSmartFormProps) ui.Node {
 		preview = Fragment(
 			chips,
 			lowNote,
+			If(len(plan.Missing) > 0, P(css.Class("muted"), Attr("data-testid", "bills-smart-form-missing"),
+				uistate.T("bills.smartNoRate", strings.Join(plan.Missing, ", ")))),
 			planBody,
 			suggestBody,
 			Div(css.Class(tw.Flex, tw.ItemsCenter, tw.Gap2, tw.Mt2),

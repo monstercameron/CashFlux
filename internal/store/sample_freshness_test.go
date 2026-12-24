@@ -127,20 +127,22 @@ func TestSeasonalEventsFollowTheShiftedCalendar(t *testing.T) {
 // Prose that names a date must name the SHIFTED one, or the demo's own copy
 // contradicts its ledger.
 func TestDatedCopyFollowsTheShiftedTimeline(t *testing.T) {
-	now := time.Date(2028, time.May, 9, 0, 0, 0, 0, time.UTC)
+	// Far enough away that no month of the shifted story lies in a year it was written with.
+	now := time.Date(2032, time.May, 9, 0, 0, 0, 0, time.UTC)
 	ds := SampleDatasetAt(now)
 
-	var baby domain.Goal
+	paused := 0
 	for _, g := range ds.Goals {
-		if g.ID == "goal-baby" {
-			baby = g
+		// The page shows the day and the note beside the name, so the name says neither again.
+		if strings.ContainsAny(g.Name, "()0123456789") {
+			t.Errorf("goal %q explains itself in its name", g.Name)
+		}
+		if g.IsPaused(now) {
+			paused++
 		}
 	}
-	if baby.ID == "" {
-		t.Fatal("goal-baby missing")
-	}
-	if want := baby.TargetDate.Format("Jan 2006"); !strings.Contains(baby.Name, want) {
-		t.Errorf("goal name %q does not name its own target date %q", baby.Name, want)
+	if paused != 1 {
+		t.Errorf("%d goals wait, want one to show", paused)
 	}
 	for _, ins := range ds.SavedInsights {
 		if strings.Contains(ins.Text, "2023") || strings.Contains(ins.Text, "2026") {
@@ -185,9 +187,14 @@ func TestGoalsDoNotClaimMoreThanTheirAccountHolds(t *testing.T) {
 	if err != nil {
 		t.Fatalf("balances: %v", err)
 	}
+	debts := map[string]bool{}
+	for _, a := range ds.Accounts {
+		debts[a.ID] = a.Class == domain.ClassLiability
+	}
 	claimed := map[string]int64{}
 	for _, g := range ds.Goals {
-		if g.AccountID == "" {
+		// What was paid off a debt is no money that is anywhere.
+		if g.AccountID == "" || debts[g.AccountID] {
 			continue
 		}
 		claimed[g.AccountID] += g.CurrentAmount.Amount
@@ -352,6 +359,38 @@ func TestEverySampleRuleCatchesSomething(t *testing.T) {
 			t.Errorf("sample rule %q matches %q, which nothing in the demo's ledger "+
 				"contains — a rule catching nothing is a broken example of rules (C357)",
 				r.ID, r.Match)
+		}
+	}
+}
+
+// Goals draws each goal from the day it was added to its own day, and a goal cannot be older than the
+// household's records or newer than the money that went to it.
+func TestSampleGoalsHaveAStart(t *testing.T) {
+	for _, now := range []time.Time{time.Date(2026, time.July, 1, 0, 0, 0, 0, time.UTC), time.Date(2032, time.February, 29, 0, 0, 0, 0, time.UTC)} {
+		ds := SampleDatasetAt(now)
+		first := map[string]time.Time{}
+		var records time.Time
+		for _, txn := range ds.Transactions {
+			for _, key := range []string{txn.AccountID, txn.GoalID} {
+				if txn.Amount.IsPositive() || key == txn.GoalID {
+					if first[key].IsZero() || txn.Date.Before(first[key]) {
+						first[key] = txn.Date
+					}
+				}
+			}
+			if records.IsZero() || txn.Date.Before(records) {
+				records = txn.Date
+			}
+		}
+		paidInto := map[string]string{"goal-studentloan": "acct-studentloan", "goal-car": "acct-carloan-marcus", "goal-baby": "goal-baby"}
+		for _, g := range ds.Goals {
+			start := g.CreatedAt
+			if start.IsZero() || start.After(now) || start.Before(records.AddDate(0, -1, 0)) || !g.TargetDate.IsZero() && !start.Before(g.TargetDate) {
+				t.Errorf("%s on %s: added %s", g.Name, now.Format("2006-01-02"), start.Format("2006-01-02"))
+			}
+			if into := paidInto[g.ID]; into != "" && (first[into].IsZero() || start.After(first[into])) {
+				t.Errorf("%s was added %s, but money went to it %s", g.Name, start.Format("2006-01-02"), first[into].Format("2006-01-02"))
+			}
 		}
 	}
 }

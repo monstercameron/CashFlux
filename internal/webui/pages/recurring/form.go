@@ -1,0 +1,208 @@
+// SPDX-License-Identifier: MIT
+
+package recurring
+
+import (
+	"context"
+	"slices"
+	"time"
+
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+	"github.com/monstercameron/GoWebFrameWerks/validate"
+
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
+
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
+)
+
+// Which way the money goes, as the form asks it.
+const (
+	goesOut = "out"
+	comesIn = "in"
+)
+
+// Who sees to it that an item is paid.
+const (
+	bySelf = "self"
+	byThem = "them"
+	byApp  = "app"
+)
+
+func howOf(postsItself, paidByBiller bool) string {
+	switch {
+	case postsItself:
+		return byApp
+	case paidByBiller:
+		return byThem
+	}
+	return bySelf
+}
+
+// draft is an item in its form. A person types an amount above zero and says which way it goes; the
+// kernel tells the two apart by the sign.
+type draft struct {
+	recurring.Draft
+	Way  string
+	Size *money.Money
+	// Code is the currency of the amount: that of the account, once one is chosen.
+	Code string
+	How  string
+}
+
+func drafted(in recurring.Draft) draft {
+	out := draft{Draft: in, Way: goesOut, Code: in.Amount.Currency, How: howOf(in.PostsItself, in.PaidByBiller)}
+	if in.Amount.IsPositive() {
+		out.Way = comesIn
+	}
+	if plain, err := in.Amount.AbsChecked(); err == nil && !plain.IsZero() {
+		out.Size = &plain
+	}
+	return out
+}
+
+func (d draft) filledIn() recurring.Draft {
+	out := d.Draft
+	out.Amount = money.Zero(d.Code)
+	if d.Size != nil {
+		out.Amount = *d.Size
+	}
+	if d.Way == goesOut {
+		out.Amount = out.Amount.Neg()
+	}
+	out.PostsItself, out.PaidByBiller = d.How == byApp, d.How == byThem && d.Way == goesOut
+	return out
+}
+
+// form adds or changes an item.
+func (p *page) form(ctx context.Context, open record) h.Node {
+	o := design.EditorOpts[draft]{Fields: inputs(ctx, open.choices), Close: p.close, SaveLabel: kit.Msg("web.recurring.form.save")}
+	if open.panel.adds() {
+		o.Initial = p.start(open.choices)
+		o.Saved = kit.Msg("web.recurring.form.added")
+		o.Save = func(ctx context.Context, d draft) (kernel.Receipt, error) { return p.area.Add(ctx, d.filledIn()) }
+		return design.Editor(ctx, o)
+	}
+	id := open.panel.id
+	save := func(form recurring.Form) func(context.Context, draft) (kernel.Receipt, error) {
+		return func(ctx context.Context, d draft) (kernel.Receipt, error) {
+			form.Draft = d.filledIn()
+			return p.area.Edit(ctx, form)
+		}
+	}
+	o.Initial, o.Save, o.Saved = drafted(open.form.Draft), save(open.form), kit.Msg("web.recurring.form.saved")
+	o.Reload = func(ctx context.Context) (draft, func(context.Context, draft) (kernel.Receipt, error), error) {
+		newest, err := p.area.Form(ctx, id)
+		return drafted(newest.Draft), save(newest), err
+	}
+	o.RemoveLabel = kit.Msg("web.recurring.do.remove")
+	o.Removed = kit.Lit(i18n.T(ctx, "web.recurring.did.removed", i18n.Str("name", open.form.Name)))
+	o.Remove = func(ctx context.Context) (kernel.Receipt, error) { return p.area.Remove(ctx, id) }
+	return design.Editor(ctx, o)
+}
+
+// start is a new bill, with what the address fills in.
+func (p *page) start(known recurring.Choices) draft {
+	s := p.data.Peek()
+	out := draft{Way: goesOut, How: bySelf, Code: s.Base, Draft: recurring.Draft{ID: kernel.NewID(), Cadence: monthly, NextDue: s.Today}}
+	if p.rc.PeekQuery(wayKey) == comesIn || p.look(rx.Untracked()).kind == recurring.Income {
+		out.Way = comesIn
+	}
+	if id := p.rc.PeekQuery(accountKey); currencyOf(known.Accounts, id) != "" {
+		out.paidFrom(known.Accounts, id)
+	}
+	if id := p.rc.PeekQuery(categoryKey); slices.ContainsFunc(known.Categories, func(c recurring.Choice) bool { return c.ID == id }) {
+		out.CategoryID = id
+	}
+	return out
+}
+
+// paidFrom chooses the account, whose currency the amount then has.
+func (d *draft) paidFrom(accounts []recurring.Choice, id string) {
+	d.AccountID = id
+	if code := currencyOf(accounts, id); code != "" {
+		d.Code = code
+	}
+}
+
+// How often an item can come back, in the words of the kernel.
+const (
+	monthly   = "monthly"
+	quarterly = "quarterly"
+	yearly    = "yearly"
+)
+
+// cadences are the ones the form offers. An item that comes every day keeps that.
+var cadences = []string{"weekly", "biweekly", "semimonthly", monthly, quarterly, yearly}
+
+// setText writes a word into a field with a type of its own.
+func setText[T ~string](to *T, word string) { *to = T(word) }
+
+func inputs(ctx context.Context, known recurring.Choices) func(*validate.TypedForm[draft]) []widgets.FormField[draft] {
+	return func(m *validate.TypedForm[draft]) []widgets.FormField[draft] {
+		rhythms := cadences
+		if now := string(m.Peek().Cadence); !slices.Contains(rhythms, now) {
+			rhythms = append(slices.Clone(rhythms), now)
+		}
+		account := kit.Fn(func(t *rx.Track) string {
+			if m.Value(t).Way == comesIn {
+				return i18n.T(ctx, "web.recurring.item.into")
+			}
+			return i18n.T(ctx, "web.recurring.item.account")
+		})
+		out := []widgets.FormField[draft]{
+			design.ChoiceInput(m, widgets.Field{Name: "way", Label: kit.Msg("web.recurring.form.way")},
+				func(d draft) string { return d.Way }, func(d *draft, v string) { d.Way = v }, options("web.recurring.form.", goesOut, comesIn)),
+			design.TextInput(m, widgets.Field{Name: "name", Label: kit.Msg("web.recurring.form.name"), Required: true},
+				func(d draft) string { return d.Name }, func(d *draft, v string) { d.Name = v }),
+			design.AmountInput(m, widgets.Field{Name: "amount", Label: kit.Msg("web.recurring.form.amount"), Required: true},
+				func(d draft) *money.Money { return d.Size }, func(d *draft, v *money.Money) { d.Size = v }, func(d draft) string { return d.Code }),
+			design.ChoiceInput(m, widgets.Field{Name: "cadence", Label: kit.Msg("web.recurring.form.often")},
+				func(d draft) string { return string(d.Cadence) }, func(d *draft, v string) { setText(&d.Cadence, v) }, options("web.recurring.every.", rhythms...)),
+			design.DayInput(m, widgets.Field{Name: "nextDue", Label: kit.Msg("web.recurring.form.next"), Required: true},
+				func(d draft) time.Time { return d.NextDue }, func(d *draft, v time.Time) { d.NextDue = v }),
+			design.PickInput(m, widgets.Field{Name: "account", Label: account}, func(d draft) string { return d.AccountID }, func(d *draft, v string) { d.paidFrom(known.Accounts, v) },
+				func(context.Context, draft) ([]kit.Option, error) { return optionsOf(known.Accounts), nil }),
+			design.ChoiceInput(m, widgets.Field{Name: "how", Label: kit.Msg("web.recurring.form.how"), Hidden: only(m, goesOut)},
+				func(d draft) string { return d.How }, func(d *draft, v string) { d.How = v }, options("web.recurring.form.", bySelf, byThem, byApp)),
+			design.SwitchInput(m, widgets.Field{Name: "books", Label: kit.Msg("web.recurring.form.app"), Hidden: only(m, comesIn)},
+				func(d draft) bool { return d.How == byApp }, func(d *draft, v bool) { d.How = howOf(v, false) }),
+		}
+		return append(out, design.Fold(kit.Msg("web.recurring.form.more"), rare(m, known)...)...)
+	}
+}
+
+// only hides a field from items that go the other way.
+func only(m *validate.TypedForm[draft], way string) func(*rx.Track, func(string) string) bool {
+	return func(t *rx.Track, _ func(string) string) bool { return m.Value(t).Way != way }
+}
+
+// rare are the fields most items do without.
+func rare(m *validate.TypedForm[draft], known recurring.Choices) []widgets.FormField[draft] {
+	return []widgets.FormField[draft]{
+		design.PickInput(m, widgets.Field{Name: "category", Label: kit.Msg("web.recurring.item.category")},
+			func(d draft) string { return d.CategoryID }, func(d *draft, v string) { d.CategoryID = v },
+			func(context.Context, draft) ([]kit.Option, error) { return optionsOf(known.Categories), nil }),
+		design.PickInput(m, widgets.Field{Name: "provider", Label: kit.Msg("web.recurring.form.company")},
+			func(d draft) string { return d.Provider }, func(d *draft, v string) { d.Provider = v },
+			func(context.Context, draft) ([]kit.Option, error) {
+				out := make([]kit.Option, len(known.Companies))
+				for i, name := range known.Companies {
+					out[i] = kit.Option{Value: name, Label: kit.Lit(name)}
+				}
+				return out, nil
+			}, design.Free),
+		design.SwitchInput(m, widgets.Field{
+			Name: "setAside", Label: kit.Msg("web.recurring.form.saveUp"), Help: kit.Msg("web.recurring.form.saveUpHelp"),
+			Hidden: func(t *rx.Track, _ func(string) string) bool {
+				now := m.Value(t)
+				return now.Way == comesIn || now.Cadence != quarterly && now.Cadence != yearly
+			},
+		}, func(d draft) bool { return d.SetAside }, func(d *draft, v bool) { d.SetAside = v }),
+	}
+}

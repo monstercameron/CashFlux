@@ -49,37 +49,6 @@ func TestNewEmpty(t *testing.T) {
 	}
 }
 
-func TestRuleValidationAndRoundTrip(t *testing.T) {
-	a := newApp(t, false)
-
-	// Validation: id, match phrase, and category are all required.
-	bad := []rules.Rule{
-		{Match: "x", SetCategoryID: "c1"}, // no id
-		{ID: "r", SetCategoryID: "c1"},    // no match
-		{ID: "r", Match: "   "},           // blank match
-		{ID: "r", Match: "x"},             // no category
-	}
-	for i, r := range bad {
-		if err := a.PutRule(r); err == nil {
-			t.Errorf("bad rule %d accepted: %+v", i, r)
-		}
-	}
-
-	if err := a.PutRule(rules.Rule{ID: "r1", Match: "coffee", SetCategoryID: "cafe"}); err != nil {
-		t.Fatalf("PutRule: %v", err)
-	}
-	got := a.Rules()
-	if len(got) != 1 || got[0].Match != "coffee" {
-		t.Fatalf("Rules() = %+v", got)
-	}
-	if err := a.DeleteRule("r1"); err != nil {
-		t.Fatalf("DeleteRule: %v", err)
-	}
-	if len(a.Rules()) != 0 {
-		t.Error("rule still present after delete")
-	}
-}
-
 func TestApplyRules(t *testing.T) {
 	a := newApp(t, false)
 	acc := domain.Account{
@@ -96,7 +65,8 @@ func TestApplyRules(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := a.PutRule(rules.Rule{ID: "r1", Match: "uber", SetCategoryID: "transport", SetTags: []string{"travel"}}); err != nil {
+	putCat(t, a, "transport", "Transport", domain.KindExpense)
+	if err := a.Store().PutRule(rules.Rule{ID: "r1", Match: "uber", SetCategoryID: "transport", SetTags: []string{"travel"}}); err != nil {
 		t.Fatalf("PutRule: %v", err)
 	}
 	mk := func(id, desc, cat string) domain.Transaction {
@@ -136,7 +106,7 @@ func TestApplyRules(t *testing.T) {
 	if got := byID["t1"]; got.CategoryID != "transport" || len(got.Tags) != 1 || got.Tags[0] != "travel" {
 		t.Errorf("t1 not categorized by rule: %+v", got)
 	}
-	// ApplyRules now overwrites already-categorized transactions so corrections propagate.
+	// ApplyRules overwrites already-categorized transactions so corrections propagate.
 	if byID["t2"].CategoryID != "transport" {
 		t.Errorf("t2 should be overwritten to transport by matching rule, got %q", byID["t2"].CategoryID)
 	}
@@ -152,75 +122,7 @@ func TestApplyRules(t *testing.T) {
 	}
 }
 
-// TestApplyRulesWithCounts verifies that ApplyRulesWithCounts returns accurate
-// per-rule transaction counts alongside the global total, using the same fixture as
-// TestApplyRules but with two distinct rules so per-rule breakdown is meaningful.
-func TestApplyRulesWithCounts(t *testing.T) {
-	a := newApp(t, false)
-	acc := domain.Account{
-		ID: "ac1", Name: "Checking", Currency: "USD", Type: domain.TypeChecking, Class: domain.ClassAsset,
-		OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared,
-	}
-	if err := a.PutAccount(acc); err != nil {
-		t.Fatalf("PutAccount: %v", err)
-	}
-	target := acc
-	target.ID = "other"
-	target.Name = "Savings"
-	if err := a.PutAccount(target); err != nil {
-		t.Fatal(err)
-	}
-
-	// Two rules so we can verify per-rule counts.
-	if err := a.PutRule(rules.Rule{ID: "r-uber", Match: "uber", SetCategoryID: "transport"}); err != nil {
-		t.Fatalf("PutRule uber: %v", err)
-	}
-	if err := a.PutRule(rules.Rule{ID: "r-coffee", Match: "starbucks", SetCategoryID: "coffee"}); err != nil {
-		t.Fatalf("PutRule coffee: %v", err)
-	}
-	mk := func(id, desc string) domain.Transaction {
-		return domain.Transaction{ID: id, AccountID: "ac1", Desc: desc, Date: time.Now(), Amount: money.New(-500, "USD")}
-	}
-	for _, tx := range []domain.Transaction{
-		mk("u1", "Uber ride home"),  // matches uber rule
-		mk("u2", "UberEats dinner"), // matches uber rule
-		mk("c1", "Starbucks latte"), // matches coffee rule
-		mk("no", "Grocery store"),   // no match
-		{ID: "tf", AccountID: "ac1", TransferAccountID: "other", Desc: "Uber transfer", Date: time.Now(), Amount: money.New(-500, "USD")},
-	} {
-		if err := a.PutTransaction(tx); err != nil {
-			t.Fatalf("PutTransaction %s: %v", tx.ID, err)
-		}
-	}
-
-	total, perRule, err := a.ApplyRulesWithCounts()
-	if err != nil {
-		t.Fatalf("ApplyRulesWithCounts: %v", err)
-	}
-	// u1, u2 (uber rule) + c1 (coffee rule) = 3 total; transfer + no-match skipped.
-	if total != 3 {
-		t.Errorf("total = %d, want 3", total)
-	}
-	if got := perRule["r-uber"]; got != 2 {
-		t.Errorf("uber rule count = %d, want 2", got)
-	}
-	if got := perRule["r-coffee"]; got != 1 {
-		t.Errorf("coffee rule count = %d, want 1", got)
-	}
-	if _, ok := perRule["r-missing"]; ok {
-		t.Error("perRule should not contain entries for rules that matched nothing")
-	}
-	// Second call is idempotent: no changes, totals all zero.
-	total2, perRule2, err2 := a.ApplyRulesWithCounts()
-	if err2 != nil {
-		t.Fatalf("ApplyRulesWithCounts (idempotent): %v", err2)
-	}
-	if total2 != 0 || len(perRule2) != 0 {
-		t.Errorf("idempotent call: total=%d perRule=%v, want 0/empty", total2, perRule2)
-	}
-}
-
-func TestRulesEntryImportApplyAndConflictFlow(t *testing.T) {
+func TestRulesFileImportsAndPastTransactions(t *testing.T) {
 	a := newApp(t, false)
 	if err := a.PutAccount(domain.Account{
 		ID: "a1", Name: "Checking", Currency: "USD", Type: domain.TypeChecking, Class: domain.ClassAsset,
@@ -241,21 +143,9 @@ func TestRulesEntryImportApplyAndConflictFlow(t *testing.T) {
 		{ID: "r1", Match: "starbucks", SetCategoryID: "coffee", SetTags: []string{"caffeine"}},
 		{ID: "r2", Match: "starbucks latte", SetCategoryID: "dining"},
 	} {
-		if err := a.PutRule(r); err != nil {
+		if err := a.Store().PutRule(r); err != nil {
 			t.Fatalf("PutRule %s: %v", r.ID, err)
 		}
-	}
-
-	cat, tags := a.SuggestTransactionFields("Morning Starbucks latte", "", nil)
-	if cat != "coffee" || len(tags) != 1 || tags[0] != "caffeine" {
-		t.Fatalf("entry suggestion = %q/%v, want coffee/[caffeine]", cat, tags)
-	}
-	cat, tags = a.SuggestTransactionFields("Morning Starbucks latte", "manual", []string{"keep"})
-	if cat != "manual" || len(tags) != 1 || tags[0] != "keep" {
-		t.Fatalf("manual entry suggestion overwritten = %q/%v", cat, tags)
-	}
-	if conflicts := rules.Conflicts(a.Rules()); len(conflicts) == 0 || conflicts[0].Index != 1 {
-		t.Fatalf("expected second rule to be shadowed, got %+v", conflicts)
 	}
 
 	csv := "date,account,payee,desc,amount\n2026-06-04,Checking,Starbucks,Latte,-6.25\n"
@@ -439,34 +329,6 @@ func TestRecurringRoundTrip(t *testing.T) {
 	if got := a.Recurring(); len(got) != 1 || got[0].Label != "Netflix" {
 		t.Fatalf("Recurring() = %+v", got)
 	}
-	if err := a.DeleteRecurring("r1"); err != nil {
-		t.Fatalf("DeleteRecurring: %v", err)
-	}
-	if len(a.Recurring()) != 0 {
-		t.Error("recurring still present after delete")
-	}
-}
-
-func TestAllocProfileRoundTrip(t *testing.T) {
-	a := newApp(t, false)
-	if err := a.PutAllocProfile(domain.AllocationProfile{Name: "x"}); err == nil {
-		t.Error("expected error for profile with no id")
-	}
-	if err := a.PutAllocProfile(domain.AllocationProfile{ID: "p"}); err == nil {
-		t.Error("expected error for profile with no name")
-	}
-	if err := a.PutAllocProfile(domain.AllocationProfile{ID: "p1", Name: "Safety", Stability: 3, Liquidity: 2}); err != nil {
-		t.Fatalf("PutAllocProfile: %v", err)
-	}
-	if got := a.AllocProfiles(); len(got) != 1 || got[0].Name != "Safety" {
-		t.Fatalf("AllocProfiles() = %+v", got)
-	}
-	if err := a.DeleteAllocProfile("p1"); err != nil {
-		t.Fatalf("DeleteAllocProfile: %v", err)
-	}
-	if len(a.AllocProfiles()) != 0 {
-		t.Error("alloc profile still present after delete")
-	}
 }
 
 func TestFormulaRoundTrip(t *testing.T) {
@@ -566,66 +428,6 @@ func TestPlanRoundTrip(t *testing.T) {
 	}
 }
 
-func TestPostDueRecurring(t *testing.T) {
-	a := newApp(t, false)
-	if err := a.PutAccount(domain.Account{
-		ID: "a1", Name: "Checking", Currency: "USD", Type: domain.TypeChecking, Class: domain.ClassAsset,
-		OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared,
-	}); err != nil {
-		t.Fatalf("PutAccount: %v", err)
-	}
-	now := time.Date(2026, 4, 15, 0, 0, 0, 0, time.UTC)
-	due := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-
-	// Autopost recurring with an account → posts and catches up.
-	if err := a.PutRecurring(domain.Recurring{
-		ID: "r1", Label: "Salary", Amount: money.New(420000, "USD"), Cadence: domain.CadenceMonthly,
-		NextDue: due, AccountID: "a1", CategoryID: "income", Autopost: true,
-	}); err != nil {
-		t.Fatalf("PutRecurring autopost: %v", err)
-	}
-	// Autopost but no account → skipped.
-	if err := a.PutRecurring(domain.Recurring{
-		ID: "r2", Label: "Mystery", Amount: money.New(-1000, "USD"), Cadence: domain.CadenceMonthly,
-		NextDue: due, Autopost: true,
-	}); err != nil {
-		t.Fatalf("PutRecurring no-account: %v", err)
-	}
-	// Not autopost → skipped even though due.
-	if err := a.PutRecurring(domain.Recurring{
-		ID: "r3", Label: "Manual", Amount: money.New(-500, "USD"), Cadence: domain.CadenceMonthly,
-		NextDue: due, AccountID: "a1",
-	}); err != nil {
-		t.Fatalf("PutRecurring manual: %v", err)
-	}
-
-	n, err := a.PostDueRecurring(now)
-	if err != nil {
-		t.Fatalf("PostDueRecurring: %v", err)
-	}
-	if n != 4 {
-		t.Errorf("posted = %d, want 4 (Jan-Apr catch-up months)", n)
-	}
-	// Every posted transaction is the salary; mystery/manual posted nothing.
-	for _, tx := range a.Transactions() {
-		if tx.Desc != "Salary" || tx.AccountID != "a1" || tx.Amount.Amount != 420000 {
-			t.Errorf("unexpected posted txn: %+v", tx)
-		}
-	}
-	for _, r := range a.Recurring() {
-		if r.ID == "r1" && !r.NextDue.Equal(time.Date(2026, 5, 1, 0, 0, 0, 0, time.UTC)) {
-			t.Errorf("r1 NextDue = %s, want 2026-05-01", r.NextDue.Format("2006-01-02"))
-		}
-	}
-	// r1's NextDue is now advanced past now; re-posting does not double-count the catch-up months.
-	if again, _ := a.PostDueRecurring(now); again != 0 {
-		t.Errorf("second post = %d, want 0 (already caught up)", again)
-	}
-	if got := len(a.Transactions()); got != 4 {
-		t.Errorf("transactions after second post = %d, want 4", got)
-	}
-}
-
 func TestPutAccountValidatesCustomFields(t *testing.T) {
 	a := newApp(t, false)
 	if err := a.PutCustomFieldDef(customfields.Def{
@@ -661,90 +463,6 @@ func TestPutAccountValidatesCustomFields(t *testing.T) {
 	}
 }
 
-func TestReassignCategory(t *testing.T) {
-	a := newApp(t, false)
-	if err := a.PutCategory(domain.Category{ID: "old", Name: "Old", Kind: domain.KindExpense}); err != nil {
-		t.Fatalf("PutCategory old: %v", err)
-	}
-	if err := a.PutCategory(domain.Category{ID: "new", Name: "New", Kind: domain.KindExpense}); err != nil {
-		t.Fatalf("PutCategory new: %v", err)
-	}
-	if err := a.PutAccount(domain.Account{
-		ID: "a1", Name: "Checking", Currency: "USD", Type: domain.TypeChecking, Class: domain.ClassAsset,
-		OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared,
-	}); err != nil {
-		t.Fatalf("PutAccount: %v", err)
-	}
-	if err := a.PutTransaction(domain.Transaction{
-		ID: "t1", AccountID: "a1", CategoryID: "old", Desc: "Lunch",
-		Date: time.Now(), Amount: money.New(-500, "USD"),
-	}); err != nil {
-		t.Fatalf("PutTransaction: %v", err)
-	}
-	if err := a.PutBudget(domain.Budget{
-		ID: "b1", Name: "Food", CategoryID: "old", Period: domain.PeriodMonthly,
-		Scope: domain.ScopeShared, OwnerID: domain.GroupOwnerID, Limit: money.New(10000, "USD"),
-	}); err != nil {
-		t.Fatalf("PutBudget: %v", err)
-	}
-
-	moved, err := a.ReassignCategory("old", "new")
-	if err != nil {
-		t.Fatalf("ReassignCategory: %v", err)
-	}
-	if moved != 2 {
-		t.Errorf("moved = %d, want 2", moved)
-	}
-	for _, tr := range a.Transactions() {
-		if tr.ID == "t1" && tr.CategoryID != "new" {
-			t.Errorf("transaction not reassigned: %q", tr.CategoryID)
-		}
-	}
-	for _, b := range a.Budgets() {
-		if b.ID == "b1" && b.CategoryID != "new" {
-			t.Errorf("budget not reassigned: %q", b.CategoryID)
-		}
-	}
-}
-
-func TestReassignOwner(t *testing.T) {
-	a := newApp(t, false)
-	if err := a.PutMember(domain.Member{ID: "m1", Name: "Alex"}); err != nil {
-		t.Fatalf("PutMember: %v", err)
-	}
-	if err := a.PutAccount(domain.Account{
-		ID: "a1", Name: "Alex Checking", Currency: "USD", Type: domain.TypeChecking, Class: domain.ClassAsset,
-		OwnerID: "m1", Scope: domain.ScopeIndividual,
-	}); err != nil {
-		t.Fatalf("PutAccount: %v", err)
-	}
-	if err := a.PutGoal(domain.Goal{
-		ID: "g1", Name: "Trip", OwnerID: "m1", Scope: domain.ScopeIndividual,
-		TargetAmount: money.New(100000, "USD"),
-	}); err != nil {
-		t.Fatalf("PutGoal: %v", err)
-	}
-
-	// Reassign to the group owner: scope becomes shared.
-	moved, err := a.ReassignOwner("m1", domain.GroupOwnerID)
-	if err != nil {
-		t.Fatalf("ReassignOwner: %v", err)
-	}
-	if moved != 2 {
-		t.Errorf("moved = %d, want 2", moved)
-	}
-	for _, ac := range a.Accounts() {
-		if ac.ID == "a1" && (ac.OwnerID != domain.GroupOwnerID || ac.Scope != domain.ScopeShared) {
-			t.Errorf("account not reassigned: owner=%q scope=%v", ac.OwnerID, ac.Scope)
-		}
-	}
-	for _, g := range a.Goals() {
-		if g.ID == "g1" && g.OwnerID != domain.GroupOwnerID {
-			t.Errorf("goal not reassigned: owner=%q", g.OwnerID)
-		}
-	}
-}
-
 func TestPutValidatesAndPersists(t *testing.T) {
 	a := newApp(t, false)
 
@@ -767,13 +485,6 @@ func TestPutValidatesAndPersists(t *testing.T) {
 	}
 	if len(a.Accounts()) != 1 {
 		t.Fatalf("expected 1 account, got %d", len(a.Accounts()))
-	}
-
-	if err := a.DeleteAccount("a1"); err != nil {
-		t.Fatalf("DeleteAccount: %v", err)
-	}
-	if len(a.Accounts()) != 0 {
-		t.Error("account not deleted")
 	}
 }
 
@@ -977,5 +688,12 @@ func TestRestoreTransactions(t *testing.T) {
 	// --- Case 3: RestoreTransactions with empty slice is a no-op ---
 	if err := a.RestoreTransactions(nil); err != nil {
 		t.Errorf("RestoreTransactions(nil) returned unexpected error: %v", err)
+	}
+}
+
+func putCat(t *testing.T, a *App, id, name string, kind domain.CategoryKind) {
+	t.Helper()
+	if err := a.PutCategory(domain.Category{ID: id, Name: name, Kind: kind}); err != nil {
+		t.Fatalf("put category %s: %v", id, err)
 	}
 }

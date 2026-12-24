@@ -53,8 +53,10 @@ type Summary struct {
 	Importable, Duplicates, Invalid, Repeated int
 	Errors                                    map[string]string
 	DuplicateIDs, RepeatedIDs                 map[string]bool
-	RepeatedDetail                            map[string]RepeatedMatch
-	Overflow                                  bool
+	// DeletedIDs are the duplicates that were imported before and deleted since.
+	DeletedIDs     map[string]bool
+	RepeatedDetail map[string]RepeatedMatch
+	Overflow       bool
 }
 
 // Summarize calculates review facts once per staged batch, in linear time.
@@ -63,6 +65,7 @@ func Summarize(batch staging.Batch) Summary {
 		Indices:        map[string]int{},
 		Errors:         map[string]string{},
 		DuplicateIDs:   map[string]bool{},
+		DeletedIDs:     map[string]bool{},
 		RepeatedIDs:    map[string]bool{},
 		RepeatedDetail: map[string]RepeatedMatch{},
 	}
@@ -72,6 +75,9 @@ func Summarize(batch staging.Batch) Summary {
 		case staging.Duplicate:
 			s.Duplicates++
 			s.DuplicateIDs[row.ID] = true
+			if row.Deleted {
+				s.DeletedIDs[row.ID] = true
+			}
 		case staging.Unusable:
 			s.Invalid++
 			s.Errors[row.ID] = row.Reason

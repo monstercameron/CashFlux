@@ -109,6 +109,15 @@ func TestBuildPledgeReadoutBehind(t *testing.T) {
 	if r.Standings[0].Pace() != PledgePaceBehind {
 		t.Fatalf("pace = %q, want behind", r.Standings[0].Pace())
 	}
+	// Exactly one month's pledge behind (-tol) stays on pace; one minor unit further is behind.
+	exactBehind := PledgeStanding{Pledged: money.New(10000, "USD"), Delta: money.New(-10000, "USD")}
+	if got := exactBehind.Pace(); got != PledgePaceOnPace {
+		t.Fatalf("pace at -tol = %q, want onpace", got)
+	}
+	pastBehind := PledgeStanding{Pledged: money.New(10000, "USD"), Delta: money.New(-10001, "USD")}
+	if got := pastBehind.Pace(); got != PledgePaceBehind {
+		t.Fatalf("pace at -tol-1 = %q, want behind", got)
+	}
 }
 
 func TestBuildPledgeReadoutFallbackMember(t *testing.T) {

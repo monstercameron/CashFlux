@@ -1,0 +1,57 @@
+// SPDX-License-Identifier: MIT
+
+package design
+
+import (
+	"context"
+	"sync"
+
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+
+	"github.com/monstercameron/CashFlux/internal/kernel"
+)
+
+// Runtime is what the shared parts need from the running app. The shell provides it once.
+type Runtime struct {
+	Kernel *kernel.Kernel
+	// Commits goes up after every commit, whoever made it. Loaded data is read again when
+	// it does, once the command that made it is through.
+	Commits *rx.Signal[uint64]
+	// Toasts shows what came of a command. Provide makes it.
+	Toasts *Toaster
+	// Problem returns the wording for an error from the kernel.
+	Problem func(error) string
+	// Notices returns the wording for what a command set off, such as a task that closed itself.
+	Notices func([]kernel.Notice) string
+	// app lives as long as the app, so that saving does not stop when a drawer closes.
+	app     context.Context
+	refresh *refresh
+	// dock is how high the inside of the dock is, in pixels.
+	dock *rx.Signal[float64]
+	// bar is how high the header is, without the line below it.
+	bar *rx.Signal[float64]
+	// drafts has a question for every part of the page that can hold something unsaved.
+	drafts sync.Map
+	// motions is what the app remembers about its movements.
+	motions *motions
+	// Visit runs a command that records a visit, one window at a time. When nil, pages do not record
+	// visits on mount.
+	Visit func(ctx context.Context, do func(context.Context) (kernel.Receipt, error)) (kernel.Receipt, error)
+	// Helper runs a background suggestion job that may ask an external service, one window at a time.
+	// When nil, pages do not start it on mount.
+	Helper func(ctx context.Context, do func(context.Context) (kernel.Receipt, error)) (kernel.Receipt, error)
+}
+
+var runtimeKey = rx.NewKey[*Runtime]()
+
+// Provide makes a Runtime available to every part below ctx.
+func Provide(ctx context.Context, r *Runtime) context.Context {
+	r.app, r.refresh = ctx, newRefresh(ctx, r.Commits)
+	r.Toasts, r.dock, r.bar = newToaster(ctx), rx.New(0.0), rx.New(0.0)
+	ctx, r.motions = withMotions(rx.Provide(ctx, runtimeKey, r))
+	return ctx
+}
+
+// Use returns the Runtime. It panics when the shell did not provide one, which a test of any
+// page would show.
+func Use(ctx context.Context) *Runtime { return rx.MustUse(ctx, runtimeKey) }

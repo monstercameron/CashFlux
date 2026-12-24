@@ -605,7 +605,7 @@ func txnToolbarWidget(props txnToolbarProps) ui.Node {
 	scope := txntoolbar.SummaryScope(filter)
 	month := dateutil.MonthStart(time.Now())
 	derived := ui.UseMemo(func() txntoolbar.Derived {
-		labels := txnfilter.Labels{Account: indexes.accountNames, Category: indexes.categoryNames, Payee: app.PayeeResolver().Resolve, BaseCurrency: props.Base, ToBase: func(m money.Money) (money.Money, error) { return props.Rates.Convert(m, props.Base) }}
+		labels := txnfilter.Labels{Account: indexes.accountNames, Category: indexes.categoryNames, Payee: app.PayeeResolver().Resolve, BaseCurrency: props.Base, TwoDecimals: uistate.Units(), ToBase: func(m money.Money) (money.Money, error) { return props.Rates.Convert(m, props.Base) }}
 		if props.Derived.Matches(app.Rev(), txnDerivedScope(app, filter)) {
 			return props.Derived.Value
 		}
@@ -765,28 +765,28 @@ func txnNoiseToggles(_ struct{}) ui.Node {
 	if f.HideExcluded {
 		exclCls += " is-on"
 	}
-	return Div(css.Class("txn-noise-toggles"), Attr("role", "group"), Attr("aria-label", "Visual filters"),
+	return Div(css.Class("txn-noise-toggles"), Attr("role", "group"), Attr("aria-label", uistate.T("transactions.visualFiltersAria")),
 		Label(ClassStr(adjCls),
 			Input(Type("checkbox"), css.Class("cf-check"),
 				Attr("data-testid", "txn-hide-adjustments"),
 				CheckedIf(f.HideAdjustments),
 				OnChange(toggleAdjustments)),
-			Span("Hide adjustments"),
+			Span(uistate.T("transactions.hideAdjustments")),
 		),
 		Label(ClassStr(xferCls),
 			Input(Type("checkbox"), css.Class("cf-check"),
 				Attr("data-testid", "txn-hide-transfers"),
 				CheckedIf(f.HideTransfers),
 				OnChange(toggleTransfers)),
-			Span("Hide transfers"),
+			Span(uistate.T("transactions.hideTransfers")),
 		),
 		Label(ClassStr(exclCls),
-			Title("Hide transactions left out of budgets and reports"),
+			Title(uistate.T("transactions.hideExcludedTitle")),
 			Input(Type("checkbox"), css.Class("cf-check"),
 				Attr("data-testid", "txn-hide-excluded"),
 				CheckedIf(f.HideExcluded),
 				OnChange(toggleExcluded)),
-			Span("Hide excluded"),
+			Span(uistate.T("transactions.hideExcluded")),
 		),
 	)
 }
@@ -1395,7 +1395,7 @@ func txnBulkCategory(c txnBulkController, cid string) {
 					}
 				}
 				if len(compatible) == 0 {
-					uistate.PostNotice("None of the selected transactions match this category's direction (income vs. expense).", true)
+					uistate.PostNotice(uistate.T("transactions.bulkCatNoMatchDir"), true)
 					return
 				}
 				targetSelection = compatible

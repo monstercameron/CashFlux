@@ -5,13 +5,15 @@
 package screens
 
 import (
+	"context"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
-	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	budgetkernel "github.com/monstercameron/CashFlux/internal/kernel/budgets"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 	. "github.com/monstercameron/GoWebComponents/v8/html/shorthand"
@@ -22,7 +24,8 @@ import (
 type budgetEditSaveProps struct {
 	app            *appstate.App
 	done           func()
-	props          BudgetEditFormProps
+	opened         budgetkernel.Form
+	limitMajor     string
 	nameS          ui.State[string]
 	ev             entityVarState
 	errS           ui.State[string]
@@ -41,109 +44,74 @@ type budgetEditSaveProps struct {
 	linkedGoalS    ui.State[string]
 }
 
-// useBudgetEditSave registers full-edit validation and persistence.
+// draft reads the form, or returns the wording for something it cannot read.
+func (p budgetEditSaveProps) draft() (budgetkernel.Draft, string) {
+	d := p.opened.Draft
+	d.Name, d.FormulaName = p.nameS.Get(), p.ev.VarName.Get()
+	if p.limitS.Get() != p.limitMajor {
+		amount, problem := budgeting.ParseLimitMajor(p.limitS.Get(), p.dec)
+		if !problem.OK() {
+			return d, budgetLimitError(problem, p.cur)
+		}
+		d.Amount = money.New(amount, p.cur)
+	}
+	d.Period, d.OwnerID = budgetkernel.Period(p.periodS.Get()), p.ownerS.Get()
+	d.CarryOver, d.Method = p.rolloverS.Get(), budgetkernel.Method(p.methodologyS.Get())
+	if n, err := strconv.Atoi(p.rolloverCapS.Get()); err == nil {
+		d.CarryPeriods = n
+	}
+	custom, issues := customValuesToMap(p.app.CustomFieldDefsFor("budget"), p.customEditVals.Get())
+	if len(issues) > 0 {
+		return d, strings.Join(issues, " ")
+	}
+	d.Custom = custom
+	return p.withTarget(d)
+}
+
+func (p budgetEditSaveProps) withTarget(d budgetkernel.Draft) (budgetkernel.Draft, string) {
+	d.Target = budgetkernel.Target{Kind: budgetkernel.TargetKind(p.targetKindS.Get()), Amount: money.Zero(p.cur)}
+	if d.Target.Kind == budgetkernel.NoTarget {
+		return d, ""
+	}
+	if d.Target.Kind == budgetkernel.ByDate {
+		d.Target.GoalID = strings.TrimSpace(p.linkedGoalS.Get())
+		if text := strings.TrimSpace(p.targetDateS.Get()); text != "" {
+			date, err := dateutil.ParseDate(text)
+			if err != nil {
+				return d, uistate.T(budgetkernel.ProblemTargetDate)
+			}
+			d.Target.Date = date
+		}
+	}
+	if text := strings.TrimSpace(p.targetAmtS.Get()); text != "" {
+		amount, err := money.ParseMinor(text, p.dec)
+		if err != nil {
+			return d, uistate.T(budgetkernel.ProblemTargetAmount)
+		}
+		d.Target.Amount = money.New(amount, p.cur)
+	}
+	return d, ""
+}
+
+// useBudgetEditSave registers full-edit persistence. What a budget counts is managed in its own
+// editor (C1), so this save leaves it as it is.
 func useBudgetEditSave(p budgetEditSaveProps) ui.Handler {
-	viewWindow := uistate.UsePeriod()
-	saveEdit := ui.UseEvent(Prevent(func() {
+	return ui.UseEvent(Prevent(func() {
 		if p.app == nil {
 			p.done()
 			return
 		}
-		for _, bb := range p.app.Budgets() {
-			if bb.ID != p.props.BudgetID {
-				continue
-			}
-			if n := strings.TrimSpace(p.nameS.Get()); n != "" {
-				bb.Name = n
-			}
-			// Refuse a variable name that collides with another budget's handle.
-			if warn := entityVarCollision(budgetVarKind, budgetVarEntities(p.app.Budgets()), p.props.BudgetID, p.ev.VarName.Get(), p.nameS.Get()); warn != "" {
-				p.errS.Set(warn)
-				return
-			}
-			bb.VarName = strings.TrimSpace(p.ev.VarName.Get())
-			// C665: the save boundary refuses the same values the field does, and
-			// says which one it refused. "Enter a positive limit" was the only
-			// answer for blank, "abc" and -1 alike.
-			amt, prob := budgeting.ParseLimitMajor(p.limitS.Get(), p.dec)
-			if !prob.OK() {
-				p.errS.Set(budgetLimitError(prob, p.cur))
-				return
-			}
-			bb.Limit = money.New(amt, p.cur)
-			if p := domain.Period(p.periodS.Get()); p.Valid() {
-				bb.Period = p
-			}
-			bb.OwnerID = p.ownerS.Get()
-			if p.ownerS.Get() == domain.GroupOwnerID {
-				bb.Scope = domain.ScopeShared
-			} else {
-				bb.Scope = domain.ScopeIndividual
-			}
-			bb.Rollover = p.rolloverS.Get()
-			// BG5: the rollover surplus cap (0 = no cap). Only meaningful with rollover on,
-			// but persisting it regardless keeps a re-enable from losing the prior choice.
-			if n, cerr := strconv.Atoi(p.rolloverCapS.Get()); cerr == nil && n >= 0 {
-				bb.RolloverCapPeriods = n
-			}
-			if m := budgeting.Methodology(p.methodologyS.Get()); m.Valid() {
-				bb.Methodology = p.methodologyS.Get()
-			} else {
-				bb.Methodology = ""
-			}
-			if defs := p.app.CustomFieldDefsFor("budget"); len(defs) > 0 {
-				custom, issues := customValuesToMap(defs, p.customEditVals.Get())
-				if len(issues) > 0 {
-					p.errS.Set(strings.Join(issues, " "))
-					return
-				}
-				bb.Custom = custom
-			}
-			// BG1: funding target. An invalid/none kind clears every target field so a
-			// budget switched back to "no target" doesn't keep a stale amount or date.
-			if tk := domain.TargetKind(p.targetKindS.Get()); tk.Valid() && tk != domain.TargetNone {
-				bb.TargetKind = tk
-				if tamt, terr := money.ParseMinor(strings.TrimSpace(p.targetAmtS.Get()), p.dec); terr == nil && tamt >= 0 {
-					bb.TargetAmount = money.New(tamt, p.cur)
-				} else {
-					bb.TargetAmount = money.Zero(p.cur)
-				}
-				if tk == domain.TargetByDate {
-					if td, derr := time.Parse("2006-01-02", strings.TrimSpace(p.targetDateS.Get())); derr == nil {
-						bb.TargetDate = td
-					} else {
-						bb.TargetDate = time.Time{}
-					}
-					bb.LinkedGoalID = strings.TrimSpace(p.linkedGoalS.Get())
-				} else {
-					bb.TargetDate = time.Time{}
-					bb.LinkedGoalID = ""
-				}
-			} else {
-				bb.TargetKind = domain.TargetNone
-				bb.TargetAmount = money.Zero(p.cur)
-				bb.TargetDate = time.Time{}
-				bb.LinkedGoalID = ""
-			}
-			// Tracked categories are managed in their own editor (C1) — this save leaves
-			// CategoryID/CategoryIDs untouched.
-			// Apply a permanent edit from the period the user is viewing.
-			start, end := viewWindow.Get().Range()
-			input, err := p.app.BudgetViewInput(start)
-			if err != nil {
-				p.errS.Set(budgetErrorText(err))
-				return
-			}
-			ref := budgeting.ResolveViewPeriod(start, end, input.Period.Now, input.Period.WeekStart, input.Period.PayCycleAnchor).Anchor
-			if err := p.app.PutBudgetAt(bb, ref); err != nil {
-				p.errS.Set(budgetErrorText(err))
-				return
-			}
-			break
+		draft, problem := p.draft()
+		if problem != "" {
+			p.errS.Set(problem)
+			return
 		}
-		uistate.BumpDataRevision()
+		if _, err := runBudgets(func(ctx context.Context, api budgetkernel.API) (kernel.Receipt, error) {
+			return api.Edit(ctx, budgetkernel.Edit{Draft: draft, Stamp: p.opened.Stamp})
+		}); err != nil {
+			p.errS.Set(uistate.KernelProblem(err))
+			return
+		}
 		p.done()
 	}))
-
-	return saveEdit
 }

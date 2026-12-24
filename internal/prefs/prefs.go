@@ -7,6 +7,8 @@
 package prefs
 
 import (
+	"encoding/json"
+	"fmt"
 	"strings"
 	"time"
 )
@@ -209,6 +211,8 @@ type Prefs struct {
 	// (the default), RunDueRoundUps is a no-op even if the other round-up
 	// fields are set.
 	RoundUpEnabled bool `json:"roundUpEnabled,omitempty"`
+	// RoundUpName is what the household calls its round-up; empty for no name of its own.
+	RoundUpName string `json:"roundUpName,omitempty"`
 	// RoundUpFromAccountID is the spending account whose expense transactions
 	// are rounded up each month. Empty means the feature is effectively disabled.
 	RoundUpFromAccountID string `json:"roundUpFromAccountId,omitempty"`
@@ -370,4 +374,48 @@ func (p Prefs) WeekStartOf(t time.Time) time.Time {
 	day := time.Date(y, m, d, 0, 0, 0, 0, t.Location())
 	offset := (int(day.Weekday()) - int(p.WeekStartWeekday()) + 7) % 7
 	return day.AddDate(0, 0, -offset)
+}
+
+// StorageKey is the setting the preferences are stored under in the dataset.
+const StorageKey = "cashflux:prefs"
+
+// Parse reads stored preferences. Empty text gives the defaults.
+func Parse(raw string) (Prefs, error) {
+	p := Default()
+	if strings.TrimSpace(raw) == "" {
+		return p, nil
+	}
+	if err := json.Unmarshal([]byte(raw), &p); err != nil {
+		return Default(), fmt.Errorf("read preferences: %w", err)
+	}
+	return p.Normalize(), nil
+}
+
+// PayAnchor returns the known payday that two-week periods are counted from, or the zero time.
+func (p Prefs) PayAnchor() time.Time {
+	day, err := time.Parse(time.DateOnly, p.PayCycleAnchor)
+	if err != nil {
+		return time.Time{}
+	}
+	return day
+}
+
+// WithFields changes fields of the stored preferences and keeps everything else as it is, also what
+// this version of the app does not know. raw is empty when nothing is stored yet.
+func WithFields(raw string, changes map[string]any) (string, error) {
+	fields := map[string]json.RawMessage{}
+	if strings.TrimSpace(raw) != "" {
+		if err := json.Unmarshal([]byte(raw), &fields); err != nil {
+			return "", fmt.Errorf("read preferences: %w", err)
+		}
+	}
+	for name, value := range changes {
+		text, err := json.Marshal(value)
+		if err != nil {
+			return "", fmt.Errorf("write preference %q: %w", name, err)
+		}
+		fields[name] = text
+	}
+	out, err := json.Marshal(fields)
+	return string(out), err
 }

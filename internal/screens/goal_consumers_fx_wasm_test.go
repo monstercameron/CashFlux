@@ -15,9 +15,11 @@ import (
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/scope"
 	"github.com/monstercameron/CashFlux/internal/store"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 	"github.com/monstercameron/CashFlux/internal/widgetcfg"
+	"github.com/monstercameron/CashFlux/internal/widgetrender"
 	"github.com/monstercameron/GoWebComponents/v8/testkit/render"
 	"github.com/monstercameron/GoWebComponents/v8/ui"
 )
@@ -27,7 +29,14 @@ func savingsGoalCoverageFixture(row savingsAcct) ui.Node {
 }
 
 func dashboardGoalCoverageFixture(app *appstate.App) ui.Node {
-	return goalsWidget(app, widgetcfg.Config{})
+	_ = uistate.UseDataRevision().Get()
+	now := time.Now()
+	page, err := readDashboard(app, dashboardView(now, now.AddDate(0, 1, 0), scope.ReportScope{}, map[string]widgetcfg.Config{"goals": nil, "goal-states": nil}))
+	if err != nil {
+		return dashboardProblem(err)
+	}
+	ctx := widgetrender.RenderCtx{App: app, Page: page, Base: "USD"}
+	return ui.Fragment(goalsWidget(ctx), goalStatesWidget(ctx))
 }
 
 func TestBudgetSavingsUnknownCoverageRendersUnavailableWithoutSync(t *testing.T) {
@@ -77,7 +86,7 @@ func TestDashboardGoalCoverageRefreshesAfterFXSettingsChange(t *testing.T) {
 	savedGoal := app.Goals()[0]
 	f := render.New(t)
 	defer f.Cleanup()
-	f.Render(ui.Fragment(ui.CreateElement(dashboardGoalCoverageFixture, app), ui.CreateElement(goalStatesWidget, app)))
+	f.Render(ui.CreateElement(dashboardGoalCoverageFixture, app))
 	f.Stabilize()
 	if !strings.Contains(f.Text(), uistate.T("calculation.unavailable")) || strings.Contains(f.Text(), "100%") {
 		t.Fatalf("unknown saved FX became a valid featured percentage: %s", f.Text())
@@ -85,7 +94,7 @@ func TestDashboardGoalCoverageRefreshesAfterFXSettingsChange(t *testing.T) {
 	if byTestID(f, "p", "goal-states-unavailable") == nil || !strings.Contains(byTestID(f, "button", "goal-states-current").Text(), "1") || strings.Contains(byTestID(f, "button", "goal-states-completed").Text(), "1") {
 		t.Fatalf("unknown overdue coverage became completed or missed: %s", f.Text())
 	}
-	if err := app.PutSettings(store.Settings{BaseCurrency: "USD", FXRates: map[string]float64{"EUR": 0.5}}); err != nil {
+	if err := app.PutSettings(store.Settings{BaseCurrency: "USD", FXRates: currency.Quotes(map[string]float64{"EUR": 0.5})}); err != nil {
 		t.Fatal(err)
 	}
 	uistate.BumpDataRevision()
@@ -101,7 +110,7 @@ func TestDashboardGoalCoverageRefreshesAfterFXSettingsChange(t *testing.T) {
 func TestBudgetLinkedGoalNeedConvertsReservationsAndRejectsUnknownFX(t *testing.T) {
 	app := bud2TestApp(t)
 	defer app.Store().Close()
-	if err := app.PutSettings(store.Settings{BaseCurrency: "USD", FXRates: map[string]float64{"EUR": 2}}); err != nil {
+	if err := app.PutSettings(store.Settings{BaseCurrency: "USD", FXRates: currency.Quotes(map[string]float64{"EUR": 2})}); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Date(2026, 10, 20, 0, 0, 0, 0, time.UTC)
@@ -115,7 +124,8 @@ func TestBudgetLinkedGoalNeedConvertsReservationsAndRejectsUnknownFX(t *testing.
 		TargetAmount: money.New(1000, "USD"), TargetDate: goal.TargetDate}
 	status := budgeting.Status{Remaining: money.Zero("USD")}
 	need, err := budgetTargetNeed(app, budget, status, now)
-	if err != nil || need.Needed.Amount != 50 || need.Needed.Currency != "USD" {
+	// $10.00 less $1.00 and €4.00 at 2 is $1.00, over October, November and December: 34 cents, rounded up (#731).
+	if err != nil || need.Needed.Amount != 34 || need.Needed.Currency != "USD" {
 		t.Fatalf("goal pace did not use converted remaining money: %+v, %v", need, err)
 	}
 	if !reflect.DeepEqual(app.Goals()[0], goal) {
@@ -127,7 +137,7 @@ func TestBudgetLinkedGoalNeedConvertsReservationsAndRejectsUnknownFX(t *testing.
 	if _, err := budgetTargetNeed(app, budget, status, now); err == nil {
 		t.Fatal("missing reservation FX became a known zero or fallback target pace")
 	}
-	if err := app.PutSettings(store.Settings{BaseCurrency: "USD", FXRates: map[string]float64{"EUR": 3}}); err != nil {
+	if err := app.PutSettings(store.Settings{BaseCurrency: "USD", FXRates: currency.Quotes(map[string]float64{"EUR": 3})}); err != nil {
 		t.Fatal(err)
 	}
 	need, err = budgetTargetNeed(app, budget, status, now)

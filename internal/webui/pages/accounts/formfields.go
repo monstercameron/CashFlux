@@ -1,0 +1,275 @@
+// SPDX-License-Identifier: MIT
+
+package accounts
+
+import (
+	"context"
+	"maps"
+	"slices"
+	"strconv"
+	"time"
+
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+	"github.com/monstercameron/GoWebFrameWerks/validate"
+
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
+
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
+)
+
+// setText writes a word into a field with a type of its own.
+func setText[T ~string](to *T, word string) { *to = T(word) }
+
+// The types a form treats on their own.
+const (
+	otherType     = "other"
+	utilitiesType = "utilities"
+)
+
+// kindGroup are the types of account under one kind, in the order of the lists.
+type kindGroup struct {
+	kind  string
+	debt  bool
+	types []string
+}
+
+// kinds are what an account can be. Bills have a page of their own by now, so "utilities" is not
+// here: only an account that already is one keeps it.
+var kinds = []kindGroup{
+	{kind: "cash", types: []string{"checking", "debit", "savings", "cash"}},
+	{kind: "cards", debt: true, types: []string{"credit_card", "line_of_credit"}},
+	{kind: "loans", debt: true, types: []string{"loan", "personal_loan", "mortgage"}},
+	{kind: "invested", types: []string{"investment", "retirement", "crypto"}},
+	{kind: "property", types: []string{"property", "vehicle"}},
+	{kind: "other", types: []string{otherType}},
+}
+
+// kind offers the types the account can still have. One with transactions stays on its side,
+// because they would read the other way round.
+func (f accountForm) kind(m *validate.TypedForm[draft]) widgets.FormField[draft] {
+	was, debt := string(f.Type), string(f.Class()) == "liability"
+	var out []kit.Option
+	for _, group := range kinds {
+		if f.KindFixed && group.debt != debt && group.kind != otherType {
+			continue
+		}
+		types := group.types
+		if group.kind == otherType && was == utilitiesType {
+			types = append([]string{utilitiesType}, types...)
+		}
+		for _, name := range types {
+			out = append(out, kit.Option{Value: name, Label: kit.Msg("web.accounts.type." + name), Group: kit.Msg("web.accounts.kind." + group.kind)})
+		}
+	}
+	field := widgets.Field{Name: "type", Label: kit.Msg("web.accounts.form.kind")}
+	if f.KindFixed {
+		field.Help = kit.Msg("web.accounts.form.kindFixed")
+	}
+	return design.ChoiceInput(m, field, func(d draft) string { return string(d.Type) }, func(d *draft, v string) { setText(&d.Type, v) }, out)
+}
+
+// only hides a field from accounts it says nothing about.
+func only(m *validate.TypedForm[draft], when func(draft) bool) func(*rx.Track, func(string) string) bool {
+	return func(t *rx.Track, _ func(string) string) bool { return !when(m.Value(t)) }
+}
+
+func owned(d draft) bool { return !d.owed() }
+
+// ofKind reports whether the type of an account belongs to one of the kinds.
+func ofKind(names ...string) func(draft) bool {
+	return func(d draft) bool {
+		return slices.ContainsFunc(kinds, func(group kindGroup) bool {
+			return slices.Contains(names, group.kind) && slices.Contains(group.types, string(d.Type))
+		})
+	}
+}
+
+func amountIn(m *validate.TypedForm[draft], field widgets.Field) widgets.FormField[draft] {
+	return design.AmountInput(m, field, func(d draft) *money.Money { return d.Amount }, func(d *draft, v *money.Money) { d.Amount = v }, currencyOf)
+}
+
+func currencyOf(d draft) string { return d.Currency }
+
+// limit is an amount the kernel keeps as zero when there is none.
+func limit(m *validate.TypedForm[draft], field widgets.Field, at func(*draft) *money.Money) widgets.FormField[draft] {
+	return design.AmountInput(m, field, func(d draft) *money.Money {
+		if amount := *at(&d); !amount.IsZero() {
+			return &amount
+		}
+		return nil
+	}, func(d *draft, v *money.Money) {
+		if *at(d) = (money.Money{}); v != nil {
+			*at(d) = *v
+		}
+	}, currencyOf)
+}
+
+// count is a number the kernel keeps as zero when there is none.
+func count(m *validate.TypedForm[draft], field widgets.Field, at func(*draft) *int) widgets.FormField[draft] {
+	return design.NumberInput(m, field, func(d draft) *int {
+		if number := *at(&d); number != 0 {
+			return &number
+		}
+		return nil
+	}, func(d *draft, v *int) {
+		if *at(d) = 0; v != nil {
+			*at(d) = *v
+		}
+	})
+}
+
+// rate is a percentage a year with all its decimals: banks quote 4.125%, and design.PercentInput
+// keeps two.
+func rate(m *validate.TypedForm[draft], field widgets.Field, get func(draft) *float64, set func(*draft, *float64)) widgets.FormField[draft] {
+	field.Kind = widgets.FieldNumber
+	typed := validate.RegisterFieldEqual(m, field.Name, rx.NewLens(get, set), func(a, b *float64) bool { return a == b || a != nil && b != nil && *a == *b })
+	return widgets.FormField[draft]{Field: field, Binding: widgets.BindTypedField(typed.StringAdapter(
+		func(text string) (*float64, error) {
+			if text == "" {
+				return nil, nil
+			}
+			value, err := strconv.ParseFloat(text, 64)
+			return &value, err
+		},
+		func(value *float64) string {
+			if value == nil {
+				return ""
+			}
+			return strconv.FormatFloat(*value, 'f', -1, 64)
+		}))}
+}
+
+// growth is a rate the kernel keeps as zero when there is none.
+func growth(m *validate.TypedForm[draft], field widgets.Field, at func(*draft) *float64) widgets.FormField[draft] {
+	return rate(m, field, func(d draft) *float64 {
+		if value := *at(&d); value != 0 {
+			return &value
+		}
+		return nil
+	}, func(d *draft, v *float64) {
+		if *at(d) = 0; v != nil {
+			*at(d) = *v
+		}
+	})
+}
+
+// debtFields are what a debt has to say to be planned with.
+func (f accountForm) debtFields(m *validate.TypedForm[draft]) []widgets.FormField[draft] {
+	field := func(name, key string, when func(draft) bool) widgets.Field {
+		return widgets.Field{Name: name, Label: kit.Msg("web.accounts.form." + key), Hidden: only(m, when)}
+	}
+	return []widgets.FormField[draft]{
+		limit(m, field("credit-limit", "limit", ofKind("cards")), func(d *draft) *money.Money { return &d.CreditLimit }),
+		rate(m, field("apr", "rate", draft.owed), func(d draft) *float64 { return d.APR }, func(d *draft, v *float64) { d.APR = v }),
+		limit(m, field("min-payment", "minimum", draft.owed), func(d *draft) *money.Money { return &d.MinPayment }),
+		count(m, field("due-day", "due", draft.owed), func(d *draft) *int { return &d.DueDay }),
+	}
+}
+
+// rare are the fields few people need.
+func (f accountForm) rare(ctx context.Context, m *validate.TypedForm[draft]) []widgets.FormField[draft] {
+	field := func(name, key string, when func(draft) bool) widgets.Field {
+		out := widgets.Field{Name: name, Label: kit.Msg("web.accounts.form." + key)}
+		if when != nil {
+			out.Hidden = only(m, when)
+		}
+		return out
+	}
+	growing := func(d draft) bool { return owned(d) && !ofKind("cash")(d) }
+	out := []widgets.FormField[draft]{
+		f.currency(m),
+		count(m, field("statement-day", "closes", draft.owed), func(d *draft) *int { return &d.StatementDay }),
+		design.TextInput(m, field("lender", "lender", draft.owed), func(d draft) string { return d.Lender }, func(d *draft, v string) { d.Lender = v }),
+		growth(m, field("apy", "yield", owned), func(d *draft) *float64 { return &d.APY }),
+		growth(m, field("expected-return", "growth", growing), func(d *draft) *float64 { return &d.ExpectedReturn }),
+		design.DayInput(m, field("lock-until", "locked", owned), func(d draft) time.Time { return d.LockUntil }, func(d *draft, v time.Time) { d.LockUntil = v }),
+	}
+	if !f.adds {
+		start := field("opening", "start", nil)
+		start.Help = kit.Msg("web.accounts.form.startHelp")
+		out = append(out, amountIn(m, start), design.ChoiceInput(m, field("way", "startWay", func(d draft) bool { return d.owed() && d.Amount != nil }),
+			func(d draft) string { return d.Way }, func(d *draft, v string) { d.Way = v }, ways()))
+	}
+	if !f.KindFixed {
+		out = append(out, design.SwitchInput(m, field("counts-as-debt", "debt", func(d draft) bool { return string(d.Type) == otherType }),
+			func(d draft) bool { return d.CountsAsDebt }, func(d *draft, v bool) { d.CountsAsDebt = v }))
+	}
+	out = append(out, f.shares(ctx, m)...)
+	out = append(out,
+		design.SwitchInput(m, field("exclude-net-worth", "uncounted", nil), func(d draft) bool { return d.ExcludeNetWorth }, func(d *draft, v bool) { d.ExcludeNetWorth = v }),
+		count(m, field("revalue-days", "every", func(d draft) bool { return !d.FreshnessExempt }), func(d *draft) *int { return &d.RevalueDays }),
+		design.SwitchInput(m, field("freshness-exempt", "never", nil), func(d draft) bool { return d.FreshnessExempt }, func(d *draft, v bool) { d.FreshnessExempt = v }),
+		design.TextInput(m, field("beneficiary", "heir", nil), func(d draft) string { return d.BeneficiaryNote }, func(d *draft, v string) { d.BeneficiaryNote = v }),
+	)
+	notes := field("notes", "notes", nil)
+	notes.Kind = widgets.FieldTextarea
+	out = append(out, design.TextInput(m, notes, func(d draft) string { return d.Notes }, func(d *draft, v string) { d.Notes = v }))
+	return append(out, design.CustomInputs(m, f.own(), func(d draft) map[string]any { return d.Custom }, func(d *draft, v map[string]any) { d.Custom = v })...)
+}
+
+func (f accountForm) currency(m *validate.TypedForm[draft]) widgets.FormField[draft] {
+	field := widgets.Field{Name: "currency", Label: kit.Msg("web.accounts.form.currency")}
+	if f.CurrencyFixed {
+		field.Disabled, field.Help = func(*rx.Track) bool { return true }, kit.Msg("web.accounts.form.currencyFixed")
+	}
+	out := make([]kit.Option, len(f.Currencies))
+	for i, code := range f.Currencies {
+		out[i] = kit.Option{Value: code, Label: kit.Lit(code)}
+	}
+	return design.ChoiceInput(m, field, func(d draft) string { return d.Currency }, func(d *draft, v string) { d.Currency = v }, out)
+}
+
+// shares are how much of an account belongs to each member. The kernel says what is wrong with them
+// under one name, so the first field carries it.
+func (f accountForm) shares(ctx context.Context, m *validate.TypedForm[draft]) []widgets.FormField[draft] {
+	if len(f.Owners) <= 2 {
+		return nil
+	}
+	split := func(d draft) bool { return d.OwnerID == household || len(d.Shares) > 0 }
+	var out []widgets.FormField[draft]
+	for _, owner := range f.Owners {
+		if owner.ID == household {
+			continue
+		}
+		name := "owner-shares"
+		if len(out) > 0 {
+			name += "." + owner.ID
+		}
+		field := widgets.Field{Name: name, Label: kit.Lit(i18n.T(ctx, "web.accounts.form.share", i18n.Str("member", owner.Name))), Hidden: only(m, split)}
+		out = append(out, design.NumberInput(m, field, func(d draft) *int {
+			if share, ok := d.Shares[owner.ID]; ok {
+				return &share
+			}
+			return nil
+		}, func(d *draft, v *int) { d.Shares = withShare(d.Shares, owner.ID, v) }))
+	}
+	return out
+}
+
+// withShare returns the shares with one of them changed. No shares at all means that the account is
+// not split.
+func withShare(before map[string]int, memberID string, share *int) map[string]int {
+	after := maps.Clone(before)
+	if after == nil {
+		after = map[string]int{}
+	}
+	if delete(after, memberID); share != nil {
+		after[memberID] = *share
+	}
+	if len(after) == 0 {
+		return nil
+	}
+	return after
+}
+
+// own are the household's own fields for accounts.
+func (f accountForm) own() []design.CustomField {
+	out := make([]design.CustomField, len(f.Fields))
+	for i, field := range f.Fields {
+		out[i] = design.CustomField{Key: field.Key, Label: field.Label, Kind: string(field.Type), Options: field.Options, Required: field.Required}
+	}
+	return out
+}

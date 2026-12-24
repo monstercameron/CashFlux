@@ -52,7 +52,7 @@ VERSION:102
 		fitid  string
 		date   time.Time
 	}{
-		{"Coffee Shop", -4500, "202606151", time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC)},
+		{"Coffee Shop", -4500, "202606151", time.Date(2026, 6, 15, 0, 0, 0, 0, time.UTC)},
 		{"Payroll", 120000, "202606202", time.Date(2026, 6, 20, 0, 0, 0, 0, time.UTC)},
 	}
 	for i, tc := range tests {
@@ -156,15 +156,15 @@ func TestParseAmountExactBoundaries(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := parseAmount(tc.in, tc.prec)
+			got, err := ParseAmount(tc.in, tc.prec)
 			if tc.bad {
 				if err == nil {
-					t.Fatalf("parseAmount(%q) = %d, want error", tc.in, got)
+					t.Fatalf("ParseAmount(%q) = %d, want error", tc.in, got)
 				}
 				return
 			}
 			if err != nil || got != tc.want {
-				t.Fatalf("parseAmount(%q) = %d, %v; want %d", tc.in, got, err, tc.want)
+				t.Fatalf("ParseAmount(%q) = %d, %v; want %d", tc.in, got, err, tc.want)
 			}
 		})
 	}

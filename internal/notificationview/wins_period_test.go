@@ -128,7 +128,7 @@ func TestMonthlyBudgetWinProjectionMatchesCanonicalSpent(t *testing.T) {
 		{"duplicate budget IDs still counted", []domain.Budget{budget("same", "food", 100), budget("same", "food", 100)}, budgeting.NettedLedger{txn("expense", "food", -50)}, currency.Rates{Base: "USD"}, 2},
 		{"savings transfer direction", []domain.Budget{saving, budget("spend", "saving", 100)}, budgeting.NettedLedger{transfer, transferIn}, currency.Rates{Base: "USD"}, 1},
 		{"report exclusions and income", []domain.Budget{budget("b", "food", 50)}, budgeting.NettedLedger{excluded, txn("income", "food", 500), txn("expense", "food", -50)}, currency.Rates{Base: "USD"}, 1},
-		{"per-row FX rounding retained", []domain.Budget{budget("b", "tiny", 1)}, budgeting.NettedLedger{foreignOne, foreignTwo}, currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 0.4}}, 0},
+		{"per-row FX rounding retained", []domain.Budget{budget("b", "tiny", 1)}, budgeting.NettedLedger{foreignOne, foreignTwo}, currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 0.4})}, 0},
 		{"unknown FX isolated", []domain.Budget{budget("bad", "bad", 100), budget("good", "food", 100)}, budgeting.NettedLedger{unknown, txn("good", "food", -50)}, currency.Rates{Base: "USD"}, 1},
 		{"negative sign overflow isolated", []domain.Budget{budget("bad", "bad", 100), budget("good", "food", 100)}, budgeting.NettedLedger{overflow, txn("good", "food", -50)}, currency.Rates{Base: "USD"}, 1},
 		{"addition order retains checked overflow", []domain.Budget{budget("bad", "bad", math.MaxInt64), budget("good", "food", 100)}, budgeting.NettedLedger{maxAmount, plusOne, creditLine, txn("good", "food", -50)}, currency.Rates{Base: "USD"}, 1},

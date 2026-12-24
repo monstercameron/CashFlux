@@ -19,6 +19,7 @@
 package engineenv
 
 import (
+	"cmp"
 	"errors"
 	"log/slog"
 	"math"
@@ -40,6 +41,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/emergencyfund"
 	"github.com/monstercameron/CashFlux/internal/formula"
+	"github.com/monstercameron/CashFlux/internal/goalplan"
 	"github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/idlecash"
 	"github.com/monstercameron/CashFlux/internal/ledger"
@@ -63,6 +65,22 @@ type Data struct {
 	Goals        []domain.Goal
 	Tasks        []domain.Task
 	Recurring    []domain.Recurring
+	// Earmarks are the transfers that somebody decided on and has not made. They leave safe_to_spend.
+	Earmarks []domain.Earmark
+	// Keep is the cash that the household wants to have at all times. It leaves safe_to_spend.
+	Keep money.Money
+	// Settled knows which bills are dealt with, so that bills_due and safe_to_spend leave them out.
+	// Without it none is.
+	Settled bills.Settled
+	// Dealt knows only which due dates were marked as paid, matched, or booked in Bills, without
+	// counting late debt payments. Credit payment timing uses this rather than Settled.
+	Dealt bills.Settled
+	// Refunds are the ids of entries somebody linked to a purchase as its refund.
+	Refunds map[string]bool
+	// Rest knows what is left of a bill that was paid in part. Without it each counts in full.
+	Rest bills.Rest
+	// Behind knows the payments of debts that were due and are open. Without it there are none.
+	Behind bills.Behind
 	// Categories are the household's category tree — needed by variables that
 	// evaluate budgets with sub-category rollup (the health_* factor atoms).
 	Categories  []domain.Category
@@ -71,8 +89,13 @@ type Data struct {
 	PeriodStart time.Time
 	PeriodEnd   time.Time
 	WeekStart   time.Weekday // week anchor for per-budget period windows (default Sunday)
-	CustomDefs  []customfields.Def
-	Molecules   []domain.Molecule
+	// PayCycleAnchor, PoolRollover and HouseholdMethod are the household's budget settings, so that a budget here is
+	// judged as on the budgets page.
+	PayCycleAnchor  time.Time
+	PoolRollover    bool
+	HouseholdMethod budgeting.Methodology
+	CustomDefs      []customfields.Def
+	Molecules       []domain.Molecule
 	// Pools are user-defined groups of accounts (see the investments page); each becomes a
 	// pool_<slug>_value engine variable so a group's combined value is usable in formulas.
 	Pools []PoolDef
@@ -116,6 +139,31 @@ func (d Data) budgetLedger() budgeting.NettedLedger {
 	return budgeting.NewNettedLedger(d.Transactions)
 }
 
+// balances returns what each account holds at the end of today.
+func (d Data) balances() (map[string]money.Money, error) {
+	if d.Now.IsZero() {
+		return ledger.Balances(d.Accounts, d.Transactions)
+	}
+	return ledger.BalancesThrough(d.Accounts, d.Transactions, d.Now)
+}
+
+// countedTo returns where a period from start to end stops counting: at its end, and never after today.
+// What is entered for a later day is listed and has not happened yet.
+func (d Data) countedTo(start, end time.Time) time.Time {
+	if d.Now.IsZero() {
+		return end
+	}
+	tomorrow := dateutil.CalendarDayUTC(d.Now).AddDate(0, 0, 1)
+	switch {
+	case !end.After(tomorrow):
+		return end
+	case tomorrow.Before(start):
+		return start
+	default:
+		return tomorrow
+	}
+}
+
 // BillsSmartData is the smart-schedule input the wasm layer feeds in. Empty
 // Paydays means "pay cycle not configured" — the variables still exist but the
 // smart figures equal the raw ones.
@@ -130,11 +178,10 @@ type BillsSmartData struct {
 }
 
 // PlanningData is the persisted planning policy the wasm layer feeds in (from PlanningConfig), so
-// the pure engine can expose it as variables. Amounts are minor units of the base currency.
+// the pure engine can expose it as variables. What the cash should not fall below is Data.Keep.
 type PlanningData struct {
-	RunwayBufferMinor int64
-	RunwayDays        int
-	ForecastMonths    int
+	RunwayDays     int
+	ForecastMonths int
 }
 
 // AllocData is the allocate-page plan the wasm layer feeds in (from the persisted AllocConfig),
@@ -174,9 +221,12 @@ var atomNames = []string{
 	"expense",                  // Σ |negative non-transfer transactions| in the period (positive)
 	"income_count",             // count of income (positive non-transfer) transactions in the period
 	"expense_count",            // count of expense (negative non-transfer) transactions in the period
-	"bills_due",                // Σ bills due before this calendar month-end
+	"bills_due",                // Σ bills to pay from cash until this month's end, late ones included
 	"goal_needs",               // Σ prorated monthly goal contributions
 	"essential_monthly",        // derived ESSENTIAL month: fixed recurring commitments + trailing essential (non-flex) spend (GL3)
+	"aside_in_cash",            // Σ set aside for goals in the accounts of liquid_cash, at most what each holds
+	"planned_transfers",        // Σ shared out and still to be transferred out of liquid_cash
+	"kept_back",                // what stays of liquid_cash because the household wants an amount at all times
 	"earmarked_total",          // Σ virtual goal earmarks across all goals (reserved-in-place, uncommitted)
 	"accounts",                 // count of non-archived accounts
 	"asset_accounts",           // count of non-archived asset-class accounts
@@ -186,7 +236,7 @@ var atomNames = []string{
 	"credit_limit_total",       // Σ credit limits of non-archived credit-card accounts
 	"min_payments_total",       // Σ minimum monthly payments across non-archived liabilities
 	"interest_drag_monthly",    // Σ monthly interest cost to hold every liability at its APR (AC4)
-	"idle_cash",                // liquid cash beyond this month's bills + goal set-asides (AC15)
+	"idle_cash",                // liquid cash beyond everything safe_to_spend takes off (AC15)
 	"cash_runway_days",         // how long liquid cash lasts at the TRAILING burn (LF-6)
 	"idle_cash_forgone_annual", // yearly yield left on the table on idle_cash at the benchmark (AC15)
 	"idle_cash_benchmark",      // the user-entered benchmark APR% the forgone figure uses (AC15)
@@ -202,6 +252,25 @@ var atomNames = []string{
 	"remaining_discretionary", // Σ money left across budgets this period (BG8; a safe-to-spend slice)
 }
 
+// WithDefaultMolecules returns the built-in compound variables with the household's own laid over
+// them: one with a built-in's name replaces it, any other is added after them.
+func WithDefaultMolecules(own []domain.Molecule) []domain.Molecule {
+	out := DefaultMolecules()
+	position := make(map[string]int, len(out)+len(own))
+	for i, m := range out {
+		position[m.Name] = i
+	}
+	for _, m := range own {
+		if i, ok := position[m.Name]; ok {
+			out[i] = m
+			continue
+		}
+		position[m.Name] = len(out)
+		out = append(out, m)
+	}
+	return out
+}
+
 // DefaultMolecules are the built-in compound variables, defined as formulas over
 // atoms. Editing or extending these (persisted in the dataset) reshapes the
 // derived figures without code changes — and keeps them auditable.
@@ -210,8 +279,8 @@ func DefaultMolecules() []domain.Molecule {
 		{Name: "net_worth", Formula: "assets - liabilities", Doc: "Everything you own minus everything you owe."},
 		{Name: "cashflow_net", Formula: "income - expense", Doc: "Net cash flow for the period (income minus spending)."},
 		{Name: "savings_rate", Formula: "clamp(safediv(income - expense, income, 0) * 100, -100, 100)", Doc: "Percent of income kept this period."},
-		{Name: "safe_to_spend", Formula: "liquid_cash - max(bills_due, 0) - max(goal_needs, 0)", Doc: "Liquid cash after this month's bills and goal set-asides."},
-		{Name: "unreserved_cash", Formula: "liquid_cash - max(earmarked_total, 0)", Doc: "Liquid cash not virtually reserved (earmarked) for any goal — what's genuinely unspoken-for."},
+		{Name: "safe_to_spend", Formula: "liquid_cash - max(bills_due, 0) - max(aside_in_cash, 0) - max(goal_needs, 0) - max(planned_transfers, 0) - max(kept_back, 0)", Doc: "Liquid cash less this month's bills, less what is set aside for goals in it, less what goals still need this month, less what is still to be transferred, less what you want to keep at all times."},
+		{Name: "unreserved_cash", Formula: "liquid_cash - max(aside_in_cash, 0)", Doc: "Liquid cash that is not set aside for a goal."},
 		// BG8: one behavioral number, recomputed daily — the discretionary money still
 		// available divided by the days left in the period ("$23/day until the 1st").
 		// safediv falls back to 0 when the period has ended (days_left == 0), so a spent
@@ -405,29 +474,33 @@ func warnMoleculeOnce(name, msg string, err error) {
 
 // computeAtoms reduces the fundamental data to the indivisible atoms.
 func computeAtoms(d Data) map[string]float64 {
+	if d.Ledger == nil {
+		d.Ledger = d.budgetLedger()
+	}
+	base := cmp.Or(d.Rates.Base, "USD")
+	major := func(minor int64) float64 { return d.Rates.TwoDecimals.Major(minor, base) }
+	out := Atoms(d)
+	addBudgetVars(out, d, major)
+	addRemainingDiscretionary(out, d, major)
+	addHealthVars(out, d)
+	return out
+}
+
+// recordAtoms works out the atoms that Atoms returns.
+func recordAtoms(d Data) map[string]float64 {
 	base := d.Rates.Base
 	if base == "" {
 		base = "USD"
 	}
 	checkedRates := d.Rates
 	checkedRates.Base = base
-	div := 1.0
-	for i := 0; i < currency.Decimals(base); i++ {
-		div *= 10
-	}
-	major := func(amount int64) float64 { return float64(amount) / div }
+	major := func(amount int64) float64 { return d.Rates.TwoDecimals.Major(amount, base) }
 
 	// Every account's balance (and cleared balance) in ONE pass over the
 	// transactions — the shared input for the net-worth, liquid, revolving,
 	// per-account, per-debt, pool, health, and credit variables below, each of
 	// which used to re-scan the full ledger per account.
-	var bals map[string]money.Money
-	var balancesErr error
-	if !d.Now.IsZero() {
-		bals, balancesErr = ledger.BalancesThrough(d.Accounts, d.Transactions, d.Now)
-	} else {
-		bals, balancesErr = ledger.Balances(d.Accounts, d.Transactions)
-	}
+	bals, balancesErr := d.balances()
 	if balancesErr != nil {
 		slog.Warn("engineenv: one or more account balances are unavailable", "err", balancesErr)
 	}
@@ -450,7 +523,8 @@ func computeAtoms(d Data) map[string]float64 {
 	if start.IsZero() || end.IsZero() {
 		start, end = dateutil.MonthRange(d.Now)
 	}
-	income, expense, periodTotalsErr := ledger.PeriodTotals(d.Transactions, start, end, d.Rates)
+	counted := d.countedTo(start, end)
+	income, expense, periodTotalsErr := ledger.PeriodTotals(d.Transactions, start, counted, d.Rates)
 	if periodTotalsErr != nil {
 		slog.Warn("engineenv: period income and expense are unavailable", "err", periodTotalsErr)
 	}
@@ -458,7 +532,7 @@ func computeAtoms(d Data) map[string]float64 {
 	// Period transaction counts (by sign), for "N deposits / N transactions" labels.
 	incCount, expCount := 0, 0
 	for _, t := range d.Transactions {
-		if !t.CountsInReports() || !dateutil.InRange(t.Date, start, end) {
+		if !t.CountsInReports() || !dateutil.InRange(t.Date, start, counted) {
 			continue
 		}
 		switch {
@@ -473,23 +547,17 @@ func computeAtoms(d Data) map[string]float64 {
 	// this-calendar-month commitment, independent of the dashboard's period.
 	// Computed once (from the shared balance map) and threaded into
 	// addBillsSmartVars/addReportsVars below.
-	liquid, liquidErr := ledger.LiquidFromBalances(d.Accounts, bals, d.Rates)
-	if balancesErr != nil {
-		liquidErr = errors.Join(liquidErr, balancesErr)
+	household := safespend.Household{
+		Accounts: d.Accounts, Transactions: d.Transactions, Recurring: d.Recurring, Settled: d.Settled, Rest: d.Rest, Behind: d.Behind,
+		Goals: d.Goals, Earmarks: d.Earmarks, Keep: d.Keep, Rates: checkedRates, Today: d.Now, Balances: bals,
 	}
-	_, monthEnd := dateutil.MonthRange(d.Now)
-	toBase := safespend.ToBaseFunc(d.Rates)
-	billCommitmentErr := scheduledBillMagnitudeError(d.Accounts, d.Recurring)
-	var billsDue int64
+	spendable := spendableOf(household, balancesErr)
+	liquid, liquidErr := money.New(spendable.cash, base), spendable.cashErr
+	billsDue, billCommitmentErr := spendable.bills, spendable.billsErr
+	goalNeeds, goalNeedsErr := spendable.goals, spendable.goalsErr
 	if billCommitmentErr != nil {
 		d.BillsSmart.Unavailable = true
-	} else {
-		billsDue, billCommitmentErr = safespend.BillsDueBeforeChecked(d.Accounts, d.Recurring, d.Now, monthEnd, checkedRates)
-		if billCommitmentErr != nil {
-			d.BillsSmart.Unavailable = true
-		}
 	}
-	goalNeeds, goalNeedsErr := safespend.GoalContributionsProratedChecked(d.Goals, d.Now, checkedRates)
 	// LF-6: how long the liquid balance lasts at the current burn.
 	//
 	// The burn is a TRAILING three-month average, deliberately NOT the selected
@@ -505,31 +573,22 @@ func computeAtoms(d Data) map[string]float64 {
 	// catalog entry says so in its doc.
 	runwayDaysAtBurn := 0.0
 	if liquidErr == nil {
-		_, burn := cashflow.TrailingMonthly(d.Transactions, d.Rates, base, d.Now, 3)
+		_, burn := cashflow.TrailingMonthly(d.budgetLedger(), d.Rates, base, d.Now, 3)
 		if days, ok := runway.DaysAtBurn(liquid.Amount, burn); ok {
 			runwayDaysAtBurn = float64(days)
 		}
 	}
 
-	// idle-cash figure (AC15): liquid cash beyond this month's committed bills + goal
-	// set-asides, priced at the user's benchmark yield. Same committed basis as the
-	// safe_to_spend molecule, so the two figures reconcile.
+	// idle-cash figure (AC15): liquid cash beyond everything that safe_to_spend takes off, priced at the
+	// user's benchmark yield, so the two figures reconcile.
 	var idle idlecash.Result
-	idleErr := errors.Join(billCommitmentErr, goalNeedsErr, liquidErr)
+	idleErr := spendable.allErr
 	if idleErr == nil {
-		committed, err := money.Add(billsDue, goalNeeds)
-		if err == nil {
-			_, err = money.Sub(liquid.Amount, committed)
-		}
-		if err != nil {
-			idleErr = err
-		} else {
-			idle = idlecash.Evaluate(idlecash.Inputs{
-				LiquidMinor:         liquid.Amount,
-				CommittedMinor:      committed,
-				BenchmarkAPRPercent: d.IdleBenchmarkAPRPercent,
-			})
-		}
+		idle = idlecash.Evaluate(idlecash.Inputs{
+			LiquidMinor:         liquid.Amount,
+			CommittedMinor:      spendable.committed,
+			BenchmarkAPRPercent: d.IdleBenchmarkAPRPercent,
+		})
 	}
 	// earmarked_total: Σ virtual allocations across all goals (base minor units). Money
 	// reserved-in-place for goals but NOT moved — the pool a decision layer can subtract
@@ -570,10 +629,10 @@ func computeAtoms(d Data) map[string]float64 {
 					creditLimitTotal, creditLimitErr = money.Add(creditLimitTotal, converted.Amount)
 				}
 				if bal, ok := bals[a.ID]; ok {
-					mag, err := (money.Money{Amount: bal.Amount, Currency: bal.Currency}).AbsChecked()
+					owed, err := owedOn(a, bal)
 					if err == nil {
 						var converted money.Money
-						converted, err = checkedRates.ToBase(mag)
+						converted, err = checkedRates.ToBase(owed)
 						if err == nil && revolvingErr == nil {
 							revolvingBal, err = money.Add(revolvingBal, converted.Amount)
 						}
@@ -601,6 +660,9 @@ func computeAtoms(d Data) map[string]float64 {
 		"expense_count":            float64(expCount),
 		"bills_due":                major(billsDue),
 		"goal_needs":               major(goalNeeds),
+		"aside_in_cash":            major(spendable.aside),
+		"planned_transfers":        major(spendable.planned),
+		"kept_back":                major(spendable.kept),
 		"essential_monthly":        major(0), // filled below only when all required inputs are known
 		"earmarked_total":          major(earmarkedTotal),
 		"accounts":                 float64(active),
@@ -638,10 +700,17 @@ func computeAtoms(d Data) map[string]float64 {
 	if goalNeedsErr != nil {
 		delete(out, "goal_needs")
 	}
+	if spendable.asideErr != nil {
+		delete(out, "aside_in_cash")
+	}
+	if spendable.plannedErr != nil {
+		delete(out, "planned_transfers")
+	}
 	if earmarkedErr != nil {
 		delete(out, "earmarked_total")
 	}
 	if idleErr != nil {
+		delete(out, "kept_back")
 		delete(out, "idle_cash")
 		delete(out, "idle_cash_forgone_annual")
 	}
@@ -658,11 +727,12 @@ func computeAtoms(d Data) map[string]float64 {
 	if minPaymentsErr != nil {
 		delete(out, "min_payments_total")
 	}
-	addCustomFieldVars(out, d, start, end)
-	addBudgetVars(out, d, major)
-	addDailyAllowanceVars(out, d, major, start, end)
+	addCustomFieldVars(out, d, start, counted)
+	// Today is a day where the person is, and a period ends at midnight UTC: count days on the
+	// calendar and not hours, or an evening west of Greenwich loses one.
+	out["days_left"] = float64(max(dateutil.DaysBetween(d.Now, end), 0))
 	addAccountVars(out, d, major, checkedRates, bals, clearedBals)
-	addAccountFlowVars(out, d, major, checkedRates, start, end)
+	addAccountFlowVars(out, d, major, checkedRates, start, counted)
 	addGoalVars(out, d, major, checkedRates)
 	addDebtVars(out, d, major, checkedRates, bals)
 	addPoolVars(out, d, major, checkedRates, bals)
@@ -678,48 +748,33 @@ func computeAtoms(d Data) map[string]float64 {
 	}
 	addBillsSmartVars(out, d, major, liquid.Amount, liquidErr)
 	addReportsVars(out, d, major, liquid.Amount, liquidErr)
-	addNetWorthVars(out, d, major, toBase, bals)
-	addHealthVars(out, d, bals)
-	addCreditVars(out, d, major, toBase, bals)
+	addNetWorthVars(out, d, major, toBaseFunc(d.Rates), bals)
+	addCreditVars(out, d, major, toBaseFunc(d.Rates), bals)
 	addAssistantVars(out, d, major)
 	addSmartVars(out, d)
 	return out
 }
 
-// addDailyAllowanceVars computes the two atoms behind the daily-allowance molecule
-// (BG8): days_left, the whole days still remaining in the active period, and
-// remaining_discretionary, the money still available to spend summed across every
-// budget's current period (each budget's limit minus its spend, floored at zero).
-// remaining_discretionary is a budget-derived safe-to-spend slice — the fallback the
-// ticket specifies when flex-mode (BG2) isn't driving the figure. Money is major
-// units of the base currency; the daily_allowance molecule divides the two.
-func addDailyAllowanceVars(out map[string]float64, d Data, major func(int64) float64, start, end time.Time) {
-	// Days left: ceil of the hours from Now to the period end, floored at 0 once the
-	// period has ended (a spent period yields a $0/day allowance via safediv).
-	daysLeft := 0
-	if end.After(d.Now) {
-		hours := end.Sub(d.Now).Hours()
-		daysLeft = int(hours / 24)
-		if hours > float64(daysLeft)*24 {
-			daysLeft++ // ceil so a partial final day still counts as a day to spread over
-		}
-		if daysLeft < 1 {
-			daysLeft = 1
-		}
-	}
-	out["days_left"] = float64(daysLeft)
-
-	// Remaining discretionary: Σ max(0, limit − spent) over each budget's own period.
+// addRemainingDiscretionary computes what is still available to spend, the sum of max(0, limit − spent)
+// over each budget's own period, in major units of the base currency. The daily_allowance molecule (BG8)
+// divides it by days_left. One budget that cannot be worked out leaves no sum to state.
+func addRemainingDiscretionary(out map[string]float64, d Data, major func(int64) float64) {
 	var remaining int64
 	for _, b := range d.Budgets {
 		bs, be := budgeting.PeriodRange(b.Period, d.Now, d.WeekStart)
 		spent, err := budgeting.Spent(b, d.budgetLedger(), bs, be, d.Rates)
 		if err != nil {
-			continue
+			return
 		}
-		left := b.Limit.Amount - spent.Amount
-		if left > 0 {
-			remaining += left
+		left, err := money.Sub(b.Limit.Amount, spent.Amount)
+		if err != nil {
+			return
+		}
+		if left, err = checkedToBase(left, spent.Currency, d.Rates); err != nil {
+			return
+		}
+		if remaining, err = money.Add(remaining, max(left, 0)); err != nil {
+			return
 		}
 	}
 	out["remaining_discretionary"] = major(remaining)
@@ -881,7 +936,12 @@ func RecurringVarSlug(s string) string { return budgetVarSlug(s) }
 func addRecurringVars(out map[string]float64, d Data, major func(int64) float64, rates currency.Rates) {
 	var in, outflow int64
 	inErr, outErr := error(nil), error(nil)
+	active := 0
 	for _, r := range d.Recurring {
+		if !r.Active() {
+			continue // nothing comes in or goes out while it is paused, or after it was cancelled
+		}
+		active++
 		monthly, err := recurringview.MonthlyEquivalent(r)
 		if err != nil {
 			if r.Amount.Amount > 0 {
@@ -928,7 +988,7 @@ func addRecurringVars(out map[string]float64, d Data, major func(int64) float64,
 			out["recurring_monthly_net"] = major(net)
 		}
 	}
-	out["recurring_count"] = float64(len(d.Recurring))
+	out["recurring_count"] = float64(active)
 	for _, base := range RecurringVarBases(d.Recurring) {
 		r := base.Recurring
 		if monthly, err := recurringview.MonthlyEquivalent(r); err == nil {
@@ -955,82 +1015,30 @@ func checkedToBase(amount int64, from string, rates currency.Rates) (int64, erro
 	return converted.Amount, nil
 }
 
-// essentialMonthlyTrailingMonths is how many prior whole months of essential
-// spend feed the essential_monthly atom's trailing average.
-const essentialMonthlyTrailingMonths = 3
+// owedOn returns what is owed on a debt with this balance, whichever sign it is stored with. An
+// overpaid debt owes nothing.
+func owedOn(a domain.Account, balance money.Money) (money.Money, error) {
+	if a.InflowSign() > 0 {
+		var err error
+		if balance, err = balance.NegChecked(); err != nil {
+			return money.Money{}, err
+		}
+	}
+	balance.Amount = max(balance.Amount, 0)
+	return balance, nil
+}
 
-// essentialMonthly derives the household's ESSENTIAL month in base-currency minor
-// units (GL3): every recurring EXPENSE normalized to a monthly cost, plus the
-// trailing average of essential-classified (ClassFixed / ClassNonMonthly, NOT
-// discretionary ClassFlex) categorized spend over the prior whole months. It is
-// the honest emergency-fund sizing figure, shared with the SMART-G21 re-suggest.
+// essentialMonthlyChecked returns the ESSENTIAL month in base-currency minor units (GL3), the honest
+// emergency-fund sizing figure. The Goals page, the reports and the SMART-G21 re-suggest show the
+// same one.
 func essentialMonthlyChecked(d Data, rates currency.Rates) (int64, error) {
-	var fixed int64
-	for _, r := range d.Recurring {
-		if r.Amount.Amount >= 0 {
-			continue
-		}
-		me, err := recurringview.MonthlyEquivalent(r)
-		if err != nil {
-			return 0, err
-		}
-		me, err = checkedToBase(me, r.Amount.Currency, rates)
-		if err != nil {
-			return 0, err
-		}
-		if me < 0 {
-			magnitude, err := money.Neg(me)
-			if err != nil {
-				return 0, err
-			}
-			fixed, err = money.Add(fixed, magnitude)
-			if err != nil {
-				return 0, err
-			}
-		}
+	basis, err := emergencyfund.Derive(emergencyfund.Records{
+		Recurring: d.Recurring, Categories: d.Categories, Ledger: d.budgetLedger(), Rates: rates, Now: d.Now,
+	})
+	if err != nil {
+		return 0, err
 	}
-
-	classOf := map[string]domain.CategoryClass{}
-	for _, c := range d.Categories {
-		classOf[c.ID] = c.ClassOf()
-	}
-
-	curStart := dateutil.MonthStart(d.Now)
-	var essentialSpend int64
-	for k := 1; k <= essentialMonthlyTrailingMonths; k++ {
-		s := dateutil.AddMonths(curStart, -k)
-		e := dateutil.AddMonths(curStart, -k+1)
-		for _, t := range d.Transactions {
-			if t.IsTransfer() || !t.Amount.IsNegative() || t.Date.Before(s) || !t.Date.Before(e) {
-				continue
-			}
-			cls, ok := classOf[t.CategoryID]
-			if !ok {
-				cls = domain.ClassFlex
-			}
-			if cls == domain.ClassFlex {
-				continue
-			}
-			magnitude, err := money.Neg(t.Amount.Amount)
-			if err != nil {
-				return 0, err
-			}
-			converted, err := checkedToBase(magnitude, t.Amount.Currency, rates)
-			if err != nil {
-				return 0, err
-			}
-			essentialSpend, err = money.Add(essentialSpend, converted)
-			if err != nil {
-				return 0, err
-			}
-		}
-	}
-	essentialSpend /= essentialMonthlyTrailingMonths
-
-	return (emergencyfund.Basis{
-		FixedMonthlyMinor:          fixed,
-		EssentialSpendMonthlyMinor: essentialSpend,
-	}).EssentialMonthlyMinorChecked()
+	return basis.EssentialMonthlyMinorChecked()
 }
 
 // PlanningVarNames are the fixed planning-policy variables addPlanningVars exposes.
@@ -1079,11 +1087,13 @@ func PlanVarBases(plans []domain.Plan) []PlanVarBase {
 func PlanVarSlug(s string) string { return budgetVarSlug(s) }
 
 // addPlanningVars exposes the planning policy + each saved what-if plan as engine variables:
-// runway_buffer / runway_days / forecast_horizon from the config, and per plan
+// runway_buffer from the amount to keep, runway_days / forecast_horizon from the config, and per plan
 // plan_<slug>_end (projected end-of-horizon balance, major units), plan_<slug>_monthly (net
 // monthly change), plan_<slug>_runway (months until the balance depletes, 0 if it never does).
 func addPlanningVars(out map[string]float64, d Data, major func(int64) float64) {
-	out["runway_buffer"] = major(d.Planning.RunwayBufferMinor)
+	if keep, err := (safespend.Household{Keep: d.Keep, Rates: d.Rates}).Wanted(); err == nil {
+		out["runway_buffer"] = major(keep)
+	}
 	out["runway_days"] = float64(d.Planning.RunwayDays)
 	out["forecast_horizon"] = float64(d.Planning.ForecastMonths)
 	for _, base := range PlanVarBases(d.Plans) {
@@ -1129,22 +1139,31 @@ func addAllocVars(out map[string]float64, d Data, major func(int64) float64) {
 			reservedPct = 100
 		}
 	}
-	// Eligible destinations: non-archived asset accounts + interest-bearing liabilities +
-	// non-archived goals — the same universe the allocate ranker draws from.
+	// Eligible destinations: non-archived asset accounts + interest-bearing liabilities (or ones a
+	// goal pays off) + non-archived goals that do not pay off a debt — matching allocation.
 	destinations := 0
+	debtWithGoal := map[string]bool{}
+	goalCount := 0
+	for _, g := range d.Goals {
+		if debt, pays := goalplan.DebtOf(g, d.Accounts); pays {
+			debtWithGoal[debt.ID] = true
+			continue
+		}
+		goalCount++
+	}
 	for _, a := range d.Accounts {
 		if a.Archived {
 			continue
 		}
 		if a.Class == domain.ClassLiability {
-			if r, ok := a.RateAPR(); ok && r > 0 {
+			if r, ok := a.RateAPR(); (ok && r > 0) || debtWithGoal[a.ID] {
 				destinations++
 			}
 			continue
 		}
 		destinations++
 	}
-	destinations += len(d.Goals)
+	destinations += goalCount
 
 	out["alloc_amount"] = amount
 	out["alloc_reserve"] = reserve
@@ -1191,16 +1210,17 @@ func addGoalVars(out map[string]float64, d Data, major func(int64) float64, rate
 		out[prefix+"streak"] = float64(progress.Streak)
 
 		// Preserve nonfinancial progress even when any unrelated money fields are
-		// unavailable. Financial progress is available only when EvaluateGoal can
-		// convert saved money into the target currency.
-		progressKnown := !g.IsFinancial() || evaluation.Coverage.SavedKnown
+		// unavailable. Financial progress and completion include money set aside in
+		// accounts and are available only when EvaluateGoal can convert both saved
+		// money and allocations into the target currency.
+		progressKnown := !g.IsFinancial() || evaluation.Err == nil
 		if progressKnown {
-			out[prefix+"progress"] = float64(progress.Percent)
-			done := progress.Complete
 			if g.IsFinancial() {
-				done = g.TargetAmount.Amount > 0 && evaluation.Coverage.Saved.Amount >= g.TargetAmount.Amount
+				out[prefix+"progress"] = float64(evaluation.Coverage.CoveragePercent)
+			} else {
+				out[prefix+"progress"] = float64(progress.Percent)
 			}
-			if done {
+			if evaluation.Complete {
 				out[prefix+"done"] = 1
 			} else {
 				out[prefix+"done"] = 0
@@ -1419,13 +1439,13 @@ func addGroupVars(out map[string]float64, d Data, major func(int64) float64, rat
 				break
 			}
 			if a.Class == domain.ClassLiability {
-				v, err = money.Abs(v)
-				if err == nil {
-					v, err = money.Neg(v)
-				}
+				opposite, err := money.Neg(v)
 				if err != nil {
 					known = false
 					break
+				}
+				if a.InflowSign() < 0 { // stored as a positive amount owed
+					v = opposite
 				}
 			}
 			total, err = money.Add(total, v)
@@ -1724,10 +1744,10 @@ func addDebtVars(out map[string]float64, d Data, major func(int64) float64, rate
 		a := base.Account
 		balanceMinor, balanceErr := int64(0), error(nil)
 		if bal, ok := bals[a.ID]; ok {
-			mag, err := bal.AbsChecked()
+			owed, err := owedOn(a, bal)
 			if err == nil {
 				var converted money.Money
-				converted, err = rates.ToBase(mag)
+				converted, err = rates.ToBase(owed)
 				balanceMinor = converted.Amount
 			}
 			balanceErr = err
@@ -1886,8 +1906,11 @@ var atomSources = map[string]string{
 	"cash_runway_days":         "How many days liquid cash lasts at the trailing 3-month burn (0 = not applicable: no burn, or already overdrawn)",
 	"income_count":             "count of income transactions in the period",
 	"expense_count":            "count of expense transactions in the period",
-	"bills_due":                "Σ bills due before this calendar month-end",
+	"bills_due":                "Σ bills that still have to be paid from cash until the end of this month, late ones included",
 	"goal_needs":               "Σ prorated monthly goal contributions",
+	"aside_in_cash":            "Σ set aside for goals in the accounts that hold your liquid cash, for each account at most what it holds",
+	"planned_transfers":        "Σ shared out and still to be transferred out of your liquid cash",
+	"kept_back":                "What stays of your liquid cash because you want to have an amount at all times",
 	"earmarked_total":          "Σ virtual goal earmarks (reserved-in-place, uncommitted)",
 	"accounts":                 "count of non-archived accounts",
 	"asset_accounts":           "count of non-archived asset-class accounts",
@@ -1897,7 +1920,7 @@ var atomSources = map[string]string{
 	"credit_limit_total":       "Σ credit limits of non-archived credit-card accounts",
 	"min_payments_total":       "Σ minimum monthly payments across non-archived liabilities",
 	"interest_drag_monthly":    "Σ per-debt monthly interest cost (balance × APR/100 ÷ 12)",
-	"idle_cash":                "liquid cash beyond this month's bills + goal set-asides",
+	"idle_cash":                "liquid cash beyond this month's bills, goal set-asides and what you want to keep",
 	"idle_cash_forgone_annual": "idle_cash × the user's benchmark APR (yearly forgone yield)",
 	"idle_cash_benchmark":      "the user-entered benchmark yield the forgone figure uses",
 	"transactions":             "count of transactions",

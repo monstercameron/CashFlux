@@ -17,7 +17,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/customfields"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
-	"github.com/monstercameron/CashFlux/internal/reports"
 	"github.com/monstercameron/CashFlux/internal/scope"
 )
 
@@ -122,7 +121,7 @@ func TestAssistantReportsRejectTruncatedSeriesAndReadFailures(t *testing.T) {
 
 func TestAssistantReportsUseFreshFXScopeAndSectionInputs(t *testing.T) {
 	app := agrApp(t)
-	t.Cleanup(func() { _ = app.Store().Close(); reports.SetRefundLinks(nil) })
+	t.Cleanup(func() { _ = app.Store().Close() })
 	oldNow := agReportNow
 	now := time.Date(2026, 8, 15, 12, 0, 0, 0, time.UTC)
 	agReportNow = func() time.Time { return now }
@@ -141,7 +140,7 @@ func TestAssistantReportsUseFreshFXScopeAndSectionInputs(t *testing.T) {
 		t.Fatal(err)
 	}
 	sc := scope.ReportScope{}
-	tools := agToolsReports(app, "USD", currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 999}}, aicontext.TierFull, func() scope.ReportScope { return sc })
+	tools := agToolsReports(app, "USD", currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 999})}, aicontext.TierFull, func() scope.ReportScope { return sc })
 	tool := assistantFinanceTestTool(t, tools, "report_section")
 	independent := map[string]bool{"income_by_category": true, "largest_income": true, "no_spend_days": true, "investment_performance": true, "net_worth": true}
 	for _, sec := range agReportSections() {
@@ -159,7 +158,7 @@ func TestAssistantReportsUseFreshFXScopeAndSectionInputs(t *testing.T) {
 		t.Fatalf("missing-FX household subtotal undisclosed: %s", nw)
 	}
 	settings := app.Settings()
-	settings.FXRates = map[string]float64{"EUR": 2}
+	settings.FXRates = currency.Quotes(map[string]float64{"EUR": 2})
 	if err := app.PutSettings(settings); err != nil {
 		t.Fatal(err)
 	}
@@ -167,7 +166,7 @@ func TestAssistantReportsUseFreshFXScopeAndSectionInputs(t *testing.T) {
 	if out := tool.run(args); !strings.Contains(out, "Bank fees: $10.00") {
 		t.Fatalf("handler retained registration FX: %s", out)
 	}
-	settings.FXRates = map[string]float64{"EUR": 3}
+	settings.FXRates = currency.Quotes(map[string]float64{"EUR": 3})
 	if err := app.PutSettings(settings); err != nil {
 		t.Fatal(err)
 	}
@@ -193,7 +192,7 @@ func TestAssistantReportsUseFreshFXScopeAndSectionInputs(t *testing.T) {
 
 func TestAssistantReportsRetainExplicitRefundAndOverflowAvailability(t *testing.T) {
 	app := agrApp(t)
-	t.Cleanup(func() { _ = app.Store().Close(); reports.SetRefundLinks(nil) })
+	t.Cleanup(func() { _ = app.Store().Close() })
 	if err := app.PutTransaction(domain.Transaction{ID: "report-refund", AccountID: "a-check", Date: agrDay.AddDate(0, 1, 0), Desc: "Return", Amount: money.New(4000, "USD")}); err != nil {
 		t.Fatal(err)
 	}

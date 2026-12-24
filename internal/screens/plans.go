@@ -21,7 +21,7 @@ import (
 // CloudBilling says what may be shown about Cloud. It uses hooks, so call it once,
 // first. The app package sets it at boot, because it holds the connection to the
 // server; without it there is no server.
-var CloudBilling = func() backendauth.BillingView { return backendauth.BillingFor(false, false, "") }
+var CloudBilling = func() backendauth.BillingView { return backendauth.BillingView{Closed: true} }
 
 // Plans renders a Free vs Cloud comparison surface with honest pricing.
 // It is the permanent, re-discoverable entry point for the upgrade decision
@@ -73,8 +73,6 @@ func Plans() ui.Node {
 				[]string{
 					uistate.T("plans.cloudFeature1"),
 					uistate.T("plans.cloudFeature2"),
-					uistate.T("plans.cloudFeature3"),
-					uistate.T("plans.cloudFeature4"),
 				},
 				ui.CreateElement(cloudPlanAction, billing),
 				true,

@@ -18,7 +18,7 @@ func TestSuggestCoverCheckedMatchesLegacyAndSurfacesFXErrors(t *testing.T) {
 		{ID: "checking", Name: "Checking", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD", OpeningBalance: money.New(4_000, "USD"), BalanceAsOf: now},
 		{ID: "savings", Name: "Savings", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, Class: domain.ClassAsset, Type: domain.TypeSavings, Currency: "EUR", OpeningBalance: money.New(9_000, "EUR"), BalanceAsOf: now},
 	}
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.1}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.1})}
 	got, err := SuggestCoverChecked(5_000, accounts, nil, rates)
 	if err != nil {
 		t.Fatal(err)

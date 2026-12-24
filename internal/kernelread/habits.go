@@ -1,0 +1,92 @@
+// SPDX-License-Identifier: MIT
+
+package kernelread
+
+import "github.com/monstercameron/CashFlux/internal/domain"
+
+// SureAfter is how many payments of a payee a person has to file in one category, and none in another,
+// before the app files the next one there by itself.
+const SureAfter = 3
+
+// Habit is the category in which most payments of a payee are filed.
+type Habit struct {
+	CategoryID string
+	// Count is how many are there, whoever filed them.
+	Count int
+	// Sure is set when a person filed or confirmed at least SureAfter of them, none is in a second category,
+	// and nobody took one out of it that has no category since.
+	// Only Transaction.Reviewed says that a person did. What the app or an AI service filed does not count, or
+	// their guesses would become the household's habit.
+	Sure bool
+}
+
+// Habits are the categories in which a household filed its payments.
+type Habits struct {
+	payee func(domain.Transaction) string
+	past  map[payeeWay]map[string]filedThere
+	// doubts are the payees of which a person took the category off a payment that has none since.
+	doubts map[payeeWay]bool
+}
+
+// payeeWay is a payee together with the direction of the money, because money back is not filed like a
+// purchase.
+type payeeWay struct {
+	payee   string
+	comesIn bool
+}
+
+type filedThere struct{ all, byPerson int }
+
+// NewHabits learns from transactions. Only these categories exist, and payee returns the same text for every
+// transaction of a payee.
+func NewHabits(transactions []domain.Transaction, categories []domain.Category, payee func(domain.Transaction) string) *Habits {
+	h := &Habits{payee: payee, past: map[payeeWay]map[string]filedThere{}, doubts: map[payeeWay]bool{}}
+	known := make(map[string]bool, len(categories))
+	for _, c := range categories {
+		known[c.ID] = true
+	}
+	for _, t := range transactions {
+		if t.CategoryID == "" && t.Filing == domain.FilingRefused && !t.IsTransfer() {
+			h.doubts[h.wayOf(t)] = true
+		}
+		if !known[t.CategoryID] || t.IsTransfer() || t.CorrectsBalance() || t.HasSplits() {
+			continue
+		}
+		way := h.wayOf(t)
+		if h.past[way] == nil {
+			h.past[way] = map[string]filedThere{}
+		}
+		n := h.past[way][t.CategoryID]
+		n.all++
+		if t.Reviewed {
+			n.byPerson++
+		}
+		h.past[way][t.CategoryID] = n
+	}
+	return h
+}
+
+func (h *Habits) wayOf(t domain.Transaction) payeeWay {
+	return payeeWay{h.payee(t), !t.Amount.IsNegative()}
+}
+
+// Of returns the habit for the payee of a transaction. There is none for a payee without a name, a new one,
+// or one that no category has more than half of.
+func (h *Habits) Of(t domain.Transaction) (Habit, bool) {
+	way := h.wayOf(t)
+	if way.payee == "" {
+		return Habit{}, false
+	}
+	most, byPerson, total := Habit{}, 0, 0
+	for id, n := range h.past[way] {
+		total += n.all
+		if n.all > most.Count {
+			most.CategoryID, most.Count, byPerson = id, n.all, n.byPerson
+		}
+	}
+	if 2*most.Count <= total {
+		return Habit{}, false
+	}
+	most.Sure = most.Count == total && byPerson >= SureAfter && !h.doubts[way]
+	return most, true
+}

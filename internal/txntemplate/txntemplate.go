@@ -34,6 +34,9 @@ var (
 	ErrCategoryRequired = errors.New("txntemplate: category is required")
 )
 
+// Key is the name of the saved value that holds the household's Store.
+const Key = "cashflux:txntemplates"
+
 // Store is the full set of saved transaction templates. It is a plain value
 // holding the ordered list; callers mutate a copy and persist the whole thing as
 // one JSON blob (mirroring the KV-blob pattern used elsewhere in the app).

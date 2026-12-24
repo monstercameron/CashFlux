@@ -9,6 +9,8 @@ package budgeting
 
 import (
 	"fmt"
+	"math"
+	"math/bits"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
@@ -139,6 +141,7 @@ func spentCovered(budget domain.Budget, all NettedLedger, start, end time.Time, 
 		if !dateutil.InRange(t.Date, start, end) {
 			continue
 		}
+		t = WholeIn(t, rates, limit.Currency)
 		amount, ok, err := ContributionChecked(budget, t, covers)
 		if err != nil {
 			return money.Money{}, err
@@ -227,7 +230,7 @@ func classifyDirected(dir domain.BudgetDirection, contributed, target money.Mone
 	switch {
 	case contributed.Amount >= target.Amount:
 		return StateOK // funded — the goal, not a breach
-	case float64(contributed.Amount) >= nearThreshold*float64(target.Amount):
+	case reaches(contributed.Amount, target.Amount, nearThreshold):
 		return StateNear // nearly there
 	}
 	// Short of the target with the period's money already committed elsewhere is
@@ -351,6 +354,9 @@ func PeriodRangeAnchored(p domain.Period, ref time.Time, weekStart time.Weekday,
 	return start, start.AddDate(0, 0, 14)
 }
 
+// PercentSpent returns how much of an amount is spent, in whole percent, as in Status.Percent.
+func PercentSpent(spent, limit money.Money) int { return percent(spent, limit) }
+
 func percent(spent, limit money.Money) int {
 	if limit.Amount <= 0 {
 		if spent.Amount > limit.Amount {
@@ -358,7 +364,45 @@ func percent(spent, limit money.Money) int {
 		}
 		return 0
 	}
-	return int(spent.Amount * 100 / limit.Amount)
+	negative := spent.Amount < 0
+	var part uint64
+	switch {
+	case spent.Amount == math.MinInt64:
+		part = 1 << 63
+	case negative:
+		part = uint64(-spent.Amount)
+	default:
+		part = uint64(spent.Amount)
+	}
+	high, low := bits.Mul64(part, 100)
+	if high >= uint64(limit.Amount) {
+		if negative {
+			return -math.MaxInt32
+		}
+		return math.MaxInt32 // more than any percentage worth showing
+	}
+	whole, _ := bits.Div64(high, low, uint64(limit.Amount))
+	pct := int(min(whole, math.MaxInt32))
+	if negative {
+		return -pct
+	}
+	return pct
+}
+
+// reaches reports whether part is at least the given fraction of a positive whole. The fraction
+// counts in hundredths of a percent and the products are compared in full, so nothing is rounded.
+func reaches(part, whole int64, fraction float64) bool {
+	const parts = 10000
+	if part <= 0 || whole <= 0 {
+		return fraction <= 0
+	}
+	scaled := math.Round(fraction * parts)
+	if scaled <= 0 {
+		return true
+	}
+	partHigh, partLow := bits.Mul64(uint64(part), parts)
+	wholeHigh, wholeLow := bits.Mul64(uint64(whole), uint64(scaled))
+	return partHigh > wholeHigh || partHigh == wholeHigh && partLow >= wholeLow
 }
 
 func classify(spent, limit money.Money, nearThreshold float64) State {
@@ -370,7 +414,7 @@ func classify(spent, limit money.Money, nearThreshold float64) State {
 	if limit.Amount <= 0 {
 		return StateOK
 	}
-	if float64(spent.Amount) >= nearThreshold*float64(limit.Amount) {
+	if reaches(spent.Amount, limit.Amount, nearThreshold) {
 		return StateNear
 	}
 	return StateOK

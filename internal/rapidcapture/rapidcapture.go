@@ -9,31 +9,29 @@
 // Each comma- (or newline-/semicolon-) separated clause yields one Draft: the
 // numeric token is the amount, the surrounding words are the label/payee, and a
 // "split" / "split with <name>" marker flags the draft as shared. Amounts are
-// returned as integer minor units (cents, 2 decimals) so the domain layer never
-// touches a float; the caller re-converts MajorString through currency.MinorFromMajor
-// for non-cent currencies.
+// returned as plain decimal text, because the account and its currency come later.
 //
 // Pure Go, no syscall/js: unit-tested on native Go.
 package rapidcapture
 
 import (
-	"strconv"
 	"strings"
+	"unicode"
+
+	"github.com/monstercameron/CashFlux/internal/amountmath"
+	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 // Draft is one parsed capture entry awaiting review. It is intentionally a plain
-// value (not a domain.Transaction) so the package stays dependency-free and the
+// value (not a domain.Transaction) so the package stays independent of the store and the
 // review UI decides account, category, and sign.
 type Draft struct {
 	// Label is the human words of the clause with amount and split markers removed
 	// (e.g. "coffee", "costco"). Empty if the clause was only a number.
 	Label string
-	// MajorString is the cleaned major-unit amount as written ("4.50", "38"), so the
-	// caller can convert it precisely for the active currency.
+	// MajorString is the amount in the form 1234.56, or -1234.56 when a minus was written.
 	MajorString string
-	// Cents is MajorString parsed to integer minor units at 2 decimals — the default
-	// for USD-like currencies and the value the tests assert on.
-	Cents int64
 	// Split flags that the user marked this entry as shared with someone.
 	Split bool
 	// SplitWith is the named counterpart when the clause said "split with <name>";
@@ -41,6 +39,12 @@ type Draft struct {
 	SplitWith string
 	// Raw is the original clause text, for showing the user what was parsed.
 	Raw string
+}
+
+// Amount returns the amount in the smallest unit of a currency, or an error when it has more decimals
+// than the household counts that currency in.
+func (d Draft) Amount(code string, units currency.Units) (int64, error) {
+	return money.ParseMinor(d.MajorString, units.Decimals(code))
 }
 
 // Parse splits s into clauses and parses each into a Draft. Clauses with no usable
@@ -56,12 +60,33 @@ func Parse(s string) []Draft {
 	return out
 }
 
-// splitClauses breaks the input on commas, newlines, and semicolons — the natural
-// separators between captured items — and trims each piece.
+// splitClauses breaks the input on newlines, semicolons and commas, and trims each piece. A comma
+// inside an amount, as in 1,200 or 12,50, belongs to the amount.
 func splitClauses(s string) []string {
-	fields := strings.FieldsFunc(s, func(r rune) bool {
-		return r == ',' || r == '\n' || r == ';'
-	})
+	words := strings.FieldsFunc(s, func(r rune) bool { return unicode.IsSpace(r) || r == ';' })
+	inside := map[int]bool{}
+	at := 0
+	for _, word := range words {
+		at += strings.Index(s[at:], word)
+		amount := strings.TrimRight(word, ",.")
+		if _, ok := parseAmount(amount); ok {
+			for i := range amount {
+				if amount[i] == ',' {
+					inside[at+i] = true
+				}
+			}
+		}
+		at += len(word)
+	}
+	var fields []string
+	start := 0
+	for i, r := range s {
+		if r == '\n' || r == ';' || r == ',' && !inside[i] {
+			fields = append(fields, s[start:i])
+			start = i + 1
+		}
+	}
+	fields = append(fields, s[start:])
 	out := make([]string, 0, len(fields))
 	for _, f := range fields {
 		if f = strings.TrimSpace(f); f != "" {
@@ -105,18 +130,14 @@ func parseClause(clause string) (Draft, bool) {
 	// Find the amount among the kept words: prefer the last numeric token.
 	amtIdx := -1
 	for i := len(kept) - 1; i >= 0; i-- {
-		if _, cents, ok := parseAmount(kept[i]); ok {
-			amtIdx = i
-			_ = cents
+		if major, ok := parseAmount(kept[i]); ok {
+			amtIdx, d.MajorString = i, major
 			break
 		}
 	}
 	if amtIdx < 0 {
 		return Draft{}, false
 	}
-	major, cents, _ := parseAmount(kept[amtIdx])
-	d.MajorString = major
-	d.Cents = cents
 
 	label := make([]string, 0, len(kept))
 	for i, w := range kept {
@@ -129,29 +150,14 @@ func parseClause(clause string) (Draft, bool) {
 	return d, true
 }
 
-// parseAmount cleans a money token ("$4.50", "1,000", "38") into its major-unit
-// string and integer cents (2 decimals). It reports false when the token is not a
-// usable number, so plain words never read as amounts.
-func parseAmount(tok string) (major string, cents int64, ok bool) {
-	s := strings.TrimSpace(tok)
-	s = strings.TrimPrefix(s, "$")
-	s = strings.TrimSuffix(s, ".")
-	s = strings.ReplaceAll(s, ",", "")
-	if s == "" {
-		return "", 0, false
-	}
-	f, err := strconv.ParseFloat(s, 64)
+// parseAmount returns a word as a plain amount, or false when it is not one. A leading minus stays.
+func parseAmount(word string) (string, bool) {
+	plain, out, err := amountmath.Unsigned(strings.TrimRight(word, ".,"), 2, amountmath.Separators{})
 	if err != nil {
-		return "", 0, false
+		return "", false
 	}
-	// Round to cents without float drift beyond the ledger's tolerance.
-	c := int64(f*100 + sign(f)*0.5)
-	return s, c, true
-}
-
-func sign(f float64) float64 {
-	if f < 0 {
-		return -1
+	if out {
+		plain = "-" + plain
 	}
-	return 1
+	return plain, true
 }

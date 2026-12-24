@@ -5,6 +5,7 @@
 package screens
 
 import (
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -40,28 +41,47 @@ func AISpendMeter() ui.Node {
 	_ = uistate.UseDataRevision().Get()
 	editing := ui.UseState(false)
 	draft := ui.UseState("")
+	capErr := ui.UseState("")
 	startEdit := ui.UseEvent(Prevent(func() {
+		capErr.Set("")
 		if app != nil && app.AISpendCap() > 0 {
 			draft.Set(strconv.FormatFloat(app.AISpendCap(), 'f', -1, 64))
+		} else {
+			draft.Set("")
 		}
 		editing.Set(true)
 	}))
-	onDraft := ui.UseEvent(func(e ui.Event) { draft.Set(e.GetValue()) })
+	onDraft := ui.UseEvent(func(e ui.Event) {
+		draft.Set(e.GetValue())
+		if capErr.Get() != "" {
+			capErr.Set("")
+		}
+	})
 	saveCap := ui.UseEvent(Prevent(func() {
-		editing.Set(false)
 		if app == nil {
+			editing.Set(false)
 			return
 		}
-		// An unparseable or empty box clears the cap rather than erroring: the
-		// most likely reason somebody emptied it is that they want no cap.
-		usd, _ := strconv.ParseFloat(strings.TrimSpace(draft.Get()), 64)
+		raw := strings.TrimSpace(draft.Get())
+		var usd float64
+		if raw != "" {
+			var err error
+			usd, err = strconv.ParseFloat(raw, 64)
+			if err != nil || math.IsNaN(usd) || math.IsInf(usd, 0) || usd < 0 {
+				capErr.Set(uistate.T("aispend.capInvalid"))
+				return
+			}
+		}
 		if err := app.SetAISpendCap(usd); err == nil {
+			editing.Set(false)
+			capErr.Set("")
 			uistate.BumpDataRevision()
 			uistate.RequestPersist()
 		}
 	}))
 	clearCap := ui.UseEvent(Prevent(func() {
 		editing.Set(false)
+		capErr.Set("")
 		if app == nil {
 			return
 		}
@@ -113,7 +133,7 @@ func AISpendMeter() ui.Node {
 			aiSpendPaceNote(summary, capUSD),
 			Ul(list...),
 			aiSpendCapControl(aiSpendCapProps{
-				CapUSD: capUSD, Editing: editing.Get(), Draft: draft.Get(),
+				CapUSD: capUSD, Editing: editing.Get(), Draft: draft.Get(), Err: capErr.Get(),
 				OnStart: startEdit, OnDraft: onDraft, OnSave: saveCap, OnClear: clearCap,
 			}),
 		),
@@ -176,6 +196,7 @@ type aiSpendCapProps struct {
 	CapUSD  float64
 	Editing bool
 	Draft   string
+	Err     string
 	OnStart ui.Handler
 	OnDraft ui.Handler
 	OnSave  ui.Handler
@@ -187,6 +208,10 @@ type aiSpendCapProps struct {
 // positions.
 func aiSpendCapControl(p aiSpendCapProps) ui.Node {
 	if p.Editing {
+		var errNode ui.Node = Fragment()
+		if p.Err != "" {
+			errNode = P(css.Class(tw.FontXS, tw.TextDown), Attr("role", "alert"), Attr("data-testid", "ai-spend-cap-error"), p.Err)
+		}
 		return Div(css.Class("ai-meter-cap"),
 			Input(css.Class("field"), Type("number"), Attr("min", "0"), Attr("step", "0.5"),
 				Attr("data-testid", "ai-spend-cap-input"),
@@ -195,6 +220,7 @@ func aiSpendCapControl(p aiSpendCapProps) ui.Node {
 				Attr("data-testid", "ai-spend-cap-save"), OnClick(p.OnSave), uistate.T("action.save")),
 			Button(css.Class("btn btn-sm"), Type("button"),
 				Attr("data-testid", "ai-spend-cap-clear"), OnClick(p.OnClear), uistate.T("aispend.capClear")),
+			errNode,
 		)
 	}
 	label := uistate.T("aispend.capNone")

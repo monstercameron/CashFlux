@@ -73,6 +73,8 @@ type solp22Fixture struct {
 	row        domain.Transaction
 	checkpoint string
 	atom       state.Atom[prefs.Prefs]
+	notice     state.Atom[uistate.Notice]
+	view       *render.Fixture
 }
 
 // Each fixture commits an unchanged checkpoint, then edits exactly one row via
@@ -153,8 +155,10 @@ func solp22JournalDataset(t *testing.T, ds store.Dataset, workspaceID string) so
 	}
 	uistate.PersistPrefs(prefs.Default())
 	var atom state.Atom[prefs.Prefs]
+	var notice state.Atom[uistate.Notice]
 	f.Render(ui.CreateElement(func() ui.Node {
 		atom = state.UseAtom("solp22-preferences", prefs.Default())
+		notice = uistate.UseNotice()
 		return nil
 	}))
 	f.Stabilize()
@@ -190,7 +194,7 @@ func solp22JournalDataset(t *testing.T, ds store.Dataset, workspaceID string) so
 	if browserstore.GetString(datasetStoreKey) != values[datasetStoreKey] || browserstore.GetString(datasetHeadKey) == "" {
 		t.Fatal("fixture did not persist a journal-only edit")
 	}
-	return solp22Fixture{a, row, values[datasetStoreKey], atom}
+	return solp22Fixture{a, row, values[datasetStoreKey], atom, notice, f}
 }
 
 func solp22AssertRow(t *testing.T, portable string, row domain.Transaction) store.Dataset {
@@ -244,16 +248,12 @@ func TestSOLP22JournalReplacementPaths(t *testing.T) {
 			t.Fatal("stash is not a portable dataset")
 		}
 		empty, _ := store.Export(store.EmptyDataset())
-		if err := enc31Wait(t, func(done func(error)) {
-			applyBundleThen(map[string]string{datasetStoreKey: string(empty)}, func() { done(nil) })
-		}); err != nil {
+		if err := applyBundle(map[string]string{datasetStoreKey: string(empty)}, nil, map[string]string{datasetGenKey: readDatasetGen()}); err != nil {
 			t.Fatal(err)
 		}
 		// No production stash reader exists yet. Exercise the existing restore
 		// boundary with the portable recovery copy a future restore UI will read.
-		if err := enc31Wait(t, func(done func(error)) {
-			applyBundleThen(map[string]string{datasetStoreKey: stash}, func() { done(nil) })
-		}); err != nil {
+		if err := applyBundle(map[string]string{datasetStoreKey: stash}, nil, map[string]string{datasetGenKey: readDatasetGen()}); err != nil {
 			t.Fatal(err)
 		}
 		solp22Reload(t, fixture.row)

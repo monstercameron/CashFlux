@@ -28,8 +28,8 @@ import (
 // stable ID for one digest posting. The wasm driver layer maps it to a
 // uistate.FeedItem before writing to the notification feed.
 type Item struct {
-	// ID is stable and period-scoped (equal to the PeriodKey) so the feed's
-	// ID-based deduplication in PrependNotifyFeed never double-posts.
+	// ID is stable and period-scoped (equal to the PeriodKey) so
+	// the notifications area never posts an ID twice.
 	ID    string
 	Title string
 	Body  string
@@ -127,7 +127,7 @@ func Build(
 	title := fmt.Sprintf("Your %s digest — %d %s to look at", label, len(picked), noun)
 
 	item := Item{
-		ID:    key, // stable, period-scoped; PrependNotifyFeed deduplicates by ID
+		ID:    key, // stable, period-scoped; the kernel posts an ID once
 		Title: title,
 		Body:  body.String(),
 		At:    now.Unix(),

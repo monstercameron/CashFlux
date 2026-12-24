@@ -199,8 +199,8 @@ func TestGhostAndCellSummaries(t *testing.T) {
 		{"liability", txncalendar.Ghost{Amount: -100, Currency: "USD", Liability: true}, currency.Rates{Base: "USD"}, "$1.00", "is due on this day"},
 		{"min overflow", txncalendar.Ghost{Amount: math.MinInt64, Currency: "USD"}, currency.Rates{Base: "USD"}, l.T("transactions.calScheduledAmountUnavailable"), "is due"},
 		{"missing rate", txncalendar.Ghost{Amount: -100, Currency: "EUR"}, currency.Rates{Base: "USD"}, l.T("transactions.calScheduledAmountUnavailable"), "is due"},
-		{"converted", txncalendar.Ghost{Amount: -100, Currency: "EUR"}, currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}}, "$2.00", "is due"},
-		{"fx overflow", txncalendar.Ghost{Amount: math.MaxInt64, Currency: "EUR"}, currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}}, l.T("transactions.calScheduledAmountUnavailable"), "is due"},
+		{"converted", txncalendar.Ghost{Amount: -100, Currency: "EUR"}, currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})}, "$2.00", "is due"},
+		{"fx overflow", txncalendar.Ghost{Amount: math.MaxInt64, Currency: "EUR"}, currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})}, l.T("transactions.calScheduledAmountUnavailable"), "is due"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tc.ghost.Label = "Electric bill"
@@ -339,7 +339,7 @@ func TestBuildAmountsErrorsAndDates(t *testing.T) {
 		{name: "sum overflow", txns: []domain.Transaction{{Date: day(1), Amount: money.New(math.MaxInt64, "USD")}, {Date: day(1), Amount: money.New(1, "USD")}}, overflow: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got := l.Build(Input{Now: day(18), Shown: tc.txns, Rates: currency.Rates{Base: "USD", Rates: tc.rates}})
+			got := l.Build(Input{Now: day(18), Shown: tc.txns, Rates: currency.Rates{Base: "USD", Rates: currency.Quotes(tc.rates)}})
 			if (got.Err != nil) != tc.overflow || got.RateIssues != tc.issues {
 				t.Fatalf("err=%v issues=%d", got.Err, got.RateIssues)
 			}
@@ -505,7 +505,6 @@ func TestDaySelectionPreservesTheLatestUnrelatedFilters(t *testing.T) {
 		})
 	}
 }
-
 
 func TestResolveAllDatesAnchorJumpsToLatestMatchingMonthAndPages(t *testing.T) {
 	now := time.Date(2026, 12, 4, 0, 0, 0, 0, time.UTC)

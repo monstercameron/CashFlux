@@ -92,20 +92,28 @@ func TestLookupAndDefaults(t *testing.T) {
 }
 
 func TestConvertSameCurrency(t *testing.T) {
-	r := Rates{Base: "USD", Rates: map[string]float64{}}
-	in := money.New(12345, "USD")
-	got, err := r.Convert(in, "USD")
-	if err != nil {
-		t.Fatalf("Convert error: %v", err)
-	}
-	if !got.Equal(in) {
-		t.Errorf("Convert same = %v, want %v", got, in)
+	r := Rates{Base: "USD", Rates: Quotes(map[string]float64{})}
+	for _, tc := range []struct {
+		in money.Money
+		to string
+	}{
+		{money.New(12345, "USD"), "USD"},
+		{money.New(12345, "USD"), " usd "},
+		{money.New(12345, "EUR"), " eur "}, // no EUR rate; must normalize toCurrency before rate lookup
+	} {
+		got, err := r.Convert(tc.in, tc.to)
+		if err != nil {
+			t.Fatalf("Convert(%v, %q) error: %v", tc.in, tc.to, err)
+		}
+		if !got.Equal(tc.in) {
+			t.Errorf("Convert(%v, %q) = %v, want %v", tc.in, tc.to, got, tc.in)
+		}
 	}
 }
 
 func TestConvertToBase(t *testing.T) {
 	// 1 EUR = 1.10 USD. 100.00 EUR -> 110.00 USD.
-	r := Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.10}}
+	r := Rates{Base: "USD", Rates: Quotes(map[string]float64{"EUR": 1.10})}
 	got, err := r.ToBase(money.New(10000, "EUR"))
 	if err != nil {
 		t.Fatalf("ToBase error: %v", err)
@@ -118,7 +126,7 @@ func TestConvertToBase(t *testing.T) {
 func TestConvertCrossCurrencyViaBase(t *testing.T) {
 	// Base USD. 1 EUR = 1.10 USD, 1 GBP = 1.25 USD.
 	// 50.00 EUR = 55.00 USD = 44.00 GBP.
-	r := Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.10, "GBP": 1.25}}
+	r := Rates{Base: "USD", Rates: Quotes(map[string]float64{"EUR": 1.10, "GBP": 1.25})}
 	got, err := r.Convert(money.New(5000, "EUR"), "GBP")
 	if err != nil {
 		t.Fatalf("Convert error: %v", err)
@@ -131,7 +139,7 @@ func TestConvertCrossCurrencyViaBase(t *testing.T) {
 func TestConvertDifferentDecimals(t *testing.T) {
 	// Base USD. 1 USD = 150 JPY (so Rates["JPY"] = 1/150 USD per yen).
 	// 10.00 USD -> 1500 JPY (JPY has 0 decimals).
-	r := Rates{Base: "USD", Rates: map[string]float64{"JPY": 1.0 / 150.0}}
+	r := Rates{Base: "USD", Rates: Quotes(map[string]float64{"JPY": 1.0 / 150.0})}
 	got, err := r.Convert(money.New(1000, "USD"), "JPY")
 	if err != nil {
 		t.Fatalf("Convert error: %v", err)
@@ -142,7 +150,7 @@ func TestConvertDifferentDecimals(t *testing.T) {
 }
 
 func TestConvertMissingRate(t *testing.T) {
-	r := Rates{Base: "USD", Rates: map[string]float64{}}
+	r := Rates{Base: "USD", Rates: Quotes(map[string]float64{})}
 	if _, err := r.Convert(money.New(100, "EUR"), "USD"); !errors.Is(err, ErrUnknownRate) {
 		t.Errorf("err = %v, want ErrUnknownRate", err)
 	}
@@ -152,7 +160,7 @@ func TestConvertMissingRate(t *testing.T) {
 }
 
 func TestConvertNonPositiveRate(t *testing.T) {
-	r := Rates{Base: "USD", Rates: map[string]float64{"EUR": 0}}
+	r := Rates{Base: "USD", Rates: Quotes(map[string]float64{"EUR": 0})}
 	if _, err := r.Convert(money.New(100, "EUR"), "USD"); err == nil {
 		t.Error("expected error for non-positive rate")
 	}
@@ -172,7 +180,7 @@ func TestConvertRoundsToNearestMinor(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			r := Rates{Base: "USD", Rates: map[string]float64{"EUR": tt.rate}}
+			r := Rates{Base: "USD", Rates: Quotes(map[string]float64{"EUR": tt.rate})}
 			got, err := r.Convert(money.New(100, "EUR"), "USD")
 			if err != nil {
 				t.Fatalf("Convert error: %v", err)
@@ -185,7 +193,7 @@ func TestConvertRoundsToNearestMinor(t *testing.T) {
 }
 
 func TestConvertRoundsNegativeAmounts(t *testing.T) {
-	r := Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.236}}
+	r := Rates{Base: "USD", Rates: Quotes(map[string]float64{"EUR": 1.236})}
 	got, err := r.Convert(money.New(-100, "EUR"), "USD")
 	if err != nil {
 		t.Fatalf("Convert error: %v", err)
@@ -196,7 +204,7 @@ func TestConvertRoundsNegativeAmounts(t *testing.T) {
 }
 
 func TestConvertStableAcrossRepeatedCalls(t *testing.T) {
-	r := Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.10, "GBP": 1.25}}
+	r := Rates{Base: "USD", Rates: Quotes(map[string]float64{"EUR": 1.10, "GBP": 1.25})}
 	in := money.New(5000, "EUR")
 	want := money.New(4400, "GBP")
 	for i := range 5 {
@@ -248,7 +256,7 @@ func TestConventionJPYRegressionC77(t *testing.T) {
 	t.Run("correct_rate_yields_small_USD", func(t *testing.T) {
 		// Rates["JPY"] = 0.0066 means 1 JPY = 0.0066 USD.
 		// 100 JPY * 0.0066 = 0.66 USD = 66 cents.
-		r := Rates{Base: "USD", Rates: map[string]float64{"JPY": 0.0066}}
+		r := Rates{Base: "USD", Rates: Quotes(map[string]float64{"JPY": 0.0066})}
 		got, err := ConvertBetween(jpyMinorUnits, "JPY", "USD", r)
 		if err != nil {
 			t.Fatalf("ConvertBetween error: %v", err)
@@ -264,7 +272,7 @@ func TestConventionJPYRegressionC77(t *testing.T) {
 		// ConvertBetween would produce a wildly large number — ~15100 cents
 		// ($151.00) for only 100 JPY.  This sub-test documents that failure mode
 		// so reviewers can distinguish it from the correct ~66-cent result above.
-		r := Rates{Base: "USD", Rates: map[string]float64{"JPY": 151.0}}
+		r := Rates{Base: "USD", Rates: Quotes(map[string]float64{"JPY": 151.0})}
 		got, err := ConvertBetween(jpyMinorUnits, "JPY", "USD", r)
 		if err != nil {
 			t.Fatalf("ConvertBetween error: %v", err)

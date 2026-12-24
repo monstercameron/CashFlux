@@ -1,0 +1,155 @@
+// SPDX-License-Identifier: MIT
+
+//go:build !js || !wasm
+
+package transactions_test
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
+	"github.com/monstercameron/CashFlux/internal/money"
+)
+
+func TestNewEventFromForm(t *testing.T) {
+	app := household(t)
+	s := real(t, app, "/transactions?open=new")
+	s.WaitFor("the form", func() bool { return len(s.QueryAll("[role=dialog] input")) > 1 })
+	s.Fill("Amount", "25.00")
+	s.Fill("Where", "Party Store")
+	choose(s, "Category", "Groceries")
+	s.Press("button", "More choices")
+	s.Press("radio", "New event")
+	s.WaitFor("event name field", func() bool {
+		return strings.Contains(s.Text(), "Name of the event")
+	})
+	s.Fill("Name of the event", "Garden party")
+	press(t, s, "Add transaction")
+	s.WaitFor("the message", has(s, "Transaction added"))
+
+	events := kerneltest.All(t, app.Fixture, kernel.Events)
+	if len(events) != 1 || events[0].Name != "Garden party" {
+		t.Fatalf("events = %+v, want [Garden party]", events)
+	}
+	txns := kerneltest.All(t, app.Fixture, kernel.Transactions)
+	if len(txns) != 4 {
+		t.Fatalf("transactions = %d, want 4", len(txns))
+	}
+	s.Press("button", "Undo")
+	s.WaitFor("undo removes event", func() bool { return len(kerneltest.All(t, app.Fixture, kernel.Events)) == 0 })
+	if n := len(kerneltest.All(t, app.Fixture, kernel.Transactions)); n != 3 {
+		t.Fatalf("transactions after undo = %d, want 3", n)
+	}
+}
+
+func TestNoCategoryHasOneButton(t *testing.T) {
+	f := examples()
+	f.record = func(d *transactions.Details) {
+		d.CategoryID, d.Category, d.NoCategory, d.Waiting = "", "", true, true
+	}
+	s := open(t, f, "/transactions?open=foods")
+	s.WaitFor("the notice", has(s, "It needs a category.", "Choose category"))
+	if strings.Contains(s.Text(), "Change category") {
+		t.Error("a payment without a category still offers Change category")
+	}
+
+	// Once it has a category, Change category is offered in the row.
+	s = open(t, examples(), "/transactions?open=foods")
+	s.WaitFor("the button", has(s, "Change category"))
+}
+
+func TestNoCloseButtonAtEndOfRecord(t *testing.T) {
+	s := open(t, examples(), "/transactions?open=foods")
+	s.WaitFor("the record", has(s, "You spent $42.10 at Greenleaf Foods today."))
+	for _, b := range s.QueryAll("[role=dialog] button") {
+		if strings.TrimSpace(b.Text()) == "Close" {
+			t.Error("the record drawer still shows a Close button")
+		}
+	}
+}
+
+func TestEarlierPaymentsOpen(t *testing.T) {
+	// Same shop shows "This shop" and "Show all"; pressing an earlier payment opens it.
+	s := open(t, examples(), "/transactions?open=foods")
+	s.WaitFor("this shop", has(s, "This shop", "Show all", "−$38.40"))
+	s.Press("link", "Dec 15")
+	s.WaitFor("opened earlier payment", func() bool {
+		return strings.Contains(s.Text(), "This no longer exists") || strings.Contains(s.Text(), "open=foods-1")
+	})
+
+	// Without same-shop payments, shows "Similar payments" and no "Show all".
+	f := examples()
+	f.record = func(d *transactions.Details) {
+		d.Usual = nil
+		d.Similar = &transactions.Similar{ByShop: false, Rows: []transactions.Row{
+			{Ref: transactions.Ref{ID: "corner"}, Day: d.Today.AddDate(0, 0, -2), Payee: "Corner Market", Amount: money.New(-4100, "USD"), Flow: transactions.Out},
+		}}
+	}
+	s = open(t, f, "/transactions?open=foods")
+	s.WaitFor("similar payments", has(s, "Similar payments", "Corner Market", "−$41.00"))
+	if strings.Contains(s.Text(), "Show all") {
+		t.Error("Similar payments should not show Show all")
+	}
+	s.Press("link", "Corner Market")
+	s.WaitFor("opened similar payment", has(s, "You spent $31.75 at Corner Market"))
+}
+
+func TestSourceTexts(t *testing.T) {
+	cases := []struct {
+		name   string
+		change func(*transactions.Details)
+		want   []string
+	}{
+		{"csv", func(d *transactions.Details) {
+			d.ImportID, d.ImportName, d.ImportForm, d.ReadBy = "d1", "stmt.csv", transactions.FormTable, ""
+		},
+			[]string{"From a CSV file", "stmt.csv"}},
+		{"bank", func(d *transactions.Details) {
+			d.ImportID, d.ImportName, d.ImportForm, d.ReadBy = "d2", "stmt.ofx", transactions.FormBank, ""
+		},
+			[]string{"From a bank file (OFX)", "stmt.ofx"}},
+		{"sheet", func(d *transactions.Details) {
+			d.ImportID, d.ImportName, d.ImportForm, d.ReadBy = "d3", "stmt.xlsx", transactions.FormSpreadsheet, ""
+		},
+			[]string{"From a spreadsheet", "stmt.xlsx"}},
+		{"pdf", func(d *transactions.Details) {
+			d.ImportID, d.ImportName, d.ImportForm, d.ReadBy = "d4", "stmt.pdf", transactions.FormPDF, ""
+		},
+			[]string{"From a PDF", "stmt.pdf"}},
+		{"smart pdf", func(d *transactions.Details) {
+			d.ImportID, d.ImportName, d.ImportForm, d.ReadBy = "d5", "stmt.pdf", transactions.FormPDF, "OpenAI"
+		},
+			[]string{"From a PDF, read with Smart+", "stmt.pdf", "Read by", "OpenAI"}},
+		{"picture", func(d *transactions.Details) {
+			d.ImportID, d.ImportName, d.ImportForm, d.ReadBy = "d6", "photo.jpg", transactions.FormPicture, ""
+		},
+			[]string{"From a picture", "photo.jpg"}},
+		{"other file", func(d *transactions.Details) {
+			d.ImportID, d.ImportName, d.ImportForm, d.ReadBy = "d7", "data.bin", transactions.FormOther, ""
+		},
+			[]string{"From a file", "data.bin"}},
+		{"manual in import", func(d *transactions.Details) {
+			d.Source, d.ImportID, d.ImportName, d.ReadBy = transactions.SourceManual, "d8", "stmt.csv", ""
+		},
+			[]string{"Added by hand to an import", "stmt.csv"}},
+		{"manual", func(d *transactions.Details) {
+			d.Source, d.ImportID, d.ImportName, d.ReadBy = transactions.SourceManual, "", "", ""
+		},
+			[]string{"Added by hand"}},
+		{"assistant", func(d *transactions.Details) {
+			d.Source, d.ImportID, d.ImportName, d.AgreedBy, d.ReadBy = transactions.SourceAssistant, "", "", "Maya", ""
+		},
+			[]string{"Added by the assistant after Maya agreed"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			f := examples()
+			f.record = tc.change
+			s := open(t, f, "/transactions?open=foods")
+			s.WaitFor("source text", has(s, tc.want...))
+		})
+	}
+}

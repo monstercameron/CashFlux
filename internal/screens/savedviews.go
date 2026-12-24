@@ -5,17 +5,18 @@
 package screens
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/currency"
-	"github.com/monstercameron/CashFlux/internal/dashlayout"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/icon"
-	"github.com/monstercameron/CashFlux/internal/id"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/dashboard"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/savedtxnview"
 	"github.com/monstercameron/CashFlux/internal/txnfilter"
@@ -27,7 +28,6 @@ import (
 	"github.com/monstercameron/GoWebComponents/v8/css"
 	. "github.com/monstercameron/GoWebComponents/v8/html/shorthand"
 	"github.com/monstercameron/GoWebComponents/v8/router"
-	"github.com/monstercameron/GoWebComponents/v8/state"
 	"github.com/monstercameron/GoWebComponents/v8/ui"
 )
 
@@ -159,11 +159,11 @@ func savedViewsMenuBody(props txnSavedViewsMenuProps) ui.Node {
 		rows := make([]any, 0, len(views)+1)
 		rows = append(rows, css.Class("saved-views-list"))
 		txns := app.Transactions()
-		rates := currency.Rates{Base: props.Base, Rates: app.Settings().FXRates}
+		rates := app.Settings().RatesIn(props.Base)
 		labels := txnfilter.Labels{
-			BaseCurrency: props.Base,
-			Payee:        app.PayeeResolver().Resolve,
-			ToBase:       func(m money.Money) (money.Money, error) { return rates.Convert(m, props.Base) },
+			BaseCurrency: props.Base, TwoDecimals: uistate.Units(),
+			Payee:  app.PayeeResolver().Resolve,
+			ToBase: func(m money.Money) (money.Money, error) { return rates.Convert(m, props.Base) },
 		}
 		now := time.Now()
 		for _, v := range views {
@@ -267,10 +267,8 @@ func savedViewRow(props savedViewRowProps) ui.Node {
 
 	openAtom := uistate.UseSavedViewsOpen()
 	dismissAtom := uistate.UseSavedViewThresholdDismissals()
-	// Resolve every shared atom here in render — UseLayoutItems / UseTxFilter are
-	// hooks and must never be called inside an event handler; the handlers below
-	// only read/set the captured atoms.
-	layoutAtom := uistate.UseLayoutItems()
+	// Resolve the filter atom here in render — UseTxFilter is a hook and must never be
+	// called inside an event handler.
 	txFilterAtom := uistate.UseTxFilter()
 
 	apply := ui.UseEvent(Prevent(func() {
@@ -281,14 +279,18 @@ func savedViewRow(props savedViewRowProps) ui.Node {
 		uistate.BumpDataRevision()
 		openAtom.Set(false)
 	}))
-	pinnedID := findPinnedSavedViewPlacement(props.App, v.ID)
+	pinnedID := pinnedSavedView(uistate.UseDashboard(), v.ID)
 	isPinned := pinnedID != ""
 	pin := ui.UseEvent(Prevent(func() {
-		if existing := findPinnedSavedViewPlacement(props.App, v.ID); existing != "" {
-			unpinSavedView(props.App, existing, layoutAtom)
-			uistate.PostNotice("Unpinned "+v.Name+" from dashboard.", false)
+		if pinnedID != "" {
+			if !unpinSavedView(pinnedID) {
+				return
+			}
+			uistate.PostNotice(uistate.T("savedViews.unpinned", v.Name), false)
 		} else {
-			pinSavedView(props.App, v, layoutAtom)
+			if !pinSavedView(v) {
+				return
+			}
 			uistate.PostNotice(uistate.T("savedViews.pinned", v.Name), false)
 		}
 		openAtom.Set(false)
@@ -482,80 +484,33 @@ func savedViewAlertForm(props savedViewAlertFormProps) ui.Node {
 	)
 }
 
-// pinSavedView turns a saved view into a persisted dashboard widget: a KindNative
-// placement whose Settings carry the view id (its source), added to the dashboard
-// layout and rendered by the shared savedViewNativeID renderer. Mirrors the
-// Studio "publish to dashboard" flow (userSpecPrefix id + PutPlacements + layout
-// append).
-// pinSavedView takes the bento layout atom (resolved by the caller during render —
-// UseLayoutItems is a hook and must never be called inside an event handler) and
-// only reads/sets it here, so pinning stays a safe guarded update from a callback.
-// findPinnedSavedViewPlacement returns the dashboard placement ID for saved
-// view viewID, or "" when it is not currently pinned (#270).
-func findPinnedSavedViewPlacement(app *appstate.App, viewID string) string {
-	if app == nil || viewID == "" {
-		return ""
-	}
-	for _, pl := range app.Placements("dashboard") {
-		if pl.Spec.NativeID == savedViewNativeID && pl.Spec.Settings[savedViewSettingsKey] == viewID {
-			return pl.ID
+// pinnedSavedView returns the dashboard tile that shows a saved view, or "" when none does (#270).
+func pinnedSavedView(arrangement dashboard.Arrangement, viewID string) string {
+	for _, tile := range arrangement.Tiles {
+		spec := arrangement.Specs[tile.ID]
+		if spec.NativeID == savedViewNativeID && spec.Settings[savedViewSettingsKey] == viewID {
+			return tile.ID
 		}
 	}
 	return ""
 }
 
-// unpinSavedView removes a pinned saved-view card from the dashboard (#270).
-func unpinSavedView(app *appstate.App, placementID string, layoutAtom state.Atom[[]dashlayout.Item]) {
-	if app == nil || placementID == "" {
-		return
-	}
-	existing := app.Placements("dashboard")
-	kept := make([]domain.Placement, 0, len(existing))
-	for _, pl := range existing {
-		if pl.ID != placementID {
-			kept = append(kept, pl)
-		}
-	}
-	_, _ = app.PutPlacementsIfChanged("dashboard", kept)
-	cur := layoutAtom.Get()
-	next := make([]dashlayout.Item, 0, len(cur))
-	for _, it := range cur {
-		if it.ID != placementID {
-			next = append(next, it)
-		}
-	}
-	layoutAtom.Set(next)
-	uistate.PersistItems(next)
-	uistate.BumpDataRevision()
-	uistate.RequestPersist()
+// unpinSavedView removes a pinned saved view from the dashboard (#270).
+func unpinSavedView(tileID string) bool {
+	return uistate.ChangeDashboard(func(ctx context.Context, api dashboard.OldAPI) (kernel.Receipt, error) {
+		return api.RemoveTile(ctx, tileID)
+	})
 }
 
-func pinSavedView(app *appstate.App, v savedtxnview.SavedTxnView, layoutAtom state.Atom[[]dashlayout.Item]) {
-	if findPinnedSavedViewPlacement(app, v.ID) != "" {
-		return
-	}
-	wid := userSpecPrefix + id.New()
-	spec := domain.WidgetSpec{
-		SchemaVersion: domain.WidgetSpecVersion,
-		ID:            wid,
-		Kind:          domain.KindNative,
-		Title:         v.Name,
-		NativeID:      savedViewNativeID,
-		Settings:      map[string]string{savedViewSettingsKey: v.ID},
-	}
-	if spec.Validate() != nil {
-		return
-	}
-	item := dashlayout.Item{ID: wid, ColSpan: 2, RowSpan: 1}
-	pl := domain.Placement{SchemaVersion: domain.WidgetSpecVersion, ID: wid, Surface: "dashboard", Spec: spec, Layout: item}
-	if err := app.PutPlacements([]domain.Placement{pl}); err != nil {
-		return
-	}
-	next := append([]dashlayout.Item(nil), layoutAtom.Get()...)
-	next = append(next, item)
-	layoutAtom.Set(next)
-	uistate.PersistItems(next)
-	uistate.RequestPersist()
+// pinSavedView puts a saved view on the dashboard as a tile that shows its total and count.
+func pinSavedView(v savedtxnview.SavedTxnView) bool {
+	tileID := userSpecPrefix + kernel.NewID()
+	return uistate.ChangeDashboard(func(ctx context.Context, api dashboard.OldAPI) (kernel.Receipt, error) {
+		return api.AddTile(ctx, dashboard.NewTile{ID: tileID, Width: 2, Height: 1, Spec: &domain.WidgetSpec{
+			SchemaVersion: domain.WidgetSpecVersion, ID: tileID, Kind: domain.KindNative, Title: v.Name,
+			NativeID: savedViewNativeID, Settings: map[string]string{savedViewSettingsKey: v.ID},
+		}})
+	})
 }
 
 // savedViewTileProps configures a pinned saved-view dashboard tile.

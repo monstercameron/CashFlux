@@ -5,15 +5,16 @@
 package screens
 
 import (
-	"fmt"
+	"context"
 	"math"
 	"strconv"
 	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/householdview"
 	"github.com/monstercameron/CashFlux/internal/icon"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/household"
 	"github.com/monstercameron/CashFlux/internal/memberrole"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/prefs"
@@ -35,127 +36,70 @@ func Members() ui.Node {
 	if app == nil {
 		return uiw.Card(uiw.CardProps{Body: P(css.Class("empty"), uistate.T("common.notReady"))})
 	}
-	return ui.CreateElement(membersPreparedBody, membersPreparedBodyProps{App: app})
+	return ui.CreateElement(membersPageBody, membersPageBodyProps{App: app})
 }
 
-type membersPreparedBodyProps struct{ App *appstate.App }
+type membersPageBodyProps struct{ App *appstate.App }
 
-func membersPreparedBody(props membersPreparedBodyProps) ui.Node {
+func membersPageBody(props membersPageBodyProps) ui.Node {
 	_ = uistate.UseDataRevision().Get()
-	start, end := uistate.UsePeriod().Get().Range()
-	prepared := householdPreparedAt(props.App, start, end)
-	roster := rptSection("sec-people", uistate.T("members.listTitle"), nil, membersBody(prepared))
-	f := &prepared.Model
-	args := []any{roster}
-	if len(f.Members) > 0 || f.RosterErr != nil {
-		args = append(args, byPersonSections(f)...)
+	page, problem := readHousehold(props.App)
+	args := []any{rptSection("sec-people", uistate.T("members.listTitle"), nil, membersBody(page, problem))}
+	if page != nil && len(page.People) > 0 {
+		args = append(args, byPersonSections(page)...)
 	}
 	return Div(args...)
 }
 
-// membersBody renders the person-roster body: the orientation copy, the
-// reassign-before-delete panel, and one hh-person ledger row per member (with
-// inline edit, PIN management, and the overflow menu). It registers hooks, so
-// callers must invoke it at a stable render position.
-func membersBody(prepared *householdPrepared) ui.Node {
-	if prepared == nil {
-		return P(css.Class("empty"), uistate.T("common.notReady"))
-	}
-	app := prepared.App
+// membersBody renders the person-roster body: the orientation copy, the panel that asks who gets a
+// leaving person's things, and one hh-person ledger row per member. It registers hooks, so callers
+// must invoke it at a stable render position.
+func membersBody(page *household.Page, readProblem string) ui.Node {
+	app := appstate.Default
 	if app == nil {
 		return P(css.Class("empty"), uistate.T("common.notReady"))
 	}
-
-	// Subscribe to the shared data revision so a flip-modal member edit (saved
-	// via the shell-root AddHost/dataEditSaved path, which bumps the shared
-	// revision) refreshes the roster in place — the local rev atom below only
-	// covers this page's own delete/reassign/PIN actions. Matches categories.go
-	// and rules.go.
+	// A save in a modal at the shell root bumps the shared revision.
 	_ = uistate.UseDataRevision().Get()
 
-	// One shared notification refreshes both the controller-owned preparation
-	// and this roster. A separate local atom would notify the same tree twice.
-	bump := uistate.BumpDataRevision
-
 	errMsg := ui.UseState("")
-	reassignID := ui.UseState("") // member awaiting reassignment before delete
-	reassignTo := ui.UseState(domain.GroupOwnerID)
+	leavingID := ui.UseState("") // who is about to be removed and still has things to pass on
+	heirID := ui.UseState("")
 
-	onReassignTo := ui.UseEvent(func(e ui.Event) { reassignTo.Set(e.GetValue()) })
+	onHeir := ui.UseEvent(func(e ui.Event) { heirID.Set(e.GetValue()) })
 	onAddMember := ui.UseEvent(Prevent(func() { uistate.SetAddTarget("member") }))
 
-	ownedCount := func(memberID string) int {
-		owned := 0
-		for _, a := range app.Accounts() {
-			if a.OwnerID == memberID {
-				owned++
-			} else if _, ok := a.OwnershipShares[memberID]; ok {
-				// Ghost-member guard: also count membership as a fractional-ownership
-				// share holder. Without this, a deleted member leaves dangling keys in
-				// OwnershipShares on all accounts where it was a co-owner (C279 delta).
-				owned++
-			}
-		}
-		for _, b := range app.Budgets() {
-			if b.OwnerID == memberID {
-				owned++
-			}
-		}
-		for _, g := range app.Goals() {
-			if g.OwnerID == memberID {
-				owned++
-			}
-		}
-		// Transactions can be assigned to a member directly (MemberID), independent
-		// of account ownership. Count them too, so a member used only as a
-		// transaction tag still routes through reassign-before-delete (which clears
-		// those MemberIDs) instead of being deleted out from under them.
-		for _, t := range app.Transactions() {
-			if t.HasOwner(memberID) {
-				owned++
-			}
-		}
-		return owned
+	remove := func(personID, heir string) bool {
+		problem := changeHousehold(uistate.T("members.removed"), func(ctx context.Context, api household.API) (kernel.Receipt, error) {
+			return api.RemovePerson(ctx, personID, heir)
+		})
+		errMsg.Set(problem)
+		return problem == ""
 	}
-
-	deleteMember := func(memberID string) {
-		// If the member owns entities, open the reassign panel; otherwise delete now.
-		if ownedCount(memberID) > 0 {
-			reassignID.Set(memberID)
-			reassignTo.Set(domain.GroupOwnerID)
+	deleteMember := func(personID string) {
+		leaving, problem := askLeaving(personID)
+		switch {
+		case problem != "":
+			errMsg.Set(problem)
+		case leaving.Nothing || leaving.LastOwner || leaving.Unclear || len(leaving.Debts) > 0:
+			remove(personID, "") // the kernel says in words what stands in the way
+		default:
 			errMsg.Set("")
-			return
+			heirID.Set("")
+			leavingID.Set(personID)
 		}
-		if err := app.DeleteMember(memberID); err != nil {
-			errMsg.Set(err.Error())
-			return
-		}
-		errMsg.Set("")
-		bump()
 	}
-
-	cancelReassign := ui.UseEvent(Prevent(func() { reassignID.Set("") }))
-	confirmReassign := ui.UseEvent(Prevent(func() {
-		from := reassignID.Get()
-		to := reassignTo.Get()
-		if _, err := app.DeleteMemberAfterReassign(from, to); err != nil {
-			errMsg.Set(err.Error())
-			return
+	cancelLeaving := ui.UseEvent(Prevent(func() { leavingID.Set("") }))
+	confirmLeaving := ui.UseEvent(Prevent(func() {
+		if remove(leavingID.Get(), heirID.Get()) {
+			leavingID.Set("")
 		}
-		reassignID.Set("")
-		errMsg.Set("")
-		bump()
 	}))
-
-	setDefault := func(memberID string) {
-		if err := app.SetDefaultMember(memberID); err != nil {
-			errMsg.Set(err.Error())
-			return
-		}
-		bump()
+	setDefault := func(personID string) {
+		errMsg.Set(changeHousehold(uistate.T("members.defaultChanged"), func(ctx context.Context, api household.API) (kernel.Receipt, error) {
+			return api.UseForNew(ctx, personID)
+		}))
 	}
-
-	memberDefs := app.CustomFieldDefsFor("member")
 
 	nav := router.UseNavigate()
 	txFilter := uistate.UseTxFilter()
@@ -166,81 +110,68 @@ func membersBody(prepared *householdPrepared) ui.Node {
 		nav.Navigate(uistate.RoutePath("/transactions"))
 	}
 
-	members := prepared.Members
-
-	renderRow := func(m domain.Member) ui.Node {
-		mID := m.ID // capture for closures
-		facts := prepared.MemberRows[mID]
-		return ui.CreateElement(MemberRow, memberRowProps{
-			Member:       m,
-			Worth:        facts.Worth,
-			Spent:        facts.Spent,
-			Share:        facts.WorthPercent,
-			CustomLine:   customSummary(memberDefs, m.Custom),
-			OnDelete:     deleteMember,
-			OnSetDefault: setDefault,
-			OnView:       viewTransactions,
-			// C274: per-member PIN management (set/change opens the flip modal).
-			MemberHasPIN: app.MemberHasPIN(mID),
-			OnClearPIN: func(id string) {
-				app.ClearMemberPIN(id)
-				bump()
-			},
-		})
-	}
-	keyOf := func(m domain.Member) any { return m.ID }
-
-	// When the reassign panel opens, move focus to its target select so a
-	// keyboard user lands on the choice they must make (L-quickhit #47).
+	// When the panel opens, move focus to its select so a keyboard user lands on the choice they
+	// must make.
 	ui.UseEffect(func() func() {
-		if reassignID.Get() != "" {
+		if leavingID.Get() != "" {
 			focusByID("member-reassign")
 		}
 		return nil
-	}, reassignID.Get())
+	}, leavingID.Get())
 
-	// Reassign-before-delete panel, shown when a member who owns entities is deleted.
-	reassignPanel := Fragment()
-	if rid := reassignID.Get(); rid != "" {
-		var targetName string
-		opts := []ui.Node{Option(Value(domain.GroupOwnerID), SelectedIf(reassignTo.Get() == domain.GroupOwnerID), uistate.T("owner.group"))}
-		for _, m := range members {
-			if m.ID == rid {
-				targetName = m.Name
-				continue
-			}
-			opts = append(opts, Option(Value(m.ID), SelectedIf(reassignTo.Get() == m.ID), m.Name))
+	leavingPanel := Fragment()
+	if id := leavingID.Get(); id != "" {
+		leaving, problem := askLeaving(id)
+		opts := []ui.Node{Option(Value(""), SelectedIf(heirID.Get() == ""), uistate.T("owner.group"))}
+		for _, heir := range leaving.Heirs {
+			opts = append(opts, Option(Value(heir.ID), SelectedIf(heirID.Get() == heir.ID), heir.Name))
 		}
-		reassignPanel = Div(css.Class("rpt-headsup", tw.Mb2),
+		leavingPanel = Div(css.Class("rpt-headsup", tw.Mb2),
 			H3(css.Class(tw.Mb1), uistate.T("members.reassignTitle")),
-			P(css.Class("muted"), uistate.T("members.reassignDesc", targetName, ownedCount(rid))),
-			Form(css.Class("form-grid"), OnSubmit(confirmReassign),
-				Select(css.Class("field"), Attr("id", "member-reassign"), Attr("aria-label", uistate.T("members.reassignTitle")), OnChange(onReassignTo), opts),
+			P(css.Class("muted"), uistate.T("members.reassignDesc", leaving.Name)),
+			leavingList(leaving),
+			householdProblem("member-leave-problem", problem),
+			Form(css.Class("form-grid"), Attr("data-testid", "member-leave-form"), OnSubmit(confirmLeaving),
+				Select(css.Class("field"), Attr("id", "member-reassign"), Attr("aria-label", uistate.T("members.reassignTitle")), OnChange(onHeir), opts),
 				Button(css.Class("btn btn-primary"), Type("submit"), uistate.T("members.moveAndDelete")),
-				Button(css.Class("btn"), Type("button"), OnClick(cancelReassign), uistate.T("action.cancel")),
+				Button(css.Class("btn"), Type("button"), OnClick(cancelLeaving), uistate.T("action.cancel")),
 			),
 		)
 	}
 
+	roster := householdProblem("members-roster-unavailable", readProblem)
+	if page != nil {
+		if len(page.People) == 0 {
+			roster = ui.CreateElement(EmptyStateCTA, emptyCTAProps{Message: uistate.T("members.empty"), CTALabel: uistate.T("members.addFirst"), AddTarget: "member"})
+		} else {
+			records := map[string]domain.Member{}
+			for _, m := range app.Members() {
+				records[m.ID] = m
+			}
+			defs := app.CustomFieldDefsFor("member")
+			nothing := fmtMoney(money.Zero(page.Worth.Amount.Currency))
+			roster = hhRowsList(MapKeyed(page.People, func(p household.Person) any { return p.ID }, func(p household.Person) ui.Node {
+				return ui.CreateElement(MemberRow, memberRowProps{
+					Person: p, Color: records[p.ID].Color, NoSpending: nothing, CanManage: page.CanManage, CanEdit: page.CanEdit,
+					CustomLine: customSummary(defs, records[p.ID].Custom), PIN: memberPINState(p.ID),
+					OnDelete: deleteMember, OnSetDefault: setDefault, OnView: viewTransactions,
+				})
+			}))
+		}
+	}
+
 	return Fragment(
-		reassignPanel,
-		If(errMsg.Get() != "", P(css.Class("notice-danger"), errMsg.Get())),
+		leavingPanel,
+		householdProblem("members-problem", errMsg.Get()),
 		P(css.Class("muted"), uistate.T("members.desc")),
 		// #66: plain-English roles + ownership explainer (collapsed by default).
 		ui.CreateElement(membersRolesExplainer, struct{}{}),
-		IfElse(prepared.Model.RosterErr != nil,
-			householdUnavailable("members-roster-unavailable", prepared.Model.RosterErr),
-			IfElse(len(members) == 0,
-				ui.CreateElement(EmptyStateCTA, emptyCTAProps{Message: uistate.T("members.empty"), CTALabel: uistate.T("members.addFirst"), AddTarget: "member"}),
-				hhRowsList(MapKeyed(members, keyOf, renderRow)),
-			)),
-		Div(css.Class(tw.Mt2),
+		roster,
+		If(page != nil && page.CanManage, Div(css.Class(tw.Mt2),
 			Button(css.Class("btn"), Type("button"), OnClick(onAddMember), uistate.T("members.add")),
-		),
-		// #66: read-only departure preview — the reassign facts, before any delete.
+		)),
+		// #66: read-only departure preview — what a person has, before any delete.
 		ui.CreateElement(membersLeavePreview, struct{}{}),
-		// C274: single-device disclosure — clarifies that roles are labels on a
-		// shared local dataset, not per-member logins.
 		P(css.Class("muted", tw.FontXS, tw.Mt2), Attr("data-testid", "members-single-device-note"), uistate.T("members.singleDeviceNote")),
 	)
 }
@@ -327,32 +258,29 @@ func memberRoleOptions() []uiw.SelectOption {
 }
 
 type memberRowProps struct {
-	Member domain.Member
-	// Worth/Spent/Share are the person's prepared ledger facts: net worth, spending
-	// this period, and their share of the household's largest holding (0–100).
-	Worth householdview.AmountFact
-	Spent householdview.AmountFact
-	Share householdview.PercentFact
+	Person household.Person
+	Color  string
+	// NoSpending is what to show when nothing was spent this month.
+	NoSpending         string
+	CanManage, CanEdit bool
 	// CustomLine is the pre-built "Label: value · …" summary of the member's
 	// custom-field values.
 	CustomLine   string
 	OnDelete     func(string)
 	OnSetDefault func(string)
 	OnView       func(string)
-	// C274: per-member PIN management (device-level access control). Set/change
-	// opens the shell-root flip modal; remove clears immediately.
-	MemberHasPIN bool
-	OnClearPIN   func(id string) // nil → PIN management unavailable
+	// PIN says whether a PIN is set on this device and may be changed.
+	PIN pinState
 }
 
 // MemberRow is one person's ledger row: the oversized avatar + name + role
-// chips on the left, the worth/spent figure column on the right, their share
-// of household worth as a bar underneath, and the actions behind an Edit
-// button plus a ⋯ menu (transactions, default, PIN, delete). Edit and PIN
-// set/change open the shell-root flip modal (MemberEditHost).
+// chips on the left, the worth/spent figure column on the right, and the
+// actions behind an Edit button plus a ⋯ menu (transactions, default, PIN,
+// delete). Edit and PIN set/change open the shell-root flip modal
+// (MemberEditHost).
 func MemberRow(props memberRowProps) ui.Node {
-	m := props.Member
-	color := m.Color
+	m := props.Person
+	color := props.Color
 	if color == "" {
 		color = "#7c83ff"
 	}
@@ -368,15 +296,10 @@ func MemberRow(props memberRowProps) ui.Node {
 	onShowPINForm := ui.UseEvent(Prevent(func() {
 		uistate.SetMemberEdit(uistate.MemberEdit{ID: m.ID, Mode: uistate.MemberEditModePIN})
 	}))
-	onRemovePIN := ui.UseEvent(Prevent(func() {
-		if props.OnClearPIN != nil {
-			props.OnClearPIN(m.ID)
-		}
-	}))
 
 	// C276: show the member's real role (Owner/Admin/Viewer) as a chip,
 	// with the "default" quick-add-seed chip kept separately and visually distinct.
-	roleLabel := memberrole.Label(memberrole.Resolve(m))
+	roleLabel := memberrole.Label(m.Role)
 
 	// The ⋯ overflow menu: transactions, make-default, PIN management, delete.
 	menuItem := func(testID, label string, on ui.Handler, extra ...any) ui.Node {
@@ -385,48 +308,30 @@ func MemberRow(props memberRowProps) ui.Node {
 	items := []ui.Node{
 		menuItem("member-view-"+m.ID, uistate.T("nav.transactions"), view, Title(uistate.T("members.viewTitle"))),
 	}
-	if !m.IsDefault {
+	if !m.Default && props.CanEdit {
 		items = append(items, menuItem("member-make-default-"+m.ID, uistate.T("members.makeDefault"), mkDefault, Title(uistate.T("members.makeDefaultTitle"))))
 	}
-	if props.MemberHasPIN {
-		items = append(items,
-			menuItem("member-change-pin-"+m.ID, uistate.T("profileSwitch.changePIN"), onShowPINForm),
-			menuItem("member-remove-pin-"+m.ID, uistate.T("profileSwitch.removePIN"), onRemovePIN),
-		)
-	} else {
+	switch {
+	case !props.PIN.CanSet:
+	case props.PIN.Has:
+		items = append(items, menuItem("member-change-pin-"+m.ID, uistate.T("profileSwitch.changePIN"), onShowPINForm))
+	default:
 		items = append(items, menuItem("member-set-pin-"+m.ID, uistate.T("profileSwitch.setPIN"), onShowPINForm))
 	}
-	items = append(items, menuItem("member-delete-"+m.ID, uistate.T("members.deleteTitle"), del,
-		Attr("aria-label", uistate.T("members.deleteTitle"))))
+	if props.CanManage {
+		items = append(items, menuItem("member-delete-"+m.ID, uistate.T("members.deleteTitle"), del,
+			Attr("aria-label", uistate.T("members.deleteTitle"))))
+	}
 
 	chips := []any{css.Class("hh-person-chips"),
 		Span(css.Class("badge"), Attr("data-testid", "member-role-badge-"+m.ID), roleLabel),
 	}
-	if m.IsDefault {
+	if m.Default {
 		chips = append(chips, Span(css.Class("badge badge-muted"), Attr("data-testid", "member-default-chip-"+m.ID), uistate.T("members.defaultBadge")))
 	}
-	if props.MemberHasPIN {
+	if props.PIN.Has {
 		chips = append(chips, Span(css.Class("badge badge-muted"), uistate.T("members.pinBadge")))
 	}
-
-	// A negative worth reads as a drag on the household, not a share of it: the
-	// bar takes the down tone and the label leads with a minus (L7 gate note).
-	shareTitle := uistate.T("members.shareOfWorth")
-	sharePctLabel := fmt.Sprintf("%d%%", props.Share.Value)
-	if props.Share.Err != nil {
-		sharePctLabel = uistate.T("calculation.unavailable")
-	}
-	if props.Worth.Err == nil && props.Worth.Value.IsNegative() {
-		shareTitle = uistate.T("members.shareOfWorthNeg")
-		if props.Share.Err == nil {
-			sharePctLabel = fmt.Sprintf("−%d%%", props.Share.Value)
-		}
-	}
-	shareBar := Div(css.Class("hh-person-share"),
-		Div(css.Class("share-bar", "share-bar-thin"), Attr("title", shareTitle),
-			If(props.Share.Err == nil, Div(ClassStr(shareFillCls(props.Worth.Value)), Style(map[string]string{"width": fmt.Sprintf("%d%%", props.Share.Value)})))),
-		Span(css.Class("hh-person-share-pct"), Attr("data-testid", "member-share-"+m.ID), Attr("title", shareTitle), sharePctLabel),
-	)
 
 	return Div(css.Class("row hh-person"), Attr("data-testid", "member-row-"+m.ID),
 		Div(css.Class("hh-person-main"),
@@ -438,11 +343,11 @@ func MemberRow(props memberRowProps) ui.Node {
 				),
 			),
 			Div(css.Class("hh-person-figures"),
-				Span(ClassStr("hh-person-worth amount "+householdAmountTone(props.Worth)), Attr("data-testid", "member-worth-"+m.ID), householdAmountText(props.Worth)),
-				Span(css.Class("hh-person-sub"), Attr("data-testid", "member-spent-"+m.ID), uistate.T("members.spentSub", householdAmountText(props.Spent))),
+				Span(ClassStr("hh-person-worth amount "+accentFor(m.Worth.Amount)), Attr("data-testid", "member-worth-"+m.ID), householdFigure(m.Worth)),
+				Span(css.Class("hh-person-sub"), Attr("data-testid", "member-spent-"+m.ID), uistate.T("members.spentSub", householdFlow(m.Month.Spent, props.NoSpending))),
 			),
 			Div(css.Class("hh-person-actions"),
-				Button(css.Class("btn", tw.InlineFlex, tw.ItemsCenter, tw.Gap15), Type("button"), Title(uistate.T("members.editTitle")), OnClick(startEdit), uiw.Icon(icon.Pencil, css.Class(tw.ShrinkO, tw.W4, tw.H4)), Span(uistate.T("action.edit"))),
+				If(props.CanManage, Button(css.Class("btn", tw.InlineFlex, tw.ItemsCenter, tw.Gap15), Type("button"), Title(uistate.T("members.editTitle")), OnClick(startEdit), uiw.Icon(icon.Pencil, css.Class(tw.ShrinkO, tw.W4, tw.H4)), Span(uistate.T("action.edit")))),
 				uiw.KebabMenu(uiw.KebabMenuProps{
 					ID:           "member-menu-" + m.ID,
 					AriaLabel:    uistate.T("members.menuAria"),
@@ -451,7 +356,6 @@ func MemberRow(props memberRowProps) ui.Node {
 				}),
 			),
 		),
-		shareBar,
 		If(props.CustomLine != "", Div(css.Class("hh-person-custom"), props.CustomLine)),
 	)
 }
@@ -469,13 +373,4 @@ func memberMenuAction(props memberMenuActionProps) ui.Node {
 	args = append(args, props.Extra...)
 	args = append(args, props.Label)
 	return Button(args...)
-}
-
-// shareFillCls tones the person's worth share bar: accent for positive,
-// money-down for negative (matching the /networth liability bars).
-func shareFillCls(v money.Money) string {
-	if v.IsNegative() {
-		return "share-bar-fill nw-bar-down"
-	}
-	return "share-bar-fill"
 }

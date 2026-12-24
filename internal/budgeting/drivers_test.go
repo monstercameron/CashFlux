@@ -88,7 +88,7 @@ func TestTopDriversKeepBudgetCurrency(t *testing.T) {
 	b := domain.Budget{CategoryID: "food", Scope: domain.ScopeShared, Period: domain.PeriodMonthly, Limit: money.New(10000, "EUR")}
 	txn := domain.Transaction{ID: "market", Date: start.AddDate(0, 0, 2), CategoryID: "food", Payee: "Market", Amount: money.New(-11000, "USD")}
 	drivers, err := TopDrivers(b, []domain.Transaction{txn}, start, end,
-		currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.1}}, b.TracksCategory, 3, nil)
+		currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.1})}, b.TracksCategory, 3, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

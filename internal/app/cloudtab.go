@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
-	"github.com/monstercameron/CashFlux/internal/backendauth"
 	"github.com/monstercameron/CashFlux/internal/prefs"
 	"github.com/monstercameron/CashFlux/internal/screens"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
@@ -83,7 +82,7 @@ func CloudConnectionPane() uic.Node {
 	pr := prefsAtom.Get().Normalize()
 	hosted := hostedDocument()
 	status := loadSyncStatus()
-	signedIn := uistate.Session(pr.ServerToken).Present() && !status.AuthFailed
+	signedIn := uistate.Session(pr.ServerURL, pr.ServerToken).Present() && !status.AuthFailed
 	protected := datasetEncryptionActive()
 	workspaceID := activeWorkspaceID()
 	serverHost := backendHost(pr.ServerURL)
@@ -96,9 +95,9 @@ func CloudConnectionPane() uic.Node {
 	subscription := useBillingStatus(pr.ServerURL, effectiveServerToken(pr), signedIn && !pr.BackendDisabled)
 	billing := cloudBillingProps{}
 	if connection.Phase == discoveryOK {
-		billing.Providers = connection.Discovery.PaymentProviders
+		billing.Server = connection.Discovery
 	}
-	billing.View = backendauth.BillingFor(connection.Phase == discoveryOK && connection.Discovery.CanCheckout(), signedIn, subscription.Status)
+	billing.View = billing.Server.Billing(signedIn, subscription.Status)
 	facts := cloudFacts{Disabled: pr.BackendDisabled, SignedIn: signedIn, Protected: protected, Hosted: hosted,
 		Setup: setup.Saved, State: status.State, Pending: status.Pending}
 	step := cloudNextStep(facts)
@@ -144,7 +143,7 @@ func CloudConnectionPane() uic.Node {
 			Action:   statusAction,
 		}),
 		If(setup.Error != "", uiw.Callout(uiw.CalloutProps{Tone: uiw.CalloutDanger, Live: uiw.CalloutLiveAlert, Body: Span(setup.Error)})),
-		If(!hosted && status.AuthFailed && uistate.Session(pr.ServerToken).Present(), uiw.Callout(uiw.CalloutProps{
+		If(!hosted && status.AuthFailed && uistate.Session(pr.ServerURL, pr.ServerToken).Present(), uiw.Callout(uiw.CalloutProps{
 			Tone:   uiw.CalloutWarn,
 			Body:   Span(uistate.T("cloud1.identityHint")),
 			Action: uic.CreateElement(cloudAction, cloudActionProps{Label: uistate.T("settings.clearInvalidToken"), TestID: "settings-clear-invalid-token", OnClick: auth.SignOut}),

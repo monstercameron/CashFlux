@@ -1,0 +1,1740 @@
+package,component,file,lines,mounted,basis,replacement,note
+ui,ActionButton,actionbutton.go,3,no,shared,kit.Button,
+ui,actionButton,actionbutton.go,90,yes,shared,kit.Button,
+ui,Calendar,calendar.go,94,no,shared,widgets.Calendar,"For a week total, use widgets.Calendar"
+ui,calDayCell,calendar.go,43,yes,shared,widgets.Calendar,
+ui,Callout,callout.go,29,no,shared,widgets.Callout,Use widgets.Alert when it must be announced
+ui,AreaChart,chart.go,82,no,shared,charts.Area + charts.Sparkline,Sparkline inside cards
+ui,Chart,chartd3.go,1,no,shared,charts.Line + charts.Area + charts.Bar + charts.Pie,Drops d3.min.js and chart.js
+ui,chartD3,chartd3.go,75,yes,shared,charts.Line + charts.Area + charts.Bar + charts.Pie,
+ui,Segmented,controls.go,3,no,shared,kit.Segmented,
+ui,segmented,controls.go,196,yes,shared,kit.Segmented,
+ui,segButton,controls.go,44,yes,shared,kit.Segmented,
+ui,StepperPill,controls.go,3,no,shared,kit.NumberField,Has its own step buttons
+ui,stepperPill,controls.go,23,yes,shared,kit.NumberField,
+ui,Toggle,controls.go,1,no,shared,kit.Switch,
+ui,toggle,controls.go,37,yes,shared,kit.Switch,
+ui,ToggleRow,controls.go,1,no,shared,widgets.RecordRow + kit.Switch,
+ui,toggleRow,controls.go,6,yes,shared,widgets.RecordRow + kit.Switch,
+ui,Swatch,controls.go,1,no,shared,kit.ColorField,
+ui,swatch,controls.go,36,yes,shared,kit.ColorField,
+ui,SwatchPicker,controls.go,3,no,shared,kit.ColorField,Palette option
+ui,swatchPicker,controls.go,63,yes,shared,kit.ColorField,
+ui,ControlStrip,controlstrip.go,36,no,shared,widgets.Toolbar,
+ui,DataTable,datatable.go,3,no,shared,widgets.DataTable,"Windowing, column widths, selection and totals are built in"
+ui,dataTable,datatable.go,140,yes,shared,widgets.DataTable,
+ui,dtHeader,datatable.go,62,yes,shared,widgets.DataTable,
+ui,pagerSizeBtn,datatable.go,15,yes,shared,widgets.Pagination,
+ui,dtColResizer,datatable_resize.go,136,yes,shared,widgets.DataTable,Widths and OnWidthsChange
+ui,dtVirtualBody,datatable_virtual.go,130,yes,shared,widgets.DataTable,WindowRows
+ui,dtSpacerRow,datatable_virtual.go,8,no,shared,widgets.DataTable,
+ui,Disclosure,disclosure.go,1,no,shared,kit.Disclosure,
+ui,disclosure,disclosure.go,48,yes,shared,kit.Disclosure,
+ui,EmptyState,emptystate.go,29,no,shared,widgets.EmptyState,
+ui,ExpandableList,expandable.go,3,no,shared,widgets.ShowMore,
+ui,expandableList,expandable.go,41,yes,shared,widgets.ShowMore,
+ui,Field,fields.go,3,no,shared,kit.TextField,"Labels, hints and errors are part of every kit field"
+ui,field,fields.go,36,yes,shared,kit.TextField,
+ui,AmountField,fields.go,3,no,shared,kit.CurrencyField,kit.CurrencyField where sums are not wanted
+ui,amountField,fields.go,40,yes,shared,kit.CurrencyField,
+ui,FilterToolbar,filtertoolbar.go,3,no,shared,widgets.FilterBar + kit.SearchField,
+ui,filterToolbar,filtertoolbar.go,246,yes,shared,widgets.FilterBar + kit.SearchField,
+ui,filterChip,filtertoolbar.go,22,yes,shared,kit.Chip,
+ui,FindingRow,findingrow.go,49,no,shared,widgets.RecordRow,
+ui,FlipPanel,flippanel.go,3,no,shared,widgets.Dialog,The flip itself goes; use widgets.Drawer for long forms on phones
+ui,flipPanel,flippanel.go,190,yes,shared,widgets.Dialog,
+ui,PortalFlipPanel,flippanel.go,11,no,shared,widgets.Dialog,Portals by default
+ui,domElement,gwcdom.go,11,no,shared,-,"DOM helper, not needed"
+ui,Icon,icon.go,24,no,shared,widgets.Icon,v0.15.3 has 13 symbols; more ship in v0.16.0. Draw the rest as inline SVG
+ui,InlineEditForm,inlineeditform.go,3,no,shared,widgets.RecordRow,Edit slot
+ui,inlineEditForm,inlineeditform.go,70,yes,shared,widgets.RecordRow,
+ui,TextInput,inputs.go,9,no,shared,kit.TextField,
+ui,textInputString,inputs.go,4,yes,shared,kit.TextField,
+ui,textInputEvent,inputs.go,4,yes,shared,kit.TextField,
+ui,textInputHandler,inputs.go,4,yes,shared,kit.TextField,
+ui,NumberInput,inputs.go,4,no,shared,kit.NumberField,
+ui,TextAreaInput,inputs.go,9,no,shared,kit.TextField,Multiline
+ui,textAreaString,inputs.go,4,yes,shared,kit.TextField,
+ui,textAreaEvent,inputs.go,4,yes,shared,kit.TextField,
+ui,textAreaHandler,inputs.go,4,yes,shared,kit.TextField,
+ui,Checkbox,inputs.go,3,no,shared,kit.Checkbox,
+ui,checkboxInput,inputs.go,36,yes,shared,kit.Checkbox,
+ui,MoneyInput,inputs.go,34,no,shared,kit.CurrencyField,kit.CurrencyField where sums are not wanted
+ui,Combobox,inputs.go,22,no,shared,kit.Combobox,
+ui,KebabMenu,kebabmenu.go,1,no,shared,widgets.Menu,IconOnly
+ui,kebabMenu,kebabmenu.go,40,yes,shared,widgets.Menu,
+ui,KeyValue,keyvalue.go,28,no,shared,widgets.Descriptions,
+ui,Mermaid,mermaidview.go,1,no,shared,widgets.FlowSteps,Workflow diagram. The who-owes-whom diagram becomes a list. Drops mermaid.min.js
+ui,mermaidView,mermaidview.go,38,yes,shared,widgets.FlowSteps,
+ui,MeterBar,meter.go,15,no,shared,kit.Meter,kit.Meter when it has a pace marker
+ui,renderBar,meter.go,65,no,shared,kit.Meter + kit.Progress,
+ui,MoneyFig,moneyfig.go,11,no,shared,kit.Money,
+ui,OverflowMenu,overflowmenu.go,3,no,shared,widgets.Menu,
+ui,overflowMenu,overflowmenu.go,80,yes,shared,widgets.Menu,
+ui,overflowMenuItemBtn,overflowmenu.go,105,yes,shared,widgets.Menu,
+ui,Overlay,overlay.go,3,no,shared,widgets.Dialog,
+ui,Sheet,overlay.go,4,no,shared,widgets.Drawer,
+ui,BottomBar,overlay.go,4,no,shared,widgets.Drawer,Bottom edge
+ui,overlayView,overlay.go,105,yes,shared,widgets.Dialog + widgets.Drawer,
+ui,PageHeadline,pageheadline.go,30,no,shared,widgets.PageHeader + widgets.Stat + charts.Gauge,Composition
+ui,PageHeadlineTrend,pageheadline.go,16,no,shared,charts.Sparkline,
+ui,PageHeadlineFigure,pageheadline.go,7,no,shared,kit.Money,
+ui,PageHeadlineFact,pageheadline.go,10,no,shared,widgets.Descriptions,
+ui,Pager,pager.go,1,no,shared,widgets.Pagination,
+ui,pager,pager.go,128,yes,shared,widgets.Pagination,
+ui,Picker,picker.go,3,no,shared,kit.Select + kit.Combobox,Option.Group gives the headings
+ui,pickerComponent,picker.go,173,yes,shared,kit.Select + kit.Combobox,
+ui,pickerOverlay,picker.go,6,no,shared,kit.Combobox,
+ui,pickerOverlayOpen,picker.go,3,yes,shared,kit.Combobox,
+ui,pickerOptionRow,picker.go,16,yes,shared,kit.Combobox,
+ui,pickerCreateRow,picker.go,10,yes,shared,kit.Combobox,
+ui,MultiPicker,picker.go,3,no,shared,kit.MultiSelect,
+ui,multiPickerComponent,picker.go,86,yes,shared,kit.MultiSelect,
+ui,multiPickerOptionRow,picker.go,28,yes,shared,kit.MultiSelect,
+ui,Pill,pill.go,12,no,shared,widgets.Badge + kit.Chip,Chip when it can be pressed or removed
+ui,pillStatic,pill.go,12,no,shared,widgets.Badge + kit.Chip,
+ui,pillAction,pill.go,3,yes,shared,widgets.Badge + kit.Chip,
+ui,pillActionButton,pill.go,13,yes,shared,widgets.Badge + kit.Chip,
+ui,pillActionRemovable,pill.go,8,yes,shared,widgets.Badge + kit.Chip,
+ui,pillRemovable,pill.go,9,yes,shared,widgets.Badge + kit.Chip,
+ui,pillRemoveButton,pill.go,7,yes,shared,widgets.Badge + kit.Chip,
+ui,Badge,pill.go,1,no,shared,widgets.Badge,
+ui,Node,pill.go,10,no,shared,widgets.Badge,
+ui,chipPill,pill.go,7,yes,shared,kit.Chip,
+ui,MemberAvatar,pill.go,14,no,shared,widgets.Avatar,
+ui,AvatarStack,pill.go,33,no,shared,widgets.AvatarGroup,
+ui,MemberUnassigned,pill.go,4,no,shared,widgets.Avatar,
+ui,Pipeline,pipeline.go,45,no,shared,widgets.StatusPipeline,
+ui,PopoverTray,popovertray.go,26,no,shared,widgets.Popover,
+ui,Card,primitives.go,28,no,shared,widgets.Card,
+ui,FormField,primitives.go,6,no,shared,kit.TextField,Labels are part of every kit field
+ui,FormFieldTight,primitives.go,6,no,shared,kit.TextField,
+ui,FormGroup,primitives.go,6,no,shared,kit.Fieldset,
+ui,Divider,primitives.go,4,no,shared,widgets.Divider,
+ui,IconButton,primitives.go,18,no,shared,kit.Button,IconOnly
+ui,EntityRow,primitives.go,33,no,shared,widgets.RecordRow,
+ui,DeleteButton,primitives.go,14,no,shared,kit.Button,"Danger, with ConfirmLabel"
+ui,ExportButton,primitives.go,14,no,shared,kit.Button,
+ui,EntityListSection,primitives.go,32,no,shared,widgets.SpecSection + widgets.List,
+ui,StatTile,primitives.go,34,no,shared,widgets.Stat,
+ui,StatGrid,primitives.go,14,no,shared,widgets.StatGrid,
+ui,ProgressBar,progress.go,15,no,shared,kit.Progress,
+ui,RadioGroup,radiogroup.go,3,no,shared,kit.RadioGroup,
+ui,radioGroup,radiogroup.go,20,yes,shared,kit.RadioGroup,
+ui,radioOption,radiogroup.go,42,yes,shared,kit.RadioGroup,
+ui,SectionHeader,sectionheader.go,44,no,shared,widgets.SpecSection,
+ui,SegmentedControl,segmented.go,3,no,shared,kit.Segmented,
+ui,segmentedControl,segmented.go,14,yes,shared,kit.Segmented,
+ui,segmentButton,segmented.go,60,yes,shared,kit.Segmented,
+ui,SelectInput,select.go,6,yes,shared,kit.Select,
+ui,selectInputFinish,select.go,10,no,shared,kit.Select,
+ui,selectInputWidget,select.go,10,yes,shared,kit.Select,
+ui,selectInputHandlerWidget,select.go,5,yes,shared,kit.Select,
+ui,SettingRow,settingrow.go,26,no,shared,widgets.RecordRow,
+ui,SettingList,settingrow.go,9,no,shared,widgets.List,
+ui,Skeleton,skeleton.go,24,no,shared,widgets.Skeleton,
+ui,StateChip,statetoken.go,15,no,shared,widgets.Badge,
+ui,StatusHero,statushero.go,57,no,shared,widgets.Card + widgets.Stat + widgets.Alert,Composition
+ui,Stepper,stepper.go,40,no,shared,widgets.Stepper,
+ui,TabStrip,tabs.go,19,no,shared,widgets.Tabs,
+ui,TabPanel,tabs.go,18,no,shared,widgets.Tabs,
+ui,ToolButton,toolbutton.go,57,no,shared,kit.Button,
+ui,Widget,widget.go,3,no,shared,widgets.DashboardGrid + widgets.Card,Card outside a dashboard
+ui,widget,widget.go,367,yes,shared,widgets.DashboardGrid + widgets.Card,
+ui,viewTitle,widget.go,10,yes,shared,widgets.Card,
+ui,gearButton,widget.go,20,yes,shared,kit.Button,
+accountpicker,Picker,picker.go,30,no,shared,kit.Select + kit.Combobox,Option.Group gives the headings
+widgetrender,Render,widgetrender.go,7,no,shared,widgets.Card,
+widgetrender,RenderFrame,widgetrender.go,7,no,shared,widgets.Card,
+screens,AboutScreen,about.go,74,no,from parts,kit.Button + kit.Link,
+screens,AccountAddForm,accountaddform.go,3,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,accountAddForm,accountaddform.go,324,yes,from parts,kit.Combobox + kit.Select + widgets.Form + kit.TextField + kit.Button,
+screens,accountOwnershipFields,accountaddform.go,22,yes,from parts,kit.Select,
+screens,accountSplitFields,accountaddform.go,42,yes,from parts,kit.Button,
+screens,numberInput,accountaddform.go,6,no,from parts,kit.TextField,
+screens,accountLiabilityFields,accountaddform.go,23,yes,from parts,kit.TextField,
+screens,accountAssetFields,accountaddform.go,13,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,accountLockUntilField,accountaddform.go,7,yes,from parts,kit.TextField,
+screens,accountAdvancedFields,accountaddform.go,5,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,labeledField,accounts.go,3,no,from parts,kit.TextField,
+screens,groupedField,accounts.go,3,no,from parts,kit.Fieldset,
+screens,netWorthDeltaLine,accounts.go,16,no,from parts,widgets.Icon,
+screens,accountDocsDrawer,accounts_docs.go,31,yes,from parts,kit.Disclosure + widgets.Icon,
+screens,accountDocsBody,accounts_docs.go,46,yes,from parts,widgets.Callout + kit.TextField + kit.Button,
+screens,accountDocRow,accounts_docs.go,25,yes,from parts,widgets.RecordRow + kit.Button,
+screens,AccountEditForm,accounts_edit_form.go,536,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,accountBalancesStrip,accounts_edit_form.go,43,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,setBalanceNote,accounts_edit_form.go,20,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,acctValueUpdateSection,accounts_edit_form.go,45,no,from parts,kit.Select + kit.TextField,
+screens,reconcileForm,accounts_edit_form.go,6,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,reconcileUnavailable,accounts_edit_form.go,9,yes,from parts,widgets.Callout + kit.Button,
+screens,reconcileView,accounts_edit_form.go,191,yes,from parts,widgets.Callout + widgets.RecordRow + kit.TextField + kit.Button,
+screens,transferForm,accounts_edit_form.go,49,no,from parts,widgets.Form + kit.TextField + kit.Button,
+screens,editForm,accounts_edit_form.go,203,no,from parts,kit.Combobox + kit.Select + kit.TextField + widgets.Form + kit.Button,
+screens,foldAccountDetails,accounts_edit_form.go,9,no,from parts,kit.Disclosure,
+screens,forwardUnavailable,accounts_forward.go,3,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,accountForwardLine,accounts_forward.go,76,no,reviewed,charts.Line,
+screens,acctGroupHeader,accounts_groups.go,57,yes,from parts,widgets.Icon + kit.Button,
+screens,sparklineFigure,accounts_groups.go,19,no,reviewed,charts.Sparkline,
+screens,accountSparkline,accounts_groups.go,7,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,accountBalanceChart,accounts_groups.go,30,no,from parts,kit.RadioGroup,
+screens,accountFlowFigures,accounts_groups.go,15,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,flowFigure,accounts_groups.go,10,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,groupAccountToggle,accounts_groups.go,12,yes,from parts,widgets.Icon + kit.Button,
+screens,AccountGroupsForm,accounts_groups.go,129,yes,from parts,widgets.Callout + kit.TextField + widgets.Form + kit.Button,
+screens,acctHeadline,accounts_headline.go,17,no,from parts,widgets.PageHeader + widgets.Descriptions + kit.Money,
+screens,institutionChip,accounts_institutions.go,12,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,InstitutionsManagerForm,accounts_institutions.go,46,yes,from parts,widgets.Callout + kit.Button,
+screens,institutionListRow,accounts_institutions.go,23,yes,from parts,widgets.RecordRow + kit.Button,
+screens,institutionEditForm,accounts_institutions.go,142,yes,from parts,widgets.Callout + kit.TextField + widgets.Form + kit.Button,
+screens,accountEarmarkWarning,accounts_integrity.go,14,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,accountEarmarkWarningBody,accounts_integrity.go,11,yes,from parts,kit.Button,
+screens,recurSlot,accounts_recurring.go,3,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,accountRecurringPanel,accounts_recurring.go,35,yes,from parts,kit.Disclosure,
+screens,accountRecurBody,accounts_recurring.go,18,yes,from parts,widgets.Callout,
+screens,accountRecurRow,accounts_recurring.go,19,yes,from parts,widgets.RecordRow + kit.Button,
+screens,staleBadgeNode,accounts_row.go,18,no,from parts,widgets.Badge,
+screens,acctOwnerChip,accounts_row.go,19,no,from parts,widgets.Badge,
+screens,AccountRow,accounts_row.go,149,yes,from parts,widgets.RecordRow + widgets.Icon + widgets.Badge + kit.Button,
+screens,acctRowSpecs,accounts_row.go,50,no,reviewed,kit.Meter + widgets.Descriptions,
+screens,accountOverflowMenu,accounts_row.go,100,yes,from parts,widgets.Menu,
+screens,accountFlowKeyValues,accounts_row.go,12,no,from parts,widgets.Descriptions,
+screens,accountDetailsPanel,accounts_row.go,160,yes,from parts,widgets.Callout + kit.Disclosure + widgets.Icon + kit.Button,
+screens,ReconcileTxnRow,accounts_row.go,17,yes,from parts,kit.Button,
+screens,OwnerShareRow,accounts_row.go,22,yes,from parts,kit.NumberField,
+screens,servicesBody,accounts_services.go,31,no,from parts,widgets.Callout,
+screens,utilityAccountRow,accounts_services.go,18,yes,from parts,widgets.RecordRow,
+screens,serviceRow,accounts_services.go,37,yes,from parts,widgets.RecordRow + kit.Button,
+screens,accountsSweepCards,accounts_sweep_card.go,35,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,accountsSweepCard,accounts_sweep_card.go,78,yes,from parts,widgets.Callout + kit.Button,
+screens,SweepRulesForm,accounts_sweep_config.go,140,yes,from parts,widgets.Callout + kit.TextField + kit.CurrencyField + kit.Select + widgets.Form + kit.Button,
+screens,sweepRuleRow,accounts_sweep_config.go,27,yes,from parts,widgets.RecordRow + kit.Button,
+screens,acctTransferFXNote,accounts_tiles.go,21,no,from parts,widgets.Callout,
+screens,acctTransferBalancePreview,accounts_tiles.go,32,no,from parts,widgets.Callout,
+screens,acctSummaryWidget,accounts_tiles.go,117,yes,from parts,widgets.Callout + widgets.Menu + charts.Sparkline + widgets.DashboardGrid,
+screens,acctHeroHeader,accounts_tiles.go,28,no,from parts,widgets.Badge,
+screens,acctHeroKPIs,accounts_tiles.go,57,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,acctIdleCashLine,accounts_tiles.go,37,no,from parts,kit.Button,
+screens,acctLiquidityFooter,accounts_tiles.go,26,no,reviewed,charts.ShareBar,
+screens,acctLiquidityLine,accounts_tiles.go,4,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,acctSortControl,accounts_tiles.go,26,yes,from parts,widgets.Icon + kit.Select,
+screens,acctToolbarWidget,accounts_tiles.go,167,yes,from parts,widgets.FilterBar + kit.MultiSelect + widgets.Menu + kit.RadioGroup + kit.Button + widgets.DashboardGrid,
+screens,AccountPageTransferForm,accounts_tiles.go,162,yes,from parts,kit.TextField + kit.CurrencyField + kit.NumberField + widgets.Form + kit.Button,
+screens,acctListWidget,accounts_tiles.go,224,yes,from parts,widgets.Callout + widgets.SpecSection + kit.RadioGroup + kit.Button + widgets.DashboardGrid,
+screens,acctEmptyCallout,accounts_tiles.go,3,no,from parts,widgets.Callout,
+screens,acctArchivedWidget,accounts_tiles.go,41,yes,from parts,widgets.SpecSection + widgets.DashboardGrid,
+screens,acctWelcomeWidget,accounts_tiles.go,23,yes,from parts,widgets.SpecSection + widgets.DashboardGrid + kit.Button,
+screens,acctFormulaWidget,accounts_tiles.go,10,yes,from parts,widgets.DashboardGrid,
+screens,Accounts,accounts_widget.go,71,no,from parts,widgets.Callout + widgets.Card,
+screens,activityDay,activity.go,13,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,activityRow,activity.go,152,yes,from parts,kit.Button,
+screens,Activity,activity.go,123,no,from parts,widgets.Card + kit.Select,
+screens,AdminConsole,admin.go,181,no,from parts,widgets.Card + widgets.DataTable + widgets.SpecSection + widgets.Skeleton + widgets.StatGrid + widgets.Table + kit.Button,
+screens,adminFetchLabel,admin.go,10,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,AuditFindingsCard,ag_auditor.go,3,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,auditFindingsCardComp,ag_auditor.go,22,yes,from parts,widgets.Card,
+screens,auditFindingRow,ag_auditor.go,1,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,auditFindingRowComp,ag_auditor.go,16,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,ExplainChip,ag_explain.go,1,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,explainChipComp,ag_explain.go,23,yes,from parts,widgets.Icon + kit.Button,
+screens,AISpendMeter,aispendmeter.go,84,yes,from parts,widgets.Card + widgets.SpecSection + widgets.List,
+screens,aiSpendPaceNote,aispendmeter.go,27,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,aiSpendCapControl,aispendmeter.go,21,no,from parts,kit.TextField + kit.Button,
+screens,Allocate,allocate.go,345,no,from parts,widgets.Card,
+screens,AllocProfileForm,allocate_profile_modal.go,164,yes,from parts,widgets.Form + kit.Select + kit.TextField + kit.Button,
+screens,allocDestRow,allocate_rows.go,93,yes,from parts,widgets.Menu + kit.Meter + kit.Button,
+screens,allocBreakdownChip,allocate_rows.go,8,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,excludedChip,allocate_rows.go,8,yes,from parts,kit.Button,
+screens,allocTile,allocate_tiles.go,6,no,from parts,widgets.DashboardGrid,
+screens,allocSection,allocate_tiles.go,14,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,allocStatChip,allocate_tiles.go,9,no,from parts,widgets.Stat,
+screens,allocHeroTile,allocate_tiles.go,61,yes,from parts,kit.TextField + kit.Button,
+screens,allocStrategyTile,allocate_tiles.go,46,yes,from parts,widgets.Icon + kit.Button + kit.Link,
+screens,allocStrategyChip,allocate_tiles.go,6,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,allocWeightField,allocate_tiles.go,4,no,from parts,kit.TextField,
+screens,allocPlanTile,allocate_tiles.go,32,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,allocExplainTile,allocate_tiles.go,35,yes,from parts,kit.Button,
+screens,allocApplyTile,allocate_tiles.go,38,yes,from parts,kit.Button,
+screens,allocFormulaTile,allocate_tiles.go,7,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,allocMarginalTile,allocate_view.go,56,yes,from parts,widgets.DashboardGrid,
+screens,Appearance,appearance.go,161,yes,from parts,widgets.Card + widgets.Badge + widgets.StatusPipeline + kit.Segmented + widgets.List + widgets.RecordRow + kit.ColorField,
+screens,errText,aria.go,3,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,Artifacts,artifacts.go,225,no,from parts,widgets.Card + widgets.Icon + kit.Button,
+screens,artifactRow,artifacts.go,156,yes,reviewed,widgets.RecordRow,
+screens,artifactStorageBar,artifacts.go,20,no,from parts,kit.Progress,
+screens,Assistant,assistant.go,3,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,assistantTabBody,assistant.go,17,yes,from parts,widgets.Tabs,
+screens,AssistantHub,assistant.go,65,yes,reviewed,widgets.Tabs,
+screens,insightsPeriodPicker,assistant.go,26,yes,from parts,kit.Segmented,
+screens,insightsCard,assistant.go,13,no,from parts,widgets.Card + widgets.SpecSection,
+screens,assistantInsightsDataPanel,assistant.go,436,yes,from parts,widgets.Card + widgets.Toolbar + widgets.ShowMore + widgets.Badge + widgets.StatusPipeline + widgets.SpecSection + kit.Button + kit.Link,
+screens,assistantSpendTrend,assistant.go,4,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,assistantSpendTrendData,assistant.go,26,no,from parts,charts.Area,
+screens,assistantAskHeader,assistant_chat_components.go,109,yes,from parts,kit.Button + widgets.Callout + widgets.Badge + widgets.Card,
+screens,assistantChatThread,assistant_chat_components.go,41,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,Bills,bills_screen.go,3,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,billsSmartSummaryTile,bills_smart.go,43,no,from parts,kit.Segmented + kit.Button,
+screens,BillsSmartForm,bills_smart.go,311,yes,reviewed,widgets.Dialog + widgets.Form,
+screens,BudgetAddForm,budgetaddform.go,3,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,budgetAddForm,budgetaddform.go,7,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,budgetAddFormReady,budgetaddform.go,41,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,budgetAddContent,budgetaddform.go,10,yes,from parts,widgets.Form,
+screens,budgetAddAdvanced,budgetaddform.go,6,yes,from parts,kit.Button,
+screens,budgetAddSuggestionNote,budgetaddform.go,9,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,budgetAddShortcuts,budgetaddform.go,24,yes,from parts,widgets.Icon + kit.Select + kit.Button,
+screens,budgetAddIdentity,budgetaddform.go,34,yes,from parts,kit.TextField + kit.Select,
+screens,budgetAddLimit,budgetaddform.go,27,yes,from parts,kit.TextField + kit.Select,
+screens,budgetAddSuggestion,budgetaddform.go,14,yes,from parts,kit.Button,
+screens,budgetAddTracking,budgetaddform.go,24,yes,from parts,kit.TextField,
+screens,budgetAddBehaviour,budgetaddform.go,40,yes,from parts,kit.Select + kit.TextField,
+screens,budgetAddFormula,budgetaddform.go,15,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,budgetAddCategory,budgetaddform.go,34,yes,from parts,kit.TextField + kit.Select,
+screens,budgetAddFooter,budgetaddform.go,15,yes,from parts,kit.Button,
+screens,budgetAddTemplateReview,budgetaddform.go,37,yes,from parts,widgets.Form + kit.Button,
+screens,tmplReviewRow,budgetaddform.go,17,yes,from parts,kit.Select + kit.TextField,
+screens,AdjustAllBody,budgets_adjustall.go,135,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,adjustAllPreviewNode,budgets_adjustall.go,43,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,adjustAllSkippedNode,budgets_adjustall.go,22,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,adjustAllAckNode,budgets_adjustall.go,17,no,from parts,kit.TextField,
+screens,adjustAllFormNode,budgets_adjustall.go,25,no,from parts,kit.Segmented + widgets.Form + kit.TextField + kit.Button,
+screens,BudgetAnnualGrid,budgets_annualgrid.go,76,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,annualGridSummaryKPIs,budgets_annualgrid.go,41,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,annualGridHeader,budgets_annualgrid.go,21,yes,from parts,widgets.Icon + kit.Button,
+screens,annualGridYearControls,budgets_annualgrid.go,12,yes,from parts,widgets.Icon + kit.Button,
+screens,annualGridScenarioControls,budgets_annualgrid.go,7,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,annualGridWindowControls,budgets_annualgrid.go,6,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,annualGridScenarioBar,budgets_annualgrid.go,29,no,from parts,kit.Button,
+screens,annualGridLegend,budgets_annualgrid.go,13,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,annualGridLegendItem,budgets_annualgrid.go,5,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,annualGridTable,budgets_annualgrid.go,66,no,from parts,widgets.Table,
+screens,annualGridRow,budgets_annualgrid.go,32,yes,from parts,widgets.Table,
+screens,annualGridCell,budgets_annualgrid.go,16,yes,from parts,widgets.Table + kit.Button,
+screens,annualGridWindowBar,budgets_annualgrid.go,14,no,from parts,kit.Button,
+screens,AutoBudgetBody,budgets_autobudget.go,133,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,autoBudgetEmptyState,budgets_autobudget.go,5,no,from parts,kit.Button,
+screens,autoBudgetMethodSelector,budgets_autobudget.go,9,no,from parts,kit.Segmented,
+screens,renderAutoBudgetRows,budgets_autobudget.go,70,no,from parts,kit.Button,
+screens,autoBudgetErrorNode,budgets_autobudget.go,6,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,autoBudgetBulkControl,budgets_autobudget.go,11,yes,from parts,kit.Button,
+screens,buttonWithDisabled,budgets_autobudget.go,7,no,from parts,kit.Button,
+screens,autoBudgetRow,budgets_autobudget.go,46,yes,from parts,kit.TextField,
+screens,BudgetCategoriesBody,budgets_categories.go,48,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,budgetTrackingUnavailable,budgets_categories.go,5,yes,from parts,kit.Button,
+screens,budgetTrackingContent,budgets_categories.go,20,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,budgetTrackingFooter,budgets_categories.go,13,yes,from parts,kit.Button,
+screens,budgetCategoryPicker,budgets_categories.go,46,yes,from parts,kit.TextField,
+screens,budgetCatRow,budgets_categories.go,19,yes,from parts,kit.TextField,
+screens,budgetTagPicker,budgets_categories.go,27,yes,from parts,kit.TextField,
+screens,budgetTagRow,budgets_categories.go,9,yes,from parts,kit.TextField,
+screens,budgetTagAddRow,budgets_categories.go,5,yes,from parts,kit.Button,
+screens,coverAllBannerButton,budgets_coverall.go,11,yes,reviewed,kit.Button,
+screens,budgetsCoverAllModal,budgets_coverall.go,15,no,from parts,widgets.Dialog,
+screens,coverAllForm,budgets_coverall.go,45,yes,from parts,widgets.Form,
+screens,coverAllBody,budgets_coverall.go,17,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,coverAllList,budgets_coverall.go,10,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,coverAllFooter,budgets_coverall.go,15,yes,from parts,kit.Button,
+screens,coverAllRow,budgets_coverall.go,39,yes,from parts,kit.Select,
+screens,budgetEditCover,budgets_edit_cover.go,3,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,budgetEditFields,budgets_edit_fields.go,72,yes,from parts,widgets.Form + kit.Button,
+screens,budgetEditBasics,budgets_edit_fields.go,27,yes,from parts,kit.Select + kit.TextField,
+screens,budgetEditEffectiveCapNote,budgets_edit_fields.go,43,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,budgetEditTracking,budgets_edit_fields.go,33,yes,from parts,kit.Select + kit.Button,
+screens,budgetEditRollover,budgets_edit_fields.go,20,yes,from parts,kit.Select + kit.TextField,
+screens,budgetEditFormulas,budgets_edit_fields.go,14,yes,from parts,kit.Button,
+screens,BudgetEditForm,budgets_edit_form.go,95,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,budgetTopupSourceRow,budgets_edit_form.go,16,yes,from parts,kit.TextField,
+screens,budgetFormulaRow,budgets_edit_form.go,11,yes,from parts,widgets.Icon + kit.Button,
+screens,budgetFormulasView,budgets_edit_form.go,37,no,from parts,kit.Button,
+screens,budgetRecommendationLine,budgets_edit_form.go,52,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,coverSourceRow,budgets_edit_form.go,51,no,from parts,kit.TextField,
+screens,budgetEditNotes,budgets_edit_notes.go,38,yes,from parts,kit.TextField + widgets.Form + kit.Button,
+screens,budgetEditRaiseLimit,budgets_edit_raise.go,128,yes,from parts,kit.TextField + kit.Segmented + widgets.Form + kit.Button,
+screens,budgetFlexWidget,budgets_flex.go,82,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,flexHero,budgets_flex.go,21,no,from parts,widgets.Icon + kit.Button,
+screens,flexInvitation,budgets_flex.go,9,no,from parts,widgets.Icon + kit.Button,
+screens,flexEditor,budgets_flex.go,10,no,from parts,widgets.Icon + kit.TextField + kit.Button,
+screens,flexReading,budgets_flex.go,31,no,from parts,widgets.Icon + kit.Button,
+screens,flexMeterBar,budgets_flex.go,15,no,reviewed,kit.Meter,
+screens,flexFixedSection,budgets_flex.go,26,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,flexNonMonthlySection,budgets_flex.go,14,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,flexFixedRow,budgets_flex.go,16,yes,from parts,widgets.Icon,
+screens,flexNonMonthlyRow,budgets_flex.go,8,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,flexAssignSheet,budgets_flex.go,14,no,from parts,widgets.Dialog,
+screens,flexAssignForm,budgets_flex.go,7,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,flexAssignFormReady,budgets_flex.go,88,yes,from parts,kit.Button,
+screens,flexAssignRow,budgets_flex.go,14,yes,from parts,kit.Select,
+screens,budgetFundedCallout,budgets_funded.go,74,yes,from parts,kit.Button,
+screens,budgetFutureWidget,budgets_future.go,9,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,renderBudgetFutureWidget,budgets_future.go,141,no,from parts,widgets.DashboardGrid + kit.Button,
+screens,bfutStat,budgets_future.go,10,no,from parts,widgets.Stat,
+screens,budgetFutureRow,budgets_future.go,16,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,budgetGlanceTable,budgets_glance.go,32,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,budgetGlanceRow,budgets_glance.go,102,yes,reviewed,kit.Meter,
+screens,budgetGoalGlyph,budgets_goalglyph.go,59,yes,from parts,widgets.Icon + kit.Button,
+screens,budgetNotesMarker,budgets_goalglyph.go,17,yes,from parts,widgets.Icon + kit.Button,
+screens,budgetIncomeAllocation,budgets_income_alloc.go,98,no,reviewed,charts.ShareBar,"Going over income is its own part, coloured by Tone"
+screens,allocThirdLegend,budgets_income_alloc.go,10,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,allocSavingsLegend,budgets_income_alloc.go,11,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,budgetListRows,budgets_list_rows.go,12,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,budgetListFilled,budgets_list_rows.go,69,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,budgetHealthFilterBar,budgets_list_rows.go,96,yes,from parts,widgets.Icon + kit.Select + kit.Button,
+screens,budgetFilterEmpty,budgets_list_rows.go,8,yes,from parts,kit.Button,
+screens,budgetSearchHiddenByFilter,budgets_list_rows.go,8,yes,from parts,kit.Button,
+screens,budgetListSearchField,budgets_list_rows.go,12,yes,from parts,widgets.Icon + kit.TextField,
+screens,budgetAttentionChip,budgets_list_rows.go,9,yes,from parts,kit.Button,
+screens,budgetsMonthCloseModal,budgets_monthclose.go,16,yes,from parts,widgets.Dialog,
+screens,monthCloseSection,budgets_monthclose.go,6,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,monthCloseBody,budgets_monthclose.go,148,yes,from parts,kit.Button,
+screens,monthCloseCopyRow,budgets_monthclose.go,14,yes,from parts,kit.TextField,
+screens,monthCloseOfferChip,budgets_monthclose.go,9,yes,from parts,widgets.Icon + kit.Button,
+screens,budgetExplainOverageBtn,budgets_overage_explain.go,8,yes,from parts,kit.Button,
+screens,budgetOverageExplainPanel,budgets_overage_explain.go,99,yes,from parts,kit.Button + widgets.Dialog,
+screens,overageContributorRow,budgets_overage_explain.go,28,yes,from parts,kit.Button,
+screens,budgetPlanNextMonthBtn,budgets_plan_next_month.go,8,yes,from parts,kit.Button,
+screens,budgetPlanNextMonthDialog,budgets_plan_next_month.go,14,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,budgetPlanNextMonthInner,budgets_plan_next_month.go,419,yes,from parts,kit.Button + widgets.Dialog + kit.TextField,
+screens,planNextMonthRowComp,budgets_plan_next_month.go,52,yes,from parts,kit.TextField,
+screens,planNextUnbudgetedComp,budgets_plan_next_month.go,36,yes,from parts,kit.Button,
+screens,budgetRecurringWidget,budgets_recurring.go,49,yes,from parts,widgets.DashboardGrid,
+screens,budgetRecurringFold,budgets_recurring.go,13,yes,from parts,widgets.Icon + kit.Button,
+screens,budgetRecurringBody,budgets_recurring.go,76,yes,reviewed,charts.ShareBar + widgets.List,
+screens,budgetRecurringHeadline,budgets_recurring.go,9,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,budgetRecurringManage,budgets_recurring.go,9,yes,from parts,widgets.Icon + kit.Button,
+screens,unbudgetedRecurringCategory,budgets_recurring.go,14,yes,from parts,kit.Button + widgets.List,
+screens,budgetRecurringRow,budgets_recurring.go,21,yes,from parts,widgets.List,
+screens,BudgetRow,budgets_row.go,111,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,budgetRowCalculationError,budgets_row.go,16,yes,from parts,kit.Button,
+screens,budgetRowCompact,budgets_row.go,142,no,from parts,widgets.Icon + kit.Progress + kit.Button,
+screens,budgetCompactNameCell,budgets_row.go,73,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,budgetOwnerInitial,budgets_row.go,14,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,budgetRowProjectionLine,budgets_row.go,21,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,budgetLimitEditor,budgets_row.go,19,no,from parts,widgets.Form + kit.TextField + kit.Button,
+screens,budgetRolloverBadge,budgets_row.go,51,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,budgetRolloverBadgeFor,budgets_row.go,11,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,budgetRolloverTable,budgets_row.go,28,no,from parts,widgets.Table,
+screens,budgetDriversPanel,budgets_row.go,81,yes,from parts,widgets.Icon + kit.Button,
+screens,budgetDriverRow,budgets_row.go,18,yes,from parts,kit.Button,
+screens,budgetMetric,budgets_row.go,11,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,budgetTagLine,budgets_row.go,11,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,budgetPie,budgets_row.go,48,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,budgetRowCard,budgets_row_card.go,60,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,budgetRowFigures,budgets_row_card.go,47,yes,from parts,widgets.Icon + kit.Progress + widgets.Form + kit.TextField + kit.Button,
+screens,budgetRowExpandedDetails,budgets_row_card.go,48,yes,from parts,kit.Button,
+screens,budgetRowCoverage,budgets_row_details.go,13,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,budgetRowMetadata,budgets_row_details.go,33,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,budgetRecurringStatusLine,budgets_row_details.go,15,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,budgetRowGoalFunding,budgets_row_details.go,101,no,from parts,kit.Link,
+screens,budgetRolloverStartPicker,budgets_row_details.go,35,yes,from parts,kit.TextField + kit.Button,
+screens,budgetRowNotes,budgets_row_details.go,21,no,from parts,widgets.Icon + kit.Button,
+screens,budgetRowMetrics,budgets_row_details.go,61,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,budgetRowFollowUps,budgets_row_details.go,52,no,from parts,widgets.Icon + kit.Button,
+screens,budgetRowActions,budgets_row_menu.go,60,no,from parts,widgets.Icon + kit.Button,
+screens,budgetSmartFeaturesLink,budgets_smartlink.go,6,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,budgetSmartLinkBtn,budgets_smartlink.go,12,yes,from parts,kit.Button,
+screens,budgetSuggestHint,budgets_suggest.go,69,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,budgetSuggestRowHint,budgets_suggest.go,7,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,budgetSuggestRowHintInner,budgets_suggest.go,20,yes,from parts,widgets.Icon + kit.Button,
+screens,budgetSummaryChips,budgets_summary.go,52,no,from parts,kit.Button,
+screens,budgetSummaryIssues,budgets_summary.go,16,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,budgetSummaryStatus,budgets_summary.go,94,no,from parts,kit.Meter + widgets.PageHeader + kit.Money + kit.Button,
+screens,budgetHeroEyebrow,budgets_summary.go,39,no,from parts,widgets.Badge,
+screens,budgetHeroGlance,budgets_summary.go,120,no,reviewed,charts.ShareBar + widgets.StatGrid,Coloured by Tone
+screens,budgetSummaryDiagnosticLines,budgets_summary.go,18,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,budgetSummaryDetails,budgets_summary.go,48,no,from parts,kit.Disclosure,
+screens,budgetTargetSection,budgets_targets_ui.go,29,no,from parts,kit.Select + kit.TextField,
+screens,budgetTargetLine,budgets_targets_ui.go,57,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,budgetQuickFillChip,budgets_targets_ui.go,10,yes,from parts,kit.Button,
+screens,budgetQuickFillRow,budgets_targets_ui.go,61,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,budgetSummaryWidget,budgets_tiles.go,129,yes,from parts,widgets.Icon + widgets.DashboardGrid + kit.Button,
+screens,budgetStatusAction,budgets_tiles.go,9,yes,from parts,kit.Button,
+screens,zbbLegendItem,budgets_tiles.go,3,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,zbbLegendItemTone,budgets_tiles.go,7,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,budgetIncomeBasisControl,budgets_tiles.go,163,yes,from parts,kit.Select + kit.TextField + kit.Button,
+screens,budgetIncomeSourcesLedger,budgets_tiles.go,39,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,budgetIncomeSourceRow,budgets_tiles.go,28,yes,from parts,kit.TextField,
+screens,BudgetBasisBody,budgets_tiles.go,6,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,budgetBasisBodyReady,budgets_tiles.go,37,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,budgetSavingsWidget,budgets_tiles.go,115,yes,from parts,widgets.Icon + widgets.DashboardGrid + kit.Button,
+screens,budgetSavingsAcctRow,budgets_tiles.go,74,yes,from parts,kit.TextField,
+screens,budgetSavingsGoalNode,budgets_tiles.go,55,no,from parts,kit.Button,
+screens,budgetIssuesRail,budgets_tiles.go,135,yes,from parts,widgets.Icon + kit.Button,
+screens,budgetFundShortAlert,budgets_tiles.go,24,yes,from parts,widgets.Icon + kit.Button,
+screens,budgetToolbarWidget,budgets_tiles.go,6,yes,from parts,widgets.DashboardGrid,
+screens,budgetMemberScopeNote,budgets_tiles.go,17,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,budgetToolbarContent,budgets_tiles.go,28,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,budgetListWidget,budgets_tiles.go,72,yes,from parts,widgets.SpecSection + widgets.DashboardGrid,
+screens,budgetIncompleteNotice,budgets_tiles.go,11,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,budgetAnnualGridWidget,budgets_tiles.go,53,yes,from parts,widgets.DashboardGrid,
+screens,spendReportLink,budgets_tiles.go,3,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,spendReportLinkComp,budgets_tiles.go,20,yes,from parts,kit.Link,
+screens,budgetToolbarViewSection,budgets_toolbar_parts.go,28,yes,from parts,kit.Select,
+screens,budgetToolbarSettings,budgets_toolbar_parts.go,22,yes,from parts,widgets.Popover + widgets.Icon + kit.Button,
+screens,budgetToolbarTools,budgets_toolbar_parts.go,28,yes,from parts,widgets.Popover + widgets.Icon + kit.Button,
+screens,budgetToolbarToolsMenu,budgets_toolbar_parts.go,12,yes,from parts,widgets.Icon + kit.Button,
+screens,budgetToolbarDensity,budgets_toolbar_parts.go,18,yes,from parts,widgets.Icon + kit.Button,
+screens,budgetToolbarAdd,budgets_toolbar_parts.go,6,yes,from parts,widgets.Icon + kit.Button,
+screens,budgetsTrackUntrackedModal,budgets_trackuntracked.go,15,no,from parts,widgets.Dialog,
+screens,trackUntrackedForm,budgets_trackuntracked.go,103,yes,from parts,kit.Button,
+screens,trackUntrackedContent,budgets_trackuntracked.go,17,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,trackUntrackedCalculationFailure,budgets_trackuntracked.go,5,no,from parts,kit.Button,
+screens,renderTrackUntrackedRows,budgets_trackuntracked.go,10,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,renderTrackUntrackedSheet,budgets_trackuntracked.go,3,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,renderTrackUntrackedSheetWithScope,budgets_trackuntracked.go,18,no,from parts,kit.Button,
+screens,trackUntrackedRow,budgets_trackuntracked.go,51,yes,from parts,kit.Select + kit.TextField,
+screens,unbudgetedStrip,budgets_unbudgeted.go,119,yes,from parts,widgets.List,
+screens,trackAllButton,budgets_unbudgeted.go,12,yes,from parts,kit.Button,
+screens,unbudgetedChip,budgets_unbudgeted.go,20,yes,from parts,widgets.Icon + kit.Button + widgets.List,
+screens,unbudgetedUncategorizedChip,budgets_unbudgeted.go,21,yes,from parts,kit.Button + widgets.List,
+screens,budgetWhyOverHint,budgets_whyover.go,73,yes,from parts,kit.Button,
+screens,Budgets,budgets_widget.go,7,no,from parts,widgets.Card,
+screens,budgetsReady,budgets_widget.go,76,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,budgetsSweepConfigModalComponent,budgets_widget.go,1,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,budgetsCoverAllModalComponent,budgets_widget.go,1,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,budgetsTrackUntrackedModalComponent,budgets_widget.go,1,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,flexAssignSheetComponent,budgets_widget.go,1,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,categoryMapGrid,categories.go,20,no,from parts,kit.Link,
+screens,Categories,categories.go,502,no,from parts,widgets.Card + widgets.Icon + widgets.Form + kit.Select + kit.TextField + kit.Button,
+screens,CategoryRow,categories.go,132,yes,reviewed,widgets.Tree + widgets.RecordRow,
+screens,CategoryAddForm,categoryaddform.go,3,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,categoryAddForm,categoryaddform.go,93,yes,from parts,kit.TextField + kit.Select + widgets.Form,
+screens,CategoryPicker,categorypicker.go,7,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,categoryPickerComponent,categorypicker.go,148,yes,reviewed,widgets.TreeSelect,
+screens,catPickRow,categorypicker.go,16,yes,from parts,kit.Button,
+screens,PendingChangesetHost,changeset_card.go,17,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,changesetReviewCard,changeset_card.go,91,yes,from parts,kit.Button,
+screens,changesetOpRow,changeset_card.go,10,yes,from parts,kit.TextField,
+screens,changesetOpLabel,changeset_card.go,6,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,changesetReceiptView,changeset_card.go,107,no,from parts,kit.Button,
+screens,AgentSessionReceipt,changeset_card.go,19,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,AgentActionHistory,changeset_card.go,45,yes,from parts,kit.Disclosure + kit.Button + widgets.List,
+screens,contradictionStrip,contradictions.go,131,yes,from parts,kit.Button,
+screens,contradictionRowItem,contradictions.go,43,yes,from parts,kit.Button,
+screens,creditHistoryNode,credit.go,31,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,creditScoreRing,credit.go,11,no,reviewed,charts.Gauge,Ring
+screens,creditProvenance,credit.go,7,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,creditSourceFailure,credit.go,5,no,from parts,widgets.Card,
+screens,creditCard,credit.go,40,yes,from parts,kit.Progress + kit.Disclosure,
+screens,creditCards,credit.go,5,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,creditLimitEditor,credit.go,29,yes,from parts,kit.TextField,
+screens,CreditHealthPanel,credit.go,24,yes,from parts,widgets.Card + kit.Link,
+screens,creditMissingNote,credit.go,6,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,creditAINode,credit.go,24,yes,from parts,widgets.Card,
+screens,creditFactorTile,credit.go,18,yes,from parts,kit.Progress + kit.Disclosure,
+screens,creditIssues,credit.go,34,no,from parts,widgets.Icon,
+screens,creditUtilization,credit.go,14,no,from parts,kit.Progress + kit.Disclosure,
+screens,creditMetricsButton,credit.go,8,yes,from parts,kit.Button,
+screens,CreditScreen,credit.go,34,no,from parts,widgets.Icon + kit.Disclosure,
+screens,CustomFieldInput,customfieldform.go,31,yes,from parts,kit.Select + kit.TextField,
+screens,CustomFieldsManager,customfields.go,189,no,from parts,widgets.Card + widgets.Form + kit.Select + kit.TextField + kit.Button,
+screens,fldGroup,customfields.go,19,yes,from parts,kit.Button,
+screens,fldDefineChip,customfields.go,6,yes,from parts,kit.Button,
+screens,CustomFieldRow,customfields.go,48,yes,from parts,widgets.Menu + kit.Button,
+screens,Customize,customize.go,8,no,from parts,widgets.Card,
+screens,FormulaCalculator,customize_formula.go,3,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,savedFormulasCard,customize_formula.go,15,no,from parts,widgets.SpecSection,
+screens,SavedFormulaRow,customize_formula.go,14,yes,from parts,widgets.Icon + kit.Button,
+screens,CustomPage,custompage.go,138,no,from parts,widgets.Card,
+screens,customTile,custompage.go,126,yes,reviewed,widgets.DashboardGrid,
+screens,editWidgetForm,custompage.go,147,yes,from parts,kit.Select + kit.TextField + kit.Button,
+screens,widgetBody,custompage.go,21,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,cpSpecBody,custompage.go,32,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,cpImageBody,custompage.go,7,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,cpImageArtifact,custompage.go,8,yes,reviewed,h.Img,
+screens,cpTableBody,custompage.go,25,no,from parts,widgets.Table,
+screens,cpKPIBody,custompage.go,11,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,listBody,custompage.go,51,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,chartBody,custompage.go,22,no,from parts,charts.Line,
+screens,textBody,custompage.go,8,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,addWidgetBar,custompage.go,160,yes,from parts,widgets.Card + kit.Select + kit.TextField + kit.Button,
+screens,cpAccountScopeSelect,custompage.go,15,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,cpPeriodOverrideSelect,custompage.go,14,no,from parts,kit.Select,
+screens,cpSchemaFieldRow,custompage.go,53,yes,from parts,kit.Select + kit.TextField,
+screens,safeRender,dashboard.go,12,no,from parts,widgets.DashboardGrid,
+screens,safeRenderSpec,dashboard.go,26,no,from parts,widgets.DashboardGrid,
+screens,hydrateAndRenderFrame,dashboard.go,15,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,renderGenericFrame,dashboard.go,18,no,from parts,widgets.DashboardGrid,
+screens,genericListBody,dashboard.go,19,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,genericChartBody,dashboard.go,58,no,from parts,charts.Line,
+screens,renderCustomContent,dashboard.go,27,no,from parts,widgets.DashboardGrid,
+screens,renderBlock,dashboard.go,29,no,from parts,widgets.Icon,
+screens,renderBlockDataView,dashboard.go,24,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,bentoFlipDriver,dashboard.go,17,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,Dashboard,dashboard.go,8,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,dashboardController,dashboard.go,349,yes,reviewed,widgets.DashboardGrid,
+screens,dashGridSkeleton,dashboard.go,13,no,reviewed,widgets.Skeleton,
+screens,dashCatchUpCard,dashboard.go,47,yes,from parts,kit.Button,
+screens,freshAcctChip,dashboard.go,14,yes,from parts,kit.Button,
+screens,freshUpdateButton,dashboard.go,10,yes,from parts,kit.Button,
+screens,freshnessWidget,dashboard.go,52,no,from parts,widgets.DashboardGrid + kit.Button,
+screens,billsFrame,dashboard.go,62,no,from parts,widgets.DashboardGrid,
+screens,dashViewAllLink,dashboard.go,11,yes,from parts,kit.Button,
+screens,breakdownFrame,dashboard.go,100,no,reviewed,charts.ShareBar,OnPick opens the transactions
+screens,savingsRateWidget,dashboard.go,60,no,from parts,kit.Progress + widgets.DashboardGrid,
+screens,topHighlightWidget,dashboard.go,26,no,from parts,widgets.Icon + widgets.DashboardGrid + kit.Link,
+screens,cashFlowFrame,dashboard.go,85,no,reviewed,charts.Bar,
+screens,trendFrame,dashboard.go,120,no,from parts,charts.Line + widgets.DashboardGrid,
+screens,emptyAddCTA,dashboard.go,8,yes,from parts,kit.Button,
+screens,accountsFrame,dashboard.go,35,no,from parts,widgets.DashboardGrid,
+screens,todoWidget,dashboard.go,79,no,from parts,widgets.DashboardGrid,
+screens,dashTaskRow,dashboard.go,53,yes,from parts,widgets.Icon + kit.Button,
+screens,todoMoreLink,dashboard.go,6,yes,from parts,kit.Button,
+screens,goalsWidget,dashboard.go,62,no,from parts,kit.Progress + widgets.DashboardGrid,
+screens,budgetsFrame,dashboard.go,46,no,from parts,widgets.DashboardGrid,
+screens,recentFrame,dashboard.go,43,no,from parts,widgets.DashboardGrid + widgets.Table,
+screens,DashboardLayoutControls,dashboard.go,31,no,from parts,kit.Select + kit.Button,
+screens,attentionWidget,dashboard.go,99,no,from parts,widgets.DashboardGrid,
+screens,smartDigestWidget,dashboard.go,42,no,from parts,widgets.DashboardGrid,
+screens,attentionRow,dashboard.go,18,yes,from parts,kit.Button,
+screens,attentionGlyph,dashboard.go,10,no,from parts,widgets.Icon,
+screens,kpiBody,dashboard.go,9,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,kpiBodyHero,dashboard.go,8,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,breakdownLegendItem,dashboard.go,34,yes,from parts,kit.Button,
+screens,dashBillRow,dashboard.go,19,yes,from parts,kit.Button,
+screens,dashAcctCell,dashboard.go,14,yes,from parts,kit.Button,
+screens,dashRecentRow,dashboard.go,23,yes,from parts,widgets.Table,
+screens,dashBudgetRow,dashboard.go,30,yes,from parts,kit.Progress + kit.Button,
+screens,anomalyHubRow,dashboard.go,20,yes,from parts,widgets.Icon + kit.Button,
+screens,anomalyHubViewAll,dashboard.go,10,yes,from parts,kit.Button,
+screens,anomalyHubWidget,dashboard.go,50,yes,from parts,widgets.DashboardGrid,
+screens,forecastWidget,dashboard_forecast.go,3,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,forecastCard,dashboard_forecast.go,42,yes,from parts,widgets.DashboardGrid,
+screens,goalStatesWidget,dashboard_goalstates.go,34,no,from parts,widgets.DashboardGrid,
+screens,goalStateStat,dashboard_goalstates.go,8,no,from parts,kit.Button,
+screens,dashboardHero,dashboard_hero.go,17,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,heroFinancialSummary,dashboard_hero.go,104,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,heroSummary,dashboard_hero.go,166,yes,from parts,charts.Area + widgets.Icon + kit.Button,
+screens,heroClickableStat,dashboard_hero.go,6,no,from parts,kit.Button,
+screens,heroBudgetPanel,dashboard_hero.go,54,no,from parts,kit.Button,
+screens,heroWelcome,dashboard_hero.go,52,yes,from parts,kit.Button,
+screens,heroQuote,dashboard_hero.go,167,yes,from parts,kit.Select + kit.Button,
+screens,dashOnboardCard,dashboard_onboard.go,78,yes,from parts,kit.Button,
+screens,onboardRow,dashboard_onboard.go,17,yes,from parts,widgets.Icon + kit.Button,
+screens,dashPresetPicker,dashboard_presets.go,44,yes,from parts,kit.Select,
+screens,layoutEditToggle,dashboard_presets.go,22,yes,from parts,kit.Button,
+screens,resumeRow,dashboard_resume.go,32,yes,from parts,kit.Button,
+screens,dashResumeCard,dashboard_resume.go,115,yes,from parts,kit.Button,
+screens,wcRow,dashboard_whatchanged.go,37,yes,from parts,kit.Button,
+screens,wcPlaceholder,dashboard_whatchanged.go,4,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,wcUnavailable,dashboard_whatchanged.go,4,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,dashWhatChangedCard,dashboard_whatchanged.go,89,yes,from parts,kit.Button,
+screens,renderKPISpec,dashboard_widgets.go,67,no,from parts,widgets.DashboardGrid,
+screens,MemberEditForm,dataedit_forms.go,174,yes,from parts,kit.TextField + kit.Select + widgets.Form + kit.Button,
+screens,CategoryEditForm,dataedit_forms.go,126,yes,from parts,kit.Select + widgets.Form + kit.TextField,
+screens,RuleEditForm,dataedit_forms.go,176,yes,from parts,kit.Select + widgets.Form + kit.TextField,
+screens,ArtifactRenameForm,dataedit_forms.go,53,yes,from parts,widgets.Form + kit.TextField,
+screens,DebtStrategyPanel,debt.go,250,yes,from parts,charts.Line + widgets.SpecSection + kit.Progress + kit.TextField + kit.Button,
+screens,strategyCard,debt.go,23,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,debtAccelerateWidget,debt_accelerate.go,25,yes,from parts,widgets.DashboardGrid,
+screens,biweeklyPanel,debt_accelerate.go,65,yes,from parts,kit.TextField,
+screens,consolidatePanel,debt_accelerate.go,104,yes,from parts,kit.TextField,
+screens,debtAlertsWidget,debt_coach.go,34,yes,from parts,widgets.Icon + widgets.DashboardGrid,
+screens,debtAlertRow,debt_coach.go,22,no,from parts,widgets.Icon,
+screens,alertAction,debt_coach.go,13,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,debtPlanBarWidget,debt_coach.go,38,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,debtTunerWidget,debt_coach.go,107,yes,from parts,widgets.DashboardGrid + kit.TextField + kit.Button,
+screens,debtTunerReadout,debt_coach.go,42,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,tunerStat,debt_coach.go,9,no,from parts,widgets.Stat,
+screens,debtLearnWidget,debt_coach.go,27,yes,from parts,widgets.DashboardGrid + kit.Disclosure,
+screens,DebtRow,debt_row.go,167,yes,from parts,widgets.Icon + kit.Progress + kit.Button,
+screens,debtOwnerLink,debt_tiles.go,7,no,from parts,widgets.Icon + kit.Link,
+screens,debtSection,debt_tiles.go,14,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,debtJumpItem,debt_tiles.go,5,yes,from parts,kit.Button,
+screens,debtSummaryWidget,debt_tiles.go,74,yes,from parts,widgets.Stat + widgets.DashboardGrid,
+screens,debtToolbarWidget,debt_tiles.go,76,yes,from parts,widgets.Icon + widgets.DashboardGrid + kit.Button + kit.Link,
+screens,debtListWidget,debt_tiles.go,68,yes,from parts,widgets.DashboardGrid,
+screens,debtStrategyWidget,debt_tiles.go,9,yes,from parts,widgets.DashboardGrid,
+screens,debtCreditWidget,debt_tiles.go,15,yes,from parts,widgets.DashboardGrid,
+screens,debtLoansWidget,debt_tiles.go,10,yes,from parts,widgets.DashboardGrid,
+screens,debtPayoffWidget,debt_tiles.go,6,yes,from parts,widgets.DashboardGrid,
+screens,debtFormulaWidget,debt_tiles.go,10,yes,from parts,widgets.DashboardGrid,
+screens,DebtPlanner,debt_widget.go,86,no,from parts,widgets.Card,
+screens,ImportPanelBody,documents.go,3,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,DocumentsPanel,documents.go,6,yes,from parts,widgets.Card,
+screens,paginatedDraftReview,documents.go,39,yes,from parts,widgets.SpecSection + kit.Button,
+screens,draftPageControls,documents.go,8,no,from parts,kit.Button,
+screens,importReceiptReview,documents.go,20,yes,from parts,widgets.Form + kit.TextField,
+screens,importStatementReview,documents.go,22,yes,from parts,widgets.Form,
+screens,draftImportAccountPicker,documents.go,9,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,draftCategoryOptions,documents.go,5,no,from parts,kit.Select,
+screens,DraftRow,documents.go,59,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,draftRowEditor,documents.go,18,yes,from parts,widgets.Form + kit.Select + kit.TextField + kit.Button,
+screens,draftRowDisplay,documents.go,75,yes,from parts,widgets.Icon + kit.Select + kit.Button,
+screens,csvAcctSelect,documents.go,9,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,wizardColumnOptions,documents.go,5,no,from parts,kit.Select,
+screens,wizardCard,documents.go,21,no,from parts,widgets.Card,
+screens,statementFormatControls,documents.go,21,no,from parts,kit.Select + kit.Button,
+screens,savedProfilesCard,documents.go,33,no,from parts,widgets.Card + kit.Button,
+screens,ProfileRow,documents.go,19,yes,from parts,widgets.Icon + kit.Button,
+screens,Documents,documents.go,3,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,wizardMappingForm,documents.go,42,yes,from parts,widgets.Form + kit.Select + kit.Button,
+screens,wizardProfileForm,documents.go,12,yes,from parts,widgets.Form + kit.TextField + kit.Button,
+screens,CsvImportCard,documents_csv_import.go,34,no,from parts,kit.TextField + widgets.Form + kit.Disclosure + kit.Button,
+screens,draftSumItem,documents_draft_review.go,13,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,draftSumNet,documents_draft_review.go,8,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,ImageImportCard,documents_image_import.go,46,no,reviewed,widgets.FileDrop,
+screens,OrderImportCard,documents_order_import.go,71,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,orderImportRow,documents_order_import.go,48,yes,from parts,kit.Button,
+screens,orderImportInput,documents_order_import.go,20,yes,from parts,kit.TextField + widgets.Form + kit.Button,
+screens,csvPreflightCard,documents_preflight.go,136,no,from parts,kit.Disclosure + kit.Button,
+screens,reviewImpactCard,documents_preflight.go,18,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,receiptMatchOffer,documents_preflight.go,11,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,receiptMatchRow,documents_preflight.go,14,yes,from parts,kit.Button,
+screens,importHistorySection,documents_preflight.go,19,no,from parts,kit.Disclosure + kit.Link,
+screens,importRunRow,documents_preflight.go,30,yes,from parts,kit.Disclosure + kit.Button,
+screens,SpendSummaryCard,documents_spend_summary.go,35,yes,from parts,widgets.SpecSection,
+screens,importTypePicker,documents_start.go,9,yes,from parts,widgets.Icon,
+screens,docTypeTile,documents_start.go,13,no,from parts,kit.Button,
+screens,importFormHeader,documents_start.go,13,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,dupeGroup,duplicates.go,169,yes,from parts,widgets.Card + kit.Button,
+screens,dupeRow,duplicates.go,59,yes,from parts,kit.Button,
+screens,DuplicatesPanel,duplicates.go,171,yes,from parts,widgets.Card + kit.Button,
+screens,DuplicatesScreen,duplicates.go,3,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,DuplicatesPanelBody,duplicates.go,3,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,EmptyStateCTA,emptystate.go,61,yes,from parts,kit.Button + widgets.EmptyState,
+screens,entityVarField,entityvar.go,19,no,from parts,kit.TextField,
+screens,Events,events.go,190,no,from parts,kit.Button + widgets.Card + widgets.EmptyState + widgets.Icon + kit.TextField,
+screens,eventRow,events.go,85,yes,from parts,kit.TextField + kit.Button,
+screens,Fields,fields.go,16,no,from parts,widgets.Card,
+screens,CustomFields,fields.go,1,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,FormulaBuilder,formula_builder.go,252,yes,from parts,widgets.Card + widgets.Form + kit.TextField + kit.Button,
+screens,formulaPalGroup,formula_builder.go,19,yes,from parts,kit.Button,
+screens,formulaPreset,formula_builder.go,4,yes,from parts,kit.Button,
+screens,formulaMetricRow,formula_builder.go,18,yes,from parts,kit.Button,
+screens,genericListWidget,generic_list.go,87,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,pagedList,generic_list.go,31,yes,from parts,widgets.Table,
+screens,listPager,generic_list.go,25,yes,from parts,widgets.Icon + kit.Button,
+screens,listViewAllLink,generic_list.go,5,yes,from parts,kit.Button,
+screens,reservationNotice,goal_reservation_notice.go,29,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,GoalAddForm,goaladdform.go,3,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,goalAddForm,goaladdform.go,400,yes,from parts,widgets.Callout + widgets.Icon + widgets.SpecSection + kit.Select + widgets.Form + kit.TextField + kit.Button,
+screens,goalTemplateChip,goaladdform.go,12,yes,from parts,kit.Button,
+screens,goalPaceBadge,goals.go,27,no,from parts,widgets.Badge,
+screens,goalUrgencyBadge,goals.go,20,no,from parts,widgets.Badge,
+screens,goalPaceReason,goals.go,19,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,GoalAllocateForm,goals_allocate_form.go,3,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,goalAllocateForm,goals_allocate_form.go,230,yes,from parts,widgets.Form + kit.TextField + kit.Button,
+screens,goalAllocateRow,goals_allocate_form.go,27,yes,from parts,kit.TextField,
+screens,goalNonFinancialSummary,goals_card_details.go,13,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,goalCompareOrderPanel,goals_compare.go,41,no,from parts,widgets.Table,
+screens,GoalCompareForm,goals_compare.go,210,yes,from parts,widgets.Callout + kit.TextField + widgets.Icon + kit.Progress + kit.Select + widgets.Table + kit.Button,
+screens,goalContribHistoryNode,goals_contrib_history.go,69,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,goalContribHistoryUnavailable,goals_contrib_history.go,3,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,contribHistoryBar,goals_contrib_history.go,36,no,reviewed,kit.Meter,The plan is the tick
+screens,GoalEarmarksManager,goals_earmarks.go,3,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,goalEarmarksManager,goals_earmarks.go,214,yes,from parts,widgets.Card + widgets.Icon + widgets.Badge + kit.Progress + widgets.SpecSection,
+screens,earmarkStartChip,goals_earmarks.go,11,yes,from parts,widgets.Icon + kit.Button,
+screens,goalEarmarkGroup,goals_earmarks.go,50,yes,from parts,widgets.Badge + kit.Progress + kit.Button,
+screens,goalEarmarkRow,goals_earmarks.go,10,yes,from parts,widgets.Icon + kit.Button,
+screens,GoalEditForm,goals_edit_form.go,607,yes,from parts,widgets.Callout + kit.Disclosure + kit.TextField + widgets.Icon + widgets.Badge + kit.Progress + widgets.SpecSection + kit.Select + widgets.Form + kit.Button,
+screens,goalImageBanner,goals_image.go,6,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,goalImageBannerView,goals_image.go,24,yes,reviewed,h.Img,
+screens,goalInterestEtaLine,goals_interest.go,29,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,goalConflictStrip,goals_lane5.go,8,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,goalConflictDetails,goals_lane5.go,12,yes,from parts,kit.Button,
+screens,goalsPaycheckPreviewCard,goals_lane5.go,51,yes,from parts,widgets.Icon + kit.Button + widgets.List,
+screens,goalsFundingOrderCard,goals_lane5.go,63,yes,from parts,widgets.Icon + kit.Button,
+screens,goalFundingOrderRow,goals_lane5.go,16,yes,from parts,widgets.Icon + kit.Button,
+screens,goalLinkRow,goals_links.go,10,yes,from parts,kit.TextField,
+screens,GoalPauseForm,goals_pause_form.go,118,yes,from parts,kit.Select + widgets.Form + kit.Button,
+screens,GoalContribSlider,goals_planplus.go,3,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,goalContribSlider,goals_planplus.go,183,yes,reviewed,kit.Slider,
+screens,GoalPledgeBar,goals_planplus.go,3,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,goalPledgeBar,goals_planplus.go,51,yes,reviewed,charts.ShareBar,
+screens,GoalEmergencySizer,goals_planplus.go,3,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,goalEmergencySizer,goals_planplus.go,44,yes,from parts,widgets.Icon + kit.Button,
+screens,GoalRow,goals_row.go,786,yes,from parts,widgets.Icon + widgets.Menu + widgets.Form + kit.TextField + kit.Button,
+screens,GoalTodoItem,goals_row.go,1,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,goalTodoItem,goals_row.go,24,yes,from parts,widgets.Icon + kit.Button,
+screens,goalBarLegend,goals_row.go,33,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,goalFig,goals_row.go,6,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,GoalFigures,goals_row_sections.go,25,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,goalCoverageUnavailable,goals_row_sections.go,4,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,GoalTaskPreview,goals_row_sections.go,24,yes,from parts,widgets.Icon + kit.Button,
+screens,goalSummaryWidget,goals_tiles.go,120,yes,reviewed,charts.ShareBar + widgets.StatGrid,Coloured by Tone
+screens,goalToolbarWidget,goals_tiles.go,91,yes,from parts,widgets.Icon + kit.Segmented + kit.Button + widgets.DashboardGrid + kit.Select,
+screens,goalListWidget,goals_tiles.go,396,yes,from parts,widgets.Card + widgets.SpecSection + widgets.DashboardGrid + kit.Button,
+screens,fundScopeNote,goals_tiles.go,10,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,goalTrajectoryNode,goals_trajectory.go,240,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,goalsWaterfallCard,goals_waterfall.go,133,yes,from parts,widgets.Icon + widgets.Badge + kit.Button + widgets.List,
+screens,waterfallSkippedNotes,goals_waterfall.go,24,no,from parts,widgets.List,
+screens,waterfallTradeOffNotes,goals_waterfall.go,30,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,Goals,goals_widget.go,38,no,from parts,widgets.Card,
+screens,healthMeterBar,health.go,19,no,reviewed,kit.Meter,
+screens,healthRing,health.go,23,no,reviewed,charts.Gauge,Ring
+screens,healthDeltaLine,health.go,14,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,healthWidgetNode,health.go,70,yes,from parts,widgets.DashboardGrid + kit.Button,
+screens,hltTile,health.go,6,no,from parts,widgets.DashboardGrid,
+screens,hltSection,health.go,14,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,healthFactorTile,health.go,95,yes,from parts,kit.Progress + kit.Disclosure + kit.Button,
+screens,HealthScreen,health.go,185,no,from parts,charts.Area + widgets.Card + kit.Disclosure + kit.Button,
+screens,healthStepRow,health.go,20,yes,from parts,widgets.Icon + kit.Button,
+screens,healthContribBar,health_analysis.go,45,no,reviewed,charts.ShareBar,Coloured by Tone
+screens,healthStressChip,health_analysis.go,14,yes,from parts,kit.Button,
+screens,healthStressTile,health_analysis.go,116,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,healthLeaksTile,health_analysis.go,98,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,healthCreepRow,health_analysis.go,11,yes,from parts,widgets.Icon + kit.Button,
+screens,setupChecklistBody,help.go,13,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,whatsNewBody,help.go,19,no,from parts,kit.Link,
+screens,supportBody,help.go,15,no,from parts,kit.Link,
+screens,helpTopicBody,help.go,7,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,About,help.go,3,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,HelpScreen,help.go,63,no,from parts,kit.Button,
+screens,HouseholdHub,household.go,109,yes,from parts,widgets.Card + kit.Segmented,
+screens,Household,household.go,3,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,householdMembersPanel,household.go,3,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,householdSplitPanel,household.go,3,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,hhRowsList,household.go,3,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,hhRankedRow,household.go,24,yes,from parts,kit.Progress,
+screens,householdByPersonPanel,household.go,17,yes,from parts,widgets.Card,
+screens,householdUnavailable,household.go,6,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,ImportPanelFrame,import_frame.go,6,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,renderFrame,import_frame.go,8,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,importModalFooter,import_frame.go,41,yes,from parts,kit.Button,
+screens,importAccountPlacement,import_layout.go,34,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,importStatementFigure,import_layout.go,5,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,importProgress,import_layout.go,23,no,from parts,widgets.NavRail,
+screens,importDisclosure,import_layout.go,3,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,importDisclosureFor,import_layout.go,10,no,from parts,kit.Disclosure,
+screens,importStatus,import_status.go,34,yes,from parts,kit.Button,
+screens,renderDisclosure,import_status.go,10,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,renderHistory,import_status.go,5,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,renderImpact,import_status.go,33,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,renderPanel,import_views.go,9,no,from parts,widgets.Form,
+screens,importInputStage,import_views.go,23,yes,from parts,kit.Button,
+screens,importSourceForm,import_views.go,18,yes,from parts,kit.Button,
+screens,importCSVSource,import_views.go,18,yes,from parts,widgets.Icon,
+screens,importStatementSource,import_views.go,39,yes,from parts,widgets.Icon + kit.TextField + widgets.Form + kit.Button,
+screens,importOrderSource,import_views.go,7,yes,from parts,widgets.Icon,
+screens,importReceiptSource,import_views.go,18,yes,from parts,widgets.Icon,
+screens,importPDFSource,import_views.go,3,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,importPickerHistory,import_views.go,1,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,importStatementOptions,import_views.go,16,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,importFormatOptions,import_views.go,3,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,importSavedProfiles,import_views.go,9,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,importReviewStage,import_views.go,77,yes,from parts,kit.Disclosure + kit.Button + kit.Link,
+screens,importStatementCheckBanner,import_views.go,56,yes,from parts,kit.Button,
+screens,Insights,insights.go,2061,yes,reviewed,widgets.Conversation + stopgap.Markdown,Answers go in ConversationMessage.Render
+screens,convSearchBox,insights.go,13,yes,from parts,widgets.Icon + kit.TextField + kit.Button,
+screens,ConversationPill,insights.go,69,yes,from parts,widgets.Icon + kit.TextField + kit.Button,
+screens,asstVoiceButton,insights.go,67,yes,reviewed,kit.Button,Writes speech into the Draft signal. Speech recognition stays app code
+screens,remedyChip,insights.go,1,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,remedyChipComp,insights.go,11,yes,from parts,widgets.Icon + kit.Button,
+screens,ctxBubble,insights.go,3,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,ctxBubbleComp,insights.go,18,yes,from parts,widgets.Icon + kit.Button,
+screens,UserBubble,insights.go,65,yes,from parts,widgets.Icon + kit.TextField + kit.Button,
+screens,composerStatus,insights.go,23,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,StreamingBubble,insights.go,16,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,AssistantBubble,insights.go,108,yes,from parts,widgets.Icon + kit.Button,
+screens,citationPanel,insights.go,22,no,from parts,kit.Disclosure + widgets.List,
+screens,modelPicker,insights.go,1,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,modelPickerComp,insights.go,40,yes,from parts,kit.Select + kit.Button,
+screens,budgetPicker,insights.go,1,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,budgetPickerComp,insights.go,33,yes,from parts,kit.Select,
+screens,privacyChip,insights.go,1,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,privacyChipComp,insights.go,30,yes,from parts,widgets.Icon + kit.Button,
+screens,thinkPicker,insights.go,1,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,thinkPickerComp,insights.go,15,yes,from parts,kit.Select,
+screens,PinnedInsightRow,insights.go,32,yes,from parts,widgets.Icon + kit.Button,
+screens,ApprovalCard,insights.go,14,yes,from parts,kit.Button,
+screens,approvalEffects,insights.go,25,no,from parts,widgets.List,
+screens,confidenceChip,insights.go,19,no,from parts,widgets.Badge,
+screens,suggestChip,insights.go,4,yes,from parts,kit.Button,
+screens,exampleConversationsNode,insights.go,37,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,SmartAnomalyInsightRow,insights.go,47,yes,from parts,widgets.Icon + kit.Button,
+screens,SmartAnomalyGroupRow,insights.go,64,yes,from parts,widgets.Icon + kit.Button,
+screens,insightSourceCue,insights.go,5,no,from parts,widgets.Icon,
+screens,collapsibleNote,insights.go,3,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,collapsibleNoteComp,insights.go,22,yes,from parts,kit.Disclosure + widgets.Badge,
+screens,smartAnomalyHighlights,insights.go,48,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,insightsHighlightRow,insights.go,37,yes,from parts,widgets.Icon + kit.Button,
+screens,verdictSelect,insights.go,13,no,from parts,kit.Select,
+screens,judgedFlagsNote,insights.go,13,yes,from parts,kit.Button,
+screens,spendingHighlights,insights.go,31,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,insightsMerchantRow,insights.go,21,yes,from parts,kit.Button,
+screens,AffordResultBubble,insights.go,16,yes,from parts,widgets.Icon + kit.Button,
+screens,sharePreview,insights_sharepreview.go,3,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,sharePreviewComp,insights_sharepreview.go,32,yes,from parts,kit.Button,
+screens,investOwnerLink,investments.go,7,no,from parts,widgets.Icon + kit.Link,
+screens,investSection,investments.go,14,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,InvestmentsScreen,investments.go,68,no,from parts,widgets.Card,
+screens,investBenchmarkPanel,investments_benchmark.go,107,yes,from parts,kit.TextField + kit.Button,
+screens,holdingImportPanel,investments_import.go,125,yes,from parts,kit.TextField + kit.Button,
+screens,holdingImportTable,investments_import.go,20,no,from parts,widgets.DataTable,
+screens,holdingImportRow,investments_import.go,27,no,from parts,widgets.Table,
+screens,holdingLotsPanel,investments_lots.go,126,yes,from parts,widgets.Form + kit.TextField + kit.Button,
+screens,lotRow,investments_lots.go,25,yes,from parts,kit.Button,
+screens,holdingSellForm,investments_lots.go,118,yes,from parts,kit.Select + widgets.Form + kit.TextField + kit.Button,
+screens,holdingIncomePanel,investments_lots.go,97,yes,from parts,widgets.Form + kit.TextField + kit.Button,
+screens,miniAreaChart,investments_pools.go,18,no,from parts,charts.Line,
+screens,growthCard,investments_pools.go,19,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,newChartButton,investments_pools.go,7,yes,from parts,widgets.Icon + kit.Button,
+screens,poolEditButton,investments_pools.go,10,yes,from parts,kit.Button,
+screens,investPoolCard,investments_pools.go,31,yes,from parts,kit.Button,
+screens,investAccountCard,investments_pools.go,16,yes,from parts,widgets.Icon + kit.Button,
+screens,poolAccountToggle,investments_pools.go,18,yes,from parts,widgets.Icon + kit.Button,
+screens,InvestPoolForm,investments_pools.go,78,yes,from parts,widgets.Form + kit.TextField,
+screens,investPoolsWidget,investments_pools.go,68,yes,from parts,widgets.DashboardGrid,
+screens,investReturnsReading,investments_returns.go,65,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,holdingRow,investments_row.go,167,yes,from parts,widgets.Menu + widgets.Form + kit.TextField + kit.Button,
+screens,InvestAddForm,investments_row.go,145,yes,from parts,kit.Select + widgets.Form + kit.TextField + kit.Button,
+screens,holdingPriceAge,investments_row.go,13,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,investSummaryWidget,investments_tiles.go,65,yes,from parts,widgets.Stat + widgets.DashboardGrid,
+screens,investGrowthWidget,investments_tiles.go,107,yes,from parts,charts.Line + kit.Segmented + widgets.DashboardGrid,
+screens,investGrowthHeadline,investments_tiles.go,28,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,investToolbarWidget,investments_tiles.go,35,yes,from parts,widgets.Icon + widgets.DashboardGrid + kit.Button + kit.Link,
+screens,investSecuritiesWidget,investments_tiles.go,183,yes,from parts,widgets.DashboardGrid,
+screens,investAllocationWidget,investments_tiles.go,30,yes,from parts,widgets.DashboardGrid,
+screens,allocColumn,investments_tiles.go,26,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,investRebalanceWidget,investments_tiles.go,65,yes,from parts,widgets.DashboardGrid,
+screens,investFormulaWidget,investments_tiles.go,10,yes,from parts,widgets.DashboardGrid,
+screens,investFeeLine,investments_tiles.go,12,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,KeyExplainer,keyexplainer.go,39,yes,from parts,kit.Button + widgets.Icon + kit.Link + widgets.List,
+screens,capabilitySheet,keyexplainer.go,23,no,from parts,kit.Disclosure + widgets.List,
+screens,keyExplainerPoint,keyexplainer.go,6,no,from parts,widgets.Icon + widgets.List,
+screens,KeyGateMark,keygate.go,10,no,from parts,widgets.Icon,
+screens,loanCard,loans.go,352,yes,from parts,widgets.Card + widgets.Table + kit.TextField + kit.Button,
+screens,LoansPanel,loans.go,70,yes,from parts,widgets.Card,
+screens,LoansScreen,loans.go,3,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,MemberAddForm,memberaddform.go,3,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,memberAddForm,memberaddform.go,96,yes,from parts,kit.Select + widgets.Form + kit.TextField,
+screens,Members,members.go,7,no,from parts,widgets.Card,
+screens,membersPreparedBody,members.go,12,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,membersBody,members.go,187,no,from parts,widgets.Form + kit.Select + kit.Button,
+screens,memberAvatar,members.go,24,no,reviewed,widgets.Avatar,
+screens,MemberRow,members.go,105,yes,from parts,widgets.Icon + widgets.Menu + kit.Button,
+screens,memberMenuAction,members.go,6,yes,from parts,kit.Button,
+screens,membersRolesExplainer,members_lane5.go,27,yes,from parts,widgets.Icon + kit.Button + widgets.List,
+screens,membersLeavePreview,members_lane5.go,55,yes,from parts,kit.Select + widgets.List,
+screens,merchantStoryNodes,merchant_trend.go,53,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,merchantSparkline,merchant_trend.go,33,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,readinessNotes,month_ready.go,11,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,recapStat,monthly_recap_widget.go,16,no,from parts,widgets.Icon,
+screens,monthlyRecapWidget,monthly_recap_widget.go,127,no,from parts,widgets.Icon + widgets.DashboardGrid,
+screens,MonthlyReviewCard,monthly_review.go,103,yes,from parts,kit.Button + widgets.Icon + widgets.Badge + widgets.SpecSection + widgets.Stepper,
+screens,reviewStepBody,monthly_review.go,17,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,NetWorthPanel,networth.go,134,no,from parts,charts.Area + widgets.Card + charts.Line + widgets.SpecSection + kit.Link,
+screens,nwsBridge,networth_bridge.go,129,no,reviewed,charts.Waterfall,
+screens,nwsIndex,networth_detail.go,38,no,reviewed,widgets.NewSectionNav,
+screens,nwsDetailSection,networth_detail.go,19,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,nwsMoneyCell,networth_detail.go,3,no,from parts,widgets.Table,
+screens,nwsSignedCell,networth_detail.go,11,no,from parts,widgets.Table,
+screens,nwsWindowMoveCell,networth_detail.go,6,no,from parts,widgets.Table,
+screens,nwsStandSection,networth_detail.go,17,no,from parts,widgets.Table,
+screens,nwsChangedSection,networth_detail.go,75,no,from parts,widgets.Table,
+screens,nwsSideSection,networth_detail.go,110,no,from parts,widgets.Table + kit.Link,
+screens,nwsShareBar,networth_detail.go,11,no,from parts,kit.Progress,
+screens,nwsHistorySection,networth_detail.go,14,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,nwsHistoryTable,networth_detail.go,44,yes,from parts,widgets.Table + kit.Button,
+screens,nwsHealthSection,networth_detail.go,18,no,from parts,widgets.Table,
+screens,nwsMilestones,networth_detail.go,3,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,nwsMilestoneList,networth_detail.go,45,yes,from parts,kit.Button + widgets.List,
+screens,nwsDrillRow,networth_drill.go,37,yes,from parts,widgets.Table + kit.Button,
+screens,nwsFact,networth_drill.go,6,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,nwsAccountPanel,networth_drill.go,50,no,from parts,kit.Link,
+screens,nwsLedgerLink,networth_drill.go,14,yes,from parts,kit.Button,
+screens,nwsLegPanel,networth_drill.go,23,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,nwsExplain,networth_explain.go,32,yes,from parts,widgets.Popover + kit.Button,
+screens,nwsBridgeExplain,networth_explain.go,11,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,nwsPaceExplain,networth_explain.go,11,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,nwsSidesExplain,networth_explain.go,14,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,nwsRatioCard,networth_page.go,11,no,from parts,widgets.Stat,
+screens,nwsRatioCards,networth_page.go,25,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,nwsWindowBtn,networth_page.go,8,yes,from parts,kit.Button,
+screens,nwsSection,networth_page.go,3,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,nwsSectionCls,networth_page.go,24,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,nwsSlot,networth_page.go,1,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,nwsHero,networth_page.go,65,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,NetWorth,networth_page.go,132,no,from parts,widgets.Card + kit.Button + kit.Link,
+screens,nwsQuality,networth_quality.go,142,yes,from parts,widgets.Popover + widgets.DataTable + widgets.Table + kit.Button + kit.Link,
+screens,nwsSides,networth_sides.go,167,no,reviewed,charts.RangeBand,
+screens,nwsPaceRail,networth_sides.go,98,no,reviewed,widgets.Timeline,"Milestones in order, with the months between them"
+screens,nwsAnno,networth_sides.go,6,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,nwsStrip,networth_sides.go,37,no,reviewed,charts.ShareBar,
+screens,notifGroupRow,notifications.go,64,yes,from parts,widgets.Icon + widgets.Badge + kit.Button,
+screens,notifTabBody,notifications.go,16,yes,from parts,widgets.Tabs,
+screens,notifSurfaceShell,notifications.go,80,yes,reviewed,widgets.Tabs,
+screens,notifyRow,notifications.go,315,yes,from parts,widgets.Popover + widgets.Icon + kit.Button,
+screens,notifHistoryRow,notifications_history.go,42,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,notificationHistoryView,notifications_history.go,125,yes,from parts,kit.Button + widgets.Callout + widgets.Card + widgets.ShowMore + widgets.Badge + widgets.SpecSection + kit.Select + kit.TextField,
+screens,notifMemberLens,notifications_member.go,14,yes,from parts,kit.Select,
+screens,notifMemberChip,notifications_member.go,15,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,notifSummaryWidget,notifications_tiles.go,265,yes,from parts,kit.Button + widgets.Toolbar + widgets.Badge + widgets.StatusPipeline + widgets.Card,
+screens,notifReviewCriticalBtn,notifications_tiles.go,11,yes,from parts,kit.Button,
+screens,notifSevChip,notifications_tiles.go,23,yes,from parts,kit.Button,
+screens,notifListWidget,notifications_tiles.go,120,yes,from parts,widgets.Callout + widgets.Card + widgets.ShowMore + widgets.Badge + widgets.SpecSection,
+screens,notifUndoBar,notifications_tiles.go,25,yes,from parts,kit.Button + widgets.Callout,
+screens,notifyWhyDrawer,notifications_why.go,32,no,from parts,kit.Disclosure + kit.Link,
+screens,NotificationCenter,notifications_widget.go,21,no,from parts,widgets.Card,
+screens,notifWinsWidget,notifications_wins.go,16,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,notifWinsContent,notifications_wins.go,58,yes,from parts,widgets.Icon,
+screens,winsRow,notifications_wins.go,13,no,from parts,widgets.Icon,
+screens,renderLiveComponent,page_widget_ctx.go,18,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,paydayPreflightCard,payday_preflight.go,167,yes,from parts,kit.Button,
+screens,preflightBillRow,payday_preflight.go,20,yes,from parts,kit.Button,
+screens,PayeeAliasSection,payeealias_section.go,3,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,payeeAliasSection,payeealias_section.go,97,yes,from parts,widgets.Form + kit.TextField + kit.Button,
+screens,payeeAliasRow,payeealias_section.go,16,yes,from parts,kit.TextField + kit.Button,
+screens,PayeeCleanBody,payeeclean_modal.go,182,yes,from parts,kit.TextField + kit.Segmented + widgets.Form + kit.Button,
+screens,payeeCleanHistoryNode,payeeclean_modal.go,16,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,PayoffCalculatorPanel,payoffcalc.go,80,yes,from parts,widgets.SpecSection + widgets.Form + kit.TextField,
+screens,PlanScreen,plan.go,209,no,from parts,kit.Button,
+screens,planCreditCard,plan.go,8,no,from parts,kit.Link,
+screens,planQuestion,plan.go,21,yes,from parts,kit.Button,
+screens,PlanAddForm,plan_add_modal.go,168,yes,from parts,widgets.Form + kit.TextField + kit.Button,
+screens,planTile,planning.go,5,no,from parts,widgets.DashboardGrid,
+screens,planSection,planning.go,14,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,Planning,planning.go,551,no,from parts,charts.Line + widgets.Dialog + widgets.Form + kit.Select + kit.TextField + kit.Button + kit.Link,
+screens,RecurringRow,planning.go,108,no,from parts,widgets.Icon + widgets.RecordRow + widgets.Form + kit.Select + kit.TextField + kit.Button,
+screens,PlanRow,planning.go,85,yes,from parts,charts.Area + widgets.Menu + kit.Button,
+screens,detectedRecurringRow,planning.go,12,no,from parts,kit.Button,
+screens,forecastRealLine,planning_realdollars.go,9,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,retirementTile,planning_retirement.go,58,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,retirementResults,planning_retirement.go,89,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,retirementInputs,planning_retirement.go,22,no,from parts,kit.TextField,
+screens,Plans,plans.go,70,no,from parts,kit.Button,
+screens,planCard,plans.go,28,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,PriceAcceptCard,price_accept.go,86,yes,from parts,kit.Button,
+screens,provisionalNotice,provisional_notice.go,32,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,QuickAddBudgetImpact,quickadd_budget_impact.go,3,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,QuickAddBudgetImpactWithContext,quickadd_budget_impact.go,78,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,reconcileWorksheet,reconcile_worksheet.go,74,no,from parts,widgets.Card + widgets.Descriptions,
+screens,recurTile,recurring.go,6,no,from parts,widgets.DashboardGrid,
+screens,recurSection,recurring.go,14,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,recurStatChip,recurring.go,9,no,from parts,widgets.Stat,
+screens,addRecurringButton,recurring.go,12,yes,from parts,kit.Button,
+screens,RhythmSurface,recurring.go,123,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,rhySlot,recurring.go,3,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,rhySection,recurring.go,19,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,rhyHeroSection,recurring.go,29,no,from parts,kit.Button,
+screens,rhyStat,recurring.go,11,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,rhyOverdueSection,recurring.go,39,no,from parts,widgets.Icon,
+screens,rhyFindingsSection,recurring.go,58,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,rhyToolbar,recurring.go,30,no,from parts,kit.Button,
+screens,rhyDetectPrefsButton,recurring.go,6,yes,from parts,kit.Button,
+screens,rhySmartPayButton,recurring.go,6,yes,from parts,kit.Button,
+screens,rhyModeBadge,recurring.go,9,no,from parts,widgets.Badge,
+screens,Recurring,recurring.go,3,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,rhythmSurfaceFocused,recurring.go,3,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,rhyAgendaSection,recurring_agenda.go,52,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,rhyToggleBtn,recurring_agenda.go,8,no,from parts,kit.Button,
+screens,rhyAgendaCompact,recurring_agenda.go,53,no,from parts,kit.Button,
+screens,rhyAgendaCalendar,recurring_agenda.go,36,no,from parts,kit.Button,
+screens,rhyCalendarGrid,recurring_agenda.go,71,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,rhyAgendaRow,recurring_agenda.go,136,yes,from parts,widgets.Menu + kit.Button,
+screens,rhyProjectedClosing,recurring_agenda.go,34,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,rhyCalendarSection,recurring_calendar.go,106,yes,from parts,widgets.Calendar + kit.Button,
+screens,RecurringForm,recurring_form.go,186,yes,from parts,kit.Segmented + widgets.RecordRow + widgets.Form + kit.Select + kit.TextField,
+screens,priceCreepNotices,recurring_pricecreep.go,61,yes,from parts,kit.Button,
+screens,priceCreepNoticeRow,recurring_pricecreep.go,13,yes,from parts,kit.Button,
+screens,rhyReviewSection,recurring_review.go,216,yes,from parts,widgets.Pagination + kit.Button + kit.Link,
+screens,rhyWeakSignalsLink,recurring_review.go,7,yes,from parts,kit.Button,
+screens,rhyReviewCand,recurring_review.go,71,yes,from parts,kit.Button,
+screens,rhyEvidenceList,recurring_review.go,16,no,from parts,widgets.List,
+screens,rhyRosterSection,recurring_roster.go,148,yes,from parts,kit.Disclosure + kit.Select,
+screens,rhyLensBtn,recurring_roster.go,8,no,from parts,kit.Button,
+screens,rhyClaimRow,recurring_roster.go,124,yes,from parts,widgets.Menu + kit.Button,
+screens,rhyOverdueRow,recurring_rows.go,33,yes,from parts,kit.Button,
+screens,rhyFindingRow,recurring_rows.go,48,yes,from parts,widgets.Icon + kit.Button,
+screens,rhyTideline,recurring_tideline.go,137,no,reviewed,charts.Combo,Event marks for pay days and bills
+screens,rhyPinchNote,recurring_tideline.go,20,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,rhyTideEmpty,recurring_tideline.go,8,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,reportActionsMenu,reports_actions.go,41,yes,from parts,widgets.Menu,
+screens,Reports,reports_annual.go,8,no,from parts,widgets.Card,
+screens,reportController,reports_annual.go,1200,yes,reviewed,widgets.SpecSection + widgets.NewSectionNav,
+screens,rptaFig,reports_annual.go,11,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,rptaWin,reports_annual.go,5,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,rptaSub,reports_annual.go,3,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,rptaSubG,reports_annual.go,13,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,rptaSrcLink,reports_annual.go,4,no,from parts,kit.Link,
+screens,rptaTrendChart,reports_annual.go,26,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,rptaFactorRow,reports_annual.go,28,no,reviewed,kit.Meter,
+screens,rptaSection,reports_annual.go,3,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,rptaSectionWithAction,reports_annual.go,27,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,rptaAskBtn,reports_annual.go,12,yes,from parts,kit.Button,
+screens,rptaHistRow,reports_annual.go,38,yes,from parts,kit.Button,
+screens,rptaIndex,reports_annual.go,36,yes,reviewed,widgets.NewSectionNav,
+screens,rptaToolbar,reports_annual.go,136,no,reviewed,widgets.Toolbar + widgets.PeriodPicker,
+screens,rptaMonthDrill,reports_annual.go,18,yes,from parts,kit.Button,
+screens,rptaCatRow,reports_annual.go,37,yes,from parts,kit.Button,
+screens,rptaDrill,reports_drill.go,51,yes,from parts,kit.Button,
+screens,reportEventChips,reports_events.go,31,yes,from parts,kit.Button,
+screens,rptaMethodDrawer,reports_methodology.go,49,no,from parts,kit.Disclosure + widgets.List,
+screens,rptaProvFig,reports_provenance.go,43,yes,from parts,widgets.Popover + kit.Button,
+screens,reportRangePicker,reports_range.go,85,yes,from parts,kit.Select + kit.TextField,
+screens,rptaChartLegend,reports_sankey.go,6,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,rptaMoneyFlowSVG,reports_sankey.go,67,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,rptaFlowView,reports_sankey.go,25,yes,reviewed,charts.Sankey,
+screens,savedReportsControl,reports_saved.go,95,yes,from parts,widgets.Dialog + kit.TextField + kit.Select + widgets.Form + kit.Button,
+screens,rptTile,reports_screen.go,6,no,from parts,widgets.DashboardGrid,
+screens,rptSection,reports_screen.go,14,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,rptChip,reports_screen.go,10,no,from parts,widgets.Stat,
+screens,reportUnavailableSection,reports_screen.go,5,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,customFieldSpendSection,reports_screen.go,90,no,from parts,kit.Progress + kit.Select,
+screens,investmentPerformanceSection,reports_screen.go,69,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,deductibleRow,reports_screen.go,25,yes,from parts,kit.Button,
+screens,deductibleSection,reports_screen.go,74,no,from parts,kit.Progress,
+screens,reportMoneyFlowSection,reports_sections.go,73,yes,from parts,widgets.Table,
+screens,reportMotionSection,reports_sections.go,283,yes,from parts,charts.Area + widgets.Table,
+screens,reportCategoriesSection,reports_sections.go,120,yes,from parts,widgets.Icon + kit.Disclosure + kit.Button,
+screens,reportWhereSection,reports_sections.go,127,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,reportAppendixSection,reports_sections.go,32,yes,from parts,kit.Disclosure,
+screens,reportMetricsModal,reports_sections.go,17,yes,from parts,widgets.Dialog,
+screens,reportToolbar,reports_sections.go,5,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,reportDownloadButton,reports_sections.go,5,yes,from parts,widgets.Icon + kit.Button,
+screens,reportSnapshotControl,reports_snapshots.go,99,yes,from parts,widgets.Dialog + kit.Select + kit.Button,
+screens,spendMixSection,reports_spendmix.go,57,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,spendMixBlock,reports_spendmix.go,44,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,budgetVarianceBlock,reports_spendmix.go,47,no,from parts,widgets.DataTable + widgets.Table,
+screens,taxDepthSection,reports_tax.go,8,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,taxDepthContent,reports_tax.go,71,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,taxScheduleTable,reports_tax.go,61,no,from parts,widgets.Table + kit.Button,
+screens,taxGainsBlock,reports_tax.go,66,no,from parts,widgets.Table,
+screens,taxEstimateBlock,reports_tax.go,88,no,from parts,kit.TextField,
+screens,rptaVitalsSection,reports_vitals.go,122,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,rptaVital,reports_vitals.go,15,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,rptaVitalMeter,reports_vitals.go,21,no,from parts,kit.Meter,
+screens,reviewGroupRow,review_rows.go,86,yes,from parts,kit.Select + kit.TextField + kit.Button,
+screens,reviewContextBand,review_rows.go,116,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,reviewCurrencyTotalsNode,review_rows.go,18,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,reviewMoneyNode,review_rows.go,7,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,mapTxnRows,review_rows.go,11,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,reviewScanStrip,review_rows.go,62,yes,from parts,kit.Button,
+screens,reviewLoanPaymentGroup,review_surface.go,15,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,reviewLoanPaymentRow,review_surface.go,11,yes,from parts,kit.Button,
+screens,ReviewSurfaceBody,review_surface.go,11,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,useLoanPayments,review_surface.go,33,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,reviewSurfaceReady,review_surface.go,4,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,render,review_surface.go,40,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,reviewEmptyView,review_surface.go,7,yes,from parts,kit.Button,
+screens,reviewModeHeader,review_surface.go,9,yes,from parts,kit.Segmented,
+screens,reviewAISetup,review_surface.go,1,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,reviewKeyboardDisclosure,review_surface.go,6,no,from parts,kit.Disclosure,
+screens,reviewScopeStrip,review_surface.go,23,yes,from parts,kit.Segmented,
+screens,reviewIntro,review_surface.go,7,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,reviewBulkView,review_surface.go,15,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,reviewBulkBody,review_surface.go,28,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,reviewBulkTier,review_surface.go,40,yes,from parts,kit.Button,
+screens,reviewBulkFooter,review_surface.go,28,yes,from parts,kit.Button,
+screens,reviewSingleView,review_surface.go,6,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,reviewSingleBody,review_surface.go,7,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,reviewSingleCard,review_surface.go,23,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,reviewSingleAssignment,review_surface.go,43,yes,from parts,kit.Select,
+screens,reviewCommitScope,review_surface.go,24,yes,from parts,kit.Segmented,
+screens,reviewSingleLinks,review_surface.go,12,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,reviewSingleActions,review_surface.go,19,yes,from parts,kit.Button,
+screens,reviewSingleFooter,review_surface.go,20,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,reviewAISetupLink,review_surface.go,6,no,from parts,kit.Link,
+screens,reviewDestinationLink,review_surface.go,13,no,from parts,kit.Link,
+screens,reviewConfirmAll,review_surface.go,28,yes,reviewed,widgets.Dialog,"An alert dialog, in place of the inline question"
+screens,goalsRoundUpCard,roundups_card.go,98,no,from parts,kit.Button,
+screens,goalRoundUpJar,roundups_card.go,32,no,from parts,widgets.Icon,
+screens,roundupConfigToolbarButton,roundups_card.go,8,no,from parts,kit.Button,
+screens,goalsRoundUpConfigModal,roundups_card.go,18,no,from parts,widgets.Dialog,
+screens,roundupConfigForm,roundups_card.go,210,yes,from parts,kit.TextField + widgets.Icon + widgets.Badge + widgets.SpecSection + kit.Select + kit.Switch + kit.Button,
+screens,RuleAddForm,ruleaddform.go,3,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,ruleAddForm,ruleaddform.go,327,yes,from parts,kit.TextField + kit.Select + widgets.Form + kit.Button,
+screens,condSlotRow,ruleaddform.go,49,no,from parts,kit.Select + kit.TextField,
+screens,Rules,rules.go,560,no,from parts,widgets.Card + widgets.Icon + kit.Button,
+screens,ruleBillAccountPicker,rules.go,15,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,SuggestionRow,rules.go,15,yes,from parts,kit.Button,
+screens,RuleRow,rules.go,186,yes,reviewed,widgets.SortableList + widgets.RecordRow,
+screens,rulesSmartSection,rules.go,39,no,from parts,widgets.RecordRow + kit.Button,
+screens,smartSuggestionRow,rules.go,12,yes,from parts,kit.Button,
+screens,TxnSavedViewsMenu,savedviews.go,45,yes,from parts,widgets.Popover + widgets.Icon + kit.Button,
+screens,savedViewsMenuBody,savedviews.go,59,no,from parts,widgets.Icon + kit.Button,
+screens,saveViewForm,savedviews.go,46,yes,from parts,kit.TextField + kit.Button,
+screens,savedViewRow,savedviews.go,157,yes,from parts,widgets.Icon + kit.Button,
+screens,savedViewAlertForm,savedviews.go,53,yes,from parts,kit.TextField + kit.Button,
+screens,savedViewPinnedTile,savedviews.go,49,yes,from parts,widgets.Icon + widgets.DashboardGrid + kit.Button,
+screens,scopeChip,scopeselector.go,18,yes,from parts,kit.Button,
+screens,scopeAcctRow,scopeselector.go,13,yes,from parts,kit.TextField,
+screens,ScopeSelector,scopeselector.go,261,yes,from parts,widgets.Dialog + kit.TextField + widgets.Form + kit.Select + kit.Button,
+screens,scoreRingNode,scorering.go,40,no,reviewed,charts.Gauge,Ring
+screens,stat,screens.go,6,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,ServiceAddForm,serviceaddform.go,3,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,serviceAddForm,serviceaddform.go,105,yes,from parts,widgets.Form + kit.TextField + kit.Select,
+screens,SettingsScreen,settings_route.go,6,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,SetupWizard,setup.go,381,no,from parts,widgets.Card + widgets.Form + kit.Select + kit.TextField + kit.Button,
+screens,setupStepDots,setup.go,40,no,reviewed,widgets.Stepper,
+screens,weekOption,setup.go,3,no,from parts,kit.Select,
+screens,acctTypeOption,setup.go,3,no,from parts,kit.Select,
+screens,SmartHub,smart.go,6,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,smartInsightsTriage,smart.go,108,yes,from parts,kit.Segmented + kit.Select + kit.TextField,
+screens,smartInsightsPager,smart.go,77,yes,from parts,kit.Button,
+screens,smartInsightsSection,smart.go,33,no,from parts,widgets.Card + widgets.Badge + widgets.SpecSection,
+screens,smartManageSection,smart.go,36,no,from parts,widgets.Card + widgets.Badge + widgets.SpecSection,
+screens,smartCatalogGroup,smart.go,23,yes,from parts,kit.Disclosure + widgets.Badge,
+screens,smartManageControls,smart.go,69,yes,from parts,kit.Button + kit.Segmented + widgets.List + widgets.RecordRow,
+screens,smartPageGroup,smart.go,11,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,tierBadge,smart.go,17,no,from parts,widgets.Badge,
+screens,smartFeatureRow,smart.go,73,yes,from parts,kit.Switch + kit.Select + kit.Button,
+screens,smartBadge,smart_affordances.go,15,yes,reviewed,widgets.Badge,
+screens,smartBadgeFor,smart_affordances.go,17,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,smartTooltip,smart_affordances.go,21,yes,from parts,widgets.Popover + kit.Button,
+screens,smartTooltipFor,smart_affordances.go,6,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,smartSectionAction,smart_affordances.go,6,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,smartSectionActionBtn,smart_affordances.go,11,yes,from parts,kit.Button,
+screens,smartFieldAssistInner,smart_affordances.go,18,yes,from parts,kit.Button,
+screens,SmartFieldAssist,smart_affordances.go,14,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,smartFieldAssist,smart_affordances.go,3,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,smartEmptyStateInner,smart_affordances.go,13,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,smartEmptyStateFor,smart_affordances.go,13,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,smartOverlay,smart_affordances.go,33,yes,from parts,widgets.Popover + kit.Button,
+screens,smartOverlayFor,smart_affordances.go,16,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,smartGlyph,smart_brand.go,11,no,from parts,widgets.Icon,
+screens,tierChip,smart_brand.go,12,no,from parts,widgets.Badge,
+screens,tierIcon,smart_brand.go,3,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,smartBrandHeader,smart_brand.go,13,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,smartInsightCard,smart_card.go,258,yes,reviewed,widgets.Card,
+screens,smartInsightList,smart_card.go,8,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,smartStripList,smart_card.go,10,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,smartDigestList,smart_card.go,10,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,SmartDigestDriver,smart_digest_driver.go,73,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,smartDigestRow,smart_digest_driver.go,54,yes,from parts,widgets.List + widgets.RecordRow + kit.Switch + kit.Select,
+screens,SmartDigestSection,smart_digest_driver.go,24,no,from parts,widgets.Card + widgets.Badge + widgets.SpecSection,
+screens,smartExplainBlock,smart_explain.go,61,yes,from parts,kit.Button,
+screens,smartRowHintInner,smart_rowhint.go,42,yes,from parts,widgets.Icon + kit.Button,
+screens,smartRowHintFor,smart_rowhint.go,15,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,smartRowInsights,smart_rowinsights.go,20,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,smartInsightExplain,smart_rowinsights.go,13,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,smartRowInsightsFor,smart_rowinsights.go,29,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,SmartStrip,smart_strip.go,181,yes,from parts,widgets.Card + widgets.Icon + widgets.Menu + kit.Button,
+screens,smartStripSlot,smart_strip.go,4,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,SmartStripForPath,smart_strip.go,7,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,SmartPeekForPath,smart_strip.go,10,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,smartPeekTrigger,smart_strip.go,75,yes,from parts,widgets.Icon + kit.Button,
+screens,SmartSurface,smart_surface.go,165,no,reviewed,widgets.List + widgets.Card,
+screens,smartCatalogDeferred,smart_surface.go,9,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,smartAIControl,smartai.go,114,yes,from parts,kit.TextField + kit.Button,
+screens,smartReceiptCard,smartai.go,60,yes,from parts,kit.Button,
+screens,smartAIFeatureNode,smartai.go,11,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,smartAISection,smartai.go,23,no,from parts,widgets.Card,
+screens,SplitEditor,split_editor.go,33,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,splitEditorContent,split_editor.go,61,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,splitErrorNode,split_editor.go,6,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,splitModeToggle,split_editor.go,10,yes,from parts,kit.Button,
+screens,splitDraftStatus,split_editor.go,13,yes,from parts,kit.Button,
+screens,splitEditorModal,split_editor.go,22,yes,from parts,widgets.Form + kit.Button,
+screens,splitEditorInline,split_editor.go,18,yes,from parts,kit.Button,
+screens,splitColumnLabels,split_editor.go,15,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,splitReceiptAction,split_editor.go,8,yes,from parts,kit.Button,
+screens,splitClearButton,split_editor.go,8,yes,from parts,kit.Button,
+screens,splitRow,split_editor.go,66,yes,from parts,kit.Select + kit.TextField + kit.Button,
+screens,Split,split_screen.go,292,no,from parts,widgets.Card + widgets.FlowSteps + widgets.RecordRow + kit.Select + kit.TextField + kit.Button,
+screens,settleTransferRow,split_screen.go,11,yes,from parts,kit.Button,
+screens,SplitMemberRow,split_screen.go,22,yes,from parts,widgets.RecordRow + kit.TextField,
+screens,SpotlightHost,spotlight_host.go,48,yes,reviewed,widgets.NewSpotlight,
+screens,StandingPanel,standing_panel.go,92,yes,from parts,kit.TextField + kit.Button,
+screens,standingRow,standing_panel.go,9,yes,from parts,kit.Button,
+screens,StudioHub,studio.go,42,yes,from parts,kit.Segmented,
+screens,Studio,studio.go,1,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,studioBuilderPanel,studio.go,1,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,studioFormulasPanel,studio.go,1,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,studioFieldsPanel,studio.go,4,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,studioWorkflowsPanel,studio.go,1,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,studioManagerPanel,studio.go,1,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,studioPagesPanel,studio.go,120,yes,from parts,widgets.Card + widgets.Form + kit.TextField + kit.Button,
+screens,studioPageRow,studio.go,59,yes,from parts,widgets.Menu + kit.Button + kit.Link,
+screens,studioDesignerPanel,studio_designer.go,259,yes,from parts,widgets.Card,
+screens,studioTextField,studio_designer.go,21,yes,from parts,kit.TextField,
+screens,studioSelectField,studio_designer.go,17,yes,from parts,kit.Select,
+screens,studioSegField,studio_designer.go,6,yes,from parts,kit.Segmented,
+screens,studioTypeCard,studio_designer.go,16,yes,from parts,widgets.Icon + kit.Button,
+screens,studioButton,studio_designer.go,12,yes,from parts,kit.Button,
+screens,studioDesignerForm,studio_designer.go,115,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,studioSection,studio_designer.go,6,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,studioMetricPicker,studio_designer.go,26,yes,from parts,kit.Select,
+screens,studioBlocksEditor,studio_designer.go,22,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,studioBlockRow,studio_designer.go,84,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,stuTile,studio_formulas.go,6,no,from parts,widgets.DashboardGrid,
+screens,StudioFormulas,studio_formulas.go,123,no,from parts,widgets.Card + widgets.Form + kit.TextField + kit.Button,
+screens,studioMoleculeRow,studio_formulas.go,99,yes,from parts,kit.TextField + kit.Button,
+screens,subsPrefsButton,subs_prefs_modal.go,10,yes,from parts,kit.Button,
+screens,SubsDetectPrefsForm,subs_prefs_modal.go,112,yes,from parts,kit.Button + kit.Select,
+screens,rhyWeakSignalsSection,subs_prefs_modal.go,23,no,from parts,widgets.List,
+screens,rhyHiddenSection,subs_prefs_modal.go,16,no,from parts,widgets.List,
+screens,rhyHiddenRow,subs_prefs_modal.go,14,yes,from parts,kit.Button + widgets.List,
+screens,subConfidenceChip,subscriptions_confidence.go,19,no,from parts,widgets.Badge,
+screens,SubsReviewInbox,subscriptions_confidence.go,15,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,subsReviewInboxRow,subscriptions_confidence.go,44,yes,from parts,widgets.Badge + kit.Button,
+screens,subsConfExcludedNote,subscriptions_confidence.go,7,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,SubscriptionsPanel,subscriptions_screen.go,855,no,from parts,widgets.Card + widgets.Icon + kit.Button,
+screens,Subscriptions,subscriptions_screen.go,3,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,SubscriptionRow,subscriptions_screen.go,222,yes,from parts,widgets.Menu + kit.TextField + kit.Button + kit.Link,
+screens,subShareBar,subscriptions_screen.go,27,no,reviewed,kit.Meter,"One share of a total, so a single bar"
+screens,netChangeSummary,subscriptions_screen.go,20,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,IgnoredSubscriptionRow,subscriptions_screen.go,25,yes,from parts,kit.Button,
+screens,SubsDetectCatRow,subscriptions_screen.go,27,yes,from parts,kit.TextField,
+screens,SubsDetectAcctTypeRow,subscriptions_screen.go,27,yes,from parts,kit.TextField,
+screens,subsCrossLinks,subscriptions_screen.go,12,no,from parts,kit.Link,
+screens,subsBackLink,subscriptions_screen.go,4,no,from parts,kit.Link,
+screens,surfaceTiles,surface_tiles.go,16,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,budgetsSweepCard,sweep_card.go,131,yes,from parts,kit.Button,
+screens,sweepHold,sweep_card.go,5,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,budgetsSweepConfigModal,sweep_card.go,17,no,from parts,widgets.Dialog,
+screens,sweepConfigForm,sweep_card.go,7,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,sweepConfigFormReady,sweep_card.go,137,yes,from parts,kit.Select + widgets.Form + kit.TextField + kit.Button,
+screens,sweepBudgetCheckRow,sweep_card.go,19,yes,from parts,kit.TextField,
+screens,SyncScreen,sync_route.go,6,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,TaskEditForm,task_edit_form.go,344,yes,from parts,widgets.Callout + widgets.Icon + widgets.Badge + kit.Select + kit.TextField + widgets.Form + kit.Button,
+screens,taskParseHint,task_parsehint.go,99,yes,from parts,kit.Button,
+screens,taskAccountLinkPicker,taskaddform.go,10,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,TaskAddForm,taskaddform.go,3,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,taskAddForm,taskaddform.go,286,yes,from parts,widgets.Icon + kit.Select + kit.TextField + widgets.Form + kit.Button,
+screens,ThemeEditor,theme_editor.go,410,yes,reviewed,widgets.Form + kit.ColorField + ds.Bind,
+screens,themeFontOptions,theme_editor.go,20,no,from parts,kit.Select,
+screens,themeFontRow,theme_editor.go,17,yes,from parts,kit.Button,
+screens,themeColorField,theme_editor.go,18,yes,from parts,kit.TextField,
+screens,TaskRow,todo.go,280,yes,reviewed,widgets.RecordRow + widgets.SortableList,
+screens,todoPriorityTag,todo.go,10,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,TaskBoardView,todo_board.go,81,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,BoardCard,todo_board.go,88,yes,from parts,widgets.Icon + kit.Button,
+screens,boardEmptyColumn,todo_board.go,22,yes,from parts,kit.Button,
+screens,todoBulkBar,todo_bulk.go,101,yes,from parts,widgets.Callout + kit.Select + kit.Button,
+screens,TodoCalDayChip,todo_calendar.go,17,yes,from parts,kit.Button,
+screens,TodoCalAddBtn,todo_calendar.go,11,yes,from parts,widgets.Icon + kit.Button,
+screens,todoCalendarView,todo_calendar.go,49,no,from parts,widgets.Calendar,
+screens,todoSuggestStrip,todo_suggest.go,3,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,todoSuggestStripAt,todo_suggest.go,78,no,from parts,widgets.Icon + widgets.Badge + kit.Button,
+screens,todoSuggestRow,todo_suggest.go,39,yes,from parts,widgets.Icon + kit.Button,
+screens,todoSummaryWidget,todo_tiles.go,80,yes,from parts,widgets.Icon + widgets.Badge + widgets.StatusPipeline + kit.Progress + widgets.Card + kit.Button,
+screens,todoToolbarWidget,todo_tiles.go,437,yes,from parts,widgets.FilterBar + widgets.Icon + widgets.Menu + kit.Segmented + widgets.DashboardGrid + kit.Select + kit.Button,
+screens,todoListWidget,todo_tiles.go,507,yes,from parts,widgets.Callout + widgets.Card + widgets.Icon + widgets.Pagination + widgets.Badge + widgets.SpecSection + kit.Button,
+screens,Todo,todo_widget.go,7,no,from parts,widgets.Card,
+screens,todoTabBody,todo_widget.go,8,yes,from parts,widgets.Tabs,
+screens,todoHub,todo_widget.go,92,yes,reviewed,widgets.Tabs + widgets.Board + widgets.Calendar,
+screens,merchantContextPanel,transaction_edit_form.go,8,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,sparklineSVG,transaction_edit_form.go,15,no,reviewed,charts.Sparkline,
+screens,receiptThumbnails,transaction_edit_form.go,8,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,receiptThumb,transaction_edit_form.go,14,yes,reviewed,h.Img,
+screens,TransactionEditForm,transaction_edit_form.go,9,yes,from parts,widgets.Callout,
+screens,transactionEditForm,transaction_edit_form.go,4,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,render,transaction_edit_form.go,44,no,from parts,widgets.Form,
+screens,txnEditAmount,transaction_edit_form.go,12,yes,from parts,kit.TextField,
+screens,txnEditPayee,transaction_edit_form.go,9,yes,from parts,kit.TextField,
+screens,txnEditDate,transaction_edit_form.go,9,yes,from parts,kit.TextField,
+screens,txnEditDirection,transaction_edit_form.go,30,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,txnEditCategory,transaction_edit_form.go,38,yes,from parts,kit.Select,
+screens,categoryNode,transaction_edit_form.go,29,no,from parts,widgets.Badge,
+screens,txnEditDetails,transaction_edit_form.go,29,yes,from parts,kit.TextField,
+screens,moreNodes,transaction_edit_form.go,25,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,txnEditTools,transaction_edit_form.go,19,yes,from parts,widgets.Menu,
+screens,toolsNode,transaction_edit_form.go,7,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,txnEditAttachments,transaction_edit_form.go,7,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,txnEditSplits,transaction_edit_form.go,19,yes,from parts,kit.Money,
+screens,txnEditAccount,transaction_edit_form.go,3,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,txnEditMovement,transaction_edit_form.go,4,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,txnEditMissing,transaction_edit_form.go,6,yes,from parts,widgets.Callout + kit.Button,
+screens,txnSimilarOffer,transaction_edit_form.go,25,yes,from parts,kit.Button,
+screens,TxnEditDeleteFooter,transaction_edit_form.go,6,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,txnEditDeleteFooter,transaction_edit_form.go,29,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,txnEditDeleteButton,transaction_edit_form.go,6,yes,from parts,kit.Button,
+screens,accountField,transaction_edit_form.go,3,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,txnEditAccountView,transaction_edit_form.go,33,yes,from parts,kit.TextField,
+screens,classifyField,transaction_edit_form.go,4,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,txnEditMovementView,transaction_edit_form.go,55,yes,from parts,kit.TextField,
+screens,classifyDebtClaim,transaction_edit_form.go,9,yes,from parts,kit.TextField,
+screens,TransactionSplitForm,transaction_split_form.go,3,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,transactionSplitForm,transaction_split_form.go,122,yes,from parts,widgets.Callout,
+screens,txnCalendarWidget,transactions_calendar.go,40,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,txnCalCalendar,transactions_calendar.go,118,yes,reviewed,widgets.Calendar,
+screens,txnCalWeekHeader,transactions_calendar.go,8,yes,reviewed,widgets.Calendar,WeekLabel
+screens,txnCalWeekRow,transactions_calendar.go,11,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,txnCalWeekTotal,transactions_calendar.go,10,yes,reviewed,widgets.Calendar,Week slot
+screens,txnCalOverflow,transactions_calendar.go,32,no,from parts,kit.Disclosure,
+screens,txnCalMonthCell,transactions_calendar.go,64,yes,from parts,kit.Button,
+screens,txnCalGhostMarker,transactions_calendar.go,5,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,txnCalPreviewOverlay,transactions_calendar_preview.go,10,no,from parts,widgets.Dialog,
+screens,txnCalPreviewContent,transactions_calendar_preview.go,21,yes,from parts,kit.Button,
+screens,txnCalPreviewBody,transactions_calendar_preview.go,22,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,txnDateScope,transactions_scopebar.go,202,yes,reviewed,widgets.PeriodPicker + widgets.DateRangePicker,
+screens,txnViewToggle,transactions_scopebar.go,21,yes,from parts,widgets.Tabs,
+screens,StatementReviewSheet,transactions_statement_review.go,119,yes,from parts,kit.Button + widgets.Descriptions + widgets.Dialog,
+screens,withFieldLabel,transactions_tiles.go,3,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,filterSelect,transactions_tiles.go,5,no,from parts,kit.Select,
+screens,dateField,transactions_tiles.go,16,no,from parts,kit.TextField,
+screens,amountField,transactions_tiles.go,12,no,from parts,kit.NumberField,
+screens,FilterPill,transactions_tiles.go,21,yes,from parts,kit.Button,
+screens,filterMultiGroup,transactions_tiles.go,10,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,filterSearchGroup,transactions_tiles.go,50,yes,from parts,kit.TextField,
+screens,filterGroup,transactions_tiles.go,51,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,filterGroupDisclosure,transactions_tiles.go,5,yes,from parts,kit.Button,
+screens,txnInterpretRow,transactions_tiles.go,8,yes,from parts,widgets.Icon + kit.Button,
+screens,txnCustomTextFilter,transactions_tiles.go,4,yes,from parts,kit.TextField,
+screens,txnBulkPickerPopup,transactions_tiles.go,10,yes,from parts,kit.TextField,
+screens,txnBulkTagEditor,transactions_tiles.go,6,yes,from parts,kit.Button + kit.TextField,
+screens,toolbarIconLink,transactions_tiles.go,3,no,from parts,kit.Button,
+screens,txnBulkActionGroup,transactions_tiles.go,8,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,txnPresetChip,transactions_tiles.go,16,yes,from parts,kit.Button,
+screens,txnPresetRow,transactions_tiles.go,18,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,txnToolbarWidget,transactions_tiles.go,29,yes,from parts,widgets.DashboardGrid,
+screens,txnToolbarControls,transactions_tiles.go,66,yes,from parts,widgets.FilterBar,
+screens,txnNoiseToggles,transactions_tiles.go,61,yes,from parts,kit.TextField,
+screens,txnSaveFilterInline,transactions_tiles.go,27,yes,from parts,widgets.Icon + kit.Button,
+screens,txnToolbarAdd,transactions_tiles.go,23,yes,from parts,widgets.Menu,
+screens,txnToolbarReview,transactions_tiles.go,8,yes,from parts,kit.Button,
+screens,txnToolbarMore,transactions_tiles.go,52,yes,from parts,widgets.Menu,
+screens,txnToolbarCustomFilter,transactions_tiles.go,45,yes,reviewed,widgets.FilterBar,
+screens,txnToolbarFilterPanel,transactions_tiles.go,76,yes,from parts,widgets.Callout,
+screens,txnToolbarInterpret,transactions_tiles.go,28,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,txnToolbarCount,transactions_tiles.go,11,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,txnResponsiveToolbar,transactions_tiles.go,5,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,txnToolbarFoot,transactions_tiles.go,3,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,txnTopActions,transactions_tiles.go,3,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,TxnColumnsBody,transactions_tiles.go,29,yes,from parts,kit.TextField,
+screens,txnBulkPickerOptionRow,transactions_tiles.go,7,yes,from parts,kit.Button,
+screens,txnBulkCategoryPicker,transactions_tiles.go,8,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,txnBulkPicker,transactions_tiles.go,81,yes,from parts,kit.Button,
+screens,txnBulkBarWidget,transactions_tiles.go,87,yes,from parts,widgets.Menu,
+screens,txnBulkBarContent,transactions_tiles.go,36,yes,from parts,kit.Button + widgets.DashboardGrid,
+screens,txnBulkDeleteButton,transactions_tiles.go,13,no,from parts,kit.Button,
+screens,txnBulkOwnerPicker,transactions_tiles.go,51,yes,from parts,widgets.Dialog + kit.Button,
+screens,txnBulkOwnerOption,transactions_tiles.go,6,yes,from parts,kit.Button,
+screens,Transactions,transactions_widget.go,7,no,from parts,widgets.Callout + widgets.Card,
+screens,transactionsSurface,transactions_widget.go,32,yes,from parts,kit.Link,
+screens,txnPlacement,transactions_widget.go,10,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,txnReceiptPreviewOverlay,transactions_widget.go,23,no,reviewed,widgets.Dialog,With h.Img; Widgets#173 tracks a full viewer
+screens,txnTableWidget,transactions_widget.go,20,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,useTxnTableRows,transactions_widget.go,36,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,txnTableBody,transactions_widget.go,39,yes,from parts,widgets.DataTable,
+screens,txnTableEmptyBody,transactions_widget.go,10,no,from parts,widgets.DataTable,
+screens,txnTableRegion,transactions_widget.go,21,yes,reviewed,widgets.DataTable,
+screens,txnTableScopedCountFacts,transactions_widget.go,23,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,txnTableCountFacts,transactions_widget.go,4,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,txnTableFactsBand,transactions_widget.go,11,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,txnTagChip,transactions_widget.go,13,yes,from parts,kit.Button,
+screens,txnFrameRow,transactions_widget.go,42,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,txnFrameRowCells,transactions_widget.go,24,yes,from parts,widgets.Table,
+screens,txnRowSelectionCell,transactions_widget.go,6,yes,reviewed,widgets.DataTable,Selection
+screens,txnRowDescriptionCell,transactions_widget.go,48,yes,from parts,widgets.Table + kit.Button,
+screens,txnRowDescriptionBadge,transactions_widget.go,21,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,txnRowTags,transactions_widget.go,14,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,txnRowAccountCell,transactions_widget.go,7,no,from parts,widgets.Table,
+screens,txnRowCategoryCell,transactions_widget.go,17,yes,from parts,widgets.Table,
+screens,txnRowActionsCell,transactions_widget.go,5,yes,from parts,widgets.Table,
+screens,txnCategoryChoose,transactions_widget.go,10,yes,from parts,kit.Button,
+screens,txnWhoHeader,transactions_widget.go,3,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,txnWhoCell,transactions_widget.go,3,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,txnWhoCellWithColors,transactions_widget.go,14,no,from parts,widgets.AvatarGroup + widgets.Avatar + widgets.Table,
+screens,txnWhoCellForRow,transactions_widget.go,13,no,from parts,widgets.Table,
+screens,txnRowMenu,transactions_widget.go,12,no,from parts,widgets.Menu,
+screens,transferLeakNotice,transfer_leak.go,51,yes,from parts,kit.Button,
+screens,TransferReviewBody,transfer_review.go,215,yes,from parts,widgets.Form + kit.Button,
+screens,transferReviewBatch,transfer_review.go,88,yes,from parts,kit.TextField,
+screens,transferReviewUnpairedRow,transfer_review.go,23,yes,from parts,kit.Button,
+screens,transferReviewUnpairedSection,transfer_review.go,21,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,txnCatSuggestChip,txn_catsuggest_chip.go,57,yes,from parts,kit.Button,
+screens,CatSuggestBody,txn_catsuggest_modal.go,103,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,catSuggestForm,txn_catsuggest_modal.go,37,yes,from parts,widgets.Callout + kit.TextField + kit.Select + widgets.Form,
+screens,catSuggestEvidence,txn_catsuggest_modal.go,12,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,catSuggestAIAction,txn_catsuggest_modal.go,11,yes,from parts,kit.Button,
+screens,catSuggestBatch,txn_catsuggest_modal.go,7,yes,from parts,kit.TextField,
+screens,txnCountLine,txn_countline.go,3,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,txnCountLineComponent,txn_countline.go,147,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,txnSearchAllDatesAction,txn_countline.go,7,no,from parts,kit.Button,
+screens,txnCountRoot,txn_countline.go,5,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,txnCountFigure,txn_countline.go,38,no,from parts,kit.Button,
+screens,txnCategoryBreakdown,txn_countline.go,3,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,txnCategoryBreakdownComponent,txn_countline.go,46,yes,reviewed,charts.ShareBar + widgets.Popover,OnPick filters by category
+screens,txnCategoryPopoverItem,txn_countline.go,4,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,txnCategorySegment,txn_countline.go,27,yes,from parts,kit.Button,
+screens,txnCategoryListItem,txn_countline.go,29,yes,from parts,kit.Button,
+screens,txnSecondaryFact,txn_countline.go,3,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,TxnDraftHint,txn_draft_hint.go,54,yes,from parts,widgets.Callout,
+screens,txnDraftSentenceInput,txn_draft_hint.go,14,yes,from parts,kit.TextField,
+screens,txnDraftAIAction,txn_draft_hint.go,10,yes,from parts,kit.Button,
+screens,txnDraftOffer,txn_draft_hint.go,9,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,txnRowInfo,txn_flags.go,62,yes,from parts,widgets.Dialog + kit.Button,
+screens,txnRowInfoPreview,txn_flags.go,44,no,from parts,widgets.Callout + kit.Button,
+screens,txnFlagChip,txn_flags.go,48,yes,from parts,widgets.Icon + widgets.Dialog + kit.Button,
+screens,txnSpikeEvidence,txn_flags.go,13,no,from parts,widgets.List,
+screens,txnRowClearedGlyph,txn_flags.go,5,no,from parts,widgets.Icon,
+screens,txnRowNote,txn_flags.go,9,yes,from parts,widgets.Icon,
+screens,txnFollowUpItem,txn_followup.go,36,yes,from parts,widgets.Icon + kit.Button,
+screens,txnFollowUpChip,txn_followup.go,104,no,reviewed,widgets.HoverCard,
+screens,txnFollowUpTodoLink,txn_followup.go,6,no,from parts,kit.Link,
+screens,TxnHistoryPanel,txn_history_panel.go,3,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,txnHistoryPanel,txn_history_panel.go,99,yes,from parts,widgets.Callout + kit.Button,
+screens,txnHistTfButton,txn_history_panel.go,9,yes,from parts,kit.Button,
+screens,TxnKeyHelpHost,txn_key_help.go,24,yes,from parts,widgets.Dialog,
+screens,txnKeyHelpBody,txn_key_help.go,28,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,toolbarIconBtnTitled,txn_lenschip.go,19,no,from parts,widgets.Icon + kit.Button,
+screens,TxnLinkBody,txn_link.go,53,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,txnLinkMissing,txn_link.go,7,yes,from parts,kit.Button,
+screens,txnLinkSummary,txn_link.go,7,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,txnLinkMode,txn_link.go,9,yes,from parts,kit.Segmented,
+screens,txnLinkSubscriptionPicker,txn_link.go,12,yes,from parts,kit.Select,
+screens,txnLinkBillPicker,txn_link.go,20,yes,from parts,kit.TextField,
+screens,txnLinkPreview,txn_link.go,15,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,txnLinkFooter,txn_link.go,16,yes,from parts,kit.Button,
+screens,txnMark,txn_marks.go,50,yes,from parts,widgets.Dialog + kit.Button,
+screens,txnNoMatch,txn_nomatch.go,46,yes,from parts,widgets.Callout + kit.Button + kit.Link,
+screens,txnScheduledGhostRow,txn_nomatch.go,13,yes,reviewed,widgets.List + widgets.RecordRow,"Shown above the ledger, not as rows in it"
+screens,txnScheduledTableRow,txn_nomatch.go,14,yes,reviewed,widgets.List + widgets.RecordRow,"Shown above the ledger, not as rows in it"
+screens,txnScheduledGhostMenu,txn_nomatch.go,14,yes,from parts,widgets.Menu + kit.Button,
+screens,txnPageCategoryPicker,txn_page_categorypicker.go,18,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,RefundPairBody,txn_refundpair.go,105,yes,from parts,kit.Select + kit.Button,
+screens,txnSelectAllHeader,txn_selectall_header.go,76,yes,reviewed,widgets.DataTable,Selection
+screens,TxnWhoField,txn_shared_form.go,36,no,from parts,widgets.AvatarGroup + kit.TextField + widgets.Avatar + kit.MultiSelect,
+screens,TxnDirectionToggle,txn_shared_form.go,3,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,txnDirectionToggle,txn_shared_form.go,25,yes,from parts,kit.TextField,
+screens,txnDirectionOption,txn_shared_form.go,21,yes,from parts,kit.Button,
+screens,TxnNewCategoryAction,txn_shared_form.go,6,no,from parts,widgets.Icon + kit.Button,
+screens,TxnSharedForm,txn_shared_form.go,3,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,txnSharedForm,txn_shared_form.go,34,yes,from parts,kit.Disclosure,
+screens,TxnSmartCatBody,txn_smartcat.go,86,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,txnSmartCatContent,txn_smartcat.go,46,yes,from parts,kit.Segmented,
+screens,txnSmartCatButton,txn_smartcat.go,8,yes,from parts,kit.Button,
+screens,txnSmartCatResults,txn_smartcat.go,25,yes,from parts,widgets.Callout,
+screens,txnSmartCatConnect,txn_smartcat.go,4,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,smartCatConnectLink,txn_smartcat.go,11,no,from parts,kit.Link,
+screens,txnSmartCatRow,txn_smartcat.go,14,yes,from parts,kit.TextField,
+screens,splitSuggestHint,txn_splitsuggest.go,136,yes,from parts,kit.Button,
+screens,txnSummaryHead,txn_summary.go,3,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,txnSummaryHeadComp,txn_summary.go,52,yes,from parts,widgets.PageHeader + kit.Money + kit.Button,
+screens,txnUpcomingStrip,txn_upcoming_strip.go,1,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,txnUpcomingInline,txn_upcoming_strip.go,124,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,txnUpcomingDisclosure,txn_upcoming_strip.go,9,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,txnUpcomingDisclosureComponent,txn_upcoming_strip.go,28,yes,from parts,kit.Button,
+screens,txnUpcomingScheduleLink,txn_upcoming_strip.go,7,no,from parts,kit.Link,
+screens,TxnTemplatePicker,txntemplates_ui.go,12,no,from parts,widgets.Callout,
+screens,txnTemplateChip,txntemplates_ui.go,40,yes,from parts,kit.Button,
+screens,SaveAsTemplateButton,txntemplates_ui.go,36,no,from parts,kit.Button,
+screens,VisualBuilder,widget_builder.go,397,no,reviewed,widgets.NodeEditor,
+screens,vbPublishedWidget,widget_builder.go,19,no,from parts,widgets.DashboardGrid,
+screens,vbPalette,widget_builder.go,21,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,vbPaletteBtn,widget_builder.go,9,yes,from parts,kit.Button,
+screens,vbCanvas,widget_builder.go,61,no,reviewed,widgets.NodeEditor,
+screens,vbNodeBox,widget_builder.go,55,yes,reviewed,widgets.NodeEditor,
+screens,vbMetricField,widget_builder.go,89,yes,from parts,kit.Select + kit.TextField,
+screens,vbInspector,widget_builder.go,105,no,reviewed,widgets.NodeEditor,Details slot
+screens,vbTextField,widget_builder.go,17,yes,from parts,kit.TextField,
+screens,vbSelectField,widget_builder.go,16,yes,from parts,kit.Select,
+screens,vbSelectRaw,widget_builder.go,13,no,from parts,kit.Select,
+screens,vbRenderTile,widget_builder.go,21,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,vbRenderViz,widget_builder.go,85,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,vbChart,widget_builder.go,36,no,from parts,charts.Line,
+screens,vbSegBar,widget_builder.go,24,no,reviewed,charts.ShareBar,
+screens,vbActionButton,widget_builder.go,5,yes,from parts,kit.Button,
+screens,vbToggle,widget_builder.go,16,yes,from parts,kit.Button,
+screens,vbList,widget_builder.go,41,no,from parts,widgets.Table,
+screens,WidgetBuilder,widgets.go,52,no,from parts,widgets.Card + widgets.Icon,
+screens,wbPipeline,widgets.go,19,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,wbPipelineNode,widgets.go,21,yes,from parts,kit.Button,
+screens,WidgetManager,widgets.go,99,no,from parts,kit.Button,
+screens,wmanMapTile,widgets.go,18,yes,from parts,kit.Button,
+screens,tileStyleEditor,widgets.go,73,yes,from parts,kit.Select + kit.Button,
+screens,styleColorRow,widgets.go,22,yes,from parts,kit.TextField + kit.Button,
+screens,styleSelectRow,widgets.go,15,yes,from parts,kit.Select,
+screens,widgetManagerRow,widgets.go,65,yes,from parts,kit.Switch + kit.Button,
+screens,wmStepper,widgets.go,7,no,from parts,kit.Button,
+screens,wfPresetGallery,workflow_presets.go,14,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,wfPresetCard,workflow_presets.go,48,yes,from parts,kit.Button,
+screens,Workflows,workflows.go,67,no,from parts,widgets.Card,
+screens,pyfForm,workflows.go,141,yes,from parts,kit.Select + kit.TextField + kit.Button,
+screens,wfAccountPicker,workflows.go,6,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,sweepForm,workflows.go,131,yes,from parts,kit.TextField + kit.Button,
+screens,roundUpForm,workflows.go,125,yes,from parts,kit.Select + kit.TextField + kit.Button,
+screens,addWorkflowForm,workflows.go,385,yes,from parts,kit.TextField + kit.Select + kit.Button,
+screens,workflowRow,workflows.go,225,yes,reviewed,widgets.RecordRow + widgets.FlowSteps,
+screens,workflowHistory,workflows.go,48,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+screens,stagedActionRow,workflows.go,7,yes,from parts,kit.Button,
+screens,wfVarInsert,workflows.go,37,yes,from parts,kit.Select,
+screens,condVarButton,workflows.go,8,yes,from parts,kit.Button,
+app,AccountEditHost,accountedithost.go,32,yes,from parts,widgets.Dialog,
+app,AccountGroupsEditHost,accountgroupshost.go,23,yes,from parts,widgets.Dialog,
+app,AccountTransferHost,accounttransferhost.go,22,yes,from parts,widgets.Drawer,
+app,AddHost,addhost.go,153,yes,from parts,widgets.Dialog,
+app,AddMenu,addmenu.go,122,yes,from parts,widgets.Popover + widgets.Icon + kit.Button,
+app,AdjustAllHost,adjustallhost.go,15,yes,from parts,widgets.Dialog,
+app,AllocProfileHost,allocprofilehost.go,15,yes,from parts,widgets.Dialog,
+app,appLockHero,applocksettings.go,124,no,from parts,kit.Button + widgets.Callout + widgets.Badge + widgets.StatusPipeline + widgets.Card,
+app,appLockSection,applocksettings.go,76,no,from parts,kit.Button + widgets.Callout + widgets.Card + widgets.Badge + widgets.List + widgets.RecordRow,
+app,appLockDangerCard,applocksettings.go,30,no,from parts,kit.Button + widgets.Card + widgets.List + widgets.RecordRow,
+app,AppLockSetupHost,applocksetup.go,105,yes,from parts,widgets.Dialog + kit.TextField + kit.NumberField + widgets.Form,
+app,PasswordAuthCard,authcards.go,276,yes,from parts,widgets.Icon + kit.Segmented + widgets.Form + kit.TextField + kit.Button,
+app,DeviceLinkCard,authcards.go,124,yes,from parts,widgets.Icon + kit.TextField + kit.Button,
+app,SetPasswordCard,authcards.go,103,yes,from parts,kit.TextField + kit.Button,
+app,AutoBudgetHost,autobudgethost.go,15,yes,from parts,widgets.Dialog,
+app,BudgetBasisHost,budgetbasishost.go,7,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+app,budgetBasisDialog,budgetbasishost.go,48,yes,from parts,widgets.Dialog + widgets.Form,
+app,BudgetCategoriesHost,budgetcategorieshost.go,20,yes,from parts,widgets.Dialog,
+app,BudgetEditHost,budgetedithost.go,66,yes,from parts,widgets.Dialog,
+app,CatSuggestHost,catsuggesthost.go,17,yes,from parts,widgets.Dialog,
+app,checkpointsSection,checkpoints_section.go,3,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+app,checkpointsCard,checkpoints_section.go,52,yes,from parts,widgets.Card + widgets.Badge,
+app,checkpointRow,checkpoints_section.go,29,yes,from parts,kit.Button + widgets.RecordRow,
+app,cloudSignInView,cloud_auth.go,31,yes,from parts,kit.TextField,
+app,cloudAccountView,cloud_auth.go,22,yes,from parts,widgets.Card + widgets.List + widgets.RecordRow,
+app,cloudConflictReview,cloud_conflict.go,50,yes,from parts,widgets.Dialog + widgets.List,
+app,cloudWhereView,cloud_connection.go,20,yes,from parts,kit.Segmented + kit.Link,
+app,cloudAddressField,cloud_connection.go,6,yes,from parts,kit.TextField,
+app,cloudConnectionFeedback,cloud_connection.go,21,yes,from parts,widgets.Callout,
+app,cloudFirstView,cloud_connection.go,16,yes,from parts,widgets.Callout,
+app,cloudDangerView,cloud_danger.go,33,yes,from parts,widgets.Card + widgets.List + widgets.RecordRow,
+app,cloudDangerConfirm,cloud_danger.go,50,yes,from parts,kit.TextField + widgets.Dialog,
+app,cloudDevicesView,cloud_devices.go,26,yes,from parts,widgets.Callout + widgets.Card + widgets.Badge + widgets.List,
+app,cloudDeviceView,cloud_devices.go,17,yes,from parts,widgets.Badge + widgets.List,
+app,serverAIKeySettings,cloud_extras.go,49,yes,from parts,widgets.Callout + kit.TextField,
+app,cloudBillingView,cloud_extras.go,28,yes,from parts,kit.Segmented,
+app,cloudConflictEntry,cloud_extras.go,9,yes,from parts,widgets.Callout,
+app,cloudAction,cloud_views.go,16,yes,from parts,kit.Button,
+app,cloudStatusView,cloud_views.go,47,yes,from parts,widgets.Callout + widgets.Badge + widgets.Card,
+app,cloudStatusPipeline,cloud_views.go,49,no,from parts,widgets.StatusPipeline,
+app,cloudHostedSetupView,cloud_views.go,26,yes,from parts,widgets.Card + widgets.Stepper,
+app,cloudSetupView,cloud_views.go,31,yes,reviewed,widgets.Form,
+app,cloudProtectionView,cloud_views.go,45,yes,from parts,widgets.Callout + widgets.Card + widgets.Badge + widgets.List + widgets.RecordRow,
+app,cloudDisclosure,cloud_views.go,10,yes,from parts,widgets.Card + kit.Disclosure,
+app,CloudMention,cloudmention.go,37,yes,from parts,widgets.Icon + kit.Button + kit.Link,
+app,SyncRedirect,cloudtab.go,7,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+app,CloudConnectionPane,cloudtab.go,96,yes,from parts,widgets.Callout,
+app,cloudHouseholdSummary,cloudtab.go,22,no,from parts,widgets.Card + widgets.Badge + widgets.StatGrid,
+app,CredentialVaultHost,credentialhost.go,50,yes,from parts,widgets.Dialog + kit.Button,
+app,credWarningBanner,credentialhost.go,11,no,from parts,widgets.Icon,
+app,credField,credentialhost.go,3,no,from parts,kit.TextField,
+app,credentialForm,credentialhost.go,156,yes,from parts,widgets.Icon + kit.TextField + kit.Button + kit.Link,
+app,CustomPagesNav,custompagesnav.go,196,yes,from parts,widgets.Icon + kit.Link,
+app,customPageRow,custompagesnav.go,106,yes,reviewed,widgets.NavRail + widgets.SortableList,
+app,MemberEditHost,dataedithost.go,19,yes,from parts,widgets.Dialog,
+app,CategoryEditHost,dataedithost.go,15,yes,from parts,widgets.Dialog,
+app,RuleEditHost,dataedithost.go,15,yes,from parts,widgets.Dialog,
+app,ArtifactEditHost,dataedithost.go,15,yes,from parts,widgets.Dialog,
+app,dataHealthSection,datahealth_section.go,3,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+app,dataHealthCard,datahealth_section.go,93,yes,reviewed,widgets.Card,
+app,dataHealthRow,datahealth_section.go,49,yes,from parts,kit.Button + widgets.Badge + widgets.RecordRow,
+app,DeepLinkFocusHost,deeplinkfocus.go,48,yes,reviewed,-,App code: scroll to the row and flash it
+app,deviceRow,deviceslist.go,23,yes,from parts,kit.Button,
+app,DevicesList,deviceslist.go,54,no,from parts,widgets.Skeleton,
+app,DialogHost,dialoghost.go,126,yes,from parts,widgets.Dialog + kit.TextField + kit.Button,
+app,DuplicatesHost,duplicateshost.go,15,yes,from parts,widgets.Dialog,
+app,GoalCompareHost,goalcomparehost.go,18,yes,from parts,widgets.Dialog,
+app,GoalEditHost,goaledithost.go,41,yes,from parts,widgets.Dialog,
+app,HostedAuthGate,hostedgate.go,6,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+app,hostedAuthGateActive,hostedgate.go,123,yes,from parts,widgets.Icon + kit.Button + kit.Link,
+app,hostedDataHydrationGate,hostedgate.go,145,yes,from parts,widgets.Icon + widgets.Form + kit.TextField + kit.Button,
+app,ImportPanelHost,importpanelhost.go,17,yes,from parts,widgets.Dialog,
+app,InstitutionsManagerHost,institutionshost.go,15,yes,from parts,widgets.Dialog,
+app,InvestAddHost,investaddhost.go,15,yes,from parts,widgets.Dialog,
+app,InvestPoolEditHost,investpooleedithost.go,28,yes,from parts,widgets.Dialog,
+app,MoreMenu,moremenu.go,91,yes,from parts,widgets.Icon + kit.Button + widgets.Menu,
+app,PayeeCleanHost,payeecleanhost.go,19,yes,from parts,widgets.Dialog,
+app,PendingDeviceCard,pendingdevicecard.go,24,yes,from parts,widgets.Icon + kit.Button,
+app,pendingDeviceWatcher,pendingdevicecard.go,249,yes,from parts,widgets.Icon + kit.TextField + kit.Button,
+app,profileCardItem,profileswitch.go,21,yes,from parts,kit.Button,
+app,ProfileSwitchHost,profileswitch.go,186,yes,from parts,widgets.Dialog + kit.TextField + kit.Button,
+app,ProfileSwitchButton,profileswitch.go,4,yes,from parts,kit.Button,
+app,QuickAddHost,quickadd.go,1,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+app,quickAddHost,quickadd.go,7,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+app,quickAddForm,quickadd.go,89,yes,from parts,widgets.Dialog,
+app,quickAddBody,quickadd.go,10,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+app,quickAddSentence,quickadd.go,26,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+app,quickAddAmount,quickadd.go,25,yes,from parts,kit.TextField,
+app,quickAddPayee,quickadd.go,13,yes,from parts,kit.TextField,
+app,quickAddDate,quickadd.go,9,yes,from parts,kit.TextField,
+app,quickAddAccount,quickadd.go,15,yes,from parts,kit.TextField,
+app,quickAddDirection,quickadd.go,49,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+app,quickAddCategory,quickadd.go,29,yes,from parts,kit.Select,
+app,quickAddDescription,quickadd.go,9,yes,from parts,kit.TextField,
+app,quickAddReview,quickadd.go,12,yes,from parts,kit.TextField,
+app,quickAddDetails,quickadd.go,38,yes,from parts,kit.TextField,
+app,quickAddPayeeDatalist,quickadd.go,8,yes,from parts,kit.Select,
+app,quickAddTemplates,quickadd.go,11,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+app,quickAddFooter,quickadd.go,6,yes,from parts,kit.Button,
+app,railSearchBox,railsearch.go,43,yes,from parts,widgets.Icon + kit.TextField + kit.Button,
+app,RebindCard,rebindcard.go,300,yes,from parts,kit.Select + kit.Button,
+app,rebindFact,rebindcard.go,9,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+app,mergeChoicePanel,rebindcard.go,41,no,from parts,kit.Select + kit.Button,
+app,RecurringEditHost,recurringedithost.go,23,yes,from parts,widgets.Dialog,
+app,BillsSmartHost,recurringedithost.go,15,yes,from parts,widgets.Dialog,
+app,SubsPrefsHost,recurringedithost.go,15,yes,from parts,widgets.Dialog,
+app,RefundPairHost,refundpairhost.go,14,yes,from parts,widgets.Dialog,
+app,ReturnBanner,returnbanner.go,71,yes,from parts,widgets.Icon + kit.Button,
+app,ReviewInboxHost,reviewinboxhost.go,19,yes,from parts,widgets.Dialog,
+app,SaveFailureBanner,save_failure_banner.go,15,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+app,staleDatasetBanner,save_failure_banner.go,18,yes,reviewed,widgets.Banner,
+app,retrySaveBanner,save_failure_banner.go,16,yes,from parts,kit.Button,
+app,withSaveFailureBanner,save_failure_banner.go,3,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+app,ScopeBanner,scopebanner.go,70,yes,from parts,kit.Button,
+app,scrollMemoryHost,scrollmemory.go,57,yes,reviewed,-,App code: router scroll memory
+app,settingsPage,settings.go,3,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+app,SettingsHost,settings.go,34,yes,from parts,widgets.Dialog,
+app,notifySettings,settings.go,191,yes,reviewed,widgets.List + kit.Switch + widgets.StatusPipeline,
+app,alertRow,settings.go,126,yes,from parts,kit.Button + widgets.RecordRow + kit.TextField,
+app,learnThresholdRow,settings.go,24,yes,from parts,widgets.RecordRow + kit.TextField,
+app,musicSettings,settings.go,49,yes,from parts,widgets.Card + widgets.Badge + widgets.List + widgets.RecordRow + kit.Switch + kit.TextField,
+app,quietHoursRow,settings.go,50,yes,from parts,widgets.RecordRow + kit.TextField,
+app,digestCadenceRow,settings.go,28,yes,from parts,kit.Segmented + widgets.RecordRow,
+app,widgetSettingsForm,settings.go,33,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+app,widgetColorRow,settings.go,22,yes,reviewed,kit.ColorField,
+app,importanceRow,settings.go,18,yes,from parts,kit.Select,
+app,widgetFieldRow,settings.go,42,yes,from parts,widgets.RecordRow + kit.Select + kit.TextField,
+app,freshnessRow,settings.go,15,yes,from parts,kit.TextField,
+app,globalSettingsForm,settings.go,59,yes,reviewed,widgets.Tabs,
+app,settingsTabBody,settings.go,586,yes,reviewed,widgets.Tabs + widgets.List,
+app,memberChip,settings.go,10,no,reviewed,kit.Chip,
+app,baseCurrencyOptions,settings.go,11,no,from parts,kit.Select,
+app,fxRateRow,settings.go,36,yes,from parts,kit.TextField,
+app,fxAIFetch,settings.go,141,yes,from parts,kit.Button + widgets.Callout,
+app,fxAIProposedRow,settings.go,18,yes,from parts,kit.Button,
+app,dataBtn,settings.go,11,no,from parts,kit.Button,
+app,alertMemberRow,settings.go,32,yes,from parts,kit.Select,
+app,agentMemoryForm,settings_agentmemory.go,69,yes,from parts,kit.Button + widgets.Card + widgets.Badge + kit.TextField,
+app,agentMemoryRow,settings_agentmemory.go,26,yes,from parts,kit.Button + kit.TextField,
+app,settingsHouseholdPane,settings_section.go,221,no,from parts,kit.Button + widgets.Card + widgets.Badge + widgets.StatusPipeline + kit.Segmented + widgets.List + widgets.RecordRow + kit.Select,
+app,settingsDefaultAccountControl,settings_section.go,41,yes,from parts,widgets.RecordRow,
+app,settingsAlertsPane,settings_section.go,5,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+app,settingsPreferencesPane,settings_section.go,164,no,from parts,kit.Button + widgets.Card + widgets.StatusPipeline + kit.Segmented + widgets.List + widgets.RecordRow + kit.Select + kit.TextField,
+app,settingsAIPane,settings_section.go,310,no,from parts,kit.Button + widgets.Callout + widgets.Card + kit.Select + widgets.Badge + widgets.StatusPipeline + kit.Segmented + widgets.List + widgets.RecordRow + kit.TextField,
+app,settingsCloudPane,settings_section.go,3,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+app,settingsDataPane,settings_section.go,180,no,from parts,kit.Button + widgets.Callout + widgets.Card + widgets.Badge + widgets.List + widgets.RecordRow + widgets.StatGrid + kit.Select,
+app,settingsAdvancedPane,settings_section.go,51,no,from parts,kit.Button + widgets.Card + widgets.Badge + widgets.List + widgets.RecordRow + kit.Select,
+app,monthlyIncomeInput,settings_section.go,23,yes,from parts,kit.TextField,
+app,mobileTabItem,shell.go,31,yes,reviewed,widgets.BottomBar,
+app,MobileTabBar,shell.go,70,yes,from parts,widgets.Icon + kit.Button + widgets.NavRail,
+app,ScrollToTopButton,shell.go,37,yes,reviewed,widgets.NewBackToTop,
+app,Shell,shell.go,141,yes,from parts,kit.Link,
+app,foreignDatasetGate,shell.go,15,yes,from parts,kit.Button,
+app,toolGroupHeader,shell.go,16,yes,from parts,widgets.Icon + kit.Button,
+app,railHeader,shell.go,3,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+app,Sidebar,shell.go,600,yes,reviewed,widgets.NavRail,
+app,swapTarget,shell.go,19,yes,from parts,widgets.Icon + kit.Button,
+app,navItem,shell.go,128,yes,reviewed,widgets.NavRail,
+app,HouseholdCard,shell.go,36,yes,from parts,widgets.Icon + kit.Button,
+app,TopBar,shell.go,138,yes,reviewed,widgets.NavBar,
+app,ThemeToggle,shell.go,20,yes,from parts,kit.Button,
+app,HelpButton,shell.go,3,yes,from parts,kit.Button,
+app,DashCustomizeButton,shell.go,3,yes,from parts,kit.Button,
+app,OfflineIndicator,shell.go,12,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+app,NotifyBell,shell.go,134,yes,from parts,kit.Button + widgets.Popover + widgets.RecordRow + widgets.Icon + widgets.SpecSection,
+app,MuzakToggle,shell.go,33,yes,reviewed,kit.Button,Pressed state. The audio stays app code
+app,LockToggle,shell.go,25,yes,from parts,kit.Button,
+app,ResolutionControl,shell.go,198,yes,from parts,widgets.Popover + widgets.Icon + kit.Segmented + kit.NumberField + kit.Button,
+app,shellResolutionSlot,shell_tv7h.go,5,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+app,SubscriptionBanner,subscriptionbanner.go,22,yes,from parts,kit.Button,
+app,SweepRulesHost,sweepruleshost.go,23,yes,from parts,widgets.Dialog,
+app,syncConflictArchivesSection,sync_v2_archive_section.go,1,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+app,syncConflictArchivesCard,sync_v2_archive_section.go,28,yes,from parts,widgets.Callout + widgets.Card,
+app,syncArchiveRow,sync_v2_archive_section.go,31,yes,from parts,kit.Button + widgets.RecordRow,
+app,SyncChip,syncchip.go,48,yes,from parts,kit.Button,
+app,SyncConflictHost,syncconflict.go,29,yes,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+app,SyncPulse,syncpulse.go,117,yes,reviewed,widgets.Icon + widgets.Tooltip,The state stays app code
+app,TaskEditHost,taskedithost.go,18,yes,from parts,widgets.Dialog,
+app,toastDismissButton,toast.go,4,yes,from parts,kit.Button,
+app,toastUndoButton,toast.go,29,yes,from parts,kit.Button,
+app,Toast,toast.go,154,yes,reviewed,widgets.NewToaster,
+app,TransferReviewHost,transferreviewhost.go,15,yes,from parts,widgets.Dialog,
+app,TxnColumnsHost,txncolumnshost.go,14,yes,from parts,widgets.Dialog,
+app,TxnEditHost,txnedithost.go,72,yes,reviewed,widgets.Dialog + widgets.Form,
+app,txnEditOverlay,txnedithost.go,22,yes,from parts,widgets.Dialog + kit.Button,
+app,TxnHistoryHost,txnhistoryhost.go,20,yes,from parts,widgets.Dialog,
+app,TxnLinkHost,txnlinkhost.go,14,yes,from parts,widgets.Dialog,
+app,TxnSmartCatHost,txnsmartcathost.go,14,yes,from parts,widgets.Dialog,
+app,TxnSplitHost,txnsplithost.go,27,yes,from parts,widgets.Dialog,
+app,UpdatedStamp,updatedstamp.go,56,yes,reviewed,kit.RelativeTime,
+app,UpgradeSheet,upgradesheet.go,47,yes,from parts,kit.Button + kit.Link + widgets.List,
+app,wsColorDot,wsswitcher.go,8,no,layout only,-,"Text and layout: widgets.Stack, widgets.Grid or plain elements"
+app,WorkspaceSwitcher,wsswitcher.go,114,yes,reviewed,widgets.Menu,
+app,wsMenuItem,wsswitcher.go,15,yes,from parts,kit.Button,
+app,wsManageRow,wsswitcher.go,66,yes,from parts,widgets.Icon + widgets.Badge + kit.ColorField + kit.Button,
+app,workspacesSection,wsswitcher.go,42,no,from parts,kit.Button + widgets.Card + widgets.Badge,
+app,wsStartupSelect,wsswitcher.go,17,yes,from parts,widgets.RecordRow + kit.Select,

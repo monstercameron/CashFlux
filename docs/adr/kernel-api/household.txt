@@ -1,0 +1,435 @@
+The exported API of internal/kernel/household. Written by: go run ./tools/kernelgate -update
+
+const Alone
+const AsSaved
+const ByParts
+const Cost
+const Equally
+const Even
+const IsEven
+const LineGave
+const LineGot
+const LinePaid
+const LinePart
+const Mixed
+const NoCosts
+const Nobody
+const One
+const Owed
+const Owes
+const Payment
+const ProblemAccount
+const ProblemAmount
+const ProblemCurrency
+const ProblemCustom
+const ProblemDateStyle
+const ProblemDebtChanged
+const ProblemDivision
+const ProblemFutureDay
+const ProblemLastOwner
+const ProblemLong
+const ProblemName
+const ProblemNameTaken
+const ProblemOnlyPayer
+const ProblemOpenDebts
+const ProblemPINShort
+const ProblemPINSimple
+const ProblemPINWait
+const ProblemPINWrong
+const ProblemPaid
+const ProblemPartsNone
+const ProblemPartsRange
+const ProblemPayer
+const ProblemPersonGone
+const ProblemRole
+const ProblemSharedBy
+const ProblemTooMuch
+const ProblemUnclear
+const Several
+const Unclear
+func (m *Memory) Choose(personID string) error
+func (m *Memory) Chosen() (string, error)
+func (m *Memory) KeepPINs(pins map[string]PIN) error
+func (m *Memory) PINs() (map[string]PIN, error)
+func Invariants() []kernel.Hook
+func New(k *kernel.Kernel, device Device, changed func(ctx context.Context, command string)) API
+func Reactions() []kernel.Hook
+type API interface {
+// Page returns the people with their figures, and who owes whom.
+Page(ctx context.Context, view View) (Page, error)
+// Open returns the person, the cost or the payment with this id.
+Open(ctx context.Context, id string) (Details, error)
+
+// CostForm returns what the form for a cost shows. An empty id is a new cost: without a day, in
+// the household's currency, shared equally by everyone, paid by the person using the app, or by the
+// one used for new entries when nobody is known to use it. Its ID is empty and the page sets it.
+CostForm(ctx context.Context, costID string) (CostForm, error)
+// Parts returns what each person would bear if the draft were saved now, in the order of
+// CostForm.People. The parts add up to the amount exactly. It refuses what Split and EditCost
+// refuse, so there are no parts until the draft can be saved.
+Parts(ctx context.Context, draft CostDraft) ([]Part, error)
+// Split saves a new cost with the parts that Parts returns. Saving the same draft twice is
+// one cost.
+Split(ctx context.Context, draft CostDraft) (kernel.Receipt, error)
+// EditCost changes a cost. When the amount, the currency, the people who share it and the way
+// it is divided stay the same, every part stays as it was saved, to the cent.
+EditCost(ctx context.Context, edit CostEdit) (kernel.Receipt, error)
+// Pay records that a payment of Page.Payments was made, all of it or a part. A payment can be
+// made once: what is left of it afterwards is a new Debt with an id of its own. It is refused with
+// ProblemPaid when it was made already, also on another device, and with ProblemDebtChanged when
+// a cost or a payment has changed what is owed since.
+Pay(ctx context.Context, payment PaymentDraft) (kernel.Receipt, error)
+// RemoveEntry deletes a cost or a payment. What people owe is then as if it had never been.
+RemoveEntry(ctx context.Context, id string) (kernel.Receipt, error)
+// Export returns all costs and payments as a CSV file, oldest first. A cost has a line for each
+// person who bears a part of it, with the day, what it was for, who paid, that person, their part
+// and the currency. A payment has one line, from the person who paid to the one who got it.
+Export(ctx context.Context) (File, error)
+
+// PersonForm returns what the form for a person shows. An empty id is a new person, whose ID
+// is empty and set by the page. The first person starts as an owner, everybody else as an admin.
+PersonForm(ctx context.Context, personID string) (PersonForm, error)
+// AddPerson adds somebody to the end of the list. The first person is used for new entries.
+AddPerson(ctx context.Context, draft PersonDraft) (kernel.Receipt, error)
+// EditPerson changes somebody. What the draft does not hold, such as a color, stays.
+EditPerson(ctx context.Context, edit PersonEdit) (kernel.Receipt, error)
+// UseForNew makes this the one person whom new entries belong to at first.
+UseForNew(ctx context.Context, personID string) (kernel.Receipt, error)
+// Leaving returns what belongs to a person and what stands in the way of removing them.
+Leaving(ctx context.Context, personID string) (Leaving, error)
+// RemovePerson removes somebody and gives what is theirs to the heir, or to the household when
+// heirID is empty: accounts and percentages of accounts, budgets, goals, transactions, to-dos and
+// everything else that names them. It is one change, and undoing it brings all of it back. Costs
+// and payments stay as they are and keep the person's name. When the person was used for new
+// entries, the first owner of the list is from then on. It is refused with ProblemLastOwner,
+// ProblemOpenDebts, ProblemUnclear, and with ProblemPersonGone in "heirId".
+RemovePerson(ctx context.Context, personID, heirID string) (kernel.Receipt, error)
+
+// Using lists the people who can use the app on this device, in the order of the page, and says
+// who is using it now.
+Using(ctx context.Context) (Using, error)
+// Use makes a person the one who uses the app on this device, until somebody else is chosen, also
+// after a restart. pin is needed when User.AsksPIN, and refused with ProblemPINWrong in "pin" when it
+// is not theirs; nothing changes then. After five wrong ones in a row it is refused with
+// ProblemPINWait for a while, one minute at first and twice as long after each further one, up to an
+// hour. SetPIN and ClearPIN count the same tries. Anybody may call it. Nothing in the household
+// changes, so there is no receipt and nothing to undo.
+Use(ctx context.Context, personID, pin string) error
+
+// SetPIN sets or replaces the PIN asked for before somebody uses the app as this person on this
+// device. PINs stay on the device and are not records, so there is nothing to undo. An owner may
+// do it for everyone, others only for themselves. present is the PIN set now, needed when
+// PersonDetails.AsksPIN.
+SetPIN(ctx context.Context, personID, present, pin string) error
+// ClearPIN takes the PIN away. The same people may do it, with the same present PIN.
+ClearPIN(ctx context.Context, personID, present string) error
+}
+type Balance struct {
+WhoWho
+StandingStanding
+// Open is what they owe or are owed, never negative. It is what they paid and gave, minus their
+// own parts and what they got.
+Openmoney.Money
+// Lines are what Open comes from, in the order of LineKind and without those of zero.
+Lines[]Line
+}
+type Case string
+type Choice struct{ ID, Name string }
+type CostDetails struct {
+Entry
+Unclearbool
+Parts[]Part
+}
+type CostDraft struct {
+// ID comes from kernel.NewID when the form opens.
+IDstring
+// Amount has to be positive and in Currency, which has to be one of CostForm.Currencies.
+Amount*money.Money
+Currencystring
+// PayerID is who paid. They need not share the cost.
+PayerIDstring
+// SharedBy are the people who share it, in any order. At least one of them has to bear a part
+// and not be the payer.
+SharedBy[]string
+HowDivision
+// Parts are the parts of the people in SharedBy, for ByParts: a person with 2 bears twice as much
+// as one with 1. Each is from 0 to 1000, one that is missing or nil is 1, and at least one has to be
+// above 0. Entries of other people are ignored.
+Partsmap[string]*int
+// Day is the day it was paid, not after today. The zero value is today.
+Daytime.Time
+// What it was for. It may be empty, and has at most 200 characters.
+Whatstring
+}
+type CostEdit struct {
+CostDraft
+Stampkernel.Stamp
+}
+type CostForm struct {
+// Edit is the cost as it stands. A cost that is unclear cannot be edited and is ErrNotFound here.
+EditCostEdit
+// People are those of the household in the order of the page, then those who left and are part
+// of this cost.
+People[]Who
+// Currencies are the household's own, then those of its accounts and costs by code.
+Currencies[]string
+// AsSaved offers that division.
+AsSavedbool
+}
+type Course struct {
+// Days are all days up to and including today. Every list of amounts below has one for each.
+Days[]time.Time
+// Parts are the people who got or spent something, in the order of the page, and last, with an
+// empty Who, what counts for nobody.
+Parts[]CoursePart
+// Kept is what came in less what went out. The parts leave exactly that, each day.
+Kept[]money.Money
+// Missing are the currencies without an exchange rate, whose amounts are left out.
+Missing[]string
+}
+type CoursePart struct {
+WhoWho
+In, Out[]money.Money
+}
+type Debt struct {
+// ID follows from the two people, the currency and the costs and payments it rests on. It is
+// the same on every device, and a different one after anything about it has changed.
+IDstring
+From, ToWho
+Amountmoney.Money
+}
+type Details struct {
+Person*PersonDetails
+Cost*CostDetails
+Payment*Entry
+}
+type Device interface {
+// Chosen returns the id of the person who was chosen last, and "" when nobody was.
+Chosen() (string, error)
+Choose(personID string) error
+// PINs returns the PINs by person. It has to fail when they cannot be read: a PIN that is there and
+// not seen would let everybody in.
+PINs() (map[string]PIN, error)
+KeepPINs(pins map[string]PIN) error
+}
+type Division string
+type Entry struct {
+IDstring
+KindEntryKind
+Daytime.Time
+// From paid. To got the payment and is empty for a cost.
+From, ToWho
+// What the cost was for, as typed. It may be empty.
+Whatstring
+// Amount is positive, and the zero value for a cost in Page.Unclear.
+Amountmoney.Money
+}
+type EntryKind string
+type File struct {
+Name, MIMEstring
+Data[]byte
+}
+type Flow struct {
+// Spent and Income are nil when nothing counts as such. Spent is positive for money that was
+// spent, and negative when more came back.
+Spent, Income *kernel.Total
+}
+type Holding struct {
+Namestring
+Percentint
+}
+type Leaving struct {
+ID, Namestring
+Accounts[]Holding
+Budgets, Goals[]string
+// Transactions names them, Tasks are their open to-dos.
+Transactions, Tasksint
+// Nothing means that there is nothing to pass on.
+Nothingbool
+// Heirs are the other people, in the order of the page.
+Heirs[]Choice
+// Debts are the payments of Page.Payments with this person. They have to be made first.
+Debts[]Debt
+// LastOwner means that nobody else is an owner.
+LastOwnerbool
+// Unclear means that Page.Unclear is not empty, so that nobody can say whether the person still
+// owes something. It stands in the way as well.
+Unclearbool
+}
+type Line struct {
+KindLineKind
+Amountmoney.Money
+}
+type LineKind string
+type Memory struct {
+musync.Mutex
+chosenstring
+pinsmap[string]PIN
+}
+type Month struct {
+Firsttime.Time
+Entries[]Entry
+}
+type Opening struct {
+CaseCase
+// Count is the number of payments, and Largest the largest of them, or the only one. Amounts
+// of different currencies are compared at today's rates. When a rate for one of them is missing,
+// Largest is the first of Page.Payments.
+Countint
+LargestDebt
+// Costs is how many costs these payments are for, and Since the day of the first of them: in each
+// currency those since everyone was last even in it. Since is zero when one of them has no day. For
+// One and Several.
+Costsint
+Sincetime.Time
+// Name is the one person there is, for Alone.
+Namestring
+// LastSplit is the day of the newest cost, for Even.
+LastSplittime.Time
+}
+type PIN struct {
+Hashstring`json:"hash"`
+Saltstring`json:"salt"`
+// Wrong is how many tries in a row were not the PIN, and LastWrong when the last of them was.
+Wrongint`json:"wrong,omitempty"`
+LastWrongtime.Time`json:"lastWrong,omitzero"`
+}
+type Page struct {
+// Today is the household's day.
+Todaytime.Time
+// CanEdit allows costs, payments and UseForNew, CanManage people. CanSplit is CanEdit with at
+// least two people to share a cost.
+CanEdit, CanManage, CanSplitbool
+OpeningOpening
+// People are in the order in which they were added.
+People[]Person
+// Shared is the net worth of accounts that belong to nobody in particular, with the rest of
+// accounts whose percentages do not reach 100. Worth is the household's net worth, the figure of
+// the net worth page. When nothing is missing, the people and Shared add up to it exactly.
+Shared, Worthkernel.Total
+// Unassigned is nil when every transaction of this month that counts names a person.
+Unassigned*Unassigned
+// Course is how this month went so far, and nil when nothing came in or went out.
+Course*Course
+// Payments are the payments that bring everyone to even: in the order of currencies with the
+// household's first, and the largest first in each. There are fewer of them in a currency than
+// people with a balance in it.
+Payments[]Debt
+// Balances say how the payments come about: for each currency in the same order, everyone who
+// has a part in a cost or a payment in it. Net amounts of a currency add up to zero.
+Balances[]Balance
+// Unclear are the costs whose saved parts make no sense, because they are in several currencies,
+// negative, or missing. While there are any, nobody can say who owes whom: Opening is Unclear, and
+// Payments and Balances are empty. They are in History as well.
+Unclear[]Entry
+// History are the newest costs and payments, and Older how many there are beyond them.
+History[]Month
+Olderint
+}
+type Part struct {
+WhoWho
+Amountmoney.Money
+}
+type PaymentDraft struct {
+DebtIDstring
+// Amount is nil for all of it. Otherwise it is positive, in the currency of the debt and not more
+// than is owed.
+Amount*money.Money
+// Day is when it was paid, not after today. The zero value is today.
+Daytime.Time
+}
+type Person struct {
+ID, Namestring
+// Role is what they may do. A person saved without one is an owner when they are used for new
+// entries, and an admin otherwise.
+Roledomain.MemberRole
+// Default means that new entries belong to them at first. One person is, or nobody when there
+// is nobody.
+Defaultbool
+// Worth is their part of the household's net worth today, by the percentages of shared accounts.
+Worthkernel.Total
+// Month is what they spent and got since the first of this month, up to and including today.
+MonthFlow
+}
+type PersonDetails struct {
+Person
+// LastMonth is the whole calendar month before this one.
+LastMonthFlow
+// LastFrom is the day of the household's first transaction when that was after the first of that
+// month, so that LastMonth is only about a part of it. It is zero otherwise.
+LastFromtime.Time
+// Debts are those of Page.Payments with this person, in the same order. Standing is about all of
+// them, and Open is their sum when it is Owes or Owed.
+Debts[]Debt
+StandingStanding
+Openmoney.Money
+// Accounts, Budgets and Goals count what is theirs or partly theirs and not archived, Tasks
+// their open to-dos.
+Accounts, Budgets, Goals, Tasksint
+// Fields are the household's own fields for people, and Custom this person's values by key.
+Fields[]customfields.Def
+Custommap[string]any
+// HasPIN says whether a PIN is set on this device. CanSetPIN allows SetPIN and ClearPIN, and
+// AsksPIN means that they need the present one.
+HasPIN, CanSetPIN, AsksPINbool
+}
+type PersonDraft struct {
+// ID comes from kernel.NewID when the form opens.
+IDstring
+// Name is needed. Spaces around it are cut off, and nobody else in the household may have it,
+// in capitals or not.
+Namestring
+Roledomain.MemberRole
+// AccountID is the account their new entries start on, and empty for the household's.
+AccountIDstring
+// DateStyle is one of PersonForm.DateStyles, and empty for the household's.
+DateStylestring
+// Custom holds the values of the household's own fields by key.
+Custommap[string]any
+}
+type PersonEdit struct {
+PersonDraft
+Stampkernel.Stamp
+}
+type PersonForm struct {
+EditPersonEdit
+// Accounts are those a transaction can be entered on, by name, and the one chosen now.
+Accounts[]Choice
+// DateStyles are the values of prefs.DateStyle.
+DateStyles[]string
+Fields[]customfields.Def
+}
+type Standing string
+type Unassigned struct {
+// Count is how many transactions of the days From to To, both included, have an amount
+// without a person.
+Countint
+From, Totime.Time
+FlowFlow
+}
+type User struct {
+ID, Namestring
+Roledomain.MemberRole
+// AsksPIN means that Use needs their PIN.
+AsksPINbool
+}
+type Using struct {
+// PersonID is empty until somebody was chosen, and when the one who was chosen has left. When
+// there is only one person, it is that person.
+PersonIDstring
+People[]User
+// Locked means that nothing can be changed until somebody is chosen, because nobody is and an owner
+// has a PIN on this device.
+Lockedbool
+}
+type View struct {
+// History is how many costs and payments. 0 is 20.
+History int
+}
+type Who struct {
+IDstring
+// Name is empty when the person was removed before CashFlux kept names.
+Namestring
+// Left means that the person is no longer in the household.
+Leftbool
+}

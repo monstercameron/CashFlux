@@ -8,6 +8,7 @@ package screens
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"reflect"
@@ -18,8 +19,8 @@ import (
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/id"
+	"github.com/monstercameron/CashFlux/internal/kernel/workflows"
 	"github.com/monstercameron/CashFlux/internal/nlauthor"
-	"github.com/monstercameron/CashFlux/internal/rules"
 	"github.com/monstercameron/CashFlux/internal/workflow"
 )
 
@@ -111,44 +112,6 @@ func agToolsAuthoring(app *appstate.App, base string, rates currency.Rates) []ch
 		}
 		return strings.Join(ns, ", ")
 	}
-	txnCtxs := func() []rules.TxnCtx {
-		txns := app.Transactions()
-		out := make([]rules.TxnCtx, 0, len(txns))
-		for _, t := range txns {
-			out = append(out, rules.TxnCtx{
-				Payee: t.Payee, Desc: t.Desc, AmountMinor: t.Amount.Amount,
-				AccountID: t.AccountID, Date: rules.NewTxnDate(t.Date),
-			})
-		}
-		return out
-	}
-
-	type ruleArgs struct {
-		Match      string   `json:"match"`
-		Category   string   `json:"category"`
-		Tags       []string `json:"tags"`
-		RenameDesc string   `json:"rename_desc"`
-	}
-	parseRule := func(raw json.RawMessage, ruleID string, order int) (ruleArgs, rules.Rule, []string, bool) {
-		var a ruleArgs
-		if err := assistantObjectArgs(raw, &a); err != nil {
-			return a, rules.Rule{}, []string{err.Error()}, false
-		}
-		catID := ""
-		if a.Category != "" {
-			if c, ok := resolveCategory(a.Category); ok {
-				catID = c.ID
-			} else {
-				return a, rules.Rule{}, []string{"No unique category matching “" + a.Category + "”. Use an unambiguous existing name: " + catNames() + "."}, false
-			}
-		}
-		r, errs := nlauthor.CompileRule(nlauthor.RuleInput{
-			ID: ruleID, Match: a.Match, SetCategoryID: catID,
-			SetTags: a.Tags, RenameDesc: a.RenameDesc, Order: order,
-		})
-		return a, r, errs, len(errs) == 0
-	}
-
 	type wfActionArg struct {
 		Kind     string `json:"kind"`
 		Title    string `json:"title"`
@@ -221,50 +184,10 @@ func agToolsAuthoring(app *appstate.App, base string, rates currency.Rates) []ch
 		return a, wf, errs, len(errs) == 0
 	}
 
-	describeRule := func(r rules.Rule, catName string) string {
-		var parts []string
-		if r.SetCategoryID != "" {
-			for _, category := range app.Categories() {
-				if category.ID == r.SetCategoryID {
-					catName = category.Name
-				}
-			}
-			parts = append(parts, fmt.Sprintf("categorize as %q (category ID %s)", catName, r.SetCategoryID))
-		}
-		if len(r.SetTags) > 0 {
-			parts = append(parts, "tag "+strings.Join(r.SetTags, ", "))
-		}
-		if r.RenameDesc != "" {
-			parts = append(parts, "rename to “"+r.RenameDesc+"”")
-		}
-		match := r.Match
-		if match == "" {
-			match = fmt.Sprintf("%d condition(s)", len(r.Conditions))
-		}
-		return fmt.Sprintf("When a transaction matches “%s”: %s", match, strings.Join(parts, "; "))
-	}
-	type rulePlan struct {
-		args ruleArgs
-		rule rules.Rule
-		errs []string
-		ok   bool
-	}
 	type workflowPlan struct {
 		wf   workflow.Workflow
 		errs []string
 		ok   bool
-	}
-	rulePlans := map[string]rulePlan{}
-	prepareRule := func(raw json.RawMessage) rulePlan {
-		previous := rulePlans[string(raw)]
-		ruleID, order := previous.rule.ID, previous.rule.Order
-		if ruleID == "" {
-			ruleID, order = id.New(), app.NextRuleOrder()
-		}
-		a, r, errs, ok := parseRule(raw, ruleID, order)
-		value := rulePlan{a, r, errs, ok}
-		rulePlans[string(raw)] = value
-		return value
 	}
 	workflowPlans := map[string]workflowPlan{}
 	prepareWorkflow := func(raw json.RawMessage) workflowPlan {
@@ -279,50 +202,11 @@ func agToolsAuthoring(app *appstate.App, base string, rates currency.Rates) []ch
 	}
 
 	return []chatTool{
-		{
-			spec: ai.FunctionTool("create_rule",
-				"Save a categorization rule for future rule application. Give a payee/description match phrase, a category name, optional tags, and an optional description rewrite. Approval saves only the rule; existing transactions are not recategorized.",
-				json.RawMessage(`{"type":"object","properties":{"match":{"type":"string","description":"case-insensitive phrase in the payee/description, e.g. Trader Joe's"},"category":{"type":"string"},"tags":{"type":"array","items":{"type":"string"}},"rename_desc":{"type":"string","description":"optional: rewrite the matched transaction's description"}},"required":["match"],"additionalProperties":false}`)),
-			mutates: true,
-			preview: func(raw json.RawMessage) string {
-				value := prepareRule(raw)
-				if !value.ok {
-					return "Can't create that rule: " + strings.Join(value.errs, " ")
-				}
-				n := nlauthor.RuleMatchCount(value.rule, txnCtxs())
-				return fmt.Sprintf("Save rule ID %s: %s.\nMatches %d existing transaction(s); existing transactions stay unchanged.", value.rule.ID, describeRule(value.rule, strings.TrimSpace(value.args.Category)), n)
-			},
-			run: func(raw json.RawMessage) string {
-				value, exists := rulePlans[string(raw)]
-				if !exists {
-					value = prepareRule(raw)
-				}
-				if !value.ok {
-					return "Can't create that rule: " + strings.Join(value.errs, " ")
-				}
-				for _, existing := range app.Rules() {
-					if existing.ID == value.rule.ID {
-						if reflect.DeepEqual(existing, value.rule) {
-							return "That rule is already saved; nothing changed." + openLink("/rules", existing.ID)
-						}
-						return "That rule changed after the preview; review it again. Nothing changed."
-					}
-				}
-				_, live, _, valid := parseRule(raw, value.rule.ID, value.rule.Order)
-				if !valid || !reflect.DeepEqual(live, value.rule) {
-					return "The rule's inputs changed after the preview; review it again. Nothing changed."
-				}
-				if err := app.PutRule(value.rule); err != nil {
-					return "Couldn't save the rule: " + err.Error()
-				}
-				return fmt.Sprintf("Created the rule: %s. Existing transactions stay unchanged.%s", describeRule(value.rule, strings.TrimSpace(value.args.Category)), openLink("/rules", value.rule.ID))
-			},
-		},
+		assistantRuleTool(resolveCategory, catNames),
 		{
 			spec: ai.FunctionTool("create_workflow",
 				"Author an automation WORKFLOW from a natural-language description. Choose a trigger (txn-added, scheduled, budget-exceeded, goal-reached, bill-due, manual), an optional condition in the formula language (e.g. txn_abs > 500 — validated before saving), and one or more actions (createTask, notify, setCategory, addTag, flagReview). Transaction-changing actions (setCategory/addTag/flagReview) require the txn-added trigger. Previews the compiled workflow before applying.",
 				json.RawMessage(`{"type":"object","properties":{"name":{"type":"string"},"trigger":{"type":"string","enum":["txn-added","scheduled","budget-exceeded","goal-reached","bill-due","manual"]},"condition":{"type":"string","description":"optional formula over engine variables + txn_* fields, e.g. txn_abs > 500"},"actions":{"type":"array","items":{"type":"object","properties":{"kind":{"type":"string","enum":["createTask","notify","setCategory","addTag","flagReview"]},"title":{"type":"string"},"message":{"type":"string"},"category":{"type":"string"},"tag":{"type":"string"}},"required":["kind"],"additionalProperties":false}}},"required":["name","trigger","actions"],"additionalProperties":false}`)),
-			mutates: true,
 			preview: func(raw json.RawMessage) string {
 				value := prepareWorkflow(raw)
 				if !value.ok {
@@ -350,8 +234,15 @@ func agToolsAuthoring(app *appstate.App, base string, rates currency.Rates) []ch
 				if !valid || !reflect.DeepEqual(live, value.wf) {
 					return "The workflow's inputs changed after the preview; review it again. Nothing changed."
 				}
-				if err := app.PutWorkflow(value.wf); err != nil {
-					return "Couldn't save the workflow: " + err.Error()
+				if app != appstate.Default {
+					// The kernel saves in the open household, and this was checked against another one.
+					return "Couldn't save the workflow: another household was opened after the preview. Nothing changed."
+				}
+				if problem := doWorkflow(func(ctx context.Context, api workflows.OldAPI) error {
+					_, err := api.Add(ctx, draftOf(value.wf))
+					return err
+				}); problem != "" {
+					return "Couldn't save the workflow: " + problem
 				}
 				return "Created the workflow: " + describeWorkflow(value.wf, app.Categories()) + openLink("/workflows", value.wf.ID)
 			},
@@ -389,4 +280,21 @@ func describeWorkflow(wf workflow.Workflow, categories []domain.Category) string
 		s += fmt.Sprintf("\n%d. %s", i+1, detail)
 	}
 	return s
+}
+
+// assistantRuleSpec describes create_rule to the model.
+func assistantRuleSpec() ai.Tool {
+	return ai.FunctionTool("create_rule",
+		"Save a categorization rule for future rule application. Give a payee/description match phrase, a category name, optional tags, and an optional description rewrite. Approval saves only the rule; existing transactions are not recategorized.",
+		json.RawMessage(`{"type":"object","properties":{"match":{"type":"string","description":"case-insensitive phrase in the payee/description, e.g. Trader Joe's"},"category":{"type":"string"},"tags":{"type":"array","items":{"type":"string"}},"rename_desc":{"type":"string","description":"optional: rewrite the matched transaction's description"}},"required":["match"],"additionalProperties":false}`))
+}
+
+// draftOf turns a workflow the assistant compiled into a draft for the kernel.
+func draftOf(wf workflow.Workflow) workflows.OldDraft {
+	draft := workflows.OldDraft{ID: wf.ID, Name: wf.Name, Enabled: wf.Enabled, Trigger: wf.Trigger.Kind, Condition: wf.Condition}
+	for _, a := range wf.Actions {
+		draft.Actions = append(draft.Actions, workflows.OldAction{Kind: a.Kind, Title: a.Title, Notes: a.Notes,
+			Message: a.Message, CategoryID: a.CategoryID, Tag: a.Tag})
+	}
+	return draft
 }

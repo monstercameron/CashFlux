@@ -33,16 +33,17 @@ type AccountPlan struct {
 	Class          domain.AccountClass
 	Currency       string
 	OpeningBalance money.Money
+	LiabilitySign  domain.LiabilitySign
 }
 
 // PrepareIncome parses optional monthly income exactly in the explicit currency.
 // Blank input means skip; invalid, negative, or unrepresentable values return an
 // empty plan and an error, so callers cannot accidentally apply partial values.
-func PrepareIncome(raw, currencyCode string) (IncomePlan, error) {
+func PrepareIncome(raw, currencyCode string, units currency.Units) (IncomePlan, error) {
 	if strings.TrimSpace(raw) == "" {
 		return IncomePlan{}, nil
 	}
-	decimals, err := inputCurrencyDecimals(currencyCode)
+	decimals, err := inputCurrencyDecimals(currencyCode, units)
 	if err != nil {
 		return IncomePlan{}, err
 	}
@@ -58,8 +59,8 @@ func PrepareIncome(raw, currencyCode string) (IncomePlan, error) {
 
 // PrepareAccount validates the full first-account draft before returning any
 // write-ready data. Blank balance keeps the wizard's existing zero default.
-// Nonnegative liability inputs retain the established positive-owed convention.
-func PrepareAccount(name, rawBalance, currencyCode string, accountType domain.AccountType) (AccountPlan, error) {
+// The amount of a debt is what is owed. It is stored as negative, so that a purchase raises it (#530).
+func PrepareAccount(name, rawBalance, currencyCode string, accountType domain.AccountType, units currency.Units) (AccountPlan, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return AccountPlan{}, ErrNameRequired
@@ -67,7 +68,7 @@ func PrepareAccount(name, rawBalance, currencyCode string, accountType domain.Ac
 	if !accountType.Valid() {
 		return AccountPlan{}, ErrInvalidType
 	}
-	decimals, err := inputCurrencyDecimals(currencyCode)
+	decimals, err := inputCurrencyDecimals(currencyCode, units)
 	if err != nil {
 		return AccountPlan{}, err
 	}
@@ -81,16 +82,20 @@ func PrepareAccount(name, rawBalance, currencyCode string, accountType domain.Ac
 			return AccountPlan{}, ErrNegativeAmount
 		}
 	}
-	return AccountPlan{
+	plan := AccountPlan{
 		Name: name, Type: accountType, Class: accountType.Class(),
 		Currency:       strings.ToUpper(strings.TrimSpace(currencyCode)),
 		OpeningBalance: money.New(minor, currencyCode),
-	}, nil
+	}
+	if plan.Class == domain.ClassLiability {
+		plan.OpeningBalance, plan.LiabilitySign = plan.OpeningBalance.Neg(), domain.LiabilityNegativeOwed
+	}
+	return plan, nil
 }
 
-func inputCurrencyDecimals(code string) (int, error) {
+func inputCurrencyDecimals(code string, units currency.Units) (int, error) {
 	if !currency.Valid(code) {
 		return 0, ErrInvalidCurrency
 	}
-	return currency.Decimals(code), nil
+	return units.Decimals(code), nil
 }

@@ -6,9 +6,10 @@ import (
 	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/cashflow"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/goals"
-	"github.com/monstercameron/CashFlux/internal/ledger"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/payoff"
 	"github.com/monstercameron/CashFlux/internal/smart"
 )
@@ -48,8 +49,12 @@ func g2Forecast(in Input) []smart.Insight {
 		if c, err := goals.IsComplete(g); err != nil || c {
 			continue
 		}
-		finish, ok, err := goals.Project(g, mny(surplus, g.TargetAmount.Currency), in.Now)
-		if err != nil || !ok || !finish.After(g.TargetDate) {
+		monthly, ok := in.fromBase(surplus, g.TargetAmount.Currency)
+		if !ok {
+			continue
+		}
+		finish, ok, err := goals.Project(g, monthly, in.Now)
+		if err != nil || !ok || !dateutil.DayStart(finish).After(dateutil.DayStart(g.TargetDate)) {
 			continue // on track or ahead at this pace — no warning
 		}
 		out = append(out, smart.Insight{
@@ -76,13 +81,20 @@ func g10WhatIf(in Input) []smart.Insight {
 		if g.Archived || g.TargetDate.IsZero() {
 			continue
 		}
-		needed, ok, err := goals.MonthlyNeeded(g, in.Now)
-		if err != nil || !ok {
+		needed, ok := in.pace(g)
+		if !ok {
 			continue
 		}
-		cur := needed.Amount
-		base, ok1, _ := goals.Project(g, mny(cur, needed.Currency), in.Now)
-		faster, ok2, _ := goals.Project(g, mny(cur+g10ExtraStep, needed.Currency), in.Now)
+		extra, ok := in.fromBase(g10ExtraStep, needed.Currency)
+		if !ok {
+			continue
+		}
+		more, err := needed.Add(extra)
+		if err != nil {
+			continue
+		}
+		base, ok1, _ := goals.Project(g, needed, in.Now)
+		faster, ok2, _ := goals.Project(g, more, in.Now)
 		if !ok1 || !ok2 {
 			continue
 		}
@@ -96,8 +108,8 @@ func g10WhatIf(in Input) []smart.Insight {
 			Key:      "SMART-G10:" + g.ID,
 			Severity: smart.SeverityInfo,
 		}.
-			WithTitle("smart.g10.title", "Add %s/mo to finish %s sooner", hmoneyc(g10ExtraStep, in.Base), g.Name).
-			WithDetail("smart.g10.detail", "Contributing %s/mo beyond the planned pace brings %s in about %s sooner.", hmoneyc(g10ExtraStep, in.Base), g.Name, plural(months, "month")).
+			WithTitle("smart.g10.title", "Add %s/mo to finish %s sooner", in.money(g10ExtraStep, in.Base), g.Name).
+			WithDetail("smart.g10.detail", "Contributing %s/mo beyond the planned pace brings %s in about %s sooner.", in.money(g10ExtraStep, in.Base), g.Name, plural(months, "month")).
 			WithAction(smart.Action{Kind: smart.ActionNavigate, Route: "/goals", RelatedType: "goal", RelatedID: g.ID}.
 				WithLabel("smart.g10.action", "Open goal")))
 	}
@@ -150,8 +162,8 @@ func g17AutoContribute(in Input) []smart.Insight {
 		if g.Archived {
 			continue
 		}
-		needed, ok, err := goals.MonthlyNeeded(g, in.Now)
-		if err != nil || !ok {
+		needed, ok := in.pace(g)
+		if !ok {
 			continue
 		}
 
@@ -178,8 +190,8 @@ func g17AutoContribute(in Input) []smart.Insight {
 			Key:      "SMART-G17:" + g.ID,
 			Severity: smart.SeverityInfo,
 		}.
-			WithTitle("smart.g17.title", "Automate %s: %s each payday", g.Name, hm(needed)).
-			WithDetail("smart.g17.detail", "Setting a standing rule to move %s to %s on each payday (around the %s) keeps it on track without remembering it every month.", hm(needed), g.Name, ordinalDay(payday)).
+			WithTitle("smart.g17.title", "Automate %s: %s each payday", g.Name, in.amount(needed)).
+			WithDetail("smart.g17.detail", "Setting a standing rule to move %s to %s on each payday (around the %s) keeps it on track without remembering it every month.", in.amount(needed), g.Name, ordinalDay(payday)).
 			WithAmount(needed).
 			WithAction(action))
 	}
@@ -197,8 +209,10 @@ func g19BorrowWarning(in Input) []smart.Insight {
 		if a.Archived {
 			continue
 		}
-		if bal, err := ledger.Balance(a, in.Transactions); err == nil {
-			balByAccount[a.ID] = in.toBaseMinor(bal.Amount, a.Currency)
+		if bal, err := in.balance(a); err == nil {
+			if base, ok := in.inBase(bal.Amount, a.Currency); ok {
+				balByAccount[a.ID] = base
+			}
 		}
 	}
 	var out []smart.Insight
@@ -210,8 +224,8 @@ func g19BorrowWarning(in Input) []smart.Insight {
 		if !ok {
 			continue
 		}
-		cur := in.toBaseMinor(g.CurrentAmount.Amount, g.CurrentAmount.Currency)
-		if cur-bal < g19MinShortfall {
+		cur, ok := in.inBase(g.CurrentAmount.Amount, g.CurrentAmount.Currency)
+		if !ok || cur-bal < g19MinShortfall {
 			continue
 		}
 		out = append(out, smart.Insight{
@@ -221,7 +235,7 @@ func g19BorrowWarning(in Input) []smart.Insight {
 			Severity: smart.SeverityWarn,
 		}.
 			WithTitle("smart.g19.title", "%s's linked account is below its saved amount", g.Name).
-			WithDetail("smart.g19.detail", "%s shows %s saved, but its linked account holds only %s — if you borrowed from it, the goal is set back by %s.", g.Name, hm(g.CurrentAmount), in.hmoney(bal), in.hmoney(cur-bal)).
+			WithDetail("smart.g19.detail", "%s shows %s saved, but its linked account holds only %s — if you borrowed from it, the goal is set back by %s.", g.Name, in.amount(g.CurrentAmount), in.hmoney(bal), in.hmoney(cur-bal)).
 			WithAmount(in.baseMoney(cur-bal)).
 			WithAction(smart.Action{Kind: smart.ActionNavigate, Route: "/goals", RelatedType: "goal", RelatedID: g.ID}.
 				WithLabel("smart.g19.action", "Open goal")))
@@ -344,8 +358,8 @@ func g8GoalImpact(in Input) []smart.Insight {
 		if g.Archived {
 			continue
 		}
-		needed, ok, err := goals.MonthlyNeeded(g, in.Now)
-		if err != nil || !ok {
+		needed, ok := in.pace(g)
+		if !ok {
 			continue
 		}
 		p := in.toBaseMinor(needed.Amount, needed.Currency)
@@ -402,7 +416,7 @@ func g12SuggestGoals(in Input) []smart.Insight {
 	if _, ok := emergencyGoal(in.Goals); ok {
 		return nil // already has one — G11 tracks its adequacy instead
 	}
-	essentials := in.avgMonthlyExpenseBase()
+	essentials := in.essentialMonth()
 	if essentials < emergencyMinMonthly {
 		return nil
 	}
@@ -440,11 +454,13 @@ func g18Feasibility(in Input) []smart.Insight {
 		if g.Archived {
 			continue
 		}
-		needed, ok, err := goals.MonthlyNeeded(g, in.Now)
-		if err != nil || !ok {
+		needed, ok := in.pace(g)
+		if !ok {
 			continue
 		}
-		deadlined = append(deadlined, dg{g: g, needed: in.toBaseMinor(needed.Amount, needed.Currency)})
+		// Without a rate it is 0: the goal still gets a share, and nothing is said about it.
+		base, _ := in.inBase(needed.Amount, needed.Currency)
+		deadlined = append(deadlined, dg{g: g, needed: base})
 	}
 	if len(deadlined) == 0 {
 		return nil
@@ -491,8 +507,8 @@ func g13Windfall(in Input) []smart.Insight {
 		if !t.IsIncome() || t.Date.Before(cut) || t.Date.After(in.Now) {
 			continue
 		}
-		base := in.toBaseMinor(t.Amount.Amount, t.Amount.Currency)
-		if base > bestBase {
+		base, ok := in.inBase(t.Amount.Amount, t.Amount.Currency)
+		if ok && base > bestBase {
 			best, bestBase = t, base
 		}
 	}
@@ -525,6 +541,21 @@ const (
 	emergencyMinMonthly = 50_00
 )
 
+// asks is what the Goals page asks for each month for a goal. ok is false when it asks for nothing, or
+// when a missing exchange rate keeps the amount from being known.
+func (in Input) asks(g domain.Goal) (amount money.Money, ok bool) {
+	amount, ok, err := goals.MonthlyNeeded(g, in.Rates, in.Now)
+	return amount, ok && err == nil
+}
+
+// pace is asks for a goal that can still be reached by its day, for the insights that name that day.
+func (in Input) pace(g domain.Goal) (amount money.Money, ok bool) {
+	if !g.TargetDate.After(goals.SavingFrom(g, in.Now)) {
+		return money.Money{}, false
+	}
+	return in.asks(g)
+}
+
 // goalDeadlineFairShare returns the household's monthly surplus (base minor) and the
 // fair-share slice of it per deadlined goal — the SINGLE affordability model every
 // goal insight and the Goals card badge key off, so no two surfaces ever frame
@@ -537,7 +568,7 @@ func (in Input) goalDeadlineFairShare() (surplus, fair int64, n int) {
 		if g.Archived {
 			continue
 		}
-		if _, ok, err := goals.MonthlyNeeded(g, in.Now); err == nil && ok {
+		if _, ok := in.pace(g); ok {
 			n++
 		}
 	}
@@ -559,15 +590,15 @@ func g1SuggestedContribution(in Input) []smart.Insight {
 		if g.Archived {
 			continue
 		}
-		needed, ok, err := goals.MonthlyNeeded(g, in.Now)
-		if err != nil || !ok {
+		needed, ok := in.pace(g)
+		if !ok {
 			continue
 		}
-		neededBase := in.toBaseMinor(needed.Amount, needed.Currency)
+		neededBase, comparable := in.inBase(needed.Amount, needed.Currency)
 		detailKey := "smart.g1.detail"
 		detailFmt := "Saving %s/mo reaches %s by %s."
-		detailArgs := []any{hm(needed), g.Name, g.TargetDate.Format("Jan 2006")}
-		if surplus > 0 {
+		detailArgs := []any{in.amount(needed), g.Name, g.TargetDate.Format("Jan 2006")}
+		if surplus > 0 && comparable {
 			switch goals.AssessHealth(neededBase, surplus, n) {
 			case goals.HealthOnTrack:
 				detailKey, detailFmt = "smart.g1.detailOnTrack", detailFmt+" That fits within its roughly %s/mo share of your %s/mo of slack."
@@ -586,7 +617,7 @@ func g1SuggestedContribution(in Input) []smart.Insight {
 			Key:      "SMART-G1:" + g.ID,
 			Severity: smart.SeverityNudge,
 		}.
-			WithTitle("smart.g1.title", "Save %s/mo for %s", hm(needed), g.Name).
+			WithTitle("smart.g1.title", "Save %s/mo for %s", in.amount(needed), g.Name).
 			WithDetail(detailKey, detailFmt, detailArgs...).
 			WithAmount(needed).
 			WithAction(smart.Action{Kind: smart.ActionNavigate, Route: "/goals", RelatedType: "goal", RelatedID: g.ID}.
@@ -608,8 +639,8 @@ func g5GoalConflict(in Input) []smart.Insight {
 		if g.Archived {
 			continue
 		}
-		needed, ok, err := goals.MonthlyNeeded(g, in.Now)
-		if err != nil || !ok {
+		needed, ok := in.asks(g)
+		if !ok {
 			continue
 		}
 		totalNeeded += in.toBaseMinor(needed.Amount, needed.Currency)
@@ -654,7 +685,7 @@ func g6MilestoneNudge(in Input) []smart.Insight {
 				Severity: smart.SeverityInfo,
 			}.
 				WithTitle("smart.g6.title", "You reached %s! 🎉", g.Name).
-				WithDetail("smart.g6.detail", "%s is fully funded at %s. Time to set the next one.", g.Name, hm(g.TargetAmount)).
+				WithDetail("smart.g6.detail", "%s is fully funded at %s. Time to set the next one.", g.Name, in.amount(g.TargetAmount)).
 				WithAmount(g.TargetAmount).
 				WithAction(smart.Action{Kind: smart.ActionNavigate, Route: "/goals", RelatedType: "goal", RelatedID: g.ID}.
 					WithLabel("smart.g6.action", "Open goal")))
@@ -672,7 +703,7 @@ func g6MilestoneNudge(in Input) []smart.Insight {
 				Severity: smart.SeverityInfo,
 			}.
 				WithTitle("smart.g6.title2", "%s is %s%% there", g.Name, itoa64(int64(pct))).
-				WithDetail("smart.g6.detail2", "Just %s left on %s — the finish line is close.", hm(rem), g.Name).
+				WithDetail("smart.g6.detail2", "Just %s left on %s — the finish line is close.", in.amount(rem), g.Name).
 				WithAmount(rem).
 				WithAction(smart.Action{Kind: smart.ActionNavigate, Route: "/goals", RelatedType: "goal", RelatedID: g.ID}.
 					WithLabel("smart.g6.action2", "Open goal")))
@@ -682,13 +713,13 @@ func g6MilestoneNudge(in Input) []smart.Insight {
 }
 
 // SMART-G11 — Emergency-fund adequacy check. Measures a named emergency-fund goal
-// against actual monthly essential spending and flags the gap.
+// against what an essential month costs and flags the gap.
 func g11EmergencyFund(in Input) []smart.Insight {
 	g, ok := emergencyGoal(in.Goals)
 	if !ok {
 		return nil
 	}
-	essentials := in.avgMonthlyExpenseBase()
+	essentials := in.essentialMonth()
 	if essentials < emergencyMinMonthly {
 		return nil // too little spend history to judge adequacy
 	}
@@ -741,6 +772,18 @@ func (in Input) trailingMonthly() (income, expense int64) {
 func (in Input) monthlySurplusBase() int64 {
 	inc, exp := in.trailingMonthly()
 	return inc - exp
+}
+
+// essentialMonth is what an essential month costs: the figure of the Goals page, which goes by the
+// categories marked as fixed or not monthly. While none is marked, nobody has said what the household
+// could do without, and all of its spending counts.
+func (in Input) essentialMonth() int64 {
+	for _, c := range in.Categories {
+		if c.ClassOf() != domain.ClassFlex {
+			return in.EssentialBasis().EssentialMonthlyMinor()
+		}
+	}
+	return in.avgMonthlyExpenseBase()
 }
 
 // avgMonthlyExpenseBase is average monthly expense magnitude over the baseline.

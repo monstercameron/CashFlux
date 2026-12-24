@@ -5,7 +5,6 @@ package appstate
 import (
 	"reflect"
 	"testing"
-	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -125,30 +124,6 @@ func TestTCS2UnclassifyRequiresNamedPartnerRemoval(t *testing.T) {
 	got, _ := a.TransactionByID(out.ID)
 	if got.IsTransfer() {
 		t.Fatal("opened row was not unclassified")
-	}
-}
-
-func TestTCS2LegacyIdenticalPairsConsumeDistinctLegs(t *testing.T) {
-	a, out, in := seedTransferPair(t)
-	out.TransferGroupID = ""
-	in.TransferGroupID = ""
-	out.ID = "o1"
-	in.ID = "i1"
-	out.Date = time.Date(2026, 10, 19, 0, 0, 0, 0, time.UTC)
-	in.Date = out.Date
-	secondOut, secondIn := out, in
-	secondOut.ID = "o2"
-	secondIn.ID = "i2"
-	all := []domain.Transaction{out, in, secondOut, secondIn}
-	for _, ids := range [][]string{{"o1", "o2"}, {"i1", "i2"}, {"o1", "i1", "o2"}} {
-		expanded := expandTransferPairs(all, ids, a.transactionPairRates())
-		found := map[string]bool{}
-		for _, id := range expanded {
-			found[id] = true
-		}
-		if len(found) != 4 || len(expanded) != 4 {
-			t.Fatalf("%v expanded to %v", ids, expanded)
-		}
 	}
 }
 

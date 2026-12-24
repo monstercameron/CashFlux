@@ -5,21 +5,19 @@
 package screens
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/customfields"
-	"github.com/monstercameron/CashFlux/internal/dashlayout"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/engineenv"
 	"github.com/monstercameron/CashFlux/internal/icon"
-	"github.com/monstercameron/CashFlux/internal/id"
-	"github.com/monstercameron/CashFlux/internal/ledger"
-	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/dashboard"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
 	"github.com/monstercameron/CashFlux/internal/uistate"
@@ -42,25 +40,17 @@ func studioPreviewCtx(app *appstate.App) widgetrender.RenderCtx {
 	if base == "" {
 		base = "USD"
 	}
-	rates := currency.Rates{Base: base, Rates: app.Settings().FXRates}
-	accounts := app.Accounts()
-	txns := app.Transactions()
-	vars := engineenv.Vars(engineenv.Data{
-		Ledger:   budgetLedgerForTransactions(app, txns),
-		Accounts: accounts, Transactions: txns, Members: app.Members(),
-		Budgets: app.Budgets(), Goals: app.Goals(), Tasks: app.Tasks(), Recurring: app.Recurring(),
-		Rates: rates, Now: now, PeriodStart: start, PeriodEnd: end,
-		CustomDefs: app.CustomFieldDefs(), Molecules: app.Molecules(),
-	})
-	net := money.New(0, base)
-	if nw, err := ledger.NetWorthExplained(accounts, txns, rates); err == nil {
-		net = nw.Net
-	}
+	rates := app.Settings().RatesIn(base)
+	data := app.EngineRecords()
+	accounts, txns := data.Accounts, data.Transactions
+	data.Ledger, data.Rates, data.Now = budgetLedgerForTransactions(app, txns), rates, now
+	data.PeriodStart, data.PeriodEnd = start, end
+	vars := engineenv.Vars(data)
 	return widgetrender.RenderCtx{
 		App: app, Accounts: accounts, Txns: txns,
 		ScopedAccounts: accounts, ScopedTxns: txns,
 		Rates: rates, Base: base, Start: start, End: end,
-		PeriodLabel: now.Format("Jan 2006"), Vars: vars, Net: net,
+		PeriodLabel: now.Format("Jan 2006"), Vars: vars,
 		Preview: true, // the form owns configuration — drop the tile's dead gear/grip/resize
 	}
 }
@@ -103,7 +93,6 @@ func studioDesignerPanel(_ studioDesignerPanelProps) ui.Node {
 	published := ui.UseState(false)
 	advanced := ui.UseState(false)
 	activeStarter := ui.UseState("")
-	layoutAtom := uistate.UseLayoutItems()
 	nav := router.UseNavigate()
 
 	// applyDefaultSort pre-selects a collection's recommended order (still overridable).
@@ -127,22 +116,14 @@ func studioDesignerPanel(_ studioDesignerPanelProps) ui.Node {
 			status.Set(studioFriendlyError(err))
 			return
 		}
-		wid := userSpecPrefix + id.New()
-		s.ID = wid
-		item := dashlayout.Item{ID: wid, ColSpan: clampSpan(atoiOr(cols.Get(), 2), 4), RowSpan: clampSpan(atoiOr(rows.Get(), 1), 4)}
-		pl := domain.Placement{SchemaVersion: domain.WidgetSpecVersion, ID: wid, Surface: "dashboard", Spec: s, Layout: item}
-		if err := app.PutPlacements([]domain.Placement{pl}); err != nil {
+		s.ID = userSpecPrefix + kernel.NewID()
+		if !uistate.ChangeDashboard(func(ctx context.Context, api dashboard.OldAPI) (kernel.Receipt, error) {
+			return api.AddTile(ctx, dashboard.NewTile{ID: s.ID, Spec: &s,
+				Width: clampSpan(atoiOr(cols.Get(), 2), 4), Height: clampSpan(atoiOr(rows.Get(), 1), 4)})
+		}) {
 			published.Set(false)
-			status.Set("Couldn't save — " + err.Error())
 			return
 		}
-		next := append([]dashlayout.Item(nil), layoutAtom.Get()...)
-		next = append(next, item)
-		layoutAtom.Set(next)
-		uistate.PersistItems(next)
-		// Deliberate durable act, often followed by an immediate navigation —
-		// flush the dataset rather than racing the autosave tick.
-		uistate.RequestPersist()
 		published.Set(true)
 		status.Set("“" + title.Get() + "” is on your dashboard.")
 	}

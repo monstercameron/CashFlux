@@ -14,7 +14,7 @@ import (
 
 // makeRates builds a minimal currency.Rates table for tests.
 func makeRates(base string, pairs map[string]float64) currency.Rates {
-	return currency.Rates{Base: base, Rates: pairs}
+	return currency.Rates{Base: base, Rates: currency.Quotes(pairs)}
 }
 
 // incomeTxn builds a domain.Transaction marked as income (positive, non-transfer).

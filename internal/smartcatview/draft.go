@@ -54,8 +54,8 @@ func ParseSentence(raw string, now time.Time) DraftFill {
 	}
 	out := DraftFill{}
 	// The date first, so its words are lifted out before the merchant label is read
-	// and "yesterday" cannot end up as part of the payee.
-	d := duedate.Parse(raw, now)
+	// and "yesterday" cannot end up as part of the payee. What was paid "friday" was paid the last one.
+	d := duedate.ParsePast(raw, now)
 	if !d.Due.IsZero() {
 		out.Date = d.Due
 	}

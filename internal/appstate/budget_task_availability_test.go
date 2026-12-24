@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/engineenv"
@@ -18,6 +17,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/store"
 	"github.com/monstercameron/CashFlux/internal/tasksuggest"
+	"github.com/monstercameron/CashFlux/internal/workflow"
 )
 
 func budgetTaskApp(t *testing.T) (*App, time.Time, domain.Budget) {
@@ -27,7 +27,7 @@ func budgetTaskApp(t *testing.T) (*App, time.Time, domain.Budget) {
 	t.Cleanup(func() { lastAutoResolve = previousResolve; _ = a.Store().Close() })
 	now := time.Date(2026, 10, 20, 12, 0, 0, 0, time.UTC)
 	a.now = func() time.Time { return now }
-	if err := a.PutSettings(store.Settings{BaseCurrency: "USD", FXRates: map[string]float64{"EUR": 1}}); err != nil {
+	if err := a.PutSettings(store.Settings{BaseCurrency: "USD", FXRates: currency.Quotes(map[string]float64{"EUR": 1})}); err != nil {
 		t.Fatal(err)
 	}
 	for _, code := range []string{"USD", "EUR"} {
@@ -49,8 +49,11 @@ func budgetTaskApp(t *testing.T) (*App, time.Time, domain.Budget) {
 
 func existingOverspentTask(t *testing.T, a *App, now time.Time, b domain.Budget) domain.Task {
 	t.Helper()
-	rates := currency.Rates{Base: "USD", Rates: a.Settings().FXRates}
-	suggestions := tasksuggest.Scan(nil, budgeting.NewNettedLedger(a.Transactions(), a.TxnLinks()), a.Budgets(), freshness.Windows{}, rates, now, time.Sunday)
+	in, err := a.BudgetViewInput(now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	suggestions := tasksuggest.Scan(nil, a.Budgets(), freshness.Windows{}, in)
 	for _, suggestion := range suggestions {
 		if suggestion.Kind != tasksuggest.KindOverspentBudget || suggestion.RelatedID != b.ID {
 			continue
@@ -113,7 +116,7 @@ func TestBudgetTaskRemainsOpenOnMissingFXAndResolvesOnceAfterRealRecovery(t *tes
 	if _, found := a.engineVars()["budget_food_over"]; found || notices != 0 {
 		t.Fatal("missing FX published safe overspending or completion notice")
 	}
-	if err := a.PutSettings(store.Settings{BaseCurrency: "USD", FXRates: map[string]float64{"EUR": 1}}); err != nil {
+	if err := a.PutSettings(store.Settings{BaseCurrency: "USD", FXRates: currency.Quotes(map[string]float64{"EUR": 1})}); err != nil {
 		t.Fatal(err)
 	}
 	budgetTaskPost(t, a, now, "rates-restored")
@@ -185,7 +188,7 @@ func TestBudgetTaskKnownZeroStillResolvesAndUnavailableVarsStayDiscoverable(t *t
 		t.Fatal(err)
 	}
 	vars := a.engineVars()
-	names := a.WorkflowVariableNames()
+	names := a.WorkflowVariableNamesFor(workflow.TriggerTxnAdded)
 	if !sort.StringsAreSorted(names) {
 		t.Fatal("variable discovery lost stable sorted order")
 	}

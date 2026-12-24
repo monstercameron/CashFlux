@@ -36,14 +36,16 @@ type Context struct {
 	Categories     []domain.Category
 	Recurring      []domain.Recurring
 	PoolRollover   bool
+	// HouseholdMethod is how the household budgets.
+	HouseholdMethod budgeting.Methodology
 }
 
 // ViewInput returns the shared budget evaluator inputs for formulas and covers.
 func (c Context) ViewInput() budgeting.ViewInput {
 	return budgeting.ViewInput{Ledger: &c.Txns, Transactions: c.Txns,
 		Categories: c.Categories, Recurring: c.Recurring, Rates: c.Rates, Base: c.Rates.Base,
-		PoolRollover: c.PoolRollover,
-		Period:       budgeting.ViewPeriod{Anchor: c.Now, Now: c.Now, WeekStart: c.WeekStart, PayCycleAnchor: c.PayCycleAnchor}}
+		PoolRollover: c.PoolRollover, HouseholdMethod: c.HouseholdMethod,
+		Period: budgeting.ViewPeriod{Anchor: c.Now, Now: c.Now, WeekStart: c.WeekStart, PayCycleAnchor: c.PayCycleAnchor}}
 }
 
 // EvalInBudget evaluates expr in b's context and returns the numeric result in MAJOR
@@ -60,7 +62,7 @@ func (c Context) EvalInBudget(expr string, b domain.Budget) (float64, error) {
 		return 0, v.Error
 	}
 	st := v.Status
-	dec := currency.Decimals(st.Limit.Currency)
+	dec := c.Rates.TwoDecimals.Decimals(st.Limit.Currency)
 	ctxVars := engineenv.BudgetVars(b, minorToMajor(st.Spent.Amount, dec), minorToMajor(st.Limit.Amount, dec), c.Defs)
 	value, err := formula.Eval(expr, formula.Env{Vars: engineenv.Merge(c.Base, ctxVars)})
 	if err != nil {
@@ -77,7 +79,7 @@ func (c Context) AmountMinor(expr string, dest domain.Budget) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
-	dec := currency.Decimals(dest.WithBaseCurrency(c.Rates.Base).Limit.Currency)
+	dec := c.Rates.TwoDecimals.Decimals(dest.WithBaseCurrency(c.Rates.Base).Limit.Currency)
 	scaled := math.Round(major * pow10(dec))
 	if math.IsNaN(scaled) || math.IsInf(scaled, 0) || scaled >= float64(math.MaxInt64) || scaled < float64(math.MinInt64) {
 		return 0, fmt.Errorf("cover formula amount is outside the supported range")

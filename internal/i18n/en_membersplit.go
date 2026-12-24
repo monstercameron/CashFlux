@@ -8,7 +8,7 @@ package i18n
 // never touched.
 var memberSplitKeys = Catalog{
 	// Section heading for the "Income split this period" card on /members.
-	"members.incomeSplitTitle": "Income split this period",
+	"members.incomeSplitTitle": "Income this month",
 }
 
 func init() {

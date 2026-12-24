@@ -4,7 +4,6 @@ package smartengine
 
 import (
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/payoff"
 	"github.com/monstercameron/CashFlux/internal/smart"
 )
@@ -81,7 +80,7 @@ func al1SuggestedProfile(in Input) []smart.Insight {
 // SMART-AL3 — Smart reserve suggestion. Pre-fills the emergency-buffer reserve
 // from real essential monthly spend × the target months.
 func al3SmartReserve(in Input) []smart.Insight {
-	essentials := in.avgMonthlyExpenseBase()
+	essentials := in.essentialMonth()
 	if essentials < reserveMinMonthly {
 		return nil
 	}
@@ -132,7 +131,7 @@ func hasHighAPRDebt(in Input) bool {
 		if a.Archived || a.Class != domain.ClassLiability || !known || r < highAPRThreshold {
 			continue
 		}
-		bal, err := ledger.Balance(a, in.Transactions)
+		bal, err := in.balance(a)
 		if err == nil && bal.Amount != 0 {
 			return true
 		}
@@ -147,7 +146,7 @@ func emergencyMonths(in Input) (months float64, known bool) {
 	if !ok {
 		return 0, false
 	}
-	essentials := in.avgMonthlyExpenseBase()
+	essentials := in.essentialMonth()
 	if essentials <= 0 {
 		return 0, false
 	}

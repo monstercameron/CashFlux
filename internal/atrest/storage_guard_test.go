@@ -16,6 +16,19 @@ import (
 // TestNoRawSensitiveStorageWrites prevents a new writer bypassing the encrypted
 // boundary. Set and SetDurable in browserstore are themselves secure aliases;
 // there is intentionally no exported raw browserstore setter to allowlist.
+func isDirectWebStorage(expr ast.Expr) bool {
+	call, ok := expr.(*ast.CallExpr)
+	if !ok || len(call.Args) == 0 {
+		return false
+	}
+	sel, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok || sel.Sel.Name != "Get" {
+		return false
+	}
+	arg, ok := call.Args[0].(*ast.BasicLit)
+	return ok && (arg.Value == `"localStorage"` || arg.Value == `"sessionStorage"`)
+}
+
 func TestNoRawSensitiveStorageWrites(t *testing.T) {
 	root := filepath.Join("..")
 	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
@@ -96,13 +109,36 @@ func TestNoRawSensitiveStorageWrites(t *testing.T) {
 				if !ok || arg.Value != `"setItem"` {
 					return true
 				}
+				isAliased := false
 				if name, ok := sel.X.(*ast.Ident); ok && aliases[name.Name] {
+					isAliased = true
+				}
+				if isAliased || isDirectWebStorage(sel.X) {
 					// Whole-device erasure coordinates tabs through a nonpersonal
 					// localStorage marker before deleting browserstore itself.
-					if filepath.Base(path) == "settings.go" && fn.Name.Name == "markDeviceErasePending" && len(call.Args) == 3 {
-						key, keyOK := call.Args[1].(*ast.BasicLit)
-						value, valueOK := call.Args[2].(*ast.Ident)
-						if keyOK && valueOK && key.Value == `"cashflux:erase-in-progress"` && value.Name == "ticket" {
+					if len(call.Args) == 3 {
+						slash := filepath.ToSlash(path)
+						allowed := (filepath.Base(path) == "settings.go" && fn.Name.Name == "markDeviceErasePending") ||
+							(strings.HasSuffix(slash, "/keep/browserdisk/leave.go") && fn.Name.Name == "markErasePending")
+						if allowed {
+							key, keyOK := call.Args[1].(*ast.BasicLit)
+							value, valueOK := call.Args[2].(*ast.Ident)
+							if keyOK && valueOK && key.Value == `"cashflux:erase-in-progress"` && value.Name == "ticket" {
+								return true
+							}
+						}
+					}
+					// Cross-tab token refresh fallback lease holds only a random owner and expiry.
+					if filepath.Base(path) == "tokenlock.go" && fn.Name.Name == "writeTokenLockLease" && len(call.Args) == 3 {
+						key, keyOK := call.Args[1].(*ast.Ident)
+						if keyOK && key.Name == "tokenRefreshLockStorageKey" {
+							return true
+						}
+					}
+					// Passcode wrong-try backoff counter stays readable while storage is locked.
+					if filepath.Base(path) == "browserlock.go" && fn.Name.Name == "KeepTries" && len(call.Args) == 3 {
+						key, keyOK := call.Args[1].(*ast.Ident)
+						if keyOK && key.Name == "triesName" {
 							return true
 						}
 					}

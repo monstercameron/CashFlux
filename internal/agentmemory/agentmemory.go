@@ -23,8 +23,8 @@ import (
 // system prompt without bound. Adding past the cap drops the oldest fact.
 const MaxFacts = 50
 
-// maxFactLen bounds a single fact so one runaway entry can't dominate the prompt.
-const maxFactLen = 280
+// MaxFactLength bounds a single fact so one runaway entry can't dominate the prompt.
+const MaxFactLength = 280
 
 // Store is the ordered list of remembered facts, oldest first. The zero value is a
 // valid empty store.
@@ -124,10 +124,10 @@ func (s Store) Prompt() string {
 	return strings.TrimRight(b.String(), "\n")
 }
 
-// clamp bounds a single fact to maxFactLen runes.
+// clamp bounds a single fact to MaxFactLength runes.
 func clamp(s string) string {
-	if r := []rune(s); len(r) > maxFactLen {
-		return strings.TrimSpace(string(r[:maxFactLen]))
+	if r := []rune(s); len(r) > MaxFactLength {
+		return strings.TrimSpace(string(r[:MaxFactLength]))
 	}
 	return s
 }

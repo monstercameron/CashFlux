@@ -20,12 +20,12 @@ var settingsSurfaceKeys = Catalog{
 	"screen.settingsSub":     "Everything configurable, in one place — household, preferences, appearance, alerts, AI, cloud, data, and advanced.",
 
 	"settings.resetSample":           "Reset sample data",
-	"settings.resetSampleConfirm":    "Replace everything on this device with a fresh copy of the sample dataset? Any data you added or changed will be erased.",
+	"settings.resetSampleConfirm":    "Replace everything on this device with a fresh copy of the sample dataset? A copy of what is here now is saved first, in Settings under Data.",
 	"settings.resetSampleConfirmBtn": "Reset to sample",
 
 	"about.eyebrow":         "local-first budgeting · built in the open",
 	"about.chipStorage":     "Your data lives",
-	"about.chipStorageVal":  "On this device",
+	"about.chipStorageVal":  "On this device by default",
 	"about.chipTracking":    "Tracking",
 	"about.chipTrackingVal": "None",
 	"about.chipCloud":       "Cloud sync",
@@ -37,8 +37,7 @@ var settingsSurfaceKeys = Catalog{
 	"help.chipPalette":    "Command palette",
 	"help.chipOffline":    "Works offline",
 	"help.chipOfflineVal": "Yes",
-	"help.takeAllSet":     "You're all set up — nice work. Everything below is reference when you need it.",
-	"help.takeRemaining":  "%d setup steps left — the checklist below links straight to each one.",
+	"help.takeNext":       "Next: %s",
 
 	"appearance.eyebrow":     "theme, motion, and accent — applied live, saved on this device",
 	"appearance.heroTitle":   "Make it yours",

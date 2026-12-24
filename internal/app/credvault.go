@@ -42,34 +42,22 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/browserstore"
 	"github.com/monstercameron/CashFlux/internal/cryptobox"
+	"github.com/monstercameron/CashFlux/internal/saved"
 )
 
 // credVaultStoreKey is a dedicated, LOCAL-ONLY browserstore key. It is intentionally
 // NOT part of the dataset blob (cashflux:dataset) — so the vault is never exported,
 // never synced, and never included in a backup.
-const credVaultStoreKey = "cashflux:credvault"
-
-const errCredVaultUnreadableMessage = "credential vault: unreadable data"
+const credVaultStoreKey = saved.SignInsKey
 
 // errVaultLocked is returned when the vault is accessed without an active passcode.
 var errVaultLocked = errors.New("credential vault requires an app passcode + unlock")
 
-var errCredVaultUnreadable = errors.New(errCredVaultUnreadableMessage)
+var errCredVaultUnreadable = saved.ErrSignIns
 
 // Credential is one account's institution login. Every field is optional. It is only
 // ever held in memory decrypted while the modal is open, and encrypted at rest.
-type Credential struct {
-	Username  string `json:"username,omitempty"`
-	Password  string `json:"password,omitempty"`
-	LoginURL  string `json:"loginUrl,omitempty"`
-	Notes     string `json:"notes,omitempty"` // e.g. security-question answers, phone PIN
-	UpdatedAt string `json:"updatedAt,omitempty"`
-}
-
-// IsEmpty reports whether the credential carries no data (so it can be dropped).
-func (c Credential) IsEmpty() bool {
-	return c.Username == "" && c.Password == "" && c.LoginURL == "" && c.Notes == ""
-}
+type Credential = saved.SignIn
 
 // credVault maps an account id → its credential.
 type credVault map[string]Credential

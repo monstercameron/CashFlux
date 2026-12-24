@@ -18,7 +18,7 @@ import (
 
 func financeFixture() FinanceInput {
 	now := time.Date(2026, 8, 15, 12, 0, 0, 0, time.UTC)
-	in := FinanceInput{Now: now, Base: "USD", Rates: currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}}, WeekStart: time.Monday,
+	in := FinanceInput{Now: now, Base: "USD", Rates: currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})}, WeekStart: time.Monday,
 		Accounts: []domain.Account{
 			{ID: "cash", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD", OpeningBalance: money.New(10000, "USD")},
 			{ID: "euro", Name: "Euro cash", Class: domain.ClassAsset, Type: domain.TypeSavings, Currency: "EUR", OpeningBalance: money.New(2000, "EUR")},
@@ -157,61 +157,7 @@ func TestFinanceBudgetsUseCadenceCarryBoostAndUnavailableState(t *testing.T) {
 	}
 }
 
-func TestFinanceAffordabilityUsesLiquidCashAndCheckedProjection(t *testing.T) {
-	in := financeFixture()
-	in.TxnLinks = nil
-	in.Scope = scope.ReportScope{AccountIDs: []string{"cash", "stock"}}
-	in.Accounts[0].OpeningBalance = money.New(1000, "USD")
-	in.Transactions = []domain.Transaction{{AccountID: "cash", Date: in.Now, Amount: money.New(1000, "USD")}, {AccountID: "cash", Date: in.Now, Amount: money.New(-200, "USD")}}
-	f := BuildFinance(in)
-	got := f.Affordability(money.New(3000, "USD"), money.New(500, "USD"), 2)
-	if !got.Known || got.Liquid.Amount != 1800 || got.MonthlyNet.Amount != 800 || got.Result.ProjectedBalance != 3400 || got.Result.Available != 2900 || got.Result.Affordable || got.Result.Shortfall != 100 {
-		t.Fatalf("liquid projection=%+v", got)
-	}
-	got = f.Affordability(money.New(100000, "USD"), money.Zero("USD"), 0)
-	if !got.Known || got.Result.Affordable {
-		t.Fatalf("investment treated as spendable=%+v", got)
-	}
-	// Restricted cash and liabilities cannot become a purchase source merely
-	// because they use a cash-like account type. Their flows are excluded too.
-	in.Accounts[0].LockUntil = in.Now.AddDate(0, 1, 0)
-	locked := BuildFinance(in).Affordability(money.New(1, "USD"), money.Zero("USD"), 1)
-	if !locked.Known || locked.Liquid.Amount != 0 || locked.MonthlyNet.Amount != 0 || locked.Result.Affordable {
-		t.Fatalf("locked source=%+v", locked)
-	}
-	in.Accounts[0].LockUntil = time.Time{}
-	in.Accounts[0].Class = domain.ClassLiability
-	debt := BuildFinance(in).Affordability(money.New(1, "USD"), money.Zero("USD"), 1)
-	if !debt.Known || debt.Liquid.Amount != 0 || debt.MonthlyNet.Amount != 0 || debt.Result.Affordable {
-		t.Fatalf("liability source=%+v", debt)
-	}
-	in.Accounts[0].Class = domain.ClassAsset
-	in.Transactions[0].Amount = money.New(math.MaxInt64, "USD")
-	in.Transactions = in.Transactions[:1]
-	in.Accounts[0].OpeningBalance = money.Zero("USD")
-	got = BuildFinance(in).Affordability(money.New(1, "USD"), money.Zero("USD"), 2)
-	if got.Known || !errors.Is(got.Err, money.ErrOverflow) {
-		t.Fatalf("wrapped projection=%+v", got)
-	}
-}
-
-func TestFinanceExactDecimalParsingAndInvalidWindows(t *testing.T) {
-	for _, tc := range []struct {
-		raw, code string
-		want      int64
-	}{
-		{"92233720368547758.07", "USD", math.MaxInt64}, {"9007199254740993", "JPY", 9007199254740993}, {"1.23", "EUR", 123},
-	} {
-		got, err := ParseAmount(tc.raw, tc.code)
-		if err != nil || got.Amount != tc.want {
-			t.Fatalf("parse %s %s =%+v %v", tc.raw, tc.code, got, err)
-		}
-	}
-	for _, tc := range []struct{ raw, code string }{{"1.001", "USD"}, {"1.1", "JPY"}, {"92233720368547758.08", "USD"}, {"1e3", "USD"}, {"NaN", "USD"}, {"1", "XXX"}} {
-		if _, err := ParseAmount(tc.raw, tc.code); err == nil {
-			t.Fatalf("accepted %v", tc)
-		}
-	}
+func TestFinanceRefusesInvalidWindows(t *testing.T) {
 	f := BuildFinance(financeFixture())
 	for _, tc := range []struct{ period, from, to string }{{"unknown", "", ""}, {"", "not-a-date", "2026-08-31"}, {"", "2026-09-01", "2026-08-31"}} {
 		if _, err := f.ResolveWindow(tc.period, tc.from, tc.to); err == nil {

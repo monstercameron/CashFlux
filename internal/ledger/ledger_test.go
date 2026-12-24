@@ -3,10 +3,10 @@
 package ledger
 
 import (
+	"math"
 	"testing"
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -138,7 +138,7 @@ func TestRunningBalances(t *testing.T) {
 }
 
 func TestPeriodTotals(t *testing.T) {
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.10}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.10})}
 	mk := func(amount int64, cur, day string, transfer bool) domain.Transaction {
 		tx := domain.Transaction{Date: mustDate(day), Amount: money.New(amount, cur)}
 		if transfer {
@@ -167,7 +167,7 @@ func TestPeriodTotals(t *testing.T) {
 }
 
 func TestTransferBalancesNetWorthAndTotals(t *testing.T) {
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{})}
 	checking := domain.Account{ID: "checking", Class: domain.ClassAsset, Currency: "USD", OpeningBalance: usd(100000)}
 	savings := domain.Account{ID: "savings", Class: domain.ClassAsset, Currency: "USD", OpeningBalance: usd(50000)}
 	txns := []domain.Transaction{
@@ -215,7 +215,7 @@ func TestTransferBalancesNetWorthAndTotals(t *testing.T) {
 }
 
 func TestCategorySpendSeries(t *testing.T) {
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.10}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.10})}
 	tx := func(cat string, amount int64, cur, day string, transfer bool) domain.Transaction {
 		t := domain.Transaction{CategoryID: cat, Date: mustDate(day), Amount: money.New(amount, cur)}
 		if transfer {
@@ -264,7 +264,7 @@ func TestCategorySpendSeries(t *testing.T) {
 }
 
 func TestCategorySpendSeriesTooFewBounds(t *testing.T) {
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{})}
 	got, err := CategorySpendSeries(nil, []time.Time{mustDate("2026-06-01")}, rates)
 	if err != nil {
 		t.Fatalf("error: %v", err)
@@ -275,7 +275,7 @@ func TestCategorySpendSeriesTooFewBounds(t *testing.T) {
 }
 
 func TestNetWorthSeries(t *testing.T) {
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{})}
 	accounts := []domain.Account{
 		{ID: "a", Class: domain.ClassAsset, Currency: "USD", OpeningBalance: usd(10000)}, // $100 opening
 	}
@@ -301,7 +301,7 @@ func TestNetWorthSeries(t *testing.T) {
 }
 
 func TestNetWorth(t *testing.T) {
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.20}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.20})}
 	accounts := []domain.Account{
 		{ID: "sav", Class: domain.ClassAsset, Currency: "USD", OpeningBalance: usd(100000)},             // +1000
 		{ID: "eur", Class: domain.ClassAsset, Currency: "EUR", OpeningBalance: money.New(50000, "EUR")}, // 500 EUR -> 600 USD
@@ -347,52 +347,8 @@ func TestNetWorthPositiveLiability(t *testing.T) {
 	}
 }
 
-func TestFXAggregatesRecomputeWithRateChange(t *testing.T) {
-	accounts := []domain.Account{
-		{ID: "checking", Class: domain.ClassAsset, Currency: "USD", OpeningBalance: usd(100000)},
-		{ID: "travel", Class: domain.ClassAsset, Currency: "EUR", OpeningBalance: money.New(10000, "EUR")},
-	}
-	txns := []domain.Transaction{
-		{
-			ID: "eur-expense", AccountID: "travel", CategoryID: "food",
-			Amount: money.New(-2000, "EUR"), Date: mustDate("2026-06-04"),
-		},
-		{
-			ID: "eur-income", AccountID: "travel",
-			Amount: money.New(5000, "EUR"), Date: mustDate("2026-06-05"),
-		},
-	}
-	budget := domain.Budget{CategoryID: "food", Scope: domain.ScopeShared, Limit: usd(100000)}
-	start, end := dateutil.MonthRange(mustDate("2026-06-15"))
-
-	assertAggregates := func(t *testing.T, rates currency.Rates, wantNet, wantIncome, wantExpense, wantSpent money.Money) {
-		t.Helper()
-		net, _, _, err := NetWorth(accounts, txns, rates)
-		if err != nil {
-			t.Fatalf("NetWorth: %v", err)
-		}
-		income, expense, err := PeriodTotals(txns, start, end, rates)
-		if err != nil {
-			t.Fatalf("PeriodTotals: %v", err)
-		}
-		spent, err := budgeting.Spent(budget, txns, start, end, rates)
-		if err != nil {
-			t.Fatalf("Spent: %v", err)
-		}
-		if !net.Equal(wantNet) || !income.Equal(wantIncome) || !expense.Equal(wantExpense) || !spent.Equal(wantSpent) {
-			t.Fatalf("net/income/expense/spent = %v/%v/%v/%v, want %v/%v/%v/%v",
-				net, income, expense, spent, wantNet, wantIncome, wantExpense, wantSpent)
-		}
-	}
-
-	assertAggregates(t, currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.20}},
-		usd(115600), usd(6000), usd(2400), usd(2400))
-	assertAggregates(t, currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.50}},
-		usd(119500), usd(7500), usd(3000), usd(3000))
-}
-
 func TestNetByOwner(t *testing.T) {
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{})}
 	accounts := []domain.Account{
 		{ID: "a", OwnerID: "m1", Class: domain.ClassAsset, Currency: "USD", OpeningBalance: usd(50000)},
 		{ID: "b", OwnerID: "m1", Class: domain.ClassLiability, Currency: "USD", OpeningBalance: usd(-10000)},
@@ -411,7 +367,7 @@ func TestNetByOwner(t *testing.T) {
 }
 
 func TestNetWorthRollupsMultiMemberMultiCurrencyArchived(t *testing.T) {
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.20}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.20})}
 	accounts := []domain.Account{
 		{ID: "m1save", OwnerID: "m1", Class: domain.ClassAsset, Currency: "USD", OpeningBalance: usd(100000)},
 		{ID: "m2eur", OwnerID: "m2", Class: domain.ClassAsset, Currency: "EUR", OpeningBalance: money.New(50000, "EUR")},
@@ -462,7 +418,7 @@ func TestNetWorthRollupsMultiMemberMultiCurrencyArchived(t *testing.T) {
 // across two owner buckets and still aggregates correctly with FX conversion.
 func TestNetByOwnerFractionalShares(t *testing.T) {
 	// EUR→USD rate of 1.25: 1 EUR = 1.25 USD.
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.25}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.25})}
 
 	// A solo account: m1 owns it 100%.
 	solo := domain.Account{
@@ -525,7 +481,7 @@ func TestNetByOwnerFractionalShares(t *testing.T) {
 }
 
 func TestNetWorthRollupsSumToHouseholdAndRestoreArchived(t *testing.T) {
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.20}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.20})}
 	accounts := []domain.Account{
 		{ID: "m1asset", OwnerID: "m1", Class: domain.ClassAsset, Currency: "USD", OpeningBalance: usd(100000)},
 		{ID: "m2asset", OwnerID: "m2", Class: domain.ClassAsset, Currency: "EUR", OpeningBalance: money.New(50000, "EUR")},
@@ -587,6 +543,13 @@ func TestUtilization(t *testing.T) {
 		{"positive balance magnitude", 5000, 10000, 50, true},
 		{"zero owed", 0, 10000, 0, true},
 		{"over limit", -12000, 10000, 120, true},
+		{"rounds up past half", -1783, 10000, 18, true},
+		{"rounds down below half", -1749, 10000, 17, true},
+		{"exact half rounds away from zero", -29, 200, 15, true},
+		{"exact half at zero rounds to 1", -1, 200, 1, true},
+		{"large amount just below half does not round up via float64", -49499999999999999, 100000000000000000, 49, true},
+		{"large amount just below even half does not round up via float64", -50499999999999999, 100000000000000000, 50, true},
+		{"huge ratio saturates to MaxInt", math.MinInt64, 1, math.MaxInt, true},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -609,7 +572,11 @@ func TestSavingsRate(t *testing.T) {
 		{"saved 20pct", 1000, 800, 20},
 		{"overspent is negative", 1000, 1200, -20},
 		{"spent nothing is 100", 1000, 0, 100},
-		{"truncates toward zero", 300, 100, 66},
+		{"rounds up", 300, 100, 67},
+		{"rounds down", 300, 200, 33},
+		{"a half goes up", 200, 101, 50},
+		{"a negative half goes down", 200, 201, -1},
+		{"a little overspent", 1000, 1004, 0},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

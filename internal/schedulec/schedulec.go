@@ -17,74 +17,116 @@ package schedulec
 import (
 	"bytes"
 	"fmt"
-	"sort"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/counted"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/money"
 )
 
-// Line describes one line of Schedule C.
+// Line is a line of the form in one year.
 type Line struct {
-	// Code is the form's own line number ("8", "16b", "24b"). Kept as a string
-	// because the form's numbering is not numeric — 16a and 16b are different
-	// lines, and normalizing them to 16 would merge two deductions the form keeps
-	// apart on purpose.
+	// Key is what a category stores. It stays the same when the form gives the line another number.
+	Key string
+	// Code is the number on the form of that year ("8", "16b", "24b"). 16a and 16b are different
+	// lines, so it is no number to compute with.
 	Code string
 	// Label is the form's wording, near enough to be recognizable beside it.
 	Label string
-	// Note is a plain-English gloss where the form's own wording is the part
-	// people get wrong.
+	// Note explains a line whose wording is easily misread.
 	Note string
 }
 
-// Lines is the taxonomy, in form order.
-//
-// Not exhaustive: depletion, depreciation and the cost-of-goods worksheet are
-// omitted because they are computed on their own schedules from facts this app
-// does not hold, and offering a bucket the household could drop receipts into
-// would produce a number that looks filed-ready and is not.
-var Lines = []Line{
-	{Code: "8", Label: "Advertising"},
-	{Code: "9", Label: "Car and truck expenses",
+// The first and the last year whose form this list was compared with. An earlier year gets the
+// numbers of the first and a later one those of the last.
+const (
+	FirstYear = 2018
+	LastYear  = 2026
+)
+
+// lines is the form in its order, with the numbers of 2018 to 2024. Those numbers are also the keys
+// that categories store. Lines that are worked out on a form of their own (depletion, depreciation,
+// goods sold, energy efficient buildings) are missing on purpose.
+var lines = []Line{
+	{Key: "8", Label: "Advertising"},
+	{Key: "9", Label: "Car and truck expenses",
 		Note: "Only if you deduct actual costs. Mileage is claimed separately and is not tracked here."},
-	{Code: "10", Label: "Commissions and fees"},
-	{Code: "11", Label: "Contract labor",
+	{Key: "10", Label: "Commissions and fees"},
+	{Key: "11", Label: "Contract labor",
 		Note: "People you paid who are not employees. Payments over the annual threshold may need a 1099."},
-	{Code: "14", Label: "Employee benefit programs"},
-	{Code: "15", Label: "Insurance (other than health)"},
-	{Code: "16a", Label: "Interest — mortgage"},
-	{Code: "16b", Label: "Interest — other"},
-	{Code: "17", Label: "Legal and professional services"},
-	{Code: "18", Label: "Office expense"},
-	{Code: "19", Label: "Pension and profit-sharing plans"},
-	{Code: "20a", Label: "Rent or lease — vehicles, machinery, equipment"},
-	{Code: "20b", Label: "Rent or lease — other business property"},
-	{Code: "21", Label: "Repairs and maintenance"},
-	{Code: "22", Label: "Supplies"},
-	{Code: "23", Label: "Taxes and licenses"},
-	{Code: "24a", Label: "Travel"},
-	{Code: "24b", Label: "Deductible meals",
+	{Key: "14", Label: "Employee benefit programs"},
+	{Key: "15", Label: "Insurance (other than health)"},
+	{Key: "16a", Label: "Interest — mortgage"},
+	{Key: vehicleLoan, Label: "Interest — vehicle loan"},
+	{Key: "16b", Label: "Interest — other"},
+	{Key: "17", Label: "Legal and professional services"},
+	{Key: "18", Label: "Office expense"},
+	{Key: "19", Label: "Pension and profit-sharing plans"},
+	{Key: "20a", Label: "Rent or lease — vehicles, machinery, equipment"},
+	{Key: "20b", Label: "Rent or lease — other business property"},
+	{Key: "21", Label: "Repairs and maintenance"},
+	{Key: "22", Label: "Supplies"},
+	{Key: "23", Label: "Taxes and licenses"},
+	{Key: "24a", Label: "Travel"},
+	{Key: "24b", Label: "Deductible meals",
 		Note: "Meals are usually deductible at 50%. This reports what you spent, not the deductible share."},
-	{Code: "25", Label: "Utilities"},
-	{Code: "26", Label: "Wages"},
-	{Code: "27a", Label: "Other expenses"},
-	{Code: "30", Label: "Business use of your home",
+	{Key: "25", Label: "Utilities"},
+	{Key: "26", Label: "Wages"},
+	{Key: "27a", Label: "Other expenses"},
+	{Key: "30", Label: "Business use of your home",
 		Note: "Computed on its own form from square footage; what is reported here is the spending you tagged."},
 }
 
-// Valid reports whether a code is one of the taxonomy's lines.
-func Valid(code string) bool {
-	_, ok := ByCode(code)
-	return ok
+// vehicleLoan is a line of its own since 2026. Before, that interest went with other interest.
+const vehicleLoan = "16-vehicle"
+
+// code returns the number of a line on the form of a year.
+func code(key string, year int) string {
+	switch {
+	case key == vehicleLoan:
+		return "16b"
+	case key == "16b" && year >= 2026:
+		return "16c"
+	case key == "27a" && year >= 2025:
+		return "27b" // 27a is for energy efficient buildings since then
+	}
+	return key
 }
 
-// ByCode returns the line for a code.
-func ByCode(code string) (Line, bool) {
-	for _, l := range Lines {
-		if l.Code == code {
+// Form returns the lines of the form of a year, in its order.
+func Form(year int) []Line {
+	out := make([]Line, 0, len(lines))
+	for _, l := range lines {
+		if l.Key == vehicleLoan && year < 2026 {
+			continue
+		}
+		l.Code = code(l.Key, year)
+		out = append(out, l)
+	}
+	return out
+}
+
+// Lines is the newest form of the list, for picking a line. Store its Key, not its Code.
+var Lines = Form(LastYear)
+
+// Valid reports whether a category can store a key.
+func Valid(key string) bool {
+	return slices.ContainsFunc(lines, func(l Line) bool { return l.Key == key })
+}
+
+// LineOf returns the line of a year that a key belongs on.
+func LineOf(key string, year int) (Line, bool) {
+	if !Valid(key) {
+		return Line{}, false
+	}
+	at := code(key, year)
+	for _, l := range Form(year) {
+		if l.Code == at {
 			return l, true
 		}
 	}
@@ -94,104 +136,102 @@ func ByCode(code string) (Line, bool) {
 // Row is one tax line's total for the period.
 type Row struct {
 	Line Line
-	// AmountMinor is absolute expense in base-currency minor units.
+	// AmountMinor is what was spent, less money that came back, in minor units of the base currency.
 	AmountMinor int64
-	// CategoryIDs are the categories that fed it, so a reader who disputes a
-	// figure can find out what is in it. A total nobody can decompose is a total
-	// nobody can check.
+	// CategoryIDs are the categories that fed it.
 	CategoryIDs []string
 }
 
 // Summary is the grouped report.
 type Summary struct {
+	// Year is the year whose form the lines belong to.
+	Year  int
 	Rows  []Row
 	Total int64
-	// UnassignedMinor is deductible spending in categories with no tax line, and
-	// UnassignedIDs names those categories.
-	//
-	// Surfaced, never folded into "Other expenses". Line 27a is a real line with
-	// real rules, and quietly sweeping every unclassified category into it would
-	// turn "we do not know where this goes" into a filed position.
+	// UnassignedMinor is deductible spending in categories without a tax line, and UnassignedIDs
+	// names them. It is not put on the line for other expenses: that is a line with rules of its own.
 	UnassignedMinor int64
 	UnassignedIDs   []string
+	// NoRate names the currencies without an exchange rate. Spending in them is missing from every
+	// amount above.
+	NoRate []string
 }
 
-// Group totals deductible expense by tax line over [start, end).
-//
-// Only DEDUCTIBLE categories count, even if a category carries a tax line: the
-// two flags answer different questions, and a category marked not-deductible has
-// already been excluded by the household on purpose.
-func Group(txns []domain.Transaction, cats []domain.Category,
-	start, end time.Time, rates currency.Rates) Summary {
+// Input is what the report rests on.
+type Input struct {
+	// Transactions and Links are all of the household's, because money that comes back later is taken
+	// off the purchase.
+	Transactions []domain.Transaction
+	Links        []domain.TxnLink
+	Categories   []domain.Category
+	// From and To are the period, without To. Its last day decides about the form.
+	From, To time.Time
+	Rates    currency.Rates
+}
 
-	lineOf := make(map[string]string, len(cats))
-	deductible := make(map[string]bool, len(cats))
-	for _, c := range cats {
-		deductible[c.ID] = c.Deductible
-		if c.Deductible && Valid(string(c.TaxLine)) {
-			lineOf[c.ID] = string(c.TaxLine)
+// Group totals deductible spending by tax line. What counts as spending, and for which category, is
+// decided by internal/counted: the lines of a split count for their own categories, and refunds are
+// taken off. A category that is not deductible does not count even when it has a tax line. The error
+// is an amount too large to work with.
+func Group(in Input) (Summary, error) {
+	s := Summary{Year: in.To.AddDate(0, 0, -1).Year()}
+	categories := make(map[string]domain.Category, len(in.Categories))
+	for _, c := range in.Categories {
+		if c.Deductible {
+			categories[c.ID] = c
 		}
 	}
-
-	byLine := map[string]int64{}
-	catsOf := map[string]map[string]bool{}
-	var s Summary
-	unassigned := map[string]bool{}
-
-	for _, t := range txns {
-		if !t.IsExpense() || !t.CountsInReports() || !dateutil.InRange(t.Date, start, end) {
+	amounts := map[string]int64{}
+	from := map[string]map[string]bool{}
+	noRate := map[string]bool{}
+	counter := counted.New(in.Transactions, in.Links, in.Rates)
+	for _, t := range in.Transactions {
+		if !dateutil.InRange(t.Date, in.From, in.To) {
 			continue
 		}
-		if !deductible[t.CategoryID] {
-			continue
-		}
-		amt, err := rates.ToBase(t.Amount)
+		entry, err := counter.Count(t)
 		if err != nil {
+			return Summary{}, fmt.Errorf("schedulec: %w", err)
+		}
+		if entry.Kind != counted.Spent {
 			continue
 		}
-		v := amt.Amount
-		if v < 0 {
-			v = -v
+		for _, part := range entry.Lines {
+			category, ok := categories[part.CategoryID]
+			if !ok {
+				continue
+			}
+			if entry.NoRate {
+				noRate[entry.Own.Currency] = true
+				continue
+			}
+			line, _ := LineOf(string(category.TaxLine), s.Year) // without a line the code is empty
+			if from[line.Code] == nil {
+				from[line.Code] = map[string]bool{}
+			}
+			from[line.Code][part.CategoryID] = true
+			if amounts[line.Code], err = money.Sub(amounts[line.Code], part.Value.Amount); err != nil {
+				return Summary{}, fmt.Errorf("schedulec: line %q: %w", line.Code, err)
+			}
 		}
-		code, ok := lineOf[t.CategoryID]
-		if !ok {
-			s.UnassignedMinor += v
-			unassigned[t.CategoryID] = true
-			continue
-		}
-		byLine[code] += v
-		if catsOf[code] == nil {
-			catsOf[code] = map[string]bool{}
-		}
-		catsOf[code][t.CategoryID] = true
 	}
-
-	// Rows come out in FORM ORDER, not by size. This report is transcribed onto a
-	// document that runs in that order, and re-sorting it by amount would make the
-	// reader hunt for each line.
-	for _, l := range Lines {
-		if byLine[l.Code] == 0 {
+	var err error
+	for _, l := range Form(s.Year) {
+		if amounts[l.Code] == 0 {
 			continue
 		}
-		s.Rows = append(s.Rows, Row{Line: l, AmountMinor: byLine[l.Code], CategoryIDs: sortedKeys(catsOf[l.Code])})
-		s.Total += byLine[l.Code]
+		s.Rows = append(s.Rows, Row{Line: l, AmountMinor: amounts[l.Code], CategoryIDs: sortedKeys(from[l.Code])})
+		if s.Total, err = money.Add(s.Total, amounts[l.Code]); err != nil {
+			return Summary{}, fmt.Errorf("schedulec: total: %w", err)
+		}
 	}
-	s.UnassignedIDs = sortedKeys(unassigned)
-	return s
+	s.UnassignedMinor, s.UnassignedIDs = amounts[""], sortedKeys(from[""])
+	s.NoRate = sortedKeys(noRate)
+	return s, nil
 }
 
 // sortedKeys returns a set's keys in a stable order.
-func sortedKeys(m map[string]bool) []string {
-	if len(m) == 0 {
-		return nil
-	}
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	sort.Strings(out)
-	return out
-}
+func sortedKeys(m map[string]bool) []string { return slices.Sorted(maps.Keys(m)) }
 
 // CSV renders the grouped report for a spreadsheet or a preparer.
 //
@@ -211,13 +251,16 @@ func CSV(s Summary, name func(id string) string, amount func(int64) string) []by
 			csvField(strings.Join(names, "; ")))
 	}
 	fmt.Fprintf(&b, "%s,%s,%s,\n", csvField(""), csvField("Total"), csvField(amount(s.Total)))
-	if s.UnassignedMinor > 0 {
+	if s.UnassignedMinor != 0 {
 		names := make([]string, 0, len(s.UnassignedIDs))
 		for _, id := range s.UnassignedIDs {
 			names = append(names, name(id))
 		}
 		fmt.Fprintf(&b, "%s,%s,%s,%s\n", csvField(""), csvField("Not assigned to a line"),
 			csvField(amount(s.UnassignedMinor)), csvField(strings.Join(names, "; ")))
+	}
+	if len(s.NoRate) > 0 {
+		fmt.Fprintf(&b, ",%s,,%s\n", csvField("Missing: amounts without an exchange rate"), csvField(strings.Join(s.NoRate, "; ")))
 	}
 	return b.Bytes()
 }

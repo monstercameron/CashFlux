@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 )
 
 // Role constants for chat messages.
@@ -91,6 +92,10 @@ type ChatOptions struct {
 	MaxCompletionTokens int
 	// ReasoningEffort is "low"/"medium"/"high" and applies to reasoning models only.
 	ReasoningEffort string
+	// Within is how long the service has for the answer, for a request that is sent once and never again:
+	// what took too long may have cost already. Without it there is a second attempt, and 45 seconds for
+	// each. It is not sent.
+	Within time.Duration
 }
 
 // chatRequestWithOptions is a chat-completions body carrying the optional knobs.
@@ -250,6 +255,12 @@ func ParseResponse(data []byte) (string, error) {
 	return content, nil
 }
 
+// CutOff reports whether an answer broke off because it reached its longest length.
+func CutOff(data []byte) bool {
+	var r ChatResponse
+	return json.Unmarshal(data, &r) == nil && len(r.Choices) > 0 && r.Choices[0].FinishReason == "length"
+}
+
 // ParseUsage decodes just the token usage from a response (zero Usage on error).
 func ParseUsage(data []byte) Usage {
 	var r ChatResponse
@@ -308,6 +319,9 @@ func pricingFor(model string) (ModelPricing, bool) {
 	}
 	return ModelPricing{}, false
 }
+
+// PriceOf returns what a model costs, with ok=false when that isn't known.
+func PriceOf(model string) (price ModelPricing, ok bool) { return pricingFor(model) }
 
 // EstimateCostUSD returns the approximate USD cost of a completion from its token
 // usage and model, with ok=false when the model's pricing isn't known.
@@ -384,11 +398,6 @@ func RetryDelayMS(attempt int) (ms int, retry bool) {
 	return 500 << attempt, true
 }
 
-// ErrorMessage turns a failed OpenAI HTTP response (its status code and body)
-// into a concise, plain-English, actionable message for the user. It recognizes
-// the common failure modes — rejected key, rate limit vs. spent quota, missing
-// model, server trouble — and otherwise falls back to OpenAI's own error message
-// or a generic line that names the status code.
 // IsAuthError reports whether a friendly or raw AI error indicates that the
 // configured key or credentials were rejected by the provider.
 func IsAuthError(msg string) bool {
@@ -404,32 +413,37 @@ func IsAuthError(msg string) bool {
 	return false
 }
 
-func ErrorMessage(status int, body []byte) string {
+// ErrorMessage turns a failed response of the service at an address (its status code and body) into a
+// concise, plain-English message that says what the person can do. It recognizes a rejected key, a rate
+// limit, a spent quota, a missing model and server trouble. Otherwise it gives the service's own message,
+// or a line that names the status code.
+func ErrorMessage(address string, status int, body []byte) string {
+	service := ServiceName(address)
 	detail := apiErrorMessage(body)
 	low := strings.ToLower(detail)
-	if mentionsNonChatModelError(low) {
+	if status != 401 && mentionsNonChatModelError(low) {
 		return "This model can't be used for chat. Choose a chat-capable model in Settings."
 	}
 	switch {
 	case status == 401:
-		return "OpenAI didn't accept your API key. Check it in Settings."
+		return service + " didn't accept your API key. Check it in Settings."
 	case status == 403:
-		return "OpenAI refused this request — your key may not have access to this model. Check your plan or pick another model in Settings."
+		return service + " refused this request — your key may not have access to this model. Check your plan or pick another model in Settings."
 	case status == 429:
 		if strings.Contains(low, "quota") || strings.Contains(low, "billing") || strings.Contains(low, "insufficient") {
-			return "Your OpenAI account is out of quota. Check your billing, then try again."
+			return "Your account with " + service + " is out of quota. Check your billing, then try again."
 		}
-		return "OpenAI is rate-limiting requests. Wait a few seconds and try again."
+		return service + " is rate-limiting requests. Wait a few seconds and try again."
 	case status == 404:
-		return "OpenAI couldn't find that model. Pick a different model in Settings."
+		return service + " couldn't find that model. Pick a different model in Settings."
 	case status >= 500:
-		return "OpenAI is having server trouble. Try again in a moment."
+		return service + " is having server trouble. Try again in a moment."
 	case status == 400 && detail != "":
-		return "OpenAI rejected the request: " + detail
+		return service + " rejected the request: " + detail
 	case detail != "":
 		return detail
 	default:
-		return fmt.Sprintf("OpenAI returned an unexpected error (HTTP %d).", status)
+		return fmt.Sprintf("%s returned an unexpected error (HTTP %d).", service, status)
 	}
 }
 

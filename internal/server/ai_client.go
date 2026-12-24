@@ -9,10 +9,13 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"net/url"
 	"time"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+
+	"github.com/monstercameron/CashFlux/internal/ai"
 )
 
 const (
@@ -29,6 +32,29 @@ const (
 func errAIMoved() error {
 	slog.Warn("The AI service answered with a redirect, which is not followed. Check CASHFLUX_SERVER_OPENAI_BASE_URL.")
 	return status.Error(codes.FailedPrecondition, "The AI service wants to be asked at another address, so nothing was sent there. Whoever looks after your server can check its address.")
+}
+
+// publicAddress is what the household reads as the address of the AI service: its host, and nothing for
+// OpenAI, which package ai knows by name. The address of the configuration can hold more than that.
+func publicAddress(address string) string {
+	if ai.ServiceName(address) == ai.ServiceName("") {
+		return ""
+	}
+	if at, err := url.Parse(address); err == nil && at.Hostname() != "" {
+		return at.Hostname()
+	}
+	return "The AI service"
+}
+
+// errAIUnreached tells the household that the AI service did not answer. What went wrong names machines
+// and ports, so it is for the log, without the address that a request adds to it.
+func errAIUnreached(err error) error {
+	var request *url.Error
+	if errors.As(err, &request) {
+		err = request.Err
+	}
+	slog.Warn("The AI service was not reached", "error", err)
+	return status.Error(codes.Unavailable, "Your server couldn't reach the AI service. Please try again in a moment.")
 }
 
 // whileHeard returns a context that ends when nothing was heard for the time of silence, and in any case

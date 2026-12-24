@@ -7,11 +7,11 @@ import (
 	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/txnfilter"
 	"github.com/monstercameron/CashFlux/internal/txntable"
+	"github.com/monstercameron/CashFlux/internal/uistate"
 )
 
 // deriveTxnRows applies the ledger criteria and then orders the Description column
@@ -46,10 +46,10 @@ func txnLabelsForApp(app *appstate.App, accounts, categories map[string]string) 
 	if base == "" {
 		base = "USD"
 	}
-	rates := currency.Rates{Base: base, Rates: settings.FXRates}
+	rates := settings.RatesIn(base)
 	return txnfilter.Labels{
 		Account: accounts, Category: categories,
-		Payee: app.PayeeResolver().Resolve, BaseCurrency: base,
+		Payee: app.PayeeResolver().Resolve, BaseCurrency: base, TwoDecimals: uistate.Units(),
 		ToBase: func(value money.Money) (money.Money, error) { return rates.Convert(value, base) },
 	}
 }

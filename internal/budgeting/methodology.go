@@ -15,8 +15,8 @@ const (
 	// MethodZeroBased assigns every dollar of income to a budget, so the view
 	// surfaces how much income is still unassigned ("to assign").
 	MethodZeroBased Methodology = "zero-based"
-	// MethodEnvelope treats budgets as envelopes that carry their unspent balance
-	// forward. Reserved for a future view; selecting it behaves like simple today.
+	// MethodEnvelope treats budgets as envelopes: what is left in one, or missing
+	// from it, stays in it for the next period.
 	MethodEnvelope Methodology = "envelope"
 	// MethodFlex (BG2) manages one pooled "flex" number for all day-to-day
 	// discretionary spending, while fixed commitments render as expected-vs-actual
@@ -33,6 +33,14 @@ func (m Methodology) Valid() bool {
 	default:
 		return false
 	}
+}
+
+// Of returns the method of a budget in a household that uses m: its own, if it has one.
+func (m Methodology) Of(b domain.Budget) Methodology {
+	if own := Methodology(b.Methodology); own.Valid() {
+		return own
+	}
+	return m
 }
 
 // ParseMethodology returns the methodology for s, defaulting to MethodSimple for

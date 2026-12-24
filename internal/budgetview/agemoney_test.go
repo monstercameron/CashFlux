@@ -24,7 +24,7 @@ func TestAgeOfMoneyUsesOrderedConvertedCashHistory(t *testing.T) {
 		{ID: "zero", Amount: money.Zero("USD"), Date: first},
 	}
 	before := append([]domain.Transaction(nil), txns...)
-	got := AgeOfMoney(txns, "USD", currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}})
+	got := AgeOfMoney(txns, "USD", currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})})
 	if !got.Ready || got.Days != 13 || got.WindowCount != 2 || got.TotalAgedMinor != 300 || !got.WindowStart.Equal(first.AddDate(0, 0, 10)) {
 		t.Fatalf("cash history adapter lost ordering, reporting parity or FX: %+v", got)
 	}

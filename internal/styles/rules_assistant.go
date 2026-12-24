@@ -1520,6 +1520,20 @@ func registerApprovalCard() {
 		prop("margin", "0"),
 		prop("white-space", "pre-wrap"),
 	)
+	// What a request would send. It wraps anywhere and has no height limit: text that
+	// runs off the card is text nobody approved.
+	rule(".asst-approve-sent",
+		prop("font-family", "var(--font-mono)"),
+		prop("font-size", "var(--font-size-sm)"),
+		prop("line-height", "1.45"),
+		prop("color", "var(--text)"),
+		prop("background", "var(--bg-card)"),
+		prop("border-radius", "var(--radius)"),
+		prop("padding", "var(--space-2) var(--space-3)"),
+		prop("margin", "var(--space-2) 0 0"),
+		prop("white-space", "pre-wrap"),
+		prop("overflow-wrap", "anywhere"),
+	)
 	rule(".asst-approve-effects",
 		prop("list-style", "none"),
 		prop("margin", "var(--space-3) 0 0"),

@@ -34,6 +34,9 @@ type SavedTxnView struct {
 	// Criteria is the captured filter/sort scope. It is a plain value copy of the
 	// live ledger's criteria so the view is independent of the current filter.
 	Criteria txnfilter.Criteria `json:"criteria"`
+	// View is the view as the transactions area of the kernel keeps it. It is set once a view was
+	// saved there, and Criteria is empty then.
+	View json.RawMessage `json:"view,omitempty"`
 	// Threshold is an optional amount (absolute minor units, base currency) on the
 	// view's live total. Zero means no threshold. When the view's total crosses it,
 	// the UI surfaces a dismissible notice (see CrossedThreshold / DismissalKey).

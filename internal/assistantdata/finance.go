@@ -7,13 +7,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/afford"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/ledger"
-	"github.com/monstercameron/CashFlux/internal/liquidity"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/networthview"
 	"github.com/monstercameron/CashFlux/internal/periodview"
@@ -38,6 +36,8 @@ type FinanceInput struct {
 	WeekStart      time.Weekday
 	PayCycleAnchor time.Time
 	PoolRollover   bool
+	// HouseholdMethod is how the household budgets.
+	HouseholdMethod budgeting.Methodology
 }
 
 // Finance prepares scope selection once. Its methods delegate financial rules
@@ -266,7 +266,7 @@ func (f Finance) Budgets(w reports.AskedWindow) []BudgetFact {
 	budgets := budgeting.ViewBudgets(f.input.Budgets, member)
 	in := budgeting.ViewInput{Ledger: &f.netted, Transactions: f.netted, Categories: f.input.Categories, Recurring: f.input.Recurring,
 		Period: budgeting.ResolveViewPeriod(w.Start, w.End, f.input.Now, f.input.WeekStart, f.input.PayCycleAnchor),
-		Rates:  f.input.Rates, Base: f.Base(), PoolRollover: f.input.PoolRollover}
+		Rates:  f.input.Rates, Base: f.Base(), PoolRollover: f.input.PoolRollover, HouseholdMethod: f.input.HouseholdMethod}
 	names := map[string]string{}
 	for _, category := range f.input.Categories {
 		names[category.ID] = category.Name
@@ -290,79 +290,5 @@ func (f Finance) Budgets(w reports.AskedWindow) []BudgetFact {
 		}
 		out = append(out, fact)
 	}
-	return out
-}
-
-// ParseAmount parses decimal major units exactly at the currency's precision.
-// Excess precision and amounts outside int64 are rejected without float coercion.
-func ParseAmount(decimal, base string) (money.Money, error) {
-	if !currency.Valid(base) {
-		return money.Money{}, fmt.Errorf("finance: unsupported currency %q", base)
-	}
-	minor, err := money.ParseMinor(decimal, currency.Decimals(base))
-	if err != nil {
-		return money.Money{}, err
-	}
-	return money.New(minor, base), nil
-}
-
-// Affordability contains a simple cash projection, not a safe-to-spend promise.
-// Liquid and monthly net follow available cash assets within the selected account scope. Reserved is only
-// the caller's explicit reserve; scheduled bills/goals are not deducted here.
-type Affordability struct {
-	Known                                  bool
-	Liquid, MonthlyNet, Purchase, Reserved money.Money
-	Months                                 int
-	Result                                 afford.Result
-	Err                                    error
-}
-
-// Affordability projects canonical cash-type balances using this calendar
-// month's checked net activity. Unknown FX/overflow prevents a yes/no claim.
-func (f Finance) Affordability(amount, reserve money.Money, months int) Affordability {
-	out := Affordability{Purchase: amount, Reserved: reserve, Months: months}
-	if f.err != nil {
-		out.Err = f.err
-		return out
-	}
-	if amount.Currency != f.Base() || reserve.Currency != f.Base() {
-		out.Err = money.ErrCurrencyMismatch
-		return out
-	}
-	if amount.Amount <= 0 || reserve.Amount < 0 {
-		out.Err = fmt.Errorf("finance: positive purchase and nonnegative reserve required")
-		return out
-	}
-	if months < 0 {
-		out.Err = fmt.Errorf("finance: months must be nonnegative")
-		return out
-	}
-	var sources []domain.Account
-	var sourceIDs []string
-	for _, account := range f.accounts {
-		if !account.IsLiability() && liquidity.Of(account, f.input.Now) == liquidity.Available {
-			sources = append(sources, account)
-			sourceIDs = append(sourceIDs, account.ID)
-		}
-	}
-	liquid, err := ledger.LiquidBalance(sources, f.input.Transactions, f.input.Rates)
-	if err != nil {
-		out.Err = err
-		return out
-	}
-	start, end := dateutil.MonthRange(f.input.Now)
-	cashTransactions := scope.ApplyScopeToTxns(f.transactions, sourceIDs)
-	cashLedger := budgeting.NewNettedLedger(cashTransactions, f.input.TxnLinks)
-	totals := periodview.BuildTotals(cashLedger, start, end, f.input.Rates)
-	if !totals.Known {
-		out.Err = totals.Error
-		return out
-	}
-	result, err := afford.CanAffordChecked(amount.Amount, liquid.Amount, totals.Net.Amount, months, reserve.Amount)
-	if err != nil {
-		out.Err = err
-		return out
-	}
-	out.Known, out.Liquid, out.MonthlyNet, out.Result = true, liquid, totals.Net, result
 	return out
 }

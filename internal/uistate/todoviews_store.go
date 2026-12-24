@@ -19,13 +19,3 @@ const todoViewsKey = "cashflux:todo-views"
 func LoadTodoViews() todoview.Store {
 	return todoview.Unmarshal(SettingKVGet(todoViewsKey))
 }
-
-// SaveTodoViews persists the store, clearing the key entirely when it is empty
-// so a household that deletes its last view leaves no leftover blob behind.
-func SaveTodoViews(s todoview.Store) {
-	if len(s.Views) == 0 {
-		SettingKVSet(todoViewsKey, "")
-		return
-	}
-	SettingKVSet(todoViewsKey, s.Marshal())
-}

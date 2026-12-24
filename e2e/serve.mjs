@@ -35,6 +35,8 @@ function sendFile(res, full) {
   // origin), which silently runs old code against a new test. no-store forces a
   // fresh fetch + compile every load.
   res.setHeader("Cache-Control", "no-store, no-cache, must-revalidate");
+  // The pages carry their own policy; the server adds this part, as cashflux-server does.
+  res.setHeader("Content-Security-Policy", "frame-ancestors 'none'");
   createReadStream(full).pipe(res);
 }
 

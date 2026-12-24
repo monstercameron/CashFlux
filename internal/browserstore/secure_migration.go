@@ -3,6 +3,7 @@
 package browserstore
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/aicred"
 	"github.com/monstercameron/CashFlux/internal/atrest"
+	"github.com/monstercameron/CashFlux/internal/keyring"
 )
 
 var secureInitWaitLimit = 90 * time.Second
@@ -99,21 +101,114 @@ func finishSecureMigration() error {
 	return finishSecureMigrationWith(snapshot, legacy)
 }
 
+// datasetRecoverableKeys and datasetRecoverablePrefixes name the exact
+// household records whose readers handle per-record errors through GetSecure or
+// ReadSecureSnapshotContext and can recover from backup or quarantine. Every
+// other damaged record continues to fail InitError() so callers reading via
+// Get/GetString show the recovery page instead of panicking.
+var datasetRecoverableKeys = []string{
+	"cashflux:dataset",
+	"cashflux:dataset:head",
+	"cashflux:dataset:checkpoint-backup",
+}
+
+var datasetRecoverablePrefixes = []string{
+	"cashflux:dataset:record:",
+}
+
+// IsolatableDamagedRecord reports whether key belongs to the household dataset
+// group whose readers handle per-record read errors explicitly.
+func IsolatableDamagedRecord(key string) bool {
+	for _, exact := range datasetRecoverableKeys {
+		if key == exact {
+			return true
+		}
+	}
+	for _, prefix := range datasetRecoverablePrefixes {
+		if strings.HasPrefix(key, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+// isRecordDamageError reports whether err is damage on one sealed record rather
+// than a newer envelope version, a missing, wrong, locked, or changed key, or a
+// storage-wide failure.
+func isRecordDamageError(err error) bool {
+	if errors.Is(err, atrest.ErrUnsupportedEnvelopeVersion) ||
+		errors.Is(err, atrest.ErrNewer) ||
+		errors.Is(err, atrest.ErrKeyMismatch) ||
+		errors.Is(err, atrest.ErrLocked) ||
+		errors.Is(err, atrest.ErrKeyStateChanged) ||
+		errors.Is(err, atrest.ErrRecoveryRequired) ||
+		errors.Is(err, atrest.ErrMissingDeviceKey) ||
+		errors.Is(err, atrest.ErrInvalidKeyState) ||
+		errors.Is(err, atrest.ErrPlaintextRecord) ||
+		errors.Is(err, atrest.ErrPersistenceForbidden) ||
+		errors.Is(err, atrest.ErrRecordChanged) ||
+		errors.Is(err, keyring.ErrInvalidKey) ||
+		errors.Is(err, keyring.ErrUnwrapFailed) {
+		return false
+	}
+	return errors.Is(err, atrest.ErrInvalidStoredValue) ||
+		errors.Is(err, atrest.ErrInvalidEnvelope) ||
+		errors.Is(err, keyring.ErrAuthenticationFailed)
+}
+
+// inspectSealedActiveRecords checks already-sealed active records that have no
+// pending migration stage before any boot write occurs. Key or storage-wide
+// errors abort boot without writing; per-record damage is isolated so the
+// damaged bytes stay untouched for backup repair or explicit recovery.
+func inspectSealedActiveRecords(snapshot map[string]string) (map[string]string, map[string]error, error) {
+	decoded := map[string]string{}
+	damaged := map[string]error{}
+	sliceStart := time.Now()
+	for key, encoded := range snapshot {
+		if time.Since(sliceStart) >= 12*time.Millisecond {
+			time.Sleep(time.Millisecond)
+			sliceStart = time.Now()
+		}
+		if recoveryValueKey(key) || strings.HasPrefix(key, atrest.MigrationPrefix) {
+			continue
+		}
+		if atrest.Classify(key) != atrest.MustEncrypt || !atrest.IsSealed(encoded) {
+			continue
+		}
+		if _, staged := snapshot[atrest.MigrationPrefix+key]; staged {
+			continue
+		}
+		value, err := decodeSecureRecord(key, encoded)
+		if err != nil {
+			if IsolatableDamagedRecord(key) && isRecordDamageError(err) {
+				damaged[key] = &RecordError{Key: key, Err: err}
+				continue
+			}
+			return nil, nil, &RecordError{Key: key, Err: err}
+		}
+		decoded[key] = value
+	}
+	return decoded, damaged, nil
+}
+
 func finishSecureMigrationWith(snapshot, legacy map[string]string) error {
+	decoded, damaged, err := inspectSealedActiveRecords(snapshot)
+	if err != nil {
+		return err
+	}
 	keys := make([]string, 0, len(snapshot))
 	for k := range snapshot {
 		keys = append(keys, k)
 	}
 	slog.Info("protected storage boot stage", "stage", "migrate records", "records", len(keys))
 	active := storage()
-	boot := &bootRecords{snapshot: snapshot}
+	boot := &bootRecords{snapshot: snapshot, skip: damaged}
 	active.Backend = boot
-	var err error
 	migratedKeys, err = active.Migrate()
 	if err != nil {
 		return err
 	}
-	if err := migrateTransientKeys(keys); err != nil {
+	if err := migrateTransientKeys(boot, keys); err != nil {
 		return err
 	}
 	if err := importLegacyValues(legacy); err != nil {
@@ -121,7 +216,7 @@ func finishSecureMigrationWith(snapshot, legacy map[string]string) error {
 	}
 	slog.Info("protected storage boot stage", "stage", "load authenticated cache")
 	if !boot.dirty && len(legacy) == 0 {
-		return loadSecureCacheFrom(snapshot)
+		return loadSecureCacheFrom(snapshot, decoded, damaged)
 	}
 	return loadSecureCache()
 }
@@ -131,12 +226,13 @@ func loadSecureCache() error {
 	if err != nil {
 		return err
 	}
-	return loadSecureCacheFrom(snapshot)
+	return loadSecureCacheFrom(snapshot, nil, nil)
 }
 
-func loadSecureCacheFrom(snapshot map[string]string) error {
+func loadSecureCacheFrom(snapshot, predecoded map[string]string, predamaged map[string]error) error {
 	values := map[string]string{}
 	deferred := map[string]bool{}
+	failed := map[string]error{}
 	sliceStart := time.Now()
 	for key, encoded := range snapshot {
 		if time.Since(sliceStart) >= 12*time.Millisecond {
@@ -150,8 +246,20 @@ func loadSecureCacheFrom(snapshot map[string]string) error {
 		if strings.HasPrefix(key, atrest.MigrationPrefix) {
 			continue
 		}
+		if err, bad := predamaged[key]; bad {
+			failed[key] = err
+			continue
+		}
+		if value, ok := predecoded[key]; ok {
+			values[key] = value
+			continue
+		}
 		value, err := decodeSecureRecord(key, encoded)
 		if err != nil {
+			if IsolatableDamagedRecord(key) && atrest.Classify(key) == atrest.MustEncrypt && atrest.IsSealed(encoded) && isRecordDamageError(err) {
+				failed[key] = &RecordError{Key: key, Err: err}
+				continue
+			}
 			return &RecordError{Key: key, Err: err}
 		}
 		values[key] = value
@@ -164,18 +272,20 @@ func loadSecureCacheFrom(snapshot map[string]string) error {
 	}
 	cache = values
 	deferredKeys = deferred
-	readErrors = map[string]error{}
+	readErrors = failed
 	mu.Unlock()
-	slog.Info("protected storage boot stage", "stage", "load authenticated cache", "status", "complete", "records", len(values), "deferred", len(deferred))
+	slog.Info("protected storage boot stage", "stage", "load authenticated cache", "status", "complete", "records", len(values), "deferred", len(deferred), "unreadable", len(failed))
 	return nil
 }
 
-// bootRecords leaves recovery originals and staged migrations untouched until
-// explicitly opened, and serves Reads from a single preloaded ReadAll snapshot
-// so Migrate() never opens thousands of per-key IndexedDB transactions.
+// bootRecords leaves recovery originals, damaged sealed records, and staged
+// migrations untouched until explicitly opened, and serves Reads from a single
+// preloaded ReadAll snapshot so Migrate() never opens thousands of per-key
+// IndexedDB transactions.
 type bootRecords struct {
 	idbRecords
 	snapshot map[string]string
+	skip     map[string]error
 	dirty    bool
 }
 
@@ -183,7 +293,8 @@ func (b *bootRecords) Keys() ([]string, error) {
 	if b.snapshot != nil {
 		active := make([]string, 0, len(b.snapshot))
 		for key := range b.snapshot {
-			if !recoveryValueKey(strings.TrimPrefix(key, atrest.MigrationPrefix)) {
+			base := strings.TrimPrefix(key, atrest.MigrationPrefix)
+			if !recoveryValueKey(base) && b.skip[base] == nil {
 				active = append(active, key)
 			}
 		}
@@ -192,7 +303,8 @@ func (b *bootRecords) Keys() ([]string, error) {
 	keys, err := (idbRecords{}).Keys()
 	active := keys[:0]
 	for _, key := range keys {
-		if !recoveryValueKey(strings.TrimPrefix(key, atrest.MigrationPrefix)) {
+		base := strings.TrimPrefix(key, atrest.MigrationPrefix)
+		if !recoveryValueKey(base) && b.skip[base] == nil {
 			active = append(active, key)
 		}
 	}
@@ -310,12 +422,14 @@ func removeLegacy(key, expected string) (err error) {
 	return nil
 }
 
-func migrateTransientKeys(keys []string) error {
+// migrateTransientKeys takes values that belong in memory off the disk. It works through records, so
+// that what boot loads afterwards is without them too.
+func migrateTransientKeys(records atrest.RecordBackend, keys []string) error {
 	for _, key := range keys {
 		if atrest.Classify(key) != atrest.ShouldNotPersist {
 			continue
 		}
-		value, present, err := (idbRecords{}).Read(key)
+		value, present, err := records.Read(key)
 		if err != nil {
 			return err
 		}
@@ -325,7 +439,7 @@ func migrateTransientKeys(keys []string) error {
 		if err := retainTransient(key, value); err != nil {
 			return err
 		}
-		if err := (idbRecords{}).Delete(key, &value); err != nil {
+		if err := records.Delete(key, &value); err != nil {
 			return err
 		}
 	}

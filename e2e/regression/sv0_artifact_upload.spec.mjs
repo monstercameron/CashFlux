@@ -9,7 +9,7 @@ test("encrypted image reaches the server without making the source device stale"
   test.setTimeout(180_000);
   await app.clock.setFixedTime(new Date());
   const suffix = crypto.randomUUID().slice(0, 8);
-  const filename = `private-receipt-${suffix}.png`;
+  const filename = `private-receipt-${suffix}`;
   const pixels = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=", "base64");
   const username = `sv0-upload-${suffix}`;
   const password = `CashFlux-Upload-${suffix}-Pass!`;
@@ -32,9 +32,9 @@ test("encrypted image reaches the server without making the source device stale"
   await nav(app, "/artifacts");
   const [chooser] = await Promise.all([
     app.waitForEvent("filechooser", { timeout: 20_000 }),
-    app.getByRole("button", { name: /upload image/i }).click({ timeout: 20_000 }),
+    app.getByTestId("artifact-add").click({ timeout: 20_000 }),
   ]);
-  await chooser.setFiles({ name: filename, mimeType: "image/png", buffer: pixels });
+  await chooser.setFiles({ name: filename + ".png", mimeType: "image/png", buffer: pixels });
   await expect(app.getByTestId("artifact-name").filter({ hasText: filename })).toBeVisible();
   await expect.poll(async () => {
     const now = await accountSnapshots(request, server.origin, await accessToken(app));

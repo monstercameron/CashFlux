@@ -5,6 +5,7 @@
 package screens
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"time"
@@ -13,8 +14,9 @@ import (
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/id"
 	"github.com/monstercameron/CashFlux/internal/institution"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	recurringkernel "github.com/monstercameron/CashFlux/internal/kernel/recurring"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/services"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
@@ -72,6 +74,7 @@ func serviceAddForm(props ServiceAddFormProps) ui.Node {
 	// errInput is the id of the input the message is about, or "" for an error about the save.
 	errInput := ui.UseState("")
 	focus := ui.UseFocusManager()
+	newID := ui.UseState(kernel.NewID())
 
 	// clearError drops the message once the input it is about changes, and a message about the save
 	// itself (no input) once anything changes, so a fixed field never keeps its old complaint.
@@ -87,7 +90,7 @@ func serviceAddForm(props ServiceAddFormProps) ui.Node {
 
 	add := ui.UseEvent(Prevent(func() {
 		cur := accountedit.BaseCurrencyOrDefault(app.Settings().BaseCurrency)
-		draft, err := services.ParseDraft(name.Get(), provider.Get(), monthly.Get(), cur, time.Now())
+		draft, err := services.ParseDraft(name.Get(), provider.Get(), monthly.Get(), cur, time.Now(), uistate.Units())
 		if err != nil {
 			inputID, msg := "", uistate.T("services.addFailed")
 			switch {
@@ -105,14 +108,17 @@ func serviceAddForm(props ServiceAddFormProps) ui.Node {
 			}
 			return
 		}
-		draft.ID = id.New()
-		if err := app.PutRecurring(services.NewMonthly(draft)); err != nil {
-			slog.Error("add service", "service", draft.Name, "error", err)
+		item := services.NewMonthly(draft)
+		if problem := withRecurring(func(ctx context.Context, api recurringkernel.API) error {
+			_, err := api.Add(ctx, recurringkernel.Draft{ID: newID.Get(), Name: item.Label, Amount: item.Amount,
+				Cadence: item.Cadence, NextDue: item.NextDue, Service: true, Provider: item.Provider})
+			return err
+		}); problem != "" {
 			errInput.Set("")
-			errMsg.Set(acctWriteErrorText(err))
+			errMsg.Set(problem)
 			return
 		}
-		uistate.BumpDataRevision()
+		newID.Set(kernel.NewID())
 		uistate.PostNotice(uistate.T("services.added", draft.Name), false)
 		name.Set("")
 		provider.Set("")

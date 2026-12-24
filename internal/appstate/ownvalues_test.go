@@ -5,7 +5,12 @@ package appstate
 import (
 	"bytes"
 	"encoding/json"
-	"maps"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/prefs"
@@ -85,15 +90,18 @@ func TestNoFileHasTheConnection(t *testing.T) {
 	if got := preferencesOf(t, a); got.ServerToken != "made-up-code" {
 		t.Errorf("an export has disconnected the device: %+v", got)
 	}
-	// What the device saves for itself has all of it, except the key of the AI service.
+	// What the device saves for itself has its connection and AI URL, without the AI or web-search keys.
 	own, err := a.ExportJSONRedacted()
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, value := range []string{`"serverToken\":\"made-up-code`, "search-made-up-code", "vault-made-up-code", "ai-money.example.test"} {
+	for _, value := range []string{`"serverToken\":\"made-up-code`, "vault-made-up-code", "ai-money.example.test"} {
 		if !bytes.Contains(own, []byte(value)) {
 			t.Errorf("the device has not saved %s for itself", value)
 		}
+	}
+	if bytes.Contains(own, []byte("search-made-up-code")) {
+		t.Errorf("ExportJSONRedacted kept legacy web-search key")
 	}
 }
 
@@ -125,10 +133,13 @@ func TestAnImportKeepsTheConnectionOfTheDevice(t *testing.T) {
 		"SQLite": func(a *App) error { return a.ImportSQLite(asSQLite) },
 	} {
 		a, _ := connected(t, "mine", "my-code")
+		if err := a.SetSettingKV(prefs.StorageKey, strings.TrimSuffix(connection("mine", "my-code"), "}")+`,"aiDisabled":true}`); err != nil {
+			t.Fatal(err)
+		}
 		if err := load(a); err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
-		if got := preferencesOf(t, a); got.ServerURL != "https://mine.example.test" || got.ServerToken != "my-code" || got.ServerCSRF != "csrf-my-code" {
+		if got := preferencesOf(t, a); !got.AIDisabled || got.ServerURL != "https://mine.example.test" || got.ServerToken != "my-code" || got.ServerCSRF != "csrf-my-code" {
 			t.Errorf("%s: the device is connected to %q with %q", name, got.ServerURL, got.ServerToken)
 		}
 		now, err := a.Store().Snapshot()
@@ -172,76 +183,124 @@ func TestDatasetFromFile(t *testing.T) {
 	for name, c := range map[string]struct {
 		here []byte
 		code bool
-		ai   string
-	}{
-		"connected": {here, true, "https://ai-mine.example.test"},
-		"new":       {nil, false, "http://localhost:11434/v1"},
-		"damaged":   {[]byte("{"), false, "http://localhost:11434/v1"},
-	} {
-		got, err := DatasetFromFile(file, c.here, "http://localhost:11434/v1")
+	}{"connected": {here, true}, "new": {nil, false}, "damaged": {[]byte("{"), false}} {
+		got, err := DatasetFromFile(file, c.here)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
 		if bytes.Contains(got, []byte("their-code")) || bytes.Contains(got, []byte("my-code")) != c.code {
 			t.Errorf("%s: %s", name, got)
 		}
-		if ds, err := store.Import(got); err != nil || ds.Settings.OpenAIBaseURL != c.ai {
-			t.Errorf("%s: the AI service is %q, %v", name, ds.Settings.OpenAIBaseURL, err)
-		}
 	}
-	if _, err := DatasetFromFile([]byte("{"), here, ""); err == nil {
+	if _, err := DatasetFromFile([]byte("{"), here); err == nil {
 		t.Error("a damaged file was accepted")
 	}
 }
 
-// The device loads what it saved for itself at every start and when it changes the workspace. That brings
-// back everything that belongs to it, and the key, which is kept elsewhere, stays.
-func TestAStartKeepsEveryValueOfTheDevice(t *testing.T) {
-	for name, load := range map[string]func(*App, []byte) error{
-		"saved household": (*App).ImportJSON,
-		"recovered household": func(a *App, saved []byte) error {
+// A start reads what the device saved for itself into an app that knows nothing yet. Its AI service, its
+// server and its answer to AI have to be there afterwards.
+func TestAStartKeepsTheValuesOfTheDevice(t *testing.T) {
+	before, _ := connected(t, "mine", "my-code")
+	if err := before.SetSettingKV(prefs.StorageKey, strings.TrimSuffix(connection("mine", "my-code"), "}")+`,"aiDisabled":true}`); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := before.ExportJSONRedacted()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, open := range map[string]func(*App) error{
+		"as saved": func(a *App) error { return a.ImportJSON(saved) },
+		"read before": func(a *App) error {
 			parsed, err := ParseDataset(saved)
 			if err != nil {
 				return err
 			}
 			return a.ImportParsedDataset(parsed)
 		},
+		"another workspace": func(a *App) error { return a.OpenJSON(saved) },
 	} {
-		before, _ := connected(t, "mine", "my-code")
-		saved, err := before.ExportJSONRedacted()
+		after, err := New(nil, false)
 		if err != nil {
 			t.Fatal(err)
 		}
-		was, err := before.Store().Snapshot()
-		if err != nil {
-			t.Fatal(err)
-		}
-		a, _ := connected(t, "other", "other-code") // another workspace was open
-		if err := load(a, saved); err != nil {
+		if err := open(after); err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
-		now, err := a.Store().Snapshot()
-		if err != nil {
-			t.Fatal(err)
+		if got := after.Settings().OpenAIBaseURL; got != "https://ai-mine.example.test" {
+			t.Errorf("%s: the AI service is %q", name, got)
 		}
-		if !maps.Equal(now.KV, was.KV) || !maps.Equal(now.SettingsKV, was.SettingsKV) {
-			t.Errorf("%s: the values were %v %v and are %v %v", name, was.KV, was.SettingsKV, now.KV, now.SettingsKV)
-		}
-		if now.Settings.OpenAIBaseURL != "https://ai-mine.example.test" || now.Settings.OpenAIKey != "key-other-code" {
-			t.Errorf("%s: the AI service is %q and the key %q", name, now.Settings.OpenAIBaseURL, now.Settings.OpenAIKey)
+		if got := preferencesOf(t, after); got.ServerURL != "https://mine.example.test" || got.ServerToken != "my-code" || !got.AIDisabled {
+			t.Errorf("%s: the preferences are %+v", name, got)
 		}
 	}
 }
 
-func TestOfDevice(t *testing.T) {
-	for name, want := range map[string]bool{
-		"cashflux:credvault": true, "cashflux:member-pins": true, "cashflux:applock": true, "cashflux:websearch-key": true,
-		"cashflux:cred:openai": true, "cashflux:cred:refresh:made-up": true,
-		"cashflux:webauthn-credid": true, "cashflux:webauthn-salt": true, "cashflux:webauthn-vault": true,
-		"cashflux:theme": false, "cashflux:prefs": false, "cashflux:credit-view": false, "": false,
-	} {
-		if OfDevice(name) != want {
-			t.Errorf("%q: want %v", name, want)
+// ImportJSON, ImportParsedDataset and OpenJSON take the values of the device from the household. So only
+// places that read what this device has saved for itself may call them. Whoever adds one here has looked
+// where its household comes from.
+func TestOnlyWhatTheDeviceSavedIsOpenedAsItsOwn(t *testing.T) {
+	own := []string{
+		"internal/app/datasetcryptowire.go",        // a start with the passcode
+		"internal/app/persist_journal_recovery.go", // a start, and a copy the device kept of its own household
+		"internal/appstate/appstate.go",            // ImportJSON itself
+		"internal/appstate/sandbox_ops.go",         // a trial copy of the open household
+		"internal/device/dataset.go",               // a household that has the values of the device already
+		"internal/device/follow.go",                // a start, and what another window saved
+		"internal/device/save.go",                  // the open household again, when what sync brought could not be saved
+	}
+	call := regexp.MustCompile(`\.(ImportParsedDataset|OpenJSON)\(|(?i:app)\.ImportJSON\(`)
+	var found []string
+	root := filepath.Join("..", "..")
+	for _, dir := range []string{"internal", "cmd"} {
+		err := filepath.WalkDir(filepath.Join(root, dir), func(path string, entry fs.DirEntry, err error) error {
+			if err != nil || entry.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+				return err
+			}
+			text, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			if call.Match(text) {
+				name, err := filepath.Rel(root, path)
+				if err != nil {
+					return err
+				}
+				found = append(found, filepath.ToSlash(name))
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
 		}
+	}
+	slices.Sort(found)
+	if !slices.Equal(found, own) {
+		t.Errorf("a household is opened as the device's own in\n%s\nwant\n%s", strings.Join(found, "\n"), strings.Join(own, "\n"))
+	}
+}
+
+// Another workspace of this device opens with the connection it was put aside with.
+func TestOpenJSONBringsTheConnectionBack(t *testing.T) {
+	a, _ := connected(t, "mine", "my-code")
+	_, other := connected(t, "other", "other-code")
+	data, err := store.Export(other)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.OpenJSON(data); err != nil {
+		t.Fatal(err)
+	}
+	if got := preferencesOf(t, a); got.ServerToken != "other-code" || a.Settings().OpenAIKey != "key-my-code" {
+		t.Errorf("got %q and the key %q", got.ServerToken, a.Settings().OpenAIKey)
+	}
+	// One with a rate that cannot be read opens too, and what stood there stays.
+	if err := a.OpenJSON([]byte(`{"schemaVersion":2,"settings":{"baseCurrency":"USD","fxRates":{"CHF":"one point one"}}}`)); err != nil {
+		t.Fatal(err)
+	}
+	if got := a.Settings().UnreadRate("CHF"); got != "one point one" {
+		t.Errorf("the rate that cannot be read is %q", got)
+	}
+	if err := a.OpenJSON([]byte("{")); err == nil {
+		t.Error("a damaged household was opened")
 	}
 }

@@ -11,7 +11,6 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/monthclose"
 	"github.com/monstercameron/CashFlux/internal/prefs"
 	"github.com/monstercameron/CashFlux/internal/store"
@@ -72,8 +71,10 @@ func TestBCS2PreferenceBoundaryRekeysAndPersistsOnce(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	shares := map[string]money.Money{"from": money.New(5000, "USD")}
-	if err := a.ApplyRecurringBudgetCoverAt("to", shares, a.clock()); err != nil {
+	covered := bc4Budget(t, a, "to")
+	covered.PeriodBoosts = map[string]int64{"2026-10-11": 5000}
+	covered.RecurringCover.LastAppliedPeriod = "2026-10-11"
+	if err := a.store.PutBudget(covered); err != nil {
 		t.Fatal(err)
 	}
 	cursor, _ := a.store.ChangeCursor()
@@ -104,17 +105,10 @@ func TestBCS2PreferenceBoundaryRekeysAndPersistsOnce(t *testing.T) {
 		t.Fatal("migration omitted journal records")
 	}
 	before, _ := json.Marshal(a.Budgets())
-	if err := a.ApplyRecurringBudgetCoverAt("to", shares, a.clock()); err != nil {
-		t.Fatal(err)
-	}
-	after, _ := json.Marshal(a.Budgets())
-	if string(before) != string(after) {
-		t.Fatal("cover replayed after migration")
-	}
 	if err := a.SaveBudgetPeriodPreferences(next); err != nil {
 		t.Fatal(err)
 	}
-	after, _ = json.Marshal(a.Budgets())
+	after, _ := json.Marshal(a.Budgets())
 	if string(before) != string(after) {
 		t.Fatal("repeated preference save changed money")
 	}
@@ -154,57 +148,6 @@ func TestBCS2FailedPreferenceMigrationPreservesAllState(t *testing.T) {
 	writes[0].Limit.Amount++
 	if err := a.MigrateBudgetPeriodsAtomic(writes, time.Monday, time.Time{}); err == nil {
 		t.Fatal("migration bypassed standing plan policy")
-	}
-}
-
-func TestBCS2CadenceChangePreservesCoverAndReplay(t *testing.T) {
-	for _, changeSource := range []bool{false, true} {
-		t.Run(map[bool]string{false: "destination", true: "source"}[changeSource], func(t *testing.T) {
-			a := newApp(t, false)
-			a.now = func() time.Time { return moneyDate("2026-10-19") }
-			from, to := sharedBudget("from", "Source", "source", 30000), sharedBudget("to", "Destination", "dest", 10000)
-			to.RecurringCover = &domain.RecurringCover{AmountMinor: 5000, Sources: []domain.CoverShare{{BudgetID: "from", Weight: 1}}}
-			for _, b := range []domain.Budget{from, to} {
-				if err := a.PutBudget(b); err != nil {
-					t.Fatal(err)
-				}
-			}
-			shares := map[string]money.Money{"from": money.New(5000, "USD")}
-			if err := a.ApplyRecurringBudgetCoverAt("to", shares, a.clock()); err != nil {
-				t.Fatal(err)
-			}
-			id := "to"
-			if changeSource {
-				id = "from"
-			}
-			b := bc4Budget(t, a, id)
-			b.Period = domain.PeriodWeekly
-			if err := a.PutBudgetAt(b, a.clock()); err != nil {
-				t.Fatal(err)
-			}
-			if err := a.ApplyRecurringBudgetCoverAt("to", shares, a.clock()); err != nil {
-				t.Fatal(err)
-			}
-			var total int64
-			for _, b := range a.Budgets() {
-				for _, boost := range b.PeriodBoosts {
-					total += boost
-				}
-			}
-			if total != 0 {
-				t.Fatalf("cadence change lost money: %+v", a.Budgets())
-			}
-			for _, b := range a.Budgets() {
-				start, _ := budgeting.PeriodRangeAnchored(b.Period, a.clock(), time.Sunday, time.Time{})
-				want := int64(5000)
-				if b.ID == "from" {
-					want = -5000
-				}
-				if b.PeriodBoost(start) != want {
-					t.Fatalf("%s leg=%v want=%d", b.ID, b.PeriodBoosts, want)
-				}
-			}
-		})
 	}
 }
 
@@ -254,44 +197,67 @@ func TestBCS2LegacyBoostsPreserveMoneyAndProvenanceAcrossExport(t *testing.T) {
 	}
 }
 
-func TestBCS2AdjustPermanentIsForwardOnlyFromEditedHistory(t *testing.T) {
-	a := newApp(t, false)
-	b := sharedBudget("b", "Food", "food", 60000)
-	b.LimitHistory = map[string]int64{"2026-01-01": 30000, "2026-10-01": 60000}
-	if err := a.store.PutBudget(b); err != nil {
-		t.Fatal(err)
-	}
-	ref := moneyDate("2026-08-19")
-	starts := func(domain.Budget) time.Time { return moneyDate("2026-08-01") }
-	bases, err := budgeting.AdjustBasesAt(a.Budgets(), starts)
-	if err != nil {
-		t.Fatal(err)
-	}
-	preview := budgeting.AdjustAllPreviewFor(bases, 10, budgeting.AdjustEveryPeriod, budgeting.AdjustOverlays{"b": 0})
-	writes, err := budgeting.ApplyAdjustChecked(preview, budgeting.AdjustEveryPeriod, starts)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := a.PutBudgetsAtomicAt(writes, ref); err != nil {
-		t.Fatal(err)
-	}
-	for date, want := range map[string]int64{"2026-07-19": 30000, "2026-08-19": 33000, "2026-10-19": 33000, "2027-01-19": 33000} {
-		bc4Cap(t, a, "b", date, want)
-	}
-}
-
 func TestBCS2CadenceCollisionAddsCheckedAmounts(t *testing.T) {
 	b := sharedBudget("b", "Food", "food", 30000)
 	b.Period = domain.PeriodWeekly
 	b.PeriodBoosts = map[string]int64{"2026-10-04": 100, "2026-10-11": 200}
 	next := b
 	next.Period = domain.PeriodMonthly
-	got, err := prepareBudgetWrite(next, &b, moneyDate("2026-10-19"), time.Sunday, time.Time{})
+	got, err := budgeting.PrepareBudgetWrite(next, &b, moneyDate("2026-10-19"), time.Sunday, time.Time{})
 	if err != nil || got.PeriodBoosts["2026-10-01"] != 300 {
 		t.Fatalf("got=%v err=%v", got.PeriodBoosts, err)
 	}
 	b.PeriodBoosts["2026-10-04"] = math.MaxInt64
-	if _, err := prepareBudgetWrite(next, &b, moneyDate("2026-10-19"), time.Sunday, time.Time{}); err == nil {
+	if _, err := budgeting.PrepareBudgetWrite(next, &b, moneyDate("2026-10-19"), time.Sunday, time.Time{}); err == nil {
 		t.Fatal("collision sum overflow accepted")
+	}
+}
+
+// A budget that was added this week moves with its first day when weeks begin on another day. The first day
+// is state of a period like the others, so the settings are saved and the week keeps its limit.
+func TestOtherWeeksMoveTheFirstDayOfABudget(t *testing.T) {
+	a := newApp(t, false)
+	a.now = func() time.Time { return moneyDate("2026-03-18") }
+	monday := prefs.Default()
+	monday.WeekStart = prefs.WeekMonday
+	if err := a.SaveBudgetPeriodPreferences(monday); err != nil {
+		t.Fatal(err)
+	}
+	b := sharedBudget("b", "Coffee", "coffee", 10000)
+	b.Period, b.EffectiveFrom = domain.PeriodWeekly, moneyDate("2026-03-16")
+	if err := a.PutBudget(b); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.SaveBudgetPeriodPreferences(prefs.Default()); err != nil {
+		t.Fatal(err)
+	}
+	got := bc4Budget(t, a, "b")
+	if limit, err := budgeting.BudgetBaseAt(got, moneyDate("2026-03-15")); err != nil || limit.Amount != 10000 || got.EffectiveFrom.Format(time.DateOnly) != "2026-03-15" {
+		t.Errorf("the week has %v and the budget begins on %v, %v", limit, got.EffectiveFrom, err)
+	}
+}
+
+// Changing the amount of a budget in its first month records that it had nothing the month before. That is an
+// amount like any other: it refused every other first day of the week and every other payday.
+func TestOtherWeeksAfterANewAmountInTheFirstMonth(t *testing.T) {
+	a := newApp(t, false)
+	a.now = func() time.Time { return moneyDate("2026-03-18") }
+	b := sharedBudget("b", "Coffee", "coffee", 10000)
+	b.Period, b.EffectiveFrom = domain.PeriodMonthly, moneyDate("2026-03-01")
+	if err := a.PutBudget(b); err != nil {
+		t.Fatal(err)
+	}
+	b = bc4Budget(t, a, "b")
+	b.Limit.Amount = 12000
+	if err := a.PutBudget(b); err != nil {
+		t.Fatal(err)
+	}
+	monday := prefs.Default()
+	monday.WeekStart = prefs.WeekMonday
+	if err := a.SaveBudgetPeriodPreferences(monday); err != nil {
+		t.Fatal(err)
+	}
+	if limit, err := budgeting.BudgetBaseAt(bc4Budget(t, a, "b"), moneyDate("2026-03-01")); err != nil || limit.Amount != 12000 {
+		t.Errorf("March has %v, %v", limit, err)
 	}
 }

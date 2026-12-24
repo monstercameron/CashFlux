@@ -1,0 +1,94 @@
+The exported API of internal/kernel/fixplan. Written by: go run ./tools/kernelgate -update
+
+const Ahead
+const AllDebts
+const Ask
+const BabySteps
+const Balance
+const CheapDebt
+const College
+const Deductibles
+const Done
+const ExchangeRate
+const ExpensiveDebt
+const Fifteen
+const FindOut
+const Give
+const Home
+const InterestRate
+const Limits
+const Match
+const Month
+const No
+const NoEnd
+const NotMine
+const Open
+const OrderOfOperations
+const ProblemAnswer
+const ProblemPlan
+const ProblemStep
+const Quarter
+const Reserve
+const RothAndHealth
+const Spending
+const Starter
+const ToDo
+const Unknown
+const Unsure
+const Yes
+func Invariants() []kernel.Hook
+func New(k *kernel.Kernel) API
+func Reactions() []kernel.Hook
+type API interface {
+// Page returns the chosen plan with every step judged. Every member may read it.
+Page(ctx context.Context) (Page, error)
+
+// Answer keeps what a person says about a step that is asked, with today as its day. Open takes
+// the answer back. The step may belong to the plan that is not chosen, because answers outlive a
+// change of plan. Giving the same answer again changes nothing, its day neither. It needs
+// kernel.EditRecords. A step that is not asked is ProblemStep, and an answer that the step does
+// not offer in Step.Answers is ProblemAnswer.
+Answer(ctx context.Context, step StepKind, answer Answer) (kernel.Receipt, error)
+// Choose sets the plan of the household. It keeps all answers. It needs kernel.EditRecords. An
+// unknown plan is ProblemPlan.
+Choose(ctx context.Context, plan PlanKind) (kernel.Receipt, error)
+}
+type Answer = fixstep.Answer
+type Debt = fixstep.Debt
+type Lack = fixstep.Lack
+type LackKind = fixstep.LackKind
+type OldBalance = fixstep.OldBalance
+type Page struct {
+Todaytime.Time
+// Empty means that there is no account in use. Then only Today and CanEdit are filled in.
+Emptybool
+// CanEdit is false for a member who may only look.
+CanEditbool
+
+// Plan is the chosen plan, OrderOfOperations when nobody chose one.
+PlanPlanKind
+// Plans are all plans, in the order of the constants, each with what it would begin with.
+Plans[]PlanChoice
+
+// Steps are all steps of Plan in its order.
+Steps[]Step
+// Now is the index in Steps of the first step that is not Done. It is len(Steps) when all are.
+Nowint
+// Done is how many of Steps are Done, those after Now included.
+Doneint
+// Questions is how many steps in a row are in state Ask, counted from Now. It is zero when the
+// step at Now is not asked.
+Questionsint
+
+// Old is a balance that needs confirming, by the same rule as on Accounts, and that the step at
+// Now rests on: one of its Debts, or an account in Savings.Cash. With several it is the one checked
+// longest ago, and one that was never checked comes before all others. It is nil without one.
+Old*OldBalance
+}
+type PlanChoice = fixstep.PlanChoice
+type PlanKind = fixstep.PlanKind
+type Savings = fixstep.Savings
+type State = fixstep.State
+type Step = fixstep.Step
+type StepKind = fixstep.StepKind
+type YearLimits = fixstep.YearLimits

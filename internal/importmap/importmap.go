@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/amountmath"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/statement"
 )
@@ -317,101 +318,21 @@ func ambiguousDateWarning(value, layout string, order statement.DateOrder) strin
 }
 
 func parseMinorUnits(s string, decimals int, format NumberFormat) (int64, error) {
-	s = strings.TrimSpace(s)
-	negative := false
-	if strings.HasPrefix(s, "(") && strings.HasSuffix(s, ")") {
-		negative = true
-		s = strings.TrimSpace(s[1 : len(s)-1])
-		if strings.HasPrefix(s, "-") || strings.HasPrefix(s, "+") {
-			return 0, fmt.Errorf("accounting parentheses cannot include a sign")
-		}
-	} else if strings.ContainsAny(s, "()") {
-		return 0, fmt.Errorf("invalid accounting amount %q", s)
+	var separators amountmath.Separators
+	switch format {
+	case "", NumberFormatAuto:
+	case NumberFormatDotDecimal:
+		separators = amountmath.Separators{Decimal: '.', Group: ','}
+	case NumberFormatCommaDecimal:
+		separators = amountmath.Separators{Decimal: ',', Group: '.'}
+	default:
+		return 0, fmt.Errorf("unsupported number format %q", format)
 	}
-	if s != "" && (s[0] == '-' || s[0] == '+') {
-		if s[0] == '-' {
-			if negative {
-				return 0, fmt.Errorf("amount has multiple negative signs")
-			}
-			negative = true
-		}
-		s = strings.TrimSpace(s[1:])
-	}
-	for _, symbol := range []string{"$", "£", "€", "¥"} {
-		s = strings.ReplaceAll(s, symbol, "")
-	}
-	s = strings.ReplaceAll(strings.TrimSpace(s), " ", "")
-	if negative && (strings.HasPrefix(s, "-") || strings.HasPrefix(s, "+")) {
-		return 0, fmt.Errorf("accounting parentheses cannot include a sign")
-	}
-	decimal, group, err := separators(s, decimals, format)
-	if err != nil {
-		return 0, err
-	}
-	if group != 0 {
-		parts := strings.Split(s, string(decimal))
-		if len(parts) > 2 {
-			return 0, fmt.Errorf("invalid amount %q", s)
-		}
-		whole := parts[0]
-		if strings.ContainsRune(whole, group) {
-			groups := strings.Split(whole, string(group))
-			if len(groups[0]) < 1 || len(groups[0]) > 3 || !digits(groups[0]) {
-				return 0, fmt.Errorf("invalid digit grouping in %q", s)
-			}
-			for _, part := range groups[1:] {
-				if len(part) != 3 || !digits(part) {
-					return 0, fmt.Errorf("invalid digit grouping in %q", s)
-				}
-			}
-		}
-		s = strings.ReplaceAll(s, string(group), "")
-	}
-	if decimal == ',' {
-		s = strings.ReplaceAll(s, ",", ".")
-	}
-	value, err := money.ParseMinor(s, decimals)
+	value, err := amountmath.Read(s, decimals, separators)
 	if err != nil {
 		return 0, fmt.Errorf("invalid amount %q: %w", s, err)
 	}
-	if negative && value > 0 {
-		value = -value
-	}
 	return value, nil
-}
-
-func separators(s string, decimals int, format NumberFormat) (decimal, group rune, err error) {
-	switch format {
-	case "", NumberFormatAuto:
-		comma, dot := strings.LastIndexByte(s, ','), strings.LastIndexByte(s, '.')
-		switch {
-		case comma >= 0 && dot >= 0:
-			if comma > dot {
-				return ',', '.', nil
-			}
-			return '.', ',', nil
-		case comma >= 0:
-			integerPart := strings.TrimLeft(s, "+-")
-			if decimals == 3 && comma == len(s)-4 && comma > 0 && digits(integerPart[:len(integerPart)-4]) && digits(s[comma+1:]) {
-				if integerPart[:len(integerPart)-4] == "0" {
-					return ',', '.', nil
-				}
-				return '.', ',', nil
-			}
-			if shouldBeDecimal(s, comma, decimals) {
-				return ',', '.', nil
-			}
-			return '.', ',', nil
-		default:
-			return '.', ',', nil
-		}
-	case NumberFormatDotDecimal:
-		return '.', ',', nil
-	case NumberFormatCommaDecimal:
-		return ',', '.', nil
-	default:
-		return 0, 0, fmt.Errorf("unsupported number format %q", format)
-	}
 }
 
 func ambiguousThreeDecimalComma(value string, decimals int, format NumberFormat) string {
@@ -423,11 +344,6 @@ func ambiguousThreeDecimalComma(value string, decimals int, format NumberFormat)
 		return ""
 	}
 	return "A comma before three digits can mean a decimal mark or a thousands separator; check this amount."
-}
-
-func shouldBeDecimal(s string, sep int, decimals int) bool {
-	digitsAfter := len(s) - sep - 1
-	return digitsAfter > 0 && digitsAfter <= decimals
 }
 
 func digits(s string) bool {

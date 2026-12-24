@@ -21,27 +21,34 @@ func TestPreparePeriodUsesCanonicalRefundSplitAndIncomePolicies(t *testing.T) {
 		{ID: "refund", Date: end, CategoryID: "food", Amount: money.New(4000, "USD")},
 		{ID: "split-spend", Date: start, CategoryID: "parent", Amount: money.New(-9000, "USD"), Splits: []domain.CategorySplit{
 			{CategoryID: "food", Amount: money.New(-3000, "USD")},
-			{CategoryID: "", Amount: money.New(-1000, "USD")},
+			{CategoryID: "", Amount: money.New(-7000, "USD")},
 			{CategoryID: "credit-line", Amount: money.New(1000, "USD")},
 		}},
 		{ID: "pay", Date: start, CategoryID: "salary", Amount: money.New(10000, "USD"), Splits: []domain.CategorySplit{
-			{CategoryID: "salary", Amount: money.New(4000, "USD")},
+			{CategoryID: "salary", Amount: money.New(7000, "USD")},
 			{CategoryID: "bonus", Amount: money.New(3000, "USD")},
 		}},
 		{ID: "foreign", Date: start, CategoryID: "travel", Amount: money.New(-500, "EUR")},
+		// Lines that do not add up to their payment say nothing about the rest of it, so all of it counts
+		// under the payment's own category, as on every page.
+		{ID: "loose-spend", Date: start, CategoryID: "parent", Amount: money.New(-600, "USD"), Splits: []domain.CategorySplit{{CategoryID: "food", Amount: money.New(-200, "USD")}}},
+		{ID: "loose-pay", Date: start, CategoryID: "gift", Amount: money.New(500, "USD"), Splits: []domain.CategorySplit{{CategoryID: "salary", Amount: money.New(200, "USD")}}},
+		// A corrected balance is no income and no spending.
+		{ID: "found", Date: start, CategoryID: "salary", Amount: money.New(800, "USD"), BalanceCheckpointAt: start},
+		{ID: "lost", Date: start, CategoryID: "food", Amount: money.New(-800, "USD"), BalanceCheckpointAt: start},
 	}
 	links := []domain.TxnLink{{Kind: domain.TxnLinkRefundPair, TxnIDs: []string{"buy", "refund"}, Amount: money.New(4000, "USD")}}
-	facts := PreparePeriod(PeriodInput{Transactions: transactions, TxnLinks: links}, start, end, currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}})
-	if facts.TxnCountByCategory["food"] != 2 || facts.TxnCountByCategory["salary"] != 1 {
+	facts := PreparePeriod(PeriodInput{Transactions: transactions, TxnLinks: links}, start, end, currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})})
+	if facts.TxnCountByCategory["food"] != 3 || facts.TxnCountByCategory["salary"] != 2 {
 		t.Fatalf("whole-transaction usage counts = %#v", facts.TxnCountByCategory)
 	}
-	if !facts.SpendingAvailable || !facts.TotalSpendAvailable || facts.TotalSpend != 11000 || facts.UnfiledSpend != 1000 || facts.MaxSpend != 9000 || facts.TopSpendCategoryID != "food" {
+	if !facts.SpendingAvailable || !facts.TotalSpendAvailable || facts.TotalSpend != 17600 || facts.UnfiledSpend != 7000 || facts.MaxSpend != 9000 || facts.TopSpendCategoryID != "food" {
 		t.Fatalf("spending facts = %+v", facts)
 	}
-	if facts.SpendByCategory["food"] != 9000 || facts.SpendByCategory[""] != 1000 || facts.SpendByCategory["travel"] != 1000 || facts.SpendByCategory["credit-line"] != 0 {
+	if facts.SpendByCategory["food"] != 9000 || facts.SpendByCategory[""] != 7000 || facts.SpendByCategory["parent"] != 600 || facts.SpendByCategory["travel"] != 1000 || facts.SpendByCategory["credit-line"] != 0 {
 		t.Fatalf("spend by category = %#v", facts.SpendByCategory)
 	}
-	if !facts.IncomeAvailable || facts.IncomeByCategory["salary"] != 7000 || facts.IncomeByCategory["bonus"] != 3000 || facts.MaxIncome != 7000 {
+	if !facts.IncomeAvailable || facts.IncomeByCategory["salary"] != 7000 || facts.IncomeByCategory["bonus"] != 3000 || facts.IncomeByCategory["gift"] != 500 || facts.MaxIncome != 7000 {
 		t.Fatalf("income facts = %+v", facts)
 	}
 	if facts.SpendSharePctByCategory["food"] != 100 || facts.SpendSharePctByCategory[""] != 0 || facts.IncomeSharePctByCategory["salary"] != 100 || facts.IncomeSharePctByCategory["bonus"] != 42 {

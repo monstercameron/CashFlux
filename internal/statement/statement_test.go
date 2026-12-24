@@ -202,13 +202,13 @@ func TestMapColumnsRecognizesInternationalBankHeaders(t *testing.T) {
 		header []string
 		want   Columns
 	}{
-		{"Dutch", []string{"Datum", "Buchungstext", "Bedrag"}, Columns{Date: 0, Description: 1, Amount: 2, Debit: -1, Credit: -1, Balance: -1}},
-		{"Spanish", []string{"Fecha", "Concepto", "Importe"}, Columns{Date: 0, Description: 1, Amount: 2, Debit: -1, Credit: -1, Balance: -1}},
-		{"French", []string{"Date de valeur", "Libellé", "Montant"}, Columns{Date: 0, Description: 1, Amount: 2, Debit: -1, Credit: -1, Balance: -1}},
-		{"German unusual names", []string{"Valuta", "Buchungstext", "Betrag", "Saldo"}, Columns{Date: 0, Description: 1, Amount: 2, Debit: -1, Credit: -1, Balance: 3}},
-		{"French signed debit credit column", []string{"Date", "Libellé", "Débit/Crédit"}, Columns{Date: 0, Description: 1, Amount: 2, Debit: -1, Credit: -1, Balance: -1}},
-		{"separate debit and credit", []string{"Fecha", "Concepto", "Débit", "Crédit"}, Columns{Date: 0, Description: 1, Amount: -1, Debit: 2, Credit: 3, Balance: -1}},
-		{"posting date and transaction details", []string{"Posting Date", "Transaction Details", "Ref", "Value"}, Columns{Date: 0, Description: 1, Amount: 3, Debit: -1, Credit: -1, Balance: -1}},
+		{"Dutch", []string{"Datum", "Buchungstext", "Bedrag"}, Columns{Date: 0, Description: 1, Amount: 2, Debit: -1, Credit: -1, Balance: -1, Direction: -1, Currency: -1}},
+		{"Spanish", []string{"Fecha", "Concepto", "Importe"}, Columns{Date: 0, Description: 1, Amount: 2, Debit: -1, Credit: -1, Balance: -1, Direction: -1, Currency: -1}},
+		{"French", []string{"Date de valeur", "Libellé", "Montant"}, Columns{Date: 0, Description: 1, Amount: 2, Debit: -1, Credit: -1, Balance: -1, Direction: -1, Currency: -1}},
+		{"German unusual names", []string{"Valuta", "Buchungstext", "Betrag", "Saldo"}, Columns{Date: 0, Description: 1, Amount: 2, Debit: -1, Credit: -1, Balance: 3, Direction: -1, Currency: -1}},
+		{"French signed debit credit column", []string{"Date", "Libellé", "Débit/Crédit"}, Columns{Date: 0, Description: 1, Amount: 2, Debit: -1, Credit: -1, Balance: -1, Direction: -1, Currency: -1}},
+		{"separate debit and credit", []string{"Fecha", "Concepto", "Débit", "Crédit"}, Columns{Date: 0, Description: 1, Amount: -1, Debit: 2, Credit: 3, Balance: -1, Direction: -1, Currency: -1}},
+		{"posting date and transaction details", []string{"Posting Date", "Transaction Details", "Ref", "Value"}, Columns{Date: 0, Description: 1, Amount: 3, Debit: -1, Credit: -1, Balance: -1, Direction: -1, Currency: -1}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

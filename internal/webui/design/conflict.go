@@ -1,0 +1,173 @@
+// SPDX-License-Identifier: MIT
+
+package design
+
+import (
+	"context"
+	"errors"
+
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+	"github.com/monstercameron/GoWebFrameWerks/validate"
+
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
+
+	"github.com/monstercameron/CashFlux/internal/kernel"
+)
+
+// errUndecided means the person went back to the form without choosing a version.
+var errUndecided = errors.New("no version was chosen")
+
+// errTheirs means the person kept what somebody else saved, so there is nothing left to save.
+var errTheirs = errors.New("the other version was chosen")
+
+type version int
+
+const (
+	undecided version = iota
+	useMine
+	useTheirs
+)
+
+// conflict saves a record that somebody else may have changed meanwhile.
+type conflict[T any] struct {
+	EditorOpts[T]
+	*question
+}
+
+// question is what an Editor asks then. The save waits for the answer, so the form stays busy and
+// keeps what was typed.
+type question struct {
+	open    *rx.Signal[bool]
+	differs *rx.Signal[[]difference]
+	answer  chan version
+}
+
+// difference is a field that is not the same in the two versions. It does not carry the type of the
+// record: a table of its own for every form made the program half as large again.
+type difference struct {
+	name         string
+	label        kit.Text
+	mine, theirs func(context.Context) h.Node
+}
+
+func newConflict[T any](o EditorOpts[T]) *conflict[T] {
+	return &conflict[T]{o, &question{open: rx.New(false), differs: rx.NewEqual[[]difference](nil, nil), answer: make(chan version, 1)}}
+}
+
+// save saves the record. When somebody changed it meanwhile and that shows in the form, it asks
+// which version to keep. What they changed outside the form always stays. "Use theirs" saves
+// nothing and returns errTheirs.
+func (c *conflict[T]) save(ctx context.Context, record T) (kernel.Receipt, error) {
+	receipt, err := c.Save(ctx, record)
+	before := c.Initial
+	for errors.Is(err, kernel.ErrConflict) && c.Reload != nil {
+		newest, save, failed := c.Reload(ctx)
+		if failed != nil {
+			return kernel.Receipt{}, failed
+		}
+		merged, differs, seen := c.compare(before, record, newest)
+		if seen {
+			switch c.ask(ctx, differs) {
+			case useTheirs:
+				return kernel.Receipt{}, errTheirs
+			case undecided:
+				return kernel.Receipt{}, errUndecided
+			}
+		}
+		before = newest
+		receipt, err = save(ctx, merged)
+	}
+	return receipt, err
+}
+
+// compare puts what the person's form says on top of the newest record. It returns the fields that
+// differ, and whether the other person changed one of them. Values are compared as the form
+// writes them.
+func (c *conflict[T]) compare(before, mine, theirs T) (merged T, differs []difference, seen bool) {
+	model := validate.NewTypedFormEqual(context.Background(), theirs, c.Equal)
+	result := c.Fields(model)
+	was, my, their := c.draft(before), c.draft(mine), c.draft(theirs)
+	for i, field := range my {
+		if field.Binding.Value == nil {
+			continue
+		}
+		text := field.Binding.Value.Peek()
+		if text == their[i].Binding.Value.Peek() {
+			continue
+		}
+		differs = append(differs, difference{name: field.Name, label: field.Label,
+			mine:   func(ctx context.Context) h.Node { return reading(ctx, plainOf(field)) },
+			theirs: func(ctx context.Context) h.Node { return reading(ctx, plainOf(their[i])) }})
+		seen = seen || was[i].Binding.Value.Peek() != their[i].Binding.Value.Peek()
+	}
+	// Twice, because an amount is read in the currency of the record, which may be a later field.
+	for range 2 {
+		for i, field := range my {
+			if field.Binding.Value != nil {
+				result[i].Binding.Set(field.Binding.Value.Peek())
+			}
+		}
+	}
+	return model.Peek(), differs, seen
+}
+
+// draft returns the fields of a form nobody sees, for reading a record the way the form does.
+func (c *conflict[T]) draft(record T) []widgets.FormField[T] {
+	return c.Fields(validate.NewTypedFormEqual(context.Background(), record, c.Equal))
+}
+
+func (q *question) ask(ctx context.Context, differs []difference) version {
+	select {
+	case <-q.answer: // left over from closing the last question
+	default:
+	}
+	q.differs.Set(differs)
+	q.open.Set(true)
+	defer q.open.Set(false)
+	select {
+	case chosen := <-q.answer:
+		return chosen
+	case <-ctx.Done():
+		return undecided
+	}
+}
+
+// decide passes the first answer on. Closing the question after a button is not a second one.
+func (q *question) decide(chosen version) {
+	select {
+	case q.answer <- chosen:
+	default:
+	}
+}
+
+func (q *question) dialog(ctx context.Context) h.Node {
+	return widgets.Dialog(ctx, widgets.DialogOpts{Alert: true, SurfaceOpts: widgets.SurfaceOpts{
+		Common: kit.Common{ID: "conflict"}, Open: q.open, Dismissible: true,
+		Title: kit.Msg("web.conflict.title"), Text: kit.Msg("web.conflict.text"),
+		Body: func(ctx context.Context) h.Node { return conflictTable(ctx, q.differs) },
+		Actions: WithSigns(ctx, []widgets.Action{
+			{ID: "theirs", Label: kit.Msg("web.conflict.useTheirs"), Variant: kit.Outline, OnClick: func() { q.decide(useTheirs) }},
+			{ID: "mine", Label: kit.Msg("web.conflict.useMine"), OnClick: func() { q.decide(useMine) }},
+		}),
+		OnOpenChange: func(open bool) {
+			if !open {
+				q.decide(undecided)
+			}
+		},
+	}})
+}
+
+// conflictTable shows the fields that differ, one version beside the other.
+func conflictTable(ctx context.Context, differs *rx.Signal[[]difference]) h.Node {
+	return widgets.Table(ctx, widgets.TableOpts[difference]{
+		Common: kit.Common{AriaLabel: kit.Msg("web.conflict.title")}, Rows: differs, Stack: true,
+		Key: func(d difference) string { return d.name },
+		Columns: []widgets.Column[difference]{
+			{ID: "field", Title: kit.Msg("web.conflict.field"), RowHeader: true, Value: func(d difference) string { return d.label.Resolve(ctx) }},
+			{ID: "mine", Title: kit.Msg("web.conflict.mine"), Cell: func(ctx context.Context, d difference) h.Node { return d.mine(ctx) }},
+			{ID: "theirs", Title: kit.Msg("web.conflict.theirs"), Cell: func(ctx context.Context, d difference) h.Node { return d.theirs(ctx) }},
+		},
+	})
+}

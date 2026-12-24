@@ -5,14 +5,14 @@
 package screens
 
 import (
-	"log/slog"
-	"strings"
+	"context"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/icon"
-	"github.com/monstercameron/CashFlux/internal/id"
 	"github.com/monstercameron/CashFlux/internal/institution"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
 	"github.com/monstercameron/CashFlux/internal/uistate"
@@ -54,6 +54,37 @@ func institutionChip(instByID map[string]domain.Institution, instID string) ui.N
 	)
 }
 
+// institutionDirectory reads the directory for a form.
+func institutionDirectory() (directory accounts.Institutions, err error) {
+	err = runAccounts(func(ctx context.Context, api accounts.API) (err error) {
+		directory, err = api.Institutions(ctx)
+		return err
+	})
+	return directory, err
+}
+
+// findInstitution returns one institution of the directory.
+func findInstitution(id string) (accounts.InstitutionEdit, error) {
+	directory, err := institutionDirectory()
+	if err != nil {
+		return accounts.InstitutionEdit{}, err
+	}
+	for _, row := range directory.Rows {
+		if row.ID == id {
+			return row.InstitutionEdit, nil
+		}
+	}
+	return accounts.InstitutionEdit{}, kernel.ErrNotFound
+}
+
+// institutionDraftName is an institution's name, or the wording for one without a name.
+func institutionDraftName(d accounts.InstitutionDraft) string {
+	if d.Name == "" {
+		return uistate.T("accounts.institutionUntitled")
+	}
+	return d.Name
+}
+
 // ── manager modal: list view ──────────────────────────────────────────────────────
 
 // InstitutionsManagerFormProps configures the institution-directory flip modal.
@@ -84,28 +115,18 @@ func InstitutionsManagerForm(props InstitutionsManagerFormProps) ui.Node {
 		)
 	}
 
-	app := appstate.Default
-	insts := sortedInstitutions(app)
-	accountCounts := map[string]int{}
-	if app != nil {
-		for _, a := range app.Accounts() {
-			if a.InstitutionID != "" {
-				accountCounts[a.InstitutionID]++
-			}
-		}
-	}
+	directory, loadErr := institutionDirectory()
 
 	startEdit := func(instID string) { editingID.Set(instID) }
 
-	rows := MapKeyed(insts, func(in domain.Institution) any { return in.ID }, func(in domain.Institution) ui.Node {
-		return ui.CreateElement(institutionListRow, institutionListRowProps{
-			Inst: in, AccountCount: accountCounts[in.ID], OnEdit: startEdit,
-		})
+	rows := MapKeyed(directory.Rows, func(in accounts.InstitutionRow) any { return in.ID }, func(in accounts.InstitutionRow) ui.Node {
+		return ui.CreateElement(institutionListRow, institutionListRowProps{Inst: in, OnEdit: startEdit})
 	})
 
 	return Div(css.Class("inv-pool-modal"),
 		Div(css.Class("acct-callout-gap"), uiw.Callout(uiw.CalloutProps{Body: Span(uistate.T("accounts.institutionsHint"))})),
-		If(len(insts) == 0, uiw.Callout(uiw.CalloutProps{Body: Span(uistate.T("accounts.institutionsEmpty"))})),
+		If(loadErr != nil, uiw.Callout(uiw.CalloutProps{Tone: uiw.CalloutDanger, Live: uiw.CalloutLiveAlert, Body: Span(uistate.KernelProblem(loadErr))})),
+		If(loadErr == nil && len(directory.Rows) == 0, uiw.Callout(uiw.CalloutProps{Body: Span(uistate.T("accounts.institutionsEmpty"))})),
 		Div(css.Class("rows"), rows),
 		Div(css.Class(tw.Mt3, tw.Flex, tw.Gap2),
 			Button(css.Class("btn btn-primary"), Type("button"), Attr("data-testid", "institution-add"), OnClick(startNew), uistate.T("accounts.addInstitution")),
@@ -115,9 +136,8 @@ func InstitutionsManagerForm(props InstitutionsManagerFormProps) ui.Node {
 }
 
 type institutionListRowProps struct {
-	Inst         domain.Institution
-	AccountCount int
-	OnEdit       func(string) // plain func — never an On* hook — safe inside MapKeyed
+	Inst   accounts.InstitutionRow
+	OnEdit func(string) // plain func — never an On* hook — safe inside MapKeyed
 }
 
 // institutionListRow is one institution row in the directory list. It is its own
@@ -126,20 +146,21 @@ func institutionListRow(props institutionListRowProps) ui.Node {
 	in := props.Inst
 	edit := ui.UseEvent(Prevent(func() { props.OnEdit(in.ID) }))
 	var meta []string
-	if props.AccountCount > 0 {
-		meta = append(meta, uistate.TN("accounts.institutionLinkedOne", "accounts.institutionLinkedMany", props.AccountCount))
+	if in.Accounts > 0 {
+		meta = append(meta, uistate.TN("accounts.institutionLinkedOne", "accounts.institutionLinkedMany", in.Accounts))
 	}
-	if phone := strings.TrimSpace(in.SupportPhone); phone != "" {
+	if in.SupportPhone != "" {
 		meta = append(meta, in.SupportPhone)
 	}
+	name := institutionDraftName(in.InstitutionDraft)
 	return Div(css.Class("acct-entity"), Attr("data-testid", "institution-row-"+in.ID),
 		uiw.EntityRow(uiw.EntityRowProps{
-			Leading: Span(css.Class("inst-dot inst-dot-lg"), Attr("style", "--inst-color: "+institution.SwatchColor(in))),
-			Title:   in.DisplayName(uistate.T("accounts.institutionUntitled")),
+			Leading: Span(css.Class("inst-dot inst-dot-lg"), Attr("style", "--inst-color: "+in.Swatch)),
+			Title:   name,
 			Meta:    meta,
 			Actions: []ui.Node{uiw.ToolButton(uiw.ToolButtonProps{
 				Icon: icon.Pencil, Title: uistate.T("accounts.editInstitution"),
-				AriaLabel: uistate.T("accounts.editInstitutionAria", in.DisplayName(uistate.T("accounts.institutionUntitled"))),
+				AriaLabel: uistate.T("accounts.editInstitutionAria", name),
 				TestID:    "institution-edit-" + in.ID,
 			}, OnClick(edit))},
 		}),
@@ -158,29 +179,30 @@ type institutionEditFormProps struct {
 // reassigns (clears InstitutionID on) every account that referenced it — the
 // appstate layer already handles the reassign-on-delete.
 func institutionEditForm(props institutionEditFormProps) ui.Node {
-	app := appstate.Default
 	isNew := props.ID == "" || props.ID == "new"
-	var existing domain.Institution
-	// found is false when the institution being edited no longer exists, for example because it was
-	// deleted in another tab. Saving or deleting then reports that instead of creating or deleting
-	// something else.
-	found := isNew
-	if !isNew && app != nil {
-		for _, in := range app.Institutions() {
-			if in.ID == props.ID {
-				existing = in
-				found = true
-				break
-			}
+	existing := accounts.InstitutionEdit{}
+	firstErr := ""
+	if !isNew {
+		// The institution can be gone, for example because it was deleted in another tab.
+		found, err := findInstitution(props.ID)
+		if err != nil {
+			firstErr = uistate.KernelProblem(err)
 		}
+		existing = found
 	}
+	firstID := existing.ID
+	if isNew {
+		firstID = kernel.NewID()
+	}
+	draftID := ui.UseState(firstID)
+	stamp := ui.UseState(existing.Stamp)
 
 	nameS := ui.UseState(existing.Name)
 	colorS := ui.UseState(existing.Color)
 	phoneS := ui.UseState(existing.SupportPhone)
 	urlS := ui.UseState(existing.SupportURL)
 	noteS := ui.UseState(existing.Note)
-	errS := ui.UseState("")
+	errS := ui.UseState(firstErr)
 
 	onName := func(v string) { nameS.Set(v) }
 	onColor := ui.UseEvent(func(v string) { colorS.Set(v) })
@@ -194,61 +216,35 @@ func institutionEditForm(props institutionEditFormProps) ui.Node {
 	}
 
 	save := ui.UseEvent(Prevent(func() {
-		if app == nil {
-			return
+		draft := accounts.InstitutionDraft{
+			ID: draftID.Get(), Name: nameS.Get(), Color: colorS.Get(),
+			SupportPhone: phoneS.Get(), SupportURL: urlS.Get(), Note: noteS.Get(),
 		}
-		if !found {
-			errS.Set(uistate.T("accounts.institutionGone"))
-			return
-		}
-		name := strings.TrimSpace(nameS.Get())
-		if name == "" {
-			errS.Set(uistate.T("accounts.institutionNameRequired"))
-			return
-		}
-		color, err := institution.NormalizeColor(colorS.Get())
+		err := runAccounts(func(ctx context.Context, api accounts.API) (err error) {
+			if isNew {
+				_, err = api.AddInstitution(ctx, draft)
+			} else {
+				_, err = api.EditInstitution(ctx, accounts.InstitutionEdit{InstitutionDraft: draft, Stamp: stamp.Get()})
+			}
+			return err
+		})
 		if err != nil {
-			slog.Warn("institution colour rejected", "institution", existing.ID, "error", err)
-			errS.Set(uistate.T("accounts.institutionColorInvalid"))
+			errS.Set(uistate.KernelProblem(err))
 			return
 		}
-		in := existing
-		in.Name = name
-		in.Color = color
-		in.SupportPhone = strings.TrimSpace(phoneS.Get())
-		in.SupportURL = strings.TrimSpace(urlS.Get())
-		in.Note = strings.TrimSpace(noteS.Get())
-		if in.ID == "" {
-			in.ID = id.New()
-		}
-		if err := app.PutInstitution(in); err != nil {
-			slog.Error("save institution", "institution", in.ID, "error", err)
-			errS.Set(acctWriteErrorText(err))
-			return
-		}
-		dataEditSaved()
 		uistate.PostNotice(uistate.T("accounts.institutionSaved"), false)
 		done()
 	}))
 
 	del := ui.UseEvent(Prevent(func() {
-		if app == nil || isNew {
-			return
-		}
-		if !found {
-			errS.Set(uistate.T("accounts.institutionGone"))
-			return
-		}
-		name := existing.DisplayName(uistate.T("accounts.institutionUntitled"))
+		name := institutionDraftName(existing.InstitutionDraft)
 		uistate.ConfirmModal(uistate.T("accounts.institutionDeleteConfirm", name), true, func(ok bool) {
-			if !ok {
+			if !ok || !changeAccounts(func(ctx context.Context, api accounts.API) error {
+				_, err := api.RemoveInstitution(ctx, draftID.Get())
+				return err
+			}) {
 				return
 			}
-			if err := app.DeleteInstitution(existing.ID); err != nil {
-				postAcctWriteError("delete institution", err)
-				return
-			}
-			dataEditSaved()
 			uistate.PostNotice(uistate.T("accounts.institutionDeleted", name), false)
 			done()
 		})

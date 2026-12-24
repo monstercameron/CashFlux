@@ -50,6 +50,28 @@ func DayStart(t time.Time) time.Time { return midnight(t) }
 // Use it for date-only period boundaries compared with stored UTC dates.
 func CalendarDayUTC(t time.Time) time.Time { return midnight(t) }
 
+// DayBegins returns the moment at which the day that many days after now begins, on the clock at now's
+// place. Use it for what waits until a day. In Chile and Cuba the clocks go forward at midnight: that
+// day begins at one, and time.Date answers with the hour before it, which is still the day before.
+func DayBegins(now time.Time, days int) time.Time {
+	y, m, d := now.Date()
+	begins := time.Date(y, m, d+days, 0, 0, 0, 0, now.Location())
+	for begins.Hour() > 12 {
+		begins = begins.Add(30 * time.Minute)
+	}
+	return begins
+}
+
+// RecordedDay returns the calendar day of a record that holds either a day or a moment, as the calendar
+// at now's place has it. Midnight UTC is a day, because that is how days are stored; anything else is a
+// moment, which can lie on another day here than in UTC. The zero time stays zero.
+func RecordedDay(at, now time.Time) time.Time {
+	if at.IsZero() || at.Equal(midnight(at.UTC())) {
+		return at.UTC()
+	}
+	return midnight(at.In(now.Location()))
+}
+
 // MonthStart returns the first day of t's month at 00:00 UTC.
 func MonthStart(t time.Time) time.Time {
 	y, m, _ := t.Date()

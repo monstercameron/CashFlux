@@ -609,7 +609,7 @@ func TestAIServiceOpensCircuitAfterConsecutiveUpstreamFailures(t *testing.T) {
 			Model:    "gpt-5.4-mini",
 			Messages: []ai.Message{{Role: ai.RoleUser, Content: "hello"}},
 		})
-		if status.Code(err) != codes.Unavailable || !strings.Contains(err.Error(), "openai request failed") {
+		if status.Code(err) != codes.Unavailable || !strings.Contains(err.Error(), "couldn't reach the AI service") {
 			t.Fatalf("failure %d err = %v code %v", i, err, status.Code(err))
 		}
 	}

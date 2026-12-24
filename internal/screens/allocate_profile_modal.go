@@ -5,15 +5,13 @@
 package screens
 
 import (
+	"context"
 	"strings"
 
-	uiw "github.com/monstercameron/CashFlux/internal/ui"
-
-	"github.com/monstercameron/CashFlux/internal/allocate"
 	"github.com/monstercameron/CashFlux/internal/appstate"
-	"github.com/monstercameron/CashFlux/internal/currency"
-	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/id"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/allocation"
+	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 	"github.com/monstercameron/GoWebComponents/v8/css"
@@ -39,7 +37,7 @@ func AllocProfileForm(props AllocProfileFormProps) ui.Node {
 			base = b
 		}
 	}
-	_ = currency.Decimals(base)
+	mixes := allocMixes()
 
 	profile := uistate.UseAllocProfileSel()
 	mode := uistate.UseAllocModeSel()
@@ -53,21 +51,19 @@ func AllocProfileForm(props AllocProfileFormProps) ui.Node {
 	profName := ui.UseState("")
 	profMsg := ui.UseState("")
 
-	setWeights := func(w allocate.Weights) {
-		wReturns.Set(trimWeight(w.Returns))
-		wStability.Set(trimWeight(w.Stability))
-		wLiquidity.Set(trimWeight(w.Liquidity))
-		wDebt.Set(trimWeight(w.DebtReduction))
-		wGoal.Set(trimWeight(w.GoalProgress))
+	setWeights := func(w allocation.Weights) {
+		wReturns.Set(trimWeight(w.Interest))
+		wStability.Set(trimWeight(w.Safe))
+		wLiquidity.Set(trimWeight(w.Access))
+		wDebt.Set(trimWeight(w.Debt))
+		wGoal.Set(trimWeight(w.Goal))
 	}
 
 	onMode := ui.UseEvent(func(e ui.Event) { mode.Set(e.GetValue()) })
 	onProfile := ui.UseEvent(func(e ui.Event) {
 		sel := e.GetValue()
 		profile.Set(sel)
-		if app != nil {
-			setWeights(allocResolveWeights(app, sel))
-		}
+		setWeights(allocMix(mixes, sel).Weights)
 		profMsg.Set("")
 	})
 	onReserve := ui.UseEvent(func(v string) { reserveAtom.Set(v) })
@@ -80,7 +76,9 @@ func AllocProfileForm(props AllocProfileFormProps) ui.Node {
 	onProfName := ui.UseEvent(func(v string) { profName.Set(v) })
 
 	saveProfile := ui.UseEvent(Prevent(func() {
-		if app == nil {
+		host, err := uistate.Kernel()
+		if err != nil {
+			profMsg.Set(uistate.KernelProblem(err))
 			return
 		}
 		name := strings.TrimSpace(profName.Get())
@@ -88,48 +86,38 @@ func AllocProfileForm(props AllocProfileFormProps) ui.Node {
 			profMsg.Set(uistate.T("allocate.profileNameRequired"))
 			return
 		}
-		w := allocate.Weights{
-			Returns: parseWeight(wReturns.Get()), Stability: parseWeight(wStability.Get()),
-			Liquidity: parseWeight(wLiquidity.Get()), DebtReduction: parseWeight(wDebt.Get()),
-			GoalProgress: parseWeight(wGoal.Get()),
-		}
-		p := domain.AllocationProfile{
-			ID: id.New(), Name: name, Returns: w.Returns, Stability: w.Stability,
-			Liquidity: w.Liquidity, DebtReduction: w.DebtReduction, GoalProgress: w.GoalProgress,
-		}
-		if err := app.PutAllocProfile(p); err != nil {
-			profMsg.Set(err.Error())
+		mix := allocation.Mix{ID: kernel.NewID(), Name: name, Weights: allocation.Weights{
+			Interest: weightTenths(wReturns.Get()), Safe: weightTenths(wStability.Get()), Access: weightTenths(wLiquidity.Get()),
+			Debt: weightTenths(wDebt.Get()), Goal: weightTenths(wGoal.Get()),
+		}}
+		if _, err := host.Allocation.AddMix(context.Background(), mix); err != nil {
+			profMsg.Set(uistate.KernelProblem(err))
 			return
 		}
 		profName.Set("")
-		profile.Set("saved:" + p.ID)
+		profile.Set("saved:" + mix.ID)
 		profMsg.Set(uistate.T("allocate.profileSaved"))
 	}))
 	deleteProfile := ui.UseEvent(Prevent(func() {
-		if app == nil {
+		// Built-in mixes have no name of their own and stay.
+		mix := allocMix(mixes, profile.Get())
+		if mix.Name == "" {
 			return
 		}
-		sel := profile.Get()
-		if !strings.HasPrefix(sel, "saved:") {
-			return
-		}
-		pid := strings.TrimPrefix(sel, "saved:")
-		// A saved allocation profile is user work — confirm before deleting
-		// (was instant + unconfirmed).
-		name := uistate.T("allocate.thisProfile")
-		for _, p := range app.AllocProfiles() {
-			if p.ID == pid && p.Name != "" {
-				name = p.Name
-				break
-			}
-		}
-		uistate.ConfirmModal(uistate.T("allocate.deleteProfileConfirm", name), true, func(ok bool) {
-			if !ok {
+		uistate.ConfirmModal(uistate.T("allocate.deleteProfileConfirm", mix.Name), true, func(yes bool) {
+			if !yes {
 				return
 			}
-			_ = app.DeleteAllocProfile(pid)
-			profile.Set("balanced")
-			setWeights(allocProfiles()["balanced"])
+			host, err := uistate.Kernel()
+			if err == nil {
+				_, err = host.Allocation.RemoveMix(context.Background(), mix.ID, mix.Stamp)
+			}
+			if err != nil {
+				profMsg.Set(uistate.KernelProblem(err))
+				return
+			}
+			profile.Set(allocation.MixBalanced)
+			setWeights(allocMix(mixes, allocation.MixBalanced).Weights)
 			profMsg.Set("")
 		})
 	}))
@@ -139,10 +127,6 @@ func AllocProfileForm(props AllocProfileFormProps) ui.Node {
 		}
 	}))
 
-	var saved []domain.AllocationProfile
-	if app != nil {
-		saved = app.AllocProfiles()
-	}
 	profOpts := []any{
 		Option(Value("balanced"), SelectedIf(profile.Get() == "balanced"), uistate.T("allocate.balanced")),
 		Option(Value("returns"), SelectedIf(profile.Get() == "returns"), uistate.T("allocate.maxReturns")),
@@ -150,9 +134,13 @@ func AllocProfileForm(props AllocProfileFormProps) ui.Node {
 		Option(Value("debt"), SelectedIf(profile.Get() == "debt"), uistate.T("allocate.debt")),
 		Option(Value("goals"), SelectedIf(profile.Get() == "goals"), uistate.T("allocate.goals")),
 	}
-	for _, p := range saved {
-		key := "saved:" + p.ID
-		profOpts = append(profOpts, Option(Value(key), SelectedIf(profile.Get() == key), p.Name))
+	own := false
+	for _, mix := range mixes {
+		if mix.Name != "" {
+			own = true
+			key := "saved:" + mix.ID
+			profOpts = append(profOpts, Option(Value(key), SelectedIf(profile.Get() == key), mix.Name))
+		}
 	}
 
 	return Div(css.Class("alloc-profile-modal"),
@@ -185,7 +173,7 @@ func AllocProfileForm(props AllocProfileFormProps) ui.Node {
 					Input(css.Class("field"), Type("text"), Attr("aria-label", uistate.T("allocate.profileNameLabel")),
 						Placeholder(uistate.T("allocate.profileNamePlaceholder")), OnInput(onProfName), uiw.FieldValue(profName.Get())),
 					Button(css.Class("btn btn-sm"), Type("button"), Attr("data-testid", "allocate-save-profile"), OnClick(saveProfile), uistate.T("allocate.saveProfile")),
-					If(len(saved) > 0, Button(css.Class("btn btn-sm"), Type("button"), OnClick(deleteProfile), uistate.T("allocate.deleteProfile"))),
+					If(own, Button(css.Class("btn btn-sm"), Type("button"), OnClick(deleteProfile), uistate.T("allocate.deleteProfile"))),
 				),
 				If(profMsg.Get() != "", P(css.Class("muted"), profMsg.Get())),
 			),

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
+	rulekernel "github.com/monstercameron/CashFlux/internal/kernel/rules"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 	"github.com/monstercameron/GoWebComponents/v8/testkit/render"
@@ -138,23 +139,18 @@ func TestRuleFormNewCategoryAndKindFilteredPaths(t *testing.T) {
 	if !foundRule {
 		t.Fatal("rule form did not persist the category assignment")
 	}
-	for _, opt := range categorySelectOptions(app.Categories(), "") {
-		if opt.Value == "c-salary" {
-			t.Fatal("an income category appeared in the default expense category list")
-		}
+	choices := []rulekernel.CategoryChoice{
+		{ID: "c-food", Path: "Food", Kind: domain.KindExpense},
+		{ID: "c-salary", Path: "Work / Salary", Kind: domain.KindIncome},
 	}
-	income := categorySelectOptions(app.Categories(), "c-salary")
-	foundIncome := false
-	for _, opt := range income {
-		if opt.Value == "c-salary" {
-			foundIncome = true
-			if opt.Label != "Salary" {
-				t.Fatalf("income category label = %q, want full-path label Salary", opt.Label)
-			}
+	for flow, want := range map[rulekernel.Flow]string{
+		rulekernel.GoingOut: "c-food:Food",
+		rulekernel.ComingIn: "c-salary:Work / Salary",
+	} {
+		options := ruleCategoryOptions(rulekernel.Draft{Flow: flow}, choices)
+		if len(options) != 2 || options[1].Value+":"+options[1].Label != want {
+			t.Fatalf("categories for %q = %+v, want only %s", flow, options[1:], want)
 		}
-	}
-	if !foundIncome {
-		t.Fatal("selecting an income category did not retain its kind-filtered option")
 	}
 }
 

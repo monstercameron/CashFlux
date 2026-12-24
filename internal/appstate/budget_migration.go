@@ -6,12 +6,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
-	"sort"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/prefs"
 	"github.com/monstercameron/CashFlux/internal/store"
 	"github.com/monstercameron/CashFlux/internal/validate"
@@ -52,7 +50,7 @@ func (a *App) migrateBudgetPeriods(writes []domain.Budget, weekStart time.Weekda
 		// Only period state may move; a migration cannot bypass normal edits.
 		plan := b
 		plan.LimitHistory, plan.PeriodBoosts, plan.PeriodNotes, plan.RolloverStart = old.LimitHistory, old.PeriodBoosts, old.PeriodNotes, old.RolloverStart
-		plan.PeriodTopups = old.PeriodTopups
+		plan.PeriodTopups, plan.EffectiveFrom = old.PeriodTopups, old.EffectiveFrom
 		if plan.RecurringCover != nil && old.RecurringCover != nil {
 			rc := *plan.RecurringCover
 			rc.LastAppliedPeriod = old.RecurringCover.LastAppliedPeriod
@@ -78,8 +76,8 @@ func (a *App) migrateBudgetPeriods(writes []domain.Budget, weekStart time.Weekda
 			return nil
 		}
 		for key, amount := range b.LimitHistory {
-			if amount <= 0 {
-				return fmt.Errorf("appstate: budget %q migration history must be positive", b.ID)
+			if amount < 0 {
+				return fmt.Errorf("appstate: budget %q migration history must not be negative", b.ID)
 			}
 			if err := checkDate(key); err != nil {
 				return err
@@ -105,8 +103,11 @@ func (a *App) migrateBudgetPeriods(writes []domain.Budget, weekStart time.Weekda
 				return err
 			}
 		}
-		if !b.RolloverStart.IsZero() {
-			if err := checkDate(b.RolloverStart.Format(time.DateOnly)); err != nil {
+		for _, first := range []time.Time{b.RolloverStart, b.EffectiveFrom} {
+			if first.IsZero() {
+				continue
+			}
+			if err := checkDate(first.Format(time.DateOnly)); err != nil {
 				return err
 			}
 		}
@@ -147,6 +148,9 @@ func (a *App) migrateBudgetPeriods(writes []domain.Budget, weekStart time.Weekda
 // in one SQL transaction; a failure cannot leave the grid and its amounts apart.
 // The UI must await its normal durable boundary before acknowledging success.
 func (a *App) SaveBudgetPeriodPreferences(next prefs.Prefs) error {
+	if err := a.roleGuard(); err != nil {
+		return err
+	}
 	next = next.Normalize()
 	old, _, err := a.budgetPreferences()
 	if err != nil {
@@ -181,95 +185,30 @@ func budgetPreferenceAnchor(p prefs.Prefs) (time.Time, error) {
 	return anchor, nil
 }
 
-// RekeyBudgetPeriodData maps old periods by their midpoint, preserving amounts,
-// notes, funding history and recurring-cover replay stamps on the new grid.
-// Legacy boosts are retained exactly and are not assigned invented provenance.
-// It returns a new slice and maps; a collision refuses the whole migration.
+// RekeyBudgetPeriodData maps old periods by their midpoint with budgeting.ChangeGrid, preserving
+// amounts, notes, funding history and recurring-cover replay stamps on the new grid. It returns a new
+// slice and maps.
 func RekeyBudgetPeriodData(budgets []domain.Budget, old, next prefs.Prefs) ([]domain.Budget, error) {
-	oldAnchor, err := budgetPreferenceAnchor(old)
+	was, err := budgetGrid(old)
 	if err != nil {
 		return nil, err
 	}
-	nextAnchor, err := budgetPreferenceAnchor(next)
+	then, err := budgetGrid(next)
 	if err != nil {
 		return nil, err
 	}
 	out := make([]domain.Budget, 0, len(budgets))
 	for _, b := range budgets {
-		keyOf := func(key string) (string, error) {
-			date, err := time.Parse(time.DateOnly, key)
-			if err != nil {
-				return "", fmt.Errorf("budget %q period key: %w", b.ID, err)
-			}
-			start, end := budgeting.PeriodRangeAnchored(b.Period, date, old.WeekStartWeekday(), oldAnchor)
-			middle := start.Add(end.Sub(start) / 2)
-			return budgeting.PeriodKeyWithWeekStart(b.Period, middle, nextAnchor, next.WeekStartWeekday()), nil
-		}
-		updated := b
-		if updated.PeriodBoosts, err = rekeyBudgetAmounts(b.PeriodBoosts, keyOf, false); err != nil {
+		updated, err := budgeting.ChangeGrid(b, was, then)
+		if err != nil {
 			return nil, err
-		}
-		if updated.PeriodTopups, err = rekeyBudgetAmounts(b.PeriodTopups, keyOf, false); err != nil {
-			return nil, err
-		}
-		if updated.LimitHistory, err = rekeyBudgetAmounts(b.LimitHistory, keyOf, false); err != nil {
-			return nil, err
-		}
-		if b.PeriodNotes != nil {
-			updated.PeriodNotes = make(map[string]string, len(b.PeriodNotes))
-			for key, value := range b.PeriodNotes {
-				nextKey, err := keyOf(key)
-				if err != nil {
-					return nil, err
-				}
-				if _, exists := updated.PeriodNotes[nextKey]; exists {
-					return nil, fmt.Errorf("budget %q period notes collide at %s", b.ID, nextKey)
-				}
-				updated.PeriodNotes[nextKey] = value
-			}
-		}
-		if !b.RolloverStart.IsZero() {
-			key, err := keyOf(b.RolloverStart.Format(time.DateOnly))
-			if err != nil {
-				return nil, err
-			}
-			updated.RolloverStart, _ = time.Parse(time.DateOnly, key)
-		}
-		if b.RecurringCover != nil && b.RecurringCover.LastAppliedPeriod != "" {
-			rc := *b.RecurringCover
-			rc.LastAppliedPeriod, err = keyOf(rc.LastAppliedPeriod)
-			if err != nil {
-				return nil, err
-			}
-			updated.RecurringCover = &rc
 		}
 		out = append(out, updated)
 	}
 	return out, nil
 }
 
-func rekeyBudgetAmounts(values map[string]int64, keyOf func(string) (string, error), sumCollisions bool) (map[string]int64, error) {
-	if values == nil {
-		return nil, nil
-	}
-	out := make(map[string]int64, len(values))
-	keys := make([]string, 0, len(values))
-	for key := range values {
-		keys = append(keys, key)
-	}
-	sort.Strings(keys)
-	for _, key := range keys {
-		next, err := keyOf(key)
-		if err != nil {
-			return nil, err
-		}
-		if _, exists := out[next]; exists && !sumCollisions {
-			return nil, fmt.Errorf("budget periods collide at %s", next)
-		}
-		out[next], err = money.Add(out[next], values[key])
-		if err != nil {
-			return nil, fmt.Errorf("re-key budget amount: %w", err)
-		}
-	}
-	return out, nil
+func budgetGrid(p prefs.Prefs) (budgeting.Grid, error) {
+	payday, err := budgetPreferenceAnchor(p)
+	return budgeting.Grid{WeekStart: p.WeekStartWeekday(), Payday: payday}, err
 }

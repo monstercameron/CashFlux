@@ -36,19 +36,10 @@ func handleAdminPendingDevices(cfg Config, store *Store) http.HandlerFunc {
 		if _, ok := adminAuthorize(cfg, store, w, r, "admin.access.list", "pending_devices"); !ok {
 			return
 		}
-		devices, err := store.ListPendingDevices(time.Now().UTC())
-		if err != nil {
-			writeErrorJSON(w, ErrorReasonInternal, "pending access lookup failed")
+		out, aerr := listAdminPendingDevices(store, time.Now().UTC())
+		if aerr != nil {
+			aerr.writeHTTP(w)
 			return
-		}
-		out := make([]AdminPendingDeviceResponse, 0, len(devices))
-		for _, device := range devices {
-			out = append(out, AdminPendingDeviceResponse{
-				DeviceID:    device.DeviceID,
-				Label:       device.Label,
-				RequestedAt: formatTime(device.RequestedAt),
-				ExpiresAt:   formatTime(device.ExpiresAt),
-			})
 		}
 		writeJSON(w, out)
 	}
@@ -60,24 +51,12 @@ func handleAdminPendingDeviceApprove(cfg Config, store *Store) http.HandlerFunc 
 		if !ok {
 			return
 		}
-		deviceID := strings.TrimSpace(r.PathValue("id"))
-		if deviceID == "" {
-			writeErrorJSON(w, ErrorReasonInvalidArgument, "device id is required")
+		resp, aerr := approveAdminPendingDevice(r.Context(), r, store, admin, r.PathValue("id"), time.Now().UTC())
+		if aerr != nil {
+			aerr.writeHTTP(w)
 			return
 		}
-		approved, code, err := approvePendingDeviceAsNewUser(store, deviceID, time.Now().UTC())
-		if err != nil {
-			writeErrorJSON(w, ErrorReasonInternal, "access approval failed")
-			return
-		}
-		if !approved {
-			writeErrorJSON(w, ErrorReasonFailedPrecondition, "access request is no longer pending")
-			return
-		}
-		auditFromRequest(r, store, admin, "admin.access.approve", "pending_device", deviceID)
-		writeJSON(w, AdminPendingDeviceDecisionResponse{
-			OK: true, Action: "approve", DeviceID: deviceID, PairingCode: code,
-		})
+		writeJSON(w, resp)
 	}
 }
 
@@ -87,24 +66,12 @@ func handleAdminPendingDeviceReject(cfg Config, store *Store) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		deviceID := strings.TrimSpace(r.PathValue("id"))
-		if deviceID == "" {
-			writeErrorJSON(w, ErrorReasonInvalidArgument, "device id is required")
+		resp, aerr := rejectAdminPendingDevice(r.Context(), r, store, admin, r.PathValue("id"))
+		if aerr != nil {
+			aerr.writeHTTP(w)
 			return
 		}
-		rejected, err := store.RejectPendingDevice(deviceID)
-		if err != nil {
-			writeErrorJSON(w, ErrorReasonInternal, "access rejection failed")
-			return
-		}
-		if !rejected {
-			writeErrorJSON(w, ErrorReasonFailedPrecondition, "access request is no longer pending")
-			return
-		}
-		auditFromRequest(r, store, admin, "admin.access.reject", "pending_device", deviceID)
-		writeJSON(w, AdminPendingDeviceDecisionResponse{
-			OK: true, Action: "reject", DeviceID: deviceID,
-		})
+		writeJSON(w, resp)
 	}
 }
 
@@ -238,21 +205,6 @@ func mayPairWith(store *Store, accountID string, caller accountCaller) error {
 		return errAccountSuspended
 	}
 	return nil
-}
-
-// writePairingRefusal answers with the reason mayPairWith gave, and reports whether it was one.
-func writePairingRefusal(w http.ResponseWriter, err error) bool {
-	switch {
-	case errors.Is(err, errNoSuchAccount):
-		writeErrorJSON(w, ErrorReasonNotFound, "no such account")
-	case errors.Is(err, errAccountPrivileged):
-		writeErrorJSON(w, ErrorReasonPermissionDenied, "only the owner can pair a new device to the owner account")
-	case errors.Is(err, errAccountSuspended):
-		writeErrorJSON(w, ErrorReasonFailedPrecondition, "account is suspended")
-	default:
-		return false
-	}
-	return true
 }
 
 // errNoSuchAccount and errAccountSuspended let the handler answer with a precise

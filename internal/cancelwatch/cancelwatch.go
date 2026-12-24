@@ -19,7 +19,32 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/textutil"
 )
+
+// Mark returns the items with CancelledOn filled in for those that somebody cancelled. Subscriptions
+// are detected, so a cancellation knows the name and not the item.
+func Mark(items []domain.Recurring, cancelled []domain.SubscriptionCancellation) []domain.Recurring {
+	if len(cancelled) == 0 {
+		return items
+	}
+	days := make(map[string]time.Time, len(cancelled))
+	for _, c := range cancelled {
+		days[nameKey(c.SubName)] = c.CancelledOn
+	}
+	out := make([]domain.Recurring, len(items))
+	for i, item := range items {
+		item.CancelledOn = days[nameKey(item.Label)]
+		out[i] = item
+	}
+	return out
+}
+
+// SameName reports whether two names mean the same subscription.
+func SameName(a, b string) bool { return nameKey(a) == nameKey(b) }
+
+func nameKey(name string) string { return strings.ToLower(strings.TrimSpace(name)) }
 
 // GraceDays is how long after a cancellation a charge is still expected.
 //
@@ -66,6 +91,9 @@ type Status struct {
 	// from an annoyance into a number worth acting on.
 	ChargesSince    int
 	TotalSinceMinor int64
+	// Charges are their amounts, above zero and each in its own currency. TotalSinceMinor adds them
+	// as if they had the same.
+	Charges []money.Money
 	// LastChargeOn is the most recent one, so a surface can say "still charging,
 	// most recently on the 3rd" rather than leaving the reader to go looking.
 	LastChargeOn time.Time
@@ -108,6 +136,7 @@ func Check(cancellations []domain.SubscriptionCancellation, txns []domain.Transa
 				amt = -amt
 			}
 			s.TotalSinceMinor += amt
+			s.Charges = append(s.Charges, money.New(amt, t.Amount.Currency))
 			if t.Date.After(s.LastChargeOn) {
 				s.LastChargeOn = t.Date
 			}
@@ -151,22 +180,18 @@ func verdictFor(s Status) Verdict {
 // matching returns transactions whose payee or description names the
 // subscription.
 //
-// Substring, case-insensitive, on the household's own text — not fuzzy matching.
+// Whole words, case-insensitive, on the household's own text — not fuzzy matching. A part of a word is
+// another merchant: a cancelled "Max" used to count what "CarMax" charged.
 // A fuzzy match that quietly pulls in a different merchant would produce the
 // worst possible output here: telling somebody a cancellation failed when it did
 // not, which sends them to argue with a company that already did what they asked.
 func matching(txns []domain.Transaction, name string) []domain.Transaction {
-	needle := strings.ToLower(strings.TrimSpace(name))
-	if needle == "" {
-		return nil
-	}
 	var out []domain.Transaction
 	for _, t := range txns {
 		if !t.IsExpense() || !t.CountsInReports() {
 			continue
 		}
-		if strings.Contains(strings.ToLower(t.Payee), needle) ||
-			strings.Contains(strings.ToLower(t.Desc), needle) ||
+		if textutil.Names(t.Payee, name) || textutil.Names(t.Desc, name) ||
 			strings.EqualFold(strings.TrimSpace(t.SubscriptionName), strings.TrimSpace(name)) {
 			out = append(out, t)
 		}

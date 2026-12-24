@@ -19,6 +19,7 @@
 package vitals
 
 import (
+	"github.com/monstercameron/CashFlux/internal/carduse"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/payoff"
 )
@@ -36,9 +37,12 @@ const (
 
 // Debt is one liability's position inputs. Balance is the positive amount owed.
 type Debt struct {
-	Name            string
-	BalanceMinor    int64
-	AprPercent      float64
+	Name         string
+	BalanceMinor int64
+	AprPercent   float64
+	// RateUnknown marks a debt with no rate entered, which is not a rate of 0%:
+	// it stays out of the average rate and out of the payoff horizon.
+	RateUnknown     bool
 	MinPaymentMinor int64
 	// IsMortgage marks a mortgage balance, split out of the ex-mortgage total.
 	IsMortgage bool
@@ -52,8 +56,10 @@ type Cards struct {
 	// HasCards is true when at least one active credit card exists — utilization
 	// is inapplicable (not zero) without one.
 	HasCards     bool
-	BalanceMinor int64 // total revolving balance (positive)
+	BalanceMinor int64 // total owed on the cards that have a limit (positive)
 	LimitMinor   int64 // total credit limit
+	// NoLimit names the cards that are in neither total, because they have no limit.
+	NoLimit []string
 }
 
 // Inputs are the pre-derived signals the metrics are computed from.
@@ -132,6 +138,8 @@ type Result struct {
 	// (zero-rate balances count — they genuinely dilute the blended cost).
 	WeightedAprPercent float64
 	WeightedAprTone    Tone
+	// RateLeftOut names the debts whose rate is not known.
+	RateLeftOut []string
 	// InterestDragMonthlyMinor is Σ balance × APR ÷ 12 — the monthly cost of
 	// standing still.
 	InterestDragMonthlyMinor int64
@@ -142,15 +150,20 @@ type Result struct {
 	PayoffMonths      int
 	PayoffNeverClears bool
 	PayoffTone        Tone
+	// PayoffLeftOut names the debts of the plan that the horizon cannot count,
+	// because their rate or their minimum payment is not known.
+	PayoffLeftOut []string
 
 	// ── Revolving credit ──
 	HasCards           bool
 	CardBalanceMinor   int64
 	CardLimitMinor     int64
 	CardAvailableMinor int64 // limit − balance, floored at 0
-	UtilizationPct     int   // balance as % of limit, clamped 0–100; 0 when no limit
+	UtilizationPct     int   // balance as % of limit, as carduse gives it; 0 when no limit
 	HasUtilization     bool  // a positive limit exists to measure against
 	UtilizationTone    Tone
+	// CardsNoLimit names the cards that the figures above do not count.
+	CardsNoLimit []string
 }
 
 // Judgment thresholds. Each is the published target its metric's meter ticks at.
@@ -216,7 +229,7 @@ func EvaluateChecked(in Inputs) (Result, error) {
 	}
 
 	// ── Debts ──
-	var minPayments, total, exMortgage, drag int64
+	var minPayments, total, rated, exMortgage, drag int64
 	var weighted float64
 	var payoffDebts []payoff.Debt
 	for _, d := range in.Debts {
@@ -235,7 +248,16 @@ func EvaluateChecked(in Inputs) (Result, error) {
 			interest := calc.roundedInterest(float64(bal) * d.AprPercent / 1200.0)
 			drag = calc.add("monthly interest", drag, interest)
 		}
-		if d.InPayoff && bal > 0 {
+		if bal > 0 && d.RateUnknown {
+			r.RateLeftOut = append(r.RateLeftOut, d.Name)
+		} else {
+			rated = calc.add("debt balances with a rate", rated, bal)
+		}
+		switch {
+		case !d.InPayoff || bal == 0:
+		case d.RateUnknown || d.MinPaymentMinor <= 0:
+			r.PayoffLeftOut = append(r.PayoffLeftOut, d.Name)
+		default:
 			payoffDebts = append(payoffDebts, payoff.Debt{
 				Name: d.Name, Balance: bal, AprPercent: d.AprPercent, MinPayment: d.MinPaymentMinor,
 			})
@@ -247,8 +269,8 @@ func EvaluateChecked(in Inputs) (Result, error) {
 	r.MinPaymentsMinor = minPayments
 	r.AnnualDebtServiceMinor = calc.mul("annual debt service", minPayments, 12)
 	r.InterestDragMonthlyMinor = drag
-	if total > 0 {
-		r.WeightedAprPercent = weighted / float64(total)
+	if rated > 0 {
+		r.WeightedAprPercent = weighted / float64(rated)
 		switch {
 		case r.WeightedAprPercent < aprLowPercent:
 			r.WeightedAprTone = ToneUp
@@ -346,13 +368,15 @@ func EvaluateChecked(in Inputs) (Result, error) {
 	if in.Cards.HasCards {
 		r.CardBalanceMinor = in.Cards.BalanceMinor
 		r.CardLimitMinor = in.Cards.LimitMinor
+		r.CardsNoLimit = in.Cards.NoLimit
 		if avail := calc.sub("available credit", in.Cards.LimitMinor, in.Cards.BalanceMinor); avail > 0 {
 			r.CardAvailableMinor = avail
 		}
 		if in.Cards.LimitMinor > 0 {
 			r.HasUtilization = true
-			utilization := calc.ratio("credit utilization", in.Cards.BalanceMinor, 100, in.Cards.LimitMinor, money.RoundTowardZero)
-			r.UtilizationPct = int(min(max(utilization, 0), 100))
+			percent, _, err := carduse.Percent(in.Cards.BalanceMinor, in.Cards.LimitMinor)
+			calc.take("credit utilization", 0, err)
+			r.UtilizationPct = percent
 			switch {
 			case r.UtilizationPct <= UtilizationTargetPct:
 				r.UtilizationTone = ToneUp

@@ -323,6 +323,18 @@ func TestTopupNamesBaseLimitAndEffectiveCap(t *testing.T) {
 // quickFillFixtureBudget returns the budget the C667 tests edit: a parent
 // category whose spend all lands in sub-categories, which is the shape that
 // produced "$0.00 of history" beside a four-figure spent total.
+// awaitSave draws until done says so. An inline limit is saved right after the browser has painted the
+// closed editor, not while the key is being handled.
+func awaitSave(t *testing.T, f *render.Fixture, done func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); time.Sleep(time.Millisecond) {
+		if f.Stabilize(); done() {
+			return
+		}
+	}
+	t.Fatal("the save did not finish within three seconds")
+}
+
 func quickFillFixtureBudget() domain.Budget {
 	return domain.Budget{
 		ID: "b-transport", Name: "Transportation", CategoryID: "c-transport",

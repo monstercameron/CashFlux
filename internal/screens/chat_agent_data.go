@@ -16,6 +16,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/assistantdata"
 	"github.com/monstercameron/CashFlux/internal/auditlog"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/prefs"
 	"github.com/monstercameron/CashFlux/internal/savedtxnview"
 	"github.com/monstercameron/CashFlux/internal/scope"
@@ -28,7 +29,7 @@ type assistantFinancialSettings struct {
 	ID                 string                `json:"id"`
 	DefaultAccountID   string                `json:"defaultAccountId,omitempty"`
 	BaseCurrency       string                `json:"baseCurrency"`
-	FXRates            map[string]float64    `json:"fxRates,omitempty"`
+	FXRates            map[string]money.Rate `json:"fxRates,omitempty"`
 	FXUpdatedAt        map[string]time.Time  `json:"fxUpdatedAt,omitempty"`
 	FreshnessOverrides map[string]int        `json:"freshnessOverrides,omitempty"`
 	BudgetMethodology  string                `json:"budgetMethodology,omitempty"`

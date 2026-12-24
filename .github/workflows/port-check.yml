@@ -1,0 +1,17 @@
+name: Port check
+
+# Checks one commit (port/check/one) or a train of them (port/check/all) before the port branch moves.
+# scripts/port-train.py pushes them there. Many checks share a branch because a cache of Actions belongs
+# to one.
+on:
+  push:
+    branches: ["port/check/**"]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  check:
+    name: Check
+    uses: ./.github/workflows/kernel-gates.yml

@@ -3,16 +3,12 @@
 package appstate
 
 import (
-	"math"
-	"strings"
 	"sync"
 
-	"github.com/monstercameron/CashFlux/internal/currency"
-	"github.com/monstercameron/CashFlux/internal/customfields"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/payeebase"
 	"github.com/monstercameron/CashFlux/internal/store"
 	"github.com/monstercameron/CashFlux/internal/taskresolve"
+	"github.com/monstercameron/CashFlux/internal/txncontext"
 )
 
 // lastAutoResolve is the single-step session-undo snapshot for the most recent
@@ -53,20 +49,20 @@ func (a *App) resolveTasksForTxn(t domain.Transaction) {
 	if !hasOpenResolveTask(tasks) {
 		return
 	}
-	vars := a.taskResolveVars()
-	defs := a.CustomFieldDefsFor("transaction")
+	context := txncontext.New(t, txncontext.Dataset{
+		Vars: a.taskResolveVars(), Transactions: a.Transactions(),
+		Accounts: a.Accounts(), Categories: a.Categories(), CustomFields: a.CustomFieldDefs(),
+		TwoDecimals: a.Settings().TwoDecimals,
+	})
 	ev := taskresolve.Event{
-		Vars: taskResolveEventVars(vars, t, a.Transactions(), defs),
-		Strs: map[string]string{},
+		Vars: context.Vars,
+		Strs: context.Strs,
 		Txn: &taskresolve.TxnEvent{
 			Payee:       txnPayeeOrDesc(t),
 			AmountMinor: t.Amount.Amount,
 			Currency:    t.Amount.Currency,
 		},
 	}
-	// Enrich Strs with the txn's payee/desc/category/account, mirroring txnContext
-	// so a condition can reference the same names.
-	addTaskResolveTransactionStrings(a, ev.Strs, t, defs)
 
 	var resolved []domain.Task
 	for _, tk := range tasks {
@@ -98,7 +94,7 @@ func (a *App) resolveTasksForTxn(t domain.Transaction) {
 			a.logErr("autoResolveComplete", err)
 			continue
 		}
-		a.log.Info("task auto-resolved", "task", tk.ID, "title", tk.Title)
+		a.log.Info("task auto-resolved", "task", tk.ID)
 		if a.Notifier != nil {
 			a.Notifier("Done for you: " + tk.Title)
 		}
@@ -131,81 +127,12 @@ func (a *App) taskResolveVars() map[string]float64 {
 	return vars
 }
 
-// taskResolveEventVars combines the cached dataset variables with the
-// transaction-specific workflow fields for one posting event.
-func taskResolveEventVars(base map[string]float64, txn domain.Transaction, transactions []domain.Transaction, defs []customfields.Def) map[string]float64 {
-	vars := make(map[string]float64, len(base)+len(defs)+4)
-	for name, value := range base {
-		vars[name] = value
-	}
-	div := 1.0
-	for i := 0; i < currency.Decimals(txn.Amount.Currency); i++ {
-		div *= 10
-	}
-	amount := float64(txn.Amount.Amount) / div
-	vars["txn_amount"] = amount
-	vars["txn_abs"] = math.Abs(amount)
-	if typical, ok := payeebase.Typical(transactions, txn); ok {
-		vars["txn_payee_typical"] = float64(typical) / div
-		vars["txn_vs_typical"] = math.Abs(float64(txn.Amount.Amount)) / float64(typical)
-	} else {
-		vars["txn_payee_typical"] = 0
-		vars["txn_vs_typical"] = 0
-	}
-	for _, def := range defs {
-		name := "cf_txn_" + def.Key
-		switch def.Type {
-		case customfields.TypeNumber:
-			vars[name] = 0
-			switch n := txn.Custom[def.Key].(type) {
-			case float64:
-				vars[name] = n
-			case int:
-				vars[name] = float64(n)
-			}
-		case customfields.TypeBool:
-			vars[name] = 0
-			if value, ok := txn.Custom[def.Key].(bool); ok && value {
-				vars[name] = 1
-			}
-		}
-	}
-	return vars
-}
-
-// addTaskResolveTransactionStrings adds the transaction-name fields used by
-// workflow conditions to the event's string-variable map.
-func addTaskResolveTransactionStrings(a *App, strs map[string]string, txn domain.Transaction, defs []customfields.Def) {
-	strs["txn_payee"] = txn.Payee
-	strs["txn_desc"] = txn.Desc
-	strs["txn_tags"] = strings.Join(txn.Tags, ",")
-	for _, account := range a.Accounts() {
-		if account.ID == txn.AccountID {
-			strs["txn_account"] = account.Name
-			break
-		}
-	}
-	for _, category := range a.Categories() {
-		if category.ID == txn.CategoryID {
-			strs["txn_category"] = category.Name
-			break
-		}
-	}
-	for _, def := range defs {
-		if def.Type == customfields.TypeNumber || def.Type == customfields.TypeBool {
-			continue
-		}
-		value, _ := txn.Custom[def.Key].(string)
-		strs["cf_txn_"+def.Key] = value
-	}
-}
-
 // UndoLastAutoResolve reverts the most recent auto-resolve pass, restoring the
 // tasks it closed. It returns the titles that were restored (for a confirmation)
 // and whether an undo was available. Single-step: only the latest pass can be
 // undone, and it is consumed once used.
 func (a *App) UndoLastAutoResolve() ([]string, bool) {
-	if lastAutoResolve == nil || lastAutoResolve.app != a {
+	if lastAutoResolve == nil || lastAutoResolve.app != a || a.roleGuard() != nil {
 		return nil, false
 	}
 	st := lastAutoResolve

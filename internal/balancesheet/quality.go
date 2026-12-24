@@ -6,7 +6,7 @@ import (
 	"sort"
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -58,7 +58,7 @@ type QualityAccount struct {
 
 // Quality is the disclosure behind the headline figure.
 type Quality struct {
-	// AccountsIncluded counts the non-archived accounts in the figure.
+	// AccountsIncluded counts the accounts in the figure.
 	AccountsIncluded int
 	// Stale lists the accounts overdue for an update, most overdue first.
 	Stale []QualityAccount
@@ -94,38 +94,33 @@ const DominantShareBips = 3333
 
 // QualityInput configures one assessment.
 type QualityInput struct {
+	// Accounts are the accounts in the figure.
 	Accounts []domain.Account
-	Txns     []domain.Transaction
-	Rates    currency.Rates
-	Now      time.Time
+	// Contributions is what each of them adds to net worth, by id, in the base currency.
+	Contributions map[string]int64
+	Base          string
+	Now           time.Time
 	// IsStale is the app's own staleness test (freshness.IsStale bound to the
 	// household's windows). Nil means nothing is stale.
 	IsStale func(domain.Account) bool
-	// IsManual reports whether an account's balance was last set by hand rather
-	// than derived from transactions (ledger.BalanceProvenance's adjusted /
-	// opening kinds). Nil means nothing is manual.
-	IsManual func(domain.Account) bool
-	// ExcludedByChoice / ExcludedNoRate come from ledger.NetWorthExplained, so
-	// the disclosure repeats the figure's own exclusions rather than
-	// recomputing a second opinion about them.
+	// Stated holds the accounts whose balance is somebody's word rather than a
+	// count of transactions (attribution.AccountMove.Stated).
+	Stated map[string]bool
+	// ExcludedByChoice and ExcludedNoRate count what the figure leaves out.
 	ExcludedByChoice, ExcludedNoRate int
 }
 
 // AssessQuality builds the disclosure. It never changes a figure; it only says
 // what the figure rests on.
-func AssessQuality(in QualityInput) Quality {
+func AssessQuality(in QualityInput) (Quality, error) {
 	q := Quality{
-		BaseCurrency:     in.Rates.Base,
+		BaseCurrency:     in.Base,
 		ExcludedByChoice: in.ExcludedByChoice,
 		ExcludedNoRate:   in.ExcludedNoRate,
 	}
 	isStale := in.IsStale
 	if isStale == nil {
 		isStale = func(domain.Account) bool { return false }
-	}
-	isManual := in.IsManual
-	if isManual == nil {
-		isManual = func(domain.Account) bool { return false }
 	}
 
 	seenCur := map[string]bool{}
@@ -137,9 +132,6 @@ func AssessQuality(in QualityInput) Quality {
 	var assets []sized
 
 	for _, a := range in.Accounts {
-		if a.Archived {
-			continue
-		}
 		q.AccountsIncluded++
 
 		qa := QualityAccount{
@@ -147,13 +139,13 @@ func AssessQuality(in QualityInput) Quality {
 			AsOf: a.BalanceAsOf, DaysSince: -1,
 			Stale: isStale(a), Source: SourceTracked,
 		}
-		if isManual(a) {
+		if in.Stated[a.ID] {
 			qa.Source = SourceManual
 		}
 		if !a.BalanceAsOf.IsZero() {
-			qa.DaysSince = daysBetween(a.BalanceAsOf, in.Now)
+			qa.DaysSince = max(dateutil.DaysBetween(a.BalanceAsOf, in.Now), 0)
 		}
-		if a.Currency != "" && a.Currency != in.Rates.Base && !seenCur[a.Currency] {
+		if a.Currency != "" && a.Currency != in.Base && !seenCur[a.Currency] {
 			seenCur[a.Currency] = true
 			q.Converted = append(q.Converted, a.Currency)
 		}
@@ -167,11 +159,12 @@ func AssessQuality(in QualityInput) Quality {
 				q.OldestManual, q.HasOldestManual = qa, true
 			}
 		}
-		if a.Class == domain.ClassAsset {
-			if bal, err := accountBase(a, in.Txns, in.Rates); err == nil && bal > 0 {
-				assetTotal += bal
-				assets = append(assets, sized{qa: qa, minor: bal})
+		if owned := in.Contributions[a.ID]; owned > 0 {
+			var err error
+			if assetTotal, err = money.Add(assetTotal, owned); err != nil {
+				return Quality{}, err
 			}
+			assets = append(assets, sized{qa: qa, minor: owned})
 		}
 	}
 
@@ -193,7 +186,7 @@ func AssessQuality(in QualityInput) Quality {
 	if assetTotal > 0 {
 		sort.SliceStable(assets, func(i, j int) bool { return assets[i].minor > assets[j].minor })
 		top := assets[0]
-		top.qa.ShareOfSideBips = top.minor * 10000 / assetTotal
+		top.qa.ShareOfSideBips = shareBips(top.minor, assetTotal)
 		// Dominance needs something to dominate. With a single asset account it
 		// is trivially 100%, and telling the reader that one holding is all of
 		// what they own is noise, not insight.
@@ -203,13 +196,19 @@ func AssessQuality(in QualityInput) Quality {
 		if q.HasOldestManual {
 			for _, s := range assets {
 				if s.qa.ID == q.OldestManual.ID {
-					q.OldestManual.ShareOfSideBips = s.minor * 10000 / assetTotal
+					q.OldestManual.ShareOfSideBips = shareBips(s.minor, assetTotal)
 					break
 				}
 			}
 		}
 	}
-	return q
+	return q, nil
+}
+
+// shareBips is a part of a positive total in basis points.
+func shareBips(part, total int64) int64 {
+	bips, _ := money.MulDiv(part, 10000, total, money.RoundTowardZero) // at most 10000
+	return bips
 }
 
 // olderThan reports whether a is a weaker (older, or entirely unconfirmed)
@@ -222,28 +221,4 @@ func olderThan(a, b QualityAccount) bool {
 		return a.DaysSince > b.DaysSince
 	}
 	return a.ID < b.ID
-}
-
-// accountBase is an account's current balance converted to the base currency.
-func accountBase(a domain.Account, txns []domain.Transaction, rates currency.Rates) (int64, error) {
-	bal := a.OpeningBalance.Amount
-	for _, t := range txns {
-		if t.AccountID == a.ID {
-			bal += t.Amount.Amount
-		}
-	}
-	conv, err := rates.Convert(money.New(bal, a.Currency), rates.Base)
-	if err != nil {
-		return 0, err
-	}
-	return conv.Amount, nil
-}
-
-// daysBetween is whole days from a to b (never negative).
-func daysBetween(a, b time.Time) int {
-	d := int(b.Sub(a).Hours() / 24)
-	if d < 0 {
-		return 0
-	}
-	return d
 }

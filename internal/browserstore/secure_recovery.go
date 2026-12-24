@@ -40,10 +40,6 @@ type recoveryIndex struct {
 
 func recoveryHash(raw string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(raw))) }
 
-func retainedRecoveryKey(key string) bool {
-	return strings.HasPrefix(key, "cashflux:stale-recovery:") || (strings.HasPrefix(key, "cashflux:quarantine:") && !strings.HasSuffix(key, ":reason"))
-}
-
 // RetainRecovery durably adds a copy and prunes eligible older copies in the
 // SAME strict transaction. Identical plaintext returns an existing key. The
 // callback runs outside the serial writer and never precedes the commit.
@@ -78,6 +74,23 @@ func PruneRecovery(describe RecoveryDescribe, live RecoveryLive, done func(Recov
 			// Ordinary writers can run between maintenance batches.
 			time.Sleep(time.Millisecond)
 		}
+	}()
+}
+
+// PruneRecoveryWithEvidence is PruneRecovery whose live containment evidence
+// is produced only when IndexedDB holds a retained copy it could be compared
+// against. Producing that evidence authenticates and replays the whole saved
+// dataset, which is wasted work on the usual store that holds no copies. With
+// no copies, an empty RecoveryLive plans exactly the same (empty) removals;
+// if a copy appears after the key listing, the empty evidence only retains it.
+func PruneRecoveryWithEvidence(describe RecoveryDescribe, live func() RecoveryLive, done func(RecoveryStats, error)) {
+	go func() {
+		var evidence RecoveryLive
+		keys, err := (idbRecords{}).Keys()
+		if err != nil || HasRetainedRecovery(keys) {
+			evidence = live()
+		}
+		PruneRecovery(describe, evidence, done)
 	}()
 }
 

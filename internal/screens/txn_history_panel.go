@@ -5,12 +5,12 @@
 package screens
 
 import (
+	"context"
 	"strconv"
-	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
-	"github.com/monstercameron/CashFlux/internal/auditlog"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel/activity"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
 	"github.com/monstercameron/CashFlux/internal/uistate"
@@ -41,12 +41,9 @@ type TxnHistoryPanelProps struct {
 	TxnID string
 }
 
-// TxnHistoryPanel lists everything the audit trail recorded about ONE
-// transaction — edits (with field-level before → after), rule applications,
-// imports, deletions — newest first. Derived entirely from the #54 audit
-// change sets; entries recorded before per-entity attribution existed (or
-// bulk changes touching many rows at once) won't appear, and the empty state
-// says so honestly.
+// TxnHistoryPanel lists every change to one transaction, newest first, as the kernel's activity area
+// has them: edits with what was there before, rules, imports and removals. Changes to many
+// transactions at once that an earlier version recorded do not name them, so they are missing.
 func TxnHistoryPanel(props TxnHistoryPanelProps) ui.Node {
 	return ui.CreateElement(txnHistoryPanel, props)
 }
@@ -87,19 +84,10 @@ func txnHistoryPanel(props TxnHistoryPanelProps) ui.Node {
 		tf.Set(days)
 	}
 
-	// The transaction-scoped query returns the complete history, already newest first.
-	mine := app.TransactionAudit(props.TxnID)
-	// Apply the timeframe window (0 = all time).
 	days := tf.Get()
-	if days > 0 {
-		cutoff := time.Now().AddDate(0, 0, -days)
-		kept := make([]auditlog.Entry, 0, len(mine))
-		for _, e := range mine {
-			if e.At.After(cutoff) {
-				kept = append(kept, e)
-			}
-		}
-		mine = kept
+	mine, err := txnHistory(props.TxnID, days)
+	if err != nil {
+		return uiw.Callout(uiw.CalloutProps{Tone: uiw.CalloutWarn, Body: Span(uistate.T("activity.unreadable"))})
 	}
 
 	// Timeframe selector — each option is its own child component so its click hook
@@ -124,24 +112,28 @@ func txnHistoryPanel(props TxnHistoryPanelProps) ui.Node {
 		)
 	}
 
-	rows := make([]ui.Node, 0, len(mine))
-	for _, e := range mine {
-		var details []ui.Node
-		for _, d := range e.Details {
-			details = append(details, P(css.Class("muted", tw.FontXS), Attr("data-testid", "txn-history-diff"),
-				d.Field+": "+d.Before+" → "+d.After))
+	rows := make([]ui.Node, len(mine))
+	for i, entry := range mine {
+		change := entry.Change
+		details := make([]ui.Node, len(entry.Fields))
+		for j, field := range entry.Fields {
+			details[j] = P(css.Class("muted", tw.FontXS), Attr("data-testid", "txn-history-diff"), txnHistoryChange(field))
 		}
-		who := e.Actor
-		if who == "user" {
-			who = uistate.T("txnhistory.actorYou")
+		when := uistate.T("activity.dayUndated")
+		switch {
+		case !change.At.IsZero():
+			when = uistate.LoadPrefs().FormatDate(change.At) + " " + change.At.Format("3:04 PM")
+		case !change.Day.IsZero():
+			when = uistate.LoadPrefs().FormatDate(change.Day)
 		}
-		rows = append(rows, Div(css.Class("row", "txn-history-entry"), Attr("data-testid", "txn-history-entry"),
+		rows[i] = Div(css.Class("row", "txn-history-entry"), Attr("data-testid", "txn-history-entry"),
 			Div(css.Class(tw.Flex, tw.JustifyBetween, tw.Gap2),
-				Span(e.Summary),
-				Span(css.Class(tw.TextFaint, tw.FontXS, tw.ShrinkO), uistate.LoadPrefs().FormatDate(e.At.Local())+" "+e.At.Local().Format("3:04 PM"))),
-			P(css.Class(tw.TextFaint, tw.FontXS), who),
+				Span(activityTitle(change)),
+				Span(css.Class(tw.TextFaint, tw.FontXS, tw.ShrinkO), when)),
+			P(css.Class(tw.TextFaint, tw.FontXS), activityWho(change)),
 			Div(details),
-		))
+			If(entry.OtherFields > 0, P(css.Class("muted", tw.FontXS), uistate.T("activity.moreChanges", entry.OtherFields))),
+		)
 	}
 	return Div(css.Class("modal-scroll", "txn-history-panel"), Attr("data-testid", "txn-history-panel"),
 		followUpBtn,
@@ -149,6 +141,45 @@ func txnHistoryPanel(props TxnHistoryPanelProps) ui.Node {
 		P(css.Class("muted", tw.FontXS), uistate.T("txnhistory.scopeNote")),
 		Div(css.Class("rows", "txn-history-timeline"), rows),
 	)
+}
+
+// txnHistoryMost is far more than the changes one transaction goes through.
+const txnHistoryMost = 1000
+
+// txnHistory returns the changes to a transaction within the last days, newest first, with all their
+// details. 0 days are all of them.
+func txnHistory(txnID string, days int) ([]activity.Details, error) {
+	host, err := uistate.Kernel()
+	if err != nil {
+		return nil, err
+	}
+	page, err := host.Activity.Page(context.Background(), activity.View{
+		Record: activity.Ref{Kind: activity.Transaction, ID: txnID}, Days: days, Limit: txnHistoryMost,
+	})
+	if err != nil {
+		return nil, err
+	}
+	var out []activity.Details
+	for _, day := range page.Days {
+		for _, change := range day.Changes {
+			details, err := host.Activity.Change(context.Background(), change.ID)
+			if err != nil {
+				return nil, err
+			}
+			for _, item := range details.Records {
+				if item.Kind == activity.Transaction && item.ID == txnID { // the change was about another record
+					details.Fields, details.OtherFields = item.Fields, 0
+				}
+			}
+			out = append(out, details)
+		}
+	}
+	return out, nil
+}
+
+// txnHistoryChange writes one detail before and after.
+func txnHistoryChange(field activity.Field) string {
+	return activityFieldName(field.Key) + ": " + activityValue(field.Key, field.Before) + " → " + activityValue(field.Key, field.Now)
 }
 
 // txnHistTfProps configures one timeframe-filter option in the history popover.

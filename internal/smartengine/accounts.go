@@ -7,7 +7,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/ledger"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/runway"
 	"github.com/monstercameron/CashFlux/internal/smart"
 	"github.com/monstercameron/CashFlux/internal/subscriptions"
@@ -56,12 +56,12 @@ func a2DormantAccount(in Input) []smart.Insight {
 	var out []smart.Insight
 	cutoff := dateutil.AddMonths(in.Now, -dormantMonths)
 	for _, a := range activeAssetAccounts(in.Accounts) {
-		bal, err := ledger.Balance(a, in.Transactions)
+		bal, err := in.balance(a)
 		if err != nil || !bal.IsPositive() {
 			continue
 		}
-		baseBal := in.toBaseMinor(bal.Amount, a.Currency)
-		if baseBal < dormantMinBalance {
+		baseBal, ok := in.inBase(bal.Amount, a.Currency)
+		if !ok || baseBal < dormantMinBalance {
 			continue
 		}
 		last, found := lastActivity(in.Transactions, a.ID)
@@ -84,7 +84,7 @@ func a2DormantAccount(in Input) []smart.Insight {
 			WithTitle("smart.a2.title", "%s has been quiet for %s", a.Name, plural(months, "month")).
 			WithAmount(bal)
 		if a.ExpectedReturnAPR < idleLowAPR {
-			idle := pctOf(baseBal, idleBenchmarkAPR-a.ExpectedReturnAPR)
+			idle := interest(baseBal, idleBenchmarkAPR-a.ExpectedReturnAPR, 1)
 			ins.Detail = "No activity in " + plural(months, "month") + ". At a typical " +
 				fmtPct(idleBenchmarkAPR) + " savings rate this balance could earn about " +
 				in.hmoney(idle) + "/yr — consider moving or consolidating it."
@@ -125,15 +125,15 @@ func a4CashPositioning(in Input) []smart.Insight {
 		if bestAPR-a.ExpectedReturnAPR < cashPositionMinGap {
 			continue
 		}
-		bal, err := ledger.Balance(a, in.Transactions)
+		bal, err := in.balance(a)
 		if err != nil || !bal.IsPositive() {
 			continue
 		}
-		baseBal := in.toBaseMinor(bal.Amount, a.Currency)
-		if baseBal < cashPositionMinBal {
+		baseBal, ok := in.inBase(bal.Amount, a.Currency)
+		if !ok || baseBal < cashPositionMinBal {
 			continue
 		}
-		gain := pctOf(baseBal, bestAPR-a.ExpectedReturnAPR)
+		gain := interest(baseBal, bestAPR-a.ExpectedReturnAPR, 1)
 		if gain < cashPositionMinYr {
 			continue
 		}
@@ -144,7 +144,7 @@ func a4CashPositioning(in Input) []smart.Insight {
 			Severity: smart.SeverityNudge,
 		}.
 			WithTitle("smart.a4.title", "Move idle cash from %s to earn more", a.Name).
-			WithDetail("smart.a4.detail", "%s sits at %s in %s. Moving it to %s (%s) would earn about %s/yr.", hm(bal), fmtPct(a.ExpectedReturnAPR), a.Name, best.Name, fmtPct(bestAPR), in.hmoney(gain)).
+			WithDetail("smart.a4.detail", "%s sits at %s in %s. Moving it to %s (%s) would earn about %s/yr.", in.amount(bal), fmtPct(a.ExpectedReturnAPR), a.Name, best.Name, fmtPct(bestAPR), in.hmoney(gain)).
 			// The detector's own sentence says "/yr" (WF-SM3).
 			WithAnnualAmount(in.baseMoney(gain)).
 			WithAction(smart.Action{Kind: smart.ActionNavigate, Route: "/accounts", RelatedType: "account", RelatedID: a.ID}.
@@ -159,11 +159,14 @@ func a1BalanceAnomaly(in Input) []smart.Insight {
 	curStart := dateutil.MonthStart(in.Now)
 	var out []smart.Insight
 	for _, a := range activeAssetAccounts(in.Accounts) {
-		txns := txnsForAccount(in.Transactions, a.ID)
+		txns := in.transactionsFor(a.ID)
 		if len(txns) == 0 {
 			continue
 		}
-		cur := in.toBaseMinor(monthExpenseMag(txns, curStart, in.Now.AddDate(0, 0, 1)), a.Currency)
+		cur, ok := in.inBase(monthExpenseMag(txns, curStart, in.Now.AddDate(0, 0, 1)), a.Currency)
+		if !ok {
+			continue
+		}
 		// Trailing baseline: mean of prior whole months' expense magnitude.
 		var sum, n int64
 		for k := 1; k <= anomalyLookback; k++ {
@@ -206,7 +209,7 @@ func a7RecurringCharges(in Input) []smart.Insight {
 		if a.Archived {
 			continue
 		}
-		txns := txnsForAccount(in.Transactions, a.ID)
+		txns := in.transactionsFor(a.ID)
 		if len(txns) == 0 {
 			continue
 		}
@@ -235,11 +238,14 @@ func a7RecurringCharges(in Input) []smart.Insight {
 func a8OverdraftForecast(in Input) []smart.Insight {
 	var out []smart.Insight
 	for _, a := range activeAssetAccounts(in.Accounts) {
-		bal, err := ledger.Balance(a, in.Transactions)
+		bal, err := in.balance(a)
 		if err != nil {
 			continue
 		}
-		start := in.toBaseMinor(bal.Amount, a.Currency)
+		start, ok := in.inBase(bal.Amount, a.Currency)
+		if !ok {
+			continue
+		}
 		recs := recurringForAccount(in.Recurring, a.ID)
 		if len(recs) == 0 {
 			continue
@@ -308,15 +314,20 @@ func monthsBetween(a, b time.Time) int64 {
 	return m
 }
 
-// pctOf returns minor × pct%, rounded to nearest minor unit (pct is a percentage
-// like 4.5 meaning 4.5%).
-func pctOf(minor int64, pct float64) int64 {
-	return int64(float64(minor)*pct/100.0 + sign(float64(minor))*0.5)
-}
-
-func sign(f float64) float64 {
-	if f < 0 {
-		return -1
+// interest returns what an amount earns or costs at a yearly percentage, for one of parts equal
+// parts of a year, rounded once. A percentage that is no number gives 0.
+func interest(minor int64, yearlyPct float64, parts int64) int64 {
+	yearly, err := money.Percent(yearlyPct)
+	if err != nil {
+		return 0
 	}
-	return 1
+	share, err := money.NewRate(1, parts)
+	if err != nil {
+		return 0
+	}
+	amount, err := yearly.Mul(share).Of(minor, money.RoundHalfAwayFromZero)
+	if err != nil {
+		return 0
+	}
+	return amount
 }

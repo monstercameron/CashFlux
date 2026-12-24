@@ -1,0 +1,149 @@
+name: Page races
+
+# Page tests run on one processor, like a browser (internal/webui/webuitest). That hides races between
+# two threads, so once a day they run here on all processors. In that job only a data race fails. The
+# other jobs run the tests in another order and those for js/wasm. Nothing waits for this run.
+#
+# GitHub starts scheduled runs only from the default branch. Until the port is there, the first push
+# of a day to its branch starts the run.
+on:
+  schedule:
+    - cron: "17 3 * * *"
+  push:
+    branches: ["feature/v2"]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  due:
+    name: First run today
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      runs: ${{ steps.count.outputs.runs }}
+    steps:
+      - id: count
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          runs=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/page-races.yml/runs" \
+            -f "created=>=$(date -u +%F)" -f branch="$GITHUB_REF_NAME" \
+            --jq "[.workflow_runs[] | select(.run_number < $GITHUB_RUN_NUMBER)] | length")
+          echo "runs=$runs" >> "$GITHUB_OUTPUT"
+
+  races:
+    name: Data races
+    needs: due
+    if: needs.due.outputs.runs == '0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-gates-${{ hashFiles('go.sum') }}
+          restore-keys: go-gates-
+      - name: Take the limit of one processor away
+        run: |
+          grep -qP '^\toneThread\(\)$' internal/webui/webuitest/webuitest.go
+          sed -i '/^\toneThread()$/d' internal/webui/webuitest/webuitest.go
+      - name: Build the tests
+        run: go test -race -count=1 -run '^$' ./internal/webui/...
+      - name: Look for data races
+        run: |
+          go test -race -count=3 -shuffle=on -timeout 40m ./internal/webui/... > races.txt 2>&1 || true
+          races=$(grep -c 'WARNING: DATA RACE' races.txt || true)
+          echo "$races data races" | tee -a "$GITHUB_STEP_SUMMARY"
+          grep -A60 'WARNING: DATA RACE' races.txt | head -600 || true
+          [ "$races" = 0 ]
+
+  # Each package once with its tests in another order. The seed stands above the tests of a package.
+  order:
+    name: Tests in another order
+    needs: due
+    if: needs.due.outputs.runs == '0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-gates-${{ hashFiles('go.sum') }}
+          restore-keys: go-gates-
+      - run: go test -count=1 -shuffle=on -timeout 30m ./internal/kernel/... ./internal/webui/...
+
+  # The tests that only compile for js/wasm, of every package that has some.
+  browser-list:
+    name: Packages with browser tests
+    needs: due
+    if: needs.due.outputs.runs == '0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      packages: ${{ steps.find.outputs.packages }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - id: find
+        run: |
+          tests() { go list -e -f '{{$p := .ImportPath}}{{range .TestGoFiles}}{{$p}} {{.}}{{"\n"}}{{end}}{{range .XTestGoFiles}}{{$p}} {{.}}{{"\n"}}{{end}}' ./... | sort -u; }
+          tests > here.txt
+          GOOS=js GOARCH=wasm tests > js.txt
+          comm -13 here.txt js.txt | cut -d' ' -f1 | sort -u | sed 's,^github.com/monstercameron/CashFlux,.,' > packages.txt
+          [ -s packages.txt ]
+          echo "packages=$(jq -Rnc '[inputs]' < packages.txt)" | tee -a "$GITHUB_OUTPUT"
+
+  browser:
+    name: Browser tests of ${{ matrix.package }}
+    needs: browser-list
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        package: ${{ fromJson(needs.browser-list.outputs.packages) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-app-${{ hashFiles('go.sum') }}
+          restore-keys: go-app-
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      # One test of app hangs until its time is up and would keep all after it from running. It has a step
+      # of its own and stays red until it is repaired (#295).
+      - name: Run them
+        env:
+          APART: TestBV7FRepeatedBudgetUndoIsIncrementalAndReliable
+        run: bash tools/wasm-test.sh "${{ matrix.package }}" -skip "^$APART\$"
+      - name: Run the one that hangs
+        if: ${{ !cancelled() && matrix.package == './internal/app' }}
+        run: bash tools/wasm-test.sh ./internal/app -timeout 5m -run '^TestBV7FRepeatedBudgetUndoIsIncrementalAndReliable$'

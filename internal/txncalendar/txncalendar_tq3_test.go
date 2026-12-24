@@ -44,7 +44,7 @@ func TestMonthCashflow(t *testing.T) {
 		{
 			name:  "convert foreign currency into base",
 			txns:  []domain.Transaction{{ID: "eur", Date: mustDate("2026-10-05"), Amount: money.New(-1000, "EUR")}},
-			rates: currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.5}},
+			rates: currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.5})},
 			day:   "2026-10-05", want: Cashflow{Spent: 1500, Count: 1, Net: -1500},
 			weekOf: "2026-10-05", wantWeek: Cashflow{Spent: 1500, Count: 1, Net: -1500},
 		},

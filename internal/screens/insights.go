@@ -5,8 +5,10 @@
 package screens
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"regexp"
 	"sort"
 	"strconv"
@@ -33,8 +35,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/icon"
 	"github.com/monstercameron/CashFlux/internal/id"
 	"github.com/monstercameron/CashFlux/internal/insights"
-	"github.com/monstercameron/CashFlux/internal/insights/localqa"
-	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/scope"
 	"github.com/monstercameron/CashFlux/internal/smart"
@@ -43,6 +43,7 @@ import (
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
 	"github.com/monstercameron/CashFlux/internal/uistate"
+	"github.com/monstercameron/CashFlux/internal/webrequest"
 	"github.com/monstercameron/GoWebComponents/v8/css"
 	. "github.com/monstercameron/GoWebComponents/v8/html/shorthand"
 	"github.com/monstercameron/GoWebComponents/v8/router"
@@ -52,13 +53,13 @@ import (
 var assistantStepTimeout = 90 * time.Second
 
 type assistantChatTransportFunc func(
-	useBackend bool, serverURL, serverToken, key, baseURL, model string,
+	agreed aiprovider.Service, useBackend bool, serverURL, serverToken, key, model string,
 	messages []ai.Message, temperature float64, effort string, tools []ai.Tool,
 	onDelta func(string), onResult func(ai.Message, ai.Usage), onError func(string),
 ) func()
 
 type assistantTitleTransportFunc func(
-	useBackend bool, serverURL, serverToken, key, baseURL, model string,
+	agreed aiprovider.Service, useBackend bool, serverURL, serverToken, key, model string,
 	messages []ai.Message, onResult func(string, ai.Usage), onError func(string),
 ) func()
 
@@ -70,24 +71,24 @@ const (
 // assistantChatTransport is replaceable by same-package host tests so lifecycle
 // behavior can be exercised without credentials or external provider requests.
 var assistantChatTransport assistantChatTransportFunc = func(
-	useBackend bool, serverURL, serverToken, key, baseURL, model string,
+	agreed aiprovider.Service, useBackend bool, serverURL, serverToken, key, model string,
 	messages []ai.Message, temperature float64, effort string, tools []ai.Tool,
 	onDelta func(string), onResult func(ai.Message, ai.Usage), onError func(string),
 ) func() {
 	if useBackend {
-		return ai.SendProxyChatToolsStreaming(serverURL, serverToken, model, messages, temperature, effort, tools, onDelta, onResult, onError)
+		return ai.SendProxyChatToolsStreaming(agreed, serverURL, serverToken, model, messages, temperature, effort, tools, onDelta, onResult, onError)
 	}
-	return ai.SendResponsesChatToolsStreaming(key, baseURL, model, messages, temperature, effort, tools, onDelta, onResult, onError)
+	return ai.SendResponsesChatToolsStreaming(agreed, key, model, messages, temperature, effort, tools, onDelta, onResult, onError)
 }
 
 var assistantTitleTransport assistantTitleTransportFunc = func(
-	useBackend bool, serverURL, serverToken, key, baseURL, model string,
+	agreed aiprovider.Service, useBackend bool, serverURL, serverToken, key, model string,
 	messages []ai.Message, onResult func(string, ai.Usage), onError func(string),
 ) func() {
 	if useBackend {
-		return ai.SendProxyChat(serverURL, serverToken, model, messages, 0, onResult, onError)
+		return ai.SendProxyChat(agreed, serverURL, serverToken, model, messages, 0, onResult, onError)
 	}
-	return ai.SendChat(key, baseURL, model, messages, 0, onResult, onError)
+	return ai.SendChat(agreed, key, model, messages, 0, onResult, onError)
 }
 
 // Insights is AI analysis (OpenAI, client-side, bring-your-own-key): an
@@ -103,9 +104,8 @@ func Insights() ui.Node {
 	dataRevision := uistate.UseDataRevision().Get()
 	settings := app.Settings()
 	key := settings.OpenAIKey
-	// AG18: resolve the effective endpoint — a user-supplied OpenAI-compatible base
-	// URL (Ollama/LM Studio/proxy) wins, else the OpenAI default.
-	aiBaseURL := aiprovider.ResolveBaseURL(settings.OpenAIBaseURL, ai.DefaultBaseURL)
+	// The address is only here so that a change of it loads the models again.
+	aiAddress := settings.OpenAIBaseURL
 	// AG17: the active conversation's privacy tier (full | aggregates-only). Read at a
 	// stable hook slot; it gates both the injected context and which tools are offered.
 	privacyTier := uistate.UsePrivacyTier()
@@ -129,14 +129,14 @@ func Insights() ui.Node {
 	ui.UseEffect(func() func() {
 		modelList.Set(nil)
 		if useBackendAI {
-			return ai.FetchProxyModels(pr.ServerURL, uistate.EffectiveServerToken(pr.ServerToken),
+			return ai.FetchProxyModels(uistate.PressedAI(true), pr.ServerURL, uistate.EffectiveServerToken(pr.ServerURL, pr.ServerToken),
 				func(ids []string) { modelList.Set(ids) }, func(string) {})
 		}
 		if k := strings.TrimSpace(settings.OpenAIKey); k != "" {
-			return ai.FetchModels(k, aiBaseURL, func(ids []string) { modelList.Set(ids) }, func(string) {})
+			return ai.FetchModels(uistate.PressedAI(false), k, func(ids []string) { modelList.Set(ids) }, func(string) {})
 		}
 		return nil
-	}, useBackendAI, pr.ServerURL, pr.ServerToken, settings.OpenAIKey, aiBaseURL)
+	}, useBackendAI, pr.ServerURL, pr.ServerToken, settings.OpenAIKey, aiAddress)
 	pickEffort := func(v string) {
 		effortSel.Set(v)
 		s := app.Settings()
@@ -165,7 +165,7 @@ func Insights() ui.Node {
 	if base == "" {
 		base = "USD"
 	}
-	rates := currency.Rates{Base: base, Rates: settings.FXRates}
+	rates := settings.RatesIn(base)
 
 	accounts := app.Accounts()
 	txns := app.Transactions()
@@ -224,6 +224,7 @@ func Insights() ui.Node {
 	// The Insights screen is a chat with the CashFlux assistant (C82 wiring): a
 	// conversation thread the user types into, answered from their own figures.
 	turns := ui.UseState([]chatTurn{})
+	restoreSeq := ui.UseState(0)
 	persistTransition := ui.UseRef(false)
 	// The composer is deliberately NOT bound to a state that changes per keystroke.
 	//
@@ -322,7 +323,7 @@ func Insights() ui.Node {
 		authRejected.Set(false)
 		authVerified.Set(false)
 		return nil
-	}, key, useBackendAI, aiBaseURL)
+	}, key, useBackendAI, aiAddress)
 	cancelCurrentSession := func() {
 		current := sessionState.Get()
 		// Restore UI controls before calling transport cancel so Cancel always
@@ -395,7 +396,13 @@ func Insights() ui.Node {
 		return true
 	}
 	deletePinned := func(pid string) {
-		_ = app.DeleteSavedInsight(pid)
+		if restore, err := app.DeleteSavedInsightUndo(pid); err == nil && restore != nil {
+			uistate.PostUndoableAction(uistate.T("insights.pinDeleted"), func() {
+				if err := restore(); err == nil {
+					bump()
+				}
+			})
+		}
 		bump()
 	}
 
@@ -459,10 +466,12 @@ func Insights() ui.Node {
 	// sendTools dispatches one model turn. Both paths advertise the same tools: the
 	// direct key goes straight to OpenAI, the shared server key goes through the
 	// backend proxy, and neither is the weaker assistant (C551).
-	sendTools := func(requestModel string, messages []ai.Message, tools []ai.Tool, onDelta func(string), onResult func(ai.Message, ai.Usage), onErr func(string)) func() {
+	// answeredBy is the service of the last question. The name of a talk comes from the same one.
+	answeredBy := ui.UseRef(aiprovider.Service(""))
+	sendTools := func(agreed aiprovider.Service, requestModel string, messages []ai.Message, tools []ai.Tool, onDelta func(string), onResult func(ai.Message, ai.Usage), onErr func(string)) func() {
 		// The real direct path uses Responses because it accepts reasoning effort
 		// together with function tools; both paths keep streaming enabled.
-		return assistantChatTransport(useBackendAI, pr.ServerURL, uistate.EffectiveServerToken(pr.ServerToken), key, aiBaseURL, requestModel,
+		return assistantChatTransport(agreed, useBackendAI, pr.ServerURL, uistate.EffectiveServerToken(pr.ServerURL, pr.ServerToken), key, requestModel,
 			messages, chatTemp, chatEffort, tools, onDelta, onResult, onErr)
 	}
 
@@ -474,6 +483,8 @@ func Insights() ui.Node {
 	// assistantloop session lets cancellation unblock the loop and rejects late callbacks.
 	run := func(hist []chatTurn) {
 		cancelCurrentSession()
+		agreed := uistate.PressedAI(useBackendAI) // for all turns of this answer
+		answeredBy.Set(agreed)
 		requestModel := modelSel.Get()
 		if requestModel == "" {
 			requestModel = model
@@ -518,8 +529,7 @@ func Insights() ui.Node {
 			if _, err := boundStore.GetSettings(); err != nil {
 				return
 			}
-			cost, costOK := ai.EstimateCostUSD(requestModel, usage)
-			uistate.AddAgentCost(conversationID, usage.TotalTokens, cost, costOK)
+			recordAgentTurnCost(conversationID, requestModel, usage)
 			app.RecordAISpend("assistant", requestModel, usage)
 		}
 		buildToolSet := func(forTier aicontext.ConversationTier) ([]ai.Tool, map[string]chatTool, error) {
@@ -535,7 +545,7 @@ func Insights() ui.Node {
 			if toolBase == "" {
 				toolBase = "USD"
 			}
-			toolRates := currency.Rates{Base: toolBase, Rates: freshSettings.FXRates}
+			toolRates := freshSettings.RatesIn(toolBase)
 			allTools := buildChatTools(app, toolBase, toolRates, forTier, insightsScopeAtom.Get)
 			specs := make([]ai.Tool, 0, len(allTools))
 			byName := make(map[string]chatTool, len(allTools))
@@ -648,7 +658,7 @@ func Insights() ui.Node {
 				// any moment, never a draft sitting beside its finished self.
 				streaming.Set("")
 				var usageOnce sync.Once
-				fc := sendTools(requestModel, requestMessages, specs,
+				fc := sendTools(agreed, requestModel, requestMessages, specs,
 					func(delta string) {
 						if isCurrentSession() {
 							streaming.Set(streaming.Get() + delta)
@@ -724,7 +734,7 @@ func Insights() ui.Node {
 					if strings.TrimSpace(text) == "" {
 						text = uistate.T("insights.emptyReply")
 					}
-					reply := chatTurn{ID: id.New(), Role: "assistant", Text: text, Usage: total, Sources: sources, tier: tier}
+					reply := chatTurn{ID: id.New(), Role: "assistant", Text: text, Usage: total, Model: requestModel, Sources: sources, tier: tier}
 					turns.Set(append(append([]chatTurn{}, hist...), reply))
 					// AG20: usage was posted on each response callback, including
 					// partial tool loops and interrupted turns.
@@ -749,19 +759,35 @@ func Insights() ui.Node {
 					out := "tool unavailable"
 					if aicontext.ToolAllowed(tc.Function.Name, currentTier) {
 						if tool, ok := byName[tc.Function.Name]; ok {
-							// Mutating tools pause for the user's approval in the thread.
-							if !tool.mutates {
+							// Anything but a declared local read pauses for the user's
+							// approval in the thread.
+							effect := tool.effect()
+							var sends *webrequest.Request
+							var refused error
+							if tool.request != nil {
+								req, err := tool.request(args)
+								sends, refused = &req, err
+							}
+							if refused != nil {
+								out = requestRefused(refused)
+							} else if !effect.NeedsApproval() {
 								out = runReadTool(tc.Function.Name, func() string { return tool.run(args) })
 							} else {
-								preview := tc.Function.Name
-								if tool.preview != nil {
-									preview = tool.preview(args)
+								var preview string
+								var perm toolperm.Permission
+								if sends == nil {
+									preview = tc.Function.Name
+									if tool.preview != nil {
+										preview = tool.preview(args)
+									}
+									perm = toolperm.For(tc.Function.Name, args)
 								}
 								decision := assistantloop.NewApproval()
 								pa := &approvalReq{
 									tool:     tc.Function.Name,
 									preview:  preview,
-									perm:     toolperm.For(tc.Function.Name, args),
+									perm:     perm,
+									sends:    sends,
 									resp:     make(chan bool, 1),
 									decision: decision,
 								}
@@ -777,32 +803,40 @@ func Insights() ui.Node {
 									return
 								}
 								if !approved {
-									msgs = append(msgs, ai.ToolResultMessage(tc.ID, tc.Function.Name, "The user declined this change."))
+									msgs = append(msgs, ai.ToolResultMessage(tc.ID, tc.Function.Name, effect.Declined()))
 									continue
 								}
-								// Recheck immediately before the write. The visible privacy
+								// Recheck immediately before running. The visible privacy
 								// toggle cancels the session, and this guard also covers a
 								// tier change delivered through another state update.
 								if privacyTier.Get() != tier {
 									return
 								}
-								// C389/AG20: an approved write runs under the assistant
-								// actor and takes its own undo point, so Activity shows
-								// who made the change and offers to take it back. Without
-								// this, a change the assistant made was indistinguishable
-								// in the log from one the household made by hand.
-								write := runAssistantWriteResult(tc.Function.Name, func() string { return tool.run(args) })
-								out = write.Text
-								if write.Changed {
-									uistate.AddAgentActions(conversationID, []string{tc.Function.Name})
-								}
-								if write.Changed || write.VerificationError != "" {
-									// A failed receipt capture makes the write outcome uncertain. Refresh
-									// handlers before another call so a possibly applied write is visible.
-									_, byName, err = buildToolSet(currentTier)
-									if err != nil {
-										errMsg.Set(uistate.T("insights.loopFailed"))
-										return
+								if effect == toolperm.EffectSends && !uistate.WebSearchAllowed() {
+									out = "Web lookups are turned off in Settings."
+								} else if effect == toolperm.EffectSends {
+									// Nothing here changes, so there is no undo point to
+									// take and no action to log.
+									out = runReadTool(tc.Function.Name, func() string { return tool.run(args) })
+								} else {
+									// C389/AG20: an approved write runs under the assistant
+									// actor and takes its own undo point, so Activity shows
+									// who made the change and offers to take it back. Without
+									// this, a change the assistant made was indistinguishable
+									// in the log from one the household made by hand.
+									write := runAssistantWriteResult(tc.Function.Name, func() string { return tool.run(args) })
+									out = write.Text
+									if write.Changed {
+										uistate.AddAgentActions(conversationID, []string{tc.Function.Name})
+									}
+									if write.Changed || write.VerificationError != "" {
+										// A failed receipt capture makes the write outcome uncertain. Refresh
+										// handlers before another call so a possibly applied write is visible.
+										_, byName, err = buildToolSet(currentTier)
+										if err != nil {
+											errMsg.Set(uistate.T("insights.loopFailed"))
+											return
+										}
 									}
 								}
 							}
@@ -838,47 +872,17 @@ func Insights() ui.Node {
 		// prior "no key" message never persists into the next submission.
 		errMsg.Set("")
 
-		// Affordability fast-path: answer from real numbers, no AI key needed.
-		if q, ok := insights.ParseAffordQuery(text); ok {
-			answer := chatTurn{ID: id.New(), Role: "assistant", Text: uistate.T("insights.affordTotalsUnavailable"), tier: tier, onDevice: true}
-			if totals.Known && !netWorth.Complete() {
-				answer.Text = uistate.T("insights.affordNetWorthUnavailable")
-			}
-			if totals.Known && netWorth.Complete() {
-				ar := insights.AffordAnswer(*q, netWorth.Net.Amount, totals.Net.Amount, 0)
-				answer.Role, answer.Text = "afford", affordCardText(ar, q, base)
-			}
+		// The device answers first, for everybody. What it can answer goes to no service.
+		if role, says, answered := deviceAnswer(text); answered {
 			hist := append(append([]chatTurn{}, turns.Get()...),
 				chatTurn{ID: id.New(), Role: "user", Text: text, tier: tier, onDevice: true},
-				answer,
+				chatTurn{ID: id.New(), Role: role, Text: says, tier: tier, onDevice: true},
 			)
 			turns.Set(hist)
 			setComposer("")
 			ctxAttach.Set(nil)
 			histIdx.Set(-1)
 			return
-		}
-
-		// C244 / QA CF-21: try the deterministic local answerer FIRST — for
-		// everyone, keyed or not. A simple aggregate ("how much did we spend on
-		// Auto loans last month?") used to ship ~8.6k tokens of context to the
-		// model for a figure the local data answers exactly, instantly, and free.
-		// Only unmatched questions fall through to the model (or the key hint).
-		if intent, matched := localqa.Match(text); matched {
-			src := newInsightsQASource(app, base, rates)
-			if answer, answered := localqa.Answer(intent, src, text, func(minor int64) string {
-				return insightsMoneyFmt(minor, src.base)
-			}); answered {
-				hist := append(append([]chatTurn{}, turns.Get()...),
-					chatTurn{ID: id.New(), Role: "user", Text: text, tier: tier, onDevice: true},
-					chatTurn{ID: id.New(), Role: "assistant", Text: answer, tier: tier, onDevice: true},
-				)
-				turns.Set(hist)
-				setComposer("")
-				ctxAttach.Set(nil)
-				histIdx.Set(-1)
-				return
-			}
 		}
 		if key == "" && !useBackendAI {
 			errMsg.Set(uistate.T("insights.needKey"))
@@ -984,7 +988,14 @@ func Insights() ui.Node {
 			}
 			hist = append(hist, turn)
 		}
+		prev := append([]chatTurn(nil), cur...)
 		turns.Set(hist)
+		uistate.PostUndoableAction(uistate.T("insights.turnReplaced"), func() {
+			cancelCurrentSession()
+			turns.Set(prev)
+			restoreSeq.Set(restoreSeq.Get() + 1)
+			bump()
+		})
 		if key == "" && !useBackendAI {
 			errMsg.Set(uistate.T("insights.needKey"))
 			return
@@ -1008,7 +1019,13 @@ func Insights() ui.Node {
 		if idx < 0 {
 			return
 		}
+		prev := append([]chatTurn(nil), cur...)
 		turns.Set(append([]chatTurn{}, cur[:idx]...))
+		uistate.PostUndoableAction(uistate.T("insights.turnDeleted"), func() {
+			turns.Set(prev)
+			restoreSeq.Set(restoreSeq.Get() + 1)
+			bump()
+		})
 	}
 
 	// persist upserts the current thread as a conversation, creating one (and a fresh
@@ -1025,19 +1042,40 @@ func Insights() ui.Node {
 			created = time.Now()
 			convCreated.Set(created)
 		}
+		// Keep an AI-generated name once set, rather than re-deriving from the first line,
+		// and preserve any stored request metadata on existing messages.
+		title, named := conversationTitle(ts), false
+		prevRequests := map[string]*domain.AIRequest{}
+		for _, c := range app.Conversations() {
+			if c.ID != cid {
+				continue
+			}
+			if c.Named {
+				title, named = c.Title, true
+			}
+			for _, pm := range c.Messages {
+				if pm.Request != nil {
+					reqCopy := *pm.Request
+					prevRequests[pm.ID] = &reqCopy
+				}
+			}
+			break
+		}
 		msgs := make([]domain.ChatMessage, len(ts))
 		for i, t := range ts {
+			var req *domain.AIRequest
+			if prev := prevRequests[t.ID]; prev != nil {
+				req = prev
+				if t.Model != "" && req.Model == "" {
+					req.Model = t.Model
+				}
+			} else if t.Model != "" {
+				req = &domain.AIRequest{Model: t.Model, At: time.Now()}
+			}
 			msgs[i] = domain.ChatMessage{ID: t.ID, Role: t.Role, Text: t.Text,
 				Tokens: t.Usage.TotalTokens, PromptTokens: t.Usage.PromptTokens, CompletionTokens: t.Usage.CompletionTokens,
-				CreatedAt: time.Now(), Sources: t.Sources, Feedback: string(t.Feedback)}
-		}
-		// Keep an AI-generated name once set, rather than re-deriving from the first line.
-		title, named := conversationTitle(ts), false
-		for _, c := range app.Conversations() {
-			if c.ID == cid && c.Named {
-				title, named = c.Title, true
-				break
-			}
+				CreatedAt: time.Now(), Sources: t.Sources, Feedback: string(t.Feedback),
+				MessageDetails: domain.MessageDetails{Request: req}}
 		}
 		_ = app.PutConversation(domain.Conversation{
 			ID: cid, Title: title, Named: named, Messages: msgs,
@@ -1078,11 +1116,19 @@ func Insights() ui.Node {
 				continue
 			}
 			ts := make([]chatTurn, len(c.Messages))
+			uistate.ResetAgentCost(cid)
 			for i, m := range c.Messages {
+				usage := ai.Usage{PromptTokens: m.PromptTokens, CompletionTokens: m.CompletionTokens, TotalTokens: m.Tokens}
+				var turnModel string
+				if m.Request != nil {
+					turnModel = m.Request.Model
+				}
 				ts[i] = chatTurn{ID: m.ID, Role: m.Role, Text: m.Text,
-					Usage:    ai.Usage{PromptTokens: m.PromptTokens, CompletionTokens: m.CompletionTokens, TotalTokens: m.Tokens},
+					Usage:    usage,
+					Model:    turnModel,
 					Sources:  m.Sources,
 					Feedback: chatpolish.Feedback(m.Feedback)}
+				recordAgentTurnCost(cid, turnModel, usage)
 			}
 			persistTransition.Set(true)
 			func() {
@@ -1169,16 +1215,23 @@ func Insights() ui.Node {
 
 	// deleteConv removes a saved conversation; if it's the open one, start fresh.
 	deleteConv := func(cid string) {
-		_ = app.DeleteConversation(cid)
+		restore, err := app.DeleteConversationUndo(cid)
 		if convID.Get() == cid {
 			newChat()
+		}
+		if err == nil && restore != nil {
+			uistate.PostUndoableAction(uistate.T("insights.convDeleted"), func() {
+				if err := restore(); err == nil {
+					bump()
+				}
+			})
 		}
 		bump()
 	}
 
 	// Persist whenever the thread's shape changes (message added/removed/redone).
 	cur := turns.Get()
-	persistSig := convID.Get() + "|" + strconv.Itoa(len(cur))
+	persistSig := convID.Get() + "|" + strconv.Itoa(len(cur)) + "|" + strconv.Itoa(restoreSeq.Get())
 	if cid := convID.Get(); cid != "" {
 		persistSig += "|" + uistate.AgentModel(cid) + "|" + strconv.Itoa(uistate.AgentBudget(cid))
 	}
@@ -1372,7 +1425,7 @@ func Insights() ui.Node {
 	ui.UseEffect(func() func() {
 		ts := turns.Get()
 		cid := convID.Get()
-		if cid == "" || len(ts) < 4 || tier != aicontext.TierFull || (key == "" && !useBackendAI) || namingDone.Get() == cid ||
+		if cid == "" || len(ts) < 4 || tier != aicontext.TierFull || (key == "" && !useBackendAI) || namingDone.Get() == cid || answeredBy.Get() == "" ||
 			uistate.AgentBudgetExhausted(cid) || (app.AISpendCap() > 0 && app.AISpendThisMonth().CostUSD >= app.AISpendCap()) {
 			return nil
 		}
@@ -1415,8 +1468,7 @@ func Insights() ui.Node {
 				if _, err := boundStore.GetSettings(); err != nil {
 					return
 				}
-				cost, costOK := ai.EstimateCostUSD(model, usage)
-				uistate.AddAgentCost(cid, usage.TotalTokens, cost, costOK)
+				recordAgentTurnCost(cid, model, usage)
 				app.RecordAISpend("assistant-title", model, usage)
 			})
 		}
@@ -1442,7 +1494,7 @@ func Insights() ui.Node {
 			}
 		}
 		noErr := func(string) {}
-		cancel := assistantTitleTransport(useBackendAI, pr.ServerURL, uistate.EffectiveServerToken(pr.ServerToken), key, aiBaseURL, model, messages, onName, noErr)
+		cancel := assistantTitleTransport(answeredBy.Get(), useBackendAI, pr.ServerURL, uistate.EffectiveServerToken(pr.ServerURL, pr.ServerToken), key, model, messages, onName, noErr)
 		return func() {
 			active = false
 			if cancel != nil {
@@ -1508,7 +1560,7 @@ func Insights() ui.Node {
 		if !railReady.Get() {
 			return nil // deferred to just after first paint (see railReady)
 		}
-		return detectSpendingAnomalies(scopedTxns, app.Categories(), rates)
+		return spendingAnomalies(app, scopedTxns, rates, now)
 	}, app, app.Rev(), dataRevision, scopeKey, now.Format("2006-01-02"), railReady.Get())
 	attributions := ui.UseMemo(func() map[string]string {
 		return anomalyAttributionTexts(spendingAnoms, catsByName, scopedTxns, rates, base, now)
@@ -1523,11 +1575,17 @@ func Insights() ui.Node {
 	flagged := smartAnomalyHighlights(app, pr.WeekStartWeekday(), railReady.Get(),
 		func(ins smart.Insight) {
 			// Discuss ATTACHES the flag as a context bubble on the composer (not raw
-			// text in the input). Dedupe by title so tapping twice doesn't stack it.
+			// text in the input). Dedupe by finding key so tapping twice doesn't
+			// stack the same finding, while two findings sharing a title can both attach.
 			detail := strings.TrimRight(strings.TrimSpace(ins.Detail), ".")
+			key := flagContextKey(ins, detail)
 			cur := ctxAttach.Get()
 			for _, c := range cur {
-				if c.Title == ins.Title {
+				cKey := c.Key
+				if cKey == "" {
+					cKey = c.Kind + "|" + c.Title + "|" + c.Detail
+				}
+				if cKey == key {
 					focusByID("cf-chat-input")
 					return
 				}
@@ -1539,7 +1597,7 @@ func Insights() ui.Node {
 			// behind the flag, what that merchant normally costs, and any recurring
 			// schedule that explains it, so the agent's job is the verdict.
 			ctxAttach.Set(append(append([]flagContext{}, cur...),
-				flagContext{ID: id.New(), Title: ins.Title, Detail: detail, Kind: ins.Feature,
+				flagContext{ID: id.New(), Key: key, Title: ins.Title, Detail: detail, Kind: ins.Feature,
 					Brief: investigateFlag(app, ins, base)}))
 			focusByID("cf-chat-input")
 		})
@@ -1708,24 +1766,14 @@ func Insights() ui.Node {
 	// ignoring the conversation — an agent's follow-ups should come from the
 	// thread itself, and until they can, showing none is more honest.
 	// Tapping a chip SENDS the question (QA CF-26).
-	// QA CF-18: keyless, offer the FIXED questions the on-device answerer
-	// (localqa) actually handles — the copy promises "a fixed set of questions
-	// straight from your data", so every offered chip must work without a key
-	// instead of alerting "Add your OpenAI key first". The localqa.Match filter
-	// stays as a safety net so a rephrased chip can never regress into the alert.
+	// Without a service these are questions that the device answers itself.
 	shownStarters := starters
 	if noAI {
-		fixed := []string{
+		shownStarters = []string{
 			uistate.T("insights.keylessQ1"),
 			uistate.T("insights.keylessQ2"),
 			uistate.T("insights.keylessQ3"),
 			uistate.T("insights.keylessQ4"),
-		}
-		shownStarters = make([]string, 0, len(fixed))
-		for _, q := range fixed {
-			if _, ok := localqa.Match(q); ok {
-				shownStarters = append(shownStarters, q)
-			}
 		}
 	}
 	chips := Fragment()
@@ -1952,13 +2000,7 @@ func Insights() ui.Node {
 		)
 	}
 
-	approvalPreview := ""
-	approvalPerm := toolperm.Permission{}
 	approval := pendingApproval.Get()
-	if approval != nil {
-		approvalPreview = approval.preview
-		approvalPerm = approval.perm
-	}
 
 	noData := len(accounts) == 0 && len(txns) == 0
 
@@ -2051,11 +2093,12 @@ func Insights() ui.Node {
 				// AG1: a multi-step plan the agent proposed renders here as a
 				// reviewable changeset (per-item toggles + Apply all + undo-all).
 				PendingChangesetHost(),
-				// Approval card: a mutating tool is paused waiting for the user's yes/no.
-				ui.If(approvalPreview != "", func() ui.Node {
+				// Approval card: a tool is paused waiting for the user's yes/no.
+				ui.If(approval != nil, func() ui.Node {
 					return ui.CreateElement(ApprovalCard, approvalCardProps{
-						Preview:   approvalPreview,
-						Perm:      approvalPerm,
+						Preview:   approval.preview,
+						Perm:      approval.perm,
+						Sends:     approval.sends,
 						OnApprove: func() { respondApproval(approval, true) },
 						OnDecline: func() { respondApproval(approval, false) },
 					})
@@ -2225,7 +2268,7 @@ func conversationTitle(ts []chatTurn) string {
 		}
 		return s
 	}
-	return "New chat"
+	return uistate.T("insights.newChat")
 }
 
 // cleanChatTitle normalizes an AI-suggested chat title: first line, no surrounding
@@ -2335,7 +2378,7 @@ func ConversationPill(p convPillProps) ui.Node {
 	}
 	title := strings.TrimSpace(p.C.Title)
 	if title == "" {
-		title = "Untitled chat"
+		title = uistate.T("insights.untitledChat")
 	}
 	if renaming.Get() {
 		return Div(css.Class("conv-rename"),
@@ -2362,12 +2405,32 @@ func ConversationPill(p convPillProps) ui.Node {
 		P(css.Class("conv-hit-excerpt"), Attr("data-testid", "conv-excerpt"), p.Excerpt))
 }
 
+// recordAgentTurnCost adds one turn's tokens and estimated cost to the live conversation tally,
+// recording cost as unknown when the model has no known price or the input/output split is missing.
+func recordAgentTurnCost(conversationID, model string, usage ai.Usage) {
+	tokens := usage.TotalTokens
+	if tokens <= 0 {
+		tokens = usage.PromptTokens + usage.CompletionTokens
+	}
+	if tokens <= 0 {
+		return
+	}
+	cost, costOK := ai.EstimateCostUSD(model, usage)
+	if costOK && usage.PromptTokens <= 0 && usage.CompletionTokens <= 0 {
+		cost, costOK = 0, false
+	}
+	uistate.AddAgentCost(conversationID, tokens, cost, costOK)
+}
+
 // chatTurn is one message in the Insights conversation.
 type chatTurn struct {
 	ID    string
 	Role  string // "user" | "assistant"
 	Text  string
 	Usage ai.Usage
+	// Model is the model that produced this answer, kept with the turn so changing
+	// the picker later does not rewrite old cost lines.
+	Model string
 	// Sources are the tool runs this answer was computed from (C387). Empty on a
 	// user turn, on an answer the model gave without consulting anything, and on
 	// the deterministic local answers, which cite themselves in their own text.
@@ -2472,7 +2535,7 @@ func asstVoiceButton(props asstVoiceButtonProps) ui.Node {
 			return
 		}
 		rec := ctor.New()
-		rec.Set("lang", "en-US")
+		rec.Set("lang", speechLangTag(uistate.ActiveLanguage()))
 		rec.Set("interimResults", false)
 		rec.Set("maxAlternatives", 1)
 		var onResult, onEnd, onErr js.Func
@@ -2536,6 +2599,7 @@ func speechRecognitionCtor() js.Value {
 // detector's feature code (e.g. "SMART-T2"), which drives the remediation chips.
 type flagContext struct {
 	ID     string
+	Key    string
 	Title  string
 	Detail string
 	Kind   string
@@ -2759,7 +2823,7 @@ func UserBubble(p userBubbleProps) ui.Node {
 	actBtn := tw.Fold(tw.TextFaint, tw.Opacity70, tw.HoverOpacity100, tw.InlineFlex, tw.ItemsCenter)
 	return Div(css.Class("group", tw.Flex, tw.FlexCol, tw.ItemsEnd),
 		Div(css.Class("asst-msg-user", tw.MaxW85, tw.FontMD, tw.WhitespacePreWrap), p.Text),
-		Div(css.Class(tw.Flex, tw.Gap3, tw.ItemsCenter, tw.Mt1, tw.Px1, tw.Opacity0, tw.GroupHoverOpacity100, tw.GroupFocusWithinOpacity100, tw.MotionSafeTransitionOpacity),
+		Div(css.Class(tw.Flex, tw.Gap3, tw.ItemsCenter, tw.Mt1, tw.Px1),
 			If(p.OnEdit != nil, Button(ClassStr(actBtn), Type("button"), Attr("data-testid", "assistant-edit-msg"),
 				Title(uistate.T("insights.editMsg")), Attr("aria-label", uistate.T("insights.editMsg")), OnClick(startEdit),
 				uiw.Icon(icon.Pencil, css.Class(tw.W4, tw.H4)))),
@@ -2854,16 +2918,12 @@ type asstBubbleProps struct {
 	OnFeedback func(id string, v chatpolish.Feedback)
 }
 
-// asstActionRowClass returns the class list for an answer's action row. The row is
-// normally revealed on hover — actions on every message would shout over the
-// conversation — but once a verdict has been given the row stays visible, because
-// a rating you cannot see is a rating you cannot check or change.
+// asstActionRowClass returns the class list for an answer's action row. Keeping
+// the row visible ensures touch and keyboard users can reach every action
+// without hovering.
 func asstActionRowClass(f chatpolish.Feedback) string {
-	base := tw.Fold(tw.Flex, tw.FlexWrap, tw.Gap3, tw.ItemsCenter, tw.Mt1, tw.Px1)
-	if f != chatpolish.FeedbackNone {
-		return base
-	}
-	return base + " " + tw.Fold(tw.Opacity0, tw.GroupHoverOpacity100, tw.GroupFocusWithinOpacity100, tw.MotionSafeTransitionOpacity)
+	_ = f
+	return tw.Fold(tw.Flex, tw.FlexWrap, tw.Gap3, tw.ItemsCenter, tw.Mt1, tw.Px1)
 }
 
 // feedbackBtnClass marks the chosen verdict so the state is visible without
@@ -2875,8 +2935,8 @@ func feedbackBtnClass(base string, current, self chatpolish.Feedback) string {
 	return base
 }
 
-// AssistantBubble renders one assistant message as Markdown (via the vendored
-// marked + DOMPurify, set as sanitized innerHTML by the effect below) with Copy,
+// AssistantBubble renders one assistant message as Markdown (sanitized by
+// renderMarkdown, in the effect below) with Copy,
 // Pin, Retry (latest only), and Delete actions plus a token/cost note. Its own
 // component so the action + effect hooks stay stable across the list (no hooks in
 // loops).
@@ -3021,8 +3081,10 @@ func citationPanel(reply string, sources []domain.ChatSource) ui.Node {
 	)
 }
 
-// renderMarkdown sets the element's sanitized, Markdown-rendered HTML using the
-// vendored marked + DOMPurify globals; falls back to the raw text when absent.
+// renderMarkdown shows an answer in the element as rendered Markdown. web/markdown.js
+// does the work with the vendored marked + DOMPurify and holds the list of what an
+// answer may contain. Until all three have loaded the answer is plain text, never
+// unsanitized HTML.
 func renderMarkdown(elemID, mdText string) {
 	renderMarkdownAttempt(elemID, mdText, 3)
 }
@@ -3060,85 +3122,56 @@ func renderMarkdownAttempt(elemID, mdText string, retriesLeft int) {
 	// attributes behind — the stamp would still claim the answer is on screen
 	// after the answer had been wiped off it. The emptiness check alone would be
 	// wrong because it would re-parse an unchanged answer on every render.
+	//
+	// The stamp also names HOW the node was filled, so an answer shown as plain text
+	// while the libraries were loading is not mistaken for a finished one.
 	stamp := markdownStamp(mdText)
 	dataset := el.Get("dataset")
-	m := js.Global().Get("marked")
-	dp := js.Global().Get("DOMPurify")
-	dpSupported := dp.Truthy() && dp.Get("sanitize").Type() == js.TypeFunction &&
-		(dp.Get("isSupported").Type() != js.TypeBoolean || dp.Get("isSupported").Bool())
-	canSanitize := m.Truthy() && m.Get("parse").Type() == js.TypeFunction && dpSupported
-	if !canSanitize {
-		wantStamp := "text:" + stamp
-		hasText := el.Get("textContent").Type() == js.TypeString && el.Get("textContent").String() != ""
-		if dataset.Truthy() && dataset.Get("cfMd").String() == wantStamp && (hasText || mdText == "") {
-			return
-		}
-		el.Set("innerHTML", "")
-		el.Set("textContent", mdText)
+	setStamp := func(mode string) {
 		if dataset.Truthy() {
-			dataset.Set("cfMd", wantStamp)
+			dataset.Set("cfMd", mode+stamp)
 		}
+	}
+	filled := func(mode string) bool {
+		return dataset.Truthy() && dataset.Get("cfMd").String() == mode+stamp && el.Get("firstChild").Truthy()
+	}
+	if filled(markdownRich) {
 		return
 	}
-	wantStamp := "html:" + stamp
-	hasHTML := el.Get("innerHTML").Type() == js.TypeString && el.Get("innerHTML").String() != ""
-	if dataset.Truthy() && dataset.Get("cfMd").String() == wantStamp && (hasHTML || mdText == "") {
+	style := el.Get("style")
+	if render := js.Global().Get("cashfluxRenderMarkdown"); render.Type() == js.TypeFunction && render.Invoke(el, mdText).Truthy() {
+		if style.Truthy() {
+			style.Set("whiteSpace", "")
+		}
+		setStamp(markdownRich)
 		return
 	}
-	html := m.Call("parse", mdText).String()
-	html = dp.Call("sanitize", html, markdownSanitizeOptions()).String()
-	el.Set("innerHTML", html)
-	hardenMarkdownLinks(el)
-	if dataset.Truthy() {
-		dataset.Set("cfMd", wantStamp)
+	if filled(markdownPlain) {
+		return
+	}
+	el.Set("textContent", mdText)
+	if style.Truthy() {
+		style.Set("whiteSpace", "pre-wrap") // plain text keeps its line breaks
+	}
+	setStamp(markdownPlain)
+	// The scripts are deferred, so an answer on the first screen can beat them. They
+	// have run, or failed for good, by the time the window's load event fires.
+	if doc.Get("readyState").String() != "complete" {
+		var onLoad js.Func
+		onLoad = js.FuncOf(func(js.Value, []js.Value) any {
+			onLoad.Release()
+			renderMarkdownAttempt(elemID, mdText, 0)
+			return nil
+		})
+		js.Global().Call("addEventListener", "load", onLoad, map[string]any{"once": true})
 	}
 }
 
-// hardenMarkdownLinks sets rel="noopener noreferrer" on every rendered link in
-// an assistant Markdown container.
-func hardenMarkdownLinks(el js.Value) {
-	if !el.Truthy() || el.Get("querySelectorAll").Type() != js.TypeFunction {
-		return
-	}
-	links := el.Call("querySelectorAll", "a")
-	for i := 0; i < links.Length(); i++ {
-		link := links.Index(i)
-		if link.Truthy() && link.Get("setAttribute").Type() == js.TypeFunction {
-			link.Call("setAttribute", "rel", "noopener noreferrer")
-		}
-	}
-}
-
-// markdownSanitizeOptions restricts DOMPurify to the exact tags and attributes
-// Markdown prose, lists, tables, and safe links need (external http/https/mailto
-// and in-app relative or hash links), disallowing data/aria attributes and any
-// tags or attributes that can load remote media or submit forms.
-func markdownSanitizeOptions() js.Value {
-	opts := js.Global().Get("Object").New()
-	allowedTags := js.Global().Get("Array").New()
-	for _, tag := range []string{
-		"p", "br", "strong", "em", "del", "code", "pre", "blockquote",
-		"ul", "ol", "li", "h1", "h2", "h3", "h4", "h5", "h6", "hr",
-		"table", "thead", "tbody", "tr", "th", "td", "a",
-	} {
-		allowedTags.Call("push", tag)
-	}
-	allowedAttr := js.Global().Get("Array").New()
-	for _, attr := range []string{"href", "title", "align", "colspan", "rowspan", "start"} {
-		allowedAttr.Call("push", attr)
-	}
-	uriSafeAttr := js.Global().Get("Array").New()
-	for _, attr := range []string{"align", "colspan", "rowspan", "start"} {
-		uriSafeAttr.Call("push", attr)
-	}
-	opts.Set("ALLOWED_TAGS", allowedTags)
-	opts.Set("ALLOWED_ATTR", allowedAttr)
-	opts.Set("ADD_URI_SAFE_ATTR", uriSafeAttr)
-	opts.Set("ALLOW_DATA_ATTR", false)
-	opts.Set("ALLOW_ARIA_ATTR", false)
-	opts.Set("ALLOWED_URI_REGEXP", js.Global().Get("RegExp").New(`^(?:https?:\/\/|mailto:|\/(?![\/\\])|#|\.\.?\/)`, "i"))
-	return opts
-}
+// How a node was filled, as recorded in its stamp.
+const (
+	markdownRich  = "md:"
+	markdownPlain = "text:"
+)
 
 // markdownStamp fingerprints an answer for the re-fill guard. It is a hash rather
 // than the text itself because the stamp lives in a DOM attribute, and answers run
@@ -3557,7 +3590,7 @@ func PinnedInsightRow(props pinnedInsightRowProps) ui.Node {
 	)
 }
 
-// respondApproval sends the user's yes/no to a pending mutating tool (no-op if none).
+// respondApproval sends the user's yes/no to a pending tool call (no-op if none).
 func respondApproval(pa *approvalReq, ok bool) {
 	if pa == nil {
 		return
@@ -3577,11 +3610,12 @@ func respondApproval(pa *approvalReq, ok bool) {
 type approvalCardProps struct {
 	Preview   string
 	Perm      toolperm.Permission
+	Sends     *webrequest.Request // set when the call sends something instead of changing something
 	OnApprove func()
 	OnDecline func()
 }
 
-// ApprovalCard asks the user to approve or decline a pending mutating tool. Its own
+// ApprovalCard asks the user to approve or decline a pending tool call. Its own
 // component so its action hooks re-attach cleanly each time it mounts.
 //
 // The card leads with the tool's own sentence — that is what the assistant is
@@ -3594,15 +3628,39 @@ type approvalCardProps struct {
 func ApprovalCard(p approvalCardProps) ui.Node {
 	approve := ui.UseEvent(Prevent(func() { p.OnApprove() }))
 	decline := ui.UseEvent(Prevent(func() { p.OnDecline() }))
-	return Div(css.Class("asst-approve"), Attr("data-testid", "assistant-approval"),
-		Attr("role", "group"), Attr("aria-label", uistate.T("insights.approveTitle")),
-		P(css.Class("asst-approve-title"), uistate.T("insights.approveTitle")),
+	title, yes, no := "insights.approveTitle", "insights.approve", "insights.decline"
+	body := Fragment(
 		P(css.Class("asst-approve-preview"), p.Preview),
 		approvalEffects(p.Perm),
+	)
+	if p.Sends != nil {
+		title, yes, no = "webtools.approveTitle", "webtools.approve", "webtools.decline"
+		body = approvalRequest(*p.Sends)
+	}
+	return Div(css.Class("asst-approve"), Attr("data-testid", "assistant-approval"),
+		Attr("role", "group"), Attr("aria-label", uistate.T(title)),
+		P(css.Class("asst-approve-title"), uistate.T(title)),
+		body,
 		Div(css.Class("asst-approve-actions"),
-			Button(css.Class("btn btn-primary"), Type("button"), Attr("data-testid", "assistant-approve"), OnClick(approve), uistate.T("insights.approve")),
-			Button(css.Class("btn"), Type("button"), Attr("data-testid", "assistant-decline"), OnClick(decline), uistate.T("insights.decline")),
+			Button(css.Class("btn btn-primary"), Type("button"), Attr("data-testid", "assistant-approve"), OnClick(approve), uistate.T(yes)),
+			Button(css.Class("btn"), Type("button"), Attr("data-testid", "assistant-decline"), OnClick(decline), uistate.T(no)),
 		),
+	)
+}
+
+// approvalRequest shows a request to an outside service: who gets it, and the whole
+// of what they get. The text is never shortened, because the part left out is where
+// somebody would hide the user's data.
+func approvalRequest(req webrequest.Request) ui.Node {
+	lead := uistate.T("webtools.searchLead", req.Service, req.Host)
+	if req.Page != "" {
+		lead = uistate.T("webtools.pageLead", req.Service, req.Host, req.Page)
+	}
+	return Fragment(
+		P(css.Class("asst-approve-preview"), lead),
+		P(css.Class("asst-approve-sent"), Attr("data-testid", "assistant-approval-sent"), Attr("dir", "ltr"), webrequest.Visible(req.Sent)),
+		If(sendsSearchKey(req), P(css.Class("asst-approve-undo"), uistate.T("webtools.keySent"))),
+		P(css.Class("asst-approve-undo"), uistate.T("webtools.check")),
 	)
 }
 
@@ -3629,6 +3687,9 @@ func approvalEffects(perm toolperm.Permission) ui.Node {
 		undoCls = "asst-approve-undo"
 	}
 	body := append([]any{css.Class("asst-approve-effects"), Attr("data-testid", "assistant-approval-effects")}, rows...)
+	if len(perm.Writes) == 0 {
+		return Ul(body...)
+	}
 	return Fragment(
 		Ul(body...),
 		P(ClassStr(undoCls), Attr("data-testid", "assistant-approval-undo"), uistate.T(undoKey)),
@@ -3967,6 +4028,7 @@ func collapsibleNoteComp(p collapsibleNoteProps) ui.Node {
 // node when the detectors find nothing.
 func smartAnomalyHighlights(app *appstate.App, weekStart time.Weekday, ready bool, onDiscuss func(smart.Insight)) ui.Node {
 	nav := router.UseNavigate()
+	txFilterAtom := uistate.UseTxFilter()
 	// Run with all Free features enabled so the four anomaly detectors always
 	// fire regardless of the user's per-feature SMART opt-in state. Memoized on the
 	// data revision + week start: the detectors scan every transaction, and this card
@@ -3985,16 +4047,19 @@ func smartAnomalyHighlights(app *appstate.App, weekStart time.Weekday, ready boo
 
 	rows := make([]ui.Node, 0, len(flagged))
 	for _, ins := range flagged {
-		route := "/transactions"
-		if ins.Page == smart.PageAccounts {
-			route = "/accounts"
-		}
 		capturedIns := ins
-		capturedRoute := route
+		capturedRoute, capturedAcct, capturedText := smartInsightTarget(ins)
 		rows = append(rows, ui.CreateElement(SmartAnomalyInsightRow, smartAnomalyInsightRowProps{
 			Insight: capturedIns,
 			Route:   capturedRoute,
-			OnClick: func() { nav.Navigate(uistate.RoutePath(capturedRoute)) },
+			OnClick: func() {
+				if capturedRoute == "/transactions" && (capturedAcct != "" || capturedText != "") {
+					f := uistate.TxFilter{Account: capturedAcct, Text: capturedText}.Normalize()
+					txFilterAtom.Set(f)
+					uistate.PersistTxFilter(f)
+				}
+				nav.Navigate(uistate.RoutePath(capturedRoute))
+			},
 			OnDiscuss: func() {
 				if onDiscuss != nil {
 					onDiscuss(capturedIns)
@@ -4142,7 +4207,7 @@ func judgedFlagsNote(props judgedFlagsNoteProps) ui.Node {
 // because a one-off is a statement about THAT month: next month's flag on the
 // same category is new information, and must not inherit last month's answer.
 func flagKey(category string, now time.Time) string {
-	return category + "|" + now.Format("2006-01")
+	return flagVerdictKey(category, now)
 }
 
 // verdictFollowUp is the line a non-hiding verdict leaves on the row. "Wrong
@@ -4176,7 +4241,7 @@ func spendingHighlights(anomalies []insights.Anomaly, base string, attrib func(i
 	}
 
 	rows := MapKeyed(anomalies,
-		func(a insights.Anomaly) any { return a.Category },
+		func(a insights.Anomaly) any { return anomalyFlagSubject(a) },
 		func(a insights.Anomaly) ui.Node {
 			line := ""
 			if attrib != nil {
@@ -4271,67 +4336,22 @@ func anomalyAttributionTexts(anomalies []insights.Anomaly, categoryIDs map[strin
 	return texts
 }
 
-// spendAnomaliesCache is shared by the dashboard's highlight and attention tiles.
-var spendAnomaliesCache = newViewCache[[]insights.Anomaly]()
-
-// detectSpendingAnomaliesMemo isolates app instances and transaction scopes at
-// equal revisions. A caller without an app gets an uncached derivation.
-func detectSpendingAnomaliesMemo(app *appstate.App, scopeKey string, txns []domain.Transaction, categories []domain.Category, rates currency.Rates) []insights.Anomaly {
-	if app == nil {
-		return detectSpendingAnomalies(txns, categories, rates)
+// spendingAnomalies returns the categories whose spending this month is unusual, most significant
+// first.
+func spendingAnomalies(app *appstate.App, txns []domain.Transaction, rates currency.Rates, now time.Time) []insights.Anomaly {
+	names := map[string]string{}
+	for _, category := range app.Categories() {
+		names[category.ID] = category.Name
 	}
-	key := revKey(app) + "|" + scopeKey + "|" + time.Now().Format("2006-01-02") + "|" + string(uistate.ActiveLanguage())
-	value := memoByRev(spendAnomaliesCache, key, func() []insights.Anomaly {
-		return detectSpendingAnomalies(txns, categories, rates)
-	})
-	return append([]insights.Anomaly(nil), value...)
-}
-
-// detectSpendingAnomalies builds the last four monthly per-category spend series
-// and returns the detected anomalies (most significant first). Shared by the
-// Insights highlights card and the dashboard top-highlight widget. Returns nil
-// when there's nothing to detect.
-func detectSpendingAnomalies(txns []domain.Transaction, categories []domain.Category, rates currency.Rates) []insights.Anomaly {
-	curStart, _ := dateutil.MonthRange(time.Now())
-	// Four monthly periods (three baseline + the current month) → five boundaries.
-	bounds := []time.Time{
-		dateutil.AddMonths(curStart, -3),
-		dateutil.AddMonths(curStart, -2),
-		dateutil.AddMonths(curStart, -1),
-		curStart,
-		dateutil.AddMonths(curStart, 1),
-	}
-	spendByCat, err := ledger.CategorySpendSeries(txns, bounds, rates)
-	if err != nil || len(spendByCat) == 0 {
+	found, err := insights.Monthly(budgetLedgerForTransactions(app, txns), names, now, rates)
+	if err != nil {
+		slog.Warn("insights: compare monthly spending", "err", err)
 		return nil
 	}
-	names := make(map[string]string, len(categories))
-	for _, c := range categories {
-		names[c.ID] = c.Name
+	for i := range found {
+		found[i] = namedAnomaly(found[i])
 	}
-	series := make([]insights.CategorySeries, 0, len(spendByCat))
-	for catID, spend := range spendByCat {
-		name := names[catID]
-		if name == "" {
-			name = uistate.T("insights.uncategorized")
-		}
-		series = append(series, insights.CategorySeries{Category: name, Spend: spend})
-	}
-	// C232: while the current month is only partly elapsed, suppress "decrease"
-	// anomalies — a category not yet spent on this month would otherwise read as a
-	// false "down 100%". Increases still surface (an overspend is real as it lands).
-	// Threshold: treat the month as "complete enough" to trust a decrease at 90%+.
-	opts := insights.DefaultOptions()
-	now := time.Now()
-	_, monthEnd := dateutil.MonthRange(now)
-	monthDays := monthEnd.Sub(curStart).Hours() / 24
-	if monthDays > 0 {
-		elapsed := now.Sub(curStart).Hours() / 24
-		if elapsed/monthDays < 0.9 {
-			opts.SuppressDecrease = true
-		}
-	}
-	return insights.Detect(series, opts)
+	return found
 }
 
 // categoryNameToIDMap builds a reverse map from category name → category ID
@@ -4432,39 +4452,6 @@ func insightsMerchantRow(props insightsMerchantRowProps) ui.Node {
 	)
 }
 
-// affordCardText builds the inner HTML for a grounded affordability answer card.
-// The markup is later set via innerHTML; the outer element carries the
-// data-cf="afford-result" selector so e2e tests can assert on it.
-func affordCardText(ar insights.AffordResult, q *insights.AffordQuery, base string) string {
-	amtStr := fmtMoney(money.New(q.Amount, base))
-	projStr := fmtMoney(money.New(ar.Projected, base))
-	availStr := fmtMoney(money.New(ar.Available, base))
-
-	var headline, surplusLine string
-	if ar.CanAfford {
-		headline = uistate.T("insights.affordYes", amtStr)
-		surplusStr := fmtMoney(money.New(ar.Surplus, base))
-		surplusLine = uistate.T("insights.affordSurplus", surplusStr)
-	} else {
-		shortfall := ar.Surplus
-		if shortfall < 0 {
-			shortfall = -shortfall
-		}
-		shortfallStr := fmtMoney(money.New(shortfall, base))
-		headline = uistate.T("insights.affordNo", shortfallStr)
-		surplusLine = uistate.T("insights.affordShortfall", shortfallStr)
-	}
-	projLine := uistate.T("insights.affordProjected", availStr+" (balance "+projStr+")")
-	assumptLabel := uistate.T("insights.affordAssumptions")
-
-	var b strings.Builder
-	b.WriteString(headline + "\n" + projLine + "\n" + surplusLine + "\n\n" + assumptLabel + "\n")
-	for _, a := range ar.Assumptions {
-		b.WriteString("- " + a + "\n")
-	}
-	return b.String()
-}
-
 type affordResultBubbleProps struct {
 	ID       string
 	HTML     string // plain text (Markdown) content for the card
@@ -4486,8 +4473,14 @@ func AffordResultBubble(p affordResultBubbleProps) ui.Node {
 		Div(css.Class(tw.MaxW85, tw.Rounded2xl, tw.Px35, tw.Py25, tw.Border, "border-sky-200 bg-sky-50"),
 			Div(Attr("id", mdID), css.Class("md insights-answer", tw.FontMD)),
 		),
-		Div(css.Class(tw.Flex, tw.Gap3, tw.ItemsCenter, tw.Mt1, tw.Px1, tw.Opacity0, tw.GroupHoverOpacity100, tw.GroupFocusWithinOpacity100, tw.MotionSafeTransitionOpacity),
+		Div(css.Class(tw.Flex, tw.Gap3, tw.ItemsCenter, tw.Mt1, tw.Px1),
 			Button(ClassStr(actBtn), Type("button"), Title(uistate.T("insights.deleteMsg")), Attr("aria-label", uistate.T("insights.deleteMsg")), OnClick(del), uiw.Icon(icon.Close, css.Class(tw.W4, tw.H4))),
 		),
 	)
+}
+
+func insightsMoneyFmt(minor int64, base string) string { return fmtMoney(money.New(minor, base)) }
+
+func txnDisplayPayee(t domain.Transaction) string {
+	return cmp.Or(strings.TrimSpace(t.Payee), strings.TrimSpace(t.Desc), "an unnamed transaction")
 }

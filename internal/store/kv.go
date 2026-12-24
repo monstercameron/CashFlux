@@ -5,6 +5,7 @@ package store
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 )
 
 // The appkv table holds app/UI key-value state (dashboard layout, widget config,
@@ -40,20 +41,31 @@ func loadKVTable(db *sql.DB, table string) (map[string]string, error) {
 }
 
 // replaceKVTable clears a kv table and reinserts the map (used by Load).
-func replaceKVTable(tx *sql.Tx, table string, kv map[string]string) error {
-	if _, err := tx.Exec("DELETE FROM " + table); err != nil {
-		return err
+func replaceKVTable(tx *sql.Tx, table string, kv map[string]string, fresh bool) error {
+	if !fresh {
+		if _, err := tx.Exec("DELETE FROM " + table); err != nil {
+			return err
+		}
 	}
 	if len(kv) == 0 {
 		return nil
 	}
-	stmt, err := tx.Prepare("INSERT INTO " + table + "(k, v) VALUES(?, ?)")
-	if err != nil {
-		return err
-	}
-	defer stmt.Close()
+	prefix := "INSERT INTO " + table + "(k, v) VALUES "
+	var args [insertBatchSize * 2]any
+	n := 0
 	for k, v := range kv {
-		if _, err := stmt.Exec(k, v); err != nil {
+		args[2*n] = k
+		args[2*n+1] = v
+		n++
+		if n == insertBatchSize {
+			if _, err := tx.Exec(prefix+batchValues2[n], args[:2*n]...); err != nil {
+				return err
+			}
+			n = 0
+		}
+	}
+	if n > 0 {
+		if _, err := tx.Exec(prefix+batchValues2[n], args[:2*n]...); err != nil {
 			return err
 		}
 	}
@@ -71,6 +83,24 @@ func (s *SQLiteStore) GetKV(key string) (string, bool, error) {
 		return "", false, err
 	}
 	return v, true, nil
+}
+
+// KVWithPrefix returns the values whose key starts with prefix.
+func (s *SQLiteStore) KVWithPrefix(prefix string) (map[string]string, error) {
+	rows, err := s.db.Query("SELECT k, v FROM appkv WHERE substr(k, 1, length(?1)) = ?1", prefix)
+	if err != nil {
+		return nil, fmt.Errorf("store: read values: %w", err)
+	}
+	defer rows.Close()
+	out := map[string]string{}
+	for rows.Next() {
+		var k, v string
+		if err := rows.Scan(&k, &v); err != nil {
+			return nil, fmt.Errorf("store: read values: %w", err)
+		}
+		out[k] = v
+	}
+	return out, rows.Err()
 }
 
 // SetKV upserts a key-value pair and advances the mutation revision so memoized

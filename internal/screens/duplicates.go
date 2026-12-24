@@ -76,6 +76,12 @@ func dupeGroup(props dupeGroupProps) ui.Node {
 		if len(conflicts) > 0 {
 			msg += " " + uistate.T("duplicates.mergeConflicts", strings.Join(conflicts, ", "))
 		}
+		effects, err := mergeEffects(g.IDs, props.Prefs)
+		if err != nil {
+			uistate.PostNotice(uistate.KernelProblem(err), true)
+			return
+		}
+		msg += " " + effects
 		uistate.ConfirmModalLabeled(msg, uistate.T("duplicates.mergeConfirmBtn"), true, func(ok bool) {
 			if ok && props.OnMerge != nil {
 				props.OnMerge(g, chosenID)
@@ -211,7 +217,7 @@ func dupeGroup(props dupeGroupProps) ui.Node {
 	})
 }
 
-// dupMergeCarryItems lists, in plain English, what a non-lossy merge (dedupe.Merge)
+// dupMergeCarryItems lists, in plain English, what a non-lossy merge
 // will carry onto the kept (first) entry from the removed duplicates: receipts it
 // doesn't already have, and any empty identity/link field a removed row can fill.
 // Empty result = the entries carry the same details, so nothing is surprising.
@@ -259,7 +265,7 @@ func dupMergeCarryItems(txns map[string]domain.Transaction, ids []string) []stri
 	fill(survivor.Payee, func(t domain.Transaction) string { return t.Payee }, uistate.T("duplicates.carryPayee"))
 	fill(survivor.BillAccountID, func(t domain.Transaction) string { return t.BillAccountID }, uistate.T("duplicates.carryLink"))
 	fill(survivor.SubscriptionName, func(t domain.Transaction) string { return t.SubscriptionName }, uistate.T("duplicates.carryLink"))
-	// C652: tags and cleared status are UNIONED by dedupe.Merge — the kept entry
+	// C652: tags and cleared status are UNIONED by a merge — the kept entry
 	// comes out carrying tags it did not have, and cleared if any copy was. Both
 	// change how the row reads and how it counts in reconciliation, so they belong
 	// in the preview rather than being discovered afterwards.
@@ -283,7 +289,7 @@ func dupMergeCarryItems(txns map[string]domain.Transaction, ids []string) []stri
 }
 
 // dupMergeNewTags is the tags a merge will add to the kept entry — the ones only
-// a removed copy carries, compared case-insensitively the way dedupe.Merge does.
+// a removed copy carries, compared case-insensitively the way a merge does.
 func dupMergeNewTags(survivor domain.Transaction, others []domain.Transaction) []string {
 	seen := make(map[string]bool, len(survivor.Tags))
 	for _, tg := range survivor.Tags {
@@ -504,53 +510,17 @@ func DuplicatesPanel(props duplicatesPanelProps) ui.Node {
 		uistate.BumpDataRevision() // re-render the panel so the resolved group drops off
 	}
 
-	// C87: merge a duplicate group — keep the first entry (union tags/cleared),
-	// delete the rest. No hook here; plain func passed as a prop.
+	// The kernel merges in one step: every link, split and value that only one entry had stays, a fund
+	// gets back what it paid twice, and undo takes back exactly this.
 	mergeTxns := func(g dedupe.Group, chosenSurvivorID string) {
-		if len(g.IDs) < 2 {
+		receipt, err := mergeCopies(g.IDs, chosenSurvivorID)
+		if err != nil {
+			uistate.PostNotice(uistate.KernelProblem(err), true)
 			return
 		}
-		survivorID, otherIDs := dedupe.ReorderSurvivor(g.IDs, chosenSurvivorID)
-		survivor, ok := txnByID[survivorID]
-		if !ok {
-			return
-		}
-		others := make([]domain.Transaction, 0, len(otherIDs))
-		for _, id := range otherIDs {
-			if t, ok := txnByID[id]; ok {
-				others = append(others, t)
-			}
-		}
-		// C688: merging keeps one row and DELETES the rest, so the last thing before
-		// the writes is a check that they are all on one account. The grouping rule
-		// already guarantees it; this catches a group assembled by any other route,
-		// where the failure is deleting a real payment from another account that
-		// nothing downstream would notice, because the survivor looks just like it.
-		if !dedupe.SameAccount(survivor, others) {
-			uistate.PostNotice(uistate.T("duplicates.crossAccountRefused"), true)
-			return
-		}
-		// C652: same rule as the delete — the restore point goes in before the
-		// writes, not after them.
-		auditview.CaptureNow()
-		merged := dedupe.Merge(survivor, others)
-		if err := app.PutTransaction(merged); err != nil {
-			uistate.PostNotice(err.Error(), false)
-			return
-		}
-		for _, t := range others {
-			if err := app.DeleteTransaction(t.ID); err != nil {
-				uistate.PostNotice(err.Error(), false)
-				return
-			}
-		}
-		// C364: a merge collapses several rows into one — tell the undo story.
-		// C571: name the survivor in the result too, so the toast confirms the same
-		// fact the confirmation promised rather than a generic "merged".
-		uistate.PostUndoable(uistate.T("toast.undoStory",
+		uistate.PostKernelUndo(uistate.T("toast.undoStory",
 			uistate.T("duplicates.merged")+" "+
-				uistate.T("duplicates.survivorLabel", dupEntryLabel(survivor, g.Description))))
-		uistate.BumpDataRevision() // re-render the panel so the merged group drops off
+				uistate.T("duplicates.survivorLabel", dupEntryLabel(txnByID[chosenSurvivorID], g.Description))), receipt)
 	}
 
 	_ = base // reserved for future per-group currency display
@@ -560,10 +530,10 @@ func DuplicatesPanel(props duplicatesPanelProps) ui.Node {
 		if scopeDocID != "" {
 			return uiw.Card(uiw.CardProps{
 				Body: Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap2), Attr("data-testid", "duplicates-statement-empty"),
-					P(ClassStr("t-body "+tw.Fold(tw.FontMedium)), "No possible duplicates found in this statement."),
-					P(css.Class("t-caption", tw.TextDim), "Every row imported by this statement is distinct from existing ledger entries in its account."),
+					P(ClassStr("t-body "+tw.Fold(tw.FontMedium)), uistate.T("duplicates.stmtEmptyTitle")),
+					P(css.Class("t-caption", tw.TextDim), uistate.T("duplicates.stmtEmptyBody")),
 					If(allWorkspaceGroups > 0, Button(css.Class("btn btn-sm"), Type("button"), Attr("data-testid", "duplicates-show-all-accounts"),
-						OnClick(clearScope), fmt.Sprintf("Review %d duplicate group(s) across all accounts", allWorkspaceGroups))),
+						OnClick(clearScope), uistate.T("duplicates.stmtShowAll", allWorkspaceGroups))),
 				),
 			})
 		}

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/uistate"
@@ -18,7 +19,7 @@ import (
 func TestPrimaryNotificationGoalWinsRefreshWhenAllocationRatesChange(t *testing.T) {
 	app := primaryTodoNotificationsApp(t)
 	settings := app.Settings()
-	settings.BaseCurrency, settings.FXRates = "USD", map[string]float64{"EUR": .5}
+	settings.BaseCurrency, settings.FXRates = "USD", currency.Quotes(map[string]float64{"EUR": .5})
 	if err := app.PutSettings(settings); err != nil {
 		t.Fatal(err)
 	}
@@ -33,13 +34,13 @@ func TestPrimaryNotificationGoalWinsRefreshWhenAllocationRatesChange(t *testing.
 	if strings.Contains(f.Text(), goal.Name) {
 		t.Fatal("foreign earmark below its converted target was celebrated")
 	}
-	settings.FXRates = map[string]float64{"EUR": 2}
+	settings.FXRates = currency.Quotes(map[string]float64{"EUR": 2})
 	if err := app.PutSettings(settings); err != nil {
 		t.Fatal(err)
 	}
 	uistate.BumpDataRevision()
 	f.Stabilize()
-	if !strings.Contains(f.Text(), goal.Name) || !strings.Contains(uistate.KVGet(winsSeenKey), "goal:"+goal.Name) {
+	if !strings.Contains(f.Text(), goal.Name) || !strings.Contains(uistate.KVGet("cashflux:wins-seen"), "goal:"+goal.Name) {
 		t.Fatal("rate revision did not celebrate the known-complete goal with its original seen key")
 	}
 	settings.FXRates = nil

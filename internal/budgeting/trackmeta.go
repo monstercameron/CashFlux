@@ -53,6 +53,7 @@ func ComputeTrackingMetadata(txns NettedLedger, start, end time.Time, base strin
 		if !dateutil.InRange(txn.Date, start, end) {
 			continue
 		}
+		txn = WholeIn(txn, rates, base)
 		whole, ok, err := ContributionChecked(domain.Budget{}, txn, func(string) bool { return true })
 		if err != nil {
 			result.Error = errors.Join(result.Error, err)

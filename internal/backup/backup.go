@@ -10,6 +10,8 @@ package backup
 import (
 	"strings"
 	"time"
+
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 )
 
 // Cadence is how often a backup reminder should fire.
@@ -20,7 +22,8 @@ const (
 	Off Cadence = "off"
 	// Weekly reminds once every seven days since the last backup.
 	Weekly Cadence = "weekly"
-	// Monthly reminds once every calendar month since the last backup.
+	// Monthly reminds once every calendar month since the last backup: on the same day of the next month,
+	// or on its last day when it is too short.
 	Monthly Cadence = "monthly"
 )
 
@@ -46,14 +49,15 @@ func (c Cadence) Schedules() bool {
 }
 
 // NextDue returns when the next backup reminder is due after lastBackupAt, and
-// whether the cadence schedules one. A zero lastBackupAt (never backed up)
+// whether the cadence schedules one. Days and months are those of lastBackupAt's place, and the time of day
+// stays, also when the clocks change in between. A zero lastBackupAt (never backed up)
 // yields a due time far in the past, so an enabled cadence is due immediately.
 func NextDue(c Cadence, lastBackupAt time.Time) (time.Time, bool) {
 	switch c {
 	case Weekly:
 		return lastBackupAt.AddDate(0, 0, 7), true
 	case Monthly:
-		return lastBackupAt.AddDate(0, 1, 0), true
+		return dateutil.AddMonthsClamped(lastBackupAt, 1), true
 	default:
 		return time.Time{}, false
 	}
@@ -61,25 +65,22 @@ func NextDue(c Cadence, lastBackupAt time.Time) (time.Time, bool) {
 
 // Due reports whether a backup reminder should fire now: the cadence schedules
 // reminders and at least one interval has elapsed since lastBackupAt. Never
-// backed up (zero lastBackupAt) is due as soon as the cadence is enabled.
+// backed up (zero lastBackupAt) is due as soon as the cadence is enabled. The calendar is that of now's
+// place, wherever the last backup was recorded.
 func Due(c Cadence, lastBackupAt, now time.Time) bool {
-	next, ok := NextDue(c, lastBackupAt)
+	next, ok := NextDue(c, lastBackupAt.In(now.Location()))
 	if !ok {
 		return false
 	}
 	return !now.Before(next)
 }
 
-// DaysSince returns whole days between lastBackupAt and now, clamped at zero. A
+// DaysSince returns how many days ago lastBackupAt was on the calendar of now's place, clamped at zero. A
 // zero lastBackupAt returns 0 (unknown), so callers can show "never backed up"
 // rather than a nonsensical age.
 func DaysSince(lastBackupAt, now time.Time) int {
 	if lastBackupAt.IsZero() {
 		return 0
 	}
-	d := now.Sub(lastBackupAt)
-	if d < 0 {
-		return 0
-	}
-	return int(d / (24 * time.Hour))
+	return max(0, dateutil.DaysBetween(lastBackupAt.In(now.Location()), now))
 }

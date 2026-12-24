@@ -1,0 +1,138 @@
+// SPDX-License-Identifier: MIT
+
+package design
+
+import (
+	"context"
+	"strconv"
+	"time"
+
+	"github.com/monstercameron/GoWebFrameWerks/css"
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/router"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+
+	"github.com/monstercameron/GoWebFrameWidgets/ds"
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
+)
+
+// The words of the address that say which month or year a page shows.
+const (
+	monthKey = "month"
+	yearKey  = "year"
+)
+
+// PeriodOpts parameterises Period and PeriodDays.
+type PeriodOpts struct {
+	// Today is the household's day, usually Kernel.Today.
+	Today rx.Getter[time.Time]
+	// Years steps through years instead of months.
+	Years bool
+}
+
+// Days is what Period shows, for a query. Both days are included, as everywhere in the kernel.
+type Days struct{ From, To time.Time }
+
+// PeriodDays returns the first and last day of what Period shows. An address nobody can read is
+// the current month, so that an old or mistyped link still shows something.
+func PeriodDays(rc *router.Context, o PeriodOpts) rx.Getter[Days] {
+	return func(t *rx.Track) Days {
+		first := o.first(o.Today(t))
+		if asked, err := time.Parse(o.layout(), rc.Query(t, o.key())); err == nil {
+			first = asked
+		}
+		return Days{From: first, To: o.step(first, 1).AddDate(0, 0, -1)}
+	}
+}
+
+func (o PeriodOpts) key() string {
+	if o.Years {
+		return yearKey
+	}
+	return monthKey
+}
+
+func (o PeriodOpts) layout() string {
+	if o.Years {
+		return "2006"
+	}
+	return "2006-01"
+}
+
+func (o PeriodOpts) first(day time.Time) time.Time {
+	month := day.Month()
+	if o.Years {
+		month = time.January
+	}
+	return time.Date(day.Year(), month, 1, 0, 0, 0, 0, time.UTC)
+}
+
+func (o PeriodOpts) step(first time.Time, by int) time.Time {
+	if o.Years {
+		return first.AddDate(by, 0, 0)
+	}
+	return first.AddDate(0, by, 0)
+}
+
+var (
+	// periodStyle frames the name and its arrows like the choices beside them. The frame is an outline, so
+	// that it adds nothing to the height of the arrows.
+	periodStyle = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("box-sizing: border-box; display: inline-flex; align-items: center; justify-content: space-between; min-block-size: var(--fw-control-icon); max-width: 100%; outline: var(--fw-line-default); outline-offset: calc(-1 * var(--fw-border-width)); border-radius: var(--fw-radius-sm)"))
+	}}
+	// periodNameStyle is as wide as the longest month, so that the buttons stay under the pointer. With
+	// large text on a phone it gives way, and the year goes below the month. A long month then reaches
+	// into the space around both arrows alike, which stay buttons there.
+	periodNameStyle = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("width: 9.5em; min-width: 0; margin-inline: calc(-1 * var(--fw-space-xs)); pointer-events: none; text-align: center; font-weight: var(--fw-weight-semibold)"))
+	}}
+	yearNameStyle = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("width: 4em; min-width: 0; text-align: center; font-weight: var(--fw-weight-semibold)"))
+	}}
+)
+
+// Period is ‹ March 2026 ›, for the scope of a page. The address holds ?month=2026-03, or
+// ?year=2026 with Years, and neither for the current one. The keys [ and ] step as well.
+//
+// The PeriodPicker of Widgets has a layout like this one, but its buttons move with the length of the
+// month and it cuts a long one off: monstercameron/GoWebFrameWidgets#315.
+func Period(ctx context.Context, rc *router.Context, o PeriodOpts) h.Node {
+	days := PeriodDays(rc, o)
+	step := func(by int) {
+		to := o.step(days(rx.Untracked()).From, by)
+		text := to.Format(o.layout())
+		if to.Equal(o.first(o.Today(rx.Untracked()))) {
+			text = ""
+		}
+		setWord(rc, o.key(), text)
+	}
+	width, write := periodNameStyle.Sheet(), Month
+	if o.Years {
+		width, write = yearNameStyle.Sheet(), func(day time.Time) string { return strconv.Itoa(day.Year()) }
+	}
+	label := "web.period." + o.key()
+	key := func(combo string, by int) h.Item {
+		return h.Shortcut(combo, func(h.Event) {
+			if rc.PeekQuery(OpenKey) == "" { // a drawer covers the page
+				step(by)
+			}
+		}, h.SkipEditable())
+	}
+	arrow := func(id string, icon Icon, label string, by int) h.Node {
+		return Button(ctx, kit.ButtonOpts{
+			Common: kit.Common{ID: id}, Label: kit.Msg(label), IconOnly: true, Leading: icon.Draw,
+			Variant: kit.Ghost, OnClick: func() { step(by) },
+		})
+	}
+	return h.Div(periodStyle.Sheet(), h.Role("group"), kit.Msg(label).Attr(ctx, "aria-label"), key("[", -1), key("]", 1),
+		arrow("period-before", iconBefore, label+".before", -1),
+		h.Span(width, h.Aria("live", "polite"), h.Text(func(t *rx.Track) string { return write(days(t).From) })),
+		arrow("period-after", iconClosed, label+".after", 1),
+	)
+}
+
+// setWord changes what the page shows, in its address. It takes the place of the address before,
+// so that Back leaves the page instead of walking through every month looked at.
+func setWord(rc *router.Context, key, value string) {
+	rc.SetQuery(key, value, router.WithReplace(), router.WithScroll(false))
+}

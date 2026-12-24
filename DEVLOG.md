@@ -6,6 +6,524 @@ A provider counted as ready with its key alone, so a server with a Stripe key an
 
 Not changed: an ended subscription still cannot be started again while a trial is on record (#639), and the trial is still not part of the checkout (#638). Both have to be settled before billing is switched on.
 
+
+Tests: a real captured journal (edit, add, add-then-delete, delete, new account, app and settings key-values) against the dated sample, the rich minimal fixture and a directly marshalled schema-0 checkpoint (orphan transfer receipt, both device AI keys) produces byte-identical exports through both paths, and the device keys survive; invalid records fail both; a consumed handle refuses to replay or load. Native, 13k transactions: the replay step allocates 193 MB instead of 246 MB, and the whole hydrate's sampled peak in-use heap dropped from 76–84 MB to about 35 MB. The remaining cost is the scratch SQLite store, its snapshot and the indented export that hydration parses again; avoiding those would mean replaying straight into the live store, which changes when migrations run on replayed rows, so it is left as a recommendation.
+
+## 2026-12-16: Transfer index tested directly, digest comment corrected
+
+The contradict golden alone never reached a heuristic match from `transferpair.For`: all 20 one-sided legs stayed Unmatched. `TestTransferIndexPoolsMatchWholeLedger` now compares, for every transfer leg, `Declared` and `For` (the whole `Match`) over the index pools with the same calls over the whole ledger. It adds legs whose only counterparts are plain same-amount rows, one of them ambiguous, plus a zero-amount leg, and requires at least one ungrouped heuristic match. The goldens were also checked under `TZ=UTC` and `TZ=Pacific/Auckland`. The `SmartDigestDriver` doc comment now describes the new order: read the shared result, then stamp, then post. It also notes that a not-ready store no longer uses up the cadence window.
+
+## 2026-12-15: Hydration stops retaining the stored ciphertexts
+
+A heap profile taken after a reload with the 13k-transaction household showed 16 MB of strings allocated by `readSecureSnapshot` still live: the `records` map of the `SecureSnapshot` kept in `hydratedDatasetState`. That map holds every stored envelope (the checkpoint alone is the whole encrypted household) and exists only so a repair can compare ciphertexts in its strict transaction. After hydration the retained snapshot is read only through `Values`, `Errors` and `Read` (`newRecordAutosave`), and `loadJournalRecoveryCopies` ignores its argument's contents.
+
+`SecureSnapshot.WithoutCiphertexts` keeps values and read errors and drops the stored bytes; `retainedHydrationSnapshot` applies it at both places that publish `hydratedDatasetState`. A write conditioned on the reduced snapshot would see every record as absent and fail closed, never replace newer data. A wasm test (runs under node) checks that reads are unchanged and `EncodedRecord` no longer vouches for any ciphertext.
+
+## 2026-12-16: One Smart session per context, shared by every surface
+
+The Chrome profile showed `smartengine.Run` reached from both `smartPeekTrigger` and `SmartDigestDriver`, and many more surfaces ran the engines on their own: the dashboard digest widget, `runSmart` (the Smart hub), `freeSmartFindings`, `RunAnomalies`, the Accounts insight pass, and the Subscriptions screen, which re-ran the Transactions page engines, Unusual included, on every render. `smartSessionAt` memoizes one `smartengine.Session` per `smartContextKey` (revision, week start, minute; the same key as `smartInputCache`). Every one of those surfaces now asks it, so each detector runs at most once per context, whichever pages, settings or languages ask. `preparedSmartInsights` keeps its result cache, and its test seams now take the session.
+
+The digest driver now goes through `preparedSmartInsights` and computes before `MarkSmartRun`. That stamp is a settings KV write, which moves `app.Rev`, so computing after it always missed the result the peek had just computed. The effect body is synchronous, so the stamp still lands before anything can re-render and re-enter.
+
+`contradictionStrip` now memoizes `contradict.Check` per `revKey` in `contradictionsCache`. Check ignores `Data.Now`, and dismissals and kind filters are still applied on each render, outside the cache.
+
+Not done: any KV write (a settings change, the digest stamp, a dismissal) still advances `app.Rev`, and with it `revKey`, so it still starts a new session. Narrowing that needs a revision that ignores settings rows, from store/appstate, which another agent owns. Moving the Unusual job to time-sliced background steps was also left out. A render would need a new trigger that does not bump the data revision, and the peek would briefly show the previous or no result. With the detector about five times cheaper and computed once per revision, the risk was not worth it for this change.
+
+## 2026-12-15: Journal replay reuses the checkpoint's validating parse
+
+On boot, `recoverDatasetSnapshotParsed` validates the checkpoint with `appstate.ParseDataset`, and when a journal exists (any edit since the last full save, up to 128 records) it then called `portableDatasetFromRecords`, which ran `store.Import` on the same bytes again before loading a scratch store, replaying, snapshotting and exporting. The first parse was simply dropped.
+
+`store.PreparedDataset.ReplayExport` (wrapped by `appstate.ParsedDataset.ReplayExport`) loads the prepared dataset into the scratch store with `Load`, exactly as the old path loaded `Import`'s result (`Import` is deterministic; the transfer-group backfill derives IDs from row identity), so the exported bytes are identical. `Load` may share the prepared slices, so the call consumes the handle: it cannot be replayed or imported again, and the caller clears `parsed` before the repair walk so the fallback re-parses the base instead of importing a replayed handle. No records, no parse, or a nested checkpoint keep the original function.
+
+Tests: a real captured journal (edit, add, add-then-delete, delete, new account, app and settings key-values) against the dated sample and the rich minimal fixture produces byte-identical exports through both paths; invalid records fail both; a consumed handle refuses to replay or load. Native, 13k transactions: the replay step allocates 193 MB instead of 246 MB, and the whole hydrate's sampled peak in-use heap dropped from 76–84 MB to about 35 MB. The remaining cost is the scratch SQLite store, its snapshot and the indented export that hydration parses again; avoiding those would mean replaying straight into the live store, which changes when migrations run on replayed rows, so it is left as a recommendation.
+
+## 2026-12-15: Protected records are parsed once before decryption
+
+`atrest.Storage.Decode` runs for every protected record, and the checkpoint record holds the whole household (8.5 MB of envelope JSON for the 13k-transaction fixture). It scanned that JSON five times and copied it four times: `IsSealed` ran `json.Valid` and then a full `json.Unmarshal` (which validates again), `DecodeStored` repeated both and then decoded the envelope, and `OpenRecord` joined nonce and ciphertext into a new buffer before `keyring.Open` split them apart again.
+
+`Decode` now unmarshals into an `Envelope` once; a current-format envelope goes straight to `open`, which validates before the lock check just as `DecodeStored` did. Any other value takes the old classification path unchanged. `IsSealed` relies on a successful decode implying valid JSON, so only a failed decode pays for `json.Valid`. `keyring.OpenParts` is `Open` without the join (a nonce of the wrong length falls back to `Open` on the joined bytes, so it accepts and rejects exactly what `Open` does).
+
+The old implementations are kept in the tests as oracles: a corpus (truncated, duplicated-key, format variants, bad nonce or version, invalid UTF-8, legacy plaintext, locked, wrong key, wrong workspace) and two fuzz targets compare values and errors (including `errors.Is` sentinels). Native benchmark on a 6.7 MB envelope: 70–90 ms and 27.8 MB per decode, against 154–251 ms and 44.8 MB before.
+
+## 2026-12-15: Recovery cleanup skips its full replay when nothing is retained
+
+Profiling a reload with a 13k-transaction household (31 accounts) showed `runRecoveryMaintenance` building its live evidence on every boot: `liveRecoveryVersions` reads the durable snapshot, decrypts the checkpoint and calls `recoverDatasetSnapshot`, which decodes the checkpoint, loads it into a temporary SQLite store, replays the journal and exports it again. That was 333 MB of the boot's 2.8 GB of allocation, and it ran right after first paint, competing with the dashboard (its snapshot verify took 20 s under that contention against about 1 s alone).
+
+The evidence only matters when a retained copy (`cashflux:stale-recovery:*` or `cashflux:quarantine:*`) could be pruned against it. `browserstore.PruneRecoveryWithEvidence` lists the IndexedDB keys (not the tab cache) and builds the evidence only when one exists. Otherwise it prunes with an empty `RecoveryLive`, the mode the retry loop already uses as the conservative fallback: with no copies the plan is empty either way, and a copy written after the listing is retained rather than removed. `retainedRecoveryKey` moved to the pure `recovery_plan.go` so `HasRetainedRecovery` is unit-tested natively.
+
+## 2026-12-16: smartengine.Session remembers each engine's output
+
+`smartengine.Session` wraps one immutable Input and lazily memoizes each Free engine's raw output, including the detected-subscriptions priming and the per-account `runCache`. `Session.Run` and `Session.RunPage` apply the same `Active` filter, `SortInsights` and `localize` as before, on a fresh slice, so cached outputs are never mutated. The package `Run` and `RunPage` are now `NewSession(in).Run(s)` and `NewSession(in).RunPage(s, page)`, so the two paths cannot drift. Tests: `TestSessionMatchesFreshRuns` asks one session ten questions (pages, a dismissal, a mute, a feature off) and compares each with a fresh run. `TestSessionRunsEachEngineOnce` wraps every registered engine to count calls. The next commit routes the screens through one session per data revision.
+
+## 2026-12-16: Transfer contradictions without a ledger scan per leg
+
+`contradict.checkTransfers` called `transferpair.Declared(t, d.Transactions)`, and for undeclared legs `transferpair.For(t, d.Transactions, ...)`, once per transfer leg. Each call scanned the whole ledger, so the check was quadratic: about 0.5 s of CPU on the 13k fixture, every time the Accounts contradiction strip rendered. `transferIndex` hands each call only the rows it could accept, in ledger order:
+- `Declared` takes rows on the leg's transfer account that point back at the leg's account, from transfer rows grouped by (account, transfer account).
+- `For` on a grouped leg takes the rows of that group.
+- `For` on an ungrouped leg takes nonzero rows of the same currency and magnitude (built lazily). `physicallyPairable` rejects anything else.
+
+Both functions apply their own filters to what they are given and break ties by order, so the answers are unchanged. The transferpair API did not change. Fixture: about 56 ms of CPU. The golden and the fixture hash are identical. `gofmt` also realigned two pre-existing lines in contradict.go.
+
+## 2026-12-15: Notification catch-up waits for writes to settle
+
+Every transaction change calls `runNotifyCatchUp`, and every `SetSettingKV` bumps `app.Rev()`, which made a running job start over from scratch. A sync or bank import that writes many times in a row restarted the job (and its full SQLite page-through) once per write. `scheduleNotifyCatchUp` still cancels the old run at once by moving the epoch, so obsolete work never runs. A request that replaces a run still waiting or working, or a run that sees the revision move, now starts again only after `notifyQuietPeriod` (1.5 s) instead of 20 ms. A request with nothing in flight keeps the 20 ms start, so boot is unchanged. The revision, clock and rule settings are now read when the run starts rather than when it was requested; if the revision moved during the wait the run waits again. Revision checks after every slice and inside the durable callback before publishing are unchanged, so the published set always matches the latest data. The bookkeeping lives in `notifyRuns` (epoch plus the run in flight, embedded in `notifySchedule`) and is table-tested natively; tests that cancel by bumping the epoch still work, and the next request after such a cancel starts promptly. A trailing debounce with no cap would never run if something changed the data more often than every 1.5 s; no periodic writer that fast exists today (the fastest store-writing poll is 20 s), and the old code restarted on every change anyway. `TestSOLP2NotificationObserverDefersAndCancelsObsoleteWork` triggers twice and waits up to 3 s, so it shortens the quiet period to 100 ms. Reusing the in-memory ledger snapshot instead of paging SQLite was considered and left out: appstate has no cheap way to tell whether the snapshot is already loaded (a cold `Transactions()` reads everything in one task), and the snapshot is shared, so every generator would first have to be shown not to modify it.
+
+## 2026-12-16: Unusual detector: median in place, payee names lowered once
+
+`median` cloned its input before sorting, and `mad` and `evaluateCandidate` each passed it a slice they had just built. `sortedMedian` now sorts a caller-owned slice in place. `mad`'s diffs, the baseline values (whose order `mad` ignores) and the price job's three-value block (on the stack, read order-insensitively by `stableAmounts`) are all safe to sort. The expectation index caches each payee's lower-cased name, because a ledger repeats a few hundred payees. The old `median` moved to the oracle. Fixture: the detector now makes 0.15 M allocations (36 MB), down from 2.66 M (211 MB).
+
+## 2026-12-16: One balance per account per Smart run
+
+`ledger.Balance(a, in.Transactions)` was called from a dozen engines (debts, liquid totals, bills, goals, planning, allocation, utilization), each one a full ledger scan for each account, about 13% of `Run` on the fixture. The per-run cache from the previous commit became `runCache`, which also memoizes balances. The key is every account field `ledger.Balance` reads (ID, currency, opening amount and currency). Each balance is computed over the account's memoized partition, because Balance only reads the account's own rows, in order, which gives the same sum and the same error. `Input.balance` falls back to the plain call when an Input was not built by Run/RunPage. No engine rebinds `in.Transactions`, so a shared cache cannot answer for a different ledger. Fixture, minimum of 7 runs: `Run` takes about 0.39 s of CPU (1.46 s before this series).
+
+## 2026-12-16: Smart engines stop rescanning the ledger per item
+
+- SMART-T13 matched each refund by scanning the whole ledger, which is quadratic when a ledger has thousands of credits. `chargeIndex` groups non-transfer expenses by currency and magnitude, in ledger order, so the first matching charge is the same one.
+- SMART-A14 copied every transaction older than 30 days to compute month-ago card balances. It now copies only rows on the qualifying cards, in order. `ledger.Balance` reads only an account's own rows, so the balances are identical. It deliberately does not use `BalanceThrough`, which cuts by UTC calendar day rather than by instant.
+- SMART-T19 and T20 resolved the payee alias for every row. `resolvedCharges` now resolves each distinct label once (Resolve is pure).
+- SMART-A1, A7 and A9 each copied each account's rows out of the ledger (45 MB on the fixture). `Run` and `RunPage` now memoize `transactionsFor(accountID)` for the run, and `txnsForAccount` sizes its result exactly.
+
+Fixture (13k rows, CPU time): default `Run` went from about 1.43 s to about 0.5 s with this and the Unusual work, and from 3.4 M allocations (317 MB) to 0.68 M (81 MB). The goldens and the fixture hash are unchanged.
+
+## 2026-12-16: Debt-payment exclusion skips work that cannot change its answer
+
+`UnusualJob` asks `debtpay.Classify` about every outgoing row before detection, with no payee rules and no recurring schedules. Classify still normalized the payee (`strings.Fields(strings.ToLower(...))`) for each liability account, and checked the descriptor before the schedule match that both bits of evidence need. That was about a quarter of the job. `matchingPayeeRule` now returns early with no rules, and the cheap schedule check runs before the descriptor check (both are pure and both must hold, so the evidence is the same). The adapter now keeps pointers into the input for its id lookup instead of copying each row into the map. Its filtered row slice is sized up front, and phase 2 reuses the debt view phase 1 built for the same row instead of building it again.
+
+## 2026-12-16: Unusual detector: no reflection sort, duplicate flag on the charge
+
+Profiling the detector ten times over the 13k fixture showed `median` (via `sort.Slice` and its reflection swapper, called for every three-charge price block and every baseline) and a `duplicates` map lookup for every history row as the next costs. `median` now sorts a clone with `slices.Sort`. Sorted int64 values are the same whichever sort produces them. Once the duplicate scan is complete, phase 3 copies each charge's duplicate mark onto `charge.duplicate`, before the charge goes into the merchant, category and double-charge indexes, so the history and candidate checks read a field. On the fixture the detector's CPU went from about 865 ms to about 190 ms, and its allocations from 2.66 M (211 MB) to 0.33 M (42 MB). Outputs are unchanged.
+
+## 2026-12-16: Unusual detector: smaller charges and prepared indexes
+
+`unusual.Job` copied each `domain.Transaction` into a `charge` and then copied the charge into five indexes plus the merge-sort scratch, about 210 MB of allocation per run on the 13k fixture. `charge.txn` is now a pointer into the job's immutable `Input.Transactions`, and the charge slice is sized up front. Refund totals were keyed by `Format("2006-01-02")` and looked up 31 times per candidate with a fresh `AddDate` and `Format` each time. They are now keyed by `civilDay`, the day number of the local Y/M/D, so the 31-day window is integer addition over the same local calendar dates. Expectation checks lower-cased every recurring label and every budget note once per charge, and built, sorted and compacted an evidence slice only to test its length. `expectationIndex` now prepares the lower-cased labels, the notes and the sinking-fund categories once per job and answers yes or no directly. The old helpers (`refundAfter`, `expectationEvidence`, `recurrenceMatches`, `compact`) were only used by the oracle now, so they moved verbatim into `job_reference_test.go`. The equivalence tests against that oracle, the new smartengine goldens and the fixture hashes are unchanged.
+
+## 2026-12-16: Golden outputs before speeding up the Smart engine
+
+A 13k-transaction household spends about 8 s of main-thread CPU at boot in `smartengine.Run` (SMART-U1 alone is about 0.9 s natively), and `contradict.Check` takes about 0.7 s when Accounts opens. Before optimizing, the current outputs are pinned. `syntheticHousehold` (smartengine) and `syntheticTransfers` (contradict) generate deterministic ledgers that reach the code paths the work will touch: liability credits that mark debt payments, bill-account links, refunds, double and duplicate charges, spikes, first-time merchants, price increases, recurring, seasonal and goal expectations, grouped, legacy, one-sided and cross-currency transfers, a foreign-currency account, and dates in a UTC-5 zone. The full default `Run`, the raw Unusual findings (with and without FX rates) and `Check` are stored as JSON in `testdata/`. The tests also require every Unusual signal to appear and require the cooperative job to give the same result at Step budgets of 1, 8, 32 and 256. `-update-golden` rewrites the files and is never needed for a speedup. `BenchmarkRun`, `BenchmarkDetectUnusualFindings` and `BenchmarkCheck` give the before figures.
+
+## 2026-12-15: Notification slices are time-budgeted
+
+Profiling 31 accounts and 13k transactions in Chrome showed the catch-up job causing 50-90 ms stalls while scrolling. Each 1 ms timer tick ran exactly one `Step()` (one 64-row page, one 64-row merchant step, or one generator) and wrapped it in the workspace, revision and pause guards twice. Most of the time went to those guards, and the job needed hundreds of ticks. Each tick now runs steps until the job finishes or 5 ms have passed (`runStepsWithin`, pure and tested natively), checks the guards once before and once after, then yields for 12 ms so a frame can paint. `Step()` itself is unchanged, so the candidates are identical; `notifySliceObserve` now reports one duration per slice. Limitation: a single step longer than the budget (one heavy generator, or building the merchant job) still runs whole. Splitting those belongs to the generators and internal/unusual.
+
+## 2026-12-15: The hosted-app marker is read once per page
+
+Every notification-job slice also asks `bootFinancialJobsPaused`, which calls `hostedDocument`, which ran `document.querySelector` for the hosted-app meta tag. The server writes that tag into the HTML when it serves the page (internal/server/app.go), so it cannot change while the page is open. `pageFlag` caches the answer once the document exists; before that it keeps asking. No test injects or removes the tag, so no reset hook was added.
+
+## 2026-12-15: The workspace list is decoded once per change
+
+The notification catch-up job checks, before and after every slice, that the active workspace has not changed. `recordWorkspace` went through `loadRegistry`, which decoded the registry JSON every time, so a big ledger paid for hundreds of identical decodes while the user scrolled. `registryMemo` keeps the last decoded registry keyed by the exact stored string. Because the key is the raw value, every writer (saveRegistry, switches, restore, recovery) invalidates it just by storing something different; nothing has to remember to clear it. `loadRegistry` still reads storage every time and returns its own copy of the workspace list, so callers that edit it cannot corrupt the memo; `recordWorkspace` reads only the active id from the shared value. Malformed JSON gives the same partial result as before.
+## 2026-12-14 — Retry when a local edit arrives in flight
+
+CI exposed a first-sign-in timing window. The engine writes the confirmed row baseline and log position together, then rechecks the current device revision. A new regression makes an unqueued edit at the first append and verifies a second device receives it exactly once.
+
+## 2026-12-14 — Prepare device-first sync v1.19.163
+
+Bind snapshot and file operations to the whole session scope. Create missing ownership metadata before file upload and archive superseded legacy entries after acknowledgment. Prepare v1.19.163 for CI and deployment.
+
+## 2026-12-14 — Bootstrap file uploads without a second writer
+
+Do not queue an unencrypted initial export for a later legacy push. The browser regression checks the current transaction by ID and the exact sequence after a clean pull, since older text can also occur outside the current ledger row.
+
+## 2026-12-14 — Respect snapshot size limits for encrypted resyncs
+
+Only a single append tied to a known parent revision can use the snapshot allowance. Keep record batch limits, bound list pages by bytes and compact large copies promptly. Regenerated the v2 protocol bindings and added boundary coverage.
+
+## 2026-12-14 — Confirm destructive local replacements
+
+The client compares per-collection counts with its encrypted baseline. An explicit choice applies only to the reviewed revision. Added a two-device test for the pre-confirmation and post-confirmation states.
+
+## 2026-12-14 — Persist the exact applied revision
+
+Capture the local revision and record cursor before the asynchronous browser write. The adapter test now checks both a changed workspace and a superseded tab with a signed-in fixture.
+
+## 2026-12-14 — Verify the device-first contract in two browsers
+
+Poll for the edited values inside the test account’s encrypted copies. Check the same revision on both devices and run the WebAssembly adapter tests separately from unrelated UI suites.
+
+## 2026-12-14 — One writer for an encrypted workspace
+
+Keep the V2 cursor scoped to the user, server and workspace. Store the revision inside the encrypted bootstrap payload and adopt it alongside the local checkpoint. Preserve unrecognized legacy edits for review. Adopt remote checkpoints without echoing them to autosave.
+
+## 2026-12-14 — Run sync checks independently
+
+Run the device and relay tests in their own workflow so other failing jobs cannot hide the outcome.
+
+## 2026-12-14 — Reconcile device changes against the shared record history
+
+Adapted the shared-baseline idea and two-device scenarios from emachado9202/CashFlux@c8666dbd (#283). The encrypted local cursor records hashes by record ID. When a log page is missing, recover from an encrypted snapshot and its contiguous tail. Require a user decision when the same record changed twice, including an edit versus a deletion. Test competing appends, dropped queues, and explicit choices.
+
+## 2026-12-14 — Require a contiguous sync log before appending
+
+Checked the device’s expected sequence inside the SQLite write transaction. Duplicate change IDs still return their original receipts. Bounded each read by its observed head and added tests for competing writes, partial retries and a lost response.
+## 2026-12-22 — Safer assistant answers and web requests
+
+Assistant answers go through a tag allow-list in `web/markdown.js`, and show as plain text if a library is missing. The `mutates` flag became a declared effect in `toolperm`, where an undeclared tool asks. `webrequest` builds one request for both the approval card and the send, so what is shown is what goes out.
+## 2026-12-22 — A Content-Security-Policy for every page
+
+The app was served with `frame-ancestors` only. The pages now carry a full policy. It is a meta tag, not a header, because the service worker can pair a cached page with newer headers and the script hashes have to match the page they came with. It also covers GitHub Pages, which cannot send headers. The server still adds `frame-ancestors`, which a meta tag cannot express.
+
+GoWebComponents turns four fixed strings into functions at runtime. `web/gwc-csp.js` holds those four as real code instead of allowing eval, and a test fails when a framework upgrade changes them. The widget canvas script and one inline image handler moved for the same reason.
+
+`connect-src` stays broad because people set their own AI and sync addresses. Plain http is limited to this device and local names. The desktop shell is unchanged here: it still loads over `file://`, which #293 replaces. The policy spec runs in Chromium and WebKit.
+## 2026-12-23 — Keep the desktop window at the bundled app
+
+Moved the desktop window link and navigation rules into `desktop/links.js` (matching the port's form so both branches share one module and check suite): new windows are denied by default, navigation and redirects away from the bundled app are refused, only `http:` and `https:` addresses with a hostname and no credentials are handed to the system browser, and malformed `app://` addresses return `400 Bad Request` instead of throwing in `protocol.handle`. Added `desktop/links.test.js` (run in CI) and `desktop/check.js` (14 real-window Electron checks, all passing in Electron 45.7.0). Account document opening now downloads the file when no new window opens.
+
+## 2026-12-16 — Desktop app boots again
+
+The Electron shell loaded `web/index.html` with `loadFile`. The page pins `<base href="/">` for SPA deep links, so over `file://` `./wasm_exec.js` became `file:///wasm_exec.js` and the boot stopped at "wasm_exec.js failed to load". `file://` also has no `fetch`, so `instantiateStreaming` and `build.json` could not work either. `main.js` now registers a privileged `app` scheme (standard, secure, fetch, CORS, stream) and serves `web/` through `protocol.handle`. It refuses paths outside `web/`, falls back to `index.html` for extensionless routes, and sets `application/wasm` explicitly because streaming compile requires it. `internal/rpcworker` only accepted http(s) document bases, so the gRPC services worker was skipped; it now also accepts `app` (test added, `file:` still refused). The desktop `build:wasm` script now builds `bin/services.wasm` and copies the toolchain's `wasm_exec.js`, matching `Dockerfile.server`. `desktop/icon.png` is the PWA's 512px icon (`web/icon-512.png`); electron-builder referenced it but the file was missing. Checked in dev (`electron .`) and as a packaged `.app`: the dashboard renders with sample data and the console has no load errors. Service workers do not run on a custom scheme, so the offline worker registration fails quietly; the desktop app reads its files locally anyway.
+
+## 2026-12-16 — Desktop shell off vulnerable Electron
+
+Dependabot flags `electron` `^31` in `desktop/package.json` with 44 advisories. Raised it to `^45.7.0` and electron-builder to `^26.18.0`; 45.7.0 is outside every vulnerable range. `npm audit` then showed 13 more in electron-builder's build-time tree. Overrides fix `tar` (8.1.9), `semver@7` (7.8.6) and `minimatch@9/10` (11.0.13). `glob@7` stays: `@electron/asar` calls its callback API, which later majors removed, and the advisory (absolute `ignore` with braces in the root) does not apply to how asar packs the app. npm counts it as 10 moderates because it travels up the chain. Checked by packaging (`electron-builder --mac dir`) and launching the app.
+## 2026-12-23 — Pin server and self-host container images by digest
+
+Pinned the base images in `Dockerfile.server` (`golang:1.27-alpine`, `gcr.io/distroless/static:nonroot`) and `docker-compose.selfhost.yml` (`caddy:2.9-alpine`) by digest to match the port, and added `docker` and `docker-compose` ecosystems to `.github/dependabot.yml` so digest updates stay current.
+
+## 2026-12-22 — Pin the GitHub Actions
+
+Every third-party action is pinned to a commit SHA with its version in a comment, which Dependabot keeps updating. Majors are unchanged. Token permissions moved from the workflow to the jobs that need them, and checkouts no longer keep the token.
+## 2026-12-15: Orphaned test servers
+
+Found 227 `cashflux-server` processes (about 2.8 GB) left from earlier e2e runs, all reparented to launchd. `e2e/backend.mjs` and `e2e/regression/sv0_helpers.mjs` fall back to `go run ./cmd/cashflux-server` when `e2e/bin` is missing, and `child.kill()` only signals the go tool, which does not pass the signal on. Added `stopServer` to `e2e/server-command.mjs`: on macOS and Linux it signals the child's children with `pkill -P` before the child. Checked with a script that starts the server through the fallback: the old stop leaves the server holding its port, the new one frees it.
+## 2026-12-15: Long Monthly recap values overlapped on phones
+
+On a 390px phone, a bank-imported payee with long tokens and few spaces in the recap's "Biggest expense" cell painted over its own amount, over the next cell, and past the bottom of the card. The base `.cf-recap-val` rule already clamps to two lines (`-webkit-line-clamp: 2` with `overflow: hidden`). The C414 compact-width rule in `rules_lane3dash.go` (content width at most 966px, so every phone) set `overflow: visible` and `text-overflow: clip` on it. A clamped `-webkit-box` still lays out at two lines, so lines 3 and on painted outside the box, and the tile's `overflow: hidden` cut them off. The fix drops those two declarations, so the value wraps to two lines and then ellipsizes at every width; the span's title attribute already carries the full text, and the clamp is visual only, so screen readers still read all of it. The tile itself already grows below 966px (`grid-auto-rows: minmax(var(--cell), auto)`), and the cells already have `min-width: 0`. Wide desktops do not use this rule; at compact desktop widths only values longer than two lines change, from spilling to an ellipsis. Test: TestRecapValueStaysClampedAtNarrowWidths, which fails on the old rule.
+## 2026-12-15 — Notifications panel off-screen on phones
+
+The bell's tray (`.cf-tray`) is absolutely positioned with `right: 0` against `.notify-wrap` and sized to `min(23rem, 100vw - 1.5rem)`. On phones the bell sits mid-row in the top bar, so the tray's left edge went off-screen. Below 640px the wrapper is now `position: static`, so the tray hangs from the sticky top bar with `left`/`right` set to `var(--space-3)` and `width: auto`. Checked in a 390px frame; style test TestNotifyTrayHangsFromTheTopBarOnPhones.
+## 2026-12-23 — A test that measured the number and not the screen
+
+About a hundred and forty commits landed between ten and noon, among them the parts that will let the new
+app keep a household by itself. That stays switched off until everything it needs has landed. What we took
+from it:
+
+- A question opened behind the window it belongs to. The first repair gave it a higher layer, and its test
+  compared the two numbers and passed. In a real browser the button was still covered, because the window
+  and the question sit in different places of the page and the numbers are not compared there. Such a test
+  has to ask the browser what lies on top.
+- A test of a restore had been red for a reason of its own: it looked for a question on the hidden front of
+  a turning panel. Behind that stood a real fault, a false alarm about data that cannot be read.
+- Two checks for the same circle of imports came in one after the other, because nobody had asked who was at
+  it. One goes out again.
+- A single check that ran for thirty minutes was stopped by its limit and looked like a failure. Checks now
+  have forty-five.
+
+## 2026-12-23 — Two changes that fit together and did not compile
+
+About seventy commits landed between a quarter past eight and ten, among them the correction of debts that
+were entered with the wrong sign. It went alone, after a check of everything. What we took from it:
+
+- Two tests looked at a page a moment too early. One had been green for days and stopped the train of the
+  debts, which has nothing to do with it. Changing to the list in Studio reads the tiles again, and until
+  their values come, the old rows stand there. A test now waits for the words it asks about, not for a row.
+- Two commits changed the same helper of a test. Git merged them without a conflict, and the result did not
+  compile. The check on GitHub showed it, because it builds each commit on the newest state of the branch.
+
+## 2026-12-23 — Three tests that nobody had asked, and a limit nobody had set
+
+Workflows, documents of accounts and the example's four weeks of changes landed between three and a quarter
+past eight. All eleven packages of browser tests ran on the branch and are green. What we took from it:
+
+- One of last night's repairs changed what a goal asks for each month, and three browser tests still held the
+  old amounts. The repair had landed on green checks that do not run those tests. What changes a figure
+  of the app of today now waits for a browser run first.
+- The program that lands commits asked for a browser run only when the name of a test file said that it was
+  for the browser. Many files say it only in a line at their top. It reads that line now. Of 316 waiting
+  commits one was affected, and its tests were green.
+- A program that lists what waits had left out sixteen commits since the evening, because it knew some
+  packages of calculations and not all of them.
+- A train stopped because the tests of one package took more than ten minutes, a limit that Go sets when
+  nobody else does. No test hung: with the race detector on a busy machine they take that long.
+- Two commits were green, each by itself. Together, a test imported its own package in a circle. The second
+  had been checked before the first landed. The check of a third one showed it, before a train did.
+
+## 2026-12-23 — A money question that a test asked
+
+About fifty commits landed between midnight and three. Files and Assistant work on the kernel, the new app
+uses GoWebFrameWerks v1.21.0, and another main currency converts what it used to leave alone. What we took
+from them:
+
+- A test that came with the main currency reads the code for every number that is saved and could be an
+  amount, and fails until somebody has said what happens to it. On its first night it stopped the new
+  Workflows page: what a round-up rounds up to was saved without a currency. The answer, it counts in the
+  currency of the account that pays, also showed that Settings converted the same number by mistake.
+- Four groups of waiting commits ran together in the browser, on one tree, before the first of them
+  landed. That run took the place of four, and the trains still test everything again.
+- A commit that is checked alone runs the tests of what depends on it. A few tests read the source of
+  other packages without depending on them, so two commits were green alone and would have turned a train red.
+  Reading the results of another run stopped one of the two. The other cost a train.
+- A commit was checked together with an older version of what it builds on, and went red for a mistake that
+  was already repaired. The program that lands commits now repeats such a check and refuses nothing.
+- A screen test expected $2,140 and the page said $2,100. The page was right: estimates of the years after
+  work are rounded to whole hundreds. The test now uses an amount that rounding does not touch.
+
+## 2026-12-23 — No browser test is red
+
+About thirty commits landed between ten and midnight. What we took from them:
+
+- For the first time all eleven packages of browser tests ran to their end and none was red. The list of
+  red tests is empty. The second small group for the app of today was in that run: backups with a rate that
+  cannot be read, and paydays in the currency of each account.
+- An older version of a commit nearly landed. A newer one had been released, and both had the same title,
+  but the older title ended with a carriage return that nobody sees. The program that lands commits took
+  them for two different ones. It compares titles without such an ending now, and none of the other 240
+  waiting commits had slipped past in this way.
+- A helper that was asked what is on hold also put commits on hold, and said nothing about it. A program
+  that looks and changes at once has to say what it changed.
+- Two tests failed in the checks of commits that had nothing to do with them. One looked at a picture before
+  it was drawn. The other started a save beside its own and did not wait for it.
+- The switch that lets the new app keep a household is guarded by the program now: no commit that turns it
+  on travels until somebody has allowed that very commit.
+
+## 2026-12-22 — Exact rates, a new version of the file, and small groups for the old app
+
+About seventy commits landed between a quarter past six and ten. What we took from them:
+
+- Exchange rates are fractions now, exactly as they were typed, and no longer rounded numbers. That
+  changed the type everywhere, so commits that were green an hour earlier did not build any more. A small
+  script finds the old form in what still waits, before a check of eight minutes does.
+- What changes how the app of today saves, undoes, syncs or starts now lands in small groups, and all
+  browser tests are read before the next group. The first group is on the branch: the copy before a
+  household is replaced, version 3 of the file and the old Rules page. Its browser run has not ended yet.
+  In the part of the app itself one test is red. It measures time, and was on the list before.
+- Five tests are off the list of red ones after a run in which they passed.
+- A test for the tiles of Studio waited for the sentence above them and not for the tiles. It was red now
+  and then, in the checks of commits that had nothing to do with it.
+- A commit took tests away together with the code they tested. Asked which test proves the same now, its
+  author found three without a successor, and behind one of them a sum of sizes that could fall below
+  zero. The question costs one message.
+- A commit can be right and its test out of date: the way the settings get their device changed while a
+  test for them waited. The more commits wait, the more often that happens.
+
+## 2026-12-22 — A test that never ended, and what it hid
+
+About eighty commits landed between a quarter past four and a quarter past six. The longest stop came
+from one test:
+
+- A new browser test of the Admin page asked a server for its users, and the server of the test always
+  said that there are more. The kernel asked for ever. The run was ended after twenty minutes, and we had
+  read "no failure" where nothing had run. A run that was ended is not a run. The list now ends when a page
+  brings nobody new, and a new browser test has to run by name once before its commit may land.
+- With that repaired, all browser tests ran to their end for the first time today. Nine are red, each with
+  an owner and a reason in docs/port/RED_TESTS.md. The list may only get shorter.
+- The amount a goal asks for and the month it is reached in came from two rules, and only one of them
+  counted growth. The first is worked out with the function of the second now, and a proof shows that no
+  smaller amount is enough. The late date of the house goal in the example had another cause: a usual
+  month leaves less for it than it asks for.
+- Allocate and Home each forgot what the other counted, so Allocate offered money that Home kept back.
+  Tests now make households with every mixture of bills, goals and an amount to keep, and compare the pages.
+- The check of one commit did not build the old app and the commands that use what it changes, so a changed
+  function was first noticed on a train and stopped it for everybody. The single check is about to build them
+  as well.
+- Somebody took pictures of a commit that had been replaced hours before. The script for pictures names the
+  newer one and stops.
+
+## 2026-12-22 — Setup, Help, Health and Planning, and a check that never ended
+
+More than fifty commits landed between three and a quarter past four, and with them kernel areas that
+several pages were waiting for. What we met on the way:
+
+- A commit that a newer version replaced kept its check, which ran on to the end in a place that
+  others waited for. The queue did try to end it, but had taken it off its list a moment before.
+- Two commits went back that had nothing wrong. They were checked on top of an older version of the one
+  they need. The queue takes the newest version now, and checks first what most others wait for.
+- An invisible character between the minus and the amount kept lines from breaking there. Two tests of
+  Home found it, because they compare letter by letter. It would have been in every copied amount too,
+  so the amount stands in an element that does not break instead.
+- A page read its own data before the variable for it was set. One thread hides that in a browser, and
+  the race detector found it.
+- Old settings of the browser moved into the household's data when they were first read, and the move
+  became a step of its own that Undo took back. It is no step any more, and the old copy goes only
+  after the save is confirmed.
+- Items added to a list inside one svg are not drawn (GoWebFrameWerks#234), so each ribbon of the money
+  flow is a drawing of its own.
+- Pictures of pages were taken while something still moved. They wait until all is at rest now, and
+  GitHub takes them for everybody. Texts that stay invisible are reported.
+
+## 2026-12-22 — A narrow door, and what stood in it
+
+About a hundred commits landed between eleven and three. GitHub runs twenty jobs at once for us, and
+that is the limit now. What we learned about it:
+
+- GitHub takes checks in the order they come. Thirty open checks meant that the commit everybody
+  waited for stood behind twenty-nine others, whatever our own list said. At most sixteen are open at
+  once now, and the first of the order pass them.
+- Two pages that land on the same day change neighbouring lines of `pages.go`, and one of them had to
+  be made again. Setup was made again three times that way. The queue now puts such lines together
+  when each side only adds or replaces its own entry, and the result gets the whole check.
+- A failed test run printed its last sixty lines. When a package early in the alphabet broke, those
+  were all packages that had passed, and three commits went back without a reason. The gate prints
+  what failed.
+- One commit on the list of those that travel alone was waiting for others, and no train left for
+  five minutes. A list that lets one commit go first must not stop the rest.
+
+The browser tests of the old screens had not run for the branch at all: 42 failed. Most held rules
+that had changed for good reasons. A few were faults, among them amounts in another currency counted
+as if they were the account's own (#702, #703), an import that did not say why nothing was sent (#701)
+and settings of one household that could come back in another (#710, older than the port).
+
+A test of setup looked for commands with a field called `Whole` and found a bar of the Budgets page
+that has one too. A test that reads source has to say which type it means.
+
+## 2026-12-22 — Failures that were not about the commit
+
+Pages land in number now: Household, Activity, Files, Loans, Credit, Rules, Plans, Fix my finances and
+the pages people make themselves. What stopped them this morning was mostly not in the pages.
+
+- Tests waited in vain for text on machines with many processors. A browser has one thread, so page
+  tests run on one processor now, and most of those failures went away. The ones that stayed were
+  real. A run on all processors, once a day, will look for data races.
+- Fields that suggest names lost letters while somebody typed. The widget's new version repairs that.
+  It built its options while the page was being drawn, so our picker hands them over a moment later.
+- The check of one commit had become too narrow: it tested only the packages a commit touches, and
+  whatever imports them broke in the train instead. The packages that import them come along again
+  with the next train.
+- A commit was green alone and never left, because it was recorded as needing one whose content had
+  landed under another name. The queue should say so instead of waiting in silence.
+
+## 2026-12-22 — One program for the queue
+
+Every agent used to wait for its own commit, and forty waiting scripts kept the computer busy. One
+program does it now, `scripts/port-train.py`. `scripts/port-commit.sh` takes the picture, writes a
+ticket and ends. Between midnight and nine the branch got about eighty commits, most of them in the
+two hours after this change.
+
+What held trains up was rarely the commits themselves:
+
+- A real lock-up. A form closed inside the task that saved it, and the task waited for the form to go
+  (GoWebFrameWidgets#236). It only showed on slow machines. The form closes first now.
+- Tests that held a field in their hands while it was drawn anew, and went on typing into the old one.
+  The test helper looks the field up again now, and a drawer's field comes before the page's.
+- Tests that pressed the button of the page behind the drawer, because both have the same name.
+- Pages with one name for two things. A rename to "Shell" changes nothing when "Shell 47" is shown as
+  "Shell" already. The test was wrong there, and the page right.
+
+Looking at a failing test for a mistake of the page first paid off twice: the credit view named no
+currency when a rate was missing, and Imports offered "Import a file" to people who may only look.
+
+GitHub's machines are the limit now. So a commit that is checked alone gets the tests of the packages
+it touches, and the train gets everything. That is safe because only a train can move the branch.
+
+Next: the design of lists, records and boards lands, and the pages that wait for it.
+
+## 2026-12-22 — Trains: only what was checked may land
+
+About forty agents commit to one branch. First each commit was checked on this computer, which had
+neither the time nor the disk for it, so CI took over: a script takes a picture of the files, CI
+checks it, and the branch moves when it is green.
+
+That broke the branch within hours. Home used names of the dashboard's area that another commit
+renamed. Each had passed on its own base, and nobody had checked them together. The rule is now that
+the tree that was checked is the tree that lands. To make that affordable, waiting commits travel
+together: one check for all of them, on top of the present tip. The commits that the errors name are
+taken out and the others leave again. The first train brought 16 commits.
+
+One check for each commit had also filled the queue of runners, about 35 waiting and three running.
+A check now skips the app of today, TLA+ and Lean when the commit cannot change them. The port
+branch itself still gets everything.
+
+Tests that failed by chance cost the most. Two causes are found. Tests pressed a button while it
+still showed that it was busy, which a person cannot do either; they wait for it now. And the part
+that keeps the focus in a changing list was written by events and read by an effect at the same time.
+The repair of that one is in the next train. More may be left: tests that wait for a saved record
+still fail now and then on the Accounts page.
+
+Next: the first versions of Accounts, To-do, Budgets and Help, and the debt fixes that were held up.
+
+## 2026-12-22 — A standard for money, and one agent for each page
+
+The kernel agents kept finding wrong figures, and each was judged on its own. `docs/adr/0002-money.md`
+now says what right means: one sign for every account, exact amounts, rounding once, books that tie
+out, nothing hidden, and history that does not change by itself. A money bug comes before all other
+work.
+
+The worst one was the sign of debts (#530). Cards kept what is owed as a positive amount while the
+transaction form wrote purchases as negative ones, so buying something made the debt smaller. New
+cards have one sign now. Cards that exist need a repair, which may only run with a copy to go back
+to, says what it changes, and is the same on two devices. It is being built and is not in yet.
+
+Every page has its own agent now. To keep about thirty of them out of one file, each page got an
+empty package and its line in `pages.go` first. An agent studies the old page, designs the new one,
+waits for a review, and builds it once the kernel has what the page needs.
+
+CI failed twice in the test of the Events page. One was a data race in our own code that keeps the
+focus in a changing list. The gate had printed only the end of the report, where the cause is not; it
+prints the start now, and `scripts/port-race.sh` runs the race detector in WSL, because Go has none
+for Windows on ARM.
+
+Next: the repair of old cards, the first pages after Events, and a second look at every calculation
+of interest, investments and tax.
+
+## 2026-12-21 — One kit for many builders
+
+Reviewed the to-do list, the dashboard, Budgets and net worth in the kernel. The logic holds up; what had started to drift was the interfaces: ids in fields that do not say so, a page that passes in a saved preference the kernel could read, a page query with a name of its own. The ADR now decides these.
+
+The first four designs came back and asked for the same parts in different shapes: three kinds of row, two amount inputs, three spellings for "open a new record". `docs/port/KIT.md` gives each part one shape before anybody builds a page with it, and the design language lists the words pages use in addresses, because pages link into each other. Two agents build the kit; page builders start after it.
+
+CI found two problems this machine cannot show. It has no race detector, and it is fast: one test changed variables a loading goroutine could still read, and one pressed Undo in a message that was just being replaced. Both were the tests' fault.
+
+Next: finish the kit, then the dashboard, Budgets, To-do and Accounts pages.
+
+## 2026-12-21 — The first rebuilt page, and four kernel agents at once
+
+Four agents move business logic into `internal/kernel` in one checkout. Each owns its areas, the
+area packages exist from the start so nobody edits a shared file, and `scripts/port-commit.sh`
+checks every commit alone in a clean tree before it is pushed. Worktrees were the first choice but
+need symbolic links, which this Windows account may not make.
+
+Events is the reference for all pages to come. What it taught:
+
+- A reload must not redraw what is on screen. The first version lost a half-filled form whenever
+  anybody saved anything, because a resource forgets its value while it loads and again when it
+  fails. `design.Data` now remembers the newest value.
+- Undo belongs to the last change only. With two messages up, the older Undo could only fail.
+- A command must outlive the drawer that started it, so it runs for the app and not for the form.
+- The drawer closes only after the form has agreed, and opens when its form can be drawn, so that
+  the caret starts in the first field.
+- The place where overlays are drawn has to be in the host page. Drawn by the app, it came too late
+  for a drawer opened by the address.
+
+Seven gaps went to GoWebFrameWidgets (#192 to #196) and GoWebFrameWerks (#211, #212).
+
+Next: a design for each page, and the pages themselves as their areas are finished.
+
+## 2026-12-21 — Events on the kernel
+
+Events is the first area on the kernel and the example for the rest. Moving it turned up six defects (#503). The old screen now calls the kernel, and the code it replaced is gone. The end date is now the last day of the event, because that is what the form asks for and what "View transactions" already showed.
+
+Not checked in a browser yet.
+
+## 2026-12-21 — The kernel
+
+Adding a transaction used to save the row and then make up to five more writes, each of which could fail by itself. The kernel runs a command as a plan on a consistent view, adds the consequences, checks the invariants and commits everything only if nothing else was written since. The version it checks is the store's own change cursor, which already moves inside every SQL transaction, so writes by the old code are noticed too.
+
+The model has 191,208 states and no violation. Four broken configurations, each with one guard switched off, all fail, so each guard is needed.
+
+Left to do: the old follow-up work after a new transaction still runs after the commit, in `appstate.AfterKernelCommit`, until each part becomes a reaction.
+
+## 2026-12-21 — Exact money
+
+A probe of the old conversion found 3,064 of 1.6 million results a cent off, because rates went through binary floating point. `money.Rate` reads a stored rate as the decimal number that was typed and rounds once.
+
+The rules are proved in Lean 4 without Mathlib: rounding is never more than half a unit off, is symmetric, keeps order and leaves whole amounts alone; the parts of a divided amount add up to it; converting many amounts drifts by at most half a unit each. `Vectors.lean` writes 5,407 results from the proved definitions and the Go tests compare against them. The new conversion takes about 1 µs, which the performance phase should look at.
+
+## 2026-12-21 — Component map for the port
+
+`docs/port` lists what replaces each component. Shared components, and page components with their own drawing or browser code, were mapped by hand. A script mapped the other 1,026 from the parts they use, so those rows are a starting point for the page redesigns. The generator checked that every widget named exists in GoWebFrameWidgets v0.15.3.
+
+## 2026-12-21 — Stand-ins for missing widgets
+
+The move to GoWebFrameWerks needs a replacement for every component. Most exist in GoWebFrameWidgets. Twelve do not, and were filed there as #179 to #190. Markdown is an open request on GoWebFrameWerks (#197). `internal/stopgap` holds our own version of each until those ship.
+
+They follow the Widgets conventions, so moving to the real widget should be a one-line change per call. They render on the server and are tested with the native test kit. The only browser-specific code is one small file that gets an element handle for the intersection observer.
+
+- Reading the current code changed two decisions. The receipt viewer is only a dialog with an image, so it needs nothing custom. The share bar needed status colours and clickable parts, because the budget, health and dashboard bars use both.
+- `Markdown` builds elements from the parsed text instead of setting HTML, so it needs no sanitizer. An image becomes a link, because loading one tells its server that the page was read.
+- The test kit does not redraw a hydrated page after navigating, so the spotlight's page-change test mounts it beside a working router.
+
+Not done yet: nobody has looked at these in a browser, and no page uses them.
+
 ## 2026-12-14 — Prepare v1.19.162
 
 Integrated #279–#282 and #284–#287 with the contributor history intact. Verified the merge contents against the combined review checkout. The server, store, account and transaction package checks, focused screen tests and browser storage tests passed. Two picker scenarios timed out under parallel load and each passed twice in isolation. The local production suite timed out in the device erase scenario. Check both CI production shards before publishing the tag.

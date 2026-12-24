@@ -1,0 +1,109 @@
+// SPDX-License-Identifier: MIT
+
+//go:build !js || !wasm
+
+package debt_test
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/router"
+
+	"github.com/monstercameron/CashFlux/internal/kernel/debt"
+	"github.com/monstercameron/CashFlux/internal/money"
+	page "github.com/monstercameron/CashFlux/internal/webui/pages/debt"
+	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
+)
+
+func TestOneDebt(t *testing.T) {
+	canPay := func(s *webuitest.Screen) bool {
+		for _, button := range s.QueryAll(`[role="dialog"] button`) {
+			if button.Text() == "Pay" {
+				return true
+			}
+		}
+		return false
+	}
+	s := household(t).open(t, "/debt?open=sapphire")
+	says(t, s, "Sapphire Card is paid off in December 2027.", "in interest until then.", "$290 by Jan 5", "24.99%", "Year by year", "2027")
+	if !canPay(s) {
+		t.Error("the next payment cannot be made")
+	}
+	s = household(t).open(t, "/debt?extra=300&open=sapphire")
+	says(t, s, "Sapphire Card is paid off in September 2027.", "$390 by Jan 5", "2 debts gone")
+	if canPay(s) {
+		t.Error("a payment of a plan that is only tried can be made")
+	}
+}
+
+func TestADebtThatIsNotThere(t *testing.T) {
+	s := household(t).open(t, "/debt?open=nobody")
+	s.WaitFor("the drawer", func() bool { return len(s.QueryAll(`[role="dialog"]`)) > 0 })
+}
+
+func TestViewsOfOtherPages(t *testing.T) {
+	b := household(t)
+	view := func(says string) func(context.Context, *router.Context) h.Node {
+		return func(context.Context, *router.Context) h.Node { return h.P(h.T(says)) }
+	}
+	s := b.app.Open(t, "/debt", "/debt?view=loans&open=nobody", page.With(b, page.Views{Loans: view("the loans"), Cards: view("the cards")}), page.Copy)
+	says(t, s, "the loans", "Plan", "Loans", "Cards")
+	s.Press("tab", "Cards")
+	says(t, s, "the cards")
+}
+
+func usd(minor int64) money.Money { return money.New(minor, "USD") }
+
+func fill(s *webuitest.Screen, values ...string) {
+	for i := 0; i < len(values); i += 2 {
+		s.Fill(values[i], values[i+1])
+		s.Field(values[i]).Change(values[i+1])
+	}
+}
+
+func TestOneNewLoan(t *testing.T) {
+	done := time.Date(2030, time.March, 15, 0, 0, 0, 0, time.UTC)
+	loan := debt.Combined{Ready: true, Names: []string{"Sapphire Card", "Everyday Card"}, Borrowed: usd(3_240_00), Payment: usd(76_12), Now: usd(115_00), Above: usd(0), Done: done, Ends: true, SavedEnds: true}
+	for want, change := range map[string]func(*debt.Combined){
+		"Combining these 2 debts costs $435 less, the fee included.You are done in March 2030, 1 month sooner.The new loan is $3,240, in 48 payments of $76.12.The minimums of these debts are $115 a month now.": func(c *debt.Combined) {
+			c.Cost, c.Difference, c.Time, c.By = debt.Less, usd(435_00), debt.Less, debt.Span{Months: 1}
+		},
+		"costs $80 more, the fee included.You are done in March 2030, 2 months later.": func(c *debt.Combined) {
+			c.Cost, c.Difference, c.Time, c.By = debt.More, usd(80_00), debt.More, debt.Span{Months: 2}
+		},
+		"costs the same, the fee included.You are done in March 2030, as with your plan.": func(c *debt.Combined) { c.Cost, c.Time = debt.Equal, debt.Equal },
+		"You would pay $20 a month more than in your plan.":                               func(c *debt.Combined) { c.Above = usd(20_00) },
+		"With this loan your debts are never paid off.":                                   func(c *debt.Combined) { c.Ends = false },
+		"With this loan you are done in March 2030. With your plan you never are.":        func(c *debt.Combined) { c.SavedEnds = false },
+	} {
+		t.Run(want, func(t *testing.T) {
+			b := household(t)
+			b.combined = loan
+			b.combined.Cost, b.combined.Time = debt.Equal, debt.Equal
+			change(&b.combined)
+			s := b.open(t, "/debt?open=combine")
+			says(t, s, "Compare one new loan", "enter what the lender offers", "Check first:")
+			fill(s, "Interest a year", "9.9", "Number of monthly payments", "48")
+			says(t, s, want)
+		})
+	}
+}
+
+func TestAnotherDebt(t *testing.T) {
+	for want, answer := range map[string]debt.Estimate{
+		"At $150 a month it is paid off in January 2030.That is 37 payments, with $1,531 in interest.": {Ready: true, Ends: true, Done: time.Date(2030, time.January, 22, 0, 0, 0, 0, time.UTC), Interest: usd(1_531_00), Count: 37},
+		"At $150 a month it is never paid off.It takes more than $173 a month.":                        {Ready: true, Needed: usd(173_00)},
+	} {
+		t.Run(want, func(t *testing.T) {
+			b := household(t)
+			b.estimated = answer
+			s := b.open(t, "/debt?open=estimate")
+			says(t, s, "Work out another debt", "Nothing is saved.")
+			fill(s, "You owe", "4000", "Interest a year", "22", "You pay a month", "150")
+			says(t, s, want)
+		})
+	}
+}

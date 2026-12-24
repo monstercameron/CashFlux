@@ -7,6 +7,7 @@
 package tasksort
 
 import (
+	"slices"
 	"sort"
 	"strings"
 
@@ -58,14 +59,16 @@ func OrderBy(tasks []domain.Task, mode Mode) []domain.Task {
 	if mode == ModeSmart {
 		return Order(tasks)
 	}
-	out := make([]domain.Task, len(tasks))
-	copy(out, tasks)
-	// Manual mode is the user's own drag order — pure Task.Order, no open-first reflow, so a
-	// task stays exactly where it was dropped (stable for equal Order values).
+	// Manual mode is the user's own drag order: pure Task.Order, no open-first reflow, so a
+	// task stays exactly where it was dropped. Tasks never dragged share a position and keep
+	// the smart order among themselves.
 	if mode == ModeManual {
+		out := Order(tasks)
 		sort.SliceStable(out, func(i, j int) bool { return out[i].Order < out[j].Order })
 		return out
 	}
+	out := make([]domain.Task, len(tasks))
+	copy(out, tasks)
 	sort.SliceStable(out, func(i, j int) bool {
 		ti, tj := out[i], out[j]
 		if oi, oj := ti.Status == domain.StatusOpen, tj.Status == domain.StatusOpen; oi != oj {
@@ -123,7 +126,8 @@ func Order(tasks []domain.Task) []domain.Task {
 }
 
 // Reorder moves src to target's slot among their shared sibling group (tasks with the same
-// ParentID), reassigning sequential Order values (0,1,2,…) to that whole group so the manual
+// ParentID): dragged up, it lands before target, dragged down, after it, so every slot from the
+// first to the last can be reached. It does so by reassigning sequential Order values (0,1,2,…) to that whole group so the manual
 // order is dense and stable. It returns the tasks whose Order changed (with Order updated) —
 // the caller persists them — and ok=false when src==target, either id is missing, or the two
 // are not siblings. Pure: the input slice is not modified.
@@ -150,22 +154,18 @@ func Reorder(tasks []domain.Task, srcID, targetID string) ([]domain.Task, bool) 
 			group = append(group, t)
 		}
 	}
-	sort.SliceStable(group, func(i, j int) bool { return group[i].Order < group[j].Order })
+	group = OrderBy(group, ModeManual)
 	order := make([]string, 0, len(group))
-	for _, t := range group {
+	slot := 0
+	for i, t := range group {
+		if t.ID == targetID {
+			slot = i
+		}
 		if t.ID != srcID {
 			order = append(order, t.ID)
 		}
 	}
-	// Insert src just before the target (src takes target's slot; target shifts down).
-	ti := 0
-	for i, id := range order {
-		if id == targetID {
-			ti = i
-			break
-		}
-	}
-	order = append(order[:ti:ti], append([]string{srcID}, order[ti:]...)...)
+	order = slices.Insert(order, slot, srcID)
 	pos := make(map[string]int, len(order))
 	for i, id := range order {
 		pos[id] = i

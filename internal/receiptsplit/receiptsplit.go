@@ -17,13 +17,16 @@
 package receiptsplit
 
 import (
+	"slices"
+
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 // LineItem is one extracted receipt line: a display name, optional pre-resolved
-// category, and printed cost as a positive magnitude (the sign is taken from the
-// target transaction, so callers pass the amount as it reads on the receipt).
+// category, and the amount as it reads on the receipt. Lines may be positive or, as
+// on a statement, negative; a line against the sign of all of them together is a
+// discount or a deposit that was returned.
 type LineItem struct {
 	Name       string
 	CategoryID string
@@ -39,7 +42,7 @@ type Target struct {
 
 // MatchFunc resolves a line-item name to an existing category id, or "" when no
 // category is confidently assigned. The caller wires this to the rules engine
-// (rules.FirstMatch / appstate categorization); keeping it a function parameter
+// (rules.Category); keeping it a function parameter
 // keeps this package pure and independently testable.
 type MatchFunc func(name string) string
 
@@ -79,10 +82,21 @@ func Propose(items []LineItem, target Target, match MatchFunc) (Proposal, bool) 
 
 	// Work in the transaction's sign. An expense transaction is negative, while
 	// receipt line costs read positive; align every split to the transaction's sign
-	// so the magnitudes add up to the transaction amount rather than cancelling it.
+	// so they add up to the transaction amount rather than cancelling it.
 	sign := int64(1)
 	if target.Amount.Amount < 0 {
 		sign = -1
+	}
+	var receiptMag int64
+	for _, it := range items {
+		var err error
+		if receiptMag, err = money.Add(receiptMag, it.Amount.Amount); err != nil {
+			return Proposal{}, false
+		}
+	}
+	lineSign := int64(1)
+	if receiptMag < 0 {
+		lineSign, receiptMag = -1, -receiptMag
 	}
 
 	// Group matched line magnitudes by category, preserving first-seen order for a
@@ -90,11 +104,8 @@ func Propose(items []LineItem, target Target, match MatchFunc) (Proposal, bool) 
 	// transaction's own category is folded into the remainder (the parent line).
 	order := make([]string, 0, len(items))
 	byCat := make(map[string]int64)
-	var receiptMag int64 // sum of ALL line magnitudes (for the mismatch note)
 	matchedLines := 0
 	for _, it := range items {
-		mag := abs(it.Amount.Amount)
-		receiptMag += mag
 		cat := it.CategoryID
 		if cat == "" && match != nil {
 			cat = match(it.Name)
@@ -105,9 +116,13 @@ func Propose(items []LineItem, target Target, match MatchFunc) (Proposal, bool) 
 		if _, seen := byCat[cat]; !seen {
 			order = append(order, cat)
 		}
-		byCat[cat] += mag
+		byCat[cat] += lineSign * it.Amount.Amount
 		matchedLines++
 	}
+
+	// A category that discounts take to zero or below is not a part of the charge. What
+	// is left of it lands on the transaction's own category.
+	order = slices.DeleteFunc(order, func(c string) bool { return byCat[c] <= 0 })
 
 	// Nothing matched a distinct category: a lone remainder line on the parent
 	// category is no different from an unsplit transaction — don't propose.

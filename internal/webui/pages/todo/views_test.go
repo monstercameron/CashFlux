@@ -1,0 +1,122 @@
+// SPDX-License-Identifier: MIT
+
+//go:build !js || !wasm
+
+package todo_test
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/kernel/tasks"
+	page "github.com/monstercameron/CashFlux/internal/webui/pages/todo"
+)
+
+func TestBoard(t *testing.T) {
+	app, api := household(t, task("Pay the bill", due(0)), task("Buy filters"), task("Sort receipts", done))
+	s := open(t, app, api, "/todo")
+	s.Press("button", "Board")
+	s.WaitFor("the lanes", has(s, "Important 0Normal 2Low 0"))
+	// It starts with the first priority that has something in it.
+	s.WaitFor("the to-dos", has(s, "Due today"))
+	s.Press("button", "More for Buy filters")
+	s.Press("menuitemradio", "Important")
+	s.WaitFor("the new counts", has(s, "Important 1Normal 1Low 0"))
+	s.Press("button", "Important 1")
+	s.WaitFor("the other lane", has(s, "Buy filters"))
+	s.Press("button", "Low 0")
+	s.WaitFor("the empty lane", has(s, "Nothing here"))
+}
+
+func TestCalendar(t *testing.T) {
+	app, api := household(t, task("Pay the bill", due(0)), task("Call the bank", due(0)), task("Sort receipts", due(-2)), task("Renew the pass", due(9)), task("Book the dentist", due(20)))
+	s := open(t, app, api, "/todo?view=calendar")
+	s.WaitFor("the whole month", has(s, "Due Mar 27 1Renew the pass"))
+	s.WaitFor("today", has(s, "Due today 2"))
+	s.WaitFor("a late one, whose heading has said the day", has(s, "Due Mar 16 1Sort receiptsLate"))
+	s = open(t, app, api, "/todo?view=calendar&day=2026-03-27")
+	s.WaitFor("the chosen day", has(s, "Due Mar 27 1"))
+	if strings.Contains(s.Text(), "Call the bank") {
+		t.Error("another day is on the list")
+	}
+	s.Press("button", "Show the whole month")
+	s.WaitFor("the other days", has(s, "Call the bank"))
+	s = open(t, app, api, "/todo?view=calendar&day=2026-03-28")
+	s.WaitFor("a free day", has(s, "Nothing is due on this day"))
+	s.Press("button", "Next month")
+	s.WaitFor("everything in that month", has(s, "Due Apr 7 1Book the dentist"))
+	s.Press("button", "Next month")
+	s.WaitFor("a free month", has(s, "Nothing is due in this month"))
+}
+
+func TestSavedViews(t *testing.T) {
+	app, api := household(t, task("Pay the bill", important), task("Buy filters"))
+	s := open(t, app, api, "/todo?priority=high")
+	s.WaitFor("the filter to be named", has(s, "Priority: Important"))
+	s.WaitFor("the other one to go", lacks(s, "Buy filters"))
+	s.Press("button", "Filters, 1 filter on")
+	s.WaitFor("the number", has(s, "Show 1 to-do"))
+	s.Press("button", "Save this view")
+	s.Fill("Name", "What matters")
+	s.Press("button", "Save")
+	s.WaitFor("the message", has(s, "View saved"))
+	s.WaitFor("the view to be the active one", has(s, "Forget this view"))
+
+	s = open(t, app, api, "/todo?open=filters")
+	s.Field("Saved views").Change("What matters")
+	s.WaitFor("its filter", has(s, "Priority: Important"))
+	s.WaitFor("the drawer to stay", has(s, "Show 1 to-do"))
+	s.Press("button", "Forget this view")
+	s.WaitFor("the message", has(s, "View forgotten"))
+	s.Press("button", "Undo")
+	s.WaitFor("the view to return", has(s, "Forget this view"))
+}
+
+func TestAddWhatWasSearched(t *testing.T) {
+	app, api := household(t, task("Buy filters"))
+	s := open(t, app, api, "/todo?q=Renew+the+pass")
+	s.Press("button", "Add “Renew the pass” as a to-do")
+	s.WaitFor("the message", has(s, "To-do added"))
+	s.WaitFor("the to-do", has(s, "No day 1Renew the pass"))
+}
+
+func TestOneRecord(t *testing.T) {
+	app, api := household(t, task("Update the balance", func(t *domain.Task) { t.RelatedType, t.RelatedID = tasks.ToAccount, "checking" }), task("Buy filters"))
+	s := open(t, app, api, "/todo?account=checking")
+	s.WaitFor("its to-do", has(s, "Update the balance"))
+	s.Press("button", "Remove About Everyday checking")
+	s.WaitFor("all to-dos", has(s, "Buy filters"))
+}
+
+func TestSuggestions(t *testing.T) {
+	app, api := household(t, task("Buy filters"))
+	old := today.AddDate(0, -6, 0)
+	kerneltest.Seed(t, app.Fixture, kernel.Accounts,
+		domain.Account{ID: "loan", Name: "Car loan", Currency: "USD", BalanceAsOf: old, Class: domain.ClassLiability, Type: domain.TypeLoan},
+		domain.Account{ID: "savings", Name: "Rainy day", Currency: "USD", BalanceAsOf: old, Class: domain.ClassAsset, Type: domain.TypeSavings})
+	s := app.Open(t, "/todo", "/todo", page.Page(api), page.Copy)
+	s.Press("button", "Suggested for you 2")
+	s.WaitFor("both", has(s, "Update the balance of Car loan"))
+	add := s.QueryAll(`[data-group="suggested"] [role="group"] button`)
+	s.User.Click(add[0])
+	s.WaitFor("the message", has(s, "To-do added"))
+	s.WaitFor("the rest", has(s, "Suggested for you 1"))
+	s.WaitFor("the added one to go", func() bool { return len(s.QueryAll(`[data-group="suggested"] [role="group"] button`)) == 2 })
+	s.Press("button", "Not now")
+	s.WaitFor("the message", has(s, "Hidden for 30 days"))
+	s.WaitFor("the list to stand alone", lacks(s, "Suggested for you"))
+}
+
+func TestViewersGetNoSuggestions(t *testing.T) {
+	app, api := household(t, task("Buy filters"))
+	kerneltest.Seed(t, app.Fixture, kernel.Accounts, domain.Account{ID: "loan", Name: "Car loan", Currency: "USD", BalanceAsOf: today.AddDate(-1, 0, 0), Class: domain.ClassLiability, Type: domain.TypeLoan})
+	app.Identity.Become(domain.RoleViewer)
+	s := open(t, app, api, "/todo")
+	s.WaitFor("the list", has(s, "Buy filters"))
+	if strings.Contains(s.Text(), "Suggested") {
+		t.Error("a viewer is offered to-dos to add")
+	}
+}

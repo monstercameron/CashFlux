@@ -139,8 +139,8 @@ func TestIdleAutosaveDuringHostedHydrationDoesNotRaiseUnsavedBanner(t *testing.T
 	// Idle boot/ticker save while hosted hydration is still checking the server
 	// must stay silent and not flash "Changes aren't saved yet".
 	save()
-	scheduleNotifyCatchUp()
-	time.Sleep(50 * time.Millisecond)
+	runNotifyCatchUp()
+	time.Sleep(notifySettle + 50*time.Millisecond)
 	f.Stabilize()
 	if cloudTestID(f, "div", "unsaved-changes") != nil {
 		t.Fatal("idle autosave or notify catch-up during hosted hydration raised persist failure banner")
@@ -229,7 +229,7 @@ func TestSupersededTabRefusesV2Sync(t *testing.T) {
 	if _, err := adapter.ExportRedactedJSON(); !errors.Is(err, errTabSuperseded) {
 		t.Fatalf("superseded export error = %v", err)
 	}
-	if err := adapter.ApplyRemoteChanges([]store.RecordChange{{}}); !errors.Is(err, errTabSuperseded) {
+	if err := adapter.ApplyRemoteChanges([]store.RecordChange{{}}, nil); !errors.Is(err, errTabSuperseded) {
 		t.Fatalf("superseded apply changes error = %v", err)
 	}
 	if err := adapter.ApplyRemoteSnapshot([]byte(`{"schemaVersion":1}`)); !errors.Is(err, errTabSuperseded) {
@@ -274,6 +274,19 @@ func TestFinishedV2CycleKeepsTheRebindDecisionVisible(t *testing.T) {
 	if got := loadSyncStatus(); got.State != "syncing" || got.Pending != 1 {
 		t.Fatalf("status with this account's queued work = %+v, want syncing with one pending", got)
 	}
+	// Another device has a newer version: nothing is synced, and every screen has to say so.
+	saveSyncQueue(nil)
+	publishV2SyncStatus(syncengine.StatusSnapshot{Phase: syncstate.PhaseNewerApp, Message: syncengine.ErrNewerApp.Error()})
+	if got := loadSyncStatus(); got.State != string(syncstate.PhaseError) || got.Message != syncengine.ErrNewerApp.Error() {
+		t.Fatalf("status with a newer app elsewhere = %+v, want an error that says so", got)
+	}
+	if got := syncStatusLabel(); got == "Synced" {
+		t.Fatalf("the label with a newer app elsewhere is %q", got)
+	}
+	if _, _, ok := syncChipFace(loadSyncStatus().State); !ok {
+		t.Fatal("the sync chip is hidden while a newer app elsewhere stops sync")
+	}
+	saveSyncQueue([]queuedSyncMutation{{UserID: "fixpull-account", WorkspaceID: "fixpull-workspace", Dataset: `{}`}})
 	setSyncStatus(syncStatus{State: "conflict", LegacyConflict: true, Pending: 1, Message: "client copy retained"})
 	publishV2SyncStatus(synced)
 	if got := loadSyncStatus(); got.State != "conflict" || !got.LegacyConflict || got.Pending != 1 {

@@ -50,6 +50,12 @@ type RuleConfig struct {
 	// from JSON when both are zero so older payloads round-trip unchanged.
 	QuietStartMin int `json:"quietStartMin,omitempty"`
 	QuietEndMin   int `json:"quietEndMin,omitempty"`
+	// QuietOff switches quiet hours off and keeps the window for the next time.
+	QuietOff bool `json:"quietOff,omitempty"`
+
+	// LimitIn maps ruleID → the main currency at the time a threshold of money was saved. Earlier
+	// versions did not say, and read every currency as if it had cents (#649).
+	LimitIn map[string]string `json:"limitIn,omitempty"`
 
 	// DigestCadence selects how often the spending digest is generated
 	// ("weekly" or "monthly"). Empty is treated as weekly (C416). Omitted from
@@ -63,7 +69,7 @@ func (c RuleConfig) MemberFor(ruleID string) string { return c.Members[ruleID] }
 
 // QuietHoursEnabled reports whether a non-empty do-not-disturb window is set.
 func (c RuleConfig) QuietHoursEnabled() bool {
-	return c.QuietStartMin != c.QuietEndMin
+	return !c.QuietOff && c.QuietStartMin != c.QuietEndMin
 }
 
 // InQuietHours reports whether the local clock time of t falls inside the
@@ -71,7 +77,7 @@ func (c RuleConfig) QuietHoursEnabled() bool {
 // disables quiet hours. The window is half-open [start, end) and may wrap past
 // midnight. It shares Rule.InQuietHours so the config and per-rule math agree.
 func (c RuleConfig) InQuietHours(t time.Time) bool {
-	return Rule{QuietStartMin: c.QuietStartMin, QuietEndMin: c.QuietEndMin}.InQuietHours(t)
+	return !c.QuietOff && Rule{QuietStartMin: c.QuietStartMin, QuietEndMin: c.QuietEndMin}.InQuietHours(t)
 }
 
 // EffectiveDigestCadence returns the configured digest cadence, defaulting to

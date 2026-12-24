@@ -16,6 +16,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/toolperm"
 )
 
 func assistantTasksApp(t *testing.T, tasks ...domain.Task) *appstate.App {
@@ -47,7 +48,7 @@ func TestAssistantCompleteTaskRegisteredOnceAndMutating(t *testing.T) {
 	for _, tool := range buildChatTools(app, "USD", currency.Rates{Base: "USD"}, aicontext.TierFull) {
 		if tool.spec.Function.Name == "complete_task" {
 			count++
-			if !tool.mutates || tool.preview == nil || !strings.Contains(string(tool.spec.Function.Parameters), `"task_id"`) {
+			if tool.effect() != toolperm.EffectWrite || tool.preview == nil || !strings.Contains(string(tool.spec.Function.Parameters), `"task_id"`) {
 				t.Fatal("completion lost approval gating or exact-ID parameter")
 			}
 		}
@@ -62,11 +63,16 @@ func TestAssistantCompleteTaskCanonicalRecurrenceAndRetry(t *testing.T) {
 	task.Recurrence = domain.CadenceMonthly
 	task.Due = time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC)
 	task.Notes, task.ReminderLeadDays = "Keep the series", 3
+	// Finished late, the series goes on at its first day that is not past (#528).
+	next := task.Due.AddDate(0, 1, 0)
+	for today := time.Now().Format("2006-01-02"); next.Format("2006-01-02") < today; {
+		next = next.AddDate(0, 1, 0)
+	}
 	app := assistantTasksApp(t, task)
 	tool := assistantCompleteTool(app)
 	raw := json.RawMessage(`{"task_id":"monthly"}`)
 	preview := tool.preview(raw)
-	for _, want := range []string{"monthly", "Review bills", "next monthly", "2026-11-01"} {
+	for _, want := range []string{"monthly", "Review bills", "next monthly", next.Format("2006-01-02")} {
 		if !strings.Contains(preview, want) {
 			t.Fatalf("preview %q lacks %q", preview, want)
 		}
@@ -84,7 +90,7 @@ func TestAssistantCompleteTaskCanonicalRecurrenceAndRetry(t *testing.T) {
 				t.Fatal("original occurrence stayed open")
 			}
 		} else if got.Status != domain.StatusOpen || got.Recurrence != task.Recurrence || got.Title != task.Title ||
-			got.Notes != task.Notes || got.ReminderLeadDays != task.ReminderLeadDays || !got.Due.Equal(task.Due.AddDate(0, 1, 0)) {
+			got.Notes != task.Notes || got.ReminderLeadDays != task.ReminderLeadDays || !got.Due.Equal(next) {
 			t.Fatalf("incorrect canonical successor: %+v", got)
 		}
 	}

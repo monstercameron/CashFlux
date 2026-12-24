@@ -10,7 +10,6 @@ var notifAsstKeys = Catalog{
 	// A bill-due alert whose due date is the current day (0 days remaining, not yet
 	// past). Replaces the awkward "Due in 0 days"; the "Overdue by N days" wording
 	// still covers past-due alerts.
-	"notifications.dueToday": "Due today.",
 }
 
 func init() {

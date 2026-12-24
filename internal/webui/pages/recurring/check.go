@@ -1,0 +1,209 @@
+// SPDX-License-Identifier: MIT
+
+package recurring
+
+import (
+	"context"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
+
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
+)
+
+// The groups of the drawer that start closed.
+const (
+	weakGroup   = "weak"
+	hiddenGroup = "hidden"
+)
+
+func (s sheet) rise(itemID string) *recurring.PriceRise {
+	if i := slices.IndexFunc(s.Review.Prices, func(r recurring.PriceRise) bool { return r.ItemID == itemID }); i >= 0 {
+		return &s.Review.Prices[i]
+	}
+	return nil
+}
+
+func (s sheet) found(signature string) *recurring.Found {
+	for _, all := range [][]recurring.Found{s.Review.Found, s.Review.Weak} {
+		if i := slices.IndexFunc(all, func(f recurring.Found) bool { return f.Signature == signature }); i >= 0 {
+			return &all[i]
+		}
+	}
+	return nil
+}
+
+// check lists what the app noticed, each with what settles it.
+func (p *page) check(ctx context.Context) h.Node {
+	closed := rx.NewEqual(map[string]bool{weakGroup: true, hiddenGroup: true}, func(_, _ map[string]bool) bool { return false })
+	groups := func(t *rx.Track) []design.Group { return p.noticed(ctx, p.now(t), closed.Get(t)) }
+	return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
+		func(ctx context.Context) h.Node {
+			return h.IfElse(func(t *rx.Track) bool { return len(groups(t)) == 0 }, func(ctx context.Context) h.Node {
+				return design.EmptyState(ctx, widgets.EmptyOpts{Title: kit.Msg("web.recurring.check.none"), HeadingLevel: 3, Compact: true})
+			}, func(ctx context.Context) h.Node {
+				return design.Rows(ctx, design.RowsOpts{Plain: true, Label: kit.Msg("web.recurring.check.title"), Groups: groups, OnFold: func(id string, folded bool) {
+					now := map[string]bool{id: folded}
+					for other, was := range closed.Peek() {
+						if other != id {
+							now[other] = was
+						}
+					}
+					closed.Set(now)
+				}})
+			})
+		},
+		func(ctx context.Context) h.Node {
+			return says(ctx, func(t *rx.Track) []design.Sentence {
+				if missing := p.now(t).Review.Missing; len(missing) > 0 {
+					return []design.Sentence{design.Say("web.recurring.check.missing", design.Word("currencies", strings.Join(missing, ", ")))}
+				}
+				return nil
+			})
+		},
+	}})
+}
+
+func (p *page) noticed(ctx context.Context, s sheet, closed map[string]bool) []design.Group {
+	var charging, prices, stopped, found, weak, hidden []design.Row
+	day := func(when time.Time) string { return design.Day(ctx, when, s.Today) }
+	for _, c := range s.Review.Charging {
+		charging = append(charging, p.still(ctx, s, c))
+	}
+	for _, r := range s.Review.Prices {
+		prices = append(prices, priceRow(ctx, r))
+	}
+	for _, gone := range s.Review.Stopped {
+		row := design.Row{ID: "stopped-" + gone.ItemID, Title: gone.Name, Href: panel{openVerb, gone.ItemID}.href(),
+			Detail: plural(ctx, "web.recurring.check.missed", gone.Missed, i18n.Str("day", day(gone.Last)))}
+		if s.CanEdit {
+			row.Actions = []widgets.Action{
+				{ID: "pause-" + gone.ItemID, Label: kit.Msg("web.recurring.do.pause"), Variant: kit.Outline, OnClick: func() { p.pause(ctx, gone.ItemID, gone.Name, true) }},
+				{ID: "cancel-" + gone.ItemID, Label: kit.Msg("web.recurring.do.cancel"), Variant: kit.Ghost, OnClick: func() { p.cancel(ctx, gone.Name) }},
+			}
+		}
+		stopped = append(stopped, row)
+	}
+	for _, f := range s.Review.Found {
+		found = append(found, p.finding(ctx, s, f))
+	}
+	for _, f := range s.Review.Weak {
+		weak = append(weak, p.finding(ctx, s, f))
+	}
+	for _, d := range s.Review.Dismissed {
+		row := design.Row{ID: "hidden-" + d.Signature, Title: d.Name}
+		if s.CanEdit {
+			row.Actions = []widgets.Action{{ID: "again-" + d.Signature, Label: kit.Msg("web.recurring.check.again"), Variant: kit.Ghost, OnClick: func() {
+				p.run(ctx, "web.recurring.check.restored", d.Name, func(ctx context.Context) (kernel.Receipt, error) { return p.area.Restore(ctx, d.Signature) })
+			}}}
+		}
+		hidden = append(hidden, row)
+	}
+	var out []design.Group
+	for _, part := range []struct {
+		id   string
+		rows []design.Row
+	}{{"charging", charging}, {"prices", prices}, {"stopped", stopped}, {"found", found}, {weakGroup, weak}, {hiddenGroup, hidden}} {
+		if len(part.rows) > 0 {
+			out = append(out, design.Group{ID: part.id, Title: i18n.T(ctx, "web.recurring.check."+part.id), Count: len(part.rows), Rows: part.rows, Folded: closed[part.id]})
+		}
+	}
+	return out
+}
+
+// priceRow is an item that costs more than expected.
+func priceRow(ctx context.Context, r recurring.PriceRise) design.Row {
+	return design.Row{
+		ID: "price-" + r.ItemID, Title: r.Name, Href: panel{priceVerb, r.ItemID}.href(),
+		Detail: i18n.T(ctx, "web.recurring.check.price", i18n.Str("new", design.AmountText(r.New)), i18n.Str("old", design.AmountText(r.Old))),
+	}
+}
+
+// still is a subscription that charges although somebody cancelled it.
+func (p *page) still(ctx context.Context, s sheet, c recurring.StillCharging) design.Row {
+	out := design.Row{ID: "charging-" + c.Name, Title: c.Name, Detail: plural(ctx, "web.recurring.check.charged", c.Count,
+		i18n.Str("amount", design.AmountText(c.Total.Amount)), i18n.Str("day", design.Day(ctx, c.CancelledOn, s.Today)))}
+	if s.CanEdit {
+		out.Actions = []widgets.Action{
+			{ID: "todo-" + c.Name, Label: kit.Msg("web.recurring.check.todo"), Variant: kit.Outline, Href: todo(ctx, "web.recurring.todo.charging", c.Name)},
+			{ID: "keep-" + c.Name, Label: kit.Msg("web.recurring.do.uncancel"), Variant: kit.Ghost, OnClick: func() { p.uncancel(ctx, c.Name) }},
+		}
+	}
+	return out
+}
+
+func (p *page) finding(ctx context.Context, s sheet, f recurring.Found) design.Row {
+	out := design.Row{ID: "found-" + f.Signature, Title: f.Name, Href: panel{foundVerb, f.Signature}.href(), Detail: evidence(ctx, s, f)}
+	if s.CanEdit {
+		out.Actions = []widgets.Action{
+			{ID: "add-" + f.Signature, Label: kit.Msg("web.recurring.check.add"), Variant: kit.Outline, OnClick: func() { p.track(ctx, f, nil) }},
+			{ID: "no-" + f.Signature, Label: kit.Msg("web.recurring.check.no"), Variant: kit.Ghost, OnClick: func() { p.dismiss(ctx, f.Signature, f.Name, nil) }},
+		}
+	}
+	return out
+}
+
+// weekly are the rhythms whose day is one of the week.
+var weekly = []recurring.Rhythm{"weekly", "biweekly", recurring.EveryFourWeeks}
+
+// evidence says why the app thinks that something repeats. Only a monthly rhythm names its day of the
+// month: over a quarter or a year the day wanders too much to say anything.
+func evidence(ctx context.Context, s sheet, f recurring.Found) string {
+	args := []i18n.Arg{
+		i18n.Str("often", often(ctx, string(f.Rhythm), true)), i18n.Str("amount", size(f.Amount)), i18n.Str("last", design.Day(ctx, f.Last, s.Today)),
+	}
+	key := "web.recurring.seen.times"
+	switch {
+	case f.Changed:
+		key = "web.recurring.seen.changed"
+	case slices.Contains(weekly, f.Rhythm):
+		key, args = "web.recurring.seen.weekDay", append(args, i18n.Str("weekday", time.Weekday(f.Day%7).String()))
+	case f.Rhythm == monthly:
+		key, args = "web.recurring.seen.monthDay", append(args, i18n.Int("day", f.Day))
+	}
+	if f.Amount.IsPositive() {
+		key += ".in"
+	}
+	return plural(ctx, key, f.Count, args...)
+}
+
+// found shows the payments behind a finding.
+func (p *page) found(ctx context.Context, signature string) h.Node {
+	s := p.data.Peek()
+	f := s.found(signature)
+	if f == nil {
+		return design.Gone(ctx, p.close)
+	}
+	back := func(kernel.Receipt) { p.open(panel{openVerb, checkID}) }
+	o := design.RecordOpts{
+		Answer: rx.Const([]design.Sentence{design.Say("web.recurring.seen.says", design.Word("evidence", evidence(ctx, s, *f)))}),
+		Sections: []design.Section{{Title: kit.Msg("web.recurring.seen.payments"), Body: func(ctx context.Context) h.Node {
+			return design.Rows(ctx, design.RowsOpts{Plain: true, Label: kit.Msg("web.recurring.seen.payments"), Rows: rx.Const(payments(ctx, s, *f))})
+		}}},
+	}
+	if s.CanEdit {
+		o.Main = &widgets.Action{ID: "track", Label: kit.Msg("web.recurring.check.add"), OnClick: func() { p.track(ctx, *f, back) }}
+		o.Actions = []widgets.Action{{ID: "dismiss", Label: kit.Msg("web.recurring.check.no"), OnClick: func() { p.dismiss(ctx, f.Signature, f.Name, back) }}}
+	}
+	return design.Record(ctx, o)
+}
+
+func payments(ctx context.Context, s sheet, f recurring.Found) []design.Row {
+	out := make([]design.Row, len(f.Charges))
+	for i, charge := range f.Charges {
+		out[i] = design.Row{
+			ID: charge.TransactionID, Title: charge.Payee, Href: transaction(charge.TransactionID),
+			Facts: []design.Fact{{Text: design.DayAlone(ctx, charge.Day, s.Today)}}, Total: &kernel.Total{Amount: charge.Amount}, Signed: true,
+		}
+	}
+	return out
+}

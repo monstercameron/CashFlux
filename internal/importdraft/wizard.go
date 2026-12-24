@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/extract"
@@ -105,7 +106,7 @@ func CategoryInputs(rows []extract.Row) ([]importai.SuggestionInput, []string) {
 }
 
 // ValidateExtraction supplies missing currencies and validates without mutating input.
-func ValidateExtraction(rows []extract.Row, accounts []domain.Account, cur string, today time.Time) []importai.ValidatedRow {
+func ValidateExtraction(rows []extract.Row, accounts []domain.Account, cur string, today time.Time, units currency.Units) []importai.ValidatedRow {
 	known := map[string]bool{}
 	for _, account := range accounts {
 		known[account.ID] = true
@@ -116,5 +117,5 @@ func ValidateExtraction(rows []extract.Row, accounts []domain.Account, cur strin
 			rows[i].Currency = cur
 		}
 	}
-	return importai.ValidateRows(rows, importai.ValidationOptions{AccountIDs: known, Today: today})
+	return importai.ValidateRows(rows, importai.ValidationOptions{AccountIDs: known, Today: today, TwoDecimals: units})
 }

@@ -3,14 +3,12 @@
 package uistate
 
 import (
-	"encoding/json"
 	"fmt"
 	"strconv"
-	"strings"
-	"time"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/inflation"
+	"github.com/monstercameron/CashFlux/internal/retirement"
 )
 
 const (
@@ -65,28 +63,8 @@ func (c DebtConfig) UtilizationBand(pct float64) string {
 	}
 }
 
-// SweepConfig is the persisted leftover-sweep policy (XC6): whether the month-
-// close sweep ritual is on, which budgets contribute their unspent remainder, and
-// the goal the swept total earmarks toward. Stored as config so the ritual is
-// data, not code.
-type SweepConfig struct {
-	// Enabled turns the month-close sweep card + ritual on.
-	Enabled bool `json:"enabled"`
-	// BudgetIDs are the budgets whose leftovers participate.
-	BudgetIDs []string `json:"budgetIds"`
-	// TargetGoalID is the goal the swept total is earmarked toward.
-	TargetGoalID string `json:"targetGoalId"`
-}
-
-// Domain returns the config as the pure-logic budgeting.SweepConfig used by
-// ComputeSweep, so the UI and the tested logic share one shape.
-func (c SweepConfig) Domain() budgeting.SweepConfig {
-	return budgeting.SweepConfig{
-		Enabled:      c.Enabled,
-		BudgetIDs:    c.BudgetIDs,
-		TargetGoalID: c.TargetGoalID,
-	}
-}
+// SweepConfig is the stored rule for money that budgets have left at the end of a month.
+type SweepConfig = budgeting.SweepConfig
 
 // RoundUpConfig is the persisted virtual round-up policy (TX11): whether the
 // round-up jar is on, the goal the jar sweeps into, the sweep cadence, which
@@ -104,6 +82,9 @@ type RoundUpConfig struct {
 	// LastSweepStamp is the RFC3339 time the jar was last swept, the exclusive
 	// lower bound of the next accrual window. Empty means never swept.
 	LastSweepStamp string `json:"lastSweepStamp"`
+	// Since and Counted are what the kernel keeps in the same place; see roundups.Rule.
+	Since   string   `json:"since,omitempty"`
+	Counted []string `json:"counted,omitempty"`
 }
 
 // EffectiveCadence returns the cadence, defaulting to weekly.
@@ -112,19 +93,6 @@ func (c RoundUpConfig) EffectiveCadence() string {
 		return RoundUpCadenceMonthly
 	}
 	return RoundUpCadenceWeekly
-}
-
-// SinceOr returns the accrual window's start: the parsed LastSweepStamp, or the
-// supplied fallback when no sweep has been recorded yet.
-func (c RoundUpConfig) SinceOr(fallback time.Time) time.Time {
-	if c.LastSweepStamp == "" {
-		return fallback
-	}
-	t, err := time.Parse(time.RFC3339, c.LastSweepStamp)
-	if err != nil {
-		return fallback
-	}
-	return t
 }
 
 // ParticipatingSet returns the account-id set (empty map when all participate).
@@ -157,56 +125,18 @@ type TaxPlan struct {
 	PaidToDateMinor int64 `json:"paidToDateMinor,omitempty"`
 }
 
-// RetirementPlan is what the projection needs beyond the account balances the
-// app already holds.
+// RetirementPlan is what the retirement card shows and changes. retirement.Plan is how it is stored.
 type RetirementPlan struct {
-	// YearsToRetirement is the accumulation horizon. Zero means unset, and the
-	// surface must say so rather than projecting zero years.
-	YearsToRetirement int `json:"years,omitempty"`
-	// AnnualContributionMinor is what goes in each year.
-	AnnualContributionMinor int64 `json:"contribution,omitempty"`
-	// AnnualSpendMinor is the retirement spending the drawdown and the FIRE
-	// number are both computed from — one number, so the two cannot disagree
-	// about what the life costs.
-	AnnualSpendMinor int64 `json:"spend,omitempty"`
-	// ReturnPct is the assumed nominal annual return, as a percent.
-	ReturnPct float64 `json:"returnPct,omitempty"`
-	// InflationPct is the household's inflation assumption, as a percent. It is
-	// NOT stored here (FP-T2d): Load reads it from the one household setting and
-	// Save writes it back there, so the retirement card and the forecast can never
-	// hold different beliefs about the same future.
-	InflationPct float64 `json:"-"`
-}
-
-// DefaultReturnPct is the assumed nominal annual return when none is set.
-//
-// Seven percent: the commonly-cited long-run US equity average. It is a
-// convention, not a forecast, which is why the surface states it back rather
-// than applying it invisibly.
-const DefaultReturnPct = 7.0
-
-// NotifyRoute is one entry of the notification link config: a notification ID prefix (the
-// rule that produced it, e.g. "default-bill-due") and the in-app path it links to.
-type NotifyRoute struct {
-	Prefix string `json:"prefix"`
-	Route  string `json:"route"`
-}
-
-// defaultNotifyRoutes is the seed config used until the user overrides it. It is DATA
-// (persisted + overridable at runtime via SetNotifyRoutes), not compiled-in behaviour —
-// changing where a notification links needs no code change, just a new stored config.
-func defaultNotifyRoutes() []NotifyRoute {
-	return []NotifyRoute{
-		{"default-bill-due", "/bills"},
-		{"default-budget", "/budgets"},
-		{"default-stale", "/accounts"},
-		{"default-low", "/accounts"},
-		{"default-goal", "/goals"},
-		{"default-large", "/transactions"},
-		{"default-unusual", "/transactions"},
-		{"default-paycheck", "/transactions"},
-		{"default-digest", "/reports"},
-	}
+	// EndYear is the year in which work ends, or 0 for a plan from before that was asked.
+	EndYear int
+	// YearsToRetirement is how many years are left until then. Zero means that no projection is possible.
+	YearsToRetirement       int
+	AnnualContributionMinor int64
+	// AnnualSpendMinor is a year's spending after that, in today's money.
+	AnnualSpendMinor int64
+	ReturnPct        float64
+	// InflationPct is the household's one inflation assumption, which is stored on its own.
+	InflationPct float64
 }
 
 // ParseDebtConfig shares the debt page's partial-override defaults and bands.
@@ -251,17 +181,15 @@ func ParseTaxPlan(raw string) (TaxPlan, error) {
 	return p, nil
 }
 
-// ParseRetirementPlan fills only the stated return assumption. Inflation comes
-// from the separately persisted household assumption, not this JSON object.
-func ParseRetirementPlan(raw string) (RetirementPlan, error) {
-	var p RetirementPlan
-	if err := decodeFinancialConfig(raw, &p); err != nil {
+// ParseRetirementPlan reads a stored plan as it stands in a year. It leaves inflation out, which is
+// stored on its own.
+func ParseRetirementPlan(raw string, year int) (RetirementPlan, error) {
+	p, err := retirement.ParsePlan(raw)
+	if err != nil {
 		return RetirementPlan{}, err
 	}
-	if p.ReturnPct == 0 {
-		p.ReturnPct = DefaultReturnPct
-	}
-	return p, nil
+	return RetirementPlan{EndYear: p.Year, YearsToRetirement: p.YearsLeft(year), AnnualContributionMinor: p.ContributionMinor,
+		AnnualSpendMinor: p.SpendMinor, ReturnPct: p.Growth()}, nil
 }
 
 // ParseInflationPct distinguishes an absent household assumption from bad data.
@@ -274,22 +202,4 @@ func ParseInflationPct(raw string) (float64, error) {
 		return 0, fmt.Errorf("inflation assumption is unavailable: invalid annual percentage")
 	}
 	return f, nil
-}
-
-// ParseNotifyRoutes preserves first-match order and the page's empty-list default.
-func ParseNotifyRoutes(raw string) ([]NotifyRoute, error) {
-	if raw == "" {
-		return defaultNotifyRoutes(), nil
-	}
-	if !strings.HasPrefix(strings.TrimSpace(raw), "[") {
-		return nil, fmt.Errorf("notification routes must be a JSON array")
-	}
-	var rs []NotifyRoute
-	if err := json.Unmarshal([]byte(raw), &rs); err != nil {
-		return nil, fmt.Errorf("notification routes are unavailable: %w", err)
-	}
-	if len(rs) == 0 {
-		return defaultNotifyRoutes(), nil
-	}
-	return rs, nil
 }

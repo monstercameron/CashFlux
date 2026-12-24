@@ -50,7 +50,7 @@ func TestCategoryPurchasesFiltersAndConverts(t *testing.T) {
 		fx, missing, excluded, transfer,
 		purchaseTxn("future", -900000, now.AddDate(0, 1, 0)),
 		purchaseTxn("income", 900000, now),
-	}, currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}}, now, "Unnamed")
+	}, currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})}, now, "Unnamed")
 	if len(got) != 1 || got[0].ID != "fx" || got[0].Minor != 2000 || got[0].Larger {
 		t.Fatalf("incorrect filters or conversion: %+v", got)
 	}

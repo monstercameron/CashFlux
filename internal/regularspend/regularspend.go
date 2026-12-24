@@ -439,25 +439,11 @@ func fixedLine(id, label, evidence string, amount money.Money, cadence domain.Re
 	return line, nil
 }
 func normalizeCadence(amount int64, c domain.RecurringCadence) (int64, error) {
-	n, d := int64(1), int64(1)
-	switch c {
-	case domain.CadenceWeekly:
-		n, d = 52, 12
-	case domain.CadenceBiweekly:
-		n, d = 26, 12
-	case domain.CadenceSemimonthly:
-		n = 2
-	case domain.CadenceMonthly:
-		n = 1
-	case domain.CadenceQuarterly:
-		d = 3
-	case domain.CadenceYearly:
-		d = 12
-	default:
+	if !c.Known() || c == domain.CadenceDaily {
 		return 0, fmt.Errorf("unknown cadence %q; amount left unestimated", c)
 	}
-	numerator := new(big.Int).Mul(big.NewInt(amount), big.NewInt(n))
-	return roundRatio(numerator, big.NewInt(d)), nil
+	numerator := new(big.Int).Mul(big.NewInt(amount), big.NewInt(c.TimesAYear()))
+	return roundRatio(numerator, big.NewInt(12)), nil
 }
 func convertMinor(amount int64, code string, rates Rates) (int64, error) {
 	code = strings.ToUpper(strings.TrimSpace(code))
@@ -515,14 +501,15 @@ func addAmounts(a *Amounts, b Amounts) {
 	a.Incomplete = a.Incomplete || b.Incomplete
 }
 func dueMonths(c domain.RecurringCadence, month time.Month) []time.Month {
-	switch c {
-	case domain.CadenceYearly:
-		return []time.Month{month}
-	case domain.CadenceQuarterly:
-		return []time.Month{month, time.Month((int(month)+2)%12 + 1), time.Month((int(month)+5)%12 + 1), time.Month((int(month)+8)%12 + 1)}
-	default:
+	step := c.Months()
+	if step < 2 {
 		return nil
 	}
+	var out []time.Month
+	for i := 0; i < 12; i += step {
+		out = append(out, time.Month((int(month)-1+i)%12+1))
+	}
+	return out
 }
 func monthStart(t time.Time) time.Time {
 	return time.Date(t.Year(), t.Month(), 1, 0, 0, 0, 0, t.Location())

@@ -2,20 +2,64 @@
 
 package aiprovider
 
-import "strings"
+import (
+	"errors"
+	"net/netip"
+	"net/url"
+	"strings"
+)
 
-// ResolveBaseURL picks the effective API base URL for a call (AG18): a non-blank,
-// user-supplied override wins so the app can point at any OpenAI-compatible
-// endpoint — a local model server (Ollama, LM Studio), a proxy, or an alternate
-// provider — and falls back to the built-in default otherwise. The override is
-// trimmed and its trailing slashes removed so callers can safely append "/models"
-// or "/chat/completions" without doubling the separator. A blank override or a
-// blank fallback each degrade gracefully rather than producing a malformed URL.
-func ResolveBaseURL(override, fallback string) string {
-	if o := strings.TrimRight(strings.TrimSpace(override), "/"); o != "" {
-		return o
+// openAI is where requests go while no other address is set.
+const openAI = "https://api.openai.com/v1"
+
+// OpenAI returns the address of OpenAI, for the server, which passes requests on to it.
+func OpenAI() string { return openAI }
+
+// ErrAddress is returned for an address that cannot be used.
+var ErrAddress = errors.New("the address of the AI service cannot be used")
+
+// Address returns the address of the AI service: the one that was set, or that of OpenAI when none
+// was. It has no slash at the end. A set address that cannot be used is an error and never replaced by
+// another one. It has to start with https, or with http when it is on this device or in the
+// household's own network, because everything sent to it can be read on the way.
+func Address(set string) (string, error) {
+	set = strings.TrimSpace(set)
+	if set == "" {
+		return openAI, nil
 	}
-	return strings.TrimRight(strings.TrimSpace(fallback), "/")
+	u, err := url.Parse(set)
+	if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+		return "", ErrAddress
+	}
+	if u.Scheme != "https" && (u.Scheme != "http" || !isNear(u.Hostname())) {
+		return "", ErrAddress
+	}
+	u.Host = strings.ToLower(u.Host)
+	return strings.TrimRight(u.String(), "/"), nil
+}
+
+// Near reports whether an address is on this device or in the household's own network, where it can be
+// reached without the internet.
+func Near(address string) bool {
+	u, err := url.Parse(address)
+	return err == nil && u.Hostname() != "" && isNear(u.Hostname())
+}
+
+// isNear reports whether a host is on this device or in the household's own network: a local name, a
+// name without a domain, or a private address.
+func isNear(host string) bool {
+	host = strings.ToLower(host)
+	if ip, err := netip.ParseAddr(host); err == nil {
+		return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsUnspecified()
+	}
+	return !strings.Contains(host, ".") || strings.HasSuffix(host, ".local") || host == "host.docker.internal"
+}
+
+// SameService reports whether two addresses belong to the same service, whatever their paths.
+func SameService(a, b string) bool {
+	one, errA := url.Parse(a)
+	two, errB := url.Parse(b)
+	return errA == nil && errB == nil && one.Host != "" && one.Scheme == two.Scheme && strings.EqualFold(one.Host, two.Host)
 }
 
 // IsLocalEndpoint reports whether a base URL points at a loopback/local host — the

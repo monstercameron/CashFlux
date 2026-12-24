@@ -7,10 +7,12 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 func TestEventCRUDAndRoundTrip(t *testing.T) {
 	s := newStore(t)
+	planned := money.New(250000, "EUR")
 	e := domain.Event{
 		ID:        "ev1",
 		Name:      "Portugal trip",
@@ -18,6 +20,7 @@ func TestEventCRUDAndRoundTrip(t *testing.T) {
 		End:       time.Date(2026, 6, 12, 0, 0, 0, 0, time.UTC),
 		Note:      "two weeks in Lisbon + Porto",
 		Icon:      "plane",
+		Planned:   &planned,
 		CreatedAt: time.Date(2026, 5, 20, 0, 0, 0, 0, time.UTC),
 	}
 	if err := s.PutEvent(e); err != nil {
@@ -44,7 +47,7 @@ func TestEventCRUDAndRoundTrip(t *testing.T) {
 		t.Fatalf("Load: %v", err)
 	}
 	g2, _ := s2.ListEvents()
-	if len(g2) != 1 || !g2[0].End.Equal(e.End) || g2[0].Note != e.Note {
+	if len(g2) != 1 || !g2[0].End.Equal(e.End) || g2[0].Note != e.Note || g2[0].Planned == nil || *g2[0].Planned != planned {
 		t.Fatalf("round-trip mismatch: %+v", g2)
 	}
 

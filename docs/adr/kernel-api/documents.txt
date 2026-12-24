@@ -1,0 +1,486 @@
+The exported API of internal/kernel/documents. Written by: go run ./tools/kernelgate -update
+
+const Accept
+const Again
+const AskCategories
+const AskRead
+const Behind
+const BlockedCost
+const BlockedKey
+const BlockedLimit
+const BlockedOff
+const BlockedOffline
+const BlockedPrice
+const BlockedRefused
+const ChangedAsk
+const ChangedKeep
+const ChangedRemove
+const ColumnAmount
+const ColumnDay
+const ColumnIn
+const ColumnOut
+const ColumnText
+const ConcernGap
+const ConcernOver
+const ConcernReceipt
+const ConcernShort
+const Current
+const DoubtDeleted
+const DoubtPayment
+const DoubtReceipt
+const DoubtSame
+const DoubtTransfer
+const DoubtUnreadable
+const Empty
+const Leave
+const No
+const NoticeNotCompared
+const NoticePassed
+const NoticeTakenBack
+const Orders
+const OwnKey
+const Paid
+const ProblemAgreed
+const ProblemAmount
+const ProblemAnswer
+const ProblemBackup
+const ProblemBusy
+const ProblemCategory
+const ProblemChanged
+const ProblemChoice
+const ProblemColumns
+const ProblemCost
+const ProblemCredit
+const ProblemCurrency
+const ProblemDamaged
+const ProblemDay
+const ProblemDecision
+const ProblemEmpty
+const ProblemFinished
+const ProblemFrom
+const ProblemHoldings
+const ProblemKey
+const ProblemKind
+const ProblemLimit
+const ProblemLines
+const ProblemLocked
+const ProblemLong
+const ProblemMeanwhile
+const ProblemOffline
+const ProblemOld
+const ProblemOpen
+const ProblemPrice
+const ProblemService
+const ProblemSettings
+const ProblemSize
+const ProblemText
+const QuestionAccount
+const QuestionDecimal
+const QuestionEnd
+const QuestionOrder
+const QuestionReceipt
+const QuestionSign
+const QuestionSums
+const Receipt
+const Receipts
+const Same
+const Separate
+const Server
+const SignMinus
+const SignPlus
+const StateHere
+const StateLeft
+const StateNeed
+const StateNew
+const Statement
+const Transfer
+const Unknown
+const UnreadableAmount
+const UnreadableCurrency
+const UnreadableDay
+const UnreadableShort
+const UnreadableStrange
+const UnreadableText
+const Wait
+const Waiting
+const Yes
+func Invariants() []kernel.Hook
+func New(k *kernel.Kernel) API
+func NewWithDesk(k *kernel.Kernel, desk *aidesk.Desk) API
+func Reactions() []kernel.Hook
+type API interface {
+// Page returns the imports, latest first. The search looks in names of files and accounts. The
+// answer and the concerns are about the whole household, whatever the view asks for.
+Page(ctx context.Context, view View) (Page, error)
+// Review returns an import that is not finished, compared with the transactions as they are now.
+// For a finished one it fails with kernel.ErrNotFound.
+Review(ctx context.Context, importID string) (Review, error)
+// Details returns an import that was added, also when it was taken back later.
+Details(ctx context.Context, importID string) (Details, error)
+
+// Read reads a file on the device and keeps it as an unfinished import under the given id, which
+// comes from kernel.NewID. Reading into an import that has not been read yet takes its place;
+// into any other one it is refused with ProblemFinished. A file that was imported before saves
+// nothing, and the outcome says which import that is, unless that one was taken back. A file
+// only a service can read is kept unread. Every other failure saves nothing and is one of the
+// problems about files below.
+Read(ctx context.Context, importID string, file File) (Outcome, error)
+// Offer says what a service would get, and what that costs. It sends and saves nothing.
+Offer(ctx context.Context, importID string, ask Ask) (Offer, error)
+// ReadWithService sends what the offer named, once. An agreement that was used, or that was made
+// for something else, is refused with ProblemAgreed. The answer of the service is read like a
+// file, in one commit: all its lines are there, for every account of a statement, or none is. They
+// take the place of those the import had, with what a person said about them. When anything fails
+// the import stays as it was.
+ReadWithService(ctx context.Context, importID string, agreed Agreed) (Outcome, error)
+// AskSmart asks the service that the person switched on for categories about the new lines that have
+// none, and keeps what it is sure of as proposals. Without one, while it is blocked or asked already,
+// for a file that is not read and for a question that it had before it does nothing. found is how many
+// texts got a category.
+AskSmart(ctx context.Context, importID string) (found int, err error)
+
+// Answer settles how the whole file is read, and reads its lines anew. What a person decided
+// about a line stays where the line still says the same. The answer is remembered for this
+// account and kind of file. A choice that was not offered is refused with ProblemChoice.
+Answer(ctx context.Context, importID string, question QuestionKind, choice string) (kernel.Receipt, error)
+// SetColumns says which column of the file is what, counted from 0, and works like Answer.
+// Without a day, a text and either an amount or money out or in it is refused with
+// ProblemColumns.
+SetColumns(ctx context.Context, importID string, columns map[Column]int) (kernel.Receipt, error)
+// SetStatement gives the balances a statement states when the file does not. Nil leaves one out.
+SetStatement(ctx context.Context, importID string, start, end *money.Money) (kernel.Receipt, error)
+
+// Decide gives the same answer for one or more lines, all or none. An answer that does not fit
+// a line is refused with ProblemDecision.
+Decide(ctx context.Context, importID string, decision Decision, lineIDs ...string) (kernel.Receipt, error)
+// EditLine changes what a line says, or adds a line when the id is new. The line is then
+// compared again. What the file said stays in Line.Raw.
+EditLine(ctx context.Context, importID string, line LineEdit) (kernel.Receipt, error)
+// Categorize sets the category of new lines, or of lines of a receipt. An empty category takes
+// it away.
+Categorize(ctx context.Context, importID, categoryID string, lineIDs ...string) (kernel.Receipt, error)
+// FileRest puts what the lines of a receipt leave open up to its total under a category.
+FileRest(ctx context.Context, importID, categoryID string) (kernel.Receipt, error)
+
+// Add books the new lines, links and splits what was found, and finishes the import. seen is the
+// stamp of the review a person looked at: when the same review would now say something else it
+// fails with kernel.ErrConflict and books nothing. While Counts.Need is not 0 or a question is
+// open it is refused with ProblemOpen.
+Add(ctx context.Context, importID string, seen kernel.Stamp) (kernel.Receipt, error)
+// TakeBack removes what an import added and undoes its links and splits. Nothing else changes,
+// and the lines stay to be read. What happens to transactions somebody changed since is said by
+// changed. An import from an earlier version that did not mark its transactions is refused with
+// ProblemOld.
+TakeBack(ctx context.Context, importID string, changed Changed) (kernel.Receipt, error)
+// Discard throws an unfinished import away. A copy in Files stays.
+Discard(ctx context.Context, importID string) (kernel.Receipt, error)
+}
+type Agreed string
+type Answer struct {
+CaseCase
+File, Accountstring
+AccountIDstring
+Through, Otherstime.Time
+Count, Lines, Needint
+// Asks: the only unfinished import asks something about its whole file, as Row.Asks says.
+Asksbool
+// Last is the day of the newest import that was not taken back, zero without one. Neither Last nor
+// anything else here depends on the view.
+Lasttime.Time
+}
+type Ask string
+type Blocked = aidesk.Blocked
+type Case string
+type Changed string
+type Check struct {
+Start, End*money.Money
+From, Totime.Time
+// Off is by how much the lines miss the end: positive when they come to more. Nil unless both
+// balances are known.
+Off*money.Money
+// Line is the number of the line where a balance written beside the lines stops adding up. 0: it
+// adds up, or there is none.
+Lineint
+}
+type Choice struct{ ID, Name string }
+type Column string
+type Concern struct {
+KindConcernKind
+ImportID, Filestring
+AccountID, Namestring// Name is the account, or the shop of a receipt
+Amountmoney.Money
+From, Totime.Time
+}
+type ConcernKind string
+type Counts struct{ Lines, New, Here, Left, Need int }
+type Decision struct {
+KindDecisionKind
+TransactionID, AccountIDstring
+}
+type DecisionKind string
+type Details struct {
+Row
+CanEditbool
+AccountIDstring
+// FileID is the copy in Files, if there is one.
+FileIDstring
+Check*Check
+// NotCompared is as in Review.
+NotCompared*kernel.Notice
+LinesLines
+// NoLines: it is from an earlier version, which kept only how many there were.
+NoLinesbool
+// Changed is how many of its transactions were changed or deleted since, Ticked how many of them
+// all are matched with a statement. Such a match opens again when they are taken back.
+Changed, Tickedint
+// CanTakeBack is false after that, for ProblemOld, and for who may only look.
+CanTakeBackbool
+TakenBackAttime.Time
+}
+type Doubt string
+type File struct {
+// Name is empty for pasted text.
+Name, MIMEstring
+Data[]byte
+// FileID is a file that is already among the household's files. Data is ignored then.
+FileIDstring
+// AccountID is where the lines belong. Empty: the file says it, or it becomes a question.
+AccountIDstring
+// TransactionID makes it a receipt for that payment.
+TransactionIDstring
+// Keep puts a copy in Files.
+Keepbool
+// Smart keeps the file while the import is unfinished so that Smart+ can read it through Offer and
+// ReadWithService even when this device read it (for example a CSV or OFX file).
+Smartbool
+}
+type FileColumn struct {
+Namestring
+// Is is what it is read as, or empty.
+IsColumn
+}
+type Kind string
+type Limits struct {
+Bytesint64
+Linesint
+Filesint// at a time, for the page to keep
+}
+type Line struct {
+IDstring
+// Number is its place in the file, from 1. 0: a person added it.
+Numberint
+// Raw is what the file says.
+Rawstring
+// Day is zero and Amount nil while they cannot be read.
+Daytime.Time
+Textstring
+Amount*money.Money
+Currencystring// only for UnreadableCurrency
+// CategoryID may be empty: a line without a category holds nothing up.
+CategoryID, Categorystring
+// ProposedCategoryID and ProposedCategory name a category an AI service proposed and nobody has
+// accepted yet. A proposal is never booked until a person accepts or chooses it.
+ProposedCategoryID, ProposedCategorystring
+// FromAccountID is the account that paid when the line is a payment to a card or loan.
+FromAccountIDstring
+StateState
+// Doubt is only there in StateNeed. Problem belongs to DoubtUnreadable, Deleted to
+// DoubtDeleted, and Others are what the line was compared with, the likeliest first.
+DoubtDoubt
+ProblemUnreadable
+Deletedtime.Time
+Others[]Other
+// TransactionID is what the line became or was found to be. Empty when that is gone.
+TransactionIDstring
+}
+type LineEdit struct {
+IDstring
+Daytime.Time
+Textstring
+Amount*money.Money
+CategoryID, FromAccountIDstring
+}
+type Lines struct{ Need, New, Here, Left []Line }
+type Offer struct {
+AgreedAgreed
+AskAsk
+File, Servicestring
+ThroughThrough
+// Picture is true for a picture and false for another file. Size is what would be sent of it.
+Picturebool
+Sizeint64
+// Lines is how many texts would be sent when asking for categories, or how many lines the file has
+// the way it was Read already. The service would replace those, with what a person said about Answered
+// of them.
+Lines, Answeredint
+Readbool
+// ReadBy is the service that read those lines, and empty when the device did.
+ReadBystring
+// Locked: the file is protected. Only one that opens without a password can be read.
+Lockedbool
+// Cost is an estimate, rounded up. Nil when the price is not known.
+Cost*money.Money
+BlockedBlocked
+}
+type Other struct {
+TransactionIDstring
+Name, Accountstring
+AccountID, Categorystring
+Daytime.Time
+Amountmoney.Money
+Sourcedomain.TxnSource
+ImportID, Filestring// the import it came with
+Shop, WaitingFromstring// for a receipt: its shop and the import it waits in
+}
+type Outcome struct {
+kernel.Receipt
+// ImportID is the import to show: the one that was asked for, or the one this file already is.
+ImportIDstring
+// Known is when the file was imported before. Zero: never. Finished says whether that import is
+// finished, and so whether to show its details or its review.
+Knowntime.Time
+Finishedbool
+// NeedsService: the file is kept, and can only be read by a service. ServiceToo: it was read here, and
+// a service that is set up can read it as well.
+NeedsService, ServiceToobool
+// Others is how many more imports the file became, because it has as many more accounts. They are
+// in the list of imports. Those that were taken back do not count.
+Othersint
+}
+type Page struct {
+// Today is the household's day.
+Todaytime.Time
+// CanEdit is false for a member who may only look.
+CanEditbool
+// Accounts are those an import can fill: not archived.
+Accounts[]Choice
+LimitsLimits
+// ServiceBlocked says why Smart+ cannot read a file now, without sending anything or reading a file.
+// Empty when a service is set up and ready.
+ServiceBlockedBlocked
+AnswerAnswer
+// Reaches are the accounts that a file filled, the one that ends first in front.
+Reaches[]Reach
+// Kinds are the kinds of file the household has imported, whatever the view leaves out.
+Kinds[]Kind
+// Concerns are what a person should look at, the most pressing first, three at most.
+Concerns[]Concern
+// Open are the unfinished imports, Done the finished ones. DoneCount counts all finished ones
+// that match, shown or not.
+Open, Done[]Row
+DoneCountint
+}
+type Question struct {
+KindQuestionKind
+// Example comes from the file, such as "03/04".
+Examplestring
+Options[]Choice
+// Chosen is the answer that holds now, given or found in the file.
+Chosenstring
+// Open: neither the file nor a person has settled it. Add waits for it.
+Openbool
+// Older is for QuestionEnd: the file goes from new to old, so that what may be missing is older than
+// Example and not newer.
+Olderbool
+// Amount is for QuestionSums: positive when the lines come to more than the statement.
+Amount*money.Money
+}
+type QuestionKind string
+type Reach struct {
+AccountID, Accountstring
+Throughtime.Time
+// Behind: it ends 14 days or more before every other one, as in Answer.
+Behindbool
+}
+type ReceiptLine struct {
+ID, Textstring
+CategoryID, Categorystring
+ProposedCategoryID, ProposedCategorystring
+Amountmoney.Money
+}
+type ReceiptSheet struct {
+Shopstring
+Daytime.Time
+Totalmoney.Money
+// Rest is what its lines leave open up to the total, such as tax. It can be below zero.
+Restmoney.Money
+Lines[]ReceiptLine
+}
+type Review struct {
+Row
+Todaytime.Time
+Stampkernel.Stamp
+CanEditbool
+// AccountID and Currency are empty while the account is not known.
+AccountID, Currencystring
+Questions[]Question
+// Columns are there for files with columns. ColumnsOpen: they were not recognized, and Add waits.
+Columns[]FileColumn
+ColumnsOpenbool
+Accounts, Categories[]Choice
+// NoCategory is how many new lines have no category.
+NoCategoryint
+SumsSums
+// Check is nil when no balance is known.
+Check*Check
+// NotCompared is NoticeNotCompared when the statement gives balances and they were not compared.
+NotCompared*kernel.Notice
+LinesLines
+// ReadsAgain: the file is still there, and AskRead can be asked for once more.
+ReadsAgainbool
+// SameIDs are the lines that can all be answered with Same, each with its first Other.
+SameIDs[]string
+// Receipt is there for a receipt.
+Receipt*ReceiptSheet
+}
+type Row struct {
+IDstring
+// File is the name of the file. It is empty for pasted text and for imports from before names
+// were kept.
+Filestring
+// Account is empty while it is not known.
+Accountstring
+// Part is what the file calls the account: a name, or at most the last four digits of its number. It
+// is empty when the file says nothing.
+Partstring
+KindKind
+// Shop and Total are for a receipt, and for any import that brought in one payment. Total is what
+// it came to: above zero for money spent, below for money that came in. Nil when it is not known.
+Shopstring
+Total*money.Money
+// From and To are the days the file covers, zero when it does not say and has no lines.
+From, Totime.Time
+// At is when it was finished, or begun while it is not.
+Attime.Time
+CountsCounts
+// Off is by how much the lines miss the statement: positive when they come to more. Nil when
+// they agree or the statement gives no balances.
+Off*money.Money
+// Unread: only a service can read the file, and nobody has agreed to that yet.
+Unreadbool
+// ReadBy is the service that read the lines. Empty: they were read here.
+ReadBystring
+// Asks: something about the whole file is open, such as its account or its columns, and Add waits.
+// What is open about single lines is in Counts.Need.
+Asksbool
+// Waits: a receipt that waits for its payment.
+Waitsbool
+TakenBackbool
+}
+type State string
+type Sums struct {
+In, Outmoney.Money
+// Before and After are the balance of the account. For a debt they are what is owed, zero or
+// above, and Owed is true. Nil when the account or its balance is not known.
+Before, After*money.Money
+Owedbool
+}
+type Through = aidesk.Through
+type Unreadable string
+type View struct {
+Search, AccountIDstring
+// Kind leaves out what other kinds of file brought. Empty shows all.
+KindKind
+// Done is how many finished imports to return at most. 0 returns 25.
+Doneint
+}

@@ -92,12 +92,15 @@ const (
 	SecurityBond       SecurityType = "bond"
 	SecurityCrypto     SecurityType = "crypto"
 	SecurityCash       SecurityType = "cash"
-	SecurityOther      SecurityType = "other"
+	// SecurityOption is a right to buy or sell. It is held in contracts, and its price is that of one
+	// contract, not of one of the shares it stands for.
+	SecurityOption SecurityType = "option"
+	SecurityOther  SecurityType = "other"
 )
 
 // AllSecurityTypes lists every valid security type (picker order).
 var AllSecurityTypes = []SecurityType{
-	SecurityStock, SecurityETF, SecurityMutualFund, SecurityBond, SecurityCrypto, SecurityCash, SecurityOther,
+	SecurityStock, SecurityETF, SecurityMutualFund, SecurityBond, SecurityCrypto, SecurityCash, SecurityOption, SecurityOther,
 }
 
 func (s SecurityType) String() string { return string(s) }

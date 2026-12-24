@@ -68,6 +68,32 @@ func (s *Stack) UndoID() string {
 // CanRedo reports whether there is an undone action to redo.
 func (s *Stack) CanRedo() bool { return s.cursor < len(s.entries) }
 
+// RedoID returns the identity of the change that Redo would apply, or "".
+func (s *Stack) RedoID() string {
+	if !s.CanRedo() {
+		return ""
+	}
+	return s.entries[s.cursor].UndoID
+}
+
+// Settle moves the cursor past steps that were undone or put back somewhere else, such as from a
+// message or on another device. state says of an UndoID whether the change is undone, and whether
+// anything is known about it.
+func (s *Stack) Settle(state func(undoID string) (undone, known bool)) {
+	for s.CanUndo() {
+		if undone, known := state(s.UndoID()); !known || !undone {
+			break
+		}
+		s.cursor--
+	}
+	for s.CanRedo() {
+		if undone, known := state(s.RedoID()); !known || undone {
+			break
+		}
+		s.cursor++
+	}
+}
+
 // Undo moves the cursor back one and returns the inverse change set to apply, plus
 // true. It returns false when there's nothing to undo.
 func (s *Stack) Undo() (ChangeSet, bool) {

@@ -5,6 +5,7 @@
 package screens
 
 import (
+	"context"
 	"strings"
 	"syscall/js"
 	"time"
@@ -12,6 +13,9 @@ import (
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/id"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	recurringkernel "github.com/monstercameron/CashFlux/internal/kernel/recurring"
+	"github.com/monstercameron/CashFlux/internal/kernel/workflows"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/smart"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
@@ -172,14 +176,18 @@ func smartInsightCard(props smartCardProps) ui.Node {
 				return
 			}
 			cur := smartCurrencyOr(ins.Action.RecurringCurrency, app.Settings().BaseCurrency)
-			r := domain.Recurring{
-				ID:      id.New(),
-				Label:   ins.Action.RecurringLabel,
-				Amount:  money.Money{Amount: ins.Action.RecurringAmount, Currency: cur},
-				Cadence: domain.RecurringCadence(ins.Action.RecurringCadence),
-			}
-			if err := app.PutRecurring(r); err != nil {
-				uistate.PostNotice(err.Error(), true)
+			// The suggestion is about something that was paid lately, so the next one is a period ahead.
+			first := domain.Recurring{Cadence: domain.RecurringCadence(ins.Action.RecurringCadence)}
+			if !doRecurring(func(ctx context.Context, api recurringkernel.API) error {
+				_, err := api.Add(ctx, recurringkernel.Draft{
+					ID:      kernel.NewID(),
+					Name:    ins.Action.RecurringLabel,
+					Amount:  money.New(ins.Action.RecurringAmount, cur),
+					Cadence: first.Cadence,
+					NextDue: first.DueAfter(app.ClockNow()),
+				})
+				return err
+			}) {
 				return
 			}
 			uistate.PostNotice(uistate.T("smart.recurringCreated"), false)
@@ -187,12 +195,8 @@ func smartInsightCard(props smartCardProps) ui.Node {
 			nav.Navigate(uistate.RoutePath("/planning"))
 
 		case smart.ActionCancelSubscription:
-			app := appstate.Default
-			if app == nil {
-				return
-			}
-			if err := app.MarkSubscriptionCancelled(ins.Action.SubscriptionName, time.Now()); err != nil {
-				uistate.PostNotice(err.Error(), true)
+			if problem := cancelSubscriptions(ins.Action.SubscriptionName); problem != "" {
+				uistate.PostNotice(problem, true)
 				return
 			}
 			uistate.PostNotice(uistate.T("smart.subscriptionCancelled"), false)
@@ -200,12 +204,8 @@ func smartInsightCard(props smartCardProps) ui.Node {
 			nav.Navigate(uistate.RoutePath("/subscriptions"))
 
 		case smart.ActionAutomateGoal:
-			app := appstate.Default
-			if app == nil {
-				return
-			}
-			if _, err := app.CreateWorkflowFromGoal(ins.Action.GoalID, ins.Action.GoalMonthlyAmount); err != nil {
-				uistate.PostNotice(err.Error(), true)
+			if problem := automateGoal(ins.Action.GoalID, money.New(ins.Action.GoalMonthlyAmount, ins.Amount.Currency)); problem != "" {
+				uistate.PostNotice(problem, true)
 				return
 			}
 			uistate.PostNotice(uistate.T("smart.automateGoalCreated"), false)
@@ -357,4 +357,13 @@ func smartDigestList(insights []smart.Insight) ui.Node {
 			},
 		),
 	)
+}
+
+// automateGoal sets up a monthly transfer to a goal's account and returns the reason why that was
+// refused, or "".
+func automateGoal(goalID string, monthly money.Money) string {
+	return doWorkflow(func(ctx context.Context, api workflows.OldAPI) error {
+		_, err := api.AddSaving(ctx, workflows.SavingDraft{ID: kernel.NewID(), GoalID: goalID, Amount: monthly})
+		return err
+	})
 }

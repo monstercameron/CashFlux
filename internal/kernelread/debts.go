@@ -1,0 +1,275 @@
+// SPDX-License-Identifier: MIT
+
+package kernelread
+
+import (
+	"cmp"
+	"errors"
+	"math"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/accountkind"
+	"github.com/monstercameron/CashFlux/internal/bills"
+	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/freshness"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/ledger"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/reconcile"
+	"github.com/monstercameron/CashFlux/internal/repay"
+)
+
+// Debts is what the pages about debts, loans and cards are worked out from. They ask it what is owed,
+// what was paid and by which terms a debt is paid off, so that they never disagree.
+type Debts struct {
+	// Now is this moment, and Today its day as transactions store one.
+	Now, Today time.Time
+	Rates      currency.Rates
+	// InUse are the accounts that are not archived, by name.
+	InUse []domain.Account
+
+	windows freshness.Windows
+	rows    map[string][]domain.Transaction
+	stored  map[string]money.Money
+	bills   repay.Household
+}
+
+// ReadDebts loads them. now is the kernel's clock.
+func ReadDebts(r kernel.Reader, now time.Time) (*Debts, error) {
+	d := &Debts{Now: now, Today: dateutil.CalendarDayUTC(now), rows: map[string][]domain.Transaction{}}
+	household, err := kernel.Settings(r)
+	if err != nil {
+		return nil, err
+	}
+	d.Rates, d.windows = Rates(household), FreshnessWindows(household)
+	accounts, err := kernel.List(r, kernel.Accounts)
+	if err != nil {
+		return nil, err
+	}
+	for _, account := range accounts {
+		if !account.Archived {
+			d.InUse = append(d.InUse, account)
+		}
+	}
+	slices.SortFunc(d.InUse, func(x, y domain.Account) int {
+		return cmp.Or(cmp.Compare(strings.ToLower(x.Name), strings.ToLower(y.Name)), cmp.Compare(x.ID, y.ID))
+	})
+	all, err := kernel.List(r, kernel.Transactions)
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range all {
+		d.rows[row.AccountID] = append(d.rows[row.AccountID], row)
+		if row.BillAccountID != "" && row.BillAccountID != row.AccountID {
+			d.rows[row.BillAccountID] = append(d.rows[row.BillAccountID], row)
+		}
+	}
+	// The error is about the first account that could not be worked out; all of those are missing.
+	d.stored, _ = ledger.BalancesThrough(d.InUse, all, d.Today)
+	d.bills = repay.Household{Accounts: d.InUse, Rows: d.Rows, Stated: d.Stated, Today: d.Today}
+	if d.bills.Refunds, err = refunds(r); err != nil {
+		return nil, err
+	}
+	if d.bills.Items, err = Recurring(r); err != nil {
+		return nil, err
+	}
+	d.bills.TakenBack = takenBack(r)
+	d.bills.Dealt, err = Settled(r)
+	return d, err
+}
+
+// takenBack returns the question whether somebody undid the booking of a due date that is not booked now.
+// It reads the history once, and only when somebody asks.
+func takenBack(r kernel.Reader) func(itemID string, due time.Time) (bool, error) {
+	var before map[string]bool
+	return func(itemID string, due time.Time) (bool, error) {
+		if before == nil {
+			entries, err := kernel.List(r, kernel.History)
+			if err != nil {
+				return false, err
+			}
+			before = map[string]bool{}
+			for _, entry := range entries {
+				for _, change := range entry.Changes {
+					if change.Added() && change.Table == valuesTable {
+						before[change.ID] = true
+					}
+				}
+			}
+		}
+		return before[bills.BookedKey(itemID, due)], nil
+	}
+}
+
+// refunds are the ids of the entries that somebody linked to a purchase as its refund.
+func refunds(r kernel.Reader) (map[string]bool, error) {
+	links, err := kernel.List(r, kernel.TxnLinks)
+	return repay.Refunds(links), err
+}
+
+// Stated returns what an account holds at the end of today as a person reads it, so money owed is
+// negative. It is false when that cannot be worked out. The lowest balance there is has a debt that is
+// no amount any more, so it is not known either.
+func (d *Debts) Stated(account domain.Account) (int64, bool) {
+	stored, ok := d.stored[account.ID]
+	stated := reconcile.Stated(stored.Amount, reconcile.ConventionFor(account))
+	return stated, ok && stated != math.MinInt64
+}
+
+// Rows returns the entries of an account and the expenses that were linked to its bill.
+func (d *Debts) Rows(accountID string) []domain.Transaction { return d.rows[accountID] }
+
+// Terms returns by which terms a debt is paid off. The first payment is today's when today is its payment
+// day and that is not done, else the next one, also when something was paid toward it already.
+func (d *Debts) Terms(account domain.Account) (repay.Terms, error) {
+	stated, _ := d.Stated(account)
+	first, day, err := d.next(account)
+	if err != nil {
+		return repay.Terms{}, err
+	}
+	return repay.Of(account, stated, Includes(account), first, day)
+}
+
+// Coming is Terms from the first payment on that is not done.
+func (d *Debts) Coming(account domain.Account) (repay.Terms, error) {
+	first, day, err := d.next(account)
+	if err != nil || account.DueDayOfMonth <= 0 {
+		return d.Terms(account)
+	}
+	done, err := d.Done(account, first)
+	if err != nil || !done {
+		return d.Terms(account)
+	}
+	stated, _ := d.Stated(account)
+	return repay.Later(account, stated, Includes(account), first, day)
+}
+
+func (d *Debts) next(account domain.Account) (time.Time, int, error) {
+	first, day := repay.Next(account, d.Today)
+	if account.DueDayOfMonth <= 0 || dateutil.CalendarDayUTC(account.OriginationDate).After(d.Today) || !bills.NextDue(day, d.Today).Equal(d.Today) {
+		return first, day, nil
+	}
+	done, err := d.Done(account, d.Today)
+	if err == nil && !done {
+		first = d.Today
+	}
+	return first, day, err
+}
+
+// Unbooked is the interest of the payments on a loan that was never booked since its balance was last
+// confirmed (#561). What is owed is that much higher than the balance says. It is zero for a card and
+// for a loan without a rate or a balance.
+func (d *Debts) Unbooked(account domain.Account) (int64, error) {
+	if _, known := d.Stated(account); !known || !account.IsInstallment() {
+		return 0, nil
+	}
+	return repay.NewBook(account, d.rows[account.ID], d.Now).Missing(d.Today)
+}
+
+// Includes is the part of the monthly payment of a loan that pays for something else, or zero.
+func Includes(account domain.Account) int64 {
+	if account.PaymentIncludes == nil {
+		return 0
+	}
+	return max(0, account.PaymentIncludes.Amount)
+}
+
+// Payments returns the payments of a debt. What somebody marked as paid in Bills counts too.
+func (d *Debts) Payments(account domain.Account) (*repay.Payments, error) {
+	return d.bills.Payments(account)
+}
+
+// Done reports whether nothing is left to pay for a due date of a debt. Whatever shows a payment day,
+// of a debt or of a bill, goes by this answer.
+func (d *Debts) Done(account domain.Account, due time.Time) (bool, error) {
+	return d.bills.Done(account, due)
+}
+
+// Rest returns what is left to pay for a due date of a debt that is not done, of the payment that is saved.
+func (d *Debts) Rest(account domain.Account, due time.Time) (money.Money, error) {
+	return d.bills.Rest(bills.Bill{AccountID: account.ID, Amount: account.MinPayment, DueDate: due})
+}
+
+// HasBill reports whether a bill in use pays a debt.
+func (d *Debts) HasBill(account domain.Account) bool {
+	return account.DueDayOfMonth > 0 && account.MinPayment.Amount > 0
+}
+
+// Checked is the day somebody last confirmed the balance of an account, or zero, and old whether that
+// is too long ago.
+func (d *Debts) Checked(account domain.Account) (day time.Time, old bool) {
+	if !account.BalanceAsOf.IsZero() {
+		day = dateutil.RecordedDay(account.BalanceAsOf, d.Now)
+	}
+	return day, accountkind.Confirmable(account) && freshness.IsStale(account, d.windows, d.Now)
+}
+
+// DayOwed is what was owed at the end of a day, in the base currency.
+type DayOwed struct {
+	Day  time.Time
+	Owed money.Money
+}
+
+// Past returns what was owed on accounts together at the end of each of the last months and today, at
+// today's exchange rates. It starts with the first month that has an entry on one of them; without
+// entries there is only today. Every account needs a balance and an exchange rate.
+func (d *Debts) Past(accounts []domain.Account, months int) ([]DayOwed, error) {
+	var rows []domain.Transaction
+	start := d.Today
+	for _, account := range accounts {
+		for _, row := range d.rows[account.ID] {
+			if row.AccountID != account.ID {
+				continue
+			}
+			rows = append(rows, row)
+			if row.Date.Before(start) {
+				start = row.Date
+			}
+		}
+	}
+	var out []DayOwed
+	for back := months; back >= 0; back-- {
+		day := d.Today
+		if back > 0 {
+			if day = time.Date(d.Today.Year(), d.Today.Month()-time.Month(back-1), 0, 0, 0, 0, 0, time.UTC); day.Before(start) {
+				continue
+			}
+		}
+		stored, err := ledger.BalancesThrough(accounts, rows, day)
+		if err != nil {
+			return nil, err
+		}
+		sum := money.Zero(d.Rates.Base)
+		for _, account := range accounts {
+			owed := money.New(max(0, -reconcile.Stated(stored[account.ID].Amount, reconcile.ConventionFor(account))), account.Currency)
+			if owed, err = d.Rates.Convert(owed, d.Rates.Base); err != nil {
+				return nil, err
+			}
+			if sum, err = sum.Add(owed); err != nil {
+				return nil, err
+			}
+		}
+		out = append(out, DayOwed{Day: day, Owed: sum})
+	}
+	return out, nil
+}
+
+// AddTo adds an amount in any currency to a total in the base currency, or its currency to those
+// without an exchange rate.
+func (d *Debts) AddTo(total *kernel.Total, amount money.Money) error {
+	converted, err := d.Rates.Convert(amount, d.Rates.Base)
+	if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {
+		if at, found := slices.BinarySearch(total.Missing, amount.Currency); !found {
+			total.Missing = slices.Insert(total.Missing, at, amount.Currency)
+		}
+		return nil
+	}
+	if err == nil {
+		total.Amount, err = total.Amount.Add(converted)
+	}
+	return err
+}

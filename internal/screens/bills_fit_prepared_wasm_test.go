@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/bills"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -53,7 +54,7 @@ func TestBillsPreparedFitUsesFreshFXAndShowsUnavailable(t *testing.T) {
 		t.Fatalf("missing pending EUR rate was shown as a value: %+v", chip)
 	}
 
-	settings.FXRates = map[string]float64{"EUR": 1.2}
+	settings.FXRates = currency.Quotes(map[string]float64{"EUR": 1.2})
 	if err := app.PutSettings(settings); err != nil {
 		t.Fatal(err)
 	}

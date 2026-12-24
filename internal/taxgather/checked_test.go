@@ -33,7 +33,7 @@ func TestGatherCheckedMatchesReportLinesRefundsExclusionsAndGapUnion(t *testing.
 	}
 	links := []domain.TxnLink{{ID: "refund-link", Kind: domain.TxnLinkRefundPair, TxnIDs: []string{"original", "refund"}}}
 	before, _ := json.Marshal(txns)
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})}
 	got, err := GatherWithLinks(txns, cats, links, 2025, start, end, rates)
 	if err != nil {
 		t.Fatal(err)
@@ -134,5 +134,13 @@ func TestGatherCSVExactPreservesCurrencyDecimalsAndUntrustedLabels(t *testing.T)
 	}
 	if _, _, err := YearBounds(10000); err == nil {
 		t.Fatal("out-of-range year accepted")
+	}
+	crGap := Summary{Year: 2025, Gaps: []Gap{{Label: "\r=1", Reason: "no receipt", Amount: 100, Date: time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)}}}
+	out, err := GatherCSVExact(crGap, func(string) string { return "cat" }, "USD")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(out), "\"'\r=1 (no receipt)\",2025-01-01,1.00\n") {
+		t.Fatalf("gap with leading carriage return was not guarded and quoted: %q", string(out))
 	}
 }

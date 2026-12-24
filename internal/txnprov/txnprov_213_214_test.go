@@ -8,11 +8,12 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/ruleapply"
 	"github.com/monstercameron/CashFlux/internal/rules"
 	"github.com/monstercameron/CashFlux/internal/txnprov"
 )
 
-func TestOfWithPayeeAndRuleLabel(t *testing.T) {
+func TestARuleOnTheShownNameExplainsTheRow(t *testing.T) {
 	tx := domain.Transaction{
 		ID:         "t1",
 		AccountID:  "a1",
@@ -23,26 +24,19 @@ func TestOfWithPayeeAndRuleLabel(t *testing.T) {
 		CategoryID: "c-home",
 		Source:     domain.TxnSourceImported,
 	}
-	rs := []rules.Rule{{ID: "r1", Match: "QA Cleaner", SetCategoryID: "c-home"}}
-
-	p := txnprov.OfWithPayee(tx, "QA Cleaner", rs)
-	if !p.IsAutomatic() {
-		t.Fatalf("expected Automatic provenance, got %+v", p)
-	}
-	if got := p.RuleLabel(); got != "QA Cleaner" {
-		t.Fatalf("RuleLabel() = %q, want %q", got, "QA Cleaner")
-	}
-
-	condRule := []rules.Rule{{
-		ID:            "r2",
-		SetCategoryID: "c-home",
-		Conditions: []rules.RuleCondition{
+	for name, rule := range map[string]rules.Rule{
+		"text": {ID: "r1", Match: "QA Cleaner", SetCategoryID: "c-home"},
+		"limits": {ID: "r2", SetCategoryID: "c-home", Conditions: []rules.RuleCondition{
 			{Field: rules.ConditionFieldPayee, Op: rules.ConditionOpContains, Value: "QA Cleaner"},
 			{Field: rules.ConditionFieldFlow, Op: rules.ConditionOpEquals, Value: "outflow"},
-		},
-	}}
-	p2 := txnprov.OfWithPayee(tx, "QA Cleaner", condRule)
-	if got := p2.RuleLabel(); got != "payee contains QA Cleaner & flow equals outflow" {
-		t.Fatalf("RuleLabel() for structured rule = %q", got)
+		}},
+	} {
+		p := txnprov.Of(tx, ruleapply.New(ruleapply.Household{
+			Rules: []rules.Rule{rule}, Currency: "USD", Categories: []domain.Category{{ID: "c-home", Name: "Home"}},
+			Names: []domain.PayeeAlias{{ID: "n", RawPayee: "QA Person Oak", Display: "QA Cleaner"}},
+		}))
+		if got := p.RuleLabel(); !p.IsAutomatic() || got != "QA Cleaner" {
+			t.Errorf("%s: got %q in %+v", name, got, p)
+		}
 	}
 }

@@ -8,10 +8,14 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/ai"
+	"github.com/monstercameron/CashFlux/internal/aiprovider"
 	"github.com/monstercameron/CashFlux/internal/appstate"
+	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/extract"
+	"github.com/monstercameron/CashFlux/internal/money"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 
@@ -27,7 +31,11 @@ type importControllerFixtureProps struct {
 
 func importControllerFixture(p importControllerFixtureProps) ui.Node {
 	dialog := uistate.UseDialog()
+	notice := uistate.UseNotice()
 	uistate.CaptureDialog(dialog)
+	if p.captureNotice != nil {
+		p.captureNotice(notice)
+	}
 	c := useDocumentsController()
 	p.capture(c, dialog)
 	return c.renderPanel()
@@ -46,6 +54,7 @@ func mountImportControllerSurface(t *testing.T, modal bool) (*render.Fixture, fu
 	if err := app.PutSettings(settings); err != nil {
 		t.Fatal(err)
 	}
+	uistate.AIKeyEntered(settings.OpenAIKey)
 	f := render.New(t)
 	t.Cleanup(f.Cleanup)
 	var current *documentsController
@@ -110,16 +119,16 @@ func TestImportStaleCategoryReplyAndCancelIMB(t *testing.T) {
 	f, current, _ := mountImportController(t)
 	c := current()
 	c.settings.OpenAIKey = "fake-key"
-	c.job.consented = true
+	c.job.consented = uistate.PressedAI(false)
 	c.appendRows([]extract.Row{{ID: "a", Date: "2026-03-01", Description: "Shop", Amount: "-2.00"}})
 	f.Stabilize()
 	c = current()
 	c.settings.OpenAIKey = "fake-key"
-	c.job.consented = true
+	c.job.consented = uistate.PressedAI(false)
 	var reply func(string, ai.Usage)
 	cancelled := false
 	applied := false
-	c.startAI(func(result func(string, ai.Usage), _ func(string)) func() {
+	c.startAI(func(_ aiprovider.Service, result func(string, ai.Usage), _ func(string)) func() {
 		reply = result
 		return func() { cancelled = true }
 	}, func(string) { applied = true })
@@ -142,7 +151,7 @@ func TestImportSmartPlusRequiresConsentBeforeFakeSendIMB(t *testing.T) {
 	c := current()
 	c.settings.OpenAIKey = "fake-key"
 	sends := 0
-	send := func(result func(string, ai.Usage), _ func(string)) func() {
+	send := func(_ aiprovider.Service, result func(string, ai.Usage), _ func(string)) func() {
 		sends++
 		result("ok", ai.Usage{})
 		return func() {}
@@ -315,9 +324,12 @@ func TestImportAccountChangeInvalidatesCSVPreviewIMB(t *testing.T) {
 func TestImportTimeoutAndSingleFlightUseFakeTransportIMB(t *testing.T) {
 	_, current, _ := mountImportController(t)
 	c := current()
-	c.job.consented = true
+	c.job.consented = uistate.PressedAI(false)
 	sends, cancels := 0, 0
-	send := func(func(string, ai.Usage), func(string)) func() { sends++; return func() { cancels++ } }
+	send := func(aiprovider.Service, func(string, ai.Usage), func(string)) func() {
+		sends++
+		return func() { cancels++ }
+	}
 	c.startAI(send, func(string) {})
 	c.startAI(send, func(string) {})
 	if sends != 1 {
@@ -399,5 +411,103 @@ func TestImportReceiptAttachHasCheckpointHistoryAndDurableCompletionIMB(t *testi
 	}
 	if current().busy() || len(current().model.Rows) != 0 {
 		t.Fatal("durable attach did not complete")
+	}
+}
+
+func TestImportTakeBackUsesKernelWithoutCheckpointAndKeepsLaterEdits(t *testing.T) {
+	app := newR3EEditApp(t)
+	f := render.New(t)
+	t.Cleanup(f.Cleanup)
+	var current *documentsController
+	var dialogAtom state.Atom[*uistate.DialogRequest]
+	var noticeAtom state.Atom[uistate.Notice]
+	f.Render(ui.CreateElement(importControllerFixture, importControllerFixtureProps{
+		capture:       func(c *documentsController, d state.Atom[*uistate.DialogRequest]) { current = c; dialogAtom = d },
+		captureNotice: func(n state.Atom[uistate.Notice]) { noticeAtom = n },
+	}))
+	f.Stabilize()
+	c := current
+	_ = app
+	batch, err := c.app.StageCSV([]byte("date,desc,amount\n2026-03-01,Untouched,-10.00\n2026-03-02,WillEdit,-20.00"), "acct-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := c.app.Commit(batch, "doc-621", "")
+	if err != nil || res.Imported != 2 {
+		t.Fatalf("commit: imported=%d err=%v", res.Imported, err)
+	}
+	var editedID string
+	for _, tx := range c.app.Transactions() {
+		if tx.Desc == "WillEdit" {
+			edited := tx
+			edited.Desc = "Edited by hand"
+			if err := c.app.PutTransaction(edited); err != nil {
+				t.Fatal(err)
+			}
+			editedID = edited.ID
+		}
+	}
+	manual := domain.Transaction{
+		ID: "manual-621", AccountID: "acct-1", Date: time.Date(2026, 3, 5, 0, 0, 0, 0, time.UTC),
+		Desc: "Added by hand", Amount: money.New(-500, "USD"), Source: domain.TxnSourceManual,
+	}
+	if err := c.app.PutTransaction(manual); err != nil {
+		t.Fatal(err)
+	}
+	c.rev.Set(c.rev.Get() + 1)
+	f.Stabilize()
+	c = current
+	// The document has no checkpoint (simulating past the 5-checkpoint ring).
+	doc := c.app.Documents()[0]
+	if findByTestID(f, "button", "import-rollback") == nil {
+		t.Fatal("expected Roll back button for linked import without checkpoint")
+	}
+	c.rollbackImport(doc)
+	f.Stabilize()
+	req := dialogAtom.Get()
+	if req == nil || req.Kind != uistate.DialogConfirm {
+		t.Fatal("expected confirm dialog")
+	}
+	if strings.Contains(req.Message, "anything you changed since will be lost") {
+		t.Fatalf("confirm copy still warns that later edits are lost: %q", req.Message)
+	}
+	if !importCanTakeBack(doc.ID) {
+		t.Fatal("expected linked import without checkpoint to be take-backable")
+	}
+	req.OnResult(true, "")
+	f.Stabilize()
+	got := map[string]domain.Transaction{}
+	for _, tx := range c.app.Transactions() {
+		got[tx.ID] = tx
+	}
+	if _, ok := got["manual-621"]; !ok {
+		t.Fatal("take-back removed transaction added by hand since the import")
+	}
+	if kept, ok := got[editedID]; !ok || kept.Desc != "Edited by hand" {
+		t.Fatalf("take-back removed or reverted hand-edited imported transaction: %+v ok=%v", kept, ok)
+	}
+	if len(got) != 2 {
+		t.Fatalf("expected only manual and hand-edited transactions to remain, got %d: %+v", len(got), got)
+	}
+	if importCanTakeBack(doc.ID) {
+		t.Fatal("expected taken-back import to no longer be take-backable")
+	}
+	if findByTestID(f, "button", "import-rollback") != nil {
+		t.Fatal("expected Roll back button to hide after take-back")
+	}
+	// Undoing take-back via the toast restores the untouched imported row.
+	n := noticeAtom.Get()
+	if !uistate.HasBoundUndo(n.Seq) || !uistate.RunBoundUndo(n.Seq) {
+		t.Fatalf("expected bound undo on take-back notice: %+v", n)
+	}
+	f.Stabilize()
+	if len(c.app.Transactions()) != 3 {
+		t.Fatalf("expected undo to restore all 3 transactions, got %d", len(c.app.Transactions()))
+	}
+	if !importCanTakeBack(doc.ID) {
+		t.Fatal("expected undone take-back to make import take-backable again")
+	}
+	if findByTestID(f, "button", "import-rollback") == nil {
+		t.Fatal("expected Roll back button to reappear after undo")
 	}
 }

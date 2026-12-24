@@ -6,13 +6,18 @@ package app
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
+	"sync"
 	"syscall/js"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/browserstore"
 	"github.com/monstercameron/CashFlux/internal/id"
+	"github.com/monstercameron/CashFlux/internal/saved"
 	"github.com/monstercameron/CashFlux/internal/store"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 	"github.com/monstercameron/CashFlux/internal/workspace"
@@ -57,47 +62,8 @@ var perWorkspaceKeys = []string{
 
 func lsGet(key string) string { return browserstore.GetString(key) }
 func lsSet(key, val string)   { browserstore.Set(key, val) }
-func lsSetThen(key, val string, done func()) {
-	if key == datasetStoreKey {
-		commitWorkspaceValuesThen(map[string]string{key: val}, done)
-		return
-	}
-	browserstore.SetThen(key, val, done)
-}
-func lsRemove(key string) { browserstore.Remove(key) }
-func reloadPage()         { js.Global().Get("location").Call("reload") }
-
-type workspaceKeyValue struct{ key, value string }
-
-func writeKeyValuesThen(values []workspaceKeyValue, done func()) {
-	if len(values) == 0 {
-		if done != nil {
-			done()
-		}
-		return
-	}
-	updates := make(map[string]string, len(values))
-	for _, value := range values {
-		updates[value.key] = value.value
-	}
-	commitWorkspaceValuesThen(updates, done)
-}
-
-func saveBlobThen(wsID string, b map[string]string, done func()) {
-	data, err := json.Marshal(b)
-	if err != nil {
-		return
-	}
-	lsSetThen(wsBlobKey(wsID), string(data), done)
-}
-
-func saveRegistryThen(r workspace.Registry, done func()) {
-	data, err := json.Marshal(r)
-	if err != nil {
-		return
-	}
-	lsSetThen(workspacesKey, string(data), done)
-}
+func lsRemove(key string)     { browserstore.Remove(key) }
+func reloadPage()             { js.Global().Get("location").Call("reload") }
 
 func clearSupersededWorkspaceRecords(values map[string]string, wsIDs ...string) {
 	prefixes := make([]string, 0, len(wsIDs))
@@ -105,42 +71,110 @@ func clearSupersededWorkspaceRecords(values map[string]string, wsIDs ...string) 
 		if wsID == "" {
 			continue
 		}
-		prefixes = append(prefixes, recordWorkspacePrefix(wsID))
+		prefixes = append(prefixes, saved.WorkspacePrefix(wsID))
 	}
 	for _, key := range supersededWorkspaceRecordKeys(browserstore.Keys(), prefixes...) {
 		values[key] = ""
 	}
 }
 
-func applyBundleThen(b map[string]string, done func(), wsIDs ...string) {
-	values := make(map[string]string, len(perWorkspaceKeys)+1)
-	values[datasetHeadKey] = ""
-	for _, key := range perWorkspaceKeys {
-		values[key] = b[key]
+// changeRecords returns the keys of the changes that are saved beside the last whole household of a
+// workspace. Whoever writes that household again, with those changes in it, clears them in the same step.
+// Left behind, they belong to nothing, and the next start would say that saved data cannot be read. What is
+// saved after this was called stays: it is not in the household, and the next whole save clears it.
+func changeRecords(workspaceID string) []string {
+	var left []string
+	for _, key := range supersededWorkspaceRecordKeys(browserstore.Keys(), saved.WorkspacePrefix(workspaceID)) {
+		if browserstore.GetString(key) != "" {
+			left = append(left, key)
+		}
 	}
-	if len(wsIDs) == 0 {
-		wsIDs = []string{recordWorkspace()}
-	}
-	clearSupersededWorkspaceRecords(values, wsIDs...)
-	commitWorkspaceValuesThen(values, done)
+	return left
 }
 
-func commitWorkspaceValuesThen(values map[string]string, done func()) {
-	values, expected := prepareWorkspaceCommit(values, readDatasetGen())
-	browserstore.SetSecureBatch(values, expected, func(err error) {
+// replaceWorkspace puts a bundle in the place of the open workspace and reloads. others are the
+// bundles of workspaces that are not open; a nil one deletes it. superseded are the workspaces whose
+// changes since their last full save are part of these bundles.
+func replaceWorkspace(open map[string]string, others map[string]map[string]string, next workspace.Registry, superseded ...string) {
+	values := make(map[string]string, len(perWorkspaceKeys)+len(others)+1)
+	for _, key := range perWorkspaceKeys {
+		values[key] = open[key]
+	}
+	registry, err := json.Marshal(next)
+	if err != nil {
+		replacementFailed(err)
+		return
+	}
+	values[workspacesKey] = string(registry)
+	for wsID, bundle := range others {
+		values[wsBlobKey(wsID)] = ""
+		if bundle == nil {
+			continue
+		}
+		data, err := json.Marshal(bundle)
 		if err != nil {
-			if app := appstate.Default; app != nil {
-				app.Log().Error("workspace could not be committed", "err", err)
-			}
+			replacementFailed(err)
 			return
 		}
-		if generation, ok := values[datasetGenKey]; ok {
-			datasetMyGen = generation
-		}
-		if done != nil {
-			done()
-		}
-	})
+		values[wsBlobKey(wsID)] = string(data)
+	}
+	commitThenReload(values, superseded...)
+}
+
+// workspaceWaitTimeout bounds how long commitThenReload waits for an in-flight
+// autosave from this tab to settle before aborting and letting the user retry.
+var workspaceWaitTimeout = 10 * time.Second
+
+// commitThenReload saves all values at once and reloads the page with them. Until then the open
+// household is not saved, so that it cannot take their place. If an autosave from this tab is
+// already in flight, it finishes first (up to workspaceWaitTimeout) so its generation update and
+// any journal records it wrote are accounted for before the atomic replacement runs. When the
+// replacement cannot be saved or the previous save does not finish in time, nothing has changed:
+// the person is told, and the open household is saved as before (#651).
+func commitThenReload(values map[string]string, superseded ...string) {
+	before := suspendAutosave
+	suspendAutosave = true
+	var finish sync.Once
+	var timer *time.Timer
+	abort := func(err error) {
+		suspendAutosave = before
+		uistate.RequestPersist()
+		replacementFailed(err)
+	}
+	commit := func() {
+		finish.Do(func() {
+			if timer != nil {
+				timer.Stop()
+			}
+			clearSupersededWorkspaceRecords(values, superseded...)
+			batch, expected := prepareWorkspaceCommit(values, readDatasetGen())
+			browserstore.SetSecureBatch(batch, expected, func(err error) {
+				if err != nil {
+					abort(err)
+					return
+				}
+				if generation, ok := batch[datasetGenKey]; ok {
+					datasetMyGen = generation
+				}
+				reloadPage()
+			})
+		})
+	}
+	if onAutosaveIdle != nil {
+		timer = time.AfterFunc(workspaceWaitTimeout, func() {
+			finish.Do(func() {
+				abort(errors.New("previous save did not finish in time"))
+			})
+		})
+		onAutosaveIdle(commit)
+		return
+	}
+	commit()
+}
+
+func replacementFailed(err error) {
+	slog.Error("saved data could not be replaced, and was kept", "err", err)
+	uistate.PostNotice(uistate.T("bv6d1.replaceFailed"), true)
 }
 
 func prepareWorkspaceCommit(values map[string]string, generation string) (map[string]string, map[string]string) {
@@ -159,33 +193,11 @@ func prepareWorkspaceCommit(values map[string]string, generation string) (map[st
 	return updates, expected
 }
 
-func reloadWorkspaceAfterWrites() {
-	generation := id.New()
-	browserstore.SetThen(datasetGenKey, generation, func() {
-		datasetMyGen = generation
-		reloadPage()
-	})
-}
-
-func bumpAndReloadWorkspace(bump func() string, adopt func(string), reload func()) {
-	adopt(bump())
-	reload()
-}
-
-func reloadAfterDurableWrites(write func(func()), adopt func(), reload func()) {
-	write(func() {
-		adopt()
-		reload()
-	})
-}
-
 // loadRegistry reads the workspace registry from localStorage (empty when absent).
+// The stored value is read every time; only the JSON decode is memoized, keyed by
+// that exact string, so any write is seen immediately.
 func loadRegistry() workspace.Registry {
-	var r workspace.Registry
-	if raw := lsGet(workspacesKey); raw != "" {
-		_ = json.Unmarshal([]byte(raw), &r)
-	}
-	return r
+	return workspaceRegistryMemo.load(lsGet(workspacesKey))
 }
 
 func saveRegistry(r workspace.Registry) {
@@ -354,7 +366,7 @@ func exportWorkspaceFile(wsID string) error {
 
 // importWorkspace adds a workspace from an exported JSON file and switches to it
 // (the current workspace is bundled out first, so nothing is lost). Returns false
-// on a malformed file so the caller can surface an error.
+// on a malformed file so the caller can surface an error. It says itself what else fails.
 func importWorkspace(data []byte) bool {
 	var env wsExport
 	if err := json.Unmarshal(data, &env); err != nil || env.Bundle == nil {
@@ -365,29 +377,22 @@ func importWorkspace(data []byte) bool {
 		name = uistate.T("ws.importedDefault")
 	}
 	// The file is made ready before anything of this device is touched.
-	imported, err := workspaceFromFile(env.Bundle, deviceAIAddress())
+	imported, err := appstate.ValuesFromFile(env.Bundle, datasetStoreKey)
 	if err != nil {
 		return false
 	}
 	r := loadRegistry()
-	suspendAutosave = true
 	current := bundleCurrent()
 	if current == nil {
-		return false
+		return true
 	}
-	newID := id.NewWithPrefix("ws")
+	newID := newWorkspaceID()
 	color := env.Color
 	if color == "" {
 		color = paletteColor(len(r.Workspaces))
 	}
 	next := r.Add(newID, name).SetActive(newID).SetColor(newID, color)
-	saveBlobThen(r.ActiveID, current, func() {
-		saveBlobThen(newID, imported, func() {
-			saveRegistryThen(next, func() {
-				applyBundleThen(imported, reloadWorkspaceAfterWrites)
-			})
-		})
-	})
+	replaceWorkspace(imported, map[string]map[string]string{r.ActiveID: current, newID: imported}, next, r.ActiveID, newID)
 	return true
 }
 
@@ -419,6 +424,10 @@ func wsBlobKey(wsID string) string { return wsBlobPrefix + wsID }
 func bundleCurrent() map[string]string {
 	out := make(map[string]string, len(perWorkspaceKeys))
 	for _, k := range perWorkspaceKeys {
+		if browserstore.ReadError(k) != nil {
+			uistate.PostNotice(uistate.T("bv6d1.workspaceCopyFailed"), true)
+			return nil
+		}
 		if v := lsGet(k); v != "" {
 			out[k] = v
 		}
@@ -480,19 +489,11 @@ func switchWorkspace(targetID string) {
 	if !r.Has(targetID) || r.ActiveID == targetID {
 		return
 	}
-	suspendAutosave = true
 	current := bundleCurrent()
 	if current == nil {
-		suspendAutosave = false
 		return
 	}
-	target := loadBlob(targetID)
-	next := r.SetActive(targetID)
-	saveBlobThen(r.ActiveID, current, func() {
-		applyBundleThen(target, func() {
-			saveRegistryThen(next, reloadWorkspaceAfterWrites)
-		}, r.ActiveID, targetID)
-	})
+	replaceWorkspace(loadBlob(targetID), map[string]map[string]string{r.ActiveID: current}, r.SetActive(targetID), r.ActiveID, targetID)
 }
 
 // createWorkspace adds a fresh, EMPTY workspace and switches to it: it clears the
@@ -500,48 +501,35 @@ func switchWorkspace(targetID string) {
 // so the new workspace is a clean slate — not a copy of the current one, and not
 // the demo sample. (Clearing the dataset key alone would make boot re-seed the
 // sample, which looks like a clone of the current sample-based workspace.)
+func newWorkspaceID() string { return id.NewWithPrefix("ws") }
+
 func createWorkspace(name string) {
 	r := loadRegistry()
 	current := bundleCurrent()
 	if current == nil {
 		return
 	}
-	newID := id.NewWithPrefix("ws")
+	newID := newWorkspaceID()
 	next := r.Add(newID, name).SetActive(newID).SetColor(newID, paletteColor(len(r.Workspaces)))
 	data, err := store.Export(store.EmptyDataset())
 	if err != nil {
 		return
 	}
-	suspendAutosave = true
-	dataset := string(data) // explicit empty dataset, not the sample
-	saveBlobThen(r.ActiveID, current, func() {
-		saveRegistryThen(next, func() {
-			applyBundleThen(map[string]string{}, func() {
-				lsSetThen(datasetStoreKey, dataset, reloadWorkspaceAfterWrites)
-			}, r.ActiveID, newID)
-		})
-	})
+	fresh := map[string]string{datasetStoreKey: string(data)} // an explicit empty dataset, not the sample
+	replaceWorkspace(fresh, map[string]map[string]string{r.ActiveID: current}, next, r.ActiveID, newID)
 }
 
 // duplicateWorkspace clones the active workspace's data into a new one and
 // switches to it.
 func duplicateWorkspace(name string) {
 	r := loadRegistry()
-	suspendAutosave = true
 	cur := bundleCurrent()
 	if cur == nil {
-		suspendAutosave = false
 		return
 	}
-	newID := id.NewWithPrefix("ws")
+	newID := newWorkspaceID()
 	next := r.Add(newID, name).SetActive(newID).SetColor(newID, paletteColor(len(r.Workspaces)))
-	saveBlobThen(r.ActiveID, cur, func() {
-		saveBlobThen(newID, cur, func() {
-			saveRegistryThen(next, func() {
-				applyBundleThen(cur, reloadWorkspaceAfterWrites, r.ActiveID, newID)
-			})
-		})
-	})
+	replaceWorkspace(cur, map[string]map[string]string{r.ActiveID: cur, newID: cur}, next, r.ActiveID, newID)
 }
 
 // renameWorkspace updates a workspace's name in place (no reload — no context
@@ -563,13 +551,7 @@ func deleteWorkspace(wsID string) workspace.Registry {
 	wasActive := r.ActiveID == wsID
 	r = r.Remove(wsID)
 	if wasActive {
-		suspendAutosave = true
-		target := loadBlob(r.ActiveID)
-		saveRegistryThen(r, func() {
-			lsSetThen(wsBlobKey(wsID), "", func() {
-				applyBundleThen(target, reloadWorkspaceAfterWrites, wsID, r.ActiveID)
-			})
-		})
+		replaceWorkspace(loadBlob(r.ActiveID), map[string]map[string]string{wsID: nil}, r, wsID, r.ActiveID)
 	} else {
 		lsSet(wsBlobKey(wsID), "")
 		saveRegistry(r)

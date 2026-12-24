@@ -94,7 +94,7 @@ test.describe("assistant: Markdown rendering with real marked and DOMPurify", { 
 
     const md = app.locator('[id^="cf-md-"]').last();
     await expect(md).toBeVisible();
-    await expect(md).toHaveAttribute("data-cf-md", /^html:/);
+    await expect(md).toHaveAttribute("data-cf-md", /^md:/);
     await expect(md.locator("h2")).toHaveText("Spending summary");
 
     // Allow two animation frames so any DOM-initiated fetch would appear in the network log.
@@ -123,11 +123,12 @@ test.describe("assistant: Markdown rendering with real marked and DOMPurify", { 
 
     const appLink = md.locator('a[href="/budgets"]');
     await expect(appLink).toHaveText("Open budgets");
-    await expect(appLink).toHaveAttribute("rel", "noopener noreferrer");
+    await expect(appLink).not.toHaveAttribute("target", "_blank");
 
     const extLink = md.locator('a[href="https://example.com/guide"]');
-    await expect(extLink).toHaveText("Budget guide");
-    await expect(extLink).toHaveAttribute("title", "Guide");
+    await expect(extLink).toHaveText("Budget guide (example.com)");
+    await expect(extLink).toHaveAttribute("title", "https://example.com/guide");
+    await expect(extLink).toHaveAttribute("target", "_blank");
     await expect(extLink).toHaveAttribute("rel", "noopener noreferrer");
 
     const unsafeLink = md.locator("a", { hasText: "Unsafe" });

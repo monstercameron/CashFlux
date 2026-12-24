@@ -1,0 +1,251 @@
+// SPDX-License-Identifier: MIT
+
+package studio
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+
+	"github.com/monstercameron/CashFlux/internal/figures"
+	"github.com/monstercameron/CashFlux/internal/i18n"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/kernelread/made"
+	"github.com/monstercameron/CashFlux/internal/tiles"
+)
+
+// subjects are in the order the groups have.
+var subjects = []Subject{Yours, Money, OfAccounts, OfBudgets, OfGoals, OfDebts, OfEvents, OfPlans, OfPayments, OfFields, EverythingOf}
+
+func blank(text string) bool { return strings.TrimSpace(text) == "" }
+
+// present returns the figures of today for the whole household, over the current month.
+func (m *moment) present() (*figures.Household, error) { return m.figures(m.period(OnPage, View{})) }
+
+// text returns the words of a label. A page translates it by its key.
+func (l Label) text() string {
+	if l.Code == "" {
+		return l.Text
+	}
+	return i18n.Source(l.Code, l.Args...)
+}
+
+// about returns the sentence that explains a figure, which may be empty.
+func (m *moment) aboutFigure(name string) Label {
+	if own, ok := m.own[name]; ok {
+		return Label{Text: own.Doc}
+	}
+	about := m.builtIn[name]
+	about.Of = ""
+	label := builtInLabel(about, ".about")
+	if label.text() == label.Code {
+		return Label{}
+	}
+	return label
+}
+
+// byTitle returns the names of all figures by their titles.
+func (m *moment) byTitle() []string {
+	names := slices.AppendSeq(slices.Collect(maps.Keys(m.own)), maps.Keys(m.builtIn))
+	titles := make(map[string]string, len(names))
+	for _, name := range names {
+		titles[name] = strings.ToLower(m.label(name).text())
+	}
+	slices.SortFunc(names, func(a, b string) int { return cmp.Or(strings.Compare(titles[a], titles[b]), strings.Compare(a, b)) })
+	// An own figure that has the name of a built-in one is there once.
+	return slices.Compact(names)
+}
+
+func (s service) Figures(ctx context.Context, search string) (Figures, error) {
+	out, err := ask(ctx, s, "", func(m *moment) (Figures, error) {
+		found := map[Subject][]FigureRow{}
+		words := strings.Fields(strings.ToLower(search))
+		for _, name := range m.byTitle() {
+			row, err := m.row(name)
+			if err != nil {
+				return Figures{}, err
+			}
+			all := strings.ToLower(row.Title.text() + "\n" + row.About.text() + "\n" + name)
+			if slices.ContainsFunc(words, func(word string) bool { return !strings.Contains(all, word) }) {
+				continue
+			}
+			subject := Yours
+			if !row.Own {
+				subject = Subject(m.builtIn[name].Subject)
+			}
+			found[subject] = append(found[subject], row)
+		}
+		out := Figures{Own: len(m.own)}
+		for _, subject := range subjects {
+			if len(found[subject]) > 0 {
+				out.Groups = append(out.Groups, FigureGroup{Subject: subject, Figures: found[subject]})
+			}
+		}
+		return out, nil
+	})
+	out.CanEdit = s.k.Allows(kernel.EditRecords)
+	return out, err
+}
+
+// row returns one figure with its value of today.
+func (m *moment) row(name string) (FigureRow, error) {
+	_, own := m.own[name]
+	out := FigureRow{Name: name, Title: m.label(name), About: m.aboutFigure(name), Own: own}
+	uses, err := m.uses()
+	if err != nil {
+		return out, err
+	}
+	out.Uses = len(uses[name])
+	if out.Value, out.Missing, err = m.valueOf(name); err != nil {
+		// Whoever has one sum that cannot be done still has to get at the figures, to mend them.
+		if out.Problem, _, _ = problemOf(err); out.Problem == nil {
+			out.Problem = &kernel.Problem{Code: ProblemFailed}
+		}
+	}
+	return out, nil
+}
+
+// valueOf returns what a figure is today and the currencies that are left out of it.
+func (m *moment) valueOf(name string) (*Value, []string, error) {
+	book, err := m.present()
+	if err != nil {
+		return nil, nil, err
+	}
+	v, err := book.Value(name)
+	if err != nil {
+		return nil, nil, err
+	}
+	value, err := m.value(v, m.shownAs(name))
+	return value, v.Missing, err
+}
+
+// ownRows returns the household's own figures by title.
+func (m *moment) ownRows() ([]FigureRow, error) {
+	var out []FigureRow
+	for _, name := range m.byTitle() {
+		if _, own := m.own[name]; !own {
+			continue
+		}
+		row, err := m.row(name)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, row)
+	}
+	return out, nil
+}
+
+func (s service) Figure(ctx context.Context, name string) (FigureDetails, error) {
+	out, err := ask(ctx, s, "", func(m *moment) (FigureDetails, error) {
+		var out FigureDetails
+		if !m.exists(name) {
+			return out, fmt.Errorf("studio: figure %q: %w", name, kernel.ErrNotFound)
+		}
+		row, err := m.row(name)
+		if err != nil {
+			return out, err
+		}
+		book, failed := m.present()
+		out.FigureRow, out.Shown = row, m.shownAs(name)
+		if own, ok := m.own[name]; ok {
+			out.Formula = own.Formula
+			if out.Stamp, err = made.StampOf(draftOf(own)); err != nil {
+				return out, err
+			}
+		} else if failed == nil {
+			if formula, ok := book.Definition(name); ok {
+				out.Formula = formula.String()
+			}
+		}
+		if failed == nil {
+			out.Parts = m.parts(out.Formula, book)
+		}
+		uses, err := m.uses()
+		out.Used = uses[name]
+		return out, err
+	})
+	out.CanEdit = s.k.Allows(kernel.EditRecords)
+	return out, err
+}
+
+// uses returns where each figure stands: in tiles, workflows, first sentences of pages and own figures,
+// in this order.
+func (m *moment) uses() (map[string][]Use, error) {
+	if m.used != nil {
+		return m.used, nil
+	}
+	flows, err := kernel.List(m.r, kernel.Workflows)
+	if err != nil {
+		return nil, err
+	}
+	m.used = map[string][]Use{}
+	add := func(use Use, formulas ...string) {
+		for _, formula := range formulas {
+			for _, name := range names(formula) {
+				// Each place counts once.
+				if at := m.used[name]; len(at) == 0 || at[len(at)-1] != use {
+					m.used[name] = append(at, use)
+				}
+			}
+		}
+	}
+	for _, tile := range m.made.Tiles {
+		add(Use{InTile, tile.ID, tile.Title}, usedIn(tile)...)
+	}
+	theirs := kernelread.Replacing(m.records.Data.Molecules)
+	for _, flow := range flows {
+		formulas := []string{flow.Condition}
+		for _, action := range flow.Actions {
+			formulas = append(formulas, action.ResolveCondition)
+			formulas = append(formulas, inBraces(action.Title, action.Notes, action.Message, action.Prompt)...)
+		}
+		for i, formula := range formulas {
+			formulas[i] = kernelread.Follow(theirs, formula)
+		}
+		add(Use{InWorkflow, flow.ID, flow.Name}, formulas...)
+	}
+	for _, page := range m.made.Pages {
+		add(Use{InPage, page.ID, page.Name}, inBraces(page.Opening)...)
+	}
+	for _, name := range m.byTitle() {
+		if own, ok := m.own[name]; ok {
+			add(Use{InFigure, name, own.Title}, own.Formula)
+		}
+	}
+	return m.used, nil
+}
+
+// inBraces returns the formulas in texts.
+func inBraces(texts ...string) []string {
+	var out []string
+	for _, text := range texts {
+		for _, piece := range tiles.Pieces(text) {
+			if piece.Formula {
+				out = append(out, piece.Text)
+			}
+		}
+	}
+	return out
+}
+
+// usedIn returns the formulas of a tile, with nothing but figures in them: a name that means another
+// step of the tile is no figure.
+func usedIn(t tiles.Tile) []string {
+	steps := t.Steps
+	t.Steps = nil
+	out := t.Formulas()
+	for i, step := range steps {
+		for _, formula := range (tiles.Tile{Steps: []tiles.Step{step}}).Formulas() {
+			for _, name := range names(formula) {
+				if !slices.ContainsFunc(steps, func(s tiles.Step) bool { return s.Name == name && s.ID != steps[i].ID }) {
+					out = append(out, name)
+				}
+			}
+		}
+	}
+	return out
+}

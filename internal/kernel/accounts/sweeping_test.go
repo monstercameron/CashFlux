@@ -1,0 +1,212 @@
+// SPDX-License-Identifier: MIT
+
+package accounts_test
+
+import (
+	"errors"
+	"reflect"
+	"testing"
+
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/integrity"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
+	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/money"
+)
+
+// sweeping is a household with a rule that keeps 50.00 of the 86.00 in checking and moves the rest
+// to savings. 6.00 is set aside for a goal and 1.00 for another plan.
+func sweeping(t *testing.T) (*kerneltest.Fixture, accounts.API) {
+	t.Helper()
+	f, api := household(t)
+	kerneltest.Seed(t, f, kernel.SweepRules, domain.SweepRule{ID: "rest", SourceAccountID: "checking", DestAccountID: "savings",
+		KeepMinor: 50_00, Cadence: domain.SweepMonthly, Enabled: true})
+	kerneltest.Seed(t, f, kernel.Goals, domain.Goal{ID: "trip", Name: "Trip", TargetAmount: usd(500_00), CurrentAmount: usd(6_00),
+		Allocations: []domain.GoalAllocation{{AccountID: "checking", Amount: usd(6_00)}}})
+	kerneltest.Seed(t, f, kernel.Earmarks, domain.Earmark{ID: "plan", DestinationID: "checking", DestinationKind: domain.EarmarkKindAccount, Amount: usd(1_00), Currency: "USD"})
+	return f, api
+}
+
+func sweeps(t *testing.T, api accounts.API) accounts.Sweeps {
+	t.Helper()
+	out, err := api.Sweeps(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func TestSweepsSuggestWhatCanLeave(t *testing.T) {
+	f, api := sweeping(t)
+	kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: "salary", AccountID: "checking", Date: kerneltest.Now.AddDate(0, 0, 3), Amount: usd(900_00), Desc: "Next salary"})
+	got := sweeps(t, api)
+	if len(got.Suggestions) != 1 || !got.CanEdit {
+		t.Fatalf("got %+v", got)
+	}
+	want := accounts.SweepSuggestion{ID: got.Suggestions[0].ID, RuleID: "rest", FromAccountID: "checking", From: "Checking",
+		ToAccountID: "savings", To: "savings", Amount: usd(29_00), Balance: usd(86_00), Keep: usd(50_00), Reserved: usd(7_00)}
+	if got.Suggestions[0] != want {
+		t.Errorf("suggested %+v\nwant      %+v", got.Suggestions[0], want)
+	}
+	rule := accounts.SweepRule{ID: "rest", From: "Checking", To: "savings", Keep: usd(50_00), Cadence: domain.SweepMonthly}
+	if !reflect.DeepEqual(got.Rules, []accounts.SweepRule{rule}) {
+		t.Errorf("rules %+v", got.Rules)
+	}
+}
+
+// Of 2,000.00 with 500.00 to keep, 600.00 is for the card and only waits for the transfer. The sweep
+// offered 1,500.00, so that paying the card took what was to be kept (#690).
+func TestSweepsLeaveWhatIsMeantForAnotherAccount(t *testing.T) {
+	f, api := household(t)
+	kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: "salary", AccountID: "checking", Date: day(5), Amount: usd(1914_00), Desc: "Salary"})
+	kerneltest.Seed(t, f, kernel.SweepRules, domain.SweepRule{ID: "rest", SourceAccountID: "checking", DestAccountID: "savings", KeepMinor: 500_00, Enabled: true})
+	kerneltest.Seed(t, f, kernel.Earmarks, domain.Earmark{ID: "plan", FromID: "checking", DestinationID: "card", DestinationKind: domain.EarmarkKindDebt, Amount: usd(600_00), Currency: "USD"})
+	got := sweeps(t, api).Suggestions
+	if len(got) != 1 || got[0].Balance != usd(2000_00) || got[0].Reserved != usd(600_00) || got[0].Amount != usd(900_00) {
+		t.Errorf("suggested %+v, want 900.00", got)
+	}
+}
+
+func TestApprovedSweepWaitsForItsNextTurn(t *testing.T) {
+	f, api := sweeping(t)
+	asked := sweeps(t, api).Suggestions[0]
+	done, err := api.ApproveSweep(t.Context(), asked, "Extra to savings")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := record(t, f, kernel.Transactions, done.OutID)
+	if out.Amount != usd(-29_00) || out.Desc != "Extra to savings" || record(t, f, kernel.Transactions, done.InID).AccountID != "savings" {
+		t.Errorf("booked %+v", out)
+	}
+	if again, err := api.ApproveSweep(t.Context(), asked, "Extra to savings"); err != nil || again.Changed() || again.OutID != done.OutID {
+		t.Errorf("approving it twice: %+v, %v", again, err)
+	}
+	if late, err := api.DismissSweep(t.Context(), asked); err != nil || late.Changed() {
+		t.Errorf("dismissing it afterwards: %v, %v", late.Changed(), err)
+	}
+	kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: "bonus", AccountID: "checking", Date: kerneltest.Now, Amount: usd(40_00), Desc: "Bonus"})
+	if left := sweeps(t, api).Suggestions; len(left) != 0 {
+		t.Errorf("suggested again at once: %+v", left)
+	}
+	f.Clock.Set(kerneltest.Now.AddDate(0, 0, 30))
+	next := sweeps(t, api).Suggestions
+	if len(next) != 1 || next[0].ID == asked.ID || next[0].Amount != usd(40_00) {
+		t.Errorf("a month later: %+v", next)
+	}
+}
+
+func TestSweepIsRefusedWhenSomethingElseWouldHappen(t *testing.T) {
+	for name, change := range map[string]func(t *testing.T, f *kerneltest.Fixture){
+		"money was spent": func(t *testing.T, f *kerneltest.Fixture) {
+			kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: "rent", AccountID: "checking", Date: day(5), Amount: usd(-1_00), Desc: "Rent"})
+		},
+		"the rule keeps more": func(t *testing.T, f *kerneltest.Fixture) {
+			kerneltest.Seed(t, f, kernel.SweepRules, domain.SweepRule{ID: "rest", SourceAccountID: "checking", DestAccountID: "savings", KeepMinor: 60_00, Enabled: true})
+		},
+		"the rule is paused": func(t *testing.T, f *kerneltest.Fixture) {
+			kerneltest.Seed(t, f, kernel.SweepRules, domain.SweepRule{ID: "rest", SourceAccountID: "checking", DestAccountID: "savings", KeepMinor: 50_00})
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f, api := sweeping(t)
+			asked := sweeps(t, api).Suggestions[0]
+			change(t, f)
+			before := f.Store.Dump()
+			if _, err := api.ApproveSweep(t.Context(), asked, ""); !errors.Is(err, kernel.ErrConflict) {
+				t.Errorf("got %v", err)
+			}
+			if !reflect.DeepEqual(before, f.Store.Dump()) {
+				t.Error("something was written")
+			}
+		})
+	}
+}
+
+func TestRulesOfOneAccountShareItsMoney(t *testing.T) {
+	f, api := sweeping(t)
+	kerneltest.Seed(t, f, kernel.SweepRules,
+		domain.SweepRule{ID: "second", SourceAccountID: "checking", DestAccountID: "card", KeepMinor: 20_00, Enabled: true},
+		domain.SweepRule{ID: "small", SourceAccountID: "checking", DestAccountID: "spare", KeepMinor: 0, MinSweepMinor: 100_00, Enabled: true})
+	got := sweeps(t, api).Suggestions
+	if len(got) != 2 || got[0].Amount != usd(29_00) || got[1].Balance != usd(57_00) || got[1].Amount != usd(30_00) {
+		t.Fatalf("suggested %+v", got)
+	}
+	for _, s := range got {
+		if _, err := api.ApproveSweep(t.Context(), s, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if left, err := api.Balance(t.Context(), "checking"); err != nil || left.Now != usd(27_00) {
+		t.Errorf("left %v, %v", left.Now, err)
+	}
+}
+
+func TestSweepRulesThatCannotWorkSayWhy(t *testing.T) {
+	f, api := household(t)
+	euro := asset("euro", "Euro", domain.TypeSavings)
+	euro.Currency, euro.OpeningBalance = "EUR", money.New(5_00, "EUR")
+	broken := asset("broken", "Broken", domain.TypeChecking)
+	broken.OpeningBalance = money.New(5_00, "EUR")
+	house, pension := asset("house", "House", domain.TypeProperty), asset("pension", "Pension", domain.TypeRetirement)
+	f.Broken("a rule says when nobody can tell what is in the account", integrity.CheckBalance)
+	kerneltest.Seed(t, f, kernel.Accounts, euro, broken, house, pension)
+	kerneltest.Seed(t, f, kernel.Goals, domain.Goal{ID: "g", Name: "G", TargetAmount: usd(500_00), Allocations: []domain.GoalAllocation{{AccountID: "spare", Amount: money.New(1, "JPY")}}})
+	for _, c := range []struct{ id, from, to, want string }{
+		{"1", "gone", "savings", accounts.ProblemAccountGone},
+		{"2", "savings", "savings", accounts.ProblemSameAccount},
+		{"3", "old", "savings", accounts.ProblemArchived},
+		{"4", "savings", "old", accounts.ProblemArchived},
+		{"5", "pension", "savings", accounts.ProblemNotSpendable},
+		{"6", "savings", "house", accounts.ProblemNoCash},
+		{"7", "savings", "euro", accounts.ProblemOtherCurrency},
+		{"8", "broken", "savings", accounts.ProblemBalanceUnknown},
+		{"9", "spare", "savings", accounts.ProblemReservedUnknown},
+	} {
+		kerneltest.Seed(t, f, kernel.SweepRules, domain.SweepRule{ID: c.id, SourceAccountID: c.from, DestAccountID: c.to, Enabled: true})
+		for _, rule := range sweeps(t, api).Rules {
+			if rule.ID == c.id && (rule.Problem == nil || rule.Problem.Code != c.want) {
+				t.Errorf("from %s to %s: %+v, want %s", c.from, c.to, rule.Problem, c.want)
+			}
+		}
+	}
+	if got := sweeps(t, api).Suggestions; len(got) != 0 {
+		t.Errorf("suggested %+v", got)
+	}
+}
+
+func TestSweepRuleIsChecked(t *testing.T) {
+	_, api := household(t)
+	good := accounts.SweepDraft{ID: "new", FromAccountID: "checking", ToAccountID: "savings", Keep: usd(1_00)}
+	for name, c := range map[string]struct {
+		change func(*accounts.SweepDraft)
+		want   []string
+	}{
+		"no id":             {func(d *accounts.SweepDraft) { d.ID = "" }, []string{accounts.ProblemMissing}},
+		"one account":       {func(d *accounts.SweepDraft) { d.ToAccountID = "checking" }, []string{accounts.ProblemSameAccount}},
+		"other money":       {func(d *accounts.SweepDraft) { d.Keep = money.New(1, "EUR") }, []string{accounts.ProblemUnusable}},
+		"less than nothing": {func(d *accounts.SweepDraft) { d.Keep = usd(-1) }, []string{accounts.ProblemNegative}},
+		"an odd rhythm":     {func(d *accounts.SweepDraft) { d.Cadence = "hourly" }, []string{accounts.ProblemUnusable}},
+	} {
+		draft := good
+		c.change(&draft)
+		if _, err := api.AddSweepRule(t.Context(), draft); !reflect.DeepEqual(problems(t, err), c.want) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	for _, change := range []func(*accounts.SweepDraft){
+		func(d *accounts.SweepDraft) { d.FromAccountID = "gone" }, func(d *accounts.SweepDraft) { d.ToAccountID = "gone" },
+	} {
+		draft := good
+		change(&draft)
+		if _, err := api.AddSweepRule(t.Context(), draft); !errors.Is(err, kernel.ErrNotFound) {
+			t.Errorf("a missing account: %v", err)
+		}
+	}
+	if _, err := api.AddSweepRule(t.Context(), good); err != nil {
+		t.Fatal(err)
+	}
+	if rules := sweeps(t, api).Rules; len(rules) != 1 || rules[0].Cadence != domain.SweepMonthly || rules[0].Paused {
+		t.Errorf("rules %+v", rules)
+	}
+}

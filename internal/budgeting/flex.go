@@ -76,6 +76,13 @@ type NonMonthlyRow struct {
 	Spent money.Money
 }
 
+// EverydayRow is one flex category's part of the pooled spending.
+type EverydayRow struct {
+	CategoryID   string
+	CategoryName string
+	Spent        money.Money
+}
+
 // FlexView is the fully-evaluated flex-budgeting read model for one period: the
 // single pooled flex number the user manages, plus the fixed-commitment checkoffs
 // and non-monthly set-asides that sit alongside it. It is pure data — the UI
@@ -89,6 +96,8 @@ type FlexView struct {
 	Remaining money.Money
 	// Over reports whether flex spending exceeded the flex target.
 	Over bool
+	// Everyday lists each flex category with spending, the most first. The amounts add up to Spent.
+	Everyday []EverydayRow
 	// Fixed lists each fixed-commitment category's checkoff, name-sorted.
 	Fixed []FixedRow
 	// NonMonthly lists each irregular-cost category's set-aside, name-sorted.
@@ -167,6 +176,7 @@ func flexPoolSpending(categories flexCategoryIndex, ledger NettedLedger, rates c
 		if !dateutil.InRange(t.Date, start, end) {
 			continue
 		}
+		t = WholeIn(t, rates, base)
 		contribution, ok, err := ContributionChecked(flexBudget, t, func(id string) bool { return flexCovers[id] })
 		if err != nil {
 			return money.Money{}, fmt.Errorf("evaluate flex transaction %q: %w", t.ID, err)
@@ -207,6 +217,7 @@ func flexCategorySpending(categories flexCategoryIndex, ledger NettedLedger, rat
 			if !dateutil.InRange(t.Date, start, end) {
 				continue
 			}
+			t = WholeIn(t, rates, base)
 			contribution, ok, err := ContributionChecked(budget, t, func(id string) bool { return covers[id] })
 			if err != nil {
 				return nil, fmt.Errorf("evaluate flex category %q transaction %q: %w", catID, t.ID, err)
@@ -240,7 +251,7 @@ func flexRecurringAmounts(categories flexCategoryIndex, recurrings []domain.Recu
 	expectedByCat := map[string]int64{}
 	accrualByCat := map[string]int64{}
 	for _, r := range recurrings {
-		if r.CategoryID == "" {
+		if r.CategoryID == "" || !r.Active() || !r.Amount.IsNegative() {
 			continue
 		}
 		if _, ok := categories.classByCat[r.CategoryID]; !ok {
@@ -271,10 +282,9 @@ func flexRecurringAmounts(categories flexCategoryIndex, recurrings []domain.Recu
 			}
 		case domain.ClassNonMonthly:
 			if r.Smooths() {
-				accrual := money.New(smoothing.MonthlyAccrual(r), r.Amount.Currency)
-				accrual, err = rates.Convert(accrual, base)
+				accrual, err := smoothing.SetAside(mag, r.Cadence, start, end)
 				if err != nil {
-					return flexRecurringTotals{}, fmt.Errorf("convert recurring accrual %q: %w", r.ID, err)
+					return flexRecurringTotals{}, fmt.Errorf("recurring %q set-aside: %w", r.ID, err)
 				}
 				accrualByCat[owner.id], err = money.Add(accrualByCat[owner.id], accrual.Amount)
 				if err != nil {
@@ -309,6 +319,10 @@ func assembleFlexView(categories flexCategoryIndex, flexSpent money.Money, spent
 			continue
 		}
 		switch class {
+		case domain.ClassFlex:
+			if spent := spentByCat[catID]; spent != 0 {
+				view.Everyday = append(view.Everyday, EverydayRow{CategoryID: catID, CategoryName: categories.nameByCat[catID], Spent: money.New(spent, base)})
+			}
 		case domain.ClassFixed:
 			exp := recurring.expectedByCat[catID]
 			act := spentByCat[catID]
@@ -329,6 +343,13 @@ func assembleFlexView(categories flexCategoryIndex, flexSpent money.Money, spent
 		}
 	}
 
+	sort.Slice(view.Everyday, func(i, j int) bool {
+		a, b := view.Everyday[i], view.Everyday[j]
+		if a.Spent.Amount != b.Spent.Amount {
+			return a.Spent.Amount > b.Spent.Amount
+		}
+		return a.CategoryID < b.CategoryID
+	})
 	sort.Slice(view.Fixed, func(i, j int) bool { return view.Fixed[i].CategoryName < view.Fixed[j].CategoryName })
 	sort.Slice(view.NonMonthly, func(i, j int) bool { return view.NonMonthly[i].CategoryName < view.NonMonthly[j].CategoryName })
 	return view, nil

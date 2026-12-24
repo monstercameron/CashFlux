@@ -44,10 +44,10 @@ func BudgetRow(props budgetRowProps) ui.Node {
 	rowLimitDraft := useBudgetRowLimitDraft(s)
 	limitKeyDown, onLimitDraft := useBudgetRowLimitKeyboard(budgetRowLimitKeyboardProps{
 		limitRestoreFocus: rowLimitDraft.limitRestoreFocus, limitEditing: rowLimitDraft.limitEditing, limitDraft: rowLimitDraft.limitDraft,
-		limitDec: rowLimitDraft.limitDec, s: s,
+		limitDec: rowLimitDraft.limitDec, opened: rowLimitDraft.opened,
 	})
 	saveLimitEdit := useBudgetRowLimitSave(budgetRowLimitSaveProps{
-		limitDraft: rowLimitDraft.limitDraft, limitDec: rowLimitDraft.limitDec, s: s, limitEditing: rowLimitDraft.limitEditing,
+		limitDraft: rowLimitDraft.limitDraft, limitDec: rowLimitDraft.limitDec, opened: rowLimitDraft.opened, limitEditing: rowLimitDraft.limitEditing,
 		limitRestoreFocus: rowLimitDraft.limitRestoreFocus, limitButtonRef: rowLimitDraft.limitButtonRef,
 	})
 
@@ -711,7 +711,7 @@ func budgetTopDriversFor(b domain.Budget, n int, anchor time.Time) ([]budgeting.
 	if base == "" {
 		base = budgetBaseCurrency(base)
 	}
-	rates := currency.Rates{Base: base, Rates: app.Settings().FXRates}
+	rates := app.Settings().RatesIn(base)
 	if anchor.IsZero() {
 		anchor = time.Now()
 	}
@@ -1093,7 +1093,7 @@ func budgetCompositionSlices(b domain.Budget, anchor time.Time) []budgetSlice {
 	if base == "" {
 		base = budgetBaseCurrency(base)
 	}
-	rates := currency.Rates{Base: base, Rates: app.Settings().FXRates}
+	rates := app.Settings().RatesIn(base)
 	if anchor.IsZero() {
 		anchor = time.Now()
 	}

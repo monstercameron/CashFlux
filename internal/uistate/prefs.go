@@ -6,6 +6,7 @@ package uistate
 
 import (
 	"encoding/json"
+	"reflect"
 	"sync"
 	"syscall/js"
 	"time"
@@ -61,6 +62,15 @@ func SetPrefs(p prefs.Prefs) error {
 		BumpDataRevision()
 	}
 	return nil
+}
+
+// followPrefs takes over preferences that the kernel has written, such as the income of the budgets
+// after two categories were merged. Without it the next change here would write the old ones back.
+func followPrefs() {
+	invalidatePrefsCache()
+	if now := loadPrefs(); prefsCaptured && !reflect.DeepEqual(now, capturedPrefs.Get()) {
+		capturedPrefs.Set(now)
+	}
 }
 
 // PersistPrefs migrates period state and saves preferences together in the active
@@ -151,10 +161,16 @@ func resolveTheme(t prefs.Theme) string {
 // storm inside one render or handler — which is the whole cost — while keeping
 // cross-tab staleness below what anyone can perceive. Our own writes invalidate it
 // immediately (see PersistPrefs), so a change made HERE is never stale at all.
+//
+// The memo belongs to one state of one household. Boot, unlocking and switching workspaces load
+// another one within the quarter second, and the preferences read before that are not its own: the
+// next change would write them over the saved ones.
 var (
 	prefsCacheMu    sync.Mutex
 	prefsCacheVal   prefs.Prefs
 	prefsCacheAt    time.Time
+	prefsCacheApp   *appstate.App
+	prefsCacheRev   uint64
 	prefsCacheValid bool
 )
 
@@ -165,15 +181,28 @@ const prefsCacheTTL = 250 * time.Millisecond
 // so a caller never reads back something it just replaced.
 func invalidatePrefsCache() {
 	prefsCacheMu.Lock()
+	prefsCacheApp = nil
+	prefsCacheRev = 0
 	prefsCacheValid = false
 	prefsCacheMu.Unlock()
 }
 
 // loadPrefs reads saved preferences from the dataset's settings KV, falling back
 // to defaults when absent or invalid. The result is always normalized.
+//
+// The short memo is bound to the active *appstate.App and its store revision,
+// and pre-init reads (appstate.Default == nil) are never cached, so switching,
+// importing, or unlocking a household immediately reads that household's own
+// preferences instead of returning stale defaults cached during boot or unlock.
 func loadPrefs() prefs.Prefs {
+	app := appstate.Default
+	if app == nil {
+		return readPrefs()
+	}
+	rev := app.Rev()
+
 	prefsCacheMu.Lock()
-	if prefsCacheValid && time.Since(prefsCacheAt) < prefsCacheTTL {
+	if prefsCacheValid && prefsCacheApp == app && prefsCacheRev == rev && time.Since(prefsCacheAt) < prefsCacheTTL {
 		p := prefsCacheVal
 		prefsCacheMu.Unlock()
 		return p
@@ -182,9 +211,11 @@ func loadPrefs() prefs.Prefs {
 
 	p := readPrefs()
 
-	prefsCacheMu.Lock()
-	prefsCacheVal, prefsCacheAt, prefsCacheValid = p, time.Now(), true
-	prefsCacheMu.Unlock()
+	if appstate.Default == app && app.Rev() == rev {
+		prefsCacheMu.Lock()
+		prefsCacheVal, prefsCacheAt, prefsCacheApp, prefsCacheRev, prefsCacheValid = p, time.Now(), app, rev, true
+		prefsCacheMu.Unlock()
+	}
 	return p
 }
 

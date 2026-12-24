@@ -109,7 +109,7 @@ func useCloudSetup(atom state.Atom[prefs.Prefs], status syncStatus, signedIn, pr
 	}
 	enable := func() {
 		p := atom.Get()
-		if busy.Get() || !datasetEncryptionActive() || !uistate.Session(p.ServerToken).Present() {
+		if busy.Get() || !datasetEncryptionActive() || !uistate.Session(p.ServerURL, p.ServerToken).Present() {
 			return
 		}
 		setStep(cloudFirst, func() {
@@ -154,7 +154,7 @@ func useCloudSetup(atom state.Atom[prefs.Prefs], status syncStatus, signedIn, pr
 		}, Enable: enable, Protect: protect,
 		SyncNow: func() {
 			p := atom.Get()
-			if !p.BackendDisabled && datasetEncryptionActive() && uistate.Session(p.ServerToken).Present() {
+			if !p.BackendDisabled && datasetEncryptionActive() && uistate.Session(p.ServerURL, p.ServerToken).Present() {
 				requestBackendSyncNow()
 			}
 		},

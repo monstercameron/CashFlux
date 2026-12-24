@@ -1,0 +1,67 @@
+// SPDX-License-Identifier: MIT
+
+package dashboard
+
+import (
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/balancesheet"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/ledger"
+	"github.com/monstercameron/CashFlux/internal/money"
+)
+
+const historyMonths = 6
+
+// position adds up balances at the end of today. It asks the same function as the net worth page.
+func (f *facts) position(accounts []domain.Account) (OldWorth, error) {
+	rated, missing := ledger.Convertible(accounts, f.rates)
+	points, err := balancesheet.Series(rated, f.all, []time.Time{f.tomorrow()}, f.rates)
+	if err != nil {
+		return OldWorth{}, err
+	}
+	total := func(amount int64) kernel.Total {
+		return kernel.Total{Amount: money.New(amount, f.rates.Base), Missing: missing}
+	}
+	now := points[0]
+	out := OldWorth{Assets: total(now.AssetsMinor), Debts: total(now.LiabilitiesMinor), Net: total(now.NetMinor)}
+	for _, account := range accounts {
+		switch {
+		case account.Archived:
+		case !account.CountsInNetWorth():
+			out.ByChoice = append(out.ByChoice, account.Name)
+		case !f.rates.Has(account.Currency):
+			out.NoRate = append(out.NoRate, account.Name)
+		case account.Currency != f.rates.Base:
+			out.Converted = true
+		}
+	}
+	return out, nil
+}
+
+// history returns net worth at the start of months up to and including last, then now. It begins where
+// the page of net worth does: not before the first record, and with nothing but now for a household that
+// began today. Accounts without an exchange rate are left out and their currencies listed.
+func (f *facts) history(last time.Time, months int) ([]Point, []string, error) {
+	accounts, missing := ledger.Convertible(f.accounts, f.rates)
+	var days []time.Time
+	if first := ledger.Begins(accounts, f.all, f.now); first.Before(f.today) {
+		days = balancesheet.Moments(balancesheet.Opens(first, last, months), last.AddDate(0, 0, 1), 1)
+		if len(days) == 0 { // the records began after the first of the month
+			days = []time.Time{first}
+		}
+	}
+	days = append(days, f.tomorrow())
+	sheets, err := balancesheet.Series(accounts, f.all, days, f.rates)
+	if err != nil {
+		return nil, nil, err
+	}
+	points := make([]Point, len(days))
+	for i, day := range days {
+		points[i] = Point{Day: day, Amount: money.New(sheets[i].NetMinor, f.rates.Base)}
+	}
+	now := &points[len(points)-1]
+	now.Day, now.Now = f.today, true
+	return points, missing, nil
+}

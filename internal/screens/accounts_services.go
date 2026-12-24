@@ -5,6 +5,7 @@
 package screens
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/icon"
+	recurringkernel "github.com/monstercameron/CashFlux/internal/kernel/recurring"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/services"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
@@ -177,13 +179,12 @@ func serviceRow(props serviceRowProps) ui.Node {
 			if !ok {
 				return
 			}
-			if err := props.App.DeleteRecurring(svc.ID); err != nil {
-				slog.Error("remove service", "service_id", svc.ID, "error", err)
-				uistate.PostNotice(uistate.T("services.removeFailed"), true)
-				return
+			if doRecurring(func(ctx context.Context, api recurringkernel.API) error {
+				_, err := api.Remove(ctx, svc.ID)
+				return err
+			}) {
+				uistate.PostNotice(uistate.T("services.removed", svc.Label), false)
 			}
-			uistate.BumpDataRevision()
-			uistate.PostNotice(uistate.T("services.removed", svc.Label), false)
 		})
 	}))
 

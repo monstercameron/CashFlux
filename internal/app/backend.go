@@ -10,6 +10,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -132,7 +133,7 @@ func testBackendConnection(endpoint string, onDone func(backendauth.Discovery), 
 		}
 		// Discovery is public. Never attach an account token to a user-entered
 		// address, and do not let an unresponsive host hold setup indefinitely.
-		resp, err := serverClient(10 * time.Second).Do(req)
+		resp, err := noRedirectClient(10 * time.Second).Do(req)
 		if err != nil {
 			onError("Couldn't reach a backend at " + endpoint + ". Check the server is running and the URL is its base address (e.g. http://127.0.0.1:8095) with no extra path." + originMismatchHint(endpoint))
 			return
@@ -284,8 +285,8 @@ func signOutBackendOAuth(endpoint, token, csrf string, onDone func(error)) {
 	headers.Call("set", "X-CashFlux-CSRF", csrf)
 	opts := js.Global().Get("Object").New()
 	opts.Set("method", "POST")
-	opts.Set("redirect", "error")
 	opts.Set("credentials", "include")
+	opts.Set("redirect", "error")
 	opts.Set("headers", headers)
 	go func() {
 		err := fetchRequestStatus(endpoint+"/v1/auth/refresh/logout", opts, "cookie sign-out")
@@ -320,6 +321,10 @@ func signOutBackendSession(endpoint, token, csrf string, onDone func(error)) {
 // fetchRequestStatus awaits a browser fetch and returns only after the response
 // status is known. Cookie-backed session changes must not be acknowledged before
 // the server confirms the durable operation.
+func noRedirectClient(timeout time.Duration) *http.Client {
+	return serverClient(timeout)
+}
+
 func fetchRequestStatus(endpoint string, opts js.Value, operation string) error {
 	type result struct {
 		status int
@@ -386,7 +391,7 @@ func createBillingSession(endpoint, token, path string, body map[string]string, 
 		}
 		req.Header.Set("Authorization", "Bearer "+token)
 		req.Header.Set("Content-Type", "application/json")
-		resp, err := serverClient(0).Do(req)
+		resp, err := noRedirectClient(15 * time.Second).Do(req)
 		if err != nil {
 			onError("Couldn't reach the backend server.")
 			return
@@ -497,13 +502,13 @@ func hydrateBackendSyncDataset(ctx context.Context, endpoint, token, workspaceID
 		}
 		data = plain
 	}
-	if syncengine.SnapshotNewer(data) {
-		return nil, syncengine.ErrNewerApp
-	}
 	doneImp := timePhase("hydrate.import")
 	ds, err := store.Import(data)
 	doneImp()
 	if err != nil {
+		if errors.Is(err, store.ErrNewer) {
+			return nil, syncengine.ErrNewerApp
+		}
 		return nil, err
 	}
 	changed := false

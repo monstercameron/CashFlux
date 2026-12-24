@@ -32,9 +32,9 @@ func AccountName(accounts []domain.Account, id string) string {
 }
 
 // AmountPresentation keeps unreadable source text and otherwise formats its sign.
-func AmountPresentation(raw, cur string, color bool, format func(money.Money) string) (text, class string, kind domain.CategoryKind) {
+func AmountPresentation(raw, cur string, color bool, format func(money.Money) string, units currency.Units) (text, class string, kind domain.CategoryKind) {
 	text, class, kind = raw, "amount fig", domain.KindExpense
-	minor, err := money.ParseMinor(strings.TrimSpace(raw), currency.Decimals(cur))
+	minor, err := money.ParseMinor(strings.TrimSpace(raw), units.Decimals(cur))
 	if err != nil {
 		return
 	}
@@ -61,16 +61,6 @@ func SignClass(minor int64) string {
 	return ""
 }
 
-// MagnitudeText displays the unsigned magnitude even at the int64 lower bound.
-// Accounting formatting handles the magnitude without negating MinInt64.
-func MagnitudeText(minor int64, cur string) string {
-	text := money.FormatAccounting(minor, currency.Decimals(cur), currency.Symbol(cur))
-	if minor < 0 {
-		return strings.TrimSuffix(strings.TrimPrefix(text, "("), ")")
-	}
-	return text
-}
-
 // ReceiptReview contains the checked reconciliation facts for a reviewed receipt.
 type ReceiptReview struct {
 	Currency                         string
@@ -79,10 +69,10 @@ type ReceiptReview struct {
 }
 
 // ReconcileReceipt checks signed lines without overflowing the residual magnitude.
-func ReconcileReceipt(rows []extract.Row, total, cur string, errors int, saving bool) ReceiptReview {
+func ReconcileReceipt(rows []extract.Row, total, cur string, errors int, saving bool, units currency.Units) ReceiptReview {
 	cur = ReviewCurrency(nil, "", cur)
 	r := ReceiptReview{Currency: cur}
-	residual, err := Receipt(rows, "", total).Residual(currency.Decimals(cur))
+	residual, err := Receipt(rows, "", total).Residual(units.Decimals(cur))
 	if err == nil {
 		r.Residual, err = money.Abs(residual)
 	}

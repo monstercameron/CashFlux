@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/store"
@@ -245,7 +246,7 @@ func TestEditCrossCurrencyLiabilityTransferUsesEditedMagnitude(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := a.PutSettings(store.Settings{BaseCurrency: "USD", FXRates: map[string]float64{"EUR": 1.1}}); err != nil {
+	if err := a.PutSettings(store.Settings{BaseCurrency: "USD", FXRates: currency.Quotes(map[string]float64{"EUR": 1.1})}); err != nil {
 		t.Fatal(err)
 	}
 	_, loanID, err := a.CreateTransferPair(TransferParams{FromAccountID: checking.ID, ToAccountID: loan.ID, AmountMinor: 10000, ReceivedMinor: 9000, Date: time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC)})

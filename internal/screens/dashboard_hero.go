@@ -11,12 +11,11 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/ai"
 	"github.com/monstercameron/CashFlux/internal/appstate"
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dashboardview"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/icon"
-	"github.com/monstercameron/CashFlux/internal/scope"
+	"github.com/monstercameron/CashFlux/internal/kernel/dashboard"
 	"github.com/monstercameron/CashFlux/internal/smartai"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
@@ -42,137 +41,77 @@ import (
 //     and two quick-action buttons (add transaction, add account).
 //
 // All text goes through uistate.T for i18n. Every button carries Type("button"),
-// aria-label, and is keyboard-reachable (WCAG 2.1.1 / 4.1.2). No business
-// logic — pure formatting delegated to the shared format helpers (fmtMoney,
-// figTone) and pure-logic functions (ledger.SavingsRate).
-func dashboardHero() ui.Node {
-	_ = uistate.UseDataRevision().Get() // re-render after import / load-sample / wipe
-	app := appstate.Default
-	if app == nil {
+// aria-label, and is keyboard-reachable (WCAG 2.1.1 / 4.1.2).
+func dashboardHero(props heroProps) ui.Node {
+	switch {
+	case props.Page.Today.IsZero():
 		return Fragment()
-	}
-
-	accounts := app.Accounts()
-	txns := app.Transactions()
-
-	// Empty dataset → first-run welcome state, rendered by its own component so
-	// its hooks occupy stable positions independent of the non-empty path.
-	if len(accounts) == 0 && len(txns) == 0 {
+	case props.Page.Empty:
 		return ui.CreateElement(heroWelcome, struct{}{})
 	}
-	return ui.CreateElement(heroFinancialSummary, heroFinancialSummaryProps{App: app, Accounts: accounts, Transactions: txns})
+	return ui.CreateElement(heroFinancialSummary, props)
 }
 
-type heroFinancialSummaryProps struct {
-	App          *appstate.App
-	Accounts     []domain.Account
-	Transactions []domain.Transaction
+// heroProps are the figures the header shows and the name of their period.
+type heroProps struct {
+	Page        dashboard.OldPage
+	PeriodLabel string
 }
 
 // heroFinancialSummary owns every populated-state hook so loading or wiping a
 // dataset cannot change dashboardHero's hook sequence.
-func heroFinancialSummary(p heroFinancialSummaryProps) ui.Node {
-	app, accounts, txns := p.App, p.Accounts, p.Transactions
-	// Non-empty → compute headline figures from the memoized §1.6 selectors,
-	// then delegate to heroSummary so its hooks are at stable positions.
-	// The hero and bento tiles share the active account lens. A household-only
-	// hero above scoped tiles made the same headline disagree on one screen.
-	sc := uistate.UseActiveScope().Get()
-	ids := scope.ResolveScope(accounts, sc, func(a domain.Account) string { return a.Institution })
-	accounts = scope.ApplyScopeToAccounts(accounts, ids)
-	txns = scope.ApplyScopeToTxns(txns, ids)
-	scopeSig := fmt.Sprintf("%#v", sc)
-	base := app.Settings().BaseCurrency
-	if base == "" {
-		base = "USD"
-	}
-	rates := currency.Rates{Base: base, Rates: app.Settings().FXRates}
-	nw := useNetWorth(app, accounts, txns, rates)
-
-	w := uistate.UsePeriod().Get()
+func heroFinancialSummary(p heroProps) ui.Node {
+	app, page := appstate.Default, p.Page
+	window := uistate.UsePeriod().Get()
 	activeMember := uistate.UseActiveMember().Get()
 	pr := uistate.UsePrefs().Get()
-	start, end := w.Range()
-	totals := usePeriodTotals(app, txns, start, end, rates, scopeSig)
-	// The hero sparkline and budget summary are secondary to the net-worth figure
-	// itself. Defer both behind one settle timer so the hero settles in a single
-	// re-render instead of firing two back-to-back timers.
-	heroReady := useAfterSettle("hero")
-	sparkReady := heroReady
-	budgetReady := heroReady
-	hasMonthlyBudgets := false
-	for _, b := range app.Budgets() {
-		if b.Period == domain.PeriodMonthly && !b.IsSaving() {
-			hasMonthlyBudgets = true
-			break
+	focus := uistate.UseDashboard().Focus
+	// The budgets come after the first paint; they are secondary to net worth.
+	budgetReady := useAfterSettle("hero")
+	var budgets heroBudgetSnapshot
+	if app != nil {
+		for _, b := range app.Budgets() {
+			if b.Period == domain.PeriodMonthly && !b.IsSaving() {
+				budgets.HasBudgets, budgets.Loading = true, true
+				break
+			}
 		}
-	}
-	budgetSummary := heroBudgetSnapshot{HasBudgets: hasMonthlyBudgets, Loading: hasMonthlyBudgets}
-	if budgetReady && budgetSummary.HasBudgets {
-		budgetSummary = summarizeHeroBudgets(computeBudgetView(app, activeMember, w, pr, false))
-	}
-
-	incomeDisplay, spendingDisplay, netDisplay, netTone := "—", "—", "—", "text-dim"
-	if totals.Known {
-		incomeDisplay, spendingDisplay = fmtMoney(totals.Income), fmtMoney(totals.Expense)
-		netDisplay, netTone = fmtMoney(totals.Net), figTone(totals.Net)
-		if totals.Net.Amount > 0 {
-			netDisplay = "+" + netDisplay
+		if budgetReady && budgets.HasBudgets {
+			budgets = summarizeHeroBudgets(computeBudgetView(app, activeMember, window, pr, false))
 		}
 	}
 
-	// A trailing 6-month net-worth series powers the hero sparkline, and the change
-	// since the start of the current month becomes the delta chip — both turn the
-	// flat figure into a living, contextual headline. Both degrade gracefully: if
-	// the series can't be computed the spark/chip simply don't render.
-	now := budgetNow()
-	trend := ui.UseMemo(func() dashboardview.NetWorthTrend {
-		if !sparkReady || !nw.Complete() {
-			return dashboardview.NetWorthTrend{}
-		}
-		return dashboardview.BuildNetWorthTrend(accounts, txns, rates, now)
-	}, revKey(app), scopeSig, sparkReady, now.Format(dateutil.Layout))
-	spark := trend.Spark
+	worth, flow := worthSnapshot(page.Worth), page.Period
+	net := fmtMoney(flow.Net.Amount)
+	if flow.Net.Amount.IsPositive() {
+		net = "+" + net
+	}
+	worthTone := "text-dim"
 	var delta, deltaTone string
-	if trend.Change.Known {
-		delta, deltaTone = nwChangeSub(trend.Change)
+	var spark []float64
+	if worth.Complete() {
+		worthTone = figTone(worth.Net)
+		delta, deltaTone = nwChangeSub(worthChange(page.Worth))
+		for _, point := range page.Worth.History {
+			spark = append(spark, float64(point.Amount.Amount))
+		}
 	}
-	// Paged to another period, the "▲ $X this month" chip would sit beside the
-	// selected month's income/spending as if it belonged to that month — net
-	// worth is position-as-of-today, so the chip says that instead (parity-scan
-	// dashboard period contract).
-	if now.Before(start) || !now.Before(end) {
+	// Net worth is a position today, not something of the period on screen, and says so when
+	// another period is shown.
+	if !showsToday(page) {
 		delta, deltaTone = uistate.T("dashboard.netWorthAsOfToday"), "text-dim"
 	}
-
-	// #76: a curated Focus view is about the day's few decisions — the hero drops
-	// ~30% of its height there (no sparkline, tighter type/spacing via CSS).
-	preset := uistate.LoadDashPreset()
-	focused := preset != "" && preset != "default"
-	netWorthTone := "text-dim"
-	if nw.Complete() {
-		netWorthTone = figTone(nw.Net)
-	}
-
 	return ui.CreateElement(heroSummary, heroSummaryProps{
-		NetWorth:     netWorthFigure(nw),
-		NetWorthTone: netWorthTone,
-		NetWorthNote: netWorthDisclosure(nw),
-		Income:       incomeDisplay,
-		Spending:     spendingDisplay,
-		Net:          netDisplay,
-		NetTone:      netTone,
-		SavingsPct:   totals.SavingsPercent,
-		TotalsKnown:  totals.Known, SavingsKnown: totals.SavingsKnown(),
-		PeriodLabel: w.Label(),
-		Start:       start,
-		End:         end,
-		Spark:       spark,
-		Delta:       delta,
-		DeltaTone:   deltaTone,
-		HasAccounts: len(accounts) > 0,
-		Focused:     focused,
-		Budget:      budgetSummary,
+		NetWorth: netWorthFigure(worth), NetWorthTone: worthTone, NetWorthNote: netWorthDisclosure(worth),
+		Income: fmtMoney(flow.Income.Amount), Spending: fmtMoney(flow.Spending.Amount),
+		Net: net, NetTone: figTone(flow.Net.Amount),
+		SavingsPct: flow.SavedPercent, SavingsKnown: flow.SavedKnown, MissingRates: flow.Net.Missing,
+		PeriodLabel: p.PeriodLabel, Start: flow.Start, End: flow.End,
+		Spark: spark, Delta: delta, DeltaTone: deltaTone,
+		HasAccounts: page.Setup.Account,
+		// #76: a chosen view is about the day's few decisions, so the header takes less room.
+		Focused: focus != dashboard.FocusEverything,
+		Budget:  budgets,
 	})
 }
 
@@ -220,15 +159,17 @@ func summarizeHeroBudgets(v budgetView) heroBudgetSnapshot {
 // heroSummaryProps carries the pre-formatted display values for the non-empty
 // hero so the parent can call memoized selectors before rendering the component.
 type heroSummaryProps struct {
-	NetWorth                  string
-	NetWorthTone              string // color token, e.g. "text-up" or "text-down"
-	NetWorthNote              string // availability and intentional exclusion disclosure
-	Income                    string
-	Spending                  string
-	Net                       string // formatted cash-flow net (income − spending)
-	NetTone                   string // color token for the net figure
-	SavingsPct                int64
-	TotalsKnown, SavingsKnown bool
+	NetWorth     string
+	NetWorthTone string // color token, e.g. "text-up" or "text-down"
+	NetWorthNote string // availability and intentional exclusion disclosure
+	Income       string
+	Spending     string
+	Net          string // formatted cash-flow net (income − spending)
+	NetTone      string // color token for the net figure
+	SavingsPct   int64
+	SavingsKnown bool
+	// MissingRates lists the currencies the four figures leave out.
+	MissingRates []string
 	// PeriodLabel names the window the four stats below cover ("Jul 2026"). The
 	// row used to be captioned "this month" in a code comment and nowhere in the
 	// UI, so a hero paged to March showed March's savings rate beside a health
@@ -298,10 +239,6 @@ func heroSummary(props heroSummaryProps) ui.Node {
 
 	if !props.SavingsKnown {
 		savingsStr, savingsTone = "—", "text-dim"
-	}
-	incomeTone, spendingTone := "text-up", "text-down"
-	if !props.TotalsKnown {
-		incomeTone, spendingTone = "text-dim", "text-dim"
 	}
 
 	// Optional delta chip ("▲ $X this month") and net-worth sparkline.
@@ -397,8 +334,8 @@ func heroSummary(props heroSummaryProps) ui.Node {
 					Attr("data-testid", "hero-stats-window"),
 					uistate.T("home.statsWindow", props.PeriodLabel)),
 				Div(css.Class("dash-hero-kpis"),
-					heroClickableStat(uistate.T("home.income"), props.Income, incomeTone, openIncome),
-					heroClickableStat(uistate.T("home.spending"), props.Spending, spendingTone, openSpending),
+					heroClickableStat(uistate.T("home.income"), props.Income, "text-up", openIncome),
+					heroClickableStat(uistate.T("home.spending"), props.Spending, "text-down", openSpending),
 					heroClickableStat(uistate.T("home.net"), props.Net, props.NetTone, openTransactions),
 					heroClickableStat(uistate.T("home.savingsRate"), savingsStr, savingsTone, openTransactions),
 				),
@@ -410,8 +347,7 @@ func heroSummary(props heroSummaryProps) ui.Node {
 			heroBudgetPanel(props.Budget, openBudgets),
 		),
 
-		If(!props.TotalsKnown, P(css.Class("t-caption", tw.TextDim), Attr("role", "status"), Attr("data-testid", "hero-totals-unavailable"), uistate.T("period.totalsUnavailable"))),
-		If(props.TotalsKnown && !props.SavingsKnown, P(css.Class("t-caption", tw.TextDim), Attr("role", "status"), uistate.T("period.savingsUnavailable"))),
+		withoutRateNote(props.MissingRates),
 
 		// Quote of the day (opt-in AI Smart+ feature) — a calm footer ribbon.
 		ui.CreateElement(heroQuote, struct{}{}),
@@ -614,21 +550,27 @@ func heroQuote(_ struct{}) ui.Node {
 	}
 	useBackend := uistate.BackendAIActive(prefs)
 	hasProvider := aiKey != "" || useBackend
+	// The quote comes by itself every day, from the service that was set at the last press here.
+	agreed, current := uistate.AgreedAI(quoteCode, useBackend)
+	agree := func() { uistate.AgreeToAI(quoteCode, useBackend) }
 
 	// Handlers (declared unconditionally for stable hook order).
-	enable := ui.UseEvent(func() { uistate.SetSmartFeatureEnabled(quoteCode, true); tick.Set(tick.Get() + 1) })
+	enable := ui.UseEvent(func() { agree(); uistate.SetSmartFeatureEnabled(quoteCode, true); tick.Set(tick.Get() + 1) })
 	onTheme := ui.UseEvent(func(e ui.Event) {
+		agree()
 		uistate.SetSmartQuoteTheme(e.GetValue())
 		loading.Set(false)
 		tick.Set(tick.Get() + 1)
 	})
 	onNew := ui.UseEvent(func() {
+		agree()
 		uistate.SetSmartQuoteTheme(theme)
 		loading.Set(false)
 		errored.Set(false)
 		tick.Set(tick.Get() + 1)
 	})
 	onContext := ui.UseEvent(func() {
+		agree()
 		uistate.SetSmartQuoteContext(!useContext)
 		loading.Set(false)
 		errored.Set(false)
@@ -644,13 +586,13 @@ func heroQuote(_ struct{}) ui.Node {
 	// Auto-generate once per (theme, context, day): the key embeds LastRun + today
 	// so a "new quote" (which clears LastRun), a theme/context change, and a day
 	// rollover all re-fire it, while a fresh same-day cache does not.
-	autoKey := fmt.Sprintf("quote|%v|%s|%v|%v|%d|%s", enabled, theme, useContext, hasProvider, last.Unix(), now.Format("2006-01-02"))
+	autoKey := fmt.Sprintf("quote|%v|%s|%v|%v|%v|%d|%s", enabled, theme, useContext, hasProvider, current, last.Unix(), now.Format("2006-01-02"))
 	ui.UseEffect(func() func() {
 		// errored gates re-entry (QA task #43): a failed generation used to
 		// re-fire this effect endlessly — MarkSmartRun changes autoKey on every
 		// attempt — hammering the API. Now a failure rests on the calm retry
 		// line until the user asks again (↻ / theme change clear errored).
-		if !enabled || app == nil || !hasProvider || fresh || loading.Get() || errored.Get() {
+		if !enabled || app == nil || !hasProvider || !current || fresh || loading.Get() || errored.Get() {
 			return nil
 		}
 		loading.Set(true)
@@ -661,7 +603,8 @@ func heroQuote(_ struct{}) ui.Node {
 			{Role: ai.RoleSystem, Content: req.System},
 			{Role: ai.RoleUser, Content: req.User},
 		}
-		onOK := func(c string, _ ai.Usage) {
+		onOK := func(c string, used ai.Usage) {
+			uistate.BookAI("smart", model, used)
 			q := cleanQuote(c)
 			loading.Set(false)
 			if q == "" {
@@ -683,9 +626,9 @@ func heroQuote(_ struct{}) ui.Node {
 			temp = 0
 		}
 		if useBackend {
-			ai.SendProxyChat(prefs.ServerURL, uistate.EffectiveServerToken(prefs.ServerToken), model, messages, temp, onOK, onErr)
+			ai.SendProxyChat(agreed, prefs.ServerURL, uistate.EffectiveServerToken(prefs.ServerURL, prefs.ServerToken), model, messages, temp, onOK, onErr)
 		} else {
-			ai.SendChat(aiKey, "", model, messages, temp, onOK, onErr)
+			ai.SendChat(agreed, aiKey, model, messages, temp, onOK, onErr)
 		}
 		return nil
 	}, autoKey)
@@ -717,6 +660,8 @@ func heroQuote(_ struct{}) ui.Node {
 		)
 	case !hasProvider:
 		body = Span(css.Class("hero-quote-hint"), uistate.T("home.quoteNeedKey"))
+	case !current:
+		body = Span(css.Class("hero-quote-hint"), uistate.T("home.quoteAsk", uistate.AIServiceOf(useBackend)))
 	case loading.Get():
 		body = Span(css.Class("hero-quote-text hero-quote-loading"), uistate.T("home.quoteLoading"))
 	case errored.Get():

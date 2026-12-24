@@ -31,7 +31,7 @@ const (
 )
 
 // AssessHealth returns the shared health verdict from three base-currency figures:
-// requiredMonthly (this goal's MonthlyNeeded to hit its deadline), monthlySurplus
+// requiredMonthly (what MonthlyNeeded says for this goal), monthlySurplus
 // (the household's free cash per month), and activeDeadlinedGoals (how many active,
 // incomplete, dated goals share that surplus — for the fair-share split).
 //

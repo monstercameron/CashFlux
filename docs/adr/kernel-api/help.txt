@@ -1,0 +1,67 @@
+The exported API of internal/kernel/help. Written by: go run ./tools/kernelgate -update
+
+const StepAccount
+const StepBudget
+const StepGoal
+const StepTransaction
+func Invariants() []kernel.Hook
+func New(k *kernel.Kernel) API
+func Reactions() []kernel.Hook
+type API interface {
+// Page returns the first steps of the household, whoever is using the app.
+Page(ctx context.Context) (Page, error)
+// Find returns the entries that fit line, best first, each at most once.
+//
+// An entry fits when every word of line is the beginning of a word in its question, its words to
+// search by or its answer; the words may be found in different ones of the three. Words are runs
+// of letters and digits. Capitals and accents do not matter, so "uber" finds "Über". An entry
+// ranks by where the words of line were found: a word in the question counts more than one in the
+// words to search by, and that more than one in the answer. A word found in several places counts
+// where it counts most, and the rank is the sum over the words of line. Entries that rank the same
+// keep the order they came in.
+//
+// A word of line that begins no word of any entry may be misspelled. It is then read as the word of
+// the entries that differs from it by one slip: a letter that is wrong, missing or too many, or two
+// neighbours that changed places. Of several such words it is the one the entries use most, and of
+// those used as often the first. That is so for words of four letters or more, without digits. The
+// page has to say so when Found.Instead is set.
+//
+// A line without a letter or digit finds nothing. Finding nothing is an empty answer, not an
+// error. The order of the words of line does not matter.
+Find(ctx context.Context, line string, entries []Entry) (Found, error)
+}
+type Entry struct {
+IDstring
+Questionstring
+Answerstring
+// Words are further words people may type for it, separated by commas or spaces. The page does not
+// show them.
+Wordsstring
+}
+type Found struct {
+// IDs are those of the entries.
+IDs[]string
+// Instead is the line that was searched for in place of the one typed, with the misspelled words put
+// right. It is empty when the line was taken as it was typed, and when nothing fits.
+Insteadstring
+}
+type Page struct {
+// Steps are the first steps in the order StepAccount, StepTransaction, StepBudget, StepGoal. All
+// four are there, the ones already taken included, or none: when all are taken, when the person may
+// only look, and while the sample household is loaded, whose records nobody here added.
+Steps[]Step
+// Taken is how many of Steps are done.
+Takenint
+// Next is the first of Steps that is not done. It is empty when there are no Steps.
+NextStepID
+// Hidden is true once somebody has put the steps away on Home. The steps are here all the same.
+Hiddenbool
+// AllArchived is true when the household has accounts and every one is archived. StepAccount is Next
+// then, and the page offers to bring one back as well as to add one. Without Steps it is false.
+AllArchivedbool
+}
+type Step struct {
+IDStepID
+Donebool
+}
+type StepID string

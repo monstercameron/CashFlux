@@ -4,6 +4,7 @@ package accountview
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"time"
 
@@ -191,20 +192,29 @@ func (p ProjectionInputs) occurrences(accountID string, asOf time.Time, horizonD
 // a bill overdue by any length of time still projects its future occurrences.
 // Month-based cadences step from the original day of the month, clamped per
 // month, so a bill due on the 31st returns to the 31st after a short month.
+//
+// A payment that was put on another day is listed on that one.
 func occurrenceDates(row domain.Recurring, startDay, endDay time.Time) []time.Time {
+	out := slices.DeleteFunc(rhythmDates(row, startDay, endDay), row.MovedAway)
+	for _, moved := range row.MovedIn(time.Time{}, endDay.AddDate(0, 0, 1).Add(-1)) {
+		out = append(out, moved.Day)
+	}
+	return out
+}
+
+func rhythmDates(row domain.Recurring, startDay, endDay time.Time) []time.Time {
 	due := row.NextDue
-	anchorDay := due.Day()
 	var out []time.Time
 	if dateutil.DayStart(due).Before(startDay) {
 		out = append(out, due)
 		var ok bool
-		if due, ok = firstOnOrAfter(row.Cadence, due, anchorDay, startDay); !ok {
+		if due, ok = firstOnOrAfter(row, due, startDay); !ok {
 			return out
 		}
 	}
 	for i := 0; i < maxCadenceSteps && !dateutil.DayStart(due).After(endDay); i++ {
 		out = append(out, due)
-		next := stepCadence(row.Cadence, due, anchorDay)
+		next := row.DueAfter(due)
 		if !next.After(due) {
 			break
 		}
@@ -216,14 +226,14 @@ func occurrenceDates(row domain.Recurring, startDay, endDay time.Time) []time.Ti
 // firstOnOrAfter returns the first occurrence after due whose calendar day is on
 // or after startDay. Fixed-length cadences jump there arithmetically; the rest
 // step. ok is false when the cadence never reaches startDay.
-func firstOnOrAfter(c domain.RecurringCadence, due time.Time, anchorDay int, startDay time.Time) (time.Time, bool) {
-	if length := fixedCadenceDays(c); length > 0 {
+func firstOnOrAfter(row domain.Recurring, due, startDay time.Time) (time.Time, bool) {
+	if length := fixedCadenceDays(row.Cadence); length > 0 {
 		gap := int((startDay.Unix() - dateutil.DayStart(due).Unix()) / secondsPerDay)
 		steps := (gap + length - 1) / length
 		return due.AddDate(0, 0, steps*length), true
 	}
 	for i := 0; i < maxCadenceSteps; i++ {
-		next := stepCadence(c, due, anchorDay)
+		next := row.DueAfter(due)
 		if !next.After(due) {
 			return time.Time{}, false
 		}
@@ -238,26 +248,7 @@ func firstOnOrAfter(c domain.RecurringCadence, due time.Time, anchorDay int, sta
 // fixedCadenceDays is the constant length in days of a day-based cadence, or 0
 // for the cadences that follow the calendar.
 func fixedCadenceDays(c domain.RecurringCadence) int {
-	switch c {
-	case domain.CadenceDaily:
-		return 1
-	case domain.CadenceWeekly:
-		return 7
-	case domain.CadenceBiweekly:
-		return 14
-	}
-	return 0
-}
-
-// stepCadence advances one cadence step. Month-based cadences return to anchorDay,
-// clamped to the destination month's last day.
-func stepCadence(c domain.RecurringCadence, due time.Time, anchorDay int) time.Time {
-	next := c.Next(due)
-	if fixedCadenceDays(c) > 0 || c == domain.CadenceSemimonthly {
-		return next
-	}
-	last := time.Date(next.Year(), next.Month()+1, 0, 0, 0, 0, 0, time.UTC).Day()
-	return time.Date(next.Year(), next.Month(), min(anchorDay, last), next.Hour(), next.Minute(), next.Second(), next.Nanosecond(), next.Location())
+	return c.Days()
 }
 
 func projectWindow(start money.Money, asOf time.Time, drivers []projectionOccurrence, horizonDays int) (acctproject.Projection, error) {

@@ -115,7 +115,7 @@ func TestErrorMessage(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := ErrorMessage(tt.status, tt.body)
+			got := ErrorMessage("", tt.status, tt.body)
 			if !strings.Contains(got, tt.wantHas) {
 				t.Errorf("ErrorMessage(%d) = %q, want it to contain %q", tt.status, got, tt.wantHas)
 			}

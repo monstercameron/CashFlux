@@ -3,12 +3,17 @@
 package smartengine
 
 import (
+	"maps"
+	"slices"
 	"sort"
-	"strings"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/payeebase"
 	"github.com/monstercameron/CashFlux/internal/smart"
+	"github.com/monstercameron/CashFlux/internal/textutil"
 )
 
 func init() {
@@ -42,8 +47,9 @@ const (
 
 // Creep is one detected price-creep finding: a recurring whose matched actual
 // charges have run above its expected amount for priceCreepCycles cycles. All
-// amounts are base-currency minor units, magnitudes (positive).
+// amounts are minor units of Currency, magnitudes (positive).
 type Creep struct {
+	Currency      string
 	RecurringID   string
 	Label         string
 	ExpectedMinor int64
@@ -63,8 +69,8 @@ func DetectCreep(in Input) []Creep {
 		if !r.Amount.IsNegative() {
 			continue // only expenses creep
 		}
-		expected := abs64(in.toBaseMinor(r.Amount.Amount, r.Amount.Currency))
-		if expected < priceCreepMinExpected {
+		expected, ok := in.inBase(abs64(r.Amount.Amount), r.Amount.Currency)
+		if !ok || expected < priceCreepMinExpected {
 			continue
 		}
 		bounds := recentCycleBoundaries(r, in.Now, priceCreepLookback)
@@ -76,10 +82,10 @@ func DetectCreep(in Input) []Creep {
 			threshold = expected + 1
 		}
 		// Walk completed cycles most-recent-first: cycle k spans [bounds[k], bounds[k-1]).
-		consecutive := 0
+		consecutive, known := 0, oldPricePayees(in, r, expected, threshold)
 		var newest int64
 		for k := 1; k < len(bounds); k++ {
-			actual, has := matchedInWindow(in, r, bounds[k], bounds[k-1])
+			actual, has := matchedInWindow(in, r, known, bounds[k], bounds[k-1])
 			if !has {
 				break // a cycle with no matched charge breaks the streak
 			}
@@ -93,12 +99,35 @@ func DetectCreep(in Input) []Creep {
 		}
 		if consecutive >= priceCreepCycles {
 			out = append(out, Creep{
-				RecurringID: r.ID, Label: r.Label, ExpectedMinor: expected,
+				Currency: in.Base, RecurringID: r.ID, Label: r.Label, ExpectedMinor: expected,
 				NewMinor: newest, Cycles: consecutive, CategoryID: r.CategoryID,
 			})
 		}
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].RecurringID < out[j].RecurringID })
+	return out
+}
+
+// CreepInOwnCurrency is DetectCreep with every recurring compared in its own currency, because a
+// change of the exchange rate is not a change of the price. Findings are sorted by currency, then id.
+func CreepInOwnCurrency(in Input) []Creep {
+	byCurrency := map[string][]domain.Recurring{}
+	for _, r := range in.Recurring {
+		byCurrency[r.Amount.Currency] = append(byCurrency[r.Amount.Currency], r)
+	}
+	var out []Creep
+	for _, code := range slices.Sorted(maps.Keys(byCurrency)) {
+		own := in
+		own.Base, own.Recurring, own.Transactions = code, byCurrency[code], nil
+		for _, t := range in.Transactions {
+			if t.Amount.Currency == code {
+				own.Transactions = append(own.Transactions, t)
+			} else if _, err := currency.ConvertBetween(t.Amount.Amount, t.Amount.Currency, code, in.Rates); err == nil {
+				own.Transactions = append(own.Transactions, t)
+			}
+		}
+		out = append(out, DetectCreep(own)...)
+	}
 	return out
 }
 
@@ -137,13 +166,13 @@ func bl16PriceCreep(in Input) []smart.Insight {
 // best represents the recurring's charge within [from, to), and whether one
 // matched. A bill's cycle charge is ONE transaction, so candidates are never
 // summed — a shared category (two tax installments, several streaming services)
-// must not read as one bill "charging" their total. Label matches (the txn's
-// text contains the recurring's label) are trusted first; category matches are
-// the fallback. Among candidates, the amount CLOSEST to the expected amount
+// must not read as one bill "charging" their total. Charges that were linked to the
+// recurring or name its label are trusted first. The fallback are those of its category
+// from a payee in known, because somebody else in the same category says nothing about
+// its price. Among candidates, the amount CLOSEST to the expected amount
 // wins — the bill's own charge, not a bigger neighbor in the same category.
-func matchedInWindow(in Input, r domain.Recurring, from, to time.Time) (int64, bool) {
-	label := strings.ToLower(strings.TrimSpace(r.Label))
-	expected := abs64(in.toBaseMinor(r.Amount.Amount, r.Amount.Currency))
+func matchedInWindow(in Input, r domain.Recurring, known map[string]bool, from, to time.Time) (int64, bool) {
+	expected, _ := in.inBase(abs64(r.Amount.Amount), r.Amount.Currency) // DetectCreep asked for the rate
 	best, bestDist := int64(0), int64(-1)
 	bestByLabel := false
 	consider := func(mag int64, byLabel bool) {
@@ -167,14 +196,58 @@ func matchedInWindow(in Input, r domain.Recurring, from, to time.Time) (int64, b
 		if t.Date.Before(from) || !t.Date.Before(to) {
 			continue
 		}
-		byLabel := label != "" && strings.Contains(strings.ToLower(txnLabel(t)), label)
-		byCat := r.CategoryID != "" && t.CategoryID == r.CategoryID
-		if !byLabel && !byCat {
+		linked, isLinked := linkedItem(t)
+		if isLinked && linked != r.ID {
+			continue // it paid another bill
+		}
+		byLabel := isLinked || textutil.Names(txnLabel(t), r.Label)
+		if !byLabel && (t.CategoryID != r.CategoryID || !known[payeebase.Key(t)]) {
 			continue
 		}
-		consider(abs64(in.toBaseMinor(t.Amount.Amount, t.Amount.Currency)), byLabel)
+		if base, ok := in.inBase(abs64(t.Amount.Amount), t.Amount.Currency); ok {
+			consider(base, byLabel)
+		}
 	}
 	return best, bestDist >= 0
+}
+
+// postedTransactions returns the transactions dated on or before today. Entries dated for a later
+// day have not been charged yet and say nothing about a bill's price (#743).
+func postedTransactions(in Input) []domain.Transaction {
+	if in.Now.IsZero() {
+		return in.Transactions
+	}
+	today := dateutil.CalendarDayUTC(in.Now)
+	out := make([]domain.Transaction, 0, len(in.Transactions))
+	for _, t := range in.Transactions {
+		if !dateutil.CalendarDayUTC(t.Date).After(today) {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// oldPricePayees returns who in the recurring's category has charged its expected amount before. Such a
+// payee may be the one that bills it under another name, like "Internet" for what the bank calls by the
+// name of the provider.
+func oldPricePayees(in Input, r domain.Recurring, expected, threshold int64) map[string]bool {
+	out := map[string]bool{}
+	if r.CategoryID == "" {
+		return out
+	}
+	for _, t := range postedTransactions(in) {
+		if t.IsTransfer() || !t.Amount.IsNegative() || t.CategoryID != r.CategoryID {
+			continue
+		}
+		if linked, isLinked := linkedItem(t); isLinked && linked != r.ID {
+			continue
+		}
+		if base, ok := in.inBase(abs64(t.Amount.Amount), t.Amount.Currency); ok && base <= threshold && expected-base <= threshold-expected {
+			out[payeebase.Key(t)] = true
+		}
+	}
+	delete(out, "")
+	return out
 }
 
 // recentCycleBoundaries returns up to count+1 cycle boundaries for a recurring,
@@ -182,18 +255,18 @@ func matchedInWindow(in Input, r domain.Recurring, from, to time.Time) (int64, b
 // cycles can be bucketed as [bounds[k], bounds[k-1]). It anchors on NextDue (or
 // now when unset) and steps back one cadence at a time.
 func recentCycleBoundaries(r domain.Recurring, now time.Time, count int) []time.Time {
-	anchor := r.NextDue
-	if anchor.IsZero() {
-		anchor = now
+	if r.NextDue.IsZero() {
+		r.NextDue = now
 	}
+	anchor := r.NextDue
 	// Walk the anchor down to the most recent boundary on-or-before now.
 	b := anchor
 	for b.After(now) {
-		b = cadenceBack(r.Cadence, b)
+		b = r.DueBefore(b)
 	}
 	// If the anchor was already far in the past, walk it up to just-before now.
 	for {
-		nxt := r.Cadence.Next(b)
+		nxt := r.DueAfter(b)
 		if nxt.After(now) {
 			break
 		}
@@ -201,27 +274,8 @@ func recentCycleBoundaries(r domain.Recurring, now time.Time, count int) []time.
 	}
 	out := []time.Time{b}
 	for i := 0; i < count; i++ {
-		b = cadenceBack(r.Cadence, b)
+		b = r.DueBefore(b)
 		out = append(out, b)
 	}
 	return out
-}
-
-// cadenceBack steps a date back one cadence period — the inverse of
-// RecurringCadence.Next, close enough for bucketing charges into cycle windows.
-func cadenceBack(c domain.RecurringCadence, t time.Time) time.Time {
-	switch c {
-	case domain.CadenceWeekly:
-		return t.AddDate(0, 0, -7)
-	case domain.CadenceBiweekly:
-		return t.AddDate(0, 0, -14)
-	case domain.CadenceSemimonthly:
-		return t.AddDate(0, 0, -15)
-	case domain.CadenceQuarterly:
-		return t.AddDate(0, -3, 0)
-	case domain.CadenceYearly:
-		return t.AddDate(-1, 0, 0)
-	default: // monthly
-		return t.AddDate(0, -1, 0)
-	}
 }

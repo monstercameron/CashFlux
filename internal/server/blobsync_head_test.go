@@ -15,13 +15,12 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/backendrpc"
 	"github.com/monstercameron/CashFlux/internal/conflictcheckpoint"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/store"
 	"github.com/monstercameron/CashFlux/internal/syncengine"
 	"github.com/monstercameron/CashFlux/internal/syncstate"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
 )
 
 func int64Ptr(v int64) *int64 { return &v }
@@ -35,14 +34,14 @@ func TestBlobSyncAppendChangesExpectedHeadCheck(t *testing.T) {
 	svc := NewBlobSyncService(s, Config{})
 	ctx := blobSyncContext("u")
 
-	// Empty workspace has head 0: expecting 1 must fail without writing anything.
-	_, err = svc.AppendChanges(ctx, backendrpc.AppendChangesRequest{
+	// Empty workspace has head 0: expecting 1 must report Stale without writing anything.
+	resp, err := svc.AppendChanges(ctx, backendrpc.AppendChangesRequest{
 		Workspace:    "ws-1",
 		ExpectedHead: int64Ptr(1),
 		Changes:      []backendrpc.BlobChange{{ChangeID: "c-bad", DeviceID: "d1", Blob: []byte("a")}},
 	})
-	if status.Code(err) != codes.FailedPrecondition {
-		t.Fatalf("empty workspace expectedHead=1: code=%v err=%v, want FailedPrecondition", status.Code(err), err)
+	if err != nil || !resp.Stale || len(resp.Seqs) != 0 {
+		t.Fatalf("empty workspace expectedHead=1: resp=%+v err=%v, want Stale=true Seqs=nil", resp, err)
 	}
 	listed, err := svc.ListChanges(ctx, backendrpc.ListChangesRequest{Workspace: "ws-1", Since: 0, Limit: 10})
 	if err != nil || listed.Head != 0 || len(listed.Changes) != 0 {
@@ -50,12 +49,12 @@ func TestBlobSyncAppendChangesExpectedHeadCheck(t *testing.T) {
 	}
 
 	// ExpectedHead=0 succeeds on empty workspace -> seq 1.
-	resp, err := svc.AppendChanges(ctx, backendrpc.AppendChangesRequest{
+	resp, err = svc.AppendChanges(ctx, backendrpc.AppendChangesRequest{
 		Workspace:    "ws-1",
 		ExpectedHead: int64Ptr(0),
 		Changes:      []backendrpc.BlobChange{{ChangeID: "c1", DeviceID: "d1", Blob: []byte("first")}},
 	})
-	if err != nil || len(resp.Seqs) != 1 || resp.Seqs[0] != 1 {
+	if err != nil || resp.Stale || len(resp.Seqs) != 1 || resp.Seqs[0] != 1 {
 		t.Fatalf("expectedHead=0 append: resp=%+v err=%v", resp, err)
 	}
 
@@ -65,18 +64,18 @@ func TestBlobSyncAppendChangesExpectedHeadCheck(t *testing.T) {
 		ExpectedHead: int64Ptr(1),
 		Changes:      []backendrpc.BlobChange{{ChangeID: "c2-newer", DeviceID: "d2", Blob: []byte("newer")}},
 	})
-	if err != nil || len(resp.Seqs) != 1 || resp.Seqs[0] != 2 {
+	if err != nil || resp.Stale || len(resp.Seqs) != 1 || resp.Seqs[0] != 2 {
 		t.Fatalf("expectedHead=1 append: resp=%+v err=%v", resp, err)
 	}
 
-	// Stale device still expecting head=1 is refused without appending anything.
-	_, err = svc.AppendChanges(ctx, backendrpc.AppendChangesRequest{
+	// Stale device still expecting head=1 is refused (Stale=true) without appending anything.
+	resp, err = svc.AppendChanges(ctx, backendrpc.AppendChangesRequest{
 		Workspace:    "ws-1",
 		ExpectedHead: int64Ptr(1),
 		Changes:      []backendrpc.BlobChange{{ChangeID: "c3-stale", DeviceID: "d1", Blob: []byte("stale")}},
 	})
-	if status.Code(err) != codes.FailedPrecondition {
-		t.Fatalf("stale expectedHead=1: code=%v err=%v, want FailedPrecondition", status.Code(err), err)
+	if err != nil || !resp.Stale || len(resp.Seqs) != 0 {
+		t.Fatalf("stale expectedHead=1: resp=%+v err=%v, want Stale=true Seqs=nil", resp, err)
 	}
 	listed, err = svc.ListChanges(ctx, backendrpc.ListChangesRequest{Workspace: "ws-1", Since: 0, Limit: 10})
 	if err != nil || listed.Head != 2 || len(listed.Changes) != 2 {
@@ -125,9 +124,13 @@ func (t *liveBlobSyncTransport) GetSnapshot(ctx context.Context, req backendrpc.
 
 type noopCipher struct{}
 
-func (noopCipher) Ready() error                                    { return nil }
-func (noopCipher) Encrypt(_ context.Context, p []byte) ([]byte, error) { return append([]byte(nil), p...), nil }
-func (noopCipher) Decrypt(_ context.Context, c []byte) ([]byte, error) { return append([]byte(nil), c...), nil }
+func (noopCipher) Ready() error { return nil }
+func (noopCipher) Encrypt(_ context.Context, p []byte) ([]byte, error) {
+	return append([]byte(nil), p...), nil
+}
+func (noopCipher) Decrypt(_ context.Context, c []byte) ([]byte, error) {
+	return append([]byte(nil), c...), nil
+}
 
 type localSQLiteDataset struct {
 	db *store.SQLiteStore
@@ -141,8 +144,13 @@ func (l *localSQLiteDataset) ExportRedactedJSON() ([]byte, error) {
 	return store.Export(ds)
 }
 
-func (l *localSQLiteDataset) ApplyRemoteChanges(changes []store.RecordChange) error {
-	return l.db.ReplayChanges(changes)
+func (l *localSQLiteDataset) Units() (currency.Units, error) {
+	settings, err := l.db.GetSettings()
+	return settings.TwoDecimals, err
+}
+
+func (l *localSQLiteDataset) ApplyRemoteChanges(changes []store.RecordChange, units currency.Units) error {
+	return l.db.ReplayFrom(changes, units)
 }
 
 func (l *localSQLiteDataset) ApplyRemoteSnapshot(raw []byte) error {
@@ -381,14 +389,33 @@ func TestBlobSyncServerDatabaseRestoreTriggersConflictAndRecovers(t *testing.T) 
 
 			switch mode {
 			case "preserve-conflict":
+				// Server backup rollback always sets RequiresReview=true (#752), so
+				// PreserveConflict must not silently overwrite the restored server
+				// before an explicit resolution choice.
+				if eng.Status().Phase != syncstate.PhaseConflict {
+					t.Fatalf("phase = %s, want %s", eng.Status().Phase, syncstate.PhaseConflict)
+				}
+				if len(preservedServerCopy) != 0 || len(preservedLocalCopy) != 0 {
+					t.Fatal("PreserveConflict silently auto-resolved a server rollback conflict")
+				}
+				conflict, err := st.LoadConflict(scope)
+				if err != nil || conflict == nil || !conflict.RequiresReview {
+					t.Fatalf("expected review-required stored conflict, got %v err=%v", conflict, err)
+				}
+				if !bytes.Contains(conflict.ServerJSON, []byte("tx-in-backup")) {
+					t.Fatal("conflict ServerJSON missing tx-in-backup from restored server")
+				}
+				if !bytes.Contains(conflict.LocalJSON, []byte("tx-after-backup")) || !bytes.Contains(conflict.LocalJSON, []byte("tx-after-restore")) {
+					t.Fatal("conflict LocalJSON missing local transactions")
+				}
+				if afterDetect, _ := transport.ListChanges(ctx, backendrpc.ListChangesRequest{Workspace: scope.WorkspaceID, Since: 0, Limit: 10}); afterDetect.Head != 1 {
+					t.Fatalf("server head changed before user choice: %d, want 1", afterDetect.Head)
+				}
+				if err := eng.ResolveKeepLocal(ctx); err != nil {
+					t.Fatalf("ResolveKeepLocal after rollback: %v", err)
+				}
 				if eng.Status().Phase != syncstate.PhaseSynced {
-					t.Fatalf("phase = %s, want %s", eng.Status().Phase, syncstate.PhaseSynced)
-				}
-				if !bytes.Contains(preservedServerCopy, []byte("tx-in-backup")) {
-					t.Fatal("preserved server safety copy missing tx-in-backup from restored server")
-				}
-				if !bytes.Contains(preservedLocalCopy, []byte("tx-after-backup")) || !bytes.Contains(preservedLocalCopy, []byte("tx-after-restore")) {
-					t.Fatal("preserved local safety copy missing local transactions")
+					t.Fatalf("after ResolveKeepLocal phase = %s, want synced", eng.Status().Phase)
 				}
 				snap, err := transport.GetSnapshot(ctx, backendrpc.GetSnapshotRequest{Workspace: scope.WorkspaceID})
 				if err != nil || !snap.Found || !bytes.Contains(snap.Blob, []byte("tx-after-restore")) {

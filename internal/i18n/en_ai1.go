@@ -14,7 +14,7 @@ func init() {
 		"ai1.heroOffTitle":          "AI needs a key",
 		"ai1.heroServerSubtitle":    "Requests go through your connected CashFlux server using the key saved for your account.",
 		"ai1.heroLocalSubtitle":     "Requests stay on your machine at the local server configured below.",
-		"ai1.heroDirectSubtitle":    "Your browser calls OpenAI directly with your own key — CashFlux never sees it.",
+		"ai1.heroDirectSubtitle":    "Your browser calls your configured AI provider directly with your own key — not through a CashFlux server.",
 		"ai1.heroOffSubtitle":       "Add your own OpenAI key or point at a local model below to enable assistant features.",
 		"ai1.routeDisabledPill":     "Off",
 		"ai1.routeServerPill":       "Server",
@@ -28,7 +28,7 @@ func init() {
 		"ai1.modeOn":                "On",
 		"ai1.modeServer":            "Server",
 		"ai1.modeOffHint":           "AI is turned off on this device. Saved keys stay intact and no requests are sent.",
-		"ai1.modeOnHint":            "Requests go directly from this browser to OpenAI or your local server.",
+		"ai1.modeOnHint":            "Requests go directly from this browser to your configured AI provider or local server.",
 		"ai1.modeServerHint":        "Requests go through your connected CashFlux server while cloud sync stays active.",
 		"ai1.modeServerNeedsCloud":  "Connect a server in Settings → Cloud to enable Server mode.",
 		"ai1.disabledCallout":       "AI is turned off on this device. Any keys you've already saved stay stored safely and won't be used until you switch back to On or Server.",
@@ -59,8 +59,11 @@ func init() {
 		"ai1.modelsCountPill":       "%d available",
 		"ai1.memoryCountPill":       "%d saved",
 		"ai1.webSearchOptional":     "Optional",
+		"ai1.webSearchOff":          "Off",
 		"ai1.webSearchActive":       "Active",
-		"ai1.webSearchSub":          "Optional key for live web lookups when you ask the assistant about current rates or prices.",
+		"ai1.webSearchEnable":       "Allow web search and webpage reading on this device",
+		"ai1.webSearchEnableNote":   "Unavailable in Aggregates-only mode. Every search query or webpage URL still asks for your confirmation before any request is sent.",
+		"ai1.webSearchSub":          "Off by default. When turned on for this device, the assistant can search DuckDuckGo or read a webpage in Full detail mode, asking you to confirm each query or URL first.",
 	} {
 		english[key] = value
 	}

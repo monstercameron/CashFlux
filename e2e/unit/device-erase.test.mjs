@@ -6,7 +6,7 @@ function fixture({ blocked = false } = {}) {
   const names = new Set([
     "cashflux", "cashflux-kv", "cashflux-kv-v2:other-account",
     "cashflux-atrest-keys-v1:other-workspace", "cashflux-refresh-v1:other-account",
-    "cfv2:other-workspace", "unrelated-app",
+    "cfv2:other-workspace", "cashflux-sign-in", "unrelated-app",
   ]);
   const savedCaches = new Set(["cashflux-fav1-old", "cashflux-private-legacy", "unrelated-cache"]);
   const values = new Map([
@@ -43,7 +43,7 @@ function fixture({ blocked = false } = {}) {
 test("erase removes every CashFlux storage family while retaining unrelated origins and the retry marker", async () => {
   const { env, names, savedCaches, values } = fixture();
   const result = await erase.erase(env);
-  assert.equal(result.before.databases.length, 6);
+  assert.equal(result.before.databases.length, 7);
   assert.deepEqual(result.after, { databases: [], caches: [], localKeys: [] });
   assert.deepEqual(Array.from(names), ["unrelated-app"]);
   assert.deepEqual(Array.from(savedCaches), ["unrelated-cache"]);
@@ -73,4 +73,23 @@ test("erase unregisters only this app's service worker", async () => {
   await erase.erase(env);
   assert.equal(ownRemoved, true);
   assert.equal(unrelatedRemoved, false);
+});
+
+test("erase removes new-app localStorage keys and caches without touching other apps on the same origin", async () => {
+  const { env, savedCaches, values } = fixture();
+  savedCaches.add("cashflux-web-123");
+  savedCaches.add("cashflux-web-note");
+  values.set("cf.applockTries", "2");
+  values.set("cashflux.stamps", '["goal-1"]');
+  values.set("cashflux.studio.tiles", "list");
+  values.set("cashflux.mode", "dark");
+  values.set("gwfw.mode", "light");
+  values.set(erase.erasedFlag, "1");
+
+  await erase.erase(env);
+  assert.deepEqual(Array.from(savedCaches), ["unrelated-cache"]);
+  assert.deepEqual(
+    Array.from(values.keys()).sort(),
+    [erase.erasedFlag, erase.marker, "gwfw.mode", "unrelated:key"].sort(),
+  );
 });

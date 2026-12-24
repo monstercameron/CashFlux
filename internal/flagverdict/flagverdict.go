@@ -270,6 +270,26 @@ func (m Memory) Suppressed(occurrenceKey, subject string, now time.Time) bool {
 	return false
 }
 
+// SuppressedForCategory reports whether a recorded judgement hides a spending
+// flag for the given category at now. Judgements keyed by category ID always
+// match that category. Legacy name-keyed judgements only match when the name
+// is not the ID of an existing category, so a renamed category keeps its
+// judgement and two categories sharing a name never share one.
+func (m Memory) SuppressedForCategory(categoryID, categoryName string, knownIDs map[string]bool, now time.Time) bool {
+	subject := categoryID
+	if subject == "" {
+		subject = categoryName
+	}
+	month := now.Format("2006-01")
+	if m.Suppressed(subject+"|"+month, subject, now) {
+		return true
+	}
+	if categoryID == "" || categoryName == "" || categoryName == categoryID || knownIDs[categoryName] {
+		return false
+	}
+	return m.Suppressed(categoryName+"|"+month, categoryName, now)
+}
+
 // Open lists the judgements that left work behind — the flags somebody said were
 // miscategorised or still being looked into. They are the reason the two
 // non-hiding verdicts exist, and a surface that records them without ever

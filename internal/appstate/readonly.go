@@ -83,10 +83,72 @@ func (a *App) roleGuard() error {
 	if err := a.ready(); err != nil {
 		return err
 	}
+	return a.mayEdit()
+}
+
+// mayEdit is roleGuard without the question whether changes can be saved, for what puts another
+// household in place: that is also a way out when the present one cannot be saved.
+func (a *App) mayEdit() error {
 	if !a.CanEdit() {
 		a.log.Warn("mutation blocked: active identity is read-only",
 			"role", a.ActiveRole())
 		return ErrReadOnly
+	}
+	return nil
+}
+
+// ErrMembersChange is why an editor cannot put a household in place in which people may do something
+// else than now. Its text is for people.
+var ErrMembersChange = errors.New("This file changes who may do what in this household. Ask an owner to open it.") //nolint:staticcheck // people read it
+
+// ErrSampleMembers is the same about the sample household.
+var ErrSampleMembers = errors.New("The sample replaces everybody in this household. Only an owner can load it.") //nolint:staticcheck // people read it
+
+// mayReplace returns why the active identity may not put next in the place of the household, if so.
+func (a *App) mayReplace(next store.Dataset) error {
+	if err := a.mayEdit(); err != nil {
+		return err
+	}
+	if !memberrole.MayReplace(a.ActiveRole(), a.Members(), next.Members) {
+		return ErrMembersChange
+	}
+	return nil
+}
+
+// MayReplace returns why a person whose role in before is roleOf may not put the household after in
+// the place of before, if so. When either cannot be read, that is not a reason here: an unreadable
+// before is a reason to restore one, and an unreadable after is refused by DatasetFromFile.
+func MayReplace(before, after []byte, roleOf func([]domain.Member) domain.MemberRole) error {
+	here, err := store.Import(before)
+	if err != nil {
+		return nil
+	}
+	next, err := store.Import(after)
+	if err != nil {
+		return nil
+	}
+	if roleOf == nil {
+		return ErrReadOnly
+	}
+	role := roleOf(here.Members)
+	switch {
+	case !memberrole.CanEditEntities(role):
+		return ErrReadOnly
+	case !memberrole.MayReplace(role, here.Members, next.Members):
+		return ErrMembersChange
+	}
+	return nil
+}
+
+// MayReplay returns ErrReadOnly when the active identity may not undo or redo these changes, because
+// it could not make them either. Everybody arranges pages and has values of their own.
+func (a *App) MayReplay(changes []store.RecordChange) error {
+	for _, change := range changes {
+		switch change.Table {
+		case "placements", "appkv", "settingskv", "audit_log":
+		default:
+			return a.mayEdit()
+		}
 	}
 	return nil
 }

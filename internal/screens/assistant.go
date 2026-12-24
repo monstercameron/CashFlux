@@ -25,14 +25,12 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/assistantview"
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/flagverdict"
 	"github.com/monstercameron/CashFlux/internal/insights"
 	"github.com/monstercameron/CashFlux/internal/insightsperiod"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/scope"
-	"github.com/monstercameron/CashFlux/internal/smart"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
 	"github.com/monstercameron/CashFlux/internal/uistate"
@@ -326,7 +324,7 @@ func assistantInsightsDataPanel() ui.Node {
 	if base == "" {
 		base = "USD"
 	}
-	rates := currency.Rates{Base: base, Rates: settings.FXRates}
+	rates := settings.RatesIn(base)
 
 	accounts := app.Accounts()
 	sc := scopeAtom.Get()
@@ -494,15 +492,19 @@ func assistantInsightsDataPanel() ui.Node {
 		for _, run := range groupInsightRuns(flaggedIns) {
 			if len(run.Items) < flaggedGroupMin {
 				for _, ins := range run.Items {
-					route := "/transactions"
-					if ins.Page == smart.PageAccounts {
-						route = "/accounts"
-					}
-					capturedRoute := route
+					capturedIns := ins
+					capturedRoute, capturedAcct, capturedText := smartInsightTarget(ins)
 					rows = append(rows, ui.CreateElement(SmartAnomalyInsightRow, smartAnomalyInsightRowProps{
-						Insight: ins,
+						Insight: capturedIns,
 						Route:   capturedRoute,
-						OnClick: func() { nav.Navigate(uistate.RoutePath(capturedRoute)) },
+						OnClick: func() {
+							if capturedRoute == "/transactions" && (capturedAcct != "" || capturedText != "") {
+								f := uistate.TxFilter{Account: capturedAcct, Text: capturedText}.Normalize()
+								txFilterAtom.Set(f)
+								uistate.PersistTxFilter(f)
+							}
+							nav.Navigate(uistate.RoutePath(capturedRoute))
+						},
 					}))
 				}
 				continue
@@ -528,11 +530,15 @@ func assistantInsightsDataPanel() ui.Node {
 	flaggedTile := insightsCard("sec-ast-flagged", uistate.T("insights.flaggedTitle"), uistate.T("insights1.flaggedSub"),
 		uiw.Pill(uiw.PillProps{Label: fmt.Sprintf("%d", len(flaggedIns)), Tone: flaggedBadgeTone}), flaggedBody)
 
+	knownCatIDs := make(map[string]bool, len(cats))
+	for _, cat := range cats {
+		knownCatIDs[cat.ID] = true
+	}
 	verdicts := uistate.LoadFlagVerdicts()
 	shown := make([]insights.Anomaly, 0, len(anomalies))
 	judged := make([]insights.Anomaly, 0, len(anomalies))
 	for _, a := range anomalies {
-		if verdicts.Suppressed(flagKey(a.Category, now), a.Category, now) {
+		if verdicts.SuppressedForCategory(a.CategoryID, a.Category, knownCatIDs, now) {
 			judged = append(judged, a)
 			continue
 		}
@@ -542,7 +548,8 @@ func assistantInsightsDataPanel() ui.Node {
 		shown = append(shown, judged...)
 	}
 	highlightRow := func(a insights.Anomaly) ui.Node {
-		key := flagKey(a.Category, now)
+		subject := anomalyFlagSubject(a)
+		key := flagVerdictKey(subject, now)
 		cur, _ := verdicts.For(key)
 		return ui.CreateElement(insightsHighlightRow, insightsHighlightRowProps{
 			Anomaly:     a,
@@ -553,7 +560,7 @@ func assistantInsightsDataPanel() ui.Node {
 				if v == "" {
 					uistate.ForgetFlagVerdict(key)
 				} else {
-					uistate.RecordFlagVerdict(key, a.Category, v, now)
+					uistate.RecordFlagVerdict(key, subject, v, now)
 				}
 				rev.Set(rev.Get() + 1)
 			},
@@ -566,7 +573,7 @@ func assistantInsightsDataPanel() ui.Node {
 	case len(shown) == 0 && len(judged) == 0:
 		highlightsBody = P(css.Class("empty"), Attr("data-testid", "ast-highlights-empty"), uistate.T("assistant.highlightsEmpty"))
 	default:
-		rows := MapKeyed(shown, func(a insights.Anomaly) any { return a.Category }, highlightRow)
+		rows := MapKeyed(shown, func(a insights.Anomaly) any { return anomalyFlagSubject(a) }, highlightRow)
 		highlightsBody = Fragment(
 			uiw.ExpandableList(uiw.ExpandableListProps{
 				Items:         rows,
@@ -620,7 +627,13 @@ func assistantInsightsDataPanel() ui.Node {
 	pins := app.SavedInsights()
 	sort.Slice(pins, func(i, j int) bool { return pins[i].CreatedAt.After(pins[j].CreatedAt) })
 	deletePinned := func(pid string) {
-		_ = app.DeleteSavedInsight(pid)
+		if restore, err := app.DeleteSavedInsightUndo(pid); err == nil && restore != nil {
+			uistate.PostUndoableAction(uistate.T("insights.pinDeleted"), func() {
+				if err := restore(); err == nil {
+					rev.Set(rev.Get() + 1)
+				}
+			})
+		}
 		rev.Set(rev.Get() + 1)
 	}
 	var pinnedBody ui.Node
@@ -742,24 +755,17 @@ func useAssistantBriefing(app *appstate.App, sc scope.ReportScope, selected insi
 			base = "USD"
 		}
 		value := assistantview.DeriveBriefing(assistantview.BriefingInput{
-			Accounts: app.Accounts(), Transactions: app.Transactions(), Categories: app.Categories(),
-			Scope: sc, Period: selected, Rates: currency.Rates{Base: base, Rates: settings.FXRates},
+			Accounts: app.Accounts(), Transactions: budgetLedgerForApp(app), Categories: app.Categories(),
+			Scope: sc, Period: selected, Rates: settings.RatesIn(base),
 			Now: now, Uncategorized: uncategorized,
 		})
 		return &value
 	}, revKey(app), fmt.Sprintf("%#v", sc), selected, now.Format("2006-01-02"), uncategorized)
 }
 
-// assistantSpendTrend renders the briefing's spending trend: total expense
-// outflow for each of the last six complete months as a theme-accent area
-// chart, with a serif takeaway comparing the latest complete month to the
-// six-month average. Returns a quiet empty note with fewer than 2 points.
-func assistantSpendTrend(txns []domain.Transaction, base string, rates currency.Rates, accent string) ui.Node {
-	data, err := assistantview.SpendTrend(txns, rates, time.Now())
-	return assistantSpendTrendData(data, err, base, accent)
-}
-
-// assistantSpendTrendData renders already derived chart facts. UI-only toggles
+// assistantSpendTrendData shows total expense outflow for each of the last six
+// complete months as an area chart, with a takeaway comparing the latest complete
+// month to their average, and a quiet note with fewer than 2 points. UI-only toggles
 // and flag verdicts reuse the cached series instead of rescanning the ledger.
 func assistantSpendTrendData(data assistantview.Trend, err error, base, accent string) ui.Node {
 	if err != nil || len(data.Flows) < 2 {

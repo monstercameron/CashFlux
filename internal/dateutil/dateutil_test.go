@@ -199,3 +199,18 @@ func TestDaysBetween(t *testing.T) {
 		}
 	}
 }
+
+func TestRecordedDay(t *testing.T) {
+	now := time.Date(2026, 3, 18, 21, 0, 0, 0, time.FixedZone("west", -5*60*60))
+	for name, tt := range map[string]struct{ at, want time.Time }{
+		"nothing":             {},
+		"a day":               {time.Date(2026, 3, 17, 0, 0, 0, 0, time.UTC), time.Date(2026, 3, 17, 0, 0, 0, 0, time.UTC)},
+		"last evening":        {time.Date(2026, 3, 18, 1, 0, 0, 0, time.UTC), time.Date(2026, 3, 17, 0, 0, 0, 0, time.UTC)},
+		"now":                 {now, time.Date(2026, 3, 18, 0, 0, 0, 0, time.UTC)},
+		"at noon, seen there": {time.Date(2026, 3, 18, 17, 0, 0, 0, time.UTC), time.Date(2026, 3, 18, 0, 0, 0, 0, time.UTC)},
+	} {
+		if got := RecordedDay(tt.at, now); !got.Equal(tt.want) || got.Location() != time.UTC {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+}

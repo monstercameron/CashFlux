@@ -2,75 +2,90 @@
 
 package goals
 
-import "time"
+import (
+	"fmt"
+	"time"
 
-// projectionCapMonths bounds the compounding search so a goal that will never be
-// reached (contributions + growth too small) terminates instead of looping — 1200
-// months is 100 years, far beyond any real horizon.
-const projectionCapMonths = 1200
+	"github.com/monstercameron/CashFlux/internal/dateutil"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/goalinterest"
+	"github.com/monstercameron/CashFlux/internal/money"
+)
 
-// GrowthProjection is the outcome of compounding a goal's balance at an expected
-// annual return, plus its monthly contribution, until it reaches its target.
+// GrowthProjection is when a goal reaches its target at an expected annual return, which is the
+// person's own assumption, and the monthly amount.
 type GrowthProjection struct {
-	// Months until the target is reached (0 = already at/over target).
+	// Months from the first monthly amount until the target is reached (0 = that month, or already
+	// there).
 	Months int
-	// Date is the projected completion date (from + Months).
+	// Date is the start plus Months.
 	Date time.Time
-	// Reachable is false when contributions + growth never reach the target within
-	// the cap (e.g. no contribution and no growth on an under-target balance).
+	// Reachable is false when the target is not reached within a hundred years, or the amounts do
+	// not fit.
 	Reachable bool
-	// MonthsNoGrowth is the same projection with 0% return — so the UI can show how
-	// much sooner the expected return gets there (the compounding benefit).
+	// MonthsNoGrowth is Months without the return, or 0 when the target is not reached then.
 	MonthsNoGrowth int
 }
 
-// ProjectWithGrowth projects when a goal reaches its target by compounding its
-// current balance at annualBips (basis points, e.g. 700 = 7.00% APR) monthly and
-// adding monthlyMinor each month. All amounts are base-currency minor units. It is
-// pure and deterministic — the return rate is the user's own assumption, nothing is
-// fetched. A zero annualBips degrades to a plain no-growth pace projection.
+// ProjectWithGrowth projects a goal at annualBips (700 = 7% in a whole year).
+// The first amount is saved at `from`, as in Project, so without a return both give the same date.
 func ProjectWithGrowth(currentMinor, targetMinor, monthlyMinor int64, annualBips int, from time.Time) GrowthProjection {
-	noGrowth := monthsToTarget(currentMinor, targetMinor, monthlyMinor, 0)
-	if currentMinor >= targetMinor {
-		return GrowthProjection{Months: 0, Date: from, Reachable: true, MonthsNoGrowth: 0}
+	var out GrowthProjection
+	if plain, err := goalinterest.Project(currentMinor, monthlyMinor, targetMinor, money.Rate{}); err == nil {
+		out.MonthsNoGrowth = plain.Months
 	}
-	n := monthsToTarget(currentMinor, targetMinor, monthlyMinor, annualBips)
-	if n < 0 {
-		return GrowthProjection{Reachable: false, MonthsNoGrowth: clampMonths(noGrowth)}
+	rate, err := goalinterest.Return(annualBips)
+	if err != nil {
+		return out
 	}
-	return GrowthProjection{
-		Months:         n,
-		Date:           from.AddDate(0, n, 0),
-		Reachable:      true,
-		MonthsNoGrowth: clampMonths(noGrowth),
+	p, err := goalinterest.Project(currentMinor, monthlyMinor, targetMinor, rate)
+	if err != nil || !p.Reached {
+		return out
 	}
+	out.Months, out.Reachable = p.Months, true
+	out.Date = dateutil.AddMonthsClamped(from, p.Months)
+	return out
 }
 
-// monthsToTarget returns the number of monthly steps for a balance starting at
-// currentMinor, growing at annualBips/12 each month and receiving monthlyMinor,
-// to reach targetMinor. Returns -1 when it never reaches the target within the cap.
-func monthsToTarget(currentMinor, targetMinor, monthlyMinor int64, annualBips int) int {
-	if currentMinor >= targetMinor {
-		return 0
+// SavingFrom is the day from which a goal's monthly amounts are expected: today, or the end of its
+// pause.
+func SavingFrom(g domain.Goal, now time.Time) time.Time {
+	if g.IsPaused(now) {
+		return g.PausedUntil
 	}
-	r := float64(annualBips) / 10000.0 / 12.0
-	bal := float64(currentMinor)
-	target := float64(targetMinor)
-	contrib := float64(monthlyMinor)
-	for i := 1; i <= projectionCapMonths; i++ {
-		bal = bal*(1+r) + contrib
-		if bal >= target {
-			return i
+	return now
+}
+
+// LinkedYield returns the yield (APY, in percent) that a goal's savings earn: that of the first
+// linked account that has one.
+func LinkedYield(g domain.Goal, accounts []domain.Account) (float64, bool) {
+	for _, id := range g.LinkedAccountIDs() {
+		for _, a := range accounts {
+			if a.ID == id && a.APY > 0 {
+				return a.APY, true
+			}
 		}
 	}
-	return -1
+	return 0, false
 }
 
-// clampMonths maps a -1 (unreachable) to 0 so MonthsNoGrowth is a plain non-negative
-// count the UI can compare against; callers use Reachable for the real signal.
-func clampMonths(n int) int {
-	if n < 0 {
-		return 0
+// ProjectWithYield projects a goal whose savings earn a yield, from evaluated coverage and with the
+// same start as Project. Interest during a pause is not counted. ok is false when the target is not
+// reached within a hundred years; an error means that it is not known.
+func (e Evaluation) ProjectWithYield(g domain.Goal, monthly money.Money, apy float64, now time.Time) (p goalinterest.Projection, date time.Time, ok bool, err error) {
+	if e.Err != nil {
+		return p, date, false, e.Err
 	}
-	return n
+	if monthly.Currency != g.TargetAmount.Currency {
+		return p, date, false, fmt.Errorf("goals: monthly currency %q != goal currency %q", monthly.Currency, g.TargetAmount.Currency)
+	}
+	growth, err := goalinterest.Yield(apy)
+	if err != nil {
+		return p, date, false, err
+	}
+	p, err = goalinterest.Project(e.Coverage.Covered.Amount, monthly.Amount, g.TargetAmount.Amount, growth)
+	if err != nil || !p.Reached {
+		return p, date, false, err
+	}
+	return p, dateutil.AddMonthsClamped(SavingFrom(g, now), p.Months), true, nil
 }

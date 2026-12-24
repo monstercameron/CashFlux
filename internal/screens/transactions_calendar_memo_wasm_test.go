@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/prefs"
 	"github.com/monstercameron/CashFlux/internal/txncalendarview"
 	"github.com/monstercameron/CashFlux/internal/txnfilter"
@@ -81,7 +82,7 @@ func TestTxnCalendarMemoTracksScopeDatePreferencesAndFX(t *testing.T) {
 		t.Fatal("calendar day retained yesterday's Today markers")
 	}
 	settings := app.Settings()
-	settings.FXRates = map[string]float64{}
+	settings.FXRates = currency.Quotes(map[string]float64{})
 	if err := app.PutSettings(settings); err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +90,7 @@ func TestTxnCalendarMemoTracksScopeDatePreferencesAndFX(t *testing.T) {
 	if got.Err != nil || got.RateIssues == 0 {
 		t.Fatalf("removed FX rate lost the projection's omission warning: err=%v issues=%d", got.Err, got.RateIssues)
 	}
-	settings.FXRates = map[string]float64{"EUR": 3}
+	settings.FXRates = currency.Quotes(map[string]float64{"EUR": 3})
 	if err := app.PutSettings(settings); err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +107,7 @@ func TestTxnCalendarMemoTracksScopeDatePreferencesAndFX(t *testing.T) {
 	// Conversions remain owned by the projection's current app settings.
 	for _, week := range got.Weeks {
 		for _, day := range week.Days {
-			if day.DateKey == "2026-10-19" && day.Rates.Rates["EUR"] != 3 {
+			if day.DateKey == "2026-10-19" && day.Rates.Rates["EUR"].String() != "3" {
 				t.Fatal("calendar retained old FX in day props")
 			}
 		}

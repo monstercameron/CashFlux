@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/dateutil"
+	"github.com/monstercameron/CashFlux/internal/goalplan"
 )
 
 // defaultMaxMonths bounds an otherwise open-ended projection so the series stays
@@ -36,6 +37,7 @@ type Input struct {
 	MonthlyMinor int64
 	Start        time.Time
 	TargetDate   time.Time // zero = none
+	PausedUntil  time.Time // nothing is saved before this day; zero = no pause
 	MaxMonths    int
 }
 
@@ -88,8 +90,8 @@ func Project(in Input) Result {
 	// toward the target" rather than reaching it. Never marked reachable.
 	if in.MonthlyMinor <= 0 {
 		horizon := flatHorizon
-		if h := monthsUntil(in.Start, in.TargetDate); h > 0 {
-			horizon = h
+		if h := monthsUntil(in.Start, in.TargetDate); h > 1 {
+			horizon = h - 1 // the first of these months is the one it starts in
 		}
 		if horizon > maxMonths {
 			horizon = maxMonths
@@ -99,13 +101,18 @@ func Project(in Input) Result {
 		}
 		series := make([]Point, 0, horizon+1)
 		for m := 0; m <= horizon; m++ {
-			series = append(series, Point{Month: dateutil.AddMonths(in.Start, m), BalanceMinor: in.CurrentMinor})
+			series = append(series, Point{Month: dateutil.AddMonthsClamped(in.Start, m), BalanceMinor: in.CurrentMinor})
 		}
 		return Result{Series: series, Reachable: false}
 	}
 
 	// Positive contribution: accrue month by month until the target is reached or
-	// the cap is hit. Month zero seeds the current balance.
+	// the cap is hit. Month zero seeds the current balance. A pause moves the first
+	// amount to its end.
+	first := in.Start
+	if in.PausedUntil.After(first) {
+		first = in.PausedUntil
+	}
 	series := make([]Point, 0, 16)
 	series = append(series, Point{Month: in.Start, BalanceMinor: in.CurrentMinor})
 	bal := in.CurrentMinor
@@ -113,10 +120,10 @@ func Project(in Input) Result {
 	reachable := false
 	for m := 1; m <= maxMonths; m++ {
 		bal += in.MonthlyMinor
-		series = append(series, Point{Month: dateutil.AddMonths(in.Start, m), BalanceMinor: bal})
+		series = append(series, Point{Month: dateutil.AddMonthsClamped(first, m), BalanceMinor: bal})
 		if bal >= in.TargetMinor {
 			// Contributions land during the CURRENT month first (the goals
-			// package's MonthlyNeeded convention), so the m-th payment — the
+			// package counts them so), so the m-th payment — the
 			// one that crosses the target — happens in month m-1. Counting it
 			// a month later made a goal paying exactly its suggested monthly
 			// read "1 mo behind" whenever the deadline fell mid-month.
@@ -126,28 +133,22 @@ func Project(in Input) Result {
 		}
 	}
 
-	res := Result{Series: series, MonthsToGoal: monthsToGoal, Reachable: reachable}
+	res := Result{Series: series, Reachable: reachable}
 	if reachable {
-		res.ProjectedDate = dateutil.AddMonths(in.Start, monthsToGoal)
+		res.ProjectedDate = dateutil.AddMonthsClamped(first, monthsToGoal)
+		res.MonthsToGoal = monthIndex(res.ProjectedDate) - monthIndex(in.Start)
 	}
 	return res
 }
 
-// monthsUntil returns the whole months from start to date (rounding a partial
-// final month up), or 0 when date is zero or not after start. Mirrors the goals
-// package's month-counting convention so horizons line up with pace figures.
+// monthsUntil returns the months that goalplan.MonthsLeft counts from start to date,
+// so that horizons line up with the amounts a month, or 0 when date is zero or not
+// after start.
 func monthsUntil(start, date time.Time) int {
 	if date.IsZero() || !date.After(start) {
 		return 0
 	}
-	months := (date.Year()-start.Year())*12 + int(date.Month()) - int(start.Month())
-	if date.Day() > start.Day() {
-		months++
-	}
-	if months < 0 {
-		months = 0
-	}
-	return months
+	return int(goalplan.MonthsLeft(start, date))
 }
 
 // ─── FP-T2d: what the target is worth when you get there ─────────────────────

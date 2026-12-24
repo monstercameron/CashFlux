@@ -283,7 +283,7 @@ func TestSOLB1SmoothingUsesCheckedFXAmounts(t *testing.T) {
 			txn.Amount.Currency = "EUR"
 			rates := currency.Rates{Base: "USD"}
 			if tc.rate > 0 {
-				rates.Rates = map[string]float64{"EUR": tc.rate}
+				rates.Rates = currency.Quotes(map[string]float64{"EUR": tc.rate})
 			}
 			got, items, err := SmoothingLandingItemsWithRates(b, []domain.Recurring{r}, []domain.Transaction{txn}, mustDate("2026-06-01"), mustDate("2026-07-01"), rates)
 			if (err != nil) != tc.fail || got != tc.want {
@@ -320,7 +320,7 @@ func TestSOLB1NormalizedRemainderReconciles(t *testing.T) {
 }
 
 func TestSOLB1RollupPreservesFXBase(t *testing.T) {
-	rates := currency.Rates{Base: "EUR", Rates: map[string]float64{"USD": 0.5}}
+	rates := currency.Rates{Base: "EUR", Rates: currency.Quotes(map[string]float64{"USD": 0.5})}
 	st := Status{Budget: domain.Budget{ID: "eur", Period: domain.PeriodMonthly, Limit: money.New(100, "EUR")}, Limit: money.New(150, "EUR"), Spent: money.Zero("EUR"), Remaining: money.New(150, "EUR")}
 	got, issues, err := SummarizeViewStatusesForPeriod([]Status{st}, domain.PeriodMonthly, "USD", rates)
 	if err != nil || len(issues) != 0 || got.LimitMinor != 200 {

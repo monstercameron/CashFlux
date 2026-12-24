@@ -30,10 +30,11 @@ func TestPrepareWinsRequiresCompleteNetWorthWithoutSuppressingOtherWins(t *testi
 		{"missing asset rate", []domain.Account{bank, {ID: "asset", Currency: "EUR", OpeningBalance: money.New(100, "EUR")}}, currency.Rates{Base: "USD"}, false},
 		{"bad account balance", []domain.Account{bank, broken}, currency.Rates{Base: "USD"}, false},
 		{"unrepresentable liability", []domain.Account{bank, minDebt}, currency.Rates{Base: "USD"}, false},
-		{"restored rate", []domain.Account{bank, foreign}, currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}}, true},
+		{"restored rate", []domain.Account{bank, foreign}, currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			in := WinsInput{Accounts: tc.accounts, Rates: tc.rates, Now: time.Date(2028, 3, 1, 0, 0, 0, 0, time.UTC), NoSpendLimit: 7,
+			long := domain.Transaction{ID: "first", AccountID: "closed", Date: time.Date(2028, 1, 1, 0, 0, 0, 0, time.UTC), Amount: money.New(-100, "USD")}
+			in := WinsInput{Accounts: tc.accounts, Transactions: []domain.Transaction{long}, Rates: tc.rates, Now: time.Date(2028, 3, 1, 0, 0, 0, 0, time.UTC), NoSpendLimit: 7,
 				Goals: []domain.Goal{{ID: "done", Name: "Kept goal", Kind: domain.GoalKindMilestone, DoneAt: time.Date(2028, 2, 1, 0, 0, 0, 0, time.UTC)}}}
 			for _, precomputed := range []bool{false, true} {
 				if precomputed {

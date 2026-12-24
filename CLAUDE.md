@@ -46,6 +46,46 @@ bar. The full product spec is in [`SPEC.md`](./SPEC.md) — read it before imple
   idiomatic Go; logic packages have no `syscall/js` and are unit-tested; `log/slog` only;
   plain-English UI.
 
+## The kernel and the port (read this before touching logic or pages)
+
+CashFlux is moving from GoWebComponents to GoWebFrameWerks and GoWebFrameWidgets (tracker: #295,
+branch `port/gowebframewerks`). [`docs/adr/0001-kernel.md`](./docs/adr/0001-kernel.md) is the
+contract for all business logic and [`docs/port/DESIGN_LANGUAGE.md`](./docs/port/DESIGN_LANGUAGE.md)
+for all new pages. Both bind every contributor, human or agent. Where an older rule in this file
+disagrees with them, they win.
+
+**Quality gates.** Run `go run ./tools/kernelgate` before every commit that touches
+`internal/kernel`, `internal/webui`, `internal/money`, `internal/currency` or `formal`, and paste its
+output in your report. All nine gates must pass: format, imports, source rules, API listing,
+screens budget, vet, tests and coverage (90%), TLA+, Lean. Never weaken, skip or work around a gate.
+
+1. **All logic is in `internal/kernel`.** Move it, do not copy it: the old screen calls the kernel
+   in the same commit, and the code it replaces is deleted.
+2. **Follow the reference area**, `internal/kernel/events`: one `API` interface, `New`, commands and
+   queries, stamps on edits, ids from the caller, problem codes that are copy keys.
+3. **Money is exact, and the books balance.** [`docs/adr/0002-money.md`](./docs/adr/0002-money.md) is
+   the standard; a money bug comes before all other work. `money.Money`, `money.Rate`, `money.Allocate`, `kernel.Total`. No `float64`, and no
+   total that hides a missing exchange rate. Formulas that produce money are proved in Lean, and Go
+   is tested against the proved model.
+4. **Sequences are specified in TLA+**, with a broken configuration for every guard.
+5. **Never say a proof, check or test passed without having run it.** Say what you did not check.
+6. **Fix defects as you move code.** Open an issue labelled `defect` with what a person sees, the
+   cause and the fix; add a test that fails without it; reference the issue in the commit. Suspected
+   security problems do not go into public issues: report them to the coordinator.
+7. **Pages use only GoWebFrameWerks APIs and GoWebFrameWidgets components**, plus `internal/stopgap`.
+   No `syscall/js`, no hand-made controls, no raw colours or sizes.
+8. **Report every gap** in Werks or Widgets (defect, rough spot, missing component, option or
+   documentation) as an issue in that repository with `gh`. Search open and closed issues first.
+   Say what you tried to build, what got in the way, and the API you would have liked. Do not patch
+   those repositories.
+9. **Stay in your lane.** Edit only the areas you were given. `internal/kernel/*.go`, `apphost` apart from
+   your own lines, `kerneltest`, `tools/kernelgate`, the ADR and the design language belong to the
+   coordinator. If you need a change there, say so in your report.
+10. **Several agents share one checkout.** Read "Working at the same time" in the ADR. Commit only with
+    `scripts/port-commit.sh`, which checks the commit in a clean tree and pushes it. Never switch
+    branches, stash, reset, clean, or stage by hand. Leave `CHANGELOG.md` and `DEVLOG.md` to the
+    coordinator and put your entries in your report.
+
 ## Stack & layout
 
 - **Language:** Go (target `GOOS=js GOARCH=wasm`). Requires Go 1.26+.

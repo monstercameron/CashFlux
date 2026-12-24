@@ -72,8 +72,8 @@ func serverAIKeySettings(props serverAIKeyProps) uic.Node {
 
 type cloudBillingProps struct {
 	View backendauth.BillingView
-	// Providers are the ways to pay that the server offers.
-	Providers []string
+	// Server is what the server offers, with its ways to pay.
+	Server backendauth.Discovery
 }
 
 func cloudBillingView(p cloudBillingProps) uic.Node {
@@ -82,7 +82,7 @@ func cloudBillingView(p cloudBillingProps) uic.Node {
 	interval := uic.UseState("annual")
 	provider := uic.UseState("stripe")
 	onError := func(msg string) { notice.Set(notice.Get().With(msg, true)) }
-	payWith := backendauth.PaymentProvider(provider.Get(), p.Providers)
+	payWith := p.Server.PayWith(provider.Get())
 	checkout := func() {
 		pr := atom.Get()
 		startBillingCheckout(pr.ServerURL, effectiveServerToken(pr), interval.Get(), payWith, onError)
@@ -100,8 +100,8 @@ func cloudBillingView(p cloudBillingProps) uic.Node {
 			P(css.Class(tw.FontMD), price), P(css.Class(tw.FontMD, tw.TextDim), uistate.T("settings.cloudTrialNote")),
 			uiw.Segmented(uiw.SegmentedProps{Label: uistate.T("settings.cloudPlanBilling"), Selected: interval.Get(), OnSelect: interval.Set,
 				Options: []uiw.SegOption{{Value: "annual", Label: uistate.T("settings.cloudPlanAnnual")}, {Value: "monthly", Label: uistate.T("settings.cloudPlanMonthly")}}}),
-			If(len(p.Providers) > 1, WithKey(uic.CreateElement(cloudPayPicker, cloudPayPickerProps{Selected: payWith, Providers: p.Providers, OnSelect: provider.Set}),
-				"pay-with-"+strings.Join(p.Providers, "-"))),
+			If(len(p.Server.PaymentProviders) > 1, WithKey(uic.CreateElement(cloudPayPicker, cloudPayPickerProps{Selected: payWith, Providers: p.Server.PaymentProviders, OnSelect: provider.Set}),
+				"pay-with-"+strings.Join(p.Server.PaymentProviders, "-"))),
 			uic.CreateElement(cloudAction, cloudActionProps{Label: uistate.T("settings.cloudSubscribe"), TestID: "cloud-subscribe", OnClick: checkout}),
 		)),
 	)

@@ -107,3 +107,20 @@ func TestIndexRoundTripAndCorruption(t *testing.T) {
 		t.Fatal("corrupt raw should decode to nil, not error state")
 	}
 }
+
+func TestTheOriginalFromBeforeARepairStays(t *testing.T) {
+	index := []Checkpoint{{ID: "original", Repair: "debts"}}
+	for _, id := range []string{"a", "b", "c", "d"} {
+		index, _ = Push(index, Checkpoint{ID: id}, 2)
+	}
+	if _, ok := Find(index, "original"); !ok || len(index) != 3 {
+		t.Errorf("kept %+v", index)
+	}
+	index, dropped := Push(index, Checkpoint{ID: "second", Repair: "debts"}, 2)
+	if len(index) != 4 || len(dropped) != 0 {
+		t.Errorf("another original dropped %+v", dropped)
+	}
+	if again := DecodeIndex(EncodeIndex(index)); again[0].Repair != "debts" {
+		t.Error("forgot what the original is for")
+	}
+}

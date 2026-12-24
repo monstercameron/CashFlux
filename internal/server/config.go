@@ -68,6 +68,15 @@ type Config struct {
 	PayPalPlanMonthly     string
 	PayPalReturnURL       string
 	PayPalCancelURL       string
+	// BillingOfferErrors maps payment provider names ("stripe", "paypal") to any
+	// mismatch found when startup verification compares the provider's price or
+	// plan objects against cloudoffer.Current(). Providers listed here are refused
+	// at checkout and omitted from ConfiguredPaymentProviders.
+	BillingOfferErrors map[string]string
+	// BillingOfferGate tracks live offer verification state per provider,
+	// distinguishing transient lookup failures ("could not be checked", retried
+	// with growing pauses at checkout) from true offer mismatches ("does not match").
+	BillingOfferGate *BillingOfferGate
 	// AppDir contains the primary CashFlux browser application. When non-empty,
 	// the full server serves it at / while retaining every API, gRPC, console,
 	// portal, health, and legal route on the same origin. An empty value keeps
@@ -270,6 +279,11 @@ func (c Config) Validate() error {
 	}
 	if strings.TrimSpace(c.PayPalAPIBaseURL) != "" {
 		if _, err := paypalAPIURL(c, "/v1/oauth2/token"); err != nil {
+			return fmt.Errorf("server: %w", err)
+		}
+	}
+	if strings.TrimSpace(c.StripeAPIBaseURL) != "" {
+		if _, err := stripeAPIURL(c, "/subscriptions", nil); err != nil {
 			return fmt.Errorf("server: %w", err)
 		}
 	}

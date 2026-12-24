@@ -1,0 +1,104 @@
+// SPDX-License-Identifier: MIT
+
+package studio
+
+import (
+	"context"
+	"slices"
+
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+
+	"github.com/monstercameron/GoWebFrameWidgets/ds"
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
+
+	"github.com/monstercameron/CashFlux/internal/kernel/studio"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
+)
+
+// tileView is every tile the household has made, and below them finished ones to start from. Somebody
+// who has never made one sees a finished one first, with the household's own figures in it.
+func (p *page) tileView(ctx context.Context) h.Node {
+	samples := func(made bool) func(context.Context) h.Node {
+		return func(context.Context) h.Node {
+			return h.If(func(t *rx.Track) bool {
+				now, _ := p.tiles.Get(t)
+				return now.CanEdit && (len(now.Tiles) > 0) == made
+			}, p.samples)
+		}
+	}
+	return design.Stacked(ctx, samples(false), p.tileList, samples(true))
+}
+
+// shownSamples are the finished tiles that stand on the page, one of each kind that people ask for
+// most. The others are behind "Add tile".
+var shownSamples = []string{"daily", "flow", "largest", "kept"}
+
+// samples shows finished tiles one at a time, as they would look when they are kept as they are.
+func (p *page) samples(ctx context.Context) h.Node {
+	ready := design.Read(ctx, p.Made.Ready)
+	return design.Panel(ctx, widgets.PanelOpts{
+		Title: kit.Msg("web.studio.samples"), HeadingLevel: 2,
+		Body: func(ctx context.Context) h.Node {
+			return design.Load(ctx, design.LoadOpts[[]studio.Ready]{Data: ready, Lines: 6, View: p.sampler})
+		},
+	})
+}
+
+func (p *page) sampler(ctx context.Context, all rx.Getter[[]studio.Ready]) h.Node {
+	chosen := rx.New(shownSamples[0])
+	chips := make([]kit.Option, len(shownSamples))
+	for i, id := range shownSamples {
+		chips[i] = kit.Option{Value: id, Label: kit.Lit(readyTitle(ctx, id))}
+	}
+	// The chosen one is drawn again when it, or what it shows, changes.
+	now := func(t *rx.Track) studio.Ready {
+		id, tiles := chosen.Get(t), all(t)
+		if at := slices.IndexFunc(tiles, func(tile studio.Ready) bool { return tile.ID == id }); at >= 0 {
+			return tiles[at]
+		}
+		return studio.Ready{ID: id, Shown: studio.Shown{Empty: true}}
+	}
+	return widgets.Grid(ctx, widgets.GridOpts{Columns: 2, Gap: widgets.GapLG, Items: []widgets.GridItem{
+		{Body: func(ctx context.Context) h.Node {
+			return stacked(ctx,
+				func(ctx context.Context) h.Node { return h.P(ds.Prose, kit.Msg("web.studio.samples.text").Node(ctx)) },
+				func(ctx context.Context) h.Node {
+					return design.Segmented(ctx, kit.SegmentedOpts{Label: kit.Msg("web.studio.samples.pick"), Value: chosen, Options: chips, Wrap: true})
+				})
+		}},
+		{Body: func(ctx context.Context) h.Node {
+			return h.Div(h.Aria("live", "polite"), h.Key(func(t *rx.Track) string { one := now(t); return one.ID + shape(one.Shown) }, func(ctx context.Context, _ string) h.Node {
+				return p.finished(ctx, now(rx.Untracked()))
+			}))
+		}},
+	}})
+}
+
+// finished is one ready tile with the way to make it one's own.
+func (p *page) finished(ctx context.Context, tile studio.Ready) h.Node {
+	shown := brief(tile.Shown)
+	shown.Title = readyTitle(ctx, tile.ID)
+	return stacked(ctx,
+		func(ctx context.Context) h.Node { return p.source().still(ctx, shown).panel(ctx, 3) },
+		func(ctx context.Context) h.Node {
+			return widgets.Stack(ctx, widgets.StackOpts{Row: true, Wrap: true, Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
+				func(ctx context.Context) h.Node {
+					return design.Button(ctx, kit.ButtonOpts{
+						Common: kit.Common{ID: "keep", AriaLabel: kit.Msg("web.studio.samples.use.of", i18n.Str("name", shown.Title))},
+						Label:  kit.Msg("web.studio.samples.use"), Href: newTile(tile.ID).href(), Variant: kit.Secondary,
+					})
+				},
+				func(ctx context.Context) h.Node {
+					return design.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "more"}, Label: kit.Msg("web.studio.samples.more"), Variant: kit.Ghost, OnClick: p.add})
+				},
+			}})
+		})
+}
+
+// stacked puts parts below one another, close together.
+func stacked(ctx context.Context, parts ...func(context.Context) h.Node) h.Node {
+	return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapMD, Items: parts})
+}

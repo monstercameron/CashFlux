@@ -113,6 +113,13 @@ func DialogHost() uic.Node {
 	if title != req.Message {
 		fields = append(fields, P(css.Class("cf-dialog-msg"), Attr("id", "cf-dialog-msg"), req.Message))
 	}
+	if len(req.Lines) > 0 {
+		lines := []any{css.Class("cf-dialog-msg"), Attr("data-testid", "cf-dialog-lines")}
+		for _, line := range req.Lines {
+			lines = append(lines, Li(line))
+		}
+		fields = append(fields, Ul(lines...))
+	}
 	if req.Kind == uistate.DialogPrompt {
 		inputType := "text"
 		if req.Secret {
@@ -146,6 +153,8 @@ func DialogHost() uic.Node {
 		Height:    ui.FlipSmallH,
 		NoFooter:  true,
 		FlushBody: true,
+		// A question can come from any window.
+		AboveWindows: true,
 		// Enter reaches OnSave. Escape, a backdrop click and the header close button reach
 		// OnClose, which is a cancel. finish ignores every answer after the first.
 		OnSave:  func() { finish(true) },

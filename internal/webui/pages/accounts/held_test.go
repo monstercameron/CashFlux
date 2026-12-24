@@ -1,0 +1,48 @@
+// SPDX-License-Identifier: MIT
+
+//go:build !js || !wasm
+
+package accounts_test
+
+import (
+	"testing"
+
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/money"
+)
+
+func TestPictureOpensAnAccount(t *testing.T) {
+	apart := asset("boat", "Boat", domain.TypeVehicle, 9_000_00)
+	apart.ExcludeFromNetWorth = true
+	iceland := asset("iceland", "Iceland", domain.TypeSavings, 0)
+	iceland.Currency, iceland.OpeningBalance = "ISK", money.New(84_000, "ISK")
+	app, api := household(t, checking(), savings(), sapphire(), apart, iceland)
+	s := open(t, app, api, "/accounts?view=bank")
+	// 9,310 of 11,741.18 dollars.
+	const title = "Rainy Day Savings is 79% of what you own"
+	for _, want := range []string{
+		title, "You own $11,741.18", "You owe $612.40",
+		"Striped, because the balance needs confirming: Rainy Day Savings.", "Open Sapphire Card",
+		"Not in the picture, because there is no exchange rate: Iceland.",
+		"Not in the picture, because you keep it out of the totals: Boat.",
+	} {
+		s.WaitFor(want, has(s, want))
+	}
+	slider := s.Find("slider", title)
+	slider.KeyDown("End")
+	s.Flush()
+	if got, _ := slider.Attr("aria-valuetext"); got != "Sapphire Card: $612.40, 100% of what you owe" {
+		t.Errorf("the last part says %q", got)
+	}
+	slider.KeyDown("Enter")
+	s.WaitFor("the account", func() bool { return len(s.QueryAll(`[role="dialog"]`)) == 1 })
+}
+
+func TestOneAccountNeedsNoPicture(t *testing.T) {
+	app, api := household(t, checking())
+	s := open(t, app, api, "/accounts")
+	s.WaitFor("the account", has(s, "Everyday Checking"))
+	if len(s.QueryAll(`[data-showpiece]`)) > 0 {
+		t.Error("a single account is compared with itself")
+	}
+}

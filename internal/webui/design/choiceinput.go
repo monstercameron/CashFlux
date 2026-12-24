@@ -1,0 +1,133 @@
+// SPDX-License-Identifier: MIT
+
+package design
+
+import (
+	"context"
+	"encoding/json"
+	"slices"
+
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+	"github.com/monstercameron/GoWebFrameWerks/validate"
+
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
+)
+
+// fewOptions is how many choices are shown side by side. More of them go into a list.
+const fewOptions = 4
+
+// SwitchInput returns a form field that is on or off.
+func SwitchInput[T any](model *validate.TypedForm[T], field widgets.Field, get func(T) bool, set func(*T, bool)) widgets.FormField[T] {
+	typed := validate.RegisterField(model, field.Name, rx.NewLens(get, set))
+	field.Kind = widgets.FieldSwitch
+	return widgets.FormField[T]{Field: field, Binding: widgets.BindTypedField(typed.StringAdapter(parseSwitch, writeSwitch))}
+}
+
+// A switch in a form has the value "true" or "".
+const switchedOn = "true"
+
+func parseSwitch(text string) (bool, error) { return text == switchedOn, nil }
+
+func writeSwitch(on bool) string {
+	if on {
+		return switchedOn
+	}
+	return ""
+}
+
+// ChoiceInput returns a form field for one of a few known options: buttons to pick from up to four,
+// else a list. Inside a Fold the first option counts as the usual one.
+func ChoiceInput[T any](model *validate.TypedForm[T], field widgets.Field, get func(T) string, set func(*T, string), options []kit.Option) widgets.FormField[T] {
+	return TextInput(model, choiceField(field, options), get, set)
+}
+
+func choiceField(field widgets.Field, options []kit.Option) widgets.Field {
+	field.Kind, field.Options = widgets.FieldRadio, options
+	grouped := slices.ContainsFunc(options, func(o kit.Option) bool { return !o.Group.Zero() })
+	if len(options) <= fewOptions && !grouped {
+		return field
+	}
+	field.Kind = widgets.FieldSelect
+	none := slices.ContainsFunc(options, func(o kit.Option) bool { return o.Value == "" })
+	if !none && field.Placeholder.Zero() {
+		// Without it the list shows its first option although nothing is chosen.
+		field.Placeholder = kit.Msg("web.form.choose")
+	}
+	return field
+}
+
+// ListInput returns a form field for several of the options.
+func ListInput[T any](model *validate.TypedForm[T], field widgets.Field, get func(T) []string, set func(*T, []string), options []kit.Option) widgets.FormField[T] {
+	none := get(model.Peek())
+	typed := validate.RegisterFieldEqual(model, field.Name, rx.NewLens(get, set), slices.Equal[[]string])
+	field.Options = options
+	field.Render = func(ctx context.Context, b widgets.FieldBinding) h.Node {
+		if isReading(ctx) {
+			return h.T(labelsOf(ctx, options, readList(b.Value.Peek())))
+		}
+		chosen := kit.NewList(readList(b.Value.Peek())...)
+		rx.WatchSync(ctx, func(t *rx.Track) { chosen.Set(readList(b.Value.Get(t))) })
+		choose := func(values []string) { b.Set(writeList(values)) }
+		invalid := func(t *rx.Track) bool { return !b.Error(t).Zero() }
+		why := errorOf(ctx, b)
+		if len(options) <= fewOptions {
+			return kit.CheckboxGroup(ctx, kit.CheckboxGroupOpts{
+				Common: controlOf(b), Legend: b.Label, Values: chosen, Options: options, Required: field.Required,
+				Invalid: invalid, Error: why, OnChange: choose,
+			})
+		}
+		placeholder := field.Placeholder
+		if placeholder.Zero() {
+			placeholder = kit.Msg("web.form.pickMany")
+		}
+		hasAny := func(t *rx.Track) bool { return len(chosen.Get(t)) > 0 }
+		return h.Div(
+			kit.MultiSelect(ctx, kit.MultiSelectOpts{
+				Common: controlOf(b), Label: b.Label, Values: chosen, Options: options, Placeholder: placeholder,
+				Required: field.Required, Invalid: invalid, Error: why, OnChange: choose, NoBatch: true,
+			}),
+			h.If(hasAny, func(ctx context.Context) h.Node {
+				return h.Div(Button(ctx, kit.ButtonOpts{
+					Common:  kit.Common{Size: kit.SizeSm, Disabled: b.Disabled, Attrs: []h.Item{FlushStart()}},
+					Label:   kit.Msg("web.form.clearAll"),
+					Variant: kit.Ghost,
+					OnClick: func() { choose([]string{}) },
+				}))
+			}),
+		)
+	}
+	return widgets.FormField[T]{Field: field, Binding: widgets.BindTypedField(typed.StringAdapter(func(text string) ([]string, error) {
+		values := readList(text)
+		if len(values) == 0 && len(none) == 0 {
+			return none, nil // an empty list and none at all are the same record
+		}
+		return values, nil
+	}, writeList))}
+}
+
+// The form keeps every value as text. A list is written as JSON, because an option may contain any
+// separator.
+func readList(text string) []string {
+	var values []string
+	if text != "" && json.Unmarshal([]byte(text), &values) != nil {
+		return nil
+	}
+	return values
+}
+
+func writeList(values []string) string {
+	if len(values) == 0 {
+		return ""
+	}
+	text, err := json.Marshal(values)
+	if err != nil {
+		return ""
+	}
+	return string(text)
+}
+
+func errorOf(ctx context.Context, b widgets.FieldBinding) kit.Text {
+	return kit.Fn(func(t *rx.Track) string { return b.Error(t).Getter(ctx)(t) })
+}

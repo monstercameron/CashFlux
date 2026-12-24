@@ -1,0 +1,757 @@
+The exported API of internal/kernel/investments. Written by: go run ./tools/kernelgate -update
+
+const AllTime
+const Bonds
+const ByChoice
+const Cash
+const ClassColumn
+const CoinsUnit
+const Commodities
+const ContractsUnit
+const CostColumn
+const CostShareColumn
+const Crypto
+const CurrencyColumn
+const DearestFirst
+const DecimalPlaces
+const Down
+const Household
+const IndustryColumn
+const MixedFunds
+const NameColumn
+const Named
+const NewestFirst
+const NoCost
+const NoHoldings
+const NoName
+const NoRates
+const NoShares
+const NoUnit
+const NoneCounted
+const NotANumber
+const NotUsed
+const OldestFirst
+const OptionsPart
+const OtherClass
+const OtherCurrency
+const PriceColumn
+const ProblemBalance
+const ProblemCategory
+const ProblemColumns
+const ProblemCurrency
+const ProblemDecimals
+const ProblemFuture
+const ProblemIndex
+const ProblemKeeps
+const ProblemLast
+const ProblemMissing
+const ProblemName
+const ProblemNegative
+const ProblemNoPrice
+const ProblemOlder
+const ProblemOtherAccount
+const ProblemPositive
+const ProblemPurchases
+const ProblemRange
+const ProblemTable
+const ProblemTargets
+const ProblemTooMany
+const ProblemUnclear
+const ProblemUnknown
+const ProblemView
+const RealEstate
+const RegionColumn
+const Same
+const SharesColumn
+const SharesUnit
+const SplitClass
+const SplitIndustry
+const SplitRegion
+const Stocks
+const SumLine
+const TickerColumn
+const Twice
+const Uninvested
+const Unnamed
+const Unsorted
+const Up
+func (d Decimal) String() string
+func Classes() []Class
+func ColumnUses() []ColumnUse
+func Invariants() []kernel.Hook
+func New(k *kernel.Kernel) API
+func NewOld(k *kernel.Kernel) OldAPI
+func Reactions() []kernel.Hook
+func Windows() []int
+type API interface {
+// Page returns everything the page shows.
+Page(ctx context.Context, view View) (Page, error)
+// Holding returns one holding. One that was sold out or deleted is kernel.ErrNotFound.
+Holding(ctx context.Context, holdingID string) (Holding, error)
+// Sale returns one sale, also when its holding is gone.
+Sale(ctx context.Context, saleID string) (Sale, error)
+// Prices returns the prices of everything held, to go through with the broker at hand.
+Prices(ctx context.Context) (Prices, error)
+// Form returns what the form for a holding offers and shows. An empty id is a new holding.
+Form(ctx context.Context, holdingID string) (Form, error)
+
+// Add creates a holding.
+Add(ctx context.Context, draft Draft) (kernel.Receipt, error)
+// Edit replaces the details of a holding, its shares and what was paid. Purchases with a day keep
+// theirs, so the difference goes to the shares without one. Fewer shares, or less money, than
+// those purchases have is ProblemPurchases at "shares" or "paid".
+//
+// With another account it moves the holding there as it is, with its sales, and keeps its id. No
+// balance changes and nothing is booked: dividends stay where the money arrived. The two accounts
+// need the same currency, else it is ProblemOtherAccount at "account". A holding of the same security
+// that is there already stays beside it.
+Edit(ctx context.Context, edit Edit) (kernel.Receipt, error)
+// PreviewMove says what Edit would do with that other account. It refuses what Edit refuses
+// about it, and the account the holding is in already.
+PreviewMove(ctx context.Context, holdingID, accountID string) (Move, error)
+// Remove deletes a holding with its purchases, for one that was entered by mistake. Its sales and
+// the transactions of its dividends stay. A sale of it can no longer be taken back.
+Remove(ctx context.Context, holdingID string) (kernel.Receipt, error)
+
+// SetPrices records what securities cost on a day, for every holding of each. It is all or
+// nothing. A day after today is ProblemFuture at "day", a price below zero ProblemNegative at
+// "price", and a day before that of the price on record ProblemOlder at "day" with that day.
+SetPrices(ctx context.Context, day time.Time, prices ...NewPrice) (kernel.Receipt, error)
+// ConfirmPrices records that prices are still right on a day. The same days are refused as in
+// SetPrices. A security without a price is ProblemNoPrice.
+ConfirmPrices(ctx context.Context, day time.Time, securityIDs ...string) (kernel.Receipt, error)
+
+// PreviewBuy says what Buy would leave, or EditPurchase for a purchase that exists. It refuses
+// what they refuse.
+PreviewBuy(ctx context.Context, purchase Purchase) (Outcome, error)
+// Buy adds a purchase to a holding: its shares and what they cost.
+Buy(ctx context.Context, purchase Purchase) (kernel.Receipt, error)
+// EditPurchase replaces a purchase, and changes the holding by the difference.
+EditPurchase(ctx context.Context, edit PurchaseEdit) (kernel.Receipt, error)
+// RemovePurchase takes a purchase off a holding, with its shares and what they cost. The last
+// shares of a holding cannot go this way: that is ProblemLast.
+RemovePurchase(ctx context.Context, holdingID, purchaseID string) (kernel.Receipt, error)
+
+// PreviewSell says what Sell would do. It refuses what Sell refuses, but not an old Stamp.
+PreviewSell(ctx context.Context, order Order) (Outcome, error)
+// Sell records a sale. Shares without a day of purchase count as the oldest. Only shares bought
+// on or before the day can be sold: more than those is ProblemTooMany at "shares", with how many
+// there were. A holding of which nothing is left leaves the lists, its sales stay.
+Sell(ctx context.Context, order Order) (kernel.Receipt, error)
+// TakeBack deletes a sale and gives the shares and their cost back to the purchases they came
+// from. A holding that was sold out is there again as it was. A sale that Sale.CanTakeBack denies
+// is ProblemKeeps.
+TakeBack(ctx context.Context, saleID string) (kernel.Receipt, error)
+
+// RecordIncome books a dividend: an income transaction in the account of a holding, linked to it.
+// A dividend needs an income category; without one it is refused with ProblemCategory at "category".
+RecordIncome(ctx context.Context, income Income) (kernel.Receipt, error)
+
+// PreviewImport reads a table from a broker and says what Import would do. It never guesses: a
+// column it cannot place, or that could be a total as well as an amount per share, is Unsure.
+PreviewImport(ctx context.Context, file Import) (ImportPreview, error)
+// Import does what the preview with that Stamp said, in one step. When it would do anything else
+// by now it is kernel.ErrConflict, and with an Unsure column ProblemColumns at "columns".
+Import(ctx context.Context, file Import) (kernel.Receipt, error)
+
+// SetCurrency says in which currency the Unclear holdings and sales of an account were entered. It
+// changes no amount, and nothing at all when none is unclear. A currency CashFlux does not know is
+// ProblemUnknown at "currency", and one with another number of decimals than the household's, in
+// whose cents the amounts were saved, ProblemDecimals.
+SetCurrency(ctx context.Context, accountID, currency string) (kernel.Receipt, error)
+
+// SetTargets saves how much of each class the household wants. Together they must be 100%, else
+// ProblemTargets at "targets" with the sum. None at all, or only empty
+// ones, removes the targets.
+SetTargets(ctx context.Context, targets []Target) (kernel.Receipt, error)
+
+// ReadIndex reads the days and values of an index and says how much of it was understood.
+ReadIndex(ctx context.Context, index Index) (IndexPreview, error)
+// SetIndex saves the index to compare with, in place of the one before. It belongs to the
+// household. Fewer than two days that can be read is ProblemIndex at "table".
+SetIndex(ctx context.Context, index Index) (kernel.Receipt, error)
+// RemoveIndex deletes it.
+RemoveIndex(ctx context.Context) (kernel.Receipt, error)
+}
+type Account struct {
+ID, Namestring
+// Counted is false for an account that is left out of net worth by choice. It is part of no total
+// and no share.
+Countedbool
+// Balance is in the account's own currency. InBase is nil without an exchange rate, and when the
+// currency is the base currency.
+Balancemoney.Money
+InBase*money.Money
+// Cash is the balance less what the holdings are worth: money that waits, and holdings without a
+// price, a currency or a rate. It is nil when the holdings are worth more than the balance.
+Cash*money.Money
+// Rows are the holdings, the largest value first, those without a price last and by name.
+Rows[]Row
+}
+type Amounts struct {
+SharesDecimal
+Price*Price
+Cost*money.Money
+}
+type Behind struct {
+AccountID, Accountstring
+Balance, Holdingsmoney.Money
+}
+type Bought struct {
+Purchase
+// CostUnknown says that nobody has said what it cost. Paid is zero then and means nothing.
+CostUnknownbool
+// Long says that the shares are held for more than a year: today is after the same day of the next
+// year. For Feb 29 that is Mar 1 or later.
+Longbool
+Stampkernel.Stamp
+}
+type Choice struct{ ID, Name string }
+type Class string
+type Column struct {
+Indexint
+Title, Samplestring
+UseColumnUse
+Unsurebool
+}
+type ColumnUse string
+type Comparison struct {
+// Points end on Until, the last day of the index in the window, or today when it has a value of
+// the last seven days. Worth is what the household has and PaidIn what the same money would be
+// worth in the index, so Gain is what the household has more than the index.
+Points[]Point
+Untiltime.Time
+// Ended says that the index has no value of the last seven days, so that Until is before today.
+Endedbool
+// Worth is the last PaidIn, and Gap how far it is above what the household has on that day.
+Worth, Gapmoney.Money
+}
+type Decimal int64
+type Details struct {
+Ticker, Namestring// "ticker", "name"; one of them is needed
+ClassClass// "class"
+// Fee is what the fund takes each year, in percent, nil when nobody has said. "fee", 0 to 100.
+Fee*Decimal
+// Industry and Region are in the household's own words. "industry", "region"
+Industry, Regionstring
+// Option says that Shares counts contracts, and that the price is that of one contract. A price
+// that is quoted for one share has to be multiplied by the shares of a contract, usually 100.
+Optionbool// "option"
+// Expires is the last day of the option, zero when nobody says it. Without Option it is left out.
+Expirestime.Time// "expires"
+}
+type Draft struct {
+// ID comes from kernel.NewID when the form opens.
+IDstring
+AccountIDstring// "account"
+Details
+SharesDecimal// "shares", more than zero
+// Paid is what all shares cost together, nil when it is not known, and zero when they were free.
+Paid*money.Money// "paid"
+// Price is that of one share on Priced. Without a price Priced is ignored; without Priced the
+// price is that of today. A day after today is ProblemFuture at "priced".
+Price*Price// "price"
+Pricedtime.Time
+// Bought is the day all shares were bought, not after today. Without it they have none.
+Boughttime.Time// "bought"
+}
+type Edit struct {
+HoldingIDstring
+// AccountID is where the holding belongs, "account". Empty leaves it where it is.
+AccountIDstring
+Details
+SharesDecimal
+Paid*money.Money
+Stampkernel.Stamp
+}
+type Fee struct {
+HoldingID, Namestring
+// Percent is the fee in percent, so 0.03% is 3000000.
+PercentDecimal
+Yearlymoney.Money
+}
+type Fees struct {
+// Yearly is value times fee over all holdings that have both, rounded once for each.
+Yearlykernel.Total
+// Rows are those holdings, the dearest first.
+Rows[]Fee
+// Missing are the holdings without a fee entered, the largest value first and the ones without a value
+// last. Only their HoldingID and Name are filled in. A fee of zero is entered.
+Missing[]Fee
+// Unknown is how many those are.
+Unknownint
+}
+type Form struct {
+Todaytime.Time
+// Accounts are the investment accounts by name, with the currency of each.
+Accounts[]FormAccount
+// Industries and Regions are the words in use, by name.
+Industries, Regions[]string
+// Edit is the holding as it is, and Account its account. Both are nil for a new one.
+Edit*Edit
+Account*FormAccount
+}
+type FormAccount struct{ ID, Name, Currency string }
+type HeldWorth struct {
+kernel.Total
+NoValueint
+}
+type Holding struct {
+Row
+DetailsDetails
+Todaytime.Time
+CanEditbool
+// Each is Cost for one share, nil without a cost. It is rounded to the smallest unit of the
+// currency, and has more places when it is below one main unit.
+Each*Price
+// Purchases are those with a day, latest first.
+Purchases[]Bought
+// Undated are the shares that no purchase explains, and UndatedCost what they cost, nil when that
+// is not known. Nobody has said when they were bought.
+UndatedDecimal
+UndatedCost*money.Money
+// Explained is how many shares the purchases add up to when that is more than Shares, which
+// contradicts them. It is nil otherwise.
+Explained*Decimal
+// Paid is what the holding paid out.
+PaidPayouts
+// Sales are the sales of this holding, latest first.
+Sales[]Sold
+Stampkernel.Stamp
+}
+type Import struct {
+// ID comes from kernel.NewID when the form opens. The ids of new holdings are made from it.
+IDstring
+AccountIDstring// "account"
+Daytime.Time// "day", that of the prices, not after today
+// Table is the text of the file, with columns separated by commas, semicolons or tabs. "table"
+Tablestring
+// Columns say what a column means, by its Index, where the person decided. The others are read by
+// their titles.
+Columnsmap[int]ColumnUse
+// LeaveOut are the lines to leave out.
+LeaveOut[]int
+// GoneIDs are holdings that are not in the file and that the household no longer has. They are
+// deleted as by Remove. The others that are not in the file stay as they are.
+GoneIDs[]string
+// Stamp is that of the preview the person agreed to. PreviewImport ignores it.
+Stampkernel.Stamp
+}
+type ImportPreview struct {
+Columns[]Column
+// Unsure means that the person has to say what a column is before there can be any rows.
+Unsurebool
+// New, Changed and Same are in the order of the file. A cell that is empty changes nothing. The
+// price on record with a later day is a change: the file says that it is still right.
+New, Changed, Same[]ImportRow
+// Missing are the holdings of the account that are not in the file, by name.
+Missing[]ImportRow
+// LeftOut are the lines that cannot be used, and those in Import.LeaveOut.
+LeftOut[]SkippedLine
+// Count is how many holdings Import would add, change or delete.
+Countint
+Stampkernel.Stamp
+}
+type ImportRow struct {
+// Line counts from 1 with the titles included. It is 0 for a missing holding. A holding can be on
+// several lines, one for each purchase: Lines are all of them, and what they say is added up.
+Lineint
+Lines[]int
+// HoldingID is empty for a new one.
+HoldingIDstring
+Name, Tickerstring
+Before, After*Amounts
+// Fewer is how many shares fewer the file has, zero when it does not. Import takes over the number
+// of the file and records no sale.
+FewerDecimal
+}
+type Income struct {
+// ID is that of the new transaction. It comes from kernel.NewID when the form opens.
+IDstring
+HoldingIDstring
+Daytime.Time// "day", not after today
+Amountmoney.Money// "amount", more than zero
+CategoryIDstring// "category", an income category
+Descriptionstring// in the person's language, such as "Dividend from VTI"
+Notestring// "note"
+}
+type Index struct{ Name, Table string }
+type IndexPreview struct {
+Daysint
+From, Totime.Time
+Unreadint
+}
+type Mix struct {
+// By are the splits that say something: SplitClass when there is a holding with a value, the
+// others once a holding has a word for them.
+By[]Split
+// Targets are what the household wants, one for each of Classes, in that order. HasTargets is
+// false when it has said nothing.
+Targets[]Target
+HasTargetsbool
+}
+type Move struct {
+From, ToMoveSide
+// Sales is how many recorded sales of the holding move with it.
+Salesint
+}
+type MoveSide struct {
+AccountID, Accountstring
+Balancemoney.Money
+// Before and After are what its holdings are worth, in the currency of the account.
+Before, AfterHeldWorth
+// Behind says that the holdings are worth more than the balance afterwards, as in Page.Behind.
+Behindbool
+}
+type NewPrice struct {
+SecurityIDstring
+// Price is "price". Its currency is that of the Quote.
+PricePrice
+// Shown is the price the person saw. When another one is on record by now it is
+// kernel.ErrConflict. Nil means that there was none.
+Shown*Price
+}
+type OldAPI interface {
+// OldPage returns everything that screen shows but its charts of single accounts.
+OldPage(ctx context.Context, view View) (OldPage, error)
+// OldCharts returns the development of each list of accounts over the window of a view, whose ids
+// are not looked at. An account that is not an investment account in use is left out.
+OldCharts(ctx context.Context, view View, accountIDs ...[]string) ([]OldChart, error)
+}
+type OldChart struct {
+Points[]Point
+Result*Result
+}
+type OldHolding struct {
+Holding
+QuoteQuote
+Typedomain.SecurityType
+Tenths*int64
+}
+type OldPage struct {
+Page
+// Holdings are those of all accounts shown, the largest first. Those without a value and those in
+// accounts that do not count come last.
+Holdings[]OldHolding
+// Invested is what the holdings of accounts that count are worth, and Cash the rest of the
+// balances. Together they are the total, unless an account is Behind.
+Invested, Cashkernel.Total
+// Cost is what the holdings in Opening.Gain cost, and Percent that gain in hundredths of a percent
+// of it, without a sign and nil when they cost nothing.
+Costkernel.Total
+Percent*int64
+// ByType divides the investments by the older types of securities. It is nil without a value.
+ByType*Split
+}
+type Opening struct {
+WayWay
+// Worth is the balances of the accounts that count. Without a filter it is the same figure as
+// Investments on the pages of accounts and net worth.
+Worthkernel.Total
+// Gain is what the holdings of accounts that count are worth less what they cost, over all with
+// both a cost and a price. It is never negative: Way says which way it went. Its Missing are the
+// currencies left out.
+Gainkernel.Total
+// Unknown is how many of those holdings are not in Gain because cost or price is missing, or
+// because it is an option that has expired.
+Unknownint
+// LastYear is Result.Earned for a window of 12 months. It is only there with NoHoldings, and nil
+// when it cannot be worked out. Months is how many calendar months it covers, 1 to 12: fewer when
+// the first record is later.
+LastYear*money.Money
+Monthsint
+// Prices is how many securities are held in the accounts shown, and OldPrices how many of them
+// have no price or one that is Old.
+Prices, OldPricesint
+// OldBalances is how many of the accounts shown have a balance that needs confirming, by the same
+// rule as on the page of accounts.
+OldBalancesint
+}
+type Order struct {
+// ID comes from kernel.NewID when the form opens.
+IDstring
+HoldingIDstring
+Daytime.Time// "day", not after today
+SharesDecimal// "shares", more than zero
+Receivedmoney.Money// "received", after fees, not negative
+PickPicking// "pick"
+Stampkernel.Stamp
+}
+type Outcome struct {
+// Left and Cost are the shares held afterwards and what they cost, nil when that is not known.
+LeftDecimal
+Cost*money.Money
+// Gain and Parts are those of a sale. Gain is nil when the cost is not known.
+Gain*money.Money
+PartsParts
+}
+type Page struct {
+Todaytime.Time
+// CanEdit is false for a member who may only look.
+CanEditbool
+// Empty means the household has no investment account. Then only Today and CanEdit are filled in.
+Emptybool
+// Scopes are the filters to offer.
+ScopesScopes
+// Name is that of the account, group or member in the View. It is empty without a filter and for
+// the Household.
+Namestring
+
+OpeningOpening
+// Behind are the accounts whose holdings are worth more than their balance, at most three, the
+// largest gap in the base currency first. An account without an exchange rate comes last.
+Behind[]Behind
+// Unclear are the accounts shown with holdings or sales whose currency nobody knows, by name.
+Unclear[]Unclear
+
+// From is the day whose end opens the window. It is not before the first record of the accounts
+// shown.
+Fromtime.Time
+// Points is the history, oldest first: one for From, one for the last day of each month between
+// From and today, and one for today. In a window of one month there is one for each day. It is
+// empty when Result is nil.
+Points[]Point
+// Result is what happened in the window. It is nil when it cannot be worked out: ResultMissing
+// then names the currencies without a rate, and is empty when the window opens today.
+Result*Result
+ResultMissing[]string
+// Index is the comparison with the household's index. IndexName is the name of that index, empty
+// when there is none. Index is nil without one, without a Result, and when the index has no value
+// on or before From or none after it.
+Index*Comparison
+IndexNamestring
+
+// Total is the balances of the accounts that count.
+Totalkernel.Total
+// Accounts are the ones that count, largest balance first, then the ones that do not.
+Accounts[]Account
+// ByGain are all holdings of the accounts that count, from the largest gain in the base currency
+// to the largest loss. Those whose gain or rate is unknown follow, by name.
+ByGain[]Row
+
+MixMix
+FeesFees
+// Sales are all sales in the accounts shown, also in accounts that do not count, by calendar year,
+// the latest first.
+Sales[]SaleYear
+}
+type Part struct {
+KindPartKind
+IDstring
+Valuekernel.Total
+Percentint64
+// Off is how far the part is above its target in percentage points, negative below it, and Move
+// the amount that would have to go out, negative for in. Both are nil in a split without targets
+// and for a part that is not Named or has no target.
+Off*int64
+Move*money.Money
+}
+type PartKind string
+type Parts struct {
+// Long is for shares held for more than a year on the day of the sale, Short for the others, and
+// Undated for shares nobody has given a day of purchase for.
+Long, Short, Undated *money.Money
+}
+type Payout struct {
+TransactionIDstring
+Daytime.Time
+Amountmoney.Money
+}
+type Payouts struct {
+// Year is the income of the last 12 months, today included, in the currency of the account. What was
+// paid into accounts of another currency is not in it.
+Yearmoney.Money
+// Tenths is Year in tenths of a percent of what the shares cost that are held now. It is nil when
+// the cost is not known, zero or in another currency, and when shares were bought or sold in those
+// 12 months, because then the two do not belong together.
+Tenths*int64
+// Rows are the latest ten, latest first.
+Rows[]Payout
+// LastCategoryID is the income category of the latest dividend of this holding that still exists,
+// empty when there is none.
+LastCategoryIDstring
+// Categories are the household's income categories, by name.
+Categories[]Choice
+}
+type Picking string
+type Point struct {
+Daytime.Time
+// Worth is the balances on that day.
+Worthmoney.Money
+// PaidIn is what they would be without gains or losses: Result.Start, plus what was paid in since,
+// less what was taken out.
+PaidInmoney.Money
+// Gain is Worth less PaidIn, negative for a loss.
+Gainmoney.Money
+}
+type Price struct {
+UnitsDecimal
+Currencystring
+}
+type Prices struct {
+Todaytime.Time
+CanEditbool
+// Rows start with the securities without a price, then the oldest price first.
+Rows[]Quote
+// Behind is as on the page, but over all accounts and without a limit.
+Behind[]Behind
+}
+type Purchase struct {
+// ID comes from kernel.NewID when the form opens.
+IDstring
+HoldingIDstring
+Daytime.Time// "day", not after today
+SharesDecimal// "shares", more than zero
+Paidmoney.Money// "paid", with fees; zero when they were free
+Notestring// "note"
+}
+type PurchaseEdit struct {
+Purchase
+Stampkernel.Stamp
+}
+type Quote struct {
+SecurityIDstring
+Name, Tickerstring
+Currencystring
+// HoldingIDs are the holdings it is the price of.
+HoldingIDs[]string
+// Price is the newest one any of them has, and Priced its day. Old is as in Row.
+Price*Price
+Pricedtime.Time
+Oldbool
+}
+type Result struct {
+Startmoney.Money
+// In and Out are transfers with accounts that are not in the figures, and income that no holding
+// paid, such as what an employer adds. A transfer between two accounts in the figures is neither.
+In, Outmoney.Money
+// Income is what the holdings paid out into the accounts.
+Incomemoney.Money
+// Prices is everything else that changed the balances. Over the same days and accounts it is the
+// step networth.Market.
+Pricesmoney.Money
+// Fees is what was spent from the accounts.
+Feesmoney.Money
+Nowmoney.Money
+// Earned is Income + Prices - Fees.
+Earnedmoney.Money
+// Days is how long the window is.
+Daysint
+// Return is what the investments did, whenever money came in, and Yours what the money of the
+// household did, which depends on when it came in. Both are in tenths of a percent, rounded once,
+// and nil when they cannot be worked out. Yearly says that they are per year, which they are from
+// 365 days on.
+Return, Yours*int64
+Yearlybool
+}
+type Row struct {
+ID, Name, Tickerstring
+AccountID, Accountstring
+SharesDecimal
+// Unit is what Shares counts. Price is for one of them, so for an option it is that of a contract.
+UnitUnit
+// Expires is the last day of an option, zero when nobody has said it. Expired is true from the day
+// after. Price, Value and Gain are nil then: what became of it only a person can say.
+Expirestime.Time
+Expiredbool
+// Unclear says that nobody knows in which currency its amounts are. All of them are nil then.
+Unclearbool
+// Price is nil when nobody has entered one. Priced is its day, zero when that is not known. Old is
+// true for a price of more than 30 days ago, or of an unknown day.
+Price*Price
+Pricedtime.Time
+Oldbool
+// Value is shares times price, rounded once. Cost is what was paid, nil when nobody has said, and
+// zero when it was free. Gain is Value less Cost, nil unless both are known.
+Value, Cost, Gain*money.Money
+// Percent is Gain as a percentage of Cost, rounded, without a sign. It is nil without a gain and
+// when the cost is zero.
+Percent*int64
+}
+type Sale struct {
+Sold
+Todaytime.Time
+CanEditbool
+PartsParts
+// Used are the purchases the shares came from, in the order they were used. It is empty for a sale
+// from before CashFlux kept them. Their shares, amounts and gains add up to the sale's.
+Used[]Used
+// CanTakeBack is false when Used is empty, when a later sale used shares of the same purchases,
+// when one of those was changed since, and when the holding was deleted.
+CanTakeBackbool
+}
+type SaleYear struct {
+Yearint
+Gainkernel.Total
+Unknownint
+Rows[]Sold
+}
+type Scopes struct {
+// Members are those who own an investment account, with the Household as an entry without a name.
+// It is empty when there are fewer than two entries.
+Members[]Choice
+// Groups are the household's groups with an investment account in them, in their own order.
+Groups[]Choice
+// Accounts are all investment accounts by name. It is empty when there is only one.
+Accounts[]Choice
+}
+type SkipReason string
+type SkippedLine struct {
+Lineint
+Name, Textstring
+ReasonSkipReason
+}
+type Sold struct {
+ID, HoldingID, Namestring
+AccountID, Accountstring
+Daytime.Time
+SharesDecimal
+// Unit is what Shares counts.
+UnitUnit
+// Unclear says that nobody knows in which currency its amounts are. Received is zero then and means
+// nothing.
+Unclearbool
+Receivedmoney.Money
+// Gain is what was received less what the shares cost, negative for a loss, and nil when the cost
+// is not known.
+Gain*money.Money
+}
+type Split struct {
+KindSplitKind
+Parts[]Part
+}
+type SplitKind string
+type Target struct {
+ClassClass
+Percent*int
+}
+type Unclear struct {
+AccountID, Accountstring
+HoldingIDs[]string
+SaleIDs[]string
+// Entered is the household's currency, which the forms showed, and Currency that of the account.
+Entered, Currencystring
+}
+type Unit string
+type Used struct {
+// Bought is zero for shares without a day.
+Boughttime.Time
+Longbool
+SharesDecimal
+Receivedmoney.Money
+Gain*money.Money
+}
+type View struct {
+AccountIDstring
+// GroupID is one of the household's own groups of accounts.
+GroupIDstring
+// MemberID shows the accounts of one member, or of the Household.
+MemberIDstring
+// Months is the length of the window, one of Windows. It opens on the same day of the month, that
+// many months ago, or on the last day of a shorter month.
+Monthsint
+// Adjustment is the description the app gives a corrected balance in the person's language, as in
+// networth.View. Older corrections can only be told by it.
+Adjustmentstring
+}
+type Way string

@@ -21,14 +21,9 @@
 // Checkpoints are their own column because they are a stand-in for movement
 // rather than movement — reports leave them out, so a worksheet that silently
 // folded them in would not reconcile against anything else in the app.
-//
-// Residual is the honest term: what the statement says minus what the ledger
-// computes. Zero means the account is explained. Anything else is the number to
-// go looking for, stated once rather than implied by two figures that disagree.
 package worksheet
 
 import (
-	"sort"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -60,19 +55,7 @@ type Line struct {
 	// Computed is opening + in − out + transfers + checkpoints: what the ledger
 	// says the account closed at.
 	Computed int64
-	// Statement is what the account's own reconciliation history says it closed
-	// at, when one covers this period.
-	Statement int64
-	// HasStatement is false when no reconciliation covers the period, in which
-	// case Residual means nothing and is left at zero.
-	HasStatement bool
-	// Residual is Statement − Computed. Zero means explained.
-	Residual int64
 }
-
-// Explained reports whether this line needs no further investigation: either a
-// statement confirms it exactly, or there is no statement to disagree with yet.
-func (l Line) Explained() bool { return !l.HasStatement || l.Residual == 0 }
 
 // Report is the worksheet for one period.
 type Report struct {
@@ -80,18 +63,6 @@ type Report struct {
 	Start, End time.Time
 	// Lines is one per account, in the order the accounts were given.
 	Lines []Line
-}
-
-// Unexplained returns the lines whose statement and ledger disagree — the whole
-// point of running a worksheet.
-func (r Report) Unexplained() []Line {
-	var out []Line
-	for _, l := range r.Lines {
-		if !l.Explained() {
-			out = append(out, l)
-		}
-	}
-	return out
 }
 
 // Build computes the worksheet for every account over [start, end).
@@ -109,7 +80,7 @@ func Build(accounts []domain.Account, txns []domain.Transaction, start, end time
 }
 
 func buildLine(acc domain.Account, rows []domain.Transaction, start, end time.Time) Line {
-	conv, _ := reconcile.ConventionOf(acc, bookedMinor(acc, rows))
+	conv := reconcile.ConventionFor(acc)
 	l := Line{Account: acc, Opening: reconcile.Stated(acc.OpeningBalance.Amount, conv)}
 
 	for _, t := range rows {
@@ -132,66 +103,5 @@ func buildLine(acc domain.Account, rows []domain.Transaction, start, end time.Ti
 		}
 	}
 	l.Computed = l.Opening + l.In - l.Out + l.Transfers + l.Checkpoints
-
-	if stmt, ok := statementFor(acc, start, end); ok {
-		l.Statement = reconcile.Stated(stmt, conv)
-		l.HasStatement = true
-		l.Residual = l.Statement - l.Computed
-	}
-	return l
-}
-
-// bookedMinor is the account's full booked balance, used only to infer a
-// liability's storage convention when its opening balance cannot.
-func bookedMinor(acc domain.Account, rows []domain.Transaction) int64 {
-	sum := acc.OpeningBalance.Amount
-	for _, t := range rows {
-		sum += t.Amount.Amount
-	}
-	return sum
-}
-
-// statementFor returns the closing balance of the LAST reconciliation whose
-// through-date falls inside the period.
-//
-// The last, because a period can hold more than one statement — a card closing
-// mid-month and again at month end — and the one that closes the period is the
-// one the worksheet's closing figure should be checked against.
-func statementFor(acc domain.Account, start, end time.Time) (int64, bool) {
-	type ev struct {
-		at     time.Time
-		amount int64
-	}
-	var in []ev
-	for _, rec := range acc.Reconciliations {
-		through := rec.Through()
-		if through.Before(start) || !through.Before(end) {
-			continue
-		}
-		in = append(in, ev{at: through, amount: rec.StatementBalance.Amount})
-	}
-	if len(in) == 0 {
-		return 0, false
-	}
-	sort.SliceStable(in, func(i, j int) bool { return in[i].at.Before(in[j].at) })
-	return in[len(in)-1].amount, true
-}
-
-// AgainstStatement returns the line checked against a statement figure the caller
-// already holds, rather than one found in the account's history.
-//
-// It exists because of when a reconciliation actually happens. Build finds a
-// statement in acc.Reconciliations — but the statement a person is TYPING into
-// the reconcile dialog has not been recorded yet, and will not be until they
-// press Record. So the residual, which is the whole reason to show a worksheet
-// during a reconciliation, was structurally absent from the only moment it was
-// needed: it could not appear until after the reconciliation was finished, by
-// which point there was nothing left to reconcile.
-//
-// statedMinor is in the stated convention, matching the rest of the line.
-func (l Line) AgainstStatement(statedMinor int64) Line {
-	l.Statement = statedMinor
-	l.HasStatement = true
-	l.Residual = statedMinor - l.Computed
 	return l
 }

@@ -3,6 +3,8 @@
 package goalview
 
 import (
+	"strings"
+
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -43,13 +45,16 @@ func NormalizeHealthFilter(raw string) HealthFilter {
 // goals are on track, how many need watch vs. urgent action, proportional bar
 // widths, total monthly pace needed, and plain-English copy keys.
 type HeroSummary struct {
-	Tone               HeroTone
-	TotalOpen          int
-	OnTrackCount       int
-	WatchCount         int
-	RiskCount          int
-	NeedsPlanCount     int
-	ReachedCount       int
+	Tone           HeroTone
+	TotalOpen      int
+	OnTrackCount   int
+	WatchCount     int
+	RiskCount      int
+	NeedsPlanCount int
+	ReachedCount   int
+	// Unknown are the names of the open goals that cannot be worked out. They are in TotalOpen and in
+	// none of the counts by state.
+	Unknown            []string
 	OnTrackPct         int
 	WatchPct           int
 	RiskPct            int
@@ -113,6 +118,10 @@ func BuildHeroSummary(v View) HeroSummary {
 		for _, g := range list {
 			s.TotalOpen++
 			row := v.Rows[g.ID]
+			if row.Evaluation.Err != nil {
+				s.Unknown = append(s.Unknown, g.Name)
+				continue
+			}
 			if row.Evaluation.Complete {
 				s.ReachedCount++
 			}
@@ -146,9 +155,9 @@ func BuildHeroSummary(v View) HeroSummary {
 		}
 	}
 
-	if s.TotalOpen > 0 {
-		s.OnTrackPct = s.OnTrackCount * 100 / s.TotalOpen
-		s.WatchPct = s.WatchCount * 100 / s.TotalOpen
+	if known := s.TotalOpen - len(s.Unknown); known > 0 {
+		s.OnTrackPct = s.OnTrackCount * 100 / known
+		s.WatchPct = s.WatchCount * 100 / known
 		s.RiskPct = 100 - s.OnTrackPct - s.WatchPct
 		if s.RiskCount == 0 {
 			s.RiskPct = 0
@@ -169,6 +178,13 @@ func BuildHeroSummary(v View) HeroSummary {
 		s.SubKey = "goalsGlance.subAllReached"
 	case s.TotalOpen == 0:
 		s.Tone = HeroToneNeutral
+	case s.NeedsPlanCount == 0 && len(s.Unknown) > 0:
+		s.Tone = HeroToneAttention
+		s.StatusPillKey = "goalsGlance.pillUnknown"
+		s.HeadlineKey = "goalsGlance.headUnknown"
+		s.HeadlineArgs = []any{s.OnTrackCount, s.TotalOpen}
+		s.SubKey = "goalsGlance.subUnknown"
+		s.SubArgs = []any{strings.Join(s.Unknown, ", ")}
 	case s.NeedsPlanCount == 0:
 		s.Tone = HeroTonePositive
 		s.StatusPillKey = "goalsGlance.pillOnTrack"
@@ -189,8 +205,13 @@ func BuildHeroSummary(v View) HeroSummary {
 			s.HeadlineKey = "goalsGlance.headNeedsPlan"
 			s.HeadlineArgs = []any{s.NeedsPlanCount, s.TotalOpen}
 		}
-		s.SubKey = "goalsGlance.subBreakdown"
-		s.SubArgs = []any{s.OnTrackCount, s.WatchCount, s.RiskCount}
+		if len(s.Unknown) > 0 {
+			s.SubKey = "goalsGlance.subBreakdownUnknown"
+			s.SubArgs = []any{s.OnTrackCount, s.WatchCount, s.RiskCount, strings.Join(s.Unknown, ", ")}
+		} else {
+			s.SubKey = "goalsGlance.subBreakdown"
+			s.SubArgs = []any{s.OnTrackCount, s.WatchCount, s.RiskCount}
+		}
 	default:
 		s.Tone = HeroToneAttention
 		s.StatusPillKey = "goalsGlance.pillWatch"
@@ -201,8 +222,13 @@ func BuildHeroSummary(v View) HeroSummary {
 			s.HeadlineKey = "goalsGlance.headNeedsPlan"
 			s.HeadlineArgs = []any{s.NeedsPlanCount, s.TotalOpen}
 		}
-		s.SubKey = "goalsGlance.subWatchOnly"
-		s.SubArgs = []any{s.OnTrackCount, s.WatchCount}
+		if len(s.Unknown) > 0 {
+			s.SubKey = "goalsGlance.subWatchOnlyUnknown"
+			s.SubArgs = []any{s.OnTrackCount, s.WatchCount, strings.Join(s.Unknown, ", ")}
+		} else {
+			s.SubKey = "goalsGlance.subWatchOnly"
+			s.SubArgs = []any{s.OnTrackCount, s.WatchCount}
+		}
 	}
 
 	return s

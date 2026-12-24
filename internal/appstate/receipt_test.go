@@ -96,7 +96,7 @@ func TestImportReceiptUsesAccountCurrencyAndRejectsCurrencyMismatch(t *testing.T
 func TestImportReceiptFallsBackToMerchantRule(t *testing.T) {
 	a := receiptTestApp(t)
 	// A user rule on the merchant; the line has no usable extracted category.
-	if err := a.PutRule(rules.Rule{ID: "r1", Match: "Costco", SetCategoryID: "groc"}); err != nil {
+	if err := a.Store().PutRule(rules.Rule{ID: "r1", Match: "Costco", SetCategoryID: "groc"}); err != nil {
 		t.Fatalf("PutRule: %v", err)
 	}
 	r := extract.Receipt{

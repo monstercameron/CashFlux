@@ -18,7 +18,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dashlayout"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/engineenv"
-	"github.com/monstercameron/CashFlux/internal/freshness"
 	"github.com/monstercameron/CashFlux/internal/icon"
 	"github.com/monstercameron/CashFlux/internal/id"
 	"github.com/monstercameron/CashFlux/internal/ledger"
@@ -47,7 +46,6 @@ type pageCtx struct {
 	Base        string
 	Start, End  time.Time
 	PeriodLabel string
-	Dismissals  freshness.Dismissals
 }
 
 // CustomPage renders a user-authored page resolved by its slug: a toolbar to add
@@ -122,7 +120,7 @@ func CustomPage(slug string) ui.Node {
 	if base == "" {
 		base = "USD"
 	}
-	rates := currency.Rates{Base: base, Rates: app.Settings().FXRates}
+	rates := app.Settings().RatesIn(base)
 	// The FULL memoized engine surface — the same one the dashboard, Studio, and
 	// formula builder evaluate against. A partial hand-rolled Data here used to
 	// silently fall back to the default molecules (ignoring Studio overrides) and
@@ -131,7 +129,6 @@ func CustomPage(slug string) ui.Node {
 	// the whole surface on every re-render.
 	periodW := uistate.UsePeriod().Get()
 	pStart, pEnd := periodW.Range()
-	dismissals := uistate.UseFreshnessDismissals().Get()
 	ctx := pageCtx{
 		Vars:        liveEngineVars(app),
 		App:         app,
@@ -140,7 +137,6 @@ func CustomPage(slug string) ui.Node {
 		Start:       pStart,
 		End:         pEnd,
 		PeriodLabel: periodW.Label(),
-		Dismissals:  dismissals,
 	}
 
 	toolbar := ui.CreateElement(addWidgetBar, addWidgetBarProps{PageID: page.ID, Refresh: refresh})
@@ -568,7 +564,7 @@ func cpSpecBody(spec domain.WidgetSpec, ctx pageCtx) (node ui.Node) {
 	}()
 	switch spec.Kind {
 	case domain.KindKPI:
-		view, err := widgetengine.HydrateKPI(spec.Scalar, widgetengine.Scope{Vars: ctx.Vars, Base: ctx.Base})
+		view, err := widgetengine.HydrateKPI(spec.Scalar, widgetengine.Scope{Vars: ctx.Vars, Base: ctx.Base, TwoDecimals: ctx.Rates.TwoDecimals})
 		if err != nil {
 			slog.Warn("custom page: hydrate kpi failed", "id", spec.ID, "err", err)
 			return kpiBody("—", "", "", "text-dim")
@@ -611,14 +607,10 @@ func cpDataCtx(ctx pageCtx) widgetengine.DataCtx {
 		// store revision alone identifies the data.
 		MonthVars: func(s, e time.Time) map[string]float64 {
 			return memoMonthVars(revKey(app)+"|custompage", s, e, func() map[string]float64 {
-				return engineenv.Vars(engineenv.Data{
-					Ledger:   budgetLedgerForTransactions(ctx.App, app.Transactions()),
-					Accounts: app.Accounts(), Transactions: app.Transactions(),
-					Members: app.Members(), Budgets: app.Budgets(), Goals: app.Goals(), Tasks: app.Tasks(),
-					Recurring: app.Recurring(), Categories: app.Categories(), Rates: ctx.Rates,
-					Now: now, PeriodStart: s, PeriodEnd: e,
-					CustomDefs: app.CustomFieldDefs(), Molecules: app.Molecules(),
-				})
+				data := app.EngineRecords()
+				data.Ledger, data.Rates, data.Now = budgetLedgerForTransactions(ctx.App, data.Transactions), ctx.Rates, now
+				data.PeriodStart, data.PeriodEnd = s, e
+				return engineenv.Vars(data)
 			})
 		},
 	}
@@ -693,7 +685,7 @@ func cpKPIBody(w domain.PageWidget, ctx pageCtx) ui.Node {
 		return P(css.Class("empty"), uistate.T("pages.kpiNoFormula"))
 	}
 	return Div(css.Class(tw.Flex, tw.FlexCol, tw.JustifyCenter, tw.HFull),
-		Div(css.Class("fig", tw.FontDisplay, tw.Font2XL), widgetdata.KPIText(val, w.Config["format"], ctx.Base)),
+		Div(css.Class("fig", tw.FontDisplay, tw.Font2XL), widgetdata.KPIText(val, w.Config["format"], ctx.Base, ctx.Rates.TwoDecimals)),
 	)
 }
 

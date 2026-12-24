@@ -5,6 +5,7 @@
 package screens
 
 import (
+	"context"
 	"strings"
 	"time"
 
@@ -12,8 +13,9 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/budgetview"
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	budgetkernel "github.com/monstercameron/CashFlux/internal/kernel/budgets"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 	"github.com/monstercameron/GoWebComponents/v8/css"
@@ -35,7 +37,7 @@ func budgetTrackMeta(app *appstate.App, from, to time.Time) (map[string]string, 
 		return map[string]string{}, map[string]int{}, map[string]string{}
 	}
 	base := budgetview.BaseCurrency(app.Settings().BaseCurrency)
-	metadata := budgetview.TrackingMeta(budgetLedgerForApp(app), from, to, time.Now(), base, currency.Rates{Base: base, Rates: app.Settings().FXRates})
+	metadata := budgetview.TrackingMeta(budgetLedgerForApp(app), from, to, time.Now(), base, app.Settings().RatesIn(base))
 	return metadata.Categories, metadata.TagCount, metadata.TagTotal
 }
 
@@ -66,6 +68,8 @@ func BudgetCategoriesBody(_ struct{}) ui.Node {
 	picked := ui.UseState(seed)
 	tags := ui.UseState(tagSeed)
 	cancel := func() { openAtom.Set("") }
+	form, openErr := openBudget(budgetID, time.Time{})
+	opened := ui.UseState(form).Get()
 	save := func() {
 		if app == nil {
 			return
@@ -74,15 +78,15 @@ func BudgetCategoriesBody(_ struct{}) ui.Node {
 		if !ok {
 			return
 		}
-		if err := app.PutBudget(b); err != nil {
-			uistate.PostNotice(budgetErrorText(err), true)
+		edit := budgetkernel.Edit{Draft: opened.Draft, Stamp: opened.Stamp}
+		edit.CategoryIDs, edit.Tags = b.TrackedCategoryIDs(), b.TrackedTags
+		if _, done := runBudgetsNoticed(func(ctx context.Context, api budgetkernel.API) (kernel.Receipt, error) { return api.Edit(ctx, edit) }); !done {
 			return
 		}
 		uistate.PostNotice(uistate.T("budgets.catsSaved"), false)
-		uistate.BumpDataRevision()
 		openAtom.Set("")
 	}
-	if !found {
+	if !found || openErr != nil {
 		return ui.CreateElement(budgetTrackingUnavailable, budgetTrackingUnavailableProps{Close: cancel})
 	}
 	dirty := budgetview.SelectionsChanged(picked.Get(), seed) || budgetview.SelectionsChanged(tags.Get(), tagSeed)

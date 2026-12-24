@@ -5,9 +5,10 @@
 package app
 
 import (
+	"errors"
 	"strings"
 
-	"github.com/monstercameron/CashFlux/internal/backup"
+	"github.com/monstercameron/CashFlux/internal/backupcheck"
 	"github.com/monstercameron/CashFlux/internal/cryptobox"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 )
@@ -43,10 +44,15 @@ import (
 // is strong; the copy asks for a phrase rather than a password for that reason.
 const minBackupPassphrase = 12
 
+// promptPassphrase asks for a passphrase in a field that hides it. onResult gets "" on cancel.
+func promptPassphrase(message string, onResult func(string)) {
+	uistate.PromptSecret(message, func(_ bool, pass string) { onResult(strings.TrimSpace(pass)) })
+}
+
 // backupEverythingEncrypted is backupEverything with the envelope sealed under a
 // passphrase the user supplies (LF-2).
 func backupEverythingEncrypted() {
-	promptModal(uistate.T("backup.passphrasePrompt"), "", func(pass string) {
+	promptPassphrase(uistate.T("backup.passphrasePrompt"), func(pass string) {
 		pass = strings.TrimSpace(pass)
 		if pass == "" {
 			return // cancelled
@@ -58,7 +64,7 @@ func backupEverythingEncrypted() {
 		// Ask twice. A mistyped passphrase on a backup is not recoverable and the
 		// user finds out at the worst possible moment — restoring after losing the
 		// device. This is the one confirmation prompt that genuinely earns itself.
-		promptModal(uistate.T("backup.passphraseConfirm"), "", func(again string) {
+		promptPassphrase(uistate.T("backup.passphraseConfirm"), func(again string) {
 			if strings.TrimSpace(again) != pass {
 				paletteNotify(uistate.T("backup.passphraseMismatch"), true)
 				return
@@ -93,42 +99,49 @@ func restoreFromBackupEncrypted() {
 		paletteNotify("This data is quarantined. Download or recover it before restoring a backup.", true)
 		return
 	}
-	pickFile("", func(data []byte) {
-		if !cryptobox.IsEnvelope(data) {
-			// Plain backup — hand it to the existing path so there is one restore
-			// implementation, not two that can drift.
-			applyPlainBackup(data)
-			return
+	pickFile("", openBackup)
+}
+
+// openBackup asks for the passphrase of an encrypted backup, and hands any other one on as it is.
+func openBackup(data []byte) {
+	if !cryptobox.IsEnvelope(data) {
+		// Plain backup — hand it to the existing path so there is one restore
+		// implementation, not two that can drift.
+		applyPlainBackup(data)
+		return
+	}
+	env, ok := cryptobox.Parse(data)
+	if !ok {
+		paletteNotify(uistate.T("backup.restoreErr"), true)
+		return
+	}
+	promptPassphrase(uistate.T("backup.unlockPrompt"), func(pass string) {
+		if strings.TrimSpace(pass) == "" {
+			return // cancelled
 		}
-		env, ok := cryptobox.Parse(data)
-		if !ok {
-			paletteNotify(uistate.T("backup.restoreErr"), true)
-			return
-		}
-		promptModal(uistate.T("backup.unlockPrompt"), "", func(pass string) {
-			if strings.TrimSpace(pass) == "" {
-				return // cancelled
+		decryptDataset(env, pass, func(plain []byte, err error) {
+			if err != nil {
+				// A wrong passphrase and a corrupted file are indistinguishable to
+				// AES-GCM — both fail the auth tag. Saying "wrong passphrase, or the
+				// file is damaged" is the honest reading; claiming either alone
+				// would send the user down the wrong path half the time.
+				paletteNotify(uistate.T("backup.unlockFailed"), true)
+				return
 			}
-			decryptDataset(env, pass, func(plain []byte, err error) {
-				if err != nil {
-					// A wrong passphrase and a corrupted file are indistinguishable to
-					// AES-GCM — both fail the auth tag. Saying "wrong passphrase, or the
-					// file is damaged" is the honest reading; claiming either alone
-					// would send the user down the wrong path half the time.
-					paletteNotify(uistate.T("backup.unlockFailed"), true)
-					return
-				}
-				applyPlainBackup(plain)
-			})
+			applyPlainBackup(plain)
 		})
 	})
 }
 
-// applyPlainBackup parses and applies a decrypted (or never-encrypted) backup,
-// behind the same destructive confirm the plain path uses.
+// applyPlainBackup parses and validates a decrypted (or never-encrypted) backup
+// before asking the person to confirm replacing their data.
 func applyPlainBackup(data []byte) {
-	env, err := backup.UnmarshalEnvelope(data)
+	env, err := backupcheck.Read(data)
 	if err != nil {
+		if errors.Is(err, backupcheck.ErrNewer) {
+			paletteNotify(uistate.T("backup.restoreNewer"), true)
+			return
+		}
 		paletteNotify(uistate.T("backup.restoreErr"), true)
 		return
 	}

@@ -16,7 +16,10 @@ import (
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel/activity"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/toolperm"
+	"github.com/monstercameron/CashFlux/internal/uistate"
 )
 
 func assistantGoalWriteFixture(t *testing.T, code string) (*appstate.App, domain.Goal, chatTool) {
@@ -50,7 +53,7 @@ func TestAssistantGoalContributionRegisteredOnceAndRequiresApproval(t *testing.T
 	for _, got := range buildChatTools(app, "USD", currency.Rates{Base: "USD"}, aicontext.TierFull) {
 		if got.spec.Function.Name == "add_goal_contribution" {
 			count++
-			if !got.mutates || got.preview == nil || !strings.Contains(string(got.spec.Function.Parameters), `"goal_id"`) {
+			if got.effect() != toolperm.EffectWrite || got.preview == nil || !strings.Contains(string(got.spec.Function.Parameters), `"goal_id"`) {
 				t.Fatal("contribution lost approval gating or exact goal ID")
 			}
 		}
@@ -84,9 +87,28 @@ func TestAssistantGoalContributionCanonicalHistoryUndoAndRetry(t *testing.T) {
 	if out := tool.run(raw); !strings.Contains(out, "already recorded") || app.Rev() != revision {
 		t.Fatalf("same approval duplicated contribution: %s", out)
 	}
-	undone, ok, err := app.UndoLastContribution(updated)
-	if err != nil || !ok || undone != money.New(1234, "EUR") {
-		t.Fatalf("canonical undo failed: %v %v %v", undone, ok, err)
+	host, err := uistate.Kernel()
+	if err != nil {
+		t.Fatal(err)
+	}
+	history, err := host.Activity.Page(t.Context(), activity.View{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	proposed := 0
+	for _, day := range history.Days {
+		for _, change := range day.Changes {
+			if change.Source == activity.ByAssistant {
+				proposed++
+			}
+		}
+	}
+	if proposed != 1 {
+		t.Fatalf("Activity names the assistant for %d changes, not 1: %+v", proposed, history.Days)
+	}
+	undone, err := host.OldGoals.TakeBackLast(t.Context(), updated.ID)
+	if err != nil || undone.Amount == nil || *undone.Amount != money.New(1234, "EUR") {
+		t.Fatalf("canonical undo failed: %v %v", undone, err)
 	}
 	if after := assistantStoredGoal(t, app, g.ID); after.CurrentAmount != g.CurrentAmount || len(after.Contributions) != 0 {
 		t.Fatalf("undo did not restore savings/history: %+v", after)
@@ -100,7 +122,7 @@ func TestAssistantGoalContributionCanonicalHistoryUndoAndRetry(t *testing.T) {
 func TestAssistantGoalContributionExactMajorParsingAndForeignGoalCurrency(t *testing.T) {
 	app, g, tool := assistantGoalWriteFixture(t, "EUR")
 	s := app.Settings()
-	s.FXRates = map[string]float64{"EUR": 2}
+	s.FXRates = currency.Quotes(map[string]float64{"EUR": 2})
 	if err := app.PutSettings(s); err != nil {
 		t.Fatal(err)
 	}
@@ -224,7 +246,7 @@ func TestAssistantGoalContributionRejectsChangedApprovalGoalOrRates(t *testing.T
 		{"delete", func(app *appstate.App, g domain.Goal) error { return app.DeleteGoal(g.ID) }},
 		{"rates", func(app *appstate.App, g domain.Goal) error {
 			s := app.Settings()
-			s.FXRates = map[string]float64{"EUR": 2}
+			s.FXRates = currency.Quotes(map[string]float64{"EUR": 2})
 			return app.PutSettings(s)
 		}},
 	} {
@@ -294,7 +316,7 @@ func TestAssistantGoalContributionUnknownFXOverflowAndAtomicFailureLeaveState(t 
 	_ = tool.preview(raw)
 	app.SetActiveRoleFunc(func() domain.MemberRole { return domain.RoleViewer })
 	revision := app.Rev()
-	if out := tool.run(raw); !strings.Contains(out, "read-only") || app.Rev() != revision || assistantStoredGoal(t, app, g.ID).CurrentAmount.Amount != 0 {
+	if out := tool.run(raw); !strings.Contains(out, uistate.T("kernel.forbidden")) || app.Rev() != revision || assistantStoredGoal(t, app, g.ID).CurrentAmount.Amount != 0 {
 		t.Fatalf("role guard bypassed: %s", out)
 	}
 }

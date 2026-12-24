@@ -28,9 +28,10 @@ type BlobSyncService struct {
 	buckets   map[string]blobSyncBucket
 	lastSweep time.Time
 
-	watchMu        sync.Mutex
-	watchers       map[blobWatchKey]map[chan int64]struct{}
-	streamsPerUser map[string]int
+	watchMu              sync.Mutex
+	watchers             map[blobWatchKey]map[chan int64]struct{}
+	streamsPerUser       map[string]int
+	watchRecheckInterval time.Duration
 }
 
 type blobWatchKey struct {
@@ -47,6 +48,10 @@ const defaultBlobSyncPairingMaxBytes int64 = 64 << 10
 
 const maxBlobSyncRateBuckets = 10_000
 
+// maxWaitingPairings is how many pairings of one account may wait to be claimed.
+// Somebody pairs one device at a time; the rest is for attempts given up.
+const maxWaitingPairings = 20
+
 const blobSyncRateSweepInterval = 30 * time.Second
 
 // NewBlobSyncService creates the v2 blind sync service.
@@ -58,6 +63,13 @@ func NewBlobSyncService(store *Store, cfg Config) *BlobSyncService {
 		watchers:       make(map[blobWatchKey]map[chan int64]struct{}),
 		streamsPerUser: make(map[string]int),
 	}
+}
+
+func (s *BlobSyncService) recheckInterval() time.Duration {
+	if s != nil && s.watchRecheckInterval > 0 {
+		return s.watchRecheckInterval
+	}
+	return 15 * time.Second
 }
 
 func (s *BlobSyncService) notifyWatchers(userID, workspaceID string, head int64) {
@@ -232,6 +244,12 @@ func (s *BlobSyncService) AppendChanges(ctx context.Context, req backendrpc.Appe
 	if max <= 0 {
 		max = 1 << 20
 	}
+	if req.Snapshot {
+		if len(req.Changes) != 1 || req.ExpectedHead == nil {
+			return backendrpc.AppendChangesResponse{}, status.Error(codes.InvalidArgument, "a snapshot requires one change with a known parent")
+		}
+		max = s.snapshotLimit()
+	}
 	batch := make([]storedChange, len(req.Changes))
 	seen := map[string]bool{}
 	for i, c := range req.Changes {
@@ -249,14 +267,20 @@ func (s *BlobSyncService) AppendChanges(ctx context.Context, req backendrpc.Appe
 	if req.ExpectedHead != nil && *req.ExpectedHead < 0 {
 		return backendrpc.AppendChangesResponse{}, status.Error(codes.InvalidArgument, "expected head must be non-negative")
 	}
-	seqs, err := s.store.appendBlobChanges(ctx, u.ID, ws, batch, req.ExpectedHead, time.Now().UTC())
+	if req.BaseSeq != nil && *req.BaseSeq < 0 {
+		return backendrpc.AppendChangesResponse{}, status.Error(codes.InvalidArgument, "base sequence must be non-negative")
+	}
+	seqs, head, headHash, seqHashes, err := s.store.appendBlobChanges(ctx, u.ID, ws, batch, req.ExpectedHead, strings.TrimSpace(req.ExpectedHash), req.BaseSeq, strings.TrimSpace(req.BaseHash), time.Now().UTC())
+	if err == errHeadChanged {
+		return backendrpc.AppendChangesResponse{Stale: true}, nil
+	}
 	if err != nil {
 		return backendrpc.AppendChangesResponse{}, mapBlobSyncError(err)
 	}
 	if len(seqs) > 0 {
 		s.notifyWatchers(u.ID, ws, seqs[len(seqs)-1])
 	}
-	return backendrpc.AppendChangesResponse{Seqs: seqs}, nil
+	return backendrpc.AppendChangesResponse{Seqs: seqs, Head: head, HeadHash: headHash, SeqHashes: seqHashes}, nil
 }
 
 // ListChanges returns a bounded page of encrypted changes for the caller's workspace.
@@ -273,15 +297,22 @@ func (s *BlobSyncService) ListChanges(ctx context.Context, req backendrpc.ListCh
 	if limit <= 0 || limit > 1000 {
 		limit = 250
 	}
-	changes, head, err := s.store.listBlobChanges(ctx, u.ID, ws, req.Since, limit)
+	changes, head, headHash, sinceHash, sinceHashUnknown, err := s.store.listBlobChanges(ctx, u.ID, ws, req.Since, limit)
 	if err != nil {
 		return backendrpc.ListChangesResponse{}, mapBlobSyncError(err)
 	}
 	out := make([]backendrpc.BlobChange, 0, len(changes))
 	for _, c := range changes {
-		out = append(out, backendrpc.BlobChange{ChangeID: c.ChangeID, DeviceID: c.DeviceID, Seq: c.Seq, Blob: c.Blob})
+		out = append(out, backendrpc.BlobChange{ChangeID: c.ChangeID, DeviceID: c.DeviceID, Seq: c.Seq, Blob: c.Blob, ChainHash: c.ChainHash})
 	}
-	return backendrpc.ListChangesResponse{Changes: out, Head: head}, nil
+	return backendrpc.ListChangesResponse{Changes: out, Head: head, HeadHash: headHash, SinceHash: sinceHash, SinceHashUnknown: sinceHashUnknown}, nil
+}
+
+func (s *BlobSyncService) snapshotLimit() int64 {
+	if s.cfg.BlobSyncSnapshotMaxBytes > 0 {
+		return s.cfg.BlobSyncSnapshotMaxBytes
+	}
+	return 32 << 20
 }
 
 // PutSnapshot stores an advancing opaque snapshot and prunes eligible old log entries.
@@ -293,10 +324,7 @@ func (s *BlobSyncService) PutSnapshot(ctx context.Context, req backendrpc.PutSna
 	if err := s.requireWriter(u.ID); err != nil {
 		return backendrpc.PutSnapshotResponse{}, err
 	}
-	max := s.cfg.BlobSyncSnapshotMaxBytes
-	if max <= 0 {
-		max = 32 << 20
-	}
+	max := s.snapshotLimit()
 	if strings.TrimSpace(req.Workspace) == "" || req.CoversSeq <= 0 {
 		return backendrpc.PutSnapshotResponse{}, status.Error(codes.InvalidArgument, "workspace and positive snapshot cursor are required")
 	}
@@ -330,11 +358,11 @@ func (s *BlobSyncService) GetSnapshot(ctx context.Context, req backendrpc.GetSna
 	} else if scanErr != nil && scanErr != sql.ErrNoRows {
 		return backendrpc.GetSnapshotResponse{}, status.Error(codes.Internal, "workspace scope could not be checked")
 	}
-	seq, b, ok, err := s.store.getBlobSnapshot(ctx, u.ID, ws)
+	seq, coversHash, b, ok, err := s.store.getBlobSnapshot(ctx, u.ID, ws)
 	if err != nil {
 		return backendrpc.GetSnapshotResponse{}, status.Error(codes.Internal, err.Error())
 	}
-	return backendrpc.GetSnapshotResponse{Found: ok, CoversSeq: seq, Blob: b}, nil
+	return backendrpc.GetSnapshotResponse{Found: ok, CoversSeq: seq, CoversHash: coversHash, Blob: b}, nil
 }
 
 // GetKeyring returns the caller's opaque wrapped workspace keys.
@@ -413,14 +441,20 @@ func (s *BlobSyncService) DeleteWorkspace(ctx context.Context, req backendrpc.Bl
 	if ws == "" {
 		return backendrpc.BlobSyncDeleteWorkspaceResponse{}, status.Error(codes.InvalidArgument, "workspace is required")
 	}
-	ok, err := s.store.deleteBlobWorkspace(ctx, u.ID, ws, time.Now())
+	now := time.Now().UTC()
+	ok, err := s.store.deleteBlobWorkspace(ctx, u.ID, ws, now)
 	if err != nil {
 		return backendrpc.BlobSyncDeleteWorkspaceResponse{}, status.Error(codes.Internal, err.Error())
+	}
+	// Also tombstone any workspace registry row so ListWorkspaces stops showing it.
+	regDeleted, regErr := s.store.SoftDeleteWorkspace(u.ID, ws, now, "")
+	if regErr != nil {
+		return backendrpc.BlobSyncDeleteWorkspaceResponse{}, status.Error(codes.Internal, regErr.Error())
 	}
 	if ok {
 		s.notifyWatchers(u.ID, ws, -1)
 	}
-	return backendrpc.BlobSyncDeleteWorkspaceResponse{Deleted: ok}, nil
+	return backendrpc.BlobSyncDeleteWorkspaceResponse{Deleted: ok || regDeleted}, nil
 }
 
 // CreatePairing stores an opaque pairing envelope with a bounded lifetime.
@@ -455,6 +489,13 @@ func (s *BlobSyncService) CreatePairing(ctx context.Context, req backendrpc.Crea
 	expires := now.Add(time.Duration(ttl) * time.Second)
 	if err := s.store.sweepPairingRelay(ctx, now); err != nil {
 		return backendrpc.CreatePairingResponse{}, status.Error(codes.Internal, err.Error())
+	}
+	var waiting int
+	if err := s.store.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM pairing_relay WHERE user_id=?`, u.ID).Scan(&waiting); err != nil {
+		return backendrpc.CreatePairingResponse{}, status.Error(codes.Internal, "waiting pairings could not be counted")
+	}
+	if waiting >= maxWaitingPairings {
+		return backendrpc.CreatePairingResponse{}, status.Error(codes.ResourceExhausted, "too many pairings are waiting")
 	}
 	result, err := s.store.db.ExecContext(ctx, `INSERT OR IGNORE INTO pairing_relay(user_id,id,created_at,expires_at,blob) VALUES(?,?,?,?,?)`, u.ID, id, formatSortableTime(now), formatSortableTime(expires), req.Blob)
 	if err != nil {
@@ -514,9 +555,6 @@ func (s *BlobSyncService) ClaimPairing(ctx context.Context, req backendrpc.Claim
 func mapBlobSyncError(err error) error {
 	if err == errWorkspaceDeleted {
 		return status.Error(codes.FailedPrecondition, "workspace has been deleted")
-	}
-	if err == errHeadMismatch {
-		return status.Error(codes.FailedPrecondition, "workspace head has advanced")
 	}
 	return status.Error(codes.Internal, fmt.Sprintf("blob sync: %v", err))
 }

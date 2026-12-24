@@ -7,10 +7,12 @@ import (
 	"encoding/csv"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/amountmath"
 	"github.com/monstercameron/CashFlux/internal/csvsafe"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
@@ -18,15 +20,8 @@ import (
 	"github.com/monstercameron/CashFlux/internal/id"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/textdecode"
+	"github.com/monstercameron/CashFlux/internal/txncsv"
 )
-
-func firstOwner(t domain.Transaction) string {
-	owners := t.Owners()
-	if len(owners) == 0 {
-		return ""
-	}
-	return owners[0]
-}
 
 func ownerList(id string) []string {
 	if id == "" {
@@ -47,174 +42,21 @@ func parseCSVOwners(encoded, legacy string) ([]string, error) {
 	return txn.Owners(), nil
 }
 
-// csvHeader is the stable column order for transaction CSV export.
-var csvHeader = []string{
-	"id", "date", "account_id", "payee", "desc", "category_id",
-	"amount", "currency", "transfer_account_id", "cleared", "tags", "member_id", "source",
-	// C680 appended after the published columns on purpose: other tools read them
-	// positionally, so inserting beside transfer_account_id would shift their fields.
-	"transfer_group_id", "cashflux_export", "member_ids",
-	// v2-only fields are appended so established positional columns stay stable.
-	"splits", "cleared_at", "legacy_member_id", "source_doc_id", "attachments", "custom",
-	"reviewed", "exclude_from_reports", "balance_checkpoint_at", "note", "holding_id", "goal_id",
-	"bill_account_id", "subscription_name",
-}
-
-// csvTextColumns names every exported column whose values are text. Keep this
-// classification explicit so a new text field cannot become spreadsheet
-// formula input merely because its position changed.
-var csvTextColumns = map[string]struct{}{
-	"id": {}, "account_id": {}, "payee": {}, "desc": {}, "category_id": {},
-	"currency": {}, "transfer_account_id": {}, "tags": {}, "member_id": {},
-	"source": {}, "transfer_group_id": {}, "cashflux_export": {}, "member_ids": {},
-	"splits": {}, "legacy_member_id": {}, "source_doc_id": {}, "attachments": {},
-	"custom": {}, "note": {}, "holding_id": {}, "goal_id": {},
-	"bill_account_id": {}, "subscription_name": {},
-}
-
-// csvGuardedColumnIndexes is derived once from the stable export header. The
-// exporter applies it to each row, so column order changes cannot bypass the
-// text-column guard.
-var csvGuardedColumnIndexes = guardedCSVColumnIndexes(csvHeader, csvTextColumns)
-
-func guardedCSVColumnIndexes(header []string, textColumns map[string]struct{}) map[int]struct{} {
-	indexes := make(map[int]struct{}, len(textColumns))
-	for i, name := range header {
-		if _, ok := textColumns[name]; ok {
-			indexes[i] = struct{}{}
-		}
-	}
-	return indexes
-}
-
-func guardCSVRow(row []string, indexes map[int]struct{}) {
-	for i := range row {
-		if _, ok := indexes[i]; ok {
-			row[i] = csvsafe.Guard(row[i])
-		}
-	}
-}
-
-const cashFluxCSVExportMarker = "cashflux-csv-v2"
-
-const cashFluxCSVExportMarkerV1 = "cashflux-csv-v1"
-
 // CSVExportNames supplies human-readable names alongside internal IDs when
 // exporting filtered or selected transactions to CSV (#208).
-type CSVExportNames struct {
-	Accounts      map[string]string
-	Categories    map[string]string
-	CategoryPaths map[string]string
-}
+type CSVExportNames = txncsv.Names
 
 // TransactionsToCSV serializes transactions to CSV with a header row. Amounts
-// are written as plain decimals in the transaction's currency.
-func TransactionsToCSV(txns []domain.Transaction) ([]byte, error) {
-	return TransactionsToCSVWithNames(txns, CSVExportNames{})
+// are written as plain decimals in the transaction's currency. units are the decimals that the household counts
+// each currency in, as in all that follows.
+func TransactionsToCSV(txns []domain.Transaction, units currency.Units) ([]byte, error) {
+	return txncsv.Write(txns, CSVExportNames{}, units)
 }
 
-// TransactionsToCSVWithNames serializes transactions to CSV, appending readable
-// account, category, category-path, and transfer-account name columns when
-// names are supplied while keeping all existing positional columns stable (#208).
-func TransactionsToCSVWithNames(txns []domain.Transaction, names CSVExportNames) ([]byte, error) {
-	includeNames := len(names.Accounts) > 0 || len(names.Categories) > 0 || len(names.CategoryPaths) > 0
-	header := csvHeader
-	guarded := csvGuardedColumnIndexes
-	if includeNames {
-		header = append(append([]string(nil), csvHeader...), "account_name", "category_name", "category_path", "transfer_account_name")
-		textCols := make(map[string]struct{}, len(csvTextColumns)+4)
-		for k, v := range csvTextColumns {
-			textCols[k] = v
-		}
-		textCols["account_name"] = struct{}{}
-		textCols["category_name"] = struct{}{}
-		textCols["category_path"] = struct{}{}
-		textCols["transfer_account_name"] = struct{}{}
-		guarded = guardedCSVColumnIndexes(header, textCols)
-	}
-	var buf bytes.Buffer
-	w := csv.NewWriter(&buf)
-	if err := w.Write(header); err != nil {
-		return nil, err
-	}
-	for _, t := range txns {
-		jsonCell := func(name string, value any) (string, error) {
-			encoded, err := json.Marshal(value)
-			if err != nil {
-				return "", fmt.Errorf("store: csv transaction %s %s: %w", t.ID, name, err)
-			}
-			return string(encoded), nil
-		}
-		splits, err := jsonCell("splits", t.Splits)
-		if err != nil {
-			return nil, err
-		}
-		owners, err := jsonCell("owners", t.MemberIDs)
-		if err != nil {
-			return nil, err
-		}
-		tags, err := jsonCell("tags", t.Tags)
-		if err != nil {
-			return nil, err
-		}
-		attachments, err := jsonCell("attachments", t.Attachments)
-		if err != nil {
-			return nil, err
-		}
-		custom, err := jsonCell("custom", t.Custom)
-		if err != nil {
-			return nil, err
-		}
-		row := []string{
-			t.ID,
-			dateutil.FormatDate(t.Date),
-			t.AccountID,
-			t.Payee,
-			t.Desc,
-			t.CategoryID,
-			money.FormatMinor(t.Amount.Amount, currency.Decimals(t.Amount.Currency)),
-			t.Amount.Currency,
-			t.TransferAccountID,
-			strconv.FormatBool(t.Cleared),
-			tags,
-			firstOwner(t), // Compatibility column for single-owner importers.
-			string(t.Source),
-			t.TransferGroupID,
-			cashFluxCSVExportMarker,
-			owners,
-			splits,
-			formatCSVTime(t.ClearedAt),
-			t.MemberID,
-			t.SourceDocID,
-			attachments,
-			custom,
-			strconv.FormatBool(t.Reviewed),
-			strconv.FormatBool(t.ExcludeFromReports),
-			formatCSVTime(t.BalanceCheckpointAt),
-			t.Note,
-			t.HoldingID,
-			t.GoalID,
-			t.BillAccountID,
-			t.SubscriptionName,
-		}
-		if includeNames {
-			row = append(row,
-				names.Accounts[t.AccountID],
-				names.Categories[t.CategoryID],
-				names.CategoryPaths[t.CategoryID],
-				names.Accounts[t.TransferAccountID],
-			)
-		}
-		guardCSVRow(row, guarded)
-		if err := w.Write(row); err != nil {
-			return nil, err
-		}
-	}
-	w.Flush()
-	if err := w.Error(); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
+// TransactionsToCSVWithNames is TransactionsToCSV with columns for the names of
+// accounts and categories at the end (#208).
+func TransactionsToCSVWithNames(txns []domain.Transaction, names CSVExportNames, units currency.Units) ([]byte, error) {
+	return txncsv.Write(txns, names, units)
 }
 
 // csvReader accepts UTF-8 CSV exported by CashFlux and common bank downloads.
@@ -234,14 +76,7 @@ func csvReader(data []byte) *csv.Reader {
 
 func isCashFluxCSVMarker(marker string) bool {
 	marker = strings.TrimSpace(marker)
-	return marker == cashFluxCSVExportMarker || marker == cashFluxCSVExportMarkerV1
-}
-
-func formatCSVTime(value time.Time) string {
-	if value.IsZero() {
-		return ""
-	}
-	return value.Format(time.RFC3339Nano)
+	return marker == txncsv.Marker || marker == txncsv.MarkerV1
 }
 
 func decodeCSVJSON(row []string, idx map[string]int, name string, native bool, target any) error {
@@ -354,8 +189,8 @@ type CSVSourceRow struct {
 // are collected in skipped so the caller can report them without losing the
 // valid rows. The semantics of column matching, id generation, and currency
 // defaulting are identical to TransactionsFromCSV.
-func TransactionsFromCSVResilient(data []byte, defaultCurrency string) (txns []domain.Transaction, skipped []CSVRowError, err error) {
-	return TransactionsFromCSVResilientForAccounts(data, defaultCurrency, "", nil)
+func TransactionsFromCSVResilient(data []byte, defaultCurrency string, units currency.Units) (txns []domain.Transaction, skipped []CSVRowError, err error) {
+	return TransactionsFromCSVResilientForAccounts(data, defaultCurrency, "", nil, units)
 }
 
 // CSVAccount supplies the identity and currency needed to parse rows for an account.
@@ -367,7 +202,7 @@ type CSVAccount struct {
 
 // TransactionsFromCSVResilientForAccounts parses amounts using the currency of
 // the resolved account. It preserves row failures for the import preflight.
-func TransactionsFromCSVResilientForAccounts(data []byte, defaultCurrency, fallbackAccountID string, accountCurrencies map[string]string) (txns []domain.Transaction, skipped []CSVRowError, err error) {
+func TransactionsFromCSVResilientForAccounts(data []byte, defaultCurrency, fallbackAccountID string, accountCurrencies map[string]string, units currency.Units) (txns []domain.Transaction, skipped []CSVRowError, err error) {
 	var accounts []CSVAccount
 	if accountCurrencies != nil {
 		accounts = make([]CSVAccount, 0, len(accountCurrencies))
@@ -375,18 +210,18 @@ func TransactionsFromCSVResilientForAccounts(data []byte, defaultCurrency, fallb
 	for accountID, curr := range accountCurrencies {
 		accounts = append(accounts, CSVAccount{ID: accountID, Currency: curr})
 	}
-	return parseCSVForAccountList(data, defaultCurrency, fallbackAccountID, accounts)
+	return parseCSVForAccountList(data, defaultCurrency, fallbackAccountID, accounts, units)
 }
 
 // TransactionsFromCSVResilientForAccountList parses CSV amounts using each row's
 // explicit currency or its resolved account currency before converting to minor units.
 // Account names are resolved case-insensitively; blank account cells use fallbackAccountID.
 // Unknown explicit accounts and currency mismatches are row errors.
-func TransactionsFromCSVResilientForAccountList(data []byte, defaultCurrency, fallbackAccountID string, accounts []CSVAccount) (txns []domain.Transaction, skipped []CSVRowError, err error) {
-	return parseCSVForAccountList(data, defaultCurrency, fallbackAccountID, accounts)
+func TransactionsFromCSVResilientForAccountList(data []byte, defaultCurrency, fallbackAccountID string, accounts []CSVAccount, units currency.Units) (txns []domain.Transaction, skipped []CSVRowError, err error) {
+	return parseCSVForAccountList(data, defaultCurrency, fallbackAccountID, accounts, units)
 }
 
-func parseCSVForAccountList(data []byte, defaultCurrency, fallbackAccountID string, accounts []CSVAccount) (txns []domain.Transaction, skipped []CSVRowError, err error) {
+func parseCSVForAccountList(data []byte, defaultCurrency, fallbackAccountID string, accounts []CSVAccount, units currency.Units) (txns []domain.Transaction, skipped []CSVRowError, err error) {
 	accountByName := make(map[string]CSVAccount, len(accounts)*2)
 	accountByID := make(map[string]CSVAccount, len(accounts))
 	for _, account := range accounts {
@@ -444,7 +279,7 @@ func parseCSVForAccountList(data []byte, defaultCurrency, fallbackAccountID stri
 	}
 	isV2ExportRow := func(row []string) bool {
 		i, ok := idx["cashflux_export"]
-		return ok && i < len(row) && strings.TrimSpace(row[i]) == cashFluxCSVExportMarker
+		return ok && i < len(row) && strings.TrimSpace(row[i]) == txncsv.Marker
 	}
 	fieldCol := func(row []string, name string, nativeExport bool) string {
 		if i, ok := idx[name]; ok && i < len(row) {
@@ -490,6 +325,12 @@ func parseCSVForAccountList(data []byte, defaultCurrency, fallbackAccountID stri
 	descAliases := []string{"desc", "description", "memo", "narrative", "details", "reference"}
 	hasSeparateDC := hasAnyCol(debitAliases...) || hasAnyCol(creditAliases...)
 
+	// Where any amount has a minus the amounts have their own signs, and a column named "type" only
+	// names the kind of entry: a payment to a card of 500 is money in.
+	signed := slices.ContainsFunc(records[1:], func(row []string) bool {
+		return strings.HasPrefix(strings.TrimSpace(colAny(row, amountAliases...)), "-")
+	})
+
 	out := make([]domain.Transaction, 0, len(records)-1)
 	for n, row := range records[1:] {
 		line := n + 2
@@ -522,7 +363,7 @@ func parseCSVForAccountList(data []byte, defaultCurrency, fallbackAccountID stri
 			skipped = append(skipped, CSVRowError{Line: line, Reason: fmt.Sprintf("currency %s does not match account currency %s", curr, accountForCurrency.Currency)})
 			continue
 		}
-		dec := currency.Decimals(curr)
+		dec := units.Decimals(curr)
 
 		var amt int64
 		amtStr := colAny(row, amountAliases...)
@@ -534,21 +375,14 @@ func parseCSVForAccountList(data []byte, defaultCurrency, fallbackAccountID stri
 				continue
 			}
 			// Honor explicit debit/credit type column when amounts are unsigned (#194).
-			if dirRaw := colAny(row, typeAliases...); dirRaw != "" && !nativeExport {
-				dirKind, ok := classifyCSVDirection(dirRaw)
+			if dirRaw := colAny(row, typeAliases...); dirRaw != "" && !nativeExport && !signed {
+				direction, ok := amountmath.DirectionOf(dirRaw)
 				if !ok {
 					skipped = append(skipped, CSVRowError{Line: line, Reason: fmt.Sprintf("unrecognized direction/type %q (expected Debit or Credit)", dirRaw)})
 					continue
 				}
-				switch dirKind {
-				case -1:
-					if amt > 0 {
-						amt = -amt
-					}
-				case 1:
-					if amt < 0 {
-						amt = -amt
-					}
+				if direction == amountmath.Out {
+					amt = -amt
 				}
 			}
 		} else if hasSeparateDC {
@@ -689,20 +523,6 @@ func parseCSVForAccountList(data []byte, defaultCurrency, fallbackAccountID stri
 // whether the CSV had a "source" header at all: when it did not, the file is a
 // foreign upload whose provenance IS "imported"; when it did, an empty/unknown cell
 // is kept empty so a round-tripped untagged row stays untagged.
-// classifyCSVDirection interprets an explicit debit/credit type column value.
-// Returns (-1, true) for debit/outflow, (+1, true) for credit/inflow, or
-// (0, false) for unrecognized values (#194).
-func classifyCSVDirection(raw string) (int, bool) {
-	switch strings.ToLower(strings.TrimSpace(raw)) {
-	case "debit", "dr", "db", "out", "outflow", "withdrawal", "expense", "charge", "purchase", "payment":
-		return -1, true
-	case "credit", "cr", "in", "inflow", "deposit", "refund", "return", "income":
-		return 1, true
-	default:
-		return 0, false
-	}
-}
-
 func csvSource(raw string, columnPresent bool) domain.TxnSource {
 	if s := domain.TxnSource(strings.TrimSpace(raw)); s.Valid() {
 		return s
@@ -723,8 +543,8 @@ func csvSource(raw string, columnPresent bool) domain.TxnSource {
 // `category`/`member` names; values given as names are resolved to ids by the
 // caller (appstate), which has the entity lists.
 // TransactionsFromCSV is the fail-fast compatibility wrapper around the resilient parser.
-func TransactionsFromCSV(data []byte, defaultCurrency string) ([]domain.Transaction, error) {
-	txns, skipped, err := TransactionsFromCSVResilient(data, defaultCurrency)
+func TransactionsFromCSV(data []byte, defaultCurrency string, units currency.Units) ([]domain.Transaction, error) {
+	txns, skipped, err := TransactionsFromCSVResilient(data, defaultCurrency, units)
 	if err != nil {
 		return nil, err
 	}

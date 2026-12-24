@@ -21,7 +21,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/atrest"
 	"github.com/monstercameron/CashFlux/internal/backendrpc"
-	"github.com/monstercameron/CashFlux/internal/backoff"
 	"github.com/monstercameron/CashFlux/internal/browserstore"
 	"github.com/monstercameron/CashFlux/internal/cryptobox"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -49,7 +48,7 @@ import (
 func importRemoteDataset(app *appstate.App, dataset []byte) ([]byte, error) {
 	keep := strings.TrimSpace(app.Settings().OpenAIKey)
 	connection := uistate.LoadPrefs().Normalize()
-	if err := app.ImportJSONWithBlobs(dataset); err != nil {
+	if err := applyOthersChanges(app, func() error { return app.ImportJSONWithBlobs(dataset) }); err != nil {
 		return nil, err
 	}
 	// A server dataset can contain older/default connection preferences. Keep
@@ -228,7 +227,7 @@ func effectiveServerToken(pr prefs.Prefs) string {
 		// but it must never inherit this page's rotating bearer.
 		return strings.TrimSpace(pr.ServerToken)
 	}
-	return uistate.EffectiveServerToken(pr.ServerToken)
+	return uistate.EffectiveServerToken(pr.ServerURL, pr.ServerToken)
 }
 
 // hasRotatableSession reports whether encrypted-record mode has a token on
@@ -326,6 +325,13 @@ func refreshAccessToken(ctx context.Context, pr prefs.Prefs) bool {
 			}
 			var pair backendrpc.TokenPairResponse
 			err = invokeWorkerRPC(ctx, scope.Endpoint, "refresh", backendrpc.MethodAuthRefreshToken, backendrpc.RefreshTokenRequest{RefreshToken: cred.Token}, &pair)
+			if err != nil && isAuthError(err) {
+				// Re-read stored credential in case another tab rotated it.
+				if latest, latestRaw, stillHave, loadErr := s.load(); loadErr == nil && stillHave && latest.Token != "" && latest.Token != cred.Token {
+					cred, raw = latest, latestRaw
+					err = invokeWorkerRPC(ctx, scope.Endpoint, "refresh", backendrpc.MethodAuthRefreshToken, backendrpc.RefreshTokenRequest{RefreshToken: cred.Token}, &pair)
+				}
+			}
 			if err != nil {
 				refreshErr = err
 				return
@@ -341,7 +347,7 @@ func refreshAccessToken(ctx context.Context, pr prefs.Prefs) bool {
 				return
 			}
 			browserstore.SetMemory(authRefreshTokenKey, pair.RefreshToken)
-			browserstore.SetMemory(authAccessTokenKey, pair.AccessToken)
+			uistate.SetAuthAccessToken(scope.Endpoint, pair.AccessToken)
 			browserstore.SetMemory(authExpiresInKey, strconv.FormatInt(pair.ExpiresInSeconds, 10))
 			browserstore.SetMemory(authRefreshModeKey, scope.Mode)
 			uistate.BumpAuthRevision()
@@ -398,9 +404,9 @@ func (s scopedRefreshSession) refreshCookieAccessToken(ctx context.Context, pr p
 	return ok
 }
 
-func storeAuthTokenPair(pair backendrpc.TokenPairResponse) {
+func storeAuthTokenPair(endpoint string, pair backendrpc.TokenPairResponse) {
 	if strings.TrimSpace(pair.AccessToken) != "" {
-		browserstore.SetMemory(authAccessTokenKey, pair.AccessToken)
+		uistate.SetAuthAccessToken(endpoint, pair.AccessToken)
 	}
 	if strings.TrimSpace(pair.RefreshToken) != "" {
 		browserstore.SetMemory(authRefreshTokenKey, pair.RefreshToken)
@@ -478,6 +484,7 @@ func stopProactiveRefreshTimer() {
 // anything that can read this origin's storage.
 func clearAuthSession() {
 	lsRemove(authAccessTokenKey)
+	lsRemove(uistate.AuthAccessTokenOriginKey)
 	lsRemove(authRefreshTokenKey)
 	lsRemove(authExpiresInKey)
 	// Forget WHO the session belonged to as well. Leaving it behind meant the
@@ -495,7 +502,7 @@ func clearAuthSession() {
 
 func degradeToLocalOnly() {
 	pr := uistate.LoadPrefs()
-	endPageSessionThen(pr, func(err error) {
+	endPageSessionReporting(pr, false, func(err error) {
 		if err != nil {
 			logSyncError("remove rejected sign-in failed", err)
 			return
@@ -979,7 +986,7 @@ func remoteDatasetIsNewer(dataset []byte) bool {
 		}
 		plain = decrypted
 	}
-	return syncengine.SnapshotNewer(plain)
+	return store.Newer(plain)
 }
 
 func queueActiveWorkspaceAtServerVersion(force bool) {
@@ -1467,6 +1474,9 @@ func restartBackendSync() {
 // resumeBackendSync starts the live watches and pulls the account's workspaces.
 // The caller has already established which account the session belongs to.
 func resumeBackendSync() {
+	// Somebody switched sync on or chose another server, so the troubles of before do not count.
+	v2WatchPace.Works()
+	backendWatchPace.Works()
 	startV2Watch()
 	startBackendWatch()
 	mergeRemoteWorkspaces(func() { pullActiveWorkspaceFromBackend(true) })
@@ -1478,33 +1488,12 @@ func resumeBackendSync() {
 // (via restartBackendSync) or a disable takes effect immediately rather than at
 // the next page reload.
 func runBackendWatch(ctx context.Context) {
-	// C322: exponential backoff + jitter (2s→120s cap) instead of fixed
-	// 10s/3s sleeps, so a flapping network doesn't hammer the backend and many
-	// clients don't reconnect in lockstep.
-	const baseDelay, capDelay, jitterFrac = 2 * time.Second, 120 * time.Second, 0.3
-	// healthyAfter is how long a stream must stay up (absent any received
-	// message) to count as a healthy connection worth resetting the backoff for
-	// — the thrash guard against a stream that opens then instantly errors.
-	const healthyAfter = 30 * time.Second
-	attempt := 0
-	// sleepBackoff waits out the backoff, but wakes immediately if the watch is
-	// cancelled — returns false when cancelled so the loop exits promptly.
-	sleepBackoff := func() bool {
-		d := backoff.Jitter(backoff.Delay(attempt, baseDelay, capDelay), jitterFrac, rand.Float64())
-		select {
-		case <-time.After(d):
-			attempt++
-			return true
-		case <-ctx.Done():
-			return false
-		}
-	}
 	// firstConnect skips the reconcile pull on the very first successful
 	// subscribe, because startBackendSync already pulled at boot — only
 	// RE-connects need to reconcile the gap.
 	firstConnect := true
 	for {
-		if ctx.Err() != nil {
+		if !waitForWatch(ctx, &backendWatchPace, nil) {
 			return
 		}
 		// Re-read prefs each iteration so a runtime URL/token change is picked up on
@@ -1513,20 +1502,8 @@ func runBackendWatch(ctx context.Context) {
 		if !backendConnectionActive(pr) {
 			return
 		}
-		stream, err := openWorkerRPCStream(ctx, pr.ServerURL, effectiveServerToken(pr),
+		stream, err := openWatchStream(ctx, pr.ServerURL, effectiveServerToken(pr),
 			backendrpc.MethodSyncWatchWorkspaces, backendrpc.WatchWorkspacesRequest{IncludeDeleted: true})
-		if err != nil && isAuthError(err) {
-			// Reactive fallback (C423) for the watch stream: one refresh
-			// attempt now, so the NEXT reconnect (right below, via the
-			// normal backoff loop) dials with a live token instead of
-			// repeating the same failure until a proactive refresh happens
-			// to land. A successful refresh here also resets the backoff
-			// via the attempt=0 below, so the reconnect is prompt, not
-			// delayed by whatever backoff this failed attempt earned.
-			if refreshAccessToken(ctx, pr) {
-				attempt = 0
-			}
-		}
 		if err == nil {
 			// Reconcile on every RE-subscribe: the server streams only FUTURE
 			// events and silently drops on a full send buffer, so a client that
@@ -1537,35 +1514,29 @@ func runBackendWatch(ctx context.Context) {
 				pullActiveWorkspaceFromBackend(true)
 			}
 			firstConnect = false
-			connectedAt := time.Now()
-			received := readBackendWatch(stream)
-			// Reset the backoff only when the stream proved healthy (delivered a
-			// message or stayed up long enough); an immediate error keeps the
-			// backoff climbing instead of reconnecting at the floor forever.
-			if syncstate.ShouldResetBackoff(received, time.Since(connectedAt), healthyAfter) {
-				attempt = 0
-			}
+			healthy := time.AfterFunc(watchHealthyAfter, func() { watchWorks(&backendWatchPace) })
+			err = readBackendWatch(stream)
+			healthy.Stop()
 		} else {
 			logSyncError("backend sync watch failed", err)
 		}
-		if !sleepBackoff() {
-			return
+		if ctx.Err() != nil {
+			return // ended on purpose, which is no failure
 		}
+		watchEnded(ctx, pr, &backendWatchPace, err)
 	}
 }
 
 // readBackendWatch reads live workspace events until the stream ends, pulling the
-// active workspace whenever another device changes it. It returns whether it
-// received at least one event, which the reconnect loop uses as a health signal
-// (a stream that delivered data was healthy even if it was short-lived).
-func readBackendWatch(stream *rpcworker.Stream) (received bool) {
+// active workspace whenever another device changes it. It returns why the stream ended.
+func readBackendWatch(stream *rpcworker.Stream) error {
 	for {
 		var event backendrpc.WatchWorkspacesResponse
 		if err := stream.Recv(&event); err != nil {
 			logSyncError("backend sync watch closed", err)
-			return received
+			return err
 		}
-		received = true
+		watchWorks(&backendWatchPace)
 		if strings.TrimSpace(event.Workspace.ID) == "" || event.Workspace.DeviceID == syncDeviceID() {
 			continue
 		}
@@ -1860,16 +1831,17 @@ func pullActiveWorkspaceFromBackend(reloadOnApply bool) {
 		// still hold a legacy plaintext snapshot, and refusing it locks the owner
 		// out of their own data. Uploads stay encrypted-only (SEC6), so the first
 		// App Lock setup replaces that legacy copy with an encrypted one.
-		if (loadAppLock().Active() || serverWorkspaceWasEncrypted(w.ID)) && !cryptobox.IsEnvelope(payload) {
+		isEnv := cryptobox.IsEnvelope(payload)
+		if (loadAppLock().Active() || serverWorkspaceWasEncrypted(w.ID)) && !isEnv {
 			message := "The server returned an unprotected copy. CashFlux did not load it."
 			setSyncStatus(syncStatus{State: "error", Pending: pendingSyncCount(), Message: message})
 			markHostedHydrationError(message)
 			return
 		}
-		if cryptobox.IsEnvelope(payload) {
+		if isEnv {
 			rememberServerWorkspaceEncrypted(w.ID)
 		}
-		if cryptobox.IsEnvelope(payload) && activePasscode != "" {
+		if isEnv && activePasscode != "" {
 			decrypted, decryptErr := decryptEnvelopeSync(payload, activePasscode)
 			if decryptErr != nil {
 				if app := appstate.Default; app != nil {
@@ -2212,11 +2184,15 @@ func saveSyncedDatasetThen(workspaceID string, dataset []byte, meta syncMeta, do
 		}
 		ownerRaw = string(encoded)
 	}
+	old := changeRecords(workspaceID)
 	var attempt func(string, int)
 	attempt = func(generation string, retries int) {
 		updates := map[string]string{datasetStoreKey: string(payload), syncMetaKey(workspaceID): string(data)}
 		if ownerRaw != "" {
 			updates[datasetOwnerKey] = ownerRaw
+		}
+		for _, key := range old {
+			updates[key] = ""
 		}
 		values, expected := prepareWorkspaceCommit(updates, generation)
 		browserstore.SetSecureBatch(values, expected, func(err error) {

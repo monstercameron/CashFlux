@@ -14,16 +14,6 @@ func TestIMAExtractPreservesExactJSONMoney(t *testing.T) {
 	if _, err := ParseRows(`[{"description":"Large","amount":1}] {}`); err == nil {
 		t.Fatal("accepted trailing JSON")
 	}
-	a := Row{Amount: "90071992547409.93", Currency: "USD"}
-	b := Row{Amount: "90071992547409.94", Currency: "USD"}
-	if a.Signature() == b.Signature() {
-		t.Fatal("large amounts lost a cent in signature")
-	}
-	jpyA := Row{Amount: "123", Currency: "JPY"}
-	jpyB := Row{Amount: "+123", Currency: "JPY"}
-	if jpyA.Signature() != jpyB.Signature() {
-		t.Fatal("JPY integer amounts differ")
-	}
 }
 
 func TestIMADraftRowIDsSurviveEditsAndRemoval(t *testing.T) {

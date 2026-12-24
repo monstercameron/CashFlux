@@ -20,7 +20,7 @@ func TestVarsBalanceAggregationUnavailableWhenAccountFoldFails(t *testing.T) {
 			{ID: "invalid", Class: domain.ClassAsset, Type: domain.TypeSavings, Currency: "USD", OpeningBalance: money.New(20000, "USD")},
 		},
 		Transactions: []domain.Transaction{{ID: "bad-currency", AccountID: "invalid", Date: now, Amount: money.New(100, "EUR")}},
-		Rates:        currency.Rates{Base: "USD", Rates: map[string]float64{}},
+		Rates:        currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{})},
 		Now:          now,
 	}
 
@@ -40,7 +40,7 @@ func TestVarsBalanceAggregationUnavailableOnOverflow(t *testing.T) {
 	data := Data{
 		Accounts:     []domain.Account{{ID: "overflow", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD", OpeningBalance: money.New(math.MaxInt64, "USD")}},
 		Transactions: []domain.Transaction{{ID: "overflow-tx", AccountID: "overflow", Date: now, Amount: money.New(1, "USD")}},
-		Rates:        currency.Rates{Base: "USD", Rates: map[string]float64{}},
+		Rates:        currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{})},
 		Now:          now,
 	}
 

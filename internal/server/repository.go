@@ -51,6 +51,7 @@ type Workspace struct {
 	Version   int64
 	UpdatedAt time.Time
 	DeviceID  string
+	Label     []byte `json:"-"`
 }
 
 // Snapshot is an opaque gzipped dataset payload for one workspace version.
@@ -256,6 +257,7 @@ func (s *Store) deleteAccount(userID string, check func(*sql.Tx) error) (bool, e
 		`DELETE FROM snapshots WHERE user_id = ?`,
 		`DELETE FROM workspace_blobs WHERE user_id = ?`,
 		`DELETE FROM workspaces WHERE user_id = ?`,
+		`DELETE FROM change_hash WHERE user_id = ?`,
 		`DELETE FROM change_log WHERE user_id = ?`,
 		`DELETE FROM ws_snapshot WHERE user_id = ?`,
 		`DELETE FROM keyring WHERE user_id = ?`,
@@ -922,8 +924,8 @@ func (s *Store) PutWorkspace(w Workspace) error {
 INSERT INTO workspaces(id, user_id, name, color, sort, deleted, version, updated_at, device_id)
 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(user_id, id) DO UPDATE SET
-  name = excluded.name,
-  color = excluded.color,
+  name = CASE WHEN length(workspaces.label) > 0 THEN '' ELSE excluded.name END,
+  color = CASE WHEN length(workspaces.label) > 0 THEN '' ELSE excluded.color END,
   sort = excluded.sort,
   deleted = excluded.deleted,
   version = excluded.version,
@@ -1060,6 +1062,13 @@ func (s *Store) putWorkspaceAtomicOnce(in AtomicPutWorkspaceInput, w Workspace, 
 
 	stored := w
 	if exists {
+		// Once a workspace carries a sealed label, an old /grpc PutWorkspace must
+		// never bring a readable name or color back.
+		if len(current.Label) > 0 {
+			stored.Name = ""
+			stored.Color = ""
+			stored.Label = current.Label
+		}
 		stored.Version = current.Version + 1
 		res, err := tx.Exec(`
 UPDATE workspaces SET
@@ -1116,7 +1125,7 @@ ON CONFLICT(user_id, id) DO NOTHING`,
 
 func getWorkspaceTx(tx *sql.Tx, userID, workspaceID string) (Workspace, bool, error) {
 	row := tx.QueryRow(`
-SELECT id, user_id, name, color, sort, deleted, version, updated_at, device_id
+SELECT id, user_id, name, color, sort, deleted, version, updated_at, device_id, label
 FROM workspaces WHERE user_id = ? AND id = ?`, userID, workspaceID)
 	w, err := scanWorkspace(row)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -1131,7 +1140,7 @@ FROM workspaces WHERE user_id = ? AND id = ?`, userID, workspaceID)
 // ListWorkspaces returns a user's workspaces ordered for display.
 func (s *Store) ListWorkspaces(userID string, includeDeleted bool) ([]Workspace, error) {
 	defer s.observeDB("ListWorkspaces", time.Now())
-	query := `SELECT id, user_id, name, color, sort, deleted, version, updated_at, device_id FROM workspaces WHERE user_id = ?`
+	query := `SELECT id, user_id, name, color, sort, deleted, version, updated_at, device_id, label FROM workspaces WHERE user_id = ?`
 	args := []any{userID}
 	if !includeDeleted {
 		query += ` AND deleted = 0`
@@ -1161,7 +1170,7 @@ func (s *Store) ListWorkspaces(userID string, includeDeleted bool) ([]Workspace,
 func (s *Store) GetWorkspace(userID, workspaceID string) (Workspace, bool, error) {
 	defer s.observeDB("GetWorkspace", time.Now())
 	row := s.db.QueryRow(`
-SELECT id, user_id, name, color, sort, deleted, version, updated_at, device_id
+SELECT id, user_id, name, color, sort, deleted, version, updated_at, device_id, label
 FROM workspaces WHERE user_id = ? AND id = ?`, userID, workspaceID)
 	w, err := scanWorkspace(row)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -2523,7 +2532,7 @@ func scanWorkspace(row workspaceScanner) (Workspace, error) {
 	var w Workspace
 	var deleted int
 	var updated string
-	if err := row.Scan(&w.ID, &w.UserID, &w.Name, &w.Color, &w.Sort, &deleted, &w.Version, &updated, &w.DeviceID); err != nil {
+	if err := row.Scan(&w.ID, &w.UserID, &w.Name, &w.Color, &w.Sort, &deleted, &w.Version, &updated, &w.DeviceID, &w.Label); err != nil {
 		return Workspace{}, err
 	}
 	t, err := parseTime(updated)
@@ -2918,34 +2927,14 @@ func (s *Store) IsUserSuspended(userID string) (bool, error) {
 
 // AdminOverviewStats holds cross-tenant aggregate counts for the admin overview endpoint.
 type AdminOverviewStats struct {
-	TotalUsers        int64 `json:"totalUsers"`
-	SubsActive        int64 `json:"subsActive"`
-	SubsTrialing      int64 `json:"subsTrialing"`
-	SubsPastDue       int64 `json:"subsPastDue"`
-	SubsCanceled      int64 `json:"subsCanceled"`
-	EstimatedMRRCents int64 `json:"estimatedMrrCents"`
-	TotalBlobBytes    int64 `json:"totalBlobBytes"`
-	TodayRequests     int64 `json:"todayRequests"`
-	TodayTokens       int64 `json:"todayTokens"`
-}
-
-// planMonthlyCents maps known Stripe plan slugs to their monthly-equivalent
-// price in cents (USD). Definitions are documented here so operators know
-// exactly what feeds the MRR estimate.
-//
-//	"monthly"  — $9.99 / month
-//	"annual"   — $99.00 / year  →  $8.25 / month (÷12, rounded)
-//
-// Unknown plan names contribute $0 to avoid silently inflating MRR.
-func planMonthlyCents(plan string) int64 {
-	switch strings.ToLower(strings.TrimSpace(plan)) {
-	case "monthly":
-		return 999
-	case "annual":
-		return 825
-	default:
-		return 0
-	}
+	TotalUsers     int64 `json:"totalUsers"`
+	SubsActive     int64 `json:"subsActive"`
+	SubsTrialing   int64 `json:"subsTrialing"`
+	SubsPastDue    int64 `json:"subsPastDue"`
+	SubsCanceled   int64 `json:"subsCanceled"`
+	TotalBlobBytes int64 `json:"totalBlobBytes"`
+	TodayRequests  int64 `json:"todayRequests"`
+	TodayTokens    int64 `json:"todayTokens"`
 }
 
 // AdminOverview returns cross-tenant aggregate statistics. Blob bytes uses a
@@ -2958,26 +2947,24 @@ func (s *Store) AdminOverview(today time.Time) (AdminOverviewStats, error) {
 		return AdminOverviewStats{}, fmt.Errorf("server store: admin overview user count: %w", err)
 	}
 
-	subRows, err := s.db.Query(`SELECT status, plan FROM subscriptions`)
+	subRows, err := s.db.Query(`SELECT status FROM subscriptions`)
 	if err != nil {
 		return AdminOverviewStats{}, fmt.Errorf("server store: admin overview subscriptions: %w", err)
 	}
 	defer subRows.Close()
 	for subRows.Next() {
-		var status, plan string
-		if err := subRows.Scan(&status, &plan); err != nil {
+		var status string
+		if err := subRows.Scan(&status); err != nil {
 			return AdminOverviewStats{}, fmt.Errorf("server store: admin overview scan subscription: %w", err)
 		}
 		switch strings.ToLower(strings.TrimSpace(status)) {
 		case "active":
 			stats.SubsActive++
-			stats.EstimatedMRRCents += planMonthlyCents(plan)
 		case "trialing":
 			stats.SubsTrialing++
-			stats.EstimatedMRRCents += planMonthlyCents(plan)
 		case "past_due":
 			stats.SubsPastDue++
-		case "canceled":
+		case "canceled", "revoked":
 			stats.SubsCanceled++
 		}
 	}

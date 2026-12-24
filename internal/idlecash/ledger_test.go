@@ -7,15 +7,13 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
-	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
-	"github.com/monstercameron/CashFlux/internal/safespend"
 )
 
 func TestFromLedger(t *testing.T) {
 	now := time.Date(2026, 10, 10, 12, 0, 0, 0, time.UTC)
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})}
 	accounts := []domain.Account{
 		{ID: "chk", Type: domain.TypeChecking, Currency: "USD"},
 		{ID: "eur", Type: domain.TypeSavings, Currency: "EUR"},
@@ -47,11 +45,7 @@ func TestFromLedger(t *testing.T) {
 			ID: "rent", Label: "Rent", Amount: money.New(-300_000, "USD"), Cadence: domain.CadenceMonthly,
 			NextDue: now.AddDate(0, 0, 5), AccountID: "chk",
 		}
-		_, monthEnd := dateutil.MonthRange(now)
-		due, err := safespend.BillsDueBeforeChecked(accounts, []domain.Recurring{bill}, now, monthEnd, rates)
-		if err != nil || due == 0 {
-			t.Fatalf("fixture bill is not due this month: due %d err %v", due, err)
-		}
+		const due = 300_000
 		got, err := FromLedger(LedgerInputs{Accounts: accounts, Balances: balances, Recurring: []domain.Recurring{bill}, Rates: rates, Now: now, BenchmarkAPRPercent: 4})
 		if err != nil {
 			t.Fatal(err)

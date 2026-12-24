@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 func TestPauseGoalSetsPausedUntil(t *testing.T) {
@@ -80,5 +81,50 @@ func TestSweepEndedGoalPausesResumesAndNudgesOnce(t *testing.T) {
 	}
 	if n != 0 {
 		t.Errorf("second sweep swept %d, want 0 (once-guard)", n)
+	}
+}
+
+func newAllocApp(t *testing.T) *App {
+	t.Helper()
+	app, err := New(nil, false)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	return app
+}
+
+// allocSeedGoal adds a goal to the store and returns it.
+func allocSeedGoal(t *testing.T, app *App, id, name string, target, current int64) domain.Goal {
+	t.Helper()
+	g := domain.Goal{
+		ID:            id,
+		Name:          name,
+		Scope:         domain.ScopeShared,
+		OwnerID:       domain.GroupOwnerID,
+		TargetAmount:  money.New(target, "USD"),
+		CurrentAmount: money.New(current, "USD"),
+	}
+	if err := app.PutGoal(g); err != nil {
+		t.Fatalf("PutGoal: %v", err)
+	}
+	return g
+}
+
+// The old Goals page deleted a pause on the evening before its last day in New York, and added a to-do
+// (#720).
+func TestAPauseIsNotSweptOnTheEveningBefore(t *testing.T) {
+	app := newAllocApp(t)
+	allocSeedGoal(t, app, "g1", "Trip", 100000, 0)
+	if _, err := app.PauseGoal("g1", 1, time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)); err != nil {
+		t.Fatal(err)
+	}
+	newYork := time.FixedZone("New York", -4*60*60)
+	for _, c := range []struct {
+		now  time.Time
+		want int
+	}{{time.Date(2026, 3, 31, 22, 30, 0, 0, newYork), 0}, {time.Date(2026, 4, 1, 0, 30, 0, 0, newYork), 1}} {
+		if n, err := app.SweepEndedGoalPauses(c.now, nil); err != nil || n != c.want || len(app.Tasks()) != c.want {
+			t.Errorf("at %v: swept %d with %d to-dos, want %d, %v", c.now, n, len(app.Tasks()), c.want, err)
+		}
 	}
 }

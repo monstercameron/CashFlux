@@ -5,12 +5,13 @@
 package screens
 
 import (
+	"context"
 	"strings"
-	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/id"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	kernelpages "github.com/monstercameron/CashFlux/internal/kernel/pages"
 	"github.com/monstercameron/CashFlux/internal/pages"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
@@ -150,21 +151,17 @@ func studioPagesPanel(_ studioPagesPanelProps) ui.Node {
 		if name == "" || app == nil {
 			return
 		}
-		all := app.CustomPages()
-		p := domain.CustomPage{
-			ID:        id.New(),
-			Slug:      pages.UniqueSlug(name, all, ""),
-			Name:      name,
-			Icon:      "page",
-			Order:     pages.NextOrder(all),
-			CreatedAt: time.Now(),
-		}
-		if err := app.PutCustomPage(p); err != nil {
+		pageID := kernel.NewID()
+		if !ChangePages(func(ctx context.Context, api kernelpages.API) (kernel.Receipt, error) {
+			return api.Add(ctx, kernelpages.Draft{ID: pageID, Name: name})
+		}) {
 			return
 		}
 		newName.Set("")
 		bump()
-		nav.Navigate(uistate.RoutePath("/p/" + p.Slug))
+		if p, ok := pages.ByID(app.CustomPages(), pageID); ok {
+			nav.Navigate(uistate.RoutePath("/p/" + p.Slug))
+		}
 	}))
 
 	all := app.CustomPages()
@@ -176,8 +173,7 @@ func studioPagesPanel(_ studioPagesPanelProps) ui.Node {
 			return ui.CreateElement(studioPageRow, studioPageRowProps{
 				Page: pg,
 				OnDelete: func() {
-					if app != nil {
-						_ = app.DeleteCustomPage(pg.ID)
+					if ChangePages(func(ctx context.Context, api kernelpages.API) (kernel.Receipt, error) { return api.Remove(ctx, pg.ID) }) {
 						bump()
 					}
 				},

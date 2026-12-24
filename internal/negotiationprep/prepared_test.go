@@ -98,7 +98,7 @@ func TestPrepareCurrentActiveSelectionAndAmbiguity(t *testing.T) {
 }
 
 func TestPrepareMixedCurrencyDoesNotClaimNominalRise(t *testing.T) {
-	in := Input{Now: callNow, Recurring: []domain.Recurring{provider(domain.CadenceMonthly, -2000)}, Rates: currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}}, Transactions: []domain.Transaction{
+	in := Input{Now: callNow, Recurring: []domain.Recurring{provider(domain.CadenceMonthly, -2000)}, Rates: currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})}, Transactions: []domain.Transaction{
 		payment("one", callNow.AddDate(-1, 0, 0), -2000, "USD"), payment("two", callNow.AddDate(0, -2, 0), -3000, "USD"), payment("three", callNow, -4000, "USD"),
 	}}
 	p, err := Prepare(in, Selection{Name: "Streamly"})

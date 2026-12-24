@@ -1,0 +1,67 @@
+name: Proofs (TLA+ and Lean)
+
+# TLA+ and Lean proofs run nightly on the tip of feature/v2 (pushed to port/proofs by the
+# conductor around 02:00) and on demand. The schedule trigger takes effect once this workflow reaches
+# the default branch; until then the conductor drives the nightly push. A failure opens a public
+# port:verify issue naming the owner and does not block the queue. A green run on the release commit
+# stays a release condition.
+on:
+  push:
+    branches: ["port/proofs"]
+  workflow_dispatch:
+  schedule:
+    - cron: "0 7 * * *" # 02:00 EST / 07:00 UTC
+
+concurrency:
+  group: proofs-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  proofs:
+    name: TLA+ and Lean
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-proofs-${{ hashFiles('go.sum') }}
+          restore-keys: |
+            go-proofs-
+
+      - name: Keep the proof tools
+        id: proof-tools
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/tools
+          key: proof-tools-tla-1.7.4-lean-4.37.1
+
+      - name: Install the TLA+ checker
+        if: steps.proof-tools.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/tools/tla && cd ~/tools/tla
+          curl -fsSL -o tla2tools.jar https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar
+          echo "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88  tla2tools.jar" | sha256sum -c
+
+      - name: Install Lean
+        if: steps.proof-tools.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/tools/lean/dist && cd ~/tools/lean
+          curl -fsSL -o lean.tar.zst https://github.com/leanprover/lean4/releases/download/v4.37.1/lean-4.37.1-linux.tar.zst
+          echo "dd354d8f12414de3ca9c53290c70c38f4272bd6d6c9b659da24fd3438873bea1  lean.tar.zst" | sha256sum -c
+          tar --zstd -xf lean.tar.zst -C dist && rm lean.tar.zst
+
+      - name: Run TLA+ and Lean
+        run: go run ./tools/kernelgate -proofs

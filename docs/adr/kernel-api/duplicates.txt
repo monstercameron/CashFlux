@@ -1,0 +1,271 @@
+The exported API of internal/kernel/duplicates. Written by: go run ./tools/kernelgate -update
+
+const CarriedBill
+const CarriedCleared
+const CarriedDebt
+const CarriedEvent
+const CarriedNote
+const CarriedOrder
+const CarriedReceipts
+const CarriedRefund
+const CarriedStatement
+const CarriedTag
+const CarriedValue
+const Even
+const FieldBill
+const FieldCategory
+const FieldDay
+const FieldDescription
+const FieldGoal
+const FieldHolding
+const FieldMembers
+const FieldNote
+const FieldReceipts
+const FieldReports
+const FieldTags
+const Holds
+const Likely
+const MatchDiffers
+const MatchSame
+const MatchSome
+const None
+const Owes
+const Planned
+const ProblemFew
+const ProblemRight
+const Settled
+const TooHigh
+const TooLow
+const Turns
+const Unclear
+const Unknown
+const Unworkable
+const WhyAssistant
+const WhyBillAndFile
+const WhyBillAndTyped
+const WhyBillDays
+const WhyBills
+const WhyDays
+const WhyMatched
+const WhyMixed
+const WhySameFile
+const WhyTransferAndFile
+const WhyTransfers
+const WhyTwoFiles
+const WhyTyped
+const WhyTypedAndFile
+const WhyUnknown
+func Invariants() []kernel.Hook
+func New(k *kernel.Kernel) API
+func Reactions() []kernel.Hook
+type API interface {
+// Page returns the groups of the household. Each list has the newest first by Day, then the
+// larger amount in the household's currency, then by name; what has no exchange rate comes last
+// within its day.
+Page(ctx context.Context, view View) (Page, error)
+// Compare returns the group a transaction is in and what merging the ticked entries does. Any
+// entry and either side of a transfer finds the group, also one that was kept as separate. Nil
+// tickedIDs take the suggested ones; ids that are not in the group are ignored. It fails with
+// kernel.ErrNotFound when the transaction is gone or in no group.
+Compare(ctx context.Context, transactionID string, tickedIDs []string) (Comparison, error)
+// Merge makes one entry of the ticked ones, in one commit. The entry that stays is dated the day
+// that is right. It gets every tag, receipt, link and value that only another one had, and notes
+// that differ one below the other. A fund that paid for the payment more than once gets the rest
+// back. A match with a statement that one of them was part of is opened again. The entries of the
+// group that were not ticked are kept as separate from it. It is refused with ProblemFew when
+// fewer than two are ticked, and with ProblemRight when Right names an entry that is not ticked.
+// A question that Right leaves out takes Question.Chosen.
+Merge(ctx context.Context, merge Merge) (kernel.Receipt, error)
+// KeepApart records that the entries of a group are different payments, for every page and for
+// every member. No balance changes. A further entry that joins the group makes it ask again.
+// Doing it twice is no error and changes nothing. For a group with Group.Remembers it holds for the
+// two names as well: every such pair is in Page.Kept, until AskAgain or a merge of one of them.
+KeepApart(ctx context.Context, group []Entry) (kernel.Receipt, error)
+// AskAgain forgets that for the group of a transaction, and for its two names. It fails with kernel.ErrNotFound when the
+// transaction is in no group, and changes nothing when the group was not kept as separate.
+AskAgain(ctx context.Context, transactionID string) (kernel.Receipt, error)
+}
+type Answer struct {
+CaseCase
+Countint
+FirstGroup
+// Extra is set for Likely.
+ExtraExtra
+}
+type Carried struct {
+KindCarriedKind
+// Field and Label are as in Question, for CarriedValue.
+FieldField
+Labelstring
+ValueValue
+Countint
+// Amount is never negative.
+Amountmoney.Money
+TransactionIDs[]string
+}
+type CarriedKind string
+type Case string
+type Comparison struct {
+Group
+// Today and CanEdit are as in Page.
+Todaytime.Time
+CanEditbool
+// Likely and Kept say which list of Page the group is in; neither means Unclear.
+Likely, Keptbool
+// Copies are the entries, in the order of Entries.
+Copies[]Copy
+// Lines are the details of all copies side by side, whichever are ticked, in the order of the
+// Field constants. A field in which none of them says anything has no line, and FieldReports has
+// one only when a copy is left out of reports.
+Lines[]Line
+// Ticked are the entries everything below is about, in the order of Entries.
+Ticked[]string
+// Effects has one for each account whose balance changes, where the money left first. It is empty
+// below two ticks.
+Effects[]Effect
+// Funds get money back that they paid more than once.
+Funds[]Fund
+// Questions are what the ticked entries disagree about, in the order of the Field constants.
+Questions[]Question
+// Carried is what only some of the ticked entries know and the one that stays will have, in the
+// order of the CarriedKind constants.
+Carried[]Carried
+// Shared is what every ticked entry has and the one that stays keeps, in the same order. It leaves
+// out the values of fields and the receipts, which Lines and Carried say.
+Shared[]Carried
+}
+type Copy struct {
+Entry
+Daytime.Time
+// Transfer means that the entry is a transfer with both its sides.
+Transferbool
+Sourcedomain.TxnSource
+// File is the name of the import it came from, empty when it has none or is gone.
+Filestring
+// Cleared means that it is ticked as cleared. Statement is the day of the statement it was
+// matched with, zero without one.
+Clearedbool
+Statementtime.Time
+}
+type Effect struct {
+AccountID, Accountstring
+CaseEffectCase
+// Before and After are never negative for Owes, where they are what is owed.
+Before, Aftermoney.Money
+// Change is never negative. Higher means more money or less debt after merging.
+Changemoney.Money
+Higherbool
+// From is set for Planned: the first day the balance changes.
+Fromtime.Time
+// Reopens is the day of the statement whose match is opened again, zero when none is.
+Reopenstime.Time
+// SetByHand is the day somebody last typed in the balance of the account, when that was on or
+// after the day of an entry that goes away. The balance was right then and has to be checked.
+SetByHandtime.Time
+}
+type EffectCase string
+type Entry struct {
+// TransactionID is the transaction, or the side of a transfer where the money left.
+TransactionIDstring
+// Stamp covers both sides of a transfer.
+Stampkernel.Stamp
+}
+type Extra struct {
+// Total is in the household's currency and never negative. An amount without an exchange rate is
+// left out and its currency named.
+Totalkernel.Total
+OffOff
+}
+type Field string
+type Fund struct {
+GoalID, Namestring
+Backmoney.Money
+}
+type Group struct {
+// ID is the id of its first entry. Any other id in it opens the group as well.
+IDstring
+// Name is the payee of the entry whose values are suggested. It is empty for transfers.
+Namestring
+// OtherName is the payee of the other entry, for a group of two that are called differently.
+OtherNamestring
+// Remembers means that KeepApart will not ask again about any two entries called Name and OtherName:
+// one that a bill added and one from a file. It is only set for WhyBillDays with two names.
+Remembersbool
+// AccountID and Account are where the money left or came in; for transfers, where it left.
+AccountID, Accountstring
+// ToID and To are set for two transfers, and are where the money went.
+ToID, Tostring
+// Day and LastDay are the first and the last day of the entries, usually the same.
+Day, LastDaytime.Time
+// Amount is that of one entry, in the currency of the account. It is negative when money leaves
+// the account. For two transfers it is never negative.
+Amountmoney.Money
+// Entries come by day, then in the order they were added.
+Entries[]Entry
+WhyWhy
+// File and OtherFile are the names of the imports Why speaks of. A name is empty when the file
+// has none or is gone.
+File, OtherFilestring
+// Statement is the day of the statement, for WhyMatched.
+Statementtime.Time
+}
+type Line struct {
+FieldField
+// Label is the name of a field the household added.
+Labelstring
+// Values has one for each of Copies, in that order. An empty one says nothing.
+Values[]Value
+MatchMatch
+}
+type Match string
+type Merge struct {
+// Group is every entry of the group as the page read it.
+Group[]Entry
+// TickedIDs are the transaction ids of the entries to merge.
+TickedIDs[]string
+// Right is the transaction id of the entry whose value is right, by field.
+Rightmap[Field]string
+}
+type Off string
+type Option struct {
+TransactionIDs[]string
+ValueValue
+}
+type Page struct {
+// Today is the household's day, for writing dates as "Friday".
+Todaytime.Time
+// CanEdit is false for a member who may only look.
+CanEditbool
+// File is the name of the view's document. It is empty without one, and when it is gone.
+Filestring
+// Others is how many undecided groups the view's document leaves out.
+Othersint
+AnswerAnswer
+// Likely are probably one payment. Unclear may all be real. Kept were kept as separate.
+Likely, Unclear, Kept[]Group
+}
+type Question struct {
+FieldField
+// Label is the name of a field the household added.
+Labelstring
+Options[]Option
+// Chosen is the transaction id of the first option: that of the entry from a file for the day, and
+// for the rest that of the entry a person typed in or looked at.
+Chosenstring
+}
+type Value struct {
+Textstring
+// Names are records: a category, the members it was for, a goal, a holding or a bill, or the tags.
+// With Split they are the categories of the parts of a split.
+Names[]string
+Splitbool
+Daytime.Time
+On*bool
+// Count is how many receipts there are.
+Countint
+}
+type View struct {
+// DocumentID leaves only the groups with at least one entry from that import. Empty is all.
+DocumentID string
+}
+type Why string

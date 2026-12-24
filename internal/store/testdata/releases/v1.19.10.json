@@ -1,0 +1,325 @@
+{
+  "schemaVersion": 2,
+  "members": [
+    {
+      "id": "alex",
+      "name": "Alex",
+      "prefs": {}
+    },
+    {
+      "id": "sam",
+      "name": "Sam",
+      "prefs": {}
+    }
+  ],
+  "accounts": [
+    {
+      "id": "card",
+      "name": "Card",
+      "ownerId": "alex",
+      "scope": "",
+      "class": "liability",
+      "type": "credit_card",
+      "currency": "USD",
+      "openingBalance": {
+        "Amount": -30000,
+        "Currency": "USD"
+      },
+      "liabilitySign": "negative_owed",
+      "balanceAsOf": "0001-01-01T00:00:00Z",
+      "creditLimit": {
+        "Amount": 200000,
+        "Currency": "USD"
+      },
+      "minPayment": {
+        "Amount": 0,
+        "Currency": ""
+      },
+      "dueDayOfMonth": 12,
+      "originationDate": "0001-01-01T00:00:00Z",
+      "lockUntil": "0001-01-01T00:00:00Z",
+      "monthlySavings": {
+        "Amount": 0,
+        "Currency": ""
+      },
+      "freshnessSnoozeUntil": "0001-01-01T00:00:00Z"
+    },
+    {
+      "id": "checking",
+      "name": "Everyday",
+      "ownerId": "sam",
+      "scope": "",
+      "class": "asset",
+      "type": "checking",
+      "currency": "USD",
+      "openingBalance": {
+        "Amount": 100000,
+        "Currency": "USD"
+      },
+      "balanceAsOf": "2026-03-01T00:00:00Z",
+      "creditLimit": {
+        "Amount": 0,
+        "Currency": ""
+      },
+      "minPayment": {
+        "Amount": 0,
+        "Currency": ""
+      },
+      "originationDate": "0001-01-01T00:00:00Z",
+      "lockUntil": "0001-01-01T00:00:00Z",
+      "monthlySavings": {
+        "Amount": 0,
+        "Currency": ""
+      },
+      "freshnessSnoozeUntil": "0001-01-01T00:00:00Z"
+    },
+    {
+      "id": "euros",
+      "name": "Trip money",
+      "ownerId": "group",
+      "scope": "",
+      "class": "asset",
+      "type": "savings",
+      "currency": "EUR",
+      "openingBalance": {
+        "Amount": 25000,
+        "Currency": "EUR"
+      },
+      "balanceAsOf": "0001-01-01T00:00:00Z",
+      "creditLimit": {
+        "Amount": 0,
+        "Currency": ""
+      },
+      "minPayment": {
+        "Amount": 0,
+        "Currency": ""
+      },
+      "originationDate": "0001-01-01T00:00:00Z",
+      "lockUntil": "0001-01-01T00:00:00Z",
+      "monthlySavings": {
+        "Amount": 0,
+        "Currency": ""
+      },
+      "freshnessSnoozeUntil": "0001-01-01T00:00:00Z"
+    }
+  ],
+  "categories": [
+    {
+      "id": "cafe",
+      "name": "Cafés",
+      "kind": "expense",
+      "parentId": "food"
+    },
+    {
+      "id": "food",
+      "name": "Food",
+      "kind": "expense"
+    },
+    {
+      "id": "pay",
+      "name": "Salary",
+      "kind": "income"
+    }
+  ],
+  "transactions": [
+    {
+      "id": "coffee",
+      "accountId": "checking",
+      "date": "2026-03-05T00:00:00Z",
+      "payee": "Café Zoë",
+      "desc": "Coffee",
+      "categoryId": "cafe",
+      "amount": {
+        "Amount": -450,
+        "Currency": "USD"
+      },
+      "clearedAt": "0001-01-01T00:00:00Z",
+      "reviewed": true,
+      "balanceCheckpointAt": "0001-01-01T00:00:00Z",
+      "note": "with Alex"
+    },
+    {
+      "id": "in",
+      "accountId": "card",
+      "date": "2026-03-12T00:00:00Z",
+      "desc": "Card payment",
+      "amount": {
+        "Amount": 10000,
+        "Currency": "USD"
+      },
+      "transferAccountId": "checking",
+      "transferGroupId": "legacy-transfer-v1-fed192cb09e57b1af3e9cda5ff18e985cf13ee138d106fb3ce72328b9553654f",
+      "clearedAt": "0001-01-01T00:00:00Z",
+      "balanceCheckpointAt": "0001-01-01T00:00:00Z"
+    },
+    {
+      "id": "out",
+      "accountId": "checking",
+      "date": "2026-03-12T00:00:00Z",
+      "desc": "Card payment",
+      "amount": {
+        "Amount": -10000,
+        "Currency": "USD"
+      },
+      "transferAccountId": "card",
+      "transferGroupId": "legacy-transfer-v1-fed192cb09e57b1af3e9cda5ff18e985cf13ee138d106fb3ce72328b9553654f",
+      "clearedAt": "0001-01-01T00:00:00Z",
+      "balanceCheckpointAt": "0001-01-01T00:00:00Z"
+    },
+    {
+      "id": "salary",
+      "accountId": "checking",
+      "date": "2026-03-01T00:00:00Z",
+      "payee": "Employer",
+      "desc": "Salary",
+      "categoryId": "pay",
+      "amount": {
+        "Amount": 250000,
+        "Currency": "USD"
+      },
+      "cleared": true,
+      "clearedAt": "0001-01-01T00:00:00Z",
+      "balanceCheckpointAt": "0001-01-01T00:00:00Z"
+    },
+    {
+      "id": "shop",
+      "accountId": "card",
+      "date": "2026-03-04T00:00:00Z",
+      "payee": "Market",
+      "desc": "Groceries",
+      "amount": {
+        "Amount": -8420,
+        "Currency": "USD"
+      },
+      "splits": [
+        {
+          "categoryId": "food",
+          "amount": {
+            "Amount": -6000,
+            "Currency": "USD"
+          }
+        },
+        {
+          "categoryId": "cafe",
+          "amount": {
+            "Amount": -2420,
+            "Currency": "USD"
+          }
+        }
+      ],
+      "clearedAt": "0001-01-01T00:00:00Z",
+      "tags": [
+        "weekly"
+      ],
+      "balanceCheckpointAt": "0001-01-01T00:00:00Z"
+    }
+  ],
+  "budgets": [
+    {
+      "id": "food",
+      "name": "Food",
+      "scope": "",
+      "ownerId": "group",
+      "categoryId": "food",
+      "period": "monthly",
+      "limit": {
+        "Amount": 40000,
+        "Currency": "USD"
+      },
+      "rollover": true,
+      "rolloverStart": "0001-01-01T00:00:00Z",
+      "coveredAt": "0001-01-01T00:00:00Z",
+      "targetAmount": {
+        "Amount": 0,
+        "Currency": ""
+      },
+      "targetDate": "0001-01-01T00:00:00Z",
+      "targetSnoozedUntil": "0001-01-01T00:00:00Z"
+    }
+  ],
+  "goals": [
+    {
+      "id": "trip",
+      "name": "Trip",
+      "scope": "",
+      "ownerId": "group",
+      "targetAmount": {
+        "Amount": 120000,
+        "Currency": "USD"
+      },
+      "currentAmount": {
+        "Amount": 30000,
+        "Currency": "USD"
+      },
+      "targetDate": "2026-09-01T00:00:00Z",
+      "doneAt": "0001-01-01T00:00:00Z",
+      "monthlyContribution": {
+        "Amount": 0,
+        "Currency": ""
+      },
+      "lastReviewedAt": "0001-01-01T00:00:00Z",
+      "pausedUntil": "0001-01-01T00:00:00Z"
+    }
+  ],
+  "tasks": [
+    {
+      "id": "call",
+      "title": "Call the bank",
+      "due": "2026-03-20T00:00:00Z",
+      "status": "",
+      "priority": ""
+    }
+  ],
+  "rules": [
+    {
+      "ID": "large",
+      "Match": "",
+      "SetCategoryID": "food",
+      "SetTags": null,
+      "Conditions": [
+        {
+          "field": "amount",
+          "op": "\u003e",
+          "value": "5000"
+        },
+        {
+          "field": "flow",
+          "op": "equals",
+          "value": "outflow"
+        }
+      ],
+      "LastRunAt": "0001-01-01T00:00:00Z"
+    },
+    {
+      "ID": "market",
+      "Match": "market",
+      "SetCategoryID": "food",
+      "SetTags": [
+        "weekly"
+      ],
+      "LastRunAt": "0001-01-01T00:00:00Z"
+    }
+  ],
+  "recurring": [
+    {
+      "id": "rent",
+      "label": "Rent",
+      "amount": {
+        "Amount": -90000,
+        "Currency": "USD"
+      },
+      "cadence": "monthly",
+      "nextDue": "2026-04-01T00:00:00Z",
+      "accountId": "checking"
+    }
+  ],
+  "settings": {
+    "baseCurrency": "USD",
+    "fxRates": {
+      "EUR": 1.08
+    },
+    "freshnessOverrides": {
+      "checking": 60
+    }
+  }
+}

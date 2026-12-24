@@ -28,12 +28,15 @@ package billsched
 import (
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/bills"
 	recurringview "github.com/monstercameron/CashFlux/internal/budgetview/recurring"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -73,6 +76,66 @@ func IncomePerPayday(flows []domain.Recurring, rates currency.Rates, frequency s
 		periods = 12
 	}
 	return money.MulDiv(monthlyTotal, 12, periods, money.RoundTowardZero)
+}
+
+// Prepare converts bill occurrences and spendable cash balances into
+// rates.Base for Optimize. Bills or liquid accounts whose currency lacks an
+// exchange rate are left out of the sums rather than counted as base currency,
+// and their currency codes are returned in missing (sorted, unique) (#760).
+func Prepare(occurrences []bills.Bill, accounts []domain.Account, txns []domain.Transaction, rates currency.Rates, idOf func(bills.Bill) string) (liquidMinor int64, items []Item, missing []string) {
+	base := rates.Base
+	if base == "" {
+		base = "USD"
+	}
+	rates.Base = base
+	items = make([]Item, 0, len(occurrences))
+	for _, b := range occurrences {
+		amt, err := rates.Convert(b.Amount, base)
+		if err != nil {
+			if code := b.Amount.Currency; code != "" {
+				missing = append(missing, code)
+			}
+			continue
+		}
+		id := b.AccountID
+		if idOf != nil {
+			id = idOf(b)
+		}
+		items = append(items, Item{
+			ID: id, Name: b.Name, Amount: amt.Abs().Amount, Due: b.DueDate, Movable: !b.Autopay,
+		})
+	}
+	for _, a := range accounts {
+		if a.Archived {
+			continue
+		}
+		switch a.Type {
+		case domain.TypeChecking, domain.TypeDebit, domain.TypeSavings, domain.TypeCash:
+		default:
+			continue
+		}
+		bal, err := ledger.Balance(a, txns)
+		if err != nil {
+			continue
+		}
+		conv, err := rates.Convert(bal, base)
+		if err != nil {
+			code := bal.Currency
+			if code == "" {
+				code = a.Currency
+			}
+			if code != "" {
+				missing = append(missing, code)
+			}
+			continue
+		}
+		if sum, err := money.Add(liquidMinor, conv.Amount); err == nil {
+			liquidMinor = sum
+		}
+	}
+	slices.Sort(missing)
+	missing = slices.Compact(missing)
+	return liquidMinor, items, missing
 }
 
 // Item is one schedulable obligation inside the horizon.

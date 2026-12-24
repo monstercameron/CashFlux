@@ -20,6 +20,8 @@ func TestStatusHelpers(t *testing.T) {
 		{"HTTP 429 rate limit exceeded", "imb.aiTransientError"},
 		{"Failed to fetch: network error", "imb.aiTransientError"},
 		{"HTTP 422 unsupported format", "imb.aiFormatError"},
+		{"AI is switched off in Settings, so nothing was sent.", "AI is switched off in Settings, so nothing was sent."}, // #701
+		{"Your key was entered for another address, so nothing was sent. Open Settings and confirm your key for the new address.", "Your key was entered for another address, so nothing was sent. Open Settings and confirm your key for the new address."},
 	} {
 		if got := FriendlyError(tc.message, translation); got != tc.want {
 			t.Fatalf("FriendlyError(%q) = %q, want %q", tc.message, got, tc.want)

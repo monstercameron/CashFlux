@@ -102,3 +102,19 @@ func TestAssistantSpendStoryMonthStart(t *testing.T) {
 		t.Errorf("pace = %d, want 4000", pace)
 	}
 }
+
+// In the afternoon, tomorrow's midnight is less than a day away. What is entered for tomorrow has not
+// been spent.
+func TestAssistantSpendStoryLeavesTomorrowOut(t *testing.T) {
+	now := time.Date(2026, 7, 15, 15, 0, 0, 0, time.FixedZone("west", -5*3600))
+	day := func(month time.Month, d int) time.Time { return time.Date(2026, month, d, 0, 0, 0, 0, time.UTC) }
+	mtd, prev, pace, err := AssistantSpendStory([]domain.Transaction{
+		assistantTxn("same day last month", day(time.June, 15), 300, "", "Shop"),
+		assistantTxn("a day later last month", day(time.June, 16), 4000, "", "Shop"),
+		assistantTxn("today", day(time.July, 15), 100, "", "Shop"),
+		assistantTxn("tomorrow", day(time.July, 16), 90000, "", "Shop"),
+	}, currency.Rates{Base: "USD"}, now)
+	if err != nil || mtd != 100 || prev != 4300 || pace != 300 {
+		t.Errorf("this month %d, last month %d, by the same day %d, %v; want 100, 4300, 300", mtd, prev, pace, err)
+	}
+}

@@ -156,7 +156,7 @@ func TestHostedFirstOpenWorkspaceListTimeoutShowsRetry(t *testing.T) {
 }
 
 func hostedFirstOpenTestID(f *render.Fixture, id string) *render.QueryNode {
-	for _, tag := range []string{"div", "button"} {
+	for _, tag := range []string{"div", "form", "button"} {
 		for _, node := range f.AllByTag(tag) {
 			if node.Attr("data-testid") == id && id != "" {
 				return node

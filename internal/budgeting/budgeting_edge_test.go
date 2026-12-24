@@ -3,6 +3,7 @@
 package budgeting
 
 import (
+	"math"
 	"testing"
 	"time"
 
@@ -109,7 +110,19 @@ func TestEnvelopeAvailableConvertError(t *testing.T) {
 	budget := domain.Budget{CategoryID: "food", Scope: domain.ScopeShared, Period: domain.PeriodMonthly, Limit: usd(50000)}
 	all := []domain.Transaction{expense(1000, "JPY", "food", "", "2026-06-03")}
 
-	if _, err := EnvelopeAvailableAnchored(budget, all, mustDate("2026-06-15"), time.Sunday, time.Time{}, rates, nil); err == nil {
+	if _, err := envelopeAvailable(budget, all, mustDate("2026-06-15"), time.Sunday, rates); err == nil {
 		t.Error("EnvelopeAvailable should surface the conversion error from the loop")
+	}
+}
+
+func TestPercentSpentKeepsNegativeSignOnLargeRefund(t *testing.T) {
+	if got := PercentSpent(usd(-math.MaxInt64), usd(1)); got != -math.MaxInt32 {
+		t.Errorf("PercentSpent(-MaxInt64, 1) = %d, want %d", got, -math.MaxInt32)
+	}
+	if got := PercentSpent(usd(math.MinInt64), usd(1)); got != -math.MaxInt32 {
+		t.Errorf("PercentSpent(MinInt64, 1) = %d, want %d", got, -math.MaxInt32)
+	}
+	if got := PercentSpent(usd(math.MaxInt64), usd(1)); got != math.MaxInt32 {
+		t.Errorf("PercentSpent(MaxInt64, 1) = %d, want %d", got, math.MaxInt32)
 	}
 }

@@ -5,14 +5,19 @@
 package app
 
 import (
+	"bytes"
+	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
+	"net/url"
+	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/adminclient"
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/browserstore"
 	"github.com/monstercameron/CashFlux/internal/prefs"
@@ -23,210 +28,172 @@ import (
 	uic "github.com/monstercameron/GoWebComponents/v8/ui"
 )
 
-type adminAdapterCall struct {
-	Path          string
-	Query         string
-	Authorization string
-}
-
-type adminAdapterDoer struct {
+// adminServer answers in place of the server and notes what it was asked. It has the users of its
+// overview, or it repeats itself: the same two users to every question, and always more of them.
+type adminServer struct {
+	repeats        bool
 	mu             sync.Mutex
-	calls          []adminAdapterCall
+	asked          []string
+	credentials    []string
 	overviewStatus int
 	usersStatus    int
 }
 
-func (d *adminAdapterDoer) Do(req *http.Request) (*http.Response, error) {
-	d.mu.Lock()
-	d.calls = append(d.calls, adminAdapterCall{
-		Path: req.URL.Path, Query: req.URL.RawQuery,
-		Authorization: req.Header.Get("Authorization"),
-	})
-	d.mu.Unlock()
-
-	status := d.overviewStatus
-	body := `{"totalUsers":7,"day":"2026-10-21"}`
-	if req.URL.Path == "/v1/admin/users" {
-		status = d.usersStatus
-		body = `{"users":[{"id":"admin-test-user","email":"admin@example.test"}],"limit":50,"offset":0}`
+func (s *adminServer) RoundTrip(r *http.Request) (*http.Response, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.asked = append(s.asked, r.URL.RequestURI())
+	s.credentials = append(s.credentials, r.Header.Get("Authorization"))
+	status, body := http.StatusOK, `[]`
+	switch r.URL.Path {
+	case "/v1/admin/overview":
+		status, body = s.overviewStatus, `{"totalUsers":70}`
+	case "/v1/admin/users":
+		status, body = s.usersStatus, s.users(r.URL.Query())
 	}
-	if status == 0 {
-		status = http.StatusOK
-	}
-	return &http.Response{
-		StatusCode: status,
-		Header:     make(http.Header),
-		Body:       io.NopCloser(strings.NewReader(body)),
-		Request:    req,
-	}, nil
+	return &http.Response{StatusCode: status, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
 }
 
-func (d *adminAdapterDoer) snapshot() []adminAdapterCall {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return append([]adminAdapterCall(nil), d.calls...)
+func (s *adminServer) users(asked url.Values) string {
+	all := []map[string]any{
+		{"id": "user-0001", "username": "sam", "role": "owner", "workspaces": 1},
+		{"id": "user-0002", "provider": "device", "role": "member", "workspaces": 1, "suspended": true},
+	}
+	from, to := 0, len(all)
+	if !s.repeats {
+		for n := len(all) + 1; n <= 70; n++ {
+			all = append(all, map[string]any{"id": fmt.Sprintf("user-%04d", n), "role": "member", "workspaces": 1})
+		}
+		offset, _ := strconv.Atoi(asked.Get("offset"))
+		limit, _ := strconv.Atoi(asked.Get("limit"))
+		from = min(offset, len(all))
+		to = min(from+limit, len(all))
+	}
+	body, _ := json.Marshal(map[string]any{"hasMore": s.repeats || to < len(all), "users": all[from:to]})
+	return string(body)
+}
+
+func (s *adminServer) requests() (asked, credentials []string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.asked), slices.Clone(s.credentials)
+}
+
+// connectAdmin opens an empty household that is signed in to server with a session.
+func connectAdmin(t *testing.T, server *adminServer) {
+	t.Helper()
+	app, err := appstate.New(&bytes.Buffer{}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldApp, oldPrefs := appstate.Default, uistate.LoadPrefs()
+	oldOrigin := browserstore.GetString(uistate.AuthAccessTokenOriginKey)
+	oldToken, oldTransport := browserstore.GetString(uistate.AuthAccessTokenKey), http.DefaultClient.Transport
+	appstate.Default = app
+	t.Cleanup(func() {
+		_ = uistate.PersistPrefs(oldPrefs)
+		appstate.Default = oldApp
+		browserstore.SetMemory(uistate.AuthAccessTokenOriginKey, oldOrigin)
+		browserstore.SetMemory(uistate.AuthAccessTokenKey, oldToken)
+		http.DefaultClient.Transport = oldTransport
+		_ = app.Store().Close()
+	})
+	p := prefs.Default()
+	p.ServerURL, p.ServerToken = "https://admin-adapter.example.test", "from-the-settings"
+	p.ServerMode, p.BackendDisabled = prefs.ServerSelfHosted, false
+	if err := uistate.PersistPrefs(p); err != nil {
+		t.Fatal(err)
+	}
+	uistate.SetAuthAccessToken(p.ServerURL, "from-the-session")
+	http.DefaultClient.Transport = server
 }
 
 func adminProbeCaptureHost() uic.Node {
-	admin := uistate.UseAdminConsoleAvailable()
-	uistate.CaptureAdminConsole(admin)
+	uistate.CaptureAdminConsole(uistate.UseAdminConsoleAvailable())
 	return Div()
 }
 
-func waitAdminAdapterCalls(t *testing.T, d *adminAdapterDoer, want int) []adminAdapterCall {
+func waitFor(t *testing.T, what string, done func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
-		calls := d.snapshot()
-		if len(calls) >= want {
-			return calls
-		}
-		time.Sleep(time.Millisecond)
-	}
-	t.Fatalf("admin HTTP calls did not reach %d; got %+v", want, d.snapshot())
-	return nil
-}
-
-func setupAdminAdapterIdentity(t *testing.T, configuredToken, rotatedToken string) {
-	t.Helper()
-	oldApp := appstate.Default
-	appstate.Default = nil
-	oldPrefs := uistate.LoadPrefs()
-	p := prefs.Default()
-	p.ServerURL = "https://admin-adapter.example.test"
-	p.ServerToken = configuredToken
-	p.ServerMode = prefs.ServerSelfHosted
-	if err := uistate.PersistPrefs(p); err != nil {
-		appstate.Default = oldApp
-		t.Fatalf("persist isolated admin prefs: %v", err)
-	}
-	key := uistate.AuthAccessTokenKey
-	oldToken := browserstore.GetString(key)
-	browserstore.SetMemory(key, rotatedToken)
-	t.Cleanup(func() {
-		appstate.Default = nil
-		_ = uistate.PersistPrefs(oldPrefs)
-		appstate.Default = oldApp
-		browserstore.SetMemory(key, oldToken)
-	})
-}
-
-func TestAdminProbeAndRouteShareClientWithoutChangingTokenPolicy(t *testing.T) {
-	for _, tc := range []struct {
-		name          string
-		configured    string
-		rotated       string
-		status        int
-		wantCalls     int
-		wantAvailable bool
-		wantCached    bool
-		wantProbeAuth string
-		wantRouteAuth string
-	}{
-		{
-			name:       "same identity reuses overview and reports freshness",
-			configured: "configured-admin-token", wantCalls: 2,
-			wantAvailable: true, wantCached: true,
-			wantProbeAuth: "Bearer configured-admin-token", wantRouteAuth: "Bearer configured-admin-token",
-		},
-		{
-			name:       "rotated probe credential remains distinct from configured screen credential",
-			configured: "configured-admin-token", rotated: "rotated-session-token", wantCalls: 3,
-			wantAvailable: true, wantCached: false,
-			wantProbeAuth: "Bearer rotated-session-token", wantRouteAuth: "Bearer configured-admin-token",
-		},
-		{
-			name:       "probe exact 200 and screen accepts successful 2xx",
-			configured: "configured-admin-token", status: http.StatusCreated, wantCalls: 2,
-			wantAvailable: false, wantCached: true,
-			wantProbeAuth: "Bearer configured-admin-token", wantRouteAuth: "Bearer configured-admin-token",
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			setupAdminAdapterIdentity(t, tc.configured, tc.rotated)
-			oldClient := adminclient.Default
-			doer := &adminAdapterDoer{overviewStatus: tc.status, usersStatus: http.StatusOK}
-			fixedNow := time.Date(2026, 10, 21, 9, 30, 0, 0, time.UTC)
-			adminclient.Default = adminclient.NewClientWithClock(doer, func() time.Time { return fixedNow })
-			t.Cleanup(func() { adminclient.Default = oldClient })
-
-			f := render.New(t)
-			defer f.Cleanup()
-			f.Render(uic.CreateElement(adminProbeCaptureHost))
-			f.Stabilize()
-			uistate.SetAdminConsoleAvailable(false)
-
-			probeAdminAccess()
-			calls := waitAdminAdapterCalls(t, doer, 1)
-			deadline := time.Now().Add(3 * time.Second)
-			for uistate.AdminConsoleAvailable() != tc.wantAvailable && time.Now().Before(deadline) {
-				time.Sleep(time.Millisecond)
-			}
-			if got := uistate.AdminConsoleAvailable(); got != tc.wantAvailable {
-				t.Fatalf("probe admin availability = %v, want %v", got, tc.wantAvailable)
-			}
-			if len(calls) != 1 || calls[0].Path != "/v1/admin/overview" || calls[0].Authorization != tc.wantProbeAuth {
-				t.Fatalf("probe request = %+v, want overview with %q", calls, tc.wantProbeAuth)
-			}
-
-			f.Render(uic.CreateElement(screens.AdminConsole))
-			f.Stabilize()
-			calls = waitAdminAdapterCalls(t, doer, tc.wantCalls)
-			f.Stabilize()
-			if len(calls) != tc.wantCalls {
-				t.Fatalf("request count = %d, want %d: %+v", len(calls), tc.wantCalls, calls)
-			}
-			overviewByAuth := map[string]int{}
-			usersCalls := 0
-			overviewCalls := 0
-			for _, call := range calls {
-				switch call.Path {
-				case "/v1/admin/overview":
-					overviewCalls++
-					overviewByAuth[call.Authorization]++
-				case "/v1/admin/users":
-					usersCalls++
-					if call.Query != "limit=50&offset=0" || call.Authorization != tc.wantRouteAuth {
-						t.Fatalf("users request = %+v, want configured token and first page", call)
-					}
-				default:
-					t.Fatalf("unexpected admin request: %+v", call)
-				}
-			}
-			wantOverviewCalls := 1 // same-identity screen overview is served from the probe's cache.
-			if tc.rotated != "" {
-				wantOverviewCalls++
-				if overviewByAuth[tc.wantProbeAuth] != 1 {
-					t.Fatalf("probe overview calls for %q = %d, want 1: %+v", tc.wantProbeAuth, overviewByAuth[tc.wantProbeAuth], calls)
-				}
-			}
-			if overviewCalls != wantOverviewCalls {
-				t.Fatalf("overview network calls = %d, want %d for probe=%q route=%q: %+v", overviewCalls, wantOverviewCalls, tc.wantProbeAuth, tc.wantRouteAuth, calls)
-			}
-			if overviewByAuth[tc.wantRouteAuth] != 1 || usersCalls != 1 {
-				t.Fatalf("configured-token overview network calls=%d users calls=%d, want 1 each: %+v", overviewByAuth[tc.wantRouteAuth], usersCalls, calls)
-			}
-			if !strings.Contains(f.Text(), "admin@example.test") {
-				t.Fatalf("actual AdminConsole did not render fetched users: %s", f.Text())
-			}
-			cachedLabel := strings.Contains(f.Text(), "cached within the last 30 seconds")
-			if cachedLabel != tc.wantCached {
-				t.Fatalf("cache freshness label present=%v, want %v; text=%s", cachedLabel, tc.wantCached, f.Text())
-			}
-			if got := byAdminTestID(f, "admin-fetch-meta-overview"); got == "" {
-				t.Fatal("actual AdminConsole omitted overview fetch timestamp")
-			}
-		})
-	}
-}
-
-func byAdminTestID(f *render.Fixture, testID string) string {
-	for _, tag := range []string{"p", "span", "div"} {
-		for _, node := range f.AllByTag(tag) {
-			if node.Attr("data-testid") == testID {
-				return node.Text()
-			}
+	for deadline := time.Now().Add(3 * time.Second); !done(); time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("still waiting for %s", what)
 		}
 	}
-	return ""
+}
+
+// The menu entry and the page ask with the same credential, the one of the session, and the page
+// opens on the answer the menu entry got.
+func TestAdminEntryAndPageUseTheSession(t *testing.T) {
+	server := &adminServer{overviewStatus: http.StatusOK, usersStatus: http.StatusOK}
+	connectAdmin(t, server)
+	f := render.New(t)
+	defer f.Cleanup()
+	f.Render(uic.CreateElement(adminProbeCaptureHost))
+	f.Stabilize()
+	uistate.SetAdminConsoleAvailable(false)
+	probeAdminAccess()
+	waitFor(t, "the menu entry", uistate.AdminConsoleAvailable)
+
+	f.Render(uic.CreateElement(screens.AdminConsole))
+	waitFor(t, "the users", func() bool { f.Stabilize(); return strings.Contains(f.Text(), "sam") })
+	for _, want := range []string{"70", "Device user, ends in 0002", "Suspended", "Show more"} {
+		if !strings.Contains(f.Text(), want) {
+			t.Errorf("the page lacks %q: %s", want, f.Text())
+		}
+	}
+	asked, credentials := server.requests()
+	if want := []string{"/v1/admin/overview", "/v1/admin/pending-devices", "/v1/admin/users?limit=50&offset=0"}; !slices.Equal(asked, want) {
+		t.Errorf("asked %v, want %v", asked, want)
+	}
+	for _, credential := range credentials {
+		if credential != "Bearer from-the-session" {
+			t.Errorf("asked with %q", credential)
+		}
+	}
+}
+
+// A server that repeats itself does not hold the page: it shows whom it was told about, once, and says
+// that the list may not be complete.
+func TestAdminPageEndsWithAServerThatRepeatsItself(t *testing.T) {
+	server := &adminServer{repeats: true, overviewStatus: http.StatusOK, usersStatus: http.StatusOK}
+	connectAdmin(t, server)
+	f := render.New(t)
+	defer f.Cleanup()
+	f.Render(uic.CreateElement(screens.AdminConsole))
+	waitFor(t, "the users", func() bool { f.Stabilize(); return strings.Contains(f.Text(), "sam") })
+	if text := f.Text(); !strings.Contains(text, uistate.T("admin.usersIncomplete")) || strings.Contains(text, "Show more") {
+		t.Errorf("the page does not say that the list may not be complete, or offers more: %s", text)
+	}
+	if n := strings.Count(f.Text(), "ends in 0002"); n != 1 {
+		t.Errorf("the second user is there %d times", n)
+	}
+	asked, _ := server.requests()
+	asked = slices.DeleteFunc(asked, func(uri string) bool { return !strings.HasPrefix(uri, "/v1/admin/users") })
+	if want := []string{"/v1/admin/users?limit=50&offset=0", "/v1/admin/users?limit=48&offset=2"}; !slices.Equal(asked, want) {
+		t.Errorf("asked %v, want %v", asked, want)
+	}
+}
+
+func TestAdminPageWithoutItsUsersKeepsTheOverview(t *testing.T) {
+	connectAdmin(t, &adminServer{overviewStatus: http.StatusOK, usersStatus: http.StatusInternalServerError})
+	f := render.New(t)
+	defer f.Cleanup()
+	f.Render(uic.CreateElement(screens.AdminConsole))
+	waitFor(t, "the problem", func() bool { f.Stabilize(); return strings.Contains(f.Text(), "error (500)") })
+	if !strings.Contains(f.Text(), "70") {
+		t.Errorf("the overview went away too: %s", f.Text())
+	}
+}
+
+func TestAdminEntryStaysAwayFromOthers(t *testing.T) {
+	server := &adminServer{overviewStatus: http.StatusForbidden}
+	connectAdmin(t, server)
+	f := render.New(t)
+	defer f.Cleanup()
+	f.Render(uic.CreateElement(adminProbeCaptureHost))
+	f.Stabilize()
+	uistate.SetAdminConsoleAvailable(true)
+	probeAdminAccess()
+	waitFor(t, "the menu entry to go", func() bool { return !uistate.AdminConsoleAvailable() })
 }

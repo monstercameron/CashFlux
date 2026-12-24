@@ -269,7 +269,9 @@ func TestEvaluateUtilizationBands(t *testing.T) {
 		{"at target", 30000, 30, ToneUp},
 		{"elevated", 45000, 45, ToneWarn},
 		{"high", 90000, 90, ToneDown},
-		{"over limit clamps", 200000, 100, ToneDown},
+		{"just above target", 30400, 31, ToneWarn}, // was 30, within the target
+		{"over limit", 200000, 200, ToneDown},      // was 100, as if a cent of the limit were not passed
+		{"paid too much", -5000, 0, ToneUp},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

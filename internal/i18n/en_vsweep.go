@@ -23,7 +23,6 @@ var vSweepKeys = Catalog{
 	"nw.changeUnknown":     "Change %s isn't available yet",
 	// Stat label on the Reports net-worth tab. It used to read "Change this
 	// period" while showing last month's step; it now names its real window.
-	"nw.changeMonthLabel": "Change this month",
 
 	// ── C342/C343: name the window over every figure that has one ───────────
 	// Caption above the dashboard hero's income / spending / net / savings-rate
@@ -84,14 +83,9 @@ var vSweepKeys = Catalog{
 
 	// ── C354: two 0–100 scores must not share a name ────────────────────────
 	// /health showed 73 "Good" with a green ring and /credit showed 55 "Good"
-	// with a green ring, both labelled "…health". A reader comparing them had no
-	// way to tell they were different scales measuring different things. The
-	// credit proxy is about HABITS — utilization, payment history, age — so it
-	// says so, and "Financial health" keeps the name it earned.
-	"nav.credit":               "Credit habits",
-	"credit.pageTitle":         "Credit habits",
-	"credit.ringLabel":         "Credit-habits score: %d out of 100 — %s",
-	"detail6.creditScoreLabel": "Credit-habits score (CashFlux estimate — not a bureau score)",
+	// with a green ring, both labelled "…health". The Credit screen gives no score
+	// any more. Formulas still have the estimate.
+	"nav.credit": "Credit habits",
 
 	// ── C348: name the overlap between the page's three lists ───────────────
 	// The same subscriptions appear here, in "Renewing soon" and in "Recent
@@ -111,14 +105,13 @@ var vSweepKeys = Catalog{
 	// ── C359: each page states its own question ─────────────────────────────
 	// /debt showed /credit's whole panel verbatim. It carries the headline as
 	// context for the payoff plan now, and hands off for the rest.
-	"credit.seeFullPanel":   "See what's driving this score, card by card →",
-	"debt.creditSummarySub": "How your card habits are scoring — the detail lives on Credit habits",
+	"debt.creditSummarySub": "How much of your limits you use. Each card is on Credit habits.",
 	// A page's subtitle is where it declares its own question (R58). These three
 	// described their CONTENTS, which is how three surfaces came to look like
 	// they were doing each other's jobs.
 	"screen.netWorthSub": "What moved your net worth, and what it means",
 	"screen.insightsSub": "The assistant's read on your spending — a tab of the assistant hub",
-	"screen.creditSub":   "What your card habits are doing to your score — local, private, no bureau",
+	"screen.creditSub":   "How much of your credit limits you use, and which payments were found",
 
 	// ── C360: sweep polish ──────────────────────────────────────────────────
 	// /split's running-balance rows printed the amount in the label AND in the
@@ -154,9 +147,6 @@ var vSweepKeys = Catalog{
 	// ── C372: a rule's durable record, beside its live match count ──────────
 	// The live count says what the rule would catch today; this says what it has
 	// actually done. %d = lifetime matches, %s = the date it last fired.
-	"rules.hitsEver":    "%d filed all-time",
-	"rules.hitsLastRun": "Last filed a transaction on %s",
-	"rules.hitsNoDate":  "Filed transactions before this app started recording when",
 
 	// ── C373: the three actions the benchmark audit found missing ───────────
 	// All three are apply-once: a rule fills a gap, it never reverses a person's
@@ -279,8 +269,6 @@ var vSweepKeys = Catalog{
 	"todo.viewDelete":        "Delete this saved view",
 	"todo.viewDeleteConfirm": "Delete the saved view \"%s\"? Your to-dos are not affected.",
 	"todo.viewDeleted":       "Deleted the view \"%s\".",
-	"todo.viewNeedsName":     "A saved view needs a name.",
-	"todo.viewTooMany":       "You can save up to %d views. Delete one to make room.",
 	"todo.filters":           "Filters",
 	"todo.filtersTitle":      "Filter and sort to-dos",
 	"todo.filtersActiveAria": "Filters — %d active",
@@ -366,7 +354,7 @@ var vSweepKeys = Catalog{
 	"why.lowFloor":       "Floor %d.",
 	"why.lowNow":         "Balance %d.",
 	"why.task":           "A to-do reached its reminder time.",
-	"why.taskLead":       "Reminds %d days before it is due.",
+	"why.taskLead":       "Reminds you %d days before it is due.",
 	"why.taskDays":       "Due in %d days.",
 	"why.unusual":        "A charge was far above what this merchant normally bills.",
 	"why.unusualTypical": "Normally %d.",
@@ -435,7 +423,7 @@ var vSweepKeys = Catalog{
 	"bench.pasteLabel":      "Paste the series",
 	"bench.placeholder":     "Two columns: a date and a value. Paste a CSV, or copy the rows out of a spreadsheet.",
 	"bench.import":          "Use this series",
-	"bench.localOnly":       "CashFlux has no market-data feed and never fetches prices. Export a series from wherever you already get it and paste it here — it stays on this device.",
+	"bench.localOnly":       "CashFlux has no market-data feed and never fetches prices. Export a series from wherever you already get it and paste it here — it stays on this device unless Cloud sync is on.",
 	"bench.imported":        "Comparing against %s — %d points, %s to %s.",
 	"bench.removed":         "Comparison removed.",
 	"bench.errName":         "Give the series a name, so the comparison says what it is comparing against.",
@@ -509,12 +497,12 @@ var vSweepKeys = Catalog{
 	"retire.needsHorizon":    "Set how many years until you retire to see a projection.",
 	"retire.years":           "Years until you retire",
 	"retire.contribution":    "Added each year (%s)",
-	"retire.spend":           "Spending each year in retirement (%s)",
+	"retire.spend":           "Spending each year in retirement, in today's money (%s)",
 	"retire.return":          "Expected return (%)",
 	"retire.inflation":       "Expected inflation (%)",
 	"retire.potReal":         "About %s in today's money, in %d years",
 	"retire.potNominal":      "%s in the dollars of that year",
-	"retire.split":           "%s of that is what you put in; %s is growth.",
+	"retire.split":           "%s of that is what you have now, %s is what you will add, and %s is growth.",
 	"retire.lastsYears":      "At that spending it lasts about %d years.",
 	"retire.lastsBeyond":     "At that spending it outlasts %d years, ending around %s in today's money.",
 	"retire.fireYears":       "You would need about %s to stop working. At this rate, roughly %d years.",
@@ -670,6 +658,7 @@ var vSweepKeys = Catalog{
 	"mix.varTitle":    "How far budgets landed from plan",
 	"mix.varEmpty":    "No budgets with a limit in this period.",
 	"mix.varHeadline": "%s over on some budgets, %s under on others. These are shown apart because being over on one and under on another is not the same as being on plan.",
+	"mix.varLeftOut":  "Not counted because their limit or spending could not be worked out: %s.",
 	"mix.colBudget":   "Budget",
 	"mix.colPlanned":  "Planned",
 	"mix.colActual":   "Actual",
@@ -680,31 +669,30 @@ var vSweepKeys = Catalog{
 
 	// FP-T3c — paying fortnightly, and combining debts. Both panels must be able
 	// to say NO; a comparison that only reports good news is an advertisement.
-	"accel.title":          "Two ways to pay this off faster",
-	"accel.sub":            "Both of these are advice people are given constantly and rarely given the arithmetic for. Here is what they would actually do to your debts.",
-	"accel.biweeklyTitle":  "Paying every two weeks",
-	"accel.whichDebt":      "Which debt",
-	"accel.termLabel":      "Term (months)",
-	"accel.biweeklySaving": "Saves about %s in interest and finishes %d months sooner.",
-	"accel.biweeklyCost":   "That means paying %s every two weeks — %s more each year than you pay now.",
-	"accel.biweeklyWhy":    "The gain comes from paying more, not from paying more often: twenty-six half-payments is thirteen monthly payments, not twelve. If a thirteenth payment is not affordable, neither is this plan.",
-	"accel.noGain":         "At this rate and term, paying fortnightly changes nothing worth acting on.",
-	"accel.noDebts":        "No debts with a balance to model.",
-	"accel.cannotModel":    "Not enough to work from — a debt needs a balance and a term before this can be compared.",
-	"accel.consolTitle":    "Combining these debts into one",
-	"accel.needTwo":        "Combining needs at least two debts with a balance.",
-	"accel.blended":        "You are currently paying about %.1f%% across these debts, weighted by what you owe. That is the rate an offer has to beat — not your worst one.",
-	"accel.newApr":         "New rate (%)",
-	"accel.newTerm":        "New term (months)",
-	"accel.feeLabel":       "Origination fee (%)",
-	"accel.consolSaves":    "Saves about %s in interest.",
-	"accel.consolCosts":    "Costs about %s MORE in interest.",
-	"accel.payMore":        "But %s more each month — %s instead of what you pay now.",
-	"accel.payLess":        "And %s less each month — %s instead of what you pay now.",
-	"accel.feeFinanced":    "Includes a %s fee added to what you borrow, which is how these are normally charged.",
-	"accel.consolBasis":    "Compared against clearing them separately, which takes %d months; the new loan takes %d.",
-	"accel.termDriven":     "Most of that comes from the shorter term, not the rate — %d months instead of %d. You would save something similar by paying your current debts down that fast, and the higher monthly payment is what buys it.",
-	"accel.unmodelled":     "Left out because they have no monthly payment recorded, or a payment that never clears the balance: %s. The comparison above is incomplete without them.",
+	"accel.title":           "Two ways to pay this off faster",
+	"accel.sub":             "Both of these are advice people are given constantly and rarely given the arithmetic for. Here is what they would actually do to your debts.",
+	"accel.biweeklyTitle":   "Paying every two weeks",
+	"accel.whichDebt":       "Which loan",
+	"accel.biweeklySaving":  "Saves about %s in interest and finishes %s sooner.",
+	"accel.biweeklyCost":    "That means paying %s every two weeks — %s more each year than you pay now.",
+	"accel.biweeklyWhy":     "The gain comes from paying more, not from paying more often: twenty-six half-payments is thirteen monthly payments, not twelve. If a thirteenth payment is not affordable, neither is this plan.",
+	"accel.noGain":          "For this loan, paying every two weeks saves no interest.",
+	"accel.consolTitle":     "Combining these debts into one",
+	"accel.needTwo":         "Combining needs at least two debts in your plan.",
+	"accel.newApr":          "New rate (%)",
+	"accel.newTerm":         "New term (months)",
+	"accel.feeLabel":        "Fee added to the loan, optional (%s)",
+	"accel.consolSaves":     "Costs %s less than your plan, the fee included.",
+	"accel.consolCosts":     "Costs %s more than your plan, the fee included.",
+	"accel.consolSame":      "Costs the same as your plan, the fee included.",
+	"accel.consolEnds":      "Pays the debts off, which your plan never does.",
+	"accel.consolNeverEnds": "With this loan your debts are never paid off.",
+	"accel.newPayment":      "You borrow %s and pay %s a month for it. The debts it replaces take %s a month now.",
+	"accel.doneSame":        "Your debts are gone in %s.",
+	"accel.doneSooner":      "Your debts are gone in %s, %s sooner.",
+	"accel.doneLater":       "Your debts are gone in %s, %s later.",
+	"accel.sameMoney":       "Both are worked out with the same money each month: your minimums and your extra.",
+	"accel.moreMoney":       "The new loan needs %s more each month than your plan.",
 
 	// FP-T3a — a plan that is more than a straight line.
 	"plans.growthLabel": "Monthly amount grows each year (%)",
@@ -713,16 +701,16 @@ var vSweepKeys = Catalog{
 
 	// FP-T3d — the drawdown as a probability, with its method stated.
 	"retire.mc":       "Across two thousand simulated futures, the money lasted %.0f%% of the time over %d years.",
-	"retire.mcFail":   "In the runs that ran out, the earliest was year %d.",
+	"retire.mcFail":   "In the runs that ran out, year %d was the first that could not be paid for in full.",
 	"retire.mcMethod": "Method: %d runs, returns drawn from a normal distribution around your expected return, fixed seed %d so this number is the same every time and can be checked. Real markets have more extreme years than a normal distribution does.",
 
 	// WF7 — applying a rule to history, scoped and reversible.
 	"rules.applyAllHistory": "Apply to all past transactions…",
 	"rules.applyThisYear":   "Apply to this year…",
-	"rules.scopedConfirm":   "This will recategorize %s.",
+	"rules.scopedConfirm":   "This will change %s.",
 	"rules.scopedOverwrite": "Of those, %s already have a category you chose, which this would replace.",
 	"rules.scopedBroad":     "They currently span %d different categories, which usually means the rule is catching more than you meant.",
-	"rules.undoOffer":       "Just recategorized %s.",
+	"rules.undoOffer":       "Just changed %s.",
 	"rules.undoApply":       "Undo that",
 	"rules.undone":          "Put %s back.",
 
@@ -747,10 +735,6 @@ var vSweepKeys = Catalog{
 	"budgets.resumeTarget":     "Resume this target now",
 	"budgets.snoozedNotice":    "Paused %s's target until %s. It comes back on its own — nothing to remember.",
 	"budgets.resumedNotice":    "%s's target is active again.",
-
-	// WF-AUDIT — what could take a recorded change back, said plainly.
-	"activity.undoCheckpoint": "Can be rolled back to the snapshot from %s — which also reverses %d later changes.",
-	"activity.undoNone":       "No snapshot from before this change, so there is nothing to roll back to. The record shows what changed but stores the text, not the values, so it cannot reverse a field on its own.",
 
 	// WF12 — did a cancelled subscription actually stop charging?
 	"rhythm.findStillCharging":    "%s has charged you %d times since you cancelled, totalling %s — most recently on %s.",
@@ -779,21 +763,11 @@ var vSweepKeys = Catalog{
 	"rpta.doubleCounted":    "%d movements totalling %s look like transfers recorded as two separate transactions — counted once as spending and once as income, so both figures above are overstated. Marking them as transfers fixes it.",
 	"rpta.doubleCountedOne": "A movement of %s looks like a transfer recorded as two separate transactions — counted once as spending and once as income, so both figures above are overstated. Marking it as a transfer fixes it.",
 
-	// WF4 — how far a calculated figure can be trusted, and exactly why.
-	"trust.qualified":     "These figures rest on %s — worth knowing before acting on the payoff date.",
-	"trust.unreliable":    "These figures are missing %s, so the payoff date is arithmetic over a number nobody supplied.",
-	"trust.inLoanApr":     "the interest rate",
-	"trust.inLoanTerm":    "the loan term",
-	"trust.inLoanBalance": "the balance",
-
 	// WF6 — what an action would do, before it does it.
 	"preview.title":     "What this would change",
 	"preview.row":       "%s: %s → %s",
-	"preview.unchanged": "Unchanged: %s.",
 	"preview.mInterest": "total interest",
-	"preview.mMonths":   "months to pay off",
 	"preview.mMonthly":  "leaving your account each month",
-	"preview.mBalance":  "what you owe today",
 
 	// DP-F5a/b — the board's empty lanes, and where a calendar-seeded task lands.
 	"todoboard.addHere":     "+ Add one here",
@@ -824,8 +798,7 @@ var vSweepKeys = Catalog{
 	"method.f.goalProjection": "The projected date accrues the goal's monthly plan from today until it reaches the target.",
 	"method.f.budgetUsed":     "Used = spending filed to the budget's categories within the budget's own period.",
 	"method.f.budgetPace":     "Pace compares how much of the budget is spent against how much of the period has elapsed.",
-	"method.f.creditUtil":     "Utilization = balance owed divided by credit limit, per card and across all cards.",
-	"method.f.creditScore":    "The credit-habits score weights utilization, on-time payments, account age and how many cards are near their limit.",
+	"method.f.creditUtil":     "Utilization = balance owed divided by credit limit, per card and across all cards. A card without a limit is not counted.",
 	"method.f.unusual":        "A charge is unusual when it exceeds the median of that merchant's other charges by a wide margin.",
 	"method.f.subsDrift":      "A subscription's price change compares its latest charge against the median of its earlier ones.",
 	"method.f.planTrim":       "A suggested trim takes the recent average for a category and projects a year of the difference.",
@@ -839,7 +812,7 @@ var vSweepKeys = Catalog{
 	"method.exclArchivedGoals":     "Archived goals.",
 	"method.exclNonFinancialGoals": "Goals not measured in money - habits, checklists and milestones have no amount to total.",
 	"method.exclNoBudget":          "Spending in categories with no budget set.",
-	"method.exclNotBureau":         "This is an estimate computed on your own data. It is not a credit-bureau score and no data leaves this device.",
+	"method.exclNotBureau":         "This is an estimate computed on your own data on this device. It is not a credit-bureau score, and calculating it sends nothing.",
 	"method.exclThinHistory":       "Merchants with fewer than three earlier charges - there is no established normal to deviate from.",
 	"method.exclProjectionAssumes": "Projections assume today's income, spending and plans continue unchanged.",
 

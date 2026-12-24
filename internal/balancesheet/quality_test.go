@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 )
 
@@ -20,6 +19,16 @@ func qAcct(id string, class domain.AccountClass, t domain.AccountType, openingMi
 	return a
 }
 
+func assess(t *testing.T, in QualityInput) Quality {
+	t.Helper()
+	in.Base, in.Now = "USD", qNow
+	q, err := AssessQuality(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return q
+}
+
 func TestAssessQuality(t *testing.T) {
 	condo := qAcct("condo", domain.ClassAsset, domain.TypeProperty, 30400000, 400)
 	condo.Name = "Condo"
@@ -30,21 +39,17 @@ func TestAssessQuality(t *testing.T) {
 	euro.Currency = "EUR"
 	mortgage := qAcct("mort", domain.ClassLiability, domain.TypeMortgage, -25000000, 10)
 	mortgage.Name = "Mortgage"
-	gone := qAcct("gone", domain.ClassAsset, domain.TypeChecking, 999999, 1)
-	gone.Archived = true
 
-	accounts := []domain.Account{condo, checking, euro, mortgage, gone}
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.1}}
-
-	q := AssessQuality(QualityInput{
-		Accounts: accounts, Rates: rates, Now: qNow,
+	q := assess(t, QualityInput{
+		Accounts:         []domain.Account{condo, checking, euro, mortgage},
+		Contributions:    map[string]int64{"condo": 30400000, "chk": 4900000, "eur": 110000, "mort": -25000000},
 		IsStale:          func(a domain.Account) bool { return a.ID == "condo" },
-		IsManual:         func(a domain.Account) bool { return a.ID == "condo" || a.ID == "euro" },
+		Stated:           map[string]bool{"condo": true, "eur": true},
 		ExcludedByChoice: 2, ExcludedNoRate: 1,
 	})
 
 	if q.AccountsIncluded != 4 {
-		t.Errorf("AccountsIncluded = %d, want 4 (the archived account is not in the figure)", q.AccountsIncluded)
+		t.Errorf("AccountsIncluded = %d, want 4", q.AccountsIncluded)
 	}
 	if len(q.Stale) != 1 || q.Stale[0].ID != "condo" {
 		t.Fatalf("Stale = %+v, want just the condo", q.Stale)
@@ -82,8 +87,8 @@ func TestAssessQuality(t *testing.T) {
 
 func TestAssessQualityStaysQuietWhenEverythingIsFine(t *testing.T) {
 	a := qAcct("chk", domain.ClassAsset, domain.TypeChecking, 100000, 1)
-	q := AssessQuality(QualityInput{
-		Accounts: []domain.Account{a}, Rates: currency.Rates{Base: "USD"}, Now: qNow,
+	q := assess(t, QualityInput{
+		Accounts: []domain.Account{a}, Contributions: map[string]int64{"chk": 100000},
 	})
 	if q.NeedsAttention() {
 		t.Error("NeedsAttention = true on a clean sheet — a clean bill of health must not become permanent furniture")
@@ -101,10 +106,10 @@ func TestAssessQualityRanksNeverConfirmedAsMostOverdue(t *testing.T) {
 	never.Name = "Never confirmed"
 	old := qAcct("old", domain.ClassAsset, domain.TypeProperty, 5000000, 200)
 	old.Name = "Old"
-	q := AssessQuality(QualityInput{
-		Accounts: []domain.Account{old, never}, Rates: currency.Rates{Base: "USD"}, Now: qNow,
+	q := assess(t, QualityInput{
+		Accounts: []domain.Account{old, never},
 		IsStale:  func(domain.Account) bool { return true },
-		IsManual: func(domain.Account) bool { return true },
+		Stated:   map[string]bool{"old": true, "never": true},
 	})
 	if len(q.Stale) != 2 || q.Stale[0].ID != "never" {
 		t.Fatalf("Stale = %+v, want the never-confirmed account first", q.Stale)
@@ -123,8 +128,8 @@ func TestAssessQualityReportsDominanceIndependentOfStaleness(t *testing.T) {
 	big := qAcct("big", domain.ClassAsset, domain.TypeProperty, 30000000, 1)
 	big.Name = "House"
 	small := qAcct("small", domain.ClassAsset, domain.TypeChecking, 100000, 1)
-	q := AssessQuality(QualityInput{
-		Accounts: []domain.Account{big, small}, Rates: currency.Rates{Base: "USD"}, Now: qNow,
+	q := assess(t, QualityInput{
+		Accounts: []domain.Account{big, small}, Contributions: map[string]int64{"big": 30000000, "small": 100000},
 	})
 	if !q.HasDominant || q.Dominant.ID != "big" {
 		t.Fatalf("Dominant = %+v, want the house", q.Dominant)

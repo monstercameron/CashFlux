@@ -22,105 +22,12 @@ func mustDate(s string) time.Time {
 	return t
 }
 
-func TestMonthlyNeeded(t *testing.T) {
-	from := mustDate("2026-01-01")
-
-	// $1200 needed over 12 months (target same day-of-month, Jan→Jan next year) → $100/mo.
-	g := domain.Goal{TargetAmount: usd(120000), CurrentAmount: usd(0), TargetDate: mustDate("2027-01-01")}
-	per, ok, err := MonthlyNeeded(g, from)
-	if err != nil || !ok {
-		t.Fatalf("expected a projection, ok=%v err=%v", ok, err)
-	}
-	if per.Amount != 10000 {
-		t.Errorf("per month = %d, want 10000 ($100)", per.Amount)
-	}
-
-	// No target date → no projection.
-	if _, ok, _ := MonthlyNeeded(domain.Goal{TargetAmount: usd(100), TargetDate: time.Time{}}, from); ok {
-		t.Error("no target date should give ok=false")
-	}
-	// Target in the past → no projection.
-	past := domain.Goal{TargetAmount: usd(100), TargetDate: mustDate("2025-01-01")}
-	if _, ok, _ := MonthlyNeeded(past, from); ok {
-		t.Error("past target should give ok=false")
-	}
-	// Already complete → no projection.
-	done := domain.Goal{TargetAmount: usd(100), CurrentAmount: usd(100), TargetDate: mustDate("2027-01-01")}
-	if _, ok, _ := MonthlyNeeded(done, from); ok {
-		t.Error("complete goal should give ok=false")
-	}
-}
-
-func TestMonthlyAssignment(t *testing.T) {
-	from := mustDate("2026-01-01")
-	// Explicit monthly contribution wins — even with no target date (open-ended investing).
-	if m, ok, err := MonthlyAssignment(domain.Goal{MonthlyContribution: usd(50000)}, from); err != nil || !ok || m.Amount != 50000 {
-		t.Errorf("explicit = %d ok=%v err=%v, want 50000 true", m.Amount, ok, err)
-	}
-	// No explicit contribution → falls back to the target-date pace.
-	dated := domain.Goal{TargetAmount: usd(120000), CurrentAmount: usd(0), TargetDate: mustDate("2027-01-01")} // 12 months → 10000/mo
-	if m, ok, _ := MonthlyAssignment(dated, from); !ok || m.Amount != 10000 {
-		t.Errorf("dated = %d ok=%v, want 10000 true", m.Amount, ok)
-	}
-	// Non-financial goals are never assignable, even with a contribution set.
-	if _, ok, _ := MonthlyAssignment(domain.Goal{Kind: domain.GoalKindHabit, MonthlyContribution: usd(50000)}, from); ok {
-		t.Error("habit goal should not be assignable")
-	}
-	// No contribution and no target date → not assignable.
-	if _, ok, _ := MonthlyAssignment(domain.Goal{TargetAmount: usd(100)}, from); ok {
-		t.Error("open goal with no contribution/date should not be assignable")
-	}
-}
-
-func TestTotalMonthlyAssigned(t *testing.T) {
-	from := mustDate("2026-01-01")
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{}}
-	gs := []domain.Goal{
-		{MonthlyContribution: usd(50000)}, // $500 explicit
-		{TargetAmount: usd(120000), CurrentAmount: usd(0), TargetDate: mustDate("2027-01-01")}, // $100/mo derived
-		{MonthlyContribution: usd(30000), Archived: true},                                      // archived → skipped
-		{Kind: domain.GoalKindHabit, MonthlyContribution: usd(90000)},                          // non-financial → skipped
-	}
-	if got := TotalMonthlyAssigned(gs, from, "USD", rates); got != 60000 {
-		t.Errorf("total = %d, want 60000", got)
-	}
-}
-
-func TestMonthlyNeededRoundsUp(t *testing.T) {
-	from := mustDate("2026-01-01")
-	// $100 over 3 months → ceil(10000/3) = 3334 minor units.
-	g := domain.Goal{TargetAmount: usd(10000), CurrentAmount: usd(0), TargetDate: mustDate("2026-04-01")}
-	per, ok, _ := MonthlyNeeded(g, from)
-	if !ok || per.Amount != 3334 {
-		t.Errorf("per = %d ok=%v, want 3334", per.Amount, ok)
-	}
-}
-
-func TestMonthlyNeededContributionProjectsToTargetDate(t *testing.T) {
-	from := mustDate("2026-01-01")
-	g := domain.Goal{TargetAmount: usd(120000), CurrentAmount: usd(0), TargetDate: mustDate("2027-01-01")}
-	per, ok, err := MonthlyNeeded(g, from)
-	if err != nil || !ok {
-		t.Fatalf("MonthlyNeeded ok=%v err=%v", ok, err)
-	}
-	projected, ok, err := Project(g, per, from)
-	if err != nil || !ok {
-		t.Fatalf("Project ok=%v err=%v", ok, err)
-	}
-	// Paying exactly the suggested monthly finishes ON OR BEFORE the deadline —
-	// contributions land during the current month first, so the last of the 12
-	// payments happens in December, a month inside the Jan 1 target.
-	if projected.After(g.TargetDate) {
-		t.Errorf("projected = %s lands after the target %s", dateutil.FormatDate(projected), dateutil.FormatDate(g.TargetDate))
-	}
-}
-
 func goal(target, current int64) domain.Goal {
 	return domain.Goal{TargetAmount: usd(target), CurrentAmount: usd(current)}
 }
 
 func TestTotals(t *testing.T) {
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{})}
 	g1 := goal(100000, 30000)
 	g2 := goal(50000, 50000)
 	g3 := goal(20000, 10000)

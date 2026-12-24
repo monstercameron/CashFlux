@@ -11,7 +11,9 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
-func usd() currency.Rates { return currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.10}} }
+func usd() currency.Rates {
+	return currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.10})}
+}
 
 func rec(label string, minor int64, code string, cad domain.RecurringCadence, due time.Time) domain.Recurring {
 	return domain.Recurring{Label: label, Amount: money.New(minor, code), Cadence: cad, NextDue: due}

@@ -5,6 +5,7 @@
 package screens
 
 import (
+	"slices"
 	"strings"
 	"time"
 
@@ -26,9 +27,19 @@ import (
 // the user's discovery pins (persisted in prefs, invisible to app.Rev()), so both
 // ride in the key — a pin change must invalidate immediately or "Not recurring"
 // would appear to do nothing until the next data write.
+type discoverTxnMemo struct {
+	txns    []recurdiscover.Txn
+	missing []string
+}
+
+type commitmentMemo struct {
+	items   []recurdiscover.Commitment
+	missing []string
+}
+
 var (
-	discoverTxnCache = newViewCache[[]recurdiscover.Txn](1)
-	commitmentCache  = newViewCache[[]recurdiscover.Commitment](1)
+	discoverTxnCache = newViewCache[discoverTxnMemo](1)
+	commitmentCache  = newViewCache[commitmentMemo](1)
 	discoverCache    = newViewCache[recurdiscover.Result]()
 	recurViewCache   = newViewCache[recurView]()
 )
@@ -55,16 +66,41 @@ func pinsKey(p uistate.RecurPins) string {
 
 // discoverTxns is buildDiscoverTxns memoized for the frame.
 func discoverTxns(app *appstate.App, rates currency.Rates) []recurdiscover.Txn {
-	return memoByRev(discoverTxnCache, revKey(app)+"|"+rates.Base, func() []recurdiscover.Txn {
-		return buildDiscoverTxns(app, rates)
+	return discoverTxnsMemo(app, rates).txns
+}
+
+func discoverTxnsMemo(app *appstate.App, rates currency.Rates) discoverTxnMemo {
+	return memoByRev(discoverTxnCache, revKey(app)+"|"+rates.Base, func() discoverTxnMemo {
+		txns, missing := buildDiscoverTxns(app, rates)
+		return discoverTxnMemo{txns: txns, missing: missing}
 	})
 }
 
 // discoverCommitments is rhyCommitments memoized for the frame.
 func discoverCommitments(app *appstate.App, rates currency.Rates) []recurdiscover.Commitment {
-	return memoByRev(commitmentCache, revKey(app)+"|"+rates.Base, func() []recurdiscover.Commitment {
-		return rhyCommitments(app, rates)
+	return discoverCommitmentsMemo(app, rates).items
+}
+
+func discoverCommitmentsMemo(app *appstate.App, rates currency.Rates) commitmentMemo {
+	return memoByRev(commitmentCache, revKey(app)+"|"+rates.Base, func() commitmentMemo {
+		items, missing := rhyCommitments(app, rates)
+		return commitmentMemo{items: items, missing: missing}
 	})
+}
+
+// discoverMissingCurrencies returns the sorted unique currency codes left out
+// of recurring discovery because they have no exchange rate (#760).
+func discoverMissingCurrencies(app *appstate.App, rates currency.Rates) []string {
+	a := discoverTxnsMemo(app, rates).missing
+	b := discoverCommitmentsMemo(app, rates).missing
+	if len(a) == 0 && len(b) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(a)+len(b))
+	out = append(out, a...)
+	out = append(out, b...)
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
 // rhyDiscover runs the deterministic discovery pipeline ONCE per frame. The hero,

@@ -7,7 +7,6 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 // PreviousPeriodRange returns the budget period immediately before the period
@@ -37,22 +36,3 @@ func PeriodKeyWithWeekStart(period domain.Period, ref, anchor time.Time, weekSta
 	return dateutil.FormatDate(start)
 }
 
-// SinkingFundContribution returns the amount to set aside each period to reach
-// target in exactly periods contributions (a sinking fund: saving steadily
-// toward a known future expense). It rounds up — ceiling division — so the goal
-// is met on or before the final period rather than falling a few minor units
-// short. A non-positive periods means "fund it all now" and returns the whole
-// target; a non-positive target returns zero.
-func SinkingFundContribution(target money.Money, periods int) money.Money {
-	if target.Amount <= 0 {
-		return money.Zero(target.Currency)
-	}
-	if periods <= 0 {
-		return target
-	}
-	per := target.Amount / int64(periods)
-	if target.Amount%int64(periods) != 0 {
-		per++ // ceil so the full target is reached by the deadline
-	}
-	return money.New(per, target.Currency)
-}

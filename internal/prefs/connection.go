@@ -2,30 +2,33 @@
 
 package prefs
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"maps"
+	"strings"
+)
 
 // Saved preferences also say which server this device is connected to. That is about the device and not
 // about the household, so it is in no file that leaves the device, and none is taken from a file.
 
-// StorageKey is the name under which the preferences are saved.
-const StorageKey = "cashflux:prefs"
-
 // credentials are the fields that lead to a server. They are in no file.
 var credentials = []string{"serverUrl", "serverToken", "serverCsrf"}
 
-// choices are the fields that say how this device uses a server. A file may have them, but the device
-// keeps its own.
-var choices = []string{"serverMode", "connectionSegment", "backendDisabled"}
+// choices are the fields that say how this device uses a server and the AI service. A file may have
+// them, but the device keeps its own.
+var choices = []string{"serverMode", "connectionSegment", "backendDisabled", aiOff, "aiProxyDisabled", "rememberAiKey"}
+
+// aiOff is the field that turns the AI service off.
+const aiOff = "aiDisabled"
 
 // HasConnection reports whether saved preferences lead to a server, or cannot be read, so that they may.
 func HasConnection(saved string) bool {
 	fields := read(saved)
+	before := len(fields)
 	for _, name := range credentials {
-		if _, ok := fields[name]; ok {
-			return true
-		}
+		drop(fields, name)
 	}
-	return fields == nil && saved != ""
+	return len(fields) < before || fields == nil && saved != ""
 }
 
 // WithoutConnection returns saved preferences without the server they are connected to. Everything else
@@ -34,18 +37,22 @@ func HasConnection(saved string) bool {
 func WithoutConnection(saved string) string {
 	fields := read(saved)
 	for _, name := range credentials {
-		delete(fields, name)
+		drop(fields, name)
 	}
 	return write(fields)
 }
 
 // WithConnectionOf returns saved preferences with the connection of own, the preferences of this device,
-// in place of the one they have. When own has none, the result has none.
+// in place of the one they have. When own has none, the result has none. So nothing from outside turns the
+// AI service on or off. Only a device without any preferences takes over that it is off.
 func WithConnectionOf(saved, own string) string {
 	fields, mine := read(saved), read(own)
+	if off, ok := fields[aiOff]; ok && mine == nil {
+		mine = map[string]json.RawMessage{aiOff: off}
+	}
 	for _, names := range [][]string{credentials, choices} {
 		for _, name := range names {
-			delete(fields, name)
+			drop(fields, name)
 			if value, ok := mine[name]; ok {
 				if fields == nil {
 					fields = make(map[string]json.RawMessage)
@@ -55,6 +62,11 @@ func WithConnectionOf(saved, own string) string {
 		}
 	}
 	return write(fields)
+}
+
+// drop removes the field name from fields.
+func drop(fields map[string]json.RawMessage, name string) {
+	maps.DeleteFunc(fields, func(field string, _ json.RawMessage) bool { return strings.EqualFold(field, name) })
 }
 
 func read(saved string) map[string]json.RawMessage {

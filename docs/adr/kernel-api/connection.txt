@@ -1,0 +1,284 @@
+The exported API of internal/kernel/connection. Written by: go run ./tools/kernelgate -update
+
+const Cookie
+const Expired
+const NoServer
+const ProblemAddress
+const ProblemBusy
+const ProblemLate
+const ProblemName
+const ProblemNotSaved
+const ProblemNotServer
+const ProblemOtherServer
+const ProblemPassword
+const ProblemPlain
+const ProblemRefused
+const ProblemSignedIn
+const ProblemSuspended
+const ProblemTaken
+const ProblemUnreachable
+const ProblemWay
+const ProblemWindow
+const Saved
+const SignedIn
+const SignedOut
+const Typed
+const Unreachable
+const WithAccessCode
+const WithDeviceCode
+const WithGitHub
+const WithGoogle
+const WithNewAccount
+const WithPassword
+const WithRecovery
+func (PasswordDraft) String() string
+func (Secret) Format(f fmt.State, _ rune)
+func (Secret) MarshalText() ([]byte, error)
+func (Secret) String() string
+func (d PasswordDraft) GoString() string
+func (l Lease) Available(owner string, now time.Time) bool
+func (l Lease) Encode() (string, error)
+func (l Lease) HeldBy(owner string) bool
+func (s Secret) Empty() bool
+func (s Secret) Open() string
+func (w Way) GoString() string
+func (w Way) String() string
+func (w Way) Window() Opened
+func New(ports Ports) API
+func NewLease(owner string, now time.Time, ttl time.Duration) Lease
+func NewSecret(value string) Secret
+func NewTab(ports Ports) Tab
+func NormalizeOrigin(raw string) string
+func ParseLease(raw string) (Lease, bool)
+func SameOrigin(a, b string) bool
+type API interface {
+// Now says where the sign-in stands. It never waits for the network.
+Now() State
+// Check asks the server whether the sign-in still counts.
+Check(ctx context.Context) (State, error)
+// Find looks for a server. It sends nothing secret and remembers nothing. It is refused at
+// "address" with ProblemAddress, ProblemPlain, ProblemUnreachable or ProblemNotServer.
+Find(ctx context.Context, address string, plain bool) (Server, error)
+// SignIn is refused with ProblemSignedIn while somebody is signed in; one that Expired gives way.
+// server is what Find returned. ProblemOtherServer refuses it when another one answers at the
+// address now, ProblemName one without a name or with more than 128 bytes, ProblemRefused at
+// "password" or "code" one that the server does not know, and ProblemBusy and ProblemSuspended are
+// what the server says.
+//
+// WithGoogle and WithGitHub open a window, in which the person signs in there. SignIn has to be
+// called at once when the person presses the button, or the browser lets no window open and it is
+// refused with ProblemWindow. Nobody hears it when the person closes the window, so the page offers a
+// way to end ctx. After five minutes ProblemLate refuses it.
+SignIn(ctx context.Context, server Server, way Way) (Entry, error)
+// SignOut deletes the sign-in here and then tells the server.
+SignOut(ctx context.Context) (Exit, error)
+Devices(ctx context.Context) ([]Device, error)
+// SignOutDevice makes another device sign in again.
+SignOutDevice(ctx context.Context, id string) error
+// SetPassword gives the account a password, or another one. The server then ends every sign-in of the
+// account, and this device goes on with a new one. Entry has a new recovery code, and the one before
+// it counts no more; its State is Expired when the server gave no new sign-in.
+//
+// It is refused with ProblemRefused at "old", ProblemPassword at "new" for fewer than 12 characters,
+// ProblemName or ProblemTaken at "name", ProblemBusy or ProblemSuspended, and ProblemWay for a Typed sign-in, which has no password.
+// After any other error nobody knows whether the password was changed.
+SetPassword(ctx context.Context, draft PasswordDraft) (Entry, error)
+}
+type Account struct{ ID, Name string }
+type Answer struct {
+Statusint
+Headermap[string]string
+Bodyio.ReadCloser
+}
+type Backend interface {
+// Look asks who answers at an address. It sends nothing secret.
+Look(ctx context.Context, address string) (Server, error)
+// SignIn returns a Grant with nothing but a RecoveryCode beside an error, when the server gave one
+// and the sign-in failed after that.
+SignIn(ctx context.Context, server Server, way Way) (Grant, error)
+// Renew exchanges a credential for a new Grant, which names the account that the server gave it
+// for. For a Typed one it asks whether it is accepted.
+Renew(ctx context.Context, record Record) (Grant, error)
+// End tells the server that a sign-in is over. ErrRefused means that it knows already.
+End(ctx context.Context, record Record, short Secret) error
+
+Send(ctx context.Context, server Server, short Secret, request Request) (Answer, error)
+// Devices sets Device.This when the server says which one it is.
+Devices(ctx context.Context, server Server, short Secret) ([]Device, error)
+// SignOutDevice fails with kernel.ErrNotFound when there is no such device.
+SignOutDevice(ctx context.Context, server Server, short Secret, id string) error
+// SetPassword returns the new sign-in in the place of record, or a Grant without Short when the
+// server changed the password and gave none. It fails with ErrRefused only when the short credential
+// is refused, with ErrOld when the old password is wrong and with ErrTaken for the name.
+SetPassword(ctx context.Context, record Record, short Secret, draft PasswordDraft) (Grant, error)
+}
+type Credential string
+type Device struct {
+ID, Namestring
+Thisbool
+Lasttime.Time
+}
+type Door interface {
+// Who names the sign-in without anything secret. It is zero while there is none to use.
+Who() Who
+// Send asks the server of who. It fails with ErrChanged, also after the server has answered, when
+// that is not the present sign-in any more. A sign-in that ran out is renewed once.
+Send(ctx context.Context, who Who, request Request) (Answer, error)
+}
+type Ended struct {
+SignInstring
+ServerServer
+}
+type Entry struct {
+StateState
+// RecoveryCode is set when there is a new one, and also beside an error: the account is there with it
+// even when this device could not sign in. It is shown once and kept nowhere.
+RecoveryCodestring
+}
+type Exit struct {
+// Deleted is false when this device could not delete the sign-in.
+Deletedbool
+// Told is false when the server could not be told. The sign-in can stay valid there for up to 30
+// days, and can be ended from another device.
+Toldbool
+}
+type Grant struct {
+AccountAccount
+SubscriptionSubscription
+CredentialCredential
+// Secret renews the sign-in. It is empty for a Cookie.
+SecretSecret
+// Short goes with each request until Ends.
+ShortSecret
+Endstime.Time
+// Device is as in Record. A renewal does not change it.
+Devicestring
+RecoveryCodestring
+}
+type Keeper interface {
+Read(ctx context.Context) (Record, error)
+// Replace puts next in the place of the record with number n and returns it with its new number. It
+// fails with ErrMoved when the record has another number by now.
+Replace(ctx context.Context, n uint64, next Record) (Record, error)
+}
+type Kind string
+type Lease struct {
+Ownerstring
+ExpiresAttime.Time
+}
+type Opened interface {
+// Back is where the server has to send the window in the end.
+Back() string
+// Visit shows an address, and waits until the window is Back. It returns the code that came with it,
+// or nothing when the server has put the sign-in into a cookie.
+Visit(ctx context.Context, address string) (code string, err error)
+Close()
+}
+type PasswordDraft struct {
+// Name is what somebody signs in with from now on. Empty keeps the name of State.Account. One that
+// came with a code from another device or from Google or GitHub has none there, and needs it.
+Namestring
+// Old is empty for the first password.
+Old, Newstring
+}
+type Ports struct {
+KeeperKeeper
+TurnTurn
+BackendBackend
+// Window is nil where there is none. Then nobody signs in with Google or GitHub.
+WindowWindow
+// Tell says "changed" to the other tabs, and never what. They call Heard.
+Tellfunc()
+// Changed hears of each new State. It must not call the area back.
+Changedfunc(State)
+Clockfunc() time.Time
+NewIDfunc() string
+}
+type Record struct {
+// N counts the changes, a deletion too. The Keeper sets it.
+Nuint64
+// SignIn is new for each sign-in, and empty when there is none. Server stays after signing out.
+SignInstring
+ServerServer
+AccountAccount
+CredentialCredential
+SecretSecret
+// Device is what the server calls this sign-in in the list of devices, when it said so.
+Devicestring
+// Refused is set when the server did not accept a Typed credential. It is not sent any more.
+Refusedbool
+// Ended are the sign-ins with a cookie that ended here and that their server may not know of. While
+// one is there, nothing is renewed with that cookie.
+Ended[]Ended
+}
+type Request struct {
+Methodstring
+// Path starts with one slash and may have a query, such as "/v1/files?after=3".
+Pathstring
+// Type is the content type of Body.
+Typestring
+Body[]byte
+// Header are other headers. One that carries a credential, a cookie or the address is refused.
+Headermap[string]string
+}
+type Secret struct{ value string }
+type Server struct {
+// ID stays the same when the address changes.
+IDstring
+Addressstring
+// Own is set for a server that somebody runs for themselves.
+Ownbool
+// Plain is set when the person agreed to an address that is not encrypted.
+Plainbool
+// Ways are the ways to sign in that it offers.
+Ways[]WayKind
+}
+type State struct {
+KindKind
+ServerServer
+AccountAccount
+SubscriptionSubscription
+// Typed is set for the code of an own server, which a person can change after it Expired.
+Typedbool
+// Checked is when the server last confirmed the sign-in, or zero.
+Checkedtime.Time
+}
+type Subscription struct {
+Status, Planstring
+Untiltime.Time
+Activebool
+}
+type Tab interface {
+API
+Door
+// Start reads the record, and tells servers of sign-ins that ended without them. It renews nothing.
+Start(ctx context.Context) error
+// Heard is for the news of another tab that the record changed.
+Heard(ctx context.Context) error
+}
+type Turn interface {
+Take(ctx context.Context) (release func(), err error)
+}
+type Way struct {
+KindWayKind
+Name, Password, Codestring
+
+windowOpened
+}
+type WayKind string
+type Who struct{ Server, Account, SignIn string }
+type Window interface {
+// Open opens an empty one. It fails when the browser does not let it.
+Open() (Opened, error)
+}
+var ErrBusy
+var ErrChanged
+var ErrExpired
+var ErrLate
+var ErrMoved
+var ErrNotServer
+var ErrOld
+var ErrPath
+var ErrRefused
+var ErrSuspended
+var ErrTaken

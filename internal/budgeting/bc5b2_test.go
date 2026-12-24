@@ -68,14 +68,15 @@ func TestBC5B2EnvelopeUsesSmoothedRecurringOffset(t *testing.T) {
 		Transactions: []domain.Transaction{cmtTxn(-60000, mustDate("2026-06-10"))},
 		Recurring:    []domain.Recurring{cmtRec("annual", -60000, domain.CadenceYearly, mustDate("2026-06-15"), true)},
 		Rates:        currency.Rates{Base: "USD"},
-		Base:         "USD",
+		Base:         "USD", HouseholdMethod: MethodEnvelope,
 	}
-	got, err := EnvelopeAvailableForView(b, in, nil)
-	if err != nil {
-		t.Fatal(err)
+	b.RolloverStart = mustDate("2026-06-01")
+	got := EvaluateViewBudget(b, in)
+	if got.Error != nil {
+		t.Fatal(got.Error)
 	}
-	if got.Amount != 100000 {
-		t.Fatalf("envelope available = %d, want full $1,000 after smoothing offsets the posted bill", got.Amount)
+	if got.Status.Remaining.Amount != 100000 {
+		t.Fatalf("envelope available = %d, want full $1,000 after smoothing offsets the posted bill", got.Status.Remaining.Amount)
 	}
 }
 

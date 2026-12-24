@@ -2,6 +2,14 @@
 <html lang="en">
   <head>
     <meta charset="utf-8" />
+    <!-- The page's Content-Security-Policy. It is here, and not in a server header, so
+         that it holds on every host (the CashFlux server, GitHub Pages, the desktop app)
+         and so the script hashes always travel with the scripts they describe, also
+         through the service worker's cache. A server adds only what a meta tag cannot
+         say: frame-ancestors. The tag must stay above the first script.
+         After changing an inline script, or the policy in internal/server/csp_test.go:
+             UPDATE_CSP=1 go test ./internal/server -run TestPagePolicies -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval' 'sha256-1qswpCGri8UelJjBfLGjH8I1mDkm1JIhFlwPsnlMUks=' 'sha256-0+ez2xqNEcNyvKVS5Cnx62cUKEtLEANxsc5Br6OSHdo=' 'sha256-lfLDsCAEw8HOLRtz9cz4X2f9c4eMKV5ORJJnZXlMz0c=' 'sha256-jLPBW+6s2Cn0efbgxJ4gjFGheRbdM7nTGdOwWMl7LvI=' 'sha256-LZa9Qk1ZuJIvvHECBuFD6bU9igFLKP1x7gcZ82eiOnw=' 'sha256-u6vXDg8zmuxlQn4BXQsflYQInzUeULzc5VKa589RHb0='; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; media-src 'self'; connect-src 'self' https: wss: http://localhost:* ws://localhost:* http://127.0.0.1:* ws://127.0.0.1:* http://0.0.0.0:* http://host.docker.internal:* http://*.local:*; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 
     <!-- App base href, set before any relative asset is referenced, so a deep-link
@@ -318,6 +326,8 @@
     <script defer src="./chart.js"></script>
     <!-- W-15 WONDER: count-up animation for KPI hero figures on dashboard mount. -->
     <script defer src="./countup.js"></script>
+    <!-- The widget builder's canvas behaviour; the builder starts it when it opens. -->
+    <script defer src="./widget-canvas.js"></script>
     <!-- Calming background music ("muzak"): low-volume looping ambient player. -->
     <script defer src="./muzak.js"></script>
     <!-- W-21 WONDER: scroll-reveal IntersectionObserver hook. -->
@@ -327,11 +337,17 @@
     <script defer src="./mermaid.js"></script>
 
     <!-- Markdown rendering for Insights chat (vendored locally, no CDN, C44):
-         marked parses Markdown, DOMPurify sanitizes the result before it's set
-         as innerHTML, so model-authored text can't inject active markup. -->
+         marked parses Markdown, DOMPurify reduces the result to a short list of
+         tags, so model-authored text can't inject active markup or load anything.
+         markdown.js holds that list. DOMPurify 3.5.2 comes from the npm package
+         (dist/purify.min.js, sha256
+         4393b00a2550753ce7ea2b54034f88d9a0759242af9d28c4315823ee52aaf4f9). -->
     <script defer src="./marked.min.js"></script>
     <script defer src="./purify.min.js"></script>
+    <script defer src="./markdown.js"></script>
 
+    <!-- Must come before the Go program starts: it runs the framework without eval. -->
+    <script src="./gwc-csp.js"></script>
     <script src="./wasm_exec.js"></script>
     <script>
       (function () {

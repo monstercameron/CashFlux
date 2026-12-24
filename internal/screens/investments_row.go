@@ -5,8 +5,8 @@
 package screens
 
 import (
+	"context"
 	"fmt"
-	"strconv"
 	"strings"
 	"time"
 
@@ -14,10 +14,9 @@ import (
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/id"
-	"github.com/monstercameron/CashFlux/internal/investincome"
-	"github.com/monstercameron/CashFlux/internal/portfolio"
-	"github.com/monstercameron/CashFlux/internal/taxlot"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/investments"
+	"github.com/monstercameron/CashFlux/internal/money"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
 	"github.com/monstercameron/CashFlux/internal/uistate"
@@ -26,121 +25,105 @@ import (
 	"github.com/monstercameron/GoWebComponents/v8/ui"
 )
 
+// dateInput is how a date field writes a day.
+const dateInput = "2006-01-02"
+
+// typedDecimal reads a number of shares or a price as it was typed, without rounding it.
+func typedDecimal(text string) (investments.Decimal, bool) {
+	units, err := money.ParseMinor(text, investments.DecimalPlaces)
+	return investments.Decimal(units), err == nil
+}
+
+// typedAmount reads an amount as it was typed, without rounding it.
+func typedAmount(text, code string) (money.Money, bool) {
+	minor, err := money.ParseMinor(text, currency.Decimals(code))
+	return money.New(minor, code), err == nil
+}
+
+// typedDay reads a date field.
+func typedDay(text string) (time.Time, bool) {
+	day, err := time.Parse(dateInput, strings.TrimSpace(text))
+	return day, err == nil
+}
+
+// formID returns the id of what a form makes. It stays the same until that is saved, so that sending it
+// twice does it once.
+func formID(id string, keep func(string)) string {
+	if id == "" {
+		id = kernel.NewID()
+		keep(id)
+	}
+	return id
+}
+
+func holdingName(h investments.OldHolding) string {
+	if h.Name == "" {
+		return h.Ticker
+	}
+	return h.Name
+}
+
 // --- holding (security) card -----------------------------------------------------
 
-type holdingRowProps struct {
-	H         domain.Holding
-	Sym       string
-	Dec       int
-	WeightPct float64      // this holding's share of total securities value
-	OnClose   func(string) // mark the position sold (confirm + remove)
-	OnDelete  func(string) // remove an entered-in-error record
-	// OnPrice records a new price and the date it was true (FP-T2c). Nil leaves
-	// the row read-only.
-	OnPrice func(h domain.Holding, priceMinor int64, asOf time.Time)
-	// Base is the household's base currency, for the lot and sale forms.
-	Base string
-	// OnSaveHolding persists a holding whose purchase history changed (FP-T1d).
-	OnSaveHolding func(domain.Holding)
-	// OnSell records a disposal and what it left behind (FP-T1d).
-	OnSell func(h domain.Holding, sale taxlot.Sale, remaining []taxlot.Lot, when time.Time, method taxlot.Method)
-	// Income is what this position has paid out, and OnRecordIncome adds to it
-	// (FP-T1f).
-	Income         investincome.HoldingIncome
-	OnRecordIncome func(h domain.Holding, amountMinor int64, when time.Time, note string)
-}
+type holdingRowProps struct{ H investments.OldHolding }
 
 // holdingRow renders one security position as a card: a security-type badge + name/ticker,
 // the market value in the display serif, the gain/loss (toned) with return %, a shares ·
 // cost meta line, and a portfolio-weight bar. Its own component (stable per-row hooks).
 func holdingRow(props holdingRowProps) ui.Node {
 	h := props.H
-
-	// FP-T2c: the price editor. Until now a price change meant deleting the
-	// position and re-entering it, which loses the record and is enough friction
-	// that nobody does it — so a portfolio was stale by design and said nothing
-	// about it.
+	name := holdingName(h)
 	editID := uistate.UseHoldingPriceEdit()
 	priceS := uistate.UseHoldingPriceDraft()
 	asOfS := uistate.UseHoldingPriceAsOf()
-	pricing := editID.Get() == h.ID
+	sellOpen := uistate.UseHoldingSellOpen()
 	openPrice := func() {
-		priceS.Set(strconv.FormatFloat(
-			float64(h.CurrentPriceMinorPerShare)/float64(minorMul(props.Dec)), 'f', -1, 64))
-		asOfS.Set(time.Now().Format("2006-01-02"))
+		priceS.Set("")
+		if h.Price != nil {
+			priceS.Set(h.Price.Units.String())
+		}
+		asOfS.Set(h.Today.Format(dateInput))
 		editID.Set(h.ID)
 	}
 	onPriceIn := ui.UseEvent(func(v string) { priceS.Set(v) })
 	onAsOfIn := ui.UseEvent(func(v string) { asOfS.Set(v) })
 	cancelPrice := ui.UseEvent(Prevent(func() { editID.Set("") }))
-	sellOpen := uistate.UseHoldingSellOpen()
-	openSell := func() { sellOpen.Set(h.ID) }
-
 	savePrice := ui.UseEvent(Prevent(func() {
-		f, err := strconv.ParseFloat(strings.TrimSpace(priceS.Get()), 64)
-		if err != nil || f < 0 {
+		units, ok := typedDecimal(priceS.Get())
+		if !ok {
 			uistate.PostNotice(uistate.T("investments.priceRequired"), true)
 			return
 		}
-		// The as-of date defaults to today but is EDITABLE, because the price you
-		// are entering is often last night's close or a statement from last week,
-		// and stamping it "now" would quietly make stale data look fresh.
-		asOf := time.Now()
-		if d, derr := time.Parse("2006-01-02", strings.TrimSpace(asOfS.Get())); derr == nil {
-			asOf = d
+		// The day is EDITABLE, because the price is often last night's close or one of a
+		// statement from last week, and stamping it "now" would make stale data look fresh.
+		day, ok := typedDay(asOfS.Get())
+		if !ok {
+			day = h.Today
 		}
-		if props.OnPrice != nil {
-			props.OnPrice(h, int64(f*float64(minorMul(props.Dec))), asOf)
+		price := investments.NewPrice{SecurityID: h.Quote.SecurityID, Price: investments.Price{Units: units, Currency: h.Quote.Currency}, Shown: h.Quote.Price}
+		if changeInvestmentsNoticed(uistate.T("investments.priceSaved", name), func(ctx context.Context, api investments.API) (kernel.Receipt, error) {
+			return api.SetPrices(ctx, day, price)
+		}) {
+			editID.Set("")
 		}
-		editID.Set("")
 	}))
-	ph := portfolio.FromDomain(h)
-	valueMinor := portfolio.HoldingValueMinor(ph)
-	gainMinor := portfolio.UnrealizedGainMinor(ph)
-	retPct := portfolio.ReturnPct(ph)
-	tone := gainToneClass(gainMinor)
-
-	name := h.Name
-	if name == "" {
-		name = h.Ticker
-	}
-
-	var tickerChip ui.Node = Fragment()
-	if h.Ticker != "" {
-		tickerChip = Span(css.Class("inv-ticker"), h.Ticker)
-	}
-	var classChip ui.Node = Fragment()
-	if strings.TrimSpace(h.AssetClass) != "" {
-		classChip = Span(css.Class("inv-chip inv-class"), h.AssetClass)
-	}
-
-	w := props.WeightPct
-	if w > 100 {
-		w = 100
-	}
-	if w < 0 {
-		w = 0
-	}
 
 	return Div(css.Class("inv-card"), Attr("data-testid", "holding-"+h.ID), Attr("role", "listitem"),
 		Div(css.Class("inv-card-body"),
 			Div(css.Class("inv-head"),
-				Span(css.Class("inv-sec-badge inv-sec-"+string(h.SecurityType.Normalized())), securityTypeLabel(h.SecurityType)),
+				Span(css.Class("inv-sec-badge inv-sec-"+string(h.Type.Normalized())), holdingKindLabel(h)),
 				Span(css.Class("inv-name"), name),
-				tickerChip,
-				classChip,
+				If(h.Ticker != "", Span(css.Class("inv-ticker"), h.Ticker)),
+				If(h.Details.Class != investments.Unsorted && h.Type != "", Span(css.Class("inv-chip inv-class"), investClassLabel(h.Details.Class))),
 			),
-			Div(css.Class("inv-meta", tw.TextDim),
-				uistate.T("investments.sharesAt", fmtShares(h.Shares), fmtSignedMoney(h.CurrentPriceMinorPerShare, props.Sym, props.Dec)),
-				Span(css.Class("inv-sep"), " · "),
-				uistate.T("investments.costMeta", fmtSignedMoney(h.CostBasisMinor, props.Sym, props.Dec)),
+			Div(css.Class("inv-meta", tw.TextDim), holdingMeta(h),
 				Span(css.Class("inv-sep"), " · "),
 				holdingPriceAge(h),
 			),
-			If(pricing, Form(css.Class("inv-price-form"), Attr("data-testid", "holding-price-form-"+h.ID),
+			If(editID.Get() == h.ID, Form(css.Class("inv-price-form"), Attr("data-testid", "holding-price-form-"+h.ID),
 				OnSubmit(savePrice),
-				labeledField(uistate.T("investments.priceLabelPer", props.Sym),
-					Input(css.Class("field"), Type("number"), Step("0.01"), Attr("min", "0"),
+				labeledField(uistate.T("investments.priceLabelPer", currency.Symbol(h.Quote.Currency)),
+					Input(css.Class("field"), Type("number"), Step("any"), Attr("min", "0"),
 						Attr("data-testid", "holding-price-input-"+h.ID),
 						uiw.FieldValue(priceS.Get()), OnInput(onPriceIn))),
 				labeledField(uistate.T("investments.priceAsOfLabel"),
@@ -155,70 +138,121 @@ func holdingRow(props holdingRowProps) ui.Node {
 						OnClick(cancelPrice), uistate.T("action.cancel"))),
 			)),
 			// FP-T1d: purchase history, then the sale form it makes possible.
-			ui.CreateElement(holdingLotsPanel, holdingLotsProps{
-				H: h, Sym: props.Sym, Dec: props.Dec, Base: props.Base, OnSave: props.OnSaveHolding}),
+			ui.CreateElement(holdingLotsPanel, holdingPanelProps{H: h}),
 			// FP-T1f: what the position has paid out, and a way to record more.
-			ui.CreateElement(holdingIncomePanel, holdingIncomeProps{
-				H: h, Sym: props.Sym, Dec: props.Dec, Base: props.Base,
-				Income: props.Income, OnRecord: props.OnRecordIncome}),
-			ui.CreateElement(holdingSellForm, holdingSellProps{
-				H: h, Sym: props.Sym, Dec: props.Dec, Base: props.Base, OnSell: props.OnSell}),
-			Div(css.Class("inv-weight"),
-				Div(css.Class("inv-weight-track"),
-					Div(css.Class("inv-weight-fill"), Attr("style", fmt.Sprintf("width:%.1f%%", w)))),
-				Span(css.Class("inv-weight-label", tw.TextDim), fmt.Sprintf("%.1f%%", props.WeightPct)),
-			),
+			ui.CreateElement(holdingIncomePanel, holdingPanelProps{H: h}),
+			ui.CreateElement(holdingSellForm, holdingPanelProps{H: h}),
+			holdingWeight(h),
 		),
 		Div(css.Class("inv-side"),
-			Span(css.Class("inv-value", tw.FontDisplay), fmtSignedMoney(valueMinor, props.Sym, props.Dec)),
-			Div(ClassStr("inv-gain "+tw.ColorClass(tone)),
-				Span(fmtSignedMoney(gainMinor, props.Sym, props.Dec)),
-				Span(css.Class("inv-gain-pct"), fmt.Sprintf(" (%.2f%%)", retPct)),
-			),
-			// The app-standard ⋯ menu (was an instant-delete ×): closing marks the
-			// position sold; deleting removes an entered-in-error record. Both
-			// confirm before touching anything.
-			uiw.KebabMenu(uiw.KebabMenuProps{
-				ID:           "holding-menu-" + h.ID,
-				AriaLabel:    uistate.T("investments.holdingMenuAria"),
-				ToggleTestID: "holding-menu-btn-" + h.ID,
-				Items: []ui.Node{
-					Button(css.Class("add-item"), Type("button"), Attr("role", "menuitem"),
-						Attr("data-testid", "holding-price-"+h.ID),
-						Title(uistate.T("investments.updatePrice")),
-						OnClick(openPrice),
-						uistate.T("investments.updatePrice")),
-					// FP-T1d: recording a sale comes BEFORE closing in the menu,
-					// because it is what closing should almost always have been —
-					// closing throws the gain away, recording keeps it.
-					Button(css.Class("add-item"), Type("button"), Attr("role", "menuitem"),
-						Attr("data-testid", "holding-sell-"+h.ID),
-						Title(uistate.T("sell.recordSale")),
-						OnClick(openSell),
-						uistate.T("sell.recordSale")),
-					Button(css.Class("add-item"), Type("button"), Attr("role", "menuitem"),
-						Attr("data-testid", "holding-close-"+h.ID),
-						Title(uistate.T("investments.closePosition")),
-						OnClick(func() {
-							if props.OnClose != nil {
-								props.OnClose(h.ID)
-							}
-						}),
-						uistate.T("investments.closePosition")),
-					Button(css.Class("add-item"), Type("button"), Attr("role", "menuitem"),
-						Attr("data-testid", "holding-del-"+h.ID),
-						Attr("aria-label", fmt.Sprintf(uistate.T("investments.deleteHoldingAria"), name)),
-						Title(uistate.T("investments.deleteHoldingItem")),
-						OnClick(func() {
-							if props.OnDelete != nil {
-								props.OnDelete(h.ID)
-							}
-						}),
-						uistate.T("investments.deleteHoldingItem")),
-				},
-			}),
+			Span(css.Class("inv-value", tw.FontDisplay), fmtKnown(h.Value, uistate.T("investments.valueUnknown"))),
+			holdingGain(h),
+			If(!h.Unclear, holdingMenu(h, openPrice, func() { sellOpen.Set(h.ID) })),
 		),
 	)
+}
+
+// holdingMeta says how many shares there are, at which price, and what they cost.
+func holdingMeta(h investments.OldHolding) ui.Node {
+	if h.Unclear {
+		return Text(uistate.T("investments.unclearRow"))
+	}
+	price := uistate.T("investments.priceUnknown")
+	if h.Price != nil {
+		price = fmtSharePrice(*h.Price)
+	}
+	if h.Expired {
+		price = uistate.T("investments.expiredOn", h.Expires.Format("2 Jan 2006"))
+	}
+	cost := uistate.T("investments.costUnknown")
+	if h.Cost != nil {
+		cost = uistate.T("investments.costMeta", fmtSigned(*h.Cost))
+	}
+	return Fragment(Text(uistate.T("investments.sharesAt", h.Shares.String(), price)), Span(css.Class("inv-sep"), " · "), Text(cost))
+}
+
+// holdingGain is what the holding gained or lost since it was bought, when that is known.
+func holdingGain(h investments.OldHolding) ui.Node {
+	if h.Gain == nil {
+		return Fragment()
+	}
+	percent := ""
+	if h.Percent != nil {
+		percent = fmt.Sprintf(" (%d%%)", *h.Percent)
+		if h.Gain.IsNegative() {
+			percent = fmt.Sprintf(" (−%d%%)", *h.Percent)
+		}
+	}
+	return Div(ClassStr("inv-gain "+tw.ColorClass(gainToneClass(h.Gain.Amount))),
+		Span(fmtSigned(*h.Gain)), Span(css.Class("inv-gain-pct"), percent))
+}
+
+// holdingWeight is the part of the holding in everything that is held.
+func holdingWeight(h investments.OldHolding) ui.Node {
+	if h.Tenths == nil {
+		return Fragment()
+	}
+	weight := fmtTenths(*h.Tenths)
+	return Div(css.Class("inv-weight"),
+		Div(css.Class("inv-weight-track"), Div(css.Class("inv-weight-fill"), Attr("style", "width:"+weight))),
+		Span(css.Class("inv-weight-label", tw.TextDim), weight))
+}
+
+// removeHolding asks before a holding is deleted.
+func removeHolding(h investments.OldHolding, question, button string, destructive bool) {
+	name := holdingName(h)
+	uistate.ConfirmModalLabeled(question, button, destructive, func(ok bool) {
+		if ok {
+			changeInvestmentsNoticed(uistate.T("investments.removed", name), func(ctx context.Context, api investments.API) (kernel.Receipt, error) {
+				return api.Remove(ctx, h.ID)
+			})
+		}
+	})
+}
+
+// holdingMenu is the app-standard ⋯ menu. Recording a sale comes before closing, because closing
+// throws the gain away and recording keeps it.
+func holdingMenu(h investments.OldHolding, openPrice, openSell func()) ui.Node {
+	name := holdingName(h)
+	item := func(id, title string, run func()) ui.Node {
+		return Button(css.Class("add-item"), Type("button"), Attr("role", "menuitem"),
+			Attr("data-testid", id+h.ID), Title(title), OnClick(run), title)
+	}
+	return uiw.KebabMenu(uiw.KebabMenuProps{
+		ID:           "holding-menu-" + h.ID,
+		AriaLabel:    uistate.T("investments.holdingMenuAria"),
+		ToggleTestID: "holding-menu-btn-" + h.ID,
+		Items: []ui.Node{
+			If(!h.Expired, item("holding-price-", uistate.T("investments.updatePrice"), openPrice)),
+			item("holding-sell-", uistate.T("sell.recordSale"), openSell),
+			item("holding-close-", uistate.T("investments.closePosition"), func() {
+				removeHolding(h, uistate.T("investments.closeConfirm", name), uistate.T("investments.closeConfirmBtn"), false)
+			}),
+			item("holding-del-", uistate.T("investments.deleteHoldingItem"), func() {
+				removeHolding(h, uistate.T("investments.deleteConfirm", name), uistate.T("investments.deleteHolding"), true)
+			}),
+		},
+	})
+}
+
+// holdingPriceAge states when the holding's price was last true (FP-T2c).
+//
+// An unrecorded date reads as "price date not recorded", not as a blank and
+// certainly not as today. A price that is too old to be trusted silently raises
+// its voice, because a stale portfolio looks exactly like a fresh one.
+func holdingPriceAge(h investments.OldHolding) ui.Node {
+	if h.Price == nil {
+		return Fragment()
+	}
+	text := uistate.T("investments.priceNoDate")
+	if !h.Priced.IsZero() {
+		text = uistate.T("investments.pricedOn", h.Priced.Format("2 Jan 2006"))
+	}
+	class := "inv-price-age"
+	if h.Old {
+		class += " is-stale"
+	}
+	return Span(ClassStr(class), Attr("data-testid", "holding-price-age-"+h.ID), text)
 }
 
 // --- add-holding form ------------------------------------------------------------
@@ -229,32 +263,21 @@ type InvestAddFormProps struct {
 }
 
 // InvestAddForm is the "Add a security" form shown inside the shell-root flip modal
-// (InvestAddHost): pick the investment account + security type, then enter ticker / name /
-// shares / cost / price. Saving adds the holding and clears the fields so several can be
-// entered in a row (with a brief confirmation); Cancel calls OnDone to close. Its own
-// component so its many input hooks sit at stable positions, and it reads the accounts +
-// base currency itself so the host stays a thin wrapper.
+// (InvestAddHost). Saving adds the holding and clears the fields so several can be
+// entered in a row (with a brief confirmation); Cancel calls OnDone to close.
 func InvestAddForm(props InvestAddFormProps) ui.Node {
-	app := appstate.Default
-	base := "USD"
 	var accounts []domain.Account
-	if app != nil {
-		if b := app.Settings().BaseCurrency; b != "" {
-			base = b
-		}
+	if app := appstate.Default; app != nil {
 		accounts = investAccountsOf(app)
 	}
-	sym := currency.Symbol(base)
-	dec := currency.Decimals(base)
-
+	idS := ui.UseState("")
 	acctS := ui.UseState("")
-	typeS := ui.UseState(string(domain.SecurityStock))
+	classS := ui.UseState("")
 	tickerS := ui.UseState("")
 	nameS := ui.UseState("")
 	sharesS := ui.UseState("")
 	costS := ui.UseState("")
 	priceS := ui.UseState("")
-	classS := ui.UseState("")
 	errS := ui.UseState("")
 	savedS := ui.UseState("")
 
@@ -263,72 +286,38 @@ func InvestAddForm(props InvestAddFormProps) ui.Node {
 	onShares := ui.UseEvent(func(v string) { sharesS.Set(v) })
 	onCost := ui.UseEvent(func(v string) { costS.Set(v) })
 	onPrice := ui.UseEvent(func(v string) { priceS.Set(v) })
-	onClass := ui.UseEvent(func(v string) { classS.Set(v) })
 
 	// Default the account to the first one when unset.
-	acct := acctS.Get()
-	if acct == "" && len(accounts) > 0 {
-		acct = accounts[0].ID
+	var account domain.Account
+	for i, a := range accounts {
+		if i == 0 || a.ID == acctS.Get() {
+			account = a
+		}
 	}
 
 	onSave := ui.UseEvent(Prevent(func() {
-		app := appstate.Default
-		if app == nil {
+		draft := investments.Draft{ID: formID(idS.Get(), idS.Set), AccountID: account.ID, Details: investments.Details{
+			Ticker: tickerS.Get(), Name: nameS.Get(), Class: investments.Class(classS.Get()),
+		}}
+		if problem := fillDraft(&draft, account.Currency, sharesS.Get(), costS.Get(), priceS.Get()); problem != "" {
+			errS.Set(problem)
 			return
 		}
-		aid := acct
-		if aid == "" {
-			errS.Set(uistate.T("investments.accountRequired"))
-			return
-		}
-		name := strings.TrimSpace(nameS.Get())
+		name := strings.TrimSpace(draft.Name)
 		if name == "" {
-			errS.Set(uistate.T("investments.nameRequired"))
+			name = strings.TrimSpace(draft.Ticker)
+		}
+		added := uistate.T("investments.added", name)
+		if problem := changeInvestments(added, func(ctx context.Context, api investments.API) (kernel.Receipt, error) {
+			return api.Add(ctx, draft)
+		}); problem != "" {
+			errS.Set(problem)
 			return
 		}
-		sharesF, err := strconv.ParseFloat(strings.TrimSpace(sharesS.Get()), 64)
-		if err != nil || sharesF <= 0 {
-			errS.Set(uistate.T("investments.sharesRequired"))
-			return
+		for _, field := range []ui.State[string]{idS, tickerS, nameS, sharesS, costS, priceS, classS, errS} {
+			field.Set("")
 		}
-		mul := int64(1)
-		for range dec {
-			mul *= 10
-		}
-		costF, err2 := strconv.ParseFloat(strings.TrimSpace(costS.Get()), 64)
-		if err2 != nil || costF < 0 {
-			errS.Set(uistate.T("investments.costRequired"))
-			return
-		}
-		priceF, err3 := strconv.ParseFloat(strings.TrimSpace(priceS.Get()), 64)
-		if err3 != nil || priceF < 0 {
-			errS.Set(uistate.T("investments.priceRequired"))
-			return
-		}
-		h := domain.Holding{
-			ID:                        id.NewWithPrefix("hld"),
-			AccountID:                 aid,
-			Ticker:                    strings.TrimSpace(tickerS.Get()),
-			Name:                      name,
-			Shares:                    sharesF,
-			CostBasisMinor:            int64(costF * float64(mul)),
-			CurrentPriceMinorPerShare: int64(priceF * float64(mul)),
-			AssetClass:                strings.TrimSpace(classS.Get()),
-			SecurityType:              domain.SecurityType(typeS.Get()),
-		}
-		if saveErr := app.PutHolding(h); saveErr != nil {
-			errS.Set(saveErr.Error())
-			return
-		}
-		uistate.BumpDataRevision()
-		tickerS.Set("")
-		nameS.Set("")
-		sharesS.Set("")
-		costS.Set("")
-		priceS.Set("")
-		classS.Set("")
-		errS.Set("")
-		savedS.Set(fmt.Sprintf(uistate.T("investments.addedFlash"), name))
+		savedS.Set(uistate.T("investments.addedFlash", name))
 	}))
 	cancel := ui.UseEvent(Prevent(func() {
 		if props.OnDone != nil {
@@ -336,6 +325,11 @@ func InvestAddForm(props InvestAddFormProps) ui.Node {
 		}
 	}))
 
+	symbol := currency.Symbol(account.Currency)
+	number := func(id, placeholder string, value ui.State[string], onInput ui.Handler) ui.Node {
+		return Input(css.Class("field"), Type("number"), Attr("min", "0"), Step("any"), Attr("data-testid", id),
+			Placeholder(placeholder), OnInput(onInput), uiw.FieldValue(value.Get()))
+	}
 	form := Form(css.Class("inv-add-form"), OnSubmit(onSave),
 		Div(css.Class("form-grid"),
 			labeledField(uistate.T("investments.accountLabel"),
@@ -343,13 +337,13 @@ func InvestAddForm(props InvestAddFormProps) ui.Node {
 					ID:       "hld-account",
 					Label:    uistate.T("investments.accountLabel"),
 					Accounts: accounts,
-					Selected: acct,
+					Selected: account.ID,
 					OnChange: func(id string) { acctS.Set(id) },
 					TestID:   "hld-account",
 				})),
-			labeledField(uistate.T("investments.securityTypeLabel"),
-				uiw.SelectInput(uiw.SelectInputProps{Options: securityTypeOptions(), Selected: typeS.Get(),
-					OnChange: func(v string) { typeS.Set(v) }, AriaLabel: uistate.T("investments.securityTypeLabel"),
+			labeledField(uistate.T("investments.class"),
+				uiw.SelectInput(uiw.SelectInputProps{Options: investClassOptions(), Selected: classS.Get(),
+					OnChange: func(v string) { classS.Set(v) }, AriaLabel: uistate.T("investments.class"),
 					TestID: "hld-type"})),
 			labeledField(uistate.T("investments.tickerLabel"),
 				Input(css.Class("field"), Type("text"), Attr("data-testid", "hld-ticker"),
@@ -358,18 +352,13 @@ func InvestAddForm(props InvestAddFormProps) ui.Node {
 				Input(css.Class("field"), Type("text"), Attr("data-testid", "hld-name"),
 					Placeholder(uistate.T("investments.namePlaceholder")), OnInput(onName), uiw.FieldValue(nameS.Get()))),
 			labeledField(uistate.T("investments.sharesLabel"),
-				Input(css.Class("field"), Type("number"), Attr("min", "0"), Step("any"), Attr("data-testid", "hld-shares"),
-					Placeholder(uistate.T("investments.sharesPlaceholder")), OnInput(onShares), uiw.FieldValue(sharesS.Get()))),
-			labeledField(fmt.Sprintf(uistate.T("investments.costBasisLabel"), sym),
-				Input(css.Class("field"), Type("number"), Attr("min", "0"), Step("any"), Attr("data-testid", "hld-cost"),
-					Placeholder(fmt.Sprintf(uistate.T("investments.costBasisPlaceholder"), sym)), OnInput(onCost), uiw.FieldValue(costS.Get()))),
-			labeledField(fmt.Sprintf(uistate.T("investments.priceLabel"), sym),
-				Input(css.Class("field"), Type("number"), Attr("min", "0"), Step("any"), Attr("data-testid", "hld-price"),
-					Placeholder(fmt.Sprintf(uistate.T("investments.pricePlaceholder"), sym)), OnInput(onPrice), uiw.FieldValue(priceS.Get()))),
-			labeledField(uistate.T("investments.assetClassLabel"),
-				Input(css.Class("field"), Type("text"), Attr("data-testid", "hld-class"),
-					Placeholder(uistate.T("investments.assetClassPlaceholder")), OnInput(onClass), uiw.FieldValue(classS.Get()))),
+				number("hld-shares", uistate.T("investments.sharesPlaceholder"), sharesS, onShares)),
+			labeledField(uistate.T("investments.costBasisLabel", symbol),
+				number("hld-cost", uistate.T("investments.costBasisPlaceholder", symbol), costS, onCost)),
+			labeledField(uistate.T("investments.priceLabel", symbol),
+				number("hld-price", uistate.T("investments.pricePlaceholder", symbol), priceS, onPrice)),
 		),
+		P(css.Class("t-caption", tw.TextDim), uistate.T("investments.costOptional")),
 		If(errS.Get() != "", P(css.Class("err"), Attr("role", "alert"), errS.Get())),
 		If(errS.Get() == "" && savedS.Get() != "", P(ClassStr("t-caption "+tw.ColorClass("text-up")), Attr("role", "status"), savedS.Get())),
 		Div(css.Class("modal-sticky-foot"),
@@ -380,41 +369,26 @@ func InvestAddForm(props InvestAddFormProps) ui.Node {
 	return Div(css.Class("inv-add-modal"), Attr("data-testid", "invest-add-form"), form)
 }
 
-// minorMul is 10^dec — the multiplier between a major-unit price and minor units.
-func minorMul(dec int) int64 {
-	mul := int64(1)
-	for range dec {
-		mul *= 10
+// fillDraft reads the numbers of the form. A cost or a price that was left empty is not known, which is
+// not the same as zero.
+func fillDraft(draft *investments.Draft, code, shares, cost, price string) string {
+	var ok bool
+	if draft.Shares, ok = typedDecimal(shares); !ok {
+		return uistate.T("investments.sharesRequired")
 	}
-	return mul
+	if strings.TrimSpace(cost) != "" {
+		paid, ok := typedAmount(cost, code)
+		if !ok {
+			return uistate.T("investments.costRequired")
+		}
+		draft.Paid = &paid
+	}
+	if strings.TrimSpace(price) != "" {
+		units, ok := typedDecimal(price)
+		if !ok {
+			return uistate.T("investments.priceRequired")
+		}
+		draft.Price = &investments.Price{Units: units, Currency: code}
+	}
+	return ""
 }
-
-// holdingPriceAge states when the holding's price was last true (FP-T2c).
-//
-// An unrecorded date reads as "price date not recorded", not as a blank and
-// certainly not as today. A price with an unknown age and a price from this
-// morning are different claims about the same number, and every value, weight
-// and return on this page is computed from it — a portfolio priced two years ago
-// is wrong in a way nothing downstream can detect.
-//
-// Past a threshold the line raises its voice, because the failure mode here is
-// silent: a stale portfolio looks exactly like a fresh one.
-func holdingPriceAge(h domain.Holding) ui.Node {
-	if h.PriceAsOf.IsZero() {
-		return Span(css.Class("inv-price-age"), Attr("data-testid", "holding-price-age-"+h.ID),
-			uistate.T("investments.priceNoDate"))
-	}
-	days := int(time.Since(h.PriceAsOf).Hours() / 24)
-	cls := "inv-price-age"
-	if days > holdingPriceStaleDays {
-		cls = "inv-price-age is-stale"
-	}
-	return Span(css.Class(cls), Attr("data-testid", "holding-price-age-"+h.ID),
-		uistate.T("investments.pricedOn", h.PriceAsOf.Format("2 Jan 2006")))
-}
-
-// holdingPriceStaleDays is when a price stops being worth trusting silently.
-//
-// Thirty days: long enough that a household pricing monthly from a statement is
-// not nagged, short enough that a quarter-old price cannot pass as current.
-const holdingPriceStaleDays = 30

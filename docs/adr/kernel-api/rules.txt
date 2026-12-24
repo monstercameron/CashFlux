@@ -1,0 +1,306 @@
+The exported API of internal/kernel/rules. Written by: go run ./tools/kernelgate -update
+
+const AccountGone
+const Always
+const CategoryGone
+const Change
+const ComingIn
+const Double
+const EitherWay
+const Every
+const Fill
+const GoingOut
+const Hidden
+const KeptAbove
+const KeptBelow
+const KeptDetail
+const KeptName
+const KeptOther
+const KeptText
+const KeptUnknown
+const KeptUnlike
+const LastTwelveMonths
+const Leave
+const MemberGone
+const NoRules
+const Nothing
+const PartHand
+const PartOpen
+const PartOthers
+const PartRule
+const ProblemAccount
+const ProblemAmount
+const ProblemCategory
+const ProblemCurrency
+const ProblemDoes
+const ProblemKept
+const ProblemLastDay
+const ProblemLimits
+const ProblemMember
+const ProblemNameTaken
+const ProblemOrder
+const ProblemPays
+const ProblemRaw
+const ProblemShown
+const Some
+const ThisYear
+const Unreadable
+const Waiting
+func Invariants() []kernel.Hook
+func New(k *kernel.Kernel) API
+func Reactions() []kernel.Hook
+type API interface {
+// Page returns the rules in the order they run.
+Page(ctx context.Context, view View) (Page, error)
+// Rule returns one rule with the newest transactions it decided, limit of them at most.
+Rule(ctx context.Context, id string, limit int) (Details, error)
+// Form returns what the form shows: a rule to edit, or a new one filled in from the seed.
+Form(ctx context.Context, seed Seed) (Form, error)
+// Try says what a draft fits and what saving it would do. It needs a text or a limit, not yet
+// anything to do, and refuses the rest with the same problems as Add and Edit.
+Try(ctx context.Context, draft Draft) (Trial, error)
+// TryPast says what FilePast would do.
+TryPast(ctx context.Context, past Past) (PastTrial, error)
+
+// Add creates a rule right above the first one that would keep it from ever deciding anything,
+// else after all others.
+Add(ctx context.Context, draft Draft) (kernel.Receipt, error)
+// Edit replaces a rule. It keeps its place.
+Edit(ctx context.Context, draft Draft) (kernel.Receipt, error)
+// Remove deletes a rule. What it has filed stays as it is.
+Remove(ctx context.Context, id string) (kernel.Receipt, error)
+// Move puts a rule right before another one, or after all others when beforeID is empty.
+Move(ctx context.Context, id, beforeID string) (kernel.Receipt, error)
+// FilePast uses one rule or all of them on saved transactions.
+FilePast(ctx context.Context, past Past) (kernel.Receipt, error)
+// Accept adds a suggested rule under the given id.
+Accept(ctx context.Context, key, id string) (kernel.Receipt, error)
+// Dismiss hides a suggestion for thirty days.
+Dismiss(ctx context.Context, key string) (kernel.Receipt, error)
+
+// Names returns the merchant names the household chose, by the name shown.
+Names(ctx context.Context, search string) (Names, error)
+// Name returns one of them, or what the form for a new one offers when the id is empty.
+Name(ctx context.Context, id string) (NameDetails, error)
+// TryName returns how many transactions a name changes the look of.
+TryName(ctx context.Context, name NameDraft) (int, error)
+// SaveName creates or changes a name. No transaction changes.
+SaveName(ctx context.Context, name NameDraft) (kernel.Receipt, error)
+// RemoveName deletes a name. Its transactions show the statement's again.
+RemoveName(ctx context.Context, id string) (kernel.Receipt, error)
+}
+type Case string
+type CategoryChoice struct {
+ID, Pathstring
+Kinddomain.CategoryKind
+}
+type Changed struct {
+TransactionTransaction
+DoesDoes
+}
+type Choice struct {
+ID, Namestring
+Gonebool
+}
+type Details struct {
+Row
+// Total is how many transactions it decides something about in all, and Last the day of the
+// newest.
+Totalint
+Lasttime.Time
+// Transactions are those of the last 12 months, newest first; Count is how many there are.
+Transactions[]Transaction
+Countint
+}
+type Does struct {
+Category, Member, PaysChoice
+Tags[]string
+Renamestring
+Reviewed, LeaveOutbool
+}
+type Draft struct {
+// ID comes from kernel.NewID when the form opens.
+IDstring
+Stampkernel.Stamp
+Textstring
+Exactbool
+FlowFlow
+// From and To are in Currency.
+From, To*money.Money
+Currencystring
+AccountIDstring
+FirstDay, LastDaytime.Time
+// Kept are the ids of the limits to keep.
+Kept[]string
+// Category is an id, or the name of a new category.
+Categorystring
+Tags[]string
+Renamestring
+MemberIDstring
+PaysIDstring
+Reviewed, LeaveOutbool
+// Past says what to do with saved transactions, all the way back.
+PastHow
+}
+type EarlierName struct {
+Namestring
+Untiltime.Time
+}
+type Flow = rules.Flow
+type Form struct {
+DraftDraft
+Merchants[]Choice
+Accounts[]Choice
+Members[]Choice
+Categories[]CategoryChoice
+Currencies[]string
+Kept[]Kept
+}
+type How string
+type Kept struct {
+IDstring
+KindKeptKind
+Textstring
+Amount*money.Money
+}
+type KeptKind = rules.KeptKind
+type Limits struct {
+// Exact wants Text to be the merchant's whole name.
+Exactbool
+FlowFlow
+From, To*money.Money
+AccountChoice
+FirstDay, LastDaytime.Time
+// Kept are limits the form has no field for.
+Kept[]Kept
+}
+type NameDetails struct {
+DraftNameDraft
+Earlier[]EarlierName
+Merchants[]Choice
+}
+type NameDraft struct {
+IDstring
+Stampkernel.Stamp
+// Raw is the name on statements; it cannot change afterwards.
+Raw, Shownstring
+}
+type NameRow struct {
+IDstring
+Raw, Shownstring
+Transactionsint
+}
+type Names struct {
+CanEditbool
+Count, Matchingint
+Names[]NameRow
+}
+type Page struct {
+Today, Sincetime.Time
+CanEditbool
+StandingStanding
+// Count is the number of all rules, Matching of those in the view.
+Count, Matchingint
+Rules[]Row
+// Troubles is about all rules, worst first.
+Troubles[]Trouble
+// Suggestions are the rules worth adding, best supported first.
+Suggestions[]Suggestion
+// Categories are those that rules file into.
+Categories[]Choice
+}
+type Part struct {
+KindPartKind
+// RuleID, Text and Category are those of the rule of a PartRule.
+RuleID, Textstring
+CategoryChoice
+// Rules is how many rules a PartOthers stands for.
+Rulesint
+Countint
+}
+type PartKind string
+type Past struct {
+RuleIDstring
+SinceSince
+HowHow
+}
+type PastTrial struct {
+// Changes is how many change, and Replaced how many of them go to another category.
+Changes, Replacedint
+// Categories is in how many categories they are now, 0 below three.
+Categoriesint
+// Fillable is how many Fill would change, whatever How says.
+Fillableint
+// List are the Changes, newest first, all of them.
+List[]Changed
+}
+type Row struct {
+IDstring
+Stampkernel.Stamp
+// Text is what a transaction has to say, "" when only the limits count. It is looked for at the
+// start of a word in the payee, in that without what a card processor adds, in the name it is
+// shown under and in the description. Older rules may also find it inside a word of the payee.
+Textstring
+LimitsLimits
+DoesDoes
+// Decided is how many transactions of the last 12 months it decides something about.
+Decidedint
+Trouble*Trouble
+// Up, Down and Top are what to give to Move as beforeID, nil where it cannot go.
+Up, Down, Top*string
+}
+type Seed struct {
+RuleIDstring
+TransactionIDstring
+Text, CategoryIDstring
+}
+type Since string
+type Standing struct {
+CaseCase
+// Covered of the Counted transactions get their category from a rule, whether or not somebody
+// changed it later. A category that is chosen because of its name alone does not count.
+Covered, Countedint
+// Uncategorized is how many of them have no category now, or a part without one.
+Uncategorizedint
+// Fillable is how many of the Uncategorized get a category from FilePast with Fill and all rules.
+Fillableint
+// Ready is the number of suggestions.
+Readyint
+// Parts say where the categories come from, in the order of PartKind. Their Counts add up to
+// Counted, and none of them is 0.
+Parts[]Part
+}
+type Suggestion struct {
+Key, Textstring
+CategoryChoice
+Agree, Seenint
+}
+type Transaction struct {
+ID, Payeestring
+Daytime.Time
+Amountmoney.Money
+// Category is the present one. A split has none of its own.
+CategoryChoice
+Splitbool
+}
+type Trial struct {
+// Fits is how many transactions of the last 12 months it fits, and Names up to three merchants.
+Fitsint
+Names[]string
+// Fitting are the Fits, newest first, all of them.
+Fitting[]Transaction
+// Above is the text of the rule it goes above.
+Abovestring
+PastPastTrial
+}
+type Trouble struct {
+KindTroubleKind
+RuleID, Rulestring
+OtherID, Otherstring
+}
+type TroubleKind string
+type View struct {
+// Search looks in everything a row says about the rule.
+Searchstring
+CategoryIDstring
+}

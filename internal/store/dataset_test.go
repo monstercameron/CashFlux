@@ -4,9 +4,11 @@ package store
 
 import (
 	"bytes"
+	"errors"
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/customfields"
 	"github.com/monstercameron/CashFlux/internal/dashlayout"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -84,7 +86,7 @@ func sampleDataset() Dataset {
 		}},
 		Settings: Settings{
 			BaseCurrency:       "USD",
-			FXRates:            map[string]float64{"EUR": 1.1},
+			FXRates:            currency.Quotes(map[string]float64{"EUR": 1.1}),
 			OpenAIModel:        "gpt-x",
 			FreshnessOverrides: map[string]int{"savings": 60},
 		},
@@ -131,7 +133,7 @@ func TestExportImportRoundTrip(t *testing.T) {
 	if imported.Accounts[0].Custom["nickname"] != "main" {
 		t.Errorf("custom field lost: %v", imported.Accounts[0].Custom)
 	}
-	if imported.Settings.BaseCurrency != "USD" || imported.Settings.FXRates["EUR"] != 1.1 {
+	if imported.Settings.BaseCurrency != "USD" || imported.Settings.FXRates["EUR"].String() != "1.1" {
 		t.Errorf("settings lost: %+v", imported.Settings)
 	}
 	if len(imported.Transactions) != 1 || len(imported.Transactions[0].Attachments) != 1 ||
@@ -209,9 +211,9 @@ func TestExportImportRoundTrip(t *testing.T) {
 }
 
 func TestImportRejectsNewerSchema(t *testing.T) {
-	future := []byte(`{"schemaVersion": 9999}`)
-	if _, err := Import(future); err == nil {
-		t.Error("expected error importing a newer schema version")
+	future := []byte(`{"schemaVersion": 4}`)
+	if _, err := Import(future); !errors.Is(err, ErrNewer) {
+		t.Errorf("a household of the next version: %v", err)
 	}
 }
 

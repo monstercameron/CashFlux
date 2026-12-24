@@ -3,6 +3,9 @@
 package smoothing
 
 import (
+	"os"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -25,25 +28,102 @@ func date(y int, m time.Month, d int) time.Time {
 	return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
 }
 
-func TestMonthlyAccrual(t *testing.T) {
-	tests := []struct {
-		name string
-		r    domain.Recurring
-		want int64
-	}{
-		{"annual $600 -> $50/mo", rec(domain.CadenceYearly, -60000, date(2026, 6, 1), true), 5000},
-		{"quarterly $300 -> $100/mo", rec(domain.CadenceQuarterly, -30000, date(2026, 6, 1), true), 10000},
-		{"annual flag off -> 0", rec(domain.CadenceYearly, -60000, date(2026, 6, 1), false), 0},
-		{"monthly with flag -> 0 (no off periods)", rec(domain.CadenceMonthly, -5000, date(2026, 6, 1), true), 0},
-		{"weekly with flag -> 0", rec(domain.CadenceWeekly, -2000, date(2026, 6, 1), true), 0},
-		{"positive amount magnitude", rec(domain.CadenceYearly, 60000, date(2026, 6, 1), true), 5000},
+// The figures come from formal/lean/generate/Budgets.lean, whose definitions are the ones the
+// properties are proved about.
+func TestSetAsideMatchesTheProvedModel(t *testing.T) {
+	raw, err := os.ReadFile("../../formal/lean/vectors/set-aside.tsv")
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			if got := MonthlyAccrual(tt.r); got != tt.want {
-				t.Errorf("MonthlyAccrual = %d, want %d", got, tt.want)
+	count := 0
+	for line := range strings.Lines(string(raw)) {
+		v := strings.FieldsFunc(strings.TrimSpace(line), func(r rune) bool { return r == '\t' || r == ',' })
+		numbers := make([]int64, len(v))
+		for i := range v {
+			if numbers[i], err = strconv.ParseInt(v[i], 10, 64); err != nil {
+				t.Fatal(err)
 			}
-		})
+		}
+		parts := numbers[1:]
+		cadence := map[int]domain.RecurringCadence{3: domain.CadenceQuarterly, 12: domain.CadenceYearly}[len(parts)]
+		for i := range 24 {
+			start := date(2027, time.January, 1).AddDate(0, i, 0)
+			got, err := SetAside(money.New(numbers[0], "USD"), cadence, start, start.AddDate(0, 1, 0))
+			if want := money.New(parts[i%len(parts)], "USD"); err != nil || got != want {
+				t.Fatalf("%d, %s, %s: %v, %v, want %v", numbers[0], cadence, start.Format(time.DateOnly), got, err, want)
+			}
+		}
+		count++
+	}
+	if count < 1000 {
+		t.Fatalf("only %d amounts", count)
+	}
+}
+
+// Weeks, pay cycles and months all put aside the whole bill by the time it is due again.
+func TestSetAsideAddsUp(t *testing.T) {
+	for _, tt := range []struct {
+		amount  int64
+		cadence domain.RecurringCadence
+		cycle   int
+	}{{120000, domain.CadenceYearly, 12}, {10001, domain.CadenceYearly, 12}, {100, domain.CadenceQuarterly, 3}, {1, domain.CadenceYearly, 12}, {1<<63 - 1, domain.CadenceYearly, 12}} {
+		for _, days := range []int{1, 7, 14, 31, 100} {
+			start := date(2027, time.February, 1)
+			end := start.AddDate(0, tt.cycle, 0)
+			total := money.Zero("USD")
+			for from := start; from.Before(end); from = from.AddDate(0, 0, days) {
+				to := from.AddDate(0, 0, days)
+				if to.After(end) {
+					to = end
+				}
+				part, err := SetAside(money.New(tt.amount, "USD"), tt.cadence, from, to)
+				if err != nil || part.IsNegative() {
+					t.Fatalf("%v, %v", part, err)
+				}
+				if total, err = total.Add(part); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if total.Amount != tt.amount {
+				t.Errorf("%d in steps of %d days: put %d aside", tt.amount, days, total.Amount)
+			}
+		}
+	}
+}
+
+// Budget months that start on the 11th differ by what February's length makes of a day, and still
+// nothing is lost between them: together they are what the whole stretch sets aside.
+func TestSetAsideLosesNothingBetweenPeriods(t *testing.T) {
+	bill := money.New(10001, "USD")
+	start := date(2027, time.February, 11)
+	total := money.Zero("USD")
+	for i := range 48 {
+		part, err := SetAside(bill, domain.CadenceYearly, start.AddDate(0, i, 0), start.AddDate(0, i+1, 0))
+		if err != nil || part.Amount < 780 || part.Amount > 890 {
+			t.Fatalf("month %d: %v, %v", i, part, err)
+		}
+		if total, err = total.Add(part); err != nil {
+			t.Fatal(err)
+		}
+	}
+	whole, err := SetAside(bill, domain.CadenceYearly, start, start.AddDate(4, 0, 0))
+	if err != nil || total != whole || whole.Amount != 4*bill.Amount {
+		t.Errorf("months add up to %v, four years are %v, %v", total, whole, err)
+	}
+}
+
+func TestSetAsideOutsideOfItsRange(t *testing.T) {
+	start := date(2027, time.March, 1)
+	for _, c := range []domain.RecurringCadence{domain.CadenceMonthly, domain.CadenceWeekly, ""} {
+		if got, err := SetAside(money.New(500, "EUR"), c, start, start.AddDate(1, 0, 0)); err != nil || got != money.Zero("EUR") {
+			t.Errorf("%s: %v, %v", c, got, err)
+		}
+	}
+	if got, err := SetAside(money.New(500, "EUR"), domain.CadenceYearly, start, start); err != nil || got != money.Zero("EUR") {
+		t.Errorf("no days: %v, %v", got, err)
+	}
+	if got, err := SetAside(money.New(1<<62, "EUR"), domain.CadenceYearly, start, start.AddDate(3, 0, 0)); err == nil {
+		t.Errorf("wrapped around to %v", got)
 	}
 }
 

@@ -4,6 +4,7 @@ package recurringview
 
 import (
 	"math"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -22,7 +23,7 @@ func TestBuildMonthlyFactsConvertBeforeCheckedAggregation(t *testing.T) {
 		{ID: "paused", Amount: money.New(2000, "USD"), Cadence: domain.CadenceMonthly, NextDue: noDueWindow, Paused: true},
 	}
 	model := Build(flows, now, "USD", currency.Rates{
-		Base: "USD", Rates: map[string]float64{"EUR": 1.5},
+		Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.5}),
 	})
 	if !model.MonthlyAvailable || model.MonthlyIn != 12000 || model.MonthlyOut != 1500 || model.MonthlyNet != 10500 {
 		t.Fatalf("monthly summary = %+v", model)
@@ -123,7 +124,7 @@ func TestBuildDoesNotMutateInputOrReorderTiedSourceRows(t *testing.T) {
 	}
 	before := append([]domain.Recurring(nil), flows...)
 	model := Build(flows, now, "USD", currency.Rates{Base: "USD"})
-	if flows[0] != before[0] || flows[1] != before[1] {
+	if !reflect.DeepEqual(flows, before) {
 		t.Fatal("Build mutated caller's schedule slice")
 	}
 	if model.Flows[0].Recurring.ID != "second" || model.Flows[1].Recurring.ID != "first" {

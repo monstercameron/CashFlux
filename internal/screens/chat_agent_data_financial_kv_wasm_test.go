@@ -13,7 +13,6 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/assistantdata"
-	"github.com/monstercameron/CashFlux/internal/benchseries"
 	"github.com/monstercameron/CashFlux/internal/reportsnap"
 	"github.com/monstercameron/CashFlux/internal/savedreports"
 	"github.com/monstercameron/CashFlux/internal/uistate"
@@ -142,9 +141,9 @@ func TestAssistantDataFinancialKVRetainsAllHistoryAndLargeReferenceDetails(t *te
 	assistantSetJSONKV(t, app, "cashflux:health:trend", health)
 	assistantSetJSONKV(t, app, "cashflux:saved-reports", reports)
 	assistantSetJSONKV(t, app, "cashflux:report-snapshots", snapshots)
-	series := benchseries.Series{Name: "Complete stored reference", Points: make([]benchseries.Point, benchseries.MaxPoints+1)}
+	series := assistantSeries{Name: "Complete stored reference", Points: make([]assistantPoint, 20001)}
 	for i := range series.Points {
-		series.Points[i] = benchseries.Point{Date: now, Value: float64(i)}
+		series.Points[i] = assistantPoint{Date: now, Value: float64(i)}
 	}
 	encoded, _ := json.Marshal(series)
 	if err := app.Store().SetSettingKV("cashflux:benchmark-series", string(encoded)); err != nil {
@@ -236,7 +235,7 @@ func TestAssistantDataFinancialKVSharedGettersPreserveLegacyDefaults(t *testing.
 	if c := uistate.RoundUpConfigGet(); c.Cadence != "monthly" || !c.Enabled {
 		t.Fatal(c)
 	}
-	if c := uistate.SweepConfigGet(); !c.Enabled || c.TargetGoalID != "archived-goal" {
+	if c, err := uistate.ParseSweepConfig(uistate.KVGet("cashflux:budgets:sweepconfig")); err != nil || !c.Enabled || c.TargetGoalID != "archived-goal" {
 		t.Fatal(c)
 	}
 	if p := uistate.LoadRetirementPlan(); p.InflationPct != 4.125 || p.AnnualContributionMinor != math.MaxInt64 {
@@ -244,9 +243,6 @@ func TestAssistantDataFinancialKVSharedGettersPreserveLegacyDefaults(t *testing.
 	}
 	if p := uistate.LoadTaxPlan(); p.EffectiveRatePct != 22.5 || p.PriorYearTaxMinor != math.MaxInt64 {
 		t.Fatal(p)
-	}
-	if rs := uistate.NotifyRoutes(); len(rs) != 2 || rs[0].Route != "/first" {
-		t.Fatal(rs)
 	}
 	for _, f := range assistantFinancialFixtures {
 		assistantSetFinancialRaw(t, app, f, "{broken")

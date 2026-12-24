@@ -80,7 +80,7 @@ var smartKeys = Catalog{
 
 	// Insights section.
 	"smart.insightsTitle":         "Your insights",
-	"smart.onboard":               "Turn on a smart feature below to start seeing optional, on-device insights here. Everything is off until you choose it, and nothing leaves your device unless you enable an AI feature.",
+	"smart.onboard":               "Turn on a smart feature below to start seeing optional, on-device insights here. Everything is off until you choose it, and smart features send nothing unless you enable an AI feature.",
 	"smart.allClear":              "All clear — no insights need your attention right now.",
 	"smart.dismiss":               "Dismiss",
 	"smartcat.title":              "Smart categorization",
@@ -131,6 +131,7 @@ var smartKeys = Catalog{
 	"smart.askPlaceholder":      "e.g. Which account grew the most this year?",
 	"smart.ask":                 "Ask",
 	"smart.asking":              "Asking…",
+	"smart.scheduleWaits":       "The schedule waits, because nobody agreed yet that this goes to %s. Press the button to agree.",
 	"smart.outlookTitle":        "Summarize my outlook",
 	"smart.outlookBtn":          "Summarize",
 	"smart.healthTitle":         "Explain my account health",

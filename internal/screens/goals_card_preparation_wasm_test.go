@@ -14,7 +14,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/goalhistory"
-	"github.com/monstercameron/CashFlux/internal/goalinterest"
 	goalsvc "github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/goaltrajectory"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -26,7 +25,7 @@ import (
 
 func TestPrimaryGoalCompactCardsSkipDetailPreparation(t *testing.T) {
 	app := primaryAccountsGoalsApp(t)
-	if err := app.PutSettings(store.Settings{BaseCurrency: "USD", FXRates: map[string]float64{"EUR": 2}}); err != nil {
+	if err := app.PutSettings(store.Settings{BaseCurrency: "USD", FXRates: currency.Quotes(map[string]float64{"EUR": 2})}); err != nil {
 		t.Fatal(err)
 	}
 	a := domain.Account{ID: "bank", Name: "Savings", Type: domain.TypeSavings, Class: domain.ClassAsset, Currency: "USD", OpeningBalance: money.New(100000, "USD"), APY: 3, OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared}
@@ -85,7 +84,7 @@ func TestPrimaryGoalCompactCardsSkipDetailPreparation(t *testing.T) {
 	}
 	// Settings revisions should refresh compact figures without constructing the
 	// interest, trajectory, history or expanded-only action content.
-	if err := app.PutSettings(store.Settings{BaseCurrency: "USD", FXRates: map[string]float64{"EUR": 4}}); err != nil {
+	if err := app.PutSettings(store.Settings{BaseCurrency: "USD", FXRates: currency.Quotes(map[string]float64{"EUR": 4})}); err != nil {
 		t.Fatal(err)
 	}
 	uistate.BumpDataRevision()
@@ -120,7 +119,10 @@ func assertGoalDetailServiceParity(t *testing.T, f *render.Fixture, app *appstat
 	if err != nil || !ok {
 		t.Fatalf("bad fixture monthly: %v %v", ok, err)
 	}
-	interest := goalinterest.Project(e.Coverage.Covered.Amount, monthly.Amount, g.TargetAmount.Amount, apy)
+	interest, _, ok, err := e.ProjectWithYield(g, monthly, apy, now)
+	if err != nil || !ok {
+		t.Fatalf("the fixture's goal is not reached: %v %v", ok, err)
+	}
 	interestText := uistate.T("goals.interestEta", fmtMoney(monthly), fmt.Sprintf("%g%%", apy), fmtMoney(g.TargetAmount), interest.Months)
 	if node := byTestID(f, "span", "goal-interest-eta-"+g.ID); node == nil || !strings.Contains(node.Text(), interestText) {
 		t.Fatalf("expanded interest differs from service: %s want %s", f.Text(), interestText)

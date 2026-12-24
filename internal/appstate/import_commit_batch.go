@@ -3,7 +3,6 @@
 package appstate
 
 import (
-	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -11,15 +10,13 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/auditview"
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/extract"
 	"github.com/monstercameron/CashFlux/internal/formula"
 	"github.com/monstercameron/CashFlux/internal/goals"
-	"github.com/monstercameron/CashFlux/internal/id"
 	"github.com/monstercameron/CashFlux/internal/staging"
 	"github.com/monstercameron/CashFlux/internal/store"
-	"github.com/monstercameron/CashFlux/internal/validate"
+	"github.com/monstercameron/CashFlux/internal/txncontext"
 	"github.com/monstercameron/CashFlux/internal/workflow"
 )
 
@@ -105,14 +102,10 @@ func (a *App) checkImportBatch(batch StagedImport) error {
 	if err != nil {
 		return fmt.Errorf("read import accounts: %w", err)
 	}
-	data, err := json.Marshal(struct {
-		Accounts     []domain.Account
-		Transactions []domain.Transaction
-	}{accounts, ledger.rows})
+	context, err := a.importContextOf(accounts, ledger.rows)
 	if err != nil {
-		return fmt.Errorf("encode import context: %w", err)
+		return err
 	}
-	context := sha256.Sum256(data)
 	if batch.owner != a || seal != batch.seal || context != batch.context {
 		return ErrStaleImport
 	}
@@ -158,7 +151,7 @@ func (a *App) commitImportBatch(batch StagedImport, documentID, checkpointID str
 			outcome.Status, outcome.Reason = "failed", row.Reason
 			result.Failed = append(result.Failed, store.CSVRowError{Line: row.Line, Reason: row.Reason})
 		case staging.Duplicate:
-			outcome.Status, outcome.Reason = "duplicate", "already in the ledger"
+			outcome.Status, outcome.Reason = "duplicate", duplicateReason(row)
 			result.Duplicates++
 		default:
 			if !row.Approved() {
@@ -198,7 +191,7 @@ func (a *App) commitImportBatch(batch StagedImport, documentID, checkpointID str
 			Extracted: documentRowsFromExtract(extracted), RowCount: len(prepared),
 			SkippedCount: result.Duplicates + len(result.Failed), DuplicateCount: result.Duplicates, FailedCount: len(result.Failed)}
 	}
-	plan, err := a.planImportEffects(prepared, batch.ruleHits, yield)
+	plan, err := a.planImportEffects(prepared, yield)
 	if err != nil {
 		return CSVImportResult{}, err
 	}
@@ -217,10 +210,14 @@ func (a *App) commitImportBatch(batch StagedImport, documentID, checkpointID str
 	if seal != batch.seal {
 		return CSVImportResult{}, ErrStaleImport
 	}
+	trail, err := importTrailChange(batch, documentID, prepared)
+	if err != nil {
+		return CSVImportResult{}, err
+	}
 	beforeRev := a.store.Rev()
 	auditview.SetSessionActor(auditview.ActorImport)
 	defer func() { auditview.CaptureNow(); auditview.SetSessionActor("") }()
-	if err := a.store.PutImportBatchWithChanges(prepared, doc, plan.changes); err != nil {
+	if err := a.store.PutImportBatchWithChanges(prepared, doc, append(plan.changes, trail...)); err != nil {
 		for _, index := range outcomeIndexes {
 			outcome := &result.Outcomes[index]
 			outcome.Status, outcome.Reason = "failed", "import batch was not saved: "+err.Error()
@@ -266,7 +263,7 @@ func importChange(table, recordID string, before, after any) (store.RecordChange
 	return change, nil
 }
 
-func (a *App) planImportEffects(txns []domain.Transaction, ruleHits map[string]int, yield func()) (importEffects, error) {
+func (a *App) planImportEffects(txns []domain.Transaction, yield func()) (importEffects, error) {
 	plan := importEffects{}
 	originalTxns := slices.Clone(txns)
 	appendChange := func(table, recordID string, before, after any) error {
@@ -276,120 +273,36 @@ func (a *App) planImportEffects(txns []domain.Transaction, ruleHits map[string]i
 		}
 		return err
 	}
-	var local []workflow.Workflow
-	for _, w := range a.Workflows() {
-		if !w.Enabled || !workflow.Match(w.Trigger, workflow.TriggerTxnAdded) {
-			continue
-		}
-		local = append(local, w)
-	}
-	defs := a.CustomFieldDefsFor("transaction")
-	tasks := a.Tasks()
+	names := txncontext.Dataset{Accounts: a.Accounts(), Categories: a.Categories(), CustomFields: a.CustomFieldDefs(), TwoDecimals: a.Settings().TwoDecimals}
+	flows := a.importWorkflows()
 	sliceStart := time.Now()
 	for i := range txns {
-		original := txns[i]
-		ctx := workflow.Context{Vars: taskResolveEventVars(nil, original, nil, defs), Strs: map[string]string{}, TxnID: original.ID}
-		addTaskResolveTransactionStrings(a, ctx.Strs, original, defs)
-		for _, w := range local {
-			effects, matched, err := workflow.Plan(w, ctx)
-			if err != nil {
-				a.logErr("workflowTriggered", err)
-				continue
-			}
-			if !matched {
-				continue
-			}
-			for _, effect := range effects {
-				switch effect.Kind {
-				case workflow.ActionSetCategory:
-					txns[i].CategoryID = effect.CategoryID
-				case workflow.ActionAddTag:
-					txns[i].Tags = addTagUnique(txns[i].Tags, effect.Tag)
-				case workflow.ActionFlagReview:
-					if !txns[i].Reviewed {
-						txns[i].Tags = addTagUnique(txns[i].Tags, effect.Tag)
-					}
-				case workflow.ActionCreateTask:
-					found := false
-					for _, task := range tasks {
-						found = found || task.Status == domain.StatusOpen && task.Title == effect.Title
-					}
-					if !found {
-						task := domain.Task{ID: id.New(), Title: effect.Title, Notes: effect.Notes, Status: domain.StatusOpen, Priority: domain.PriorityMedium, Source: domain.SourceManual}
-						if effect.ResolveCondition != "" {
-							task.Resolve = &domain.TaskResolve{Condition: effect.ResolveCondition}
-						}
-						if issues := validate.ValidateTask(task); !issues.OK() {
-							a.logErr("workflowCreateTask", issues)
-							continue
-						}
-						if err := a.validateCustom("task", task.Custom); err != nil {
-							a.logErr("workflowCreateTask", err)
-							continue
-						}
-						tasks = append(tasks, task)
-						if err := appendChange("tasks", task.ID, nil, task); err != nil {
-							return plan, err
-						}
-					}
-				case workflow.ActionNotify:
-					plan.notices = append(plan.notices, effect.Message)
-				}
-			}
-			run := workflow.Run{ID: id.New(), WorkflowID: w.ID, At: a.clock().Format(time.RFC3339), Matched: true, Effects: effects}
-			if err := appendChange("workflowruns", run.ID, nil, run); err != nil {
-				return plan, err
-			}
+		if _, err := flows.follow(&txns[i], txncontext.New(txns[i], names)); err != nil {
+			return plan, err
 		}
 		if yield != nil && i+1 < len(txns) && time.Since(sliceStart) >= 12*time.Millisecond {
 			yield()
 			sliceStart = time.Now()
 		}
 	}
-	// Drawdown uses the staged category, before transaction-added workflows,
-	// matching the ordinary transaction write path. Aggregate each goal once.
-	base := a.Settings().BaseCurrency
-	if base == "" {
-		base = "USD"
+	plan.changes, plan.notices = flows.changes, flows.notices
+	// Funds pay for the staged category, before transaction-added workflows, as in the ordinary
+	// transaction write path.
+	spent := make([]goals.TransactionChange, len(originalTxns))
+	for i := range originalTxns {
+		spent[i].After = &originalTxns[i]
 	}
-	rates := currency.Rates{Base: base, Rates: a.Settings().FXRates}
+	funds, err := a.spending(spent)
+	if err != nil {
+		return plan, fmt.Errorf("plan imported purchases: %w", err)
+	}
+	before := map[string]domain.Goal{}
 	for _, goal := range a.Goals() {
-		if !goal.IsSinkingFund || goal.Archived {
-			continue
-		}
-		updated := goal
-		for _, txn := range originalTxns {
-			if txn.IsTransfer() || !txn.Amount.IsNegative() || txn.CategoryID != goal.CategoryID || txn.CategoryID == "" {
-				continue
-			}
-			amount := txn.Amount.Abs()
-			if amount.Currency != updated.CurrentAmount.Currency {
-				converted, err := rates.Convert(amount, updated.CurrentAmount.Currency)
-				if err != nil {
-					a.log.Warn("sinking-fund drawdown skipped: no FX rate", "goal", goal.ID, "err", err)
-					continue
-				}
-				amount = converted
-			}
-			var err error
-			updated, err = goals.DrawDownFund(updated, amount.Amount)
-			if err != nil {
-				return plan, fmt.Errorf("plan imported sinking-fund drawdown: %w", err)
-			}
-		}
-		if updated.CurrentAmount != goal.CurrentAmount {
-			if err := appendChange("goals", goal.ID, goal, updated); err != nil {
-				return plan, err
-			}
-		}
+		before[goal.ID] = goal
 	}
-	if len(ruleHits) > 0 {
-		for _, rule := range a.Rules() {
-			if count := ruleHits[rule.ID]; count > 0 {
-				if err := appendChange("rules", rule.ID, rule, rule.RecordHits(count, a.clock())); err != nil {
-					return plan, err
-				}
-			}
+	for _, goal := range funds {
+		if err := appendChange("goals", goal.ID, before[goal.ID], goal); err != nil {
+			return plan, err
 		}
 	}
 	return plan, nil

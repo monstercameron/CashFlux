@@ -4,6 +4,7 @@ package cryptobox_test
 
 import (
 	"encoding/base64"
+	"strings"
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/cryptobox"
@@ -189,6 +190,40 @@ func TestMarshalStartsWithMarker(t *testing.T) {
 	for i, b := range marker {
 		if out[i] != b {
 			t.Fatalf("Marshal output byte %d: got 0x%02x, want 0x%02x", i, out[i], b)
+		}
+	}
+}
+
+func TestIsSealed(t *testing.T) {
+	b64 := base64.StdEncoding.EncodeToString
+	env := func(change func(*cryptobox.Envelope)) []byte {
+		e := cryptobox.Envelope{V: cryptobox.CurrentVersion, Alg: cryptobox.AlgAESGCM, Salt: b64(make([]byte, 16)), IV: b64(make([]byte, 12)), Cipher: b64(make([]byte, 40))}
+		change(&e)
+		return cryptobox.Marshal(e)
+	}
+	good := env(func(*cryptobox.Envelope) {})
+	with := func(old, new string) []byte { return []byte(strings.Replace(string(good), old, new, 1)) }
+	for _, tc := range []struct {
+		name string
+		data []byte
+		want bool
+	}{
+		{"an envelope", good, true},
+		{"nothing", nil, false},
+		{"readable data", []byte(`{"accounts":[]}`), false},
+		{"the marker alone", []byte(cryptobox.EnvelopeMarker), false},
+		{"readable data after the marker", []byte(cryptobox.EnvelopeMarker + `{"accounts":[]}`), false},
+		{"a field more", with(`{"v"`, `{"note":"rent","v"`), false},
+		{"a field twice", with(`{"v"`, `{"cipher":"rent","v"`), false},
+		{"a space", with(`{"v"`, `{ "v"`), false},
+		{"text after the end", append(append([]byte{}, good...), " rent"...), false},
+		{"a ciphertext in words", env(func(e *cryptobox.Envelope) { e.Cipher = "rent for december" }), false},
+		{"a ciphertext shorter than its tag", env(func(e *cryptobox.Envelope) { e.Cipher = b64(make([]byte, 15)) }), false},
+		{"an IV of another size", env(func(e *cryptobox.Envelope) { e.IV = b64(make([]byte, 16)) }), false},
+		{"a salt too long", env(func(e *cryptobox.Envelope) { e.Salt = b64(make([]byte, 65)) }), false},
+	} {
+		if got := cryptobox.IsSealed(tc.data); got != tc.want {
+			t.Errorf("%s: IsSealed = %v, want %v", tc.name, got, tc.want)
 		}
 	}
 }

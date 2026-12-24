@@ -17,12 +17,19 @@ package orderimport
 
 import (
 	"encoding/csv"
+	"errors"
+	"fmt"
+	"slices"
 	"strings"
 	"time"
+
+	"github.com/monstercameron/CashFlux/internal/amountmath"
+	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 // Item is one line of an order: a product name and its per-unit price and
-// quantity. Prices are integer minor units (positive magnitude).
+// quantity. Prices are integer minor units. Below zero it is a voucher or a discount.
 type Item struct {
 	Name      string
 	UnitMinor int64
@@ -60,59 +67,27 @@ func (o Order) ItemsSubtotalMinor() int64 {
 	return sum
 }
 
-// parseMoneyMinor parses a currency-ish string ("$45.99", "1,234.56", "-3.00")
-// into signed minor units at two-decimal precision. ok is false when no numeric
-// value is present. It is lenient: it strips currency symbols, thousands commas,
-// and surrounding whitespace.
-func parseMoneyMinor(s string) (int64, bool) {
-	s = strings.TrimSpace(s)
-	if s == "" {
+// readAmount reads the first amount in a text such as "$45.99", "45,99 €" or "TOTAL $1,234.50", in the
+// decimals that the household counts its currency in. ok is false when there is none or it cannot be read for certain.
+func readAmount(s, code string, units currency.Units) (minor int64, ok bool) {
+	start := strings.IndexFunc(s, func(r rune) bool { return r >= '0' && r <= '9' })
+	if start < 0 {
 		return 0, false
 	}
-	neg := false
-	// Keep only digits, a decimal point, and a leading sign.
-	var b strings.Builder
-	for i, r := range s {
-		switch {
-		case r >= '0' && r <= '9':
-			b.WriteRune(r)
-		case r == '.':
-			b.WriteRune(r)
-		case (r == '-' || r == '(') && i == 0:
-			neg = true
-		case r == '-' && b.Len() == 0:
-			neg = true
-		}
+	if start > 0 && (s[start-1] == '.' || s[start-1] == ',') {
+		start--
 	}
-	num := b.String()
-	if num == "" || num == "." {
+	end := strings.LastIndexFunc(s, func(r rune) bool { return r >= '0' && r <= '9' }) + 1
+	minor, err := amountmath.Read(s[start:end], units.Decimals(code), amountmath.Separators{})
+	if err != nil {
 		return 0, false
 	}
-	whole, frac, hasDot := cut(num, ".")
-	var cents int64
-	for _, r := range whole {
-		cents = cents*10 + int64(r-'0')
+	before := s[:start]
+	if strings.HasSuffix(strings.TrimRight(before, "$€£¥ "), "-") || strings.Contains(before, "\u2212") ||
+		strings.Contains(before, "(") && strings.HasPrefix(strings.TrimSpace(s[end:]), ")") {
+		return -minor, true
 	}
-	cents *= 100
-	if hasDot {
-		// Take the first two fractional digits, rounding is not attempted (order
-		// totals are exact to the cent).
-		f := frac + "00"
-		cents += int64(f[0]-'0')*10 + int64(f[1]-'0')
-	}
-	if neg {
-		cents = -cents
-	}
-	return cents, true
-}
-
-// cut splits s around the first occurrence of sep (a tiny strings.Cut for older
-// clarity); found reports whether sep was present.
-func cut(s, sep string) (before, after string, found bool) {
-	if i := strings.Index(s, sep); i >= 0 {
-		return s[:i], s[i+len(sep):], true
-	}
-	return s, "", false
+	return minor, true
 }
 
 // parseInt parses a small positive integer from a lenient string ("2", "x2",
@@ -120,7 +95,7 @@ func cut(s, sep string) (before, after string, found bool) {
 func parseInt(s string) int {
 	n, seen := 0, false
 	for _, r := range s {
-		if r >= '0' && r <= '9' {
+		if r >= '0' && r <= '9' && n < 1_000_000 {
 			n = n*10 + int(r-'0')
 			seen = true
 		} else if seen {
@@ -133,17 +108,19 @@ func parseInt(s string) int {
 	return n
 }
 
-// parseDate reads the date formats the two inputs use, most-specific first. It
-// returns the zero time when none match (the order still imports; it just won't
-// match on date).
-func parseDate(s string) time.Time {
+// parseDate reads the date formats the two inputs use. 3/7/2026 is a day in March, or in July when
+// dayFirst is true. It returns the zero time when it reads none (the order still imports; it just
+// won't match on date).
+func parseDate(s string, dayFirst bool) time.Time {
 	s = strings.TrimSpace(s)
-	formats := []string{
-		"2006-01-02T15:04:05Z", "2006-01-02T15:04:05", "2006-01-02 15:04:05",
-		"2006-01-02", "01/02/2006", "1/2/2006",
-		"January 2, 2006", "Jan 2, 2006", "2 January 2006",
+	numbers := "1/2/2006"
+	if dayFirst {
+		numbers = "2/1/2006"
 	}
-	for _, f := range formats {
+	for _, f := range []string{
+		"2006-01-02T15:04:05Z", "2006-01-02T15:04:05", "2006-01-02 15:04:05", "2006-01-02", numbers,
+		"January 2, 2006", "Jan 2, 2006", "2 January 2006",
+	} {
 		if t, err := time.Parse(f, s); err == nil {
 			return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC)
 		}
@@ -151,33 +128,53 @@ func parseDate(s string) time.Time {
 	return time.Time{}
 }
 
-// headerIndex maps a set of fuzzy field aliases to the CSV column index whose
-// header best matches, or -1 when none do. Matching is case-insensitive and
-// ignores spaces/underscores, so "Total Owed", "total_owed", and "TotalOwed" all
-// hit the same field.
-func headerIndex(headers []string, aliases ...string) int {
-	norm := func(s string) string {
-		s = strings.ToLower(s)
-		s = strings.NewReplacer(" ", "", "_", "", "-", "").Replace(s)
-		return strings.TrimSpace(s)
+// dayFirst reports whether an export writes the day before the month: some of its dates can only be
+// read that way, and none only the other way.
+func dayFirst(rows [][]string, column int) bool {
+	found := false
+	for _, row := range rows {
+		s := cell(row, column)
+		day, month := !parseDate(s, true).IsZero(), !parseDate(s, false).IsZero()
+		if month && !day {
+			return false
+		}
+		found = found || day && !month
 	}
-	normed := make([]string, len(headers))
-	for i, h := range headers {
-		normed[i] = norm(h)
+	return found
+}
+
+// field is how the column of a value is found by its heading: one of names, or else the first heading
+// with one of the words in it and none of not. Capitals, spaces and signs do not count.
+type field struct{ names, words, not []string }
+
+var (
+	orderNumber = field{names: []string{"Order ID", "Order Number", "Order No", "Order"}, words: []string{"Order ID", "Order Number", "Order Ref"}}
+	orderDay    = field{names: []string{"Order Date", "Date"}, words: []string{"date"},
+		not: []string{"update", "ship", "deliver", "return", "refund", "due", "pay"}}
+	orderOwed = field{names: []string{"Total Owed", "Order Total", "Grand Total", "Total Amount", "Total"}, words: []string{"total"},
+		not: []string{"sub", "items", "count", "quantity", "discount", "saving", "promo", "refund", "tax", "vat", "ship", "delivery", "before"}}
+	itemName = field{names: []string{"Product Name", "Title", "Item"}, words: []string{"item", "product", "name"},
+		not: []string{"id", "number", "count", "quantity", "price", "total", "tax", "status", "items", "customer", "buyer", "recipient", "seller", "user", "account", "carrier", "pay", "ship"}}
+	itemPrice = field{names: []string{"Unit Price", "Purchase Price Per Unit", "Item Price", "Price"}, words: []string{"price"},
+		not: []string{"tax", "vat", "total", "discount", "list"}}
+	itemQuantity  = field{names: []string{"Quantity", "Qty"}, words: []string{"quantity", "qty"}}
+	orderCurrency = field{names: []string{"Currency", "Currency Code"}, words: []string{"currency"}}
+)
+
+// in returns the place of the column among the headings, or -1.
+func (f field) in(headings []string) int {
+	plain := make([]string, len(headings))
+	for i, h := range headings {
+		plain[i] = plainHeading(h)
 	}
-	// Exact-normalized match first, then substring.
-	for _, a := range aliases {
-		na := norm(a)
-		for i, h := range normed {
-			if h == na {
-				return i
-			}
+	for _, name := range f.names {
+		if i := slices.Index(plain, plainHeading(name)); i >= 0 {
+			return i
 		}
 	}
-	for _, a := range aliases {
-		na := norm(a)
-		for i, h := range normed {
-			if na != "" && strings.Contains(h, na) {
+	for _, word := range f.words {
+		for i, h := range plain {
+			if strings.Contains(h, plainHeading(word)) && !slices.ContainsFunc(f.not, func(w string) bool { return strings.Contains(h, w) }) {
 				return i
 			}
 		}
@@ -185,84 +182,160 @@ func headerIndex(headers []string, aliases ...string) int {
 	return -1
 }
 
-// ParseRetailCSV parses a privacy-export order-history CSV into orders, mapping
-// columns by fuzzy header match (column names drift between exports). Each data
-// row is one shipment/item line carrying its order id, order date, order total,
-// product name, unit price, and quantity; rows are grouped by order id into one
-// Order with its items. defaultCurrency is used when the CSV carries no currency
-// column. Rows without an order id are skipped. A CSV with no recognizable
-// header returns no orders and a nil error (nothing to import).
-func ParseRetailCSV(data string, defaultCurrency string) ([]Order, error) {
+func plainHeading(s string) string {
+	return strings.NewReplacer(" ", "", "_", "", "-", "", ".", "", "#", "").Replace(strings.ToLower(s))
+}
+
+// Unread is a line of the input that could not be used, with what is wrong with it.
+type Unread struct {
+	Line int
+	Raw  string
+	Why  Why
+}
+
+// Why says what is wrong with a line.
+type Why string
+
+// The reasons.
+const (
+	NoOrderNumber Why = "order"
+	BadAmount     Why = "amount"
+)
+
+// columns are where the values of an order-history export are, or -1.
+type columns struct{ id, day, total, name, price, quantity, currency int }
+
+// line is one row of an export.
+type line struct {
+	number            int
+	raw, name         string
+	unit, price, owed int64
+	quantity          int
+}
+
+// ParseRetailCSV reads a shop's order history. Columns are found by name, because the names differ
+// between exports. Each row is one item; the rows with the same order number are one order.
+//
+// Some exports repeat the total of the order on each row, others give each row its own part. A row
+// that cannot be read is returned as unread and takes nothing with it. A file without a column for
+// the order number has no orders: neither its date nor its status says which rows belong together. units
+// are the decimals that the household counts each currency in.
+func ParseRetailCSV(data string, defaultCurrency string, units currency.Units) ([]Order, []Unread, error) {
 	r := csv.NewReader(strings.NewReader(data))
 	r.FieldsPerRecord = -1 // tolerate ragged rows
 	r.TrimLeadingSpace = true
 	records, err := r.ReadAll()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if len(records) < 2 {
-		return nil, nil
+		return nil, nil, nil
 	}
-	headers := records[0]
-	idCol := headerIndex(headers, "Order ID", "OrderID", "order")
-	dateCol := headerIndex(headers, "Order Date", "OrderDate", "date")
-	totalCol := headerIndex(headers, "Total Owed", "Order Total", "Grand Total", "total")
-	nameCol := headerIndex(headers, "Product Name", "Title", "Item", "name")
-	priceCol := headerIndex(headers, "Unit Price", "Purchase Price Per Unit", "Item Price", "price")
-	qtyCol := headerIndex(headers, "Quantity", "Qty", "quantity")
-	curCol := headerIndex(headers, "Currency", "Currency Code")
-	if idCol < 0 {
-		return nil, nil // no order id column — nothing dependable to group on
+	h := records[0]
+	c := columns{
+		id: orderNumber.in(h), day: orderDay.in(h), total: orderOwed.in(h), name: itemName.in(h),
+		price: itemPrice.in(h), quantity: itemQuantity.in(h), currency: orderCurrency.in(h),
 	}
+	if c.id < 0 {
+		return nil, nil, nil // nothing dependable to group on
+	}
+	return group(c, records[1:], defaultCurrency, units)
+}
 
-	at := func(row []string, i int) string {
-		if i < 0 || i >= len(row) {
-			return ""
+// group puts the rows of each order together, in the order in which they first come.
+func group(c columns, rows [][]string, defaultCurrency string, units currency.Units) ([]Order, []Unread, error) {
+	var orders []Order
+	var unread []Unread
+	lines, bad := map[string][]line{}, map[string]bool{}
+	dayFirst := dayFirst(rows, c.day)
+	for i, row := range rows {
+		id, code := cell(row, c.id), strings.ToUpper(cell(row, c.currency))
+		if code == "" {
+			code = defaultCurrency
 		}
-		return strings.TrimSpace(row[i])
-	}
-
-	byID := map[string]*Order{}
-	var order []string // preserve first-seen order for a stable result
-	for _, row := range records[1:] {
-		oid := at(row, idCol)
-		if oid == "" {
+		l, ok := c.read(row, code, units)
+		l.number = i + 2 // the first line has the headers
+		if id == "" {
+			unread = append(unread, Unread{Line: l.number, Raw: l.raw, Why: NoOrderNumber})
 			continue
 		}
-		o, ok := byID[oid]
-		if !ok {
-			cur := at(row, curCol)
-			if cur == "" {
-				cur = defaultCurrency
-			}
-			total, _ := parseMoneyMinor(at(row, totalCol))
-			o = &Order{
-				ID:         oid,
-				Date:       parseDate(at(row, dateCol)),
-				TotalMinor: absMinor(total),
-				Currency:   cur,
-			}
-			byID[oid] = o
-			order = append(order, oid)
+		if len(lines[id]) == 0 {
+			orders = append(orders, Order{ID: id, Date: parseDate(cell(row, c.day), dayFirst), Currency: code})
 		}
-		name := at(row, nameCol)
-		if name != "" {
-			unit, has := parseMoneyMinor(at(row, priceCol))
-			if !has {
-				unit = 0
+		lines[id] = append(lines[id], l)
+		bad[id] = bad[id] || !ok
+	}
+	whole := make([]Order, 0, len(orders))
+	for _, o := range orders {
+		total, err := orderTotal(lines[o.ID])
+		if err != nil {
+			return nil, nil, err
+		}
+		sign := int64(1)
+		if total < 0 { // This export writes what was paid with a minus.
+			sign = -1
+		}
+		o.TotalMinor = sign * total
+		for _, l := range lines[o.ID] {
+			if bad[o.ID] { // Without one of its rows the total would be wrong.
+				unread = append(unread, Unread{Line: l.number, Raw: l.raw, Why: BadAmount})
+			} else if l.name != "" {
+				o.Items = append(o.Items, Item{Name: l.name, UnitMinor: sign * l.unit, Qty: l.quantity})
 			}
-			o.Items = append(o.Items, Item{
-				Name:      name,
-				UnitMinor: absMinor(unit),
-				Qty:       parseInt(at(row, qtyCol)),
-			})
+		}
+		if !bad[o.ID] {
+			whole = append(whole, o)
 		}
 	}
-	out := make([]Order, 0, len(order))
-	for _, oid := range order {
-		out = append(out, *byID[oid])
+	slices.SortStableFunc(unread, func(a, b Unread) int { return a.Line - b.Line })
+	return whole, unread, nil
+}
+
+// read reports whether the amounts of a row could be read. A price may be missing next to a total,
+// because the export writes "Not Available" for some.
+func (c columns) read(row []string, code string, units currency.Units) (line, bool) {
+	l := line{raw: strings.Join(row, ","), name: cell(row, c.name), quantity: parseInt(cell(row, c.quantity))}
+	unit, priced := readAmount(cell(row, c.price), code, units)
+	price, err := money.Mul(unit, int64(l.quantity))
+	if err != nil {
+		return l, false
 	}
-	return out, nil
+	l.unit, l.price = unit, price
+	if c.total < 0 {
+		l.owed = l.price
+		return l, priced // Without a price nobody knows what this row cost.
+	}
+	owed, ok := readAmount(cell(row, c.total), code, units)
+	l.owed = owed
+	return l, ok
+}
+
+// orderTotal returns what an order cost, with the sign that the export gives it. Rows with different totals each have their own part of it.
+// When all say the same, it is either the total of the order, repeated, or the same part each time:
+// whichever is closer to what the items cost.
+func orderTotal(lines []line) (int64, error) {
+	var parts, items int64
+	same := true
+	for _, l := range lines {
+		var errParts, errItems error
+		parts, errParts = money.Add(parts, l.owed)
+		items, errItems = money.Add(items, l.price)
+		if err := errors.Join(errParts, errItems); err != nil {
+			return 0, fmt.Errorf("orderimport: total: %w", err)
+		}
+		same = same && l.owed == lines[0].owed
+	}
+	if same && absMinor(lines[0].owed-items) <= absMinor(parts-items) {
+		return lines[0].owed, nil
+	}
+	return parts, nil
+}
+
+func cell(row []string, i int) string {
+	if i < 0 || i >= len(row) {
+		return ""
+	}
+	return strings.TrimSpace(row[i])
 }
 
 func absMinor(v int64) int64 {

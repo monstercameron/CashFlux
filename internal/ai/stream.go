@@ -177,5 +177,5 @@ func failedResponseMessage(raw json.RawMessage) string {
 	if len(raw) > 0 && json.Unmarshal(raw, &r) == nil && r.Error != nil && strings.TrimSpace(r.Error.Message) != "" {
 		return r.Error.Message
 	}
-	return "OpenAI stopped part-way through the answer. Try asking again."
+	return "The AI service stopped part-way through the answer. Try asking again."
 }

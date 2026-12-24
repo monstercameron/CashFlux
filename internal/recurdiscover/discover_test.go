@@ -228,3 +228,28 @@ func stepTxns(prefix, payeeBase string, start time.Time, n, stepDays int, amount
 	}
 	return out
 }
+
+// #743: payments entered for a later day have not been charged yet. Counting them as charges shifts
+// LastSeen into the future so an item whose payments stopped does not show up as stopped.
+func TestDiscoverLeavesOutFutureTransactions(t *testing.T) {
+	now := d(2026, 6, 15)
+	txns := []Txn{
+		{ID: "g1", Date: d(2025, 11, 1), Payee: "Gym", AmountMinor: 3000, Direction: Out, Currency: "USD"},
+		{ID: "g2", Date: d(2025, 12, 1), Payee: "Gym", AmountMinor: 3000, Direction: Out, Currency: "USD"},
+		{ID: "g3", Date: d(2026, 1, 1), Payee: "Gym", AmountMinor: 3000, Direction: Out, Currency: "USD"},
+		{ID: "g4", Date: d(2026, 2, 1), Payee: "Gym", AmountMinor: 3000, Direction: Out, Currency: "USD"},
+		{ID: "future", Date: d(2026, 7, 1), Payee: "Gym", AmountMinor: 9900, Direction: Out, Currency: "USD"},
+	}
+	existing := []Commitment{{ID: "rec-gym", Payee: "Gym", Direction: Out, Cadence: CadenceMonthly, AmountMinor: 3000}}
+	res := Discover(txns, existing, Pins{}, Options{Now: now})
+	if len(res.CycleMatches) != 1 {
+		t.Fatalf("CycleMatches = %+v, want 1", res.CycleMatches)
+	}
+	cm := res.CycleMatches[0]
+	if !cm.Evidence.LastSeen.Equal(d(2026, 2, 1)) || len(cm.TxnIDs) != 4 {
+		t.Errorf("future entry counted: LastSeen=%s TxnIDs=%v", cm.Evidence.LastSeen.Format("2006-01-02"), cm.TxnIDs)
+	}
+	if _, stopped := DetectStopped(cm.CommitmentID, cm.Evidence.Cadence, cm.Evidence.LastSeen, now, 7); !stopped {
+		t.Errorf("stopped item hidden by future entry: LastSeen=%s", cm.Evidence.LastSeen.Format("2006-01-02"))
+	}
+}

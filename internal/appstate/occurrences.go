@@ -13,11 +13,13 @@ package appstate
 
 import (
 	"encoding/json"
-	"maps"
 	"time"
+
+	"github.com/monstercameron/CashFlux/internal/bills"
+	"github.com/monstercameron/CashFlux/internal/domain"
 )
 
-const occurrencesPaidKVKey = "cashflux:occurrences:paid"
+const occurrencesPaidKVKey = bills.PaidKey
 
 // cachedPaidMap returns a shared read-only view of the persisted paid-status
 // map for the current store revision. Callers must not mutate the returned map.
@@ -46,60 +48,24 @@ func (a *App) cachedPaidMap() map[string]int64 {
 	return m
 }
 
-// loadPaidMap reads a mutable copy of the persisted paid-status map from KV
-// storage. It returns an empty (non-nil) map when no data has been written yet.
-func (a *App) loadPaidMap() map[string]int64 {
-	m := a.cachedPaidMap()
-	if len(m) == 0 {
-		return map[string]int64{}
-	}
-	return maps.Clone(m)
-}
-
-// savePaidMap writes the paid-status map back to KV storage.
-func (a *App) savePaidMap(m map[string]int64) error {
-	b, err := json.Marshal(m)
+// BillSettled returns the question whether a due date of a bill is dealt with, the same that the
+// kernel asks with kernelread.Settled.
+func (a *App) BillSettled() bills.Settled {
+	raw, _ := a.GetKV(occurrencesPaidKVKey)
+	marked, err := bills.Paid(raw)
 	if err != nil {
-		return err
+		return func(string, time.Time) (bool, error) { return false, err }
 	}
-	return a.SetKV(occurrencesPaidKVKey, string(b))
-}
-
-// occurrenceKey returns the composite map key for one bill occurrence. billID
-// is the account ID or "recurring:<id>"; due is the due date (time-of-day
-// ignored).
-func occurrenceKey(billID string, due time.Time) string {
-	return billID + "|" + due.Format("2006-01-02")
-}
-
-// MarkOccurrencePaid records billID/due as paid at now. It is idempotent: a
-// repeated call on the same (billID, due) simply refreshes the timestamp.
-func (a *App) MarkOccurrencePaid(billID string, due time.Time) error {
-	m := a.loadPaidMap()
-	m[occurrenceKey(billID, due)] = time.Now().Unix()
-	if err := a.savePaidMap(m); err != nil {
-		return err
-	}
-	a.log.Info("occurrence marked paid", "billID", billID, "due", due.Format("2006-01-02"))
-	return nil
-}
-
-// UnmarkOccurrencePaid removes the paid record for billID/due so the bill
-// appears unpaid again. It is a no-op when no record exists.
-func (a *App) UnmarkOccurrencePaid(billID string, due time.Time) error {
-	m := a.loadPaidMap()
-	delete(m, occurrenceKey(billID, due))
-	if err := a.savePaidMap(m); err != nil {
-		return err
-	}
-	a.log.Info("occurrence unmarked paid", "billID", billID, "due", due.Format("2006-01-02"))
-	return nil
+	return bills.SettledBy(marked, a.TxnLinks(), func(key string) (bool, error) {
+		_, booked := a.GetKV(key)
+		return booked, nil
+	})
 }
 
 // OccurrencePaid reports whether billID/due has been marked paid. It is safe
 // to call from render functions; the underlying KV read is O(1) per call.
 func (a *App) OccurrencePaid(billID string, due time.Time) bool {
 	m := a.cachedPaidMap()
-	_, ok := m[occurrenceKey(billID, due)]
+	_, ok := m[domain.OccurrenceKey(billID, due)]
 	return ok
 }

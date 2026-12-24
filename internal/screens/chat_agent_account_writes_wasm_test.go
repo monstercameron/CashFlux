@@ -12,8 +12,10 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/uistate"
 )
 
 func accountWriteTestApp(t *testing.T, accounts ...domain.Account) *appstate.App {
@@ -22,7 +24,12 @@ func accountWriteTestApp(t *testing.T, accounts ...domain.Account) *appstate.App
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = app.Store().Close() })
+	previous := appstate.Default
+	appstate.Default = app
+	t.Cleanup(func() {
+		appstate.Default = previous
+		_ = app.Store().Close()
+	})
 	for _, account := range accounts {
 		if err := app.PutAccount(account); err != nil {
 			t.Fatal(err)
@@ -114,7 +121,7 @@ func TestBalanceToolRefusesStalePreviewAndZeroDeltaIsNoOp(t *testing.T) {
 		Date: time.Date(2026, 10, 21, 0, 0, 0, 0, time.UTC), Desc: "New activity"}); err != nil {
 		t.Fatal(err)
 	}
-	if out := tool.run(raw); !strings.Contains(out, "ledger changed since preview") || len(app.Transactions()) != 1 {
+	if out := tool.run(raw); !strings.Contains(out, "No change made") || len(app.Transactions()) != 1 {
 		t.Fatalf("stale reconciliation = %q; rows=%d", out, len(app.Transactions()))
 	}
 
@@ -134,7 +141,7 @@ func TestTransferToolShowsBothCurrenciesAndRefusesChangedRates(t *testing.T) {
 	app := accountWriteTestApp(t, from, to)
 	settings := app.Settings()
 	settings.BaseCurrency = "USD"
-	settings.FXRates = map[string]float64{"EUR": 2}
+	settings.FXRates = currency.Quotes(map[string]float64{"EUR": 2})
 	if err := app.PutSettings(settings); err != nil {
 		t.Fatal(err)
 	}
@@ -150,14 +157,14 @@ func TestTransferToolShowsBothCurrenciesAndRefusesChangedRates(t *testing.T) {
 		}
 	}
 	changedRates := app.Settings()
-	changedRates.FXRates = map[string]float64{"EUR": 3}
+	changedRates.FXRates = currency.Quotes(map[string]float64{"EUR": 3})
 	if err := app.PutSettings(changedRates); err != nil {
 		t.Fatal(err)
 	}
-	if out := tool.run(raw); !strings.Contains(out, "currency settings changed since preview") || len(app.Transactions()) != 0 {
+	if out := tool.run(raw); !strings.Contains(out, uistate.T("kernel.conflict")) || len(app.Transactions()) != 0 {
 		t.Fatalf("stale transfer = %q; rows=%d", out, len(app.Transactions()))
 	}
-	changedRates.FXRates = map[string]float64{"EUR": 2}
+	changedRates.FXRates = currency.Quotes(map[string]float64{"EUR": 2})
 	if err := app.PutSettings(changedRates); err != nil {
 		t.Fatal(err)
 	}

@@ -1,0 +1,113 @@
+// SPDX-License-Identifier: MIT
+
+package reports
+
+import (
+	"context"
+	"net/url"
+	"strconv"
+
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
+
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
+
+	"github.com/monstercameron/CashFlux/internal/kernel/reports"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
+)
+
+// The addresses this page sends people to.
+const (
+	transactionsPage = "/transactions"
+	budgetsPage      = "/budgets"
+	eventsPage       = "/events"
+	currencyRates    = "/settings?view=currencies"
+)
+
+// opening is nil until the page has loaded, and when there is no transaction to say anything about.
+func opening(ctx context.Context, p reports.Page, loaded bool) *design.Opening {
+	if !loaded || p.Empty {
+		return nil
+	}
+	return &design.Opening{Answer: answer(ctx, p), Links: links(ctx, p), Attention: attention(ctx, p)}
+}
+
+// answer is what was spent and how that compares, and then the first thing to know about it. What is
+// left out comes before any reason, because a partial total must not look complete.
+func answer(ctx context.Context, p reports.Page) []design.Sentence {
+	a := p.Answer
+	key := string(a.Case)
+	if a.Case == reports.Compared {
+		key = string(a.Change.Way)
+	}
+	out := []design.Sentence{design.Say("web.reports.answer."+key,
+		design.Figure("amount", whole(a.Amount), design.Plain), design.Figure("change", whole(a.Change.By), design.Plain),
+		design.Word("when", when(ctx, p)), design.Word("than", than(ctx, p)), design.Word("currencies", currencies(leftOut(p))))}
+	if a.Because == "" || a.Case == reports.NoRates {
+		return out
+	}
+	amount := a.Difference
+	switch a.Because {
+	case reports.Grew, reports.Fell:
+		amount = a.Line.Change.By
+	case reports.Largest:
+		amount = a.Line.Amount
+	}
+	return append(out, design.Say("web.reports.because."+string(a.Because), design.Word("amount", whole(amount)),
+		design.Word("name", lineName(ctx, a.Line, reports.ByCategory)), design.Word("currencies", currencies(leftOut(p)))))
+}
+
+// leftOut are the currencies without a rate: of what went out, or else of what came in, or else of
+// the time before.
+func leftOut(p reports.Page) []string {
+	if len(p.Out.Missing) > 0 {
+		return p.Out.Missing
+	}
+	if len(p.In.Missing) > 0 {
+		return p.In.Missing
+	}
+	return p.BeforeMissing
+}
+
+func links(ctx context.Context, p reports.Page) []widgets.Action {
+	out := []widgets.Action{{ID: "basis", Label: kit.Msg("web.reports.basis"), Href: openAddress(openBasis)}}
+	if p.Answer.Case == reports.NothingSpent {
+		out = append(out, widgets.Action{ID: "all", Label: kit.Msg("web.reports.all"), Href: "/reports?" + monthsKey + "=" + allTime})
+	}
+	if codes := leftOut(p); len(codes) > 0 && p.CanEdit {
+		out = append(out, widgets.Action{ID: "rate", Label: kit.Msg("web.reports.rate", i18n.Str("currencies", currencies(codes))), Href: currencyRates})
+	}
+	return out
+}
+
+// attention is what puts the answer in doubt, for those who can do something about it.
+func attention(ctx context.Context, p reports.Page) []design.Attention {
+	if !p.CanEdit {
+		return nil
+	}
+	var out []design.Attention
+	for _, check := range p.Checks {
+		kind := string(check.Kind)
+		amount, share := design.Figure("amount", whole(check.Amount), design.Plain), design.Word("percent", strconv.Itoa(check.Percent))
+		a := design.Attention{ID: kind, Tone: design.Watch, Action: widgets.Action{ID: "check", Label: kit.Msg("web.reports.check." + kind + ".do")}}
+		switch check.Kind {
+		case reports.Transfers:
+			a.Text = design.SayCount("web.reports.check.transfers", check.Count, amount)
+			a.Action.Href = transactionsPage + "?review=transfers"
+		case reports.Uncategorized:
+			a.Text = design.Say("web.reports.check.uncategorized", amount, share)
+			a.Action.Href = transactionsIn(p.Span, url.Values{"category": {reports.None}})
+		}
+		out = append(out, a)
+	}
+	return out
+}
+
+// transactionsIn is the address of the transactions of a time that match some filters.
+func transactionsIn(span reports.Span, filters url.Values) string {
+	words := daysWords(span.From, span.To)
+	for key, values := range filters {
+		words[key] = values
+	}
+	return transactionsPage + "?" + words.Encode()
+}

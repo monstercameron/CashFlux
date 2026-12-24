@@ -711,6 +711,8 @@ type Labels struct {
 	// BaseCurrency is the currency used by amount bounds and numeric searches.
 	// An empty value defaults to USD for legacy callers.
 	BaseCurrency string
+	// TwoDecimals are the decimals that the household counts each currency in.
+	TwoDecimals currency.Units
 	// ToBase converts transaction amounts to BaseCurrency. Cross-currency amount
 	// filters without this hook report a conversion error and do not match the row.
 	ToBase func(money.Money) (money.Money, error)
@@ -871,10 +873,10 @@ func compileCriteria(c Criteria, labels Labels) compiledCriteria {
 	filter.tagQuery = strings.TrimPrefix(filter.text, "#")
 	filter.textASCII = isASCII(filter.text)
 	filter.tagASCII = isASCII(filter.tag)
-	filter.minMinor, filter.hasMin = parseAmountBound(c.AmountMin, labels.BaseCurrency)
-	filter.maxMinor, filter.hasMax = parseAmountBound(c.AmountMax, labels.BaseCurrency)
+	filter.minMinor, filter.hasMin = parseAmountBound(c.AmountMin, labels.BaseCurrency, labels.TwoDecimals)
+	filter.maxMinor, filter.hasMax = parseAmountBound(c.AmountMax, labels.BaseCurrency, labels.TwoDecimals)
 	if filter.text != "" {
-		filter.searchAmount, filter.hasSearchAmount = parseSearchAmount(filter.text, labels.BaseCurrency)
+		filter.searchAmount, filter.hasSearchAmount = parseSearchAmount(filter.text, labels.BaseCurrency, labels.TwoDecimals)
 	}
 	filter.accounts = compileSelection(c.Accounts, false)
 	filter.categories = compileSelection(c.Categories, false)
@@ -1324,7 +1326,7 @@ func compareFoldASCII(a, b string) int {
 // parseSearchAmount recognizes an unambiguous exact amount query in major units.
 // A leading currency symbol and grouping commas are accepted because they are
 // common in the amount column's displayed value.
-func parseSearchAmount(q, base string) (int64, bool) {
+func parseSearchAmount(q, base string, units currency.Units) (int64, bool) {
 	s := strings.TrimSpace(q)
 	base = effectiveBaseCurrency(base)
 	s = strings.TrimPrefix(s, currency.Symbol(base))
@@ -1332,7 +1334,7 @@ func parseSearchAmount(q, base string) (int64, bool) {
 	if s == "" {
 		return 0, false
 	}
-	v, err := money.ParseMinor(s, currency.Decimals(base))
+	v, err := money.ParseMinor(s, units.Decimals(base))
 	if err != nil {
 		return 0, false
 	}
@@ -1346,13 +1348,13 @@ func parseSearchAmount(q, base string) (int64, bool) {
 // base-currency minor units. A blank or unparseable bound returns ok=false so
 // it's treated as unset — a half-typed number never hides every row. A negative
 // bound is clamped to 0 (the filter compares absolute amounts). (C53)
-func parseAmountBound(s, base string) (int64, bool) {
+func parseAmountBound(s, base string, units currency.Units) (int64, bool) {
 	s = strings.TrimSpace(s)
 	if s == "" {
 		return 0, false
 	}
 	base = effectiveBaseCurrency(base)
-	v, err := money.ParseMinor(s, currency.Decimals(base))
+	v, err := money.ParseMinor(s, units.Decimals(base))
 	if err != nil {
 		return 0, false
 	}

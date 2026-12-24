@@ -1,0 +1,26 @@
+// SPDX-License-Identifier: MIT
+
+package i18n
+
+// kernelKeys holds the wording for failures any page can meet when it saves something.
+var kernelKeys = Catalog{
+	"kernel.conflict":  "Someone changed this while you were editing. Nothing was saved. Open it again to see the latest.",
+	"kernel.notFound":  "This no longer exists. It may have been deleted on another device.",
+	"kernel.forbidden": "You can look at this household's records, but not change them.",
+	"kernel.unread":    "CashFlux could not read who may change this household, so nothing can be changed right now. Try again, or reload the page.",
+	"kernel.busy":      "Your records are being updated. Please try again in a moment.",
+	"kernel.failed":    "That didn't work and nothing was saved. Please try again.",
+
+	// Why something cannot be undone.
+	"kernel.undo.noValues":     "This can't be undone, because the values from before were not kept.",
+	"kernel.undo.tooOld":       "This can't be undone any more. The values from before are kept for 90 days.",
+	"kernel.undo.inUse":        "This can't be undone, because something else still uses it.",
+	"kernel.undo.changedSince": "This can't be undone, because it has changed since.",
+	"kernel.undo.onlyNow":      "This is too large to keep for later. You can only undo it from this message.",
+}
+
+func init() {
+	for k, v := range kernelKeys {
+		english[k] = v
+	}
+}

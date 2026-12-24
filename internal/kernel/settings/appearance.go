@@ -1,0 +1,414 @@
+// SPDX-License-Identifier: MIT
+
+package settings
+
+import (
+	"cmp"
+	"context"
+	"fmt"
+	"math"
+	"slices"
+	"strings"
+
+	"github.com/monstercameron/CashFlux/internal/apppages"
+	"github.com/monstercameron/CashFlux/internal/contrast"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/prefs"
+	"github.com/monstercameron/CashFlux/internal/theme"
+)
+
+const (
+	lookKey   = "cashflux:look"
+	themeKey  = "cashflux:theme" // what an earlier version kept
+	hiddenKey = "cashflux:hidden-modules"
+
+	leastScale, mostScale = 90, prefs.ScaleMax
+	// enoughText and enoughAccent are the contrasts of WCAG AA in tenths, for texts and for controls.
+	enoughText, enoughAccent = 45, 30
+
+	// earlierAccent is what an earlier version saved for everybody who chose no colour.
+	earlierAccent = "#2e8b57"
+)
+
+// accents are the colours to offer where they can be told apart from the page. On the four grounds of
+// CashFlux's own colours all of them can, which a test checks.
+var accents = []string{earlierAccent, "#1f8a94", "#3f7fc4", "#8b6cc9", "#c45a86", "#a8732a"}
+
+// cashflux are the colours the app brings. They are those of internal/webui/design/theme.go.
+var cashflux = OwnColours{
+	Light: Palette{Page: "#e6ede4", Panel: "#f6f9f3", Text: "#16261f", Quiet: "#4f6258", MoneyIn: "#1c6640", Wrong: "#b3261e"},
+	Dark:  Palette{Page: "#18231e", Panel: "#202d27", Text: "#e6eee6", Quiet: "#a5b7ad", MoneyIn: "#7fcf9f", Wrong: "#ff8f82"},
+}
+
+// standardAccent is the accent of CashFlux, from the same file.
+var standardAccent = AccentColours{Light: "#4a3a94", Dark: "#bcaef7"}
+
+// menuPages are the pages that can be left out, in the order of the menu. The dashboard, settings and
+// help always stay.
+var menuPages = func() (out []string) {
+	for _, group := range apppages.Groups() {
+		for _, page := range group.Pages {
+			if !slices.Contains([]string{"dashboard", "settings", "help"}, page.ID) {
+				out = append(out, page.ID)
+			}
+		}
+	}
+	return out
+}()
+
+// savedLook is what lookKey holds. The rest of a Look is in the preferences, where it always was.
+type savedLook struct {
+	Theme string `json:"theme,omitempty"`
+	// Accent is the one somebody chose. The one in the preferences counts, but only this says whether
+	// earlierAccent there was a choice.
+	Accent   string      `json:"accent,omitempty"`
+	Corners  Corners     `json:"corners,omitempty"`
+	Typeface Typeface    `json:"typeface,omitempty"`
+	Own      *OwnColours `json:"own,omitempty"`
+}
+
+// openLook returns the look as it is saved. What an earlier version saved and nobody can use now has
+// its standard.
+func openLook(r kernel.Reader) (Look, prefs.Prefs, error) {
+	p, err := kernelread.Preferences(r)
+	if err != nil {
+		return Look{}, p, err
+	}
+	look := Look{Scale: p.Scale, Compact: p.Compact, Still: p.Motion == prefs.MotionOff}
+	var saved savedLook
+	there, err := loadJSON(r, kernel.SettingValues, lookKey, &saved)
+	if err != nil {
+		return Look{}, p, err
+	}
+	if !there {
+		if saved, err = earlierLook(r); err != nil {
+			return Look{}, p, err
+		}
+	}
+	if accent, ok := colour(p.Accent); ok && (accent != earlierAccent || saved.Accent == earlierAccent) {
+		look.Accent = accent
+	}
+	if _, ok := themeOf(saved.Theme); ok {
+		look.Theme = saved.Theme
+	}
+	if saved.Corners.valid() {
+		look.Corners = saved.Corners
+	}
+	if saved.Typeface.valid() {
+		look.Typeface = saved.Typeface
+	}
+	if saved.Own != nil {
+		if own, bad := saved.Own.clean(); len(bad) == 0 {
+			look.Own = &own
+		}
+	}
+	return look, p, nil
+}
+
+func (c Corners) valid() bool { return c == CornersSoft || c == CornersSquare || c == CornersRound }
+
+func (t Typeface) valid() bool {
+	return t == TypefaceCashFlux || t == TypefaceDevice || t == TypefaceSerif
+}
+
+// earlierLook reads the theme that somebody made with an earlier version. It had one mode, so the
+// other keeps CashFlux's colours. One of the ready-made themes was no wish for its colours.
+func earlierLook(r kernel.Reader) (savedLook, error) {
+	raw, _, err := kernel.Value(r, kernel.SettingValues, themeKey)
+	if err != nil || strings.TrimSpace(raw) == "" {
+		return savedLook{}, err
+	}
+	was, err := theme.FromJSON([]byte(raw))
+	if err != nil {
+		return savedLook{}, nil
+	}
+	var out savedLook
+	switch {
+	case was.Radius <= 4:
+		out.Corners = CornersSquare
+	case was.Radius >= 18:
+		out.Corners = CornersRound
+	}
+	ready := theme.Presets()
+	for _, light := range []prefs.Theme{prefs.ThemeDark, prefs.ThemeLight} {
+		ready = append(ready, theme.FromPrefs(prefs.Prefs{Theme: light}.Normalize()))
+	}
+	for _, each := range ready {
+		if paletteOf(each) == paletteOf(was) {
+			return out, nil
+		}
+	}
+	own := cashflux
+	if was.IsLight() {
+		own.Light = paletteOf(was)
+	} else {
+		own.Dark = paletteOf(was)
+	}
+	out.Own = &own
+	return out, nil
+}
+
+func paletteOf(t theme.Theme) Palette {
+	return Palette{Page: t.BgBase, Panel: t.BgCard, Text: t.Text, Quiet: t.TextDim, MoneyIn: t.Up, Wrong: t.Down}
+}
+
+// colour returns a colour as "#" and six small digits.
+func colour(text string) (string, bool) {
+	red, green, blue, err := contrast.ParseHex(text)
+	return fmt.Sprintf("#%02x%02x%02x", red, green, blue), err == nil && strings.HasPrefix(strings.TrimSpace(text), "#")
+}
+
+// part is one colour of a palette with its name.
+type part struct {
+	name  string
+	value *string
+}
+
+func (p *Palette) parts() []part {
+	return []part{{"page", &p.Page}, {"panel", &p.Panel}, {"text", &p.Text}, {"quiet", &p.Quiet}, {"moneyIn", &p.MoneyIn}, {"wrong", &p.Wrong}}
+}
+
+// clean returns the colours in one way of writing, and the names of what is no colour.
+func (o OwnColours) clean() (OwnColours, []string) {
+	var bad []string
+	for _, mode := range []string{"light", "dark"} {
+		palette := &o.Light
+		if mode == "dark" {
+			palette = &o.Dark
+		}
+		for _, each := range palette.parts() {
+			value, ok := colour(*each.value)
+			if !ok {
+				bad = append(bad, mode+"."+each.name)
+			}
+			*each.value = value
+		}
+	}
+	return o, bad
+}
+
+// clean returns the look in one way of writing. It is refused for what is no colour, no size and no
+// choice. A size that is saved already stays allowed.
+func (l Look) clean(savedScale int) (Look, error) {
+	var problems kernel.Problems
+	if l.Accent != "" {
+		var ok bool
+		if l.Accent, ok = colour(l.Accent); !ok {
+			problems.Add("accent", ProblemColour)
+		}
+	}
+	if l.Scale == 0 {
+		l.Scale = prefs.ScaleDefault
+	}
+	if l.Scale != savedScale && (l.Scale < leastScale || l.Scale > mostScale) {
+		problems.Add("scale", ProblemScale)
+	}
+	if _, ok := themeOf(l.Theme); !ok {
+		problems.Add("theme", ProblemChoice)
+	}
+	if !l.Corners.valid() {
+		problems.Add("corners", ProblemChoice)
+	}
+	if !l.Typeface.valid() {
+		problems.Add("typeface", ProblemChoice)
+	}
+	if l.Own != nil {
+		own, bad := l.Own.clean()
+		for _, name := range bad {
+			problems.Add(name, ProblemColour)
+		}
+		l.Own = &own
+	}
+	return l, problems.Err()
+}
+
+func (l Look) equal(other Look) bool {
+	if (l.Own == nil) != (other.Own == nil) || l.Own != nil && *l.Own != *other.Own {
+		return false
+	}
+	l.Own, other.Own = nil, nil
+	return l == other
+}
+
+// colours are those in use: the household's own, or those of its theme.
+func (l Look) colours() OwnColours {
+	if l.Own != nil {
+		return *l.Own
+	}
+	return l.theme().Colours
+}
+
+// contrasts says how easily every colour of a clean look can be read, light first.
+func (l Look) contrasts() []Contrast {
+	var out []Contrast
+	own, accents := l.colours(), l.theme().Accent
+	for _, dark := range []bool{false, true} {
+		palette, accent := own.Light, cmp.Or(l.Accent, accents.Light)
+		if dark {
+			palette, accent = own.Dark, cmp.Or(l.Accent, accents.Dark)
+		}
+		for _, each := range append(palette.parts()[2:], part{"accent", &accent}) {
+			needs := enoughText
+			if each.name == "accent" {
+				needs = enoughAccent
+			}
+			c := Contrast{Dark: dark, Field: each.name, Tenths: tenths(*each.value, palette)}
+			if c.Enough = c.Tenths >= needs; !c.Enough {
+				c.Better = better(*each.value, palette, needs)
+			}
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+// tenths is the lower contrast of a colour with the page and the panel, cut to tenths.
+//
+// float: light is measured with powers, so the ratio is no fraction. It is cut, and no money.
+func tenths(value string, on Palette) int {
+	least := math.Inf(1)
+	for _, ground := range []string{on.Page, on.Panel} {
+		if ratio, err := contrast.Ratio(value, ground); err == nil {
+			least = min(least, ratio)
+		}
+	}
+	return int(least * 10)
+}
+
+// better mixes a colour with more and more white or black until it can be read, and returns the one
+// that took the least.
+func better(value string, on Palette, needs int) string {
+	red, green, blue, err := contrast.ParseHex(value)
+	if err != nil {
+		return ""
+	}
+	for step := 1; step <= 255; step++ {
+		for _, to := range []int{255, 0} {
+			mix := func(c uint8) int { return int(c) + (to-int(c))*step/255 }
+			mixed := fmt.Sprintf("#%02x%02x%02x", mix(red), mix(green), mix(blue))
+			if tenths(mixed, on) >= needs {
+				return mixed
+			}
+		}
+	}
+	return ""
+}
+
+func (s service) Appearance(ctx context.Context) (Appearance, error) {
+	out, err := kernel.Query(ctx, s.k, func(r kernel.Reader) (Appearance, error) {
+		look, _, err := openLook(r)
+		if err != nil {
+			return Appearance{}, err
+		}
+		hidden, err := hiddenPages(r)
+		if err != nil {
+			return Appearance{}, err
+		}
+		out := Appearance{Look: look, Colours: look.colours(), Standard: look.equal(Look{Scale: prefs.ScaleDefault}), Accent: look.theme().Accent,
+			Accents: look.offered(), Themes: slices.Clone(themes)}
+		for _, id := range menuPages {
+			out.Pages = append(out.Pages, MenuPage{ID: id, Hidden: hidden["/"+id]})
+		}
+		return out, nil
+	})
+	if err != nil {
+		return Appearance{}, err
+	}
+	out.CanEdit = s.canEdit()
+	return out, nil
+}
+
+func (s service) CheckLook(ctx context.Context, look Look) ([]Contrast, error) {
+	return kernel.Query(ctx, s.k, func(r kernel.Reader) ([]Contrast, error) {
+		saved, _, err := openLook(r)
+		if err != nil {
+			return nil, err
+		}
+		if look, err = look.clean(saved.Scale); err != nil {
+			return nil, err
+		}
+		return look.contrasts(), nil
+	})
+}
+
+func (s service) SetLook(ctx context.Context, look Look) (kernel.Receipt, error) {
+	return s.change(ctx, "setLook", func(tx *kernel.Tx) error {
+		saved, p, err := openLook(tx)
+		if err != nil {
+			return err
+		}
+		next, err := look.clean(saved.Scale)
+		if err != nil {
+			return err
+		}
+		if next.equal(saved) {
+			return nil
+		}
+		if err := refuseFaint(saved, next); err != nil {
+			return err
+		}
+		motion := p.Motion
+		switch {
+		case next.Still:
+			motion = prefs.MotionOff
+		case saved.Still:
+			motion = prefs.MotionFull
+		}
+		if err := setPreferences(tx, map[string]any{"accent": cmp.Or(next.Accent, earlierAccent), "scale": next.Scale, "compact": next.Compact, "motion": motion}); err != nil {
+			return err
+		}
+		return saveJSON(tx, kernel.SettingValues, lookKey, savedLook{Theme: next.Theme, Accent: next.Accent, Corners: next.Corners, Typeface: next.Typeface, Own: next.Own})
+	})
+}
+
+// refuseFaint refuses colours that cannot be read. A colour that was faint before and stands as it
+// did is no reason to refuse something else, such as larger text.
+func refuseFaint(saved, next Look) error {
+	before := make(map[Contrast]bool)
+	for _, c := range saved.contrasts() {
+		before[c] = true
+	}
+	was, is := saved.colours(), next.colours()
+	var problems kernel.Problems
+	for _, c := range next.contrasts() {
+		if c.Enough {
+			continue
+		}
+		mode, old, now := "light.", was.Light, is.Light
+		if c.Dark {
+			mode, old, now = "dark.", was.Dark, is.Dark
+		}
+		if before[c] && old.Page == now.Page && old.Panel == now.Panel {
+			continue
+		}
+		if c.Field == "accent" {
+			mode = ""
+		}
+		problems.Add(mode+c.Field, ProblemFaint)
+	}
+	return problems.Err()
+}
+
+func hiddenPages(r kernel.Reader) (map[string]bool, error) {
+	hidden := make(map[string]bool)
+	_, err := loadJSON(r, kernel.Values, hiddenKey, &hidden)
+	return hidden, err
+}
+
+func (s service) SetPageHidden(ctx context.Context, pageID string, hidden bool) (kernel.Receipt, error) {
+	return s.change(ctx, "setPageHidden", func(tx *kernel.Tx) error {
+		known := false
+		for _, id := range menuPages {
+			known = known || id == pageID
+		}
+		if !known {
+			return invalid("pageID", ProblemPage)
+		}
+		pages, err := hiddenPages(tx)
+		if err != nil || pages["/"+pageID] == hidden {
+			return err
+		}
+		return saveJSON(tx, kernel.Values, hiddenKey, with(pages, "/"+pageID, hidden))
+	})
+}

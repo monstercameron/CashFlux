@@ -24,12 +24,12 @@ func (a *App) bgRates() currency.Rates {
 	if base == "" {
 		base = "USD"
 	}
-	return currency.Rates{Base: base, Rates: a.Settings().FXRates}
+	return a.Settings().RatesIn(base)
 }
 
 // bgMethodology is the household budgeting methodology (defaults to simple).
 func (a *App) bgMethodology() budgeting.Methodology {
-	return budgeting.ParseMethodology(a.Settings().BudgetMethodology)
+	return a.Settings().BudgetMethod()
 }
 
 // BudgetMemberShares returns the BG13 per-member attribution for a shared budget over
@@ -57,32 +57,4 @@ func (a *App) BudgetMemberShares(budgetID string, start, end time.Time, covers m
 // is meaningful.
 func (a *App) CardPaymentFunding(now time.Time) ([]cardpayment.CardFunding, error) {
 	return cardpayment.Compute(a.Accounts(), a.Transactions(), a.Budgets(), a.Categories(), a.bgRates(), now, a.bgMethodology())
-}
-
-// BudgetPeriodNote returns the BG16 journal note a budget carries for the period starting on
-// periodStart (empty if none).
-func (a *App) BudgetPeriodNote(budgetID string, periodStart time.Time) string {
-	for _, b := range a.Budgets() {
-		if b.ID == budgetID {
-			return b.PeriodNote(periodStart)
-		}
-	}
-	return ""
-}
-
-// SetBudgetPeriodNote sets (or clears, when note trims to empty) the BG16 per-period note on
-// a budget and saves it. The caller persists (RequestPersist) so the note survives a refresh
-// right after editing — mirroring the other durable budget edits.
-func (a *App) SetBudgetPeriodNote(budgetID string, periodStart time.Time, note string) error {
-	for _, b := range a.Budgets() {
-		if b.ID == budgetID {
-			updated := b.WithPeriodNote(periodStart, note)
-			if err := a.PutBudget(updated); err != nil {
-				return fmt.Errorf("appstate: set budget period note: %w", err)
-			}
-			a.log.Info("budget period note set", "budget", budgetID, "period", periodStart.Format("2006-01-02"))
-			return nil
-		}
-	}
-	return fmt.Errorf("appstate: budget %q not found", budgetID)
 }

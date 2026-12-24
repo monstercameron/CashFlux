@@ -45,7 +45,7 @@ func TestTxnViewHardening(t *testing.T) {
 	}
 
 	// Invalid FX rate (<=0) must fail rather than being swallowed as Unconverted.
-	badRates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": -1}}
+	badRates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": -1})}
 	eurRow := domain.Transaction{ID: "e", Date: d, Amount: money.New(-100, "EUR")}
 	_, err = SummarizeWithCategories([]domain.Transaction{eurRow}, []domain.Transaction{eurRow}, badRates, "USD")
 	if !errors.Is(err, currency.ErrInvalidRate) {

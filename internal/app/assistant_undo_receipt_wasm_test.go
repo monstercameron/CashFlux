@@ -5,6 +5,7 @@
 package app
 
 import (
+	"encoding/json"
 	"io"
 	"testing"
 
@@ -153,6 +154,70 @@ func TestUndoExpectedRequiresPublishedTopID(t *testing.T) {
 	}
 	if _, ok, err := a.Store().GetTask(task.ID); err != nil || ok {
 		t.Fatalf("Assistant task remains after undo: exists=%v err=%v", ok, err)
+	}
+
+	// Each undo is in the history and names the change it took back (#597).
+	trail, err := a.AuditTrail()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if undone := auditlog.Undone(trail); len(undone) != 2 || undone[id].EntityID != task.ID || undone[manualID].EntityID != manual.ID {
+		t.Fatalf("the history says these were undone: %+v", undone)
+	}
+	completed = make(chan error, 1)
+	undoLastChangeThen(true, func(err error) { completed <- err })
+	if err := <-completed; err != nil {
+		t.Fatal(err)
+	}
+	if trail, err = a.AuditTrail(); err != nil || len(auditlog.Undone(trail)) != 1 || newestUndoID() != id {
+		t.Fatalf("after putting back, %d changes are undone and %q is next: %v", len(auditlog.Undone(trail)), newestUndoID(), err)
+	}
+}
+
+// What another device changed is not part of this device's next step, so undoing that step leaves it
+// alone (#594).
+func TestUndoLeavesChangesFromElsewhereAlone(t *testing.T) {
+	a := assistantUndoFixture(t)
+	own := func(id string) domain.Task {
+		return domain.Task{ID: id, Title: id, Status: domain.StatusOpen, Priority: domain.PriorityMedium}
+	}
+	if err := a.PutTask(own("before")); err != nil {
+		t.Fatal(err)
+	}
+	theirs, err := json.Marshal(own("theirs"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := applyOthersChanges(a, func() error {
+		return a.Store().ReplayChanges([]store.RecordChange{{Table: "tasks", ID: "theirs", After: theirs}})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.PutTask(own("after")); err != nil {
+		t.Fatal(err)
+	}
+	captureUndoPoint()
+	if len(undoPending) != 2 {
+		t.Fatalf("%d steps, want one before and one after the other device's change", len(undoPending))
+	}
+	a.SetDurableWriter(func(revision uint64, done func(appstate.DurableResult)) {
+		cursor, _ := a.Store().ChangeCursor()
+		publishDurableUndo(cursor)
+		done(appstate.DurableResult{Revision: revision})
+	})
+	for _, want := range []map[string]bool{{"before": true, "theirs": true, "after": false}, {"before": false, "theirs": true, "after": false}} {
+		completed := make(chan error, 1)
+		if !undoExpected(newestUndoID(), func(err error) { completed <- err }) {
+			t.Fatal("the undo was not accepted")
+		}
+		if err := <-completed; err != nil {
+			t.Fatal(err)
+		}
+		for id, there := range want {
+			if _, ok, err := a.Store().GetTask(id); err != nil || ok != there {
+				t.Errorf("%s: there %v, want %v (%v)", id, ok, there, err)
+			}
+		}
 	}
 }
 

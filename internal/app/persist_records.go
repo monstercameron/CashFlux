@@ -6,7 +6,6 @@ package app
 
 import (
 	"bytes"
-	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -19,18 +18,33 @@ import (
 	"github.com/monstercameron/CashFlux/internal/browserstore"
 	"github.com/monstercameron/CashFlux/internal/history"
 	"github.com/monstercameron/CashFlux/internal/id"
+	"github.com/monstercameron/CashFlux/internal/saved"
 	"github.com/monstercameron/CashFlux/internal/store"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 	"github.com/monstercameron/CashFlux/internal/undosnap"
 )
 
-const datasetHeadKey = "cashflux:dataset:head"
-const datasetRecordPrefix = "cashflux:dataset:record:"
+const datasetHeadKey = saved.HeadKey
 
-const journalCheckpointRecordLimit = 128
+// onAutosaveIdle runs fn immediately when no dataset autosave is in flight, or
+// once the current in-flight autosave settles. Workspace replacement waits for
+// it (with suspendAutosave already set) so an in-flight autosave from this same
+// tab cannot advance cashflux:dataset:gen under commitThenReload's CAS check.
+var onAutosaveIdle func(func())
 
-func shouldCheckpointJournal(initialized, forced bool, journalRecords int) bool {
-	return !initialized || forced || journalRecords >= journalCheckpointRecordLimit
+// The form in which a household lies on the device is defined once, in internal/saved, for this app and
+// the new one. These are the parts of it that other files here use on their own.
+
+type recordRecovery = saved.RecoveryCopy
+
+func encodeRecordCheckpointGeneration(dataset []byte, generation string) string {
+	return saved.Checkpoint(dataset, generation)
+}
+
+func checkpointHash(raw string) string { return saved.Hash(raw) }
+
+func datasetRecoveryCopy(raw, workspace string, keys []string, read func(string) (string, bool, error)) string {
+	return saved.CopyForRecovery(raw, workspace, keys, read)
 }
 
 // Artifact record changes contain metadata while the file itself is stored in
@@ -51,156 +65,11 @@ func datasetSaveGenerationError(workspaceMatches, generationMatches bool) error 
 	return errors.New("the workspace changed before saving could finish")
 }
 
-// A head authenticates the exact checkpoint and workspace to which its immutable
-// chain belongs. Each transition is a separate ENC3 record. A head and generation
-// advance in the SAME strict transaction as those records; the CAS rejects stale
-// tabs. An interrupted or failed commit cannot publish a partially written chain.
-type datasetRecordHead struct {
-	Version    int    `json:"version"`
-	Workspace  string `json:"workspace"`
-	BaseHash   string `json:"baseHash"`
-	Generation string `json:"generation"`
-	Tail       string `json:"tail"`
-	Cursor     uint64 `json:"cursor,omitempty"`
-}
-
-type datasetRecordNode struct {
-	Parent           string   `json:"parent,omitempty"`
-	Keys             []string `json:"keys"`
-	Generation       string   `json:"generation,omitempty"`
-	ParentGeneration string   `json:"parentGeneration,omitempty"`
-	BaseHash         string   `json:"baseHash,omitempty"`
-	Workspace        string   `json:"workspace,omitempty"`
-	From             uint64   `json:"from,omitempty"`
-	Through          uint64   `json:"through,omitempty"`
-}
-
 func recordWorkspace() string {
-	r := loadRegistry()
-	if r.ActiveID != "" {
-		return r.ActiveID
+	if active := workspaceRegistryMemo.decoded(lsGet(workspacesKey)).ActiveID; active != "" {
+		return active
 	}
 	return defaultWSID
-}
-
-func checkpointHash(raw string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(raw))) }
-
-// readDatasetRecords validates the complete chain before callers apply ANY row.
-// Missing/unreadable records fail closed rather than presenting an older ledger.
-func readDatasetRecords(raw, headRaw, generation, workspace string, read func(string) (string, bool, error)) ([]store.RecordChange, error) {
-	if headRaw == "" {
-		return nil, nil
-	}
-	var head datasetRecordHead
-	if err := json.Unmarshal([]byte(headRaw), &head); err != nil {
-		return nil, fmt.Errorf("read dataset change head: %w", err)
-	}
-	baseHash := checkpointHash(raw)
-	if head.Generation != generation {
-		// A distinct complete checkpoint supersedes an older chain. A generation
-		// bump alone cannot discard journaled writes beneath the SAME checkpoint.
-		if head.BaseHash != baseHash {
-			return nil, nil
-		}
-		return nil, errors.New("the saved checkpoint and change journal have inconsistent generations")
-	}
-	if head.Version != 1 || head.Workspace != workspace {
-		return nil, errors.New("saved changes belong to a different workspace or format")
-	}
-	if head.BaseHash != baseHash {
-		return nil, errors.New("saved changes do not match the dataset checkpoint")
-	}
-
-	var nodes []datasetRecordNode
-	seen := map[string]bool{}
-	nodeGeneration, nodeCursor := head.Generation, head.Cursor
-	for key := head.Tail; key != ""; {
-		if seen[key] || !strings.HasPrefix(key, recordWorkspacePrefix(workspace)) {
-			return nil, errors.New("saved change chain is invalid")
-		}
-		seen[key] = true
-		value, exists, err := read(key)
-		if err != nil {
-			return nil, err
-		}
-		if !exists {
-			return nil, fmt.Errorf("saved change batch is missing: %s", key)
-		}
-		var node datasetRecordNode
-		if err := json.Unmarshal([]byte(value), &node); err != nil {
-			return nil, fmt.Errorf("read saved change batch: %w", err)
-		}
-		if node.Generation != "" {
-			if node.Generation != nodeGeneration || node.Workspace != workspace || node.BaseHash != baseHash || node.Through != nodeCursor || node.Through != node.From+1 {
-				return nil, errors.New("saved change generations or cursors do not chain")
-			}
-			nodeGeneration, nodeCursor = node.ParentGeneration, node.From
-		}
-		nodes = append(nodes, node)
-		key = node.Parent
-	}
-	if generation := checkpointGeneration(raw); generation != "" && (nodeGeneration != generation || nodeCursor != 0) {
-		return nil, errors.New("saved changes do not chain from the checkpoint generation")
-	}
-	var records []store.RecordChange
-	for i := len(nodes) - 1; i >= 0; i-- {
-		for _, key := range nodes[i].Keys {
-			if !strings.HasPrefix(key, recordWorkspacePrefix(workspace)) || seen[key] {
-				return nil, errors.New("saved record key is invalid or repeated")
-			}
-			seen[key] = true
-			value, exists, err := read(key)
-			if err != nil {
-				return nil, err
-			}
-			if !exists {
-				return nil, fmt.Errorf("saved record is missing: %s", key)
-			}
-			var record store.RecordChange
-			if err := json.Unmarshal([]byte(value), &record); err != nil {
-				return nil, fmt.Errorf("read saved record: %w", err)
-			}
-			records = append(records, record)
-		}
-	}
-	return records, nil
-}
-
-func recordWorkspacePrefix(workspace string) string {
-	return datasetRecordPrefix + checkpointHash(workspace) + ":"
-}
-
-func journalKeysFromHead(head datasetRecordHead, workspace string, read func(string) (string, bool, error)) ([]string, error) {
-	var keys []string
-	seen := map[string]bool{}
-	prefix := recordWorkspacePrefix(workspace)
-	for key := head.Tail; key != ""; {
-		if seen[key] || !strings.HasPrefix(key, prefix) {
-			return nil, errors.New("saved change chain is invalid")
-		}
-		seen[key] = true
-		raw, exists, err := read(key)
-		if err != nil {
-			return nil, err
-		}
-		if !exists {
-			return nil, fmt.Errorf("saved change batch is missing: %s", key)
-		}
-		var node datasetRecordNode
-		if err := json.Unmarshal([]byte(raw), &node); err != nil {
-			return nil, fmt.Errorf("read saved change batch: %w", err)
-		}
-		for _, recordKey := range node.Keys {
-			if !strings.HasPrefix(recordKey, prefix) || seen[recordKey] {
-				return nil, errors.New("saved journal record key is invalid or repeated")
-			}
-			seen[recordKey] = true
-			keys = append(keys, recordKey)
-		}
-		keys = append(keys, key)
-		key = node.Parent
-	}
-	return keys, nil
 }
 
 var hydratedRecordApp *appstate.App
@@ -232,47 +101,61 @@ func newRecordAutosave(app *appstate.App, commit func(map[string]string, map[str
 	resetStaleDatasetState()
 	durableNoticeApp = app
 	workspace := recordWorkspace()
-	checkpoint := browserstore.GetString(datasetStoreKey)
-	writerGeneration := readDatasetGen()
-	writerOwner := browserstore.GetString(datasetOwnerKey)
-	headRaw := browserstore.GetString(datasetHeadKey)
+	var stored map[string]string
+	read := browserstore.GetSecure
 	if hydratedDatasetState.app == app {
-		checkpoint = hydratedDatasetState.snapshot.Values[datasetStoreKey]
-		writerGeneration = hydratedDatasetState.snapshot.Values[datasetGenKey]
-		writerOwner = hydratedDatasetState.snapshot.Values[datasetOwnerKey]
-		headRaw = hydratedDatasetState.snapshot.Values[datasetHeadKey]
+		stored, read = hydratedDatasetState.snapshot.Values, hydratedDatasetState.snapshot.Read
+	} else {
+		stored = map[string]string{
+			datasetGenKey:   readDatasetGen(),
+			datasetOwnerKey: browserstore.GetString(datasetOwnerKey),
+		}
+		if browserstore.ReadError(datasetStoreKey) == nil {
+			stored[datasetStoreKey] = browserstore.GetString(datasetStoreKey)
+		}
+		if browserstore.ReadError(datasetHeadKey) == nil {
+			stored[datasetHeadKey] = browserstore.GetString(datasetHeadKey)
+		}
 	}
-	var head datasetRecordHead
-	_ = json.Unmarshal([]byte(headRaw), &head)
-	if head.Generation != writerGeneration || head.BaseHash != checkpointHash(checkpoint) || head.Workspace != workspace {
-		head = datasetRecordHead{}
-	}
-	readJournal := browserstore.GetSecure
-	if hydratedDatasetState.app == app {
-		readJournal = hydratedDatasetState.snapshot.Read
-	}
-	journalKeys, journalErr := journalKeysFromHead(head, workspace, readJournal)
+	base, journalErr := saved.BaseOf(workspace, stored, read)
 	if journalErr != nil {
 		app.Log().Error("load journal compaction state", "err", journalErr)
-		journalKeys = nil
 	}
 	mirror, snapshotErr := sharedDatasetSnapshot(app)
 	var mirrorErr error
-	baseHash := checkpointHash(checkpoint)
 	savedCursor, err := app.Store().ChangeCursor()
 	if err != nil {
 		app.Log().Error("initialize change persistence", "err", err)
 	}
 	savedRevision := hydratedRecordRevision
-	_, recordCheckpoint, _ := checkpointDatasetJSON([]byte(checkpoint))
-	initialized := hadLocalDataset && hydratedRecordApp == app && recordCheckpoint
+	initialized := hadLocalDataset && hydratedRecordApp == app && base.Wrapped
 	if initialized {
 		savedCursor = hydratedRecordCursor
 	}
+	// Up to told the other devices know every change: it came from them, or it was kept for them.
+	told, toldKnown := savedCursor, initialized
 	forceVersion, savedForce := uint64(0), uint64(0)
 	inFlight := false
 	var waiters []durableWaiter
-	datasetMyGen = writerGeneration
+	var idleWaiters []func()
+	drainIdle := func() {
+		if len(idleWaiters) == 0 {
+			return
+		}
+		pending := idleWaiters
+		idleWaiters = nil
+		for _, fn := range pending {
+			fn()
+		}
+	}
+	onAutosaveIdle = func(fn func()) {
+		if !inFlight || appstate.Default != app {
+			fn()
+			return
+		}
+		idleWaiters = append(idleWaiters, fn)
+	}
+	datasetMyGen = base.Generation
 	paused := datasetPersistencePaused
 	pausedErr := errors.New("saving is paused; keep this page open until recovery finishes")
 	var save func()
@@ -281,7 +164,7 @@ func newRecordAutosave(app *appstate.App, commit func(map[string]string, map[str
 			if err != nil {
 				if errors.Is(err, appstate.ErrStaleDataset) {
 					uistate.ClearPersistFailure("dataset")
-					preserveStaleDatasetEdits(app, workspace, writerOwner)
+					preserveStaleDatasetEdits(app, workspace, base.Owner)
 				} else {
 					uistate.ReportPersistFailure("dataset", func() { save() })
 				}
@@ -299,23 +182,25 @@ func newRecordAutosave(app *appstate.App, commit func(map[string]string, map[str
 			}
 		}
 	}
+	refuse := func(err error) { completeWaiters(app.Rev(), 0, err) }
 	save = func() {
 		defer func() {
 			if recovered := recover(); recovered != nil {
 				inFlight = false
 				app.Log().Error("save could not finish", "err", recovered)
-				completeWaiters(app.Rev(), 0, fmt.Errorf("protected saving could not finish: %v", recovered))
+				refuse(fmt.Errorf("protected saving could not finish: %v", recovered))
+				drainIdle()
 			}
 		}()
 		if inFlight {
 			return
 		}
 		if staleDatasetBlocked {
-			completeWaiters(app.Rev(), 0, appstate.ErrStaleDataset)
+			refuse(appstate.ErrStaleDataset)
 			return
 		}
 		if appstate.Default != app || recordWorkspace() != workspace {
-			completeWaiters(app.Rev(), 0, errors.New("the workspace changed before saving could finish"))
+			refuse(errors.New("the workspace changed before saving could finish"))
 			return
 		}
 		// A durable replacement publishes its cache before its completion
@@ -328,26 +213,35 @@ func newRecordAutosave(app *appstate.App, commit func(map[string]string, map[str
 			if hostedHydrationRequired() && len(waiters) == 0 {
 				return
 			}
-			completeWaiters(app.Rev(), 0, pausedErr)
+			refuse(pausedErr)
+			return
+		}
+		if err := browserstore.ReadError(datasetStoreKey); err != nil {
+			refuse(err)
+			return
+		}
+		if err := browserstore.ReadError(datasetHeadKey); err != nil {
+			refuse(err)
 			return
 		}
 		// Only an explicit full replacement adopted by this hydrated App may
 		// rebase its writer. Another App's generation is never our entitlement.
 		observed := browserstore.GetString(datasetStoreKey)
 		if lastAcceptedOwnerClaim.app == app && lastAcceptedOwnerClaim.workspace == workspace && browserstore.GetString(datasetOwnerKey) == lastAcceptedOwnerClaim.value {
-			writerOwner = lastAcceptedOwnerClaim.value
+			base.Owner = lastAcceptedOwnerClaim.value
 		}
-		if datasetMyGen != writerGeneration && hydratedRecordApp == app && datasetMyGen == readDatasetGen() {
-			writerGeneration = datasetMyGen
-			checkpoint, baseHash, head, headRaw, initialized = observed, checkpointHash(observed), datasetRecordHead{}, "", false
+		if datasetMyGen != base.Generation && hydratedRecordApp == app && datasetMyGen == readDatasetGen() {
+			base, initialized = base.Replaced(observed, datasetMyGen), false
+			toldKnown = appliedRecords.app == app && appliedRecords.generation == datasetMyGen
+			told = appliedRecords.cursor
 			mirrorErr = nil
 		}
-		if readDatasetGen() != writerGeneration || observed != checkpoint || browserstore.GetString(datasetHeadKey) != headRaw {
-			completeWaiters(app.Rev(), 0, appstate.ErrStaleDataset)
+		if readDatasetGen() != base.Generation || observed != base.Checkpoint || browserstore.GetString(datasetHeadKey) != base.Head {
+			refuse(appstate.ErrStaleDataset)
 			return
 		}
 		if snapshotErr != nil {
-			completeWaiters(app.Rev(), 0, errors.New("the saved dataset could not be prepared"))
+			refuse(errors.New("the saved dataset could not be prepared"))
 			return
 		}
 		// If an earlier incremental mirror update failed, force a clean full
@@ -359,7 +253,7 @@ func newRecordAutosave(app *appstate.App, commit func(map[string]string, map[str
 		if initialized && savedRevision == app.Rev() && forceVersion == savedForce {
 			cursor, err := app.Store().ChangeCursor()
 			if err != nil {
-				completeWaiters(app.Rev(), 0, err)
+				refuse(err)
 				return
 			}
 			if cursor == savedCursor {
@@ -367,8 +261,8 @@ func newRecordAutosave(app *appstate.App, commit func(map[string]string, map[str
 				return
 			}
 		}
-		if recordWorkspace() != workspace || readDatasetGen() != writerGeneration {
-			completeWaiters(app.Rev(), 0, datasetSaveGenerationError(recordWorkspace() == workspace, readDatasetGen() == writerGeneration))
+		if recordWorkspace() != workspace || readDatasetGen() != base.Generation {
+			refuse(datasetSaveGenerationError(recordWorkspace() == workspace, readDatasetGen() == base.Generation))
 			return
 		}
 		inFlight = true
@@ -379,20 +273,24 @@ func newRecordAutosave(app *appstate.App, commit func(map[string]string, map[str
 				if recovered := recover(); recovered != nil {
 					inFlight = false
 					app.Log().Error("save could not finish", "err", recovered)
-					completeWaiters(app.Rev(), 0, fmt.Errorf("protected saving could not finish: %v", recovered))
+					refuse(fmt.Errorf("protected saving could not finish: %v", recovered))
+					drainIdle()
 				}
 			}()
 			if appstate.Default != app || recordWorkspace() != workspace {
 				inFlight = false
-				completeWaiters(app.Rev(), 0, errors.New("the workspace changed before saving could finish"))
+				refuse(errors.New("the workspace changed before saving could finish"))
+				drainIdle()
 				return
 			}
 			if paused() {
 				inFlight = false
 				if hostedHydrationRequired() && len(waiters) == 0 {
+					drainIdle()
 					return
 				}
-				completeWaiters(app.Rev(), 0, pausedErr)
+				refuse(pausedErr)
+				drainIdle()
 				return
 			}
 			captureUndoPoint()
@@ -402,6 +300,7 @@ func newRecordAutosave(app *appstate.App, commit func(map[string]string, map[str
 				inFlight = false
 				app.Log().Error("changes remain unsaved", "err", err)
 				completeWaiters(targetRevision, targetCursor, err)
+				drainIdle()
 			}
 			if err != nil {
 				fail(err)
@@ -411,15 +310,29 @@ func newRecordAutosave(app *appstate.App, commit func(map[string]string, map[str
 				savedRevision = targetRevision
 				inFlight = false
 				completeWaiters(targetRevision, targetCursor, nil)
+				drainIdle()
 				return
 			}
-			values := map[string]string{}
+			capture := func(from uint64) (changes []store.RecordChange, err error) {
+				for from < targetCursor {
+					page, err := app.Store().CaptureChanges(from, targetCursor, 64)
+					if err != nil {
+						return nil, err
+					}
+					changes = append(changes, page.Changes...)
+
+					from = page.Through
+					if from < targetCursor {
+						time.Sleep(time.Millisecond)
+					}
+				}
+				return store.CoalesceChanges(changes), nil
+			}
+			var next saved.Save
 			var captured []store.RecordChange
 			var fullDataset []byte
 			nextGeneration := id.New()
-			expectedGeneration := writerGeneration
-			nextHead := head
-			full := shouldCheckpointJournal(initialized, forceVersion != savedForce, len(journalKeys))
+			full := base.NeedsWhole(initialized, forceVersion != savedForce)
 			if full {
 				data, err := localDatasetExport(app)
 				if err != nil {
@@ -427,64 +340,23 @@ func newRecordAutosave(app *appstate.App, commit func(map[string]string, map[str
 					return
 				}
 				fullDataset = data
-				values[datasetStoreKey], values[datasetHeadKey] = encodeRecordCheckpointGeneration(data, nextGeneration), ""
-				values[datasetCheckpointBackupKey] = encodeCheckpointBackup(workspace, values[datasetStoreKey], writerOwner)
-				for _, key := range journalKeys {
-					values[key] = ""
-				}
-				nextHead = datasetRecordHead{}
+				next = base.Whole(data, nextGeneration)
 			} else {
-				prefix := recordWorkspacePrefix(workspace) + nextGeneration + ":"
-				node := datasetRecordNode{Parent: head.Tail, Generation: nextGeneration, ParentGeneration: expectedGeneration, BaseHash: baseHash, Workspace: workspace, From: head.Cursor, Through: head.Cursor + 1}
-				for from := savedCursor; from < targetCursor; {
-					page, err := app.Store().CaptureChanges(from, targetCursor, 64)
-					if err != nil {
-						fail(err)
-						return
-					}
-					captured = append(captured, page.Changes...)
-
-					from = page.Through
-					if from < targetCursor {
-						time.Sleep(time.Millisecond)
-					}
-				}
-
-				captured = store.CoalesceChanges(captured)
-				for _, record := range captured {
-					key := fmt.Sprintf("%s%d", prefix, len(node.Keys))
-					encoded, err := json.Marshal(record)
-					if err != nil {
-						fail(err)
-						return
-					}
-					values[key] = string(encoded)
-					node.Keys = append(node.Keys, key)
-					if len(node.Keys)%32 == 0 {
-						time.Sleep(time.Millisecond)
-					}
-				}
-				encoded, err := json.Marshal(node)
-				if err != nil {
+				if captured, err = capture(savedCursor); err != nil {
 					fail(err)
 					return
 				}
-				values[prefix+"batch"] = string(encoded)
-				nextHead = datasetRecordHead{Version: 1, Workspace: workspace, BaseHash: baseHash, Generation: nextGeneration, Tail: prefix + "batch", Cursor: node.Through}
-				encoded, err = json.Marshal(nextHead)
-				if err != nil {
+				if next, err = base.Changes(captured, nextGeneration, func() { time.Sleep(time.Millisecond) }); err != nil {
 					fail(err)
 					return
 				}
-				values[datasetHeadKey] = string(encoded)
 			}
-			values[datasetGenKey] = nextGeneration
 			if paused() {
 				fail(pausedErr)
 				return
 			}
-			if appstate.Default != app || recordWorkspace() != workspace || readDatasetGen() != expectedGeneration {
-				fail(datasetSaveGenerationError(recordWorkspace() == workspace, readDatasetGen() == expectedGeneration))
+			if appstate.Default != app || recordWorkspace() != workspace || readDatasetGen() != base.Generation {
+				fail(datasetSaveGenerationError(recordWorkspace() == workspace, readDatasetGen() == base.Generation))
 				return
 			}
 
@@ -493,6 +365,7 @@ func newRecordAutosave(app *appstate.App, commit func(map[string]string, map[str
 				publishDurableUndo(targetCursor)
 				inFlight = false
 				completeWaiters(targetRevision, targetCursor, nil)
+				drainIdle()
 				if app.Rev() != savedRevision || forceVersion != savedForce || len(waiters) > 0 {
 					save()
 				}
@@ -501,8 +374,25 @@ func newRecordAutosave(app *appstate.App, commit func(map[string]string, map[str
 			if persistPerfObserve != nil {
 				persistPerfObserve("durable-write")
 			}
-			expected := map[string]string{datasetGenKey: expectedGeneration, datasetStoreKey: checkpoint, datasetHeadKey: headRaw, datasetOwnerKey: writerOwner}
-			commit(values, expected, func(err error) {
+			// The household is written whole for reasons of its own. The other devices need only what
+			// is new, unless nobody knows what that is.
+			news, whole := captured, false
+			if full {
+				var unknown error
+				if whole = !toldKnown || targetForce != savedForce; !whole {
+					news, unknown = capture(told)
+					whole = unknown != nil
+				}
+			}
+			release, kept := keepUnsent(workspace, base.Owner, next.Values, news, whole || syncNeedsArtifactSnapshot(news))
+			defer func() {
+				if recovered := recover(); recovered != nil {
+					release()
+					panic(recovered)
+				}
+			}()
+			commit(next.Values, next.Expected, func(err error) {
+				release()
 				if err != nil {
 					if errors.Is(err, atrest.ErrRecordChanged) {
 						err = fmt.Errorf("saved data changed in another instance: %w", appstate.ErrStaleDataset)
@@ -515,21 +405,13 @@ func newRecordAutosave(app *appstate.App, commit func(map[string]string, map[str
 					return
 				}
 				if full {
-					checkpoint = values[datasetStoreKey]
-					baseHash = checkpointHash(checkpoint)
-					journalKeys = nil
 					mirror, mirrorErr = undosnap.ToSnapshot(fullDataset)
 				} else {
-					for key := range values {
-						if strings.HasPrefix(key, recordWorkspacePrefix(workspace)) {
-							journalKeys = append(journalKeys, key)
-						}
-					}
 					_, mirrorErr = applyCapturedRecords(mirror, captured)
 				}
-				head, savedCursor, savedRevision, savedForce = nextHead, targetCursor, targetRevision, targetForce
-				headRaw, writerGeneration = values[datasetHeadKey], nextGeneration
+				base, savedCursor, savedRevision, savedForce = next.Next, targetCursor, targetRevision, targetForce
 				initialized, hadLocalDataset, datasetMyGen = true, true, nextGeneration
+				told, toldKnown = targetCursor, true
 				// A fresh or intentionally empty household gains the same local
 				// writer authority as an imported checkpoint only after its first
 				// save commits. App Lock can then adopt its own replacement without
@@ -537,11 +419,12 @@ func newRecordAutosave(app *appstate.App, commit func(map[string]string, map[str
 				hydratedRecordApp = app
 				hydratedRecordCursor, hydratedRecordRevision = targetCursor, targetRevision
 				publishDurableUndo(targetCursor)
-				// Enqueue committed v2 record changes synchronously at the
-				// durable commit boundary before resolving RequestDurable
-				// waiters so neither a subsequent LockSecureThen nor a fast
-				// reload can race with or drop outbox recording.
-				if onLocalDatasetCommitted != nil {
+				// The changes of a household with an owner were written with it. Those of any other
+				// are queued here, before the RequestDurable waiters go on, so that neither a
+				// LockSecureThen nor a fast reload can come before it.
+				if kept {
+					requestV2Sync()
+				} else if onLocalDatasetCommitted != nil {
 					syncFull, syncChanges, syncDataset := full, captured, fullDataset
 					if !syncFull && syncNeedsArtifactSnapshot(captured) {
 						if mirrorErr != nil {
@@ -571,6 +454,7 @@ func newRecordAutosave(app *appstate.App, commit func(map[string]string, map[str
 				}
 				inFlight = false
 				completeWaiters(targetRevision, targetCursor, nil)
+				drainIdle()
 				// The legacy sync protocol still needs a portable full JSON snapshot.
 				// Assemble from committed records, never from newer live SQL rows.
 				if push != nil {
@@ -606,9 +490,10 @@ func scheduleCommittedDatasetPush(snapshot history.Snapshot, generation string, 
 	committedPushJob++
 	job := committedPushJob
 	workspace := recordWorkspace()
-	owner, server := signedInUserID(), currentDatasetServerID()
-	current := func() bool {
-		return job == committedPushJob && !suspendAutosave && !syncApplyPaused && recordWorkspace() == workspace && datasetMyGen == generation && signedInUserID() == owner && currentDatasetServerID() == server
+	owner := signedInUserID()
+	serverURL := normalizedDatasetServerURL(uistate.LoadPrefs().Normalize().ServerURL)
+	inMemoryCurrent := func() bool {
+		return job == committedPushJob && !suspendAutosave && !syncApplyPaused && recordWorkspace() == workspace && datasetMyGen == generation && signedInUserID() == owner && normalizedDatasetServerURL(uistate.LoadPrefs().Normalize().ServerURL) == serverURL
 	}
 	time.AfterFunc(10*time.Millisecond, func() {
 		defer func() {
@@ -618,6 +503,13 @@ func scheduleCommittedDatasetPush(snapshot history.Snapshot, generation string, 
 				}
 			}
 		}()
+		if !inMemoryCurrent() {
+			return
+		}
+		server := currentDatasetServerID()
+		current := func() bool {
+			return inMemoryCurrent() && currentDatasetServerID() == server
+		}
 		if !current() {
 			return
 		}
@@ -696,45 +588,7 @@ func portableDatasetForBundle(checkpoint string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	checkpoint = snapshot.Values[datasetStoreKey]
-	head, _, err := snapshot.Read(datasetHeadKey)
-	if err != nil {
-		return "", err
-	}
-	records, err := readDatasetRecords(checkpoint, head, snapshot.Values[datasetGenKey], snapshot.workspace, snapshot.Read)
-	if err != nil {
-		return "", err
-	}
-	return portableDatasetFromRecords(checkpoint, records)
-}
-
-func portableDatasetFromRecords(checkpoint string, records []store.RecordChange) (string, error) {
-	dataset, _, err := checkpointDatasetJSON([]byte(checkpoint))
-	if err != nil {
-		return "", err
-	}
-	if len(records) == 0 {
-		return string(dataset), nil
-	}
-	ds, err := store.Import(dataset)
-	if err != nil {
-		return "", err
-	}
-	st, err := store.NewMemory()
-	if err != nil {
-		return "", err
-	}
-	defer st.Close()
-	if err := st.Load(ds); err != nil {
-		return "", err
-	}
-	if err := st.ReplayChanges(records); err != nil {
-		return "", err
-	}
-	ds, err = st.Snapshot()
-	if err != nil {
-		return "", err
-	}
-	data, err := store.Export(ds)
-	return string(data), err
+	whole := snapshot.saved()
+	whole.Open = nil // an envelope of an early version goes into the bundle as it is
+	return whole.Portable()
 }

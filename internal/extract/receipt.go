@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/monstercameron/CashFlux/internal/amountmath"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -108,13 +109,7 @@ func linesTotalMinor(lines []ReceiptLine, decimals int) (int64, error) {
 	return sum, nil
 }
 
-// parseAmountMinor tolerates the currency symbols and grouping commas a vision
-// model often emits ("$1,234.50") before parsing to integer minor units.
+// parseAmountMinor reads an amount as it is printed on a receipt or returned by a model.
 func parseAmountMinor(s string, decimals int) (int64, error) {
-	s = strings.ReplaceAll(strings.TrimSpace(s), "$", "")
-	s = strings.ReplaceAll(s, "€", "")
-	s = strings.ReplaceAll(s, "£", "")
-	s = strings.ReplaceAll(s, "¥", "")
-	s = strings.ReplaceAll(s, ",", "")
-	return money.ParseMinor(s, decimals)
+	return amountmath.Read(s, decimals, amountmath.Separators{})
 }

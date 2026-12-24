@@ -3,11 +3,13 @@
 package goalcoach
 
 import (
+	"slices"
 	"sort"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/goalplan"
 	"github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -50,11 +52,30 @@ type Review struct {
 	ProjectedFinish  time.Time
 	HasProjection    bool
 	Err              error
+	// Missing are the currencies without an exchange rate when the Kind is KindUnavailable, sorted.
+	// It is empty when the goal cannot be worked out for another reason.
+	Missing []string
 }
 
 // ReviewGoal retains the coach's quiet policy while delegating all financial
 // coverage, required contribution and projection calculations to goals.Evaluation.
 func ReviewGoal(g domain.Goal, tasks goals.TaskSummary, rates currency.Rates, now time.Time) Review {
+	r := review(g, tasks, rates, now)
+	if r.Kind == KindUnavailable {
+		// An error means that amounts do not add up, which no exchange rate would change.
+		if plan, err := goalplan.Of(g, rates, now); err == nil {
+			r.Missing = plan.Missing
+		}
+		if _, missing, err := goalplan.Sum([]money.Money{g.MonthlyContribution}, g.TargetAmount.Currency, rates); err == nil {
+			r.Missing = append(r.Missing, missing...)
+			slices.Sort(r.Missing)
+			r.Missing = slices.Compact(r.Missing)
+		}
+	}
+	return r
+}
+
+func review(g domain.Goal, tasks goals.TaskSummary, rates currency.Rates, now time.Time) Review {
 	r := Review{GoalID: g.ID, GoalName: g.Name, Target: g.TargetAmount}
 	switch {
 	case g.Archived:
@@ -160,4 +181,25 @@ func ReviewAll(all []domain.Goal, tasks []domain.Task, rates currency.Rates, now
 		return a.GoalID < b.GoalID
 	})
 	return out
+}
+
+// LeftOut is a goal that nothing can be said about, and the currencies whose exchange rate is missing.
+type LeftOut struct {
+	Name    string
+	Missing []string
+}
+
+// Undecided counts the goals that need a decision: behind, without a planned amount, or reached. A
+// goal that is on track needs none, and neither does one the coach is silent about. One that cannot
+// be worked out is in left, because saying nothing about it would read as if all were well.
+func Undecided(reviews []Review) (count int, left []LeftOut) {
+	for _, r := range reviews {
+		switch r.Kind {
+		case KindBehind, KindUnfunded, KindReached:
+			count++
+		case KindUnavailable:
+			left = append(left, LeftOut{Name: r.GoalName, Missing: r.Missing})
+		}
+	}
+	return count, left
 }

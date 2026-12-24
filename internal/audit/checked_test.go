@@ -24,7 +24,7 @@ func TestAuditCheckedConvertsCurrencyAndSeparatesImpactPeriods(t *testing.T) {
 		{Key: "monthly", Amount: money.New(100, "EUR"), HasAmount: true, AmountCadence: smart.AmountMonthly},
 	}
 	before := append([]smart.Insight(nil), in...)
-	r, err := AuditChecked(in, "USD", currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}})
+	r, err := AuditChecked(in, "USD", currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +64,7 @@ func TestRunCheckedCannotTreatUnavailableInputFXAsNoFindings(t *testing.T) {
 
 func TestAuditCheckedJPYPrecisionAndSameCurrencyWithoutFX(t *testing.T) {
 	i := smart.Insight{Key: "yen"}.WithAnnualAmount(money.New(1200, "JPY"))
-	r, err := AuditChecked([]smart.Insight{i}, "USD", currency.Rates{Base: "USD", Rates: map[string]float64{"JPY": 0.01}})
+	r, err := AuditChecked([]smart.Insight{i}, "USD", currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"JPY": 0.01})})
 	if err != nil || r.RecurringAnnualMinor != 1200 {
 		t.Fatalf("JPY precision: %+v %v", r, err)
 	}

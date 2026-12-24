@@ -36,10 +36,12 @@
 package doublecount
 
 import (
+	"fmt"
 	"sort"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 // WindowDays is how far apart two sides may be and still be the same money.
@@ -75,12 +77,29 @@ type Finding struct {
 // Report is everything found.
 type Report struct {
 	Findings []Finding
-	// MirrorMinor is the total counted twice.
-	MirrorMinor int64
 }
 
 // Any reports whether anything was found.
 func (r Report) Any() bool { return len(r.Findings) > 0 }
+
+// Totals adds up what is counted twice, one amount for each currency, in the order of their codes.
+func (r Report) Totals() ([]money.Money, error) {
+	var out []money.Money
+	for _, f := range r.Findings {
+		amount := money.New(f.AmountMinor, f.A.Amount.Currency)
+		i := sort.Search(len(out), func(i int) bool { return out[i].Currency >= amount.Currency })
+		if i == len(out) || out[i].Currency != amount.Currency {
+			out = append(out[:i], append([]money.Money{amount}, out[i:]...)...)
+			continue
+		}
+		sum, err := out[i].Add(amount)
+		if err != nil {
+			return nil, fmt.Errorf("doublecount: total: %w", err)
+		}
+		out[i] = sum
+	}
+	return out, nil
+}
 
 // Find scans a ledger for money counted twice.
 func Find(txns []domain.Transaction) Report {
@@ -123,7 +142,6 @@ func Find(txns []domain.Transaction) Report {
 			}
 			amt := abs64(a.Amount.Amount)
 			r.Findings = append(r.Findings, Finding{Kind: k, A: a, B: b, AmountMinor: amt, DaysApart: days})
-			r.MirrorMinor += amt
 			// Each transaction is claimed by at most one finding. Without this a
 			// household with three identical weekly charges would produce three
 			// pairings of the same money and read as a catastrophe.

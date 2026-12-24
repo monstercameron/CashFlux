@@ -28,7 +28,7 @@ type TagSpend struct {
 // SpendingByTag totals expense transactions per tag over [start, end),
 // optionally alongside a prior period for trending. Tags fold
 // case-insensitively (the first casing seen wins), transfers and
-// excluded-from-reports charges are skipped, refund-pair netting applies, and
+// excluded-from-reports charges are skipped, and
 // amounts convert to the base currency. Rows sort by current amount
 // descending (then tag for stability); a tag with prior spend but nothing
 // current still appears so a dropped habit shows as a mover.
@@ -39,16 +39,6 @@ func SpendingByTag(
 	priorStart, priorEnd time.Time,
 	rates currency.Rates,
 ) ([]TagSpend, error) {
-	return spendingByTag(netted(txns), start, end, compare, priorStart, priorEnd, rates)
-}
-
-// SpendingByTagFromLedger reads explicit refund-netted activity without the
-// legacy global overlay. Its grouping and comparison rules are unchanged.
-func SpendingByTagFromLedger(txns budgeting.NettedLedger, start, end time.Time, compare bool, priorStart, priorEnd time.Time, rates currency.Rates) ([]TagSpend, error) {
-	return spendingByTag(txns, start, end, compare, priorStart, priorEnd, rates)
-}
-
-func spendingByTag(txns []domain.Transaction, start, end time.Time, compare bool, priorStart, priorEnd time.Time, rates currency.Rates) ([]TagSpend, error) {
 	cur, counts, names, err := tagTotals(txns, start, end, rates)
 	if err != nil {
 		return nil, err
@@ -121,4 +111,9 @@ func tagTotals(txns []domain.Transaction, start, end time.Time, rates currency.R
 		}
 	}
 	return amounts, counts, names, nil
+}
+
+// SpendingByTagFromLedger is SpendingByTag for a ledger with its refunds already counted.
+func SpendingByTagFromLedger(txns budgeting.NettedLedger, start, end time.Time, compare bool, priorStart, priorEnd time.Time, rates currency.Rates) ([]TagSpend, error) {
+	return SpendingByTag(txns, start, end, compare, priorStart, priorEnd, rates)
 }

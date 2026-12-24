@@ -121,7 +121,7 @@ func TestMonthCashflowPairsLegacyTransfersByConvertedAmount(t *testing.T) {
 		{ID: "out", Date: date, Amount: money.New(-10000, "EUR"), AccountID: "checking", TransferAccountID: "savings"},
 		{ID: "in", Date: date.AddDate(0, 0, 1), Amount: money.New(12500, "USD"), AccountID: "savings", TransferAccountID: "checking"},
 	}
-	got, err := MonthCashflow(date, time.Sunday, txns, nil, currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.25}})
+	got, err := MonthCashflow(date, time.Sunday, txns, nil, currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.25})})
 	if err != nil {
 		t.Fatalf("MonthCashflow: %v", err)
 	}

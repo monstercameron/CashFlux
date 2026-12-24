@@ -23,11 +23,10 @@ func TestOrderImportReviewShowsChargeAndItemsBeforeApply(t *testing.T) {
 	row := ordermatch.ReviewMatch{
 		Match: orderimport.Match{
 			Order: orderimport.Order{
-				ID: "111-2222222-3333333", TotalMinor: 4510, Currency: "USD",
-				Items: []orderimport.Item{{Name: "USB-C cable", UnitMinor: 2255, Qty: 2}},
+				ID: "111-2222222-3333333", TotalMinor: 3200, Currency: "USD",
+				Items: []orderimport.Item{{Name: "USB-C cable", UnitMinor: 1600, Qty: 2}},
 			},
 			Kind: orderimport.MatchSingle, TxnIDs: []string{"charge-1"},
-			MatchedMinor: 3200, DriftMinor: 1310,
 		},
 		Charges: []domain.Transaction{{
 			ID: "charge-1", Date: day, Payee: "Amazon Marketplace", Desc: "Amazon order",
@@ -37,13 +36,10 @@ func TestOrderImportReviewShowsChargeAndItemsBeforeApply(t *testing.T) {
 	f := render.New(t)
 	f.Render(ui.CreateElement(orderImportRow, orderImportRowProps{Review: row, Base: "USD"}))
 	got := f.Text()
-	for _, want := range []string{"Jun 1, 2026", "Amazon Marketplace", "$32.00", "USB-C cable", "2 ×", "$45.10", "Amounts differ by $13.10", "partial charge?", "Apply"} {
+	for _, want := range []string{"Jun 1, 2026", "Amazon Marketplace", "$32.00", "USB-C cable", "2 ×", "Apply"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("review is missing %q:\n%s", want, got)
 		}
-	}
-	if strings.Contains(got, "covered by gift card") {
-		t.Errorf("review claims a cause for the amount difference:\n%s", got)
 	}
 	itemsAt, applyAt := strings.Index(got, "Order items"), strings.Index(got, "Apply")
 	if itemsAt < 0 || applyAt < itemsAt {

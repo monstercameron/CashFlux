@@ -20,7 +20,7 @@ import (
 
 func TestBestSubscription(t *testing.T) {
 	usd := currency.Rates{Base: "USD"}
-	fx := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}}
+	fx := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})}
 	tests := []struct {
 		name, payee, desc, code string
 		amount                  int64
@@ -153,7 +153,7 @@ func TestPrepare(t *testing.T) {
 		{"foreign missing FX", func(in *Input) { in.Transactions[0].Amount = money.New(-4000, "EUR") }, 0, ""},
 		{"foreign FX", func(in *Input) {
 			in.Transactions[0].Amount = money.New(-2000, "EUR")
-			in.FXRates = map[string]float64{"EUR": 2}
+			in.FXRates = currency.Quotes(map[string]float64{"EUR": 2})
 		}, 1, "HOA dues"},
 		{"existing absent", func(in *Input) { in.Transactions[0].SubscriptionName = "Old link" }, 2, "Old link"},
 		{"existing present", func(in *Input) {

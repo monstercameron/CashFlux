@@ -9,6 +9,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/goalplan"
 	"github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/smoothing"
@@ -45,12 +46,10 @@ const projectionSteps = 2000
 //
 // A recurring OUTFLOW (negative amount) contributes its absolute amount to every
 // occurrence of its cadence that lands in a projected month, keyed by its
-// CategoryID. A goal's monthly assignment (goals.MonthlyAssignment, re-derived
-// as of each projected month so an amortized "needed / mo" stays honest) is
-// added to every projected month, keyed by its CategoryID when set, otherwise by
-// each of its BudgetIDs.
+// CategoryID. A goal gets its part of each month until it is reached (goalMonths), keyed by its
+// CategoryID when set, otherwise by each of its BudgetIDs.
 func Project(recs []domain.Recurring, gs []domain.Goal, year, fromMonth int, base string, rates currency.Rates) Projection {
-	return project(recs, gs, year, fromMonth, base, rates, goals.MonthlyAssignment, false)
+	return project(recs, gs, year, fromMonth, base, rates, false)
 }
 
 // ProjectWithGoalRates preserves explicit monthly goal assignments and evaluates
@@ -58,21 +57,67 @@ func Project(recs []domain.Recurring, gs []domain.Goal, year, fromMonth int, bas
 // or assignment conversions set Error, so annual consumers cannot show false zero
 // projections. Project retains its existing omission contract for other callers.
 func ProjectWithGoalRates(recs []domain.Recurring, gs []domain.Goal, year, fromMonth int, base string, rates currency.Rates) Projection {
-	assignment := func(goal domain.Goal, from time.Time) (money.Money, bool, error) {
-		if !goal.IsFinancial() {
-			return money.Money{}, false, nil
-		}
-		if goal.MonthlyContribution.Amount > 0 {
-			return goal.MonthlyContribution, true, nil
-		}
-		evaluation := goals.EvaluateGoal(goal, goals.TaskSummary{}, rates, from)
-		return evaluation.MonthlyNeeded, evaluation.HasMonthlyNeeded, evaluation.Err
-	}
-	return project(recs, gs, year, fromMonth, base, rates, assignment, true)
+	return project(recs, gs, year, fromMonth, base, rates, true)
 }
 
-func project(recs []domain.Recurring, gs []domain.Goal, year, fromMonth int, base string, rates currency.Rates,
-	assignment func(domain.Goal, time.Time) (money.Money, bool, error), strictGoals bool) Projection {
+// goalMonths returns what a goal gets in each month of a year from fromMonth on: the amount a person set,
+// or what its day asks for. A month counts what the ones before it brought, so all of them together are
+// what the goal lacks and no more (#731). A paused goal begins in the month in which the pause ends. When
+// a missing exchange rate keeps what it lacks from being known, only an amount that a person set is told.
+func goalMonths(goal domain.Goal, year, fromMonth int, rates currency.Rates) (out [12]money.Money, err error) {
+	if !goal.IsFinancial() {
+		return out, nil
+	}
+	day := func(month int) time.Time { return time.Date(year, time.Month(month+1), 1, 0, 0, 0, 0, time.UTC) }
+	first := fromMonth
+	for first < 12 && !goal.PausedUntil.Before(day(first+1)) {
+		first++
+	}
+	if first == 12 {
+		return out, nil
+	}
+	start := goals.SavingFrom(goal, day(first))
+	part, set := goal.MonthlyContribution, goal.MonthlyContribution.IsPositive()
+	if !set {
+		if part, _, err = goals.MonthlyNeeded(goal, rates, start); err != nil {
+			return out, err
+		}
+	}
+	if !part.IsPositive() {
+		return out, nil
+	}
+	lacks, known := money.Money{}, false
+	if goal.TargetAmount.IsPositive() {
+		goal.MonthlyContribution = money.Money{}
+		plan, err := goalplan.Of(goal, rates, start)
+		if err != nil {
+			return out, err
+		}
+		if plan.Known() {
+			whole, err := plan.ToGo.Add(plan.Aside) // what it lacked when the month began
+			if err == nil {
+				lacks, err = rates.Convert(whole, part.Currency)
+			}
+			if err != nil {
+				return out, err
+			}
+			known = true
+		}
+	}
+	for m := first; m < 12; m++ {
+		if !set && m > first && !day(m).Before(goal.TargetDate) {
+			break
+		}
+		if known {
+			part.Amount = min(part.Amount, max(lacks.Amount, 0))
+			lacks.Amount -= part.Amount
+		}
+		out[m] = part
+	}
+	return out, nil
+}
+
+func project(recs []domain.Recurring, gs []domain.Goal, year, fromMonth int, base string, rates currency.Rates, strictGoals bool) Projection {
 	if fromMonth < 0 {
 		fromMonth = 0
 	}
@@ -109,19 +154,25 @@ func project(recs []domain.Recurring, gs []domain.Goal, year, fromMonth int, bas
 		amt := p.Recurring[r.CategoryID]
 		d := r.NextDue.UTC()
 		projected := false
-		for i := 0; i < projectionSteps && d.Before(yearEnd); i++ {
-			if !d.Before(yearStart) {
-				if mi := int(d.Month()) - 1; mi >= fromMonth {
-					projected = true
-					v, err := checkedAdd(amt[mi], minor, base)
-					if err != nil {
-						p.Error = fmt.Errorf("recurring category %q: %w", r.CategoryID, err)
-					} else {
-						amt[mi] = v
-					}
+		add := func(day time.Time) {
+			if mi := int(day.Month()) - 1; mi >= fromMonth {
+				projected = true
+				v, err := checkedAdd(amt[mi], minor, base)
+				if err != nil {
+					p.Error = fmt.Errorf("recurring category %q: %w", r.CategoryID, err)
+				} else {
+					amt[mi] = v
 				}
 			}
-			next := r.Cadence.Next(d)
+		}
+		for _, moved := range r.MovedIn(yearStart, yearEnd.Add(-1)) {
+			add(moved.Day)
+		}
+		for i := 0; i < projectionSteps && d.Before(yearEnd); i++ {
+			if !d.Before(yearStart) && !r.MovedAway(d) {
+				add(d)
+			}
+			next := r.DueAfter(d)
 			if !next.After(d) { // guard: a cadence that fails to advance would loop
 				break
 			}
@@ -143,16 +194,13 @@ func project(recs []domain.Recurring, gs []domain.Goal, year, fromMonth int, bas
 		var byCat, byBudget MonthAmounts
 		hasCat := g.CategoryID != ""
 		var any bool
+		parts, err := goalMonths(g, year, fromMonth, rates)
+		if err != nil && strictGoals {
+			p.Error = fmt.Errorf("goal %q assignment: %w", g.ID, err)
+		}
 		for m := fromMonth; m < 12; m++ {
-			from := time.Date(year, time.Month(m+1), 1, 0, 0, 0, 0, time.UTC)
-			assign, ok, err := assignment(g, from)
-			if err != nil {
-				if strictGoals {
-					p.Error = fmt.Errorf("goal %q assignment: %w", g.ID, err)
-				}
-				continue
-			}
-			if !ok || assign.Amount <= 0 {
+			assign := parts[m]
+			if !assign.IsPositive() {
 				continue
 			}
 			minor, err := currency.ConvertBetween(assign.Amount, assign.Currency, base, rates)

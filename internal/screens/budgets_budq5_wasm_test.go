@@ -47,7 +47,10 @@ func TestBUDQ5InlineLimitWriteErrorKeepsDraftAndNotifies(t *testing.T) {
 		t.Fatal("inline editor form did not render")
 	}
 	form.Submit()
-	f.Stabilize()
+	awaitSave(t, f, func() bool {
+		notice := byTestID(f, "div", "budget-write-notice")
+		return notice != nil && notice.Text() != ""
+	})
 	if field := byTestID(f, "input", "budget-limit-input-"+b.ID); field == nil || field.Attr("data-cf-value") != "175.25" {
 		t.Fatalf("failed write discarded the draft: field=%v", field)
 	}

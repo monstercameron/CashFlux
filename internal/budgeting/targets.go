@@ -6,6 +6,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/goalplan"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -54,7 +55,7 @@ func clampNonNeg(m money.Money) money.Money {
 //     the budget links a goal, pass that goal's pace via (linkedMonthly, hasLinked=true)
 //     and it is used verbatim. Without a linked goal the pace is derived inline from
 //     the remaining-to-target and whole months until TargetDate (rounding a partial
-//     month up, minimum one), mirroring goals.MonthlyNeeded.
+//     month up, minimum one), as goalplan.MonthsLeft counts them.
 //
 // A budget with no target (TargetNone) yields a zero need.
 func Needed(budget domain.Budget, status Status, from time.Time, linkedMonthly money.Money, hasLinked bool) TargetNeed {
@@ -132,10 +133,8 @@ func NeededWithRates(budget domain.Budget, status Status, from time.Time, linked
 
 // byDateMonthly derives the per-month contribution to accumulate `target` by
 // `deadline`, crediting what is already `funded`. It returns zero when the target
-// is already met or the deadline is not in the future. Whole months are counted
-// from `from`, rounding a partial final month up (minimum one month), matching the
-// goals-package MonthlyNeeded convention so a linked and an inline by-date target
-// pace the same way.
+// is already met or the deadline is not in the future. goalplan counts the months,
+// so a target linked to a goal and one with a day of its own pace the same way.
 func byDateMonthly(target, funded money.Money, from, deadline time.Time) money.Money {
 	cur := target.Currency
 	if deadline.IsZero() || !deadline.After(from) {
@@ -145,17 +144,9 @@ func byDateMonthly(target, funded money.Money, from, deadline time.Time) money.M
 	if err != nil || !rem.IsPositive() {
 		return money.Zero(cur)
 	}
-	months := (deadline.Year()-from.Year())*12 + int(deadline.Month()) - int(from.Month())
-	if deadline.Day() > from.Day() {
-		months++ // a partial final month still needs a contribution
-	}
-	if months < 1 {
-		months = 1
-	}
-	periods := int64(months)
-	per := rem.Amount / periods
-	if rem.Amount%periods != 0 {
-		per++
+	per, err := money.CeilDiv(rem.Amount, goalplan.MonthsLeft(from, deadline))
+	if err != nil { // only for a division by zero, and one month is the least
+		return money.Zero(cur)
 	}
 	return money.New(per, cur)
 }

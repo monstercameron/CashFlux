@@ -86,12 +86,16 @@ var lane4Keys = Catalog{
 	// %s = "N transactions".
 	"documents.historyImported": "%s imported",
 	// %d = skipped count.
-	"documents.historySkipped":  "(%d skipped)",
-	"documents.rollbackBtn":     "Roll back",
-	"documents.rollbackAction":  "Roll back",
-	"documents.rollbackTitle":   "Restore your data to just before this import",
-	"documents.rollbackConfirm": "Roll back this import? Your data returns to the moment before it ran — the imported rows and anything you changed since will be lost.",
-	"documents.rolledBack":      "Import rolled back. Your data is back to just before it ran.",
+	"documents.historySkipped":         "(%d skipped)",
+	"documents.rollbackBtn":            "Roll back",
+	"documents.rollbackAction":         "Roll back",
+	"documents.rollbackTitle":          "Restore your data to just before this import",
+	"documents.rollbackConfirm":        "Roll back this import? Your data returns to the moment before it ran — the imported rows and anything you changed since will be lost.",
+	"documents.rolledBack":             "Import rolled back. Your data is back to just before it ran.",
+	"documents.takeBackTitle":          "Remove only the transactions this import added",
+	"documents.takeBackConfirm":        "Take back this import? Only the transactions it added are removed. Anything you added since stays.",
+	"documents.takeBackChangedConfirm": "Take back this import? Only unchanged transactions it added are removed. Anything you changed by hand or added since stays.",
+	"documents.takeBackDone":           "Import taken back. Anything you changed or added since stays.",
 
 	// #63 — transaction trust details.
 	// %s ×2 = account name, its new balance.

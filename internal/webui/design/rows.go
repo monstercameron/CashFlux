@@ -1,0 +1,285 @@
+// SPDX-License-Identifier: MIT
+
+package design
+
+import (
+	"context"
+	"reflect"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/monstercameron/GoWebFrameWerks/a11y"
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
+
+	"github.com/monstercameron/CashFlux/internal/kernel"
+)
+
+// Row is one record in a list, already worded.
+type Row struct {
+	ID string
+	// Title names the record. Href makes it a link, usually "?open=<id>", which keeps the rest of
+	// the address.
+	Title string
+	Href  string
+	// Tick is a checkbox at the left, for things that get done.
+	Tick *Tick
+	// Sign is the glyph of a category, by its name, right before the title. See CategorySign.
+	Sign string
+	// Picture stands before the title. For titles that line up give one to every row of the list, those
+	// without a file only its Icon. A tick, an arrow or the box for selecting takes its place.
+	Picture *RowPicture
+	// Rows are records below this one, such as its subcategories. Folded hides them, when
+	// RowsOpts.OnFold lets people fold; FoldLabel says what the arrow before the title does.
+	Rows      []Row
+	Folded    bool
+	FoldLabel string
+	// Part is the part of the page's picture the record belongs to, such as its day in a calendar.
+	// Several rows may have the same one. See RowsOpts.Pointed.
+	Part string
+	// Detail is one quiet sentence. Facts are short facts side by side, used instead of a sentence
+	// joined with commas. Note is a last line of its own.
+	Detail   string
+	Facts    []Fact
+	Note     string
+	NoteTone Tone
+	// Brief is for a journal, whose rows are read one after the other: the detail follows the title,
+	// and the facts stand at the right edge. That is one line in a wide list, and two in a narrow one
+	// with the facts and the buttons on the second. Leave out Total, Reading and Course,
+	// which have that place.
+	Brief bool
+	// Total is the amount at the right edge. Reading is words there instead, such as "$38 over".
+	Total   *kernel.Total
+	Reading string
+	Tone    Tone
+	Signed  bool
+	Meter   *Meter
+	// Shares are a bar in the place of the meter, for a record without a target: how much of the
+	// whole it is, and of which parts.
+	Shares []Share
+	// Course is a small line of the last months, without words. The last day is today. A meter or
+	// shares take its place. It is hidden from screen readers, so the record's drawer has to say
+	// the same.
+	Course []DayAmount
+	// Actions are shown at the end of the row, or below it on a phone. Two at most; the rest go in
+	// Menu, behind one button, or in the record's drawer.
+	Actions []widgets.Action
+	Menu    []widgets.MenuEntry
+	Switch  *Switch
+	OnMenu  func(id string)
+	// compact keeps the buttons beside the title on a phone too. Those with an icon show only that.
+	compact bool
+}
+
+// Fact is a short fact about a record, such as "Every month".
+type Fact struct {
+	Text string
+	// Sign is the glyph of a category before Text, by its name. See CategorySign.
+	Sign string
+	Tone Tone
+	// Href makes the fact a link in a RecordTable, to change it there and then, and Label is what a screen
+	// reader calls it, beginning with Text. The Tab key passes it by, so the menu of the row has to lead
+	// to the same place.
+	Href, Label string
+}
+
+// Tick is a checkbox for a record that gets done. Label says what a press does, such as "Mark Pay
+// the rent as done". The box shows Done, so it changes when the data does and not before.
+type Tick struct {
+	Done  bool
+	Label string
+	Set   func(done bool)
+}
+
+// RowsOpts parameterises Rows.
+type RowsOpts struct {
+	// Label names the list for screen readers. Title is a visible heading; leave it out when the
+	// page has only this list.
+	Label kit.Text
+	Title kit.Text
+	// Total is the sum of the list, beside its title.
+	Total rx.Getter[*kernel.Total]
+	Rows  rx.Getter[[]Row]
+	// Groups are used instead of Rows when the list has parts. OnFold lets people fold them; the
+	// page keeps which ones are. It gets the id of a row when that has rows of its own. Nil:
+	// nothing folds.
+	Groups rx.Getter[[]Group]
+	OnFold func(id string, folded bool)
+	// Selection lets people choose several rows. Nil: rows cannot be selected.
+	Selection *Selection
+	// Keys are letters that do something to the record whose title has the focus.
+	Keys map[string]func(id string)
+	// Limit is how many rows the list and each group show at first. A button under them says how
+	// many more there are, "3 more", and opens them. Pass all rows: the list leaves out and counts.
+	// 0 shows all, and so does a list with a single row too many.
+	Limit int
+	// MoreText words that button, such as "3 more late payments". group is the id of the group, or
+	// "" in a list without groups. An empty text is "3 more".
+	MoreText func(group string, count int) string
+	// Pointed is the part of the page's picture that is pointed at, or "". The list sets it while the
+	// pointer or the focus is on a row, and rows of that part stand out quietly. Give the picture
+	// the same signal.
+	Pointed *rx.Signal[string]
+	// Abreast is for a long list to look things up in, such as payments. In a wide list the facts of a
+	// row stand beside its title, each in a column of its own, and the amounts at the edge, so that a
+	// record takes one line and people compare down the columns. All rows have the same facts in the
+	// same order then, five at most. The columns are as wide as their words, and the titles get the
+	// rest. One without Text keeps its column: the buttons of the row stand in the first of these, and
+	// where all are empty and there are no buttons, the title runs across them. A narrow list leaves
+	// them out.
+	Abreast bool
+	// Plain leaves out the panel around the list, for one inside a tile or a drawer.
+	Plain bool
+
+	// focus keeps the focus in the list, see newFocusKeeper. The list sets it.
+	focus *focusKeeper
+}
+
+// Rows is a list of records: the evidence of a register page. When a record changes only the
+// changed texts are redrawn, so the keyboard focus stays where it is. The arrow keys walk from title
+// to title, and when a row goes away its neighbour takes the focus.
+func Rows(ctx context.Context, o RowsOpts) h.Node {
+	id := a11y.UseID(ctx, "rows")
+	if o.Plain {
+		return list(ctx, o, id)
+	}
+	common := kit.Common{ID: id}
+	if !o.Title.Zero() {
+		common.Attrs = []h.Item{h.Aria("labelledby", id+"-title")}
+	}
+	return Panel(ctx, widgets.PanelOpts{
+		Common: common, Padding: widgets.PaddingNone,
+		Body: func(ctx context.Context) h.Node { return list(ctx, o, id) },
+	})
+}
+
+func list(ctx context.Context, o RowsOpts, id string) h.Node {
+	plain := h.Data("plain", strconv.FormatBool(o.Plain))
+	o.focus = newFocusKeeper(ctx, o.Selection, o.Keys)
+	limit := newRowLimit(o)
+	grid := []h.Item{gridStyle.Sheet(), h.Data("abreast", strconv.FormatBool(o.Abreast)), h.Data("titled", strconv.FormatBool(!o.Title.Zero() && !o.Plain)), h.Ref(limit.list)}
+	if !o.Title.Zero() {
+		grid = append(grid, h.Div(listHeadStyle.Sheet(), plain, listHead(ctx, o, id+"-title", plain)))
+	}
+	if o.Groups != nil {
+		grid = append(grid, groupItems(limit))
+	} else {
+		shown := func(t *rx.Track) []Row { return limit.shown(t, "", o.Rows(t)) }
+		grid = append(grid, h.Ul(rowsStyle.Sheet(), Glide(ctx, rowIDs(shown)), o.Label.Attr(ctx, "aria-label"), rowItems(o, shown)),
+			limit.button("", o.Rows))
+	}
+	menus := func(t *rx.Track) string { return strconv.FormatBool(hasMenus(o, t)) }
+	root := []h.Item{listStyle.Sheet(), layered(), plain, h.BindAttr("data-menus", menus), o.pointing(), o.focus.keep(ctx, places(limit)), h.Div(grid...)}
+	if o.Selection != nil {
+		root = append(root, o.Selection.watchShift())
+	}
+	return h.Div(root...)
+}
+
+// hasMenus reports that a row of the list has a menu, so that the menus have a column.
+func hasMenus(o RowsOpts, t *rx.Track) bool {
+	if o.Groups == nil {
+		return anyMenu(o.Rows(t))
+	}
+	return slices.ContainsFunc(o.Groups(t), func(g Group) bool { return anyMenu(g.Rows) })
+}
+
+func anyMenu(rows []Row) bool {
+	return slices.ContainsFunc(rows, func(r Row) bool { return len(r.Menu) > 0 || anyMenu(r.Rows) })
+}
+
+// places are the rows and headings a list shows, from top to bottom.
+func places(o *rowLimit) rx.Getter[[]place] {
+	return func(t *rx.Track) []place {
+		var out []place
+		add := func(group string, rows []Row) {
+			for _, row := range flatten(o.RowsOpts, rows, false) {
+				out = append(out, place{group: group, row: row.ID})
+			}
+		}
+		if o.Groups == nil {
+			add("", o.shown(t, "", o.Rows(t)))
+			return out
+		}
+		for _, group := range o.Groups(t) {
+			out = append(out, place{group: group.ID})
+			if !folded(o.RowsOpts, group) {
+				add(group.ID, o.shown(t, group.ID, group.Rows))
+			}
+		}
+		return out
+	}
+}
+
+// listHead is the title of a list with its sum. It is drawn here and not by the panel, which has no
+// place for an amount.
+func listHead(ctx context.Context, o RowsOpts, id string, plain h.Item) h.Node {
+	level := h.H2
+	if o.Plain {
+		level = h.H3
+	}
+	title := level(listTitle.Sheet(), plain, h.ID(id), o.Title.Node(ctx))
+	if o.Total == nil {
+		return title
+	}
+	return h.Fragment(title, headTotal(o.Total, rx.Const("")))
+}
+
+// headTotal is the amount of a heading, and under the heading its note and which currencies the
+// amount leaves out.
+func headTotal(total rx.Getter[*kernel.Total], note rx.Getter[string]) h.Node {
+	return h.Key(func(t *rx.Track) string { return totalKey(total(t)) }, func(ctx context.Context, _ string) h.Node {
+		lines := []h.Item{headLines.Sheet(), h.Data("lines", ""), h.If(func(t *rx.Track) bool { return note(t) != "" }, func(context.Context) h.Node {
+			return h.Span(factStyle.Sheet(), h.Text(note))
+		})}
+		now := total(rx.Untracked())
+		if now == nil {
+			return h.Div(lines...)
+		}
+		if len(now.Missing) > 0 {
+			lines = append(lines, h.Span(factStyle.Sheet(), h.T(missingText(ctx, now))))
+		}
+		return h.Fragment(h.Div(rowEndStyle.Sheet(), Amount(ctx, AmountOpts{Value: now.Amount})), h.Div(lines...))
+	})
+}
+
+// totalKey tells totals apart that look different.
+func totalKey(total *kernel.Total) string {
+	if total == nil {
+		return ""
+	}
+	return FullAmount(total.Amount) + " " + strings.Join(total.Missing, " ")
+}
+
+func rowItems(o RowsOpts, rows rx.Getter[[]Row]) h.Node {
+	tree := func(t *rx.Track) bool { return branches(o, rows(t)) }
+	return h.ForSlice(rows, func(r Row) string { return r.ID }, sameRow,
+		func(rowCtx context.Context, item rx.Read[Row], index rx.Read[int]) h.Node {
+			first := func(t *rx.Track) string { return strconv.FormatBool(index.Get(t) == 0) }
+			menu := holdShape(func(t *rx.Track) string { return shapeOf(item.Get(t)) })
+			return h.Li(rowStyle.Sheet(), layered(), h.Data("row", item.Peek().ID), h.BindAttr("data-first", first), o.Selection.mark(item.Peek().ID), o.pointedAt(item),
+				// Parts that come or go redraw the row; new texts do not.
+				h.Key(menu.get, func(ctx context.Context, _ string) h.Node {
+					return drawRow(ctx, o, item, tree, o.focus.opens(rowCtx, menu.open))
+				}), Pencilled(rowCtx, item.Peek().ID), rowsBelow(o, item))
+		})
+}
+
+func rowIDs(rows rx.Getter[[]Row]) rx.Getter[[]string] {
+	return func(t *rx.Track) []string {
+		all := rows(t)
+		ids := make([]string, len(all))
+		for i, row := range all {
+			ids[i] = row.ID
+		}
+		return ids
+	}
+}
+
+// sameRow keeps a row that did not change as it is. Functions never compare as equal, so a row with
+// buttons always counts as changed, and its buttons use the newest data.
+func sameRow(a, b Row) bool { return reflect.DeepEqual(a, b) }

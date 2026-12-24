@@ -70,6 +70,7 @@ func goalTrajectoryNode(g domain.Goal, evaluation goalsvc.Evaluation, now time.T
 		TargetMinor:  g.TargetAmount.Amount,
 		MonthlyMinor: monthly.Amount,
 		Start:        now,
+		PausedUntil:  g.PausedUntil,
 		TargetDate:   g.TargetDate,
 	}
 	res := goaltrajectory.Project(traj)

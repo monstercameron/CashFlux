@@ -5,6 +5,7 @@
 package screens
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"strconv"
@@ -19,8 +20,8 @@ import (
 	"github.com/monstercameron/CashFlux/internal/debounce"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/icon"
+	recurringkernel "github.com/monstercameron/CashFlux/internal/kernel/recurring"
 	"github.com/monstercameron/CashFlux/internal/money"
-	"github.com/monstercameron/CashFlux/internal/rules"
 	"github.com/monstercameron/CashFlux/internal/smart"
 	"github.com/monstercameron/CashFlux/internal/txnfilter"
 	"github.com/monstercameron/CashFlux/internal/txnlinks"
@@ -157,7 +158,7 @@ func useTxnSurfaceContext(app *appstate.App, f txnfilter.Criteria) widgetrender.
 	transactions := ui.UseMemo(func() []domain.Transaction { return app.Transactions() }, app, contentKey)
 	rates := ui.UseMemo(func() currency.Rates {
 		settings := app.Settings()
-		return currency.Rates{Base: txntable.BaseCurrency(settings.BaseCurrency), Rates: settings.FXRates}
+		return settings.RatesIn(txntable.BaseCurrency(settings.BaseCurrency))
 	}, app, contentKey)
 	base := rates.Base
 	index := ui.UseMemo(func() txntable.Index {
@@ -172,7 +173,7 @@ func useTxnSurfaceContext(app *appstate.App, f txnfilter.Criteria) widgetrender.
 	labels := ui.UseMemo(func() txnfilter.Labels {
 		return txnfilter.Labels{
 			Account: accName, Category: catName, Payee: memoTxnLabel(resolver.Resolve),
-			BaseCurrency: base, ToBase: func(m money.Money) (money.Money, error) { return rates.Convert(m, base) },
+			BaseCurrency: base, TwoDecimals: uistate.Units(), ToBase: func(m money.Money) (money.Money, error) { return rates.Convert(m, base) },
 		}
 	}, app, contentKey, base)
 	// Derive scope filtering, category breakdown, presets, and totals keyed only
@@ -448,7 +449,7 @@ func useTxnTableData(c *txnTableController) {
 	c.rowContext = txntable.RowContext{Index: c.index, Filter: c.filter, Now: time.Now(),
 		Labels: txntable.Labels{T: uistate.T, Ledger: fmtLedgerAmount, Money: fmtMoney}, Learned: resolver.HasLearned, Resolve: resolver.Resolve,
 		Balances: balances, Groups: groups, GroupTransactions: txnGroupMembersMemo(props.App, int(contentRev), groups),
-		Rates: currency.Rates{Base: props.Base, Rates: props.App.Settings().FXRates},
+		Rates: props.App.Settings().RatesIn(props.Base),
 	}
 	settings := uistate.LoadSmartSettings()
 	pr := uistate.UsePrefs().Get()
@@ -512,8 +513,8 @@ func useTxnTableNavigation(c *txnTableController) {
 		setTxFilterOn(c.filterAtom, func(f *uistate.TxFilter) { *f = f.DrillToTag(tag) })
 		next := c.filterAtom.Get()
 		effective, _ := next.WithOwnerLens(memberLens)
-		rates := currency.Rates{Base: c.props.Base, Rates: c.props.App.Settings().FXRates}
-		labels := txnfilter.Labels{Payee: c.props.App.PayeeResolver().Resolve, BaseCurrency: c.props.Base, ToBase: func(m money.Money) (money.Money, error) { return rates.Convert(m, c.props.Base) }}
+		rates := c.props.App.Settings().RatesIn(c.props.Base)
+		labels := txnfilter.Labels{Payee: c.props.App.PayeeResolver().Resolve, BaseCurrency: c.props.Base, TwoDecimals: uistate.Units(), ToBase: func(m money.Money) (money.Money, error) { return rates.Convert(m, c.props.Base) }}
 		if !txntable.TagFilterNotice(prev, next, effective, c.props.App.Transactions(), labels, len(c.props.Shown)) {
 			return
 		}
@@ -635,12 +636,12 @@ func useTxnTableLinks(c *txnTableController) {
 		}
 	}
 	unlinkBillRow := func(id string) {
-		if err := c.props.App.UnlinkBill(id); err != nil {
-			uistate.PostNotice(err.Error(), true)
-			return
+		if doRecurring(func(ctx context.Context, api recurringkernel.API) error {
+			_, err := api.Unmatch(ctx, id)
+			return err
+		}) {
+			uistate.PostNotice(uistate.T("billmatch.unlinkLogged"), false)
 		}
-		uistate.PostNotice(uistate.T("billmatch.unlinkLogged"), false)
-		uistate.BumpDataRevision()
 	}
 	c.actions.pairRefund = ui.UseCallback(pairRefundRow, c.props.App)
 	c.actions.ungroup = ui.UseCallback(ungroupRow, c.props.App)
@@ -651,9 +652,6 @@ func useTxnTableLinks(c *txnTableController) {
 func useTxnTableRows(c *txnTableController, choose func(string)) func(int) ui.Node {
 	cache := ui.UseRef(&txnFrameRowPropsCache{rows: make(map[string]*txnFrameRowProps)})
 	rev := int(c.props.App.Rev())
-	rs := ui.UseMemo(func() []rules.Rule {
-		return c.props.App.Rules()
-	}, c.props.App, rev)
 	vis := txnColsForScope(c.columns, c.filter.Member, len(c.index.MemberNames))
 	sel := c.selection.Get()
 	onSuggest := ui.UseCallback(func(id string) { uistate.SetCatSuggest(id) })
@@ -664,7 +662,7 @@ func useTxnTableRows(c *txnTableController, choose func(string)) func(int) ui.No
 		in.SuggestionsReady = c.suggestionsReady
 		in.Selected = sel[in.ID]
 		in.Duplicate, in.Spike = c.smart.Duplicate[in.ID], c.smart.Spike[in.ID]
-		prov := txnProvenance(c.props.App, row, rs, rev)
+		prov := txnProvenance(c.props.App, row, rev)
 		in.Automatic = prov.IsAutomatic()
 		in.AutomaticRule = prov.RuleLabel()
 		fu := c.followUps[in.ID]
@@ -920,7 +918,7 @@ func txnTableRegion(props txnTableRegionProps) ui.Node {
 			Span(css.Class("sr-only"), Attr("data-testid", "txn-save-live"), Attr("role", "status"), Attr("aria-live", "polite"), Attr("aria-atomic", "true"), saveLive.Get()),
 			Div(css.Class("txn-table-head"),
 				H2(css.Class("card-title"), uistate.T("nav.transactions")),
-				txnTableScopedCountFacts(props.App, props.Filter, props.Shown, props.Base, props.App.Settings().FXRates, txnTableFactsContext{Snapshot: props.Derived, Lens: props.Lens})),
+				txnTableScopedCountFacts(props.App, props.Filter, props.Shown, props.App.Settings().RatesIn(props.Base), txnTableFactsContext{Snapshot: props.Derived, Lens: props.Lens})),
 			props.Body,
 			ui.CreateElement(StatementReviewSheet, struct{}{}),
 			ui.CreateElement(txnPageCategoryPicker, txnPageCategoryPickerProps{App: props.App, ID: props.Category.ID, Close: props.Category.Close})),
@@ -932,7 +930,7 @@ type txnTableFactsContext struct {
 	Lens     string
 }
 
-func txnTableScopedCountFacts(app *appstate.App, criteria txnfilter.Criteria, rows []domain.Transaction, base string, fxRates map[string]float64, contexts ...txnTableFactsContext) ui.Node {
+func txnTableScopedCountFacts(app *appstate.App, criteria txnfilter.Criteria, rows []domain.Transaction, rates currency.Rates, contexts ...txnTableFactsContext) ui.Node {
 	if app == nil {
 		return Fragment()
 	}
@@ -945,10 +943,10 @@ func txnTableScopedCountFacts(app *appstate.App, criteria txnfilter.Criteria, ro
 		// Standalone previews must derive from the current complete ledger,
 		// never from collapsed or previous-render display rows.
 		index := txntable.BuildIndex(nil, app.Accounts(), app.Categories(), nil, nil, nil)
-		value := deriveTxnScope(app, app.Transactions(), criteria, txnLabelsForApp(app, index.AccountNames, index.CategoryNames), currency.Rates{Base: base, Rates: fxRates}, base)
+		value := deriveTxnScope(app, app.Transactions(), criteria, txnLabelsForApp(app, index.AccountNames, index.CategoryNames), rates, rates.Base)
 		snapshot = &txntoolbar.Snapshot{Revision: app.Rev(), Scope: txnDerivedScope(app, criteria), Value: value}
 	}
-	facts := txntable.CountFacts(rows, base, fxRates, []txnview.View{snapshot.Value.View}, txntable.Labels{T: uistate.T, Money: fmtMoney}, txnCountTransactionCount)
+	facts := txntable.CountFacts(rows, rates, []txnview.View{snapshot.Value.View}, txntable.Labels{T: uistate.T, Money: fmtMoney}, txnCountTransactionCount)
 	extra := txntoolbar.Presentation{Text: uistate.T, Money: fmtMoney}.SummaryFacts(txntoolbar.Facts{Issues: snapshot.Value.Issues, Lens: context.Lens})
 	for _, text := range extra[1:] {
 		facts = append(facts, txntable.Fact{Class: "txn-count-fact", Text: text})
@@ -956,8 +954,8 @@ func txnTableScopedCountFacts(app *appstate.App, criteria txnfilter.Criteria, ro
 	return txnTableFactsBand(facts)
 }
 
-func txnTableCountFacts(rows []domain.Transaction, base string, fxRates map[string]float64, cached ...txnview.View) ui.Node {
-	facts := txntable.CountFacts(rows, base, fxRates, cached, txntable.Labels{T: uistate.T, Money: fmtMoney}, txnCountTransactionCount)
+func txnTableCountFacts(rows []domain.Transaction, rates currency.Rates, cached ...txnview.View) ui.Node {
+	facts := txntable.CountFacts(rows, rates, cached, txntable.Labels{T: uistate.T, Money: fmtMoney}, txnCountTransactionCount)
 	return txnTableFactsBand(facts)
 }
 
@@ -1513,7 +1511,11 @@ func applyTxnManualCategory(txnID, categoryID string) {
 	}
 	catLabel := catname.LabelByID(app.Categories(), categoryID)
 	commit := func() {
-		confirmed := txnreview.Confirm(txn, categoryID)
+		live, ok := txnByID(app, txnID) // it may have changed while the question was open
+		if !ok {
+			return
+		}
+		confirmed := txnreview.Confirm(live, categoryID)
 		savedMsg := uistate.T("r10w.categoryFiled", catLabel)
 		if err := commitUndoable(savedMsg, []string{txnID}, func() error { return app.PutTransactionsAtomic([]domain.Transaction{confirmed}) }); err == nil && setTxnSaveAnnounce != nil {
 			setTxnSaveAnnounce(savedMsg)

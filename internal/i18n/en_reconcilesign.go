@@ -16,7 +16,6 @@ var reconcileSignKeys = Catalog{
 	// work and the button that keeps them sits alongside.
 	"accounts.reconCancelConfirm": "Undo the %d change(s) you made here and close? Nothing will be saved. Use “Save & finish later” to keep them.",
 	"accounts.reconCancelDone":    "Put back %d change(s). Nothing was saved.",
-	"accounts.reconCancelPartial": "%d change(s) could not be put back. Check the account before reconciling again.",
 }
 
 func init() {

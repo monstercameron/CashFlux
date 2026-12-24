@@ -5,10 +5,13 @@
 package screens
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 	"github.com/monstercameron/CashFlux/internal/validate"
 )
@@ -23,26 +26,25 @@ func acctWriteErrorText(err error) string {
 	case errors.As(err, &issues) && !issues.OK():
 		return acctIssueText(issues)
 	case errors.Is(err, appstate.ErrReadOnly):
-		return uistate.T("accounts.writeReadOnly")
-	case errors.Is(err, appstate.ErrAccountHasTransactions):
-		return uistate.T("accounts.deleteHasTxns")
-	case errors.Is(err, appstate.ErrAccountNotFound):
-		return uistate.T("accounts.writeNotFound")
+		return readOnlyText("accounts.writeReadOnly")
 	case errors.Is(err, appstate.ErrAccountCurrencyLocked):
 		return uistate.T("accounts.currencyLocked")
-	case errors.Is(err, appstate.ErrTransferRateUnavailable):
-		return uistate.T("accounts.writeRateUnavailable")
 	case errors.Is(err, appstate.ErrStaleDataset):
 		return uistate.T("accounts.writeStale")
 	case errors.Is(err, appstate.ErrDurabilityUnavailable):
 		return uistate.T("accounts.writeNotReady")
-	case errors.Is(err, appstate.ErrSweepProposalStale):
-		return uistate.T("acctSweep.stale")
-	case errors.Is(err, appstate.ErrSweepPostedUnmarked):
-		return uistate.T("acctSweep.postedUnmarked")
 	default:
 		return uistate.T("accounts.writeFailed")
 	}
+}
+
+// readOnlyText is the sentence of key for somebody who may only look. When it could not be read who is
+// using the app, nobody has that role, and the sentence says what happened.
+func readOnlyText(key string) string {
+	if uistate.Actor().Unread {
+		return uistate.KernelProblem(kernel.ErrUnread)
+	}
+	return uistate.T(key)
 }
 
 // acctIssueKeys maps the field a validate issue names to the sentence that tells the person what
@@ -65,6 +67,25 @@ func acctIssueText(issues validate.Issues) string {
 		return uistate.T(key)
 	}
 	return uistate.T("accounts.issue.generic")
+}
+
+// changeAccounts runs one accounts command and tells the person when it did not work. It reports
+// whether the command succeeded; the change is then saved and on screen.
+func changeAccounts(run func(context.Context, accounts.API) error) bool {
+	if err := runAccounts(run); err != nil {
+		uistate.PostNotice(uistate.KernelProblem(err), true)
+		return false
+	}
+	return true
+}
+
+// runAccounts runs one accounts command for a form, which shows the error itself.
+func runAccounts(run func(context.Context, accounts.API) error) error {
+	host, err := uistate.Kernel()
+	if err != nil {
+		return err
+	}
+	return run(context.Background(), host.Accounts)
 }
 
 // postAcctWriteError logs a rejected account write under op and tells the person why in a notice.

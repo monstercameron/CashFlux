@@ -134,24 +134,10 @@ func handleAdminDevices(cfg Config, store *Store) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		now := time.Now().UTC()
-		var (
-			devices []DeviceLifecycle
-			err     error
-		)
-		if userID := strings.TrimSpace(r.URL.Query().Get("userId")); userID != "" {
-			devices, err = store.DeviceLifecyclesForUser(userID)
-		} else {
-			limit, _ := strconv.Atoi(strings.TrimSpace(r.URL.Query().Get("limit")))
-			devices, err = store.ListDeviceLifecycles(limit)
-		}
-		if err != nil {
-			writeErrorJSON(w, ErrorReasonInternal, "device lookup failed")
-			return
-		}
-		out, err := deviceResponses(store, devices, callerOf(cfg, admin), now)
-		if err != nil {
-			writeErrorJSON(w, ErrorReasonInternal, "device lookup failed")
+		limit, _ := strconv.Atoi(strings.TrimSpace(r.URL.Query().Get("limit")))
+		out, aerr := listAdminDevices(cfg, store, admin, r.URL.Query().Get("userId"), limit, time.Now().UTC())
+		if aerr != nil {
+			aerr.writeHTTP(w)
 			return
 		}
 		writeJSON(w, out)
@@ -166,18 +152,9 @@ func handleAdminUserAccess(cfg Config, store *Store) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		userID := strings.TrimSpace(r.PathValue("id"))
-		if userID == "" {
-			writeErrorJSON(w, ErrorReasonInvalidArgument, "user id is required")
-			return
-		}
-		view, found, err := buildAccessView(store, userID, callerOf(cfg, admin), time.Now().UTC())
-		if err != nil {
-			writeErrorJSON(w, ErrorReasonInternal, "access lookup failed")
-			return
-		}
-		if !found {
-			writeErrorJSON(w, ErrorReasonNotFound, "no such account")
+		view, aerr := getAdminUserAccess(cfg, store, admin, r.PathValue("id"), time.Now().UTC())
+		if aerr != nil {
+			aerr.writeHTTP(w)
 			return
 		}
 		writeJSON(w, view)
@@ -254,32 +231,17 @@ func handleAdminPendingDeviceAttach(cfg Config, store *Store) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		deviceID := strings.TrimSpace(r.PathValue("id"))
-		if deviceID == "" {
-			writeErrorJSON(w, ErrorReasonInvalidArgument, "device id is required")
-			return
-		}
 		var req adminAttachDeviceRequest
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&req); err != nil {
 			writeErrorJSON(w, ErrorReasonInvalidArgument, "invalid request body")
 			return
 		}
-		attached, code, err := attachPendingDeviceToUser(store, deviceID, req.UserID, callerOf(cfg, admin), time.Now().UTC())
-		switch {
-		case writePairingRefusal(w, err):
-			return
-		case err != nil:
-			writeErrorJSON(w, ErrorReasonInternal, "attach failed")
+		resp, aerr := attachAdminPendingDevice(r.Context(), r, cfg, store, admin, r.PathValue("id"), req.UserID, time.Now().UTC())
+		if aerr != nil {
+			aerr.writeHTTP(w)
 			return
 		}
-		if !attached {
-			writeErrorJSON(w, ErrorReasonFailedPrecondition, "access request is no longer pending")
-			return
-		}
-		auditFromRequest(r, store, admin, "admin.access.attach", "pending_device", deviceID+"->"+strings.TrimSpace(req.UserID))
-		writeJSON(w, AdminPendingDeviceDecisionResponse{
-			OK: true, Action: "attach", DeviceID: deviceID, PairingCode: code,
-		})
+		writeJSON(w, resp)
 	}
 }
 
@@ -295,37 +257,12 @@ func handleAdminPendingDeviceReissue(cfg Config, store *Store) http.HandlerFunc 
 		if !ok {
 			return
 		}
-		deviceID := strings.TrimSpace(r.PathValue("id"))
-		if deviceID == "" {
-			writeErrorJSON(w, ErrorReasonInvalidArgument, "device id is required")
+		resp, aerr := reissueAdminPendingDevice(r.Context(), r, cfg, store, admin, r.PathValue("id"), time.Now().UTC())
+		if aerr != nil {
+			aerr.writeHTTP(w)
 			return
 		}
-		life, _, err := store.GetDeviceLifecycle(deviceID)
-		if err != nil {
-			writeErrorJSON(w, ErrorReasonInternal, "reissue failed")
-			return
-		}
-		if account := strings.TrimSpace(life.UserID); account != "" {
-			if err := mayPairWith(store, account, callerOf(cfg, admin)); writePairingRefusal(w, err) {
-				return
-			} else if err != nil {
-				writeErrorJSON(w, ErrorReasonInternal, "reissue failed")
-				return
-			}
-		}
-		code, ok, err := store.ReissuePairingCode(deviceID, time.Now().UTC())
-		if err != nil {
-			writeErrorJSON(w, ErrorReasonInternal, "reissue failed")
-			return
-		}
-		if !ok {
-			writeErrorJSON(w, ErrorReasonFailedPrecondition, "this request has no account to pair, or its code was already used")
-			return
-		}
-		auditFromRequest(r, store, admin, "admin.access.reissue", "pending_device", deviceID)
-		writeJSON(w, AdminPendingDeviceDecisionResponse{
-			OK: true, Action: "reissue", DeviceID: deviceID, PairingCode: code,
-		})
+		writeJSON(w, resp)
 	}
 }
 
@@ -351,60 +288,11 @@ func handleAdminUserDeleteProvisional(cfg Config, store *Store) http.HandlerFunc
 		if !ok {
 			return
 		}
-		userID := strings.TrimSpace(r.PathValue("id"))
-		if userID == "" {
-			writeErrorJSON(w, ErrorReasonInvalidArgument, "user id is required")
+		resp, aerr := deleteAdminProvisionalUser(r.Context(), r, cfg, store, admin, r.PathValue("id"))
+		if aerr != nil {
+			aerr.writeHTTP(w)
 			return
 		}
-		if userID == admin.ID {
-			writeErrorJSON(w, ErrorReasonFailedPrecondition, "you cannot delete your own account")
-			return
-		}
-		user, found, err := store.GetUserByID(userID)
-		if err != nil {
-			writeErrorJSON(w, ErrorReasonInternal, "account lookup failed")
-			return
-		}
-		if !found {
-			writeErrorJSON(w, ErrorReasonNotFound, "no such account")
-			return
-		}
-		if !strings.HasPrefix(user.ID, "device:") {
-			writeErrorJSON(w, ErrorReasonFailedPrecondition, "only provisional device accounts can be removed this way")
-			return
-		}
-		// The "device:" prefix is NOT proof of a provisional account: the
-		// platform owner's id is literally "device:owner" (pkg/embed.OwnerAccountID),
-		// so the prefix check alone let this door delete the one account that can
-		// never be recreated. Found by adversarial review, 2026-08-17. Role is the
-		// real test, and it matches the protection demote/suspend already carry.
-		if user.Role == RoleOwner {
-			writeErrorJSON(w, ErrorReasonFailedPrecondition, "the owner account cannot be removed")
-			return
-		}
-		workspaces, err := store.ListWorkspaces(userID, true)
-		if err != nil {
-			writeErrorJSON(w, ErrorReasonInternal, "workspace lookup failed")
-			return
-		}
-		for _, ws := range workspaces {
-			if ws.Deleted {
-				continue
-			}
-			// A workspace that has been written to holds somebody's records.
-			// Refuse and say so, rather than deciding on their behalf that a
-			// device account's data does not count.
-			writeErrorJSON(w, ErrorReasonFailedPrecondition,
-				"this account owns live workspace data — migrate or transfer it before removing the account")
-			return
-		}
-		if _, err := store.deleteAccountBy(callerOf(cfg, admin), userID); writeOwnerRefusal(w, err) {
-			return
-		} else if err != nil {
-			writeErrorJSON(w, ErrorReasonInternal, "account removal failed")
-			return
-		}
-		auditFromRequest(r, store, admin, "admin.user.delete_provisional", "user", userID)
-		writeJSON(w, AdminProvisionalDeleteResponse{OK: true, UserID: userID})
+		writeJSON(w, resp)
 	}
 }

@@ -65,7 +65,7 @@ func TestA9NoFlagLargeDebit(t *testing.T) {
 
 func TestA9ConvertsEURFeesToHouseholdBase(t *testing.T) {
 	in := baseInput()
-	in.Rates = currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.10}}
+	in.Rates = currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.10})}
 	in.Accounts = []domain.Account{acct("eur", "Euro account", domain.TypeChecking, 10000, ref)}
 	for i := 1; i <= 4; i++ {
 		in.Transactions = append(in.Transactions, domain.Transaction{

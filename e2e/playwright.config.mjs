@@ -101,6 +101,13 @@ export default defineConfig({
       use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } },
     },
     { name: "chromium", use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } } },
+    // Safari's engine, for what differs per engine and stops the app from starting
+    // when wrong. Needs `npx playwright install webkit`.
+    {
+      name: "webkit",
+      testMatch: "**/csp.spec.mjs",
+      use: { ...devices["Desktop Safari"], viewport: { width: 1440, height: 900 }, launchOptions: { args: [] }, channel: undefined },
+    },
   ],
   webServer: EXTERNAL
     ? undefined

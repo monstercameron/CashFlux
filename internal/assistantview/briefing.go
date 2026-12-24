@@ -15,7 +15,8 @@ import (
 	"github.com/monstercameron/CashFlux/internal/scope"
 )
 
-// BriefingInput names every data input to the Assistant Insights display.
+// BriefingInput names every data input to the Assistant Insights display. Transactions come with their
+// refunds counted (budgeting.NewNettedLedger), because everything here is about spending.
 type BriefingInput struct {
 	Accounts      []domain.Account
 	Transactions  []domain.Transaction

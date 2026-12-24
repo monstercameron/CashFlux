@@ -19,7 +19,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/amountmath"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/textdecode"
 )
 
@@ -31,13 +32,16 @@ type Row struct {
 	Balance     int64
 	HasBalance  bool
 	Category    string
+	// Currency is the code in the file's own currency column, or empty.
+	Currency string
 	// FITID is the financial institution transaction ID from OFX/QFX input.
 	// It is empty for formats that do not provide a stable transaction ID.
 	FITID string
 }
 
 // Columns maps each role to a 0-based column index, or -1 when the statement has no
-// such column. Amount is used directly when present; otherwise Credit minus Debit.
+// such column. Amount is used directly when present; otherwise Credit minus Debit. Direction
+// says which way the money went in a file whose amounts have no sign.
 type Columns struct {
 	Date        int
 	Description int
@@ -45,6 +49,8 @@ type Columns struct {
 	Debit       int
 	Credit      int
 	Balance     int
+	Direction   int
+	Currency    int
 }
 
 // RowError records a value row that could not be normalized (1-based line number).
@@ -108,7 +114,8 @@ func DetectDelimiter(line string) rune {
 // MapColumns assigns header columns to roles by case-insensitive name match. The
 // first column matching a role wins; unmatched roles are -1.
 func MapColumns(header []string) Columns {
-	c := Columns{Date: -1, Description: -1, Amount: -1, Debit: -1, Credit: -1, Balance: -1}
+	c := Columns{Date: -1, Description: -1, Amount: -1, Debit: -1, Credit: -1, Balance: -1, Direction: -1, Currency: -1}
+	both, kind, plain := -1, -1, -1 // a column for debit and credit together, one for the kind, and a plain amount
 	for i, raw := range header {
 		h := normalizeHeader(raw)
 		role := headerRole(h)
@@ -129,6 +136,13 @@ func MapColumns(header []string) Columns {
 			if c.Amount < 0 {
 				c.Amount = i
 			}
+			if !hasHeaderTerm(h, "debit") || !hasHeaderTerm(h, "credit") {
+				if plain < 0 {
+					plain = i
+				}
+			} else if both < 0 {
+				both = i
+			}
 		case "balance":
 			if c.Balance < 0 {
 				c.Balance = i
@@ -137,7 +151,19 @@ func MapColumns(header []string) Columns {
 			if c.Description < 0 {
 				c.Description = i
 			}
+		case "direction":
+			if kind < 0 {
+				kind = i
+			}
+		case "currency":
+			if c.Currency < 0 {
+				c.Currency = i
+			}
 		}
+	}
+	// Beside a plain amount, a column for debit and credit together holds the words, not the amounts.
+	if c.Direction = kind; both >= 0 && plain >= 0 {
+		c.Amount, c.Direction = plain, both
 	}
 	return c
 }
@@ -170,6 +196,12 @@ func normalizeHeader(raw string) string {
 }
 
 func headerRole(h string) string {
+	switch h {
+	case "type", "transaction type", "txn type", "direction", "dr cr", "cr dr":
+		return "direction"
+	case "currency", "currency code", "ccy", "devise", "moneda", "wahrung", "waehrung", "divisa", "munteenheid":
+		return "currency"
+	}
 	// A single bilingual or combined debit/credit column carries its own sign;
 	// it must never be interpreted as a debit-only column.
 	if hasHeaderTerm(h, "debit") && hasHeaderTerm(h, "credit") {
@@ -226,69 +258,19 @@ func parseDateOrder(s string, order DateOrder) (time.Time, error) {
 	return time.Time{}, errors.New("statement: unrecognized date: " + s)
 }
 
-// ParseAmount normalizes a statement amount into signed minor units with the given
-// decimal places. It handles a leading currency symbol, thousands separators,
-// surrounding parentheses (negative), a trailing DR/CR marker (DR negative), and a
-// leading +/-. Credits are positive, debits negative.
+// ParseAmount reads one amount, such as (1,234.56), 12,50 or 100.00 DR, as signed minor units:
+// money in is positive and money out is negative.
 func ParseAmount(s string, decimals int) (int64, error) {
-	return parseAmountFormat(s, decimals, NumberFormat{DecimalSep: '.', GroupSep: ','}, false)
+	return parseAmountFormat(s, decimals, NumberFormat{}, false)
 }
 
 func parseAmountFormat(s string, decimals int, format NumberFormat, ambiguous bool) (int64, error) {
-	t := strings.TrimSpace(s)
-	if t == "" {
-		return 0, errors.New("statement: empty amount")
-	}
-	hasDebit := false
-	hasCredit := false
-	switch up := strings.ToUpper(t); {
-	case strings.HasSuffix(up, "DR"):
-		hasDebit = true
-		t = strings.TrimSpace(t[:len(t)-2])
-	case strings.HasSuffix(up, "CR"):
-		hasCredit = true
-		t = strings.TrimSpace(t[:len(t)-2])
-	}
-	if strings.HasPrefix(t, "(") && strings.HasSuffix(t, ")") {
-		hasDebit = true
-		t = strings.TrimSpace(t[1 : len(t)-1])
-	}
-	if strings.HasPrefix(t, "-") {
-		hasDebit = true
-		t = strings.TrimSpace(t[1:])
-	} else if strings.HasPrefix(t, "+") {
-		hasCredit = true
-		t = strings.TrimSpace(t[1:])
-	} else if strings.HasSuffix(t, "-") {
-		hasDebit = true
-		t = strings.TrimSpace(t[:len(t)-1])
-	}
-	if hasDebit && hasCredit {
-		return 0, errors.New("statement: conflicting debit and credit markers: " + s)
-	}
-	neg := hasDebit
-	t = stripRunes(t, "$£€¥ ")
 	if ambiguous {
 		return 0, errors.New("statement: ambiguous number format; choose decimal and grouping separators")
 	}
-	if format.GroupSep != 0 {
-		t = strings.ReplaceAll(t, string(format.GroupSep), "")
-	}
-	if format.DecimalSep != 0 && format.DecimalSep != '.' {
-		if strings.Count(t, string(format.DecimalSep)) > 1 {
-			return 0, errors.New("statement: invalid number separators")
-		}
-		t = strings.ReplaceAll(t, string(format.DecimalSep), ".")
-	}
-	if t == "" {
-		return 0, errors.New("statement: empty amount")
-	}
-	v, err := money.ParseMinor(t, decimals)
+	v, err := amountmath.Read(s, decimals, amountmath.Separators{Decimal: format.DecimalSep, Group: format.GroupSep})
 	if err != nil {
-		return 0, err
-	}
-	if neg {
-		v = -v
+		return 0, fmt.Errorf("statement: read amount: %w", err)
 	}
 	return v, nil
 }
@@ -344,12 +326,23 @@ func ParseWithOptions(text string, decimals int, options ParseOptions) (Statemen
 		dateOrder = MonthDay
 	}
 	st.DateOrder, st.AmbiguousDates = dateOrder, ambiguousDates
-	format, ambiguousCells := detectNumberFormat(records[1:], st.Columns, options.NumberFormat)
+	format, ambiguousCells := detectNumberFormat(records[1:], st.Columns, options.NumberFormat, decimals)
 	st.NumberFormat = format
 	st.AmbiguousNumbers = ambiguousCells
+	unsigned := st.needsDirection(records[1:], decimals, format)
 
 	for i, rec := range records[1:] {
 		row, rerr := st.normalize(rec, decimals, format, ambiguousCells > 0 && options.NumberFormat.DecimalSep == 0)
+		if rerr == "" && unsigned && row.Amount != 0 {
+			word := strings.TrimSpace(cell(rec, st.Columns.Direction))
+			direction, ok := amountmath.DirectionOf(word)
+			if direction == amountmath.Out {
+				row.Amount = -row.Amount
+			}
+			if !ok {
+				rerr = fmt.Sprintf("statement: %q does not say whether the money came in or went out", word)
+			}
+		}
 		if rerr != "" {
 			st.Errors = append(st.Errors, RowError{Line: i + 2, Err: rerr})
 			continue
@@ -359,25 +352,50 @@ func ParseWithOptions(text string, decimals int, options ParseOptions) (Statemen
 	return st, nil
 }
 
+// needsDirection reports whether the amounts have no sign and another column says which way the money
+// went. In a file with a minus anywhere the amounts say it themselves, and the column only names the
+// kind of entry; it is also not used when none of its words is known.
+func (st Statement) needsDirection(records [][]string, decimals int, format NumberFormat) bool {
+	c := st.Columns
+	if c.Amount < 0 || c.Direction < 0 {
+		return false
+	}
+	known := false
+	for _, rec := range records {
+		if amount, err := parseAmountFormat(cell(rec, c.Amount), decimals, format, false); err == nil && amount < 0 {
+			return false
+		}
+		_, ok := amountmath.DirectionOf(cell(rec, c.Direction))
+		known = known || ok
+	}
+	return known
+}
+
+// cell returns a value of a record, or nothing when the record is shorter or there is no such column.
+func cell(rec []string, column int) string {
+	if column < 0 || column >= len(rec) {
+		return ""
+	}
+	return rec[column]
+}
+
 // normalize turns one raw record into a Row, returning an error string when a
 // required field is missing or unparseable.
 func (st Statement) normalize(rec []string, decimals int, format NumberFormat, unresolvedNumbers bool) (Row, string) {
 	c := st.Columns
-	get := func(i int) string {
-		if i >= 0 && i < len(rec) {
-			return rec[i]
-		}
-		return ""
-	}
+	get := func(i int) string { return cell(rec, i) }
 	d, err := parseDateOrder(get(c.Date), st.DateOrder)
 	if err != nil {
 		return Row{}, err.Error()
 	}
 	row := Row{Date: d, Description: strings.TrimSpace(get(c.Description))}
+	if code := strings.ToUpper(strings.TrimSpace(get(c.Currency))); currency.Valid(code) {
+		row.Currency = code
+	}
 
 	switch {
 	case c.Amount >= 0 && strings.TrimSpace(get(c.Amount)) != "":
-		amt, aerr := parseAmountFormat(get(c.Amount), decimals, format, unresolvedNumbers && hasAmbiguousNumber(get(c.Amount)))
+		amt, aerr := parseAmountFormat(get(c.Amount), decimals, format, unresolvedNumbers && hasAmbiguousNumber(get(c.Amount), decimals))
 		if aerr != nil {
 			return Row{}, aerr.Error()
 		}
@@ -385,14 +403,14 @@ func (st Statement) normalize(rec []string, decimals int, format NumberFormat, u
 	case c.Debit >= 0 || c.Credit >= 0:
 		var amt int64
 		if s := strings.TrimSpace(get(c.Debit)); s != "" {
-			v, derr := parseAmountFormat(s, decimals, format, unresolvedNumbers && hasAmbiguousNumber(s))
+			v, derr := parseAmountFormat(s, decimals, format, unresolvedNumbers && hasAmbiguousNumber(s, decimals))
 			if derr != nil {
 				return Row{}, derr.Error()
 			}
 			amt -= absInt64(v)
 		}
 		if s := strings.TrimSpace(get(c.Credit)); s != "" {
-			v, cerr := parseAmountFormat(s, decimals, format, unresolvedNumbers && hasAmbiguousNumber(s))
+			v, cerr := parseAmountFormat(s, decimals, format, unresolvedNumbers && hasAmbiguousNumber(s, decimals))
 			if cerr != nil {
 				return Row{}, cerr.Error()
 			}
@@ -405,21 +423,12 @@ func (st Statement) normalize(rec []string, decimals int, format NumberFormat, u
 
 	if c.Balance >= 0 {
 		if s := strings.TrimSpace(get(c.Balance)); s != "" {
-			if b, berr := parseAmountFormat(s, decimals, format, unresolvedNumbers && hasAmbiguousNumber(s)); berr == nil {
+			if b, berr := parseAmountFormat(s, decimals, format, unresolvedNumbers && hasAmbiguousNumber(s, decimals)); berr == nil {
 				row.Balance, row.HasBalance = b, true
 			}
 		}
 	}
 	return row, ""
-}
-
-func stripRunes(s, set string) string {
-	return strings.Map(func(r rune) rune {
-		if strings.ContainsRune(set, r) {
-			return -1
-		}
-		return r
-	}, s)
 }
 
 func absInt64(v int64) int64 {
@@ -474,7 +483,7 @@ func parseNumericDate(value string, order DateOrder) (time.Time, error) {
 	return time.Time{}, errors.New("not an ambiguous numeric date")
 }
 
-func detectNumberFormat(records [][]string, columns Columns, override NumberFormat) (NumberFormat, int) {
+func detectNumberFormat(records [][]string, columns Columns, override NumberFormat, decimals int) (NumberFormat, int) {
 	if override.DecimalSep != 0 {
 		return override, 0
 	}
@@ -488,7 +497,7 @@ func detectNumberFormat(records [][]string, columns Columns, override NumberForm
 			if col < 0 || col >= len(row) {
 				continue
 			}
-			candidate, isAmbiguous := numberFormatClue(row[col])
+			candidate, isAmbiguous := numberFormatClue(row[col], decimals)
 			if isAmbiguous {
 				ambiguous++
 			}
@@ -524,7 +533,9 @@ func detectNumberFormat(records [][]string, columns Columns, override NumberForm
 	return NumberFormat{DecimalSep: '.', GroupSep: ','}, 0
 }
 
-func numberFormatClue(raw string) (NumberFormat, bool) {
+// numberFormatClue returns the format a number proves, or whether it could be read in two ways. Only a
+// single separator before three digits can: 1,234 is a thousand or, with three decimals, a fraction.
+func numberFormatClue(raw string, decimals int) (NumberFormat, bool) {
 	t := strings.TrimSpace(raw)
 	t = strings.TrimSpace(strings.TrimSuffix(strings.TrimSuffix(t, "DR"), "CR"))
 	t = strings.Trim(t, "() +-£$€¥")
@@ -545,17 +556,21 @@ func numberFormatClue(raw string) (NumberFormat, bool) {
 			return NumberFormat{DecimalSep: map[byte]rune{'.': ',', ',': '.'}[sep], GroupSep: rune(sep)}, false
 		}
 		digits := len(parts[1])
-		if digits == 3 {
+		thousands := NumberFormat{DecimalSep: map[byte]rune{'.': ',', ',': '.'}[sep], GroupSep: rune(sep)}
+		if digits == 3 && decimals == 0 {
+			return thousands, false // There are no fractions in this currency.
+		}
+		if digits == 3 && strings.Trim(parts[0], "0") != "" {
 			return NumberFormat{}, true
 		}
-		if digits > 0 && digits <= 2 {
+		if digits > 0 && digits <= 3 {
 			return NumberFormat{DecimalSep: rune(sep), GroupSep: map[byte]rune{'.': ',', ',': '.'}[sep]}, false
 		}
 	}
 	return NumberFormat{}, false
 }
 
-func hasAmbiguousNumber(raw string) bool {
-	_, ambiguous := numberFormatClue(raw)
+func hasAmbiguousNumber(raw string, decimals int) bool {
+	_, ambiguous := numberFormatClue(raw, decimals)
 	return ambiguous
 }

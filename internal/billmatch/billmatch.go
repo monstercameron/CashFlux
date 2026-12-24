@@ -28,6 +28,7 @@ package billmatch
 
 import (
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -51,11 +52,22 @@ const minToleranceMinor = 100 // $1.00 in cents
 // find its payment. AmountMinor is a positive magnitude (the expected outflow).
 type Occurrence struct {
 	RecurringID string
-	DueDate     time.Time
-	Payee       string // resolved display name (payeealias) or recurring label
-	CategoryID  string
-	AmountMinor int64
-	Currency    string
+	// DueDate names the occurrence, and Day is when it is due if somebody put it on another day.
+	DueDate, Day time.Time
+	Payee        string // resolved display name (payeealias) or recurring label
+	CategoryID   string
+	AmountMinor  int64
+	Currency     string
+	// NotTxnIDs are transactions somebody said are not the payment.
+	NotTxnIDs []string
+}
+
+// day is when the payment is expected.
+func (o Occurrence) day() time.Time {
+	if o.Day.IsZero() {
+		return o.DueDate
+	}
+	return o.Day
 }
 
 // Txn is one candidate transaction from the ledger. AmountMinor is signed as it
@@ -161,7 +173,7 @@ func payeeMatch(a, b string) bool {
 // amount), same normalized currency, amount within tolerance, date within the
 // window, and identity established by payee OR category.
 func isCandidate(occ Occurrence, t Txn) bool {
-	if t.AmountMinor >= 0 || occ.AmountMinor == 0 {
+	if t.AmountMinor >= 0 || occ.AmountMinor == 0 || slices.Contains(occ.NotTxnIDs, t.ID) {
 		return false
 	}
 	oc, tc := strings.TrimSpace(occ.Currency), strings.TrimSpace(t.Currency)
@@ -171,7 +183,7 @@ func isCandidate(occ Occurrence, t Txn) bool {
 	if absDiff(magnitude(t.AmountMinor), magnitude(occ.AmountMinor)) > tolerance(occ.AmountMinor) {
 		return false
 	}
-	if absDaysBetween(t.Date, occ.DueDate) > DateWindowDays {
+	if absDaysBetween(t.Date, occ.day()) > DateWindowDays {
 		return false
 	}
 	identity := payeeMatch(occ.Payee, t.Payee) ||
@@ -199,8 +211,8 @@ func Candidates(occ Occurrence, txns []Txn, excluded map[string]bool) []Txn {
 		if di != dj {
 			return di < dj
 		}
-		gi := absDaysBetween(out[i].Date, occ.DueDate)
-		gj := absDaysBetween(out[j].Date, occ.DueDate)
+		gi := absDaysBetween(out[i].Date, occ.day())
+		gj := absDaysBetween(out[j].Date, occ.day())
 		if gi != gj {
 			return gi < gj
 		}

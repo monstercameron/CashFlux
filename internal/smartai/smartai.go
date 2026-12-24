@@ -25,7 +25,7 @@ var implemented = map[string]bool{
 	"SMART-A3":      true, // account name/type cleanup
 	"SMART-A5":      true, // natural-language account Q&A
 	"SMART-A10":     true, // account health explanation
-	"SMART-A11":     true, // AI credit-health analysis (demerits + advice)
+	"SMART-A11":     true, // the assistant on the credit cards
 	"SMART-A12":     true, // explain one unusual balance move (SM-5)
 	"SMART-B15":     true, // why this budget went over (SM-4)
 	"SMART-T21":     true, // split suggestion for one charge (SM-3)
@@ -141,18 +141,16 @@ func AccountHealth(accountContext string) Request {
 	return Request{System: healthSystem, User: "Accounts:\n" + strings.TrimSpace(accountContext)}
 }
 
-// creditSystem frames SMART-A11: a personalized read of the local credit-health proxy.
-const creditSystem = "You are a concise credit-health coach inside a budgeting app. You are given a LOCAL " +
-	"credit-health estimate (not a FICO score): an overall score/band, per-card utilization, the factors " +
-	"dragging it down, and the app's suggested actions. Give a short, personalized read: name the ONE or TWO " +
-	"things hurting the score most, then the single highest-impact action to take next, using the actual numbers " +
-	"and card names. Be specific and encouraging. Two or three short sentences, plain English, no lists, no " +
-	"disclaimers (the app shows its own)."
+// creditSystem frames SMART-A11: a personalized read of how the credit cards are used.
+const creditSystem = "You are a concise credit coach inside a budgeting app. You are given how much of " +
+	"each credit card's limit is used, what brings each card to 30 percent, and how many due dates have a " +
+	"payment. Name the ONE or TWO things that need attention most, then the single most useful action to take " +
+	"next, using the actual numbers and card names. Never state, estimate or promise a credit score or a change " +
+	"of one: nobody here knows it. Be specific and encouraging. Two or three short sentences, plain English, no lists."
 
-// CreditAnalysis builds the SMART-A11 request from a pre-formatted snapshot of the credit-
-// health result (score, per-card utilization, demerits, and suggested actions).
+// CreditAnalysis builds the SMART-A11 request from a pre-formatted list of facts about the cards.
 func CreditAnalysis(creditContext string) Request {
-	return Request{System: creditSystem, User: "Credit-health estimate:\n" + strings.TrimSpace(creditContext)}
+	return Request{System: creditSystem, User: "Credit cards:\n" + strings.TrimSpace(creditContext)}
 }
 
 // quoteSystem frames SMART-QUOTE: one real, ATTRIBUTED quote about money fitting

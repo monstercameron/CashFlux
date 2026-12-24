@@ -70,7 +70,7 @@ func TestNewMonthlyStoresASpendingServiceMarkedAsAService(t *testing.T) {
 }
 
 func TestMonthlyTotalTable(t *testing.T) {
-	eurRates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.10}}
+	eurRates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.10})}
 	tests := []struct {
 		name    string
 		recs    []domain.Recurring
@@ -138,7 +138,7 @@ func TestParseDraft(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := ParseDraft(tt.in[0], tt.in[1], tt.in[2], tt.in[3], now)
+			got, err := ParseDraft(tt.in[0], tt.in[1], tt.in[2], tt.in[3], now, nil)
 			if !errors.Is(err, tt.wantErr) {
 				t.Fatalf("ParseDraft error = %v, want %v", err, tt.wantErr)
 			}
@@ -184,7 +184,7 @@ func TestNewMonthlyCheckedRejectsNonPositiveCosts(t *testing.T) {
 
 func TestParseDraftNormalisesCurrencyAndWrapsErrors(t *testing.T) {
 	now := time.Date(2026, 10, 31, 15, 0, 0, 0, time.UTC)
-	got, err := ParseDraft("Phone", "", "3000", " jpy ", now)
+	got, err := ParseDraft("Phone", "", "3000", " jpy ", now, nil)
 	if err != nil || got.Currency != "JPY" || got.MonthlyMinor != 3000 {
 		t.Fatalf("lower-case currency: %+v, %v", got, err)
 	}
@@ -192,12 +192,12 @@ func TestParseDraftNormalisesCurrencyAndWrapsErrors(t *testing.T) {
 		t.Fatalf("ParseDraft set ID %q; the caller assigns it", got.ID)
 	}
 
-	_, err = ParseDraft(" ", "", "10", "USD", now)
+	_, err = ParseDraft(" ", "", "10", "USD", now, nil)
 	if !errors.Is(err, ErrNameRequired) || err == ErrNameRequired || !strings.Contains(err.Error(), "parse draft") {
 		t.Fatalf("name error = %v, want ErrNameRequired wrapped with context", err)
 	}
 
-	_, err = ParseDraft("Gym", "", "ten", "USD", now)
+	_, err = ParseDraft("Gym", "", "ten", "USD", now, nil)
 	if !errors.Is(err, ErrAmountInvalid) || !errors.Is(err, money.ErrInvalidAmount) || !strings.Contains(err.Error(), `"ten"`) {
 		t.Fatalf("amount error = %v, want ErrAmountInvalid wrapping the parse failure", err)
 	}

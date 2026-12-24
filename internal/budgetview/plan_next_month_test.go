@@ -3,6 +3,7 @@
 package budgetview
 
 import (
+	"reflect"
 	"testing"
 	"time"
 
@@ -59,33 +60,33 @@ func TestNextMonthPlanCeilingAndLocks(t *testing.T) {
 		t.Fatalf("fitted = %+v sum=%+v, want locked 160000 and total 400000", fitted.Rows, fSum)
 	}
 
-	// ApplyToBudgets records LimitHistory for destination month only on changed budgets.
+	// Only what changed is written, in each budget's own currency.
 	existing := []domain.Budget{
 		{ID: "b-rent", Name: "Rent", Limit: money.New(160000, "USD")},
 		{ID: "b-food", Name: "Food", Limit: money.New(180000, "USD")},
-		{ID: "b-fun", Name: "Fun", Limit: money.New(150000, "USD")},
+		{ID: "b-fun", Name: "Fun", Limit: money.New(75000, "EUR")},
 	}
-	applied := updated.ApplyToBudgets(existing)
-	if len(applied) != 2 {
-		t.Fatalf("expected 2 changed budgets (rent unchanged), got %d", len(applied))
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})}
+	want := map[string]money.Money{"b-food": money.New(150000, "USD"), "b-fun": money.New(45000, "EUR")}
+	if got, err := updated.Amounts(existing, rates); err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %v, %v, want %v", got, err, want)
 	}
-	if applied[0].LimitHistory["2026-07-01"] != 150000 || applied[1].LimitHistory["2026-07-01"] != 90000 {
-		t.Fatalf("unexpected LimitHistory: %+v", applied)
+	if _, err := updated.Amounts(existing, currency.Rates{Base: "USD"}); err == nil {
+		t.Fatal("a budget without an exchange rate got a base-currency amount")
 	}
 }
 
 func TestNextMonthPlanMixedCadencesPreserveSourceMonthAndReconcileCeiling168_170(t *testing.T) {
 	nov := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
 	dec := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
-	jan := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
 	rates := currency.Rates{Base: "USD"}
 
 	existing := []domain.Budget{
-		{ID: "b-din", Name: "Dining", Period: domain.PeriodMonthly, Limit: money.New(30000, "USD")},       // $300/mo
-		{ID: "b-groc", Name: "Groceries", Period: domain.PeriodMonthly, Limit: money.New(245000, "USD")},  // $2450/mo
-		{ID: "b-trav", Name: "Travel", Period: domain.PeriodQuarterly, Limit: money.New(60000, "USD")},    // $200/mo ($600/qtr)
-		{ID: "b-ann", Name: "Splurges", Period: domain.PeriodYearly, Limit: money.New(600000, "USD")},     // $500/mo ($6000/yr)
-		{ID: "b-wk", Name: "Coffee", Period: domain.PeriodWeekly, Limit: money.New(2500, "USD")},          // $108.33/mo ($25/wk)
+		{ID: "b-din", Name: "Dining", Period: domain.PeriodMonthly, Limit: money.New(30000, "USD")},      // $300/mo
+		{ID: "b-groc", Name: "Groceries", Period: domain.PeriodMonthly, Limit: money.New(245000, "USD")}, // $2450/mo
+		{ID: "b-trav", Name: "Travel", Period: domain.PeriodQuarterly, Limit: money.New(60000, "USD")},   // $200/mo ($600/qtr)
+		{ID: "b-ann", Name: "Splurges", Period: domain.PeriodYearly, Limit: money.New(600000, "USD")},    // $500/mo ($6000/yr)
+		{ID: "b-wk", Name: "Coffee", Period: domain.PeriodWeekly, Limit: money.New(2500, "USD")},         // $108.33/mo ($25/wk)
 	}
 	statuses := make([]budgeting.Status, len(existing))
 	for i, b := range existing {
@@ -130,52 +131,25 @@ func TestNextMonthPlanMixedCadencesPreserveSourceMonthAndReconcileCeiling168_170
 		t.Fatalf("LastActualTotal = %d, want %d (including unbudgeted)", sum.LastActualTotal, totalNovBefore+7197)
 	}
 
-	// Apply to Dec 2026.
-	changed := plan.ApplyToBudgets(existing)
-	byID := make(map[string]domain.Budget, len(existing))
+	// What is written for December must reconcile to the approved ceiling (#168).
+	amounts, err := plan.Amounts(existing, rates)
+	if err != nil || amounts["b-din"].Amount != 32000 {
+		t.Fatalf("amounts = %v, %v, want Dining locked at 32000", amounts, err)
+	}
+	var total int64
 	for _, b := range existing {
-		byID[b.ID] = b
+		amount, changed := amounts[b.ID]
+		if !changed {
+			amount = b.Limit
+		}
+		monthly, err := budgeting.PeriodEquivalent(amount, b.Period, domain.PeriodMonthly)
+		if err != nil {
+			t.Fatal(err)
+		}
+		total += monthly.Amount
 	}
-	for _, b := range changed {
-		byID[b.ID] = b
-	}
-	afterStatuses := make([]budgeting.Status, 0, len(existing))
-	for _, b := range existing {
-		nb := byID[b.ID]
-		afterStatuses = append(afterStatuses, budgeting.Status{Budget: nb})
-	}
-
-	// 1. November historical plan must remain IDENTICAL ($3,558.33) (#170).
-	novPlansAfter := WindowMonthlyPlanByBudget(afterStatuses, nov, dec, rates)
-	var totalNovAfter int64
-	for _, v := range novPlansAfter {
-		totalNovAfter += v
-	}
-	if totalNovAfter != totalNovBefore {
-		t.Fatalf("Nov monthly plan after applying Dec = %d, want preserved %d", totalNovAfter, totalNovBefore)
-	}
-	if got, _ := budgeting.BudgetBaseAt(byID["b-trav"], nov); got.Amount != 60000 {
-		t.Fatalf("Nov Travel quarterly base = %d, want 60000", got.Amount)
-	}
-	if got, _ := budgeting.BudgetBaseAt(byID["b-ann"], nov); got.Amount != 600000 {
-		t.Fatalf("Nov Splurges annual base = %d, want 600000", got.Amount)
-	}
-
-	// 2. December monthly plan must reconcile to the approved $3,500 ceiling (within rounding of native cadence, <= $0.05) (#168).
-	decPlansAfter := WindowMonthlyPlanByBudget(afterStatuses, dec, jan, rates)
-	var totalDecAfter int64
-	for _, v := range decPlansAfter {
-		totalDecAfter += v
-	}
-	if totalDecAfter != sum.ProjectedMonthlyTotal {
-		t.Fatalf("Dec monthly plan after = %d, want exact ProjectedMonthlyTotal %d", totalDecAfter, sum.ProjectedMonthlyTotal)
-	}
-	diff := totalDecAfter - 350000
-	if diff < -5 || diff > 5 {
-		t.Fatalf("Dec monthly plan = %d, expected within 5c of 350000 ceiling", totalDecAfter)
-	}
-	if decPlansAfter["b-din"] != 32000 {
-		t.Fatalf("Dec Dining = %d, want locked 32000", decPlansAfter["b-din"])
+	if total != sum.ProjectedMonthlyTotal || total < 350000-5 || total > 350000+5 {
+		t.Fatalf("December plan = %d, want the projected %d, within 5c of the ceiling", total, sum.ProjectedMonthlyTotal)
 	}
 }
 
@@ -207,33 +181,10 @@ func TestParsePlannerAmountAndZeroDollarProposal176_177(t *testing.T) {
 		}
 	}
 
-	// #177: $0 proposal for Feb 2027 must persist 0 in LimitHistory["2027-02-01"]
-	// while preserving Jan 2027 ($320) and keeping standing Limit > 0.
-	jan := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
-	feb := time.Date(2027, 2, 1, 0, 0, 0, 0, time.UTC)
-	existing := []domain.Budget{
-		{ID: "b-din", Name: "Dining", Period: domain.PeriodMonthly, Limit: money.New(32000, "USD")},
-	}
-	plan := NextMonthPlan{
-		SourceMonth:  jan,
-		DestMonth:    feb,
-		Currency:     "USD",
-		CeilingMinor: 32000,
-		Rows: []NextMonthRow{
-			{BudgetID: "b-din", Name: "Dining", Currency: "USD", Period: domain.PeriodMonthly, CurrentLimitMinor: 32000, ProposedMinor: 0, Locked: true},
-		},
-	}
-	changed := plan.ApplyToBudgets(existing)
-	if len(changed) != 1 {
-		t.Fatalf("expected 1 changed budget for $0 proposal, got %d", len(changed))
-	}
-	if changed[0].Limit.Amount <= 0 {
-		t.Fatalf("standing Limit must remain positive for validation, got %d", changed[0].Limit.Amount)
-	}
-	if febBase, _ := budgeting.BudgetBaseAt(changed[0], feb); febBase.Amount != 0 {
-		t.Fatalf("Feb base = %d, want 0", febBase.Amount)
-	}
-	if janBase, _ := budgeting.BudgetBaseAt(changed[0], jan); janBase.Amount != 32000 {
-		t.Fatalf("Jan base = %d, want preserved 32000", janBase.Amount)
+	// #177: a plan of zero is written, not left out.
+	plan := NextMonthPlan{Currency: "USD", Rows: []NextMonthRow{{BudgetID: "b-din", Currency: "USD", CurrentLimitMinor: 32000, Locked: true}}}
+	existing := []domain.Budget{{ID: "b-din", Name: "Dining", Period: domain.PeriodMonthly, Limit: money.New(32000, "USD")}}
+	if got, err := plan.Amounts(existing, currency.Rates{Base: "USD"}); err != nil || len(got) != 1 || !got["b-din"].IsZero() {
+		t.Fatalf("got %v, %v, want zero for Dining", got, err)
 	}
 }

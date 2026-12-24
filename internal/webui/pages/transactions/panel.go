@@ -1,0 +1,275 @@
+// SPDX-License-Identifier: MIT
+
+package transactions
+
+import (
+	"context"
+	"errors"
+	"net/url"
+	"strings"
+
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
+	"github.com/monstercameron/GoWebFrameWerks/router"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
+
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
+)
+
+// The verbs of the address that open a drawer. One is open at a time.
+const (
+	openVerb     = design.OpenKey
+	editVerb     = "edit"
+	fileVerb     = "categorize"
+	splitVerb    = "split"
+	transferVerb = "transfer"
+	linkVerb     = "link"
+)
+
+// The words of ?open= that are not the id of a transaction.
+const (
+	lineID      = "line"
+	changeID    = "change"
+	templatesID = "templates"
+)
+
+// Words that fill in a new transaction, besides those of the filters.
+const (
+	amountKey   = "amount"
+	templateKey = "template"
+	lineKey     = "line"
+)
+
+var (
+	verbs    = []string{editVerb, fileVerb, splitVerb, transferVerb, linkVerb, openVerb}
+	seedKeys = []string{amountKey, templateKey, lineKey}
+)
+
+// panel says which drawer is open and for which transaction.
+type panel struct{ verb, id string }
+
+func (p panel) String() string {
+	if p.id == "" {
+		return ""
+	}
+	return p.verb + " " + p.id
+}
+
+// reads reports that the drawer shows a transaction and changes nothing by itself.
+func (p panel) reads() bool {
+	switch p.id {
+	case "", design.OpenNew, lineID, changeID, templatesID:
+		return false
+	}
+	return p.verb == openVerb
+}
+
+// readOnly is what somebody who may not change anything sees at the address of a form: the
+// transaction, or nothing.
+func (p panel) readOnly() panel {
+	switch {
+	case p.verb != openVerb && p.id != "":
+		return panel{openVerb, p.id}
+	case p.reads():
+		return p
+	}
+	return panel{}
+}
+
+func panelAt(t *rx.Track, rc *router.Context) panel {
+	for _, verb := range verbs {
+		if id := rc.Query(t, verb); id != "" && id != "filters" {
+			return panel{verb, id}
+		}
+	}
+	return panel{}
+}
+
+// asked is the drawer to show, once it is known what this person may do.
+func (p *ledger) asked(t *rx.Track) panel {
+	at := panelAt(t, p.rc)
+	s, ok := p.data.Get(t)
+	switch {
+	case !ok:
+		return panel{}
+	case !s.CanEdit:
+		return at.readOnly()
+	case at == panel{openVerb, changeID} && len(p.selected()) == 0:
+		return panel{} // after a reload nothing is selected any more
+	}
+	return at
+}
+
+func (p *ledger) activeSelection() *design.Selection {
+	if p.look(rx.Untracked()).layout == reviewing {
+		return p.reviewChosen
+	}
+	return p.chosen
+}
+
+func (p *ledger) selected() []string {
+	sel := p.activeSelection()
+	if sel == nil {
+		return nil
+	}
+	return sel.IDs(rx.Untracked())
+}
+
+func (p *ledger) selectedRefs(ctx context.Context) ([]transactions.Ref, error) {
+	if p.look(rx.Untracked()).layout == reviewing {
+		return p.reviewRefs(ctx, p.selected())
+	}
+	return p.refs(ctx, p.selected())
+}
+
+// record is what a drawer shows, with the drawer it was loaded for.
+type record struct {
+	panel panel
+	transactions.Details
+	form      transactions.Form
+	filing    transactions.Filing
+	split     transactions.SplitForm
+	other     transactions.Counterparts
+	templates []transactions.Template
+	// refs are the selected transactions, for the drawer that changes them.
+	refs []transactions.Ref
+	// err says why there is nothing to show.
+	err error
+}
+
+func (p *ledger) record(ctx context.Context, at panel) (record, error) {
+	out := record{panel: at}
+	switch {
+	case at.id == "":
+	case at == panel{openVerb, lineID}:
+		out.form, out.err = p.area.Form(ctx, "", transactions.Seed{})
+	case at == panel{openVerb, changeID}:
+		out.refs, out.err = p.selectedRefs(ctx)
+	case at == panel{openVerb, design.OpenNew}:
+		out.form, out.err = p.area.Form(ctx, "", p.seed())
+		p.seedAmount(&out.form)
+	case at == panel{openVerb, templatesID}:
+		out.templates, out.err = p.area.Templates(ctx)
+	case at.verb == editVerb:
+		out.form, out.err = p.area.Form(ctx, at.id, transactions.Seed{})
+	case at.verb == fileVerb:
+		out.filing, out.err = p.area.Filing(ctx, at.id, p.view())
+	case at.verb == splitVerb:
+		out.split, out.err = p.area.SplitForm(ctx, at.id)
+	case at.verb == transferVerb:
+		out.other, out.err = p.area.Counterparts(ctx, at.id)
+	default:
+		out.Details, out.err = p.area.Transaction(ctx, at.id)
+	}
+	return out, nil
+}
+
+// open shows a drawer in place of the one that is open.
+func (p *ledger) open(at panel, more ...string) {
+	p.rc.Navigate(p.addressWith(at, more...), router.WithScroll(false))
+}
+
+func (p *ledger) close() { p.open(panel{}) }
+
+// addressWith is the address of the page with another drawer, or with none. more are words for that
+// drawer, each followed by its value.
+func (p *ledger) addressWith(open panel, more ...string) string {
+	at := p.rc.Location(rx.Untracked())
+	query, _ := url.ParseQuery(at.RawQuery)
+	for _, key := range append(seedKeys, verbs...) {
+		query.Del(key)
+	}
+	if open.id != "" {
+		query.Set(open.verb, open.id)
+	}
+	for i := 0; i+1 < len(more); i += 2 {
+		query.Set(more[i], more[i+1])
+	}
+	return strings.TrimSuffix(at.Path+"?"+query.Encode(), "?")
+}
+
+// drawer shows a transaction or a form. When one follows another, the first stays until the second
+// has loaded.
+func (p *ledger) drawer(ctx context.Context) h.Node {
+	return design.Drawer(ctx, design.DrawerOpts{
+		Key: func(t *rx.Track) string {
+			if p.asked(t) == (panel{}) {
+				return ""
+			}
+			loaded, _ := p.opened.Get(t)
+			return loaded.panel.String()
+		},
+		Close: p.close,
+		Title: func(string) kit.Text { return p.drawerTitle(ctx) },
+		Body:  func(ctx context.Context, _ string, _ func()) h.Node { return p.panel(ctx, p.opened.Peek()) },
+	})
+}
+
+func (p *ledger) panel(ctx context.Context, loaded record) h.Node {
+	switch {
+	case errors.Is(loaded.err, kernel.ErrNotFound):
+		return design.Gone(ctx, p.close)
+	case loaded.err != nil:
+		return p.failed(ctx, loaded.err)
+	case (loaded.panel.id == design.OpenNew || loaded.panel.id == lineID) && len(loaded.form.Accounts) == 0:
+		return p.needsAccount(ctx)
+	case loaded.panel.id == design.OpenNew, loaded.panel.verb == editVerb:
+		return p.form(ctx, loaded.form, loaded.panel.verb == editVerb)
+	case loaded.panel.verb == fileVerb:
+		return p.categorizing(ctx, loaded.filing)
+	case loaded.panel.verb == splitVerb:
+		return p.splitting(ctx, loaded.split)
+	case loaded.panel.verb == transferVerb:
+		return p.pairing(ctx, loaded.other)
+	case loaded.panel.verb == linkVerb:
+		return p.linking(ctx, loaded.Details)
+	case loaded.panel.id == lineID:
+		return p.lines(ctx)
+	case loaded.panel.id == changeID:
+		return p.changing(ctx, loaded.refs)
+	case loaded.panel.id == templatesID:
+		return p.templates(ctx)
+	}
+	return p.following(ctx, loaded)
+}
+
+func (p *ledger) drawerTitle(ctx context.Context) kit.Text {
+	return kit.Fn(func(t *rx.Track) string {
+		loaded, _ := p.opened.Get(t)
+		switch at := loaded.panel; {
+		case at.id == design.OpenNew:
+			return i18n.T(ctx, "web.transactions.add")
+		case at.verb == editVerb:
+			return i18n.T(ctx, "web.transactions.form.edit")
+		case at.id == lineID || at.id == templatesID:
+			return i18n.T(ctx, "web.transactions."+at.id)
+		case at.id == changeID:
+			return plural(ctx, "web.transactions.change.title", len(loaded.refs))
+		case at.verb == fileVerb && loaded.filing.ID != "":
+			return titleOf(ctx, loaded.filing.Row, false)
+		case at.verb == splitVerb && loaded.split.ID != "":
+			return i18n.T(ctx, "web.transactions.split.title", i18n.Str("amount", design.AmountText(loaded.split.Amount)))
+		case at.verb == linkVerb:
+			return i18n.T(ctx, "web.transactions.link.title")
+		case at.verb == transferVerb && loaded.other.ComesIn:
+			return i18n.T(ctx, "web.transactions.other.in")
+		case at.verb == transferVerb:
+			return i18n.T(ctx, "web.transactions.other.out")
+		case loaded.ID != "":
+			return titleOf(ctx, loaded.Row, false)
+		}
+		return i18n.T(ctx, "web.transactions.one")
+	})
+}
+
+func (p *ledger) failed(ctx context.Context, err error) h.Node {
+	return design.Notice(ctx, widgets.AlertOpts{
+		Tone: widgets.ToneDanger, Live: true, Title: kit.Msg("web.load.failed"), Text: kit.Lit(design.Use(ctx).Problem(err)),
+		Actions: []widgets.Action{{ID: "retry", Label: kit.Msg("web.load.retry"), Variant: kit.Secondary, OnClick: p.opened.Reload}},
+	})
+}

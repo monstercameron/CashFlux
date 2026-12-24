@@ -150,7 +150,7 @@ func validateKeyState(state *KeyState, scope keyring.Scope, workspaceID string) 
 	if len(state.Ring.Keys) != 1 {
 		return fmt.Errorf("%w: multiple key versions require a rotation-aware service", ErrInvalidKeyState)
 	}
-	var device, passcode bool
+	var device, passcode, passkey bool
 	for _, w := range state.Ring.Current().Wraps {
 		switch w.Kind {
 		case keyring.WrapDevice:
@@ -163,9 +163,11 @@ func validateKeyState(state *KeyState, scope keyring.Scope, workspaceID string) 
 				return ErrInvalidKeyState
 			}
 			passcode = true
+		case keyring.WrapPasskey:
+			passkey = true
 		}
 	}
-	if state.AppLock && (device || !passcode) || !state.AppLock && (!device || passcode) {
+	if state.AppLock && (device || !passcode) || !state.AppLock && (!device || passcode || passkey) {
 		return ErrInvalidKeyState
 	}
 	return nil
@@ -320,6 +322,7 @@ func (s *KeyService) DisableAppLock() error {
 	if err := next.Ring.RemoveWrap(s.key.Version(), keyring.WrapPasscode, "", false); err != nil {
 		return err
 	}
+	removePasskeyWraps(next.Ring, s.key.Version())
 	next.AppLock = false
 	return s.commit(next, s.device)
 }
@@ -339,6 +342,7 @@ func (s *KeyService) ChangePasscode(passcode string) error {
 	if err := next.Ring.RewrapPasscode(s.key, passcode, s.deriver); err != nil {
 		return err
 	}
+	removePasskeyWraps(next.Ring, s.key.Version())
 	return s.commit(next, s.device)
 }
 

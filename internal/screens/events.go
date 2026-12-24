@@ -10,15 +10,14 @@
 package screens
 
 import (
-	"strconv"
+	"context"
+	"slices"
 	"strings"
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/appstate"
-	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/events"
 	"github.com/monstercameron/CashFlux/internal/icon"
-	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/events"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
 	"github.com/monstercameron/CashFlux/internal/uistate"
@@ -46,34 +45,79 @@ func parseEventDate(s string) (time.Time, bool) {
 
 // formatEventRange renders an event's date range for a row ("Jun 1 – Jun 12,
 // 2026", or "Jun 1, 2026 – open-ended").
-func formatEventRange(e domain.Event) string {
-	start := e.Start.Format("Jan 2, 2006")
-	if e.End.IsZero() {
+func formatEventRange(e events.Row) string {
+	start := e.FirstDay.Format("Jan 2, 2006")
+	if e.LastDay.IsZero() {
 		return start + " – " + uistate.T("events.openEnded")
 	}
-	return start + " – " + e.End.Format("Jan 2, 2006")
+	return start + " – " + e.LastDay.Format("Jan 2, 2006")
+}
+
+// eventDraft reads the form's text into a draft, or returns the wording for a date it cannot read.
+func eventDraft(id, name, first, last, note string) (events.Draft, string) {
+	start, ok := parseEventDate(first)
+	if !ok {
+		return events.Draft{}, uistate.T(events.ProblemFirstDay)
+	}
+	end, ok := parseEventDate(last)
+	if !ok {
+		return events.Draft{}, uistate.T("events.problem.unreadable")
+	}
+	return events.Draft{ID: id, Name: name, FirstDay: start, LastDay: end, Note: note}, ""
+}
+
+// eventsTaggedNotice says how many transactions saving an event tagged.
+func eventsTaggedNotice(n int) string {
+	if n == 0 {
+		return uistate.T("events.taggedNone")
+	}
+	return uistate.TN("events.taggedOne", "events.tagged", n)
+}
+
+// takeProposed takes everything on the days of an event that was just saved, except what was proposed
+// before: this page cannot let the person choose. The new one does.
+func takeProposed(ctx context.Context, area events.API, id string, saved events.Tagged, before events.Choosing) (events.Tagged, error) {
+	if saved.Proposed == 0 {
+		return saved, nil
+	}
+	all, err := area.Choosing(ctx, id)
+	if err != nil {
+		return saved, err
+	}
+	choice := events.Choice{EventID: id}
+	for _, payment := range all.Payments {
+		known := slices.ContainsFunc(before.Payments, func(p events.Payment) bool { return p.ID == payment.ID })
+		if payment.Place == events.Proposed && !known {
+			choice.Take = append(choice.Take, payment.Ref)
+		}
+	}
+	taken, err := area.Choose(ctx, choice)
+	saved.Transactions += taken.Transactions
+	return saved, err
 }
 
 // Events is the /events route — the spending-events management surface (TX10).
 func Events() ui.Node {
-	app := appstate.Default
-	if app == nil {
+	host, err := uistate.Kernel()
+	if err != nil {
 		return uiw.Card(uiw.CardProps{Body: P(css.Class("empty"), uistate.T("common.notReady"))})
 	}
 	_ = uistate.UseDataRevision().Get()
 	nav := router.UseNavigate()
 	txFilter := uistate.UseTxFilter()
 
-	base := app.Settings().BaseCurrency
-	if base == "" {
-		base = "USD"
+	ctx := context.Background()
+	page, err := host.Events.Page(ctx)
+	if err != nil {
+		return uiw.Card(uiw.CardProps{Body: P(css.Class("empty"), Attr("role", "alert"), uistate.KernelProblem(err))})
 	}
-	txns := app.Transactions()
+	today := host.Kernel.Today().Format(eventDateLayout)
 
 	// --- add-form state ---
 	adding := ui.UseState(false)
+	draftID := ui.UseState("")
 	nameS := ui.UseState("")
-	startS := ui.UseState(time.Now().Format(eventDateLayout))
+	startS := ui.UseState(today)
 	endS := ui.UseState("")
 	noteS := ui.UseState("")
 	errS := ui.UseState("")
@@ -84,7 +128,8 @@ func Events() ui.Node {
 
 	resetForm := func() {
 		nameS.Set("")
-		startS.Set(time.Now().Format(eventDateLayout))
+		draftID.Set(kernel.NewID())
+		startS.Set(today)
 		endS.Set("")
 		noteS.Set("")
 		errS.Set("")
@@ -92,80 +137,63 @@ func Events() ui.Node {
 	openAdd := ui.UseEvent(Prevent(func() { resetForm(); adding.Set(true) }))
 	cancelAdd := ui.UseEvent(Prevent(func() { adding.Set(false); errS.Set("") }))
 	saveAdd := ui.UseEvent(Prevent(func() {
-		start, ok := parseEventDate(startS.Get())
-		if !ok || start.IsZero() {
-			errS.Set(uistate.T("events.start"))
+		draft, problem := eventDraft(draftID.Get(), nameS.Get(), startS.Get(), endS.Get(), noteS.Get())
+		if problem != "" {
+			errS.Set(problem)
 			return
 		}
-		end, ok := parseEventDate(endS.Get())
-		if !ok {
-			errS.Set(uistate.T("events.end"))
-			return
+		saved, err := host.Events.Add(ctx, draft)
+		if err == nil {
+			saved, err = takeProposed(ctx, host.Events, draft.ID, saved, events.Choosing{})
 		}
-		saved, err := app.PutEvent(domain.Event{
-			Name:  nameS.Get(),
-			Start: start,
-			End:   end,
-			Note:  strings.TrimSpace(noteS.Get()),
-		})
 		if err != nil {
-			errS.Set(err.Error())
+			errS.Set(uistate.KernelProblem(err))
 			return
 		}
-		n, err := app.AutoAssociateEvent(saved.ID)
-		if err != nil {
-			errS.Set(err.Error())
-			return
-		}
-		uistate.RequestPersist()
-		uistate.BumpDataRevision()
-		if n > 0 {
-			uistate.PostNotice(uistate.T("events.tagged", strconv.Itoa(n)), false)
-		} else {
-			uistate.PostNotice(uistate.T("events.taggedNone"), false)
-		}
+		uistate.PostNotice(eventsTaggedNotice(saved.Transactions), false)
 		adding.Set(false)
 		resetForm()
 	}))
 
 	// --- row callbacks ---
-	saveEvent := func(updated domain.Event) {
-		if _, err := app.PutEvent(updated); err != nil {
-			uistate.PostNotice(err.Error(), true)
-			return
+	saveEvent := func(edit events.Edit) string {
+		before, err := host.Events.Choosing(ctx, edit.ID)
+		if err != nil {
+			return uistate.KernelProblem(err)
 		}
-		uistate.RequestPersist()
-		uistate.BumpDataRevision()
+		saved, err := host.Events.Edit(ctx, edit)
+		if err == nil {
+			_, err = takeProposed(ctx, host.Events, edit.ID, saved, before)
+		}
+		if err != nil {
+			return uistate.KernelProblem(err)
+		}
 		uistate.PostNotice(uistate.T("events.saved"), false)
+		return ""
 	}
-	deleteEvent := func(e domain.Event) {
+	deleteEvent := func(e events.Row) {
 		uistate.ConfirmModal(uistate.T("events.deleteConfirm", e.Name), true, func(ok bool) {
 			if !ok {
 				return
 			}
-			if err := app.DeleteEvent(e.ID); err != nil {
-				uistate.PostNotice(err.Error(), true)
-				return
+			if _, err := host.Events.Remove(ctx, e.ID); err != nil {
+				uistate.PostNotice(uistate.KernelProblem(err), true)
 			}
-			uistate.RequestPersist()
-			uistate.BumpDataRevision()
 		})
 	}
-	viewEvent := func(e domain.Event) {
+	viewEvent := func(e events.Row) {
 		f := txFilter.Get()
-		f.From = e.Start.Format(eventDateLayout)
-		if e.End.IsZero() {
+		f.From = e.FirstDay.Format(eventDateLayout)
+		if e.LastDay.IsZero() {
 			f.To = ""
 		} else {
-			f.To = e.End.Format(eventDateLayout)
+			f.To = e.LastDay.Format(eventDateLayout)
 		}
 		f = f.Normalize()
 		txFilter.Set(f)
 		uistate.PersistTxFilter(f)
 		nav.Navigate(uistate.RoutePath("/transactions"))
 	}
-
-	evs := app.Events()
 
 	var addForm ui.Node = Fragment()
 	if adding.Get() {
@@ -196,7 +224,7 @@ func Events() ui.Node {
 	}
 
 	var list ui.Node
-	if len(evs) == 0 {
+	if len(page.Events) == 0 {
 		list = uiw.EmptyState(uiw.EmptyStateProps{
 			Icon:   icon.Calendar,
 			Body:   uistate.T("events.empty"),
@@ -207,24 +235,25 @@ func Events() ui.Node {
 				Icon:    icon.Plus,
 				Kind:    uiw.ActionPrimary,
 				TestID:  "events-empty-add",
-				OnClick: func() { adding.Set(true) },
+				OnClick: func() { resetForm(); adding.Set(true) },
 			}),
 		})
 	} else {
 		list = Div(css.Class(tw.Grid, tw.Gap2), Attr("data-testid", "events-list"),
-			MapKeyed(evs,
-				func(e domain.Event) any { return e.ID },
-				func(e domain.Event) ui.Node {
-					members := app.EventMembers(e.ID)
+			MapKeyed(page.Events,
+				func(e events.Row) any { return e.ID + string(e.Stamp) },
+				func(e events.Row) ui.Node {
 					// Show the SIGNED net (spending negative, income positive) rather
 					// than spend-only: an event whose range caught income too would
-					// otherwise read a misleading $0.00. Pure-spending trips still show
-					// their real cost (a negative figure), and the amount tone follows.
-					net, _ := events.Totals(members, txns)
+					// otherwise read a misleading $0.00.
+					net := fmtMoney(e.Net.Amount)
+					if !e.Net.Complete() {
+						net += " " + uistate.T("events.missingRates", strings.Join(e.Net.Missing, ", "))
+					}
 					return ui.CreateElement(eventRow, eventRowProps{
 						Event:    e,
-						Count:    len(members),
-						SpendStr: fmtMoney(money.New(net, base)),
+						CanEdit:  page.CanEdit,
+						SpendStr: net,
 						OnSave:   saveEvent,
 						OnDelete: deleteEvent,
 						OnView:   viewEvent,
@@ -237,9 +266,9 @@ func Events() ui.Node {
 	return Fragment(
 		Div(css.Class(tw.Flex, tw.ItemsCenter, tw.JustifyBetween, tw.Mb3),
 			H2(css.Class(tw.TextLg, tw.FontSemibold), uistate.T("events.title")),
-			Button(css.Class("btn btn-primary", tw.InlineFlex, tw.ItemsCenter, tw.Gap15), Type("button"),
+			If(page.CanEdit, Button(css.Class("btn btn-primary", tw.InlineFlex, tw.ItemsCenter, tw.Gap15), Type("button"),
 				Attr("data-testid", "events-add"), Title(uistate.T("events.addTitle")), OnClick(openAdd),
-				uiw.Icon(icon.Plus, css.Class(tw.ShrinkO, tw.W4, tw.H4)), Span(uistate.T("events.add"))),
+				uiw.Icon(icon.Plus, css.Class(tw.ShrinkO, tw.W4, tw.H4)), Span(uistate.T("events.add")))),
 		),
 		addForm,
 		list,
@@ -248,12 +277,13 @@ func Events() ui.Node {
 
 // eventRowProps configures one event row on the /events surface.
 type eventRowProps struct {
-	Event    domain.Event
-	Count    int
+	Event    events.Row
+	CanEdit  bool
 	SpendStr string
-	OnSave   func(domain.Event)
-	OnDelete func(domain.Event)
-	OnView   func(domain.Event)
+	// OnSave returns the wording of a problem, or "" once the event is saved.
+	OnSave   func(events.Edit) string
+	OnDelete func(events.Row)
+	OnView   func(events.Row)
 }
 
 // eventRow renders one event: its name, date range, total and count, plus
@@ -264,10 +294,10 @@ func eventRow(props eventRowProps) ui.Node {
 	e := props.Event
 	editing := ui.UseState(false)
 	nameS := ui.UseState(e.Name)
-	startS := ui.UseState(e.Start.Format(eventDateLayout))
+	startS := ui.UseState(e.FirstDay.Format(eventDateLayout))
 	endInit := ""
-	if !e.End.IsZero() {
-		endInit = e.End.Format(eventDateLayout)
+	if !e.LastDay.IsZero() {
+		endInit = e.LastDay.Format(eventDateLayout)
 	}
 	endS := ui.UseState(endInit)
 	noteS := ui.UseState(e.Note)
@@ -280,29 +310,22 @@ func eventRow(props eventRowProps) ui.Node {
 	startEdit := ui.UseEvent(Prevent(func() { editing.Set(true) }))
 	cancelEdit := ui.UseEvent(Prevent(func() {
 		nameS.Set(e.Name)
-		startS.Set(e.Start.Format(eventDateLayout))
+		startS.Set(e.FirstDay.Format(eventDateLayout))
 		endS.Set(endInit)
 		noteS.Set(e.Note)
 		errS.Set("")
 		editing.Set(false)
 	}))
 	saveEdit := ui.UseEvent(Prevent(func() {
-		start, ok := parseEventDate(startS.Get())
-		if !ok || start.IsZero() {
-			errS.Set(uistate.T("events.start"))
+		draft, problem := eventDraft(e.ID, nameS.Get(), startS.Get(), endS.Get(), noteS.Get())
+		draft.Planned = e.Planned // this form does not show it
+		if problem == "" {
+			problem = props.OnSave(events.Edit{Draft: draft, Stamp: e.Stamp})
+		}
+		if problem != "" {
+			errS.Set(problem)
 			return
 		}
-		end, ok := parseEventDate(endS.Get())
-		if !ok {
-			errS.Set(uistate.T("events.end"))
-			return
-		}
-		updated := e
-		updated.Name = nameS.Get()
-		updated.Start = start
-		updated.End = end
-		updated.Note = strings.TrimSpace(noteS.Get())
-		props.OnSave(updated)
 		editing.Set(false)
 	}))
 	del := ui.UseEvent(Prevent(func() { props.OnDelete(e) }))
@@ -333,15 +356,15 @@ func eventRow(props eventRowProps) ui.Node {
 			Div(css.Class(tw.FontSemibold), e.Name),
 			Div(css.Class("text-dim", tw.FontSM), formatEventRange(e)),
 			If(e.Note != "", Div(css.Class("text-dim", tw.FontSM), e.Note)),
-			Div(css.Class("text-dim", tw.FontSM), uistate.T("events.rowMeta", props.Count, props.SpendStr)),
+			Div(css.Class("text-dim", tw.FontSM), uistate.TN("events.rowMetaOne", "events.rowMeta", e.Transactions, props.SpendStr)),
 		),
 		Div(css.Class(tw.InlineFlex, tw.ItemsCenter, tw.Gap15),
 			Button(css.Class("btn btn-ghost btn-sm"), Type("button"), Attr("data-testid", "event-view-"+e.ID),
 				Title(uistate.T("events.viewTitle")), OnClick(view), uistate.T("events.view")),
-			Button(css.Class("btn btn-ghost btn-sm"), Type("button"), Attr("data-testid", "event-edit-"+e.ID),
-				OnClick(startEdit), uistate.T("events.edit")),
-			Button(css.Class("btn btn-ghost btn-sm"), Type("button"), Attr("data-testid", "event-delete-"+e.ID),
-				OnClick(del), uistate.T("events.delete")),
+			If(props.CanEdit, Button(css.Class("btn btn-ghost btn-sm"), Type("button"), Attr("data-testid", "event-edit-"+e.ID),
+				OnClick(startEdit), uistate.T("events.edit"))),
+			If(props.CanEdit, Button(css.Class("btn btn-ghost btn-sm"), Type("button"), Attr("data-testid", "event-delete-"+e.ID),
+				OnClick(del), uistate.T("events.delete"))),
 		),
 	)
 }

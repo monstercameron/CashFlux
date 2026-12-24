@@ -1,0 +1,24 @@
+15 accounts, cards
+own 37831807 USD
+  cash 4374807 USD
+    Joint Checking: 2290497 USD, cleared 2416686 USD, checked 2026-03-09, old false, left out false, in favor false, ""
+    Joint Savings (HYSA): 1659000 USD, cleared 1659000 USD, checked 2026-02-19, old false, left out false, in favor false, ""
+    Priya's Business Checking: 355540 USD, cleared 246740 USD, checked 2026-03-15, old false, left out false, in favor false, ""
+    Cash Wallet: 69770 USD, cleared 69770 USD, checked 2026-02-19, old false, left out false, in favor false, ""
+  invested 3057000 USD
+    Marcus's 401(k): 1695000 USD, cleared 1695000 USD, checked 2025-12-17, old false, left out false, in favor false, ""
+    Stonks (Fun Money): 822000 USD, cleared 822000 USD, checked 2026-03-14, old false, left out false, in favor false, ""
+    Roth IRA: 540000 USD, cleared 540000 USD, checked 2025-12-17, old false, left out false, in favor false, ""
+  property 30400000 USD
+    Condo (2 bed / 1 bath): 30400000 USD, cleared 30400000 USD, checked 2026-03-17, old false, left out false, in favor false, ""
+owe 24083915 USD
+  cards 1369915 USD
+    Rewards Credit Card: 1312135 USD, cleared -1249135 USD, checked 2026-03-11, old false, left out false, in favor false, ""
+    Travel Card (EUR): 53500 EUR, cleared -53500 EUR, worth 57780 USD, checked 2026-03-09, old false, left out false, in favor false, ""
+  loans 22714000 USD
+    Mortgage: 15372000 USD, cleared -15372000 USD, checked 2026-03-18, old false, left out false, in favor false, ""
+    Marcus's Car Loan: 2622000 USD, cleared -2684000 USD, checked 2026-03-04, old true, left out false, in favor false, ""
+    Priya's Car Loan: 2072000 USD, cleared -2120000 USD, checked 2026-03-06, old false, left out false, in favor false, ""
+    Priya's Student Loan: 1848000 USD, cleared -1848000 USD, checked 2026-02-22, old true, left out false, in favor false, ""
+    Loan from Priya's parents: 800000 USD, cleared -800000 USD, checked 2026-03-18, old false, left out false, in favor false, ""
+put away

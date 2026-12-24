@@ -221,7 +221,7 @@ func WindowAttributedSpendByBudget(ledger budgeting.NettedLedger, categories []d
 		if txn.Date.Before(start) || !txn.Date.Before(end) {
 			continue
 		}
-		byBudget, matched, _ := union.AttributedContribution(txn)
+		byBudget, matched, _ := union.AttributedContribution(budgeting.WholeIn(txn, rates, base))
 		if !matched {
 			continue
 		}

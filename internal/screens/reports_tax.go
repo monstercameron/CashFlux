@@ -5,6 +5,7 @@
 package screens
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -13,7 +14,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/capgains"
 	"github.com/monstercameron/CashFlux/internal/currency"
-	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/esttax"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/schedulec"
@@ -37,11 +37,19 @@ import (
 // because the annual report is already long enough that adding five more hooks
 // to it would be asking for a hook-order bug.
 
-// taxSectionProps carries the reporting window from the annual report, so this
-// section can never describe a different period from the one above it.
+// taxSectionProps is a tax year, [From, To), and the day it is looked at. What is
+// dated on Until or later is no income yet.
 type taxSectionProps struct {
-	From, To time.Time
-	Year     int
+	From, To, Until time.Time
+	Year            int
+	Today           time.Time
+}
+
+// taxSectionFor returns the tax year of a report over [from, to).
+func taxSectionFor(from, to time.Time) taxSectionProps {
+	today := time.Now()
+	year := esttax.WindowFor(from, to, today)
+	return taxSectionProps{From: year.From, To: year.To, Until: year.Until, Year: year.Year, Today: today}
 }
 
 // taxDepthSection renders the Schedule C grouping, realized gains, and the
@@ -68,10 +76,13 @@ func taxDepthContent(p taxDepthContentProps) ui.Node {
 	// Recheck the store on every render before consulting the bounded cache. A
 	// component-local memo would hide a store close after its first successful
 	// paint; the shared helper retains the expensive ledger fold across remounts.
-	prepared := taxNetIncomeForWindow(app, props)
+	soFar := props
+	soFar.To = props.Until
+	prepared := taxNetIncomeForWindow(app, soFar)
 	cfg := uistate.LoadTaxPlan()
 	rateS := ui.UseState("")
 	priorTaxS := ui.UseState("")
+	priorIncomeS := ui.UseState("")
 	paidS := ui.UseState("")
 
 	onRate := ui.UseEvent(func(v string) {
@@ -81,6 +92,10 @@ func taxDepthContent(p taxDepthContentProps) ui.Node {
 	onPriorTax := ui.UseEvent(func(v string) {
 		priorTaxS.Set(v)
 		saveTaxMinor(v, func(c *uistate.TaxPlan, m int64) { c.PriorYearTaxMinor = m })
+	})
+	onPriorIncome := ui.UseEvent(func(v string) {
+		priorIncomeS.Set(v)
+		saveTaxMinor(v, func(c *uistate.TaxPlan, m int64) { c.PriorYearIncomeMinor = m })
 	})
 	onPaid := ui.UseEvent(func(v string) {
 		paidS.Set(v)
@@ -92,7 +107,7 @@ func taxDepthContent(p taxDepthContentProps) ui.Node {
 	if base == "" {
 		base = "USD"
 	}
-	rates := currency.Rates{Base: base, Rates: settings.FXRates}
+	rates := settings.RatesIn(base)
 	fmtM := func(v int64) string { return fmtMoney(money.New(v, base)) }
 
 	taxKey := fmt.Sprintf("%s|%d|%d|%s", revKey(app), props.From.Unix(), props.To.Unix(), base)
@@ -102,9 +117,17 @@ func taxDepthContent(p taxDepthContentProps) ui.Node {
 		for _, c := range cats {
 			catName[c.ID] = c.Name
 		}
+		sched, err := schedulec.Group(schedulec.Input{Transactions: app.Transactions(), Links: app.TxnLinks(),
+			Categories: cats, From: props.From, To: props.Until, Rates: rates})
+		accounts := map[string]string{}
+		for _, a := range app.Accounts() {
+			accounts[a.ID] = a.Currency
+		}
+		gains, gainsFailed := capgains.Gather(app.RealizedSales(), capgains.Books{Rates: rates, Accounts: accounts}, props.From, props.To)
 		return reportTaxMemo{
-			sched:   schedulec.Group(app.Transactions(), cats, props.From, props.To, rates),
-			gains:   capgains.Gather(app.RealizedSales(), props.From, props.To),
+			gains: gains, gainsFailed: gainsFailed,
+			sched:   sched,
+			failed:  err,
 			catName: catName,
 		}
 	})
@@ -120,26 +143,32 @@ func taxDepthContent(p taxDepthContentProps) ui.Node {
 		downloadBytes(
 			"schedule-c-"+strconv.Itoa(props.Year)+".csv",
 			"text/csv",
-			schedulec.CSV(sched, nameOf, func(v int64) string {
-				// Plain decimal, no symbol or grouping: this file is opened by a
-				// spreadsheet or a preparer, and "$1,234.00" arrives as text.
-				return money.FormatMinor(v, currency.Decimals(base))
-			}))
+			schedulec.CSV(sched, nameOf, func(v int64) string { return plainMinor(v, base) }))
 	}))
 
-	return rptaSection("rpta-tax", "12", uistate.T("tax.secTitle"), "neutral",
+	return rptaSection("rpta-tax", "12", uistate.T("tax.secTitleYear", props.Year), "neutral",
 		uistate.T("tax.secSub"), "", Fragment(
-			taxScheduleTable(sched, nameOf, fmtM, exportCSV),
-			taxGainsBlock(gains, fmtM),
-			taxEstimateBlock(cfg, prepared, base, fmtM, rateS, priorTaxS, paidS, onRate, onPriorTax, onPaid),
+			taxScheduleTable(sched, taxMemo.failed, nameOf, fmtM, exportCSV),
+			taxGainsBlock(gains, taxMemo.gainsFailed, base, fmtM),
+			taxEstimateBlock(taxEstimateProps{
+				cfg: cfg, prepared: prepared, year: props.Year, today: props.Today, base: base, fmtM: fmtM,
+				rate: rateS, priorTax: priorTaxS, priorIncome: priorIncomeS, paid: paidS,
+				onRate: onRate, onPriorTax: onPriorTax, onPriorIncome: onPriorIncome, onPaid: onPaid,
+			}),
 		))
 }
 
 // taxScheduleTable renders deductible spending grouped by Schedule C line.
-func taxScheduleTable(s schedulec.Summary, nameOf func(string) string,
+func taxScheduleTable(s schedulec.Summary, failed error, nameOf func(string) string,
 	fmtM func(int64) string, onExport ui.Handler) ui.Node {
 
-	if len(s.Rows) == 0 && s.UnassignedMinor == 0 {
+	if failed != nil {
+		return Div(css.Class("rpta-inset-card", "tax-block"),
+			rptaSubG("▤", "neutral", uistate.T("tax.schedTitle"), nil),
+			P(css.Class("t-caption"), Attr("data-testid", "tax-sched-failed"), Attr("role", "alert"),
+				uistate.T("tax.schedFailed")))
+	}
+	if len(s.Rows) == 0 && s.UnassignedMinor == 0 && len(s.NoRate) == 0 {
 		return Div(css.Class("rpta-inset-card", "tax-block"),
 			rptaSubG("▤", "neutral", uistate.T("tax.schedTitle"), nil),
 			P(css.Class("t-caption", tw.TextDim), Attr("data-testid", "tax-sched-empty"),
@@ -193,13 +222,22 @@ func taxScheduleTable(s schedulec.Summary, nameOf func(string) string,
 			),
 		),
 		unassigned,
+		If(len(s.NoRate) > 0, P(ClassStr("t-caption "+tw.ColorClass("text-down")),
+			Attr("data-testid", "tax-sched-norate"),
+			uistate.T("tax.schedNoRate", strings.Join(s.NoRate, ", ")))),
 		Button(css.Class("btn", "btn-quiet"), Type("button"),
 			Attr("data-testid", "tax-sched-export"), OnClick(onExport), uistate.T("tax.export")),
 	)
 }
 
 // taxGainsBlock renders the year's realized capital gains.
-func taxGainsBlock(g capgains.Summary, fmtM func(int64) string) ui.Node {
+func taxGainsBlock(g capgains.Summary, failed error, base string, fmtM func(int64) string) ui.Node {
+	if failed != nil {
+		return Div(css.Class("rpta-inset-card", "tax-block"),
+			rptaSubG("↕", "neutral", uistate.T("tax.gainsTitle"), nil),
+			P(css.Class("t-caption"), Attr("data-testid", "tax-gains-failed"), Attr("role", "alert"),
+				uistate.T("tax.schedFailed")))
+	}
 	if len(g.Sales) == 0 {
 		return Div(css.Class("rpta-inset-card", "tax-block"),
 			rptaSubG("↕", "neutral", uistate.T("tax.gainsTitle"), nil),
@@ -209,7 +247,7 @@ func taxGainsBlock(g capgains.Summary, fmtM func(int64) string) ui.Node {
 	// Short and long stay apart at every level, including the headline: they are
 	// taxed differently, and one netted figure loses the fact that decides the bill.
 	var lossNode ui.Node = Fragment()
-	if deduct, carry, ok := g.DeductibleLossMinor(); ok {
+	if deduct, carry, ok := g.DeductibleLossMinor(base); ok {
 		key := "tax.lossAll"
 		if carry > 0 {
 			key = "tax.lossCapped"
@@ -244,6 +282,7 @@ func taxGainsBlock(g capgains.Summary, fmtM func(int64) string) ui.Node {
 		),
 		lossNode,
 		mixedNode,
+		taxGainsLeftOut(g),
 		// The individual sales stay visible: a total nobody can decompose is a
 		// total nobody can check.
 		Div(css.Class("rpta-table-wrap"),
@@ -252,60 +291,109 @@ func taxGainsBlock(g capgains.Summary, fmtM func(int64) string) ui.Node {
 					Th(uistate.T("tax.colProceeds")), Th(uistate.T("tax.colBasis")),
 					Th(uistate.T("tax.colGain")))),
 				Tbody(MapKeyed(g.Sales,
-					func(r domain.RealizedSale) any { return r.ID },
-					func(r domain.RealizedSale) ui.Node {
+					func(r capgains.Sale) any { return r.ID },
+					func(r capgains.Sale) ui.Node {
+						received, cost, gain := fmtMoney(r.Received), fmtMoney(r.Cost), fmtMoney(r.Gain)
+						unknown := uistate.T("tax.gainsUnknown")
+						switch r.Left {
+						case capgains.CurrencyUnclear:
+							received, cost, gain = unknown, unknown, unknown
+						case capgains.CostUnknown:
+							cost, gain = unknown, unknown
+						}
 						return Tr(Attr("data-testid", "tax-gains-row-"+r.ID),
 							Td(r.Date.Format("2 Jan 2006")),
 							Td(r.Name),
-							Td(fmtM(r.ProceedsMinor)),
-							Td(fmtM(r.BasisMinor)),
-							Td(ClassStr(tw.ColorClass(gainToneClass(r.GainMinor))), fmtM(r.GainMinor)))
+							Td(received),
+							Td(cost),
+							Td(ClassStr(tw.ColorClass(gainToneClass(r.Gain.Amount))), gain))
 					})),
 			),
 		),
 	)
 }
 
-// taxEstimateBlock renders the quarterly estimate and the assumptions it needs.
-func taxEstimateBlock(cfg uistate.TaxPlan, prepared taxIncomePreparation,
-	base string, fmtM func(int64) string,
-	rateS, priorTaxS, paidS ui.State[string], onRate, onPriorTax, onPaid ui.Handler) ui.Node {
-	// esttax remains the legacy estimator in this bounded extraction. Its policy,
-	// currency provenance and YTD-window eligibility are separate follow-up work.
-	// Source failures must never be passed to it as a fabricated zero net income.
-	net := prepared.Value.NetMinor
-	var est esttax.Estimate
-	ok := false
-	if prepared.Err == nil {
-		est, ok = esttax.Compute(esttax.Inputs{
-			NetIncomeMinor: net, EffectiveRatePct: cfg.EffectiveRatePct,
-			PriorYearTaxMinor: cfg.PriorYearTaxMinor, PriorYearIncomeMinor: cfg.PriorYearIncomeMinor,
-			PaidToDateMinor: cfg.PaidToDateMinor, Now: time.Now(),
-		})
+// taxGainsLeftOut says which sales are listed but not in the sums, and why.
+func taxGainsLeftOut(g capgains.Summary) ui.Node {
+	names := map[capgains.Why][]string{}
+	for _, sale := range g.Sales {
+		names[sale.Left] = append(names[sale.Left], sale.Name)
 	}
+	line := func(why capgains.Why, key string, list []string) ui.Node {
+		return If(len(list) > 0, P(ClassStr("t-caption "+tw.ColorClass("text-down")),
+			Attr("data-testid", "tax-gains-"+string(why)), uistate.T(key, strings.Join(list, ", "))))
+	}
+	return Fragment(
+		line(capgains.NoRate, "tax.gainsNoRate", g.Missing),
+		line(capgains.CostUnknown, "tax.gainsNoCost", names[capgains.CostUnknown]),
+		line(capgains.CurrencyUnclear, "tax.gainsUnclear", names[capgains.CurrencyUnclear]),
+	)
+}
+
+// taxEstimateProps is what taxEstimateBlock shows and changes.
+type taxEstimateProps struct {
+	cfg      uistate.TaxPlan
+	prepared taxIncomePreparation
+	year     int
+	today    time.Time
+	base     string
+	fmtM     func(int64) string
+
+	rate, priorTax, priorIncome, paid         ui.State[string]
+	onRate, onPriorTax, onPriorIncome, onPaid ui.Handler
+}
+
+// taxEstimate works out the estimate from what the household entered. What was not
+// entered is unknown, which is not the same as nothing.
+func taxEstimate(p taxEstimateProps) (esttax.Estimate, error) {
+	known := func(minor int64) *int64 {
+		if minor <= 0 {
+			return nil
+		}
+		return &minor
+	}
+	return esttax.ForPercent(p.cfg.EffectiveRatePct, esttax.Inputs{
+		Year: p.year, Today: p.today, Net: p.prepared.Value.NetMinor,
+		LastTax: known(p.cfg.PriorYearTaxMinor), LastIncome: known(p.cfg.PriorYearIncomeMinor),
+		Sent: p.cfg.PaidToDateMinor,
+	})
+}
+
+// taxEstimateBlock renders the quarterly estimate and the assumptions it needs.
+func taxEstimateBlock(p taxEstimateProps) ui.Node {
+	cfg, prepared, base, fmtM := p.cfg, p.prepared, p.base, p.fmtM
+	net := prepared.Value.NetMinor
+	est, estErr := taxEstimate(p)
 
 	fields := Div(css.Class("tax-inputs"),
 		labeledField(uistate.T("tax.rateLabel"),
 			Input(css.Class("field"), Type("number"), Step("0.1"), Attr("min", "0"),
 				Attr("data-testid", "tax-rate"),
-				uiw.FieldValue(taxFieldValue(rateS.Get(), floatStr(cfg.EffectiveRatePct))),
-				OnInput(onRate))),
+				uiw.FieldValue(taxFieldValue(p.rate.Get(), floatStr(cfg.EffectiveRatePct))),
+				OnInput(p.onRate))),
 		labeledField(uistate.T("tax.priorTaxLabel", base),
 			Input(css.Class("field"), Type("number"), Step("0.01"), Attr("min", "0"),
 				Attr("data-testid", "tax-prior"),
-				uiw.FieldValue(taxFieldValue(priorTaxS.Get(), majorStr(cfg.PriorYearTaxMinor, base))),
-				OnInput(onPriorTax))),
+				uiw.FieldValue(taxFieldValue(p.priorTax.Get(), majorStr(cfg.PriorYearTaxMinor, base))),
+				OnInput(p.onPriorTax))),
+		labeledField(uistate.T("tax.priorIncomeLabel", base),
+			Input(css.Class("field"), Type("number"), Step("0.01"), Attr("min", "0"),
+				Attr("data-testid", "tax-prior-income"),
+				uiw.FieldValue(taxFieldValue(p.priorIncome.Get(), majorStr(cfg.PriorYearIncomeMinor, base))),
+				OnInput(p.onPriorIncome))),
 		labeledField(uistate.T("tax.paidLabel", base),
 			Input(css.Class("field"), Type("number"), Step("0.01"), Attr("min", "0"),
 				Attr("data-testid", "tax-paid"),
-				uiw.FieldValue(taxFieldValue(paidS.Get(), majorStr(cfg.PaidToDateMinor, base))),
-				OnInput(onPaid))),
+				uiw.FieldValue(taxFieldValue(p.paid.Get(), majorStr(cfg.PaidToDateMinor, base))),
+				OnInput(p.onPaid))),
 	)
 
 	var body ui.Node
 	if prepared.Err != nil {
 		body = P(css.Class("t-caption", tw.TextDim), Attr("data-testid", "tax-est-unavailable"), uistate.T("tax.netIncomeUnavailable", prepared.Err.Error()))
-	} else if !ok {
+	} else if errors.Is(estErr, esttax.ErrYear) {
+		body = P(css.Class("t-caption", tw.TextDim), Attr("data-testid", "tax-est-blocked"), uistate.T("tax.estNoRules", p.year))
+	} else if estErr != nil || net <= 0 {
 		// Say WHICH fact is missing. "Cannot estimate" with no reason is a dead end
 		// the reader has to guess their way out of.
 		reason := uistate.T("tax.estNeedRate")
@@ -325,13 +413,13 @@ func taxEstimateBlock(cfg uistate.TaxPlan, prepared taxIncomePreparation,
 		// single node also matches what the reader sees: one line that says either
 		// what the harbour is or how to get one.
 		harborText := uistate.T("tax.estNoHarbor")
-		if est.SafeHarborKnown {
-			harborText = uistate.T("tax.estHarbor", fmtM(est.SafeHarborMinor), est.SafeHarborPct)
+		if est.Safe != nil {
+			harborText = uistate.T("tax.estHarbor", fmtM(*est.Safe), float64(est.SafePercent))
 		}
 		harbor := P(css.Class("t-caption", tw.TextDim), Attr("data-testid", "tax-est-harbor"),
 			harborText)
 		dueKey := "tax.estDue"
-		due := est.DueNowMinor
+		due := est.Now
 		if due < 0 {
 			// Ahead is reported as ahead. Clamping it to zero would hide the fact
 			// that the next payment can be smaller.
@@ -340,11 +428,12 @@ func taxEstimateBlock(cfg uistate.TaxPlan, prepared taxIncomePreparation,
 		}
 		body = Fragment(
 			P(css.Class("t-figure", tw.FontDisplay), Attr("data-testid", "tax-est-due"),
-				uistate.T(dueKey, fmtM(due), est.Quarter, est.QuarterDue.Format("2 Jan 2006"))),
+				uistate.T(dueKey, fmtM(due), est.Payment, est.Due.Format("2 Jan 2006"))),
 			harbor,
 			P(css.Class("t-caption", tw.TextDim), Attr("data-testid", "tax-est-basis"),
-				uistate.T("tax.estBasis", fmtM(net), fmtM(est.ProjectedTaxMinor), fmtM(est.TargetMinor))),
+				uistate.T("tax.estFrom", fmtM(net), p.year, fmtM(est.Tax), fmtM(est.Target))),
 			P(css.Class("t-caption", tw.TextDim), uistate.T("tax.estCaveat")),
+			P(css.Class("t-caption", tw.TextDim), uistate.T("tax.estExceptions")),
 		)
 	}
 
@@ -396,7 +485,7 @@ func taxNetIncomeForWindow(app *appstate.App, window taxSectionProps) taxIncomeP
 		return unavailable(fmt.Errorf("read tax refund links: %w", err))
 	}
 	reportModelBuilt("tax-net-income")
-	value, err := taxgather.NetIncomeWithLinks(taxgather.NetIncomeInput{Transactions: transactions, Categories: categories, Links: links, Year: window.Year, From: window.From, To: window.To, Rates: currency.Rates{Base: base, Rates: settings.FXRates}})
+	value, err := taxgather.NetIncomeWithLinks(taxgather.NetIncomeInput{Transactions: transactions, Categories: categories, Links: links, Year: window.Year, From: window.From, To: window.To, Rates: settings.RatesIn(base)})
 	if err != nil {
 		return unavailable(err)
 	}
@@ -427,7 +516,13 @@ func majorStr(minor int64, base string) string {
 	if minor == 0 {
 		return ""
 	}
-	return strconv.FormatFloat(currency.MajorFromMinor(minor, base), 'f', -1, 64)
+	return plainMinor(minor, base)
+}
+
+// plainMinor writes an amount without symbol or grouping, for a number field or a
+// spreadsheet, where "$1,234.00" arrives as text.
+func plainMinor(minor int64, base string) string {
+	return money.FormatMinor(minor, currency.Decimals(base))
 }
 
 // saveTaxFloat persists a percent field, ignoring input that does not parse.
@@ -443,24 +538,22 @@ func saveTaxFloat(v string, set func(*uistate.TaxPlan, float64)) {
 
 // saveTaxMinor persists a money field in major units, ignoring unparseable input.
 func saveTaxMinor(v string, set func(*uistate.TaxPlan, int64)) {
-	app := appstate.Default
-	base := "USD"
-	if app != nil && app.Settings().BaseCurrency != "" {
-		base = app.Settings().BaseCurrency
-	}
 	f, err := strconv.ParseFloat(strings.TrimSpace(v), 64)
 	if err != nil || f < 0 {
 		return
 	}
 	cur := uistate.LoadTaxPlan()
-	set(&cur, currency.MinorFromMajor(f, base))
+	set(&cur, currency.MinorFromMajor(f, baseCurrencyOrUSD()))
 	uistate.SaveTaxPlan(cur)
 }
 
 type reportTaxMemo struct {
 	sched   schedulec.Summary
-	gains   capgains.Summary
+	failed  error
 	catName map[string]string
+
+	gains       capgains.Summary
+	gainsFailed error
 }
 
 var reportTaxCache = newViewCache[reportTaxMemo](8)

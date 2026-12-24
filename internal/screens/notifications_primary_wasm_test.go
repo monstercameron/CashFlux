@@ -5,6 +5,7 @@
 package screens
 
 import (
+	"encoding/json"
 	"io"
 	"strings"
 	"testing"
@@ -13,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/notifyhistory"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 	. "github.com/monstercameron/GoWebComponents/v8/html/shorthand"
 	"github.com/monstercameron/GoWebComponents/v8/state"
@@ -33,7 +35,6 @@ func primaryTodoNotificationsApp(t *testing.T) *appstate.App {
 }
 
 type primaryNotifyControls struct {
-	Feed   state.Atom[[]uistate.FeedItem]
 	Member state.Atom[string]
 }
 
@@ -43,15 +44,46 @@ type primaryNotifyProps struct {
 }
 
 func primaryNotifyFixture(props primaryNotifyProps) ui.Node {
-	props.Controls.Feed = uistate.UseNotifyFeed()
 	props.Controls.Member = uistate.UseNotifyMemberFilter()
 	return Div(ui.CreateElement(notifSummaryWidget, notifProps{App: props.App}),
 		ui.CreateElement(notifListWidget, notifProps{App: props.App}))
 }
 
-func primarySetFeed(f *render.Fixture, controls *primaryNotifyControls, items []uistate.FeedItem) {
-	uistate.PersistNotifyFeed(items)
-	controls.Feed.Set(items)
+// storeAlerts replaces the stored alerts, as a check would.
+func storeAlerts(t *testing.T, items []uistate.FeedItem) {
+	t.Helper()
+	data, err := json.Marshal(items)
+	if err != nil {
+		t.Fatal(err)
+	}
+	uistate.KVSet("cashflux:notify:feed", string(data))
+	uistate.BumpDataRevision()
+}
+
+func storedAlerts(t *testing.T) []uistate.FeedItem {
+	t.Helper()
+	var items []uistate.FeedItem
+	if raw := uistate.KVGet("cashflux:notify:feed"); raw == "" {
+		return nil
+	} else if err := json.Unmarshal([]byte(raw), &items); err != nil {
+		t.Fatal(err)
+	}
+	return items
+}
+
+func storeHistory(t *testing.T, id, message string, at int64) {
+	t.Helper()
+	data, err := json.Marshal(notifyhistory.Archive{Items: []notifyhistory.Record{{ID: id, Severity: "warning", Message: message, At: at}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	uistate.KVSet("cashflux:notifhistory", string(data))
+	uistate.BumpDataRevision()
+}
+
+func primarySetFeed(t *testing.T, f *render.Fixture, items []uistate.FeedItem) {
+	t.Helper()
+	storeAlerts(t, items)
 	f.Stabilize()
 }
 
@@ -70,30 +102,29 @@ func TestPrimaryNotificationsEmptyTransitionsAndFinalDismissUndo(t *testing.T) {
 	controls := &primaryNotifyControls{}
 	f := render.New(t)
 	f.Render(ui.CreateElement(primaryNotifyFixture, primaryNotifyProps{App: app, Controls: controls}))
-	primarySetFeed(f, controls, nil)
+	primarySetFeed(t, f, nil)
 	item := uistate.FeedItem{ID: "primary-final", Title: "Review this bill", Severity: "warning"}
 	for cycle := 0; cycle < 2; cycle++ {
-		primarySetFeed(f, controls, []uistate.FeedItem{item})
+		primarySetFeed(t, f, []uistate.FeedItem{item})
 		if byTestID(f, "button", "notif-mark-all-read") == nil {
 			t.Fatal("empty-to-populated summary lost its unread action")
 		}
 		primaryClick(t, f, "notif-mark-all-read")
-		if !controls.Feed.Get()[0].Read {
+		if !storedAlerts(t)[0].Read {
 			t.Fatal("mark-read action did not survive the empty transition")
 		}
-		uistate.DismissFeedItem(item.ID)
-		f.Stabilize()
+		primaryClick(t, f, "notif-dismiss-"+item.ID)
 		if byTestID(f, "div", "notif-"+item.ID) != nil || byTestID(f, "div", "notif-undo-bar") == nil {
 			t.Fatal("dismissing the final notification must retain Undo in the empty list")
 		}
 		primaryClick(t, f, "notif-undo-dismiss")
-		if byTestID(f, "div", "notif-"+item.ID) == nil || len(controls.Feed.Get()) != 1 {
+		if byTestID(f, "div", "notif-"+item.ID) == nil || len(storedAlerts(t)) != 1 {
 			t.Fatal("Undo did not restore the final notification")
 		}
-		if !controls.Feed.Get()[0].Read {
+		if !storedAlerts(t)[0].Read {
 			t.Fatal("Undo discarded the restored item's read state")
 		}
-		primarySetFeed(f, controls, nil)
+		primarySetFeed(t, f, nil)
 	}
 }
 
@@ -110,13 +141,13 @@ func TestPrimaryNotificationGroupsKeepExpansionWithTheirKeys(t *testing.T) {
 		{ID: "a@3", Title: "A3", Severity: "warning", At: 5},
 		{ID: "b@3", Title: "B3", Severity: "warning", At: 4},
 	}
-	primarySetFeed(f, controls, items)
+	primarySetFeed(t, f, items)
 	if byTestID(f, "div", "notif-a@1") != nil {
 		t.Fatal("collapsed groups constructed visible child rows")
 	}
 	primaryClick(t, f, "notif-group-toggle-b")
 	// Remove the group before B; expansion must stay with B's keyed component.
-	primarySetFeed(f, controls, []uistate.FeedItem{items[1], items[3], items[5]})
+	primarySetFeed(t, f, []uistate.FeedItem{items[1], items[3], items[5]})
 	if got := byTestID(f, "button", "notif-group-toggle-b"); got == nil || got.Attr("aria-expanded") != "true" {
 		t.Fatal("group B lost expansion when the preceding group disappeared")
 	}
@@ -140,13 +171,13 @@ func TestPrimaryNotificationMemberLensKeepsSharedWorkAndResetControl(t *testing.
 	f := render.New(t)
 	f.Render(ui.CreateElement(primaryNotifyFixture, primaryNotifyProps{App: app, Controls: controls}))
 	items := []uistate.FeedItem{{ID: "shared", Title: "Shared", Severity: "warning"}, {ID: "other", Title: "Other", Severity: "critical", MemberID: "b"}}
-	primarySetFeed(f, controls, items)
+	primarySetFeed(t, f, items)
 	controls.Member.Set("a")
 	f.Stabilize()
 	if byTestID(f, "div", "notif-shared") == nil || byTestID(f, "div", "notif-other") != nil {
 		t.Fatal("member lens did not retain shared work and hide another member's work")
 	}
-	primarySetFeed(f, controls, items[1:])
+	primarySetFeed(t, f, items[1:])
 	if byTestID(f, "select", "notif-member-lens") == nil {
 		t.Fatal("empty member lens hid the control needed to reset it")
 	}
@@ -159,21 +190,13 @@ func TestPrimaryNotificationMemberLensKeepsSharedWorkAndResetControl(t *testing.
 
 func TestPrimaryNotificationHistoryEmptyToPopulatedRetainsSearch(t *testing.T) {
 	app := primaryTodoNotificationsApp(t)
-	uistate.ClearNotificationHistory()
-	t.Cleanup(uistate.ClearNotificationHistory)
 	f := render.New(t)
 	root := ui.CreateElement(notificationHistoryView, notifHistoryProps{App: app})
 	f.Render(root)
-	beforeRevision := uistate.CurrentDataRevision()
-	uistate.RecordNotification("warning", "Primary archived bill", "", 10)
-	items := uistate.ArchiveItems("", "")
-	if len(items) != 1 || items[0].Message != "Primary archived bill" {
-		t.Fatalf("first history record was not stored: %+v", items)
-	}
-	uistate.BumpDataRevision()
+	storeHistory(t, "first", "Primary archived bill", 10)
 	f.Stabilize()
 	if !strings.Contains(f.Text(), "Primary archived bill") {
-		t.Fatalf("history did not render its first record: records=%+v revision=%d->%d text=%q", items, beforeRevision, uistate.CurrentDataRevision(), f.Text())
+		t.Fatalf("history did not render its first record: %q", f.Text())
 	}
 	byTestID(f, "input", "notif-history-search").Input("missing")
 	f.Stabilize()
@@ -186,8 +209,10 @@ func TestPrimaryNotificationHistoryEmptyToPopulatedRetainsSearch(t *testing.T) {
 		t.Fatal("search hook lost state after the filtered empty result")
 	}
 	primaryClick(t, f, "notif-history-clear")
-	uistate.RecordNotification("warning", "Another archived bill", "", 20)
-	uistate.BumpDataRevision()
+	if strings.Contains(f.Text(), "Primary archived bill") {
+		t.Fatal("clearing the history left a record")
+	}
+	storeHistory(t, "second", "Another archived bill", 20)
 	f.Stabilize()
 	if !strings.Contains(f.Text(), "Another archived bill") {
 		t.Fatal("history did not recover after clearing and adding a record")
@@ -215,7 +240,7 @@ func TestPrimaryNotificationWinsEmptyTransitionsPreserveSeenKeys(t *testing.T) {
 	}
 	uistate.BumpDataRevision()
 	f.Stabilize()
-	if byTestID(f, "div", "wins-card") == nil || !strings.Contains(uistate.KVGet(winsSeenKey), "goal:"+goal.Name) {
+	if byTestID(f, "div", "wins-card") == nil || !strings.Contains(uistate.KVGet("cashflux:wins-seen"), "goal:"+goal.Name) {
 		t.Fatal("first win failed to render or persist its seen identity")
 	}
 	goal.CurrentAmount = money.New(0, "USD")

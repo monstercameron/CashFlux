@@ -5,7 +5,9 @@
 package screens
 
 import (
+	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -13,11 +15,11 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/icon"
-	"github.com/monstercameron/CashFlux/internal/id"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/tasks"
 	"github.com/monstercameron/CashFlux/internal/pagination"
 	"github.com/monstercameron/CashFlux/internal/taskboard"
 	"github.com/monstercameron/CashFlux/internal/taskbulk"
-	"github.com/monstercameron/CashFlux/internal/taskchecklist"
 	"github.com/monstercameron/CashFlux/internal/tasksort"
 	"github.com/monstercameron/CashFlux/internal/tasktree"
 	"github.com/monstercameron/CashFlux/internal/taskview"
@@ -197,8 +199,7 @@ func todoToolbarWidget(props todoToolbarProps) ui.Node {
 	// C404: saved views. The store is re-read per render rather than held in a
 	// hook, so a view saved on one tile is visible on the next render of another
 	// — the same reason the notification rule config is re-read on toggle.
-	savedRev := ui.UseState(0)
-	savedViews := ui.UseMemo(uistate.LoadTodoViews, savedRev.Get(), revKey(props.App))
+	savedViews := ui.UseMemo(uistate.LoadTodoViews, revKey(props.App))
 
 	// Changing any filter/search/sort resets to the first page so the view can't land on a
 	// now-empty page.
@@ -215,86 +216,10 @@ func todoToolbarWidget(props todoToolbarProps) ui.Node {
 	clearSearch := ui.UseEvent(Prevent(func() { search.Set(""); page.Set(1) }))
 	_ = clearSearch
 	addTask := ui.UseEvent(Prevent(func() { uistate.SetAddTarget("task") }))
-	// Checklist templates: one click instantiates a parent task + its steps
-	// (taskchecklist.Instantiate) for the recurring rituals — the month-end
-	// financial close and tax preparation. Plain closures; the OverflowMenu
-	// items own their hooks.
-	runChecklist := func(titleKey string, items []taskchecklist.Item, due time.Time) {
-		app := props.App
-		if app == nil {
-			return
-		}
-		title := uistate.T(titleKey, due.Format("Jan 2006"))
-		tasks := taskchecklist.Instantiate(title, items, due, id.New)
-		for _, task := range tasks {
-			if err := app.PutTask(task); err != nil {
-				uistate.PostNotice(err.Error(), true)
-				return
-			}
-		}
-		uistate.BumpDataRevision()
-		uistate.PostUndoable(uistate.T("todo.checklistAdded", title, len(tasks)-1))
-	}
-	addMonthEndClose := func() {
-		now := time.Now()
-		monthEnd := dateutil.MonthStart(now).AddDate(0, 1, -1)
-		runChecklist("todo.tmplMonthEnd", []taskchecklist.Item{
-			{Title: uistate.T("todo.tmplMEReconcile"), DueOffsetDays: -2},
-			{Title: uistate.T("todo.tmplMEReview"), DueOffsetDays: -2},
-			{Title: uistate.T("todo.tmplMEBudgets"), DueOffsetDays: -1},
-			{Title: uistate.T("todo.tmplMEGoals"), DueOffsetDays: -1},
-			{Title: uistate.T("todo.tmplMEReports")},
-		}, monthEnd)
-	}
-	addTaxPrep := func() {
-		due := time.Now().AddDate(0, 0, 30)
-		runChecklist("todo.tmplTaxPrep", []taskchecklist.Item{
-			{Title: uistate.T("todo.tmplTaxIncome"), DueOffsetDays: -21},
-			{Title: uistate.T("todo.tmplTaxDeductible"), DueOffsetDays: -14},
-			{Title: uistate.T("todo.tmplTaxReceipts"), DueOffsetDays: -14},
-			{Title: uistate.T("todo.tmplTaxDonations"), DueOffsetDays: -7},
-			{Title: uistate.T("todo.tmplTaxExport")},
-		}, due)
-	}
-	// Two more financial rituals the reviewer asked for (C405). Insurance and
-	// subscriptions drift upward quietly, and debt only gets paid off by someone
-	// looking at it on a schedule — both are exactly the kind of work that never
-	// happens without a dated list.
-	addSubscriptionAudit := func() {
-		due := time.Now().AddDate(0, 0, 10)
-		runChecklist("todo.tmplSubAudit", []taskchecklist.Item{
-			{Title: uistate.T("todo.tmplSubList"), DueOffsetDays: -7},
-			{Title: uistate.T("todo.tmplSubUnused"), DueOffsetDays: -5},
-			{Title: uistate.T("todo.tmplSubPrices"), DueOffsetDays: -3},
-			{Title: uistate.T("todo.tmplSubInsurance"), DueOffsetDays: -2},
-			{Title: uistate.T("todo.tmplSubCancel")},
-		}, due)
-	}
-	addDebtCheckin := func() {
-		due := time.Now().AddDate(0, 0, 7)
-		runChecklist("todo.tmplDebt", []taskchecklist.Item{
-			{Title: uistate.T("todo.tmplDebtBalances"), DueOffsetDays: -5},
-			{Title: uistate.T("todo.tmplDebtRates"), DueOffsetDays: -3},
-			{Title: uistate.T("todo.tmplDebtExtra"), DueOffsetDays: -1},
-			{Title: uistate.T("todo.tmplDebtPlan")},
-		}, due)
-	}
 	// The automation catalog lives on the Workflows screen; the to-do tools menu is
 	// where someone already thinking about recurring work will look for it, so it
 	// gets a signpost rather than a duplicate gallery (C405).
 	openAutomations := func() { navTo.Navigate(uistate.RoutePath("/workflows")) }
-	// A quarterly account review — reconcile balances, prune subscriptions, sanity-check
-	// budgets, and rebalance goal funding. Due in two weeks so there's runway to work the
-	// steps, wired exactly like the month-end / tax templates above.
-	addQuarterlyReview := func() {
-		due := time.Now().AddDate(0, 0, 14)
-		runChecklist("todo.tmplQuarterly", []taskchecklist.Item{
-			{Title: uistate.T("todo.tmplQtrBalances"), DueOffsetDays: -10},
-			{Title: uistate.T("todo.tmplQtrSubscriptions"), DueOffsetDays: -7},
-			{Title: uistate.T("todo.tmplQtrBudgets"), DueOffsetDays: -3},
-			{Title: uistate.T("todo.tmplQtrGoals")},
-		}, due)
-	}
 	// The shared keyed control owns each choice's handler; the page owns state.
 	onBoardGroup := ui.UseEvent(func(e ui.Event) { boardGroup.Set(e.GetValue()) })
 	curView := view.Get()
@@ -429,15 +354,17 @@ func todoToolbarWidget(props todoToolbarProps) ui.Node {
 			if strings.TrimSpace(name) == "" {
 				return
 			}
-			v := currentView
-			v.Name = name
-			store := uistate.LoadTodoViews()
-			if err := store.Save(v); err != nil {
-				uistate.PostNotice(viewSaveError(err), true)
+			if problem := withTasks(func(ctx context.Context, api tasks.API) error {
+				_, err := api.SaveView(ctx, name, tasks.View{
+					Layout: tasks.Layout(view.Get()), Lens: tasks.Lens(quickView.Get()), Sort: tasks.Sort(sortMode.Get()),
+					Priority: tasks.Priority(filterPrio.Get()), Link: tasks.LinkKind(linkFilter.Get()), Group: tasks.Group(boardGroup.Get()),
+					HideDone: hideDone.Get(), Search: search.Get(),
+				})
+				return err
+			}); problem != "" {
+				uistate.PostNotice(problem, true)
 				return
 			}
-			uistate.SaveTodoViews(store)
-			savedRev.Set(savedRev.Get() + 1)
 			uistate.PostNotice(uistate.T("todo.viewSaved", strings.TrimSpace(name)), false)
 		})
 	}
@@ -450,12 +377,14 @@ func todoToolbarWidget(props todoToolbarProps) ui.Node {
 			if !ok {
 				return
 			}
-			store := uistate.LoadTodoViews()
-			if store.Delete(name) {
-				uistate.SaveTodoViews(store)
-				savedRev.Set(savedRev.Get() + 1)
-				uistate.PostNotice(uistate.T("todo.viewDeleted", name), false)
+			if problem := withTasks(func(ctx context.Context, api tasks.API) error {
+				_, err := api.RemoveView(ctx, name)
+				return err
+			}); problem != "" {
+				uistate.PostNotice(problem, true)
+				return
 			}
+			uistate.PostNotice(uistate.T("todo.viewDeleted", name), false)
 		})
 	}
 	viewItems := make([]uiw.OverflowMenuItem, 0, len(savedViews.Views)+2)
@@ -498,11 +427,11 @@ func todoToolbarWidget(props todoToolbarProps) ui.Node {
 		TriggerTestID: "todo-checklists-btn",
 		TriggerClass:  "btn btn-tool",
 		Items: []uiw.OverflowMenuItem{
-			{Label: uistate.T("todo.checklistMonthEnd"), Icon: icon.Calendar, TestID: "todo-checklist-monthend", OnSelect: addMonthEndClose},
-			{Label: uistate.T("todo.checklistTaxPrep"), Icon: icon.FileText, TestID: "todo-checklist-taxprep", OnSelect: addTaxPrep},
-			{Label: uistate.T("todo.checklistQuarterly"), Icon: icon.Refresh, TestID: "todo-checklist-quarterly", OnSelect: addQuarterlyReview},
-			{Label: uistate.T("todo.checklistSubAudit"), Icon: icon.Repeat, TestID: "todo-checklist-subaudit", OnSelect: addSubscriptionAudit},
-			{Label: uistate.T("todo.checklistDebt"), Icon: icon.TrendingDown, TestID: "todo-checklist-debt", OnSelect: addDebtCheckin},
+			{Label: uistate.T("todo.checklistMonthEnd"), Icon: icon.Calendar, TestID: "todo-checklist-monthend", OnSelect: func() { addTaskChecklist("todo.tmplMonthEnd") }},
+			{Label: uistate.T("todo.checklistTaxPrep"), Icon: icon.FileText, TestID: "todo-checklist-taxprep", OnSelect: func() { addTaskChecklist("todo.tmplTaxPrep") }},
+			{Label: uistate.T("todo.checklistQuarterly"), Icon: icon.Refresh, TestID: "todo-checklist-quarterly", OnSelect: func() { addTaskChecklist("todo.tmplQuarterly") }},
+			{Label: uistate.T("todo.checklistSubAudit"), Icon: icon.Repeat, TestID: "todo-checklist-subaudit", OnSelect: func() { addTaskChecklist("todo.tmplSubAudit") }},
+			{Label: uistate.T("todo.checklistDebt"), Icon: icon.TrendingDown, TestID: "todo-checklist-debt", OnSelect: func() { addTaskChecklist("todo.tmplDebt") }},
 			{Label: uistate.T("todo.automations"), Icon: icon.Workflow, TestID: "todo-automations", OnSelect: openAutomations},
 		},
 	})
@@ -646,11 +575,12 @@ func todoListWidget(props todoListProps) ui.Node {
 	// C402: bulk selection. selectMode gates the checkbox column so the common
 	// single-task case is not permanently taxed with one; selected holds the picked
 	// ids; lastSelID anchors shift-click ranges; bulkMember/bulkDue hold the pending
-	// edit; undoTasks is a one-level snapshot of what a bulk write overwrote.
+	// edit; undoReceipt is what the last bulk command did.
 	selectMode := ui.UseState(false)
 	selected := ui.UseState(map[string]bool{})
 	lastSelID := ui.UseState("")
-	undoTasks := ui.UseState([]domain.Task(nil))
+	undoReceipt := ui.UseState(kernel.Receipt{})
+	undoCount := ui.UseState(0)
 	undoLabel := ui.UseState("")
 
 	// The top field is a SEARCH box, but users reliably type a task title into it and
@@ -666,7 +596,7 @@ func todoListWidget(props todoListProps) ui.Node {
 		uistate.SetAddTarget("task")
 	}))
 
-	tasks := app.Tasks()
+	allTasks := app.Tasks()
 	members := app.Members()
 	today := dateutil.FormatDate(time.Now())
 	snapshot := taskSnapshot(app, today)
@@ -677,40 +607,14 @@ func todoListWidget(props todoListProps) ui.Node {
 		if !ok {
 			return
 		}
-		if t.Status == domain.StatusDone {
-			t.Status = domain.StatusOpen
-			if err := app.PutTask(t); err != nil {
-				errMsg.Set(err.Error())
-				return
-			}
-		} else {
-			// CompleteTask spawns a recurring task's next occurrence atomically.
-			if err := app.CompleteTask(taskID, id.New(), time.Now()); err != nil {
-				errMsg.Set(err.Error())
-				return
-			}
-		}
-		uistate.BumpDataRevision()
+		errMsg.Set(setTaskDone(taskID, t.Status != domain.StatusDone))
 	}
 	deleteTask := func(taskID string) {
 		name := uistate.T("todo.thisTask")
 		if task, ok := byID[taskID]; ok && task.Title != "" {
-			name = task.Title
+			name = taskRowDisplayTitle(task)
 		}
-		uistate.ConfirmModal(uistate.T("todo.deleteConfirm", name), true, func(ok bool) {
-			if !ok {
-				return
-			}
-			// Cascade: deleting a task removes its whole sub-tree (C72).
-			for _, d := range tasktree.Descendants(tasks, taskID) {
-				_ = app.DeleteTask(d)
-			}
-			if err := app.DeleteTask(taskID); err != nil {
-				errMsg.Set(err.Error())
-				return
-			}
-			uistate.BumpDataRevision()
-		})
+		removeTask(taskID, name, func(problem string) { errMsg.Set(problem) })
 	}
 	// A sub-task now opens the full compose modal (title/notes/priority/due/link/repeat)
 	// seeded with the parent, instead of a bare one-line prompt.
@@ -727,7 +631,7 @@ func todoListWidget(props todoListProps) ui.Node {
 		Quick: tasksort.ParseQuickView(quickViewAtom.Get()), TodayISO: today,
 	}
 	revisionKey := revKey(app)
-	filtered := ui.UseMemo(func() []domain.Task { return taskview.Select(tasks, filter) },
+	filtered := ui.UseMemo(func() []domain.Task { return taskview.Select(allTasks, filter) },
 		revisionKey, filter.HideDone, string(filter.Priority), filter.Search, filter.Link, filter.LinkID, string(filter.Quick), today)
 	// Keep the hook registered in every view, while only List builds a task tree.
 	// Selection, drag and error state change presentation without changing this
@@ -760,8 +664,8 @@ func todoListWidget(props todoListProps) ui.Node {
 	openTask := func(taskID string) { uistate.SetTaskEdit(uistate.TaskEdit{ID: taskID}) }
 	errNode := If(errMsg.Get() != "", P(css.Class("err"), Attr("role", "alert"), errMsg.Get()))
 	countBadge := fmt.Sprintf("%d", len(filtered))
-	if len(filtered) != len(tasks) && len(tasks) > 0 {
-		countBadge = uistate.T("todoRedesign.showingCount", len(filtered), len(tasks))
+	if len(filtered) != len(allTasks) && len(allTasks) > 0 {
+		countBadge = uistate.T("todoRedesign.showingCount", len(filtered), len(allTasks))
 	}
 	wrapTodoCard := func(title, subtitle string, body ui.Node) ui.Node {
 		return uiw.Card(uiw.CardProps{
@@ -782,35 +686,14 @@ func todoListWidget(props todoListProps) ui.Node {
 			by = taskboard.GroupByPriority
 		}
 		moveTask := func(taskID, toKey string) {
-			t, ok := byID[taskID]
-			if !ok {
+			if by == taskboard.GroupByPriority {
+				errMsg.Set(withTasks(func(ctx context.Context, api tasks.API) error {
+					_, err := api.Prioritize(ctx, tasks.Priority(toKey), taskID)
+					return err
+				}))
 				return
 			}
-			if by == taskboard.GroupByPriority {
-				p := domain.TaskPriority(toKey)
-				if !p.Valid() {
-					return
-				}
-				t.Priority = p
-				if err := app.PutTask(t); err != nil {
-					errMsg.Set(err.Error())
-					return
-				}
-			} else if toKey == string(domain.StatusDone) {
-				if t.Status != domain.StatusDone {
-					if err := app.CompleteTask(taskID, id.New(), time.Now()); err != nil {
-						errMsg.Set(err.Error())
-						return
-					}
-				}
-			} else {
-				t.Status = domain.StatusOpen
-				if err := app.PutTask(t); err != nil {
-					errMsg.Set(err.Error())
-					return
-				}
-			}
-			uistate.BumpDataRevision()
+			errMsg.Set(setTaskDone(taskID, toKey == string(domain.StatusDone)))
 		}
 		board := ui.CreateElement(TaskBoardView, TaskBoardProps{Tasks: filtered, By: by, OnOpen: openTask, OnMove: moveTask, Rev: dataRev})
 		return wrapTodoCard(uistate.T("todoRedesign.boardTitle"), uistate.T("todoRedesign.boardSub"), Fragment(errNode, board))
@@ -835,7 +718,7 @@ func todoListWidget(props todoListProps) ui.Node {
 	nodes, totalRoots := treePage.Nodes, treePage.TotalRoots
 	curPage := pagination.Clamp(pageAtom.Get(), totalRoots, todoPageSize)
 
-	// Drag-to-reorder is live only in "Custom order"; a drop asks appstate to move the
+	// Drag-to-reorder is live only in "Custom order"; a drop asks the kernel to move the
 	// dragged task into the target's slot among its siblings.
 	manualMode := tasksort.ParseMode(sortMode.Get()) == tasksort.ModeManual
 	reorderTask := func(targetID string) {
@@ -843,12 +726,11 @@ func todoListWidget(props todoListProps) ui.Node {
 		if src == "" || src == targetID {
 			return
 		}
-		if err := app.ReorderTask(src, targetID); err != nil {
-			errMsg.Set(err.Error())
-			return
-		}
 		dragSrc.Set("")
-		uistate.BumpDataRevision()
+		errMsg.Set(withTasks(func(ctx context.Context, api tasks.API) error {
+			_, err := api.Move(ctx, src, targetID)
+			return err
+		}))
 	}
 
 	// ─── C402: bulk selection over the visible page ──────────────────────────
@@ -909,115 +791,88 @@ func todoListWidget(props todoListProps) ui.Node {
 	}
 	enterSelectMode := func() { selectMode.Set(true) }
 
-	// Every bulk write records what it overwrote, so one click can put it back.
-	// Bulk edits are the one place where a mis-click costs a dozen rows at once,
-	// and an action that expensive has to be reversible.
-	remember := func(prior []domain.Task, label string) {
-		undoTasks.Set(prior)
-		undoLabel.Set(label)
-	}
-	priorOf := func(ids []string) []domain.Task {
-		out := make([]domain.Task, 0, len(ids))
-		for _, x := range ids {
-			if t, ok := byID[x]; ok {
-				out = append(out, t)
+	// A command on several tasks can be taken back in one click: a mis-click there costs a dozen
+	// rows at once.
+	selection := func() []string {
+		ids := make([]string, 0, len(selected.Get()))
+		for _, x := range visibleOrder {
+			if selected.Get()[x] {
+				ids = append(ids, x)
 			}
 		}
-		return out
+		for x := range selected.Get() {
+			if !slices.Contains(ids, x) {
+				ids = append(ids, x)
+			}
+		}
+		return ids
+	}
+	bulk := func(doneKey, noneKey string, run func(ctx context.Context, api tasks.API, ids []string) (tasks.Outcome, error)) bool {
+		var out tasks.Outcome
+		problem := withTasks(func(ctx context.Context, api tasks.API) (err error) {
+			out, err = run(ctx, api, selection())
+			return err
+		})
+		errMsg.Set(problem)
+		if problem != "" {
+			return false
+		}
+		if out.Tasks == 0 {
+			// Saying so beats a silent click and beats "12 to-dos updated" for twelve rows
+			// that already matched.
+			uistate.PostNotice(uistate.T(noneKey), false)
+			return false
+		}
+		undoReceipt.Set(out.Receipt)
+		undoCount.Set(out.Tasks)
+		undoLabel.Set(uistate.T(doneKey, out.Tasks))
+		uistate.PostNotice(uistate.T(doneKey, out.Tasks), false)
+		return true
 	}
 	undoBulk := func() {
-		for _, t := range undoTasks.Get() {
-			if err := app.PutTask(t); err != nil {
-				errMsg.Set(err.Error())
-				return
-			}
-		}
-		n := len(undoTasks.Get())
-		undoTasks.Set(nil)
+		n, receipt := undoCount.Get(), undoReceipt.Get()
+		undoCount.Set(0)
 		undoLabel.Set("")
-		uistate.PostNotice(uistate.T("todo.bulkUndone", n), false)
-		uistate.BumpDataRevision()
-	}
-
-	applyBulkEdit := func(e taskbulk.Edit) {
-		plan := taskbulk.Plan(tasks, selected.Get(), e, time.Now())
-		if len(plan) == 0 {
-			// Nothing would change. Saying so beats a silent click and beats a
-			// "12 tasks updated" toast for twelve rows that already matched.
-			uistate.PostNotice(uistate.T("todo.bulkNoChange"), false)
+		host, err := uistate.Kernel()
+		if err == nil {
+			_, err = host.Kernel.Undo(context.Background(), receipt)
+		}
+		if err != nil {
+			errMsg.Set(uistate.KernelProblem(err))
 			return
 		}
-		prior := make([]domain.Task, 0, len(plan))
-		for _, t := range plan {
-			if p, ok := byID[t.ID]; ok {
-				prior = append(prior, p)
-			}
-			if err := app.PutTask(t); err != nil {
-				errMsg.Set(err.Error())
-				return
-			}
-		}
-		remember(prior, uistate.T("todo.bulkUpdated", len(plan)))
-		uistate.PostNotice(uistate.T("todo.bulkUpdated", len(plan)), false)
-		uistate.BumpDataRevision()
+		uistate.PostNotice(uistate.T("todo.bulkUndone", n), false)
 	}
 	bulkComplete := func() {
-		ids := taskbulk.Completable(tasks, selected.Get())
-		if len(ids) == 0 {
-			uistate.PostNotice(uistate.T("todo.bulkNoneOpen"), false)
-			return
+		if bulk("todo.bulkCompleted", "todo.bulkNoneOpen", func(ctx context.Context, api tasks.API, ids []string) (tasks.Outcome, error) {
+			return api.Complete(ctx, ids...)
+		}) {
+			clearSelection()
 		}
-		prior := priorOf(ids)
-		for _, x := range ids {
-			// CompleteTask, not a status write: a recurring task must spawn its
-			// successor here exactly as it does from the single-row checkbox.
-			if err := app.CompleteTask(x, id.New(), time.Now()); err != nil {
-				errMsg.Set(err.Error())
-				return
-			}
-		}
-		remember(prior, uistate.T("todo.bulkCompleted", len(ids)))
-		uistate.PostNotice(uistate.T("todo.bulkCompleted", len(ids)), false)
-		clearSelection()
-		uistate.BumpDataRevision()
 	}
 	bulkDelete := func() {
-		ids := taskbulk.Deletable(tasks, selected.Get())
-		if len(ids) == 0 {
+		// Count the whole blast radius, sub-trees included: a confirm that undercounts is
+		// worse than none.
+		size := 0
+		if problem := withTasks(func(ctx context.Context, api tasks.API) (err error) {
+			size, err = api.RemovalSize(ctx, selection()...)
+			return err
+		}); problem != "" || size == 0 {
+			errMsg.Set(problem)
 			return
 		}
-		// Count the whole blast radius, sub-trees included: deleting a parent takes
-		// its children, and a confirm that undercounts is worse than none.
-		doomed := map[string]bool{}
-		for _, x := range ids {
-			doomed[x] = true
-			for _, dsc := range tasktree.Descendants(tasks, x) {
-				doomed[dsc] = true
+		uistate.ConfirmModal(uistate.T("todo.bulkDeleteConfirm", size), true, func(ok bool) {
+			if ok && bulk("todo.bulkDeleted", "todo.bulkNoChange", func(ctx context.Context, api tasks.API, ids []string) (tasks.Outcome, error) {
+				return api.Remove(ctx, ids...)
+			}) {
+				clearSelection()
 			}
-		}
-		uistate.ConfirmModal(uistate.T("todo.bulkDeleteConfirm", len(doomed)), true, func(ok bool) {
-			if !ok {
-				return
-			}
-			prior := make([]domain.Task, 0, len(doomed))
-			for _, t := range tasks {
-				if doomed[t.ID] {
-					prior = append(prior, t)
-				}
-			}
-			for x := range doomed {
-				_ = app.DeleteTask(x)
-			}
-			remember(prior, uistate.T("todo.bulkDeleted", len(doomed)))
-			uistate.PostNotice(uistate.T("todo.bulkDeleted", len(doomed)), false)
-			clearSelection()
-			uistate.BumpDataRevision()
 		})
 	}
 
 	var listBody ui.Node
 	switch {
-	case len(tasks) == 0:
+	case len(allTasks) == 0:
 		listBody = ui.CreateElement(EmptyStateCTA, emptyCTAProps{Message: uistate.T("todo.empty"), CTALabel: uistate.T("todo.addFirst"), AddTarget: "task", Icon: icon.Todo})
 	case len(nodes) == 0:
 		if q := strings.TrimSpace(searchAtom.Get()); q != "" {
@@ -1103,15 +958,24 @@ func todoListWidget(props todoListProps) ui.Node {
 		Count:       len(selected.Get()),
 		HasRows:     len(nodes) > 0,
 		Members:     members,
-		UndoCount:   len(undoTasks.Get()),
+		UndoCount:   undoCount.Get(),
 		UndoLabel:   undoLabel.Get(),
 		OnEnter:     enterSelectMode,
 		OnExit:      exitSelectMode,
 		OnSelectAll: selectAllVisible,
 		OnClear:     clearSelection,
-		OnAssign:    func(memberID string) { applyBulkEdit(taskbulk.Edit{MemberID: memberID}) },
-		OnReschedule: func(shift taskbulk.DueShift) {
-			applyBulkEdit(taskbulk.Edit{Due: shift})
+		OnAssign: func(memberID string) {
+			if memberID == taskbulk.Unassigned {
+				memberID = ""
+			}
+			bulk("todo.bulkUpdated", "todo.bulkNoChange", func(ctx context.Context, api tasks.API, ids []string) (tasks.Outcome, error) {
+				return api.Assign(ctx, memberID, ids...)
+			})
+		},
+		OnReschedule: func(shift tasks.When) {
+			bulk("todo.bulkUpdated", "todo.bulkNoChange", func(ctx context.Context, api tasks.API, ids []string) (tasks.Outcome, error) {
+				return api.Reschedule(ctx, shift, ids...)
+			})
 		},
 		OnComplete: bulkComplete,
 		OnDelete:   bulkDelete,

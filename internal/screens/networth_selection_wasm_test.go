@@ -34,7 +34,7 @@ func TestPrimaryNetWorthExclusionEditorKeepsHeadlinesTrendAndDeltaTogether(t *te
 	if err := app.PutSettings(settings); err != nil {
 		t.Fatal(err)
 	}
-	for _, a := range []domain.Account{netWorthFixtureAccount("own", "USD", 10000, false), netWorthFixtureAccount("custodial", "USD", 1000000, false)} {
+	for _, a := range []domain.Account{netWorthFixtureAccount("own", "USD", 9900, false), netWorthFixtureAccount("custodial", "USD", 1000000, false)} {
 		if err := app.PutAccount(a); err != nil {
 			t.Fatal(err)
 		}
@@ -42,6 +42,8 @@ func TestPrimaryNetWorthExclusionEditorKeepsHeadlinesTrendAndDeltaTogether(t *te
 	now := budgetNow()
 	monthStart := dateutil.MonthStart(now)
 	for _, txn := range []domain.Transaction{
+		// The records are a year old, so that the whole line of the trend is recorded.
+		{ID: "own-first", Desc: "Own first income", AccountID: "own", Date: monthStart.AddDate(-1, 0, 0), Amount: money.New(100, "USD")},
 		{ID: "own-income", Desc: "Own income", AccountID: "own", Date: monthStart, Amount: money.New(200, "USD")},
 		{ID: "custodial-prior", Desc: "Custodial prior income", AccountID: "custodial", Date: monthStart.AddDate(0, -1, 0), Amount: money.New(5000, "USD")},
 		{ID: "custodial-current", Desc: "Custodial current income", AccountID: "custodial", Date: monthStart, Amount: money.New(900000, "USD")},
@@ -63,7 +65,7 @@ func TestPrimaryNetWorthExclusionEditorKeepsHeadlinesTrendAndDeltaTogether(t *te
 		reopen := ui.UseEvent(func() { open.Set(true) })
 		// The host does not subscribe to data revision: real children must react
 		// to the editor's save event even when their incoming props are stable.
-		return Div(ui.CreateElement(dashboardHero), ui.CreateElement(acctSummaryWidget, acctSummaryProps{App: app, Base: "USD", Rates: currency.Rates{Base: "USD"}}),
+		return Div(ui.CreateElement(heroOfTheDay), ui.CreateElement(acctSummaryWidget, acctSummaryProps{App: app, Base: "USD", Rates: currency.Rates{Base: "USD"}}),
 			Button(Attr("data-testid", "selection-reopen-editor"), OnClick(reopen), "Edit"),
 			If(open.Get(), ui.CreateElement(AccountEditForm, AccountEditFormProps{AccountID: "custodial", Mode: uistate.AcctEditModeEdit, OnDone: func() { open.Set(false) }})))
 	}))

@@ -8,12 +8,12 @@
 //
 // Architecture:
 //
-//	internal/app    → imports auditview (writes to Feed, sets UndoFunc/CanUndoFunc)
-//	internal/screens → imports auditview (reads Feed, calls UndoFunc/CanUndoFunc)
+//	internal/app    → imports auditview (writes to Feed, wires the function slots)
+//	internal/screens → imports auditview (reads Feed, calls the function slots)
 //
 // Neither app nor screens imports the other through this path.
 //
-// The slots (UndoFunc, CanUndoFunc) are wired by internal/app/auditview.go's
+// The slots are wired by internal/app/auditview.go's
 // init() after the undo stack is initialised.  They default to no-ops so the
 // screen is safe to render before the app wires them up.
 package auditview
@@ -27,11 +27,6 @@ import (
 // Feed is the session-scoped in-memory audit log. internal/app appends entries
 // to it via RecordAuditPoint; internal/screens reads it via Feed.Recent.
 var Feed = auditlog.New(500)
-
-// UndoFunc is called by the Activity screen when the user clicks "Undo this
-// change".  It is wired to app.undoLastChange by internal/app/auditbridge.go's
-// init() function.  The default is a no-op so the screen is safe before wiring.
-var UndoFunc = func() bool { return false }
 
 // CanUndoFunc reports whether the undo stack currently has an action to undo.
 // Wired to app.undoStack.CanUndo by internal/app/auditbridge.go's init().
@@ -62,6 +57,10 @@ var CaptureAssistantReceipt = func() (undoID string, changed bool) { return "", 
 var CaptureAssistantReceiptChecked = func() (undoID string, changed bool, err error) {
 	return "", false, errors.New("Assistant undo capture is unavailable")
 }
+
+// NewestUndoID returns the ID of the newest change that can be undone, also while it is still being
+// saved. It is the ID of its entry in the history, so a page can offer Undo on that entry and no other.
+var NewestUndoID = func() string { return "" }
 
 // TopUndoID returns the ID attached to the published top undo point.
 var TopUndoID = func() string { return "" }

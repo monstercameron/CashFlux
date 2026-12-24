@@ -28,9 +28,9 @@ type smartResultKey struct {
 // few recent settings/pages so returning to Dashboard still reuses its result.
 var smartResultsCache = viewcache.New[smartResultKey, []smart.Insight](16)
 
-// Test seams count actual engine invocations without changing detector behavior.
-var smartPreparedRun = smartengine.Run
-var smartPreparedRunPage = smartengine.RunPage
+// Test seams count actual result computations without changing detector behavior.
+var smartPreparedRun = (*smartengine.Session).Run
+var smartPreparedRunPage = (*smartengine.Session).RunPage
 
 func preparedSmartInsights(app *appstate.App, weekStart time.Weekday, settings smart.Settings, page smart.Page) ([]smart.Insight, error) {
 	return preparedSmartInsightsAt(app, weekStart, settings, page, string(uistate.ActiveLanguage()), time.Now())
@@ -43,10 +43,11 @@ func preparedSmartInsightsAt(app *appstate.App, weekStart time.Weekday, settings
 	}
 	in := buildSmartInputAt(app, weekStart, now)
 	run := func() []smart.Insight {
+		session := smartSessionAt(app, weekStart, now)
 		if page == "" {
-			return smartPreparedRun(in, settings)
+			return smartPreparedRun(session, settings)
 		}
-		return smartPreparedRunPage(in, settings, page)
+		return smartPreparedRunPage(session, settings, page)
 	}
 	encodedSettings, err := json.Marshal(settings)
 	if err != nil {

@@ -1,0 +1,31 @@
+// SPDX-License-Identifier: MIT
+
+package domain
+
+import "time"
+
+// The ids of these links follow from what they tie together, so making the same link twice, or on
+// two devices, gives one record.
+
+// BillLink says that a transaction pays a due date of a bill.
+func BillLink(recurringID string, due time.Time, transactionID string, now time.Time) TxnLink {
+	return TxnLink{ID: "billmatch-" + OccurrenceKey(recurringID, due), Kind: TxnLinkBillMatch,
+		TxnIDs: []string{transactionID}, RecurringID: recurringID, OccurrenceDate: due, CreatedAt: now}
+}
+
+// EventLink says that a transaction belongs to an event.
+func EventLink(eventID, transactionID string, now time.Time) TxnLink {
+	return TxnLink{ID: "event-" + eventID + "-" + transactionID, Kind: TxnLinkEventTxn,
+		TxnIDs: []string{transactionID}, EventID: eventID, CreatedAt: now}
+}
+
+// NotInEventLink says that a transaction on the days of an event does not belong to it.
+func NotInEventLink(eventID, transactionID string, now time.Time) TxnLink {
+	return TxnLink{ID: "notevent-" + eventID + "-" + transactionID, Kind: TxnLinkNotInEvent,
+		TxnIDs: []string{transactionID}, EventID: eventID, CreatedAt: now}
+}
+
+// RefundLink says that money came back for a purchase.
+func RefundLink(purchaseID, refundID string, now time.Time) TxnLink {
+	return TxnLink{ID: "refund-" + refundID, Kind: TxnLinkRefundPair, TxnIDs: []string{purchaseID, refundID}, CreatedAt: now}
+}

@@ -25,7 +25,7 @@ func TestDashboardGoalFactsUseCanonicalCoverageAndTaskCompletion(t *testing.T) {
 	before := append([]domain.Goal(nil), input...)
 	before[1].Allocations = append([]domain.GoalAllocation(nil), covered.Allocations...)
 	tasks := []domain.Task{{ID: "done", RelatedType: domain.RelatedGoal, RelatedID: checklist.ID, Status: domain.StatusDone}}
-	facts := DeriveGoals(input, tasks, currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}}, now)
+	facts := DeriveGoals(input, tasks, currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})}, now)
 	if len(facts.Rows) != 3 || facts.Counts.Current != 1 || facts.Counts.Completed != 2 || facts.Counts.Missed != 0 || facts.Unavailable != 1 {
 		t.Fatalf("unknown FX or checklist facts produced a false lifecycle count: %+v", facts)
 	}

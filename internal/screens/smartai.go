@@ -52,7 +52,7 @@ func resolveAIConn(app *appstate.App, backendActive bool, serverURL, serverToken
 	return smartAIConn{
 		Backend:     backendActive,
 		ServerURL:   serverURL,
-		ServerToken: uistate.EffectiveServerToken(serverToken),
+		ServerToken: uistate.EffectiveServerToken(serverURL, serverToken),
 		Key:         app.Settings().OpenAIKey,
 	}
 }
@@ -63,31 +63,35 @@ func resolveAIConn(app *appstate.App, backendActive bool, serverURL, serverToken
 // (EC-15). It happens here rather than at each of the dozen SMART surfaces because
 // one place that always records is worth more than a dozen that mostly do, and a
 // meter that misses calls is worse than no meter — it understates with authority.
-func sendSmartAIOn(c smartAIConn, model string, req smartai.Request, onResult func(string), onError func(string)) {
+func sendSmartAIOn(agreed aiprovider.Service, c smartAIConn, model string, req smartai.Request, onResult func(string), onError func(string)) {
 	msgs := []ai.Message{{Role: "system", Content: req.System}, {Role: "user", Content: req.User}}
 	onR := func(text string, u ai.Usage) {
-		if app := appstate.Default; app != nil {
-			app.RecordAISpend("smart", model, u)
-		}
+		uistate.BookAI("smart", model, u)
 		onResult(text)
 	}
 	if c.Backend {
-		ai.SendProxyChat(c.ServerURL, c.ServerToken, model, msgs, 0, onR, onError)
+		ai.SendProxyChat(agreed, c.ServerURL, c.ServerToken, model, msgs, 0, onR, onError)
 		return
 	}
-	ai.SendChat(c.Key, "", model, msgs, 0, onR, onError)
+	ai.SendChat(agreed, c.Key, model, msgs, 0, onR, onError)
 }
 
 // runSmartAI runs a request under the product routing policy: gpt-5.4-mini first,
-// escalating ONCE to gpt-5.5 when the mini answer isn't good enough.
+// escalating ONCE to gpt-5.5 when the mini answer isn't good enough. It is for what a person has just
+// pressed.
 func runSmartAI(c smartAIConn, req smartai.Request, onResult func(string), onError func(string)) {
+	runSmartAIFor(uistate.PressedAI(c.Backend), c, req, onResult, onError)
+}
+
+// runSmartAIFor is runSmartAI for a service that somebody agreed to.
+func runSmartAIFor(agreed aiprovider.Service, c smartAIConn, req smartai.Request, onResult func(string), onError func(string)) {
 	req = inActiveLanguage(req)
-	sendSmartAIOn(c, aiprovider.SmartModelID, req, func(text string) {
+	sendSmartAIOn(agreed, c, aiprovider.SmartModelID, req, func(text string) {
 		if smartai.Acceptable(text) {
 			onResult(text)
 			return
 		}
-		sendSmartAIOn(c, aiprovider.SmartEscalationModelID, req, onResult, onError)
+		sendSmartAIOn(agreed, c, aiprovider.SmartEscalationModelID, req, onResult, onError)
 	}, onError)
 }
 
@@ -115,7 +119,7 @@ func ratesOf(app *appstate.App) currency.Rates {
 	if base == "" {
 		base = "USD"
 	}
-	return currency.Rates{Base: base, Rates: app.Settings().FXRates}
+	return app.Settings().RatesIn(base)
 }
 
 // --- context builders (all hook-free; safe to call at click time) ---------
@@ -261,7 +265,7 @@ func aiSpec(code string) (aiFeatureSpec, bool) {
 	case "SMART-A11":
 		return aiFeatureSpec{title: uistate.T("credit.aiTitle"), btnLabel: uistate.T("credit.aiBtn"),
 			build: func(app *appstate.App, _ string) smartai.Request {
-				return smartai.CreditAnalysis(creditContextString(app))
+				return smartai.CreditAnalysis(creditContextString())
 			}}, true
 	case "SMART-G4":
 		return aiFeatureSpec{input: true, title: uistate.T("smart.goalTitle"), placeholder: uistate.T("smart.goalPlaceholder"),
@@ -352,9 +356,11 @@ func smartAIControl(props smartAIControlProps) ui.Node {
 	// Manual/Live cadences never auto-run (click-before-run).
 	cad := settings.CadenceFor(props.Code)
 	last := settings.LastRunAt(props.Code)
-	autoKey := "smartauto|" + props.Code + "|" + string(cad) + "|" + strconv.FormatInt(last.Unix(), 10)
+	scheduled := !props.Spec.input && cad != smart.CadenceManual && cad != smart.CadenceLive
+	agreed, current := uistate.AgreedAI(props.Code, props.Conn.Backend) // at the last press
+	autoKey := "smartauto|" + props.Code + "|" + strconv.FormatBool(current) + "|" + string(cad) + "|" + strconv.FormatInt(last.Unix(), 10)
 	ui.UseEffect(func() func() {
-		if props.Spec.input || cad == smart.CadenceManual || cad == smart.CadenceLive {
+		if !scheduled || !current {
 			return nil
 		}
 		if loading.Get() || !cad.Due(last, time.Now(), false, false) {
@@ -368,7 +374,7 @@ func smartAIControl(props smartAIControlProps) ui.Node {
 		req := props.Spec.build(app, "")
 		loading.Set(true)
 		errMsg.Set("")
-		runSmartAI(props.Conn, req,
+		runSmartAIFor(agreed, props.Conn, req,
 			func(text string) {
 				t := strings.TrimSpace(text)
 				loading.Set(false)
@@ -387,6 +393,9 @@ func smartAIControl(props smartAIControlProps) ui.Node {
 		q := strings.TrimSpace(question.Get())
 		if props.Spec.input && q == "" {
 			return
+		}
+		if scheduled {
+			uistate.AgreeToAI(props.Code, props.Conn.Backend)
 		}
 		app := appstate.Default
 		if app == nil {
@@ -412,6 +421,9 @@ func smartAIControl(props smartAIControlProps) ui.Node {
 		result = P(ClassStr(tw.Fold(tw.FontSM, tw.TextDown, tw.Mt2)), errMsg.Get())
 	} else if answer.Get() != "" {
 		result = P(ClassStr(tw.Fold(tw.FontMD, tw.Mt2)), Attr("data-testid", "smart-ai-answer-"+props.Code), answer.Get())
+	}
+	if scheduled && !current {
+		result = Fragment(result, P(ClassStr(tw.Fold(tw.FontSM, tw.TextFaint, tw.Mt2)), Attr("data-testid", "smart-ai-waits-"+props.Code), uistate.T("smart.scheduleWaits", uistate.AIServiceOf(props.Conn.Backend))))
 	}
 
 	btnLabel := props.Spec.btnLabel
@@ -470,6 +482,7 @@ func smartReceiptCard(props smartReceiptProps) ui.Node {
 			errMsg.Set(uistate.T("smart.receiptNeedsKey"))
 			return
 		}
+		agreed := uistate.PressedAI(false)
 		pickImageDataURL(
 			func(dataURL string) {
 				req := smartai.ReceiptOCR()
@@ -480,8 +493,9 @@ func smartReceiptCard(props smartReceiptProps) ui.Node {
 				loading.Set(true)
 				errMsg.Set("")
 				answer.Set("")
-				ai.SendVisionChat(props.Conn.Key, "", model, req.System, req.User, dataURL, 0,
-					func(text string, _ ai.Usage) {
+				ai.SendVisionChat(agreed, props.Conn.Key, model, req.System, req.User, dataURL, 0,
+					func(text string, used ai.Usage) {
+						uistate.BookAI("receipt", model, used)
 						t := strings.TrimSpace(text)
 						loading.Set(false)
 						answer.Set(t)
@@ -518,12 +532,39 @@ func smartReceiptCard(props smartReceiptProps) ui.Node {
 	)
 }
 
+// smartWorstCaseCostCents returns the worst-case cent estimate for one run: the
+// first call, plus one escalation call for features that retry on the stronger
+// model when the first answer isn't acceptable. ok is false if pricing is unknown.
+func smartWorstCaseCostCents(f smart.Feature) (cents int64, ok bool) {
+	first := f.EstimateCost(false)
+	if first.Model == "" {
+		return 0, false
+	}
+	cents = first.Cents
+	if f.Code != "SMART-T8" {
+		esc := f.EstimateCost(true)
+		if esc.Model == "" {
+			return 0, false
+		}
+		cents += esc.Cents
+	}
+	return cents, true
+}
+
+func smartCostLabel(f smart.Feature) string {
+	cents, ok := smartWorstCaseCostCents(f)
+	if !ok {
+		return uistate.T("insights.costUnavailable")
+	}
+	return uistate.T("smart.aiCostPrefix") + " " + smart.FormatCents(cents) + uistate.T("smart.perUse")
+}
+
 // smartAIFeatureNode renders the interactive control for one implemented AI
 // feature (the vision receipt card for T8, otherwise the generic input/button
 // control), with its per-use cost label. Shared by the /smart hub AI section and
 // the inline per-page strips so AI is runnable from a page, not only the hub.
 func smartAIFeatureNode(f smart.Feature, conn smartAIConn) ui.Node {
-	cost := uistate.T("smart.aiCostPrefix") + " " + smart.FormatCents(f.EstimateCost(false).Cents) + uistate.T("smart.perUse")
+	cost := smartCostLabel(f)
 	if f.Code == "SMART-T8" { // vision: file upload, not the generic input/button
 		return ui.CreateElement(smartReceiptCard, smartReceiptProps{Conn: conn, Cost: cost})
 	}

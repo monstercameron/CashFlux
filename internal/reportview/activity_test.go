@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/ledger"
@@ -33,12 +34,10 @@ func TestActivityMatchesIndependentReportFunctionsUnderScope(t *testing.T) {
 		{ID: "outside-scope", AccountID: "theirs", Date: day(time.June, 6), Desc: "Other", Amount: money.New(-20000, "EUR")},
 		{ID: "end", AccountID: "mine", Date: day(time.August, 1), Desc: "Exclusive", Amount: money.New(-999999, "USD")},
 	}
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2, "GBP": 1.5}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2, "GBP": 1.5})}
 	links := []domain.TxnLink{{ID: "pair", Kind: domain.TxnLinkRefundPair, TxnIDs: []string{"purchase", "refund"}, Amount: money.New(2000, "EUR")}}
-	reports.SetRefundLinks(links)
-	defer reports.SetRefundLinks(nil)
 	bounds := []time.Time{day(time.June, 1), day(time.July, 1), day(time.August, 1)}
-	series := BuildSeries(accounts, txns, scope.ReportScope{AccountIDs: []string{"mine", "foreign"}}, bounds, rates)
+	series := BuildSeries(accounts, txns, budgeting.NewNettedLedger(txns, links), scope.ReportScope{AccountIDs: []string{"mine", "foreign"}}, bounds, rates)
 	in := ActivityInput{Series: series, Bounds: bounds, PriorStart: day(time.May, 1), PriorEnd: day(time.June, 1), Rates: rates, HouseholdAccounts: accounts, Now: day(time.July, 20)}
 	got, err := BuildActivity(in)
 	if err != nil {
@@ -50,9 +49,16 @@ func TestActivityMatchesIndependentReportFunctionsUnderScope(t *testing.T) {
 			t.Fatalf("%s mismatch: got %#v, want %#v", name, got, want)
 		}
 	}
-	selected := series.Transactions
+	selected := series.Activity
 	wantCategories, _ := reports.SpendingByCategory(selected, bounds[0], bounds[2], true, in.PriorStart, in.PriorEnd, rates)
 	assertSame("categories", got.Spending, wantCategories)
+	var earned int64
+	for _, source := range got.Income {
+		earned += source.Amount
+	}
+	if earned != series.Flow.Income {
+		t.Fatalf("the sources add up to %d, income is %d: the refund is not income", earned, series.Flow.Income)
+	}
 	wantTrends, _ := reports.CategoryTrends(selected, bounds, rates)
 	assertSame("category trends", got.CategoryTrends, wantTrends)
 	wantTags, _ := reports.SpendingByTag(selected, bounds[0], bounds[2], true, in.PriorStart, in.PriorEnd, rates)
@@ -61,7 +67,7 @@ func TestActivityMatchesIndependentReportFunctionsUnderScope(t *testing.T) {
 	assertSame("individual expense semantics", got.LargestExpenses, wantExpenses)
 	wantStats, _ := reports.SpendingStats(selected, bounds[0], bounds[2], rates)
 	assertSame("statistics", got.SpendStats, wantStats)
-	wantNW, _ := ledger.NetWorthSeries(series.Accounts, selected, bounds, rates)
+	wantNW, _ := ledger.NetWorthSeries(series.Accounts, series.Transactions, bounds, rates)
 	assertSame("scoped net worth", got.NetWorthSeries, wantNW)
 	wantCosts, _ := reports.CostOfMoney(selected, nil, bounds[0], bounds[2], rates)
 	assertSame("costs", got.Costs, wantCosts)
@@ -82,7 +88,7 @@ func TestActivitySubscriptionConfirmationPlanningAndClockAreExplicit(t *testing.
 	}
 	bounds := []time.Time{day(time.March, 1), day(time.April, 1), day(time.May, 1), day(time.June, 1)}
 	rates := currency.Rates{Base: "USD"}
-	in := ActivityInput{Series: BuildSeries(accounts, txns, scope.ReportScope{}, bounds, rates), Bounds: bounds, Rates: rates, HouseholdAccounts: accounts, Now: day(time.May, 10)}
+	in := ActivityInput{Series: BuildSeries(accounts, txns, txns, scope.ReportScope{}, bounds, rates), Bounds: bounds, Rates: rates, HouseholdAccounts: accounts, Now: day(time.May, 10)}
 	review, err := BuildActivity(in)
 	if err != nil || len(review.Subscriptions) != 0 {
 		t.Fatalf("unconfirmed review pattern included: %+v / %v", review.Subscriptions, err)
@@ -106,7 +112,8 @@ func TestActivitySubscriptionConfirmationPlanningAndClockAreExplicit(t *testing.
 }
 
 func TestActivitySurfacesSectionFXFailures(t *testing.T) {
-	in := ActivityInput{Series: Series{Accounts: []domain.Account{{ID: "eur", Currency: "EUR"}}, Transactions: []domain.Transaction{{AccountID: "eur", Date: day(time.June, 2), Desc: "Missing rate", Amount: money.New(-100, "EUR")}}}, Bounds: []time.Time{day(time.June, 1), day(time.July, 1)}, Rates: currency.Rates{Base: "USD"}, Now: day(time.June, 3)}
+	txns := []domain.Transaction{{AccountID: "eur", Date: day(time.June, 2), Desc: "Missing rate", Amount: money.New(-100, "EUR")}}
+	in := ActivityInput{Series: Series{Accounts: []domain.Account{{ID: "eur", Currency: "EUR"}}, Transactions: txns, Activity: txns}, Bounds: []time.Time{day(time.June, 1), day(time.July, 1)}, Rates: currency.Rates{Base: "USD"}, Now: day(time.June, 3)}
 	got, err := BuildActivity(in)
 	if err == nil || got.Spending != nil || got.CategoryTrends != nil || got.LargestExpenses != nil {
 		t.Fatalf("failed FX produced financial rows: %+v / %v", got, err)

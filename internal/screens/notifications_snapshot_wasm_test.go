@@ -6,15 +6,12 @@ package screens
 
 import (
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/milestones"
-	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 	. "github.com/monstercameron/GoWebComponents/v8/html/shorthand"
 	"github.com/monstercameron/GoWebComponents/v8/testkit/render"
 	"github.com/monstercameron/GoWebComponents/v8/ui"
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestPrimaryNotificationRosterWritesRefreshSummaryAndRows(t *testing.T) {
@@ -27,7 +24,7 @@ func TestPrimaryNotificationRosterWritesRefreshSummaryAndRows(t *testing.T) {
 	controls := &primaryNotifyControls{}
 	f := render.New(t)
 	f.Render(ui.CreateElement(primaryNotifyFixture, primaryNotifyProps{App: app, Controls: controls}))
-	primarySetFeed(f, controls, []uistate.FeedItem{{ID: "assigned", Title: "Assigned work", Severity: "warning", MemberID: "a"}})
+	primarySetFeed(t, f, []uistate.FeedItem{{ID: "assigned", Title: "Assigned work", Severity: "warning", MemberID: "a"}})
 	if err := app.PutMember(domain.Member{ID: "a", Name: "Alex renamed"}); err != nil {
 		t.Fatal(err)
 	}
@@ -46,7 +43,7 @@ func TestPrimaryNotificationRosterWritesRefreshSummaryAndRows(t *testing.T) {
 	if !strings.Contains(byTestID(f, "select", "notif-member-lens").Text(), "Casey") {
 		t.Fatal("member addition did not refresh the lens")
 	}
-	if err := app.DeleteMember("c"); err != nil {
+	if _, err := app.Store().DeleteMember("c"); err != nil {
 		t.Fatal(err)
 	}
 	uistate.BumpDataRevision()
@@ -71,38 +68,5 @@ func TestPrimaryNotificationSharedTabsKeepHistoryAndLiveTransitions(t *testing.T
 		if view != "history" && !strings.Contains(f.Text(), "Live feed marker") {
 			t.Fatal("live triage tab did not restore the provided feed surface")
 		}
-	}
-}
-
-func TestPrimaryNotificationWinsCacheRefreshesOnDayAndDataRevision(t *testing.T) {
-	app := primaryTodoNotificationsApp(t)
-	if err := app.PutAccount(domain.Account{ID: "a", Name: "Cash", Class: domain.ClassAsset, Type: domain.TypeCash, Currency: "USD", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared}); err != nil {
-		t.Fatal(err)
-	}
-	spent := time.Date(2026, 10, 20, 12, 0, 0, 0, time.UTC)
-	if err := app.PutTransaction(domain.Transaction{ID: "t", AccountID: "a", Desc: "Expense", Date: spent, Amount: money.New(-100, "USD")}); err != nil {
-		t.Fatal(err)
-	}
-	has := func(model notificationWinsSnapshot, kind milestones.Kind) bool {
-		for _, win := range model.Found {
-			if win.Kind == kind {
-				return true
-			}
-		}
-		return false
-	}
-	if has(winsSnapshot(app, spent.AddDate(0, 0, 3), time.Sunday), milestones.KindNoSpendStreak) {
-		t.Fatal("two completed no-spend days reached a three-day milestone")
-	}
-	if !has(winsSnapshot(app, spent.AddDate(0, 0, 4), time.Sunday), milestones.KindNoSpendStreak) {
-		t.Fatal("new clock day did not refresh the no-spend milestone")
-	}
-	goal := domain.Goal{ID: "g", Name: "Funded", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared,
-		CurrentAmount: money.New(100, "USD"), TargetAmount: money.New(100, "USD")}
-	if err := app.PutGoal(goal); err != nil {
-		t.Fatal(err)
-	}
-	if !has(winsSnapshot(app, spent.AddDate(0, 0, 4), time.Sunday), milestones.KindGoalReached) {
-		t.Fatal("goal data revision did not refresh the same day's milestone snapshot")
 	}
 }

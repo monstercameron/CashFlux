@@ -43,7 +43,7 @@ func savePayeeClean(app *appstate.App, txn domain.Transaction, rawPayee, display
 	if scope == "all" && hasPayee {
 		// Map every charge with this payee (past + future) via a payee alias — the
 		// same mechanism the /rules manager writes.
-		if err := app.PutPayeeAlias(domain.PayeeAlias{RawPayee: rawPayee, Display: display}); err != nil {
+		if err := nameMerchant(rawPayee, display); err != nil {
 			return err
 		}
 	} else {

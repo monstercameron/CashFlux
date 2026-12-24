@@ -77,7 +77,8 @@ func (s scopedRefreshSession) clearThen(done func(error)) {
 }
 
 func clearRefreshMemory() {
-	for _, key := range []string{authAccessTokenKey, authRefreshTokenKey, authCSRFKey, authRefreshModeKey, authExpiresInKey} {
+	uistate.ClearAuthAccessToken()
+	for _, key := range []string{authRefreshTokenKey, authCSRFKey, authRefreshModeKey, authExpiresInKey} {
 		browserstore.SetMemory(key, "")
 	}
 }
@@ -141,7 +142,7 @@ func (s scopedRefreshSession) restore() (bool, error) {
 	if err != nil || !have {
 		return have, err
 	}
-	browserstore.SetMemory(authAccessTokenKey, "")
+	uistate.ClearAuthAccessToken()
 	browserstore.SetMemory(authCSRFKey, "")
 	browserstore.SetMemory(authRefreshTokenKey, c.Token)
 	browserstore.SetMemory(authRefreshModeKey, s.scope.Mode)
@@ -172,6 +173,13 @@ func (s scopedRefreshSession) refreshFirst(ctx context.Context, exchange refresh
 			return
 		}
 		pair, err := exchange(ctx, credential.Token)
+		if err != nil && isAuthError(err) {
+			// Another tab may have rotated the refresh credential before or during this attempt.
+			if latest, latestRaw, stillHave, loadErr := s.load(); loadErr == nil && stillHave && latest.Token != "" && latest.Token != credential.Token {
+				credential, raw = latest, latestRaw
+				pair, err = exchange(ctx, credential.Token)
+			}
+		}
 		if err != nil {
 			result = fmt.Errorf("refresh scoped session: %w", err)
 			return
@@ -189,7 +197,7 @@ func (s scopedRefreshSession) refreshFirst(ctx context.Context, exchange refresh
 			return
 		}
 		browserstore.SetMemory(authRefreshTokenKey, pair.RefreshToken)
-		browserstore.SetMemory(authAccessTokenKey, pair.AccessToken)
+		uistate.SetAuthAccessToken(s.scope.Endpoint, pair.AccessToken)
 		browserstore.SetMemory(authExpiresInKey, strconv.FormatInt(pair.ExpiresInSeconds, 10))
 		browserstore.SetMemory(authRefreshModeKey, s.scope.Mode)
 		uistate.BumpAuthRevision()

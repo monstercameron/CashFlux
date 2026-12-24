@@ -1,0 +1,552 @@
+The exported API of internal/kernel/reports. Written by: go run ./tools/kernelgate -update
+
+const AllDays
+const Alone
+const AsUsual
+const Biggest
+const BillShare
+const Bills
+const ByCategory
+const ByClass
+const ByMember
+const ByPayment
+const ByShop
+const ByTag
+const Categories
+const CategoriesFile
+const Compared
+const CostUnknown
+const CurrencyUnclear
+const Daily
+const Days
+const Dearest
+const Deductible
+const DeductionsFile
+const Event
+const Everyday
+const Fees
+const FeesID
+const Fell
+const FieldPrefix
+const FreeDays
+const Fresh
+const FromSavings
+const Grew
+const IncomeFile
+const KeptMoney
+const Largest
+const LastUsed
+const LeavesOut
+const Less
+const MembersFile
+const Month
+const Monthly
+const Months
+const MonthsFile
+const More
+const Named
+const No
+const NoRate
+const NoRates
+const NoValue
+const None
+const Nothing
+const NothingCameIn
+const NothingSpent
+const NowAndThen
+const Others
+const Overspent
+const PaymentsFile
+const ProblemAmount
+const ProblemCategory
+const ProblemName
+const ProblemRate
+const SalesFile
+const Same
+const SeveralTags
+const Shops
+const ShopsFile
+const Subcategories
+const TimeBefore
+const ToAccounts
+const ToDebts
+const ToSavings
+const ToThings
+const Transfers
+const Uncategorized
+const Year
+const YearBefore
+const Yearly
+const Yes
+func Invariants() []kernel.Hook
+func New(k *kernel.Kernel) API
+func Reactions() []kernel.Hook
+type API interface {
+// Page returns the report for a view.
+Page(ctx context.Context, view View) (Page, error)
+// Line returns what is behind one line of the report, by the Line.ID of a line or of a part, or by
+// FeesID, with the newest payments, as many as asked for. A line that nothing counts toward in this time has no
+// payments. ErrNotFound means that the id names nothing, or a record that is gone.
+Line(ctx context.Context, view View, lineID string, payments int) (Detail, error)
+// Table returns every category by month.
+Table(ctx context.Context, view View) (Table, error)
+// Full returns what the version for paper shows beyond Page and Table.
+Full(ctx context.Context, view View) (Full, error)
+// File returns the figures of a view as a table to download.
+File(ctx context.Context, view View, request FileRequest) (File, error)
+
+// Choose remembers the time and the comparison for the next visit of the active member. Viewers
+// may do it too.
+Choose(ctx context.Context, time Time, against Against) (kernel.Receipt, error)
+// SaveView keeps a view under a name for the active member, who may be a viewer. A view that has
+// the name already, without regard to case, is replaced and keeps its id. Without a name it is
+// refused with ProblemName.
+SaveView(ctx context.Context, viewID, name string, view View) (kernel.Receipt, error)
+// ForgetView deletes a saved view.
+ForgetView(ctx context.Context, viewID string) (kernel.Receipt, error)
+
+// Tax returns the figures for the taxes of a calendar year; 0 is the current one. They are
+// always those of the whole household.
+Tax(ctx context.Context, year int) (Tax, error)
+// EditTax replaces what the household entered for a year. It needs the right to edit records and
+// is refused with ProblemRate, ProblemAmount or ProblemCategory.
+EditTax(ctx context.Context, edit TaxEdit) (kernel.Receipt, error)
+
+// Copies returns the snapshots that earlier versions of the app kept, newest first. No new ones
+// are made.
+Copies(ctx context.Context) ([]Copy, error)
+// RemoveCopy deletes one of them. It needs the right to edit records.
+RemoveCopy(ctx context.Context, copyID string) (kernel.Receipt, error)
+}
+type AccountKind = domain.AccountType
+type Against string
+type Answer struct {
+CaseCase
+// Amount is what was spent.
+Amountmoney.Money
+// Change is that of Amount, for Compared.
+ChangeChange
+BecauseBecause
+// Difference and Line are filled in where Because says so.
+Differencemoney.Money
+LineLine
+}
+type Basis struct {
+// Transactions is how many count, a split once, and Accounts how many they are from.
+Transactions, Accountsint
+// Transfers, LeftOut and Later are not counted though they match the filters: transfers between
+// accounts, each once; transactions marked to be left out, with what they come to regardless of
+// sign; and those of the time that are dated after today.
+Transfersint
+LeftOutint
+LeftOutAmountkernel.Total
+Laterint
+// Corrected is how many times the balance of an account was set right, which is neither income nor
+// spending, and CorrectedAmount what that added to the balances: negative when they went down.
+Correctedint
+CorrectedAmountkernel.Total
+// CheckedThrough is the last day up to which every account that counts was compared with a
+// statement; zero when one never was.
+CheckedThroughtime.Time
+// Converted are the currencies that were converted, sorted.
+Converted[]string
+}
+type Because string
+type By string
+type Case string
+type Change struct {
+WayChangeWay
+Bymoney.Money
+}
+type ChangeWay string
+type Check struct {
+KindCheckKind
+Countint
+Amountmoney.Money
+Percentint
+}
+type CheckKind string
+type Choice struct{ ID, Name string }
+type Choices struct {
+Members, Banks, Accounts[]Choice
+// Kinds are the kinds of account the household has, in the order of the Accounts page.
+Kinds[]AccountKind
+}
+type Copy struct {
+// Name says which time and accounts it was about, in the words of that day.
+ID, Namestring
+Kepttime.Time
+In, Outmoney.Money
+// Left is In less Out.
+Leftmoney.Money
+Categories, Shops[]Line
+}
+type Detail struct {
+// Line has as Percent its part of everything that was spent, or came in, also when it is a part.
+LineLine
+// PartOf are the lines it is a part of, outermost first, with their ID, Name and Kind only.
+PartOf[]Line
+// Income says that it came in.
+Incomebool
+// Points are its amounts in the Steps of the page.
+Points[]Point
+// Parts are what it is made of, and add up to its amount: for a category that has them its
+// subcategories, else shops; for everything else categories. What belongs to a category with
+// subcategories itself is a part with its name. There are none, and PartsBy is empty, when both the
+// category and the shop are settled. Percent is the part of the line. Every part can be opened by its
+// ID, except those of kind NoRate.
+Parts[]Line
+PartsByPartsBy
+// Payments are those that count toward it, newest first, and Count how many there are in all. What
+// is Counted of all of them adds up to the amount of the line.
+Payments[]Payment
+Countint
+// BudgetID is the budget of the category, when the line is one and has one.
+BudgetIDstring
+// CategoryID, MemberID, Shop and Tag are the filters under which Transactions shows the same
+// payments, all of them together. What it adds up can differ: money back on another day and
+// transactions left out of reports count there, and a category has its subcategories.
+CategoryID, MemberID, Shop, Tagstring
+}
+type Estimate struct {
+// Income is what came in under the chosen categories this year so far, and Deductions what
+// Deductible says. YearTax is Draft.Rate of the difference, carried on evenly to the end of the
+// year, never below zero.
+Income, Deductions, YearTaxmoney.Money
+// Missing are the currencies without an exchange rate. What came in or was spent in them is not in
+// the estimate.
+Missing[]string
+// Safe is SafePercent of last year's tax: 100, or 110 after an income above the limit of the
+// rules. Sending that much avoids a penalty. It is nil when last year's tax is not known.
+Safe*money.Money
+SafePercentint
+Sentmoney.Money
+// Due is what is still to be sent by DueDay, the next of the four days: the part due by then of
+// the smaller of 90% of YearTax and Safe, less Sent, and never below zero.
+Duemoney.Money
+DueDaytime.Time
+}
+type File struct {
+Namestring
+MIMEstring
+Data[]byte
+}
+type FileKind string
+type FileRequest struct {
+KindFileKind
+Yearint
+Headingsmap[string]string
+}
+type Finding struct {
+KindFindingKind
+Namestring
+Amount*money.Money
+StepStep
+Daytime.Time
+Countint
+Percentint
+Yearint
+TransactionIDstring
+EventIDstring
+}
+type FindingKind string
+type Flow struct {
+// From has at most five sources of income, Others, and FromSavings when more went out than came in.
+From[]Line
+// To has at most ten categories, Others, and what was kept when more came in than went out: a line
+// for each of the Parts that is above zero, or KeptMoney when there is only one or when one is below zero.
+//
+// Percent is the part of Through. Change compares Others with everything else that was spent or came
+// in before, and what was kept or missing with the same before.
+To[]Line
+// Few is To for a small screen, with at most five categories. With five or fewer it is the same.
+Few[]Line
+Throughmoney.Money
+}
+type Full struct {
+TableTable
+// Lists has what went out in all Ways except ByPayment and that of the page, with the 25 largest
+// lines of each and Others.
+Lists[]WayList
+}
+type LeftOut struct {
+ID, Namestring
+Daytime.Time
+WhySaleGap
+}
+type Line struct {
+// ID is the id of a category, or says what it is: "shop:…", "member:…", "tag:…", "class:…",
+// "field:…". The lines of income begin with "in:". What has no category is None, and what has no
+// shop, member, tag or value has nothing after the colon. It is empty for Others and NoRate, and
+// for ByPayment, where TransactionID says what it is.
+//
+// The id of a part begins with that of its line: "food/shop:corner cafe" is what was spent on food
+// at that shop, "member:nora/food" what Nora spent on food, and "food/." what belongs to food and to
+// none of its subcategories. Pass ids on as they are: a "/" in a name is written differently.
+IDstring
+Namestring
+KindLineKind
+// Amount is what was spent or came in. It is below zero only when a split has a line that takes
+// something off, such as a deposit returned on a grocery receipt.
+Amountmoney.Money
+// Percent is its part of the total, from 0 to 100, rounded so that the lines of a list come to
+// 100. It is nil for NoRate, and for all lines of the list when one of them is below zero.
+Percent*int
+// Change is nil when there is nothing to compare with, and for ByPayment, Others and NoRate.
+Change*Change
+// TransactionID, Day and Account are filled in by ByPayment.
+TransactionIDstring
+Daytime.Time
+Accountstring
+}
+type LineKind string
+type List struct {
+Totalkernel.Total
+Lines[]Line
+}
+type Page struct {
+Todaytime.Time
+// Empty means that the household has no transaction at all. Then only Today and CanEdit are
+// filled in.
+Emptybool
+CanEditbool
+
+// Span is the time it covers, and Before the one it is compared with: nil when there is no
+// comparison, or when records begin after its first day.
+SpanSpan
+Before*Span
+// Against is the comparison in use, never AsUsual.
+AgainstAgainst
+
+AnswerAnswer
+// In and Out are what came in and what was spent. Out is below zero only when View.MemberIDs picks
+// the lines of splits that take something off, and then the answer is NothingSpent. Kept is In
+// less Out, and KeptPercent its part of In, rounded to a whole number; nil when nothing came in.
+In, Outkernel.Total
+Keptmoney.Money
+KeptPercent*int
+// Parts says where Kept went. It is nil when the view asks for some accounts or people only.
+Parts*Parts
+// BeforeMissing are the currencies without an exchange rate in the time before. The comparison
+// leaves out what was spent in them.
+BeforeMissing[]string
+// Checks put the answer in doubt. There are none when there is nothing to doubt.
+Checks[]Check
+BasisBasis
+
+// Steps divide the time: into days up to a month, months up to 24 of them, else years. They
+// cover it without gaps, oldest first, and add up to In and Out.
+Steps[]Step
+StepKindStepKind
+// Finished is how many of the Steps are over and lie wholly in the time and after the first
+// record. KeptIn is in how many of those more came in than went out.
+KeptIn, Finishedint
+// Shares are where a hundred of the base currency went, of what came in, largest first: at most
+// ten categories, Others, and Kept or FromSavings. They come to exactly the hundred, FromSavings
+// being below zero. There are none when nothing came in.
+Shares[]Share
+// Flow is where the money came from and where it went. It is nil when nothing came in and nothing
+// went out, and when either is below zero.
+Flow*Flow
+
+// Went lists Out by View.By, and Came lists In by category.
+Went, CameList
+// Ways are the ways to list that make sense here, in a fixed order. Name is that of a field of
+// the household's own.
+Ways[]Way
+// Findings are at most six things worth knowing, the most important first.
+Findings[]Finding
+RhythmRhythm
+
+ChoicesChoices
+Views[]SavedView
+// ActiveViewID is the saved view with exactly this time, comparison and filters, or empty.
+ActiveViewIDstring
+// Copies is how many snapshots of earlier versions there are.
+Copiesint
+}
+type Parts struct {
+// Debts is by how much the debts went down.
+Debtsmoney.Money
+// Saved is on accounts for savings, investments, retirement and crypto.
+Savedmoney.Money
+// Things is on accounts for property, vehicles and what is neither. It is zero for most people.
+Thingsmoney.Money
+// Left is on all other accounts, those that are gone included.
+Leftmoney.Money
+// Missing are the currencies, sorted, of transfers that are in no part because neither side has an
+// exchange rate. The parts come to Kept without them, but the money lies elsewhere.
+Missing[]string
+}
+type PartsBy string
+type Payment struct {
+TransactionIDstring
+Name, Accountstring
+Daytime.Time
+// Counted is what counts. Whole is the transaction as it was paid, when that is something else:
+// because the line has only a part of it, because Returned came back for it, or because it was
+// paid in another currency. Whole and Returned are in the currency of the transaction, and Returned
+// is nil when nothing came back.
+Countedmoney.Money
+Whole*money.Money
+Returned*money.Money
+}
+type Point struct {
+StepStep
+Amountmoney.Money
+}
+type Rhythm struct {
+Paymentsint
+// Average is their sum divided by their number, and Middle the one in the middle by size, the
+// smaller of two. Both are zero without payments.
+Average, Middlemoney.Money
+// FreeDays is on how many days there was none, from the first record on.
+FreeDaysint
+// Weekdays has all seven, the household's first day of the week first.
+Weekdays[]Weekday
+// Busiest is the weekday on which most was spent; the first of several.
+Busiesttime.Weekday
+}
+type Sale struct {
+ID, Namestring
+Daytime.Time
+Gainmoney.Money
+}
+type SaleGap string
+type Sales struct {
+// Long were held for more than a year, Short for a year or less or since an unknown day.
+Long, Short[]Sale
+// LongGain and ShortGain are their sums, below zero for a loss.
+LongGain, ShortGainmoney.Money
+// LeftOut are the sales whose gain nobody can know yet. They are in no list and in no sum.
+LeftOut[]LeftOut
+// Unknown is how many of LeftOut have no known cost, and Missing are the currencies without an
+// exchange rate, whose sales are in the lists but in no sum.
+Unknownint
+Missing[]string
+// LossNow is how much of a loss counts this year, and LossLater what goes over to the next. Both
+// are nil without a loss.
+LossNow, LossLater*money.Money
+}
+type SavedView struct {
+ID, Namestring
+ViewView
+}
+type Share struct {
+LineLine
+OfHundredmoney.Money
+}
+type Span struct {
+TimeTime
+From, Totime.Time
+// Running means that the calendar month or year of the time is not over, so that it ends today,
+// and for Page.Before that it ends on the same day.
+Runningbool
+// Days is how many days it has.
+Daysint
+}
+type Step struct {
+// ID is the day, month or year: "2026-11-04", "2026-11" or "2026".
+IDstring
+From, Totime.Time
+Runningbool
+In, Out, Keptmoney.Money
+}
+type StepKind string
+type Table struct {
+// Columns are months, up to 12 of them, else years, at most the last 12. They hold the days of the
+// view only, so that a row adds up to its Total unless years were cut off.
+Columns[]Step
+Cutbool
+// Rows are the categories of what was spent, then those of what came in.
+Rows[]TableRow
+// Totals are In, Out and Kept of all Rows, in this order.
+In, Out, KeptTableRow
+}
+type TableRow struct {
+LineLine
+// Income says that it came in.
+Incomebool
+Cells[]money.Money
+Totalmoney.Money
+}
+type Tax struct {
+Todaytime.Time
+CanEditbool
+SpanSpan
+// Deductible is what was spent under categories marked as deductible. Lines has it by line of the
+// tax form, in the order of the form, and what has no line last. They add up to it.
+Deductiblekernel.Total
+Lines[]TaxLine
+// Sales is nil when no investment was sold.
+Sales*Sales
+// Estimate is nil until the household has said which income has no tax taken out, and its rate.
+Estimate*Estimate
+// NoRules means that the app does not know the rules of this year, or that the household counts in
+// another currency than the dollar. There is no Estimate then, and nothing to enter for one.
+NoRulesbool
+DraftTaxDraft
+Stampkernel.Stamp
+// Income are the income categories to choose from, and DueDays the four days on which tax for
+// this year has to be sent. The last one is in the next year.
+Income[]Choice
+DueDays[]time.Time
+}
+type TaxDraft struct {
+Yearint
+// IncomeCategoryIDs is the income that has no tax taken out. Without any there is no estimate.
+IncomeCategoryIDs[]string
+// Rate is the tax rate in hundredths of a percent.
+Rate*int
+// LastTax and LastIncome are the tax and the income of the year before; nil when not known, or
+// when the return was not for all twelve months.
+LastTax, LastIncome*money.Money
+// Separate says that a married person files a return of their own, for which the limit of
+// Estimate.SafePercent is lower.
+Separatebool
+// Sent is what was sent for each of the four days.
+Sent[4]*money.Money
+}
+type TaxEdit struct {
+TaxDraft
+Stampkernel.Stamp
+}
+type TaxLine struct {
+// Key says which line it is, whatever the year, and Code is its number on the form of this year,
+// such as "24b". Both are empty for categories without a line. Their names are in package
+// schedulec.
+Key, Codestring
+Totalmoney.Money
+// Categories are those that belong to it, largest first.
+Categories[]Line
+}
+type Time struct {
+KindTimeKind
+Monthsint
+From, Totime.Time
+}
+type TimeKind string
+type View struct {
+TimeTime
+AgainstAgainst
+// AccountIDs, BankID and Kind are the account of a transaction, its bank and its kind.
+AccountIDs[]string
+BankIDstring
+KindAccountKind
+MemberIDs[]string
+ByBy
+// MostChanged puts the largest change first, up or down alike, instead of the largest amount.
+MostChangedbool
+}
+type Way struct {
+ByBy
+Namestring
+}
+type WayList struct {
+WayWay
+ListList
+}
+type Weekday struct {
+Daytime.Weekday
+Amountmoney.Money
+}

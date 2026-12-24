@@ -22,12 +22,12 @@ func TestQuestionsSkipConfirmedCompleteGoalsAndKeepUnknownFX(t *testing.T) {
 		{ID: "active", Name: "Active", TargetAmount: money.New(1000, "USD"), CurrentAmount: money.Zero("USD"), TargetDate: now.AddDate(0, 0, 2)},
 	}
 	tasks := goals.BuildTaskIndex([]domain.Task{{ID: "done", RelatedType: domain.RelatedGoal, RelatedID: "checklist", Status: domain.StatusDone}})
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})}
 	got := Questions(nil, nil, nil, input, rates, now, now.AddDate(0, 1, 0), now, tasks)
 	if got.UpcomingGoal != "Unknown FX" {
 		t.Fatalf("completed goals stayed in starters or unknown coverage was skipped: %+v", got)
 	}
-	rates.Rates["JPY"] = 1
+	rates.Rates["JPY"] = currency.Quote(1)
 	got = Questions(nil, nil, nil, input, rates, now, now.AddDate(0, 1, 0), now, tasks)
 	// JPY has zero decimals: 1000 JPY at 1 USD/JPY covers this $10 target.
 	if got.UpcomingGoal != "Active" || input[0].Allocations[0].Amount != money.New(450, "EUR") || input[2].CurrentAmount.Currency != "JPY" {

@@ -54,6 +54,24 @@ func TestTransfersNeverQueued(t *testing.T) {
 	}
 }
 
+func TestCorrectionsAreNotAskedForACategory(t *testing.T) {
+	matched := txn("reconcile-adjust-1", "", nil, dtu(2026, 6, 2))
+	stated := txn("stated", "", nil, dtu(2026, 6, 2))
+	stated.BalanceCheckpointAt = dtu(2026, 6, 2)
+	for _, correction := range []domain.Transaction{matched, stated} {
+		if Needs(correction) {
+			t.Errorf("%s waits", correction.ID)
+		}
+		correction.Tags = []string{ReviewTag}
+		if !Needs(correction) || ReasonFor(correction) != ReasonFlagged {
+			t.Errorf("%s was tagged: Needs = %v, ReasonFor = %v", correction.ID, Needs(correction), ReasonFor(correction))
+		}
+	}
+	if n := Count([]domain.Transaction{matched, stated, txn("typed", "", nil, dtu(2026, 6, 2))}); n != 1 {
+		t.Errorf("%d wait, want the one that somebody typed", n)
+	}
+}
+
 func TestQueueOrderAndCount(t *testing.T) {
 	txns := []domain.Transaction{
 		txn("z", "", nil, dtu(2026, 6, 5)),                                                       // newest

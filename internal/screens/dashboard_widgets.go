@@ -23,9 +23,10 @@ import (
 // "base"). Money formats against the base currency.
 func kpiScope(c widgetrender.RenderCtx) widgetengine.Scope {
 	return widgetengine.Scope{
-		Vars: c.Vars,
-		Strs: map[string]string{"period": c.PeriodLabel, "base": c.Base},
-		Base: c.Base,
+		TwoDecimals: uistate.Units(),
+		Vars:        c.Vars,
+		Strs:        map[string]string{"period": c.PeriodLabel, "base": c.Base},
+		Base:        c.Base,
 	}
 }
 
@@ -44,25 +45,6 @@ var kpiPresentation = map[string]struct {
 	"kpi-liabilities": {"4", "2", "text-down", false}, // debt reads in the same red as liability balances elsewhere (Accounts card), not a one-off amber
 	"kpi-assets":      {"1", "3", "text-up", false},
 	"kpi-safetospend": {"2", "3", "sign", false},
-}
-
-// kpiSubOverride supplies the genuinely contextual sub-labels a var template can't
-// faithfully express: net worth's delta line (already computed with its FX-exclusion
-// disclosure) and safe-to-spend's sign-driven copy. It returns the sub text, its
-// tone, and whether an override applies; everything else uses the spec's templated
-// sub. This is presentation layering, not data computation — the figure is still
-// fully engine-hydrated from the spec.
-func kpiSubOverride(id string, c widgetrender.RenderCtx, val float64) (text, tone string, ok bool) {
-	switch id {
-	case "kpi-networth":
-		return c.NWSub, c.NWTone, true
-	case "kpi-safetospend":
-		if val < 0 {
-			return uistate.T("dashboard.safeToSpendOver"), "text-dim", true
-		}
-		return uistate.T("dashboard.safeToSpendSub"), "text-dim", true
-	}
-	return "", "", false
 }
 
 // renderKPISpec is the generic Kind==KPI renderer: it hydrates the spec's scalar
@@ -89,26 +71,55 @@ func renderKPISpec(spec domain.WidgetSpec, c widgetrender.RenderCtx) ui.Node {
 		}
 	}
 	view, err := widgetengine.HydrateKPI(&domain.ScalarBind{Expr: expr, Format: format, Sub: sub}, kpiScope(c))
-	fig := view.Text
+	fig, negative := view.Text, view.Value < 0
 	if err != nil {
 		fig = "—"
+	}
+	// A formula that only names a figure of the page shows that figure, exact to the cent.
+	exact, isExact := dashboardFigure(c.Page, expr)
+	if isExact && format == widgetspec.FormatCurrency {
+		fig, negative = fmtMoney(exact.Amount), exact.Amount.IsNegative()
 	}
 	// savings is a declarative KPI (scalar binding "savings_rate") but rendered as a
 	// gauge rather than a plain figure tile — a presentation variant of Kind==KPI.
 	if spec.ID == "savings" {
-		return savingsRateWidget(view.Value, err == nil, spec.Settings, c.PeriodLabel)
+		rate, unknown := view.Value, ""
+		if err != nil {
+			unknown = uistate.T("period.savingsUnavailable")
+		}
+		if period := c.Page.Period; isSavingsRate(expr) && !c.Page.Today.IsZero() {
+			rate, unknown = float64(period.SavedPercent), ""
+			switch {
+			case period.SavedKnown:
+			case period.Net.Complete() && !period.Income.Amount.IsPositive():
+				unknown = uistate.T("dashboard.savingsNoIncome")
+			default:
+				unknown = uistate.T("period.savingsUnavailable")
+			}
+		}
+		return savingsRateWidget(rate, unknown, spec.Settings, c.PeriodLabel)
 	}
 	pres := kpiPresentation[spec.ID]
 	tone := pres.Tone
 	if tone == "sign" {
 		tone = "text-up"
-		if view.Value < 0 {
+		if negative {
 			tone = "text-down"
 		}
 	}
-	subText, subTone := view.Sub, "text-dim"
-	if t, tn, ok := kpiSubOverride(spec.ID, c, view.Value); ok {
-		subText, subTone = t, tn
+	subText, subTone, household := view.Sub, "text-dim", ""
+	switch {
+	case spec.ID == "kpi-networth" && !c.Page.Today.IsZero():
+		subText, subTone = worthLine(c.Page)
+		if whole := c.Page.Worth.Household; whole != nil {
+			household = uistate.T("dashboard.householdTotal", netWorthContext(worthSnapshot(*whole)))
+		}
+	case spec.ID == "kpi-safetospend" && negative:
+		subText = uistate.T("dashboard.safeToSpendOver")
+	case spec.ID == "kpi-safetospend":
+		subText = uistate.T("dashboard.safeToSpendSub")
+	case isExact && !exact.Complete():
+		subText = withoutRate(exact.Missing)
 	}
 	title := spec.Title
 	if title == "" {
@@ -118,13 +129,13 @@ func renderKPISpec(spec domain.WidgetSpec, c widgetrender.RenderCtx) ui.Node {
 	}
 	var body ui.Node
 	switch {
-	case spec.ID == "kpi-networth" && c.HHNWSub != "":
+	case spec.ID == "kpi-networth" && household != "":
 		// Scoped net worth shows a muted "vs household total" second sub-label.
 		body = Div(
 			Div(ClassStr("fig t-figure-lg "+tw.Fold(tw.FontDisplay, tw.LeadingTight)+" "+tw.ColorClass(tone)),
 				Attr("data-countup", ""), fig),
 			Div(ClassStr("t-caption "+tw.Fold(tw.Pt15, tw.Truncate)+" "+tw.ColorClass(subTone)), Attr("title", subText), subText),
-			Div(ClassStr("t-caption "+tw.Fold(tw.Pt15, tw.Truncate)+" text-dim"), Attr("title", c.HHNWSub), c.HHNWSub),
+			Div(ClassStr("t-caption "+tw.Fold(tw.Pt15, tw.Truncate)+" text-dim"), Attr("title", household), household),
 		)
 	case pres.Big:
 		body = kpiBodyHero(fig, tone, subText, subTone)
@@ -139,65 +150,35 @@ func renderKPISpec(spec domain.WidgetSpec, c widgetrender.RenderCtx) ui.Node {
 	})
 }
 
-// init registers every built-in dashboard widget body with the engine's render
-// registry, keyed by its NativeID. The dashboard no longer keeps a local closure
-// map — it builds a widgetrender.RenderCtx once per render and dispatches each
-// validated placement through widgetrender.Render(spec.NativeID, ctx). Bodies read
-// their inputs from the ctx rather than closing over surface locals, which is what
-// makes them registry-dispatchable (docs/UNIFIED_WIDGET_API.md §6).
+// init registers the standard tiles by their id. They read their figures from the RenderCtx, so
+// custom pages can show them too. The tiles with one figure have no renderer here: renderKPISpec
+// paints them from their formula.
 func init() {
 	R := widgetrender.Register
 
-	// The dashboard welcome/hero, now a widget: the greeting + headline figures +
-	// quick actions, wrapped in the shared shell with ChromeHover so the card surface
-	// and controls fade in only on hover. dashboardHero is its own component, so its
-	// hooks stay at stable positions inside the tile body.
 	R("hero", func(c widgetrender.RenderCtx) ui.Node {
 		return uiw.Widget(uiw.WidgetProps{
 			ID: "hero", Title: uistate.T("dashboard.heroTitle"), ChromeHover: true,
-			Body: ui.CreateElement(dashboardHero),
+			Body: ui.CreateElement(dashboardHero, heroProps{Page: c.Page, PeriodLabel: c.PeriodLabel}),
 		})
 	})
-
 	R("attention", func(c widgetrender.RenderCtx) ui.Node {
-		return attentionWidget(c.App, c.Txns, c.Rates, c.Start, c.End, c.Dismissals, c.Spec.Settings, c.AttnCol, c.AttnRow)
+		return attentionWidget(c.Page.Tiles.Attention, c.Base, c.AttnCol, c.AttnRow)
 	})
-
-	// All six KPI tiles (net worth, income, spending, liabilities, assets, safe to
-	// spend) are now declarative Kind==KPI specs: their scalar binding (formula +
-	// format + templated sub-label) is seeded in widgetregistry, hydrated by
-	// widgetengine over the engine variable surface, and painted by renderKPISpec —
-	// the spec→engine→widget path, with NO per-widget Go closures here.
-
-	// budgets, accounts, and trend are declarative Kind==List/Chart specs: their
-	// Pipeline (seeded in widgetregistry) is resolved into a Frame by the engine and
-	// painted by these registered FrameRenderers — the data path is engine-driven, the
-	// bespoke visualization stays here.
-	RF := widgetrender.RegisterFrame
-	RF("budgets", budgetsFrame)
-	RF("accounts", accountsFrame)
-	RF("trend", trendFrame)
-
-	// recent, bills, cashflow, and breakdown are declarative Kind==List/Chart specs
-	// hydrated by the engine into Frames; savings is a declarative Kind==KPI
-	// (savings_rate) rendered as a gauge by renderKPISpec.
-	RF("recent", recentFrame)
-	RF("bills", billsFrame)
-	RF("cashflow", cashFlowFrame)
-	RF("breakdown", breakdownFrame)
-
-	R("goals", func(c widgetrender.RenderCtx) ui.Node { return goalsWidget(c.App, c.Spec.Settings) })
-	R("goal-states", func(c widgetrender.RenderCtx) ui.Node { return goalStatesWidget(c.App) })
-	R("todo", func(c widgetrender.RenderCtx) ui.Node { return todoWidget(c.App, c.Spec.Settings) })
+	R("budgets", budgetsTile)
+	R("accounts", accountsTile)
+	R("trend", trendTile)
+	R("recent", recentTile)
+	R("bills", billsTile)
+	R("cashflow", cashFlowTile)
+	R("breakdown", breakdownTile)
+	R("goals", goalsWidget)
+	R("goal-states", goalStatesWidget)
+	R("todo", todoWidget)
 	R("health", func(c widgetrender.RenderCtx) ui.Node { return ui.CreateElement(healthWidgetNode, struct{}{}) })
-	R("freshness", func(c widgetrender.RenderCtx) ui.Node {
-		return freshnessWidget(c.Accounts, c.App.FreshnessWindows(), c.Dismissals, c.RemindToUpdate, c.DismissFreshness)
-	})
-	R("highlight", func(c widgetrender.RenderCtx) ui.Node {
-		return topHighlightWidget(c.App, acctSig(c.ScopedAccounts), c.ScopedTxns, c.App.Categories(), c.Rates)
-	})
+	R("freshness", freshnessWidget)
+	R("highlight", topHighlightWidget)
 	R("monthly-recap", monthlyRecapWidget)
-	// 30/60/90-day available-cash forecast from per-account recurring projections.
 	R("forecast", forecastWidget)
 	R("smart-digest", func(c widgetrender.RenderCtx) ui.Node { return smartDigestWidget(c.App) })
 	R("anomaly-hub", func(c widgetrender.RenderCtx) ui.Node { return ui.CreateElement(anomalyHubWidget, c.App) })

@@ -1,0 +1,411 @@
+// SPDX-License-Identifier: MIT
+
+package transactions
+
+import (
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/budgeting"
+	"github.com/monstercameron/CashFlux/internal/categorytree"
+	"github.com/monstercameron/CashFlux/internal/counted"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/money"
+)
+
+// days are the first and last day of a time; zero is open.
+type days struct{ from, to time.Time }
+
+func (d days) has(t time.Time) bool {
+	day := dateutil.CalendarDayUTC(t)
+	return (d.from.IsZero() || !day.Before(d.from)) && (d.to.IsZero() || !day.After(d.to))
+}
+
+// daysOf returns which days a time covers, seen from today.
+func daysOf(at Time, today time.Time) days {
+	month := func(t time.Time, before int) days {
+		first := dateutil.MonthStart(t).AddDate(0, -before, 0)
+		return days{first, dateutil.MonthStart(t).AddDate(0, 1, -1)}
+	}
+	switch at.Kind {
+	case Month:
+		if at.From.IsZero() {
+			return month(dateutil.MonthStart(today).AddDate(0, -at.Months, 0), 0)
+		}
+		return month(at.From, 0)
+	case Year:
+		first := time.Date(day(at.From, today).Year(), time.January, 1, 0, 0, 0, 0, time.UTC)
+		return days{first, first.AddDate(1, 0, -1)}
+	case Months:
+		return month(today, max(at.Months, 1)-1)
+	case AllDays:
+		return days{}
+	case Days:
+		from, to := day(at.From, time.Time{}), day(at.To, time.Time{})
+		if !from.IsZero() && !to.IsZero() && to.Before(from) {
+			from, to = to, from // the same days, whichever was said first
+		}
+		return days{from, to}
+	default:
+		return month(today, 0)
+	}
+}
+
+// day returns the calendar day of a time, or another one when there is none.
+func day(t, otherwise time.Time) time.Time {
+	if t.IsZero() {
+		return otherwise
+	}
+	return dateutil.CalendarDayUTC(t)
+}
+
+// filter finds the transactions of a view.
+type filter struct {
+	b    *books
+	view View
+	days days
+	// text is what is searched for, and number the same as an amount is written.
+	text, number string
+
+	accounts   map[string]bool
+	debts      map[string]bool // transactions linked to one of the accounts as payments
+	categories map[string]bool
+	members    map[string]bool
+	tags       map[string]bool
+	event      map[string]bool
+	budget     *budgetScope
+}
+
+// hit is a transaction that matches. entry holds what counts of it, and part is set when that is not
+// all of its lines.
+type hit struct {
+	domain.Transaction
+	entry counted.Entry
+	part  bool
+}
+
+func (b *books) filterOf(view View) (*filter, error) {
+	f := &filter{b: b, view: view, days: daysOf(view.Time, b.today),
+		text: strings.ToLower(strings.TrimSpace(view.Search)), number: writtenNumber(view.Search),
+		accounts: set(view.AccountIDs), members: set(view.MemberIDs)}
+	if len(view.CategoryIDs) > 0 {
+		f.categories = categorytree.DescendantsOfAll(b.categories, view.CategoryIDs)
+		for _, id := range view.CategoryIDs {
+			f.categories[id] = true
+		}
+	}
+	if len(view.Tags) > 0 {
+		f.tags = make(map[string]bool, len(view.Tags))
+		for _, tag := range view.Tags {
+			f.tags[strings.ToLower(strings.TrimSpace(tag))] = true
+		}
+	}
+	if len(view.AccountIDs) > 0 {
+		payments, err := kernel.List(b.r, kernel.DebtPayments)
+		if err != nil {
+			return nil, err
+		}
+		f.debts = make(map[string]bool)
+		for _, p := range payments {
+			if f.accounts[p.DebtAccountID] {
+				for _, id := range p.TransactionIDs {
+					f.debts[id] = true
+				}
+			}
+		}
+	}
+	if view.EventID != "" {
+		f.event = make(map[string]bool)
+		for _, link := range b.links {
+			if link.Kind == domain.TxnLinkEventTxn && link.EventID == view.EventID {
+				f.event[link.Primary()] = true
+			}
+		}
+	}
+	if view.BudgetID != "" {
+		var err error
+		if f.budget, err = b.budgetScope(view.BudgetID, f.days); err != nil {
+			return nil, err
+		}
+	}
+	return f, nil
+}
+
+func set(ids []string) map[string]bool {
+	if len(ids) == 0 {
+		return nil
+	}
+	out := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		out[id] = true
+	}
+	return out
+}
+
+// find returns the matches within the days given, the newest first. A transfer whose sides both match
+// is there once, as the side the money left.
+func (f *filter) find(within func(time.Time) bool) ([]hit, error) {
+	var out []hit
+	found := make(map[string]bool)
+	for _, t := range f.b.all {
+		if !within(t.Date) || !f.fits(t) {
+			continue
+		}
+		entry, err := f.b.count(t)
+		if err != nil {
+			return nil, err
+		}
+		h := hit{Transaction: t, entry: entry}
+		if f.byLine() {
+			part, ok, err := entry.Of(func(l counted.Line) bool { return f.line(t, l) })
+			if err != nil {
+				return nil, err
+			}
+			if !ok {
+				continue
+			}
+			h.entry, h.part = part, len(part.Lines) < len(entry.Lines)
+		}
+		if ok, err := f.amount(h); err != nil {
+			return nil, err
+		} else if !ok {
+			continue
+		}
+		found[t.ID] = true
+		out = append(out, h)
+	}
+	out = slices.DeleteFunc(out, func(h hit) bool {
+		if !h.IsTransfer() {
+			return false
+		}
+		other, ok := f.b.sides.Of(h.ID)
+		return ok && found[other.ID] && f.b.arrives(h.Transaction) && !f.b.arrives(other)
+	})
+	slices.SortStableFunc(out, func(x, y hit) int { return newestFirst(x.Transaction, y.Transaction) })
+	return out, nil
+}
+
+func newestFirst(x, y domain.Transaction) int {
+	if c := dateutil.CalendarDayUTC(y.Date).Compare(dateutil.CalendarDayUTC(x.Date)); c != 0 {
+		return c
+	}
+	return strings.Compare(x.ID, y.ID)
+}
+
+// arrives reports whether a side of a transfer is the one the money came to.
+func (b *books) arrives(t domain.Transaction) bool {
+	if b.account[t.AccountID].InflowSign() < 0 {
+		return t.Amount.IsNegative()
+	}
+	return t.Amount.IsPositive()
+}
+
+// byLine reports whether the view asks for something that the lines of a split can differ in.
+func (f *filter) byLine() bool { return f.categories != nil || f.members != nil || f.budget != nil }
+
+func (f *filter) line(t domain.Transaction, l counted.Line) bool {
+	if f.categories != nil && !f.categories[l.CategoryID] {
+		if _, known := f.b.category[l.CategoryID]; known || !f.categories[None] {
+			return false
+		}
+	}
+	if f.members != nil && !f.forMember(t, l.Split) {
+		return false
+	}
+	return f.budget == nil || f.budget.line(t, l)
+}
+
+func (f *filter) forMember(t domain.Transaction, split domain.CategorySplit) bool {
+	if f.members[None] && t.SplitLineIsUnassigned(split) {
+		return true
+	}
+	return slices.ContainsFunc(f.view.MemberIDs, func(id string) bool { return id != None && t.SplitLineHasOwner(split, id) })
+}
+
+// fits checks everything that is the same for all of a transaction, but for its amount.
+func (f *filter) fits(t domain.Transaction) bool {
+	v, account := f.view, f.b.account[t.AccountID]
+	switch {
+	case f.accounts != nil && !f.accounts[t.AccountID] && !f.debts[t.ID] && (t.BillAccountID == "" || !f.accounts[t.BillAccountID]),
+		v.BankID != "" && account.InstitutionID != v.BankID,
+		v.Kind != "" && account.Type != v.Kind,
+		v.ImportID != "" && t.SourceDocID != v.ImportID,
+		v.Source != "" && t.Source != v.Source,
+		v.Flow != "" && flowOf(t) != v.Flow,
+		f.event != nil && !f.event[t.ID],
+		f.budget != nil && !f.budget.rows[t.ID],
+		f.categories != nil && (t.IsTransfer() || t.IsBalanceCheckpoint()),
+		v.Shop != "" && (t.IsTransfer() || !strings.EqualFold(f.b.payee(t), strings.TrimSpace(v.Shop))):
+		return false
+	}
+	if f.tags != nil && !slices.ContainsFunc(t.Tags, func(tag string) bool { return f.tags[strings.ToLower(strings.TrimSpace(tag))] }) {
+		return false
+	}
+	return f.state(t) && (f.text == "" || f.says(t) || f.inNote(t))
+}
+
+func (f *filter) state(t domain.Transaction) bool {
+	switch f.view.State {
+	case Uncleared:
+		return !t.Cleared
+	case Cleared:
+		return t.Cleared
+	case LeftOut:
+		return t.ExcludeFromReports && !t.IsBalanceCheckpoint()
+	case WithReceipt:
+		return len(t.Attachments) > 0
+	case Unpaired:
+		return f.b.unpaired(t)
+	case Uneven:
+		return uneven(t)
+	default:
+		return true
+	}
+}
+
+// unpaired reports whether a transfer has no other side among all transactions of the household,
+// whatever a page lists (#641). Sides that are not linked belong together when they are the only ones
+// that fit within a few days.
+func (b *books) unpaired(t domain.Transaction) bool {
+	if !t.IsTransfer() {
+		return false
+	}
+	if _, ok := b.sides.Of(t.ID); ok {
+		return false
+	}
+	return b.unlinked().Orphans[t.ID]
+}
+
+// says reports whether the search is in what a list shows of a transaction.
+func (f *filter) says(t domain.Transaction) bool {
+	if f.number != "" && f.number == writtenNumber(f.b.rates.TwoDecimals.Plain(t.Amount.Abs())) {
+		return true
+	}
+	texts := append([]string{t.Payee, t.Desc, f.b.payee(t), f.b.account[t.AccountID].Name}, t.Tags...)
+	switch {
+	case t.IsTransfer():
+		texts = append(texts, f.b.account[t.TransferAccountID].Name)
+	case t.HasSplits():
+		for _, part := range t.Splits {
+			texts = append(texts, f.b.category[part.CategoryID].Name)
+		}
+	default:
+		texts = append(texts, f.b.category[t.CategoryID].Name)
+	}
+	for _, value := range t.Custom {
+		if text, ok := value.(string); ok {
+			texts = append(texts, text)
+		}
+	}
+	return slices.ContainsFunc(texts, f.holds)
+}
+
+func (f *filter) inNote(t domain.Transaction) bool { return f.holds(t.Note) }
+
+func (f *filter) holds(text string) bool { return strings.Contains(strings.ToLower(text), f.text) }
+
+// writtenNumber returns a number without the signs, spaces and separators that people leave out or
+// put in, or nothing when the text is no number: "$1,204.50" and "1204.5" are the same.
+func writtenNumber(text string) string {
+	text = strings.Map(func(r rune) rune {
+		if strings.ContainsRune(" ,'$€£¥+-−", r) {
+			return -1
+		}
+		return r
+	}, text)
+	if text == "" || strings.Trim(text, "0123456789.") != "" || strings.Count(text, ".") > 1 {
+		return ""
+	}
+	if strings.Contains(text, ".") {
+		text = strings.TrimRight(strings.TrimRight(text, "0"), ".")
+	}
+	return text
+}
+
+// amount compares what is listed of a transaction with Min and Max.
+func (f *filter) amount(h hit) (bool, error) {
+	if f.view.Min == nil && f.view.Max == nil {
+		return true, nil
+	}
+	size, ok, err := f.b.size(h)
+	if err != nil || !ok {
+		return false, err
+	}
+	return (f.view.Min == nil || size >= f.view.Min.Amount) && (f.view.Max == nil || size <= f.view.Max.Amount), nil
+}
+
+// size returns the listed amount in the household's currency without its sign.
+func (b *books) size(h hit) (int64, bool, error) {
+	listed, err := listed(h)
+	if err != nil {
+		return 0, false, err
+	}
+	if listed, err = listed.AbsChecked(); err != nil {
+		return 0, false, err
+	}
+	converted, err := b.rates.Convert(listed, b.rates.Base)
+	if missingRate(err) {
+		return 0, false, nil
+	}
+	return converted.Amount, err == nil, err
+}
+
+// listed is the amount a row shows: as booked, or the parts that match.
+func listed(h hit) (money.Money, error) {
+	if !h.part {
+		return h.Amount, nil
+	}
+	total := money.Zero(h.Amount.Currency)
+	for _, l := range h.entry.Lines {
+		var err error
+		if total, err = total.Add(money.New(l.Split.Amount.Amount, total.Currency)); err != nil {
+			return money.Money{}, err
+		}
+	}
+	return total, nil
+}
+
+// budgetScope is what counts toward a budget.
+type budgetScope struct {
+	domain.Budget
+	covers map[string]bool
+	ledger budgeting.NettedLedger
+	rows   map[string]bool
+}
+
+// budgetScope returns nil when the budget is gone, so that the view is about everything.
+func (b *books) budgetScope(id string, within days) (*budgetScope, error) {
+	budget, ok, err := kernel.Get(b.r, kernel.Budgets, id)
+	if err != nil {
+		return nil, err
+	}
+	scope := &budgetScope{Budget: budget, rows: map[string]bool{}}
+	if !ok {
+		return scope, nil
+	}
+	scope.covers = categorytree.DescendantsOfAll(b.categories, budget.TrackedCategoryIDs())
+	scope.ledger = budgeting.NewNettedLedger(b.all, b.links)
+	start, end := within.from, within.to
+	if end.IsZero() {
+		end = time.Date(9999, time.December, 31, 0, 0, 0, 0, time.UTC)
+	}
+	for _, t := range budgeting.Contributing(budget, scope.ledger, start, end.AddDate(0, 0, 1), scope.tracks) {
+		scope.rows[t.ID] = true
+	}
+	return scope, nil
+}
+
+func (s *budgetScope) tracks(categoryID string) bool {
+	return s.TracksCategory(categoryID) || s.covers[categoryID]
+}
+
+func (s *budgetScope) line(t domain.Transaction, l counted.Line) bool {
+	own := s.Scope != domain.ScopeIndividual || t.SplitLineHasOwner(l.Split, s.OwnerID)
+	if s.TracksAnyTag(t.Tags) {
+		return s.Scope != domain.ScopeIndividual || t.HasOwner(s.OwnerID)
+	}
+	return own && s.tracks(l.CategoryID)
+}

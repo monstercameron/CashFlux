@@ -14,6 +14,9 @@ import (
 // ErrMissingBalance distinguishes an unavailable card balance from a known zero.
 var ErrMissingBalance = errors.New("credit health: card balance unavailable")
 
+// ErrUnsupportedCurrency means that a currency is not one whose decimals are known.
+var ErrUnsupportedCurrency = errors.New("credit health: unsupported currency")
+
 // CardSnapshot retains each card's recorded balance and limit currencies.
 // Targets are in the account currency. Err means its monetary facts cannot be
 // computed; UtilErr applies only to the displayed native utilization ratio.
@@ -120,7 +123,7 @@ func checkedCard(a domain.Account, balances map[string]int64, rates currency.Rat
 // Failed monetary facts do not discard independent scores or known weights.
 func EvaluateWithRates(in Inputs, rates currency.Rates) CheckedResult {
 	accounts := activeCreditCards(in.Accounts)
-	r := evaluateWithFactors(in, rates, computeOnTime(accounts, in.Transactions, in.Now), computeAge(accounts, in.Now))
+	r := evaluateWithFactors(in, rates, onTimeScore(accounts, in), computeAge(accounts, in.Transactions, in.Now))
 	if in.TransactionsErr != nil {
 		for _, a := range accounts {
 			if a.DueDayOfMonth > 0 {

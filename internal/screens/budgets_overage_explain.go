@@ -10,7 +10,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/budgetview"
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -45,17 +44,18 @@ type budgetOverageExplainProps struct {
 func budgetOverageExplainPanel(props budgetOverageExplainProps) ui.Node {
 	openAtom := useBudgetOverageExplainOpen()
 	openBudgetOverageExplainFn = func() { openAtom.Set(true) }
+	nav := router.UseNavigate()
+	vw := uistate.UsePeriod().Get()
+	txFilter := uistate.UseTxFilter()
 	if !openAtom.Get() {
 		return Fragment()
 	}
-	nav := router.UseNavigate()
-	vw := uistate.UsePeriod().Get()
 	from, to := vw.Range()
 	fromISO := dateutil.FormatDate(from)
 	toISO := dateutil.FormatDate(to.AddDate(0, 0, -1))
 	var breakdown budgetview.OverageBreakdown
 	if app := appstate.Default; app != nil {
-		rates := currency.Rates{Base: props.View.Base, Rates: app.Settings().FXRates}
+		rates := app.Settings().RatesIn(props.View.Base)
 		breakdown = budgetview.BuildMonthlyOverageBreakdown(budgetview.MonthlyOverageInput{
 			Ledger:     budgetLedgerForApp(app),
 			Categories: app.Categories(),
@@ -72,7 +72,6 @@ func budgetOverageExplainPanel(props budgetOverageExplainProps) ui.Node {
 	}
 	closePanel := func() { openAtom.Set(false) }
 
-	txFilter := uistate.UseTxFilter()
 	drillItem := func(item budgetview.OverageContributor) {
 		f := txnfilter.Criteria{
 			From: fromISO,

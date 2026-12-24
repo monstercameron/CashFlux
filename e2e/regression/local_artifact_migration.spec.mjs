@@ -51,13 +51,13 @@ test("protected boot migrates inactive and orphaned legacy files", async ({ app 
   const pixels = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=", "base64");
   const orphanID = `orphan-${crypto.randomUUID()}`;
   const orphanBytes = Buffer.from("old local file with no dataset reference");
-  const filename = `legacy-inactive-${crypto.randomUUID().slice(0, 8)}.png`;
+  const filename = `legacy-inactive-${crypto.randomUUID().slice(0, 8)}`;
   await nav(app, "/artifacts");
   const [chooser] = await Promise.all([
     app.waitForEvent("filechooser"),
-    app.getByRole("button", { name: /upload image/i }).click(),
+    app.getByTestId("artifact-add").click(),
   ]);
-  await chooser.setFiles({ name: filename, mimeType: "image/png", buffer: pixels });
+  await chooser.setFiles({ name: filename + ".png", mimeType: "image/png", buffer: pixels });
   await expect(app.getByTestId("artifact-name").filter({ hasText: filename })).toBeVisible();
   const row = app.locator(".row").filter({ has: app.getByTestId("artifact-name").filter({ hasText: filename }) });
   const menuID = await row.locator('[data-testid^="artifact-menu-btn-"]').getAttribute("data-testid");

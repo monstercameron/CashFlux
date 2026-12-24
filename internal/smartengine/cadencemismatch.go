@@ -40,6 +40,7 @@ func b16CadenceMismatch(in Input) []smart.Insight {
 	}
 
 	byCat := map[string][]int64{}
+	unknown := map[string]bool{} // categories with spending that has no exchange rate
 	for _, t := range in.Transactions {
 		if !t.IsExpense() || !t.CountsInReports() || t.CategoryID == "" {
 			continue
@@ -53,7 +54,11 @@ func b16CadenceMismatch(in Input) []smart.Insight {
 			series = make([]int64, cadenceMonths)
 			byCat[t.CategoryID] = series
 		}
-		series[slot] += abs64(in.toBaseMinor(t.Amount.Amount, t.Amount.Currency))
+		base, ok := in.inBase(t.Amount.Amount, t.Amount.Currency)
+		if !ok {
+			unknown[t.CategoryID] = true
+		}
+		series[slot] += abs64(base)
 	}
 
 	catName := map[string]string{}
@@ -66,7 +71,7 @@ func b16CadenceMismatch(in Input) []smart.Insight {
 		// Only a monthly budget can be mismatched this way. A quarterly or annual
 		// budget already matches a lumpy rhythm, which is the remedy being
 		// suggested — flagging it would be advising somebody to do what they did.
-		if b.Period != domain.PeriodMonthly || b.CategoryID == "" {
+		if b.Period != domain.PeriodMonthly || b.CategoryID == "" || unknown[b.CategoryID] {
 			continue
 		}
 		fit := cadencefit.Assess(byCat[b.CategoryID])

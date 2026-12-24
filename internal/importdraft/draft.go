@@ -71,6 +71,9 @@ func (m *Model) Append(source string, rows []extract.Row) {
 		ids[r.ID] = true
 		m.Sources[r.ID] = source
 		r.Description, r.Category = Clean(r.Description), Clean(r.Category)
+		if r.File == (extract.Line{}) {
+			r.File = r.Line()
+		}
 		next = append(next, r)
 	}
 	m.Rows, m.Source, m.Stage = next, source, "review"
@@ -84,7 +87,7 @@ func (m *Model) Replace(rowID string, row extract.Row) bool {
 			continue
 		}
 		next := append([]extract.Row(nil), m.Rows...)
-		row.ID, row.Description, row.Category = rowID, Clean(row.Description), Clean(row.Category)
+		row.ID, row.Description, row.Category, row.File = rowID, Clean(row.Description), Clean(row.Category), r.File
 		next[i] = row
 		m.Rows = next
 		delete(m.Errors, rowID)

@@ -12,6 +12,7 @@ package liquidity
 import (
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 )
 
@@ -31,11 +32,11 @@ const (
 )
 
 // Of returns the liquidity class for an asset account as of now. A future
-// LockUntil restricts any account regardless of type (a locked savings account
+// LockUntil, by the calendar at now's place, restricts any account regardless of type (a locked savings account
 // is not available cash). Liabilities have no liquidity class; callers should
 // filter them out — Of classifies them by type like any account.
 func Of(a domain.Account, now time.Time) Class {
-	if !a.LockUntil.IsZero() && now.Before(a.LockUntil) {
+	if !a.LockUntil.IsZero() && dateutil.CalendarDayUTC(now).Before(dateutil.RecordedDay(a.LockUntil, now)) {
 		return Restricted
 	}
 	switch a.Type {

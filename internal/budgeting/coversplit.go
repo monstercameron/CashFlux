@@ -4,6 +4,7 @@ package budgeting
 
 import (
 	"math/big"
+	"slices"
 	"sort"
 )
 
@@ -123,6 +124,24 @@ func CoverSplit(total int64, srcs []CoverSplitInput) (shares map[string]int64, s
 		}
 	}
 	return out, max64(remaining, 0)
+}
+
+// Deliver sends what sources give to the budgets that need it: the first budget takes what it needs
+// from the sources in their order, and the next goes on with what is left. It returns what each
+// budget gets from each source. Everything given arrives, and nobody gets more than they need. See
+// CashFlux.Budgets.deliver in formal/lean. No amount may be negative.
+func Deliver(needs, gives []int64) [][]int64 {
+	left := slices.Clone(gives)
+	out := make([][]int64, len(needs))
+	for i, need := range needs {
+		out[i] = make([]int64, len(left))
+		for j := range left {
+			part := min(left[j], need)
+			out[i][j] = part
+			left[j], need = left[j]-part, need-part
+		}
+	}
+	return out
 }
 
 func weightOf(s CoverSplitInput) int {

@@ -13,6 +13,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/store"
@@ -42,7 +43,7 @@ func TestBudgetGoalFundingRowPreservesUnavailableErrors(t *testing.T) {
 				Class: domain.ClassAsset, OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, OpeningBalance: money.Zero(tc.ccy)}); err != nil {
 				t.Fatal(err)
 			}
-			if err := app.PutSettings(store.Settings{BaseCurrency: "USD", FXRates: tc.rates}); err != nil {
+			if err := app.PutSettings(store.Settings{BaseCurrency: "USD", FXRates: currency.Quotes(tc.rates)}); err != nil {
 				t.Fatal(err)
 			}
 			if err := app.PutCategory(domain.Category{ID: "row-food", Name: "Food", Kind: domain.KindExpense}); err != nil {

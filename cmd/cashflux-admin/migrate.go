@@ -15,10 +15,11 @@ package main
 // that is about to change.
 
 import (
-	"encoding/json"
+	"context"
 	"fmt"
 	"strings"
 
+	"github.com/monstercameron/CashFlux/internal/adminrpc"
 	"github.com/monstercameron/GoWebComponents/v8/css"
 	. "github.com/monstercameron/GoWebComponents/v8/html/shorthand"
 	"github.com/monstercameron/GoWebComponents/v8/ui"
@@ -50,7 +51,6 @@ type adminMigrationPreview struct {
 	SourceUserID      string            `json:"sourceUserId"`
 	TargetUserID      string            `json:"targetUserId"`
 	WorkspaceID       string            `json:"workspaceId"`
-	WorkspaceName     string            `json:"workspaceName"`
 	SourceBytes       int               `json:"sourceBytes"`
 	SourceVersion     int64             `json:"sourceVersion"`
 	SourceUpdated     string            `json:"sourceUpdatedAt"`
@@ -89,47 +89,42 @@ type migrateForm struct {
 }
 
 func postMigratePreview(token string, form migrateForm) (*adminMigrationPreview, error) {
-	body, _ := json.Marshal(form)
-	code, out, err := adminDo(token, "POST", "/v1/admin/migrations/preview", string(body))
+	resp, err := newAdminRPCClient(token).PreviewMigration(context.Background(), adminrpc.MigrationPreviewRequest{
+		Mode:              form.Mode,
+		SourceUserID:      form.SourceUserID,
+		TargetUserID:      form.TargetUserID,
+		WorkspaceID:       form.WorkspaceID,
+		TargetWorkspaceID: form.TargetWorkspaceID,
+		Policy:            form.Policy,
+	})
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("preview: %w", err)
 	}
-	if code != 200 {
-		return nil, fmt.Errorf("preview: HTTP %d %s", code, strings.TrimSpace(string(out)))
-	}
-	var p adminMigrationPreview
-	if err := json.Unmarshal(out, &p); err != nil {
-		return nil, err
-	}
-	return &p, nil
+	return fromAdminMigrationPreviewRPC(resp), nil
 }
 
 func postMigrateCommit(token string, form migrateForm) (*adminMigrationResult, error) {
-	body, _ := json.Marshal(form)
-	code, out, err := adminDo(token, "POST", "/v1/admin/migrations/commit", string(body))
+	resp, err := newAdminRPCClient(token).CommitMigration(context.Background(), adminrpc.MigrationCommitRequest{
+		Mode:              form.Mode,
+		SourceUserID:      form.SourceUserID,
+		TargetUserID:      form.TargetUserID,
+		WorkspaceID:       form.WorkspaceID,
+		TargetWorkspaceID: form.TargetWorkspaceID,
+		Policy:            form.Policy,
+		Confirm:           form.Confirm,
+	})
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("commit: %w", err)
 	}
-	if code != 200 {
-		return nil, fmt.Errorf("commit: HTTP %d %s", code, strings.TrimSpace(string(out)))
-	}
-	var r adminMigrationResult
-	if err := json.Unmarshal(out, &r); err != nil {
-		return nil, err
-	}
-	return &r, nil
+	return fromAdminMigrationCommitRPC(resp), nil
 }
 
 func postMigrateRollback(token, userID, workspaceID string, version int64) error {
-	body, _ := json.Marshal(map[string]any{
-		"userId": userID, "workspaceId": workspaceID, "version": version, "confirm": workspaceID,
+	_, err := newAdminRPCClient(token).RollbackMigration(context.Background(), adminrpc.MigrationRollbackRequest{
+		UserID: userID, WorkspaceID: workspaceID, Version: version, Confirm: workspaceID,
 	})
-	code, out, err := adminDo(token, "POST", "/v1/admin/migrations/rollback", string(body))
 	if err != nil {
-		return err
-	}
-	if code != 200 {
-		return fmt.Errorf("rollback: HTTP %d %s", code, strings.TrimSpace(string(out)))
+		return fmt.Errorf("rollback: %w", err)
 	}
 	return nil
 }
@@ -341,7 +336,7 @@ func migratePreviewPanel(p *adminMigrationPreview, stale bool) ui.Node {
 			Div(css.Class("action-desc"), Text("This migration cannot run: "+p.Reason)))
 	}
 	rows := []ui.Node{
-		detailRow("Source workspace", p.WorkspaceName+" ("+p.WorkspaceID+")"),
+		detailRow("Source workspace", p.WorkspaceID),
 		detailRow("Source data", fmt.Sprintf("%s · v%d · %s", formatBytes(int64(p.SourceBytes)), p.SourceVersion, trimDate(p.SourceUpdated))),
 		detailRow("Source attachments", fmt.Sprintf("%d", p.SourceBlobs)),
 	}

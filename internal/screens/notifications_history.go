@@ -5,11 +5,13 @@
 package screens
 
 import (
+	"context"
 	"fmt"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
-	"github.com/monstercameron/CashFlux/internal/notifyhistory"
+	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
+	"github.com/monstercameron/CashFlux/internal/kernel/notifications"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 	"github.com/monstercameron/GoWebComponents/v8/css"
@@ -27,7 +29,7 @@ type notifHistoryProps struct{ App *appstate.App }
 // is its own component so its optional navigation On* hook sits at a stable
 // render depth.
 type notifHistoryRowProps struct {
-	Rec     notifyhistory.Record
+	Rec     notifications.Past
 	TimeStr string
 }
 
@@ -35,12 +37,9 @@ type notifHistoryRowProps struct {
 // the message, and a "severity · time" metadata row.
 func notifHistoryRow(props notifHistoryRowProps) ui.Node {
 	rec := props.Rec
-	sev := rec.Severity
-	if sev == "" {
-		sev = "info"
-	}
+	sev, title := string(rec.Severity), uistate.ResolveText(rec.Title)
 
-	route := rec.Route
+	route := rec.Link
 	nav := router.UseNavigate()
 	goResource := ui.UseEvent(Prevent(func() {
 		if route != "" {
@@ -59,13 +58,13 @@ func notifHistoryRow(props notifHistoryRowProps) ui.Node {
 	if route != "" {
 		rowArgs = append(rowArgs,
 			Attr("role", "button"), Attr("tabindex", "0"),
-			Attr("aria-label", uistate.T("notifications.openResource", archiveMessage(rec))),
+			Attr("aria-label", uistate.T("notifications.openResource", title)),
 			OnClick(goResource))
 	}
 	rowArgs = append(rowArgs,
 		Span(ClassStr("nhx-dot "+notifySeverityClass(sev)), Attr("aria-hidden", "true")),
 		Div(css.Class("nhx-body"),
-			Div(css.Class("nhx-msg"), archiveMessage(rec)),
+			Div(css.Class("nhx-msg"), title),
 			Div(css.Class("nhx-foot"),
 				Span(ClassStr("nhx-sev-tag "+notifySeverityClass(sev)), notifySeverityLabel(sev)),
 				Span(css.Class("nhx-sep"), "·"),
@@ -90,24 +89,31 @@ func notificationHistoryView(props notifHistoryProps) ui.Node {
 	onSearch := ui.UseEvent(func(v string) { search.Set(v) })
 	onSev := ui.UseEvent(func(e ui.Event) { sev.Set(e.GetValue()) })
 	doClearHistory := func() {
-		uistate.ClearNotificationHistory()
-		uistate.BumpDataRevision()
+		notifyRun(func(ctx context.Context, host *apphost.Host) error {
+			receipt, err := host.Notifications.ClearHistory(ctx)
+			if err == nil {
+				uistate.PostKernelUndo(uistate.T("notifHistory.cleared"), receipt)
+			}
+			return err
+		})
 	}
 
 	q := search.Get()
 	s := sev.Get()
-	allItems := uistate.ArchiveItems("", "")
-	items := uistate.ArchiveItems(q, s)
+	history := notifyQuery(func(ctx context.Context, n notifications.API) (notifications.History, error) {
+		return n.History(ctx, notifications.Search{Text: q, Severity: notifications.Severity(s)})
+	})
+	items, total := history.Alerts, history.Total
 
 	heroTone := uiw.StatusHeroNeutral
 	heroBadge := uiw.Pill(uiw.PillProps{
 		Label: uistate.T("notifRedesign.historyBadgeEmpty"),
 		Tone:  uiw.PillNeutral,
 	})
-	if len(allItems) > 0 {
+	if total > 0 {
 		heroTone = uiw.StatusHeroAccent
 		heroBadge = uiw.Pill(uiw.PillProps{
-			Label: uistate.T("notifHistory.count", len(allItems)),
+			Label: uistate.T("notifHistory.count", total),
 			Tone:  uiw.PillAccent,
 		})
 	}
@@ -123,7 +129,7 @@ func notificationHistoryView(props notifHistoryProps) ui.Node {
 			TestID:    "notif-history-clear",
 			Kind:      uiw.ActionDanger,
 			Class:     "btn-sm",
-			Disabled:  len(allItems) == 0,
+			Disabled:  total == 0,
 			OnClick:   doClearHistory,
 		}),
 		TestID: "notif-history-hero",
@@ -161,10 +167,9 @@ func notificationHistoryView(props notifHistoryProps) ui.Node {
 		now := time.Now().Unix()
 		rows := make([]ui.Node, 0, len(items))
 		for _, rec := range items {
-			rec := rec
-			timeStr := relativeTime(rec.At, now)
+			timeStr := relativeTime(rec.RaisedAt.Unix(), now)
 			if timeStr == "" {
-				timeStr = pr.FormatDate(time.Unix(rec.At, 0))
+				timeStr = pr.FormatDate(rec.RaisedAt)
 			}
 			rows = append(rows, WithKey(
 				ui.CreateElement(notifHistoryRow, notifHistoryRowProps{Rec: rec, TimeStr: timeStr}),
@@ -182,8 +187,8 @@ func notificationHistoryView(props notifHistoryProps) ui.Node {
 	}
 
 	badgeLabel := fmt.Sprintf("%d", len(items))
-	if len(items) != len(allItems) && len(allItems) > 0 {
-		badgeLabel = uistate.T("notifRedesign.showingCount", len(items), len(allItems))
+	if len(items) != total {
+		badgeLabel = uistate.T("notifRedesign.showingCount", len(items), total)
 	}
 
 	archiveCard := uiw.Card(uiw.CardProps{
@@ -203,19 +208,6 @@ func notificationHistoryView(props notifHistoryProps) ui.Node {
 		hero,
 		archiveCard,
 	)
-}
-
-// archiveMessage renders an archived alert through the catalog (C362).
-func archiveMessage(rec notifyhistory.Record) string {
-	if rec.MessageText.Empty() {
-		return rec.Message
-	}
-	return rec.MessageText.Resolve(func(key string, args ...any) string {
-		if got := uistate.T(key, args...); got != "" && got != key {
-			return got
-		}
-		return rec.Message
-	})
 }
 
 // notifShowMore labels the collapsed toggle on the notification lists.

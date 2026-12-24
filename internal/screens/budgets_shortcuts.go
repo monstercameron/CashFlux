@@ -13,7 +13,7 @@ import (
 )
 
 var (
-	openBudgetPlanNextMonthFn func()
+	openBudgetPlanNextMonthFn  func()
 	openBudgetOverageExplainFn func()
 )
 

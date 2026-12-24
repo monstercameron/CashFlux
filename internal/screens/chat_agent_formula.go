@@ -24,6 +24,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/engineenv"
 	"github.com/monstercameron/CashFlux/internal/formula"
 	"github.com/monstercameron/CashFlux/internal/id"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/smart"
 	"github.com/monstercameron/CashFlux/internal/smartai"
 	"github.com/monstercameron/CashFlux/internal/smartengine"
@@ -300,7 +301,7 @@ func assistantFormulaInputs(app *appstate.App, now time.Time) (liveEngineVarInpu
 	}
 	return liveEngineVarInputs{Now: now, WeekStart: prefs.WeekStartWeekday(), PayCycleAnchor: prefs.PayCycleAnchor,
 		IdleBenchmark: prefs.IdleCashBenchmarkAPR, Alloc: engineenv.AllocData{AmountMinor: alloc.AmountMinor, ReserveMinor: alloc.ReserveMinor, MaxPerMinor: alloc.MaxPerMinor},
-		Planning:    engineenv.PlanningData{RunwayBufferMinor: planning.RunwayBufferMinor, RunwayDays: planning.RunwayDays, ForecastMonths: planning.ForecastMonths},
+		Planning:    engineenv.PlanningData{RunwayDays: planning.RunwayDays, ForecastMonths: planning.ForecastMonths},
 		BillsConfig: bills, Pools: pools, Smart: counts}, nil
 }
 
@@ -361,7 +362,7 @@ func assistantFormulaPreflight(app *appstate.App) error {
 // assistantFormulaBusinessIdentity fingerprints the persisted business inputs
 // the formula catalog and evaluator read. The global store revision is too broad:
 // unrelated writes such as AI spend accounting must not invalidate a page token.
-func assistantFormulaBusinessIdentity(app *appstate.App, base string, fx map[string]float64, inputs liveEngineVarInputs) (string, error) {
+func assistantFormulaBusinessIdentity(app *appstate.App, base string, fx map[string]money.Rate, inputs liveEngineVarInputs) (string, error) {
 	s := app.Store()
 	accounts, err := s.ListAccounts()
 	if err != nil {
@@ -423,7 +424,7 @@ func assistantFormulaBusinessIdentity(app *appstate.App, base string, fx map[str
 		AppID        uint64
 		Store        string
 		BaseCurrency string
-		FXRates      map[string]float64
+		FXRates      map[string]money.Rate
 		Inputs       liveEngineVarInputs
 		Accounts     any
 		Transactions any
@@ -610,7 +611,7 @@ func assistantFormulaUnit(metric widgetcatalog.Metric, defaults map[string]domai
 		return "custom_number"
 	}
 	switch metric.Name {
-	case "assets", "liabilities", "liquid_cash", "income", "expense", "bills_due", "goal_needs", "earmarked_total", "net_worth", "cashflow_net",
+	case "assets", "liabilities", "liquid_cash", "income", "expense", "bills_due", "goal_needs", "aside_in_cash", "planned_transfers", "kept_back", "earmarked_total", "net_worth", "cashflow_net",
 		"safe_to_spend", "unreserved_cash", "daily_allowance", "remaining_discretionary", "revolving_balance", "credit_limit_total", "min_payments_total", "interest_drag_monthly":
 		return "base_currency_major"
 	case "savings_rate", "credit_utilization", "debt_to_asset_pct", "idle_cash_benchmark":

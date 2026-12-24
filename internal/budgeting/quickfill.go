@@ -158,8 +158,8 @@ func periodSpends(budget domain.Budget, all []domain.Transaction, in QuickFillIn
 	return spends, starts, true
 }
 
-// averagePeriods returns the mean of the given per-period spends (integer
-// division, floored), in currency cur. An empty slice yields zero.
+// averagePeriods returns the mean of the given per-period spends, rounded with an
+// exact half away from zero, in currency cur. An empty slice yields zero.
 func averagePeriods(periods []money.Money, cur string) money.Money {
 	if len(periods) == 0 {
 		return money.Zero(cur)
@@ -172,6 +172,6 @@ func averagePeriods(periods []money.Money, cur string) money.Money {
 		whole += m.Amount / count
 		remainder += m.Amount % count
 	}
-	whole += remainder / count
+	whole += (2*remainder + count) / (2 * count)
 	return money.New(whole, cur)
 }

@@ -116,7 +116,7 @@ func BuildAgendaSpan(in AgendaSpanInput) AgendaSpan {
 		}
 		if hasSchedule {
 			original := originalByID[rid]
-			fact.scheduleAdvanced = !original.NextDue.IsZero() && bill.DueDate.Before(original.NextDue)
+			fact.scheduleAdvanced = !original.NextDue.IsZero() && bill.Named().Before(original.NextDue)
 			fact.Paid = fact.scheduleAdvanced
 			fact.Missed = fact.Past && !fact.Paid
 		}
@@ -138,26 +138,32 @@ func BuildAgendaSpan(in AgendaSpanInput) AgendaSpan {
 			continue
 		}
 		amount, err := sourceInBase(recurring.Amount, base, rates)
+		add := func(date time.Time) {
+			fact := AgendaOccurrence{
+				RecurringID: recurring.ID,
+				Date:        date,
+				Name:        recurring.Label,
+				Amount:      money.Zero(base),
+				Income:      true,
+				Past:        date.Before(today),
+			}
+			if err != nil {
+				fact.AmountError = fmt.Errorf("agenda income %q amount: %w", recurring.ID, err)
+			} else {
+				fact.Amount = amount
+				fact.AmountAvailable = true
+			}
+			span.Occurrences = append(span.Occurrences, fact)
+		}
+		for _, moved := range recurring.MovedIn(start, in.Until) {
+			add(moved.Day)
+		}
 		date := recurring.NextDue
 		for i := 0; i < agendaIncomeOccurrencesPerFlow && !date.After(in.Until); i++ {
-			if !date.Before(start) {
-				fact := AgendaOccurrence{
-					RecurringID: recurring.ID,
-					Date:        date,
-					Name:        recurring.Label,
-					Amount:      money.Zero(base),
-					Income:      true,
-					Past:        date.Before(today),
-				}
-				if err != nil {
-					fact.AmountError = fmt.Errorf("agenda income %q amount: %w", recurring.ID, err)
-				} else {
-					fact.Amount = amount
-					fact.AmountAvailable = true
-				}
-				span.Occurrences = append(span.Occurrences, fact)
+			if !date.Before(start) && !recurring.MovedAway(date) {
+				add(date)
 			}
-			next := recurring.Cadence.Next(date)
+			next := recurring.DueAfter(date)
 			if !next.After(date) {
 				break
 			}
@@ -244,8 +250,8 @@ func WithSettlementEvidence(span AgendaSpan, evidence []AgendaSettlementEvidence
 		if occurrence.Income {
 			continue
 		}
-		paid := byBill[agendaDateKey(occurrence.AccountID, occurrence.Date)]
-		matched := byRecurring[agendaDateKey(occurrence.RecurringID, occurrence.Date)]
+		paid := byBill[agendaDateKey(occurrence.AccountID, occurrence.Bill.Named())]
+		matched := byRecurring[agendaDateKey(occurrence.RecurringID, occurrence.Bill.Named())]
 		occurrence.Paid = occurrenceSettled(occurrence.scheduleAdvanced, paid, matched)
 		occurrence.Missed = occurrence.hasSchedule && occurrence.Past && !occurrence.Paid
 	}
@@ -279,13 +285,13 @@ func rewindAgendaSchedules(recurring []domain.Recurring, from time.Time) []domai
 		}
 		date := out[i].NextDue
 		for step := 0; step < agendaRewindCap && date.After(from); step++ {
-			previous := out[i].Cadence.Prev(date)
+			previous := out[i].DueBefore(date)
 			if !previous.Before(date) {
 				break
 			}
 			date = previous
 		}
-		out[i].NextDue = date
+		out[i] = out[i].DueOn(date)
 	}
 	return out
 }

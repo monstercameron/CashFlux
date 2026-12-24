@@ -207,9 +207,20 @@ func main() {
 	}
 	defer func() { _ = store.Close() }()
 
+	if cfg.Billing {
+		offerCtx, offerCancel := context.WithTimeout(context.Background(), 20*time.Second)
+		cfg = server.VerifyBillingOfferAtStartup(offerCtx, cfg)
+		offerCancel()
+	}
+
+	wireServer, handler, err := server.NewServer(cfg, store)
+	if err != nil {
+		logger.Error("configure wire server failed", "error", err)
+		os.Exit(1)
+	}
 	srv := &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           server.NewMux(cfg, store),
+		Handler:           handler,
 		ReadTimeout:       cfg.HTTPReadTimeout,
 		WriteTimeout:      cfg.HTTPWriteTimeout,
 		ReadHeaderTimeout: 10 * time.Second,
@@ -240,15 +251,9 @@ func main() {
 		}
 	case <-ctx.Done():
 		stop()
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
 		logger.Info("cashflux server shutting down")
-		if err := srv.Shutdown(shutdownCtx); err != nil {
+		if err := server.Shutdown(srv, wireServer, store, 10*time.Second, 5*time.Second, logger); err != nil {
 			logger.Error("server shutdown failed", "error", err)
-			os.Exit(1)
-		}
-		if err := store.CheckpointWAL(shutdownCtx); err != nil {
-			logger.Error("server wal checkpoint failed", "error", err)
 			os.Exit(1)
 		}
 		if err := os.Stdout.Sync(); err != nil {

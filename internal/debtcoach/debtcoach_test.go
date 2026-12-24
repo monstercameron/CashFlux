@@ -15,6 +15,12 @@ func loan(name string, bal, min int64, apr float64) DebtLine {
 	return DebtLine{Name: name, Balance: bal, MinPayment: min, AprPercent: apr}
 }
 
+// with adds what a month of interest is on a debt.
+func with(d DebtLine, interest int64) DebtLine {
+	d.Interest = interest
+	return d
+}
+
 // kinds pulls the ordered list of alert kinds Evaluate returned.
 func kinds(alerts []Alert) []string {
 	out := make([]string, len(alerts))
@@ -70,7 +76,7 @@ func TestEvaluate(t *testing.T) {
 			name: "minimum below interest never clears",
 			in: Input{
 				// $5,000 at 24% => $100/mo interest; a $80 minimum can't keep up.
-				Debts:            []DebtLine{loan("Store Card", 500000, 8000, 24)},
+				Debts:            []DebtLine{with(loan("Store Card", 500000, 8000, 24), 10000)},
 				MinPaymentsTotal: 8000, MonthlyInterestTotal: 10000,
 				WarnUtilPct: warn, HighUtilPct: high,
 			},
@@ -132,9 +138,17 @@ func TestEvaluate(t *testing.T) {
 			want: []string{"interest-heavy", "slow-payoff"},
 		},
 		{
+			name: "every loan whose balance lacks interest",
+			in: Input{
+				Debts:       []DebtLine{{Name: "Car", Balance: 100000, MinPayment: 10000, Unbooked: 19659}, {Name: "Boat", Balance: 100000, MinPayment: 10000, Unbooked: 1}},
+				WarnUtilPct: warn, HighUtilPct: high,
+			},
+			want: []string{"wrong-balance", "wrong-balance"},
+		},
+		{
 			name: "slow-payoff suppressed when a debt is underwater",
 			in: Input{
-				Debts:            []DebtLine{loan("Store Card", 500000, 8000, 24)},
+				Debts:            []DebtLine{with(loan("Store Card", 500000, 8000, 24), 10000)},
 				MinPaymentsTotal: 8000, MonthlyInterestTotal: 10000,
 				MinOnlyMonths: 999, MinOnlyOK: false,
 				WarnUtilPct: warn, HighUtilPct: high,
@@ -208,5 +222,13 @@ func TestWorstOfKindReportsCount(t *testing.T) {
 	}
 	if overLimit.Count != 2 {
 		t.Errorf("over-limit count = %d, want 2", overLimit.Count)
+	}
+}
+
+// The interest to beat is the one the caller worked out, in the currency of the debt.
+func TestMissingMinimumNamesTheInterest(t *testing.T) {
+	got := Evaluate(Input{Debts: []DebtLine{{Name: "Travel Card", Balance: 53500, AprPercent: 19.9, Interest: 887, Currency: "EUR"}}})
+	if len(got) != 1 || got[0].Amount != 887 || got[0].Currency != "EUR" {
+		t.Errorf("%+v", got)
 	}
 }

@@ -19,7 +19,7 @@ func TestBuildRowForeignCoverageMatchesFundingAndLifecycle(t *testing.T) {
 	g := goal("foreign", "EUR", 2000, 10000)
 	g.TargetDate = now.AddDate(0, 2, 0)
 	g.Allocations = []domain.GoalAllocation{{Amount: money.New(1000, "USD")}}
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})}
 	v := Build(Input{Goals: []domain.Goal{g}, Rates: rates, Now: now})
 	r := v.Rows[g.ID]
 	if r.Evaluation.Err != nil || r.Evaluation.Coverage.Covered.Amount != 2500 || r.Evaluation.Coverage.Remaining.Amount != 7500 || r.Evaluation.Coverage.CoveragePercent != 25 {
@@ -38,6 +38,28 @@ func TestBuildRowForeignCoverageMatchesFundingAndLifecycle(t *testing.T) {
 	v = Build(Input{Goals: []domain.Goal{g}, Rates: currency.Rates{Base: "USD"}, Now: now})
 	if len(v.Missed) != 0 || len(v.Active) != 1 || v.Rows[g.ID].Evaluation.Err == nil || v.Health[g.ID].Health != goals.HealthNone {
 		t.Fatalf("unknown FX produced lifecycle/pace: %+v", v)
+	}
+}
+
+// The projected date follows from what is planned. It does not suppose that whatever the target date
+// asks for is being saved.
+func TestGrowthUsesThePlannedAmount(t *testing.T) {
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	rates := currency.Rates{Base: "USD"}
+	g := goal("growth", "USD", 0, 12_000_000)
+	g.TargetDate, g.ExpectedReturnBips = now.AddDate(10, 0, 0), 500
+	g.MonthlyContribution = money.New(10_000, "USD")
+	r := BuildRow(g, goals.TaskSummary{}, rates, now)
+	if want := goals.ProjectWithGrowth(0, 12_000_000, 10_000, 500, now); r.Growth != want || !r.Growth.Date.After(g.TargetDate) {
+		t.Errorf("100 a month towards 120,000 by %v: %+v, want %+v", g.TargetDate, r.Growth, want)
+	}
+	// A return never makes a goal later than saving alone, and a pause moves both.
+	g = goal("paused", "USD", 0, 120_000)
+	g.MonthlyContribution, g.ExpectedReturnBips, g.PausedUntil = money.New(10_000, "USD"), 1, now.AddDate(0, 6, 0)
+	r = BuildRow(g, goals.TaskSummary{}, rates, now)
+	plain, ok, err := r.Evaluation.Project(g, g.MonthlyContribution, now)
+	if err != nil || !ok || !r.Growth.Date.Equal(plain) {
+		t.Errorf("a paused goal: %v with a return, %v without (%v %v)", r.Growth.Date, plain, ok, err)
 	}
 }
 

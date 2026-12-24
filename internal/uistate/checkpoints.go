@@ -6,12 +6,14 @@ package uistate
 
 import (
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/browserstore"
 	"github.com/monstercameron/CashFlux/internal/checkpoint"
 	"github.com/monstercameron/CashFlux/internal/id"
+	"github.com/monstercameron/CashFlux/internal/store"
 )
 
 // Pre-operation safety checkpoints (#55): before a risky bulk operation the
@@ -26,6 +28,11 @@ const (
 	ckptIndexKey   = "cashflux:checkpoints"
 	ckptBlobPrefix = "cashflux:checkpoint-data:"
 )
+
+// IsCheckpointKey reports whether a key of the browser store belongs to the copies.
+func IsCheckpointKey(key string) bool {
+	return key == ckptIndexKey || strings.HasPrefix(key, ckptBlobPrefix)
+}
 
 var checkpointCommit = browserstore.SetSecureBatch
 
@@ -77,6 +84,43 @@ func SaveCheckpoint(label string) string {
 // its ID through done. Callers must begin the protected operation only when err
 // is nil. Unlike SaveCheckpoint's pending handle, this callback is a save receipt.
 func SaveCheckpointThen(label string, done func(checkpointID string, err error)) {
+	saveCheckpoint(Original{Label: label}, done)
+}
+
+// ErrCopyOutdated says that something was saved while a copy was made, so that the copy is not what is
+// about to be repaired. It has been removed again.
+var ErrCopyOutdated = errors.New("checkpoint: the household changed while its copy was saved")
+
+// Original says what a copy is for that is made before saved data is repaired.
+type Original struct {
+	Label string
+	// Repair names the repair. The copy stays until a person deletes it, or until a newer one with
+	// the same Repair has what it has. So there is one copy of each state, however often somebody
+	// restores one and has it repaired again.
+	Repair string
+	// Latest replaces every earlier copy with the same Repair, for a repair that goes on in small
+	// steps.
+	Latest bool
+}
+
+// SaveOriginalThen is SaveCheckpointThen for the copy that is made before saved data is repaired. It
+// succeeds only when the open household is still exactly what the copy holds.
+func SaveOriginalThen(original Original, done func(checkpointID string, err error)) {
+	app := appstate.Default
+	var revision uint64
+	if app != nil {
+		revision = app.Rev()
+	}
+	saveCheckpoint(original, func(id string, err error) {
+		if err == nil && (appstate.Default != app || app.Rev() != revision) {
+			DeleteCheckpoint(id)
+			id, err = "", ErrCopyOutdated
+		}
+		done(id, err)
+	})
+}
+
+func saveCheckpoint(what Original, done func(checkpointID string, err error)) {
 	finish := func(id string, err error) {
 		if done != nil {
 			done(id, err)
@@ -93,8 +137,19 @@ func SaveCheckpointThen(label string, done func(checkpointID string, err error))
 		return
 	}
 	previous := browserstore.GetString(ckptIndexKey)
-	cp := checkpoint.Checkpoint{ID: id.New(), At: time.Now(), Label: label, Size: len(data)}
-	kept, dropped := checkpoint.Push(checkpoint.DecodeIndex(previous), cp, checkpoint.MaxEntries)
+	index := checkpoint.DecodeIndex(previous)
+	var replaced []checkpoint.Checkpoint
+	for _, old := range index {
+		if what.Repair != "" && old.Repair == what.Repair &&
+			(what.Latest || store.SameRecords([]byte(browserstore.GetString(ckptBlobPrefix+old.ID)), data)) {
+			replaced = append(replaced, old)
+		}
+	}
+	for _, old := range replaced {
+		index, _ = checkpoint.Remove(index, old.ID)
+	}
+	cp := checkpoint.Checkpoint{ID: id.New(), At: time.Now(), Label: what.Label, Size: len(data), Repair: what.Repair}
+	kept, dropped := checkpoint.Push(index, cp, checkpoint.MaxEntries)
 	checkpointCommit(map[string]string{
 		ckptBlobPrefix + cp.ID: string(data), ckptIndexKey: checkpoint.EncodeIndex(kept),
 	}, map[string]string{ckptIndexKey: previous}, func(err error) {
@@ -105,11 +160,41 @@ func SaveCheckpointThen(label string, done func(checkpointID string, err error))
 		}
 		// Eviction happens after the new snapshot is durable. A failed cleanup
 		// may retain an old encrypted blob, but cannot destroy the new checkpoint.
-		for _, old := range dropped {
+		for _, old := range append(dropped, replaced...) {
 			browserstore.Remove(ckptBlobPrefix + old.ID)
 		}
 		finish(cp.ID, nil)
 	})
+}
+
+// SaveWholeCheckpointThen stores a copy that has everything the open household has when done is called:
+// a copy during which something changed is deleted and made anew, up to three times. whole is false when
+// that did not work. goOn is asked each time a copy is finished; when it returns false, for example because
+// another household was opened, done is not called.
+func SaveWholeCheckpointThen(label string, goOn func() bool, done func(whole bool)) {
+	app := appstate.Default
+	if app == nil {
+		done(false)
+		return
+	}
+	var try func(left int)
+	try = func(left int) {
+		revision := app.Rev()
+		SaveCheckpointThen(label, func(id string, err error) {
+			changed := app.Rev() != revision
+			if err == nil && changed {
+				DeleteCheckpoint(id)
+			}
+			switch {
+			case !goOn():
+			case err == nil && changed && left > 0:
+				try(left - 1)
+			default:
+				done(err == nil && !changed)
+			}
+		})
+	}
+	try(3)
 }
 
 // HasCheckpoint reports whether cpID is still in the ring (its blob restorable).
@@ -122,24 +207,39 @@ func HasCheckpoint(cpID string) bool {
 }
 
 // RestoreCheckpoint replaces the live dataset with the snapshot saved under
-// cpID and reports success. The checkpoint itself is kept (a restore you can
-// re-restore), and the UI re-renders + persists.
-func RestoreCheckpoint(cpID string) bool {
+// cpID and reports success. When it fails, why is the text for the person. The
+// checkpoint itself is kept (a restore you can re-restore), and the UI
+// re-renders + persists.
+func RestoreCheckpoint(cpID string) (why string, ok bool) {
 	app := appstate.Default
 	if app == nil {
-		return false
+		return T("ckpt.restoreErr"), false
 	}
 	blob, ok := browserstore.Get(ckptBlobPrefix + cpID)
 	if !ok || blob == "" {
-		return false
+		return T("ckpt.restoreErr"), false
 	}
-	if err := app.ImportJSONWithBlobs([]byte(blob)); err != nil {
+	if err := app.ImportFile([]byte(blob)); err != nil {
 		app.Log().Error("checkpoint: restore failed", "err", err)
-		return false
+		return ReplaceFailure(err, T("ckpt.restoreErr")), false
 	}
 	BumpDataRevision()
 	RequestPersist()
-	return true
+	return "", true
+}
+
+// ReplaceFailure returns why another household was not put in place: text, unless err is about who may
+// do that.
+func ReplaceFailure(err error, text string) string {
+	switch {
+	case errors.Is(err, appstate.ErrReadOnly):
+		return T("replace.viewing")
+	case errors.Is(err, appstate.ErrMembersChange):
+		return T("replace.members")
+	case errors.Is(err, appstate.ErrSampleMembers):
+		return T("replace.sampleMembers")
+	}
+	return text
 }
 
 // DeleteCheckpoint removes one checkpoint (index entry + blob).

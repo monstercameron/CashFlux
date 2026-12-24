@@ -1,0 +1,484 @@
+// SPDX-License-Identifier: MIT
+
+package device
+
+import (
+	"bytes"
+	"context"
+	"encoding/binary"
+	"encoding/json"
+	"errors"
+	"slices"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/monstercameron/CashFlux/internal/backup"
+	"github.com/monstercameron/CashFlux/internal/cryptobox"
+	"github.com/monstercameron/CashFlux/internal/docfile"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/settings"
+	"github.com/monstercameron/CashFlux/internal/store"
+	"github.com/monstercameron/CashFlux/internal/workspace"
+)
+
+const (
+	// largest is the largest file that is read. The browser needs several times its size. Earlier
+	// versions read 100 times 1024 times 1024 bytes, and what they read stays readable.
+	largest      = 105 * docfile.MB
+	languagesKey = "cashflux:languages"
+)
+
+// incoming is a file that was read. Its datasets hold nothing that belongs to a device.
+type incoming struct {
+	settings.Incoming
+	books  []incomingBook
+	openID string // the workspace that was open when the backup was made
+	look   lookFile
+	texts  map[string]map[string]string
+}
+
+type incomingBook struct {
+	workspace.Workspace
+	ds store.Dataset
+}
+
+// Read is that of settings.Files.
+func (d *Device) Read(_ context.Context, _ string, data []byte, passphrase string) (settings.Incoming, error) {
+	return ask(d, func() (settings.Incoming, error) {
+		d.reads = nil
+		in, err := read(data, strings.TrimSpace(passphrase))
+		if err != nil {
+			return settings.Incoming{}, err
+		}
+		in.ID = newID()
+		books, err := d.books()
+		if err != nil {
+			return settings.Incoming{}, err
+		}
+		if in.Kind == settings.IncomingHousehold {
+			open, _ := books.Active()
+			in.books[0].Workspace = open
+		}
+		for i := range in.books {
+			book := &in.books[i]
+			known, ok := books.Get(book.ID)
+			if !ok || in.Kind == settings.IncomingWorkspace {
+				in.Added = append(in.Added, book.Name)
+				if d.guard != nil && !ok && in.Kind != settings.IncomingWorkspace {
+					need, err := d.fileNeedsOwner(d.comesBack(book.ID, book.ds, settings.ProblemFileMembers))
+					if err != nil {
+						return settings.Incoming{}, err
+					}
+					in.NeedsOwner = in.NeedsOwner || need
+				}
+				continue
+			}
+			open := book.ID == books.ActiveID
+			if d.guard != nil {
+				before, err := d.dataset(book.ID, open)
+				if err != nil {
+					return settings.Incoming{}, err
+				}
+				need, err := d.fileNeedsOwner(d.guarded(open, before, book.ds, settings.ProblemFileMembers))
+				if err != nil {
+					return settings.Incoming{}, err
+				}
+				in.NeedsOwner = in.NeedsOwner || need
+			}
+			size, err := d.size(book.ID, open)
+			if err != nil {
+				return settings.Incoming{}, err
+			}
+			in.Compare = append(in.Compare, compare(known.Name, size, contentsOf(book.ds)))
+		}
+		d.reads = &in
+		return in.Incoming, nil
+	})
+}
+
+// read finds out what data is by its first bytes.
+func read(data []byte, passphrase string) (incoming, error) {
+	switch {
+	case len(data) > largest:
+		return incoming{}, invalid("", settings.ProblemTooLarge, largest/docfile.MB)
+	case cryptobox.IsEnvelope(data):
+		sealed, ok := cryptobox.Parse(data)
+		if !ok {
+			return incoming{}, invalid("", settings.ProblemDamaged)
+		}
+		if passphrase == "" {
+			return incoming{}, invalid("passphrase", settings.ProblemNeedsPassphrase)
+		}
+		plain, err := unseal(sealed, passphrase)
+		if errors.Is(err, errPassphrase) {
+			return incoming{}, invalid("passphrase", settings.ProblemWrongPassphrase)
+		}
+		if err != nil || cryptobox.IsEnvelope(plain) {
+			return incoming{}, invalid("", settings.ProblemDamaged)
+		}
+		return read(plain, "")
+	case store.LooksLikeSQLiteFile(data):
+		ds, err := store.ImportSQLiteFile(data)
+		if err != nil {
+			return incoming{}, refusal(databaseVersion(data), err)
+		}
+		return household(ds), nil
+	}
+	data = bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))
+	switch text := bytes.TrimSpace(data); {
+	case bytes.HasPrefix(text, []byte("{")):
+		return readJSON(text)
+	case payments(text):
+		return incoming{Incoming: settings.Incoming{Kind: settings.IncomingTransactions}}, nil
+	}
+	return incoming{}, invalid("", settings.ProblemUnknown)
+}
+
+// refusal is what the person is told about a file with this schema version that cannot be read.
+func refusal(version int, err error) error {
+	switch {
+	case errors.Is(err, store.ErrRecoveryCopy): // its own number is one ahead of the app that wrote it
+		return invalid("", settings.ProblemUnknown)
+	case version > store.SchemaVersion:
+		return invalid("", settings.ProblemNewer)
+	case errors.Is(err, store.ErrNotCashFluxDatabase):
+		return invalid("", settings.ProblemUnknown)
+	}
+	return invalid("", settings.ProblemDamaged)
+}
+
+// databaseVersion reads the schema version from the head of a SQLite file.
+func databaseVersion(data []byte) int {
+	const at = 60
+	if len(data) < at+4 {
+		return 0
+	}
+	return int(binary.BigEndian.Uint32(data[at:]))
+}
+
+// datasetVersion reads the schema version of a dataset, or 0.
+func datasetVersion(raw []byte) int {
+	var probe struct {
+		SchemaVersion int `json:"schemaVersion"`
+	}
+	if json.Unmarshal(raw, &probe) != nil {
+		return 0
+	}
+	return probe.SchemaVersion
+}
+
+func household(ds store.Dataset) incoming {
+	return incoming{Incoming: settings.Incoming{Kind: settings.IncomingHousehold}, books: []incomingBook{{ds: portable(ds)}}}
+}
+
+// payments reports whether text looks like a list of payments from a bank.
+func payments(text []byte) bool {
+	start := text[:min(len(text), 4096)]
+	for range utf8.UTFMax - 1 { // the cut may be inside a character
+		if !utf8.Valid(start) && len(start) < len(text) {
+			start = start[:len(start)-1]
+		}
+	}
+	if !utf8.Valid(start) || bytes.ContainsRune(start, 0) {
+		return false
+	}
+	upper := bytes.ToUpper(start)
+	if bytes.HasPrefix(upper, []byte("OFXHEADER")) || bytes.Contains(upper, []byte("<OFX>")) || bytes.HasPrefix(upper, []byte("!TYPE:")) {
+		return true
+	}
+	first, rest, _ := bytes.Cut(start, []byte("\n"))
+	return len(rest) > 0 && bytes.ContainsAny(first, ",;\t")
+}
+
+func readJSON(text []byte) (incoming, error) {
+	var parts map[string]json.RawMessage
+	if json.Unmarshal(text, &parts) != nil {
+		return incoming{}, invalid("", settings.ProblemDamaged)
+	}
+	has := func(name string) bool { _, ok := parts[name]; return ok }
+	switch {
+	case has("datasets"):
+		return readBackup(text)
+	case has("bundle"):
+		return readBook(text)
+	case has("cashfluxLook"):
+		var look lookFile
+		if json.Unmarshal(text, &look) != nil {
+			return incoming{}, invalid("", settings.ProblemDamaged)
+		}
+		if look.CashFluxLook > 1 {
+			return incoming{}, invalid("", settings.ProblemNewer)
+		}
+		return incoming{Incoming: settings.Incoming{Kind: settings.IncomingLook}, look: look}, nil
+	case has("accounts") && has("transactions"), has("schemaVersion"):
+		ds, err := store.Import(text)
+		if err != nil {
+			return incoming{}, refusal(datasetVersion(text), err)
+		}
+		return household(ds), nil
+	}
+	texts := make(map[string]map[string]string)
+	if len(parts) > 0 && json.Unmarshal(text, &texts) == nil && languages(texts) {
+		return incoming{Incoming: settings.Incoming{Kind: settings.IncomingTexts}, texts: texts}, nil
+	}
+	return incoming{}, invalid("", settings.ProblemUnknown)
+}
+
+// languages reports whether every name can be the short one of a language, such as "de" or "pt-BR".
+func languages(texts map[string]map[string]string) bool {
+	for name, all := range texts {
+		short, _, _ := strings.Cut(name, "-")
+		if len(short) < 2 || len(short) > 3 || len(name) > 11 || len(all) == 0 || strings.ToLower(short) != short {
+			return false
+		}
+	}
+	return true
+}
+
+func readBackup(text []byte) (incoming, error) {
+	envelope, err := backup.UnmarshalEnvelope(text)
+	if err != nil {
+		if datasetVersion(text) > backup.EnvelopeSchemaVersion {
+			return incoming{}, invalid("", settings.ProblemNewer)
+		}
+		return incoming{}, invalid("", settings.ProblemDamaged)
+	}
+	var registry workspace.Registry
+	if envelope.WorkspaceRegistry != "" {
+		if err := json.Unmarshal([]byte(envelope.WorkspaceRegistry), &registry); err != nil {
+			return incoming{}, invalid("", settings.ProblemDamaged)
+		}
+	}
+	var out incoming
+	for i, raw := range envelope.Datasets {
+		ds, err := store.Import([]byte(raw))
+		if err != nil {
+			return incoming{}, refusal(datasetVersion([]byte(raw)), err)
+		}
+		ds = portable(withLook(ds, envelope.Appearance))
+		if len(registry.Workspaces) == 0 { // from before there were workspaces
+			return household(ds), nil
+		}
+		out.books = append(out.books, incomingBook{Workspace: registry.Workspaces[i], ds: ds})
+	}
+	out.Kind, out.Made, out.openID = settings.IncomingBackup, madeOn(out.books), registry.ActiveID
+	return out, nil
+}
+
+// withLook adds the look that earlier versions kept beside the households.
+func withLook(ds store.Dataset, look backup.Appearance) store.Dataset {
+	for name, value := range map[string]string{themeKey: look.Theme, prefsKey: look.Prefs} {
+		if value == "" || ds.SettingsKV[name] != "" {
+			continue
+		}
+		if ds.SettingsKV == nil {
+			ds.SettingsKV = make(map[string]string)
+		}
+		ds.SettingsKV[name] = value
+	}
+	return ds
+}
+
+// madeOn returns the day of the last thing that happened in the households, because a backup does not
+// say when it was made. It is zero without a history.
+func madeOn(books []incomingBook) time.Time {
+	var last time.Time
+	for _, book := range books {
+		for _, entry := range book.ds.AuditEntries {
+			if entry.At.After(last) {
+				last = entry.At
+			}
+		}
+	}
+	return last
+}
+
+func readBook(text []byte) (incoming, error) {
+	var file bookFile
+	if json.Unmarshal(text, &file) != nil {
+		return incoming{}, invalid("", settings.ProblemDamaged)
+	}
+	if file.Version > bookFileVersion {
+		return incoming{}, invalid("", settings.ProblemNewer)
+	}
+	raw := []byte(file.Bundle[datasetKey])
+	ds, err := store.Import(raw)
+	if err != nil {
+		return incoming{}, refusal(datasetVersion(raw), err)
+	}
+	ds = portable(withLook(ds, backup.Appearance{Prefs: file.Bundle[prefsKey]}))
+	name := strings.TrimSpace(file.Name)
+	if name == "" {
+		name = "Workspace"
+	}
+	return incoming{
+		Incoming: settings.Incoming{Kind: settings.IncomingWorkspace},
+		books:    []incomingBook{{Workspace: workspace.Workspace{ID: newID(), Name: name, Color: file.Color}, ds: ds}},
+	}, nil
+}
+
+// Accept is that of settings.Files.
+func (d *Device) Accept(ctx context.Context, incomingID string) (*settings.Copy, error) {
+	var kept *settings.Copy
+	err := d.do(ctx, "accept", func() error {
+		in := d.reads
+		if in == nil || in.ID != incomingID {
+			return kernel.ErrNotFound
+		}
+		var err error
+		switch in.Kind {
+		case settings.IncomingTransactions:
+			return invalid("", settings.ProblemUnknown)
+		case settings.IncomingLook:
+			err = d.takeLook(in.look)
+		case settings.IncomingTexts:
+			err = d.takeTexts(in.texts)
+		default:
+			kept, err = d.take(in)
+		}
+		if err == nil {
+			d.reads = nil
+		}
+		return err
+	})
+	return kept, err
+}
+
+func (d *Device) takeLook(look lookFile) error {
+	for name, part := range map[string]json.RawMessage{lookKey: look.Look, themeKey: look.Theme} {
+		var err error
+		if len(part) == 0 || string(part) == "null" {
+			err = d.app.DeleteSettingKV(name)
+		} else {
+			err = d.app.SetSettingKV(name, string(part))
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (d *Device) takeTexts(texts map[string]map[string]string) error {
+	all := make(map[string]map[string]string)
+	if raw, ok := d.app.GetSettingKV(languagesKey); ok && json.Unmarshal([]byte(raw), &all) != nil {
+		all = make(map[string]map[string]string)
+	}
+	for language, words := range texts {
+		if all[language] == nil {
+			all[language] = make(map[string]string)
+		}
+		for name, text := range words {
+			all[language][name] = text
+		}
+	}
+	return d.app.SetSettingKV(languagesKey, encode(all))
+}
+
+// take puts the households of a file in place. A copy of each one that is replaced is kept, and the
+// one of the open workspace is returned.
+func (d *Device) take(in *incoming) (*settings.Copy, error) {
+	books, err := d.books()
+	if err != nil {
+		return nil, err
+	}
+	here, err := d.open()
+	if err != nil {
+		return nil, err
+	}
+	openID := books.ActiveID
+	_, stays := in.find(openID)
+	if in.Kind == settings.IncomingWorkspace || in.Kind == settings.IncomingBackup && !stays && contentsOf(here).bare {
+		openID = in.openID
+		if in.Kind == settings.IncomingWorkspace {
+			openID = in.books[0].ID
+		}
+	}
+	values, keep := make(map[string]string), keeping{d: d, why: settings.CopyReplace}
+	leaving := openID != books.ActiveID
+	if leaving {
+		if err := d.leave(books.ActiveID, here, values); err != nil {
+			return nil, err
+		}
+	}
+	for _, book := range in.books {
+		if !books.Has(book.ID) {
+			if err := d.comesBack(book.ID, book.ds, settings.ProblemFileMembers); err != nil {
+				return nil, err
+			}
+			books = books.Add(book.ID, free(books, book.Name)).SetColor(book.ID, book.Color)
+			if book.ID != openID {
+				values[bookPrefix+book.ID] = bundled(nil, unconnected(book.ds))
+			}
+			continue
+		}
+		if err := d.replace(&keep, books, book, values); err != nil {
+			return nil, err
+		}
+	}
+	books = books.SetActive(openID)
+	values[booksKey] = encode(books)
+	if err := keep.into(values); err != nil {
+		return nil, err
+	}
+	if next, ok := in.find(openID); ok {
+		values[bookPrefix+openID] = ""
+		// It opens as a new workspace does: with the key and the connection of the one that is open now.
+		err = d.enter(adopt(next.ds, here), values)
+	} else if err = d.save(values); err == nil {
+		clear(d.sizes)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return keep.first(), nil
+}
+
+// replace keeps a copy of a workspace that is on the device and stages the one of the file.
+func (d *Device) replace(keep *keeping, books workspace.Registry, book incomingBook, values map[string]string) error {
+	known, _ := books.Get(book.ID)
+	open := book.ID == books.ActiveID
+	before, err := d.dataset(book.ID, open)
+	if err != nil {
+		return err
+	}
+	if err := d.guarded(open, before, book.ds, settings.ProblemFileMembers); err != nil {
+		return err
+	}
+	if err := keep.add(known, before, open); err != nil {
+		return err
+	}
+	if open {
+		return nil // enter puts it in place
+	}
+	bundle, err := d.bundle(book.ID)
+	if err != nil {
+		return err
+	}
+	values[bookPrefix+book.ID] = bundled(bundle, adopt(book.ds, before))
+	return nil
+}
+
+func (in *incoming) find(bookID string) (incomingBook, bool) {
+	at := slices.IndexFunc(in.books, func(b incomingBook) bool { return b.ID == bookID })
+	if at < 0 {
+		return incomingBook{}, false
+	}
+	return in.books[at], true
+}
+
+// fileNeedsOwner interprets a guard check during Read. Member-role refusals set NeedsOwner; viewer
+// refusals are enforced by Accept rather than blocking the preview.
+func (*Device) fileNeedsOwner(err error) (bool, error) {
+	if err == nil || errors.Is(err, kernel.ErrForbidden) {
+		return false, nil
+	}
+	var refused *kernel.InvalidError
+	if errors.As(err, &refused) && slices.ContainsFunc(refused.Problems, func(p kernel.Problem) bool {
+		return p.Code == settings.ProblemFileMembers
+	}) {
+		return true, nil
+	}
+	return false, err
+}

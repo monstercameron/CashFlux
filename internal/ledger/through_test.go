@@ -37,4 +37,10 @@ func TestBalanceAndClearedBalanceThroughCutoffAndFutureNet(t *testing.T) {
 	if err != nil || futCount != 1 || futDelta.Amount != 50_000 {
 		t.Fatalf("FutureNet = (%+v, %d, %v), want (50000, 1, nil)", futDelta, futCount, err)
 	}
+
+	// Zero cutoff means no future split: FutureNet must return zero and count 0.
+	zeroDelta, zeroCount, err := FutureNet(acct, txns, time.Time{})
+	if err != nil || zeroCount != 0 || !zeroDelta.Equal(money.Zero("USD")) {
+		t.Fatalf("FutureNet(zero) = (%+v, %d, %v), want (0 USD, 0, nil)", zeroDelta, zeroCount, err)
+	}
 }

@@ -21,14 +21,14 @@ import (
 // persisted configuration behind the month-close ritual.
 type SweepConfig struct {
 	// Enabled turns the month-close sweep ritual on.
-	Enabled bool
+	Enabled bool `json:"enabled"`
 	// BudgetIDs are the budgets that participate — only their leftovers are swept.
-	BudgetIDs []string
+	BudgetIDs []string `json:"budgetIds"`
 	// TargetGoalID is the goal the swept total is earmarked toward.
-	TargetGoalID string
+	TargetGoalID string `json:"targetGoalId"`
 	// SweptBudgetIDs are budget IDs already processed for the closed month.
 	// They are supplied by the state layer because this package is pure.
-	SweptBudgetIDs []string
+	SweptBudgetIDs []string `json:"-"`
 }
 
 // Participates reports whether a budget is in the sweep set.
@@ -156,7 +156,8 @@ func EvaluateSweep(budgets []domain.Budget, in ViewInput, cfg SweepConfig, membe
 }
 
 // EvaluateSweepWithMethodology evaluates the closed month while excluding
-// rollover, envelope-methodology, already-swept, saving, and non-monthly budgets.
+// rollover, envelope-methodology, already-swept, saving, and non-monthly budgets, and those that
+// started after the month.
 func EvaluateSweepWithMethodology(budgets []domain.Budget, in ViewInput, cfg SweepConfig, memberID string, householdMethod Methodology, goalAllowed func(string) bool) (SweepPlan, error) {
 	// Pooled rollover carries prior-period slack from every eligible budget.
 	// A sweep over that same remainder would allocate it a second time.
@@ -165,7 +166,7 @@ func EvaluateSweepWithMethodology(budgets []domain.Budget, in ViewInput, cfg Swe
 	}
 	var statuses []Status
 	for _, b := range ViewBudgets(budgets, memberID) {
-		if !cfg.eligibleForSweep(b, householdMethod) {
+		if !cfg.eligibleForSweep(b, householdMethod) || !b.EffectiveFrom.IsZero() && b.EffectiveFrom.After(in.Period.Anchor) {
 			continue
 		}
 		statuses = append(statuses, EvaluateViewBudget(b, in).Status)

@@ -29,13 +29,17 @@ const (
 type Milestone struct {
 	Key   string
 	Kind  Kind
+	ID    string // the goal's id (goal milestones); empty otherwise
 	Name  string // goal name (goal milestones); empty otherwise
 	Value int64  // net-worth rung (minor units), streak days, or kept-budget count
 }
 
+// Goal names a goal whose target is reached.
+type Goal struct{ ID, Name string }
+
 // Input is the pre-computed snapshot Detect reasons over.
 type Input struct {
-	ReachedGoals  []string  // names of goals whose target is fully covered
+	ReachedGoals  []Goal    // goals whose target is fully covered
 	NetWorthMinor int64     // current net worth, base-currency minor units
 	NoSpendDays   int       // current consecutive days with no expense
 	KeptBudgets   int       // budgets kept at/under limit for the last completed period
@@ -93,11 +97,11 @@ func highestRungBelow(netWorth int64) int64 {
 // versus a calm listing.
 func Detect(in Input) []Milestone {
 	var out []Milestone
-	for _, name := range in.ReachedGoals {
-		if name == "" {
+	for _, goal := range in.ReachedGoals {
+		if goal.Name == "" {
 			continue
 		}
-		out = append(out, Milestone{Key: "goal:" + name, Kind: KindGoalReached, Name: name})
+		out = append(out, Milestone{Key: "goal:" + goal.Name, Kind: KindGoalReached, ID: goal.ID, Name: goal.Name})
 	}
 	if rung := highestRungBelow(in.NetWorthMinor); rung > 0 {
 		out = append(out, Milestone{Key: "networth:" + strconv.FormatInt(rung, 10), Kind: KindNetWorth, Value: rung})

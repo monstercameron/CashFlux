@@ -1,0 +1,198 @@
+// SPDX-License-Identifier: MIT
+
+package design
+
+import (
+	"context"
+	"sync"
+
+	"github.com/monstercameron/GoWebFrameWerks/anim"
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+	"github.com/monstercameron/GoWebFrameWerks/web/observers"
+
+	"github.com/monstercameron/GoWebFrameWidgets/ds"
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
+)
+
+// The address says which drawer is open: OpenKey holds the id of a record, OpenNew for a new one, or
+// a word for a drawer that is not about a record.
+const (
+	OpenKey = "open"
+	OpenNew = "new"
+)
+
+// The words for the drawers that Filters and TimeShown bring along, and the ids of those. The
+// page's own Drawer ignores them.
+const (
+	openFilters = "filters"
+	filtersID   = "filters"
+	openTime    = "time"
+	timeID      = "time"
+	recordID    = "record"
+)
+
+// drawerFor returns the id of the drawer that a word of the address opens.
+func drawerFor(key string) string {
+	switch key {
+	case openFilters:
+		return filtersID
+	case openTime:
+		return timeID
+	}
+	return recordID
+}
+
+// DrawerOpts parameterises Drawer.
+type DrawerOpts struct {
+	// Key says which record is open, usually from the address. Empty means the drawer is closed.
+	Key rx.Getter[string]
+	// Ready holds the drawer back until its contents can be drawn, usually Data.Ready. The caret
+	// can only start in a field that is there when the drawer opens.
+	Ready rx.Getter[bool]
+	// Close clears the key.
+	Close func()
+	Title func(key string) kit.Text
+	Body  func(ctx context.Context, key string, close func()) h.Node
+	// id sets the drawers with the filters and the time apart from the one with a record.
+	id string
+}
+
+type drawerHoldKey struct{}
+type drawerNarrowKey struct{}
+
+// DrawerNarrow reports whether the drawer's owning viewport is below md, falling back to
+// observers.MatchMedia(ctx, ds.BelowMD) outside a Drawer.
+func DrawerNarrow(ctx context.Context) rx.Getter[bool] {
+	if narrow, ok := ctx.Value(drawerNarrowKey{}).(rx.Getter[bool]); ok && narrow != nil {
+		return narrow
+	}
+	return observers.MatchMedia(ctx, ds.BelowMD)
+}
+
+// drawerHold tracks saves and commands running inside an open drawer, so Escape, Cancel, or
+// clicking outside does not ask about unsaved changes or abort an in-flight save.
+type drawerHold struct{ active sync.Map }
+
+func (h *drawerHold) busy() bool {
+	if h == nil {
+		return false
+	}
+	busy := false
+	h.active.Range(func(_, fn any) bool {
+		busy = fn.(rx.Getter[bool])(rx.Untracked())
+		return !busy
+	})
+	return busy
+}
+
+func holdDrawerClose(ctx context.Context, busy rx.Getter[bool]) {
+	hold, ok := ctx.Value(drawerHoldKey{}).(*drawerHold)
+	if !ok || hold == nil || busy == nil {
+		return
+	}
+	hold.active.Store(&busy, busy)
+	rx.OnCleanup(ctx, func() { hold.active.Delete(&busy) })
+}
+
+// Drawer shows a record or a form beside the page, and from the bottom edge on a phone. Every way
+// to close it goes through Close, so that a form with unsaved changes can ask first and stay.
+func Drawer(ctx context.Context, o DrawerOpts) h.Node {
+	if o.id == "" {
+		o.id = recordID
+	}
+	hold := &drawerHold{}
+	narrow := observers.MatchMedia(ctx, ds.BelowMD)
+	open := rx.New(false)
+	shown := rx.New("") // stays while the drawer slides out
+	leaving := holdWhileLeaving(ctx)
+	rx.WatchSync(ctx, func(t *rx.Track) {
+		key := o.Key(t)
+		if o.Ready != nil && !o.Ready(t) || drawerFor(key) != o.id {
+			key = ""
+		}
+		if key != "" {
+			shown.Set(key)
+		} else if open.Peek() {
+			leaving()
+		}
+		open.Set(key != "")
+	})
+	return widgets.Drawer(ctx, widgets.DrawerOpts{
+		Edge: widgets.EdgeEnd, NarrowEdge: widgets.EdgeBottom, Height: widgets.SheetHeightTall,
+		SurfaceOpts: widgets.SurfaceOpts{
+			Common: kit.Common{ID: o.id}, Open: open, Width: widgets.WidthLg, Dismissible: true, CloseOnOutside: true,
+			BeforeClose: func(widgets.CloseReason) bool {
+				if hold.busy() {
+					return false
+				}
+				o.Close()
+				return false
+			},
+			Title: kit.Fn(func(t *rx.Track) string { return o.Title(shown.Get(t)).Getter(ctx)(t) }),
+			Body: func(ctx context.Context) h.Node {
+				bodyCtx := context.WithValue(context.WithValue(ctx, drawerHoldKey{}, hold), drawerNarrowKey{}, narrow)
+				return h.Div(startInForm(bodyCtx), h.Key(shown.Get, func(ctx context.Context, key string) h.Node {
+					return o.Body(context.WithValue(context.WithValue(ctx, drawerHoldKey{}, hold), drawerNarrowKey{}, narrow), key, o.Close)
+				}))
+			},
+		},
+	})
+}
+
+// holdWhileLeaving returns what a drawer calls when it closes. Until it is out of sight it keeps what
+// it shows, or a record that was just deleted would say on its way out that it no longer exists.
+func holdWhileLeaving(ctx context.Context) func() {
+	still, refresh := anim.MotionPreference(ctx), Use(ctx).refresh
+	return func() {
+		if still(rx.Untracked()) {
+			return
+		}
+		release := refresh.hold()
+		rx.OnCleanup(ctx, release)
+		rx.After(ctx, ds.Duration("--fw-duration-slow"), release)
+	}
+}
+
+// startInFirstField moves the caret from the close button, where the widget puts it, to the first
+// field. It waits until the drawer is open, because opening moves the focus. InitialFocus cannot
+// do this: it needs the field itself, which the form keeps to itself.
+func startInFirstField(ctx context.Context) h.Item {
+	return h.OnMount(func(_ context.Context, body *h.ElRef) {
+		rx.After(ctx, 0, func() { firstField(body).Focus() })
+	})
+}
+
+// startInForm does so in a drawer that is all form. A record is there to be read first: the caret
+// stays at its top, or the drawer would open scrolled down to a field at its end.
+func startInForm(ctx context.Context) h.Item {
+	return h.OnMount(func(_ context.Context, body *h.ElRef) {
+		rx.After(ctx, 0, func() {
+			if body.Find("[data-record]") == nil {
+				firstField(body).Focus()
+			}
+		})
+	})
+}
+
+// firstField is where filling in begins. Of radio buttons that is the chosen one, as with Tab, or the
+// arrow keys would start from another choice than the one that is made.
+func firstField(body *h.ElRef) *h.ElRef {
+	const radio = `input[type="radio"]`
+	first := body.Find("input, select, textarea")
+	if group := first.Closest(radio).Closest("fieldset"); group != nil {
+		if chosen := chosenIn(group); chosen != nil {
+			return chosen
+		}
+	}
+	return first
+}
+
+// Gone is shown in a drawer whose record no longer exists.
+func Gone(ctx context.Context, close func()) h.Node {
+	return EmptyState(ctx, widgets.EmptyOpts{
+		Compact: true, HeadingLevel: 3, Title: kit.Msg("web.gone.title"), Text: kit.Msg("web.gone.text"),
+		Actions: []widgets.Action{{ID: "close", Label: kit.Msg("web.gone.close"), Variant: kit.Secondary, OnClick: close}},
+	})
+}

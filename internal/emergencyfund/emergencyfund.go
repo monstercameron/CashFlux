@@ -94,21 +94,6 @@ func (s Sizing) TargetFor(level Level) money.Money {
 // flag and atom which work in minor units.
 func (s Sizing) TargetMinor(level Level) int64 { return s.TargetFor(level).Amount }
 
-// TrailingAverageMinor averages a slice of per-month essential-spend totals,
-// yielding 0 for an empty slice. It is the honest way to derive
-// EssentialSpendMonthlyMinor from a few whole months of history rather than a
-// single volatile month.
-func TrailingAverageMinor(monthly []int64) int64 {
-	if len(monthly) == 0 {
-		return 0
-	}
-	var sum int64
-	for _, m := range monthly {
-		sum += m
-	}
-	return sum / int64(len(monthly))
-}
-
 // DriftExceeds reports whether the freshly derived essential-month figure
 // differs from the basis the target was last set against by more than pct
 // percent (in either direction). It returns false when the prior basis is

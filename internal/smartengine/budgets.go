@@ -7,7 +7,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/smart"
 )
 
@@ -32,6 +31,7 @@ func b7Seasonal(in Input) []smart.Insight {
 	curStart := dateutil.MonthStart(in.Now)
 	// category -> per-month spend (base minor), only counting months with spend.
 	byCat := map[string][]int64{}
+	unknown := map[string]bool{} // categories with spending that has no exchange rate
 	for k := 1; k <= seasonalMonths; k++ {
 		s := dateutil.AddMonths(curStart, -k)
 		e := dateutil.AddMonths(curStart, -k+1)
@@ -47,7 +47,11 @@ func b7Seasonal(in Input) []smart.Insight {
 			if t.Date.Before(s) || !t.Date.Before(e) {
 				continue
 			}
-			month[t.CategoryID] += in.toBaseMinor(-t.Amount.Amount, t.Amount.Currency)
+			base, ok := in.inBase(-t.Amount.Amount, t.Amount.Currency)
+			if !ok {
+				unknown[t.CategoryID] = true
+			}
+			month[t.CategoryID] += base
 		}
 		for cat, v := range month {
 			byCat[cat] = append(byCat[cat], v)
@@ -56,7 +60,7 @@ func b7Seasonal(in Input) []smart.Insight {
 	names := categoryNames(in.Categories)
 	var out []smart.Insight
 	for cat, vals := range byCat {
-		if len(vals) < seasonalMinMonths {
+		if unknown[cat] || len(vals) < seasonalMinMonths {
 			continue
 		}
 		lo, hi := vals[0], vals[0]
@@ -82,7 +86,7 @@ func b7Seasonal(in Input) []smart.Insight {
 			Severity: smart.SeverityNudge,
 		}.
 			WithTitle("smart.b7.title", "%s spending is seasonal", name).
-			WithDetail("smart.b7.detail", "%s ranged from %s to %s/mo across recent months. A month-specific budget fits it better than a flat number.", name, hmoneyc(lo, in.Base), hmoneyc(hi, in.Base)).
+			WithDetail("smart.b7.detail", "%s ranged from %s to %s/mo across recent months. A month-specific budget fits it better than a flat number.", name, in.money(lo, in.Base), in.money(hi, in.Base)).
 			WithAmount(mny(hi-lo, in.Base)).
 			WithAction(smart.Action{Kind: smart.ActionNavigate, Route: "/budgets", RelatedType: "category", RelatedID: cat}.
 				WithLabel("smart.b7.action", "Open budgets")))
@@ -122,21 +126,21 @@ func b8SafeToSpend(in Input) []smart.Insight {
 			WithTitle("smart.b8.lowTitle", "Liquid cash is very low").
 			WithDetail("smart.b8.lowDetail",
 				"Your spendable cash is %s — well below the level needed to cover upcoming bills and goal contributions.",
-				hmoneyc(liquid, in.Base))}
+				in.money(liquid, in.Base))}
 	}
 	sev := smart.SeverityInfo
 	titleKey, titleFmt := "smart.b8.title", "%s is safe to spend"
-	titleArgs := []any{hmoneyc(safe, in.Base)}
+	titleArgs := []any{in.money(safe, in.Base)}
 	detailKey := "smart.b8.detail"
 	detailFmt := "After the bills still due this month (%s) and your goal contributions (%s), about %s of your %s liquid cash is genuinely free."
-	detailArgs := []any{hmoneyc(billsLeft, in.Base), hmoneyc(goalNeeds, in.Base),
-		hmoneyc(safe, in.Base), hmoneyc(liquid, in.Base)}
+	detailArgs := []any{in.money(billsLeft, in.Base), in.money(goalNeeds, in.Base),
+		in.money(safe, in.Base), in.money(liquid, in.Base)}
 	if safe < 0 {
 		sev = smart.SeverityWarn
 		titleKey, titleFmt, titleArgs = "smart.b8.tightTitle", "Spending is tight this month", nil
 		detailKey = "smart.b8.tightDetail"
 		detailFmt = "Your bills and goal contributions this month exceed liquid cash by %s — hold off on discretionary spending."
-		detailArgs = []any{hmoneyc(-safe, in.Base)}
+		detailArgs = []any{in.money(-safe, in.Base)}
 	}
 	ins := smart.Insight{
 		Feature:  "SMART-B8",
@@ -166,7 +170,7 @@ func b9PacingNudge(in Input) []smart.Insight {
 			continue
 		}
 		name := budgetName(b)
-		over := hmoneyc(pace.OverBy.Amount, pace.OverBy.Currency)
+		over := in.money(pace.OverBy.Amount, pace.OverBy.Currency)
 		out = append(out, smart.Insight{
 			Feature:  "SMART-B9",
 			Page:     smart.PageBudgets,
@@ -204,7 +208,7 @@ func b10UncoveredSpending(in Input) []smart.Insight {
 			Severity: smart.SeverityNudge,
 		}.
 			WithTitle("smart.b10.title", "%s has no budget yet", name).
-			WithDetail("smart.b10.detail", "You spend about %s/mo on %s with no budget covering it — adding one keeps it from slipping through.", hmoneyc(monthly, in.Base), name).
+			WithDetail("smart.b10.detail", "You spend about %s/mo on %s with no budget covering it — adding one keeps it from slipping through.", in.money(monthly, in.Base), name).
 			WithAmount(mny(monthly, in.Base)).
 			WithAction(smart.Action{Kind: smart.ActionNavigate, Route: "/budgets", RelatedType: "category", RelatedID: catID}.
 				WithLabel("smart.b10.action", "Add a budget")))
@@ -238,6 +242,7 @@ func budgetedCategories(bs []domain.Budget) map[string]bool {
 func (in Input) trailingExpenseByCategory() map[string]int64 {
 	curStart := dateutil.MonthStart(in.Now)
 	sum := map[string]int64{}
+	unknown := map[string]bool{} // some of it has no exchange rate
 	for k := 1; k <= trailingMonths; k++ {
 		s := dateutil.AddMonths(curStart, -k)
 		e := dateutil.AddMonths(curStart, -k+1)
@@ -245,10 +250,18 @@ func (in Input) trailingExpenseByCategory() map[string]int64 {
 			if t.IsTransfer() || !t.Amount.IsNegative() || t.Date.Before(s) || !t.Date.Before(e) {
 				continue
 			}
-			sum[t.CategoryID] += in.toBaseMinor(-t.Amount.Amount, t.Amount.Currency)
+			base, ok := in.inBase(-t.Amount.Amount, t.Amount.Currency)
+			if !ok {
+				unknown[t.CategoryID] = true
+			}
+			sum[t.CategoryID] += base
 		}
 	}
 	for k := range sum {
+		if unknown[k] {
+			delete(sum, k)
+			continue
+		}
 		sum[k] /= trailingMonths
 	}
 	return sum
@@ -274,8 +287,8 @@ func (in Input) goalMonthlyNeedsBase() int64 {
 		if g.Archived {
 			continue
 		}
-		needed, ok, err := goals.MonthlyNeeded(g, in.Now)
-		if err != nil || !ok {
+		needed, ok := in.asks(g)
+		if !ok {
 			continue
 		}
 		total += in.toBaseMinor(needed.Amount, needed.Currency)

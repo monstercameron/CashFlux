@@ -5,6 +5,7 @@ package assistantdata
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -282,7 +283,7 @@ func projectionSchedule(r domain.Recurring, asOf time.Time, days int) error {
 	}
 	due, end := r.NextDue, asOf.AddDate(0, 0, days)
 	for i := 0; i < 400 && !due.After(end); i++ {
-		next := r.Cadence.Next(due)
+		next := r.DueAfter(due)
 		if !next.After(due) {
 			return fmt.Errorf("account projection: recurring %q does not advance", r.ID)
 		}
@@ -587,12 +588,16 @@ func recurringDates(r domain.Recurring, from, before time.Time) ([]time.Time, er
 	var out []time.Time
 	for i := 0; i < 4000; i++ {
 		if !due.Before(before) {
+			for _, moved := range r.MovedIn(from, before.Add(-1)) {
+				out = append(out, dateutil.CalendarDayUTC(moved.Day))
+			}
+			slices.SortFunc(out, time.Time.Compare)
 			return out, nil
 		}
-		if !due.Before(from) {
+		if !due.Before(from) && !r.MovedAway(due) {
 			out = append(out, due)
 		}
-		next := dateutil.CalendarDayUTC(r.Cadence.Next(due))
+		next := dateutil.CalendarDayUTC(r.DueAfter(due))
 		if !next.After(due) {
 			return nil, fmt.Errorf("The recurring schedule is unavailable: its cadence does not advance.")
 		}
@@ -604,9 +609,5 @@ func recurringDates(r domain.Recurring, from, before time.Time) ([]time.Time, er
 	return out, nil
 }
 func validCadence(c domain.RecurringCadence) bool {
-	switch c {
-	case domain.CadenceDaily, domain.CadenceWeekly, domain.CadenceBiweekly, domain.CadenceMonthly, domain.CadenceSemimonthly, domain.CadenceQuarterly, domain.CadenceYearly:
-		return true
-	}
-	return false
+	return c.Known()
 }

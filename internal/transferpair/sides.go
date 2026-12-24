@@ -1,0 +1,136 @@
+// SPDX-License-Identifier: MIT
+
+package transferpair
+
+import (
+	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/money"
+)
+
+// WithOtherSides returns ids and, for each transfer among them, the id of the row that books the same
+// movement in the other account. Nothing is listed twice.
+//
+// A row that names a transfer group only ever goes with that group, whatever else looks like it. Rows
+// from before groups existed go together when they lie on the same day and move the same amount the
+// other way between the same two accounts. Amounts in two currencies are compared in the base
+// currency, when both have a rate.
+func WithOtherSides(all []domain.Transaction, ids []string, rates currency.Rates, accounts ...domain.Account) []string {
+	index := NewSides(all, rates, accounts...)
+	asked := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		asked[id] = true
+	}
+	seen := make(map[string]bool, len(ids))
+	out := make([]string, 0, len(ids))
+	for _, id := range ids {
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		out = append(out, id)
+		if other, ok := index.find(id, seen, asked); ok {
+			seen[other] = true
+			out = append(out, other)
+		}
+	}
+	return out
+}
+
+// OtherSide returns the row that books the same transfer as t in the other account.
+func OtherSide(t domain.Transaction, all []domain.Transaction, rates currency.Rates, accounts ...domain.Account) (domain.Transaction, bool) {
+	index := NewSides(all, rates, accounts...)
+	index.byID[t.ID] = t
+	return index.Of(t.ID)
+}
+
+// Sides finds the other side of any transfer without going through all rows for each. WithOtherSides
+// and OtherSide say what belongs together.
+type Sides struct {
+	rates    currency.Rates
+	accounts []domain.Account
+	byID     map[string]domain.Transaction
+	grouped  map[groupedSide]string
+	alike    map[alikeSide][]string
+}
+
+// groupedSide is one side of a transfer whose rows name their group.
+type groupedSide struct{ group, account, other string }
+
+// alikeSide is what tells the sides of a transfer without a group.
+type alikeSide struct {
+	account, other string
+	day            int64
+	amount         money.Money
+	out            bool
+}
+
+// NewSides returns the Sides of a household's transactions.
+func NewSides(all []domain.Transaction, rates currency.Rates, accounts ...domain.Account) Sides {
+	s := Sides{rates: rates, accounts: accounts, byID: make(map[string]domain.Transaction, len(all)),
+		grouped: map[groupedSide]string{}, alike: map[alikeSide][]string{}}
+	for _, t := range all {
+		s.byID[t.ID] = t
+		if !t.IsTransfer() {
+			continue
+		}
+		if t.TransferGroupID != "" {
+			s.grouped[groupedSide{t.TransferGroupID, t.AccountID, t.TransferAccountID}] = t.ID
+		} else if side, ok := s.side(t); ok {
+			s.alike[side] = append(s.alike[side], t.ID)
+		}
+	}
+	return s
+}
+
+// Of returns the row that books the same transfer as the given one in the other account.
+func (s Sides) Of(id string) (domain.Transaction, bool) {
+	other, ok := s.find(id, map[string]bool{id: true}, nil)
+	return s.byID[other], ok
+}
+
+// find returns the other side of a row that is not in seen yet. When several fit, one that was asked
+// for comes first: of two equal transfers on one day, a person who picked both sides of one keeps
+// the other.
+func (s Sides) find(id string, seen, asked map[string]bool) (string, bool) {
+	t, ok := s.byID[id]
+	if !ok || !t.IsTransfer() {
+		return "", false
+	}
+	if t.TransferGroupID != "" {
+		other, ok := s.grouped[groupedSide{t.TransferGroupID, t.TransferAccountID, t.AccountID}]
+		return other, ok && !seen[other]
+	}
+	side, ok := s.side(t)
+	if !ok {
+		return "", false
+	}
+	side.account, side.other, side.out = side.other, side.account, !side.out
+	first := ""
+	for _, other := range s.alike[side] {
+		if seen[other] {
+			continue
+		}
+		if asked[other] {
+			return other, true
+		}
+		if first == "" {
+			first = other
+		}
+	}
+	return first, first != ""
+}
+
+func (s Sides) side(t domain.Transaction) (alikeSide, bool) {
+	amount, err := t.Amount.AbsChecked()
+	if err != nil || t.TransferAccountID == "" {
+		return alikeSide{}, false
+	}
+	if s.rates.Base != "" {
+		if converted, err := s.rates.Convert(amount, s.rates.Base); err == nil {
+			amount = converted
+		}
+	}
+	return alikeSide{account: t.AccountID, other: t.TransferAccountID, day: t.Date.UnixNano(), amount: amount,
+		out: !isIncoming(t, s.accounts)}, true
+}

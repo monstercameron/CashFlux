@@ -1,0 +1,397 @@
+The exported API of internal/kernel/allocation. Written by: go run ./tools/kernelgate -update
+
+const AtTheMost
+const ByAccess
+const ByDebt
+const ByGoal
+const ByInterest
+const BySafe
+const CaseEmpty
+const CaseLeftOut
+const CaseMany
+const CaseNext
+const CaseNone
+const CaseOne
+const CaseTwo
+const Cash
+const Chosen
+const ConcernGoals
+const ConcernKeep
+const ConcernShort
+const ConcernSpoken
+const Debt
+const Each
+const Goal
+const InterestFree
+const Investment
+const Locked
+const MaybeDebt
+const MixBalanced
+const MixDebt
+const MixGoals
+const MixPlan
+const MixReturns
+const MixSafety
+const NoInterest
+const NoRate
+const Order
+const PaysOff
+const ProblemAmount
+const ProblemFixed
+const ProblemFree
+const ProblemFrom
+const ProblemMix
+const ProblemMixName
+const ProblemMost
+const ProblemNothing
+const ProblemPoints
+const ProblemWeights
+const Reaches
+const SetAside
+const ShortAside
+const ShortBills
+const ShortGoals
+const ShortKeep
+const Stay
+const Transfer
+func Invariants() []kernel.Hook
+func New(k *kernel.Kernel) API
+func NewOld(k *kernel.Kernel) OldAPI
+func Reactions() []kernel.Hook
+type API interface {
+// Sources returns the accounts money can be shared out from: cash and savings accounts in use
+// that are not protected (Rules.NeverFromIDs) and belong to the member or to everybody. The one
+// with the most free money comes first. An empty memberID means the whole household.
+Sources(ctx context.Context, memberID string) ([]Source, error)
+// Plan ranks the places and, when Ask has an amount, splits it over them. It saves nothing.
+// It never refuses an amount because it is too large: Plan.Concern then says what is in the way.
+Plan(ctx context.Context, ask Ask) (Plan, error)
+// Trial returns a plan with everything the amount of one of its places could be. It saves nothing.
+// An amount for that place in Ask.Fixed does not count.
+Trial(ctx context.Context, ask Ask, placeID string) (Trial, error)
+// Rules returns how money is shared and what can be chosen instead.
+Rules(ctx context.Context) (RulesForm, error)
+
+// Share carries out the split that Plan returns for the same Ask. What goes to a goal is set
+// aside for it in the account the money is in, exactly as Goals does it. What goes to a debt or
+// another account becomes a Waiting transfer. What stays where it is changes nothing, and no
+// transaction is ever added. The same Share.ID twice changes nothing the second time.
+//
+// It reports kernel.ErrConflict when the split is no longer the one that was seen, and refuses
+// with ProblemAmount, ProblemFrom, ProblemFree, ProblemFixed or ProblemNothing.
+Share(ctx context.Context, share Share) (kernel.Receipt, error)
+// Transferred takes a transfer off the list because it was made. It adds no transaction. A
+// transfer to the same place, dated on or after Waiting.Since, does the same by itself when it is
+// added: for the one with exactly its amount in Waiting.Arrives, or else for the oldest ones as
+// long as its money lasts.
+Transferred(ctx context.Context, id string, stamp kernel.Stamp) (kernel.Receipt, error)
+// Forget takes a transfer off the list because it will not be made. The money is free again.
+Forget(ctx context.Context, id string, stamp kernel.Stamp) (kernel.Receipt, error)
+
+// LeaveOut keeps a place out of every plan until it is brought back with out false. It refuses
+// a place that does not exist with kernel.ErrNotFound.
+LeaveOut(ctx context.Context, placeID string, out bool) (kernel.Receipt, error)
+// SetRules replaces the rules of the household. It refuses with ProblemWeights, ProblemPoints,
+// ProblemMost, ProblemMix or ProblemFrom, and reports kernel.ErrConflict for an old stamp.
+SetRules(ctx context.Context, rules Rules) (kernel.Receipt, error)
+// AddMix saves weights under a name and chooses them. It refuses with ProblemMixName and
+// ProblemWeights. Mix.ID comes from kernel.NewID.
+AddMix(ctx context.Context, mix Mix) (kernel.Receipt, error)
+// RemoveMix deletes a mix of the household's own. When it was the chosen one, its weights stay
+// in use as Rules.Weights without a name. A built-in mix is refused with ProblemMix.
+RemoveMix(ctx context.Context, id string, stamp kernel.Stamp) (kernel.Receipt, error)
+}
+type Ask struct {
+// Amount is what to share out, in the currency of the source. Nil only ranks the places. Zero
+// and less count as nil.
+Amount*money.Money
+// FromAccountID is where the money is. Empty, or an account that is no source, means the first
+// of Sources.
+FromAccountIDstring
+// MemberID leaves only the places and sources of this member and of everybody. Empty means the
+// whole household.
+MemberIDstring
+// Fixed are amounts the person chose, by place, in the currency of Amount. They count before
+// everything else. The other places share the rest. One for the source does not count when the
+// source is no place.
+Fixedmap[string]money.Money
+}
+type Case string
+type Choice struct{ ID, Name string }
+type Concern struct {
+KindConcernKind
+// Amount is what is missing, needed or left; see the kinds.
+Amountmoney.Money
+// Until is the last day that counts, for ConcernSpoken.
+Untiltime.Time
+// Use is the largest amount without this concern, in the currency of the source. Nil when there
+// is none above zero, and for ConcernGoals.
+Use*money.Money
+}
+type ConcernKind string
+type Criterion string
+type Does string
+type Fit struct {
+MixIDstring
+// Rate is the highest one, for MixDebt. Count is three for MixSafety, and for MixGoals how many
+// goals are nearly reached.
+Rate*money.Rate
+Countint
+}
+type Full string
+type Kind string
+type LeftOut struct {
+ID, RecordID, Namestring
+KindKind
+WhyWhy
+// Until is the last day it is locked, Currency what has no exchange rate.
+Untiltime.Time
+Currencystring
+// DebtID and Debt are the account and the name of the debt, for MaybeDebt.
+DebtID, Debtstring
+}
+type Line struct {
+ByCriterion
+Points, Weightint
+}
+type Mix struct {
+IDstring
+// Name is empty for a built-in mix, and so is Stamp.
+Namestring
+Stampkernel.Stamp
+WeightsWeights
+}
+type Old struct {
+// Plan has no Places when no weight counts.
+Plan
+// Unreadable says that a field is no amount, and nothing is split then.
+Unreadablebool
+// Amount, Reserve, Most and Shared are in minor units of the main currency. Shared is Amount less
+// Reserve, and Kept is what no place gets of Amount.
+Amount, Reserve, Most, Shared, Keptint64
+// Goals and Transfers count the places that get something, and ToGoals and ToMove add it up.
+// What stays where it is counts in neither.
+Goals, Transfersint
+ToGoals, ToMovemoney.Money
+// Refused says why Carry would refuse; nil when it would not.
+Refusederror
+// Yearly has the lines of Plan.Compare, and debts without interest after them.
+Yearly[]OldYearly
+// Apart is the difference between the first two lines of Yearly, nil without two amounts. Near
+// says that it is so small that either is fine.
+Apart*money.Money
+Nearbool
+}
+type OldAPI interface {
+// Look is API.Plan with the weights, the split and the limit that are on the screen in place of
+// the household's rules. It saves nothing.
+Look(ctx context.Context, ask OldAsk) (Old, error)
+// Carry is API.Share for what Look showed.
+Carry(ctx context.Context, id string, ask OldAsk, seen kernel.Stamp) (kernel.Receipt, error)
+}
+type OldAsk struct {
+MemberIDstring
+// Amount, Reserve and Most are as typed. Reserve is taken off Amount.
+Amount, Reserve, Moststring
+Weightsdomain.AllocationProfile
+Fillbool
+}
+type OldYearly struct {
+Yearly
+// Takes is what the place can take when that is less than Shared.
+Takes*money.Money
+}
+type Opening struct {
+CaseCase
+First, Second*Place
+Moreint
+Missing[]string
+}
+type Place struct {
+// ID is "account:" or "goal:" and RecordID, the id of the account or goal.
+ID, RecordID, Namestring
+KindKind
+DoesDoes
+// Rate is what a debt costs or an account earns in a year, 0.22 for 22%. Nil when it is not
+// known, and for goals. A savings account earns its yield, else its expected return.
+Rate*money.Rate
+// Highest says that no other place has a higher rate.
+Highestbool
+// Lacks is what a debt still owes or a goal still needs, in the currency of the place. It counts
+// what is set aside and what waits to be transferred. Nil for accounts.
+Lacks*money.Money
+// Goals are the active goals that pay off this debt, in the order of the household's goals.
+Goals[]Choice
+// Monthly is a goal's part of a month, as Goals has it, and Day the last day it has. Nil and
+// zero without a day. A debt has those of the first of Goals.
+Monthly*money.Money
+Daytime.Time
+// InPlan says that the place serves the step that Fix my finances stands on, and that this is why
+// it comes where it does. Only with MixPlan.
+InPlanbool
+// Gets is what it gets, in the currency of Plan.Amount, and Arrives the same in its own
+// currency. Both are nil without an amount.
+Gets, Arrives*money.Money
+// Most is the most it can take of this amount, in the currency of Plan.Amount. Nil without a
+// limit.
+Most*money.Money
+// Yearly is the interest that Gets saves or earns in a year, rounded to whole units. Nil when it
+// is less than one, without a rate and without an amount.
+Yearly*money.Money
+// Full says why it gets no more than it does; empty when it could take more.
+FullFull
+// Fixed says that a person chose the amount.
+Fixedbool
+// Score is what decides the order, from 0 to 100: the average of Lines, each counted with its
+// weight and rounded half up. The first place need not have the highest score when it is InPlan.
+Scoreint
+Lines[]Line
+}
+type Plan struct {
+// Today is the household's day, for writing dates.
+Todaytime.Time
+// Stamp changes whenever the split, a limit or a reason would come out differently.
+Stampkernel.Stamp
+// CanEdit is false for a member who may only look. CanShare says that Share would accept this
+// plan: the member may edit, there is an amount, it is free, and a place takes some of it.
+CanEdit, CanSharebool
+Members[]Choice
+// Source is where the money is. It is nil when the household has no source.
+Source*Source
+// Amount is what is shared out; nil when the Ask had none.
+Amount*money.Money
+// Available is what the page offers to fill in, in the currency of the source: Spendable, or
+// Source.Free when that is less.
+Availablemoney.Money
+// Spendable is what Home says the household can spend, in the household's main currency, and zero
+// when that is below zero. It covers all accounts and members, whatever was asked.
+Spendablemoney.Money
+// Short says why Spendable is zero when something is missing. Nil when nothing is.
+Short*Short
+// Rest is what no place takes. The amounts of all Places and Rest add up to Amount exactly.
+Restmoney.Money
+// Over is how much more the Fixed amounts are than Amount. Nil when they fit.
+Over*money.Money
+OpeningOpening
+// Step is the step of Fix my finances that money goes to first. It is nil with every mix but
+// MixPlan, and when all steps are done.
+Step*Step
+// Concern is the one thing to know before sharing out; nil when there is none.
+Concern*Concern
+// Places are the ones that can take money, first the one that comes first.
+Places[]Place
+// Close is the difference in interest over a year between the first two places, when both have a
+// rate and it is so small that either is fine: at most 10 in the household's main currency. It
+// is worked out as in Compare. Nil otherwise, and without an amount.
+Close*money.Money
+// Compare is what the whole amount would earn or save in a year at each place with a rate, the
+// most first, then the places without one. A place that cannot take the whole amount counts with
+// what it can take. Empty without an amount.
+Compare[]Yearly
+LeftOut[]LeftOut
+// Waiting are the transfers still to be made, the newest first, whatever was asked. Only the
+// member filter applies.
+Waiting[]Waiting
+// Rules says how the money is shared. Keep is the one amount of cash the household wants to keep
+// (it is changed in Bills); nil when it keeps none.
+RulesRules
+// MixName is the name of a mix of the household's own; empty for a built-in one.
+MixNamestring
+Keep*money.Money
+}
+type Points struct {
+KindKind
+Safe, Accessint
+}
+type Rules struct {
+Stampkernel.Stamp
+// MixID is one of the built-in mixes, the id of a mix of the household's own, or empty for
+// weights without a name. Weights counts only then. Until somebody chooses, it is MixPlan.
+MixIDstring
+WeightsWeights
+SplitSplit
+// Most is what one place gets at the most, in the household's main currency. Nil sets no limit.
+Most*money.Money
+// NeverFromIDs are the accounts that no money may be taken from.
+NeverFromIDs[]string
+// Points say how safe money is at each kind of place and how easy it is to get back. They have
+// one entry for each kind. At first: cash 100 and 100, investments 40 and 70, debts 100 and 0,
+// goals 80 and 60.
+Points[]Points
+}
+type RulesForm struct {
+RulesRules
+// CanEdit is false for a member who may only look.
+CanEditbool
+// Mixes are the built-in ones in the order above, then the household's own by name.
+Mixes[]Mix
+// Fits is the mix that suits the household, for one good reason; nil without one.
+Fits*Fit
+// Accounts are the cash and savings accounts in use, protected ones too, in the order of Accounts.
+Accounts[]Choice
+// Currency is the household's main one, for Rules.Most.
+Currencystring
+Keep*money.Money
+}
+type Share struct {
+// ID comes from kernel.NewID when the person starts to check the split.
+IDstring
+AskAsk
+// Stamp is Plan.Stamp of the split that was seen.
+Stampkernel.Stamp
+}
+type Short struct {
+KindShortKind
+// Amount is above zero, in the household's main currency.
+Amountmoney.Money
+}
+type ShortKind string
+type Source struct {
+AccountID, Namestring
+// Free is the balance at the end of today, less what goals have set aside there, less what
+// still has to be transferred from it, less the account's bills until the end of the month. It
+// is in the currency of the account and never negative.
+Freemoney.Money
+}
+type Split string
+type Step struct {
+// Kind is a fixplan.StepKind. It stands in the addresses of that page.
+Kindstring
+// Ask says that nobody knows yet whether the step is done, because its question has no answer. No
+// place is InPlan then, and the page can offer to answer it.
+Askbool
+}
+type Stop struct {
+Amountmoney.Money
+// Plan is API.Plan for the same Ask with Amount among Ask.Fixed, so that its Stamp is good for
+// Share.
+PlanPlan
+}
+type Trial struct {
+PlaceIDstring
+// Now is the index of the stop with what the place gets when nobody chose an amount for it.
+Nowint
+// Stops go from nothing to the most the place can take beside the other amounts in Ask.Fixed, in
+// round steps. What it gets now is one of them. There are 53 at most, and none without an amount and
+// for a place that is unknown or can take nothing.
+Stops[]Stop
+}
+type Waiting struct {
+IDstring
+Stampkernel.Stamp
+// AccountID and Name are where it goes. FromAccountID and From are empty for entries of older
+// versions, which did not know where the money is.
+AccountID, Namestring
+FromAccountID, Fromstring
+// Amount is in the currency of the source and Arrives in the one of the place, at the rate of
+// the day it was shared out.
+Amount, Arrivesmoney.Money
+Sincetime.Time
+}
+type Weights struct{ Interest, Safe, Access, Debt, Goal int }
+type Why string
+type Yearly struct {
+PlaceID, Namestring
+// Amount is in the currency of Plan.Amount and rounded to whole units; nil without a rate.
+Amount*money.Money
+}

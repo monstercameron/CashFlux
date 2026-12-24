@@ -59,7 +59,7 @@ func TestPrimaryNetWorthHeroAccountsAvailabilityTransitions(t *testing.T) {
 		_ = uistate.UseDataRevision().Get()
 		lens = uistate.UseActiveScope()
 		s := app.Settings()
-		return Div(ui.CreateElement(dashboardHero), ui.CreateElement(acctSummaryWidget, acctSummaryProps{
+		return Div(ui.CreateElement(heroOfTheDay), ui.CreateElement(acctSummaryWidget, acctSummaryProps{
 			App: app, Base: "USD", Rates: currency.Rates{Base: "USD", Rates: s.FXRates}}))
 	}))
 	lens.Set(scope.ReportScope{})
@@ -80,7 +80,7 @@ func TestPrimaryNetWorthHeroAccountsAvailabilityTransitions(t *testing.T) {
 			t.Fatalf("missing partial disclosure %s: %s", id, f.Text())
 		}
 	}
-	settings.FXRates = map[string]float64{"EUR": 2}
+	settings.FXRates = currency.Quotes(map[string]float64{"EUR": 2})
 	if err := app.PutSettings(settings); err != nil {
 		t.Fatal(err)
 	}
@@ -99,21 +99,13 @@ func TestPrimaryNetWorthHeroAccountsAvailabilityTransitions(t *testing.T) {
 	}
 	uistate.BumpDataRevision()
 	f.Stabilize()
-	for _, id := range []string{"hero-networth-value", "acct-networth-value"} {
-		assertFigure(id, "—")
-	}
-	for _, id := range []string{"hero-networth-note", "acct-networth-note"} {
-		node := byTestID(f, noteTag(id), id)
-		if node == nil || !strings.Contains(node.Text(), "unavailable") || strings.Contains(node.Text(), "Private") {
+	assertFigure("acct-networth-value", "—")
+	for tag, id := range map[string]string{"p": "dashboard-unavailable", noteTag("acct-networth-note"): "acct-networth-note"} {
+		node := byTestID(f, tag, id)
+		if node == nil || strings.Contains(node.Text(), "Private") || byTestID(f, "div", "hero-networth-value") != nil {
 			t.Fatalf("fatal balance was not safely disclosed: %s", f.Text())
 		}
 	}
-	// A scope change excludes the invalid account without changing the ledger.
-	lens.Set(scope.ReportScope{AccountIDs: []string{bank.ID}})
-	f.Stabilize()
-	assertFigure("hero-networth-value", "100.00")
-	assertFigure("acct-networth-value", "—")
-	lens.Set(scope.ReportScope{})
 	bank.OpeningBalance, debt.OpeningBalance = money.Zero("USD"), money.Zero("EUR")
 	for _, account := range []domain.Account{bank, debt} {
 		if err := app.PutAccount(account); err != nil {
@@ -139,8 +131,8 @@ func TestPrimaryNetWorthCacheSeparatesRatesScopeAndApp(t *testing.T) {
 		}
 	}
 	missing := netWorthSnapshot(app, app.Accounts(), nil, currency.Rates{Base: "USD"})
-	full := netWorthSnapshot(app, app.Accounts(), nil, currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}})
-	changed := netWorthSnapshot(app, app.Accounts(), nil, currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 3}})
+	full := netWorthSnapshot(app, app.Accounts(), nil, currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})})
+	changed := netWorthSnapshot(app, app.Accounts(), nil, currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 3})})
 	scoped := netWorthSnapshot(app, accounts[:1], nil, currency.Rates{Base: "USD"})
 	if !missing.Partial || !full.Complete() || full.Net.Amount != 500 || changed.Net.Amount != 700 || !scoped.Complete() || scoped.Net.Amount != 100 {
 		t.Fatalf("cache reused incompatible rates or account set: %+v %+v %+v %+v", missing, full, changed, scoped)
@@ -152,7 +144,7 @@ func TestPrimaryNetWorthCacheSeparatesRatesScopeAndApp(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	zero := netWorthSnapshot(other, other.Accounts(), nil, currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 2}})
+	zero := netWorthSnapshot(other, other.Accounts(), nil, currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 2})})
 	if !zero.Complete() || zero.Net.Amount != 0 {
 		t.Fatalf("another app reused cached household money: %+v", zero)
 	}
@@ -190,7 +182,6 @@ func TestPrimaryAssistantNetWorthAvailabilityInSharedContext(t *testing.T) {
 			el, ok := markdown[key]
 			if !ok {
 				el = js.Global().Get("Object").New()
-				el.Set("innerHTML", "")
 				el.Set("textContent", "")
 				el.Set("dataset", js.Global().Get("Object").New())
 				markdown[key] = el
@@ -232,23 +223,15 @@ func TestPrimaryAssistantNetWorthAvailabilityInSharedContext(t *testing.T) {
 	composer.Set("value", "Can I afford $500?")
 	byTestID(f, "button", "assistant-send").Click()
 	f.Stabilize()
-	renderedUnavailable := false
+	// What can be paid depends on the cash there is and not on net worth, so a debt without a rate is
+	// not in the way.
+	answered := false
 	for _, el := range markdown {
-		body := el.Get("innerHTML").String()
-		if body == "" {
-			body = el.Get("textContent").String()
-		}
-		if strings.Contains(body, uistate.T("insights.affordNetWorthUnavailable")) {
-			renderedUnavailable = true
-		}
+		body := el.Get("textContent").String()
+		answered = answered || strings.Contains(body, "Not now. To pay $500.00,")
 	}
-	if !renderedUnavailable {
-		t.Fatalf("partial net worth did not explain why affordability is unavailable: %s", f.Text())
-	}
-	for _, node := range f.AllByTag("div") {
-		if node.Attr("data-cf") == "afford-result" {
-			t.Fatal("partial net worth produced an affordability recommendation")
-		}
+	if !answered {
+		t.Fatalf("a debt without a rate is in the way of what can be paid: %s", f.Text())
 	}
 	debt.OpeningBalance = money.New(-1000, "GBP")
 	if err := app.Store().PutAccount(debt); err != nil {
@@ -263,7 +246,7 @@ func TestPrimaryAssistantNetWorthAvailabilityInSharedContext(t *testing.T) {
 	if err := app.PutAccount(debt); err != nil {
 		t.Fatal(err)
 	}
-	settings.FXRates = map[string]float64{"EUR": 2}
+	settings.FXRates = currency.Quotes(map[string]float64{"EUR": 2})
 	if err := app.PutSettings(settings); err != nil {
 		t.Fatal(err)
 	}
@@ -302,7 +285,7 @@ func TestPrimaryNotificationNetWorthWinRequiresCompleteTotal(t *testing.T) {
 	if strings.Contains(f.Text(), "Net worth") || !strings.Contains(f.Text(), goal.Name) {
 		t.Fatalf("partial net worth falsely celebrated or hid independent win: %s", f.Text())
 	}
-	settings.FXRates = map[string]float64{"EUR": 2}
+	settings.FXRates = currency.Quotes(map[string]float64{"EUR": 2})
 	if err := app.PutSettings(settings); err != nil {
 		t.Fatal(err)
 	}

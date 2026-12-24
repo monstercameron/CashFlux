@@ -5,62 +5,118 @@
 package uistate
 
 import (
-	"github.com/monstercameron/GoWebComponents/v8/state"
+	"encoding/json"
+	"errors"
+	"fmt"
+
+	"github.com/monstercameron/CashFlux/internal/appstate"
+	"github.com/monstercameron/CashFlux/internal/browserstore"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
+	"github.com/monstercameron/CashFlux/internal/kernel/household"
+	"github.com/monstercameron/CashFlux/internal/memberrole"
+	"github.com/monstercameron/CashFlux/internal/store"
 )
 
+// Both are kept in the browser and not in the dataset: they say something about this device, and the
+// dataset goes to others.
 const (
-	activeIdentityAtomID = "household:activeIdentity"
-	activeIdentityStore  = "cashflux:active-identity"
+	activeIdentityStore = "cashflux:active-identity"
+	memberPINsStore     = "cashflux:member-pins"
 )
 
-// UseActiveIdentity returns the shared atom that tracks which household member
-// is currently OPERATING the app — i.e. whose role governs what actions are
-// permitted. This is distinct from UseActiveMember, which is a view-filter
-// (whose data is shown). An empty string means no identity is set yet; callers
-// should treat that the same as the Owner (permissive fallback) until the atom
-// is wired to real member data. The value is persisted so it survives reloads.
-//
-// Identity vs filter:
-//   - ActiveIdentity = "who is acting" (role enforcement, write gating)
-//   - ActiveMember   = "whose data is shown" (view scoping, display filter)
-//
-// The two may or may not be equal; they are managed independently.
-func UseActiveIdentity() state.Atom[string] {
-	a := state.UseAtom(activeIdentityAtomID, loadActiveIdentity())
-	capturedActiveIdentity = a
-	activeIdentityCaptured = true
-	return a
-}
+// memberDevice keeps who is using the app, and the PINs, in the browser's protected storage.
+type memberDevice struct{}
 
-var (
-	capturedActiveIdentity state.Atom[string]
-	activeIdentityCaptured bool
-)
+var _ household.Device = memberDevice{}
 
-// SetActiveIdentity changes the active-identity member from outside a component
-// render (e.g. the identity-switcher callback) and persists the choice. No-op
-// until UseActiveIdentity has been called at least once.
-func SetActiveIdentity(memberID string) {
-	if !activeIdentityCaptured {
-		return
+// Chosen implements household.Device.
+func (memberDevice) Chosen() (string, error) { return protected(activeIdentityStore) }
+
+// Choose implements household.Device.
+func (memberDevice) Choose(personID string) error {
+	if _, err := protected(activeIdentityStore); err != nil {
+		return err
 	}
-	capturedActiveIdentity.Set(memberID)
-	PersistActiveIdentity(memberID)
+	browserstore.Set(activeIdentityStore, personID)
+	return nil
 }
 
-// PersistActiveIdentity saves the active-identity member ID to the KV store.
-func PersistActiveIdentity(memberID string) {
-	kvSet(activeIdentityStore, memberID)
+// PINs implements household.Device.
+func (memberDevice) PINs() (map[string]household.PIN, error) {
+	pins := map[string]household.PIN{}
+	raw, err := protected(memberPINsStore)
+	if err != nil || raw == "" {
+		return pins, err
+	}
+	if err := json.Unmarshal([]byte(raw), &pins); err != nil {
+		return nil, fmt.Errorf("uistate: the saved PINs are damaged: %w", err)
+	}
+	if pins == nil {
+		return nil, errors.New("uistate: the saved PINs are damaged")
+	}
+	return pins, nil
 }
 
-// ActiveIdentityID returns the currently persisted active-identity member ID
-// (or "" when none has been set). This can be read outside a component render.
-func ActiveIdentityID() string {
-	return loadActiveIdentity()
+// KeepPINs implements household.Device.
+func (memberDevice) KeepPINs(pins map[string]household.PIN) error {
+	raw, err := json.Marshal(pins)
+	if err != nil {
+		return fmt.Errorf("uistate: keep PINs: %w", err)
+	}
+	browserstore.Set(memberPINsStore, string(raw))
+	return nil
 }
 
-// loadActiveIdentity reads the saved identity from the KV store, defaulting to
-// "" (no override — Owner permissive fallback applies in appstate).
-func loadActiveIdentity() string {
-	return kvGet(activeIdentityStore)
+// protected reads a value, which the browser store refuses with a panic while it is locked or when the
+// value cannot be opened.
+func protected(key string) (value string, err error) {
+	defer func() {
+		if failure := recover(); failure != nil {
+			var record *browserstore.RecordError
+			if cause, ok := failure.(error); !ok || !errors.As(cause, &record) {
+				panic(failure)
+			}
+			err = record
+		}
+	}()
+	return browserstore.GetString(key), nil
+}
+
+// Actor returns who is using the app on this device and what they may do.
+func Actor() kernel.Actor { return apphost.Acting(appstate.Default, memberDevice{}) }
+
+// RoleIn returns what the person using the app on this device may do in the household with these members.
+func RoleIn(members []domain.Member) domain.MemberRole {
+	pins, err := memberDevice{}.PINs()
+	if err != nil {
+		return domain.RoleViewer
+	}
+	chosen, err := memberDevice{}.Chosen()
+	if err != nil {
+		return domain.RoleViewer
+	}
+	_, role := memberrole.Acting(members, chosen, func(id string) bool { _, ok := pins[id]; return ok })
+	return role
+}
+
+// ActiveIdentityID returns the id of the person using the app, or "" when nobody was chosen.
+func ActiveIdentityID() string { return Actor().MemberID }
+
+// CanEdit reports whether the person using the app on this device may change the open household.
+func CanEdit() bool { return appstate.Default != nil && appstate.Default.CanEdit() }
+
+// MayReplace returns why the person using the app may not put the household after in the place of
+// before, if so. It goes by what they may do in that household, which need not be the open one.
+func MayReplace(before, after []byte) error {
+	return appstate.MayReplace(before, after, RoleIn)
+}
+
+// MayReplay returns why the person using the app may not undo or redo these changes, if so.
+func MayReplay(app *appstate.App, changes []store.RecordChange) error {
+	if app == nil {
+		return nil
+	}
+	return app.MayReplay(changes)
 }

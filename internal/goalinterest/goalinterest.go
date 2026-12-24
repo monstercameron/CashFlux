@@ -1,106 +1,128 @@
 // SPDX-License-Identifier: MIT
 
-// Package goalinterest projects a savings goal's completion with monthly
-// compounding interest — the savings mirror of internal/payoff's debt
-// amortization. Given a goal's current balance, a fixed monthly contribution,
-// its target, and the linked account's APY, it counts the whole months to reach
-// the target and splits the growth into the part that came from contributions
-// versus the part the interest added.
+// Package goalinterest works out when a saving goal is reached when the balance grows: by the yield
+// of the account it is in, or by a return the person expects. It is an estimate for a rate and a
+// monthly amount that stay as they are.
 //
-// The projection is deterministic and fully explainable (every result carries a
-// contributions-vs-interest breakdown), and an APY of zero degrades exactly to
-// the linear pace math (ceil(remaining / monthly) months, zero interest).
+// Interest is added once a month in whole minor units, as an account does. Without growth the
+// result is the plain count of monthly amounts.
 //
-// Pure Go, no platform dependencies; unit-tested on native Go. All money is in
-// integer minor units.
+// Pure Go, no platform dependencies.
 package goalinterest
 
-// maxMonths caps the projection horizon so a contribution that never reaches the
-// target (or grows impossibly slowly) terminates instead of looping forever. It
-// is 100 years of months — far beyond any realistic savings goal.
-const maxMonths = 1200
+import (
+	"errors"
+	"fmt"
 
-// Projection is the interest-aware forecast for a goal, all money in minor units.
+	"github.com/monstercameron/CashFlux/internal/money"
+)
+
+// MaxMonths is how far a projection looks: a hundred years.
+const MaxMonths = 1200
+
+// ErrInvalid is returned for a negative monthly amount or a rate that takes money away.
+var ErrInvalid = errors.New("goalinterest: invalid input")
+
+// Projection is when a goal is reached and what brought it there. The balance is what was saved
+// plus the interest, to the minor unit.
 type Projection struct {
-	// Reached reports whether the target is met within the horizon. When false the
-	// other fields describe the position at the horizon cap and Months is 0.
+	// Reached is false when the target is not reached within MaxMonths. The other fields are zero
+	// then.
 	Reached bool
-	// Months is the whole number of monthly contributions needed to reach (or
-	// exceed) the target. Zero when the goal is already complete or unreachable.
+	// Months is how many months from the start the target is reached: 0 is in the first month. The
+	// first amount is saved in the first month, so n amounts take n-1 months.
 	Months int
-	// FinalMinor is the projected balance at Months — at or just past the target.
+	// Contributions is how many monthly amounts that takes.
+	Contributions int
+	// FinalMinor is the balance in that month, at or above the target.
 	FinalMinor int64
-	// ContributedMinor is the total the saver puts in over the projection: the
-	// starting balance plus monthly*Months. It excludes interest.
+	// ContributedMinor is what was there at the start plus every monthly amount.
 	ContributedMinor int64
-	// InterestMinor is how much the yield added: FinalMinor - ContributedMinor.
-	// Zero when the APY is zero (the linear degradation).
+	// InterestMinor is what the growth added.
 	InterestMinor int64
 }
 
-// Project counts the whole months of a fixed monthly contribution needed to grow
-// currentMinor to targetMinor at the given annual percentage yield (apyPercent,
-// e.g. 4.4 for 4.4%), compounded monthly. Interest posts first each month, then
-// the contribution lands.
-//
-//	balance₀ = current
-//	balanceₙ = balanceₙ₋₁ × (1 + apy/1200) + monthly
-//
-// A goal already at or above target returns Reached with zero months. When
-// apyPercent is zero the loop reduces to balance += monthly each month, so Months
-// is the linear ceil(remaining / monthly) and InterestMinor is zero. When the
-// contribution (and interest) never reach the target within maxMonths, Reached is
-// false.
-func Project(currentMinor, monthlyMinor, targetMinor int64, apyPercent float64) Projection {
-	if targetMinor <= 0 || currentMinor >= targetMinor {
-		// Already complete (or a non-positive target): nothing to project.
-		return Projection{
-			Reached:          true,
-			Months:           0,
-			FinalMinor:       currentMinor,
-			ContributedMinor: currentMinor,
-			InterestMinor:    0,
-		}
+// Yield returns the interest of one month for a yield (APY) in percent. A yield is what a balance
+// earns in a whole year with interest on interest (Regulation DD, Appendix A).
+func Yield(apy float64) (money.Rate, error) {
+	year, err := money.Growth(apy)
+	if err != nil {
+		return money.Rate{}, err
 	}
-
-	monthlyRate := apyPercent / 1200.0 // percent → fraction, annual → monthly
-
-	// A non-positive contribution with no yield can never reach the target.
-	if monthlyMinor <= 0 && monthlyRate <= 0 {
-		return Projection{Reached: false}
-	}
-
-	balance := float64(currentMinor)
-	prevBalance := balance
-	for m := 1; m <= maxMonths; m++ {
-		balance = balance*(1+monthlyRate) + float64(monthlyMinor)
-		if balance >= float64(targetMinor) {
-			// Guard against a stalled projection: if interest can't lift the balance
-			// and there's no contribution, bail (belt-and-braces; the pre-check above
-			// already handles the pure cases).
-			finalMinor := roundMinor(balance)
-			contributed := currentMinor + monthlyMinor*int64(m)
-			return Projection{
-				Reached:          true,
-				Months:           m,
-				FinalMinor:       finalMinor,
-				ContributedMinor: contributed,
-				InterestMinor:    finalMinor - contributed,
-			}
-		}
-		if balance <= prevBalance {
-			// Not advancing — unreachable.
-			return Projection{Reached: false}
-		}
-		prevBalance = balance
-	}
-	return Projection{Reached: false}
+	return ofMonth(year)
 }
 
-// roundMinor rounds a float minor-unit balance to the nearest whole minor unit.
-func roundMinor(f float64) int64 {
-	if f < 0 {
-		return int64(f - 0.5)
+// Return returns the interest of one month for an expected yearly return in hundredths of a percent:
+// 600 is 6%, and a balance is 6% larger after a year (docs/adr/0002-money.md, rule 13). A lender's
+// rate is not one of these: it is a twelfth for each month.
+func Return(bips int) (money.Rate, error) {
+	part, err := money.NewRate(int64(bips), 10_000)
+	if err != nil {
+		return money.Rate{}, err
 	}
-	return int64(f + 0.5)
+	whole, err := money.NewRate(1, 1)
+	if err != nil {
+		return money.Rate{}, err
+	}
+	return ofMonth(whole.Add(part))
+}
+
+// ofMonth returns the interest of one month for what a year multiplies a balance by. A month grows by
+// the twelfth root of that and not by a twelfth, so that twelve months make the year. money.Rate.Root
+// cuts the root after 30 decimals.
+func ofMonth(year money.Rate) (money.Rate, error) {
+	month, err := year.Root(12)
+	if err != nil {
+		return money.Rate{}, err
+	}
+	less, err := money.NewRate(-1, 1)
+	if err != nil {
+		return money.Rate{}, err
+	}
+	return month.Add(less), nil
+}
+
+// Project saves monthlyMinor every month, the first time right away, and adds a month's interest
+// between two amounts, until the balance reaches targetMinor. An error means that the amounts do not
+// fit or the input makes no sense; nothing is known then.
+// formal/lean/CashFlux/SavingGrowth.lean proves the figures.
+func Project(currentMinor, monthlyMinor, targetMinor int64, growth money.Rate) (Projection, error) {
+	if monthlyMinor < 0 || growth.Sign() < 0 {
+		return Projection{}, ErrInvalid
+	}
+	p := Projection{FinalMinor: currentMinor, ContributedMinor: currentMinor}
+	if currentMinor >= targetMinor {
+		p.Reached = true
+		return p, nil
+	}
+	for p.Months = 0; p.Months <= MaxMonths; p.Months++ {
+		var interest int64
+		var err error
+		if p.Months > 0 {
+			interest, err = growth.Of(max(p.FinalMinor, 0), money.RoundHalfAwayFromZero)
+		}
+		if err == nil {
+			p.InterestMinor, err = money.Add(p.InterestMinor, interest)
+		}
+		if err == nil {
+			p.ContributedMinor, err = money.Add(p.ContributedMinor, monthlyMinor)
+		}
+		if err == nil {
+			p.FinalMinor, err = money.Add(p.ContributedMinor, p.InterestMinor)
+		}
+		if err != nil {
+			return Projection{}, fmt.Errorf("goalinterest: month %d: %w", p.Months, err)
+		}
+		if monthlyMinor > 0 {
+			p.Contributions++
+		}
+		if p.FinalMinor >= targetMinor {
+			p.Reached = true
+			return p, nil
+		}
+		if p.Months > 0 && monthlyMinor == 0 && interest == 0 {
+			break // nothing moves any more
+		}
+	}
+	return Projection{}, nil
 }

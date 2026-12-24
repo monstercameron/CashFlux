@@ -5,13 +5,11 @@
 package screens
 
 import (
+	"context"
 	"strconv"
-	"time"
+	"strings"
 
-	"github.com/monstercameron/CashFlux/internal/appstate"
-	"github.com/monstercameron/CashFlux/internal/currency"
-	"github.com/monstercameron/CashFlux/internal/engineenv"
-	"github.com/monstercameron/CashFlux/internal/finplan"
+	"github.com/monstercameron/CashFlux/internal/kernel/fixplan"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 	"github.com/monstercameron/GoWebComponents/v8/css"
@@ -20,114 +18,53 @@ import (
 	"github.com/monstercameron/GoWebComponents/v8/ui"
 )
 
-// planFrameworkKV persists which playbook the household chose (default FOO); the
-// questionnaire answers persist alongside it so the two "confirm" steps stay
-// resolved across reloads.
-const (
-	planFrameworkKV  = "plan.framework"
-	planMatchKV      = "plan.q.match"
-	planDeductibleKV = "plan.q.deductible"
-)
-
-// livePlanAssessment gathers one app snapshot and sends financial derivation
-// and policy through finplan's native assessment contract. Unknown signals
-// remain NotAssessable instead of falling through a float engine value.
-func livePlanAssessment(app *appstate.App, now time.Time, choices finplan.Choices) finplan.Plan {
-	settings := app.Settings()
-	base := settings.BaseCurrency
-	if base == "" {
-		base = "USD"
-	}
-	data := engineenv.Data{
-		Ledger:       budgetLedgerForApp(app),
-		Accounts:     app.Accounts(),
-		Transactions: app.Transactions(),
-		Budgets:      app.Budgets(),
-		Categories:   app.Categories(),
-		Rates:        currency.Rates{Base: base, Rates: settings.FXRates},
-		Now:          now,
-		WeekStart:    uistate.LoadPrefs().WeekStartWeekday(),
-	}
-	assessment, err := finplan.AssessData(data, choices)
-	if err == nil {
-		return assessment.Plan
-	}
-	// A bad reference time or stored choice cannot become a positive financial
-	// claim. Preserve user answers while leaving every data-derived signal unknown.
-	return finplan.Assess(choices.Kind(), choices.Apply(finplan.Inputs{}))
+// planStepKey returns the copy key for a part of a step's text.
+func planStepKey(plan fixplan.PlanKind, num int, suffix string) string {
+	return "plan." + string(plan) + "." + strconv.Itoa(num) + "." + suffix
 }
 
-// planStepKey builds the i18n key for a step's title/detail from the framework
-// and 1-based step number, so all copy stays in en_plan.go.
-func planStepKey(fw finplan.Framework, num int, suffix string) string {
-	base := "plan.foo."
-	if fw == finplan.Ramsey {
-		base = "plan.ramsey."
-	}
-	return base + strconv.Itoa(num) + "." + suffix
-}
-
-// planStatusMeta maps a step's assessed status (and whether it's the current
-// step) to its pill label and tone class.
-func planStatusMeta(s finplan.Status, isCurrent bool) (label, cls string) {
+// planStatusMeta maps where a step stands (and whether it is the current one) to its pill.
+func planStatusMeta(s fixplan.State, isCurrent bool) (label, cls string) {
 	if isCurrent {
 		return uistate.T("plan.status.now"), "is-now"
 	}
 	switch s {
-	case finplan.Done:
+	case fixplan.Done:
 		return uistate.T("plan.status.done"), "is-done"
-	case finplan.NotAssessable:
+	case fixplan.Ask, fixplan.FindOut, fixplan.Unknown:
 		return uistate.T("plan.status.ask"), "is-ask"
 	default:
 		return uistate.T("plan.status.todo"), "is-todo"
 	}
 }
 
-// planStepRoute deep-links the current step to the screen where the user acts on
-// it (debt payoff, cash accounts, investing), so the roadmap gives a next click.
-func planStepRoute(fw finplan.Framework, num int) string {
-	if fw == finplan.Ramsey {
-		switch num {
-		case 1, 3:
-			return "accounts"
-		case 2:
-			return "debt"
-		case 4, 7:
-			return "investments"
-		}
-		return ""
-	}
-	switch num { // FOO
-	case 3:
-		return "debt"
-	case 4:
-		return "accounts"
-	case 5, 6, 7:
-		return "investments"
-	}
-	return ""
+// planStepRoutes are the screens where a person acts on a step.
+var planStepRoutes = map[fixplan.StepKind]string{
+	fixplan.Starter: "accounts", fixplan.Reserve: "accounts",
+	fixplan.ExpensiveDebt: "debt", fixplan.AllDebts: "debt", fixplan.CheapDebt: "debt", fixplan.Home: "debt",
+	fixplan.RothAndHealth: "investments", fixplan.Limits: "investments", fixplan.Quarter: "investments",
+	fixplan.Fifteen: "investments", fixplan.Give: "investments",
 }
 
-// answeredBool converts a tri-state questionnaire answer ("", "yes", "no",
-// "unsure") into finplan's Answered/value pair: only a definite yes/no counts as
-// answered.
-func answeredBool(v string) (answered, yes bool) {
-	switch v {
-	case "yes":
-		return true, true
-	case "no":
-		return true, false
+// planLackText says what a step that cannot be judged is waiting for, and where to add it.
+func planLackText(lack fixplan.Lack) (text, route string) {
+	switch lack.Kind {
+	case fixplan.Balance:
+		return uistate.T("plan.lack.balance", lack.Name), "accounts"
+	case fixplan.InterestRate:
+		return uistate.T("plan.lack.interest", lack.Name), "accounts"
+	case fixplan.ExchangeRate:
+		return uistate.T("plan.lack.exchange", strings.Join(lack.Currencies, ", ")), "settings"
+	case fixplan.Month:
+		return uistate.T("plan.lack.month", uistate.LoadPrefs().FormatDate(lack.From)), ""
+	default:
+		return uistate.T("plan.lack.spending"), ""
 	}
-	return false, false
 }
 
-// PlanScreen is the /plan route: an opinionated, data-driven financial roadmap.
-// It assesses the household against a chosen order-of-operations framework (the
-// Financial Order of Operations by default, or Ramsey's Baby Steps) and names
-// the single next move, backs it with the full ladder, a two-question
-// on-boarding check, and free credit-score links.
+// PlanScreen is the /plan route: the first step of a known order of operations that this household has
+// not finished, then the whole ladder, the questions no record can answer, and free credit-score links.
 func PlanScreen() ui.Node {
-	app := appstate.Default
 	nav := router.UseNavigate()
 	route := ""
 	onConfirmPlan := ui.UseEvent(func() { smoothScrollToSection("sec-plan-q") })
@@ -136,186 +73,158 @@ func PlanScreen() ui.Node {
 			nav.Navigate(uistate.RoutePath(route))
 		}
 	})
-	if app == nil {
-		return Div(css.Class("bento bento-sys"),
-			rptTile("plan-empty", "1 / span 4", P(css.Class("empty"), uistate.T("common.notReady"))))
+	host, err := uistate.Kernel()
+	if err != nil {
+		return planMessage(uistate.T("common.notReady"))
 	}
 	_ = uistate.UseDataRevision().Get()
 
-	// Persisted choices, hydrated once from the KV store.
-	fw := ui.UseState(func() finplan.Framework {
-		if uistate.KVGet(planFrameworkKV) == "ramsey" {
-			return finplan.Ramsey
-		}
-		return finplan.FOO
-	}())
-	matchAns := ui.UseState(uistate.KVGet(planMatchKV))
-	dedAns := ui.UseState(uistate.KVGet(planDeductibleKV))
-
-	pickFOO := ui.UseEvent(func() {
-		uistate.KVSet(planFrameworkKV, "foo")
-		uistate.RequestPersist()
-		fw.Set(finplan.FOO)
-	})
-	pickRamsey := ui.UseEvent(func() {
-		uistate.KVSet(planFrameworkKV, "ramsey")
-		uistate.RequestPersist()
-		fw.Set(finplan.Ramsey)
-	})
-
-	framework := fw.Get()
-
-	now := time.Now()
-	matchDone, matchYes := answeredBool(matchAns.Get())
-	dedDone, dedYes := answeredBool(dedAns.Get())
-	choices := finplan.Choices{Framework: "foo"}
-	if framework == finplan.Ramsey {
-		choices.Framework = "ramsey"
-	}
-	if matchDone {
-		if matchYes {
-			choices.Match = "yes"
-		} else {
-			choices.Match = "no"
+	ctx := context.Background()
+	choose := func(plan fixplan.PlanKind) {
+		if _, err := host.FixPlan.Choose(ctx, plan); err != nil {
+			uistate.PostNotice(uistate.KernelProblem(err), true)
 		}
 	}
-	if dedDone {
-		if dedYes {
-			choices.Deductible = "yes"
-		} else {
-			choices.Deductible = "no"
-		}
+	pickFOO := ui.UseEvent(func() { choose(fixplan.OrderOfOperations) })
+	pickRamsey := ui.UseEvent(func() { choose(fixplan.BabySteps) })
+	page, err := host.FixPlan.Page(ctx)
+	if err != nil {
+		return planMessage(uistate.KernelProblem(err))
 	}
-	plan := livePlanAssessment(app, now, choices)
-	cur, hasCur := plan.Current()
-
-	done := 0
-	for _, s := range plan.Steps {
-		if s.Status == finplan.Done {
-			done++
-		}
+	if page.Empty {
+		return planMessage(uistate.T("plan.empty"))
 	}
 
-	// ── Hero: the single next move. ─────────────────────────────────────────────
-	methodKey := "plan.method.foo"
-	if framework == finplan.Ramsey {
-		methodKey = "plan.method.ramsey"
-	}
-	fwName := uistate.T("plan.fw.foo")
-	if framework == finplan.Ramsey {
-		fwName = uistate.T("plan.fw.ramsey")
-	}
-
-	heroLabel := uistate.T("plan.hero.next")
-	heroValue := uistate.T("plan.hero.allDone")
-	heroDetail := uistate.T("plan.hero.allDoneDetail")
-	var heroCTA ui.Node
-	if hasCur {
-		if cur.Status == finplan.NotAssessable {
-			// Don't present something we can't judge as confident advice — send the
-			// beginner to the two questions instead of headlining a jargon step.
-			heroLabel = uistate.T("plan.hero.confirmLabel")
-			heroValue = uistate.T("plan.hero.confirmValue")
-			heroDetail = uistate.T("plan.hero.confirmDetail")
-			heroCTA = Button(css.Class("btn"), Type("button"), Attr("data-testid", "plan-cta"),
-				OnClick(onConfirmPlan),
-				uistate.T("plan.hero.confirmCTA"))
-		} else {
-			// A real, assessed next move: lead with the plain-English one-liner.
-			heroValue = uistate.T(planStepKey(framework, cur.Num, "title"))
-			heroDetail = uistate.T(planStepKey(framework, cur.Num, "plain"))
-			route = planStepRoute(framework, cur.Num)
-			if route != "" {
-				heroCTA = Button(css.Class("btn"), Type("button"), Attr("data-testid", "plan-cta"),
-					OnClick(onNavigatePlan),
-					uistate.T("plan.fw.pick"))
+	hero, heroRoute := planHero(page, onConfirmPlan, onNavigatePlan)
+	route = heroRoute
+	return Div(css.Class("bento bento-sys"), Attr("id", "plan-page"),
+		rptTile("plan-hero", "1 / span 4", rptSection("", "", nil, hero)),
+		// Questions first (they inform the hero above), then the playbook choice.
+		rptTile("plan-questions", "span 2", planQuestions(page, func(step fixplan.StepKind, answer fixplan.Answer) {
+			if _, err := host.FixPlan.Answer(ctx, step, answer); err != nil {
+				uistate.PostNotice(uistate.KernelProblem(err), true)
 			}
+		})),
+		rptTile("plan-playbook", "span 2", planPlaybook(page.Plan, pickFOO, pickRamsey)),
+		rptTile("plan-ladder", "1 / span 4", planLadder(page)),
+		rptTile("plan-credit", "1 / span 4", planCredit()),
+	)
+}
+
+func planMessage(text string) ui.Node {
+	return Div(css.Class("bento bento-sys"), rptTile("plan-empty", "1 / span 4", P(css.Class("empty"), text)))
+}
+
+// planHero is the single next move, and the route its button leads to.
+func planHero(page fixplan.Page, onConfirm, onOpen ui.Handler) (ui.Node, string) {
+	label, value, detail := uistate.T("plan.hero.next"), uistate.T("plan.hero.allDone"), uistate.T("plan.hero.allDoneDetail")
+	route := ""
+	var action ui.Node
+	if page.Now < len(page.Steps) {
+		step := page.Steps[page.Now]
+		value = uistate.T(planStepKey(page.Plan, step.Number, "title"))
+		detail = uistate.T(planStepKey(page.Plan, step.Number, "plain"))
+		switch step.State {
+		case fixplan.Ask:
+			// What nobody has said yet is no advice: send the person to the questions.
+			label = uistate.T("plan.hero.confirmLabel")
+			value = uistate.TN("plan.hero.confirmOne", "plan.hero.confirmValue", page.Questions)
+			detail = uistate.T("plan.hero.confirmDetail")
+			action = Button(css.Class("btn"), Type("button"), Attr("data-testid", "plan-cta"),
+				OnClick(onConfirm), uistate.T("plan.hero.confirmCTA"))
+		case fixplan.Unknown:
+			detail, route = planLackText(*step.Lack)
+		default:
+			route = planStepRoutes[step.Kind]
+		}
+		if route != "" {
+			action = Button(css.Class("btn"), Type("button"), Attr("data-testid", "plan-cta"),
+				OnClick(onOpen), uistate.T("plan.hero.open", uistate.T("nav."+route)))
 		}
 	}
-
-	hero := Div(css.Class("rpt-hero"), Attr("id", "sec-plan-hero"),
+	return Div(css.Class("rpt-hero"), Attr("id", "sec-plan-hero"),
 		P(css.Class("rpt-hero-eyebrow", tw.TextDim), uistate.T("plan.hero.eyebrow")),
 		P(css.Class("plan-intro", tw.TextDim), uistate.T("plan.hero.intro")),
 		Div(css.Class("rpt-hero-main"),
 			Div(
-				Div(css.Class("rpt-hero-label", tw.TextDim), heroLabel),
-				Div(ClassStr("rpt-hero-value "+tw.Fold(tw.FontDisplay)), Attr("data-testid", "plan-current"), heroValue),
+				Div(css.Class("rpt-hero-label", tw.TextDim), label),
+				Div(ClassStr("rpt-hero-value "+tw.Fold(tw.FontDisplay)), Attr("data-testid", "plan-current"), value),
 			),
 		),
 		Div(css.Class("debt-chips"),
-			rptChip(uistate.T("plan.chip.framework"), fwName, ""),
-			rptChip(uistate.T("plan.chip.progress"), uistate.T("plan.chip.progressVal", done, len(plan.Steps)), rptToneCls("pos")),
-			rptChip(uistate.T("plan.chip.method"), uistate.T(methodKey), ""),
+			rptChip(uistate.T("plan.chip.framework"), uistate.T("plan.fw."+string(page.Plan)), ""),
+			rptChip(uistate.T("plan.chip.progress"), uistate.T("plan.chip.progressVal", page.Done, len(page.Steps)), rptToneCls("pos")),
+			rptChip(uistate.T("plan.chip.method"), uistate.T("plan.method."+string(page.Plan)), ""),
 		),
-		P(ClassStr("rpt-takeaway "+tw.Fold(tw.FontDisplay)), Attr("data-testid", "plan-takeaway"), heroDetail),
-		If(heroCTA != nil, Div(css.Class(tw.Mt3), heroCTA)),
-	)
+		P(ClassStr("rpt-takeaway "+tw.Fold(tw.FontDisplay)), Attr("data-testid", "plan-takeaway"), detail),
+		If(action != nil, Div(css.Class(tw.Mt3), action)),
+	), route
+}
 
-	// ── Playbook switch. ────────────────────────────────────────────────────────
-	fooBtn := Button(ClassStr(planSegCls(framework == finplan.FOO)), Type("button"),
-		Attr("data-testid", "plan-fw-foo"), Attr("aria-pressed", ariaBool(framework == finplan.FOO)),
-		OnClick(pickFOO), uistate.T("plan.fw.foo"))
-	ramseyBtn := Button(ClassStr(planSegCls(framework == finplan.Ramsey)), Type("button"),
-		Attr("data-testid", "plan-fw-ramsey"), Attr("aria-pressed", ariaBool(framework == finplan.Ramsey)),
-		OnClick(pickRamsey), uistate.T("plan.fw.ramsey"))
-	fwDescKey := "plan.fw.fooDesc"
-	if framework == finplan.Ramsey {
-		fwDescKey = "plan.fw.ramseyDesc"
+func planPlaybook(plan fixplan.PlanKind, pickFOO, pickRamsey ui.Handler) ui.Node {
+	button := func(kind fixplan.PlanKind, pick ui.Handler) ui.Node {
+		return Button(ClassStr(planSegCls(plan == kind)), Type("button"),
+			Attr("data-testid", "plan-fw-"+string(kind)), Attr("aria-pressed", ariaBool(plan == kind)),
+			OnClick(pick), uistate.T("plan.fw."+string(kind)))
 	}
-	playbook := rptSection("sec-plan-fw", uistate.T("plan.fw.title"), nil, Div(
-		Div(css.Class("plan-seg"), fooBtn, ramseyBtn),
-		P(css.Class("t-body", tw.TextDim, tw.Mt3), Attr("data-testid", "plan-fw-desc"), uistate.T(fwDescKey)),
+	return rptSection("sec-plan-fw", uistate.T("plan.fw.title"), nil, Div(
+		Div(css.Class("plan-seg"), button(fixplan.OrderOfOperations, pickFOO), button(fixplan.BabySteps, pickRamsey)),
+		P(css.Class("t-body", tw.TextDim, tw.Mt3), Attr("data-testid", "plan-fw-desc"), uistate.T("plan.fw."+string(plan)+"Desc")),
 		P(css.Class("t-caption", tw.TextFaint, tw.Mt2), uistate.T("plan.fw.hint")),
 	))
+}
 
-	// ── Questionnaire. ──────────────────────────────────────────────────────────
-	setMatch := func(v string) {
-		uistate.KVSet(planMatchKV, v)
-		uistate.RequestPersist()
-		matchAns.Set(v)
+// planQuestions asks about the steps that no record can judge, up to the one the plan stands on.
+func planQuestions(page fixplan.Page, onAnswer func(fixplan.StepKind, fixplan.Answer)) ui.Node {
+	var rows []ui.Node
+	for i, step := range page.Steps {
+		if len(step.Answers) == 0 || i >= page.Now+max(page.Questions, 1) {
+			continue
+		}
+		q, help := uistate.T(planStepKey(page.Plan, step.Number, "title")), uistate.T(planStepKey(page.Plan, step.Number, "plain"))
+		switch step.Kind {
+		case fixplan.Match:
+			q, help = uistate.T("plan.q.match"), uistate.T("plan.q.matchHelp")
+		case fixplan.Deductibles:
+			q, help = uistate.T("plan.q.deductible"), uistate.T("plan.q.deductibleHelp")
+		}
+		kind := step.Kind
+		rows = append(rows, ui.CreateElement(planQuestion, planQuestionProps{
+			Q: q, Help: help, Step: step, TestID: "plan-q-" + string(kind),
+			OnPick: func(answer fixplan.Answer) { onAnswer(kind, answer) },
+		}))
 	}
-	setDed := func(v string) {
-		uistate.KVSet(planDeductibleKV, v)
-		uistate.RequestPersist()
-		dedAns.Set(v)
-	}
-	questions := rptSection("sec-plan-q", uistate.T("plan.q.title"), nil, Div(
-		P(css.Class("t-caption", tw.TextFaint, tw.Mb3), uistate.T("plan.q.note")),
-		ui.CreateElement(planQuestion, planQuestionProps{
-			Q: uistate.T("plan.q.match"), Help: uistate.T("plan.q.matchHelp"),
-			Value: matchAns.Get(), OnPick: setMatch, TestID: "plan-q-match"}),
-		ui.CreateElement(planQuestion, planQuestionProps{
-			Q: uistate.T("plan.q.deductible"), Help: uistate.T("plan.q.deductibleHelp"),
-			Value: dedAns.Get(), OnPick: setDed, TestID: "plan-q-deductible"}),
-	))
+	return rptSection("sec-plan-q", uistate.T("plan.q.title"), nil, Div(
+		P(css.Class("t-caption", tw.TextFaint, tw.Mb3), uistate.T("plan.q.note")), rows))
+}
 
-	// ── The full ladder. ────────────────────────────────────────────────────────
-	rows := make([]ui.Node, 0, len(plan.Steps))
-	for _, s := range plan.Steps {
-		isCur := hasCur && s.Num == cur.Num
-		label, tone := planStatusMeta(s.Status, isCur)
+func planLadder(page fixplan.Page) ui.Node {
+	rows := make([]ui.Node, 0, len(page.Steps))
+	for i, step := range page.Steps {
+		label, tone := planStatusMeta(step.State, i == page.Now)
 		rowCls := "plan-step"
-		if isCur {
+		if i == page.Now {
 			rowCls += " is-current"
 		}
 		rows = append(rows, Div(ClassStr(rowCls), Attr("data-testid", "plan-step"),
-			Div(css.Class("plan-step-num"), strconv.Itoa(s.Num)),
+			Div(css.Class("plan-step-num"), strconv.Itoa(step.Number)),
 			Div(css.Class("plan-step-body"),
 				Div(css.Class("plan-step-head"),
-					Span(css.Class("plan-step-title", tw.Fold(tw.FontDisplay)), uistate.T(planStepKey(framework, s.Num, "title"))),
+					Span(css.Class("plan-step-title", tw.Fold(tw.FontDisplay)), uistate.T(planStepKey(page.Plan, step.Number, "title"))),
 					Span(ClassStr("plan-pill "+tone), label)),
-				P(css.Class("plan-step-plain"), uistate.T(planStepKey(framework, s.Num, "plain"))),
-				P(css.Class("t-caption", tw.TextFaint), uistate.T(planStepKey(framework, s.Num, "detail"))),
+				P(css.Class("plan-step-plain"), uistate.T(planStepKey(page.Plan, step.Number, "plain"))),
+				P(css.Class("t-caption", tw.TextFaint), uistate.T(planStepKey(page.Plan, step.Number, "detail"))),
 			),
 		))
 	}
-	ladder := rptSection("sec-plan-steps", uistate.T("plan.steps.title"), nil, Div(
+	return rptSection("sec-plan-steps", uistate.T("plan.steps.title"), nil, Div(
 		P(css.Class("t-caption", tw.TextFaint, tw.Mb3), uistate.T("plan.steps.note")),
 		Div(css.Class("plan-ladder"), rows),
 	))
+}
 
-	// ── Free credit-score links. ────────────────────────────────────────────────
-	credit := rptSection("sec-plan-credit", uistate.T("plan.credit.title"), nil, Div(
+func planCredit() ui.Node {
+	return rptSection("sec-plan-credit", uistate.T("plan.credit.title"), nil, Div(
 		P(css.Class("t-body", tw.TextDim, tw.Mb3), uistate.T("plan.credit.note")),
 		Div(css.Class("plan-credit-grid"),
 			planCreditCard("plan.credit.annualHref", "plan.credit.annualName", "plan.credit.annualDesc"),
@@ -325,15 +234,6 @@ func PlanScreen() ui.Node {
 		),
 		P(css.Class("t-caption", tw.TextFaint, tw.Mt3), uistate.T("plan.credit.disclaimer")),
 	))
-
-	return Div(css.Class("bento bento-sys"), Attr("id", "plan-page"),
-		rptTile("plan-hero", "1 / span 4", rptSection("", "", nil, hero)),
-		// Questions first (they inform the hero above), then the playbook choice.
-		rptTile("plan-questions", "span 2", questions),
-		rptTile("plan-playbook", "span 2", playbook),
-		rptTile("plan-ladder", "1 / span 4", ladder),
-		rptTile("plan-credit", "1 / span 4", credit),
-	)
 }
 
 // planSegCls is the class for a segmented-control button, on or off.
@@ -354,34 +254,34 @@ func planCreditCard(hrefKey, nameKey, descKey string) ui.Node {
 	)
 }
 
-// planQuestionProps configures one yes/no/not-sure onboarding question.
+// planQuestionProps configures one question about a step.
 type planQuestionProps struct {
 	Q, Help string
-	Value   string // "", "yes", "no", "unsure"
-	OnPick  func(v string)
+	Step    fixplan.Step
+	OnPick  func(fixplan.Answer)
 	TestID  string
 }
 
 // planQuestion is its own component so each option button's handler hook lives at
 // a stable render position (never inside the parent's loop).
 func planQuestion(props planQuestionProps) ui.Node {
-	opt := func(val, labelKey string) ui.Node {
+	opt := func(answer fixplan.Answer) ui.Node {
 		cls := "plan-choice-btn"
-		if props.Value == val {
+		if props.Step.Answer == answer {
 			cls += " is-on"
 		}
 		return Button(ClassStr(cls), Type("button"),
-			Attr("aria-pressed", ariaBool(props.Value == val)),
-			OnClick(func() { props.OnPick(val) }),
-			uistate.T(labelKey))
+			Attr("aria-pressed", ariaBool(props.Step.Answer == answer)),
+			OnClick(func() { props.OnPick(answer) }),
+			uistate.T("plan.q."+string(answer)))
+	}
+	options := []ui.Node{opt(fixplan.Yes), opt(fixplan.No), opt(fixplan.NotMine)}
+	if props.Step.Kind == fixplan.Deductibles || props.Step.Kind == fixplan.Match {
+		options = append(options, opt(fixplan.Unsure))
 	}
 	return Div(css.Class("plan-q"), Attr("data-testid", props.TestID),
 		Div(css.Class("plan-q-label"), props.Q),
 		P(css.Class("t-caption", tw.TextFaint), props.Help),
-		Div(css.Class("plan-choices"),
-			opt("yes", "plan.q.yes"),
-			opt("no", "plan.q.no"),
-			opt("unsure", "plan.q.unsure"),
-		),
+		Div(css.Class("plan-choices"), options),
 	)
 }

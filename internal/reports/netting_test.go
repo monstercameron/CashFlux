@@ -6,24 +6,24 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
-// TestRefundNettingPeriodTrue proves the XC2 read-model contract for reports: a
+// TestRefundNettingPeriodTrue proves the read-model contract for reports: a
 // $120 clothing purchase in March returned $40 in April nets in MARCH, and April
 // shows neither inflated income nor a phantom negative.
 func TestRefundNettingPeriodTrue(t *testing.T) {
 	buy := domain.Transaction{ID: "buy", Amount: money.New(-12000, "USD"), CategoryID: "clothing", Date: dt(2026, time.March, 10)}
 	refund := domain.Transaction{ID: "ref", Amount: money.New(4000, "USD"), CategoryID: "clothing", Date: dt(2026, time.April, 5)}
-	txns := []domain.Transaction{buy, refund}
+	paid := []domain.Transaction{buy, refund}
 	links := []domain.TxnLink{{ID: "p", Kind: domain.TxnLinkRefundPair, TxnIDs: []string{"buy", "ref"}, Amount: money.New(4000, "USD")}}
+
+	txns := budgeting.NewNettedLedger(paid, links)
 
 	marchStart, marchEnd := dt(2026, time.March, 1), dt(2026, time.April, 1)
 	aprStart, aprEnd := dt(2026, time.April, 1), dt(2026, time.May, 1)
-
-	SetRefundLinks(links)
-	defer SetRefundLinks(nil)
 
 	// IncomeVsExpense: March = $80 net expense, no income.
 	mar, err := IncomeVsExpense(txns, marchStart, marchEnd, usdRates())
@@ -59,9 +59,8 @@ func TestRefundNettingPeriodTrue(t *testing.T) {
 		t.Errorf("April clothing = %d, want 0", aprCats["clothing"])
 	}
 
-	// Baseline sanity: with netting off, March is the full $120 blowout.
-	SetRefundLinks(nil)
-	base, _ := categoryTotals(txns, marchStart, marchEnd, usdRates())
+	// The payments as they are: March is the full $120.
+	base, _ := categoryTotals(paid, marchStart, marchEnd, usdRates())
 	if base["clothing"] != 12000 {
 		t.Errorf("baseline March clothing = %d, want 12000", base["clothing"])
 	}

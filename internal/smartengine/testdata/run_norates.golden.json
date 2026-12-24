@@ -1,0 +1,6420 @@
+[
+ {
+  "Feature": "SMART-A14",
+  "Page": "accounts",
+  "Key": "SMART-A14:acct-card2:Worst",
+  "Title": "Travel Rewards has moved up into very high use",
+  "Detail": "Travel Rewards was at 39% of its limit a month ago and is at 103% now. Paying $1,609 would put it back.",
+  "TitleKey": "smart.a14.titleUp",
+  "DetailKey": "smart.a14.detailPay",
+  "TitleArgs": [
+   "Travel Rewards",
+   "very high"
+  ],
+  "DetailArgs": [
+   "Travel Rewards",
+   39,
+   103,
+   "$1,609"
+  ],
+  "Severity": 2,
+  "Amount": {
+   "Amount": 160907,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 2,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "Open accounts",
+   "LabelKey": "smart.a14.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/accounts",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "account",
+   "RelatedID": "acct-card2"
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-B9",
+  "Page": "budgets",
+  "Key": "SMART-B9:bud-dining:2026-06-01",
+  "Title": "Dining is on pace to exceed its budget",
+  "Detail": "Dining is projected to exceed budget by $261 this period. Slowing spending now would keep it closer to plan.",
+  "TitleKey": "smart.b9.title",
+  "DetailKey": "smart.b9.detail",
+  "TitleArgs": [
+   "Dining"
+  ],
+  "DetailArgs": [
+   "Dining",
+   "$261"
+  ],
+  "Severity": 2,
+  "Amount": {
+   "Amount": 26103,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "Open budgets",
+   "LabelKey": "smart.b9.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/budgets",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "budget",
+   "RelatedID": "bud-dining"
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-B9",
+  "Page": "budgets",
+  "Key": "SMART-B9:bud-shopping:2026-06-01",
+  "Title": "Shopping is on pace to exceed its budget",
+  "Detail": "Shopping is projected to exceed budget by $6,943 this period. Slowing spending now would keep it closer to plan.",
+  "TitleKey": "smart.b9.title",
+  "DetailKey": "smart.b9.detail",
+  "TitleArgs": [
+   "Shopping"
+  ],
+  "DetailArgs": [
+   "Shopping",
+   "$6,943"
+  ],
+  "Severity": 2,
+  "Amount": {
+   "Amount": 694345,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "Open budgets",
+   "LabelKey": "smart.b9.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/budgets",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "budget",
+   "RelatedID": "bud-shopping"
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-BL10",
+  "Page": "bills",
+  "Key": "SMART-BL10:2026-06-15",
+  "Title": "2 bills due in the next few days",
+  "Detail": "2 bills totaling about $168 are due within 5 days. Review and clear them together.",
+  "TitleKey": "smart.bl10.title",
+  "DetailKey": "smart.bl10.detail",
+  "TitleArgs": [
+   "2 bills"
+  ],
+  "DetailArgs": [
+   "2 bills",
+   "$168",
+   "5 days"
+  ],
+  "Severity": 2,
+  "Amount": {
+   "Amount": 16799,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "Open bills",
+   "LabelKey": "smart.bills.openAction",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/bills",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "",
+   "RelatedID": ""
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-T2",
+  "Page": "transactions",
+  "Key": "SMART-T2:2024-04-20:book nook purchase:-2300",
+  "Title": "1 possible duplicate of Book Nook purchase",
+  "Detail": "2 identical entries on 2024-04-20 for $23.00 — merge or remove the extras.",
+  "TitleKey": "smart.t2.title",
+  "DetailKey": "smart.t2.detail",
+  "TitleArgs": [
+   "1 possible duplicate",
+   "Book Nook purchase"
+  ],
+  "DetailArgs": [
+   "2",
+   "2024-04-20",
+   "$23.00"
+  ],
+  "Severity": 2,
+  "Amount": {
+   "Amount": 2300,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "Review transactions",
+   "LabelKey": "smart.t2.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/transactions",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "",
+   "RelatedID": ""
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-T2",
+  "Page": "transactions",
+  "Key": "SMART-T2:2024-10-20:book nook purchase:-2300",
+  "Title": "1 possible duplicate of Book Nook purchase",
+  "Detail": "2 identical entries on 2024-10-20 for $23.00 — merge or remove the extras.",
+  "TitleKey": "smart.t2.title",
+  "DetailKey": "smart.t2.detail",
+  "TitleArgs": [
+   "1 possible duplicate",
+   "Book Nook purchase"
+  ],
+  "DetailArgs": [
+   "2",
+   "2024-10-20",
+   "$23.00"
+  ],
+  "Severity": 2,
+  "Amount": {
+   "Amount": 2300,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "Review transactions",
+   "LabelKey": "smart.t2.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/transactions",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "",
+   "RelatedID": ""
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-T2",
+  "Page": "transactions",
+  "Key": "SMART-T2:2025-04-20:book nook purchase:-2300",
+  "Title": "1 possible duplicate of Book Nook purchase",
+  "Detail": "2 identical entries on 2025-04-20 for $23.00 — merge or remove the extras.",
+  "TitleKey": "smart.t2.title",
+  "DetailKey": "smart.t2.detail",
+  "TitleArgs": [
+   "1 possible duplicate",
+   "Book Nook purchase"
+  ],
+  "DetailArgs": [
+   "2",
+   "2025-04-20",
+   "$23.00"
+  ],
+  "Severity": 2,
+  "Amount": {
+   "Amount": 2300,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "Review transactions",
+   "LabelKey": "smart.t2.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/transactions",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "",
+   "RelatedID": ""
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-T2",
+  "Page": "transactions",
+  "Key": "SMART-T2:2025-10-20:book nook purchase:-2300",
+  "Title": "1 possible duplicate of Book Nook purchase",
+  "Detail": "2 identical entries on 2025-10-20 for $23.00 — merge or remove the extras.",
+  "TitleKey": "smart.t2.title",
+  "DetailKey": "smart.t2.detail",
+  "TitleArgs": [
+   "1 possible duplicate",
+   "Book Nook purchase"
+  ],
+  "DetailArgs": [
+   "2",
+   "2025-10-20",
+   "$23.00"
+  ],
+  "Severity": 2,
+  "Amount": {
+   "Amount": 2300,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "Review transactions",
+   "LabelKey": "smart.t2.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/transactions",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "",
+   "RelatedID": ""
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-T2",
+  "Page": "transactions",
+  "Key": "SMART-T2:2026-04-20:book nook purchase:-2300",
+  "Title": "1 possible duplicate of Book Nook purchase",
+  "Detail": "2 identical entries on 2026-04-20 for $23.00 — merge or remove the extras.",
+  "TitleKey": "smart.t2.title",
+  "DetailKey": "smart.t2.detail",
+  "TitleArgs": [
+   "1 possible duplicate",
+   "Book Nook purchase"
+  ],
+  "DetailArgs": [
+   "2",
+   "2026-04-20",
+   "$23.00"
+  ],
+  "Severity": 2,
+  "Amount": {
+   "Amount": 2300,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "Review transactions",
+   "LabelKey": "smart.t2.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/transactions",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "",
+   "RelatedID": ""
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-T2",
+  "Page": "transactions",
+  "Key": "SMART-T2:2026-04-25:coffee corner purchase:-693",
+  "Title": "1 possible duplicate of Coffee Corner purchase",
+  "Detail": "2 identical entries on 2026-04-25 for $6.93 — merge or remove the extras.",
+  "TitleKey": "smart.t2.title",
+  "DetailKey": "smart.t2.detail",
+  "TitleArgs": [
+   "1 possible duplicate",
+   "Coffee Corner purchase"
+  ],
+  "DetailArgs": [
+   "2",
+   "2026-04-25",
+   "$6.93"
+  ],
+  "Severity": 2,
+  "Amount": {
+   "Amount": 693,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "Review transactions",
+   "LabelKey": "smart.t2.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/transactions",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "",
+   "RelatedID": ""
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-U1",
+  "Page": "transactions",
+  "Key": "SMART-U1:FirstTimeMerchantLarge:tx-00505",
+  "Title": "First-time merchant charge: $730",
+  "Detail": "Furniture Barn 10 on Oct 24, 2024 — confidence low; no earlier charge from this merchant; window 24 months",
+  "TitleKey": "smart.u1.title",
+  "DetailKey": "smart.u1.detail",
+  "TitleArgs": [
+   "First-time merchant",
+   "$730"
+  ],
+  "DetailArgs": [
+   "Furniture Barn 10",
+   "Oct 24, 2024",
+   "confidence low; no earlier charge from this merchant; window 24 months"
+  ],
+  "Severity": 2,
+  "Amount": {
+   "Amount": 73021,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "View transaction",
+   "LabelKey": "smart.u1.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/transactions",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "transaction",
+   "RelatedID": "tx-00505"
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-U1",
+  "Page": "transactions",
+  "Key": "SMART-U1:FirstTimeMerchantLarge:tx-00729",
+  "Title": "First-time merchant charge: $764",
+  "Detail": "Furniture Barn 15 on Mar 24, 2025 — confidence low; no earlier charge from this merchant; window 24 months",
+  "TitleKey": "smart.u1.title",
+  "DetailKey": "smart.u1.detail",
+  "TitleArgs": [
+   "First-time merchant",
+   "$764"
+  ],
+  "DetailArgs": [
+   "Furniture Barn 15",
+   "Mar 24, 2025",
+   "confidence low; no earlier charge from this merchant; window 24 months"
+  ],
+  "Severity": 2,
+  "Amount": {
+   "Amount": 76371,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "View transaction",
+   "LabelKey": "smart.u1.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/transactions",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "transaction",
+   "RelatedID": "tx-00729"
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-U1",
+  "Page": "transactions",
+  "Key": "SMART-U1:FirstTimeMerchantLarge:tx-00956",
+  "Title": "First-time merchant charge: $915",
+  "Detail": "Furniture Barn 20 on Aug 24, 2025 — confidence low; no earlier charge from this merchant; window 24 months",
+  "TitleKey": "smart.u1.title",
+  "DetailKey": "smart.u1.detail",
+  "TitleArgs": [
+   "First-time merchant",
+   "$915"
+  ],
+  "DetailArgs": [
+   "Furniture Barn 20",
+   "Aug 24, 2025",
+   "confidence low; no earlier charge from this merchant; window 24 months"
+  ],
+  "Severity": 2,
+  "Amount": {
+   "Amount": 91480,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "View transaction",
+   "LabelKey": "smart.u1.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/transactions",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "transaction",
+   "RelatedID": "tx-00956"
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-U1",
+  "Page": "transactions",
+  "Key": "SMART-U1:FirstTimeMerchantLarge:tx-01184",
+  "Title": "First-time merchant charge: $872",
+  "Detail": "Furniture Barn 25 on Jan 24, 2026 — confidence low; no earlier charge from this merchant; window 24 months",
+  "TitleKey": "smart.u1.title",
+  "DetailKey": "smart.u1.detail",
+  "TitleArgs": [
+   "First-time merchant",
+   "$872"
+  ],
+  "DetailArgs": [
+   "Furniture Barn 25",
+   "Jan 24, 2026",
+   "confidence low; no earlier charge from this merchant; window 24 months"
+  ],
+  "Severity": 2,
+  "Amount": {
+   "Amount": 87184,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "View transaction",
+   "LabelKey": "smart.u1.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/transactions",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "transaction",
+   "RelatedID": "tx-01184"
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-U1",
+  "Page": "transactions",
+  "Key": "SMART-U1:FirstTimeMerchantLarge:tx-01415",
+  "Title": "First-time merchant charge: $1,600",
+  "Detail": "Electronics Hub on Jun 3, 2026 — confidence low; no earlier charge from this merchant; window 24 months",
+  "TitleKey": "smart.u1.title",
+  "DetailKey": "smart.u1.detail",
+  "TitleArgs": [
+   "First-time merchant",
+   "$1,600"
+  ],
+  "DetailArgs": [
+   "Electronics Hub",
+   "Jun 3, 2026",
+   "confidence low; no earlier charge from this merchant; window 24 months"
+  ],
+  "Severity": 2,
+  "Amount": {
+   "Amount": 160000,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "View transaction",
+   "LabelKey": "smart.u1.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/transactions",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "transaction",
+   "RelatedID": "tx-01415"
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-U1",
+  "Page": "transactions",
+  "Key": "SMART-U1:PossibleDoubleCharge:tx-00322",
+  "Title": "Possible double charge charge: $27.50",
+  "Detail": "Taco Stand on Jun 18, 2024 — confidence high; same merchant and amount appeared within three days; window 1–3 days; related transaction IDs: tx-00323",
+  "TitleKey": "smart.u1.title",
+  "DetailKey": "smart.u1.detail",
+  "TitleArgs": [
+   "Possible double charge",
+   "$27.50"
+  ],
+  "DetailArgs": [
+   "Taco Stand",
+   "Jun 18, 2024",
+   "confidence high; same merchant and amount appeared within three days; window 1–3 days; related transaction IDs: tx-00323"
+  ],
+  "Severity": 2,
+  "Amount": {
+   "Amount": 2750,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "View transaction",
+   "LabelKey": "smart.u1.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/transactions",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "transaction",
+   "RelatedID": "tx-00322"
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-U1",
+  "Page": "transactions",
+  "Key": "SMART-U1:PossibleDoubleCharge:tx-00323",
+  "Title": "Possible double charge charge: $27.50",
+  "Detail": "Taco Stand on Jun 19, 2024 — confidence high; same merchant and amount appeared within three days; window 1–3 days; related transaction IDs: tx-00322",
+  "TitleKey": "smart.u1.title",
+  "DetailKey": "smart.u1.detail",
+  "TitleArgs": [
+   "Possible double charge",
+   "$27.50"
+  ],
+  "DetailArgs": [
+   "Taco Stand",
+   "Jun 19, 2024",
+   "confidence high; same merchant and amount appeared within three days; window 1–3 days; related transaction IDs: tx-00322"
+  ],
+  "Severity": 2,
+  "Amount": {
+   "Amount": 2750,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "View transaction",
+   "LabelKey": "smart.u1.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/transactions",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "transaction",
+   "RelatedID": "tx-00323"
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-U1",
+  "Page": "transactions",
+  "Key": "SMART-U1:PossibleDoubleCharge:tx-00353",
+  "Title": "Possible double charge charge: $6.94",
+  "Detail": "Coffee Corner on Jul 3, 2024 — confidence high; same merchant and amount appeared within three days; window 1–3 days; related transaction IDs: tx-00355",
+  "TitleKey": "smart.u1.title",
+  "DetailKey": "smart.u1.detail",
+  "TitleArgs": [
+   "Possible double charge",
+   "$6.94"
+  ],
+  "DetailArgs": [
+   "Coffee Corner",
+   "Jul 3, 2024",
+   "confidence high; same merchant and amount appeared within three days; window 1–3 days; related transaction IDs: tx-00355"
+  ],
+  "Severity": 2,
+  "Amount": {
+   "Amount": 694,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "View transaction",
+   "LabelKey": "smart.u1.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/transactions",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "transaction",
+   "RelatedID": "tx-00353"
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-U1",
+  "Page": "transactions",
+  "Key": "SMART-U1:PossibleDoubleCharge:tx-00355",
+  "Title": "Possible double charge charge: $6.94",
+  "Detail": "Coffee Corner on Jul 4, 2024 — confidence high; same merchant and amount appeared within three days; window 1–3 days; related transaction IDs: tx-00353",
+  "TitleKey": "smart.u1.title",
+  "DetailKey": "smart.u1.detail",
+  "TitleArgs": [
+   "Possible double charge",
+   "$6.94"
+  ],
+  "DetailArgs": [
+   "Coffee Corner",
+   "Jul 4, 2024",
+   "confidence high; same merchant and amount appeared within three days; window 1–3 days; related transaction IDs: tx-00353"
+  ],
+  "Severity": 2,
+  "Amount": {
+   "Amount": 694,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "View transaction",
+   "LabelKey": "smart.u1.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/transactions",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "transaction",
+   "RelatedID": "tx-00355"
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-U1",
+  "Page": "transactions",
+  "Key": "SMART-U1:PossibleDoubleCharge:tx-00393",
+  "Title": "Possible double charge charge: $6.52",
+  "Detail": "Coffee Corner on Aug 22, 2024 — confidence high; same merchant and amount appeared within three days; window 1–3 days; related transaction IDs: tx-00394",
+  "TitleKey": "smart.u1.title",
+  "DetailKey": "smart.u1.detail",
+  "TitleArgs": [
+   "Possible double charge",
+   "$6.52"
+  ],
+  "DetailArgs": [
+   "Coffee Corner",
+   "Aug 22, 2024",
+   "confidence high; same merchant and amount appeared within three days; window 1–3 days; related transaction IDs: tx-00394"
+  ],
+  "Severity": 2,
+  "Amount": {
+   "Amount": 652,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "View transaction",
+   "LabelKey": "smart.u1.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/transactions",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "transaction",
+   "RelatedID": "tx-00393"
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-U1",
+  "Page": "transactions",
+  "Key": "SMART-U1:PossibleDoubleCharge:tx-00394",
+  "Title": "Possible double charge charge: $6.52",
+  "Detail": "Coffee Corner on Aug 23, 2024 — confidence high; same merchant and amount appeared within three days; window 1–3 days; related transaction IDs: tx-00393",
+  "TitleKey": "smart.u1.title",
+  "DetailKey": "smart.u1.detail",
+  "TitleArgs": [
+   "Possible double charge",
+   "$6.52"
+  ],
+  "DetailArgs": [
+   "Coffee Corner",
+   "Aug 23, 2024",
+   "confidence high; same merchant and amount appeared within three days; window 1–3 days; related transaction IDs: tx-00393"
+  ],
+  "Severity": 2,
+  "Amount": {
+   "Amount": 652,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "View transaction",
+   "LabelKey": "smart.u1.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/transactions",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "transaction",
+   "RelatedID": "tx-00394"
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-U1",
+  "Page": "transactions",
+  "Key": "SMART-U1:PossibleDoubleCharge:tx-00501",
+  "Title": "Possible double charge charge: $27.50",
+  "Detail": "Taco Stand on Oct 18, 2024 — confidence high; same merchant and amount appeared within three days; window 1–3 days; related transaction IDs: tx-00502",
+  "TitleKey": "smart.u1.title",
+  "DetailKey": "smart.u1.detail",
+  "TitleArgs": [
+   "Possible double charge",
+   "$27.50"
+  ],
+  "DetailArgs": [
+   "Taco Stand",
+   "Oct 18, 2024",
+   "confidence high; same merchant and amount appeared within three days; window 1–3 days; related transaction IDs: tx-00502"
+  ],
+  "Severity": 2,
+  "Amount": {
+   "Amount": 2750,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "View transaction",
+   "LabelKey": "smart.u1.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/transactions",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "transaction",
+   "RelatedID": "tx-00501"
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-U1",
+  "Page": "transactions",
+  "Key": "SMART-U1:PossibleDoubleCharge:tx-00502",
+  "Title": "Possible double charge charge: $27.50",
+  "Detail": "Taco Stand on Oct 19, 2024 — confidence high; same merchant and amount appeared within three days; window 1–3 days; related transaction IDs: tx-00501",
+  "TitleKey": "smart.u1.title",
+  "DetailKey": "smart.u1.detail",
+  "TitleArgs": [
+   "Possible double charge",
+   "$27.50"
+  ],
+  "DetailArgs": [
+   "Taco Stand",
+   "Oct 19, 2024",
+   "confidence high; same merchant and amount appeared within three days; window 1–3 days; related transaction IDs: tx-00501"
+  ],
+  "Severity": 2,
+  "Amount": {
+   "Amount": 2750,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "View transaction",
+   "LabelKey": "smart.u1.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/transactions",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "transaction",
+   "RelatedID": "tx-00502"
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-U1",
+  "Page": "transactions",
+  "Key": "SMART-U1:PossibleDoubleCharge:tx-00503",
+  "Title": "Possible double charge charge: $23.00",
+  "Detail": "Book Nook on Oct 20, 2024 — confidence high; same merchant and amount appeared within three days; window 1–3 days; related transaction IDs: tx-00504",
+  "TitleKey": "smart.u1.title",
+  "DetailKey": "smart.u1.detail",
+  "TitleArgs": [
+   "Possible double charge",
+   "$23.00"
+  ],
+  "DetailArgs": [
+   "Book Nook",
+   "Oct 20, 2024",
+   "confidence high; same merchant and amount appeared within three days; window 1–3 days; related transaction IDs: tx-00504"
+  ],
+  "Severity": 2,
+  "Amount": {
+   "Amount": 2300,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "View transaction",
+   "LabelKey": "smart.u1.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/transactions",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "transaction",
+   "RelatedID": "tx-00503"
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-U1",
+  "Page": "transactions",
+  "Key": "SMART-U1:PossibleDoubleCharge:tx-00504",
+  "Title": "Possible double charge charge: $23.00",
+  "Detail": "Book Nook on Oct 20, 2024 — confidence high; same merchant and amount appeared within three days; window 1–3 days; related transaction IDs: tx-00503",
+  "TitleKey": "smart.u1.title",
+  "DetailKey": "smart.u1.detail",
+  "TitleArgs": [
+   "Possible double charge",
+   "$23.00"
+  ],
+  "DetailArgs": [
+   "Book Nook",
+   "Oct 20, 2024",
+   "confidence high; same merchant and amount appeared within three days; window 1–3 days; related transaction IDs: tx-00503"
+  ],
+  "Severity": 2,
+  "Amount": {
+   "Amount": 2300,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "View transaction",
+   "LabelKey": "smart.u1.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/transactions",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "transaction",
+   "RelatedID": "tx-00504"
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-U1",
+  "Page": "transactions",
+  "Key": "SMART-U1:PossibleDoubleCharge:tx-00683",
+  "Title": "Possible double charge charge: $27.50",
+  "Detail": "Taco Stand on Feb 18, 2025 — confidence high; same merchant and amount appeared within three days; window 1–3 days; related transaction IDs: tx-00684",
+  "TitleKey": "smart.u1.title",
+  "DetailKey": "smart.u1.detail",
+  "TitleArgs": [
+   "Possible double charge",
+   "$27.50"
+  ],
+  "DetailArgs": [
+   "Taco Stand",
+   "Feb 18, 2025",
+   "confidence high; same merchant and amount appeared within three days; window 1–3 days; related transaction IDs: tx-00684"
+  ],
+  "Severity": 2,
+  "Amount": {
+   "Amount": 2750,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "View transaction",
+   "LabelKey": "smart.u1.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/transactions",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "transaction",
+   "RelatedID": "tx-00683"
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-U1",
+  "Page": "transactions",
+  "Key": "SMART-U1:PossibleDoubleCharge:tx-00684",
+  "Title": "Possible double charge charge: $27.50",
+  "Detail": "Taco Stand on Feb 19, 2025 — confidence high; same merchant and amount appeared within three days; window 1–3 days; related transaction IDs: tx-00683",
+  "TitleKey": "smart.u1.title",
+  "DetailKey": "smart.u1.detail",
+  "TitleArgs": [
+   "Possible double charge",
+   "$27.50"
+  ],
+  "DetailArgs": [
+   "Taco Stand",
+   "Feb 19, 2025",
+   "confidence high; same merchant and amount appeared within three days; window 1–3 days; related transaction IDs: tx-00683"
+  ],
+  "Severity": 2,
+  "Amount": {
+   "Amount": 2750,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "View transaction",
+   "LabelKey": "smart.u1.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/transactions",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "transaction",
+   "RelatedID": "tx-00684"
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-U1",
+  "Page": "transactions",
+  "Key": "SMART-U1:PossibleDoubleCharge:tx-00775",
+  "Title": "Possible double charge charge: $23.00",
+  "Detail": "Book Nook on Apr 20, 2025 — confidence high; same merchant and amount appeared within three days; window 1–3 days; related transaction IDs: tx-00776",
+  "TitleKey": "smart.u1.title",
+  "DetailKey": "smart.u1.detail",
+  "TitleArgs": [
+   "Possible double charge",
+   "$23.00"
+  ],
+  "DetailArgs": [
+   "Book Nook",
+   "Apr 20, 2025",
+   "confidence high; same merchant and amount appeared within three days; window 1–3 days; related transaction IDs: tx-00776"
+  ],
+  "Severity": 2,
+  "Amount": {
+   "Amount": 2300,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "View transaction",
+   "LabelKey": "smart.u1.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/transactions",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "transaction",
+   "RelatedID": "tx-00775"
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-U1",
+  "Page": "transactions",
+  "Key": "SMART-U1:PossibleDoubleCharge:tx-00776",
+  "Title": "Possible double charge charge: $23.00",
+  "Detail": "Book Nook on Apr 20, 2025 — confidence high; same merchant and amount appeared within three days; window 1–3 days; related transaction IDs: tx-00775",
+  "TitleKey": "smart.u1.title",
+  "DetailKey": "smart.u1.detail",
+  "TitleArgs": [
+   "Possible double charge",
+   "$23.00"
+  ],
+  "DetailArgs": [
+   "Book Nook",
+   "Apr 20, 2025",
+   "confidence high; same merchant and amount appeared within three days; window 1–3 days; related transaction IDs: tx-00775"
+  ],
+  "Severity": 2,
+  "Amount": {
+   "Amount": 2300,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "View transaction",
+   "LabelKey": "smart.u1.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/transactions",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "transaction",
+   "RelatedID": "tx-00776"
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-U1",
+  "Page": "transactions",
+  "Key": "SMART-U1:PossibleDoubleCharge:tx-00868",
+  "Title": "Possible double charge charge: $27.50",
+  "Detail": "Taco Stand on Jun 18, 2025 — confidence high; same merchant and amount appeared within three days; window 1–3 days; related transaction IDs: tx-00869",
+  "TitleKey": "smart.u1.title",
+  "DetailKey": "smart.u1.detail",
+  "TitleArgs": [
+   "Possible double charge",
+   "$27.50"
+  ],
+  "DetailArgs": [
+   "Taco Stand",
+   "Jun 18, 2025",
+   "confidence high; same merchant and amount appeared within three days; window 1–3 days; related transaction IDs: tx-00869"
+  ],
+  "Severity": 2,
+  "Amount": {
+   "Amount": 2750,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "View transaction",
+   "LabelKey": "smart.u1.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/transactions",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "transaction",
+   "RelatedID": "tx-00868"
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-U1",
+  "Page": "transactions",
+  "Key": "SMART-U1:PossibleDoubleCharge:tx-00869",
+  "Title": "Possible double charge charge: $27.50",
+  "Detail": "Taco Stand on Jun 19, 2025 — confidence high; same merchant and amount appeared within three days; window 1–3 days; related transaction IDs: tx-00868",
+  "TitleKey": "smart.u1.title",
+  "DetailKey": "smart.u1.detail",
+  "TitleArgs": [
+   "Possible double charge",
+   "$27.50"
+  ],
+  "DetailArgs": [
+   "Taco Stand",
+   "Jun 19, 2025",
+   "confidence high; same merchant and amount appeared within three days; window 1–3 days; related transaction IDs: tx-00868"
+  ],
+  "Severity": 2,
+  "Amount": {
+   "Amount": 2750,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "View transaction",
+   "LabelKey": "smart.u1.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/transactions",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "transaction",
+   "RelatedID": "tx-00869"
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-U1",
+  "Page": "transactions",
+  "Key": "SMART-U1:PossibleDoubleCharge:tx-01047",
+  "Title": "Possible double charge charge: $27.50",
+  "Detail": "Taco Stand on Oct 18, 2025 — confidence high; same merchant and amount appeared within three days; window 1–3 days; related transaction IDs: tx-01048",
+  "TitleKey": "smart.u1.title",
+  "DetailKey": "smart.u1.detail",
+  "TitleArgs": [
+   "Possible double charge",
+   "$27.50"
+  ],
+  "DetailArgs": [
+   "Taco Stand",
+   "Oct 18, 2025",
+   "confidence high; same merchant and amount appeared within three days; window 1–3 days; related transaction IDs: tx-01048"
+  ],
+  "Severity": 2,
+  "Amount": {
+   "Amount": 2750,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "View transaction",
+   "LabelKey": "smart.u1.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/transactions",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "transaction",
+   "RelatedID": "tx-01047"
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-U1",
+  "Page": "transactions",
+  "Key": "SMART-U1:PossibleDoubleCharge:tx-01048",
+  "Title": "Possible double charge charge: $27.50",
+  "Detail": "Taco Stand on Oct 19, 2025 — confidence high; same merchant and amount appeared within three days; window 1–3 days; related transaction IDs: tx-01047",
+  "TitleKey": "smart.u1.title",
+  "DetailKey": "smart.u1.detail",
+  "TitleArgs": [
+   "Possible double charge",
+   "$27.50"
+  ],
+  "DetailArgs": [
+   "Taco Stand",
+   "Oct 19, 2025",
+   "confidence high; same merchant and amount appeared within three days; window 1–3 days; related transaction IDs: tx-01047"
+  ],
+  "Severity": 2,
+  "Amount": {
+   "Amount": 2750,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "View transaction",
+   "LabelKey": "smart.u1.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/transactions",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "transaction",
+   "RelatedID": "tx-01048"
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-U1",
+  "Page": "transactions",
+  "Key": "SMART-U1:PossibleDoubleCharge:tx-01049",
+  "Title": "Possible double charge charge: $23.00",
+  "Detail": "Book Nook on Oct 20, 2025 — confidence high; same merchant and amount appeared within three days; window 1–3 days; related transaction IDs: tx-01050",
+  "TitleKey": "smart.u1.title",
+  "DetailKey": "smart.u1.detail",
+  "TitleArgs": [
+   "Possible double charge",
+   "$23.00"
+  ],
+  "DetailArgs": [
+   "Book Nook",
+   "Oct 20, 2025",
+   "confidence high; same merchant and amount appeared within three days; window 1–3 days; related transaction IDs: tx-01050"
+  ],
+  "Severity": 2,
+  "Amount": {
+   "Amount": 2300,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "View transaction",
+   "LabelKey": "smart.u1.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/transactions",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "transaction",
+   "RelatedID": "tx-01049"
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-U1",
+  "Page": "transactions",
+  "Key": "SMART-U1:PossibleDoubleCharge:tx-01050",
+  "Title": "Possible double charge charge: $23.00",
+  "Detail": "Book Nook on Oct 20, 2025 — confidence high; same merchant and amount appeared within three days; window 1–3 days; related transaction IDs: tx-01049",
+  "TitleKey": "smart.u1.title",
+  "DetailKey": "smart.u1.detail",
+  "TitleArgs": [
+   "Possible double charge",
+   "$23.00"
+  ],
+  "DetailArgs": [
+   "Book Nook",
+   "Oct 20, 2025",
+   "confidence high; same merchant and amount appeared within three days; window 1–3 days; related transaction IDs: tx-01049"
+  ],
+  "Severity": 2,
+  "Amount": {
+   "Amount": 2300,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "View transaction",
+   "LabelKey": "smart.u1.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/transactions",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "transaction",
+   "RelatedID": "tx-01050"
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-U1",
+  "Page": "transactions",
+  "Key": "SMART-U1:PriceIncrease:tx-00392",
+  "Title": "Price increase charge: $40.76",
+  "Detail": "AMZN Mktp US*2K4RT0 on Aug 12, 2024 — confidence medium; compared with an established recurring charge; typical amount $35.74; above typical by $5.02; merchant baseline from 17 charges; window prior cadence-matched charges; related transaction IDs: tx-00391",
+  "TitleKey": "smart.u1.title",
+  "DetailKey": "smart.u1.detail",
+  "TitleArgs": [
+   "Price increase",
+   "$40.76"
+  ],
+  "DetailArgs": [
+   "AMZN Mktp US*2K4RT0",
+   "Aug 12, 2024",
+   "confidence medium; compared with an established recurring charge; typical amount $35.74; above typical by $5.02; merchant baseline from 17 charges; window prior cadence-matched charges; related transaction IDs: tx-00391"
+  ],
+  "Severity": 2,
+  "Amount": {
+   "Amount": 4076,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "View transaction",
+   "LabelKey": "smart.u1.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/transactions",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "transaction",
+   "RelatedID": "tx-00392"
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-U1",
+  "Page": "transactions",
+  "Key": "SMART-U1:PriceIncrease:tx-00683",
+  "Title": "Price increase charge: $27.50",
+  "Detail": "Taco Stand on Feb 18, 2025 — confidence medium; compared with an established recurring charge; typical amount $13.45; above typical by $14.05; merchant baseline from 51 charges; window prior cadence-matched charges; related transaction IDs: tx-00656; confirmed by the next charge",
+  "TitleKey": "smart.u1.title",
+  "DetailKey": "smart.u1.detail",
+  "TitleArgs": [
+   "Price increase",
+   "$27.50"
+  ],
+  "DetailArgs": [
+   "Taco Stand",
+   "Feb 18, 2025",
+   "confidence medium; compared with an established recurring charge; typical amount $13.45; above typical by $14.05; merchant baseline from 51 charges; window prior cadence-matched charges; related transaction IDs: tx-00656; confirmed by the next charge"
+  ],
+  "Severity": 2,
+  "Amount": {
+   "Amount": 2750,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "View transaction",
+   "LabelKey": "smart.u1.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/transactions",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "transaction",
+   "RelatedID": "tx-00683"
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-U1",
+  "Page": "transactions",
+  "Key": "SMART-U1:PriceIncrease:tx-00726",
+  "Title": "Price increase charge: €12.28",
+  "Detail": "Boulangerie on Mar 15, 2025 — confidence medium; compared with an established recurring charge; typical amount €9.82; above typical by €2.46; merchant baseline from 15 charges; window prior cadence-matched charges; related transaction IDs: tx-00682; confirmed by the next charge",
+  "TitleKey": "smart.u1.title",
+  "DetailKey": "smart.u1.detail",
+  "TitleArgs": [
+   "Price increase",
+   "€12.28"
+  ],
+  "DetailArgs": [
+   "Boulangerie",
+   "Mar 15, 2025",
+   "confidence medium; compared with an established recurring charge; typical amount €9.82; above typical by €2.46; merchant baseline from 15 charges; window prior cadence-matched charges; related transaction IDs: tx-00682; confirmed by the next charge"
+  ],
+  "Severity": 2,
+  "Amount": {
+   "Amount": 1228,
+   "Currency": "EUR"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "View transaction",
+   "LabelKey": "smart.u1.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/transactions",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "transaction",
+   "RelatedID": "tx-00726"
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-U1",
+  "Page": "transactions",
+  "Key": "SMART-U1:PriceIncrease:tx-00830",
+  "Title": "Price increase charge: $93.23",
+  "Detail": "Fresh Market on Jun 2, 2025 — confidence medium; compared with an established recurring charge; typical amount $82.75; above typical by $10.48; merchant baseline from 72 charges; window prior cadence-matched charges; related transaction IDs: tx-00786",
+  "TitleKey": "smart.u1.title",
+  "DetailKey": "smart.u1.detail",
+  "TitleArgs": [
+   "Price increase",
+   "$93.23"
+  ],
+  "DetailArgs": [
+   "Fresh Market",
+   "Jun 2, 2025",
+   "confidence medium; compared with an established recurring charge; typical amount $82.75; above typical by $10.48; merchant baseline from 72 charges; window prior cadence-matched charges; related transaction IDs: tx-00786"
+  ],
+  "Severity": 2,
+  "Amount": {
+   "Amount": 9323,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "View transaction",
+   "LabelKey": "smart.u1.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/transactions",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "transaction",
+   "RelatedID": "tx-00830"
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-U1",
+  "Page": "transactions",
+  "Key": "SMART-U1:PriceIncrease:tx-00896",
+  "Title": "Price increase charge: $42.69",
+  "Detail": "AMZN Mktp US*2K4RT0 on Jul 11, 2025 — confidence medium; compared with an established recurring charge; typical amount $37.43; above typical by $5.26; merchant baseline from 38 charges; window prior cadence-matched charges; related transaction IDs: tx-00848",
+  "TitleKey": "smart.u1.title",
+  "DetailKey": "smart.u1.detail",
+  "TitleArgs": [
+   "Price increase",
+   "$42.69"
+  ],
+  "DetailArgs": [
+   "AMZN Mktp US*2K4RT0",
+   "Jul 11, 2025",
+   "confidence medium; compared with an established recurring charge; typical amount $37.43; above typical by $5.26; merchant baseline from 38 charges; window prior cadence-matched charges; related transaction IDs: tx-00848"
+  ],
+  "Severity": 2,
+  "Amount": {
+   "Amount": 4269,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "View transaction",
+   "LabelKey": "smart.u1.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/transactions",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "transaction",
+   "RelatedID": "tx-00896"
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-U1",
+  "Page": "transactions",
+  "Key": "SMART-U1:PriceIncrease:tx-00899",
+  "Title": "Price increase charge: $36.18",
+  "Detail": "Coffee Corner on Jul 16, 2025 — confidence medium; compared with an established recurring charge; typical amount $6.48; above typical by $29.70; merchant baseline from 116 charges; window prior cadence-matched charges; related transaction IDs: tx-00897",
+  "TitleKey": "smart.u1.title",
+  "DetailKey": "smart.u1.detail",
+  "TitleArgs": [
+   "Price increase",
+   "$36.18"
+  ],
+  "DetailArgs": [
+   "Coffee Corner",
+   "Jul 16, 2025",
+   "confidence medium; compared with an established recurring charge; typical amount $6.48; above typical by $29.70; merchant baseline from 116 charges; window prior cadence-matched charges; related transaction IDs: tx-00897"
+  ],
+  "Severity": 2,
+  "Amount": {
+   "Amount": 3618,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "View transaction",
+   "LabelKey": "smart.u1.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/transactions",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "transaction",
+   "RelatedID": "tx-00899"
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-U1",
+  "Page": "transactions",
+  "Key": "SMART-U1:PriceIncrease:tx-00941",
+  "Title": "Price increase charge: $40.02",
+  "Detail": "Coffee Corner on Aug 6, 2025 — confidence medium; compared with an established recurring charge; typical amount $6.85; above typical by $33.17; merchant baseline from 121 charges; window prior cadence-matched charges; related transaction IDs: tx-00944",
+  "TitleKey": "smart.u1.title",
+  "DetailKey": "smart.u1.detail",
+  "TitleArgs": [
+   "Price increase",
+   "$40.02"
+  ],
+  "DetailArgs": [
+   "Coffee Corner",
+   "Aug 6, 2025",
+   "confidence medium; compared with an established recurring charge; typical amount $6.85; above typical by $33.17; merchant baseline from 121 charges; window prior cadence-matched charges; related transaction IDs: tx-00944"
+  ],
+  "Severity": 2,
+  "Amount": {
+   "Amount": 4002,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "View transaction",
+   "LabelKey": "smart.u1.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/transactions",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "transaction",
+   "RelatedID": "tx-00941"
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-U1",
+  "Page": "transactions",
+  "Key": "SMART-U1:PriceIncrease:tx-00999",
+  "Title": "Price increase charge: €11.09",
+  "Detail": "Boulangerie on Sep 15, 2025 — confidence medium; compared with an established recurring charge; typical amount €9.93; above typical by €1.16; merchant baseline from 21 charges; window prior cadence-matched charges; related transaction IDs: tx-00955",
+  "TitleKey": "smart.u1.title",
+  "DetailKey": "smart.u1.detail",
+  "TitleArgs": [
+   "Price increase",
+   "€11.09"
+  ],
+  "DetailArgs": [
+   "Boulangerie",
+   "Sep 15, 2025",
+   "confidence medium; compared with an established recurring charge; typical amount €9.93; above typical by €1.16; merchant baseline from 21 charges; window prior cadence-matched charges; related transaction IDs: tx-00955"
+  ],
+  "Severity": 2,
+  "Amount": {
+   "Amount": 1109,
+   "Currency": "EUR"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "View transaction",
+   "LabelKey": "smart.u1.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/transactions",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "transaction",
+   "RelatedID": "tx-00999"
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-U1",
+  "Page": "transactions",
+  "Key": "SMART-U1:PriceIncrease:tx-01046",
+  "Title": "Price increase charge: €12.33",
+  "Detail": "Boulangerie on Oct 15, 2025 — confidence medium; compared with an established recurring charge; typical amount €9.93; above typical by €2.40; merchant baseline from 22 charges; window prior cadence-matched charges; related transaction IDs: tx-00999, tx-00999; confirmed by the next charge",
+  "TitleKey": "smart.u1.title",
+  "DetailKey": "smart.u1.detail",
+  "TitleArgs": [
+   "Price increase",
+   "€12.33"
+  ],
+  "DetailArgs": [
+   "Boulangerie",
+   "Oct 15, 2025",
+   "confidence medium; compared with an established recurring charge; typical amount €9.93; above typical by €2.40; merchant baseline from 22 charges; window prior cadence-matched charges; related transaction IDs: tx-00999, tx-00999; confirmed by the next charge"
+  ],
+  "Severity": 2,
+  "Amount": {
+   "Amount": 1233,
+   "Currency": "EUR"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "View transaction",
+   "LabelKey": "smart.u1.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/transactions",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "transaction",
+   "RelatedID": "tx-01046"
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-U1",
+  "Page": "transactions",
+  "Key": "SMART-U1:PriceIncrease:tx-01057",
+  "Title": "Price increase charge: $88.01",
+  "Detail": "Fresh Market on Nov 18, 2025 — confidence medium; compared with an established recurring charge; typical amount $78.31; above typical by $9.70; merchant baseline from 94 charges; window prior cadence-matched charges; related transaction IDs: tx-01060",
+  "TitleKey": "smart.u1.title",
+  "DetailKey": "smart.u1.detail",
+  "TitleArgs": [
+   "Price increase",
+   "$88.01"
+  ],
+  "DetailArgs": [
+   "Fresh Market",
+   "Nov 18, 2025",
+   "confidence medium; compared with an established recurring charge; typical amount $78.31; above typical by $9.70; merchant baseline from 94 charges; window prior cadence-matched charges; related transaction IDs: tx-01060"
+  ],
+  "Severity": 2,
+  "Amount": {
+   "Amount": 8801,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "View transaction",
+   "LabelKey": "smart.u1.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/transactions",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "transaction",
+   "RelatedID": "tx-01057"
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-U1",
+  "Page": "transactions",
+  "Key": "SMART-U1:PriceIncrease:tx-01092",
+  "Title": "Price increase charge: €12.35",
+  "Detail": "Boulangerie on Nov 15, 2025 — confidence medium; compared with an established recurring charge; typical amount €9.93; above typical by €2.42; merchant baseline from 23 charges; window prior cadence-matched charges; related transaction IDs: tx-00999, tx-01046",
+  "TitleKey": "smart.u1.title",
+  "DetailKey": "smart.u1.detail",
+  "TitleArgs": [
+   "Price increase",
+   "€12.35"
+  ],
+  "DetailArgs": [
+   "Boulangerie",
+   "Nov 15, 2025",
+   "confidence medium; compared with an established recurring charge; typical amount €9.93; above typical by €2.42; merchant baseline from 23 charges; window prior cadence-matched charges; related transaction IDs: tx-00999, tx-01046"
+  ],
+  "Severity": 2,
+  "Amount": {
+   "Amount": 1235,
+   "Currency": "EUR"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "View transaction",
+   "LabelKey": "smart.u1.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/transactions",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "transaction",
+   "RelatedID": "tx-01092"
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-U1",
+  "Page": "transactions",
+  "Key": "SMART-U1:Spike:tx-00341",
+  "Title": "Unusual size charge: $83.82",
+  "Detail": "Taco Stand on Jul 27, 2024 — confidence high; compared with the median and typical variation; typical amount $13.84; above typical by $69.98; merchant baseline from 27 charges; window 24 months",
+  "TitleKey": "smart.u1.title",
+  "DetailKey": "smart.u1.detail",
+  "TitleArgs": [
+   "Unusual size",
+   "$83.82"
+  ],
+  "DetailArgs": [
+   "Taco Stand",
+   "Jul 27, 2024",
+   "confidence high; compared with the median and typical variation; typical amount $13.84; above typical by $69.98; merchant baseline from 27 charges; window 24 months"
+  ],
+  "Severity": 2,
+  "Amount": {
+   "Amount": 8382,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "View transaction",
+   "LabelKey": "smart.u1.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/transactions",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "transaction",
+   "RelatedID": "tx-00341"
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-U1",
+  "Page": "transactions",
+  "Key": "SMART-U1:Spike:tx-00423",
+  "Title": "Unusual size charge: $251",
+  "Detail": "Bistro Uno on Sep 6, 2024 — confidence high; compared with the median and typical variation; typical amount $43.52; above typical by $207; merchant baseline from 18 charges; window 24 months",
+  "TitleKey": "smart.u1.title",
+  "DetailKey": "smart.u1.detail",
+  "TitleArgs": [
+   "Unusual size",
+   "$251"
+  ],
+  "DetailArgs": [
+   "Bistro Uno",
+   "Sep 6, 2024",
+   "confidence high; compared with the median and typical variation; typical amount $43.52; above typical by $207; merchant baseline from 18 charges; window 24 months"
+  ],
+  "Severity": 2,
+  "Amount": {
+   "Amount": 25080,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "View transaction",
+   "LabelKey": "smart.u1.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/transactions",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "transaction",
+   "RelatedID": "tx-00423"
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-U1",
+  "Page": "transactions",
+  "Key": "SMART-U1:Spike:tx-00505",
+  "Title": "Unusual size charge: $730",
+  "Detail": "Furniture Barn 10 on Oct 24, 2024 — confidence high; compared with the median and typical variation; typical amount $41.39; above typical by $689; category baseline from 61 charges; window 24 months",
+  "TitleKey": "smart.u1.title",
+  "DetailKey": "smart.u1.detail",
+  "TitleArgs": [
+   "Unusual size",
+   "$730"
+  ],
+  "DetailArgs": [
+   "Furniture Barn 10",
+   "Oct 24, 2024",
+   "confidence high; compared with the median and typical variation; typical amount $41.39; above typical by $689; category baseline from 61 charges; window 24 months"
+  ],
+  "Severity": 2,
+  "Amount": {
+   "Amount": 73021,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "View transaction",
+   "LabelKey": "smart.u1.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/transactions",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "transaction",
+   "RelatedID": "tx-00505"
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-U1",
+  "Page": "transactions",
+  "Key": "SMART-U1:Spike:tx-00531",
+  "Title": "Unusual size charge: $236",
+  "Detail": "AMZN Mktp US*2K4RT0 on Nov 23, 2024 — confidence high; compared with the median and typical variation; typical amount $38.49; above typical by $197; merchant baseline from 23 charges; window 24 months",
+  "TitleKey": "smart.u1.title",
+  "DetailKey": "smart.u1.detail",
+  "TitleArgs": [
+   "Unusual size",
+   "$236"
+  ],
+  "DetailArgs": [
+   "AMZN Mktp US*2K4RT0",
+   "Nov 23, 2024",
+   "confidence high; compared with the median and typical variation; typical amount $38.49; above typical by $197; merchant baseline from 23 charges; window 24 months"
+  ],
+  "Severity": 2,
+  "Amount": {
+   "Amount": 23592,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "View transaction",
+   "LabelKey": "smart.u1.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/transactions",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "transaction",
+   "RelatedID": "tx-00531"
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-U1",
+  "Page": "transactions",
+  "Key": "SMART-U1:Spike:tx-00567",
+  "Title": "Unusual size charge: $306",
+  "Detail": "Quick Fuel on Dec 17, 2024 — confidence high; compared with the median and typical variation; typical amount $51.11; above typical by $255; merchant baseline from 38 charges; window 24 months",
+  "TitleKey": "smart.u1.title",
+  "DetailKey": "smart.u1.detail",
+  "TitleArgs": [
+   "Unusual size",
+   "$306"
+  ],
+  "DetailArgs": [
+   "Quick Fuel",
+   "Dec 17, 2024",
+   "confidence high; compared with the median and typical variation; typical amount $51.11; above typical by $255; merchant baseline from 38 charges; window 24 months"
+  ],
+  "Severity": 2,
+  "Amount": {
+   "Amount": 30648,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "View transaction",
+   "LabelKey": "smart.u1.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/transactions",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "transaction",
+   "RelatedID": "tx-00567"
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-U1",
+  "Page": "transactions",
+  "Key": "SMART-U1:Spike:tx-00729",
+  "Title": "Unusual size charge: $764",
+  "Detail": "Furniture Barn 15 on Mar 24, 2025 — confidence high; compared with the median and typical variation; typical amount $41.79; above typical by $722; category baseline from 88 charges; window 24 months",
+  "TitleKey": "smart.u1.title",
+  "DetailKey": "smart.u1.detail",
+  "TitleArgs": [
+   "Unusual size",
+   "$764"
+  ],
+  "DetailArgs": [
+   "Furniture Barn 15",
+   "Mar 24, 2025",
+   "confidence high; compared with the median and typical variation; typical amount $41.79; above typical by $722; category baseline from 88 charges; window 24 months"
+  ],
+  "Severity": 2,
+  "Amount": {
+   "Amount": 76371,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "View transaction",
+   "LabelKey": "smart.u1.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/transactions",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "transaction",
+   "RelatedID": "tx-00729"
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-U1",
+  "Page": "transactions",
+  "Key": "SMART-U1:Spike:tx-00919",
+  "Title": "Unusual size charge: $518",
+  "Detail": "Fresh Market on Aug 27, 2025 — confidence high; compared with the median and typical variation; typical amount $84.35; above typical by $434; merchant baseline from 83 charges; window 24 months",
+  "TitleKey": "smart.u1.title",
+  "DetailKey": "smart.u1.detail",
+  "TitleArgs": [
+   "Unusual size",
+   "$518"
+  ],
+  "DetailArgs": [
+   "Fresh Market",
+   "Aug 27, 2025",
+   "confidence high; compared with the median and typical variation; typical amount $84.35; above typical by $434; merchant baseline from 83 charges; window 24 months"
+  ],
+  "Severity": 2,
+  "Amount": {
+   "Amount": 51834,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "View transaction",
+   "LabelKey": "smart.u1.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/transactions",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "transaction",
+   "RelatedID": "tx-00919"
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-U1",
+  "Page": "transactions",
+  "Key": "SMART-U1:Spike:tx-00956",
+  "Title": "Unusual size charge: $915",
+  "Detail": "Furniture Barn 20 on Aug 24, 2025 — confidence high; compared with the median and typical variation; typical amount $41.79; above typical by $873; category baseline from 116 charges; window 24 months",
+  "TitleKey": "smart.u1.title",
+  "DetailKey": "smart.u1.detail",
+  "TitleArgs": [
+   "Unusual size",
+   "$915"
+  ],
+  "DetailArgs": [
+   "Furniture Barn 20",
+   "Aug 24, 2025",
+   "confidence high; compared with the median and typical variation; typical amount $41.79; above typical by $873; category baseline from 116 charges; window 24 months"
+  ],
+  "Severity": 2,
+  "Amount": {
+   "Amount": 91480,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "View transaction",
+   "LabelKey": "smart.u1.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/transactions",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "transaction",
+   "RelatedID": "tx-00956"
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-U1",
+  "Page": "transactions",
+  "Key": "SMART-U1:Spike:tx-01184",
+  "Title": "Unusual size charge: $872",
+  "Detail": "Furniture Barn 25 on Jan 24, 2026 — confidence high; compared with the median and typical variation; typical amount $41.79; above typical by $830; category baseline from 130 charges; window 24 months",
+  "TitleKey": "smart.u1.title",
+  "DetailKey": "smart.u1.detail",
+  "TitleArgs": [
+   "Unusual size",
+   "$872"
+  ],
+  "DetailArgs": [
+   "Furniture Barn 25",
+   "Jan 24, 2026",
+   "confidence high; compared with the median and typical variation; typical amount $41.79; above typical by $830; category baseline from 130 charges; window 24 months"
+  ],
+  "Severity": 2,
+  "Amount": {
+   "Amount": 87184,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "View transaction",
+   "LabelKey": "smart.u1.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/transactions",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "transaction",
+   "RelatedID": "tx-01184"
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-U1",
+  "Page": "transactions",
+  "Key": "SMART-U1:Spike:tx-01415",
+  "Title": "Unusual size charge: $1,600",
+  "Detail": "Electronics Hub on Jun 3, 2026 — confidence high; compared with the median and typical variation; typical amount $42.12; above typical by $1,558; category baseline from 132 charges; window 24 months",
+  "TitleKey": "smart.u1.title",
+  "DetailKey": "smart.u1.detail",
+  "TitleArgs": [
+   "Unusual size",
+   "$1,600"
+  ],
+  "DetailArgs": [
+   "Electronics Hub",
+   "Jun 3, 2026",
+   "confidence high; compared with the median and typical variation; typical amount $42.12; above typical by $1,558; category baseline from 132 charges; window 24 months"
+  ],
+  "Severity": 2,
+  "Amount": {
+   "Amount": 160000,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "View transaction",
+   "LabelKey": "smart.u1.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/transactions",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "transaction",
+   "RelatedID": "tx-01415"
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-AL1",
+  "Page": "allocate",
+  "Key": "SMART-AL1:safety",
+  "Title": "The \"safety\" profile fits your situation",
+  "Detail": "Your emergency fund is on the thin side, so safety comes first. Start from the safety profile, then adjust as you like.",
+  "TitleKey": "smart.al1.title",
+  "DetailKey": "smart.al1.detail",
+  "TitleArgs": [
+   "safety"
+  ],
+  "DetailArgs": [
+   "Your emergency fund is on the thin side, so safety comes first.",
+   "safety"
+  ],
+  "Severity": 1,
+  "Amount": {
+   "Amount": 0,
+   "Currency": ""
+  },
+  "HasAmount": false,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "Open allocate",
+   "LabelKey": "smart.al1.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/allocate",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "",
+   "RelatedID": ""
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-B10",
+  "Page": "budgets",
+  "Key": "SMART-B10:cat-debt",
+  "Title": "Debt payments has no budget yet",
+  "Detail": "You spend about $2,662/mo on Debt payments with no budget covering it — adding one keeps it from slipping through.",
+  "TitleKey": "smart.b10.title",
+  "DetailKey": "smart.b10.detail",
+  "TitleArgs": [
+   "Debt payments"
+  ],
+  "DetailArgs": [
+   "$2,662",
+   "Debt payments"
+  ],
+  "Severity": 1,
+  "Amount": {
+   "Amount": 266221,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "Add a budget",
+   "LabelKey": "smart.b10.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/budgets",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "category",
+   "RelatedID": "cat-debt"
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-B10",
+  "Page": "budgets",
+  "Key": "SMART-B10:cat-rent",
+  "Title": "Rent has no budget yet",
+  "Detail": "You spend about $1,850/mo on Rent with no budget covering it — adding one keeps it from slipping through.",
+  "TitleKey": "smart.b10.title",
+  "DetailKey": "smart.b10.detail",
+  "TitleArgs": [
+   "Rent"
+  ],
+  "DetailArgs": [
+   "$1,850",
+   "Rent"
+  ],
+  "Severity": 1,
+  "Amount": {
+   "Amount": 185000,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "Add a budget",
+   "LabelKey": "smart.b10.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/budgets",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "category",
+   "RelatedID": "cat-rent"
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-B10",
+  "Page": "budgets",
+  "Key": "SMART-B10:cat-subs",
+  "Title": "Subscriptions has no budget yet",
+  "Detail": "You spend about $83.30/mo on Subscriptions with no budget covering it — adding one keeps it from slipping through.",
+  "TitleKey": "smart.b10.title",
+  "DetailKey": "smart.b10.detail",
+  "TitleArgs": [
+   "Subscriptions"
+  ],
+  "DetailArgs": [
+   "$83.30",
+   "Subscriptions"
+  ],
+  "Severity": 1,
+  "Amount": {
+   "Amount": 8330,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "Add a budget",
+   "LabelKey": "smart.b10.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/budgets",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "category",
+   "RelatedID": "cat-subs"
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-B10",
+  "Page": "budgets",
+  "Key": "SMART-B10:cat-travel",
+  "Title": "Travel has no budget yet",
+  "Detail": "You spend about $287/mo on Travel with no budget covering it — adding one keeps it from slipping through.",
+  "TitleKey": "smart.b10.title",
+  "DetailKey": "smart.b10.detail",
+  "TitleArgs": [
+   "Travel"
+  ],
+  "DetailArgs": [
+   "$287",
+   "Travel"
+  ],
+  "Severity": 1,
+  "Amount": {
+   "Amount": 28655,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "Add a budget",
+   "LabelKey": "smart.b10.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/budgets",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "category",
+   "RelatedID": "cat-travel"
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-B10",
+  "Page": "budgets",
+  "Key": "SMART-B10:cat-utilities",
+  "Title": "Utilities has no budget yet",
+  "Detail": "You spend about $118/mo on Utilities with no budget covering it — adding one keeps it from slipping through.",
+  "TitleKey": "smart.b10.title",
+  "DetailKey": "smart.b10.detail",
+  "TitleArgs": [
+   "Utilities"
+  ],
+  "DetailArgs": [
+   "$118",
+   "Utilities"
+  ],
+  "Severity": 1,
+  "Amount": {
+   "Amount": 11804,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "Add a budget",
+   "LabelKey": "smart.b10.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/budgets",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "category",
+   "RelatedID": "cat-utilities"
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-B7",
+  "Page": "budgets",
+  "Key": "SMART-B7:cat-shopping",
+  "Title": "Shopping spending is seasonal",
+  "Detail": "Shopping ranged from $240 to $1,298/mo across recent months. A month-specific budget fits it better than a flat number.",
+  "TitleKey": "smart.b7.title",
+  "DetailKey": "smart.b7.detail",
+  "TitleArgs": [
+   "Shopping"
+  ],
+  "DetailArgs": [
+   "Shopping",
+   "$240",
+   "$1,298"
+  ],
+  "Severity": 1,
+  "Amount": {
+   "Amount": 105766,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "Open budgets",
+   "LabelKey": "smart.b7.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/budgets",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "category",
+   "RelatedID": "cat-shopping"
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-D1",
+  "Page": "todos",
+  "Key": "SMART-D1:uncategorized:2026-06",
+  "Title": "6 transactions still need a category",
+  "Detail": "You have 6 recent uncategorized transactions. Categorizing them keeps your budgets and reports accurate.",
+  "TitleKey": "smart.d1.title",
+  "DetailKey": "smart.d1.detail",
+  "TitleArgs": [
+   "6 transactions"
+  ],
+  "DetailArgs": [
+   "6 recent uncategorized transactions"
+  ],
+  "Severity": 1,
+  "Amount": {
+   "Amount": 0,
+   "Currency": ""
+  },
+  "HasAmount": false,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "create_task",
+   "Label": "Add a to-do",
+   "LabelKey": "smart.d1.action",
+   "LabelArgs": null,
+   "TaskTitle": "Categorize 6 transactions",
+   "TaskNotes": "Review recent uncategorized transactions and assign categories.",
+   "Route": "",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "",
+   "RelatedID": ""
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-G1",
+  "Page": "goals",
+  "Key": "SMART-G1:goal-trip",
+  "Title": "Save $1,267/mo for Summer trip",
+  "Detail": "Saving $1,267/mo reaches Summer trip by Sep 2026. That fits within its roughly $4,697/mo share of your $4,697/mo of slack.",
+  "TitleKey": "smart.g1.title",
+  "DetailKey": "smart.g1.detailOnTrack",
+  "TitleArgs": [
+   "$1,267",
+   "Summer trip"
+  ],
+  "DetailArgs": [
+   "$1,267",
+   "Summer trip",
+   "Sep 2026",
+   "$4,697",
+   "$4,697"
+  ],
+  "Severity": 1,
+  "Amount": {
+   "Amount": 126667,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "Open goal",
+   "LabelKey": "smart.g1.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/goals",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "goal",
+   "RelatedID": "goal-trip"
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-G11",
+  "Page": "goals",
+  "Key": "SMART-G11:goal-ef",
+  "Title": "Emergency fund covers 1.4 months of essentials",
+  "Detail": "Emergency fund holds $9,000 against about $6,379/mo of essentials. Most aim for 6 months — another $29,273 gets there.",
+  "TitleKey": "smart.g11.title",
+  "DetailKey": "smart.g11.detail",
+  "TitleArgs": [
+   "1.4 months"
+  ],
+  "DetailArgs": [
+   "Emergency fund",
+   "$9,000",
+   "$6,379",
+   "6",
+   "$29,273"
+  ],
+  "Severity": 1,
+  "Amount": {
+   "Amount": 2927292,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "Open goal",
+   "LabelKey": "smart.g11.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/goals",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "goal",
+   "RelatedID": "goal-ef"
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-G3",
+  "Page": "goals",
+  "Key": "SMART-G3:2026-06",
+  "Title": "You're freeing up about $4,697/mo",
+  "Detail": "After income and spending you have roughly $4,697/mo left over. Routing it across your 3 active goals would reach them sooner.",
+  "TitleKey": "smart.g3.title",
+  "DetailKey": "smart.g3.detail",
+  "TitleArgs": [
+   "$4,697"
+  ],
+  "DetailArgs": [
+   "$4,697",
+   "3 active goals"
+  ],
+  "Severity": 1,
+  "Amount": {
+   "Amount": 469673,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "Open goals",
+   "LabelKey": "smart.g3.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/goals",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "",
+   "RelatedID": ""
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-T4",
+  "Page": "transactions",
+  "Key": "SMART-T4:mega store",
+  "Title": "Mega Store is split across 2 categories",
+  "Detail": "Mega Store appears in 2 categories across 84 transactions. Standardizing the category will make reports more accurate.",
+  "TitleKey": "smart.t4.title",
+  "DetailKey": "smart.t4.detail",
+  "TitleArgs": [
+   "Mega Store",
+   "2 categories"
+  ],
+  "DetailArgs": [
+   "Mega Store",
+   "2 categories",
+   "84 transactions"
+  ],
+  "Severity": 1,
+  "Amount": {
+   "Amount": 0,
+   "Currency": ""
+  },
+  "HasAmount": false,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "Review transactions",
+   "LabelKey": "smart.t4.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/transactions",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "",
+   "RelatedID": ""
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-AL3",
+  "Page": "allocate",
+  "Key": "SMART-AL3:2026-06",
+  "Title": "Suggested reserve: $38,273",
+  "Detail": "Holding back about $38,273 (6 months of your roughly $6,379/mo essentials) keeps a real buffer before allocating the rest.",
+  "TitleKey": "smart.al3.title",
+  "DetailKey": "smart.al3.detail",
+  "TitleArgs": [
+   "$38,273"
+  ],
+  "DetailArgs": [
+   "$38,273",
+   "6",
+   "$6,379"
+  ],
+  "Severity": 0,
+  "Amount": {
+   "Amount": 3827292,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "Open allocate",
+   "LabelKey": "smart.al3.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/allocate",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "",
+   "RelatedID": ""
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-BL1",
+  "Page": "bills",
+  "Key": "SMART-BL1:air lines",
+  "Title": "Air Lines: about $856 expected",
+  "Detail": "Air Lines varies; its last 3 charges averaged $856 (range $792–$975).",
+  "TitleKey": "smart.bl1.title",
+  "DetailKey": "smart.bl1.detail",
+  "TitleArgs": [
+   "Air Lines",
+   "$856"
+  ],
+  "DetailArgs": [
+   "Air Lines",
+   "3 charges",
+   "$856",
+   "$792",
+   "$975"
+  ],
+  "Severity": 0,
+  "Amount": {
+   "Amount": 85619,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "Open bills",
+   "LabelKey": "smart.bills.openAction",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/bills",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "",
+   "RelatedID": ""
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-BL1",
+  "Page": "bills",
+  "Key": "SMART-BL1:amzn mktp us*2k4rt0",
+  "Title": "AMZN Mktp US*2K4RT0: about $105 expected",
+  "Detail": "AMZN Mktp US*2K4RT0 varies; its last 3 charges averaged $105 (range $35.27–$239).",
+  "TitleKey": "smart.bl1.title",
+  "DetailKey": "smart.bl1.detail",
+  "TitleArgs": [
+   "AMZN Mktp US*2K4RT0",
+   "$105"
+  ],
+  "DetailArgs": [
+   "AMZN Mktp US*2K4RT0",
+   "3 charges",
+   "$105",
+   "$35.27",
+   "$239"
+  ],
+  "Severity": 0,
+  "Amount": {
+   "Amount": 10497,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "Open bills",
+   "LabelKey": "smart.bills.openAction",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/bills",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "",
+   "RelatedID": ""
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-BL1",
+  "Page": "bills",
+  "Key": "SMART-BL1:bistro uno",
+  "Title": "Bistro Uno: about $44.86 expected",
+  "Detail": "Bistro Uno varies; its last 3 charges averaged $44.86 (range $41.70–$251).",
+  "TitleKey": "smart.bl1.title",
+  "DetailKey": "smart.bl1.detail",
+  "TitleArgs": [
+   "Bistro Uno",
+   "$44.86"
+  ],
+  "DetailArgs": [
+   "Bistro Uno",
+   "3 charges",
+   "$44.86",
+   "$41.70",
+   "$251"
+  ],
+  "Severity": 0,
+  "Amount": {
+   "Amount": 4486,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "Open bills",
+   "LabelKey": "smart.bills.openAction",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/bills",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "",
+   "RelatedID": ""
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-BL1",
+  "Page": "bills",
+  "Key": "SMART-BL1:book nook",
+  "Title": "Book Nook: about $23.56 expected",
+  "Detail": "Book Nook varies; its last 3 charges averaged $23.56 (range $21.05–$25.22).",
+  "TitleKey": "smart.bl1.title",
+  "DetailKey": "smart.bl1.detail",
+  "TitleArgs": [
+   "Book Nook",
+   "$23.56"
+  ],
+  "DetailArgs": [
+   "Book Nook",
+   "3 charges",
+   "$23.56",
+   "$21.05",
+   "$25.22"
+  ],
+  "Severity": 0,
+  "Amount": {
+   "Amount": 2356,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "Open bills",
+   "LabelKey": "smart.bills.openAction",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/bills",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "",
+   "RelatedID": ""
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-BL1",
+  "Page": "bills",
+  "Key": "SMART-BL1:chase",
+  "Title": "Chase: about $2,137 expected",
+  "Detail": "Chase varies; its last 3 charges averaged $2,137 (range $1,503–$2,385).",
+  "TitleKey": "smart.bl1.title",
+  "DetailKey": "smart.bl1.detail",
+  "TitleArgs": [
+   "Chase",
+   "$2,137"
+  ],
+  "DetailArgs": [
+   "Chase",
+   "3 charges",
+   "$2,137",
+   "$1,503",
+   "$2,385"
+  ],
+  "Severity": 0,
+  "Amount": {
+   "Amount": 213659,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "Open bills",
+   "LabelKey": "smart.bills.openAction",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/bills",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "",
+   "RelatedID": ""
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-BL1",
+  "Page": "bills",
+  "Key": "SMART-BL1:citi autopay",
+  "Title": "Citi Autopay: about $124 expected",
+  "Detail": "Citi Autopay varies; its last 3 charges averaged $124 (range $112–$139).",
+  "TitleKey": "smart.bl1.title",
+  "DetailKey": "smart.bl1.detail",
+  "TitleArgs": [
+   "Citi Autopay",
+   "$124"
+  ],
+  "DetailArgs": [
+   "Citi Autopay",
+   "3 charges",
+   "$124",
+   "$112",
+   "$139"
+  ],
+  "Severity": 0,
+  "Amount": {
+   "Amount": 12439,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "Open bills",
+   "LabelKey": "smart.bills.openAction",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/bills",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "",
+   "RelatedID": ""
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-BL1",
+  "Page": "bills",
+  "Key": "SMART-BL1:city power",
+  "Title": "City Power: about $112 expected",
+  "Detail": "City Power varies; its last 3 charges averaged $112 (range $106–$729).",
+  "TitleKey": "smart.bl1.title",
+  "DetailKey": "smart.bl1.detail",
+  "TitleArgs": [
+   "City Power",
+   "$112"
+  ],
+  "DetailArgs": [
+   "City Power",
+   "3 charges",
+   "$112",
+   "$106",
+   "$729"
+  ],
+  "Severity": 0,
+  "Amount": {
+   "Amount": 11225,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "Open bills",
+   "LabelKey": "smart.bills.openAction",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/bills",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "",
+   "RelatedID": ""
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-BL1",
+  "Page": "bills",
+  "Key": "SMART-BL1:corner grocer",
+  "Title": "Corner Grocer: about $89.80 expected",
+  "Detail": "Corner Grocer varies; its last 3 charges averaged $89.80 (range $28.90–$208).",
+  "TitleKey": "smart.bl1.title",
+  "DetailKey": "smart.bl1.detail",
+  "TitleArgs": [
+   "Corner Grocer",
+   "$89.80"
+  ],
+  "DetailArgs": [
+   "Corner Grocer",
+   "3 charges",
+   "$89.80",
+   "$28.90",
+   "$208"
+  ],
+  "Severity": 0,
+  "Amount": {
+   "Amount": 8980,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "Open bills",
+   "LabelKey": "smart.bills.openAction",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/bills",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "",
+   "RelatedID": ""
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-BL1",
+  "Page": "bills",
+  "Key": "SMART-BL1:fresh market",
+  "Title": "Fresh Market: about $87.21 expected",
+  "Detail": "Fresh Market varies; its last 3 charges averaged $87.21 (range $76.57–$528).",
+  "TitleKey": "smart.bl1.title",
+  "DetailKey": "smart.bl1.detail",
+  "TitleArgs": [
+   "Fresh Market",
+   "$87.21"
+  ],
+  "DetailArgs": [
+   "Fresh Market",
+   "3 charges",
+   "$87.21",
+   "$76.57",
+   "$528"
+  ],
+  "Severity": 0,
+  "Amount": {
+   "Amount": 8721,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "Open bills",
+   "LabelKey": "smart.bills.openAction",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/bills",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "",
+   "RelatedID": ""
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-BL1",
+  "Page": "bills",
+  "Key": "SMART-BL1:holiday shop",
+  "Title": "Holiday Shop: about $479 expected",
+  "Detail": "Holiday Shop varies; its last 3 charges averaged $479 (range $451–$515).",
+  "TitleKey": "smart.bl1.title",
+  "DetailKey": "smart.bl1.detail",
+  "TitleArgs": [
+   "Holiday Shop",
+   "$479"
+  ],
+  "DetailArgs": [
+   "Holiday Shop",
+   "3 charges",
+   "$479",
+   "$451",
+   "$515"
+  ],
+  "Severity": 0,
+  "Amount": {
+   "Amount": 47949,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "Open bills",
+   "LabelKey": "smart.bills.openAction",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/bills",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "",
+   "RelatedID": ""
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-BL1",
+  "Page": "bills",
+  "Key": "SMART-BL1:mega store",
+  "Title": "Mega Store: about $260 expected",
+  "Detail": "Mega Store varies; its last 3 charges averaged $260 (range $67.14–$640).",
+  "TitleKey": "smart.bl1.title",
+  "DetailKey": "smart.bl1.detail",
+  "TitleArgs": [
+   "Mega Store",
+   "$260"
+  ],
+  "DetailArgs": [
+   "Mega Store",
+   "3 charges",
+   "$260",
+   "$67.14",
+   "$640"
+  ],
+  "Severity": 0,
+  "Amount": {
+   "Amount": 26041,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "Open bills",
+   "LabelKey": "smart.bills.openAction",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/bills",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "",
+   "RelatedID": ""
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-BL1",
+  "Page": "bills",
+  "Key": "SMART-BL1:netflix",
+  "Title": "Netflix: about $22.99 expected",
+  "Detail": "Netflix varies; its last 3 charges averaged $22.99 (range $15.49–$22.99).",
+  "TitleKey": "smart.bl1.title",
+  "DetailKey": "smart.bl1.detail",
+  "TitleArgs": [
+   "Netflix",
+   "$22.99"
+  ],
+  "DetailArgs": [
+   "Netflix",
+   "3 charges",
+   "$22.99",
+   "$15.49",
+   "$22.99"
+  ],
+  "Severity": 0,
+  "Amount": {
+   "Amount": 2299,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "Open bills",
+   "LabelKey": "smart.bills.openAction",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/bills",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "",
+   "RelatedID": ""
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-BL1",
+  "Page": "bills",
+  "Key": "SMART-BL1:quick fuel",
+  "Title": "Quick Fuel: about $55.00 expected",
+  "Detail": "Quick Fuel varies; its last 3 charges averaged $55.00 (range $46.89–$306).",
+  "TitleKey": "smart.bl1.title",
+  "DetailKey": "smart.bl1.detail",
+  "TitleArgs": [
+   "Quick Fuel",
+   "$55.00"
+  ],
+  "DetailArgs": [
+   "Quick Fuel",
+   "3 charges",
+   "$55.00",
+   "$46.89",
+   "$306"
+  ],
+  "Severity": 0,
+  "Amount": {
+   "Amount": 5500,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "Open bills",
+   "LabelKey": "smart.bills.openAction",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/bills",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "",
+   "RelatedID": ""
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-BL1",
+  "Page": "bills",
+  "Key": "SMART-BL1:taco stand",
+  "Title": "Taco Stand: about $22.71 expected",
+  "Detail": "Taco Stand varies; its last 3 charges averaged $22.71 (range $12.63–$83.82).",
+  "TitleKey": "smart.bl1.title",
+  "DetailKey": "smart.bl1.detail",
+  "TitleArgs": [
+   "Taco Stand",
+   "$22.71"
+  ],
+  "DetailArgs": [
+   "Taco Stand",
+   "3 charges",
+   "$22.71",
+   "$12.63",
+   "$83.82"
+  ],
+  "Severity": 0,
+  "Amount": {
+   "Amount": 2271,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "Open bills",
+   "LabelKey": "smart.bills.openAction",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/bills",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "",
+   "RelatedID": ""
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-BL14",
+  "Page": "bills",
+  "Key": "SMART-BL14:amzn mktp us*2k4rt0",
+  "Title": "AMZN Mktp US*2K4RT0 swings seasonally up to $239",
+  "Detail": "AMZN Mktp US*2K4RT0 has ranged from $35.27 to $239 across the year. Budget for the high end in peak months rather than the average.",
+  "TitleKey": "smart.bl14.title",
+  "DetailKey": "smart.bl14.detail",
+  "TitleArgs": [
+   "AMZN Mktp US*2K4RT0",
+   "$239"
+  ],
+  "DetailArgs": [
+   "AMZN Mktp US*2K4RT0",
+   "$35.27",
+   "$239"
+  ],
+  "Severity": 0,
+  "Amount": {
+   "Amount": 23862,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "Open bills",
+   "LabelKey": "smart.bills.openAction",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/bills",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "",
+   "RelatedID": ""
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-BL14",
+  "Page": "bills",
+  "Key": "SMART-BL14:bistro uno",
+  "Title": "Bistro Uno swings seasonally up to $251",
+  "Detail": "Bistro Uno has ranged from $41.70 to $251 across the year. Budget for the high end in peak months rather than the average.",
+  "TitleKey": "smart.bl14.title",
+  "DetailKey": "smart.bl14.detail",
+  "TitleArgs": [
+   "Bistro Uno",
+   "$251"
+  ],
+  "DetailArgs": [
+   "Bistro Uno",
+   "$41.70",
+   "$251"
+  ],
+  "Severity": 0,
+  "Amount": {
+   "Amount": 25080,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "Open bills",
+   "LabelKey": "smart.bills.openAction",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/bills",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "",
+   "RelatedID": ""
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-BL14",
+  "Page": "bills",
+  "Key": "SMART-BL14:city power",
+  "Title": "City Power swings seasonally up to $729",
+  "Detail": "City Power has ranged from $106 to $729 across the year. Budget for the high end in peak months rather than the average.",
+  "TitleKey": "smart.bl14.title",
+  "DetailKey": "smart.bl14.detail",
+  "TitleArgs": [
+   "City Power",
+   "$729"
+  ],
+  "DetailArgs": [
+   "City Power",
+   "$106",
+   "$729"
+  ],
+  "Severity": 0,
+  "Amount": {
+   "Amount": 72942,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "Open bills",
+   "LabelKey": "smart.bills.openAction",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/bills",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "",
+   "RelatedID": ""
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-BL14",
+  "Page": "bills",
+  "Key": "SMART-BL14:corner grocer",
+  "Title": "Corner Grocer swings seasonally up to $208",
+  "Detail": "Corner Grocer has ranged from $28.90 to $208 across the year. Budget for the high end in peak months rather than the average.",
+  "TitleKey": "smart.bl14.title",
+  "DetailKey": "smart.bl14.detail",
+  "TitleArgs": [
+   "Corner Grocer",
+   "$208"
+  ],
+  "DetailArgs": [
+   "Corner Grocer",
+   "$28.90",
+   "$208"
+  ],
+  "Severity": 0,
+  "Amount": {
+   "Amount": 20844,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "Open bills",
+   "LabelKey": "smart.bills.openAction",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/bills",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "",
+   "RelatedID": ""
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-BL14",
+  "Page": "bills",
+  "Key": "SMART-BL14:fresh market",
+  "Title": "Fresh Market swings seasonally up to $528",
+  "Detail": "Fresh Market has ranged from $76.57 to $528 across the year. Budget for the high end in peak months rather than the average.",
+  "TitleKey": "smart.bl14.title",
+  "DetailKey": "smart.bl14.detail",
+  "TitleArgs": [
+   "Fresh Market",
+   "$528"
+  ],
+  "DetailArgs": [
+   "Fresh Market",
+   "$76.57",
+   "$528"
+  ],
+  "Severity": 0,
+  "Amount": {
+   "Amount": 52770,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "Open bills",
+   "LabelKey": "smart.bills.openAction",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/bills",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "",
+   "RelatedID": ""
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-BL14",
+  "Page": "bills",
+  "Key": "SMART-BL14:mega store",
+  "Title": "Mega Store swings seasonally up to $640",
+  "Detail": "Mega Store has ranged from $67.14 to $640 across the year. Budget for the high end in peak months rather than the average.",
+  "TitleKey": "smart.bl14.title",
+  "DetailKey": "smart.bl14.detail",
+  "TitleArgs": [
+   "Mega Store",
+   "$640"
+  ],
+  "DetailArgs": [
+   "Mega Store",
+   "$67.14",
+   "$640"
+  ],
+  "Severity": 0,
+  "Amount": {
+   "Amount": 64000,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "Open bills",
+   "LabelKey": "smart.bills.openAction",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/bills",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "",
+   "RelatedID": ""
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-BL14",
+  "Page": "bills",
+  "Key": "SMART-BL14:quick fuel",
+  "Title": "Quick Fuel swings seasonally up to $306",
+  "Detail": "Quick Fuel has ranged from $46.89 to $306 across the year. Budget for the high end in peak months rather than the average.",
+  "TitleKey": "smart.bl14.title",
+  "DetailKey": "smart.bl14.detail",
+  "TitleArgs": [
+   "Quick Fuel",
+   "$306"
+  ],
+  "DetailArgs": [
+   "Quick Fuel",
+   "$46.89",
+   "$306"
+  ],
+  "Severity": 0,
+  "Amount": {
+   "Amount": 30648,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "Open bills",
+   "LabelKey": "smart.bills.openAction",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/bills",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "",
+   "RelatedID": ""
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-BL14",
+  "Page": "bills",
+  "Key": "SMART-BL14:taco stand",
+  "Title": "Taco Stand swings seasonally up to $83.82",
+  "Detail": "Taco Stand has ranged from $12.63 to $83.82 across the year. Budget for the high end in peak months rather than the average.",
+  "TitleKey": "smart.bl14.title",
+  "DetailKey": "smart.bl14.detail",
+  "TitleArgs": [
+   "Taco Stand",
+   "$83.82"
+  ],
+  "DetailArgs": [
+   "Taco Stand",
+   "$12.63",
+   "$83.82"
+  ],
+  "Severity": 0,
+  "Amount": {
+   "Amount": 8382,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "Open bills",
+   "LabelKey": "smart.bills.openAction",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/bills",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "",
+   "RelatedID": ""
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-BL15",
+  "Page": "bills",
+  "Key": "SMART-BL15:acct-card2",
+  "Title": "Travel Rewards is typically paid 0 days after the due date",
+  "Detail": "Across recent cycles Travel Rewards was paid about 0 days after the 5th — your effective last-safe-pay date, not just the nominal due date.",
+  "TitleKey": "smart.bl15.title",
+  "DetailKey": "smart.bl15.detail",
+  "TitleArgs": [
+   "Travel Rewards",
+   "0 days"
+  ],
+  "DetailArgs": [
+   "Travel Rewards",
+   "0 days",
+   "5th"
+  ],
+  "Severity": 0,
+  "Amount": {
+   "Amount": 0,
+   "Currency": ""
+  },
+  "HasAmount": false,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "Open bills",
+   "LabelKey": "smart.bills.openAction",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/bills",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "account",
+   "RelatedID": "acct-card2"
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-G14",
+  "Page": "goals",
+  "Key": "SMART-G14:goal-gifts",
+  "Title": "Link Gift fund to an account",
+  "Detail": "Linking Gift fund to a savings account lets its progress track the real balance automatically, instead of updating it by hand.",
+  "TitleKey": "smart.g14.title",
+  "DetailKey": "smart.g14.detail",
+  "TitleArgs": [
+   "Gift fund"
+  ],
+  "DetailArgs": [
+   "Gift fund"
+  ],
+  "Severity": 0,
+  "Amount": {
+   "Amount": 0,
+   "Currency": ""
+  },
+  "HasAmount": false,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "Open goal",
+   "LabelKey": "smart.g14.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/goals",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "goal",
+   "RelatedID": "goal-gifts"
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-G17",
+  "Page": "goals",
+  "Key": "SMART-G17:goal-trip",
+  "Title": "Automate Summer trip: $1,267 each payday",
+  "Detail": "Setting a standing rule to move $1,267 to Summer trip on each payday (around the 15th) keeps it on track without remembering it every month.",
+  "TitleKey": "smart.g17.title",
+  "DetailKey": "smart.g17.detail",
+  "TitleArgs": [
+   "Summer trip",
+   "$1,267"
+  ],
+  "DetailArgs": [
+   "$1,267",
+   "Summer trip",
+   "15th"
+  ],
+  "Severity": 0,
+  "Amount": {
+   "Amount": 126667,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "automate_goal",
+   "Label": "Set up automatic transfer",
+   "LabelKey": "smart.g20.action2",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "goal-trip",
+   "GoalMonthlyAmount": 126667,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "goal",
+   "RelatedID": "goal-trip"
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-P4",
+  "Page": "planning",
+  "Key": "SMART-P4:2026-06",
+  "Title": "Suggested cash buffer: $6,379",
+  "Detail": "Your essentials run about $6,379/mo. Using that as the runway floor and the affordability reserve keeps the projections grounded in real spending rather than a guess.",
+  "TitleKey": "smart.p4.title",
+  "DetailKey": "smart.p4.detail",
+  "TitleArgs": [
+   "$6,379"
+  ],
+  "DetailArgs": [
+   "$6,379"
+  ],
+  "Severity": 0,
+  "Amount": {
+   "Amount": 637882,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "Open planning",
+   "LabelKey": "smart.p4.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/planning",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "",
+   "RelatedID": ""
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-P5",
+  "Page": "planning",
+  "Key": "SMART-P5:2026-06",
+  "Title": "Goals consume $1,267/mo of your forecast",
+  "Detail": "Your active goals need about $1,267/mo. After funding them your typical net stays positive at about $3,430/mo.",
+  "TitleKey": "smart.p5.title",
+  "DetailKey": "smart.p5.detailPositive",
+  "TitleArgs": [
+   "$1,267"
+  ],
+  "DetailArgs": [
+   "$1,267",
+   "$3,430"
+  ],
+  "Severity": 0,
+  "Amount": {
+   "Amount": 126667,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "Open planning",
+   "LabelKey": "smart.p5.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/planning",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "",
+   "RelatedID": ""
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-P9",
+  "Page": "planning",
+  "Key": "SMART-P9:2026-06",
+  "Title": "Break-even spending: $11,076/mo",
+  "Detail": "You stay cash-positive as long as monthly spending stays under about $11,076 (your typical income). You're running near $6,379/mo.",
+  "TitleKey": "smart.p9.title",
+  "DetailKey": "smart.p9.detail",
+  "TitleArgs": [
+   "$11,076"
+  ],
+  "DetailArgs": [
+   "$11,076",
+   "$6,379"
+  ],
+  "Severity": 0,
+  "Amount": {
+   "Amount": 1107555,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "Open planning",
+   "LabelKey": "smart.p9.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/planning",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "",
+   "RelatedID": ""
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-SU15",
+  "Page": "subscriptions",
+  "Key": "SMART-SU15:air lines",
+  "Title": "Air Lines looks seasonal",
+  "Detail": "Air Lines charges only part of the year. Pausing it in the off-months — rather than cancelling and re-subscribing — keeps your settings and saves the gap months.",
+  "TitleKey": "smart.su15.title",
+  "DetailKey": "smart.su15.detail",
+  "TitleArgs": [
+   "Air Lines"
+  ],
+  "DetailArgs": [
+   "Air Lines"
+  ],
+  "Severity": 0,
+  "Amount": {
+   "Amount": 85966,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "Review subscriptions",
+   "LabelKey": "smart.su15.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/subscriptions",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "",
+   "RelatedID": ""
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-SU15",
+  "Page": "subscriptions",
+  "Key": "SMART-SU15:holiday shop",
+  "Title": "Holiday Shop looks seasonal",
+  "Detail": "Holiday Shop charges only part of the year. Pausing it in the off-months — rather than cancelling and re-subscribing — keeps your settings and saves the gap months.",
+  "TitleKey": "smart.su15.title",
+  "DetailKey": "smart.su15.detail",
+  "TitleArgs": [
+   "Holiday Shop"
+  ],
+  "DetailArgs": [
+   "Holiday Shop"
+  ],
+  "Severity": 0,
+  "Amount": {
+   "Amount": 47333,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "Review subscriptions",
+   "LabelKey": "smart.su15.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/subscriptions",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "",
+   "RelatedID": ""
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-T13",
+  "Page": "transactions",
+  "Key": "SMART-T13:tx-00047",
+  "Title": "Refund of $640 from Mega Store",
+  "Detail": "This Dec 10 credit looks like a refund of your Dec 6 charge — they net out, so it won't distort category totals.",
+  "TitleKey": "smart.t13.title",
+  "DetailKey": "smart.t13.detail",
+  "TitleArgs": [
+   "$640",
+   "Mega Store"
+  ],
+  "DetailArgs": [
+   "Dec 10",
+   "Dec 6"
+  ],
+  "Severity": 0,
+  "Amount": {
+   "Amount": 64000,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "View transaction",
+   "LabelKey": "smart.t13.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/transactions",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "transaction",
+   "RelatedID": "tx-00047"
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-T13",
+  "Page": "transactions",
+  "Key": "SMART-T13:tx-00184",
+  "Title": "Refund of $640 from Mega Store",
+  "Detail": "This Mar 10 credit looks like a refund of your Mar 6 charge — they net out, so it won't distort category totals.",
+  "TitleKey": "smart.t13.title",
+  "DetailKey": "smart.t13.detail",
+  "TitleArgs": [
+   "$640",
+   "Mega Store"
+  ],
+  "DetailArgs": [
+   "Mar 10",
+   "Mar 6"
+  ],
+  "Severity": 0,
+  "Amount": {
+   "Amount": 64000,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "View transaction",
+   "LabelKey": "smart.t13.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/transactions",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "transaction",
+   "RelatedID": "tx-00184"
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-T13",
+  "Page": "transactions",
+  "Key": "SMART-T13:tx-00321",
+  "Title": "Refund of $640 from Mega Store",
+  "Detail": "This Jun 10 credit looks like a refund of your Jun 6 charge — they net out, so it won't distort category totals.",
+  "TitleKey": "smart.t13.title",
+  "DetailKey": "smart.t13.detail",
+  "TitleArgs": [
+   "$640",
+   "Mega Store"
+  ],
+  "DetailArgs": [
+   "Jun 10",
+   "Jun 6"
+  ],
+  "Severity": 0,
+  "Amount": {
+   "Amount": 64000,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "View transaction",
+   "LabelKey": "smart.t13.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/transactions",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "transaction",
+   "RelatedID": "tx-00321"
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-T13",
+  "Page": "transactions",
+  "Key": "SMART-T13:tx-00453",
+  "Title": "Refund of $640 from Mega Store",
+  "Detail": "This Sep 10 credit looks like a refund of your Sep 6 charge — they net out, so it won't distort category totals.",
+  "TitleKey": "smart.t13.title",
+  "DetailKey": "smart.t13.detail",
+  "TitleArgs": [
+   "$640",
+   "Mega Store"
+  ],
+  "DetailArgs": [
+   "Sep 10",
+   "Sep 6"
+  ],
+  "Severity": 0,
+  "Amount": {
+   "Amount": 64000,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "View transaction",
+   "LabelKey": "smart.t13.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/transactions",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "transaction",
+   "RelatedID": "tx-00453"
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-T13",
+  "Page": "transactions",
+  "Key": "SMART-T13:tx-00595",
+  "Title": "Refund of $640 from Mega Store",
+  "Detail": "This Dec 10 credit looks like a refund of your Dec 6 charge — they net out, so it won't distort category totals.",
+  "TitleKey": "smart.t13.title",
+  "DetailKey": "smart.t13.detail",
+  "TitleArgs": [
+   "$640",
+   "Mega Store"
+  ],
+  "DetailArgs": [
+   "Dec 10",
+   "Dec 6"
+  ],
+  "Severity": 0,
+  "Amount": {
+   "Amount": 64000,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "View transaction",
+   "LabelKey": "smart.t13.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/transactions",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "transaction",
+   "RelatedID": "tx-00595"
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-T13",
+  "Page": "transactions",
+  "Key": "SMART-T13:tx-00728",
+  "Title": "Refund of $640 from Mega Store",
+  "Detail": "This Mar 10 credit looks like a refund of your Mar 6 charge — they net out, so it won't distort category totals.",
+  "TitleKey": "smart.t13.title",
+  "DetailKey": "smart.t13.detail",
+  "TitleArgs": [
+   "$640",
+   "Mega Store"
+  ],
+  "DetailArgs": [
+   "Mar 10",
+   "Mar 6"
+  ],
+  "Severity": 0,
+  "Amount": {
+   "Amount": 64000,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "View transaction",
+   "LabelKey": "smart.t13.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/transactions",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "transaction",
+   "RelatedID": "tx-00728"
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-T13",
+  "Page": "transactions",
+  "Key": "SMART-T13:tx-00867",
+  "Title": "Refund of $640 from Mega Store",
+  "Detail": "This Jun 10 credit looks like a refund of your Jun 6 charge — they net out, so it won't distort category totals.",
+  "TitleKey": "smart.t13.title",
+  "DetailKey": "smart.t13.detail",
+  "TitleArgs": [
+   "$640",
+   "Mega Store"
+  ],
+  "DetailArgs": [
+   "Jun 10",
+   "Jun 6"
+  ],
+  "Severity": 0,
+  "Amount": {
+   "Amount": 64000,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "View transaction",
+   "LabelKey": "smart.t13.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/transactions",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "transaction",
+   "RelatedID": "tx-00867"
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-T13",
+  "Page": "transactions",
+  "Key": "SMART-T13:tx-01001",
+  "Title": "Refund of $640 from Mega Store",
+  "Detail": "This Sep 10 credit looks like a refund of your Sep 6 charge — they net out, so it won't distort category totals.",
+  "TitleKey": "smart.t13.title",
+  "DetailKey": "smart.t13.detail",
+  "TitleArgs": [
+   "$640",
+   "Mega Store"
+  ],
+  "DetailArgs": [
+   "Sep 10",
+   "Sep 6"
+  ],
+  "Severity": 0,
+  "Amount": {
+   "Amount": 64000,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "View transaction",
+   "LabelKey": "smart.t13.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/transactions",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "transaction",
+   "RelatedID": "tx-01001"
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-T13",
+  "Page": "transactions",
+  "Key": "SMART-T13:tx-01141",
+  "Title": "Refund of $640 from Mega Store",
+  "Detail": "This Dec 10 credit looks like a refund of your Dec 6 charge — they net out, so it won't distort category totals.",
+  "TitleKey": "smart.t13.title",
+  "DetailKey": "smart.t13.detail",
+  "TitleArgs": [
+   "$640",
+   "Mega Store"
+  ],
+  "DetailArgs": [
+   "Dec 10",
+   "Dec 6"
+  ],
+  "Severity": 0,
+  "Amount": {
+   "Amount": 64000,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "View transaction",
+   "LabelKey": "smart.t13.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/transactions",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "transaction",
+   "RelatedID": "tx-01141"
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-T13",
+  "Page": "transactions",
+  "Key": "SMART-T13:tx-01276",
+  "Title": "Refund of $640 from Mega Store",
+  "Detail": "This Mar 10 credit looks like a refund of your Mar 6 charge — they net out, so it won't distort category totals.",
+  "TitleKey": "smart.t13.title",
+  "DetailKey": "smart.t13.detail",
+  "TitleArgs": [
+   "$640",
+   "Mega Store"
+  ],
+  "DetailArgs": [
+   "Mar 10",
+   "Mar 6"
+  ],
+  "Severity": 0,
+  "Amount": {
+   "Amount": 64000,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "View transaction",
+   "LabelKey": "smart.t13.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/transactions",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "transaction",
+   "RelatedID": "tx-01276"
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-T13",
+  "Page": "transactions",
+  "Key": "SMART-T13:tx-01411",
+  "Title": "Refund of $640 from Mega Store",
+  "Detail": "This Jun 10 credit looks like a refund of your Jun 6 charge — they net out, so it won't distort category totals.",
+  "TitleKey": "smart.t13.title",
+  "DetailKey": "smart.t13.detail",
+  "TitleArgs": [
+   "$640",
+   "Mega Store"
+  ],
+  "DetailArgs": [
+   "Jun 10",
+   "Jun 6"
+  ],
+  "Severity": 0,
+  "Amount": {
+   "Amount": 64000,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "View transaction",
+   "LabelKey": "smart.t13.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/transactions",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "transaction",
+   "RelatedID": "tx-01411"
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-T19",
+  "Page": "transactions",
+  "Key": "SMART-T19:electronics hub",
+  "Title": "First time you've paid Electronics Hub",
+  "Detail": "This Jun 3 charge of $1,600 is the first time Electronics Hub appears in your history. If you recognise it, all good — if not, it's worth a second look.",
+  "TitleKey": "smart.t19.title",
+  "DetailKey": "smart.t19.detail",
+  "TitleArgs": [
+   "Electronics Hub"
+  ],
+  "DetailArgs": [
+   "Jun 3",
+   "$1,600",
+   "Electronics Hub"
+  ],
+  "Severity": 0,
+  "Amount": {
+   "Amount": 160000,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "navigate",
+   "Label": "View transactions",
+   "LabelKey": "smart.t19.action",
+   "LabelArgs": null,
+   "TaskTitle": "",
+   "TaskNotes": "",
+   "Route": "/transactions",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "",
+   "RelatedID": ""
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ }
+]

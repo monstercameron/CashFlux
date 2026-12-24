@@ -5,6 +5,7 @@
 package screens
 
 import (
+	"context"
 	"math"
 	"strconv"
 	"strings"
@@ -17,6 +18,8 @@ import (
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	budgetkernel "github.com/monstercameron/CashFlux/internal/kernel/budgets"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
 	"github.com/monstercameron/CashFlux/internal/uistate"
@@ -115,7 +118,7 @@ func AdjustAllBody(_ struct{}) ui.Node {
 		fx := currency.Rates{Base: base}
 		if app != nil && app.Settings().BaseCurrency != "" {
 			base = app.Settings().BaseCurrency
-			fx = currency.Rates{Base: base, Rates: app.Settings().FXRates}
+			fx = app.Settings().RatesIn(base)
 		}
 		preview, normalizationErr = budgeting.AdjustAllPreviewNormalized(scoped, pct, scope, overlays, domain.PeriodMonthly,
 			fx)
@@ -135,19 +138,29 @@ func AdjustAllBody(_ struct{}) ui.Node {
 		if !canApply || app == nil {
 			return
 		}
-		writes, err := budgeting.ApplyAdjustChecked(preview, scope, periodStart)
+		day := budgetViewAnchor(vw, budgetNow())
+		stamps, err := budgetStamps(day)
 		if err != nil {
-			uistate.PostNotice(budgetErrorText(err), true)
+			uistate.PostNotice(uistate.KernelProblem(err), true)
 			return
 		}
-		if err := app.PutBudgetsAtomicAt(writes, vw.From); err != nil {
-			uistate.PostNotice(budgetErrorText(err), true)
+		hundredths, err := budgeting.PercentHundredths(pct)
+		if err != nil {
+			uistate.PostNotice(uistate.T("budgets.problem.percent"), true)
 			return
 		}
-		n := len(writes)
-		uistate.BumpDataRevision()
-		uistate.RequestPersist()
-		uistate.PostUndoable(uistate.T(adjustAppliedKey(scope), budgetCountPhrase(n), formatAdjustPctCopy(pct)))
+		n := 0
+		receipt, done := runBudgetsNoticed(func(ctx context.Context, api budgetkernel.API) (kernel.Receipt, error) {
+			adjusted, err := api.AdjustAll(ctx, budgetkernel.Adjustment{
+				Day: day, MemberID: activeMemberID, Hundredths: int(hundredths), ForGood: scope.IsPermanent(), Stamps: stamps,
+			})
+			n = adjusted.Budgets
+			return adjusted.Receipt, err
+		})
+		if !done {
+			return
+		}
+		uistate.PostKernelUndo(uistate.T(adjustAppliedKey(scope), budgetCountPhrase(n), formatAdjustPctCopy(pct)), receipt)
 		close()
 	}))
 

@@ -43,7 +43,10 @@ func TestChangesForOthersHaveNothingOfTheDevice(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	changes := changesSince(t, a, since)
+	_, changes, err := a.Store().ChangesSince(since)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(changes) < 6 {
 		t.Fatalf("the household has captured %d changes", len(changes))
 	}
@@ -165,20 +168,6 @@ func TestChangesForHereKeepWhatBelongsToTheDevice(t *testing.T) {
 	}
 }
 
-// changesSince returns what the household captured after a cursor.
-func changesSince(t *testing.T, a *App, since uint64) []store.RecordChange {
-	t.Helper()
-	until, err := a.Store().ChangeCursor()
-	if err != nil {
-		t.Fatal(err)
-	}
-	page, err := a.Store().CaptureChanges(since, until, 1000)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return page.Changes
-}
-
 // settingsID returns the ID under which a household keeps its settings.
 func settingsID(t *testing.T) string {
 	t.Helper()
@@ -193,7 +182,10 @@ func settingsID(t *testing.T) string {
 	if err := a.PutSettings(store.Settings{BaseCurrency: "JPY"}); err != nil {
 		t.Fatal(err)
 	}
-	changes := changesSince(t, a, since)
+	_, changes, err := a.Store().ChangesSince(since)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, c := range changes {
 		if c.Table == "settings" {
 			return c.ID

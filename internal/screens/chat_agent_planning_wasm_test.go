@@ -14,16 +14,18 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/aicontext"
 	"github.com/monstercameron/CashFlux/internal/assistantdata"
+	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/toolperm"
 )
 
 func assistantPlanningTool(t *testing.T, tools []chatTool, name string) chatTool {
 	t.Helper()
 	for _, tool := range tools {
 		if tool.spec.Function.Name == name {
-			if tool.mutates || tool.preview != nil {
+			if tool.effect() != toolperm.EffectLocalRead || tool.preview != nil {
 				t.Fatalf("read tool %s unexpectedly mutates", name)
 			}
 			return tool
@@ -71,7 +73,7 @@ func TestAssistantPlanningToolsRegisteredOnceAndReadOnly(t *testing.T) {
 		}
 	}
 	for _, tool := range agToolsPlanning(app, "USD", currency.Rates{Base: "USD"}) {
-		if tool.mutates || tool.preview != nil {
+		if tool.effect() != toolperm.EffectLocalRead || tool.preview != nil {
 			t.Fatalf("planning read %s requires mutation approval", tool.spec.Function.Name)
 		}
 	}
@@ -134,7 +136,7 @@ func TestAssistantPlanningGoalsRefreshRatesTasksAndRetainedClaims(t *testing.T) 
 		t.Fatalf("missing FX hidden: %+v", unknown)
 	}
 	s := app.Settings()
-	s.FXRates = map[string]float64{"EUR": 2}
+	s.FXRates = currency.Quotes(map[string]float64{"EUR": 2})
 	if err := app.PutSettings(s); err != nil {
 		t.Fatal(err)
 	}
@@ -253,7 +255,11 @@ func TestAssistantPlanningRecurringReadsPaidFlagsAndPaginates(t *testing.T) {
 	if result.Schedules.Total != 3 || len(result.Schedules.Occurrences) != 1 || result.Schedules.NextOffset == nil || result.Schedules.DefinitionCount != 2 || result.Next == nil || result.Schedules.Occurrences[0].Paid {
 		t.Fatalf("page metadata mismatch: %+v", result)
 	}
-	if err := app.MarkOccurrencePaid("recurring:daily", due); err != nil {
+	paid, err := bills.MarkPaid("", "recurring:daily", due, due)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := app.SetKV(bills.PaidKey, paid); err != nil {
 		t.Fatal(err)
 	}
 	result = assistantPlanningRead[struct {
@@ -263,7 +269,7 @@ func TestAssistantPlanningRecurringReadsPaidFlagsAndPaginates(t *testing.T) {
 	if !result.Schedules.Occurrences[0].Paid {
 		t.Fatal("manual paid status stale")
 	}
-	if err := app.UnmarkOccurrencePaid("recurring:daily", due); err != nil {
+	if err := app.SetKV(bills.PaidKey, "{}"); err != nil {
 		t.Fatal(err)
 	}
 	result = assistantPlanningRead[struct {
@@ -322,7 +328,7 @@ func TestAssistantPlanningContinuationRejectsChangedOrMissingRevision(t *testing
 	}
 	oldRevision := page.Revision
 	s := app.Settings()
-	s.FXRates = map[string]float64{"EUR": 2}
+	s.FXRates = currency.Quotes(map[string]float64{"EUR": 2})
 	if err := app.PutSettings(s); err != nil {
 		t.Fatal(err)
 	}

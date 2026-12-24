@@ -2,47 +2,65 @@
 
 package i18n
 
-// creditSurfaceKeys holds the English strings for the redesigned /credit bento
-// surface (hero + formula identity, the three factor tiles, the empty states).
-// Merged via init so this file does not touch en.go.
+// creditSurfaceKeys is what the Credit screen says about the cards.
 var creditSurfaceKeys = Catalog{
-	"credit.pageTitle":    "Credit health",
-	"credit.metricsShow":  "Credit metrics",
-	"credit.metricsHide":  "Hide metrics",
-	"credit.metricsTitle": "Open the proxy's variables in the formula builder",
-	"credit.formulaNote":  "Every piece is a variable you can use anywhere, and you can even re-weight the estimate by editing credit_proxy under Formulas.",
-	"credit.formulaHint":  "The estimate and its three factors are live credit_* engine variables — drop any of them into a formula or a dashboard widget.",
+	"credit.pageTitle": "Credit habits",
+	"credit.noScore":   "CashFlux no longer makes up a credit score. It shows how much of your limits you use and which due dates have a payment.",
 
-	// Utilization (the dominant factor).
-	"credit.utilTitle":    "Card utilization",
-	"credit.utilTarget":   "under 30% of your combined limit",
-	"credit.f.util.why":   "How much of your total card limit is in use — the single biggest input to a credit score, and the one you can move fastest by paying balances down.",
-	"credit.f.util.curve": "Scored 100 at 10% used or less, 70 at 30%, sliding to 0 at 80%. Counts most (over half) of the estimate.",
+	"credit.uses":        "Your cards use %d%% of their limits.",
+	"credit.within":      "That is within the 30% many lenders like to see.",
+	"credit.payOne":      "Paying %s on %s brings it to 30%%.",
+	"credit.payAll":      "Paying %s in all brings every card to 30%%.",
+	"credit.nothing":     "You owe nothing on your cards.",
+	"credit.noLimits":    "You owe %s on your cards.",
+	"credit.addLimits":   "Add their limits to see how much of them you use.",
+	"credit.needsRate":   "Add an exchange rate for %s to see how much of your limits you use.",
+	"credit.unknown":     "The balance of %s cannot be worked out. Check its entries.",
+	"credit.leavesOut":   "That leaves out cards in %s, which have no exchange rate.",
+	"credit.oneNoLimit":  "%s has no limit yet, so it is not counted.",
+	"credit.someNoLimit": "%d cards have no limit yet, so they are not counted.",
 
-	// On-time payments.
-	"credit.ontimeTitle":    "On-time payments",
-	"credit.f.ontime.why":   "Whether card payments land by their due day — estimated from your cards' due days and the payments in your ledger over the last three months.",
-	"credit.f.ontime.curve": "The share of recent due dates with a payment on time, as a 0–100 score. An honest proxy — it only sees payments recorded here.",
-	"credit.f.ontime.good":  "✓ Payments are landing on time",
-	"credit.f.ontime.room":  "Some due dates look unpaid — worth a check",
-	"credit.na.ontime":      "Not enough data yet — set a due day on a card and record its payments to score this.",
+	"credit.utilTitle":      "How much you use",
+	"credit.used":           "%d%% used",
+	"credit.balanceOfLimit": "%s of %s limit",
+	"credit.payToReach":     "Pay %s to reach 30%%",
+	"credit.overLimit":      "%s over the limit. Pay %s to reach 30%%",
+	"credit.inFavor":        "%s paid too much",
+	"credit.owesNoLimit":    "You owe %s. No limit yet",
+	"credit.noRate":         "Needs an exchange rate for %s",
+	"credit.noBalance":      "The balance cannot be worked out",
+	"credit.closes":         "Statement closes %s",
 
-	// Account age.
-	"credit.ageTitle":    "Account age",
-	"credit.f.age.why":   "How long your cards have been open — a longer track record reads as stability. This grows on its own; the main way to hurt it is closing your oldest card.",
-	"credit.f.age.curve": "Scored from each card's age on record, saturating at 100 once the average history is several years long.",
-	"credit.f.age.good":  "✓ A long track record",
-	"credit.f.age.room":  "A young history — this improves by itself with time",
-	"credit.na.age":      "Not enough data yet — set a balance date on a card to score this.",
+	"credit.editLimit":        "Edit limit",
+	"credit.limitLabel":       "Credit limit",
+	"credit.limitPlaceholder": "Set limit",
+	"credit.limitEditAria":    "Edit credit limit for %s",
+	"credit.limitSaved":       "Saved",
+	"credit.limitNotSaved":    "The limit could not be saved. Check the amount and reload if this account changed.",
 
-	// Empty states for the down/up pair.
-	"credit.demeritsEmpty": "Nothing is dragging the estimate down right now.",
-	"credit.adviceEmpty":   "No urgent moves — keep balances low and payments on time.",
+	"credit.ontimeTitle":  "Payments found",
+	"credit.paid":         "%d of %d due dates have a payment",
+	"credit.paidOf":       "%d of %d",
+	"credit.paidNone":     "No due dates to check yet",
+	"credit.paidNothing":  "No due dates to check yet",
+	"credit.paidNoDay":    "No payment day entered",
+	"credit.missed":       "No payment found for %s",
+	"credit.paidAfterOne": "Paid, booked %d day after the due date, %s",
+	"credit.paidAfter":    "Paid, booked %d days after the due date, %s",
+	"credit.unsure":       "%s: we can't tell. %s came in on %s. If it is a payment, make it a transfer.",
+	"credit.paidWhy":      "This looks at the last twelve months. A payment you did not record shows as missing, and one booked up to five days after the due date counts.",
 
-	// Review-pass copy: units, the collapsed limit editor, projected advice scores.
-	"credit.outOf100":  "out of 100",
-	"credit.editLimit": "Edit limit",
-	"credit.ptsUpTo":   "+%d pts → %d",
+	"credit.pastTitle":   "What your cards owed together",
+	"credit.pastLess":    "%s less than on %s",
+	"credit.pastMore":    "%s more than on %s",
+	"credit.pastSame":    "The same as on %s",
+	"credit.pastEmpty":   "Nothing was owed on cards with a limit in the last twelve months.",
+	"credit.pastLeftOut": "Cards that are not counted here: %d",
+
+	"credit.aiTitle":      "The assistant on your cards",
+	"credit.aiBtn":        "Ask the assistant",
+	"credit.emptyBody":    "Add a credit card with its limit to see how much of it you use.",
+	"credit.seeFullPanel": "See each card and its payments →",
 }
 
 func init() {

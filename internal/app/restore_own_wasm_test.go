@@ -19,7 +19,7 @@ import (
 
 // A backup leads to no server. Each workspace keeps the connection that it has here, and one that is new
 // here has none.
-func TestARestoreKeepsTheConnections(t *testing.T) {
+func TestARestoreKeepsTheConnectionOfThePage(t *testing.T) {
 	isolateDurableGlobals(t)
 	solp22Journal(t)
 	connected := func(code string) string {

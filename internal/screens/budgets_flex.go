@@ -5,6 +5,7 @@
 package screens
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"time"
@@ -16,6 +17,8 @@ import (
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/icon"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	budgetkernel "github.com/monstercameron/CashFlux/internal/kernel/budgets"
 	"github.com/monstercameron/CashFlux/internal/money"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
@@ -37,11 +40,11 @@ func budgetFlexWidget(props budgetSummaryProps) ui.Node {
 	app := props.App
 	_ = uistate.UsePrefs().Get()
 	vw := uistate.UsePeriod().Get()
-	var target int64
 	base := budgetBaseCurrency("")
+	var usual int64
 	if app != nil {
-		base = app.Settings().BaseCurrency
-		target = app.Settings().FlexBudget
+		settings := app.Settings()
+		base, usual = settings.BaseCurrency, settings.FlexBudget
 	}
 	if base == "" {
 		base = budgetBaseCurrency(base)
@@ -49,10 +52,19 @@ func budgetFlexWidget(props budgetSummaryProps) ui.Node {
 	dec := currency.Decimals(base)
 	now := budgetNow()
 	start, end := vw.Range()
+	var plan budgeting.FlexPlan
+	var planErr error
+	if app != nil {
+		var raw string
+		if raw, _, planErr = app.Store().GetKV(budgeting.FlexPlanKey); planErr == nil {
+			plan, planErr = budgeting.ReadFlexPlan(raw, money.New(usual, base))
+		}
+	}
+	target := plan.In(start).Amount
 	// The flex number is edited inline (staged in local state, saved on click).
 	editing := ui.UseState(false)
 	draft := ui.UseState(money.FormatMinor(target, dec))
-	onEdit := ui.UseEvent(func() { draft.Set(money.FormatMinor(app.Settings().FlexBudget, dec)); editing.Set(true) })
+	onEdit := ui.UseEvent(func() { draft.Set(money.FormatMinor(target, dec)); editing.Set(true) })
 	onDraft := ui.UseEvent(func(e ui.Event) { draft.Set(e.GetValue()) })
 	onSaveTarget := ui.UseEvent(func() {
 		amt, err := money.ParseMinor(strings.TrimSpace(draft.Get()), dec)
@@ -62,13 +74,11 @@ func budgetFlexWidget(props budgetSummaryProps) ui.Node {
 			uistate.PostNotice(uistate.T("budgets.flexTargetUnreadable"), true)
 			return
 		}
-		s := app.Settings()
-		s.FlexBudget = amt
-		if budgetWriteFailed("save flex target", app.PutSettings(s)) {
+		if _, done := runBudgetsNoticed(func(ctx context.Context, api budgetkernel.API) (kernel.Receipt, error) {
+			return api.SetFlexAmount(ctx, budgetkernel.FlexAmount{Day: start, Amount: money.New(amt, base), ForGood: true})
+		}); !done {
 			return // the editor stays open, holding what was typed
 		}
-		uistate.RequestPersist()
-		uistate.BumpDataRevision()
 		editing.Set(false)
 	})
 	// The flex-sheet atom is a hook, so it must be resolved during render and only
@@ -80,13 +90,16 @@ func budgetFlexWidget(props budgetSummaryProps) ui.Node {
 	if app != nil {
 		settings := app.Settings()
 		appRevision = app.Rev()
-		rates = currency.Rates{Base: base, Rates: settings.FXRates}
+		rates = settings.RatesIn(base)
 	}
 	evaluation := ui.UseMemo(func() flexEvaluationMemo {
 		if app == nil {
 			return flexEvaluationMemo{}
 		}
-		windowTarget, err := flexTargetForWindow(target, start, end, base)
+		if planErr != nil {
+			return flexEvaluationMemo{Err: planErr}
+		}
+		windowTarget, err := plan.Over(start, end, plan.In, rates)
 		if err != nil {
 			return flexEvaluationMemo{Err: err}
 		}
@@ -119,12 +132,6 @@ type flexEvaluationMemo struct {
 	View   budgeting.FlexView
 	Target int64
 	Err    error
-}
-
-// flexTargetForWindow scales the configured monthly target by the calendar days
-// covered in each month, using checked integer arithmetic throughout.
-func flexTargetForWindow(monthly int64, start, end time.Time, base string) (money.Money, error) {
-	return budgeting.FlexTargetForWindow(monthly, start, end, base)
 }
 
 // flexMeter is the pure, view-derived read that drives the signature meter: how
@@ -434,23 +441,19 @@ func flexAssignFormReady(ready flexAssignFormReadyProps) ui.Node {
 	}
 
 	onSave := ui.UseEvent(func() {
-		writes := make([]domain.Category, 0, len(cats))
+		classes := make(map[string]budgetkernel.Class, len(cats))
 		for _, c := range cats {
-			cl := chosen.Get()[c.ID]
-			if !cl.Valid() {
-				cl = domain.ClassFlex
+			class := chosen.Get()[c.ID]
+			if class == "" {
+				class = domain.ClassFlex
 			}
-			if c.CategoryClass == cl {
-				continue
-			}
-			c.CategoryClass = cl
-			writes = append(writes, c)
+			classes[c.ID] = budgetkernel.Class(class)
 		}
-		if budgetWriteFailed("save category classes", app.PutCategoriesAtomic(writes)) {
+		if _, done := runBudgetsNoticed(func(ctx context.Context, api budgetkernel.API) (kernel.Receipt, error) {
+			return api.Classify(ctx, classes)
+		}); !done {
 			return
 		}
-		uistate.RequestPersist()
-		uistate.BumpDataRevision()
 		if props.OnDone != nil {
 			props.OnDone()
 		}

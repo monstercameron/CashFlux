@@ -61,7 +61,7 @@ func unlinkedPayment(id, desc string, when time.Time, minor int64) domain.Transa
 }
 
 func TestBL3UnlinkedPaymentNotReportedMissed(t *testing.T) {
-	now := time.Date(2026, 7, 19, 9, 0, 0, 0, time.UTC)
+	now := time.Date(2026, 7, 21, 9, 0, 0, 0, time.UTC)
 
 	cases := []struct {
 		name     string
@@ -137,7 +137,7 @@ func TestBL3LinkedPaymentSilent(t *testing.T) {
 }
 
 func TestBL3GenuinelyMissedStillAlerts(t *testing.T) {
-	now := time.Date(2026, 7, 19, 9, 0, 0, 0, time.UTC)
+	now := time.Date(2026, 7, 21, 9, 0, 0, 0, time.UTC)
 
 	cases := []struct {
 		name string
@@ -182,7 +182,7 @@ func TestMatchBillPaymentAcrossCurrency(t *testing.T) {
 	// USD base. amountsClose compares in base minor, so an FX-converted payment of
 	// the right size still matches. Rate: 1 EUR = 1.10 USD.
 	now := time.Date(2026, 7, 19, 0, 0, 0, 0, time.UTC)
-	rates := currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.10}}
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.10})}
 	loan := carLoan()
 	in := Input{Now: now, Base: "USD", Rates: rates,
 		Accounts: []domain.Account{

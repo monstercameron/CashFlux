@@ -5,7 +5,9 @@
 package app
 
 import (
+	"context"
 	"fmt"
+	"log/slog"
 	"strconv"
 	"strings"
 	"syscall/js"
@@ -14,6 +16,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/favorites"
 	"github.com/monstercameron/CashFlux/internal/icon"
+	"github.com/monstercameron/CashFlux/internal/kernel/notifications"
 	"github.com/monstercameron/CashFlux/internal/modules"
 	"github.com/monstercameron/CashFlux/internal/navorder"
 	"github.com/monstercameron/CashFlux/internal/navsearch"
@@ -1710,23 +1713,20 @@ func OfflineIndicator() uic.Node {
 // open to calm it — which destroyed per-item triage state; the last-seen stamp
 // calms the bell without touching read flags).
 func NotifyBell() uic.Node {
-	feed := uistate.UseNotifyFeed().Get()
-	lastSeen := uistate.UseNotifyLastSeen().Get()
-	// C159: count over the VISIBLE feed (snoozed items are hidden in the
-	// Notification Center), so the badge matches what the user actually sees when
-	// they open it — previously a snoozed-but-unread item inflated the badge.
-	visible := uistate.VisibleFeed(feed, time.Now().Unix())
-	// The badge advertises only the "Needs you" bucket (UI/UX task #24): it
-	// counted the WHOLE feed (17) while the page lands on the Needs-you tab
-	// (14), so the number clicked never matched the number arrived at. Calm
-	// Watching material no longer inflates the bell.
-	needsYou, _ := uistate.PartitionTriage(visible)
-	fresh := len(uistate.NewSinceLastSeen(needsYou, lastSeen))
-	if lastSeen == 0 {
-		// First-ever open: everything is "new"; fall back to unread so a fresh
-		// install still advertises the seeded feed sensibly.
-		fresh = uistate.UnreadNotifyCount(needsYou)
+	// The bell is always on screen, so it is also what has the alerts checked after a change.
+	revision := uistate.UseDataRevision().Get()
+	uic.UseEffect(func() func() {
+		runNotifyCatchUp()
+		return nil
+	}, revision)
+	var bell notifications.Bell
+	if host, err := uistate.Kernel(); err == nil {
+		if bell, err = host.Notifications.Bell(context.Background()); err != nil {
+			slog.Error("the notification bell could not be read", "err", err)
+		}
 	}
+	// Only what needs the person counts, so the number matches the tab the bell leads to.
+	needsYou, fresh := bell.NeedsYou, bell.New
 	badge := Fragment()
 	if fresh > 0 {
 		label := fmt.Sprintf("%d", fresh)
@@ -1762,8 +1762,8 @@ func NotifyBell() uic.Node {
 			}
 			rows = append(rows, ui.FindingRow(ui.FindingRowProps{
 				Severity: notifyTraySeverity(item.Severity),
-				Title:    item.Title,
-				Detail:   item.Body,
+				Title:    uistate.ResolveText(item.Title),
+				Detail:   uistate.ResolveText(item.Body),
 				Compact:  true,
 				TestID:   "notify-preview-row",
 				Class:    "notify-preview-row",
@@ -1773,7 +1773,15 @@ func NotifyBell() uic.Node {
 	remaining := len(needsYou) - len(rows)
 	nav := router.UseNavigate()
 	openNotifications := func() { closePanel(); nav.Navigate(uistate.RoutePath("/notifications")) }
-	markSeen := func() { uistate.SetNotifyLastSeen(time.Now().Unix()) }
+	markSeen := func() {
+		host, err := uistate.Kernel()
+		if err == nil {
+			_, err = host.Notifications.Visit(context.Background())
+		}
+		if err != nil {
+			uistate.PostNotice(uistate.KernelProblem(err), true)
+		}
+	}
 
 	traySub := uistate.T("notifRedesign.traySubtitleClear")
 	if len(needsYou) == 1 {
@@ -1844,11 +1852,11 @@ func NotifyBell() uic.Node {
 	)
 }
 
-func notifyTraySeverity(sev string) ui.FindingSeverity {
+func notifyTraySeverity(sev notifications.Severity) ui.FindingSeverity {
 	switch sev {
-	case "critical":
+	case notifications.Critical:
 		return ui.FindingAlert
-	case "warning":
+	case notifications.Warning:
 		return ui.FindingWarn
 	default:
 		return ui.FindingInfo

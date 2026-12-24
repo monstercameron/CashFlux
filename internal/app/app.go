@@ -14,8 +14,8 @@ import (
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/bootready"
 	"github.com/monstercameron/CashFlux/internal/browserstore"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/memberrole"
 	"github.com/monstercameron/CashFlux/internal/pages"
 	"github.com/monstercameron/CashFlux/internal/rpcworker"
 	"github.com/monstercameron/CashFlux/internal/screens"
@@ -140,6 +140,8 @@ func Run() {
 	if stateInitErr != nil {
 		panic(stateInitErr)
 	}
+	// Amounts are shown and typed in the decimals of the household that is open.
+	appstate.Default.Store().FollowUnits(func(units currency.Units) { currency.Show(units) })
 	if rpcWorkerStartErr != nil && appstate.Default != nil {
 		appstate.Default.Log().Warn("services worker could not start", "error", rpcWorkerStartErr)
 	}
@@ -196,7 +198,7 @@ func Run() {
 	bootTiming.EndPhase("preMountPreparationMs")
 	// Re-apply any standing recurring budget covers whose period has rolled over.
 	bootTiming.BeginPhase("recurringCoversMs")
-	applyRecurringCovers()
+	applyStandingCovers()
 	bootTiming.EndPhase("recurringCoversMs")
 
 	// Apply saved appearance preferences (theme/accent/density) before mounting,
@@ -265,7 +267,14 @@ func Run() {
 				ContentKey: contentKey,
 				View:       route.View,
 			})
-			return ui.CreateElement(HostedAuthGate, HostedAuthGateProps{Content: content})
+			var publicContent ui.Node
+			if isHostedPublicRoute(route.Path) {
+				publicContent = ui.CreateElement(HostedPublicPage, HostedPublicPageProps{View: route.View})
+			}
+			return ui.CreateElement(HostedAuthGate, HostedAuthGateProps{
+				Content:       content,
+				PublicContent: publicContent,
+			})
 		})
 	}
 	// User-authored custom pages all ride one pattern route; the slug resolves the
@@ -379,7 +388,10 @@ func Run() {
 			ActivePath: "/about",
 			View:       screens.About,
 		})
-		return ui.CreateElement(HostedAuthGate, HostedAuthGateProps{Content: content})
+		return ui.CreateElement(HostedAuthGate, HostedAuthGateProps{
+			Content:       content,
+			PublicContent: ui.CreateElement(HostedPublicPage, HostedPublicPageProps{View: screens.About}),
+		})
 	})
 	// Unknown paths fall back to the dashboard, still inside the Shell.
 	r.Register("*", func(router.Attrs) *router.Element {
@@ -405,11 +417,6 @@ func Run() {
 	// widget/column/chart label it names resolves through the language setting.
 	widgetcatalog.SetTranslator(uistate.T)
 	smartengine.SetTranslator(uistate.T)
-
-	// C548: lend the UI's learn-from-corrections tally to the category merge, so
-	// merging a duplicate moves what the household taught the app instead of
-	// leaving it pointed at a retired id.
-	appstate.SetLearnTallyBridge(uistate.LoadLearnTally, uistate.SaveLearnTally)
 
 	// C361: translate the install affordances that live in web/index.html. They
 	// are shown by page script after boot and were the last user-facing English
@@ -438,6 +445,7 @@ func Run() {
 	// it calls restartBackendSync itself when it lands, so ordering is safe either
 	// way — this call just gives it the earliest possible start.
 	TryActivationHandoff()
+	ShowPendingSignOutNotice()
 	// Sync starts AFTER the app has settled, not inline with boot.
 	//
 	// Everything above this line — the wasm instantiating, IndexedDB opening, the
@@ -469,9 +477,6 @@ func Run() {
 	bootTiming.BeginPhase("postMountScheduledWorkflowsMs")
 	runDueScheduledWorkflowsOnBoot()
 	bootTiming.EndPhase("postMountScheduledWorkflowsMs")
-	bootTiming.BeginPhase("postMountBillDueTriggerMs")
-	fireBillDueTriggerOnBoot()
-	bootTiming.EndPhase("postMountBillDueTriggerMs")
 
 	// Expose the music checkpoint bridge (window.cashfluxMusicSave) for the JS player.
 	bootTiming.BeginPhase("postMountTailWiringMs")
@@ -487,32 +492,17 @@ func Run() {
 	bootTiming.EndPhase("postMountTailWiringMs")
 	bootTiming.BeginPhase("postMountNotificationScheduleMs")
 	runNotifyCatchUp()
+	scheduleHistoryTidy()
 	bootTiming.EndPhase("postMountNotificationScheduleMs")
 	bootTiming.BeginPhase("postMountTailWiringMs")
 
-	// Re-evaluate budget/alert conditions after every user transaction mutation
-	// (C122): register an observer so overspend notifications appear immediately
-	// after a Quick-Add or delete, not just at next reload. runNotifyCatchUp
-	// dedupes by key, so re-running never duplicates already-shown notifications.
+	// The notification bell has the alerts checked after every redraw. Transactions written
+	// without one count as well (C122).
 	if appstate.Default != nil {
 		appstate.Default.OnTxnMutated(func() { runNotifyCatchUp() })
-		// Wire the household role guard (R29 / C273): resolve the acting identity's
-		// role on every mutation so a member operating the app as a Viewer is held
-		// read-only. No selected identity — or an unknown/Owner/Admin one — resolves
-		// to RoleOwner (fully permissive), so the default single-user experience is
-		// unchanged; only an explicit Viewer identity is restricted.
-		appstate.Default.SetActiveRoleFunc(func() domain.MemberRole {
-			id := uistate.ActiveIdentityID()
-			if id == "" {
-				return domain.RoleOwner
-			}
-			for _, m := range appstate.Default.Members() {
-				if m.ID == id {
-					return memberrole.Resolve(m)
-				}
-			}
-			return domain.RoleOwner // no match → permissive
-		})
+		// What the person using the app may do holds for the screens that do not use the kernel yet, too.
+		appstate.Default.SetActiveRoleFunc(func() domain.MemberRole { return uistate.Actor().Role })
+		askWhoIsUsing()
 		// Persist the Free-feature defaults on first run (C254 / R26). This call
 		// is placed here — in the same block where appstate.Default is confirmed
 		// non-nil and the store is proven ready — so boot ordering is statically
@@ -644,12 +634,25 @@ func awaitLegacyDatasetUnlock() {
 // hydrateOpenedProtectedStorage never treats an absent dataset after recovery
 // as permission to seed a replacement household. A recovered empty profile
 // opens empty; hosted mode still waits for its account's authoritative data.
+// When the live dataset record is unreadable or a checkpoint backup/journal
+// exists, hydration still runs so recovery can restore from backup or preserve
+// the damaged bytes without opening an empty household.
 func hydrateOpenedProtectedStorage() {
-	if bootOpenedAfterProtectedError && browserstore.GetString(datasetStoreKey) == "" {
+	if bootOpenedAfterProtectedError && !hasProtectedDatasetState() {
 		hydrationSucceeded, hadLocalDataset = true, false
 		uistate.SetSampleActive(false)
 		initializeHostedHydration(hostedDocument())
 		return
 	}
 	hydrateDataset()
+}
+
+func hasProtectedDatasetState() bool {
+	for _, key := range []string{datasetStoreKey, datasetCheckpointBackupKey, datasetHeadKey} {
+		value, have, err := browserstore.GetSecure(key)
+		if err != nil || (have && value != "") {
+			return true
+		}
+	}
+	return false
 }

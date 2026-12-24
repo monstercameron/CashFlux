@@ -6,12 +6,13 @@ package screens
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"strings"
+	"strconv"
+	"time"
 
-	"github.com/monstercameron/CashFlux/internal/adminclient"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/icon"
+	"github.com/monstercameron/CashFlux/internal/kernel/admin"
 	"github.com/monstercameron/CashFlux/internal/money"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
@@ -21,70 +22,207 @@ import (
 	"github.com/monstercameron/GoWebComponents/v8/ui"
 )
 
-type adminOverview = adminclient.Overview
-type adminUserRow = adminclient.User
+// adminUsersStep is how many more users one press on "Show more" lists.
+const adminUsersStep = 50
 
-// ---------------------------------------------------------------------------
-// Fetch helpers
-// ---------------------------------------------------------------------------
+// adminLoaded is what the kernel said about the server so far. Each half can fail on its own.
+type adminLoaded struct {
+	overview        admin.Overview
+	overviewProblem string
+	users           admin.Users
+	usersProblem    string
+	done            bool
+}
 
-// fetchAdminOverview GETs /v1/admin/overview, invoking onDone on success,
-// onForbidden on 401/403, or onError on any other failure.
-func fetchAdminOverview(endpoint, token string, onDone func(adminclient.OverviewResult), onForbidden func(), onError func(string)) {
-	go func() {
-		result, err := adminclient.Default.Overview(context.Background(), endpoint, token)
-		if err != nil {
-			var requestErr *adminclient.RequestError
-			if errors.As(err, &requestErr) && (requestErr.Status == 401 || requestErr.Status == 403) {
-				onForbidden()
-				return
+// loadAdmin asks the kernel for both halves. Whoever may not look loses sight of everything.
+func loadAdmin(ctx context.Context, count int) adminLoaded {
+	host, err := uistate.Kernel()
+	if err != nil {
+		return adminLoaded{done: true, overviewProblem: uistate.KernelProblem(err)}
+	}
+	out := adminLoaded{done: true}
+	if out.overview, err = host.Admin.Overview(ctx); err != nil {
+		out.overviewProblem = uistate.KernelProblem(err)
+	} else if out.overview.Access != admin.Granted {
+		return out
+	}
+	if out.users, err = host.Admin.Users(ctx, admin.View{Count: count}); err != nil {
+		out.usersProblem = uistate.KernelProblem(err)
+	} else if out.users.Access != admin.Granted {
+		return adminLoaded{done: true, overview: admin.Overview{Access: out.users.Access}}
+	}
+	return out
+}
+
+// AdminConsole shows the people who run a server how it is doing (/admin): a grid of figures and the
+// users. The kernel's admin area says who may look; this screen only words its answers.
+func AdminConsole() ui.Node {
+	pr := uistate.UsePrefs().Get().Normalize()
+	loaded := ui.UseState(adminLoaded{})
+	count := ui.UseState(adminUsersStep)
+	again := ui.UseState(0)
+
+	ui.UseEffect(func() func() {
+		ctx, leave := context.WithCancel(context.Background())
+		go func() {
+			if out := loadAdmin(ctx, count.Get()); ctx.Err() == nil {
+				loaded.Set(out)
 			}
-			if errors.As(err, &requestErr) && requestErr.Status != 0 {
-				onError(fmt.Sprintf("%s (HTTP %d)", uistate.T("admin.errorOverview"), requestErr.Status))
-				return
-			}
-			onError(uistate.T("admin.errorOverview"))
-			return
+		}()
+		return leave
+	}, fmt.Sprintf("%s|%t|%d|%d", pr.ServerURL, pr.BackendDisabled, count.Get(), again.Get()))
+
+	retry := ui.UseEvent(func() {
+		if host, err := uistate.Kernel(); err == nil {
+			host.Admin.Forget()
 		}
-		onDone(result)
-	}()
+		again.Set(again.Get() + 1)
+	})
+	more := ui.UseEvent(func() { count.Set(count.Get() + adminUsersStep) })
+	openCloudSettings := ui.UseEvent(func() { uistate.OpenGlobalSettingsAt("cloud") })
+
+	now := loaded.Get()
+	if !now.done {
+		return uiw.Card(uiw.CardProps{
+			Title: uistate.T("admin.overviewTitle"),
+			Body:  uiw.Skeleton(uiw.SkeletonProps{Lines: 4, AriaLabel: uistate.T("admin.loading")}),
+		})
+	}
+	switch now.overview.Access {
+	case admin.NoServer, admin.SignedOut:
+		return uiw.Card(uiw.CardProps{
+			ClassParts: []any{"admin-gate"},
+			Title:      uistate.T("admin.signInTitle"),
+			Body: Fragment(
+				P(css.Class("t-body text-dim"), uistate.T("admin.signInPrompt")),
+				Div(css.Class(tw.Fold(tw.Mt3)),
+					Button(css.Class("btn btn-primary"), Type("button"), Attr("data-testid", "admin-signin-cta"),
+						OnClick(openCloudSettings), uistate.T("admin.signInCta"))),
+			),
+		})
+	case admin.Refused:
+		return ui.CreateElement(EmptyStateCTA, emptyCTAProps{Icon: icon.Ban, Message: uistate.T("admin.accessDenied")})
+	case admin.Unsupported:
+		return ui.CreateElement(EmptyStateCTA, emptyCTAProps{Icon: icon.Ban, Message: uistate.T("admin.unsupported")})
+	}
+	problem := func(text string) ui.Node {
+		return Fragment(
+			P(css.Class("empty"), text),
+			Button(css.Class("btn btn-primary"), Type("button"), OnClick(retry), uistate.T("admin.retry")))
+	}
+	overview := adminOverviewBody(now.overview)
+	if now.overviewProblem != "" {
+		overview = problem(now.overviewProblem)
+	}
+	users := adminUsersBody(now.users, more)
+	if now.usersProblem != "" {
+		users = problem(now.usersProblem)
+	}
+	return Div(
+		uiw.Card(uiw.CardProps{Title: uistate.T("admin.overviewTitle"), Body: overview}),
+		uiw.EntityListSection(uiw.EntityListSectionProps{Title: uistate.T("admin.usersTitle"), Body: users}),
+	)
 }
 
-// fetchAdminUsers GETs /v1/admin/users, invoking onDone on success or onError
-// on failure. Forbidden responses remain an explicit HTTP error after the
-// overview has gated access.
-func fetchAdminUsers(endpoint, token string, onDone func(adminclient.UsersResult), onError func(string)) {
-	go func() {
-		result, err := adminclient.Default.Users(context.Background(), endpoint, token, 50, 0)
-		if err != nil {
-			var requestErr *adminclient.RequestError
-			if errors.As(err, &requestErr) && requestErr.Status != 0 {
-				onError(fmt.Sprintf("%s (HTTP %d)", uistate.T("admin.errorUsers"), requestErr.Status))
-				return
-			}
-			onError(uistate.T("admin.errorUsers"))
-			return
+// adminOverviewBody lists the figures the server sent. One it left out is not in the grid.
+func adminOverviewBody(of admin.Overview) ui.Node {
+	count := func(n int64) string { return money.Group(strconv.FormatInt(n, 10)) }
+	stats := []uiw.Stat{{Label: uistate.T("admin.totalUsers"), Value: count(int64(of.Users))}}
+	if of.Waiting != nil {
+		stats = append(stats, uiw.Stat{Label: uistate.T("admin.waiting"), Value: count(int64(of.Waiting.Count))})
+	}
+	if b := of.Billing; b != nil {
+		if b.Income != nil {
+			stats = append(stats, uiw.Stat{Label: uistate.T("admin.income"), Value: adminMoney(*b.Income), Tone: "pos"})
 		}
-		onDone(result)
-	}()
+		if b.Unpriced > 0 {
+			stats = append(stats, uiw.Stat{Label: uistate.T("admin.unpriced"), Value: count(int64(b.Unpriced))})
+		}
+		stats = append(stats,
+			uiw.Stat{Label: uistate.T("admin.subsActive"), Value: count(int64(b.Active)), Tone: "pos"},
+			uiw.Stat{Label: uistate.T("admin.subsTrialing"), Value: count(int64(b.Trial))},
+			uiw.Stat{Label: uistate.T("admin.subsPastDue"), Value: count(int64(b.Late)), Tone: "neg"},
+			uiw.Stat{Label: uistate.T("admin.subsCanceled"), Value: count(int64(b.Canceled)), Tone: "neg"})
+	}
+	if of.Files != nil {
+		stats = append(stats, uiw.Stat{Label: uistate.T("admin.totalStorage"), Value: fmtBytes(*of.Files)})
+	}
+	if of.AI != nil {
+		stats = append(stats,
+			uiw.Stat{Label: uistate.T("admin.todayRequests"), Value: count(of.AI.Requests)},
+			uiw.Stat{Label: uistate.T("admin.todayTokens"), Value: count(of.AI.Tokens)})
+	}
+	return Fragment(
+		uiw.StatGrid(stats),
+		P(css.Class("muted", tw.FontXS), Attr("data-testid", "admin-checked"),
+			uistate.T("admin.checked", of.Checked.Format("Jan 2, 2006 3:04 PM"))),
+	)
 }
 
-// ---------------------------------------------------------------------------
-// Formatting helpers (local — not exported; no business logic)
-// ---------------------------------------------------------------------------
-
-// fmtCents formats a USD-denominated integer-cents MRR value as "$1,234.56"
-// using the canonical money.FormatAccounting path.
-func fmtCents(cents int64) string {
-	return money.FormatAccounting(cents, 2, "$")
+func adminMoney(amount money.Money) string {
+	return money.FormatAccounting(amount.Amount, currency.Decimals(amount.Currency), currency.Symbol(amount.Currency))
 }
 
-// fmtInt64 renders a int64 count with comma-grouping.
-func fmtInt64(n int64) string {
-	return money.Group(fmt.Sprintf("%d", n))
+func adminUsersBody(of admin.Users, more ui.Handler) ui.Node {
+	columns := []uiw.Column{
+		{Label: uistate.T("admin.colName")},
+		{Label: uistate.T("admin.colRole")},
+		{Label: uistate.T("admin.colPlan")},
+		{Label: uistate.T("admin.colStatus")},
+		{Label: uistate.T("admin.colCreated")},
+	}
+	var body any
+	if len(of.Rows) == 0 {
+		body = Tr(Td(Attr("colspan", strconv.Itoa(len(columns))), css.Class("empty"), uistate.T("admin.noUsers")))
+	} else {
+		body = MapKeyed(of.Rows,
+			func(u admin.User) any { return u.ID },
+			func(u admin.User) ui.Node {
+				return Tr(Td(adminUserName(u)), Td(uistate.T("admin.role."+string(u.Role))), Td(adminPlan(u)),
+					Td(adminStatus(u)), Td(adminDay(u.Joined)))
+			},
+		)
+	}
+	return Div(
+		uiw.DataTable(uiw.DataTableProps{Class: "admin-users-table", Columns: columns, Body: body}),
+		If(of.Incomplete, P(css.Class("muted"), Attr("data-testid", "admin-users-incomplete"), uistate.T("admin.usersIncomplete"))),
+		If(of.More, Button(css.Class("btn"), Type("button"), Attr("data-testid", "admin-users-more"),
+			OnClick(more), uistate.T("admin.more"))),
+	)
 }
 
-// fmtBytes renders a byte count as a human-readable string (B / KB / MB / GB).
+func adminUserName(u admin.User) string {
+	switch {
+	case u.Name != "":
+		return u.Name
+	case u.Device:
+		return uistate.T("admin.deviceUser", u.End)
+	}
+	return uistate.T("admin.unnamedUser", u.End)
+}
+
+func adminPlan(u admin.User) string {
+	if u.Plan == admin.PlanOther {
+		return u.PlanName
+	}
+	return uistate.T("admin.plan." + string(u.Plan))
+}
+
+func adminStatus(u admin.User) string {
+	if u.Status == admin.StatusSynced {
+		return uistate.T("admin.status.synced", adminDay(u.Synced))
+	}
+	return uistate.T("admin.status." + string(u.Status))
+}
+
+func adminDay(day time.Time) string {
+	if day.IsZero() {
+		return "—"
+	}
+	return day.Format("Jan 2, 2006")
+}
+
+// fmtBytes writes a number of bytes the way people read it.
 func fmtBytes(b int64) string {
 	const (
 		kb = 1024
@@ -101,247 +239,4 @@ func fmtBytes(b int64) string {
 	default:
 		return fmt.Sprintf("%d B", b)
 	}
-}
-
-// ---------------------------------------------------------------------------
-// Screen
-// ---------------------------------------------------------------------------
-
-// adminScreenState is the full fetch state for the admin console screen.
-type adminScreenState int
-
-const (
-	adminStateLoading   adminScreenState = iota // initial fetch in flight
-	adminStateSignIn                            // no endpoint+token configured
-	adminStateForbidden                         // 401/403 from overview
-	adminStateError                             // other network / decode error
-	adminStateReady                             // data loaded OK
-)
-
-// AdminConsole is the operator admin console screen (/admin). It renders two
-// sections: a platform-overview stat grid and a users table. Access is gated:
-//   - No endpoint/token → "sign in" empty state.
-//   - 401/403 from overview → "admin only" empty state.
-//   - Network/decode error → error state with retry.
-//   - HTTP 200 → stat grid + users table.
-//
-// All labels are resolved via uistate.T so i18n works. All interactive elements
-// carry aria-label/title and are keyboard-reachable (Type("button") on every
-// Button). Uses the canonical Card/StatGrid/DataTable primitives.
-func AdminConsole() ui.Node {
-	prefsAtom := uistate.UsePrefs()
-	pr := prefsAtom.Get().Normalize()
-	endpoint, token := pr.ServerURL, pr.ServerToken
-	signedIn := strings.TrimSpace(endpoint) != "" && strings.TrimSpace(token) != ""
-
-	// Component state atoms.
-	screenState := ui.UseState(adminStateLoading)
-	errMsg := ui.UseState("")
-	overview := ui.UseState(adminOverview{})
-	overviewFetch := ui.UseState(adminclient.FetchMeta{})
-	users := ui.UseState([]adminUserRow(nil))
-	usersFetch := ui.UseState(adminclient.FetchMeta{})
-	loadRev := ui.UseState(0) // bumped by Retry to re-fire the effect
-
-	// On mount (and Retry): fetch overview first, then users.
-	ui.UseEffect(func() func() {
-		if !signedIn {
-			screenState.Set(adminStateSignIn)
-			return nil
-		}
-		screenState.Set(adminStateLoading)
-		fetchAdminOverview(endpoint, token,
-			func(result adminclient.OverviewResult) {
-				overview.Set(result.Overview)
-				overviewFetch.Set(result.FetchMeta)
-				// Overview succeeded — now fetch users.
-				fetchAdminUsers(endpoint, token,
-					func(result adminclient.UsersResult) {
-						users.Set(result.Users)
-						usersFetch.Set(result.FetchMeta)
-						screenState.Set(adminStateReady)
-					},
-					func(msg string) {
-						errMsg.Set(msg)
-						screenState.Set(adminStateError)
-					},
-				)
-			},
-			func() { screenState.Set(adminStateForbidden) },
-			func(msg string) {
-				errMsg.Set(msg)
-				screenState.Set(adminStateError)
-			},
-		)
-		return nil
-	}, endpoint+"\x00"+token+"\x00"+itoa64(loadRev.Get()))
-
-	retry := ui.UseEvent(func() { loadRev.Set(loadRev.Get() + 1) })
-	// Declared before the switch so its hook position is stable across states.
-	openCloudSettings := ui.UseEvent(func() { uistate.OpenGlobalSettingsAt("cloud") })
-
-	switch screenState.Get() {
-	case adminStateSignIn:
-		// §8.9 gated state: title + why it's gated + the value + one primary action
-		// (open Settings → Cloud to sign in), instead of a lone dead sentence.
-		// Use uiw.Card so the scaffold guard in internal/screenlint stays clean.
-		return uiw.Card(uiw.CardProps{
-			ClassParts: []any{"admin-gate"},
-			Title:      uistate.T("admin.signInTitle"),
-			Body: Fragment(
-				P(css.Class("t-body text-dim"), uistate.T("admin.signInPrompt")),
-				Div(css.Class(tw.Fold(tw.Mt3)),
-					Button(css.Class("btn btn-primary"), Type("button"),
-						Attr("data-testid", "admin-signin-cta"),
-						OnClick(openCloudSettings), uistate.T("admin.signInCta")),
-				),
-			),
-		})
-
-	case adminStateForbidden:
-		return ui.CreateElement(EmptyStateCTA, emptyCTAProps{
-			Icon:    icon.Ban,
-			Message: uistate.T("admin.accessDenied"),
-		})
-
-	case adminStateError:
-		return uiw.Card(uiw.CardProps{
-			Title: uistate.T("admin.overviewTitle"),
-			Body: Fragment(
-				P(css.Class("empty"), errMsg.Get()),
-				Button(css.Class("btn btn-primary"), Type("button"),
-					Attr("aria-label", uistate.T("admin.retry")),
-					Title(uistate.T("admin.retry")),
-					OnClick(retry),
-					uistate.T("admin.retry"),
-				),
-			),
-		})
-
-	case adminStateLoading:
-		return uiw.Card(uiw.CardProps{
-			Title: uistate.T("admin.overviewTitle"),
-			Body:  uiw.Skeleton(uiw.SkeletonProps{Lines: 4, AriaLabel: uistate.T("admin.loading")}),
-		})
-	}
-
-	// adminStateReady — render overview cards + users table.
-	ov := overview.Get()
-	stats := []uiw.Stat{
-		{Label: uistate.T("admin.totalUsers"), Value: fmtInt64(ov.TotalUsers)},
-		{Label: uistate.T("admin.estimatedMRR"), Value: fmtCents(ov.EstimatedMRRCents), Tone: "pos"},
-		{Label: uistate.T("admin.subsActive"), Value: fmtInt64(ov.SubsActive), Tone: "pos"},
-		{Label: uistate.T("admin.subsTrialing"), Value: fmtInt64(ov.SubsTrialing)},
-		{Label: uistate.T("admin.subsPastDue"), Value: fmtInt64(ov.SubsPastDue), Tone: "neg"},
-		{Label: uistate.T("admin.subsCanceled"), Value: fmtInt64(ov.SubsCanceled), Tone: "neg"},
-		{Label: uistate.T("admin.totalStorage"), Value: fmtBytes(ov.TotalBlobBytes)},
-		{Label: uistate.T("admin.todayRequests"), Value: fmtInt64(ov.TodayRequests)},
-		{Label: uistate.T("admin.todayTokens"), Value: fmtInt64(ov.TodayTokens)},
-	}
-
-	dayLabel := Fragment()
-	if ov.Day != "" {
-		dayLabel = P(css.Class("muted", tw.FontXS), uistate.T("admin.dayLabel")+" "+ov.Day)
-	}
-	overviewFetched := adminFetchLabel(overviewFetch.Get(), "overview", "admin.overviewTitle")
-
-	overviewCard := uiw.Card(uiw.CardProps{
-		Title: uistate.T("admin.overviewTitle"),
-		Body: Fragment(
-			uiw.StatGrid(stats),
-			dayLabel,
-			overviewFetched,
-		),
-	})
-
-	// Users table — build rows (no interactive elements per row so no component
-	// needed; safe to call inside MapKeyed).
-	userList := users.Get()
-	cols := []uiw.Column{
-		{Label: uistate.T("admin.colEmail")},
-		{Label: uistate.T("admin.colProvider")},
-		{Label: uistate.T("admin.colPlan")},
-		{Label: uistate.T("admin.colStatus")},
-		{Label: uistate.T("admin.colCreated")},
-	}
-
-	var tableBody any
-	if len(userList) == 0 {
-		tableBody = Tr(Td(Attr("colspan", "5"), css.Class("empty"), uistate.T("admin.noUsers")))
-	} else {
-		tableBody = MapKeyed(userList,
-			func(u adminUserRow) any { return u.ID },
-			func(u adminUserRow) ui.Node {
-				created := u.CreatedAt
-				if len(created) >= 10 {
-					created = created[:10] // trim to YYYY-MM-DD
-				}
-				plan := u.SubscriptionPlan
-				if plan == "" {
-					plan = "—"
-				}
-				status := u.SubscriptionStatus
-				if status == "" {
-					status = "—"
-				}
-				return Tr(
-					Td(u.Email),
-					Td(u.Provider),
-					Td(plan),
-					Td(status),
-					Td(created),
-				)
-			},
-		)
-	}
-
-	usersCard := uiw.EntityListSection(uiw.EntityListSectionProps{
-		Title: uistate.T("admin.usersTitle"),
-		Body: Div(
-			adminFetchLabel(usersFetch.Get(), "users", "admin.usersTitle"),
-			uiw.DataTable(uiw.DataTableProps{
-				Class:   "admin-users-table",
-				Columns: cols,
-				Body:    tableBody,
-			}),
-		),
-	})
-
-	return Div(overviewCard, usersCard)
-}
-
-func adminFetchLabel(meta adminclient.FetchMeta, section, sectionLabelKey string) ui.Node {
-	if meta.FetchedAt.IsZero() {
-		return Fragment()
-	}
-	label := uistate.T("admin.fetchedAt", uistate.T(sectionLabelKey), meta.FetchedAt.Local().Format("Jan 2, 2006 3:04 PM"))
-	if meta.FromCache {
-		label += " · " + uistate.T("admin.cached")
-	}
-	return P(css.Class("muted", tw.FontXS), Attr("data-testid", "admin-fetch-meta-"+section), label)
-}
-
-// itoa64 converts an int to its decimal string representation.
-// Mirrors the itoa helper in deviceslist.go but accepts int directly
-// (loadRev state uses int, not int64).
-func itoa64(n int) string {
-	if n == 0 {
-		return "0"
-	}
-	neg := n < 0
-	if neg {
-		n = -n
-	}
-	var b [20]byte
-	i := len(b)
-	for n > 0 {
-		i--
-		b[i] = byte('0' + n%10)
-		n /= 10
-	}
-	if neg {
-		i--
-		b[i] = '-'
-	}
-	return string(b[i:])
 }

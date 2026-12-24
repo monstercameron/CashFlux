@@ -36,7 +36,7 @@ func TestBudgetObservationDistinguishesUnknownSpendingFromZero(t *testing.T) {
 		{name: "magnitude overflow", amount: []int64{math.MinInt64}, code: "USD", want: money.ErrOverflow},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			data := Data{Now: now, Rates: currency.Rates{Base: "USD", Rates: test.rates}}
+			data := Data{Now: now, Rates: currency.Rates{Base: "USD", Rates: currency.Quotes(test.rates)}}
 			for _, amount := range test.amount {
 				data.Transactions = append(data.Transactions, domain.Transaction{CategoryID: "food", Date: now, Amount: money.New(amount, test.code)})
 			}
@@ -109,7 +109,7 @@ func TestBudgetObservationPreservesSuccessfulValuesAndInputs(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			b := observationBudget()
 			b.Limit = money.New(test.limit, "USD")
-			data := Data{Now: now, Budgets: []domain.Budget{b}, Rates: currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.25}},
+			data := Data{Now: now, Budgets: []domain.Budget{b}, Rates: currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.25})},
 				Transactions: []domain.Transaction{{ID: "match", CategoryID: "food", Date: now, Amount: money.New(test.amount, test.code)},
 					{ID: "outside", CategoryID: "food", Date: now.AddDate(0, -1, 0), Amount: money.New(math.MinInt64, "XXX")},
 					{ID: "other", CategoryID: "other", Date: now, Amount: money.New(math.MinInt64, "XXX")}}}
@@ -153,7 +153,7 @@ func TestUnavailableBudgetVarsKeepSlugIdentityAndCannotBeReplacedByMolecule(t *t
 			t.Errorf("clean duplicate lost its known %s", field)
 		}
 	}
-	data.Rates.Rates = map[string]float64{"EUR": 1}
+	data.Rates.Rates = currency.Quotes(map[string]float64{"EUR": 1})
 	vars = Vars(data)
 	if vars["budget_food_over"] != 50 || vars["food_cleared"] != 0 {
 		t.Fatalf("known spending or successful molecule-shadow rules changed: over=%v cleared=%v", vars["budget_food_over"], vars["food_cleared"])

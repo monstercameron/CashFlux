@@ -42,7 +42,7 @@ func TestPayeeReducersCheckedValidMaximumAndConvertedMinimum(t *testing.T) {
 		code   string
 		rates  currency.Rates
 		want   int64
-	}{{-math.MaxInt64, "USD", usdRates(), math.MaxInt64}, {math.MinInt64, "EUR", currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 0.5}}, 1 << 62}} {
+	}{{-math.MaxInt64, "USD", usdRates(), math.MaxInt64}, {math.MinInt64, "EUR", currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 0.5})}, 1 << 62}} {
 		txns := []domain.Transaction{statsCheckedRow("x", tc.amount, tc.code, start)}
 		got, err := TopPayees(txns, start, end, tc.rates, 1)
 		if err != nil || !reflect.DeepEqual(got, []PayeeTotal{{Name: "Shop", Amount: tc.want}}) {

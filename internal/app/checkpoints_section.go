@@ -34,10 +34,10 @@ func checkpointsCard() uic.Node {
 			if !ok {
 				return
 			}
-			if uistate.RestoreCheckpoint(cpID) {
-				uistate.PostNotice(uistate.T("ckpt.restored", label), false)
+			if why, ok := uistate.RestoreCheckpoint(cpID); ok {
+				uistate.PostNotice(uistate.Restored(uistate.T("ckpt.restored", label)))
 			} else {
-				uistate.PostNotice(uistate.T("ckpt.restoreErr"), true)
+				uistate.PostNotice(why, true)
 			}
 		})
 	}

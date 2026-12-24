@@ -6,7 +6,6 @@ package screens
 
 import (
 	"errors"
-	"log/slog"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/uistate"
@@ -35,25 +34,6 @@ import (
 // someone most needs to understand what happened, and tells them nothing they can
 // act on. Those get a sentence, and the original goes to the log.
 
-// budgetWriteFailed reports err and returns true when the caller must stop.
-//
-// Call it in place of discarding a write's error:
-//
-//	if budgetWriteFailed("save budget", app.PutBudget(b)) {
-//	    return
-//	}
-//
-// A nil error returns false and says nothing, so it reads as a guard rather than
-// as error handling bolted onto the end.
-func budgetWriteFailed(op string, err error) bool {
-	if err == nil {
-		return false
-	}
-	slog.Error("budgets: write rejected", "op", op, "err", err)
-	uistate.PostNotice(budgetErrorText(err), true)
-	return true
-}
-
 // budgetErrorText turns a write error into something worth putting on screen.
 //
 // The distinction is who the message was written for, not how severe it is. A
@@ -67,7 +47,7 @@ func budgetErrorText(err error) string {
 		return issues.Error()
 	}
 	if errors.Is(err, appstate.ErrReadOnly) {
-		return uistate.T("budgets.writeReadOnly")
+		return readOnlyText("budgets.writeReadOnly")
 	}
 	return uistate.T("budgets.writeFailed")
 }

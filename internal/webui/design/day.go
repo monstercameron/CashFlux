@@ -1,0 +1,36 @@
+// SPDX-License-Identifier: MIT
+
+package design
+
+import (
+	"context"
+	"time"
+
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
+)
+
+// Day writes a day the way a person would say it: "today", "Friday" within a week of today,
+// "Apr 3" this year, "Apr 3, 2027" otherwise. Both days come from the kernel. It is for a day in a sentence,
+// where some languages put an article before it: "vence el 3 abr". DayAlone is for one that stands by itself.
+func Day(ctx context.Context, day, today time.Time) string { return dayAs(ctx, day, today, DaySaid) }
+
+// DayAlone is Day for a place that has only the day, such as a column or a fact, and for two days with a word
+// between them: "3 abr a 9 abr".
+func DayAlone(ctx context.Context, day, today time.Time) string {
+	return dayAs(ctx, day, today, DateText)
+}
+
+func dayAs(ctx context.Context, day, today time.Time, write func(day time.Time, layout string) string) string {
+	switch days := int(day.Sub(today) / (24 * time.Hour)); {
+	case days >= -1 && days <= 1:
+		return i18n.T(ctx, [...]string{"web.day.yesterday", "web.day.today", "web.day.tomorrow"}[days+1])
+	case days > 1 && days < 7:
+		return write(day, DayInWeek)
+	case day.Year() == today.Year():
+		return write(day, DayShort)
+	}
+	return write(day, DayFull)
+}
+
+// Month writes a month: "March 2026".
+func Month(day time.Time) string { return DateText(day, MonthFull) }

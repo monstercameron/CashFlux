@@ -1,0 +1,276 @@
+// SPDX-License-Identifier: MIT
+
+package connection
+
+import (
+	"context"
+	"errors"
+	"slices"
+	"strings"
+)
+
+// SignIn signs in to a server that Find has found.
+func (s *service) SignIn(ctx context.Context, server Server, way Way) (Entry, error) {
+	if !s.has() {
+		return Entry{}, errNoServer
+	}
+	field := "code"
+	switch way.Kind {
+	case WithPassword, WithNewAccount:
+		field = "password"
+	}
+	address, plain, ok := cleanAddress(server.Address)
+	switch {
+	case !ok:
+		return Entry{}, refuse("address", ProblemAddress)
+	case plain && !server.Plain:
+		return Entry{}, refuse("address", ProblemPlain)
+	case way.Kind.named() && !nameOK(way.Name):
+		return Entry{}, refuse("name", ProblemName)
+	case (way.Kind == WithNewAccount || way.Kind == WithRecovery) && len([]rune(way.Password)) < leastPassword:
+		return Entry{}, refuse("password", ProblemPassword)
+	}
+	if way.Kind == WithGoogle || way.Kind == WithGitHub {
+		// First of all: a browser lets a window open only at once after the press of a button.
+		if way.window = s.open(); way.window == nil {
+			return Entry{}, refuse("", ProblemWindow)
+		}
+		defer way.window.Close()
+	}
+	release, err := s.ports.Turn.Take(ctx)
+	if err != nil {
+		return Entry{}, err
+	}
+	defer release()
+	before, err := s.ports.Keeper.Read(ctx)
+	if err != nil {
+		return Entry{}, err
+	}
+	if before.SignIn != "" && !before.Refused {
+		s.takeOver(before) // also when this tab tried to delete it and could not
+		return Entry{}, refuse("", ProblemSignedIn)
+	}
+	found, err := s.look(ctx, address)
+	switch {
+	case err != nil:
+		return Entry{}, err
+	case found.ID != server.ID:
+		return Entry{}, refuse("address", ProblemOtherServer)
+	case !slices.Contains(found.Ways, way.Kind):
+		return Entry{}, refuse("", ProblemWay)
+	}
+	found.Plain = plain
+	grant, err := s.ports.Backend.SignIn(ctx, found, way)
+	failed := Entry{RecoveryCode: grant.RecoveryCode} // the server may have made the account all the same
+	if err != nil {
+		return failed, whyNot(ctx, err, field)
+	}
+
+	// The server knows this sign-in now, so it is saved, or ended again, even when nobody waits.
+	ctx = context.WithoutCancel(ctx)
+	next := Record{SignIn: s.ports.NewID(), Server: found, Account: grant.Account, Credential: grant.Credential, Secret: grant.Secret, Device: grant.Device}
+	for _, e := range before.Ended {
+		if grant.Credential != Cookie || e.Server.ID != found.ID { // the new cookie has replaced that one
+			next.Ended = append(next.Ended, e)
+		}
+	}
+	saved, err := s.ports.Keeper.Replace(ctx, before.N, next)
+	if err != nil {
+		moved := errors.Is(err, ErrMoved)
+		s.undo(ctx, next, grant.Short, moved)
+		if moved { // another tab was faster, and what it did stays
+			if err := s.Heard(ctx); err != nil {
+				return failed, err
+			}
+			return failed, refuse("", ProblemSignedIn)
+		}
+		return failed, refuse("", ProblemNotSaved)
+	}
+	s.change(func() { s.enter(saved, grant) })
+	s.ports.Tell()
+	return Entry{State: s.Now(), RecoveryCode: grant.RecoveryCode}, nil
+}
+
+// whyNot says what became of a sign-in that failed. field is what a server refuses.
+func whyNot(ctx context.Context, err error, field string) error {
+	switch {
+	case errors.Is(err, ErrRefused):
+		return refuse(field, ProblemRefused)
+	case errors.Is(err, ErrTaken):
+		return refuse("name", ProblemTaken)
+	case errors.Is(err, ErrBusy):
+		return refuse("", ProblemBusy)
+	case errors.Is(err, ErrSuspended):
+		return refuse("", ProblemSuspended)
+	case errors.Is(err, ErrLate):
+		return refuse("", ProblemLate)
+	case ctx.Err() != nil:
+		return ctx.Err()
+	}
+	return refuse("address", ProblemUnreachable)
+}
+
+// open opens an empty window, or returns nil.
+func (s *service) open() Opened {
+	if s.ports.Window == nil {
+		return nil
+	}
+	window, err := s.ports.Window.Open()
+	if err != nil {
+		return nil
+	}
+	return window
+}
+
+// named reports whether somebody signs in with a name.
+func (k WayKind) named() bool {
+	return k == WithPassword || k == WithNewAccount || k == WithRecovery
+}
+
+func nameOK(name string) bool {
+	name = strings.TrimSpace(name)
+	return name != "" && len(name) <= longestName
+}
+
+// undo ends a sign-in that was never saved. Its cookie is there all the same.
+func (s *service) undo(ctx context.Context, rec Record, short Secret, noted bool) {
+	if noted && rec.Credential == Cookie {
+		s.note(ctx, func(r *Record) {
+			if r.Credential != Cookie || r.Server.ID != rec.Server.ID {
+				r.Ended = append(slices.Clone(r.Ended), Ended{SignIn: rec.SignIn, Server: rec.Server})
+			}
+		})
+	}
+	ctx, cancel := context.WithTimeout(ctx, tellFor)
+	defer cancel()
+	if err := s.ports.Backend.End(ctx, rec, short); err == nil || errors.Is(err, ErrRefused) {
+		s.told(ctx, rec.SignIn)
+	}
+}
+
+// SignOut deletes the sign-in here, and then tells the server. Telling it first would leave one here
+// that no longer works when the app is closed in between.
+func (s *service) SignOut(ctx context.Context) (Exit, error) {
+	if !s.has() {
+		return Exit{Deleted: true, Told: true}, nil
+	}
+	s.mu.Lock()
+	mine, short := s.rec, s.short
+	s.mu.Unlock()
+	if mine.SignIn == "" {
+		s.change(func() { s.leave(SignedOut) }) // it may have Expired
+		return Exit{Deleted: true, Told: true}, nil
+	}
+	s.change(func() { s.leave(SignedOut) }) // nothing is sent from here on
+
+	ctx = context.WithoutCancel(ctx) // half of it is worse than waiting
+	release, err := s.ports.Turn.Take(ctx)
+	if err != nil {
+		s.takeOver(mine)
+		return Exit{}, err
+	}
+	defer release()
+	var out Exit
+	rec, err := s.ports.Keeper.Read(ctx)
+	for ; err == nil; rec, err = s.ports.Keeper.Read(ctx) {
+		if rec.SignIn != mine.SignIn { // another tab signed out, and perhaps somebody in
+			s.adopt(rec)
+			return Exit{Deleted: true, Told: !ended(rec, mine.SignIn)}, nil
+		}
+		next := Record{Server: rec.Server, Ended: slices.Clone(rec.Ended)}
+		if rec.Credential == Cookie {
+			// It stays in the browser, and must not sign anybody in until the server has ended it.
+			next.Ended = append(next.Ended, Ended{SignIn: rec.SignIn, Server: rec.Server})
+		}
+		mine = rec // another tab may have renewed it
+		next, err = s.ports.Keeper.Replace(ctx, rec.N, next)
+		if err == nil {
+			out.Deleted = true
+			s.change(func() { s.rec = next; s.leave(SignedOut) })
+			s.ports.Tell()
+		}
+		if !errors.Is(err, ErrMoved) {
+			break
+		}
+	}
+	// Also when it could not be deleted: then what is left here is worth nothing.
+	tell, cancel := context.WithTimeout(ctx, tellFor)
+	defer cancel()
+	if err := s.ports.Backend.End(tell, mine, short); err == nil || errors.Is(err, ErrRefused) {
+		out.Told = true
+		s.told(ctx, mine.SignIn)
+	}
+	return out, nil
+}
+
+func ended(rec Record, signIn string) bool {
+	return slices.ContainsFunc(rec.Ended, func(e Ended) bool { return e.SignIn == signIn })
+}
+
+// told forgets that a server has to be told of a sign-in.
+func (s *service) told(ctx context.Context, signIn string) {
+	s.note(ctx, func(r *Record) {
+		r.Ended = slices.DeleteFunc(slices.Clone(r.Ended), func(e Ended) bool { return e.SignIn == signIn })
+	})
+}
+
+// note changes the list of ended sign-ins, whatever else the record says. When it cannot be written,
+// the server is told once more after the next start, which changes nothing there.
+func (s *service) note(ctx context.Context, f func(*Record)) {
+	for range 5 {
+		rec, err := s.ports.Keeper.Read(ctx)
+		if err != nil {
+			return
+		}
+		next := rec
+		f(&next)
+		if slices.EqualFunc(rec.Ended, next.Ended, func(a, b Ended) bool { return a.SignIn == b.SignIn }) {
+			return
+		}
+		saved, err := s.ports.Keeper.Replace(ctx, rec.N, next)
+		if err == nil {
+			s.mu.Lock()
+			if s.rec.SignIn == saved.SignIn && s.rec.N == rec.N {
+				s.rec.N, s.rec.Ended = saved.N, saved.Ended
+			}
+			s.mu.Unlock()
+			s.ports.Tell()
+			return
+		}
+		if !errors.Is(err, ErrMoved) {
+			return
+		}
+	}
+}
+
+// tellEnded tells each server of the sign-ins that ended while it could not be reached. A server that
+// this device is signed in to with a cookie again has forgotten the old one.
+func (s *service) tellEnded(ctx context.Context) error {
+	s.mu.Lock()
+	list := slices.Clone(s.rec.Ended)
+	s.mu.Unlock()
+	if len(list) == 0 {
+		return nil
+	}
+	release, err := s.ports.Turn.Take(ctx)
+	if err != nil {
+		return err
+	}
+	defer release()
+	for _, e := range list {
+		rec, err := s.ports.Keeper.Read(ctx)
+		if err != nil {
+			return err
+		}
+		if !ended(rec, e.SignIn) || rec.SignIn != "" && rec.Credential == Cookie && rec.Server.ID == e.Server.ID {
+			continue
+		}
+		tell, cancel := context.WithTimeout(ctx, tellFor)
+		err = s.ports.Backend.End(tell, Record{SignIn: e.SignIn, Server: e.Server, Credential: Cookie}, Secret{})
+		cancel()
+		if err == nil || errors.Is(err, ErrRefused) {
+			s.told(ctx, e.SignIn)
+		}
+	}
+	return ctx.Err()
+}

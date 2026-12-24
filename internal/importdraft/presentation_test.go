@@ -46,7 +46,7 @@ func TestAmountPresentation(t *testing.T) {
 		{"bad", "USD", "bad", "amount fig", true, domain.KindExpense},
 		{"92233720368547758.08", "USD", "92233720368547758.08", "amount fig", true, domain.KindExpense},
 	} {
-		text, class, kind := AmountPresentation(tc.raw, tc.cur, tc.color, format)
+		text, class, kind := AmountPresentation(tc.raw, tc.cur, tc.color, format, nil)
 		if text != tc.text || class != tc.class || kind != tc.kind {
 			t.Errorf("%+v: %q %q %v", tc, text, class, kind)
 		}
@@ -70,7 +70,7 @@ func TestReconcileAndEnablement(t *testing.T) {
 		{nil, "-92233720368547758.08", "USD", 0, false, false, true, true},
 		{[]extract.Row{{Amount: "92233720368547758.07"}, {Amount: "1"}}, "0", "USD", 0, false, false, true, true},
 	} {
-		r := ReconcileReceipt(tc.lines, tc.total, tc.cur, tc.errors, tc.saving)
+		r := ReconcileReceipt(tc.lines, tc.total, tc.cur, tc.errors, tc.saving, nil)
 		if r.Reconciled != tc.reconciled || r.Unreadable != tc.unreadable || r.Disabled != tc.disabled || r.Currency == "" {
 			t.Errorf("%+v: %+v", tc, r)
 		}
@@ -177,7 +177,7 @@ func FuzzReceiptResidualReconciles(f *testing.F) {
 			return
 		}
 		rows := []extract.Row{{Amount: money.FormatMinor(a, 2)}, {Amount: money.FormatMinor(b, 2)}}
-		got := ReconcileReceipt(rows, money.FormatMinor(total, 2), "USD", 0, false)
+		got := ReconcileReceipt(rows, money.FormatMinor(total, 2), "USD", 0, false, nil)
 		if !got.Reconciled || got.Disabled {
 			t.Fatalf("%d + %d: %+v", a, b, got)
 		}

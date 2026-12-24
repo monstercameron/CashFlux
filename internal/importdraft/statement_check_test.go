@@ -21,7 +21,7 @@ func TestReconcileStatementBalances_275(t *testing.T) {
 	missingInterest := []extract.Row{
 		{Date: "2026-11-05", Description: "Grocery Market", Amount: "-124.00"},
 	}
-	check := ReconcileStatementBalances(missingInterest, bal, true, "USD")
+	check := ReconcileStatementBalances(missingInterest, bal, true, "USD", nil)
 	if check.Status != StatementCheckDiscrepancy {
 		t.Fatalf("status = %q, want discrepancy", check.Status)
 	}
@@ -31,13 +31,13 @@ func TestReconcileStatementBalances_275(t *testing.T) {
 
 	// Adding the posted interest charge reconciles to $0.00.
 	complete := append(missingInterest, extract.Row{Date: "2026-11-30", Description: "Interest Charged", Amount: "-18.50"})
-	okCheck := ReconcileStatementBalances(complete, bal, true, "USD")
+	okCheck := ReconcileStatementBalances(complete, bal, true, "USD", nil)
 	if okCheck.Status != StatementCheckMatched || okCheck.DifferenceMinor != 0 {
 		t.Fatalf("complete check = %+v, want matched/0", okCheck)
 	}
 
 	// Missing balances are explicitly reported.
-	noBal := ReconcileStatementBalances(complete, importai.StatementBalances{}, true, "USD")
+	noBal := ReconcileStatementBalances(complete, importai.StatementBalances{}, true, "USD", nil)
 	if noBal.Status != StatementCheckMissingBalances || !noBal.MissingOpening || !noBal.MissingClosing {
 		t.Fatalf("noBal = %+v, want missing_balances", noBal)
 	}

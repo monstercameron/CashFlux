@@ -1,0 +1,151 @@
+// SPDX-License-Identifier: MIT
+
+//go:build !js || !wasm
+
+package accounts_test
+
+import (
+	"testing"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
+)
+
+// old makes an account one of those that are asked about.
+func old(a domain.Account) domain.Account {
+	a.BalanceAsOf = time.Date(2025, time.November, 9, 16, 0, 0, 0, time.UTC)
+	return a
+}
+
+func TestUpdateOneBalance(t *testing.T) {
+	app, api := household(t, checking())
+	s := open(t, app, api, "/accounts?confirm=checking")
+	enter(s, "Balance of Everyday Checking", "2,541.18")
+	s.WaitFor("what it does", has(s, "That is $110 more than CashFlux had."))
+	s.Press("button", "Save")
+	s.WaitFor("the message", has(s, "Everyday Checking updated"))
+	s.WaitFor("the drawer to close", closed(s))
+	if got := today(t, api, "checking"); got != usd(2_541_18) {
+		t.Errorf("the account holds %v", got)
+	}
+	s.Press("button", "Undo")
+	s.WaitFor("the balance before", has(s, "You have $2,431.18 in cash"))
+}
+
+func TestUpdateADebt(t *testing.T) {
+	app, api := household(t, checking(), sapphire())
+	s := open(t, app, api, "/accounts?confirm=sapphire")
+	s.WaitFor("what is owed", has(s, "You owe $612.40, confirmed Mar 16"))
+	enter(s, "Balance of Sapphire Card", "700")
+	s.WaitFor("what it does", has(s, "You owe $87.60 more than CashFlux had."))
+	s.Press("button", "Save")
+	s.WaitFor("the message", has(s, "Sapphire Card updated"))
+	if got := today(t, api, "sapphire"); got != usd(-700_00) {
+		t.Errorf("the card stands at %v", got)
+	}
+}
+
+func TestUpdateRefusesADayToCome(t *testing.T) {
+	app, api := household(t, checking())
+	s := open(t, app, api, "/accounts?confirm=checking")
+	enter(s, "Balance of Everyday Checking", "1")
+	s.Field("On").Change("2026-03-20")
+	s.Press("button", "Save")
+	s.WaitFor("the refusal", has(s, "Pick today or an earlier day."))
+	if got := today(t, api, "checking"); got != usd(2_431_18) {
+		t.Errorf("the account holds %v", got)
+	}
+}
+
+func TestUpdateBalancesInARound(t *testing.T) {
+	app, api := household(t, old(checking()), savings(), old(sapphire()))
+	s := open(t, app, api, "/accounts?open=confirm")
+	enter(s, "Rainy Day Savings", "9,420")
+	s.Press("button", "Save Rainy Day Savings")
+	s.WaitFor("the line to close", has(s, "Rainy Day Savings: now $9,420"))
+	s.Press("button", "Everyday Checking is still right")
+	s.WaitFor("the message", has(s, "1 balance confirmed"))
+	s.WaitFor("the line to close", has(s, "Everyday Checking: now $2,431.18"))
+	if got := today(t, api, "savings"); got != usd(9_420_00) {
+		t.Errorf("the savings are %v", got)
+	}
+	s.WaitFor("one to be left", has(s, "1 of 3 balances needs confirming."))
+	s.Press("button", "Done")
+	s.WaitFor("the drawer to close", closed(s))
+}
+
+func TestAllAreStillRight(t *testing.T) {
+	app, api := household(t, old(checking()), savings())
+	s := open(t, app, api, "/accounts")
+	s.Press("button", "Update balances")
+	s.Press("button", "All are still right")
+	s.WaitFor("the message", has(s, "2 balances confirmed"))
+	s.WaitFor("the answer", has(s, "Every balance is up to date."))
+	s.Press("button", "Undo")
+	s.WaitFor("the answer before", has(s, "so the real amounts may be different"))
+}
+
+func TestABalanceThatChangedMeanwhile(t *testing.T) {
+	app, api := household(t, old(checking()))
+	s := open(t, app, api, "/accounts?open=confirm")
+	enter(s, "Everyday Checking", "2,500")
+	spend(t, app, "lunch", "checking", -10_00, 18)
+	s.Press("button", "Save Everyday Checking")
+	s.WaitFor("the warning", has(s, "This changed meanwhile and is now $2,421.18. Save again to use yours."))
+	s.Press("button", "Save Everyday Checking")
+	s.WaitFor("the line to close", has(s, "Everyday Checking: now $2,500"))
+	if got := today(t, api, "checking"); got != usd(2_500_00) {
+		t.Errorf("the account holds %v", got)
+	}
+}
+
+func spend(t *testing.T, app *webuitest.App, id, account string, minor int64, on int) {
+	t.Helper()
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions, domain.Transaction{ID: id, AccountID: account, Date: day(on), Payee: id, Amount: usd(minor)})
+}
+
+func TestMatchAStatement(t *testing.T) {
+	app, api := household(t, checking())
+	spend(t, app, "Rent", "checking", -1_000_00, 3)
+	spend(t, app, "Groceries", "checking", -31_18, 5)
+	spend(t, app, "Lunch", "checking", -20_00, 17)
+	s := open(t, app, api, "/accounts?match=checking")
+	s.Field("Last day").Change("2026-03-10")
+	enter(s, "Balance on that day", "1,400")
+	s.Press("button", "Next")
+	s.WaitFor("the difference", has(s, "$1,031.18 still to explain. The statement has less than you ticked."))
+	s.WaitFor("the later one", has(s, "1 later transaction left out"))
+	s.Press("button", "Tick all 2: that makes it match")
+	s.WaitFor("the match", has(s, "Everyday Checking matches the statement of Mar 10, 2026."))
+	s.Press("button", "Next")
+	s.Press("button", "Finish")
+	s.WaitFor("the message", has(s, "Everyday Checking matched through Mar 10, 2026"))
+	s.WaitFor("the drawer to close", closed(s))
+	s = open(t, app, api, "/accounts?match=checking")
+	s.WaitFor("the day", has(s, "Matched through Mar 10, 2026."))
+}
+
+func TestMatchWithACorrection(t *testing.T) {
+	app, api := household(t, checking())
+	spend(t, app, "Rent", "checking", -1_000_00, 3)
+	s := open(t, app, api, "/accounts?match=checking")
+	s.Field("Last day").Change("2026-03-10")
+	enter(s, "Balance on that day", "1,400")
+	s.Press("button", "Next")
+	s.WaitFor("the list", has(s, "Rent"))
+	s.User.Click(s.QueryAll(`#ticks [role="option"]`)[0])
+	s.WaitFor("the difference", has(s, "$31.18 still to explain."))
+	s.Press("button", "It does not add up")
+	s.WaitFor("the sentence", has(s, "The statement has $31.18 less than you ticked."))
+	s.Press("button", "Add correction")
+	s.WaitFor("the match", has(s, "Everyday Checking matches the statement of Mar 10, 2026."))
+	s.Press("button", "Back")
+	s.Press("button", "Start over")
+	s.WaitFor("the message", has(s, "Ticks and corrections taken back"))
+	if n := len(kerneltest.All(t, app.Fixture, kernel.Transactions)); n != 1 {
+		t.Errorf("%d transactions are left", n)
+	}
+}

@@ -461,6 +461,9 @@ func TestENC31ProtectedBootAndAppLockLifecycle(t *testing.T) {
 		if activePasscode != "" {
 			t.Fatal("recovery key became transport passcode")
 		}
+		if rightPasscode(recovery) || rightPasscode("") {
+			t.Fatal("recovery key counts as the passcode")
+		}
 		if _, have, err := browserstore.GetSecure(datasetStoreKey); err != nil || !have {
 			t.Fatalf("recovery read = %v, %v", have, err)
 		}

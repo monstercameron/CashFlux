@@ -10,7 +10,6 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/goalinterest"
 	goalsvc "github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/uistate"
@@ -23,20 +22,6 @@ import (
 // card when a linked account carries an APY. The projection math is the tested
 // internal/goalinterest package; this file only formats.
 
-// linkedAPY returns the APY (percent) of the first linked account that carries a
-// positive yield, and true when one exists. Accounts are the goal's linked list.
-func linkedAPY(g domain.Goal, accounts []domain.Account) (float64, bool) {
-	linked := g.LinkedAccountIDs()
-	for _, id := range linked {
-		for _, a := range accounts {
-			if a.ID == id && a.APY > 0 {
-				return a.APY, true
-			}
-		}
-	}
-	return 0, false
-}
-
 // goalInterestEtaLine renders the interest-aware ETA for a financial goal linked
 // to an APY-bearing account, or Fragment() when there is no APY, no monthly
 // contribution, or the goal is already complete. The line is explainable: it
@@ -46,7 +31,7 @@ func goalInterestEtaLine(g domain.Goal, evaluation goalsvc.Evaluation, accounts 
 	if evaluation.Err != nil || evaluation.Complete {
 		return Fragment()
 	}
-	apy, ok := linkedAPY(g, accounts)
+	apy, ok := goalsvc.LinkedYield(g, accounts)
 	if !ok {
 		return Fragment()
 	}
@@ -55,17 +40,21 @@ func goalInterestEtaLine(g domain.Goal, evaluation goalsvc.Evaluation, accounts 
 		return Fragment()
 	}
 	cur := g.TargetAmount.Currency
-	proj := goalinterest.Project(evaluation.Coverage.Covered.Amount, monthly.Amount, g.TargetAmount.Amount, apy)
-	if !proj.Reached {
+	proj, date, reached, err := evaluation.ProjectWithYield(g, monthly, apy, now)
+	if err != nil {
+		return Fragment()
+	}
+	if !reached {
 		return Span(css.Class("budget-sub"), Attr("data-testid", "goal-interest-eta-"+g.ID),
 			uistate.T("goals.interestUnreached"))
 	}
-	if proj.Months <= 0 {
-		return Fragment() // already at target
+	months := monthsBetween(now, date)
+	if months <= 0 {
+		return Fragment() // this month's amount is enough
 	}
 	apyStr := fmt.Sprintf("%g%%", apy)
 	eta := uistate.T("goals.interestEta",
-		fmtMoney(monthly), apyStr, fmtMoney(g.TargetAmount), proj.Months)
+		fmtMoney(monthly), apyStr, fmtMoney(g.TargetAmount), months)
 	breakdown := uistate.T("goals.interestBreakdown", fmtMoney(money.New(proj.InterestMinor, cur)))
 	return Span(css.Class("budget-sub"), Attr("data-testid", "goal-interest-eta-"+g.ID),
 		Style(map[string]string{"color": "var(--up)"}),

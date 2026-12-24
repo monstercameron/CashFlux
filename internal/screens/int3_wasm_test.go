@@ -69,12 +69,19 @@ func TestINT3HistoricalPlanAndEditorUsePeriodBase(t *testing.T) {
 		t.Fatalf("January plan=%d", plan.normalizedBudgetTotal)
 	}
 	var draft budgetRowLimitDraftResult
+	var viewed state.Atom[period.Window]
 	f := render.New(t)
 	defer f.Cleanup()
 	f.Render(ui.CreateElement(func() ui.Node {
+		viewed = uistate.UsePeriod()
 		draft = useBudgetRowLimitDraft(v.Statuses[0])
 		return Button(Attr("id", "edit-int3"), OnClick(draft.startLimitEdit), "Edit")
 	}))
+	// The editor opens with the amount in force in the period on screen (#321).
+	before := viewed.Get()
+	defer func() { viewed.Set(before) }()
+	viewed.Set(window)
+	f.Stabilize()
 	f.ByID("edit-int3").Click()
 	if draft.limitDraft.Get() != "500.00" {
 		t.Fatalf("historical draft=%q", draft.limitDraft.Get())
@@ -164,11 +171,11 @@ func TestINT3EnvelopeCardUsesSameSmoothingInputs(t *testing.T) {
 	start := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
 	b := domain.Budget{ID: "int3-envelope", CategoryID: "food", Period: domain.PeriodMonthly, Limit: money.New(100000, "USD"), RolloverStart: start}
 	ledger := budgeting.NewNettedLedger([]domain.Transaction{{ID: "annual-posted", CategoryID: "food", Amount: money.New(-60000, "USD"), Date: start.AddDate(0, 0, 9)}})
-	input := budgeting.ViewInput{Ledger: &ledger, Period: budgeting.ViewPeriod{Anchor: start.AddDate(0, 0, 14), Now: start.AddDate(0, 0, 14)}, Base: "USD", Rates: currency.Rates{Base: "USD"}, Recurring: []domain.Recurring{{ID: "annual", Label: "Annual", CategoryID: "food", Amount: money.New(-60000, "USD"), Cadence: domain.CadenceYearly, NextDue: start.AddDate(0, 0, 14), SmoothIntoBudgets: true}}}
+	input := budgeting.ViewInput{Ledger: &ledger, HouseholdMethod: budgeting.MethodEnvelope, Period: budgeting.ViewPeriod{Anchor: start.AddDate(0, 0, 14), Now: start.AddDate(0, 0, 14)}, Base: "USD", Rates: currency.Rates{Base: "USD"}, Recurring: []domain.Recurring{{ID: "annual", Label: "Annual", CategoryID: "food", Amount: money.New(-60000, "USD"), Cadence: domain.CadenceYearly, NextDue: start.AddDate(0, 0, 14), SmoothIntoBudgets: true}}}
 	view := budgeting.EvaluateViewBudget(b, input)
 	builder := newBudgetViewBuilder(input, false)
 	builder.addBudget(view)
-	builder.addEnvelopes([]domain.Budget{b}, string(budgeting.MethodEnvelope))
+	builder.addEnvelopes([]domain.Budget{b})
 	if !view.Valid || view.Status.Remaining.Amount != 100000 {
 		t.Fatalf("card=%+v", view.Status)
 	}

@@ -1,0 +1,146 @@
+// SPDX-License-Identifier: MIT
+
+package cashflow
+
+import (
+	"slices"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/accountkind"
+	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/ledger"
+	"github.com/monstercameron/CashFlux/internal/money"
+)
+
+// TypicalMonth is what an average month looked like lately. Its amounts are rounded once.
+type TypicalMonth struct {
+	Income, Spending money.Money
+	// Cost is what has to be paid in a month when nothing comes in: the spending and the loan payments
+	// booked as transfers. Interest added to a loan is not in it, for the payments cover it.
+	Cost money.Money
+	// Months is how many whole months the averages are made of. With none, they say nothing.
+	Months int
+	// Flows are those months, oldest first.
+	Flows []MonthFlow
+	// Missing lists the currencies, sorted, of income and spending without an exchange rate, which is
+	// left out.
+	Missing []string
+}
+
+// MonthFlow is what came in and went out in one whole month, From the first to To the last day.
+type MonthFlow struct {
+	From, To         time.Time
+	Income, Spending money.Money
+	// Cost is the month's part of TypicalMonth.Cost.
+	Cost money.Money
+}
+
+// Known reports whether there was a month to look at.
+func (m TypicalMonth) Known() bool { return m.Months > 0 }
+
+// Typical averages the last whole months before the month of now, at most the number asked for. The
+// month of the first record counts only when that record is from its first day: rent and salary may
+// be missing in any other. Pass transactions after refunds.
+func Typical(transactions []domain.Transaction, accounts []domain.Account, rates currency.Rates, now time.Time, months int) (TypicalMonth, error) {
+	zero := money.Zero(rates.Base)
+	out := TypicalMonth{Income: zero, Spending: zero, Cost: zero}
+	end := dateutil.MonthStart(now)
+	start := dateutil.AddMonths(end, -months)
+	if first, ok := FirstWholeMonth(transactions); !ok || !first.Before(end) {
+		return out, nil
+	} else if first.After(start) {
+		start = first
+	}
+	counted, missing := ledger.ConvertibleBetween(transactions, rates, start, end)
+	paid, unpaid := ledger.ConvertibleBetween(payments(transactions, accounts), rates, start, end)
+	out.Missing = slices.Compact(slices.Sorted(slices.Values(append(missing, unpaid...))))
+	for month := start; month.Before(end); month = dateutil.AddMonths(month, 1) {
+		next := dateutil.AddMonths(month, 1)
+		flow := MonthFlow{From: month, To: next.AddDate(0, 0, -1)}
+		var err error
+		if flow.Income, flow.Spending, err = ledger.PeriodTotals(counted, month, next, rates); err != nil {
+			return TypicalMonth{}, err
+		}
+		if _, flow.Cost, err = ledger.PeriodTotals(paid, month, next, rates); err != nil {
+			return TypicalMonth{}, err
+		}
+		for _, sum := range []struct {
+			to  *money.Money
+			add money.Money
+		}{{&out.Income, flow.Income}, {&out.Spending, flow.Spending}, {&out.Cost, flow.Cost}} {
+			if *sum.to, err = sum.to.Add(sum.add); err != nil {
+				return TypicalMonth{}, err
+			}
+		}
+		out.Flows = append(out.Flows, flow)
+	}
+	out.Months = len(out.Flows)
+	for _, sum := range []*money.Money{&out.Income, &out.Spending, &out.Cost} {
+		var err error
+		if *sum, err = sum.MulDiv(1, int64(out.Months), money.RoundHalfAwayFromZero); err != nil {
+			return TypicalMonth{}, err
+		}
+	}
+	return out, nil
+}
+
+// FirstWholeMonth returns the first day of the first month with records from its first day on. It
+// may lie ahead, and there is none without a transaction.
+func FirstWholeMonth(transactions []domain.Transaction) (time.Time, bool) {
+	first, ok := FirstDay(transactions)
+	if !ok {
+		return first, false
+	}
+	month := dateutil.MonthStart(first)
+	if first.Day() > 1 {
+		month = dateutil.AddMonths(month, 1)
+	}
+	return month, true
+}
+
+// FirstDay returns the day of the oldest transaction, and false when there is none with a day.
+func FirstDay(transactions []domain.Transaction) (time.Time, bool) {
+	var first time.Time
+	for i := range transactions {
+		if day := transactions[i].Date; !day.IsZero() && (first.IsZero() || day.Before(first)) {
+			first = day
+		}
+	}
+	return dateutil.CalendarDayUTC(first), !first.IsZero()
+}
+
+// MonthsCovered returns for how many tenths of a month cash lasts when a month costs that much, cut
+// off, so that 2.96 months never read as the 3 that are advised. It is not known when a month costs
+// nothing.
+func MonthsCovered(cash, cost money.Money) (tenths int64, known bool, err error) {
+	if !cost.IsPositive() {
+		return 0, false, nil
+	}
+	tenths, err = money.MulDiv(max(cash.Amount, 0), 10, cost.Amount, money.RoundTowardZero)
+	return tenths, err == nil, err
+}
+
+// payments returns the transactions that are paid from the household's own money: those that are not on
+// a loan, with the payments to a loan as the spending they are. A transfer to a card is no payment
+// here, for what was bought with the card is spending already.
+func payments(transactions []domain.Transaction, accounts []domain.Account) []domain.Transaction {
+	loans := map[string]bool{}
+	for _, account := range accounts {
+		if accountkind.OfType(account.Type) == accountkind.Loans {
+			loans[account.ID] = true
+		}
+	}
+	out := make([]domain.Transaction, 0, len(transactions))
+	for _, txn := range transactions {
+		if loans[txn.AccountID] {
+			continue
+		}
+		if loans[txn.TransferAccountID] && txn.Amount.IsNegative() {
+			txn.TransferAccountID = ""
+		}
+		out = append(out, txn)
+	}
+	return out
+}

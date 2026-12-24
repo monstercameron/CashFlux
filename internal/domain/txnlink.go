@@ -38,12 +38,15 @@ const (
 	// untouched and lets a transaction belong to an event alongside any other
 	// relation. A transaction may map to at most one link per event.
 	TxnLinkEventTxn TxnLinkKind = "event-member"
+	// TxnLinkNotInEvent says that a transaction on the days of an event is not part of it, so that it is
+	// not proposed again. It has the fields of TxnLinkEventTxn.
+	TxnLinkNotInEvent TxnLinkKind = "event-left-out"
 )
 
 // KnownTxnLinkKind reports whether k is a kind this build understands.
 func KnownTxnLinkKind(k TxnLinkKind) bool {
 	switch k {
-	case TxnLinkOrderGroup, TxnLinkRefundPair, TxnLinkBillMatch, TxnLinkEventTxn:
+	case TxnLinkOrderGroup, TxnLinkRefundPair, TxnLinkBillMatch, TxnLinkEventTxn, TxnLinkNotInEvent:
 		return true
 	default:
 		return false

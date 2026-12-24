@@ -20,12 +20,12 @@ import (
 
 func cstoolRenderProps(t *testing.T) txnToolbarRenderProps {
 	app, rows := tv7ScopeApp(t)
-	if err := app.PutCustomFieldDef(customfields.Def{ID: "cstool-custom", EntityType: "transaction", Key: "project", Label: "Project", Type: customfields.TypeText}); err != nil {
+	if err := app.PutCustomFieldDef(customfields.Def{ID: "cstool-custom", EntityType: "transaction", Key: "cstool_project", Label: "CSTOOL Project", Type: customfields.TypeText}); err != nil {
 		t.Fatal(err)
 	}
 	rates := currency.Rates{Base: "USD"}
 	filter := uistate.CurrentTxFilter()
-	filter.CustomKey = "project"
+	filter.CustomKey = "cstool_project"
 	derived, err := txntoolbar.Derive(rows, txnfilter.Criteria{}, txnfilter.Labels{}, rates, "USD", time.Now())
 	if err != nil {
 		t.Fatal(err)

@@ -13,7 +13,7 @@ import (
 func TestMovePreservesEconomicDirectionAndSplits(t *testing.T) {
 	accounts := []domain.Account{
 		{ID: "cash", Class: domain.ClassAsset, Currency: "USD"},
-		{ID: "positive", Class: domain.ClassLiability, Currency: "USD", LiabilitySign: domain.LiabilityPositiveOwed},
+		{ID: "positive", Name: "Old card", Class: domain.ClassLiability, Currency: "USD", LiabilitySign: domain.LiabilityPositiveOwed},
 		{ID: "negative", Class: domain.ClassLiability, Currency: "USD", LiabilitySign: domain.LiabilityNegativeOwed},
 	}
 	for _, tt := range []struct {
@@ -21,9 +21,7 @@ func TestMovePreservesEconomicDirectionAndSplits(t *testing.T) {
 		amount, want int64
 	}{
 		{"cash", "positive", -10000, 10000},
-		{"positive", "cash", 10000, -10000},
 		{"cash", "negative", -10000, -10000},
-		{"positive", "negative", 10000, -10000},
 		{"negative", "positive", -10000, 10000},
 		{"cash", "positive", 10000, -10000},
 	} {
@@ -41,6 +39,13 @@ func TestMovePreservesEconomicDirectionAndSplits(t *testing.T) {
 				t.Fatal("move mutated original splits")
 			}
 			back, _, _, err := Apply(got, tt.from, accounts, nil)
+			if tt.to == "positive" {
+				// What the amount means is settled when the debt is converted (#530), see below.
+				if p := PlanMove(got, tt.from, accounts, nil); err == nil || p.Reason != ReasonDebtWaits || p.FromName != "Old card" {
+					t.Fatalf("left a debt that waits: %+v, %v", back, err)
+				}
+				return
+			}
 			if err != nil || back.Amount != in.Amount {
 				t.Fatalf("move round trip = %+v, %v", back, err)
 			}
@@ -58,8 +63,12 @@ func TestMoveLegacyLiabilityPairKeepsPartnerSign(t *testing.T) {
 	if err != nil || !found || got.AccountID != "sav" || partner.TransferAccountID != "sav" || partner.Amount != in.Amount {
 		t.Fatalf("moved = %+v, partner = %+v, found = %v, err = %v", got, partner, found, err)
 	}
-	// Moving the payment leg to an asset changes its booked sign, and only
-	// updates the other leg's pointer; the bank's other amount stays untouched.
+	// The payment leg cannot leave the card before that is converted. Then it is money in on every
+	// account, and moving it only updates the other leg's pointer.
+	if _, _, _, err := Apply(in, "sav", accounts, []domain.Transaction{out, in}); err == nil {
+		t.Fatal("the payment left a debt that waits")
+	}
+	accounts[len(accounts)-1].LiabilitySign, in.Amount = domain.LiabilityNegativeOwed, out.Amount.Neg()
 	got, partner, found, err = Apply(in, "sav", accounts, []domain.Transaction{out, in})
 	if err != nil || !found || got.Amount.Amount != 10000 || partner.Amount != out.Amount {
 		t.Fatalf("moved = %+v, partner = %+v, found = %v, err = %v", got, partner, found, err)

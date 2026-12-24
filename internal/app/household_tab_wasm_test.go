@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/uistate"
@@ -43,7 +44,7 @@ func TestHouseholdTabRendersHeroCardsAndControls(t *testing.T) {
 			TotalScreensCount:   2,
 			FXRows: []uic.Node{
 				uic.CreateElement(fxRateRow, fxRateRowProps{
-					Code: "EUR", Base: "USD", Rate: 1.08, AsOf: "Nov 28, 2026", Stale: true,
+					Code: "EUR", Base: "USD", Rate: currency.Quote(1.08), AsOf: "Nov 28, 2026", Stale: true,
 				}),
 			},
 			FXConfiguredCount: 1,

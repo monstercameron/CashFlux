@@ -450,14 +450,11 @@ func FilteredFlowSeries(txns []domain.Transaction, rates currency.Rates, now tim
 // plots the month as zero rather than dropping it, keeping the x-axis dense).
 // format selects the value column's type: "percent", "number", or currency
 // (the default — values arrive in major units and are stored as minor).
-func FormulaSeries(now time.Time, months int, format, base string, eval func(start, end time.Time) (float64, bool)) domain.Frame {
+func FormulaSeries(now time.Time, months int, format, base string, eval func(start, end time.Time) (float64, bool), units currency.Units) domain.Frame {
 	if months < 1 {
 		months = 12
 	}
-	mul := 1.0
-	for i := 0; i < currency.Decimals(base); i++ {
-		mul *= 10
-	}
+	mul := float64(units.Whole(base))
 	fieldType := domain.FieldMoney
 	switch format {
 	case "percent":

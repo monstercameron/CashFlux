@@ -6,12 +6,12 @@ package screens
 
 import (
 	"strconv"
-	"time"
 
-	"github.com/monstercameron/CashFlux/internal/appstate"
+	"github.com/monstercameron/CashFlux/internal/kernel/dashboard"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
 	"github.com/monstercameron/CashFlux/internal/uistate"
+	"github.com/monstercameron/CashFlux/internal/widgetrender"
 	"github.com/monstercameron/GoWebComponents/v8/css"
 	. "github.com/monstercameron/GoWebComponents/v8/html/shorthand"
 	"github.com/monstercameron/GoWebComponents/v8/router"
@@ -23,12 +23,18 @@ import (
 // Missed (a dated goal whose deadline passed unfunded), and Completed (reached, via
 // the earmark-aware definition in internal/goals.Reached). Sinking funds are excluded
 // (they're ongoing buckets, not finish-line goals). Each count opens the Goals page.
-func goalStatesWidget(app *appstate.App) ui.Node {
-	_ = uistate.UseDataRevision().Get() // re-render when goals/tasks change
+func goalStatesWidget(ctx widgetrender.RenderCtx) ui.Node {
+	facts := ctx.Page.Tiles.Goals
+	if facts == nil {
+		return Fragment()
+	}
+	return ui.CreateElement(goalStatesCard, *facts)
+}
+
+func goalStatesCard(facts dashboard.OldGoals) ui.Node {
 	nav := router.UseNavigate()
 	open := ui.UseEvent(func() { nav.Navigate(uistate.RoutePath("/goals")) })
 
-	facts := dashboardGoalFacts(app, time.Now())
 	c := facts.Counts
 	if c.Total() == 0 {
 		return uiw.Widget(uiw.WidgetProps{

@@ -34,7 +34,7 @@ import (
 // converted to the household base currency via the FX table so a multi-currency
 // history reads as one figure.
 func merchantContextPanel(app *appstate.App, txn domain.Transaction) ui.Node {
-	view := txnform.MerchantContext(txn, app.Transactions(), app.PayeeResolver(), app.Settings().BaseCurrency, app.Settings().FXRates, time.Now(), uistate.LoadPrefs().WeekStartWeekday())
+	view := txnform.MerchantContext(txn, app.Transactions(), app.PayeeResolver(), app.Settings().RatesIn(app.Settings().BaseCurrency), time.Now(), uistate.LoadPrefs().WeekStartWeekday())
 	if !view.Show {
 		return Fragment()
 	}
@@ -432,11 +432,10 @@ func (s txnEditState) afterSave(t domain.Transaction, syncDirectionOut bool) {
 			if !ok {
 				return
 			}
-			if err := s.app.PutPayeeAlias(domain.PayeeAlias{RawPayee: origPayee, Display: newPayee}); err != nil {
+			if err := nameMerchant(origPayee, newPayee); err != nil {
 				uistate.PostNotice(txnEditSaveError(err), true)
 				return
 			}
-			uistate.BumpDataRevision()
 			uistate.PostNotice(uistate.T("payeealias.learned", origPayee, newPayee), false)
 		})
 	}

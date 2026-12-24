@@ -1,0 +1,95 @@
+// SPDX-License-Identifier: MIT
+
+package transactions
+
+import (
+	"cmp"
+
+	"github.com/monstercameron/CashFlux/internal/catsuggest"
+	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/ruleapply"
+	"github.com/monstercameron/CashFlux/internal/rules"
+)
+
+// readFiler returns what applies the household's rules to a transaction.
+func readFiler(r kernel.Reader) (*ruleapply.Filer, error) {
+	household, err := kernelread.Rules(r)
+	if err != nil {
+		return nil, err
+	}
+	return ruleapply.New(household), nil
+}
+
+// rulesOf returns what applies the household's rules, read once.
+func (b *books) rulesOf() (*ruleapply.Filer, error) {
+	if b.filer == nil {
+		var err error
+		if b.filer, err = readFiler(b.r); err != nil {
+			return nil, err
+		}
+	}
+	return b.filer, nil
+}
+
+// suggest returns the category a transaction without one would get: what a rule says, where this
+// payee was filed before, what the service for categories was sure of when it was last asked, a category
+// that the payee is named like, or what the app knows of the shop. Nothing is sent for it.
+func (b *books) suggest(t domain.Transaction) (*Suggestion, error) {
+	if !b.unfiled(t) {
+		return nil, nil
+	}
+	t.CategoryID = "" // it may have one that is gone
+	filer, err := b.rulesOf()
+	if err != nil {
+		return nil, err
+	}
+	rule := filer.Decide(t).By(rules.SetsCategory)
+	if rule != nil && rule.ID != "" {
+		return b.suggestion(rule.SetCategoryID, WhyRule, 0, ruleText(*rule), true), nil
+	}
+	if b.habits == nil {
+		b.habits = kernelread.NewHabits(b.all, b.categories, b.shop)
+	}
+	if habit, ok := b.habits.Of(t); ok {
+		return b.suggestion(habit.CategoryID, WhyBefore, habit.Count, "", habit.Sure), nil
+	}
+	if category, err := b.smart(t); err != nil {
+		return nil, err
+	} else if category != "" {
+		return b.suggestion(category, WhySmart, 0, "", false), nil
+	}
+	if rule != nil && b.category[rule.SetCategoryID].Kind == kindFor(t) {
+		return b.suggestion(rule.SetCategoryID, WhyKnown, 0, "", false), nil
+	}
+	known, ok := catsuggest.Resolve(catsuggest.Input{Payee: cmp.Or(t.Payee, t.Desc), Desc: t.Desc, AmountMinor: t.Amount.Amount, Categories: b.categories})
+	if !ok {
+		return nil, nil
+	}
+	return b.suggestion(known.CategoryID, WhyKnown, 0, "", false), nil
+}
+
+func (b *books) suggestion(categoryID string, why Why, count int, text string, sure bool) *Suggestion {
+	return &Suggestion{CategoryID: categoryID, Category: b.category[categoryID].Name, Why: why, Count: count, Text: text, Sure: sure}
+}
+
+// ruleText is what a rule looks for, to name it by.
+func ruleText(r rules.Rule) string {
+	if r.Match != "" {
+		return r.Match
+	}
+	for _, c := range r.Conditions {
+		if c.Value != "" {
+			return c.Value
+		}
+	}
+	return ""
+}
+
+func kindFor(t domain.Transaction) domain.CategoryKind {
+	if t.Amount.IsPositive() {
+		return domain.KindIncome
+	}
+	return domain.KindExpense
+}

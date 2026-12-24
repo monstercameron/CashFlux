@@ -428,7 +428,7 @@ func agBuildRptCtx(app *appstate.App, base string, rates currency.Rates, preset,
 	if base == "" {
 		base = "USD"
 	}
-	rates = currency.Rates{Base: base, Rates: settings.FXRates}
+	rates = settings.RatesIn(base)
 	now := agReportNow()
 	w, err := reports.ResolveWindowChecked(preset, from, to, now)
 	if err != nil {

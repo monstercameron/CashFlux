@@ -5,11 +5,10 @@
 package screens
 
 import (
-	"math"
 	"strings"
 	"testing"
-	"time"
 
+	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/uistate"
@@ -17,38 +16,58 @@ import (
 	"github.com/monstercameron/GoWebComponents/v8/ui"
 )
 
-func TestAllocateHostKeepsValidSplitAndRejectsMalformedMoneyWithoutSaving(t *testing.T) {
-	app := primaryAccountsGoalsApp(t)
-	if err := app.PutAccount(domain.Account{
-		ID: "allocate-savings", Name: "Savings", OwnerID: domain.GroupOwnerID,
-		Scope: domain.ScopeShared, Class: domain.ClassAsset, Type: domain.TypeSavings,
-		Currency: "USD", OpeningBalance: money.Zero("USD"), ExpectedReturnAPR: 4,
-	}); err != nil {
-		t.Fatal(err)
+func renderAllocate(t *testing.T, app *appstate.App, accounts ...domain.Account) *render.Fixture {
+	t.Helper()
+	for _, a := range accounts {
+		a.OwnerID, a.Scope, a.Currency = domain.GroupOwnerID, domain.ScopeShared, a.OpeningBalance.Currency
+		if err := app.PutAccount(a); err != nil {
+			t.Fatal(err)
+		}
 	}
-	uistate.SetAllocConfig(uistate.AllocConfig{AmountMinor: 10_000, Profile: "returns", Mode: "weighted"})
 	f := render.New(t)
-	defer func() {
+	t.Cleanup(func() {
 		f.Render(ui.Fragment())
 		f.Stabilize()
 		f.Cleanup()
-	}()
+	})
 	f.Render(ui.CreateElement(Allocate))
 	f.Stabilize()
+	return f
+}
 
-	row := byTestID(f, "div", "alloc-dest-allocate-savings")
-	if row == nil || !strings.Contains(row.Text(), "$100.00") {
-		t.Fatalf("valid amount did not produce the expected destination split: %s", f.Text())
+func allocateChecking(amount money.Money) domain.Account {
+	return domain.Account{ID: "allocate-checking", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, OpeningBalance: amount}
+}
+
+func allocateCard(owed int64) domain.Account {
+	return domain.Account{ID: "allocate-card", Name: "Card", Class: domain.ClassLiability, Type: domain.TypeCreditCard, LiabilitySign: domain.LiabilityNegativeOwed,
+		OpeningBalance: money.New(-owed, "USD"), InterestRateAPR: domain.APR(20)}
+}
+
+func clickAllocate(t *testing.T, f *render.Fixture, testID string) {
+	t.Helper()
+	button := byTestID(f, "button", testID)
+	if button == nil {
+		t.Fatalf("no button %s: %s", testID, f.Text())
+	}
+	button.Click()
+	f.Stabilize()
+}
+
+func TestAllocateKeepsAValidSplitAndRejectsMalformedMoneyWithoutSaving(t *testing.T) {
+	app := primaryAccountsGoalsApp(t)
+	uistate.SetAllocConfig(uistate.AllocConfig{AmountMinor: 10_000, Profile: "debt", Mode: "fill"})
+	f := renderAllocate(t, app, allocateChecking(money.New(100_000, "USD")), allocateCard(8_000))
+
+	row := byTestID(f, "div", "alloc-dest-allocate-card")
+	if row == nil || !strings.Contains(row.Text(), "$80.00") {
+		t.Fatalf("the card gets what is owed on it: %s", f.Text())
 	}
 	if byTestID(f, "button", "allocate-apply-btn") == nil {
 		t.Fatal("valid allocation did not expose its apply action")
 	}
 
-	amount := byTestID(f, "input", "allocate-amount")
-	if amount == nil {
-		t.Fatal("Allocate amount input is missing")
-	}
-	amount.Input("1.234") // USD accepts at most two decimal places.
+	byTestID(f, "input", "allocate-amount").Input("1.234") // USD accepts at most two decimal places.
 	f.Stabilize()
 	if !strings.Contains(f.Text(), "Enter valid nonnegative amounts") {
 		t.Fatalf("malformed money did not show its validation state: %s", f.Text())
@@ -56,8 +75,7 @@ func TestAllocateHostKeepsValidSplitAndRejectsMalformedMoneyWithoutSaving(t *tes
 	if byTestID(f, "button", "allocate-apply-btn") != nil {
 		t.Fatal("malformed money left the apply action available")
 	}
-	row = byTestID(f, "div", "alloc-dest-allocate-savings")
-	if row == nil || strings.Contains(row.Text(), "$100.00") || strings.Contains(row.Text(), "$1.23") {
+	if row = byTestID(f, "div", "alloc-dest-allocate-card"); row == nil || strings.Contains(row.Text(), "$") {
 		t.Fatalf("malformed money produced a plausible split: %v", row)
 	}
 	if saved := uistate.AllocConfigGet(); saved.AmountMinor != 10_000 {
@@ -65,90 +83,55 @@ func TestAllocateHostKeepsValidSplitAndRejectsMalformedMoneyWithoutSaving(t *tes
 	}
 }
 
-func TestAllocateHostDoesNotPrefillFromUnavailableMonthIncome(t *testing.T) {
-	tests := []struct {
-		name      string
-		amounts   []money.Money
-		currency  string
-		fxMissing bool
-	}{
-		{name: "missing FX", amounts: []money.Money{money.New(2500, "EUR")}, currency: "EUR", fxMissing: true},
-		{name: "period total overflow", amounts: []money.Money{money.New(math.MaxInt64, "USD"), money.New(1, "USD")}, currency: "USD"},
+func allocateTransfers(t *testing.T, app *appstate.App) []domain.Earmark {
+	t.Helper()
+	all, err := app.Store().ListEarmarks()
+	if err != nil {
+		t.Fatal(err)
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			app := primaryAccountsGoalsApp(t)
-			if err := app.PutAccount(domain.Account{
-				ID: "allocate-income", Name: "Income", OwnerID: domain.GroupOwnerID,
-				Scope: domain.ScopeShared, Class: domain.ClassAsset, Type: domain.TypeChecking,
-				Currency: tt.currency, OpeningBalance: money.Zero(tt.currency),
-			}); err != nil {
-				t.Fatal(err)
-			}
-			if err := app.PutAccount(domain.Account{
-				ID: "allocate-savings", Name: "Savings", OwnerID: domain.GroupOwnerID,
-				Scope: domain.ScopeShared, Class: domain.ClassAsset, Type: domain.TypeSavings,
-				Currency: "USD", OpeningBalance: money.Zero("USD"), ExpectedReturnAPR: 4,
-			}); err != nil {
-				t.Fatal(err)
-			}
-			for i, amount := range tt.amounts {
-				if err := app.PutTransaction(domain.Transaction{
-					ID: "allocate-income-" + string(rune('a'+i)), AccountID: "allocate-income",
-					Date: time.Now(), Desc: "Paycheck", Amount: amount,
-				}); err != nil {
-					t.Fatal(err)
-				}
-			}
-			if tt.fxMissing {
-				settings := app.Settings()
-				settings.FXRates = nil
-				if err := app.PutSettings(settings); err != nil {
-					t.Fatal(err)
-				}
-			}
-			uistate.SetAllocConfig(uistate.AllocConfig{})
+	return all
+}
 
-			f := render.New(t)
-			defer func() {
-				f.Render(ui.Fragment())
-				f.Stabilize()
-				f.Cleanup()
-			}()
-			f.Render(ui.CreateElement(Allocate))
-			f.Stabilize()
-			if byTestID(f, "div", "income-nudge") != nil || byTestID(f, "button", "income-nudge-apply") != nil {
-				t.Fatalf("unavailable income exposed a prefill action: %s", f.Text())
-			}
-			if byTestID(f, "p", "income-unavailable") == nil {
-				t.Fatalf("unavailable income state was not shown: %s", f.Text())
-			}
-			amountInput := byTestID(f, "input", "allocate-amount")
-			if amountInput == nil {
-				t.Fatalf("manual allocation input missing while income is unavailable: %s", f.Text())
-			}
-			amountInput.Input("12.00")
-			f.Stabilize()
-			if !strings.Contains(f.Text(), "$12.00") {
-				t.Fatalf("manual amount was not accepted while income is unavailable: %s", f.Text())
-			}
-		})
+func TestAllocateSharesOutListsTheTransferAndUndoes(t *testing.T) {
+	app := primaryAccountsGoalsApp(t)
+	uistate.SetAllocConfig(uistate.AllocConfig{AmountMinor: 5_000, Profile: "debt", Mode: "fill"})
+	f := renderAllocate(t, app, allocateChecking(money.New(100_000, "USD")), allocateCard(8_000))
+	clickAllocate(t, f, "allocate-apply-btn")
+	clickAllocate(t, f, "allocate-confirm")
+	if waits := allocateTransfers(t, app); len(waits) != 1 || waits[0].FromID != "allocate-checking" || waits[0].Amount != money.New(5_000, "USD") {
+		t.Fatalf("the transfer: %+v, %s", waits, f.Text())
+	}
+	if byTestID(f, "div", "alloc-waiting-allocate-card") == nil {
+		t.Fatalf("the transfer is not on the page: %s", f.Text())
+	}
+	clickAllocate(t, f, "allocate-undo")
+	if waits := allocateTransfers(t, app); len(waits) != 0 {
+		t.Fatalf("after undo: %+v", waits)
 	}
 }
 
-func TestAllocateHostReportsUnavailableSources(t *testing.T) {
+func TestAllocateOffersWhatIsFreeAndNoMore(t *testing.T) {
+	app := primaryAccountsGoalsApp(t)
+	uistate.SetAllocConfig(uistate.AllocConfig{})
+	f := renderAllocate(t, app, allocateChecking(money.New(2_500, "USD")), allocateCard(8_000))
+	clickAllocate(t, f, "free-offer-use")
+	if got := uistate.AllocConfigGet().AmountMinor; got != 2_500 {
+		t.Fatalf("filled in: %d", got)
+	}
+	byTestID(f, "input", "allocate-amount").Input("25.01")
+	f.Stabilize()
+	clickAllocate(t, f, "allocate-apply-btn")
+	if byTestID(f, "button", "allocate-confirm") != nil || !strings.Contains(f.Text(), "only has $25.00 that is free") {
+		t.Fatalf("more than there is: %s", f.Text())
+	}
+}
+
+func TestAllocateReportsUnavailableSources(t *testing.T) {
 	app := primaryAccountsGoalsApp(t)
 	if err := app.Store().Close(); err != nil {
 		t.Fatal(err)
 	}
-	f := render.New(t)
-	defer func() {
-		f.Render(ui.Fragment())
-		f.Stabilize()
-		f.Cleanup()
-	}()
-	f.Render(ui.CreateElement(Allocate))
-	f.Stabilize()
+	f := renderAllocate(t, app)
 	if !strings.Contains(strings.ToLower(f.Text()), "allocation data is unavailable") {
 		t.Fatalf("closed source did not render an unavailable allocation state: %s", f.Text())
 	}

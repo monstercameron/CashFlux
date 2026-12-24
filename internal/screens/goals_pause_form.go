@@ -95,7 +95,8 @@ func GoalPauseForm(props GoalPauseFormProps) ui.Node {
 	// The effective monthly used to project the finish (explicit contribution or
 	// target-date pace); zero when the goal has neither.
 	monthly := money.Zero(g.TargetAmount.Currency)
-	if m, ok, _ := goalsvc.MonthlyAssignment(g, now); ok {
+	rates := goalRates(app)
+	if m, ok, _ := goalsvc.EvaluateGoal(g, goalsvc.TaskSummary{}, rates, now).Assignment(g, rates); ok {
 		monthly = m
 	}
 

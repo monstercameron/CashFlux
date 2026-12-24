@@ -9,7 +9,7 @@ package i18n
 // rows that is the only question the reader actually has. Both entries now print
 // with the four facts that separate them — description, date, amount, account —
 // and the merge preview says what a merge does to tags and cleared status, which
-// dedupe.Merge unions without asking.
+// a merge unions without asking.
 var dupeSafetyKeys = Catalog{
 	"duplicates.entryIdentity": "“%s” on %s for %s in %s",
 	"duplicates.noAccount":     "no account",

@@ -31,9 +31,16 @@ import (
 // point of previewing a merge is that nobody can hold two households' records
 // in their head well enough to predict the overlap.
 func (s *Store) PreviewMerge(sourceUserID, sourceWorkspaceID, targetUserID, targetWorkspaceID string, policy datasetmerge.Policy) (MigrationPreview, error) {
+	return s.previewMerge(sourceUserID, sourceWorkspaceID, targetUserID, targetWorkspaceID, policy, false)
+}
+
+func (s *Store) previewMerge(sourceUserID, sourceWorkspaceID, targetUserID, targetWorkspaceID string, policy datasetmerge.Policy, blind bool) (MigrationPreview, error) {
 	out, target, source, err := s.migrationEnds(MigrateMerge, sourceUserID, sourceWorkspaceID, targetUserID, targetWorkspaceID)
 	if err != nil || out.Blocked {
 		return out, err
+	}
+	if blind {
+		out.WorkspaceName = ""
 	}
 	if len(source) == 0 {
 		return blockPreview(out, "the source workspace has no snapshot — there is nothing to merge in"), nil

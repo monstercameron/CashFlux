@@ -5,6 +5,8 @@
 package screens
 
 import (
+	"cmp"
+	"context"
 	"strconv"
 	"strings"
 	"time"
@@ -14,7 +16,9 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/icon"
-	"github.com/monstercameron/CashFlux/internal/id"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/tasks"
+	"github.com/monstercameron/CashFlux/internal/prefs"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
 	"github.com/monstercameron/CashFlux/internal/uistate"
@@ -67,6 +71,7 @@ func buildEntitySelectOptions(
 	budgets []domain.Budget,
 	goals []domain.Goal,
 	txns []domain.Transaction,
+	pr prefs.Prefs,
 ) []uiw.SelectOption {
 	opts := []uiw.SelectOption{{Value: "", Label: uistate.T("todo.linkEntity")}}
 	switch rt {
@@ -80,10 +85,8 @@ func buildEntitySelectOptions(
 		}
 	case domain.RelatedTransaction:
 		for _, tx := range txns {
-			label := tx.Payee
-			if label == "" {
-				label = tx.Desc
-			}
+			// The day and the amount tell two payments to the same payee apart.
+			label := cmp.Or(tx.Payee, tx.Desc) + " · " + pr.FormatDate(tx.Date) + " · " + fmtMoney(tx.Amount)
 			opts = append(opts, uiw.SelectOption{Value: tx.ID, Label: label})
 		}
 	}
@@ -164,6 +167,7 @@ func taskAddForm(props TaskAddFormProps) ui.Node {
 	dueStr := ui.UseState(props.PresetDue)
 	notes := ui.UseState(props.PresetNotes)
 	errMsg := ui.UseState("")
+	draftID := ui.UseState(kernel.NewID())
 	presetLinkType := props.PresetLinkType
 	if presetLinkType == "" {
 		presetLinkType = string(domain.RelatedNone)
@@ -189,44 +193,20 @@ func taskAddForm(props TaskAddFormProps) ui.Node {
 	cancel := ui.UseEvent(Prevent(func() { done() }))
 
 	add := ui.UseEvent(Prevent(func() {
-		if strings.TrimSpace(title.Get()) == "" {
-			errMsg.Set(uistate.T("todo.titleRequired"))
-			return
-		}
-		var due time.Time
-		if ds := strings.TrimSpace(dueStr.Get()); ds != "" {
-			d, err := dateutil.ParseDate(ds)
+		fields := taskFields{Title: title.Get(), Notes: notes.Get(), Due: dueStr.Get(), Priority: priority.Get(), LinkKind: addLinkType.Get(),
+			LinkID: addLinkID.Get(), MemberID: addMember.Get(), Repeat: addRecur.Get(), Remind: addRemind.Get()}
+		if problem := withTasks(func(ctx context.Context, api tasks.API) error {
+			input, err := fields.input()
 			if err != nil {
-				errMsg.Set(uistate.T("todo.invalidDue"))
-				return
+				return err
 			}
-			due = d
-		}
-		rt := domain.RelatedType(addLinkType.Get())
-		rid := addLinkID.Get()
-		if rt == domain.RelatedNone || rt == "" {
-			rid = ""
-		}
-		t := domain.Task{
-			ID: id.New(), Title: strings.TrimSpace(title.Get()), Notes: strings.TrimSpace(notes.Get()),
-			ParentID: props.ParentID,
-			Status:   domain.StatusOpen, Priority: domain.TaskPriority(priority.Get()), Due: due, Source: domain.SourceManual,
-			RelatedType: rt, RelatedID: rid,
-			MemberID: addMember.Get(),
-		}
-		// Repeat + reminder are anchored to a due date, so they only take effect when one
-		// is set (the UI hides both controls otherwise). A reminder applies to any dated
-		// task; a recurrence advances the due date.
-		if !due.IsZero() {
-			t.Recurrence = domain.RecurringCadence(addRecur.Get())
-			if n, perr := strconv.Atoi(addRemind.Get()); perr == nil {
-				t.ReminderLeadDays = n
-			}
-		}
-		if err := app.PutTask(t); err != nil {
-			errMsg.Set(err.Error())
+			_, err = api.Add(ctx, tasks.Draft{ID: draftID.Get(), ParentID: props.ParentID, Fields: input})
+			return err
+		}); problem != "" {
+			errMsg.Set(problem)
 			return
 		}
+		draftID.Set(kernel.NewID())
 		title.Set("")
 		dueStr.Set("")
 		notes.Set("")
@@ -236,10 +216,6 @@ func taskAddForm(props TaskAddFormProps) ui.Node {
 		addRecur.Set("")
 		addRemind.Set("0")
 		errMsg.Set("")
-		// The add form is a shell-root sibling (AddHost), so the /todo list won't
-		// re-render on its own — bump the shared data revision (and confirm) so the
-		// new task appears immediately, matching every other add form.
-		uistate.BumpDataRevision()
 		uistate.ResetTodoPage() // return to the top page so the new task is on-screen
 		uistate.PostNotice(uistate.T("todo.taskAdded"), false)
 		done()
@@ -263,7 +239,7 @@ func taskAddForm(props TaskAddFormProps) ui.Node {
 	case curAddType == domain.RelatedAccount:
 		addEntitySelect = taskAccountLinkPicker("task-add-link-account", accounts, addLinkID.Get(), func(id string) { addLinkID.Set(id) })
 	case curAddType != domain.RelatedNone && curAddType != "":
-		entityOpts := buildEntitySelectOptions(curAddType, addLinkID.Get(), budgets, goals, txns)
+		entityOpts := buildEntitySelectOptions(curAddType, addLinkID.Get(), budgets, goals, txns, pr)
 		addEntitySelect = uiw.SelectInput(uiw.SelectInputProps{
 			Options: entityOpts, Selected: addLinkID.Get(),
 			OnChange: func(v string) { addLinkID.Set(v) }, AriaLabel: uistate.T("todo.linkEntity"),
@@ -438,4 +414,30 @@ func taskAssigneeOptions(members []domain.Member, cur string) []uiw.SelectOption
 		opts = append(opts, uiw.SelectOption{Value: cur, Label: uistate.T("todo.assignUnknown")})
 	}
 	return opts
+}
+
+// taskFields is what the add and the edit form hold: the text of each control.
+type taskFields struct {
+	Title, Notes, Due, Priority, LinkKind, LinkID, MemberID, Repeat, Remind string
+}
+
+// input turns the controls' text into what the kernel takes. Everything but the format of the
+// day is checked there.
+func (f taskFields) input() (tasks.Fields, error) {
+	out := tasks.Fields{Title: f.Title, Notes: f.Notes, Priority: tasks.Priority(f.Priority), LinkKind: tasks.LinkKind(f.LinkKind),
+		LinkID: f.LinkID, MemberID: f.MemberID, Repeat: tasks.Repeat(f.Repeat)}
+	if out.LinkKind == tasks.Unlinked {
+		out.LinkID = ""
+	}
+	out.RemindDays, _ = strconv.Atoi(f.Remind)
+	if day := strings.TrimSpace(f.Due); day != "" {
+		due, err := dateutil.ParseDate(day)
+		if err != nil {
+			var problems kernel.Problems
+			problems.Add("due", "todo.invalidDue")
+			return out, problems.Err()
+		}
+		out.Due = due
+	}
+	return out, nil
 }

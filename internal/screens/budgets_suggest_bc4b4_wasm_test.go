@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/prefs"
@@ -21,7 +22,7 @@ func TestBudgetSuggestionUsesWeeklyAndPayAnchoredCadenceAndBudgetCurrency(t *tes
 	oldPrefs := uistate.LoadPrefs()
 	t.Cleanup(func() { uistate.PersistPrefs(oldPrefs) })
 	uistate.PersistPrefs(prefs.Prefs{WeekStart: prefs.WeekMonday, PayCycleAnchor: "2026-10-02"})
-	if err := app.PutSettings(store.Settings{BaseCurrency: "USD", FXRates: map[string]float64{"EUR": 1.1}}); err != nil {
+	if err := app.PutSettings(store.Settings{BaseCurrency: "USD", FXRates: currency.Quotes(map[string]float64{"EUR": 1.1})}); err != nil {
 		t.Fatal(err)
 	}
 	if err := app.PutCategory(domain.Category{ID: "biweekly-cat", Name: "Biweekly", Kind: domain.KindExpense}); err != nil {

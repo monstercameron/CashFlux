@@ -8,29 +8,50 @@ import "strconv"
 // Unary, Binary, Call.
 type Node interface{}
 
+// Span is where a part of a formula stands in its source, in bytes, End not included. Brackets
+// around the part belong to it.
+type Span struct{ Start, End int }
+
+// Where returns the span itself. Every node has one.
+func (s Span) Where() Span { return s }
+
 // NumberLit is a numeric literal.
-type NumberLit struct{ Value float64 }
+type NumberLit struct {
+	Span
+	Value float64
+	// Text is the number as it was typed, for a calculation that has to be exact.
+	Text string
+}
 
 // StringLit is a string literal.
-type StringLit struct{ Value string }
+type StringLit struct {
+	Span
+	Value string
+}
 
 // Ident is a variable reference.
-type Ident struct{ Name string }
+type Ident struct {
+	Span
+	Name string
+}
 
 // Unary is a prefix operation (- or +).
 type Unary struct {
+	Span
 	Op string
 	X  Node
 }
 
 // Binary is an infix operation (arithmetic or comparison).
 type Binary struct {
+	Span
 	Op   string
 	L, R Node
 }
 
 // Call is a function application by name.
 type Call struct {
+	Span
 	Name string
 	Args []Node
 }
@@ -113,7 +134,7 @@ func (p *parser) parseComparison() (Node, error) {
 		if p.cur().Kind == TOp && isCompare(p.cur().Text) {
 			return nil, errAt(p.cur().Pos, "chained comparisons are not supported; write and(a %s b, b %s c)", op, p.cur().Text)
 		}
-		left = Binary{Op: op, L: left, R: right}
+		left = Binary{Span: between(left, right), Op: op, L: left, R: right}
 	}
 	return left, nil
 }
@@ -129,7 +150,7 @@ func (p *parser) parseAdditive() (Node, error) {
 		if err != nil {
 			return nil, err
 		}
-		left = Binary{Op: op, L: left, R: right}
+		left = Binary{Span: between(left, right), Op: op, L: left, R: right}
 	}
 	return left, nil
 }
@@ -145,7 +166,7 @@ func (p *parser) parseMultiplicative() (Node, error) {
 		if err != nil {
 			return nil, err
 		}
-		left = Binary{Op: op, L: left, R: right}
+		left = Binary{Span: between(left, right), Op: op, L: left, R: right}
 	}
 	return left, nil
 }
@@ -156,12 +177,13 @@ func (p *parser) parseUnary() (Node, error) {
 	}
 	defer p.leave()
 	if p.cur().Kind == TOp && (p.cur().Text == "-" || p.cur().Text == "+") {
+		start := p.cur().Pos
 		op := p.advance().Text
 		x, err := p.parseUnary()
 		if err != nil {
 			return nil, err
 		}
-		return Unary{Op: op, X: x}, nil
+		return Unary{Span: Span{start, whereIs(x).End}, Op: op, X: x}, nil
 	}
 	return p.parsePrimary()
 }
@@ -175,16 +197,16 @@ func (p *parser) parsePrimary() (Node, error) {
 		if err != nil {
 			return nil, errAt(t.Pos, "bad number %q", t.Text)
 		}
-		return NumberLit{Value: v}, nil
+		return NumberLit{Span: Span{t.Pos, t.Pos + len(t.Text)}, Value: v, Text: t.Text}, nil
 	case TString:
 		p.advance()
-		return StringLit{Value: t.Text}, nil
+		return StringLit{Span: Span{t.Pos, t.Pos + len(t.Text) + 2}, Value: t.Text}, nil
 	case TIdent:
 		p.advance()
 		if p.cur().Kind == TLParen {
-			return p.parseCall(t.Text)
+			return p.parseCall(t)
 		}
-		return Ident{Name: t.Text}, nil
+		return Ident{Span: Span{t.Pos, t.Pos + len(t.Text)}, Name: t.Text}, nil
 	case TLParen:
 		if err := p.enter(); err != nil {
 			return nil, err
@@ -198,14 +220,13 @@ func (p *parser) parsePrimary() (Node, error) {
 		if p.cur().Kind != TRParen {
 			return nil, errAt(p.cur().Pos, "expected )")
 		}
-		p.advance()
-		return inner, nil
+		return at(inner, Span{t.Pos, p.advance().Pos + 1}), nil
 	default:
 		return nil, errAt(t.Pos, "unexpected %q", t.Text)
 	}
 }
 
-func (p *parser) parseCall(name string) (Node, error) {
+func (p *parser) parseCall(name Token) (Node, error) {
 	if err := p.enter(); err != nil {
 		return nil, err
 	}
@@ -227,8 +248,43 @@ func (p *parser) parseCall(name string) (Node, error) {
 		}
 	}
 	if p.cur().Kind != TRParen {
-		return nil, errAt(p.cur().Pos, "expected ) to close %s(", name)
+		return nil, errAt(p.cur().Pos, "expected ) to close %s(", name.Text)
 	}
-	p.advance()
-	return Call{Name: name, Args: args}, nil
+	return Call{Span: Span{name.Pos, p.advance().Pos + 1}, Name: name.Text, Args: args}, nil
+}
+
+// whereIs returns where a node stands.
+func whereIs(n Node) Span {
+	if located, ok := n.(interface{ Where() Span }); ok {
+		return located.Where()
+	}
+	return Span{}
+}
+
+// between returns the span from the start of one node to the end of another.
+func between(first, last Node) Span { return Span{whereIs(first).Start, whereIs(last).End} }
+
+// at returns the node with another span, for one that stands in brackets.
+func at(n Node, span Span) Node {
+	switch v := n.(type) {
+	case NumberLit:
+		v.Span = span
+		return v
+	case StringLit:
+		v.Span = span
+		return v
+	case Ident:
+		v.Span = span
+		return v
+	case Unary:
+		v.Span = span
+		return v
+	case Binary:
+		v.Span = span
+		return v
+	case Call:
+		v.Span = span
+		return v
+	}
+	return n
 }

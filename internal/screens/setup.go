@@ -5,6 +5,7 @@
 package screens
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -105,19 +106,14 @@ func SetupWizard() ui.Node {
 
 	// confirmCurrency saves currency + week-start and advances to step 1.
 	confirmCurrency := ui.UseEvent(Prevent(func() {
-		pr := uistate.CurrentPrefs()
-		pr.WeekStart = prefs.WeekStart(weekS.Get())
-		if err := uistate.SetPrefs(pr); err != nil {
-			uistate.PostNotice(uistate.T("settings.budgetPeriodRekeyFailed"), true)
+		host, err := uistate.Kernel()
+		if err == nil {
+			_, err = host.Setup.SetCurrency(context.Background(), curS.Get(), prefs.WeekStart(weekS.Get()))
+		}
+		if err != nil {
+			uistate.PostNotice(uistate.KernelProblem(err), true)
 			return
 		}
-		s2 := app.Settings()
-		s2.BaseCurrency = curS.Get()
-		if err := app.PutSettings(s2); err != nil {
-			uistate.PostNotice(uistate.T("settings.budgetPeriodRekeyFailed"), true)
-			return
-		}
-		uistate.SettingKVSet(setupKVCurrencyConfirmed, "1")
 		app.RequestDurable(func(result appstate.DurableResult) {
 			if result.Err != nil {
 				uistate.PostNotice(uistate.T("settings.budgetPeriodRekeyFailed"), true)
@@ -130,7 +126,7 @@ func SetupWizard() ui.Node {
 
 	// confirmIncome saves monthly income and advances to step 2.
 	confirmIncome := ui.UseEvent(Prevent(func() {
-		plan, err := setup.PrepareIncome(incomeStr.Get(), curS.Get())
+		plan, err := setup.PrepareIncome(incomeStr.Get(), curS.Get(), uistate.Units())
 		if err != nil {
 			incomeErrS.Set(uistate.T("setup.amountInvalid"))
 			return
@@ -149,7 +145,7 @@ func SetupWizard() ui.Node {
 
 	// confirmAccount creates the first account and advances to step 3.
 	confirmAccount := ui.UseEvent(Prevent(func() {
-		plan, err := setup.PrepareAccount(acctNameS.Get(), acctBalS.Get(), curS.Get(), domain.AccountType(acctTypeS.Get()))
+		plan, err := setup.PrepareAccount(acctNameS.Get(), acctBalS.Get(), curS.Get(), domain.AccountType(acctTypeS.Get()), uistate.Units())
 		if err != nil {
 			if errors.Is(err, setup.ErrNameRequired) {
 				acctErrS.Set(uistate.T("setup.acctNameRequired"))
@@ -167,6 +163,7 @@ func SetupWizard() ui.Node {
 			Type:           plan.Type,
 			Currency:       plan.Currency,
 			OpeningBalance: plan.OpeningBalance,
+			LiabilitySign:  plan.LiabilitySign,
 			BalanceAsOf:    time.Now(),
 		}
 		if err := app.PutAccount(a); err != nil {

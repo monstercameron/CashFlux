@@ -15,8 +15,6 @@ var notifTriageKeys = Catalog{
 	"notifications.triageViewLabel": "Which notifications to show",
 	// Calm empty states per triage bucket — an empty "Needs you" is a win, not a
 	// dead end.
-	"notifications.needsClear":    "You're all caught up — nothing needs you right now.",
-	"notifications.watchingEmpty": "Nothing to keep an eye on here right now.",
 
 	// Smart: the findings-feed triage segmentation (Needs you default / Watching).
 	"smart.triageNeedsYou":  "Needs you",

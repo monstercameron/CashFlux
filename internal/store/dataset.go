@@ -8,68 +8,39 @@ package store
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
-	"time"
 
-	"github.com/monstercameron/CashFlux/internal/aispend"
 	"github.com/monstercameron/CashFlux/internal/auditlog"
 	"github.com/monstercameron/CashFlux/internal/customfields"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/rules"
+	"github.com/monstercameron/CashFlux/internal/settings"
 	"github.com/monstercameron/CashFlux/internal/workflow"
 )
 
-// PayoffBaseline snapshots the total debt owed when the user started tracking
-// payoff progress, so "paid off $X since you started" can be measured against it.
-type PayoffBaseline struct {
-	TotalOwed int64     `json:"totalOwed"` // minor units, base currency
-	Currency  string    `json:"currency"`
-	StartedAt time.Time `json:"startedAt"`
-}
-
 // SchemaVersion is the current on-disk dataset schema version. Bump it when the
 // shape changes and add a migration step in migrate.
-const SchemaVersion = 2
+//
+// Version 3 is what the new app saves, and testdata/format.txt says what is new in it. An app that reads
+// version 2 would open such a household without a word and drop what it does not know with the next
+// save. From 3 on it refuses the household and keeps a copy.
+const SchemaVersion = 3
 
-// Settings holds app-wide configuration persisted alongside the data.
-type Settings struct {
-	// DefaultAccountID is the household fallback account for new transactions.
-	// Missing or archived accounts are ignored at resolution time and the saved
-	// value is never rewritten as a side effect.
-	DefaultAccountID      string               `json:"defaultAccountId,omitempty"`
-	BaseCurrency          string               `json:"baseCurrency"`
-	FXRates               map[string]float64   `json:"fxRates,omitempty"`
-	FXUpdatedAt           map[string]time.Time `json:"fxUpdatedAt,omitempty"` // when each FX rate was last set (L4 staleness)
-	OpenAIKey             string               `json:"openAiKey,omitempty"`
-	OpenAIModel           string               `json:"openAiModel,omitempty"`
-	OpenAIReasoningEffort string               `json:"openAiReasoningEffort,omitempty"` // "low"|"medium"|"high"; thinking level for reasoning models
-	OpenAIBaseURL         string               `json:"openAiBaseUrl,omitempty"`         // AG18: OpenAI-compatible base URL override (Ollama/LM Studio/proxy); empty = api.openai.com
-	FreshnessOverrides    map[string]int       `json:"freshnessOverrides,omitempty"`
-	BudgetMethodology     string               `json:"budgetMethodology,omitempty"` // budgeting.Methodology; empty = simple
-	FlexBudget            int64                `json:"flexBudget,omitempty"`        // BG2: the single flex-budgeting number (minor units, base currency); 0 = unset
-	PayoffBaseline        *PayoffBaseline      `json:"payoffBaseline,omitempty"`    // debt-payoff progress baseline (L5)
-	Music                 *MusicState          `json:"music,omitempty"`             // background-music resume point (checkpointed)
-	// AISpend is the running record of what the AI features have cost, split by
-	// month and by the feature that spent it (EC-15). Additive and absent on
-	// datasets saved before the meter existed; trimmed to a rolling year so it
-	// stays small enough to ride along with everything else.
-	AISpend []aispend.Bucket `json:"aiSpend,omitempty"`
-	// AISpendCapUSD is the household's own monthly ceiling on AI spend, in
-	// dollars. Zero means no cap — the meter still counts, it just has nothing to
-	// warn against.
-	AISpendCapUSD float64 `json:"aiSpendCapUsd,omitempty"`
-}
+// unitsVersion is the first version that keeps the amounts of every currency with its own decimals, or
+// says in Settings.TwoDecimals that it does not. It never changes.
+const unitsVersion = 3
 
-// MusicState is the background music's durable resume point: the on/off choice,
-// volume, and the current track index + position. Checkpointed into the dataset
-// (not streamed) so it travels with export/import and backups and resumes on a
-// fresh device. The live, high-frequency position lives in localStorage.
-type MusicState struct {
-	Enabled  bool    `json:"enabled"`
-	Volume   float64 `json:"volume"`
-	Index    int     `json:"index"`
-	Position float64 `json:"position"`
-}
+// ErrRecoveryCopy means that this is a household as it lay on the device, and not an export.
+var ErrRecoveryCopy = errors.New("store: a copy for recovery and not an export")
+
+// PayoffBaseline, Settings and MusicState are defined in package settings so that code above the
+// store can use them without depending on SQLite. These names remain for the store's callers.
+type (
+	PayoffBaseline = settings.PayoffBaseline
+	Settings       = settings.Settings
+	MusicState     = settings.MusicState
+)
 
 // Dataset is the complete CashFlux dataset: every entity plus settings. It is
 // the unit of export, import, and (later) sync.
@@ -127,11 +98,6 @@ type Dataset struct {
 	Settings   Settings          `json:"settings"`
 }
 
-// AuditLogCap is the maximum number of audit entries persisted to the dataset.
-// Older entries are dropped when the cap is exceeded so the JSON blob does not
-// grow unbounded across many sessions.
-const AuditLogCap = 200
-
 // Export serializes the dataset to indented JSON, stamping the current schema
 // version.
 func Export(ds Dataset) ([]byte, error) {
@@ -148,13 +114,35 @@ func Export(ds Dataset) ([]byte, error) {
 func Import(data []byte) (Dataset, error) {
 	var ds Dataset
 	if err := json.Unmarshal(data, &ds); err != nil {
+		if Newer(data) {
+			err = errors.Join(ErrNewer, err)
+		}
 		return Dataset{}, fmt.Errorf("store: import: %w", err)
+	}
+	if len(ds.Members)+len(ds.Accounts)+len(ds.Transactions) == 0 && recoveryCopy(data) {
+		return Dataset{}, fmt.Errorf("store: import: %w", ErrRecoveryCopy)
+	}
+	ds.Settings.TwoDecimals = ds.Settings.TwoDecimals.With() // no others than those it can be
+	if ds.SchemaVersion < unitsVersion {
+		ds.Settings.TwoDecimals = OnceTwoIn(data)
 	}
 	migrated, err := migrate(ds)
 	if err != nil {
 		return Dataset{}, err
 	}
 	return migrated, nil
+}
+
+// recoveryCopy reports whether data wraps a dataset as it is kept on a device. That would read as a
+// household with nothing in it. Its number does not tell them apart: it is one ahead of the app that
+// wrote it, and so the same as that of a dataset of the next one.
+func recoveryCopy(data []byte) bool {
+	var header struct {
+		Checkpoint int    `json:"cashfluxRecordCheckpoint"`
+		Recovery   string `json:"cashfluxRecordRecovery"`
+		Copies     string `json:"cashfluxRecoveryCopies"`
+	}
+	return json.Unmarshal(data, &header) == nil && (header.Checkpoint != 0 || header.Recovery != "" || header.Copies != "")
 }
 
 // PreparedDataset is a dataset that passed Import's complete validation and
@@ -191,7 +179,7 @@ func migrate(ds Dataset) (Dataset, error) {
 		ds.SchemaVersion = 1
 	}
 	if ds.SchemaVersion > SchemaVersion {
-		return Dataset{}, fmt.Errorf("store: dataset schema version %d is newer than supported version %d", ds.SchemaVersion, SchemaVersion)
+		return Dataset{}, fmt.Errorf("%w: dataset schema version %d is newer than supported version %d", ErrNewer, ds.SchemaVersion, SchemaVersion)
 	}
 	if ds.SchemaVersion < 2 {
 		ds = migrateLegacyRuleSemantics(ds)
@@ -203,5 +191,5 @@ func migrate(ds Dataset) (Dataset, error) {
 		return Dataset{}, err
 	}
 	ds = backfillLegacyTransferGroups(ds)
-	return backfillBudgetCurrencies(ds), nil
+	return nameRecurring(mendBudgetStarts(backfillBudgetCurrencies(ds))), nil
 }

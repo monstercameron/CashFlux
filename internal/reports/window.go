@@ -41,6 +41,8 @@ func (w AskedWindow) HasPrevious() bool { return !w.PrevStart.IsZero() }
 // name resolves to the current month rather than to nothing, so a mistyped
 // period returns a real answer the caller can see is not the one they wanted.
 func ResolveWindow(preset, from, to string, now time.Time) AskedWindow {
+	// Records are stored at midnight UTC of the day they are about, so the bounds have to be too.
+	now = dateutil.CalendarDayUTC(now)
 	fromT, fromErr := dateutil.ParseDate(strings.TrimSpace(from))
 	toT, toErr := dateutil.ParseDate(strings.TrimSpace(to))
 	if fromErr == nil || toErr == nil {
@@ -62,8 +64,8 @@ func ResolveWindow(preset, from, to string, now time.Time) AskedWindow {
 	monthStart, monthEnd := dateutil.MonthRange(now)
 	switch strings.ToLower(strings.TrimSpace(preset)) {
 	case "last_month":
-		s, e := dateutil.MonthRange(dateutil.AddMonths(now, -1))
-		ps, pe := dateutil.MonthRange(dateutil.AddMonths(now, -2))
+		s, e := dateutil.MonthRange(dateutil.AddMonths(monthStart, -1))
+		ps, pe := dateutil.MonthRange(dateutil.AddMonths(monthStart, -2))
 		return AskedWindow{Start: s, End: e, PrevStart: ps, PrevEnd: pe, Label: s.Format("January 2006")}
 	case "this_quarter":
 		s := QuarterStart(now)
@@ -83,8 +85,9 @@ func ResolveWindow(preset, from, to string, now time.Time) AskedWindow {
 			PrevStart: s.AddDate(-1, 0, 0), PrevEnd: s, Label: s.Format("2006")}
 	case "year_to_date", "ytd":
 		s := time.Date(now.Year(), 1, 1, 0, 0, 0, 0, now.Location())
-		return AskedWindow{Start: s, End: dateutil.DayStart(now).AddDate(0, 0, 1),
-			PrevStart: s.AddDate(-1, 0, 0), PrevEnd: s, Label: fmt.Sprintf("%d so far", now.Year())}
+		end := now.AddDate(0, 0, 1)
+		return AskedWindow{Start: s, End: end,
+			PrevStart: s.AddDate(-1, 0, 0), PrevEnd: end.AddDate(-1, 0, 0), Label: fmt.Sprintf("%d so far", now.Year())}
 	case "last_12_months":
 		s := dateutil.AddMonths(monthStart, -11)
 		return AskedWindow{Start: s, End: monthEnd,
@@ -96,7 +99,7 @@ func ResolveWindow(preset, from, to string, now time.Time) AskedWindow {
 		// comparing against nothing.
 		return AskedWindow{End: dateutil.DayStart(now).AddDate(0, 0, 1), Label: "all time"}
 	default:
-		ps, pe := dateutil.MonthRange(dateutil.AddMonths(now, -1))
+		ps, pe := dateutil.MonthRange(dateutil.AddMonths(monthStart, -1))
 		return AskedWindow{Start: monthStart, End: monthEnd, PrevStart: ps, PrevEnd: pe,
 			Label: monthStart.Format("January 2006")}
 	}

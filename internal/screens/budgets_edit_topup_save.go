@@ -5,16 +5,15 @@
 package screens
 
 import (
-	"fmt"
-	"math"
+	"context"
 	"strings"
-	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	budgetkernel "github.com/monstercameron/CashFlux/internal/kernel/budgets"
 	"github.com/monstercameron/CashFlux/internal/money"
-	"github.com/monstercameron/CashFlux/internal/prefs"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 	. "github.com/monstercameron/GoWebComponents/v8/html/shorthand"
 	"github.com/monstercameron/GoWebComponents/v8/ui"
@@ -29,13 +28,10 @@ type budgetEditTopupSaveProps struct {
 	errS            ui.State[string]
 	topupPermanentS ui.State[bool]
 	b               domain.Budget
-	viewAnchor      time.Time
-	coverPayAnchor  time.Time
-	pr              prefs.Prefs
+	opened          budgetkernel.Form
 	coverSelS       ui.State[map[string]bool]
 	coverSrcs       []budgetCoverSource
 	cur             string
-	props           BudgetEditFormProps
 }
 
 // useBudgetEditTopupSave registers funded and unfunded limit increases.
@@ -51,7 +47,7 @@ func useBudgetEditTopupSave(p budgetEditTopupSaveProps) ui.Handler {
 			return
 		}
 		permanent := p.topupPermanentS.Get()
-		viewAnchor := p.viewAnchor
+		var receipt kernel.Receipt
 
 		// Optional funding: pull the amount from other budgets (equal split across the
 		// checked sources). Without any source, the top-up adds new limit from income.
@@ -94,44 +90,18 @@ func useBudgetEditTopupSave(p budgetEditTopupSaveProps) ui.Handler {
 					amounts[id] = money.New(share, p.cur)
 				}
 			}
-			if err := p.app.CoverBudgetsAt([]budgeting.CoverRequest{{DestinationID: p.props.BudgetID, Shares: amounts, Permanent: permanent}}, viewAnchor); err != nil {
-				p.errS.Set(budgetErrorText(err))
-				return
-			}
+			receipt, err = coverBudgets([]budgeting.CoverRequest{{DestinationID: p.b.ID, Shares: amounts, Permanent: permanent}}, p.opened.Day)
+		} else {
+			receipt, err = runBudgets(func(ctx context.Context, api budgetkernel.API) (kernel.Receipt, error) {
+				return api.Raise(ctx, budgetkernel.Raise{ID: p.opened.ID, Stamp: p.opened.Stamp, Day: p.opened.Day, Amount: money.New(amt, p.cur), ForGood: permanent})
+			})
 		}
-
-		// Funded plans already contain both legs. An unfunded raise adds
-		// copyable period funding, or a history-aware permanent limit change.
-		if !funded {
-			for _, nb := range p.app.Budgets() {
-				if nb.ID != p.props.BudgetID {
-					continue
-				}
-				if permanent {
-					if amt > 0 && nb.Limit.Amount > math.MaxInt64-amt {
-						p.errS.Set(budgetErrorText(fmt.Errorf("destination budget limit would overflow")))
-						return
-					}
-					nb.Limit = money.New(nb.Limit.Amount+amt, p.cur)
-				} else {
-					var boostErr error
-					periodStart := budgetPeriodKeyStartWithWeekStart(nb.Period, viewAnchor, p.coverPayAnchor, p.pr.WeekStartWeekday())
-					nb, boostErr = nb.WithPeriodBoostChecked(periodStart, amt)
-					if boostErr != nil {
-						p.errS.Set(budgetErrorText(boostErr))
-						return
-					}
-				}
-				if err := p.app.PutBudgetAt(nb, p.viewAnchor); err != nil {
-					p.errS.Set(budgetErrorText(err))
-					return
-				}
-				break
-			}
+		if err != nil {
+			p.errS.Set(uistate.KernelProblem(err))
+			return
 		}
-		uistate.BumpDataRevision()
 		// G5: undoable — a mis-sized or mis-funded top-up reverts in one click.
-		uistate.PostUndoable(uistate.T("br3dlg.raisedToast", p.b.Name))
+		uistate.PostKernelUndo(uistate.T("br3dlg.raisedToast", p.b.Name), receipt)
 		p.done()
 	}))
 

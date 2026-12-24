@@ -3,6 +3,9 @@
 package attribution
 
 import (
+	"errors"
+	"math"
+	"slices"
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
@@ -159,7 +162,7 @@ func TestBuildBridgeAlwaysBalances(t *testing.T) {
 		txns     []domain.Transaction
 	}{
 		{
-			name:     "report-excluded activity lands in the residual",
+			name:     "ordinary activity",
 			accounts: []domain.Account{assetOfType("a1", "Checking", domain.TypeChecking, 0)},
 			txns: []domain.Transaction{
 				txn("t1", "a1", 12, 150000, "Payroll", "salary"),
@@ -191,7 +194,7 @@ func TestBuildBridgeAlwaysBalances(t *testing.T) {
 			accounts: []domain.Account{
 				func() domain.Account {
 					a := assetOfType("a1", "Euro savings", domain.TypeSavings, 123457)
-					a.Currency = "EUR"
+					a.Currency, a.OpeningBalance.Currency = "EUR", "EUR"
 					return a
 				}(),
 			},
@@ -209,7 +212,7 @@ func TestBuildBridgeAlwaysBalances(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			b, err := BuildBridge(Input{
 				Accounts: tc.accounts, Txns: tc.txns,
-				Rates: currency.Rates{Base: "USD", Rates: map[string]float64{"EUR": 1.1}},
+				Rates: currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.1})},
 				Since: since, Until: until, IsAdjustment: isAdjDesc,
 			})
 			if err != nil {
@@ -325,5 +328,107 @@ func TestBridgeContributorsSumToTheirLeg(t *testing.T) {
 	kept := b.Contributors(LegMoneyKept)
 	if len(kept) != 2 || kept[0].AccountName != "Savings" {
 		t.Fatalf("money kept contributors = %+v, want Savings first", kept)
+	}
+}
+
+// TestBuildBridgeDoesNotDependOnTheOrderOfTransactions covers a loan stored as a positive amount
+// whose payments used to count as new debt when they came before older transactions.
+func TestBuildBridgeDoesNotDependOnTheOrderOfTransactions(t *testing.T) {
+	loan := liabilityAcct("loan", "Loan", domain.TypeLoan, 0)
+	txns := []domain.Transaction{
+		txn("payment", "loan", 12, -80000, "Payment", ""),
+		txn("interest", "loan", 13, 3000, "Interest", ""),
+		{ID: "drawn", AccountID: "loan", Date: since.AddDate(0, -1, 0), Amount: usd(500000)},
+	}
+	for range len(txns) {
+		b, err := BuildBridge(Input{Accounts: []domain.Account{loan}, Txns: txns, Rates: rates(), Since: since, Until: until})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if b.StartMinor != -500000 || b.EndMinor != -423000 || b.Leg(LegDebtPaidDown) != 80000 || b.Leg(LegNewDebt) != -3000 || b.Leg(LegResidual) != 0 {
+			t.Fatalf("bridge with %s first: %+v", txns[0].ID, b)
+		}
+		txns = append(txns[1:], txns[0])
+	}
+}
+
+// TestBuildBridgeCountsAnOverpaidCardAsMoneyOwned follows a card through zero: ledger.NetWorth
+// counts a credit balance in the household's favour, so the bridge has to end there too.
+func TestBuildBridgeCountsAnOverpaidCardAsMoneyOwned(t *testing.T) {
+	in := Input{
+		Accounts: []domain.Account{liabilityAcct("card", "Card", domain.TypeCreditCard, -10000)},
+		Txns:     []domain.Transaction{txn("t1", "card", 12, 25000, "Payment", "")},
+		Rates:    rates(), Since: since, Until: until,
+	}
+	b, err := BuildBridge(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b.StartMinor != -10000 || b.EndMinor != 15000 || b.Leg(LegDebtPaidDown) != 25000 || b.Leg(LegResidual) != 0 {
+		t.Fatalf("bridge: %+v", b)
+	}
+	report, err := Compute(in)
+	if err != nil || report.NetDeltaMinor != 25000 {
+		t.Fatalf("what changed: %+v, %v", report, err)
+	}
+}
+
+func TestBuildBridgeSaysWhatEachAccountDid(t *testing.T) {
+	euros := assetOfType("euros", "Euros", domain.TypeSavings, 0)
+	euros.Currency, euros.OpeningBalance = "EUR", money.New(100, "EUR")
+	custodial := assetOfType("custodial", "Custodial", domain.TypeInvestment, 700)
+	custodial.ExcludeFromNetWorth = true
+	inEuros := func(id string, day int, amount int64) domain.Transaction {
+		t := txn(id, "euros", day, 0, "", "")
+		t.Amount = money.New(amount, "EUR")
+		return t
+	}
+	later := txn("later", "card", 12, 999, "", "")
+	later.Date = until
+	b, err := BuildBridge(Input{
+		Accounts: []domain.Account{euros, custodial, liabilityAcct("card", "Card", domain.TypeCreditCard, 500)},
+		Txns: []domain.Transaction{
+			adj(inEuros("said", 13, 7)), inEuros("moved", 13, 11), inEuros("early", 12, 3),
+			txn("market", "custodial", 12, 30, "", ""), later,
+		},
+		Rates: currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.15})},
+		Since: since, Until: until, IsAdjustment: isAdjDesc,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []AccountMove{
+		{AccountID: "euros", Counted: true, Start: 115, End: 139, Adjusted: 8, Flow: 16, Stated: true},
+		{AccountID: "custodial", Start: 700, End: 730, Flow: 30},
+		{AccountID: "card", Counted: true, Start: -500, End: -500, Stated: true},
+	}
+	if !slices.Equal(b.Accounts, want) || b.StartMinor != -385 || b.EndMinor != -361 || b.Accounts[0].Move() != 24 {
+		t.Fatalf("got %+v", b)
+	}
+}
+
+func TestBuildBridgeRefusesWhatItCannotAddUp(t *testing.T) {
+	far := assetOfType("far", "Far", domain.TypeChecking, math.MaxInt64)
+	one := txn("one", "far", 12, 1, "", "")
+	foreign := one
+	foreign.Amount = money.New(1, "EUR")
+	unrated := assetOfType("unrated", "Unrated", domain.TypeChecking, 0)
+	unrated.Currency, unrated.OpeningBalance = "JPY", money.New(5, "JPY")
+	mixed := unrated
+	mixed.OpeningBalance = usd(5)
+	for name, tc := range map[string]struct {
+		account domain.Account
+		txn     domain.Transaction
+		want    error
+	}{
+		"too large":        {far, one, money.ErrOverflow},
+		"other currency":   {far, foreign, money.ErrCurrencyMismatch},
+		"no rate":          {unrated, domain.Transaction{}, currency.ErrUnknownRate},
+		"opening currency": {mixed, domain.Transaction{}, money.ErrCurrencyMismatch},
+	} {
+		b, err := BuildBridge(Input{Accounts: []domain.Account{tc.account}, Txns: []domain.Transaction{tc.txn}, Rates: rates(), Since: since, Until: until})
+		if !errors.Is(err, tc.want) || len(b.Legs) != 0 {
+			t.Errorf("%s: %+v, %v", name, b, err)
+		}
 	}
 }

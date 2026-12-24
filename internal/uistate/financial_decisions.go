@@ -176,24 +176,6 @@ func (c WidgetConfigs) For(id string) widgetcfg.Config {
 	return widgetcfg.Config{}
 }
 
-// WithField returns a deep copy of the configs with one widget's field set, so
-// callers can Set the atom without mutating the shared map.
-func (c WidgetConfigs) WithField(id, key, value string) WidgetConfigs {
-	out := make(WidgetConfigs, len(c)+1)
-	for wid, cfg := range c {
-		nc := make(widgetcfg.Config, len(cfg))
-		for k, v := range cfg {
-			nc[k] = v
-		}
-		out[wid] = nc
-	}
-	if out[id] == nil {
-		out[id] = widgetcfg.Config{}
-	}
-	out[id][key] = value
-	return out
-}
-
 // ParseSubsDetectPrefs keeps stored filters and sensitivity distinct from their
 // effective detector interpretation (MinOccurrencesOrDefault).
 func ParseSubsDetectPrefs(raw string) (SubsDetectPrefs, error) {

@@ -3,25 +3,15 @@
 package appstate
 
 import (
-	"encoding/json"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/accountview"
 	"github.com/monstercameron/CashFlux/internal/acctproject"
-	"github.com/monstercameron/CashFlux/internal/docexpiry"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/emergencypack"
-	"github.com/monstercameron/CashFlux/internal/id"
 	"github.com/monstercameron/CashFlux/internal/ledger"
-	"github.com/monstercameron/CashFlux/internal/store"
 )
-
-// docExpiryTaskKey is the Task.Custom key under which a document-expiry reminder
-// task records its stable docexpiry.Reminder key, so the reconcile can find and
-// auto-resolve it later (AC17 ⇄ XC8).
-const docExpiryTaskKey = "docExpiryKey"
 
 // --- AC10: institution directory ---
 
@@ -37,71 +27,6 @@ func (a *App) Institutions() []domain.Institution {
 		a.logErr("institutions", err)
 		return v
 	})
-}
-
-// PutInstitution upserts an institution (needs an ID and a name).
-func (a *App) PutInstitution(in domain.Institution) error {
-	if err := a.roleGuard(); err != nil {
-		return err
-	}
-	if in.ID == "" {
-		return fmt.Errorf("appstate: institution needs an id")
-	}
-	if strings.TrimSpace(in.Name) == "" {
-		return fmt.Errorf("appstate: institution needs a name")
-	}
-	if err := a.store.PutInstitution(in); err != nil {
-		return err
-	}
-	a.log.Info("institution saved", "id", in.ID)
-	return nil
-}
-
-// DeleteInstitution removes an institution and reassigns every account that
-// referenced it back to no-institution (AC10 reassign-on-delete). Only the accounts that
-// actually changed are written, in the same commit as the institution's removal, so a
-// failure leaves both the accounts and the institution as they were.
-func (a *App) DeleteInstitution(instID string) error {
-	if err := a.roleGuard(); err != nil {
-		return err
-	}
-	accounts, err := a.AccountsChecked()
-	if err != nil {
-		return fmt.Errorf("appstate: delete institution: %w", err)
-	}
-	original := make(map[string]domain.Account, len(accounts))
-	for _, acc := range accounts {
-		original[acc.ID] = acc
-	}
-	var changes []store.RecordChange
-	for _, acc := range domain.ReassignAccountsOnInstitutionDelete(accounts, instID) {
-		before, err := json.Marshal(original[acc.ID])
-		if err != nil {
-			return fmt.Errorf("appstate: encode account %q: %w", acc.ID, err)
-		}
-		after, err := json.Marshal(acc)
-		if err != nil {
-			return fmt.Errorf("appstate: encode reassigned account %q: %w", acc.ID, err)
-		}
-		changes = append(changes, store.RecordChange{Table: "accounts", ID: acc.ID, Before: before, After: after})
-	}
-	reassigned := len(changes)
-	inst, found, err := a.store.GetInstitution(instID)
-	if err != nil {
-		return fmt.Errorf("appstate: read institution %q: %w", instID, err)
-	}
-	if found {
-		before, err := json.Marshal(inst)
-		if err != nil {
-			return fmt.Errorf("appstate: encode institution %q: %w", instID, err)
-		}
-		changes = append(changes, store.RecordChange{Table: "institutions", ID: instID, Before: before})
-	}
-	if err := a.store.ReplayChanges(changes); err != nil {
-		return fmt.Errorf("appstate: delete institution %q: %w", instID, err)
-	}
-	a.log.Info("entity deleted", "entity", "institution", "id", instID, "existed", found, "reassigned", reassigned)
-	return nil
 }
 
 // --- AC13: projected balance on the row ---
@@ -144,67 +69,6 @@ func (a *App) ProjectAccount(accountID string, asOf time.Time, horizonDays int) 
 		return acctproject.Projection{}, fmt.Errorf("appstate: project account %s recurring flows: %w", accountID, err)
 	}
 	return accountview.PrepareProjectionInputs(withoutServices(recurring)).ProjectFor(acc, bal, asOf, horizonDays)
-}
-
-// --- AC17: document expiry reminders (reconciled against tasks) ---
-
-// ReconcileDocExpiryTasks brings the document-renewal reminder tasks in line with
-// the account documents as of `now`: it creates a to-do for any due, not-yet-tracked
-// document expiry (AC17), and auto-resolves (completes) any existing reminder whose
-// document has been renewed by a newer same-label document or had its expiry cleared
-// (the XC8 self-resolving pattern). It is safe to call on every document mutation;
-// it never spawns duplicates. Returns the number of tasks created and resolved.
-func (a *App) ReconcileDocExpiryTasks(now time.Time, leadDays int) (created, resolved int, err error) {
-	active := docexpiry.ActiveKeys(a.Accounts(), leadDays, now)
-
-	existing := map[string]domain.Task{}
-	for _, t := range a.Tasks() {
-		if k, _ := t.Custom[docExpiryTaskKey].(string); k != "" {
-			existing[k] = t
-		}
-	}
-
-	// Resolve reminders whose document no longer needs one (renewed or expiry cleared).
-	for k, t := range existing {
-		if _, ok := active[k]; ok {
-			continue
-		}
-		if t.Status == domain.StatusDone {
-			continue
-		}
-		if e := a.CompleteTask(t.ID, id.New(), now); e != nil {
-			return created, resolved, fmt.Errorf("appstate: resolve doc-expiry task: %w", e)
-		}
-		resolved++
-	}
-
-	// Create tasks for newly-due reminders we are not already tracking.
-	for k, r := range active {
-		if _, ok := existing[k]; ok {
-			continue
-		}
-		title := "Renew " + r.Label
-		if strings.TrimSpace(r.Label) == "" {
-			title = "Renew a document"
-		}
-		t := domain.Task{
-			ID:          id.New(),
-			Title:       title,
-			Notes:       "This document is coming up for renewal. It will clear itself when you file a newer version.",
-			Due:         r.ExpiresAt,
-			Status:      domain.StatusOpen,
-			Priority:    domain.PriorityMedium,
-			Source:      domain.SourceNudge,
-			RelatedType: domain.RelatedAccount,
-			RelatedID:   r.AccountID,
-			Custom:      map[string]any{docExpiryTaskKey: k},
-		}
-		if e := a.PutTask(t); e != nil {
-			return created, resolved, fmt.Errorf("appstate: create doc-expiry task: %w", e)
-		}
-		created++
-	}
-	return created, resolved, nil
 }
 
 // --- AC16: estate emergency pack ---

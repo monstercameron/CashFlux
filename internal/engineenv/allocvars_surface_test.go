@@ -50,6 +50,25 @@ func TestAddAllocVars(t *testing.T) {
 	}
 }
 
+func TestAddAllocVarsDebtGoalCountsOnce(t *testing.T) {
+	now := time.Date(2026, 7, 15, 12, 0, 0, 0, time.UTC)
+	usd := func(minor int64) money.Money { return money.New(minor, "USD") }
+	accts := []domain.Account{
+		{ID: "car", Name: "Car loan", Class: domain.ClassLiability, Type: domain.TypeLoan, Currency: "USD", InterestRateAPR: domain.APR(6), OpeningBalance: usd(-1_200_00)},
+		{ID: "sofa", Name: "Sofa loan", Class: domain.ClassLiability, Type: domain.TypeLoan, Currency: "USD", InterestRateAPR: domain.APR(0), OpeningBalance: usd(-500_00)},
+	}
+	goals := []domain.Goal{
+		{ID: "g-car", Name: "Pay off car loan", AccountID: "car", TargetAmount: usd(1_200_00)},
+		{ID: "g-sofa", Name: "Pay off sofa loan", AccountID: "sofa", TargetAmount: usd(500_00)},
+		{ID: "g-trip", Name: "Trip", TargetAmount: usd(900_00)},
+	}
+	vars := Vars(Data{Accounts: accts, Goals: goals, Rates: currency.Rates{Base: "USD"}, Now: now})
+	// car + g-car = 1, sofa (0% with payoff goal) + g-sofa = 1, g-trip = 1 -> 3.
+	if got := vars["alloc_destination_count"]; got != 3 {
+		t.Errorf("alloc_destination_count = %v, want 3", got)
+	}
+}
+
 func TestAddAllocVarsEmptyPlan(t *testing.T) {
 	vars := Vars(Data{Rates: currency.Rates{Base: "USD"}, Now: time.Now()})
 	// An empty plan floors cleanly at zero (no divide-by-zero on reserved%).

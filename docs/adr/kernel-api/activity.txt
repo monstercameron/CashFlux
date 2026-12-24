@@ -1,0 +1,313 @@
+The exported API of internal/kernel/activity. Written by: go run ./tools/kernelgate -update
+
+const Account
+const Accounts
+const Added
+const AnySource
+const AnythingElse
+const App
+const Assistant
+const Bill
+const Bills
+const Books
+const Budget
+const Budgets
+const ByAssistant
+const ByHand
+const ByImport
+const ByItself
+const ByRule
+const ByWorkflow
+const Categories
+const Category
+const Changed
+const ChangedSince
+const CustomPage
+const EarlierVersion
+const Empty
+const Event
+const Everything
+const FieldAccount
+const FieldAmount
+const FieldArchived
+const FieldBalance
+const FieldCategory
+const FieldCleared
+const FieldCreditLimit
+const FieldCurrency
+const FieldDay
+const FieldDone
+const FieldDue
+const FieldEvent
+const FieldExchange
+const FieldInReports
+const FieldMember
+const FieldMinimum
+const FieldName
+const FieldNote
+const FieldOpening
+const FieldPayee
+const FieldPeriod
+const FieldPriority
+const FieldRate
+const FieldRepeats
+const FieldRole
+const FieldSplit
+const FieldTags
+const FieldTarget
+const FieldTargetDay
+const FieldToAccount
+const File
+const Files
+const Fixed
+const Goal
+const Goals
+const Hand
+const Household
+const Import
+const InUse
+const Member
+const Mixed
+const Never
+const NotAllowed
+const NotBlocked
+const OneRecord
+const OnlyOne
+const OnlyYou
+const Other
+const Others
+const Possible
+const ProblemBlocked
+const PutBack
+const Quiet
+const Removed
+const Reversal
+const Rule
+const Rules
+const Setting
+const ToDo
+const ToDos
+const TooOld
+const Transaction
+const Transactions
+const Unavailable
+const Undid
+const Undone
+const UndoneForGood
+const Unsigned
+const Workflow
+func Invariants() []kernel.Hook
+func New(k *kernel.Kernel) API
+func Reactions() []kernel.Hook
+type API interface {
+// Page returns the changes that match the view, newest first. A member or a record nobody
+// knows matches nothing.
+Page(ctx context.Context, view View) (Page, error)
+// Change returns everything about one change, or kernel.ErrNotFound.
+Change(ctx context.Context, changeID string) (Details, error)
+// Plan works out what undoing a change would do today, or putting it back when it was undone.
+// It writes nothing. An unknown id gives kernel.ErrNotFound. A change whose State is neither
+// Possible nor Undone gives a plan that is Blocked.
+Plan(ctx context.Context, changeID string) (Plan, error)
+// Undo does what Plan said, in one commit that is a change of its own in the history. stamp is
+// the plan's: when the plan would come out differently by now, nothing is written and the error
+// is kernel.ErrConflict. A plan that is Blocked gives a kernel.InvalidError with ProblemBlocked.
+// Whoever may not run the command that made the change, or one of those in Plan.Also, gets
+// kernel.ErrForbidden. The other rules of the books hold as for every command.
+Undo(ctx context.Context, changeID string, stamp kernel.Stamp) (kernel.Receipt, error)
+}
+type Action string
+type Balance struct {
+AccountID, Accountstring
+// Now and After are in the currency of the account. When Owed is true they are what is owed,
+// and not negative.
+Now, Aftermoney.Money
+Owedbool
+// TypedIn is the day the balance was last typed in by hand, when that was after the change.
+// Undoing makes such a balance differ from what was typed.
+TypedIntime.Time
+}
+type Case string
+type Change struct {
+IDstring
+// Command is its name, such as "budgets.cover". It is empty for earlier versions.
+Commandstring
+// At is when it was made, in the household's time zone, and Day the day that falls on. On a
+// change that arrived by sync they are those of the device that made it. At is zero when only the
+// day is known, and both are when not even that is.
+At, Daytime.Time
+// By is the member it belongs to as described at View.MemberID, or nobody. Nobody can also mean
+// that it is not known: say nothing about who it was then.
+ByPerson
+SourceSource
+ActionAction
+// Kind and Name are those of the record the change was about: the one its command wrote first.
+// Name is as it was afterwards, or before when the record was removed. It is empty when the
+// record has none, such as a setting. For earlier versions it is the text they recorded.
+//
+// Putting a payment into an event, or taking it out, changes the payment, and so does linking it
+// with a refund, an order or a due date. When a command did nothing else, Kind is Transaction,
+// Action is Changed and Name is what the payment is called today.
+KindKind
+Namestring
+// Records is how many records of that kind it changed, at least 1.
+Recordsint
+// Fields are the named details of that record that changed, the most telling first: an amount
+// before a note. There is at most one here and FieldCount says how many there are.
+Fields[]Field
+FieldCountint
+StateState
+// Final is the copy key of the sentence that says why its command has no undo and what to do
+// instead. It is empty unless State is Fixed, and also when only its values are missing.
+Finalstring
+// Undone says who undid it, and is nil unless State is Undone or UndoneForGood.
+Undone*Undoing
+}
+type Day struct {
+Daytime.Time
+Changes[]Change
+}
+type DayCount struct {
+Daytime.Time
+Count, Mineint
+}
+type Details struct {
+ChangeChange
+// Today is the household's day.
+Todaytime.Time
+// Open is the record the change was about, or nothing when it no longer exists.
+OpenRef
+// Fields are all named details that changed, in the order described at Change, and OtherFields
+// how many more there were without a name.
+Fields[]Field
+OtherFieldsint
+// Records are the other records it changed, 20 at most, in the order they were written.
+// MoreRecords is how many there are beyond them.
+Records[]Item
+MoreRecordsint
+// Reversed is the id of the change it undid or put back, for State Reversal.
+Reversedstring
+// Later are the changes to the same record since, newest first, 20 at most.
+Later[]Change
+}
+type Field struct {
+KeyFieldKey
+Now, Beforeany
+}
+type FieldKey string
+type Group string
+type Item struct {
+IDstring
+ActionAction
+KindKind
+Namestring
+Fields[]Field
+}
+type Kind string
+type Opening struct {
+CaseCase
+// Count is the changes of today, or for OneRecord all that are kept. Undoing counts as a change.
+Countint
+// Mine is how many of them the active member made. It is 0 for Unsigned, where nobody knows.
+Mineint
+// Person is who made all of them for OnlyOne. For Quiet and Never it is the member of the view,
+// or nobody.
+PersonPerson
+// LastDay is the day of the newest change, for Quiet and OneRecord.
+LastDaytime.Time
+// Record is the name of the record of the view, for OneRecord and Never.
+Recordstring
+}
+type Page struct {
+// Today is the household's day, for writing days as "Friday".
+Todaytime.Time
+// CanEdit is false for a member who may only look.
+CanEditbool
+// Members are the household's members in its own order, for the filter.
+Members[]Person
+OpeningOpening
+// Days holds the changes, newest first. Changes without a date, which only earlier versions
+// recorded, stand last under the zero day.
+Days[]Day
+// Matching is how many changes match the view, whether or not they are in Days.
+Matchingint
+// HasOlder reports that a larger Limit would return more.
+HasOlderbool
+// Lately counts the changes of each of the last 28 days, oldest first, today last. They match the
+// view except its Day, Days and Limit, so a day has as many changes here as in Days for that View.Day.
+Lately[]DayCount
+}
+type Person struct {
+ID, Namestring
+// You marks the active member.
+Youbool
+}
+type Plan struct {
+// Stamp goes back to Undo.
+Stampkernel.Stamp
+ChangeChange
+// PutsBack is true when the change was undone, so Undo puts it back.
+PutsBackbool
+// Today is the household's day.
+Todaytime.Time
+// Effect is what happens to the record the change was about: Removed, Added when it comes back,
+// or Changed. Records is how many records of all kinds are written.
+EffectAction
+Recordsint
+// Fields are the named details of that record that will differ. Now is the value of today and
+// Before the one it gets.
+Fields[]Field
+// Also are the changes that go with it, newest first. When undoing they are every later change,
+// not yet undone, that wrote one of the same records or points to a record that would be gone,
+// and so on from those. When putting back they are the changes that were undone together with it.
+Also[]Change
+// Balances are the accounts whose balance of today becomes different, in the order of Accounts.
+// Transactions dated after today change none. Unknown are the names of the accounts among them
+// whose balance cannot be worked out.
+Balances[]Balance
+Unknown[]string
+// Reopens are the statements that have to be matched again, because a transaction matched with
+// them changes.
+Reopens[]Statement
+// Blocked says why Undo would refuse, or is NotBlocked. BlockedBy is the name of the record or
+// change in the way, or empty when there is none to name.
+BlockedReason
+BlockedBystring
+}
+type Reason string
+type Ref struct {
+KindKind
+IDstring
+}
+type Source string
+type SourceGroup string
+type State string
+type Statement struct {
+AccountID, Accountstring
+Daytime.Time
+}
+type Undoing struct {
+ByPerson
+At, Daytime.Time
+}
+type View struct {
+// MemberID keeps the changes this member made, the ones the assistant made for them and the
+// files they brought in. Rules, workflows and upkeep belong to no member.
+MemberIDstring
+// Record keeps the changes to one record, whatever else they changed. For a category it
+// includes its subcategories.
+RecordRef
+// Search is looked for in the names of all records a change touched, without regard to capitals
+// and accents, and in the text of changes recorded by earlier versions.
+Searchstring
+GroupGroup
+SourceSourceGroup
+// Days keeps the last days of the household's calendar, today included: 1 is today. 0 keeps all.
+Daysint
+// Day keeps the changes of one day of the household's calendar, and zero keeps all. Nothing matches a
+// day on which nobody changed anything.
+Daytime.Time
+// Limit is how many changes to return at least, when there are that many. The last day is never
+// cut in half, so there can be more. 0 means 50.
+Limitint
+}

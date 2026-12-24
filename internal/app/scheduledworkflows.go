@@ -5,88 +5,68 @@
 package app
 
 import (
-	"time"
+	"context"
+	"errors"
+	"log/slog"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
+	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 )
 
-// runDueScheduledWorkflowsOnBoot runs every enabled scheduled workflow whose
-// NextRun has passed as of boot time, advances each schedule, and forces an
-// immediate re-save so the advanced NextRun survives a reload.
+// runDueScheduledWorkflowsOnBoot does the work whose day has come since the app last ran: workflows
+// on a schedule and those that wait for a bill, what workflows left to do, sinking funds and the
+// monthly transfers.
 func runDueScheduledWorkflowsOnBoot() {
 	app := appstate.Default
 	if app == nil || bootFinancialJobsPaused() {
 		return
 	}
-	now := time.Now()
-	n, err := app.RunDueScheduledWorkflows(now)
-	if err != nil {
-		app.Log().Error("boot run of due scheduled workflows failed", "err", err)
-		return
-	}
-	if n > 0 {
-		app.Log().Info("ran due scheduled workflows on boot", "count", n)
-		if resaveDataset != nil {
-			resaveDataset()
-		}
-	}
+	runDueWorkflows(app)
 
-	nf, err := app.RunDueFundAccruals(now)
-	if err != nil {
-		app.Log().Error("boot run of sinking-fund accruals failed", "err", err)
-		return
-	}
-	if nf > 0 {
-		app.Log().Info("auto-accrued sinking funds on boot", "count", nf)
-		if resaveDataset != nil {
-			resaveDataset()
-		}
-	}
+	runMonthlyTransfers()
+}
 
-	// C184: monthly surplus sweep — move leftover balance above the configured
-	// buffer from the source account to the savings destination, once per month.
-	p := uistate.LoadPrefs()
-	cfg := appstate.SweepConfigFromPrefs(p)
-	ns, updatedPrefs, err := app.RunDueSweeps(now, cfg, p)
-	if err != nil {
-		app.Log().Error("boot run of surplus sweep failed", "err", err)
-		return
+// runDueWorkflows carries out what is due and any errand the app was closed on. A person who may not
+// change records leaves both to the next one.
+func runDueWorkflows(app *appstate.App) {
+	host, err := uistate.Kernel()
+	if err == nil {
+		_, err = host.OldWorkflows.RunDue(context.Background())
 	}
-	if ns > 0 {
-		app.Log().Info("surplus sweep executed on boot", "count", ns)
-		// Persist the updated SweepLastPeriod guard so the sweep doesn't repeat
-		// in this calendar month even after a reload.
-		uistate.PersistPrefs(updatedPrefs)
-		if resaveDataset != nil {
-			resaveDataset()
-		}
+	if err == nil {
+		err = apphost.Automations(app, host).DoErrands(context.Background())
 	}
-
-	// C183: monthly round-up batch — sum each expense's round-up delta over
-	// the calendar month and move the total to savings in one transfer, once
-	// per month.
-	nr, updatedPrefs2, err := app.RunDueRoundUps(now, updatedPrefs)
-	if err != nil {
-		app.Log().Error("boot run of round-up batch failed", "err", err)
-		return
-	}
-	if nr > 0 {
-		app.Log().Info("round-up batch executed on boot", "count", nr)
-		// Persist the updated RoundUpLastPeriod guard.
-		uistate.PersistPrefs(updatedPrefs2)
-		if resaveDataset != nil {
-			resaveDataset()
-		}
+	if err != nil && !errors.Is(err, kernel.ErrForbidden) {
+		slog.Error("boot: due workflows", "err", err)
 	}
 }
 
-// fireBillDueTriggerOnBoot fires bill-due workflows once on startup if any
-// recurring item is currently on or past its due date.
-func fireBillDueTriggerOnBoot() {
-	app := appstate.Default
-	if app == nil || bootFinancialJobsPaused() {
+// runMonthlyTransfers moves the surplus and last month's round-ups, each at most once a month. A
+// person who may not change records starts no transfer. Any other reason why one did not run is shown.
+func runMonthlyTransfers() {
+	host, err := uistate.Kernel()
+	if err != nil {
+		slog.Error("boot: monthly transfers", "err", err)
 		return
 	}
-	app.FireBillDueTrigger(time.Now())
+	for _, run := range []struct {
+		move        func(context.Context, string) (accounts.AutomaticMove, error)
+		description string
+	}{
+		{host.Accounts.RunMonthlySweep, "workflows.sweepTransfer"},
+		{host.Accounts.RunMonthlyRoundUp, "workflows.roundUpTransfer"},
+	} {
+		moved, err := run.move(context.Background(), uistate.T(run.description))
+		switch {
+		case errors.Is(err, kernel.ErrForbidden):
+		case err != nil:
+			slog.Error("boot: monthly transfer", "err", err)
+			uistate.PostNotice(uistate.KernelProblem(err), true)
+		case moved.Changed() && resaveDataset != nil:
+			resaveDataset()
+		}
+	}
 }

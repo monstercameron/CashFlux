@@ -17,16 +17,15 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
-// TimeKey identifies the current calendar day and the most recent goal deadline
-// or pause transition. The view can change at those exact times within a day.
+// TimeKey identifies the calendar day at the place of now and the most recent goal
+// deadline. The view can change when a deadline passes within a day. A pause ends
+// with a day at that place (domain.Goal.IsPaused), so the day covers it.
 // Stored goal changes must still invalidate the caller's data-revision key.
 func TimeKey(all []domain.Goal, now time.Time) string {
 	var transition time.Time
 	for _, g := range all {
-		for _, at := range [...]time.Time{g.TargetDate, g.PausedUntil} {
-			if !at.After(now) && at.After(transition) {
-				transition = at
-			}
+		if at := g.TargetDate; !at.After(now) && at.After(transition) {
+			transition = at
 		}
 	}
 	return now.Format("2006-01-02") + "|" + transition.UTC().Format(time.RFC3339Nano)
@@ -239,7 +238,8 @@ func healthFromRows(all []domain.Goal, rows map[string]RowModel, txns []domain.T
 	}
 	var needs []need
 	for _, g := range all {
-		if g.Archived || !g.IsFinancial() {
+		// A day that passed, or that comes before the end of the pause, leaves nothing to keep pace with.
+		if g.Archived || !g.IsFinancial() || !g.TargetDate.After(goals.SavingFrom(g, now)) {
 			continue
 		}
 		e := rows[g.ID].Evaluation

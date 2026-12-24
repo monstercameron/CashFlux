@@ -1,0 +1,142 @@
+// SPDX-License-Identifier: MIT
+
+package recurring
+
+import (
+	"context"
+	"slices"
+	"time"
+
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+	"github.com/monstercameron/GoWebFrameWerks/validate"
+
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
+
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
+	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
+)
+
+// payment is what somebody says about one due date. The amount is above zero.
+type payment struct {
+	amount  *money.Money
+	on      time.Time
+	account string
+	// books adds it to the transactions. Without it the due date only counts as paid.
+	books bool
+}
+
+// asked is the due date the address asks to pay: the one of its day, or else the one to act on.
+func (p *page) asked(d recurring.Detail) *recurring.Due {
+	day, err := time.Parse(time.DateOnly, p.rc.PeekQuery(dueKey))
+	if err != nil {
+		return d.Bill
+	}
+	if d.Bill != nil && d.Bill.Day.Equal(day) {
+		return d.Bill
+	}
+	if i := slices.IndexFunc(d.Ahead, func(due recurring.Due) bool { return due.Day.Equal(day) }); i >= 0 {
+		return &d.Ahead[i]
+	}
+	return d.Bill
+}
+
+// payment asks what was paid. A minimum payment is a transfer to the debt, and what has nothing left
+// to pay is shown as it is.
+func (p *page) payment(ctx context.Context, loaded record) h.Node {
+	due := p.asked(loaded.detail)
+	if due == nil || due.Way == "" || due.Way == recurring.PayTransfer {
+		return p.subject(ctx, loaded.panel)
+	}
+	accounts := loaded.choices.Accounts
+	start := payment{on: p.data.Peek().Today, books: true}
+	if expected, err := due.Amount.AbsChecked(); err == nil {
+		start.amount = &expected
+	}
+	if currencyOf(accounts, due.AccountID) != "" {
+		start.paidFrom(accounts, due.AccountID)
+	}
+	saved := kit.Lit(i18n.T(ctx, "web.recurring.did.marked", i18n.Str("name", due.Name)))
+	if isIncome(*due) {
+		saved = kit.Lit(i18n.T(ctx, "web.recurring.did.received", i18n.Str("name", due.Name)))
+	}
+	when := design.Day(ctx, due.Day, p.data.Peek().Today)
+	return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
+		func(ctx context.Context) h.Node {
+			return says(ctx, rx.Const([]design.Sentence{design.Say("web.recurring.pay.says", design.Word("amount", size(due.Amount)), design.Word("day", when))}))
+		},
+		func(ctx context.Context) h.Node {
+			return design.Editor(ctx, design.EditorOpts[payment]{
+				Initial: start, Close: p.close, SaveLabel: kit.Msg("web.recurring.do.record"), Saved: saved,
+				Fields: func(m *validate.TypedForm[payment]) []widgets.FormField[payment] { return payFields(m, *due, accounts) },
+				Save: func(ctx context.Context, pay payment) (kernel.Receipt, error) {
+					if !pay.books {
+						return p.area.MarkPaid(ctx, due.BillID, due.Day)
+					}
+					out := recurring.Payment{ID: due.ItemID, Due: due.Day, On: pay.on, AccountID: pay.account}
+					if pay.amount != nil {
+						out.Amount = *pay.amount
+					}
+					return p.book(ctx, due.Name, out)
+				},
+			})
+		},
+	}})
+}
+
+// paidFrom chooses the account. The expected amount means nothing in another currency.
+func (p *payment) paidFrom(accounts []recurring.Choice, id string) {
+	p.account = id
+	if code := currencyOf(accounts, id); p.amount != nil && code != "" && p.amount.Currency != code {
+		p.amount = nil
+	}
+}
+
+func currencyOf(accounts []recurring.Choice, id string) string {
+	for _, account := range accounts {
+		if account.ID == id {
+			return account.Currency
+		}
+	}
+	return ""
+}
+
+func payFields(m *validate.TypedForm[payment], due recurring.Due, accounts []recurring.Choice) []widgets.FormField[payment] {
+	on, from := "web.recurring.pay.on", "web.recurring.item.account"
+	if isIncome(due) {
+		on, from = "web.recurring.pay.came", "web.recurring.item.into"
+	}
+	notBooked := func(t *rx.Track, _ func(string) string) bool { return !m.Value(t).books }
+	out := []widgets.FormField[payment]{
+		design.AmountInput(m, widgets.Field{Name: "amount", Label: kit.Msg("web.recurring.form.amount"), Required: true, Hidden: notBooked},
+			func(p payment) *money.Money { return p.amount }, func(p *payment, v *money.Money) { p.amount = v },
+			func(p payment) string {
+				if code := currencyOf(accounts, p.account); code != "" {
+					return code
+				}
+				return due.Amount.Currency
+			}),
+		design.DayInput(m, widgets.Field{Name: "on", Label: kit.Msg(on), Required: true, Hidden: notBooked},
+			func(p payment) time.Time { return p.on }, func(p *payment, v time.Time) { p.on = v }),
+		design.PickInput(m, widgets.Field{Name: "account", Label: kit.Msg(from), Required: true, Hidden: notBooked},
+			func(p payment) string { return p.account }, func(p *payment, v string) { p.paidFrom(accounts, v) },
+			func(context.Context, payment) ([]kit.Option, error) { return optionsOf(accounts), nil }),
+	}
+	if due.BillID != "" {
+		out = append(out, design.SwitchInput(m, widgets.Field{Name: "books", Label: kit.Msg("web.recurring.pay.book"), Help: kit.Msg("web.recurring.pay.bookHelp")},
+			func(p payment) bool { return p.books }, func(p *payment, v bool) { p.books = v }))
+	}
+	return out
+}
+
+func optionsOf(choices []recurring.Choice) []kit.Option {
+	out := make([]kit.Option, len(choices))
+	for i, choice := range choices {
+		out[i] = kit.Option{Value: choice.ID, Label: kit.Lit(choice.Name)}
+	}
+	return out
+}

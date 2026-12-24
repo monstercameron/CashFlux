@@ -71,7 +71,7 @@ func TestSetupMoneyInputsRejectInvalidWithoutWritingOrAdvancing(t *testing.T) {
 	byTestID(f, "form", "setup-account-form").Dispatch("onsubmit", render.Event{})
 	f.Stabilize()
 	accounts := a.Accounts()
-	if len(accounts) != 1 || accounts[0].OpeningBalance.Amount != 201 || accounts[0].Class != domain.ClassLiability {
+	if len(accounts) != 1 || accounts[0].OpeningBalance.Amount != -201 || accounts[0].LiabilitySign != domain.LiabilityNegativeOwed || accounts[0].Class != domain.ClassLiability {
 		t.Fatalf("valid liability setup result = %+v", accounts)
 	}
 }

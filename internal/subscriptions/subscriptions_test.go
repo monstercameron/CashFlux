@@ -47,6 +47,24 @@ func TestDetectMonthly(t *testing.T) {
 	}
 }
 
+// Charged on the last day of a month, it renews on the last day of the next one, not some days into the one
+// after that.
+func TestTheNextRenewalStaysInItsMonth(t *testing.T) {
+	for _, tc := range []struct{ first, second, last, next time.Time }{
+		{d(2025, time.November, 30), d(2025, time.December, 31), d(2026, time.January, 31), d(2026, time.February, 28)},
+		{d(2026, time.March, 31), d(2026, time.April, 30), d(2026, time.May, 31), d(2026, time.June, 30)},
+		{d(2022, time.February, 28), d(2023, time.February, 28), d(2024, time.February, 29), d(2025, time.February, 28)},
+	} {
+		subs, err := Detect([]domain.Transaction{charge("Storage", 299, tc.first), charge("Storage", 299, tc.second), charge("Storage", 299, tc.last)}, usd(), 2)
+		if err != nil || len(subs) != 1 {
+			t.Fatalf("got %+v, %v", subs, err)
+		}
+		if !subs[0].NextRenewal.Equal(tc.next) {
+			t.Errorf("after %s it renews on %s, want %s", tc.last.Format("2006-01-02"), subs[0].NextRenewal.Format("2006-01-02"), tc.next.Format("2006-01-02"))
+		}
+	}
+}
+
 // TestDetectMergesPriceChange guards C165: a merchant whose price changed mid-run
 // must collapse to ONE subscription (grouped by name, not name+amount), using the
 // most-recent charge as the current price, with the count spanning all charges.

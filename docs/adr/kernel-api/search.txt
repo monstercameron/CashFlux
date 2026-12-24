@@ -1,0 +1,25 @@
+The exported API of internal/kernel/search. Written by: go run ./tools/kernelgate -update
+
+const Account
+const Bill
+const Budget
+const Category
+const Event
+const Goal
+const Task
+func Kinds() []Kind
+func Match(name, others, query string) bool
+func New(k *kernel.Kernel) API
+type API interface {
+// Names returns every record that has a name, in the order of the Kind constants. Within a kind
+// those in use come first, each part in the order of the alphabet.
+Names(ctx context.Context) ([]Named, error)
+}
+type Kind string
+type Named struct {
+KindKind
+IDstring
+Namestring
+// Closed is true for an account and a goal that somebody put away.
+Closedbool
+}

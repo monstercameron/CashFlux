@@ -108,6 +108,16 @@ func AddAgentCost(conversationID string, tokens int, costUSD float64, hasCost bo
 	bumpAgentTally()
 }
 
+// ResetAgentCost clears the in-memory cost/token tally for a conversation so it can
+// be rebuilt from persisted messages on reload without double-counting.
+func ResetAgentCost(conversationID string) {
+	if conversationID == "" {
+		return
+	}
+	delete(agentTallies, conversationID)
+	bumpAgentTally()
+}
+
 // AgentReceiptSummary returns the one-line cumulative receipt for a conversation
 // ("This chat: …"), or "" when the agent has made no changes and spent nothing.
 func AgentReceiptSummary(conversationID string) string {

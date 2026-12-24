@@ -3,7 +3,6 @@
 package appstate
 
 import (
-	"reflect"
 	"slices"
 	"sort"
 	"testing"
@@ -42,10 +41,10 @@ func TestWorkflowVariableNamesForMatchesActualTransactionContext(t *testing.T) {
 		Amount: money.New(-500, "USD"), Custom: map[string]any{"tip": float64(5)}}); err != nil {
 		t.Fatal(err)
 	}
-	ctx := a.txnContext(txn)
+	ctx := a.newImportAutomationContext(nil).event(txn)
 	declared := a.WorkflowVariableNamesFor(workflow.TriggerTxnAdded)
-	if !sort.StringsAreSorted(declared) || !reflect.DeepEqual(a.WorkflowVariableNames(), declared) {
-		t.Fatal("trigger declaration/discovery union lost sorted compatibility")
+	if !sort.StringsAreSorted(declared) {
+		t.Fatal("the declared names are not sorted")
 	}
 	for _, name := range declared {
 		_, number := ctx.Vars[name]
@@ -105,7 +104,7 @@ func TestWorkflowVariableNamesForCannotBeSpoofedByReservedMolecule(t *testing.T)
 	if len(errs) > 0 {
 		t.Fatalf("advertised transaction condition still fails canonical compilation: %v", errs)
 	}
-	ctx := a.txnContext(domain.Transaction{ID: "t", Amount: money.New(-12345, "USD")})
+	ctx := a.newImportAutomationContext(nil).event(domain.Transaction{ID: "t", Amount: money.New(-12345, "USD")})
 	if ctx.Vars["txn_abs"] != 123.45 {
 		t.Fatal("reserved transaction context did not override colliding molecule")
 	}
@@ -114,7 +113,7 @@ func TestWorkflowVariableNamesForCannotBeSpoofedByReservedMolecule(t *testing.T)
 func TestTransactionContextDefinesOptionalStringsWhenLinksAreMissing(t *testing.T) {
 	a := newApp(t, false)
 	defer a.Store().Close()
-	ctx := a.txnContext(domain.Transaction{ID: "unlinked", Amount: money.New(-500, "USD")})
+	ctx := a.newImportAutomationContext(nil).event(domain.Transaction{ID: "unlinked", Amount: money.New(-500, "USD")})
 	for _, name := range []string{"txn_account", "txn_category"} {
 		value, exists := ctx.Strs[name]
 		if !exists || value != "" {

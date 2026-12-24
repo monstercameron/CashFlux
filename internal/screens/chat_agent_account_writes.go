@@ -6,6 +6,7 @@ package screens
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -16,7 +17,10 @@ import (
 	"github.com/monstercameron/CashFlux/internal/ai"
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/uistate"
 )
 
 type accountBalanceWriteArgs struct {
@@ -40,10 +44,17 @@ type accountTransferWriteArgs struct {
 }
 
 type accountWritePlan struct {
-	balance  *appstate.AccountReconciliationPreview
-	transfer *appstate.ExpectedTransferPreview
+	balance  *balanceWritePlan
+	transfer *accounts.Transfer
 	err      string
 	used     bool
+}
+
+// balanceWritePlan is one approved balance correction: what the person saw, and the update that is
+// refused when the balance is no longer the one they saw.
+type balanceWritePlan struct {
+	accounts.Balance
+	update accounts.BalanceUpdate
 }
 
 // agToolsAccountWrites returns preview-bound account reconciliation and transfer
@@ -92,12 +103,16 @@ func agToolsAccountWrites(app *appstate.App) []chatTool {
 				plans[keyOf(args)] = plan
 				return args, keyOf(args), plan
 			}
-			preview, err := app.PreviewAccountReconciliation(account.ID, minor, asOf)
+			update := accounts.BalanceUpdate{EntryID: kernel.NewID(), Target: money.New(minor, account.Currency), Day: asOf,
+				Description: uistate.T("accounts.balanceCheckpointDesc")}
 			plan := &accountWritePlan{}
-			if err != nil {
-				plan.err = err.Error()
-			} else {
-				plan.balance = &preview
+			if err := runAccounts(func(ctx context.Context, api accounts.API) error {
+				preview, err := api.PreviewBalance(ctx, account.ID, update)
+				update.Shown = &preview.Now
+				plan.balance = &balanceWritePlan{Balance: preview, update: update}
+				return err
+			}); err != nil {
+				plan = &accountWritePlan{err: uistate.KernelProblem(err)}
 			}
 			key := keyOf(args)
 			plans[key] = plan
@@ -105,8 +120,7 @@ func agToolsAccountWrites(app *appstate.App) []chatTool {
 		}
 		schema := json.RawMessage(`{"type":"object","properties":{"account_id":{"type":"string","description":"stable account ID; use this or an exact unique account name"},"account":{"type":"string","description":"exact unique account name; use this or account_id"},"balance":{"type":"string","description":"exact decimal amount in the account currency; for liabilities enter the positive amount still owed"},"as_of":{"type":"string","description":"optional exact YYYY-MM-DD date the statement balance was true"}},"required":["balance"],"additionalProperties":false}`)
 		return chatTool{
-			spec:    ai.FunctionTool("update_account_balance", "Reconcile one account to a statement balance. A liability balance is the positive amount still owed. This records an excluded balance checkpoint and does not rewrite the opening balance.", schema),
-			mutates: true,
+			spec: ai.FunctionTool("update_account_balance", "Reconcile one account to a statement balance. A liability balance is the positive amount still owed. This records an excluded balance checkpoint and does not rewrite the opening balance.", schema),
 			preview: func(raw json.RawMessage) string {
 				_, _, plan := prepare(raw)
 				if plan.err != "" {
@@ -130,19 +144,21 @@ func agToolsAccountWrites(app *appstate.App) []chatTool {
 					return "This approved change was already processed; no further change was made."
 				}
 				plan.used = true
-				checkpoint, err := app.CommitAccountReconciliation(*plan.balance, "Assistant balance checkpoint")
-				if err != nil {
-					return "No change made: " + err.Error()
+				name, day := plan.balance.Account, plan.balance.Day.Format("2006-01-02")
+				if plan.balance.Difference.IsZero() {
+					return fmt.Sprintf("%s already matches the entered balance; no ledger change was needed.", name)
 				}
-				if !plan.balance.NeedsAdjustment {
-					return fmt.Sprintf("%s already matches the entered balance; no ledger change was needed.", plan.balance.AccountName)
+				if err := runAccounts(func(ctx context.Context, api accounts.API) error {
+					_, err := api.SetBalance(ctx, plan.balance.AccountID, plan.balance.update)
+					return err
+				}); err != nil {
+					return "No change made: " + uistate.KernelProblem(err)
 				}
-				if checkpoint.ID == "" {
-					return fmt.Sprintf("Removed the prior balance checkpoint for %s as of %s; the account now matches the approved statement balance.",
-						plan.balance.AccountName, plan.balance.AsOf.Format("2006-01-02"))
+				if plan.balance.Entry.IsZero() {
+					return fmt.Sprintf("Removed the prior balance checkpoint for %s as of %s; the account now matches the approved statement balance.", name, day)
 				}
 				return fmt.Sprintf("Recorded the approved balance checkpoint for %s as of %s (%s). It is excluded from income and spending reports; the opening balance was left unchanged.%s",
-					plan.balance.AccountName, plan.balance.AsOf.Format("2006-01-02"), fmtMoney(checkpoint.Amount), openLink("/transactions", checkpoint.ID))
+					name, day, fmtMoney(plan.balance.Entry), openLink("/transactions", plan.balance.update.EntryID))
 			},
 		}
 	}
@@ -181,22 +197,34 @@ func agToolsAccountWrites(app *appstate.App) []chatTool {
 			if err != nil {
 				return args, "", storeAccountWriteError(plans, keyOf(args), err)
 			}
-			p := appstate.TransferParams{FromAccountID: from.ID, ToAccountID: to.ID, AmountMinor: amount,
-				ReceivedMinor: received, FeeMinor: fee, Date: date, Desc: strings.TrimSpace(args.Description),
-				OperationID: args.OperationID, Source: domain.TxnSourceAssistant}
-			preview, err := app.PreviewExpectedTransfer(p)
-			if err != nil {
-				return args, "", storeAccountWriteError(plans, keyOf(args), err)
+			request := accounts.Transfer{ID: args.OperationID, FromAccountID: from.ID, ToAccountID: to.ID,
+				Amount: money.New(amount, from.Currency), Day: date, Description: args.Description, Source: domain.TxnSourceAssistant}
+			if request.ID == "" {
+				request.ID = kernel.NewID()
 			}
-			plan := &accountWritePlan{transfer: &preview}
+			if received > 0 {
+				arrived := money.New(received, to.Currency)
+				request.Received = &arrived
+			}
+			if fee > 0 {
+				charged := money.New(fee, from.Currency)
+				request.Fee = &charged
+			}
+			if err := runAccounts(func(ctx context.Context, api accounts.API) error {
+				preview, err := api.PreviewTransfer(ctx, request)
+				request.Shown = &preview
+				return err
+			}); err != nil {
+				return args, "", storeAccountWritePlanError(plans, keyOf(args), uistate.KernelProblem(err))
+			}
+			plan := &accountWritePlan{transfer: &request}
 			key := keyOf(args)
 			plans[key] = plan
 			return args, key, plan
 		}
 		schema := json.RawMessage(`{"type":"object","properties":{"from_account_id":{"type":"string","description":"stable source account ID; use this or an exact unique source name"},"from_account":{"type":"string","description":"exact unique source account name; use this or from_account_id"},"to_account_id":{"type":"string","description":"stable destination account ID; use this or an exact unique destination name"},"to_account":{"type":"string","description":"exact unique destination account name; use this or to_account_id"},"amount":{"type":"string","description":"positive exact decimal amount in the source account currency"},"received_amount":{"type":"string","description":"optional positive exact amount received in the destination currency; required when a saved FX rate is unavailable"},"fee":{"type":"string","description":"optional exact nonnegative fee in the source currency"},"date":{"type":"string","description":"optional exact YYYY-MM-DD transfer date"},"description":{"type":"string","description":"optional transfer description"},"operation_id":{"type":"string","description":"optional stable idempotency key of at most 64 letters, numbers, hyphens, or underscores"}},"required":["amount"],"additionalProperties":false}`)
 		return chatTool{
-			spec:    ai.FunctionTool("add_transfer", "Move money between two accounts as one matched transfer. For different currencies, the preview uses the current saved exchange rate or the exact received amount you provide.", schema),
-			mutates: true,
+			spec: ai.FunctionTool("add_transfer", "Move money between two accounts as one matched transfer. For different currencies, the preview uses the current saved exchange rate or the exact received amount you provide.", schema),
 			preview: func(raw json.RawMessage) string {
 				_, _, plan := prepare(raw)
 				if plan.err != "" {
@@ -220,11 +248,14 @@ func agToolsAccountWrites(app *appstate.App) []chatTool {
 					return "This approved change was already processed; no further change was made."
 				}
 				plan.used = true
-				outID, _, err := app.CreateTransferPairExpected(*plan.transfer)
-				if err != nil {
-					return "No change made: " + err.Error()
+				var done accounts.Transferred
+				if err := runAccounts(func(ctx context.Context, api accounts.API) (err error) {
+					done, err = api.Transfer(ctx, *plan.transfer)
+					return err
+				}); err != nil {
+					return "No change made: " + uistate.KernelProblem(err)
 				}
-				return fmt.Sprintf("Recorded the approved transfer.%s", openLink("/transactions", outID))
+				return fmt.Sprintf("Recorded the approved transfer.%s", openLink("/transactions", done.OutID))
 			},
 		}
 	}
@@ -272,6 +303,18 @@ func parseAccountTransferWriteArgs(raw json.RawMessage) (accountTransferWriteArg
 		return args, err
 	}
 	return args, nil
+}
+
+func validTransferOperationID(s string) bool {
+	if len(s) > 64 {
+		return false
+	}
+	for _, c := range s {
+		if !((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '-' || c == '_') {
+			return false
+		}
+	}
+	return true
 }
 
 func decodeStrictAccountWriteArgs(raw json.RawMessage, dst any) error {
@@ -356,35 +399,32 @@ func parseOptionalTransferAmount(raw, code string, zeroAllowed bool) (int64, err
 	return minor, nil
 }
 
-func accountBalanceWritePreview(p appstate.AccountReconciliationPreview) string {
-	current := fmtMoney(money.New(p.CurrentStatedMinor, p.Currency))
-	target := fmtMoney(money.New(p.TargetStatedMinor, p.Currency))
-	if !p.NeedsAdjustment {
-		return fmt.Sprintf("%s already matches %s as of %s. No ledger change or timestamp update is needed.", p.AccountName, target, p.AsOf.Format("2006-01-02"))
+func accountBalanceWritePreview(p balanceWritePlan) string {
+	day := p.Day.Format("2006-01-02")
+	if p.Difference.IsZero() {
+		return fmt.Sprintf("%s already matches %s as of %s. No ledger change or timestamp update is needed.", p.Account, fmtMoney(p.Target), day)
 	}
-	change := fmtMoney(money.New(p.AdjustmentStatedMinor, p.Currency))
-	action := "add a balance checkpoint " + fmtMoney(money.New(p.CheckpointAmountMinor, p.Currency))
-	switch p.CheckpointAction {
-	case "replace":
-		action = fmt.Sprintf("replace %d prior checkpoint(s) with a balance checkpoint %s", p.CheckpointCount, fmtMoney(money.New(p.CheckpointAmountMinor, p.Currency)))
-	case "remove":
-		action = fmt.Sprintf("remove %d prior checkpoint(s) and add no new entry", p.CheckpointCount)
+	action := "add a balance checkpoint " + fmtMoney(p.Entry)
+	switch {
+	case p.Entry.IsZero():
+		action = fmt.Sprintf("remove %d prior checkpoint(s) and add no new entry", p.Corrections)
+	case p.Corrections > 0:
+		action = fmt.Sprintf("replace %d prior checkpoint(s) with a balance checkpoint %s", p.Corrections, fmtMoney(p.Entry))
 	}
 	return fmt.Sprintf("Reconcile %s: current %s → target %s, adjustment %s, as of %s. This will %s. Checkpoints are excluded from income and spending reports; the opening balance stays unchanged.",
-		p.AccountName, current, target, change, p.AsOf.Format("2006-01-02"), action)
+		p.Account, fmtMoney(p.Now), fmtMoney(p.Target), fmtMoney(p.Difference), day, action)
 }
 
-func accountTransferWritePreview(p appstate.ExpectedTransferPreview) string {
-	params, balances := p.Params, p.Balances
-	fromAmount := fmtMoney(money.New(params.AmountMinor, balances.FromBefore.Currency))
+func accountTransferWritePreview(t accounts.Transfer) string {
+	from, to := t.Shown.From, t.Shown.To
 	fee := ""
-	if params.FeeMinor > 0 {
-		fee = fmt.Sprintf("; fee %s", fmtMoney(money.New(params.FeeMinor, balances.FromBefore.Currency)))
+	if !t.Shown.Fee.IsZero() {
+		fee = "; fee " + fmtMoney(t.Shown.Fee)
 	}
-	return fmt.Sprintf("Transfer %s from %s (signed leg %s; balance %s → %s) to %s (signed leg %s; balance %s → %s)%s, on %s, description %q. Neither leg is income or spending.",
-		fromAmount, p.FromAccountName, fmtMoney(p.FromAmount), fmtMoney(balances.FromBefore), fmtMoney(balances.FromAfter),
-		p.ToAccountName, fmtMoney(p.ToAmount), fmtMoney(balances.ToBefore), fmtMoney(balances.ToAfter), fee,
-		params.Date.Format("2006-01-02"), params.Desc)
+	return fmt.Sprintf("Transfer %s from %s (balance %s → %s) to %s (%s arrives; balance %s → %s)%s, on %s, description %q. Neither side is income or spending.",
+		fmtMoney(t.Amount), from.Account, fmtMoney(from.Before), fmtMoney(from.After),
+		to.Account, fmtMoney(to.Change), fmtMoney(to.Before), fmtMoney(to.After), fee,
+		t.Shown.Day.Format("2006-01-02"), t.Description)
 }
 
 func storeAccountWriteError(plans map[string]*accountWritePlan, key string, err error) *accountWritePlan {

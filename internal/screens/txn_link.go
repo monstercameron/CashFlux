@@ -83,7 +83,7 @@ func loadTxnLinkModel(app *appstate.App, txnID string) txnlink.Model {
 	prefs := uistate.LoadSubsDetectPrefs()
 	return txnlink.Prepare(txnlink.Input{
 		Transactions: app.Transactions(), Accounts: app.Accounts(), Categories: app.Categories(),
-		BaseCurrency: settings.BaseCurrency, FXRates: settings.FXRates,
+		BaseCurrency: settings.BaseCurrency, FXRates: settings.FXRates, TwoDecimals: settings.TwoDecimals,
 		IgnoredCategoryIDs: prefs.IgnoredCategoryIDs, IgnoredAccountTypes: prefs.IgnoredAccountTypes,
 		MinOccurrences: prefs.MinOccurrencesOrDefault(), Confirmed: loadConfirmedSubs(), Ignored: app.IgnoredSubscriptions(),
 	}, txnID)
