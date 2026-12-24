@@ -86,16 +86,20 @@ func (p *page) questionActions(t *rx.Track, id string) []widgets.Action {
 
 // answerActions lead to what is behind an answer.
 func (p *page) answerActions(ctx context.Context, m assistant.Message) []widgets.Action {
+	copyAction := widgets.Action{ID: "copy", Label: kit.Msg("web.assistant.copy"), OnClick: func() {
+		toasts := design.Use(ctx).Toasts
+		ds.Copy(p.plain(ctx, m), func(ok bool) {
+			if ok {
+				toasts.Show(widgets.Toast{ID: "copied", Text: kit.Msg("web.assistant.copied")})
+			}
+		})
+	}}
+	if m.By == assistant.ByKept {
+		return []widgets.Action{copyAction}
+	}
 	return []widgets.Action{
 		{ID: "why", Label: kit.Msg("web.assistant.why"), OnClick: func() { p.goTo(whyKey, m.ID) }},
-		{ID: "copy", Label: kit.Msg("web.assistant.copy"), OnClick: func() {
-			toasts := design.Use(ctx).Toasts
-			ds.Copy(p.plain(ctx, m), func(ok bool) {
-				if ok {
-					toasts.Show(widgets.Toast{ID: "copied", Text: kit.Msg("web.assistant.copied")})
-				}
-			})
-		}},
+		copyAction,
 	}
 }
 
@@ -125,7 +129,7 @@ func (p *page) serviceNow(t *rx.Track) assistant.ServiceState {
 }
 
 func (p *page) drawAnswer(ctx context.Context, m assistant.Message, now rx.Getter[assistant.Message]) h.Node {
-	if m.By == assistant.ByService {
+	if m.By == assistant.ByService || m.By == assistant.ByKept {
 		return stopgap.Markdown(ctx, stopgap.MarkdownOpts{Heading: 3, Text: func(t *rx.Track) string { return now(t).Text }})
 	}
 	parts := []h.Item{ds.Prose}

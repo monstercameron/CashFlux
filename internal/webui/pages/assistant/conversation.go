@@ -13,11 +13,13 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 	"github.com/monstercameron/GoWebFrameWerks/web/device"
 
+	"github.com/monstercameron/GoWebFrameWidgets/ds"
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/assistant"
+	"github.com/monstercameron/CashFlux/internal/stopgap"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
@@ -51,15 +53,52 @@ func (p *page) conversationView(ctx context.Context) h.Node {
 	})
 }
 
-// transcript is the messages with the question box under them. The page scrolls, and the box stays in
-// sight at its lower edge.
+// transcript is the messages with the question box under them. Kept answers are read-only and show
+// no question box.
 func (p *page) transcript(ctx context.Context) h.Node {
+	if p.talk.Peek().Kept {
+		return p.keptTranscript(ctx)
+	}
 	o := p.box(ctx, "web.assistant.ask.send")
 	o.Layout, o.Placeholder = widgets.ConversationPage, kit.Msg("web.assistant.ask.more")
 	o.Messages, o.LatestLabel = p.messages(ctx), kit.Msg("web.assistant.ask.latest")
 	o.RetryLabel, o.OnRetry = kit.Msg("web.assistant.again"), func(id string) { p.again(ctx, p.questionBefore(id)) }
 	o.CancelLabel, o.OnCancel = kit.Msg("web.assistant.ask.stop"), p.halt
 	return widgets.Conversation(ctx, o)
+}
+
+// keptTranscript shows legacy pinned answers without a composer or AI service attribution.
+func (p *page) keptTranscript(ctx context.Context) h.Node {
+	return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapMD, Items: []func(context.Context) h.Node{
+		func(ctx context.Context) h.Node {
+			return h.P(ds.Muted, kit.Msg("web.assistant.kept.says").Node(ctx))
+		},
+		func(ctx context.Context) h.Node {
+			return h.ForSlice(func(t *rx.Track) []assistant.Message {
+				now, _ := p.talk.Get(t)
+				return now.Messages
+			}, func(m assistant.Message) string { return m.ID }, nil, func(ctx context.Context, msg rx.Read[assistant.Message], _ rx.Read[int]) h.Node {
+				m := msg.Get(rx.Untracked())
+				return design.Panel(ctx, widgets.PanelOpts{Body: func(ctx context.Context) h.Node {
+					note := i18n.T(ctx, "web.assistant.by.kept")
+					if !m.At.IsZero() {
+						note += " · " + design.DayAlone(ctx, m.At, p.talk.Peek().Today)
+					}
+					return h.Div(ds.ColTight,
+						stopgap.Markdown(ctx, stopgap.MarkdownOpts{Heading: 3, Text: func(t *rx.Track) string { return msg.Get(t).Text }}),
+						h.Div(ds.RowWrap, h.Span(ds.Muted, h.T(note)), button(ctx, "copy-"+m.ID, kit.Msg("web.assistant.copy"), kit.Ghost, func() {
+							toasts := design.Use(ctx).Toasts
+							ds.Copy(p.plain(ctx, msg.Get(rx.Untracked())), func(ok bool) {
+								if ok {
+									toasts.Show(widgets.Toast{ID: "copied", Text: kit.Msg("web.assistant.copied")})
+								}
+							})
+						})),
+					)
+				}})
+			})
+		},
+	}})
 }
 
 // more are the actions on the open conversation.
@@ -73,7 +112,9 @@ func (p *page) more(ctx context.Context, t *rx.Track) []widgets.MenuEntry {
 		out = append(out, widgets.MenuEntry{ID: "share", Label: kit.Msg("web.assistant.share.change"), OnSelect: p.changeShare})
 	}
 	if now.CanEdit {
-		out = append([]widgets.MenuEntry{{ID: "rename", Label: kit.Msg("web.assistant.rename"), OnSelect: func() { p.goTo(editKey, now.ID) }}}, out...)
+		if !now.Kept {
+			out = append([]widgets.MenuEntry{{ID: "rename", Label: kit.Msg("web.assistant.rename"), OnSelect: func() { p.goTo(editKey, now.ID) }}}, out...)
+		}
 		out = append(out, widgets.MenuEntry{ID: "remove", Label: kit.Msg("web.assistant.remove"), Tone: widgets.ToneDanger, OnSelect: p.remove})
 	}
 	return out
@@ -82,7 +123,7 @@ func (p *page) more(ctx context.Context, t *rx.Track) []widgets.MenuEntry {
 // download saves the open conversation as a text file.
 func (p *page) download(ctx context.Context) {
 	now := p.talk.Peek()
-	title := titled(ctx, now.Title, now.Helper)
+	title := titled(ctx, now.Title, now.Helper, now.Kept)
 	var text strings.Builder
 	text.WriteString(title + "\n")
 	for _, m := range now.Messages {
@@ -107,6 +148,8 @@ func author(ctx context.Context, m assistant.Message, in assistant.Conversation)
 		return i18n.T(ctx, "web.assistant.by.you")
 	case assistant.ByDevice:
 		return i18n.T(ctx, "web.assistant.by.device")
+	case assistant.ByKept:
+		return i18n.T(ctx, "web.assistant.by.kept")
 	}
 	service := m.Service
 	if service == "" && !in.Moved {

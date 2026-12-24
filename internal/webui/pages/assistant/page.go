@@ -135,7 +135,7 @@ func (p *page) change(done kit.Text, do func(context.Context) (kernel.Receipt, e
 
 func (p *page) title(ctx context.Context, t *rx.Track) string {
 	if now, ok := p.talk.Get(t); ok && now.ID != "" && now.id == p.rc.Query(t, design.OpenKey) {
-		return titled(ctx, now.Title, now.Helper)
+		return titled(ctx, now.Title, now.Helper, now.Kept)
 	}
 	return kit.Msg("web.assistant.title").Getter(ctx)(t)
 }

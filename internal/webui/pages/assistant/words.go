@@ -83,9 +83,12 @@ func monthOf(d time.Time) string {
 	return design.Month(d)
 }
 
-// titled is the title of a conversation. One that a helper began has the name of the helper until
-// somebody gives it another.
-func titled(ctx context.Context, title string, helper assistant.HelperKind) string {
+// titled is the title of a conversation. Kept answers and conversations that a helper began have
+// their own title until somebody gives a helper conversation another.
+func titled(ctx context.Context, title string, helper assistant.HelperKind, kept bool) string {
+	if kept {
+		return i18n.T(ctx, "web.assistant.kept")
+	}
 	if title != "" || helper == "" || helper == assistant.HelperWorkflow {
 		return title
 	}

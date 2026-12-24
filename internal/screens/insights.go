@@ -224,6 +224,7 @@ func Insights() ui.Node {
 	// The Insights screen is a chat with the CashFlux assistant (C82 wiring): a
 	// conversation thread the user types into, answered from their own figures.
 	turns := ui.UseState([]chatTurn{})
+	restoreSeq := ui.UseState(0)
 	persistTransition := ui.UseRef(false)
 	// The composer is deliberately NOT bound to a state that changes per keystroke.
 	//
@@ -395,7 +396,13 @@ func Insights() ui.Node {
 		return true
 	}
 	deletePinned := func(pid string) {
-		_ = app.DeleteSavedInsight(pid)
+		if restore, err := app.DeleteSavedInsightUndo(pid); err == nil && restore != nil {
+			uistate.PostUndoableAction(uistate.T("insights.pinDeleted"), func() {
+				if err := restore(); err == nil {
+					bump()
+				}
+			})
+		}
 		bump()
 	}
 
@@ -981,7 +988,14 @@ func Insights() ui.Node {
 			}
 			hist = append(hist, turn)
 		}
+		prev := append([]chatTurn(nil), cur...)
 		turns.Set(hist)
+		uistate.PostUndoableAction(uistate.T("insights.turnReplaced"), func() {
+			cancelCurrentSession()
+			turns.Set(prev)
+			restoreSeq.Set(restoreSeq.Get() + 1)
+			bump()
+		})
 		if key == "" && !useBackendAI {
 			errMsg.Set(uistate.T("insights.needKey"))
 			return
@@ -1005,7 +1019,13 @@ func Insights() ui.Node {
 		if idx < 0 {
 			return
 		}
+		prev := append([]chatTurn(nil), cur...)
 		turns.Set(append([]chatTurn{}, cur[:idx]...))
+		uistate.PostUndoableAction(uistate.T("insights.turnDeleted"), func() {
+			turns.Set(prev)
+			restoreSeq.Set(restoreSeq.Get() + 1)
+			bump()
+		})
 	}
 
 	// persist upserts the current thread as a conversation, creating one (and a fresh
@@ -1195,16 +1215,23 @@ func Insights() ui.Node {
 
 	// deleteConv removes a saved conversation; if it's the open one, start fresh.
 	deleteConv := func(cid string) {
-		_ = app.DeleteConversation(cid)
+		restore, err := app.DeleteConversationUndo(cid)
 		if convID.Get() == cid {
 			newChat()
+		}
+		if err == nil && restore != nil {
+			uistate.PostUndoableAction(uistate.T("insights.convDeleted"), func() {
+				if err := restore(); err == nil {
+					bump()
+				}
+			})
 		}
 		bump()
 	}
 
 	// Persist whenever the thread's shape changes (message added/removed/redone).
 	cur := turns.Get()
-	persistSig := convID.Get() + "|" + strconv.Itoa(len(cur))
+	persistSig := convID.Get() + "|" + strconv.Itoa(len(cur)) + "|" + strconv.Itoa(restoreSeq.Get())
 	if cid := convID.Get(); cid != "" {
 		persistSig += "|" + uistate.AgentModel(cid) + "|" + strconv.Itoa(uistate.AgentBudget(cid))
 	}
@@ -1548,11 +1575,17 @@ func Insights() ui.Node {
 	flagged := smartAnomalyHighlights(app, pr.WeekStartWeekday(), railReady.Get(),
 		func(ins smart.Insight) {
 			// Discuss ATTACHES the flag as a context bubble on the composer (not raw
-			// text in the input). Dedupe by title so tapping twice doesn't stack it.
+			// text in the input). Dedupe by finding key so tapping twice doesn't
+			// stack the same finding, while two findings sharing a title can both attach.
 			detail := strings.TrimRight(strings.TrimSpace(ins.Detail), ".")
+			key := flagContextKey(ins, detail)
 			cur := ctxAttach.Get()
 			for _, c := range cur {
-				if c.Title == ins.Title {
+				cKey := c.Key
+				if cKey == "" {
+					cKey = c.Kind + "|" + c.Title + "|" + c.Detail
+				}
+				if cKey == key {
 					focusByID("cf-chat-input")
 					return
 				}
@@ -1564,7 +1597,7 @@ func Insights() ui.Node {
 			// behind the flag, what that merchant normally costs, and any recurring
 			// schedule that explains it, so the agent's job is the verdict.
 			ctxAttach.Set(append(append([]flagContext{}, cur...),
-				flagContext{ID: id.New(), Title: ins.Title, Detail: detail, Kind: ins.Feature,
+				flagContext{ID: id.New(), Key: key, Title: ins.Title, Detail: detail, Kind: ins.Feature,
 					Brief: investigateFlag(app, ins, base)}))
 			focusByID("cf-chat-input")
 		})
@@ -2235,7 +2268,7 @@ func conversationTitle(ts []chatTurn) string {
 		}
 		return s
 	}
-	return "New chat"
+	return uistate.T("insights.newChat")
 }
 
 // cleanChatTitle normalizes an AI-suggested chat title: first line, no surrounding
@@ -2345,7 +2378,7 @@ func ConversationPill(p convPillProps) ui.Node {
 	}
 	title := strings.TrimSpace(p.C.Title)
 	if title == "" {
-		title = "Untitled chat"
+		title = uistate.T("insights.untitledChat")
 	}
 	if renaming.Get() {
 		return Div(css.Class("conv-rename"),
@@ -2502,7 +2535,7 @@ func asstVoiceButton(props asstVoiceButtonProps) ui.Node {
 			return
 		}
 		rec := ctor.New()
-		rec.Set("lang", "en-US")
+		rec.Set("lang", speechLangTag(uistate.ActiveLanguage()))
 		rec.Set("interimResults", false)
 		rec.Set("maxAlternatives", 1)
 		var onResult, onEnd, onErr js.Func
@@ -2566,6 +2599,7 @@ func speechRecognitionCtor() js.Value {
 // detector's feature code (e.g. "SMART-T2"), which drives the remediation chips.
 type flagContext struct {
 	ID     string
+	Key    string
 	Title  string
 	Detail string
 	Kind   string
@@ -2789,7 +2823,7 @@ func UserBubble(p userBubbleProps) ui.Node {
 	actBtn := tw.Fold(tw.TextFaint, tw.Opacity70, tw.HoverOpacity100, tw.InlineFlex, tw.ItemsCenter)
 	return Div(css.Class("group", tw.Flex, tw.FlexCol, tw.ItemsEnd),
 		Div(css.Class("asst-msg-user", tw.MaxW85, tw.FontMD, tw.WhitespacePreWrap), p.Text),
-		Div(css.Class(tw.Flex, tw.Gap3, tw.ItemsCenter, tw.Mt1, tw.Px1, tw.Opacity0, tw.GroupHoverOpacity100, tw.GroupFocusWithinOpacity100, tw.MotionSafeTransitionOpacity),
+		Div(css.Class(tw.Flex, tw.Gap3, tw.ItemsCenter, tw.Mt1, tw.Px1),
 			If(p.OnEdit != nil, Button(ClassStr(actBtn), Type("button"), Attr("data-testid", "assistant-edit-msg"),
 				Title(uistate.T("insights.editMsg")), Attr("aria-label", uistate.T("insights.editMsg")), OnClick(startEdit),
 				uiw.Icon(icon.Pencil, css.Class(tw.W4, tw.H4)))),
@@ -2884,16 +2918,12 @@ type asstBubbleProps struct {
 	OnFeedback func(id string, v chatpolish.Feedback)
 }
 
-// asstActionRowClass returns the class list for an answer's action row. The row is
-// normally revealed on hover — actions on every message would shout over the
-// conversation — but once a verdict has been given the row stays visible, because
-// a rating you cannot see is a rating you cannot check or change.
+// asstActionRowClass returns the class list for an answer's action row. Keeping
+// the row visible ensures touch and keyboard users can reach every action
+// without hovering.
 func asstActionRowClass(f chatpolish.Feedback) string {
-	base := tw.Fold(tw.Flex, tw.FlexWrap, tw.Gap3, tw.ItemsCenter, tw.Mt1, tw.Px1)
-	if f != chatpolish.FeedbackNone {
-		return base
-	}
-	return base + " " + tw.Fold(tw.Opacity0, tw.GroupHoverOpacity100, tw.GroupFocusWithinOpacity100, tw.MotionSafeTransitionOpacity)
+	_ = f
+	return tw.Fold(tw.Flex, tw.FlexWrap, tw.Gap3, tw.ItemsCenter, tw.Mt1, tw.Px1)
 }
 
 // feedbackBtnClass marks the chosen verdict so the state is visible without
@@ -3998,6 +4028,7 @@ func collapsibleNoteComp(p collapsibleNoteProps) ui.Node {
 // node when the detectors find nothing.
 func smartAnomalyHighlights(app *appstate.App, weekStart time.Weekday, ready bool, onDiscuss func(smart.Insight)) ui.Node {
 	nav := router.UseNavigate()
+	txFilterAtom := uistate.UseTxFilter()
 	// Run with all Free features enabled so the four anomaly detectors always
 	// fire regardless of the user's per-feature SMART opt-in state. Memoized on the
 	// data revision + week start: the detectors scan every transaction, and this card
@@ -4016,16 +4047,19 @@ func smartAnomalyHighlights(app *appstate.App, weekStart time.Weekday, ready boo
 
 	rows := make([]ui.Node, 0, len(flagged))
 	for _, ins := range flagged {
-		route := "/transactions"
-		if ins.Page == smart.PageAccounts {
-			route = "/accounts"
-		}
 		capturedIns := ins
-		capturedRoute := route
+		capturedRoute, capturedAcct, capturedText := smartInsightTarget(ins)
 		rows = append(rows, ui.CreateElement(SmartAnomalyInsightRow, smartAnomalyInsightRowProps{
 			Insight: capturedIns,
 			Route:   capturedRoute,
-			OnClick: func() { nav.Navigate(uistate.RoutePath(capturedRoute)) },
+			OnClick: func() {
+				if capturedRoute == "/transactions" && (capturedAcct != "" || capturedText != "") {
+					f := uistate.TxFilter{Account: capturedAcct, Text: capturedText}.Normalize()
+					txFilterAtom.Set(f)
+					uistate.PersistTxFilter(f)
+				}
+				nav.Navigate(uistate.RoutePath(capturedRoute))
+			},
 			OnDiscuss: func() {
 				if onDiscuss != nil {
 					onDiscuss(capturedIns)
@@ -4173,7 +4207,7 @@ func judgedFlagsNote(props judgedFlagsNoteProps) ui.Node {
 // because a one-off is a statement about THAT month: next month's flag on the
 // same category is new information, and must not inherit last month's answer.
 func flagKey(category string, now time.Time) string {
-	return category + "|" + now.Format("2006-01")
+	return flagVerdictKey(category, now)
 }
 
 // verdictFollowUp is the line a non-hiding verdict leaves on the row. "Wrong
@@ -4207,7 +4241,7 @@ func spendingHighlights(anomalies []insights.Anomaly, base string, attrib func(i
 	}
 
 	rows := MapKeyed(anomalies,
-		func(a insights.Anomaly) any { return a.Category },
+		func(a insights.Anomaly) any { return anomalyFlagSubject(a) },
 		func(a insights.Anomaly) ui.Node {
 			line := ""
 			if attrib != nil {
@@ -4439,7 +4473,7 @@ func AffordResultBubble(p affordResultBubbleProps) ui.Node {
 		Div(css.Class(tw.MaxW85, tw.Rounded2xl, tw.Px35, tw.Py25, tw.Border, "border-sky-200 bg-sky-50"),
 			Div(Attr("id", mdID), css.Class("md insights-answer", tw.FontMD)),
 		),
-		Div(css.Class(tw.Flex, tw.Gap3, tw.ItemsCenter, tw.Mt1, tw.Px1, tw.Opacity0, tw.GroupHoverOpacity100, tw.GroupFocusWithinOpacity100, tw.MotionSafeTransitionOpacity),
+		Div(css.Class(tw.Flex, tw.Gap3, tw.ItemsCenter, tw.Mt1, tw.Px1),
 			Button(ClassStr(actBtn), Type("button"), Title(uistate.T("insights.deleteMsg")), Attr("aria-label", uistate.T("insights.deleteMsg")), OnClick(del), uiw.Icon(icon.Close, css.Class(tw.W4, tw.H4))),
 		),
 	)

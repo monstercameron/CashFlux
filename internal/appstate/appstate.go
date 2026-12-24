@@ -1201,6 +1201,29 @@ func (a *App) DeleteSavedInsight(id string) error {
 	return a.del("saved insight", id, a.store.DeleteSavedInsight)
 }
 
+// DeleteSavedInsightUndo removes a pinned AI insight and returns a restore
+// function that puts the exact record back (nil if it was not present).
+func (a *App) DeleteSavedInsightUndo(id string) (func() error, error) {
+	if err := a.roleGuard(); err != nil {
+		return nil, err
+	}
+	var prev domain.SavedInsight
+	found := false
+	for _, p := range a.SavedInsights() {
+		if p.ID == id {
+			prev, found = p, true
+			break
+		}
+	}
+	if err := a.del("saved insight", id, a.store.DeleteSavedInsight); err != nil {
+		return nil, err
+	}
+	if !found {
+		return nil, nil
+	}
+	return func() error { return a.PutSavedInsight(prev) }, nil
+}
+
 // Conversations returns every saved Insights chat (unordered; the caller sorts).
 func (a *App) Conversations() []domain.Conversation {
 	if a.ready() != nil {
@@ -1240,6 +1263,29 @@ func (a *App) DeleteConversation(id string) error {
 		return err
 	}
 	return a.del("conversation", id, a.store.DeleteConversation)
+}
+
+// DeleteConversationUndo removes a saved Insights chat and returns a restore
+// function that puts the exact conversation back (nil if it was not present).
+func (a *App) DeleteConversationUndo(id string) (func() error, error) {
+	if err := a.roleGuard(); err != nil {
+		return nil, err
+	}
+	var prev domain.Conversation
+	found := false
+	for _, c := range a.Conversations() {
+		if c.ID == id {
+			prev, found = c, true
+			break
+		}
+	}
+	if err := a.del("conversation", id, a.store.DeleteConversation); err != nil {
+		return nil, err
+	}
+	if !found {
+		return nil, nil
+	}
+	return func() error { return a.PutConversation(prev) }, nil
 }
 
 // PutRecurring stores a recurring cash flow and nothing else. It needs an ID, a label, a currency

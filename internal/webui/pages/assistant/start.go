@@ -88,7 +88,11 @@ func talkGroup(ctx context.Context, now assistant.Page) design.Group {
 		out.Note = i18n.T(ctx, "web.assistant.list.shared")
 	}
 	for _, line := range now.Conversations {
-		out.Rows = append(out.Rows, design.Row{ID: line.ID, Title: titled(ctx, line.Title, line.Helper), Href: "?" + design.OpenKey + "=" + line.ID, Detail: line.Found, Reading: design.DayAlone(ctx, line.At, now.Today)})
+		reading := ""
+		if !line.At.IsZero() {
+			reading = design.DayAlone(ctx, line.At, now.Today)
+		}
+		out.Rows = append(out.Rows, design.Row{ID: line.ID, Title: titled(ctx, line.Title, line.Helper, line.Kept), Href: "?" + design.OpenKey + "=" + line.ID, Detail: line.Found, Reading: reading})
 	}
 	return out
 }
@@ -125,7 +129,7 @@ func (p *page) box(ctx context.Context, sendLabel string) widgets.ConversationOp
 // canShare reports that there is a conversation whose sharing can be chosen.
 func (p *page) canShare(t *rx.Track) bool {
 	now, _ := p.talk.Get(t)
-	return p.isOpen(t) && now.ID != "" && now.Service.State == assistant.Ready
+	return p.isOpen(t) && now.ID != "" && !now.Kept && now.Service.State == assistant.Ready
 }
 
 // changeShare opens the choice of what the service may see of the open conversation.
