@@ -113,6 +113,7 @@ var (
 // attention, then the body.
 func Page(ctx context.Context, o PageOpts) h.Node {
 	arrive(ctx)
+	trackPageScroll()
 	title := o.Title.Getter(ctx)
 	items := []h.Item{pageStyle.Sheet(), h.Data("page", "")}
 	for _, key := range slices.Sorted(maps.Keys(o.Keys)) {

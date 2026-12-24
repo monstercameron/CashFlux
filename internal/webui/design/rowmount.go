@@ -91,12 +91,14 @@ func newRowMount(ctx context.Context, limit *rowLimit) *rowMount {
 		rx.WatchSync(ctx, func(t *rx.Track) {
 			if m.all.Get(t) || m.selecting(t) {
 				m.stop()
+				rx.AfterCommit(ctx, tryRestoreScroll)
 				return
 			}
 			budget := m.budget.Get(t)
 			total := m.totalShown(t)
 			if budget >= total {
 				m.stop()
+				rx.AfterCommit(ctx, tryRestoreScroll)
 				return
 			}
 			m.schedule()
