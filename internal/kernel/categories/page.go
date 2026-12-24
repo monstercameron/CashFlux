@@ -84,8 +84,11 @@ func (b *books) standing() Standing {
 type viewed struct {
 	*figures
 	last map[string]time.Time
+	// maxLast memoizes max LastUsed across each category's subtree.
+	maxLast map[string]time.Time
 	// found are those the search finds by their name, and all of them without a search.
 	found     map[string]bool
+	shownMap  map[string]bool
 	searching bool
 	by        By
 	same      map[placed][]string
@@ -101,10 +104,30 @@ func (b *books) view(ask View) (*viewed, error) {
 		return nil, err
 	}
 	words := catname.Plain(ask.Search)
-	v := &viewed{figures: f, last: b.lastUsed(), found: map[string]bool{}, searching: words != "", by: ask.By, same: b.same()}
+	v := &viewed{figures: f, last: b.lastUsed(), maxLast: map[string]time.Time{}, found: map[string]bool{}, shownMap: map[string]bool{}, searching: words != "", by: ask.By, same: b.same()}
 	for _, c := range b.all {
 		if strings.Contains(catname.Plain(c.Name), words) {
 			v.found[c.ID] = true
+		}
+	}
+	if v.searching {
+		for id := range v.found {
+			v.shownMap[id] = true
+			for at := b.parent[id]; at != ""; at = b.parent[at] {
+				v.shownMap[at] = true
+			}
+		}
+		var markDown func(id string)
+		markDown = func(id string) {
+			for _, child := range b.in[id] {
+				if !v.shownMap[child] {
+					v.shownMap[child] = true
+				}
+				markDown(child)
+			}
+		}
+		for id := range v.found {
+			markDown(id)
 		}
 	}
 	return v, nil
@@ -113,8 +136,10 @@ func (b *books) view(ask View) (*viewed, error) {
 // shows reports whether a category is in the list: the search finds it, something it is in, or
 // something in it.
 func (v *viewed) shows(id string) bool {
-	found := func(id string) bool { return v.found[id] }
-	return slices.ContainsFunc(v.above(id), found) || slices.ContainsFunc(v.within(id), found)
+	if !v.searching {
+		return true
+	}
+	return v.shownMap[id]
 }
 
 func (v *viewed) side(kind Kind) (Side, error) {
@@ -151,11 +176,7 @@ func (v *viewed) category(id string) (Category, error) {
 	if out.Used, err = v.used(id); err != nil {
 		return Category{}, err
 	}
-	for _, in := range v.within(id) {
-		if v.last[in].After(out.LastUsed) {
-			out.LastUsed = v.last[in]
-		}
-	}
+	out.LastUsed = v.maxLastUsed(id)
 	total, err := v.total(id)
 	if err != nil {
 		return Category{}, err
@@ -178,6 +199,20 @@ func (v *viewed) category(id string) (Category, error) {
 	}
 	out.In = v.sorted(out.In)
 	return out, nil
+}
+
+func (v *viewed) maxLastUsed(id string) time.Time {
+	if cached, ok := v.maxLast[id]; ok {
+		return cached
+	}
+	best := v.last[id]
+	for _, child := range v.in[id] {
+		if got := v.maxLastUsed(child); got.After(best) {
+			best = got
+		}
+	}
+	v.maxLast[id] = best
+	return best
 }
 
 // read says how the total of a category is to be read.

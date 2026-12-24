@@ -25,6 +25,7 @@ type books struct {
 	parent map[string]string
 	// in has what is shown in each category, and under "" those on their own, by name.
 	in           map[string][]string
+	hasChild     map[string]bool
 	transactions []domain.Transaction
 	// rows counts the transactions of any day that name a category, also in a line only.
 	rows map[string]int
@@ -54,12 +55,52 @@ func load(r kernel.Reader, today time.Time) (*books, error) {
 func (b *books) nest(all []domain.Category) {
 	b.all = slices.Clone(all)
 	slices.SortFunc(b.all, func(x, y domain.Category) int { return inOrder(x.Name, y.Name, x.ID, y.ID) })
-	b.byID, b.parent, b.in = map[string]domain.Category{}, map[string]string{}, map[string][]string{}
+	b.byID, b.parent, b.in, b.hasChild = make(map[string]domain.Category, len(b.all)), make(map[string]string, len(b.all)), make(map[string][]string), make(map[string]bool)
 	for _, c := range b.all {
 		b.byID[c.ID] = c
 	}
+	// Detect nodes that reach a cycle in O(N) using 3-color DFS state: 1=visiting, 2=safe, 3=in/reaches cycle.
+	state := make(map[string]uint8, len(b.all))
+	var visit func(id string) uint8
+	visit = func(id string) uint8 {
+		if st := state[id]; st != 0 {
+			return st
+		}
+		c, ok := b.byID[id]
+		if !ok || c.ParentID == "" {
+			state[id] = 2
+			return 2
+		}
+		state[id] = 1
+		if c.ParentID == id {
+			state[id] = 3
+			return 3
+		}
+		if state[c.ParentID] == 1 {
+			state[id] = 3
+			return 3
+		}
+		if _, ok := b.byID[c.ParentID]; ok && visit(c.ParentID) == 3 {
+			// Only cycles involving the node itself break nesting in the original circles() check.
+			seen := map[string]bool{id: true}
+			cur := c.ParentID
+			for cur != "" && !seen[cur] {
+				seen[cur] = true
+				cur = b.byID[cur].ParentID
+			}
+			if cur == id {
+				state[id] = 3
+				return 3
+			}
+		}
+		state[id] = 2
+		return 2
+	}
 	for _, c := range b.all {
-		if above, ok := b.byID[c.ParentID]; ok && kindOf(above) == kindOf(c) && !b.circles(c) {
+		if c.ParentID != "" && c.ParentID != c.ID {
+			b.hasChild[c.ParentID] = true
+		}
+		if above, ok := b.byID[c.ParentID]; ok && kindOf(above) == kindOf(c) && visit(c.ID) != 3 {
 			b.parent[c.ID] = above.ID
 		}
 		b.in[b.parent[c.ID]] = append(b.in[b.parent[c.ID]], c.ID)
@@ -75,18 +116,6 @@ func inOrder(name, other, id, otherID string) int {
 		return 1
 	}
 	return strings.Compare(id, otherID)
-}
-
-// circles reports whether what a category is in leads back to it.
-func (b *books) circles(c domain.Category) bool {
-	at := c.ParentID
-	for range b.all {
-		if at == c.ID {
-			return true
-		}
-		at = b.byID[at].ParentID
-	}
-	return false
 }
 
 func kindOf(c domain.Category) Kind {
@@ -155,7 +184,7 @@ func (b *books) names(ids []string) []string {
 
 // holds reports whether another category stores this one as what it is part of, wherever it is shown.
 func (b *books) holds(id string) bool {
-	return slices.ContainsFunc(b.all, func(c domain.Category) bool { return c.ParentID == id && c.ID != id })
+	return b.hasChild[id]
 }
 
 func (b *books) used(id string) (bool, error) {
