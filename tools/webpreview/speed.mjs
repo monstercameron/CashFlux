@@ -25,7 +25,7 @@ const households = ["sample", "many"];
 const began = Date.now(), enough = 11 * 60 * 1000;
 const types = { ".wasm": "application/wasm", ".js": "text/javascript", ".html": "text/html; charset=utf-8", ".woff2": "font/woff2" };
 
-const build = (app) => {
+export const build = (app) => {
   mkdirSync(app, { recursive: true });
   // With the names of the functions, for the profile, and without what only a debugger needs.
   execFileSync("go", ["build", "-buildvcs=false", "-ldflags=-w", "-o", join(app, "app.wasm"), "./tools/webpreview/speed"], { env: { ...process.env, GOOS: "js", GOARCH: "wasm" }, stdio: "inherit" });
@@ -35,7 +35,7 @@ const build = (app) => {
   cpSync("web/fonts", join(app, "fonts"), { recursive: true });
 };
 
-const serve = async (app) => {
+export const serve = async (app) => {
   const server = createServer((asked, answer) => {
     let file = join(app, new URL(asked.url, "http://localhost").pathname);
     if (!existsSync(file) || !statSync(file).isFile()) file = join(app, "index.html");
@@ -69,8 +69,8 @@ const inPage = (answer) => {
   }).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
 };
 
-const middle = (list) => { const s = [...list].sort((a, b) => a - b), at = s.length >> 1; return s.length % 2 ? s[at] : (s[at - 1] + s[at]) / 2; };
-const shown = (list, digits = 0) => { const real = list.filter(Number.isFinite); return real.length ? `${middle(real).toFixed(digits)} (${Math.min(...real).toFixed(digits)}–${Math.max(...real).toFixed(digits)})` : "–"; };
+export const middle = (list) => { const s = [...list].sort((a, b) => a - b), at = s.length >> 1; return s.length % 2 ? s[at] : (s[at - 1] + s[at]) / 2; };
+export const shown = (list, digits = 0) => { const real = list.filter(Number.isFinite); return real.length ? `${middle(real).toFixed(digits)} (${Math.min(...real).toFixed(digits)}–${Math.max(...real).toFixed(digits)})` : "–"; };
 
 // owner says whose work a sample of the profile is, from the functions it stands in, innermost first.
 const owner = (names) => {
