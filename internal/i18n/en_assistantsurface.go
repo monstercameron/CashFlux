@@ -109,6 +109,10 @@ var assistantSurfaceKeys = Catalog{
 	"assistant.briefAbovePace":       "Spending is running ahead of the prior period.",
 	"assistant.briefBelowPace":       "Spending is tracking below the prior period.",
 	"assistant.briefOnPace":          "Spending is right in line with the prior period.",
+	"assistant.spendUnavailable":     "Could not calculate spending for this period.",
+	"assistant.missingRates":         "Without a rate: %s",
+	"assistant.figureUnavailable":    "Unavailable",
+	"assistant.merchantsUnavailable": "Could not calculate top merchants.",
 }
 
 func init() {

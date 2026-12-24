@@ -86,8 +86,21 @@ func Resolve(p Period, now time.Time) Range {
 		// This month so far. The end is tomorrow so today's transactions count;
 		// a window ending at midnight this morning silently omits everything
 		// bought today, which is the spending someone is most likely checking.
+		// Compare against the same days of the previous month, clamped to its length.
 		start := dateutil.MonthStart(now)
-		return withPriorSpan(ThisMonth, start, dayAfter(now))
+		end := dayAfter(now)
+		priorStart := dateutil.AddMonths(start, -1)
+		priorEnd := priorStart.AddDate(0, 0, dateutil.DaysBetween(start, end))
+		if priorEnd.After(start) {
+			priorEnd = start
+		}
+		return Range{
+			Period:     ThisMonth,
+			Start:      start,
+			End:        end,
+			PriorStart: priorStart,
+			PriorEnd:   priorEnd,
+		}
 	}
 }
 
