@@ -6,6 +6,7 @@ import (
 	"cmp"
 	"fmt"
 	"maps"
+	"math"
 	"slices"
 	"strings"
 
@@ -293,8 +294,11 @@ func SortByChange(changes []Change) {
 
 // size is the magnitude of an amount. It does not overflow.
 func size(amount int64) uint64 {
+	if amount == math.MinInt64 {
+		return 1 << 63
+	}
 	if amount < 0 {
-		return -uint64(amount)
+		return size(-amount)
 	}
 	return uint64(amount)
 }

@@ -96,9 +96,6 @@ func fetchResponseBody(endpoint string, opts js.Value, operation string) (int, s
 	if err := validateBackendTransport(endpoint); err != nil {
 		return 0, "", fmt.Errorf("%s: %w", operation, err)
 	}
-	if opts.Truthy() {
-		opts.Set("redirect", "error")
-	}
 	type result struct {
 		status int
 		body   string

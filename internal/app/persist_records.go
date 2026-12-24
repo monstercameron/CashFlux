@@ -192,11 +192,11 @@ func newRecordAutosave(app *appstate.App, commit func(map[string]string, map[str
 			return
 		}
 		if err := browserstore.ReadError(datasetStoreKey); err != nil {
-			completeWaiters(app.Rev(), 0, err)
+			refuse(err)
 			return
 		}
 		if err := browserstore.ReadError(datasetHeadKey); err != nil {
-			completeWaiters(app.Rev(), 0, err)
+			refuse(err)
 			return
 		}
 		// Only an explicit full replacement adopted by this hydrated App may

@@ -202,8 +202,9 @@ func TestTheTransactionsOfOneImportCanBeTakenBack(t *testing.T) {
 	f := examples()
 	s := open(t, f, "/transactions?document=june")
 	s.WaitFor("the way back", func() bool { return link(s) == "/documents?takeback=june" })
-	f.page = func(p *transactions.Page) { p.CanEdit = false }
-	s = open(t, f, "/transactions?document=june")
+	viewer := examples()
+	viewer.page = func(p *transactions.Page) { p.CanEdit = false }
+	s = open(t, viewer, "/transactions?document=june")
 	s.WaitFor("the search", func() bool { return len(s.QueryAll("input[type=search], [role=searchbox]")) > 0 })
 	if link(s) != "" {
 		t.Error("a viewer is offered to take the import back")

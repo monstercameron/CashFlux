@@ -13,7 +13,6 @@ import (
 	"maps"
 	"os"
 	"path"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
@@ -93,37 +92,46 @@ func goPackages() ([]string, error) {
 func load(roots ...string) ([]source, error) {
 	var out []source
 	for _, root := range roots {
-		err := filepath.WalkDir(root, func(name string, entry fs.DirEntry, err error) error {
+		dir, err := os.OpenRoot(root)
+		if err != nil {
+			if os.IsNotExist(err) {
+				continue
+			}
+			return nil, err
+		}
+		walkErr := fs.WalkDir(dir.FS(), ".", func(rel string, entry fs.DirEntry, err error) error {
 			if err != nil {
-				if os.IsNotExist(err) {
-					return nil
-				}
 				return err
 			}
+			full := path.Join(root, rel)
+			if rel == "." {
+				full = root
+			}
 			if entry.IsDir() {
-				if left(filepath.ToSlash(name)) {
+				if left(full) {
 					return fs.SkipDir
 				}
 				return nil
 			}
-			if !strings.HasSuffix(name, ".go") {
+			if !strings.HasSuffix(rel, ".go") {
 				return nil
 			}
-			text, err := os.ReadFile(name)
+			text, err := dir.ReadFile(rel)
 			if err != nil {
 				return err
 			}
 			text = bytes.ReplaceAll(text, []byte("\r\n"), []byte("\n"))
 			set := token.NewFileSet()
-			file, err := parser.ParseFile(set, name, text, parser.ParseComments)
+			file, err := parser.ParseFile(set, full, text, parser.ParseComments)
 			if err != nil {
 				return err
 			}
-			out = append(out, source{path: filepath.ToSlash(name), text: text, file: file, set: set})
+			out = append(out, source{path: full, text: text, file: file, set: set})
 			return nil
 		})
-		if err != nil {
-			return nil, err
+		_ = dir.Close()
+		if walkErr != nil {
+			return nil, walkErr
 		}
 	}
 	return out, nil

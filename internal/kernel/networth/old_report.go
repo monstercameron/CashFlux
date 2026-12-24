@@ -220,14 +220,8 @@ func oldMovers(listed []OldAccount) []OldAccount {
 			out = append(out, account)
 		}
 	}
-	size := func(a OldAccount) uint64 {
-		if amount := a.Move.Amount; amount < 0 {
-			return -uint64(amount)
-		}
-		return uint64(a.Move.Amount)
-	}
 	slices.SortFunc(out, func(a, b OldAccount) int {
-		return cmp.Or(cmp.Compare(size(b), size(a)), cmp.Compare(a.ID, b.ID))
+		return cmp.Or(cmp.Compare(size(b.Move), size(a.Move)), cmp.Compare(a.ID, b.ID))
 	})
 	return out
 }

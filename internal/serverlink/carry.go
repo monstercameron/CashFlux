@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"math"
 	"net/http"
 	"sync"
 	"time"
@@ -60,7 +61,11 @@ var howCarried = map[string]carried{
 
 func pack(about json.RawMessage, file []byte) []byte {
 	out := make([]byte, 4, 4+len(about)+len(file))
-	binary.BigEndian.PutUint32(out, uint32(len(about)))
+	n := len(about)
+	if n < 0 || n > math.MaxUint32 {
+		n = math.MaxUint32
+	}
+	binary.BigEndian.PutUint32(out, uint32(n))
 	return append(append(out, about...), file...)
 }
 
@@ -69,7 +74,8 @@ func unpack(body []byte) (about json.RawMessage, file []byte, ok bool) {
 		return nil, nil, false
 	}
 	size := uint64(binary.BigEndian.Uint32(body))
-	if size > uint64(len(body)-4) {
+	rest := len(body) - 4
+	if rest < 0 || size > uint64(rest) {
 		return nil, nil, false
 	}
 	return body[4 : 4+size : 4+size], body[4+size:], true

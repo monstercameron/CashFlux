@@ -94,7 +94,7 @@ test.describe("assistant: Markdown rendering with real marked and DOMPurify", { 
 
     const md = app.locator('[id^="cf-md-"]').last();
     await expect(md).toBeVisible();
-    await expect(md).toHaveAttribute("data-cf-md", /^html:/);
+    await expect(md).toHaveAttribute("data-cf-md", /^md:/);
     await expect(md.locator("h2")).toHaveText("Spending summary");
 
     // Allow two animation frames so any DOM-initiated fetch would appear in the network log.
