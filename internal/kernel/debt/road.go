@@ -37,7 +37,7 @@ func (b *books) road(extra int64, by payoff.Strategy, after ending) (Road, error
 	}
 	slices.Sort(shown)
 	shown = slices.Compact(shown)
-	out, when := Road{Days: []time.Time{b.Today}}, clocks(b.planned)
+	out, when := Road{Days: []time.Time{b.Today}}, b.clocks()
 	for _, k := range shown {
 		out.Days = append(out.Days, lastOf(debts, when, k))
 	}
@@ -101,7 +101,7 @@ func (b *books) ahead(way ending) ([]DayAmount, error) {
 	if !way.ends {
 		return nil, nil
 	}
-	when := clocks(b.planned)
+	when := b.clocks()
 	var out []DayAmount
 	for _, k := range points(way.plan.Months, mostPoints) {
 		point := DayAmount{Day: lastOf(way.plan.Debts, when, k), Amount: money.Zero(b.base)}

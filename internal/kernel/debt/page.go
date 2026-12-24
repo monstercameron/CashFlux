@@ -384,17 +384,21 @@ func (b *books) plan(now shown) (*Plan, error) {
 		}
 	}
 	out.Interest = b.amount(interest)
-	handed, err := b.run(0, now.by)
-	if err != nil {
-		return nil, err
+	handed := now.ending
+	if now.extra != 0 {
+		if handed, err = b.run(0, now.by); err != nil {
+			return nil, err
+		}
 	}
 	for _, extra := range repay.Stops(least/2, b.Rates.TwoDecimals.Decimals(b.base), b.saved.Extra) {
 		if extra <= now.extra {
 			out.At = len(out.Stops)
 		}
-		after, err := b.run(extra, now.by)
-		if err != nil {
-			return nil, err
+		after := now.ending
+		if extra != now.extra {
+			if after, err = b.run(extra, now.by); err != nil {
+				return nil, err
+			}
 		}
 		stop, err := b.stop(extra, now.by, after, handed)
 		if err != nil {

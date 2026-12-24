@@ -24,12 +24,14 @@ type books struct {
 	// all are the accounts that owe something, by name.
 	all []kernelread.PlannedDebt
 	// planned are those in the plan, by id, so that the id decides between equals.
-	planned []kernelread.PlannedDebt
-	saved   kernelread.DebtPlan
-	stamp   kernel.Stamp
-	base    string
-	alone   ending // each debt by itself at its minimum
-	canEdit bool
+	planned      []kernelread.PlannedDebt
+	saved        kernelread.DebtPlan
+	stamp        kernel.Stamp
+	base         string
+	alone        ending // each debt by itself at its minimum
+	payoffDebts  []payoff.Debt
+	payoffClocks []clock
+	canEdit      bool
 }
 
 func (s service) read(r kernel.Reader) (*books, error) {
@@ -72,11 +74,14 @@ func (b *books) amount(minor int64) money.Money { return money.New(minor, b.base
 
 // debts are the debts in the plan as payoff takes them.
 func (b *books) debts() []payoff.Debt {
-	out := make([]payoff.Debt, len(b.planned))
-	for i, d := range b.planned {
-		out[i] = d.InBase
+	if b.payoffDebts == nil && len(b.planned) > 0 {
+		out := make([]payoff.Debt, len(b.planned))
+		for i, d := range b.planned {
+			out[i] = d.InBase
+		}
+		b.payoffDebts = out
 	}
-	return out
+	return b.payoffDebts
 }
 
 // minimums is what the debts in the plan take each month at least.
@@ -136,15 +141,23 @@ func run(debts []payoff.Debt, when []clock, extra int64, by payoff.Strategy) (en
 	return out, nil
 }
 
+func (b *books) clocks() []clock {
+	if b.payoffClocks == nil && len(b.planned) > 0 {
+		b.payoffClocks = clocks(b.planned)
+	}
+	return b.payoffClocks
+}
+
 func (b *books) run(extra int64, by payoff.Strategy) (ending, error) {
-	return run(b.debts(), clocks(b.planned), extra, by)
+	return run(b.debts(), b.clocks(), extra, by)
 }
 
 // byThemselves is each debt at today's minimum until it is gone, without handing anything on.
 func (b *books) byThemselves() (ending, error) {
 	out := ending{ends: true}
-	for i, d := range b.debts() {
-		one, err := run([]payoff.Debt{d}, clocks(b.planned[i:i+1]), 0, payoff.Avalanche)
+	debts, when := b.debts(), b.clocks()
+	for i := range debts {
+		one, err := run(debts[i:i+1], when[i:i+1], 0, payoff.Avalanche)
 		if err != nil || !one.ends {
 			return ending{}, err
 		}
