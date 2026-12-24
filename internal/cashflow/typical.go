@@ -174,16 +174,23 @@ func paymentsBetween(transactions []domain.Transaction, accounts []domain.Accoun
 			loans[account.ID] = true
 		}
 	}
-	var out []domain.Transaction
+	n := 0
 	for i := range transactions {
 		date := transactions[i].Date
-		if date.Before(start) || !date.Before(end) {
+		if !date.Before(start) && date.Before(end) && !loans[transactions[i].AccountID] {
+			n++
+		}
+	}
+	if n == 0 {
+		return nil
+	}
+	out := make([]domain.Transaction, 0, n)
+	for i := range transactions {
+		date := transactions[i].Date
+		if date.Before(start) || !date.Before(end) || loans[transactions[i].AccountID] {
 			continue
 		}
 		txn := transactions[i]
-		if loans[txn.AccountID] {
-			continue
-		}
 		if loans[txn.TransferAccountID] && txn.Amount.IsNegative() {
 			txn.TransferAccountID = ""
 		}

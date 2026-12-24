@@ -70,6 +70,15 @@ func (f *facts) page() (Page, error) {
 	return out, f.milestonesFrom(&out, first, hist.monthlyDays, hist.monthlySheets)
 }
 
+// bridge builds the attribution bridge from the beginning of from to the end of lastDay(to).
+func (f *facts) bridge(from, to time.Time) (attribution.Bridge, error) {
+	last := f.lastDay(to)
+	return attribution.BuildBridge(attribution.Input{
+		Accounts: f.rated, Txns: f.transactions, Rates: f.rates,
+		Since: from, Until: last.AddDate(0, 0, 1), IsAdjustment: ledger.StatedBalances(f.view.Adjustment),
+	})
+}
+
 // compare explains the change from the beginning of one day to the beginning of another, or to the
 // end of today, and describes every account in use at that time.
 func (f *facts) compare(from, to time.Time) (attribution.Bridge, []Account, error) {
@@ -78,10 +87,7 @@ func (f *facts) compare(from, to time.Time) (attribution.Bridge, []Account, erro
 	if err != nil {
 		return attribution.Bridge{}, nil, err
 	}
-	bridge, err := attribution.BuildBridge(attribution.Input{
-		Accounts: f.rated, Txns: f.transactions, Rates: f.rates,
-		Since: from, Until: last.AddDate(0, 0, 1), IsAdjustment: ledger.StatedBalances(f.view.Adjustment),
-	})
+	bridge, err := f.bridge(from, to)
 	if err != nil {
 		return attribution.Bridge{}, nil, err
 	}
