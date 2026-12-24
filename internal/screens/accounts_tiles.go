@@ -1133,7 +1133,7 @@ func AccountPageTransferForm(props AccountPageTransferProps) ui.Node {
 			}),
 		),
 		Div(css.Class("modal-foot"),
-			If(seed.ReturnToQuickAdd, Button(css.Class("btn"), Type("button"), Attr("data-testid", "page-xfer-back-draft"), OnClick(backToDraft), "Back to draft")),
+			If(seed.ReturnToQuickAdd, Button(css.Class("btn"), Type("button"), Attr("data-testid", "page-xfer-back-draft"), OnClick(backToDraft), uistate.T("accounts.transferBackToDraft"))),
 			Button(css.Class("btn"), Type("button"), OnClick(cancel), uistate.T("action.cancel")),
 			IfElse(submitDisabled,
 				Button(css.Class("btn btn-primary"), Type("submit"), Attr("disabled", "disabled"), uistate.T("accounts.transferSubmit")),

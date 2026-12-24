@@ -20,10 +20,11 @@ type hookFinding struct {
 }
 
 type hookFunction struct {
-	file string
-	pkg  string
-	body *ast.BlockStmt
-	fset *token.FileSet
+	file   string
+	pkg    string
+	params *ast.FieldList
+	body   *ast.BlockStmt
+	fset   *token.FileSet
 }
 
 // TestHooksKeepStableOrder scans screen and reusable UI code. Hooks may not be
@@ -47,28 +48,9 @@ func TestHooksKeepStableOrder(t *testing.T) {
 		parsed[rel], fsets[rel] = file, fset
 		for _, decl := range file.Decls {
 			if fn, ok := decl.(*ast.FuncDecl); ok && fn.Body != nil {
-				funcs[file.Name.Name+"."+fn.Name.Name] = hookFunction{file: rel, pkg: file.Name.Name, body: fn.Body, fset: fset}
+				funcs[file.Name.Name+"."+fn.Name.Name] = hookFunction{file: rel, pkg: file.Name.Name, params: fn.Type.Params, body: fn.Body, fset: fset}
 			}
 		}
-		// Function-valued local helpers (for example `dateField := func(...)`) are
-		// part of the same component body and participate in the package call graph.
-		ast.Inspect(file, func(node ast.Node) bool {
-			assign, ok := node.(*ast.AssignStmt)
-			if !ok {
-				return true
-			}
-			for i, rhs := range assign.Rhs {
-				lit, ok := rhs.(*ast.FuncLit)
-				if !ok || i >= len(assign.Lhs) {
-					continue
-				}
-				id, ok := assign.Lhs[i].(*ast.Ident)
-				if ok {
-					funcs[file.Name.Name+"."+id.Name] = hookFunction{file: rel, pkg: file.Name.Name, body: lit.Body, fset: fset}
-				}
-			}
-			return true
-		})
 	}
 
 	hasHooks := hookFunctionClosure(funcs)
@@ -83,7 +65,7 @@ func TestHooksKeepStableOrder(t *testing.T) {
 			if !ok || fn.Body == nil {
 				continue
 			}
-			findings = append(findings, inspectHookBody(rel, file.Name.Name, fn.Name.Name, fn.Body, fset, hasHooks)...)
+			findings = append(findings, inspectHookBody(rel, file.Name.Name, fn.Name.Name, fn.Type.Params, fn.Body, fset, hasHooks)...)
 		}
 		// Analyze assigned function literals as independent function bodies. They
 		// are skipped by the outer function walk to avoid treating their returns
@@ -103,7 +85,7 @@ func TestHooksKeepStableOrder(t *testing.T) {
 					continue
 				}
 				name := id.Name
-				findings = append(findings, inspectHookBody(rel, file.Name.Name, name, lit.Body, fset, hasHooks)...)
+				findings = append(findings, inspectHookBody(rel, file.Name.Name, name, lit.Type.Params, lit.Body, fset, hasHooks)...)
 			}
 			return true
 		})
@@ -169,6 +151,25 @@ func constantTrue() { if true { return }; ui.UseState(0) }
 func loop(items []int) { for range items { ui.UseState(0) } }
 type props struct { OnPage func(int) }
 func callbackMethod(p props, page int) { p.OnPage(page) }
+func safeUseEvent(ready bool) { h := ui.UseEvent(func() {}); if ready { OnClick(h) } }
+func safeHandlerParam(ready bool, h ui.Handler) { if !ready { return }; OnClick(h) }
+func safeLocalHandlerFactory(ready bool) {
+	makeH := func() ui.Handler { return ui.UseEvent(func() {}) }
+	h := makeH()
+	if !ready { return }
+	OnClick(h)
+}
+func callsLocalHookHelper(ready bool) {
+	amount := func() { ui.UseState(0) }
+	if ready { amount() }
+}
+func callsPureLocalHelperWithSameName(ready bool) {
+	amount := func() int { return 1 }
+	if ready { _ = amount() }
+}
+func rawFuncVar(ready bool) { h := func() {}; if ready { OnClick(h) } }
+func reassignedHandler(ready bool) { h := ui.UseEvent(func() {}); h = func() {}; if ready { OnClick(h) } }
+func conditionalUseEvent(ready bool) { if ready { h := ui.UseEvent(func() {}); OnClick(h) } }
 `
 	fset := token.NewFileSet()
 	file, err := parser.ParseFile(fset, "fixture.go", source, 0)
@@ -178,24 +179,33 @@ func callbackMethod(p props, page int) { p.OnPage(page) }
 	funcs := make(map[string]hookFunction)
 	for _, decl := range file.Decls {
 		if fn, ok := decl.(*ast.FuncDecl); ok && fn.Body != nil {
-			funcs[file.Name.Name+"."+fn.Name.Name] = hookFunction{file: "screens/fixture.go", pkg: file.Name.Name, body: fn.Body, fset: fset}
+			funcs[file.Name.Name+"."+fn.Name.Name] = hookFunction{file: "screens/fixture.go", pkg: file.Name.Name, params: fn.Type.Params, body: fn.Body, fset: fset}
 		}
 	}
 	hasHooks := hookFunctionClosure(funcs)
 	var findings []hookFinding
 	for name, fn := range funcs {
-		findings = append(findings, inspectHookBody(fn.file, fn.pkg, strings.TrimPrefix(name, file.Name.Name+"."), fn.body, fn.fset, hasHooks)...)
+		findings = append(findings, inspectHookBody(fn.file, fn.pkg, strings.TrimPrefix(name, file.Name.Name+"."), fn.params, fn.body, fn.fset, hasHooks)...)
 	}
 	got := make(map[string]bool)
 	for _, finding := range findings {
 		got[finding.function+":"+finding.why] = true
 	}
-	for _, want := range []string{"component:hook is registered inside a branch or loop", "component:hook is registered after an early return", "callsHelper:hook-calling helper hookHelper is called conditionally", "loop:hook is registered inside a branch or loop"} {
+	for _, want := range []string{
+		"component:hook is registered inside a branch or loop",
+		"component:hook is registered after an early return",
+		"callsHelper:hook-calling helper hookHelper is called conditionally",
+		"callsLocalHookHelper:hook-calling helper amount is called conditionally",
+		"loop:hook is registered inside a branch or loop",
+		"rawFuncVar:hook is registered inside a branch or loop",
+		"reassignedHandler:hook is registered inside a branch or loop",
+		"conditionalUseEvent:hook is registered inside a branch or loop",
+	} {
 		if !got[want] {
 			t.Errorf("missing finding %q; got %#v", want, findings)
 		}
 	}
-	for _, safe := range []string{"stable", "constantFalse", "constantTrue", "callbackMethod"} {
+	for _, safe := range []string{"stable", "constantFalse", "constantTrue", "callbackMethod", "safeUseEvent", "safeHandlerParam", "safeLocalHandlerFactory", "callsPureLocalHelperWithSameName"} {
 		for _, finding := range findings {
 			if finding.function == safe {
 				t.Errorf("unexpected finding in %s: %#v", safe, finding)
@@ -254,7 +264,9 @@ func bodyHasDirectHook(body *ast.BlockStmt) bool {
 	return found
 }
 
-func inspectHookBody(rel, pkg, function string, body *ast.BlockStmt, fset *token.FileSet, hasHooks map[string]bool) []hookFinding {
+func inspectHookBody(rel, pkg, function string, params *ast.FieldList, body *ast.BlockStmt, fset *token.FileSet, hasHooks map[string]bool) []hookFinding {
+	safeHandlers := collectSafeHandlers(params, body)
+	localHasHooks := localHookHelpers(body, pkg, hasHooks)
 	var findings []hookFinding
 	var walk func(ast.Node, bool, bool)
 	walk = func(node ast.Node, conditional, afterReturn bool) {
@@ -321,7 +333,7 @@ func inspectHookBody(rel, pkg, function string, body *ast.BlockStmt, fset *token
 			}
 			return
 		case *ast.CallExpr:
-			if isHookCall(n) || isEventHookCall(n) {
+			if isHookCall(n) || isEventHookCall(n, safeHandlers) {
 				why := "hook is registered inside a branch or loop"
 				if afterReturn {
 					why = "hook is registered after an early return"
@@ -331,7 +343,7 @@ func inspectHookBody(rel, pkg, function string, body *ast.BlockStmt, fset *token
 					findings = append(findings, hookFinding{file: rel, function: function, line: pos.Line, why: why})
 				}
 			}
-			if id, ok := n.Fun.(*ast.Ident); ok && hasHooks[pkg+"."+id.Name] && (conditional || afterReturn) {
+			if id, ok := n.Fun.(*ast.Ident); ok && (localHasHooks[id.Name] || hasHooks[pkg+"."+id.Name]) && (conditional || afterReturn) {
 				pos := fset.Position(n.Pos())
 				findings = append(findings, hookFinding{file: rel, function: function, line: pos.Line, why: "hook-calling helper " + id.Name + " is called conditionally"})
 			}
@@ -416,7 +428,7 @@ func isHookCall(call *ast.CallExpr) bool {
 	return ok && (pkg.Name == "ui" || pkg.Name == "uistate" || pkg.Name == "router")
 }
 
-func isEventHookCall(call *ast.CallExpr) bool {
+func isEventHookCall(call *ast.CallExpr, safeHandlers map[string]bool) bool {
 	// GWC's shorthand event prop constructors are bare identifiers (OnClick,
 	// OnInput, ...). A selector such as props.OnChange(value) is an ordinary
 	// callback invocation, not a prop option that registers UseEvent.
@@ -424,27 +436,186 @@ func isEventHookCall(call *ast.CallExpr) bool {
 	if !ok || len(selector.Name) < 3 || !strings.HasPrefix(selector.Name, "On") || selector.Name[2] < 'A' || selector.Name[2] > 'Z' || len(call.Args) == 0 {
 		return false
 	}
-	return isFuncValue(call.Args[0])
+	return isFuncValue(call.Args[0], safeHandlers)
 }
 
-func isFuncValue(expr ast.Expr) bool {
+func isFuncValue(expr ast.Expr, safeHandlers map[string]bool) bool {
 	switch value := expr.(type) {
 	case *ast.FuncLit:
 		return true
 	case *ast.Ident:
-		// Event handlers are normally function-valued identifiers. A Handler
-		// interface is safe, but the AST-only lint cannot resolve aliases; the
-		// explicit conversion makes that distinction visible and intentional.
-		return value.Name != "nil" && value.Name != "Handler"
+		// Event handlers are normally function-valued identifiers. Pre-registered
+		// ui.Handler parameters and locals assigned solely from ui.UseEvent(...)
+		// do not register a new hook when passed to OnClick/OnInput/...
+		return value.Name != "nil" && value.Name != "Handler" && !safeHandlers[value.Name]
 	case *ast.CallExpr:
 		if id, ok := value.Fun.(*ast.Ident); ok && id.Name == "Prevent" && len(value.Args) > 0 {
-			return isFuncValue(value.Args[0])
+			return isFuncValue(value.Args[0], safeHandlers)
 		}
 		if _, ok := value.Fun.(*ast.FuncLit); ok {
 			return true
 		}
 	case *ast.ParenExpr:
-		return isFuncValue(value.X)
+		return isFuncValue(value.X, safeHandlers)
 	}
 	return false
+}
+
+// collectSafeHandlers finds identifiers in a component body that are proven to
+// hold a pre-registered ui.Handler (a ui.Handler parameter, a local variable
+// initialized solely from ui.UseEvent(...), or a local helper whose return type
+// is ui.Handler) and never reassigned to another value.
+func collectSafeHandlers(params *ast.FieldList, body *ast.BlockStmt) map[string]bool {
+	safe := make(map[string]bool)
+	tainted := make(map[string]bool)
+	handlerFactories := make(map[string]bool)
+	if params != nil {
+		for _, field := range params.List {
+			if isUIHandlerType(field.Type) {
+				for _, name := range field.Names {
+					safe[name.Name] = true
+				}
+			}
+		}
+	}
+	ast.Inspect(body, func(node ast.Node) bool {
+		assign, ok := node.(*ast.AssignStmt)
+		if !ok {
+			return true
+		}
+		for i, lhs := range assign.Lhs {
+			id, ok := lhs.(*ast.Ident)
+			if !ok || id.Name == "_" || i >= len(assign.Rhs) {
+				continue
+			}
+			if lit, ok := assign.Rhs[i].(*ast.FuncLit); ok && returnsUIHandler(lit.Type) {
+				handlerFactories[id.Name] = true
+			}
+		}
+		return true
+	})
+	isHandlerExpr := func(expr ast.Expr) bool {
+		if isUseEventCall(expr) {
+			return true
+		}
+		call, ok := expr.(*ast.CallExpr)
+		if !ok {
+			return false
+		}
+		id, ok := call.Fun.(*ast.Ident)
+		return ok && handlerFactories[id.Name]
+	}
+	ast.Inspect(body, func(node ast.Node) bool {
+		switch n := node.(type) {
+		case *ast.AssignStmt:
+			for i, lhs := range n.Lhs {
+				id, ok := lhs.(*ast.Ident)
+				if !ok || id.Name == "_" {
+					continue
+				}
+				if i < len(n.Rhs) && isHandlerExpr(n.Rhs[i]) {
+					safe[id.Name] = true
+				} else {
+					tainted[id.Name] = true
+				}
+			}
+		case *ast.ValueSpec:
+			isHandler := isUIHandlerType(n.Type)
+			for i, name := range n.Names {
+				if name.Name == "_" {
+					continue
+				}
+				if isHandler || (i < len(n.Values) && isHandlerExpr(n.Values[i])) {
+					safe[name.Name] = true
+				} else {
+					tainted[name.Name] = true
+				}
+			}
+		}
+		return true
+	})
+	for name := range tainted {
+		delete(safe, name)
+	}
+	return safe
+}
+
+// localHookHelpers returns the names of local FuncLit helpers declared in body
+// that directly or transitively call hooks. Scoping them per enclosing function
+// prevents unrelated local helpers with the same name (like `amount`) in other
+// files from colliding in the package call graph.
+func localHookHelpers(body *ast.BlockStmt, pkg string, pkgHasHooks map[string]bool) map[string]bool {
+	locals := make(map[string]*ast.BlockStmt)
+	ast.Inspect(body, func(node ast.Node) bool {
+		assign, ok := node.(*ast.AssignStmt)
+		if !ok {
+			return true
+		}
+		for i, rhs := range assign.Rhs {
+			lit, ok := rhs.(*ast.FuncLit)
+			if !ok || i >= len(assign.Lhs) {
+				continue
+			}
+			if id, ok := assign.Lhs[i].(*ast.Ident); ok {
+				locals[id.Name] = lit.Body
+			}
+		}
+		return true
+	})
+	has := make(map[string]bool, len(locals))
+	for name, b := range locals {
+		has[name] = bodyHasDirectHook(b)
+	}
+	for changed := true; changed; {
+		changed = false
+		for name, b := range locals {
+			if has[name] {
+				continue
+			}
+			ast.Inspect(b, func(node ast.Node) bool {
+				if _, ok := node.(*ast.FuncLit); ok {
+					return false
+				}
+				call, ok := node.(*ast.CallExpr)
+				if !ok {
+					return true
+				}
+				if id, ok := call.Fun.(*ast.Ident); ok && (has[id.Name] || pkgHasHooks[pkg+"."+id.Name]) {
+					has[name], changed = true, true
+					return false
+				}
+				return true
+			})
+		}
+	}
+	return has
+}
+
+func returnsUIHandler(ft *ast.FuncType) bool {
+	if ft == nil || ft.Results == nil || len(ft.Results.List) != 1 {
+		return false
+	}
+	return isUIHandlerType(ft.Results.List[0].Type)
+}
+
+func isUIHandlerType(expr ast.Expr) bool {
+	sel, ok := expr.(*ast.SelectorExpr)
+	if !ok || sel.Sel.Name != "Handler" {
+		return false
+	}
+	pkg, ok := sel.X.(*ast.Ident)
+	return ok && pkg.Name == "ui"
+}
+
+func isUseEventCall(expr ast.Expr) bool {
+	call, ok := expr.(*ast.CallExpr)
+	if !ok {
+		return false
+	}
+	sel, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok || sel.Sel.Name != "UseEvent" {
+		return false
+	}
+	pkg, ok := sel.X.(*ast.Ident)
+	return ok && pkg.Name == "ui"
 }

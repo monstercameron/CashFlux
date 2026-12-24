@@ -456,16 +456,16 @@ func draftRowDisplay(v draftRowView) ui.Node {
 	var repaymentOpts []ui.Node
 	if showRepaymentFlag {
 		repaymentOpts = append(repaymentOpts,
-			Option(Value("repayment"), SelectedIf(repaymentVal == "repayment"), "Card payment — excluded from income (other side unresolved)"),
+			Option(Value("repayment"), SelectedIf(repaymentVal == "repayment"), uistate.T("documents.repaymentCardExcluded")),
 		)
 		for _, ac := range props.Accounts {
 			if ac.ID != destAcct.ID && !ac.Archived && !ac.IsLiability() {
 				optVal := "transfer:" + ac.ID
-				repaymentOpts = append(repaymentOpts, Option(Value(optVal), SelectedIf(repaymentVal == optVal), "Transfer from "+ac.Name))
+				repaymentOpts = append(repaymentOpts, Option(Value(optVal), SelectedIf(repaymentVal == optVal), uistate.T("documents.repaymentTransferFrom", ac.Name)))
 			}
 		}
 		repaymentOpts = append(repaymentOpts,
-			Option(Value("refund"), SelectedIf(repaymentVal == "refund"), "Merchant refund / credit (keep in reports)"),
+			Option(Value("refund"), SelectedIf(repaymentVal == "refund"), uistate.T("documents.repaymentMerchantRefund")),
 		)
 	}
 	return Div(css.Class(importStack), Attr("data-testid", "draft-review-row"), Style(map[string]string{"gap": "var(--space-2)", "padding": "var(--space-4) 0", "border-bottom": "var(--border-hairline)"}),
@@ -474,7 +474,7 @@ func draftRowDisplay(v draftRowView) ui.Node {
 			Div(Attr("role", "cell"), Style(map[string]string{"min-width": "0", "overflow-wrap": "anywhere"}),
 				Span(textutil.FirstNonEmpty(row.Description, uistate.T("documents.noDescription"))),
 				If(showRepaymentFlag, Div(Attr("data-testid", "draft-repayment-flag"), Style(map[string]string{"margin-top": "var(--space-2)", "display": "flex", "flex-wrap": "wrap", "align-items": "center", "gap": "var(--space-2)"}),
-					Select(css.Class("field"), Attr("aria-label", "Credit-card payment handling"), Disabled(props.Disabled), OnChange(onRepaymentMode), uiw.FieldValue(repaymentVal), repaymentOpts))),
+					Select(css.Class("field"), Attr("aria-label", uistate.T("documents.repaymentHandlingAria")), Disabled(props.Disabled), OnChange(onRepaymentMode), uiw.FieldValue(repaymentVal), repaymentOpts))),
 				If(props.Error != "", P(css.Class("err"), Attr("role", "alert"), Attr("data-testid", "draft-row-error"), Style(map[string]string{"margin": "var(--space-2) 0 0"}), props.Error)),
 				If(props.PossibleDuplicate, P(css.Class(importMuted), Attr("data-testid", "draft-possible-duplicate-note"), textutil.FirstNonEmpty(props.PossibleDuplicateNote, uistate.T("imb.possibleDuplicate")))),
 				If(props.IsDuplicate && !props.WasDeleted, P(css.Class(importMuted), uistate.T("documents.alreadyImported"))),

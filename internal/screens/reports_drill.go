@@ -82,7 +82,7 @@ func rptaDrill(props rptaDrillProps) ui.Node {
 				f.Account = ids[0]
 			} else if len(ids) > 1 {
 				f.Account = ids[0]
-				uistate.PostNotice("Ledger filters one account at a time — showing the first account from your report scope.", false)
+				uistate.PostNotice(uistate.T("reports.drillFirstAccountOnly"), false)
 			}
 		}
 		if props.IncomeOnly {
