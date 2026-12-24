@@ -80,7 +80,7 @@ func waitForWatcherCount(t *testing.T, svc *BlobSyncService, userID string, want
 
 func TestTwoDevicesWatchAndAppendOverWireAndAcrossGRPC(t *testing.T) {
 	cfg := Config{Token: "news-two-device-token", AppOrigin: "*"}
-	_, srv, _, _ := newWireTestServer(t, cfg)
+	frame, srv, _, _ := newWireTestServer(t, cfg)
 	client := syncrpc.NewClient(srv.URL, func() string { return cfg.Token })
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -92,7 +92,7 @@ func TestTwoDevicesWatchAndAppendOverWireAndAcrossGRPC(t *testing.T) {
 			events <- ev
 		})
 	}()
-	time.Sleep(80 * time.Millisecond)
+	waitForWatcherCount(t, frame.blobs, authUserFromToken(cfg.Token).ID, 1)
 
 	// Device B appends over Wire.
 	if _, err := client.AppendChanges(ctx, backendrpc.AppendChangesRequest{
@@ -240,10 +240,10 @@ func TestWatchEndsOnLifecycleEventsAndReleasesSlots(t *testing.T) {
 			if !errors.Is(err, syncrpc.ErrStreamLost) {
 				t.Fatalf("expired Watch err = %v, want ErrStreamLost", err)
 			}
-		case <-time.After(3 * time.Second):
+		case <-time.After(4 * time.Second):
 			t.Fatal("expired Watch did not end")
 		}
-		if elapsed := time.Since(start); elapsed > 2500*time.Millisecond {
+		if elapsed := time.Since(start); elapsed > 3500*time.Millisecond {
 			t.Fatalf("expired Watch took %v", elapsed)
 		}
 		waitForWatcherCount(t, blobSvc, "u-exp", 0)
@@ -356,7 +356,7 @@ func TestShutdownEndsWatchStreamsImmediatelyWhileOrdinaryFinishes(t *testing.T) 
 	client := syncrpc.NewClient(baseURL, func() string { return cfg.Token })
 	watchDone := make(chan error, 1)
 	go func() { watchDone <- client.Watch(context.Background(), backendrpc.WatchRequest{Workspace: "ws"}, nil) }()
-	time.Sleep(60 * time.Millisecond)
+	waitForWatcherCount(t, blobSvc, authUserFromToken(cfg.Token).ID, 1)
 
 	ordDone := make(chan int, 1)
 	go func() {

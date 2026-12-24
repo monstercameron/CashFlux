@@ -54,6 +54,7 @@ type Frame struct {
 	*wire.Server
 	extra []*wire.Server
 	news  *stopSignal
+	blobs *BlobSyncService
 }
 
 // Draining reports whether any Wire server in the frame has begun draining.
@@ -188,7 +189,7 @@ func newServer(cfg Config, store *Store, times timing) (*Frame, http.Handler, er
 		"/_fw/rpc/" + accountrpc.ProcAIChatStream,
 		"/_fw/rpc/" + accountrpc.ProcAIVisionStream,
 	}
-	frame := &Frame{Server: wireServer, extra: []*wire.Server{authWire, accountWire, adminWire}, news: news}
+	frame := &Frame{Server: wireServer, extra: []*wire.Server{authWire, accountWire, adminWire}, news: news, blobs: svc.blobSync}
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// A /grpc socket stays open for as long as an old client runs, so it is
 		// not a request to wait for: tracked, it would hold up every stop until

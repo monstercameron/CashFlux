@@ -118,11 +118,13 @@ func TestWatchPairingStatusBoundsAndShutdownAndCORS(t *testing.T) {
 		AppOrigin:      "https://app.example.test",
 		TrustedProxies: []*net.IPNet{proxyNet},
 	}
-	times := timing{
+	// Keep watches alive for several seconds while testing per-code and per-IP bounds
+	// so busy machines cannot expire earlier watches before the cap is reached.
+	longTimes := timing{
 		watchPairingPoll:    20 * time.Millisecond,
-		watchPairingMaxLife: 180 * time.Millisecond,
+		watchPairingMaxLife: 5 * time.Second,
 	}
-	_, srv, st, _ := newAuthWireTestServer(t, cfg, times)
+	_, srv, st, _ := newAuthWireTestServer(t, cfg, longTimes)
 	now := time.Now().UTC()
 	pd1, _, err := st.MintPendingDevice("d1", now)
 	if err != nil {
@@ -166,17 +168,42 @@ func TestWatchPairingStatusBoundsAndShutdownAndCORS(t *testing.T) {
 		}
 		return resp
 	}
+	// waitOpen retries briefly after closing a watch until the server notices the
+	// closed connection and frees its slot.
+	waitOpen := func(baseURL, deviceID, xff, label string) *http.Response {
+		t.Helper()
+		deadline := time.Now().Add(2 * time.Second)
+		for {
+			resp := openWatch(baseURL, deviceID, xff)
+			if resp.StatusCode == http.StatusOK {
+				return resp
+			}
+			body, _ := io.ReadAll(resp.Body)
+			resp.Body.Close()
+			if time.Now().After(deadline) {
+				t.Fatalf("%s did not reopen after slot release: status=%d body=%q", label, resp.StatusCode, body)
+			}
+			time.Sleep(15 * time.Millisecond)
+		}
+	}
+
+	// Per-code limit and slot release on close.
 	w1 := openWatch(srv.URL, pd1, "203.0.113.10")
 	w2 := openWatch(srv.URL, pd1, "203.0.113.11")
-	defer w1.Body.Close()
-	defer w2.Body.Close()
 	w3 := openWatch(srv.URL, pd1, "203.0.113.12")
 	w3Body, _ := io.ReadAll(w3.Body)
 	w3.Body.Close()
 	if !strings.Contains(string(w3Body), "resource_exhausted") {
+		w1.Body.Close()
+		w2.Body.Close()
 		t.Fatalf("3rd watch on same code body = %q, want resource_exhausted", w3Body)
 	}
+	w1.Body.Close()
+	w1Reopened := waitOpen(srv.URL, pd1, "203.0.113.13", "per-code replacement watch")
+	w1Reopened.Body.Close()
+	w2.Body.Close()
 
+	// Per-IP limit and slot release on close.
 	ipWatches := make([]*http.Response, 0, maxWatchPairingPerIP)
 	for i := range maxWatchPairingPerIP {
 		id := pd2
@@ -185,18 +212,35 @@ func TestWatchPairingStatusBoundsAndShutdownAndCORS(t *testing.T) {
 		}
 		ipWatches = append(ipWatches, openWatch(srv.URL, id, "198.51.100.7"))
 	}
-	for _, r := range ipWatches {
-		defer r.Body.Close()
-	}
 	overIP := openWatch(srv.URL, "unused-id-over-ip", "198.51.100.7")
 	overIPBody, _ := io.ReadAll(overIP.Body)
 	overIP.Body.Close()
 	if !strings.Contains(string(overIPBody), "resource_exhausted") {
+		for _, r := range ipWatches {
+			r.Body.Close()
+		}
 		t.Fatalf("5th watch from same IP body = %q, want resource_exhausted", overIPBody)
 	}
+	ipWatches[0].Body.Close()
+	ipReopened := waitOpen(srv.URL, pd2, "198.51.100.7", "per-IP replacement watch")
+	ipReopened.Body.Close()
+	for _, r := range ipWatches[1:] {
+		r.Body.Close()
+	}
 
+	// Maximum watch lifetime on its own short-lived server.
+	_, shortSrv, shortSt, _ := newAuthWireTestServer(t, cfg, timing{
+		watchPairingPoll:    20 * time.Millisecond,
+		watchPairingMaxLife: 180 * time.Millisecond,
+	})
+	pdLife, _, err := shortSt.MintPendingDevice("d-life", now)
+	if err != nil {
+		t.Fatal(err)
+	}
 	start := time.Now()
-	_, _ = io.ReadAll(w1.Body)
+	wLife := openWatch(shortSrv.URL, pdLife, "203.0.113.20")
+	_, _ = io.ReadAll(wLife.Body)
+	wLife.Body.Close()
 	if elapsed := time.Since(start); elapsed > time.Second {
 		t.Fatalf("WatchPairingStatus did not honor max lifetime: %v", elapsed)
 	}
@@ -225,7 +269,7 @@ func TestWatchPairingStatusBoundsAndShutdownAndCORS(t *testing.T) {
 
 func verifyUntrustedXFFIgnored(t *testing.T, now time.Time, openWatch func(baseURL, deviceID, xff string) *http.Response) {
 	t.Helper()
-	_, srv, st, _ := newAuthWireTestServer(t, Config{}, timing{watchPairingPoll: 20 * time.Millisecond, watchPairingMaxLife: 200 * time.Millisecond})
+	_, srv, st, _ := newAuthWireTestServer(t, Config{}, timing{watchPairingPoll: 20 * time.Millisecond, watchPairingMaxLife: 5 * time.Second})
 	ids := make([]string, 0, maxWatchPairingPerIP+1)
 	for range maxWatchPairingPerIP + 1 {
 		id, _, err := st.MintPendingDevice("spoof", now)

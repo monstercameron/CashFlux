@@ -273,7 +273,7 @@ func TestPairingAttemptRateLimitAndDeleteWorkspaceNotifiesWatcher(t *testing.T) 
 		BlobSyncRatePerSecond: 1,
 		BlobSyncRateBurst:     3,
 	}
-	_, srv, _, _ := newWireTestServer(t, cfg)
+	frame, srv, _, _ := newWireTestServer(t, cfg)
 	client := syncrpc.NewClient(srv.URL, func() string { return cfg.Token })
 	ctx := context.Background()
 
@@ -286,7 +286,7 @@ func TestPairingAttemptRateLimitAndDeleteWorkspaceNotifiesWatcher(t *testing.T) 
 	}
 	watchDone := make(chan error, 1)
 	go func() { watchDone <- client.Watch(ctx, backendrpc.WatchRequest{Workspace: "ws-del"}, nil) }()
-	time.Sleep(80 * time.Millisecond)
+	waitForWatcherCount(t, frame.blobs, authUserFromToken(cfg.Token).ID, 1)
 
 	delResp, err := client.DeleteWorkspace(ctx, backendrpc.BlobSyncDeleteWorkspaceRequest{Workspace: "ws-del"})
 	if err != nil || !delResp.Deleted {
