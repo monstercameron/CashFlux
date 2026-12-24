@@ -36,11 +36,12 @@ import (
 func studioPreviewCtx(app *appstate.App) widgetrender.RenderCtx {
 	now := time.Now()
 	start, end := dateutil.MonthRange(now)
-	base := app.Settings().BaseCurrency
+	settings := app.Settings()
+	base := settings.BaseCurrency
 	if base == "" {
 		base = "USD"
 	}
-	rates := app.Settings().RatesIn(base)
+	rates := settings.RatesIn(base)
 	data := app.EngineRecords()
 	accounts, txns := data.Accounts, data.Transactions
 	data.Ledger, data.Rates, data.Now = budgetLedgerForTransactions(app, txns), rates, now
@@ -225,11 +226,12 @@ func studioDesignerPanel(_ studioDesignerPanelProps) ui.Node {
 		preview = P(css.Class("empty t-body", tw.TextDim), studioFriendlyError(err))
 	}
 
+	mols := app.Molecules()
 	form := studioDesignerForm(studioDesignerFormState{
 		kind: kind.Get(), title: title.Get(), formula: formula.Get(), format: format.Get(), sub: sub.Get(),
 		collection: collection.Get(), series: series.Get(), chartIsSeries: chartIsSeries.Get(),
 		limit: limit.Get(), cols: cols.Get(), rows: rows.Get(), blocks: blocks.Get(), defs: app.CustomFieldDefs(),
-		molecules:   app.Molecules(),
+		molecules:   mols,
 		advanced:    advanced.Get(),
 		listDisplay: listDisplay.Get(), listLink: listLink.Get(),
 		sortBy: sortBy.Get(), sortDir: sortDir.Get(),
@@ -259,7 +261,6 @@ func studioDesignerPanel(_ studioDesignerPanelProps) ui.Node {
 		setLimit:    limit.Set, setCols: cols.Set, setRows: rows.Set,
 		toggleAdvanced: func() {
 			next := !advanced.Get()
-			mols := app.Molecules()
 			if next {
 				// Revealing the formula: expand a molecule reference into its actual
 				// atom-built expression (net_worth → "assets - liabilities") so the user
