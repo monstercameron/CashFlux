@@ -2,8 +2,9 @@
 
 //go:build js && wasm
 
-// Command cashflux-web is the new interface in the browser. It runs on the sample household and
-// saves nothing until keepsHousehold is set.
+// Command cashflux-web is the new interface in the browser. It opens and saves the
+// household of this browser, which is that of the current app, and starts with the sample household where
+// there is none.
 package main
 
 import (
@@ -45,13 +46,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/saving"
 )
 
-// keepsHousehold makes the app open and save the household of this browser, which is that of the current
-// app. Without it the app shows the sample household and forgets everything when the window closes.
-//
-// Before it is set, what this version writes must be refused by versions that would drop a part of it
-// (store.SchemaVersion) and the remaining saving-switch checks must be green.
-const keepsHousehold = false
-
 func main() {
 	if err := run(); err != nil {
 		os.Stderr.WriteString("cashflux-web: " + err.Error() + "\n")
@@ -61,21 +55,21 @@ func main() {
 }
 
 func run() error {
-	state, err := appstate.New(os.Stderr, !startsEmpty())
+	// A preview that starts empty neither opens nor saves anything.
+	keeps := !startsEmpty()
+	state, err := appstate.New(os.Stderr, keeps)
 	if err != nil {
 		return err
 	}
 	// Amounts are shown and typed in the decimals of the household that is open.
 	state.Store().FollowUnits(func(units currency.Units) { currency.Show(units) })
-	if !startsEmpty() {
+	if keeps {
 		// Setup, Settings and Help tell a household of one's own from the sample by this.
 		if err := state.SetKV("cashflux:sampleActive", "1"); err != nil {
 			return err
 		}
-		if !keepsHousehold {
-			if err := addExamples(state); err != nil {
-				return err
-			}
+		if err := addExamples(state); err != nil {
+			return err
 		}
 	}
 	commits, words := design.NewCommits(), i18n.DefaultBundle()
@@ -95,7 +89,7 @@ func run() error {
 	var save func(context.Context) error
 	var signIn connection.Tab = connection.NewTab(connection.Ports{})
 	var syncer *websync.Sync
-	if keepsHousehold {
+	if keeps {
 		browserstore.Init()
 		files = nil
 		if kept, err := browserdisk.OpenFiles(state.ClockNow); err != nil {
@@ -177,7 +171,7 @@ func run() error {
 			Alone:       keeper.Alone,
 			ListenAlone: listenOneWindow,
 			CanEdit:     func() bool { return canEditHost(host) },
-			AllowUpload: keepsHousehold,
+			AllowUpload: true,
 			SameSite:    origin,
 			Observers:   []kernel.Observer{commits},
 			OnSynced:    func() { own.Look() },
@@ -208,20 +202,12 @@ func run() error {
 	here = device.New(state, devices)
 	service.Follow(here) // before anything else is made, so that nothing can ask while no answer says "off"
 	web.Copies = here
-	people := devices.Drawer
-	if !keepsHousehold {
-		var menuObserver kernel.Observer
-		people, menuObserver = openPreview(state)
-		if menuObserver != nil {
-			observers = append(observers, menuObserver)
-		}
-	}
 	hosted := apphost.Options{
 		Observers: observers,
 		Files:     files,
 		Save:      save,
 		Settings:  here,
-		Device:    device.NewPeople(people),
+		Device:    device.NewPeople(devices.Drawer),
 		Server:    adminServer(signIn),
 		AI:        service,
 	}
@@ -288,12 +274,6 @@ func newLock(state *appstate.App, place *keep.Place, keeper *keep.Keeper, observ
 		Reload: browserdisk.Reload, NotifyLocked: browserlock.NotifyLocked, DeviceUnlock: browserlock.DeviceUnlock{},
 		Now: time.Now, Salt: browserlock.Salt,
 	})
-}
-
-// addExamples adds what the sample household lacks, so that every page has something to show: four
-// weeks of changes by its two adults, and three events.
-func addExamples(state *appstate.App) error {
-	return apphost.AddSampleHistory(context.Background(), state)
 }
 
 // copies are those of a device that is made later than what uses them.

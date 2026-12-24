@@ -33,8 +33,8 @@ type syncConfig struct {
 }
 
 // newWebSync builds the settings.Sync implementation for cmd/cashflux-web.
-// While AllowUpload (keepsHousehold) is false it returns nil so device.Options.Sync
-// stays nil and the app runs without sync or storage.
+// While AllowUpload is false it returns nil so device.Options.Sync stays nil and the app runs without
+// sync or storage.
 func newWebSync(cfg syncConfig) *websync.Sync {
 	if !cfg.AllowUpload {
 		return nil

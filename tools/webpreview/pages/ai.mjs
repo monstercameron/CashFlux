@@ -8,8 +8,8 @@
 //	scripts/port-look.sh tip --script ai.mjs                          on GitHub
 //	node tools/webpreview/pages/ai.mjs <url> [folder for pictures]    on a preview that runs
 //
-// KEEPS=yes says that the app was built with keepsHousehold. Then the settings stay when it is closed,
-// and it is also opened again in the same browser: with AI switched off, and with AI left on.
+// The settings stay when the app is closed, so it is also opened again in the same browser: with AI
+// switched off, and with AI left on.
 //
 // Ends with 1 when more or something else leaves the app. Needs the packages of e2e, like shots.mjs.
 import { createRequire } from "node:module";
@@ -22,7 +22,6 @@ const { chromium } = require("playwright");
 const [url = "http://localhost:8090", dir] = process.argv.slice(2);
 if (dir) mkdirSync(dir, { recursive: true });
 const browser = await chromium.launch();
-const keeps = process.env.KEEPS === "yes";
 let failed = 0;
 
 const service = "https://ai.example/v1", key = "sk-example-9f1c", answer = "Rain falls on the roof.";
@@ -84,7 +83,7 @@ const left = async (page, when, count) => {
   if (sent.length !== count) throw new Error(`${when}: ${sent.length} requests instead of ${count}: ${sent.map((s) => `${s.method} ${s.to}`).join(", ")}`);
   return sent;
 };
-// go follows a link inside the app. Loading a page would begin with a new household.
+// go follows a link inside the app. Loading a page would count from zero.
 const go = async (page, path) => {
   await page.locator(`a[href="${path}"]`).first().click();
   await page.waitForURL((at) => at.pathname === path);
@@ -105,7 +104,7 @@ const openAI = async (page) => {
 const switchOn = async (page) => {
   await page.getByRole("button", { name: "Add key" }).first().click();
   await page.getByRole("textbox", { name: "Key for the AI service" }).fill(key);
-  same("whether it says that the key is forgotten", await page.getByText("CashFlux forgets the key").count() > 0, !keeps);
+  same("whether it says that the key is forgotten", await page.getByText("CashFlux forgets the key").count() > 0, false);
   await page.getByRole("textbox", { name: "Address of another service" }).fill(service);
   await page.getByRole("button", { name: "Save key" }).click();
   await page.getByText("Not tested yet", { exact: true }).waitFor();
@@ -161,40 +160,38 @@ await walk("AI on and off", "/settings?view=ai", async (page) => {
   await left(page, "asked while AI is off", 2);
 });
 
-if (keeps) {
-  await walk("AI switched off and opened again", "/settings?view=ai", async (page, again) => {
-    await switchOn(page);
-    await own(page).uncheck();
-    await left(page, "AI is switched off", 1);
-    page = await again("/assistant");
-    await left(page, "opened again", 0);
-    await ask(page, "Write a poem about rain");
-    await page.getByRole("link", { name: "Set up an AI service" }).first().waitFor();
-    await left(page, "asked after opening it again", 0);
-    await openAI(page);
-    await own(page).waitFor();
-    same("whether AI is still off", await own(page).isChecked(), false);
-    await left(page, "in Settings after opening it again", 0);
-  });
+await walk("AI switched off and opened again", "/settings?view=ai", async (page, again) => {
+  await switchOn(page);
+  await own(page).uncheck();
+  await left(page, "AI is switched off", 1);
+  page = await again("/assistant");
+  await left(page, "opened again", 0);
+  await ask(page, "Write a poem about rain");
+  await page.getByRole("link", { name: "Set up an AI service" }).first().waitFor();
+  await left(page, "asked after opening it again", 0);
+  await openAI(page);
+  await own(page).waitFor();
+  same("whether AI is still off", await own(page).isChecked(), false);
+  await left(page, "in Settings after opening it again", 0);
+});
 
-  await walk("AI left on and opened again", "/settings?view=ai", async (page, again) => {
-    await switchOn(page);
-    page = await again("/");
-    await left(page, "opened again, on Home", 0);
-    await openAI(page);
-    await own(page).waitFor();
-    same("whether AI is still on", await own(page).isChecked(), true);
-    await left(page, "in Settings after opening it again", 0);
-    await go(page, "/assistant");
-    await ask(page, "Write a poem about rain");
-    await page.locator("#send").waitFor();
-    await left(page, "before somebody agreed, after opening it again", 0);
-    await page.locator("#send").click();
-    await page.getByText(answer).first().waitFor();
-    const [question] = await left(page, "after somebody agreed, after opening it again", 1);
-    same("the question", `${question.method} ${question.to}`, `POST ${service}/responses`);
-  });
-}
+await walk("AI left on and opened again", "/settings?view=ai", async (page, again) => {
+  await switchOn(page);
+  page = await again("/");
+  await left(page, "opened again, on Home", 0);
+  await openAI(page);
+  await own(page).waitFor();
+  same("whether AI is still on", await own(page).isChecked(), true);
+  await left(page, "in Settings after opening it again", 0);
+  await go(page, "/assistant");
+  await ask(page, "Write a poem about rain");
+  await page.locator("#send").waitFor();
+  await left(page, "before somebody agreed, after opening it again", 0);
+  await page.locator("#send").click();
+  await page.getByText(answer).first().waitFor();
+  const [question] = await left(page, "after somebody agreed, after opening it again", 1);
+  same("the question", `${question.method} ${question.to}`, `POST ${service}/responses`);
+});
 
 await browser.close();
 console.log(failed ? `${failed} FAILED` : "all good");

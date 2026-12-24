@@ -5,9 +5,9 @@
 //
 //	node tools/webpreview/both-apps.mjs <web folder of the current app> <folder of the new app> <pictures> [<folder of goback>]
 //
-// The new app has to be built with keepsHousehold. REFUSES=yes says that the new app writes a newer form
-// than the current one knows, which then has to refuse it. Then the new app keeps a copy from before, and
-// tools/webpreview/goback puts that back for the current app. Ends with 1 when something is wrong. Needs the
+// REFUSES=yes says that the new app writes a newer form than the current one knows, which then has to
+// refuse it. Then the new app keeps a copy from before, and tools/webpreview/goback puts that back for the
+// current app. Ends with 1 when something is wrong. Needs the
 // packages of e2e, like shots.mjs.
 import { createReadStream, existsSync, mkdirSync, statSync } from "node:fs";
 import { createServer } from "node:http";

@@ -1,9 +1,9 @@
 name: Both apps
 
-# Opens one household with the app of main and with the new one, there and back, in a real browser. The new
-# app is built with the saving switched on, which it is not on the branch. Somebody asks for it by pushing
-# the commit to port/both; nothing waits for it and nothing lands from there. When the new app writes a
-# newer form of the household than main knows, main has to refuse it, and that is tested instead.
+# Opens one household with the app of main and with the new one, there and back, in a real browser. Somebody
+# asks for it by pushing the commit to port/both; nothing waits for it and nothing lands from there. When
+# the new app writes a newer form of the household than main knows, main has to refuse it, and that is
+# tested instead.
 on:
   push:
     branches: ["port/both"]
@@ -37,11 +37,9 @@ jobs:
             ~/.cache/go-build
           key: look-go-${{ hashFiles('go.sum') }}
           restore-keys: look-go-
-      - name: Build the new app with the saving on
+      - name: Build the new app
         env: { GOOS: js, GOARCH: wasm }
         run: |
-          grep -q '^const keepsHousehold = false$' cmd/cashflux-web/main.go
-          sed -i 's/^const keepsHousehold = false$/const keepsHousehold = true/' cmd/cashflux-web/main.go
           mkdir -p next
           go build -buildvcs=false -ldflags="-s -w" -o next/app.wasm ./cmd/cashflux-web
           cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" cmd/cashflux-web/index.html next/
@@ -78,7 +76,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           echo '{"scripts": ["ai.mjs"]}' > ask.json
-          KEEPS=yes node tools/webpreview/look.mjs next pictures/ai ask.json
+          node tools/webpreview/look.mjs next pictures/ai ask.json
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:

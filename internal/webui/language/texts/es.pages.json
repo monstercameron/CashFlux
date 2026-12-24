@@ -6232,7 +6232,6 @@
 		"web.settings.answer.local": "Tus datos solo están en este dispositivo. Tu última copia de seguridad: {day}.",
 		"web.settings.answer.local.none": "Tus datos solo están en este dispositivo, y todavía no hay {none}.",
 		"web.settings.answer.none": "copia de seguridad",
-		"web.settings.answer.notKept": "Nada de lo que cambies aquí se conserva todavía después de recargar.",
 		"web.settings.answer.sample": "Estás viendo el hogar de ejemplo. Aquí todavía no hay nada tuyo.",
 		"web.settings.answer.synced": "Tus datos están sincronizados. Tu última copia de seguridad: {day}.",
 		"web.settings.answer.synced.none": "Tus datos están sincronizados, pero todavía no hay {none}.",

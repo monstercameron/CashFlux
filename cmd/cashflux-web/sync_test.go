@@ -61,7 +61,7 @@ type stubCipher struct{}
 func (stubCipher) Close(plain []byte, _ string) ([]byte, error) { return plain, nil }
 func (stubCipher) Open(closed []byte, _ string) ([]byte, error) { return closed, nil }
 
-// TestNewWebSyncNilWhenSavingOff verifies A11: while keepsHousehold is false,
+// TestNewWebSyncNilWhenSavingOff verifies A11: while saving is off,
 // newWebSync returns nil so device.Options.Sync stays nil, and canEditHost(nil) is false.
 func TestNewWebSyncNilWhenSavingOff(t *testing.T) {
 	app, err := appstate.New(nil, false)

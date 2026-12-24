@@ -30,7 +30,7 @@ func (c lateDeviceCopies) KeepSyncCopies(ctx context.Context, localJSON, serverJ
 }
 
 // TestMainSavingOffSyncNeverCrashes reproduces what cmd/cashflux-web/main.go builds
-// when keepsHousehold is false: a nil *lock.Lock, nil Drawer, nil Cipher, empty
+// for a preview that starts empty: a nil *lock.Lock, nil Drawer, nil Cipher, empty
 // connection.Tab, and AllowUpload: false. Every method of settings.Sync (and
 // host.Settings.Page) must answer cleanly without panicking or hanging.
 //
@@ -55,7 +55,7 @@ func TestMainSavingOffSyncNeverCrashes(t *testing.T) {
 			return
 		}
 
-		// Mirror main.go with keepsHousehold == false verbatim.
+		// Mirror main.go without saving verbatim.
 		devices := device.Options{}
 		var passcode *lock.Lock
 		var here *device.Device

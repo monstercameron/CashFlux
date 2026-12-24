@@ -4,7 +4,7 @@
 // internal/syncengine, and internal/routines for the new web app.
 //
 // It has no browser code: Options supplies the connection tab, drawer, lock, cipher, and
-// upload gate. Until AllowUpload is true (keepsHousehold), nothing is ever uploaded to or
+// upload gate. Until AllowUpload is true, nothing is ever uploaded to or
 // deleted from a server.
 package websync
 
