@@ -28,19 +28,24 @@ import (
 
 // page is the page while it is open.
 type page struct {
-	area    categories.API
-	rc      *router.Context
-	data    *design.Data[categories.Page]
-	missing *design.Data[[]categories.MissingRef]
-	opened  *design.Data[record]
-	do      *design.Command
-	phone   rx.Getter[bool]
+	area     categories.API
+	rc       *router.Context
+	data     *design.Data[categories.Page]
+	missing  *design.Data[[]categories.MissingRef]
+	opened   *design.Data[record]
+	do       *design.Command
+	phone    rx.Getter[bool]
+	unfoldAt *rx.Signal[string]
 }
 
 // Page returns the page on the categories area.
 func Page(area categories.API) router.PageFunc {
 	return func(ctx context.Context, rc *router.Context) h.Node {
 		p := &page{area: area, rc: rc, do: design.NewCommand(ctx), phone: observers.MatchMedia(ctx, ds.BelowMD)}
+		p.unfoldAt = rx.New(unfoldedParam(rc.Location(rx.Untracked()).RawQuery))
+		rx.WatchSync(ctx, func(t *rx.Track) {
+			p.unfoldAt.Set(unfoldedParam(rc.Location(t).RawQuery))
+		})
 		p.data = design.ReadBy(ctx, viewAt(rc), area.Page)
 		p.missing = design.ReadBy(ctx, func(*rx.Track) struct{} { return struct{}{} }, func(ctx context.Context, _ struct{}) ([]categories.MissingRef, error) {
 			return area.Missing(ctx)

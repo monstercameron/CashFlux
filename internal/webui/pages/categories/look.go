@@ -57,10 +57,23 @@ func viewAt(rc *router.Context) rx.Getter[categories.View] {
 	}
 }
 
+// unfoldedParam extracts a canonical key for the "in" query parameter alone so unrelated
+// query changes (opening/closing a drawer via ?open=, ?edit=, ?merge=) do not re-render lists.
+func unfoldedParam(rawQuery string) string {
+	words, _ := url.ParseQuery(rawQuery)
+	if len(words[unfoldedKey]) == 0 {
+		return ""
+	}
+	return strings.Join(words[unfoldedKey], "\x00")
+}
+
 // unfolded are the ids of the categories that show what is in them.
 func (p *page) unfolded(t *rx.Track) []string {
-	words, _ := url.ParseQuery(p.rc.Location(t).RawQuery)
-	return words[unfoldedKey]
+	raw := p.unfoldAt.Get(t)
+	if raw == "" {
+		return nil
+	}
+	return strings.Split(raw, "\x00")
 }
 
 // fold opens or closes the list of what is in a category.
