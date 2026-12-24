@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: MIT
 
 // Package custom shows the pages that people build in Studio. page.go holds the page, answer.go the
-// sentence at its top, arrange.go which tiles stand on it, settings.go the form of its name and
-// sentence, and copy.go the wording. Tiles are drawn by Studio.
+// sentence at its top, left.go parts from earlier versions that no tile can show, arrange.go which
+// tiles stand on it, settings.go the form of its name and sentence, and copy.go the wording. Tiles
+// are drawn by Studio.
 package custom
 
 import (
@@ -149,14 +150,14 @@ func (p *custom) more(s sheet) []widgets.MenuEntry {
 
 func (p *custom) body(ctx context.Context) h.Node {
 	return design.Load(ctx, design.LoadOpts[sheet]{Data: p.data, Lines: 8, View: func(ctx context.Context, page rx.Getter[sheet]) h.Node {
-		return design.Board(ctx, design.BoardOpts{
+		return h.Fragment(p.left(ctx, page), design.Board(ctx, design.BoardOpts{
 			Label: kit.Fn(func(t *rx.Track) string {
 				return i18n.T(ctx, "web.custom.board", i18n.Str("page", page(t).Name))
 			}),
 			Tiles: func(t *rx.Track) []design.Placed { return placed(page(t).Tiles) },
 			Tile:  p.others.CustomTile,
 			OnAdd: p.adding(),
-		})
+		}))
 	}})
 }
 
