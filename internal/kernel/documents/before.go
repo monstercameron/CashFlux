@@ -43,11 +43,16 @@ func readBefore(r kernel.Reader, importID string) (before, error) {
 	if err != nil {
 		return before{}, err
 	}
-	all, err := kernel.List(r, kernel.Transactions)
-	if err != nil {
+	var rows []domain.Transaction
+	if err := kernel.Each(r, kernel.Transactions, func(t domain.Transaction) error {
+		if t.SourceDocID == importID {
+			rows = append(rows, t)
+		}
+		return nil
+	}); err != nil {
 		return before{}, err
 	}
-	return before{d, account, household.BaseCurrency, household.TwoDecimals, bookedBy(all)[importID]}, nil
+	return before{d, account, household.BaseCurrency, household.TwoDecimals, rows}, nil
 }
 
 // bookedBy sorts transactions by the import they came with.
