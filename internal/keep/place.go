@@ -72,7 +72,7 @@ type Place struct {
 	// begin is Options.Ready, or nil.
 	begin func(ctx context.Context) error
 
-	mu     sync.Mutex
+	mu          sync.Mutex
 	open        bool
 	erased      bool
 	gone        bool
