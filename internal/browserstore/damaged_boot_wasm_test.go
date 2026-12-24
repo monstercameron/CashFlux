@@ -198,6 +198,7 @@ func TestBootWithAppLockAndDamagedRecordUnlocksAndIsolatesDamage(t *testing.T) {
 	initFixture(t)
 	put(t, "cashflux:dataset", `{"accounts":[{"id":"a1"}]}`)
 	put(t, "cashflux:dataset:gen", "gen-1")
+	put(t, "cashflux:dataset:checkpoint-backup", `{"backup":true}`)
 	if err := secureKeys.EnableAppLock("blue kite 7"); err != nil {
 		t.Fatal(err)
 	}
@@ -219,6 +220,12 @@ func TestBootWithAppLockAndDamagedRecordUnlocksAndIsolatesDamage(t *testing.T) {
 	}
 	if got := GetString("cashflux:dataset:gen"); got != "gen-1" {
 		t.Fatalf("gen = %q, want gen-1", got)
+	}
+	if got, have, err := GetSecure("cashflux:dataset:checkpoint-backup"); err != nil || !have || got != `{"backup":true}` {
+		t.Fatalf("backup = %q have=%v err=%v", got, have, err)
+	}
+	if _, have, err := GetSecure("cashflux:dataset"); !have || !errors.Is(err, atrest.ErrInvalidStoredValue) {
+		t.Fatalf("GetSecure(dataset): have=%v err=%v", have, err)
 	}
 	if got := rawRead(t, "cashflux:dataset"); got != damaged {
 		t.Fatal("damaged bytes altered during unlock")
