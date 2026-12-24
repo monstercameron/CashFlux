@@ -45,8 +45,7 @@ func run(addr, shots string, paths []string) error {
 	}
 	defer os.RemoveAll(dir)
 	wasm := filepath.Join(dir, "app.wasm")
-	build := exec.Command("go", "build", "-tags", "preview", "-o", wasm, "./cmd/cashflux-web")
-	build.Env = append(os.Environ(), "GOOS=js", "GOARCH=wasm")
+	build := exec.Command("go", "run", "./tools/webrelease", "-build", "-preview", "-wasm", wasm)
 	build.Stderr = os.Stderr
 	if err := build.Run(); err != nil {
 		return fmt.Errorf("building the interface: %w", err)

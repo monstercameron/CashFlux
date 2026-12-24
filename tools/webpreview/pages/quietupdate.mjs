@@ -27,7 +27,7 @@ const start = Date.now(), say = (text) => console.log(`${((Date.now() - start) /
 if (process.env.CASHFLUX_QUIET_WASM && existsSync(process.env.CASHFLUX_QUIET_WASM)) {
   writeFileSync(join(work, "0.wasm"), readFileSync(process.env.CASHFLUX_QUIET_WASM));
 } else {
-  go({ GOOS: "js", GOARCH: "wasm" }, "build", "-p", "2", "-buildvcs=false", "-tags", "preview", "-ldflags", `-s -w -X github.com/monstercameron/CashFlux/internal/buildinfo.BuildID=${ids[0]}`, "-o", join(work, "0.wasm"), "./cmd/cashflux-web");
+  go({}, "run", "./tools/webrelease", "-build", "-preview", "-p", "2", "-id", ids[0], "-wasm", join(work, "0.wasm"));
 }
 const program = readFileSync(join(work, "0.wasm"));
 if (!program.includes(ids[0])) throw new Error("the program does not have its id");

@@ -32,7 +32,7 @@ if (process.env.CASHFLUX_ERASE_DIR && existsSync(process.env.CASHFLUX_ERASE_DIR)
     ? resolve(process.env.CASHFLUX_ERASE_WASM)
     : join(work, "app.wasm");
   if (wasm === join(work, "app.wasm")) {
-    go({ GOOS: "js", GOARCH: "wasm" }, "build", "-p", "2", "-buildvcs=false", "-ldflags", `-s -w -X github.com/monstercameron/CashFlux/internal/buildinfo.BuildID=${id}`, "-o", wasm, "./cmd/cashflux-web");
+    go({}, "run", "./tools/webrelease", "-build", "-p", "2", "-id", id, "-wasm", wasm);
   }
   const loader = join(go({}, "env", "GOROOT"), "lib", "wasm", "wasm_exec.js");
   served = join(work, id);
