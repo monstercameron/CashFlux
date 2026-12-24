@@ -4,8 +4,6 @@ package credit
 
 import (
 	"context"
-	"net/url"
-	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -18,7 +16,9 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-// payments says for how many due dates a payment was found, and for which ones none was.
+// payments says for how many due dates a payment was found, for which ones none was, and for which
+// ones it cannot be told. It calls none of them on time or late: a bank books a payment later than it
+// was made, so the records do not show that.
 func payments(ctx context.Context, page rx.Getter[credit.Page]) h.Node {
 	title := kit.Fn(func(t *rx.Track) string {
 		paid := page(t).Payments
@@ -31,10 +31,16 @@ func payments(ctx context.Context, page rx.Getter[credit.Page]) h.Node {
 		Title: title, HeadingLevel: 2,
 		Subtitle: kit.Fn(func(t *rx.Track) string {
 			paid := page(t).Payments
-			if paid.Judged == 0 {
+			count := i18n.Int("count", paid.Unsure)
+			switch {
+			case paid.Judged == 0 && paid.Unsure == 0:
 				return i18n.T(ctx, "web.credit.paid.empty")
+			case paid.Judged == 0:
+				return i18n.Plural(ctx, "web.credit.paid.onlyUnsure", float64(paid.Unsure), count)
+			case paid.Unsure > 0:
+				return months(ctx, paid) + ". " + i18n.Plural(ctx, "web.credit.paid.unsure", float64(paid.Unsure), count)
 			}
-			return i18n.Plural(ctx, "web.credit.paid.months", float64(paid.Months), i18n.Int("count", paid.Months))
+			return months(ctx, paid)
 		}),
 		Body: func(ctx context.Context) h.Node {
 			return design.Rows(ctx, design.RowsOpts{Label: title, Plain: true, Rows: func(t *rx.Track) []design.Row {
@@ -49,6 +55,10 @@ func payments(ctx context.Context, page rx.Getter[credit.Page]) h.Node {
 	})
 }
 
+func months(ctx context.Context, paid credit.Payments) string {
+	return i18n.Plural(ctx, "web.credit.paid.months", float64(paid.Months), i18n.Int("count", paid.Months))
+}
+
 func paidRow(ctx context.Context, p credit.Page, card credit.CardPayments) design.Row {
 	row := design.Row{ID: card.AccountID, Title: card.Name}
 	switch {
@@ -58,14 +68,43 @@ func paidRow(ctx context.Context, p credit.Page, card credit.CardPayments) desig
 			row.Actions = []widgets.Action{edit("paid.addDay", card.AccountID)}
 		}
 		return row
-	case card.Judged == 0:
+	case card.Judged == 0 && len(card.Unsure) == 0:
 		row.Note = i18n.T(ctx, "web.credit.paid.empty")
 		return row
 	}
-	row.Reading = i18n.T(ctx, "web.credit.paid.card", i18n.Int("paid", card.Paid), i18n.Int("count", card.Judged))
-	if len(card.Missed) == 0 {
-		return row
+	if card.Judged > 0 {
+		row.Reading = i18n.T(ctx, "web.credit.paid.card", i18n.Int("paid", card.Paid), i18n.Int("count", card.Judged))
 	}
+	if count := len(card.After); count > 0 {
+		last := card.After[0]
+		key := "web.credit.paid.after"
+		if count > 1 {
+			key += "More"
+		}
+		row.Facts = []design.Fact{{Text: i18n.Plural(ctx, key, float64(last.Days), i18n.Int("count", last.Days),
+			i18n.Int("payments", count), i18n.Str("day", design.Day(ctx, last.Due, p.Today)))}}
+	}
+	if len(card.Missed) > 0 {
+		notFound(ctx, p, card, &row)
+	}
+	var found []credit.Credit
+	for _, due := range card.Unsure {
+		found = append(found, due.Credits...)
+	}
+	if len(found) > 0 {
+		text := unsure(ctx, p, found)
+		if row.Note == "" {
+			row.Note = text
+		} else {
+			row.Facts = append(row.Facts, design.Fact{Text: text})
+		}
+		row.Actions = append(row.Actions, came(card.AccountID, found))
+	}
+	return row
+}
+
+// notFound names the last due date without a payment, and leads to the days in which one was looked for.
+func notFound(ctx context.Context, p credit.Page, card credit.CardPayments, row *design.Row) {
 	last := card.Missed[0]
 	day := i18n.Str("day", design.Day(ctx, last.Due, p.Today))
 	row.NoteTone, row.Note = design.Watch, i18n.T(ctx, "web.credit.paid.missing", day)
@@ -74,9 +113,6 @@ func paidRow(ctx context.Context, p credit.Page, card credit.CardPayments) desig
 	}
 	row.Actions = []widgets.Action{{
 		ID: "transactions", Label: kit.Msg("web.credit.paid.look"), Variant: kit.Ghost,
-		Href: "/transactions?" + url.Values{
-			"account": {card.AccountID}, "from": {last.From.Format(time.DateOnly)}, "to": {last.To.Format(time.DateOnly)},
-		}.Encode(),
+		Href: entries(card.AccountID, last.From, last.To),
 	}}
-	return row
 }
