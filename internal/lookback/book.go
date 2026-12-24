@@ -198,6 +198,11 @@ func (b *Book) Entries(p Period, side Side) []Entry {
 	return out
 }
 
+// ForEach visits what counts on one side in p, oldest first, without allocating a slice of entries.
+func (b *Book) ForEach(p Period, side Side, fn func(Entry) error) error {
+	return b.Visit(p, side, fn)
+}
+
 // Sum is a total in the household's currency.
 type Sum struct {
 	Amount money.Money

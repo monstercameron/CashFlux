@@ -182,7 +182,7 @@ func grouped(list []Finding) []Finding {
 }
 
 func (b *books) duplicates() ([]Finding, error) {
-	copies, err := kernelread.Copies(b.r)
+	copies, err := kernelread.CopiesFrom(b.r, b.Transactions, b.Accounts, b.links, b.Items, b.Rates)
 	if err != nil {
 		return nil, err
 	}
@@ -226,7 +226,7 @@ func (b *books) largeWith(get func() (smartengine.Input, error)) ([]Finding, err
 	}
 	var out []Finding
 	since := b.Today.AddDate(0, 0, -recentDays)
-	for _, f := range smartengine.DetectUnusualFindings(in) {
+	for _, f := range smartengine.DetectRecentUnusualFindings(in, since) {
 		t, ok := b.Payment(f.TxnID)
 		if !ok || f.Suppressed || f.Signal != unusual.Spike && f.Signal != unusual.FirstTimeMerchantLarge || dateutil.CalendarDayUTC(t.Date).Before(since) {
 			continue
@@ -306,21 +306,24 @@ func (b *books) short() ([]Finding, error) {
 func (b *books) fees() ([]Finding, error) {
 	month := lookback.Month(b.Today).Until(b.Today)
 	sums := map[string]money.Money{}
-	for _, entry := range b.spent.Entries(month, lookback.Out) {
+	if err := b.spent.ForEach(month, lookback.Out, func(entry lookback.Entry) error {
 		t := entry.Transaction
 		if lookback.ChargeOf(t.Payee, t.Desc, b.names[t.CategoryID]) == lookback.NoCharge {
-			continue
+			return nil
 		}
 		amount, err := entry.OwnAmount()
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if sum, ok := sums[t.AccountID]; ok {
 			if amount, err = sum.Add(amount); err != nil {
-				return nil, err
+				return err
 			}
 		}
 		sums[t.AccountID] = amount
+		return nil
+	}); err != nil {
+		return nil, err
 	}
 	var out []Finding
 	for _, id := range slices.Sorted(maps.Keys(sums)) {
@@ -488,18 +491,21 @@ func (b *books) unsorted() ([]Finding, error) {
 		return nil, err
 	}
 	since, n, latest := dateutil.AddMonthsClamped(b.Today, -unsortedMonths), 0, ""
-	for _, entry := range b.spent.Entries(lookback.Period{From: since, To: b.Today}, lookback.Out) {
+	if err := b.spent.ForEach(lookback.Period{From: since, To: b.Today}, lookback.Out, func(entry lookback.Entry) error {
 		if !entry.Transaction.NeedsCategory(exists) {
-			continue
+			return nil
 		}
 		amount, err := entry.OwnAmount()
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if err := sum.Add(amount); err != nil {
-			return nil, err
+			return err
 		}
 		n, latest = n+1, entry.Transaction.ID
+		return nil
+	}); err != nil {
+		return nil, err
 	}
 	if n == 0 {
 		return nil, nil

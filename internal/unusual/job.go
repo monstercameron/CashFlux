@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/dedupe"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -42,6 +43,18 @@ type Job struct {
 	doubleSeries                     []charge
 	doublePosition                   int
 	related                          []string
+	recentSince                      time.Time
+	recentMerchants                  map[string]bool
+}
+
+// SetRecentOnly restricts findings to Spike and FirstTimeMerchantLarge on or after since
+// (UTC calendar day). Full transaction history is still indexed for baselines, duplicates,
+// refunds, and seasonal expectations of those recent charges.
+func (j *Job) SetRecentOnly(since time.Time) {
+	j.recentSince = dateutil.CalendarDayUTC(since)
+	if j.recentMerchants == nil {
+		j.recentMerchants = map[string]bool{}
+	}
 }
 
 type doubleKey struct {
@@ -54,9 +67,22 @@ func NewJob(in Input) *Job {
 	if in.Settings.FirstTimeMerchantFloorMinor <= 0 {
 		in.Settings.FirstTimeMerchantFloorMinor = 25000
 	}
-	return &Job{in: in, byID: map[string]charge{}, goals: map[string]domain.Goal{},
+	n := len(in.Transactions)
+	return &Job{in: in, byID: make(map[string]charge, n), goals: make(map[string]domain.Goal, len(in.Goals)),
 		merchants: map[string][]charge{}, categories: map[string][]charge{}, seasons: map[string]map[time.Month]map[int]bool{},
-		duplicates: map[string]bool{}, refunds: map[string]map[int64]int64{}, firstDuplicate: map[string]string{}, expected: map[string]bool{}, doubles: map[doubleKey][]charge{}}
+		duplicates: map[string]bool{}, refunds: map[string]map[int64]int64{}, firstDuplicate: make(map[string]string, n), expected: make(map[string]bool, n), doubles: map[doubleKey][]charge{}}
+}
+
+// NewRecentJob creates a detector job restricted to Spike and FirstTimeMerchantLarge
+// on or after since (UTC calendar day), without pre-sizing per-row result maps to the full ledger.
+func NewRecentJob(in Input, since time.Time) *Job {
+	if in.Settings.FirstTimeMerchantFloorMinor <= 0 {
+		in.Settings.FirstTimeMerchantFloorMinor = 25000
+	}
+	return &Job{in: in, byID: map[string]charge{}, goals: make(map[string]domain.Goal, len(in.Goals)),
+		merchants: map[string][]charge{}, categories: map[string][]charge{}, seasons: map[string]map[time.Month]map[int]bool{},
+		duplicates: map[string]bool{}, refunds: map[string]map[int64]int64{}, firstDuplicate: make(map[string]string, len(in.Transactions)), expected: map[string]bool{}, doubles: map[doubleKey][]charge{},
+		recentSince: dateutil.CalendarDayUTC(since), recentMerchants: map[string]bool{}}
 }
 
 // Step performs at most work index, history, pair or merge operations. A budget
@@ -85,18 +111,20 @@ func (j *Job) Step(work int) bool {
 			txn := &j.in.Transactions[j.position]
 			j.position++
 			if txn.Amount.IsPositive() && txn.ID != "" && !txn.Date.IsZero() && !txn.IsTransfer() {
-				minor, ok := baseMinor(txn.Amount, j.in)
-				key := payeebase.Key(*txn)
-				if ok && key != "" {
-					if j.refunds[key] == nil {
-						j.refunds[key] = map[int64]int64{}
+				if j.recentSince.IsZero() || !dateutil.CalendarDayUTC(txn.Date).Before(j.recentSince) {
+					minor, ok := baseMinor(txn.Amount, j.in)
+					key := payeebase.Key(*txn)
+					if ok && key != "" {
+						if j.refunds[key] == nil {
+							j.refunds[key] = map[int64]int64{}
+						}
+						day := civilDay(txn.Date)
+						amount, err := money.Add(j.refunds[key][day], minor)
+						if err != nil {
+							amount = math.MaxInt64
+						}
+						j.refunds[key][day] = amount
 					}
-					day := civilDay(txn.Date)
-					amount, err := money.Add(j.refunds[key][day], minor)
-					if err != nil {
-						amount = math.MaxInt64
-					}
-					j.refunds[key][day] = amount
 				}
 			}
 			if !txn.IsExpense() || txn.ID == "" || txn.Date.IsZero() || (!j.in.Now.IsZero() && txn.Date.After(j.in.Now)) || txn.ExcludeFromReports || len(txn.Splits) > 0 {
@@ -108,6 +136,9 @@ func (j *Job) Step(work int) bool {
 			}
 			c := charge{txn: txn, minor: minor, key: payeebase.Key(*txn), date: txn.Date}
 			j.charges = append(j.charges, c)
+			if !j.recentSince.IsZero() && c.key != "" && !dateutil.CalendarDayUTC(c.date).Before(j.recentSince) {
+				j.recentMerchants[c.key] = true
+			}
 			key := dedupe.Key(*txn)
 			if first := j.firstDuplicate[key]; first != "" {
 				j.duplicates[first], j.duplicates[txn.ID] = true, true
@@ -130,22 +161,28 @@ func (j *Job) Step(work int) bool {
 			c.duplicate = j.duplicates[c.txn.ID]
 			j.charges[j.position] = c
 			j.position++
-			j.byID[c.txn.ID] = c
+			if j.recentSince.IsZero() || !dateutil.CalendarDayUTC(c.date).Before(j.recentSince) {
+				j.byID[c.txn.ID] = c
+			}
 			if c.key != "" {
 				j.merchants[c.key] = append(j.merchants[c.key], c)
-				if j.seasons[c.key] == nil {
-					j.seasons[c.key] = map[time.Month]map[int]bool{}
+				if j.recentSince.IsZero() || j.recentMerchants[c.key] {
+					if j.seasons[c.key] == nil {
+						j.seasons[c.key] = map[time.Month]map[int]bool{}
+					}
+					if j.seasons[c.key][c.date.Month()] == nil {
+						j.seasons[c.key][c.date.Month()] = map[int]bool{}
+					}
+					j.seasons[c.key][c.date.Month()][c.date.Year()] = true
 				}
-				if j.seasons[c.key][c.date.Month()] == nil {
-					j.seasons[c.key][c.date.Month()] = map[int]bool{}
-				}
-				j.seasons[c.key][c.date.Month()][c.date.Year()] = true
 			}
 			if c.txn.CategoryID != "" {
 				j.categories[c.txn.CategoryID] = append(j.categories[c.txn.CategoryID], c)
 			}
-			dk := j.doubleKey(c)
-			j.doubles[dk] = append(j.doubles[dk], c)
+			if j.recentSince.IsZero() {
+				dk := j.doubleKey(c)
+				j.doubles[dk] = append(j.doubles[dk], c)
+			}
 		case 4:
 			if j.position == len(j.charges) {
 				j.phase, j.position = 5, 0
@@ -156,6 +193,9 @@ func (j *Job) Step(work int) bool {
 			}
 			c := j.charges[j.position]
 			j.position++
+			if !j.recentSince.IsZero() && dateutil.CalendarDayUTC(c.date).Before(j.recentSince) {
+				continue
+			}
 			j.expected[c.txn.ID] = j.expectations.expected(c)
 		case 5:
 			if j.price != nil {
@@ -172,11 +212,28 @@ func (j *Job) Step(work int) bool {
 				continue
 			}
 			if j.position == len(j.charges) {
+				if !j.recentSince.IsZero() {
+					j.sortFindings = newMergeJob(j.findings, func(a, b Finding) bool {
+						ac, bc := j.byID[a.TxnID], j.byID[b.TxnID]
+						if !ac.date.Equal(bc.date) {
+							return ac.date.Before(bc.date)
+						}
+						if a.TxnID != b.TxnID {
+							return a.TxnID < b.TxnID
+						}
+						return a.Signal < b.Signal
+					})
+					j.phase = 7
+					continue
+				}
 				j.phase, j.position = 6, 0
 				continue
 			}
 			c := j.charges[j.position]
 			j.position++
+			if !j.recentSince.IsZero() && dateutil.CalendarDayUTC(c.date).Before(j.recentSince) {
+				continue
+			}
 			if !withinWindow(c.date, j.in.Now, 24) || c.duplicate || j.expected[c.txn.ID] {
 				continue
 			}
@@ -282,7 +339,7 @@ func (j *Job) stepHistory() {
 		candidate.minor -= refund
 	}
 	j.findings = append(j.findings, evaluateCandidate(candidate, j.merchantHistory, j.categoryHistory, j.in)...)
-	if len(j.merchantHistory) >= 3 {
+	if j.recentSince.IsZero() && len(j.merchantHistory) >= 3 {
 		j.price = newPriceJob(candidate, j.merchantHistory, j.merchants[j.candidate.key], j.in)
 	}
 	// Keep the history buffers for the next candidate. If a priceJob was

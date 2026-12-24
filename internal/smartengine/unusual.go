@@ -4,9 +4,10 @@ package smartengine
 
 import (
 	"fmt"
-	"github.com/monstercameron/CashFlux/internal/debtpay"
 	"strings"
+	"time"
 
+	"github.com/monstercameron/CashFlux/internal/debtpay"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/smart"
 	"github.com/monstercameron/CashFlux/internal/unusual"
@@ -29,7 +30,14 @@ func u1Unusual(in Input) []smart.Insight {
 // DetectUnusualFindings returns raw unusual-spend findings after applying the
 // same debt-payment exclusion used by the production Smart engine.
 func DetectUnusualFindings(in Input, expectedTxnIDs ...map[string][]string) []unusual.Finding {
+	return DetectRecentUnusualFindings(in, time.Time{}, expectedTxnIDs...)
+}
+
+// DetectRecentUnusualFindings is DetectUnusualFindings restricted to Spike and
+// FirstTimeMerchantLarge findings on or after since (when non-zero).
+func DetectRecentUnusualFindings(in Input, since time.Time, expectedTxnIDs ...map[string][]string) []unusual.Finding {
 	job := NewUnusualJob(in)
+	job.recentSince = since
 	if len(expectedTxnIDs) > 0 {
 		job.expectedTxnIDs = expectedTxnIDs[0]
 	}

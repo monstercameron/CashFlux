@@ -9,6 +9,7 @@ import (
 	"math"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/accountkind"
@@ -35,6 +36,7 @@ type Debts struct {
 	InUse []domain.Account
 
 	windows      freshness.Windows
+	rowsMu       sync.Mutex
 	rows         map[string][]domain.Transaction
 	stored       map[string]money.Money
 	bills        repay.Household
@@ -70,24 +72,6 @@ func ReadDebts(r kernel.Reader, now time.Time) (*Debts, error) {
 		return nil, err
 	}
 	d.transactions = all
-	counts := make(map[string]int, len(accounts))
-	for i := range all {
-		row := &all[i]
-		counts[row.AccountID]++
-		if row.BillAccountID != "" && row.BillAccountID != row.AccountID {
-			counts[row.BillAccountID]++
-		}
-	}
-	for id, n := range counts {
-		d.rows[id] = make([]domain.Transaction, 0, n)
-	}
-	for i := range all {
-		row := &all[i]
-		d.rows[row.AccountID] = append(d.rows[row.AccountID], *row)
-		if row.BillAccountID != "" && row.BillAccountID != row.AccountID {
-			d.rows[row.BillAccountID] = append(d.rows[row.BillAccountID], *row)
-		}
-	}
 	// The error is about the first account that could not be worked out; all of those are missing.
 	d.stored, _ = ledger.BalancesThrough(d.InUse, all, d.Today)
 	d.bills = repay.Household{Accounts: d.InUse, Rows: d.Rows, Stated: d.Stated, Today: d.Today}
@@ -154,7 +138,22 @@ func (d *Debts) Stated(account domain.Account) (int64, bool) {
 }
 
 // Rows returns the entries of an account and the expenses that were linked to its bill.
-func (d *Debts) Rows(accountID string) []domain.Transaction { return d.rows[accountID] }
+func (d *Debts) Rows(accountID string) []domain.Transaction {
+	d.rowsMu.Lock()
+	defer d.rowsMu.Unlock()
+	if rows, ok := d.rows[accountID]; ok {
+		return rows
+	}
+	var out []domain.Transaction
+	for i := range d.transactions {
+		row := &d.transactions[i]
+		if row.AccountID == accountID || row.BillAccountID == accountID {
+			out = append(out, *row)
+		}
+	}
+	d.rows[accountID] = out
+	return out
+}
 
 // Terms returns by which terms a debt is paid off. The first payment is today's when today is its payment
 // day and that is not done, else the next one, also when something was paid toward it already.
@@ -216,7 +215,7 @@ func (d *Debts) Unbooked(account domain.Account) (int64, error) {
 	if _, known := d.Stated(account); !known || !account.IsInstallment() {
 		return 0, nil
 	}
-	return repay.NewBook(account, d.rows[account.ID], d.Now).Missing(d.Today)
+	return repay.NewBook(account, d.Rows(account.ID), d.Now).Missing(d.Today)
 }
 
 // Includes is the part of the monthly payment of a loan that pays for something else, or zero.
@@ -271,7 +270,7 @@ func (d *Debts) Past(accounts []domain.Account, months int) ([]DayOwed, error) {
 	byAccount := make(map[string]int, len(accounts))
 	for i, account := range accounts {
 		byAccount[account.ID] = i
-		for _, row := range d.rows[account.ID] {
+		for _, row := range d.Rows(account.ID) {
 			if row.AccountID == account.ID && row.Date.Before(start) {
 				start = row.Date
 			}
@@ -301,7 +300,7 @@ func (d *Debts) Past(accounts []domain.Account, months int) ([]DayOwed, error) {
 		opening[i] = bal.Amount
 	}
 	for i, account := range accounts {
-		for _, row := range d.rows[account.ID] {
+		for _, row := range d.Rows(account.ID) {
 			if row.AccountID != account.ID {
 				continue
 			}
