@@ -12,7 +12,6 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/currency"
-	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/icon"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -61,16 +60,16 @@ type savedViewAnswersResult struct {
 
 // askSavedViewAnswers queries internal/kernel/transactions for the given saved
 // view IDs in a single call, memoized per revision, day, and ID list.
-func askSavedViewAnswers(viewIDs []string) (map[string]transactions.SavedAnswer, error) {
+func askSavedViewAnswers(app *appstate.App, viewIDs []string, now time.Time) (map[string]transactions.SavedAnswer, error) {
 	if len(viewIDs) == 0 {
 		return nil, nil
 	}
-	if app := appstate.Default; app != nil {
+	if app != nil {
 		if err := app.Store().CheckReady(); err != nil {
 			return nil, err
 		}
 	}
-	key := strings.Join([]string{revKey(appstate.Default), time.Now().Format(time.DateOnly), strings.Join(viewIDs, ",")}, "|")
+	key := strings.Join([]string{revKey(app), now.Format(time.DateOnly), strings.Join(viewIDs, ",")}, "|")
 	res := memoByRev(savedViewAnswersCache, key, func() savedViewAnswersResult {
 		host, err := uistate.Kernel()
 		if err != nil {
@@ -212,11 +211,19 @@ func savedViewsMenuBody(props txnSavedViewsMenuProps) ui.Node {
 		for i, v := range views {
 			viewIDs[i] = v.ID
 		}
-		answers, kErr := askSavedViewAnswers(viewIDs)
+		answers, kErr := askSavedViewAnswers(app, viewIDs, now)
+		sumOpts := savedtxnview.SummaryOptions{
+			Labels:  labels,
+			Convert: convert,
+			Now:     now,
+			Links:   links,
+			AllRows: txns,
+			Rates:   rates,
+			Base:    props.Base,
+		}
 		for _, v := range views {
 			var count, excluded, unconverted int
 			var total, alertTotal int64
-			var span transactions.Span
 			var anchor time.Time
 			var missing []string
 			found := false
@@ -231,23 +238,16 @@ func savedViewsMenuBody(props txnSavedViewsMenuProps) ui.Node {
 					alertTotal = ans.Spent.Amount.Amount
 					unconverted = len(ans.Missing)
 					missing = ans.Missing
-					span = ans.Span
-					anchor = ans.From
+					if ans.Span == transactions.OneMonth || ans.Span == transactions.SoFar {
+						anchor = ans.From
+					}
 					if ans.Also == transactions.AlsoLeftOut {
 						excluded = ans.AlsoCount
 					}
 				}
 			}
 			if !found {
-				res := v.SummaryWithOptions(txns, savedtxnview.SummaryOptions{
-					Labels:  labels,
-					Convert: convert,
-					Now:     now,
-					Links:   links,
-					AllRows: txns,
-					Rates:   rates,
-					Base:    props.Base,
-				})
+				res := v.SummaryWithOptions(txns, sumOpts)
 				_, isOneAccount = v.Criteria.SingleAccount()
 				count, total, excluded, unconverted = res.Count, res.ReportableTotal, res.ExcludedCount, res.Unconverted
 				if isOneAccount {
@@ -255,12 +255,14 @@ func savedViewsMenuBody(props txnSavedViewsMenuProps) ui.Node {
 				}
 				alertTotal = total
 				resolved := v.Criteria.ResolvePeriod(now)
-				span, anchor = savedViewSpanAndAnchor(resolved, now)
+				if monthly, mAnchor := savedtxnview.IsMonthlyAnchor(resolved, now); monthly {
+					anchor = mAnchor
+				}
 			}
 			rows = append(rows, ui.CreateElement(savedViewRow, savedViewRowProps{
 				App: app, View: v, Base: props.Base, Count: count, Total: total, AlertTotal: alertTotal,
 				Excluded: excluded, Unconverted: unconverted, MissingCurrencies: missing,
-				PriorTotals: savedViewPriorTotals(v, txns, links, labels, rates, props.Base, convert, span, anchor, isOneAccount),
+				PriorTotals: savedtxnview.PriorTotals(v, txns, sumOpts, anchor, isOneAccount),
 			}))
 		}
 		list = Div(rows...)
@@ -635,10 +637,11 @@ func savedViewPinnedTile(props savedViewTileProps) ui.Node {
 		})
 	}
 
+	now := time.Now()
 	var count, unconvertedCount int
 	var total int64
 	var missing []string
-	if answers, err := askSavedViewAnswers([]string{props.ViewID}); err == nil {
+	if answers, err := askSavedViewAnswers(props.App, []string{props.ViewID}, now); err == nil {
 		if sa, ok := answers[props.ViewID]; ok {
 			count = sa.Answer.Count
 			total = savedAnswerTotal(sa.Answer)
@@ -657,7 +660,7 @@ func savedViewPinnedTile(props savedViewTileProps) ui.Node {
 				ToBase:       func(m money.Money) (money.Money, error) { return props.Rates.Convert(m, props.Base) },
 			},
 			Convert: baseConversionFunc(props.Rates, props.Base),
-			Now:     time.Now(),
+			Now:     now,
 			Links:   links,
 			AllRows: props.Txns,
 			Rates:   props.Rates,
@@ -669,7 +672,7 @@ func savedViewPinnedTile(props savedViewTileProps) ui.Node {
 	// reads/sets the captured atom.
 	txFilterAtom := uistate.UseTxFilter()
 	go2 := ui.UseEvent(Prevent(func() {
-		resolved := v.Criteria.ResolvePeriod(time.Now())
+		resolved := v.Criteria.ResolvePeriod(now)
 		next := resolved.ResetPageIfScopeChanged(txFilterAtom.Get())
 		txFilterAtom.Set(next)
 		uistate.PersistTxFilter(next)
@@ -715,82 +718,4 @@ func savedViewMatches(n int) string {
 		return uistate.T("savedViews.matchesOne")
 	}
 	return uistate.T("savedViews.matchesMany", n)
-}
-
-func savedViewSpanAndAnchor(resolved txnfilter.Criteria, now time.Time) (transactions.Span, time.Time) {
-	if resolved.From == "" && resolved.To == "" {
-		return transactions.Always, time.Time{}
-	}
-	from, err := dateutil.ParseDate(resolved.From)
-	if err != nil {
-		return transactions.Between, time.Time{}
-	}
-	to, err := dateutil.ParseDate(resolved.To)
-	if err != nil {
-		return transactions.Between, time.Time{}
-	}
-	start := dateutil.MonthStart(from)
-	if !from.Equal(start) || !to.Equal(start.AddDate(0, 1, -1)) {
-		return transactions.Between, time.Time{}
-	}
-	if start.Equal(dateutil.MonthStart(now)) {
-		return transactions.SoFar, start
-	}
-	return transactions.OneMonth, start
-}
-
-// savedViewPriorTotals is this view's total in each COMPLETED prior month,
-// oldest first (WF8). Only single-month views have a monthly baseline (#556).
-//
-// Completed months only, and the current one excluded. Comparing a half-finished
-// month against full ones would report every household as spending less than
-// usual until the 28th, which is the most reliable way to make a monitor useless.
-func savedViewPriorTotals(v savedtxnview.SavedTxnView, txns []domain.Transaction,
-	links []domain.TxnLink, labels txnfilter.Labels, rates currency.Rates, base string,
-	convert savedtxnview.ConversionFunc, span transactions.Span, anchor time.Time, isOneAccount bool) []int64 {
-
-	if (span != transactions.OneMonth && span != transactions.SoFar) || anchor.IsZero() {
-		return nil
-	}
-	const months = 6
-	thisMonth := time.Date(anchor.Year(), anchor.Month(), 1, 0, 0, 0, 0, anchor.Location())
-
-	out := make([]int64, 0, months)
-	for i := months; i >= 1; i-- {
-		from := dateutil.AddMonths(thisMonth, -i)
-		to := dateutil.AddMonths(thisMonth, -i+1)
-		window := make([]domain.Transaction, 0, len(txns)/8)
-		for _, t := range txns {
-			if !t.Date.Before(from) && t.Date.Before(to) {
-				window = append(window, t)
-			}
-		}
-		if len(window) == 0 {
-			// A month with no transactions at all is a gap in the record, not a
-			// month of zero spending — including it would drag every average down.
-			continue
-		}
-		mv := v
-		mv.Criteria.PeriodPreset = txnfilter.PeriodCustom
-		mv.Criteria.From = from.Format("2006-01-02")
-		mv.Criteria.To = to.AddDate(0, 0, -1).Format("2006-01-02")
-		res := mv.SummaryWithOptions(window, savedtxnview.SummaryOptions{
-			Labels:  labels,
-			Convert: convert,
-			Links:   links,
-			AllRows: txns,
-			Rates:   rates,
-			Base:    base,
-		})
-		if res.Unconverted > 0 {
-			// A partial month is not a useful baseline for a base-currency total.
-			continue
-		}
-		if isOneAccount {
-			out = append(out, res.ReportableSpent)
-		} else {
-			out = append(out, res.ReportableTotal)
-		}
-	}
-	return out
 }

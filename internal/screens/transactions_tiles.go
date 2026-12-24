@@ -1780,8 +1780,9 @@ func txnBulkBarWidgetStyle() map[string]string {
 func sameOwnerList(left, right []string) bool { return txntoolbar.SameOwners(left, right) }
 
 func assignSelectedTxnOwners(app *appstate.App, selected map[string]bool, owners []string) ([]domain.Transaction, error) {
-	writes := txntoolbar.Draft(app.Transactions(), selected, txntoolbar.Edit{Kind: txntoolbar.Owners, Owners: owners})
-	prior := txntoolbar.SelectedRows(app.Transactions(), txntoolbar.SelectedIDs(writes), false)
+	txns := app.Transactions()
+	writes := txntoolbar.Draft(txns, selected, txntoolbar.Edit{Kind: txntoolbar.Owners, Owners: owners})
+	prior := txntoolbar.SelectedRows(txns, txntoolbar.SelectedIDs(writes), false)
 	if err := app.PutTransactionsAtomic(writes); err != nil {
 		return nil, err
 	}

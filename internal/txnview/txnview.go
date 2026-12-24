@@ -126,27 +126,29 @@ func SummarizeWithOptions(rows, categoryRows []domain.Transaction, opts Options)
 		}
 	}
 	// A transfer lacks its other side only when no transaction in the whole
-	// ledger is it, whatever the active filters show (#641).
-	hasVisibleTransfer := false
-	for _, row := range includedRows {
-		if row.IsTransfer() {
-			hasVisibleTransfer = true
-			break
-		}
-	}
-	if hasVisibleTransfer {
-		wholeLedger := opts.AllRows
-		if len(wholeLedger) == 0 {
-			wholeLedger = includedRows
-		}
-		sides := transferpair.NewSides(wholeLedger, pairRates, accounts...)
-		orphans := transferpair.Orphans(wholeLedger, sides, accounts)
+	// ledger is it, whatever the active filters show (#641). When no separate
+	// whole-ledger snapshot is supplied, keep SummarizeVisibleTransfersWithAccounts
+	// parity (including ambiguous same-day unlinked legs).
+	if len(opts.AllRows) == 0 {
+		view.UnpairedRows = transfers.UnpairedRows
+	} else {
+		hasVisibleTransfer := false
 		for _, row := range includedRows {
-			if !row.IsTransfer() {
-				continue
+			if row.IsTransfer() {
+				hasVisibleTransfer = true
+				break
 			}
-			if _, linked := sides.Of(row.ID); !linked && orphans[row.ID] {
-				view.UnpairedRows++
+		}
+		if hasVisibleTransfer {
+			sides := transferpair.NewSides(opts.AllRows, pairRates, accounts...)
+			orphans := transferpair.Orphans(opts.AllRows, sides, accounts)
+			for _, row := range includedRows {
+				if !row.IsTransfer() {
+					continue
+				}
+				if _, linked := sides.Of(row.ID); !linked && orphans[row.ID] {
+					view.UnpairedRows++
+				}
 			}
 		}
 	}

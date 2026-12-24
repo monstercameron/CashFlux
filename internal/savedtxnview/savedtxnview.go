@@ -19,6 +19,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/counted"
 	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/txnfilter"
@@ -416,6 +417,70 @@ func List(kv map[string]string) []SavedTxnView {
 		}
 		return out[i].ID < out[j].ID
 	})
+	return out
+}
+
+// IsMonthlyAnchor reports whether a resolved criteria covers exactly one
+// calendar month, and returns the first day of that month when it does (#556).
+func IsMonthlyAnchor(resolved txnfilter.Criteria, now time.Time) (bool, time.Time) {
+	_ = now
+	if resolved.From == "" || resolved.To == "" {
+		return false, time.Time{}
+	}
+	from, err := dateutil.ParseDate(resolved.From)
+	if err != nil {
+		return false, time.Time{}
+	}
+	to, err := dateutil.ParseDate(resolved.To)
+	if err != nil {
+		return false, time.Time{}
+	}
+	start := dateutil.MonthStart(from)
+	if !from.Equal(start) || !to.Equal(start.AddDate(0, 1, -1)) {
+		return false, time.Time{}
+	}
+	return true, start
+}
+
+// PriorTotals returns the view's total in each of up to six COMPLETED prior
+// months before anchor, oldest first. Non-monthly views return nil (#556).
+func PriorTotals(v SavedTxnView, txns []domain.Transaction, opts SummaryOptions, anchor time.Time, isOneAccount bool) []int64 {
+	if anchor.IsZero() {
+		return nil
+	}
+	const months = 6
+	thisMonth := time.Date(anchor.Year(), anchor.Month(), 1, 0, 0, 0, 0, anchor.Location())
+	opts.Now = time.Time{}
+	if len(opts.AllRows) == 0 {
+		opts.AllRows = txns
+	}
+	out := make([]int64, 0, months)
+	for i := months; i >= 1; i-- {
+		from := dateutil.AddMonths(thisMonth, -i)
+		to := dateutil.AddMonths(thisMonth, -i+1)
+		window := make([]domain.Transaction, 0, len(txns)/8)
+		for _, t := range txns {
+			if !t.Date.Before(from) && t.Date.Before(to) {
+				window = append(window, t)
+			}
+		}
+		if len(window) == 0 {
+			continue
+		}
+		mv := v
+		mv.Criteria.PeriodPreset = txnfilter.PeriodCustom
+		mv.Criteria.From = from.Format("2006-01-02")
+		mv.Criteria.To = to.AddDate(0, 0, -1).Format("2006-01-02")
+		res := mv.SummaryWithOptions(window, opts)
+		if res.Unconverted > 0 {
+			continue
+		}
+		if isOneAccount {
+			out = append(out, res.ReportableSpent)
+		} else {
+			out = append(out, res.ReportableTotal)
+		}
+	}
 	return out
 }
 

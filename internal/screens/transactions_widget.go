@@ -169,7 +169,8 @@ func useTxnSurfaceContext(app *appstate.App, f txnfilter.Criteria) widgetrender.
 	summaryFilter := txntoolbar.SummaryScope(f)
 	sortFilter := f
 	sortFilter.Page, sortFilter.PageSize = 0, 0
-	month := dateutil.MonthStart(time.Now())
+	now := time.Now()
+	month := dateutil.MonthStart(now)
 	labels := ui.UseMemo(func() txnfilter.Labels {
 		return txnfilter.Labels{
 			Account: accName, Category: catName, Payee: memoTxnLabel(resolver.Resolve),
@@ -201,7 +202,7 @@ func useTxnSurfaceContext(app *appstate.App, f txnfilter.Criteria) widgetrender.
 	}, app, contentKey, derivedKey, sortFilter.Sort, sortFilter.Dir, base)
 
 	return widgetrender.RenderCtx{App: app, Accounts: accounts, Txns: transactions, ScopedAccounts: accounts, ScopedTxns: shown,
-		TxnDerived: derived, Rates: rates, Base: base, Start: time.Time{}, End: dateutil.CalendarDayUTC(time.Now())}
+		TxnDerived: derived, Rates: rates, Base: base, Start: time.Time{}, End: dateutil.CalendarDayUTC(now)}
 }
 
 // deriveTxnScope is the single checked ledger derivation boundary. Independent
@@ -872,11 +873,12 @@ func txnTableBody(props txnTableBodyProps) ui.Node {
 }
 
 func txnTableEmptyBody(props txnTableBodyProps, dtp uiw.DataTableProps) ui.Node {
-	future, _ := txnFutureScheduleCount(props.Filter, time.Now())
+	now := time.Now()
+	future, _ := txnFutureScheduleCount(props.Filter, now)
 	if !future {
 		return ui.CreateElement(txnNoMatch, txnNoMatchProps{Search: strings.TrimSpace(props.Filter.Text)})
 	}
-	items := txnFutureScheduledItems(props.Filter, time.Now())
+	items := txnFutureScheduledItems(props.Filter, now)
 	showUser := txnUserColumnVisible(props.Columns.User, props.Filter.Member, len(props.App.Members()))
 	dtp.Body = Fragment(txnScheduledTableRows(items, func(date time.Time) string { return ledgerDate(date, props.Filter.From, props.Filter.To) }, props.Columns, showUser, props.ShowBalance)...)
 	return Fragment(ui.CreateElement(txnNoMatch, txnNoMatchProps{Search: strings.TrimSpace(props.Filter.Text), FuturePeriod: true, InTable: true}), uiw.DataTable(dtp))
