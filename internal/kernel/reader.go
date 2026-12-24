@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"sync"
+
+	"github.com/monstercameron/CashFlux/internal/domain"
 )
 
 // Reader is one consistent view of the dataset. A *View and a *Tx are the only Readers; a Tx also
@@ -98,7 +100,7 @@ func List[T any](r Reader, c Collection[T]) ([]T, error) {
 			gone[s.id] = true
 			continue
 		}
-		value, err := decode[T](c.table, s.id, s.after)
+		value, err := decodeWith(c, s.id, s.after)
 		if err != nil {
 			return nil, err
 		}
@@ -145,7 +147,7 @@ func HasAny[T any](r Reader, c Collection[T]) (bool, error) {
 		var zero, scratch T
 		for _, record := range raw {
 			scratch = zero
-			if err := json.Unmarshal(record.Data, &scratch); err != nil {
+			if err := unmarshalWith(c, record.Data, &scratch); err != nil {
 				return false, fmt.Errorf("kernel: read %s %q: %w", c.table, record.ID, err)
 			}
 		}
@@ -168,7 +170,7 @@ func HasAny[T any](r Reader, c Collection[T]) (bool, error) {
 			delete(present, s.id)
 			continue
 		}
-		if _, err := decode[T](c.table, s.id, s.after); err != nil {
+		if _, err := decodeWith(c, s.id, s.after); err != nil {
 			return false, err
 		}
 		present[s.id] = true
@@ -183,7 +185,7 @@ func Get[T any](r Reader, c Collection[T], id string) (T, bool, error) {
 	if err != nil || raw == nil {
 		return zero, false, err
 	}
-	value, err := decode[T](c.table, id, raw)
+	value, err := decodeWith(c, id, raw)
 	if err != nil {
 		return zero, false, err
 	}
@@ -281,8 +283,8 @@ func decodedTable[T any](r Reader, c Collection[T]) (*tableData, []T, error) {
 	}
 	values := make([]T, len(data.raw))
 	for i, record := range data.raw {
-		if values[i], err = decode[T](c.table, record.ID, record.Data); err != nil {
-			return nil, nil, err
+		if err = unmarshalWith(c, record.Data, &values[i]); err != nil {
+			return nil, nil, fmt.Errorf("kernel: read %s %q: %w", c.table, record.ID, err)
 		}
 	}
 	data.decoded, data.raw = values, nil
@@ -309,7 +311,7 @@ func patchTable[T any](c Collection[T], oldIDs []string, oldValues []T, oldIndex
 			allInPlace = false
 			continue
 		}
-		val, err := decode[T](c.table, id, raw)
+		val, err := decodeWith(c, id, raw)
 		if err != nil {
 			return nil, false
 		}
@@ -396,6 +398,22 @@ func unchangedCheck[T any](table string, ids []string, values []T) (func() error
 		}
 		return nil
 	}, nil
+}
+
+func unmarshalWith[T any](_ Collection[T], raw json.RawMessage, dst *T) error {
+	if tx, ok := any(dst).(*domain.Transaction); ok {
+		return domain.DecodeTransaction(raw, tx)
+	}
+	return json.Unmarshal(raw, dst)
+}
+
+func decodeWith[T any](c Collection[T], id string, raw json.RawMessage) (T, error) {
+	var value T
+	if err := unmarshalWith(c, raw, &value); err != nil {
+		var zero T
+		return zero, fmt.Errorf("kernel: read %s %q: %w", c.table, id, err)
+	}
+	return value, nil
 }
 
 func decode[T any](table, id string, raw json.RawMessage) (T, error) {

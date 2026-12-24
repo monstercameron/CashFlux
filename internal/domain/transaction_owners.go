@@ -86,13 +86,18 @@ func (t Transaction) MarshalJSON() ([]byte, error) {
 	return json.Marshal(transactionJSON(t))
 }
 
-// UnmarshalJSON migrates legacy single-owner transactions as they are loaded.
-func (t *Transaction) UnmarshalJSON(data []byte) error {
+// DecodeTransaction decodes a Transaction in one JSON pass and migrates legacy single-owner fields.
+func DecodeTransaction(data []byte, dst *Transaction) error {
 	var decoded transactionJSON
 	if err := json.Unmarshal(bytes.TrimSpace(data), &decoded); err != nil {
 		return err
 	}
-	*t = Transaction(decoded)
-	t.NormalizeOwners()
+	*dst = Transaction(decoded)
+	dst.NormalizeOwners()
 	return nil
+}
+
+// UnmarshalJSON migrates legacy single-owner transactions as they are loaded.
+func (t *Transaction) UnmarshalJSON(data []byte) error {
+	return DecodeTransaction(data, t)
 }
