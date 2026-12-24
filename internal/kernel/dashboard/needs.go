@@ -15,7 +15,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
-	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
 	"github.com/monstercameron/CashFlux/internal/reviewqueue"
 	"github.com/monstercameron/CashFlux/internal/taskrecur"
@@ -63,16 +62,16 @@ func (f *facts) needs(o NeedOptions) ([]Need, error) {
 
 // overdrawn lists the accounts in view that are below zero.
 func (f *facts) overdrawn() ([]Need, error) {
+	balances, err := f.balances(false)
+	if err != nil {
+		return nil, err
+	}
 	var out []Need
-	byAcct := f.byAccount()
 	for _, account := range f.accounts {
 		if account.IsLiability() {
 			continue
 		}
-		balance, err := ledger.BalanceThrough(account, byAcct[account.ID], f.today)
-		if err != nil {
-			return nil, err
-		}
+		balance := balances[account.ID]
 		if !balance.IsNegative() {
 			continue
 		}

@@ -30,17 +30,13 @@ func firstOf[T any](rows []T, limit int) []T {
 
 // accountList returns the balances of the accounts in view.
 func (f *facts) accountList(cleared bool, limit int) (*Accounts, error) {
-	balance := ledger.BalanceThrough
-	if cleared {
-		balance = ledger.ClearedBalanceThrough
+	balances, err := f.balances(cleared)
+	if err != nil {
+		return nil, err
 	}
-	byAcct := f.byAccount()
 	out := &Accounts{Total: len(f.accounts)}
 	for _, account := range firstOf(f.accounts, limit) {
-		amount, err := balance(account, byAcct[account.ID], f.today)
-		if err != nil {
-			return nil, err
-		}
+		amount := balances[account.ID]
 		// A debt is stored negative or as the amount owed. An overpaid one is money owned.
 		if account.InflowSign() < 0 {
 			if amount, err = amount.NegChecked(); err != nil {
