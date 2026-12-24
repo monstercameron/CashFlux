@@ -57,7 +57,7 @@ func newArranged(ctx context.Context, area menu.API, look *design.Data[chosen]) 
 	if area == nil {
 		return nil
 	}
-	return &arranged{area: area, data: design.Read(ctx, area.Menu), look: look, command: design.NewCommand(ctx), view: rx.New(listing), open: rx.New(false), mounted: rx.New(false)}
+	return &arranged{area: area, data: design.ReadNow(ctx, area.Menu), look: look, command: design.NewCommand(ctx), view: rx.New(listing), open: rx.New(false), mounted: rx.New(false)}
 }
 
 func (a *arranged) show(view string) {
