@@ -29,9 +29,10 @@ import (
 )
 
 const (
-	v2CursorKeyPrefix   = "cashflux:v2:cursor:"
-	v2OutboxStoreKey    = "cashflux:v2:outbox"
-	v2ConflictKeyPrefix = "cashflux:v2:conflict:"
+	v2CursorKeyPrefix     = "cashflux:v2:cursor:"
+	v2OutboxStoreKey      = "cashflux:v2:outbox"
+	v2ConflictKeyPrefix   = "cashflux:v2:conflict:"
+	v2PreCombineKeyPrefix = "cashflux:v2:pre-combine:"
 )
 
 func init() {
@@ -282,6 +283,21 @@ func baseCursorIfReady(app *appstate.App, scope conflictcheckpoint.Scope) (uint6
 	return app.BaseCursorIfClean(hydratedRecordCursor, checkWaiting)
 }
 
+func (a v2LocalDatasetAdapter) capturePreCombine(app *appstate.App) (string, []byte, error) {
+	if !hadLocalDataset || uistate.SampleActive() {
+		return "", nil, nil
+	}
+	key := v2ScopeKey(v2PreCombineKeyPrefix, a.scope)
+	if lsGet(key) != "" {
+		return "", nil, nil
+	}
+	raw, err := localDatasetExport(app)
+	if err != nil {
+		return "", nil, err
+	}
+	return key, raw, nil
+}
+
 func (a v2LocalDatasetAdapter) ApplyRemoteChanges(changes []store.RecordChange, units currency.Units) error {
 	if len(changes) == 0 {
 		return nil
@@ -303,6 +319,10 @@ func (a v2LocalDatasetAdapter) ApplyRemoteChanges(changes []store.RecordChange, 
 	if waiting {
 		return syncengine.ErrLocalWaiting
 	}
+	preKey, preRaw, err := a.capturePreCombine(app)
+	if err != nil {
+		return err
+	}
 	syncApplyPaused = true
 	defer func() { syncApplyPaused = false }()
 
@@ -315,7 +335,7 @@ func (a v2LocalDatasetAdapter) ApplyRemoteChanges(changes []store.RecordChange, 
 	if err != nil {
 		return err
 	}
-	if err := commitLiveAppliedCheckpointAt(app, a.scope, after, rev); err != nil {
+	if err := commitLiveAppliedCheckpointWithPreCombineAt(app, a.scope, after, rev, preKey, preRaw); err != nil {
 		return err
 	}
 	uistate.BumpDataRevision()
@@ -341,6 +361,10 @@ func (a v2LocalDatasetAdapter) ApplyRemoteSnapshot(snapshotJSON []byte) error {
 	if waiting {
 		return syncengine.ErrLocalWaiting
 	}
+	preKey, preRaw, err := a.capturePreCombine(app)
+	if err != nil {
+		return err
+	}
 	syncApplyPaused = true
 	defer func() { syncApplyPaused = false }()
 
@@ -351,7 +375,7 @@ func (a v2LocalDatasetAdapter) ApplyRemoteSnapshot(snapshotJSON []byte) error {
 	if err != nil {
 		return err
 	}
-	if err := commitLiveAppliedCheckpointAt(app, a.scope, after, rev); err != nil {
+	if err := commitLiveAppliedCheckpointWithPreCombineAt(app, a.scope, after, rev, preKey, preRaw); err != nil {
 		return err
 	}
 	uistate.BumpDataRevision()
@@ -371,11 +395,17 @@ func commitLiveAppliedCheckpoint(app *appstate.App, scope conflictcheckpoint.Sco
 	return commitLiveAppliedCheckpointAt(app, scope, pt.Cursor, pt.Rev)
 }
 
+var v2CheckpointBatch = browserstore.SetSecureBatch
+
 // commitLiveAppliedCheckpointAt persists the live household while advancing hydratedRecordCursor
 // and publishDurableUndo only to cursor (the exact post-apply cursor returned inside SQLite).
 // If a local edit committed between apply and export, it is written into unsent in the same
 // transaction and stays strictly above hydratedRecordCursor so autosave and undo keep it.
 func commitLiveAppliedCheckpointAt(app *appstate.App, scope conflictcheckpoint.Scope, cursor, revision uint64) error {
+	return commitLiveAppliedCheckpointWithPreCombineAt(app, scope, cursor, revision, "", nil)
+}
+
+func commitLiveAppliedCheckpointWithPreCombineAt(app *appstate.App, scope conflictcheckpoint.Scope, cursor, revision uint64, preKey string, preRaw []byte) error {
 	data, err := localDatasetExport(app)
 	if err != nil {
 		return err
@@ -406,6 +436,9 @@ func commitLiveAppliedCheckpointAt(app *appstate.App, scope conflictcheckpoint.S
 			datasetHeadKey:             "",
 			datasetCheckpointBackupKey: encodeCheckpointBackup(scope.WorkspaceID, checkpoint, ownerRaw),
 		}
+		if preKey != "" && len(preRaw) > 0 {
+			updates[preKey] = string(preRaw)
+		}
 		if ownerRaw != "" {
 			updates[datasetOwnerKey] = ownerRaw
 		}
@@ -421,7 +454,7 @@ func commitLiveAppliedCheckpointAt(app *appstate.App, scope conflictcheckpoint.S
 		values[datasetGenKey] = nextGen
 		applyVerifiedChainTombstones(values, expected, chainKeys, chainExpected)
 		done := make(chan error, 1)
-		browserstore.SetSecureBatch(values, expected, func(err error) { done <- err })
+		v2CheckpointBatch(values, expected, func(err error) { done <- err })
 		err := <-done
 		if release != nil {
 			release()
@@ -602,17 +635,17 @@ func activeV2ConflictComparison() (conflictcheckpoint.Comparison, bool) {
 	return cmp, true
 }
 
-func ensureV2Engine() (*syncengine.Engine, bool) {
-	scope, ok := currentV2Scope()
-	if !ok {
-		return nil, false
-	}
-	v2SyncCoord.mu.Lock()
-	defer v2SyncCoord.mu.Unlock()
-	if v2SyncCoord.engine != nil && v2SyncCoord.scope == scope {
-		return v2SyncCoord.engine, true
-	}
-	eng, err := syncengine.New(syncengine.Config{
+// newV2EngineForScope constructs a v2 syncengine.Engine matching internal/websync:
+// PreserveConflict stays nil so disjoint edits combine cleanly and overlapping edits
+// pause in PhaseConflict with both copies kept instead of republishing whole copies.
+func newV2EngineForScope(
+	scope conflictcheckpoint.Scope,
+	transport syncengine.Transport,
+	cipher syncengine.Cipher,
+	local syncengine.LocalDataset,
+	state syncengine.StateStore,
+) (*syncengine.Engine, error) {
+	return syncengine.New(syncengine.Config{
 		Scope:              scope,
 		DeviceID:           syncDeviceID(),
 		DeviceLabel:        "This browser",
@@ -620,8 +653,8 @@ func ensureV2Engine() (*syncengine.Engine, bool) {
 		ForOthers:          appstate.ChangesForOthers,
 		HouseholdForOthers: appstate.DatasetForFile,
 		OnStatus:           publishV2SyncStatus,
-		PreserveConflict:   preserveV2Conflict,
 		HasLocalDataset:    func() bool { return hadLocalDataset && !uistate.SampleActive() },
+		IsSample:           uistate.SampleActive,
 		SnapshotsEquivalent: func(ctx context.Context, local, remote []byte) (bool, error) {
 			app := appstate.Default
 			if app == nil {
@@ -635,7 +668,20 @@ func ensureV2Engine() (*syncengine.Engine, bool) {
 			}
 			return ^uint64(0)
 		},
-	}, v2WorkerTransport{}, v2WebCryptoCipher{workspaceID: scope.WorkspaceID}, v2LocalDatasetAdapter{scope: scope}, v2BrowserStateStore{})
+	}, transport, cipher, local, state)
+}
+
+func ensureV2Engine() (*syncengine.Engine, bool) {
+	scope, ok := currentV2Scope()
+	if !ok {
+		return nil, false
+	}
+	v2SyncCoord.mu.Lock()
+	defer v2SyncCoord.mu.Unlock()
+	if v2SyncCoord.engine != nil && v2SyncCoord.scope == scope {
+		return v2SyncCoord.engine, true
+	}
+	eng, err := newV2EngineForScope(scope, v2WorkerTransport{}, v2WebCryptoCipher{workspaceID: scope.WorkspaceID}, v2LocalDatasetAdapter{scope: scope}, v2BrowserStateStore{})
 	if err != nil {
 		return nil, false
 	}
@@ -855,6 +901,17 @@ func runV2WatchLoop(ctx context.Context, scope conflictcheckpoint.Scope, wake <-
 	}
 }
 
+func preserveAndResolveV2Conflict(ctx context.Context, eng *syncengine.Engine, resolve func() error) error {
+	if tabSuperseded() {
+		return errTabSuperseded
+	}
+	return eng.ResolveAfterPreserve(ctx, func(conflict syncengine.StoredConflict, localJSON []byte) error {
+		return preserveV2Conflict(ctx, conflict, localJSON)
+	}, func() error {
+		return firstUnsent(eng, resolve)
+	})
+}
+
 func resolveV2ConflictKeepLocal() bool {
 	if activeV2Conflict() == nil {
 		return false
@@ -866,7 +923,7 @@ func resolveV2ConflictKeepLocal() bool {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 		defer cancel()
-		if err := firstUnsent(eng, func() error { return eng.ResolveKeepLocal(ctx) }); err != nil {
+		if err := preserveAndResolveV2Conflict(ctx, eng, func() error { return eng.ResolveKeepLocal(ctx) }); err != nil {
 			logSyncError("resolve v2 conflict keep local failed", err)
 			uistate.PostNotice(uistate.T("cloud1.keepLocalFailed", err.Error()), true)
 			return
@@ -887,7 +944,7 @@ func resolveV2ConflictUseServer() bool {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 		defer cancel()
-		if err := firstUnsent(eng, func() error { return eng.ResolveUseServer(ctx) }); err != nil {
+		if err := preserveAndResolveV2Conflict(ctx, eng, func() error { return eng.ResolveUseServer(ctx) }); err != nil {
 			logSyncError("resolve v2 conflict use server failed", err)
 			uistate.PostNotice(uistate.T("cloud1.useServerFailed", err.Error()), true)
 			return
@@ -908,7 +965,7 @@ func resolveV2ConflictMerge(prefer syncengine.MergePreference) bool {
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 		defer cancel()
-		if err := firstUnsent(eng, func() error { _, err := eng.ResolveMerge(ctx, prefer); return err }); err != nil {
+		if err := preserveAndResolveV2Conflict(ctx, eng, func() error { _, err := eng.ResolveMerge(ctx, prefer); return err }); err != nil {
 			logSyncError("resolve v2 conflict merge failed", err)
 			uistate.PostNotice(uistate.T("cloud1.mergeFailed", err.Error()), true)
 			return
@@ -930,6 +987,7 @@ func clearV2ScopeState(workspaceID string) {
 	lsRemove(v2ScopeKey(v2CursorKeyPrefix, scope))
 	lsRemove(v2ScopeKey(v2ConflictKeyPrefix, scope))
 	lsRemove(v2ScopeKey(v2UnsentKeyPrefix, scope))
+	lsRemove(v2ScopeKey(v2PreCombineKeyPrefix, scope))
 	st := v2BrowserStateStore{}
 	if outbox, err := st.LoadOutbox(); err == nil {
 		_ = st.SaveOutbox(syncengine.ClearOutboxForScope(outbox, scope))
