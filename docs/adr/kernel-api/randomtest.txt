@@ -1,0 +1,3 @@
+The exported API of internal/kernel/apphost/randomtest. Written by: go run ./tools/kernelgate -update
+
+
