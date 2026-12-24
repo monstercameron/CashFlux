@@ -12,6 +12,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/accountkind"
 	"github.com/monstercameron/CashFlux/internal/balancesheet"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
+	"github.com/monstercameron/CashFlux/internal/carduse"
 	"github.com/monstercameron/CashFlux/internal/cashflow"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
@@ -27,7 +28,7 @@ const (
 	goodKept     = 20
 	goodReserve  = 30
 	goodPayments = 36
-	goodCards    = 30
+	goodCards    = carduse.Target
 	goodWorth    = 50
 )
 
@@ -324,12 +325,11 @@ func (g *gauge) measureCards(held []holding) {
 	case cards == 0:
 		out.Why = NoCards
 	case g.Limits.IsPositive():
-		value, err := share(g.Owed.Amount, 100, g.Limits.Amount, goodCards)
+		value, _, err := carduse.Percent(g.Owed.Amount, g.Limits.Amount)
 		out.Value = value
 		out.fail(err)
 		out.Met = out.Err == nil && value <= goodCards
-		short, err := toStay(g.Owed.Amount, goodCards, g.Limits.Amount)
-		out.short(g.Owed.Currency, short, err)
+		out.short(g.Owed.Currency, carduse.Pay(g.Owed.Amount, g.Limits.Amount), nil)
 	case len(missing) > 0:
 		out.Why = NoRate
 	default:
