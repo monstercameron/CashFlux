@@ -82,7 +82,7 @@ func run() error {
 	// address there.
 	service := aiservice.New()
 	devices := device.Options{Version: version.Version, Texts: words.ExportJSON, AI: service, Outside: browserdisk.Outside}
-	web := webui.Options{Specimen: true, Translate: func(key string, args ...any) string { return words.T(i18n.English, key, args...) }}
+	web := webui.Options{Specimen: isPreview, Translate: func(key string, args ...any) string { return words.T(i18n.English, key, args...) }}
 	var keeper *keep.Keeper
 	start := newStart(nil, nil)
 	var passcode *lock.Lock

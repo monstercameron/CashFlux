@@ -22,11 +22,11 @@ import (
 func debtPage(host *apphost.Host) func(debtarea.API) router.PageFunc {
 	owing, cards := host.Loans, host.Credit
 	if host.Debt == nil {
-		if owing == nil {
-			owing = loans.Example()
+		if owing == nil && loansExample != nil {
+			owing = loansExample()
 		}
-		if cards == nil {
-			cards = credit.Example()
+		if cards == nil && creditExample != nil {
+			cards = creditExample()
 		}
 	}
 	var views debt.Views

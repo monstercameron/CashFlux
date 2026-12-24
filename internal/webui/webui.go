@@ -25,7 +25,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/pages/accounts"
 	"github.com/monstercameron/CashFlux/internal/webui/pages/documents"
 	"github.com/monstercameron/CashFlux/internal/webui/pages/settings"
-	"github.com/monstercameron/CashFlux/internal/webui/pages/specimen"
 	"github.com/monstercameron/CashFlux/internal/webui/saving"
 	"github.com/monstercameron/CashFlux/internal/webui/shell"
 	"github.com/monstercameron/CashFlux/internal/webui/update"
@@ -74,12 +73,12 @@ func New(host *apphost.Host, commits *design.Commits, o Options) *app.App {
 	if o.Shared != nil {
 		for i := range pages {
 			if pages[i].id == "documents" {
-				pages[i].page = on(host.Documents, documents.Example, documents.WithShared(o.Shared), o.Specimen)
+				pages[i].page = on(host.Documents, documentsExample, documents.WithShared(o.Shared), o.Specimen)
 			}
 		}
 	}
 	if o.Specimen {
-		pages = append(pages, page{id: "specimen", path: "/specimen", page: specimen.Page, copy: specimen.Copy})
+		pages = addSpecimen(pages)
 	}
 	mux := router.New(router.WithA11yFocus())
 	copy := []i18n.Catalog{shell.Copy, saving.Copy, gate.Copy, update.Copy}

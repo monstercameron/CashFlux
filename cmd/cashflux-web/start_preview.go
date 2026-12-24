@@ -19,6 +19,9 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 )
 
+// isPreview reports whether development-only preview helpers and /specimen are compiled in.
+const isPreview = true
+
 // addExamples adds what the sample household lacks, so that every page has something to show: four
 // weeks of changes by its two adults, and three events.
 func addExamples(state *appstate.App) error {
