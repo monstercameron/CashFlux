@@ -13,60 +13,151 @@
 (() => {
 const helpers = [
 (() => {
-	if (!window.__gwcAttrRegister || !window.__gwcAttrFlush) {
-		const refs = [];
-		const hasWeakRef = typeof WeakRef === "function";
-		const finalizer = typeof FinalizationRegistry === "function"
-			? new FinalizationRegistry((id) => { refs[id] = undefined; })
-			: null;
-		let nextID = 1;
-		window.__gwcAttrRegister = (node) => {
-			const id = nextID++;
-			refs[id] = hasWeakRef ? new WeakRef(node) : node;
-			if (finalizer) { finalizer.register(node, id); }
-			return id;
+	const g = typeof window !== "undefined" ? window : globalThis;
+	if (!g.__gwcBatchV2) {
+		g.__gwcBatchV2 = true;
+		const refs = [null];
+		let tpl = null;
+		const ensureTpl = () => {
+			if (!tpl) { tpl = document.createElement("template"); }
+			return tpl;
 		};
-		window.__gwcAttrFlush = (payload) => {
+		g.__gwcGetRef = (id) => refs[id] || null;
+		g.__gwcAttrRegister = (node) => {
+			refs.push(node);
+			return refs.length - 1;
+		};
+		g.__gwcAttrRegisterBatch = (...nodes) => {
+			const base = refs.length;
+			for (let i = 0; i < nodes.length; i++) {
+				refs.push(nodes[i]);
+			}
+			return base;
+		};
+		g.__gwcBindChildren = (parent, startIndex, count) => {
+			if (!parent || count <= 0) { return 0; }
+			let n = parent.firstChild;
+			for (let s = 0; s < startIndex && n; s++) {
+				n = n.nextSibling;
+			}
+			if (!n) { return 0; }
+			const base = refs.length;
+			let avail = 0;
+			while (n && avail < count) {
+				refs.push(n);
+				avail++;
+				n = n.nextSibling;
+			}
+			return base * 1048576 + avail;
+		};
+		g.__gwcBindChildrenByID = (parentID, startIndex, count) => {
+			return g.__gwcBindChildren(refs[parentID], startIndex, count);
+		};
+		g.__gwcAppendHTML = (parent, html) => {
+			if (!parent) { return false; }
+			const t = ensureTpl();
+			t.innerHTML = html;
+			parent.appendChild(t.content);
+			return true;
+		};
+		g.__gwcAppendHTMLByID = (parentID, html) => {
+			return g.__gwcAppendHTML(refs[parentID], html);
+		};
+		g.__gwcRemoveTail = (parent, count) => {
+			if (!parent) { return false; }
+			if (count < 0) {
+				parent.textContent = "";
+				return true;
+			}
+			let rem = count;
+			while (rem-- > 0 && parent.lastChild) {
+				parent.lastChild.remove();
+			}
+			return true;
+		};
+		g.__gwcRemoveTailByID = (parentID, count) => {
+			return g.__gwcRemoveTail(refs[parentID], count);
+		};
+		g.__gwcClearChildrenByID = (parentID) => {
+			const parent = refs[parentID];
+			if (parent) { parent.textContent = ""; }
+		};
+		g.__gwcAttrFlush = (payload) => {
 			let i = 0;
-			const readNumber = () => {
-				let value = 0;
-				while (i < payload.length) {
-					const code = payload.charCodeAt(i++);
-					if (code === 58) { break; }
-					value = value * 10 + code - 48;
-				}
-				return value;
+			const len = payload.length;
+			const readInt = () => {
+				let c = payload.charCodeAt(i++);
+				if (c < 64) { return c; }
+				let v = c & 63;
+				let shift = 6;
+				do {
+					c = payload.charCodeAt(i++);
+					v |= (c & 63) << shift;
+					shift += 6;
+				} while (c >= 64);
+				return v;
 			};
-			while (i < payload.length) {
+			while (i < len) {
 				const op = payload.charCodeAt(i++);
-				const id = readNumber();
-				const nameLength = readNumber();
-				const valueLength = readNumber();
-				const name = payload.slice(i, i + nameLength);
-				i += nameLength;
-				const value = payload.slice(i, i + valueLength);
-				i += valueLength;
-				const entry = refs[id];
-				const node = hasWeakRef ? entry?.deref() : entry;
-				if (!node) { continue; }
-				if (op === 97) {
-					node.setAttribute(name, value);
-				} else if (op === 114) {
-					node.removeAttribute(name);
-				} else if (op === 116) {
-					if (node.nodeType === 3) {
-						node.nodeValue = name;
-					} else if (name !== "" && node.firstChild && node.firstChild.nodeType === 3 && !node.firstChild.nextSibling) {
-						node.firstChild.nodeValue = name;
-					} else {
-						node.textContent = name;
+				if (op === 102) {
+					refs[readInt()] = null;
+					continue;
+				}
+				if (op === 120) {
+					const childID = readInt();
+					const parentID = readInt();
+					const child = refs[childID];
+					const parent = refs[parentID];
+					if (child && parent && child.parentNode === parent) {
+						child.remove();
+						refs[childID] = null;
 					}
+					continue;
+				}
+				const id = readInt();
+				const node = refs[id];
+				if (op === 116) {
+					const textLen = readInt();
+					const text = payload.slice(i, i + textLen);
+					i += textLen;
+					if (!node) { continue; }
+					if (node.nodeType === 3) {
+						node.nodeValue = text;
+					} else if (text !== "" && node.firstChild && node.firstChild.nodeType === 3 && !node.firstChild.nextSibling) {
+						node.firstChild.nodeValue = text;
+					} else {
+						node.textContent = text;
+					}
+				} else if (op === 99) {
+					const valLen = readInt();
+					const value = payload.slice(i, i + valLen);
+					i += valLen;
+					if (node) {
+						if (typeof node.className === "string") {
+							node.className = value;
+						} else {
+							node.setAttribute("class", value);
+						}
+					}
+				} else if (op === 97) {
+					const nameLen = readInt();
+					const valLen = readInt();
+					const name = payload.slice(i, i + nameLen);
+					i += nameLen;
+					const value = payload.slice(i, i + valLen);
+					i += valLen;
+					if (node) { node.setAttribute(name, value); }
+				} else if (op === 114) {
+					const nameLen = readInt();
+					const name = payload.slice(i, i + nameLen);
+					i += nameLen;
+					if (node) { node.removeAttribute(name); }
 				}
 			}
 		};
 	}
-	if (!window.__gwcRemoveFlush) {
-		window.__gwcRemoveFlush = (...pairs) => {
+	if (!g.__gwcRemoveFlush) {
+		g.__gwcRemoveFlush = (...pairs) => {
 			for (let i = 0; i + 1 < pairs.length; i += 2) {
 				const parent = pairs[i];
 				const child = pairs[i + 1];
