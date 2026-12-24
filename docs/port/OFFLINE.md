@@ -10,6 +10,8 @@ anything (#755). This page says how that works, what was measured and what is st
 | `internal/webui/update` | Looks for new versions, asks the person, and makes sure that no window loses anything |
 | [formal/offline](../../formal/offline/Update.tla) | The model of the three, with a broken configuration for each guard |
 | [worker.mjs](../../tools/webpreview/pages/worker.mjs) | Tries the worker in a browser, with a tiny program |
+| [quietupdate.mjs](../../tools/webpreview/pages/quietupdate.mjs) | Has the real app store itself, take over a new version and go back from a broken one |
+| [savedupdate.mjs](../../tools/webpreview/pages/savedupdate.mjs) | The same with a saved household, also with one that is damaged |
 | [secondstart.mjs](../../tools/webpreview/pages/secondstart.mjs) | Starts a release with the real program without a network, and measures it |
 
 A build that is no release has the id `dev`. It asks for no `build.json` and registers no worker, so a
@@ -32,19 +34,23 @@ preview always shows what was built last.
    gets no other task.
 6. **A version that cannot start gives way to the one before.** That one stays on the device until the new one
    has started: its page is drawn and the household is read. The program says so itself (`hasStarted` in
-   [index.html](../../cmd/cashflux-web/index.html)), and may save nothing earlier, since the version before
-   could not read it. A program that ends or breaks before that has failed. It is tried twice, then every
+   [index.html](../../cmd/cashflux-web/index.html), decided by `update.Start`), and the Keeper and file store
+   write nothing earlier (`keep.Options.Ready` and `artifactstore.Files.Ready`), since the version before
+   could not read it. A household that waits for its passcode, or that the device did not hand out, decides
+   nothing yet. A program that ends or breaks before that has failed. It is tried twice, then every
    window gets the version before, and the broken one is not tried again until the server has another. A
    start that takes long, or a file that does not come, is no failure. The version number of the browser's
    databases (`browserstore`) must not go up while the version before can still come back, because that one
    could not open them any more: only after a release that can already open the higher number.
-7. **When a new version finds the household damaged, the one before looks once.** It can be the fault of the
-   version (`canAsk` in `index.html`). When the one before reads the household, it stays and the new one counts as
-   broken. When it says that the household is damaged, or that a newer CashFlux saved it, the new one comes back
-   for good and shows the ways out.
+7. **When a new version finds the household damaged, or repaired with something possibly missing, the one before looks once.**
+   It can be the fault of the version (`canAsk` in `index.html`). When the one before reads all of the household, it stays and
+   the new one counts as broken. When it says that the household is damaged, may lack something, or that a newer CashFlux saved
+   it, the new one comes back for good and shows the household or its ways out.
 
 `-when-closed` of `tools/webrelease` lets a new version take over without a question when every window was
-closed. It is off until the owner has decided. It works between versions of the new app only: when the
+closed. It is off by default until enabled on a release build. In a window that saves nothing (a preview opened
+with `?start=empty`), nobody is asked to open a new version, because loading the page again would lose
+everything. This works between versions of the new app only: when the
 current app is replaced, or comes back, its own worker and page decide, and there a version that waits takes
 over once all windows are closed.
 
@@ -120,5 +126,4 @@ going back is something for us and not for people at home.
 - The first point of [PHONE_CHECKLIST.md](PHONE_CHECKLIST.md): whether it starts on an iPhone at all.
 - The first start after the switch says what is new and that a copy was kept.
 - Lasting storage, and two sentences in Settings: about it, and about starting without a network.
-- `internal/webui/update` is not connected to the shell and to saving yet, so nothing registers the worker.
 - A change of `main`, if a version that waits is never to take over by itself.

@@ -25,14 +25,15 @@ type setupArea struct {
 	recurring recurring.API
 	household household.API
 	home      dashboard.API
+	kept      bool
 }
 
 // newSetupArea is nil until the areas the page cannot do without are there.
-func newSetupArea(host *apphost.Host) setup.API {
+func newSetupArea(host *apphost.Host, kept bool) setup.API {
 	if host.Setup == nil || host.Accounts == nil || host.Recurring == nil || host.Dashboard == nil {
 		return nil
 	}
-	return setupArea{API: host.Setup, accounts: host.Accounts, recurring: host.Recurring, household: host.Household, home: host.Dashboard}
+	return setupArea{API: host.Setup, accounts: host.Accounts, recurring: host.Recurring, household: host.Household, home: host.Dashboard, kept: kept}
 }
 
 // Page leaves out the question about people for as long as nothing can add one.
@@ -48,9 +49,8 @@ func (a setupArea) Page(ctx context.Context, view setup.View) (setup.Page, error
 	return page, nil
 }
 
-// Kept is false until something saves the household (#695). Whoever makes it saved changes this line,
-// and the page stops saying that everything goes when it is closed.
-func (a setupArea) Kept() bool { return false }
+// Kept reports whether this window saves the household.
+func (a setupArea) Kept() bool { return a.kept }
 
 // Spendable is the figure of Home, asked for the way Home asks.
 func (a setupArea) Spendable(ctx context.Context) (dashboard.Spendable, error) {

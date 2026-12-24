@@ -37,7 +37,7 @@ func emptyHousehold(t *testing.T) setupArea {
 	if err != nil {
 		t.Fatal(err)
 	}
-	area, ok := newSetupArea(host).(setupArea)
+	area, ok := newSetupArea(host, false).(setupArea)
 	if !ok {
 		t.Fatal("the page has no answers")
 	}
@@ -238,5 +238,34 @@ func TestNobodyIsAskedForPeopleWhileNothingAddsThem(t *testing.T) {
 	}
 	if asked(setupArea{API: unnamed{}}) || !asked(setupArea{API: unnamed{}, household: &people{}}) {
 		t.Error("the question about people is there without the area, or missing with it")
+	}
+}
+
+func TestSetupAndStartReportWhetherWindowSaves(t *testing.T) {
+	state, err := appstate.New(io.Discard, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	host, err := apphost.New(state, apphost.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	savingSetup, ok := newSetupArea(host, true).(setupArea)
+	if !ok || !savingSetup.Kept() {
+		t.Fatalf("newSetupArea(host, true).Kept() = %v (ok=%v), want true", savingSetup.Kept(), ok)
+	}
+	savingStart := newStart(host, true)
+	if savingStart == nil || !savingStart.Kept() {
+		t.Fatalf("newStart(host, true).Kept() = %v, want true", savingStart != nil && savingStart.Kept())
+	}
+
+	emptySetup, ok := newSetupArea(host, false).(setupArea)
+	if !ok || emptySetup.Kept() {
+		t.Fatalf("newSetupArea(host, false).Kept() = %v (ok=%v), want false", emptySetup.Kept(), ok)
+	}
+	emptyStart := newStart(host, false)
+	if emptyStart == nil || emptyStart.Kept() {
+		t.Fatalf("newStart(host, false).Kept() = %v, want false", emptyStart != nil && emptyStart.Kept())
 	}
 }

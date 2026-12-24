@@ -51,7 +51,7 @@ func (g *guided) open() setup.Page {
 	if err != nil {
 		g.fail("%v", err)
 	}
-	g.area = newSetupArea(host).(setupArea)
+	g.area = newSetupArea(host, false).(setupArea)
 	page, err := g.area.Page(g.Context(), setup.View{})
 	if err != nil {
 		g.fail("%v", err)

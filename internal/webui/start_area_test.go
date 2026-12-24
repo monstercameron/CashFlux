@@ -24,7 +24,7 @@ func TestTheExampleIsShownAsItIs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	begin := newStart(host)
+	begin := newStart(host, false)
 	shown, err := begin.Example(t.Context())
 	if err != nil {
 		t.Fatal(err)

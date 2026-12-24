@@ -530,3 +530,24 @@ func TestUpdateFailureScenarios(t *testing.T) {
 		}
 	})
 }
+
+func TestAWindowThatSavesNothingIsNotOfferedANewVersion(t *testing.T) {
+	b := newBrowser(t, "2")
+	b.stores(t, "1", true)
+	b.stores(t, "2", false)
+	var loaded atomic.Int32
+	w := update.New(update.Options{
+		Running: "1",
+		Served:  func(context.Context) (string, error) { return "2", nil },
+		Now:     func() time.Time { return b.now },
+		Reload:  func() { loaded.Add(1) },
+	})
+	w.Look(b.ctx)
+	if w.Status(rx.Untracked()).Ready {
+		t.Error("a window with no Save offered to open a new version")
+	}
+	w.Update(b.ctx)
+	if got := w.Status(rx.Untracked()); got.Held != update.HeldUnsaved || loaded.Load() != 0 {
+		t.Errorf("got status %+v, loaded %d; want HeldUnsaved and 0", got, loaded.Load())
+	}
+}

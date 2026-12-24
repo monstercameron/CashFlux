@@ -45,7 +45,7 @@ func written(t *testing.T) i18n.Catalog {
 	t.Helper()
 	host := empty(t)
 	all := append(design.Texts(), shell.Copy, saving.Copy, gate.Copy)
-	for _, p := range pages(host, accounts.Device{}, false) {
+	for _, p := range pages(host, accounts.Device{}, false, false) {
 		all = append(all, p.copy)
 	}
 	out := i18n.Catalog{Messages: map[string]string{}, Plurals: map[string]i18n.PluralForms{}}

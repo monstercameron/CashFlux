@@ -55,10 +55,10 @@ type page struct {
 }
 
 // pages lists every address. With examples, a page whose area is not in the kernel yet is shown on
-// made-up records and says so.
-func pages(host *apphost.Host, device accounts.Device, examples bool) []page {
+// made-up records and says so. kept reports whether this window saves the household.
+func pages(host *apphost.Host, device accounts.Device, examples, kept bool) []page {
 	return []page{
-		{id: "dashboard", path: "/", page: dashboard.New(host.Dashboard, dashboard.Commands{Tasks: host.Tasks, Views: host.Transactions, CustomTile: homeTile(host), Start: newStart(host)}), copy: dashboard.Copy},
+		{id: "dashboard", path: "/", page: dashboard.New(host.Dashboard, dashboard.Commands{Tasks: host.Tasks, Views: host.Transactions, CustomTile: homeTile(host), Start: newStart(host, kept)}), copy: dashboard.Copy},
 		{id: "transactions", path: "/transactions", page: on(host.Transactions, transactions.Example, transactionsPage(host), examples), copy: transactions.Copy},
 		{id: "accounts", path: "/accounts", page: accounts.New(host.Accounts, device), copy: accounts.Copy},
 		{id: "recurring", path: "/recurring", page: recurring.Page(host.Recurring), copy: recurring.Copy},
@@ -87,7 +87,7 @@ func pages(host *apphost.Host, device accounts.Device, examples bool) []page {
 		{id: "about", path: "/about", page: about.Page(), copy: about.Copy},
 		{id: "notifications", path: "/notifications", page: notifications.Page(host.Notifications), copy: notifications.Copy},
 		{id: "duplicates", path: "/duplicates", page: duplicates.Page(host.Duplicates), copy: duplicates.Copy},
-		{id: "setup", path: "/setup", page: setup.Page(newSetupArea(host)), copy: setup.Copy},
+		{id: "setup", path: "/setup", page: setup.Page(newSetupArea(host, kept)), copy: setup.Copy},
 		{id: "plans", path: "/plans", page: plans.Page(host.Settings), copy: plans.Copy},
 		{id: "admin", path: "/admin", page: admin.Page(host.Admin), copy: admin.Copy},
 		{id: "custom", path: "/p/{slug}", page: on(host.Pages, custom.Example, customPage(host), examples), copy: custom.Copy},

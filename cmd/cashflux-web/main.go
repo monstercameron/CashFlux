@@ -55,15 +55,17 @@ func main() {
 }
 
 func run() error {
-	// A preview that starts empty neither opens nor saves anything.
+	// A preview that starts empty neither opens nor saves anything. After a device erase, the app
+	// still saves new changes but starts empty instead of seeding the sample household again.
 	keeps := !startsEmpty()
-	state, err := appstate.New(os.Stderr, keeps)
+	seedSample := keeps && !browserdisk.WasErased()
+	state, err := appstate.New(os.Stderr, seedSample)
 	if err != nil {
 		return err
 	}
 	// Amounts are shown and typed in the decimals of the household that is open.
 	state.Store().FollowUnits(func(units currency.Units) { currency.Show(units) })
-	if keeps {
+	if seedSample {
 		// Setup, Settings and Help tell a household of one's own from the sample by this.
 		if err := state.SetKV("cashflux:sampleActive", "1"); err != nil {
 			return err
@@ -80,6 +82,7 @@ func run() error {
 	devices := device.Options{Version: version.Version, Texts: words.ExportJSON, AI: service, Outside: browserdisk.Outside}
 	web := webui.Options{Specimen: true, Translate: func(key string, args ...any) string { return words.T(i18n.English, key, args...) }}
 	var keeper *keep.Keeper
+	start := newStart(nil, nil)
 	var passcode *lock.Lock
 	var here *device.Device
 	var host *apphost.Host
@@ -91,15 +94,18 @@ func run() error {
 	var syncer *websync.Sync
 	if keeps {
 		browserstore.Init()
+		start = newStart(func() settings.SavingStatus { return keeper.Status() }, func() bool { return keeper.Lacks() })
 		files = nil
 		if kept, err := browserdisk.OpenFiles(state.ClockNow); err != nil {
 			state.Log().Warn("file storage is unavailable; files cannot be kept on this device", "err", err)
 		} else {
+			kept.Ready = start.Ready
 			files = kept
 		}
 		offer := rx.New(false)
 		place, status := keep.NewPlace(browserdisk.Disk{}, func(raw string) (string, error) { return passcode.Undo(raw) }), rx.New(settings.SavingStatus{State: settings.SavingUnopened, Trouble: settings.TroubleUnread})
-		keeper = keep.New(place, keep.Options{Tell: status.Set, Log: state.Log(), Again: func(context.Context) { own.Look() }, Saved: func() {
+		tellStatus := func(now settings.SavingStatus) { status.Set(now); start.Look() }
+		keeper = keep.New(place, keep.Options{Tell: tellStatus, Ready: start.Ready, Log: state.Log(), Again: func(context.Context) { own.Look() }, Saved: func() {
 			go offer.Set(here.LastingDue(context.Background()))
 		}})
 		save = keeper.Save
@@ -237,6 +243,7 @@ func run() error {
 		browserdisk.Attach(ctx, keeper)
 		browserlock.Attach(ctx, passcode)
 	}
+	web.Update, web.Drawn = newUpdates(keeper), func() { go start.Drawn(context.Background()) }
 	return webui.New(host, commits, web).Mount("#app")
 }
 

@@ -41,7 +41,7 @@ func TestEveryPageIsConnected(t *testing.T) {
 	// The kernel has no assistant yet (#393). Once it has one, its page has to be there too.
 	waits := map[string]bool{"assistant": host.Assistant == nil}
 	a := New(host, commits, Options{Specimen: true, Translate: func(key string, _ ...any) string { return key }})
-	for _, p := range pages(host, accounts.Device{}, false) {
+	for _, p := range pages(host, accounts.Device{}, false, false) {
 		if waits[p.id] {
 			continue
 		}

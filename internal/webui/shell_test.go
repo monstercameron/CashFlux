@@ -21,7 +21,7 @@ var navigation = regexp.MustCompile(`(?s)<nav.*?</nav>`)
 func TestAtMostOneEntryIsCurrent(t *testing.T) {
 	a := sample(t, Options{})
 	bars := 0
-	for _, p := range pages(&apphost.Host{}, accounts.Device{}, false) {
+	for _, p := range pages(&apphost.Host{}, accounts.Device{}, false, false) {
 		for _, address := range []string{p.path, p.path + "?open=new"} {
 			for _, nav := range navigation.FindAllString(testkit.RenderSSR(t, a, address).HTML, -1) {
 				bars++
