@@ -88,8 +88,12 @@ func (p picture) wholeLimit(r kernel.Reader, plans []budgeting.Status) (kernel.T
 		if !ok || v.Start.After(p.from) || !v.End.After(p.from) {
 			v = budgeting.EvaluateViewBudget(plan.Budget, in)
 		}
-		for first := true; v.Start.Before(p.to); v, first = p.after(v), false {
+		for first := true; v.Start.Before(p.to); first = false {
 			if !v.Valid {
+				if !v.End.Before(p.to) {
+					break
+				}
+				v = p.after(v)
 				continue // Its limit has a rate, or the budget would have no figures at all.
 			}
 			more := money.New(v.Boost, v.Status.Limit.Currency)
@@ -111,6 +115,10 @@ func (p picture) wholeLimit(r kernel.Reader, plans []budgeting.Status) (kernel.T
 				return kernel.Total{}, err
 			}
 			amounts = append(amounts, more)
+			if !v.End.Before(p.to) {
+				break
+			}
+			v = p.after(v)
 		}
 	}
 	return p.sum(r, amounts)
@@ -138,8 +146,8 @@ func (p picture) asOne(plans []budgeting.Status, limit money.Money) (domain.Budg
 	union := budgeting.PrepareSpendUnion(p.figures.Categories, list)
 	until := budgeting.UnbudgetedCutoffEnd(p.from, p.to, p.now)
 	var posted []domain.Transaction
-	for i := range p.ratedTxns {
-		t := &p.ratedTxns[i]
+	for i := range p.ratedMonth {
+		t := &p.ratedMonth[i]
 		if !dateutil.InRange(t.Date, p.from, until) {
 			continue
 		}

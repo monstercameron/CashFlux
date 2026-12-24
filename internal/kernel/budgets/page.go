@@ -36,9 +36,10 @@ type picture struct {
 	// unratedBills are kept out of figures, so that one bill without an exchange rate does not take
 	// the others with it.
 	unratedBills []domain.Recurring
-	// ratedTxns, unratedTxns, and goalPaid are partitioned once per picture so spending, income,
-	// pool, and every budget line avoid rescanning and copying the full ledger.
+	// ratedTxns, unratedTxns, ratedMonth, and goalPaid are partitioned once per picture so spending,
+	// income, pool, and every budget line avoid rescanning and copying the full ledger.
 	ratedTxns   []domain.Transaction
+	ratedMonth  []domain.Transaction
 	unratedTxns []domain.Transaction
 	goalPaid    []domain.Transaction
 	hasGoalPaid bool
@@ -187,6 +188,11 @@ func (p *picture) partitionLedger() {
 	p.hasGoalPaid = len(p.goalPaid) > 0
 	if unratedCount == 0 {
 		p.ratedTxns = all
+		for i := range all {
+			if dateutil.InRange(all[i].Date, p.from, p.to) {
+				p.ratedMonth = append(p.ratedMonth, all[i])
+			}
+		}
 		return
 	}
 	p.ratedTxns = make([]domain.Transaction, 0, len(all)-unratedCount)
@@ -194,6 +200,9 @@ func (p *picture) partitionLedger() {
 	for i := range all {
 		if p.rated(all[i].Amount.Currency) {
 			p.ratedTxns = append(p.ratedTxns, all[i])
+			if dateutil.InRange(all[i].Date, p.from, p.to) {
+				p.ratedMonth = append(p.ratedMonth, all[i])
+			}
 		} else {
 			p.unratedTxns = append(p.unratedTxns, all[i])
 		}

@@ -287,6 +287,9 @@ func (p picture) allowed(v budgeting.ViewBudget) (amounts []money.Money, missing
 			return nil, nil, err
 		}
 		amounts = append(amounts, part)
+		if !v.End.Before(p.to) {
+			return amounts, missing, nil
+		}
 		if v = p.after(v); !v.Start.Before(p.to) {
 			return amounts, missing, nil
 		}
