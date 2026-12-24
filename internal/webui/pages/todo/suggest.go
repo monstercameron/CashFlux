@@ -27,12 +27,7 @@ func (p *todo) withSuggestions(ctx context.Context, list func(context.Context) h
 		s, _ := p.data.Get(t)
 		return s.CanEdit && len(found) > 0
 	}
-	return h.Key(some, func(ctx context.Context, some bool) h.Node {
-		if !some {
-			return list(ctx)
-		}
-		return design.Beside(ctx, list, p.suggestions)
-	})
+	return design.BesideWhen(ctx, list, p.suggestions, some)
 }
 
 // suggestions stand open where there is room beside the list and are folded below it otherwise.
