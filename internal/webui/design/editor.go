@@ -109,6 +109,8 @@ type editor struct {
 
 func (e editor) draw(ctx context.Context) h.Node {
 	saved := rx.New(false)
+	submitting := rx.New(false)
+	holdDrawerClose(ctx, submitting.Get)
 	GuardDirty(ctx, func(t *rx.Track) bool { return e.dirty(t) && !saved.Get(t) })
 	forgetRefusals(ctx, e.draft)
 	if !e.closes { // a form that stays has something to lose again
@@ -117,13 +119,24 @@ func (e editor) draw(ctx context.Context) h.Node {
 	command := NewCommand(ctx)
 	done := func(kernel.Receipt) { saved.Set(true); e.close() }
 	leaving := func(t *rx.Track) bool { return e.closes && saved.Get(t) }
+	giveUp := e.giveUp
+	if giveUp != nil {
+		giveUp = func() {
+			if submitting.Peek() || command.IsBusy(rx.Untracked()) {
+				return
+			}
+			e.giveUp()
+		}
+	}
 	label := func() string { return e.saveLabel.Getter(ctx)(rx.Untracked()) }
 	undecidedText := kit.Msg("web.conflict.undecided").Getter(ctx)
 	area, fields := &h.ElRef{}, e.fields()
 	opts := widgets.FormOpts[turn]{
-		Fields: fields, ErrorSummary: true, SubmitLabel: e.saveLabel, CancelLabel: e.giveUpLabel, OnCancel: e.giveUp,
+		Fields: fields, ErrorSummary: true, SubmitLabel: e.saveLabel, CancelLabel: e.giveUpLabel, OnCancel: giveUp,
 		Busy: leaving, // or a second press would save twice
 		OnSubmit: func(saving context.Context, _ turn) error {
+			submitting.Set(true)
+			defer submitting.Set(false)
 			receipt, refused := e.save(saving)
 			switch {
 			case errors.Is(refused, errTheirs):
