@@ -64,7 +64,13 @@ func (s service) Figures(ctx context.Context, search string) (Figures, error) {
 	out, err := ask(ctx, s, "", func(m *moment) (Figures, error) {
 		found := map[Subject][]FigureRow{}
 		words := strings.Fields(strings.ToLower(search))
-		for _, name := range m.byTitle() {
+		names := m.byTitle()
+		if len(names) > 0 {
+			if _, err := m.uses(); err != nil {
+				return Figures{}, err
+			}
+		}
+		for _, name := range names {
 			_, own := m.own[name]
 			title, about := m.label(name), m.aboutFigure(name)
 			if len(words) > 0 {
