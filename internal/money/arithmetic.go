@@ -69,7 +69,32 @@ func Abs(a int64) (int64, error) {
 
 // Mul returns a*b, or ErrOverflow if the result does not fit in int64.
 func Mul(a, b int64) (int64, error) {
-	return MulDiv(a, b, 1, RoundTowardZero)
+	if a == 0 || b == 0 {
+		return 0, nil
+	}
+	if b == 1 {
+		return a, nil
+	}
+	if b == -1 {
+		if a == math.MinInt64 {
+			return 0, fmt.Errorf("money: multiply %d by %d / 1: %w", a, b, ErrOverflow)
+		}
+		return -a, nil
+	}
+	if a == 1 {
+		return b, nil
+	}
+	if a == -1 {
+		if b == math.MinInt64 {
+			return 0, fmt.Errorf("money: multiply %d by %d / 1: %w", a, b, ErrOverflow)
+		}
+		return -b, nil
+	}
+	prod := a * b
+	if prod/b != a {
+		return 0, fmt.Errorf("money: multiply %d by %d / 1: %w", a, b, ErrOverflow)
+	}
+	return prod, nil
 }
 
 // MulDiv returns a*num/den rounded once according to mode. The product uses a
