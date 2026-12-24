@@ -79,7 +79,11 @@ func (p *history) filters(ctx context.Context, page rx.Getter[activity.Page]) h.
 	return design.Filters(ctx, p.rc, design.FiltersOpts{
 		Search: kit.Msg("web.activity.search"), Filters: filters,
 		Matches: func(t *rx.Track) string {
-			n := page(t).Matching
+			now := page(t)
+			if now.Partial {
+				return i18n.T(ctx, "web.activity.preparing")
+			}
+			n := now.Matching
 			return i18n.Plural(ctx, "web.activity.matches", float64(n), i18n.Str("count", design.Decimal(int64(n), 0)))
 		},
 	})

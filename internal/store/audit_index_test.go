@@ -4,6 +4,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -323,7 +324,7 @@ func TestAuditIndexResumeAndChunkBudget100k(t *testing.T) {
 	}
 
 	// Simulate partial backfill interrupted mid-way, then resumed from persisted meta cursor.
-	st, err := s.StepAuditIndex(ctx, 25*time.Millisecond)
+	st, err := s.StepAuditIndex(ctx, 15*time.Millisecond)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -334,7 +335,7 @@ func TestAuditIndexResumeAndChunkBudget100k(t *testing.T) {
 	steps := 1
 	for !st.Ready {
 		t0 := time.Now()
-		st, err = s.StepAuditIndex(ctx, 25*time.Millisecond)
+		st, err = s.StepAuditIndex(ctx, 15*time.Millisecond)
 		d := time.Since(t0)
 		if d > maxStep {
 			maxStep = d
@@ -361,5 +362,117 @@ func TestAuditIndexResumeAndChunkBudget100k(t *testing.T) {
 	t.Logf("100k indexed page + count: %v (total=%d)", openDur, counts.Total)
 	if openDur > time.Second {
 		t.Errorf("indexed open took %v, want < 1s", openDur)
+	}
+}
+
+func TestAuditIndexVacuumMidBackfillAndRollback(t *testing.T) {
+	ctx := context.Background()
+	s, err := NewMemory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+
+	base := time.Date(2026, 6, 15, 12, 0, 0, 0, time.UTC)
+	const n = 200
+	for i := range n {
+		if err := s.PutAuditEntry(auditlog.Entry{
+			ID:      fmt.Sprintf("v-%04d", i),
+			At:      base.Add(time.Duration(i) * time.Minute),
+			Command: "transactions.add",
+			Action:  "added",
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Verify rolled-back transaction keeps audit_log and audit_log_index in agreement.
+	cur, err := s.ChangeCursor()
+	if err != nil {
+		t.Fatal(err)
+	}
+	badRaw, _ := json.Marshal(auditlog.Entry{ID: "rb-1", At: base.Add(999 * time.Minute), Command: "transactions.add", Action: "added"})
+	// Trigger a rollback using an invalid JSON record in the same CommitAt batch.
+	if _, err := s.CommitAt(ctx, cur, []RecordChange{
+		{Table: "audit_log", ID: "rb-1", After: badRaw},
+		{Table: "audit_log", ID: "rb-bad", After: json.RawMessage(`{not-json`)},
+	}); err == nil {
+		t.Fatal("expected CommitAt with invalid JSON to fail and roll back")
+	}
+	var logCount, idxCount int
+	if err := s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM audit_log WHERE id = 'rb-1'").Scan(&logCount); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM "+auditIndexTable+" WHERE id = 'rb-1'").Scan(&idxCount); err != nil {
+		t.Fatal(err)
+	}
+	if logCount != 0 || idxCount != 0 {
+		t.Fatalf("rollback leaked row: log=%d idx=%d", logCount, idxCount)
+	}
+
+	// Backfill halfway after dropping the index, delete early rows, VACUUM + SerializeSQLite, reopen, finish.
+	if err := s.DropAuditIndex(ctx); err != nil {
+		t.Fatal(err)
+	}
+	st, err := s.AuditIndexStatus(ctx)
+	if err != nil || st.Ready {
+		t.Fatalf("after drop: st=%+v err=%v", st, err)
+	}
+	// Run exactly 3 sub-batches (75 rows from the high-rowid end).
+	for range 3 {
+		if _, err := s.stepAuditIndexOnce(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Record cursor and verify rows deleted below the cursor shift rowids on VACUUM.
+	var beforeRowID int64
+	if err := s.db.QueryRowContext(ctx, "SELECT rowid FROM audit_log WHERE id = 'v-0100'").Scan(&beforeRowID); err != nil {
+		t.Fatal(err)
+	}
+	for i := range 20 {
+		if _, err := s.db.ExecContext(ctx, "DELETE FROM audit_log WHERE id = ?", fmt.Sprintf("v-%04d", i)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	raw, err := s.SerializeSQLite()
+	if err != nil {
+		t.Fatal(err)
+	}
+	db2, err := sql.Open("sqlite3", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	db2.SetMaxOpenConns(1)
+	defer func() { _ = db2.Close() }()
+	if err := deserializeInto(db2, "main", raw); err != nil {
+		t.Fatal(err)
+	}
+	s2 := &SQLiteStore{db: db2}
+	var afterRowID int64
+	if err := s2.db.QueryRowContext(ctx, "SELECT rowid FROM audit_log WHERE id = 'v-0100'").Scan(&afterRowID); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("v-0100 rowid before VACUUM=%d, after VACUUM+reopen=%d", beforeRowID, afterRowID)
+
+	// Finish backfill on reopened store and compare exact count & IDs against full audit_log scan.
+	st2, err := s2.AuditIndexStatus(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for !st2.Ready {
+		st2, err = s2.StepAuditIndex(ctx, 20*time.Millisecond)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Check whether every audit_log row is actually present in audit_log_index.
+	var missing int
+	if err := s2.db.QueryRowContext(ctx,
+		"SELECT COUNT(*) FROM audit_log l LEFT JOIN "+auditIndexTable+" i ON i.id = l.id WHERE i.id IS NULL",
+	).Scan(&missing); err != nil {
+		t.Fatal(err)
+	}
+	if missing != 0 {
+		t.Fatalf("after VACUUM+reopen+finish, %d audit_log rows are missing from audit_log_index (rowid shifted %d->%d)", missing, beforeRowID, afterRowID)
 	}
 }

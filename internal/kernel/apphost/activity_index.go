@@ -47,7 +47,7 @@ func (i *storeHistoryIndex) startBackfill() {
 		defer i.backfilling.Store(false)
 		ctx := context.Background()
 		for {
-			st, err := i.s.StepAuditIndex(ctx, 20*time.Millisecond)
+			st, err := i.s.StepAuditIndex(ctx, 15*time.Millisecond)
 			if err != nil || st.Ready {
 				return
 			}

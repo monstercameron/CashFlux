@@ -73,6 +73,7 @@ var copyPage = i18n.Catalog{
 		"web.activity.none.clear":                   "Clear filters",
 		"web.activity.empty.title":                  "Nothing has changed yet",
 		"web.activity.empty.text":                   "When somebody adds, changes or removes something, it appears here and can be undone.",
+		"web.activity.preparing":                    "Older entries are still being prepared.",
 		"web.activity.undo":                         "Undo",
 		"web.activity.back":                         "Put back",
 		"web.activity.undo.title":                   "Undo: {name}",

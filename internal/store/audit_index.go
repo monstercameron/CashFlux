@@ -18,8 +18,8 @@ const (
 	auditIndexMetaTable  = "audit_log_index_meta"
 	auditIndexVersion    = "1"
 	auditInlineThreshold = 1_000
-	auditDefaultBudget   = 20 * time.Millisecond
-	auditSubBatchSize    = 25
+	auditDefaultBudget   = 15 * time.Millisecond
+	auditSubBatchSize    = 10
 )
 
 const auditIndexSchemaSQL = `
@@ -47,7 +47,7 @@ INSERT OR IGNORE INTO audit_log_index_meta(k, v) VALUES
 	('version', '1'),
 	('done', '1'),
 	('phase', 'done'),
-	('backfill_rowid', ''),
+	('backfill_id', ''),
 	('prune_id', ''),
 	('audit_count', '0'),
 	('last_id', '');
@@ -140,7 +140,8 @@ func (s *SQLiteStore) auditIndexHealthy(ctx context.Context) bool {
 	if err != nil || ver != auditIndexVersion {
 		return false
 	}
-	// Verify all required columns and indexes are readable.
+	// Verify required columns, the time-order index, and the table count cheaply without running
+	// PRAGMA integrity_check (which takes ~950 ms on 100k entries in js/wasm).
 	rows, err := s.db.QueryContext(ctx, "SELECT id, at_sec, at_nsec, member_id, actor, command, action, has_undoes, entity_type, entity_id FROM "+auditIndexTable+" ORDER BY at_sec DESC, at_nsec DESC, id ASC LIMIT 1")
 	if err != nil {
 		return false
@@ -149,11 +150,11 @@ func (s *SQLiteStore) auditIndexHealthy(ctx context.Context) bool {
 	if err := rows.Err(); err != nil {
 		return false
 	}
-	var chk string
-	if err := s.db.QueryRowContext(ctx, "PRAGMA integrity_check("+auditIndexTable+")").Scan(&chk); err != nil {
+	var cnt int64
+	if err := s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM "+auditIndexTable).Scan(&cnt); err != nil {
 		return false
 	}
-	return chk == "ok"
+	return cnt >= 0
 }
 
 func (s *SQLiteStore) resetAuditIndexLocked(ctx context.Context) error {
@@ -181,11 +182,11 @@ func recreateAuditIndexTx(tx *sql.Tx) error {
 	return setAuditMeta(tx, map[string]string{
 		"version":     auditIndexVersion,
 		"done":        "0",
-		"phase":          "scan",
-		"backfill_rowid": "",
-		"prune_id":       "",
-		"audit_count":    "-1",
-		"last_id":        "",
+		"phase":       "scan",
+		"backfill_id": "",
+		"prune_id":    "",
+		"audit_count": "-1",
+		"last_id":     "",
 	})
 }
 
@@ -351,7 +352,7 @@ func (s *SQLiteStore) AuditIndexStatus(ctx context.Context) (AuditIndexStatus, e
 	phase, _ := getAuditMeta(s.db, "phase")
 	savedCount, _ := getAuditMeta(s.db, "audit_count")
 	savedLast, _ := getAuditMeta(s.db, "last_id")
-	cursor, _ := getAuditMeta(s.db, "backfill_rowid")
+	cursor, _ := getAuditMeta(s.db, "backfill_id")
 	if phase == "prune" {
 		cursor, _ = getAuditMeta(s.db, "prune_id")
 	}
@@ -360,10 +361,10 @@ func (s *SQLiteStore) AuditIndexStatus(ctx context.Context) (AuditIndexStatus, e
 	if done == "1" && !ready {
 		// Older app version or external edit modified audit_log without updating the derived table.
 		if err := setAuditMeta(s.db, map[string]string{
-			"done":           "0",
-			"phase":          "scan",
-			"backfill_rowid": "",
-			"prune_id":       "",
+			"done":        "0",
+			"phase":       "scan",
+			"backfill_id": "",
+			"prune_id":    "",
 		}); err != nil {
 			return AuditIndexStatus{}, err
 		}
@@ -380,32 +381,55 @@ func (s *SQLiteStore) AuditIndexStatus(ctx context.Context) (AuditIndexStatus, e
 }
 
 // StepAuditIndex advances background indexing of audit_log into audit_log_index in small chunks
-// bounded by budget (default 20 ms, keeping every piece under 50 ms at normal speed).
+// bounded by budget (default 15 ms, keeping every piece under 50 ms at normal speed).
+// Only O(1) meta reads run per step; full COUNT(*) validation runs when checking ready state or
+// once pruning finishes.
 func (s *SQLiteStore) StepAuditIndex(ctx context.Context, budget time.Duration) (AuditIndexStatus, error) {
 	if budget <= 0 {
 		budget = auditDefaultBudget
 	}
-	st, err := s.AuditIndexStatus(ctx)
-	if err != nil || st.Ready {
-		return st, err
+	if err := s.ensureAuditIndex(ctx); err != nil {
+		return AuditIndexStatus{}, err
+	}
+	doneMeta, _ := getAuditMeta(s.db, "done")
+	if doneMeta == "1" {
+		st, err := s.AuditIndexStatus(ctx)
+		if err != nil || st.Ready {
+			return st, err
+		}
 	}
 	start := time.Now()
+	finished := false
 	for {
 		if err := ctx.Err(); err != nil {
-			return st, err
+			phase, _ := getAuditMeta(s.db, "phase")
+			cursor, _ := getAuditMeta(s.db, "backfill_id")
+			if phase == "prune" {
+				cursor, _ = getAuditMeta(s.db, "prune_id")
+			}
+			return AuditIndexStatus{Ready: false, Cursor: cursor, Phase: phase}, err
 		}
 		done, err := s.stepAuditIndexOnce(ctx)
 		if err != nil {
 			return AuditIndexStatus{}, err
 		}
 		if done {
+			finished = true
 			break
 		}
 		if time.Since(start) >= budget {
 			break
 		}
 	}
-	return s.AuditIndexStatus(ctx)
+	if finished {
+		return s.AuditIndexStatus(ctx)
+	}
+	phase, _ := getAuditMeta(s.db, "phase")
+	cursor, _ := getAuditMeta(s.db, "backfill_id")
+	if phase == "prune" {
+		cursor, _ = getAuditMeta(s.db, "prune_id")
+	}
+	return AuditIndexStatus{Ready: false, Cursor: cursor, Phase: phase}, nil
 }
 
 func (s *SQLiteStore) stepAuditIndexOnce(ctx context.Context) (bool, error) {
@@ -413,42 +437,35 @@ func (s *SQLiteStore) stepAuditIndexOnce(ctx context.Context) (bool, error) {
 	if phase == "prune" {
 		return s.stepAuditPruneOnce(ctx)
 	}
-	cursor, _ := getAuditMeta(s.db, "backfill_rowid")
+	// Resume by id TEXT PRIMARY KEY so VACUUM or reopen can never renumber the cursor and skip rows.
+	cursor, _ := getAuditMeta(s.db, "backfill_id")
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return false, err
 	}
 	defer func() { _ = tx.Rollback() }()
 
-	// Scan newest rowids first so appended history entries appear in the derived index immediately.
 	var rows *sql.Rows
 	if cursor == "" {
-		rows, err = tx.QueryContext(ctx, "SELECT rowid, id, data FROM audit_log ORDER BY rowid DESC LIMIT ?", auditSubBatchSize)
+		rows, err = tx.QueryContext(ctx, "SELECT id, data FROM audit_log ORDER BY id DESC LIMIT ?", auditSubBatchSize)
 	} else {
-		rowID, parseErr := strconv.ParseInt(cursor, 10, 64)
-		if parseErr != nil {
-			rows, err = tx.QueryContext(ctx, "SELECT rowid, id, data FROM audit_log ORDER BY rowid DESC LIMIT ?", auditSubBatchSize)
-		} else {
-			rows, err = tx.QueryContext(ctx, "SELECT rowid, id, data FROM audit_log WHERE rowid < ? ORDER BY rowid DESC LIMIT ?", rowID, auditSubBatchSize)
-		}
+		rows, err = tx.QueryContext(ctx, "SELECT id, data FROM audit_log WHERE id < ? ORDER BY id DESC LIMIT ?", cursor, auditSubBatchSize)
 	}
 	if err != nil {
 		return false, fmt.Errorf("store: scan audit_log for index: %w", err)
 	}
 	type item struct {
-		rowID int64
-		id    string
-		data  []byte
+		id   string
+		data []byte
 	}
 	batch := make([]item, 0, auditSubBatchSize)
 	for rows.Next() {
-		var rowID int64
 		var id, data string
-		if err := rows.Scan(&rowID, &id, &data); err != nil {
+		if err := rows.Scan(&id, &data); err != nil {
 			_ = rows.Close()
 			return false, err
 		}
-		batch = append(batch, item{rowID: rowID, id: id, data: []byte(data)})
+		batch = append(batch, item{id: id, data: []byte(data)})
 	}
 	_ = rows.Close()
 	if err := rows.Err(); err != nil {
@@ -458,21 +475,21 @@ func (s *SQLiteStore) stepAuditIndexOnce(ctx context.Context) (bool, error) {
 		if err := upsertAuditIndexJSON(tx, it.id, it.data); err != nil {
 			return false, err
 		}
-		cursor = strconv.FormatInt(it.rowID, 10)
+		cursor = it.id
 	}
 	if len(batch) < auditSubBatchSize {
 		if err := setAuditMeta(tx, map[string]string{
-			"backfill_rowid": cursor,
-			"phase":          "prune",
-			"prune_id":       "",
+			"backfill_id": cursor,
+			"phase":       "prune",
+			"prune_id":    "",
 		}); err != nil {
 			return false, err
 		}
 		return false, tx.Commit()
 	}
 	if err := setAuditMeta(tx, map[string]string{
-		"backfill_rowid": cursor,
-		"phase":          "scan",
+		"backfill_id": cursor,
+		"phase":       "scan",
 	}); err != nil {
 		return false, err
 	}

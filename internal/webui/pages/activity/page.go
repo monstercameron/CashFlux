@@ -74,7 +74,7 @@ func members(page activity.Page) []design.MemberChoice {
 func (p *history) body(ctx context.Context) h.Node {
 	return design.Load(ctx, design.LoadOpts[activity.Page]{
 		Data: p.data, Lines: 8,
-		Empty: func(page activity.Page) bool { return page.Opening.Case == activity.Empty },
+		Empty: func(page activity.Page) bool { return !page.Partial && page.Opening.Case == activity.Empty },
 		EmptyView: &widgets.EmptyOpts{
 			Title: kit.Msg("web.activity.empty.title"), Text: kit.Msg("web.activity.empty.text"), HeadingLevel: 2,
 		},
@@ -92,6 +92,9 @@ func (p *history) body(ctx context.Context) h.Node {
 
 // opening says what happened today, or when something last did.
 func opening(ctx context.Context, page activity.Page) *design.Opening {
+	if page.Partial {
+		return &design.Opening{Answer: []design.Sentence{design.Say("web.activity.preparing")}}
+	}
 	o := page.Opening
 	day := design.Word("day", design.Day(ctx, o.LastDay, page.Today))
 	who := design.Word("name", o.Person.Name)

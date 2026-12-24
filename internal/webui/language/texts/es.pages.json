@@ -484,6 +484,7 @@
 		"web.activity.did.undid": "Cambio anterior deshecho",
 		"web.activity.earlier": "De una versión anterior",
 		"web.activity.empty.text": "Cuando alguien añade, cambia o quita algo, aparece aquí y se puede deshacer.",
+		"web.activity.preparing": "Las entradas anteriores aún se están preparando.",
 		"web.activity.empty.title": "Todavía no ha cambiado nada",
 		"web.activity.field.account": "Cuenta",
 		"web.activity.field.amount": "Importe",
