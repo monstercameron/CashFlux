@@ -83,7 +83,7 @@ The rail at the left, and the row's buttons at the right edge after the amount. 
 | Head, answer | `design.Page` | `Page.Focus`, `Page.CanEdit` | opens `?open=new` |
 | Picture | `design.Showpiece` with `design.LinePicture`: the cost as it grew day by day, and the plan as a level line behind it | `Course` | walks through the days; "Show its payments" opens `?choose=<id>`; the field "Event" picks another one, `?show=<id>` |
 | List | `design.Rows`; a bar up to the plan in the rows that have one | `Page.Events`, `Row.Left`, `Row.Used` | |
-| Choose | button in the row: "60 payments on its days: choose", or "Payments" when none waits | `Row.Proposed` | opens `?choose=<id>` |
+| Choose | button in the row: "Choose payments" while some of its days wait for an answer, or "Payments" when none do. How many there are says the drawer: a number in the button took the room of the name at 768 | `Row.Proposed` | opens `?choose=<id>` |
 | Payments | `design.Record` with `design.Rows` in groups: most likely, also paid on its days, already part of it, left out before | `Choosing`, `Cost` for what is ticked | `Choose`, one step of undo |
 | Show in Transactions | link in the drawer | `Row.ID` | `/transactions?event=<id>` |
 | Edit | button in the row | | opens `?open=<id>` |

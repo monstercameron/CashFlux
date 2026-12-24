@@ -16,6 +16,10 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
+// atFirst is how many rows a group shows until the person asks for the others. Sixty urgent ones must
+// not hide that there is more below them.
+const atFirst = 6
+
 // part is one group of the list.
 type part struct {
 	severity notifications.Severity
@@ -109,7 +113,7 @@ func (p *page) alerts(ctx context.Context) h.Node {
 	return design.Load(ctx, design.LoadOpts[board]{Data: p.data, Lines: 6, View: func(_ context.Context, now rx.Getter[board]) h.Node {
 		return h.IfElse(func(t *rx.Track) bool { return len(now(t).ids()) > 0 }, func(ctx context.Context) h.Node {
 			return design.Rows(ctx, design.RowsOpts{
-				Label:  kit.Msg("web.notifications.title"),
+				Label: kit.Msg("web.notifications.title"), Limit: atFirst,
 				Groups: func(t *rx.Track) []design.Group { return p.groups(ctx, now(t)) },
 			})
 		}, func(context.Context) h.Node {

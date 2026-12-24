@@ -4,8 +4,6 @@
 
 package uistate
 
-import "encoding/json"
-
 const planningConfigKey = "cashflux:planning:config"
 
 // PlanningConfigGet returns the effective planning config: the persisted override layered over
@@ -16,11 +14,4 @@ func PlanningConfigGet() PlanningConfig {
 		return defaultPlanningConfig()
 	}
 	return cfg
-}
-
-// SetPlanningConfig persists a planning config override.
-func SetPlanningConfig(cfg PlanningConfig) {
-	if data, err := json.Marshal(cfg); err == nil {
-		kvSet(planningConfigKey, string(data))
-	}
 }

@@ -152,9 +152,7 @@ func row(ctx context.Context, event events.Row, page events.Page, edit, choose f
 	plan(ctx, event, &out)
 	switch {
 	case page.CanEdit && event.Proposed > 0:
-		out.Actions = append(out.Actions, widgets.Action{ID: "choose", Variant: kit.Ghost, OnClick: choose, Label: kit.Fn(func(*rx.Track) string {
-			return i18n.Plural(ctx, "web.events.proposed", float64(event.Proposed), i18n.Int("count", event.Proposed))
-		})})
+		out.Actions = append(out.Actions, widgets.Action{ID: "choose", Label: kit.Msg("web.events.proposed"), Variant: kit.Ghost, OnClick: choose})
 	case event.Status != events.Upcoming || event.Transactions > 0:
 		out.Actions = append(out.Actions, widgets.Action{ID: "choose", Label: kit.Msg("web.events.payments"), Variant: kit.Ghost, OnClick: choose})
 	}

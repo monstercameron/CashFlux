@@ -687,7 +687,9 @@ func TestInsightsAggregatesOnlyOmitsOnDeviceAnswersAndShareCount(t *testing.T) {
 	stubComposerFocus(t, composer)
 	ensurePrivacyTier(t, f, aicontext.TierAggregatesOnly)
 
-	now := time.Now().UTC()
+	// Use the household's local calendar day (matching host.Kernel.Today()) so
+	// running after 00:00 UTC does not date the test payment in the future.
+	now := time.Now()
 	txnDate := time.Date(now.Year(), now.Month(), now.Day(), 12, 0, 0, 0, time.UTC)
 	if err := app.PutAccount(domain.Account{
 		ID: "acct-local", Name: "Local Checking", Currency: "USD",
