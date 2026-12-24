@@ -230,12 +230,6 @@ func (t rpcTransport) who(ctx context.Context) (connection.Who, error) {
 	if who == (connection.Who{}) {
 		return connection.Who{}, syncengine.ErrIdentityUnknown
 	}
-	if err := t.s.warmToken(ctx, who); err != nil {
-		return connection.Who{}, err
-	}
-	if cur := t.s.o.Tab.Who(); cur != who {
-		return connection.Who{}, syncengine.ErrIdentityUnknown
-	}
 	return who, nil
 }
 
@@ -380,7 +374,7 @@ func (l localAdapter) ExportRedactedJSON() ([]byte, error) {
 	return l.s.exportForBook(l.bookID)
 }
 
-func (l localAdapter) apply(fn func() error) error {
+func (l localAdapter) apply(fn func() error, fnAt func(base uint64) (uint64, error)) error {
 	if l.s.o.App == nil {
 		return errors.New("websync: app state unavailable")
 	}
@@ -420,6 +414,10 @@ func (l localAdapter) apply(fn func() error) error {
 		return syncengine.ErrLocalWaiting
 	}
 	// Check if a local edit happened in the fallback store since the last capture.
+	// The replay itself re-verifies prev inside the same SQLite write transaction and
+	// returns the exact in-transaction cursor after the replay, so concurrent local
+	// writes before the transaction trigger ErrLocalWaiting and writes after it stay
+	// strictly above fallbackCur.
 	l.s.mu.Lock()
 	prev := l.s.fallbackCur
 	l.s.mu.Unlock()
@@ -427,22 +425,30 @@ func (l localAdapter) apply(fn func() error) error {
 		if _, ch, cErr := l.s.o.App.Store().ChangesSince(prev); cErr != nil || len(appstate.ChangesForOthers(ch)) > 0 {
 			return syncengine.ErrLocalWaiting
 		}
+		prev = cur
 	}
-	if err := fn(); err != nil {
+	after, err := fnAt(prev)
+	if errors.Is(err, store.ErrStaleCommit) {
+		return syncengine.ErrLocalWaiting
+	}
+	if err != nil {
 		return err
 	}
-	if after, err := l.s.o.App.Store().ChangeCursor(); err == nil {
-		l.s.mu.Lock()
-		l.s.fallbackCur = after
-		l.s.mu.Unlock()
-	}
+	l.s.mu.Lock()
+	l.s.fallbackCur = after
+	l.s.mu.Unlock()
 	return nil
 }
 
 func (l localAdapter) ApplyRemoteChanges(changes []store.RecordChange, units currency.Units) error {
-	return l.apply(func() error {
-		return l.s.o.App.SaveChangesOfOthers(changes, units)
-	})
+	return l.apply(
+		func() error {
+			return l.s.o.App.SaveChangesOfOthers(changes, units)
+		},
+		func(base uint64) (uint64, error) {
+			return l.s.o.App.SaveChangesOfOthersAt(changes, units, base)
+		},
+	)
 }
 
 // Units returns what the household of this adapter counts its amounts in. The answer goes with changes
@@ -476,9 +482,14 @@ func (l localAdapter) stillOpen() error {
 }
 
 func (l localAdapter) ApplyRemoteSnapshot(snapshotJSON []byte) error {
-	return l.apply(func() error {
-		return l.s.o.App.ImportJSONWithBlobs(snapshotJSON)
-	})
+	return l.apply(
+		func() error {
+			return l.s.o.App.ImportJSONWithBlobs(snapshotJSON)
+		},
+		func(base uint64) (uint64, error) {
+			return l.s.o.App.ImportJSONWithBlobsAt(snapshotJSON, base)
+		},
+	)
 }
 
 // drawerStore implements syncengine.StateStore over device.Drawer.

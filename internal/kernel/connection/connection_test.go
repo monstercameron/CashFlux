@@ -3,6 +3,7 @@
 package connection
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -415,6 +417,7 @@ func TestTabsInAnyOrder(t *testing.T) {
 			w.serve("https://one.example", "srv-1", []Credential{Saved, Cookie}[seed/4%2])
 			w.serve("https://two.example", "srv-2", Cookie)
 			depth, calm, ended := 0, false, false
+			var busy [3]bool
 			var act func()
 			w.between = func(what string) error {
 				if calm {
@@ -432,7 +435,15 @@ func TestTabsInAnyOrder(t *testing.T) {
 			act = func() {
 				depth++
 				defer func() { depth-- }()
-				i := rnd.roll(len(w.tabs))
+				var idle []int
+				for idx := range w.tabs {
+					if !busy[idx] {
+						idle = append(idle, idx)
+					}
+				}
+				i := idle[rnd.roll(len(idle))]
+				busy[i] = true
+				defer func() { busy[i] = false }()
 				s := w.tabs[i]
 				var err error
 				what := ""
@@ -536,5 +547,133 @@ func TestANameIsNeeded(t *testing.T) {
 				t.Errorf("%s with %d characters: %v", kind, len(name), err)
 			}
 		}
+	}
+}
+
+type noopTurn struct{}
+
+func (noopTurn) Take(context.Context) (func(), error) { return func() {}, nil }
+
+type blockingRenewBackend struct {
+	Backend
+	started  chan struct{}
+	release  chan struct{}
+	renews   int
+	renewsMu sync.Mutex
+}
+
+func (b *blockingRenewBackend) Renew(ctx context.Context, rec Record) (Grant, error) {
+	b.renewsMu.Lock()
+	b.renews++
+	n := b.renews
+	b.renewsMu.Unlock()
+	if n == 1 {
+		close(b.started)
+		select {
+		case <-b.release:
+		case <-ctx.Done():
+			return Grant{}, ctx.Err()
+		}
+	}
+	return b.Backend.Renew(ctx, rec)
+}
+
+func (b *blockingRenewBackend) count() int {
+	b.renewsMu.Lock()
+	defer b.renewsMu.Unlock()
+	return b.renews
+}
+
+// TestConcurrentRenewSerializesWithinTab verifies that concurrent callers on one Tab
+// (Send, Devices, Check) share a single Backend.Renew round-trip even when Turn is nil
+// or a no-op, so a rotating refresh token is never presented twice at once.
+func TestConcurrentRenewSerializesWithinTab(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		turn Turn
+	}{
+		{name: "nil turn", turn: nil},
+		{name: "noop turn", turn: noopTurn{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := newWorld(t, 1)
+			w.serve("https://one.example", "srv-1", Saved)
+			w.signedIn(w.tabs[0], "one.example", ana)
+
+			// Fresh Tab reopened on the same saved record (no short credential yet).
+			backend := &blockingRenewBackend{
+				Backend: w,
+				started: make(chan struct{}),
+				release: make(chan struct{}),
+			}
+			reopened := NewTab(Ports{
+				Keeper:  w,
+				Turn:    tc.turn,
+				Backend: backend,
+				Clock:   func() time.Time { return w.now },
+				NewID:   func() string { w.ids++; return "reopened-" + strconv.Itoa(w.ids) },
+			})
+			if err := reopened.Start(t.Context()); err != nil {
+				t.Fatalf("Start: %v", err)
+			}
+			who := reopened.Who()
+			if who == (Who{}) {
+				t.Fatal("reopened Who() is empty after Start")
+			}
+
+			const callers = 6
+			errs := make(chan error, callers)
+			var wg sync.WaitGroup
+			// First caller enters Renew and blocks until released.
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				ans, err := reopened.Send(t.Context(), who, Request{Method: "GET", Path: "/x"})
+				if err == nil {
+					ans.Body.Close()
+				}
+				errs <- err
+			}()
+			<-backend.started
+
+			// Remaining callers race Devices, Check, and Send while the first renewal is in flight.
+			for i := 1; i < callers; i++ {
+				wg.Add(1)
+				kind := i % 3
+				go func() {
+					defer wg.Done()
+					switch kind {
+					case 0:
+						_, err := reopened.Devices(t.Context())
+						errs <- err
+					case 1:
+						_, err := reopened.Check(t.Context())
+						errs <- err
+					default:
+						ans, err := reopened.Send(t.Context(), who, Request{Method: "GET", Path: "/x"})
+						if err == nil {
+							ans.Body.Close()
+						}
+						errs <- err
+					}
+				}()
+			}
+			time.Sleep(25 * time.Millisecond)
+			close(backend.release)
+			wg.Wait()
+			close(errs)
+
+			for err := range errs {
+				if err != nil {
+					t.Fatalf("concurrent caller error: %v", err)
+				}
+			}
+			if got := backend.count(); got != 1 {
+				t.Fatalf("Backend.Renew calls = %d, want 1", got)
+			}
+			if reopened.Who() != who {
+				t.Fatalf("Who() after concurrent renew = %+v, want %+v", reopened.Who(), who)
+			}
+		})
 	}
 }

@@ -37,14 +37,24 @@ type Tab interface {
 	Heard(ctx context.Context) error
 }
 
+// renewal tracks an in-flight renewal in this tab so concurrent callers for the
+// same session share one Backend.Renew call instead of racing a rotating token.
+type renewal struct {
+	who  Who
+	used Secret
+	done chan struct{}
+	err  error
+}
+
 type service struct {
 	ports Ports
 
-	mu    sync.Mutex
-	state State
-	rec   Record
-	short Secret
-	ends  time.Time
+	mu       sync.Mutex
+	state    State
+	rec      Record
+	short    Secret
+	ends     time.Time
+	inflight *renewal
 	// over is closed when the sign-in of this tab ends.
 	over context.Context
 	end  context.CancelFunc

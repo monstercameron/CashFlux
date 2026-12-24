@@ -17,9 +17,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/backendrpc"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 	"github.com/monstercameron/CashFlux/internal/server"
+	"github.com/monstercameron/CashFlux/internal/serverlink"
 )
 
 type swapHTTPHandler struct {
@@ -533,14 +535,15 @@ func TestReopenedWindowResolvesAndSyncsDuringConcurrentRefresh(t *testing.T) {
 				}
 				devB.syncer.Close()
 
-				// Reopen fresh Sync and hold the first RefreshToken call briefly so Unlock
+				// Reopen fresh Sync and hold the first RefreshToken call briefly so Unlock,
+				// SyncStatus (background Devices), direct Devices, label listing, Resolve,
 				// and the background Watch listener deterministically collide on renewal.
 				reopened := srv.track(bootR2Device(t, ctx, srv.r2, "rb-race-b-"+tc.name, r2BootOpts{disk: diskB, ck: ckB, jar: jarB}))
 				var refreshes atomic.Int32
 				reopened.caller.setHook(func(hctx context.Context, method string) error {
 					if method == "/cashflux.v1.AuthService/RefreshToken" && refreshes.Add(1) == 1 {
 						select {
-						case <-time.After(40 * time.Millisecond):
+						case <-time.After(60 * time.Millisecond):
 						case <-hctx.Done():
 							return hctx.Err()
 						}
@@ -550,12 +553,38 @@ func TestReopenedWindowResolvesAndSyncsDuringConcurrentRefresh(t *testing.T) {
 				if err := reopened.syncer.Unlock(ctx, r2Passcode); err != nil {
 					t.Fatalf("reopened Unlock: %v", err)
 				}
+				if _, err := reopened.syncer.SyncStatus(ctx); err != nil {
+					t.Fatalf("reopened SyncStatus: %v", err)
+				}
 				conflict, err := reopened.syncer.Conflict(ctx)
 				if err != nil || conflict.ID == "" {
 					t.Fatalf("reopened Conflict() = (%+v, %v)", conflict, err)
 				}
-				if err := reopened.syncer.Resolve(ctx, conflict.ID, tc.how); err != nil {
-					t.Fatalf("reopened %s: %v", tc.name, err)
+				// Race Devices, ServerHouseholds (label listing), and Resolve concurrently
+				// while SyncStatus's background Devices refresh and Watch are also active.
+				var raceWG sync.WaitGroup
+				raceErrs := make(chan error, 3)
+				raceWG.Add(3)
+				go func() {
+					defer raceWG.Done()
+					_, err := reopened.tab.Devices(ctx)
+					raceErrs <- err
+				}()
+				go func() {
+					defer raceWG.Done()
+					var lr backendrpc.ListSealedWorkspacesResponse
+					raceErrs <- (serverlink.Calls{Door: reopened.tab}).Invoke(ctx, reopened.tab.Who(), backendrpc.MethodBlobSyncListWorkspaces, backendrpc.ListSealedWorkspacesRequest{}, &lr)
+				}()
+				go func() {
+					defer raceWG.Done()
+					raceErrs <- reopened.syncer.Resolve(ctx, conflict.ID, tc.how)
+				}()
+				raceWG.Wait()
+				close(raceErrs)
+				for err := range raceErrs {
+					if err != nil {
+						t.Fatalf("reopened concurrent %s race: %v", tc.name, err)
+					}
 				}
 				if err := reopened.syncer.SyncNow(ctx); err != nil {
 					t.Fatalf("reopened SyncNow after %s: %v", tc.name, err)

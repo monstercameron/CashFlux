@@ -28,12 +28,50 @@ func (s *service) Check(ctx context.Context) (State, error) {
 }
 
 // renew gets a new short credential for who in the place of used, unless there is another one already.
-func (s *service) renew(ctx context.Context, who Who, used Secret) error {
-	release, err := s.ports.Turn.Take(ctx)
-	if err != nil {
-		return err
+// Within one tab, concurrent renewals for the same (who, used) wait for the first one's result so a
+// rotating refresh token is never sent twice at once.
+func (s *service) renew(ctx context.Context, who Who, used Secret) (err error) {
+	s.mu.Lock()
+	for s.inflight != nil {
+		call := s.inflight
+		same := call.who == who && call.used == used
+		s.mu.Unlock()
+		select {
+		case <-call.done:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+		if same && ((!errors.Is(call.err, context.Canceled) && !errors.Is(call.err, context.DeadlineExceeded)) || ctx.Err() != nil) {
+			return call.err
+		}
+		s.mu.Lock()
 	}
-	defer release()
+	if s.who() != who {
+		s.mu.Unlock()
+		return ErrChanged
+	}
+	if s.short != used {
+		s.mu.Unlock()
+		return nil
+	}
+	call := &renewal{who: who, used: used, done: make(chan struct{})}
+	s.inflight = call
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		call.err = err
+		s.inflight = nil
+		close(call.done)
+		s.mu.Unlock()
+	}()
+
+	if s.ports.Turn != nil {
+		release, takeErr := s.ports.Turn.Take(ctx)
+		if takeErr != nil {
+			return takeErr
+		}
+		defer release()
+	}
 	rec, first, err := s.present(ctx, who, used)
 	if err != nil || !first {
 		return err

@@ -50,11 +50,13 @@ func (s *service) SetPassword(ctx context.Context, draft PasswordDraft) (Entry, 
 // setPassword takes a turn: another tab that renews meanwhile would do it with a sign-in that the server
 // has just ended.
 func (s *service) setPassword(ctx context.Context, who Who, short Secret, draft PasswordDraft) (code string, changed bool, err error) {
-	release, err := s.ports.Turn.Take(ctx)
-	if err != nil {
-		return "", false, err
+	if s.ports.Turn != nil {
+		release, takeErr := s.ports.Turn.Take(ctx)
+		if takeErr != nil {
+			return "", false, takeErr
+		}
+		defer release()
 	}
-	defer release()
 	rec, first, err := s.present(ctx, who, short)
 	if err != nil {
 		return "", false, err

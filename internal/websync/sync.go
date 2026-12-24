@@ -152,13 +152,7 @@ type Sync struct {
 	bgCtx    context.Context
 	bgCancel context.CancelFunc
 
-	// authTurn serializes the first credential renewal per signed-in session inside
-	// this Sync instance so concurrent startup callers (Resolve, SyncNow, Unlock,
-	// and the background Watch listener) never send two RefreshToken requests at once.
-	authTurn chan struct{}
-
 	mu                   sync.Mutex
-	authWarmed           connection.Who
 	activeBook           string
 	stateKnown           bool
 	persisted            persistedState
@@ -254,7 +248,7 @@ func New(o Options) *Sync {
 		o.DeviceLabel = "This browser"
 	}
 	bgCtx, bgCancel := context.WithCancel(context.Background())
-	s := &Sync{o: o, bgCtx: bgCtx, bgCancel: bgCancel, authTurn: make(chan struct{}, 1)}
+	s := &Sync{o: o, bgCtx: bgCtx, bgCancel: bgCancel}
 	s.unsent = &syncengine.UnsentBook{
 		Read: func(scope conflictcheckpoint.Scope) (string, error) {
 			return s.o.Drawer.Get(unsentPrefix + scopeHash(scope))
@@ -392,46 +386,6 @@ func (s *Sync) NotifyOnline() {
 		s.scheduleSync(0)
 	}
 	s.ensureListening()
-}
-
-// warmToken serializes the first credential renewal for who in this Sync instance
-// so concurrent callers after reopening a window (such as Resolve/SyncNow and the
-// background Watch listener) cannot present the same rotating refresh token at once.
-func (s *Sync) warmToken(ctx context.Context, who connection.Who) error {
-	if who == (connection.Who{}) || s.o.OpenStream != nil {
-		return nil
-	}
-	s.mu.Lock()
-	warm := s.authWarmed == who
-	s.mu.Unlock()
-	if warm {
-		return nil
-	}
-	select {
-	case s.authTurn <- struct{}{}:
-		defer func() { <-s.authTurn }()
-	case <-ctx.Done():
-		return ctx.Err()
-	}
-	s.mu.Lock()
-	warm = s.authWarmed == who
-	s.mu.Unlock()
-	if warm {
-		return nil
-	}
-	st, err := s.o.Tab.Check(ctx)
-	if err != nil {
-		return err
-	}
-	if s.o.Tab.Who() != who {
-		return syncengine.ErrIdentityUnknown
-	}
-	if st.Kind == connection.SignedIn {
-		s.mu.Lock()
-		s.authWarmed = who
-		s.mu.Unlock()
-	}
-	return nil
 }
 
 // ensureTabStarted reads the saved sign-in record if Start has not run yet on a
@@ -763,7 +717,6 @@ func (s *Sync) FindServer(ctx context.Context, address string) error {
 	s.householdsAt = time.Time{}
 	s.householdsLoaded = false
 	s.householdsFailed = false
-	s.authWarmed = s.o.Tab.Who()
 	s.mu.Unlock()
 	if err := s.savePersisted(next); err != nil {
 		return err
@@ -846,7 +799,6 @@ func (s *Sync) SignIn(ctx context.Context, draft settings.SignInDraft) error {
 	s.householdsAt = time.Time{}
 	s.householdsLoaded = false
 	s.householdsFailed = false
-	s.authWarmed = s.o.Tab.Who()
 	s.mu.Unlock()
 	if err := s.savePersisted(next); err != nil {
 		return err
@@ -1305,7 +1257,6 @@ func (s *Sync) SignOut(ctx context.Context) error {
 	s.clearLabelCacheLocked()
 	s.lastReason = ""
 	s.lastStatus = syncengine.StatusSnapshot{}
-	s.authWarmed = connection.Who{}
 	s.mu.Unlock()
 
 	s.resetListenRefusal()
@@ -1398,7 +1349,6 @@ func (s *Sync) StopSync(ctx context.Context) error {
 	s.clearLabelCacheLocked()
 	s.lastReason = ""
 	s.lastStatus = syncengine.StatusSnapshot{}
-	s.authWarmed = connection.Who{}
 	s.mu.Unlock()
 	s.stopListener()
 	s.notify(ctx, "sync.stop")
@@ -1463,7 +1413,6 @@ func (s *Sync) DeleteServerCopy(ctx context.Context, name string) error {
 	s.householdsAt = time.Time{}
 	s.lastReason = ""
 	s.lastStatus = syncengine.StatusSnapshot{}
-	s.authWarmed = connection.Who{}
 	s.mu.Unlock()
 	s.stopListener()
 
