@@ -4,6 +4,7 @@ package debt
 
 import (
 	"context"
+	"sync"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
@@ -13,6 +14,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
 	"github.com/monstercameron/CashFlux/internal/kernel/debt"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
@@ -21,6 +23,55 @@ type plan struct {
 	*debts
 	data *design.Data[debt.Page]
 	do   *design.Command
+
+	extraMu      sync.Mutex
+	pendingExtra *money.Money
+	pendingSeq   uint64
+	lastSent     *money.Money
+}
+
+func (p *plan) queueExtra(extra money.Money) uint64 {
+	p.extraMu.Lock()
+	defer p.extraMu.Unlock()
+	p.pendingExtra = &extra
+	p.pendingSeq++
+	return p.pendingSeq
+}
+
+func (p *plan) peekExtra() (money.Money, uint64, bool) {
+	p.extraMu.Lock()
+	defer p.extraMu.Unlock()
+	if p.pendingExtra == nil {
+		return money.Money{}, 0, false
+	}
+	return *p.pendingExtra, p.pendingSeq, true
+}
+
+func (p *plan) markExtraSent(extra money.Money, seq uint64) bool {
+	p.extraMu.Lock()
+	defer p.extraMu.Unlock()
+	if p.pendingExtra == nil || p.pendingSeq != seq {
+		return false
+	}
+	if p.lastSent != nil && *p.lastSent == extra {
+		return false
+	}
+	p.lastSent = &extra
+	return true
+}
+
+func (p *plan) clearExtra(seq uint64) {
+	p.extraMu.Lock()
+	defer p.extraMu.Unlock()
+	if seq == 0 || p.pendingSeq == seq {
+		p.pendingExtra = nil
+		p.lastSent = nil
+	}
+}
+
+func (p *plan) goBack() {
+	p.clearExtra(0)
+	p.debts.goBack()
 }
 
 func (d *debts) plan(ctx context.Context) h.Node {
