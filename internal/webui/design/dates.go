@@ -64,12 +64,86 @@ func Language() string {
 	return "en"
 }
 
+var enMonths = [...]string{"January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"}
+var enShortMonths = [...]string{"Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"}
+var enDays = [...]string{"Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"}
+var enShortDays = [...]string{"Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"}
+
+func appendYear4(dst []byte, y int) []byte {
+	if y >= 0 && y < 1000 {
+		if y < 10 {
+			dst = append(dst, "000"...)
+		} else if y < 100 {
+			dst = append(dst, "00"...)
+		} else {
+			dst = append(dst, '0')
+		}
+	}
+	return strconv.AppendInt(dst, int64(y), 10)
+}
+
+func appendTwoDigits(dst []byte, n int) []byte {
+	return append(dst, byte('0'+n/10), byte('0'+n%10))
+}
+
+func writeEnglish(day time.Time, layout string) string {
+	var buf [32]byte
+	b := buf[:0]
+	switch layout {
+	case DayShort:
+		b = append(b, enShortMonths[day.Month()-1]...)
+		b = append(b, ' ')
+		b = strconv.AppendInt(b, int64(day.Day()), 10)
+	case DayFull:
+		b = append(b, enShortMonths[day.Month()-1]...)
+		b = append(b, ' ')
+		b = strconv.AppendInt(b, int64(day.Day()), 10)
+		b = append(b, ',', ' ')
+		b = appendYear4(b, day.Year())
+	case DayLong:
+		b = append(b, enMonths[day.Month()-1]...)
+		b = append(b, ' ')
+		b = strconv.AppendInt(b, int64(day.Day()), 10)
+		b = append(b, ',', ' ')
+		b = appendYear4(b, day.Year())
+	case DayWeekday:
+		b = append(b, enShortDays[day.Weekday()]...)
+		b = append(b, ',', ' ')
+		b = append(b, enShortMonths[day.Month()-1]...)
+		b = append(b, ' ')
+		b = strconv.AppendInt(b, int64(day.Day()), 10)
+	case DayInWeek:
+		return enDays[day.Weekday()]
+	case DayAndWeek:
+		b = append(b, enDays[day.Weekday()]...)
+		b = append(b, ',', ' ')
+		b = append(b, enMonths[day.Month()-1]...)
+		b = append(b, ' ')
+		b = strconv.AppendInt(b, int64(day.Day()), 10)
+	case MonthFull:
+		b = append(b, enMonths[day.Month()-1]...)
+		b = append(b, ' ')
+		b = appendYear4(b, day.Year())
+	case MonthName:
+		return enMonths[day.Month()-1]
+	case MonthShort:
+		return enShortMonths[day.Month()-1]
+	case MonthAndYear:
+		b = append(b, enShortMonths[day.Month()-1]...)
+		b = append(b, ' ')
+		b = appendYear4(b, day.Year())
+	default:
+		return day.Format(layout)
+	}
+	return string(b)
+}
+
 // DateText writes a day in the language of the app. layout is one of the above, in English. A language without
 // names of its own has the English ones.
 func DateText(day time.Time, layout string) string {
 	now := tongues[Language()]
 	if now == nil {
-		return day.Format(layout)
+		return writeEnglish(day, layout)
 	}
 	return now.write(day, layout)
 }
@@ -79,17 +153,65 @@ func DaySaid(day time.Time, layout string) string {
 	if now := tongues[Language()]; now != nil {
 		return now.article + now.write(day, layout)
 	}
-	return day.Format(layout)
+	return writeEnglish(day, layout)
 }
 
 func (l *tongue) write(day time.Time, layout string) string {
-	order, ok := l.layouts[layout]
-	if !ok {
+	if _, ok := l.layouts[layout]; !ok {
 		return day.Format(layout)
 	}
+	var buf [32]byte
+	b := buf[:0]
 	month, week := day.Month()-1, day.Weekday()
-	return strings.NewReplacer(
-		"month", l.months[month], "mon", l.shortMonths[month], "week", l.days[week], "wd", l.shortDays[week],
-		"D", strconv.Itoa(day.Day()), "Y", strconv.Itoa(day.Year()), "H", strconv.Itoa(day.Hour()), "M", day.Format("04"),
-	).Replace(order)
+	switch layout {
+	case DayShort:
+		b = strconv.AppendInt(b, int64(day.Day()), 10)
+		b = append(b, ' ')
+		b = append(b, l.shortMonths[month]...)
+	case DayFull:
+		b = strconv.AppendInt(b, int64(day.Day()), 10)
+		b = append(b, ' ')
+		b = append(b, l.shortMonths[month]...)
+		b = append(b, ' ')
+		b = appendYear4(b, day.Year())
+	case DayLong:
+		b = strconv.AppendInt(b, int64(day.Day()), 10)
+		b = append(b, " de "...)
+		b = append(b, l.months[month]...)
+		b = append(b, " de "...)
+		b = appendYear4(b, day.Year())
+	case DayWeekday:
+		b = append(b, l.shortDays[week]...)
+		b = append(b, ',', ' ')
+		b = strconv.AppendInt(b, int64(day.Day()), 10)
+		b = append(b, ' ')
+		b = append(b, l.shortMonths[month]...)
+	case DayInWeek:
+		return l.days[week]
+	case DayAndWeek:
+		b = append(b, l.days[week]...)
+		b = append(b, ',', ' ')
+		b = strconv.AppendInt(b, int64(day.Day()), 10)
+		b = append(b, " de "...)
+		b = append(b, l.months[month]...)
+	case MonthFull:
+		b = append(b, l.months[month]...)
+		b = append(b, " de "...)
+		b = appendYear4(b, day.Year())
+	case MonthName:
+		return l.months[month]
+	case MonthShort:
+		return l.shortMonths[month]
+	case MonthAndYear:
+		b = append(b, l.shortMonths[month]...)
+		b = append(b, ' ')
+		b = appendYear4(b, day.Year())
+	case TimeOfDay:
+		b = strconv.AppendInt(b, int64(day.Hour()), 10)
+		b = append(b, ':')
+		b = appendTwoDigits(b, day.Minute())
+	default:
+		return day.Format(layout)
+	}
+	return string(b)
 }

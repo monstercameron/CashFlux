@@ -20,12 +20,21 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
+// zeroDecimals avoids allocating strings.Repeat("0", digits) on every AmountText call.
+var zeroDecimals = [...]string{"", ".0", ".00", ".000", ".0000"}
+
 // AmountText returns an amount in full, for sentences: "$1,204.50", or "$1,204" when there are no
 // cents.
 func AmountText(m money.Money) string {
 	text := FullAmount(m)
 	if digits := currency.Decimals(m.Currency); digits > 0 {
-		text = strings.TrimSuffix(text, "."+strings.Repeat("0", digits))
+		suffix := ""
+		if digits < len(zeroDecimals) {
+			suffix = zeroDecimals[digits]
+		} else {
+			suffix = "." + strings.Repeat("0", digits)
+		}
+		text = strings.TrimSuffix(text, suffix)
 	}
 	return text
 }
