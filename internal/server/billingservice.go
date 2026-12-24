@@ -137,6 +137,12 @@ func (s *billingServer) prepareCheckout(ctx context.Context, userID, providerNam
 	if err != nil {
 		return nil, 0, &billingOpError{reason: ErrorReasonInternal, message: "subscription lookup failed"}
 	}
+	if provider.Name() == "paypal" && trialDays == 0 && cloudoffer.Current().TrialDays > 0 {
+		return nil, 0, &billingOpError{
+			reason:  ErrorReasonFailedPrecondition,
+			message: "PayPal cannot start a returning subscription without a trial; pay by card instead",
+		}
+	}
 	return provider, trialDays, nil
 }
 

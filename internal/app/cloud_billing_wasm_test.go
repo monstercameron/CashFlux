@@ -21,15 +21,20 @@ import (
 func TestCloudSettingsNameAPriceOnlyWhenSomebodyCanSubscribe(t *testing.T) {
 	stripe, both := []string{"stripe"}, []string{"paypal", "stripe"}
 	for _, tc := range []struct {
-		name                            string
-		props                           cloudBillingProps
-		price, closed, manage, provider bool
+		name                                                string
+		props                                               cloudBillingProps
+		price, trial, closed, subscribe, signIn, manage, pr bool
 	}{
-		{"no server", cloudBillingProps{View: backendauth.BillingFor(false, false, "")}, false, true, false, false},
-		{"checkout possible", cloudBillingProps{View: backendauth.BillingFor(true, true, "none"), Server: backendauth.Discovery{PaymentProviders: stripe}}, true, false, false, false},
-		{"two ways to pay", cloudBillingProps{View: backendauth.BillingFor(true, true, "none"), Server: backendauth.Discovery{PaymentProviders: both}}, true, false, false, true},
-		{"subscriber, checkout closed", cloudBillingProps{View: backendauth.BillingFor(false, true, "active")}, false, false, true, false},
-		{"signed in, server does not answer", cloudBillingProps{View: backendauth.BillingFor(false, true, "")}, false, false, true, false},
+		{"no server", cloudBillingProps{View: backendauth.BillingFor(false, false, "")}, false, false, true, false, false, false, false},
+		{"signed out, checkout possible", cloudBillingProps{View: backendauth.BillingFor(true, false, ""), Server: backendauth.Discovery{PaymentProviders: stripe}}, true, true, false, false, true, false, false},
+		{"checkout possible", cloudBillingProps{View: backendauth.BillingFor(true, true, "none"), Server: backendauth.Discovery{PaymentProviders: stripe}, SignedIn: true, Status: "none"}, true, true, false, true, false, false, false},
+		{"two ways to pay", cloudBillingProps{View: backendauth.BillingFor(true, true, "none"), Server: backendauth.Discovery{PaymentProviders: both}, SignedIn: true, Status: "none"}, true, true, false, true, false, false, true},
+		{"ended after trial, checkout possible", cloudBillingProps{View: backendauth.BillingFor(true, true, "canceled"), Server: backendauth.Discovery{PaymentProviders: stripe}, SignedIn: true, Status: "canceled", Active: false, TrialUsed: true}, true, false, false, true, false, true, false},
+		{"canceled still in paid period", cloudBillingProps{View: backendauth.BillingFor(true, true, "canceled"), Server: backendauth.Discovery{PaymentProviders: stripe}, SignedIn: true, Status: "canceled", Active: true, TrialUsed: true}, false, false, false, false, false, true, false},
+		{"trialing", cloudBillingProps{View: backendauth.BillingFor(true, true, "trialing"), Server: backendauth.Discovery{PaymentProviders: stripe}, SignedIn: true, Status: "trialing", Active: true}, false, false, false, false, false, true, false},
+		{"past due", cloudBillingProps{View: backendauth.BillingFor(true, true, "past_due"), Server: backendauth.Discovery{PaymentProviders: stripe}, SignedIn: true, Status: "past_due", Active: true}, false, false, false, false, false, true, false},
+		{"subscriber, checkout closed", cloudBillingProps{View: backendauth.BillingFor(false, true, "active"), SignedIn: true, Status: "active", Active: true}, false, false, false, false, false, true, false},
+		{"signed in, server does not answer", cloudBillingProps{View: backendauth.BillingFor(false, true, ""), SignedIn: true}, false, false, false, false, false, true, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cloudTestMeasurementDOM(t)
@@ -37,17 +42,27 @@ func TestCloudSettingsNameAPriceOnlyWhenSomebodyCanSubscribe(t *testing.T) {
 			text := f.Text()
 			for name, check := range map[string]struct{ got, want bool }{
 				"price":     {strings.Contains(text, uistate.T("settings.cloudPriceAnnual")), tc.price},
-				"trial":     {strings.Contains(text, uistate.T("settings.cloudTrialNote")), tc.price},
-				"subscribe": {cloudTestID(f, "button", "cloud-subscribe") != nil, tc.price},
+				"trial":     {strings.Contains(text, uistate.T("settings.cloudTrialNote")), tc.trial},
+				"subscribe": {cloudTestID(f, "button", "cloud-subscribe") != nil, tc.subscribe},
+				"signIn":    {cloudTestID(f, "button", "cloud-signin-to-subscribe") != nil, tc.signIn},
 				"closed":    {strings.Contains(text, uistate.T("cloud.notOpen")), tc.closed},
 				"manage":    {cloudTestID(f, "button", "manage-subscription") != nil, tc.manage},
-				"providers": {strings.Contains(text, uistate.T("settings.cloudPayPayPal")), tc.provider},
+				"providers": {strings.Contains(text, uistate.T("settings.cloudPayPayPal")), tc.pr},
 			} {
 				if check.got != check.want {
 					t.Errorf("%s shown = %v, want %v: %q", name, check.got, check.want, text)
 				}
 			}
 		})
+	}
+}
+
+func TestBillingErrorMessageExtractsServerMessage(t *testing.T) {
+	if got := billingErrorMessage(412, []byte(`{"error":{"reason":"failed_precondition","message":"cloud subscription is already active"}}`)); got != "cloud subscription is already active" {
+		t.Fatalf("got %q", got)
+	}
+	if got := billingErrorMessage(502, []byte(`not json`)); got != "Backend returned HTTP 502." {
+		t.Fatalf("got %q", got)
 	}
 }
 

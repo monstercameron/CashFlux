@@ -16,7 +16,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"slices"
 	"strings"
 	"syscall/js"
 
@@ -35,24 +34,10 @@ type meResponse struct {
 	Billing      meBilling      `json:"billing"`
 }
 
-type meSubscription struct {
-	Status           string `json:"status"`
-	Plan             string `json:"plan,omitempty"`
-	Provider         string `json:"provider,omitempty"`
-	CurrentPeriodEnd string `json:"currentPeriodEnd,omitempty"`
-	TrialEnd         string `json:"trialEnd,omitempty"`
-	Active           bool   `json:"active"`
-}
-
 type meUsage struct {
 	Day      string `json:"day"`
 	Requests int64  `json:"requests"`
 	Tokens   int64  `json:"tokens"`
-}
-
-type meBilling struct {
-	Enabled          bool     `json:"enabled"`
-	PaymentProviders []string `json:"paymentProviders,omitempty"`
 }
 
 type sessionRow struct {
@@ -266,7 +251,8 @@ func redirectBilling(path, token string, body map[string]string, onError func(st
 		}
 		defer resp.Body.Close()
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			onError(fmt.Sprintf("Billing request failed (HTTP %d).", resp.StatusCode))
+			errBody, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+			onError(portalBillingErrorMessage(resp.StatusCode, errBody))
 			return
 		}
 		raw, _ := io.ReadAll(resp.Body)
@@ -378,10 +364,7 @@ func App() ui.Node {
 		if m := me.Get(); m != nil {
 			offered = m.Billing.PaymentProviders
 		}
-		p := provider.Get()
-		if len(offered) > 0 && !slices.Contains(offered, p) {
-			p = offered[0]
-		}
+		p := resolvePortalProvider(provider.Get(), offered)
 		if p != "" && p != "stripe" {
 			path += "?provider=" + url.QueryEscape(p)
 		}
@@ -452,16 +435,7 @@ func dashboardView(me *meResponse, sessions []sessionRow, interval, provider ui.
 		return Div(css.Class("portal-wrap"), Div(css.Class("portal-card"), P(css.Class("muted"), "No account data.")))
 	}
 	sub := me.Subscription
-	hasSub := sub.Status != "none" && sub.Status != "disabled"
-	// The same rule as backendauth.Discovery.CanCheckout in the app.
-	canCheckout := me.Billing.Enabled && len(me.Billing.PaymentProviders) > 0
-	statusLabel := map[string]string{
-		"active": "Active", "trialing": "Free trial", "past_due": "Payment past due",
-		"canceled": "Canceled", "none": "No subscription", "disabled": "Local (no billing)",
-	}[sub.Status]
-	if statusLabel == "" {
-		statusLabel = sub.Status
-	}
+	view := buildPortalSubView(sub, me.Billing)
 
 	return Div(css.Class("portal-wrap"),
 		Div(css.Class("portal-shell"),
@@ -474,12 +448,12 @@ func dashboardView(me *meResponse, sessions []sessionRow, interval, provider ui.
 			// Subscription card.
 			Div(css.Class("portal-card"),
 				H2(css.Class("portal-h2"), "Subscription"),
-				Div(css.Class("portal-status", "status-"+sub.Status), Attr("data-testid", "sub-status"), statusLabel),
+				Div(css.Class("portal-status", "status-"+sub.Status), Attr("data-testid", "sub-status"), view.StatusLabel),
 				If(sub.Plan != "", P(css.Class("muted"), "Plan: "+sub.Plan)),
-				If(sub.CurrentPeriodEnd != "", P(css.Class("muted"), "Renews: "+sub.CurrentPeriodEnd)),
-				If(hasSub && sub.Active, Button(css.Class("portal-btn"), Attr("data-testid", "manage-billing"), OnClick(onManage), "Manage billing")),
-				If(!hasSub && canCheckout, subscribeControls(me.Billing, interval, provider, onSubscribe)),
-				If(!hasSub && me.Billing.Enabled && !canCheckout, P(css.Class("muted"), Attr("data-testid", "not-open"), "CashFlux Cloud is not open for subscriptions yet.")),
+				If(view.PeriodLabel != "", P(css.Class("muted"), view.PeriodLabel)),
+				If(view.ShowSubscribe, subscribeControls(me.Billing, interval, provider, view.SubscribeLabel, view.TrialUsed, onSubscribe)),
+				If(view.ShowManage, Button(css.Class("portal-btn"), Attr("data-testid", "manage-billing"), OnClick(onManage), "Manage billing")),
+				If(view.ShowNotOpen, P(css.Class("muted"), Attr("data-testid", "not-open"), "CashFlux Cloud is not open for subscriptions yet.")),
 			),
 
 			// Usage card.
@@ -564,9 +538,10 @@ func shortID(s string) string {
 	return s
 }
 
-func subscribeControls(billing meBilling, interval, provider ui.State[string], onSubscribe ui.Handler) ui.Node {
+func subscribeControls(billing meBilling, interval, provider ui.State[string], label string, trialUsed bool, onSubscribe ui.Handler) ui.Node {
 	onInterval := func(v string) func() { return func() { interval.Set(v) } }
 	onProvider := func(v string) func() { return func() { provider.Set(v) } }
+	selectedProvider := resolvePortalProvider(provider.Get(), billing.PaymentProviders)
 	pill := func(cur, v, label string, set func()) ui.Node {
 		cls := "portal-pill"
 		if cur == v {
@@ -577,20 +552,21 @@ func subscribeControls(billing meBilling, interval, provider ui.State[string], o
 	var provPills []any
 	provPills = append(provPills, css.Class("portal-pills"))
 	for _, p := range billing.PaymentProviders {
-		label := map[string]string{"stripe": "Card (Stripe)", "paypal": "PayPal"}[p]
-		if label == "" {
-			label = p
+		pLabel := map[string]string{"stripe": "Card (Stripe)", "paypal": "PayPal"}[p]
+		if pLabel == "" {
+			pLabel = p
 		}
-		provPills = append(provPills, pill(provider.Get(), p, label, onProvider(p)))
+		provPills = append(provPills, pill(selectedProvider, p, pLabel, onProvider(p)))
 	}
 	return Div(css.Class("portal-subscribe"),
 		P(css.Class("muted"), "Choose a plan:"),
+		If(trialUsed, P(css.Class("muted"), "No second free trial — billing starts today.")),
 		Div(css.Class("portal-pills"),
 			pill(interval.Get(), "annual", "Annual", onInterval("annual")),
 			pill(interval.Get(), "monthly", "Monthly", onInterval("monthly")),
 		),
 		If(len(billing.PaymentProviders) > 1, Div(provPills...)),
-		Button(css.Class("portal-btn portal-btn-primary"), Attr("data-testid", "subscribe"), OnClick(onSubscribe), "Subscribe"),
+		Button(css.Class("portal-btn portal-btn-primary"), Attr("data-testid", "subscribe"), OnClick(onSubscribe), label),
 	)
 }
 

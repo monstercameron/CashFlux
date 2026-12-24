@@ -398,7 +398,8 @@ func createBillingSession(endpoint, token, path string, body map[string]string, 
 		}
 		defer resp.Body.Close()
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			onError(fmt.Sprintf("Backend returned HTTP %d.", resp.StatusCode))
+			errBody, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+			onError(billingErrorMessage(resp.StatusCode, errBody))
 			return
 		}
 		var out billingSessionResponse
@@ -408,6 +409,26 @@ func createBillingSession(endpoint, token, path string, body map[string]string, 
 		}
 		js.Global().Get("location").Call("assign", strings.TrimSpace(out.URL))
 	}()
+}
+
+// billingErrorMessage returns the server's plain error message when present,
+// falling back to the HTTP status code.
+func billingErrorMessage(status int, body []byte) string {
+	var parsed struct {
+		Error struct {
+			Message string `json:"message"`
+		} `json:"error"`
+		Message string `json:"message"`
+	}
+	if json.Unmarshal(body, &parsed) == nil {
+		if msg := strings.TrimSpace(parsed.Error.Message); msg != "" {
+			return msg
+		}
+		if msg := strings.TrimSpace(parsed.Message); msg != "" {
+			return msg
+		}
+	}
+	return fmt.Sprintf("Backend returned HTTP %d.", status)
 }
 
 func prepareBackendSyncDataset(ctx context.Context, endpoint, token, workspaceID string, data []byte) ([]byte, error) {

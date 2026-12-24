@@ -93,14 +93,36 @@ func CloudConnectionPane() uic.Node {
 	auth := useCloudAuth(prefsAtom, connection.URL, bump)
 	devices := useCloudDevices(pr, signedIn)
 	subscription := useBillingStatus(pr.ServerURL, effectiveServerToken(pr), signedIn && !pr.BackendDisabled)
-	billing := cloudBillingProps{}
+	hostedDiscovery := useCheckout(pr.ServerURL, hosted && segmentFor(pr) == "commercial")
+	billing := cloudBillingProps{
+		SignedIn:  signedIn,
+		Status:    subscription.Status,
+		Active:    subscription.Active,
+		TrialUsed: subscription.TrialEnd != "",
+	}
 	if connection.Phase == discoveryOK {
 		billing.Server = connection.Discovery
+	} else if hosted {
+		billing.Server = hostedDiscovery
 	}
 	billing.View = billing.Server.Billing(signedIn, subscription.Status)
 	facts := cloudFacts{Disabled: pr.BackendDisabled, SignedIn: signedIn, Protected: protected, Hosted: hosted,
 		Setup: setup.Saved, State: status.State, Pending: status.Pending}
 	step := cloudNextStep(facts)
+	billing.OnSignIn = func() {
+		switch step {
+		case cloudOff:
+			setup.Start()
+		case cloudWhere:
+			if connection.Phase == discoveryOK {
+				setup.Continue()
+			} else {
+				focusCloudSelector(`[data-testid="cloud-setup-where"]`)
+			}
+		default:
+			focusCloudSelector(`[data-testid="cloud-setup-signin"]`)
+		}
+	}
 	action := cloudActionProps{Label: uistate.T("cloud1.syncNow"), TestID: "sync-now", Kind: cloudActionPrimary, OnClick: setup.SyncNow, Disabled: !cloudCanSync(facts) || setup.Busy}
 	switch {
 	case step == cloudOff && !hosted:
@@ -180,6 +202,16 @@ func cloudHouseholdName() string {
 		return w.Name
 	}
 	return uistate.T("cloud1.household")
+}
+
+func focusCloudSelector(selector string) {
+	doc := js.Global().Get("document")
+	if !doc.Truthy() || doc.Get("querySelector").Type() != js.TypeFunction {
+		return
+	}
+	if el := doc.Call("querySelector", selector); el.Truthy() && el.Get("scrollIntoView").Type() == js.TypeFunction {
+		el.Call("scrollIntoView", map[string]any{"block": "center"})
+	}
 }
 
 func cloudHouseholdSummary(name string) uic.Node {
