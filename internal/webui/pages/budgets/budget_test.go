@@ -179,8 +179,12 @@ func TestMoveMoney(t *testing.T) {
 	spare(t, app)
 	s := open(t, app, api, "/budgets?month=2026-02")
 	s.Press("button", "Move money")
-	s.WaitFor("what the other budget gives", has(s, "Car, $50 free", "Car gives $38 and keeps $12."))
-	inDrawer(s, "Move money")
+	s.WaitFor("what the other budget gives", has(s, "gives $38, $12 left", "All covered. $38 moves now."))
+	s.Press("checkbox", "Car")
+	s.WaitFor("the free amount", has(s, "$50 free"))
+	s.Press("checkbox", "Car")
+	s.WaitFor("what it gives again", has(s, "gives $38, $12 left"))
+	inDrawer(s, "Move $38")
 	s.WaitFor("the message", has(s, "Money moved"))
 	if food, car := line(t, api, february, "food"), line(t, api, february, "car"); food.Limit != usd(63800) || car.Limit != usd(6200) {
 		t.Errorf("Food has %v and Car %v", food.Limit, car.Limit)
@@ -193,13 +197,13 @@ func TestTooLittleToMove(t *testing.T) {
 	app, api := household(t)
 	spare(t, app)
 	s := open(t, app, api, "/budgets?month=2026-02&cover=food")
-	s.WaitFor("the form", has(s, "Car gives $38"))
+	s.WaitFor("the form", has(s, "gives $38, $12 left"))
 	enter(s, "Amount", "80")
-	s.WaitFor("what is missing", has(s, "That is $30 too little."))
-	inDrawer(s, "Move money")
-	s.WaitFor("the refusal", has(s, "Choose another spending budget"))
-	if got := line(t, api, february, "food").Limit; got != usd(60000) {
-		t.Errorf("Food has %v", got)
+	s.WaitFor("what is missing", has(s, "$50 can move now. $30 is still missing."))
+	inDrawer(s, "Move $50")
+	s.WaitFor("the partial move", has(s, "Money moved"))
+	if food, car := line(t, api, february, "food"), line(t, api, february, "car"); food.Limit != usd(65000) || car.Limit != usd(5000) {
+		t.Errorf("Food has %v and Car %v", food.Limit, car.Limit)
 	}
 }
 
@@ -207,7 +211,7 @@ func TestAllowMore(t *testing.T) {
 	app, api := household(t)
 	s := open(t, app, api, "/budgets?month=2026-02&cover=food")
 	s.WaitFor("what happens", has(s, "Food may spend $38 more."))
-	inDrawer(s, "Move money")
+	inDrawer(s, "Allow $38 more")
 	s.WaitFor("the message", has(s, "Money moved"))
 	if got := line(t, api, february, "food"); got.Limit != usd(63800) || got.Raised != usd(3800) {
 		t.Errorf("Food has %v, raised by %v", got.Limit, got.Raised)
@@ -222,8 +226,8 @@ func TestMoveMoneyToAll(t *testing.T) {
 	s := open(t, app, api, "/budgets?month=2026-02")
 	s.WaitFor("what is over", has(s, "2 budgets need a look"))
 	s = open(t, app, api, "/budgets?month=2026-02&cover=all")
-	s.WaitFor("what the other budget gives", has(s, "Car gives $43 and keeps $7."))
-	inDrawer(s, "Move money")
+	s.WaitFor("what the other budget gives", has(s, "gives $43, $7 left"))
+	inDrawer(s, "Move $43")
 	s.WaitFor("the money", func() bool { return line(t, api, february, "hair").Limit == usd(4500) })
 }
 

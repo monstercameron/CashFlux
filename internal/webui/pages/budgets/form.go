@@ -101,7 +101,7 @@ func (p *plan) adding(ctx context.Context, open record) h.Node {
 	return design.Editor(ctx, design.EditorOpts[draft]{
 		Initial: start, Close: p.close, SaveLabel: kit.Msg("web.budgets.form.save"), Saved: kit.Fn(saved.Get),
 		Fields: func(m *validate.TypedForm[draft]) []widgets.FormField[draft] { return f.hosted(m, f.fields(m, true)) },
-		Says:   f.usually,
+		Says:   f.joinedNote,
 		Save: func(ctx context.Context, d draft) (kernel.Receipt, error) {
 			if line, chosen := f.host(d); chosen {
 				saved.Set(i18n.T(ctx, "web.budgets.form.joined", i18n.Str("budget", line.Name)))
@@ -126,7 +126,6 @@ func (p *plan) editing(ctx context.Context, open record) h.Node {
 	return design.Editor(ctx, design.EditorOpts[draft]{
 		Initial: draftOf(form.Draft), Save: save(form.Stamp), SaveLabel: kit.Msg("web.budgets.form.save"), Saved: kit.Msg("web.budgets.form.saved"),
 		Fields: func(m *validate.TypedForm[draft]) []widgets.FormField[draft] { return f.fields(m, false) },
-		Says:   f.usually,
 		Close:  func() { p.open(panel{verb: openVerb, id: form.ID}) },
 		Reload: func(ctx context.Context) (draft, func(context.Context, draft) (kernel.Receipt, error), error) {
 			newest, err := p.area.Form(ctx, form.ID, open.day)
@@ -135,20 +134,24 @@ func (p *plan) editing(ctx context.Context, open record) h.Node {
 	})
 }
 
-// usually says what is spent as a rule on what the form counts, to know what amount fits.
-func (f budgetForm) usually(ctx context.Context, d draft) ([]design.Sentence, error) {
+// joinedNote says what changes when adding into an existing budget.
+func (f budgetForm) joinedNote(_ context.Context, d draft) ([]design.Sentence, error) {
 	if line, chosen := f.host(d); chosen {
 		return f.joins(line), nil
+	}
+	return nil, nil
+}
+
+// usualAmount looks up what is spent as a rule on what the form counts.
+func (f budgetForm) usualAmount(ctx context.Context, d draft) (*money.Money, error) {
+	if _, chosen := f.host(d); chosen {
+		return nil, nil
 	}
 	filled := f.filledIn(d)
 	if d.Saving || len(filled.CategoryIDs) == 0 && len(filled.Tags) == 0 {
 		return nil, nil
 	}
-	usual, err := f.plan.area.Usual(ctx, budgets.UsualAsk{
+	return f.plan.area.Usual(ctx, budgets.UsualAsk{
 		CategoryIDs: filled.CategoryIDs, Tags: filled.Tags, Period: filled.Period, Currency: filled.Amount.Currency, OwnerID: filled.OwnerID, Day: f.asked.day,
 	})
-	if err != nil || usual == nil {
-		return nil, err
-	}
-	return []design.Sentence{design.Say("web.budgets.form.usual."+string(filled.Period), design.Word("amount", design.AmountText(*usual)))}, nil
 }

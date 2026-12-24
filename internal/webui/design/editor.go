@@ -48,6 +48,8 @@ type EditorOpts[T any] struct {
 	// Final leaves Undo out of the message, for a change that cannot be taken back.
 	Final bool
 
+	// Answer is the opening sentence above the fields, in the same size as Record's answer.
+	Answer rx.Getter[[]Sentence]
 	// Links are quiet links above the fields, for another way to do the same.
 	Links []widgets.Action
 	// Says is what saving would do, in words under the fields. It is asked again when the draft has
@@ -82,7 +84,7 @@ func Editor[T any](ctx context.Context, o EditorOpts[T]) h.Node {
 		save:     func(ctx context.Context) (kernel.Receipt, error) { return versions.save(ctx, model.Peek()) },
 		question: versions.question, saveLabel: o.SaveLabel, saved: o.Saved,
 		remove: o.Remove, removeLabel: o.RemoveLabel, removed: o.Removed, final: o.Final,
-		links: o.Links, saysFirst: o.SaysFirst, history: o.History, actions: o.Actions,
+		links: o.Links, answer: o.Answer, saysFirst: o.SaysFirst, history: o.History, actions: o.Actions,
 		closes: o.Close != nil, close: o.Close, giveUp: o.GiveUp, giveUpLabel: o.GiveUpLabel,
 	}
 	if o.Says != nil {
@@ -98,6 +100,7 @@ type editor struct {
 	fields                              func() []plainField
 	save, remove                        func(context.Context) (kernel.Receipt, error)
 	says                                func(context.Context) ([]Sentence, error)
+	answer                              rx.Getter[[]Sentence]
 	question                            *question
 	saveLabel, removeLabel, giveUpLabel kit.Text
 	saved, removed                      kit.Text
@@ -131,7 +134,8 @@ func (e editor) draw(ctx context.Context) h.Node {
 	area, fields := &h.ElRef{}, e.fields()
 	opts := widgets.FormOpts[turn]{
 		Fields: fields, ErrorSummary: true, SubmitLabel: e.saveLabel, CancelLabel: e.giveUpLabel, OnCancel: giveUp,
-		Busy: leaving, // until it is gone, or a second press would save twice
+		StickyActions: e.closes,
+		Busy:          leaving, // until it is gone, or a second press would save twice
 		OnSubmit: func(saving context.Context, _ turn) error {
 			submitting.Set(true)
 			defer submitting.Set(false)
@@ -187,6 +191,9 @@ func (e editor) complete() editor {
 // above draws what stands before the fields.
 func (e editor) above(ctx context.Context) []h.Item {
 	var items []h.Item
+	if e.answer != nil {
+		items = append(items, recordAnswer(e.answer))
+	}
 	if len(e.links) > 0 {
 		items = append(items, h.Div(linksStyle.Sheet(), textLinks(rx.Const(e.links))))
 	}

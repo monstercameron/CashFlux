@@ -307,8 +307,10 @@ type Why struct {
 	// CountIcons holds the glyph name for each entry of Counts in the same order, empty for tags.
 	CountIcons []string
 	// Earlier are the periods before this one, the newest first, back to the first spending or to
-	// when the budget began, at most six.
-	Earlier []PastPeriod
+	// when the budget began, at most six. EarlierAverage is the average spent across them, or nil
+	// when there are none.
+	Earlier        []PastPeriod
+	EarlierAverage *money.Money
 	// Goal is what the budget saves for, OpenTasks how many to-dos about it are not done.
 	Goal      *Choice
 	OpenTasks int

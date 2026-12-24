@@ -78,10 +78,25 @@ func ListInput[T any](model *validate.TypedForm[T], field widgets.Field, get fun
 				Invalid: invalid, Error: why, OnChange: choose,
 			})
 		}
-		return kit.MultiSelect(ctx, kit.MultiSelectOpts{
-			Common: controlOf(b), Label: b.Label, Values: chosen, Options: options, Placeholder: field.Placeholder,
-			Required: field.Required, Invalid: invalid, Error: why, OnChange: choose,
-		})
+		placeholder := field.Placeholder
+		if placeholder.Zero() {
+			placeholder = kit.Msg("web.form.pickMany")
+		}
+		hasAny := func(t *rx.Track) bool { return len(chosen.Get(t)) > 0 }
+		return h.Div(
+			kit.MultiSelect(ctx, kit.MultiSelectOpts{
+				Common: controlOf(b), Label: b.Label, Values: chosen, Options: options, Placeholder: placeholder,
+				Required: field.Required, Invalid: invalid, Error: why, OnChange: choose, NoBatch: true,
+			}),
+			h.If(hasAny, func(ctx context.Context) h.Node {
+				return h.Div(Button(ctx, kit.ButtonOpts{
+					Common:  kit.Common{Size: kit.SizeSm, Disabled: b.Disabled, Attrs: []h.Item{FlushStart()}},
+					Label:   kit.Msg("web.form.clearAll"),
+					Variant: kit.Ghost,
+					OnClick: func() { choose([]string{}) },
+				}))
+			}),
+		)
 	}
 	return widgets.FormField[T]{Field: field, Binding: widgets.BindTypedField(typed.StringAdapter(func(text string) ([]string, error) {
 		values := readList(text)

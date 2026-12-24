@@ -169,8 +169,15 @@ func (p *plan) drawerTitle(ctx context.Context, at panel) kit.Text {
 		return kit.Msg("web.budgets.flex.title")
 	case at.verb == editVerb:
 		return kit.Msg("web.budgets.form.edit")
+	case at.verb == coverVerb && at.id == everyID:
+		return kit.Msg("web.budgets.move.all")
 	case at.verb == coverVerb:
-		return kit.Msg("web.budgets.row.move")
+		return kit.Fn(func(t *rx.Track) string {
+			if loaded, _ := p.opened.Get(t); loaded.panel == at && loaded.why.Line.Name != "" {
+				return i18n.T(ctx, "web.budgets.move.title", i18n.Str("budget", loaded.why.Line.Name))
+			}
+			return kit.Msg("web.budgets.row.move").Getter(ctx)(t)
+		})
 	}
 	return kit.Fn(func(t *rx.Track) string {
 		if loaded, _ := p.opened.Get(t); loaded.panel == at && loaded.why.Line.Name != "" {

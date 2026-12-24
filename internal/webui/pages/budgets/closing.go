@@ -28,10 +28,40 @@ func (p *plan) closing(ctx context.Context) h.Node {
 			Body: func(ctx context.Context) h.Node { return body(ctx, open) },
 		}
 	}
+	overSection := section("over", func(c budgets.Closing) bool { return len(c.Over) > 0 }, p.closeOver)
+	overSection.Note = func(t *rx.Track) string {
+		total := open(t).closing.OverTotal
+		if !total.Amount.IsPositive() {
+			return ""
+		}
+		return i18n.T(ctx, "web.budgets.close.by", i18n.Str("amount", design.AmountText(total.Amount)))
+	}
+	if p.canEdit() {
+		return h.Key(func(t *rx.Track) bool { return len(open(t).closing.Over) > 1 }, func(ctx context.Context, many bool) h.Node {
+			if many {
+				moveAll := panel{verb: coverVerb, id: everyID}
+				overSection.Action = &widgets.Action{
+					ID: "cover-all", Label: kit.Msg("web.budgets.close.moveAll"), Variant: kit.Ghost,
+					OnClick: func() { p.open(moveAll) },
+				}
+			} else {
+				overSection.Action = nil
+			}
+			return design.Record(ctx, design.RecordOpts{
+				Answer: func(t *rx.Track) []design.Sentence { return ended(open(t).closing) },
+				Sections: []design.Section{
+					overSection,
+					section("left", func(c budgets.Closing) bool { return c.Left.Amount.IsPositive() }, p.closeLeft),
+					section("raises", func(c budgets.Closing) bool { return len(c.Raises) > 0 }, p.closeRaises),
+					section("next", func(budgets.Closing) bool { return true }, p.closeNext),
+				},
+			})
+		})
+	}
 	return design.Record(ctx, design.RecordOpts{
 		Answer: func(t *rx.Track) []design.Sentence { return ended(open(t).closing) },
 		Sections: []design.Section{
-			section("over", func(c budgets.Closing) bool { return len(c.Over) > 0 }, p.closeOver),
+			overSection,
 			section("left", func(c budgets.Closing) bool { return c.Left.Amount.IsPositive() }, p.closeLeft),
 			section("raises", func(c budgets.Closing) bool { return len(c.Raises) > 0 }, p.closeRaises),
 			section("next", func(budgets.Closing) bool { return true }, p.closeNext),
@@ -46,22 +76,48 @@ func ended(c budgets.Closing) []design.Sentence {
 		out = append(out, design.Say("web.budgets.close.income", month,
 			design.Figure("amount", design.AmountText(c.Received.Amount), design.Plain), design.Word("income", design.AmountText(c.Income.Amount))))
 	}
-	if len(c.Over)+len(c.Raises) == 0 && !c.Left.Amount.IsPositive() {
+	toDecide := 0
+	if len(c.Over) > 0 {
+		toDecide++
+	}
+	if c.Left.Amount.IsPositive() && c.Ended {
+		toDecide++
+	}
+	if len(c.Raises) > 0 {
+		toDecide++
+	}
+	switch {
+	case len(c.Over)+len(c.Raises) == 0 && !c.Left.Amount.IsPositive():
 		out = append(out, design.Say("web.budgets.close.nothing", month))
+	case toDecide > 0:
+		out = append(out, design.SayCount("web.budgets.close.toDecide", toDecide))
 	}
 	return out
 }
 
 func (p *plan) closeOver(ctx context.Context, open rx.Getter[record]) h.Node {
-	return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.budgets.close.over"), Plain: true, Rows: func(t *rx.Track) []design.Row {
-		return each(ctx, open(t).closing.Over, func(ctx context.Context, over budgets.BudgetAmount) design.Row {
-			move := panel{verb: coverVerb, id: over.ID}
-			return design.Row{
-				ID: over.ID, Title: over.Name, Tone: design.Bad, Reading: i18n.T(ctx, "web.budgets.close.by", i18n.Str("amount", design.AmountText(over.Amount))),
-				Actions: []widgets.Action{{ID: "move", Label: kit.Msg("web.budgets.row.move"), Variant: kit.Ghost, OnClick: func() { p.open(move) }}},
-			}
-		})
-	}})
+	items := func(t *rx.Track) []budgets.BudgetAmount { return open(t).closing.Over }
+	return design.InlineActionList(ctx, kit.Msg("web.budgets.close.over"),
+		h.ForSlice(items, func(o budgets.BudgetAmount) string { return o.ID }, func(a, b budgets.BudgetAmount) bool { return a == b },
+			func(ctx context.Context, item rx.Read[budgets.BudgetAmount], index rx.Read[int]) h.Node {
+				over := item.Peek()
+				move := panel{verb: coverVerb, id: over.ID}
+				btn := design.Button(ctx, kit.ButtonOpts{
+					Common:  kit.Common{ID: "move-" + over.ID, Size: kit.SizeSm},
+					Label:   kit.Msg("web.budgets.row.move"),
+					Variant: kit.Ghost,
+					OnClick: func() { p.open(move) },
+				})
+				return design.InlineActionRow(ctx,
+					func(t *rx.Track) bool { return index.Get(t) == 0 },
+					func(t *rx.Track) string { return item.Get(t).Name },
+					func(t *rx.Track) string {
+						return i18n.T(ctx, "web.budgets.close.by", i18n.Str("amount", design.AmountText(item.Get(t).Amount)))
+					},
+					design.Bad,
+					btn,
+				)
+			}))
 }
 
 func (p *plan) closeLeft(ctx context.Context, open rx.Getter[record]) h.Node {

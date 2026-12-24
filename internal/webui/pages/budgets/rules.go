@@ -46,30 +46,39 @@ func (d incomeDraft) filledIn() budgets.Income {
 	return out
 }
 
+// methodOptions returns radio options for budgeting methods with name and description separated.
+func methodOptions(values ...string) []kit.Option {
+	out := make([]kit.Option, len(values))
+	for i, value := range values {
+		out[i] = kit.Option{
+			Value:       value,
+			Label:       kit.Msg("web.budgets.method." + value + ".name"),
+			Description: kit.Msg("web.budgets.method." + value + ".help"),
+		}
+	}
+	return out
+}
+
 // rules is how the household budgets. The method and what happens to what is left save at once; the
 // income has fields that only make sense together, so it has a button.
 func (p *plan) rules(ctx context.Context) h.Node {
 	open := p.follow(ctx)
 	now := func(t *rx.Track) budgets.Rules { return open(t).rules }
 	return stack(ctx,
-		func(ctx context.Context) h.Node { return p.method(ctx, now) },
-		func(ctx context.Context) h.Node { return p.pooling(ctx, now) },
-		func(context.Context) h.Node {
-			// The form takes its values when it is drawn, so an income that is removed or brought back draws it anew.
-			return h.Key(func(t *rx.Track) string { return fmt.Sprint(now(t).Income) }, func(ctx context.Context, _ string) h.Node {
-				return p.income(ctx, now(rx.Untracked()))
+		func(ctx context.Context) h.Node {
+			return design.RecordAnswer(ctx, func(t *rx.Track) []design.Sentence {
+				method := i18n.T(ctx, "web.budgets.method."+string(now(t).Method)+".name")
+				return []design.Sentence{design.Say("web.budgets.rules.current", design.Figure("method", method, design.Plain))}
 			})
 		},
-		func(context.Context) h.Node {
-			typed := func(t *rx.Track) bool { return !now(t).Income.Fixed.IsZero() }
-			return h.If(typed, func(ctx context.Context) h.Node { return p.typedIncome(ctx, now) })
-		},
+		func(ctx context.Context) h.Node { return p.methodSection(ctx, now) },
+		func(ctx context.Context) h.Node { return p.incomeSection(ctx, now) },
 		func(ctx context.Context) h.Node {
-			return kit.Link(ctx, kit.LinkOpts{Label: kit.Msg("web.budgets.rules.settings"), Href: "/settings"})
+			return design.TextLink(ctx, widgets.Action{ID: "to-settings", Label: kit.Msg("web.budgets.rules.settings"), Href: "/settings"})
 		})
 }
 
-func (p *plan) method(ctx context.Context, now rx.Getter[budgets.Rules]) h.Node {
+func (p *plan) methodSection(ctx context.Context, now rx.Getter[budgets.Rules]) h.Node {
 	saved := design.NewSaved(ctx, design.SavedOpts[string]{
 		Value: func(t *rx.Track) string { return string(now(t).Method) }, Done: kit.Msg("web.budgets.rules.saved"),
 		Save: func(ctx context.Context, m string) (kernel.Receipt, error) {
@@ -77,22 +86,19 @@ func (p *plan) method(ctx context.Context, now rx.Getter[budgets.Rules]) h.Node 
 		},
 	})
 	sorts := func(t *rx.Track) bool { return now(t).Method == budgets.Flex }
-	return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
-		func(ctx context.Context) h.Node {
-			return kit.RadioGroup(ctx, kit.RadioGroupOpts{
-				Common: kit.Common{ID: "method"}, Legend: kit.Msg("web.budgets.rules.method"), Value: saved.Signal(), OnChange: saved.Change,
-				Options: options("method.", string(budgets.Simple), string(budgets.ZeroBased), string(budgets.Envelope), string(budgets.Flex)),
-			})
-		},
-		func(context.Context) h.Node {
-			return h.If(sorts, func(ctx context.Context) h.Node {
-				return design.Button(ctx, kit.ButtonOpts{
-					Common: kit.Common{ID: "sort", Size: kit.SizeSm}, Variant: kit.Outline, Label: kit.Msg("web.budgets.classes.title"),
-					OnClick: func() { p.open(panel{verb: openVerb, id: classesID}) },
-				})
-			})
-		},
-	}})
+	return design.PanelSection(ctx, kit.Msg("web.budgets.rules.method"), kit.Msg("web.budgets.rules.instant"),
+		kit.RadioGroup(ctx, kit.RadioGroupOpts{
+			Common: kit.Common{ID: "method", AriaLabel: kit.Msg("web.budgets.rules.method")}, Value: saved.Signal(), OnChange: saved.Change,
+			Options: methodOptions(string(budgets.Simple), string(budgets.ZeroBased), string(budgets.Envelope), string(budgets.Flex)),
+		}),
+		h.If(sorts, func(ctx context.Context) h.Node {
+			return h.Div(design.Button(ctx, kit.ButtonOpts{
+				Common: kit.Common{ID: "sort", Size: kit.SizeSm}, Variant: kit.Outline, Label: kit.Msg("web.budgets.classes.title"),
+				OnClick: func() { p.open(panel{verb: openVerb, id: classesID}) },
+			}))
+		}),
+		p.pooling(ctx, now),
+	)
 }
 
 func (p *plan) pooling(ctx context.Context, now rx.Getter[budgets.Rules]) h.Node {
@@ -100,6 +106,17 @@ func (p *plan) pooling(ctx context.Context, now rx.Getter[budgets.Rules]) h.Node
 		Value: func(t *rx.Track) bool { return now(t).PoolLeftover }, Done: kit.Msg("web.budgets.rules.saved"), Save: p.area.SetPoolLeftover,
 	})
 	return kit.Switch(ctx, kit.SwitchOpts{Common: kit.Common{ID: "pool"}, Label: kit.Msg("web.budgets.rules.leftover"), On: saved.Signal(), OnChange: saved.Change})
+}
+
+func (p *plan) incomeSection(ctx context.Context, now rx.Getter[budgets.Rules]) h.Node {
+	typed := func(t *rx.Track) bool { return !now(t).Income.Fixed.IsZero() }
+	return design.PanelSection(ctx, kit.Msg("web.budgets.rules.income"), kit.Text{},
+		// The form takes its values when it is drawn, so an income that is removed or brought back draws it anew.
+		h.Key(func(t *rx.Track) string { return fmt.Sprint(now(t).Income) }, func(ctx context.Context, _ string) h.Node {
+			return p.income(ctx, now(rx.Untracked()))
+		}),
+		h.If(typed, func(ctx context.Context) h.Node { return p.typedIncome(ctx, now) }),
+	)
 }
 
 func (p *plan) income(ctx context.Context, start budgets.Rules) h.Node {
@@ -138,13 +155,15 @@ func incomeFields(m *validate.TypedForm[incomeDraft], sources []budgets.Choice) 
 		return func(kind budgets.IncomeKind) bool { return kind == want }
 	}
 	averaged := func(kind budgets.IncomeKind) bool { return kind != budgets.FixedIncome }
+	fromCats := when("categories", "from", of(budgets.IncomeFrom))
+	fromCats.Placeholder = kit.Msg("web.budgets.form.pickCategories")
 	return []widgets.FormField[incomeDraft]{
-		design.ChoiceInput(m, widgets.Field{Name: "kind", Label: kit.Msg("web.budgets.rules.income")}, func(d incomeDraft) string { return string(d.Kind) },
+		design.ChoiceInput(m, widgets.Field{Name: "kind", Label: kit.Msg("web.budgets.rules.incomeKind")}, func(d incomeDraft) string { return string(d.Kind) },
 			func(d *incomeDraft, v string) { d.Kind = budgets.IncomeKind(v) },
 			options("income.", string(budgets.AllIncome), string(budgets.Paychecks), string(budgets.IncomeFrom), string(budgets.FixedIncome))),
 		design.AmountInput(m, when("atLeast", "atLeast", of(budgets.Paychecks)), func(d incomeDraft) *money.Money { return d.Least },
 			func(d *incomeDraft, v *money.Money) { d.Least = v }, func(d incomeDraft) string { return d.AtLeast.Currency }),
-		design.ListInput(m, when("categories", "from", of(budgets.IncomeFrom)), func(d incomeDraft) []string { return d.CategoryIDs },
+		design.ListInput(m, fromCats, func(d incomeDraft) []string { return d.CategoryIDs },
 			func(d *incomeDraft, v []string) { d.CategoryIDs = v }, choices(sources)),
 		design.AmountInput(m, when("amount", "each", of(budgets.FixedIncome)), func(d incomeDraft) *money.Money { return d.Each },
 			func(d *incomeDraft, v *money.Money) { d.Each = v }, func(d incomeDraft) string { return d.Fixed.Currency }),
@@ -155,29 +174,32 @@ func incomeFields(m *validate.TypedForm[incomeDraft], sources []budgets.Choice) 
 // classes says for each category how the method with one amount treats it. Each choice saves at once.
 func (p *plan) classes(ctx context.Context) h.Node {
 	open := p.follow(ctx)
-	lines := make([]design.Setting, 0, len(open(rx.Untracked()).classes))
-	for _, category := range open(rx.Untracked()).classes {
-		name := category.Name
-		if category.Parent != "" {
-			name = category.Parent + ", " + name
-		}
-		now := func(t *rx.Track) string {
-			for _, c := range open(t).classes {
-				if c.ID == category.ID {
-					return string(c.Class)
-				}
-			}
-			return string(category.Class)
-		}
-		lines = append(lines, design.Setting{ID: category.ID, Label: kit.Lit(name), Control: func(ctx context.Context) h.Node {
-			saved := design.NewSaved(ctx, design.SavedOpts[string]{Value: now, Save: func(ctx context.Context, class string) (kernel.Receipt, error) {
-				return p.area.Classify(ctx, map[string]budgets.Class{category.ID: budgets.Class(class)})
-			}})
-			return kit.Select(ctx, kit.SelectOpts{
-				Common: kit.Common{Size: kit.SizeSm, AriaLabel: kit.Lit(name)}, Value: saved.Signal(), OnChange: saved.Change,
-				Options: options("class.", string(budgets.Flexible), string(budgets.Fixed), string(budgets.NonMonthly)),
+	items := func(t *rx.Track) []budgets.CategoryClass { return open(t).classes }
+	return stack(ctx,
+		func(ctx context.Context) h.Node {
+			return design.RecordAnswer(ctx, func(*rx.Track) []design.Sentence {
+				return []design.Sentence{design.Say("web.budgets.classes.lead")}
 			})
-		}})
-	}
-	return design.SettingList(ctx, kit.Text{}, lines...)
+		},
+		func(ctx context.Context) h.Node {
+			return design.TreeSelectList(ctx, kit.Msg("web.budgets.classes.title"),
+				h.ForSlice(items, func(c budgets.CategoryClass) string { return c.ID }, func(a, b budgets.CategoryClass) bool { return a == b },
+					func(ctx context.Context, item rx.Read[budgets.CategoryClass], index rx.Read[int]) h.Node {
+						category := item.Peek()
+						saved := design.NewSaved(ctx, design.SavedOpts[string]{
+							Value: func(t *rx.Track) string { return string(item.Get(t).Class) },
+							Save: func(ctx context.Context, class string) (kernel.Receipt, error) {
+								return p.area.Classify(ctx, map[string]budgets.Class{category.ID: budgets.Class(class)})
+							},
+						})
+						sel := kit.Select(ctx, kit.SelectOpts{
+							Common:   kit.Common{Size: kit.SizeSm, AriaLabel: kit.Lit(category.Name)},
+							Value:    saved.Signal(),
+							OnChange: saved.Change,
+							Options:  options("class.", string(budgets.Flexible), string(budgets.Fixed), string(budgets.NonMonthly)),
+						})
+						return design.TreeSelectRow(ctx, func(t *rx.Track) bool { return index.Get(t) == 0 }, category.ParentID != "", category.Icon, category.Name, sel)
+					}))
+		},
+	)
 }

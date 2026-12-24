@@ -66,7 +66,18 @@ func (p *plan) budget(ctx context.Context) h.Node {
 					Body:   func(ctx context.Context) h.Node { return p.shops(ctx, now, phone) },
 				},
 				section("bills", func(why budgets.Why) bool { return len(why.Line.Bills) > 0 }, func(ctx context.Context, now rx.Getter[budgets.Why]) h.Node { return p.bills(ctx, now, phone) }),
-				section("earlier", func(why budgets.Why) bool { return len(why.Earlier) > 0 }, func(ctx context.Context, now rx.Getter[budgets.Why]) h.Node { return p.earlier(ctx, now, phone) }),
+				{
+					Title: kit.Msg("web.budgets.open.earlier"),
+					Note: func(t *rx.Track) string {
+						avg := now(t).EarlierAverage
+						if avg == nil {
+							return ""
+						}
+						return i18n.T(ctx, "web.budgets.open.average", i18n.Str("amount", design.AmountText(*avg)))
+					},
+					When: func(t *rx.Track) bool { return len(now(t).Earlier) > 0 },
+					Body: func(ctx context.Context) h.Node { return p.earlier(ctx, now, phone) },
+				},
 				section("about", func(budgets.Why) bool { return true }, p.about),
 			},
 			More: p.rarer(can),
@@ -156,21 +167,37 @@ func (p *plan) thisPeriod(ctx context.Context, now rx.Getter[budgets.Why]) h.Nod
 }
 
 // amounts are the parts of what a budget allows. One that is only its set amount shows just that.
-func amounts(_ context.Context, why budgets.Why) []design.FactItem {
+func amounts(ctx context.Context, why budgets.Why) []design.FactItem {
 	line := why.Line
 	out := []design.FactItem{fact("open.base", design.FullAmount(line.Base))}
+	if !line.CarriedIn.IsZero() {
+		term := carriedTerm(ctx, line)
+		out = append(out, design.FactItem{Term: kit.Lit(term), Value: design.FullAmount(line.CarriedIn.Abs())})
+	}
 	add := func(key string, amount money.Money) {
 		if !amount.IsZero() {
 			out = append(out, fact(key, design.FullAmount(amount)))
 		}
 	}
-	add("open.carried", line.CarriedIn)
 	add("open.raised", line.Raised)
 	add("open.fromGoals", line.FromGoals)
 	if line.Envelope != nil {
 		add("open.envelope", *line.Envelope)
 	}
 	return out
+}
+
+func carriedTerm(ctx context.Context, line budgets.Line) string {
+	month := design.DateText(line.From.AddDate(0, -1, 0), design.MonthName)
+	switch {
+	case line.CarriedIn.IsNegative() && line.Period == budgets.Monthly:
+		return i18n.T(ctx, "web.budgets.open.carriedOverMonth", i18n.Str("month", month))
+	case line.CarriedIn.IsNegative():
+		return i18n.T(ctx, "web.budgets.open.carriedOver")
+	case line.Period == budgets.Monthly:
+		return i18n.T(ctx, "web.budgets.open.carriedLeftMonth", i18n.Str("month", month))
+	}
+	return i18n.T(ctx, "web.budgets.open.carriedLeft")
 }
 
 func (p *plan) shopsAction(ctx context.Context, now rx.Getter[budgets.Why]) *widgets.Action {

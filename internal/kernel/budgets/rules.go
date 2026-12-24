@@ -46,9 +46,11 @@ type Income struct {
 // CategoryClass is how the flex method treats a spending category.
 type CategoryClass struct {
 	ID, Name string
-	// Parent is the name of the category above it, if any.
-	Parent string
-	Class  Class
+	// ParentID and Parent name the category above it, if any.
+	ParentID, Parent string
+	// Icon is the category glyph name, inherited from its ancestor when unset.
+	Icon  string
+	Class Class
 }
 
 func (s service) Rules(ctx context.Context) (Rules, error) {
@@ -164,26 +166,62 @@ func (s service) Classes(ctx context.Context) ([]CategoryClass, error) {
 		if err != nil {
 			return nil, err
 		}
-		names := make(map[string]string, len(categories))
+		byID := make(map[string]domain.Category, len(categories))
 		for _, c := range categories {
-			names[c.ID] = c.Name
+			byID[c.ID] = c
 		}
-		var out []CategoryClass
+		var expense []domain.Category
 		for _, c := range categories {
-			if c.Kind != domain.KindExpense {
+			if c.Kind == domain.KindExpense {
+				expense = append(expense, c)
+			}
+		}
+		return sortClasses(expense, byID), nil
+	})
+}
+
+// sortClasses orders spending categories like a tree: top-level by name, each followed by its
+// children by name. Orphans whose parent is missing or not an expense appear at top level.
+func sortClasses(expense []domain.Category, byID map[string]domain.Category) []CategoryClass {
+	inSet := make(map[string]bool, len(expense))
+	for _, c := range expense {
+		inSet[c.ID] = true
+	}
+	byParent := make(map[string][]domain.Category)
+	for _, c := range expense {
+		parent := ""
+		if inSet[c.ParentID] {
+			parent = c.ParentID
+		}
+		byParent[parent] = append(byParent[parent], c)
+	}
+	for parent := range byParent {
+		slices.SortFunc(byParent[parent], func(a, b domain.Category) int {
+			return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.ID, b.ID))
+		})
+	}
+	var out []CategoryClass
+	visited := make(map[string]bool, len(expense))
+	var walk func(parentID string)
+	walk = func(parentID string) {
+		for _, c := range byParent[parentID] {
+			if visited[c.ID] {
 				continue
 			}
+			visited[c.ID] = true
 			class := Class(c.CategoryClass)
 			if !c.CategoryClass.Valid() {
 				class = Flexible
 			}
-			out = append(out, CategoryClass{ID: c.ID, Name: c.Name, Parent: names[c.ParentID], Class: class})
+			out = append(out, CategoryClass{
+				ID: c.ID, Name: c.Name, ParentID: parentID, Parent: byID[parentID].Name,
+				Icon: categoryIconOf(c, byID), Class: class,
+			})
+			walk(c.ID)
 		}
-		slices.SortFunc(out, func(a, b CategoryClass) int {
-			return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.Parent, b.Parent), cmp.Compare(a.ID, b.ID))
-		})
-		return out, nil
-	})
+	}
+	walk("")
+	return out
 }
 
 func preferences(r kernel.Reader) (prefs.Prefs, error) {

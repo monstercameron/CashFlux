@@ -21,10 +21,12 @@ type Closing struct {
 	Month, Next time.Time
 	// Ended reports that the month is over. Until then its figures can still change.
 	Ended bool
-	// Over are the budgets that are over, the worst first, and Left what the others have left.
-	// CoverOffer finds the money for the first, Leftover says what can be done with the second.
-	Over []BudgetAmount
-	Left kernel.Total
+	// Over are the budgets that are over, the worst first, OverTotal their sum, and Left what the
+	// others have left. CoverOffer finds the money for the first, Leftover says what can be done
+	// with the second.
+	Over      []BudgetAmount
+	OverTotal kernel.Total
+	Left      kernel.Total
 	// Raises are the raises CopyRaises would repeat, by name. A budget that has one in its next
 	// period already is not among them.
 	Raises []BudgetAmount
@@ -54,7 +56,7 @@ func (s service) Closing(ctx context.Context, day time.Time, memberID string) (C
 			return Closing{}, err
 		}
 		out := Closing{Month: month, Next: next, Ended: page.Phase == Past, Received: page.Received, Income: page.Income}
-		var left []money.Money
+		var over, left []money.Money
 		var unknown []string
 		budgets := make([]domain.Budget, 0, len(p.views))
 		for _, v := range p.views {
@@ -64,10 +66,15 @@ func (s service) Closing(ctx context.Context, day time.Time, memberID string) (C
 			case !v.Valid:
 				unknown = append(unknown, p.unratedIn(v)...)
 			case v.Status.Remaining.IsNegative():
-				out.Over = append(out.Over, BudgetAmount{ID: v.Budget.ID, Name: v.Budget.Name, Amount: v.Status.Remaining.Abs()})
+				amount := v.Status.Remaining.Abs()
+				out.Over = append(out.Over, BudgetAmount{ID: v.Budget.ID, Name: v.Budget.Name, Amount: amount})
+				over = append(over, amount)
 			default:
 				left = append(left, v.Status.Remaining)
 			}
+		}
+		if out.OverTotal, err = p.sum(r, over); err != nil {
+			return Closing{}, err
 		}
 		if out.Left, err = p.sum(r, left); err != nil {
 			return Closing{}, err

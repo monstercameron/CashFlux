@@ -3,6 +3,8 @@
 package design
 
 import (
+	"context"
+
 	"github.com/monstercameron/GoWebFrameWerks/css"
 	"github.com/monstercameron/GoWebFrameWerks/h"
 
@@ -14,6 +16,36 @@ const slimRow = "(max-width: 24rem)"
 
 // buttonRoomStyle is around a row of buttons, which looks at the room it has and not at the window.
 var buttonRoomStyle = ds.Lazy{Build: func() css.Sheet { return css.Style(css.Decls("container-type: inline-size; min-width: 0")) }}
+
+// flushStartStyle pulls a small ghost button's padding out so its label starts on the left edge.
+var flushStartStyle = ds.Lazy{Build: func() css.Sheet {
+	return css.Style(css.Decls("margin-inline-start: calc(-1 * var(--fw-space-sm))"))
+}}
+
+// stickyBarStyle pins a panel's footer action row to the lower edge of the scrolling drawer.
+var stickyBarStyle = ds.Lazy{Build: func() css.Sheet {
+	return css.Style(css.Decls("position: sticky; inset-block-end: 0; z-index: var(--fw-z-sticky); display: grid; gap: var(--fw-space-xs); background: var(--fw-bg); border-block-start: var(--fw-line-subtle); padding-block: var(--fw-space-sm); margin-block-start: var(--fw-space-sm)"),
+		css.Media(ds.Short, css.Decls("position: static; border-block-start: none; padding-block: 0")))
+}}
+
+// stickyActionsRowStyle keeps Save and Cancel right-aligned at the end of a drawer.
+var stickyActionsRowStyle = ds.Lazy{Build: func() css.Sheet {
+	return css.Style(css.Decls("display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--fw-space-xs) var(--fw-space-sm)"))
+}}
+
+// FlushStart aligns a small ghost button's text with the surrounding left edge.
+func FlushStart() h.Item { return flushStartStyle.Sheet() }
+
+// StickyFooter keeps a panel's closing note and action buttons pinned to the bottom of a drawer.
+func StickyFooter(_ context.Context, note h.Node, buttons ...h.Item) h.Node {
+	var parts []h.Item
+	parts = append(parts, stickyBarStyle.Sheet())
+	if note != nil {
+		parts = append(parts, note)
+	}
+	parts = append(parts, h.Div(append([]h.Item{stickyActionsRowStyle.Sheet()}, buttons...)...))
+	return h.Div(parts...)
+}
 
 // buttonRow holds the buttons for one record. Where they need more than one line each line is filled, so that
 // the buttons end where everything else does.
@@ -27,6 +59,9 @@ func buttonRowRules() []css.GlobalRule {
 	return []css.GlobalRule{
 		css.Global(css.LayerWhen, "[data-button-row] > *", css.Container(slimRow, css.Decls("flex: 1 1 auto"))),
 		css.Global(css.LayerWhen, "[data-button-row] > * > button", css.Container(slimRow, css.Decls("inline-size: 100%"))),
+		// Keep a More menu compact and aligned left when it wraps below the primary buttons on phones.
+		css.Global(css.LayerWhen, "[data-button-row] > :has(> [aria-haspopup=\"menu\"])", css.Container(slimRow, css.Decls("flex: 0 0 auto; margin-inline-start: calc(-1 * var(--fw-space-sm))"))),
+		css.Global(css.LayerWhen, "[data-button-row] > :has(> [aria-haspopup=\"menu\"]) > button", css.Container(slimRow, css.Decls("inline-size: auto"))),
 		css.Global(css.LayerWhen, formRow+" > button", css.Container(slimRow, css.Decls("flex: 1 1 auto"))),
 		// What is not about saving stands at the other end.
 		css.Global(css.LayerWhen, formRow+" > button[data-aside]:has(+ :not([data-aside]))", css.Decls("margin-inline-end: auto")),

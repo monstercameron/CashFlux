@@ -148,11 +148,19 @@ func TestClasses(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := api.Classes(t.Context())
-	want := []budgets.CategoryClass{
-		{ID: "bread", Name: "Bread", Parent: "food", Class: budgets.Flexible}, {ID: "food", Name: "food", Class: budgets.Flexible}, {ID: "rent", Name: "rent", Class: budgets.Fixed},
+	if err != nil {
+		t.Fatal(err)
 	}
-	if err != nil || !reflect.DeepEqual(got, want) {
-		t.Errorf("got %+v, %v", got, err)
+	want := []budgets.CategoryClass{
+		{ID: "food", Name: "food", Icon: got[0].Icon, Class: budgets.Flexible},
+		{ID: "bread", Name: "Bread", ParentID: "food", Parent: "food", Icon: got[1].Icon, Class: budgets.Flexible},
+		{ID: "rent", Name: "rent", Icon: got[2].Icon, Class: budgets.Fixed},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+	if got[0].Icon == "" || got[1].Icon != got[0].Icon {
+		t.Errorf("expected child to inherit parent icon, got %+v", got)
 	}
 }
 
