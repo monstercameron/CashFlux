@@ -141,7 +141,7 @@ var featureCards = []featureCard{
 	{num: "01", title: "See your whole money picture", body: "Net worth, cash flow, budgets and goals on one calm dashboard — so you always know what you have and what's coming."},
 	{num: "02", title: "Budget the way you think", body: "Give every dollar a job, or carry envelopes forward. Weekly, monthly or quarterly — with a gentle nudge before you overspend."},
 	{num: "03", title: "Plan ahead with confidence", body: "Forecast your cash flow, pay down debt with snowball or avalanche, and watch every savings goal get closer."},
-	{num: "04", title: "Private by default", body: "Your money stays on your device, encrypted. No account to create, nothing sold, and it never phones home."},
+	{num: "04", title: "Private by default", body: "Your money stays on your device by default, with optional passcode encryption. Nothing is sold, and it leaves only if you turn on sync or an AI feature."},
 	{num: "05", title: "Every number, explained", body: "Tap any figure — a budget, a forecast, a balance — and see the exact transactions behind it. No black boxes."},
 	{num: "06", title: "Yours to keep, forever", body: "Export everything to CSV or JSON in one click. No lock-in, no proprietary trap — leave any time with all your data."},
 }
@@ -511,12 +511,12 @@ func homeView(hasToken bool, onSignIn, onOpenConsole ui.Handler) ui.Node {
 				Span(
 					css.Class("eyebrow fade d1"),
 					Span(css.Class("dot")),
-					Text("Private money management · yours, on your device"),
+					Text("Private money management · on your device by default"),
 				),
 				H1(css.Class("hero-title fade d2"), Text("Finally know where your money goes.")),
 				P(
 					css.Class("hero-sub fade d3"),
-					Text("CashFlux brings your accounts, budgets, goals and bills into one calm dashboard — so you always know what you have, what's coming, and where it went. No bank logins. No ads. No account required."),
+					Text("CashFlux brings your accounts, budgets, goals and bills into one calm dashboard — so you always know what you have, what's coming, and where it went. No bank logins. No ads. No account required for local use."),
 				),
 				Div(
 					css.Class("hero-actions fade d4"),
@@ -547,7 +547,7 @@ func homeView(hasToken bool, onSignIn, onOpenConsole ui.Handler) ui.Node {
 			Div(
 				css.Class("stats-band fade d3"),
 				statPill("$0", "To get started"),
-				statPill("100%", "On your device"),
+				statPill("Local", "On your device by default"),
 				statPill("Zero", "Ads · trackers · resold data"),
 				statPill("1-click", "Export all your data"),
 			),

@@ -178,11 +178,11 @@ func TestAnswers(t *testing.T) {
 	today := time.Date(2026, time.December, 21, 0, 0, 0, 0, time.UTC)
 	backup := today.AddDate(0, 0, -7)
 	for want, opening := range map[string]settings.Opening{
-		"Your data is synced. Your last backup is from Dec 14.":               {Synced: true, Backup: backup},
-		"Your data is only on this device. Your last backup is from Dec 14.":  {Backup: backup},
-		"Your data is synced, but there is no backup yet.":                    {Synced: true},
-		"Your data is only on this device, and there is no backup yet.":       {},
-		"You are looking at the sample household. Nothing here is yours yet.": {Sample: true, Backup: backup},
+		"Your data is synced. Your last backup is from Dec 14.":                                                      {Synced: true, Backup: backup},
+		"Sync is off; your data stays on this device unless you use an AI feature. Your last backup is from Dec 14.": {Backup: backup},
+		"Your data is synced, but there is no backup yet.":                                                           {Synced: true},
+		"Sync is off; your data stays on this device unless you use an AI feature, and there is no backup yet.":      {},
+		"You are looking at the sample household. Nothing here is yours yet.":                                        {Sample: true, Backup: backup},
 	} {
 		s, _ := open(t, "/settings", func(f *fake) { f.index = &settings.Page{Today: today, CanEdit: true, Opening: opening} })
 		s.WaitFor("the answer", has(s, want))

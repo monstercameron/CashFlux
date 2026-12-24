@@ -25,7 +25,7 @@ var settingsSurfaceKeys = Catalog{
 
 	"about.eyebrow":         "local-first budgeting · built in the open",
 	"about.chipStorage":     "Your data lives",
-	"about.chipStorageVal":  "On this device",
+	"about.chipStorageVal":  "On this device by default",
 	"about.chipTracking":    "Tracking",
 	"about.chipTrackingVal": "None",
 	"about.chipCloud":       "Cloud sync",

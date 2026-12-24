@@ -80,7 +80,7 @@ var i18nSweepKeys = Catalog{
 
 	// /help.
 	"help.fullChangelog":    "See the full changelog →",
-	"help.worksOfflineBody": "Everything here works offline — CashFlux runs entirely in your browser.",
+	"help.worksOfflineBody": "Core budgeting works offline in your browser. Cloud sync, AI features, and external links need an internet connection.",
 
 	// /debt payoff tools.
 	"debt.strategiesMatch":    "Snowball and avalanche match here — add an extra monthly amount above to see them diverge.",

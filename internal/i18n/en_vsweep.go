@@ -423,7 +423,7 @@ var vSweepKeys = Catalog{
 	"bench.pasteLabel":      "Paste the series",
 	"bench.placeholder":     "Two columns: a date and a value. Paste a CSV, or copy the rows out of a spreadsheet.",
 	"bench.import":          "Use this series",
-	"bench.localOnly":       "CashFlux has no market-data feed and never fetches prices. Export a series from wherever you already get it and paste it here — it stays on this device.",
+	"bench.localOnly":       "CashFlux has no market-data feed and never fetches prices. Export a series from wherever you already get it and paste it here — it stays on this device unless Cloud sync is on.",
 	"bench.imported":        "Comparing against %s — %d points, %s to %s.",
 	"bench.removed":         "Comparison removed.",
 	"bench.errName":         "Give the series a name, so the comparison says what it is comparing against.",
@@ -812,7 +812,7 @@ var vSweepKeys = Catalog{
 	"method.exclArchivedGoals":     "Archived goals.",
 	"method.exclNonFinancialGoals": "Goals not measured in money - habits, checklists and milestones have no amount to total.",
 	"method.exclNoBudget":          "Spending in categories with no budget set.",
-	"method.exclNotBureau":         "This is an estimate computed on your own data. It is not a credit-bureau score and no data leaves this device.",
+	"method.exclNotBureau":         "This is an estimate computed on your own data on this device. It is not a credit-bureau score, and calculating it sends nothing.",
 	"method.exclThinHistory":       "Merchants with fewer than three earlier charges - there is no established normal to deviate from.",
 	"method.exclProjectionAssumes": "Projections assume today's income, spending and plans continue unchanged.",
 

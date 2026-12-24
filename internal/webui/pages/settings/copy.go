@@ -52,9 +52,9 @@ var pageCopy = i18n.Catalog{
 		"web.settings.erase.notYet":      "You cannot start over or erase this device here yet.",
 
 		"web.settings.answer.synced":      "Your data is synced. Your last backup is from {day}.",
-		"web.settings.answer.local":       "Your data is only on this device. Your last backup is from {day}.",
+		"web.settings.answer.local":       "Sync is off; your data stays on this device unless you use an AI feature. Your last backup is from {day}.",
 		"web.settings.answer.synced.none": "Your data is synced, but there is {none} yet.",
-		"web.settings.answer.local.none":  "Your data is only on this device, and there is {none} yet.",
+		"web.settings.answer.local.none":  "Sync is off; your data stays on this device unless you use an AI feature, and there is {none} yet.",
 		"web.settings.answer.none":        "no backup",
 		"web.settings.answer.sample":      "You are looking at the sample household. Nothing here is yours yet.",
 

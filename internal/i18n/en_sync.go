@@ -136,7 +136,7 @@ var syncPageKeys = Catalog{
 	"sync.segmentLocalHint":      "Your own server, running alongside this app or on your network. CashFlux tries to find it automatically.",
 	"sync.segmentRemoteHint":     "A server somewhere else — yours or someone else's. Type its address; nothing is auto-detected.",
 	"sync.segmentCommercialHint": "CashFlux's own hosted, subscription-based service. No server to run yourself.",
-	"sync.remoteTrustDisclosure": "You're connecting to a server you don't run yourself. Once you sign in, everything you sync — transactions, balances, everything — is visible to whoever operates it. Only continue if you trust them.",
+	"sync.remoteTrustDisclosure": "You're connecting to a server you don't run yourself. CashFlux encrypts your household data before syncing, so the operator cannot read encrypted records. Copies synced from older versions without a passcode stay readable until replaced or deleted, and the operator can see account metadata, sync times, and any AI requests you send through that server. Only continue if you trust them.",
 }
 
 func init() {

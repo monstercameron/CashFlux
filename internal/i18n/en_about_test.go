@@ -93,6 +93,14 @@ func TestPrivacyCopyStatesDefaultAndExceptions(t *testing.T) {
 		"sync.intro",
 		"sync.offHint",
 		"sync.encOff",
+		"sync.remoteTrustDisclosure",
+		"ai1.heroDirectSubtitle",
+		"ai1.modeOnHint",
+		"help.worksOfflineBody",
+		"about.chipStorageVal",
+		"smart.onboard",
+		"bench.localOnly",
+		"method.exclNotBureau",
 	}
 	forbidden := []string{
 		"never uploaded or shared",
@@ -106,6 +114,11 @@ func TestPrivacyCopyStatesDefaultAndExceptions(t *testing.T) {
 		"never sent to a CashFlux server",
 		"Your transactions stay on this device",
 		"stored on the server as readable JSON",
+		"everything you sync — transactions, balances, everything — is visible",
+		"CashFlux never sees it",
+		"Everything here works offline",
+		"no data leaves this device",
+		"nothing leaves your device unless you enable an AI feature",
 	}
 	for _, key := range checkedKeys {
 		got := b.T(English, key)
@@ -136,5 +149,23 @@ func TestPrivacyCopyStatesDefaultAndExceptions(t *testing.T) {
 		if !strings.Contains(got, "readable") || !strings.Contains(got, "replace") {
 			t.Errorf("%s should note that older pre-passcode server copies stay readable until replaced or deleted: %q", key, got)
 		}
+	}
+	if got := b.T(English, "about.chipStorageVal"); !strings.Contains(got, "by default") {
+		t.Errorf("about.chipStorageVal should qualify on-device storage with default: %q", got)
+	}
+	if got := b.T(English, "ai1.heroDirectSubtitle"); strings.Contains(got, "OpenAI") {
+		t.Errorf("ai1.heroDirectSubtitle should not name only OpenAI: %q", got)
+	}
+	if got := b.T(English, "ai1.modeOnHint"); strings.Contains(got, "OpenAI") {
+		t.Errorf("ai1.modeOnHint should not name only OpenAI: %q", got)
+	}
+	if got := b.T(English, "bench.localOnly"); !strings.Contains(got, "Cloud sync") {
+		t.Errorf("bench.localOnly should note the Cloud sync exception: %q", got)
+	}
+	if got := b.T(English, "help.worksOfflineBody"); !strings.Contains(got, "Cloud sync") || !strings.Contains(got, "AI") {
+		t.Errorf("help.worksOfflineBody should note features that need a connection: %q", got)
+	}
+	if got := b.T(English, "sync.remoteTrustDisclosure"); !strings.Contains(got, "encrypt") {
+		t.Errorf("sync.remoteTrustDisclosure should state that CashFlux encrypts synced household data: %q", got)
 	}
 }
