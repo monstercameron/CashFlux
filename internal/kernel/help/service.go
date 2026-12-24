@@ -5,6 +5,7 @@ package help
 import (
 	"context"
 
+	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/setup"
 )
@@ -61,7 +62,11 @@ func firstSteps(r kernel.Reader) ([]setup.FirstState, bool, error) {
 	if err != nil {
 		return nil, false, err
 	}
-	transactions, err := kernel.List(r, kernel.Transactions)
+	txnCount := 0
+	err = kernel.Each(r, kernel.Transactions, func(domain.Transaction) error {
+		txnCount++
+		return nil
+	})
 	if err != nil {
 		return nil, false, err
 	}
@@ -70,5 +75,5 @@ func firstSteps(r kernel.Reader) ([]setup.FirstState, bool, error) {
 		return nil, false, err
 	}
 	goals, err := kernel.List(r, kernel.Goals)
-	return setup.FirstSteps(accounts, len(transactions), len(budgets), len(goals)), setup.AllArchived(accounts), err
+	return setup.FirstSteps(accounts, txnCount, len(budgets), len(goals)), setup.AllArchived(accounts), err
 }
