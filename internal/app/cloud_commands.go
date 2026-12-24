@@ -53,6 +53,14 @@ func cloudCommitPreferences(atom state.Atom[prefs.Prefs], next prefs.Prefs, done
 		done(err)
 		return
 	}
+	// Capture the post-snapshot cursor after cloudPreferenceSnapshot restores cashflux:prefs so
+	// its temporary write does not trip CheckOutboundClean or ImportJSONWithBlobsAt during rebase.
+	baseCursor, baseErr := a.Store().ChangeCursor()
+	if baseErr != nil {
+		suspendAutosave = false
+		done(baseErr)
+		return
+	}
 	finish := func(err error) {
 		if err != nil {
 			suspendAutosave = false
@@ -126,6 +134,13 @@ func cloudCommitPreferences(atom state.Atom[prefs.Prefs], next prefs.Prefs, done
 				payload = encRes.env
 			}
 
+			if rebasedFromRemoteWindow {
+				if err := a.CheckOutboundClean(baseCursor); err != nil {
+					finish(fmt.Errorf("local data changed while saving cloud preferences; retry: %w", err))
+					return
+				}
+			}
+
 			values, expected := prepareWorkspaceCommit(map[string]string{datasetStoreKey: string(payload)}, generation)
 			applyVerifiedChainTombstones(values, expected, chainKeys, chainExpected)
 
@@ -139,12 +154,13 @@ func cloudCommitPreferences(atom state.Atom[prefs.Prefs], next prefs.Prefs, done
 			if commitErr == nil {
 				datasetMyGen = values[datasetGenKey]
 				if rebasedFromRemoteWindow {
-					if impErr := a.ImportJSON(currentData); impErr != nil {
+					appliedCursor, impErr := a.ImportJSONWithBlobsAt(currentData, baseCursor)
+					if impErr != nil {
 						finish(fmt.Errorf("adopt rebased cloud preferences: %w", impErr))
 						return
 					}
 					hydratedRecordApp = a
-					hydratedRecordCursor, _ = a.Store().ChangeCursor()
+					hydratedRecordCursor = appliedCursor
 					hydratedRecordRevision = a.Rev()
 				} else if err := a.SetSettingKV("cashflux:prefs", string(raw)); err != nil {
 					finish(fmt.Errorf("adopt cloud preferences: %w", err))

@@ -22,6 +22,8 @@ var syncConflictKeys = Catalog{
 	// Post-resolution notices (shown in the notification feed).
 	"sync.conflictResolvedKeepLocal": "Your changes were force-pushed to the server.",
 	"sync.conflictResolvedUseServer": "Server version applied. Reloading…",
+	"sync.localChangedDuringLoad":    "A change was made while loading your server data. Try syncing again.",
+	"sync.keptOpenToSaveLocalEdit":   "CashFlux kept this page open so a change you just made is saved first.",
 }
 
 func init() {

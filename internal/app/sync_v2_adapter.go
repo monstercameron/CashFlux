@@ -263,19 +263,6 @@ func (v2LocalDatasetAdapter) ExportRedactedJSON() ([]byte, error) {
 	return a.ExportJSON()
 }
 
-// localWaiting says that this device has changes the sync does not know of: edits that are not saved
-// yet, or saved ones that are not in the outbox. Changes of others must not go over them.
-func localWaiting(app *appstate.App, scope conflictcheckpoint.Scope) bool {
-	if unsent.Waits(scope) {
-		return true
-	}
-	if hydratedRecordApp != app || !hadLocalDataset || uistate.SampleActive() || hostedHydrationRequired() {
-		return false
-	}
-	_, changes, err := app.Store().ChangesSince(hydratedRecordCursor)
-	return err == nil && len(changes) > 0
-}
-
 func (v2LocalDatasetAdapter) Units() (currency.Units, error) {
 	a := appstate.Default
 	if a == nil {
@@ -283,6 +270,16 @@ func (v2LocalDatasetAdapter) Units() (currency.Units, error) {
 	}
 	settings, err := a.SettingsChecked()
 	return settings.TwoDecimals, err
+}
+
+// baseCursorIfReady returns the current change cursor if this device has no unsaved or unqueued
+// changes since hydratedRecordCursor; otherwise it reports waiting=true.
+func baseCursorIfReady(app *appstate.App, scope conflictcheckpoint.Scope) (uint64, bool, error) {
+	if unsent.Waits(scope) {
+		return 0, true, nil
+	}
+	checkWaiting := hydratedRecordApp == app && hadLocalDataset && !uistate.SampleActive() && !hostedHydrationRequired()
+	return app.BaseCursorIfClean(hydratedRecordCursor, checkWaiting)
 }
 
 func (a v2LocalDatasetAdapter) ApplyRemoteChanges(changes []store.RecordChange, units currency.Units) error {
@@ -299,16 +296,26 @@ func (a v2LocalDatasetAdapter) ApplyRemoteChanges(changes []store.RecordChange, 
 	if app == nil {
 		return errors.New("app state unavailable")
 	}
-	if localWaiting(app, a.scope) {
+	baseCursor, waiting, err := baseCursorIfReady(app, a.scope)
+	if err != nil {
+		return err
+	}
+	if waiting {
 		return syncengine.ErrLocalWaiting
 	}
 	syncApplyPaused = true
 	defer func() { syncApplyPaused = false }()
 
-	if err := applyOthersChanges(app, func() error { return app.SaveChangesOfOthers(changes, units) }); err != nil {
+	after, rev, err := applyOthersChangesAt(app, func() (uint64, error) {
+		return app.SaveChangesOfOthersAt(changes, units, baseCursor)
+	})
+	if errors.Is(err, store.ErrStaleCommit) {
+		return syncengine.ErrLocalWaiting
+	}
+	if err != nil {
 		return err
 	}
-	if err := commitLiveAppliedCheckpoint(app, a.scope); err != nil {
+	if err := commitLiveAppliedCheckpointAt(app, a.scope, after, rev); err != nil {
 		return err
 	}
 	uistate.BumpDataRevision()
@@ -327,16 +334,24 @@ func (a v2LocalDatasetAdapter) ApplyRemoteSnapshot(snapshotJSON []byte) error {
 	if app == nil {
 		return errors.New("app state unavailable")
 	}
-	if localWaiting(app, a.scope) {
+	baseCursor, waiting, err := baseCursorIfReady(app, a.scope)
+	if err != nil {
+		return err
+	}
+	if waiting {
 		return syncengine.ErrLocalWaiting
 	}
 	syncApplyPaused = true
 	defer func() { syncApplyPaused = false }()
 
-	if _, err := importRemoteDataset(app, snapshotJSON); err != nil {
+	_, after, rev, err := importRemoteDatasetAt(app, snapshotJSON, baseCursor)
+	if errors.Is(err, store.ErrStaleCommit) {
+		return syncengine.ErrLocalWaiting
+	}
+	if err != nil {
 		return err
 	}
-	if err := commitLiveAppliedCheckpoint(app, a.scope); err != nil {
+	if err := commitLiveAppliedCheckpointAt(app, a.scope, after, rev); err != nil {
 		return err
 	}
 	uistate.BumpDataRevision()
@@ -349,15 +364,23 @@ func (a v2LocalDatasetAdapter) ApplyRemoteSnapshot(snapshotJSON []byte) error {
 // cryptobox.Envelope) so subsequent incremental record autosaves chain cleanly
 // without requiring a page reload.
 func commitLiveAppliedCheckpoint(app *appstate.App, scope conflictcheckpoint.Scope) error {
-	cursor, err := app.Store().ChangeCursor()
+	pt, err := app.CursorPoint()
 	if err != nil {
 		return err
 	}
-	revision := app.Rev()
+	return commitLiveAppliedCheckpointAt(app, scope, pt.Cursor, pt.Rev)
+}
+
+// commitLiveAppliedCheckpointAt persists the live household while advancing hydratedRecordCursor
+// and publishDurableUndo only to cursor (the exact post-apply cursor returned inside SQLite).
+// If a local edit committed between apply and export, it is written into unsent in the same
+// transaction and stays strictly above hydratedRecordCursor so autosave and undo keep it.
+func commitLiveAppliedCheckpointAt(app *appstate.App, scope conflictcheckpoint.Scope, cursor, revision uint64) error {
 	data, err := localDatasetExport(app)
 	if err != nil {
 		return err
 	}
+	extraChanges, extraWhole := app.OutboundChangesSince(cursor)
 	ownerRaw := ""
 	if scope.ServerID != "" && scope.AccountID != "" {
 		if encoded, mErr := json.Marshal(syncstate.DatasetOwner{ServerID: scope.ServerID, UserID: scope.AccountID}); mErr == nil {
@@ -386,12 +409,23 @@ func commitLiveAppliedCheckpoint(app *appstate.App, scope conflictcheckpoint.Sco
 		if ownerRaw != "" {
 			updates[datasetOwnerKey] = ownerRaw
 		}
+		var release func()
+		if extraWhole || len(extraChanges) > 0 {
+			var kept bool
+			release, kept = keepUnsent(scope.WorkspaceID, ownerRaw, updates, extraChanges, extraWhole)
+			if !kept {
+				return syncengine.ErrLocalWaiting
+			}
+		}
 		values, expected := prepareWorkspaceCommit(updates, generation)
 		values[datasetGenKey] = nextGen
 		applyVerifiedChainTombstones(values, expected, chainKeys, chainExpected)
 		done := make(chan error, 1)
 		browserstore.SetSecureBatch(values, expected, func(err error) { done <- err })
 		err := <-done
+		if release != nil {
+			release()
+		}
 		if err == nil {
 			datasetMyGen = nextGen
 			hadLocalDataset = true
