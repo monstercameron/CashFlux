@@ -54,6 +54,7 @@ type Group struct {
 	Total  *kernel.Total
 	Rows   []Row
 	Folded bool
+	Fixed  bool           // always open, without an arrow, in a list whose rows fold
 	Action *widgets.Action // for all rows of the group
 	More   *widgets.Action // "Show 20 more"
 }
@@ -94,6 +95,7 @@ type RecordTableOpts struct {
 	Pointed   *rx.Signal[string]
 	Sort      rx.Getter[widgets.TableSortState]
 	OnSort    func(column string, down bool) // an empty column asks for the usual order
+	Plain     bool // frameless, non-sticky, non-sortable compact table for drawers and tiles
 }
 func RecordTable(ctx context.Context, o RecordTableOpts) h.Node
 ```
@@ -159,6 +161,8 @@ func Arranger(ctx context.Context, o ArrangerOpts) h.Node
 
 - `Opening.Links []widgets.Action`: quiet links under the answer.
 - `PageOpts.MoreFn rx.Getter[[]widgets.MenuEntry]`: instead of `More` when the menu depends on data.
+- `PageOpts.Second *widgets.Action`: an optional secondary action drawn directly before `Main`, at most one, for something people look for next to the main action. It follows `MainWhen` like `Main`, and on phones (`ds.BelowMD`) it is not drawn as a button and stands first in the page's menu instead. Pages without `Second` stay as they are.
+- `design.SmartWith(ctx, action, titleKey)`: like `design.Smart`, marks a button with the Smart+ plus on its border using its own title key instead of "Suggested by Smart+". `design.SmartEntry(entry)` marks a menu entry so `design.Menu` draws the plus on its glyph.
 - `widgets.Action.Href` works for the main action.
 - `Notice(ctx, widgets.AlertOpts)` is every warning and hint on a page, instead of `widgets.Alert`. The widget fades in, and stays invisible when it is built while a part of the page is swapped (GoWebFrameWerks#238). `Tabs`, `Stepper`, `Accordion`, `Banner` and `EditablePanel` take the place of the widgets of the same name for the same reason, with the same options.
 - `PageOpts.Keys map[string]func()`: the keys of a page, such as `design.KeyAdd` ("n") for adding. A listener in a fragment (`h.Shortcut` beside other nodes) is dropped by the browser (GoWebFrameWerks#241), and a test refuses it.
@@ -230,7 +234,9 @@ func SharesPicture(parts rx.Getter[[]SharePart]) Picture // one bar of counted t
 func Bars(ctx context.Context, o charts.BarOpts) h.Node // charts.Bar that leaves room for large letters: use it in place of charts.Bar
 
 // Record is a record to read, inside a Drawer: its answer, what needs attention, its buttons, then sections.
-type Section struct { Title kit.Text; When rx.Getter[bool]; Body func(context.Context) h.Node } // When nil: always there
+// The drawer keeps its own button to close in sight, so there is no Close at the end of RecordOpts.
+// When the container is narrower than 24 rem, buttons fill each line.
+type Section struct { Title kit.Text; Action *widgets.Action; When rx.Getter[bool]; Body func(context.Context) h.Node } // When nil: always there; Action sits at the right end of the heading's line
 type RecordOpts struct {
 	Answer    rx.Getter[[]Sentence]
 	Attention rx.Getter[[]Attention]
@@ -239,7 +245,6 @@ type RecordOpts struct {
 	More      []widgets.MenuEntry
 	OnMore    func(id string)
 	Sections  []Section
-	Close     func()
 }
 func Record(ctx context.Context, o RecordOpts) h.Node
 ```
@@ -317,10 +322,15 @@ func ConfirmName(ctx context.Context, o ConfirmNameOpts) h.Node
 type Shortcut struct { Keys string; Does kit.Text }
 func Shortcuts() []Shortcut
 
+// Facts lists term-value pairs in a <dl> with the height, line and spacing of Rows(Plain). Terms sit on
+// the left and values wrap at the right edge; a value can be a link and carry a category glyph.
+func Facts(ctx context.Context, items []FactItem) h.Node
 // PickFiles adds files one after the other, each with a line. A failed one stays with "Try again". Up to 20 MB each.
 type PickedFile struct { Name, MIME string; Data []byte }
 type PickFilesOpts struct { Label kit.Text; Accept string; Multiple bool; Add func(ctx context.Context, id string, file PickedFile) (kernel.Receipt, error); Done kit.Text; Line func(id string) *widgets.Action }
 func PickFiles(ctx context.Context, o PickFilesOpts) h.Node
+// PickFilesQuiet is PickFiles as one quiet line in the body font that still takes a drop or a press.
+func PickFilesQuiet(ctx context.Context, o PickFilesOpts) h.Node
 // PageOpts.Drop takes files dropped anywhere on the page, with the same options. Only those that wait or were refused have a line. PickFiles is needed as well: a finger and the keyboard cannot drop.
 type DropOpts struct { PickFilesOpts; When rx.Getter[bool] }
 // Swipe is content that one swipe decides, on touch only; every side also needs a button and a key.
@@ -375,7 +385,8 @@ Like `TextInput` and `DayInput`: `(model *validate.TypedForm[T], field widgets.F
 - `EditorOpts.Equal func(a, b T) bool`: for drafts with slices or maps. Without it the editor compares with `reflect.DeepEqual`; it must never panic.
 - A conflict offers "Use mine" and "Use theirs", as the design language says. `EditorOpts.Reload func(context.Context) (T, func(context.Context, T) (kernel.Receipt, error), error)` reads the newest draft and how to save on top of it. The editor asks only when the other person changed something that the form shows. What they changed elsewhere always stays, and "Use theirs" saves nothing.
 - `EditorOpts.Says func(context.Context, T) ([]Sentence, error)` is what saving would do, in words under the fields, asked again when the draft has rested. With `SaysFirst` nobody can save before it has answered.
-- `EditorOpts` also has `Links`, quiet links above the fields; `Actions`, more buttons under the form; `History`, Undo and Redo for each field that was left, with Ctrl+Z, Ctrl+Shift+Z and Ctrl+Y as well; `Final`, for a change without Undo; `GiveUp` and `GiveUpLabel` instead of "Cancel". A form that is the page itself leaves `Close` out. There is no `InPage`: `widgets.Form` cannot keep its buttons at the lower edge yet.
+- `EditorOpts` also has `Links`, quiet links above the fields; `Actions`, more buttons that share the row of the form with `Remove`, `Cancel` and `Save`, standing at the other end (`data-aside`; when the container is narrower than 24 rem, `Delete` and `Cancel` share a line and `Save` fills the next); `History`, Undo and Redo for each field that was left, with Ctrl+Z, Ctrl+Shift+Z and Ctrl+Y as well; `Final`, for a change without Undo; `GiveUp` and `GiveUpLabel` instead of "Cancel". A form that is the page itself leaves `Close` out. There is no `InPage`: `widgets.Form` cannot keep its buttons at the lower edge yet.
+- `Notice`'s button below the message starts under its words when the notice has an icon, not under the icon.
 - `EvaluateAmount(currency)` reads sums for a `kit.CurrencyField` outside a form. `KindOptions(ctx, types)` names kinds of account in the one order.
 - `Command.Queue` runs a change after the ones before it, for ticking quickly down a list. `Command.Run` ignores a press while it is busy.
 

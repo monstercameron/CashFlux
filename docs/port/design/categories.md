@@ -93,6 +93,7 @@ WIDE, from 56.25 rem
 | … Used by | `design.Rows` `Plain`: each budget, goal and bill by name with what it is, → `/budgets?open=`, `/goals?open=`, `/recurring?open=`; the rules as one row → `/rules?category=<id>`; favourites, workflows, saved filters, income and essentials without a link. Absent when nothing does | `Uses` | |
 | … Taxes | `widgets.Descriptions`: Tax-deductible, Line on Schedule C, this year so far. Only for spending | `Tax` | |
 | Form | `design.Drawer`, `design.Editor` with `Reload`; fields below | `Form(id, partOfID)` | `Add`, `Edit` |
+| Glyphs (Smart+) | `design.Drawer` (`?open=icons`): shows what is sent to whom and estimated cost, then proposals with old → new glyph (`design.GlyphProposalBadge`, `+` on border), checkbox per row, and "Use {count} glyphs" | `OfferIcons`, `ProposeIcons` | `SetIcons` |
 | Merge | `design.Drawer`, `design.Editor`: Merge (`PickInput`, only with `?open=merge`), Move everything to (`PickInput`, `Free`; categories of the same kind by path, without the one that goes). `EditorOpts.Says` for the live lines, `SaveLabel` Merge | `Choices`, `TryMerge` | `Merge` |
 | Unused | `design.Drawer`, `design.Editor`, one `ListInput` with the categories nothing uses, by path, none ticked | `Choices` | `RemoveUnused` |
 
@@ -101,7 +102,8 @@ WIDE, from 56.25 rem
 1. *Name*: `TextInput`, required.
 2. *Kind*: `ChoiceInput`, Spending or Income. A change takes along what is in it, clears "Part of", and a live line says so. It is refused while a budget counts the category.
 3. *Part of*: `PickInput`, categories of that kind by path, without the category itself and what is in it. Empty means on its own.
-4. `design.Fold` *Taxes*, `Hidden` for income: Tax-deductible (`SwitchInput`), and while it is on, Line on Schedule C (`ChoiceInput`, "Not chosen yet" first).
+4. *Glyph*: `design.GlyphGrid` (44 px touch targets, accessible name per glyph, current marked), "Choose automatically" to clear back to the deterministic guess, and "Suggest with Smart+" when an AI service is set up and the stored category has no hand-chosen glyph.
+5. `design.Fold` *Taxes*, `Hidden` for income: Tax-deductible (`SwitchInput`), and while it is on, Line on Schedule C (`ChoiceInput`, "Not chosen yet" first).
 
 **The live lines of a merge**, in this order, each only when it applies: how many transactions move; budgets that count the new one instead; rules; categories that move into it; other places, by name; two budgets that would count the same spending; what changes for this year's taxes; two subcategories with the same name; that a category inside the other takes its place. They are the promise: `Merge` changes exactly that.
 
@@ -138,7 +140,7 @@ WIDE, from 56.25 rem
 
 ## 7. Addresses and keys
 
-`/categories` with `q`, `by=name`, and `in=<id>` for each category that shows what is in it. Drawers: `open=<id>`, `open=new` (with `category=<id>`, the one it is part of), `edit=<id>`, `merge=<id>` (with `into=<id>`), `open=merge`, `open=unused`.
+`/categories` with `q`, `by=name`, and `in=<id>` for each category that shows what is in it. Drawers: `open=<id>`, `open=new` (with `category=<id>`, the one it is part of), `edit=<id>`, `merge=<id>` (with `into=<id>`), `open=merge`, `open=unused`, `open=icons`.
 
 `n` opens the form, `/` the search. Up and Down move between titles, Right opens a category and Left closes it, Enter opens its drawer. On a phone the arrow is a button of its own, 44 px, before the name.
 
@@ -163,7 +165,9 @@ Keys start with `web.categories.`. Plural forms are written one / other.
 | messages | `did.add` Category added<br>`did.save` Changes saved<br>`did.merge` Merged into {into}<br>`did.delete` Category deleted<br>`did.deleteUp` Category deleted. {names} moved up.<br>`did.unused` Unused categories deleted |
 | nothing there | `empty.title` Name what your money is for<br>`empty.text` Categories such as Groceries or Rent show where your money goes, and budgets and rules use them.<br>`none.title` Nothing matches<br>`none.clear` Clear search |
 
-Problem codes, worded in `internal/i18n`, start with `categories.problem.`: `name` Enter a name. `nameTaken` There is already a category called {name} in the same place. `part` A category cannot be part of itself or of one that is in it. `kind` A category and what it is part of have to be of the same kind. `kindBudget` The budget {name} counts this category, so its kind cannot change. `used` {name} is in use now. Choose the category that takes over. `same` Choose two different categories.
+Problem codes, worded in `internal/i18n`, start with `categories.problem.`: `name` Enter a name. `nameTaken` There is already a category called {name} in the same place. `part` A category cannot be part of itself or of one that is in it. `kind` A category and what it is part of have to be of the same kind. `kindBudget` The budget {name} counts this category, so its kind cannot change. `used` {name} is in use now. Choose the category that takes over. `same` Choose two different categories. `icon` Choose a glyph from the list. Plus Smart+ proposal codes (`agreed`, `offline`, `key`, `credit`, `busy`, `settings`, `limit`, `cost`, `price`, `answer`, `service`).
+
+Glyphs: each category has a glyph from the fixed list of 45 household icons (`internal/kernelread/caticon`), chosen by hand or resolved deterministically from English/Spanish whole words, then parent, then spending/income default. `design.CategorySign(ctx, name)` draws each glyph on the 24×24 grid (`aria-hidden="true"`), and `design.CategoryRows` places it before every row's title (including parent rows). `copy_icons.go` holds `web.categories.form.glyph*`, `web.categories.more.icons`, `web.categories.did.icons`, `web.categories.icons.*`, and `web.categories.glyph.<name>` in English (Spanish in `es.pages.json`).
 
 ## 9. Built so far
 
