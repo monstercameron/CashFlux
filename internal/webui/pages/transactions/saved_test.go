@@ -10,6 +10,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
 )
 
 // Another page leads to a saved view by its id. The page is then as if it was chosen here: its search
@@ -34,4 +35,18 @@ func TestASavedViewForOneMember(t *testing.T) {
 		domain.Transaction{ID: "bens", AccountID: "checking", Date: march(11), Payee: "Corner Books", Desc: "Corner Books", Amount: usd(-9_00), CategoryID: "food", MemberIDs: []string{"ben"}})
 	s := real(t, app, "/transactions?saved=v&member=ann")
 	s.WaitFor("only what is for Ann", func() bool { return has(s, "Corner Bakery")() && without(s, "Corner Books")() })
+}
+
+// A view that names its members is about them, whoever is chosen on Home.
+func TestASavedViewWithMembersOfItsOwn(t *testing.T) {
+	app := household(t)
+	kerneltest.Seed(t, app.Fixture, kernel.Members, domain.Member{ID: "ann", Name: "Ann"}, domain.Member{ID: "ben", Name: "Ben"})
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions,
+		domain.Transaction{ID: "anns", AccountID: "checking", Date: march(11), Payee: "Corner Bakery", Desc: "Corner Bakery", Amount: usd(-7_00), CategoryID: "food", MemberIDs: []string{"ann"}},
+		domain.Transaction{ID: "bens", AccountID: "checking", Date: march(11), Payee: "Corner Books", Desc: "Corner Books", Amount: usd(-9_00), CategoryID: "food", MemberIDs: []string{"ben"}})
+	if _, err := transactions.New(app.Kernel).SaveView(t.Context(), "bens", "Ben reads", transactions.View{Search: "corner", MemberIDs: []string{"ben"}}); err != nil {
+		t.Fatal(err)
+	}
+	s := real(t, app, "/transactions?saved=bens&member=ann")
+	s.WaitFor("only what is for Ben", func() bool { return has(s, "Corner Books")() && without(s, "Corner Bakery")() })
 }

@@ -46,8 +46,8 @@ func TestQBANBannerFlowsBeforeAppAndHideKeepsQuarantineCopy(t *testing.T) {
 	if strings.Contains(style, "fixed") || strings.Contains(style, "position:") {
 		t.Fatalf("banner can cover the app instead of taking page flow: style %q", style)
 	}
-	if banner.Get("children").Length() != 3 {
-		t.Fatalf("banner children = %d, want message, details and actions", banner.Get("children").Length())
+	if banner.Get("children").Length() != 4 {
+		t.Fatalf("banner children = %d, want message, details, actions and download note", banner.Get("children").Length())
 	}
 	// The details name the workspace and say whether the open budget is still saved (#210).
 	detail := "datasetQuarantine.detailPaused"

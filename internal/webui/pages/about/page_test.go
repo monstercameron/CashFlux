@@ -99,3 +99,38 @@ func TestEveryMessageIsShown(t *testing.T) {
 		}
 	}
 }
+
+// The corrected privacy promises of #614 must stay on About, and the old false claims must not return.
+func TestPrivacyPromisesHold(t *testing.T) {
+	text := words(open(t).Text())
+	for _, want := range []string{
+		"Your financial data is stored on this device. You need no account, and nothing is uploaded by default. Some servers that offer CashFlux ask you to sign in first.",
+		"You can export a full backup of your data at any time from Settings, under Data. The app works offline. It asks its own site for new versions. Nothing about you or your money is sent unless you turn on a feature that does.",
+		"While cloud sync is off, only AI features can send financial data.",
+		"When cloud sync is on (Settings, under Cloud), CashFlux sends an encrypted copy of your budget over HTTPS to the server you chose. The server cannot read your records. It does see the names of your households, your devices and when you sync.",
+		"AI features use the provider you choose, such as OpenAI, with your own API key.",
+		"Your key is stored on this device. If you save it on your server instead, the server sends the requests for you and can read them.",
+		"An AI request carries what it needs for the answer. That can include single transactions, documents, and the photo of a receipt you want read.",
+		"In the assistant, “Totals only” keeps single payments and shops on this device. Helpers you let run by themselves send without asking each time.",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("About is missing privacy promise %q", want)
+		}
+	}
+	lower := strings.ToLower(text)
+	for _, forbidden := range []string{
+		"not raw transactions",
+		"no financial data ever leaves",
+		"never uploaded",
+		"never sent to a cashflux server",
+		"does not provide or proxy",
+		"no server that sees your transactions",
+		"runs no shared sync server",
+		"only when you trigger",
+		"entirely on your device",
+	} {
+		if strings.Contains(lower, forbidden) {
+			t.Errorf("About still makes false privacy claim %q", forbidden)
+		}
+	}
+}

@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -260,6 +261,7 @@ type paypalWebhookEvent struct {
 		ID          string `json:"id"`
 		CustomID    string `json:"custom_id"`
 		Status      string `json:"status"`
+		State       string `json:"state"`
 		PlanID      string `json:"plan_id"`
 		BillingInfo struct {
 			NextBillingTime string `json:"next_billing_time"`
@@ -348,6 +350,10 @@ func paypalSubscriptionID(event paypalWebhookEvent) string {
 }
 
 func (paypalProvider) ApplyWebhook(ctx context.Context, cfg Config, store *Store, ev WebhookEvent, now time.Time, metrics *Metrics) error {
+	return applyPayPalWebhookLocked(ctx, cfg, store, nil, ev, now, metrics)
+}
+
+func applyPayPalWebhookLocked(ctx context.Context, cfg Config, store *Store, mu *sync.Mutex, ev WebhookEvent, now time.Time, metrics *Metrics) error {
 	var event paypalWebhookEvent
 	if err := json.Unmarshal(ev.Raw, &event); err != nil {
 		return fmt.Errorf("paypal event is invalid")
@@ -373,15 +379,40 @@ func (paypalProvider) ApplyWebhook(ctx context.Context, cfg Config, store *Store
 	periodEnd := paypalTime(event.Resource.BillingInfo.NextBillingTime, previous.CurrentPeriodEnd)
 
 	// A PayPal sale object carries neither next_billing_time nor custom_id.
-	// Fetch the subscription from PayPal so renewals advance CurrentPeriodEnd
-	// and an out-of-order first sale can still find its user and plan.
-	if strings.EqualFold(strings.TrimSpace(event.EventType), "PAYMENT.SALE.COMPLETED") {
-		details, err := paypalGetSubscription(ctx, cfg, subscriptionID)
-		if err != nil {
+	// Fetch the subscription from PayPal without holding mu so renewals advance
+	// CurrentPeriodEnd and an out-of-order first sale can still find its user and plan.
+	isSaleCompleted := strings.EqualFold(strings.TrimSpace(event.EventType), "PAYMENT.SALE.COMPLETED")
+	if isSaleCompleted {
+		if saleState := strings.ToLower(strings.TrimSpace(event.Resource.State)); saleState != "" && saleState != "completed" {
+			return nil
+		}
+	}
+	if isSaleCompleted || (status == "active" && periodEnd.IsZero() && (paypalProvider{}).Configured(cfg)) {
+		snapUserID := userID
+		if snapUserID == "" && hadPrevious {
+			snapUserID = previous.UserID
+		}
+		var details paypalSubscriptionDetails
+		if err := callWithWebhookUnlock(ctx, mu, store, "paypal", ev.ID, snapUserID, hadPrevious, previous, func(lctx context.Context) error {
+			var err error
+			details, err = paypalGetSubscription(lctx, cfg, subscriptionID)
+			return err
+		}); err != nil {
 			return err
 		}
 		if userID == "" {
 			userID = strings.TrimSpace(details.CustomID)
+		}
+		if snapUserID == "" && mu != nil && userID != "" {
+			if current, hasCurrent, err := store.GetSubscriptionByProviderID("paypal", subscriptionID); err != nil {
+				return err
+			} else if hasCurrent {
+				if subscriptionEventIsStale(current, true, eventTime) {
+					return nil
+				}
+				previous = current
+				hadPrevious = true
+			}
 		}
 		if planID == "" {
 			planID = strings.TrimSpace(details.PlanID)
@@ -420,6 +451,7 @@ func (paypalProvider) ApplyWebhook(ctx context.Context, cfg Config, store *Store
 		UpdatedAt:            now,
 		LastEventAt:          eventTime,
 	}
+	ensureActiveSubscriptionEndDate(&next, eventTime)
 	if err := store.PutSubscription(next); err != nil {
 		return err
 	}
@@ -431,13 +463,18 @@ func (paypalProvider) ApplyWebhook(ctx context.Context, cfg Config, store *Store
 // false for events that carry no subscription-status meaning (ignored no-op).
 func paypalSubscriptionStatus(eventType, resourceStatus string) (string, bool) {
 	switch strings.ToUpper(strings.TrimSpace(eventType)) {
-	case "BILLING.SUBSCRIPTION.ACTIVATED", "PAYMENT.SALE.COMPLETED":
+	case "BILLING.SUBSCRIPTION.ACTIVATED":
+		if rs := strings.ToUpper(strings.TrimSpace(resourceStatus)); rs != "" && rs != "ACTIVE" {
+			return paypalSubscriptionStatus("BILLING.SUBSCRIPTION.UPDATED", rs)
+		}
+		return "active", true
+	case "PAYMENT.SALE.COMPLETED":
 		return "active", true
 	case "BILLING.SUBSCRIPTION.CANCELLED", "BILLING.SUBSCRIPTION.EXPIRED":
 		return "canceled", true
 	case "PAYMENT.SALE.REFUNDED", "PAYMENT.SALE.REVERSED":
 		return "revoked", true
-	case "BILLING.SUBSCRIPTION.SUSPENDED", "PAYMENT.SALE.DENIED":
+	case "BILLING.SUBSCRIPTION.SUSPENDED", "BILLING.SUBSCRIPTION.PAYMENT.FAILED", "PAYMENT.SALE.DENIED":
 		return "past_due", true
 	case "BILLING.SUBSCRIPTION.CREATED", "BILLING.SUBSCRIPTION.UPDATED":
 		// Trust the resource status. CREATED fires while the subscription is still

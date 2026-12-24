@@ -73,9 +73,16 @@ func (c Config) ConfiguredPaymentProviders() []string {
 	}
 	var names []string
 	for name, p := range paymentProviders() {
-		if p.Configured(c) && strings.TrimSpace(c.BillingOfferErrors[name]) == "" {
-			names = append(names, name)
+		if !p.Configured(c) {
+			continue
 		}
+		if strings.TrimSpace(c.BillingOfferErrors[name]) != "" {
+			continue
+		}
+		if c.BillingOfferGate != nil && c.BillingOfferGate.hasMismatch(name) {
+			continue
+		}
+		names = append(names, name)
 	}
 	sort.Strings(names)
 	return names

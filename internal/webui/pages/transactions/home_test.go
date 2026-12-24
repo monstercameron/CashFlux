@@ -94,6 +94,25 @@ func TestTakeAViewOffHome(t *testing.T) {
 	}
 }
 
+// A tile that is hidden on Home does not show there, so the button brings it back.
+func TestShowAHiddenTileAgain(t *testing.T) {
+	app, _ := savedCorner(t)
+	home := dashboard.New(app.Kernel)
+	if _, err := home.PinView(t.Context(), "us:tile", "v", "Eating in"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := home.SetHidden(t.Context(), []string{"us:tile"}, true); err != nil {
+		t.Fatal(err)
+	}
+	s := withHome(t, app, home)
+	offers(s, showOnHome, takeOffHome)
+	s.Press("button", showOnHome)
+	offers(s, takeOffHome, showOnHome)
+	if got := pinned(t, app); !slices.Equal(got, []string{"v"}) {
+		t.Errorf("on Home: %q", got)
+	}
+}
+
 // The tile belongs to the view and not to its name.
 func TestAViewOnHomeGetsAnotherName(t *testing.T) {
 	app, area := savedCorner(t)

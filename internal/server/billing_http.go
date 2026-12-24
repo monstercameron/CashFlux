@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"mime"
 	"net/http"
 	"net/url"
@@ -101,8 +102,12 @@ func billingProviderFromRequest(w http.ResponseWriter, cfg Config, r *http.Reque
 		writeErrorJSON(w, ErrorReasonFailedPrecondition, "payment provider is not configured")
 		return nil, false
 	}
-	if reason := strings.TrimSpace(cfg.BillingOfferErrors[provider.Name()]); reason != "" {
-		writeErrorJSON(w, ErrorReasonFailedPrecondition, "billing offer does not match configured payment provider: "+reason)
+	if err := ensureBillingOffer(r.Context(), cfg, provider.Name()); err != nil {
+		if errors.Is(err, errBillingOfferUnavailable) {
+			writeErrorJSON(w, ErrorReasonUpstreamUnavailable, err.Error())
+		} else {
+			writeErrorJSON(w, ErrorReasonFailedPrecondition, err.Error())
+		}
 		return nil, false
 	}
 	return provider, true
@@ -492,12 +497,91 @@ func subscriptionEventIsStale(previous Subscription, hadPrevious bool, eventTime
 	return hadPrevious && !eventTime.IsZero() && !previous.LastEventAt.IsZero() && !eventTime.After(previous.LastEventAt)
 }
 
+const provisionalCheckoutGrace = 24 * time.Hour
+
+// isProvisionalCheckoutSubscription reports whether sub holds an unconfirmed
+// checkout row or a bounded provisional checkout window that a subscription
+// event with Stripe's authoritative period end should still fill in.
+func isProvisionalCheckoutSubscription(sub Subscription) bool {
+	switch strings.ToLower(strings.TrimSpace(sub.Status)) {
+	case "incomplete", "incomplete_expired":
+		return sub.CurrentPeriodEnd.IsZero() && sub.TrialEnd.IsZero()
+	case "active":
+		if !sub.TrialEnd.IsZero() {
+			return false
+		}
+		return sub.CurrentPeriodEnd.IsZero() ||
+			(!sub.LastEventAt.IsZero() && sub.CurrentPeriodEnd.Equal(sub.LastEventAt.Add(provisionalCheckoutGrace))) ||
+			(!sub.UpdatedAt.IsZero() && sub.CurrentPeriodEnd.Equal(sub.UpdatedAt.Add(provisionalCheckoutGrace)))
+	case "trialing":
+		if !sub.CurrentPeriodEnd.IsZero() {
+			return false
+		}
+		return sub.TrialEnd.IsZero() ||
+			(!sub.LastEventAt.IsZero() && sub.TrialEnd.Equal(sub.LastEventAt.Add(provisionalCheckoutGrace))) ||
+			(!sub.UpdatedAt.IsZero() && sub.TrialEnd.Equal(sub.UpdatedAt.Add(provisionalCheckoutGrace)))
+	default:
+		return false
+	}
+}
+
 // fillsInCheckout reports whether an event of a subscription says until when it runs, while the
 // subscription is known from its checkout alone. The checkout is often dated a moment after the first
 // event of the subscription, which still has to fill in how it stands.
 func fillsInCheckout(known Subscription, sub stripeSubscriptionObject) bool {
-	opened := (known.Status == "active" || known.Status == "trialing") && known.CurrentPeriodEnd.IsZero() && known.TrialEnd.IsZero()
-	return opened && (sub.CurrentPeriodEnd > 0 || sub.TrialEnd > 0)
+	return isProvisionalCheckoutSubscription(known) && (sub.CurrentPeriodEnd > 0 || sub.TrialEnd > 0)
+}
+
+// checkoutSessionSubscriptionStatus derives the initial subscription status from
+// Stripe's checkout session event type and payment_status. Metadata never raises
+// an unpaid or unspecified payment_status to active or trialing.
+func checkoutSessionSubscriptionStatus(eventType string, session stripeCheckoutSessionObject) string {
+	switch strings.TrimSpace(eventType) {
+	case "checkout.session.async_payment_failed":
+		return "incomplete_expired"
+	case "checkout.session.async_payment_succeeded":
+		switch strings.ToLower(strings.TrimSpace(session.PaymentStatus)) {
+		case "paid", "":
+			return "active"
+		case "no_payment_required":
+			return "trialing"
+		default:
+			return "incomplete"
+		}
+	default:
+		switch strings.ToLower(strings.TrimSpace(session.PaymentStatus)) {
+		case "paid":
+			return "active"
+		case "no_payment_required":
+			return "trialing"
+		default:
+			return "incomplete"
+		}
+	}
+}
+
+// ensureActiveSubscriptionEndDate guarantees that webhook-driven active and
+// trialing subscriptions always carry a bounded end date.
+func ensureActiveSubscriptionEndDate(sub *Subscription, anchor time.Time) {
+	if anchor.IsZero() {
+		anchor = sub.UpdatedAt
+	}
+	if anchor.IsZero() {
+		anchor = time.Now().UTC()
+	}
+	switch strings.ToLower(strings.TrimSpace(sub.Status)) {
+	case "active":
+		if sub.CurrentPeriodEnd.IsZero() {
+			sub.CurrentPeriodEnd = anchor.Add(provisionalCheckoutGrace)
+		}
+	case "trialing":
+		if sub.TrialEnd.IsZero() && !sub.CurrentPeriodEnd.IsZero() {
+			sub.TrialEnd = sub.CurrentPeriodEnd
+		}
+		if sub.TrialEnd.IsZero() {
+			sub.TrialEnd = anchor.Add(provisionalCheckoutGrace)
+		}
+	}
 }
 
 type stripeSubscriptionObject struct {
@@ -568,34 +652,46 @@ func handleStripeWebhook(cfg Config, store *Store, mu *sync.Mutex) http.HandlerF
 			return
 		}
 		// Replay dedupe MUST be atomic with apply: Stripe retries until it gets a 2xx.
-		// The check-apply-record sequence runs under a lock and records the event id
-		// ONLY after apply succeeds — so (a) a re-sent event is deduped and can't
-		// overwrite newer state, and (b) a failed apply is never marked "seen", so
-		// Stripe's retry re-applies it instead of the change being silently lost.
+		// Outbound HTTP lookups release mu with a bounded timeout and re-check the
+		// event id and stored subscription row after re-acquiring mu so a slow
+		// upstream response never stalls unrelated webhooks.
 		mu.Lock()
 		defer mu.Unlock()
-		seen, err := store.HasWebhookEvent("stripe", event.ID)
-		if err != nil {
-			writeErrorJSON(w, ErrorReasonInternal, "webhook dedupe failed")
-			return
-		}
-		if seen {
+		const maxWebhookAttempts = 3
+		for attempt := 0; attempt < maxWebhookAttempts; attempt++ {
+			seen, err := store.HasWebhookEvent("stripe", event.ID)
+			if err != nil {
+				writeErrorJSON(w, ErrorReasonInternal, "webhook dedupe failed")
+				return
+			}
+			if seen {
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+			err = applyStripeEventLocked(r.Context(), cfg, store, mu, event, now, cfg.Metrics)
+			if errors.Is(err, errWebhookStateChanged) {
+				continue
+			}
+			if errors.Is(err, errWebhookAlreadySeen) {
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+			if err != nil {
+				if errors.Is(err, errBillingUpstream) {
+					writeErrorJSON(w, ErrorReasonUpstreamUnavailable, whyNoAnswer(err, saysNotBought, "webhook lookup failed"))
+					return
+				}
+				writeErrorJSON(w, ErrorReasonInvalidArgument, err.Error())
+				return
+			}
+			if _, err := store.RecordWebhookEventOnce("stripe", event.ID, now); err != nil {
+				writeErrorJSON(w, ErrorReasonInternal, "webhook record failed")
+				return
+			}
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
-		if err := applyStripeEventWithConfig(r.Context(), cfg, store, event, now, cfg.Metrics); err != nil {
-			if errors.Is(err, errBillingUpstream) {
-				writeErrorJSON(w, ErrorReasonUpstreamUnavailable, whyNoAnswer(err, saysNotBought, "webhook lookup failed"))
-				return
-			}
-			writeErrorJSON(w, ErrorReasonInvalidArgument, err.Error())
-			return
-		}
-		if _, err := store.RecordWebhookEventOnce("stripe", event.ID, now); err != nil {
-			writeErrorJSON(w, ErrorReasonInternal, "webhook record failed")
-			return
-		}
-		w.WriteHeader(http.StatusNoContent)
+		writeErrorJSON(w, ErrorReasonUpstreamUnavailable, "webhook state changed concurrently; retry")
 	}
 }
 
@@ -634,33 +730,49 @@ func handleProviderWebhook(cfg Config, store *Store, providerName string, mu *sy
 			writeErrorJSON(w, ErrorReasonPermissionDenied, "webhook signature is invalid")
 			return
 		}
-		// Atomic check-apply-record under the shared webhook lock: dedupe a replay,
-		// apply, and only then mark the event seen — so a failed apply is retried by
-		// the provider rather than silently swallowed. See handleStripeWebhook.
+		// Atomic check-apply-record under the shared webhook lock; PayPal HTTP
+		// lookups release mu with a bounded timeout and re-check state on re-lock.
 		mu.Lock()
 		defer mu.Unlock()
-		seen, err := store.HasWebhookEvent(provider.Name(), ev.ID)
-		if err != nil {
-			writeErrorJSON(w, ErrorReasonInternal, "webhook dedupe failed")
-			return
-		}
-		if seen {
+		const maxWebhookAttempts = 3
+		for attempt := 0; attempt < maxWebhookAttempts; attempt++ {
+			seen, err := store.HasWebhookEvent(provider.Name(), ev.ID)
+			if err != nil {
+				writeErrorJSON(w, ErrorReasonInternal, "webhook dedupe failed")
+				return
+			}
+			if seen {
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+			if provider.Name() == "paypal" {
+				err = applyPayPalWebhookLocked(r.Context(), cfg, store, mu, ev, now, cfg.Metrics)
+			} else {
+				err = provider.ApplyWebhook(r.Context(), cfg, store, ev, now, cfg.Metrics)
+			}
+			if errors.Is(err, errWebhookStateChanged) {
+				continue
+			}
+			if errors.Is(err, errWebhookAlreadySeen) {
+				w.WriteHeader(http.StatusNoContent)
+				return
+			}
+			if err != nil {
+				if errors.Is(err, errBillingUpstream) {
+					writeErrorJSON(w, ErrorReasonUpstreamUnavailable, whyNoAnswer(err, saysNotBought, "webhook lookup failed"))
+					return
+				}
+				writeErrorJSON(w, ErrorReasonInvalidArgument, err.Error())
+				return
+			}
+			if _, err := store.RecordWebhookEventOnce(provider.Name(), ev.ID, now); err != nil {
+				writeErrorJSON(w, ErrorReasonInternal, "webhook record failed")
+				return
+			}
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
-		if err := provider.ApplyWebhook(r.Context(), cfg, store, ev, now, cfg.Metrics); err != nil {
-			if errors.Is(err, errBillingUpstream) {
-				writeErrorJSON(w, ErrorReasonUpstreamUnavailable, whyNoAnswer(err, saysNotBought, "webhook lookup failed"))
-				return
-			}
-			writeErrorJSON(w, ErrorReasonInvalidArgument, err.Error())
-			return
-		}
-		if _, err := store.RecordWebhookEventOnce(provider.Name(), ev.ID, now); err != nil {
-			writeErrorJSON(w, ErrorReasonInternal, "webhook record failed")
-			return
-		}
-		w.WriteHeader(http.StatusNoContent)
+		writeErrorJSON(w, ErrorReasonUpstreamUnavailable, "webhook state changed concurrently; retry")
 	}
 }
 
@@ -696,8 +808,71 @@ func validStripeSignature(header string, body []byte, secret string, now time.Ti
 	return hmac.Equal([]byte(want), []byte(signature))
 }
 
+var (
+	errWebhookStateChanged = errors.New("webhook subscription state changed while unlocked")
+	errWebhookAlreadySeen  = errors.New("webhook event already recorded while unlocked")
+	webhookLookupTimeout   = 5 * time.Second
+)
+
+func subscriptionSnapshotEqual(a, b Subscription) bool {
+	return a.UserID == b.UserID &&
+		a.Provider == b.Provider &&
+		a.ProviderCustomer == b.ProviderCustomer &&
+		a.ProviderSubscription == b.ProviderSubscription &&
+		a.Status == b.Status &&
+		a.Plan == b.Plan &&
+		a.CurrentPeriodEnd.Equal(b.CurrentPeriodEnd) &&
+		a.TrialEnd.Equal(b.TrialEnd) &&
+		a.LastEventAt.Equal(b.LastEventAt)
+}
+
+func subscriptionEffectiveEnd(sub Subscription) time.Time {
+	return maxTime(sub.CurrentPeriodEnd, sub.TrialEnd)
+}
+
+// callWithWebhookUnlock runs an outbound provider HTTP lookup without holding mu,
+// using a bounded timeout, then re-acquires mu and verifies that neither the
+// webhook event nor the user's stored subscription changed while unlocked.
+func callWithWebhookUnlock(ctx context.Context, mu *sync.Mutex, store *Store, providerName, eventID, userID string, hadBefore bool, before Subscription, fn func(context.Context) error) error {
+	if mu == nil {
+		lookupCtx, cancel := context.WithTimeout(ctx, webhookLookupTimeout)
+		defer cancel()
+		return fn(lookupCtx)
+	}
+	mu.Unlock()
+	lookupCtx, cancel := context.WithTimeout(ctx, webhookLookupTimeout)
+	lookupErr := fn(lookupCtx)
+	cancel()
+	mu.Lock()
+	if lookupErr != nil {
+		return lookupErr
+	}
+	seen, err := store.HasWebhookEvent(providerName, eventID)
+	if err != nil {
+		return err
+	}
+	if seen {
+		return errWebhookAlreadySeen
+	}
+	if strings.TrimSpace(userID) == "" {
+		return nil
+	}
+	after, hadAfter, err := store.GetSubscription(userID)
+	if err != nil {
+		return err
+	}
+	if hadAfter != hadBefore || (hadAfter && !subscriptionSnapshotEqual(before, after)) {
+		return errWebhookStateChanged
+	}
+	return nil
+}
+
 func applyStripeEvent(store *Store, event stripeEvent, now time.Time, metrics *Metrics) error {
 	return applyStripeEventWithConfig(context.Background(), Config{}, store, event, now, metrics)
+}
+
+func applyStripeEventWithConfig(ctx context.Context, cfg Config, store *Store, event stripeEvent, now time.Time, metrics *Metrics) error {
+	return applyStripeEventLocked(ctx, cfg, store, nil, event, now, metrics)
 }
 
 // subscriptionInUse reports whether status represents an ongoing subscription
@@ -747,11 +922,74 @@ func stripeGetSubscription(ctx context.Context, cfg Config, subID string) (strip
 	return out, nil
 }
 
+func stripeListCustomerSubscriptions(ctx context.Context, cfg Config, customerID string) ([]stripeSubscriptionObject, error) {
+	customerID = strings.TrimSpace(customerID)
+	if !validPayPalResourceID(customerID) {
+		return nil, fmt.Errorf("stripe customer id %q is invalid", customerID)
+	}
+	baseURL := strings.TrimRight(strings.TrimSpace(cfg.StripeAPIBaseURL), "/")
+	if baseURL == "" {
+		baseURL = "https://api.stripe.com/v1"
+	}
+	endpoint := baseURL + "/subscriptions?customer=" + url.QueryEscape(customerID) + "&status=all&limit=10"
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+strings.TrimSpace(cfg.StripeSecretKey))
+	resp, err := stripeHTTPClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", errBillingUpstream, err)
+	}
+	defer resp.Body.Close()
+	data, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("%w: stripe status %d: %s", errBillingUpstream, resp.StatusCode, stripeErrorMessage(data))
+	}
+	var out struct {
+		Data []stripeSubscriptionObject `json:"data"`
+	}
+	if err := json.Unmarshal(data, &out); err != nil {
+		return nil, fmt.Errorf("%w: %w", errBillingUpstream, err)
+	}
+	return out.Data, nil
+}
+
+// pickBestRunningStripeSubscription chooses the best remaining in-use Stripe
+// subscription for a customer other than excludeID, preferring one that is not
+// set to cancel at period end and breaking ties by latest period/trial end.
+func pickBestRunningStripeSubscription(subs []stripeSubscriptionObject, excludeID string) (stripeSubscriptionObject, bool) {
+	var best stripeSubscriptionObject
+	found := false
+	for _, s := range subs {
+		if strings.TrimSpace(s.ID) == "" || strings.TrimSpace(s.ID) == strings.TrimSpace(excludeID) {
+			continue
+		}
+		if !subscriptionInUse(s.Status) {
+			continue
+		}
+		if !found {
+			best = s
+			found = true
+			continue
+		}
+		if best.CancelAtPeriodEnd && !s.CancelAtPeriodEnd {
+			best = s
+			continue
+		}
+		if best.CancelAtPeriodEnd == s.CancelAtPeriodEnd {
+			bestEnd := maxTime(unixTime(best.CurrentPeriodEnd), unixTime(best.TrialEnd))
+			candEnd := maxTime(unixTime(s.CurrentPeriodEnd), unixTime(s.TrialEnd))
+			if candEnd.After(bestEnd) {
+				best = s
+			}
+		}
+	}
+	return best, found
+}
+
 func stripeSubscriptionFromObject(sub stripeSubscriptionObject, fallback Subscription, now, eventTime time.Time) Subscription {
 	status := strings.TrimSpace(sub.Status)
-	if sub.CancelAtPeriodEnd && (status == "active" || status == "trialing") {
-		status = "canceled"
-	}
 	if status == "" {
 		status = fallback.Status
 	}
@@ -781,53 +1019,180 @@ func stripeSubscriptionFromObject(sub stripeSubscriptionObject, fallback Subscri
 	}
 }
 
-// resolveDifferentStripeSubscription decides whether a Stripe webhook for a
+// resolveDifferentStripeSubscriptionLocked decides whether a Stripe webhook for a
 // different subscription id than the user's stored row should replace it.
-// An in-use subscription wins over an ended one; when the event alone cannot
-// decide which subscription is currently in use, Stripe is queried for the
-// present state if StripeSecretKey is configured.
-func resolveDifferentStripeSubscription(ctx context.Context, cfg Config, stored, incoming Subscription, eventTime, now time.Time) (Subscription, bool, error) {
+// An in-use subscription wins over an ended one; a running paid Stripe
+// subscription replaces a manual comp row and reconciles with PayPal rows; when
+// two Stripe subscriptions are both running, non-canceling beats canceling.
+func resolveDifferentStripeSubscriptionLocked(ctx context.Context, cfg Config, store *Store, mu *sync.Mutex, eventID string, stored, incoming Subscription, eventTime, now time.Time) (Subscription, bool, error) {
 	storedInUse := subscriptionInUse(stored.Status)
 	incomingInUse := subscriptionInUse(incoming.Status)
+	stripeConfigured := (stripeProvider{}).Configured(cfg)
 
-	// Fast unambiguous path: stored is in use and the incoming event is an older
-	// (or same-instant) ended event for another subscription.
-	if storedInUse && !incomingInUse && (stored.Provider != "stripe" || !eventTime.After(stored.LastEventAt)) {
+	// A running paid Stripe subscription always replaces a manual (comp) row so
+	// the paying customer gets their Stripe customer id and billing portal access.
+	if strings.EqualFold(strings.TrimSpace(stored.Provider), manualProvider) {
+		if !incomingInUse {
+			return Subscription{}, false, nil
+		}
+		if stripeConfigured {
+			var obj stripeSubscriptionObject
+			if err := callWithWebhookUnlock(ctx, mu, store, "stripe", eventID, stored.UserID, true, stored, func(lctx context.Context) error {
+				var err error
+				obj, err = stripeGetSubscription(lctx, cfg, incoming.ProviderSubscription)
+				return err
+			}); err != nil {
+				return Subscription{}, false, err
+			}
+			freshIncoming := stripeSubscriptionFromObject(obj, incoming, now, maxTime(stored.LastEventAt, eventTime))
+			if !subscriptionInUse(freshIncoming.Status) {
+				return Subscription{}, false, nil
+			}
+			return freshIncoming, true, nil
+		}
+		return incoming, true, nil
+	}
+
+	// Cross-provider reconciliation: stored PayPal row vs incoming Stripe webhook.
+	if strings.EqualFold(strings.TrimSpace(stored.Provider), "paypal") {
+		if !incomingInUse {
+			if storedInUse || subscriptionEventIsStale(stored, true, eventTime) {
+				return Subscription{}, false, nil
+			}
+			return incoming, true, nil
+		}
+		paypalConfigured := (paypalProvider{}).Configured(cfg) && strings.TrimSpace(stored.ProviderSubscription) != ""
+		var (
+			stripeObj    stripeSubscriptionObject
+			haveStripe   bool
+			paypalDetail paypalSubscriptionDetails
+			havePayPal   bool
+		)
+		if stripeConfigured || paypalConfigured {
+			if err := callWithWebhookUnlock(ctx, mu, store, "stripe", eventID, stored.UserID, true, stored, func(lctx context.Context) error {
+				if stripeConfigured {
+					var err error
+					stripeObj, err = stripeGetSubscription(lctx, cfg, incoming.ProviderSubscription)
+					if err != nil {
+						return err
+					}
+					haveStripe = true
+				}
+				if paypalConfigured {
+					var err error
+					paypalDetail, err = paypalGetSubscription(lctx, cfg, stored.ProviderSubscription)
+					if err != nil {
+						return err
+					}
+					havePayPal = true
+				}
+				return nil
+			}); err != nil {
+				return Subscription{}, false, err
+			}
+		}
+		resolvedIncoming := incoming
+		if haveStripe {
+			resolvedIncoming = stripeSubscriptionFromObject(stripeObj, incoming, now, maxTime(stored.LastEventAt, eventTime))
+		}
+		if !subscriptionInUse(resolvedIncoming.Status) {
+			return Subscription{}, false, nil
+		}
+		ppStillActive := storedInUse
+		storedEnd := subscriptionEffectiveEnd(stored)
+		if havePayPal {
+			ppStillActive = strings.EqualFold(strings.TrimSpace(paypalDetail.Status), "ACTIVE")
+			if fetchedEnd := paypalTime(paypalDetail.BillingInfo.NextBillingTime, time.Time{}); !fetchedEnd.IsZero() {
+				storedEnd = fetchedEnd
+			}
+		}
+		if !ppStillActive {
+			return resolvedIncoming, true, nil
+		}
+		slog.Warn("multiple active subscriptions across providers",
+			"user_id", stored.UserID,
+			"stored_provider", stored.Provider,
+			"stored_subscription", stored.ProviderSubscription,
+			"incoming_provider", resolvedIncoming.Provider,
+			"incoming_subscription", resolvedIncoming.ProviderSubscription,
+		)
+		incomingEnd := subscriptionEffectiveEnd(resolvedIncoming)
+		if !storedEnd.IsZero() && (incomingEnd.IsZero() || storedEnd.After(incomingEnd)) {
+			return Subscription{}, false, nil
+		}
+		return resolvedIncoming, true, nil
+	}
+
+	// Fast unambiguous path: stored Stripe subscription is in use and the incoming
+	// event is an older (or same-instant) ended event for another subscription.
+	if storedInUse && !incomingInUse && !eventTime.After(stored.LastEventAt) {
 		return Subscription{}, false, nil
 	}
 
-	if (stripeProvider{}).Configured(cfg) && (storedInUse || incomingInUse) {
+	if stripeConfigured && (storedInUse || incomingInUse) {
+		var (
+			storedObj       stripeSubscriptionObject
+			haveStoredObj   bool
+			incomingObj     stripeSubscriptionObject
+			haveIncomingObj bool
+		)
+		if err := callWithWebhookUnlock(ctx, mu, store, "stripe", eventID, stored.UserID, true, stored, func(lctx context.Context) error {
+			storedActuallyInUse := storedInUse
+			storedCanceling := false
+			if storedInUse && stored.Provider == "stripe" && strings.TrimSpace(stored.ProviderSubscription) != "" {
+				obj, err := stripeGetSubscription(lctx, cfg, stored.ProviderSubscription)
+				if err != nil {
+					return err
+				}
+				storedObj = obj
+				haveStoredObj = true
+				storedActuallyInUse = subscriptionInUse(obj.Status)
+				storedCanceling = obj.CancelAtPeriodEnd
+			}
+			// Keep stored without querying incoming when stored is running and not
+			// scheduled to cancel at period end.
+			if storedActuallyInUse && (!storedCanceling || !incomingInUse) {
+				return nil
+			}
+			obj, err := stripeGetSubscription(lctx, cfg, incoming.ProviderSubscription)
+			if err != nil {
+				return err
+			}
+			incomingObj = obj
+			haveIncomingObj = true
+			return nil
+		}); err != nil {
+			return Subscription{}, false, err
+		}
+
 		storedActuallyInUse := storedInUse
 		var freshStored Subscription
-		haveFreshStored := false
-		if storedInUse && stored.Provider == "stripe" && strings.TrimSpace(stored.ProviderSubscription) != "" {
-			obj, err := stripeGetSubscription(ctx, cfg, stored.ProviderSubscription)
-			if err != nil {
-				return Subscription{}, false, err
-			}
-			freshStored = stripeSubscriptionFromObject(obj, stored, now, maxTime(stored.LastEventAt, eventTime))
-			haveFreshStored = true
+		if haveStoredObj {
+			freshStored = stripeSubscriptionFromObject(storedObj, stored, now, maxTime(stored.LastEventAt, eventTime))
 			storedActuallyInUse = subscriptionInUse(freshStored.Status)
 		}
 		if storedActuallyInUse {
+			// Tiebreaker between two running Stripe subscriptions: non-canceling beats canceling.
+			if haveStoredObj && storedObj.CancelAtPeriodEnd && haveIncomingObj &&
+				subscriptionInUse(incomingObj.Status) && !incomingObj.CancelAtPeriodEnd {
+				return stripeSubscriptionFromObject(incomingObj, incoming, now, maxTime(stored.LastEventAt, eventTime)), true, nil
+			}
 			return Subscription{}, false, nil
 		}
-		obj, err := stripeGetSubscription(ctx, cfg, incoming.ProviderSubscription)
-		if err != nil {
-			return Subscription{}, false, err
-		}
-		freshIncoming := stripeSubscriptionFromObject(obj, incoming, now, maxTime(stored.LastEventAt, eventTime))
-		if subscriptionInUse(freshIncoming.Status) {
-			return freshIncoming, true, nil
-		}
-		if storedInUse && haveFreshStored {
+		if haveIncomingObj {
+			freshIncoming := stripeSubscriptionFromObject(incomingObj, incoming, now, maxTime(stored.LastEventAt, eventTime))
+			if subscriptionInUse(freshIncoming.Status) {
+				return freshIncoming, true, nil
+			}
+			if storedInUse && haveStoredObj {
+				if eventTime.After(stored.LastEventAt) {
+					return freshIncoming, true, nil
+				}
+				return freshStored, true, nil
+			}
 			if eventTime.After(stored.LastEventAt) {
 				return freshIncoming, true, nil
 			}
-			return freshStored, true, nil
-		}
-		if eventTime.After(stored.LastEventAt) {
-			return freshIncoming, true, nil
 		}
 		return Subscription{}, false, nil
 	}
@@ -843,9 +1208,10 @@ func resolveDifferentStripeSubscription(ctx context.Context, cfg Config, stored,
 	return incoming, true, nil
 }
 
-func applyStripeEventWithConfig(ctx context.Context, cfg Config, store *Store, event stripeEvent, now time.Time, metrics *Metrics) error {
-	switch strings.TrimSpace(event.Type) {
-	case "checkout.session.completed":
+func applyStripeEventLocked(ctx context.Context, cfg Config, store *Store, mu *sync.Mutex, event stripeEvent, now time.Time, metrics *Metrics) error {
+	eventType := strings.TrimSpace(event.Type)
+	switch eventType {
+	case "checkout.session.completed", "checkout.session.async_payment_succeeded", "checkout.session.async_payment_failed":
 		var session stripeCheckoutSessionObject
 		if err := json.Unmarshal(event.Data.Object, &session); err != nil {
 			return fmt.Errorf("stripe checkout session is invalid")
@@ -858,14 +1224,7 @@ func applyStripeEventWithConfig(ctx context.Context, cfg Config, store *Store, e
 			return fmt.Errorf("stripe checkout session is missing subscription identity")
 		}
 		eventTime := unixTime(event.Created)
-		status := metadataValue(session.Metadata, "subscription_status", "status")
-		if status == "" {
-			if strings.EqualFold(strings.TrimSpace(session.PaymentStatus), "no_payment_required") {
-				status = "trialing"
-			} else {
-				status = "active"
-			}
-		}
+		status := checkoutSessionSubscriptionStatus(eventType, session)
 		next := Subscription{
 			UserID:               userID,
 			Provider:             "stripe",
@@ -882,31 +1241,65 @@ func applyStripeEventWithConfig(ctx context.Context, cfg Config, store *Store, e
 		}
 		if hadPrevious {
 			if previous.Provider == "stripe" && previous.ProviderSubscription == next.ProviderSubscription {
-				// The session says who subscribed. How the subscription stands is in its own events, which can
-				// come first, and one of them is here already.
-				observeBillingTransition(metrics, event.Type, Subscription{}, previous)
-				return nil
+				switch eventType {
+				case "checkout.session.completed":
+					// The session says who subscribed. How the subscription stands is in its own events, which can
+					// come first, and one of them is here already.
+					observeBillingTransition(metrics, event.Type, Subscription{}, previous)
+					return nil
+				case "checkout.session.async_payment_succeeded":
+					if subscriptionEventIsStale(previous, true, eventTime) || previous.Status != "incomplete" {
+						return nil
+					}
+				case "checkout.session.async_payment_failed":
+					if subscriptionEventIsStale(previous, true, eventTime) || (previous.Status != "incomplete" && !isProvisionalCheckoutSubscription(previous)) {
+						return nil
+					}
+				}
+				if (next.Status == "active" || next.Status == "trialing") && (stripeProvider{}).Configured(cfg) {
+					var obj stripeSubscriptionObject
+					if err := callWithWebhookUnlock(ctx, mu, store, "stripe", event.ID, userID, true, previous, func(lctx context.Context) error {
+						var err error
+						obj, err = stripeGetSubscription(lctx, cfg, next.ProviderSubscription)
+						return err
+					}); err != nil {
+						return err
+					}
+					next = stripeSubscriptionFromObject(obj, next, now, eventTime)
+				}
+			} else {
+				chosen, write, err := resolveDifferentStripeSubscriptionLocked(ctx, cfg, store, mu, event.ID, previous, next, eventTime, now)
+				if err != nil {
+					return err
+				}
+				if !write {
+					return nil
+				}
+				next = chosen
 			}
-			chosen, write, err := resolveDifferentStripeSubscription(ctx, cfg, previous, next, eventTime, now)
-			if err != nil {
+		} else if (next.Status == "active" || next.Status == "trialing") && (stripeProvider{}).Configured(cfg) {
+			var obj stripeSubscriptionObject
+			if err := callWithWebhookUnlock(ctx, mu, store, "stripe", event.ID, userID, false, Subscription{}, func(lctx context.Context) error {
+				var err error
+				obj, err = stripeGetSubscription(lctx, cfg, next.ProviderSubscription)
+				return err
+			}); err != nil {
 				return err
 			}
-			if !write {
-				return nil
-			}
-			next = chosen
+			next = stripeSubscriptionFromObject(obj, next, now, eventTime)
 		}
+		ensureActiveSubscriptionEndDate(&next, eventTime)
 		if err := store.PutSubscription(next); err != nil {
 			return err
 		}
-		observeBillingTransition(metrics, event.Type, Subscription{}, next)
+		observeBillingTransition(metrics, event.Type, previous, next)
 		return nil
 	case "customer.subscription.created", "customer.subscription.updated", "customer.subscription.deleted":
 		var sub stripeSubscriptionObject
 		if err := json.Unmarshal(event.Data.Object, &sub); err != nil {
 			return fmt.Errorf("stripe subscription is invalid")
 		}
-		if event.Type == "customer.subscription.deleted" {
+		if eventType == "customer.subscription.deleted" {
 			sub.Status = "canceled"
 		}
 		eventTime := unixTime(event.Created)
@@ -926,7 +1319,7 @@ func applyStripeEventWithConfig(ctx context.Context, cfg Config, store *Store, e
 					return nil
 				}
 			} else {
-				chosen, write, err := resolveDifferentStripeSubscription(ctx, cfg, previous, next, eventTime, now)
+				chosen, write, err := resolveDifferentStripeSubscriptionLocked(ctx, cfg, store, mu, event.ID, previous, next, eventTime, now)
 				if err != nil {
 					return err
 				}
@@ -936,6 +1329,23 @@ func applyStripeEventWithConfig(ctx context.Context, cfg Config, store *Store, e
 				next = chosen
 			}
 		}
+		// If the stored Stripe subscription is ending and Stripe API credentials are
+		// configured, check whether the customer still has another running
+		// subscription so access does not drop until its next renewal event.
+		if !subscriptionInUse(next.Status) && (stripeProvider{}).Configured(cfg) && strings.TrimSpace(next.ProviderCustomer) != "" {
+			var subs []stripeSubscriptionObject
+			if err := callWithWebhookUnlock(ctx, mu, store, "stripe", event.ID, next.UserID, hadPrevious, previous, func(lctx context.Context) error {
+				var err error
+				subs, err = stripeListCustomerSubscriptions(lctx, cfg, next.ProviderCustomer)
+				return err
+			}); err != nil {
+				return err
+			}
+			if best, ok := pickBestRunningStripeSubscription(subs, next.ProviderSubscription); ok {
+				next = stripeSubscriptionFromObject(best, next, now, maxTime(previous.LastEventAt, eventTime))
+			}
+		}
+		ensureActiveSubscriptionEndDate(&next, eventTime)
 		if err := store.PutSubscription(next); err != nil {
 			return err
 		}
@@ -988,9 +1398,6 @@ func stripeSubscriptionRecord(store *Store, sub stripeSubscriptionObject, now ti
 		return Subscription{}, fmt.Errorf("stripe subscription is missing required fields")
 	}
 	status := strings.TrimSpace(sub.Status)
-	if sub.CancelAtPeriodEnd && (status == "active" || status == "trialing") {
-		status = "canceled"
-	}
 	return Subscription{
 		UserID:               userID,
 		ProviderCustomer:     sub.Customer,
@@ -1034,6 +1441,12 @@ func observeBillingTransition(metrics *Metrics, eventType string, previous, next
 		if status == "trialing" {
 			metrics.ObserveBillingEvent("trial_start", plan, status)
 		}
+	case "checkout.session.async_payment_succeeded":
+		if !billableSubscriptionStatus(previous.Status) && billableSubscriptionStatus(next.Status) {
+			metrics.ObserveBillingEvent("conversion", plan, status)
+		}
+	case "checkout.session.async_payment_failed":
+		metrics.ObserveBillingEvent("payment_failed", plan, status)
 	case "customer.subscription.updated":
 		if !billableSubscriptionStatus(previous.Status) && billableSubscriptionStatus(next.Status) {
 			metrics.ObserveBillingEvent("conversion", plan, status)

@@ -6,6 +6,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/backendrpc"
@@ -73,8 +74,11 @@ func (s *billingServer) CreateCheckoutSession(ctx context.Context, req backendrp
 	if !provider.Configured(s.cfg) {
 		return backendrpc.CreateCheckoutSessionResponse{}, status.Error(codes.FailedPrecondition, "payment provider is not configured")
 	}
-	if reason := strings.TrimSpace(s.cfg.BillingOfferErrors[provider.Name()]); reason != "" {
-		return backendrpc.CreateCheckoutSessionResponse{}, status.Error(codes.FailedPrecondition, "billing offer does not match configured payment provider: "+reason)
+	if err := ensureBillingOffer(ctx, s.cfg, provider.Name()); err != nil {
+		if errors.Is(err, errBillingOfferUnavailable) {
+			return backendrpc.CreateCheckoutSessionResponse{}, status.Error(codes.Unavailable, err.Error())
+		}
+		return backendrpc.CreateCheckoutSessionResponse{}, status.Error(codes.FailedPrecondition, err.Error())
 	}
 
 	// Validate the interval up front, matching handleBillingCheckout's contract:

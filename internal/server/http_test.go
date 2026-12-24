@@ -2625,6 +2625,7 @@ func TestStripeWebhookRecordsBusinessMetrics(t *testing.T) {
 			"customer":"cus_123",
 			"subscription":"sub_123",
 			"client_reference_id":"u1",
+			"payment_status":"no_payment_required",
 			"metadata":{"plan":"personal_annual","status":"trialing"}
 		}}
 	}`))

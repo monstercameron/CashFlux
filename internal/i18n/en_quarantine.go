@@ -7,6 +7,7 @@ var quarantineKeys = Catalog{
 	"datasetQuarantine.detailLive":    "Affected workspace: %s. Your currently open ledger is still saving normally; download the saved recovery copy before resetting.",
 	"datasetQuarantine.detailPaused":  "Affected workspace: %s. Automatic saving is paused until you download the recovery copy or start fresh.",
 	"datasetQuarantine.download":      "Download the unreadable copy",
+	"datasetQuarantine.downloadNote":  "The downloaded copy holds everything as saved on this device, including connection details, and is meant for you only.",
 	"datasetQuarantine.startFresh":    "Start fresh (keeps the unreadable copy)",
 	"datasetQuarantine.hideForNow":    "Hide for now",
 	"datasetQuarantine.started":       "A fresh, empty dataset is ready. Your unreadable copy is still kept safe.",
