@@ -298,6 +298,31 @@ func (a v2LocalDatasetAdapter) capturePreCombine(app *appstate.App) (string, []b
 	return key, raw, nil
 }
 
+func (a v2LocalDatasetAdapter) captureBeforeCombine(app *appstate.App) (string, []byte, *uistate.DailySyncCopyPlan, error) {
+	if !hadLocalDataset || uistate.SampleActive() {
+		return "", nil, nil, nil
+	}
+	preKey, preRaw, err := a.capturePreCombine(app)
+	if err != nil {
+		uistate.PostNotice(uistate.T("sync.dailyCopyFailed"), true)
+		return "", nil, nil, err
+	}
+	export := preRaw
+	if len(export) == 0 {
+		export, err = localDatasetExport(app)
+		if err != nil {
+			uistate.PostNotice(uistate.T("sync.dailyCopyFailed"), true)
+			return "", nil, nil, err
+		}
+	}
+	daily, err := uistate.PlanDailySyncCopy(context.Background(), app, export)
+	if err != nil {
+		uistate.PostNotice(uistate.T("sync.dailyCopyFailed"), true)
+		return "", nil, nil, err
+	}
+	return preKey, preRaw, daily, nil
+}
+
 func (a v2LocalDatasetAdapter) ApplyRemoteChanges(changes []store.RecordChange, units currency.Units) error {
 	if len(changes) == 0 {
 		return nil
@@ -319,7 +344,7 @@ func (a v2LocalDatasetAdapter) ApplyRemoteChanges(changes []store.RecordChange, 
 	if waiting {
 		return syncengine.ErrLocalWaiting
 	}
-	preKey, preRaw, err := a.capturePreCombine(app)
+	preKey, preRaw, daily, err := a.captureBeforeCombine(app)
 	if err != nil {
 		return err
 	}
@@ -335,7 +360,7 @@ func (a v2LocalDatasetAdapter) ApplyRemoteChanges(changes []store.RecordChange, 
 	if err != nil {
 		return err
 	}
-	if err := commitLiveAppliedCheckpointWithPreCombineAt(app, a.scope, after, rev, preKey, preRaw); err != nil {
+	if err := commitLiveAppliedCheckpointWithPreCombineAndDailyAt(app, a.scope, after, rev, preKey, preRaw, daily); err != nil {
 		return err
 	}
 	uistate.BumpDataRevision()
@@ -361,7 +386,7 @@ func (a v2LocalDatasetAdapter) ApplyRemoteSnapshot(snapshotJSON []byte) error {
 	if waiting {
 		return syncengine.ErrLocalWaiting
 	}
-	preKey, preRaw, err := a.capturePreCombine(app)
+	preKey, preRaw, daily, err := a.captureBeforeCombine(app)
 	if err != nil {
 		return err
 	}
@@ -375,7 +400,7 @@ func (a v2LocalDatasetAdapter) ApplyRemoteSnapshot(snapshotJSON []byte) error {
 	if err != nil {
 		return err
 	}
-	if err := commitLiveAppliedCheckpointWithPreCombineAt(app, a.scope, after, rev, preKey, preRaw); err != nil {
+	if err := commitLiveAppliedCheckpointWithPreCombineAndDailyAt(app, a.scope, after, rev, preKey, preRaw, daily); err != nil {
 		return err
 	}
 	uistate.BumpDataRevision()
@@ -406,6 +431,10 @@ func commitLiveAppliedCheckpointAt(app *appstate.App, scope conflictcheckpoint.S
 }
 
 func commitLiveAppliedCheckpointWithPreCombineAt(app *appstate.App, scope conflictcheckpoint.Scope, cursor, revision uint64, preKey string, preRaw []byte) error {
+	return commitLiveAppliedCheckpointWithPreCombineAndDailyAt(app, scope, cursor, revision, preKey, preRaw, nil)
+}
+
+func commitLiveAppliedCheckpointWithPreCombineAndDailyAt(app *appstate.App, scope conflictcheckpoint.Scope, cursor, revision uint64, preKey string, preRaw []byte, daily *uistate.DailySyncCopyPlan) error {
 	data, err := localDatasetExport(app)
 	if err != nil {
 		return err
@@ -439,6 +468,11 @@ func commitLiveAppliedCheckpointWithPreCombineAt(app *appstate.App, scope confli
 		if preKey != "" && len(preRaw) > 0 {
 			updates[preKey] = string(preRaw)
 		}
+		if daily != nil {
+			for k, v := range daily.Values {
+				updates[k] = v
+			}
+		}
 		if ownerRaw != "" {
 			updates[datasetOwnerKey] = ownerRaw
 		}
@@ -452,6 +486,11 @@ func commitLiveAppliedCheckpointWithPreCombineAt(app *appstate.App, scope confli
 		}
 		values, expected := prepareWorkspaceCommit(updates, generation)
 		values[datasetGenKey] = nextGen
+		if daily != nil {
+			for k, v := range daily.Expected {
+				expected[k] = v
+			}
+		}
 		applyVerifiedChainTombstones(values, expected, chainKeys, chainExpected)
 		done := make(chan error, 1)
 		v2CheckpointBatch(values, expected, func(err error) { done <- err })
@@ -477,6 +516,9 @@ func commitLiveAppliedCheckpointWithPreCombineAt(app *appstate.App, scope confli
 			continue
 		}
 		break
+	}
+	if daily != nil && lastErr != nil {
+		uistate.PostNotice(uistate.T("sync.dailyCopyFailed"), true)
 	}
 	return lastErr
 }
@@ -696,6 +738,11 @@ func publishV2SyncStatus(snap syncengine.StatusSnapshot) {
 		State:   string(snap.Phase),
 		Pending: snap.Pending,
 		Message: snap.Message,
+	}
+	if snap.Phase == syncstate.PhaseSynced && snap.Arrived > 0 {
+		next.Arrived = snap.Arrived
+	} else if snap.Phase == syncstate.PhaseSynced || snap.Phase == syncstate.PhaseSyncing {
+		next.Arrived = cur.Arrived
 	}
 	if snap.Phase == syncstate.PhaseNewerApp {
 		// These screens know no such state and would say "Synced". The message says what to do.

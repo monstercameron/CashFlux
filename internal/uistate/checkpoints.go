@@ -5,6 +5,7 @@
 package uistate
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"time"
@@ -12,7 +13,9 @@ import (
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/browserstore"
 	"github.com/monstercameron/CashFlux/internal/checkpoint"
+	"github.com/monstercameron/CashFlux/internal/device"
 	"github.com/monstercameron/CashFlux/internal/id"
+	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 	"github.com/monstercameron/CashFlux/internal/store"
 )
 
@@ -250,4 +253,62 @@ func DeleteCheckpoint(cpID string) {
 	}
 	browserstore.Remove(ckptBlobPrefix + cpID)
 	browserstore.Set(ckptIndexKey, checkpoint.EncodeIndex(idx))
+}
+
+// DailySyncCopyPlan holds the storage writes and preconditions produced by
+// device.Device.KeepDailySyncCopy so the caller can commit them in the same
+// atomic transaction as the combined household.
+type DailySyncCopyPlan struct {
+	Values   map[string]string
+	Expected map[string]string
+}
+
+type planDrawer struct {
+	read   map[string]string
+	writes map[string]string
+}
+
+func (p *planDrawer) Get(name string) (string, error) {
+	raw, _, err := browserstore.GetSecure(name)
+	if err != nil {
+		return "", err
+	}
+	if name == ckptIndexKey {
+		if p.read == nil {
+			p.read = make(map[string]string)
+		}
+		p.read[name] = raw
+	}
+	return raw, nil
+}
+
+func (p *planDrawer) Set(values map[string]string) error {
+	p.writes = values
+	return nil
+}
+
+// PlanDailySyncCopy runs device.Device.KeepDailySyncCopy against the current
+// browser store without writing yet, returning nil when the household is empty
+// or today's safety copy already exists.
+func PlanDailySyncCopy(ctx context.Context, app *appstate.App, localJSON []byte) (*DailySyncCopyPlan, error) {
+	if app == nil {
+		return nil, errors.New("checkpoint: no household is open")
+	}
+	drawer := &planDrawer{}
+	if err := device.New(app, device.Options{Drawer: drawer}).KeepDailySyncCopy(ctx, localJSON); err != nil {
+		return nil, err
+	}
+	if len(drawer.writes) == 0 {
+		return nil, nil
+	}
+	return &DailySyncCopyPlan{Values: drawer.writes, Expected: drawer.read}, nil
+}
+
+// CheckpointLabel returns the display label for a saved checkpoint, localizing
+// daily sync safety copies created by device.Device.KeepDailySyncCopy.
+func CheckpointLabel(cp checkpoint.Checkpoint) string {
+	if cp.Label == string(settings.CopySync) {
+		return T("ckpt.beforeSync")
+	}
+	return cp.Label
 }

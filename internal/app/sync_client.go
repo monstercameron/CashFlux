@@ -189,6 +189,7 @@ type syncStatus struct {
 	State          string `json:"state"`
 	LegacyConflict bool   `json:"legacyConflict,omitempty"`
 	Pending        int    `json:"pending,omitempty"`
+	Arrived        int    `json:"arrived,omitempty"`
 	LastSyncedAt   string `json:"lastSyncedAt,omitempty"`
 	Message        string `json:"message,omitempty"`
 	// AuthFailed is true when the server explicitly rejected the current

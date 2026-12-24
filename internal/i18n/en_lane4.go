@@ -55,6 +55,7 @@ var lane4Keys = Catalog{
 	"ckpt.beforeCSVImport":     "Before a CSV import",
 	"ckpt.beforeDocImport":     "Before importing %s from a document",
 	"ckpt.beforeReceiptImport": "Before importing a receipt",
+	"ckpt.beforeSync":          "Before syncing changes from another device",
 
 	// #57 — import dependability: preflight preview, why-matched duplicates,
 	// transfer-pair detection, richer summaries, per-run roll-back.
