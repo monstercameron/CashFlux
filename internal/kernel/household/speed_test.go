@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -96,5 +97,32 @@ func TestEachTransactionIsReadOnce(t *testing.T) {
 				t.Errorf("%s with %d people: %.1f allocations for each transaction, at most %.0f", name, people, each, most)
 			}
 		}
+	}
+}
+
+func TestHouseholdPageWarmMatchesColdAndInvalidates(t *testing.T) {
+	api, f := full(t, 3, 200, 15)
+	first, err := api.Page(t.Context(), household.View{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := api.Page(t.Context(), household.View{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(first, second) {
+		t.Fatal("warm Page differs from cold Page")
+	}
+	// Adding a transaction must invalidate cached worths.
+	kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{
+		ID: "extra", AccountID: "ap0", MemberID: "p0", Desc: "Bonus", Payee: "Job",
+		Amount: usd(100_000), Date: f.Today(), Source: domain.TxnSourceManual,
+	})
+	after, err := api.Page(t.Context(), household.View{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.Worth.Amount.Amount != first.Worth.Amount.Amount+100_000 {
+		t.Fatalf("after adding +100000: worth=%v, want %v", after.Worth.Amount, first.Worth.Amount.Amount+100_000)
 	}
 }

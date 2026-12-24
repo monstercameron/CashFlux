@@ -188,16 +188,7 @@ func (f *facts) countingIn(from, to time.Time) (*lookback.Book, lookback.By, err
 			f.bookFrom, f.bookTo = from, to
 		}
 	}
-	people := lookback.ByPerson(nil)
-	return f.book, func(t domain.Transaction, line counted.Line) []lookback.Part {
-		parts := slices.Clone(people(t, line))
-		for i := range parts {
-			if !f.has(parts[i].Key) {
-				parts[i].Key = ""
-			}
-		}
-		return parts
-	}, nil
+	return f.book, lookback.ByPerson(nil), nil
 }
 
 // flows returns one result for each period. The figures are those of the reports.
@@ -223,7 +214,7 @@ func (f *facts) flows(periods ...lookback.Period) ([]flows, error) {
 	for _, period := range periods {
 		one := flows{of: map[string]flow{}}
 		for _, side := range []lookback.Side{lookback.Out, lookback.In} {
-			if err := one.read(book, period, side, by, f.zero); err != nil {
+			if err := one.read(book, period, side, by, f.has, f.zero); err != nil {
 				return nil, err
 			}
 		}
@@ -232,37 +223,79 @@ func (f *facts) flows(periods ...lookback.Period) ([]flows, error) {
 	return out, nil
 }
 
-func (fs *flows) read(book *lookback.Book, period lookback.Period, side lookback.Side, by lookback.By, zero money.Money) error {
-	rows, err := book.Rows(period, side, by)
+func (fs *flows) read(book *lookback.Book, period lookback.Period, side lookback.Side, by lookback.By, has func(string) bool, zero money.Money) error {
+	amounts, missing, counts := map[string]money.Money{}, map[string]map[string]bool{}, map[string]int{}
+	err := book.Visit(period, side, func(entry lookback.Entry) error {
+		in := map[string]bool{}
+		if entry.NoRate {
+			ownAmt, err := entry.OwnAmount()
+			if err != nil {
+				return err
+			}
+			for _, line := range entry.Lines {
+				if line.Own.IsZero() {
+					continue
+				}
+				for _, part := range by(entry.Transaction, line) {
+					key := part.Key
+					if !has(key) {
+						key = ""
+					}
+					in[key] = true
+				}
+			}
+			for key := range in {
+				counts[key]++
+				if missing[key] == nil {
+					missing[key] = map[string]bool{}
+				}
+				missing[key][ownAmt.Currency] = true
+			}
+			return nil
+		}
+		for _, line := range entry.Lines {
+			amount := line.Value
+			if entry.Kind == counted.Spent {
+				var err error
+				if amount, err = amount.NegChecked(); err != nil {
+					return err
+				}
+			}
+			parts := by(entry.Transaction, line)
+			weights := make([]int64, len(parts))
+			for i, part := range parts {
+				weights[i] = part.Weight
+			}
+			shares, err := money.Allocate(amount.Amount, weights)
+			if err != nil {
+				return err
+			}
+			for i, share := range shares {
+				key := parts[i].Key
+				if !has(key) {
+					key = ""
+				}
+				if !line.Own.IsZero() {
+					in[key] = true
+				}
+				cur, ok := amounts[key]
+				if !ok {
+					cur = zero
+				}
+				sum, err := cur.Add(money.New(share, amount.Currency))
+				if err != nil {
+					return err
+				}
+				amounts[key] = sum
+			}
+		}
+		for key := range in {
+			counts[key]++
+		}
+		return nil
+	})
 	if err != nil {
 		return err
-	}
-	amounts := map[string]money.Money{}
-	for _, row := range rows {
-		if row.NoRate == "" {
-			amounts[row.Key] = row.Amount
-		}
-	}
-	missing, counts := map[string]map[string]bool{}, map[string]int{}
-	for _, entry := range book.Entries(period, side) {
-		in := map[string]bool{}
-		for _, line := range entry.Lines {
-			for _, part := range by(entry.Transaction, line) {
-				in[part.Key] = in[part.Key] || !line.Own.IsZero()
-			}
-		}
-		for key, any := range in {
-			if !any {
-				continue
-			}
-			counts[key]++
-			if missing[key] == nil {
-				missing[key] = map[string]bool{}
-			}
-			if entry.NoRate {
-				missing[key][entry.Own.Currency] = true
-			}
-		}
 	}
 	for key, count := range counts {
 		amount, ok := amounts[key]
