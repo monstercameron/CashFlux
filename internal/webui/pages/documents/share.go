@@ -190,17 +190,7 @@ func (l *list) takeShared(ctx context.Context, page documents.Page, hadParam boo
 			return err
 		}
 		if len(batch.Refused) > 0 {
-			texts := make([]string, 0, len(batch.Refused))
-			for _, ref := range batch.Refused {
-				texts = append(texts, sharedRefusalText(ctx, ref, page.Limits))
-			}
-			design.Use(ctx).Toasts.Show(widgets.Toast{
-				ID:       "share-refused",
-				Tone:     widgets.ToneDanger,
-				Text:     kit.Lit(strings.Join(texts, " ")),
-				Duration: -1,
-			})
-			_ = l.shared.Remove(ctx, nil, sharedRefusalIDs(batch.Refused))
+			l.showSharedRefusals(ctx, batch.Refused, page.Limits)
 		}
 		var failedIDs []string
 		for _, file := range batch.Files {
@@ -261,6 +251,20 @@ func (l *list) takeShared(ctx context.Context, page documents.Page, hadParam boo
 		a.sayErrors = true
 		a.lead(ctx, last, saved)
 	}
+}
+
+func (l *list) showSharedRefusals(ctx context.Context, refused []SharedRefusal, limits documents.Limits) {
+	texts := make([]string, 0, len(refused))
+	for _, ref := range refused {
+		texts = append(texts, sharedRefusalText(ctx, ref, limits))
+	}
+	design.Use(ctx).Toasts.Show(widgets.Toast{
+		ID:       "share-refused",
+		Tone:     widgets.ToneDanger,
+		Text:     kit.Lit(strings.Join(texts, " ")),
+		Duration: -1,
+	})
+	_ = l.shared.Remove(ctx, nil, sharedRefusalIDs(refused))
 }
 
 func isFinishedImport(err error) bool {
