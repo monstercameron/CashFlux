@@ -31,7 +31,7 @@ func TestCategoryDetailsAndMissingParity(t *testing.T) {
 		domain.Transaction{ID: "t4", AccountID: "chk", TransferAccountID: "arch", TransferGroupID: "xf1", Date: today, Amount: money.New(-5000, "USD")},
 		domain.Transaction{ID: "t4-to", AccountID: "arch", TransferAccountID: "chk", TransferGroupID: "xf1", Date: today, Amount: money.New(5000, "USD")},
 		domain.Transaction{ID: "t5", AccountID: "chk", CategoryID: "food", Date: today.AddDate(0, 0, 5), Amount: money.New(-9999, "USD")}, // future
-		domain.Transaction{ID: "t6", AccountID: "chf", CategoryID: "food", Date: today, Amount: money.New(-1500, "CHF")},                 // no rate
+		domain.Transaction{ID: "t6", AccountID: "chf", CategoryID: "food", Date: today, Amount: money.New(-1500, "CHF")},                  // no rate
 		domain.Transaction{ID: "t7", AccountID: "chk", CategoryID: "food", Date: today, Amount: money.New(-1000, "USD"), Splits: []domain.CategorySplit{
 			{CategoryID: "food", Amount: money.New(-600, "USD")},
 			{CategoryID: "groceries", Amount: money.New(-400, "USD")},
