@@ -77,15 +77,16 @@ type Routines struct {
 	unsynced bool
 	wait     time.Duration
 
-	mu      sync.Mutex
-	host    *apphost.Host
-	wanted  wanted
-	planned bool
-	waiting bool   // there is a timer for the debts that wait for sync
-	day     string // on which it last looked for everything
-	cleared string // the day on which the history was last cleared up
-	asking  bool
-	asked   time.Time // when the helpers were last let do what is due
+	mu          sync.Mutex
+	host        *apphost.Host
+	wanted      wanted
+	planned     bool
+	waiting     bool   // there is a timer for the debts that wait for sync
+	day         string // on which it last looked for everything
+	cleared     string // the day on which the history was last cleared up
+	filesTidied string // the day on which unused stored files were last tidied up
+	asking      bool
+	asked       time.Time // when the helpers were last let do what is due
 }
 
 // wanted is what has to be looked at.
@@ -204,10 +205,15 @@ func (r *Routines) want(w wanted) {
 func (r *Routines) watch() {
 	r.o.After(between, func() {
 		r.mu.Lock()
+		host := r.host
 		today := r.today()
+		filesPending := host != nil && r.filesTidied != today
 		waits := r.wanted != wanted{} || r.cleared != today
 		fresh := r.day != today
 		r.mu.Unlock()
+		if !waits && filesPending && host.Kernel.Files() != nil && host.Kernel.Allows(kernel.Automatic) {
+			waits = true
+		}
 		switch {
 		case fresh:
 			r.Look()
@@ -247,7 +253,7 @@ func (r *Routines) work(ctx context.Context) {
 	if r.o.Saving.Elsewhere(ctx) != nil || r.o.Saving.Save(ctx) != nil || !r.free() {
 		return
 	}
-	now, tidy := r.take()
+	now, tidy, tidyFiles, today := r.take()
 	may := r.host.Kernel.Allows(kernel.Automatic)
 	if now.all && may {
 		r.everything(ctx)
@@ -265,22 +271,33 @@ func (r *Routines) work(ctx context.Context) {
 		}
 	}
 	// Nobody is told of something that is not saved. The Keeper tries again by itself.
-	if r.o.Saving.Save(ctx) == nil && len(raised.New) > 0 && r.o.Raised != nil {
+	saved := r.o.Saving.Save(ctx) == nil
+	if saved && len(raised.New) > 0 && r.o.Raised != nil {
 		r.o.Raised(ctx, raised)
+	}
+	// Delete unused file contents only after every change (including TrimHistory) is saved to disk.
+	if saved && tidyFiles && may && r.free() {
+		r.tidyFiles(ctx, today)
 	}
 }
 
-// take returns what is wanted and whether the history is to be cleared up. That comes once a day, and not
-// together with everything else, which is when the app opens.
-func (r *Routines) take() (now wanted, tidy bool) {
+// take returns what is wanted and whether the history and unused stored files are to be cleared up.
+// Both come once a day, and not together with everything else, which is when the app opens.
+func (r *Routines) take() (now wanted, tidy, tidyFiles bool, today string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	today := r.today()
+	today = r.today()
 	now, r.wanted = r.wanted, wanted{}
+	hasFiles := r.host != nil && r.host.Kernel.Files() != nil
 	if now.all {
 		r.day = today
-	} else if r.day == today && r.cleared != today {
-		r.cleared, tidy = today, true
+	} else if r.day == today {
+		if r.cleared != today {
+			r.cleared, tidy = today, true
+		}
+		if hasFiles && r.filesTidied != today {
+			tidyFiles = true
+		}
 	}
-	return now, tidy
+	return now, tidy, tidyFiles, today
 }

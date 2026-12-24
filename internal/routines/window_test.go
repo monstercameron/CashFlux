@@ -78,6 +78,7 @@ type computer struct {
 	timers  []*timer
 	taken   map[string]bool // what a window is at work on
 	service *service
+	files   kernel.Files // optional file store shared across windows
 }
 
 // service is the AI service that the windows can reach.
@@ -226,7 +227,11 @@ func (c *computer) closed(t *testing.T) *window {
 	observers := []kernel.Observer{w.keeper, w.own}
 	w.home = device.New(app, device.Options{Drawer: place, Observers: observers})
 	w.copies.home = w.home
-	w.host, err = apphost.New(app, apphost.Options{Observers: observers, Settings: w.home, AI: c.service, Keep: w.keep})
+	opts := apphost.Options{Observers: observers, Settings: w.home, AI: c.service, Keep: w.keep}
+	if c.files != nil {
+		opts.Files, opts.Save = c.files, w.keeper.Save
+	}
+	w.host, err = apphost.New(app, opts)
 	ok(t, err)
 	return w
 }
