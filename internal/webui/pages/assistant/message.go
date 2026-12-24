@@ -38,9 +38,13 @@ func (p *page) messages(ctx context.Context) rx.Getter[[]widgets.ConversationMes
 		if !p.isOpen(t) {
 			return nil
 		}
+		streaming := p.comingID.Get(t)
 		out := make([]widgets.ConversationMessage, len(now.Messages))
 		for i := range now.Messages {
-			m := p.message(t, now.Messages[i].ID)
+			m := now.Messages[i]
+			if m.ID == streaming {
+				m.By, m.State = assistant.ByService, arriving
+			}
 			entry := widgets.ConversationMessage{ID: entryID(m), Role: widgets.ConversationAssistant, Content: p.plain(ctx, m), Status: widgets.ConversationComplete}
 			switch {
 			case m.By == assistant.ByPerson:
@@ -54,7 +58,7 @@ func (p *page) messages(ctx context.Context) rx.Getter[[]widgets.ConversationMes
 			}
 			entry.Render = func(ctx context.Context) h.Node { return p.draw(ctx, m.ID) }
 			if m.By == assistant.ByPerson {
-				entry.Menu, entry.Actions = p.questionMenu(ctx, m.ID), p.questionActions(t, m.ID)
+				entry.Menu, entry.Actions = p.questionMenu(ctx, m.ID), p.questionActions(t, m.ID, streaming)
 			} else if m.State != arriving {
 				entry.Note = kit.Lit(author(ctx, m, now.Conversation))
 				entry.Actions = p.answerActions(ctx, m)
@@ -77,8 +81,8 @@ func (p *page) questionMenu(ctx context.Context, id string) []widgets.MenuEntry 
 }
 
 // questionActions is the way out while a question is being changed.
-func (p *page) questionActions(t *rx.Track, id string) []widgets.Action {
-	if p.replaces.Get(t) != id || p.coming.Get(t).id != "" {
+func (p *page) questionActions(t *rx.Track, id, streaming string) []widgets.Action {
+	if p.replaces.Get(t) != id || streaming != "" {
 		return nil
 	}
 	return []widgets.Action{{ID: "edit-stop", Label: kit.Msg("web.assistant.edit.stop"), OnClick: func() { p.replaces.Set(""); p.draft.Set("") }}}
