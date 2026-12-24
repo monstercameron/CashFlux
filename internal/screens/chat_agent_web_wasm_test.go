@@ -7,6 +7,7 @@ package screens
 import (
 	"encoding/json"
 	"io"
+	"os"
 	"strings"
 	"syscall/js"
 	"testing"
@@ -14,6 +15,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/ai"
 	"github.com/monstercameron/CashFlux/internal/aicontext"
 	"github.com/monstercameron/CashFlux/internal/appstate"
+	"github.com/monstercameron/CashFlux/internal/browserstore"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/toolperm"
 	"github.com/monstercameron/CashFlux/internal/uistate"
@@ -87,6 +89,42 @@ func withWebSearchOptIn(t *testing.T, allowed bool) {
 	t.Cleanup(func() { uistate.SetWebSearchAllowed(prev) })
 }
 
+// withDurableWebSearchKey ensures encrypted durable storage is open in Node
+// (where IndexedDB is absent by default) and saves key through production
+// PersistWebSearchKey so tests exercise the real durable credential path.
+func withDurableWebSearchKey(t *testing.T, key string) {
+	t.Helper()
+	if !browserstore.Durable() {
+		if !js.Global().Get("process").Truthy() {
+			t.Fatal("durable web search key test requires isolated Node IndexedDB fixture")
+		}
+		if !js.Global().Get("crypto").Truthy() || !js.Global().Get("crypto").Get("subtle").Truthy() {
+			js.Global().Set("crypto", js.Global().Get("require").Invoke("node:crypto").Get("webcrypto"))
+		}
+		if !js.Global().Get("indexedDB").Truthy() {
+			script, err := os.ReadFile("../localdb/testdata/fake_indexeddb.js")
+			if err != nil {
+				t.Fatal(err)
+			}
+			js.Global().Call("eval", string(script))
+		}
+		browserstore.Init()
+	}
+	if err := browserstore.InitError(); err != nil {
+		t.Fatalf("browserstore.InitError() = %v", err)
+	}
+	if !browserstore.Durable() {
+		t.Fatal("test fixture has no durable browserstore backend")
+	}
+	old := uistate.LoadWebSearchKey()
+	uistate.PersistWebSearchKey(key)
+	browserstore.Barrier()
+	t.Cleanup(func() {
+		uistate.PersistWebSearchKey(old)
+		browserstore.Barrier()
+	})
+}
+
 func TestWebLookupToolsDefaultOffAndBlockedInAggregatesOnly(t *testing.T) {
 	stubBudgetRowBrowser(t)
 	app, err := appstate.New(io.Discard, false)
@@ -147,9 +185,8 @@ func TestWebLookupFetchRejectsRedirectsAndScopesCredentials(t *testing.T) {
 		appstate.Default = oldDefault
 		_ = app.Store().Close()
 	})
+	withDurableWebSearchKey(t, "reader-secret-token")
 	withWebSearchOptIn(t, true)
-	uistate.PersistWebSearchKey("reader-secret-token")
-	t.Cleanup(func() { uistate.PersistWebSearchKey("") })
 
 	var rejectNext bool
 	calls := stubWebFetch(t, func(rec recordedWebFetch) (string, bool) {
@@ -199,9 +236,8 @@ func TestWebLookupFetchRejectsRedirectsAndScopesCredentials(t *testing.T) {
 
 func TestInsightsWebLookupRequiresPerRequestConfirmation(t *testing.T) {
 	_, f, composer, callbacks := setupInsightsLifecycle(t)
+	withDurableWebSearchKey(t, "reader-secret-token")
 	withWebSearchOptIn(t, true)
-	uistate.PersistWebSearchKey("reader-secret-token")
-	t.Cleanup(func() { uistate.PersistWebSearchKey("") })
 
 	calls := stubWebFetch(t, func(rec recordedWebFetch) (string, bool) {
 		if strings.Contains(rec.url, "api.duckduckgo.com") {
@@ -280,10 +316,8 @@ func webTool(t *testing.T, name string) chatTool {
 }
 
 func TestWebToolsSendWhatTheCardShowsAndTheKeyOnlyToThePageReader(t *testing.T) {
+	withDurableWebSearchKey(t, "search-key")
 	withWebSearchOptIn(t, true)
-	old := uistate.LoadWebSearchKey()
-	uistate.PersistWebSearchKey("search-key")
-	t.Cleanup(func() { uistate.PersistWebSearchKey(old) })
 	if uistate.LoadWebSearchKey() != "search-key" {
 		t.Fatal("the test could not save a search key")
 	}
