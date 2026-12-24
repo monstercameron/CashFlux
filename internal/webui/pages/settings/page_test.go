@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -748,18 +749,18 @@ func TestKeptWhenSpaceRunsLow(t *testing.T) {
 func TestDeviceOfflineSentenceUpdatesAndBeforeCopyRow(t *testing.T) {
 	offline := rx.New("notYet")
 	beforeAt := rx.New(time.Date(2026, time.December, 20, 14, 30, 0, 0, time.UTC))
-	checks := 0
+	var checks atomic.Int32
 	s := webuitest.New(t).Open(t, "/settings", "/settings?view=data", func(ctx context.Context, rc *router.Context) h.Node {
 		return page.PageWith(page.WholeExample(), page.Device{
 			Offline:      offline.Get,
-			CheckOffline: func(context.Context) { checks++ },
+			CheckOffline: func(context.Context) { checks.Add(1) },
 			Before:       beforeAt.Get,
 		})(ctx, rc)
 	}, page.Copy)
 	s.WaitFor("initial sentence", has(s, "Your browser has not promised to keep your data when space runs low, and CashFlux is not ready to start without a network yet."))
 	s.WaitFor("before copy row", has(s, "Copy from before the switch"))
 	s.WaitFor("before copy detail", has(s, "Kept on this device in this browser's storage, separate from your current household"))
-	s.WaitFor("checked offline on open", func() bool { return checks > 0 })
+	s.WaitFor("checked offline on open", func() bool { return checks.Load() > 0 })
 
 	offline.Set("yes")
 	s.WaitFor("updated offline sentence", has(s, "Your browser has not promised to keep your data when space runs low, and CashFlux is ready to start without a network."))
