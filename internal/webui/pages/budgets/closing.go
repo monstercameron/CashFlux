@@ -30,7 +30,6 @@ func (p *plan) closing(ctx context.Context) h.Node {
 	}
 	return design.Record(ctx, design.RecordOpts{
 		Answer: func(t *rx.Track) []design.Sentence { return ended(open(t).closing) },
-		Close:  p.close,
 		Sections: []design.Section{
 			section("over", func(c budgets.Closing) bool { return len(c.Over) > 0 }, p.closeOver),
 			section("left", func(c budgets.Closing) bool { return c.Left.Amount.IsPositive() }, p.closeLeft),

@@ -15,6 +15,7 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets/glyph"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
@@ -45,6 +46,7 @@ func (p *plan) buttons(why budgets.Why) buttons {
 func (p *plan) budget(ctx context.Context) h.Node {
 	open := p.follow(ctx)
 	now := func(t *rx.Track) budgets.Why { return open(t).why }
+	phone := design.DrawerNarrow(ctx)
 	section := func(key string, when func(budgets.Why) bool, body func(context.Context, rx.Getter[budgets.Why]) h.Node) design.Section {
 		return design.Section{
 			Title: kit.Msg("web.budgets.open." + key), When: func(t *rx.Track) bool { return when(now(t)) },
@@ -57,12 +59,17 @@ func (p *plan) budget(ctx context.Context) h.Node {
 			Answer: func(t *rx.Track) []design.Sentence { return p.story(ctx, now(t)) },
 			Sections: []design.Section{
 				section("now", known, p.thisPeriod),
-				section("shops", func(why budgets.Why) bool { return len(why.Shops) > 0 }, p.shops),
-				section("bills", func(why budgets.Why) bool { return len(why.Line.Bills) > 0 }, p.bills),
-				section("earlier", func(why budgets.Why) bool { return len(why.Earlier) > 0 }, p.earlier),
+				{
+					Title:  kit.Msg("web.budgets.open.shops"),
+					Action: p.shopsAction(ctx, now),
+					When:   func(t *rx.Track) bool { return len(now(t).Shops) > 0 },
+					Body:   func(ctx context.Context) h.Node { return p.shops(ctx, now, phone) },
+				},
+				section("bills", func(why budgets.Why) bool { return len(why.Line.Bills) > 0 }, func(ctx context.Context, now rx.Getter[budgets.Why]) h.Node { return p.bills(ctx, now, phone) }),
+				section("earlier", func(why budgets.Why) bool { return len(why.Earlier) > 0 }, func(ctx context.Context, now rx.Getter[budgets.Why]) h.Node { return p.earlier(ctx, now, phone) }),
 				section("about", func(budgets.Why) bool { return true }, p.about),
 			},
-			More: p.rarer(can), Close: p.close,
+			More: p.rarer(can),
 		}
 		edit := widgets.Action{ID: "edit", Label: kit.Msg("web.budgets.open.edit"), OnClick: func() { p.open(panel{verb: editVerb, id: can.id}) }}
 		move := widgets.Action{ID: "move", Label: kit.Msg("web.budgets.row.move"), OnClick: func() { p.open(panel{verb: coverVerb, id: can.id}) }}
@@ -122,15 +129,15 @@ func (p *plan) cause(ctx context.Context, why budgets.Why) []design.Sentence {
 }
 
 // fact is a line of a list of facts.
-func fact(key, value string) widgets.Description {
-	return widgets.Description{Term: kit.Msg("web.budgets." + key), Value: kit.Lit(value)}
+func fact(key, value string) design.FactItem {
+	return design.FactItem{Term: kit.Msg("web.budgets." + key), Value: value}
 }
 
 // facts draws a list of facts anew when one of them changes.
-func facts(now rx.Getter[budgets.Why], of func(context.Context, budgets.Why) []widgets.Description) func(context.Context) h.Node {
+func facts(now rx.Getter[budgets.Why], of func(context.Context, budgets.Why) []design.FactItem) func(context.Context) h.Node {
 	return func(ctx context.Context) h.Node {
 		return h.Key(func(t *rx.Track) string { return fmt.Sprint(now(t)) }, func(ctx context.Context, _ string) h.Node {
-			return widgets.Descriptions(ctx, widgets.DescriptionsOpts{Inline: true, Items: of(ctx, now(rx.Untracked()))})
+			return design.Facts(ctx, of(ctx, now(rx.Untracked())))
 		})
 	}
 }
@@ -149,9 +156,9 @@ func (p *plan) thisPeriod(ctx context.Context, now rx.Getter[budgets.Why]) h.Nod
 }
 
 // amounts are the parts of what a budget allows. One that is only its set amount shows just that.
-func amounts(ctx context.Context, why budgets.Why) []widgets.Description {
+func amounts(_ context.Context, why budgets.Why) []design.FactItem {
 	line := why.Line
-	out := []widgets.Description{fact("open.base", design.FullAmount(line.Base))}
+	out := []design.FactItem{fact("open.base", design.FullAmount(line.Base))}
 	add := func(key string, amount money.Money) {
 		if !amount.IsZero() {
 			out = append(out, fact(key, design.FullAmount(amount)))
@@ -166,73 +173,150 @@ func amounts(ctx context.Context, why budgets.Why) []widgets.Description {
 	return out
 }
 
-func (p *plan) shops(ctx context.Context, now rx.Getter[budgets.Why]) h.Node {
-	return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
-		func(ctx context.Context) h.Node {
-			return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.budgets.open.shops"), Plain: true, Rows: func(t *rx.Track) []design.Row {
-				var out []design.Row
-				for i, shop := range now(t).Shops {
-					name := shop.Name
-					if name == "" {
-						name = i18n.T(ctx, "web.budgets.open.nameless")
-					}
-					out = append(out, design.Row{ID: strconv.Itoa(i), Title: name, Total: &kernel.Total{Amount: shop.Amount},
-						Facts: []design.Fact{{Text: i18n.T(ctx, "web.budgets.open.latest", i18n.Str("day", design.Day(ctx, shop.Last, p.kernel.Today())))}}})
+func (p *plan) shopsAction(ctx context.Context, now rx.Getter[budgets.Why]) *widgets.Action {
+	line := now(rx.Untracked()).Line
+	action := &widgets.Action{
+		ID:      "all-transactions",
+		Variant: kit.Ghost,
+		Href:    pageOf("/transactions", "budget", line.ID, "from", line.From.Format(time.DateOnly), "to", line.To.Format(time.DateOnly)),
+		Label: kit.Fn(func(t *rx.Track) string {
+			count := now(t).Payments
+			return i18n.Plural(ctx, "web.budgets.open.all", float64(count), i18n.Int("count", count))
+		}),
+	}
+	if now(rx.Untracked()).Payments == 1 {
+		// actSigns matches "All ..." but not singular "The transaction".
+		action.Leading = func(ctx context.Context) h.Node {
+			return glyph.Glyph(ctx, glyph.Opts{Symbol: glyph.ArrowRight, Decorative: true, Inline: true, Anim: glyph.AnimSpecial, Trigger: glyph.OnHover})
+		}
+	}
+	return action
+}
+
+func (p *plan) shops(ctx context.Context, now rx.Getter[budgets.Why], phone rx.Getter[bool]) h.Node {
+	rows := func(asTable bool) rx.Getter[[]design.Row] {
+		return func(t *rx.Track) []design.Row {
+			var out []design.Row
+			for i, shop := range now(t).Shops {
+				name := shop.Name
+				if name == "" {
+					name = i18n.T(ctx, "web.budgets.open.nameless")
 				}
-				return out
-			}})
+				factText := i18n.T(ctx, "web.budgets.open.latest", i18n.Str("day", design.Day(ctx, shop.Last, p.kernel.Today())))
+				if asTable {
+					factText = design.DayAlone(ctx, shop.Last, p.kernel.Today())
+				}
+				out = append(out, design.Row{ID: strconv.Itoa(i), Title: name, Total: &kernel.Total{Amount: shop.Amount},
+					Facts: []design.Fact{{Text: factText}}})
+			}
+			return out
+		}
+	}
+	return h.IfElse(phone,
+		func(ctx context.Context) h.Node {
+			return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.budgets.open.shops"), Plain: true, Rows: rows(false)})
 		},
 		func(ctx context.Context) h.Node {
-			line := now(rx.Untracked()).Line
-			return kit.Link(ctx, kit.LinkOpts{
-				Href: pageOf("/transactions", "budget", line.ID, "from", line.From.Format(time.DateOnly), "to", line.To.Format(time.DateOnly)),
-				Label: kit.Fn(func(t *rx.Track) string {
-					count := now(t).Payments
-					return i18n.Plural(ctx, "web.budgets.open.all", float64(count), i18n.Int("count", count))
-				}),
+			return design.RecordTable(ctx, design.RecordTableOpts{
+				Plain: true,
+				Label: kit.Msg("web.budgets.open.shops"),
+				Rows:  rows(true),
+				Columns: []design.RecordColumn{
+					{ID: "shop", Title: kit.Msg("web.budgets.col.shop"), Part: design.NamePart},
+					{ID: "latest", Title: kit.Msg("web.budgets.col.latest"), Part: design.FactPart, Fact: 0},
+					{ID: "amount", Title: kit.Msg("web.budgets.col.amount"), Part: design.FigurePart},
+				},
 			})
+		})
+}
+
+func (p *plan) bills(ctx context.Context, now rx.Getter[budgets.Why], phone rx.Getter[bool]) h.Node {
+	rows := func(asTable bool) rx.Getter[[]design.Row] {
+		return func(t *rx.Track) []design.Row {
+			var out []design.Row
+			for i, bill := range now(t).Line.Bills {
+				row := design.Row{ID: strconv.Itoa(i), Title: bill.Name, Href: pageOf("/recurring", design.OpenKey, bill.RecurringID), Total: &kernel.Total{Amount: bill.Amount}}
+				if asTable {
+					row.Facts = []design.Fact{{Text: design.DayAlone(ctx, bill.Due, p.kernel.Today())}}
+					if bill.SetAside {
+						row.Note = i18n.T(ctx, "web.budgets.open.setAside")
+					}
+				} else {
+					row.Facts = []design.Fact{{Text: i18n.T(ctx, "web.budgets.open.due", i18n.Str("day", design.Day(ctx, bill.Due, p.kernel.Today())))}}
+					if bill.SetAside {
+						row.Facts = append(row.Facts, design.Fact{Text: i18n.T(ctx, "web.budgets.open.setAside")})
+					}
+				}
+				out = append(out, row)
+			}
+			return out
+		}
+	}
+	return h.IfElse(phone,
+		func(ctx context.Context) h.Node {
+			return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.budgets.open.bills"), Plain: true, Rows: rows(false)})
 		},
-	}})
+		func(ctx context.Context) h.Node {
+			return design.RecordTable(ctx, design.RecordTableOpts{
+				Plain: true,
+				Label: kit.Msg("web.budgets.open.bills"),
+				Rows:  rows(true),
+				Columns: []design.RecordColumn{
+					{ID: "bill", Title: kit.Msg("web.budgets.col.bill"), Part: design.NamePart},
+					{ID: "due", Title: kit.Msg("web.budgets.col.due"), Part: design.FactPart, Fact: 0},
+					{ID: "amount", Title: kit.Msg("web.budgets.col.amount"), Part: design.FigurePart},
+				},
+			})
+		})
 }
 
-func (p *plan) bills(ctx context.Context, now rx.Getter[budgets.Why]) h.Node {
-	return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.budgets.open.bills"), Plain: true, Rows: func(t *rx.Track) []design.Row {
-		var out []design.Row
-		for i, bill := range now(t).Line.Bills {
-			row := design.Row{ID: strconv.Itoa(i), Title: bill.Name, Href: pageOf("/recurring", design.OpenKey, bill.RecurringID), Total: &kernel.Total{Amount: bill.Amount},
-				Facts: []design.Fact{{Text: i18n.T(ctx, "web.budgets.open.due", i18n.Str("day", design.Day(ctx, bill.Due, p.kernel.Today())))}}}
-			if bill.SetAside {
-				row.Facts = append(row.Facts, design.Fact{Text: i18n.T(ctx, "web.budgets.open.setAside")})
+func (p *plan) earlier(ctx context.Context, now rx.Getter[budgets.Why], phone rx.Getter[bool]) h.Node {
+	rows := func(asTable bool) rx.Getter[[]design.Row] {
+		return func(t *rx.Track) []design.Row {
+			why := now(t)
+			var out []design.Row
+			for i, past := range why.Earlier {
+				spent, limit := design.AmountText(past.Spent), design.AmountText(past.Limit)
+				row := design.Row{ID: strconv.Itoa(i), Title: p.span(ctx, why.Line.Period, past)}
+				if asTable {
+					row.Facts = []design.Fact{{Text: spent}, {Text: limit}}
+				} else {
+					row.Detail = i18n.T(ctx, "web.budgets.row.of.monthly", i18n.Str("spent", spent), i18n.Str("limit", limit))
+				}
+				key, amount := "left", past.Left
+				switch {
+				case why.Line.Saving && amount.IsPositive():
+					key = "short"
+				case why.Line.Saving:
+					key = "reached"
+				case amount.IsZero():
+					key = "used"
+				case amount.IsNegative():
+					key, amount, row.Tone = "over", amount.Abs(), design.Bad
+				}
+				row.Reading = i18n.T(ctx, "web.budgets.row."+key, i18n.Str("amount", design.AmountText(amount)))
+				out = append(out, row)
 			}
-			out = append(out, row)
+			return out
 		}
-		return out
-	}})
-}
-
-func (p *plan) earlier(ctx context.Context, now rx.Getter[budgets.Why]) h.Node {
-	return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.budgets.open.earlier"), Plain: true, Rows: func(t *rx.Track) []design.Row {
-		why := now(t)
-		var out []design.Row
-		for i, past := range why.Earlier {
-			row := design.Row{ID: strconv.Itoa(i), Title: p.span(ctx, why.Line.Period, past), Detail: i18n.T(ctx, "web.budgets.row.of.monthly",
-				i18n.Str("spent", design.AmountText(past.Spent)), i18n.Str("limit", design.AmountText(past.Limit)))}
-			key, amount := "left", past.Left
-			switch {
-			case why.Line.Saving && amount.IsPositive():
-				key = "short"
-			case why.Line.Saving:
-				key = "reached"
-			case amount.IsZero():
-				key = "used"
-			case amount.IsNegative():
-				key, amount, row.Tone = "over", amount.Abs(), design.Bad
-			}
-			row.Reading = i18n.T(ctx, "web.budgets.row."+key, i18n.Str("amount", design.AmountText(amount)))
-			out = append(out, row)
-		}
-		return out
-	}})
+	}
+	return h.IfElse(phone,
+		func(ctx context.Context) h.Node {
+			return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.budgets.open.earlier"), Plain: true, Rows: rows(false)})
+		},
+		func(ctx context.Context) h.Node {
+			return design.RecordTable(ctx, design.RecordTableOpts{
+				Plain: true,
+				Label: kit.Msg("web.budgets.open.earlier"),
+				Rows:  rows(true),
+				Columns: []design.RecordColumn{
+					{ID: "period", Title: kit.Msg("web.budgets.col.period"), Part: design.NamePart},
+					{ID: "spent", Title: kit.Msg("web.budgets.col.spent"), Part: design.FactPart, Fact: 0, Numeric: true},
+					{ID: "limit", Title: kit.Msg("web.budgets.col.limit"), Part: design.FactPart, Fact: 1, Numeric: true},
+					{ID: "left", Title: kit.Msg("web.budgets.col.left"), Part: design.FigurePart},
+				},
+			})
+		})
 }
 
 // span names the days of a period: a month by its name, others from their first to their last day.
