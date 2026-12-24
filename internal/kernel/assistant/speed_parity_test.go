@@ -22,8 +22,8 @@ func TestBalancesThroughDaysMatchesReference(t *testing.T) {
 	}
 	txns := []domain.Transaction{
 		{ID: "t1", AccountID: "chk", Date: d(1, 5), Amount: money.New(-1000, "USD")},
-		{ID: "t2", AccountID: "chk", Date: d(2, 10), Amount: money.New(2500, "USD")},          // refund / deposit
-		{ID: "t3", AccountID: "chk", Date: d(2, 10), Amount: money.New(-500, "USD")},           // equal date
+		{ID: "t2", AccountID: "chk", Date: d(2, 10), Amount: money.New(2500, "USD")}, // refund / deposit
+		{ID: "t3", AccountID: "chk", Date: d(2, 10), Amount: money.New(-500, "USD")}, // equal date
 		{ID: "t4", AccountID: "chk", Date: d(3, 1), TransferAccountID: "arch", Amount: money.New(-2000, "USD")},
 		{ID: "t5", AccountID: "arch", Date: d(3, 1), TransferAccountID: "chk", Amount: money.New(2000, "USD")},
 		{ID: "t6", AccountID: "chk", Date: d(4, 15), Amount: money.New(-300, "USD"), Splits: []domain.CategorySplit{{CategoryID: "a", Amount: money.New(-300, "USD")}}},
