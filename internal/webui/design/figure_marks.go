@@ -172,7 +172,7 @@ func (l *linePicture) drops() h.Node {
 	if l.Drops == nil {
 		return h.Fragment()
 	}
-	return h.ForSlice(l.falls, func(f fall) string { return f.id }, func(a, b fall) bool { return a == b }, func(ctx context.Context, item rx.Read[fall], _ rx.Read[int]) h.Node {
+	return h.ForSlice(l.fallsOf, func(f fall) string { return f.id }, func(a, b fall) bool { return a == b }, func(ctx context.Context, item rx.Read[fall], _ rx.Read[int]) h.Node {
 		v := visitOf(ctx)
 		first := v.first("drop " + item.Peek().id)
 		return h.Div(layerStyle.Sheet(), placedStyle.Sheet(), h.Aria("hidden", "true"), h.Data("drop", item.Peek().id),
@@ -194,7 +194,16 @@ func (l *linePicture) drops() h.Node {
 
 // falls puts the payments of a day into one drop, and what comes in into another.
 func (l *linePicture) falls(t *rx.Track) []fall {
-	line, s, place := l.Line(t), l.scaleOf(t), l.across(t)
+	line, s, place := l.Line(t), l.scale(t), l.across(t)
+	var dropsByDay map[dayKey][]LineDrop
+	if l.Drops != nil {
+		all := l.Drops(t)
+		dropsByDay = make(map[dayKey][]LineDrop, len(all))
+		for _, d := range all {
+			k := keyOfDay(d.Day)
+			dropsByDay[k] = append(dropsByDay[k], d)
+		}
+	}
 	var out []fall
 	largest, before := 0.0, 0.0
 	if l.stepped() {
@@ -202,7 +211,7 @@ func (l *linePicture) falls(t *rx.Track) []fall {
 	}
 	for i, p := range line {
 		paid, came := 0.0, 0.0
-		for _, drop := range l.dropsOn(t, p.Day) {
+		for _, drop := range dropsByDay[keyOfDay(p.Day)] {
 			if amount := math.Abs(PlotValue(drop.Amount)); drop.Comes {
 				came += amount
 			} else {
@@ -210,7 +219,8 @@ func (l *linePicture) falls(t *rx.Track) []fall {
 			}
 		}
 		now := PlotValue(p.Amount)
-		at := fall{id: dayID(p.Day), day: dayID(p.Day), x: place(p.Day, i), from: s.down(before), to: s.down(now), big: paid}
+		id := dayID(p.Day)
+		at := fall{id: id, day: id, x: place(p.Day, i), from: s.down(before), to: s.down(now), big: paid}
 		if paid > 0 {
 			out = append(out, at)
 		}
@@ -233,7 +243,7 @@ type spotter func(t *rx.Track, id string) (x, y float64, found bool)
 // spot is where a day's amount lies on the drawing.
 func (l *linePicture) spot(t *rx.Track, day string) (x, y float64, found bool) {
 	past := l.before(t)
-	line, s, place := append(slices.Clone(past), l.known(t)...), l.scaleOf(t), l.across(t)
+	line, s, place := append(slices.Clone(past), l.known(t)...), l.scale(t), l.across(t)
 	i := slices.IndexFunc(line, func(p DayAmount) bool { return dayID(p.Day) == day })
 	if i < 0 {
 		return 0, 0, false
@@ -265,9 +275,9 @@ func (l *linePicture) mark(context.Context, *stage) h.Node {
 	return h.If(func(t *rx.Track) bool { return l.Mark(t) != nil }, func(ctx context.Context) h.Node {
 		return h.Div(layerStyle.Sheet(), placedStyle.Sheet(), h.Aria("hidden", "true"), placed(x, y), appears(ctx, "mark"),
 			h.Div(markPoint.Sheet(), h.Div(dotStyle.Sheet(), tone),
-				h.Span(markText.Sheet(), tone, h.BindAttr("data-wide", func(t *rx.Track) string { side, _ := l.beside(t, widePrint); return string(side) }),
-					h.BindAttr("data-mid", func(t *rx.Track) string { side, _ := l.beside(t, midPrint); return string(side) }),
-					h.BindAttr("data-small", func(t *rx.Track) string { side, _ := l.beside(t, smallPrint); return string(side) }),
+				h.Span(markText.Sheet(), tone, h.BindAttr("data-wide", func(t *rx.Track) string { side, _ := l.markAt(t, widePrint); return string(side) }),
+					h.BindAttr("data-mid", func(t *rx.Track) string { side, _ := l.markAt(t, midPrint); return string(side) }),
+					h.BindAttr("data-small", func(t *rx.Track) string { side, _ := l.markAt(t, smallPrint); return string(side) }),
 					css.BindProp("--back", func(t *rx.Track) string { return "-" + percent(x(t)) }),
 					h.Text(func(t *rx.Track) string { return newest(l.Mark(t)).Text }))))
 	})

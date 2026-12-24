@@ -92,8 +92,25 @@ func LinePicture(o LineOpts) Picture {
 
 type linePicture struct {
 	LineOpts
-	words context.Context       // the language of the frame
-	named rx.Getter[namePlaces] // where the names stand, worked out once while it is drawn
+	words  context.Context       // the language of the frame
+	named  rx.Getter[namePlaces] // where the names stand, worked out once while it is drawn
+	scaled rx.Getter[scale]      // scaleOf, worked out once while it is drawn
+	falled rx.Getter[[]fall]     // falls, worked out once while it is drawn
+	marked rx.Getter[markPlaces] // beside for wide/mid/small, worked out once while it is drawn
+}
+
+func (l *linePicture) scale(t *rx.Track) scale {
+	if l.scaled != nil {
+		return l.scaled(t)
+	}
+	return l.scaleOf(t)
+}
+
+func (l *linePicture) fallsOf(t *rx.Track) []fall {
+	if l.falled != nil {
+		return l.falled(t)
+	}
+	return l.falls(t)
 }
 
 // dayIDLayout is how the id of a day is written.
@@ -162,12 +179,14 @@ func (l *linePicture) place(i, n int) float64 {
 	return float64(i) / float64(max(n-1, 1))
 }
 
-// dropsOn returns what is paid and what comes in on a day.
-func (l *linePicture) dropsOn(t *rx.Track, day time.Time) []LineDrop {
-	if l.Drops == nil {
-		return nil
+func (l *linePicture) otherOn(t *rx.Track, day time.Time) *money.Money {
+	k := keyOfDay(day)
+	for _, p := range l.Other(t) {
+		if keyOfDay(p.Day) == k {
+			return &p.Amount
+		}
 	}
-	return slices.DeleteFunc(slices.Clone(l.Drops(t)), func(d LineDrop) bool { return dayID(d.Day) != dayID(day) })
+	return nil
 }
 
 func (l *linePicture) parts(t *rx.Track) []PicturePart {
@@ -257,15 +276,6 @@ func (l *linePicture) written(m money.Money) string {
 		return Whole(m)
 	}
 	return FullAmount(m)
-}
-
-func (l *linePicture) otherOn(t *rx.Track, day time.Time) *money.Money {
-	for _, p := range l.Other(t) {
-		if dayID(p.Day) == dayID(day) {
-			return &p.Amount
-		}
-	}
-	return nil
 }
 
 func (l *linePicture) rangeOn(t *rx.Track, day time.Time) *DayRange {
@@ -408,9 +418,21 @@ func (l *linePicture) keeping(t *rx.Track) float64 {
 	return PlotValue(l.Keep(t))
 }
 
+// otherByDay indexes Other by day keeping the first entry per day (matching otherOn).
+func otherByDay(points []DayAmount) map[dayKey]money.Money {
+	out := make(map[dayKey]money.Money, len(points))
+	for _, p := range points {
+		k := keyOfDay(p.Day)
+		if _, exists := out[k]; !exists {
+			out[k] = p.Amount
+		}
+	}
+	return out
+}
+
 // outline is a line as numbers, x and y in turn, from 0 to 1. They can glide to those of another.
 func (l *linePicture) outline(t *rx.Track, points []DayAmount, stepped bool) []float64 {
-	s, place := l.scaleOf(t), l.across(t)
+	s, place := l.scale(t), l.across(t)
 	var out []float64
 	y := 0.0
 	if stepped {
@@ -443,14 +465,15 @@ func (l *linePicture) otherWay(t *rx.Track) []float64 {
 // gap is the outline of the space between the two lines, of the part where Line is above the other
 // or of the part where it is below. Where it is neither the two edges lie on each other.
 func (l *linePicture) gap(t *rx.Track, above bool) []float64 {
-	s, place := l.scaleOf(t), l.across(t)
+	s, place := l.scale(t), l.across(t)
+	others := otherByDay(l.Other(t))
 	var out, back []float64
 	for i, p := range l.Line(t) {
-		other := l.otherOn(t, p.Day)
-		if other == nil {
+		theirsMoney, ok := others[keyOfDay(p.Day)]
+		if !ok {
 			continue
 		}
-		x, own, theirs := place(p.Day, i), PlotValue(p.Amount), PlotValue(*other)
+		x, own, theirs := place(p.Day, i), PlotValue(p.Amount), PlotValue(theirsMoney)
 		edge := min(own, theirs)
 		if above {
 			edge = max(own, theirs)
@@ -473,17 +496,19 @@ func (l *linePicture) rangeBand(t *rx.Track) []float64 {
 	if first > 0 {
 		first-- // start from the point where the range opens so it meets the line cleanly
 	}
-	s, place := l.scaleOf(t), l.across(t)
+	s, place := l.scale(t), l.across(t)
 	line := l.known(t)
-	indexOf := func(day time.Time) int {
-		if i := slices.IndexFunc(line, func(p DayAmount) bool { return sameDay(p.Day, day) }); i >= 0 {
-			return i
+	indexByDay := make(map[dayKey]int, len(line))
+	for i, p := range line {
+		k := keyOfDay(p.Day)
+		if _, exists := indexByDay[k]; !exists {
+			indexByDay[k] = i
 		}
-		return 0
 	}
 	var out, back []float64
 	for _, r := range ranges[first:] {
-		x := place(r.Day, indexOf(r.Day))
+		idx := indexByDay[keyOfDay(r.Day)]
+		x := place(r.Day, idx)
 		out = append(out, x, s.down(PlotValue(r.To)))
 		back = append(back, s.down(PlotValue(r.From)), x)
 	}
@@ -503,7 +528,7 @@ func (l *linePicture) wake(t *rx.Track) []float64 {
 	if len(past) == 0 {
 		return nil
 	}
-	s, place := l.scaleOf(t), l.across(t)
+	s, place := l.scale(t), l.across(t)
 	y := s.down(PlotValue(past[0].Amount))
 	out := []float64{0, y}
 	for i, p := range past {
@@ -521,13 +546,26 @@ func path(outline []float64, closed bool) string {
 	if len(outline) < 4 {
 		return ""
 	}
-	number := func(v float64) string { return strconv.FormatFloat(v*1000, 'f', 1, 64) }
 	var d strings.Builder
+	d.Grow(len(outline)*8 + 24)
+	var buf [32]byte
+	writeNum := func(v float64) { d.Write(strconv.AppendFloat(buf[:0], v*1000, 'f', 1, 64)) }
 	for i := 0; i+1 < len(outline); i += 2 {
-		d.WriteString(map[bool]string{true: "M", false: "L"}[i == 0] + number(outline[i]) + " " + number(outline[i+1]))
+		if i == 0 {
+			d.WriteByte('M')
+		} else {
+			d.WriteByte('L')
+		}
+		writeNum(outline[i])
+		d.WriteByte(' ')
+		writeNum(outline[i+1])
 	}
 	if closed {
-		d.WriteString("L" + number(outline[len(outline)-2]) + " 1000L" + number(outline[0]) + " 1000Z")
+		d.WriteByte('L')
+		writeNum(outline[len(outline)-2])
+		d.WriteString(" 1000L")
+		writeNum(outline[0])
+		d.WriteString(" 1000Z")
 	}
 	return d.String()
 }
@@ -543,7 +581,14 @@ func (l *linePicture) draw(ctx context.Context, s *stage) h.Node {
 	}
 	line := v.travel(ctx, moves, outline, match)
 	l.named = rx.NewMemo(ctx, l.naming).Get
-	parts := []h.Item{plotStyle.Sheet(), h.Data("plot", ""), inked(l.Ink), h.Ref(plot), paper(l.scaleOf), l.belowKeep(ctx), l.todayRule()}
+	l.scaled = rx.NewMemo(ctx, l.scaleOf).Get
+	if l.Drops != nil {
+		l.falled = rx.NewMemoEqual(ctx, slices.Equal[[]fall], l.falls).Get
+	}
+	if l.Mark != nil {
+		l.marked = rx.NewMemo(ctx, l.computeMarkPlaces).Get
+	}
+	parts := []h.Item{plotStyle.Sheet(), h.Data("plot", ""), inked(l.Ink), h.Ref(plot), paper(l.scale), l.belowKeep(ctx), l.todayRule()}
 	ink := []h.Item{h.Group()}
 	if l.Between && l.Other != nil {
 		for _, above := range []bool{true, false} {
@@ -552,7 +597,7 @@ func (l *linePicture) draw(ctx context.Context, s *stage) h.Node {
 		}
 	} else {
 		// The height of the wash reads as an amount, so there is none where the drawing does not begin at zero.
-		ink = append(ink, h.If(func(t *rx.Track) bool { return l.scaleOf(t).low == 0 }, func(ctx context.Context) h.Node { return washOf(ctx, line) }))
+		ink = append(ink, h.If(func(t *rx.Track) bool { return l.scale(t).low == 0 }, func(ctx context.Context) h.Node { return washOf(ctx, line) }))
 	}
 	if l.Range != nil {
 		band := v.glide(ctx, moves, l.rangeBand)
@@ -573,7 +618,7 @@ func (l *linePicture) draw(ctx context.Context, s *stage) h.Node {
 	ink = append(ink, strokeOf(line, false))
 	// Without a line to compare with, another number of days is another picture: it is drawn anew
 	// instead of being bent.
-	parts = append(parts, h.Div(inkStyle.Sheet(), opened(ctx, s.name+" ink", ink...)), ruleAmounts(ctx, l.scaleOf, l.money, l.figures), l.drops(), l.names(ctx), l.mark(ctx, s), s.veil(l.spot), s.pointer(l.spot), s.reader())
+	parts = append(parts, h.Div(inkStyle.Sheet(), opened(ctx, s.name+" ink", ink...)), ruleAmounts(ctx, l.scale, l.money, l.figures), l.drops(), l.names(ctx), l.mark(ctx, s), s.veil(l.spot), s.pointer(l.spot), s.reader())
 	today := i18n.T(ctx, "web.picture.today")
 	return h.Div(h.Div(parts...), days(func(t *rx.Track) []dayLabel { return thinned(l.dayLabels(t, today)) }))
 }

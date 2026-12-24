@@ -52,7 +52,7 @@ func (l *linePicture) dayLabels(t *rx.Track, today string) []dayLabel {
 			out = append(out, dayLabel{day: past[0].Day, text: DateText(past[0].Day, DayShort), at: place(past[0].Day, -len(past)), rank: 0.75})
 		}
 		out = append(out, dayLabel{day: line[0].Day, text: dayText(line[0].Day, l.Today, today), at: place(line[0].Day, 0), rank: math.Inf(1)})
-		falls := l.falls(t)
+		falls := l.fallsOf(t)
 		for i, p := range line[1:] {
 			id := dayID(p.Day)
 			d := dayLabel{day: p.Day, text: DateText(p.Day, DayShort), at: place(p.Day, i+1)}
