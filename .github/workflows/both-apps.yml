@@ -73,6 +73,12 @@ jobs:
           echo "main writes form $(form current), the new app form $(form .)"
           [ "$(form .)" -gt "$(form current)" ] && export REFUSES=yes
           node tools/webpreview/both-apps.mjs current/web next pictures goback
+      # With the household also the key of the AI service and its switch are there the next time.
+      - name: Nothing leaves the app by itself
+        if: ${{ !cancelled() }}
+        run: |
+          echo '{"scripts": ["ai.mjs"]}' > ask.json
+          KEEPS=yes node tools/webpreview/look.mjs next pictures/ai ask.json
       - uses: actions/upload-artifact@v4
         if: always()
         with:
