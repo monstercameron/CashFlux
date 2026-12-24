@@ -144,6 +144,15 @@ var commands = map[string]func(context.Context, *device.Device, things) error{
 		}
 		return d.KeepSample(ctx, raw)
 	},
+	"KeepDailySyncCopy": func(ctx context.Context, d *device.Device, _ things) error {
+		ds := store.EmptyDataset()
+		ds.Tasks = []domain.Task{{ID: "own", Title: "Before sync"}}
+		raw, err := store.Export(ds)
+		if err != nil {
+			return err
+		}
+		return d.KeepDailySyncCopy(ctx, raw)
+	},
 }
 
 var reading = []string{"Access", "Ask", "Backup", "BookFile", "Books", "Checks", "CopyFile", "Enter", "Export", "ExportForSync", "Follow", "Guard", "Hand", "LastingDue", "LookForUpdate", "Outside", "Read", "Safety", "Service", "Window"}

@@ -35,6 +35,7 @@ const CopyReplace
 const CopyRules
 const CopySample
 const CopyServer
+const CopySync
 const CornersRound
 const CornersSoft
 const CornersSquare
@@ -1060,6 +1061,8 @@ StateSyncState
 // Last is when the server last had every change, or zero for never.
 Lasttime.Time
 Waitingint
+// Arrived is how many changes from another device were added in the last sync cycle that brought any.
+Arrivedint
 // Reason is the code of a problem in SyncFailed, or empty when nobody knows more.
 Reasonstring
 // Steps are all that this device has to do before the first sync, in order. One that is settled
