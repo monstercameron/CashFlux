@@ -6,10 +6,13 @@ package app
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
+	"sync"
 	"syscall/js"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/browserstore"
@@ -118,31 +121,51 @@ func replaceWorkspace(open map[string]string, others map[string]map[string]strin
 	commitThenReload(values, superseded...)
 }
 
+// workspaceWaitTimeout bounds how long commitThenReload waits for an in-flight
+// autosave from this tab to settle before aborting and letting the user retry.
+var workspaceWaitTimeout = 10 * time.Second
+
 // commitThenReload saves all values at once and reloads the page with them. Until then the open
 // household is not saved, so that it cannot take their place. If an autosave from this tab is
-// already in flight, it finishes first so its generation update and any journal records it wrote
-// are accounted for before the atomic replacement runs. When the replacement cannot be saved,
-// nothing has changed: the person is told, and the open household is saved as before (#651).
+// already in flight, it finishes first (up to workspaceWaitTimeout) so its generation update and
+// any journal records it wrote are accounted for before the atomic replacement runs. When the
+// replacement cannot be saved or the previous save does not finish in time, nothing has changed:
+// the person is told, and the open household is saved as before (#651).
 func commitThenReload(values map[string]string, superseded ...string) {
 	before := suspendAutosave
 	suspendAutosave = true
+	var finish sync.Once
+	var timer *time.Timer
+	abort := func(err error) {
+		suspendAutosave = before
+		uistate.RequestPersist()
+		replacementFailed(err)
+	}
 	commit := func() {
-		clearSupersededWorkspaceRecords(values, superseded...)
-		batch, expected := prepareWorkspaceCommit(values, readDatasetGen())
-		browserstore.SetSecureBatch(batch, expected, func(err error) {
-			if err != nil {
-				suspendAutosave = before
-				uistate.RequestPersist()
-				replacementFailed(err)
-				return
+		finish.Do(func() {
+			if timer != nil {
+				timer.Stop()
 			}
-			if generation, ok := batch[datasetGenKey]; ok {
-				datasetMyGen = generation
-			}
-			reloadPage()
+			clearSupersededWorkspaceRecords(values, superseded...)
+			batch, expected := prepareWorkspaceCommit(values, readDatasetGen())
+			browserstore.SetSecureBatch(batch, expected, func(err error) {
+				if err != nil {
+					abort(err)
+					return
+				}
+				if generation, ok := batch[datasetGenKey]; ok {
+					datasetMyGen = generation
+				}
+				reloadPage()
+			})
 		})
 	}
 	if onAutosaveIdle != nil {
+		timer = time.AfterFunc(workspaceWaitTimeout, func() {
+			finish.Do(func() {
+				abort(errors.New("previous save did not finish in time"))
+			})
+		})
 		onAutosaveIdle(commit)
 		return
 	}
