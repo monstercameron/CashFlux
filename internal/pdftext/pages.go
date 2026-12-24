@@ -30,9 +30,18 @@ func Pages(data []byte) int {
 			}
 		}
 	}
-	look(data)
 	for _, packed := range extractStreams(data) {
 		look(packed) // newer files keep their objects packed together
+	}
+	for { // The rest is what lies between the streams, so that nothing is counted twice.
+		before, after, found := bytes.Cut(data, []byte("stream"))
+		_, rest, closed := bytes.Cut(after, []byte("endstream"))
+		if !found || !closed {
+			look(data)
+			break
+		}
+		look(before)
+		data = rest
 	}
 	return max(objects, said)
 }

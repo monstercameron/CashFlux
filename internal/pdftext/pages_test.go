@@ -26,6 +26,8 @@ func TestPages(t *testing.T) {
 		"a list that says more":   {"%PDF-1.4\n" + page + "<</Type /Pages /Count 7>>", 7},
 		"over two lines":          {"%PDF-1.4\n<</Type\r\n/Page\r\n>>", 1},
 		"packed together":         {"%PDF-1.5\n<</Type /ObjStm /Filter /FlateDecode>>\nstream\n" + packed.String() + "\nendstream", 2},
+		"together, not packed":    {"%PDF-1.5\n" + page + "<</Type /ObjStm>>\nstream\n<</Type/Page/Parent 1 0 R>>\nendstream\n" + page, 3},
+		"a stream without an end": {"%PDF-1.4\n<</Length 9>>\nstream\nBT ET\n" + page, 1},
 		"none":                    {"%PDF-1.4\n<</Type /PageLabel>>", 0},
 		"encrypted":               {"%PDF-1.4\n" + page + "<</Encrypt 4 0 R>>", 0},
 		"another file":            {page, 0},
