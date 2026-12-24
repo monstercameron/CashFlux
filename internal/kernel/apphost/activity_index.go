@@ -13,7 +13,7 @@ import (
 )
 
 type storeHistoryIndex struct {
-	s          *store.SQLiteStore
+	s           *store.SQLiteStore
 	backfilling atomic.Bool
 }
 
