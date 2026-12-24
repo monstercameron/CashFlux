@@ -84,7 +84,7 @@ func TestIssue535BillsPriceCreepCancelWatchAndConfirmCurrency(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	gotAmt := candidateAmount(recurdiscover.Candidate{
+	gotAmt := app.CandidateAmount(recurdiscover.Candidate{
 		Payee:     "Anime",
 		Direction: recurdiscover.Out,
 		Evidence: recurdiscover.Evidence{
