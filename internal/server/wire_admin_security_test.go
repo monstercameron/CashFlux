@@ -75,13 +75,19 @@ func TestAdminWireOwnerLastOwnerAndSelfGuards(t *testing.T) {
 		t.Fatalf("owner self-delete = %v, want ErrPreconditionFailed", err)
 	}
 
-	// Even the static server token cannot remove/demote/suspend the last active owner.
+	// Even the static server token cannot remove or demote the last active owner. It may suspend one,
+	// because it can reinstate the account itself (#868).
 	staticClient := adminrpc.NewClient(srv.URL, func() string { return cfg.Token })
 	if _, err := staticClient.DeleteUser(ctx, owner.ID); !errors.Is(err, adminrpc.ErrPreconditionFailed) {
 		t.Fatalf("static delete last owner = %v, want ErrPreconditionFailed", err)
 	}
-	if _, err := staticClient.SetUserSuspended(ctx, adminrpc.SetUserSuspendedRequest{UserID: owner.ID, Suspended: true}); !errors.Is(err, adminrpc.ErrPreconditionFailed) {
-		t.Fatalf("static suspend last owner = %v, want ErrPreconditionFailed", err)
+	if _, err := staticClient.UpdateUser(ctx, adminrpc.UpdateUserRequest{UserID: owner.ID, Role: RoleMember}); !errors.Is(err, adminrpc.ErrPreconditionFailed) {
+		t.Fatalf("static demote last owner = %v, want ErrPreconditionFailed", err)
+	}
+	for _, suspended := range []bool{true, false} {
+		if _, err := staticClient.SetUserSuspended(ctx, adminrpc.SetUserSuspendedRequest{UserID: owner.ID, Suspended: suspended}); err != nil {
+			t.Fatalf("static suspend last owner %v = %v, want it done", suspended, err)
+		}
 	}
 
 	// Non-provisional account cannot be deleted via DeleteProvisionalUser.
