@@ -408,9 +408,10 @@ func assistantInsightsDataPanel() ui.Node {
 
 	priorVal := fmtMoney(money.New(prev, base))
 	priorDetail := uistate.T(insightsperiod.ComparisonKey(window.Period))
-	if data.SpendError != nil {
+	if data.SpendError != nil || (!data.PriorTotal.Complete() && prev == 0) {
 		priorVal = uistate.T("assistant.figureUnavailable")
-	} else if !data.PriorTotal.Complete() {
+	}
+	if data.SpendError == nil && !data.PriorTotal.Complete() {
 		priorDetail += " · " + uistate.T("assistant.missingRates", priorMissing)
 	}
 
