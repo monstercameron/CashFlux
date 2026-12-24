@@ -6,6 +6,14 @@ and every commit updates this file under `Unreleased`.
 
 ## [Unreleased]
 
+### Fixed
+- The desktop window stays on the bundled `app://cashflux/` app, refuses new windows, opens `http` and `https` links in the system browser, and returns `400 Bad Request` for malformed `app://` addresses instead of failing in the protocol handler. Saved account documents fall back to downloading the file when no new window opens (`desktop/links.js`, `desktop/main.js`, `desktop/check.js`, `desktop/links.test.js`, `internal/screens/accounts_docs.go`, `internal/i18n/en_acctformfixes.go`, `.github/workflows/ci.yml`).
+- The desktop app starts again. It stopped at "wasm_exec.js failed to load" because the page's `<base href="/">` sent every asset to the root of the disk when loaded from a file. It now serves the bundled web app from its own `app://cashflux/` address, so the app's files, the WebAssembly download and the background services worker all load (`desktop/main.js`, `internal/rpcworker/workerurl.go`). `npm run build:wasm` also builds `services.wasm` and copies `wasm_exec.js` from the Go in use, and the desktop app has its CashFlux icon (`desktop/icon.png`).
+
+### Security
+- The desktop app moves from Electron 31 to Electron 45.7.0 and electron-builder 26.18, outside every vulnerable range Dependabot reports for `electron` (44 advisories, the newest fixed in 42.11.16). npm overrides lift the build tools' `tar` to 8.x (high-severity extraction bugs), `semver` 7 to 7.8.6 and `minimatch` 9/10 to 11. One moderate advisory remains: `glob` 7 inside `@electron/asar`, which only runs at build time and has no compatible fix. `desktop/package-lock.json` is now committed.
+
+### Added
 ### Security
 - GitHub Actions are pinned to exact commits, server and self-host container images are pinned by digest and tracked by Dependabot, and each job gets only the permissions it needs.
 

@@ -7,7 +7,7 @@
   "main": "main.js",
   "author": "CashFlux",
   "scripts": {
-    "build:wasm": "cd .. && GOOS=js GOARCH=wasm go build -o ./web/bin/main.wasm .",
+    "build:wasm": "cd .. && GOOS=js GOARCH=wasm go build -trimpath -ldflags=\"-s -w\" -o ./web/bin/main.wasm . && GOOS=js GOARCH=wasm go build -trimpath -ldflags=\"-s -w\" -o ./web/bin/services.wasm ./cmd/cashflux-services && cp \"$(go env GOROOT)/lib/wasm/wasm_exec.js\" ./web/wasm_exec.js",
     "test": "node --test links.test.js",
     "check": "electron check.js",
     "start": "npm run build:wasm && electron .",
@@ -33,22 +33,37 @@
       {
         "from": "../web",
         "to": "web",
-        "filter": ["**/*"]
+        "filter": [
+          "**/*"
+        ]
       }
     ],
     "win": {
-      "target": ["nsis"],
+      "target": [
+        "nsis"
+      ],
       "icon": "icon.png"
     },
     "mac": {
-      "target": ["dmg"],
+      "target": [
+        "dmg"
+      ],
       "category": "public.app-category.finance",
       "icon": "icon.png"
     },
     "linux": {
-      "target": ["AppImage", "deb"],
+      "target": [
+        "AppImage",
+        "deb"
+      ],
       "category": "Office",
       "icon": "icon.png"
     }
+  },
+  "overrides": {
+    "tar": "^8.0.2",
+    "semver@7": "^7.8.6",
+    "minimatch@9": "^11.0.13",
+    "minimatch@10": "^11.0.13"
   }
 }

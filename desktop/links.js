@@ -18,8 +18,20 @@ function external(address) {
   return web && url.hostname && !url.username && !url.password ? url.href : "";
 }
 
-// inside reports whether an address is a file in the folder root.
+// inside reports whether an address stays inside the app: either on the bundled app:// origin
+// (when root is an app:// URL) or a file in the folder root.
 function inside(address, root) {
+  if (typeof root === "string" && root.startsWith("app://")) {
+    let url, base;
+    try {
+      url = new URL(address);
+      base = new URL(root);
+      decodeURIComponent(url.pathname);
+    } catch {
+      return false;
+    }
+    return url.protocol === base.protocol && url.host === base.host && !url.username && !url.password;
+  }
   let file;
   try {
     file = fileURLToPath(address);

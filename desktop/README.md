@@ -6,10 +6,10 @@ payload, so the desktop app matches the web/PWA experience exactly and runs full
 offline.
 
 ## Architecture
-- `main.js` — Electron main process: creates the `BrowserWindow`, loads
-  `web/index.html` (dev: `../web`; packaged: bundled `resources/web`), sets a
+- `main.js` — Electron main process: creates the `BrowserWindow`, serves
+  `web/` over `app://cashflux/` (dev: `../web`; packaged: bundled `resources/web`), sets a
   minimal native menu, and holds the window to `links.js`.
-- `links.js` — where the window may go: it stays at the bundled `web/` files and opens no
+- `links.js` — where the window may go: it stays at the bundled app and opens no
   second window. An `http:` or `https:` link goes to the system browser, and nothing else does.
 - `preload.js` — sandboxed bridge that exposes only `window.cashfluxDesktop`
   (`isDesktop`, `platform`) so the renderer can hide PWA install prompts in-app.
