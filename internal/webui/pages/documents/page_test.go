@@ -320,13 +320,14 @@ func TestAnImportThatIsGone(t *testing.T) {
 
 // An AI-proposed category is shown as a suggestion and can be accepted by a person who may edit.
 func TestProposedCategoryShowsSuggestionAndAccept(t *testing.T) {
-	var wantName string
+	var proposed atomic.Value // the page reads again beside the test
+	wantName := func() string { name, _ := proposed.Load().(string); return name }
 	api := &fake{
 		review: func(r documents.Review) documents.Review {
 			if len(r.Lines.New) > 0 && len(r.Categories) > 0 {
 				lines := append([]documents.Line(nil), r.Lines.New...)
 				cat := r.Categories[0]
-				wantName = cat.Name
+				proposed.Store(cat.Name)
 				if lines[0].CategoryID != cat.ID {
 					lines[0].CategoryID, lines[0].Category = "", ""
 					lines[0].ProposedCategoryID, lines[0].ProposedCategory = cat.ID, cat.Name
@@ -337,11 +338,11 @@ func TestProposedCategoryShowsSuggestionAndAccept(t *testing.T) {
 		},
 	}
 	s := open(t, api, "/documents?review=june")
-	shows(s, "Suggested: "+wantName, "Accept")
+	shows(s, "Suggested: "+wantName(), "Accept")
 	s.Press("button", "Accept")
-	hides(s, "Suggested: "+wantName)
+	hides(s, "Suggested: "+wantName())
 	hides(s, "Accept")
-	shows(s, wantName)
+	shows(s, wantName())
 
 	viewer := open(t, &fake{
 		review: func(r documents.Review) documents.Review {
@@ -356,6 +357,6 @@ func TestProposedCategoryShowsSuggestionAndAccept(t *testing.T) {
 			return r
 		},
 	}, "/documents?review=june")
-	shows(viewer, "Suggested: "+wantName)
+	shows(viewer, "Suggested: "+wantName())
 	hides(viewer, "Accept")
 }
