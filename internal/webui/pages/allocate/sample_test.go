@@ -5,6 +5,7 @@
 package allocate_test
 
 import (
+	"fmt"
 	"maps"
 	"strings"
 	"testing"
@@ -104,6 +105,24 @@ func TestTheWayToSplitCounts(t *testing.T) {
 	if len(each) != 1 || !maps.Equal(each, order) {
 		t.Errorf("the next step does not take all of it: %v and %v", each, order)
 	}
+}
+
+// The money is in Joint Checking, which gets none of it. So the list does not offer it, and does not
+// count it either: its rows after the first six wait for a button.
+func TestTheSourceIsNotListed(t *testing.T) {
+	app, api := sample(t)
+	plan, err := api.Plan(t.Context(), allocation.Ask{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	others := 0
+	for _, place := range plan.Places {
+		if place.RecordID != plan.Source.AccountID {
+			others++
+		}
+	}
+	s := open(t, app, api, "/allocate")
+	s.WaitFor("the list without the source", has(s, fmt.Sprintf("All places in their order (%d)", others)))
 }
 
 // The page speaks of the same free money as Home and Goals, and every cent of it has one place. What

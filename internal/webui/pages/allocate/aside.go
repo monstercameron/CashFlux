@@ -100,6 +100,8 @@ func (p *page) leftOutRow(ctx context.Context, s sheet, left allocation.LeftOut)
 		action = widgets.Action{ID: "interest", Label: kit.Msg("web.allocate.out.addInterest"), Href: "/accounts?edit=" + url.QueryEscape(left.RecordID)}
 	case allocation.InterestFree:
 		row.Detail = i18n.T(ctx, "web.allocate.out.free")
+	case allocation.MaybeDebt:
+		row.Detail = i18n.T(ctx, "web.allocate.out.maybeDebt", i18n.Str("debt", left.Debt))
 	case allocation.Locked:
 		row.Detail = i18n.T(ctx, "web.allocate.out.locked", day(ctx, "day", s, left.Until))
 	}

@@ -2,8 +2,8 @@
 
 // Package allocate is the page that decides where spare money goes. page.go holds the page,
 // answer.go its first sentence, amount.go the question, picture.go where the amount goes, trial.go the
-// amount of one place that can be dragged, share.go the button that shares it out, places.go the list
-// and one place, aside.go what is beside the list, and rules.go how money is shared.
+// amount of one place that can be dragged, share.go the button that shares it out, debts.go the question
+// whether a goal is there to pay off a debt, places.go the list and one place, aside.go what is beside the list, and rules.go how money is shared.
 package allocate
 
 import (
@@ -58,10 +58,11 @@ type sheet struct {
 }
 
 type page struct {
-	area allocation.API
-	rc   *router.Context
-	do   *design.Command
-	data *design.Data[sheet]
+	area  allocation.API
+	debts Debts
+	rc    *router.Context
+	do    *design.Command
+	data  *design.Data[sheet]
 	// trial is the place whose amount can be dragged. changed says that the split became another one
 	// than the one somebody wanted to share out.
 	trial   *trial
@@ -69,9 +70,9 @@ type page struct {
 }
 
 // Page returns the page on the allocation area.
-func Page(area allocation.API) router.PageFunc {
+func Page(area allocation.API, debts Debts) router.PageFunc {
 	return func(ctx context.Context, rc *router.Context) h.Node {
-		p := &page{area: area, rc: rc, do: design.NewCommand(ctx), changed: rx.New(false)}
+		p := &page{area: area, debts: debts, rc: rc, do: design.NewCommand(ctx), changed: rx.New(false)}
 		p.data = design.ReadBy(ctx, p.look, p.read)
 		p.trial = p.tries(ctx)
 		// Whoever changes the question has seen that the split is another one.
@@ -242,7 +243,7 @@ func (p *page) view(ctx context.Context, now rx.Getter[sheet], dock design.DockO
 		return func(ctx context.Context) h.Node { return draw(ctx, now) }
 	}
 	return design.Beside(ctx,
-		stack(part(p.question), part(p.picture), func(ctx context.Context) h.Node { return p.share(ctx, now, dock) }, part(p.places), part(whenAllOut(true, p.leftOut))),
+		stack(part(p.question), part(p.picture), func(ctx context.Context) h.Node { return p.share(ctx, now, dock) }, part(p.debtQuestion), part(p.places), part(whenAllOut(true, p.leftOut))),
 		stack(part(p.waiting), part(whenAllOut(false, p.leftOut)), part(p.rules)))
 }
 

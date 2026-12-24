@@ -31,8 +31,9 @@ func (s sheet) find(id string) *allocation.Place {
 // placesShown is how many places the list shows before its button for the others.
 const placesShown = 6
 
-// listed are the places of the list. The account the money is in is no place for it to go, so it is
-// only there while a part of the amount stays in it: then the parts would not add up without it.
+// listed are the places of the list. The account the money is in is one for the kernel when it earns any
+// interest. As a place to send the money to it is only worth a row while a part of the amount stays
+// there: then the parts would not add up without it.
 func (s sheet) listed() []allocation.Place {
 	return slices.DeleteFunc(slices.Clone(s.Places), func(p allocation.Place) bool {
 		return p.Does == allocation.Stay && !p.Fixed && (p.Gets == nil || p.Gets.IsZero())
@@ -168,6 +169,14 @@ func (p *page) place(_ context.Context, id string) h.Node {
 // about says why a place is where it is in the list.
 func about(ctx context.Context, s sheet, place allocation.Place) string {
 	out := reason(ctx, s, place).String(ctx)
+	if len(place.Goals) > 0 {
+		goal := i18n.Str("goal", place.Goals[0].Name)
+		if place.Monthly != nil && !place.Day.IsZero() {
+			out += " " + i18n.T(ctx, "web.allocate.place.pays", goal, amount("monthly", *place.Monthly), day(ctx, "day", s, place.Day))
+		} else {
+			out += " " + i18n.T(ctx, "web.allocate.place.paysOpen", goal)
+		}
+	}
 	if place.InPlan {
 		out += " " + i18n.T(ctx, "web.allocate.place.inPlan")
 	}
@@ -185,6 +194,8 @@ func reason(ctx context.Context, s sheet, place allocation.Place) design.Sentenc
 			design.Word("day", design.Day(ctx, place.Day, s.Today)), design.Word("monthly", design.AmountText(*place.Monthly)))
 	case place.Kind == allocation.Goal && place.Lacks != nil:
 		return design.Say("web.allocate.place.goalOpen", design.Word("amount", design.AmountText(*place.Lacks)))
+	case place.Rate == nil && place.Kind == allocation.Debt:
+		return design.Say("web.allocate.place.debtPlain")
 	case place.Rate == nil:
 		return design.Say("web.allocate.place.plain")
 	case place.Kind == allocation.Debt && place.Highest:

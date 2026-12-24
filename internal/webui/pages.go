@@ -65,7 +65,7 @@ func pages(host *apphost.Host, device accounts.Device, examples, kept bool) []pa
 		{id: "todo", path: "/todo", page: todo.Page(host.Tasks), copy: todo.Copy},
 		{id: "budgets", path: "/budgets", page: budgets.Page(host.Budgets), copy: budgets.Copy},
 		{id: "goals", path: "/goals", page: on(host.Goals, goals.Example, goals.WithPhotos(goals.ReadPhoto(pictures(host))), examples), copy: goals.Copy},
-		{id: "allocate", path: "/allocate", page: allocate.Page(host.Allocation), copy: allocate.Copy},
+		{id: "allocate", path: "/allocate", page: allocate.Page(host.Allocation, host.Goals), copy: allocate.Copy},
 		{id: "debt", path: "/debt", page: on(host.Debt, debt.Example, debtPage(host), examples), copy: debtCopy()},
 		{id: "planning", path: "/planning", page: planning.Page(host.Planning), copy: planning.Copy},
 		{id: "events", path: "/events", page: events.Page(host.Events), copy: events.Copy},

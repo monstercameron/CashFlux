@@ -19,6 +19,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/allocation"
 	"github.com/monstercameron/CashFlux/internal/kernel/events"
+	"github.com/monstercameron/CashFlux/internal/kernel/goals"
 	"github.com/monstercameron/CashFlux/internal/money"
 	page "github.com/monstercameron/CashFlux/internal/webui/pages/allocate"
 	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
@@ -121,7 +122,7 @@ func (f *fake) called(call string) bool {
 
 func open(t *testing.T, app *webuitest.App, api allocation.API, address string) *webuitest.Screen {
 	t.Helper()
-	return app.Open(t, "/allocate", address, page.Page(api), page.Copy)
+	return app.Open(t, "/allocate", address, page.Page(api, goals.New(app.Kernel)), page.Copy)
 }
 
 func has(s *webuitest.Screen, text string) func() bool {
