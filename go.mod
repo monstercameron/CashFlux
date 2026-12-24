@@ -1,14 +1,13 @@
 module github.com/monstercameron/CashFlux
 
-go 1.27.0
-
-toolchain go1.27.5
+go 1.28rc1
 
 require (
 	github.com/monstercameron/GoGRPCBridge v1.1.2
 	github.com/monstercameron/GoWebComponents/v8 v8.0.0
 	github.com/monstercameron/GoWebFrameWerks v1.23.1
 	github.com/monstercameron/GoWebFrameWidgets v0.21.0
+	github.com/monstercameron/GoWebFrameWire v0.5.0
 	github.com/ncruces/go-sqlite3 v0.39.0
 	github.com/yuin/goldmark v1.8.7
 	go.opentelemetry.io/otel v1.48.0

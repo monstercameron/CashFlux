@@ -63,7 +63,20 @@ type realSyncServer struct {
 	failBlob atomic.Bool
 }
 
-func newRealSyncServer(t *testing.T) *realSyncServer {
+func forBothWays(t *testing.T, fn func(t *testing.T, useWire bool)) {
+	t.Helper()
+	for _, tc := range []struct {
+		name string
+		wire bool
+	}{
+		{name: "grpc", wire: false},
+		{name: "wire", wire: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) { fn(t, tc.wire) })
+	}
+}
+
+func newRealSyncServer(t *testing.T, useWire bool) *realSyncServer {
 	t.Helper()
 	st, err := server.OpenStore(filepath.Join(t.TempDir(), "server.db"))
 	if err != nil {
@@ -80,6 +93,31 @@ func newRealSyncServer(t *testing.T) *realSyncServer {
 		RegistrationOpen: true,
 		AppOrigin:        "*",
 		DataDir:          t.TempDir(),
+	}
+	if useWire {
+		frame, handler, err := server.NewServer(cfg, st)
+		if err != nil {
+			t.Fatalf("server.NewServer: %v", err)
+		}
+		t.Cleanup(func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer cancel()
+			_ = frame.Shutdown(ctx)
+		})
+		secure.Config.Handler = handler
+		secure.StartTLS()
+		t.Cleanup(secure.Close)
+		calls := &realGRPCaller{
+			endpoint: secure.URL,
+			failBlob: &srv.failBlob,
+			wire: serverlink.Wire(serverlink.WithTransport(originRT{
+				page: "https://app.example",
+				next: secure.Client().Transport,
+			}), serverlink.WithDeviceID(func() string { return "real-test-device" })), // as the app does
+		}
+		srv.secure = secure
+		srv.calls = calls
+		return srv
 	}
 	secure.Config.Handler = server.NewMux(cfg, st)
 	secure.StartTLS()
@@ -99,13 +137,24 @@ func newRealSyncServer(t *testing.T) *realSyncServer {
 
 type realGRPCaller struct {
 	endpoint, dial      string
+	wire                serverlink.Caller
 	failBlob            *atomic.Bool
 	mu                  sync.Mutex
 	callMu              sync.Mutex
+	onCall              func(method string)
 	conn                *grpc.ClientConn
 	lastPutSnapshotJSON []byte
 	lastPutSnapshotFile []byte
 	lastGetSnapshotFile []byte
+}
+
+func (c *realGRPCaller) recordCall(method string) {
+	c.mu.Lock()
+	fn := c.onCall
+	c.mu.Unlock()
+	if fn != nil {
+		fn(method)
+	}
 }
 
 func (c *realGRPCaller) close() {
@@ -117,8 +166,51 @@ func (c *realGRPCaller) close() {
 }
 
 func (c *realGRPCaller) Invoke(ctx context.Context, endpoint, token, method string, request, response any) error {
+	c.recordCall(method)
 	if c.failBlob != nil && c.failBlob.Load() && strings.Contains(method, "BlobSync") {
 		return &rpcprotocol.Error{Code: "Unavailable", Message: "injected blob outage"}
+	}
+	if c.wire != nil {
+		return c.wire.Invoke(ctx, endpoint, token, method, request, response)
+	}
+	if method == backendrpc.MethodBlobSyncListWorkspaces {
+		var v1 backendrpc.ListWorkspacesResponse
+		if err := c.Invoke(ctx, endpoint, token, backendrpc.MethodSyncListWorkspaces, backendrpc.ListWorkspacesRequest{}, &v1); err != nil {
+			return err
+		}
+		out := make([]backendrpc.SealedWorkspace, 0, len(v1.Workspaces))
+		for _, ws := range v1.Workspaces {
+			out = append(out, backendrpc.SealedWorkspace{ID: ws.ID, Deleted: ws.Deleted, Version: ws.Version, UpdatedAt: ws.UpdatedAt, DeviceID: ws.DeviceID, OldName: ws.Name})
+		}
+		if response != nil {
+			raw, _ := json.Marshal(backendrpc.ListSealedWorkspacesResponse{Workspaces: out})
+			return json.Unmarshal(raw, response)
+		}
+		return nil
+	}
+	if method == backendrpc.MethodBlobSyncPutWorkspace {
+		rawIn, _ := json.Marshal(request)
+		var req backendrpc.PutSealedWorkspaceRequest
+		if err := json.Unmarshal(rawIn, &req); err != nil {
+			return err
+		}
+		var v1Resp backendrpc.PutWorkspaceResponse
+		err := c.Invoke(ctx, endpoint, token, backendrpc.MethodSyncPutWorkspace, backendrpc.PutWorkspaceRequest{
+			Workspace:      backendrpc.Workspace{ID: req.ID, Name: "Household", DeviceID: req.DeviceID},
+			BaseVersion:    0,
+			BaseVersionSet: true,
+		}, &v1Resp)
+		if err != nil {
+			return err
+		}
+		if response != nil {
+			raw, _ := json.Marshal(backendrpc.PutSealedWorkspaceResponse{
+				Accepted:  v1Resp.Accepted,
+				Workspace: backendrpc.SealedWorkspace{ID: req.ID, Version: v1Resp.Version, UpdatedAt: v1Resp.UpdatedAt, DeviceID: req.DeviceID, Label: req.Label},
+			})
+			return json.Unmarshal(raw, response)
+		}
+		return nil
 	}
 	c.mu.Lock()
 	if c.conn == nil {
@@ -161,12 +253,11 @@ var realFileField = map[string]string{
 }
 
 func (c *realGRPCaller) InvokeWithBinaryRequest(ctx context.Context, endpoint, token, method string, request, response any, file []byte) error {
+	if c.failBlob != nil && c.failBlob.Load() && strings.Contains(method, "BlobSync") {
+		return &rpcprotocol.Error{Code: "Unavailable", Message: "injected blob outage"}
+	}
 	raw, err := json.Marshal(request)
 	if err != nil {
-		return err
-	}
-	var in map[string]any
-	if err := json.Unmarshal(raw, &in); err != nil {
 		return err
 	}
 	if method == backendrpc.MethodBlobSyncPutSnapshot {
@@ -175,6 +266,13 @@ func (c *realGRPCaller) InvokeWithBinaryRequest(ctx context.Context, endpoint, t
 		c.lastPutSnapshotFile = append([]byte(nil), file...)
 		c.mu.Unlock()
 	}
+	if c.wire != nil {
+		return c.wire.InvokeWithBinaryRequest(ctx, endpoint, token, method, request, response, file)
+	}
+	var in map[string]any
+	if err := json.Unmarshal(raw, &in); err != nil {
+		return err
+	}
 	if field, ok := realFileField[method]; ok {
 		in[field] = file
 	}
@@ -182,6 +280,18 @@ func (c *realGRPCaller) InvokeWithBinaryRequest(ctx context.Context, endpoint, t
 }
 
 func (c *realGRPCaller) InvokeWithBinaryResponse(ctx context.Context, endpoint, token, method string, request, response any) ([]byte, error) {
+	if c.failBlob != nil && c.failBlob.Load() && strings.Contains(method, "BlobSync") {
+		return nil, &rpcprotocol.Error{Code: "Unavailable", Message: "injected blob outage"}
+	}
+	if c.wire != nil {
+		file, err := c.wire.InvokeWithBinaryResponse(ctx, endpoint, token, method, request, response)
+		if err == nil && method == backendrpc.MethodBlobSyncGetSnapshot {
+			c.mu.Lock()
+			c.lastGetSnapshotFile = append([]byte(nil), file...)
+			c.mu.Unlock()
+		}
+		return file, err
+	}
 	var out map[string]json.RawMessage
 	if err := c.Invoke(ctx, endpoint, token, method, request, &out); err != nil {
 		return nil, err
@@ -215,9 +325,56 @@ func (*realGRPCaller) DownloadBlob(context.Context, string, string, string, any)
 	return nil, errors.New("realGRPCaller: DownloadBlob unimplemented")
 }
 
-func (*realGRPCaller) Stream(context.Context, string, string, string, any) (serverlink.Events, error) {
-	return nil, errors.New("realGRPCaller: Stream unimplemented")
+func (c *realGRPCaller) Stream(ctx context.Context, endpoint, token, method string, request any) (serverlink.Events, error) {
+	c.recordCall(method)
+	if c.wire != nil {
+		return c.wire.Stream(ctx, endpoint, token, method, request)
+	}
+	c.mu.Lock()
+	if c.conn == nil {
+		conn, err := syncbridge.DialEndpoint(context.Background(), c.dial)
+		if err != nil {
+			c.mu.Unlock()
+			return nil, err
+		}
+		c.conn = conn
+	}
+	conn := c.conn
+	c.mu.Unlock()
+
+	sctx, cancel := context.WithCancel(ctx)
+	callCtx := syncbridge.WithDeviceID(syncbridge.WithBearerToken(sctx, token), "real-test-device")
+	stream, err := conn.NewStream(callCtx, &grpc.StreamDesc{ServerStreams: true}, method, grpccodec.CallOptions()...)
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+	if err := stream.SendMsg(request); err != nil {
+		cancel()
+		return nil, err
+	}
+	if err := stream.CloseSend(); err != nil {
+		cancel()
+		return nil, err
+	}
+	return &realGRPCStream{stream: stream, cancel: cancel}, nil
 }
+
+type realGRPCStream struct {
+	stream grpc.ClientStream
+	cancel context.CancelFunc
+}
+
+func (s *realGRPCStream) Next(context.Context) (json.RawMessage, error) {
+	var raw json.RawMessage
+	err := s.stream.RecvMsg(&raw)
+	if err == nil || err == io.EOF {
+		return raw, err
+	}
+	return nil, &rpcprotocol.Error{Code: status.Code(err).String(), Message: status.Convert(err).Message()}
+}
+
+func (s *realGRPCStream) Close() { s.cancel() }
 
 type originRT struct {
 	page string
@@ -381,13 +538,26 @@ func (b *realDiskBox) KeepTries(raw string) error {
 
 type realBoxCipher struct{}
 
+func realBoxSalt(passcode string) string {
+	b := []byte(passcode)
+	if len(b) < 16 {
+		padded := make([]byte, 16)
+		copy(padded, b)
+		b = padded
+	}
+	return base64.StdEncoding.EncodeToString(b)
+}
+
 func (realBoxCipher) Close(plain []byte, passcode string) ([]byte, error) {
+	// Pad ciphertext to at least the 16-byte GCM tag length so cryptobox.IsSealed accepts it.
+	ct := make([]byte, len(plain)+16)
+	copy(ct, plain)
 	return cryptobox.Marshal(cryptobox.Envelope{
 		V:      cryptobox.CurrentVersion,
 		Alg:    cryptobox.AlgAESGCM,
-		Salt:   passcode,
-		IV:     "iv",
-		Cipher: base64.StdEncoding.EncodeToString(plain),
+		Salt:   realBoxSalt(passcode),
+		IV:     base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{0x42}, 12)),
+		Cipher: base64.StdEncoding.EncodeToString(ct),
 	}), nil
 }
 
@@ -396,10 +566,14 @@ func (realBoxCipher) Open(closed []byte, passcode string) ([]byte, error) {
 	if !ok {
 		return nil, errors.New("not a cryptobox envelope")
 	}
-	if env.Salt != passcode {
+	if env.Salt != realBoxSalt(passcode) {
 		return nil, errors.New("wrong passcode")
 	}
-	return base64.StdEncoding.DecodeString(env.Cipher)
+	ct, err := base64.StdEncoding.DecodeString(env.Cipher)
+	if err != nil || len(ct) < 16 {
+		return nil, errors.New("invalid ciphertext")
+	}
+	return ct[:len(ct)-16], nil
 }
 
 type realDeviceRig struct {
@@ -550,6 +724,10 @@ func newRealDeviceRig(t *testing.T, srv *realSyncServer, devID string, withCopie
 
 type lateCopies struct{ dev **device.Device }
 
+func (c lateCopies) KeepSample(ctx context.Context, sampleJSON []byte) error {
+	return (*c.dev).KeepSample(ctx, sampleJSON)
+}
+
 func (c lateCopies) KeepSyncCopies(ctx context.Context, localJSON, serverJSON []byte) error {
 	return (*c.dev).KeepSyncCopies(ctx, localJSON, serverJSON)
 }
@@ -605,8 +783,12 @@ func putTestAccount(t *testing.T, app *appstate.App, id, name string, cents int6
 //   - Resolve refuses when Copies == nil (Point 1).
 //   - Resolve with real device.Device keeps CopyConflict = local data and CopyServer = server data (Point 1).
 func TestRealServerPoints1And2CombineConflictAndSafetyCopies(t *testing.T) {
+	forBothWays(t, testRealServerPoints1And2CombineConflictAndSafetyCopies)
+}
+
+func testRealServerPoints1And2CombineConflictAndSafetyCopies(t *testing.T, useWire bool) {
 	ctx := t.Context()
-	srv := newRealSyncServer(t)
+	srv := newRealSyncServer(t, useWire)
 
 	devA := newRealDeviceRig(t, srv, "dev-a", true)
 	putTestAccount(t, devA.app, "acc-shared", "Main Checking", 10000, "USD")
@@ -667,6 +849,8 @@ func TestRealServerPoints1And2CombineConflictAndSafetyCopies(t *testing.T) {
 	}
 
 	// Point 2b: Overlapping edit on the same account enters SyncConflict (no auto-overwrite!).
+	// Pause devB's listener while staging its concurrent edit so Watch does not pull first.
+	devB.syncer.NotifyOffline()
 	putTestAccount(t, devA.app, "acc-shared", "Server Side Checking", 50000, "USD")
 	devA.syncer.Committed(ctx, kernel.Receipt{Command: "account.put"})
 	if err := devA.syncer.SyncNow(ctx); err != nil {
@@ -676,6 +860,7 @@ func TestRealServerPoints1And2CombineConflictAndSafetyCopies(t *testing.T) {
 	beforeSynced := devB.onSynced.Load()
 	putTestAccount(t, devB.app, "acc-shared", "Local Side Checking", 77700, "USD")
 	devB.syncer.Committed(ctx, kernel.Receipt{Command: "account.put"})
+	devB.syncer.NotifyOnline()
 	if err := devB.syncer.SyncNow(ctx); err != nil {
 		t.Fatalf("devB SyncNow conflict: %v", err)
 	}
@@ -778,9 +963,13 @@ func TestRealServerPoints1And2CombineConflictAndSafetyCopies(t *testing.T) {
 // - Switching accounts reports SyncOther and SyncNow, Unlock, Resolve, DeleteServerCopy, and Committed all refuse.
 // - FindServer / SignIn to another server while sync is on clears Enabled + WorkspaceID.
 func TestRealServerPoint3AccountAndServerMismatch(t *testing.T) {
+	forBothWays(t, testRealServerPoint3AccountAndServerMismatch)
+}
+
+func testRealServerPoint3AccountAndServerMismatch(t *testing.T, useWire bool) {
 	ctx := t.Context()
-	srv1 := newRealSyncServer(t)
-	srv2 := newRealSyncServer(t)
+	srv1 := newRealSyncServer(t, useWire)
+	srv2 := newRealSyncServer(t, useWire)
 
 	rig := newRealDeviceRig(t, srv1, "dev-a", true)
 	putTestAccount(t, rig.app, "acc-1", "Household A", 10000, "USD")
@@ -847,8 +1036,12 @@ func TestRealServerPoint3AccountAndServerMismatch(t *testing.T) {
 // TestRealServerPoint4MultipleLocalHouseholds proves Point 4:
 // Switching to household B via real device.Device never sends B's data into A's server workspace.
 func TestRealServerPoint4MultipleLocalHouseholds(t *testing.T) {
+	forBothWays(t, testRealServerPoint4MultipleLocalHouseholds)
+}
+
+func testRealServerPoint4MultipleLocalHouseholds(t *testing.T, useWire bool) {
 	ctx := t.Context()
-	srv := newRealSyncServer(t)
+	srv := newRealSyncServer(t, useWire)
 
 	rig := newRealDeviceRig(t, srv, "dev-multi", true)
 	putTestAccount(t, rig.app, "acc-a", "Household A Checking", 10000, "USD")
@@ -922,8 +1115,12 @@ func TestRealServerPoint4MultipleLocalHouseholds(t *testing.T) {
 // - Server error during Unlock restores previous passcode.
 // - LockNow, SetPasscode, StopSync, and SignOut forget the cached passcode.
 func TestRealServerPoint5PasscodeVerificationAndLifecycle(t *testing.T) {
+	forBothWays(t, testRealServerPoint5PasscodeVerificationAndLifecycle)
+}
+
+func testRealServerPoint5PasscodeVerificationAndLifecycle(t *testing.T, useWire bool) {
 	ctx := t.Context()
-	srv := newRealSyncServer(t)
+	srv := newRealSyncServer(t, useWire)
 
 	rig := newRealDeviceRig(t, srv, "dev-lock", true)
 	putTestAccount(t, rig.app, "acc-1", "Checking", 10000, "USD")
@@ -995,10 +1192,14 @@ func TestRealServerPoint5PasscodeVerificationAndLifecycle(t *testing.T) {
 // Concurrent Lock.LockStatus/RemoveLock and Sync.StartSync/Unlock/SyncStatus never deadlock
 // because all paths obey Lock.turn -> Sync.turn.
 func TestRealServerC4LockAndSyncNoDeadlock(t *testing.T) {
+	forBothWays(t, testRealServerC4LockAndSyncNoDeadlock)
+}
+
+func testRealServerC4LockAndSyncNoDeadlock(t *testing.T, useWire bool) {
 	ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
 	defer cancel()
 
-	srv := newRealSyncServer(t)
+	srv := newRealSyncServer(t, useWire)
 	rig := newRealDeviceRig(t, srv, "dev-c4", true)
 	putTestAccount(t, rig.app, "acc-c4", "Checking", 10000, "USD")
 	if err := rig.syncer.FindServer(ctx, srv.secure.URL); err != nil {
@@ -1056,8 +1257,12 @@ func TestRealServerC4LockAndSyncNoDeadlock(t *testing.T) {
 // When EnqueueRecords fails due to a drawer write fault, Committed does not advance lastCursor,
 // so the earlier change is still captured and pushed once storage recovers.
 func TestRealServerPoint6CommittedDoesNotDropChangesOnFailure(t *testing.T) {
+	forBothWays(t, testRealServerPoint6CommittedDoesNotDropChangesOnFailure)
+}
+
+func testRealServerPoint6CommittedDoesNotDropChangesOnFailure(t *testing.T, useWire bool) {
 	ctx := t.Context()
-	srv := newRealSyncServer(t)
+	srv := newRealSyncServer(t, useWire)
 
 	rig := newRealDeviceRig(t, srv, "dev-commit", true)
 	putTestAccount(t, rig.app, "acc-1", "Initial", 10000, "USD")
@@ -1131,8 +1336,12 @@ func TestRealServerPoint6CommittedDoesNotDropChangesOnFailure(t *testing.T) {
 // file-only PutSnapshot (no duplicated "blob" in JSON), and byte-for-byte identical
 // encrypted snapshot bytes and household records on Device B.
 func TestRealServerA12SnapshotRoundTripThroughLink(t *testing.T) {
+	forBothWays(t, testRealServerA12SnapshotRoundTripThroughLink)
+}
+
+func testRealServerA12SnapshotRoundTripThroughLink(t *testing.T, useWire bool) {
 	ctx := t.Context()
-	srv := newRealSyncServer(t)
+	srv := newRealSyncServer(t, useWire)
 
 	devA := newRealDeviceRig(t, srv, "dev-a12-a", true)
 	putTestAccount(t, devA.app, "acc-a12", "Snapshot Checking", 123456, "USD")
@@ -1207,10 +1416,14 @@ func TestRealServerA12SnapshotRoundTripThroughLink(t *testing.T) {
 //   - Conflict() omits mismatched KRW amounts instead of showing a 100x-off number;
 //   - Resolve(ResolveCombine) is refused with store.ErrOtherDecimals.
 func TestTwoDecimalsConflictNeverMultipliesAmounts(t *testing.T) {
+	forBothWays(t, testTwoDecimalsConflictNeverMultipliesAmounts)
+}
+
+func testTwoDecimalsConflictNeverMultipliesAmounts(t *testing.T, useWire bool) {
 	ctx := t.Context()
 
 	t.Run("incremental change with other decimals enters conflict without 100x error", func(t *testing.T) {
-		srv := newRealSyncServer(t)
+		srv := newRealSyncServer(t, useWire)
 
 		// Device A and Device B start synced on a USD household.
 		devA := newRealDeviceRig(t, srv, "dev-dec-a", true)
@@ -1299,7 +1512,7 @@ func TestTwoDecimalsConflictNeverMultipliesAmounts(t *testing.T) {
 	})
 
 	t.Run("disjoint KRW joins with matching decimals when only one side uses KRW", func(t *testing.T) {
-		srv := newRealSyncServer(t)
+		srv := newRealSyncServer(t, useWire)
 
 		// Device A counts KRW with two decimals and creates the synced household.
 		devA := newRealDeviceRig(t, srv, "dev-dec2-a", true)
@@ -1355,9 +1568,13 @@ func TestTwoDecimalsConflictNeverMultipliesAmounts(t *testing.T) {
 // if the server hangs and the window closes mid-StartSync, a reopened Sync on the same drawer
 // still delivers the waiting change (including deletions that leave the household bare).
 func TestStartSyncSameScopeClosedWindowKeepsWaitingChange(t *testing.T) {
+	forBothWays(t, testStartSyncSameScopeClosedWindowKeepsWaitingChange)
+}
+
+func testStartSyncSameScopeClosedWindowKeepsWaitingChange(t *testing.T, useWire bool) {
 	runCase := func(t *testing.T, deleteOnly bool, user string) {
 		r2WithTimeout(t, 15*time.Second, func(ctx context.Context) {
-			srv := newR2Server(t)
+			srv := newR2ServerWay(t, useWire)
 			devA := bootR2Device(t, ctx, srv, "r4-hang-a-"+user, r2BootOpts{setPasscode: true})
 			if deleteOnly {
 				// Start from a truly empty household (no seeded categories or records) plus one task,
@@ -1485,8 +1702,12 @@ func TestStartSyncSameScopeClosedWindowKeepsWaitingChange(t *testing.T) {
 // keep.Place drawer and settings.Sync: after a conflict, merging both copies via
 // Resolve(ResolveCombine) succeeds and both devices converge to identical accounts.
 func TestRealServerResolveCombineConvergesBothDevices(t *testing.T) {
+	forBothWays(t, testRealServerResolveCombineConvergesBothDevices)
+}
+
+func testRealServerResolveCombineConvergesBothDevices(t *testing.T, useWire bool) {
 	ctx := t.Context()
-	srv := newRealSyncServer(t)
+	srv := newRealSyncServer(t, useWire)
 
 	devA := newRealDeviceRig(t, srv, "dev-899-a", true)
 	putTestAccount(t, devA.app, "acc-shared", "Shared Checking", 10000, "USD")
@@ -1517,6 +1738,8 @@ func TestRealServerResolveCombineConvergesBothDevices(t *testing.T) {
 	}
 
 	// Both devices edit acc-shared and add a distinct account each.
+	// Pause devB's listener while both devices stage their concurrent edits.
+	devB.syncer.NotifyOffline()
 	putTestAccount(t, devA.app, "acc-shared", "Server Edit", 50000, "USD")
 	putTestAccount(t, devA.app, "acc-a-only", "From A", 21000, "USD")
 	devA.keeper.Committed(ctx, kernel.Receipt{Command: "accounts.edit"})
@@ -1533,6 +1756,7 @@ func TestRealServerResolveCombineConvergesBothDevices(t *testing.T) {
 	if err := devB.keeper.Save(ctx); err != nil {
 		t.Fatal(err)
 	}
+	devB.syncer.NotifyOnline()
 	if err := devB.syncer.SyncNow(ctx); err != nil {
 		t.Fatalf("devB SyncNow conflict: %v", err)
 	}

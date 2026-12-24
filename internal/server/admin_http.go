@@ -25,30 +25,11 @@ func handleAdminUsage(cfg Config, store *Store) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		day := time.Now().UTC()
-		if raw := r.URL.Query().Get("day"); raw != "" {
-			parsed, err := time.Parse("2006-01-02", raw)
-			if err != nil {
-				writeErrorJSON(w, ErrorReasonInvalidArgument, "invalid day")
-				return
-			}
-			day = parsed
-		}
-		usage, ok, err := store.GetUsage(user.ID, day)
-		if err != nil {
-			writeErrorJSON(w, ErrorReasonInternal, "usage lookup failed")
+		resp, aerr := loadAdminUsage(store, user.ID, r.URL.Query().Get("day"), time.Now().UTC())
+		if aerr != nil {
+			aerr.writeHTTP(w)
 			return
 		}
-		if !ok {
-			usage = Usage{UserID: user.ID, Day: usageDay(day)}
-		}
-		writeJSON(w, AdminUsageResponse{
-			UserID:               usage.UserID,
-			Day:                  usage.Day,
-			Requests:             usage.Requests,
-			Tokens:               usage.Tokens,
-			EstimatedCostNanoUSD: usage.EstimatedCostNanoUSD,
-			CostIncomplete:       usage.CostIncomplete,
-		})
+		writeJSON(w, resp)
 	}
 }

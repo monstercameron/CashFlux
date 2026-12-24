@@ -621,11 +621,10 @@ func TestBackendToolchainPinnedForServerAndWASM(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read go.mod: %v", err)
 	}
-	// Pin the Go 1.27 minor (not an exact patch): the Dockerfile tracks the same
-	// minor via golang:1.27-alpine, and security patches (e.g. 1.27.0 -> 1.27.3)
-	// should not require touching this guard.
-	if !strings.Contains(string(goMod), "\ngo 1.27.") {
-		t.Fatal("go.mod does not pin the Go 1.27 minor")
+	// GoWebFrameWire needs Go 1.28, which is a release candidate, so both files name
+	// exactly this one. Once 1.28 is out, pin the minor (1.28.x) and let patches through.
+	if !strings.Contains(string(goMod), "\ngo 1.28rc1\n") {
+		t.Fatal("go.mod does not pin Go 1.28rc1")
 	}
 
 	dockerfile, err := os.ReadFile("../../Dockerfile.server")
@@ -636,8 +635,8 @@ func TestBackendToolchainPinnedForServerAndWASM(t *testing.T) {
 	// --platform=$BUILDPLATFORM prefix so the builder stays on the runner's arch
 	// while the output is cross-compiled to linux/amd64 for the droplet.
 	// The digest names the exact image, and the tag before it says which Go that is.
-	if !regexp.MustCompile(`golang:1\.27-alpine@sha256:[0-9a-f]{64} AS build\n`).Match(dockerfile) {
-		t.Fatal("Dockerfile.server does not build with golang:1.27-alpine, pinned by its digest")
+	if !regexp.MustCompile(`golang:1\.28rc1-alpine@sha256:[0-9a-f]{64} AS build\n`).Match(dockerfile) {
+		t.Fatal("Dockerfile.server does not build with golang:1.28rc1-alpine, pinned by its digest")
 	}
 	if want := "-o /out/cashflux-server ./cmd/cashflux-server"; !strings.Contains(string(dockerfile), want) {
 		t.Fatalf("Dockerfile.server missing %q", want)

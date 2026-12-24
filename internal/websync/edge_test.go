@@ -23,6 +23,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/connection"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/rpcprotocol"
 	"github.com/monstercameron/CashFlux/internal/websync"
 )
 
@@ -73,14 +74,19 @@ func (s *edgeServer) callCount() int {
 }
 
 func (s *edgeServer) hasCall(method string) bool {
+	return s.methodCount(method) > 0
+}
+
+func (s *edgeServer) methodCount(method string) int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	n := 0
 	for _, c := range s.calls {
 		if c == method {
-			return true
+			n++
 		}
 	}
-	return false
+	return n
 }
 
 func (s *edgeServer) resetCalls() {
@@ -111,6 +117,24 @@ func (s *edgeServer) handleRPC(method string, body []byte) (int, []byte, error) 
 		return 0, nil, err
 	}
 	switch method {
+	case backendrpc.MethodBlobSyncWatch:
+		return 0, nil, &rpcprotocol.Error{Code: "Unimplemented", Message: "watch not implemented"}
+	case backendrpc.MethodBlobSyncListWorkspaces:
+		var list []backendrpc.SealedWorkspace
+		for _, ws := range s.workspaces {
+			list = append(list, backendrpc.SealedWorkspace{ID: ws.ID, Deleted: ws.Deleted, Version: ws.Version, DeviceID: ws.DeviceID, OldName: ws.Name})
+		}
+		raw, _ := json.Marshal(backendrpc.ListSealedWorkspacesResponse{Workspaces: list})
+		return http.StatusOK, raw, nil
+	case backendrpc.MethodBlobSyncPutWorkspace:
+		var req backendrpc.PutSealedWorkspaceRequest
+		_ = json.Unmarshal(body, &req)
+		s.workspaces[req.ID] = backendrpc.Workspace{ID: req.ID, DeviceID: req.DeviceID, Version: 1}
+		raw, _ := json.Marshal(backendrpc.PutSealedWorkspaceResponse{
+			Accepted:  true,
+			Workspace: backendrpc.SealedWorkspace{ID: req.ID, DeviceID: req.DeviceID, Version: 1, Label: req.Label},
+		})
+		return http.StatusOK, raw, nil
 	case backendrpc.MethodSyncListWorkspaces:
 		var list []backendrpc.Workspace
 		for _, ws := range s.workspaces {
@@ -127,12 +151,6 @@ func (s *edgeServer) handleRPC(method string, body []byte) (int, []byte, error) 
 		}
 		s.workspaces[req.Workspace.ID] = req.Workspace
 		raw, _ := json.Marshal(backendrpc.PutWorkspaceResponse{Accepted: true, Workspace: req.Workspace, Version: 1})
-		return http.StatusOK, raw, nil
-	case backendrpc.MethodSyncDeleteWorkspace:
-		var req backendrpc.DeleteWorkspaceRequest
-		_ = json.Unmarshal(body, &req)
-		delete(s.workspaces, req.ID)
-		raw, _ := json.Marshal(backendrpc.DeleteWorkspaceResponse{Deleted: true})
 		return http.StatusOK, raw, nil
 	case backendrpc.MethodBlobSyncDelete:
 		var req backendrpc.BlobSyncDeleteWorkspaceRequest
@@ -459,6 +477,10 @@ func (c *edgeCopies) KeepSyncCopies(_ context.Context, localJSON, serverJSON []b
 	c.localCopies = append(c.localCopies, append([]byte(nil), localJSON...))
 	c.serverCopies = append(c.serverCopies, append([]byte(nil), serverJSON...))
 	return nil
+}
+
+func (c *edgeCopies) KeepSample(ctx context.Context, sampleJSON []byte) error {
+	return c.KeepSyncCopies(ctx, sampleJSON, nil)
 }
 
 type edgeDrawer struct {
@@ -917,6 +939,7 @@ func TestSyncEdgeViewer(t *testing.T) {
 		}
 
 		r2.canEdit = false
+		waitFor(t, "both initial watches refused", func() bool { return r1.srv.methodCount(backendrpc.MethodBlobSyncWatch) >= 2 })
 		r1.srv.resetCalls()
 		if err := r2.api.Resolve(ctx, conflict.ID, settings.ResolveServer); !errors.Is(err, kernel.ErrForbidden) {
 			t.Fatalf("viewer Resolve = %v, want ErrForbidden", err)
@@ -995,6 +1018,7 @@ func TestSyncEdgeFailureHalfWay(t *testing.T) {
 		}
 
 		r2.copies.err = errors.New("no room for conflict copies")
+		waitFor(t, "both initial watches refused", func() bool { return r1.srv.methodCount(backendrpc.MethodBlobSyncWatch) >= 2 })
 		r1.srv.resetCalls()
 		if err := r2.api.Resolve(ctx, conflict.ID, settings.ResolveCombine); err == nil {
 			t.Fatal("Resolve succeeded despite KeepSyncCopies error")
@@ -1111,12 +1135,5 @@ func TestSyncEdgeFailureHalfWay(t *testing.T) {
 			t.Fatal("DeleteServerCopy did not roll back local sync after server refusal")
 		}
 		delete(r.srv.failMethod, backendrpc.MethodBlobSyncDelete)
-
-		// v1 SyncDeleteWorkspace failure is surfaced (not silently swallowed).
-		r.srv.failMethod[backendrpc.MethodSyncDeleteWorkspace] = errors.New("v1 delete failed")
-		if err := r.api.DeleteServerCopy(ctx, "Household"); err == nil {
-			t.Fatal("DeleteServerCopy swallowed v1 SyncDeleteWorkspace error")
-		}
-		delete(r.srv.failMethod, backendrpc.MethodSyncDeleteWorkspace)
 	})
 }

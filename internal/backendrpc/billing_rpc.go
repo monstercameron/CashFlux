@@ -22,3 +22,25 @@ type CreateCheckoutSessionRequest struct {
 type CreateCheckoutSessionResponse struct {
 	CheckoutURL string `json:"checkoutUrl"`
 }
+
+// CreatePortalSessionRequest asks the server for a provider-hosted manage or
+// cancel billing portal session URL for the caller's existing subscription.
+type CreatePortalSessionRequest struct{}
+
+// CreatePortalSessionResponse carries the portal redirect URL returned by the
+// payment provider that owns the caller's subscription.
+type CreatePortalSessionResponse struct {
+	PortalURL string `json:"portalUrl"`
+}
+
+// GetBillingStatusRequest asks for the caller's current subscription status.
+type GetBillingStatusRequest struct{}
+
+// GetBillingStatusResponse mirrors the HTTP GET /v1/billing/status payload.
+type GetBillingStatusResponse struct {
+	Status           string `json:"status"`
+	Plan             string `json:"plan,omitempty"`
+	CurrentPeriodEnd string `json:"currentPeriodEnd,omitempty"`
+	TrialEnd         string `json:"trialEnd,omitempty"`
+	Active           bool   `json:"active"`
+}

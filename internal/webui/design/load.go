@@ -31,6 +31,17 @@ func Read[T any](ctx context.Context, query func(context.Context) (T, error)) *D
 	return ReadBy(ctx, rx.Const(struct{}{}), func(ctx context.Context, _ struct{}) (T, error) { return query(ctx) })
 }
 
+// ReadNow is Read for the little that the first drawing already needs, such as the menu as somebody
+// arranged it: drawn a moment later it would change before their eyes. It asks before it returns, so the
+// query has to be quick. When that fails, the data comes as with Read.
+func ReadNow[T any](ctx context.Context, query func(context.Context) (T, error)) *Data[T] {
+	d := Read(ctx, query)
+	if value, err := query(ctx); err == nil && d.last.Peek() == nil {
+		d.last.Set(&value)
+	}
+	return d
+}
+
 // ReadBy loads data with a query that depends on a value, such as the period or the open record.
 // It loads again when the value changes.
 func ReadBy[K comparable, T any](ctx context.Context, by rx.Getter[K], query func(context.Context, K) (T, error)) *Data[T] {

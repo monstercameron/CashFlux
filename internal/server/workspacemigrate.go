@@ -122,6 +122,10 @@ var (
 
 // PreviewMigration assembles the before picture without changing anything.
 func (s *Store) PreviewMigration(mode MigrationMode, sourceUserID, targetUserID, workspaceID string) (MigrationPreview, error) {
+	return s.previewMigration(mode, sourceUserID, targetUserID, workspaceID, false)
+}
+
+func (s *Store) previewMigration(mode MigrationMode, sourceUserID, targetUserID, workspaceID string, blind bool) (MigrationPreview, error) {
 	if s == nil || s.db == nil {
 		return MigrationPreview{}, fmt.Errorf("server store: not configured")
 	}
@@ -149,7 +153,9 @@ func (s *Store) PreviewMigration(mode MigrationMode, sourceUserID, targetUserID,
 	if !found {
 		return blockPreview(out, ErrMigrationSourceMissing.Error()), nil
 	}
-	out.WorkspaceName = source.Name
+	if !blind {
+		out.WorkspaceName = source.Name
+	}
 	out.SourceVersion = source.Version
 	out.SourceUpdated = formatTime(source.UpdatedAt)
 	if snap, ok, err := s.GetSnapshotForUser(sourceUserID, workspaceID); err != nil {
@@ -174,9 +180,16 @@ func (s *Store) PreviewMigration(mode MigrationMode, sourceUserID, targetUserID,
 			return MigrationPreview{}, err
 		}
 		for _, t := range targets {
-			if strings.EqualFold(strings.TrimSpace(t.Name), strings.TrimSpace(source.Name)) {
-				out.Warnings = append(out.Warnings, fmt.Sprintf(
-					"the target already has a workspace named %q (%s) — after the transfer it will have two", t.Name, t.ID))
+			// Without a readable name (a household whose name is sealed) there is
+			// nothing to compare: two blank names are not the same name.
+			if strings.TrimSpace(source.Name) != "" && strings.EqualFold(strings.TrimSpace(t.Name), strings.TrimSpace(source.Name)) {
+				if blind {
+					out.Warnings = append(out.Warnings, fmt.Sprintf(
+						"the target already has a workspace with the same name (%s) — after the transfer it will have two", t.ID))
+				} else {
+					out.Warnings = append(out.Warnings, fmt.Sprintf(
+						"the target already has a workspace named %q (%s) — after the transfer it will have two", t.Name, t.ID))
+				}
 			}
 		}
 		if out.SourceBytes == 0 {
@@ -194,6 +207,10 @@ func (s *Store) PreviewMigration(mode MigrationMode, sourceUserID, targetUserID,
 // contents with another's. The two workspaces keep their own identities: only
 // the dataset moves, so every device pinned to the target's id keeps working.
 func (s *Store) PreviewReplace(sourceUserID, sourceWorkspaceID, targetUserID, targetWorkspaceID string) (MigrationPreview, error) {
+	return s.previewReplace(sourceUserID, sourceWorkspaceID, targetUserID, targetWorkspaceID, false)
+}
+
+func (s *Store) previewReplace(sourceUserID, sourceWorkspaceID, targetUserID, targetWorkspaceID string, blind bool) (MigrationPreview, error) {
 	if s == nil || s.db == nil {
 		return MigrationPreview{}, fmt.Errorf("server store: not configured")
 	}
@@ -221,7 +238,9 @@ func (s *Store) PreviewReplace(sourceUserID, sourceWorkspaceID, targetUserID, ta
 	if !found {
 		return blockPreview(out, "target does not own that workspace"), nil
 	}
-	out.WorkspaceName = source.Name
+	if !blind {
+		out.WorkspaceName = source.Name
+	}
 	out.SourceVersion = source.Version
 	out.SourceUpdated = formatTime(source.UpdatedAt)
 	out.TargetExists = true

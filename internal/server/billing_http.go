@@ -67,7 +67,10 @@ type checkoutRequest struct {
 	Interval string `json:"interval"`
 }
 
-func handleBillingCheckout(cfg Config, store *Store) http.HandlerFunc {
+func handleBillingCheckout(cfg Config, store *Store, svc *billingServer) http.HandlerFunc {
+	if svc == nil {
+		svc = newBillingService(store, cfg)
+	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		user, ok := authorizedBillingRequest(w, r, cfg, store)
 		if !ok {
@@ -80,62 +83,22 @@ func handleBillingCheckout(cfg Config, store *Store) http.HandlerFunc {
 		if !decodeOptionalJSONBody(w, r, &req, 64<<10) {
 			return
 		}
-		provider, ok := billingProviderFromRequest(w, cfg, r)
-		if !ok {
-			return
-		}
-		// Validate the interval up front so a bad value is a clean 400 (matching the
-		// prior contract) before any allow-check or upstream call.
-		if _, _, err := stripePriceForIntervalValue(cfg, req.Interval); err != nil && provider.Name() == "stripe" && strings.Contains(err.Error(), "interval is invalid") {
-			writeErrorJSON(w, ErrorReasonInvalidArgument, "billing interval is invalid")
-			return
-		}
-		if !allowBillingCheckout(w, store, user.ID) {
-			return
-		}
-		trialDays, err := checkoutTrialDays(store, user.ID, cloudoffer.Current())
-		if err != nil {
-			writeErrorJSON(w, ErrorReasonInternal, "subscription lookup failed")
+		provider, trialDays, berr := svc.prepareCheckout(r.Context(), user.ID, r.URL.Query().Get("provider"), req.Interval, false)
+		if berr != nil {
+			writeErrorJSON(w, berr.reason, berr.message)
 			return
 		}
 		requestHash := billingRequestHash("checkout", user.ID, provider.Name(), req.Interval)
 		if replayBillingIdempotency(w, r, store, user.ID, requestHash) {
 			return
 		}
-		sessionURL, _, err := provider.Checkout(r.Context(), cfg, user.ID, req.Interval, trialDays)
-		if err != nil {
-			if isBillingConfigError(err) {
-				writeErrorJSON(w, ErrorReasonInvalidArgument, err.Error())
-			} else {
-				writeErrorJSON(w, ErrorReasonUpstreamUnavailable, whyNoAnswer(err, saysNotBought, "checkout session failed"))
-			}
+		sessionURL, berr := svc.runCheckout(r.Context(), provider, user.ID, req.Interval, trialDays)
+		if berr != nil {
+			writeErrorJSON(w, berr.reason, berr.message)
 			return
 		}
 		writeBillingSession(w, r, store, user.ID, requestHash, billingSessionResponse{URL: sessionURL})
 	}
-}
-
-// billingProviderFromRequest resolves the payment provider for a checkout request
-// from the ?provider= query (default stripe) and confirms it is configured.
-func billingProviderFromRequest(w http.ResponseWriter, cfg Config, r *http.Request) (PaymentProvider, bool) {
-	provider, ok := paymentProvider(strings.TrimSpace(r.URL.Query().Get("provider")))
-	if !ok {
-		writeErrorJSON(w, ErrorReasonInvalidArgument, "unknown payment provider")
-		return nil, false
-	}
-	if !provider.Configured(cfg) {
-		writeErrorJSON(w, ErrorReasonFailedPrecondition, "payment provider is not configured")
-		return nil, false
-	}
-	if err := ensureBillingOffer(r.Context(), cfg, provider.Name()); err != nil {
-		if errors.Is(err, errBillingOfferUnavailable) {
-			writeErrorJSON(w, ErrorReasonUpstreamUnavailable, err.Error())
-		} else {
-			writeErrorJSON(w, ErrorReasonFailedPrecondition, err.Error())
-		}
-		return nil, false
-	}
-	return provider, true
 }
 
 // isBillingConfigError reports whether a provider error is a caller/config problem
@@ -149,24 +112,11 @@ func isBillingConfigError(err error) bool {
 	return strings.Contains(msg, "interval is invalid") || strings.Contains(msg, "is not configured")
 }
 
-func allowBillingCheckout(w http.ResponseWriter, store *Store, userID string) bool {
-	ok, reason, err := checkoutAllowed(store, userID)
-	if err != nil {
-		writeErrorJSON(w, ErrorReasonInternal, "subscription lookup failed")
-		return false
-	}
-	if !ok {
-		writeErrorJSON(w, ErrorReasonFailedPrecondition, reason)
-	}
-	return ok
-}
-
-// checkoutAllowed is the transport-free twin of allowBillingCheckout (shared
-// by the REST /v1/billing/checkout handler and BillingService.
-// CreateCheckoutSession so the "can this user start a new checkout" rule
-// lives in exactly one place): ok is false if the user already has a trial
-// on record or an active/trialing/past_due subscription, with reason set to
-// a human-readable explanation.
+// checkoutAllowed is the transport-free check (shared by the REST
+// /v1/billing/checkout handler, BillingService.CreateCheckoutSession, and Wire)
+// for whether a user may start a new checkout: ok is false if the user already
+// has a trial on record or an active/trialing/past_due subscription, with
+// reason set to a human-readable explanation.
 func checkoutAllowed(store *Store, userID string) (ok bool, reason string, err error) {
 	sub, found, err := store.GetSubscription(userID)
 	if err != nil {
@@ -239,47 +189,27 @@ func decodeOptionalJSONBody(w http.ResponseWriter, r *http.Request, dst any, max
 	return true
 }
 
-func handleBillingPortal(cfg Config, store *Store) http.HandlerFunc {
+func handleBillingPortal(cfg Config, store *Store, svc *billingServer) http.HandlerFunc {
+	if svc == nil {
+		svc = newBillingService(store, cfg)
+	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		user, ok := authorizedBillingRequest(w, r, cfg, store)
 		if !ok {
 			return
 		}
-		suspended, err := store.IsUserSuspended(user.ID)
-		if err != nil {
-			writeErrorJSON(w, ErrorReasonInternal, "suspension check failed")
-			return
-		}
-		sub, ok, err := store.GetSubscription(user.ID)
-		if err != nil {
-			writeErrorJSON(w, ErrorReasonInternal, "subscription lookup failed")
-			return
-		}
-		if suspended {
-			// A suspended account may still open the billing portal to cancel a
-			// running paid subscription, and is refused otherwise.
-			if !ok || strings.TrimSpace(sub.ProviderCustomer) == "" || !subscriptionIsRunning(sub) {
-				writeErrorJSON(w, ErrorReasonPermissionDenied, "account is suspended")
-				return
-			}
-		} else if !ok || strings.TrimSpace(sub.ProviderCustomer) == "" {
-			writeErrorJSON(w, ErrorReasonFailedPrecondition, "no active subscription to manage")
-			return
-		}
-		// The manage/cancel surface belongs to whichever provider owns the existing
-		// subscription, not a request param.
-		provider, ok := paymentProvider(sub.Provider)
-		if !ok || !provider.Configured(cfg) {
-			writeErrorJSON(w, ErrorReasonFailedPrecondition, "payment provider is not configured")
+		provider, sub, berr := svc.preparePortal(user.ID)
+		if berr != nil {
+			writeErrorJSON(w, berr.reason, berr.message)
 			return
 		}
 		requestHash := billingRequestHash("portal", user.ID, provider.Name(), sub.ProviderCustomer)
 		if replayBillingIdempotency(w, r, store, user.ID, requestHash) {
 			return
 		}
-		sessionURL, err := provider.Portal(r.Context(), cfg, sub)
-		if err != nil {
-			writeErrorJSON(w, ErrorReasonUpstreamUnavailable, whyNoAnswer(err, saysNotBought, "portal session failed"))
+		sessionURL, berr := svc.runPortal(r.Context(), provider, sub)
+		if berr != nil {
+			writeErrorJSON(w, berr.reason, berr.message)
 			return
 		}
 		writeBillingSession(w, r, store, user.ID, requestHash, billingSessionResponse{URL: sessionURL})
@@ -360,7 +290,7 @@ func authorizedBillingRequest(w http.ResponseWriter, r *http.Request, cfg Config
 		return AuthUser{}, false
 	}
 	// Provider-specific configuration is checked per-provider in
-	// billingProviderFromRequest / at portal time, so this gate no longer requires
+	// billingServer.prepareCheckout / at portal time, so this gate no longer requires
 	// Stripe specifically — a PayPal-only deployment is valid.
 	user, ok := httpBearerUser(r, cfg, store)
 	if !ok {
@@ -380,24 +310,14 @@ func subscriptionIsRunning(sub Subscription) bool {
 	}
 }
 
-// billingStatusResponse is the client-facing subscription snapshot returned by
-// GET /v1/billing/status so the app can render trial/past-due/canceled banners and
-// the graceful downgrade-to-local state (§7.11). Status is one of:
-// disabled (self-host, billing off → always-on) | none | trialing | active |
-// past_due | canceled | revoked.
-type billingStatusResponse struct {
-	Status           string `json:"status"`
-	Plan             string `json:"plan,omitempty"`
-	CurrentPeriodEnd string `json:"currentPeriodEnd,omitempty"`
-	TrialEnd         string `json:"trialEnd,omitempty"`
-	Active           bool   `json:"active"`
-}
-
 // handleBillingStatus reports the authenticated user's subscription state. Unlike
 // checkout/portal it does NOT require Stripe to be configured: a billing-disabled
 // self-host returns "disabled" (always-on), and a user with no subscription
 // returns "none" — so the client can branch its Cloud UI without a Stripe key.
-func handleBillingStatus(cfg Config, store *Store) http.HandlerFunc {
+func handleBillingStatus(cfg Config, store *Store, svc *billingServer) http.HandlerFunc {
+	if svc == nil {
+		svc = newBillingService(store, cfg)
+	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !writeCORS(w, r, cfg) {
 			writeErrorJSON(w, ErrorReasonPermissionDenied, "origin not allowed")
@@ -408,29 +328,10 @@ func handleBillingStatus(cfg Config, store *Store) http.HandlerFunc {
 			writeErrorJSON(w, ErrorReasonUnauthenticated, "missing bearer token")
 			return
 		}
-		if !cfg.Billing || store == nil {
-			writeJSON(w, billingStatusResponse{Status: "disabled", Active: true})
+		resp, berr := svc.getBillingStatus(user.ID)
+		if berr != nil {
+			writeErrorJSON(w, berr.reason, berr.message)
 			return
-		}
-		sub, found, err := store.GetSubscription(user.ID)
-		if err != nil {
-			writeErrorJSON(w, ErrorReasonInternal, "subscription lookup failed")
-			return
-		}
-		if !found {
-			writeJSON(w, billingStatusResponse{Status: "none"})
-			return
-		}
-		resp := billingStatusResponse{
-			Status: sub.Status,
-			Plan:   sub.Plan,
-			Active: subscriptionCloudActive(sub, time.Now().UTC()),
-		}
-		if !sub.CurrentPeriodEnd.IsZero() {
-			resp.CurrentPeriodEnd = sub.CurrentPeriodEnd.UTC().Format(time.RFC3339)
-		}
-		if !sub.TrialEnd.IsZero() {
-			resp.TrialEnd = sub.TrialEnd.UTC().Format(time.RFC3339)
 		}
 		writeJSON(w, resp)
 	}

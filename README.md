@@ -5,7 +5,7 @@
 # CashFlux
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
-[![Go](https://img.shields.io/badge/Go-1.27+-00ADD8.svg?logo=go&logoColor=white)](https://go.dev)
+[![Go](https://img.shields.io/badge/Go-1.28rc1+-00ADD8.svg?logo=go&logoColor=white)](https://go.dev)
 [![WebAssembly](https://img.shields.io/badge/WebAssembly-654FF0.svg?logo=webassembly&logoColor=white)](https://webassembly.org)
 [![Live demo](https://img.shields.io/badge/demo-GitHub_Pages-181717.svg?logo=github)](https://monstercameron.github.io/CashFlux/)
 [![Built with GoWebComponents](https://img.shields.io/badge/built%20with-GoWebComponents-00ADD8.svg)](https://github.com/monstercameron/GoWebComponents)
@@ -70,7 +70,7 @@ Browser tab (offline-capable PWA)
 
 ## Build & run locally
 
-Requires **Go 1.27+**.
+Requires **Go 1.28rc1+**.
 
 ```sh
 # Run the native test suite (all pure logic, store, and lint guards):

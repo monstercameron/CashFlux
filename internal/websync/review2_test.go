@@ -6,7 +6,6 @@ package websync_test
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -30,7 +29,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/backendrpc"
 	"github.com/monstercameron/CashFlux/internal/backendrpc/grpccodec"
-	"github.com/monstercameron/CashFlux/internal/cryptobox"
 	"github.com/monstercameron/CashFlux/internal/device"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/keep"
@@ -72,9 +70,15 @@ type r2Server struct {
 	store  *server.Store
 	secure *httptest.Server
 	plain  *httptest.Server
+	wire   bool
 }
 
 func newR2Server(t *testing.T) *r2Server {
+	t.Helper()
+	return newR2ServerWay(t, false)
+}
+
+func newR2ServerWay(t *testing.T, useWire bool) *r2Server {
 	t.Helper()
 	st, err := server.OpenStore(filepath.Join(t.TempDir(), "r2-server.db"))
 	if err != nil {
@@ -90,6 +94,20 @@ func newR2Server(t *testing.T) *r2Server {
 		AppOrigin:        "*",
 		DataDir:          t.TempDir(),
 	}
+	if useWire {
+		frame, handler, err := server.NewServer(cfg, st)
+		if err != nil {
+			t.Fatalf("server.NewServer: %v", err)
+		}
+		t.Cleanup(func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer cancel()
+			_ = frame.Shutdown(ctx)
+		})
+		secure := httptest.NewTLSServer(handler)
+		t.Cleanup(secure.Close)
+		return &r2Server{store: st, secure: secure, wire: true}
+	}
 	secure := httptest.NewUnstartedServer(server.NewMux(cfg, st))
 	secure.StartTLS()
 	t.Cleanup(secure.Close)
@@ -103,6 +121,7 @@ func newR2Server(t *testing.T) *r2Server {
 type r2Caller struct {
 	dial       string
 	devID      string
+	wire       serverlink.Caller
 	mu         sync.Mutex
 	conn       *grpc.ClientConn
 	calls      []string
@@ -111,7 +130,15 @@ type r2Caller struct {
 
 func newR2Caller(t *testing.T, srv *r2Server, devID string) *r2Caller {
 	t.Helper()
-	c := &r2Caller{dial: srv.plain.URL, devID: devID}
+	c := &r2Caller{devID: devID}
+	if srv.wire {
+		c.wire = serverlink.Wire(serverlink.WithTransport(originRT{
+			page: "https://app.example",
+			next: srv.secure.Client().Transport,
+		}), serverlink.WithDeviceID(func() string { return devID })) // as the app does
+	} else {
+		c.dial = srv.plain.URL
+	}
 	t.Cleanup(c.close)
 	return c
 }
@@ -143,7 +170,7 @@ func (c *r2Caller) recordedCalls() []string {
 	return append([]string(nil), c.calls...)
 }
 
-func (c *r2Caller) Invoke(ctx context.Context, _, token, method string, request, response any) error {
+func (c *r2Caller) Invoke(ctx context.Context, endpoint, token, method string, request, response any) error {
 	c.mu.Lock()
 	c.calls = append(c.calls, method)
 	hook := c.beforeCall
@@ -153,6 +180,49 @@ func (c *r2Caller) Invoke(ctx context.Context, _, token, method string, request,
 		if err := hook(ctx, method); err != nil {
 			return err
 		}
+	}
+	if c.wire != nil {
+		return c.wire.Invoke(ctx, endpoint, token, method, request, response)
+	}
+
+	if method == backendrpc.MethodBlobSyncListWorkspaces {
+		var v1 backendrpc.ListWorkspacesResponse
+		if err := c.Invoke(ctx, "", token, backendrpc.MethodSyncListWorkspaces, backendrpc.ListWorkspacesRequest{}, &v1); err != nil {
+			return err
+		}
+		out := make([]backendrpc.SealedWorkspace, 0, len(v1.Workspaces))
+		for _, ws := range v1.Workspaces {
+			out = append(out, backendrpc.SealedWorkspace{ID: ws.ID, Deleted: ws.Deleted, Version: ws.Version, UpdatedAt: ws.UpdatedAt, DeviceID: ws.DeviceID, OldName: ws.Name})
+		}
+		if response != nil {
+			raw, _ := json.Marshal(backendrpc.ListSealedWorkspacesResponse{Workspaces: out})
+			return json.Unmarshal(raw, response)
+		}
+		return nil
+	}
+	if method == backendrpc.MethodBlobSyncPutWorkspace {
+		rawIn, _ := json.Marshal(request)
+		var req backendrpc.PutSealedWorkspaceRequest
+		if err := json.Unmarshal(rawIn, &req); err != nil {
+			return err
+		}
+		var v1Resp backendrpc.PutWorkspaceResponse
+		err := c.Invoke(ctx, "", token, backendrpc.MethodSyncPutWorkspace, backendrpc.PutWorkspaceRequest{
+			Workspace:      backendrpc.Workspace{ID: req.ID, Name: "Household", DeviceID: req.DeviceID},
+			BaseVersion:    0,
+			BaseVersionSet: true,
+		}, &v1Resp)
+		if err != nil {
+			return err
+		}
+		if response != nil {
+			raw, _ := json.Marshal(backendrpc.PutSealedWorkspaceResponse{
+				Accepted:  v1Resp.Accepted,
+				Workspace: backendrpc.SealedWorkspace{ID: req.ID, Version: v1Resp.Version, UpdatedAt: v1Resp.UpdatedAt, DeviceID: req.DeviceID, Label: req.Label},
+			})
+			return json.Unmarshal(raw, response)
+		}
+		return nil
 	}
 
 	c.mu.Lock()
@@ -193,6 +263,18 @@ var r2FileField = map[string]string{
 }
 
 func (c *r2Caller) InvokeWithBinaryRequest(ctx context.Context, endpoint, token, method string, request, response any, file []byte) error {
+	if c.wire != nil {
+		c.mu.Lock()
+		c.calls = append(c.calls, method)
+		hook := c.beforeCall
+		c.mu.Unlock()
+		if hook != nil {
+			if err := hook(ctx, method); err != nil {
+				return err
+			}
+		}
+		return c.wire.InvokeWithBinaryRequest(ctx, endpoint, token, method, request, response, file)
+	}
 	var in map[string]any
 	raw, err := json.Marshal(request)
 	if err != nil {
@@ -211,6 +293,18 @@ func (c *r2Caller) InvokeWithBinaryRequest(ctx context.Context, endpoint, token,
 }
 
 func (c *r2Caller) InvokeWithBinaryResponse(ctx context.Context, endpoint, token, method string, request, response any) ([]byte, error) {
+	if c.wire != nil {
+		c.mu.Lock()
+		c.calls = append(c.calls, method)
+		hook := c.beforeCall
+		c.mu.Unlock()
+		if hook != nil {
+			if err := hook(ctx, method); err != nil {
+				return nil, err
+			}
+		}
+		return c.wire.InvokeWithBinaryResponse(ctx, endpoint, token, method, request, response)
+	}
 	var out map[string]json.RawMessage
 	if err := c.Invoke(ctx, endpoint, token, method, request, &out); err != nil {
 		return nil, err
@@ -244,7 +338,9 @@ func (*r2Caller) DownloadBlob(context.Context, string, string, string, any) ([]b
 }
 
 func (*r2Caller) Stream(context.Context, string, string, string, any) (serverlink.Events, error) {
-	return nil, errors.New("r2Caller: Stream unimplemented")
+	// Return Unimplemented so review2/3/4 tests that exercise unary RPCs do not
+	// flip connection.Tab to Unreachable when StartSync starts its background listener.
+	return nil, &rpcprotocol.Error{Code: "Unimplemented", Message: "watch not implemented"}
 }
 
 type r2OriginRT struct {
@@ -265,6 +361,7 @@ type r2ConnKeeper struct {
 	rec connection.Record
 }
 
+// Take lets everybody go on at once, as a browser without locks does.
 func (m *r2ConnKeeper) Take(context.Context) (func(), error) { return func() {}, nil }
 func (m *r2ConnKeeper) Read(context.Context) (connection.Record, error) {
 	m.mu.Lock()
@@ -434,34 +531,17 @@ func (b *r2Disk) KeepTries(raw string) error {
 	return nil
 }
 
-type r2Cipher struct{}
-
-func (r2Cipher) Close(plain []byte, passcode string) ([]byte, error) {
-	return cryptobox.Marshal(cryptobox.Envelope{
-		V:      cryptobox.CurrentVersion,
-		Alg:    cryptobox.AlgAESGCM,
-		Salt:   passcode,
-		IV:     "iv",
-		Cipher: base64.StdEncoding.EncodeToString(plain),
-	}), nil
-}
-
-func (r2Cipher) Open(closed []byte, passcode string) ([]byte, error) {
-	env, ok := cryptobox.Parse(closed)
-	if !ok {
-		return nil, errors.New("not a cryptobox envelope")
-	}
-	if env.Salt != passcode {
-		return nil, errors.New("wrong passcode")
-	}
-	return base64.StdEncoding.DecodeString(env.Cipher)
-}
+type r2Cipher struct{ realBoxCipher }
 
 type r2ObsFunc func(context.Context, kernel.Receipt)
 
 func (f r2ObsFunc) Committed(ctx context.Context, r kernel.Receipt) { f(ctx, r) }
 
 type r2LateCopies struct{ dev **device.Device }
+
+func (c r2LateCopies) KeepSample(ctx context.Context, sampleJSON []byte) error {
+	return (*c.dev).KeepSample(ctx, sampleJSON)
+}
 
 func (c r2LateCopies) KeepSyncCopies(ctx context.Context, localJSON, serverJSON []byte) error {
 	return (*c.dev).KeepSyncCopies(ctx, localJSON, serverJSON)
@@ -731,8 +811,8 @@ func r2ServerWorkspaceID(t *testing.T, ctx context.Context, d *r2Device) string 
 	if len(st.Households) > 0 {
 		return st.Households[0].ID
 	}
-	var resp backendrpc.ListWorkspacesResponse
-	if err := (serverlink.Calls{Door: d.tab}).Invoke(ctx, d.tab.Who(), backendrpc.MethodSyncListWorkspaces, backendrpc.ListWorkspacesRequest{}, &resp); err != nil {
+	var resp backendrpc.ListSealedWorkspacesResponse
+	if err := (serverlink.Calls{Door: d.tab}).Invoke(ctx, d.tab.Who(), backendrpc.MethodBlobSyncListWorkspaces, backendrpc.ListSealedWorkspacesRequest{}, &resp); err != nil {
 		t.Fatalf("ListWorkspaces: %v", err)
 	}
 	for _, ws := range resp.Workspaces {
@@ -747,8 +827,12 @@ func r2ServerWorkspaceID(t *testing.T, ctx context.Context, d *r2Device) string 
 // Test 1 (A1, B): a change made during a slow receive must not lock up or block waiting for
 // the network, and both the incoming and local changes must arrive on both devices.
 func TestReview2ChangeDuringSlowReceive(t *testing.T) {
+	forBothWays(t, testReview2ChangeDuringSlowReceive)
+}
+
+func testReview2ChangeDuringSlowReceive(t *testing.T, useWire bool) {
 	r2WithTimeout(t, 10*time.Second, func(ctx context.Context) {
-		srv := newR2Server(t)
+		srv := newR2ServerWay(t, useWire)
 		devA := bootR2Device(t, ctx, srv, "r2-t1-a", r2BootOpts{setPasscode: true})
 		if err := devA.app.PutAccount(edgeAccount("acc-base", "Base", 10000)); err != nil {
 			t.Fatal(err)
@@ -853,9 +937,13 @@ func TestReview2ChangeDuringSlowReceive(t *testing.T) {
 // sending, then reopening from disk, must leave both devices equal and never lose received
 // changes or publish unsaved changes.
 func TestReview2CloseAfterEachStepBothDevicesEndEqual(t *testing.T) {
+	forBothWays(t, testReview2CloseAfterEachStepBothDevicesEndEqual)
+}
+
+func testReview2CloseAfterEachStepBothDevicesEndEqual(t *testing.T, useWire bool) {
 	t.Run("close right after receive never loses received changes (A4)", func(t *testing.T) {
 		r2WithTimeout(t, 10*time.Second, func(ctx context.Context) {
-			srv := newR2Server(t)
+			srv := newR2ServerWay(t, useWire)
 			devA := bootR2Device(t, ctx, srv, "r2-t2a-a", r2BootOpts{setPasscode: true})
 			if err := devA.app.PutAccount(edgeAccount("acc-1", "Base", 10000)); err != nil {
 				t.Fatal(err)
@@ -904,7 +992,7 @@ func TestReview2CloseAfterEachStepBothDevicesEndEqual(t *testing.T) {
 
 	t.Run("household write failure on receive keeps cursor behind so retry recovers (A4)", func(t *testing.T) {
 		r2WithTimeout(t, 10*time.Second, func(ctx context.Context) {
-			srv := newR2Server(t)
+			srv := newR2ServerWay(t, useWire)
 			devA := bootR2Device(t, ctx, srv, "r2-t2b-a", r2BootOpts{setPasscode: true})
 			if err := devA.app.PutAccount(edgeAccount("acc-1", "Base", 10000)); err != nil {
 				t.Fatal(err)
@@ -959,7 +1047,7 @@ func TestReview2CloseAfterEachStepBothDevicesEndEqual(t *testing.T) {
 
 	t.Run("close right after local commit before durable save never splits brain (A5)", func(t *testing.T) {
 		r2WithTimeout(t, 10*time.Second, func(ctx context.Context) {
-			srv := newR2Server(t)
+			srv := newR2ServerWay(t, useWire)
 			devA := bootR2Device(t, ctx, srv, "r2-t2c-a", r2BootOpts{setPasscode: true})
 			if err := devA.app.PutAccount(edgeAccount("acc-1", "Base", 10000)); err != nil {
 				t.Fatal(err)
@@ -1006,8 +1094,12 @@ func TestReview2CloseAfterEachStepBothDevicesEndEqual(t *testing.T) {
 // Test 3 (A2, A3): start while locked -> status must not lie ("off" or "done") -> unlock via
 // the lock screen alone (Lock.Unlock, NOT Sync.Unlock) -> syncs by itself and reports SyncDone.
 func TestReview2StartLockScreenUnlockSyncsByItself(t *testing.T) {
+	forBothWays(t, testReview2StartLockScreenUnlockSyncsByItself)
+}
+
+func testReview2StartLockScreenUnlockSyncsByItself(t *testing.T, useWire bool) {
 	r2WithTimeout(t, 10*time.Second, func(ctx context.Context) {
-		srv := newR2Server(t)
+		srv := newR2ServerWay(t, useWire)
 		devA := bootR2Device(t, ctx, srv, "r2-t3-a", r2BootOpts{setPasscode: true})
 		if err := devA.app.PutAccount(edgeAccount("acc-init", "Initial", 10000)); err != nil {
 			t.Fatal(err)
@@ -1078,8 +1170,12 @@ func TestReview2StartLockScreenUnlockSyncsByItself(t *testing.T) {
 // queue NOTHING so old records never upload over newer remote records and two windows
 // never queue the same change twice.
 func TestReview2OpenAndFollowQueueNothing(t *testing.T) {
+	forBothWays(t, testReview2OpenAndFollowQueueNothing)
+}
+
+func testReview2OpenAndFollowQueueNothing(t *testing.T, useWire bool) {
 	r2WithTimeout(t, 15*time.Second, func(ctx context.Context) {
-		srv := newR2Server(t)
+		srv := newR2ServerWay(t, useWire)
 		devA := bootR2Device(t, ctx, srv, "r2-t4-a", r2BootOpts{setPasscode: true})
 		if err := devA.app.PutAccount(edgeAccount("acc-1", "Checking", 10000)); err != nil {
 			t.Fatal(err)
@@ -1196,8 +1292,12 @@ func TestReview2OpenAndFollowQueueNothing(t *testing.T) {
 // silently dropped or skipped past. The person must see that something is not saved/sent,
 // and after the drawer recovers the next run must deliver the change to the other device.
 func TestReview2CaptureErrorNeverDropsChanges(t *testing.T) {
+	forBothWays(t, testReview2CaptureErrorNeverDropsChanges)
+}
+
+func testReview2CaptureErrorNeverDropsChanges(t *testing.T, useWire bool) {
 	r2WithTimeout(t, 15*time.Second, func(ctx context.Context) {
-		srv := newR2Server(t)
+		srv := newR2ServerWay(t, useWire)
 		devA := bootR2Device(t, ctx, srv, "r2-a10-a", r2BootOpts{setPasscode: true})
 		if err := devA.app.PutAccount(edgeAccount("acc-1", "Checking", 10000)); err != nil {
 			t.Fatal(err)
@@ -1283,8 +1383,12 @@ func TestReview2CaptureErrorNeverDropsChanges(t *testing.T) {
 // Test 5 (A7): switching the open local household during a slow sync run must NEVER apply
 // household A's incoming changes to household B or upload household B's data into A's server workspace.
 func TestReview2SwitchHouseholdDuringSlowRun(t *testing.T) {
+	forBothWays(t, testReview2SwitchHouseholdDuringSlowRun)
+}
+
+func testReview2SwitchHouseholdDuringSlowRun(t *testing.T, useWire bool) {
 	r2WithTimeout(t, 12*time.Second, func(ctx context.Context) {
-		srv := newR2Server(t)
+		srv := newR2ServerWay(t, useWire)
 		devA := bootR2Device(t, ctx, srv, "r2-t5-a", r2BootOpts{setPasscode: true})
 		if err := devA.app.PutAccount(edgeAccount("acc-a-base", "A Base", 10000)); err != nil {
 			t.Fatal(err)
@@ -1425,9 +1529,13 @@ func TestReview2SwitchHouseholdDuringSlowRun(t *testing.T) {
 // that change; and a household with only non-5-table records (such as a task) must not be
 // treated as bare and silently wiped when joining a server workspace.
 func TestReview2StopChangeStartAgainArrives(t *testing.T) {
+	forBothWays(t, testReview2StopChangeStartAgainArrives)
+}
+
+func testReview2StopChangeStartAgainArrives(t *testing.T, useWire bool) {
 	t.Run("stop, change while off, start again delivers the change (A8)", func(t *testing.T) {
 		r2WithTimeout(t, 10*time.Second, func(ctx context.Context) {
-			srv := newR2Server(t)
+			srv := newR2ServerWay(t, useWire)
 			devA := bootR2Device(t, ctx, srv, "r2-t6a-a", r2BootOpts{setPasscode: true})
 			if err := devA.app.PutAccount(edgeAccount("acc-1", "Base", 10000)); err != nil {
 				t.Fatal(err)
@@ -1477,7 +1585,7 @@ func TestReview2StopChangeStartAgainArrives(t *testing.T) {
 
 	t.Run("household with only a task is not bare and is not wiped on join (A9)", func(t *testing.T) {
 		r2WithTimeout(t, 10*time.Second, func(ctx context.Context) {
-			srv := newR2Server(t)
+			srv := newR2ServerWay(t, useWire)
 			devA := bootR2Device(t, ctx, srv, "r2-t6b-a", r2BootOpts{setPasscode: true})
 			if err := devA.app.PutAccount(edgeAccount("acc-1", "Base", 10000)); err != nil {
 				t.Fatal(err)

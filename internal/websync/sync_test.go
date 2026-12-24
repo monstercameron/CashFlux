@@ -33,6 +33,7 @@ import (
 type unitServer struct {
 	mu           sync.Mutex
 	workspaces   map[string]backendrpc.Workspace
+	labels       map[string][]byte
 	changes      map[string][]backendrpc.BlobChange
 	snapshots    map[string]backendrpc.GetSnapshotResponse
 	rpcLog       []string
@@ -70,6 +71,38 @@ func (s *unitServer) handleRPC(method string, rawBody []byte) (int, []byte, erro
 		b, _ := json.Marshal(backendrpc.ListWorkspacesResponse{Workspaces: list})
 		return http.StatusOK, b, nil
 
+	case backendrpc.MethodBlobSyncListWorkspaces:
+		if s.failListOnce {
+			s.failListOnce = false
+			return 0, nil, &rpcprotocol.Error{Code: "Unavailable", Message: "temporary list failure"}
+		}
+		var list []backendrpc.SealedWorkspace
+		for _, ws := range s.workspaces {
+			sw := backendrpc.SealedWorkspace{ID: ws.ID, Deleted: ws.Deleted, Version: ws.Version, DeviceID: ws.DeviceID}
+			if len(s.labels[ws.ID]) > 0 {
+				sw.Label = s.labels[ws.ID]
+			} else {
+				sw.OldName = ws.Name
+			}
+			list = append(list, sw)
+		}
+		b, _ := json.Marshal(backendrpc.ListSealedWorkspacesResponse{Workspaces: list})
+		return http.StatusOK, b, nil
+
+	case backendrpc.MethodBlobSyncPutWorkspace:
+		var req backendrpc.PutSealedWorkspaceRequest
+		_ = json.Unmarshal(rawBody, &req)
+		if s.labels == nil {
+			s.labels = map[string][]byte{}
+		}
+		s.labels[req.ID] = append([]byte(nil), req.Label...)
+		s.workspaces[req.ID] = backendrpc.Workspace{ID: req.ID, Version: 1, DeviceID: req.DeviceID}
+		b, _ := json.Marshal(backendrpc.PutSealedWorkspaceResponse{
+			Accepted:  true,
+			Workspace: backendrpc.SealedWorkspace{ID: req.ID, Version: 1, DeviceID: req.DeviceID, Label: s.labels[req.ID]},
+		})
+		return http.StatusOK, b, nil
+
 	case backendrpc.MethodSyncPutWorkspace:
 		var req backendrpc.PutWorkspaceRequest
 		_ = json.Unmarshal(rawBody, &req)
@@ -77,19 +110,6 @@ func (s *unitServer) handleRPC(method string, rawBody []byte) (int, []byte, erro
 		ws.Version = 1
 		s.workspaces[ws.ID] = ws
 		b, _ := json.Marshal(backendrpc.PutWorkspaceResponse{Accepted: true, Workspace: ws})
-		return http.StatusOK, b, nil
-
-	case backendrpc.MethodSyncDeleteWorkspace:
-		if s.failV1Delete != nil {
-			return 0, nil, s.failV1Delete
-		}
-		var req backendrpc.DeleteWorkspaceRequest
-		_ = json.Unmarshal(rawBody, &req)
-		if ws, ok := s.workspaces[req.ID]; ok {
-			ws.Deleted = true
-			s.workspaces[req.ID] = ws
-		}
-		b, _ := json.Marshal(backendrpc.DeleteWorkspaceResponse{Deleted: true})
 		return http.StatusOK, b, nil
 
 	case backendrpc.MethodBlobSyncDelete:
@@ -447,6 +467,10 @@ func (c *unitCopies) KeepSyncCopies(_ context.Context, localJSON, serverJSON []b
 	return nil
 }
 
+func (c *unitCopies) KeepSample(ctx context.Context, sampleJSON []byte) error {
+	return c.KeepSyncCopies(ctx, sampleJSON, nil)
+}
+
 type schedEntry struct {
 	delay time.Duration
 	fn    func()
@@ -540,7 +564,7 @@ func TestPoint7DeleteServerCopySafety(t *testing.T) {
 		t.Fatal("DeleteServerCopy succeeded when drawer.Set failed")
 	}
 	for _, m := range srv.rpcLog {
-		if m == backendrpc.MethodBlobSyncDelete || m == backendrpc.MethodSyncDeleteWorkspace {
+		if m == backendrpc.MethodBlobSyncDelete {
 			t.Fatalf("server delete %s called despite local state save failure", m)
 		}
 	}
@@ -558,12 +582,16 @@ func TestPoint7DeleteServerCopySafety(t *testing.T) {
 	}
 	srv.failV2Delete = nil
 
-	// 7d: If v1 tombstone fails with a non-Unimplemented error, DeleteServerCopy surfaces it.
-	srv.failV1Delete = &rpcprotocol.Error{Code: "Internal", Message: "v1 delete failed"}
-	if err := s.DeleteServerCopy(ctx, "My Family"); err == nil {
-		t.Fatal("DeleteServerCopy swallowed v1 tombstone error")
+	// 7d: DeleteServerCopy calls only MethodBlobSyncDelete and turns sync off locally.
+	srv.rpcLog = nil
+	if err := s.DeleteServerCopy(ctx, "My Family"); err != nil {
+		t.Fatalf("DeleteServerCopy: %v", err)
 	}
-	// Sync remains switched off locally so it won't re-upload.
+	for _, m := range srv.rpcLog {
+		if m == backendrpc.MethodSyncDeleteWorkspace {
+			t.Fatalf("DeleteServerCopy called deprecated %s", m)
+		}
+	}
 	if s.Syncing() {
 		t.Fatal("Syncing() stayed true after v2 delete succeeded")
 	}

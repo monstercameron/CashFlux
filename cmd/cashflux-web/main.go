@@ -8,7 +8,10 @@ package main
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"os"
+	"strings"
 	"syscall/js"
 	"time"
 
@@ -137,7 +140,7 @@ func run() error {
 			Keeper: signinstore.NewKeeper(),
 			Turn:   signinstore.Turn{},
 			Backend: serverlink.New(serverlink.Options{
-				Caller: serverlink.Worker(),
+				Caller: serverlink.Wire(serverlink.WithDeviceID(syncDeviceID)),
 				Page:   origin,
 				Cookie: browserCookie,
 				Device: "This browser",
@@ -146,6 +149,11 @@ func run() error {
 			Tell: func() {
 				if tell != nil {
 					tell()
+				}
+			},
+			Changed: func(connection.State) {
+				if syncer != nil {
+					go syncer.NotifyAuthChanged() // it asks signIn, which Changed must not do itself
 				}
 			},
 			Clock: time.Now,
@@ -167,6 +175,7 @@ func run() error {
 			Household:   lateHousehold{&here},
 			Save:        keeper.Save,
 			Alone:       keeper.Alone,
+			ListenAlone: listenOneWindow,
 			CanEdit:     func() bool { return canEditHost(host) },
 			AllowUpload: keepsHousehold,
 			SameSite:    origin,
@@ -302,6 +311,10 @@ func (c copies) KeepSyncCopies(ctx context.Context, localJSON, serverJSON []byte
 	return (*c.of).KeepSyncCopies(ctx, localJSON, serverJSON)
 }
 
+func (c copies) KeepSample(ctx context.Context, sampleJSON []byte) error {
+	return (*c.of).KeepSample(ctx, sampleJSON)
+}
+
 // lateHousehold forwards ExportForSync and ApplySync to a device created later.
 type lateHousehold struct{ of **device.Device }
 
@@ -322,34 +335,109 @@ func (o lateSyncObserver) Committed(ctx context.Context, r kernel.Receipt) {
 	}
 }
 
+// attachSyncListeners tells the syncer when the connection or the window comes and goes. Its answers read
+// saved data, which the browser cannot hand over while one of its callbacks waits, so they go through
+// websync.InOrder: calling them here directly stood the whole app still for 30 seconds.
 func attachSyncListeners(syncer *websync.Sync) {
 	win := js.Global()
-	if !win.Truthy() {
-		return
+	var row websync.InOrder
+	hear := func(on js.Value, event string, do func()) {
+		on.Call("addEventListener", event, js.FuncOf(func(js.Value, []js.Value) any {
+			do()
+			return nil
+		}))
 	}
-	onOnline := js.FuncOf(func(js.Value, []js.Value) any {
-		syncer.NotifyOnline()
-		return nil
-	})
-	onOffline := js.FuncOf(func(js.Value, []js.Value) any {
-		syncer.NotifyOffline()
-		return nil
-	})
-	win.Call("addEventListener", "online", onOnline)
-	win.Call("addEventListener", "offline", onOffline)
+	hear(win, "online", func() { row.Do(syncer.NotifyOnline) })
+	hear(win, "offline", func() { row.Do(syncer.NotifyOffline) })
 	if nav := win.Get("navigator"); nav.Truthy() {
 		if online := nav.Get("onLine"); online.Type() == js.TypeBoolean && !online.Bool() {
-			syncer.NotifyOffline()
+			row.Do(syncer.NotifyOffline)
 		}
 	}
-	if doc := win.Get("document"); doc.Truthy() {
-		onVisible := js.FuncOf(func(js.Value, []js.Value) any {
-			if vis := doc.Get("visibilityState"); vis.Type() == js.TypeString && vis.String() == "visible" {
-				syncer.NotifyVisible()
-			}
+	doc := win.Get("document")
+	if !doc.Truthy() {
+		return
+	}
+	look := func() {
+		if vis := doc.Get("visibilityState"); vis.Type() == js.TypeString && vis.String() == "visible" {
+			row.Do(syncer.NotifyVisible)
+		} else {
+			row.Do(syncer.NotifyHidden)
+		}
+	}
+	hear(doc, "visibilitychange", look)
+	look()
+}
+
+// listenOneWindow holds a dedicated Web Lock for the sync listener so only one
+// window per browser keeps a Watch stream open (HTTP/1.1 allows six connections
+// per origin). Unlike browserdisk.OneWindow, it aborts the pending request when
+// ctx ends so a hidden or stopped window leaves no goroutine waiting.
+func listenOneWindow(ctx context.Context, name string, do func()) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	nav := js.Global().Get("navigator")
+	if !nav.Truthy() {
+		do()
+		return nil
+	}
+	locks := nav.Get("locks")
+	if !locks.Truthy() || locks.Get("request").Type() != js.TypeFunction {
+		do()
+		return nil
+	}
+	abortCtor := js.Global().Get("AbortController")
+	if !abortCtor.Truthy() {
+		return browserdisk.OneWindow(ctx, name, do)
+	}
+	options := js.Global().Get("Object").New()
+	stop := abortCtor.New()
+	options.Set("signal", stop.Get("signal"))
+	got, over := make(chan js.Value, 1), make(chan error, 1)
+	var hold js.Func
+	granted := js.FuncOf(func(js.Value, []js.Value) any {
+		hold = js.FuncOf(func(_ js.Value, args []js.Value) any {
+			got <- args[0]
 			return nil
 		})
-		doc.Call("addEventListener", "visibilitychange", onVisible)
+		return js.Global().Get("Promise").New(hold)
+	})
+	ended := js.FuncOf(func(js.Value, []js.Value) any { over <- nil; return nil })
+	failed := js.FuncOf(func(js.Value, []js.Value) any {
+		over <- errors.New("sync listener lock unavailable")
+		return nil
+	})
+	release := func() {
+		granted.Release()
+		ended.Release()
+		failed.Release()
+		if hold.Truthy() {
+			hold.Release()
+		}
+	}
+	locks.Call("request", name, options, granted).Call("then", ended, failed)
+
+	select {
+	case done := <-got:
+		do()
+		done.Invoke()
+		<-over
+		release()
+		return nil
+	case err := <-over:
+		release()
+		return err
+	case <-ctx.Done():
+		stop.Call("abort")
+		select {
+		case done := <-got:
+			done.Invoke()
+			<-over
+		case <-over:
+		}
+		release()
+		return ctx.Err()
 	}
 }
 
@@ -393,4 +481,30 @@ func browserCookie(name string) string {
 		return ""
 	}
 	return cookieValue(raw.String(), name)
+}
+
+// syncDeviceID reuses the same stored key as internal/rpcworker so existing
+// signed-in devices keep their refresh-token binding across the Wire switch.
+const syncDeviceIDKey = "cashflux:sync-device-id"
+
+func syncDeviceID() string {
+	if id := strings.TrimSpace(browserstore.GetString(syncDeviceIDKey)); id != "" {
+		return id
+	}
+	id := ""
+	crypto := js.Global().Get("crypto")
+	if !crypto.IsUndefined() && !crypto.IsNull() {
+		func() {
+			defer func() { _ = recover() }()
+			candidate := crypto.Call("randomUUID")
+			if candidate.Type() == js.TypeString {
+				id = strings.TrimSpace(candidate.String())
+			}
+		}()
+	}
+	if id == "" {
+		id = fmt.Sprintf("browser-%d", time.Now().UTC().UnixNano())
+	}
+	browserstore.Set(syncDeviceIDKey, id)
+	return id
 }

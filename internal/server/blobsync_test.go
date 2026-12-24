@@ -98,6 +98,9 @@ func TestBlobSyncConcurrentAppendIdempotentAndGapFree(t *testing.T) {
 			t.Fatalf("blob changed for %q: %q", id, blob)
 		}
 	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
 	if seq != total {
 		t.Fatalf("stored rows=%d want %d", seq, total)
 	}

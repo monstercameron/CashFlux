@@ -36,6 +36,9 @@ func (e *whole) SyncStatus(context.Context) (settings.SyncStatus, error) {
 			e.sync.Step = settings.StepLock
 		default:
 			e.sync.Step = settings.StepStart
+			if e.sync.HouseholdsState == settings.HouseholdsUnknown {
+				e.sync.HouseholdsState = settings.HouseholdsReady
+			}
 		}
 	}
 	return e.sync, nil

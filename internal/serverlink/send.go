@@ -50,6 +50,9 @@ func (l *Link) sendCall(ctx context.Context, server connection.Server, short con
 	case l.Caller == nil:
 		return connection.Answer{}, ErrNoAnswer
 	}
+	if server.Plain {
+		ctx = withPlainConsent(ctx)
+	}
 	answer, err := l.carry(ctx, howCarried[request.Path], server.Address, short.Open(), request)
 	var said *rpcprotocol.Error
 	switch {

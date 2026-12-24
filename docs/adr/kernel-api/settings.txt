@@ -28,6 +28,7 @@ const CopyBulk
 const CopyConflict
 const CopyDebts
 const CopyImport
+const CopyJoined
 const CopyLateDebts
 const CopyRemoved
 const CopyReplace
@@ -57,6 +58,9 @@ const FindingNoFile
 const FindingNoMember
 const FindingPaidTwice
 const FindingUnnamed
+const HouseholdsFailed
+const HouseholdsReady
+const HouseholdsUnknown
 const IncomingBackup
 const IncomingHousehold
 const IncomingLook
@@ -669,6 +673,7 @@ Ask(ctx context.Context, question string) (string, error)
 // is there. It is asked before anything is kept or replaced. Without one everybody may.
 Guard(rule Guard)
 }
+type HouseholdsState string
 type Incoming struct {
 IDstring
 KindIncomingKind
@@ -1002,9 +1007,11 @@ FindServer(ctx context.Context, address string) error
 // without saying whether the name exists, with ProblemTaken at "name" for a new account, and with
 // ProblemPassword at "password" for a new one shorter than 12 characters.
 SignIn(ctx context.Context, draft SignInDraft) error
-// StartSync sends the open workspace, encrypted, and turns sync on. Nothing is sent before. An
-// empty householdID makes a new household on the server. It is refused with ProblemNoLock without
-// a passcode, and with ProblemSample for the sample household.
+// StartSync turns sync on. With an empty householdID it sends the open workspace, encrypted, to a
+// new household on the server; this is refused with ProblemSample for the sample household. With an
+// existing householdID and the sample open, it fetches the server's household in place of the sample
+// and sends nothing from the sample. Nothing is sent before StartSync. It is refused with
+// ProblemNoLock without a passcode.
 StartSync(ctx context.Context, householdID string) error
 // Unlock enters the passcode that protects the server's copy. ProblemPasscode refuses it at
 // "passcode".
@@ -1060,6 +1067,12 @@ Accountstring
 Devices[]SyncDevice
 // Households are those of the account, for StepStart and SyncOther.
 Households[]ServerHousehold
+// HouseholdsState tells whether Households has been loaded from the server.
+HouseholdsStateHouseholdsState
+// Sample reports whether the open household is the sample household.
+Samplebool
+// Empty reports whether the open household has no records of its own yet.
+Emptybool
 // Household and Here are what will be sent.
 Householdstring
 HereAmounts

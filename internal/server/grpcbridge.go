@@ -77,11 +77,59 @@ func grpcMaxMessageBytes(cfg Config) int {
 	return limit
 }
 
+// serverServices groups the service instances shared by /grpc, HTTP, and Wire
+// so limits, watch streams, rate limiters, and caches count together across
+// all transports.
+type serverServices struct {
+	blobSync    *BlobSyncService
+	auth        authServiceServer
+	rawAuth     *authServer
+	account     *accountServer
+	blob        *blobServer
+	ai          *AIService
+	billing     *billingServer
+	authLimiter *fixedWindowLimiter
+}
+
+func newServerServices(store *Store, cfg Config) serverServices {
+	rawAuth := newAuthService(store, cfg)
+	var authLimiter *fixedWindowLimiter
+	if cfg.AuthRateLimitPerMinute > 0 {
+		authLimiter = newFixedWindowLimiter(cfg.AuthRateLimitPerMinute)
+	}
+	return serverServices{
+		blobSync:    NewBlobSyncService(store, cfg),
+		auth:        wrapRegistrationPolicy(rawAuth, cfg),
+		rawAuth:     rawAuth,
+		account:     newAccountService(store, cfg),
+		blob:        newBlobService(store, cfg),
+		ai:          newAIService(store, cfg),
+		billing:     newBillingService(store, cfg),
+		authLimiter: authLimiter,
+	}
+}
+
+// NewGRPCBridgeHandler builds the gRPC-over-WebSocket handler with every service.
 func NewGRPCBridgeHandler(cfg Config, stores ...*Store) http.Handler {
 	var store *Store
 	if len(stores) > 0 {
 		store = stores[0]
 	}
+	return newGRPCBridgeHandlerWithServices(cfg, store, newServerServices(store, cfg))
+}
+
+// newGRPCBridgeHandler takes the blind sync service from outside. The Wire calls
+// use the same one, so that a device that watches over the old connection hears
+// of a change that came in over the new one, and both count against one limit.
+func newGRPCBridgeHandler(cfg Config, store *Store, blobSync *BlobSyncService) http.Handler {
+	svc := newServerServices(store, cfg)
+	if blobSync != nil {
+		svc.blobSync = blobSync
+	}
+	return newGRPCBridgeHandlerWithServices(cfg, store, svc)
+}
+
+func newGRPCBridgeHandlerWithServices(cfg Config, store *Store, svc serverServices) http.Handler {
 	// Fill in a server-generated session-signing key when the operator configured
 	// none, so signing can never fall back to a credential the clients hold.
 	// A failure here is not fatal: the deployment keeps serving, and
@@ -104,12 +152,12 @@ func NewGRPCBridgeHandler(cfg Config, stores ...*Store) http.Handler {
 		}),
 	)
 	RegisterSyncServiceServer(grpcServer, NewSyncServiceWithLimits(store, cfg.GRPCMaxStreamsPerUser, cfg.Metrics))
-	RegisterBlobSyncServiceServer(grpcServer, NewBlobSyncService(store, cfg))
-	RegisterAIServiceServer(grpcServer, newAIService(store, cfg))
-	RegisterAuthServiceServer(grpcServer, authServiceForRegistrationPolicy(store, cfg))
-	RegisterAccountServiceServer(grpcServer, newAccountService(store, cfg))
-	RegisterBillingServiceServer(grpcServer, newBillingService(store, cfg))
-	RegisterBlobServiceServer(grpcServer, newBlobService(store, cfg))
+	RegisterBlobSyncServiceServer(grpcServer, svc.blobSync)
+	RegisterAIServiceServer(grpcServer, svc.ai)
+	RegisterAuthServiceServer(grpcServer, svc.auth)
+	RegisterAccountServiceServer(grpcServer, svc.account)
+	RegisterBillingServiceServer(grpcServer, svc.billing)
+	RegisterBlobServiceServer(grpcServer, svc.blob)
 	readLimit := cfg.GRPCReadLimitBytes
 	if readLimit <= 0 {
 		readLimit = int64(maxMsg)
@@ -213,12 +261,15 @@ func (pairingOnlyAuthServer) Register(context.Context, backendrpc.RegisterReques
 	return backendrpc.TokenPairResponse{}, status.Error(codes.Unimplemented, "open self-service enrollment is not available on this server")
 }
 
-func authServiceForRegistrationPolicy(store *Store, cfg Config) authServiceServer {
-	service := newAuthService(store, cfg)
+func wrapRegistrationPolicy(service authServiceServer, cfg Config) authServiceServer {
 	if cfg.RegistrationOpen {
 		return service
 	}
 	return pairingOnlyAuthServer{service}
+}
+
+func authServiceForRegistrationPolicy(store *Store, cfg Config) authServiceServer {
+	return wrapRegistrationPolicy(newAuthService(store, cfg), cfg)
 }
 
 // NewSyncAndAuthBridgeHandler builds a GoGRPCBridge WebSocket handler exposing

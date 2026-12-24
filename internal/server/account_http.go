@@ -5,6 +5,8 @@
 package server
 
 import (
+	"errors"
+	"fmt"
 	"net/http"
 	"time"
 )
@@ -35,11 +37,17 @@ func handleAccountDelete(cfg Config, store *Store) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		deleted, err := store.deleteOwnAccount(user.ID)
+		deleted, err := deleteOwnAccountAndSweep(cfg, store, user.ID, func() {
+			auditFromRequest(r, store, user, "account.delete", "user", user.ID)
+		})
 		if writeOwnerRefusal(w, err) {
 			return
 		}
 		if err != nil {
+			if errors.Is(err, errBlobSweepFailed) {
+				writeErrorJSON(w, ErrorReasonInternal, "blob cleanup failed")
+				return
+			}
 			writeErrorJSON(w, ErrorReasonInternal, "account delete failed")
 			return
 		}
@@ -47,13 +55,28 @@ func handleAccountDelete(cfg Config, store *Store) http.HandlerFunc {
 			writeErrorJSON(w, ErrorReasonNotFound, "account not found")
 			return
 		}
-		auditFromRequest(r, store, user, "account.delete", "user", user.ID)
-		if _, err := store.SweepUnreferencedBlobs(blobRoot(cfg)); err != nil {
-			writeErrorJSON(w, ErrorReasonInternal, "blob cleanup failed")
-			return
-		}
 		w.WriteHeader(http.StatusNoContent)
 	}
+}
+
+var errBlobSweepFailed = errors.New("blob cleanup failed")
+
+// deleteOwnAccountAndSweep deletes userID's own account (enforcing the last
+// active owner rule), records the audit event when deleted, and sweeps
+// unreferenced blob files. Both DELETE /v1/account and Wire AccountDelete call
+// this helper.
+func deleteOwnAccountAndSweep(cfg Config, store *Store, userID string, audit func()) (bool, error) {
+	deleted, err := store.deleteOwnAccount(userID)
+	if err != nil || !deleted {
+		return deleted, err
+	}
+	if audit != nil {
+		audit()
+	}
+	if _, err := store.SweepUnreferencedBlobs(blobRoot(cfg)); err != nil {
+		return true, fmt.Errorf("%w: %w", errBlobSweepFailed, err)
+	}
+	return true, nil
 }
 
 func authorizedAccountRequest(w http.ResponseWriter, r *http.Request, cfg Config, store *Store) (AuthUser, bool) {

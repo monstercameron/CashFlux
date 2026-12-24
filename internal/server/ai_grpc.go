@@ -144,6 +144,14 @@ func (s *AIService) ChatStreamRPC(req backendrpc.ChatRequest, stream grpc.Server
 			s.metrics.ObserveStreamDuration(backendrpc.MethodAIChatStream, statusCode, time.Since(start))
 		}
 	}()
+	if user, err := syncUser(stream.Context()); err == nil {
+		release, limitErr := s.acquireStream(user.ID)
+		if limitErr != nil {
+			statusCode = status.Code(limitErr).String()
+			return limitErr
+		}
+		defer release()
+	}
 	// Each fragment goes out as its own chunk, so the browser paints the answer as
 	// it is written instead of waiting for the whole thing. A send failure means the
 	// client has gone, and stop ends the request at the AI service rather than letting
@@ -205,6 +213,14 @@ func (s *AIService) VisionStreamRPC(req backendrpc.VisionRequest, stream grpc.Se
 			s.metrics.ObserveStreamDuration(backendrpc.MethodAIVisionStream, statusCode, time.Since(start))
 		}
 	}()
+	if user, err := syncUser(stream.Context()); err == nil {
+		release, limitErr := s.acquireStream(user.ID)
+		if limitErr != nil {
+			statusCode = status.Code(limitErr).String()
+			return limitErr
+		}
+		defer release()
+	}
 	completion, err := s.VisionRPC(stream.Context(), req)
 	if err != nil {
 		statusCode = status.Code(err).String()

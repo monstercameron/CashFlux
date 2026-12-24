@@ -66,7 +66,7 @@ func TestWith(t *testing.T) {
 		want   error
 	}{{"3.9", amount(900), ErrFewer}, {"0", nil, ErrNothing}, {"10", amount(399), ErrLess}, {"4", amount(401), ErrLess}} {
 		if _, err := p.With(number(t, c.shares), c.cost); !errors.Is(err, c.want) {
-			t.Errorf("%s shares for %d: %v, want %v", c.shares, c.cost, err, c.want)
+			t.Errorf("%s shares: %v, want %v", c.shares, err, c.want)
 		}
 	}
 	// A purchase whose cost nobody has said gets its part once the total is known.

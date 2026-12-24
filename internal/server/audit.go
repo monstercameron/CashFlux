@@ -76,35 +76,12 @@ func handleAuditEvents(cfg Config, store *Store) http.HandlerFunc {
 		}
 		afterID, _ := strconv.ParseInt(strings.TrimSpace(r.URL.Query().Get("afterId")), 10, 64)
 		limit, _ := strconv.Atoi(strings.TrimSpace(r.URL.Query().Get("limit")))
-		// Tenant isolation: only an operator-designated admin sees the GLOBAL audit
-		// log (every user's actor_id, IP, and target ids). A regular Cloud user gets
-		// ONLY their own actor-scoped events — the endpoint used to return the whole
-		// log to any authenticated bearer, a cross-tenant leak in multi-tenant Cloud.
-		var events []AuditEvent
-		var err error
-		operator, _, authErr := adminOperatorAuthorized(user, cfg, store)
-		if authErr != nil {
-			writeErrorJSON(w, ErrorReasonInternal, "role lookup failed")
-			return
-		}
-		if source == adminAuthCookie && !operator {
-			clearAdminSessionCookies(w, requestIsSecure(r))
-			writeErrorJSON(w, ErrorReasonPermissionDenied, "owner access required")
-			return
-		}
-		paging := r.URL.Query().Has("afterId")
-		switch {
-		case operator && paging:
-			events, err = store.ListAuditEvents(afterID, limit)
-		case operator:
-			events, err = store.LatestAuditEvents(limit)
-		case paging:
-			events, err = store.ListAuditEventsForActor(user.ID, afterID, limit)
-		default:
-			events, err = store.LatestAuditEventsForActor(user.ID, limit)
-		}
-		if err != nil {
-			writeErrorJSON(w, ErrorReasonInternal, "audit lookup failed")
+		events, aerr := loadAuditEvents(cfg, store, user, source, r.URL.Query().Has("afterId"), afterID, limit)
+		if aerr != nil {
+			if aerr.clearAdmin {
+				clearAdminSessionCookies(w, requestIsSecure(r))
+			}
+			aerr.writeHTTP(w)
 			return
 		}
 		w.Header().Set("Content-Type", "application/x-ndjson")

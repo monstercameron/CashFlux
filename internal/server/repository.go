@@ -51,6 +51,7 @@ type Workspace struct {
 	Version   int64
 	UpdatedAt time.Time
 	DeviceID  string
+	Label     []byte `json:"-"`
 }
 
 // Snapshot is an opaque gzipped dataset payload for one workspace version.
@@ -922,8 +923,8 @@ func (s *Store) PutWorkspace(w Workspace) error {
 INSERT INTO workspaces(id, user_id, name, color, sort, deleted, version, updated_at, device_id)
 VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(user_id, id) DO UPDATE SET
-  name = excluded.name,
-  color = excluded.color,
+  name = CASE WHEN length(workspaces.label) > 0 THEN '' ELSE excluded.name END,
+  color = CASE WHEN length(workspaces.label) > 0 THEN '' ELSE excluded.color END,
   sort = excluded.sort,
   deleted = excluded.deleted,
   version = excluded.version,
@@ -1060,6 +1061,13 @@ func (s *Store) putWorkspaceAtomicOnce(in AtomicPutWorkspaceInput, w Workspace, 
 
 	stored := w
 	if exists {
+		// Once a workspace carries a sealed label, an old /grpc PutWorkspace must
+		// never bring a readable name or color back.
+		if len(current.Label) > 0 {
+			stored.Name = ""
+			stored.Color = ""
+			stored.Label = current.Label
+		}
 		stored.Version = current.Version + 1
 		res, err := tx.Exec(`
 UPDATE workspaces SET
@@ -1116,7 +1124,7 @@ ON CONFLICT(user_id, id) DO NOTHING`,
 
 func getWorkspaceTx(tx *sql.Tx, userID, workspaceID string) (Workspace, bool, error) {
 	row := tx.QueryRow(`
-SELECT id, user_id, name, color, sort, deleted, version, updated_at, device_id
+SELECT id, user_id, name, color, sort, deleted, version, updated_at, device_id, label
 FROM workspaces WHERE user_id = ? AND id = ?`, userID, workspaceID)
 	w, err := scanWorkspace(row)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -1131,7 +1139,7 @@ FROM workspaces WHERE user_id = ? AND id = ?`, userID, workspaceID)
 // ListWorkspaces returns a user's workspaces ordered for display.
 func (s *Store) ListWorkspaces(userID string, includeDeleted bool) ([]Workspace, error) {
 	defer s.observeDB("ListWorkspaces", time.Now())
-	query := `SELECT id, user_id, name, color, sort, deleted, version, updated_at, device_id FROM workspaces WHERE user_id = ?`
+	query := `SELECT id, user_id, name, color, sort, deleted, version, updated_at, device_id, label FROM workspaces WHERE user_id = ?`
 	args := []any{userID}
 	if !includeDeleted {
 		query += ` AND deleted = 0`
@@ -1161,7 +1169,7 @@ func (s *Store) ListWorkspaces(userID string, includeDeleted bool) ([]Workspace,
 func (s *Store) GetWorkspace(userID, workspaceID string) (Workspace, bool, error) {
 	defer s.observeDB("GetWorkspace", time.Now())
 	row := s.db.QueryRow(`
-SELECT id, user_id, name, color, sort, deleted, version, updated_at, device_id
+SELECT id, user_id, name, color, sort, deleted, version, updated_at, device_id, label
 FROM workspaces WHERE user_id = ? AND id = ?`, userID, workspaceID)
 	w, err := scanWorkspace(row)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -2523,7 +2531,7 @@ func scanWorkspace(row workspaceScanner) (Workspace, error) {
 	var w Workspace
 	var deleted int
 	var updated string
-	if err := row.Scan(&w.ID, &w.UserID, &w.Name, &w.Color, &w.Sort, &deleted, &w.Version, &updated, &w.DeviceID); err != nil {
+	if err := row.Scan(&w.ID, &w.UserID, &w.Name, &w.Color, &w.Sort, &deleted, &w.Version, &updated, &w.DeviceID, &w.Label); err != nil {
 		return Workspace{}, err
 	}
 	t, err := parseTime(updated)

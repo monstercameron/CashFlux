@@ -5,6 +5,7 @@ package settings
 import (
 	"context"
 	"slices"
+	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -24,7 +25,7 @@ const newHousehold = "new"
 
 // connect sets sync up, one step at a time. The kernel says which step is next, so that setting it
 // up can go on another day.
-func (p *page) connect(ctx context.Context, now rx.Getter[settings.SyncStatus], close func()) h.Node {
+func (p *page) connect(ctx context.Context, now rx.Getter[settings.SyncStatus], close, retry func()) h.Node {
 	return h.Key(func(t *rx.Track) settings.SyncStep { return now(t).Step }, func(ctx context.Context, step settings.SyncStep) h.Node {
 		status := now(rx.Untracked())
 		var form h.Node
@@ -36,7 +37,7 @@ func (p *page) connect(ctx context.Context, now rx.Getter[settings.SyncStatus], 
 		case settings.StepLock:
 			form = p.passcodeForm(ctx, settings.LockStatus{}, close, true)
 		case settings.StepStart:
-			form = p.startStep(ctx, status, close)
+			form = p.startStep(ctx, now, close, retry)
 		default:
 			return design.Record(ctx, design.RecordOpts{Answer: always([]design.Sentence{design.Say("web.settings.sync.connected")})})
 		}
@@ -86,34 +87,120 @@ func (p *page) signInStep(ctx context.Context, close func()) h.Node {
 
 type startDraft struct{ Household string }
 
-// startStep names what will be sent and where to. Nothing leaves the device before its button.
-func (p *page) startStep(ctx context.Context, now settings.SyncStatus, close func()) h.Node {
-	inside, server := amounts(ctx, now.Here), now.Server
-	if len(now.Households) == 0 {
-		return design.Record(ctx, design.RecordOpts{
-			Answer: always([]design.Sentence{design.Say("web.settings.sync.start.text", design.Figure("name", now.Household, design.Plain),
-				design.Word("inside", inside), design.Figure("server", server, design.Plain))}),
-			Main: &widgets.Action{ID: "start-sync", Label: kit.Msg("web.settings.sync.start"), Busy: p.run.IsBusy, OnClick: func() {
-				p.act(kit.Msg("web.settings.sync.started"), func(ctx context.Context) error { return p.area.StartSync(ctx, "") }, close)
-			}},
-		})
+type startKey struct {
+	state  settings.HouseholdsState
+	sample bool
+	empty  bool
+	ids    string
+}
+
+func startKeyOf(s settings.SyncStatus) startKey {
+	var b strings.Builder
+	for _, h := range s.Households {
+		b.WriteString(h.ID)
+		b.WriteByte('\x00')
+		b.WriteString(h.Name)
+		b.WriteByte('\n')
 	}
-	return ask(ctx, p, question[startDraft]{
-		text: []kit.Text{kit.Msg("web.settings.sync.start.text", i18n.Str("name", now.Household), i18n.Str("inside", inside), i18n.Str("server", server))},
-		save: kit.Msg("web.settings.sync.start"), done: kit.Msg("web.settings.sync.started"), initial: startDraft{newHousehold}, close: close,
-		do: func(ctx context.Context, d startDraft) error {
+	return startKey{state: s.HouseholdsState, sample: s.Sample, empty: s.Empty, ids: b.String()}
+}
+
+// startStep names what will happen for the chosen household and server. Nothing leaves the device
+// before its button, and nothing is offered while the server's list is still unknown.
+func (p *page) startStep(ctx context.Context, now rx.Getter[settings.SyncStatus], close, retry func()) h.Node {
+	return h.Key(func(t *rx.Track) startKey { return startKeyOf(now(t)) }, func(ctx context.Context, _ startKey) h.Node {
+		status := now(rx.Untracked())
+		switch status.HouseholdsState {
+		case settings.HouseholdsUnknown:
+			return design.Record(ctx, design.RecordOpts{
+				Answer: always([]design.Sentence{design.Say("web.settings.sync.households.loading", design.Figure("server", status.Server, design.Plain))}),
+			})
+		case settings.HouseholdsFailed:
+			return design.Record(ctx, design.RecordOpts{
+				Answer: always([]design.Sentence{design.Say("web.settings.sync.households.failed", design.Figure("server", status.Server, design.Plain))}),
+				Main:   &widgets.Action{ID: "retry-households", Label: kit.Msg("web.settings.sync.failed.do"), OnClick: retry},
+			})
+		}
+		if len(status.Households) == 0 {
+			if status.Sample {
+				return design.Record(ctx, design.RecordOpts{
+					Answer: always([]design.Sentence{design.Say("web.settings.sync.start.sample.none", design.Figure("server", status.Server, design.Plain))}),
+					Main:   &widgets.Action{ID: "start-own", Label: kit.Msg("web.settings.sync.start.sample.own"), Href: "/setup"},
+				})
+			}
+			return design.Record(ctx, design.RecordOpts{
+				Answer: always([]design.Sentence{design.Say("web.settings.sync.start.text", design.Figure("name", status.Household, design.Plain),
+					design.Word("inside", amounts(ctx, status.Here)), design.Figure("server", status.Server, design.Plain))}),
+				Main: &widgets.Action{ID: "start-sync", Label: kit.Msg("web.settings.sync.start"), Busy: p.run.IsBusy, OnClick: func() {
+					p.act(kit.Msg("web.settings.sync.started"), func(ctx context.Context) error { return p.area.StartSync(ctx, "") }, close)
+				}},
+			})
+		}
+		return p.startForm(ctx, status, close)
+	})
+}
+
+func (p *page) startForm(ctx context.Context, status settings.SyncStatus, close func()) h.Node {
+	initial := newHousehold
+	if status.Sample || status.Empty {
+		initial = status.Households[0].ID
+	}
+	chosen := rx.New(initial)
+	var choices []kit.Option
+	if !status.Sample {
+		choices = append(choices, kit.Option{Value: newHousehold, Label: kit.Msg("web.settings.sync.household.new")})
+	}
+	for _, there := range status.Households {
+		choices = append(choices, kit.Option{Value: there.ID, Label: householdLabel(there)})
+	}
+	form := design.Editor(ctx, design.EditorOpts[startDraft]{
+		Initial: startDraft{initial}, SaveLabel: kit.Msg("web.settings.sync.start"), Close: close,
+		Save: onDevice(p, kit.Msg("web.settings.sync.started"), func(ctx context.Context, d startDraft) error {
 			if d.Household == newHousehold {
 				d.Household = ""
 			}
 			return p.area.StartSync(ctx, d.Household)
-		},
-		fields: func(model *validate.TypedForm[startDraft]) []widgets.FormField[startDraft] {
-			choices := []kit.Option{{Value: newHousehold, Label: kit.Msg("web.settings.sync.household.new")}}
-			for _, there := range now.Households {
-				choices = append(choices, kit.Option{Value: there.ID, Label: kit.Lit(there.Name)})
-			}
+		}),
+		Fields: func(model *validate.TypedForm[startDraft]) []widgets.FormField[startDraft] {
 			return []widgets.FormField[startDraft]{design.ChoiceInput(model, widgets.Field{Name: "household", Label: kit.Msg("web.settings.sync.household")},
-				func(d startDraft) string { return d.Household }, func(d *startDraft, v string) { d.Household = v }, choices)}
+				func(d startDraft) string { return d.Household },
+				func(d *startDraft, v string) { d.Household = v; chosen.Set(v) }, choices)}
 		},
 	})
+	return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapLG, Items: []func(context.Context) h.Node{
+		func(ctx context.Context) h.Node {
+			return h.P(ds.Prose, h.Text(func(t *rx.Track) string { return startText(ctx, status, chosen.Get(t)) }))
+		},
+		func(context.Context) h.Node { return form },
+	}})
+}
+
+func startText(ctx context.Context, status settings.SyncStatus, chosen string) string {
+	inside := amounts(ctx, status.Here)
+	if chosen == newHousehold {
+		return i18n.T(ctx, "web.settings.sync.start.text", i18n.Str("name", status.Household), i18n.Str("inside", inside), i18n.Str("server", status.Server))
+	}
+	there := i18n.T(ctx, "web.settings.page.household")
+	for _, item := range status.Households {
+		if item.ID == chosen && strings.TrimSpace(item.Name) != "" {
+			there = item.Name
+			break
+		}
+	}
+	switch {
+	case status.Sample:
+		return i18n.T(ctx, "web.settings.sync.start.sample.join", i18n.Str("there", there), i18n.Str("server", status.Server))
+	case status.Empty:
+		return i18n.T(ctx, "web.settings.sync.start.empty.join", i18n.Str("there", there), i18n.Str("server", status.Server))
+	default:
+		return i18n.T(ctx, "web.settings.sync.start.join", i18n.Str("name", status.Household), i18n.Str("inside", inside),
+			i18n.Str("there", there), i18n.Str("server", status.Server))
+	}
+}
+
+func householdLabel(there settings.ServerHousehold) kit.Text {
+	if strings.TrimSpace(there.Name) == "" {
+		return kit.Msg("web.settings.page.household")
+	}
+	return kit.Lit(there.Name)
 }

@@ -23,6 +23,9 @@ func (l *Link) call(ctx context.Context, server connection.Server, short connect
 	if l.Caller == nil {
 		return ErrNoAnswer
 	}
+	if server.Plain {
+		ctx = withPlainConsent(ctx)
+	}
 	token := short.Open()
 	if token == "" {
 		token = nobody

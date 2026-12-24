@@ -44,32 +44,10 @@ func handleAdminOverview(cfg Config, store *Store) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		today := time.Now().UTC()
-		stats, err := store.AdminOverview(today)
-		if err != nil {
-			writeErrorJSON(w, ErrorReasonInternal, "overview lookup failed")
+		response, aerr := loadAdminOverview(r.Context(), r, cfg, store, user, time.Now().UTC())
+		if aerr != nil {
+			aerr.writeHTTP(w)
 			return
-		}
-		income, err := store.SubscriptionIncome(cfg)
-		if err != nil {
-			writeErrorJSON(w, ErrorReasonInternal, "income lookup failed")
-			return
-		}
-		auditFromRequest(r, store, user, "admin.overview.read", "admin", "overview")
-		response := AdminOverviewResponse{
-			TotalUsers:        stats.TotalUsers,
-			SubsActive:        stats.SubsActive,
-			SubsTrialing:      stats.SubsTrialing,
-			SubsPastDue:       stats.SubsPastDue,
-			SubsCanceled:      stats.SubsCanceled,
-			EstimatedMRRCents: income.Cents,
-			TotalBlobBytes:    stats.TotalBlobBytes,
-			TodayRequests:     stats.TodayRequests,
-			TodayTokens:       stats.TodayTokens,
-			Day:               today.Format("2006-01-02"),
-		}
-		if cfg.Billing {
-			response.Income = &income
 		}
 		writeJSON(w, response)
 	}
@@ -95,31 +73,11 @@ func handleAdminUsers(cfg Config, store *Store) http.HandlerFunc {
 				offset = n
 			}
 		}
-		// Cap and floor enforced inside ListUsers; mirror them here for the response.
-		if limit > 200 {
-			limit = 200
-		}
-		if limit <= 0 {
-			limit = 50
-		}
-		query := strings.TrimSpace(r.URL.Query().Get("q"))
-		// Fetch one extra row to know whether a next page exists, without a COUNT.
-		users, err := store.ListUsersFiltered(limit+1, offset, query)
-		if err != nil {
-			writeErrorJSON(w, ErrorReasonInternal, "users lookup failed")
+		resp, aerr := loadAdminUsers(r.Context(), r, store, user, limit, offset, r.URL.Query().Get("q"))
+		if aerr != nil {
+			aerr.writeHTTP(w)
 			return
 		}
-		hasMore := len(users) > limit
-		if hasMore {
-			users = users[:limit]
-		}
-		auditFromRequest(r, store, user, "admin.users.read", "admin", "users")
-		writeJSON(w, AdminUsersResponse{
-			Users:   users,
-			Limit:   limit,
-			Offset:  offset,
-			Query:   query,
-			HasMore: hasMore,
-		})
+		writeJSON(w, resp)
 	}
 }

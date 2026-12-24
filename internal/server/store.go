@@ -16,7 +16,7 @@ import (
 	_ "github.com/ncruces/go-sqlite3/driver" // registers the pure-Go sqlite3 driver
 )
 
-const CurrentServerSchemaVersion = 22
+const CurrentServerSchemaVersion = 23
 const sqliteBusyTimeoutMillis = 5000
 
 // Store owns the backend SQLite database.
@@ -36,7 +36,7 @@ func OpenStore(path string) (*Store, error) {
 	}
 	db.SetMaxOpenConns(1)
 	db.SetMaxIdleConns(1)
-	if _, err := db.Exec(fmt.Sprintf("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA busy_timeout = %d;", sqliteBusyTimeoutMillis)); err != nil {
+	if _, err := db.Exec(fmt.Sprintf("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL; PRAGMA secure_delete = ON; PRAGMA busy_timeout = %d;", sqliteBusyTimeoutMillis)); err != nil {
 		_ = db.Close()
 		return nil, fmt.Errorf("server store: pragmas: %w", err)
 	}
@@ -307,6 +307,12 @@ func (s *Store) migrate() error {
 			return err
 		}
 		version = 22
+	}
+	if version < 23 {
+		if err := s.migrateTo23(); err != nil {
+			return err
+		}
+		version = 23
 	}
 	if _, err := s.db.Exec(`INSERT INTO schema_meta(id, version) VALUES(1, ?) ON CONFLICT(id) DO UPDATE SET version = excluded.version`, version); err != nil {
 		return fmt.Errorf("server store: write schema version: %w", err)

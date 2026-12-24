@@ -67,7 +67,7 @@ type chosen struct {
 func readLook(ctx context.Context, area settings.API) *design.Data[chosen] {
 	rt := design.Use(ctx)
 	cache := lookCacheFor(rt)
-	data := design.Read(ctx, func(ctx context.Context) (chosen, error) {
+	data := design.ReadNow(ctx, func(ctx context.Context) (chosen, error) {
 		if area == nil {
 			return chosen{}, nil
 		}

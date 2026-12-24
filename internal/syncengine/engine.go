@@ -114,6 +114,9 @@ type Config struct {
 	// HasLocalDataset distinguishes an established local household from an
 	// empty first-run client when bootstrapping a server snapshot.
 	HasLocalDataset func() bool
+	// IsSample reports whether the open local dataset is the sample household.
+	// While true, nothing is ever seeded or uploaded to the server.
+	IsSample func() bool
 	// ForOthers returns changes without what belongs to this device alone. What it leaves out is not
 	// queued, and not sent when it was queued before. Without it everything is sent.
 	ForOthers func([]store.RecordChange) []store.RecordChange
@@ -457,6 +460,7 @@ func (e *Engine) syncOnceLocked(ctx context.Context) error {
 		AppliedSeq: cursor.AppliedSeq,
 	}, true)
 
+	refusedAt := int64(-1)
 	for { // again as long as others send changes between the two steps; each round has less to send
 		// Step 1: Pull and reconcile remote changes from v2 BlobSync.
 		if err := e.pullLocked(ctx, &cursor); err != nil {
@@ -482,6 +486,10 @@ func (e *Engine) syncOnceLocked(ctx context.Context) error {
 		if !behind {
 			break
 		}
+		if refusedAt == cursor.AppliedSeq && len(cursor.Ahead) == 0 {
+			return e.recordFailureLocked(cursor, errors.New("syncengine: the server has changes that it does not hand out"))
+		}
+		refusedAt = cursor.AppliedSeq
 	}
 
 	// Step 3: Upload a compacted snapshot when needed (first sync or every
@@ -1194,6 +1202,58 @@ func (e *Engine) enterConflictWithReviewLocked(cursor WorkspaceCursor, serverJSO
 	return nil
 }
 
+// FetchRemote downloads and decrypts the full remote household at the current
+// server head without reading, modifying, or uploading the local dataset,
+// outbox, or cursor. When the server household is empty (head 0 and no
+// snapshot), it returns (nil, 0, 0, nil).
+func (e *Engine) FetchRemote(ctx context.Context) (serverJSON []byte, head, snapshotSeq int64, err error) {
+	e.opMu.Lock()
+	defer e.opMu.Unlock()
+
+	if err := e.cipher.Ready(); err != nil {
+		return nil, 0, 0, err
+	}
+	e.runMu.Lock()
+	isOffline := e.offline
+	e.runMu.Unlock()
+	if isOffline {
+		return nil, 0, 0, ErrOffline
+	}
+
+	snap, err := e.transport.GetSnapshot(ctx, backendrpc.GetSnapshotRequest{Workspace: e.cfg.Scope.WorkspaceID})
+	if err != nil {
+		return nil, 0, 0, fmt.Errorf("get v2 snapshot: %w", err)
+	}
+	var base []byte
+	if snap.Found {
+		if base, err = e.cipher.Decrypt(ctx, snap.Blob); err != nil {
+			return nil, 0, 0, fmt.Errorf("decrypt v2 snapshot: %w", err)
+		}
+		snapshotSeq = snap.CoversSeq
+	}
+	page, err := e.transport.ListChanges(ctx, backendrpc.ListChangesRequest{Workspace: e.cfg.Scope.WorkspaceID, Since: snapshotSeq, Limit: e.cfg.PageLimit})
+	if err != nil {
+		return nil, 0, 0, fmt.Errorf("list v2 changes: %w", err)
+	}
+	if page.Head < snapshotSeq || DetectLogTruncation(snapshotSeq, page.Head, page.Changes) {
+		return nil, 0, 0, ErrChangesOutOfOrder // the snapshot was replaced in between, or the server lost changes
+	}
+	var tail []ChangeBatch
+	if head = snapshotSeq; page.Head > snapshotSeq {
+		if head, err = e.readChangesLocked(ctx, snapshotSeq, page.Head, &page, func(ch backendrpc.BlobChange) error {
+			batch, err := e.openChangeLocked(ctx, ch)
+			tail = append(tail, batch)
+			return err
+		}); err != nil {
+			return nil, 0, 0, err
+		}
+	}
+	if serverJSON, err = materializeSnapshotWithBatches(base, tail); err != nil {
+		return nil, 0, 0, err
+	}
+	return serverJSON, head, snapshotSeq, nil
+}
+
 // pushOutboxLocked sends what waits in the outbox. behind is true when others sent changes since this
 // device looked: it has to look again before it is up to date.
 func (e *Engine) pushOutboxLocked(ctx context.Context, cursor *WorkspaceCursor) (behind bool, err error) {
@@ -1207,7 +1267,7 @@ func (e *Engine) pushOutboxLocked(ctx context.Context, cursor *WorkspaceCursor) 
 			// Durable dirty safety net: if this workspace has never synced yet
 			// (AppliedSeq == 0) and has local content differing from last synced
 			// hash, seed it automatically so edits can never be stranded.
-			if cursor.AppliedSeq == 0 {
+			if cursor.AppliedSeq == 0 && !e.isSample() {
 				localJSON, expErr := e.local.ExportRedactedJSON()
 				if expErr == nil && len(localJSON) > 0 {
 					h := HashBytes(localJSON)
@@ -1237,9 +1297,24 @@ func (e *Engine) pushOutboxLocked(ctx context.Context, cursor *WorkspaceCursor) 
 			}
 		}
 
+		if parts, changed, err := splitLarge(outbox, maxRecordsPlain, e.nextID); err != nil {
+			return false, err
+		} else if changed {
+			if err := e.state.SaveOutbox(parts); err != nil {
+				return false, err
+			}
+			mine = OutboxForScope(parts, e.cfg.Scope)
+		}
+
+		// A whole household goes alone: the server takes more than a change may hold only when it is one.
+		whole := mine[0].Kind == BatchKindSnapshot
 		wireBatch := make([]backendrpc.BlobChange, 0, len(mine))
 		attemptedIDs := make(map[string]bool, len(mine))
-		for _, entry := range mine {
+		size := 0
+		for i, entry := range mine {
+			if i > 0 && (whole || entry.Kind == BatchKindSnapshot) {
+				break
+			}
 			if entry.Kind == BatchKindSnapshot {
 				if entry.SnapshotJSON, err = e.householdForOthers(entry.SnapshotJSON); err != nil {
 					return false, err
@@ -1249,6 +1324,9 @@ func (e *Engine) pushOutboxLocked(ctx context.Context, cursor *WorkspaceCursor) 
 			plain, err := batch.Encode()
 			if err != nil {
 				return false, err
+			}
+			if size += len(plain); i > 0 && size > maxRequestPlain {
+				break
 			}
 			enc, err := e.cipher.Encrypt(ctx, plain)
 			if err != nil {
@@ -1262,10 +1340,15 @@ func (e *Engine) pushOutboxLocked(ctx context.Context, cursor *WorkspaceCursor) 
 			attemptedIDs[entry.ChangeID] = true
 		}
 
-		resp, err := e.transport.AppendChanges(ctx, backendrpc.AppendChangesRequest{
-			Workspace: e.cfg.Scope.WorkspaceID,
-			Changes:   wireBatch,
-		})
+		mine = mine[:len(wireBatch)] // the others go with the next request
+
+		request := backendrpc.AppendChangesRequest{Workspace: e.cfg.Scope.WorkspaceID, Changes: wireBatch}
+		if whole {
+			// It replaces everything before it, so it may only follow what this device has seen.
+			seen := cursor.AppliedSeq
+			request.Snapshot, request.ExpectedHead = true, &seen
+		}
+		resp, err := e.transport.AppendChanges(ctx, request)
 		if err != nil {
 			// Reload outbox before marking attempts so concurrent new edits are
 			// never overwritten or lost.
@@ -1275,12 +1358,18 @@ func (e *Engine) pushOutboxLocked(ctx context.Context, cursor *WorkspaceCursor) 
 			}
 			return false, fmt.Errorf("append v2 changes: %w", err)
 		}
+		if resp.Stale {
+			return true, nil
+		}
 		if len(resp.Seqs) != len(mine) {
 			return false, fmt.Errorf("append v2 changes: server returned %d seqs for %d changes", len(resp.Seqs), len(mine))
 		}
 
 		for i, entry := range mine {
 			cursor.RecordAck(entry.ChangeID, resp.Seqs[i])
+			if entry.Kind == BatchKindSnapshot { // as a snapshot, the server need not keep it in the log
+				cursor.ChangesSinceSnapshot = e.cfg.SnapshotInterval
+			}
 		}
 		// First the mark, then the outbox: when the app is closed in between, they are sent again, and
 		// the server knows them. The other way round they would come back as the changes of somebody else.
@@ -1313,7 +1402,14 @@ func (e *Engine) householdForOthers(household []byte) ([]byte, error) {
 	return out, nil
 }
 
+func (e *Engine) isSample() bool {
+	return e.cfg.IsSample != nil && e.cfg.IsSample()
+}
+
 func (e *Engine) maybeUploadSnapshotLocked(ctx context.Context, cursor *WorkspaceCursor) error {
+	if e.isSample() {
+		return nil
+	}
 	if cursor.AppliedSeq <= cursor.SnapshotSeq {
 		return nil
 	}

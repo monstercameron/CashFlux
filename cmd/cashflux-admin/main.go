@@ -12,14 +12,15 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"strings"
 	"syscall/js"
 
+	"github.com/monstercameron/CashFlux/internal/adminrpc"
 	"github.com/monstercameron/GoWebComponents/v8/css"
 	. "github.com/monstercameron/GoWebComponents/v8/html/shorthand"
 	"github.com/monstercameron/GoWebComponents/v8/ui"
@@ -60,13 +61,6 @@ type adminUserRow struct {
 	Devices        int    `json:"devices"`
 	LastSyncAt     string `json:"lastSyncAt,omitempty"`
 	PendingDevices int    `json:"pendingDevices,omitempty"`
-}
-
-// adminUsersResp mirrors server.AdminUsersResponse.
-type adminUsersResp struct {
-	Users   []adminUserRow `json:"users"`
-	HasMore bool           `json:"hasMore"`
-	Query   string         `json:"query,omitempty"`
 }
 
 // usersPageSize is the operator-console page size for the users table.
@@ -204,13 +198,17 @@ func currentAdminCSRF() string {
 	return adminCookieValue("cashflux_admin_csrf")
 }
 
+func captureAdminCSRFHeader(h http.Header) {
+	if token := strings.TrimSpace(h.Get("X-CashFlux-CSRF")); token != "" {
+		adminCSRF = token
+	}
+}
+
 func captureAdminCSRF(resp *http.Response) {
 	if resp == nil {
 		return
 	}
-	if token := strings.TrimSpace(resp.Header.Get("X-CashFlux-CSRF")); token != "" {
-		adminCSRF = token
-	}
+	captureAdminCSRFHeader(resp.Header)
 }
 
 func applyAdminRequestAuth(req *http.Request, token string, mutation bool) {
@@ -320,82 +318,50 @@ func signOutAdminSession() {
 	adminCSRF = ""
 }
 
-// fetchAdminData fetches the overview and first users page. A non-empty token
-// is the explicit break-glass path; an empty token uses the HttpOnly owner
-// session cookies and transparently refreshes once on an expired access token.
+// fetchAdminData fetches the overview and first users page via adminrpc.
 func fetchAdminData(token string) (ov *adminOverview, users []adminUserRow, hasMore bool, authErr bool, err error) {
-	code, body, e := adminDo(token, http.MethodGet, "/v1/admin/overview", "")
+	resp, e := newAdminRPCClient(token).GetOverview(context.Background())
 	if e != nil {
-		return nil, nil, false, false, e
+		if isAdminRPCAuthErr(e) {
+			return nil, nil, false, true, nil
+		}
+		return nil, nil, false, false, fmt.Errorf("overview: %w", e)
 	}
-	if code == http.StatusUnauthorized || code == http.StatusForbidden {
-		return nil, nil, false, true, nil
-	}
-	if code != http.StatusOK {
-		return nil, nil, false, false, fmt.Errorf("overview: HTTP %d", code)
-	}
-	var o adminOverview
-	if e := json.Unmarshal(body, &o); e != nil {
-		return nil, nil, false, false, e
-	}
-
-	// first page of users
+	o := fromAdminOverviewRPC(resp)
 	us, more, _, e := fetchUsers(token, "", 0)
 	if e != nil {
-		return &o, nil, false, false, e
+		return o, nil, false, false, e
 	}
-	return &o, us, more, false, nil
+	return o, us, more, false, nil
 }
 
 // fetchUsers loads one page of the users table, optionally filtered by an email
 // substring. authErr is true on 401/403. Returns the page rows and whether a
 // further page exists (from the server's has-more probe).
 func fetchUsers(token, query string, offset int) (users []adminUserRow, hasMore bool, authErr bool, err error) {
-	u := fmt.Sprintf("/v1/admin/users?limit=%d&offset=%d", usersPageSize, offset)
-	if q := strings.TrimSpace(query); q != "" {
-		u += "&q=" + url.QueryEscape(q)
-	}
-	code, body, e := adminDo(token, http.MethodGet, u, "")
+	resp, e := newAdminRPCClient(token).ListUsers(context.Background(), adminrpc.ListUsersRequest{
+		Limit: usersPageSize, Offset: offset, Query: strings.TrimSpace(query),
+	})
 	if e != nil {
-		return nil, false, false, e
+		if isAdminRPCAuthErr(e) {
+			return nil, false, true, nil
+		}
+		return nil, false, false, fmt.Errorf("users: %w", e)
 	}
-	if code == http.StatusUnauthorized || code == http.StatusForbidden {
-		return nil, false, true, nil
-	}
-	if code != http.StatusOK {
-		return nil, false, false, fmt.Errorf("users: HTTP %d", code)
-	}
-	var ur adminUsersResp
-	if e := json.Unmarshal(body, &ur); e != nil {
-		return nil, false, false, e
-	}
-	return ur.Users, ur.HasMore, false, nil
+	return fromAdminUserRowsRPC(resp.Users), resp.HasMore, false, nil
 }
 
-// fetchAudit loads the global security audit log (admin-scoped server-side). The
-// endpoint streams newline-delimited JSON (one AuditEvent per line), newest last;
-// this parses each line and returns them newest-first for display.
+// fetchAudit loads the global security audit log (admin-scoped server-side) and
+// returns events newest-first for display.
 func fetchAudit(token string, limit int) (events []auditEvent, authErr bool, err error) {
-	code, body, e := adminDo(token, http.MethodGet, fmt.Sprintf("/v1/audit?limit=%d", limit), "")
+	resp, e := newAdminRPCClient(token).ListAuditEvents(context.Background(), adminrpc.ListAuditEventsRequest{Limit: limit})
 	if e != nil {
-		return nil, false, e
-	}
-	if code == http.StatusUnauthorized || code == http.StatusForbidden {
-		return nil, true, nil
-	}
-	if code != http.StatusOK {
-		return nil, false, fmt.Errorf("audit: HTTP %d", code)
-	}
-	for _, line := range strings.Split(strings.TrimSpace(string(body)), "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" {
-			continue
+		if isAdminRPCAuthErr(e) {
+			return nil, true, nil
 		}
-		var ev auditEvent
-		if json.Unmarshal([]byte(line), &ev) == nil {
-			events = append(events, ev)
-		}
+		return nil, false, fmt.Errorf("audit: %w", e)
 	}
+	events = fromAdminAuditEventsRPC(resp.Events)
 	// Reverse to newest-first.
 	for i, j := 0, len(events)-1; i < j; i, j = i+1, j-1 {
 		events[i], events[j] = events[j], events[i]
@@ -1517,7 +1483,8 @@ func App() ui.Node {
 	})
 	handleCloseAudit := ui.UseEvent(func() { view.Set(screenReady) })
 
-	// Render based on current navigation state.
+	// Render based on current navigation state. The audit log and the overview start with the same elements.
+	// Without keys the framework reuses them, and the first figure of the overview stays empty on the way back.
 	switch view.Get() {
 	case screenLoading:
 		return loadingView()
@@ -1530,7 +1497,7 @@ func App() ui.Node {
 	case screenCreate:
 		return ui.CreateElement(createUserView, createUserProps{token: lsGet(), onClose: handleCloseUser})
 	case screenAudit:
-		return auditView(auditEvents.Get(), handleCloseAudit)
+		return WithKey(auditView(auditEvents.Get(), handleCloseAudit), "audit")
 	case screenSetup:
 		return ownerSetupView(
 			setupKeyInput.Get(), usernameInput.Get(), passwordInput.Get(), setupPasswordConfirm.Get(), setupMessage.Get(),
@@ -1544,7 +1511,7 @@ func App() ui.Node {
 		if ov == nil {
 			return loadingView()
 		}
-		return readyView(ov, us, readyViewControls{
+		return WithKey(readyView(ov, us, readyViewControls{
 			token:         lsGet(),
 			search:        userSearch.Get(),
 			offset:        userOffset.Get(),
@@ -1558,7 +1525,7 @@ func App() ui.Node {
 			onSearchGo:    onUserSearchSubmit,
 			onPrev:        onUsersPrev,
 			onNext:        onUsersNext,
-		})
+		}), "overview")
 	case screenLogin:
 		return credentialLoginView(
 			usernameInput.Get(), passwordInput.Get(), tokenInput.Get(), devToken.Get(),

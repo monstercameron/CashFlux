@@ -27,7 +27,7 @@ const NOTE = `${OURS}web-note`;
 const WHOLE = "/whole"; // is written last into a store
 
 // The server answers these itself. internal/server/app.go has the same list.
-const SERVER = ["/v1", "/grpc", "/console", "/portal", "/legal", "/livez", "/healthz", "/readyz", "/status", "/metrics"];
+const SERVER = ["/v1", "/grpc", "/_fw", "/console", "/portal", "/legal", "/livez", "/healthz", "/readyz", "/status", "/metrics"];
 const PLAIN = new Set(["/build.json", "/sw.js"]);
 
 const read = async (store, path) => (await caches.has(store)) ? (await caches.open(store)).match(path) : undefined;
