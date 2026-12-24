@@ -102,7 +102,37 @@ const dayIDLayout = "20060102"
 // DayPart is the id a day has in a picture over time, for ShowpieceOpts.Pointed and Row.Part.
 func DayPart(day time.Time) string { return dayID(day) }
 
-func dayID(day time.Time) string { return day.Format(dayIDLayout) }
+type dayKey struct {
+	y int
+	m time.Month
+	d int
+}
+
+func keyOfDay(day time.Time) dayKey {
+	y, m, d := day.Date()
+	return dayKey{y, m, d}
+}
+
+func sameDay(a, b time.Time) bool {
+	return keyOfDay(a) == keyOfDay(b)
+}
+
+func dayID(day time.Time) string {
+	y, m, d := day.Date()
+	if y < 0 || y > 9999 {
+		return day.Format(dayIDLayout)
+	}
+	var buf [8]byte
+	buf[0] = byte('0' + y/1000)
+	buf[1] = byte('0' + (y/100)%10)
+	buf[2] = byte('0' + (y/10)%10)
+	buf[3] = byte('0' + y%10)
+	buf[4] = byte('0' + m/10)
+	buf[5] = byte('0' + m%10)
+	buf[6] = byte('0' + d/10)
+	buf[7] = byte('0' + d%10)
+	return string(buf[:])
+}
 
 func (l *linePicture) stepped() bool { return l.Start != nil }
 
@@ -143,30 +173,66 @@ func (l *linePicture) parts(t *rx.Track) []PicturePart {
 	past := l.before(t)
 	line := append(slices.Clone(past), l.known(t)...)
 	place := l.across(t)
+	var otherByDay map[dayKey]money.Money
+	if l.Other != nil {
+		other := l.Other(t)
+		otherByDay = make(map[dayKey]money.Money, len(other))
+		for _, p := range other {
+			k := keyOfDay(p.Day)
+			if _, exists := otherByDay[k]; !exists {
+				otherByDay[k] = p.Amount
+			}
+		}
+	}
+	var rangeByDay map[dayKey]DayRange
+	if l.Range != nil {
+		ranges := l.Range(t)
+		rangeByDay = make(map[dayKey]DayRange, len(ranges))
+		for _, p := range ranges {
+			k := keyOfDay(p.Day)
+			if _, exists := rangeByDay[k]; !exists {
+				rangeByDay[k] = p
+			}
+		}
+	}
+	var dropsByDay map[dayKey][]LineDrop
+	if l.Drops != nil {
+		allDrops := l.Drops(t)
+		dropsByDay = make(map[dayKey][]LineDrop, len(allDrops))
+		for _, d := range allDrops {
+			k := keyOfDay(d.Day)
+			dropsByDay[k] = append(dropsByDay[k], d)
+		}
+	}
+	otherName := ""
+	if l.Other != nil {
+		otherName = l.OtherName.Resolve(l.words)
+	}
+	rangeName := ""
+	if l.Range != nil {
+		rangeName = l.RangeName.Resolve(l.words)
+	}
 	out := make([]PicturePart, len(line))
 	for i, p := range line {
+		k := keyOfDay(p.Day)
 		var paid []string
 		if l.Says != nil {
 			if text := l.Says(t, p.Day); text != "" {
 				paid = append(paid, text)
 			}
 		}
-		if l.Other != nil {
-			if other := l.otherOn(t, p.Day); other != nil {
-				paid = append(paid, l.OtherName.Resolve(l.words)+" "+l.written(*other))
+		if other, ok := otherByDay[k]; ok {
+			paid = append(paid, otherName+" "+l.written(other))
+		}
+		if r, ok := rangeByDay[k]; ok && r.From != r.To {
+			span := i18n.T(l.words, "web.picture.stretch", i18n.Str("from", l.written(r.From)), i18n.Str("to", l.written(r.To)))
+			if rangeName != "" {
+				paid = append(paid, rangeName+" "+span)
+			} else {
+				paid = append(paid, span)
 			}
 		}
-		if l.Range != nil {
-			if r := l.rangeOn(t, p.Day); r != nil && r.From != r.To {
-				span := i18n.T(l.words, "web.picture.stretch", i18n.Str("from", l.written(r.From)), i18n.Str("to", l.written(r.To)))
-				if name := l.RangeName.Resolve(l.words); name != "" {
-					paid = append(paid, name+" "+span)
-				} else {
-					paid = append(paid, span)
-				}
-			}
-		}
-		drops, whole := l.dropsOn(t, p.Day), ""
+		drops, whole := dropsByDay[k], ""
 		for _, drop := range drops {
 			sign := " \u2212"
 			if drop.Comes {
@@ -330,7 +396,7 @@ func (l *linePicture) amountOn(t *rx.Track, day time.Time) float64 {
 	if len(line) == 0 {
 		return 0
 	}
-	i := slices.IndexFunc(line, func(p DayAmount) bool { return dayID(p.Day) == dayID(day) })
+	i := slices.IndexFunc(line, func(p DayAmount) bool { return sameDay(p.Day, day) })
 	return PlotValue(line[max(i, 0)].Amount)
 }
 
@@ -409,7 +475,7 @@ func (l *linePicture) rangeBand(t *rx.Track) []float64 {
 	s, place := l.scaleOf(t), l.across(t)
 	line := l.known(t)
 	indexOf := func(day time.Time) int {
-		if i := slices.IndexFunc(line, func(p DayAmount) bool { return dayID(p.Day) == dayID(day) }); i >= 0 {
+		if i := slices.IndexFunc(line, func(p DayAmount) bool { return sameDay(p.Day, day) }); i >= 0 {
 			return i
 		}
 		return 0
