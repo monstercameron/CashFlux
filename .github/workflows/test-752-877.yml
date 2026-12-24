@@ -1,0 +1,71 @@
+name: Test 752 and 877
+
+on:
+  push:
+    branches:
+      - test/kernel-l-752
+
+jobs:
+  vet:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Vet native and wasm
+        run: |
+          go vet ./internal/syncengine ./internal/syncstate ./internal/websync ./internal/device ./internal/keep ./internal/lock ./internal/fuzzexternal ./cmd/cashflux-web
+          GOOS=js GOARCH=wasm go vet ./cmd/cashflux-web ./internal/syncengine ./internal/websync
+
+  test-syncengine:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Test internal/syncengine & internal/syncstate (-race)
+        run: go test -race -count=1 -timeout=8m ./internal/syncengine ./internal/syncstate
+
+  test-websync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Test internal/websync (-race)
+        run: go test -v -race -count=1 -timeout=6m ./internal/websync
+
+  test-fuzzexternal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Test internal/fuzzexternal SyncEntries
+        run: go test -v -count=1 -timeout=5m -run 'TestFuzzLogicAndSyncDeterministic/SyncEntries' ./internal/fuzzexternal
+
+  test-device-web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - name: Test cmd/cashflux-web (-race) and internal/device
+        run: |
+          go test -race -count=1 -timeout=2m ./cmd/cashflux-web
+          go test -count=1 -timeout=10m ./internal/device
