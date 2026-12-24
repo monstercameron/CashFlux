@@ -83,7 +83,9 @@ func openKnown(r kernel.Reader, now time.Time) (known, error) {
 
 // HasBooks checks whether workspace metadata can be read without sizing the open ledger.
 func (s service) HasBooks(ctx context.Context) error {
-	if counter, ok := s.Host.(interface{ BookCount(context.Context) (int, error) }); ok {
+	if counter, ok := s.Host.(interface {
+		BookCount(context.Context) (int, error)
+	}); ok {
 		_, err := counter.BookCount(ctx)
 		return err
 	}
@@ -110,7 +112,9 @@ func (s service) Page(ctx context.Context) (Page, error) {
 		return Page{}, err
 	}
 	var workspaces int
-	if counter, ok := s.Host.(interface{ BookCount(context.Context) (int, error) }); ok {
+	if counter, ok := s.Host.(interface {
+		BookCount(context.Context) (int, error)
+	}); ok {
 		workspaces, err = counter.BookCount(ctx)
 	} else {
 		var books Books

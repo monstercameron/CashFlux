@@ -39,8 +39,8 @@ type page struct {
 	found         *design.Data[assistant.Page]
 	deferFindings bool
 	talk          *design.Data[talk]
-	insights *design.Data[assistant.Insights]
-	runs     *design.Data[assistant.Automations]
+	insights      *design.Data[assistant.Insights]
+	runs          *design.Data[assistant.Automations]
 
 	// draft is what stands in the question box, and means the suggestion it came from.
 	draft *rx.Signal[string]
@@ -184,19 +184,19 @@ func (p *page) body(ctx context.Context) h.Node {
 				return design.LoadFailed(ctx, p.found.Err(rx.Untracked()), p.found.Reload)
 			}),
 			design.Tabs(ctx, widgets.TabsOpts{
-			Label: kit.Msg("web.assistant.view"), Value: view,
-			Tabs: []widgets.Tab{
-				{ID: askView, Label: kit.Msg("web.assistant.view.ask"), Body: p.startView},
-				{ID: insightsView, Label: kit.Msg("web.assistant.view.insights"), Body: p.noticed},
-				{ID: automationsView, Label: kit.Msg("web.assistant.view.automations"), Body: p.byItself},
-			},
-			OnChange: func(id string) {
-				if id == askView {
-					id = ""
-				}
-				p.rc.SetQuery(viewKey, id)
-			},
-		}))
+				Label: kit.Msg("web.assistant.view"), Value: view,
+				Tabs: []widgets.Tab{
+					{ID: askView, Label: kit.Msg("web.assistant.view.ask"), Body: p.startView},
+					{ID: insightsView, Label: kit.Msg("web.assistant.view.insights"), Body: p.noticed},
+					{ID: automationsView, Label: kit.Msg("web.assistant.view.automations"), Body: p.byItself},
+				},
+				OnChange: func(id string) {
+					if id == askView {
+						id = ""
+					}
+					p.rc.SetQuery(viewKey, id)
+				},
+			}))
 	})
 }
 

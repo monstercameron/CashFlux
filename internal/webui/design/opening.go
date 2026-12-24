@@ -92,7 +92,10 @@ var (
 // elsewhere does not take the focus from its buttons.
 func opening(ctx context.Context, get rx.Getter[*Opening]) h.Node {
 	now := func(t *rx.Track) Opening { return newest(get(t)) }
-	return h.If(func(t *rx.Track) bool { o := now(t); return len(o.Answer)+len(o.Links)+len(o.Attention) > 0 || o.Pending }, func(ctx context.Context) h.Node {
+	return h.If(func(t *rx.Track) bool {
+		o := now(t)
+		return len(o.Answer)+len(o.Links)+len(o.Attention) > 0 || o.Pending
+	}, func(ctx context.Context) h.Node {
 		return h.Div(openingStyle.Sheet(), h.BindAttr("data-pending", func(t *rx.Track) string { return strconv.FormatBool(now(t).Pending) }),
 			h.If(func(t *rx.Track) bool { return len(now(t).Answer) > 0 }, func(ctx context.Context) h.Node {
 				return answer(ctx, func(t *rx.Track) []Sentence { return now(t).Answer })

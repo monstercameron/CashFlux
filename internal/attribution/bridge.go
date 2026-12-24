@@ -175,13 +175,13 @@ func isMarketAsset(t domain.AccountType) bool {
 func BuildBridge(in Input) (Bridge, error) {
 	b := Bridge{Since: in.Since, Until: in.Until, Base: in.Rates.Base}
 	type acctState struct {
-		account   domain.Account
-		out       accountLegs
-		start     int64
-		end       int64
-		adjusted  int64
-		newest    time.Time
-		err       error
+		account  domain.Account
+		out      accountLegs
+		start    int64
+		end      int64
+		adjusted int64
+		newest   time.Time
+		err      error
 	}
 	states := make([]acctState, 0, len(in.Accounts))
 	byID := make(map[string]int, len(in.Accounts))

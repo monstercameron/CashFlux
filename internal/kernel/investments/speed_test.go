@@ -14,13 +14,13 @@ import (
 
 func TestFiveHundredHoldingsWithThousandsOfLots(t *testing.T) {
 	const (
-		numAccounts     = 5
-		numHoldings     = 500
-		lotsPerHolding  = 6 // 3,000 lots total
-		sharesPerLot    = 2
-		pricePerShare   = int64(100_00)
-		baseLotCost     = int64(100_00)
-		lotCostStep     = int64(10_00)
+		numAccounts    = 5
+		numHoldings    = 500
+		lotsPerHolding = 6 // 3,000 lots total
+		sharesPerLot   = 2
+		pricePerShare  = int64(100_00)
+		baseLotCost    = int64(100_00)
+		lotCostStep    = int64(10_00)
 	)
 
 	f := kerneltest.New(t, func(c *kernel.Config) { c.VerifyReads = false })

@@ -90,17 +90,17 @@ func TestDecodeTransactionRandomAndEdgeCases(t *testing.T) {
 	base := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	for i := range 500 {
 		tx := Transaction{
-			ID:                fmt.Sprintf("rnd-%04d", i),
-			AccountID:         fmt.Sprintf("acct-%d", rng.IntN(5)),
-			Date:              base.AddDate(0, 0, rng.IntN(3650)),
-			Payee:             fmt.Sprintf("Shop %d", rng.IntN(20)),
-			Desc:              fmt.Sprintf("Line %d", i),
-			CategoryID:        fmt.Sprintf("cat-%d", rng.IntN(12)),
-			Amount:            money.New(rng.Int64N(200000)-100000, []string{"USD", "EUR", "JPY"}[rng.IntN(3)]),
-			Cleared:           rng.IntN(2) == 0,
-			Reviewed:          rng.IntN(3) == 0,
+			ID:                 fmt.Sprintf("rnd-%04d", i),
+			AccountID:          fmt.Sprintf("acct-%d", rng.IntN(5)),
+			Date:               base.AddDate(0, 0, rng.IntN(3650)),
+			Payee:              fmt.Sprintf("Shop %d", rng.IntN(20)),
+			Desc:               fmt.Sprintf("Line %d", i),
+			CategoryID:         fmt.Sprintf("cat-%d", rng.IntN(12)),
+			Amount:             money.New(rng.Int64N(200000)-100000, []string{"USD", "EUR", "JPY"}[rng.IntN(3)]),
+			Cleared:            rng.IntN(2) == 0,
+			Reviewed:           rng.IntN(3) == 0,
 			ExcludeFromReports: rng.IntN(10) == 0,
-			Source:            []TxnSource{"", "manual", "csv"}[rng.IntN(3)],
+			Source:             []TxnSource{"", "manual", "csv"}[rng.IntN(3)],
 		}
 		if rng.IntN(3) == 0 {
 			tx.Tags = []string{"t1", fmt.Sprintf("t%d", rng.IntN(5))}
