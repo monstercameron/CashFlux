@@ -152,7 +152,13 @@ type Sync struct {
 	bgCtx    context.Context
 	bgCancel context.CancelFunc
 
+	// authTurn serializes the first credential renewal per signed-in session inside
+	// this Sync instance so concurrent startup callers (Resolve, SyncNow, Unlock,
+	// and the background Watch listener) never send two RefreshToken requests at once.
+	authTurn chan struct{}
+
 	mu                   sync.Mutex
+	authWarmed           connection.Who
 	activeBook           string
 	stateKnown           bool
 	persisted            persistedState
@@ -169,6 +175,7 @@ type Sync struct {
 	polling              bool
 	stopPoll             func()
 	closed               bool
+	unlocking            int
 	fallbackCur          uint64 // used only in unit tests without Keeper/KeepUnsent
 	lastStatus           syncengine.StatusSnapshot
 	lastReason           string
@@ -247,7 +254,7 @@ func New(o Options) *Sync {
 		o.DeviceLabel = "This browser"
 	}
 	bgCtx, bgCancel := context.WithCancel(context.Background())
-	s := &Sync{o: o, bgCtx: bgCtx, bgCancel: bgCancel}
+	s := &Sync{o: o, bgCtx: bgCtx, bgCancel: bgCancel, authTurn: make(chan struct{}, 1)}
 	s.unsent = &syncengine.UnsentBook{
 		Read: func(scope conflictcheckpoint.Scope) (string, error) {
 			return s.o.Drawer.Get(unsentPrefix + scopeHash(scope))
@@ -339,6 +346,14 @@ func (s *Sync) ForgetPasscode() {
 // sync state that could not be read while locked and schedules an immediate sync if active.
 func (s *Sync) NotifyUnlocked() {
 	_ = s.syncBook()
+	s.mu.Lock()
+	unlocking := s.unlocking > 0
+	s.mu.Unlock()
+	if unlocking {
+		// Unlock itself runs the opening sync and then starts polling and listening;
+		// starting a background listener mid-Unlock would race with it on first renewal.
+		return
+	}
 	if s.canAutoSync() {
 		s.scheduleSync(0)
 		s.ensurePolling()
@@ -377,6 +392,55 @@ func (s *Sync) NotifyOnline() {
 		s.scheduleSync(0)
 	}
 	s.ensureListening()
+}
+
+// warmToken serializes the first credential renewal for who in this Sync instance
+// so concurrent callers after reopening a window (such as Resolve/SyncNow and the
+// background Watch listener) cannot present the same rotating refresh token at once.
+func (s *Sync) warmToken(ctx context.Context, who connection.Who) error {
+	if who == (connection.Who{}) || s.o.OpenStream != nil {
+		return nil
+	}
+	s.mu.Lock()
+	warm := s.authWarmed == who
+	s.mu.Unlock()
+	if warm {
+		return nil
+	}
+	select {
+	case s.authTurn <- struct{}{}:
+		defer func() { <-s.authTurn }()
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	s.mu.Lock()
+	warm = s.authWarmed == who
+	s.mu.Unlock()
+	if warm {
+		return nil
+	}
+	st, err := s.o.Tab.Check(ctx)
+	if err != nil {
+		return err
+	}
+	if s.o.Tab.Who() != who {
+		return syncengine.ErrIdentityUnknown
+	}
+	if st.Kind == connection.SignedIn {
+		s.mu.Lock()
+		s.authWarmed = who
+		s.mu.Unlock()
+	}
+	return nil
+}
+
+// ensureTabStarted reads the saved sign-in record if Start has not run yet on a
+// reopened window. It is a no-op once the connection tab already has a state.
+func (s *Sync) ensureTabStarted(ctx context.Context) error {
+	if !s.o.AllowUpload || s.o.Tab.Now().Kind != "" {
+		return nil
+	}
+	return s.o.Tab.Start(ctx)
 }
 
 // Start loads saved sign-in and sync state and schedules an opening sync when active.
@@ -699,6 +763,7 @@ func (s *Sync) FindServer(ctx context.Context, address string) error {
 	s.householdsAt = time.Time{}
 	s.householdsLoaded = false
 	s.householdsFailed = false
+	s.authWarmed = s.o.Tab.Who()
 	s.mu.Unlock()
 	if err := s.savePersisted(next); err != nil {
 		return err
@@ -781,6 +846,7 @@ func (s *Sync) SignIn(ctx context.Context, draft settings.SignInDraft) error {
 	s.householdsAt = time.Time{}
 	s.householdsLoaded = false
 	s.householdsFailed = false
+	s.authWarmed = s.o.Tab.Who()
 	s.mu.Unlock()
 	if err := s.savePersisted(next); err != nil {
 		return err
@@ -826,6 +892,9 @@ func (s *Sync) StartSync(ctx context.Context, householdID string) error {
 	}
 	if !s.o.AllowUpload {
 		return invalid("", settings.ProblemNotHere)
+	}
+	if err := s.ensureTabStarted(ctx); err != nil {
+		return err
 	}
 	who := s.o.Tab.Who()
 	tabState := s.o.Tab.Now()
@@ -1041,6 +1110,9 @@ func (s *Sync) SyncNow(ctx context.Context) error {
 	if !s.o.AllowUpload {
 		return invalid("", settings.ProblemNotHere)
 	}
+	if err := s.ensureTabStarted(ctx); err != nil {
+		return err
+	}
 	s.mu.Lock()
 	active := s.persisted.Enabled && s.persisted.WorkspaceID != ""
 	s.mu.Unlock()
@@ -1085,6 +1157,17 @@ func (s *Sync) Unlock(ctx context.Context, passcode string) error {
 		return kernel.ErrConflict
 	}
 
+	// Guard against Lock.Unlock firing Tell(false) -> NotifyUnlocked() -> ensureListening()
+	// before Unlock finishes its own opening sync and renewal.
+	s.mu.Lock()
+	s.unlocking++
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		s.unlocking--
+		s.mu.Unlock()
+	}()
+
 	verifiedByLock := false
 	if s.o.Lock != nil {
 		if s.o.Lock.Locked() {
@@ -1107,6 +1190,9 @@ func (s *Sync) Unlock(ctx context.Context, passcode string) error {
 	s.turn.Lock()
 	defer s.turn.Unlock()
 	if err := s.syncBook(); err != nil {
+		return err
+	}
+	if err := s.ensureTabStarted(ctx); err != nil {
 		return err
 	}
 
@@ -1219,6 +1305,7 @@ func (s *Sync) SignOut(ctx context.Context) error {
 	s.clearLabelCacheLocked()
 	s.lastReason = ""
 	s.lastStatus = syncengine.StatusSnapshot{}
+	s.authWarmed = connection.Who{}
 	s.mu.Unlock()
 
 	s.resetListenRefusal()
@@ -1311,6 +1398,7 @@ func (s *Sync) StopSync(ctx context.Context) error {
 	s.clearLabelCacheLocked()
 	s.lastReason = ""
 	s.lastStatus = syncengine.StatusSnapshot{}
+	s.authWarmed = connection.Who{}
 	s.mu.Unlock()
 	s.stopListener()
 	s.notify(ctx, "sync.stop")
@@ -1329,6 +1417,9 @@ func (s *Sync) DeleteServerCopy(ctx context.Context, name string) error {
 
 	if !s.o.AllowUpload {
 		return invalid("", settings.ProblemNotHere)
+	}
+	if err := s.ensureTabStarted(ctx); err != nil {
+		return err
 	}
 	s.mu.Lock()
 	prev := s.persisted
@@ -1372,6 +1463,7 @@ func (s *Sync) DeleteServerCopy(ctx context.Context, name string) error {
 	s.householdsAt = time.Time{}
 	s.lastReason = ""
 	s.lastStatus = syncengine.StatusSnapshot{}
+	s.authWarmed = connection.Who{}
 	s.mu.Unlock()
 	s.stopListener()
 

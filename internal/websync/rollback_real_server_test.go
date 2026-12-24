@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -472,4 +473,98 @@ func testRealServerBackupRollbackReconcilesWithoutLoss(t *testing.T, useWire boo
 			}
 		})
 	})
+}
+
+// TestReopenedWindowResolvesAndSyncsDuringConcurrentRefresh deterministically
+// holds the first RefreshToken call after reopening a window so Unlock/Resolve/SyncNow
+// and the background listener overlap on renewal, and verifies all three resolve
+// choices (ResolveCombine, ResolveServer, ResolveHere) plus SyncNow succeed without
+// tripping refresh-token reuse revocation.
+func TestReopenedWindowResolvesAndSyncsDuringConcurrentRefresh(t *testing.T) {
+	choices := []struct {
+		name string
+		how  settings.Resolution
+	}{
+		{name: "ResolveCombine", how: settings.ResolveCombine},
+		{name: "ResolveServer", how: settings.ResolveServer},
+		{name: "ResolveHere", how: settings.ResolveHere},
+	}
+	for _, tc := range choices {
+		t.Run(tc.name, func(t *testing.T) {
+			r2WithTimeout(t, 20*time.Second, func(ctx context.Context) {
+				srv := newRollbackRealServer(t, false) // gRPC transport where the race struck in CI
+
+				devA := srv.track(bootR2Device(t, ctx, srv.r2, "rb-race-a-"+tc.name, r2BootOpts{setPasscode: true}))
+				if err := devA.app.PutAccount(edgeAccount("acc-base", "Base", 10000)); err != nil {
+					t.Fatal(err)
+				}
+				devA.keeper.Committed(ctx, kernel.Receipt{Command: "accounts.add"})
+				if err := devA.keeper.Save(ctx); err != nil {
+					t.Fatal(err)
+				}
+				devA.signInAndStart(ctx, srv.r2, "rb-race-"+tc.name, true, "")
+				wsID := r2ServerWorkspaceID(t, ctx, devA)
+
+				diskB := newR2Disk()
+				ckB := &r2ConnKeeper{}
+				devB := srv.track(bootR2Device(t, ctx, srv.r2, "rb-race-b-"+tc.name, r2BootOpts{disk: diskB, ck: ckB, setPasscode: true}))
+				devB.signInAndStart(ctx, srv.r2, "rb-race-"+tc.name, false, wsID)
+				jarB := devB.jar
+
+				srv.takeBackup()
+
+				if err := devA.app.PutAccount(edgeAccount("acc-post", "Post Backup", 46000)); err != nil {
+					t.Fatal(err)
+				}
+				devA.keeper.Committed(ctx, kernel.Receipt{Command: "accounts.add"})
+				if err := devA.keeper.Save(ctx); err != nil {
+					t.Fatal(err)
+				}
+				if err := devA.syncer.SyncNow(ctx); err != nil {
+					t.Fatal(err)
+				}
+				if err := devB.syncer.SyncNow(ctx); err != nil {
+					t.Fatal(err)
+				}
+
+				srv.restoreBackup()
+				if err := devB.syncer.SyncNow(ctx); err != nil {
+					t.Fatal(err)
+				}
+				devB.syncer.Close()
+
+				// Reopen fresh Sync and hold the first RefreshToken call briefly so Unlock
+				// and the background Watch listener deterministically collide on renewal.
+				reopened := srv.track(bootR2Device(t, ctx, srv.r2, "rb-race-b-"+tc.name, r2BootOpts{disk: diskB, ck: ckB, jar: jarB}))
+				var refreshes atomic.Int32
+				reopened.caller.setHook(func(hctx context.Context, method string) error {
+					if method == "/cashflux.v1.AuthService/RefreshToken" && refreshes.Add(1) == 1 {
+						select {
+						case <-time.After(40 * time.Millisecond):
+						case <-hctx.Done():
+							return hctx.Err()
+						}
+					}
+					return nil
+				})
+				if err := reopened.syncer.Unlock(ctx, r2Passcode); err != nil {
+					t.Fatalf("reopened Unlock: %v", err)
+				}
+				conflict, err := reopened.syncer.Conflict(ctx)
+				if err != nil || conflict.ID == "" {
+					t.Fatalf("reopened Conflict() = (%+v, %v)", conflict, err)
+				}
+				if err := reopened.syncer.Resolve(ctx, conflict.ID, tc.how); err != nil {
+					t.Fatalf("reopened %s: %v", tc.name, err)
+				}
+				if err := reopened.syncer.SyncNow(ctx); err != nil {
+					t.Fatalf("reopened SyncNow after %s: %v", tc.name, err)
+				}
+				reopened.caller.setHook(nil)
+				if got := refreshes.Load(); got != 1 {
+					t.Fatalf("reopened RefreshToken calls = %d, want 1 (concurrent refresh must serialize within the tab)", got)
+				}
+			})
+		})
+	}
 }

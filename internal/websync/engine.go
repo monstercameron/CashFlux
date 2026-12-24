@@ -30,10 +30,11 @@ import (
 
 const maxConflictDifferences = 6
 
-func (s *Sync) Conflict(_ context.Context) (settings.Conflict, error) {
+func (s *Sync) Conflict(ctx context.Context) (settings.Conflict, error) {
 	if err := s.syncBook(); err != nil {
 		return settings.Conflict{}, nil
 	}
+	_ = s.ensureTabStarted(ctx)
 	scope, err := s.matchingScope()
 	if err != nil {
 		return settings.Conflict{}, nil
@@ -58,9 +59,15 @@ func (s *Sync) Resolve(ctx context.Context, conflictID string, how settings.Reso
 	if !s.o.AllowUpload {
 		return invalid("", settings.ProblemNotHere)
 	}
+	if err := s.ensureTabStarted(ctx); err != nil {
+		return err
+	}
 	scope, err := s.matchingScope()
 	if err != nil {
 		return err
+	}
+	if s.o.Tab.Who() == (connection.Who{}) {
+		return invalid("", settings.ProblemNoServer)
 	}
 	stored, err := (drawerStore{drawer: s.o.Drawer}).LoadConflict(scope)
 	if err != nil {
@@ -218,16 +225,22 @@ func (s *Sync) exportForScope(scope conflictcheckpoint.Scope) ([]byte, error) {
 // before sync runs; viewers cannot make new edits and PutSnapshot remains editor-only.
 type rpcTransport struct{ s *Sync }
 
-func (t rpcTransport) who() (connection.Who, error) {
+func (t rpcTransport) who(ctx context.Context) (connection.Who, error) {
 	who := t.s.o.Tab.Who()
 	if who == (connection.Who{}) {
+		return connection.Who{}, syncengine.ErrIdentityUnknown
+	}
+	if err := t.s.warmToken(ctx, who); err != nil {
+		return connection.Who{}, err
+	}
+	if cur := t.s.o.Tab.Who(); cur != who {
 		return connection.Who{}, syncengine.ErrIdentityUnknown
 	}
 	return who, nil
 }
 
 func (t rpcTransport) AppendChanges(ctx context.Context, req backendrpc.AppendChangesRequest) (backendrpc.AppendChangesResponse, error) {
-	who, err := t.who()
+	who, err := t.who(ctx)
 	if err != nil {
 		return backendrpc.AppendChangesResponse{}, err
 	}
@@ -237,7 +250,7 @@ func (t rpcTransport) AppendChanges(ctx context.Context, req backendrpc.AppendCh
 }
 
 func (t rpcTransport) ListChanges(ctx context.Context, req backendrpc.ListChangesRequest) (backendrpc.ListChangesResponse, error) {
-	who, err := t.who()
+	who, err := t.who(ctx)
 	if err != nil {
 		return backendrpc.ListChangesResponse{}, err
 	}
@@ -250,7 +263,7 @@ func (t rpcTransport) PutSnapshot(ctx context.Context, req backendrpc.PutSnapsho
 	if !t.s.canEdit() {
 		return backendrpc.PutSnapshotResponse{Accepted: false}, nil
 	}
-	who, err := t.who()
+	who, err := t.who(ctx)
 	if err != nil {
 		return backendrpc.PutSnapshotResponse{}, err
 	}
@@ -267,7 +280,7 @@ func (t rpcTransport) PutSnapshot(ctx context.Context, req backendrpc.PutSnapsho
 }
 
 func (t rpcTransport) GetSnapshot(ctx context.Context, req backendrpc.GetSnapshotRequest) (backendrpc.GetSnapshotResponse, error) {
-	who, err := t.who()
+	who, err := t.who(ctx)
 	if err != nil {
 		return backendrpc.GetSnapshotResponse{}, err
 	}

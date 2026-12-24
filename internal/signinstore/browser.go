@@ -164,6 +164,9 @@ type Turn struct{}
 var _ connection.Turn = Turn{}
 
 // Take waits until no other tab has the turn. The browser gives it back when this tab closes.
+// localTurn serializes token renewal within this tab when navigator.locks is unavailable.
+var localTurn = make(chan struct{}, 1)
+
 func (Turn) Take(ctx context.Context) (release func(), err error) {
 	defer caught(&err)
 	if err := ctx.Err(); err != nil {
@@ -171,7 +174,12 @@ func (Turn) Take(ctx context.Context) (release func(), err error) {
 	}
 	navigator := js.Global().Get("navigator")
 	if !navigator.Truthy() || !navigator.Get("locks").Truthy() {
-		return func() {}, nil
+		select {
+		case localTurn <- struct{}{}:
+			return func() { <-localTurn }, nil
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
 	}
 	options := js.Global().Get("Object").New()
 	stop := js.Global().Get("AbortController").New()
