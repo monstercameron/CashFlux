@@ -126,13 +126,16 @@ func plausibleNearMagnitude(a, b money.Money) bool {
 		return false
 	}
 	diff := magnitudeDiff(a, b)
-	// Allow up to 10% difference for fees/rounding.
-	return diff*10 <= larger
+	// Allow up to 10% difference for fees/rounding. Ten times a large difference would not fit.
+	return diff <= larger/10
 }
 
 func absMagnitude(v int64) uint64 {
+	if v == math.MinInt64 {
+		return 1 << 63 // the one amount whose opposite is no int64
+	}
 	if v < 0 {
-		return uint64(^v) + 1
+		return absMagnitude(-v)
 	}
 	return uint64(v)
 }

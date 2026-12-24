@@ -388,3 +388,90 @@ func TestRollbackPreservesOwnerWorkspaceSnapshot(t *testing.T) {
 		t.Fatalf("snapshot after owner rollback = %q (ok=%v, err=%v), want v1", string(snap.Dataset), ok, err)
 	}
 }
+
+// A server with one owner can still migrate that owner's workspace with the server's static token:
+// suspend the only owner, transfer / replace / merge, and reinstate. Deleting or demoting the only
+// owner stays refused even for the static token.
+func TestServerTokenCanMigrateSoleOwnersWorkspace(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		setup      func(t *testing.T, store *Store)
+		preview    string
+		commit     string
+		checkAfter func(t *testing.T, store *Store)
+	}{
+		{
+			name: "transfer out of sole owner",
+			setup: func(t *testing.T, store *Store) {
+				seedOwnerWorkspace(t, store, "local:cam", "ws-xfer", `{"accounts":[{"id":"a1"}]}`, `{"accounts":[{"id":"a2"}]}`)
+			},
+			preview: `{"mode":"transfer","sourceUserId":"local:cam","targetUserId":"local:member","workspaceId":"ws-xfer"}`,
+			commit:  `{"mode":"transfer","sourceUserId":"local:cam","targetUserId":"local:member","workspaceId":"ws-xfer","confirm":"ws-xfer"}`,
+			checkAfter: func(t *testing.T, store *Store) {
+				snap, ok, err := store.GetSnapshotForUser("local:member", "ws-xfer")
+				if err != nil || !ok || string(snap.Dataset) != `{"accounts":[{"id":"a2"}]}` {
+					t.Fatalf("transferred snapshot = %q (ok=%v, err=%v)", string(snap.Dataset), ok, err)
+				}
+			},
+		},
+		{
+			name: "replace into sole owner",
+			setup: func(t *testing.T, store *Store) {
+				seedOwnerWorkspace(t, store, "local:member", "ws-src", `{"accounts":[{"id":"m1"}]}`, `{"accounts":[{"id":"m2"}]}`)
+				seedOwnerWorkspace(t, store, "local:cam", "ws-dst", `{"accounts":[{"id":"c1"}]}`, `{"accounts":[{"id":"c2"}]}`)
+			},
+			preview: `{"mode":"replace","sourceUserId":"local:member","targetUserId":"local:cam","workspaceId":"ws-src","targetWorkspaceId":"ws-dst"}`,
+			commit:  `{"mode":"replace","sourceUserId":"local:member","targetUserId":"local:cam","workspaceId":"ws-src","targetWorkspaceId":"ws-dst","confirm":"ws-dst"}`,
+			checkAfter: func(t *testing.T, store *Store) {
+				snap, ok, err := store.GetSnapshotForUser("local:cam", "ws-dst")
+				if err != nil || !ok || string(snap.Dataset) != `{"accounts":[{"id":"m2"}]}` {
+					t.Fatalf("replaced snapshot = %q (ok=%v, err=%v)", string(snap.Dataset), ok, err)
+				}
+			},
+		},
+		{
+			name: "merge into sole owner",
+			setup: func(t *testing.T, store *Store) {
+				seedOwnerWorkspace(t, store, "local:member", "ws-src", `{"accounts":[{"id":"m1"}]}`, `{"accounts":[{"id":"m2"}]}`)
+				seedOwnerWorkspace(t, store, "local:cam", "ws-dst", `{"accounts":[{"id":"c1"}]}`, `{"accounts":[{"id":"c2"}]}`)
+			},
+			preview: `{"mode":"merge","sourceUserId":"local:member","targetUserId":"local:cam","workspaceId":"ws-src","targetWorkspaceId":"ws-dst","policy":"prefer-target"}`,
+			commit:  `{"mode":"merge","sourceUserId":"local:member","targetUserId":"local:cam","workspaceId":"ws-src","targetWorkspaceId":"ws-dst","policy":"prefer-target","confirm":"ws-dst"}`,
+			checkAfter: func(t *testing.T, store *Store) {
+				snap, ok, err := store.GetSnapshotForUser("local:cam", "ws-dst")
+				if err != nil || !ok || !strings.Contains(string(snap.Dataset), `"m2"`) || !strings.Contains(string(snap.Dataset), `"c2"`) {
+					t.Fatalf("merged snapshot = %q (ok=%v, err=%v)", string(snap.Dataset), ok, err)
+				}
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h, cfg, store := operatorServer(t)
+			tc.setup(t, store)
+
+			if w := adminReq(t, h, http.MethodPost, "/v1/admin/users/local:cam/suspend", cfg.Token, suspendBody); w.Code != http.StatusOK {
+				t.Fatalf("suspend sole owner with token: got %d %s, want 200", w.Code, w.Body)
+			}
+			if w := adminReq(t, h, http.MethodPost, "/v1/admin/users/local:member/suspend", cfg.Token, suspendBody); w.Code != http.StatusOK {
+				t.Fatalf("suspend member with token: got %d %s, want 200", w.Code, w.Body)
+			}
+			if w := adminReq(t, h, http.MethodPost, "/v1/admin/migrations/preview", cfg.Token, tc.preview); w.Code != http.StatusOK {
+				t.Fatalf("migration preview: got %d %s, want 200", w.Code, w.Body)
+			}
+			if w := adminReq(t, h, http.MethodPost, "/v1/admin/migrations/commit", cfg.Token, tc.commit); w.Code != http.StatusOK {
+				t.Fatalf("migration commit: got %d %s, want 200", w.Code, w.Body)
+			}
+			tc.checkAfter(t, store)
+
+			if w := adminReq(t, h, http.MethodPost, "/v1/admin/users/local:cam/suspend", cfg.Token, liftBody); w.Code != http.StatusOK {
+				t.Fatalf("reinstate sole owner with token: got %d %s, want 200", w.Code, w.Body)
+			}
+			if w := adminReq(t, h, http.MethodPost, "/v1/admin/users/local:member/suspend", cfg.Token, liftBody); w.Code != http.StatusOK {
+				t.Fatalf("reinstate member with token: got %d %s, want 200", w.Code, w.Body)
+			}
+			if suspended, err := store.IsUserSuspended("local:cam"); err != nil || suspended {
+				t.Fatalf("sole owner still suspended after reinstate: %v, %v", suspended, err)
+			}
+		})
+	}
+}

@@ -268,8 +268,8 @@ func moveWorkspace(wsID string, toIndex int) {
 //
 // The OpenAI key is user-global and lives outside perWorkspaceKeys, so it never
 // appears here. The server connection fields DO live in perWorkspaceKeys (prefs
-// is bundled per workspace) and are stripped by stripConnectionPrefs on the way
-// out and on the way back in — this comment used to claim the envelope "carries
+// is bundled per workspace, and the dataset has a copy) and are stripped by
+// stripConnectionPrefs on the way out and on the way back in — this comment used to claim the envelope "carries
 // no secrets" while it was writing a live access token into a downloaded file.
 type wsExport struct {
 	Version int               `json:"version"`
@@ -344,23 +344,21 @@ func importWorkspace(data []byte) bool {
 	if name == "" {
 		name = uistate.T("ws.importedDefault")
 	}
+	// The file is made ready before anything of this device is touched.
+	imported, err := appstate.ValuesFromFile(env.Bundle, datasetStoreKey)
+	if err != nil {
+		return false
+	}
 	r := loadRegistry()
 	current := bundleCurrent()
 	if current == nil {
 		return true
 	}
-	newID := id.NewWithPrefix("ws")
+	newID := newWorkspaceID()
 	color := env.Color
 	if color == "" {
 		color = paletteColor(len(r.Workspaces))
 	}
-	// An imported file is untrusted input: it may be a colleague's export, or a
-	// file handed over by somebody who wants this browser talking to their
-	// server. Stripping the connection fields on the way IN — not just on the way
-	// out — means an older export written before the export-side strip existed,
-	// or one hand-edited to add them back, still cannot inject an endpoint or a
-	// bearer token into this device's prefs.
-	imported := stripConnectionPrefs(env.Bundle)
 	next := r.Add(newID, name).SetActive(newID).SetColor(newID, color)
 	replaceWorkspace(imported, map[string]map[string]string{r.ActiveID: current, newID: imported}, next, r.ActiveID, newID)
 	return true
@@ -467,13 +465,15 @@ func switchWorkspace(targetID string) {
 // so the new workspace is a clean slate — not a copy of the current one, and not
 // the demo sample. (Clearing the dataset key alone would make boot re-seed the
 // sample, which looks like a clone of the current sample-based workspace.)
+func newWorkspaceID() string { return id.NewWithPrefix("ws") }
+
 func createWorkspace(name string) {
 	r := loadRegistry()
 	current := bundleCurrent()
 	if current == nil {
 		return
 	}
-	newID := id.NewWithPrefix("ws")
+	newID := newWorkspaceID()
 	next := r.Add(newID, name).SetActive(newID).SetColor(newID, paletteColor(len(r.Workspaces)))
 	data, err := store.Export(store.EmptyDataset())
 	if err != nil {
@@ -491,7 +491,7 @@ func duplicateWorkspace(name string) {
 	if cur == nil {
 		return
 	}
-	newID := id.NewWithPrefix("ws")
+	newID := newWorkspaceID()
 	next := r.Add(newID, name).SetActive(newID).SetColor(newID, paletteColor(len(r.Workspaces)))
 	replaceWorkspace(cur, map[string]map[string]string{r.ActiveID: cur, newID: cur}, next, r.ActiveID, newID)
 }

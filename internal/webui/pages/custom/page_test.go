@@ -164,6 +164,31 @@ func TestDelete(t *testing.T) {
 	s.WaitFor("the page", func() bool { return s.Title() == "Shop" })
 }
 
+// The way back leads to the page as well: its new address is gone, and so is what followed the name.
+func TestUndoOfANewName(t *testing.T) {
+	app, api := household(t)
+	var at atomic.Pointer[router.Context]
+	follow := func(ctx context.Context, rc *router.Context) h.Node {
+		at.Store(rc)
+		draw := page.Commands{CustomTile: func(_ context.Context, id string) design.Tile { return design.Tile{Title: kit.Lit(id)} }}
+		return page.New(api, draw)(ctx, rc)
+	}
+	s := app.Open(t, "/p/{slug}", "/p/shop?open=settings", follow, page.Copy)
+	path := func(want string) func() bool {
+		return func() bool { return at.Load().Location(rx.Untracked()).Path == want }
+	}
+	s.Fill("Name", "Candle shop")
+	s.Press("button", "Save changes")
+	s.WaitFor("the new address", path("/p/candle-shop"))
+	s.WaitFor("the new name", func() bool { return s.Title() == "Candle shop" })
+	s.Press("button", "Undo")
+	s.WaitFor("the old address", path("/p/shop"))
+	s.WaitFor("the old name", func() bool { return s.Title() == "Shop" })
+	if strings.Contains(s.Text(), "This page does not exist") {
+		t.Error("the page is said to be gone")
+	}
+}
+
 func TestSomebodyElseSavedFirst(t *testing.T) {
 	app, api := household(t)
 	s := openOn(t, app, api, "/p/shop?open=settings")

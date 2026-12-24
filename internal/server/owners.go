@@ -116,7 +116,10 @@ func (s *Store) updateUserIdentityBy(caller accountCaller, userID, username, rol
 
 func (s *Store) setUserSuspendedBy(caller accountCaller, userID string, suspended bool, now time.Time) error {
 	return s.setUserSuspended(userID, suspended, now, func(tx *sql.Tx) error {
-		return ownerChangeTx(tx, caller, userID, false, suspended)
+		// The server's static token may temporarily suspend the last active owner (for example
+		// during a workspace migration) because it can reinstate the account itself. Deleting or
+		// demoting the last active owner stays refused for every caller.
+		return ownerChangeTx(tx, caller, userID, false, suspended && !caller.ServerToken)
 	})
 }
 

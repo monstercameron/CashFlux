@@ -60,17 +60,29 @@ func cardRow(ctx context.Context, p credit.Page, card credit.Card) design.Row {
 		row.Facts = append(row.Facts, design.Fact{Text: i18n.T(ctx, "web.credit.favor", i18n.Str("amount", design.AmountText(card.Favor)))})
 	}
 	advise(ctx, p, card, &row)
+	if len(card.DueUnsure) > 0 {
+		row.Facts = append(row.Facts, design.Fact{Text: unsure(ctx, p, card.DueUnsure)})
+		row.Actions = append(row.Actions, came(card.AccountID, card.DueUnsure))
+	}
 	return row
 }
 
-// due says when the next payment is due, or that it is there already.
+// due says when the next payment is due, or that it is there already. Today it says that nothing was
+// paid yet, unless money came in that may be the payment.
 func due(ctx context.Context, p credit.Page, card credit.Card) string {
 	day := i18n.Str("day", design.Day(ctx, card.Due, p.Today))
 	switch {
+	case !card.DuePaid && card.Owed.IsZero() && card.State != credit.Unbalanced:
+		// The kernel names a day for a card that owes nothing only when the app books a payment then.
+		return i18n.T(ctx, "web.credit.due.booked", day)
+	case card.DuePaid && card.PaidOn.IsZero():
+		return i18n.T(ctx, "web.credit.due.marked", day)
 	case card.DuePaid:
-		return i18n.T(ctx, "web.credit.due.paid", day)
+		return i18n.T(ctx, "web.credit.due.paid", i18n.Str("paid", design.Day(ctx, card.PaidOn, p.Today)), day)
 	case card.DueLeast != nil:
 		return i18n.T(ctx, "web.credit.due.least", i18n.Str("amount", design.AmountText(*card.DueLeast)), day)
+	case card.Due.Equal(p.Today) && len(card.DueUnsure) == 0:
+		return i18n.T(ctx, "web.credit.due.today")
 	}
 	return i18n.T(ctx, "web.credit.due", day)
 }

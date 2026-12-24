@@ -9,6 +9,8 @@ import (
 	"context"
 	"errors"
 	"net/url"
+	"slices"
+	"sync/atomic"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/head"
@@ -30,8 +32,8 @@ type Commands struct {
 	CustomTile func(ctx context.Context, id string) design.Tile
 }
 
-// Page shows the examples, which bring drawings of their own tiles. It is nil on real records until
-// Studio can draw theirs; New is the page.
+// Page shows the examples, which bring drawings of their own tiles. For real records it returns nil:
+// their page is New, which takes the drawings from Studio.
 func Page(area pages.API) router.PageFunc {
 	if made, ok := area.(*example); ok {
 		return New(area, Commands{CustomTile: made.draw})
@@ -48,6 +50,8 @@ type custom struct {
 	// list has every page as its form fills it in. It is read before the form opens.
 	list *design.Data[pages.List]
 	do   *design.Command
+	// shown is the id of the page that was last read here.
+	shown atomic.Pointer[string]
 }
 
 // sheet is what was found at an address.
@@ -73,13 +77,33 @@ func New(area pages.API, others Commands) router.PageFunc {
 
 func (p *custom) read(ctx context.Context, slug string) (sheet, error) {
 	page, err := p.area.Page(ctx, slug)
+	if id := p.shown.Load(); id != nil && errors.Is(err, kernel.ErrNotFound) {
+		page, err = p.moved(ctx, *id)
+	}
 	if errors.Is(err, kernel.ErrNotFound) {
 		return sheet{missing: true}, nil
+	}
+	if err == nil {
+		p.shown.Store(&page.ID)
 	}
 	return sheet{Page: page}, err
 }
 
-// forward replaces a former address with the present one.
+// moved finds a page whose address is gone while it was shown. That happens when a new name is undone:
+// the address that came with it is not kept as a former one.
+func (p *custom) moved(ctx context.Context, id string) (pages.Page, error) {
+	list, err := p.area.List(ctx)
+	if err != nil {
+		return pages.Page{}, err
+	}
+	i := slices.IndexFunc(list.Pages, func(row pages.Row) bool { return row.ID == id })
+	if i < 0 {
+		return pages.Page{}, kernel.ErrNotFound
+	}
+	return p.area.Page(ctx, list.Pages[i].Slug)
+}
+
+// forward replaces an address that is no longer the page's with the present one.
 func (p *custom) forward(ctx context.Context, slug string) {
 	rx.WatchSync(ctx, func(t *rx.Track) {
 		now := design.Field(p.data, func(s sheet) string { return s.Slug })(t)

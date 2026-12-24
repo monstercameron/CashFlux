@@ -5,8 +5,6 @@
 package app
 
 import (
-	"encoding/json"
-
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
 	"github.com/monstercameron/CashFlux/internal/uistate"
@@ -56,17 +54,8 @@ func syncArchiveRow(p syncArchiveRowProps) uic.Node {
 			uistate.PostNotice(uistate.T("sync.archiveUnreadable"), true)
 			return
 		}
-		raw := lsGet(v2ArchiveScopeKey(v2ArchiveDataPrefix, scope) + ":" + p.Meta.ID)
-		var archived v2ConflictArchive
-		if err := json.Unmarshal([]byte(raw), &archived); err != nil || !archived.Scope.Same(scope) || archived.ID != p.Meta.ID {
-			uistate.PostNotice(uistate.T("sync.archiveUnreadable"), true)
-			return
-		}
-		name, content := "cashflux-local-copy.json", archived.Local
-		if server {
-			name, content = "cashflux-server-preview.json", archived.ServerPreview
-		}
-		if len(content) == 0 || !json.Valid(content) {
+		name, content, ok := loadV2ArchiveDownload(scope, p.Meta.ID, server)
+		if !ok {
 			uistate.PostNotice(uistate.T("sync.archiveUnreadable"), true)
 			return
 		}

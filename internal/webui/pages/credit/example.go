@@ -59,7 +59,7 @@ var (
 	travel = credit.Card{AccountID: "travel", Name: "Travel Card", State: credit.Within, Percent: 25, Target: 30,
 		Owed: money.New(1_000_00, "EUR"), Limit: money.New(4_000_00, "EUR")}
 	cascade = credit.Card{AccountID: "cascade", Name: "Cascade Community Credit Union Platinum Rewards Card", State: credit.Within, Percent: 2, Target: 30,
-		Owed: usd(2_012_40), Limit: usd(125_000_00), Due: on(time.December, 24), DuePaid: true}
+		Owed: usd(2_012_40), Limit: usd(125_000_00), Due: on(time.December, 24), DuePaid: true, PaidOn: on(time.December, 12)}
 	grocery = credit.Card{AccountID: "grocery", Name: "Grocery Card", State: credit.InFavor, Target: 30,
 		Limit: usd(3_000_00), Favor: usd(38_15)}
 	alpine = credit.Card{AccountID: "alpine", Name: "Alpine Card", State: credit.NoRate, Target: 30,
@@ -78,6 +78,21 @@ func unpaid() credit.Concern {
 
 func paid(card credit.Card, judged int, missed ...credit.Missed) credit.CardPayments {
 	return credit.CardPayments{AccountID: card.AccountID, Name: card.Name, HasDay: true, Judged: judged, Paid: judged - len(missed), Missed: missed}
+}
+
+// late is a payment that was booked some days after its due date.
+func late(line credit.CardPayments, month time.Month, day, days int) credit.CardPayments {
+	due := on(month, day)
+	line.After = append(line.After, credit.After{Due: due, Booked: due.AddDate(0, 0, days), Days: days})
+	return line
+}
+
+// doubtful is money that may be the payment for a due date, and may be a refund.
+func doubtful(line credit.CardPayments, month time.Month, day int, name string, cents int64) credit.CardPayments {
+	due := on(month, day)
+	line.Unsure = append(line.Unsure, credit.Unsure{Due: due, From: due.AddDate(0, 0, -20), To: due.AddDate(0, 0, 5),
+		Credits: []credit.Credit{{TransactionID: "credit-" + line.AccountID, Name: name, Day: due.AddDate(0, 0, -5), Amount: usd(cents)}}})
+	return line
 }
 
 func noDay(card credit.Card) credit.CardPayments {
@@ -110,8 +125,9 @@ func everybody() credit.Page {
 		[]credit.Card{sapphire, everyday, travel, cascade, grocery, alpine, store})
 	p.Concerns = []credit.Concern{overLimit(),
 		unpaid()}
-	p.Payments = credit.Payments{Months: 12, Paid: 43, Judged: 46, Cards: []credit.CardPayments{
-		paid(sapphire, 12), paid(everyday, 12, missed(time.December, 5), missed(time.July, 5)), paid(travel, 12),
+	p.Payments = credit.Payments{Months: 12, Paid: 42, Judged: 45, Unsure: 1, Cards: []credit.CardPayments{
+		doubtful(paid(sapphire, 11), time.November, 8, "Corner Shop", 50_00), paid(everyday, 12, missed(time.December, 5), missed(time.July, 5)),
+		late(paid(travel, 12), time.December, 2, 3),
 		paid(cascade, 10, missed(time.November, 18)), paid(grocery, 0), noDay(alpine), noDay(store)}}
 	p.History = history(credit.Less, 2_427_60, 44_796_00, 2, 17_600_00, 18_240_00, 18_010_00, 17_350_00, 16_900_00, 17_120_00, 16_480_00, 15_900_00, 15_640_00, 15_210_00, 14_980_00, 14_870_00, 15_172_40)
 	return p

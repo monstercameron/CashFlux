@@ -69,6 +69,23 @@ const farther = async () => {
   await until("the amount in the address", async () => query("extra"));
   await until("other sentences", async () => await page.locator("main").innerText() !== before);
 };
+// still moves the slider over all its places, and wants it to stay where it is on the page.
+const still = async () => {
+  const top = () => slider().evaluate((s) => Math.round(s.getBoundingClientRect().top + window.scrollY));
+  const last = Number(await slider().getAttribute("aria-valuemax") ?? await slider().getAttribute("max"));
+  if (!(last > 0)) throw new Error("the slider does not say how far it goes");
+  await slider().focus();
+  await page.keyboard.press("Home");
+  await page.waitForTimeout(600);
+  const start = await top(), moved = [];
+  for (let i = 1; i <= last; i++) {
+    await page.keyboard.press("ArrowRight");
+    await page.waitForTimeout(400);
+    const now = await top();
+    if (Math.abs(now - start) > 1) moved.push(`${now - start} px at ${await slider().getAttribute("aria-valuetext")}`);
+  }
+  if (moved.length) throw new Error(`the slider moves away under the finger: ${moved.join(", ")}`);
+};
 
 await step("plan on a phone", 360, "/debt", async () => {
   await fits();
@@ -87,6 +104,7 @@ await step("tabs", 360, "/debt", async () => {
   await until("Loans again", async () => await page.getByRole("tab", { name: "Loans", exact: true }).getAttribute("aria-selected") === "true");
 });
 await step("plan with more a month", 360, "/debt", async () => { await farther(); await fits(); });
+await step("plan with a slider that stays", 360, "/debt", still);
 await step("plan on a desk", 1280, "/debt", async () => { await farther(); await fits(); });
 await step("loans on a phone", 360, "/debt?view=loans", async () => {
   await fits();

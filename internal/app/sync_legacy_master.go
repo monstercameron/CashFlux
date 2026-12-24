@@ -61,6 +61,10 @@ func reconcileLegacyClientConflict(ctx context.Context, pr prefs.Prefs, item que
 		return errors.New("the current server copy is not protected")
 	}
 	serverJSON, err := hydrateBackendSyncDataset(ctx, pr.ServerURL, effectiveServerToken(pr), item.WorkspaceID, remote.Dataset)
+	if errors.Is(err, syncengine.ErrNewerApp) {
+		setSyncNewerAppStatus()
+		return syncengine.ErrNewerApp
+	}
 	if err != nil {
 		return fmt.Errorf("open server copy: %w", err)
 	}

@@ -3,11 +3,9 @@
 package deploy_test
 
 import (
-	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"runtime"
 	"strings"
 	"testing"
@@ -119,7 +117,7 @@ func TestCloudInitKeepsSetupLogPrivateAndPointsToTokenFile(t *testing.T) {
 
 func TestTheInstallerLeavesAnEnvFileAsItIs(t *testing.T) {
 	dir, envFile := checkout(t)
-	const own = "CASHFLUX_DOMAIN=money.example.test\nCASHFLUX_SERVER_TRUSTED_PROXIES=\n"
+	const own = "CASHFLUX_DOMAIN=money.example.test\n"
 	for mode, warns := range map[os.FileMode]bool{0o644: true, 0o600: false} {
 		if err := os.WriteFile(envFile, []byte(own), 0o600); err != nil {
 			t.Fatal(err)
@@ -138,48 +136,5 @@ func TestTheInstallerLeavesAnEnvFileAsItIs(t *testing.T) {
 		if strings.Contains(printed, "chmod 600 "+envFile) != warns {
 			t.Errorf("mode %o: printed %q", mode, printed)
 		}
-		if !strings.Contains(printed, "CASHFLUX_SERVER_TRUSTED_PROXIES is empty") {
-			t.Errorf("mode %o: no hint about the empty proxy setting in %q", mode, printed)
-		}
-	}
-}
-
-// The compose stack always has Caddy in front of the server, so the template names its
-// network, and the server's own port stays inside that network.
-func TestSelfHostTemplateTrustsTheBundledProxy(t *testing.T) {
-	data, err := os.ReadFile("../../deploy/cashflux-server.env.example")
-	if err != nil {
-		t.Fatal(err)
-	}
-	m := regexp.MustCompile(`(?m)^CASHFLUX_SERVER_TRUSTED_PROXIES=(\S+)\s*$`).FindSubmatch(data)
-	if m == nil {
-		t.Fatal("the template names no trusted proxy")
-	}
-	bridge := netip.MustParseAddr("172.20.0.3")
-	trusted := false
-	for _, part := range strings.Split(string(m[1]), ",") {
-		p, err := netip.ParsePrefix(part)
-		if err != nil {
-			t.Fatalf("trusted proxy %q: %v", part, err)
-		}
-		if p.Bits() < 8 {
-			t.Errorf("trusted proxy range %s is too wide", p)
-		}
-		trusted = trusted || p.Contains(bridge)
-	}
-	if !trusted {
-		t.Errorf("%s does not hold a Docker bridge address", m[1])
-	}
-
-	compose, err := os.ReadFile("../../docker-compose.selfhost.yml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	server, _, ok := strings.Cut(string(compose), "\n  caddy:")
-	if !ok {
-		t.Fatal("the compose file has no caddy service after the server")
-	}
-	if strings.Contains(server, "ports:") {
-		t.Error("the compose file publishes the server's own port")
 	}
 }

@@ -16,7 +16,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/browserstore"
 	"github.com/monstercameron/CashFlux/internal/conflictcheckpoint"
 	"github.com/monstercameron/CashFlux/internal/id"
-	"github.com/monstercameron/CashFlux/internal/store"
 	"github.com/monstercameron/CashFlux/internal/syncengine"
 )
 
@@ -73,19 +72,11 @@ func preserveV2Conflict(ctx context.Context, conflict syncengine.StoredConflict,
 	if err != nil {
 		return fmt.Errorf("local copy is missing an attachment: %w", err)
 	}
-	clean := func(raw []byte) ([]byte, error) {
-		ds, err := store.Import(raw)
-		if err != nil {
-			return nil, err
-		}
-		stripDatasetDeviceSecrets(&ds)
-		return store.Export(ds)
-	}
-	localComplete, err = clean(localComplete)
+	localComplete, err = cleanArchiveCopy(localComplete)
 	if err != nil {
 		return err
 	}
-	serverPreview, err := clean(conflict.ServerJSON)
+	serverPreview, err := cleanArchiveCopy(conflict.ServerJSON)
 	if err != nil {
 		return err
 	}
@@ -130,4 +121,31 @@ func saveV2ConflictArchive(ctx context.Context, scope conflictcheckpoint.Scope, 
 		return ctx.Err()
 	}
 	return nil
+}
+
+func cleanArchiveCopy(raw []byte) ([]byte, error) {
+	return appstate.DatasetForFile(raw)
+}
+
+// loadV2ArchiveDownload reads a saved conflict archive copy for scope and strips
+// any device-local values that earlier versions may have kept.
+func loadV2ArchiveDownload(scope conflictcheckpoint.Scope, archiveID string, server bool) (string, []byte, bool) {
+	raw := lsGet(v2ArchiveScopeKey(v2ArchiveDataPrefix, scope) + ":" + archiveID)
+	var archived v2ConflictArchive
+	if err := json.Unmarshal([]byte(raw), &archived); err != nil || !archived.Scope.Same(scope) || archived.ID != archiveID {
+		return "", nil, false
+	}
+	name, content := "cashflux-local-copy.json", archived.Local
+	if server {
+		name, content = "cashflux-server-preview.json", archived.ServerPreview
+	}
+	if len(content) == 0 || !json.Valid(content) {
+		return "", nil, false
+	}
+	// Earlier versions kept more in the copies than a file may have.
+	clean, err := cleanArchiveCopy(content)
+	if err != nil {
+		return "", nil, false
+	}
+	return name, clean, true
 }

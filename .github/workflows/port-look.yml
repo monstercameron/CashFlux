@@ -34,7 +34,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Read the request
         id: request
@@ -48,12 +48,12 @@ jobs:
       # look.json carries a hash of what the app is built from. The same app is not built twice.
       - name: Take the app if it was built before
         id: app
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: app
           key: look-app-${{ steps.request.outputs.app }}
 
-      - uses: actions/setup-go@v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         if: steps.app.outputs.cache-hit != 'true'
         with:
           go-version-file: go.mod
@@ -64,7 +64,7 @@ jobs:
       - name: Take what was compiled before
         id: compiled
         if: steps.app.outputs.cache-hit != 'true'
-        uses: actions/cache/restore@v6
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/go/pkg/mod
@@ -88,7 +88,7 @@ jobs:
           fi
           wait $! || { tee -a look/build.txt < browser.txt; exit 1; }
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: app
           path: app
@@ -99,14 +99,14 @@ jobs:
         continue-on-error: ${{ github.ref != 'refs/heads/port/look' }}
         run: node tools/webpreview/look.mjs app look look.json
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: look
           path: look
           retention-days: 3
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always() && hashFiles('look/pages.md') != ''
         with:
           name: pages
@@ -115,14 +115,14 @@ jobs:
 
       - name: Keep the app
         if: always() && github.ref == 'refs/heads/port/look' && steps.app.outputs.cache-hit != 'true' && hashFiles('app/app.wasm') != ''
-        uses: actions/cache/save@v6
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: app
           key: look-app-${{ steps.request.outputs.app }}
 
       - name: Keep what was compiled
         if: always() && steps.app.outputs.cache-hit != 'true' && steps.compiled.outputs.cache-hit != 'true' && hashFiles('app/app.wasm') != ''
-        uses: actions/cache/save@v6
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/go/pkg/mod

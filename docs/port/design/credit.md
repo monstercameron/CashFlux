@@ -41,7 +41,8 @@ With `?member=` the forms ending in `.member`: "Maya's cards use …", "Maya owe
 ```
 ┌────────────────────────────────┐ ┌────────────────────────────────┐
 │ CashFlux                     🔔│ │ (further down)                 │
-│ Debt                 More ˅ [+]│ │ ┌ 23 of 24 payments on time ─┐ │
+│ Debt                 More ˅ [+]│ │ ┌ Payments found for ────────┐ │
+│                                │ │ │ 23 of 24 due dates         │ │
 │ ( Plan | Loans | Cards )       │ │ │ The last 12 months         │ │
 ├────────────────────────────────┤ │ │ Sapphire Card     11 of 12 │ │
 │ Your cards use 39% of their    │ │ │ No payment found for Nov 5 │ │
@@ -74,7 +75,7 @@ From 56.25 rem the cards take the left column, payments and the chart the right 
 │ ( Plan | Loans | Cards )                                                               │
 │ Your cards use 39% of their limits. Paying $1,400 on Sapphire Card brings that card to 30%.│
 │ This is not a credit score.                                                            │
-│ ┌ How much you use ───────────────────────────┐ ┌ 23 of 24 payments on time ─────────┐ │
+│ ┌ How much you use ───────────────────────────┐ ┌ Payments found for 23 of 24 dates ─┐ │
 │ │ Sapphire Card                      58% used │ │ Sapphire Card             11 of 12 │ │
 │ │ ██████████│█████████░░░░░░░░░░░░░           │ │ No payment found for Nov 5         │ │
 │ │ $2,900 of $5,000   Statement closes Jan 14  │ │ Everyday Card             12 of 12 │ │
@@ -92,7 +93,7 @@ From 56.25 rem the cards take the left column, payments and the chart the right 
 | Answer, link, attention | `design.OpeningPart` (section 9) | `Answer`, `Concerns`, `CanPay` | section 2 |
 | Note | `widgets.Callout`, `Variant: CalloutQuiet`, `HideIcon` | | |
 | How much you use | `design.Rows`, `Title`. Per card: `Title` the name; `Href` `?open=<id>`, the drawer of Debt; `Reading` "58% used"; `Meter` with `Percent`, `Marker` `Card.Target`, `MarkerText` "30% of the limit"; `Facts` "$2,900 of $5,000", and when something is to pay "Statement closes Jan 14"; `Note` "Pay $1,400 to reach 30%" | `Cards`, sorted by the kernel: most used first, then the ones that are not counted | "Pay", only when there is something to pay and `CanPay`: `/accounts?open=transfer&to=<id>&amount=1400.00` |
-| Payments on time | `design.Rows`, `Title` from the counts. Per card: `Reading` "11 of 12"; `Note` "No payment found for Nov 5", Watch | `Payments` | "See transactions", only with a missing payment: `/transactions?account=<id>&from=<day>&to=<day>` |
+| Payments found | `design.Rows`, `Title` from the counts. Per card: `Reading` "11 of 12"; a quiet fact when payments were booked after the due date; `Note` "No payment found for Nov 5", Watch, or else what cannot be told, quiet | `Payments` | "See transactions" for a missing payment: `/transactions?account=<id>&from=<day>&to=<day>`. "See what came in" for money nobody explained: `/transactions?open=<id>`, or the days when there is more than one |
 | Over time | `widgets.Panel`, `HeadingLevel` 2, with `design.Trend`: `Title` the change, `Past` what was owed at the end of each of the last 12 months and today, `Other` 30% of today's limits. Only cards with a limit, and a line that says so when that leaves one out | `History` | "Show data" |
 | What lenders look at | `kit.Disclosure`, `Quiet`, closed; four short paragraphs (section 8) | | |
 
@@ -120,7 +121,7 @@ A card also says when it is paid next: "At least $35 due Jan 8", "Next payment d
 - **Empty**: `widgets.EmptyState` "No credit cards yet", "Add a card to see how much of its limit you use.", "Add account" → `/accounts?open=new`; no note, no panels. A member without cards: "Jonas has no credit cards", "Show everyone".
 - **Read-only** (`CanEdit`, `CanPay` false): no "Pay", "Add limit" or "Add payment day"; attention stays without a button, or is left out if the shared part needs one. **Conflict**: none, nothing is saved here.
 - **Partial**: section 2 and the states of a card; the total never includes a card that is listed as not counted.
-- **Payments**: a due date the records cannot judge is not counted, neither as paid nor as missing: the card was new, nothing was owed, or its entries start later. When no due date can be judged the title is "Payments on time" and the text "There are no due dates to check yet". A card without a payment day has "No payment day entered".
+- **Payments**: a due date the records cannot judge is not counted, neither as paid nor as missing: the card was new, nothing was owed, or its entries start later. When no due date can be judged the title is "Payments found" and the text "No due dates to check yet", or "We can't tell for 2 due dates". Rules 14 and 15 of `docs/adr/0002-money.md` hold here: a payment booked up to five days after the due date counts and gives those days, and the page never says "late" or "on time". Money that may be a payment or a refund counts as neither; the page names it and leads to it. A card without a payment day has "No payment day entered".
 - **Over time**: with fewer than two months the shared part says so. Nothing owed in all months: the panel is left out.
 
 ## 6. What moved, merged or went away
@@ -158,9 +159,11 @@ A bar is read as "Sapphire Card, 58%", with "30% of the limit" as its descriptio
 | note, link | `note` This is not a credit score.<br>`ask` Ask the assistant |
 | attention | `need.over` {card} is {amount} over its limit of {limit}.<br>`need.unpaid` No payment for {card} was found for {day}. |
 | cards | `cards` How much you use<br>`used` {percent}% used<br>`of` {owed} of {limit}<br>`marker` 30% of the limit<br>`closes` Statement closes {day}<br>`toPay` Pay {amount} to reach 30%<br>`over` {amount} over the limit. Pay {pay} to reach 30%<br>`favor` {amount} in your favor<br>`noLimit` You owe {amount}. No limit yet<br>`noLimit.nothing` No limit yet<br>`noRate` Needs an exchange rate for {currencies}<br>`unknown` The balance cannot be worked out<br>`pay` Pay<br>`addLimit` Add limit<br>`addRate` Add rate |
-| payments | `paid.title` {paid} of {count} payment on time / {paid} of {count} payments on time<br>`paid.none` Payments on time<br>`paid.months` The last {count} month / The last {count} months<br>`paid.card` {paid} of {count}<br>`paid.missing` No payment found for {day}<br>`paid.missingMore` No payment found for {count} date, the last on {day} / No payment found for {count} dates, the last on {day}<br>`paid.look` See transactions<br>`paid.noDay` No payment day entered<br>`paid.addDay` Add payment day<br>`paid.empty` There are no due dates to check yet |
+| payments | `paid.title` Payments found for {paid} of {count} due date / due dates<br>`paid.none` Payments found<br>`paid.months` In the last month / In the last {count} months<br>`paid.unsure` We can't tell for {count} more due date / due dates<br>`paid.onlyUnsure` We can't tell for {count} due date / due dates<br>`paid.card` {paid} of {count}<br>`paid.after` Paid for {day}, booked {count} day / days after the due date<br>`paid.afterMore` {payments} payments booked after the due date, the last one {count} day / days after {day}<br>`paid.missing` No payment found for {day}<br>`paid.missingMore` No payment found for {count} date / dates, the last on {day}<br>`paid.look` See transactions<br>`paid.noDay` No payment day entered<br>`paid.addDay` Add payment day<br>`paid.empty` No due dates to check yet |
+| next due date | `due` Next payment due {day}<br>`due.today` Due today, not paid yet<br>`due.least` At least {amount} due {day}<br>`due.paid` Paid {paid}, due {day}<br>`due.marked` Marked as paid, due {day}<br>`due.booked` Nothing owed, but a payment is still recorded automatically {day} |
+| what nobody can tell | `unsure` We can't tell if this was a payment or a refund: {entry} / We can't tell if these {count} were payments or refunds. The last one: {entry}<br>`unsure.entry` {name}, {amount}, {day}<br>`unsure.entry.noName` {amount}, {day}<br>`unsure.look` See what came in |
 | over time | `trend.less` You owe {amount} less than on {day}<br>`trend.more` You owe {amount} more than on {day}<br>`trend.same` You owe as much as on {day}<br>`trend.owed` Owed on cards<br>`trend.target` 30% of your limits<br>`trend.note` The dashed line uses today's limits.<br>`trend.left` Cards without a limit are left out. |
-| what lenders look at | `about` What lenders look at<br>`about.paid` Whether you pay on time usually matters most. CashFlux counts a due date as paid when it finds a payment for it, so a payment you did not record shows as missing.<br>`about.used` How much of your limits you use often comes next. 30% is a rule of thumb, not a limit, and lower is better. Many card companies report the balance on the statement, so a payment before it closes counts sooner.<br>`about.other` They also look at how long you have had credit, new applications and other loans. This page does not include those.<br>`about.person` A credit file belongs to one person. With more than one person in the household, choose whose cards to see. For your real score, ask your bank or a credit bureau. |
+| what lenders look at | `about` What lenders look at<br>`about.paid` Whether you pay on time usually matters most. CashFlux counts a due date as paid when it finds a payment for it, so a payment you did not record shows as missing. Banks can book a payment some days after you make it. CashFlux waits five days for it, and cannot tell whether it was on time.<br>`about.used` How much of your limits you use often comes next. 30% is a rule of thumb, not a limit, and lower is better. Many card companies report the balance on the statement, so a payment before it closes counts sooner.<br>`about.other` They also look at how long you have had credit, new applications and other loans. This page does not include those.<br>`about.person` A credit file belongs to one person. With more than one person in the household, choose whose cards to see. For your real score, ask your bank or a credit bureau. |
 | empty | `empty.title` No credit cards yet<br>`empty.text` Add a card to see how much of its limit you use.<br>`empty.add` Add account<br>`empty.member` {member} has no credit cards<br>`empty.everyone` Show everyone |
 
 ## 9. Missing
@@ -190,7 +193,7 @@ type Point struct { Day time.Time; Owed, Target money.Money }
 ```
 
 - **The rules.** Owed is what the balance is below zero at the end of today. At 30% is within the target. The percentage is rounded to the nearest whole, but a card above 30% never reads 30%, nor one above its limit 100%. The same function serves Accounts (`LimitUsed`), Health and the notifications.
-- **Payments on time** judges each due date of each card, over the last 12 months or as far as the records go. `credithealth.Payments`, being written for #541, does this for three months and gives two counts; it needs the days as well. What somebody marked as paid in Bills must count here, so that the two pages cannot disagree. A refund should not count as a payment when a transfer or a bill says which entry is one.
+- **Payments found** judges each due date of each card, over the last 12 months or as far as the records go, by the rule the credit formulas use too (#735). What somebody marked as paid in Bills counts here.
 
 **Shared parts**
 ```go

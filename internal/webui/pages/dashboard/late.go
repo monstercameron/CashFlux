@@ -47,30 +47,28 @@ func pressing(needs []dashboard.Need) (urgent []dashboard.Need, rest int) {
 	return urgent, len(needs) - len(urgent) - listed
 }
 
-// needsNow is the worst of what needs somebody now, and the way to everything else. Several late
-// payments have a list of their own below it.
+// needsNow is the worst of what needs somebody now, and the way to everything else in its last line.
+// Several late payments have a list of their own below it.
 func (p *home) needsNow(ctx context.Context) h.Node {
-	part := func(of func(sheet, *design.Opening)) h.Node {
-		return design.OpeningPart(ctx, design.Field(p.data, func(s sheet) *design.Opening {
-			out := &design.Opening{}
-			if !s.Empty {
-				of(s, out)
-			}
+	return design.OpeningPart(ctx, design.Field(p.data, func(s sheet) *design.Opening {
+		out := &design.Opening{}
+		if s.Empty {
 			return out
-		}))
-	}
-	return h.Fragment(
-		part(func(s sheet, out *design.Opening) {
-			urgent, _ := pressing(s.Needs)
-			for _, need := range urgent {
-				out.Attention = append(out.Attention, p.attention(ctx, s, need))
-			}
-		}),
-		part(func(s sheet, out *design.Opening) {
-			if _, rest := pressing(s.Needs); rest > 0 && rest < len(s.Needs) {
-				out.Links = []widgets.Action{lookLink(ctx, "web.dashboard.look.more", rest)}
-			}
-		}))
+		}
+		urgent, rest := pressing(s.Needs)
+		for _, need := range urgent {
+			out.Attention = append(out.Attention, p.attention(ctx, s, need))
+		}
+		if rest == 0 || rest == len(s.Needs) {
+			return out
+		}
+		more := lookLink(ctx, "web.dashboard.look.more", rest)
+		if len(urgent) == 0 {
+			out.Links = []widgets.Action{more}
+		}
+		out.More = &more
+		return out
+	}))
 }
 
 // latePayments lists the late payments when there are several. A single one is a need like others.

@@ -89,6 +89,9 @@ func nextText(ctx context.Context, key string, next debt.Next, today time.Time) 
 	if next.Day.IsZero() {
 		return i18n.T(ctx, key+".month", amount)
 	}
+	if next.Day.Equal(today) {
+		return i18n.T(ctx, key+".today", amount)
+	}
 	return i18n.T(ctx, key, amount, i18n.Str("day", design.Day(ctx, next.Day, today)))
 }
 

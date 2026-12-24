@@ -82,8 +82,11 @@ func splitFields(open transactions.SplitForm) func(*validate.TypedForm[transacti
 			}
 			if len(open.Members) > 1 {
 				everyone := append([]kit.Option{{Label: kit.Msg("web.transactions.member.none")}}, optionsOf(open.Members)...)
-				out = append(out, design.ChoiceInput(m, widgets.Field{Name: "memberId", Label: kit.Msg("web.transactions.form.for"), Kind: widgets.FieldSelect},
-					func(l transactions.SplitLine) string { return l.MemberID }, func(l *transactions.SplitLine, v string) { l.MemberID = v }, everyone))
+				who := design.ChoiceInput(m, widgets.Field{Name: "memberId", Label: kit.Msg("web.transactions.form.for")},
+					func(l transactions.SplitLine) string { return l.MemberID }, func(l *transactions.SplitLine, v string) { l.MemberID = v }, everyone)
+				// A list even for a few: every part has this field, and buttons would double its height.
+				who.Kind = widgets.FieldSelect
+				out = append(out, who)
 			}
 			return out
 		}

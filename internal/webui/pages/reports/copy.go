@@ -159,7 +159,7 @@ var copyLists = map[string]string{
 	"web.reports.line.savings":     "From your savings",
 
 	"web.reports.know":                "Worth knowing",
-	"web.reports.know.fees":           "Fees and interest",
+	"web.reports.know.fees":           "Recorded as fees and interest",
 	"web.reports.know.dearest.days":   "The day you spent most",
 	"web.reports.know.dearest.months": "The month you spent most",
 	"web.reports.know.dearest.years":  "The year you spent most",

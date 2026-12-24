@@ -166,6 +166,31 @@ func ValuesForFile(values map[string]string, dataset string) map[string]string {
 	return out
 }
 
+// ValuesFromFile returns a copy of the saved values of an imported workspace bundle without
+// device-local keys, with connection fields stripped from prefs, and with any saved household
+// cleaned via DatasetFromFile (failing if the household cannot be read).
+func ValuesFromFile(values map[string]string, dataset string) (map[string]string, error) {
+	out := make(map[string]string, len(values))
+	for name, value := range values {
+		if !OfDevice(name) {
+			out[name] = value
+		}
+	}
+	if saved, ok := out[prefs.StorageKey]; ok {
+		if out[prefs.StorageKey] = prefs.WithoutConnection(saved); out[prefs.StorageKey] == "" {
+			delete(out, prefs.StorageKey)
+		}
+	}
+	if saved := out[dataset]; strings.TrimSpace(saved) != "" {
+		clean, err := DatasetFromFile([]byte(saved), nil)
+		if err != nil {
+			return nil, err
+		}
+		out[dataset] = string(clean)
+	}
+	return out, nil
+}
+
 // BackupAppearance validates the appearance fields of a full backup and preserves this device's server
 // connection in prefs. Every appearance key is present in the returned map (empty when absent or left
 // out), so restoring clears any prior value. leftOut reports whether any unsafe value was removed or

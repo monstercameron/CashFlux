@@ -171,3 +171,29 @@ func TestPutWorkspaceRequestTracksExplicitZeroBaseVersion(t *testing.T) {
 		t.Fatalf("zero baseVersion was omitted: %s", encoded)
 	}
 }
+
+func TestAppendChangesRequestPreservesExplicitZeroExpectedHead(t *testing.T) {
+	codec := JSONCodec{}
+	var legacy AppendChangesRequest
+	if err := codec.Unmarshal([]byte(`{"workspace":"w1","changes":[]}`), &legacy); err != nil {
+		t.Fatalf("decode legacy AppendChangesRequest: %v", err)
+	}
+	if legacy.ExpectedHead != nil {
+		t.Fatalf("legacy expectedHead = %v, want nil", *legacy.ExpectedHead)
+	}
+	zero := int64(0)
+	encoded, err := codec.Marshal(AppendChangesRequest{Workspace: "w1", ExpectedHead: &zero})
+	if err != nil {
+		t.Fatalf("marshal zero expectedHead: %v", err)
+	}
+	if !strings.Contains(string(encoded), `"expectedHead":0`) {
+		t.Fatalf("zero expectedHead was omitted: %s", encoded)
+	}
+	var decoded AppendChangesRequest
+	if err := codec.Unmarshal(encoded, &decoded); err != nil {
+		t.Fatalf("decode zero expectedHead: %v", err)
+	}
+	if decoded.ExpectedHead == nil || *decoded.ExpectedHead != 0 {
+		t.Fatalf("decoded expectedHead = %v, want non-nil 0", decoded.ExpectedHead)
+	}
+}

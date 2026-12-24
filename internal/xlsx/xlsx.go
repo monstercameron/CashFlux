@@ -227,6 +227,13 @@ func parseSheet(data []byte, shared []string) ([][]string, error) {
 			return nil, fmt.Errorf("the worksheet has more than %d cells", maxCells)
 		}
 
+		if maxCol >= maxColumns {
+			return nil, fmt.Errorf("a cell is in a column after XFD, the last one there is")
+		}
+		if cells += maxCol + 1; cells > maxCells {
+			return nil, fmt.Errorf("the worksheet has more than %d cells", maxCells)
+		}
+
 		row := make([]string, maxCol+1)
 		for i, c := range wsrow.Cells {
 			if columns[i] >= 0 {
