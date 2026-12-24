@@ -9,6 +9,7 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -19,6 +20,7 @@ var errLost = errors.New("no answer")
 
 // world is one browser with some tabs, and the servers it can reach.
 type world struct {
+	mu      sync.Mutex
 	t       *testing.T
 	servers map[string]*fakeServer // by address
 	rec     Record
@@ -70,7 +72,11 @@ func (w *world) serve(address, id string, kind Credential) *fakeServer {
 }
 
 func (w *world) tab() Tab {
-	s := NewTab(Ports{Keeper: w, Turn: w, Backend: w, Window: w, Clock: func() time.Time { return w.now }, NewID: func() string { return w.id("sign-in") }})
+	s := NewTab(Ports{Keeper: w, Turn: w, Backend: w, Window: w, Clock: func() time.Time {
+		w.mu.Lock()
+		defer w.mu.Unlock()
+		return w.now
+	}, NewID: func() string { return w.id("sign-in") }})
 	if err := s.Start(w.t.Context()); err != nil {
 		w.t.Fatal(err)
 	}
@@ -79,20 +85,40 @@ func (w *world) tab() Tab {
 }
 
 func (w *world) id(kind string) string {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.idLocked(kind)
+}
+
+func (w *world) idLocked(kind string) string {
 	w.ids++
 	return fmt.Sprintf("%s-%d", kind, w.ids)
 }
 
-func (w *world) note(format string, a ...any) { w.trace = append(w.trace, fmt.Sprintf(format, a...)) }
+func (w *world) note(format string, a ...any) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.noteLocked(format, a...)
+}
+
+func (w *world) noteLocked(format string, a ...any) {
+	w.trace = append(w.trace, fmt.Sprintf(format, a...))
+}
 
 func (w *world) fail(format string, a ...any) {
 	w.t.Helper()
-	w.t.Fatalf("%s\n%s", strings.Join(w.trace, "\n"), fmt.Sprintf(format, a...))
+	w.mu.Lock()
+	trace := strings.Join(w.trace, "\n")
+	w.mu.Unlock()
+	w.t.Fatalf("%s\n%s", trace, fmt.Sprintf(format, a...))
 }
 
 func (w *world) step(ctx context.Context, what string) error {
-	if w.between != nil {
-		if err := w.between(what); err != nil {
+	w.mu.Lock()
+	between := w.between
+	w.mu.Unlock()
+	if between != nil {
+		if err := between(what); err != nil {
 			return err
 		}
 	}
@@ -102,6 +128,8 @@ func (w *world) step(ctx context.Context, what string) error {
 var errBusy = errors.New("another tab has its turn")
 
 func (w *world) Take(ctx context.Context) (func(), error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
 	if !w.locks {
 		return func() {}, ctx.Err()
 	}
@@ -109,17 +137,29 @@ func (w *world) Take(ctx context.Context) (func(), error) {
 		return nil, errBusy
 	}
 	w.held = true
-	return func() { w.held = false }, nil
+	return func() {
+		w.mu.Lock()
+		w.held = false
+		w.mu.Unlock()
+	}, nil
 }
 
 func (w *world) Read(ctx context.Context) (Record, error) {
-	return w.rec, w.step(ctx, "reading")
+	if err := w.step(ctx, "reading"); err != nil {
+		return Record{}, err
+	}
+	w.mu.Lock()
+	rec := w.rec
+	w.mu.Unlock()
+	return rec, nil
 }
 
 func (w *world) Replace(ctx context.Context, n uint64, next Record) (Record, error) {
 	if err := w.step(ctx, "saving"); err != nil {
 		return Record{}, err
 	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
 	if w.unsaved {
 		return Record{}, errors.New("the disk is full")
 	}
@@ -128,31 +168,44 @@ func (w *world) Replace(ctx context.Context, n uint64, next Record) (Record, err
 	}
 	next.N = n + 1
 	w.rec = next
-	w.note("saved as %d: %s %s refused %v ended %d", next.N, next.SignIn, next.Account.ID, next.Refused, len(next.Ended))
+	w.noteLocked("saved as %d: %s %s refused %v ended %d", next.N, next.SignIn, next.Account.ID, next.Refused, len(next.Ended))
 	return next, nil
 }
 
-func (w *world) at(ctx context.Context, address, what string) (*fakeServer, error) {
-	if err := w.step(ctx, what); err != nil {
-		return nil, err
-	}
+func (w *world) atLocked(address string) (*fakeServer, error) {
 	if s := w.servers[address]; s != nil {
 		return s, nil
 	}
 	return nil, errLost
 }
 
-// mine is the server that a credential belongs to. One that goes to another is the end of the test.
-func (w *world) mine(ctx context.Context, server Server, what string) (*fakeServer, error) {
-	s, err := w.at(ctx, server.Address, what)
+func (w *world) at(ctx context.Context, address, what string) (*fakeServer, error) {
+	if err := w.step(ctx, what); err != nil {
+		return nil, err
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.atLocked(address)
+}
+
+// mineLocked is the server that a credential belongs to. One that goes to another is the end of the test.
+func (w *world) mineLocked(server Server, what string) (*fakeServer, error) {
+	s, err := w.atLocked(server.Address)
 	if err == nil && s.id != server.ID {
-		w.fail("%s: something secret of %s goes to %s", what, server.ID, s.id)
+		trace := strings.Join(w.trace, "\n")
+		w.mu.Unlock()
+		w.t.Fatalf("%s\n%s", trace, fmt.Sprintf("%s: something secret of %s goes to %s", what, server.ID, s.id))
 	}
 	return s, err
 }
 
 func (w *world) Look(ctx context.Context, address string) (Server, error) {
-	s, err := w.at(ctx, address, "looking")
+	if err := w.step(ctx, "looking"); err != nil {
+		return Server{}, err
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	s, err := w.atLocked(address)
 	if err != nil {
 		return Server{}, err
 	}
@@ -161,7 +214,7 @@ func (w *world) Look(ctx context.Context, address string) (Server, error) {
 
 func (s *fakeServer) grant(w *world, id string) Grant {
 	se := s.sessions[id]
-	se.renew, se.short = w.id("renew"), w.id("short")
+	se.renew, se.short = w.idLocked("renew"), w.idLocked("short")
 	w.device = id
 	g := Grant{Device: id, Account: Account{ID: se.account, Name: se.account}, Credential: s.kind, Short: NewSecret(id + " " + se.short), Ends: w.now.Add(15 * time.Minute)}
 	if s.kind == Saved {
@@ -171,18 +224,25 @@ func (s *fakeServer) grant(w *world, id string) Grant {
 }
 
 func (w *world) SignIn(ctx context.Context, server Server, way Way) (Grant, error) {
-	s, err := w.mine(ctx, server, "signing in")
-	if err != nil {
+	if err := w.step(ctx, "signing in"); err != nil {
 		return Grant{}, err
 	}
 	account := way.Name
-	switch way.Kind {
-	case WithGoogle, WithGitHub:
+	if way.Kind == WithGoogle || way.Kind == WithGitHub {
 		code, err := way.Window().Visit(ctx, server.Address)
 		if err != nil {
 			return Grant{}, err
 		}
 		account = code
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	s, err := w.mineLocked(server, "signing in")
+	if err != nil {
+		return Grant{}, err
+	}
+	switch way.Kind {
+	case WithGoogle, WithGitHub:
 	case WithNewAccount:
 		if slices.ContainsFunc(s.open, func(o Way) bool { return o.Name == way.Name }) {
 			return Grant{}, ErrTaken
@@ -198,7 +258,7 @@ func (w *world) SignIn(ctx context.Context, server Server, way Way) (Grant, erro
 	if way.Kind == WithAccessCode {
 		account = "owner"
 	}
-	id := w.id("session")
+	id := w.idLocked("session")
 	s.sessions[id] = &session{account: account}
 	g := s.grant(w, id)
 	if way.Kind == WithNewAccount {
@@ -210,7 +270,7 @@ func (w *world) SignIn(ctx context.Context, server Server, way Way) (Grant, erro
 	if s.kind == Cookie && way.Kind != WithAccessCode {
 		w.cookies[server.Address] = id
 	}
-	w.note("%s signs %s in", s.id, account)
+	w.noteLocked("%s signs %s in", s.id, account)
 	return g, nil
 }
 
@@ -226,7 +286,12 @@ func (w *world) of(s *fakeServer, rec Record) string {
 }
 
 func (w *world) Renew(ctx context.Context, rec Record) (Grant, error) {
-	s, err := w.mine(ctx, rec.Server, "renewing")
+	if err := w.step(ctx, "renewing"); err != nil {
+		return Grant{}, err
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	s, err := w.mineLocked(rec.Server, "renewing")
 	if err != nil {
 		return Grant{}, err
 	}
@@ -234,7 +299,7 @@ func (w *world) Renew(ctx context.Context, rec Record) (Grant, error) {
 		if !slices.ContainsFunc(s.open, func(o Way) bool { return o.Code != "" && o.Code == rec.Secret.Open() }) {
 			return Grant{}, ErrRefused
 		}
-		id := w.id("session")
+		id := w.idLocked("session")
 		s.sessions[id] = &session{account: "owner"}
 		g := s.grant(w, id)
 		g.Credential, g.Secret = Typed, rec.Secret
@@ -242,15 +307,20 @@ func (w *world) Renew(ctx context.Context, rec Record) (Grant, error) {
 	}
 	id := w.of(s, rec)
 	if se := s.sessions[id]; se == nil || se.over {
-		w.note("%s refuses to renew", s.id)
+		w.noteLocked("%s refuses to renew", s.id)
 		return Grant{}, ErrRefused
 	}
-	w.note("%s renews %s of %s for %s", s.id, id, s.sessions[id].account, rec.Account.ID)
+	w.noteLocked("%s renews %s of %s for %s", s.id, id, s.sessions[id].account, rec.Account.ID)
 	return s.grant(w, id), nil
 }
 
 func (w *world) End(ctx context.Context, rec Record, short Secret) error {
-	s, err := w.mine(ctx, rec.Server, "ending")
+	if err := w.step(ctx, "ending"); err != nil {
+		return err
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	s, err := w.mineLocked(rec.Server, "ending")
 	if err != nil {
 		return err
 	}
@@ -263,12 +333,12 @@ func (w *world) End(ctx context.Context, rec Record, short Secret) error {
 		return ErrRefused
 	}
 	s.sessions[id].over = true
-	w.note("%s ends %s", s.id, id)
+	w.noteLocked("%s ends %s", s.id, id)
 	return nil
 }
 
-func (w *world) asked(ctx context.Context, server Server, short Secret) (*fakeServer, *session, error) {
-	s, err := w.mine(ctx, server, "asking")
+func (w *world) askedLocked(server Server, short Secret) (*fakeServer, *session, error) {
+	s, err := w.mineLocked(server, "asking")
 	if err != nil {
 		return nil, nil, err
 	}
@@ -280,24 +350,43 @@ func (w *world) asked(ctx context.Context, server Server, short Secret) (*fakeSe
 }
 
 func (w *world) Send(ctx context.Context, server Server, short Secret, request Request) (Answer, error) {
-	s, se, err := w.asked(ctx, server, short)
+	if err := w.step(ctx, "asking"); err != nil {
+		return Answer{}, err
+	}
+	w.mu.Lock()
+	s, se, err := w.askedLocked(server, short)
 	if errors.Is(err, ErrRefused) {
+		w.mu.Unlock()
 		return Answer{Status: 401, Body: io.NopCloser(strings.NewReader("no"))}, nil
 	}
 	if err != nil {
+		w.mu.Unlock()
 		return Answer{}, err
 	}
-	s.sent = append(s.sent, se.account+" "+request.Path)
-	return Answer{Status: 200, Body: io.NopCloser(strings.NewReader("for " + se.account))}, w.step(ctx, "the answer")
+	account := se.account
+	s.sent = append(s.sent, account+" "+request.Path)
+	w.mu.Unlock()
+	return Answer{Status: 200, Body: io.NopCloser(strings.NewReader("for " + account))}, w.step(ctx, "the answer")
 }
 
 func (w *world) Devices(ctx context.Context, server Server, short Secret) ([]Device, error) {
-	_, _, err := w.asked(ctx, server, short)
-	return []Device{{ID: "d1"}, {ID: w.device}}, err
+	if err := w.step(ctx, "asking"); err != nil {
+		return nil, err
+	}
+	w.mu.Lock()
+	_, _, err := w.askedLocked(server, short)
+	dev := w.device
+	w.mu.Unlock()
+	return []Device{{ID: "d1"}, {ID: dev}}, err
 }
 
 func (w *world) SignOutDevice(ctx context.Context, server Server, short Secret, id string) error {
-	if _, _, err := w.asked(ctx, server, short); err != nil {
+	if err := w.step(ctx, "asking"); err != nil {
+		return err
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if _, _, err := w.askedLocked(server, short); err != nil {
 		return err
 	}
 	if id != "d1" {
@@ -308,13 +397,20 @@ func (w *world) SignOutDevice(ctx context.Context, server Server, short Secret, 
 
 // SetPassword ends every sign-in of the account and gives a new one, as the server does.
 func (w *world) SetPassword(ctx context.Context, rec Record, short Secret, draft PasswordDraft) (Grant, error) {
-	s, se, err := w.asked(ctx, rec.Server, short)
+	if err := w.step(ctx, "asking"); err != nil {
+		return Grant{}, err
+	}
+	w.mu.Lock()
+	s, se, err := w.askedLocked(rec.Server, short)
 	switch {
 	case err != nil:
+		w.mu.Unlock()
 		return Grant{}, err
 	case draft.Name != se.account && draft.Name == "bo":
+		w.mu.Unlock()
 		return Grant{}, ErrTaken
 	case draft.Old != "right":
+		w.mu.Unlock()
 		return Grant{}, ErrOld
 	}
 	for _, other := range s.sessions {
@@ -322,7 +418,7 @@ func (w *world) SetPassword(ctx context.Context, rec Record, short Secret, draft
 	}
 	g := Grant{RecoveryCode: "new recovery"}
 	if !w.bare {
-		id := w.id("session")
+		id := w.idLocked("session")
 		s.sessions[id] = &session{account: se.account}
 		g = s.grant(w, id)
 		g.RecoveryCode = "new recovery"
@@ -330,7 +426,8 @@ func (w *world) SetPassword(ctx context.Context, rec Record, short Secret, draft
 			w.cookies[rec.Server.Address] = id
 		}
 	}
-	w.note("%s has a new password for %s", s.id, se.account)
+	w.noteLocked("%s has a new password for %s", s.id, se.account)
+	w.mu.Unlock()
 	return g, w.step(ctx, "the password")
 }
 
@@ -341,10 +438,12 @@ type window struct {
 }
 
 func (w *world) Open() (Opened, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
 	if w.blocked {
 		return nil, errors.New("the browser says no")
 	}
-	w.note("a window opens")
+	w.noteLocked("a window opens")
 	w.windows = append(w.windows, &window{w: w})
 	return w.windows[len(w.windows)-1], nil
 }

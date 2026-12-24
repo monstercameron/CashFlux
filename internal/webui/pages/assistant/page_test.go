@@ -358,24 +358,38 @@ func TestProposalUndone(t *testing.T) {
 		}
 	}
 
-	proposal.state, proposal.made = assistant.Approved, 2
+	proposal.set(assistant.Approved, 2)
 	s = open(t, proposal, "/assistant?open=tidy")
 	s.WaitFor("the redone outcome", has(s, "2 of 4 changes made"))
 }
 
 type proposalOverride struct {
 	assistant.API
+	mu    sync.Mutex
 	state assistant.ProposalState
 	made  int
+}
+
+func (p *proposalOverride) set(state assistant.ProposalState, made int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.state, p.made = state, made
+}
+
+func (p *proposalOverride) current() (assistant.ProposalState, int) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.state, p.made
 }
 
 func (p *proposalOverride) Conversation(ctx context.Context, id string) (assistant.Conversation, error) {
 	out, err := p.API.Conversation(ctx, id)
 	if err == nil {
+		state, made := p.current()
 		for i := range out.Messages {
 			if out.Messages[i].Proposal != nil {
 				line := *out.Messages[i].Proposal
-				line.State, line.Made = p.state, p.made
+				line.State, line.Made = state, made
 				out.Messages[i].Proposal = &line
 			}
 		}
@@ -386,9 +400,10 @@ func (p *proposalOverride) Conversation(ctx context.Context, id string) (assista
 func (p *proposalOverride) Proposal(ctx context.Context, id string) (assistant.Proposal, error) {
 	out, err := p.API.Proposal(ctx, id)
 	if err == nil {
-		out.State, out.Made = p.state, p.made
+		state, made := p.current()
+		out.State, out.Made = state, made
 		for i := range out.Changes {
-			out.Changes[i].Made = i < p.made && p.state == assistant.Approved
+			out.Changes[i].Made = i < made && state == assistant.Approved
 		}
 	}
 	return out, err
