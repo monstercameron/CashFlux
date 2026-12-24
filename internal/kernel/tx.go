@@ -108,7 +108,7 @@ func (tx *Tx) changes() []Change {
 		if sameRecord(s.before, s.after) {
 			continue
 		}
-		out = append(out, Change{Table: s.table, ID: s.id, Before: s.before, After: s.after})
+		out = append(out, Change{Table: s.table, ID: s.id, Before: bytes.Clone(s.before), After: bytes.Clone(s.after)})
 	}
 	return out
 }

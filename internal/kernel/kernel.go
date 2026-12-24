@@ -147,7 +147,7 @@ func New(cfg Config) (*Kernel, error) {
 		invariants: slices.Clone(cfg.Invariants),
 		observers:  slices.Clone(cfg.Observers),
 		verify:     cfg.VerifyReads,
-		cache:      cache{tables: make(map[string]cached)},
+		cache:      cache{tables: make(map[string]cached), raw: make(map[string]cachedRaw)},
 		files:      cfg.Files,
 		save:       cfg.Save,
 	}, nil
