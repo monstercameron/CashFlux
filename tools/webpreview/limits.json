@@ -72,6 +72,26 @@
       "holds": 10,
       "kept": 0.2,
       "memory10m": 4
+    },
+    "/assistant": {
+      "fail": false,
+      "download": 0,
+      "open": 1000,
+      "tap": 200,
+      "pause": 200,
+      "holds": 10,
+      "kept": 0.2,
+      "memory10m": 4
+    },
+    "/": {
+      "fail": false,
+      "download": 0,
+      "open": 1000,
+      "tap": 200,
+      "pause": 200,
+      "holds": 10,
+      "kept": 0.2,
+      "memory10m": 4
     }
   }
 }
