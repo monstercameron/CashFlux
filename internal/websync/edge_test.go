@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -422,16 +423,30 @@ func (t *edgeTab) Send(_ context.Context, _ connection.Who, req connection.Reque
 }
 
 type edgeLock struct {
+	mu       sync.Mutex
 	on       bool
 	locked   bool
 	passcode string
 }
 
 func (l *edgeLock) LockStatus(context.Context) (settings.LockStatus, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
 	return settings.LockStatus{On: l.on}, nil
 }
-func (l *edgeLock) Locked() bool { return l.locked }
+func (l *edgeLock) Locked() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.locked
+}
+func (l *edgeLock) setLocked(v bool) {
+	l.mu.Lock()
+	l.locked = v
+	l.mu.Unlock()
+}
 func (l *edgeLock) Unlock(_ context.Context, passcode string) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
 	if passcode != l.passcode {
 		return errors.New("wrong passcode")
 	}
@@ -531,7 +546,7 @@ type edgeRig struct {
 	drawer  *edgeDrawer
 	syncer  *websync.Sync
 	api     settings.Sync
-	canEdit bool
+	canEdit atomic.Bool
 }
 
 func edgeAccount(id, name string, cents int64) domain.Account {
@@ -565,7 +580,8 @@ func newEdgeRig(t *testing.T, srv *edgeServer, cents int64, deviceID string) *ed
 	lck := &edgeLock{on: true, locked: false, passcode: "secret-pass"}
 	copies := &edgeCopies{}
 	drawer := newEdgeDrawer()
-	rig := &edgeRig{app: app, srv: srv, tab: tab, lock: lck, copies: copies, drawer: drawer, canEdit: true}
+	rig := &edgeRig{app: app, srv: srv, tab: tab, lock: lck, copies: copies, drawer: drawer}
+	rig.canEdit.Store(true)
 	now := time.Date(2026, 12, 23, 14, 0, 0, 0, time.UTC)
 	seq := 0
 	rig.syncer = websync.New(websync.Options{
@@ -575,7 +591,7 @@ func newEdgeRig(t *testing.T, srv *edgeServer, cents int64, deviceID string) *ed
 		Lock:        lck,
 		Cipher:      edgeCipher{},
 		Copies:      copies,
-		CanEdit:     func() bool { return rig.canEdit },
+		CanEdit:     func() bool { return rig.canEdit.Load() },
 		AllowUpload: true,
 		SameSite:    "https://sync.example",
 		DeviceID:    deviceID,
@@ -869,8 +885,8 @@ func TestSyncEdgeViewer(t *testing.T) {
 			t.Fatalf("owner SyncNow: %v", err)
 		}
 
-		r2.canEdit = false
-		r2.lock.locked = true
+		r2.canEdit.Store(false)
+		r2.lock.setLocked(true)
 		r1.srv.resetCalls()
 
 		// Read queries succeed.
@@ -938,7 +954,7 @@ func TestSyncEdgeViewer(t *testing.T) {
 			t.Fatalf("expected active conflict, got (%+v, %v)", conflict, err)
 		}
 
-		r2.canEdit = false
+		r2.canEdit.Store(false)
 		waitFor(t, "both initial watches refused", func() bool { return r1.srv.methodCount(backendrpc.MethodBlobSyncWatch) >= 2 })
 		r1.srv.resetCalls()
 		if err := r2.api.Resolve(ctx, conflict.ID, settings.ResolveServer); !errors.Is(err, kernel.ErrForbidden) {
