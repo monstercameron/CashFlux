@@ -5,6 +5,9 @@ package investments
 import (
 	"cmp"
 	"context"
+	"errors"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -40,7 +43,7 @@ type draft struct {
 
 func draftOf(e investments.Edit, account string) draft {
 	out := draft{
-		ID: e.HoldingID, Account: account, Ticker: e.Ticker, Name: e.Name, Class: string(e.Class),
+		ID: e.HoldingID, Account: cmp.Or(e.AccountID, account), Ticker: e.Ticker, Name: e.Name, Class: string(e.Class),
 		Shares: new(int64(e.Shares)), Paid: e.Paid, Industry: e.Industry, Region: e.Region,
 		Option: e.Option, Expires: e.Expires,
 	}
@@ -96,17 +99,31 @@ func (p *page) add(ctx context.Context, form investments.Form, accountID string)
 	})
 }
 
-// edit changes what a holding is, how many shares there are and what they cost.
+// edit changes what a holding is, where it belongs, how many shares there are and what they cost.
 func (p *page) edit(ctx context.Context, form investments.Form) h.Node {
 	save := func(stamp kernel.Stamp) func(context.Context, draft) (kernel.Receipt, error) {
 		return func(ctx context.Context, d draft) (kernel.Receipt, error) {
-			return p.area.Edit(ctx, investments.Edit{HoldingID: d.ID, Details: d.details(), Shares: typed(d.Shares), Paid: d.Paid, Stamp: stamp})
+			return p.area.Edit(ctx, investments.Edit{HoldingID: d.ID, AccountID: d.Account, Details: d.details(), Shares: typed(d.Shares), Paid: d.Paid, Stamp: stamp})
 		}
 	}
 	return design.Editor(ctx, design.EditorOpts[draft]{
 		Initial: draftOf(*form.Edit, form.Account.ID), Close: p.close, Save: save(form.Edit.Stamp),
 		Fields:    func(m *validate.TypedForm[draft]) []widgets.FormField[draft] { return draftFields(ctx, m, form) },
 		SaveLabel: kit.Msg("web.investments.form.save"), Saved: kit.Msg("web.investments.form.edited"),
+		Says: func(ctx context.Context, d draft) ([]design.Sentence, error) {
+			if d.Account == "" || d.Account == form.Account.ID {
+				return nil, nil
+			}
+			move, err := p.area.PreviewMove(ctx, d.ID, d.Account)
+			if err != nil {
+				var invalid *kernel.InvalidError
+				if errors.As(err, &invalid) && slices.ContainsFunc(invalid.Problems, func(p kernel.Problem) bool { return p.Code == investments.ProblemOtherAccount }) {
+					return []design.Sentence{design.Written(design.Word("problem", design.Use(ctx).Problem(err)))}, nil
+				}
+				return nil, err
+			}
+			return wouldMove(ctx, move), nil
+		},
 		Reload: func(ctx context.Context) (draft, func(context.Context, draft) (kernel.Receipt, error), error) {
 			now, err := p.area.Form(ctx, form.Edit.HoldingID)
 			if err != nil {
@@ -115,6 +132,63 @@ func (p *page) edit(ctx context.Context, form investments.Form) h.Node {
 			return draftOf(*now.Edit, now.Account.ID), save(now.Edit.Stamp), nil
 		},
 	})
+}
+
+func accountOptions(form investments.Form) []kit.Option {
+	sameCurrency := ""
+	if form.Account != nil {
+		sameCurrency = form.Account.Currency
+	}
+	out := make([]kit.Option, len(form.Accounts))
+	for i, account := range form.Accounts {
+		label := account.Name
+		if sameCurrency != "" && account.Currency != "" && account.Currency != sameCurrency {
+			label += " (" + account.Currency + ")"
+		}
+		out[i] = kit.Option{Value: account.ID, Label: kit.Lit(label)}
+	}
+	return out
+}
+
+func wouldMove(ctx context.Context, move investments.Move) []design.Sentence {
+	out := []design.Sentence{design.Say("web.investments.move.stays", design.Word("account", move.From.Account))}
+	if move.Sales > 0 {
+		out = append(out, design.SayCount("web.investments.move.sales", move.Sales))
+	}
+	for _, side := range []investments.MoveSide{move.From, move.To} {
+		out = append(out, design.Say("web.investments.move.side",
+			design.Word("account", side.Account),
+			design.Word("before", heldWorth(ctx, side.Before)),
+			design.Word("after", heldWorth(ctx, side.After)),
+			design.Word("balance", exact(side.Balance)),
+		))
+		if side.Behind {
+			out = append(out, design.Say("web.investments.move.behind",
+				design.Word("account", side.Account),
+				design.Word("balance", exact(side.Balance)),
+				design.Word("value", exact(side.After.Amount)),
+			))
+		}
+	}
+	return out
+}
+
+func heldWorth(ctx context.Context, w investments.HeldWorth) string {
+	var missing []string
+	if len(w.Missing) > 0 {
+		missing = append(missing, i18n.T(ctx, "web.investments.move.noRate", i18n.Str("currencies", strings.Join(w.Missing, ", "))))
+	}
+	if w.NoValue > 0 {
+		missing = append(missing, plural(ctx, "web.investments.move.noValue", w.NoValue))
+	}
+	if len(missing) == 0 {
+		return exact(w.Amount)
+	}
+	note := strings.Join(missing, ", ")
+	if w.Amount.IsZero() {
+		return note
+	}
+	return exact(w.Amount) + " (" + note + ")"
 }
 
 func draftFields(ctx context.Context, m *validate.TypedForm[draft], form investments.Form) []widgets.FormField[draft] {
@@ -140,12 +214,8 @@ func draftFields(ctx context.Context, m *validate.TypedForm[draft], form investm
 	required := func(f widgets.Field) widgets.Field { f.Required = true; return f }
 
 	var fields []widgets.FormField[draft]
-	if isNew {
-		accounts := make([]kit.Option, len(form.Accounts))
-		for i, account := range form.Accounts {
-			accounts[i] = kit.Option{Value: account.ID, Label: kit.Lit(account.Name)}
-		}
-		fields = append(fields, design.ChoiceInput(m, required(field("account")), func(d draft) string { return d.Account }, func(d *draft, v string) { d.Account = v }, accounts))
+	if isNew || len(form.Accounts) > 1 {
+		fields = append(fields, design.ChoiceInput(m, required(field("account")), func(d draft) string { return d.Account }, func(d *draft, v string) { d.Account = v }, accountOptions(form)))
 	}
 	fields = append(fields,
 		design.TextInput(m, with(field("ticker"), "ticker.help"), func(d draft) string { return d.Ticker }, func(d *draft, v string) { d.Ticker = v }),

@@ -50,6 +50,10 @@ var formWords = map[string]string{
 	"web.investments.form.save":          "Save holding",
 	"web.investments.form.saved":         "Holding added",
 	"web.investments.form.edited":        "Changes saved",
+	"web.investments.move.stays":         "Moving this changes no balances and books nothing. Past dividends stay in {account}.",
+	"web.investments.move.side":          "{account}: holdings from {before} to {after}. Balance {balance}.",
+	"web.investments.move.behind":        "{account} says {balance}, but its holdings would be worth {value}.",
+	"web.investments.move.noRate":        "no rate for {currencies}",
 
 	"web.investments.buy.save":         "Add purchase",
 	"web.investments.buy.saved":        "Purchase added",
@@ -158,4 +162,6 @@ var formPlurals = map[string]i18n.PluralForms{
 	"web.investments.index.skipped":    {One: "{count} line could not be read.", Other: "{count} lines could not be read."},
 	"web.investments.import.save":      {One: "Import {count} holding", Other: "Import {count} holdings"},
 	"web.investments.import.saved":     {One: "{count} holding imported", Other: "{count} holdings imported"},
+	"web.investments.move.sales":       {One: "{count} recorded sale moves with it.", Other: "{count} recorded sales move with it."},
+	"web.investments.move.noValue":     {One: "{count} without a value", Other: "{count} without a value"},
 }
