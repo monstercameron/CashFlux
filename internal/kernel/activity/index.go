@@ -101,9 +101,50 @@ func (s service) pageFromIndex(ctx context.Context, view View) (Page, bool, erro
 	}
 	now := s.k.Now()
 	limit := cmp.Or(view.Limit, usualLimit)
+	h, err := s.loadIndexHousehold(ctx, now)
+	if err != nil {
+		return Page{}, true, err
+	}
+	entries, next, hasMore, err := s.index.Page(ctx, view.Before, limit)
+	if err != nil {
+		return Page{}, true, err
+	}
+	entries, next, hasMore, err = s.completeLastDay(ctx, h, entries, next, hasMore)
+	if err != nil {
+		return Page{}, true, err
+	}
+	h.entries = entries
+	h.trail = auditlog.NewTrail(entries)
 
+	out := Page{
+		Today:    h.today,
+		CanEdit:  s.k.Allows(kernel.EditRecords),
+		Members:  h.members,
+		Next:     next,
+		HasOlder: hasMore || (!st.Ready && st.Indexed < st.Total),
+		Partial:  !st.Ready,
+	}
+	for _, e := range entries {
+		day, last := h.day(e), len(out.Days)-1
+		if last < 0 || !out.Days[last].Day.Equal(day) {
+			out.Days = append(out.Days, Day{Day: day})
+			last++
+		}
+		change, err := h.change(e)
+		if err != nil {
+			return Page{}, true, err
+		}
+		out.Days[last].Changes = append(out.Days[last].Changes, change)
+	}
+	if err := s.fillIndexCounts(ctx, h, now, view, entries, &out); err != nil {
+		return Page{}, true, err
+	}
+	return out, true, nil
+}
+
+func (s service) loadIndexHousehold(ctx context.Context, now time.Time) (*household, error) {
 	// Load only small lookup tables (never kernel.History).
-	h, err := kernel.Query(ctx, s.k, func(r kernel.Reader) (*household, error) {
+	return kernel.Query(ctx, s.k, func(r kernel.Reader) (*household, error) {
 		hh := &household{
 			r: r, allows: s.k.Allows, who: s.k.Actor(), now: now, today: dateutil.CalendarDayUTC(now),
 			names: make(map[string]map[string]string),
@@ -134,70 +175,43 @@ func (s service) pageFromIndex(ctx context.Context, view View) (Page, bool, erro
 		}
 		return hh, hh.readLinks()
 	})
-	if err != nil {
-		return Page{}, true, err
-	}
+}
 
-	entries, next, hasMore, err := s.index.Page(ctx, view.Before, limit)
-	if err != nil {
-		return Page{}, true, err
+// completeLastDay never cuts the last displayed day in half when more rows exist.
+func (s service) completeLastDay(ctx context.Context, h *household, entries []entry, next *Cursor, hasMore bool) ([]entry, *Cursor, bool, error) {
+	if !hasMore || len(entries) == 0 {
+		return entries, next, hasMore, nil
 	}
-	// Never cut the last displayed day in half when more rows exist.
-	if hasMore && len(entries) > 0 {
-		lastDay := h.day(entries[len(entries)-1])
-		for hasMore {
-			more, moreNext, moreHas, err := s.index.Page(ctx, next, 25)
-			if err != nil {
-				return Page{}, true, err
-			}
-			if len(more) == 0 {
-				hasMore = false
-				break
-			}
-			cut := false
-			for i, e := range more {
-				if !h.day(e).Equal(lastDay) {
-					cut = true
-					break
-				}
-				entries = append(entries, e)
-				next = &Cursor{AtSec: e.At.UTC().Unix(), AtNsec: int64(e.At.UTC().Nanosecond()), ID: e.ID}
-				if i == len(more)-1 {
-					next = moreNext
-				}
-			}
-			hasMore = moreHas || cut
-			if cut {
-				break
-			}
-		}
-	}
-
-	h.entries = entries
-	h.trail = auditlog.NewTrail(entries)
-
-	out := Page{
-		Today:    h.today,
-		CanEdit:  s.k.Allows(kernel.EditRecords),
-		Members:  h.members,
-		Next:     next,
-		HasOlder: hasMore || (!st.Ready && st.Indexed < st.Total),
-		Partial:  !st.Ready,
-	}
-	for _, e := range entries {
-		day, last := h.day(e), len(out.Days)-1
-		if last >= 0 && out.Days[last].Day.Equal(day) {
-		} else {
-			out.Days = append(out.Days, Day{Day: day})
-			last++
-		}
-		change, err := h.change(e)
+	lastDay := h.day(entries[len(entries)-1])
+	for hasMore {
+		more, moreNext, moreHas, err := s.index.Page(ctx, next, 25)
 		if err != nil {
-			return Page{}, true, err
+			return nil, nil, false, err
 		}
-		out.Days[last].Changes = append(out.Days[last].Changes, change)
+		if len(more) == 0 {
+			return entries, next, false, nil
+		}
+		cut := false
+		for i, e := range more {
+			if !h.day(e).Equal(lastDay) {
+				cut = true
+				break
+			}
+			entries = append(entries, e)
+			next = &Cursor{AtSec: e.At.UTC().Unix(), AtNsec: int64(e.At.UTC().Nanosecond()), ID: e.ID}
+			if i == len(more)-1 {
+				next = moreNext
+			}
+		}
+		hasMore = moreHas || cut
+		if cut {
+			break
+		}
 	}
+	return entries, next, hasMore, nil
+}
 
+func (s service) fillIndexCounts(ctx context.Context, h *household, now time.Time, view View, entries []entry, out *Page) error {
 	loc := now.Location()
 	ranges := make([]DayRange, latelyDays)
 	for i := range latelyDays {
@@ -208,7 +222,7 @@ func (s service) pageFromIndex(ctx context.Context, view View) (Page, bool, erro
 	}
 	counts, err := s.index.Counts(ctx, ranges)
 	if err != nil {
-		return Page{}, true, err
+		return err
 	}
 	out.Matching = counts.Total
 	out.Lately = make([]DayCount, latelyDays)
@@ -250,7 +264,7 @@ func (s service) pageFromIndex(ctx context.Context, view View) (Page, bool, erro
 		}
 	}
 	out.Opening = opening.openingFromIndex(counts.Total)
-	return out, true, nil
+	return nil
 }
 
 func addTallyN(t *tally, h *household, e entry, n int) {

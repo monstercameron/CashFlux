@@ -1911,10 +1911,10 @@ func rptaToolbar(app *appstate.App, sc scope.ReportScope, accountIDs []string, s
 			Span(uistate.T("reports.exportCsv"))),
 		Div(ClassStr("add-menu"+exportHidden), Attr("role", "menu"), OnClick(onCloseExport),
 			exportItem("reports-export-category", uistate.T("reports.byCategory"), func() {
-				downloadBytes(reports.ExportFilename("spending-by-category", res, from), "text/csv", reports.AppendMissingRateRow(reports.CategoryCSV(rows, nameOf, csvAmount), missing))
+				downloadBytes(reports.ExportFilename("spending-by-category", res, from), "text/csv", reports.CategoryCSV(rows, nameOf, csvAmount, missing...))
 			}),
 			exportItem("reports-export-income", uistate.T("reports.incomeBySource"), func() {
-				downloadBytes(reports.ExportFilename("income-by-source", res, from), "text/csv", reports.AppendMissingRateRow(reports.CategoryCSV(incomeRows, nameOf, csvAmount), missing))
+				downloadBytes(reports.ExportFilename("income-by-source", res, from), "text/csv", reports.CategoryCSV(incomeRows, nameOf, csvAmount, missing...))
 			}),
 			exportItem("reports-export-payees", uistate.T("reports.topPayees"), func() {
 				downloadBytes(reports.ExportFilename("top-payees", res, from), "text/csv", reports.PayeeCSV(payees, csvAmount))
@@ -1929,7 +1929,7 @@ func rptaToolbar(app *appstate.App, sc scope.ReportScope, accountIDs []string, s
 			// most want in a spreadsheet, and it was the largest one with no export —
 			// missed because the exports were built per analysis, and this is not one.
 			exportItem("reports-export-months", uistate.T("reports.monthlyFlow"), func() {
-				downloadBytes(reports.ExportFilename("monthly-cash-flow", res, from), "text/csv", reports.AppendMissingRateRow(reports.MonthlyFlowCSV(monthFlows, csvAmount), missing))
+				downloadBytes(reports.ExportFilename("monthly-cash-flow", res, from), "text/csv", reports.MonthlyFlowCSV(monthFlows, csvAmount, missing...))
 			}),
 			exportItem("reports-export-tax", uistate.T("reports.taxSummary"), func() {
 				var taxAccounts []string

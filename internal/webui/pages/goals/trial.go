@@ -76,66 +76,66 @@ func (p *page) tries(ctx context.Context) *trial {
 		}
 		return p.area.Trial(ctx, id)
 	})
+	rx.WatchSync(ctx, func(t *rx.Track) { p.syncTrialStop(tr, t) })
+	return tr
+}
+
+func (p *page) syncTrialStop(tr *trial, t *rx.Track) {
+	id := tr.of(t)
+	if id == "" {
+		return
+	}
 	setStop := func(at int) {
 		tr.initializing = true
 		tr.stop.Set(float64(at))
 		tr.initializing = false
 	}
-	rx.WatchSync(ctx, func(t *rx.Track) {
-		id := tr.of(t)
-		if id == "" {
-			return
+	with := p.rc.Query(t, withKey)
+	row := tr.rowOf(t, id)
+	now, loaded := tr.loaded(t)
+	activeStops, defaultIdx := row.Stops, row.Now
+	if loaded {
+		activeStops, defaultIdx = stopAmounts(now.Stops), now.Now
+	}
+	if tr.forGoal != id {
+		tr.forGoal, tr.withSeen, tr.hasTrial, tr.draggedGoal, tr.draggedAmount, tr.draggedSettled = id, with, loaded, "", money.Money{}, false
+		at := indexOfAmount(activeStops, with)
+		if at < 0 {
+			at = defaultIdx
 		}
-		with := p.rc.Query(t, withKey)
-		row := tr.rowOf(t, id)
-		now, loaded := tr.loaded(t)
-		activeStops := row.Stops
-		defaultIdx := row.Now
-		if loaded {
-			activeStops = stopAmounts(now.Stops)
-			defaultIdx = now.Now
-		}
-		if tr.forGoal != id {
-			tr.forGoal, tr.withSeen, tr.hasTrial, tr.draggedGoal, tr.draggedAmount, tr.draggedSettled = id, with, loaded, "", money.Money{}, false
-			at := indexOfAmount(activeStops, with)
-			if at < 0 {
-				at = defaultIdx
-			}
-			setStop(at)
-			return
-		}
-		if loaded && !tr.hasTrial {
-			tr.hasTrial = true
-			if tr.draggedGoal == id {
-				target, settled := tr.draggedAmount, tr.draggedSettled
-				tr.draggedGoal, tr.draggedSettled = "", false
-				if at := slices.IndexFunc(now.Stops, func(s goals.Stop) bool { return s.Monthly == target }); at >= 0 {
-					setStop(at)
-					tr.withSeen = with
-					if settled {
-						p.put(map[string]string{tryKey: id, withKey: strconv.FormatInt(target.Amount, 10)})
-					}
-					return
+		setStop(at)
+		return
+	}
+	if loaded && !tr.hasTrial {
+		tr.hasTrial = true
+		if tr.draggedGoal == id {
+			target, settled := tr.draggedAmount, tr.draggedSettled
+			tr.draggedGoal, tr.draggedSettled = "", false
+			if at := slices.IndexFunc(now.Stops, func(s goals.Stop) bool { return s.Monthly == target }); at >= 0 {
+				setStop(at)
+				tr.withSeen = with
+				if settled {
+					p.put(map[string]string{tryKey: id, withKey: strconv.FormatInt(target.Amount, 10)})
 				}
+				return
 			}
-			at := indexOfAmount(activeStops, with)
-			if at < 0 {
-				at = now.Now
-			}
-			setStop(at)
-			tr.withSeen = with
-			return
 		}
-		if tr.withSeen != with {
-			tr.withSeen = with
-			at := indexOfAmount(activeStops, with)
-			if at < 0 {
-				at = defaultIdx
-			}
-			setStop(at)
+		at := indexOfAmount(activeStops, with)
+		if at < 0 {
+			at = now.Now
 		}
-	})
-	return tr
+		setStop(at)
+		tr.withSeen = with
+		return
+	}
+	if tr.withSeen != with {
+		tr.withSeen = with
+		at := indexOfAmount(activeStops, with)
+		if at < 0 {
+			at = defaultIdx
+		}
+		setStop(at)
+	}
 }
 
 func stopAmounts(stops []goals.Stop) []money.Money {
@@ -274,71 +274,75 @@ func (p *page) amounts(ctx context.Context, id string) h.Node {
 				// Another number of stops is another slider. When Page includes Row.Stops, count
 				// matches Trial.Stops from the first paint, so the slider never swaps or moves.
 				h.Key(count, func(ctx context.Context, stops int) h.Node {
-					switch {
-					case stops < 0:
-						return h.P(h.Key(func(t *rx.Track) string {
-							row := goal(t)
-							if row.Monthly == nil {
-								return ""
-							}
-							return design.AmountText(*row.Monthly)
-						}, func(ctx context.Context, _ string) h.Node {
-							var parts []h.Item
-							for _, s := range waitingSays(goal(rx.Untracked()), nil, 0) {
-								parts = append(parts, s.Nodes(ctx), h.T(" "))
-							}
-							return h.Fragment(parts...)
-						}))
-					case stops == 0:
-						return h.P(design.Say("web.goals.trial.bill", design.Word("goal", name(rx.Untracked()))).Nodes(ctx))
-					}
-					return h.Div(h.OnMount(func(context.Context, *h.ElRef) {
-						if p.trial.hadFocus {
-							stopgap.FocusByID("monthly")
-						}
-					}), design.WhatIf(ctx, design.WhatIfOpts{
-						ID: "monthly", Label: kit.Msg("web.goals.trial.amount"), Value: p.trial.stop, Stops: stops,
-						Format: func(i int) string {
-							if now, ok := p.trial.loaded(rx.Untracked()); ok {
-								return design.AmountText(now.Stops[min(i, len(now.Stops)-1)].Monthly)
-							}
-							rowStops := goal(rx.Untracked()).Stops
-							return design.AmountText(rowStops[min(i, len(rowStops)-1)])
-						},
-						Says: func(t *rx.Track) []design.Sentence {
-							if stop, ok := p.trial.at(t); ok {
-								out := append(whatComes(name(t), id, stop), already(goal(t))...)
-								if _, tried := p.trial.trying(t); !tried && goal(t).Flat != nil {
-									out = append(out, design.Say("web.goals.open.growth", design.Word("percent", design.Percent(goal(t).Growth))))
-									out = append(out, flat(goal(t).Flat)...)
-								}
-								return out
-							}
-							row := goal(t)
-							return waitingSays(row, row.Stops, int(p.trial.stop.Get(t)))
-						},
-						Settled: func(i int) {
-							if stop, ok := p.trial.at(rx.Untracked()); ok {
-								p.put(map[string]string{tryKey: id, withKey: strconv.FormatInt(stop.Monthly.Amount, 10)})
-								return
-							}
-							rowStops := goal(rx.Untracked()).Stops
-							if len(rowStops) == 0 {
-								return
-							}
-							amt := rowStops[min(max(i, 0), len(rowStops)-1)]
-							p.trial.draggedGoal = id
-							p.trial.draggedAmount = amt
-							p.trial.draggedSettled = true
-							p.trial.request()
-							p.put(map[string]string{tryKey: id, withKey: strconv.FormatInt(amt.Amount, 10)})
-						},
-					}))
+					return p.trialSlider(ctx, id, goal, name, stops)
 				}),
 			)
 		},
 		func(ctx context.Context) h.Node { return p.trialActions(ctx, id, goal) },
 	}})
+}
+
+func (p *page) trialSlider(ctx context.Context, id string, goal rx.Getter[goals.Row], name rx.Getter[string], stops int) h.Node {
+	switch {
+	case stops < 0:
+		return h.P(h.Key(func(t *rx.Track) string {
+			row := goal(t)
+			if row.Monthly == nil {
+				return ""
+			}
+			return design.AmountText(*row.Monthly)
+		}, func(ctx context.Context, _ string) h.Node {
+			var parts []h.Item
+			for _, s := range waitingSays(goal(rx.Untracked()), nil, 0) {
+				parts = append(parts, s.Nodes(ctx), h.T(" "))
+			}
+			return h.Fragment(parts...)
+		}))
+	case stops == 0:
+		return h.P(design.Say("web.goals.trial.bill", design.Word("goal", name(rx.Untracked()))).Nodes(ctx))
+	}
+	return h.Div(h.OnMount(func(context.Context, *h.ElRef) {
+		if p.trial.hadFocus {
+			stopgap.FocusByID("monthly")
+		}
+	}), design.WhatIf(ctx, design.WhatIfOpts{
+		ID: "monthly", Label: kit.Msg("web.goals.trial.amount"), Value: p.trial.stop, Stops: stops,
+		Format: func(i int) string {
+			if now, ok := p.trial.loaded(rx.Untracked()); ok {
+				return design.AmountText(now.Stops[min(i, len(now.Stops)-1)].Monthly)
+			}
+			rowStops := goal(rx.Untracked()).Stops
+			return design.AmountText(rowStops[min(i, len(rowStops)-1)])
+		},
+		Says: func(t *rx.Track) []design.Sentence {
+			if stop, ok := p.trial.at(t); ok {
+				out := append(whatComes(name(t), id, stop), already(goal(t))...)
+				if _, tried := p.trial.trying(t); !tried && goal(t).Flat != nil {
+					out = append(out, design.Say("web.goals.open.growth", design.Word("percent", design.Percent(goal(t).Growth))))
+					out = append(out, flat(goal(t).Flat)...)
+				}
+				return out
+			}
+			row := goal(t)
+			return waitingSays(row, row.Stops, int(p.trial.stop.Get(t)))
+		},
+		Settled: func(i int) {
+			if stop, ok := p.trial.at(rx.Untracked()); ok {
+				p.put(map[string]string{tryKey: id, withKey: strconv.FormatInt(stop.Monthly.Amount, 10)})
+				return
+			}
+			rowStops := goal(rx.Untracked()).Stops
+			if len(rowStops) == 0 {
+				return
+			}
+			amt := rowStops[min(max(i, 0), len(rowStops)-1)]
+			p.trial.draggedGoal = id
+			p.trial.draggedAmount = amt
+			p.trial.draggedSettled = true
+			p.trial.request()
+			p.put(map[string]string{tryKey: id, withKey: strconv.FormatInt(amt.Amount, 10)})
+		},
+	}))
 }
 
 // trialActions keep the amount that is tried, or lead to the other things that can be done about the

@@ -226,33 +226,10 @@ func (f *facts) flows(periods ...lookback.Period) ([]flows, error) {
 func (fs *flows) read(book *lookback.Book, period lookback.Period, side lookback.Side, by lookback.By, has func(string) bool, zero money.Money) error {
 	amounts, missing, counts := map[string]money.Money{}, map[string]map[string]bool{}, map[string]int{}
 	err := book.Visit(period, side, func(entry lookback.Entry) error {
-		in := map[string]bool{}
 		if entry.NoRate {
-			ownAmt, err := entry.OwnAmount()
-			if err != nil {
-				return err
-			}
-			for _, line := range entry.Lines {
-				if line.Own.IsZero() {
-					continue
-				}
-				for _, part := range by(entry.Transaction, line) {
-					key := part.Key
-					if !has(key) {
-						key = ""
-					}
-					in[key] = true
-				}
-			}
-			for key := range in {
-				counts[key]++
-				if missing[key] == nil {
-					missing[key] = map[string]bool{}
-				}
-				missing[key][ownAmt.Currency] = true
-			}
-			return nil
+			return recordNoRateFlow(entry, by, has, counts, missing)
 		}
+		in := map[string]bool{}
 		for _, line := range entry.Lines {
 			amount := line.Value
 			if entry.Kind == counted.Spent {
@@ -311,6 +288,34 @@ func (fs *flows) read(book *lookback.Book, period lookback.Period, side lookback
 			one.Income = total
 		}
 		fs.of[key] = one
+	}
+	return nil
+}
+
+func recordNoRateFlow(entry lookback.Entry, by lookback.By, has func(string) bool, counts map[string]int, missing map[string]map[string]bool) error {
+	ownAmt, err := entry.OwnAmount()
+	if err != nil {
+		return err
+	}
+	in := map[string]bool{}
+	for _, line := range entry.Lines {
+		if line.Own.IsZero() {
+			continue
+		}
+		for _, part := range by(entry.Transaction, line) {
+			key := part.Key
+			if !has(key) {
+				key = ""
+			}
+			in[key] = true
+		}
+	}
+	for key := range in {
+		counts[key]++
+		if missing[key] == nil {
+			missing[key] = map[string]bool{}
+		}
+		missing[key][ownAmt.Currency] = true
 	}
 	return nil
 }

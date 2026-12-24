@@ -13,7 +13,6 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/backendrpc"
 	"github.com/monstercameron/CashFlux/internal/prefs"
-	"github.com/monstercameron/CashFlux/internal/rpcprotocol"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
 	"github.com/monstercameron/CashFlux/internal/uistate"
@@ -134,7 +133,7 @@ func deleteCloudCopyRPC(
 	invoke func(ctx context.Context, method string, req any, resp any) error,
 ) error {
 	var v2Out backendrpc.BlobSyncDeleteWorkspaceResponse
-	if err := invoke(ctx, backendrpc.MethodBlobSyncDelete, backendrpc.BlobSyncDeleteWorkspaceRequest{Workspace: workspaceID}, &v2Out); err != nil && !rpcprotocol.IsCode(err, "Unimplemented") {
+	if err := invoke(ctx, backendrpc.MethodBlobSyncDelete, backendrpc.BlobSyncDeleteWorkspaceRequest{Workspace: workspaceID}, &v2Out); err != nil && !isUnimplementedRPC(err) {
 		return fmt.Errorf("delete v2 cloud workspace: %w", err)
 	}
 	var v1Out backendrpc.DeleteWorkspaceResponse
