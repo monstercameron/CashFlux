@@ -293,7 +293,19 @@ const nothing = {
   "/networth": "keeps only how it is looked at", "/health": "nothing to change", "/help": "nothing to change", "/about": "nothing to change", "/plans": "nothing to change",
   "/debt?view=credit": "nothing to change", "/assistant": "changes not tried", "/admin": "needs a server",
 };
-const words = () => main().innerText();
+// How much room is taken grows with every save, so an Undo does not take it back.
+const words = async () => (await main().innerText()).replace(/[\d.,]+ [KMG]?B of /g, "some of ");
+// steady is what a page says once it says the same twice in a row. Some parts come after the heading.
+const steady = async (state) => {
+  let was = await state();
+  for (let i = 0; i < 20; i++) {
+    await page.waitForTimeout(400);
+    const now = await state();
+    if (now === was && !String(now).split("\n").includes("Loading")) break;
+    was = now;
+  }
+  return was;
+};
 const same = async (is, state, before) => {
   for (let i = 0; i < 25; i++) {
     if ((await state() === before) === is) return true;
@@ -310,7 +322,7 @@ for (const [to, result] of results) {
     await settled();
     await faults();
     // The message with Undo comes after everything else in the page.
-    const before = await state(), undo = page.locator("[data-toast-width], #step").getByRole("button", { name: "Undo", exact: true }).filter({ visible: true }).last();
+    const before = await steady(state), undo = page.locator("[data-toast-width], #step").getByRole("button", { name: "Undo", exact: true }).filter({ visible: true }).last();
     try {
       await does();
       await undo.waitFor();
