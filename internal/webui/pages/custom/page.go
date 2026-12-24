@@ -31,6 +31,8 @@ import (
 type Commands struct {
 	// CustomTile draws a tile that was made in Studio.
 	CustomTile func(ctx context.Context, id string) design.Tile
+	// CustomTiles draws all placed tiles using one shared batched read when provided.
+	CustomTiles func(ctx context.Context, ids rx.Getter[[]string]) func(ctx context.Context, id string) design.Tile
 }
 
 // Page shows the examples, which bring drawings of their own tiles. For real records it returns nil:
@@ -184,12 +186,24 @@ func (p *custom) more(s sheet) []widgets.MenuEntry {
 
 func (p *custom) body(ctx context.Context) h.Node {
 	return design.Load(ctx, design.LoadOpts[sheet]{Data: p.data, Lines: 8, View: func(ctx context.Context, page rx.Getter[sheet]) h.Node {
+		drawTile := p.others.CustomTile
+		if p.others.CustomTiles != nil {
+			ids := func(t *rx.Track) []string {
+				tiles := page(t).Tiles
+				out := make([]string, len(tiles))
+				for i, tile := range tiles {
+					out[i] = tile.ID
+				}
+				return out
+			}
+			drawTile = p.others.CustomTiles(ctx, ids)
+		}
 		return h.Fragment(p.left(ctx, page), design.Board(ctx, design.BoardOpts{
 			Label: kit.Fn(func(t *rx.Track) string {
 				return i18n.T(ctx, "web.custom.board", i18n.Str("page", page(t).Name))
 			}),
 			Tiles: func(t *rx.Track) []design.Placed { return placed(page(t).Tiles) },
-			Tile:  p.others.CustomTile,
+			Tile:  drawTile,
 			OnAdd: p.adding(),
 		}))
 	}})

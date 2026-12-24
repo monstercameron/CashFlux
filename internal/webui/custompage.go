@@ -29,7 +29,10 @@ func customPage(host *apphost.Host) func(kernelpages.API) router.PageFunc {
 		if page := custom.Page(area); page != nil || host.Studio == nil {
 			return page
 		}
-		return custom.New(area, custom.Commands{CustomTile: studio.Tile(host.Studio, pictures(host))})
+		return custom.New(area, custom.Commands{
+			CustomTile:  studio.Tile(host.Studio, pictures(host)),
+			CustomTiles: studio.Tiles(host.Studio, pictures(host)),
+		})
 	}
 }
 
