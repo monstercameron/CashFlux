@@ -81,6 +81,16 @@ func openKnown(r kernel.Reader, now time.Time) (known, error) {
 	return out, err
 }
 
+// HasBooks checks whether workspace metadata can be read without sizing the open ledger.
+func (s service) HasBooks(ctx context.Context) error {
+	if counter, ok := s.Host.(interface{ BookCount(context.Context) (int, error) }); ok {
+		_, err := counter.BookCount(ctx)
+		return err
+	}
+	_, err := s.Host.Books(ctx)
+	return err
+}
+
 func (s service) Page(ctx context.Context) (Page, error) {
 	now := s.k.Now()
 	here, err := kernel.Query(ctx, s.k, func(r kernel.Reader) (known, error) { return openKnown(r, now) })
@@ -99,7 +109,14 @@ func (s service) Page(ctx context.Context) (Page, error) {
 	if err != nil && !NotHere(err) {
 		return Page{}, err
 	}
-	books, err := s.Books(ctx)
+	var workspaces int
+	if counter, ok := s.Host.(interface{ BookCount(context.Context) (int, error) }); ok {
+		workspaces, err = counter.BookCount(ctx)
+	} else {
+		var books Books
+		books, err = s.Books(ctx)
+		workspaces = len(books.List)
+	}
 	if err != nil {
 		return Page{}, err
 	}
@@ -111,7 +128,7 @@ func (s service) Page(ctx context.Context) (Page, error) {
 		Summary: Summary{
 			Currency: here.currencies.Base, WeekStart: here.weekStart, Fields: here.fields,
 			AlertsOn: here.alertsOn, AlertsAll: len(alertKinds),
-			AI: ai.Mode, Backup: taken, Sync: sync.State, Locked: lock.On, Workspaces: len(books.List),
+			AI: ai.Mode, Backup: taken, Sync: sync.State, Locked: lock.On, Workspaces: workspaces,
 		},
 	}
 	for _, rate := range here.currencies.Rates {
