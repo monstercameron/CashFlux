@@ -37,6 +37,19 @@ func currentDatasetOwner() syncstate.DatasetOwner {
 	return syncstate.DatasetOwner{ServerID: currentDatasetServerID(), UserID: signedInUserID()}
 }
 
+// cachedDatasetServerID returns the cached server ID for serverURL without
+// performing any network I/O, so render paths can check warm identity safely.
+func cachedDatasetServerID(serverURL string) (string, bool) {
+	endpoint := normalizedDatasetServerURL(serverURL)
+	if endpoint == "" {
+		return "", false
+	}
+	datasetServerIDCache.Lock()
+	id := datasetServerIDCache.ids[endpoint]
+	datasetServerIDCache.Unlock()
+	return id, id != ""
+}
+
 // currentDatasetServerID uses the stable server ID when supported. Older or
 // unreachable servers are scoped by their normalized configured URL.
 func currentDatasetServerID() string {

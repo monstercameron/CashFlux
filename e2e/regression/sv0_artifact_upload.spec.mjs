@@ -32,7 +32,7 @@ test("encrypted image reaches the server without making the source device stale"
   await nav(app, "/artifacts");
   const [chooser] = await Promise.all([
     app.waitForEvent("filechooser", { timeout: 20_000 }),
-    app.getByRole("button", { name: /upload image/i }).click({ timeout: 20_000 }),
+    app.getByTestId("artifact-add").click({ timeout: 20_000 }),
   ]);
   await chooser.setFiles({ name: filename, mimeType: "image/png", buffer: pixels });
   await expect(app.getByTestId("artifact-name").filter({ hasText: filename })).toBeVisible();

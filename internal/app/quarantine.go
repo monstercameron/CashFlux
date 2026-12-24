@@ -39,13 +39,15 @@ func autosaveBlocked() bool {
 	return (datasetQuarantined && !hostedDocument()) || quarantinePending || (!hydrationSucceeded && !hadLocalDataset && pendingEnvelopeRaw == "")
 }
 
+var quarantineReadRecord = browserstore.GetSecure
+
 // quarantineDataset saves the exact unreadable bytes before enabling recovery
 // UI, reusing an existing record when its content hash matches.
 func quarantineDataset(raw, reason string) {
 	workspace, owner := recoveryWorkspaceName(), browserstore.GetString(datasetOwnerKey)
 	var supplied recordRecovery
 	suppliedCopy := json.Unmarshal([]byte(raw), &supplied) == nil && supplied.Format == "v1"
-	raw = datasetRecoveryCopy(raw, workspace, browserstore.Keys(), browserstore.GetSecure)
+	raw = datasetRecoveryCopy(raw, workspace, browserstore.Keys(), quarantineReadRecord)
 	var copy recordRecovery
 	if json.Unmarshal([]byte(raw), &copy) == nil && copy.Format == "v1" && copy.Workspace != "" {
 		workspace = copy.Workspace

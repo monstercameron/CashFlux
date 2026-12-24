@@ -182,6 +182,11 @@ func Set(key, val string) {
 		return
 	}
 	mu.Lock()
+	if err := readErrors[key]; err != nil {
+		mu.Unlock()
+		logWriteError(key)(&RecordError{Key: key, Err: err})
+		return
+	}
 	cache[key] = val
 	pending[key]++
 	mu.Unlock()

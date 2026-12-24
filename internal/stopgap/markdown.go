@@ -112,7 +112,8 @@ func (m markdown) node(n ast.Node, depth int) h.Node {
 	}
 	switch n := n.(type) {
 	case *ast.Heading:
-		tag := "h" + string(rune('0'+min(6, m.heading+n.Level-1))) // #nosec G115 -- a digit from 1 to 6
+		level := min(max(m.heading+n.Level-1, 1), 6)
+		tag := "h" + strconv.Itoa(level)
 		return h.Elem(tag, with(ds.PlateTitle)...)
 	case *ast.Paragraph:
 		return h.P(with(markdownFlat.Sheet())...)

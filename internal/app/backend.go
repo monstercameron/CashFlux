@@ -321,34 +321,11 @@ func signOutBackendSession(endpoint, token, csrf string, onDone func(error)) {
 // fetchRequestStatus awaits a browser fetch and returns only after the response
 // status is known. Cookie-backed session changes must not be acknowledged before
 // the server confirms the durable operation.
-var errRedirectRefused = errors.New("server redirected the request")
-
-type noRedirectRoundTripper struct{}
-
-func (noRedirectRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
-	clone := req.Clone(req.Context())
-	clone.Header.Set("js.fetch:redirect", "error")
-	rt := http.DefaultClient.Transport
-	if rt == nil {
-		rt = http.DefaultTransport
-	}
-	return rt.RoundTrip(clone)
-}
-
 func noRedirectClient(timeout time.Duration) *http.Client {
-	return &http.Client{
-		Timeout:   timeout,
-		Transport: noRedirectRoundTripper{},
-		CheckRedirect: func(*http.Request, []*http.Request) error {
-			return errRedirectRefused
-		},
-	}
+	return serverClient(timeout)
 }
 
 func fetchRequestStatus(endpoint string, opts js.Value, operation string) error {
-	if opts.Truthy() {
-		opts.Set("redirect", "error")
-	}
 	type result struct {
 		status int
 		err    error

@@ -7,8 +7,10 @@ package app
 import (
 	"cmp"
 	"context"
+	"fmt"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/accountpicker"
@@ -992,10 +994,25 @@ func settingsCloudPane() uic.Node {
 	return uic.CreateElement(CloudConnectionPane)
 }
 
-// settingsDataPane renders the Data tab using the shared StatusHero, StatGrid,
-// Card, SettingRow/SettingList, Callout, Pill, and ActionButton primitives —
-// matching the structure and clarity of Settings → Cloud. Pure rendering helper.
+type missingFilesCheckState struct {
+	key     string
+	reqID   uint64
+	ready   bool
+	missing []appstate.RecoveryMissingFile
+}
+
+// settingsDataPane mounts the Data tab as a self-contained component so its
+// async file-availability hooks mount and unmount cleanly with the tab.
 func settingsDataPane(p settingsRightProps) uic.Node {
+	return uic.CreateElement(settingsDataPaneView, p)
+}
+
+// settingsDataPaneView renders the Data tab using the shared StatusHero,
+// StatGrid, Card, SettingRow/SettingList, Callout, Pill, and ActionButton
+// primitives — matching the structure and clarity of Settings → Cloud.
+// Attachment availability checks run in a goroutine because IndexedDB reads
+// must never block render or DOM event callbacks in WASM.
+func settingsDataPaneView(p settingsRightProps) uic.Node {
 	hasBackup := !loadLastBackup().IsZero()
 	findingsCount := len(localIntegrityFindings())
 	heroTone, heroTitleKey := dataHeroState(hasBackup, findingsCount)
@@ -1009,41 +1026,83 @@ func settingsDataPane(p settingsRightProps) uic.Node {
 		healthPill = ui.Pill(ui.PillProps{Label: uistate.T("data1.healthFindingsPill", findingsCount), Tone: ui.PillAttention})
 	}
 
+	a := appstate.Default
+	checkKey := ""
+	if a != nil {
+		checkKey = fmt.Sprintf("%p:%s:%d", a, activeWorkspaceID(), a.Rev())
+	}
+	missingState := uic.UseState(missingFilesCheckState{})
+	reqSeqRef := uic.UseRef((*atomic.Uint64)(nil))
+	if reqSeqRef.Get() == nil {
+		reqSeqRef.Set(&atomic.Uint64{})
+	}
+	uic.UseEffect(func() func() {
+		if a == nil || checkKey == "" {
+			return nil
+		}
+		seq := reqSeqRef.Get()
+		reqID := seq.Add(1)
+		cancelled := false
+		targetApp, targetKey := a, checkKey
+		go func() {
+			files := targetApp.UnavailableArtifacts()
+			if cancelled || seq.Load() != reqID {
+				return
+			}
+			missingState.Set(missingFilesCheckState{
+				key:     targetKey,
+				reqID:   reqID,
+				ready:   true,
+				missing: files,
+			})
+		}()
+		return func() {
+			cancelled = true
+			seq.Add(1)
+		}
+	}, checkKey)
+
 	var stats uic.Node
-	var missingFiles []appstate.RecoveryMissingFile
-	if a := appstate.Default; a != nil {
-		missingFiles = a.UnavailableArtifacts()
+	var missingNotice uic.Node
+	var missingPill uic.Node
+	if a != nil {
 		stats = ui.StatGrid([]ui.Stat{
 			{Label: uistate.T("cloud1.statAccounts"), Value: strconv.Itoa(len(a.Accounts()))},
 			{Label: uistate.T("cloud1.statTransactions"), Value: strconv.Itoa(len(a.Transactions()))},
 			{Label: uistate.T("cloud1.statBudgets"), Value: strconv.Itoa(len(a.Budgets()))},
 			{Label: uistate.T("cloud1.statFiles"), Value: strconv.Itoa(len(a.Artifacts()))},
 		})
-	}
-	var missingNotice uic.Node
-	var missingPill uic.Node
-	if len(missingFiles) > 0 {
-		pillKey := "data1.missingFilesMany"
-		pillArgs := []any{len(missingFiles)}
-		if len(missingFiles) == 1 {
-			pillKey = "data1.missingFilesOne"
-			pillArgs = nil
-		}
-		missingPill = ui.Pill(ui.PillProps{Label: uistate.T(pillKey, pillArgs...), Tone: ui.PillAttention, TestID: "data-missing-files-pill"})
-		names := make([]string, 0, len(missingFiles))
-		for _, m := range missingFiles {
-			name := m.Name
-			if name == "" {
-				name = m.ID
+		st := missingState.Get()
+		if !st.ready || st.key != checkKey {
+			missingPill = ui.Pill(ui.PillProps{
+				Label:  uistate.T("data1.missingFilesChecking"),
+				Tone:   ui.PillNeutral,
+				TestID: "data-missing-files-checking",
+			})
+		} else if len(st.missing) > 0 {
+			missingFiles := st.missing
+			pillKey := "data1.missingFilesMany"
+			pillArgs := []any{len(missingFiles)}
+			if len(missingFiles) == 1 {
+				pillKey = "data1.missingFilesOne"
+				pillArgs = nil
 			}
-			names = append(names, name)
+			missingPill = ui.Pill(ui.PillProps{Label: uistate.T(pillKey, pillArgs...), Tone: ui.PillAttention, TestID: "data-missing-files-pill"})
+			names := make([]string, 0, len(missingFiles))
+			for _, m := range missingFiles {
+				name := m.Name
+				if name == "" {
+					name = m.ID
+				}
+				names = append(names, name)
+			}
+			missingNotice = ui.Callout(ui.CalloutProps{
+				Tone:   ui.CalloutWarn,
+				Title:  uistate.T("data1.missingFilesTitle"),
+				Body:   P(uistate.T("data1.missingFilesDesc", strings.Join(names, ", "))),
+				TestID: "data-missing-attachments",
+			})
 		}
-		missingNotice = ui.Callout(ui.CalloutProps{
-			Tone:   ui.CalloutWarn,
-			Title:  uistate.T("data1.missingFilesTitle"),
-			Body:   P(uistate.T("data1.missingFilesDesc", strings.Join(names, ", "))),
-			TestID: "data-missing-attachments",
-		})
 	}
 
 	exportImportCard := ui.Card(ui.CardProps{

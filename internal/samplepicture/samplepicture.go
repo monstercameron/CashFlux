@@ -322,10 +322,10 @@ func listed(from *image.NRGBA) *image.Paletted {
 			}
 			i, known := index[key]
 			if !known {
-				if len(to.Palette) == 256 {
+				if len(to.Palette) >= 256 {
 					return nil
 				}
-				i = uint8(len(to.Palette)) // #nosec G115 -- fewer than 256 colours, checked above
+				i = uint8(len(to.Palette) & 0xff)
 				index[key] = i
 				to.Palette = append(to.Palette, color.NRGBA{srcRow[off], srcRow[off+1], srcRow[off+2], srcRow[off+3]})
 			}
@@ -348,4 +348,6 @@ func steps(cover float64) float64 {
 	return math.Round(min(max(cover, 0), 1)*15) / 15
 }
 
-func rgb(c uint32) color.NRGBA { return color.NRGBA{uint8(c >> 16), uint8(c >> 8), uint8(c), 255} } // #nosec G115 -- each takes its own eight bits
+func rgb(c uint32) color.NRGBA {
+	return color.NRGBA{byte((c >> 16) & 0xff), byte((c >> 8) & 0xff), byte(c & 0xff), 255}
+}

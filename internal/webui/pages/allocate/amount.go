@@ -90,7 +90,7 @@ func (p *page) amountField(ctx context.Context, now rx.Getter[sheet], code strin
 		func(ctx context.Context) h.Node {
 			return kit.CurrencyField(ctx, kit.CurrencyFieldOpts{
 				Common: kit.Common{ID: "amount", Description: kit.Fn(free), Attrs: []h.Item{left}}, Label: kit.Msg("web.allocate.amount"),
-				Draft: draft, Currency: code, Scale: uint8(currency.Decimals(code)), // #nosec G115 -- a currency has a handful of decimals
+				Draft: draft, Currency: code, Scale: uint8(min(max(currency.Decimals(code), 0), 255)),
 				Invalid: wrong.Get, Error: kit.Msg("web.allocate.amount.wrong"), OnInput: func(string) { typed() },
 			})
 		},
