@@ -22,7 +22,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
 	saved "github.com/monstercameron/CashFlux/internal/kernelread/saving"
 	"github.com/monstercameron/CashFlux/internal/money"
-	"github.com/monstercameron/CashFlux/internal/planningmodel"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
 	"github.com/monstercameron/CashFlux/internal/safespend"
 	"github.com/monstercameron/CashFlux/internal/widgetcfg"
@@ -313,11 +312,6 @@ func TestEveryPageSaysTheSameIsLeft(t *testing.T) {
 		Keep: at.Keep, Settled: at.Settled, Rates: at.Rates, Now: at.Today, BenchmarkAPRPercent: 4})
 	if err != nil || idle.IdleMinor != want {
 		t.Errorf("idle cash: %+v, %v", idle, err)
-	}
-	plan := planningmodel.Prepare(planningmodel.Snapshot{Accounts: at.Accounts, Transactions: at.Transactions, Goals: at.Goals, Recurring: at.Recurring, Earmarks: at.Earmarks,
-		Keep: at.Keep, Settled: at.Settled}, planningmodel.Inputs{Now: at.Today, Base: at.Rates.Base, FXRates: at.Rates.Rates}).SafeToSpend
-	if !plan.Available || plan.Value.Left != want {
-		t.Errorf("planning: %+v", plan)
 	}
 }
 

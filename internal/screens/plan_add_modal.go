@@ -5,18 +5,13 @@
 package screens
 
 import (
+	"context"
 	"strconv"
 	"strings"
 
-	"github.com/monstercameron/CashFlux/internal/accountpicker"
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	planningkernel "github.com/monstercameron/CashFlux/internal/kernel/planning"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
-
-	"github.com/monstercameron/CashFlux/internal/appstate"
-	"github.com/monstercameron/CashFlux/internal/currency"
-	"github.com/monstercameron/CashFlux/internal/domain"
-	"github.com/monstercameron/CashFlux/internal/id"
-	"github.com/monstercameron/CashFlux/internal/ledger"
-	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 	"github.com/monstercameron/GoWebComponents/v8/css"
@@ -24,182 +19,151 @@ import (
 	"github.com/monstercameron/GoWebComponents/v8/ui"
 )
 
-// PlanAddFormProps configures the add-scenario modal form.
+// PlanAddFormProps configures the form for a new plan.
 type PlanAddFormProps struct {
+	Base   string
 	OnDone func() // called to close the modal (Cancel / backdrop)
 }
 
-// PlanAddForm is the "Add a savings & spending plan" form rendered inside the /planning
-// add-scenario FlipPanel. It is a self-contained component so its many input hooks sit at
-// stable render positions and so the scenarios tile stays a thin surface with just an
-// "Add plan" trigger. Saving a valid plan persists it (app.PutPlan), bumps the data
-// revision so the scenarios list behind the modal updates live, then resets the fields and
-// shows a brief confirmation so several plans can be entered in a row; Cancel calls OnDone.
+// planFields are the fields of the form as typed.
+type planFields struct {
+	id, name, months, startsWith, start, monthly, onceAmount, onceMonth, growth, returns string
+}
+
+func emptyPlan() planFields {
+	return planFields{id: kernel.NewID(), months: "12", startsWith: planningkernel.StartHousehold}
+}
+
+var planFormAnswers = newViewCache[planningAnswer[planningkernel.PlanForm]](1)
+
+// PlanAddForm is the form for a new plan. A saved plan empties the fields and leaves the form open, so
+// that several can be entered in a row.
 func PlanAddForm(props PlanAddFormProps) ui.Node {
-	app := appstate.Default
-	base := "USD"
-	if app != nil {
-		if b := app.Settings().BaseCurrency; b != "" {
-			base = b
-		}
+	_ = uistate.UseDataRevision().Get()
+	fields := ui.UseState(emptyPlan())
+	problem := ui.UseState("")
+	saved := ui.UseState("")
+	// text returns the handler of a text field.
+	text := func(set func(*planFields, string)) ui.Handler {
+		return ui.UseEvent(func(value string) {
+			now := fields.Get()
+			set(&now, value)
+			fields.Set(now)
+		})
 	}
+	onName := text(func(f *planFields, v string) { f.name = v })
+	onMonths := text(func(f *planFields, v string) { f.months = v })
+	onStart := text(func(f *planFields, v string) { f.start = v })
+	onMonthly := text(func(f *planFields, v string) { f.monthly = v })
+	onOnceAmount := text(func(f *planFields, v string) { f.onceAmount = v })
+	onOnceMonth := text(func(f *planFields, v string) { f.onceMonth = v })
+	onGrowth := text(func(f *planFields, v string) { f.growth = v })
+	onReturn := text(func(f *planFields, v string) { f.returns = v })
+	onStartsWith := ui.UseEvent(func(e ui.Event) {
+		now := fields.Get()
+		now.startsWith = e.GetValue()
+		fields.Set(now)
+	})
 
-	name := ui.UseState("")
-	horizon := ui.UseState("12")
-	// account prefills the starting balance from a chosen account's current balance;
-	// selecting one overwrites start with that account's ledger balance (L27).
-	account := ui.UseState("")
-	start := ui.UseState("")
-	monthly := ui.UseState("")
-	onceAmt := ui.UseState("")
-	onceMonth := ui.UseState("")
-	// FP-T3a: the two things that make a plan more than a straight line — a
-	// recurring amount that changes each year, and a balance that earns a return.
-	growth := ui.UseState("")
-	returnPct := ui.UseState("")
-	errS := ui.UseState("")
-	savedS := ui.UseState("")
-
-	onGrowth := ui.UseEvent(func(v string) { growth.Set(v) })
-	onReturn := ui.UseEvent(func(v string) { returnPct.Set(v) })
-	onName := ui.UseEvent(func(v string) { name.Set(v) })
-	onHorizon := ui.UseEvent(func(v string) { horizon.Set(v) })
-	onStart := ui.UseEvent(func(v string) { start.Set(v) })
-	onMonthly := ui.UseEvent(func(v string) { monthly.Set(v) })
-	onOnceAmt := ui.UseEvent(func(v string) { onceAmt.Set(v) })
-	onOnceMonth := ui.UseEvent(func(v string) { onceMonth.Set(v) })
-	onAccount := func(aid string) {
-		account.Set(aid)
-		if app == nil || aid == "" {
-			return
-		}
-		for _, a := range app.Accounts() {
-			if a.ID != aid {
-				continue
-			}
-			if bal, err := ledger.Balance(a, app.Transactions()); err == nil {
-				start.Set(money.FormatMinor(bal.Abs().Amount, currency.Decimals(a.Currency)))
-			}
-			return
-		}
-	}
-
+	form, err := askPlanning(planFormAnswers, "", func(ctx context.Context, api planningkernel.API) (planningkernel.PlanForm, error) {
+		return api.PlanForm(ctx, "")
+	})
 	save := ui.UseEvent(Prevent(func() {
-		if app == nil {
-			return
-		}
-		nm := strings.TrimSpace(name.Get())
-		if nm == "" {
-			errS.Set(uistate.T("plans.nameRequired"))
-			return
-		}
-		months, herr := strconv.Atoi(strings.TrimSpace(horizon.Get()))
-		if herr != nil || months <= 0 {
-			errS.Set(uistate.T("plans.horizonRequired"))
-			return
-		}
-		// Start balance and monthly change are optional; blank means 0.
-		startMinor, _ := money.ParseMinor(strings.TrimSpace(start.Get()), currency.Decimals(base))
-		monthlyMinor, _ := money.ParseMinor(strings.TrimSpace(monthly.Get()), currency.Decimals(base))
-		p := domain.Plan{ID: id.New(), Name: nm, HorizonMonths: months, StartBalance: startMinor}
-		// Both rates are optional and are IGNORED when they do not parse, rather
-		// than defaulting to zero: a half-typed "1" on the way to "12" would
-		// otherwise be saved as a plan the user never described.
-		if f, err := strconv.ParseFloat(strings.TrimSpace(returnPct.Get()), 64); err == nil && f > -100 && f <= 100 {
-			p.AnnualReturnPct = f
-		}
-		if monthlyMinor != 0 {
-			item := domain.PlanItem{
-				ID: id.New(), Label: uistate.T("plans.monthlyLabel"), Kind: domain.PlanItemRecurring, Amount: monthlyMinor,
-			}
-			if f, err := strconv.ParseFloat(strings.TrimSpace(growth.Get()), 64); err == nil && f > -100 && f <= 100 {
-				item.AnnualGrowthPct = f
-			}
-			p.Items = append(p.Items, item)
-		}
-		// Optional one-time amount in a chosen month (e.g. a bonus or big expense).
-		// Only added when both an amount and an in-horizon month are given.
-		onceMinor, _ := money.ParseMinor(strings.TrimSpace(onceAmt.Get()), currency.Decimals(base))
-		onceM, monthErr := strconv.Atoi(strings.TrimSpace(onceMonth.Get()))
-		if onceMinor != 0 && strings.TrimSpace(onceMonth.Get()) != "" {
-			if monthErr != nil || onceM < 1 || onceM > months {
-				errS.Set(uistate.T("plans.onceMonthRange"))
-				return
-			}
-			p.Items = append(p.Items, domain.PlanItem{
-				ID: id.New(), Label: uistate.T("plans.onceLabel"), Kind: domain.PlanItemOneTime, Amount: onceMinor, Month: onceM,
+		draft, key := planDraft(fields.Get(), form)
+		said := ""
+		if key != "" {
+			said = uistate.T(key)
+		} else {
+			said = withPlanning(func(ctx context.Context, api planningkernel.API) error {
+				_, err := api.AddPlan(ctx, draft)
+				return err
 			})
 		}
-		if err := app.PutPlan(p); err != nil {
-			errS.Set(err.Error())
-			return
+		problem.Set(said)
+		saved.Set("")
+		if said == "" {
+			saved.Set(uistate.T("plans.addedFlash", draft.Name))
+			fields.Set(emptyPlan())
 		}
-		uistate.BumpDataRevision()
-		name.Set("")
-		account.Set("")
-		start.Set("")
-		monthly.Set("")
-		onceAmt.Set("")
-		onceMonth.Set("")
-		growth.Set("")
-		returnPct.Set("")
-		errS.Set("")
-		savedS.Set(uistate.T("plans.addedFlash", nm))
 	}))
 	cancel := ui.UseEvent(Prevent(func() {
 		if props.OnDone != nil {
 			props.OnDone()
 		}
 	}))
-
-	var accounts []domain.Account
-	if app != nil {
-		accounts = app.Accounts()
+	if err != nil {
+		return Div(css.Class("plan-add-modal"), Attr("data-testid", "plan-add-form"), errText("plan-err", uistate.KernelProblem(err)))
 	}
 
-	form := Form(css.Class("plan-add-form"), OnSubmit(save),
+	now := fields.Get()
+	number := func(label, step, value string, on ui.Handler, more ...any) ui.Node {
+		args := append([]any{css.Class("field"), Type("number"), Step(step), OnInput(on), uiw.FieldValue(value)}, more...)
+		return labeledField(label, Input(args...))
+	}
+	starts := []ui.Node{
+		Option(Value(planningkernel.StartHousehold), SelectedIf(now.startsWith == planningkernel.StartHousehold), uistate.T("plans.startsHousehold")),
+		Option(Value(planningkernel.StartAmount), SelectedIf(now.startsWith == planningkernel.StartAmount), uistate.T("plans.startsAmount")),
+	}
+	for _, account := range form.Starts {
+		starts = append(starts, Option(Value(account.AccountID), SelectedIf(now.startsWith == account.AccountID), account.Name+" · "+fmtMoney(account.Balance)))
+	}
+	return Div(css.Class("plan-add-modal"), Attr("data-testid", "plan-add-form"), Form(css.Class("plan-add-form"), OnSubmit(save),
 		P(css.Class("muted"), uistate.T("plans.hint")),
 		Input(append(append([]any{css.Class("field"), Attr("id", "plan-add"), Type("text"), Attr("aria-required", "true"),
-			Placeholder(uistate.T("plans.namePlaceholder")), OnInput(onName)}, errAttrs("plan-err", errS.Get())...), uiw.FieldValue(name.Get()))...),
+			Placeholder(uistate.T("plans.namePlaceholder")), OnInput(onName)}, errAttrs("plan-err", problem.Get())...), uiw.FieldValue(now.name))...),
 		Div(css.Class("form-grid"),
-			labeledField(uistate.T("plans.horizonPlaceholder"),
-				Input(css.Class("field"), Type("number"), Attr("min", "1"), Attr("aria-required", "true"), Step("1"), OnInput(onHorizon), uiw.FieldValue(horizon.Get()))),
-			// Account prefill: selecting an account fills the start-balance input from that
-			// account's current balance so the user doesn't have to look it up.
-			Label(css.Class("field-label"), uistate.T("plans.prefillAccount"),
-				accountpicker.Picker(accountpicker.Props{
-					ID:         "plan-prefill-account",
-					Label:      uistate.T("plans.prefillAccount"),
-					Accounts:   accounts,
-					Selected:   account.Get(),
-					OnChange:   onAccount,
-					ClearLabel: uistate.T("plans.prefillNone"),
-					TestID:     "plan-prefill-account",
-				})),
-			labeledField(uistate.T("plans.startPlaceholder", base),
-				Input(css.Class("field"), Type("number"), Step("0.01"), OnInput(onStart), uiw.FieldValue(start.Get()))),
-			labeledField(uistate.T("plans.monthlyPlaceholder", base),
-				Input(css.Class("field"), Type("number"), Step("0.01"), OnInput(onMonthly), uiw.FieldValue(monthly.Get()))),
-			labeledField(uistate.T("plans.onceAmtPlaceholder", base),
-				Input(css.Class("field"), Type("number"), Step("0.01"), OnInput(onOnceAmt), uiw.FieldValue(onceAmt.Get()))),
-			labeledField(uistate.T("plans.onceMonthPlaceholder"),
-				Input(css.Class("field"), Type("number"), Attr("min", "1"), Attr("max", horizon.Get()), Step("1"), OnInput(onOnceMonth), uiw.FieldValue(onceMonth.Get()))),
-			// FP-T3a. The growth field sits next to the monthly amount it applies
-			// to; the return field next to the balance it applies to.
-			labeledField(uistate.T("plans.growthLabel"),
-				Input(css.Class("field"), Type("number"), Step("0.1"), Attr("data-testid", "plan-growth"),
-					OnInput(onGrowth), uiw.FieldValue(growth.Get()))),
-			labeledField(uistate.T("plans.returnLabel"),
-				Input(css.Class("field"), Type("number"), Step("0.1"), Attr("data-testid", "plan-return"),
-					OnInput(onReturn), uiw.FieldValue(returnPct.Get()))),
+			number(uistate.T("plans.horizonPlaceholder"), "1", now.months, onMonths, Attr("min", "1"), Attr("aria-required", "true")),
+			labeledField(uistate.T("plans.startsWith"), Select(css.Class("field"), Attr("data-testid", "plan-starts-with"), OnChange(onStartsWith), starts)),
+			If(now.startsWith == planningkernel.StartAmount,
+				number(uistate.T("plans.startPlaceholder", props.Base), "0.01", now.start, onStart, Attr("data-testid", "plan-start"))),
+			number(uistate.T("plans.monthlyPlaceholder", props.Base), "0.01", now.monthly, onMonthly, Attr("data-testid", "plan-monthly")),
+			number(uistate.T("plans.onceAmtPlaceholder", props.Base), "0.01", now.onceAmount, onOnceAmount, Attr("data-testid", "plan-once")),
+			number(uistate.T("plans.onceMonthPlaceholder"), "1", now.onceMonth, onOnceMonth, Attr("min", "1"), Attr("max", now.months), Attr("data-testid", "plan-once-month")),
+			number(uistate.T("plans.growthLabel"), "0.1", now.growth, onGrowth, Attr("data-testid", "plan-growth")),
+			number(uistate.T("plans.returnLabel"), "0.1", now.returns, onReturn, Attr("data-testid", "plan-return")),
 		),
 		P(css.Class("t-caption", tw.TextDim), uistate.T("plans.ratesNote")),
-		errText("plan-err", errS.Get()),
-		If(errS.Get() == "" && savedS.Get() != "", P(ClassStr("t-caption "+tw.ColorClass("text-up")), Attr("role", "status"), savedS.Get())),
+		errText("plan-err", problem.Get()),
+		If(saved.Get() != "", P(ClassStr("t-caption "+tw.ColorClass("text-up")), Attr("role", "status"), saved.Get())),
 		Div(css.Class(tw.Flex, tw.ItemsCenter, tw.Gap2, tw.Mt3),
-			Button(css.Class("btn btn-primary"), Type("submit"), uistate.T("plans.add")),
+			Button(css.Class("btn btn-primary"), Type("submit"), Attr("data-testid", "plan-add-save"), uistate.T("plans.add")),
 			Button(css.Class("btn"), Type("button"), Attr("data-testid", "plan-add-cancel"), OnClick(cancel), uistate.T("action.cancel")),
 		),
-	)
-	return Div(css.Class("plan-add-modal"), Attr("data-testid", "plan-add-form"), form)
+	))
+}
+
+// planDraft turns the fields into a draft. A field that cannot be read gives the wording of the problem;
+// everything else the kernel checks.
+func planDraft(f planFields, form planningkernel.PlanForm) (planningkernel.PlanDraft, string) {
+	months, err := strconv.Atoi(strings.TrimSpace(f.months))
+	if err != nil || months < 1 {
+		return planningkernel.PlanDraft{}, "plans.horizonRequired"
+	}
+	draft := planningkernel.PlanDraft{ID: f.id, Name: f.name, StartsWith: f.startsWith, From: form.From, To: form.From.AddDate(0, months-1, 0)}
+	amount, startRead := planMoney(f.start, form.Currency)
+	monthly, monthlyRead := planMoney(f.monthly, form.Currency)
+	once, onceRead := planMoney(f.onceAmount, form.Currency)
+	if !startRead || !monthlyRead || !onceRead {
+		return draft, planningkernel.ProblemAmount
+	}
+	draft.Amount = amount
+	if monthly != nil {
+		size := monthly.Abs()
+		draft.Monthly, draft.Spends = &size, monthly.IsNegative()
+	}
+	if once != nil {
+		month, err := strconv.Atoi(strings.TrimSpace(f.onceMonth))
+		if err != nil || month < 1 || month > months {
+			return draft, "plans.onceMonthRange"
+		}
+		size := once.Abs()
+		draft.Once = []planningkernel.Once{{ID: f.id + "-once", Name: uistate.T("plans.onceLabel"), Amount: &size, GoesOut: once.IsNegative(), Day: form.From.AddDate(0, month-1, 0)}}
+	}
+	var growthRead, returnRead bool
+	draft.Growth, growthRead = planPercent(f.growth)
+	draft.Return, returnRead = planPercent(f.returns)
+	if !growthRead || !returnRead {
+		return draft, "planning.percentUnreadable"
+	}
+	return draft, ""
 }

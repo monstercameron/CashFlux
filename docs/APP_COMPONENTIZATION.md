@@ -55,7 +55,7 @@ presence alone is not a pass claim. Native and relevant host gates now pass as r
 | --- | --- | --- |
 | Budget funding, row and pool | `internal/budgetview/funding.go`, `internal/budgetview/pool.go`, `internal/screens/budgets_row.go` and related row components | `internal/screens/budgets_funding_boundary_wasm_test.go`, `internal/screens/budgets_pool_host_wasm_test.go`, budget row host tests |
 | Dashboard What changed | `internal/screens/dashboard_whatchanged.go`, `internal/dashboardview/trend_facts.go` | `internal/screens/dashboard_whatchanged_host_wasm_test.go`, `internal/screens/dashboard_trend_facts_host_wasm_test.go` |
-| Retirement | `internal/planningmodel/retirement.go`, `internal/retirement/retirement.go`, `internal/screens/planning_retirement.go` | Native retirement tests and `internal/screens/planning_retirement_host_wasm_test.go` |
+| Retirement | `internal/kernel/planning/retirement.go`, `internal/retirement/retirement.go`, `internal/screens/planning_retirement.go` | Native retirement tests and `internal/screens/planning_host_wasm_test.go` |
 | Debt strategy | `internal/debtview/prepare.go`, `internal/debtplan/debtplan.go`, `internal/screens/debt_coach.go` | Native debt preparation/plan tests and `internal/screens/debt_loans_native_wasm_test.go` |
 | Recurring agenda | `internal/recurringview/agenda.go`, `internal/screens/recurring_agenda.go` | Native agenda tests and `internal/screens/recurring_agenda_unavailable_host_wasm_test.go` |
 | Custom fields | `internal/customfields/formvalues.go`, `internal/customfields/customfields.go`, `internal/screens/customfields.go` | Native custom-fields tests and `internal/screens/customfield_parse_wasm_test.go` |
@@ -142,9 +142,8 @@ The injected `SyncView` seam is transport wiring, not a missing financial model.
 
 Categories period usage is prepared by `categoryview.PreparePeriod`; Rules coverage,
 counts and conflict facts come from `rules.SummarizeCoverage`. Earlier claims that
-these calculations remain assembled in their screen renderers are stale. Planning's
-string parsing is a typed input adapter to `planningmodel.Prepare`, not forecast
-arithmetic in markup.
+these calculations remain assembled in their screen renderers are stale. Planning
+shows the answers of the planning kernel and works nothing out in markup.
 
 ## Performance evidence limits
 
