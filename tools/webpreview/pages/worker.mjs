@@ -413,7 +413,7 @@ test("a program that does not come without a network is no failure", async (w) =
   w.site.down = true;
   const page = await w.context.newPage();
   await page.goto(w.site.url);
-  await page.waitForFunction(() => document.getElementById("app")?.textContent.startsWith("CashFlux could not start"));
+  await page.getByText("CashFlux could not start").waitFor(); // on the screen, not only in the page
   same([await note(look, "/chosen"), await note(look, "/before"), await note(look, "/bad")], ["cashflux-web-new-5", "cashflux-web-new-1", ""], "the note");
   w.site.down = false;
   await page.reload();
