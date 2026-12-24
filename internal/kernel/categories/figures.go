@@ -241,7 +241,11 @@ func (b *books) lookback() (*lookback.Book, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	book, err := kernelread.Lookback(b.r, b.today, lookback.Asked{})
+	links, err := kernel.List(b.r, kernel.TxnLinks)
+	if err != nil {
+		return nil, "", err
+	}
+	book, err := lookback.New(b.transactions, links, kernelread.Rates(household), b.today, lookback.Asked{})
 	return book, household.BaseCurrency, err
 }
 

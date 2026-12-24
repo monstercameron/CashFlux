@@ -7,11 +7,47 @@ import (
 	"context"
 	"slices"
 
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 )
 
 func (s service) Missing(ctx context.Context) ([]MissingRef, error) {
-	return query(ctx, s, func(b *books) ([]MissingRef, error) {
+	return kernel.Query(ctx, s.k, func(r kernel.Reader) ([]MissingRef, error) {
+		b := &books{r: r, today: dateutil.DayStart(s.k.Now()), rows: map[string]int{}}
+		all, err := kernel.List(r, kernel.Categories)
+		if err != nil {
+			return nil, err
+		}
+		b.nest(all)
+		uses, err := b.uses()
+		if err != nil {
+			return nil, err
+		}
+		needRows := false
+		for id, list := range uses {
+			if b.exists(id) {
+				continue
+			}
+			for _, use := range list {
+				if safePlace(use.Kind) != nil {
+					needRows = true
+					break
+				}
+			}
+			if needRows {
+				break
+			}
+		}
+		if needRows {
+			if b.transactions, err = kernel.List(r, kernel.Transactions); err != nil {
+				return nil, err
+			}
+			for _, t := range b.transactions {
+				for _, id := range named(t) {
+					b.rows[id]++
+				}
+			}
+		}
 		return b.missing()
 	})
 }

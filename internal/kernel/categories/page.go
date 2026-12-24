@@ -133,6 +133,35 @@ func (b *books) view(ask View) (*viewed, error) {
 	return v, nil
 }
 
+// singleView computes figures only for id's subtree (used by Category drawer opens).
+func (b *books) singleView(id string) (*viewed, error) {
+	book, base, err := b.lookback()
+	if err != nil {
+		return nil, err
+	}
+	f, err := b.during(book, base, b.since(), b.today)
+	if err != nil {
+		return nil, err
+	}
+	inSubtree := make(map[string]bool)
+	for _, sub := range b.within(id) {
+		inSubtree[sub] = true
+	}
+	last := map[string]time.Time{}
+	for _, t := range b.transactions {
+		day := dateutil.CalendarDayUTC(t.Date)
+		if day.After(b.today) {
+			continue
+		}
+		for _, cid := range filed(t) {
+			if inSubtree[cid] && day.After(last[cid]) {
+				last[cid] = day
+			}
+		}
+	}
+	return &viewed{figures: f, last: last, maxLast: map[string]time.Time{}, found: map[string]bool{}, shownMap: map[string]bool{}, same: b.same()}, nil
+}
+
 // shows reports whether a category is in the list: the search finds it, something it is in, or
 // something in it.
 func (v *viewed) shows(id string) bool {
@@ -256,7 +285,7 @@ func (s service) Category(ctx context.Context, id string) (Details, error) {
 		if !b.exists(id) {
 			return Details{}, kernel.ErrNotFound
 		}
-		v, err := b.view(View{})
+		v, err := b.singleView(id)
 		if err != nil {
 			return Details{}, err
 		}
