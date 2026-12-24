@@ -7,11 +7,13 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/integrity"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 )
 
 // Safety adds what the household's records say to what the device knows.
@@ -34,7 +36,8 @@ func (s service) Checks(ctx context.Context) ([]Finding, error) {
 	if err != nil {
 		return nil, err
 	}
-	records, err := kernel.Query(ctx, s.k, check)
+	today := dateutil.DayStart(s.k.Now())
+	records, err := kernel.Query(ctx, s.k, func(r kernel.Reader) ([]Finding, error) { return check(r, today) })
 	return append(records, files...), err
 }
 
@@ -78,8 +81,8 @@ func (f *findings) add(kind FindingKind, what, name, href string) {
 }
 
 // check looks through the records. One that is missing is found once for all that point to it.
-func check(r kernel.Reader) ([]Finding, error) {
-	accounts, err := kernel.List(r, kernel.Accounts)
+func check(r kernel.Reader, today time.Time) ([]Finding, error) {
+	books, err := kernelread.Books(r, today)
 	if err != nil {
 		return nil, err
 	}
@@ -91,22 +94,10 @@ func check(r kernel.Reader) ([]Finding, error) {
 	if err != nil {
 		return nil, err
 	}
-	transactions, err := kernel.List(r, kernel.Transactions)
-	if err != nil {
-		return nil, err
-	}
-	budgets, err := kernel.List(r, kernel.Budgets)
-	if err != nil {
-		return nil, err
-	}
-	goals, err := kernel.List(r, kernel.Goals)
-	if err != nil {
-		return nil, err
-	}
-	account, category, member := ids(accounts, func(v domain.Account) string { return v.ID }),
+	account, category, member := ids(books.Accounts, func(v domain.Account) string { return v.ID }),
 		ids(categories, func(v domain.Category) string { return v.ID }), ids(members, func(v domain.Member) string { return v.ID })
 	found := findings{all: make(map[string]*Finding)}
-	for _, t := range transactions {
+	for _, t := range books.Transactions {
 		name := cmp.Or(strings.TrimSpace(t.Payee), t.Desc)
 		if !account[t.AccountID] {
 			found.add(FindingNoAccount, t.AccountID, name, "/transactions")
@@ -122,24 +113,27 @@ func check(r kernel.Reader) ([]Finding, error) {
 			}
 		}
 	}
-	for _, each := range integrity.Run(integrity.Input{Accounts: accounts, Transactions: transactions}) {
-		if each.Check == integrity.CheckTransferOrphan {
+	for _, each := range integrity.Run(books) {
+		switch each.Check {
+		case integrity.CheckTransferOrphan:
 			found.add(FindingHalf, each.EntityID, each.Name, "/transactions")
+		case integrity.CheckPaidTwice:
+			found.add(FindingPaidTwice, occurrenceItem(each.EntityID), each.Name, "/recurring")
 		}
 	}
-	for _, a := range accounts {
+	for _, a := range books.Accounts {
 		if belongs(a.OwnerID) && !member[a.OwnerID] {
 			found.add(FindingNoMember, a.OwnerID, a.Name, "/accounts")
 		}
 		unnamed(&found, a.ID, a.Name, "/accounts")
 	}
-	for _, b := range budgets {
+	for _, b := range books.Budgets {
 		if !b.IsSaving() && len(b.TrackedTags) == 0 && !category[b.CategoryID] && !slices.ContainsFunc(b.CategoryIDs, func(id string) bool { return category[id] }) {
 			found.add(FindingEmptyBudget, b.ID, b.Name, "/budgets")
 		}
 		unnamed(&found, b.ID, b.Name, "/budgets")
 	}
-	for _, g := range goals {
+	for _, g := range books.Goals {
 		unnamed(&found, g.ID, g.Name, "/goals")
 	}
 	for _, c := range categories {
@@ -150,6 +144,14 @@ func check(r kernel.Reader) ([]Finding, error) {
 		out = append(out, *found.all[id])
 	}
 	return out, nil
+}
+
+// occurrenceItem returns the recurring item id of an occurrence key ("id|yyyy-mm-dd").
+func occurrenceItem(entityID string) string {
+	if at := strings.LastIndex(entityID, "|"); at > 0 {
+		return entityID[:at]
+	}
+	return entityID
 }
 
 func unnamed(found *findings, id, name, href string) {

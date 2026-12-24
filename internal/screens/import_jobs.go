@@ -141,12 +141,12 @@ func (c *documentsController) startAI(send func(aiprovider.Service, func(string,
 
 func (c *documentsController) disclosure() string {
 	if c.aiSource() == "categories" {
-		return uistate.T("imb.disclosureCategories", c.aiModel)
+		return uistate.T("imb.disclosureCategories", uistate.AIServiceOf(false), c.aiModel)
 	}
 	if c.byServer() {
 		return uistate.T("imb.disclosureProxy", c.pr.ServerURL, c.aiModel)
 	}
-	return uistate.T("imb.disclosureDirect", c.aiModel)
+	return uistate.T("imb.disclosureDirect", uistate.AIServiceOf(false), c.aiModel)
 }
 
 // byServer reports whether the household's server is asked. The dialog and the request go by it.
@@ -204,7 +204,7 @@ func (c *documentsController) requestExtraction(source string) {
 		switch source {
 		case "receipt":
 			if c.useBackendAI {
-				return ai.SendProxyStructuredVisionChat(service, c.pr.ServerURL, uistate.EffectiveServerToken(c.pr.ServerToken), c.aiModel, system, "Extract the receipt lines.", data, 0, "transactions", schema, result, fail)
+				return ai.SendProxyStructuredVisionChat(service, c.pr.ServerURL, uistate.EffectiveServerToken(c.pr.ServerURL, c.pr.ServerToken), c.aiModel, system, "Extract the receipt lines.", data, 0, "transactions", schema, result, fail)
 			}
 			return ai.SendStructuredVisionChatWithOptions(service, apiKey, c.aiModel, system, "Extract the receipt lines.", data, opts, "transactions", schema, result, fail)
 		case "pdf":
@@ -219,7 +219,7 @@ func (c *documentsController) requestExtraction(source string) {
 				return func() {}
 			}
 			if c.useBackendAI {
-				return importProxyStatementChat(service, c.pr.ServerURL, uistate.EffectiveServerToken(c.pr.ServerToken), c.aiModel, messages, opts.Temperature, result, fail)
+				return importProxyStatementChat(service, c.pr.ServerURL, uistate.EffectiveServerToken(c.pr.ServerURL, c.pr.ServerToken), c.aiModel, messages, opts.Temperature, result, fail)
 			}
 			return ai.SendStructuredChat(service, apiKey, c.aiModel, messages, opts, "transactions", schema, result, fail)
 		}

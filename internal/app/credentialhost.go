@@ -299,20 +299,5 @@ func clipboardWriteSecret(secret string) {
 	}()
 }
 
-// promptReauth asks for the app passcode and calls onOK only when it is correct. The prompt uses
-// the shared dialog, so onOK runs inside the click that confirms the passcode. That keeps the
-// user activation the clipboard needs. A wrong passcode posts a notice and asks again, and
-// cancelling copies nothing.
-func promptReauth(onOK func()) {
-	uistate.PromptSecret(uistate.T("creds.reauthTitle"), func(ok bool, entered string) {
-		if !ok {
-			return
-		}
-		if !loadAppLock().Verify(strings.TrimSpace(entered)) {
-			uistate.PostNotice(uistate.T("creds.reauthWrong"), true)
-			promptReauth(onOK)
-			return
-		}
-		onOK()
-	})
-}
+// promptReauth asks for the app passcode before a password is copied.
+func promptReauth(onOK func()) { askPasscode(uistate.T("creds.reauthTitle"), onOK) }

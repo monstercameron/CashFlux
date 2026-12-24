@@ -6,7 +6,9 @@ package app
 
 import (
 	"context"
+	"errors"
 	"syscall/js"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/backendrpc"
 	"github.com/monstercameron/CashFlux/internal/prefs"
@@ -17,74 +19,84 @@ import (
 // for this visitor rather than typed by them.
 const handoffParam = "activate"
 
-// TryActivationHandoff signs this device in from an activation code supplied in the
-// page URL, then strips it. It is the client half of "open CashFlux from the admin
-// console and just be signed in": the console mints a code against its own
-// authenticated session and navigates here with it, so the operator never types a
-// credential to reach their own data.
+// TryActivationHandoff offers to sign this device in with an activation code from the page URL. It is the
+// client half of opening CashFlux from the admin console: the console mints a code in its own signed-in
+// session and comes here with it, so that nobody has to type it.
 //
-// Three properties make putting a code in a URL acceptable here, and all three are
-// load-bearing:
+// Anybody can send such a link, so the code only leads to a question. Before the person says yes the code
+// goes nowhere, no server is asked and nothing is saved. It leaves the address bar as soon as it is read,
+// so that it is not in the history of this page, and it works once and for a few minutes.
 //
-//   - the code is single-use and expires in minutes, so a copy in shell history or
-//     a bookmark is worthless almost immediately;
-//   - it is removed from the address bar via replaceState the moment it is read, so
-//     it never enters this page's session history;
-//   - it grants no more than typing the same six digits into Settings would.
-//
-// A device that already has a session ignores the parameter entirely — arriving
-// with a code must never silently re-key a working client onto a different account.
+// A device that is signed in ignores the code: a link must never move it to another account.
 func TryActivationHandoff() {
 	code := handoffCodeFromURL()
 	if code == "" {
 		return
 	}
 	stripHandoffParam()
-
-	pr := uistate.LoadPrefs().Normalize()
-	// Ask the SESSION, not preferences. A device paired by approval or by an
-	// earlier code holds a rotating access token and an EMPTY prefs.ServerToken,
-	// so the prefs-only check could not see the very sessions this guard exists
-	// to protect — and an activation link would silently re-key a working client
-	// onto a different account, which is precisely the duplicate-account shape
-	// these tickets came from (2026-08-18).
-	if uistate.Session(pr.ServerToken).Present() {
-		return // already signed in; the code simply goes unused and expires
+	if signedInForHandoff() {
+		return
 	}
+	go askHandoff(code, currentPageOrigin())
+}
 
-	go func() {
-		ctx := context.Background()
-		// Same-origin by construction: the code came from the page's own URL, so the
-		// server that minted it is the one serving this app.
-		origin := currentPageOrigin()
-		var out backendrpc.TokenPairResponse
-		if err := invokeWorkerRPC(ctx, origin, "refresh", backendrpc.MethodAuthRedeemPairingCode, backendrpc.RedeemPairingCodeRequest{
-			PairingCode:    code,
-			DeviceLabel:    customSyncDeviceLabel(),
-			IdempotencyKey: newIdempotencyKey(),
-		}, &out); err != nil {
-			logSyncError("activation handoff redeem failed", err)
+// signedInForHandoff asks the session and not the preferences, because a paired device has no token there.
+func signedInForHandoff() bool {
+	pr := uistate.LoadPrefs().Normalize()
+	return uistate.Session(pr.ServerURL, pr.ServerToken).Present()
+}
+
+// askHandoff asks whether to sign in to the server at origin, and does it after a yes. The origin is that
+// of this page, since the code came with its address.
+func askHandoff(code, origin string) {
+	for tries := 0; !uistate.DialogReady(); tries++ {
+		if tries == 100 {
+			logSyncError("activation link", errors.New("the question could not be shown"))
 			return
 		}
+		time.Sleep(100 * time.Millisecond)
+	}
+	lines := []string{uistate.T("authCards.linkAsks"), uistate.T("authCards.linkSyncs")}
+	if !uistate.SampleActive() && !householdEmpty() {
+		lines = append(lines, uistate.T("authCards.linkHousehold"))
+	}
+	if before := uistate.LoadPrefs().Normalize().ServerURL; before != "" && normalizedBackendEndpoint(before) != normalizedBackendEndpoint(origin) {
+		lines = append(lines, uistate.T("authCards.linkBefore", before))
+	}
+	uistate.ConfirmModalList(uistate.T("authCards.linkQuestion", origin), lines, uistate.T("authCards.linkYes"), func(ok bool) {
+		// Another window may have signed in while the question was open.
+		if ok && !signedInForHandoff() {
+			go redeemHandoff(code, origin)
+		}
+	})
+}
 
-		// Persist through the same path every other sign-in uses, so the token
-		// lifecycle, the watch and the first pull all behave identically to a code
-		// typed by hand. The server URL is set explicitly because a device arriving
-		// this way may never have had one.
-		p := uistate.LoadPrefs().Normalize()
-		p.ServerURL = origin
-		p.ServerMode = prefs.ServerSelfHosted
-		p.ServerToken, p.ServerCSRF = "", ""
-		p.BackendDisabled = false
-		persistAuthSessionWithCommitThen(p, origin, out, true, commitCapturedAuthPreferences, func(err error) {
-			if err != nil {
-				logSyncError("activation handoff sign-in could not be saved", err)
-				uistate.PostNotice(uistate.T("bv6d1.signInSaveFailed"), true)
-				return
-			}
-			uistate.PostNotice(uistate.T("authCards.activated"), false)
-		})
-	}()
+// redeemHandoff signs this device in with the code, through the same path as every other sign-in, so that
+// the tokens, the watch and the first pull behave like after a code typed by hand.
+func redeemHandoff(code, origin string) {
+	var out backendrpc.TokenPairResponse
+	if err := invokeWorkerRPC(context.Background(), origin, "refresh", backendrpc.MethodAuthRedeemPairingCode, backendrpc.RedeemPairingCodeRequest{
+		PairingCode:    code,
+		DeviceLabel:    customSyncDeviceLabel(),
+		IdempotencyKey: newIdempotencyKey(),
+	}, &out); err != nil {
+		logSyncError("activation handoff redeem failed", err)
+		uistate.PostNotice(uistate.T("authCards.linkUsed"), true)
+		return
+	}
+	p := uistate.LoadPrefs().Normalize()
+	p.ServerURL = origin
+	p.ServerMode = prefs.ServerSelfHosted
+	p.ServerToken, p.ServerCSRF = "", ""
+	p.BackendDisabled = false
+	persistAuthSessionWithCommitThen(p, origin, out, true, commitCapturedAuthPreferences, func(err error) {
+		if err != nil {
+			logSyncError("activation handoff sign-in could not be saved", err)
+			uistate.PostNotice(uistate.T("bv6d1.signInSaveFailed"), true)
+			return
+		}
+		uistate.PostNotice(uistate.T("authCards.activated"), false)
+	})
 }
 
 // handoffCodeFromURL reads the activation code from the query string, returning ""

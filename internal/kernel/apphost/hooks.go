@@ -44,7 +44,8 @@ import (
 
 // reactions returns every area's reactions in the order they run. Each runs once and sees what
 // the ones before it staged, so a transaction is categorised before bills, funds, budgets and
-// tasks look at it, and workflows and notifications see the finished result.
+// tasks look at it, and workflows and notifications see the finished result. Documents come last,
+// because they sum up what an import added, with what workflows did to it. They change no transaction.
 func reactions() []kernel.Hook {
 	return slices.Concat(
 		rules.Reactions(),
@@ -52,7 +53,6 @@ func reactions() []kernel.Hook {
 		duplicates.Reactions(),
 		accounts.Reactions(),
 		categories.Reactions(),
-		documents.Reactions(),
 		recurring.Reactions(),
 		goals.Reactions(),
 		debt.Reactions(),
@@ -81,6 +81,7 @@ func reactions() []kernel.Hook {
 		activity.Reactions(),
 		notifications.Reactions(),
 		workflows.Reactions(),
+		documents.Reactions(),
 	)
 }
 

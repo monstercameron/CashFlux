@@ -55,6 +55,10 @@ type Options struct {
 	Again func(ctx context.Context)
 	// Saved hears that changes that commands made are on the device now. It must not call the Keeper.
 	Saved func()
+	// Ready returns when this window may write, and with an error only when ctx ends before. A version that
+	// was just installed writes nothing before its start is noted, so that the one before can still come
+	// back. Nil means that it may write at once.
+	Ready func(ctx context.Context) error
 	Log   *slog.Logger
 }
 
@@ -76,6 +80,7 @@ type Keeper struct {
 	first   time.Time
 	stop    func() // the save that waits, or nil
 	tries   int    // failed saves in a row
+	lacks   bool   // see Lacks
 	telling sync.Mutex
 }
 
@@ -98,7 +103,7 @@ func New(place *Place, o Options) *Keeper {
 	if o.Log == nil {
 		o.Log = slog.New(slog.DiscardHandler)
 	}
-	place.now = o.Now
+	place.now, place.begin = o.Now, o.Ready
 	return &Keeper{place: place, o: o, status: settings.SavingStatus{State: settings.SavingUnopened, Trouble: settings.TroubleUnread}}
 }
 
@@ -110,6 +115,9 @@ func (k *Keeper) Open(ctx context.Context, home Household) (bool, error) {
 	k.turn.Lock()
 	defer k.turn.Unlock()
 	k.home = home
+	k.mu.Lock()
+	k.lacks = false
+	k.mu.Unlock()
 	seen, err := k.place.Open(ctx)
 	if err == nil && seen.Dataset != nil && k.holds() {
 		return false, fmt.Errorf("keep: open the household: %w", ErrUnsaved)
@@ -128,11 +136,22 @@ func (k *Keeper) Open(ctx context.Context, home Household) (bool, error) {
 	k.place.Take(seen)
 	k.set(func() {
 		k.clean(through)
-		if seen.Dataset == nil {
-			k.plan(0) // what the window shows, if that is anything
+		k.lacks = seen.lacks
+		if seen.Dataset == nil || seen.broken != nil {
+			k.plan(0) // what the window shows, if that is anything, or the repair
 		}
 	})
 	return seen.Dataset != nil, nil
+}
+
+// Lacks reports whether the household was damaged when Open read it, and something that was saved may be
+// missing in what this window shows. It is false after a repair that has everything, and true when nobody
+// can tell. With Options.Ready nothing of the damaged household is written over before that returns, so
+// another version may still read more of it. Tell hears of Open when this is known already.
+func (k *Keeper) Lacks() bool {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return k.lacks
 }
 
 // errUnusable means that the household was read and the window cannot show it.
@@ -188,6 +207,9 @@ func (k *Keeper) StartOver(ctx context.Context) error {
 		return nil
 	case status.Trouble != settings.TroubleDamaged:
 		return ErrClosed
+	}
+	if err := k.place.await(ctx); err != nil {
+		return err
 	}
 	through := k.count()
 	if err := k.home.Hand(ctx, func(dataset []byte) error { return k.place.StartOver(ctx, dataset) }); err != nil {
@@ -259,6 +281,9 @@ func (k *Keeper) plan(wait time.Duration) {
 // Save saves now what is not saved. While another save runs it waits, and then saves what came after.
 // The app also calls it from time to time, for changes that no command has made.
 func (k *Keeper) Save(ctx context.Context) error {
+	if err := k.await(ctx); err != nil {
+		return err
+	}
 	k.turn.Lock()
 	defer k.turn.Unlock()
 	return k.save(ctx)
@@ -268,6 +293,9 @@ func (k *Keeper) Save(ctx context.Context) error {
 // changes meanwhile is saved afterwards. It is for Place.ChangeLock, and fails with ErrUnsaved when this
 // window may not save.
 func (k *Keeper) Alone(ctx context.Context, do func() error) error {
+	if err := k.await(ctx); err != nil {
+		return err
+	}
 	k.turn.Lock()
 	defer k.turn.Unlock()
 	if err := k.save(ctx); err != nil {
@@ -352,11 +380,20 @@ func trouble(err error) settings.Trouble {
 	return settings.TroubleOther
 }
 
-// problem returns the code of the problem that the household gives when it is not saved, or "".
+// problem returns the code of the problem that the household gives when it is not saved, or "". The Place
+// itself says it with an error.
 func problem(err error) string {
 	var invalid *kernel.InvalidError
 	if errors.As(err, &invalid) && len(invalid.Problems) > 0 {
 		return invalid.Problems[0].Code
+	}
+	switch {
+	case errors.Is(err, device.ErrElsewhere):
+		return device.ProblemElsewhere
+	case errors.Is(err, device.ErrNoRoom):
+		return settings.ProblemNoRoom
+	case errors.Is(err, device.ErrRefused):
+		return device.ProblemRefused
 	}
 	return ""
 }

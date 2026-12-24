@@ -38,8 +38,8 @@ import (
 // keepsHousehold makes the app open and save the household of this browser, which is that of the current
 // app. Without it the app shows the sample household and forgets everything when the window closes.
 //
-// Before it is set, the contents of files have to be kept on the device as well, and what this version writes
-// must be refused by versions that would drop a part of it (store.SchemaVersion).
+// Before it is set, what this version writes must be refused by versions that would drop a part of it
+// (store.SchemaVersion) and the remaining saving-switch checks must be green.
 const keepsHousehold = false
 
 func main() {
@@ -78,13 +78,22 @@ func run() error {
 	var here *device.Device
 	var own *routines.Routines
 	var errands func(context.Context) error
+	var files kernel.Files = artifactstore.NewMemoryFiles(state.ClockNow)
+	var save func(context.Context) error
 	if keepsHousehold {
 		browserstore.Init()
+		files = nil
+		if kept, err := browserdisk.OpenFiles(state.ClockNow); err != nil {
+			state.Log().Warn("file storage is unavailable; files cannot be kept on this device", "err", err)
+		} else {
+			files = kept
+		}
 		offer := rx.New(false)
 		place, status := keep.NewPlace(browserdisk.Disk{}, func(raw string) (string, error) { return passcode.Undo(raw) }), rx.New(settings.SavingStatus{State: settings.SavingUnopened, Trouble: settings.TroubleUnread})
 		keeper = keep.New(place, keep.Options{Tell: status.Set, Log: state.Log(), Again: func(context.Context) { own.Look() }, Saved: func() {
 			go offer.Set(here.LastingDue(context.Background()))
 		}})
+		save = keeper.Save
 		own = routines.New(routines.Options{
 			Saving: keeper, Locked: func() bool { return passcode.Locked() }, Translate: web.Translate, Log: state.Log(),
 			Errands: func(ctx context.Context) error { return errands(ctx) },
@@ -94,19 +103,21 @@ func run() error {
 		observers, devices.Drawer = append(observers, keeper, own), place
 		web.Saving = &saving.Options{Saving: keeper, Status: status.Get, Reload: browserdisk.Reload, Lasting: askLasting(&here, offer)}
 		devices.Lasting = browserdisk.Lasting
-		locked := rx.New(false)
-		passcode = newLock(state, place, keeper, commits, locked.Set)
+		locked, unsaved := rx.New(false), rx.New(false)
+		passcode = newLock(state, place, keeper, commits, locked.Set, unsaved.Set)
 		locked.Set(passcode.Locked())
 		place.WithKey(passcode)
-		devices.Lock, web.Gate = passcode, &gate.Options{Gate: passcode, Locked: locked.Get}
+		devices.Lock, web.Gate = passcode, &gate.Options{Gate: passcode, Locked: locked.Get, Unsaved: unsaved.Get, Left: passcode.Left, Stay: passcode.Back}
 	}
 	devices.Observers = observers
 	here = device.New(state, devices)
 	service.Follow(here) // before anything else is made, so that nothing can ask while no answer says "off"
 	host, err := apphost.New(state, apphost.Options{
 		Observers: observers,
-		Files:     artifactstore.NewMemoryFiles(state.ClockNow),
+		Files:     files,
+		Save:      save,
 		Settings:  here,
+		Device:    device.NewPeople(devices.Drawer),
 		AI:        service,
 	})
 	if err != nil {
@@ -141,8 +152,9 @@ func askLasting(here **device.Device, offer *rx.Signal[bool]) *saving.Lasting {
 	}
 }
 
-// newLock is the passcode of this browser. tell hears when it is asked for.
-func newLock(state *appstate.App, place *keep.Place, keeper *keep.Keeper, commits kernel.Observer, tell func(bool)) *lock.Lock {
+// newLock is the passcode of this browser. tell hears when it is asked for, and tellUnsaved when
+// locking kept unsaved changes in this window.
+func newLock(state *appstate.App, place *keep.Place, keeper *keep.Keeper, commits kernel.Observer, tell, tellUnsaved func(bool)) *lock.Lock {
 	box := &webbox.Box{}
 	return lock.New(lock.Options{
 		Place: place, Keeper: keeper, Vault: browserlock.Vault{Box: box}, Cipher: box, Tries: browserlock.Tries{},
@@ -154,7 +166,8 @@ func newLock(state *appstate.App, place *keep.Place, keeper *keep.Keeper, commit
 			}
 			return "", false
 		},
-		Copy: browserlock.Copy, Observers: []kernel.Observer{commits}, Tell: tell, Now: time.Now, Salt: browserlock.Salt,
+		Copy: browserlock.Copy, Observers: []kernel.Observer{commits}, Tell: tell, TellUnsaved: tellUnsaved,
+		Reload: browserdisk.Reload, NotifyLocked: browserlock.NotifyLocked, Now: time.Now, Salt: browserlock.Salt,
 	})
 }
 

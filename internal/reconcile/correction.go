@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -29,7 +30,7 @@ func Correction(booked, stated int64, c Convention) (int64, error) {
 
 // AdjustmentPrefix starts the id of the entry that makes an account match a statement. It tells
 // that entry apart from one somebody typed.
-const AdjustmentPrefix = "reconcile-adjust-"
+const AdjustmentPrefix = domain.AdjustmentPrefix
 
 // AdjustmentID is the id of such an entry for the id a form came up with.
 func AdjustmentID(id string) string {

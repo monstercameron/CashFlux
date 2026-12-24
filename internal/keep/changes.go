@@ -28,10 +28,12 @@ var _ device.Recorder = (*Place)(nil)
 func (p *Place) Add(changes []store.RecordChange) (bool, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
-	p.mu.Lock()
+	if err := p.lock(ctx); err != nil {
+		return false, err
+	}
 	defer p.mu.Unlock()
-	if !p.open {
-		return false, ErrClosed
+	if err := p.mend(ctx); err != nil {
+		return false, refusal(err)
 	}
 	if err := p.rebase(ctx); err != nil {
 		return false, err
@@ -100,6 +102,12 @@ func (p *Place) Long() bool {
 // Tidy writes the household whole when many changes lie beside it, so that it opens quickly the next time.
 // It takes long for a large one. The app calls it when nobody looks at the window.
 func (k *Keeper) Tidy(ctx context.Context) error {
+	if !k.place.Long() {
+		return nil
+	}
+	if err := k.place.await(ctx); err != nil {
+		return err
+	}
 	k.turn.Lock()
 	defer k.turn.Unlock()
 	if k.Status().State != settings.SavingQuiet || !k.place.Long() {

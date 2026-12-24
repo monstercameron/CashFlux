@@ -87,7 +87,7 @@ func TestAPublishedMortgage(t *testing.T) {
 	if n := len(loan.Balances); n != 31 || loan.Balances[0] != (loans.DayAmount{Day: on(6, 20), Amount: usd(162000_00)}) || !loan.Balances[30].Amount.IsZero() {
 		t.Errorf("%d balances", n)
 	}
-	if len(loan.FasterBalances) != 0 || loan.Chosen != nil || loan.Place != 0 || len(loan.Stops) < 2 || len(loan.Stops) > 12 || loan.Stops[0].Effect != loans.Cheaper || !loan.Stops[0].Saves.IsZero() {
+	if loan.Chosen != nil || loan.Place != 0 || len(loan.Stops) < 2 || len(loan.Stops) > 12 || loan.Stops[0].Effect != loans.Cheaper || !loan.Stops[0].Saves.IsZero() {
 		t.Errorf("stops %+v", loan.Stops)
 	}
 	left, interest := int64(162000_00), int64(0)
@@ -123,7 +123,7 @@ func TestAnExtraAmount(t *testing.T) {
 	if at := got.Stops; at[got.Place].Extra.Amount > 51_67 || at[got.Place+1].Extra.Amount <= 51_67 {
 		t.Errorf("place %d of %+v", got.Place, at)
 	}
-	if n := len(got.FasterBalances); n == 0 || n >= len(got.Balances) || !got.FasterBalances[n-1].Amount.IsZero() || len(got.Balances) != got.Facts.Left+1 {
+	if n := len(c.Balances); n == 0 || n >= len(got.Balances) || !c.Balances[n-1].Amount.IsZero() || len(got.Balances) != got.Facts.Left+1 {
 		t.Errorf("%d and %d balances", n, len(got.Balances))
 	}
 	for i, stop := range append(got.Stops, *c) {
@@ -131,7 +131,7 @@ func TestAnExtraAmount(t *testing.T) {
 			t.Errorf("stop %d of %v goes along %+v", i, stop.Extra, stop.Balances)
 		}
 	}
-	if !reflect.DeepEqual(got.FasterBalances, c.Balances) || !reflect.DeepEqual(got.Stops[0].Balances, got.Balances) {
+	if !reflect.DeepEqual(got.Stops[0].Balances, got.Balances) {
 		t.Error("the same amount has two pictures")
 	}
 	// $16,200.00 at 7.4 % cost $99.90 in the first month. The extra amount does not change this.
@@ -150,7 +150,7 @@ func TestAnExtraAmount(t *testing.T) {
 		t.Errorf("more than is owed: %+v", all)
 	}
 	for _, unclear := range []string{"0", "-5", "lots", "1.234", "90000000000000000000"} {
-		if got := page(t, api, loans.View{Extra: unclear}).Loan; got.Chosen != nil || len(got.FasterBalances) != 0 {
+		if got := page(t, api, loans.View{Extra: unclear}).Loan; got.Chosen != nil {
 			t.Errorf("%q is %+v", unclear, got.Chosen)
 		}
 	}
@@ -173,7 +173,7 @@ func TestWhatIsSaidAboutOneLoan(t *testing.T) {
 			}},
 		"never without the extra": {loan: never, extra: "500", want: loans.Answer{Case: loans.NeverEnds, Loan: "Car loan", Payment: usd(99_90), MonthInterest: usd(99_90)},
 			check: func(l *loans.Loan) bool {
-				return l.Chosen.Effect == loans.EndsNow && l.Chosen.Interest.IsPositive() && l.Chosen.Saves.IsZero() && len(l.FasterBalances) > 0 && len(l.Years) > 0
+				return l.Chosen.Effect == loans.EndsNow && l.Chosen.Interest.IsPositive() && l.Chosen.Saves.IsZero() && len(l.Chosen.Balances) > 0 && len(l.Years) > 0
 			}},
 		"no rate": {loan: with(carLoan(), func(a *domain.Account) { a.InterestRateAPR = nil }), want: loans.Answer{Case: loans.NeedsRate, Loan: "Car loan"},
 			check: func(l *loans.Loan) bool {
@@ -501,4 +501,27 @@ func problems(t *testing.T, api loans.API, edit loans.Edit) []kernel.Problem {
 		t.Fatalf("%v is no list of problems", err)
 	}
 	return invalid.Problems
+}
+
+func TestEmptyHousehold(t *testing.T) {
+	f := kerneltest.New(t)
+	f.Clock.Set(time.Date(2026, 6, 20, 12, 0, 0, 0, time.UTC))
+	api := loans.New(f.Kernel)
+	got := page(t, api, loans.View{})
+	if !got.Today.Equal(on(6, 20)) || !got.CanEdit || got.CanPay || got.Answer.Case != "" || len(got.Loans) != 0 || len(got.PaidOff) != 0 || got.Loan != nil || got.Gone || got.Owed.Amount != usd(0) {
+		t.Errorf("owner: %+v", got)
+	}
+	if _, err := api.Form(t.Context(), "any"); !errors.Is(err, kernel.ErrNotFound) {
+		t.Errorf("form: %v", err)
+	}
+	if _, err := api.SetTerms(t.Context(), loans.Edit{Terms: loans.Terms{AccountID: "any"}}); !errors.Is(err, kernel.ErrNotFound) {
+		t.Errorf("set terms: %v", err)
+	}
+	f.Identity.Become(domain.RoleViewer)
+	if got := page(t, api, loans.View{}); got.CanEdit || got.CanPay {
+		t.Errorf("viewer: %+v", got)
+	}
+	if _, err := api.SetTerms(t.Context(), loans.Edit{Terms: loans.Terms{AccountID: "any"}}); !errors.Is(err, kernel.ErrForbidden) {
+		t.Errorf("viewer set terms: %v", err)
+	}
 }

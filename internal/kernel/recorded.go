@@ -36,7 +36,7 @@ var recorded = map[string]parts{
 	"institutions":       {name: "name", kept: "id color icon supportPhone supportUrl note"},
 	"balance_snapshots":  {kept: "id accountId balanceMinor currency asOf debtMark"},
 	"categories":         {name: "name", kept: "id kind color parentId deductible taxLine categoryClass custom"},
-	"transactions":       {name: "payee desc", kept: "id accountId date categoryId amount splits transferAccountId transferGroupId cleared clearedAt tags memberIds memberId sourceDocId source attachments custom reviewed excludeFromReports balanceCheckpointAt note holdingId goalId billAccountId subscriptionName debtMark"},
+	"transactions":       {name: "payee desc", kept: "id accountId date categoryId amount splits transferAccountId transferGroupId cleared clearedAt tags memberIds memberId sourceDocId source attachments custom reviewed filing excludeFromReports balanceCheckpointAt note holdingId goalId billAccountId subscriptionName debtMark"},
 	"txnlinks":           {kept: "id kind txnIds amount note enteredTotal recurringId occurrenceDate eventId createdAt"},
 	"payeealiases":       {name: "display", kept: "id rawPayee createdAt history"},
 	"rules":              {name: "RenameDesc Match", kept: "ID SetCategoryID SetTags SetBillAccountID SetMemberID SetReviewed SetExcludeFromReports Order Conditions HitCount LastRunAt"},
@@ -166,6 +166,7 @@ var recordedValues = map[string]parts{
 	"cashflux:import-wip":           allView,
 	"workflow-errand:":              allView, // how far the app got with work a workflow asked for
 	"workflow-handled:":             allView, // the days a workflow is done with, also when its work is taken back
+	"transactions:old-filed":        allView, // that old payments got their category, also when that is taken back
 	"workflow-bills":                allView, // until when bills that book themselves were looked at
 	"cashflux:networth:config":      allView,
 	"cashflux:networth-view":        allView,

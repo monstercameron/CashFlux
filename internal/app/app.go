@@ -264,7 +264,14 @@ func Run() {
 				ContentKey: contentKey,
 				View:       route.View,
 			})
-			return ui.CreateElement(HostedAuthGate, HostedAuthGateProps{Content: content})
+			var publicContent ui.Node
+			if isHostedPublicRoute(route.Path) {
+				publicContent = ui.CreateElement(HostedPublicPage, HostedPublicPageProps{View: route.View})
+			}
+			return ui.CreateElement(HostedAuthGate, HostedAuthGateProps{
+				Content:       content,
+				PublicContent: publicContent,
+			})
 		})
 	}
 	// User-authored custom pages all ride one pattern route; the slug resolves the
@@ -378,7 +385,10 @@ func Run() {
 			ActivePath: "/about",
 			View:       screens.About,
 		})
-		return ui.CreateElement(HostedAuthGate, HostedAuthGateProps{Content: content})
+		return ui.CreateElement(HostedAuthGate, HostedAuthGateProps{
+			Content:       content,
+			PublicContent: ui.CreateElement(HostedPublicPage, HostedPublicPageProps{View: screens.About}),
+		})
 	})
 	// Unknown paths fall back to the dashboard, still inside the Shell.
 	r.Register("*", func(router.Attrs) *router.Element {
@@ -432,6 +442,7 @@ func Run() {
 	// it calls restartBackendSync itself when it lands, so ordering is safe either
 	// way — this call just gives it the earliest possible start.
 	TryActivationHandoff()
+	ShowPendingSignOutNotice()
 	// Sync starts AFTER the app has settled, not inline with boot.
 	//
 	// Everything above this line — the wasm instantiating, IndexedDB opening, the

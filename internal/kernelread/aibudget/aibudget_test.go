@@ -3,6 +3,8 @@
 package aibudget
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
 	"math"
 	"strings"
@@ -277,5 +279,114 @@ func TestReadCorruptOpenValueFails(t *testing.T) {
 		return Read(r, f.Now())
 	}); err == nil {
 		t.Fatal("Read succeeded with corrupt open value")
+	}
+}
+
+var errBoom = errors.New("storage failed")
+
+type failDisk struct {
+	kernel.Storage
+	left   int
+	failed bool
+}
+
+func (d *failDisk) step() error {
+	if d.left == 0 {
+		d.failed = true
+		return errBoom
+	}
+	d.left--
+	return nil
+}
+
+func (d *failDisk) List(ctx context.Context, at kernel.Version, table string) ([]kernel.Record, error) {
+	if err := d.step(); err != nil {
+		return nil, err
+	}
+	return d.Storage.List(ctx, at, table)
+}
+
+func (d *failDisk) Get(ctx context.Context, at kernel.Version, table, id string) (json.RawMessage, error) {
+	if table == "members" {
+		return d.Storage.Get(ctx, at, table, id)
+	}
+	if err := d.step(); err != nil {
+		return nil, err
+	}
+	return d.Storage.Get(ctx, at, table, id)
+}
+
+func TestErrorsAndStorageFailures(t *testing.T) {
+	if got := (&Refusal{Verdict: Reached}).Error(); !strings.Contains(got, string(Reached)) {
+		t.Fatalf("Refusal.Error() = %q", got)
+	}
+	if _, err := Billionths(math.NaN()); err == nil {
+		t.Fatal("Billionths(NaN) succeeded")
+	}
+
+	// Begin when monthly limit is already reached returns *Refusal(Reached).
+	f := kerneltest.New(t)
+	setCap(t, f, 0.05)
+	if err := doTx(t, f, func(tx *kernel.Tx) error {
+		return Book(tx, "import", 10, 50_000_000, true)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var ref *Refusal
+	if err := doTx(t, f, func(tx *kernel.Tx) error {
+		return Begin(tx, Request{ID: "after-cap", Feature: "import", AtMost: 1, Priced: true})
+	}); !errors.As(err, &ref) || ref.Verdict != Reached {
+		t.Fatalf("Begin at cap = %v, want *Refusal(Reached)", err)
+	}
+
+	// Storage read failures propagate cleanly in Read, Begin, End, and Book.
+	d := &failDisk{left: -1}
+	f2 := kerneltest.New(t, func(c *kernel.Config) { d.Storage, c.Storage = c.Storage, d })
+	setCap(t, f2, 1.00)
+	if err := doTx(t, f2, func(tx *kernel.Tx) error {
+		return Begin(tx, Request{ID: "stale", Feature: "import", AtMost: 10_000_000, Priced: true})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	f2.Clock.Set(f2.Now().Add(OpenFor + time.Minute))
+
+	for _, tc := range []struct {
+		name string
+		op   func() error
+	}{
+		{"read", func() error {
+			_, err := kernel.Query(t.Context(), f2.Kernel, func(r kernel.Reader) (Spending, error) { return Read(r, f2.Now()) })
+			return err
+		}},
+		{"begin", func() error {
+			return doTx(t, f2, func(tx *kernel.Tx) error {
+				return Begin(tx, Request{ID: "next", Feature: "import", AtMost: 10_000_000, Priced: true})
+			})
+		}},
+		{"end", func() error {
+			return doTx(t, f2, func(tx *kernel.Tx) error {
+				return End(tx, "next", Outcome{Reached: true, Tokens: 5, Cost: 5_000_000})
+			})
+		}},
+		{"book", func() error {
+			return doTx(t, f2, func(tx *kernel.Tx) error {
+				return Book(tx, "import", 5, 5_000_000, true)
+			})
+		}},
+	} {
+		for n := 0; ; n++ {
+			d.left, d.failed = n, false
+			err := tc.op()
+			d.left = -1
+			if !d.failed {
+				if err != nil {
+					t.Fatalf("%s failed without injected disk error: %v", tc.name, err)
+				}
+				break
+			}
+			if !errors.Is(err, errBoom) {
+				t.Fatalf("%s at read %d: got %v, want errBoom", tc.name, n, err)
+			}
+		}
 	}
 }

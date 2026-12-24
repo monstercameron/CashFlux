@@ -43,6 +43,7 @@ type example struct {
 	accounts   []accounts.Draft
 	pay, bills []recurring.Draft
 	people     []setup.Person
+	categories []setup.Starter
 	saves      bool
 	// spend takes the place of the simple sum of Spendable.
 	spend *dashboard.Spendable
@@ -88,12 +89,19 @@ func (e *example) Page(ctx context.Context, view setup.View) (setup.Page, error)
 			page.PaidFrom = append(page.PaidFrom, choice)
 		}
 	}
+	if len(e.categories) == 0 && page.CanEdit {
+		page.Starters = slices.Clone(starters)
+	}
 	page.Steps, page.Next = e.steps()
 	if !page.CanEdit {
 		page.Steps, page.Next = nil, ""
 	}
 	page.Ahead = []setup.FirstStep{setup.FirstTransaction, setup.FirstBudget, setup.FirstGoal}
 	return page, nil
+}
+
+var starters = []setup.Starter{
+	{Key: "salary", Name: "Salary", Income: true}, {Key: "groceries", Name: "Groceries"}, {Key: "eating-out", Name: "Eating out"}, {Key: "travel", Name: "Travel"},
 }
 
 func suggestion(languages []string) (string, setup.WeekStart) {
@@ -114,6 +122,7 @@ func (e *example) steps() ([]setup.StepState, setup.Step) {
 		{Step: setup.Accounts, Done: len(e.accounts) > 0, Count: len(e.accounts)},
 		{Step: setup.Bills, Done: len(e.bills) > 0, Count: len(e.bills)},
 		{Step: setup.Pay, Done: len(e.pay) > 0, Count: len(e.pay)},
+		{Step: setup.Categories, Done: len(e.categories) > 0, Count: len(e.categories)},
 		{Step: setup.People, Done: len(e.people) > 1, Count: len(e.people)},
 	}
 	var next setup.Step
@@ -266,7 +275,7 @@ func (e *example) StartOwn(_ context.Context, mark string) (kernel.Receipt, erro
 	return e.do(nil, func() {
 		e.own = setup.Own{}
 		e.sample, e.currency, e.skipped = false, "", map[setup.Step]bool{}
-		e.accounts, e.pay, e.bills, e.people = nil, nil, nil, nil
+		e.accounts, e.pay, e.bills, e.people, e.categories = nil, nil, nil, nil, nil
 	})
 }
 
@@ -320,6 +329,20 @@ func regularProblems(draft recurring.Draft) []kernel.Problem {
 		return []kernel.Problem{{Field: "amount", Code: recurring.ProblemAmount}}
 	}
 	return nil
+}
+
+// AddCategories refuses what the kernel refuses, as far as the page has to show it.
+func (e *example) AddCategories(_ context.Context, picked []setup.Starter) (kernel.Receipt, error) {
+	var problems []kernel.Problem
+	if len(picked) == 0 {
+		problems = append(problems, kernel.Problem{Code: setup.ProblemNoCategory})
+	}
+	for i, p := range picked {
+		if slices.ContainsFunc(picked[:i], func(other setup.Starter) bool { return other.Name == p.Name }) {
+			problems = append(problems, kernel.Problem{Field: p.Key, Code: setup.ProblemCategoryTwice, Args: []any{p.Name}})
+		}
+	}
+	return e.do(problems, func() { e.categories = slices.Clone(picked) })
 }
 
 func (e *example) AddPerson(_ context.Context, id, name string) (kernel.Receipt, error) {

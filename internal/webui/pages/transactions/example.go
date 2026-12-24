@@ -210,6 +210,13 @@ func (e *example) SavedAnswers(ctx context.Context, viewIDs []string, memberID s
 func (e *example) groupOf(by transactions.By, r transactions.Row) transactions.Group {
 	out := transactions.Group{ID: r.Day.Format(time.DateOnly), Day: r.Day, Total: kernel.Total{Amount: money.Zero("USD")}}
 	switch by {
+	case transactions.ByCategory, transactions.ByShop:
+		if r.Flow == transactions.Moved {
+			out.ID, out.Day = transactions.GroupTransfers, time.Time{}
+			return out
+		}
+	}
+	switch by {
 	case transactions.ByCategory:
 		out.ID, out.Name, out.Day = cmp.Or(r.CategoryID, transactions.None), r.Category, time.Time{}
 	case transactions.ByShop:

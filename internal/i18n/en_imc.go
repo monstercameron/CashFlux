@@ -6,7 +6,7 @@ package i18n
 var imcKeys = Catalog{
 	"imc.aiInvalidReply":            "The AI response could not be checked safely. Please try again or review the rows manually.",
 	"imc.aiNoValidRows":             "No receipt items had a valid amount in this transaction's currency. You can split it manually.",
-	"imc.smartPlusOpenAIDisclosure": "Smart+ sends the receipt image to OpenAI to read its line items. Nothing is added until you review and save the split.",
+	"imc.smartPlusOpenAIDisclosure": "Smart+ sends the receipt image to %s to read its line items. Nothing is added until you review and save the split.",
 	"imc.smartPlusServerDisclosure": "Smart+ sends the receipt image through your connected server for AI analysis. Nothing is added until you review and save the split.",
 }
 

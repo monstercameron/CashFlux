@@ -73,6 +73,9 @@ type Routines struct {
 	turn sync.Mutex
 	// stuck are the debts that could not be corrected. It belongs to whoever has the turn.
 	stuck map[string]bool
+	// unsynced and wait are what Options.Unsynced said when this turn began.
+	unsynced bool
+	wait     time.Duration
 
 	mu      sync.Mutex
 	host    *apphost.Host

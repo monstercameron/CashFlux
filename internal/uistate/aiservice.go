@@ -73,7 +73,7 @@ func (a *aiService) sender(talk aidesk.Talk, key string) aiservice.Sender {
 	return func(messages []ai.Message, tools []ai.Tool, piece func(string), done func(ai.Message, ai.Usage), failed func(ai.Failure)) func() {
 		pr, effort := CurrentPrefs().Normalize(), a.app.Settings().OpenAIReasoningEffort
 		if BackendAIActive(pr) {
-			return ai.SendProxyAnswerStreaming(talk.To, pr.ServerURL, EffectiveServerToken(pr.ServerToken), talk.Model, messages, 0, effort, tools, piece, done, failed)
+			return ai.SendProxyAnswerStreaming(talk.To, pr.ServerURL, EffectiveServerToken(pr.ServerURL, pr.ServerToken), talk.Model, messages, 0, effort, tools, piece, done, failed)
 		}
 		return ai.SendAnswerStreaming(talk.To, key, talk.Model, messages, 0, effort, tools, talk.Longest, piece, done, failed)
 	}
@@ -125,7 +125,7 @@ func (a *aiService) Send(ctx context.Context, job aidesk.Job) (aidesk.Reply, err
 		if !BackendAIActive(pr) {
 			return aiservice.AskFile(asked, done, failed)
 		}
-		token, warm := EffectiveServerToken(pr.ServerToken), asked.Options.Temperature
+		token, warm := EffectiveServerToken(pr.ServerURL, pr.ServerToken), asked.Options.Temperature
 		if asked.Picture != "" {
 			return ai.AskProxyAboutPicture(job.To, pr.ServerURL, token, model, asked.Instruction, asked.Text, asked.Picture, warm, asked.SchemaName, asked.Schema, done, failed)
 		}

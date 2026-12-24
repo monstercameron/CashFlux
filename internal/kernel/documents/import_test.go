@@ -346,6 +346,43 @@ func TestNothingIsLeftOfTwoImportsTakenBack(t *testing.T) {
 	}
 }
 
+// Something else that runs in the same command files what an import adds. That is no change by a person,
+// but what comes later is (#805).
+func TestWhatTheSameCommandDidIsNoChange(t *testing.T) {
+	h := newHome(t)
+	files := kernel.Hook{Name: "test.file", Tables: []string{kernel.Transactions.Table()}, Run: func(tx *kernel.Tx) error {
+		rows, err := kernel.Deltas(tx, kernel.Transactions)
+		for _, d := range rows {
+			if err == nil && d.Before == nil && d.After != nil {
+				d.After.CategoryID, d.After.Tags = "home", []string{"new"}
+				err = kernel.Put(tx, kernel.Transactions, *d.After)
+			}
+		}
+		return err
+	}}
+	k, err := kernel.New(kernel.Config{Storage: h.Store, Clock: h.Clock, Identity: h.Identity,
+		Reactions: append([]kernel.Hook{files}, Reactions()...), Invariants: Invariants(), VerifyReads: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.Kernel, h.s = k, newService(k, nil)
+	h.read("june", "checking", june)
+	h.add("june")
+	rent := h.details("june").Lines.New[0].TransactionID
+	if got := h.transaction(rent); got.CategoryID != "home" {
+		t.Fatalf("nothing filed it: %+v", got)
+	}
+	h.ok(h.s.TakeBack(t.Context(), "june", ChangedAsk))
+	h.want()
+
+	h.read("again", "checking", june)
+	h.add("again")
+	h.change(h.details("again").Lines.New[0].TransactionID, func(t *domain.Transaction) { t.CategoryID = "food" })
+	if _, err := h.s.TakeBack(t.Context(), "again", ChangedAsk); err == nil {
+		t.Error("a person changed one, and nobody asked")
+	}
+}
+
 // A payment was deleted, and a person had a second file book it again. It is that file's now, so it stays
 // when the first one is taken back, also with a third file that has it too.
 func TestWhatAnotherFileBookedAgainStays(t *testing.T) {

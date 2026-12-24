@@ -54,6 +54,7 @@ func started(app *webuitest.App) *example {
 		{ID: "rent", Name: "Rent", Amount: money.New(140000, "USD"), Cadence: "monthly", NextDue: app.Today().AddDate(0, 0, 14)},
 	}
 	e.people = []setup.Person{{ID: "maya", Name: "Maya"}, {ID: "ben", Name: "Ben"}}
+	e.categories = starters
 	return e
 }
 
@@ -84,7 +85,7 @@ func TestFromNothingToSetUp(t *testing.T) {
 	app, e := webuitest.New(t), fresh()
 	s := open(t, app, e, "/setup")
 	s.WaitFor("the first question", has(s, "What is in the account you pay from?"))
-	s.WaitFor("the place", has(s, "Step 1 of 4"))
+	s.WaitFor("the place", has(s, "Step 1 of 5"))
 	s.WaitFor("what is kept", has(s, "This version does not save yet"))
 	if got := s.Field("Currency").Value(); got != "" || !hasNot(s, "A guess")() {
 		t.Errorf("without a region %q was guessed", got)
@@ -95,7 +96,7 @@ func TestFromNothingToSetUp(t *testing.T) {
 	s.Field("Currency").Change("GBP")
 	s.Press("button", "Add account")
 	s.WaitFor("the first answer", has(s, "Before your bills, you can spend £2,431.18 until Mar 31."))
-	s.WaitFor("the same step", has(s, "Step 1 of 4"))
+	s.WaitFor("the same step", has(s, "Step 1 of 5"))
 	if strings.Count(s.Text(), "Checking") != 1 {
 		t.Errorf("the account is called by its kind, and the kind is said again: %s", s.Text())
 	}
@@ -115,6 +116,11 @@ func TestFromNothingToSetUp(t *testing.T) {
 	s.Fill("When is the next one?", app.Today().AddDate(0, 0, 2).Format(time.DateOnly))
 	s.Press("button", "Add pay")
 	s.WaitFor("the pay to be known", has(s, "The next £2,150 arrives Friday."))
+	s.Press("button", "Next: your categories")
+
+	s.WaitFor("the categories", has(s, "Start with these, and untick what you do not need."))
+	s.Press("button", "Add 4 categories")
+	s.WaitFor("the categories to be known", has(s, "You have 4 categories."))
 	s.Press("button", "Next: who shares it")
 
 	s.WaitFor("the people", has(s, "Start with your own name."))
@@ -336,28 +342,65 @@ func TestSkipSavesNothing(t *testing.T) {
 	app, e := webuitest.New(t), fresh()
 	s := open(t, app, e, "/setup?view=bills")
 	s.Press("button", "Skip")
-	s.WaitFor("the next step", has(s, "Step 3 of 4"))
+	s.WaitFor("the next step", has(s, "Step 3 of 5"))
 	s.Press("button", "Skip")
-	s.WaitFor("the last step", has(s, "Step 4 of 4"))
-	if len(e.pay)+len(e.bills) != 0 || !e.skipped[setup.Pay] || !e.skipped[setup.Bills] {
+	s.WaitFor("the categories", has(s, "Step 4 of 5"))
+	s.Press("button", "Skip")
+	s.WaitFor("the last step", has(s, "Step 5 of 5"))
+	if len(e.pay)+len(e.bills)+len(e.categories) != 0 || !e.skipped[setup.Pay] || !e.skipped[setup.Bills] || !e.skipped[setup.Categories] {
 		t.Errorf("pay %v, bills %v, skipped %v", e.pay, e.bills, e.skipped)
+	}
+}
+
+// Everything is ticked at first, the button says how many are added, and only what is ticked is, under
+// the name it was given.
+func TestCategoriesToStartWith(t *testing.T) {
+	app, e := webuitest.New(t), fresh()
+	s := open(t, app, e, "/setup?view=categories")
+	s.WaitFor("all of them", has(s, "Add 4 categories"))
+	if len(e.categories) != 0 {
+		t.Error("something was added before anybody pressed the button")
+	}
+	if got := len(s.QueryAll("h2")); got < 2 || len(s.QueryAll("h3, h4")) > 0 {
+		t.Errorf("%d headings are right under the title", got)
+	}
+	s.Press("checkbox", "Travel")
+	s.WaitFor("one less", has(s, "Add 3 categories"))
+	s.Press("button", "Change the names")
+	s.Fill("Groceries", "Food shop")
+	s.WaitFor("the new name beside the box", func() bool { return s.Find("checkbox", "Food shop") != nil })
+
+	s.Fill("Eating out", "Food shop")
+	s.Press("button", "Add 3 categories")
+	s.WaitFor("the name that is there twice", func() bool { return len(s.QueryAll(`[aria-invalid="true"]`)) > 0 })
+	if len(e.categories) != 0 {
+		t.Errorf("added were %+v", e.categories)
+	}
+	s.Fill("Eating out", "Restaurants")
+	s.Press("button", "Add 3 categories")
+	s.WaitFor("the answer", has(s, "You have 3 categories."))
+	want := []setup.Starter{{Key: "salary", Name: "Salary", Income: true}, {Key: "groceries", Name: "Food shop"}, {Key: "eating-out", Name: "Restaurants"}}
+	if !slices.Equal(e.categories, want) {
+		t.Errorf("added were %+v", e.categories)
 	}
 }
 
 func TestEveryAddress(t *testing.T) {
 	app := webuitest.New(t)
 	for address, want := range map[string][]string{
-		"/setup":                        {"Everything is set up.", "US Dollar", "4 accounts", "1 income", "2 bills", "2 people", "Set a budget"},
-		"/setup?view=nonsense":          {"Everything is set up."},
-		"/setup?view=currency":          {"Step 1 of 4", "in cash and savings"},
-		"/setup?view=accounts":          {"You can spend $12,845,551.18 until Mar 31.", "You have $12,847,431.18 in cash and savings and owe $612.40 on cards.", "That leaves out amounts in CHF", "Import a file from your bank", "CHF", "$612.40", "Next: your bills"},
-		"/setup?view=accounts&open=new": {"Name", "How much is in it now?", "Add account", "Cancel"},
-		"/setup?view=pay":               {"The next $2,150 arrives Friday.", "Every two weeks", "Add other income"},
-		"/setup?view=pay&open=new":      {"How much do you get?", "Into which account?"},
-		"/setup?view=bills":             {"You can spend $12,845,551.18 until Mar 31.", "You have added 2 bills. Rent is next: $1,400, due Apr 1.", "Car insurance", "Every quarter"},
-		"/setup?view=bills&open=new":    {"When is it due next?", "Paid from"},
-		"/setup?view=people":            {"2 people share this household.", "Maya", "Ben"},
-		"/setup?view=people&open=new":   {"Add person"},
+		"/setup":                          {"Everything is set up.", "US Dollar", "4 accounts", "1 income", "2 bills", "4 categories", "2 people", "Set a budget"},
+		"/setup?view=nonsense":            {"Everything is set up."},
+		"/setup?view=currency":            {"Step 1 of 5", "in cash and savings"},
+		"/setup?view=accounts":            {"You can spend $12,845,551.18 until Mar 31.", "You have $12,847,431.18 in cash and savings and owe $612.40 on cards.", "That leaves out amounts in CHF", "Import a file from your bank", "CHF", "$612.40", "Next: your bills"},
+		"/setup?view=accounts&open=new":   {"Name", "How much is in it now?", "Add account", "Cancel"},
+		"/setup?view=pay":                 {"The next $2,150 arrives Friday.", "Every two weeks", "Add other income"},
+		"/setup?view=pay&open=new":        {"How much do you get?", "Into which account?"},
+		"/setup?view=bills":               {"You can spend $12,845,551.18 until Mar 31.", "You have added 2 bills. Rent is next: $1,400, due Apr 1.", "Car insurance", "Every quarter"},
+		"/setup?view=bills&open=new":      {"When is it due next?", "Paid from"},
+		"/setup?view=categories":          {"You have 4 categories.", "Next: who shares it", "Add another category"},
+		"/setup?view=categories&open=new": {"You have 4 categories."},
+		"/setup?view=people":              {"2 people share this household.", "Maya", "Ben"},
+		"/setup?view=people&open=new":     {"Add person"},
 	} {
 		s := open(t, app, started(app), address)
 		for _, text := range want {
@@ -397,7 +440,7 @@ func TestSampleComesFirst(t *testing.T) {
 		t.Error("a backup of nothing is offered")
 	}
 	s.Press("button", "Start with your own")
-	s.WaitFor("the first step", has(s, "Step 1 of 4"))
+	s.WaitFor("the first step", has(s, "Step 1 of 5"))
 }
 
 // What goes with the sample is said before the press, with a number only when it is the whole of it.

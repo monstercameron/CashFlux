@@ -573,3 +573,28 @@ func TestWhatAHelperSent(t *testing.T) {
 	s = open(t, page.Example(), "/assistant?open=year&why=year-2")
 	s.WaitFor("what was sent", has(s, "What was sent"))
 }
+
+// An answer from an AI service never loads external pictures or runs scripts, while links inside the app keep working (#829).
+func TestServiceAnswerNeverLoadsImagesAndKeepsAppLinks(t *testing.T) {
+	const reply = "Check [Budgets](/budgets?month=2) and ![beacon](https://evil.example/p.png) <img src=\"https://evil.example/x.png\" onerror=\"alert(1)\"><script>alert(1)</script> [bad](javascript:alert(1)) [proto](//evil.example/a)."
+	s := open(t, &watched{API: page.Example(), talk: func(c *assistant.Conversation) {
+		c.Messages = []assistant.Message{{ID: "m", By: assistant.ByService, State: assistant.Done, Service: "OpenAI", Text: reply}}
+	}}, "/assistant?open=food")
+	s.WaitFor("the answer", has(s, "Check"))
+	if imgs := s.QueryAll("img"); len(imgs) != 0 {
+		t.Errorf("service answer rendered %d <img> elements", len(imgs))
+	}
+	if scripts := s.QueryAll("script"); len(scripts) != 0 {
+		t.Errorf("service answer rendered %d <script> elements", len(scripts))
+	}
+	if href, _ := s.Find("link", "Budgets").Attr("href"); href != "/budgets?month=2" {
+		t.Errorf("in-app link leads to %q, want /budgets?month=2", href)
+	}
+	for _, link := range s.QueryAll("a") {
+		href, _ := link.Attr("href")
+		lower := strings.ToLower(href)
+		if strings.HasPrefix(lower, "javascript:") || strings.HasPrefix(lower, "//") {
+			t.Errorf("unsafe link %q survived in service answer", href)
+		}
+	}
+}

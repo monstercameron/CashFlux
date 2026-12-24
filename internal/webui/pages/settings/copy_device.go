@@ -131,6 +131,7 @@ var restoreCopy = i18n.Catalog{
 		"web.settings.restore.done.texts":        "Texts added",
 		"web.settings.restore.back":              "Go back",
 		"web.settings.restore.went":              "You are back at the older copy",
+		"web.settings.restore.owner":             "This file changes who may do what in this household. Ask an owner to open it.",
 
 		"web.settings.compare.transactions": "Transactions",
 		"web.settings.compare.accounts":     "Accounts",

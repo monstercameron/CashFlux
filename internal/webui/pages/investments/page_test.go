@@ -385,9 +385,17 @@ func TestDeletingAHolding(t *testing.T) {
 func TestRecordingADividend(t *testing.T) {
 	area := &fake{holding: investments.Holding{
 		Row:   investments.Row{ID: "vti", Name: "Vanguard", Account: "Brokerage", Shares: 100_000_000},
-		Today: day(2026, 12, 22), CanEdit: true, Paid: investments.Payouts{Year: usd(0)}, Stamp: "1",
+		Today: day(2026, 12, 22), CanEdit: true,
+		Paid: investments.Payouts{
+			Year: usd(0), LastCategoryID: "div",
+			Categories: []investments.Choice{{ID: "div", Name: "Dividends"}, {ID: "int", Name: "Interest"}},
+		},
+		Stamp: "1",
 	}}
 	s := open(t, area, "/investments?income=vti")
+	if got := s.Field("Category").Value(); got != "Dividends" {
+		t.Errorf("suggested category opened with %q, want Dividends", got)
+	}
 	s.Fill("Amount", "19.20")
 	s.Fill("Note", "Quarterly")
 	s.Press("button", "Record dividend")
@@ -398,7 +406,7 @@ func TestRecordingADividend(t *testing.T) {
 	})
 	area.look(func() {
 		got := area.income[0]
-		if got.HoldingID != "vti" || got.Amount != usd(1920) || !got.Day.Equal(day(2026, 12, 22)) || got.Note != "Quarterly" || got.Description != "Dividend from Vanguard" || got.ID == "" {
+		if got.HoldingID != "vti" || got.Amount != usd(1920) || !got.Day.Equal(day(2026, 12, 22)) || got.CategoryID != "div" || got.Note != "Quarterly" || got.Description != "Dividend from Vanguard" || got.ID == "" {
 			t.Errorf("recorded %+v", got)
 		}
 	})
@@ -407,7 +415,8 @@ func TestRecordingADividend(t *testing.T) {
 // What was typed stays when the kernel refuses it.
 func TestARefusedDividend(t *testing.T) {
 	area := &fake{fail: errors.New("the disk is full"), holding: investments.Holding{
-		Row: investments.Row{ID: "vti", Name: "Vanguard"}, Today: day(2026, 12, 22), CanEdit: true, Paid: investments.Payouts{Year: usd(0)},
+		Row: investments.Row{ID: "vti", Name: "Vanguard"}, Today: day(2026, 12, 22), CanEdit: true,
+		Paid: investments.Payouts{Year: usd(0), Categories: []investments.Choice{{ID: "div", Name: "Dividends"}}},
 	}}
 	s := open(t, area, "/investments?income=vti")
 	s.Fill("Amount", "19.20")

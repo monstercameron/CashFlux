@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
@@ -158,6 +159,9 @@ func New(app *appstate.App, options Options) (*Host, error) {
 		return nil, err
 	}
 	desk := aidesk.New(k, options.AI)
+	if options.Settings != nil {
+		options.Settings.Guard(replacing(k, app.Log(), device))
+	}
 	*host = Host{
 		Kernel:        k,
 		Accounts:      accounts.New(k),
@@ -239,18 +243,38 @@ func Acting(app *appstate.App, device household.Device) kernel.Actor {
 		app.Log().Error("who is using the app cannot be read", "err", err)
 		return nobody
 	}
+	return among(members, device, app.Log())
+}
+
+// among is Acting in a household with these members.
+func among(members []domain.Member, device household.Device, log *slog.Logger) kernel.Actor {
+	nobody := kernel.Actor{Role: domain.RoleViewer, Unread: true}
 	pins, err := device.PINs()
 	if err != nil {
-		app.Log().Error("PINs cannot be read", "err", err)
+		log.Error("PINs cannot be read", "err", err)
 		return nobody
 	}
 	chosen, err := device.Chosen()
 	if err != nil {
-		app.Log().Error("who is using the app cannot be read", "err", err)
+		log.Error("who is using the app cannot be read", "err", err)
 		return nobody
 	}
 	id, role := memberrole.Acting(members, chosen, func(id string) bool { _, ok := pins[id]; return ok })
 	return kernel.Actor{MemberID: id, Role: role}
+}
+
+// replacing is the rule for putting another household in place of one on the device.
+func replacing(k *kernel.Kernel, log *slog.Logger, device household.Device) settings.Guard {
+	return func(open bool, before, after []domain.Member) (bool, error) {
+		who := k.Actor()
+		if !open {
+			who = among(before, device, log)
+		}
+		if !memberrole.CanEditEntities(who.Role) {
+			return false, who.Refusal()
+		}
+		return memberrole.MayReplace(who.Role, before, after), nil
+	}
 }
 
 // tell returns a function that tells observers of a change that is not a record, such as who is using

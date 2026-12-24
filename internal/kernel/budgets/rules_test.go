@@ -14,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/prefs"
+	"github.com/monstercameron/CashFlux/internal/settings"
 )
 
 func rules(t *testing.T, api budgets.API) budgets.Rules {
@@ -152,5 +153,21 @@ func TestClasses(t *testing.T) {
 	}
 	if err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("got %+v, %v", got, err)
+	}
+}
+
+// Monthly income in a currency without cents (JPY) round-trips in whole yen and refuses zero (#649).
+func TestFixedMonthlyIncomeInYen(t *testing.T) {
+	f, api := small(t)
+	f.Store.Write(t, "settings", "app", settings.Settings{BaseCurrency: "JPY"})
+	yen := money.New(300000, "JPY")
+	if _, err := api.SetIncome(t.Context(), budgets.Income{Kind: budgets.FixedIncome, Fixed: yen}); err != nil {
+		t.Fatal(err)
+	}
+	if got := rules(t, api).Income; got.Kind != budgets.FixedIncome || got.Fixed != yen {
+		t.Errorf("got %+v, want %v", got, yen)
+	}
+	if _, err := api.SetIncome(t.Context(), budgets.Income{Kind: budgets.FixedIncome, Fixed: money.New(0, "JPY")}); err == nil || !slices.Equal(codes(err), []string{budgets.ProblemAmount}) {
+		t.Errorf("zero yen income: %v", err)
 	}
 }

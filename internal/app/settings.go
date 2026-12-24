@@ -1156,7 +1156,7 @@ func settingsTabBody(props settingsTabBodyProps) uic.Node {
 		done := func(ids []string) { modelsLoading.Set(false); modelList.Set(ids); modelsLoaded.Set(true) }
 		fail := func(msg string) { modelsLoading.Set(false); modelsErr.Set(msg) }
 		if uistate.BackendAIActive(aiPrefs) {
-			return ai.FetchProxyModels(uistate.PressedAI(true), aiPrefs.ServerURL, uistate.EffectiveServerToken(aiPrefs.ServerToken), done, fail)
+			return ai.FetchProxyModels(uistate.PressedAI(true), aiPrefs.ServerURL, uistate.EffectiveServerToken(aiPrefs.ServerURL, aiPrefs.ServerToken), done, fail)
 		}
 		k := strings.TrimSpace(a.Settings().OpenAIKey)
 		baseURL := strings.TrimSpace(a.Settings().OpenAIBaseURL)
@@ -1188,8 +1188,12 @@ func settingsTabBody(props settingsTabBodyProps) uic.Node {
 			}
 		}
 	}, tab, aiPrefs.ServerURL, aiPrefs.ServerToken, aiPrefs.BackendDisabled, aiPrefs.AIDisabled, aiPrefs.AIProxyDisabled, directKeyReady, localEndpointReady)
-	// Optional web-search API key for the chat's web_search tool (paid/higher-limit
-	// access); kept on-device in its own localStorage entry.
+	// Device-local opt-in and optional webpage-reader API key for the chat's web tools.
+	wsAllowed := uic.UseState(uistate.WebSearchAllowed())
+	onWsAllowed := func(v bool) {
+		wsAllowed.Set(v)
+		uistate.SetWebSearchAllowed(v)
+	}
 	wsKey := uic.UseState(uistate.LoadWebSearchKey())
 	onWsKey := func(v string) {
 		wsKey.Set(v)
@@ -1447,6 +1451,8 @@ func settingsTabBody(props settingsTabBodyProps) uic.Node {
 		OnReloadModels:   onReloadModels,
 		ModelsLoading:    modelsLoading.Get(),
 		ModelsErr:        modelsErr.Get(),
+		WsAllowed:        wsAllowed.Get(),
+		OnWsAllowed:      onWsAllowed,
 		WsKey:            wsKey.Get(),
 		OnWsKey:          onWsKey,
 		BaseURL:          baseURLState.Get(),
@@ -2040,7 +2046,7 @@ func importSQLiteFile(onChange func(), notify func(string, bool)) {
 		go func() {
 			dataset, err := store.ImportSQLiteFile(data)
 			if err != nil {
-				notify(uistate.T("settings.importSQLiteErr", err.Error()), true)
+				notify(uistate.ReplaceFailure(err, uistate.T("settings.importSQLiteErr", err.Error())), true)
 				return
 			}
 			if appstate.Default != app || activeWorkspaceID() != workspace || tabSuperseded() {
@@ -2074,7 +2080,7 @@ func importSQLiteFile(onChange func(), notify func(string, bool)) {
 						}
 						replaceHousehold(uistate.T("replace.beforeImport"), func(copied bool) {
 							if err := app.ImportSQLite(data); err != nil {
-								notify(uistate.T("settings.importSQLiteErr", err.Error()), true)
+								notify(uistate.ReplaceFailure(err, uistate.T("settings.importSQLiteErr", err.Error())), true)
 								return
 							}
 							// A real import means the user is no longer on sample data (L6).
@@ -2121,7 +2127,7 @@ func exportEmergencyPack(notify func(string, bool)) {
 	}
 	build := func(vaultHasEntries bool) {
 		pack := app.BuildEmergencyPack(ownerName, "", nil, vaultHasEntries, time.Now())
-		downloadBytes("cashflux-emergency-pack.html", "text/html", []byte(emergencypack.RenderHTML(pack)))
+		downloadGeneratedHTML("cashflux-emergency-pack.html", []byte(emergencypack.RenderHTML(pack)))
 		notify(uistate.T("settings.emergencyPackDone"), false)
 	}
 	if !credVaultAvailable() {
@@ -2171,7 +2177,7 @@ func importJSON(onChange func(), notify func(string, bool)) {
 			return
 		}
 		if err := checkHouseholdFile(data); err != nil {
-			notify(uistate.T("settings.importErr", err.Error()), true)
+			notify(uistate.ReplaceFailure(err, uistate.T("settings.importErr", err.Error())), true)
 			return
 		}
 		// C295: confirm before overwriting all current data.
@@ -2184,11 +2190,11 @@ func importJSON(onChange func(), notify func(string, bool)) {
 					return
 				}
 				replaceHousehold(uistate.T("replace.beforeImport"), func(copied bool) {
-					// ImportJSONWithBlobs moves embedded artifact image bytes
+					// ImportFile moves embedded artifact image bytes
 					// into IndexedDB so the autosave doesn't write them back to
 					// localStorage (C294 — blob-complete round-trip on import).
-					if err := app.ImportJSONWithBlobs(data); err != nil {
-						notify(uistate.T("settings.importErr", err.Error()), true)
+					if err := app.ImportFile(data); err != nil {
+						notify(uistate.ReplaceFailure(err, uistate.T("settings.importErr", err.Error())), true)
 						return
 					}
 					// A real import means the user is no longer on sample data (L6).
@@ -2210,7 +2216,7 @@ func loadSample(onChange func(), notify func(string, bool)) {
 	}
 	load := func(copied bool) {
 		if err := app.LoadSample(); err != nil {
-			notify(uistate.T("settings.loadSampleErr", err.Error()), true)
+			notify(uistate.ReplaceFailure(err, uistate.T("settings.loadSampleErr", err.Error())), true)
 			return
 		}
 		onChange()
@@ -2247,7 +2253,7 @@ func resetSampleData(notify func(string, bool)) {
 		}
 		replaceHousehold(uistate.T("replace.beforeSample"), func(bool) {
 			if err := app.LoadSample(); err != nil {
-				notify(uistate.T("settings.loadSampleErr", err.Error()), true)
+				notify(uistate.ReplaceFailure(err, uistate.T("settings.loadSampleErr", err.Error())), true)
 				return
 			}
 			auditview.Feed.Clear()

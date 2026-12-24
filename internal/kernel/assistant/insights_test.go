@@ -122,3 +122,58 @@ func TestHabits(t *testing.T) {
 		}
 	}
 }
+
+// Judgements belong to the category's ID: renaming a category keeps its judgement, two categories
+// with the same name do not share one, a category named after another's ID does not inherit it, and
+// judging can be undone (#580).
+func TestJudgementsStayWithTheCategoryID(t *testing.T) {
+	h := household(t)
+	kerneltest.Seed(t, h.Fixture, kernel.Categories,
+		domain.Category{ID: "d1", Name: "Dining", Kind: domain.KindExpense},
+		domain.Category{ID: "d2", Name: "Dining", Kind: domain.KindExpense},
+		domain.Category{ID: "alias", Name: "food", Kind: domain.KindExpense},
+	)
+	for _, cat := range []string{"d1", "d2", "alias"} {
+		for month := time.Month(0); month <= 2; month++ {
+			kerneltest.Seed(t, h.Fixture, kernel.Transactions, pay(fmt.Sprintf("%s-%d", cat, month), day(month, 5), "Place", cat, -20000))
+		}
+		kerneltest.Seed(t, h.Fixture, kernel.Transactions, pay(cat+"-3", day(3, 5), "Place", cat, -40000))
+	}
+	has := func(catID string) bool {
+		return slices.ContainsFunc(must(h.Insights(t.Context()))(t).Shifts, func(s Shift) bool { return s.CategoryID == catID })
+	}
+	for _, catID := range []string{"food", "d1", "d2", "alias"} {
+		if !has(catID) {
+			t.Fatalf("expected initial shift for %s", catID)
+		}
+	}
+	// Judging "food" hides "food" even after rename, and must not hide category "alias" whose Name is "food".
+	receipt := must(h.Judge(t.Context(), "food|2026-03", OneTime))(t)
+	if has("food") {
+		t.Error("food should be hidden after judging")
+	}
+	if !has("alias") {
+		t.Error("category named \"food\" should not share judgement of category with ID \"food\"")
+	}
+	h.do(t, func(tx *kernel.Tx) error {
+		cat, err := kernel.Require(tx, kernel.Categories, "food")
+		if err != nil {
+			return err
+		}
+		cat.Name = "Market"
+		return kernel.Put(tx, kernel.Categories, cat)
+	})
+	if has("food") {
+		t.Error("judgement was lost after renaming category")
+	}
+	// Undoing Judge brings the shift back.
+	must(h.Undo(t.Context(), receipt))(t)
+	if !has("food") {
+		t.Error("undoing Judge did not restore the shift")
+	}
+	// Two categories with the same name do not share a judgement.
+	must(h.Judge(t.Context(), "d1|2026-03", OneTime))(t)
+	if has("d1") || !has("d2") {
+		t.Errorf("same-name categories: d1=%v d2=%v", has("d1"), has("d2"))
+	}
+}

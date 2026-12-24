@@ -62,17 +62,20 @@ type API interface {
 	Read(ctx context.Context, line string) (Reading, error)
 
 	// Add creates a transaction. The household's rules fill in what the draft leaves empty; what a
-	// person chose is never replaced.
+	// person chose is never replaced. A payment that a person adds needs a category: when the draft has
+	// none and it is not sure where the payment belongs, it is refused with ProblemCategory. What a file,
+	// the assistant or a workflow adds without one is kept and waits in the review.
 	Add(ctx context.Context, draft Draft) (kernel.Receipt, error)
 	// AddLine creates a transaction from a line, under the given id. With asTyped the words become
 	// the payee and only the amount is read. A line without an amount is refused with
-	// ProblemNoAmount.
+	// ProblemNoAmount, and one that needs a category like a draft in Add.
 	AddLine(ctx context.Context, transactionID, line string, asTyped bool) (kernel.Receipt, error)
 	// Edit replaces the details of a transaction. For a transfer, amount, day, note and cleared
 	// change on both sides in one commit, and payee, category and ComesIn are ignored. The parts of
 	// a split keep their shares when the amount changes, and add up to the new amount. When the
 	// transaction was matched with a statement and its amount, day or account changes, the area of
-	// accounts opens the match again and says so with accounts.NoticeReopened.
+	// accounts opens the match again and says so with accounts.NoticeReopened. A payment without a
+	// category is refused with ProblemCategory, also when it had none before.
 	Edit(ctx context.Context, edit Edit) (kernel.Receipt, error)
 	// Remove deletes transactions with everything that refers to them. The other side of a transfer
 	// goes along. Files stay among the household's files. A match with a
@@ -94,9 +97,19 @@ type API interface {
 	// service or it is off, while it is asked already, and for a minute after it failed. It fails when the
 	// limit for the month does not allow the request. found is how many texts got a category.
 	AskSmart(ctx context.Context) (found int, err error)
-	// Accept marks transactions as looked at, with nothing else changed. They leave the review,
-	// also without a category or as a payment that looked like a transfer.
+	// Accept marks transactions as looked at, with nothing else changed. They leave the review. A
+	// payment that looked like a transfer and has no category goes on waiting for one; any other
+	// without a category is refused with ProblemCategory.
 	Accept(ctx context.Context, transactions []Ref) (kernel.Receipt, error)
+	// Unfile takes the category off payments that the app filed by itself, Row.ByItself. They wait for one
+	// again, and as long as such a payment has none, no other one of that payee is filed by habit. A rule
+	// goes on filing. For any other payment it is refused with ProblemCategory.
+	Unfile(ctx context.Context, transactions []Ref) (kernel.Receipt, error)
+	// FileOld gives the payments that were there before each needed a category the one that is sure, and leaves
+	// the others to the review. It is one step that can be undone, and each says so with Row.ByItself. It does
+	// this once for a household, so what is undone stays undone. It is for the app itself, and not while other
+	// devices may have sent something that is not here yet.
+	FileOld(ctx context.Context) (OldFiled, error)
 	// Snooze takes transactions out of the review for seven days, counted from today.
 	Snooze(ctx context.Context, transactions []Ref) (kernel.Receipt, error)
 
@@ -107,7 +120,8 @@ type API interface {
 	// CheckSplit says what Split would save, without saving it.
 	CheckSplit(ctx context.Context, split Split) (SplitCheck, error)
 	// Split saves the parts of a transaction. They have to add up to it, after one empty line got
-	// the rest. No lines at all takes the parts away; the category of the first one stays.
+	// the rest, and each needs a category. No lines at all takes the parts away; the category of the
+	// first part that has one stays.
 	Split(ctx context.Context, split Split) (kernel.Receipt, error)
 
 	// Counterparts returns where the money of a transaction may have gone or come from.
@@ -115,8 +129,8 @@ type API interface {
 	// MakeTransfer joins a transaction with its other side, which it creates when there is none.
 	// Categories, parts and links to a purchase or bill are taken off both.
 	MakeTransfer(ctx context.Context, pairing Pairing) (kernel.Receipt, error)
-	// EndTransfer turns both sides of a transfer into payments of their own, without a category.
-	// No balance changes.
+	// EndTransfer turns both sides of a transfer into payments of their own. They have no category and
+	// wait for one in the review. No balance changes, and neither does a payment that is no transfer.
 	EndTransfer(ctx context.Context, transaction Ref) (kernel.Receipt, error)
 
 	// LinkOffer returns what a transaction can belong to, likely ones first in each group. search

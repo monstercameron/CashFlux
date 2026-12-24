@@ -52,7 +52,7 @@ func (f *facts) accountList(cleared bool, limit int) (*Accounts, error) {
 }
 
 // budgetStatuses measures every budget over the period of its own that holds the given days, as
-// the Budgets page does.
+// the Budgets page does. One that begins after them is left out.
 func (f *facts) budgetStatuses(start, end time.Time) (statuses []budgeting.Status, unavailable []string) {
 	input := budgeting.ViewInput{
 		Ledger:       &f.everything,
@@ -61,7 +61,11 @@ func (f *facts) budgetStatuses(start, end time.Time) (statuses []budgeting.Statu
 		Rates: f.rates, Base: f.rates.Base, PoolRollover: f.prefs.BudgetRolloverLeftover,
 	}
 	for _, budget := range f.budgets {
-		view := budgeting.EvaluateViewBudget(budget, input)
+		own, begun := input, false
+		if own.Period, begun = input.Period.For(budget, end); !begun {
+			continue
+		}
+		view := budgeting.EvaluateViewBudget(budget, own)
 		if view.Status.Budget.Name == "" {
 			view.Status.Budget.Name = f.categoryName(budget.CategoryID)
 		}
@@ -100,7 +104,7 @@ func (f *facts) budgetList(atRisk bool, limit int) (*Budgets, error) {
 	budgeting.SortViewStatuses(statuses, nil)
 	// To save too little is not to spend too much, so what is overspent goes before it.
 	slices.SortStableFunc(statuses, func(a, b budgeting.Status) int { return overspent(b) - overspent(a) })
-	out := &Budgets{Total: len(f.budgets), Unavailable: unavailable, Missing: f.budgetsWithoutRate()}
+	out := &Budgets{Total: len(statuses) + len(unavailable), Unavailable: unavailable, Missing: f.budgetsWithoutRate()}
 	members, err := kernel.List(f.r, kernel.Members)
 	if err != nil {
 		return nil, err
@@ -149,6 +153,9 @@ func overspent(status budgeting.Status) int {
 func (f *facts) budgetsWithoutRate() []string {
 	missing := map[string]bool{}
 	for _, budget := range f.budgets {
+		if _, begun := (budgeting.ViewPeriod{}).For(budget, f.end); !begun {
+			continue
+		}
 		if code := budget.Limit.Currency; code != "" && !f.rates.Has(code) {
 			missing[code] = true
 		}

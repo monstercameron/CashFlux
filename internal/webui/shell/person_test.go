@@ -21,6 +21,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernel/pages"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
 	"github.com/monstercameron/CashFlux/internal/webui/shell"
 	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
 )
@@ -225,4 +226,101 @@ func TestShellReusesLookSpeakAndPersonReadsAcrossPageChanges(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.Find("button", "Ben is using CashFlux")
+}
+
+type lockDevice struct {
+	settings.Host
+	on     bool
+	locked atomic.Int32
+}
+
+func (l *lockDevice) LockStatus(context.Context) (settings.LockStatus, error) {
+	return settings.LockStatus{On: l.on}, nil
+}
+
+func (l *lockDevice) Unlock(context.Context, string) error { return nil }
+
+func (l *lockDevice) LockNow(context.Context) error {
+	l.locked.Add(1)
+	return nil
+}
+
+// Lock now is offered in the person menu only while a lock is on, and asks before dropping unsaved input.
+func TestLockNowInThePersonMenu(t *testing.T) {
+	open := func(t *testing.T, on, unsaved bool, people ...domain.Member) (*webuitest.Screen, *lockDevice, *rx.Signal[bool]) {
+		t.Helper()
+		app := webuitest.New(t)
+		kerneltest.Seed(t, app.Fixture, kernel.Members, people...)
+		dev := &lockDevice{on: on}
+		draft := rx.New(unsaved)
+		area := household.New(app.Kernel, new(household.Memory), app.Tell)
+		if err := area.Use(t.Context(), people[0].ID, ""); err != nil {
+			t.Fatal(err)
+		}
+		layout := shell.Frame(shell.Areas{
+			Household: area,
+			Pages:     pages.New(app.Kernel),
+			Settings:  settings.NewWithHost(app.Kernel, dev),
+			Gate:      dev,
+		})
+		s := app.Open(t, "/", "/", func(ctx context.Context, rc *router.Context) h.Node {
+			return layout(ctx, rc, h.If(func(*rx.Track) bool { return true }, func(ctx context.Context) h.Node {
+				design.GuardDirty(ctx, draft.Get)
+				return h.Main(h.H1(h.T("A page")))
+			}))
+		}, shell.Copy)
+		s.WaitFor("the page", has(s, "A page"))
+		return s, dev, draft
+	}
+
+	t.Run("no lock", func(t *testing.T) {
+		s, _, _ := open(t, false, false, ana, ben)
+		s.Press("button", "Ana is using CashFlux")
+		s.WaitFor("who it is", has(s, "Using it now"))
+		if has(s, "Lock now")() {
+			t.Error("Lock now is offered without a lock")
+		}
+	})
+
+	t.Run("locks at once when nothing is unsaved", func(t *testing.T) {
+		s, dev, _ := open(t, true, false, ana, ben)
+		s.Press("button", "Ana is using CashFlux")
+		s.WaitFor("lock now", has(s, "Lock now"))
+		s.Press("button", "Lock now")
+		s.WaitFor("locked", func() bool { return dev.locked.Load() == 1 })
+	})
+
+	t.Run("asks first when a form has unsaved text", func(t *testing.T) {
+		s, dev, _ := open(t, true, true, ana, ben)
+		s.Press("button", "Ana is using CashFlux")
+		s.WaitFor("lock now", has(s, "Lock now"))
+		s.Press("button", "Lock now")
+		s.WaitFor("the question", has(s, "Lock without saving what you typed?"))
+		if dev.locked.Load() != 0 {
+			t.Fatal("it locked without asking")
+		}
+		s.Press("button", "Stay open")
+		s.WaitFor("question closed", func() bool { return !has(s, "Lock without saving what you typed?")() })
+		if dev.locked.Load() != 0 {
+			t.Fatal("it locked after Stay open")
+		}
+		s.Press("button", "Ana is using CashFlux")
+		s.WaitFor("lock now again", has(s, "Lock now"))
+		s.Press("button", "Lock now")
+		s.WaitFor("the question again", has(s, "Lock without saving what you typed?"))
+		s.Press("button", "Lock without saving")
+		s.WaitFor("locked after confirming", func() bool { return dev.locked.Load() == 1 })
+	})
+
+	t.Run("available for a household of one when a lock is on", func(t *testing.T) {
+		s, dev, _ := open(t, true, false, ana)
+		s.WaitFor("the person button", func() bool { return len(s.QueryAll(`#person`)) == 1 })
+		s.Press("button", "Ana is using CashFlux")
+		s.WaitFor("lock now", has(s, "Lock now"))
+		if has(s, "This is me")() {
+			t.Error("a household of one is asked to switch people")
+		}
+		s.Press("button", "Lock now")
+		s.WaitFor("locked", func() bool { return dev.locked.Load() == 1 })
+	})
 }

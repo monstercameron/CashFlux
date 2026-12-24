@@ -224,6 +224,24 @@ var rules = map[string]rule{
 	},
 }
 
+// confirmRules describes non-mutating tools that still require per-request user
+// confirmation (such as outbound web lookups). Kept separate from rules so
+// Capabilities() continues to enumerate only tools that change household data.
+var confirmRules = map[string]rule{
+	"web_search": {
+		reads: func(a map[string]any) []Access {
+			return []Access{{Verb: VerbRead, Entity: "external web search via api.duckduckgo.com", Scope: scopePhrase(a, "query", "for query %q")}}
+		},
+		reversible: true,
+	},
+	"fetch_webpage": {
+		reads: func(a map[string]any) []Access {
+			return []Access{{Verb: VerbRead, Entity: "external webpage via r.jina.ai", Scope: scopePhrase(a, "url", "at %q")}}
+		},
+		reversible: true,
+	},
+}
+
 // For returns the structured permission for one tool call. Unrecognised tools get
 // a conservative description rather than an empty one: the card should say "this
 // changes your data and I can't tell you more" instead of implying safety.
@@ -231,6 +249,9 @@ func For(tool string, args json.RawMessage) Permission {
 	tool = strings.TrimSpace(tool)
 	decoded := decodeArgs(args)
 	r, ok := rules[tool]
+	if !ok {
+		r, ok = confirmRules[tool]
+	}
 	if !ok {
 		return Permission{
 			Tool:   tool,

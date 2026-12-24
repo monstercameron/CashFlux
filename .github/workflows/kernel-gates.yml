@@ -2,12 +2,15 @@ name: Kernel gates
 
 # The quality gates of docs/adr/0001-kernel.md, on Linux so that the race detector runs too.
 # port-check.yml runs them on single commits, without what the commit cannot break.
+# TLA+ and Lean run separately in proofs.yml (nightly on port/proofs and on demand); Go tests that
+# walk the models and check the proof numbers still run here every time.
 on:
   push:
-    branches: ["port/gowebframewerks"]
+    branches: ["port/gowebframewerks", "test/compile-*"]
     paths-ignore: ["docs/port/**", "docs/**/*.md", "*.md"]
   pull_request:
   workflow_call:
+  workflow_dispatch:
 
 # On the port branch one run waits at most, and a newer push takes its place. Checks of single
 # commits do not wait for each other.
@@ -41,13 +44,51 @@ jobs:
           echo "green train checks of this commit: $train, green runs of the branch today: $today"
           echo "green=$green" >> "$GITHUB_OUTPUT"
 
+  # Fast merged-tree compile check for trains and agent test/compile-* branches: stops a train in
+  # ~2 minutes when commits clash at compile time, and gives agents a 2-minute compile proof link.
+  build:
+    name: Compile check
+    needs: checked
+    if: ${{ !cancelled() && needs.checked.outputs.green != 'true' && (github.ref == 'refs/heads/port/check/all' || startsWith(github.ref, 'refs/heads/test/compile-') || github.event_name == 'workflow_dispatch') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Name the cache of this hour
+        id: hour
+        run: echo "now=$(date -u +%Y%m%d%H)" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 2
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-gates-${{ hashFiles('go.sum') }}-${{ steps.hour.outputs.now }}
+          restore-keys: |
+            go-gates-${{ hashFiles('go.sum') }}-
+            go-gates-
+
+      - name: Vet all native packages and tests
+        run: go vet ./internal/... ./cmd/...
+
+      - name: Vet the browser apps and tests
+        run: GOOS=js GOARCH=wasm go vet ./cmd/cashflux-web ./internal/screens ./internal/uistate ./internal/app .
+
   # A commit that is checked alone (port/check/one) gets the tests of the packages it touches. The
   # train it leaves with (port/check/all) gets everything. Each of the two branches keeps a cache of
   # its own, renewed every hour, because a branch cannot read the cache of another one.
   gates:
     name: Kernel gates
-    needs: checked
-    if: ${{ !cancelled() && needs.checked.outputs.green != 'true' }}
+    needs: [checked, build]
+    if: ${{ !cancelled() && needs.checked.outputs.green != 'true' && !startsWith(github.ref, 'refs/heads/test/compile-') && github.event_name != 'workflow_dispatch' && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -58,16 +99,6 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 2
-
-      - name: See what the commit can break
-        id: can-break
-        run: |
-          if [[ "$GITHUB_REF" == refs/heads/port/check/* ]]; then
-            git fetch -q --depth=1 origin refs/heads/port/gowebframewerks
-            scripts/port-changed.sh FETCH_HEAD HEAD | tee -a "$GITHUB_OUTPUT"
-          else
-            printf 'app=true\nproofs=true\n' | tee -a "$GITHUB_OUTPUT"
-          fi
 
       - uses: actions/setup-go@v7
         with:
@@ -84,39 +115,20 @@ jobs:
             go-gates-${{ hashFiles('go.sum') }}-
             go-gates-
 
-      - name: Keep the proof tools
-        id: proof-tools
-        if: steps.can-break.outputs.proofs == 'true'
-        uses: actions/cache@v6
-        with:
-          path: ~/tools
-          key: proof-tools-tla-1.7.4-lean-4.37.1
-
-      - name: Install the TLA+ checker
-        if: steps.can-break.outputs.proofs == 'true' && steps.proof-tools.outputs.cache-hit != 'true'
-        run: |
-          mkdir -p ~/tools/tla && cd ~/tools/tla
-          curl -fsSL -o tla2tools.jar https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar
-          echo "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88  tla2tools.jar" | sha256sum -c
-
-      - name: Install Lean
-        if: steps.can-break.outputs.proofs == 'true' && steps.proof-tools.outputs.cache-hit != 'true'
-        run: |
-          mkdir -p ~/tools/lean/dist && cd ~/tools/lean
-          curl -fsSL -o lean.tar.zst https://github.com/leanprover/lean4/releases/download/v4.37.1/lean-4.37.1-linux.tar.zst
-          echo "dd354d8f12414de3ca9c53290c70c38f4272bd6d6c9b659da24fd3438873bea1  lean.tar.zst" | sha256sum -c
-          tar --zstd -xf lean.tar.zst -C dist && rm lean.tar.zst
+      - name: Fetch the port branch for -since
+        if: github.ref == 'refs/heads/port/check/one'
+        run: git fetch -q --depth=1 origin refs/heads/port/gowebframewerks
 
       - name: Run the gates
-        run: go run ./tools/kernelgate ${{ steps.can-break.outputs.proofs != 'true' && '-quick' || '' }} ${{ github.ref == 'refs/heads/port/check/one' && '-since FETCH_HEAD' || '' }}
+        run: go run ./tools/kernelgate -quick ${{ github.ref == 'refs/heads/port/check/one' && '-since FETCH_HEAD' || '' }}
 
       - name: Vet the new app
         run: GOOS=js GOARCH=wasm go vet ./cmd/cashflux-web
 
   app:
     name: The current app
-    needs: checked
-    if: ${{ !cancelled() && needs.checked.outputs.green != 'true' && github.ref != 'refs/heads/port/check/one' }}
+    needs: [checked, build]
+    if: ${{ !cancelled() && needs.checked.outputs.green != 'true' && github.ref != 'refs/heads/port/check/one' && !startsWith(github.ref, 'refs/heads/test/compile-') && github.event_name != 'workflow_dispatch' && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -135,7 +147,7 @@ jobs:
             git fetch -q --depth=1 origin refs/heads/port/gowebframewerks
             scripts/port-changed.sh FETCH_HEAD HEAD | tee -a "$GITHUB_OUTPUT"
           else
-            printf 'app=true\nproofs=true\n' | tee -a "$GITHUB_OUTPUT"
+            printf 'app=true\n' | tee -a "$GITHUB_OUTPUT"
           fi
 
       - uses: actions/setup-go@v7

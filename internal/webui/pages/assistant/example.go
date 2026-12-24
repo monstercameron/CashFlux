@@ -119,7 +119,7 @@ func (e *example) Ask(_ context.Context, q assistant.Question) (assistant.Asked,
 		answer.Needs = wider(assistant.Totals, c.Share)
 	}
 	c.Messages = append(c.Messages, assistant.Message{ID: q.ID, By: assistant.ByPerson, Text: q.Text, State: assistant.Done, At: exampleToday}, answer)
-	return assistant.Asked{Needs: answer.Needs, Agreed: answer.Needs != "" && c.Share != assistant.Nothing}, nil
+	return assistant.Asked{Needs: answer.Needs, Agreed: answer.Needs != "" && c.Share != assistant.Nothing && !c.Moved}, nil
 }
 
 func (e *example) Preview(_ context.Context, id string, share assistant.Share) (assistant.Preview, error) {
@@ -148,7 +148,7 @@ func (e *example) Allow(_ context.Context, id string, share assistant.Share) (ke
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if c, err := e.talk(id); err == nil {
-		c.Share = share
+		c.Share, c.Moved = share, false
 		return did()
 	}
 	return e.helper(id, func(h *assistant.Helper) {
@@ -191,7 +191,7 @@ func (e *example) Send(ctx context.Context, s assistant.Sending, words func(stri
 	if m == nil {
 		return assistant.Message{}, kernel.ErrNotFound
 	}
-	c.Share = s.Share
+	c.Share, c.Moved = s.Share, false
 	*m = assistant.Message{ID: m.ID, By: assistant.ByService, Text: text, State: state, Share: s.Share, At: exampleToday}
 	return *m, nil
 }

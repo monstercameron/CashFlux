@@ -86,7 +86,7 @@ func (p *page) download(ctx context.Context) {
 	var text strings.Builder
 	text.WriteString(title + "\n")
 	for _, m := range now.Messages {
-		text.WriteString("\n" + author(ctx, m, now.Service.Name) + "\n" + p.plain(ctx, m) + "\n")
+		text.WriteString("\n" + author(ctx, m, now.Conversation) + "\n" + p.plain(ctx, m) + "\n")
 	}
 	name := strings.Map(func(r rune) rune {
 		if strings.ContainsRune(`/\:*?"<>|`, r) {
@@ -99,18 +99,20 @@ func (p *page) download(ctx context.Context) {
 	}
 }
 
-// author says who wrote a message, and for the service what it saw.
-func author(ctx context.Context, m assistant.Message, service string) string {
+// author says who wrote a message, and for the service what it saw. An old answer does not name its
+// service. It came from the one of the conversation, unless the settings name another one by now.
+func author(ctx context.Context, m assistant.Message, in assistant.Conversation) string {
 	switch m.By {
 	case assistant.ByPerson:
 		return i18n.T(ctx, "web.assistant.by.you")
 	case assistant.ByDevice:
 		return i18n.T(ctx, "web.assistant.by.device")
 	}
-	if m.Service != "" {
-		service = m.Service
+	service := m.Service
+	if service == "" && !in.Moved {
+		service = in.Service.Name
 	}
-	if service == "" { // an old answer, and AI is off
+	if service == "" {
 		return i18n.T(ctx, "web.assistant.by.service")
 	}
 	if m.Share == assistant.Detail {

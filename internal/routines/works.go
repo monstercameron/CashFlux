@@ -27,7 +27,8 @@ type work struct {
 
 // works returns them in their order: debts come first, because the rest reads their balances. A cover settles
 // the period that has ended before anything new is booked, bills that book themselves start the workflows that
-// wait for them, and what is moved to savings is what all that has left.
+// wait for them, and what is moved to savings is what all that has left. Old payments come last, so that the
+// person's own workflows file them first.
 func (r *Routines) works() []work {
 	monthly := func(move func(context.Context, string) (accounts.AutomaticMove, error), description string) func(context.Context) ([]kernel.Notice, error) {
 		return func(ctx context.Context) ([]kernel.Notice, error) {
@@ -62,6 +63,7 @@ func (r *Routines) works() []work {
 			receipt, err := r.host.Accounts.RemindOfRenewals(ctx, r.renewal())
 			return receipt.Notices, err
 		}},
+		{"old payments", r.oldPayments},
 	}
 }
 
@@ -81,6 +83,7 @@ func (r *Routines) renewal() accounts.RenewalTask {
 // everything does each work. One that fails does not stop the others.
 func (r *Routines) everything(ctx context.Context) {
 	month := r.host.Kernel.Now().Format("2006-01")
+	r.unsynced, r.wait = r.o.Unsynced()
 	for _, w := range r.works() {
 		notices, err := w.do(ctx)
 		for _, notice := range notices {

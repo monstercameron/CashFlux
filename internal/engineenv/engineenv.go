@@ -1178,16 +1178,17 @@ func addGoalVars(out map[string]float64, d Data, major func(int64) float64, rate
 		out[prefix+"streak"] = float64(progress.Streak)
 
 		// Preserve nonfinancial progress even when any unrelated money fields are
-		// unavailable. Financial progress is available only when EvaluateGoal can
-		// convert saved money into the target currency.
-		progressKnown := !g.IsFinancial() || evaluation.Coverage.SavedKnown
+		// unavailable. Financial progress and completion include money set aside in
+		// accounts and are available only when EvaluateGoal can convert both saved
+		// money and allocations into the target currency.
+		progressKnown := !g.IsFinancial() || evaluation.Err == nil
 		if progressKnown {
-			out[prefix+"progress"] = float64(progress.Percent)
-			done := progress.Complete
 			if g.IsFinancial() {
-				done = g.TargetAmount.Amount > 0 && evaluation.Coverage.Saved.Amount >= g.TargetAmount.Amount
+				out[prefix+"progress"] = float64(evaluation.Coverage.CoveragePercent)
+			} else {
+				out[prefix+"progress"] = float64(progress.Percent)
 			}
-			if done {
+			if evaluation.Complete {
 				out[prefix+"done"] = 1
 			} else {
 				out[prefix+"done"] = 0

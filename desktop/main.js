@@ -6,6 +6,7 @@
 // custom file:// load, so it matches the PWA's offline behavior.
 const { app, BrowserWindow, Menu, shell } = require("electron");
 const path = require("path");
+const { hold } = require("./links.js");
 
 // The renderer payload is the repo's production web/ build. When packaged,
 // electron-builder includes ../web as extra resources (see package.json build.files),
@@ -35,16 +36,11 @@ function createWindow() {
     },
   });
 
-  win.loadFile(webRoot());
-
-  // Open external links in the user's browser, not a new app window.
-  win.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith("http")) {
-      shell.openExternal(url);
-      return { action: "deny" };
-    }
-    return { action: "allow" };
+  // Before anything is loaded: the window stays at the bundled files, and links go to the user's browser.
+  hold(win.webContents, path.dirname(webRoot()), (url) => {
+    shell.openExternal(url).catch((err) => console.error("could not open a link", err));
   });
+  win.loadFile(webRoot());
 
   return win;
 }

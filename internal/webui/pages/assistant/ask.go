@@ -122,6 +122,7 @@ func (p *page) send(sending assistant.Sending) {
 	p.stop = stop
 	p.mu.Unlock()
 	p.coming.Set(coming{id: sending.MessageID})
+	open := p.rc.PeekQuery(design.OpenKey)
 	p.asking.Run(design.RunOpts{
 		Do: func(ctx context.Context) (kernel.Receipt, error) {
 			ctx, cancel := context.WithCancel(ctx)
@@ -142,6 +143,15 @@ func (p *page) send(sending assistant.Sending) {
 			last.done = true
 			p.coming.Set(last)
 			p.reload()
+		},
+		// Nothing was sent, because the service or what it would get is not what was agreed to. The person
+		// is asked again, unless they went on to something else.
+		Conflict: func() {
+			p.reload()
+			if p.rc.PeekQuery(design.OpenKey) == open {
+				p.unsent.Set(sending.MessageID)
+				p.goTo(sendKey, sending.MessageID)
+			}
 		},
 	})
 }

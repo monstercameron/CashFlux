@@ -28,5 +28,5 @@ func init() {
 	english["accounts.documentFileMissing"] = "This document's file is missing, so it cannot be opened."
 	// %s = the field's name, %d = the lowest allowed figure, %d = the highest.
 	english["accounts.fieldRangeBetween"] = "Enter %s from %d to %d."
-	english["accounts.documentPopupBlocked"] = "Your browser blocked the document from opening. Allow pop-ups for this site and try again."
+	english["accounts.documentDownloaded"] = "The document could not open in a new tab, so it was downloaded."
 }

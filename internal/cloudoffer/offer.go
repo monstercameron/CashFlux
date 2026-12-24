@@ -6,12 +6,13 @@ package cloudoffer
 
 import "github.com/monstercameron/CashFlux/internal/money"
 
-// Offer is the price of Cloud, paid by the year or by the month.
+// Offer is the price and trial of Cloud, paid by the year or by the month.
 type Offer struct {
 	Year, Month money.Money
+	TrialDays   int
 }
 
 // Current returns today's offer.
 func Current() Offer {
-	return Offer{Year: money.New(3499, "USD"), Month: money.New(399, "USD")}
+	return Offer{Year: money.New(3499, "USD"), Month: money.New(399, "USD"), TrialDays: 14}
 }

@@ -23,10 +23,11 @@ import (
 
 // dividend is a payment as filled in on the form. Its amount is empty until somebody types one.
 type dividend struct {
-	ID     string
-	Amount *money.Money
-	Day    time.Time
-	Note   string
+	ID         string
+	Amount     *money.Money
+	Day        time.Time
+	CategoryID string
+	Note       string
 }
 
 // income records what a holding paid out. It is the only form here that changes a balance, and says so.
@@ -34,12 +35,16 @@ func (p *page) income(ctx context.Context, held investments.Holding) h.Node {
 	name := i18n.Str("name", held.Name)
 	code := held.Paid.Year.Currency // a dividend is paid into the account
 	about := design.Say("web.investments.income.says", design.Word("account", held.Account))
+	options := make([]kit.Option, len(held.Paid.Categories))
+	for i, c := range held.Paid.Categories {
+		options[i] = kit.Option{Value: c.ID, Label: kit.Lit(c.Name)}
+	}
 	return explained(ctx, about, func(ctx context.Context) h.Node {
-		return design.Editor(ctx, design.EditorOpts[dividend]{
-			Initial: dividend{ID: kernel.NewID(), Day: held.Today}, Close: p.close,
+		o := design.EditorOpts[dividend]{
+			Initial: dividend{ID: kernel.NewID(), Day: held.Today, CategoryID: held.Paid.LastCategoryID}, Close: p.close,
 			SaveLabel: kit.Msg("web.investments.income.save"), Saved: kit.Msg("web.investments.income.saved"),
 			Save: func(ctx context.Context, d dividend) (kernel.Receipt, error) {
-				income := investments.Income{ID: d.ID, HoldingID: held.ID, Day: d.Day, Note: d.Note, Amount: amountOr(d.Amount, code)}
+				income := investments.Income{ID: d.ID, HoldingID: held.ID, Day: d.Day, CategoryID: d.CategoryID, Note: d.Note, Amount: amountOr(d.Amount, code)}
 				income.Description = i18n.T(ctx, "web.investments.income.entry", name)
 				return p.area.RecordIncome(ctx, income)
 			},
@@ -49,11 +54,18 @@ func (p *page) income(ctx context.Context, held investments.Holding) h.Node {
 						func(d dividend) *money.Money { return d.Amount }, func(d *dividend, v *money.Money) { d.Amount = v }, func(dividend) string { return code }),
 					design.DayInput(m, widgets.Field{Name: "day", Label: kit.Msg("web.investments.form.day"), Required: true},
 						func(d dividend) time.Time { return d.Day }, func(d *dividend, v time.Time) { d.Day = v }),
+					design.PickInput(m, widgets.Field{Name: "category", Label: kit.Msg("web.investments.form.category")},
+						func(d dividend) string { return d.CategoryID }, func(d *dividend, v string) { d.CategoryID = v },
+						func(context.Context, dividend) ([]kit.Option, error) { return options, nil }),
 					design.TextInput(m, widgets.Field{Name: "note", Label: kit.Msg("web.investments.form.note")},
 						func(d dividend) string { return d.Note }, func(d *dividend, v string) { d.Note = v }),
 				}
 			},
-		})
+		}
+		if len(held.Paid.Categories) == 0 {
+			o.Links = []widgets.Action{{ID: "category", Label: kit.Msg("web.investments.form.newCategory"), Href: "/categories?open=new"}}
+		}
+		return design.Editor(ctx, o)
 	})
 }
 

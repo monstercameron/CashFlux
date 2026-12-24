@@ -40,7 +40,6 @@ const (
 // left are the numbers that stay as they are, by package, type and name.
 var left = map[string]string{
 	"aispend.Bucket.unpricedCalls":                                  counter,
-	"aitools.affordability.amount":                                  assisted,
 	"app.exchangeOAuthCode.expiresIn":                               moment,
 	"app.installSessionCookie.expiresIn":                            moment,
 	"app.queuedSyncMutation.baseVersion":                            counter,
@@ -94,6 +93,7 @@ var left = map[string]string{
 	"importai.wireRow.amount":                                       printed,
 	"importdraft.StatementMeta.closingMinor":                        printed,
 	"importdraft.StatementMeta.openingMinor":                        printed,
+	"kernel/apphost.PriceTool.amount":                               assisted,
 	"kernel/assistant.sheetLine.amount":                             assisted,
 	"kernel/assistant.sheetTotal.amount":                            assisted,
 	"kernel/assistant.wish.amount":                                  assisted,
@@ -108,6 +108,7 @@ var left = map[string]string{
 	"kernel/documents.part.amount":                                  printed,
 	"kernel/documents.purchase.total":                               printed,
 	"kernel/reports.keptAmount.minor":                               named,
+	"kernelread/aibudget.open.atMost":                               dollars,
 	"notifyfeed.Item.at":                                            moment,
 	"notifyfeed.Item.dueAt":                                         moment,
 	"notifyfeed.Item.from":                                          moment,

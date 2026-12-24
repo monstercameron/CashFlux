@@ -890,3 +890,42 @@ func TestADebtTakesOverFromOthers(t *testing.T) {
 		t.Errorf("in a plan that never ends: %+v, %+v", first, second)
 	}
 }
+
+func TestEmptyHousehold(t *testing.T) {
+	f := kerneltest.New(t)
+	f.Clock.Set(time.Date(2026, 6, 20, 12, 0, 0, 0, time.UTC))
+	api := debt.New(f.Kernel)
+	if frame, err := api.Frame(t.Context()); err != nil || !frame.CanEdit || frame.HasDebts || frame.HasLoans || frame.HasCards || frame.Currency != "USD" || len(frame.Planned) != 0 || len(frame.Members) != 0 {
+		t.Errorf("frame: %+v, %v", frame, err)
+	}
+	if got := page(t, api, debt.View{}); got.Answer.Case != debt.Nothing || got.Plan != nil || len(got.Planned.Rows) != 0 || len(got.Outside.Rows) != 0 {
+		t.Errorf("page: %+v", got)
+	}
+	if got := detail(t, api, "any", debt.View{}); !got.Gone {
+		t.Errorf("detail: %+v", got)
+	}
+	if got, err := api.Combine(t.Context(), debt.Offer{}); err != nil || got.Ready {
+		t.Errorf("combine: %+v, %v", got, err)
+	}
+	if got, err := api.Estimate(t.Context(), debt.Single{}); err != nil || got.Ready {
+		t.Errorf("estimate: %+v, %v", got, err)
+	}
+	if _, err := api.SetInPlan(t.Context(), "any", true); !errors.Is(err, kernel.ErrNotFound) {
+		t.Errorf("set in plan: %v", err)
+	}
+	old, err := debt.NewOld(f.Kernel).OldPage(t.Context())
+	if err != nil || old.Count != 0 || old.Plan != nil {
+		t.Fatalf("old page: %+v, %v", old, err)
+	}
+	before := f.Store.Dump()
+	edit := old.Edit
+	edit.Extra, edit.By = usd(50_00), debt.ByBalance
+	receipt, err := api.SetPlan(t.Context(), edit)
+	if err != nil || !receipt.Changed() {
+		t.Fatalf("set plan: %+v, %v", receipt, err)
+	}
+	if _, err := f.Undo(t.Context(), receipt); err != nil || !reflect.DeepEqual(before, f.Store.Dump()) {
+		t.Errorf("undo: %v", err)
+	}
+	safe(t, f, func(ctx context.Context) error { _, err := api.SetPlan(ctx, edit); return err })
+}

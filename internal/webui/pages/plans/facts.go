@@ -97,7 +97,9 @@ func answer(ctx context.Context, now facts) []design.Sentence {
 		case settings.PlanUnknown:
 			out = append(out, design.Say("web.plans.unknown"))
 		}
-		out = append(out, design.Say("web.plans.cloud.closed"))
+		if !plan.CanSubscribe {
+			out = append(out, design.Say("web.plans.cloud.closed"))
+		}
 	}
 	if now.known && !plan.Reachable && !plan.Checked.IsZero() {
 		out = append(out, design.Say("web.plans.checked", design.Word("day", design.Day(ctx, plan.Checked, plan.Today))))

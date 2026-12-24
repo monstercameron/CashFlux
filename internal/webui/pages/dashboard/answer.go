@@ -35,6 +35,9 @@ var verdicts = map[dashboard.SpendState]verdict{
 // opening says what can be spent, and how many things wait below. On a phone the list below says that
 // alone, unless it is not there.
 func (p *home) opening(ctx context.Context, s sheet, phone bool) *design.Opening {
+	if s.Empty && s.CanEdit {
+		return invitation()
+	}
 	if s.Empty || s.Spendable.State == "" {
 		return nil
 	}

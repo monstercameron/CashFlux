@@ -3,6 +3,7 @@
 package workflows
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 	"time"
@@ -50,25 +51,25 @@ func (d desk) draft(w workflow.Workflow) Draft {
 	return out
 }
 
-// startOf says what starts a workflow. A turn that is late is carried out today.
+// startOf says what starts a workflow.
 func startOf(w workflow.Workflow, today time.Time) Start {
 	out := Start{Kind: w.Trigger.Kind}
 	if w.Trigger.Kind != workflow.TriggerScheduled {
 		return out
 	}
-	out.Every = w.Trigger.Cadence
-	if out.Every == "" {
-		out.Every = domain.CadenceMonthly
-	}
-	switch next := nextRun(w); {
-	case next.IsZero():
-		out.FirstDay = w.Trigger.Planned(today).NextRun
-	case next.Before(today):
-		out.FirstDay = today
-	default:
-		out.FirstDay = next
-	}
+	out.Every, out.FirstDay = cmp.Or(w.Trigger.Cadence, domain.CadenceMonthly), planOf(w, today).NextRun
 	return out
+}
+
+// planOf returns the schedule of a workflow with the day of its next turn. One that is late is
+// carried out today. One that is off gets the day it would start on if it were turned on now.
+func planOf(w workflow.Workflow, today time.Time) workflow.Trigger {
+	out := w.Trigger
+	out.NextRun = nextRun(w)
+	if w.Enabled && !out.NextRun.IsZero() && out.NextRun.Before(today) {
+		out.NextRun = today
+	}
+	return fromToday(out, today)
 }
 
 // shown turns a stored action into one that a page shows.
@@ -176,7 +177,7 @@ func (d desk) trigger(start Start, before workflow.Workflow, problems *kernel.Pr
 	}
 	out.NextRun = dateutil.CalendarDayUTC(start.FirstDay)
 	if was := startOf(before, d.today); was.Every == out.Cadence && was.FirstDay.Equal(out.NextRun) {
-		out.Day = before.Trigger.Day
+		out.Day = planOf(before, d.today).Day
 	}
 	return out
 }

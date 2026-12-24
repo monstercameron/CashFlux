@@ -238,6 +238,7 @@
 3 conversations[].messages[].request.open bool
 3 conversations[].messages[].request.priced bool
 3 conversations[].messages[].request.service string
+3 conversations[].messages[].request.withoutDetail bool
 2 conversations[].messages[].role string
 3 conversations[].messages[].saw string
 3 conversations[].messages[].says[].amount.Amount int64
@@ -787,6 +788,7 @@
 3 transactions[].debtMark.was int64
 2 transactions[].desc string
 2 transactions[].excludeFromReports bool
+3 transactions[].filing string
 2 transactions[].goalId string
 2 transactions[].holdingId string
 2 transactions[].id string
@@ -831,6 +833,7 @@
 3 transferOperations[].transactions[].debtMark.was int64
 2 transferOperations[].transactions[].desc string
 2 transferOperations[].transactions[].excludeFromReports bool
+3 transferOperations[].transactions[].filing string
 2 transferOperations[].transactions[].goalId string
 2 transferOperations[].transactions[].holdingId string
 2 transferOperations[].transactions[].id string

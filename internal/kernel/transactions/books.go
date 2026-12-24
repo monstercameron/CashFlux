@@ -46,7 +46,7 @@ type books struct {
 	pairs   *transferpair.Unlinked // see unlinked
 
 	filer   *ruleapply.Filer
-	history map[filed]map[string]int
+	habits  *kernelread.Habits
 	paid    map[habit][]domain.Transaction
 	asides  reviewqueue.Resolutions
 	answers *smartAnswers
@@ -156,7 +156,7 @@ func (b *books) count(t domain.Transaction) (counted.Entry, error) {
 
 // unfiled reports whether a transaction could have a category and has none, or one that is gone.
 func (b *books) unfiled(t domain.Transaction) bool {
-	return !t.IsTransfer() && !t.IsBalanceCheckpoint() && !t.HasSplits() && b.categoryInUse(t.CategoryID) == ""
+	return !t.HasSplits() && b.lacksCategory(t)
 }
 
 func (b *books) categoryInUse(id string) string {

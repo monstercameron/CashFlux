@@ -198,6 +198,40 @@ func TestAgFindTransactionsReachesUncategorized(t *testing.T) {
 	}
 }
 
+func TestAgFindTransactionsAmountFilterLeavesOutUnratedCurrency(t *testing.T) {
+	app := agrApp(t)
+	yenAcc := domain.Account{ID: "a-yen", Name: "Tokyo Card", OwnerID: domain.GroupOwnerID,
+		Scope: domain.ScopeShared, Class: domain.ClassAsset, Type: domain.TypeChecking,
+		Currency: "JPY", BalanceAsOf: agrDay}
+	if err := app.PutAccount(yenAcc); err != nil {
+		t.Fatalf("PutAccount JPY: %v", err)
+	}
+	if err := app.PutTransaction(domain.Transaction{
+		ID: "jj77777777777777", AccountID: "a-yen", Payee: "Tokyo Hotel", Desc: "Lodging",
+		CategoryID: "c-gro", Date: agrDay, Amount: money.New(-100000, "JPY"),
+	}); err != nil {
+		t.Fatalf("PutTransaction JPY: %v", err)
+	}
+
+	out := agrTool(t, app, "find_transactions", aicontext.TierFull).
+		run(json.RawMessage(`{"min_amount":500,"kind":"expense",` + agrArgs + `}`))
+	if !strings.Contains(out, "ee555555") {
+		t.Errorf("expected $1,500 rent row to match min_amount=500:\n%s", out)
+	}
+	if strings.Contains(out, "jj777777") {
+		t.Errorf("unrated 100,000 JPY entry must not be compared as $1,000 against USD limit:\n%s", out)
+	}
+	if !strings.Contains(out, "JPY") || !strings.Contains(out, "exchange rate") {
+		t.Errorf("expected assistant answer to name omitted currency JPY and missing rate:\n%s", out)
+	}
+
+	none := agrTool(t, app, "find_transactions", aicontext.TierFull).
+		run(json.RawMessage(`{"contains":"Tokyo","min_amount":500,` + agrArgs + `}`))
+	if strings.Contains(none, "jj777777") || !strings.Contains(none, "JPY") {
+		t.Errorf("expected unrated JPY row to be omitted and named even when no rows match:\n%s", none)
+	}
+}
+
 func TestAgUpdateTransactionEditsExactlyOneRow(t *testing.T) {
 	app := agrApp(t)
 	tool := agrTool(t, app, "update_transaction", aicontext.TierFull)
@@ -282,11 +316,23 @@ func TestAgUpdateTransactionRejectsAnUnknownCategory(t *testing.T) {
 func TestAgAggregatesOnlyWithholdsTheMerchantSections(t *testing.T) {
 	app := agrApp(t)
 	listed := agrTool(t, app, "list_report_sections", aicontext.TierAggregatesOnly).run(nil)
-	if strings.Contains(listed, "top_payees") || strings.Contains(listed, "largest_expenses") {
-		t.Errorf("aggregates-only listed a merchant-naming section:\n%s", listed)
+	for _, forbidden := range []string{"top_payees", "largest_expenses", "spending_by_member", "spending_by_tag", "spending_by_custom_field", "net_worth", "investment_performance"} {
+		if strings.Contains(listed, forbidden) {
+			t.Errorf("aggregates-only listed detail section %q:\n%s", forbidden, listed)
+		}
+	}
+	if strings.Contains(listed, "trace_report_row") {
+		t.Errorf("aggregates-only advertised trace_report_row:\n%s", listed)
 	}
 	if !strings.Contains(listed, "spending_by_category") {
 		t.Errorf("aggregates-only should still offer the category sections:\n%s", listed)
+	}
+	for _, sec := range []string{"top_payees", "spending_by_member", "spending_by_tag", "spending_by_custom_field", "net_worth", "investment_performance"} {
+		out := agrTool(t, app, "report_section", aicontext.TierAggregatesOnly).
+			run(json.RawMessage(`{"section":"` + sec + `",` + agrArgs + `}`))
+		if !strings.Contains(out, "aggregates-only conversation") {
+			t.Errorf("aggregates-only did not refuse detail section %q:\n%s", sec, out)
+		}
 	}
 	out := agrTool(t, app, "report_section", aicontext.TierAggregatesOnly).
 		run(json.RawMessage(`{"section":"top_payees",` + agrArgs + `}`))

@@ -82,7 +82,7 @@ func CloudConnectionPane() uic.Node {
 	pr := prefsAtom.Get().Normalize()
 	hosted := hostedDocument()
 	status := loadSyncStatus()
-	signedIn := uistate.Session(pr.ServerToken).Present() && !status.AuthFailed
+	signedIn := uistate.Session(pr.ServerURL, pr.ServerToken).Present() && !status.AuthFailed
 	protected := datasetEncryptionActive()
 	workspaceID := activeWorkspaceID()
 	serverHost := backendHost(pr.ServerURL)
@@ -137,7 +137,7 @@ func CloudConnectionPane() uic.Node {
 			Action:   statusAction,
 		}),
 		If(setup.Error != "", uiw.Callout(uiw.CalloutProps{Tone: uiw.CalloutDanger, Live: uiw.CalloutLiveAlert, Body: Span(setup.Error)})),
-		If(!hosted && status.AuthFailed && uistate.Session(pr.ServerToken).Present(), uiw.Callout(uiw.CalloutProps{
+		If(!hosted && status.AuthFailed && uistate.Session(pr.ServerURL, pr.ServerToken).Present(), uiw.Callout(uiw.CalloutProps{
 			Tone:   uiw.CalloutWarn,
 			Body:   Span(uistate.T("cloud1.identityHint")),
 			Action: uic.CreateElement(cloudAction, cloudActionProps{Label: uistate.T("settings.clearInvalidToken"), TestID: "settings-clear-invalid-token", OnClick: auth.SignOut}),

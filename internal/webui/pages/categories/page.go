@@ -72,14 +72,21 @@ func (p *page) canEdit(t *rx.Track) bool {
 	return now.CanEdit
 }
 
-// empty has the button only once somebody is known to be allowed to use it.
+// startSet is the step of the setup that offers a set of categories.
+const startSet = "/setup?view=categories"
+
+// empty has the buttons only once somebody is known to be allowed to use them. The set is the one that
+// the setup offers, for whoever passed over it there.
 func (p *page) empty(add widgets.Action) *widgets.EmptyOpts {
 	add.Href = ""
 	add.OnClick = func() { p.open(panel{verb: openVerb, id: design.OpenNew}) }
-	add.Disabled = func(t *rx.Track) bool { return !p.canEdit(t) }
+	add.Disabled, add.Variant = func(t *rx.Track) bool { return !p.canEdit(t) }, kit.Outline
 	return &widgets.EmptyOpts{
 		Title: kit.Msg("web.categories.empty.title"), Text: kit.Msg("web.categories.empty.text"), HeadingLevel: 2,
-		Actions: []widgets.Action{add},
+		Actions: []widgets.Action{
+			{ID: "set", Label: kit.Msg("web.categories.empty.set"), Disabled: add.Disabled, OnClick: func() { p.rc.Navigate(startSet) }},
+			add,
+		},
 	}
 }
 

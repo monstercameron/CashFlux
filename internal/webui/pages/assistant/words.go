@@ -108,7 +108,7 @@ func costText(ctx context.Context, c assistant.Cost) string {
 }
 
 // plainItems are the kinds of data without a number.
-var plainItems = []assistant.ItemKind{assistant.ItemQuestion, assistant.ItemOwn, assistant.ItemPrivate}
+var plainItems = []assistant.ItemKind{assistant.ItemQuestion, assistant.ItemOwn, assistant.ItemMemory, assistant.ItemPrivate}
 
 // itemTexts names what is sent, one line each.
 func itemTexts(ctx context.Context, items []assistant.Item) []string {

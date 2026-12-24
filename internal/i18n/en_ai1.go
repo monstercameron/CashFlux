@@ -59,8 +59,11 @@ func init() {
 		"ai1.modelsCountPill":       "%d available",
 		"ai1.memoryCountPill":       "%d saved",
 		"ai1.webSearchOptional":     "Optional",
+		"ai1.webSearchOff":          "Off",
 		"ai1.webSearchActive":       "Active",
-		"ai1.webSearchSub":          "Optional key for live web lookups when you ask the assistant about current rates or prices.",
+		"ai1.webSearchEnable":       "Allow web search and webpage reading on this device",
+		"ai1.webSearchEnableNote":   "Unavailable in Aggregates-only mode. Every search query or webpage URL still asks for your confirmation before any request is sent.",
+		"ai1.webSearchSub":          "Off by default. When turned on for this device, the assistant can search DuckDuckGo or read a webpage in Full detail mode, asking you to confirm each query or URL first.",
 	} {
 		english[key] = value
 	}

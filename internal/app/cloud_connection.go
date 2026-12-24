@@ -90,7 +90,7 @@ func useCloudServer(atom state.Atom[prefs.Prefs], step cloudStep, discover bool)
 				next.ConnectionSegment = prefs.ConnectionSegment(segment.Get())
 			}
 			hostChanged := normalizedBackendEndpoint(next.ServerURL) != normalizedBackendEndpoint(atom.Get().ServerURL)
-			hadSession := uistate.Session(atom.Get().ServerToken).Present()
+			hadSession := uistate.Session(atom.Get().ServerURL, atom.Get().ServerToken).Present()
 			if hostChanged {
 				next.ServerToken = ""
 				next.ServerCSRF = ""
@@ -180,7 +180,7 @@ func useCloudServer(atom state.Atom[prefs.Prefs], step cloudStep, discover bool)
 			phase.Set(discoveryError)
 			return
 		}
-		if backendHost(address) != backendHost(atom.Get().ServerURL) && uistate.Session(atom.Get().ServerToken).Present() {
+		if backendHost(address) != backendHost(atom.Get().ServerURL) && uistate.Session(atom.Get().ServerURL, atom.Get().ServerToken).Present() {
 			uistate.ConfirmModalLabeled(uistate.T("cloud1.changeServerConfirm", backendHost(address)), uistate.T("cloud1.changeConnection"), true,
 				func(ok bool) {
 					if ok {

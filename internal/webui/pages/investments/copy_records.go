@@ -61,9 +61,11 @@ var recordWords = map[string]string{
 	"web.investments.sale.undo":     "Take back this sale",
 	"web.investments.sale.undone":   "Sale taken back. You hold {shares} of {name} again.",
 
-	"web.investments.form.amount": "Amount",
-	"web.investments.form.day":    "Day",
-	"web.investments.form.note":   "Note",
+	"web.investments.form.amount":      "Amount",
+	"web.investments.form.day":         "Day",
+	"web.investments.form.category":    "Category",
+	"web.investments.form.newCategory": "New category",
+	"web.investments.form.note":        "Note",
 
 	"web.investments.income.says":  "This adds a transaction and raises the balance of {account}.",
 	"web.investments.income.entry": "Dividend from {name}",

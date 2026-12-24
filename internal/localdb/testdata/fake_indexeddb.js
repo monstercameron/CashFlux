@@ -207,6 +207,23 @@
       return sortedEntries(st).map(function (p) { return clone(p[0]); });
     });
   };
+  StoreHandle.prototype.openCursor = function () {
+    var st = this._st, tx = this._tx;
+    var entries = null, index = 0;
+    var req = new FakeRequest();
+    function step() {
+      if (entries === null) entries = sortedEntries(st);
+      if (index >= entries.length) return null;
+      var pair = entries[index++];
+      return {
+        key: clone(pair[0]),
+        value: clone(pair[1]),
+        continue: function () { tx._enqueue(false, step, req); }
+      };
+    }
+    tx._enqueue(false, step, req);
+    return req;
+  };
   StoreHandle.prototype.createIndex = function (name, keyPath, opts) {
     var def = { keyPath: keyPath, unique: !!(opts && opts.unique) };
     this._st.indexes.set(name, def);
@@ -271,14 +288,14 @@
     });
     this._pump();
   };
-  Transaction.prototype._enqueue = function (isWrite, fn) {
+  Transaction.prototype._enqueue = function (isWrite, fn, existingReq) {
     if (this._state === "committed" || this._state === "aborted") {
       throw domError("TransactionInactiveError", "transaction is finished");
     }
     if (isWrite && this.mode === "readonly") {
       throw domError("ReadOnlyError", "transaction is readonly");
     }
-    var req = new FakeRequest();
+    var req = existingReq || new FakeRequest();
     this._queue.push({ req: req, fn: fn, isWrite: isWrite });
     this._clearCommitTimer();
     if (this._state === "active") this._pump();
@@ -401,6 +418,9 @@
     this._data.stores.delete(name);
   };
   DBHandle.prototype.transaction = function (names, mode, opts) {
+    if (this._closed) {
+      throw domError("InvalidStateError", "database connection is closing");
+    }
     control._transactionCount++;
     if (control._failNextTransaction) {
       var name = control._failNextTransaction;
@@ -410,7 +430,7 @@
     var arr = Array.isArray(names) ? names.slice() : [names];
     return new Transaction(this._data, arr, mode);
   };
-  DBHandle.prototype.close = function () {};
+  DBHandle.prototype.close = function () { this._closed = true; };
 
   var factory = {
     open: function (name, version) {

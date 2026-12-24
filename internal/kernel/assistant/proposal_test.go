@@ -145,6 +145,35 @@ func TestOnlyWhatWasOffered(t *testing.T) {
 	}
 }
 
+// Under Totals, only the explicitly allowed tools are offered, and any detail-only or unknown tool
+// call from the service is ignored (#834).
+func TestTotalsOffersOnlyAllowlistedTools(t *testing.T) {
+	h := household(t)
+	h.put(t, "c", "q", unknownQuestion)
+	h.service.answer = says("Done.",
+		call("add_payment", `{"name":"Baker","amount":"12.50","day":"2026-03-17","account":"a1"}`),
+		call("add_income", `{"name":"Aunt","amount":"100","day":"2026-03-17","account":"a2"}`),
+		call("set_category", `{"payment":"p1","category":"groceries"}`),
+		call("merge_payments", `{"payments":["p1","p2"]}`),
+		call("add_rule", `{"name":"baker","category":"Groceries"}`),
+		call("move_money", `{"from":"a1","to":"a2","amount":"5","day":"2026-03-18"}`),
+		call("set_balance", `{"account":"a2","amount":"2100.00"}`),
+		call("set_aside", `{"goal":"g1","account":"a2","amount":"20"}`),
+		call("brand_new_tool", `{"any":"value"}`),
+	)
+	got := h.send(t, "q-a", Totals)
+	if got.Proposal != nil {
+		t.Errorf("Totals accepted unoffered or unknown tools: %+v", got.Proposal)
+	}
+	var names []string
+	for _, tool := range h.service.asked[0].Tools {
+		names = append(names, tool.Name)
+	}
+	if want := []string{needsPayments, "add_task"}; !slices.Equal(names, want) {
+		t.Errorf("Totals offered %q, want %q", names, want)
+	}
+}
+
 func TestApproving(t *testing.T) {
 	h := household(t)
 	got := h.propose(t, "q", Detail, call("set_category", `{"payment":"p1","category":"Fun"}`), call("add_task", `{"title":"Look"}`))
@@ -249,11 +278,13 @@ func TestDecline(t *testing.T) {
 	isError(t, err, kernel.ErrNotFound)
 }
 
-// A proposal holds data of the household. It goes with its conversation and with everything else.
+// A proposal holds data of the household. It goes with its conversation and with everything else,
+// and comes back when the removal is undone (#580).
 func TestProposalsGoAway(t *testing.T) {
 	h := household(t)
 	got := h.propose(t, "q", Totals, call("add_task", `{"title":"Look"}`))
-	if receipt := must(h.Remove(t.Context(), "c-q"))(t); receipt.Final != FinalRemoved {
+	receipt := must(h.Remove(t.Context(), "c-q"))(t)
+	if receipt.Final != "" {
 		t.Errorf("%+v", receipt)
 	}
 	for table, records := range h.Store.Dump() {
@@ -262,5 +293,9 @@ func TestProposalsGoAway(t *testing.T) {
 				t.Errorf("%s of %s is left in %s", id, got.ID, table)
 			}
 		}
+	}
+	must(h.Undo(t.Context(), receipt))(t)
+	if back := must(h.Proposal(t.Context(), got.ID))(t); back.ID != got.ID {
+		t.Errorf("proposal did not come back: %+v", back)
 	}
 }

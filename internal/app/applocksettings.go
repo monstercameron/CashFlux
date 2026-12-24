@@ -178,10 +178,17 @@ func appLockSection(onChange func()) uic.Node {
 		Body: Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap3),
 			Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap1),
 				ui.ToggleRow(ui.ToggleRowProps{Label: uistate.T("applock.toggleActive"), On: active, OnChange: func(v bool) {
-					setLockSuspended(!v)
-					if onChange != nil {
-						onChange()
+					// Also to resume: whoever has forgotten the passcode would be shut out.
+					title := "applock.confirmPause"
+					if v {
+						title = "applock.confirmResume"
 					}
+					confirmPasscode(uistate.T(title), func() {
+						setLockSuspended(!v)
+						if onChange != nil {
+							onChange()
+						}
+					})
 				}}),
 				ui.ToggleRow(ui.ToggleRowProps{Label: uistate.T("applock.toggleMeta"), On: !c.HideMeta, OnChange: func(v bool) {
 					setLockHideMeta(!v)
@@ -243,7 +250,7 @@ func appLockDangerCard(onChange func()) uic.Node {
 					Label: uistate.T("applock.cmdRemove"),
 					Kind:  ui.ActionDanger,
 					OnClick: func() {
-						disableAppLock(func() {
+						removeAppLock(func() {
 							if onChange != nil {
 								onChange()
 							}

@@ -116,7 +116,7 @@ func adminAuthorize(cfg Config, store *Store, w http.ResponseWriter, r *http.Req
 		return AuthUser{}, false
 	}
 	if source == adminAuthCookie && r.Method != http.MethodGet && r.Method != http.MethodHead {
-		if origin := strings.TrimSpace(r.Header.Get("Origin")); origin != "" && !sameRequestOrigin(origin, r) {
+		if origin := strings.TrimSpace(r.Header.Get("Origin")); origin != "" && !sameRequestOrigin(origin, r, cfg) {
 			writeErrorJSON(w, ErrorReasonPermissionDenied, "operator mutations require the console origin")
 			return AuthUser{}, false
 		}
@@ -132,6 +132,9 @@ func adminAuthorize(cfg Config, store *Store, w http.ResponseWriter, r *http.Req
 	}
 	if !authorized {
 		auditFromRequest(r, store, user, action+".denied", "admin", resource)
+		if source == adminAuthCookie {
+			clearAdminSessionCookies(w, requestIsSecure(r))
+		}
 		writeErrorJSON(w, ErrorReasonPermissionDenied, "admin access required")
 		return AuthUser{}, false
 	}
@@ -207,7 +210,11 @@ func handleAdminUserCreate(cfg Config, store *Store) http.HandlerFunc {
 			writeErrorJSON(w, ErrorReasonInternal, "recovery code hashing failed")
 			return
 		}
-		user, err := store.CreateLocalUserWithRole(req.Username, string(passwordHash), string(recoveryHash), req.Role, time.Now().UTC())
+		user, err := store.createLocalUserBy(callerOf(cfg, admin), req.Username, string(passwordHash), string(recoveryHash), req.Role, time.Now().UTC())
+		if writeOwnerRefusal(w, err) {
+			auditFromRequest(r, store, admin, "admin.user.create.denied", "user", req.Username)
+			return
+		}
 		if errors.Is(err, ErrUsernameTaken) {
 			writeErrorJSON(w, ErrorReasonInvalidArgument, "username is already registered")
 			return
@@ -253,8 +260,11 @@ func handleAdminUserUpdate(cfg Config, store *Store) http.HandlerFunc {
 			writeErrorJSON(w, ErrorReasonFailedPrecondition, "an admin cannot demote their own account")
 			return
 		}
-		err := store.UpdateUserIdentity(target, req.Username, req.Role)
+		err := store.updateUserIdentityBy(callerOf(cfg, admin), target, req.Username, req.Role)
 		switch {
+		case writeOwnerRefusal(w, err):
+			auditFromRequest(r, store, admin, "admin.user.update.denied", "user", target)
+			return
 		case errors.Is(err, ErrUsernameTaken):
 			writeErrorJSON(w, ErrorReasonInvalidArgument, "username is already registered")
 			return
@@ -458,35 +468,12 @@ func handleAdminUserSetPlan(cfg Config, store *Store) http.HandlerFunc {
 			writeErrorJSON(w, ErrorReasonInvalidArgument, "status must be one of: active, trialing, past_due, canceled, revoked, none")
 			return
 		}
-		sub, found, err := store.GetSubscription(target)
-		if err != nil {
-			writeErrorJSON(w, ErrorReasonInternal, "subscription lookup failed")
+		sub, action, err := store.setUserPlanBy(callerOf(cfg, admin), target, req.Plan, req.Status, time.Now().UTC())
+		if writeOwnerRefusal(w, err) {
+			auditFromRequest(r, store, admin, "admin.user.setPlan.denied", "user", target)
 			return
 		}
-		action := "setPlan"
-		if !found {
-			// No subscription yet: an operator setting a plan/status creates one — the
-			// comp/manual path. Synthesize a provider-neutral "manual" record with
-			// unique customer/subscription ids so the UNIQUE constraints hold, and sane
-			// defaults (perpetual active with no period end) when only one field is given.
-			sub = Subscription{
-				UserID:               target,
-				Provider:             manualProvider,
-				ProviderCustomer:     "manual:" + target,
-				ProviderSubscription: "manual:" + target,
-				Status:               "active",
-				Plan:                 "comp",
-			}
-			action = "createPlan"
-		}
-		if req.Plan != "" {
-			sub.Plan = req.Plan
-		}
-		if req.Status != "" {
-			sub.Status = strings.ToLower(req.Status)
-		}
-		sub.UpdatedAt = time.Now().UTC()
-		if err := store.PutSubscription(sub); err != nil {
+		if err != nil {
 			writeErrorJSON(w, ErrorReasonInternal, "subscription update failed")
 			return
 		}
@@ -503,8 +490,17 @@ func handleAdminUserRevokeSessions(cfg Config, store *Store) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		if err := store.RevokeRefreshSessionsForUser(target, time.Now().UTC()); err != nil {
+		found, err := store.revokeRefreshSessionsBy(callerOf(cfg, admin), target, time.Now().UTC())
+		if writeOwnerRefusal(w, err) {
+			auditFromRequest(r, store, admin, "admin.user.revokeSessions.denied", "user", target)
+			return
+		}
+		if err != nil {
 			writeErrorJSON(w, ErrorReasonInternal, "revoke failed")
+			return
+		}
+		if !found {
+			writeErrorJSON(w, ErrorReasonNotFound, "user not found")
 			return
 		}
 		auditFromRequest(r, store, admin, "admin.user.revokeSessions", "user", target)
@@ -521,7 +517,7 @@ type AdminSuspendRequest struct {
 // handleAdminUserSuspend serves POST /v1/admin/users/{id}/suspend — a reversible
 // account block. Suspending also revokes every session (immediate logout); the
 // suspension marker then blocks new logins and denies the cloud entitlement. An
-// admin cannot suspend their own account (guards against accidental self-lockout).
+// admin cannot change the suspension of their own account, in either direction.
 func handleAdminUserSuspend(cfg Config, store *Store) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		admin, target, ok := adminGuard(cfg, store, w, r, "admin.user.suspend", "user")
@@ -533,25 +529,30 @@ func handleAdminUserSuspend(cfg Config, store *Store) http.HandlerFunc {
 			writeErrorJSON(w, ErrorReasonInvalidArgument, "invalid request body")
 			return
 		}
-		if req.Suspended && target == admin.ID {
-			writeErrorJSON(w, ErrorReasonFailedPrecondition, "an admin cannot suspend their own account")
+		if target == admin.ID {
+			writeErrorJSON(w, ErrorReasonFailedPrecondition, "an admin cannot change the suspension of their own account")
 			return
 		}
 		now := time.Now().UTC()
-		if err := store.SetUserSuspended(target, req.Suspended, now); err != nil {
+		if err := store.setUserSuspendedBy(callerOf(cfg, admin), target, req.Suspended, now); writeOwnerRefusal(w, err) {
+			auditFromRequest(r, store, admin, "admin.user.suspend.denied", "user", target)
+			return
+		} else if err != nil {
 			writeErrorJSON(w, ErrorReasonInternal, "suspend update failed")
 			return
 		}
 		action := "reinstate"
 		if req.Suspended {
 			action = "suspend"
+		}
+		auditFromRequest(r, store, admin, "admin.user."+action, "user", target)
+		if req.Suspended {
 			// Log the account out everywhere the moment it is blocked.
 			if err := store.RevokeRefreshSessionsForUser(target, now); err != nil {
 				writeErrorJSON(w, ErrorReasonInternal, "session revoke failed")
 				return
 			}
 		}
-		auditFromRequest(r, store, admin, "admin.user."+action, "user", target)
 		writeJSON(w, AdminActionResponse{OK: true, Action: action, UserID: target})
 	}
 }
@@ -569,7 +570,11 @@ func handleAdminUserDelete(cfg Config, store *Store) http.HandlerFunc {
 			writeErrorJSON(w, ErrorReasonFailedPrecondition, "an admin cannot delete their own account here")
 			return
 		}
-		existed, err := store.DeleteAccount(target)
+		existed, err := store.deleteAccountBy(callerOf(cfg, admin), target)
+		if writeOwnerRefusal(w, err) {
+			auditFromRequest(r, store, admin, "admin.user.delete.denied", "user", target)
+			return
+		}
 		if err != nil {
 			writeErrorJSON(w, ErrorReasonInternal, "delete failed")
 			return

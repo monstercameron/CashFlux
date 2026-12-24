@@ -52,6 +52,9 @@ func (p *page) opening(ctx context.Context, t *rx.Track) *design.Opening {
 	if len(wrong) > 0 {
 		out.Answer = []design.Sentence{design.SayCount("web.studio.answer.wrong", len(wrong))}
 	}
+	if view == workflowsView {
+		return p.flowOpening(ctx, t)
+	}
 	for _, trouble := range wrong[:min(len(wrong), mostNeeds)] {
 		out.Attention = append(out.Attention, p.need(ctx, trouble, made.CanEdit))
 	}

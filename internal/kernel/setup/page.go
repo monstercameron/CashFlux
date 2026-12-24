@@ -16,7 +16,7 @@ import (
 )
 
 // steps are the questions in the order to ask them.
-var steps = []Step{Currency, Accounts, Bills, Pay, People}
+var steps = []Step{Currency, Accounts, Bills, Pay, Categories, People}
 
 func page(r kernel.Reader, view View, today time.Time, canEdit, canManage bool) (Page, error) {
 	f, err := read(r)
@@ -52,6 +52,9 @@ func page(r kernel.Reader, view View, today time.Time, canEdit, canManage bool) 
 	}
 	if canEdit {
 		out.Steps, out.Next = f.steps(canManage, out)
+		if f.records[kernel.Categories.Table()] == 0 {
+			out.Starters = slices.Clone(starters)
+		}
 	}
 	for _, step := range firststeps.FirstSteps(f.accounts, f.records[kernel.Transactions.Table()], f.records[kernel.Budgets.Table()], f.records[kernel.Goals.Table()]) {
 		if !step.Done && step.ID != firststeps.FirstAccount {
@@ -83,19 +86,20 @@ func offered(present string) []string {
 }
 
 func (f facts) steps(canManage bool, p Page) (list []StepState, next Step) {
-	inUse := firststeps.InUse(f.accounts)
+	inUse, categories := firststeps.InUse(f.accounts), f.records[kernel.Categories.Table()]
 	list = []StepState{
 		{Step: Currency, Done: f.chosen()},
 		{Step: Accounts, Done: inUse > 0, Count: inUse},
 		{Step: Bills, Done: len(p.Bills) > 0, Count: len(p.Bills)},
 		{Step: Pay, Done: len(p.Pay) > 0, Count: len(p.Pay)},
+		{Step: Categories, Done: categories > 0, Count: categories},
 	}
 	if canManage {
 		list = append(list, StepState{Step: People, Done: len(p.People) > 1, Count: len(p.People)})
 	}
 	for i := range list {
 		s := &list[i]
-		s.Skipped = !s.Done && slices.Contains(f.skipped, s.Step)
+		s.Skipped = !s.Done && (slices.Contains(f.skipped, s.Step) || s.Step == Categories && f.inUse())
 		if next == "" && !s.Done && (!s.Skipped || s.Step == Accounts) {
 			next = s.Step
 		}

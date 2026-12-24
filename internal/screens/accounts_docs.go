@@ -16,6 +16,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/icon"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/accounts"
+	"github.com/monstercameron/CashFlux/internal/kernel/artifacts"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
 	"github.com/monstercameron/CashFlux/internal/uistate"
@@ -125,16 +126,6 @@ func removeAccountDoc(accountID, fileID string) {
 // new tab has loaded it well within this window.
 const docBlobRevokeDelay = time.Minute
 
-// inlineMIME lists the media types a browser may render in a tab. Anything else is downloaded
-// instead, so a stored file cannot run script on the app's own origin.
-var inlineMIME = map[string]bool{
-	"application/pdf": true,
-	"image/png":       true,
-	"image/jpeg":      true,
-	"image/gif":       true,
-	"image/webp":      true,
-}
-
 // openAccountDocument opens a stored document. A type on the inline allowlist opens in a new tab;
 // any other type downloads with its original name. The object URL is built here, when the link is
 // activated, so no document is encoded while the list renders. Chrome blocks top-frame navigation
@@ -172,10 +163,9 @@ func openAccountDocument(artifactID string) {
 }
 
 // showDocumentBytes hands a stored document to the browser: a new tab for an
-// allowlisted type, otherwise a download under the original name.
+// allowlisted type, otherwise a download under the original name. Where no new tab opens it is a download too.
 func showDocumentBytes(art domain.Artifact, data []byte) {
-	mime := strings.ToLower(strings.TrimSpace(art.MIME))
-	inline := inlineMIME[mime]
+	mime, inline := artifacts.SafeMIME(art.MIME, data)
 	if !inline {
 		mime = "application/octet-stream"
 	}
@@ -193,8 +183,9 @@ func showDocumentBytes(art domain.Artifact, data []byte) {
 	}
 	win := js.Global().Call("open", url, "_blank")
 	if win.IsNull() || win.IsUndefined() {
-		urlAPI.Call("revokeObjectURL", url)
-		uistate.PostNotice(uistate.T("accounts.documentPopupBlocked"), true)
+		// The browser blocks new tabs, or this is the desktop app, which opens none.
+		downloadBlobURL(url, art.Name)
+		uistate.PostNotice(uistate.T("accounts.documentDownloaded"), false)
 		return
 	}
 	win.Set("opener", nil)

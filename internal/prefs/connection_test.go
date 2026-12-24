@@ -71,6 +71,20 @@ func TestWithConnectionOf(t *testing.T) {
 	if now := fieldsOf(t, WithConnectionOf(off, mine)); now["backendDisabled"] != nil || now["connectionSegment"] != string(ConnectionRemote) {
 		t.Errorf("got %v", now)
 	}
+	// Neither does it turn the AI service on or off, or change which way the questions go. A device
+	// without any preferences takes over that it is off.
+	const theirOff, myOff = `{"aiDisabled":true,"aiProxyDisabled":true,"rememberAiKey":true}`, `{"aiDisabled":true}`
+	for _, c := range []struct{ saved, own, want string }{
+		{`{"theme":"dark"}`, myOff, `{"aiDisabled":true,"theme":"dark"}`},
+		{theirOff, `{"theme":"dark"}`, `{}`},
+		{theirOff, `{"aiProxyDisabled":true,"rememberAiKey":true}`, `{"aiProxyDisabled":true,"rememberAiKey":true}`},
+		{theirOff, "", myOff},
+		{`{"theme":"dark"}`, "", `{"theme":"dark"}`},
+	} {
+		if got := WithConnectionOf(c.saved, c.own); got != c.want {
+			t.Errorf("%s on a device with %q gives %s, want %s", c.saved, c.own, got, c.want)
+		}
+	}
 	for _, none := range []string{"", "{}", `{"theme":"dark"}`} {
 		if got := WithConnectionOf(theirs, none); strings.Contains(got, "server") || !strings.Contains(got, string(ThemeLight)) {
 			t.Errorf("a device without a server got %s", got)

@@ -8,12 +8,13 @@ package i18n
 // WIP) and merged at init, like the other en_*.go catalogs.
 var agentTrustKeys = Catalog{
 	// AG17 — privacy tier chip in the assistant header.
-	"insights.privacyLabel":          "Privacy",
-	"insights.privacyFull":           "Full detail",
-	"insights.privacyAggregates":     "Aggregates only",
-	"insights.privacyFullHint":       "The assistant can see your totals, KPIs, and recent transactions. Click to switch to aggregates only.",
-	"insights.privacyAggregatesHint": "The assistant sees only totals and KPIs — no individual transactions or payees. Click to switch back to full detail.",
-	"insights.privacyAria":           "Conversation privacy: %s. Activate to change.",
+	"insights.privacyLabel":             "Privacy",
+	"insights.privacyFull":              "Full detail",
+	"insights.privacyAggregates":        "Aggregates only",
+	"insights.privacyFullHint":          "The assistant can see your totals, KPIs, and recent transactions. Click to switch to aggregates only.",
+	"insights.privacyAggregatesHint":    "The assistant sees only totals, category names, and KPIs — no individual accounts, budgets, goals, payees, transactions, remembered facts, or web lookups. Click to switch back to full detail.",
+	"insights.privacyAria":              "Conversation privacy: %s. Activate to change.",
+	"assistant.contextAggregatesHidden": "Aggregates only: attached flagged items stay on this device and are not sent with your message.",
 
 	// AG18 — BYO OpenAI-compatible endpoint (Settings → AI).
 	"settings.aiBaseUrlTitle":       "Server address",

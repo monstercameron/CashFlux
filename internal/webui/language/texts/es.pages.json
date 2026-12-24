@@ -7465,6 +7465,7 @@
 		"web.transactions.sec.shop": "Este comercio",
 		"web.transactions.shop": "Pagado a o recibido de",
 		"web.transactions.shop.all": "Mostrarlos",
+		"web.transactions.shop.about": "Aquí sueles pagar {amount}.",
 		"web.transactions.shop.usual": "Aquí sueles pagar entre {low} y {high}.",
 		"web.transactions.sorted.-account": "Por cuenta, de la Z a la A",
 		"web.transactions.sorted.-amount": "Primero lo más recibido",

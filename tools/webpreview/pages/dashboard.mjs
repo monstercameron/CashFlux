@@ -127,10 +127,20 @@ for (const [size, look] of [["360", phone], ["768", tablet], ["1280", desk]]) {
   });
   await step(`empty at ${size}`, look, async (page) => {
     const wrong = await layout(page);
-    const steps = await page.locator("main").getByRole("link").allInnerTexts();
-    if (steps.join() !== "Set up CashFlux") wrong.push(`an empty Home has these links: ${steps.join(", ")}`);
-    if ((await page.locator("main").innerText()).includes("$")) wrong.push("an empty Home has amounts");
-    return wrong;
+    const ways = [page.getByRole("link", { name: "Set up in a few minutes" }), page.getByRole("button", { name: "Look around in a sample household" })];
+    for (const way of ways) {
+      const box = await way.boundingBox();
+      if (!box || box.y + box.height > look.viewport.height - (look.viewport.width < 768 ? 60 : 0)) wrong.push(`"${await way.innerText()}" needs scrolling`);
+    }
+    await page.locator("[data-showpiece=example]").waitFor();
+    // Every amount belongs to the example, which says that it is one.
+    const own = await page.evaluate(() => {
+      const main = document.querySelector("main").cloneNode(true);
+      main.querySelectorAll("[data-showpiece=example]").forEach((e) => e.remove());
+      return main.textContent;
+    });
+    if (own.includes("$")) wrong.push("an empty Home has amounts of its own");
+    return wrong.concat(await layout(page));
   }, "/?start=empty", "main a[href='/setup']");
 }
 await step("200 percent zoom", doubled, layout);
@@ -142,7 +152,7 @@ for (const [where, address, ready] of [["", "/", undefined], [" of an empty Home
   }, address, ready);
 }
 await step("the first step", phone, async (page) => {
-  await page.getByRole("link", { name: "Set up CashFlux" }).tap();
+  await page.getByRole("link", { name: "Set up in a few minutes" }).tap();
   await page.waitForURL("**/setup*");
 }, "/?start=empty", "main a[href='/setup']");
 
@@ -200,6 +210,60 @@ await step("a to-do is done, and Undo brings it back", phone, async (page) => {
   await page.getByRole("button", { name: "Undo" }).first().tap();
   await page.getByLabel(name, { exact: true }).first().waitFor();
 });
+
+// A tile that somebody makes in Studio shows on Home and is arranged there like the others. Loading a page
+// would forget it, so the way from Studio to Home is a link.
+const made = "Money for each day";
+const large = (page) => page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
+for (const [way, look] of [["finger", phone], ["finger and large text", phone], ["keys", desk]]) {
+  await step(`a tile from Studio by ${way}`, look, async (page) => {
+    const wrong = [], tile = page.locator("main li[data-tile^='us:']"), sheet = page.locator("[role=dialog]").first();
+    const press = async (control) => {
+      await control.scrollIntoViewIfNeeded();
+      if (way === "keys") {
+        // An open menu follows the arrows, and Enter chooses the entry that they reached.
+        const there = () => control.evaluate((e) => e === document.activeElement);
+        if ((await control.getAttribute("role")) !== "menuitem") await control.focus();
+        for (let i = 0; i < 12 && !(await there()); i++) await page.keyboard.press("ArrowDown");
+        if (!(await there())) throw new Error("the arrows do not reach an entry of the menu");
+        await page.keyboard.press("Enter");
+      } else await control.tap();
+      await settle(page);
+    };
+    const picture = async (name) => { if (dir) await page.screenshot({ path: join(dir, `dashboard-own-${name}-${way}.png`.replaceAll(" ", "-")) }); };
+    await page.getByLabel("Title", { exact: false }).first().fill(made);
+    await press(page.getByRole("button", { name: "Save tile" }));
+    await press(page.locator("a[href='/']:visible").first());
+    await page.waitForSelector('[data-showpiece="cash"]');
+    if (way.includes("large")) await large(page);
+    await settle(page);
+    await tile.waitFor();
+    // Its message lies over the middle of a phone at large text, where layout measures.
+    const message = page.locator("[data-toast-width] button").last();
+    if (await message.isVisible()) await press(message);
+    await tile.scrollIntoViewIfNeeded();
+    const text = await tile.innerText();
+    if (!text.includes(made) || !/\$[\d,.]+/.test(text)) wrong.push(`the tile says ${text}`);
+    wrong.push(...await layout(page));
+    await tile.scrollIntoViewIfNeeded();
+    await picture("tile");
+
+    await press(page.getByRole("main").getByRole("button", { name: /^More/ }).first());
+    await press(page.getByRole("menuitem", { name: "Arrange tiles" }));
+    await sheet.waitFor();
+    const menu = sheet.getByRole("button", { name: `More for ${made}` });
+    await menu.scrollIntoViewIfNeeded();
+    wrong.push(...await layout(page));
+    await press(menu);
+    for (const entry of ["Change in Studio", "Take off"]) if (!(await page.getByRole("menuitem", { name: entry }).count())) wrong.push(`the menu has no "${entry}"`);
+    await picture("menu");
+    await press(page.getByRole("menuitem", { name: "Take off" }));
+    await tile.waitFor({ state: "detached" });
+    await press(sheet.getByRole("button", { name: `Add ${made}` }));
+    await tile.waitFor({ state: "attached" });
+    return wrong;
+  }, "/studio?edit=new&from=daily&on=home", "text=Save tile");
+}
 
 // moving lists what is animated after another day of the cash is chosen, with how long it takes.
 const moving = async (page) => {

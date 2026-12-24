@@ -314,10 +314,12 @@ func holdingIncomePanel(props holdingPanelProps) ui.Node {
 	idS := ui.UseState("")
 	amountS := ui.UseState("")
 	dateS := ui.UseState("")
+	categoryS := ui.UseState("")
 	noteS := ui.UseState("")
 
 	onAmount := ui.UseEvent(func(v string) { amountS.Set(v) })
 	onDate := ui.UseEvent(func(v string) { dateS.Set(v) })
+	onCategory := ui.UseEvent(func(v string) { categoryS.Set(v) })
 	onNote := ui.UseEvent(func(v string) { noteS.Set(v) })
 	toggle := ui.UseEvent(Prevent(func() {
 		if openAtom.Get() == h.ID {
@@ -325,11 +327,12 @@ func holdingIncomePanel(props holdingPanelProps) ui.Node {
 			return
 		}
 		dateS.Set(h.Today.Format(dateInput))
+		categoryS.Set(h.Paid.LastCategoryID)
 		openAtom.Set(h.ID)
 	}))
 	record := ui.UseEvent(Prevent(func() {
 		income := investments.Income{
-			ID: formID(idS.Get(), idS.Set), HoldingID: h.ID, Note: noteS.Get(),
+			ID: formID(idS.Get(), idS.Set), HoldingID: h.ID, CategoryID: categoryS.Get(), Note: noteS.Get(),
 			Description: uistate.T("income.defaultDesc", holdingName(h)),
 		}
 		var ok bool
@@ -348,6 +351,7 @@ func holdingIncomePanel(props holdingPanelProps) ui.Node {
 		}) {
 			idS.Set("")
 			amountS.Set("")
+			categoryS.Set("")
 			noteS.Set("")
 			openAtom.Set("")
 		}
@@ -356,6 +360,13 @@ func holdingIncomePanel(props holdingPanelProps) ui.Node {
 	open := openAtom.Get() == h.ID
 	var form ui.Node = Fragment()
 	if open {
+		catOpts := make([]any, 0, len(h.Paid.Categories)+5)
+		catOpts = append(catOpts, css.Class("field"), Attr("data-testid", "income-category-"+h.ID),
+			uiw.FieldValue(categoryS.Get()), OnChange(onCategory),
+			Option(Value(""), SelectedIf(categoryS.Get() == ""), uistate.T("holdingImport.choose")))
+		for _, cat := range h.Paid.Categories {
+			catOpts = append(catOpts, Option(Value(cat.ID), SelectedIf(categoryS.Get() == cat.ID), cat.Name))
+		}
 		form = Form(css.Class("income-form"), Attr("data-testid", "income-form-"+h.ID), OnSubmit(record),
 			labeledField(uistate.T("income.amount", currency.Symbol(h.Paid.Year.Currency)),
 				Input(css.Class("field"), Type("number"), Step("0.01"), Attr("min", "0"),
@@ -364,6 +375,7 @@ func holdingIncomePanel(props holdingPanelProps) ui.Node {
 			labeledField(uistate.T("income.date"),
 				Input(css.Class("field"), Type("date"), Attr("data-testid", "income-date-"+h.ID),
 					uiw.FieldValue(dateS.Get()), OnInput(onDate))),
+			labeledField(uistate.T("income.category"), Select(catOpts...)),
 			labeledField(uistate.T("income.note"),
 				Input(css.Class("field"), Type("text"), Attr("data-testid", "income-note-"+h.ID),
 					Placeholder(uistate.T("income.notePlaceholder")),

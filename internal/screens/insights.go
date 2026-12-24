@@ -128,7 +128,7 @@ func Insights() ui.Node {
 	ui.UseEffect(func() func() {
 		modelList.Set(nil)
 		if useBackendAI {
-			return ai.FetchProxyModels(uistate.PressedAI(true), pr.ServerURL, uistate.EffectiveServerToken(pr.ServerToken),
+			return ai.FetchProxyModels(uistate.PressedAI(true), pr.ServerURL, uistate.EffectiveServerToken(pr.ServerURL, pr.ServerToken),
 				func(ids []string) { modelList.Set(ids) }, func(string) {})
 		}
 		if k := strings.TrimSpace(settings.OpenAIKey); k != "" {
@@ -200,16 +200,20 @@ func Insights() ui.Node {
 	starters := ui.UseMemo(func() []string {
 		facts := assistantview.Questions(scopedTxns, app.Categories(), budgetStatusesAt(app, now), app.Goals(), rates, mStart, mEnd, now, goals.BuildTaskIndex(app.Tasks()))
 		ctx := insights.QuestionContext{
-			TopCategory: facts.TopCategory, NearLimitBudget: facts.NearLimitBudget,
-			UpcomingGoal: facts.UpcomingGoal, OverBudgetCount: facts.OverBudgetCount,
+			TopCategory:        facts.TopCategory,
+			OverBudgetCount:    facts.OverBudgetCount,
 			UncategorizedCount: facts.UncategorizedCount,
 		}
-		if facts.LargestExpenseMinor > 0 {
-			ctx.LargestExpensePayee = txnDisplayPayee(facts.LargestExpense)
-			ctx.LargestExpenseAmount = insightsMoneyFmt(facts.LargestExpenseMinor, base)
+		if tier != aicontext.TierAggregatesOnly {
+			ctx.NearLimitBudget = facts.NearLimitBudget
+			ctx.UpcomingGoal = facts.UpcomingGoal
+			if facts.LargestExpenseMinor > 0 {
+				ctx.LargestExpensePayee = txnDisplayPayee(facts.LargestExpense)
+				ctx.LargestExpenseAmount = insightsMoneyFmt(facts.LargestExpenseMinor, base)
+			}
 		}
 		return insights.SuggestedQuestions(ctx)
-	}, app, app.Rev(), dataRevision, scopeKey, now.Format("2006-01-02"), pr.WeekStart, pr.PayCycleAnchor, pr.BudgetRolloverLeftover)
+	}, app, app.Rev(), dataRevision, scopeKey, tier, now.Format("2006-01-02"), pr.WeekStart, pr.PayCycleAnchor, pr.BudgetRolloverLeftover)
 
 	// Mid-conversation, the keyless notice is rendered via assistantKeyStrip (an
 	// isolated component using uiw.ActionButton so its click hook is never called
@@ -407,35 +411,44 @@ func Insights() ui.Node {
 		if names := categoryNames(app.Categories()); names != "" {
 			ctx += " The user's categories: " + names + "."
 		}
-		if cfSummary := customFieldsSummary(app.CustomFieldDefs()); cfSummary != "" {
-			ctx += " The user's custom fields: " + cfSummary + "."
+		if tier != aicontext.TierAggregatesOnly {
+			if cfSummary := customFieldsSummary(app.CustomFieldDefs()); cfSummary != "" {
+				ctx += " The user's custom fields: " + cfSummary + "."
+			}
 		}
 		ctx += " For any specific number (a category total, an account balance, affordability), CALL A TOOL — never guess or say you lack the data."
 		// AG17: in aggregates-only mode, tell the model the boundary explicitly (the
-		// transaction/payee tools are also withheld from its tool list, so this is a
+		// non-aggregate tools are also withheld from its tool list, so this is a
 		// belt-and-braces statement, not the enforcement itself).
 		if tier == aicontext.TierAggregatesOnly {
-			ctx += " PRIVACY: this is an aggregates-only conversation. You can see totals and KPIs but NOT individual transactions or payees; do not ask for or claim per-merchant detail."
+			ctx += " PRIVACY: this is an aggregates-only conversation. You can see totals, category names, and KPIs, but NOT individual accounts, budgets, goals, payees, transactions, remembered personal facts, or web lookups; do not ask for or claim per-account or per-merchant detail."
 		}
 		msgs := []ai.Message{
 			{Role: ai.RoleSystem, Content: persona},
 			{Role: ai.RoleSystem, Content: ctx},
 		}
-		// AG19: inject the user's transparent, durable memory so standing preferences
-		// ("paid biweekly", "don't suggest cutting eating out") ride every turn.
-		if mem := uistate.LoadAgentMemory().Prompt(); mem != "" {
-			msgs = append(msgs, ai.Message{Role: ai.RoleSystem, Content: mem})
+		// AG19: inject the user's transparent, durable memory in Full detail only so
+		// personal facts never leak into Aggregates-only conversations.
+		if tier != aicontext.TierAggregatesOnly {
+			if mem := uistate.LoadAgentMemory().Prompt(); mem != "" {
+				msgs = append(msgs, ai.Message{Role: ai.RoleSystem, Content: mem})
+			}
 		}
 		prefixCount := len(msgs)
 		currentStart := len(msgs)
-		for _, t := range hist {
+		for i, t := range hist {
+			// After switching to Aggregates-only, omit earlier non-aggregate turns
+			// so prior Full-detail answers are not re-sent to the provider.
+			if tier == aicontext.TierAggregatesOnly && i < len(hist)-1 && t.tier != aicontext.TierAggregatesOnly {
+				continue
+			}
 			role := ai.RoleUser
 			if t.Role == "assistant" {
 				role = ai.RoleAssistant
 			}
-			msgs = append(msgs, ai.Message{Role: role, Content: t.Text})
+			msgs = append(msgs, ai.Message{Role: role, Content: turnMessageContent(t, tier)})
 		}
-		if len(hist) > 0 {
+		if len(msgs) > prefixCount {
 			currentStart = len(msgs) - 1
 		}
 		return msgs, prefixCount, currentStart
@@ -449,7 +462,7 @@ func Insights() ui.Node {
 	sendTools := func(agreed aiprovider.Service, requestModel string, messages []ai.Message, tools []ai.Tool, onDelta func(string), onResult func(ai.Message, ai.Usage), onErr func(string)) func() {
 		// The real direct path uses Responses because it accepts reasoning effort
 		// together with function tools; both paths keep streaming enabled.
-		return assistantChatTransport(agreed, useBackendAI, pr.ServerURL, uistate.EffectiveServerToken(pr.ServerToken), key, requestModel,
+		return assistantChatTransport(agreed, useBackendAI, pr.ServerURL, uistate.EffectiveServerToken(pr.ServerURL, pr.ServerToken), key, requestModel,
 			messages, chatTemp, chatEffort, tools, onDelta, onResult, onErr)
 	}
 
@@ -713,7 +726,7 @@ func Insights() ui.Node {
 					if strings.TrimSpace(text) == "" {
 						text = uistate.T("insights.emptyReply")
 					}
-					reply := chatTurn{ID: id.New(), Role: "assistant", Text: text, Usage: total, Sources: sources}
+					reply := chatTurn{ID: id.New(), Role: "assistant", Text: text, Usage: total, Sources: sources, tier: tier}
 					turns.Set(append(append([]chatTurn{}, hist...), reply))
 					// AG20: usage was posted on each response callback, including
 					// partial tool loops and interrupted turns.
@@ -738,8 +751,8 @@ func Insights() ui.Node {
 					out := "tool unavailable"
 					if aicontext.ToolAllowed(tc.Function.Name, currentTier) {
 						if tool, ok := byName[tc.Function.Name]; ok {
-							// Mutating tools pause for the user's approval in the thread.
-							if !tool.mutates {
+							// Mutating tools and confirm-gated tools pause for the user's approval in the thread.
+							if !tool.mutates && !tool.confirm {
 								out = runReadTool(tc.Function.Name, func() string { return tool.run(args) })
 							} else {
 								preview := tc.Function.Name
@@ -766,32 +779,44 @@ func Insights() ui.Node {
 									return
 								}
 								if !approved {
-									msgs = append(msgs, ai.ToolResultMessage(tc.ID, tc.Function.Name, "The user declined this change."))
+									declined := "The user declined this change."
+									if !tool.mutates {
+										declined = "The user declined this web request."
+									}
+									msgs = append(msgs, ai.ToolResultMessage(tc.ID, tc.Function.Name, declined))
 									continue
 								}
-								// Recheck immediately before the write. The visible privacy
+								// Recheck immediately before running. The visible privacy
 								// toggle cancels the session, and this guard also covers a
 								// tier change delivered through another state update.
 								if privacyTier.Get() != tier {
 									return
 								}
-								// C389/AG20: an approved write runs under the assistant
-								// actor and takes its own undo point, so Activity shows
-								// who made the change and offers to take it back. Without
-								// this, a change the assistant made was indistinguishable
-								// in the log from one the household made by hand.
-								write := runAssistantWriteResult(tc.Function.Name, func() string { return tool.run(args) })
-								out = write.Text
-								if write.Changed {
-									uistate.AddAgentActions(conversationID, []string{tc.Function.Name})
-								}
-								if write.Changed || write.VerificationError != "" {
-									// A failed receipt capture makes the write outcome uncertain. Refresh
-									// handlers before another call so a possibly applied write is visible.
-									_, byName, err = buildToolSet(currentTier)
-									if err != nil {
-										errMsg.Set(uistate.T("insights.loopFailed"))
-										return
+								if !tool.mutates {
+									if !uistate.WebSearchAllowed() {
+										out = "Web lookups are turned off in Settings."
+									} else {
+										out = runReadTool(tc.Function.Name, func() string { return tool.run(args) })
+									}
+								} else {
+									// C389/AG20: an approved write runs under the assistant
+									// actor and takes its own undo point, so Activity shows
+									// who made the change and offers to take it back. Without
+									// this, a change the assistant made was indistinguishable
+									// in the log from one the household made by hand.
+									write := runAssistantWriteResult(tc.Function.Name, func() string { return tool.run(args) })
+									out = write.Text
+									if write.Changed {
+										uistate.AddAgentActions(conversationID, []string{tc.Function.Name})
+									}
+									if write.Changed || write.VerificationError != "" {
+										// A failed receipt capture makes the write outcome uncertain. Refresh
+										// handlers before another call so a possibly applied write is visible.
+										_, byName, err = buildToolSet(currentTier)
+										if err != nil {
+											errMsg.Set(uistate.T("insights.loopFailed"))
+											return
+										}
 									}
 								}
 							}
@@ -817,7 +842,7 @@ func Insights() ui.Node {
 
 	// sendText posts a user turn, then either answers deterministically (for
 	// recognised affordability questions) or runs the AI model on the new history.
-	sendText := func(text string) {
+	sendTurn := func(text, attached string) {
 		text = strings.TrimSpace(text)
 		if text == "" || loading.Get() {
 			return
@@ -830,8 +855,8 @@ func Insights() ui.Node {
 		// The device answers first, for everybody. What it can answer goes to no service.
 		if role, says, answered := deviceAnswer(text); answered {
 			hist := append(append([]chatTurn{}, turns.Get()...),
-				chatTurn{ID: id.New(), Role: "user", Text: text},
-				chatTurn{ID: id.New(), Role: role, Text: says},
+				chatTurn{ID: id.New(), Role: "user", Text: text, tier: tier},
+				chatTurn{ID: id.New(), Role: role, Text: says, tier: tier},
 			)
 			turns.Set(hist)
 			setComposer("")
@@ -843,65 +868,44 @@ func Insights() ui.Node {
 			errMsg.Set(uistate.T("insights.needKey"))
 			return
 		}
-		hist := append(append([]chatTurn{}, turns.Get()...), chatTurn{ID: id.New(), Role: "user", Text: text})
+		if tier == aicontext.TierAggregatesOnly {
+			attached = ""
+		}
+		hist := append(append([]chatTurn{}, turns.Get()...), chatTurn{ID: id.New(), Role: "user", Text: text, attachedContext: attached, tier: tier})
 		turns.Set(hist)
 		setComposer("")
 		ctxAttach.Set(nil)
 		histIdx.Set(-1)
 		run(hist)
 	}
-
-	// withContext folds any attached flag-context bubbles into a short preamble ahead
-	// of a message body (the bubbles never live in the editable input); with nothing
-	// attached it returns the body unchanged.
-	withContext := func(body string) string {
-		atts := ctxAttach.Get()
-		if len(atts) == 0 {
-			return body
-		}
-		var b strings.Builder
-		b.WriteString(uistate.T("assistant.contextPreamble"))
-		for _, c := range atts {
-			b.WriteString("\n• ")
-			b.WriteString(c.Title)
-			if c.Detail != "" {
-				b.WriteString(": ")
-				b.WriteString(c.Detail)
-			}
-		}
-		// AG8: the gathered evidence follows the headline list, so the model reasons
-		// over the app's own figures rather than looking them up again — or, worse,
-		// answering from the headline alone.
-		for _, c := range atts {
-			if strings.TrimSpace(c.Brief) != "" {
-				b.WriteString("\n\n")
-				b.WriteString(c.Brief)
-			}
-		}
-		b.WriteString("\n\n")
-		b.WriteString(body)
-		return b.String()
+	sendText := func(text string) {
+		sendTurn(text, "")
 	}
-	// submitChat sends the composer as one user turn, folding in any attached context.
+
+	// submitChat sends the composer as one user turn, keeping any attached flag
+	// context separate from the typed text so buildMessages folds it in only when
+	// the conversation's privacy tier allows item-level detail.
 	submitChat := func() {
 		typed := strings.TrimSpace(composerText())
-		if typed == "" && len(ctxAttach.Get()) == 0 {
+		atts := ctxAttach.Get()
+		if typed == "" && len(atts) == 0 {
 			return
 		}
 		body := typed
 		if body == "" {
 			body = uistate.T("assistant.contextDefaultAsk")
 		}
-		sendText(withContext(body))
+		sendTurn(body, formatFlagContext(atts))
 	}
 	// sendRemediation starts a one-click fix for the attached flag: it sends the chosen
-	// remediation instruction (with the flag folded in as context) so the agent proposes
-	// the concrete change for the user to approve in-thread — it never mutates directly.
+	// remediation instruction (with the flag attached separately for Full detail) so the
+	// agent proposes the concrete change for the user to approve in-thread — it never
+	// mutates directly.
 	sendRemediation := func(instruction string) {
 		if loading.Get() {
 			return
 		}
-		sendText(withContext(instruction))
+		sendTurn(instruction, formatFlagContext(ctxAttach.Get()))
 	}
 
 	// resendLast re-answers the latest user prompt: drop any trailing assistant
@@ -947,11 +951,13 @@ func Insights() ui.Node {
 		}
 		hist := make([]chatTurn, 0, len(kept))
 		for i, m := range kept {
-			turn := chatTurn{ID: m.ID, Role: m.Role, Text: m.Text}
-			// Everything before the edit keeps its own accounting and sources;
-			// only the reworded turn starts clean.
+			turn := chatTurn{ID: m.ID, Role: m.Role, Text: m.Text, tier: tier}
+			// Everything before the edit keeps its own accounting, sources, and
+			// attached context; only the reworded turn starts clean.
 			if i < len(kept)-1 && i < len(cur) {
-				turn.Usage, turn.Sources, turn.Feedback = cur[i].Usage, cur[i].Sources, cur[i].Feedback
+				turn.Usage, turn.Sources, turn.Feedback, turn.attachedContext, turn.tier = cur[i].Usage, cur[i].Sources, cur[i].Feedback, cur[i].attachedContext, cur[i].tier
+			} else if tier == aicontext.TierAggregatesOnly && i < len(cur) && cur[i].tier == "" {
+				turn.Text = stripLegacyFlagContext(turn.Text)
 			}
 			hist = append(hist, turn)
 		}
@@ -1413,7 +1419,7 @@ func Insights() ui.Node {
 			}
 		}
 		noErr := func(string) {}
-		cancel := assistantTitleTransport(answeredBy.Get(), useBackendAI, pr.ServerURL, uistate.EffectiveServerToken(pr.ServerToken), key, model, messages, onName, noErr)
+		cancel := assistantTitleTransport(answeredBy.Get(), useBackendAI, pr.ServerURL, uistate.EffectiveServerToken(pr.ServerURL, pr.ServerToken), key, model, messages, onName, noErr)
 		return func() {
 			active = false
 			if cancel != nil {
@@ -1650,6 +1656,10 @@ func Insights() ui.Node {
 					return ui.CreateElement(ctxBubble, ctxBubbleProps{ID: c.ID, Title: c.Title, Detail: c.Detail, OnRemove: removeCtx})
 				},
 			),
+			If(tier == aicontext.TierAggregatesOnly,
+				Span(css.Class("t-caption", tw.TextFaint), Attr("data-testid", "assistant-ctx-aggregates-notice"),
+					uistate.T("assistant.contextAggregatesHidden")),
+			),
 		)
 	}
 	// Remediation action chips for the most-recently-attached flag: one-click ways to
@@ -1749,7 +1759,11 @@ func Insights() ui.Node {
 	if sharePersona == "" {
 		sharePersona = defaultChatSystemPrompt
 	}
-	shareMem := uistate.LoadAgentMemory().Prompt()
+	aggOnly := tier == aicontext.TierAggregatesOnly
+	shareMem := ""
+	if !aggOnly {
+		shareMem = uistate.LoadAgentMemory().Prompt()
+	}
 	shareMeta := memoByRev(insightsShareMetaCache, revKey(app), func() insightsShareMeta {
 		cats := app.Categories()
 		defs := app.CustomFieldDefs()
@@ -1760,9 +1774,21 @@ func Insights() ui.Node {
 			cfSummaryLen: len(customFieldsSummary(defs)),
 		}
 	})
-	shareChars := len(sharePersona) + len(aiCtx.Line()) + shareMeta.catNamesLen + shareMeta.cfSummaryLen + len(shareMem)
+	shareCfCount, shareCfLen := shareMeta.cfCount, shareMeta.cfSummaryLen
+	if aggOnly {
+		shareCfCount, shareCfLen = 0, 0
+	}
+	shareChars := len(sharePersona) + len(aiCtx.Line()) + shareMeta.catNamesLen + shareCfLen + len(shareMem)
+	shareTurns := 0
 	for _, t := range turns.Get() {
-		shareChars += len(t.Text)
+		if aggOnly && t.tier != aicontext.TierAggregatesOnly {
+			continue
+		}
+		shareTurns++
+		shareChars += len(turnMessageContent(t, tier))
+	}
+	if !aggOnly && len(atts) > 0 {
+		shareChars += len(formatFlagContext(atts))
 	}
 	shareEstTokens := shareChars / 4
 	chatControls := ui.If(ctrlOpen.Get(), func() ui.Node {
@@ -1795,8 +1821,8 @@ func Insights() ui.Node {
 					privacyChip(privacyChipProps{Tier: tier, OnToggle: togglePrivacy}),
 					sharePreview(sharePreviewProps{
 						Tier: tier, CtxLine: aiCtx.Line(),
-						Categories: shareMeta.catCount, CustomFields: shareMeta.cfCount,
-						MemoryOn: shareMem != "", Turns: len(turns.Get()),
+						Categories: shareMeta.catCount, CustomFields: shareCfCount,
+						MemoryOn: shareMem != "", Turns: shareTurns,
 						EstTokens: shareEstTokens,
 					}),
 				),
@@ -2316,6 +2342,66 @@ type chatTurn struct {
 	// Feedback is the reader's verdict on this answer (G2-C7). It stays on the
 	// device: it marks which answers were worth keeping, and goes nowhere.
 	Feedback chatpolish.Feedback
+	// attachedContext holds the formatted flagged-activity details for a user
+	// turn, separate from Text so buildMessages includes it only in Full detail.
+	attachedContext string
+	tier            aicontext.ConversationTier
+}
+
+// formatFlagContext formats attached flagged-activity bubbles into a context
+// preamble sent ahead of a user's question in Full detail.
+func formatFlagContext(atts []flagContext) string {
+	if len(atts) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString(uistate.T("assistant.contextPreamble"))
+	for _, c := range atts {
+		b.WriteString("\n• ")
+		b.WriteString(c.Title)
+		if c.Detail != "" {
+			b.WriteString(": ")
+			b.WriteString(c.Detail)
+		}
+	}
+	// AG8: the gathered evidence follows the headline list, so the model reasons
+	// over the app's own figures rather than looking them up again — or, worse,
+	// answering from the headline alone.
+	for _, c := range atts {
+		if strings.TrimSpace(c.Brief) != "" {
+			b.WriteString("\n\n")
+			b.WriteString(c.Brief)
+		}
+	}
+	return b.String()
+}
+
+// turnMessageContent returns the outgoing text for one turn at the active
+// privacy tier. Attached flag context is folded in only in Full detail; under
+// Aggregates only it stays on the device, and legacy restored turns whose Text
+// predates this separation have any stored flag preamble stripped too.
+func turnMessageContent(t chatTurn, tier aicontext.ConversationTier) string {
+	if tier == aicontext.TierAggregatesOnly {
+		if t.Role == "user" && t.tier == "" {
+			return stripLegacyFlagContext(t.Text)
+		}
+		return t.Text
+	}
+	if t.attachedContext != "" {
+		return t.attachedContext + "\n\n" + t.Text
+	}
+	return t.Text
+}
+
+func stripLegacyFlagContext(text string) string {
+	preamble := uistate.T("assistant.contextPreamble")
+	if preamble == "" || !strings.HasPrefix(text, preamble) {
+		return text
+	}
+	if idx := strings.LastIndex(text, "\n\n"); idx >= 0 {
+		return strings.TrimSpace(text[idx+2:])
+	}
+	return ""
 }
 
 // asstVoiceButtonProps carries the callback the mic fills the composer with.
@@ -2939,20 +3025,82 @@ func renderMarkdownAttempt(elemID, mdText string, retriesLeft int) {
 	// wrong because it would re-parse an unchanged answer on every render.
 	stamp := markdownStamp(mdText)
 	dataset := el.Get("dataset")
-	if dataset.Truthy() && dataset.Get("cfMd").String() == stamp && el.Get("innerHTML").String() != "" {
+	m := js.Global().Get("marked")
+	dp := js.Global().Get("DOMPurify")
+	dpSupported := dp.Truthy() && dp.Get("sanitize").Type() == js.TypeFunction &&
+		(dp.Get("isSupported").Type() != js.TypeBoolean || dp.Get("isSupported").Bool())
+	canSanitize := m.Truthy() && m.Get("parse").Type() == js.TypeFunction && dpSupported
+	if !canSanitize {
+		wantStamp := "text:" + stamp
+		hasText := el.Get("textContent").Type() == js.TypeString && el.Get("textContent").String() != ""
+		if dataset.Truthy() && dataset.Get("cfMd").String() == wantStamp && (hasText || mdText == "") {
+			return
+		}
+		el.Set("innerHTML", "")
+		el.Set("textContent", mdText)
+		if dataset.Truthy() {
+			dataset.Set("cfMd", wantStamp)
+		}
 		return
 	}
-	html := mdText
-	if m := js.Global().Get("marked"); m.Truthy() {
-		html = m.Call("parse", mdText).String()
+	wantStamp := "html:" + stamp
+	hasHTML := el.Get("innerHTML").Type() == js.TypeString && el.Get("innerHTML").String() != ""
+	if dataset.Truthy() && dataset.Get("cfMd").String() == wantStamp && (hasHTML || mdText == "") {
+		return
 	}
-	if dp := js.Global().Get("DOMPurify"); dp.Truthy() {
-		html = dp.Call("sanitize", html).String()
-	}
+	html := m.Call("parse", mdText).String()
+	html = dp.Call("sanitize", html, markdownSanitizeOptions()).String()
 	el.Set("innerHTML", html)
+	hardenMarkdownLinks(el)
 	if dataset.Truthy() {
-		dataset.Set("cfMd", stamp)
+		dataset.Set("cfMd", wantStamp)
 	}
+}
+
+// hardenMarkdownLinks sets rel="noopener noreferrer" on every rendered link in
+// an assistant Markdown container.
+func hardenMarkdownLinks(el js.Value) {
+	if !el.Truthy() || el.Get("querySelectorAll").Type() != js.TypeFunction {
+		return
+	}
+	links := el.Call("querySelectorAll", "a")
+	for i := 0; i < links.Length(); i++ {
+		link := links.Index(i)
+		if link.Truthy() && link.Get("setAttribute").Type() == js.TypeFunction {
+			link.Call("setAttribute", "rel", "noopener noreferrer")
+		}
+	}
+}
+
+// markdownSanitizeOptions restricts DOMPurify to the exact tags and attributes
+// Markdown prose, lists, tables, and safe links need (external http/https/mailto
+// and in-app relative or hash links), disallowing data/aria attributes and any
+// tags or attributes that can load remote media or submit forms.
+func markdownSanitizeOptions() js.Value {
+	opts := js.Global().Get("Object").New()
+	allowedTags := js.Global().Get("Array").New()
+	for _, tag := range []string{
+		"p", "br", "strong", "em", "del", "code", "pre", "blockquote",
+		"ul", "ol", "li", "h1", "h2", "h3", "h4", "h5", "h6", "hr",
+		"table", "thead", "tbody", "tr", "th", "td", "a",
+	} {
+		allowedTags.Call("push", tag)
+	}
+	allowedAttr := js.Global().Get("Array").New()
+	for _, attr := range []string{"href", "title", "align", "colspan", "rowspan", "start"} {
+		allowedAttr.Call("push", attr)
+	}
+	uriSafeAttr := js.Global().Get("Array").New()
+	for _, attr := range []string{"align", "colspan", "rowspan", "start"} {
+		uriSafeAttr.Call("push", attr)
+	}
+	opts.Set("ALLOWED_TAGS", allowedTags)
+	opts.Set("ALLOWED_ATTR", allowedAttr)
+	opts.Set("ADD_URI_SAFE_ATTR", uriSafeAttr)
+	opts.Set("ALLOW_DATA_ATTR", false)
+	opts.Set("ALLOW_ARIA_ATTR", false)
+	opts.Set("ALLOWED_URI_REGEXP", js.Global().Get("RegExp").New(`^(?:https?:\/\/|mailto:|\/(?![\/\\])|#|\.\.?\/)`, "i"))
+	return opts
 }
 
 // markdownStamp fingerprints an answer for the re-fill guard. It is a hash rather
@@ -3444,6 +3592,9 @@ func approvalEffects(perm toolperm.Permission) ui.Node {
 		undoCls = "asst-approve-undo"
 	}
 	body := append([]any{css.Class("asst-approve-effects"), Attr("data-testid", "assistant-approval-effects")}, rows...)
+	if len(perm.Writes) == 0 {
+		return Ul(body...)
+	}
 	return Fragment(
 		Ul(body...),
 		P(ClassStr(undoCls), Attr("data-testid", "assistant-approval-undo"), uistate.T(undoKey)),

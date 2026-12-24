@@ -66,6 +66,7 @@ type Areas struct {
 	Notifications notifications.API
 	// Search are the names of the records. Without it the search has only pages and actions.
 	Search search.API
+	Gate   settings.Gate // locks CashFlux now, or nil when there is no lock
 }
 
 // Frame returns the layout that draws the shell around a page. It needs a design.Runtime in ctx.
@@ -73,7 +74,7 @@ func Frame(areas Areas) router.LayoutFunc {
 	return func(ctx context.Context, rc *router.Context, outlet h.Node) h.Node {
 		i18n.SyncDocumentLang(ctx)
 		speak(ctx, areas.Settings)
-		who, own, look := newPerson(ctx, areas.Household), design.Read(ctx, areas.Pages.List), readLook(ctx, areas.Settings)
+		who, own, look := newPerson(ctx, areas.Household, areas.Settings, areas.Gate), design.Read(ctx, areas.Pages.List), readLook(ctx, areas.Settings)
 		news, side := newBell(ctx, areas.Notifications), rx.New(false)
 		find := newFinder(ctx, areas.Search, own, look)
 		mine := newArranged(ctx, areas.Menu, look)

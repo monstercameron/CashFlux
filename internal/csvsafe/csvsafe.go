@@ -33,6 +33,21 @@ func Guard(value string) string {
 	return value
 }
 
+// Cell is Guard for a cell of a table that can hold a number as well as text. A number with a sign, such as
+// "-4.50" or "+$1,300", is no formula and stays a number.
+func Cell(value string) string {
+	if NeedsGuard(value) && signedNumber(value) {
+		return value
+	}
+	return Guard(value)
+}
+
+// signedNumber reports whether a sign is followed by digits, and else only by what stands in amounts.
+func signedNumber(value string) bool {
+	return strings.ContainsAny(value[:1], "+-") && strings.ContainsAny(value, "0123456789") &&
+		strings.Trim(value[1:], "0123456789.,% $€£¥") == ""
+}
+
 // Restore removes the guard added by Guard. Call it only for rows explicitly
 // marked as CashFlux exports; arbitrary CSV input must retain its original text.
 func Restore(value string) string {

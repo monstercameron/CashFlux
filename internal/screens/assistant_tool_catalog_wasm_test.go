@@ -73,11 +73,19 @@ func TestAssistantEnabledToolCatalogIsCompleteAndUnambiguous(t *testing.T) {
 			t.Errorf("Assistant capability %s is not registered", name)
 		}
 	}
-	for _, name := range []string{"query_data", "read_record", "search_documents", "gather_tax_records", "list_recurring", "project_account", "trace_report_row", "assess_financial_plan"} {
+	for _, name := range []string{
+		"query_data", "read_record", "search_documents", "gather_tax_records", "list_recurring", "project_account",
+		"trace_report_row", "assess_financial_plan", "account_balances", "list_budgets", "list_goals",
+		"check_goal_pace", "run_audit", "list_tasks", "list_members", "list_remembered_facts",
+		"prepare_subscription_call", "run_what_if",
+	} {
 		if !seen[name] {
 			t.Errorf("detail gate test refers to unregistered tool %s", name)
 		} else if aicontext.ToolAllowed(name, aicontext.TierAggregatesOnly) {
 			t.Errorf("aggregate-only conversation exposes detail tool %s", name)
 		}
+	}
+	if aicontext.ToolAllowed("unlisted_future_tool", aicontext.TierAggregatesOnly) {
+		t.Error("new unlisted tool defaulted to allowed in aggregate-only mode")
 	}
 }

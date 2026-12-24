@@ -11,7 +11,8 @@ Baseline: [pages/setup.md](../pages/setup.md). Issues: #465 (page), #466 (phone)
 | 1 Accounts | one amount: what is in the account you pay from | "Before your bills, you can spend **$2,431.18** until Dec 31." |
 | 2 Bills | the largest bills | the figure sinks to what is really left |
 | 3 Pay | how much comes in, and when | what comes in next |
-| 4 People | who shares the money | whose money it is |
+| 4 Categories | which of 12 usual categories to start with | payments can be sorted from the first one on |
+| 5 People | who shares the money | whose money it is |
 
 **From nothing to an answer: one number typed, one button.** The currency is a field of the first account and no step of its own. The one of the region is chosen already and is called a guess. The first account is called what it is, "Checking". Bills come before pay, because bills change what can be spent this month and pay does not.
 
@@ -28,6 +29,7 @@ It says what is known by now, or what is missing. `design.Opening` of the curren
 | Accounts | What is in the account you pay from? That is enough for a first answer. | Before your bills, you can spend **$2,431.18** until Dec 31. With a card, a note: You have $2,431.18 in cash and savings and owe $612.40 on cards. |
 | Bills | Add your largest bills, to see what is really left. | You can spend **$1,031.18** until Dec 31. Note: You have added 2 bills. Rent is next: $1,400, due Dec 28. |
 | Pay | Say when you are paid next, to see what comes in. | The next **$2,150** arrives Friday. |
+| Categories | Categories show where your money goes. Start with these, and untick what you do not need. | You have 12 categories. |
 | People | Start with your own name. / So far it is only Maya. Add who shares the money with you. | 2 people share this household. |
 | all done, no `view` | | You can spend **$1,031.18** until Dec 31. Note: Everything is set up. / That is enough to start. What you skipped can wait. |
 
@@ -44,7 +46,7 @@ Phone, 360 px: step 1; step 1 after saving; step 2; step 2 after saving.
 ```
 ┌──────────────────────────────┐ ┌──────────────────────────────┐ ┌──────────────────────────────┐ ┌──────────────────────────────┐
 │ Set up CashFlux              │ │ Set up CashFlux              │ │ Set up CashFlux              │ │ Set up CashFlux              │
-│ Step 1 of 4 ▾                │ │ Step 1 of 4 ▾                │ │ Step 2 of 4 ▾                │ │ Step 2 of 4 ▾                │
+│ Step 1 of 5 ▾                │ │ Step 1 of 5 ▾                │ │ Step 2 of 5 ▾                │ │ Step 2 of 5 ▾                │
 │ What is in the account you   │ │ Before your bills, you can   │ │ Add your largest bills, to   │ │ You can spend $1,031.18      │
 │ pay from? That is enough for │ │ spend $2,431.18 until Dec 31.│ │ see what is really left.     │ │ until Dec 31.                │
 │ a first answer.              │ │ Import a file from your bank │ │ What is it?                  │ │ You have added 1 bill. Rent  │
@@ -62,7 +64,7 @@ Phone, 360 px: step 1; step 1 after saving; step 2; step 2 after saving.
 
 A wide window adds the rail and nothing else. The column stays as wide as a form, at the left, because there is still only one question.
 ```
-│ rail │ Set up CashFlux                                   Step 1 of 4 ▾
+│ rail │ Set up CashFlux                                   Step 1 of 5 ▾
 │      │ Before your bills, you can spend $2,431.18 until Dec 31.
 │      │ Import a file from your bank
 │      │ (the same list)
@@ -75,7 +77,7 @@ A wide window adds the rail and nothing else. The column stays as wide as a form
 
 | Part | Component and options | Data | Action |
 |---|---|---|---|
-| Head | `design.Page`, title "Set up CashFlux", no `Main`. `Scope`: `widgets.Menu`, `Label` "Step 2 of 4", `Variant` `kit.Ghost`, an entry for each step: `Radio`, `Checked` on the open one, label "Accounts: done" or "Accounts"; then a `Separator` and "Leave setup" | `Page.Steps` | `?view=<step>`; "Leave setup" → `/`. It marks nothing as skipped |
+| Head | `design.Page`, title "Set up CashFlux", no `Main`. `Scope`: `widgets.Menu`, `Label` "Step 2 of 5", `Variant` `kit.Ghost`, an entry for each step: `Radio`, `Checked` on the open one, label "Accounts: done" or "Accounts"; then a `Separator` and "Leave setup" | `Page.Steps` | `?view=<step>`; "Leave setup" → `/`. It marks nothing as skipped |
 | Body | `design.Load`, `Lines` 4, drawn anew for each `view` | `Page` | |
 | A form | `design.Editor` on the page itself. Shown when the step has nothing yet, and with `?open=new` | | main button saves; the other one is "Skip" (`GiveUp`), or "Cancel" for one more |
 | What was added | `design.Rows`, below it the way on, "Next: your bills" (`kit.Button`, the main button) and "Add another …" (`kit.Outline`) | see each step | `?view=<next step>`, `?view=<step>&open=new` |
@@ -92,7 +94,12 @@ A wide window adds the rail and nothing else. The column stays as wide as a form
 
 **2 Bills.** As step 3, but with "What is it?" first ("Rent"), "How much is it?", "When is it due next?", "How often?" (`Page.BillRhythms`, every month first), "Paid from" (`Page.PaidFrom`, cards too, `Hidden` with fewer than two). The amount is typed without a sign.
 
-**4 People.** `TextInput` "Your name", from the second person on "Name", and "Add person" with `area.AddPerson`. While there is only one person the other button reads "It is just me" and does what "Skip" does. Rows: name → `/household?open=<id>`. The main button of this step is "Go to Home". The step is left out for a member who may not add people.
+**4 Categories.** Decided by the owner on Dec 23. The kernel has the set (`Page.Starters`): Salary and Other income; Housing, Utilities, Groceries, Eating out, Transport, Health, Insurance, Shopping, Entertainment and Travel. There is no "Other" for spending on purpose: a payment nobody is sure about stays without a category and is asked about. The form has a box to tick for each, all ticked, under "Income" and "Spending"; "Change the names" unfolds a field for each one that is ticked. The button says the real number, "Add 12 categories", and `area.AddCategories` adds them in one command with one Undo. Nothing is added without that press.
+- Offered while the household has no category. Afterwards the step says how many there are, and "Add another category" opens the form on `/categories`.
+- A household without categories that has transactions, budgets or rules is in use: it was brought along, came from another device or is kept that way. The step then counts as skipped, so nobody is asked. The menu still leads there, and so does "Start with a ready set" on the empty Categories page.
+- The ids are the same on every device (`starter-…`), so a set that was added on two devices is there once after they are combined, under the names of one side. A category of the same name that somebody typed on the other device is another record: both stay, and Categories offers to merge them.
+
+**5 People.** `TextInput` "Your name", from the second person on "Name", and "Add person" with `area.AddPerson`. While there is only one person the other button reads "It is just me" and does what "Skip" does. Rows: name → `/household?open=<id>`. The main button of this step is "Go to Home". The step is left out for a member who may not add people.
 
 **No step left**, `/setup` without `view`: `design.Rows` in two groups. "What CashFlux knows" has one row for each step, `Reading` what is known ("US Dollar", "3 accounts", "Skipped"), `Href` the step; "Good to do next" has the first steps of Home that are still open (`Page.Ahead`). Main button "Go to Home". A household that has been here for years sees this and not a wizard.
 
@@ -110,22 +117,22 @@ A wide window adds the rail and nothing else. The column stays as wide as a form
 
 | Baseline | Now |
 |---|---|
-| ✓ and ○ line | The menu "Step 2 of 4", which also goes back. Not `widgets.Stepper`: it cannot be told which steps are done, and five titles fill half a phone (Widgets#218) |
+| ✓ and ○ line | The menu "Step 2 of 5", which also goes back. Not `widgets.Stepper`: it cannot be told which steps are done, and five titles fill half a phone (Widgets#218) |
 | Currency | A field of what is entered first, an account, pay or a bill, preselected by region |
 | First day of the week | Not asked. The one of the region is saved together with the currency, the field says so, and Settings changes it. A wrong one moves a weekly budget, no amount |
 | Monthly income as one number | Step 3 asks for the pay itself, as a recurring item, because it also says when. **The number is no longer set here.** A saved one stays in force; it is changed and removed in Budgets, "How you budget". See section 9 |
 | First account, six types | Step 1: all kinds, any number, overdrawn and in favor. An empty balance is no longer zero |
-| Members | Step 4. Starts with the person themselves |
+| Members | Step 5. Starts with the person themselves |
 | Welcome card on every step, "You're all set!", "from the checklist in Help" | Dropped: the answer says what a step is for, and Home is the result |
 | Always starts at step 1; no way back | Opens at the first open step; each step has an address |
 | New: bills | Without them Home says that the rent can be spent |
 | Setting `wizardDone` | Dropped, nothing reads it. `currencyConfirmed` keeps its key and meaning |
 
-**The steps here are questions, not a score.** The four first steps that count (account, transaction, budget, goal) have one definition, on Home and Help (#615). An account counts while it is not archived, here and there (#738); when every account is archived, Home and Help say so and offer to bring one back or to add one. This page lists the open ones at its end and never says "3 of 5 done": currency, pay, bills and people are choices, and somebody who lives alone is not behind.
+**The steps here are questions, not a score.** The four first steps that count (account, transaction, budget, goal) have one definition, on Home and Help (#615). An account counts while it is not archived, here and there (#738); when every account is archived, Home and Help say so and offer to bring one back or to add one. This page lists the open ones at its end and never says "3 of 5 done": currency, pay, bills, categories and people are choices, and somebody who lives alone is not behind.
 
 ## 7. Addresses and keys
 
-`/setup` opens `Page.Next`. `view=accounts|bills|pay|people` is a step (`view=currency` opens accounts), `open=new` the form for one more. "Next" and "Skip" navigate, so Back returns to the step before. An unknown `view` is as none. Links out: `/`, `/documents?open=new`, `/settings?view=currencies&open=base&back=setup` (Settings leads back to `/setup` after saving or closing), and `?open=<id>` on accounts, recurring and household; Back from there returns to the step.
+`/setup` opens `Page.Next`. `view=accounts|bills|pay|categories|people` is a step (`view=currency` opens accounts), `open=new` the form for one more. "Next" and "Skip" navigate, so Back returns to the step before. An unknown `view` is as none. Links out: `/`, `/documents?open=new`, `/settings?view=currencies&open=base&back=setup` (Settings leads back to `/setup` after saving or closing), and `?open=<id>` on accounts, recurring and household; Back from there returns to the step.
 
 `n` opens the form for one more, Enter saves. Focus: on arrival nothing takes it, so that no keyboard covers the first thing people see. After that it goes to the answer whenever something else is on the page: after saving, "Next", "Skip", "Add another" and the menu (`PageOpts.Step`). The amount brings the decimal keypad, the name capitals, the day the date picker.
 

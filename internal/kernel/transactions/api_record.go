@@ -206,6 +206,8 @@ type Filing struct {
 	// Categories are those for the direction, in the order of their tree. For money back also those
 	// for spending.
 	Categories []Choice
+	// NoCategories says that the household has none at all, for either direction.
+	NoCategories bool
 	// Place, Of and NextID are its place in the review of the view, from 1. Place is 0 outside a
 	// review; NextID is empty for the last one.
 	Place, Of int
@@ -324,9 +326,9 @@ type Link struct {
 // transfer gets the same Cleared, LeftOut and members.
 type Change struct {
 	Transactions []Ref
-	// CategoryID replaces the parts of splits. Empty takes the category away. Transfers and
-	// corrections keep having none, and a category for the other direction is not set, except on money
-	// back that is linked to a purchase. NoticeSkipped counts both.
+	// CategoryID replaces the parts of splits. Empty is refused with ProblemCategory, because no
+	// payment is left without one. Transfers and corrections keep having none, and a category for the
+	// other direction is not set, except on money back that is linked to a purchase. NoticeSkipped counts both.
 	CategoryID *string
 	// MemberIDs that are empty and not nil stand for everyone.
 	MemberIDs []string

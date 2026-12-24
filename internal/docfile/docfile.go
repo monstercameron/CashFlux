@@ -128,6 +128,59 @@ var refusedExtensions = map[string]bool{
 	".xml": true, ".xsl": true, ".xslt": true, ".js": true, ".mjs": true, ".hta": true,
 }
 
+// safeDownloadTypes are the non-executable media types that a browser download may keep.
+// Everything else (including SVG, HTML, XHTML, XML, JavaScript, unknown, empty, and bytes
+// that look like markup) becomes application/octet-stream so opening a blob URL never runs
+// scripts on the app origin.
+var safeDownloadTypes = map[string]bool{
+	"application/json":         true,
+	"application/octet-stream": true,
+	"application/pdf":          true,
+	"application/vnd.sqlite3":  true,
+	"image/avif":               true,
+	"image/bmp":                true,
+	"image/gif":                true,
+	"image/heic":               true,
+	"image/heif":               true,
+	"image/jpeg":               true,
+	"image/png":                true,
+	"image/tiff":               true,
+	"image/webp":               true,
+	"text/csv":                 true,
+	"text/markdown":            true,
+	"text/plain":               true,
+}
+
+// safeInlineTypes are the subset of safeDownloadTypes that a browser may render inline
+// in a new tab. Anything else must be downloaded as an attachment.
+var safeInlineTypes = map[string]bool{
+	"application/pdf": true,
+	"image/gif":       true,
+	"image/jpeg":      true,
+	"image/png":       true,
+	"image/webp":      true,
+}
+
+// SafeMIME returns the non-executable media type a file may be opened or downloaded with,
+// and whether a browser may render it inline in a tab. Any non-allowlisted or script-capable
+// type, markup content, or image that fails raster magic-byte inspection is forced to
+// application/octet-stream with inline=false.
+func SafeMIME(declared string, data []byte) (safe string, inline bool) {
+	mediaType, _, err := mime.ParseMediaType(strings.TrimSpace(declared))
+	if err != nil {
+		return "application/octet-stream", false
+	}
+	mediaType = strings.ToLower(mediaType)
+	top, sub, _ := strings.Cut(mediaType, "/")
+	if scriptCapableSubtype(sub) || !safeDownloadTypes[mediaType] || markup(data) {
+		return "application/octet-stream", false
+	}
+	if top == "image" && !looksLikeRaster(data) {
+		return "application/octet-stream", false
+	}
+	return mediaType, safeInlineTypes[mediaType]
+}
+
 // imageSubtypes are the raster image subtypes filed as images.
 var imageSubtypes = map[string]bool{
 	"png": true, "jpeg": true, "jpg": true, "gif": true, "webp": true, "heic": true,

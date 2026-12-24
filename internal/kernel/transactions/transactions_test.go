@@ -38,7 +38,7 @@ func account(id, name string, kind domain.AccountType, code string) domain.Accou
 
 func spent(id, payee, category string, at time.Time, minor int64) domain.Transaction {
 	return domain.Transaction{ID: id, AccountID: "checking", Payee: payee, Desc: payee, CategoryID: category, Date: at,
-		Amount: usd(-minor), Source: domain.TxnSourceManual}
+		Amount: usd(-minor), Source: domain.TxnSourceManual, Reviewed: category != ""}
 }
 
 // household has one of everything a list can show. Today is 18 March 2026.

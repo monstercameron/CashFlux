@@ -111,11 +111,18 @@ func (p *page) decide(ctx context.Context, r *restoring, close func()) h.Node {
 		o.Main = &widgets.Action{ID: "imports", Label: kit.Msg("web.settings.restore.imports"), Href: "/documents"}
 		return design.Record(ctx, o)
 	}
-	o.Answer = always(incomingSays(ctx, r.in))
+	says := incomingSays(ctx, r.in)
+	if r.in.NeedsOwner {
+		says = append(says, design.Say("web.settings.restore.owner"))
+	}
+	o.Answer = always(says)
 	for _, compared := range r.in.Compare {
 		o.Sections = append(o.Sections, design.Section{Title: kit.Lit(compared.Workspace), Body: func(ctx context.Context) h.Node {
 			return design.Rows(ctx, design.RowsOpts{Label: kit.Lit(compared.Workspace), Plain: true, Rows: always(comparisonRows(ctx, compared))})
 		}})
+	}
+	if r.in.NeedsOwner {
+		return design.Record(ctx, o)
 	}
 	label := "web.settings.restore.add"
 	if len(r.in.Compare) > 0 {

@@ -8,8 +8,8 @@ import "github.com/monstercameron/GoWebFrameWerks/i18n"
 // keeps it. Cloud has no way to subscribe, no trial and no line about backups or AI until #636 to
 // #640 are settled.
 var Copy = i18n.Catalog{Messages: map[string]string{
-	// What the page says about buying Cloud is this one line, wherever it stands.
-	"web.plans.cloud.closed": "Cloud is not available yet.",
+	// It stands where the prices of Cloud would be, until the kernel says that somebody can subscribe.
+	"web.plans.cloud.closed": "CashFlux Cloud is not open for subscriptions yet.",
 
 	"web.plans.title":  "Plans",
 	"web.plans.answer": "CashFlux costs {price} on this device, forever.",
@@ -27,8 +27,9 @@ var Copy = i18n.Catalog{Messages: map[string]string{
 	"web.plans.unknown":     "Your own plan could not be checked.",
 	"web.plans.checked":     "Checked {day}. The server cannot be reached right now.",
 
-	"web.plans.compare":     "Free and Cloud compared",
-	"web.plans.what":        "What you get",
+	"web.plans.compare": "Free and Cloud compared",
+	// Short, because a heading does not wrap: with large letters the table has to fit a tablet.
+	"web.plans.what":        "Compare",
 	"web.plans.free":        "Free",
 	"web.plans.free.yours":  "Free, your plan",
 	"web.plans.cloud":       "Cloud add-on",
@@ -39,9 +40,6 @@ var Copy = i18n.Catalog{Messages: map[string]string{
 	"web.plans.price.free":  "{price}, forever",
 	"web.plans.price.year":  "{price}/year",
 	"web.plans.price.month": "or {price}/month, billed monthly",
-
-	"web.plans.available":     "Available",
-	"web.plans.available.now": "Now",
 
 	"web.plans.budgets":  "Full budgeting, goals, and reports",
 	"web.plans.planning": "Planning, debt payoff, and insights",

@@ -41,6 +41,8 @@ type storage struct {
 	tries    string
 	fails    error // of writes
 	keyFails error
+	unsure   bool   // nobody can tell whether the key needs a passcode
+	keyed    func() // runs once, right after the key has changed
 }
 
 // box is the key as one window holds it. It is the keep.Disk, the lock.Vault and the lock.Tries.
@@ -96,6 +98,10 @@ func (b *box) Set(_ context.Context, passcode string) error {
 	b.passcode = passcode
 	b.changed++
 	b.at = b.changed
+	if run := b.keyed; run != nil {
+		b.keyed = nil
+		run()
+	}
 	return nil
 }
 
@@ -106,6 +112,7 @@ func (b *box) Reopen(context.Context) error {
 
 func (b *box) On() bool     { return b.passcode != "" }
 func (b *box) Locked() bool { return !b.open }
+func (b *box) Plain() bool  { return !b.unsure && b.open && !b.On() }
 
 func (b *box) Unlock(_ context.Context, passcode string) error {
 	if b.keyFails != nil {
@@ -251,7 +258,7 @@ func TestAPasscodeFromTheFirstToNone(t *testing.T) {
 	if got := w.status(); !got.On || s.passcode != first {
 		t.Errorf("%+v, %q opens the storage", got, s.passcode)
 	}
-	ok(t, w.SetLockMinutes(t.Context(), 15))
+	ok(t, w.SetLockMinutes(t.Context(), 15, ""))
 
 	next := start(t, s)
 	next.shows()
@@ -343,9 +350,9 @@ func TestItLocksAfterAPause(t *testing.T) {
 	w := start(t, s)
 	ok(t, w.Look(t.Context()))
 	ok(t, w.LockNow(t.Context()))
-	refused(t, w.SetLockMinutes(t.Context(), 5), "", settings.ProblemNoLock)
+	refused(t, w.SetLockMinutes(t.Context(), 5, ""), "", settings.ProblemNoLock)
 	ok(t, w.set("", first))
-	if err := w.SetLockMinutes(t.Context(), 7); err == nil {
+	if err := w.SetLockMinutes(t.Context(), 7, ""); err == nil {
 		t.Error("7 minutes is a choice")
 	}
 	w.now = w.now.Add(24 * time.Hour)
@@ -353,7 +360,7 @@ func TestItLocksAfterAPause(t *testing.T) {
 	if w.Locked() {
 		t.Fatal("it locks without minutes")
 	}
-	ok(t, w.SetLockMinutes(t.Context(), 5))
+	ok(t, w.SetLockMinutes(t.Context(), 5, ""))
 	if w.Seen() {
 		t.Error("somebody who comes after a day is taken for one who was there")
 	}
@@ -384,6 +391,83 @@ func TestItLocksAfterAPause(t *testing.T) {
 	if !slices.Equal(w.told, want) {
 		t.Errorf("told %v, want %v", w.told, want)
 	}
+}
+
+func TestHowLongItStaysOpen(t *testing.T) {
+	w := start(t, empty())
+	left := func(want time.Duration, wanted bool) {
+		t.Helper()
+		if got, ok := w.Left(); got != want || ok != wanted {
+			t.Errorf("got %v, %v, want %v, %v", got, ok, want, wanted)
+		}
+	}
+	left(0, false) // no lock
+	ok(t, w.set("", first))
+	left(0, false) // only when closing
+	ok(t, w.SetLockMinutes(t.Context(), 5, ""))
+	ok(t, w.Back(t.Context()))
+	left(5*time.Minute, true)
+	w.now = w.now.Add(4*time.Minute + 40*time.Second)
+	left(20*time.Second, true)
+	ok(t, w.Back(t.Context()))
+	left(5*time.Minute, true)
+	w.now = w.now.Add(6 * time.Minute)
+	left(0, true)
+	ok(t, w.Look(t.Context()))
+	left(0, false) // it is locked
+}
+
+// Earlier versions could pause the lock. The page shows the lock with its minutes, so it has to lock.
+func TestItLocksAfterAPauseOfAnEarlierVersion(t *testing.T) {
+	s := empty()
+	w := start(t, s)
+	ok(t, w.set("", first))
+	ok(t, w.SetLockMinutes(t.Context(), 5, ""))
+	var c applock.Config
+	ok(t, json.Unmarshal([]byte(s.values[saved.LockKey]), &c))
+	c.Suspended = true
+	raw, err := json.Marshal(c)
+	ok(t, err)
+	s.values[saved.LockKey] = string(raw)
+	w = start(t, s)
+	ok(t, w.Unlock(t.Context(), first))
+	w.now = w.now.Add(5 * time.Minute)
+	ok(t, w.Look(t.Context()))
+	if !w.Locked() {
+		t.Error("it does not lock")
+	}
+}
+
+// Staying open for longer takes the passcode, and locking sooner does not.
+func TestLockingLaterNeedsThePasscode(t *testing.T) {
+	s := empty()
+	w := start(t, s)
+	ok(t, w.set("", first))
+	stays := func(want int) {
+		t.Helper()
+		if got := w.status().Minutes; got != want {
+			t.Errorf("got %d minutes, want %d", got, want)
+		}
+	}
+	for _, sooner := range []int{60, 15, 15, 5} { // it was only when closing
+		ok(t, w.SetLockMinutes(t.Context(), sooner, ""))
+		stays(sooner)
+	}
+	for _, later := range []int{15, 0} {
+		refused(t, w.SetLockMinutes(t.Context(), later, ""), "passcode", settings.ProblemPasscode)
+		refused(t, w.SetLockMinutes(t.Context(), later, second), "passcode", settings.ProblemPasscode)
+		stays(5)
+		ok(t, w.SetLockMinutes(t.Context(), later, first))
+		stays(later)
+		ok(t, w.SetLockMinutes(t.Context(), 5, ""))
+	}
+	for range 5 {
+		_ = w.SetLockMinutes(t.Context(), 0, second)
+	}
+	refused(t, w.SetLockMinutes(t.Context(), 0, first), "passcode", settings.ProblemWait, 1)
+	refused(t, w.RemoveLock(t.Context(), first), "passcode", settings.ProblemWait, 1)
+	ok(t, w.SetLockMinutes(t.Context(), 1, ""))
+	stays(1)
 }
 
 func TestAnotherWindowChangesTheLock(t *testing.T) {
@@ -654,7 +738,7 @@ func TestSettingsThatAreLost(t *testing.T) {
 	ok(t, damaged.Unlock(t.Context(), second))
 	for what, err := range map[string]error{
 		"status": func() error { _, err := damaged.LockStatus(t.Context()); return err }(), "set": damaged.set(second, first),
-		"minutes": damaged.SetLockMinutes(t.Context(), 5), "remove": damaged.RemoveLock(t.Context(), second),
+		"minutes": damaged.SetLockMinutes(t.Context(), 5, ""), "remove": damaged.RemoveLock(t.Context(), second),
 		"look": damaged.Look(t.Context()), "sign-in": damaged.RemoveSignIn(t.Context(), "a"),
 	} {
 		if err == nil {

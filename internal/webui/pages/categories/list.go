@@ -84,7 +84,7 @@ func (p *page) row(ctx context.Context, shows showing, c categories.Category) de
 		out.Note, out.NoteTone = i18n.T(ctx, "web.categories.row.twinIn", nameArg(c.In[twin].Name)), design.Watch
 	}
 	if shows.canEdit {
-		out.Menu = p.menu(ctx, c)
+		out.Menu = p.menu(ctx, func() categories.Category { return c })
 	}
 	return out
 }
@@ -143,15 +143,16 @@ func shares(c categories.Category) []design.Share {
 // unknown reports a total of which nothing could be added up, so that it does not read as nothing.
 func unknown(total kernel.Total) bool { return !total.Complete() && total.Amount.IsZero() }
 
-func (p *page) menu(ctx context.Context, c categories.Category) []widgets.MenuEntry {
+// menu is what can be done with a category. now returns it as it is when an entry is chosen.
+func (p *page) menu(ctx context.Context, now func() categories.Category) []widgets.MenuEntry {
 	entry := func(id string, do func()) widgets.MenuEntry {
 		return widgets.MenuEntry{ID: id, Label: kit.Msg("web.categories.do." + id), OnSelect: do}
 	}
 	return []widgets.MenuEntry{
-		entry("edit", func() { p.open(panel{verb: editVerb, id: c.ID}) }),
-		entry("merge", func() { p.open(panel{verb: mergeVerb, id: c.ID}) }),
-		entry("addIn", func() { p.open(panel{verb: openVerb, id: design.OpenNew, partOf: c.ID}) }),
-		entry("delete", func() { p.remove(ctx, c) }),
+		entry("edit", func() { p.open(panel{verb: editVerb, id: now().ID}) }),
+		entry("merge", func() { p.open(panel{verb: mergeVerb, id: now().ID}) }),
+		entry("addIn", func() { p.open(panel{verb: openVerb, id: design.OpenNew, partOf: now().ID}) }),
+		entry("delete", func() { p.remove(ctx, now()) }),
 	}
 }
 

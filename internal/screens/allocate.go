@@ -257,7 +257,7 @@ func Allocate() ui.Node {
 			aiResult.Set(c)
 		}
 		if useBackendAI {
-			ai.SendProxyChat(uistate.PressedAI(true), pr.ServerURL, uistate.EffectiveServerToken(pr.ServerToken), aiModel, messages, 0.5,
+			ai.SendProxyChat(uistate.PressedAI(true), pr.ServerURL, uistate.EffectiveServerToken(pr.ServerURL, pr.ServerToken), aiModel, messages, 0.5,
 				done,
 				func(e string) { aiLoading.Set(false); aiErr.Set(e) },
 			)

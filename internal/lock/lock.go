@@ -13,10 +13,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"sync"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/aicred"
 	"github.com/monstercameron/CashFlux/internal/applock"
 	"github.com/monstercameron/CashFlux/internal/device"
 	"github.com/monstercameron/CashFlux/internal/keep"
@@ -37,6 +39,10 @@ type Keeper interface {
 	Try(ctx context.Context) error
 	// Save saves what is not saved.
 	Save(ctx context.Context) error
+	// SaveAll returns nil when everything is saved and nothing newer is waiting.
+	SaveAll(ctx context.Context) error
+	// Unsaved reports whether changes in memory have not been saved yet.
+	Unsaved() bool
 	// Elsewhere looks whether another window has saved something.
 	Elsewhere(ctx context.Context) error
 	// Alone runs do while nothing is saved.
@@ -53,6 +59,9 @@ type Vault interface {
 	// On reports whether the key needs a passcode, and Locked whether it is asked for now.
 	On() bool
 	Locked() bool
+	// Plain reports that the storage opens without a passcode, for certain. It is false as well when
+	// nobody can tell.
+	Plain() bool
 	// Unlock fails with ErrWrong when the passcode is not the one.
 	Unlock(ctx context.Context, passcode string) error
 	// Reopen looks at the key again after another window has changed it. Locked is true afterwards when
@@ -91,6 +100,13 @@ type Options struct {
 	// Tell hears when CashFlux asks for the passcode, and when it no longer does. It must not call the
 	// Lock.
 	Tell func(locked bool)
+	// TellUnsaved hears whether locking left unsaved changes in this window. Nil means nobody listens.
+	TellUnsaved func(unsaved bool)
+	// Reload loads the page again once everything is saved and the storage is locked. Nil stays in this
+	// window.
+	Reload func()
+	// NotifyLocked tells other open windows that this window locked, so they lock as well. Nil means none.
+	NotifyLocked func()
 	// Now is time.Now, and Salt a new random text.
 	Now  func() time.Time
 	Salt func() (string, error)
@@ -107,9 +123,11 @@ type Lock struct {
 	// passcode is the one that opened CashFlux, while it is open.
 	passcode string
 	// early is a household that an early version closed with the passcode, until it was opened.
-	early  string
-	locked bool
-	seen   time.Time // when somebody last did something
+	early    string
+	locked   bool
+	unsaved  bool
+	reloaded bool
+	seen     time.Time // when somebody last did something
 }
 
 var (
@@ -139,13 +157,13 @@ func (l *Lock) Set(ctx context.Context, passcode string) error {
 }
 
 // Ready implements keep.Key. Early versions asked for a passcode that did not open the storage, and they
-// may have left the household as it was.
+// may have left the household as it was. A person could also pause such a lock, and then nobody is asked.
 func (l *Lock) Ready(raw string) error {
 	c, err := parse(raw)
 	if err != nil {
 		return err
 	}
-	if !c.Active() || l.o.Vault.On() || l.used() != "" {
+	if !c.Enabled || c.Suspended && l.o.Vault.Plain() || l.o.Vault.On() || l.used() != "" {
 		return nil
 	}
 	l.ask(true)
@@ -194,7 +212,12 @@ func (l *Lock) LockStatus(context.Context) (settings.LockStatus, error) {
 		return settings.LockStatus{}, err
 	}
 	out := settings.LockStatus{On: l.on(c), Minutes: c.AutoLockMinutes, Syncing: l.o.Syncing != nil && l.o.Syncing()}
-	if !out.On {
+	if out.Paused = l.paused(c); out.Paused {
+		out.ClosedSignIns, out.ClosedAIKey, err = l.closed()
+		out.NeedsOld = out.ClosedSignIns || out.ClosedAIKey
+		return out, err
+	}
+	if out.NeedsOld = out.On; !out.On {
 		return out, nil
 	}
 	all, err := l.signIns()
@@ -216,7 +239,34 @@ func (l *Lock) LockStatus(context.Context) (settings.LockStatus, error) {
 	return out, nil
 }
 
-func (l *Lock) on(c applock.Config) bool { return c.Enabled || l.o.Vault.On() }
+func (l *Lock) on(c applock.Config) bool {
+	return l.o.Vault.On() || c.Enabled && !l.paused(c)
+}
+
+// paused reports whether a person has paused the lock of an early version, whose passcode never closed
+// the storage. When nobody can tell, or the household is closed all the same, the lock is on.
+func (l *Lock) paused(c applock.Config) bool {
+	return c.Enabled && c.Suspended && l.o.Vault.Plain() && !l.Locked()
+}
+
+// closed reports what the passcode of an early version has closed by itself while the storage is open, and
+// nobody can read now: the sign-ins, and the key of the AI service.
+func (l *Lock) closed() (signIns, aiKey bool, err error) {
+	if _, err := l.signIns(); errors.Is(err, saved.ErrSignIns) {
+		signIns = true
+	} else if err != nil {
+		return false, false, err
+	}
+	raw, err := l.o.Place.Get(saved.AIKey)
+	if errors.Is(err, device.ErrUnreadableKey) {
+		return signIns, true, nil
+	}
+	if err != nil {
+		return false, false, err
+	}
+	record, err := aicred.Parse([]byte(raw))
+	return signIns, err == nil && record.Envelope != "", nil
+}
 
 // SetPasscode implements settings.Lock.
 func (l *Lock) SetPasscode(ctx context.Context, draft settings.PasscodeDraft) error {
@@ -226,7 +276,15 @@ func (l *Lock) SetPasscode(ctx context.Context, draft settings.PasscodeDraft) er
 	if err != nil {
 		return err
 	}
-	if l.on(c) {
+	asks, forgot := l.on(c), draft.Forgot && l.paused(c)
+	if l.paused(c) && !forgot {
+		signIns, aiKey, err := l.closed()
+		if err != nil {
+			return err
+		}
+		asks = signIns || aiKey
+	}
+	if asks {
 		if err := l.verify(ctx, c, draft.Old, "old"); err != nil {
 			return err
 		}
@@ -239,7 +297,11 @@ func (l *Lock) SetPasscode(ctx context.Context, draft settings.PasscodeDraft) er
 		return fmt.Errorf("lock: prepare a passcode: %w", err)
 	}
 	// The settings and a hint that is there already stay.
-	if err := l.change(ctx, draft.New, c.WithPasscode(draft.New, salt, c.AutoLockMinutes, c.Hint), false); err != nil {
+	prepare := prepares(saved.NewLockChange)
+	if forgot {
+		prepare = givesUp
+	}
+	if err := l.change(ctx, draft.New, c.WithPasscode(draft.New, salt, c.AutoLockMinutes, c.Hint), false, prepare); err != nil {
 		return err
 	}
 	l.told(ctx, "lock.set")
@@ -254,7 +316,7 @@ func (l *Lock) RemoveLock(ctx context.Context, passcode string) error {
 	if err != nil {
 		return err
 	}
-	if !l.on(c) {
+	if !l.on(c) && !l.paused(c) {
 		return nil
 	}
 	if err := l.verify(ctx, c, passcode, "passcode"); err != nil {
@@ -265,15 +327,38 @@ func (l *Lock) RemoveLock(ctx context.Context, passcode string) error {
 			return fmt.Errorf("lock: stop sync: %w", err)
 		}
 	}
-	if err := l.change(ctx, "", applock.Config{}, true); err != nil {
+	if err := l.change(ctx, "", applock.Config{}, true, saved.NewLockChange); err != nil {
 		return err
 	}
 	l.told(ctx, "lock.remove")
 	return nil
 }
 
+// prepares is the form of saved.NewLockChange.
+type prepares func(passcode string, lock applock.Config, now map[string]string, dataset, generation string, codes saved.Passcodes, dropSignIns bool) (*saved.LockChange, error)
+
+// givesUp is saved.NewLockChange for a person who has forgotten the passcode until now. The sign-ins and
+// the key of the AI service go if they cannot be read, in the same change as everything else.
+func givesUp(passcode string, lock applock.Config, now map[string]string, dataset, generation string, codes saved.Passcodes, _ bool) (*saved.LockChange, error) {
+	left := maps.Clone(now)
+	if record, err := aicred.Parse([]byte(now[saved.AIKey])); err == nil && record.Envelope != "" {
+		if _, err := codes.Open([]byte(record.Envelope)); err != nil {
+			left[saved.AIKey] = ""
+		}
+	}
+	change, err := saved.NewLockChange(passcode, lock, left, dataset, generation, codes, false)
+	if errors.Is(err, saved.ErrSignIns) {
+		change, err = saved.NewLockChange(passcode, lock, left, dataset, generation, codes, true)
+	}
+	if err != nil {
+		return nil, err
+	}
+	change.Expected = now
+	return change, nil
+}
+
 // change puts everything under another passcode. What is closed was closed with the one in use.
-func (l *Lock) change(ctx context.Context, passcode string, c applock.Config, drop bool) error {
+func (l *Lock) change(ctx context.Context, passcode string, c applock.Config, drop bool, prepare prepares) error {
 	old := l.used()
 	codes := saved.Passcodes{
 		Open:  func(raw []byte) ([]byte, error) { return l.o.Cipher.Open(raw, old) },
@@ -281,7 +366,7 @@ func (l *Lock) change(ctx context.Context, passcode string, c applock.Config, dr
 	}
 	err := l.o.Keeper.Alone(ctx, func() error {
 		return l.o.Place.ChangeLock(ctx, func(now map[string]string, dataset, generation string) (*saved.LockChange, error) {
-			return saved.NewLockChange(passcode, c, now, dataset, generation, codes, drop)
+			return prepare(passcode, c, now, dataset, generation, codes, drop)
 		})
 	})
 	switch {
@@ -305,7 +390,7 @@ func (l *Lock) SetDeviceUnlock(context.Context, bool) error {
 }
 
 // SetLockMinutes implements settings.Lock.
-func (l *Lock) SetLockMinutes(ctx context.Context, minutes int) error {
+func (l *Lock) SetLockMinutes(ctx context.Context, minutes int, passcode string) error {
 	l.turn.Lock()
 	defer l.turn.Unlock()
 	if !slices.Contains(settings.LockMinutes(), minutes) {
@@ -315,8 +400,13 @@ func (l *Lock) SetLockMinutes(ctx context.Context, minutes int) error {
 	if err != nil {
 		return err
 	}
-	if !c.Enabled {
+	if !c.Enabled || l.paused(c) {
 		return invalid("", settings.ProblemNoLock)
+	}
+	if settings.LocksLater(c.AutoLockMinutes, minutes) {
+		if err := l.verify(ctx, c, passcode, "passcode"); err != nil {
+			return err
+		}
 	}
 	c.AutoLockMinutes, c.Suspended = minutes, false
 	raw, err := json.Marshal(c)

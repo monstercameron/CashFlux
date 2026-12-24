@@ -7,8 +7,8 @@
 // for an answer: what can be spent, which every bill after it makes more true.
 //
 // page.go holds the frame and which step is open, answer.go what the page says first, steps.go what a
-// step shows and form.go what the forms share. accounts.go, regular.go and people.go are the steps
-// themselves, and overview.go the page once nothing is left to ask.
+// step shows and form.go what the forms share. accounts.go, regular.go, categories.go and
+// people.go are the steps themselves, and overview.go the page once nothing is left to ask.
 package setup
 
 import (

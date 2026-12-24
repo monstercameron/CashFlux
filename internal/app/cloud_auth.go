@@ -321,6 +321,7 @@ func sessionHTTP(ctx context.Context, endpoint, path, token, csrf string, cookie
 	opts.Set("method", "POST")
 	opts.Set("headers", headers)
 	opts.Set("credentials", "omit")
+	opts.Set("redirect", "error")
 	if cookies {
 		opts.Set("credentials", "include")
 	}
@@ -421,9 +422,64 @@ func installSessionCookie(ctx context.Context, scope refreshScope, pair backendr
 	return backendrpc.TokenPairResponse{AccessToken: out.AccessToken, ExpiresInSeconds: out.ExpiresIn}, nil
 }
 
+const signOutRevokeNoticeKey = "cashflux:signout-revoke-failed"
+
+func recordSignOutRevokeNoticeThen(endpoint string, done func()) {
+	val := strings.TrimSpace(endpoint)
+	if val == "" {
+		val = "generic"
+	}
+	browserstore.SetDurable(signOutRevokeNoticeKey, val, func(error) { done() })
+}
+
+func takeSignOutRevokeNotice() (string, bool) {
+	val, ok := browserstore.Get(signOutRevokeNoticeKey)
+	if !ok || strings.TrimSpace(val) == "" {
+		return "", false
+	}
+	browserstore.RemoveDurable(signOutRevokeNoticeKey, nil)
+	if val == "generic" {
+		return "", true
+	}
+	return strings.TrimSpace(val), true
+}
+
+// ShowPendingSignOutNotice informs the user after a sign-out reload when the
+// server could not be reached to revoke the remote session.
+func ShowPendingSignOutNotice() {
+	endpoint, ok := takeSignOutRevokeNotice()
+	if !ok {
+		return
+	}
+	go func() {
+		for tries := 0; !uistate.DialogReady(); tries++ {
+			if tries == 100 {
+				uistate.PostNotice(uistate.T("enc39.revokeFailed"), true)
+				return
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+		reason := uistate.T("authCards.signOutOfflineReasonGeneric")
+		if endpoint != "" {
+			reason = uistate.T("authCards.signOutOfflineReason", endpoint)
+		}
+		lines := []string{
+			reason,
+			uistate.T("authCards.signOutOfflineExpiry"),
+			uistate.T("authCards.signOutOfflineHow"),
+		}
+		uistate.ConfirmModalList(uistate.T("authCards.signOutOfflineTitle"), lines, uistate.T("authCards.signOutOfflineOK"), func(bool) {})
+	}()
+}
+
 // endPageSessionThen uses the outgoing credential for best-effort revocation
 // before durably deleting it. A failed local delete keeps the page for retry.
+// When the server could not be reached, a post-reload notice informs the user.
 func endPageSessionThen(pr prefs.Prefs, done func(error)) {
+	endPageSessionReporting(pr, true, done)
+}
+
+func endPageSessionReporting(pr prefs.Prefs, reportRevoke bool, done func(error)) {
 	scope := outgoingRefreshScope()
 	if scope == nil {
 		if !backendSessionReady() {
@@ -438,6 +494,7 @@ func endPageSessionThen(pr prefs.Prefs, done func(error)) {
 	}
 	beginSessionTransition()
 	go func() {
+		var revokeErr error
 		withTokenRefreshLock(func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 			defer cancel()
@@ -445,15 +502,29 @@ func endPageSessionThen(pr prefs.Prefs, done func(error)) {
 				// A second tab may have replaced the single browser cookie with
 				// another account. Confirm its account before revoking any family.
 				csrf := cookieSessionCSRF(prefs.Prefs{ServerURL: scope.Endpoint})
-				if csrf != "" {
+				if csrf == "" {
+					revokeErr = errors.New("server sign-out: CSRF cookie unavailable")
+				} else {
 					result, completed := fetchCookieRefresh(ctx, scope.Endpoint, csrf)
-					if completed && result.err == nil && result.status == 200 && result.userID == scope.AccountID {
-						_ = sessionHTTP(ctx, scope.Endpoint, "/v1/auth/refresh/logout", result.accessToken, cookieSessionCSRF(prefs.Prefs{ServerURL: scope.Endpoint}), true, nil, nil)
+					switch {
+					case !completed || result.err != nil:
+						revokeErr = result.err
+						if revokeErr == nil {
+							revokeErr = errors.New("server sign-out: session could not be checked")
+						}
+					case result.status == 200 && result.userID == scope.AccountID:
+						revokeErr = sessionHTTP(ctx, scope.Endpoint, "/v1/auth/refresh/logout", result.accessToken, cookieSessionCSRF(prefs.Prefs{ServerURL: scope.Endpoint}), true, nil, nil)
+					case result.status >= 500 || result.status == 0:
+						revokeErr = fmt.Errorf("server sign-out: HTTP %d", result.status)
 					}
 				}
-			} else if credential, _, have, err := (scopedRefreshSession{*scope}).load(); err == nil && have {
+			} else if credential, _, have, err := (scopedRefreshSession{*scope}).load(); err != nil {
+				revokeErr = err
+			} else if have {
 				var out backendrpc.LogoutResponse
-				_ = invokeWorkerRPC(ctx, scope.Endpoint, "refresh", backendrpc.MethodAuthLogout, backendrpc.LogoutRequest{RefreshToken: credential.Token}, &out)
+				if err := invokeWorkerRPC(ctx, scope.Endpoint, "refresh", backendrpc.MethodAuthLogout, backendrpc.LogoutRequest{RefreshToken: credential.Token}, &out); err != nil && !isAuthError(err) {
+					revokeErr = err
+				}
 			}
 		})
 		clearScopedSessionThen(*scope, func(err error) {
@@ -461,7 +532,13 @@ func endPageSessionThen(pr prefs.Prefs, done func(error)) {
 				done(err)
 				return
 			}
-			browserstore.RemoveSecure(syncUserIDKey, done)
+			finish := func() { browserstore.RemoveSecure(syncUserIDKey, done) }
+			if reportRevoke && revokeErr != nil {
+				logSyncError("server sign-out did not reach the server", revokeErr)
+				recordSignOutRevokeNoticeThen(scope.Endpoint, finish)
+				return
+			}
+			finish()
 		})
 	}()
 }

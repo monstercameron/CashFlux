@@ -5,7 +5,6 @@ package lock
 import (
 	"context"
 	"crypto/subtle"
-	"encoding/json"
 	"errors"
 	"time"
 
@@ -22,32 +21,17 @@ type Tries interface {
 	KeepTries(raw string) error
 }
 
-// tries are the wrong tries in a row.
-type tries struct {
-	Wrong int       `json:"wrong"`
-	Last  time.Time `json:"last"`
-}
-
-// tried reads them. What cannot be read counts as none: a person must not be shut out by it.
-func (l *Lock) tried() tries {
-	var t tries
-	if json.Unmarshal([]byte(l.o.Tries.Tries()), &t) != nil || t.Wrong < 0 {
-		return tries{}
-	}
-	return t
-}
-
 // attempt runs check for a passcode that somebody typed at field. The try is kept as wrong before
 // check runs, so that closing the window in between does not make it free. right counts from zero again.
 func (l *Lock) attempt(field, passcode string, check func() (right bool, err error)) error {
 	if passcode == "" {
 		return invalid(field, settings.ProblemPasscode) // the form was sent before anything was typed
 	}
-	before, now := l.tried(), l.o.Now()
-	if wait := applock.Wait(before.Wrong, before.Last, now); wait > 0 {
+	before, now := applock.ReadTries(l.o.Tries.Tries()), l.o.Now()
+	if wait := before.Wait(now); wait > 0 {
 		return waits(field, wait)
 	}
-	after := tries{Wrong: before.Wrong + 1, Last: now}
+	after := before.After(now)
 	l.keep(after)
 	right, err := check()
 	switch {
@@ -55,12 +39,12 @@ func (l *Lock) attempt(field, passcode string, check func() (right bool, err err
 		l.keep(before) // nobody knows whether it was wrong
 		return err
 	case !right:
-		if wait := applock.Wait(after.Wrong, after.Last, now); wait > 0 {
+		if wait := after.Wait(now); wait > 0 {
 			return waits(field, wait)
 		}
 		return invalid(field, settings.ProblemPasscode)
 	}
-	l.keep(tries{})
+	l.keep(applock.Tries{})
 	return nil
 }
 
@@ -69,15 +53,7 @@ func waits(field string, wait time.Duration) error {
 }
 
 // keep keeps the tries. When the device refuses, a person can still get in.
-func (l *Lock) keep(t tries) {
-	raw := ""
-	if t.Wrong > 0 {
-		if text, err := json.Marshal(t); err == nil {
-			raw = string(text)
-		}
-	}
-	_ = l.o.Tries.KeepTries(raw)
-}
+func (l *Lock) keep(t applock.Tries) { _ = l.o.Tries.KeepTries(t.String()) }
 
 // verify checks a passcode while CashFlux is open.
 func (l *Lock) verify(_ context.Context, c applock.Config, passcode, field string) error {
@@ -93,6 +69,34 @@ func (l *Lock) verify(_ context.Context, c applock.Config, passcode, field strin
 		}
 		return right, err
 	})
+}
+
+// Unsaved reports whether locking left unsaved changes in this window.
+func (l *Lock) Unsaved() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.unsaved
+}
+
+func (l *Lock) setUnsaved(unsaved bool) {
+	l.mu.Lock()
+	before := l.unsaved
+	l.unsaved = unsaved
+	l.mu.Unlock()
+	if before != unsaved && l.o.TellUnsaved != nil {
+		l.o.TellUnsaved(unsaved)
+	}
+}
+
+func (l *Lock) reloadOnce() {
+	l.mu.Lock()
+	if l.o.Reload == nil || l.reloaded {
+		l.mu.Unlock()
+		return
+	}
+	l.reloaded = true
+	l.mu.Unlock()
+	l.o.Reload()
 }
 
 // Locked reports whether CashFlux asks for the passcode.
@@ -164,6 +168,7 @@ func (l *Lock) Unlock(ctx context.Context, passcode string) error {
 		return invalid("passcode", settings.ProblemPasscode)
 	}
 	_ = l.o.Keeper.Elsewhere(ctx)
+	l.setUnsaved(false)
 	l.ask(false)
 	return nil
 }
@@ -207,18 +212,41 @@ func (l *Lock) fits(ctx context.Context, passcode string) (bool, error) {
 	return err == nil, err
 }
 
-// LockNow implements settings.Gate. What cannot be saved stays in the memory of this window.
+// LockNow implements settings.Gate. When everything is saved and nothing newer is waiting, it loads
+// the page again so CashFlux starts at the lock screen with nothing opened. Otherwise the page stays
+// covered behind the lock screen and reports that something is not saved yet.
 func (l *Lock) LockNow(ctx context.Context) error {
+	return l.lockNow(ctx, true)
+}
+
+// LockElsewhere locks this window when another window has locked, saving and reloading when clean or
+// keeping unsaved changes in memory behind the lock screen.
+func (l *Lock) LockElsewhere(ctx context.Context) error {
+	return l.lockNow(ctx, false)
+}
+
+func (l *Lock) lockNow(ctx context.Context, notify bool) error {
 	l.turn.Lock()
 	defer l.turn.Unlock()
 	if !l.o.Vault.On() || l.Locked() {
 		return nil
 	}
 	l.ask(true) // the household is out of sight at once
-	_ = l.o.Keeper.Save(ctx)
-	err := l.o.Vault.Lock(ctx)
+	saveErr := l.o.Keeper.SaveAll(ctx)
+	lockErr := l.o.Vault.Lock(ctx)
 	l.use("")
-	return err
+	if notify && l.o.NotifyLocked != nil {
+		l.o.NotifyLocked()
+	}
+	unsaved := saveErr != nil || l.o.Keeper.Unsaved()
+	if !unsaved && lockErr == nil && l.o.Reload != nil {
+		l.reloadOnce()
+		return nil
+	}
+	if unsaved {
+		l.setUnsaved(true)
+	}
+	return lockErr
 }
 
 // reopen follows another window that has changed the passcode or turned the lock off. A new passcode is
@@ -230,6 +258,11 @@ func (l *Lock) reopen(ctx context.Context) error {
 	l.use("")
 	if l.o.Vault.Locked() {
 		l.ask(true)
+		if !l.o.Keeper.Unsaved() && l.o.Reload != nil {
+			l.reloadOnce()
+		} else if l.o.Keeper.Unsaved() {
+			l.setUnsaved(true)
+		}
 		return nil
 	}
 	_ = l.o.Keeper.Try(ctx)
@@ -261,6 +294,22 @@ func (l *Lock) Back(ctx context.Context) error {
 	return nil
 }
 
+// Left is how long it takes until CashFlux locks when nobody does anything. ok is false when it does not
+// lock by itself, or is locked already. It reads the settings from the device, so it may take a moment.
+func (l *Lock) Left() (left time.Duration, ok bool) {
+	if l.Locked() || !l.o.Vault.On() {
+		return 0, false
+	}
+	c, err := l.config()
+	if err != nil || !c.Enabled || c.AutoLockMinutes <= 0 {
+		return 0, false
+	}
+	l.mu.Lock()
+	idle := l.o.Now().Sub(l.seen)
+	l.mu.Unlock()
+	return max(0, time.Duration(c.AutoLockMinutes)*time.Minute-idle), true
+}
+
 // Look locks CashFlux when nobody has used it for as long as the settings say. The app calls it from
 // time to time, when the window comes back into view, and when another window has changed something.
 func (l *Lock) Look(ctx context.Context) error {
@@ -279,6 +328,7 @@ func (l *Lock) Look(ctx context.Context) error {
 	l.mu.Lock()
 	idle := l.o.Now().Sub(l.seen)
 	l.mu.Unlock()
+	c.Suspended = false // earlier versions could pause the lock; this one asks for the passcode anyway
 	if !c.ShouldAutoLock(int(idle / time.Minute)) {
 		return nil
 	}

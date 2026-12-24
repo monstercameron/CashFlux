@@ -18,7 +18,7 @@ import (
 // studioPage gives Studio the household's pages and files besides what is made there.
 func studioPage(host *apphost.Host) func(kernelstudio.API) router.PageFunc {
 	return func(made kernelstudio.API) router.PageFunc {
-		return studio.Page(studio.Areas{Made: made, Pages: host.Pages, Picture: pictures(host)})
+		return studio.Page(studio.Areas{Made: made, Pages: host.Pages, Workflows: host.Workflows, Picture: pictures(host)})
 	}
 }
 

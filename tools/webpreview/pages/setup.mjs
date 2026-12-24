@@ -73,7 +73,10 @@ async function walk(look) {
   const press = async (name) => {
     const button = page.getByRole("button", { name, exact: true });
     if (look.touch) return button.tap();
-    if (!look.keys) return button.click();
+    if (!look.keys) {
+      await button.click();
+      return page.mouse.move(0, 0); // a message stays while the pointer rests on it, over the next button (#887)
+    }
     await button.waitFor();
     for (let i = 0; i < 80; i++) {
       await page.keyboard.press("Tab");
@@ -139,6 +142,17 @@ async function walk(look) {
     await press("Add pay");
     await says("arrives");
     await check("pay-known");
+
+    await press("Next: your categories");
+    await says("untick what you do not need");
+    await check("categories");
+    await page.getByRole("checkbox", { name: "Travel", exact: true }).uncheck();
+    await press("Change the names");
+    await page.getByRole("textbox", { name: "Groceries" }).fill("Food and everything else for the house");
+    await check("categories-named");
+    await press("Add 11 categories");
+    await says("You have 11 categories");
+    await check("categories-known");
 
     await press("Next: who shares it");
     await says("Start with your own name");

@@ -227,6 +227,11 @@ func shouldOfferUnreadableVaultDiscard(err error) bool {
 	return errors.Is(err, errCredVaultUnreadable)
 }
 
+// removeAppLock turns the lock off for a person who knows the passcode.
+func removeAppLock(onDone func()) {
+	confirmPasscode(uistate.T("applock.confirmRemove"), func() { disableAppLock(onDone) })
+}
+
 // disableAppLock restores the device wrap while records remain encrypted.
 // Existing legacy vault entries require explicit discard consent. The inner
 // v1 passcode envelope is removed — completing the reverse (decrypt) migration.

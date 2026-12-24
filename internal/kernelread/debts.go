@@ -77,8 +77,32 @@ func ReadDebts(r kernel.Reader, now time.Time) (*Debts, error) {
 	if d.bills.Items, err = Recurring(r); err != nil {
 		return nil, err
 	}
+	d.bills.TakenBack = takenBack(r)
 	d.bills.Dealt, err = Settled(r)
 	return d, err
+}
+
+// takenBack returns the question whether somebody undid the booking of a due date that is not booked now.
+// It reads the history once, and only when somebody asks.
+func takenBack(r kernel.Reader) func(itemID string, due time.Time) (bool, error) {
+	var before map[string]bool
+	return func(itemID string, due time.Time) (bool, error) {
+		if before == nil {
+			entries, err := kernel.List(r, kernel.History)
+			if err != nil {
+				return false, err
+			}
+			before = map[string]bool{}
+			for _, entry := range entries {
+				for _, change := range entry.Changes {
+					if change.Added() && change.Table == valuesTable {
+						before[change.ID] = true
+					}
+				}
+			}
+		}
+		return before[bills.BookedKey(itemID, due)], nil
+	}
 }
 
 // refunds are the ids of the entries that somebody linked to a purchase as its refund.

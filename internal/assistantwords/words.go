@@ -120,7 +120,7 @@ func written(day, today time.Time, layout string) string {
 func Item(item assistant.Item, translate Translate) string {
 	key := "assistant.item." + string(item.Kind)
 	switch item.Kind {
-	case assistant.ItemQuestion, assistant.ItemOwn, assistant.ItemPrivate:
+	case assistant.ItemQuestion, assistant.ItemOwn, assistant.ItemMemory, assistant.ItemPrivate:
 		return translate(key)
 	}
 	if item.Count == 1 {

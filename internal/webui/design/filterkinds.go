@@ -33,7 +33,8 @@ type AmountRange struct {
 // amountPair is the smallest and the largest amount to show. nil is no limit.
 type amountPair struct{ Least, Most *money.Money }
 
-// Of reads the smallest and the largest amount from the address, for a query. nil is no limit.
+// Of reads the smallest and the largest amount from the address, for a query, also when they were typed
+// the other way round. nil is no limit.
 func (r AmountRange) Of(rc *router.Context) func(*rx.Track) (least, most *money.Money) {
 	return func(t *rx.Track) (*money.Money, *money.Money) {
 		code := r.Currency(t)
@@ -45,7 +46,11 @@ func (r AmountRange) Of(rc *router.Context) func(*rx.Track) (least, most *money.
 			}
 			return new(money.New(amount, code))
 		}
-		return read(r.Min), read(r.Max)
+		least, most := read(r.Min), read(r.Max)
+		if least != nil && most != nil && most.Amount < least.Amount {
+			return most, least
+		}
+		return least, most
 	}
 }
 

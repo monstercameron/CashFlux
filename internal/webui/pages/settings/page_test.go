@@ -31,6 +31,8 @@ type fake struct {
 	mu     sync.Mutex
 	index  *settings.Page
 	status *settings.SyncStatus
+	lock   *settings.LockStatus
+	forgot bool
 	// forgets shows the page as people have it, without saving.
 	forgets bool
 	// calls are the commands that arrived, in order.
@@ -80,6 +82,40 @@ func (f *fake) Resolve(_ context.Context, id string, how settings.Resolution) er
 func (f *fake) SetBase(ctx context.Context, draft settings.BaseDraft, stamp kernel.Stamp) (kernel.Receipt, error) {
 	f.called("base " + draft.Code)
 	return f.API.SetBase(ctx, draft, stamp)
+}
+
+func (f *fake) LockStatus(ctx context.Context) (settings.LockStatus, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.lock != nil {
+		return *f.lock, nil
+	}
+	return f.API.LockStatus(ctx)
+}
+
+func (f *fake) SetPasscode(ctx context.Context, draft settings.PasscodeDraft) error {
+	f.mu.Lock()
+	if f.lock == nil {
+		f.mu.Unlock()
+		return f.API.SetPasscode(ctx, draft)
+	}
+	needsOld := f.lock.NeedsOld && !(f.lock.Paused && draft.Forgot)
+	if needsOld && draft.Old == "" {
+		f.mu.Unlock()
+		var problems kernel.Problems
+		problems.Add("old", settings.ProblemPasscode)
+		return problems.Err()
+	}
+	if len(draft.New) < 4 {
+		f.mu.Unlock()
+		var problems kernel.Problems
+		problems.Add("new", settings.ProblemWeak)
+		return problems.Err()
+	}
+	f.forgot = draft.Forgot
+	f.lock = &settings.LockStatus{On: true, NeedsOld: true, Minutes: f.lock.Minutes}
+	f.mu.Unlock()
+	return nil
 }
 
 func (f *fake) Erase(ctx context.Context, name string) (settings.Erased, error) {
@@ -328,6 +364,126 @@ func TestLock(t *testing.T) {
 	s.Fill("Present passcode", "7294")
 	s.Press("button", "Turn off the lock")
 	s.WaitFor("no lock", has(s, "CashFlux opens without a passcode."))
+}
+
+// Locking sooner is saved at once. Locking later asks for the passcode, and without it nothing changes.
+func TestLockingLaterAsksForThePasscode(t *testing.T) {
+	s, _ := open(t, "/settings?view=vault")
+	after := func(want string) func() bool {
+		return func() bool { return s.Find("combobox", "Lock after").Value() == want }
+	}
+	s.WaitFor("how it is", after("5"))
+	s.Find("combobox", "Lock after").Change("1")
+	s.WaitFor("one minute", after("1"))
+	s.Find("combobox", "Lock after").Change("60")
+	s.WaitFor("the question", has(s, "CashFlux then stays open for longer when nobody uses it"))
+	s.Press("button", "Save")
+	s.WaitFor("the refusal", refused(s))
+	s.Fill("Present passcode", "7294")
+	s.Press("button", "Save")
+	s.WaitFor("the end of the question", gone(s, "CashFlux then stays open for longer when nobody uses it"))
+	s.WaitFor("an hour", after("60"))
+	s.Find("combobox", "Lock after").Change("0")
+	s.WaitFor("the question again", has(s, "CashFlux then stays open for longer when nobody uses it"))
+	s.Press("button", "Close")
+	s.WaitFor("an hour still", after("60"))
+}
+
+// The new lock keeps no hint, so nobody is asked for one, also when there is an old one.
+func TestThePasscodeHasNoHint(t *testing.T) {
+	s, _ := open(t, "/settings?view=vault&open=passcode")
+	s.WaitFor("the form", has(s, "New passcode"))
+	if has(s, "Hint")() || has(s, "The street we met in")() {
+		t.Errorf("there is a hint:\n%s", s.Text())
+	}
+	if has(s, "I forgot the old passcode")() {
+		t.Error("forgot passcode is offered for an active lock")
+	}
+}
+
+// A paused lock is shown as paused, asks for the old passcode only when NeedsOld is set, and offers
+// "I forgot the old passcode" with a second confirmation only when sign-ins or the AI key are locked.
+func TestPausedLock(t *testing.T) {
+	t.Run("no closed secrets", func(t *testing.T) {
+		s, _ := open(t, "/settings?view=vault", func(f *fake) {
+			f.lock = &settings.LockStatus{Paused: true}
+		})
+		s.WaitFor("paused", has(s, "The lock is paused. What CashFlux saved on this device is not locked by it."))
+		s.Press("button", "Turn on with a new passcode")
+		s.WaitFor("the form", has(s, "New passcode"))
+		if has(s, "Present passcode")() || has(s, "I forgot the old passcode")() {
+			t.Errorf("asked for old passcode without NeedsOld:\n%s", s.Text())
+		}
+		s.Fill("New passcode", "green river")
+		s.Fill("Type it again", "green river")
+		s.Press("button", "Save passcode")
+		s.WaitFor("lock on", has(s, "CashFlux asks for your passcode when it opens."))
+	})
+
+	t.Run("forgot deletes both after second confirmation", func(t *testing.T) {
+		s, api := open(t, "/settings?view=vault", func(f *fake) {
+			f.lock = &settings.LockStatus{Paused: true, NeedsOld: true, ClosedSignIns: true, ClosedAIKey: true}
+		})
+		s.WaitFor("paused", has(s, "The lock is paused. What CashFlux saved on this device is not locked by it."))
+		s.Press("button", "Turn on with a new passcode")
+		s.WaitFor("needs old", has(s, "Your old passcode is needed once, because saved sign-ins and the AI key are locked with it."))
+		s.Press("button", "I forgot the old passcode")
+		s.WaitFor("warning", has(s, "CashFlux will delete all saved sign-ins and the AI key, because they can't be opened without the old passcode."))
+		s.Fill("New passcode", "green river")
+		s.Fill("Type it again", "green river")
+		s.Press("button", "Continue")
+		s.WaitFor("confirm dialog", has(s, "Delete locked data and set a new passcode?"))
+		s.Press("button", "Cancel")
+		s.WaitFor("dialog closed", gone(s, "Delete locked data and set a new passcode?"))
+		api.mu.Lock()
+		usedForgot := api.forgot
+		api.mu.Unlock()
+		if usedForgot {
+			t.Fatal("SetPasscode ran after Cancel")
+		}
+		s.Press("button", "Continue")
+		s.WaitFor("confirm dialog again", has(s, "Delete locked data and set a new passcode?"))
+		s.Press("button", "Delete them and set the new passcode")
+		s.WaitFor("lock on", has(s, "CashFlux asks for your passcode when it opens."))
+		api.mu.Lock()
+		usedForgot = api.forgot
+		api.mu.Unlock()
+		if !usedForgot {
+			t.Error("Forgot was not set")
+		}
+	})
+
+	t.Run("names only what is closed", func(t *testing.T) {
+		s, _ := open(t, "/settings?view=vault&open=lock", func(f *fake) {
+			f.lock = &settings.LockStatus{Paused: true, NeedsOld: true, ClosedAIKey: true}
+		})
+		s.WaitFor("ai only", has(s, "Your old passcode is needed once, because the AI key is locked with it."))
+		if has(s, "saved sign-ins")() {
+			t.Error("mentions saved sign-ins when only the AI key is closed")
+		}
+		s.Press("button", "I forgot the old passcode")
+		s.WaitFor("ai warning", has(s, "CashFlux will delete the AI key, because it can't be opened without the old passcode."))
+		if has(s, "saved sign-ins")() {
+			t.Error("warning mentions saved sign-ins when only the AI key is closed")
+		}
+		s.Fill("New passcode", "green river")
+		s.Fill("Type it again", "green river")
+		s.Press("button", "Continue")
+		s.WaitFor("ai confirm", has(s, "Delete it and set the new passcode"))
+
+		s, _ = open(t, "/settings?view=vault&open=lock", func(f *fake) {
+			f.lock = &settings.LockStatus{Paused: true, NeedsOld: true, ClosedSignIns: true}
+		})
+		s.WaitFor("sign-ins only", has(s, "Your old passcode is needed once, because saved sign-ins are locked with it."))
+		if has(s, "AI key")() {
+			t.Error("mentions AI key when only sign-ins are closed")
+		}
+		s.Press("button", "I forgot the old passcode")
+		s.WaitFor("sign-ins warning", has(s, "CashFlux will delete all saved sign-ins, because they can't be opened without the old passcode."))
+		if has(s, "AI key")() {
+			t.Error("warning mentions AI key when only sign-ins are closed")
+		}
+	})
 }
 
 func TestSignInKeepsItsPassword(t *testing.T) {

@@ -50,13 +50,18 @@ func (p *ledger) categorizing(ctx context.Context, open transactions.Filing) h.N
 	}
 	var others []widgets.Action
 	if open.Place > 0 {
-		others = []widgets.Action{
-			skip("later", "web.transactions.did.later", p.area.Snooze), skip("nothing", "web.transactions.did.right", p.area.Accept),
+		others = []widgets.Action{skip("later", "web.transactions.did.later", p.area.Snooze)}
+		if !needsCategory(open.Row) {
+			others = append(others, skip("nothing", "web.transactions.did.right", p.area.Accept))
 		}
 	}
+	var links []widgets.Action
+	if open.NoCategories {
+		links = append(links, startSet())
+	}
 	editor := design.Editor(ctx, design.EditorOpts[filing]{
-		Actions: others,
-		Fields:  categorizeFields(ctx, open), Initial: start, Close: next, Equal: func(a, b filing) bool { return a == b },
+		Actions: others, Links: links,
+		Fields: categorizeFields(ctx, open), Initial: start, Close: next, Equal: func(a, b filing) bool { return a == b },
 		SaveLabel: kit.Msg("web.transactions.file.save"), Saved: kit.Msg("web.transactions.did.filed"),
 		Save: func(ctx context.Context, f filing) (kernel.Receipt, error) {
 			choice := transactions.Categorized{Transactions: []transactions.Ref{open.Ref}, CategoryID: f.categoryID}
@@ -77,6 +82,12 @@ func (p *ledger) categorizing(ctx context.Context, open transactions.Filing) h.N
 		},
 		func(context.Context) h.Node { return editor },
 	}})
+}
+
+// startSet leads to the step of the setup that offers a set of categories. The setup has it only for a
+// household without any.
+func startSet() widgets.Action {
+	return widgets.Action{ID: "set", Label: kit.Msg("web.transactions.file.set"), Href: "/setup?view=categories"}
 }
 
 // filingSays is what helps to recognize a payment.
@@ -102,7 +113,7 @@ func (p *ledger) filingSays(ctx context.Context, open transactions.Filing) []des
 func categorizeFields(ctx context.Context, open transactions.Filing) func(*validate.TypedForm[filing]) []widgets.FormField[filing] {
 	payee := i18n.Str("payee", titleOf(ctx, open.Row, false))
 	return func(m *validate.TypedForm[filing]) []widgets.FormField[filing] {
-		category := widgets.Field{Name: "categoryId", Label: kit.Msg("web.transactions.form.category"), Required: true}
+		category := widgets.Field{Name: "category", Label: kit.Msg("web.transactions.form.category"), Required: true}
 		if use := open.Suggested; use != nil {
 			category.Help = kit.Fn(func(t *rx.Track) string {
 				if m.Value(t).categoryID != use.CategoryID {

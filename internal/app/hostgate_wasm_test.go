@@ -13,6 +13,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/backendrpc"
 	"github.com/monstercameron/CashFlux/internal/cryptobox"
 	"github.com/monstercameron/CashFlux/internal/prefs"
+	"github.com/monstercameron/CashFlux/internal/screens"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 	. "github.com/monstercameron/GoWebComponents/v8/html/shorthand"
 	"github.com/monstercameron/GoWebComponents/v8/testkit/render"
@@ -209,5 +210,70 @@ func TestHOSTGATEReconnectWaitsForWorkspaceList(t *testing.T) {
 	hostgateWaitPull(t)
 	if calls != 1 || currentHostedHydration().Phase != hostedHydrationLocked {
 		t.Fatal("workspace-list completion did not continue to the required lock")
+	}
+}
+
+func TestHostedGateShowsPublicPrivacyPageWhenSignedOut(t *testing.T) {
+	oldValidated := hostedValidatedRefreshToken
+	hostedValidatedRefreshToken = ""
+	lsRemove(authAccessTokenKey)
+	lsRemove(authRefreshTokenKey)
+	t.Cleanup(func() { hostedValidatedRefreshToken = oldValidated })
+
+	f := render.New(t)
+	defer f.Cleanup()
+	f.Render(Body(uic.CreateElement(hostedAuthGateActive, HostedAuthGateProps{
+		Content:       Div(Attr("data-testid", "gated-shell"), "Shell"),
+		PublicContent: uic.CreateElement(HostedPublicPage, HostedPublicPageProps{View: screens.About}),
+	})))
+	f.Stabilize()
+
+	if hostedFirstOpenTestID(f, "hosted-public-page") == nil {
+		t.Fatal("public About/Privacy page did not render while signed out")
+	}
+	if hostedFirstOpenTestID(f, "about-privacy-card") == nil {
+		t.Fatal("privacy statement did not render on public About/Privacy page")
+	}
+	if hostedFirstOpenTestID(f, "hosted-auth-gate") != nil || hostedFirstOpenTestID(f, "gated-shell") != nil {
+		t.Fatal("sign-in gate or household shell rendered instead of the public privacy page")
+	}
+	var signInHref string
+	for _, a := range f.AllByTag("a") {
+		if a.Attr("data-testid") == "hosted-public-signin" {
+			signInHref = a.Attr("href")
+			break
+		}
+	}
+	if signInHref != "/" {
+		t.Fatalf("public page sign-in link href = %q, want /", signInHref)
+	}
+}
+
+func TestHostedGateSignInLinksToPrivacy(t *testing.T) {
+	oldValidated := hostedValidatedRefreshToken
+	hostedValidatedRefreshToken = ""
+	lsRemove(authAccessTokenKey)
+	lsRemove(authRefreshTokenKey)
+	t.Cleanup(func() { hostedValidatedRefreshToken = oldValidated })
+
+	f := render.New(t)
+	defer f.Cleanup()
+	f.Render(Body(uic.CreateElement(hostedAuthGateActive, HostedAuthGateProps{
+		Content: Div(Attr("data-testid", "gated-shell"), "Shell"),
+	})))
+	f.Stabilize()
+
+	if hostedFirstOpenTestID(f, "hosted-auth-gate") == nil {
+		t.Fatal("sign-in gate did not render for a protected route while signed out")
+	}
+	var privacyHref string
+	for _, a := range f.AllByTag("a") {
+		if a.Attr("data-testid") == "hosted-auth-privacy" {
+			privacyHref = a.Attr("href")
+			break
+		}
+	}
+	if privacyHref != "/privacy" {
+		t.Fatalf("sign-in screen privacy link href = %q, want /privacy", privacyHref)
 	}
 }

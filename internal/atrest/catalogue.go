@@ -74,6 +74,7 @@ var catalogue = []Entry{
 	{"prefs", MustEncrypt, "Preferences may contain a server URL and static bearer token."},
 	{"openai-key", ShouldNotPersist, "Raw AI API keys must not be persisted in JavaScript-readable storage."},
 	{"websearch-key", ShouldNotPersist, "Raw search API keys must not be persisted in JavaScript-readable storage."},
+	{"websearch-allowed", MustEncrypt, "Whether the user opted into assistant web lookups on this device."},
 	{"cloud-ai-key-set", MustEncrypt, "AI credential presence reveals configured private services."},
 	{"ai-agreed", MustEncrypt, "Which AI service somebody agreed to reveals configured private services."},
 	{"cred:openai", MustEncrypt, "Remembered AI credentials require encryption at rest."},

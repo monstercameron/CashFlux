@@ -43,7 +43,8 @@ func hasReviewTag(t domain.Transaction) bool {
 // Needs reports whether a transaction should appear in the review queue: a
 // non-transfer that is either uncategorized or explicitly flagged for review.
 // Transfers move money between the user's own accounts and don't need a spend
-// category, so they're never queued.
+// category, so they're never queued. A correction of a balance has none either and
+// waits only when it is tagged.
 func Needs(t domain.Transaction) bool {
 	if t.IsTransfer() {
 		return false
@@ -58,7 +59,12 @@ func Needs(t domain.Transaction) bool {
 	if t.HasSplits() {
 		return !t.SplitsReconcile()
 	}
-	return t.CategoryID == "" || hasReviewTag(t)
+	return uncategorized(t) || hasReviewTag(t)
+}
+
+// uncategorized reports that a transaction should have a category and has none.
+func uncategorized(t domain.Transaction) bool {
+	return t.CategoryID == "" && !t.CorrectsBalance()
 }
 
 // ReasonFor returns why a transaction is queued. An unbalanced split outranks
@@ -69,7 +75,7 @@ func ReasonFor(t domain.Transaction) Reason {
 	if t.HasSplits() && !t.SplitsReconcile() {
 		return ReasonSplitUnbalanced
 	}
-	if t.CategoryID == "" {
+	if uncategorized(t) {
 		return ReasonUncategorized
 	}
 	return ReasonFlagged

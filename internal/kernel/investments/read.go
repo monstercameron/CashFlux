@@ -40,6 +40,7 @@ type books struct {
 	// sales are those of all accounts, and names and currencies are of all accounts too, because a
 	// sale outlives the use of its account.
 	sales      []domain.RealizedSale
+	categories []domain.Category
 	names      map[string]string
 	currencies map[string]string
 }
@@ -88,7 +89,32 @@ func readBooks(r kernel.Reader, now time.Time) (*books, error) {
 	if b.sales, err = kernel.List(r, kernel.RealizedSales); err != nil {
 		return nil, err
 	}
+	if b.categories, err = kernel.List(r, kernel.Categories); err != nil {
+		return nil, err
+	}
 	return b, b.readHoldings()
+}
+
+func (b *books) incomeCategory(id string) bool {
+	if id == "" {
+		return false
+	}
+	return slices.ContainsFunc(b.categories, func(c domain.Category) bool {
+		return c.ID == id && c.Kind == domain.KindIncome
+	})
+}
+
+func (b *books) incomeCategories() []Choice {
+	var out []Choice
+	for _, c := range b.categories {
+		if c.Kind == domain.KindIncome {
+			out = append(out, Choice{ID: c.ID, Name: c.Name})
+		}
+	}
+	slices.SortFunc(out, func(x, y Choice) int {
+		return cmp.Or(compareNames(x.Name, y.Name), cmp.Compare(x.ID, y.ID))
+	})
+	return out
 }
 
 func invested(account domain.Account) bool {
@@ -239,20 +265,46 @@ func (b *books) inAccount(h held) (*money.Money, error) {
 
 // worthOf adds up what the holdings of an account are worth, in its currency.
 func (b *books) worthOf(account domain.Account) (money.Money, error) {
-	sum := money.Zero(account.Currency)
-	for _, h := range b.heldIn([]domain.Account{account}) {
+	out, err := b.worth(account, b.heldIn([]domain.Account{account}))
+	return out.Amount, err
+}
+
+// worth adds up what holdings are worth in the currency of an account, and says what is not in it.
+func (b *books) worth(account domain.Account, list []held) (HeldWorth, error) {
+	out := HeldWorth{Total: kernel.Total{Amount: money.Zero(account.Currency)}}
+	for _, h := range list {
 		value, err := b.inAccount(h)
-		if err != nil {
-			return sum, err
-		}
-		if value == nil {
+		switch {
+		case err != nil:
+			return out, err
+		case h.value == nil:
+			out.NoValue++
+			continue
+		case value == nil:
+			code := h.value.Currency
+			if b.rates.Has(code) {
+				code = account.Currency
+			}
+			out.Missing = append(out.Missing, code)
 			continue
 		}
-		if sum, err = sum.Add(*value); err != nil {
-			return sum, err
+		if out.Amount, err = out.Amount.Add(*value); err != nil {
+			return out, err
 		}
 	}
-	return sum, nil
+	slices.Sort(out.Missing)
+	out.Missing = slices.Compact(out.Missing)
+	return out, nil
+}
+
+// exceeds returns by how much holdings are worth more than the balance of their account, and nil when they
+// are not.
+func (b *books) exceeds(worth money.Money, account domain.Account) (*money.Money, error) {
+	gap, err := worth.Sub(b.balances[account.ID])
+	if err != nil || worth.IsZero() || !gap.IsPositive() {
+		return nil, err
+	}
+	return &gap, nil
 }
 
 // row describes a holding in a list.

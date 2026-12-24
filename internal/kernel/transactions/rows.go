@@ -26,7 +26,7 @@ func (b *books) row(h hit, f *filter) (Row, error) {
 	}
 	out := Row{Ref: ref, Day: h.Date, Amount: amount, Flow: flowOf(h.Transaction), Parts: len(h.Splits),
 		AccountID: h.AccountID, Account: b.account[h.AccountID].Name, Members: b.namesOf(h.Owners()), ForOthers: b.forOthers(h.Transaction),
-		NoCategory: b.lacksCategory(h.Transaction), Cleared: h.Cleared, LeftOut: h.ExcludeFromReports && !h.IsBalanceCheckpoint()}
+		NoCategory: b.lacksCategory(h.Transaction), ByItself: b.byItself(h.Transaction), Cleared: h.Cleared, LeftOut: h.ExcludeFromReports && !h.IsBalanceCheckpoint()}
 	if h.part {
 		whole := h.Amount
 		out.Of = &whole

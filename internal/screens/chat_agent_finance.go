@@ -5,6 +5,7 @@
 package screens
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -15,9 +16,10 @@ import (
 	"github.com/monstercameron/CashFlux/internal/assistantdata"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
-	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
 	"github.com/monstercameron/CashFlux/internal/reports"
 	"github.com/monstercameron/CashFlux/internal/scope"
+	"github.com/monstercameron/CashFlux/internal/uistate"
 )
 
 var assistantFinanceNow = time.Now
@@ -114,23 +116,8 @@ func assistantFinanceUnavailable(err error) string {
 	return "Calculation unavailable: " + err.Error() + ". No zero or complete total is implied."
 }
 
-func assistantFinanceAmount(raw json.RawMessage, base string, optional bool) (money.Money, error) {
-	if len(raw) == 0 || string(raw) == "null" {
-		if optional {
-			return money.Zero(base), nil
-		}
-		return money.Money{}, fmt.Errorf("amount is required")
-	}
-	decimal := string(raw)
-	if raw[0] == '"' {
-		if err := json.Unmarshal(raw, &decimal); err != nil {
-			return money.Money{}, err
-		}
-	}
-	return assistantdata.ParseAmount(decimal, base)
-}
-
-// agToolsFinance supplies the six finance reads from checked canonical models.
+// agToolsFinance supplies the six finance reads from checked canonical models. What can be paid comes
+// from Planning.
 // The optional provider is the live active-scope atom getter; no provider means
 // an explicit whole-household account scope rather than a hidden stored filter.
 func agToolsFinance(app *appstate.App, base string, rates currency.Rates, currentScope ...func() scope.ReportScope) []chatTool {
@@ -289,37 +276,17 @@ func agToolsFinance(app *appstate.App, base string, rates currency.Rates, curren
 				}
 				return strings.TrimSpace(b.String())
 			}},
-		{spec: ai.FunctionTool("check_affordability", "Checked constant-cash-flow projection using available cash assets in the active scope and their calendar-month net activity. Excludes locked/restricted accounts, liabilities and investments/property. This is not safe-to-spend: only an explicit reserve is deducted, not scheduled bills or goal earmarks. Decimal amount/reserve accept exact strings or JSON decimals in base currency major units.", json.RawMessage(`{"type":"object","properties":{"amount":{"type":["string","number"]},"months":{"type":"integer","minimum":0},"reserve":{"type":["string","number"],"description":"explicit cash reserve; defaults to zero"}},"required":["amount"]}`)),
+		{spec: ai.FunctionTool("check_affordability", "Whether the household can pay a price, worked out as the Planning page does: cash that can be spent until the end of the month after bills, goals and the amount the household keeps back, and for a later month the usual months on top. It is always about the whole household. amount is in major units of the base currency, as an exact string or a JSON decimal. months is how many months from now, zero for now.", json.RawMessage(`{"type":"object","properties":{"amount":{"type":["string","number"]},"months":{"type":"integer","minimum":0,"maximum":24}},"required":["amount"]}`)),
 			run: func(raw json.RawMessage) string {
-				f, err := newFinance()
+				host, err := uistate.Kernel()
 				if err != nil {
 					return assistantFinanceUnavailable(err)
 				}
-				var a struct {
-					Amount  json.RawMessage `json:"amount"`
-					Reserve json.RawMessage `json:"reserve"`
-					Months  int             `json:"months"`
-				}
-				if err := json.Unmarshal(raw, &a); err != nil {
-					return assistantFinanceUnavailable(err)
-				}
-				amount, err := assistantFinanceAmount(a.Amount, f.Base(), false)
+				says, err := apphost.PriceTool(context.Background(), host, raw)
 				if err != nil {
 					return assistantFinanceUnavailable(err)
 				}
-				reserve, err := assistantFinanceAmount(a.Reserve, f.Base(), true)
-				if err != nil {
-					return assistantFinanceUnavailable(err)
-				}
-				result := f.Affordability(amount, reserve, a.Months)
-				if !result.Known {
-					return assistantFinanceUnavailable(result.Err)
-				}
-				verdict := "Projected cash does not cover the purchase"
-				if result.Result.Affordable {
-					verdict = "Projected cash covers the purchase under these assumptions"
-				}
-				return fmt.Sprintf("%s. Purchase %s (%s), liquid cash %s, available cash accounts' calendar-month net %s, horizon %d months, explicit reserve %s; projected %s and available after that reserve %s. Scope: %s; reference time %s. Available cash assets only; locked/restricted accounts, liabilities and investments/property excluded. Scheduled bills, debt commitments and goal earmarks are not deducted. This is a constant-cash-flow estimate, not a safe-to-spend amount.", verdict, fmtMoney(amount), f.Base(), fmtMoney(result.Liquid), fmtMoney(result.MonthlyNet), result.Months, fmtMoney(reserve), fmtMoney(money.New(result.Result.ProjectedBalance, f.Base())), fmtMoney(money.New(result.Result.Available, f.Base())), f.ScopeLabel(), f.ReferenceTime().Format(time.RFC3339))
+				return says
 			}},
 	}
 }

@@ -175,9 +175,10 @@ type Concern struct {
 // Group is a part of the list.
 type Group struct {
 	// ID is the day as 2026-12-22, or the id of the category or account, the name of the shop, or
-	// None. GroupLater holds what is dated after today and comes first; ByAmount and a table have GroupAll.
+	// None, GroupTransfers or GroupCorrections. GroupLater holds what is dated after today and comes
+	// first; ByAmount and a table have GroupAll.
 	ID string
-	// Name is empty for a day, for None, GroupLater and GroupAll.
+	// Name is empty for a day, for None and for the groups below.
 	Name string
 	Day  time.Time
 	// Count is how many transactions the group has, Left how many of them were not returned.
@@ -192,6 +193,10 @@ type Group struct {
 const (
 	GroupLater = "later"
 	GroupAll   = "all"
+	// GroupTransfers and GroupCorrections are what needs no category and names no shop, in a list by
+	// category or by shop. No shop can be called that.
+	GroupTransfers   = "#transfers"
+	GroupCorrections = "#corrections"
 )
 
 // Mark is what a row says about itself, the first that applies in this order.
@@ -255,6 +260,9 @@ type Row struct {
 	// NoCategory says that it is a payment that should have a category and has none, or that a part of a
 	// split one has none.
 	NoCategory bool
+	// ByItself says that the app filed it, when it arrived in a file or a picture or with FileOld, and that
+	// nobody has confirmed or changed the category since.
+	ByItself bool
 	// Waiting says that Review has it. Suggested is the category it would get, or nil.
 	Waiting   bool
 	Suggested *Suggestion
@@ -283,8 +291,8 @@ type Suggestion struct {
 	Why                  Why
 	Count                int
 	Text                 string
-	// Sure is set for a rule, and for three or more transactions of the payee that are all filed
-	// there.
+	// Sure is set for a rule of the household, and when somebody filed three or more transactions of
+	// the payee there and none is anywhere else.
 	Sure bool
 }
 
@@ -346,6 +354,14 @@ type Review struct {
 	FirstID string
 	Tiers   []Tier
 	Choices Choices
+	// NoCategories says that the household has no category at all, so nothing can be filed yet.
+	NoCategories bool
+}
+
+// OldFiled is what FileOld did. Filed is how many payments got a category, and Left how many wait for one.
+type OldFiled struct {
+	Receipt     kernel.Receipt
+	Filed, Left int
 }
 
 // TierKind is how far the app can help.
@@ -385,11 +401,12 @@ type Merchant struct {
 	// Total is what they come to, negative for money out.
 	Total     kernel.Total
 	Suggested *Suggestion
-	// Account is where the money of TierTransfer may have gone. Unpaired and Unbalanced say what is
-	// wrong in TierBroken.
+	// Account is where the money of TierTransfer may have gone. The next three say what is
+	// wrong in TierBroken: the other side, the sum of the parts, or the category of a part is missing.
 	Account    string
 	Unpaired   bool
 	Unbalanced bool
+	Unfiled    bool
 	// Loose and Excess are those of Row, for an unbalanced one.
 	Loose, Excess *money.Money
 }

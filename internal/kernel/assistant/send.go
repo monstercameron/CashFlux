@@ -238,7 +238,7 @@ func (s service) reserve(tx *kernel.Tx, c aidesk.Connection, p prepared) error {
 	}
 	conversation.Share, conversation.Service = string(p.share), string(c.To())
 	conversation.Messages[p.at].Request = &domain.AIRequest{Service: c.Name, Model: c.Model, At: tx.Now(), Items: storedItems(p.sends),
-		Open: true, AtMost: p.atMost, Priced: p.priced}
+		Open: true, AtMost: p.atMost, Priced: p.priced, WithoutDetail: p.share == Totals}
 	return kernel.Put(tx, kernel.Conversations, conversation)
 }
 

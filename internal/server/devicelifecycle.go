@@ -361,6 +361,8 @@ WHERE device_id = ? AND status = ?`,
 // It refuses a request that was already redeemed: that code did its job, and
 // issuing a second one for the same request would be a way to hand out a second
 // credential for an account without an approval decision behind it.
+//
+// A request has one code: the one before stops working.
 func (s *Store) ReissuePairingCode(deviceID string, now time.Time) (code string, ok bool, err error) {
 	if s == nil || s.db == nil {
 		return "", false, fmt.Errorf("server store: not configured")
@@ -384,10 +386,39 @@ func (s *Store) ReissuePairingCode(deviceID string, now time.Time) (code string,
 		return "", false, fmt.Errorf("server store: reissue pairing code: %w", err)
 	}
 	defer s.observeDB("ReissuePairingCode", time.Now())
-	if _, err := s.db.Exec(`UPDATE pending_devices SET status = ?, pairing_code = ?, expires_at = ?
-WHERE device_id = ?`,
-		PendingDeviceStatusApproved, code, formatTime(now.UTC().Add(PendingDeviceTTL)), deviceID); err != nil {
+	tx, err := s.db.Begin()
+	if err != nil {
 		return "", false, fmt.Errorf("server store: reissue pairing code: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	// The code of the row as it is now, which another reissue may have set since it was read above.
+	if _, err := tx.Exec(`UPDATE pairing_codes SET consumed_at = ?
+WHERE consumed_at = '' AND code IN (SELECT pairing_code FROM pending_devices WHERE device_id = ?)`,
+		formatTime(now), deviceID); err != nil {
+		return "", false, fmt.Errorf("server store: end the earlier pairing code: %w", err)
+	}
+	res, err := tx.Exec(`UPDATE pending_devices SET status = ?, pairing_code = ?, expires_at = ?
+WHERE device_id = ? AND status IN (?, ?)`,
+		PendingDeviceStatusApproved, code, formatTime(now.UTC().Add(PendingDeviceTTL)), deviceID,
+		PendingDeviceStatusApproved, PendingDeviceStatusExpired)
+	if err != nil {
+		return "", false, fmt.Errorf("server store: reissue pairing code: %w", err)
+	}
+	changed, err := res.RowsAffected()
+	if err != nil {
+		return "", false, fmt.Errorf("server store: reissue pairing code: %w", err)
+	}
+	if changed == 0 {
+		// The device signed in with the earlier code in the meantime, and needs no other.
+		if _, err := tx.Exec(`UPDATE pairing_codes SET consumed_at = ? WHERE code = ?`, formatTime(now), code); err != nil {
+			return "", false, fmt.Errorf("server store: end the new pairing code: %w", err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return "", false, fmt.Errorf("server store: reissue pairing code: %w", err)
+	}
+	if changed == 0 {
+		return "", false, nil
 	}
 	return code, true, nil
 }

@@ -54,10 +54,12 @@ contract for all business logic and [`docs/port/DESIGN_LANGUAGE.md`](./docs/port
 for all new pages. Both bind every contributor, human or agent. Where an older rule in this file
 disagrees with them, they win.
 
-**Quality gates.** Run `go run ./tools/kernelgate` before every commit that touches
-`internal/kernel`, `internal/webui`, `internal/money`, `internal/currency` or `formal`, and paste its
-output in your report. All nine gates must pass: format, imports, source rules, API listing,
-screens budget, vet, tests and coverage (90%), TLA+, Lean. Never weaken, skip or work around a gate.
+**Quality gates.** CI runs `go run ./tools/kernelgate -quick` on every commit, train and push to
+`port/gowebframewerks`: format, imports, test circles, source rules, API listing, screens budget,
+vet, and tests and coverage (90%), including the Go tests that walk models and check proof numbers.
+TLA+ and Lean run nightly on `port/proofs` and on demand (`.github/workflows/proofs.yml`); a red
+proof files a `port:verify` issue and does not block the queue, while a green nightly run on the
+release commit stays a release condition. Never weaken, skip or work around a gate.
 
 1. **All logic is in `internal/kernel`.** Move it, do not copy it: the old screen calls the kernel
    in the same commit, and the code it replaces is deleted.

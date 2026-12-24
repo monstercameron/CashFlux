@@ -131,7 +131,7 @@ func TestCopiesDoNotPileUp(t *testing.T) {
 	repairDebts()
 	for range 7 {
 		copyID := oldCard(t, a).DebtRepair.Copy
-		if !uistate.RestoreCheckpoint(copyID) {
+		if _, ok := uistate.RestoreCheckpoint(copyID); !ok {
 			t.Fatal("the copy could not be restored")
 		}
 		if card := oldCard(t, a); card.LiabilitySign != domain.LiabilityPositiveOwed || card.OpeningBalance.Amount != 500_00 || card.DebtRepair != nil {

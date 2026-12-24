@@ -127,7 +127,7 @@ var Copy = i18n.Catalog{
 		"web.household.can.owner":        "Change everything, also who is in the household.",
 		"web.household.can.admin":        "Change everything but the people.",
 		"web.household.can.viewer":       "See everything, change nothing but their own settings.",
-		"web.household.can.limits":       "This prevents mistakes. It does not hide anything.",
+		"web.household.can.limits":       "This prevents changes by mistake. It hides nothing, and whoever has the sign-in of this household can still get to its data.",
 		"web.household.can.pin":          "A PIN is set. It counts on this device only and does not protect the data; Settings has the lock for the app.",
 		"web.household.can.onlyOwner":    "Only an owner can change this.",
 

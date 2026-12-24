@@ -11,6 +11,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/documents"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/workflow"
 )
 
 // imports reads and adds files with the lines of a bank.
@@ -57,6 +58,25 @@ func TestALineThatWasMergedIsNotAddedAgain(t *testing.T) { // #617
 	}
 	if r := i.read("second", shopInMarch+"03/20/2026,NEW,-1.00\n"); r.Counts.New != 1 || r.Counts.Here != 2 {
 		t.Errorf("the next file has %+v", r.Counts)
+	}
+}
+
+func TestWhatAWorkflowDidToAnImportIsNoChange(t *testing.T) { // #805
+	f, _ := withCopies(t, domain.Account{OpeningBalance: money.New(100_00, "USD")})
+	kerneltest.Seed(t, f, kernel.Categories, domain.Category{ID: "food", Name: "Food", Kind: domain.KindExpense})
+	kerneltest.Seed(t, f, kernel.Workflows, workflow.Workflow{ID: "file", Name: "File purchases", Enabled: true,
+		Trigger: workflow.Trigger{Kind: workflow.TriggerTxnAdded}, Actions: []workflow.Action{{Kind: workflow.ActionSetCategory, CategoryID: "food"}}})
+	i := imports{t, f, documents.New(f.Kernel)}
+	i.add("first", shopInMarch)
+	rows := kerneltest.All(t, f, kernel.Transactions)
+	if len(rows) != 2 || !slices.ContainsFunc(rows, func(row domain.Transaction) bool { return row.CategoryID == "food" }) {
+		t.Fatalf("the workflow filed nothing: %+v", rows)
+	}
+	if _, err := i.api.TakeBack(t.Context(), "first", documents.ChangedAsk); err != nil {
+		t.Fatal(err)
+	}
+	if rows := kerneltest.All(t, f, kernel.Transactions); len(rows) != 0 {
+		t.Errorf("left are %+v", rows)
 	}
 }
 

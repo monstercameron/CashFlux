@@ -16,6 +16,7 @@ func TestNeedsCategory(t *testing.T) {
 		"has one":          {Transaction{CategoryID: "food"}, false},
 		"transfer":         {Transaction{TransferAccountID: "savings"}, false},
 		"correction":       {Transaction{BalanceCheckpointAt: time.Unix(1, 0)}, false},
+		"matched":          {Transaction{ID: AdjustmentPrefix + "1"}, false},
 		"left out":         {Transaction{ExcludeFromReports: true}, true},
 		"one that is gone": {Transaction{CategoryID: "gone"}, true},
 		"split":            {Transaction{Splits: []CategorySplit{{CategoryID: "food"}, {CategoryID: "car"}}}, false},

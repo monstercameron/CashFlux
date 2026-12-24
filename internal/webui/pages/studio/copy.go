@@ -9,11 +9,17 @@ import (
 )
 
 // Copy is the wording of the page and of the tiles it draws.
-var Copy = i18n.Catalog{Messages: messages(), Plurals: plurals}
+var Copy = i18n.Catalog{Messages: messages(), Plurals: allPlurals()}
+
+func allPlurals() map[string]i18n.PluralForms {
+	out := maps.Clone(plurals)
+	maps.Copy(out, flowPlurals)
+	return out
+}
 
 func messages() map[string]string {
 	out := maps.Clone(pageCopy)
-	for _, part := range []map[string]string{tileCopy, makerCopy, stepCopy, doubtCopy, countCopy, figureCopy, pagesCopy} {
+	for _, part := range []map[string]string{tileCopy, makerCopy, stepCopy, doubtCopy, countCopy, figureCopy, pagesCopy, flowCopy} {
 		maps.Copy(out, part)
 	}
 	return out
@@ -45,7 +51,7 @@ var pageCopy = map[string]string{
 	"web.studio.view.figures": "Figures",
 	"web.studio.view.pages":   "Pages",
 
-	"web.studio.answer.can.tiles":   "Make your own tiles, figures and pages.",
+	"web.studio.answer.can.tiles":   "Make your own tiles, figures, workflows and pages.",
 	"web.studio.answer.can.figures": "Look up any figure, or work out your own.",
 	"web.studio.answer.can.pages":   "Put the tiles for one subject on a page of its own.",
 	"web.studio.answer.counts":      "Each one says what it counts and what it leaves out.",

@@ -54,6 +54,14 @@ func TestWindowPlan(t *testing.T) {
 			t.Errorf("%s from October %d: got %d, %v; want %d", tt.statuses[0].Budget.ID, tt.from, got, issues, tt.want)
 		}
 	}
+	// A budget that began within the month counts as if it had run for all of it, as its spending does. One
+	// that begins later counts nothing.
+	for begins, want := range map[time.Time]int64{day(time.October, 19): 31000, day(time.November, 1): 0} {
+		begun := domain.Budget{ID: "b", Period: domain.PeriodSemimonthly, Limit: money.New(15500, "USD"), EffectiveFrom: begins, LimitHistory: map[string]int64{begins.Format(time.DateOnly): 15500}}
+		if got, _, issues := WindowPlan([]budgeting.Status{{Budget: begun}}, day(time.October, 1), day(time.November, 1), rates); got != want || len(issues) != 0 {
+			t.Errorf("a budget from %s: got %d, %v; want %d", begins.Format(time.DateOnly), got, issues, want)
+		}
+	}
 	got, excluded, issues := WindowPlan(append(statuses, budgeting.Status{Budget: unrated}), day(time.March, 1), day(time.April, 1), rates)
 	if got != 32000 || excluded != 1 || len(issues) != 1 {
 		t.Errorf("without a rate: got %d, %d, %v", got, excluded, issues)

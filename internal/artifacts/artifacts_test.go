@@ -137,3 +137,16 @@ func TestCSVBytesRoundTrip(t *testing.T) {
 		t.Fatalf("rows round-trip = %v", gotRows)
 	}
 }
+
+// A cell that begins like a formula is text in the file, in the headings too. Numbers stay numbers, and the
+// table that was given is not changed.
+func TestCSVBytesHoldsNoFormula(t *testing.T) {
+	columns, rows := []string{"=1+1", "Amount"}, [][]string{{"+1+1", "-4.50"}, {"-1+1", "+$1,300"}, {"@SUM(A1)", "12"}, {"\t=1", "\r=1"}}
+	want := "'=1+1,Amount\n'+1+1,-4.50\n'-1+1,\"+$1,300\"\n'@SUM(A1),12\n'\t=1,\"'\r=1\"\n"
+	if got := string(CSVBytes(columns, rows)); got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	if columns[0] != "=1+1" || rows[0][0] != "+1+1" {
+		t.Error("the table was changed")
+	}
+}

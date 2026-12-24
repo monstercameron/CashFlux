@@ -16,6 +16,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/browserstore"
 	"github.com/monstercameron/CashFlux/internal/keep"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
+	"github.com/monstercameron/CashFlux/internal/keyring"
 	"github.com/monstercameron/CashFlux/internal/saved"
 )
 
@@ -48,11 +49,26 @@ func (Disk) Read(ctx context.Context, names, prefixes []string) (keep.Contents, 
 		return keep.Contents{}, named(err)
 	}
 	for name, err := range snapshot.Errors {
+		if isKeyError(err) {
+			return keep.Contents{}, named(err)
+		}
 		if errors.Is(err, atrest.ErrNewer) {
 			snapshot.Errors[name] = errors.Join(keep.ErrNewer, err)
 		}
 	}
 	return keep.Contents{Values: snapshot.Values, Errors: snapshot.Errors, Stored: snapshot.EncodedRecord, Source: snapshot}, nil
+}
+
+// isKeyError reports whether err is a key or lock failure rather than damage to one record.
+func isKeyError(err error) bool {
+	return errors.Is(err, atrest.ErrLocked) ||
+		errors.Is(err, atrest.ErrKeyMismatch) ||
+		errors.Is(err, atrest.ErrKeyStateChanged) ||
+		errors.Is(err, atrest.ErrRecoveryRequired) ||
+		errors.Is(err, atrest.ErrMissingDeviceKey) ||
+		errors.Is(err, atrest.ErrInvalidKeyState) ||
+		errors.Is(err, keyring.ErrInvalidKey) ||
+		errors.Is(err, keyring.ErrUnwrapFailed)
 }
 
 // Write is that of keep.Disk. The storage reports success only after its transaction has completed, and

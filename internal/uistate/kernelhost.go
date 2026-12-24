@@ -8,7 +8,6 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"net/http"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/adminclient"
@@ -19,6 +18,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
 	"github.com/monstercameron/CashFlux/internal/kernelcopy"
+	"github.com/monstercameron/CashFlux/internal/serverlink"
 )
 
 var (
@@ -80,7 +80,7 @@ func Kernel() (*apphost.Host, error) {
 		AI:     &aiService{app: app},
 		Files:  keptFiles,
 		Save:   onDisk(app),
-		Server: adminclient.New(http.DefaultClient, func() (string, string) { return ServerCredential() }),
+		Server: adminclient.New(serverlink.NoRedirectClient(0), func() (string, string) { return ServerCredential() }),
 		// Only the currencies and the calendar are used here: the old screens do the rest themselves, and
 		// the areas reach the AI service through AI.
 		Settings:  device.New(app, device.Options{}),

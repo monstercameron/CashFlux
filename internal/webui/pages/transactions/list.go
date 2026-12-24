@@ -134,7 +134,10 @@ func (p *ledger) groups(ctx context.Context, s sheet, unfolded []string) []desig
 	for i, group := range s.Groups {
 		shown := design.Group{ID: group.ID, Title: groupTitle(ctx, group, s), Rows: p.rows(ctx, s, group.Rows)}
 		if grouped(by) {
-			shown.Total, shown.Count = &s.Groups[i].Total, group.Count
+			shown.Count = group.Count
+			if apart[group.ID] == "" { // transfers and corrections count as nothing
+				shown.Total = &s.Groups[i].Total
+			}
 			// The largest stands open until a person chooses.
 			shown.Folded = !slices.Contains(unfolded, group.ID) && (unfolded != nil || i > 0)
 			if group.Left > 0 {
@@ -146,8 +149,13 @@ func (p *ledger) groups(ctx context.Context, s sheet, unfolded []string) []desig
 	return out
 }
 
+// apart are the groups of what has no category and no shop because it needs none.
+var apart = map[string]transactions.Flow{transactions.GroupTransfers: transactions.Moved, transactions.GroupCorrections: transactions.Correction}
+
 func groupTitle(ctx context.Context, group transactions.Group, s sheet) string {
 	switch {
+	case apart[group.ID] != "":
+		return i18n.T(ctx, "web.transactions.flow."+string(apart[group.ID]))
 	case !group.Day.IsZero():
 		return capital(design.DayAlone(ctx, group.Day, s.Today))
 	case group.Name != "":
@@ -176,12 +184,16 @@ func capital(text string) string {
 // whole shows all of a group, by the filter that means the same.
 func (p *ledger) whole(by transactions.By, group transactions.Group) *widgets.Action {
 	key := map[transactions.By]string{transactions.ByCategory: categoryKey, transactions.ByShop: shopKey, transactions.ByAccount: accountKey}[by]
-	if by == transactions.ByShop && group.Name == "" {
+	value := group.ID
+	switch {
+	case apart[group.ID] != "":
+		key, value = flowKey, string(apart[group.ID])
+	case by == transactions.ByShop && group.Name == "":
 		return nil
 	}
 	return &widgets.Action{
 		ID: "all", Label: kit.Msg("web.transactions.group.all", i18n.Int("count", group.Count)), Variant: kit.Ghost,
-		OnClick: func() { p.show(map[string]string{key: group.ID, byKey: ""}) },
+		OnClick: func() { p.show(map[string]string{key: value, byKey: ""}) },
 	}
 }
 

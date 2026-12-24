@@ -309,6 +309,75 @@ func TestCalendarSaysWhatADayCameTo(t *testing.T) {
 	s.WaitFor("its list with the sum", has(s, "Corner Market", "−$73.85"))
 }
 
+// What the app filed by itself says so, and its category comes off in one step.
+// A list by category or by shop puts transfers under their own name, and not among what lacks a category.
+func TestTransfersHaveTheirOwnGroup(t *testing.T) {
+	for _, by := range []string{"category", "shop"} {
+		s := open(t, page.Example(), "/transactions?months=all&by="+by)
+		s.WaitFor("the group of the transfers", has(s, "Transfers"))
+	}
+}
+
+// Somebody who always pays the same is not told a range from that amount to itself.
+func TestTheUsualAmountOfAShop(t *testing.T) {
+	s := open(t, &steady{API: page.Example()}, "/transactions?open=foods")
+	s.WaitFor("one amount", has(s, "You usually pay $38 here."))
+}
+
+type steady struct{ transactions.API }
+
+func (f *steady) Transaction(ctx context.Context, id string) (transactions.Details, error) {
+	d, err := f.API.Transaction(ctx, id)
+	if d.Usual != nil {
+		usual := *d.Usual
+		usual.High = usual.Low
+		d.Usual = &usual
+	}
+	return d, err
+}
+
+func TestFiledByItself(t *testing.T) {
+	f := examples()
+	f.record = func(d *transactions.Details) { d.ByItself = d.Category != "" }
+	s := open(t, f, "/transactions?open=foods")
+	s.WaitFor("the record", has(s, "Chosen by", "CashFlux, and nobody has checked it yet"))
+	// The menu of the record is the last to say More; those of the rows have names of their own.
+	more := slices.DeleteFunc(s.QueryAll("button"), func(el *testkit.TestEl) bool {
+		_, named := el.Attr("aria-label")
+		return named || !strings.HasPrefix(strings.TrimSpace(el.Text()), "More")
+	})
+	s.User.Click(more[len(more)-1])
+	s.WaitFor("the menu", has(s, "Looks right", "Take the category off"))
+	s.Press("menuitem", "Take the category off")
+	s.WaitFor("the change", has(s, "Category taken off"))
+}
+
+// A split with a part without a category leads to its parts, wherever it is seen.
+func TestPartWithoutACategory(t *testing.T) {
+	f := examples()
+	f.page = func(p *transactions.Page) {
+		for _, group := range p.Groups {
+			for i := range group.Rows {
+				if row := &group.Rows[i]; row.ID == "warehouse" {
+					row.Waiting, row.NoCategory = true, true
+				}
+			}
+		}
+	}
+	f.record = func(d *transactions.Details) { d.Waiting, d.NoCategory = true, true }
+	f.review = func(r *transactions.Review) {
+		r.Tiers = []transactions.Tier{{Kind: transactions.TierBroken, Count: 1, Merchants: []transactions.Merchant{{
+			ID: "one", Payee: "Harbor Warehouse Club", Transactions: []transactions.Ref{{ID: "warehouse", Stamp: "1"}}, Total: total(-184_60), Unfiled: true,
+		}}}}
+	}
+	s := open(t, f, "/transactions?open=warehouse")
+	s.WaitFor("the record", has(s, "A part of it needs a category.", "Choose category"))
+	s = open(t, f, "/transactions?review=waiting")
+	s.WaitFor("the review", has(s, "A part of it needs a category", "Choose category"))
+	s.Press("button", "Choose category")
+	s.WaitFor("the parts", has(s, "$184.60 in all at Harbor Warehouse Club."))
+}
+
 // A split whose parts do not add up says by how much, wherever it is seen, and leads to its parts.
 func TestPartsThatDoNotAddUp(t *testing.T) {
 	short := money.New(50_00, "USD")

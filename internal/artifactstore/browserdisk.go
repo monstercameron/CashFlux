@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"strings"
 	"syscall/js"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -74,10 +75,36 @@ func reason(args ...js.Value) string {
 	return args[0].Call("toString").String()
 }
 
+// Close closes the open database connection. Subsequent operations fail until a
+// new BrowserDisk is opened.
+func (d *BrowserDisk) Close() {
+	if d == nil || !d.db.Truthy() {
+		return
+	}
+	defer func() { _ = recover() }()
+	d.db.Call("close")
+}
+
+func isQuotaError(cause js.Value) bool {
+	if !cause.Truthy() {
+		return false
+	}
+	if cause.Type() == js.TypeObject {
+		if name := cause.Get("name"); name.Type() == js.TypeString && name.String() == "QuotaExceededError" {
+			return true
+		}
+	}
+	return strings.Contains(reason(cause), "QuotaExceededError")
+}
+
 // transaction runs work on the store in one transaction and waits until that is complete.
 func (d *BrowserDisk) transaction(mode string, work func(store js.Value)) (err error) {
 	defer func() {
 		if cause := recover(); cause != nil { // the browser throws, for example when the store is closed
+			if strings.Contains(fmt.Sprint(cause), "QuotaExceededError") {
+				err = ErrFull
+				return
+			}
 			err = fmt.Errorf("artifactstore: %v", cause)
 		}
 	}()
@@ -85,10 +112,24 @@ func (d *BrowserDisk) transaction(mode string, work func(store js.Value)) (err e
 	options.Set("durability", "strict") // complete means that it is on the disk
 	tx := d.db.Call("transaction", idbStoreName, mode, options)
 	ch := make(chan error, 1)
+	var reqErr js.Value
 	complete := js.FuncOf(func(js.Value, []js.Value) any { ch <- nil; return nil })
+	failed := js.FuncOf(func(_ js.Value, args []js.Value) any {
+		if len(args) > 0 && args[0].Truthy() {
+			if target := args[0].Get("target"); target.Truthy() {
+				if e := target.Get("error"); e.Truthy() {
+					reqErr = e
+				}
+			}
+		}
+		return nil
+	})
 	aborted := js.FuncOf(func(js.Value, []js.Value) any {
 		cause := tx.Get("error")
-		if cause.Truthy() && cause.Get("name").String() == "QuotaExceededError" {
+		if !cause.Truthy() {
+			cause = reqErr
+		}
+		if isQuotaError(cause) {
 			ch <- ErrFull
 			return nil
 		}
@@ -96,8 +137,10 @@ func (d *BrowserDisk) transaction(mode string, work func(store js.Value)) (err e
 		return nil
 	})
 	defer complete.Release()
+	defer failed.Release()
 	defer aborted.Release()
 	tx.Set("oncomplete", complete)
+	tx.Set("onerror", failed)
 	tx.Set("onabort", aborted)
 	work(tx.Call("objectStore", idbStoreName))
 	return <-ch
@@ -105,9 +148,12 @@ func (d *BrowserDisk) transaction(mode string, work func(store js.Value)) (err e
 
 // toObject reads a stored value. Data is only copied when it is asked for.
 func toObject(value js.Value, withData bool) (Object, error) {
+	if value.Type() != js.TypeObject {
+		return Object{}, fmt.Errorf("%w: stored file has no contents", kernel.ErrDamaged)
+	}
 	data := value.Get("data")
 	if value.Get("mime").Type() != js.TypeString || !data.InstanceOf(js.Global().Get("Uint8Array")) {
-		return Object{}, errors.New("artifactstore: a stored file has no contents")
+		return Object{}, fmt.Errorf("%w: stored file has no contents", kernel.ErrDamaged)
 	}
 	out := Object{MIME: value.Get("mime").String(), Size: int64(data.Get("byteLength").Int())}
 	if written, size := value.Get("written"), value.Get("size"); written.Type() == js.TypeNumber && size.Type() == js.TypeNumber {
@@ -194,7 +240,11 @@ func (d *BrowserDisk) List() (map[string]Object, error) {
 		if key := cursor.Get("key"); key.Type() != js.TypeString {
 			invalid = errors.New("artifactstore: a stored file has an unreadable name")
 		} else if object, err := toObject(cursor.Get("value"), false); err != nil {
-			invalid = err
+			if errors.Is(err, kernel.ErrDamaged) {
+				out[key.String()] = Object{}
+			} else {
+				invalid = err
+			}
 		} else {
 			out[key.String()] = object
 		}

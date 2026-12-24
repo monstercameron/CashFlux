@@ -129,3 +129,66 @@ func TestTheButtonWaitsForTheChoice(t *testing.T) {
 	s.WaitFor("the new choice", has(s, "It may send payments and shops to OpenAI"))
 	api.was(t, "allow month detail")
 }
+
+// What a conversation allowed another service does not hold for this one. The page says so, and the next
+// question asks before anything is sent.
+func TestAConversationOfAnotherService(t *testing.T) {
+	api := &watched{API: page.Example()}
+	s := open(t, api, "/assistant?open=year")
+	s.WaitFor("that it gets nothing", has(s, "Allowed for another AI service. OpenAI gets nothing before you agree"))
+	if has(s, "Sends totals")() || !has(s, "From Example AI, which saw totals")() {
+		t.Errorf("it names the wrong service: %s", s.Text())
+	}
+	s.User.Type(box(s), "Write a poem about rain")
+	s.Press("button", "Send")
+	s.WaitFor("what would be sent", has(s, "This cannot be answered on this device. OpenAI can"))
+	if n := len(api.sendings()); n != 0 {
+		t.Fatalf("%d requests before anybody agreed", n)
+	}
+	s.Press("button", "Send to OpenAI")
+	s.WaitFor("the new consent", has(s, "Sends totals to OpenAI"))
+	if n := len(api.sendings()); n != 1 {
+		t.Errorf("%d requests, not 1", n)
+	}
+}
+
+// It can be allowed for this service without a question, and nothing is sent then.
+func TestAllowingAConversationAgain(t *testing.T) {
+	api := &watched{API: page.Example()}
+	s := open(t, api, "/assistant?open=year&send=year")
+	s.WaitFor("whom it is for", has(s, "This holds for this conversation and OpenAI until you change it."))
+	s.Press("button", "Allow for OpenAI")
+	s.WaitFor("the new consent", has(s, "Sends totals to OpenAI"))
+	if n := len(api.sendings()); n != 0 {
+		t.Errorf("%d requests", n)
+	}
+}
+
+// overtaken is the example with a request that is refused once, because something changed after the
+// person agreed.
+type overtaken struct {
+	watched
+	once sync.Once
+}
+
+func (o *overtaken) Send(ctx context.Context, s assistant.Sending, words func(string)) (out assistant.Message, err error) {
+	o.once.Do(func() { err = kernel.ErrConflict })
+	if err != nil {
+		return out, err
+	}
+	return o.watched.Send(ctx, s, words)
+}
+
+// Then the person is asked again, and nothing is sent before they agree once more.
+func TestARequestThatWasOvertaken(t *testing.T) {
+	api := &overtaken{watched: watched{API: page.Example()}}
+	s := open(t, api, "/assistant?open=failed")
+	s.Press("button", "Ask again")
+	s.WaitFor("the reason", has(s, "Something changed meanwhile, so nothing was sent. Check it once more."))
+	s.Press("button", "Send to OpenAI")
+	s.WaitFor("the drawer to close", lacks(s, "Something changed meanwhile"))
+	s.WaitFor("the request", func() bool { return len(api.sendings()) == 1 })
+	if got := api.sendings()[0]; got.Stamp == "" {
+		t.Error("it was sent without what the person looked at")
+	}
+}

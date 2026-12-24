@@ -93,9 +93,10 @@ A day is midnight UTC of the household's calendar date, as `Kernel.Today` return
 ## Gates
 
 ```
-go run ./tools/kernelgate          everything; CI does it for scripts/port-commit.sh
+go run ./tools/kernelgate          every gate, including TLA+ and Lean
 go run ./tools/kernelgate -area x  only the core and area x, while others have unfinished work in the tree
-go run ./tools/kernelgate -quick   while working (skips TLA+ and Lean)
+go run ./tools/kernelgate -quick   everything except TLA+ and Lean (what CI runs on commits, trains and the port branch)
+go run ./tools/kernelgate -proofs  only TLA+ and Lean (what proofs.yml runs nightly on port/proofs and on demand)
 go run ./tools/kernelgate -update  after a deliberate API change
 go run ./tools/kernelgate -listing only rewrites the API listings and the screens budget; enough before a commit, since CI checks it
 ```
@@ -114,13 +115,13 @@ go run ./tools/kernelgate -listing only rewrites the API listings and the screen
 
 What CI runs, and when:
 
-| | A commit before it lands | The port branch |
-|---|---|---|
-| Kernel gates without TLA+ and Lean, and vet of the new app | always | always |
-| TLA+ and Lean | when `formal/`, the gates or the workflows change. They read nothing else; the Go code is compared with the numbers of the proofs in every check | always |
-| The current app: vet for wasm and all tests under `internal` | unless only the new interface changes, or an area that has no more than its interface | always |
+| | A commit before it lands | The port branch | Nightly (`port/proofs`) and on demand |
+|---|---|---|---|
+| Kernel gates without TLA+ and Lean (`-quick`), and vet of the new app | always (includes Go tests that walk models and check proof numbers) | always | — |
+| TLA+ and Lean (`-proofs`, `.github/workflows/proofs.yml`) | not run | not run | nightly around 02:00 on the tip of the port branch, and on demand |
+| The current app: vet for wasm and all tests under `internal` | unless only the new interface changes, or an area that has no more than its interface | always | — |
 
-`scripts/port-changed.sh` decides this for a commit, and for everything on a train. On the port branch one run waits at most and a newer push takes its place, so a red run can come from any commit since the last green one. While the branch is red, only its repair lands.
+`scripts/port-changed.sh` decides whether the current app job runs for a commit, and for everything on a train. On the port branch one run waits at most and a newer push takes its place, so a red run can come from any commit since the last green one. While the branch is red, only its repair lands. A red nightly proof does not stop the queue: it files one public `port:verify` issue naming the owner of the model. A green nightly proof run on the release commit stays a release condition.
 
 A floating-point figure that is not money (a chart position, a score) is allowed on a line ending in `// float: <why>`.
 

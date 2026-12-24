@@ -20,7 +20,7 @@ func (f *filters) drawer(ctx context.Context, _ string, close func()) h.Node {
 		items = append(items, f.searchField(ctx, kit.Common{ID: "filter-search"}))
 	}
 	for _, filter := range f.Filters {
-		items = append(items, f.choice(ctx, filter))
+		items = append(items, h.If(func(t *rx.Track) bool { return f.offers(t, filter) }, func(ctx context.Context) h.Node { return f.choice(ctx, filter) }))
 	}
 	if f.Views != nil {
 		items = append(items, f.views(ctx))
@@ -28,6 +28,19 @@ func (f *filters) drawer(ctx context.Context, _ string, close func()) h.Node {
 	return h.Div(append(items, Button(ctx, kit.ButtonOpts{
 		Common: kit.Common{ID: "filters-done"}, Label: kit.Fn(f.Matches), Block: true, OnClick: close,
 	}))...)
+}
+
+// offers reports that there is something to choose. "Any" alone is no choice, but a filter that is on
+// stays, so that it can be taken off here too.
+func (f *filters) offers(t *rx.Track, filter Filter) bool {
+	if filter.Range != nil || f.rc.Query(t, filter.ID) != "" {
+		return true
+	}
+	least := 2
+	if filter.Several {
+		least = 1
+	}
+	return len(filter.Options(t)) >= least
 }
 
 func (f *filters) choice(ctx context.Context, filter Filter) h.Node {

@@ -5,6 +5,12 @@ package appstate
 import (
 	"bytes"
 	"encoding/json"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/prefs"
@@ -124,10 +130,13 @@ func TestAnImportKeepsTheConnectionOfTheDevice(t *testing.T) {
 		"SQLite": func(a *App) error { return a.ImportSQLite(asSQLite) },
 	} {
 		a, _ := connected(t, "mine", "my-code")
+		if err := a.SetSettingKV(prefs.StorageKey, strings.TrimSuffix(connection("mine", "my-code"), "}")+`,"aiDisabled":true}`); err != nil {
+			t.Fatal(err)
+		}
 		if err := load(a); err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
-		if got := preferencesOf(t, a); got.ServerURL != "https://mine.example.test" || got.ServerToken != "my-code" || got.ServerCSRF != "csrf-my-code" {
+		if got := preferencesOf(t, a); !got.AIDisabled || got.ServerURL != "https://mine.example.test" || got.ServerToken != "my-code" || got.ServerCSRF != "csrf-my-code" {
 			t.Errorf("%s: the device is connected to %q with %q", name, got.ServerURL, got.ServerToken)
 		}
 		now, err := a.Store().Snapshot()
@@ -182,6 +191,87 @@ func TestDatasetFromFile(t *testing.T) {
 	}
 	if _, err := DatasetFromFile([]byte("{"), here); err == nil {
 		t.Error("a damaged file was accepted")
+	}
+}
+
+// A start reads what the device saved for itself into an app that knows nothing yet. Its AI service, its
+// server and its answer to AI have to be there afterwards.
+func TestAStartKeepsTheValuesOfTheDevice(t *testing.T) {
+	before, _ := connected(t, "mine", "my-code")
+	if err := before.SetSettingKV(prefs.StorageKey, strings.TrimSuffix(connection("mine", "my-code"), "}")+`,"aiDisabled":true}`); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := before.ExportJSONRedacted()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, open := range map[string]func(*App) error{
+		"as saved": func(a *App) error { return a.ImportJSON(saved) },
+		"read before": func(a *App) error {
+			parsed, err := ParseDataset(saved)
+			if err != nil {
+				return err
+			}
+			return a.ImportParsedDataset(parsed)
+		},
+		"another workspace": func(a *App) error { return a.OpenJSON(saved) },
+	} {
+		after, err := New(nil, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := open(after); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if got := after.Settings().OpenAIBaseURL; got != "https://ai-mine.example.test" {
+			t.Errorf("%s: the AI service is %q", name, got)
+		}
+		if got := preferencesOf(t, after); got.ServerURL != "https://mine.example.test" || got.ServerToken != "my-code" || !got.AIDisabled {
+			t.Errorf("%s: the preferences are %+v", name, got)
+		}
+	}
+}
+
+// ImportJSON, ImportParsedDataset and OpenJSON take the values of the device from the household. So only
+// places that read what this device has saved for itself may call them. Whoever adds one here has looked
+// where its household comes from.
+func TestOnlyWhatTheDeviceSavedIsOpenedAsItsOwn(t *testing.T) {
+	own := []string{
+		"internal/app/datasetcryptowire.go",        // a start with the passcode
+		"internal/app/persist_journal_recovery.go", // a start, and a copy the device kept of its own household
+		"internal/appstate/appstate.go",            // ImportJSON itself
+		"internal/appstate/sandbox_ops.go",         // a trial copy of the open household
+		"internal/device/dataset.go",               // a household that has the values of the device already
+		"internal/device/follow.go",                // a start, and what another window saved
+	}
+	call := regexp.MustCompile(`\.(ImportParsedDataset|OpenJSON)\(|(?i:app)\.ImportJSON\(`)
+	var found []string
+	root := filepath.Join("..", "..")
+	for _, dir := range []string{"internal", "cmd"} {
+		err := filepath.WalkDir(filepath.Join(root, dir), func(path string, entry fs.DirEntry, err error) error {
+			if err != nil || entry.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+				return err
+			}
+			text, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			if call.Match(text) {
+				name, err := filepath.Rel(root, path)
+				if err != nil {
+					return err
+				}
+				found = append(found, filepath.ToSlash(name))
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	slices.Sort(found)
+	if !slices.Equal(found, own) {
+		t.Errorf("a household is opened as the device's own in\n%s\nwant\n%s", strings.Join(found, "\n"), strings.Join(own, "\n"))
 	}
 }
 

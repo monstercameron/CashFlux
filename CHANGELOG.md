@@ -7,6 +7,17 @@ and every commit updates this file under `Unreleased`.
 ## [Unreleased]
 
 ### Added
+- A goal can have a photo. It is kept together with the goal, in one step.
+- Transactions keeps the receipt of a payment with the household's files.
+- Events shows how the cost of an event grew day by day and how it stands to what was planned. Activity names the event that a payment was put into or taken out of.
+- Allocate opens with all that is free shared out, and a finger can change it.
+- Plans compares the plans in a table, and as cards on a phone.
+- Insights draws this month against the usual amount of each category.
+- Assistant says which bills are late, and has words for the largest payment, the score and the budgets of a month. The conversations stand beside the open one.
+- Studio makes and changes a tile step by step, puts its steps in another order, and counts months and days. It says when a tile of an earlier version shows something else, and a damaged tile can be seen and deleted there.
+- Duplicates names both payments of a pair, and says when CashFlux will not ask about them again.
+- The next step of Fix my finances repeats the last answer quietly.
+- Forms can undo and redo with the keys.
 - Goals asks whether a goal pays off a debt. If it does, it shows what is paid off and what is still owed, and leads to recording a payment.
 - Planning puts its four questions in tabs, each with its answer, and draws the cash with and without a purchase.
 - Assistant answers on the device what the old chat understood, and says how the budgets stood in a month and what took the most.
@@ -147,6 +158,20 @@ and every commit updates this file under `Unreleased`.
 - Optimized Transactions search, filter, and sort hot paths (`internal/txnfilter/txnfilter.go`, `internal/txnfilter/count_and_fold_test.go`, `internal/screens/txn_countline.go`): added allocation-free `txnfilter.CountWithLabels` for `Search all dates (N)` counts (662 B/op vs 1.5 MB/op over 3,295 rows), zero-allocation ASCII case-insensitive substring/prefix/sort folding (`containsLower`, `hasPrefixLower`, `compareFoldASCII`) with full Unicode fallback, precomputed exclusive upper date bounds (`toExclusive`), and bounded initial result capacity for filtered queries (6.5× lower allocation on search/filter).
 
 ### Fixed
+- "We couldn't read your saved data" no longer appears when nothing is wrong with it. It could come after a restore, a change of the cloud settings or of App Lock.
+- A bill that booked itself on an old card counts as a purchase when that card is corrected.
+- The next charge of a subscription is expected in the next month.
+- A bill or a transfer is left alone after somebody took back what it booked by itself.
+- The monthly limit for AI is kept, and every answer counts towards it. A conversation asks again when the AI service changes.
+- "Friday" in a typed expense means the last one, not the next.
+- Excel files whose cells do not say where they stand can be read.
+- One damaged tile no longer closes Studio, custom pages or Home.
+- Allocate does not offer the account the money comes from as a place for it.
+- Goals no longer asks to set money aside for a goal that pays off a debt, and spreads what was spent from a goal over the months after it.
+- Duplicates shows no pair that a decision about another one has settled.
+- An open menu lies above the rows and tiles below it.
+- Household says from which day last month counts for a person when the records began in it.
+- Sliders and pictures on Debt and Plan stay still while an amount is tried.
 - A change that two devices sent at the same moment no longer gets lost on one of them, and a bill that both marked as paid stays paid.
 - A loan and the goal to pay it off count as one place for money, so Allocate no longer gives both of them money for the same debt. What a bill already pays off is not asked for again.
 - Goals says when a goal asks for more after money was spent from it, and what debts take is apart from what to set aside.

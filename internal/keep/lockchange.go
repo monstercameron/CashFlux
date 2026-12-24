@@ -13,6 +13,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/cryptobox"
 	"github.com/monstercameron/CashFlux/internal/id"
 	"github.com/monstercameron/CashFlux/internal/saved"
+	"github.com/monstercameron/CashFlux/internal/store"
 )
 
 // Key opens the device's storage. The records in it stay as they are when it changes.
@@ -39,12 +40,17 @@ var ErrPending = errors.New("keep: a change of the passcode is not finished")
 func (p *Place) ChangeLock(ctx context.Context, prepare func(now map[string]string, dataset, generation string) (*saved.LockChange, error)) error {
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
-	p.mu.Lock()
+	if err := p.lock(ctx); err != nil {
+		return err
+	}
 	defer p.mu.Unlock()
-	if !p.open || p.key == nil {
+	if p.key == nil {
 		return ErrClosed
 	}
 	if err := p.settle(ctx); err != nil {
+		return err
+	}
+	if err := p.mend(ctx); err != nil {
 		return err
 	}
 	seen, at, err := p.look(ctx)
@@ -83,13 +89,26 @@ func (p *Place) ChangeLock(ctx context.Context, prepare func(now map[string]stri
 	return p.settle(ctx)
 }
 
-// Settle finishes a change of the passcode that has begun, also one that the app was stopped in.
+// Settle does what Open has left for later and has to come before the next save: it finishes a change of the
+// passcode that has begun, also one that the app was stopped in, and repairs what is damaged.
 func (p *Place) Settle(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	p.mu.Lock()
+	err, broken := p.settle(ctx), p.open && p.seen.broken != nil
+	p.mu.Unlock()
+	if err != nil || !broken {
+		return err
+	}
+	if err := p.await(ctx); err != nil {
+		return err
+	}
+	p.mu.Lock()
 	defer p.mu.Unlock()
-	return p.settle(ctx)
+	if err := p.mend(ctx); err != nil {
+		return refusal(err)
+	}
+	return nil
 }
 
 func (p *Place) settle(ctx context.Context) error {
@@ -109,7 +128,8 @@ func (p *Place) finish(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if newer(now) {
+	// This comes before the change is read, since a newer version may have given that another form as well.
+	if newer(now) || saved.Newer(now.Values[saved.DatasetKey]) {
 		return ErrNewer
 	}
 	if now.Values[saved.OwnerKey] != "" {
@@ -126,7 +146,7 @@ func (p *Place) finish(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if saved.Newer(change.Values[saved.DatasetKey]) || saved.Newer(now.Values[saved.DatasetKey]) {
+	if saved.Newer(change.Values[saved.DatasetKey]) {
 		return ErrNewer
 	}
 	if old {
@@ -161,7 +181,9 @@ func (p *Place) finish(ctx context.Context) error {
 }
 
 // whole completes the household in values: with its backup, and without the changes that were kept beside
-// it, which are in it now. known are the records that it replaces. A change that comes meanwhile has another head, and then nothing is written.
+// it, which are in it now. known are the records that it replaces. A change that comes meanwhile has another
+// head, and then nothing is written. A household from an earlier version stays in that form, so that the
+// version before this one can still come back. The first save makes the copy then.
 func (p *Place) whole(ctx context.Context, known, values map[string]string) error {
 	workspace, err := saved.Workspace(values[saved.WorkspacesKey])
 	if err != nil {
@@ -180,11 +202,11 @@ func (p *Place) whole(ctx context.Context, known, values map[string]string) erro
 		values[saved.DatasetKey], values[saved.GenerationKey] = dataset, generation
 		return nil
 	}
-	maps.Copy(values, saved.Whole(workspace, values[saved.OwnerKey], generation, []byte(dataset), journal))
-	if cryptobox.IsEnvelope([]byte(p.plain(known[saved.DatasetKey]))) {
-		p.addBefore(workspace, map[string]string{saved.DatasetKey: dataset}, values) // it is the same, opened
+	if older(saved.Version(dataset)) && saved.Version(known[saved.DatasetKey]) != store.SchemaVersion {
+		maps.Copy(values, saved.WholeAsItWas(workspace, values[saved.OwnerKey], generation, []byte(dataset), journal))
 		return nil
 	}
+	maps.Copy(values, saved.Whole(workspace, values[saved.OwnerKey], generation, []byte(dataset), journal))
 	return p.copyBefore(ctx, workspace, known, values)
 }
 
@@ -197,6 +219,6 @@ func (p *Place) replaced(values map[string]string) {
 		return // what is there now is found as something new
 	}
 	owner := p.seen.known[saved.OwnerKey]
-	p.seen.known, p.seen.journal, p.base = pick(values), nil, nil
+	p.seen.known, p.seen.journal, p.seen.broken, p.base = pick(values), nil, nil, nil
 	p.seen.known[saved.OwnerKey] = owner
 }

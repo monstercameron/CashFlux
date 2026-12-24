@@ -63,9 +63,28 @@ func (d *Device) Read(_ context.Context, _ string, data []byte, passphrase strin
 			known, ok := books.Get(book.ID)
 			if !ok || in.Kind == settings.IncomingWorkspace {
 				in.Added = append(in.Added, book.Name)
+				if d.guard != nil && !ok && in.Kind != settings.IncomingWorkspace {
+					need, err := d.fileNeedsOwner(d.comesBack(book.ID, book.ds, settings.ProblemFileMembers))
+					if err != nil {
+						return settings.Incoming{}, err
+					}
+					in.NeedsOwner = in.NeedsOwner || need
+				}
 				continue
 			}
-			size, err := d.size(book.ID, book.ID == books.ActiveID)
+			open := book.ID == books.ActiveID
+			if d.guard != nil {
+				before, err := d.dataset(book.ID, open)
+				if err != nil {
+					return settings.Incoming{}, err
+				}
+				need, err := d.fileNeedsOwner(d.guarded(open, before, book.ds, settings.ProblemFileMembers))
+				if err != nil {
+					return settings.Incoming{}, err
+				}
+				in.NeedsOwner = in.NeedsOwner || need
+			}
+			size, err := d.size(book.ID, open)
 			if err != nil {
 				return settings.Incoming{}, err
 			}
@@ -383,6 +402,9 @@ func (d *Device) take(in *incoming) (*settings.Copy, error) {
 	}
 	for _, book := range in.books {
 		if !books.Has(book.ID) {
+			if err := d.comesBack(book.ID, book.ds, settings.ProblemFileMembers); err != nil {
+				return nil, err
+			}
 			books = books.Add(book.ID, free(books, book.Name)).SetColor(book.ID, book.Color)
 			if book.ID != openID {
 				values[bookPrefix+book.ID] = bundled(nil, book.ds)
@@ -400,6 +422,7 @@ func (d *Device) take(in *incoming) (*settings.Copy, error) {
 	}
 	if next, ok := in.find(openID); ok {
 		values[bookPrefix+openID] = ""
+		// It opens as a new workspace does: with the key and the connection of the one that is open now.
 		err = d.enter(adopt(next.ds, here), values)
 	} else if err = d.save(values); err == nil {
 		clear(d.sizes)
@@ -416,6 +439,9 @@ func (d *Device) replace(keep *keeping, books workspace.Registry, book incomingB
 	open := book.ID == books.ActiveID
 	before, err := d.dataset(book.ID, open)
 	if err != nil {
+		return err
+	}
+	if err := d.guarded(open, before, book.ds, settings.ProblemFileMembers); err != nil {
 		return err
 	}
 	if err := keep.add(known, before, open); err != nil {
@@ -438,4 +464,19 @@ func (in *incoming) find(bookID string) (incomingBook, bool) {
 		return incomingBook{}, false
 	}
 	return in.books[at], true
+}
+
+// fileNeedsOwner interprets a guard check during Read. Member-role refusals set NeedsOwner; viewer
+// refusals are enforced by Accept rather than blocking the preview.
+func (*Device) fileNeedsOwner(err error) (bool, error) {
+	if err == nil || errors.Is(err, kernel.ErrForbidden) {
+		return false, nil
+	}
+	var refused *kernel.InvalidError
+	if errors.As(err, &refused) && slices.ContainsFunc(refused.Problems, func(p kernel.Problem) bool {
+		return p.Code == settings.ProblemFileMembers
+	}) {
+		return true, nil
+	}
+	return false, err
 }

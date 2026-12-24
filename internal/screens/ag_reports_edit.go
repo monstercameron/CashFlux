@@ -83,7 +83,7 @@ type agTxnFilter struct {
 // order. Unlike the report traces it does NOT apply CountsInReports: a search
 // for a row to fix must be able to reach the rows the reports deliberately
 // leave out, which are often exactly the ones that are wrong.
-func agRunTxnFilter(c agRptCtx, f agTxnFilter) ([]domain.Transaction, string) {
+func agRunTxnFilter(c agRptCtx, f agTxnFilter) ([]domain.Transaction, string, []string) {
 	var (
 		catID              string
 		catSet, accSet     bool
@@ -144,6 +144,7 @@ func agRunTxnFilter(c agRptCtx, f agTxnFilter) ([]domain.Transaction, string) {
 	}
 
 	var out []domain.Transaction
+	var missing []string
 	for _, t := range c.txns {
 		if !c.inWindow(t) {
 			continue
@@ -177,18 +178,26 @@ func agRunTxnFilter(c agRptCtx, f agTxnFilter) ([]domain.Transaction, string) {
 				continue
 			}
 		}
-		mag := t.Amount.Abs()
-		if conv, err := c.rates.Convert(mag, c.base); err == nil {
-			mag = conv
-		}
-		if minMinor > 0 && mag.Amount < minMinor {
-			continue
-		}
-		if maxMinor > 0 && mag.Amount > maxMinor {
-			continue
+		if minMinor > 0 || maxMinor > 0 {
+			mag := t.Amount.Abs()
+			conv, err := c.rates.Convert(mag, c.base)
+			if err != nil {
+				if code := mag.Currency; code != "" {
+					missing = append(missing, code)
+				}
+				continue
+			}
+			if minMinor > 0 && conv.Amount < minMinor {
+				continue
+			}
+			if maxMinor > 0 && conv.Amount > maxMinor {
+				continue
+			}
 		}
 		out = append(out, t)
 	}
+	slices.Sort(missing)
+	missing = slices.Compact(missing)
 
 	switch strings.ToLower(strings.TrimSpace(f.Sort)) {
 	case "oldest":
@@ -209,7 +218,7 @@ func agRunTxnFilter(c agRptCtx, f agTxnFilter) ([]domain.Transaction, string) {
 	if len(criteria) > 0 {
 		what = strings.Join(criteria, " + ")
 	}
-	return out, what
+	return out, what, missing
 }
 
 func agHasTag(t domain.Transaction, tag string) bool {
@@ -601,7 +610,7 @@ func agToolsLedgerEdit(app *appstate.App, base string, rates currency.Rates) []c
 					return agReportUnavailable(err)
 				}
 				c.txns = c.rawTxns // Ledger search also reaches archived accounts, as before.
-				rows, what := agRunTxnFilter(c, f)
+				rows, what, missing := agRunTxnFilter(c, f)
 				limit := f.Limit
 				if limit <= 0 {
 					limit = 25
@@ -609,7 +618,11 @@ func agToolsLedgerEdit(app *appstate.App, base string, rates currency.Rates) []c
 				if limit > 100 {
 					limit = 100
 				}
-				return agRenderTxns(c, rows, what, limit)
+				out := agRenderTxns(c, rows, what, limit)
+				if len(missing) > 0 {
+					out += fmt.Sprintf("\nNote: transactions in %s were left out of this amount filter because there is no exchange rate to %s.", strings.Join(missing, ", "), c.base)
+				}
+				return out
 			},
 		},
 		agExpectedUpdateTool(app),

@@ -73,6 +73,11 @@ func (g *guide) answer(ctx context.Context, t *rx.Track, page setup.Page, step s
 			ask = append(ask, design.Say("web.setup.currency.fixed", design.Word("currency", currencyName(page.Currency))))
 		}
 		return g.withoutLoss(ask)
+	case setup.Categories:
+		if known {
+			return []design.Sentence{design.SayCount("web.setup.categories.known", stateOf(page, step).Count)}
+		}
+		return ask
 	case setup.People:
 		if len(page.People) == 1 {
 			return say("web.setup.people.one", design.Word("name", page.People[0].Name))

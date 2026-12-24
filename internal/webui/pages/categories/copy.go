@@ -35,6 +35,7 @@ var pageCopy = i18n.Catalog{Messages: map[string]string{
 	"web.categories.none.clear":  "Clear search",
 	"web.categories.empty.title": "Name what your money is for",
 	"web.categories.empty.text":  "Categories such as Groceries or Rent show where your money goes, and budgets and rules use them.",
+	"web.categories.empty.set":   "Start with a ready set",
 	"web.categories.parts.two":   "{first} and {second}",
 	"web.categories.parts.in":    "{name} in {parent}",
 }}
@@ -93,6 +94,8 @@ var listCopy = i18n.Catalog{Messages: map[string]string{
 	"web.categories.do.edit":                "Edit",
 	"web.categories.do.merge":               "Merge into another",
 	"web.categories.do.addIn":               "Add a category in it",
+	"web.categories.do.rule":                "Add a rule",
+	"web.categories.do.budget":              "Give it a budget",
 	"web.categories.do.delete":              "Delete",
 	"web.categories.do.transactions":        "Transactions",
 	"web.categories.did.add":                "Category added",
@@ -107,7 +110,11 @@ var recordCopy = i18n.Catalog{Messages: map[string]string{
 	"web.categories.one":            "Category",
 	"web.categories.one.in":         "In it",
 	"web.categories.one.used":       "Used by",
-	"web.categories.one.about":      "In it and used by",
+	"web.categories.one.back":       "{amount} more came back to {name} than was spent in the last 12 months.",
+	"web.categories.one.gave":       "{amount} more was given back from {name} than came in during the last 12 months.",
+	"web.categories.one.last":       "Nothing was filed in {name} in the last 12 months. The last time was in {month}.",
+	"web.categories.one.never":      "Nothing is filed in {name} yet.",
+	"web.categories.one.own":        "{amount} is in {name} itself.",
 	"web.categories.one.taxes":      "Taxes",
 	"web.categories.use.budget":     "Budget",
 	"web.categories.use.goal":       "Goal",
@@ -121,6 +128,14 @@ var recordCopy = i18n.Catalog{Messages: map[string]string{
 	"web.categories.use.essentials": "Essential in a usual month",
 	"web.categories.use.ignored":    "Left out when looking for subscriptions",
 }, Plurals: map[string]i18n.PluralForms{
+	"web.categories.one.spent": {
+		One:   "{amount} went to {name} in the last 12 months, in {count} transaction.",
+		Other: "{amount} went to {name} in the last 12 months, in {count} transactions.",
+	},
+	"web.categories.one.earned": {
+		One:   "{amount} came from {name} in the last 12 months, in {count} transaction.",
+		Other: "{amount} came from {name} in the last 12 months, in {count} transactions.",
+	},
 	"web.categories.use.rules": {
 		One:   "{count} rule",
 		Other: "{count} rules",

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 )
 
@@ -126,5 +127,125 @@ func TestAnUndonePaymentIsNotBookedByTheApp(t *testing.T) {
 	post(t, f, api, 0)
 	if got := late(t, api); len(got) != 0 || len(booked(t, f)) != 1 {
 		t.Errorf("late: %v", got)
+	}
+}
+
+// A loan payment whose booking was taken back is paid when the person moves the money in another way. The app
+// still leaves that due date alone, and books the next one.
+func TestALoanPaymentMadeInAnotherWay(t *testing.T) {
+	for name, c := range map[string]struct {
+		auto  bool
+		paid  time.Time
+		cents int64
+		late  int64 // what is still open of March
+	}{
+		"early":                     {true, day(3, 9), 48000, 0},
+		"three days after":          {true, day(3, 18), 48000, 0},
+		"ten days after":            {true, day(3, 25), 48000, 0},
+		"more than was asked for":   {true, day(3, 18), 60000, 0},
+		"a part":                    {true, day(3, 18), 18000, 30000},
+		"not at all":                {true, time.Time{}, 0, 48000},
+		"by hand, three days after": {false, day(3, 18), 48000, 0},
+		"by hand, ten days after":   {false, day(3, 25), 48000, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			item := bill("car", day(3, 15))
+			item.Label, item.Amount, item.Autopost = "Car", usd(-48000), c.auto
+			f, api := setup(t, item)
+			mustDo(t, f, func(tx *kernel.Tx) error {
+				loan, err := kernel.Require(tx, kernel.Accounts, "car")
+				if err != nil {
+					return err
+				}
+				loan.DueDayOfMonth = 15
+				return kernel.Put(tx, kernel.Accounts, loan)
+			})
+			if c.auto {
+				if _, err := f.Undo(t.Context(), post(t, f, api, 1).Receipt); err != nil {
+					t.Fatal(err)
+				}
+			}
+			f.Clock.Set(day(3, 26))
+			if c.cents > 0 {
+				in, out := spend("in", "", c.paid, usd(c.cents)), spend("out", "", c.paid, usd(-c.cents))
+				in.AccountID, in.TransferAccountID, in.TransferGroupID = "car", "chk", "moved"
+				out.AccountID, out.TransferAccountID, out.TransferGroupID = "chk", "car", "moved"
+				kerneltest.Seed(t, f, kernel.Transactions, in, out)
+			}
+			post(t, f, api, 0)
+			open := int64(0)
+			for _, due := range pageOf(t, api, View{}).Overdue {
+				open -= due.Amount.Amount
+			}
+			if open != c.late {
+				t.Errorf("%d are late, want %d", open, c.late)
+			}
+			if c.auto {
+				f.Clock.Set(day(4, 16))
+				post(t, f, api, 1)
+				post(t, f, api, 0)
+			}
+		})
+	}
+}
+
+// A due date that was paid or marked ahead is open again when somebody undoes that, also when the bank paid
+// the one before it in the meantime and the app has started since.
+func TestWhatWasUndoneIsNotForgotten(t *testing.T) {
+	bank := func(t *testing.T, f *kerneltest.Fixture, id string, on time.Time) {
+		t.Helper()
+		row := spend(id, "Gym", on, usd(-3010))
+		row.Source = domain.TxnSourceImported
+		mustDo(t, f, func(tx *kernel.Tx) error { return kernel.Create(tx, kernel.Transactions, row) })
+	}
+	for name, ahead := range map[string]func(API) (kernel.Receipt, error){
+		"paid": func(api API) (kernel.Receipt, error) {
+			paid, err := api.Pay(t.Context(), Payment{ID: "gym", Due: day(3, 11)})
+			return paid.Receipt, err
+		},
+		"marked": func(api API) (kernel.Receipt, error) { return api.MarkPaid(t.Context(), "recurring:gym", day(3, 11)) },
+	} {
+		weekly := bill("gym", day(3, 4))
+		weekly.Cadence, weekly.Autopost = domain.CadenceWeekly, true
+		f, api := setup(t, weekly)
+		f.Clock.Set(day(3, 4))
+		done, err := ahead(api)
+		if err != nil {
+			t.Fatal(err)
+		}
+		bank(t, f, "bank", day(3, 4))
+		f.Clock.Set(day(3, 12))
+		if posted, err := api.PostDue(t.Context()); err != nil || posted.Count != 0 {
+			t.Fatalf("%s: booked %d, %v", name, posted.Count, err)
+		}
+		if _, err := f.Undo(t.Context(), done); err != nil {
+			t.Fatal(err)
+		}
+		if due := pageOf(t, api, View{}).Overdue; len(due) != 1 || !due[0].Day.Equal(day(3, 11)) {
+			t.Errorf("%s: late after undoing: %+v", name, due)
+		}
+	}
+
+	// It was marked and the bank paid it. The match is taken apart first, and the mark after that.
+	weekly := bill("gym", day(3, 4))
+	weekly.Cadence, weekly.Autopost = domain.CadenceWeekly, true
+	f, api := setup(t, weekly)
+	f.Clock.Set(day(3, 5))
+	bank(t, f, "bank", day(3, 4))
+	if posted, err := api.PostDue(t.Context()); err != nil || posted.Count != 0 {
+		t.Fatalf("booked %d, %v", posted.Count, err)
+	}
+	marked, err := api.MarkPaid(t.Context(), "recurring:gym", day(3, 4))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := api.Unmatch(t.Context(), "bank"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Undo(t.Context(), marked); err != nil {
+		t.Fatal(err)
+	}
+	if due := pageOf(t, api, View{}).Overdue; len(due) != 1 || !due[0].Day.Equal(day(3, 4)) {
+		t.Errorf("late after undoing the mark: %+v", due)
 	}
 }

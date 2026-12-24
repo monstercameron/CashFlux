@@ -336,6 +336,9 @@ func (s *authServer) RedeemPairingCode(ctx context.Context, req backendrpc.Redee
 				if cached.RequestHash != requestHash {
 					return backendrpc.TokenPairResponse{}, status.Error(codes.InvalidArgument, "idempotency key was used for a different request")
 				}
+				if err := s.mayStillSignIn(peekedUserID, "pairing code is invalid, expired, or already used"); err != nil {
+					return backendrpc.TokenPairResponse{}, err
+				}
 				var replay backendrpc.TokenPairResponse
 				if err := json.Unmarshal(cached.ResponseBody, &replay); err != nil {
 					return backendrpc.TokenPairResponse{}, status.Error(codes.Internal, "idempotency replay decode failed")
@@ -507,6 +510,10 @@ func (s *authServer) Login(ctx context.Context, req backendrpc.LoginRequest) (ba
 	route := backendrpc.MethodAuthLogin
 	idempotencyKey := strings.TrimSpace(req.IdempotencyKey)
 	requestHash := billingRequestHash(route, user.ID, req.DeviceLabel)
+	// Before a remembered answer as much as before a new one.
+	if err := s.mayStillSignIn(user.ID, "username or password is incorrect"); err != nil {
+		return backendrpc.TokenPairResponse{}, err
+	}
 	if idempotencyKey != "" {
 		cached, found, err := s.store.GetIdempotencyResult(user.ID, route, idempotencyKey)
 		if err != nil {
@@ -524,11 +531,6 @@ func (s *authServer) Login(ctx context.Context, req backendrpc.LoginRequest) (ba
 		}
 	}
 	now := time.Now().UTC()
-	if suspended, err := s.store.IsUserSuspended(user.ID); err != nil {
-		return backendrpc.TokenPairResponse{}, status.Error(codes.Internal, "suspension check failed")
-	} else if suspended {
-		return backendrpc.TokenPairResponse{}, status.Error(codes.PermissionDenied, "account is suspended")
-	}
 	access, refresh, familyID, err := s.issueSession(user.ID, now, req.DeviceLabel)
 	if err != nil {
 		return backendrpc.TokenPairResponse{}, status.Error(codes.Internal, "session issue failed")
@@ -602,11 +604,14 @@ func (s *authServer) ResetPassword(ctx context.Context, req backendrpc.ResetPass
 			if cached.RequestHash != requestHash {
 				return backendrpc.TokenPairResponse{}, status.Error(codes.InvalidArgument, "idempotency key was used for a different request")
 			}
+			if err := s.mayStillSignIn(user.ID, "username or recovery code is incorrect"); err != nil {
+				return backendrpc.TokenPairResponse{}, err
+			}
 			var replay backendrpc.TokenPairResponse
 			if err := json.Unmarshal(cached.ResponseBody, &replay); err != nil {
 				return backendrpc.TokenPairResponse{}, status.Error(codes.Internal, "idempotency replay decode failed")
 			}
-			replay.RecoveryCode = deterministicRecoveryCode(s.cfg.SessionKey, user.ID, idempotencyKey)
+			replay.RecoveryCode = s.rememberedRecoveryCode(user.ID, recoveryHash, idempotencyKey)
 			return replay, nil
 		}
 	}
@@ -690,6 +695,35 @@ func (s *authServer) ResetPassword(ctx context.Context, req backendrpc.ResetPass
 		}
 	}
 	return out, nil
+}
+
+// mayStillSignIn refuses an account that is gone, with the message the caller gives for wrong
+// credentials, and one that is suspended.
+func (s *authServer) mayStillSignIn(userID, gone string) error {
+	if _, found, err := s.store.GetUserByID(userID); err != nil {
+		return status.Error(codes.Internal, "account lookup failed")
+	} else if !found {
+		return status.Error(codes.Unauthenticated, gone)
+	}
+	if suspended, err := s.store.IsUserSuspended(userID); err != nil {
+		return status.Error(codes.Internal, "suspension check failed")
+	} else if suspended {
+		return status.Error(codes.PermissionDenied, "account is suspended")
+	}
+	return nil
+}
+
+// rememberedRecoveryCode works out again the recovery code that a password reset gave. The secret it was
+// made with is the signing secret of then, which may be the previous one by now. Without the right one,
+// or when the account has a newer code, it returns "": a code that does not work must not be shown.
+func (s *authServer) rememberedRecoveryCode(userID, recoveryHash, idempotencyKey string) string {
+	for _, secret := range sessionVerifySecrets(s.cfg) {
+		code := deterministicRecoveryCode(string(secret), userID, idempotencyKey)
+		if bcrypt.CompareHashAndPassword([]byte(recoveryHash), []byte(code)) == nil {
+			return code
+		}
+	}
+	return ""
 }
 
 // deterministicRecoveryCode makes an idempotent ResetPassword retry return
@@ -1034,14 +1068,15 @@ func (s *authServer) RefreshToken(ctx context.Context, req backendrpc.RefreshTok
 				return backendrpc.TokenPairResponse{}, status.Error(codes.Internal, "refresh token lookup failed")
 			}
 			if ok {
-				s.auditActor(ctx, session.UserID, "auth.token.refresh.grace", "session_family", session.FamilyID)
-				slog.InfoContext(ctx, "refresh token reuse grace granted", "transport", "grpc", "family_id", session.FamilyID)
 				if suspended, err := s.store.IsUserSuspended(session.UserID); err != nil {
 					return backendrpc.TokenPairResponse{}, status.Error(codes.Internal, "suspension check failed")
 				} else if suspended {
 					_ = s.store.RevokeRefreshSessionFamily(session.FamilyID, now)
+					s.auditActor(ctx, session.UserID, "auth.token.refresh.suspended", "user", session.UserID)
 					return backendrpc.TokenPairResponse{}, status.Error(codes.PermissionDenied, "account is suspended")
 				}
+				s.auditActor(ctx, session.UserID, "auth.token.refresh.grace", "session_family", session.FamilyID)
+				slog.InfoContext(ctx, "refresh token reuse grace granted", "transport", "grpc", "family_id", session.FamilyID)
 				return pair, nil
 			}
 		}
@@ -1219,7 +1254,7 @@ func (s *authServer) auditActor(ctx context.Context, actorID, action, targetType
 		return
 	}
 	requestID, _ := RequestIDFromContext(ctx)
-	_, _ = s.store.AppendAuditEvent(AuditEvent{
+	recordAudit(ctx, s.store, AuditEvent{
 		Timestamp:  time.Now().UTC(),
 		ActorID:    actorID,
 		Action:     action,

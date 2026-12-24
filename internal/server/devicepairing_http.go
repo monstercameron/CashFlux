@@ -33,6 +33,9 @@ func handleMintPairingCode(cfg Config, store *Store) http.HandlerFunc {
 			writeErrorJSON(w, ErrorReasonUnauthenticated, "missing bearer token")
 			return
 		}
+		if !accountInUse(w, store, user.ID) {
+			return
+		}
 		code, expiresAt, err := store.MintPairingCode(user.ID, timeNowUTC())
 		if err != nil {
 			writeErrorJSON(w, ErrorReasonInternal, "pairing code mint failed")

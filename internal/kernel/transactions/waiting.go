@@ -8,6 +8,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/reviewqueue"
 )
 
@@ -53,27 +54,16 @@ func (b *books) tier(t domain.Transaction) (TierKind, error) {
 			return "", err
 		}
 	}
-	if b.later(t) || t.IsBalanceCheckpoint() || b.asides.Suppressed(t.ID, b.now) {
+	unlinked := b.unlinked()
+	waits := kernelread.Waiting{Exists: func(id string) bool { return b.categoryInUse(id) != "" }, Orphans: unlinked.Orphans, Asides: b.asides, Now: b.now}
+	if !waits.Has(t) {
 		return "", nil
 	}
-	if t.IsTransfer() {
-		if b.unpaired(t) {
-			return TierBroken, nil
-		}
-		return "", nil
-	}
-	if t.HasSplits() && !t.SplitsReconcile() {
+	if t.IsTransfer() || t.HasSplits() && (!t.SplitsReconcile() || b.lacksCategory(t)) {
 		return TierBroken, nil
 	}
-	unfiled := b.unfiled(t)
-	if unfiled {
-		t.CategoryID = "" // it may have one that is gone
-	}
-	if _, ok := b.unlinked().Maybe[t.ID]; ok && unfiled && !t.Reviewed && t.CountsInReports() {
+	if _, ok := unlinked.Maybe[t.ID]; ok && b.unfiled(t) && !t.Reviewed && t.CountsInReports() {
 		return TierTransfer, nil
-	}
-	if !reviewqueue.Needs(t) {
-		return "", nil
 	}
 	suggested, err := b.suggest(t)
 	switch {

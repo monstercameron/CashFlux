@@ -110,10 +110,10 @@ func TestStart(t *testing.T) {
 	h := empty(t)
 	s := h.open(t, "/")
 	s.WaitFor("the welcome", has(s, "See what you can spend"))
-	leads(t, s, "Set up CashFlux", "/setup")
-	for _, text := range []string{"Getting started", "How this adds up", "Budgets", "$0", "Add transaction"} {
+	leads(t, s, "Set up in a few minutes", "/setup")
+	for _, text := range []string{"How this adds up", "Budgets", "$0", "Add transaction", "Look around"} {
 		if strings.Contains(s.Text(), text) {
-			t.Errorf("%q is on an empty Home, which has one step to begin with", text)
+			t.Errorf("%q is on an empty Home, where it leads nowhere", text)
 		}
 	}
 
@@ -135,7 +135,7 @@ func TestStart(t *testing.T) {
 	h.Identity.Become(domain.RoleViewer)
 	s = h.open(t, "/")
 	s.WaitFor("the welcome", has(s, "See what you can spend"))
-	if text := s.Text(); strings.Contains(text, "Set up CashFlux") {
+	if text := s.Text(); strings.Contains(text, "Set up in a few minutes") || strings.Contains(text, "Getting started") {
 		t.Errorf("a viewer is asked to add something:\n%s", text)
 	}
 }

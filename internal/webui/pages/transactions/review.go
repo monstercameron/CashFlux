@@ -35,7 +35,11 @@ func (p *ledger) reviewOpening(s sheet) *design.Opening {
 	if review.Ready > 0 {
 		out.Answer = append(out.Answer, count("ready", review.Ready))
 	}
-	if review.CanEdit && review.FirstID != "" {
+	switch {
+	case !review.CanEdit:
+	case review.NoCategories:
+		out.Links = append(out.Links, startSet())
+	case review.FirstID != "":
 		out.Links = append(out.Links, widgets.Action{ID: "start", Label: kit.Msg("web.transactions.review.start"), OnClick: func() { p.open(panel{fileVerb, review.FirstID}) }})
 	}
 	out.Links = append(out.Links, widgets.Action{ID: "leave", Label: kit.Msg("web.transactions.done.do"), OnClick: p.leaveReview})
@@ -124,6 +128,8 @@ func why(ctx context.Context, m transactions.Merchant) string {
 			return by
 		}
 		return i18n.T(ctx, "web.transactions.review.sum")
+	case m.Unfiled:
+		return i18n.T(ctx, "web.transactions.note.part.bare")
 	}
 	return ""
 }
@@ -153,6 +159,8 @@ func (p *ledger) settle(ctx context.Context, tier transactions.TierKind, m trans
 			return []widgets.Action{even}
 		}
 		return nil
+	case m.Unfiled:
+		return []widgets.Action{action("choose", "do.choose", kit.Outline, func() { p.open(panel{splitVerb, first}) })}
 	}
 	return []widgets.Action{action("choose", "do.choose", kit.Outline, choose)}
 }

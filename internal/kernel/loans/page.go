@@ -325,7 +325,6 @@ func (b *books) full(l loan, asked string) (*Loan, error) {
 				out.Place = i
 			}
 		}
-		out.FasterBalances = chosen.Balances
 	}
 	out.Balances = l.balances(b.Today, l.plan)
 	if plan.Clears {

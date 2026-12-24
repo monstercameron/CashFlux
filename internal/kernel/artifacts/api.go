@@ -348,6 +348,8 @@ type Contents struct {
 	// and downloaded, and never be opened as a page.
 	Name, MIME string
 	Data       []byte
+	// CanShow reports whether the contents may be shown inline as a picture.
+	CanShow bool
 }
 
 // Stray is contents that belong to nothing.

@@ -104,7 +104,7 @@ func TestRolesOnlyWhereTheyDiffer(t *testing.T) {
 		t.Error("the drawer says what everybody can do")
 	}
 	s = open(t, page.Example(), "/household?open=priya")
-	s.WaitFor("what the role and the PIN are not", has(s, "Change everything but the people. This prevents mistakes. It does not hide anything.", "It counts on this device only and does not protect the data"))
+	s.WaitFor("what the role and the PIN are not", has(s, "Change everything but the people. This prevents changes by mistake. It hides nothing, and whoever has the sign-in of this household can still get to its data.", "It counts on this device only and does not protect the data"))
 }
 
 // The picture says what the month leaves, and names everybody on both sides of the line.

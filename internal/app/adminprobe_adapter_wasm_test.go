@@ -87,11 +87,13 @@ func connectAdmin(t *testing.T, server *adminServer) {
 		t.Fatal(err)
 	}
 	oldApp, oldPrefs := appstate.Default, uistate.LoadPrefs()
+	oldOrigin := browserstore.GetString(uistate.AuthAccessTokenOriginKey)
 	oldToken, oldTransport := browserstore.GetString(uistate.AuthAccessTokenKey), http.DefaultClient.Transport
 	appstate.Default = app
 	t.Cleanup(func() {
 		_ = uistate.PersistPrefs(oldPrefs)
 		appstate.Default = oldApp
+		browserstore.SetMemory(uistate.AuthAccessTokenOriginKey, oldOrigin)
 		browserstore.SetMemory(uistate.AuthAccessTokenKey, oldToken)
 		http.DefaultClient.Transport = oldTransport
 		_ = app.Store().Close()
@@ -102,7 +104,7 @@ func connectAdmin(t *testing.T, server *adminServer) {
 	if err := uistate.PersistPrefs(p); err != nil {
 		t.Fatal(err)
 	}
-	browserstore.SetMemory(uistate.AuthAccessTokenKey, "from-the-session")
+	uistate.SetAuthAccessToken(p.ServerURL, "from-the-session")
 	http.DefaultClient.Transport = server
 }
 

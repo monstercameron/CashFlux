@@ -22,7 +22,7 @@ func (b *books) filing(id string, view View, canEdit bool) (Filing, error) {
 	if err != nil {
 		return Filing{}, err
 	}
-	out := Filing{CanEdit: canEdit, BankText: b.bankText(t), Categories: b.tree(kindFor(t))}
+	out := Filing{CanEdit: canEdit, BankText: b.bankText(t), Categories: b.tree(kindFor(t)), NoCategories: len(b.categories) == 0}
 	if b.isRefund(id) {
 		out.Categories = b.tree()
 	}
@@ -107,7 +107,9 @@ func (b *books) categorize(tx *kernel.Tx, choices []Categorized) error {
 				return problem("category", code)
 			}
 			t.CategoryID, t.Splits = choice.CategoryID, nil
-			if err := kernel.Put(tx, kernel.Transactions, lookedAt(t)); err != nil {
+			t = lookedAt(t)
+			t.Reviewed = byPerson(tx.Context()) // what the assistant files is not the person's own habit
+			if err := kernel.Put(tx, kernel.Transactions, t); err != nil {
 				return err
 			}
 			asides.Reopen(t.ID)
@@ -146,6 +148,9 @@ func (b *books) addRule(tx *kernel.Tx, id string, t domain.Transaction, category
 // lookedAt marks a transaction as looked at.
 func lookedAt(t domain.Transaction) domain.Transaction {
 	t.Reviewed = true
+	if t.CategoryID != "" {
+		t.Filing = ""
+	}
 	t.Tags = slices.DeleteFunc(slices.Clone(t.Tags), func(tag string) bool { return tag == reviewqueue.ReviewTag })
 	if len(t.Tags) == 0 {
 		t.Tags = nil
@@ -154,19 +159,23 @@ func lookedAt(t domain.Transaction) domain.Transaction {
 }
 
 func (s service) Accept(ctx context.Context, transactions []Ref) (kernel.Receipt, error) {
-	return s.change(ctx, "accept", func(tx *kernel.Tx, _ *books) error {
+	return s.change(ctx, "accept", func(tx *kernel.Tx, b *books) error {
 		rows, err := choose(tx, transactions)
 		if err != nil {
 			return err
 		}
 		for _, t := range rows {
+			// There is nothing right about a payment without a category, but it can be right that it is no transfer.
+			if tier, err := b.tier(t); err != nil {
+				return err
+			} else if b.lacksCategory(t) && tier != TierTransfer {
+				return problem("category", ProblemCategory)
+			}
 			if err := kernel.Put(tx, kernel.Transactions, lookedAt(t)); err != nil {
 				return err
 			}
 		}
-		// What still waits then has no category, or looks like a transfer or a broken split.
-		b, err := readBooks(tx, tx.Now())
-		if err != nil {
+		if b, err = readBooks(tx, tx.Now()); err != nil {
 			return err
 		}
 		asides, err := readAsides(tx)
@@ -176,7 +185,7 @@ func (s service) Accept(ctx context.Context, transactions []Ref) (kernel.Receipt
 		for _, t := range rows {
 			if waits, err := b.waiting(b.byID[t.ID]); err != nil {
 				return err
-			} else if waits {
+			} else if waits && !b.lacksCategory(t) { // a transfer or a split that is meant to be as it is
 				asides.Dismiss(t.ID)
 			}
 		}

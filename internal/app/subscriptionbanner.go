@@ -39,7 +39,7 @@ func fetchBillingStatus(endpoint, token string, onDone func(billingStatus)) {
 			return
 		}
 		req.Header.Set("Authorization", "Bearer "+token)
-		resp, err := http.DefaultClient.Do(req)
+		resp, err := noRedirectClient(0).Do(req)
 		if err != nil {
 			return
 		}

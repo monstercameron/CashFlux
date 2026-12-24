@@ -2,7 +2,7 @@
 
 // Package dashboard is Home, the page that says what can be spent and what needs somebody. page.go
 // holds the page, answer.go its first sentence, cash.go the picture of it, needs.go and late.go what
-// deserves a look, setup.go the first steps, board.go the tiles, drawers.go what opens beside them, and copy.go the wording.
+// deserves a look, welcome.go the first view of a new person, setup.go the first steps, board.go the tiles, own.go those of the household, drawers.go what opens beside them, and copy.go the wording.
 package dashboard
 
 import (
@@ -26,7 +26,14 @@ import (
 )
 
 // Commands are what Home does in other areas. Without one, Home links to the page that has it.
-type Commands struct{ Tasks Tasks }
+type Commands struct {
+	Tasks Tasks
+	Start Start
+	// Views and CustomTile are for the tiles that a household put on Home itself. Without them those are
+	// left out.
+	Views      Views
+	CustomTile func(ctx context.Context, memberID, tileID string) design.Tile
+}
 
 // Tasks does to-dos.
 type Tasks interface {
@@ -40,7 +47,11 @@ type home struct {
 	rc      *router.Context
 	data    *design.Data[sheet]
 	changes *design.Data[dashboard.Changes]
-	do      *design.Command
+	views   *design.Data[pinned]
+	// visit records this visit. unvisited says that it could not be recorded.
+	visit     func()
+	unvisited *rx.Signal[bool]
+	do        *design.Command
 }
 
 // sheet is the page and its tiles as they were read together, so that a tile that has just been
@@ -60,7 +71,7 @@ func New(area dashboard.API, others Commands) router.PageFunc {
 	return func(ctx context.Context, rc *router.Context) h.Node {
 		p := &home{area: area, others: others, rc: rc, do: design.NewCommand(ctx)}
 		p.data = design.ReadBy(ctx, func(t *rx.Track) string { return rc.Query(t, design.MemberKey) }, p.read)
-		p.changes = p.readChanges(ctx)
+		p.changes, p.views = p.readChanges(ctx), p.readViews(ctx)
 		// On a phone the bar at the bottom has this button.
 		phone := observers.MatchMedia(ctx, ds.BelowMD)
 		return h.Fragment(
@@ -95,8 +106,19 @@ func (p *home) read(ctx context.Context, member string) (sheet, error) {
 // readChanges reads what changed once this visit is recorded: only then is it known which visit was
 // the one before.
 func (p *home) readChanges(ctx context.Context) *design.Data[dashboard.Changes] {
-	arrived := rx.New(false)
-	design.NewCommand(ctx).Run(design.RunOpts{Do: p.area.Visit, Then: func(kernel.Receipt) { arrived.Set(true) }})
+	arrived, command := rx.New(false), design.NewCommand(ctx)
+	p.unvisited = rx.New(false)
+	p.visit = func() {
+		command.Run(design.RunOpts{
+			Do: func(ctx context.Context) (kernel.Receipt, error) {
+				receipt, err := p.area.Visit(ctx)
+				p.unvisited.Set(err != nil)
+				return receipt, err
+			},
+			Then: func(kernel.Receipt) { arrived.Set(true) },
+		})
+	}
+	p.visit()
 	return design.ReadBy(ctx, arrived.Get, func(ctx context.Context, arrived bool) (dashboard.Changes, error) {
 		if !arrived {
 			return dashboard.Changes{}, nil
@@ -136,10 +158,10 @@ func (p *home) body(ctx context.Context) h.Node {
 	return design.Load(ctx, design.LoadOpts[sheet]{Data: p.data, Lines: 8, View: func(ctx context.Context, page rx.Getter[sheet]) h.Node {
 		empty := func(t *rx.Track) bool { return page(t).Empty }
 		return h.Fragment(
-			h.If(empty, p.welcome),
+			h.IfElse(empty, p.welcome, p.exampleOpen),
 			p.cash(ctx),
 			p.latePayments(ctx),
-			h.If(func(t *rx.Track) bool { return page(t).starting() }, p.setup),
+			h.If(func(t *rx.Track) bool { return page(t).starting() && !empty(t) }, p.setup),
 			h.If(func(t *rx.Track) bool { return !empty(t) }, p.tiles))
 	}})
 }

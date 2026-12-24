@@ -47,7 +47,15 @@ type API interface {
 	// Edit replaces the details of a holding, its shares and what was paid. Purchases with a day keep
 	// theirs, so the difference goes to the shares without one. Fewer shares, or less money, than
 	// those purchases have is ProblemPurchases at "shares" or "paid".
+	//
+	// With another account it moves the holding there as it is, with its sales, and keeps its id. No
+	// balance changes and nothing is booked: dividends stay where the money arrived. The two accounts
+	// need the same currency, else it is ProblemOtherAccount at "account". A holding of the same security
+	// that is there already stays beside it.
 	Edit(ctx context.Context, edit Edit) (kernel.Receipt, error)
+	// PreviewMove says what Edit would do with that other account. It refuses what Edit refuses
+	// about it, and the account the holding is in already.
+	PreviewMove(ctx context.Context, holdingID, accountID string) (Move, error)
 	// Remove deletes a holding with its purchases, for one that was entered by mistake. Its sales and
 	// the transactions of its dividends stay. A sale of it can no longer be taken back.
 	Remove(ctx context.Context, holdingID string) (kernel.Receipt, error)
@@ -83,6 +91,7 @@ type API interface {
 	TakeBack(ctx context.Context, saleID string) (kernel.Receipt, error)
 
 	// RecordIncome books a dividend: an income transaction in the account of a holding, linked to it.
+	// A dividend needs an income category; without one it is refused with ProblemCategory at "category".
 	RecordIncome(ctx context.Context, income Income) (kernel.Receipt, error)
 
 	// PreviewImport reads a table from a broker and says what Import would do. It never guesses: a
@@ -122,6 +131,7 @@ const (
 	ProblemPositive  = "investments.problem.positive"  // zero or less where there must be something
 	ProblemRange     = "investments.problem.range"     // too large, or outside what the field allows
 	ProblemCurrency  = "investments.problem.currency"  // the currency of the account, when it is another one
+	ProblemCategory  = "investments.problem.category"  // a dividend without an income category that exists
 	ProblemFuture    = "investments.problem.future"    // a day after today
 	ProblemOlder     = "investments.problem.older"     // the day of the price on record
 	ProblemPurchases = "investments.problem.purchases" // the Decimal or money.Money the purchases have
@@ -135,7 +145,9 @@ const (
 	ProblemUnclear   = "investments.problem.unclear" // nobody has said in which currency the amounts are
 	ProblemUnknown   = "investments.problem.unknownCurrency"
 	ProblemDecimals  = "investments.problem.decimals" // the currency the amounts were entered in
-	ProblemTable     = "investments.problem.table"    // there is no table, or it is longer than 20,000 lines
+	// ProblemOtherAccount has the currency of the account the holding is in.
+	ProblemOtherAccount = "investments.problem.otherAccount"
+	ProblemTable        = "investments.problem.table" // there is no table, or it is longer than 20,000 lines
 )
 
 // Decimal is an exact number in hundred-millionths: 1.5 is 150000000. It counts shares, which come in
@@ -408,6 +420,11 @@ type Payouts struct {
 	Tenths *int64
 	// Rows are the latest ten, latest first.
 	Rows []Payout
+	// LastCategoryID is the income category of the latest dividend of this holding that still exists,
+	// empty when there is none.
+	LastCategoryID string
+	// Categories are the household's income categories, by name.
+	Categories []Choice
 }
 
 // Payout is one payment and its transaction.

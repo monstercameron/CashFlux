@@ -364,3 +364,55 @@ func TestAnswersOfAnEmptyHousehold(t *testing.T) {
 		}
 	}
 }
+
+// Rent, loans, utilities, paused and cancelled items are not subscriptions, and the monthly total is
+// rounded once at the end rather than per item (#573).
+func TestSubscriptionsAnswer(t *testing.T) {
+	item := func(id, label string, amount money.Money, cadence domain.RecurringCadence) domain.Recurring {
+		return domain.Recurring{ID: id, Label: label, Amount: amount, Cadence: cadence, NextDue: day(4, 9), AccountID: "chk"}
+	}
+	t.Run("rounded once at the end", func(t *testing.T) {
+		h := household(t)
+		kerneltest.Seed(t, h.Fixture, kernel.Recurring,
+			item("a", "Cloud Storage", usd(-1000), domain.CadenceYearly),
+			item("b", "Music Plus", usd(-1000), domain.CadenceYearly),
+			item("c", "News Pass", usd(-1000), domain.CadenceYearly),
+		)
+		h.answers(t, map[string][]Fact{
+			"How many subscriptions do I have?": {{Kind: SaySubscriptions, Count: 3, Amount: usd(250)}},
+		})
+	})
+	t.Run("excludes rent, loans, utilities, paused and cancelled", func(t *testing.T) {
+		h := household(t)
+		kerneltest.Seed(t, h.Fixture, kernel.Categories, domain.Category{ID: "subs", Name: "Subscriptions", Kind: domain.KindExpense})
+		netflix := item("netflix", "Netflix", usd(-1549), domain.CadenceMonthly)
+		netflix.CategoryID = "subs"
+		paused := item("paused", "Spotify", usd(-1099), domain.CadenceMonthly)
+		paused.CategoryID, paused.Paused = "subs", true
+		hulu := item("hulu", "Hulu", usd(-1799), domain.CadenceMonthly)
+		hulu.CategoryID = "subs"
+		kerneltest.Seed(t, h.Fixture, kernel.Recurring,
+			netflix,
+			item("rent", "Rent", usd(-185000), domain.CadenceMonthly),
+			item("car-loan", "Car loan", usd(-39000), domain.CadenceMonthly),
+			paused,
+			hulu,
+		)
+		kerneltest.Seed(t, h.Fixture, kernel.Cancellations, domain.SubscriptionCancellation{ID: "can-hulu", SubName: "Hulu", CancelledOn: day(2, 1)})
+		h.answers(t, map[string][]Fact{
+			"How many subscriptions do I have?": {{Kind: SaySubscriptions, Count: 1, Amount: usd(1549)}},
+		})
+	})
+	t.Run("missing exchange rate is named", func(t *testing.T) {
+		h := household(t)
+		kerneltest.Seed(t, h.Fixture, kernel.Recurring,
+			item("a", "Cloud Storage", usd(-1000), domain.CadenceYearly),
+			item("b", "Music Plus", usd(-1000), domain.CadenceYearly),
+			item("c", "News Pass", usd(-1000), domain.CadenceYearly),
+			item("jp", "Tokyo Cloud", money.New(-1200, "JPY"), domain.CadenceMonthly),
+		)
+		h.answers(t, map[string][]Fact{
+			"what are my subscriptions": {{Kind: SaySubscriptions, Count: 4, Amount: usd(250)}, {Kind: SayMissing, Currencies: []string{"JPY"}}},
+		})
+	})
+}

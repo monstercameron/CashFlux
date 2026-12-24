@@ -9,7 +9,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/goalplan"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
@@ -221,5 +224,54 @@ func TestLeftoverIgnoresNewBudgets(t *testing.T) {
 	}
 	if now := leftover(t, api, ""); now.Found != usd(50000) {
 		t.Errorf("got %+v", now)
+	}
+}
+
+// Moving leftover money to a goal records a contribution on today's date so this month's part is not asked
+// for again (#853).
+func TestLeftoverRecordsGoalContribution(t *testing.T) {
+	f, api := withLeftover(t, 100000)
+	trip := domain.Goal{ID: "trip", Name: "Trip", AccountID: "savings", TargetAmount: usd(500000), CurrentAmount: usd(0),
+		TargetDate: time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)}
+	kerneltest.Seed(t, f, kernel.Goals, trip)
+	now := leftover(t, api, "")
+	if _, err := api.MoveLeftover(t.Context(), budgets.MoveLeftover{Month: now.Month, Amount: now.Amount}); err != nil {
+		t.Fatal(err)
+	}
+	var saved domain.Goal
+	for _, g := range kerneltest.All(t, f, kernel.Goals) {
+		if g.ID == "trip" {
+			saved = g
+		}
+	}
+	if len(saved.Contributions) != 1 {
+		t.Fatalf("contributions = %+v, want 1 entry", saved.Contributions)
+	}
+	c := saved.Contributions[0]
+	if c.AccountID != "savings" || c.Amount != usd(50000) || !dateutil.CalendarDayUTC(c.At).Equal(dateutil.CalendarDayUTC(kerneltest.Now)) || c.ID == "" {
+		t.Errorf("contribution = %+v", c)
+	}
+	plan, err := goalplan.Of(saved, currency.Rates{Base: "USD"}, kerneltest.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plan.Part == nil || *plan.Part != usd(50000) || !plan.Needs.IsZero() {
+		t.Errorf("plan part=%v needs=%v, want part $500 needs $0", plan.Part, plan.Needs)
+	}
+
+	// Also when the goal already has an allocation in that account and a member moves leftover.
+	f2, api2 := withLeftover(t, 100000)
+	kerneltest.Seed(t, f2, kernel.Goals, domain.Goal{
+		ID: "trip", Name: "Trip", AccountID: "savings", TargetAmount: usd(500000), CurrentAmount: usd(0),
+		Allocations: []domain.GoalAllocation{{AccountID: "savings", Amount: usd(10000)}},
+	})
+	now2 := leftover(t, api2, "ana")
+	if _, err := api2.MoveLeftover(t.Context(), budgets.MoveLeftover{MemberID: "ana", Month: now2.Month, Amount: now2.Amount}); err != nil {
+		t.Fatal(err)
+	}
+	for _, g := range kerneltest.All(t, f2, kernel.Goals) {
+		if g.ID == "trip" && (len(g.Contributions) != 1 || g.Contributions[0].ID != "budgets:leftover:2026-02:ana" || g.Contributions[0].Amount != usd(50000)) {
+			t.Errorf("member leftover contribution = %+v", g.Contributions)
+		}
 	}
 }

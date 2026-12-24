@@ -4,6 +4,7 @@ package assistant
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -11,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernelread/aibudget"
@@ -400,16 +402,212 @@ func TestQuestionsAboutARecord(t *testing.T) {
 		if asked.Needs != c.needs {
 			t.Errorf("%s needs %q", about, asked.Needs)
 		}
-		named := itemsOf(must(h.Preview(t.Context(), about+"-a", c.needs))(t).Sends)
+		preview := must(h.Preview(t.Context(), about+"-a", c.needs))(t)
+		named := itemsOf(preview.Sends)
+		stays := itemsOf(preview.Stays)
 		if (named[ItemLimits] == 1) != (about == AboutCredit) || (named[ItemRules] == 1) != (about == AboutRules) {
 			t.Errorf("%s: %+v does not name what goes along", about, named)
 		}
+		if _, ok := named[ItemOwn]; !ok {
+			t.Errorf("%s: preview sends %+v missing ItemOwn", about, named)
+		}
+		_, memSent := named[ItemMemory]
+		_, memStays := stays[ItemMemory]
+		if memSent != (c.needs == Detail) || memStays != (c.needs == Totals) {
+			t.Errorf("%s (%s): memory sends=%v stays=%v", about, c.needs, memSent, memStays)
+		}
 		h.send(t, about+"-a", c.needs)
-		if last := h.service.asked[len(h.service.asked)-1]; !strings.Contains(last.Data, c.has) || !strings.Contains(last.Rules, "Be brief.") || !strings.Contains(last.Data, "We have a dog.") {
+		last := h.service.asked[len(h.service.asked)-1]
+		if !strings.Contains(last.Data, c.has) || !strings.Contains(last.Rules, "Be brief.") {
 			t.Errorf("%s: %s", about, last.Data)
 		}
+		if hasFact := strings.Contains(last.Data, "We have a dog."); hasFact != (c.needs == Detail) {
+			t.Errorf("%s (%s): remembered fact sent=%v, want %v", about, c.needs, hasFact, c.needs == Detail)
+		}
 	}
-	if _, ok := itemsOf(must(h.Preview(t.Context(), "c-rules", Totals))(t).Sends)[ItemOwn]; !ok {
+	preview := must(h.Preview(t.Context(), "c-rules", Totals))(t)
+	if _, ok := itemsOf(preview.Sends)[ItemOwn]; !ok {
 		t.Error("the person's own instructions go along, and are not named")
+	}
+	if _, ok := itemsOf(preview.Sends)[ItemMemory]; ok {
+		t.Error("remembered facts are named as sent under Totals")
+	}
+	if _, ok := itemsOf(preview.Stays)[ItemMemory]; !ok {
+		t.Error("remembered facts stay on the device under Totals, and are not named")
+	}
+}
+
+func TestRememberedFactsStayOutOfTotalsAndReturnWithDetail(t *testing.T) {
+	h := household(t)
+	h.value(t, kernel.SettingValues, keyMemory, `{"facts":["We have a dog named Rex."]}`)
+
+	// Turn 1 under Detail: remembered fact goes along and the answer repeats it.
+	h.put(t, "c", "q1", unknownQuestion)
+	h.service.answer = says("Since you have a dog named Rex, set money aside for vet visits.")
+	h.send(t, "q1-a", Detail)
+	if raw, err := json.Marshal(h.service.asked[0]); err != nil || !strings.Contains(string(raw), "We have a dog named Rex.") {
+		t.Fatalf("Detail request omitted remembered fact: %v %s", err, raw)
+	}
+
+	// Switch to Totals: the remembered fact appears nowhere in the whole request,
+	// not in Data, not in Rules, and not through earlier Detail answers.
+	must(h.Allow(t.Context(), "c", Totals))(t)
+	h.put(t, "c", "q2", unknownQuestion)
+	pTotals := must(h.Preview(t.Context(), "q2-a", Totals))(t)
+	if _, sent := itemsOf(pTotals.Sends)[ItemMemory]; sent {
+		t.Errorf("Totals preview claimed remembered facts are sent: %+v", pTotals.Sends)
+	}
+	if _, stays := itemsOf(pTotals.Stays)[ItemMemory]; !stays {
+		t.Errorf("Totals preview did not list remembered facts as staying: %+v", pTotals.Stays)
+	}
+	h.service.answer = says("Totals only answer.")
+	h.send(t, "q2-a", Totals)
+	rawTotals, err := json.Marshal(h.service.asked[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, secret := range []string{"We have a dog named Rex.", "Rex", "vet visits"} {
+		if strings.Contains(string(rawTotals), secret) {
+			t.Errorf("Totals request contained %q:\n%s", secret, rawTotals)
+		}
+	}
+
+	// Switch back to Detail: remembered facts are sent again and named in Preview.Sends.
+	must(h.Allow(t.Context(), "c", Detail))(t)
+	h.put(t, "c", "q3", unknownQuestion)
+	pDetail := must(h.Preview(t.Context(), "q3-a", Detail))(t)
+	if _, sent := itemsOf(pDetail.Sends)[ItemMemory]; !sent {
+		t.Errorf("Detail preview omitted remembered facts from Sends: %+v", pDetail.Sends)
+	}
+	if _, stays := itemsOf(pDetail.Stays)[ItemMemory]; stays {
+		t.Errorf("Detail preview listed remembered facts under Stays: %+v", pDetail.Stays)
+	}
+	h.service.answer = says("Back in Detail.")
+	h.send(t, "q3-a", Detail)
+	if raw, err := json.Marshal(h.service.asked[2]); err != nil || !strings.Contains(string(raw), "We have a dog named Rex.") {
+		t.Fatalf("Detail request after switching back omitted remembered fact: %v %s", err, raw)
+	}
+}
+
+func TestPreviewMatchesOwnInstructionsAndMemoryInAllFourCases(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		instructions string
+		memory       string
+		hasInstr     bool
+		hasFacts     bool
+	}{
+		{"none", "", "", false, false},
+		{"instructions_only", "Be brief.", "", true, false},
+		{"facts_only", "", `{"facts":["We have a dog."]}`, false, true},
+		{"both", "Be brief.", `{"facts":["We have a dog."]}`, true, true},
+	} {
+		for _, share := range []Share{Totals, Detail} {
+			t.Run(tc.name+"/"+string(share), func(t *testing.T) {
+				h := household(t)
+				if tc.instructions != "" {
+					h.value(t, kernel.SettingValues, keyInstructions, tc.instructions)
+				}
+				if tc.memory != "" {
+					h.value(t, kernel.SettingValues, keyMemory, tc.memory)
+				}
+				h.put(t, "c", "q", unknownQuestion)
+				p := must(h.Preview(t.Context(), "q-a", share))(t)
+				sends, stays := itemsOf(p.Sends), itemsOf(p.Stays)
+
+				_, ownSent := sends[ItemOwn]
+				_, ownStays := stays[ItemOwn]
+				_, memSent := sends[ItemMemory]
+				_, memStays := stays[ItemMemory]
+
+				wantMemSent := tc.hasFacts && share == Detail
+				wantMemStays := tc.hasFacts && share == Totals
+				if ownSent != tc.hasInstr || ownStays {
+					t.Errorf("ItemOwn sends=%v stays=%v, want sends=%v stays=false", ownSent, ownStays, tc.hasInstr)
+				}
+				if memSent != wantMemSent || memStays != wantMemStays {
+					t.Errorf("ItemMemory sends=%v stays=%v, want sends=%v stays=%v", memSent, memStays, wantMemSent, wantMemStays)
+				}
+
+				h.service.answer = says("Ok.")
+				h.send(t, "q-a", share)
+				req := h.service.asked[0]
+				raw, err := json.Marshal(req)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if gotInstr := strings.Contains(req.Rules, "Be brief."); gotInstr != ownSent {
+					t.Errorf("request Rules has instructions=%v, preview ItemOwn sends=%v", gotInstr, ownSent)
+				}
+				if gotFact := strings.Contains(string(raw), "We have a dog."); gotFact != memSent {
+					t.Errorf("request has remembered fact=%v, preview ItemMemory sends=%v", gotFact, memSent)
+				}
+			})
+		}
+	}
+}
+
+func TestTotalsOnlyResendsVerifiedTotalsAnswers(t *testing.T) {
+	h := household(t)
+	h.do(t, func(tx *kernel.Tx) error {
+		return kernel.Put(tx, kernel.Conversations, domain.Conversation{
+			ID: "c", Title: "History", CreatedAt: day(3, 18), UpdatedAt: day(3, 18),
+			ConversationDetails: domain.ConversationDetails{Share: string(Totals), Service: "openai"},
+			Messages: []domain.ChatMessage{
+				{ID: "u0", Role: "user", Text: "Earlier question", CreatedAt: day(3, 18), MessageDetails: domain.MessageDetails{By: string(ByPerson)}},
+				// Pre-change Totals service answer: WithoutDetail is false because remembered facts could have been sent.
+				{ID: "old-totals", Role: "assistant", Text: "Old totals answer naming Rex.", CreatedAt: day(3, 18),
+					MessageDetails: domain.MessageDetails{By: string(ByService), Saw: string(Totals),
+						Request: &domain.AIRequest{Service: "OpenAI", At: day(3, 18)}}},
+				// Legacy service answer from today's app (no By, no Request, has Tokens).
+				{ID: "legacy-service", Role: "assistant", Text: "Legacy service answer naming Rex.", Tokens: 42, CreatedAt: day(3, 18)},
+				// Legacy untagged plain-text answer from today's app (no By, no Tokens, no Says).
+				{ID: "legacy-plain", Role: "assistant", Text: "Legacy untagged answer naming Rex.", CreatedAt: day(3, 18)},
+			},
+		})
+	})
+
+	// Send a post-change Totals answer (records WithoutDetail: true) and an aggregate device answer.
+	h.put(t, "c", "q1", unknownQuestion)
+	h.service.answer = says("Safe post-change totals answer.")
+	h.send(t, "q1-a", Totals)
+	h.put(t, "c", "q2", "what is our net worth")
+
+	// The person still sees every earlier answer in the conversation.
+	conv := must(h.Conversation(t.Context(), "c"))(t)
+	var visible strings.Builder
+	for _, m := range conv.Messages {
+		visible.WriteString(m.Text)
+		visible.WriteByte('\n')
+	}
+	for _, kept := range []string{"Old totals answer naming Rex.", "Legacy service answer naming Rex.", "Legacy untagged answer naming Rex.", "Safe post-change totals answer."} {
+		if !strings.Contains(visible.String(), kept) {
+			t.Errorf("conversation hid earlier answer %q from the person", kept)
+		}
+	}
+
+	// Ask another question under Totals: only the verified post-change Totals answer and aggregate device answer go along.
+	h.put(t, "c", "q3", unknownQuestion)
+	preview := must(h.Preview(t.Context(), "q3-a", Totals))(t)
+	h.service.answer = says("Final.")
+	h.send(t, "q3-a", Totals)
+	req := h.service.asked[1]
+	raw, err := json.Marshal(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload := string(raw)
+	for _, blocked := range []string{"Old totals answer", "Legacy service answer", "Legacy untagged answer", "Rex"} {
+		if strings.Contains(payload, blocked) {
+			t.Errorf("Totals request re-sent unverified earlier answer %q:\n%s", blocked, payload)
+		}
+	}
+	for _, want := range []string{"Safe post-change totals answer.", string(SayWorth)} {
+		if !strings.Contains(payload, want) {
+			t.Errorf("Totals request omitted verified earlier answer %q:\n%s", want, payload)
+		}
+	}
+	if gotTalk := itemsOf(preview.Sends)[ItemTalk]; gotTalk != len(req.Turns)-1 {
+		t.Errorf("preview ItemTalk = %d, want %d (earlier turns sent)", gotTalk, len(req.Turns)-1)
 	}
 }

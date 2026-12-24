@@ -14,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernelread/saving"
 	"github.com/monstercameron/CashFlux/internal/lookback"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/recurringview"
 	"github.com/monstercameron/CashFlux/internal/safespend"
 	"github.com/monstercameron/CashFlux/internal/subscriptions"
 )
@@ -450,16 +451,21 @@ func (b *books) saySubscriptions() (answer, error) {
 	var each []dues.Due
 	var out answer
 	for _, item := range list {
-		month, _, err := b.Worth(item.Amount, item.Cadence)
+		_, year, err := b.Worth(item.Amount, item.Cadence)
 		if err != nil {
 			return answer{}, err
 		}
-		each = append(each, dues.Due{Amount: item.Amount, Value: month})
+		each = append(each, dues.Due{Amount: item.Amount, Value: year})
 	}
-	_, total, err := b.Sums(each)
+	_, yearly, err := b.Sums(each)
 	if err != nil {
 		return answer{}, err
 	}
+	monthly, err := recurringview.Monthly(yearly.Amount)
+	if err != nil {
+		return answer{}, err
+	}
+	total := kernel.Total{Amount: monthly, Missing: yearly.Missing}
 	out.say(Fact{Kind: SaySubscriptions, Count: len(list), Amount: total.Amount}, total)
 	out.figure(FigureSubscriptions, "", total, OfBills, "", lookback.Period{})
 	out.figures[0].Says.Count = len(list)

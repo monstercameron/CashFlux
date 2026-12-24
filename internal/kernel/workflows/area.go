@@ -61,6 +61,10 @@ func (a area) Page(ctx context.Context) (Page, error) {
 		})
 		for _, w := range flows {
 			row := v.row(w, known)
+			if row.Damaged {
+				page.Damaged = append(page.Damaged, row)
+				continue
+			}
 			if !w.Enabled {
 				page.Off = append(page.Off, row)
 				continue
@@ -95,17 +99,8 @@ func (a area) Workflow(ctx context.Context, id string) (Details, error) {
 		if !ok {
 			return Details{}, fmt.Errorf("workflow %q: %w", id, kernel.ErrNotFound)
 		}
-		d, err := readDesk(v.r, v.now, v.today)
+		out, err := v.details(w)
 		if err != nil {
-			return Details{}, err
-		}
-		out := Details{Row: v.row(w, d.known), Today: v.today, Draft: d.draft(w)}
-		out.Names = v.names(out.Draft.Actions...)
-		if out.Draft.Only != nil {
-			figure := d.words.figures[out.Draft.Only.Name]
-			out.CompareAs = &figure
-		}
-		if out.Now, err = v.try(w, d.known); err != nil {
 			return out, err
 		}
 		for _, run := range v.runs {
@@ -121,6 +116,25 @@ func (a area) Workflow(ctx context.Context, id string) (Details, error) {
 		return out, nil
 	})
 	out.CanEdit = a.canEdit()
+	return out, err
+}
+
+// details returns a workflow without its runs.
+func (v view) details(w workflow.Workflow) (Details, error) {
+	if w.Damaged() {
+		return Details{Row: v.row(w, names{}), Today: v.today}, nil
+	}
+	d, err := readDesk(v.r, v.now, v.today)
+	if err != nil {
+		return Details{}, err
+	}
+	out := Details{Row: v.row(w, d.known), Today: v.today, Draft: d.draft(w)}
+	out.Names = v.names(out.Draft.Actions...)
+	if out.Draft.Only != nil {
+		figure := d.words.figures[out.Draft.Only.Name]
+		out.CompareAs = &figure
+	}
+	out.Now, err = v.try(w, d.known)
 	return out, err
 }
 
@@ -170,6 +184,9 @@ func (a area) Form(ctx context.Context, seed Seed) (Form, error) {
 			if !ok {
 				return out, fmt.Errorf("workflow %q: %w", seed.WorkflowID, kernel.ErrNotFound)
 			}
+			if err := readable(w); err != nil {
+				return out, err
+			}
 			out.Draft = d.draft(w)
 			if w.ID == RoundUpID {
 				out.Stamp, err = stampRoundUp(p)
@@ -194,7 +211,7 @@ func (v view) start(d desk, seed Seed, ready []string) (Draft, error) {
 	switch {
 	case seed.CopyID != "":
 		w, ok := v.flow(seed.CopyID)
-		if !ok || isMonthly(w.ID) {
+		if !ok || isMonthly(w.ID) || w.Damaged() {
 			return Draft{}, fmt.Errorf("copy workflow %q: %w", seed.CopyID, kernel.ErrNotFound)
 		}
 		out := d.draft(w)
@@ -267,7 +284,10 @@ func (a area) Try(ctx context.Context, draft Draft) (Run, error) {
 			_, problems = d.roundUp(draft, p)
 		} else {
 			before, _ := v.flow(draft.ID)
-			w, problems = d.record(draft, before)
+			if w, problems = d.record(draft, before); before.Damaged() {
+				problems = kernel.Problems{}
+				problems.Add("id", ProblemDamaged)
+			}
 		}
 		if found := listed(problems); len(found) > 0 {
 			return failed(found), nil
@@ -371,7 +391,7 @@ func (a area) Edit(ctx context.Context, edit Edit) (kernel.Receipt, error) {
 			return refused("id", ProblemElsewhere)
 		}
 		before, err := kernel.RequireStamp(tx, kernel.Workflows, edit.ID, edit.Stamp)
-		if err != nil {
+		if err := cmp.Or(readable(before), err); err != nil {
 			return err
 		}
 		d, err := readDesk(tx, tx.Now(), tx.Today())
@@ -396,7 +416,7 @@ func (a area) SetOn(ctx context.Context, id string, on bool) (kernel.Receipt, er
 			return setMonthlyOn(tx, id, on)
 		}
 		w, err := kernel.Require(tx, kernel.Workflows, id)
-		if err != nil || w.Enabled == on {
+		if err := cmp.Or(err, readable(w)); err != nil || w.Enabled == on {
 			return err
 		}
 		if w.Enabled = on; on {
@@ -435,7 +455,7 @@ func (a area) Run(ctx context.Context, workflowID, pressID string) (Ran, error) 
 	var out Ran
 	receipt, err := a.s.do(ctx, "run", kernel.EditRecords, func(tx *kernel.Tx) error {
 		w, err := readFlow(tx, workflowID, tx.Today())
-		if err != nil {
+		if err := cmp.Or(err, readable(w)); err != nil {
 			return err
 		}
 		switch {

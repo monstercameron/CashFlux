@@ -26,12 +26,15 @@ var (
 )
 
 // showAppLockSetup opens the FlipPanel passcode-setup modal. When the user
-// enables the lock, onDone is called so callers can refresh their view.
+// enables the lock, onDone is called so callers can refresh their view. A passcode that is there
+// already is asked for first.
 func showAppLockSetup(onDone func()) {
-	appLockOnDone = onDone
-	if appLockSetupMounted {
-		appLockSetupHandle.Set(true)
-	}
+	confirmPasscode(uistate.T("applock.confirmChange"), func() {
+		appLockOnDone = onDone
+		if appLockSetupMounted {
+			appLockSetupHandle.Set(true)
+		}
+	})
 }
 
 // AppLockSetupHost is the singleton shell-root FlipPanel for setting or

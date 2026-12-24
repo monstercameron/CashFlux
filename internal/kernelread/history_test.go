@@ -11,6 +11,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/repay"
 )
 
 func TestWasAdded(t *testing.T) {
@@ -65,5 +66,27 @@ func TestWasAdded(t *testing.T) {
 	f.Store.Write(t, kernel.History.Table(), "damaged", "no record")
 	if _, err := kernel.Query(t.Context(), f.Kernel, func(r kernel.Reader) (map[string]bool, error) { return kernelread.WasAdded(r, "events", "gone") }); err == nil {
 		t.Error("a history that cannot be read is not an error")
+	}
+}
+
+// Whoever judges a payment day hears which bookings somebody undid, and only those.
+func TestPayableKnowsWhatWasTakenBack(t *testing.T) {
+	f := seeded(t)
+	receipt, err := f.Do(t.Context(), kernel.Command{Name: "test.book", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+		return kernel.SetValue(tx, kernel.Values, bills.BookedKey("gym", day(5)), "1")
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Kernel.Undo(t.Context(), receipt); err != nil {
+		t.Fatal(err)
+	}
+	household := read(t, f, func(r kernel.Reader) (repay.Household, error) { return kernelread.Payable(r, f.Now()) })
+	for id, days := range map[string]map[int]bool{"gym": {5: true, 6: false}, "rent": {5: false}} {
+		for d, want := range days {
+			if got, err := household.TakenBack(id, day(d)); err != nil || got != want {
+				t.Errorf("%s on day %d: %v, %v", id, d, got, err)
+			}
+		}
 	}
 }

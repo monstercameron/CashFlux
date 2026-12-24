@@ -99,6 +99,12 @@ type Plan struct {
 	// that failed, so that the rest may be out of date.
 	Checked   time.Time
 	Reachable bool
+	// CanSubscribe means that the server this device is connected to says that somebody can pay on it:
+	// its version answer has billingEnabled and names a payment provider. It is false in every other
+	// case: no server, billing off, not asked, or no answer to the last question. Only when it is true
+	// may a page name a price of Cloud, a trial or a way to subscribe. It says nothing about State:
+	// whoever has a subscription keeps it.
+	CanSubscribe bool
 }
 
 // PlanState is where a subscription stands.
@@ -204,15 +210,16 @@ const (
 // Lock protects the data on this device with a passcode, and keeps the sign-ins of accounts.
 type Lock interface {
 	LockStatus(ctx context.Context) (LockStatus, error)
-	// SetPasscode encrypts the data on this device. Old is ignored while there is no lock, and refused
-	// with ProblemPasscode at "old" otherwise. ProblemWeak at "new" refuses fewer than 4 characters,
+	// SetPasscode encrypts the data on this device. Old is ignored unless LockStatus.NeedsOld, and then
+	// refused with ProblemPasscode at "old". ProblemWeak at "new" refuses fewer than 4 characters,
 	// one character repeated and rows such as 1234; ProblemHint at "hint" a hint that holds the
 	// passcode. Minutes, sign-ins and sync stay.
 	SetPasscode(ctx context.Context, draft PasscodeDraft) error
 	// SetHint changes the hint alone. It is refused as in SetPasscode.
 	SetHint(ctx context.Context, hint string) error
-	// SetLockMinutes takes one of LockMinutes. With 0 CashFlux locks only when it is closed.
-	SetLockMinutes(ctx context.Context, minutes int) error
+	// SetLockMinutes takes one of LockMinutes. With 0 CashFlux locks only when it is closed. When it then
+	// LocksLater than now, the passcode is needed as for RemoveLock.
+	SetLockMinutes(ctx context.Context, minutes int, passcode string) error
 	// SetDeviceUnlock lets the device's own lock, such as a fingerprint, open CashFlux. It is refused
 	// with ProblemDeviceUnlock when the device cannot or the person stopped it.
 	SetDeviceUnlock(ctx context.Context, on bool) error
@@ -235,11 +242,23 @@ type Lock interface {
 // LockMinutes are the choices for SetLockMinutes.
 func LockMinutes() []int { return []int{0, 1, 5, 15, 30, 60} }
 
+// LocksLater reports whether CashFlux stays open for longer with the minutes to than with those from.
+func LocksLater(from, to int) bool { return from != 0 && (to == 0 || to > from) }
+
 // LockStatus is the section about the lock.
 type LockStatus struct {
-	On      bool
-	Minutes int
-	Hint    string
+	On bool
+	// Paused is a lock that a person has paused in an early version, whose passcode never closed what is
+	// saved here. Then On is false and CashFlux asks for nothing. SetPasscode turns the lock on again.
+	Paused bool
+	// NeedsOld is whether SetPasscode needs the old passcode. With a paused lock that is so only when
+	// sign-ins or the key of the AI service were saved under it.
+	NeedsOld bool
+	// ClosedSignIns and ClosedAIKey are what a paused lock has closed with a passcode that nobody has
+	// typed since. PasscodeDraft.Forgot gives them up.
+	ClosedSignIns, ClosedAIKey bool
+	Minutes                    int
+	Hint                       string
 	// DeviceUnlock is whether the device's own lock opens CashFlux, CanDeviceUnlock whether it could.
 	DeviceUnlock, CanDeviceUnlock bool
 	// Syncing means that sync is on and would stop with the lock.
@@ -253,7 +272,12 @@ type LockStatus struct {
 }
 
 // PasscodeDraft is a passcode as filled in on a form.
-type PasscodeDraft struct{ Old, New, Hint string }
+type PasscodeDraft struct {
+	Old, New, Hint string
+	// Forgot sets the passcode of a paused lock without the old one. ClosedSignIns and ClosedAIKey of
+	// LockStatus are deleted in the same step, and nobody can bring them back. Otherwise it does nothing.
+	Forgot bool
+}
 
 // SavedSignIn is how to sign in at a bank. HasPassword stands in for the password.
 type SavedSignIn struct {
@@ -276,6 +300,9 @@ const (
 	ProblemTooLarge        = "settings.problem.tooLarge" // its argument is the largest size in MB, an int
 	ProblemNoRoom          = "settings.problem.noRoom"
 	ProblemOpen            = "settings.problem.open"
+	ProblemFileMembers     = "settings.problem.fileMembers"
+	ProblemCopyMembers     = "settings.problem.copyMembers"
+	ProblemSampleMembers   = "settings.problem.sampleMembers"
 	ProblemOtherName       = "settings.problem.otherName"
 	ProblemOff             = "settings.problem.off"
 	ProblemAnswer          = "settings.problem.answer"

@@ -5,7 +5,6 @@ package recurring
 import (
 	"time"
 
-	"github.com/monstercameron/CashFlux/internal/billmatch"
 	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/cancelwatch"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -42,13 +41,9 @@ func scheduled(r kernel.Reader, id string) (domain.Recurring, error) {
 	return kernelread.ByDay(cancelwatch.Mark([]domain.Recurring{item}, cancelled)[0]), nil
 }
 
-// onlyMarked reports whether a due date is dealt with because somebody said so, and for no other reason.
-func (d dates) onlyMarked(itemID string, due time.Time) (bool, error) {
-	_, marked := d.Marked[domain.OccurrenceKey(bills.RecurringBill(itemID), due)]
-	_, matched := d.Matched[billmatch.Key(itemID, due)]
-	if !marked || matched {
-		return false, nil
-	}
-	booked, err := d.Booked(itemID, due)
-	return !booked, err
+// marked reports whether a due date is on the list of those that are paid or skipped. What the app books is on
+// it too.
+func (d dates) marked(itemID string, due time.Time) bool {
+	_, ok := d.Marked[domain.OccurrenceKey(bills.RecurringBill(itemID), due)]
+	return ok
 }

@@ -343,7 +343,7 @@ func grpcBridgeOriginAllowed(r *http.Request, cfg Config) bool {
 		return false
 	}
 	origin := strings.TrimSpace(r.Header.Get("Origin"))
-	return allowedOrigin(origin, cfg.AppOrigin) || sameRequestOrigin(origin, r)
+	return allowedOrigin(origin, cfg.AppOrigin) || sameRequestOrigin(origin, r, cfg)
 }
 
 func grpcTokenValidator(cfg Config, store *Store) TokenValidator {

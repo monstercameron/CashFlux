@@ -48,7 +48,10 @@ func (d *Device) erase() error {
 	if err != nil {
 		return err
 	}
-	gone := map[string]string{booksKey: "", copiesKey: "", stateKey: "", datasetKey: ""}
+	gone := map[string]string{
+		booksKey: "", copiesKey: "", stateKey: "", datasetKey: "",
+		activeIdentityKey: "", memberPINsKey: "",
+	}
 	for _, book := range books.Workspaces {
 		gone[bookPrefix+book.ID] = ""
 	}

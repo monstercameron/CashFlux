@@ -34,6 +34,7 @@ func init() {
 		"workflows.problem.keep":             "Enter zero or more as the amount to keep.",
 		"workflows.problem.step":             "Choose what to round up to.",
 		"workflows.problem.ready":            "This ready-made workflow is not available, or you have it already.",
+		"workflows.problem.damaged":          "The way it was saved is damaged, so it can't be shown or changed. You can only delete it.",
 		"workflows.problem.elsewhere":        "Change this one on the Accounts page.",
 		"workflows.problem.off":              "Turn the workflow on first.",
 		"workflows.problem.noTransactions":   "No transaction so far would have started this workflow.",

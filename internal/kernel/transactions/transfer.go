@@ -227,6 +227,9 @@ func (s service) EndTransfer(ctx context.Context, transaction Ref) (kernel.Recei
 			return err
 		}
 		for _, t := range b.withSides(rows) {
+			if !t.IsTransfer() {
+				continue // it is a payment already, and keeps its category
+			}
 			// Looked at, because somebody just said that these two do not belong together.
 			t.TransferAccountID, t.TransferGroupID, t.CategoryID, t.Reviewed = "", "", "", true
 			if err := kernel.Put(tx, kernel.Transactions, t); err != nil {

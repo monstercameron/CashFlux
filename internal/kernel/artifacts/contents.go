@@ -187,6 +187,7 @@ func (s *service) Contents(ctx context.Context, fileID string) (Contents, error)
 	out := handedOut(file.Artifact, found)
 	if kindOf(file.Artifact) == Picture && docfile.IsSVG(out.Data) {
 		out.MIME = docfile.SVG // a drawing that an earlier version took; design.FileView knows how to show it
+		out.CanShow = true
 	}
 	return out, nil
 }

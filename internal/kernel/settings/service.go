@@ -29,7 +29,15 @@ type Host interface {
 	// Ask sends one question to the AI service, lets it search the web, and returns the text of its
 	// answer. It fails as LookUp does.
 	Ask(ctx context.Context, question string) (string, error)
+	// Guard gives the Host the rule about who may put a household with other members in place of one that
+	// is there. It is asked before anything is kept or replaced. Without one everybody may.
+	Guard(rule Guard)
 }
+
+// Guard decides whether whoever uses the app may replace a workspace with the members before by one with
+// those after. open says that it is the open one; another one is judged by its own members. It fails when
+// they may only look there.
+type Guard func(open bool, before, after []domain.Member) (may bool, err error)
 
 type service struct {
 	Host

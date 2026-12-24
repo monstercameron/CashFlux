@@ -45,7 +45,11 @@ func daysOf(at Time, today time.Time) days {
 	case AllDays:
 		return days{}
 	case Days:
-		return days{day(at.From, time.Time{}), day(at.To, time.Time{})}
+		from, to := day(at.From, time.Time{}), day(at.To, time.Time{})
+		if !from.IsZero() && !to.IsZero() && to.Before(from) {
+			from, to = to, from // the same days, whichever was said first
+		}
+		return days{from, to}
 	default:
 		return month(today, 0)
 	}

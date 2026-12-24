@@ -108,12 +108,5 @@ func (b *books) shownValue(h hit, f *filter) (int64, bool, error) {
 // lacksCategory reports that a payment, or a part of a split one, is in no category or in one that is
 // gone. Transfers and corrections are not asked for one.
 func (b *books) lacksCategory(t domain.Transaction) bool {
-	if t.IsTransfer() || t.IsBalanceCheckpoint() {
-		return false
-	}
-	missing := func(id string) bool { _, ok := b.category[id]; return !ok }
-	if t.HasSplits() {
-		return slices.ContainsFunc(t.Splits, func(part domain.CategorySplit) bool { return missing(part.CategoryID) })
-	}
-	return missing(t.CategoryID)
+	return t.NeedsCategory(func(id string) bool { return b.categoryInUse(id) != "" })
 }

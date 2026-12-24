@@ -171,18 +171,17 @@ func (f *filter) grouped(hits []hit) []bunch {
 	switch f.view.By {
 	case ByCategory:
 		return f.largest(hits, func(h hit) []hit { return f.b.perCategory(h) }, func(h hit) (string, string) {
-			id := h.entry.Lines[0].CategoryID
-			if c, ok := f.b.category[id]; ok && !h.IsTransfer() {
+			if c, ok := f.b.category[h.entry.Lines[0].CategoryID]; ok && !h.IsTransfer() {
 				return c.ID, c.Name
 			}
-			return None, ""
+			return nameless(h), ""
 		})
 	case ByShop:
 		return f.largest(hits, alone, func(h hit) (string, string) {
 			if name := f.b.payee(h.Transaction); name != "" && !h.IsTransfer() {
 				return strings.ToLower(name), name
 			}
-			return None, ""
+			return nameless(h), ""
 		})
 	case ByAccount:
 		return f.largest(hits, alone, func(h hit) (string, string) { return h.AccountID, f.b.account[h.AccountID].Name })
@@ -194,6 +193,19 @@ func (f *filter) grouped(hits []hit) []bunch {
 }
 
 func alone(h hit) []hit { return []hit{h} }
+
+// nameless is the group of what has no category or shop. Transfers and corrections stand apart, so that
+// nobody looks for something that is missing there.
+func nameless(h hit) string {
+	switch flowOf(h.Transaction) {
+	case Moved:
+		return GroupTransfers
+	case Correction:
+		return GroupCorrections
+	default:
+		return None
+	}
+}
 
 // perCategory takes a split apart, so that each part stands in its own category.
 func (b *books) perCategory(h hit) []hit {

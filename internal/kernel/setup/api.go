@@ -4,8 +4,8 @@
 // can say what a household can spend, and which of it is known.
 //
 // The setup asks and other areas store: an account is added with accounts.Add, pay and bills with
-// recurring.Add, people with the household's own command. This area only keeps the currency and which
-// steps somebody passed over.
+// recurring.Add, people with the household's own command. This area only keeps the currency, which
+// steps somebody passed over, and the categories a new household can start with.
 package setup
 
 import (
@@ -35,6 +35,14 @@ type API interface {
 	// done or skipped already is left as it is. It is refused with ProblemStep for a step that is not in
 	// Page.Steps. It needs the right to edit records.
 	Skip(ctx context.Context, step Step) (kernel.Receipt, error)
+	// AddCategories adds what somebody picked from Page.Starters, under the names they gave it, in one
+	// commit that can be undone. A name that a category has already, wherever that is and without regard
+	// to case and spaces, is not added again. Once a category of the set is there, whatever it is called
+	// by now, nothing is added, so doing it twice changes nothing.
+	// It is refused with ProblemNoCategory when nothing is picked and with ProblemStarter for a Key that
+	// is not in the set or is there twice. An empty name is refused with ProblemCategoryName and one that
+	// is given twice with ProblemCategoryTwice, both at the Key. It needs the right to edit records.
+	AddCategories(ctx context.Context, picked []Starter) (kernel.Receipt, error)
 	// StartOwn removes the sample household with everything that was added to it, in one commit that can
 	// be undone, and leaves an empty household without a member. The preferences of the device stay.
 	// mark is the Mark of Page.Own as the person was told: when something else is theirs by now, it is
@@ -107,6 +115,9 @@ type Page struct {
 	// entered elsewhere, the soonest due first. Paused ones are left out.
 	Pay   []Regular
 	Bills []Regular
+	// Starters are the categories to offer, all of them to be picked at first. There are none once the
+	// household has a category, and none for a member who may only look.
+	Starters []Starter
 	// People are the members, in the order of the household page. The one that every new household
 	// starts with is not among them until somebody has given them a name.
 	People []Person
@@ -149,6 +160,10 @@ const (
 	Bills Step = "bills"
 	// Pay is done when Page.Pay has an item.
 	Pay Step = "pay"
+	// Categories is done when there is a category. It counts as skipped in a household without one that
+	// has transactions, budgets or rules: that is in use, was brought along or came from another device,
+	// and nobody is asked there. The step can still be opened.
+	Categories Step = "categories"
 	// People is done with the second member. Somebody who lives alone skips it.
 	People Step = "people"
 )
@@ -157,10 +172,10 @@ const (
 type StepState struct {
 	Step Step
 	Done bool
-	// Skipped is set when somebody passed over the step and it is not done.
+	// Skipped is set when somebody passed over the step, or nobody is to be asked, and it is not done.
 	Skipped bool
-	// Count is how many there are: accounts in use, items of Page.Pay or Page.Bills, or members. It is
-	// zero for Currency.
+	// Count is how many there are: accounts in use, items of Page.Pay or Page.Bills, categories, or
+	// members. It is zero for Currency.
 	Count int
 }
 
@@ -216,6 +231,15 @@ type Regular struct {
 	Every Rhythm
 }
 
+// Starter is a category to offer to a household that has none.
+type Starter struct {
+	// Key says which one it is, whatever name it gets.
+	Key  string
+	Name string
+	// Income says that it is for money that comes in. AddCategories goes by the Key and not by this.
+	Income bool
+}
+
 // Person is a member of the household.
 type Person struct {
 	ID   string
@@ -228,6 +252,10 @@ const (
 	ProblemCurrencyFixed = "setup.problem.currencyFixed"
 	ProblemWeekStart     = "setup.problem.weekStart"
 	ProblemStep          = "setup.problem.step"
+	ProblemNoCategory    = "setup.problem.noCategory"
+	ProblemStarter       = "setup.problem.starter"
+	ProblemCategoryName  = "setup.problem.categoryName"
+	ProblemCategoryTwice = "setup.problem.categoryTwice" // with the name
 	ProblemOwn           = "setup.problem.own"
 	ProblemNoSample      = "setup.problem.noSample"
 	ProblemNotEmpty      = "setup.problem.notEmpty"

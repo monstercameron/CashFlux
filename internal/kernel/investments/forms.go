@@ -59,10 +59,38 @@ type Draft struct {
 // Edit is a changed holding. The fields are those of Draft.
 type Edit struct {
 	HoldingID string
+	// AccountID is where the holding belongs, "account". Empty leaves it where it is.
+	AccountID string
 	Details
 	Shares Decimal
 	Paid   *money.Money
 	Stamp  kernel.Stamp
+}
+
+// Move is what happens to two accounts when a holding goes from one to the other. The balances stay as they
+// are: when the shares really went to another broker, somebody has to enter new ones.
+type Move struct {
+	From, To MoveSide
+	// Sales is how many recorded sales of the holding move with it.
+	Sales int
+}
+
+// MoveSide is one of the two accounts.
+type MoveSide struct {
+	AccountID, Account string
+	Balance            money.Money
+	// Before and After are what its holdings are worth, in the currency of the account.
+	Before, After HeldWorth
+	// Behind says that the holdings are worth more than the balance afterwards, as in Page.Behind.
+	Behind bool
+}
+
+// HeldWorth is what the holdings of an account are worth together. Its Missing are the currencies without a
+// rate, and NoValue is how many holdings have no value because nobody has said their price or currency, or
+// because it is an option that has expired. Neither is in the Amount.
+type HeldWorth struct {
+	kernel.Total
+	NoValue int
 }
 
 // Purchase is a number of shares bought on a day.
@@ -121,6 +149,7 @@ type Income struct {
 	HoldingID   string
 	Day         time.Time   // "day", not after today
 	Amount      money.Money // "amount", more than zero
+	CategoryID  string      // "category", an income category
 	Description string      // in the person's language, such as "Dividend from VTI"
 	Note        string      // "note"
 }

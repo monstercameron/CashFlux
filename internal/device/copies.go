@@ -174,7 +174,8 @@ func (d *Device) kept(copyID string) (entry, store.Dataset, error) {
 	return all[at], ds, nil
 }
 
-// GoBack is that of settings.Files. A workspace that was removed is there again, beside the open one.
+// GoBack is that of settings.Files. A workspace that was removed is there again, beside the open one. It
+// is not connected with a server until somebody asks for that.
 func (d *Device) GoBack(ctx context.Context, copyID string) (settings.Copy, error) {
 	var out settings.Copy
 	err := d.do(ctx, "goBack", func() error {
@@ -188,13 +189,19 @@ func (d *Device) GoBack(ctx context.Context, copyID string) (settings.Copy, erro
 		}
 		bookID, values, keep := cmp.Or(from.BookID, books.ActiveID), make(map[string]string), keeping{d: d, why: settings.CopyBack}
 		if !books.Has(bookID) {
+			if err := d.comesBack(bookID, ds, settings.ProblemCopyMembers); err != nil {
+				return err
+			}
 			books = books.Add(bookID, free(books, from.Book)).SetColor(bookID, from.Color)
-			values[booksKey], values[bookPrefix+bookID] = encode(books), bundled(nil, ds)
+			values[booksKey], values[bookPrefix+bookID] = encode(books), bundled(nil, unconnected(ds))
 			return d.save(values)
 		}
 		open := bookID == books.ActiveID
 		before, err := d.dataset(bookID, open)
 		if err != nil {
+			return err
+		}
+		if err := d.guarded(open, before, ds, settings.ProblemCopyMembers); err != nil {
 			return err
 		}
 		known, _ := books.Get(bookID)
@@ -269,6 +276,9 @@ func (d *Device) StartSample(ctx context.Context) (*settings.Copy, error) {
 		}
 		sample := store.SampleDatasetAt(d.app.ClockNow())
 		sample.AuditEntries = nil
+		if err := d.guarded(true, before, sample, settings.ProblemSampleMembers); err != nil {
+			return err
+		}
 		if sample.KV == nil {
 			sample.KV = make(map[string]string)
 		}

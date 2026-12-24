@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/monstercameron/CashFlux/internal/csvsafe"
 	"github.com/monstercameron/CashFlux/internal/domain"
 )
 
@@ -112,16 +113,25 @@ func Validate(a domain.Artifact) []string {
 	return errs
 }
 
-// CSVBytes writes a table whose original file was not kept.
+// CSVBytes writes a table whose original file was not kept. A spreadsheet shows every cell and runs none of
+// them as a formula.
 func CSVBytes(columns []string, rows [][]string) []byte {
 	var buf bytes.Buffer
 	w := csv.NewWriter(&buf)
 	if len(columns) > 0 {
-		_ = w.Write(columns)
+		_ = w.Write(guarded(columns))
 	}
 	for _, r := range rows {
-		_ = w.Write(r)
+		_ = w.Write(guarded(r))
 	}
 	w.Flush()
 	return buf.Bytes()
+}
+
+func guarded(cells []string) []string {
+	out := make([]string, len(cells))
+	for i, cell := range cells {
+		out[i] = csvsafe.Cell(cell)
+	}
+	return out
 }

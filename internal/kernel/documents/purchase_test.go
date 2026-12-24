@@ -86,6 +86,41 @@ func TestAReceiptDividesItsPayment(t *testing.T) {
 	}
 }
 
+// A receipt divided a payment, and something else in the same command filed it. Taking the receipt back
+// still gives the payment back what it was (#805).
+func TestAReceiptIsTakenBackThoughTheSameCommandFiledItsPayment(t *testing.T) {
+	h := newHome(t)
+	h.typed("payment", on(time.June, 16), "SQ *CORNER", -4_50)
+	before := h.transaction("payment")
+	files := kernel.Hook{Name: "test.file", Tables: []string{kernel.Documents.Table()}, Run: func(tx *kernel.Tx) error {
+		rows, err := kernel.Deltas(tx, kernel.Transactions)
+		for _, d := range rows {
+			if err == nil && len(d.After.Splits) > 0 {
+				d.After.CategoryID, d.After.Splits = "home", nil
+				err = kernel.Put(tx, kernel.Transactions, *d.After)
+			}
+		}
+		return err
+	}}
+	k, err := kernel.New(kernel.Config{Storage: h.Store, Clock: h.Clock, Identity: h.Identity,
+		Reactions: append([]kernel.Hook{files}, Reactions()...), Invariants: Invariants(), VerifyReads: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.Kernel, h.s = k, newService(k, nil)
+	r := h.receipt("till", till, File{TransactionID: "payment"})
+	h.ok(h.s.Categorize(t.Context(), "till", "food", r.Receipt.Lines[0].ID, r.Receipt.Lines[1].ID))
+	h.ok(h.s.Categorize(t.Context(), "till", "home", r.Receipt.Lines[2].ID))
+	h.add("till")
+	if got := h.transaction("payment"); got.CategoryID != "home" || len(got.Splits) != 0 {
+		t.Fatalf("nothing filed it: %+v", got)
+	}
+	h.ok(h.s.TakeBack(t.Context(), "till", ChangedAsk))
+	if got := h.transaction("payment"); !reflect.DeepEqual(got, before) {
+		t.Errorf("got %+v, want %+v", got, before)
+	}
+}
+
 // A receipt that comes before its bank line waits, and is not booked a second time (#617).
 func TestAReceiptWaitsForItsPayment(t *testing.T) {
 	h := newHome(t)

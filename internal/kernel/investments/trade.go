@@ -276,11 +276,16 @@ func (p plan) recordIncome(income Income) error {
 	if c.amount("amount", income.Amount, h.account.Currency) && income.Amount.IsZero() {
 		c.Add("amount", ProblemPositive)
 	}
+	_, through := kernel.CauseOf(p.tx.Context())
+	if (!through && income.CategoryID == "") || (income.CategoryID != "" && !p.incomeCategory(income.CategoryID)) {
+		c.Add("category", ProblemCategory)
+	}
 	if err := c.Err(); err != nil {
 		return err
 	}
 	return kernel.Create(p.tx, kernel.Transactions, domain.Transaction{
 		ID: income.ID, AccountID: h.AccountID, Date: dayOf(income.Day), Desc: strings.TrimSpace(income.Description),
-		Amount: income.Amount, HoldingID: h.ID, Note: strings.TrimSpace(income.Note), Source: domain.TxnSourceManual,
+		Amount: income.Amount, CategoryID: income.CategoryID, Reviewed: !through,
+		HoldingID: h.ID, Note: strings.TrimSpace(income.Note), Source: domain.TxnSourceManual,
 	})
 }

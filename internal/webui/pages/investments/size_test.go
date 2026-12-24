@@ -24,6 +24,7 @@ func holds(t *testing.T, count int, address string) *webuitest.Screen {
 	app.Clock.Set(time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC))
 	kerneltest.Seed(t, app.Fixture, kernel.Accounts, domain.Account{ID: "broker", Name: "Brokerage", OwnerID: domain.GroupOwnerID, Class: domain.ClassAsset,
 		Type: domain.TypeInvestment, Currency: "USD", OpeningBalance: usd(int64(count) * 10000), BalanceAsOf: day(2026, 12, 1)})
+	kerneltest.Seed(t, app.Fixture, kernel.Categories, domain.Category{ID: "div", Name: "Dividends", Kind: domain.KindIncome})
 	for i := range count {
 		kerneltest.Seed(t, app.Fixture, kernel.Holdings, domain.Holding{ID: fmt.Sprintf("fund-%02d", i), AccountID: "broker", Name: fmt.Sprintf("Fund number %02d", i),
 			Shares: 2, CurrentPriceMinorPerShare: 5000, CostBasisMinor: 8000, AssetClass: string(investments.Stocks)})
@@ -46,10 +47,21 @@ func TestManyHoldings(t *testing.T) {
 	hides(t, s, "Fund number 59")
 }
 
-// A dividend is money that comes into the account.
+// A dividend is money that comes into the account, and needs a category.
 func TestADividendRaisesTheBalance(t *testing.T) {
 	s := holds(t, 1, "/investments?income=fund-00")
 	s.Fill("Amount", "19.20")
+	press(s, inDrawer, "Record dividend")
+	sees(t, s, "Choose a category.")
+	s.WaitFor("the choices", func() bool {
+		if len(s.QueryAll(`[role="option"]`)) > 0 {
+			return true
+		}
+		s.User.Press(s.Field("Category"), "ArrowDown")
+		return false
+	})
+	s.Fill("Category", "Dividends")
+	s.Press("option", "Dividends")
 	press(s, inDrawer, "Record dividend")
 	sees(t, s, "Your investments are worth $119.", "Cash and other", "$19 in the last 12 months")
 	s.Press("button", "Undo")

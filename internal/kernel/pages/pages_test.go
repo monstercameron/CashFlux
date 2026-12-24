@@ -555,3 +555,19 @@ func TestProblemsHaveWording(t *testing.T) {
 		}
 	}
 }
+
+// Creating or deleting a page said nothing when it failed (#635).
+func TestAChangeThatCannotBeSavedSaysSo(t *testing.T) {
+	f, api := household(t)
+	full := errors.New("disk full")
+	f.Store.FailCommits(full)
+	if receipt, err := api.Add(t.Context(), pages.Draft{ID: "new", Name: "New"}); !errors.Is(err, full) || receipt.Changed() {
+		t.Errorf("adding: got %+v and %v", receipt, err)
+	}
+	if receipt, err := api.Remove(t.Context(), "trip"); !errors.Is(err, full) || receipt.Changed() {
+		t.Errorf("deleting: got %+v and %v", receipt, err)
+	}
+	if rows := list(t, api); !slices.ContainsFunc(rows, func(r pages.Row) bool { return r.ID == "trip" }) || slices.ContainsFunc(rows, func(r pages.Row) bool { return r.ID == "new" }) {
+		t.Errorf("got %+v", rows)
+	}
+}

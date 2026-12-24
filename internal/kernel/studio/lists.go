@@ -342,10 +342,12 @@ func (m *moment) goalRows(who whose) ([]record, []string, error) {
 	mine := slices.DeleteFunc(slices.Clone(m.records.Data.Goals), func(goal domain.Goal) bool { return !who.owns(goal.OwnerID) })
 	var rows []record
 	for _, goal := range dashboardview.DeriveGoals(mine, m.records.Data.Tasks, m.rates, m.today).Rows {
-		saved, target := goal.Evaluation.Coverage.Saved, goal.Goal.TargetAmount
-		row := record{Row: Row{ID: goal.Goal.ID, Title: goal.Goal.Name, Used: goal.Evaluation.Progress.Percent}, kind: string(goal.Goal.EffectiveKind())}
-		if goal.Goal.IsFinancial() && goal.Evaluation.Err == nil {
-			row.Amount, row.Of = &saved, &target
+		covered, target := goal.Evaluation.Coverage.Covered, goal.Goal.TargetAmount
+		row := record{Row: Row{ID: goal.Goal.ID, Title: goal.Goal.Name}, kind: string(goal.Goal.EffectiveKind())}
+		if !goal.Goal.IsFinancial() {
+			row.Used = goal.Evaluation.Progress.Percent
+		} else if goal.Evaluation.Err == nil {
+			row.Amount, row.Of, row.Used = &covered, &target, goal.Evaluation.Coverage.CoveragePercent
 		}
 		if err := m.valued(&row); err != nil {
 			return nil, nil, err

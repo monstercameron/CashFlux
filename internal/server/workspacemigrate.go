@@ -261,17 +261,22 @@ func (s *Store) PreviewReplace(sourceUserID, sourceWorkspaceID, targetUserID, ta
 	return out, nil
 }
 
-// requireBothSuspended enforces that neither account can be written to while its
-// data changes hands. Suspension is what stops an in-flight client sync
-// (requireWriter rejects a suspended caller), and an unsuspended SOURCE is just
-// as dangerous as an unsuspended target — see ErrMigrationTargetUnlocked.
-func (s *Store) requireBothSuspended(sourceUserID, targetUserID string) error {
+// requireBothSuspendedTx enforces that neither account can be written to while its
+// data changes hands, inside an open transaction. Suspension is what stops an
+// in-flight client sync (requireWriter rejects a suspended caller), and an
+// unsuspended SOURCE is just as dangerous as an unsuspended target — see
+// ErrMigrationTargetUnlocked.
+func requireBothSuspendedTx(tx *sql.Tx, sourceUserID, targetUserID string) error {
 	for _, id := range []string{sourceUserID, targetUserID} {
-		locked, err := s.IsUserSuspended(id)
-		if err != nil {
-			return err
+		var suspendedAt string
+		err := tx.QueryRow(`SELECT COALESCE(suspended_at, '') FROM users WHERE id = ?`, strings.TrimSpace(id)).Scan(&suspendedAt)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrMigrationTargetUnlocked
 		}
-		if !locked {
+		if err != nil {
+			return fmt.Errorf("server migrate: check suspension: %w", err)
+		}
+		if strings.TrimSpace(suspendedAt) == "" {
 			return ErrMigrationTargetUnlocked
 		}
 	}
@@ -319,6 +324,10 @@ func (s *Store) countWorkspaceBlobs(userID, workspaceID string) (int, error) {
 // the duration. A device writing to the target while ownership changes would
 // race the transfer.
 func (s *Store) TransferWorkspace(sourceUserID, targetUserID, workspaceID string, now time.Time, requireTargetLocked bool) (MigrationResult, error) {
+	return s.transferWorkspace(sourceUserID, targetUserID, workspaceID, now, requireTargetLocked, nil)
+}
+
+func (s *Store) transferWorkspace(sourceUserID, targetUserID, workspaceID string, now time.Time, requireTargetLocked bool, check func(*sql.Tx) error) (MigrationResult, error) {
 	if s == nil || s.db == nil {
 		return MigrationResult{}, fmt.Errorf("server store: not configured")
 	}
@@ -331,22 +340,30 @@ func (s *Store) TransferWorkspace(sourceUserID, targetUserID, workspaceID string
 	if sourceUserID == targetUserID {
 		return MigrationResult{}, ErrMigrationSameAccount
 	}
-	if _, found, err := s.GetUserByID(targetUserID); err != nil {
-		return MigrationResult{}, err
-	} else if !found {
-		return MigrationResult{}, ErrMigrationTargetMissing
-	}
-	if requireTargetLocked {
-		if err := s.requireBothSuspended(sourceUserID, targetUserID); err != nil {
-			return MigrationResult{}, err
-		}
-	}
 	defer s.observeDB("TransferWorkspace", time.Now())
 	tx, err := s.db.Begin()
 	if err != nil {
 		return MigrationResult{}, fmt.Errorf("server migrate: begin: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
+
+	if check != nil {
+		if err := check(tx); err != nil {
+			return MigrationResult{}, err
+		}
+	}
+	var targetExists int
+	if err := tx.QueryRow(`SELECT COUNT(*) FROM users WHERE id = ?`, targetUserID).Scan(&targetExists); err != nil {
+		return MigrationResult{}, fmt.Errorf("server migrate: check target account: %w", err)
+	}
+	if targetExists == 0 {
+		return MigrationResult{}, ErrMigrationTargetMissing
+	}
+	if requireTargetLocked {
+		if err := requireBothSuspendedTx(tx, sourceUserID, targetUserID); err != nil {
+			return MigrationResult{}, err
+		}
+	}
 
 	// Conditional on the CURRENT owner, so two operators racing the same
 	// migration cannot both succeed and so a stale console view cannot move a
@@ -408,6 +425,10 @@ func (s *Store) TransferWorkspace(sourceUserID, targetUserID, workspaceID string
 // transaction as the overwrite, so either the previous contents are recoverable
 // or the overwrite did not happen. An "are you sure" dialog is not a backup.
 func (s *Store) ReplaceWorkspaceSnapshot(sourceUserID, sourceWorkspaceID, targetUserID, targetWorkspaceID string, now time.Time, requireTargetLocked bool) (MigrationResult, error) {
+	return s.replaceWorkspaceSnapshot(sourceUserID, sourceWorkspaceID, targetUserID, targetWorkspaceID, now, requireTargetLocked, nil)
+}
+
+func (s *Store) replaceWorkspaceSnapshot(sourceUserID, sourceWorkspaceID, targetUserID, targetWorkspaceID string, now time.Time, requireTargetLocked bool, check func(*sql.Tx) error) (MigrationResult, error) {
 	if s == nil || s.db == nil {
 		return MigrationResult{}, fmt.Errorf("server store: not configured")
 	}
@@ -418,30 +439,40 @@ func (s *Store) ReplaceWorkspaceSnapshot(sourceUserID, sourceWorkspaceID, target
 	if sourceUserID == "" || sourceWorkspaceID == "" || targetUserID == "" || targetWorkspaceID == "" {
 		return MigrationResult{}, fmt.Errorf("server migrate: source and target accounts and workspaces are required")
 	}
-	if requireTargetLocked {
-		if err := s.requireBothSuspended(sourceUserID, targetUserID); err != nil {
-			return MigrationResult{}, err
-		}
-	}
-	source, ok, err := s.GetSnapshotForUser(sourceUserID, sourceWorkspaceID)
-	if err != nil {
-		return MigrationResult{}, err
-	}
-	if !ok || len(source.Dataset) == 0 {
-		return MigrationResult{}, fmt.Errorf("server migrate: the source workspace has no snapshot to copy")
-	}
-	if _, found, err := s.GetWorkspace(targetUserID, targetWorkspaceID); err != nil {
-		return MigrationResult{}, err
-	} else if !found {
-		return MigrationResult{}, fmt.Errorf("server migrate: target does not own that workspace")
-	}
-
 	defer s.observeDB("ReplaceWorkspaceSnapshot", time.Now())
 	tx, err := s.db.Begin()
 	if err != nil {
 		return MigrationResult{}, fmt.Errorf("server migrate: begin: %w", err)
 	}
 	defer func() { _ = tx.Rollback() }()
+
+	if check != nil {
+		if err := check(tx); err != nil {
+			return MigrationResult{}, err
+		}
+	}
+	if requireTargetLocked {
+		if err := requireBothSuspendedTx(tx, sourceUserID, targetUserID); err != nil {
+			return MigrationResult{}, err
+		}
+	}
+	var sourceDataset []byte
+	err = tx.QueryRow(`SELECT dataset_json FROM snapshots WHERE user_id = ? AND workspace_id = ?`,
+		sourceUserID, sourceWorkspaceID).Scan(&sourceDataset)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && len(sourceDataset) == 0) {
+		return MigrationResult{}, fmt.Errorf("server migrate: the source workspace has no snapshot to copy")
+	}
+	if err != nil {
+		return MigrationResult{}, fmt.Errorf("server migrate: read source snapshot: %w", err)
+	}
+	var targetOwned int
+	if err := tx.QueryRow(`SELECT COUNT(*) FROM workspaces WHERE user_id = ? AND id = ?`,
+		targetUserID, targetWorkspaceID).Scan(&targetOwned); err != nil {
+		return MigrationResult{}, fmt.Errorf("server migrate: check target workspace: %w", err)
+	}
+	if targetOwned == 0 {
+		return MigrationResult{}, fmt.Errorf("server migrate: target does not own that workspace")
+	}
 
 	var (
 		priorDataset []byte
@@ -484,7 +515,7 @@ SELECT ?, ?, hash FROM workspace_blobs WHERE user_id = ? AND workspace_id = ?`,
 	stamp := formatTime(now.UTC())
 	if _, err := tx.Exec(`INSERT INTO snapshots(user_id, workspace_id, dataset_json, version, updated_at) VALUES(?, ?, ?, ?, ?)
 ON CONFLICT(user_id, workspace_id) DO UPDATE SET dataset_json = excluded.dataset_json, version = excluded.version, updated_at = excluded.updated_at`,
-		targetUserID, targetWorkspaceID, source.Dataset, nextVersion, stamp); err != nil {
+		targetUserID, targetWorkspaceID, sourceDataset, nextVersion, stamp); err != nil {
 		return MigrationResult{}, fmt.Errorf("server migrate: write target snapshot: %w", err)
 	}
 	// The workspace row's version must move with its snapshot, or the next
@@ -511,6 +542,10 @@ ON CONFLICT(user_id, workspace_id) DO UPDATE SET dataset_json = excluded.dataset
 // It archives the CURRENT contents on the way back, so a rollback is itself
 // reversible. An undo that destroys the thing it undid is a second incident.
 func (s *Store) RollbackWorkspaceSnapshot(userID, workspaceID string, version int64, now time.Time) (MigrationResult, error) {
+	return s.rollbackWorkspaceSnapshot(userID, workspaceID, version, now, nil)
+}
+
+func (s *Store) rollbackWorkspaceSnapshot(userID, workspaceID string, version int64, now time.Time, check func(*sql.Tx, string) error) (MigrationResult, error) {
 	if s == nil || s.db == nil {
 		return MigrationResult{}, fmt.Errorf("server store: not configured")
 	}
@@ -519,11 +554,6 @@ func (s *Store) RollbackWorkspaceSnapshot(userID, workspaceID string, version in
 	if userID == "" || workspaceID == "" {
 		return MigrationResult{}, fmt.Errorf("server migrate: account and workspace are required")
 	}
-	if _, found, err := s.GetWorkspace(userID, workspaceID); err != nil {
-		return MigrationResult{}, err
-	} else if !found {
-		return MigrationResult{}, fmt.Errorf("server migrate: that account does not own that workspace")
-	}
 	defer s.observeDB("RollbackWorkspaceSnapshot", time.Now())
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -531,9 +561,30 @@ func (s *Store) RollbackWorkspaceSnapshot(userID, workspaceID string, version in
 	}
 	defer func() { _ = tx.Rollback() }()
 
+	// Read the workspace's owner from the database in the same transaction so the
+	// authority check rests on stored ownership rather than the request alone.
+	var dbOwnerID string
+	err = tx.QueryRow(`SELECT user_id FROM workspaces WHERE user_id = ? AND id = ?`, userID, workspaceID).Scan(&dbOwnerID)
+	if errors.Is(err, sql.ErrNoRows) {
+		if check != nil {
+			if checkErr := check(tx, userID); checkErr != nil {
+				return MigrationResult{}, checkErr
+			}
+		}
+		return MigrationResult{}, fmt.Errorf("server migrate: that account does not own that workspace")
+	}
+	if err != nil {
+		return MigrationResult{}, fmt.Errorf("server migrate: look up workspace owner: %w", err)
+	}
+	if check != nil {
+		if err := check(tx, dbOwnerID); err != nil {
+			return MigrationResult{}, err
+		}
+	}
+
 	var restore []byte
 	err = tx.QueryRow(`SELECT dataset_json FROM snapshot_history WHERE user_id = ? AND workspace_id = ? AND version = ?
-ORDER BY id DESC LIMIT 1`, userID, workspaceID, version).Scan(&restore)
+ORDER BY id DESC LIMIT 1`, dbOwnerID, workspaceID, version).Scan(&restore)
 	if errors.Is(err, sql.ErrNoRows) {
 		return MigrationResult{}, fmt.Errorf("server migrate: no archived version %d for that workspace", version)
 	}
@@ -546,14 +597,14 @@ ORDER BY id DESC LIMIT 1`, userID, workspaceID, version).Scan(&restore)
 		currentVersion int64
 		currentUpdated string
 	)
-	err = tx.QueryRow(`SELECT dataset_json, version, updated_at FROM snapshots WHERE user_id = ? AND workspace_id = ?`, userID, workspaceID).
+	err = tx.QueryRow(`SELECT dataset_json, version, updated_at FROM snapshots WHERE user_id = ? AND workspace_id = ?`, dbOwnerID, workspaceID).
 		Scan(&currentDataset, &currentVersion, &currentUpdated)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return MigrationResult{}, fmt.Errorf("server migrate: read current snapshot: %w", err)
 	}
 	if err == nil {
 		if _, err := tx.Exec(`INSERT INTO snapshot_history(user_id, workspace_id, dataset_json, version, updated_at) VALUES(?, ?, ?, ?, ?)`,
-			userID, workspaceID, currentDataset, currentVersion, currentUpdated); err != nil {
+			dbOwnerID, workspaceID, currentDataset, currentVersion, currentUpdated); err != nil {
 			return MigrationResult{}, fmt.Errorf("server migrate: archive before rollback: %w", err)
 		}
 	}
@@ -562,11 +613,11 @@ ORDER BY id DESC LIMIT 1`, userID, workspaceID, version).Scan(&restore)
 	stamp := formatTime(now.UTC())
 	if _, err := tx.Exec(`INSERT INTO snapshots(user_id, workspace_id, dataset_json, version, updated_at) VALUES(?, ?, ?, ?, ?)
 ON CONFLICT(user_id, workspace_id) DO UPDATE SET dataset_json = excluded.dataset_json, version = excluded.version, updated_at = excluded.updated_at`,
-		userID, workspaceID, restore, nextVersion, stamp); err != nil {
+		dbOwnerID, workspaceID, restore, nextVersion, stamp); err != nil {
 		return MigrationResult{}, fmt.Errorf("server migrate: restore snapshot: %w", err)
 	}
 	if _, err := tx.Exec(`UPDATE workspaces SET version = ?, updated_at = ? WHERE user_id = ? AND id = ?`,
-		nextVersion, stamp, userID, workspaceID); err != nil {
+		nextVersion, stamp, dbOwnerID, workspaceID); err != nil {
 		return MigrationResult{}, fmt.Errorf("server migrate: bump workspace: %w", err)
 	}
 	if err := tx.Commit(); err != nil {
@@ -574,7 +625,7 @@ ON CONFLICT(user_id, workspace_id) DO UPDATE SET dataset_json = excluded.dataset
 	}
 	return MigrationResult{
 		Mode: MigrateReplace, WorkspaceID: workspaceID,
-		SourceUserID: userID, TargetUserID: userID,
+		SourceUserID: dbOwnerID, TargetUserID: dbOwnerID,
 		ArchivedVersion: currentVersion, CommittedAt: stamp,
 	}, nil
 }

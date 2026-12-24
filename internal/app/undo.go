@@ -296,6 +296,11 @@ func undoStepThen(redo bool, expectedID string, answer func(stepID string, err e
 		done(err)
 		return
 	}
+	if err := uistate.MayReplay(app, records); err != nil {
+		restoreCursor()
+		done(err)
+		return
+	}
 	// The history hears about it in the same commit: an entry of its own, which names the change.
 	entry, err := app.UndoEntry(cs.UndoID, uistate.ActiveIdentityID(), redo)
 	if err != nil {

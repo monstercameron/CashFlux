@@ -31,7 +31,7 @@ const step = async (name, options, does) => {
   page.on("pageerror", (e) => errors.push(e.message));
   try {
     await page.goto(url + "/plans", { timeout: 120000 });
-    await page.locator("main").getByText("$34.99/year").first().waitFor({ timeout: 120000 });
+    await page.locator("main").getByText("Full budgeting, goals, and reports").first().waitFor({ timeout: 120000 });
     await page.waitForTimeout(1200);
     await does(page);
     if (errors.length) throw new Error(`the console says ${errors[0]}`);
@@ -64,9 +64,11 @@ const twice = (page) => page.evaluate(() => { document.documentElement.style.fon
 
 // clear is what a visitor has to see before scrolling: what is free, and that Cloud cannot be bought.
 const clear = async (page) => {
+  const price = (await page.locator("main").innerText()).match(/\$(?:34|3)\.\d\d|trial|subscribe\b/i);
+  if (price) throw new Error(`the page offers "${price[0]}", and nobody can subscribe`);
   // On a desk the bar of a phone is there, but takes no room.
   const bar = await page.evaluate(() => { const bar = document.querySelector("[data-bottom-bar]")?.getBoundingClientRect(); return bar?.height ? bar.top : innerHeight; });
-  for (const text of ["$0, forever", "Cloud is not available yet."]) {
+  for (const text of ["$0, forever", "CashFlux Cloud is not open for subscriptions yet."]) {
     const box = await page.locator("main").getByText(text).first().boundingBox();
     if (!box || box.y + box.height > bar) throw new Error(`"${text}" is not to be seen without scrolling`);
   }
@@ -106,6 +108,36 @@ await step("no way leads nowhere", desk, async (page) => {
     if (/not found|no page/i.test(await page.locator("main").innerText())) throw new Error(`${link} leads nowhere`);
   }
 });
+for (const [name, options] of [["desk", desk], ["phone", phone]]) {
+  await step(`only the keyboard on a ${name}`, options, async (page) => {
+    // stop is where the tab key has come to: whether it can be seen and shows that it has the focus.
+    const stop = () => page.evaluate(() => {
+      const e = document.activeElement;
+      if (!e || e === document.body) return null;
+      const box = e.getBoundingClientRect(), look = getComputedStyle(e);
+      window.stops ??= new Set();
+      const again = window.stops.has(e);
+      window.stops.add(e);
+      return {
+        again, name: (e.getAttribute("aria-label") ?? e.textContent).trim().slice(0, 40),
+        shown: box.width > 0 && box.bottom > 0 && box.top < innerHeight,
+        marked: look.outlineStyle !== "none" || look.boxShadow !== "none",
+      };
+    });
+    let stops = 0;
+    for (; stops < 150; stops++) {
+      await page.keyboard.press("Tab");
+      const at = await stop();
+      if (!at || at.again) break;
+      if (!at.shown) throw new Error(`"${at.name}" has the focus and is not to be seen`);
+      if (!at.marked) throw new Error(`"${at.name}" does not show that it has the focus`);
+    }
+    if (stops < 3 || stops === 150) throw new Error(`the tab key makes ${stops} stops`);
+    const missed = await page.evaluate(() => [...document.querySelectorAll('main a[href], main button, main [tabindex="0"]')]
+      .filter((e) => e.checkVisibility() && !window.stops?.has(e)).map((e) => e.textContent.trim().slice(0, 40)));
+    if (missed.length) throw new Error(`the tab key does not reach "${missed[0]}"`);
+  });
+}
 await step("calm motion", { ...phone, reducedMotion: "reduce" }, async (page) => {
   const moving = await page.evaluate(() => document.getAnimations().filter((a) => a.playState === "running" && a.effect.getComputedTiming().duration > 100).length);
   if (moving) throw new Error(`${moving} things still move`);

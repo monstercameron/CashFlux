@@ -1,0 +1,212 @@
+// SPDX-License-Identifier: MIT
+
+//go:build !js || !wasm
+
+package studio_test
+
+import (
+	"context"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/workflows"
+	"github.com/monstercameron/CashFlux/internal/money"
+	page "github.com/monstercameron/CashFlux/internal/webui/pages/studio"
+	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
+)
+
+func onDay(day int) time.Time { return time.Date(2026, time.July, day, 0, 0, 0, 0, time.UTC) }
+
+// someFlows remembers what was asked of it. It has one workflow that is on and one that is off.
+type someFlows struct {
+	workflows.API
+	did   []string
+	added []workflows.Draft
+	none  bool
+}
+
+var reminder = workflows.Draft{
+	ID: "tidy", Name: "Tidy up", On: true, Start: workflows.Start{Kind: workflows.StartScheduled, Every: workflows.Monthly, FirstDay: onDay(20)},
+	Actions: []workflows.Action{{Kind: workflows.ActionCreateTask, Title: "Compare the accounts"}},
+}
+
+func (s *someFlows) Page(context.Context) (workflows.Page, error) {
+	if s.none {
+		return workflows.Page{Today: onDay(14), CanEdit: true}, nil
+	}
+	tidy := workflows.Row{ID: "tidy", Name: "Tidy up", On: true, Start: reminder.Start, NextDay: onDay(20), LastDay: onDay(13), CanRun: true}
+	return workflows.Page{
+		Today: onDay(14), CanEdit: true, On: []workflows.Row{tidy}, Next: &tidy,
+		Off:    []workflows.Row{{ID: workflows.RoundUpID, Start: workflows.Start{Kind: workflows.StartScheduled, Every: workflows.Monthly}}},
+		Failed: []workflows.Failure{{ID: "tidy", Name: "Tidy up", Day: onDay(13), Reason: workflows.ProblemOff}},
+	}, nil
+}
+
+func (s *someFlows) run(state workflows.State) workflows.Run {
+	return workflows.Run{WorkflowID: "tidy", Name: "Tidy up", Day: onDay(13), Matched: true, Done: 1, Effects: []workflows.Effect{{Action: reminder.Actions[0], State: state}}}
+}
+
+func (s *someFlows) Workflow(_ context.Context, id string) (workflows.Details, error) {
+	if id != "tidy" {
+		return workflows.Details{}, kernel.ErrNotFound
+	}
+	did := s.run(workflows.Done)
+	did.ID = "run"
+	return workflows.Details{
+		Row: workflows.Row{ID: id, Name: "Tidy up", On: true, Start: reminder.Start, NextDay: onDay(20), CanRun: true}, Today: onDay(14), CanEdit: true,
+		Draft: reminder, Now: s.run(workflows.Would), Last: []workflows.Run{did},
+	}, nil
+}
+
+func (s *someFlows) Runs(context.Context, int) (workflows.Runs, error) {
+	if s.none {
+		return workflows.Runs{Today: onDay(14)}, nil
+	}
+	did := s.run(workflows.Done)
+	did.ID = "run"
+	return workflows.Runs{Today: onDay(14), Runs: []workflows.Run{did}, More: true}, nil
+}
+
+func (s *someFlows) Form(_ context.Context, seed workflows.Seed) (workflows.Form, error) {
+	form := workflows.Form{
+		Draft: workflows.Draft{ID: "new", On: true, Start: workflows.Start{Kind: workflows.StartManual}}, CanEdit: true, Currency: "USD",
+		Ready:    []string{workflows.RoundUpID, "big-charge-review", "budget-over-task"},
+		Accounts: []workflows.Choice{{ID: "a", Name: "Checking", Currency: "USD"}, {ID: "b", Name: "Savings", Currency: "USD"}},
+		Figures:  []workflows.Compared{{Name: "txn_abs", Title: "Size of the payment", Kind: workflows.Amount, OfTransaction: true}},
+	}
+	switch {
+	case seed.WorkflowID == "tidy":
+		form.Draft = reminder
+	case seed.WorkflowID != "":
+		return form, kernel.ErrNotFound
+	case seed.ReadyID == workflows.RoundUpID:
+		form.Draft.ID = workflows.RoundUpID
+		form.Draft.Start = workflows.Start{Kind: workflows.StartScheduled, Every: workflows.Monthly, FirstDay: onDay(31)}
+		form.Draft.Actions = []workflows.Action{{Kind: workflows.ActionRoundUp, FromAccountID: "a", ToAccountID: "b", Step: 5}}
+	case seed.ReadyID == "big-charge-review":
+		limit := money.New(50000, "USD")
+		form.Draft.Start.Kind = workflows.StartTxnAdded
+		form.Draft.Only = &workflows.Clause{Name: "txn_abs", Is: workflows.More, Amount: &limit}
+		form.Draft.Actions = []workflows.Action{{Kind: workflows.ActionFlagReview}}
+	}
+	return form, nil
+}
+
+func (s *someFlows) Try(_ context.Context, draft workflows.Draft) (workflows.Run, error) {
+	if draft.Name == "" && draft.ID != workflows.RoundUpID {
+		return workflows.Run{Failed: true, Reason: workflows.ProblemName}, nil
+	}
+	run := workflows.Run{Matched: true}
+	for _, action := range draft.Actions {
+		run.Effects = append(run.Effects, workflows.Effect{Action: action, State: workflows.Would, Names: map[string]string{"a": "Checking", "b": "Savings"}})
+		run.Done++
+	}
+	if draft.Start.Kind == workflows.StartTxnAdded {
+		run.Transaction = &workflows.Transaction{ID: "t", Payee: "Garage", Amount: money.New(-81200, "USD")}
+	}
+	return run, nil
+}
+
+func (s *someFlows) Add(_ context.Context, draft workflows.Draft) (kernel.Receipt, error) {
+	s.added = append(s.added, draft)
+	return kernel.Receipt{}, nil
+}
+
+func (s *someFlows) SetOn(_ context.Context, id string, on bool) (kernel.Receipt, error) {
+	if on {
+		s.did = append(s.did, "on "+id)
+	} else {
+		s.did = append(s.did, "off "+id)
+	}
+	return kernel.Receipt{}, nil
+}
+
+func (s *someFlows) Run(_ context.Context, id, press string) (workflows.Ran, error) {
+	if press == "" {
+		s.did = append(s.did, "no press")
+	}
+	s.did = append(s.did, "run "+id)
+	return workflows.Ran{Run: s.run(workflows.Done)}, nil
+}
+
+func openFlows(t *testing.T, flows *someFlows, address string) *webuitest.Screen {
+	t.Helper()
+	return webuitest.New(t).Open(t, "/studio", address, page.Page(page.Areas{Made: page.Example(), Workflows: flows}), page.Copy)
+}
+
+func says(t *testing.T, s *webuitest.Screen, wants ...string) {
+	t.Helper()
+	for _, want := range wants {
+		if !strings.Contains(s.Text(), want) {
+			t.Errorf("the page does not say %q", want)
+		}
+	}
+}
+
+func TestWorkflows(t *testing.T) {
+	flows := &someFlows{}
+	s := openFlows(t, flows, "/studio?view=workflows")
+	s.WaitFor("the answer", has(s, "1 workflow is on. Next is Tidy up"))
+	s.WaitFor("what they did", has(s, "1 thing done."))
+	says(t, s, "Tidy up did not work", "Every month", "Round up and save", "Show older ones")
+	leadsTo(t, s, "/studio?open=tidy&view=workflows")
+	switches := s.QueryAll(`[role="switch"]`)
+	if len(switches) != 1 {
+		t.Fatalf("%d switches, want one for the workflow that is on", len(switches))
+	}
+	leadsTo(t, s, "/studio?open=round-up&view=workflows")
+	s.User.Click(switches[0])
+	s.WaitFor("the switch", func() bool { return slices.Equal(flows.did, []string{"off tidy"}) })
+}
+
+// Somebody without a workflow sees a finished one, with what it would do on their own records.
+func TestFinishedWorkflows(t *testing.T) {
+	s := openFlows(t, &someFlows{none: true}, "/studio?view=workflows")
+	s.WaitFor("the first one", has(s, "Mark the transaction for review"))
+	says(t, s, "What it would do now", "Your workflows will stand here")
+	if strings.Contains(s.Text(), "Round up and save") {
+		t.Error("a workflow that still needs its accounts stands among the finished ones")
+	}
+	s.User.Click(s.Find("button", "Look at large payments"))
+	s.WaitFor("the condition", has(s, "Only if Size of the payment is more than $500"))
+	s.WaitFor("the transaction", has(s, "Tried on Garage"))
+	leadsTo(t, s, "/studio?from=big-charge-review&open=new&view=workflows")
+}
+
+func TestWorkflow(t *testing.T) {
+	flows := &someFlows{}
+	s := openFlows(t, flows, "/studio?view=workflows&open=tidy")
+	s.WaitFor("what it does", has(s, "Add the to-do “Compare the accounts”"))
+	says(t, s, "Tidy up is on.", "What it did last")
+	s.Press("button", "Run now")
+	s.WaitFor("the run", func() bool { return slices.Equal(flows.did, []string{"run tidy"}) })
+	s = openFlows(t, flows, "/studio?view=workflows&open=gone")
+	s.WaitFor("the lost one", func() bool { return !strings.Contains(s.Text(), "What it did last") && s.Text() != "" })
+}
+
+func TestAddWorkflow(t *testing.T) {
+	flows := &someFlows{}
+	s := openFlows(t, flows, "/studio?view=workflows&open=new")
+	s.WaitFor("the ready ones", has(s, "Start empty"))
+	leadsTo(t, s, "/studio?from=round-up&open=new&view=workflows")
+	s = openFlows(t, flows, "/studio?view=workflows&open=new&from=round-up")
+	s.WaitFor("what rounding up would do", has(s, "Round payments up to the next 5 and move the difference from Checking to Savings"))
+	s = openFlows(t, flows, "/studio?view=workflows&open=new&from=empty")
+	s.Fill("Name", "Plants")
+	s.Fill("To-do", "Water the plants")
+	s.WaitFor("what it would do", has(s, "it would do this now: Add the to-do “Water the plants”."))
+	s.Press("button", "Save workflow")
+	s.WaitFor("the workflow", func() bool {
+		return len(flows.added) == 1 && flows.added[0].Name == "Plants" && len(flows.added[0].Actions) == 1 && flows.added[0].Actions[0].Title == "Water the plants"
+	})
+	s = openFlows(t, flows, "/studio?view=workflows&open=new&from=big-charge-review")
+	s.WaitFor("a ready one", has(s, "it would do this now: Mark the transaction for review."))
+	s.Press("button", "Save workflow")
+	s.WaitFor("its name", func() bool { return len(flows.added) == 2 && flows.added[1].Name == "Look at large payments" })
+	if only := flows.added[1].Only; only == nil || only.Amount == nil || only.Amount.Amount != 50000 {
+		t.Errorf("the condition changed to %+v", only)
+	}
+}

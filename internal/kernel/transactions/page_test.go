@@ -191,13 +191,46 @@ func TestGroups(t *testing.T) {
 		return out
 	}
 	p := page(t, api, transactions.View{By: transactions.ByCategory})
-	// 3000 salary, 140 groceries, 101 fun, then what has none.
-	same(t, "categories", names(p), []string{"pay", "groceries", "fun", "none"})
+	// 3000 salary, 140 groceries, 101 fun, then what has none, and last what needs none.
+	same(t, "categories", names(p), []string{"pay", "groceries", "fun", "none", transactions.GroupTransfers})
 	same(t, "a split is in both", []any{p.Groups[1].Count, p.Groups[1].Total.Amount, p.Groups[2].Total.Amount, p.Count}, []any{3, usd(-140_00), usd(-101_00), 16})
 	same(t, "shops", names(page(t, api, transactions.View{By: transactions.ByShop}))[:3], []string{"employer", "whole foods", "costco"})
 	same(t, "accounts", names(page(t, api, transactions.View{By: transactions.ByAccount})), []string{"checking", "card", "euro", "swiss"})
 	sized := page(t, api, transactions.View{By: transactions.ByAmount})
 	same(t, "amounts", []any{names(sized), rowIDs(sized)[:3], rowIDs(sized)[15]}, []any{[]string{"all"}, []string{"pay", "out", "split"}, "ski"})
+}
+
+// What needs no category is not among what lacks one, so that the group and the filter agree.
+func TestTransfersAndCorrectionsStandApart(t *testing.T) {
+	f, api := household(t)
+	fix := spent("fix", "", "", day(3), 7_00)
+	fix.BalanceCheckpointAt = day(3)
+	kerneltest.Seed(t, f, kernel.Transactions, fix)
+	missing := rowIDs(page(t, api, transactions.View{CategoryIDs: []string{transactions.None}}))
+	for _, by := range []transactions.By{transactions.ByCategory, transactions.ByShop} {
+		groups := map[string][]string{}
+		for _, g := range page(t, api, transactions.View{By: by}).Groups {
+			for _, row := range g.Rows {
+				groups[g.ID] = append(groups[g.ID], row.ID)
+			}
+		}
+		same(t, string(by)+": transfers", groups[transactions.GroupTransfers], []string{"lone", "out"})
+		same(t, string(by)+": corrections", groups[transactions.GroupCorrections], []string{"fix"})
+		if by == transactions.ByCategory {
+			same(t, "without a category", groups[transactions.None], missing)
+		}
+	}
+}
+
+// Days that were said the other way round are the same days.
+func TestDaysTheOtherWayRound(t *testing.T) {
+	_, api := household(t)
+	of := func(from, to int) transactions.Page {
+		return page(t, api, transactions.View{Time: transactions.Time{Kind: transactions.Days, From: day(from), To: day(to)}})
+	}
+	right, turned := of(2, 9), of(9, 2)
+	same(t, "rows", rowIDs(turned), rowIDs(right))
+	same(t, "days", []time.Time{turned.From, turned.To}, []time.Time{day(2), day(9)})
 }
 
 func TestConcernsAndChoices(t *testing.T) {

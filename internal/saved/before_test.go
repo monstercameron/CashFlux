@@ -43,6 +43,27 @@ func TestVersion(t *testing.T) {
 	}
 }
 
+// The version before opens it when nothing in it has the number of this one.
+func TestWholeAsItWas(t *testing.T) {
+	export, err := store.Export(store.EmptyDataset())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for dataset, want := range map[string]int{`{"schemaVersion":2}`: 2, `{"accounts":[]}`: 1, string(export): store.SchemaVersion, "[": store.SchemaVersion} {
+		values := saved.WholeAsItWas("boat", "", "g", []byte(dataset), []string{"old"})
+		raw := values[saved.DatasetKey]
+		if want == store.SchemaVersion && raw != saved.Checkpoint([]byte(dataset), "g") {
+			t.Errorf("%.30s: it is not what this version writes: %.80s", dataset, raw)
+		}
+		if got := saved.Version(raw); dataset != "[" && got != want {
+			t.Errorf("%.30s: version %d, want %d", dataset, got, want)
+		}
+		if old, there := values["old"]; !there || old != "" || values[saved.GenerationKey] != "g" || values[saved.BackupKey] != (saved.Backup{Workspace: "boat", Checkpoint: raw}).Encode() {
+			t.Errorf("%.30s: %v", dataset, values)
+		}
+	}
+}
+
 func TestBefore(t *testing.T) {
 	want := saved.Before{Version: 2, Workspace: "boat", At: time.Date(2026, 5, 4, 0, 0, 0, 0, time.UTC), Values: map[string]string{saved.DatasetKey: "{}"}}
 	var got saved.Before

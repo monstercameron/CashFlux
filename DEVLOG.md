@@ -1,3 +1,20 @@
+## 2026-12-23 — A test that measured the number and not the screen
+
+About a hundred and forty commits landed between ten and noon, among them the parts that will let the new
+app keep a household by itself. That stays switched off until everything it needs has landed. What we took
+from it:
+
+- A question opened behind the window it belongs to. The first repair gave it a higher layer, and its test
+  compared the two numbers and passed. In a real browser the button was still covered, because the window
+  and the question sit in different places of the page and the numbers are not compared there. Such a test
+  has to ask the browser what lies on top.
+- A test of a restore had been red for a reason of its own: it looked for a question on the hidden front of
+  a turning panel. Behind that stood a real fault, a false alarm about data that cannot be read.
+- Two checks for the same circle of imports came in one after the other, because nobody had asked who was at
+  it. One goes out again.
+- A single check that ran for thirty minutes was stopped by its limit and looked like a failure. Checks now
+  have forty-five.
+
 ## 2026-12-23 — Two changes that fit together and did not compile
 
 About seventy commits landed between a quarter past eight and ten, among them the correction of debts that

@@ -207,24 +207,39 @@ func HasCheckpoint(cpID string) bool {
 }
 
 // RestoreCheckpoint replaces the live dataset with the snapshot saved under
-// cpID and reports success. The checkpoint itself is kept (a restore you can
-// re-restore), and the UI re-renders + persists.
-func RestoreCheckpoint(cpID string) bool {
+// cpID and reports success. When it fails, why is the text for the person. The
+// checkpoint itself is kept (a restore you can re-restore), and the UI
+// re-renders + persists.
+func RestoreCheckpoint(cpID string) (why string, ok bool) {
 	app := appstate.Default
 	if app == nil {
-		return false
+		return T("ckpt.restoreErr"), false
 	}
 	blob, ok := browserstore.Get(ckptBlobPrefix + cpID)
 	if !ok || blob == "" {
-		return false
+		return T("ckpt.restoreErr"), false
 	}
-	if err := app.ImportJSONWithBlobs([]byte(blob)); err != nil {
+	if err := app.ImportFile([]byte(blob)); err != nil {
 		app.Log().Error("checkpoint: restore failed", "err", err)
-		return false
+		return ReplaceFailure(err, T("ckpt.restoreErr")), false
 	}
 	BumpDataRevision()
 	RequestPersist()
-	return true
+	return "", true
+}
+
+// ReplaceFailure returns why another household was not put in place: text, unless err is about who may
+// do that.
+func ReplaceFailure(err error, text string) string {
+	switch {
+	case errors.Is(err, appstate.ErrReadOnly):
+		return T("replace.viewing")
+	case errors.Is(err, appstate.ErrMembersChange):
+		return T("replace.members")
+	case errors.Is(err, appstate.ErrSampleMembers):
+		return T("replace.sampleMembers")
+	}
+	return text
 }
 
 // DeleteCheckpoint removes one checkpoint (index entry + blob).
