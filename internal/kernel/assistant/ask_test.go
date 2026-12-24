@@ -15,6 +15,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernelread/aidesk"
+	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -248,7 +249,7 @@ func TestPage(t *testing.T) {
 // Every question that is offered can be answered without the service.
 func TestStartersAreAnswered(t *testing.T) {
 	h := household(t)
-	h.value(t, kernel.Values, keyConfirmed, `["power"]`)
+	h.value(t, kernel.Values, dues.ConfirmedKey, `["power"]`)
 	starters := append(must(h.Page(t.Context(), View{}))(t).Starters, Fact{Kind: StartSubscriptions}, Fact{Kind: StartAfford, Amount: usd(100), Day: day(5, 1)})
 	for i, starter := range starters {
 		id := string(rune('a' + i))

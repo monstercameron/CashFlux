@@ -10,6 +10,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/recurringview"
 )
 
 // records is what the queries read: the list of what falls due that every page shares.
@@ -60,22 +61,26 @@ func (b records) atNext(item domain.Recurring) (domain.Recurring, error) {
 	return item, nil
 }
 
-// sums are what items come to by month and by year.
-type sums struct{ month, year total }
+// sums are what items come to by month and by year. The monthly total is rounded once from the
+// yearly sum so that rounding errors do not accumulate across items (#573).
+type sums struct{ year total }
 
 func (b records) sums() *sums {
-	zero := total{sum: money.Zero(b.base())}
-	return &sums{month: zero, year: zero}
+	return &sums{year: total{sum: money.Zero(b.base())}}
 }
 
 func (s *sums) add(item Item) error {
-	if err := s.month.add(item.Month, item.Amount.Currency); err != nil {
-		return err
-	}
 	return s.year.add(item.Year, item.Amount.Currency)
 }
 
-func (s *sums) regular() Regular { return Regular{Month: s.month.total(), Year: s.year.total()} }
+func (s *sums) regular() (Regular, error) {
+	year := s.year.total()
+	month, err := recurringview.Monthly(year.Amount)
+	if err != nil {
+		return Regular{}, err
+	}
+	return Regular{Month: kernel.Total{Amount: month, Missing: year.Missing}, Year: year}, nil
+}
 
 // total adds up converted amounts and names the currencies of those that could not be converted.
 type total struct {

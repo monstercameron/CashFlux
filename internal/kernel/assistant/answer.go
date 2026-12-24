@@ -6,7 +6,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -14,13 +13,10 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernelread/saving"
 	"github.com/monstercameron/CashFlux/internal/lookback"
 	"github.com/monstercameron/CashFlux/internal/money"
-	"github.com/monstercameron/CashFlux/internal/recurringview"
 	"github.com/monstercameron/CashFlux/internal/safespend"
-	"github.com/monstercameron/CashFlux/internal/subscriptions"
 )
 
 const (
-	keyConfirmed = "cashflux:subs:confirmed"
 	// longestList is how many budgets or goals an answer names.
 	longestList = 3
 )
@@ -429,18 +425,7 @@ func sayAfford(q asks, a Afforded) answer {
 
 // subscriptions lists the payments that are for a subscription, as Bills does.
 func (b *books) subscriptions() ([]domain.Recurring, error) {
-	names, err := storedIn[[]string](b.r, kernel.Values, keyConfirmed)
-	if err != nil {
-		return nil, err
-	}
-	confirmed := map[string]bool{}
-	for _, name := range names {
-		confirmed[name] = true
-	}
-	debts := bills.LiabilityAnchors(b.Accounts, b.Items, b.Today, b.Today.AddDate(0, 0, dues.Longest))
-	return slices.DeleteFunc(slices.Clone(b.Items), func(item domain.Recurring) bool {
-		return !item.Active() || !item.Amount.IsNegative() || debts[item.ID] != "" || !subscriptions.IsSubscriptionCommitment(item.Label, b.names[item.CategoryID], confirmed)
-	}), nil
+	return b.Book.Subscriptions(b.names)
 }
 
 func (b *books) saySubscriptions() (answer, error) {
@@ -448,24 +433,12 @@ func (b *books) saySubscriptions() (answer, error) {
 	if err != nil {
 		return answer{}, err
 	}
-	var each []dues.Due
+	reg, err := b.SubscriptionTotal(list)
+	if err != nil {
+		return answer{}, err
+	}
+	total := reg.Month
 	var out answer
-	for _, item := range list {
-		_, year, err := b.Worth(item.Amount, item.Cadence)
-		if err != nil {
-			return answer{}, err
-		}
-		each = append(each, dues.Due{Amount: item.Amount, Value: year})
-	}
-	_, yearly, err := b.Sums(each)
-	if err != nil {
-		return answer{}, err
-	}
-	monthly, err := recurringview.Monthly(yearly.Amount)
-	if err != nil {
-		return answer{}, err
-	}
-	total := kernel.Total{Amount: monthly, Missing: yearly.Missing}
 	out.say(Fact{Kind: SaySubscriptions, Count: len(list), Amount: total.Amount}, total)
 	out.figure(FigureSubscriptions, "", total, OfBills, "", lookback.Period{})
 	out.figures[0].Says.Count = len(list)

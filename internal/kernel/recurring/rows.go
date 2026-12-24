@@ -225,7 +225,11 @@ func (b register) groups(items []Item) ([]ItemGroup, error) {
 				return nil, err
 			}
 		}
-		group.Regular = sums.regular()
+		var err error
+		group.Regular, err = sums.regular()
+		if err != nil {
+			return nil, err
+		}
 		out = append(out, group)
 	}
 	return out, nil

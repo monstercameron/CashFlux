@@ -5,12 +5,9 @@ package recurring
 import (
 	"cmp"
 	"context"
-	"encoding/json"
-	"fmt"
 	"slices"
 	"strings"
 
-	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/engineenv"
@@ -114,7 +111,7 @@ func (b records) list(r kernel.Reader) ([]Item, error) {
 	for _, name := range engineenv.RecurringVarBases(b.Items) {
 		formulas[name.Recurring.ID] = name.Prefix
 	}
-	debts := bills.LiabilityAnchors(b.Accounts, b.Items, b.Today, b.Today.AddDate(0, 0, dues.Longest))
+	debts := b.DebtAnchors()
 	accountNames, categoryNames := map[string]string{}, map[string]string{}
 	for _, a := range b.Accounts {
 		accountNames[a.ID] = a.Name
@@ -143,7 +140,7 @@ func (b records) list(r kernel.Reader) ([]Item, error) {
 			line.Kind = Income
 		case line.DebtID != "":
 			line.Kind = DebtPayment
-		case subscriptions.IsSubscriptionCommitment(item.Label, line.Category, confirmed):
+		case dues.IsSubscription(item, line.Category, debts, confirmed):
 			line.Kind = Subscription
 		default:
 			line.Kind = Commitment
@@ -209,7 +206,11 @@ func (b records) addUp(page *Page) error {
 	}
 	for _, kind := range []Kind{Income, DebtPayment, Subscription, Commitment} {
 		if kinds[kind] != nil {
-			page.Kinds = append(page.Kinds, KindTotal{Kind: kind, Count: counts[kind], Regular: kinds[kind].regular()})
+			reg, err := kinds[kind].regular()
+			if err != nil {
+				return err
+			}
+			page.Kinds = append(page.Kinds, KindTotal{Kind: kind, Count: counts[kind], Regular: reg})
 		}
 	}
 	for i, item := range page.Items {
@@ -258,20 +259,8 @@ func (b records) risen() (map[string]int, error) {
 
 // confirmedKey is where the names of the charges that somebody confirmed as subscriptions are
 // stored: a JSON list of subscriptions.ConfirmKey.
-const confirmedKey = "cashflux:subs:confirmed"
+const confirmedKey = dues.ConfirmedKey
 
 func confirmedNames(r kernel.Reader) (map[string]bool, error) {
-	raw, ok, err := kernel.Value(r, kernel.Values, confirmedKey)
-	out := map[string]bool{}
-	if err != nil || !ok || raw == "" {
-		return out, err
-	}
-	var names []string
-	if err := json.Unmarshal([]byte(raw), &names); err != nil {
-		return nil, fmt.Errorf("recurring: read the confirmed subscriptions: %w", err)
-	}
-	for _, name := range names {
-		out[name] = true
-	}
-	return out, nil
+	return dues.ConfirmedNames(r)
 }

@@ -128,8 +128,11 @@ func (b *books) sayLatest(q asks, all bool) (answer, error) {
 	if all {
 		entries = append(entries, b.spent.Entries(days, lookback.In)...)
 	}
-	slices.SortStableFunc(entries, func(x, y lookback.Entry) int {
-		return dateutil.CalendarDayUTC(y.Transaction.Date).Compare(dateutil.CalendarDayUTC(x.Transaction.Date))
+	slices.SortFunc(entries, func(x, y lookback.Entry) int {
+		return cmp.Or(
+			dateutil.CalendarDayUTC(y.Transaction.Date).Compare(dateutil.CalendarDayUTC(x.Transaction.Date)),
+			cmp.Compare(x.Transaction.ID, y.Transaction.ID),
+		)
 	})
 	var out answer
 	for _, entry := range entries[:min(len(entries), longestList)] {

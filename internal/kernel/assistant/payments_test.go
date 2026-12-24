@@ -58,6 +58,19 @@ func TestTheLatestPayments(t *testing.T) {
 		"what did we buy yesterday":            {{Kind: CannotSay}},
 		"recent payments to the fishmonger":    {{Kind: CannotSay}},
 	})
+	// On the same day, entries are ordered deterministically by ID like ledger.Recent, so income
+	// with an earlier ID appears before an expense on that day.
+	kerneltest.Seed(t, h.Fixture, kernel.Transactions,
+		pay("a-refund", day(3, 18), "Work Bonus", "pay", 1000),
+		pay("z-coffee", day(3, 18), "Cafe", "food", -500),
+	)
+	h.answers(t, map[string][]Fact{
+		"what are my most recent transactions": {
+			{Kind: SayReceived, Name: "Work Bonus", Amount: usd(1000), Day: day(3, 18)},
+			{Kind: SayReceived, Name: "Aunt", Amount: usd(2500), Day: day(3, 18)},
+			{Kind: SayPaid, Name: "Cafe", Amount: usd(500), Day: day(3, 18)},
+		},
+	})
 }
 
 func TestPaymentsOfAnEmptyHousehold(t *testing.T) {
