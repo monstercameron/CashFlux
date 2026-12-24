@@ -197,16 +197,48 @@ func (f *facts) recent(limit int) []RecentRow {
 
 // latest returns the latest transactions up to today, newest first; a limit of zero returns all.
 func (f *facts) latest(limit int) []domain.Transaction {
+	tomorrow := f.tomorrow()
+	if limit > 0 {
+		return latestTop(f.transactions, tomorrow, limit)
+	}
 	past := make([]domain.Transaction, 0, len(f.transactions))
-	for _, txn := range f.transactions {
-		if txn.Date.Before(f.tomorrow()) {
-			past = append(past, txn)
+	for i := range f.transactions {
+		if f.transactions[i].Date.Before(tomorrow) {
+			past = append(past, f.transactions[i])
 		}
 	}
-	if limit <= 0 {
-		limit = len(past)
+	return ledger.Recent(past, len(past))
+}
+
+// latestTop selects up to limit newest transactions dated strictly before before
+// in one pass without copying or sorting the whole slice. Order matches ledger.Recent:
+// newest Date first, breaking ties by smaller ID.
+func latestTop(txns []domain.Transaction, before time.Time, limit int) []domain.Transaction {
+	newer := func(a, b domain.Transaction) bool {
+		if !a.Date.Equal(b.Date) {
+			return a.Date.After(b.Date)
+		}
+		return a.ID < b.ID
 	}
-	return ledger.Recent(past, limit)
+	out := make([]domain.Transaction, 0, min(limit, len(txns)))
+	for i := range txns {
+		if !txns[i].Date.Before(before) {
+			continue
+		}
+		if len(out) == limit && !newer(txns[i], out[limit-1]) {
+			continue
+		}
+		at := len(out)
+		for at > 0 && newer(txns[i], out[at-1]) {
+			at--
+		}
+		if len(out) < limit {
+			out = append(out, txns[i])
+		}
+		copy(out[at+1:], out[at:])
+		out[at] = txns[i]
+	}
+	return out
 }
 
 // openTasks returns the open to-dos by day, late ones first, those without a day last.

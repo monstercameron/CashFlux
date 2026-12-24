@@ -223,7 +223,7 @@ func (f *facts) unfinished() ([]Need, error) {
 	if f.limited {
 		return out, nil
 	}
-	copies, err := kernelread.Copies(f.r)
+	copies, err := kernelread.CopiesFrom(f.r, f.all, f.household, f.links, f.recurring, f.rates)
 	if err != nil {
 		return nil, err
 	}

@@ -19,8 +19,13 @@ type Pair struct {
 // pair at most, so that two equal transfers on one day are two pairs. The result does not depend on the
 // order of the rows.
 func (s Sides) Pairs() []Pair {
-	ids := make([]string, 0, len(s.byID))
-	for id, t := range s.byID {
+	ids := make([]string, 0, len(s.all))
+	for id, i := range s.byID {
+		if s.all[i].IsTransfer() {
+			ids = append(ids, id)
+		}
+	}
+	for id, t := range s.extra {
 		if t.IsTransfer() {
 			ids = append(ids, id)
 		}
@@ -43,7 +48,9 @@ func (s Sides) Pairs() []Pair {
 			continue
 		}
 		taken[other] = true
-		pair := Pair{From: s.byID[id], To: s.byID[other]}
+		from, _ := s.lookup(id)
+		to, _ := s.lookup(other)
+		pair := Pair{From: from, To: to}
 		if isIncoming(pair.From, s.accounts) {
 			pair.From, pair.To = pair.To, pair.From
 		}

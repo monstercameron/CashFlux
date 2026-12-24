@@ -43,6 +43,7 @@ type facts struct {
 	household, accounts []domain.Account
 	// all is every transaction and transactions those in view, both as they were entered.
 	all, transactions []domain.Transaction
+	links             []domain.TxnLink
 	// everything is every transaction and ledger those in view, both after refunds.
 	everything, ledger budgeting.NettedLedger
 	// book says what was spent, earned and kept in the accounts in view.
@@ -119,6 +120,7 @@ func readScope(r kernel.Reader, now, today time.Time, view scope.ReportScope, st
 	if err != nil {
 		return nil, err
 	}
+	f.links = links
 	ids := scope.ResolveScope(f.household, view, func(a domain.Account) string { return a.Institution })
 	f.accounts = scope.ApplyScopeToAccounts(f.household, ids)
 	f.everything = budgeting.NewNettedLedger(f.all, links)

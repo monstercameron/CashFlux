@@ -184,7 +184,7 @@ func newFinder(b Books) *finder {
 // enter makes the entries. A transaction that is alone with its account and amount cannot be a copy, so
 // most of a ledger is left out at once.
 func (f *finder) enter() {
-	count := map[alike]int{}
+	count := make(map[alike]int, len(f.Transactions))
 	var moves []domain.Transaction
 	for i := range f.Transactions {
 		t := &f.Transactions[i]
@@ -193,9 +193,30 @@ func (f *finder) enter() {
 			moves = append(moves, *t)
 		}
 	}
-	paired := map[string]bool{}
-	for _, p := range transferpair.NewSides(moves, f.Rates, f.Books.Accounts...).Pairs() {
-		paired[p.From.ID], paired[p.To.ID] = true, true
+	var paired map[string]bool
+	var pairs []transferpair.Pair
+	if len(moves) > 0 {
+		pairs = transferpair.NewSides(moves, f.Rates, f.Books.Accounts...).Pairs()
+		paired = make(map[string]bool, len(pairs)*2)
+		for i := range pairs {
+			paired[pairs[i].From.ID], paired[pairs[i].To.ID] = true, true
+		}
+	}
+	n := 0
+	for i := range pairs {
+		if count[alikeOf(&pairs[i].From)] > 1 || count[alikeOf(&pairs[i].To)] > 1 {
+			n++
+		}
+	}
+	for i := range f.Transactions {
+		t := &f.Transactions[i]
+		if count[alikeOf(t)] > 1 && !paired[t.ID] && !t.IsBalanceCheckpoint() {
+			n++
+		}
+	}
+	f.entries = make([]Entry, 0, n)
+	for i := range pairs {
+		p := pairs[i]
 		if count[alikeOf(&p.From)] > 1 || count[alikeOf(&p.To)] > 1 {
 			f.entries = append(f.entries, Entry{From: p.From, To: &p.To})
 		}

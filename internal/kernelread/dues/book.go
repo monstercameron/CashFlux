@@ -101,6 +101,9 @@ func noRate(err error) bool {
 	return errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate)
 }
 
+// Payable returns the household bill tracker already loaded with this book.
+func (b Book) Payable() repay.Household { return b.payable }
+
 // Settled reports whether nothing is left to do about a due date of a bill, as kernelread.Payable.
 func (b Book) Settled(billID string, due time.Time) (bool, error) {
 	return b.payable.Settled(billID, due)

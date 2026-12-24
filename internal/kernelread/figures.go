@@ -61,11 +61,15 @@ func Records(r kernel.Reader, now time.Time) (figures.Records, error) {
 	}
 	start, end := dateutil.MonthRange(now)
 	data := engineenv.Data{Now: now, HouseholdMethod: budgeting.ParseMethodology(household.BudgetMethodology), Rates: Rates(household), PeriodStart: start, PeriodEnd: end, IdleBenchmarkAPRPercent: p.IdleCashBenchmarkAPR}.WithPreferences(p)
+	debts, err := ReadDebts(r, now)
+	if err != nil {
+		return out, err
+	}
+	payable := debts.Payable()
+	_, data.Accounts, data.Recurring, data.Transactions = debts.SharedLists()
 	var groups []domain.AccountGroup
 	var events []domain.Event
 	for _, load := range []func() error{
-		into(r, kernel.Accounts, &data.Accounts),
-		into(r, kernel.Transactions, &data.Transactions),
 		into(r, kernel.Members, &data.Members),
 		into(r, kernel.Budgets, &data.Budgets),
 		into(r, kernel.Goals, &data.Goals),
@@ -86,16 +90,9 @@ func Records(r kernel.Reader, now time.Time) (figures.Records, error) {
 	if data.Goals, err = goalplan.WithDebts(data.Goals, data.Accounts, nil, data.Transactions, data.Rates, now); err != nil {
 		return out, err
 	}
-	payable, err := Payable(r, now)
-	if err != nil {
-		return out, err
-	}
 	data.Settled, data.Rest, data.Behind = payable.Settled, payable.Rest, payable.Behind
 	data.Dealt, data.Refunds = payable.Dealt, payable.Refunds
 	if data.Keep, err = AmountToKeep(r, data.Rates); err != nil {
-		return out, err
-	}
-	if data.Recurring, err = Recurring(r); err != nil {
 		return out, err
 	}
 	if err := configured(r, &data, p.PayCycleAnchor); err != nil {
@@ -114,6 +111,88 @@ func Records(r kernel.Reader, now time.Time) (figures.Records, error) {
 		out.Own = append(out.Own, figures.Definition{Name: figure.Name, Formula: figure.Formula})
 	}
 	return out, err
+}
+
+// flowOnlyNames are the built-in figures computed directly from lookback.Book flows (plus the
+// built-in formulas that depend solely on them), without requiring ReadDebts, budgets, goals, bills,
+// or NettedLedger.
+var flowOnlyNames = map[string]bool{
+	"income":                  true,
+	"expense":                 true,
+	"income_count":            true,
+	"expense_count":           true,
+	"report_prev_income":      true,
+	"report_prev_spend":       true,
+	"month":                   true,
+	"cashflow_net":            true,
+	"savings_rate":            true,
+	"report_prev_net":         true,
+	"report_income_delta_pct": true,
+	"report_spend_delta_pct":  true,
+}
+
+// IsFlowFormula reports whether expr parses cleanly and references only built-in flow figures
+// that none of the household's custom molecules override.
+func IsFlowFormula(expr string, molecules []domain.Molecule) bool {
+	if strings.TrimSpace(expr) == "" {
+		return false
+	}
+	parsed, err := figures.Read(expr)
+	if err != nil {
+		return false
+	}
+	names := parsed.Names()
+	for _, name := range names {
+		if !flowOnlyNames[name] {
+			return false
+		}
+	}
+	for _, m := range molecules {
+		if flowOnlyNames[m.Name] {
+			return false
+		}
+	}
+	return true
+}
+
+// FlowRecords loads the minimal records needed to evaluate pure-flow formulas via figures.Of /
+// figures.OfMember, skipping ReadDebts, goal plans, bill schedules, and NettedLedger. It returns
+// ok=false if any expression references a non-flow figure or a custom molecule overrides a flow name.
+func FlowRecords(r kernel.Reader, now time.Time, exprs ...string) (records figures.Records, ok bool, err error) {
+	if len(exprs) == 0 {
+		return records, false, nil
+	}
+	molecules, err := kernel.List(r, kernel.Molecules)
+	if err != nil {
+		return records, false, err
+	}
+	for _, expr := range exprs {
+		if !IsFlowFormula(expr, molecules) {
+			return records, false, nil
+		}
+	}
+	household, err := kernel.Settings(r)
+	if err != nil {
+		return records, false, err
+	}
+	start, end := dateutil.MonthRange(now)
+	records.Data = engineenv.Data{
+		Now:             now,
+		HouseholdMethod: budgeting.ParseMethodology(household.BudgetMethodology),
+		Rates:           Rates(household),
+		PeriodStart:     start,
+		PeriodEnd:       end,
+	}
+	if records.Data.Accounts, err = kernel.List(r, kernel.Accounts); err != nil {
+		return records, false, err
+	}
+	if records.Data.Transactions, err = kernel.List(r, kernel.Transactions); err != nil {
+		return records, false, err
+	}
+	if records.Links, err = kernel.List(r, kernel.TxnLinks); err != nil {
+		return records, false, err
+	}
+	return records, true, nil
 }
 
 // tagged returns the transactions of an event, each once.
