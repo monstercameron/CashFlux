@@ -551,3 +551,21 @@ func TestAWindowThatSavesNothingIsNotOfferedANewVersion(t *testing.T) {
 		t.Errorf("got status %+v, loaded %d; want HeldUnsaved and 0", got, loaded.Load())
 	}
 }
+
+func TestStoredNowUpdates(t *testing.T) {
+	b := newBrowser(t, "1")
+	w := b.open("1")
+	if got := w.StoredNow(rx.Untracked()); got != update.StoredNotYet {
+		t.Fatalf("initial StoredNow = %q, want %q", got, update.StoredNotYet)
+	}
+	b.put(t, note, "/failed", "room")
+	w.RefreshStored(b.ctx)
+	if got := w.StoredNow(rx.Untracked()); got != update.StoredNoRoom {
+		t.Fatalf("StoredNow after quota error = %q, want %q", got, update.StoredNoRoom)
+	}
+	b.stores(t, "1", true)
+	w.Look(b.ctx)
+	if got := w.StoredNow(rx.Untracked()); got != update.StoredYes {
+		t.Fatalf("StoredNow after store complete = %q, want %q", got, update.StoredYes)
+	}
+}

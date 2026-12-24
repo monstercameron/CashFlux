@@ -22,6 +22,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/gate"
 	"github.com/monstercameron/CashFlux/internal/webui/language"
 	"github.com/monstercameron/CashFlux/internal/webui/pages/accounts"
+	"github.com/monstercameron/CashFlux/internal/webui/pages/settings"
 	"github.com/monstercameron/CashFlux/internal/webui/saving"
 	"github.com/monstercameron/CashFlux/internal/webui/shell"
 )
@@ -45,7 +46,7 @@ func written(t *testing.T) i18n.Catalog {
 	t.Helper()
 	host := empty(t)
 	all := append(design.Texts(), shell.Copy, saving.Copy, gate.Copy)
-	for _, p := range pages(host, accounts.Device{}, false, false) {
+	for _, p := range pages(host, accounts.Device{}, settings.Device{}, false, false) {
 		all = append(all, p.copy)
 	}
 	out := i18n.Catalog{Messages: map[string]string{}, Plurals: map[string]i18n.PluralForms{}}

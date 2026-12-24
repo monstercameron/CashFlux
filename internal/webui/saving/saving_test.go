@@ -409,3 +409,54 @@ func TestTheBrowserIsAskedOnce(t *testing.T) {
 		})
 	}
 }
+
+func TestSwitchedNoticeShownOnceAndWaitsLasting(t *testing.T) {
+	k, browser := &keeper{status: rx.New(settings.SavingStatus{})}, &device.Mock{}
+	switched, kept, lasting := rx.New(true), rx.New(false), rx.New(true)
+	dismissed := 0
+	var fail error
+	frame := saving.Frame(saving.Options{
+		Saving: k, Status: k.status.Get,
+		Lasting: &saving.Lasting{
+			Offer: lasting.Get,
+			Ask:   func(context.Context) (settings.Permission, error) { return settings.PermissionOn, nil },
+			Later: func(context.Context) error { return nil },
+		},
+		Switched: &saving.Switched{
+			Offer: switched.Get,
+			Kept:  kept.Get,
+			Done: func(context.Context) error {
+				if fail != nil {
+					return fail
+				}
+				dismissed++
+				switched.Set(false)
+				return nil
+			},
+		},
+	}, func(_ context.Context, _ *router.Context, outlet h.Node) h.Node {
+		return h.Fragment(h.Button(h.T("Add")), outlet)
+	})
+	s := &screen{Screen: webuitest.New(t).Open(t, "/t", "/t", func(ctx context.Context, rc *router.Context) h.Node {
+		return frame(device.WithMock(ctx, browser), rc, h.P(h.T("The page")))
+	}, saving.Copy)}
+
+	s.says(t, "Welcome to the new CashFlux")
+	s.says(t, "Before anything is saved in the new format, a copy of your old data is kept on this device")
+	if strings.Contains(s.Text(), "Ask your browser to keep your household?") {
+		t.Fatal("lasting offer should wait until the switch notice is dismissed")
+	}
+
+	kept.Set(true)
+	s.says(t, "you can see when it was kept under Settings, Backup and files")
+
+	fail = errDevice
+	s.Press("button", "Got it")
+	s.says(t, "That did not work. This note stays until it does.")
+	s.says(t, "Welcome to the new CashFlux")
+
+	fail = nil
+	s.Press("button", "Got it")
+	s.WaitFor("switch notice dismissed", func() bool { return !strings.Contains(s.Text(), "Welcome to the new CashFlux") && dismissed == 1 })
+	s.says(t, "Ask your browser to keep your household?")
+}

@@ -142,3 +142,23 @@ func TestWhenTheCopyWasMade(t *testing.T) {
 		t.Errorf("while it is locked: %v", err)
 	}
 }
+
+func TestFromEarlier(t *testing.T) {
+	agedDisk := aged(t)
+	fromOld := open(t, agedDisk)
+	if !fromOld.place.FromEarlier() {
+		t.Fatal("an earlier household should report FromEarlier")
+	}
+
+	freshDisk := newDisk()
+	fresh := open(t, freshDisk)
+	if fresh.place.FromEarlier() {
+		t.Fatal("a new household should not report FromEarlier")
+	}
+	fresh.change(t, "saved in current format")
+	ok(t, fresh.Save(t.Context()))
+	reopened := open(t, freshDisk)
+	if reopened.place.FromEarlier() {
+		t.Fatal("a household saved in the current format should not report FromEarlier")
+	}
+}

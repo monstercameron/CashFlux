@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"sync/atomic"
 	"syscall/js"
 	"time"
 
@@ -93,6 +94,7 @@ func run() error {
 	var save func(context.Context) error
 	var signIn connection.Tab = connection.NewTab(connection.Ports{})
 	var syncer *websync.Sync
+	beforeAt := rx.New(time.Time{})
 	if keeps {
 		browserstore.Init()
 		start = newStart(func() settings.SavingStatus { return keeper.Status() }, func() bool { return keeper.Lacks() })
@@ -103,14 +105,40 @@ func run() error {
 			kept.Ready = start.Ready
 			files = kept
 		}
-		offer := rx.New(false)
+		offer, switched := rx.New(false), rx.New(false)
+		var switchedChecked atomic.Bool
+		var place *keep.Place
+		checkSwitched := func() {
+			ctx := context.Background()
+			at, err := place.Before(ctx)
+			if err != nil {
+				state.Log().WarnContext(ctx, "could not read copy from before the switch", "err", err)
+			} else {
+				beforeAt.Set(at)
+			}
+			switched.Set(here.SwitchedDue(ctx, place.FromEarlier(), at))
+		}
 		place, status := keep.NewPlace(browserdisk.Disk{}, func(raw string) (string, error) { return passcode.Undo(raw) }), rx.New(settings.SavingStatus{State: settings.SavingUnopened, Trouble: settings.TroubleUnread})
 		// Small records read on every kernel check (PINs, active member) or save/sync check stay in
 		// memory and are dropped on local writes and cross-tab BroadcastChannel updates.
 		browserdisk.Cache(place, "cashflux:member-pins", "cashflux:active-identity", saved.WorkspacesKey, saved.LockKey, "cashflux:device-state")
-		tellStatus := func(now settings.SavingStatus) { status.Set(now); start.Look() }
+		tellStatus := func(now settings.SavingStatus) {
+			status.Set(now)
+			start.Look()
+			if now.State == settings.SavingQuiet && switchedChecked.CompareAndSwap(false, true) {
+				go checkSwitched()
+			}
+		}
 		keeper = keep.New(place, keep.Options{Tell: tellStatus, Ready: start.Ready, Log: state.Log(), Again: func(context.Context) { own.Look() }, Saved: func() {
-			go offer.Set(here.LastingDue(context.Background()))
+			go func() {
+				ctx := context.Background()
+				offer.Set(here.LastingDue(ctx))
+				if beforeAt.Peek().IsZero() {
+					if at, err := place.Before(ctx); err == nil && !at.IsZero() {
+						beforeAt.Set(at)
+					}
+				}
+			}()
 		}})
 		save = keeper.Save
 		locked, unsaved := rx.New(false), rx.New(false)
@@ -201,7 +229,11 @@ func run() error {
 		observers, devices.Drawer = append(observers, keeper, own, syncer), place
 		devices.Sync = syncer
 		devices.KeepUnsent = syncer.KeepUnsent
-		web.Saving = &saving.Options{Saving: keeper, Status: status.Get, Reload: browserdisk.Reload, Lasting: askLasting(&here, offer)}
+		web.Saving = &saving.Options{
+			Saving: keeper, Status: status.Get, Reload: browserdisk.Reload,
+			Lasting:  askLasting(&here, offer),
+			Switched: askSwitched(&here, switched, beforeAt),
+		}
 		devices.Lasting = browserdisk.Lasting
 		devices.Leave = browserdisk.Leave
 		devices.Lock, web.Gate = passcode, &gate.Options{
@@ -248,8 +280,23 @@ func run() error {
 		browserdisk.Attach(ctx, keeper)
 		browserlock.Attach(ctx, passcode)
 	}
-	web.Update, web.Drawn, web.Shared = newUpdates(keeper), func() { go start.Drawn(context.Background()) }, newSharedStore(save)
+	web.Update, web.Before, web.Drawn, web.Shared = newUpdates(keeper), beforeAt.Get, func() { go start.Drawn(context.Background()) }, newSharedStore(save)
 	return webui.New(host, commits, web).Mount("#app")
+}
+
+// askSwitched shows the one-time notice after switching from the earlier CashFlux.
+func askSwitched(here **device.Device, offer *rx.Signal[bool], beforeAt *rx.Signal[time.Time]) *saving.Switched {
+	return &saving.Switched{
+		Offer: offer.Get,
+		Kept:  func(t *rx.Track) bool { return !beforeAt.Get(t).IsZero() },
+		Done: func(ctx context.Context) error {
+			if err := (*here).MarkSwitchedSeen(ctx); err != nil {
+				return err
+			}
+			offer.Set(false)
+			return nil
+		},
+	}
 }
 
 // askLasting offers to ask the browser to keep the household. offer ends with the answer.

@@ -34,9 +34,11 @@ var Copy = i18n.Catalog{Messages: map[string]string{
 // The app has first to show itself, so it looks for a new version a moment after it started, and then
 // now and then, because an installed app can stay open for weeks.
 const (
-	afterStart = 5 * time.Second
-	often      = time.Hour
-	comesBack  = 10 * time.Minute
+	afterStart  = 5 * time.Second
+	often       = time.Hour
+	comesBack   = 10 * time.Minute
+	storedCheck = 3 * time.Second
+	storedTries = 60
 )
 
 // Frame returns frame with the message about a new version above every page.
@@ -50,16 +52,36 @@ func Frame(u *Updates, frame router.LayoutFunc) router.LayoutFunc {
 			u.Listen(ctx)
 			visible := observers.PageVisibility(ctx)
 			app.Go(ctx, func(ctx context.Context) {
+				u.RefreshStored(ctx)
 				select {
 				case <-time.After(afterStart):
 				case <-ctx.Done():
 					return
 				}
 				u.Look(ctx)
+				// While the first visit is still caching this version, keep checking until it finishes or fails.
+				if u.StoredNow(rx.Untracked()) == StoredNotYet {
+					app.Go(ctx, func(ctx context.Context) {
+						for range storedTries {
+							select {
+							case <-time.After(storedCheck):
+							case <-ctx.Done():
+								return
+							}
+							u.RefreshStored(ctx)
+							if u.StoredNow(rx.Untracked()) != StoredNotYet {
+								return
+							}
+						}
+					})
+				}
 				rx.Every(ctx, often, func() { u.Look(ctx) })
 				rx.WatchSync(ctx, func(t *rx.Track) {
 					if visible(t) {
-						app.Go(ctx, func(ctx context.Context) { u.LookAgain(ctx, comesBack) })
+						app.Go(ctx, func(ctx context.Context) {
+							u.RefreshStored(ctx)
+							u.LookAgain(ctx, comesBack)
+						})
 					}
 				})
 			})

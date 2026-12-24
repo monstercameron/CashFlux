@@ -31,6 +31,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernelcopy"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 	"github.com/monstercameron/CashFlux/internal/webui/pages/accounts"
+	"github.com/monstercameron/CashFlux/internal/webui/pages/settings"
 	"github.com/monstercameron/CashFlux/internal/webui/shell"
 	"github.com/monstercameron/CashFlux/internal/widgetcfg"
 )
@@ -154,7 +155,7 @@ func TestMountingPagesWritesNothing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	all := pages(host, accounts.Device{}, false, false)
+	all := pages(host, accounts.Device{}, settings.Device{}, false, false)
 	catalogs := []i18n.Catalog{shell.Copy}
 	for _, p := range all {
 		catalogs = append(catalogs, p.copy)

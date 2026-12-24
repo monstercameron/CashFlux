@@ -101,6 +101,7 @@ const (
 type Updates struct {
 	Options
 	status *rx.Signal[Status]
+	stored *rx.Signal[Stored]
 
 	looking sync.Mutex // one look at a time
 
@@ -129,7 +130,11 @@ func New(o Options) *Updates {
 	if o.Patience == 0 {
 		o.Patience = 20 * time.Second
 	}
-	return &Updates{Options: o, status: rx.New(Status{})}
+	initial := StoredNotYet
+	if o.Running == "" {
+		initial = StoredNever
+	}
+	return &Updates{Options: o, status: rx.New(Status{}), stored: rx.New(initial)}
 }
 
 // release reports whether this build is one. Another must not store itself.
@@ -147,6 +152,14 @@ func (u *Updates) isTyping() bool {
 
 // Status is how it is going.
 func (u *Updates) Status(t *rx.Track) Status { return u.status.Get(t) }
+
+// StoredNow reports whether this version starts without a network, as last checked.
+func (u *Updates) StoredNow(t *rx.Track) Stored { return u.stored.Get(t) }
+
+// RefreshStored re-reads whether this version starts without a network and updates StoredNow.
+func (u *Updates) RefreshStored(ctx context.Context) {
+	u.stored.Set(u.Stored(ctx))
+}
 
 // Look asks the server which version it has, and has the browser store it when it is new. Without a
 // network it only finds what another window has brought.
@@ -195,8 +208,10 @@ func (u *Updates) store(ctx context.Context, build string) {
 	}
 	u.mu.Unlock()
 	if err != nil {
+		u.RefreshStored(ctx)
 		return
 	}
+	u.RefreshStored(ctx)
 	rx.WatchSync(ctx, func(t *rx.Track) {
 		if worker.IsUpdateAvailable(t) {
 			app.Go(ctx, u.refresh)
@@ -208,6 +223,7 @@ func (u *Updates) store(ctx context.Context, build string) {
 func (u *Updates) refresh(ctx context.Context) {
 	ready := u.ready(ctx)
 	u.change(func(s *Status) { s.Ready = ready })
+	u.RefreshStored(ctx)
 }
 
 func (u *Updates) change(do func(*Status)) {

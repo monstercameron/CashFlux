@@ -14,6 +14,7 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/router"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
 	"github.com/monstercameron/GoWebFrameWerks/testkit"
 	"github.com/monstercameron/GoWebFrameWerks/web/observers"
 
@@ -742,4 +743,30 @@ func TestKeptWhenSpaceRunsLow(t *testing.T) {
 	s.Press("button", "Ask again")
 	s.WaitFor("yes", has(s, "Your browser keeps your household now"))
 	s.WaitFor("nothing left to do", gone(s, "Ask again"))
+}
+
+func TestDeviceOfflineSentenceUpdatesAndBeforeCopyRow(t *testing.T) {
+	offline := rx.New("notYet")
+	beforeAt := rx.New(time.Date(2026, time.December, 20, 14, 30, 0, 0, time.UTC))
+	checks := 0
+	s := webuitest.New(t).Open(t, "/settings", "/settings?view=data", func(ctx context.Context, rc *router.Context) h.Node {
+		return page.PageWith(page.WholeExample(), page.Device{
+			Offline:      offline.Get,
+			CheckOffline: func(context.Context) { checks++ },
+			Before:       beforeAt.Get,
+		})(ctx, rc)
+	}, page.Copy)
+	s.WaitFor("initial sentence", has(s, "Your browser has not promised to keep your data when space runs low, and CashFlux is not ready to start without a network yet."))
+	s.WaitFor("before copy row", has(s, "Copy from before the switch"))
+	s.WaitFor("before copy detail", has(s, "Kept on this device in this browser's storage, separate from your current household"))
+	s.WaitFor("checked offline on open", func() bool { return checks > 0 })
+
+	offline.Set("yes")
+	s.WaitFor("updated offline sentence", has(s, "Your browser has not promised to keep your data when space runs low, and CashFlux is ready to start without a network."))
+
+	offline.Set("noRoom")
+	s.WaitFor("full device sentence", has(s, "and CashFlux cannot be stored to start without a network because this device is full."))
+
+	s.Press("button", "Ask the browser")
+	s.WaitFor("refused sentence", has(s, "Your browser did not agree to keep your data when space runs low, and CashFlux cannot be stored to start without a network because this device is full."))
 }

@@ -73,10 +73,11 @@ type Place struct {
 	begin func(ctx context.Context) error
 
 	mu     sync.Mutex
-	open   bool
-	erased bool
-	gone   bool
-	seen   Seen
+	open        bool
+	erased      bool
+	gone        bool
+	fromEarlier bool // Open read a household written by an earlier schema version
+	seen        Seen
 	// base is what the next change builds on, or nil when nobody has looked yet.
 	base *saved.Base
 	// others are the values besides the household as this window has read or written them last.
@@ -118,7 +119,7 @@ func (p *Place) Open(ctx context.Context) (Seen, error) {
 	if p.erased {
 		return Seen{}, ErrErased
 	}
-	p.open = false
+	p.open, p.fromEarlier = false, false
 	begun, err := p.disk.Read(ctx, []string{saved.LockChangeKey}, nil)
 	if err != nil {
 		return Seen{}, err
@@ -144,9 +145,17 @@ func (p *Place) Open(ctx context.Context) (Seen, error) {
 				return Seen{}, fmt.Errorf("keep: repair the household: %w", err)
 			}
 		}
+		p.fromEarlier = seen.Dataset != nil && older(saved.Version(p.plain(seen.known[saved.DatasetKey])))
 		return seen, nil
 	}
 	return Seen{}, fmt.Errorf("keep: open the household: %w", ErrChanged)
+}
+
+// FromEarlier reports whether Open read a household written by an earlier schema version.
+func (p *Place) FromEarlier() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.fromEarlier
 }
 
 func (p *Place) ready(ctx context.Context) error {

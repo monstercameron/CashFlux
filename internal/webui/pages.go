@@ -10,6 +10,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
+	settingsapi "github.com/monstercameron/CashFlux/internal/kernel/settings"
 	"github.com/monstercameron/CashFlux/internal/webui/pages/about"
 	"github.com/monstercameron/CashFlux/internal/webui/pages/accounts"
 	"github.com/monstercameron/CashFlux/internal/webui/pages/activity"
@@ -56,7 +57,7 @@ type page struct {
 
 // pages lists every address. With examples, a page whose area is not in the kernel yet is shown on
 // made-up records and says so. kept reports whether this window saves the household.
-func pages(host *apphost.Host, device accounts.Device, examples, kept bool) []page {
+func pages(host *apphost.Host, device accounts.Device, settingsDevice settings.Device, examples, kept bool) []page {
 	return []page{
 		{id: "dashboard", path: "/", page: dashboard.New(host.Dashboard, dashboard.Commands{Tasks: host.Tasks, Views: host.Transactions, CustomTile: homeTile(host), Start: newStart(host, kept)}), copy: dashboard.Copy},
 		{id: "transactions", path: "/transactions", page: on(host.Transactions, transactions.Example, transactionsPage(host), examples), copy: transactions.Copy},
@@ -82,7 +83,7 @@ func pages(host *apphost.Host, device accounts.Device, examples, kept bool) []pa
 		{id: "household", path: "/household", page: on(host.Household, household.Example, household.Page, examples), copy: household.Copy},
 		{id: "studio", path: "/studio", page: on(host.Studio, studio.Example, studioPage(host), examples), copy: studio.Copy},
 		{id: "activity", path: "/activity", page: activity.Page(host.Activity), copy: activity.Copy},
-		{id: "settings", path: "/settings", page: on(host.Settings, settings.Example, settings.Page, examples), copy: settings.Copy},
+		{id: "settings", path: "/settings", page: on(host.Settings, settings.Example, func(area settingsapi.API) router.PageFunc { return settings.PageWith(area, settingsDevice) }, examples), copy: settings.Copy},
 		{id: "help", path: "/help", page: help.Page(host.Help), copy: help.Copy},
 		{id: "about", path: "/about", page: about.Page(), copy: about.Copy},
 		{id: "notifications", path: "/notifications", page: notifications.Page(host.Notifications), copy: notifications.Copy},

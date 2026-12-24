@@ -6,11 +6,13 @@ package webui
 
 import (
 	"context"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/app"
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/router"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 
@@ -22,6 +24,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/language"
 	"github.com/monstercameron/CashFlux/internal/webui/pages/accounts"
 	"github.com/monstercameron/CashFlux/internal/webui/pages/documents"
+	"github.com/monstercameron/CashFlux/internal/webui/pages/settings"
 	"github.com/monstercameron/CashFlux/internal/webui/pages/specimen"
 	"github.com/monstercameron/CashFlux/internal/webui/saving"
 	"github.com/monstercameron/CashFlux/internal/webui/shell"
@@ -41,6 +44,8 @@ type Options struct {
 	Gate *gate.Options
 	// Update keeps a release on the device and brings new versions. Nil means that nobody looks for one.
 	Update *update.Updates
+	// Before reports when the untouched copy from before the switch to this version was kept, or zero.
+	Before rx.Getter[time.Time]
 	// Drawn is called once the first page is there.
 	Drawn func()
 	// Copies keeps the household before an old debt is settled. Without it none can be.
@@ -59,7 +64,13 @@ type Options struct {
 
 // New returns the app on a host. commits must be one of the host's observers.
 func New(host *apphost.Host, commits *design.Commits, o Options) *app.App {
-	pages := pages(host, accounts.Device{Copies: o.Copies, Unsynced: o.Unsynced}, o.Specimen, o.Saving != nil)
+	var dev settings.Device
+	dev.Before = o.Before
+	if o.Update != nil {
+		dev.Offline = func(t *rx.Track) string { return string(o.Update.StoredNow(t)) }
+		dev.CheckOffline = o.Update.RefreshStored
+	}
+	pages := pages(host, accounts.Device{Copies: o.Copies, Unsynced: o.Unsynced}, dev, o.Specimen, o.Saving != nil)
 	if o.Shared != nil {
 		for i := range pages {
 			if pages[i].id == "documents" {

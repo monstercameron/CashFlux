@@ -48,6 +48,17 @@ type Options struct {
 	Reload func()
 	// Lasting offers once to ask the browser to keep the household. Nil means that this is never offered.
 	Lasting *Lasting
+	// Switched shows once on the first start after switching from the earlier CashFlux.
+	Switched *Switched
+}
+
+// Switched is the one-time notice shown on the first start after switching from the earlier CashFlux.
+type Switched struct {
+	Offer rx.Getter[bool]
+	// Kept reports whether the untouched copy from before the switch is already on this device.
+	Kept rx.Getter[bool]
+	// Done notes that the person dismissed the notice.
+	Done func(ctx context.Context) error
 }
 
 // Lasting is the offer to ask the browser to keep the household when the device runs low on space.
@@ -85,10 +96,36 @@ func Frame(o Options, frame router.LayoutFunc) router.LayoutFunc {
 		return h.Fragment(
 			h.If(unopened, s.alone),
 			h.If(func(t *rx.Track) bool { return !unopened(t) }, func(ctx context.Context) h.Node {
-				return frame(ctx, rc, h.Fragment(message, s.lasting(), outlet))
+				return frame(ctx, rc, h.Fragment(message, s.switched(), s.lasting(), outlet))
 			}),
 		)
 	}
+}
+
+// switched is shown once after switching from the earlier CashFlux, while nothing more urgent is shown.
+func (s *saving) switched() h.Node {
+	if s.Switched == nil {
+		return h.Fragment()
+	}
+	due := func(t *rx.Track) bool { return s.Switched.Offer(t) && s.Status(t).State == settings.SavingQuiet }
+	return h.If(due, func(ctx context.Context) h.Node {
+		text := kit.Fn(func(t *rx.Track) string {
+			if s.Switched.Kept != nil && s.Switched.Kept(t) {
+				return i18n.T(ctx, "web.saving.switched.text")
+			}
+			return i18n.T(ctx, "web.saving.switched.pending")
+		})
+		return above(design.Notice(ctx, widgets.AlertOpts{
+			Common: kit.Common{ID: "switched"}, Tone: widgets.ToneInfo, Title: kit.Msg("web.saving.switched"), Text: text,
+			Actions: []widgets.Action{
+				s.action("switched-ok", "web.saving.switched.ok", kit.Primary, func(ctx context.Context) {
+					if err := s.Switched.Done(ctx); err != nil {
+						say(ctx, widgets.ToneDanger, kit.Msg("web.saving.switched.failed"))
+					}
+				}),
+			},
+		}))
+	})
 }
 
 // lasting is shown while there is nothing more urgent to say.
@@ -96,7 +133,12 @@ func (s *saving) lasting() h.Node {
 	if s.Lasting == nil {
 		return h.Fragment()
 	}
-	due := func(t *rx.Track) bool { return s.Lasting.Offer(t) && s.Status(t).State == settings.SavingQuiet }
+	due := func(t *rx.Track) bool {
+		if s.Switched != nil && s.Switched.Offer(t) {
+			return false
+		}
+		return s.Lasting.Offer(t) && s.Status(t).State == settings.SavingQuiet
+	}
 	return h.If(due, func(ctx context.Context) h.Node {
 		return above(design.Notice(ctx, widgets.AlertOpts{
 			Common: kit.Common{ID: "lasting"}, Tone: widgets.ToneInfo, Title: kit.Msg("web.saving.lasting"), Text: kit.Msg("web.saving.lasting.text"),
