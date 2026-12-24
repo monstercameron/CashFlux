@@ -15,7 +15,7 @@ on:
       - tools/webpreview/speed/**
       - .github/workflows/page-speed.yml
   push:
-    branches: ["feature/v2"]
+    branches: ["feature/close-issues", "feature/v2"]
     paths:
       - internal/webui/**
       - internal/kernel/**
