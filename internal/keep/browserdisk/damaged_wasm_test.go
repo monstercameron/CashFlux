@@ -209,9 +209,16 @@ func TestKeeperRecoversAndIsolatesDamagedEncryptedRecords(t *testing.T) {
 	// 2. Newer envelope version on cashflux:dataset -> TroubleNewer (not TroubleUnread).
 	newerEnv := `{"format":"cashflux-atrest","version":999,"keyId":"AAAAAAAAAAAAAAAAAAAAAA==","keyVersion":1,"nonce":"AAAAAAAAAAAAAAAA","ciphertext":"AAAAAAAAAAAAAAAAAAAAAA=="}`
 	origDataset := rawGet(t, saved.DatasetKey)
+	restoredNewer := false
+	t.Cleanup(func() {
+		if !restoredNewer {
+			rawPut(t, saved.DatasetKey, origDataset)
+			_ = browserstore.ReopenSecure()
+		}
+	})
 	rawPut(t, saved.DatasetKey, newerEnv)
-	if err := browserstore.ReopenSecure(); err != nil {
-		t.Fatalf("ReopenSecure with newer envelope: %v", err)
+	if err := browserstore.ReopenSecure(); !errors.Is(err, atrest.ErrNewer) {
+		t.Fatalf("ReopenSecure with newer envelope = %v, want atrest.ErrNewer", err)
 	}
 	_, _, newerKeeper, newerHere := newKeeper(t)
 	_, _ = newerKeeper.Open(ctx, newerHere)
@@ -222,13 +229,23 @@ func TestKeeperRecoversAndIsolatesDamagedEncryptedRecords(t *testing.T) {
 		t.Fatal("newer envelope was overwritten")
 	}
 	rawPut(t, saved.DatasetKey, origDataset)
+	restoredNewer = true
 
 	// 3. All dataset records + backup damaged -> TroubleDamaged (not TroubleUnread), nothing overwritten.
-	damagedLive := corruptTail(rawGet(t, saved.DatasetKey))
-	damagedGen := corruptTail(rawGet(t, saved.GenerationKey))
-	damagedBackup := corruptTail(rawGet(t, saved.BackupKey))
+	origGen := rawGet(t, saved.GenerationKey)
+	origBackup := rawGet(t, saved.BackupKey)
+	restoredDamaged := false
+	t.Cleanup(func() {
+		if !restoredDamaged {
+			rawPut(t, saved.DatasetKey, origDataset)
+			rawPut(t, saved.GenerationKey, origGen)
+			rawPut(t, saved.BackupKey, origBackup)
+			_ = browserstore.ReopenSecure()
+		}
+	})
+	damagedLive := corruptTail(origDataset)
+	damagedBackup := corruptTail(origBackup)
 	rawPut(t, saved.DatasetKey, damagedLive)
-	rawPut(t, saved.GenerationKey, damagedGen)
 	rawPut(t, saved.BackupKey, damagedBackup)
 	if err := browserstore.ReopenSecure(); err != nil {
 		t.Fatalf("ReopenSecure with all dataset records damaged: %v", err)
@@ -270,4 +287,9 @@ func TestKeeperRecoversAndIsolatesDamagedEncryptedRecords(t *testing.T) {
 	if got := foreignKeeper.Status(); got.State != settings.SavingUnopened || got.Trouble != settings.TroubleUnread {
 		t.Fatalf("wrong key on backup: status = %+v, want TroubleUnread (not TroubleDamaged)", got)
 	}
+	rawPut(t, saved.DatasetKey, origDataset)
+	rawPut(t, saved.GenerationKey, origGen)
+	rawPut(t, saved.BackupKey, origBackup)
+	_ = browserstore.ReopenSecure()
+	restoredDamaged = true
 }
