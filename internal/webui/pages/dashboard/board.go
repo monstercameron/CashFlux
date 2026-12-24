@@ -36,12 +36,37 @@ func describe(id string) func(*home, context.Context) design.Tile {
 	}[id]
 }
 
+// tileBodyLines reserves approximate line-heights while a Near tile waits to enter the viewport so
+// nothing jumps and Back scroll restoration has the expected page height.
+var tileBodyLines = map[string]int{
+	dashboard.TileBudgets:   19,
+	dashboard.TileMonth:     10,
+	dashboard.TileRecent:    13,
+	dashboard.TileTasks:     17,
+	dashboard.TileWorth:     17,
+	dashboard.TileAccounts:  13,
+	dashboard.TileBills:     13,
+	dashboard.TileBreakdown: 11,
+	dashboard.TileCashFlow:  13,
+	dashboard.TileChanges:   9,
+	dashboard.TileForecast:  10,
+	dashboard.TileGoals:     14,
+}
+
+func bodyLines(id string) int {
+	if n, ok := tileBodyLines[id]; ok {
+		return n
+	}
+	return 13
+}
+
 // tiles is the board. It is drawn again for another member, because the links of its tiles carry
-// the member along.
+// the member along. Near defers off-screen tile bodies until they approach the viewport while
+// keeping tile headings mounted and expanding on print, find-in-page, or fragment links.
 func (p *home) tiles(context.Context) h.Node {
 	return h.Key(design.Field(p.data, func(s sheet) string { return s.member }), func(ctx context.Context, _ string) h.Node {
 		return design.Board(ctx, design.BoardOpts{
-			Label: kit.Msg("web.dashboard.board"), Tiles: p.placed, OnAdd: func() { p.open(openTiles) },
+			Label: kit.Msg("web.dashboard.board"), Near: true, Tiles: p.placed, OnAdd: func() { p.open(openTiles) },
 			Tile: func(ctx context.Context, id string) design.Tile {
 				tile := p.drawn(p.data.Peek(), id)(ctx)
 				if tile.Failed == nil {
@@ -64,7 +89,7 @@ func (p *home) placed(t *rx.Track) []design.Placed {
 		if s.board.Hidden.IsHidden(tile.ID) || p.drawn(s, tile.ID) == nil || tile.ID == dashboard.TileChanges && len(changes.Items) == 0 {
 			continue
 		}
-		out = append(out, design.Placed{ID: tile.ID, Size: s.size(tile.ID, tile.ColSpan)})
+		out = append(out, design.Placed{ID: tile.ID, Size: s.size(tile.ID, tile.ColSpan), Lines: bodyLines(tile.ID)})
 	}
 	return out
 }

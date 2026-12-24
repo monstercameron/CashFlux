@@ -118,6 +118,21 @@ func (o BoardOpts) titleLevel() int {
 }
 
 func boardTiles(ctx context.Context, o BoardOpts, name h.Item) h.Node {
+	var forceShow *rx.Signal[bool]
+	listeners := h.Group()
+	if o.Near {
+		forceShow = rx.New(hasURLHash())
+		expand := func() { forceShow.Set(true) }
+		listeners = h.Group(
+			h.OnWindow("beforeprint", func(h.Event) { expand() }),
+			h.OnWindow("hashchange", func(h.Event) { expand() }),
+			h.OnWindow("keydown", func(e h.Event) {
+				if (e.CtrlKey() || e.MetaKey()) && !e.AltKey() && (e.Key() == "f" || e.Key() == "F") {
+					expand()
+				}
+			}),
+		)
+	}
 	return h.IfElse(func(t *rx.Track) bool { return len(o.Tiles(t)) == 0 },
 		func(ctx context.Context) h.Node { return emptyBoard(ctx, o) },
 		func(ctx context.Context) h.Node {
@@ -127,7 +142,7 @@ func boardTiles(ctx context.Context, o BoardOpts, name h.Item) h.Node {
 				return rx.NewMemoEqual(ctx, slices.Equal[[]int], func(t *rx.Track) []int { return fillBelow(o.Tiles(t), heights.Get(t), columns) }).Get
 			}
 			free2, free4 := free(2), free(4)
-			return h.Div(boardStyle.Sheet(), layered(), h.Ul(boardGrid.Sheet(), name, keepTileFocus(ctx, o.Tiles),
+			return h.Div(boardStyle.Sheet(), layered(), listeners, h.Ul(boardGrid.Sheet(), name, keepTileFocus(ctx, o.Tiles),
 				h.ForSlice(o.Tiles, func(p Placed) string { return p.ID }, func(a, b Placed) bool { return a == b },
 					func(ctx context.Context, item rx.Read[Placed], index rx.Read[int]) h.Node {
 						columns := func(of int) rx.Getter[string] {
@@ -143,7 +158,7 @@ func boardTiles(ctx context.Context, o BoardOpts, name h.Item) h.Node {
 							css.BindProp("--of-2", columns(2)), css.BindProp("--of-4", columns(4)), css.BindProp("--height", height),
 							css.BindProp("--free-2", filler(free2)), css.BindProp("--free-4", filler(free4)),
 							h.Div(tileSpace.Sheet(), measured, safely(func(ctx context.Context) h.Node {
-								return bothSides(ctx, o, o.Tile(ctx, item.Peek().ID), item)
+								return bothSides(ctx, o, o.Tile(ctx, item.Peek().ID), item, forceShow)
 							})))
 					})))
 		})
@@ -360,8 +375,8 @@ const (
 )
 
 // bothSides draws a tile, and what is on its back when it has been turned over.
-func bothSides(ctx context.Context, board BoardOpts, o Tile, place rx.Read[Placed]) h.Node {
-	front := func(ctx context.Context) h.Node { return tile(ctx, board, o, place) }
+func bothSides(ctx context.Context, board BoardOpts, o Tile, place rx.Read[Placed], forceShow *rx.Signal[bool]) h.Node {
+	front := func(ctx context.Context) h.Node { return tile(ctx, board, o, place, forceShow) }
 	if o.Back == nil || o.Turned == nil {
 		return front(ctx)
 	}
@@ -378,7 +393,7 @@ func (o BoardOpts) tileTitle(parts ...h.Item) h.Node {
 	return h.H2(parts...)
 }
 
-func tile(ctx context.Context, board BoardOpts, o Tile, place rx.Read[Placed]) h.Node {
+func tile(ctx context.Context, board BoardOpts, o Tile, place rx.Read[Placed], forceShow *rx.Signal[bool]) h.Node {
 	id := a11y.UseID(ctx, "tile")
 	state := func(t *rx.Track) tileState {
 		switch {
@@ -415,7 +430,7 @@ func tile(ctx context.Context, board BoardOpts, o Tile, place rx.Read[Placed]) h
 				return emptyTile(ctx, newest(o.Empty(rx.Untracked())))
 			})
 		}
-		return tileContent(ctx, board, o, place.Peek().Lines)
+		return tileContent(ctx, board, o, place.Peek().Lines, forceShow)
 	}))...)
 }
 
@@ -443,7 +458,7 @@ func tileFrame(ctx context.Context, titleID, grows string, parts ...h.Item) h.No
 	}})
 }
 
-func tileContent(ctx context.Context, board BoardOpts, o Tile, lines int) h.Node {
+func tileContent(ctx context.Context, board BoardOpts, o Tile, lines int, forceShow *rx.Signal[bool]) h.Node {
 	var parts []h.Item
 	if o.Says != nil {
 		parts = append(parts, h.Key(func(t *rx.Track) string { return fmt.Sprint(newest(o.Says(t))) }, func(ctx context.Context, _ string) h.Node {
@@ -456,7 +471,7 @@ func tileContent(ctx context.Context, board BoardOpts, o Tile, lines int) h.Node
 	if o.Body != nil {
 		body := o.Body
 		if board.Near {
-			body = func(ctx context.Context) h.Node { return whenNear(ctx, lines, o.Body) }
+			body = func(ctx context.Context) h.Node { return whenNear(ctx, lines, forceShow, o.Body) }
 		}
 		parts = append(parts, h.Div(tileBody.Sheet(), h.Data("short", strconv.FormatBool(board.Short)), body(ctx)))
 	}
@@ -466,10 +481,12 @@ func tileContent(ctx context.Context, board BoardOpts, o Tile, lines int) h.Node
 // boardNearWindow keeps compact tile skeletons from flipping near all at once far below the fold.
 const boardNearWindow = "120px 0px"
 
-// whenNear keeps the room of some lines until it comes near the window, and builds then what belongs there.
-func whenNear(ctx context.Context, lines int, build func(context.Context) h.Node) h.Node {
+// whenNear keeps the room of some lines until it comes near the window (or forceShow becomes true
+// for print, find-in-page, or fragment links), and builds then what belongs there.
+func whenNear(ctx context.Context, lines int, forceShow *rx.Signal[bool], build func(context.Context) h.Node) h.Node {
 	near := rx.New(false)
-	return h.IfElse(near.Get, build, func(ctx context.Context) h.Node {
+	show := func(t *rx.Track) bool { return (forceShow != nil && forceShow.Get(t)) || near.Get(t) }
+	return h.IfElse(show, build, func(ctx context.Context) h.Node {
 		room := strconv.Itoa(max(lines, 1)) + "lh"
 		return h.Div(tileRoom.Sheet(), css.BindProp("--room", rx.Const(room)), h.Aria("hidden", "true"), h.OnMount(func(ctx context.Context, el *h.ElRef) {
 			seen := stopgap.NearWindow(ctx, el, boardNearWindow)
