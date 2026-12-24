@@ -3,8 +3,13 @@
 package design
 
 import (
+	"context"
+	"maps"
 	"slices"
 	"testing"
+	"time"
+
+	"github.com/monstercameron/GoWebFrameWerks/rx"
 )
 
 // A tile closes a small step below it. It does not become a tall one that is half empty.
@@ -30,5 +35,42 @@ func TestTilesFillWhatIsFreeBelowThem(t *testing.T) {
 		if got := fillBelow(c.tiles, c.heights, 4); !slices.Equal(got, c.want) {
 			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
 		}
+	}
+}
+
+func TestHeightBatchCoalescesAndCancels(t *testing.T) {
+	heights := rx.NewEqual(map[string]int{}, maps.Equal[map[string]int])
+	updates := 0
+	base, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	ctx, owner := rx.NewRootContext(base)
+	defer owner.Dispose()
+	rx.WatchSync(ctx, func(tr *rx.Track) {
+		if len(heights.Get(tr)) > 0 {
+			updates++
+		}
+	})
+	batch := newHeightBatch(ctx, heights)
+	batch.set("a", 100)
+	batch.set("b", 200)
+	batch.set("a", 150)
+	batch.flush()
+	if updates != 1 {
+		t.Fatalf("updates = %d, want 1", updates)
+	}
+	got := heights.Peek()
+	if got["a"] != 150 || got["b"] != 200 {
+		t.Fatalf("heights = %v, want a=150 b=200", got)
+	}
+	batch.set("a", 150)
+	batch.flush()
+	if updates != 1 {
+		t.Fatalf("no-op set triggered extra update: updates = %d", updates)
+	}
+	batch.set("c", 300)
+	cancel()
+	time.Sleep(30 * time.Millisecond)
+	if _, exists := heights.Peek()["c"]; exists {
+		t.Fatalf("cancelled heightBatch flushed c: %v", heights.Peek())
 	}
 }
