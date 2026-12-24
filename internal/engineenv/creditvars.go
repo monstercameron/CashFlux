@@ -54,6 +54,9 @@ func creditInputs(d Data, bals map[string]money.Money) credithealth.Inputs {
 		Accounts:     d.Accounts,
 		Balances:     balances,
 		Transactions: d.Transactions,
+		Refunds:      d.Refunds,
+		Recurring:    d.Recurring,
+		Dealt:        d.Dealt,
 		Now:          d.Now,
 	}
 }

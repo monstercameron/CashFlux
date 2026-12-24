@@ -41,7 +41,7 @@ func TestBL2HealthyNoWarning(t *testing.T) {
 func liabilityCard(id, name string, dueDay int, minPay int64) domain.Account {
 	return domain.Account{
 		ID: id, Name: name, Type: domain.TypeCreditCard, Class: domain.ClassLiability,
-		Currency: "USD", DueDayOfMonth: dueDay, MinPayment: usd(minPay),
+		Currency: "USD", LiabilitySign: domain.LiabilityNegativeOwed, DueDayOfMonth: dueDay, MinPayment: usd(minPay),
 	}
 }
 

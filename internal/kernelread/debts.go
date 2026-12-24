@@ -108,13 +108,7 @@ func takenBack(r kernel.Reader) func(itemID string, due time.Time) (bool, error)
 // refunds are the ids of the entries that somebody linked to a purchase as its refund.
 func refunds(r kernel.Reader) (map[string]bool, error) {
 	links, err := kernel.List(r, kernel.TxnLinks)
-	out := map[string]bool{}
-	for _, link := range links {
-		if link.Kind == domain.TxnLinkRefundPair && len(link.TxnIDs) == 2 {
-			out[link.TxnIDs[1]] = true
-		}
-	}
-	return out, err
+	return repay.Refunds(links), err
 }
 
 // Stated returns what an account holds at the end of today as a person reads it, so money owed is

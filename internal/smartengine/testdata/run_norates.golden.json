@@ -5288,76 +5288,18 @@
  {
   "Feature": "SMART-BL15",
   "Page": "bills",
-  "Key": "SMART-BL15:acct-card",
-  "Title": "Sapphire Card is typically paid 0 days after the due date",
-  "Detail": "Across recent cycles Sapphire Card was paid about 0 days after the 21st — your effective last-safe-pay date, not just the nominal due date.",
+  "Key": "SMART-BL15:acct-card2",
+  "Title": "Travel Rewards is typically paid 0 days after the due date",
+  "Detail": "Across recent cycles Travel Rewards was paid about 0 days after the 5th — your effective last-safe-pay date, not just the nominal due date.",
   "TitleKey": "smart.bl15.title",
   "DetailKey": "smart.bl15.detail",
   "TitleArgs": [
-   "Sapphire Card",
+   "Travel Rewards",
    "0 days"
   ],
   "DetailArgs": [
-   "Sapphire Card",
+   "Travel Rewards",
    "0 days",
-   "21st"
-  ],
-  "Severity": 0,
-  "Amount": {
-   "Amount": 0,
-   "Currency": ""
-  },
-  "HasAmount": false,
-  "AmountCadence": 0,
-  "Action": {
-   "Kind": "navigate",
-   "Label": "Open bills",
-   "LabelKey": "smart.bills.openAction",
-   "LabelArgs": null,
-   "TaskTitle": "",
-   "TaskNotes": "",
-   "Route": "/bills",
-   "GoalName": "",
-   "GoalTarget": 0,
-   "GoalCurrency": "",
-   "RecurringLabel": "",
-   "RecurringAmount": 0,
-   "RecurringCurrency": "",
-   "RecurringCadence": "",
-   "SubscriptionName": "",
-   "GoalID": "",
-   "GoalMonthlyAmount": 0,
-   "GoalIsSinkingFund": false,
-   "GoalCategoryID": "",
-   "RelatedType": "account",
-   "RelatedID": "acct-card"
-  },
-  "Confidence": 0,
-  "Prepared": {
-   "Evidence": null,
-   "Assumptions": null,
-   "AssumptionKeys": null,
-   "ImpactMinor": 0,
-   "ImpactCurrency": "",
-   "HasImpact": false,
-   "Choices": null
-  }
- },
- {
-  "Feature": "SMART-BL15",
-  "Page": "bills",
-  "Key": "SMART-BL15:acct-card2",
-  "Title": "Travel Rewards is typically paid 1 day after the due date",
-  "Detail": "Across recent cycles Travel Rewards was paid about 1 day after the 5th — your effective last-safe-pay date, not just the nominal due date.",
-  "TitleKey": "smart.bl15.title",
-  "DetailKey": "smart.bl15.detail",
-  "TitleArgs": [
-   "Travel Rewards",
-   "1 day"
-  ],
-  "DetailArgs": [
-   "Travel Rewards",
-   "1 day",
    "5th"
   ],
   "Severity": 0,
@@ -5389,176 +5331,6 @@
    "GoalCategoryID": "",
    "RelatedType": "account",
    "RelatedID": "acct-card2"
-  },
-  "Confidence": 0,
-  "Prepared": {
-   "Evidence": null,
-   "Assumptions": null,
-   "AssumptionKeys": null,
-   "ImpactMinor": 0,
-   "ImpactCurrency": "",
-   "HasImpact": false,
-   "Choices": null
-  }
- },
- {
-  "Feature": "SMART-BL15",
-  "Page": "bills",
-  "Key": "SMART-BL15:acct-loan",
-  "Title": "Car Loan is typically paid 1 day after the due date",
-  "Detail": "Across recent cycles Car Loan was paid about 1 day after the 12th — your effective last-safe-pay date, not just the nominal due date.",
-  "TitleKey": "smart.bl15.title",
-  "DetailKey": "smart.bl15.detail",
-  "TitleArgs": [
-   "Car Loan",
-   "1 day"
-  ],
-  "DetailArgs": [
-   "Car Loan",
-   "1 day",
-   "12th"
-  ],
-  "Severity": 0,
-  "Amount": {
-   "Amount": 0,
-   "Currency": ""
-  },
-  "HasAmount": false,
-  "AmountCadence": 0,
-  "Action": {
-   "Kind": "navigate",
-   "Label": "Open bills",
-   "LabelKey": "smart.bills.openAction",
-   "LabelArgs": null,
-   "TaskTitle": "",
-   "TaskNotes": "",
-   "Route": "/bills",
-   "GoalName": "",
-   "GoalTarget": 0,
-   "GoalCurrency": "",
-   "RecurringLabel": "",
-   "RecurringAmount": 0,
-   "RecurringCurrency": "",
-   "RecurringCadence": "",
-   "SubscriptionName": "",
-   "GoalID": "",
-   "GoalMonthlyAmount": 0,
-   "GoalIsSinkingFund": false,
-   "GoalCategoryID": "",
-   "RelatedType": "account",
-   "RelatedID": "acct-loan"
-  },
-  "Confidence": 0,
-  "Prepared": {
-   "Evidence": null,
-   "Assumptions": null,
-   "AssumptionKeys": null,
-   "ImpactMinor": 0,
-   "ImpactCurrency": "",
-   "HasImpact": false,
-   "Choices": null
-  }
- },
- {
-  "Feature": "SMART-BL4",
-  "Page": "bills",
-  "Key": "SMART-BL4:acct-card:2026-05",
-  "Title": "Sapphire Card looks auto-paid",
-  "Detail": "A payment posted around the May 21 due date, so Sapphire Card appears to be on autopay — no action needed.",
-  "TitleKey": "smart.bl4.title",
-  "DetailKey": "smart.bl4.detail",
-  "TitleArgs": [
-   "Sapphire Card"
-  ],
-  "DetailArgs": [
-   "May 21",
-   "Sapphire Card"
-  ],
-  "Severity": 0,
-  "Amount": {
-   "Amount": 0,
-   "Currency": ""
-  },
-  "HasAmount": false,
-  "AmountCadence": 0,
-  "Action": {
-   "Kind": "navigate",
-   "Label": "Open bills",
-   "LabelKey": "smart.bills.openAction",
-   "LabelArgs": null,
-   "TaskTitle": "",
-   "TaskNotes": "",
-   "Route": "/bills",
-   "GoalName": "",
-   "GoalTarget": 0,
-   "GoalCurrency": "",
-   "RecurringLabel": "",
-   "RecurringAmount": 0,
-   "RecurringCurrency": "",
-   "RecurringCadence": "",
-   "SubscriptionName": "",
-   "GoalID": "",
-   "GoalMonthlyAmount": 0,
-   "GoalIsSinkingFund": false,
-   "GoalCategoryID": "",
-   "RelatedType": "account",
-   "RelatedID": "acct-card"
-  },
-  "Confidence": 0,
-  "Prepared": {
-   "Evidence": null,
-   "Assumptions": null,
-   "AssumptionKeys": null,
-   "ImpactMinor": 0,
-   "ImpactCurrency": "",
-   "HasImpact": false,
-   "Choices": null
-  }
- },
- {
-  "Feature": "SMART-BL4",
-  "Page": "bills",
-  "Key": "SMART-BL4:acct-loan:2026-06",
-  "Title": "Car Loan looks auto-paid",
-  "Detail": "A payment posted around the Jun 12 due date, so Car Loan appears to be on autopay — no action needed.",
-  "TitleKey": "smart.bl4.title",
-  "DetailKey": "smart.bl4.detail",
-  "TitleArgs": [
-   "Car Loan"
-  ],
-  "DetailArgs": [
-   "Jun 12",
-   "Car Loan"
-  ],
-  "Severity": 0,
-  "Amount": {
-   "Amount": 0,
-   "Currency": ""
-  },
-  "HasAmount": false,
-  "AmountCadence": 0,
-  "Action": {
-   "Kind": "navigate",
-   "Label": "Open bills",
-   "LabelKey": "smart.bills.openAction",
-   "LabelArgs": null,
-   "TaskTitle": "",
-   "TaskNotes": "",
-   "Route": "/bills",
-   "GoalName": "",
-   "GoalTarget": 0,
-   "GoalCurrency": "",
-   "RecurringLabel": "",
-   "RecurringAmount": 0,
-   "RecurringCurrency": "",
-   "RecurringCadence": "",
-   "SubscriptionName": "",
-   "GoalID": "",
-   "GoalMonthlyAmount": 0,
-   "GoalIsSinkingFund": false,
-   "GoalCategoryID": "",
-   "RelatedType": "account",
-   "RelatedID": "acct-loan"
   },
   "Confidence": 0,
   "Prepared": {

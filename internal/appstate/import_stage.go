@@ -24,6 +24,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/id"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/payeebase"
+	"github.com/monstercameron/CashFlux/internal/repay"
 	"github.com/monstercameron/CashFlux/internal/staging"
 	"github.com/monstercameron/CashFlux/internal/store"
 	"github.com/monstercameron/CashFlux/internal/taskrecur"
@@ -500,10 +501,12 @@ func (a *App) newImportAutomationContext(txns []domain.Transaction) importAutoma
 	c := importAutomationContext{defs: a.CustomFieldDefsFor("transaction"), accounts: map[string]string{}, categories: map[string]string{}, merchants: map[string][]int64{}, positions: map[string]int{}, units: a.Settings().TwoDecimals}
 	// The engine sees the complete imported ledger once, before automation. Row
 	// fields override this frozen aggregate surface in event().
+	links := a.TxnLinks()
+	dealt := a.BillSettled()
 	c.vars = engineenv.Vars(engineenv.Data{
-		Ledger: budgeting.NewNettedLedger(all, a.TxnLinks()), Accounts: accounts,
+		Ledger: budgeting.NewNettedLedger(all, links), Accounts: accounts,
 		Transactions: all, Members: a.Members(), Budgets: a.Budgets(), Goals: a.Goals(), Tasks: a.Tasks(),
-		Recurring: a.Recurring(), Earmarks: a.Earmarks(), Settled: a.BillSettled(), Keep: a.AmountToKeep(), Categories: categories, CustomDefs: a.CustomFieldDefs(), Molecules: a.Molecules(),
+		Recurring: a.Recurring(), Earmarks: a.Earmarks(), Settled: dealt, Dealt: dealt, Refunds: repay.Refunds(links), Keep: a.AmountToKeep(), Categories: categories, CustomDefs: a.CustomFieldDefs(), Molecules: a.Molecules(),
 		Rates: a.Settings().RatesIn(base), Now: a.clock(),
 	})
 	for _, account := range accounts {

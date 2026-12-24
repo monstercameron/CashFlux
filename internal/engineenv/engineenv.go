@@ -71,6 +71,11 @@ type Data struct {
 	// Settled knows which bills are dealt with, so that bills_due and safe_to_spend leave them out.
 	// Without it none is.
 	Settled bills.Settled
+	// Dealt knows only which due dates were marked as paid, matched, or booked in Bills, without
+	// counting late debt payments. Credit payment timing uses this rather than Settled.
+	Dealt bills.Settled
+	// Refunds are the ids of entries somebody linked to a purchase as its refund.
+	Refunds map[string]bool
 	// Rest knows what is left of a bill that was paid in part. Without it each counts in full.
 	Rest bills.Rest
 	// Behind knows the payments of debts that were due and are open. Without it there are none.

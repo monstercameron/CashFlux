@@ -39,9 +39,13 @@ type Household struct {
 // of the debt itself and for the item that stands for it.
 func (h Household) Payments(account domain.Account) (*Payments, error) {
 	stated, known := h.Stated(account)
-	return NewPayments(account, h.Rows(account.ID), h.Refunds, stated, known, h.Today, func(due time.Time) (bool, error) {
-		return h.dealt(account, due)
-	})
+	var settled func(due time.Time) (bool, error)
+	if h.Dealt != nil {
+		settled = func(due time.Time) (bool, error) {
+			return h.dealt(account, due)
+		}
+	}
+	return NewPayments(account, h.Rows(account.ID), h.Refunds, stated, known, h.Today, settled)
 }
 
 func (h Household) dealt(account domain.Account, due time.Time) (bool, error) {

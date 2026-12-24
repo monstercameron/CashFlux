@@ -35,17 +35,22 @@ func (r PaymentRecord) Score() int {
 // Payments judges each due date of each card in the three full months before now, by the rules of
 // repay.Payments, which the Credit page uses too. A due date that those rules cannot judge is not
 // counted: the card is newer, nothing was owed, a payment may still be booked, or money came in that
-// may be a payment and may be a refund. What somebody linked as a refund or marked as paid in Bills is
-// not known here.
+// may be a payment and may be a refund. Callers that know linked refunds or Bills due dates pass them
+// through Inputs to Evaluate or EvaluateWithRates.
 func Payments(cards []domain.Account, rows []domain.Transaction, balances map[string]int64, now time.Time) PaymentRecord {
+	return paymentsFor(cards, Inputs{Accounts: cards, Transactions: rows, Balances: balances, Now: now})
+}
+
+func paymentsFor(cards []domain.Account, in Inputs) PaymentRecord {
 	var out PaymentRecord
+	today := dateutil.CalendarDayUTC(in.Now)
 	for _, card := range cards {
 		if card.DueDayOfMonth <= 0 {
 			continue
 		}
-		balance, known := balances[card.ID]
+		balance, known := in.Balances[card.ID]
 		// A card whose amounts are too large to add up cannot be judged.
-		if record, err := payments(card, rows, balance, known, dateutil.CalendarDayUTC(now)); err == nil {
+		if record, err := payments(card, in, balance, known, today); err == nil {
 			out.Judged += record.Judged
 			out.Paid += record.Paid
 		}
@@ -53,7 +58,8 @@ func Payments(cards []domain.Account, rows []domain.Transaction, balances map[st
 	return out
 }
 
-func payments(card domain.Account, rows []domain.Transaction, balance int64, known bool, today time.Time) (PaymentRecord, error) {
+func payments(card domain.Account, in Inputs, balance int64, known bool, today time.Time) (PaymentRecord, error) {
+	rows := in.Transactions
 	convention := reconcile.ConventionFor(card)
 	stated := reconcile.Stated(balance, convention)
 	for _, row := range rows {
@@ -65,7 +71,16 @@ func payments(card domain.Account, rows []domain.Transaction, balance int64, kno
 			}
 		}
 	}
-	of, err := repay.NewPayments(card, rows, nil, stated, known, today, nil)
+	h := repay.Household{
+		Accounts: in.Accounts,
+		Items:    in.Recurring,
+		Rows:     func(string) []domain.Transaction { return rows },
+		Stated:   func(domain.Account) (int64, bool) { return stated, known },
+		Refunds:  in.Refunds,
+		Today:    today,
+		Dealt:    in.Dealt,
+	}
+	of, err := h.Payments(card)
 	if err != nil {
 		return PaymentRecord{}, err
 	}
@@ -89,5 +104,5 @@ func payments(card domain.Account, rows []domain.Transaction, balance int64, kno
 
 // onTimeScore is the on-time factor of the estimate.
 func onTimeScore(cards []domain.Account, in Inputs) int {
-	return Payments(cards, in.Transactions, in.Balances, in.Now).Score()
+	return paymentsFor(cards, in).Score()
 }

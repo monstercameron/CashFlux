@@ -23,6 +23,7 @@ import (
 	"sort"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/ledger"
@@ -263,6 +264,17 @@ type Inputs struct {
 	// TransactionsErr marks an unavailable source for checked evaluation. It
 	// never substitutes an unread ledger for a known empty payment history.
 	TransactionsErr error
+
+	// Refunds are the ids of entries somebody linked to a purchase as its refund.
+	Refunds map[string]bool
+
+	// Recurring are the household's repeating items, used to match a bill marked
+	// as paid to the card whose payment it stands for.
+	Recurring []domain.Recurring
+
+	// Dealt reports whether a due date was marked as paid, matched, or booked in
+	// Bills. Unlike payable.Settled, it never treats a late payment as paid.
+	Dealt bills.Settled
 
 	// Now is the reference time for "past 3 months" and age calculations.
 	Now time.Time

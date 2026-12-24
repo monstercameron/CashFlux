@@ -16,6 +16,7 @@
 package smartengine
 
 import (
+	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"time"
 
@@ -82,6 +83,13 @@ type Input struct {
 	// detector should skip these so a matched bill is not re-flagged as missed.
 	// Populated by the wasm adapter from appstate.BillMatchPaidOccurrences().
 	PaidOccurrences map[string]bool
+
+	// Refunds are the ids of entries somebody linked to a purchase as its refund.
+	Refunds map[string]bool
+
+	// Dealt reports whether a due date was marked as paid, matched, or booked in
+	// Bills, without counting late debt payments.
+	Dealt bills.Settled
 
 	// unknown is set while an engine runs, and becomes true when it needed an amount that has no
 	// exchange rate. See toBaseMinor.

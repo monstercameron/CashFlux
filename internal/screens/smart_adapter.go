@@ -81,30 +81,7 @@ func buildSmartInputRaw(app *appstate.App, weekStart time.Weekday) smartengine.I
 }
 
 func buildSmartInputRawAt(app *appstate.App, weekStart time.Weekday, now time.Time) smartengine.Input {
-	s := app.Settings()
-	base := s.BaseCurrency
-	if base == "" {
-		base = "USD"
-	}
-	return smartengine.Input{
-		Ledger:        budgetLedgerForApp(app),
-		Now:           now,
-		Base:          base,
-		Rates:         s.RatesIn(base),
-		WeekStart:     weekStart,
-		Accounts:      app.Accounts(),
-		Transactions:  app.Transactions(),
-		Categories:    app.Categories(),
-		Budgets:       app.Budgets(),
-		Goals:         app.Goals(),
-		Recurring:     app.Recurring(),
-		Members:       app.Members(),
-		Tasks:         app.Tasks(),
-		Subscriptions: app.Cancellations(),
-		// Matched bill occurrences count as paid, so the missing-transaction detector
-		// skips what a bill-match link already settled.
-		PaidOccurrences: app.BillMatchPaidOccurrences(),
-	}
+	return app.SmartInput(budgetLedgerForApp(app), weekStart, now)
 }
 
 // freeSmartFindings runs the engine over the Free-tier features only, cached per

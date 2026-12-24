@@ -87,6 +87,7 @@ func Records(r kernel.Reader, now time.Time) (figures.Records, error) {
 		return out, err
 	}
 	data.Settled, data.Rest, data.Behind = payable.Settled, payable.Rest, payable.Behind
+	data.Dealt, data.Refunds = payable.Dealt, payable.Refunds
 	if data.Keep, err = AmountToKeep(r, data.Rates); err != nil {
 		return out, err
 	}

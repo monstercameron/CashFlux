@@ -63,6 +63,17 @@ func payee(row domain.Transaction) string {
 	return strings.ToLower(payeealias.Normalize(name(row)))
 }
 
+// Refunds returns the ids of the entries that somebody linked to a purchase as its refund.
+func Refunds(links []domain.TxnLink) map[string]bool {
+	out := map[string]bool{}
+	for _, link := range links {
+		if link.Kind == domain.TxnLinkRefundPair && len(link.TxnIDs) == 2 {
+			out[link.TxnIDs[1]] = true
+		}
+	}
+	return out
+}
+
 // corrects reports whether an entry only makes a balance match a statement.
 func corrects(row domain.Transaction) bool {
 	return row.IsBalanceCheckpoint() || strings.HasPrefix(row.ID, reconcile.AdjustmentPrefix)

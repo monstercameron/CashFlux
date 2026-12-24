@@ -10,6 +10,8 @@ import (
 	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/reconcile"
+	"github.com/monstercameron/CashFlux/internal/repay"
 	"github.com/monstercameron/CashFlux/internal/runway"
 	"github.com/monstercameron/CashFlux/internal/smart"
 	"github.com/monstercameron/CashFlux/internal/subscriptions"
@@ -264,7 +266,7 @@ func bl15GracePeriod(in Input) []smart.Insight {
 		var sumDays, n int
 		for k := 1; k <= 4; k++ {
 			due := dateutil.AddMonths(bills.NextDue(a.DueDayOfMonth, in.Now), -k)
-			if pd, ok := firstPaymentOnOrAfter(in.Transactions, a.ID, due, due.AddDate(0, 0, 25)); ok {
+			if pd, ok := firstPaymentOnOrAfter(in.Transactions, a, due, due.AddDate(0, 0, 25)); ok {
 				sumDays += dateutil.DaysBetween(due, pd)
 				n++
 			}
@@ -288,16 +290,16 @@ func bl15GracePeriod(in Input) []smart.Insight {
 	return out
 }
 
-// firstPaymentOnOrAfter returns the date of the first transaction touching the
+// firstPaymentOnOrAfter returns the date of the first linked payment for the
 // account within [from, to], and whether one was found.
-func firstPaymentOnOrAfter(txns []domain.Transaction, accountID string, from, to time.Time) (time.Time, bool) {
+func firstPaymentOnOrAfter(txns []domain.Transaction, a domain.Account, from, to time.Time) (time.Time, bool) {
 	var best time.Time
 	found := false
 	for _, t := range txns {
-		if t.AccountID != accountID && t.TransferAccountID != accountID {
+		if !isLinkedPayment(t, a) {
 			continue
 		}
-		if t.Date.Before(from) || t.Date.After(to) {
+		if !withinDayWindow(t.Date, from, to) {
 			continue
 		}
 		if !found || t.Date.Before(best) {
@@ -392,7 +394,7 @@ func bl4Autopay(in Input) []smart.Insight {
 		// A payment within a few days either side of the due date looks like autopay.
 		from := prevDue.AddDate(0, 0, -3)
 		to := prevDue.AddDate(0, 0, 5)
-		if !paymentInWindow(in.Transactions, a.ID, from, to) {
+		if !paymentInWindowFor(in.Transactions, a, from, to) {
 			continue
 		}
 		out = append(out, smart.Insight{
@@ -501,8 +503,8 @@ func bl6LateFeeRisk(in Input) []smart.Insight {
 }
 
 const (
-	billsHorizon      = 45     // days to look ahead for bill coverage
-	missedGraceDays   = 3      // days past due before calling a bill possibly missed
+	billsHorizon      = 45                  // days to look ahead for bill coverage
+	missedGraceDays   = repay.GraceDays + 1 // open through day 5, missed from day 6 (ADR 0002 rule 14)
 	missedWindowDays  = 45     // ignore due dates older than this (stale)
 	priceMinCount     = 3      // occurrences before a price change is trusted
 	priceMinIncrease  = 5      // ignore < 5% wobble as noise
@@ -552,6 +554,7 @@ func bl2CanCover(in Input) []smart.Insight {
 // Every finding carries its own evidence: what was searched and what was found.
 func bl3MissedBill(in Input) []smart.Insight {
 	var out []smart.Insight
+	today := dateutil.CalendarDayUTC(in.Now)
 	for _, a := range in.Accounts {
 		if a.Archived || a.Class != domain.ClassLiability {
 			continue
@@ -564,8 +567,30 @@ func bl3MissedBill(in Input) []smart.Insight {
 		if days < missedGraceDays || days > missedWindowDays {
 			continue // not yet overdue, or too old to be actionable
 		}
+		from := prevDue
+		h := repay.Household{
+			Accounts: in.Accounts,
+			Items:    in.Recurring,
+			Rows:     func(string) []domain.Transaction { return in.Transactions },
+			Stated:   func(domain.Account) (int64, bool) { return 0, false },
+			Refunds:  in.Refunds,
+			Today:    today,
+			Dealt:    in.Dealt,
+		}
+		if of, err := h.Payments(a); err == nil {
+			if due, err := of.On(dateutil.CalendarDayUTC(prevDue)); err == nil {
+				from = due.From
+				switch due.Verdict {
+				case repay.Paid, repay.Waiting, repay.Unsure:
+					continue
+				}
+				if len(due.Unsure) > 0 {
+					continue
+				}
+			}
+		}
 		expected, known := in.inBase(abs64(a.MinPayment.Amount), a.Currency)
-		m := in.matchBillPayment(a, expected, prevDue, in.Now)
+		m := in.matchBillPayment(a, expected, from, in.Now)
 		shown := in.hmoney(expected)
 		if !known { // no payment can look like it, and it is shown in its own currency
 			m.Candidate, shown = nil, in.amount(a.MinPayment.Abs())
@@ -699,15 +724,36 @@ func totalLiquidBase(in Input) int64 {
 	return total
 }
 
-// paymentInWindow reports whether any transaction touches the account (directly
-// or as a transfer counterpart) within [start, end], at DAY granularity:
-// transaction dates are UTC-midnight stamps while due dates are built in local
-// time, so an instant comparison drops a payment made ON the due date whenever
-// the local zone is behind UTC — which read as "Car Loan may have been missed"
-// against a ledger that plainly held the Jun 15 payment.
+// isLinkedPayment reports whether t is a real payment linked to liability a:
+// a transfer into a, an outgoing transfer leg to a, or an expense linked to
+// a's bill. Purchases, refunds, balance corrections, and unexplained credits are not.
+func isLinkedPayment(t domain.Transaction, a domain.Account) bool {
+	if t.IsBalanceCheckpoint() || strings.HasPrefix(t.ID, reconcile.AdjustmentPrefix) {
+		return false
+	}
+	switch {
+	case t.AccountID == a.ID:
+		return t.IsTransfer() && reconcile.Stated(t.Amount.Amount, reconcile.ConventionFor(a)) > 0
+	case t.TransferAccountID == a.ID:
+		return t.Amount.IsNegative()
+	case t.BillAccountID == a.ID:
+		return t.Amount.IsNegative()
+	default:
+		return false
+	}
+}
+
+// paymentInWindow reports whether any linked payment for accountID falls within
+// [start, end], at DAY granularity: transaction dates are UTC-midnight stamps
+// while due dates are built in local time, so an instant comparison drops a
+// payment made ON the due date whenever the local zone is behind UTC.
 func paymentInWindow(txns []domain.Transaction, accountID string, start, end time.Time) bool {
+	return paymentInWindowFor(txns, domain.Account{ID: accountID, Class: domain.ClassLiability, LiabilitySign: domain.LiabilityNegativeOwed}, start, end)
+}
+
+func paymentInWindowFor(txns []domain.Transaction, a domain.Account, start, end time.Time) bool {
 	for _, t := range txns {
-		if t.AccountID != accountID && t.TransferAccountID != accountID {
+		if !isLinkedPayment(t, a) {
 			continue
 		}
 		if withinDayWindow(t.Date, start, end) {
@@ -745,7 +791,7 @@ type billMatch struct {
 // payment never binds to a $320 student loan. Deterministic: on ties it prefers
 // the closest amount, then the most recent date.
 func (in Input) matchBillPayment(a domain.Account, expectedBase int64, from, to time.Time) billMatch {
-	if paymentInWindow(in.Transactions, a.ID, from, to) {
+	if paymentInWindowFor(in.Transactions, a, from, to) {
 		return billMatch{Linked: true}
 	}
 	acctTokens := billNameTokens(a.Name + " " + a.Lender)

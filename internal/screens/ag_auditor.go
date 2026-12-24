@@ -15,8 +15,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/ai"
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/audit"
-	"github.com/monstercameron/CashFlux/internal/billmatch"
-	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/prefs"
@@ -49,74 +47,11 @@ func assistantAuditInput(app *appstate.App, now time.Time) (smartengine.Input, s
 	fail := func(err error) (smartengine.Input, smart.Settings, error) {
 		return smartengine.Input{}, smart.Settings{}, err
 	}
-	if app == nil || app.Store() == nil {
-		return fail(fmt.Errorf("local workspace is unavailable"))
+	in, err := app.AuditInput(now)
+	if err != nil {
+		return fail(err)
 	}
 	store := app.Store()
-	settings, err := store.GetSettings()
-	if err != nil {
-		return fail(fmt.Errorf("read audit settings: %w", err))
-	}
-	base := settings.BaseCurrency
-	if base == "" {
-		base = "USD"
-	}
-	if !currency.Valid(base) {
-		return fail(fmt.Errorf("audit base currency %q is unsupported", base))
-	}
-	in := smartengine.Input{Now: now, Base: base, Rates: settings.RatesIn(base)}
-	in.Accounts, err = store.ListAccounts()
-	if err != nil {
-		return fail(fmt.Errorf("read audit accounts: %w", err))
-	}
-	in.Transactions, err = store.ListTransactions()
-	if err != nil {
-		return fail(fmt.Errorf("read audit transactions: %w", err))
-	}
-	in.Categories, err = app.CategoriesChecked()
-	if err != nil {
-		return fail(fmt.Errorf("read audit categories: %w", err))
-	}
-	in.Budgets, err = store.ListBudgets()
-	if err != nil {
-		return fail(fmt.Errorf("read audit budgets: %w", err))
-	}
-	in.Goals, err = store.ListGoals()
-	if err != nil {
-		return fail(fmt.Errorf("read audit goals: %w", err))
-	}
-	in.Recurring, err = store.ListRecurring()
-	if err != nil {
-		return fail(fmt.Errorf("read audit recurring: %w", err))
-	}
-	in.Members, err = store.ListMembers()
-	if err != nil {
-		return fail(fmt.Errorf("read audit members: %w", err))
-	}
-	in.Tasks, err = store.ListTasks()
-	if err != nil {
-		return fail(fmt.Errorf("read audit tasks: %w", err))
-	}
-	in.Subscriptions, err = store.ListSubscriptionCancellations()
-	if err != nil {
-		return fail(fmt.Errorf("read audit cancellations: %w", err))
-	}
-	in.Aliases, err = store.ListPayeeAliases()
-	if err != nil {
-		return fail(fmt.Errorf("read audit aliases: %w", err))
-	}
-
-	links, err := store.ListTxnLinks()
-	if err != nil {
-		return fail(fmt.Errorf("read audit transaction links: %w", err))
-	}
-	in.Ledger = budgeting.NewNettedLedger(in.Transactions, links)
-	in.PaidOccurrences = map[string]bool{}
-	for _, link := range links {
-		if id, due, ok := link.OccurrenceRef(); ok {
-			in.PaidOccurrences[billmatch.Key(id, due)] = true
-		}
-	}
 	raw, _, err := store.GetSettingKV("cashflux:prefs")
 	if err != nil {
 		return fail(fmt.Errorf("read audit calendar preferences: %w", err))

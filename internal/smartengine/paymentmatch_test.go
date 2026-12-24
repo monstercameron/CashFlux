@@ -61,7 +61,7 @@ func unlinkedPayment(id, desc string, when time.Time, minor int64) domain.Transa
 }
 
 func TestBL3UnlinkedPaymentNotReportedMissed(t *testing.T) {
-	now := time.Date(2026, 7, 19, 9, 0, 0, 0, time.UTC)
+	now := time.Date(2026, 7, 21, 9, 0, 0, 0, time.UTC)
 
 	cases := []struct {
 		name     string
@@ -137,7 +137,7 @@ func TestBL3LinkedPaymentSilent(t *testing.T) {
 }
 
 func TestBL3GenuinelyMissedStillAlerts(t *testing.T) {
-	now := time.Date(2026, 7, 19, 9, 0, 0, 0, time.UTC)
+	now := time.Date(2026, 7, 21, 9, 0, 0, 0, time.UTC)
 
 	cases := []struct {
 		name string
