@@ -208,12 +208,23 @@ func reportMoneyFlowSection(p reportMoneyFlowProps) ui.Node {
 
 }
 
+type reportMotionActivity struct {
+	NetWorthSeries []money.Money
+	NetWorthChange int64
+	SpendStats     reports.SpendStats
+	Weekday        [7]int64
+	HighMonth      int
+	LowMonth       int
+	HasSeasonality bool
+	MonthsNegative int
+}
+
 type reportMotionProps struct {
 	// InProgress is the prepared month-label index; unrelated sections need no clock.
 	InProgress int
 	Context    reportSectionContext
 	Series     reportview.Series
-	Activity   reportview.Activity
+	Activity   reportMotionActivity
 	Bounds     []time.Time
 }
 

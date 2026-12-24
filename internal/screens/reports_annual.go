@@ -800,7 +800,15 @@ func reportController(p reportControllerProps) ui.Node {
 
 	flowSec := ui.CreateElement(reportMoneyFlowSection, reportMoneyFlowProps{Context: sectionContext, Flow: flow, Income: incomeRows, Spending: rows, Names: catName})
 
-	motion := ui.CreateElement(reportMotionSection, reportMotionProps{Context: sectionContext, Series: review, Activity: activity, Bounds: bounds, InProgress: reportview.InProgressMonth(bounds, nowActivity)})
+	motion := ui.CreateElement(reportMotionSection, reportMotionProps{
+		Context: sectionContext, Series: review, Bounds: bounds, InProgress: reportview.InProgressMonth(bounds, nowActivity),
+		Activity: reportMotionActivity{
+			NetWorthSeries: activity.NetWorthSeries, NetWorthChange: activity.NetWorthChange,
+			SpendStats: activity.SpendStats, Weekday: activity.Weekday,
+			HighMonth: activity.HighMonth, LowMonth: activity.LowMonth, HasSeasonality: activity.HasSeasonality,
+			MonthsNegative: activity.MonthsNegative,
+		},
+	})
 
 	categories := ui.CreateElement(reportCategoriesSection, reportCategoriesProps{Context: sectionContext, Review: categoryReview, Flow: flow, Income: incomeRows, Tags: tagSpend, Names: catName, Rollup: rollupCats.Get(), Actions: sectionActions})
 
