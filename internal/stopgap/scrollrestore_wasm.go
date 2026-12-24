@@ -2,7 +2,7 @@
 
 //go:build js && wasm
 
-package design
+package stopgap
 
 import (
 	"sync"
@@ -62,7 +62,7 @@ func scheduleRestoreScroll() {
 		scrollMu.Lock()
 		scrollTimer = nil
 		scrollMu.Unlock()
-		tryRestoreScroll()
+		TryRestoreScroll()
 	})
 }
 
@@ -122,14 +122,24 @@ func initScrollRestore() {
 	})
 }
 
-func trackPageScroll() {
+// TrackPageScroll installs the one-time clamped-scroll replay wrapper and drops any pending
+// scroll left over from a previous route.
+//
+// Temporary until GoWebFrameWerks router defers popstate scroll restoration until after async
+// page content commits: https://github.com/monstercameron/CashFlux/issues/295
+func TrackPageScroll() {
 	initScrollRestore()
 	if pendingScroll.active && locationKey() != pendingScroll.key {
 		cancelPendingScroll()
 	}
 }
 
-func tryRestoreScroll() {
+// TryRestoreScroll replays a pending clamped Back scroll position once document scrollHeight
+// covers it.
+//
+// Temporary until GoWebFrameWerks router defers popstate scroll restoration:
+// https://github.com/monstercameron/CashFlux/issues/295
+func TryRestoreScroll() {
 	if !pendingScroll.active {
 		return
 	}
