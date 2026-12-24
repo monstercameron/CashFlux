@@ -128,6 +128,34 @@ func List[T any](r Reader, c Collection[T]) ([]T, error) {
 	return out, nil
 }
 
+// Each visits every record of a collection in id order without cloning the cached
+// slice when there are no staged changes. Callers must not mutate reference fields
+// inside the visited values.
+func Each[T any](r Reader, c Collection[T], fn func(T) error) error {
+	if len(r.stagedIn(c.table)) == 0 {
+		_, values, err := decodedTable(r, c)
+		if err != nil {
+			return err
+		}
+		for i := range values {
+			if err := fn(values[i]); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	values, err := List(r, c)
+	if err != nil {
+		return err
+	}
+	for i := range values {
+		if err := fn(values[i]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // HasAny reports whether a collection holds at least one record and still reports
 // any unreadable record in the collection. When the table is already decoded it
 // avoids cloning the slice; when it is still raw it validates each record into a
