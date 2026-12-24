@@ -34,6 +34,12 @@ func TestATrial(t *testing.T) {
 	if got.GoalID != "first" || now.Monthly != usd(80000) || now.Outcome.Kind != Same || got.Stops[0].Monthly != usd(0) || len(got.Stops) > 60 {
 		t.Errorf("%d stops, now %+v", len(got.Stops), now)
 	}
+	wantStops := make([]money.Money, len(got.Stops))
+	for i, s := range got.Stops {
+		wantStops[i] = s.Monthly
+	}
+	same(t, "row stops match trial", rows["first"].Stops, wantStops)
+	same(t, "row now matches trial", rows["first"].Now, got.Now)
 	for id, row := range rows {
 		same(t, id, now.Ends[id], row.Finish)
 	}

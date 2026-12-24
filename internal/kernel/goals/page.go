@@ -144,6 +144,19 @@ func (in look) row(goal domain.Goal) (Row, error) {
 		return row, err
 	}
 	row.Finish = way.month()
+	if g.Active() && g.Known() && billOf(g.Goal) == "" {
+		amounts, err := stops(g, in.Rates.TwoDecimals)
+		if err != nil {
+			return row, err
+		}
+		row.Stops = make([]money.Money, len(amounts))
+		for i, amount := range amounts {
+			row.Stops[i] = money.New(amount, g.TargetAmount.Currency)
+			if g.Part != nil && amount == g.Part.Amount {
+				row.Now = i
+			}
+		}
+	}
 	if g.Known() {
 		row.Have = ptr(g.Have)
 		if row.Percent, err = percent(g.Have.Amount, goal.TargetAmount.Amount); err != nil {

@@ -28,6 +28,7 @@ var waysCopy = i18n.Catalog{
 		"web.goals.trial.stops":    "{goal} is then never reached.",
 		"web.goals.trial.starts":   "{goal} is then reached in {month}.",
 		"web.goals.trial.bill":     "The bill behind {goal} says what it gets each month.",
+		"web.goals.trial.working":  "With {amount} a month, working it out…",
 		"web.goals.trial.back":     "Back to now",
 		"web.goals.trial.open":     "Open goal",
 

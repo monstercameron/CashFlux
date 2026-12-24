@@ -3645,6 +3645,7 @@
 		"web.goals.trial.starts": "{goal} se alcanza entonces en {month}.",
 		"web.goals.trial.stops": "{goal} no se alcanza entonces nunca.",
 		"web.goals.trial.wanted": "Con {amount} al mes, {goal} se alcanzaría en {month}.",
+		"web.goals.trial.working": "Con {amount} al mes, calculándolo…",
 		"web.goals.try": "Otro importe cada mes",
 		"web.goals.try.amount": "Importe al mes",
 		"web.goals.try.month": "Se alcanza en {month}.",

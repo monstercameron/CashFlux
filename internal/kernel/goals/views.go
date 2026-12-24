@@ -283,6 +283,10 @@ type Row struct {
 	// counts the growth the goal names. Zero when that is never.
 	// Order and Trial mean the same by it.
 	Finish time.Time
+	// Stops are the monthly amounts Trial offers, in order, and Now is the index of today's part.
+	// Nil when nothing can be tried.
+	Stops []money.Money
+	Now   int
 	// Percent is how much of the target is reached, rounded down, from 0 to 100.
 	Percent int
 	// Expected is where a goal about money with a day should be today to get there in equal steps
