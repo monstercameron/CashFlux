@@ -474,6 +474,8 @@
 		"web.activity.did.events.untag": "Sacado de un evento",
 		"web.activity.did.putBack": "Cambio deshecho, devuelto",
 		"web.activity.did.recurring.match": "Vinculado con un pago",
+		"web.activity.did.setup.loadSample": "Hogar de ejemplo cargado",
+		"web.activity.did.setup.startOwn": "Empezaste con tu propio hogar",
 		"web.activity.did.tasks.assign": "Pendiente traspasado",
 		"web.activity.did.tasks.complete": "Pendiente hecho",
 		"web.activity.did.tasks.prioritize": "Prioridad cambiada",
@@ -573,10 +575,14 @@
 		"web.activity.source.all.rule": "Reglas y automatizaciones",
 		"web.activity.state.earlier": "Lo anotó una versión anterior de CashFlux, que no guardaba valores a los que volver.",
 		"web.activity.state.fixed": "No se puede deshacer.",
+		"web.activity.state.fixed.setup.loadSample": "Esto sustituyó todo el hogar, así que solo se puede deshacer justo después.",
+		"web.activity.state.fixed.setup.startOwn": "Esto sustituyó todo el hogar, así que solo se puede deshacer justo después.",
 		"web.activity.state.notAllowed": "No tienes permiso para deshacerlo.",
 		"web.activity.state.reversal": "Para anularlo, ve al cambio anterior.",
 		"web.activity.state.tooOld": "Hace demasiado tiempo para deshacerlo. Lo que cambió sigue en esta lista.",
 		"web.activity.state.undoneForGood": "Hace demasiado tiempo para devolverlo.",
+		"web.activity.state.undoneForGood.setup.loadSample": "Esto sustituyó todo el hogar, así que solo se puede devolver justo después.",
+		"web.activity.state.undoneForGood.setup.startOwn": "Esto sustituyó todo el hogar, así que solo se puede devolver justo después.",
 		"web.activity.strip": "Cambios de las últimas cuatro semanas",
 		"web.activity.strip.all": "Mostrar todos los días",
 		"web.activity.strip.day": "Mostrar solo este día",
@@ -8287,6 +8293,10 @@
 		"web.activity.open.rest": {
 			"one": "y {count} más",
 			"other": "y {count} más"
+		},
+		"web.activity.records": {
+			"one": "{count} registro",
+			"other": "{count} registros"
 		},
 		"web.activity.removed.account": {
 			"one": "Cuenta quitada",

@@ -74,16 +74,37 @@ func TestAWholeHouseholdKeepsReactionsOut(t *testing.T) {
 		return cmd
 	}
 	receipt, err := f.Do(t.Context(), whole(category("food", "Food"), category("rent", "Rent")))
-	if err != nil || len(receipt.Changes) != 2 || receipt.EntryID == "" || !receipt.Whole || len(seen) != 0 {
+	if err != nil || len(receipt.Changes) != 2 || receipt.EntryID == "" || !receipt.Whole || !receipt.OnlyNow || len(seen) != 0 {
 		t.Fatalf("receipt = %+v, %v, reactions saw %q", receipt, err, seen)
 	}
-	if _, err := f.Do(t.Context(), put("test.add", category("fun", "Fun"))); err != nil || !slices.Equal(seen, []string{"fun"}) {
+	if got := entries(t, f)[0]; !got.Whole || !got.Dropped || got.Records != 2 || len(got.Changes) != 0 || got.Size != 0 {
+		t.Errorf("whole entry = %+v", got)
+	}
+	added, err := f.Do(t.Context(), put("test.add", category("fun", "Fun")))
+	if err != nil || !slices.Equal(seen, []string{"fun"}) {
 		t.Errorf("the next command: %v, reactions saw %q", err, seen)
 	}
 	if _, err := f.Do(t.Context(), whole(category("never", "Never"))); !errors.Is(err, refused) {
 		t.Errorf("invariants were left out: %v", err)
 	}
-	if back, err := f.Undo(t.Context(), receipt); err != nil || !back.Whole || len(kerneltest.All(t, f, kernel.Categories)) != 1 {
+	// A later Whole command blocks undoing an earlier command until the Whole command itself is undone.
+	later, err := f.Do(t.Context(), whole(category("other", "Other")))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Undo(t.Context(), added); !errors.Is(err, kernel.ErrConflict) {
+		t.Errorf("undo past a later whole command: %v", err)
+	}
+	if got := reversal(t, f, added.EntryID); got.Obstacle != kernel.ChangedSince || got.ObstacleID != later.EntryID {
+		t.Errorf("reversal past a later whole command: %+v", got)
+	}
+	if _, err := f.Undo(t.Context(), later); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.Undo(t.Context(), added); err != nil {
+		t.Errorf("undo after whole command was undone: %v", err)
+	}
+	if back, err := f.Undo(t.Context(), receipt); err != nil || !back.Whole || !back.OnlyNow || len(kerneltest.All(t, f, kernel.Categories)) != 0 {
 		t.Errorf("undo: %+v, %v", back, err)
 	}
 	f.Identity.Become(domain.RoleViewer)

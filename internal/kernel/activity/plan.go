@@ -162,7 +162,7 @@ func (h *household) blocked(out *Plan, reversal kernel.Reversal) {
 	}
 	inTheWay, _ := h.trail.Entry(reversal.ObstacleID)
 	out.BlockedBy = h.title(h.origin(inTheWay))
-	if out.Blocked = InUse; h.sharesRecord(inTheWay, reversal.Entries) {
+	if out.Blocked = InUse; inTheWay.Whole || h.sharesRecord(inTheWay, reversal.Entries) {
 		out.Blocked = ChangedSince
 	}
 }

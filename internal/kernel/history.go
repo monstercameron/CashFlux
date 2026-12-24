@@ -94,6 +94,9 @@ type entryDraft struct {
 // entry returns what the history says about a command, and false when there is nothing to say: it
 // changed only how somebody looks at things.
 func (k *Kernel) entry(tx *Tx, cmd Command, draft entryDraft, changes []Change) (auditlog.Entry, bool, error) {
+	if cmd.Whole {
+		return k.wholeEntry(tx, cmd, draft, changes)
+	}
 	described := Describe(changes)
 	if len(described) == 0 {
 		return auditlog.Entry{}, false, nil
@@ -126,6 +129,72 @@ func (k *Kernel) entry(tx *Tx, cmd Command, draft entryDraft, changes []Change) 
 		e.Size = 0 // they were never part of the history
 	}
 	return e, true, nil
+}
+
+// wholeEntry returns the history entry of a command that replaced the whole household. It keeps only
+// how many records it changed, without their ids, names or values, so a new household does not carry
+// the replaced records. Undo from the command's receipt still restores every record exactly while the
+// message is offered.
+func (k *Kernel) wholeEntry(tx *Tx, cmd Command, draft entryDraft, changes []Change) (auditlog.Entry, bool, error) {
+	count := 0
+	var first Change
+	for _, change := range changes {
+		if recordedOf(change.Table, change.ID).skip {
+			continue
+		}
+		if count == 0 {
+			first = change
+		}
+		count++
+	}
+	if count == 0 {
+		return auditlog.Entry{}, false, nil
+	}
+	e := auditlog.Entry{
+		ID: draft.id, At: draft.at.UTC(), Actor: "user", Action: draft.action, Undoes: draft.undoes,
+		Command: cmd.Name, Needs: accessNames[cmd.Needs], MemberID: tx.actor.MemberID,
+		Final: cmd.Final, Whole: true, Records: count, Dropped: true,
+	}
+	if cause, ok := CauseOf(tx.Context()); ok {
+		e.Cause, e.CauseID = string(cause.Kind), cause.ID
+	}
+	if e.Action == "" {
+		switch {
+		case first.Before == nil:
+			e.Action = "added"
+		case first.After == nil:
+			e.Action = "deleted"
+		default:
+			e.Action = "updated"
+		}
+	}
+	member, _, err := Get(tx, Members, e.MemberID)
+	if errors.Is(err, ErrStale) {
+		return auditlog.Entry{}, false, err
+	}
+	e.MemberName = member.Name
+	return e, true, nil
+}
+
+// wholeCommand reports whether an entry recorded before Whole was set belongs to a command that
+// replaced the whole household.
+func wholeCommand(name string) bool {
+	switch name {
+	case "setup.loadSample", "setup.loadSample.undo", "setup.startOwn", "setup.startOwn.undo":
+		return true
+	}
+	return false
+}
+
+// wholeOnly strips the per-record changes from a Whole entry while keeping how many it changed.
+func wholeOnly(e auditlog.Entry) auditlog.Entry {
+	if len(e.Changes) > 0 {
+		e.Records = len(e.Changes)
+		e.Changes = nil
+	}
+	e.EntityType, e.EntityID, e.Summary = "", "", ""
+	e.Whole, e.Dropped, e.Size = true, true, 0
+	return e
 }
 
 // earlierName is what earlier versions of the app call a kind of record. They show the history too
@@ -239,15 +308,20 @@ func (k *Kernel) TrimHistory(ctx context.Context) (Receipt, error) {
 		auditlog.Sort(entries) // newest first
 		total := 0
 		for _, e := range entries {
-			if !tooOld(e, tx.now) {
+			whole := e.Whole || wholeCommand(e.Command)
+			if !tooOld(e, tx.now) && !whole {
 				total += e.ValuesSize()
 			}
 			switch {
-			case e.At.IsZero(): // an earlier version did not say when
-			case e.At.Before(tx.now.AddDate(0, -historyMonths, 0)):
+			case !e.At.IsZero() && e.At.Before(tx.now.AddDate(0, -historyMonths, 0)):
 				if _, err := Delete(tx, History, e.ID); err != nil {
 					return err
 				}
+			case len(e.Changes) > 0 && whole:
+				if err := Put(tx, History, wholeOnly(e)); err != nil {
+					return err
+				}
+			case e.At.IsZero(): // an earlier version did not say when
 			case !e.Dropped && len(e.Changes) > 0 && (tooOld(e, tx.now) || total > allValues):
 				if err := Put(tx, History, e.WithoutValues()); err != nil {
 					return err

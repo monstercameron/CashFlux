@@ -79,3 +79,36 @@ func TestValuesThatWereNeverKeptTakeNoRoom(t *testing.T) {
 		t.Errorf("got dropped %v, size %d", got.Dropped, got.ValuesSize())
 	}
 }
+
+// Old Whole entries recorded before Whole was set are compacted without evicting normal history.
+func TestTrimHistoryCompactsWholeCommands(t *testing.T) {
+	f := kerneltest.New(t)
+	normal := removal(f, "keep", 1, megabyte)
+	oldStart := removal(f, "old-start", 2, 25*megabyte)
+	oldStart.Command = "setup.startOwn"
+	oldStart.EntityType, oldStart.EntityID, oldStart.Summary = "category", "old-start", "Sample"
+	oldSample := removal(f, "old-sample", 3, 2*megabyte)
+	oldSample.Command = "setup.loadSample"
+	oldUndo := removal(f, "old-undo", 4, 2*megabyte)
+	oldUndo.Command = "setup.startOwn.undo"
+	oldUndo.Action = auditlog.ActionUndone
+	kerneltest.Seed(t, f, kernel.History, normal, oldStart, oldSample, oldUndo)
+	if _, err := f.TrimHistory(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	byID := map[string]auditlog.Entry{}
+	for _, e := range entries(t, f) {
+		byID[e.ID] = e
+	}
+	if got := byID["keep"]; got.Dropped || len(got.Changes) != 1 {
+		t.Errorf("normal entry lost its values: %+v", got)
+	}
+	for _, id := range []string{"old-start", "old-sample", "old-undo"} {
+		if got := byID[id]; !got.Whole || !got.Dropped || got.Size != 0 || got.Records != 1 || len(got.Changes) != 0 || got.EntityType != "" || got.EntityID != "" || got.Summary != "" {
+			t.Errorf("%s not compacted: %+v", id, got)
+		}
+	}
+	if again, err := f.TrimHistory(t.Context()); err != nil || again.Changed() {
+		t.Errorf("second trim changed %d entries: %v", len(again.Changes), err)
+	}
+}

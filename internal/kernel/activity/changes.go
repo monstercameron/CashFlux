@@ -30,10 +30,14 @@ func (h *household) full(e entry) (Change, []Field, int, error) {
 	}
 	origin := h.origin(e)
 	records, main := 0, h.about(origin)
-	for _, s := range h.subjects(e) {
-		// What the app remembers about a record, such as the lines of an import, is no record of its own.
-		if s.kind == out.Kind && isValue(s.table) == isValue(main.table) && s.linked == main.linked {
-			records++
+	if origin.Whole && len(origin.Changes) == 0 {
+		records = origin.Records
+	} else {
+		for _, s := range h.subjects(e) {
+			// What the app remembers about a record, such as the lines of an import, is no record of its own.
+			if s.kind == out.Kind && isValue(s.table) == isValue(main.table) && s.linked == main.linked {
+				records++
+			}
 		}
 	}
 	out.Records = max(out.Records, records)
@@ -42,6 +46,9 @@ func (h *household) full(e entry) (Change, []Field, int, error) {
 		return out, nil, 0, nil
 	}
 	if len(e.Changes) == 0 {
+		if e.Whole {
+			return out, nil, 0, nil
+		}
 		fields, others, err := h.earlierFields(e)
 		out.FieldCount = len(fields)
 		return out, fields, others, err

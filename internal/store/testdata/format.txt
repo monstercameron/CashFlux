@@ -118,9 +118,11 @@
 3 auditEntries[].MemberID string
 3 auditEntries[].MemberName string
 3 auditEntries[].Needs string
+3 auditEntries[].Records int
 3 auditEntries[].Size int
 2 auditEntries[].Summary string
 3 auditEntries[].Undoes[] string
+3 auditEntries[].Whole bool
 2 balanceSnapshots[].accountId string
 2 balanceSnapshots[].asOf time.Time
 2 balanceSnapshots[].balanceMinor int64

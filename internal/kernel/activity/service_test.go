@@ -753,6 +753,18 @@ func TestWhatStandsInTheWay(t *testing.T) {
 	if plan := f.plan(first); plan.Blocked != activity.ChangedSince || plan.BlockedBy != "Hotel Astoria" {
 		t.Errorf("got %q by %q", plan.Blocked, plan.BlockedBy)
 	}
+	// A Whole entry blocks an earlier change with ChangedSince (not InUse) and reports its record count.
+	earlier := write(f, "transactions.add", kernel.Transactions, shopping("w", "Corner Shop", -500))
+	kerneltest.Seed(t, f.Fixture, kernel.History, auditlog.Entry{
+		ID: "whole-1", At: f.Now().Add(time.Minute), Actor: "user", Action: "deleted",
+		Command: "setup.startOwn", Needs: "records", Whole: true, Records: 42, Dropped: true,
+	})
+	if got := f.change("whole-1").Change; got.State != activity.Fixed || got.Records != 42 || got.Name != "" {
+		t.Errorf("whole entry in activity = %+v", got)
+	}
+	if plan := f.plan(earlier); plan.Blocked != activity.ChangedSince {
+		t.Errorf("plan blocked by whole = %q, want %q", plan.Blocked, activity.ChangedSince)
+	}
 }
 
 func TestBalanceTypedInSince(t *testing.T) {

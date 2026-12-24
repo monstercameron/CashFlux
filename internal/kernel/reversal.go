@@ -100,6 +100,9 @@ func ReversalOf(r Reader, now time.Time, entryID string) (Reversal, error) {
 	}
 	p := planner{r: r, now: now, trail: trail, touching: make(map[recordKey][]auditlog.Entry), taken: map[string]bool{target.ID: true}}
 	for _, e := range entries {
+		if e.Whole {
+			p.whole = append(p.whole, e)
+		}
 		for _, change := range e.Changes {
 			key := recordKey{change.Table, change.ID}
 			p.touching[key] = append(p.touching[key], e)
@@ -132,6 +135,7 @@ type planner struct {
 	now      time.Time
 	trail    auditlog.Trail
 	touching map[recordKey][]auditlog.Entry // every entry on a record
+	whole    []auditlog.Entry               // entries that replaced the whole household
 	taken    map[string]bool                // the ids of out.Entries
 	out      Reversal
 }
@@ -369,6 +373,14 @@ func validFields(fields []auditlog.FieldValues, as recordedAs) bool {
 // there is one that the record has had since the oldest of the entries: then that one may have arrived
 // in between, and what the record goes back to is not what we know.
 func (p *planner) disturbed() (obstacle, error) {
+	if len(p.out.Entries) > 0 {
+		oldest := p.out.Entries[len(p.out.Entries)-1]
+		for _, w := range p.whole {
+			if w.Later(oldest) && p.trail.InForce(w) {
+				return obstacle{ChangedSince, historyTable, w.ID}, nil
+			}
+		}
+	}
 	seen := make(map[recordKey]bool)
 	for _, e := range p.out.Entries { // newest first
 		for _, change := range e.Changes {

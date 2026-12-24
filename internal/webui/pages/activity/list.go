@@ -82,6 +82,8 @@ func line(ctx context.Context, change activity.Change, when string) design.Row {
 	out := design.Row{ID: change.ID, Title: what(ctx, change), Brief: true}
 	if len(change.Fields) > 0 {
 		out.Detail = briefField(ctx, change)
+	} else if change.Name == "" && change.Records > 1 && change.State != activity.Reversal {
+		out.Detail = i18n.Plural(ctx, "web.activity.records", float64(change.Records), i18n.Str("count", design.Decimal(int64(change.Records), 0)))
 	}
 	var facts []string
 	if change.Undone != nil {

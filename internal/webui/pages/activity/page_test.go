@@ -414,3 +414,37 @@ func TestAHistoryThatCannotBeReadIsNotEmpty(t *testing.T) {
 	s.Press("button", "Try again")
 	s.WaitFor("the changes", has(s, "Whole Foods"))
 }
+
+type wholeExample struct {
+	activity.API
+	page   activity.Page
+	detail activity.Details
+}
+
+func (w wholeExample) Page(context.Context, activity.View) (activity.Page, error) {
+	return w.page, nil
+}
+
+func (w wholeExample) Change(context.Context, string) (activity.Details, error) {
+	return w.detail, nil
+}
+
+func TestWholeHouseholdChangeCopy(t *testing.T) {
+	today := time.Date(2026, time.December, 21, 0, 0, 0, 0, time.UTC)
+	change := activity.Change{
+		ID: "own-1", Command: "setup.startOwn", Day: today, At: today.Add(9 * time.Hour),
+		Action: activity.Removed, Kind: activity.Other, Records: 3776, State: activity.Fixed,
+	}
+	api := wholeExample{
+		page: activity.Page{
+			Today: today, CanEdit: true, Matching: 1,
+			Opening: activity.Opening{Case: activity.OnlyYou, Count: 1, Mine: 1},
+			Days:    []activity.Day{{Day: today, Changes: []activity.Change{change}}},
+		},
+		detail: activity.Details{Change: change, Today: today},
+	}
+	s := open(t, api, "/activity?open=own-1")
+	s.WaitFor("title", has(s, "Started with your own household"))
+	s.WaitFor("record count", has(s, "3,776 records"))
+	s.WaitFor("reason", has(s, "This replaced the whole household, so it can only be undone right afterwards."))
+}

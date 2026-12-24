@@ -101,7 +101,11 @@ func tell(ctx context.Context, key string, by activity.Person, at, day, today ti
 
 // stays says why a change cannot be taken back, and what to do instead if there is something.
 func stays(ctx context.Context, change activity.Change) []design.Sentence {
-	out := []design.Sentence{design.Say("web.activity.state." + string(change.State))}
+	key := "web.activity.state." + string(change.State)
+	if own := key + "." + change.Command; (change.State == activity.Fixed || change.State == activity.UndoneForGood) && Copy.Messages[own] != "" {
+		key = own
+	}
+	out := []design.Sentence{design.Say(key)}
 	if change.Final != "" {
 		out = append(out, design.Written(design.Word("why", design.Use(ctx).Notices([]kernel.Notice{{Code: change.Final}}))))
 	}

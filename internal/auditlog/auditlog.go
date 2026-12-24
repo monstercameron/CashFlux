@@ -78,6 +78,12 @@ type Entry struct {
 	Dropped bool `json:",omitempty"`
 	// Size is how large the values were that were dropped to clear up, and 0 when they are still here.
 	Size int `json:",omitempty"`
+	// Whole says that the command replaced the whole household, such as loading the sample or starting
+	// with an empty one. Its entry keeps only Records (how many it changed), without Changes, and it
+	// can be undone from its message only.
+	Whole bool `json:",omitempty"`
+	// Records is how many records a Whole entry changed when Changes are not kept.
+	Records int `json:",omitempty"`
 }
 
 // The actions of an entry about other entries.
