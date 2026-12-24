@@ -26,15 +26,15 @@ const (
 	hiddenGroup = "hidden"
 )
 
-func (s sheet) rise(itemID string) *recurring.PriceRise {
-	if i := slices.IndexFunc(s.Review.Prices, func(r recurring.PriceRise) bool { return r.ItemID == itemID }); i >= 0 {
-		return &s.Review.Prices[i]
+func riseIn(rev recurring.Review, itemID string) *recurring.PriceRise {
+	if i := slices.IndexFunc(rev.Prices, func(r recurring.PriceRise) bool { return r.ItemID == itemID }); i >= 0 {
+		return &rev.Prices[i]
 	}
 	return nil
 }
 
-func (s sheet) found(signature string) *recurring.Found {
-	for _, all := range [][]recurring.Found{s.Review.Found, s.Review.Weak} {
+func foundIn(rev recurring.Review, signature string) *recurring.Found {
+	for _, all := range [][]recurring.Found{rev.Found, rev.Weak} {
 		if i := slices.IndexFunc(all, func(f recurring.Found) bool { return f.Signature == signature }); i >= 0 {
 			return &all[i]
 		}
@@ -45,7 +45,10 @@ func (s sheet) found(signature string) *recurring.Found {
 // check lists what the app noticed, each with what settles it.
 func (p *page) check(ctx context.Context) h.Node {
 	closed := rx.NewEqual(map[string]bool{weakGroup: true, hiddenGroup: true}, func(_, _ map[string]bool) bool { return false })
-	groups := func(t *rx.Track) []design.Group { return p.noticed(ctx, p.now(t), closed.Get(t)) }
+	groups := func(t *rx.Track) []design.Group {
+		rev, _ := p.review.Get(t)
+		return p.noticed(ctx, p.now(t), rev, closed.Get(t))
+	}
 	return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
 		func(ctx context.Context) h.Node {
 			return h.IfElse(func(t *rx.Track) bool { return len(groups(t)) == 0 }, func(ctx context.Context) h.Node {
@@ -64,8 +67,8 @@ func (p *page) check(ctx context.Context) h.Node {
 		},
 		func(ctx context.Context) h.Node {
 			return says(ctx, func(t *rx.Track) []design.Sentence {
-				if missing := p.now(t).Review.Missing; len(missing) > 0 {
-					return []design.Sentence{design.Say("web.recurring.check.missing", design.Word("currencies", strings.Join(missing, ", ")))}
+				if rev, _ := p.review.Get(t); len(rev.Missing) > 0 {
+					return []design.Sentence{design.Say("web.recurring.check.missing", design.Word("currencies", strings.Join(rev.Missing, ", ")))}
 				}
 				return nil
 			})
@@ -73,16 +76,16 @@ func (p *page) check(ctx context.Context) h.Node {
 	}})
 }
 
-func (p *page) noticed(ctx context.Context, s sheet, closed map[string]bool) []design.Group {
+func (p *page) noticed(ctx context.Context, s sheet, rev recurring.Review, closed map[string]bool) []design.Group {
 	var charging, prices, stopped, found, weak, hidden []design.Row
 	day := func(when time.Time) string { return design.Day(ctx, when, s.Today) }
-	for _, c := range s.Review.Charging {
+	for _, c := range rev.Charging {
 		charging = append(charging, p.still(ctx, s, c))
 	}
-	for _, r := range s.Review.Prices {
+	for _, r := range rev.Prices {
 		prices = append(prices, priceRow(ctx, r))
 	}
-	for _, gone := range s.Review.Stopped {
+	for _, gone := range rev.Stopped {
 		row := design.Row{ID: "stopped-" + gone.ItemID, Title: gone.Name, Href: panel{openVerb, gone.ItemID}.href(),
 			Detail: plural(ctx, "web.recurring.check.missed", gone.Missed, i18n.Str("day", day(gone.Last)))}
 		if s.CanEdit {
@@ -93,13 +96,13 @@ func (p *page) noticed(ctx context.Context, s sheet, closed map[string]bool) []d
 		}
 		stopped = append(stopped, row)
 	}
-	for _, f := range s.Review.Found {
+	for _, f := range rev.Found {
 		found = append(found, p.finding(ctx, s, f))
 	}
-	for _, f := range s.Review.Weak {
+	for _, f := range rev.Weak {
 		weak = append(weak, p.finding(ctx, s, f))
 	}
-	for _, d := range s.Review.Dismissed {
+	for _, d := range rev.Dismissed {
 		row := design.Row{ID: "hidden-" + d.Signature, Title: d.Name}
 		if s.CanEdit {
 			row.Actions = []widgets.Action{{ID: "again-" + d.Signature, Label: kit.Msg("web.recurring.check.again"), Variant: kit.Ghost, OnClick: func() {
@@ -179,7 +182,7 @@ func evidence(ctx context.Context, s sheet, f recurring.Found) string {
 // found shows the payments behind a finding.
 func (p *page) found(ctx context.Context, signature string) h.Node {
 	s := p.data.Peek()
-	f := s.found(signature)
+	f := foundIn(p.review.Peek(), signature)
 	if f == nil {
 		return design.Gone(ctx, p.close)
 	}

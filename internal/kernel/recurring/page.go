@@ -30,12 +30,15 @@ func (s service) Page(ctx context.Context, view View) (Page, error) {
 		if err := b.addUp(&page); err != nil {
 			return Page{}, err
 		}
-		for _, load := range []func() error{
+		loads := []func() error{
 			func() error { return b.coming(r, &page) },
 			func() (err error) { page.Groups, err = b.groups(page.Items); return err },
 			func() (err error) { page.Agenda, err = b.agenda(); return err },
-			func() (err error) { page.Review, err = b.review(r); return err },
-		} {
+		}
+		if !view.SkipReview {
+			loads = append(loads, func() (err error) { page.Review, err = b.review(r); return err })
+		}
+		for _, load := range loads {
 			if err := load(); err != nil {
 				return Page{}, err
 			}

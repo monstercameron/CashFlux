@@ -21,7 +21,7 @@ import (
 // the person says so.
 func (p *page) price(ctx context.Context, itemID string) h.Node {
 	s := p.data.Peek()
-	rise := s.rise(itemID)
+	rise := riseIn(p.review.Peek(), itemID)
 	if rise == nil {
 		return design.Gone(ctx, p.close)
 	}

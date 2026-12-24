@@ -18,7 +18,7 @@ import (
 )
 
 // opening says whether the money reaches, and leads to what is behind the answer.
-func opening(ctx context.Context, s sheet) *design.Opening {
+func opening(ctx context.Context, s sheet, rev recurring.Review) *design.Opening {
 	if s.Today.IsZero() || s.Empty {
 		return nil
 	}
@@ -27,7 +27,7 @@ func opening(ctx context.Context, s sheet) *design.Opening {
 		out.Links = append(out.Links, widgets.Action{ID: id, Label: label, Href: at.href()})
 	}
 	link("sum", kit.Msg("web.recurring.link.sum"), panel{openVerb, sumID})
-	if n := s.Review.Count; n > 0 {
+	if n := rev.Count; n > 0 {
 		link("check", kit.Lit(plural(ctx, "web.recurring.link.check", n)), panel{openVerb, checkID})
 	}
 	switch s.Opening.Case {
