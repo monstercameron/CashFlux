@@ -19,14 +19,14 @@ import (
 
 // addCounted adds what a hit counts for to a sum. What is dated later does not count yet, and an
 // amount without a rate is noted as missing.
-func (b *books) addCounted(sum *kernel.Summer, h hit) error {
+func (b *books) addCounted(sum *summer, h hit) error {
 	if b.later(h.Transaction) || h.entry.Kind != counted.Spent && h.entry.Kind != counted.Income {
 		return nil
 	}
 	if h.entry.NoRate {
-		return sum.Add(h.entry.Own)
+		return sum.add(h.entry.Own)
 	}
-	return sum.Add(h.entry.Value)
+	return sum.add(h.entry.Value)
 }
 
 // answer says what all matches of a view come to.
@@ -83,10 +83,8 @@ func pick(a Answer, nothing, both, spent, in, back, moved Case) Case {
 // matching lookback.Book.Flow(lookback.Period{To: b.today}) without rescanning the full ledger.
 func (f *filter) sum(out *Answer, hits []hit) error {
 	b := f.b
-	moved, err := kernel.NewSummer(b.r)
-	if err != nil {
-		return err
-	}
+	moved := b.summer()
+	var err error
 	in, outSum := money.Zero(b.rates.Base), money.Zero(b.rates.Base)
 	inMiss, outMiss := map[string]bool{}, map[string]bool{}
 	for _, h := range hits {
@@ -99,7 +97,7 @@ func (f *filter) sum(out *Answer, hits []hit) error {
 				size, err = h.entry.Own.AbsChecked()
 			}
 			if err == nil {
-				err = moved.Add(size)
+				err = moved.add(size)
 			}
 			if err != nil {
 				return err
@@ -132,7 +130,7 @@ func (f *filter) sum(out *Answer, hits []hit) error {
 			}
 		}
 	}
-	out.Moved = moved.Total()
+	out.Moved = moved.total()
 	out.In = kernel.Total{Amount: in, Missing: slices.Sorted(maps.Keys(inMiss))}
 	sum, err := outSum.NegChecked()
 	if err != nil {
@@ -275,17 +273,14 @@ func (b *books) budgetSpent(scope *budgetScope, within days) (kernel.Total, erro
 
 // oneEvent answers what an event cost: spending less everything that came in for it.
 func (f *filter) oneEvent(out *Answer, hits []hit) error {
-	sum, err := kernel.NewSummer(f.b.r)
-	if err != nil {
-		return err
-	}
+	sum := f.b.summer()
 	for _, h := range hits {
 		if err := f.b.addCounted(sum, h); err != nil {
 			return err
 		}
 	}
 	out.In = kernel.Total{Amount: money.Zero(f.b.rates.Base)}
-	return out.spend(sum.Total())
+	return out.spend(sum.total())
 }
 
 // also adds the one more thing that is most worth saying.

@@ -44,7 +44,7 @@ func (b *books) withSides(rows []domain.Transaction) []domain.Transaction {
 	}
 	out := slices.Clone(rows)
 	for _, t := range rows {
-		if other, ok := b.sides.Of(t.ID); ok && !seen[other.ID] {
+		if other, ok := b.transferSides().Of(t.ID); ok && !seen[other.ID] {
 			seen[other.ID] = true
 			out = append(out, other)
 		}

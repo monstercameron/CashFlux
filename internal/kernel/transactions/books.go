@@ -4,6 +4,7 @@ package transactions
 
 import (
 	"cmp"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -16,6 +17,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/payeealias"
 	"github.com/monstercameron/CashFlux/internal/reviewqueue"
 	"github.com/monstercameron/CashFlux/internal/ruleapply"
@@ -41,7 +43,7 @@ type books struct {
 	links      []domain.TxnLink
 
 	counter counted.Counter
-	sides   transferpair.Sides
+	sides   *transferpair.Sides
 	names   *payeealias.Resolver
 	pairs   *transferpair.Unlinked // see unlinked
 
@@ -97,8 +99,54 @@ func readBooks(r kernel.Reader, now time.Time) (*books, error) {
 	b.category = index(b.categories, func(c domain.Category) string { return c.ID })
 	b.member = index(b.members, func(m domain.Member) string { return m.ID })
 	b.counter = counted.New(b.all, b.links, b.rates)
-	b.sides = transferpair.NewSides(b.all, b.rates, b.accounts...)
 	return b, nil
+}
+
+// transferSides builds the transfer-pair index on first use so queries like Calendar skip it.
+func (b *books) transferSides() transferpair.Sides {
+	if b.sides == nil {
+		s := transferpair.NewSides(b.all, b.rates, b.accounts...)
+		b.sides = &s
+	}
+	return *b.sides
+}
+
+// summer mirrors kernel.Summer using the rates already loaded on books, avoiding repeated
+// kernel.Settings SQLite lookups inside hot loops.
+type summer struct {
+	rates   currency.Rates
+	sum     money.Money
+	missing map[string]bool
+}
+
+func (b *books) summer() *summer {
+	return &summer{rates: b.rates, sum: money.Zero(b.rates.Base)}
+}
+
+func (s *summer) add(amount money.Money) error {
+	if amount.IsZero() {
+		return nil
+	}
+	converted, err := s.rates.Convert(amount, s.rates.Base)
+	if missingRate(err) {
+		if s.missing == nil {
+			s.missing = map[string]bool{}
+		}
+		s.missing[amount.Currency] = true
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	s.sum, err = s.sum.Add(converted)
+	return err
+}
+
+func (s *summer) total() kernel.Total {
+	if len(s.missing) == 0 {
+		return kernel.Total{Amount: s.sum}
+	}
+	return kernel.Total{Amount: s.sum, Missing: slices.Sorted(maps.Keys(s.missing))}
 }
 
 func (b *books) txnByID(id string) (domain.Transaction, bool) {

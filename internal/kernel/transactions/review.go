@@ -266,14 +266,11 @@ func (b *books) merchantPeople(rows []domain.Transaction) (accounts, members []s
 
 // booked adds up amounts as they were booked, whatever they count as.
 func (b *books) booked(rows []domain.Transaction) (kernel.Total, error) {
-	sum, err := kernel.NewSummer(b.r)
-	if err != nil {
-		return kernel.Total{}, err
-	}
+	sum := b.summer()
 	for _, t := range rows {
-		if err := sum.Add(t.Amount); err != nil {
+		if err := sum.add(t.Amount); err != nil {
 			return kernel.Total{}, err
 		}
 	}
-	return sum.Total(), nil
+	return sum.total(), nil
 }

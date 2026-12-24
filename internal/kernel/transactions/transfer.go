@@ -23,7 +23,7 @@ const closeRate = 3
 
 // canPair reports whether a transaction can become a side of a transfer.
 func (b *books) canPair(t domain.Transaction) bool {
-	_, paired := b.sides.Of(t.ID)
+	_, paired := b.transferSides().Of(t.ID)
 	return !paired && !t.IsBalanceCheckpoint() && !t.Amount.IsZero()
 }
 

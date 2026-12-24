@@ -57,7 +57,7 @@ func (b *books) details(id string, canEdit bool) (Details, error) {
 	if out.Row, err = b.rowOf(t); err != nil {
 		return Details{}, err
 	}
-	if other, ok := b.sides.Of(id); ok {
+	if other, ok := b.transferSides().Of(id); ok {
 		row, err := b.rowOf(other)
 		if err != nil {
 			return Details{}, err
@@ -127,7 +127,7 @@ func lineID(at int) string { return strconv.Itoa(at + 1) }
 // it is enough that one side was matched.
 func (b *books) matchedOn(t domain.Transaction) time.Time {
 	sides := []domain.Transaction{t}
-	if other, ok := b.sides.Of(t.ID); ok {
+	if other, ok := b.transferSides().Of(t.ID); ok {
 		sides = append(sides, other)
 	}
 	for _, side := range sides {

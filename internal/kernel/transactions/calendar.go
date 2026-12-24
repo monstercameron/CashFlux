@@ -109,17 +109,24 @@ func (b *books) daySums(hits []hit, first func(time.Time) time.Time) ([]DaySum, 
 	return out, nil
 }
 
-// divide tells what was spent on a day from what came in.
+// divide tells what was spent on a day from what came in in one pass without cloning hits.
 func (b *books) divide(sum *DaySum, hits []hit) error {
-	spent := slices.DeleteFunc(slices.Clone(hits), func(h hit) bool { return h.entry.Kind != counted.Spent })
-	came := slices.DeleteFunc(slices.Clone(hits), func(h hit) bool { return h.entry.Kind != counted.Income })
-	net, err := b.summed(spent)
-	if err != nil {
-		return err
+	spent, came := b.summer(), b.summer()
+	for _, h := range hits {
+		switch h.entry.Kind {
+		case counted.Spent:
+			if err := b.addCounted(spent, h); err != nil {
+				return err
+			}
+		case counted.Income:
+			if err := b.addCounted(came, h); err != nil {
+				return err
+			}
+		}
 	}
-	if sum.In, err = b.summed(came); err != nil {
-		return err
-	}
+	net := spent.total()
+	sum.In = came.total()
+	var err error
 	if sum.Spent.Amount, err = net.Amount.NegChecked(); err != nil {
 		return err
 	}

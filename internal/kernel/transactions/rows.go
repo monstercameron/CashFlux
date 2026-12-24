@@ -250,16 +250,13 @@ func (b *books) refs(rows []domain.Transaction) ([]Ref, error) {
 
 // summed adds up what hits count for: money that came in, less what was spent.
 func (b *books) summed(hits []hit) (kernel.Total, error) {
-	sum, err := kernel.NewSummer(b.r)
-	if err != nil {
-		return kernel.Total{}, err
-	}
+	sum := b.summer()
 	for _, h := range hits {
 		if err := b.addCounted(sum, h); err != nil {
 			return kernel.Total{}, err
 		}
 	}
-	return sum.Total(), nil
+	return sum.total(), nil
 }
 
 // iconOf names the glyph of a category: its own, or the one of a category above it.

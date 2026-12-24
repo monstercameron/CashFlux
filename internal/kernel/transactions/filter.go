@@ -181,7 +181,7 @@ func (f *filter) find(within func(time.Time) bool) ([]hit, error) {
 		if !h.IsTransfer() {
 			return false
 		}
-		other, ok := f.b.sides.Of(h.ID)
+		other, ok := f.b.transferSides().Of(h.ID)
 		return ok && found[other.ID] && f.b.arrives(h.Transaction) && !f.b.arrives(other)
 	})
 	slices.SortStableFunc(out, func(x, y hit) int { return newestFirst(x.Transaction, y.Transaction) })
@@ -273,7 +273,7 @@ func (b *books) unpaired(t domain.Transaction) bool {
 	if !t.IsTransfer() {
 		return false
 	}
-	if _, ok := b.sides.Of(t.ID); ok {
+	if _, ok := b.transferSides().Of(t.ID); ok {
 		return false
 	}
 	return b.unlinked().Orphans[t.ID]
