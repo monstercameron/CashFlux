@@ -1341,3 +1341,7 @@ func TestC6PlanMapsRevokedToEnded(t *testing.T) {
 		t.Fatalf("Plan(revoked) = %q, want PlanEnded (C6)", p.State)
 	}
 }
+
+type obsFunc func(context.Context, kernel.Receipt)
+
+func (f obsFunc) Committed(ctx context.Context, r kernel.Receipt) { f(ctx, r) }

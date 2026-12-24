@@ -548,10 +548,6 @@ func newRealDeviceRig(t *testing.T, srv *realSyncServer, devID string, withCopie
 	return rig
 }
 
-type obsFunc func(context.Context, kernel.Receipt)
-
-func (f obsFunc) Committed(ctx context.Context, r kernel.Receipt) { f(ctx, r) }
-
 type lateCopies struct{ dev **device.Device }
 
 func (c lateCopies) KeepSyncCopies(ctx context.Context, localJSON, serverJSON []byte) error {
