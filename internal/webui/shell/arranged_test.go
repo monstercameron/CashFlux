@@ -11,6 +11,8 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/router"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
+	"github.com/monstercameron/GoWebFrameWerks/testkit"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/household"
@@ -90,4 +92,55 @@ func TestTheDrawerArrangesTheMenu(t *testing.T) {
 	s.WaitFor("it to come back", func() bool { m, err := area.Menu(t.Context()); return err == nil && m.Hidden == 0 })
 	s.Press("button", "New group")
 	s.WaitFor("the form", has(s, "Links of your own"))
+}
+
+func TestAltShortcutsJumpAndMoveFavourites(t *testing.T) {
+	app := webuitest.New(t)
+	kerneltest.Seed(t, app.Fixture, kernel.Members, ana)
+	look, area := settings.NewWithHost(app.Kernel, device{}), menu.New(app.Kernel)
+	layout := shell.Frame(shell.Areas{Household: household.New(app.Kernel, new(household.Memory), app.Tell), Pages: pages.New(app.Kernel), Settings: look, Menu: area})
+	s := app.Open(t, "/{page...}", "/budgets", func(ctx context.Context, rc *router.Context) h.Node {
+		return layout(ctx, rc, h.Main(h.H1(h.Text(func(t *rx.Track) string { return "At " + rc.Location(t).Path }))))
+	}, shell.Copy)
+	ok := func(_ kernel.Receipt, err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Without favourites, Alt+2 jumps to the second visible page (Transactions).
+	s.WaitFor("initial page", has(s, "At /budgets"))
+	s.DispatchDocumentEventData("keydown", testkit.EventData{Code: "Digit2", Key: "2", AltKey: true})
+	s.WaitFor("second visible page", has(s, "At /transactions"))
+	// While typing in a field or holding Ctrl/Shift/Meta, Alt+1 does nothing.
+	s.DispatchDocumentEventData("keydown", testkit.EventData{Code: "Digit1", Key: "1", AltKey: true, TargetEditable: true})
+	s.Flush()
+	if !has(s, "At /transactions")() {
+		t.Error("Alt+1 fired inside an editable target")
+	}
+	s.DispatchDocumentEventData("keydown", testkit.EventData{Code: "Digit1", Key: "1", AltKey: true, CtrlKey: true})
+	s.Flush()
+	if !has(s, "At /transactions")() {
+		t.Error("Ctrl+Alt+1 jumped")
+	}
+	// With favourites, Alt+1..9 jumps through favourites in order, and Alt+ArrowUp/Down reorders them.
+	ok(area.Favourite(t.Context(), menu.Place{Group: "plan", Entry: "budgets"}, true))
+	ok(area.Favourite(t.Context(), menu.Place{Group: "plan", Entry: "goals"}, true))
+	s.Press("button", "All pages")
+	s.WaitFor("favourites in rail", func() bool { return strings.HasPrefix(inRail(s), "plan.budgets plan.goals") })
+	goalsLink := s.QueryAll(`[data-rail] [data-nav-item="plan.goals"]`)[0]
+	if prevented := goalsLink.DispatchEventData("keydown", testkit.EventData{Key: "ArrowUp", AltKey: true}); !prevented {
+		t.Error("Alt+ArrowUp on movable favourite did not prevent default")
+	}
+	s.WaitFor("goals moved above budgets", func() bool { return strings.HasPrefix(inRail(s), "plan.goals plan.budgets") })
+	nonFav := s.QueryAll(`[data-rail] [data-nav-item="transactions"]`)[0]
+	if prevented := nonFav.DispatchEventData("keydown", testkit.EventData{Key: "ArrowUp", AltKey: true}); prevented {
+		t.Error("Alt+ArrowUp on non-favourite prevented default")
+	}
+	// Pressing Escape on a focused link inside the drawer closes it, then Alt+1 goes to Goals.
+	goalsLink = s.QueryAll(`[data-rail] [data-nav-item="plan.goals"]`)[0]
+	goalsLink.KeyDown("Escape")
+	s.WaitFor("drawer closed", func() bool { return len(s.QueryAll(`[role="dialog"]`)) == 0 })
+	s.DispatchDocumentEventData("keydown", testkit.EventData{Code: "Digit1", Key: "¡", AltKey: true})
+	s.WaitFor("first favourite after reorder", has(s, "At /goals"))
 }

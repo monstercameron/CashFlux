@@ -22,6 +22,7 @@ var copyWords = i18n.Catalog{
 		"web.key.search":   "Search on this page",
 		"web.key.add":      "Add something, or start the main action",
 		"web.key.pages":    "Go to a page",
+		"web.key.jump":     "Jump to a pinned page, or the first 9 pages (may switch tabs in Firefox or on Linux)",
 		"web.key.help":     "Show the keys",
 		"web.menu.search":  "Find a page",
 		"web.menu.find":    "Find a page",

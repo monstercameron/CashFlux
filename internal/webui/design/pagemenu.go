@@ -37,6 +37,8 @@ type PageMenuOpts struct {
 	More func(group, entry string) []widgets.MenuEntry
 	// Arrange opens where the menu is arranged. Without it the menu has no such button.
 	Arrange func()
+	// OnMove moves a focused entry by delta (-1 up, +1 down). It returns true when it moved the entry.
+	OnMove func(group, entry string, delta int) bool
 }
 
 // menuKept is what this browser remembers of the menu.
@@ -348,13 +350,13 @@ func (m *pageMenu) group(ctx context.Context, group rx.Read[MenuGroup], slim boo
 							return strconv.FormatBool(m.current(t, first.ID, first.Href))
 						}),
 						h.BindAttr("data-first", func(t *rx.Track) string { return strconv.FormatBool(m.firstSel.IsSelected(t, first.ID)) }),
-						h.Div(menuFoldStyle.Sheet(), m.entry(ctx, item, slim, group.Peek().Layout == MenuSigns), m.dots(ctx, id, first.ID, first.Label, slim || group.Peek().Layout == MenuSigns)))
+						h.Div(menuFoldStyle.Sheet(), m.entry(ctx, id, item, slim, group.Peek().Layout == MenuSigns), m.dots(ctx, id, first.ID, first.Label, slim || group.Peek().Layout == MenuSigns)))
 				})))
 }
 
 // entry is the link to a page. In a narrow menu, and where a group has only signs, it is a sign that says
 // its name when one points at it.
-func (m *pageMenu) entry(ctx context.Context, item rx.Read[MenuItem], slim, sign bool) h.Node {
+func (m *pageMenu) entry(ctx context.Context, groupID string, item rx.Read[MenuItem], slim, sign bool) h.Node {
 	first := item.Peek()
 	name := first.Label
 	if _, lit := first.Label.Literal(); lit {
@@ -388,6 +390,26 @@ func (m *pageMenu) entry(ctx context.Context, item rx.Read[MenuItem], slim, sign
 					m.rc.Navigate(first.Href)
 				}
 				m.picked(item.Peek())
+			}),
+			h.OnKeyDown(func(ev h.Event) {
+				if m.o.OnMove == nil || !ev.AltKey() || ev.CtrlKey() || ev.MetaKey() || ev.ShiftKey() || ev.IsComposing() {
+					return
+				}
+				delta := 0
+				switch ev.Key() {
+				case "ArrowUp":
+					delta = -1
+				case "ArrowDown":
+					delta = 1
+				default:
+					return
+				}
+				if m.o.OnMove(groupID, first.ID, delta) {
+					ev.PreventDefault()
+					rx.AfterCommit(ctx, func() {
+						m.frame.Find(`[data-nav-item="` + first.ID + `"]`).Focus()
+					})
+				}
 			}),
 		)
 		return h.A(aItems...)

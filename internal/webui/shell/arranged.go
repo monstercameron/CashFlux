@@ -252,6 +252,64 @@ func (a *arranged) mark(at menu.Place, on bool) {
 	a.run(kit.Msg(done), func(ctx context.Context) (kernel.Receipt, error) { return a.area.Favourite(ctx, at, on) })
 }
 
+// moveFavourite moves a focused favourite link up (-1) or down (+1).
+func (a *arranged) moveFavourite(group, entry string, delta int) bool {
+	if a == nil || group != favourites || delta == 0 {
+		return false
+	}
+	m, ok := a.now(rx.Untracked())
+	if !ok || !m.CanEdit {
+		return false
+	}
+	from := slices.IndexFunc(m.Favourites, func(e menu.Entry) bool { return joined(e.Group, e.ID) == entry })
+	to := from + delta
+	if from < 0 || to < 0 || to >= len(m.Favourites) {
+		return false
+	}
+	neighbour := joined(m.Favourites[to].Group, m.Favourites[to].ID)
+	a.run(kit.Msg("web.menu.did.move"), func(ctx context.Context) (kernel.Receipt, error) {
+		return a.area.Move(ctx, menu.Place{Group: favourites, Entry: entry}, neighbour)
+	})
+	return true
+}
+
+// jumpPath returns the internal route for Alt+1..9: pinned favourites first, else visible pages in order.
+func (a *arranged) jumpPath(t *rx.Track, idx int) string {
+	if a == nil || idx < 0 {
+		return ""
+	}
+	m, ok := a.now(t)
+	if !ok {
+		return ""
+	}
+	var paths []string
+	add := func(addr string) {
+		if strings.HasPrefix(addr, "/") && !strings.HasPrefix(addr, "//") {
+			paths = append(paths, addr)
+		}
+	}
+	if len(m.Favourites) > 0 {
+		for _, e := range m.Favourites {
+			add(e.Address)
+		}
+	} else {
+		for _, g := range m.Groups {
+			if g.Hidden {
+				continue
+			}
+			for _, e := range g.Entries {
+				if !e.Hidden {
+					add(e.Address)
+				}
+			}
+		}
+	}
+	if idx >= len(paths) {
+		return ""
+	}
+	return paths[idx]
+}
+
 // drawer is there from the first time it opens.
 func (a *arranged) drawer(ctx context.Context) h.Node {
 	if a == nil {

@@ -6,6 +6,7 @@ package shell
 import (
 	"context"
 	"slices"
+	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/css"
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -94,6 +95,20 @@ func Frame(areas Areas) router.LayoutFunc {
 			h.Shortcut(design.KeyHelp, func(h.Event) { rc.Navigate("/help?view=keys") }, h.SkipEditable()),
 			// These two work while somebody types, too. A Mac has Command where the others have Ctrl.
 			h.Shortcut(design.KeyFind, func(h.Event) { find.toggle() }), h.Shortcut("Meta+K", func(h.Event) { find.toggle() }),
+			// Alt+1..9 jumps to a pinned favourite or the first nine visible pages (skips fields and open overlays).
+			h.OnDocument("keydown", func(e h.Event) {
+				if side.Peek() || find.open.Peek() || news.open.Peek() || who.open.Peek() || (mine != nil && mine.open.Peek()) {
+					return
+				}
+				idx, ok := digitSlot(e)
+				if !ok {
+					return
+				}
+				if target := jumpTarget(mine, own, look, idx); target != "" {
+					e.PreventDefault()
+					rc.Navigate(target)
+				}
+			}),
 			widgets.AppShell(ctx, widgets.AppShellOpts{
 				Fit: widgets.FitWide, MainPadding: new(widgets.PaddingLg),
 				Header: func(ctx context.Context) h.Node { return bar(ctx, who, news, find, side, wide) },
@@ -153,12 +168,51 @@ func menuOf(ctx context.Context, mine *arranged, own *design.Data[pages.List], l
 		},
 	}
 	if mine != nil {
+		o.OnMove = mine.moveFavourite
 		o.More, o.Arrange = mine.commands, func() {
 			onPick()
 			mine.show(listing)
 		}
 	}
 	return design.PageMenu(ctx, o)
+}
+
+func digitSlot(e h.Event) (int, bool) {
+	if !e.AltKey() || e.CtrlKey() || e.MetaKey() || e.ShiftKey() || e.IsComposing() || e.TargetEditable() {
+		return 0, false
+	}
+	code := e.Code()
+	if len(code) == 6 && strings.HasPrefix(code, "Digit") && code[5] >= '1' && code[5] <= '9' {
+		return int(code[5] - '1'), true
+	}
+	if code == "" {
+		if key := e.Key(); len(key) == 1 && key[0] >= '1' && key[0] <= '9' {
+			return int(key[0] - '1'), true
+		}
+	}
+	return 0, false
+}
+
+func jumpTarget(mine *arranged, own *design.Data[pages.List], look *design.Data[chosen], idx int) string {
+	if mine != nil {
+		if _, ok := mine.data.Get(rx.Untracked()); ok {
+			return mine.jumpPath(rx.Untracked(), idx)
+		}
+	}
+	list, _ := own.Get(rx.Untracked())
+	c, _ := look.Get(rx.Untracked())
+	var paths []string
+	for _, g := range withOwn(c.shown(navGroups(nil)), list, nil) {
+		for _, item := range g.Items {
+			if strings.HasPrefix(item.Href, "/") && !strings.HasPrefix(item.Href, "//") {
+				paths = append(paths, item.Href)
+			}
+		}
+	}
+	if idx >= len(paths) {
+		return ""
+	}
+	return paths[idx]
 }
 
 func bar(ctx context.Context, who *person, news *bell, find *finder, side *rx.Signal[bool], wide rx.Getter[bool]) h.Node {

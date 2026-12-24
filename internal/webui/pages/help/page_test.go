@@ -291,6 +291,8 @@ func TestBrokenDataLeavesTheAnswers(t *testing.T) {
 func TestKeysHaveNames(t *testing.T) {
 	s := open(t, answers(t), "/help?view=keys")
 	s.WaitFor("the keys", has(s, "On a page with a month"))
+	s.WaitFor("Alt+1–9", has(s, "Alt+1–9"))
+	s.WaitFor("Move a pinned page", has(s, "Move a pinned page"))
 	if !has(s, "Opening square bracket")() {
 		t.Errorf("a sign has no name: %s", s.Text())
 	}

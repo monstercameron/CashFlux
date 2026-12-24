@@ -160,6 +160,41 @@ func TestMoving(t *testing.T) {
 	}
 }
 
+func TestMovingFavourites(t *testing.T) {
+	h := open(t)
+	h.must(h.Favourite(t.Context(), menu.Place{Group: "daily", Entry: "dashboard"}, true))
+	h.must(h.Favourite(t.Context(), menu.Place{Group: "plan", Entry: "budgets"}, true))
+	h.must(h.Favourite(t.Context(), menu.Place{Group: "plan", Entry: "goals"}, true))
+	favs := func() string { return entries(h.now().Favourites) }
+	if got := favs(); got != "dashboard budgets goals" {
+		t.Fatalf("start = %q", got)
+	}
+	before := h.Store.Dump()
+	receipt, err := h.Move(t.Context(), menu.Place{Group: "favourites", Entry: "plan.goals"}, "daily.dashboard")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := favs(); got != "goals dashboard budgets" {
+		t.Fatalf("after move up = %q", got)
+	}
+	if _, err := h.Undo(t.Context(), receipt); err != nil {
+		t.Fatalf("Undo: %v", err)
+	}
+	if got := favs(); got != "dashboard budgets goals" {
+		t.Errorf("after Undo = %q", got)
+	}
+	if !reflect.DeepEqual(h.Store.Dump(), before) {
+		t.Error("Undo did not restore the store exactly")
+	}
+	h.must(h.Move(t.Context(), menu.Place{Group: "favourites", Entry: "daily.dashboard"}, "plan.goals"))
+	if got := favs(); got != "budgets goals dashboard" {
+		t.Errorf("after move down = %q", got)
+	}
+	if _, err := h.Move(t.Context(), menu.Place{Group: "favourites", Entry: "daily.dashboard"}, "plan.missing"); !errors.Is(err, kernel.ErrNotFound) {
+		t.Errorf("missing neighbour = %v, want ErrNotFound", err)
+	}
+}
+
 var mine = menu.Draft{ID: "g1", Name: " Friday ", Layout: menu.Tiles, Entries: []menu.DraftEntry{
 	{ID: "budgets"}, {ID: "x1", Name: "My bank", Address: " bank.example/login"}, {ID: "x2", Name: "Late bills", Address: "/recurring?view=late"}, {ID: "budgets"},
 }}

@@ -59,11 +59,13 @@ var copyPage = map[string]string{
 
 	"web.help.keys.page":         "On most pages",
 	"web.help.keys.list":         "In a list",
+	"web.help.keys.menu":         "In the menu",
 	"web.help.keys.choose":       "In a list you can select from",
 	"web.help.keys.month":        "On a page with a month",
 	"web.help.keys.transactions": "On a transaction in the list",
 	"web.help.keys.duplicates":   "On Duplicates",
 	"web.help.key.move":          "Move",
+	"web.help.key.movePin":       "Move a pinned page",
 	"web.help.key.open":          "Open",
 	"web.help.key.select":        "Select",
 	"web.help.key.several":       "Select several",
@@ -85,6 +87,8 @@ var copyPage = map[string]string{
 	"web.help.name.right":        "Right arrow",
 	"web.help.name.shiftUp":      "Shift and up arrow",
 	"web.help.name.shiftDown":    "Shift and down arrow",
+	"web.help.name.altUp":        "Alt and up arrow",
+	"web.help.name.altDown":      "Alt and down arrow",
 	"web.help.name.before":       "Opening square bracket",
 	"web.help.name.after":        "Closing square bracket",
 

@@ -158,8 +158,13 @@ func (s service) Favourite(ctx context.Context, at Place, on bool) (kernel.Recei
 	})
 }
 
+const favouritesGroup = "favourites"
+
 func (s service) Move(ctx context.Context, at Place, neighbourID string) (kernel.Receipt, error) {
 	return s.do(ctx, "move", func(menu *stored, _ known) error {
+		if at.Group == favouritesGroup && menu.group(at.Group) == nil {
+			return shift(menu.Favourites, func(p Place) string { return p.Group + "." + p.Entry }, at.Entry, neighbourID)
+		}
 		group := menu.group(at.Group)
 		if group == nil {
 			return missing(at)

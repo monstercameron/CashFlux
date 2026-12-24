@@ -20,6 +20,7 @@ var shortcuts = []struct {
 	keys  []shortcut
 }{
 	{"list", []shortcut{{"move", []string{"\u2191", "\u2193"}}, {"open", []string{"Enter"}}, {"fold", []string{"\u2190", "\u2192"}}}},
+	{"menu", []shortcut{{"movePin", []string{"Alt+\u2191", "Alt+\u2193"}}}},
 	{"choose", []shortcut{{"select", []string{"Space"}}, {"several", []string{"Shift+\u2191", "Shift+\u2193"}}}},
 	{"month", []shortcut{{"before", []string{"["}}, {"after", []string{"]"}}}},
 	{"transactions", []shortcut{{"category", []string{"c"}}, {"edit", []string{"e"}}, {"right", []string{"r"}}}},
@@ -34,7 +35,7 @@ type shortcut struct {
 // spoken are the names of the signs that say nothing to a screen reader.
 var spoken = map[string]string{
 	"/": "slash", "?": "question", "Esc": "escape", "[": "before", "]": "after", "\u2191": "up", "\u2193": "down", "\u2190": "left",
-	"\u2192": "right", "Shift+\u2191": "shiftUp", "Shift+\u2193": "shiftDown",
+	"\u2192": "right", "Shift+\u2191": "shiftUp", "Shift+\u2193": "shiftDown", "Alt+\u2191": "altUp", "Alt+\u2193": "altDown",
 }
 
 // keys lists the shortcuts, a panel for each place where they work, with headings of the given level.
