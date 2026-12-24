@@ -230,7 +230,7 @@ func TestLineDrawer(t *testing.T) {
 		"open=in:salary":         {"came in from this in the last 12 months."},
 		"open=member:nora":       {"Nora", "Categories"},
 		"open=books":             {"€"},
-		"open=fees":              {"Fees and interest"},
+		"open=fees":              {"Recorded as fees and interest"},
 		"open=courses&year=2025": {"Nothing in the time shown."},
 		"open=nobody":            {"This no longer exists"},
 		"open=school&from=2026-12-05&to=2026-12-05": {"You spent $140 on this on Dec 5, and nothing the day before."},
