@@ -311,10 +311,15 @@ func FormulaBuilder(props FormulaBuilderProps) ui.Node {
 	}))
 	loadFormula := func(f domain.Formula) { emit(f.Expr); fName.Set(f.Name); editID.Set(f.ID); fMsg.Set("") }
 	deleteFormula := func(fid string) {
-		_ = app.DeleteFormula(fid)
+		if err := app.DeleteFormula(fid); err != nil {
+			fMsg.Set(err.Error())
+			uistate.PostNotice(err.Error(), true)
+			return
+		}
 		if editID.Get() == fid {
 			editID.Set("")
 		}
+		fMsg.Set("")
 		rev.Set(rev.Get() + 1)
 	}
 

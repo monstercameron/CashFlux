@@ -2469,6 +2469,15 @@ func (a *App) PutCustomFieldDef(d customfields.Def) error {
 		}
 		return is
 	}
+	existing, err := a.store.ListCustomFieldDefs()
+	if err != nil {
+		return fmt.Errorf("save custom field: %w", err)
+	}
+	for _, other := range existing {
+		if other.ID != d.ID && other.EntityType == d.EntityType && strings.EqualFold(strings.TrimSpace(other.Key), strings.TrimSpace(d.Key)) {
+			return validate.Issues{{Field: "key", Message: fmt.Sprintf("key %q is already used by %q on %s", d.Key, other.Label, d.EntityType)}}
+		}
+	}
 	if err := a.store.PutCustomFieldDef(d); err != nil {
 		return err
 	}
