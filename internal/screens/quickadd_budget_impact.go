@@ -49,7 +49,8 @@ func QuickAddBudgetImpactWithContext(app *appstate.App, categoryID string, amoun
 	}
 
 	now := time.Now()
-	base := app.Settings().BaseCurrency
+	settings := app.Settings()
+	base := settings.BaseCurrency
 	if base == "" {
 		base = "USD"
 	}
@@ -61,7 +62,7 @@ func QuickAddBudgetImpactWithContext(app *appstate.App, categoryID string, amoun
 	if parsed, err := dateutil.ParseDate(dateStr); err == nil && !parsed.IsZero() {
 		entryDate = parsed
 	}
-	rates := app.Settings().RatesIn(base)
+	rates := settings.RatesIn(base)
 	weekStart := uistate.LoadPrefs().WeekStartWeekday()
 
 	impact := budgetview.PreviewEntryBudgetImpact(budgetview.EntryBudgetImpactInput{
@@ -72,7 +73,7 @@ func QuickAddBudgetImpactWithContext(app *appstate.App, categoryID string, amoun
 		Rates:           rates,
 		Base:            base,
 		WeekStart:       weekStart,
-		HouseholdMethod: app.Settings().BudgetMethod(),
+		HouseholdMethod: settings.BudgetMethod(),
 		CategoryID:      categoryID,
 		EntryAmount:     money.New(amountMinor, entryCur),
 		EntryDate:       entryDate,

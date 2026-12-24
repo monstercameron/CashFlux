@@ -224,11 +224,12 @@ func budgetRecommendationAtMember(app *appstate.App, b domain.Budget, anchor tim
 	if !visible {
 		return budgeting.LimitRecommendation{}, money.Money{}, false
 	}
-	base := app.Settings().BaseCurrency
+	settings := app.Settings()
+	base := settings.BaseCurrency
 	if base == "" {
 		base = budgetBaseCurrency(base)
 	}
-	rates := app.Settings().RatesIn(base)
+	rates := settings.RatesIn(base)
 	// Match the card's category descendants and tracked tags without rewriting rows.
 	covers := categorytree.DescendantsOfAll(app.Categories(), b.TrackedCategoryIDs())
 	scope := budgeting.ScopeOf(b, covers)
@@ -260,7 +261,7 @@ func budgetRecommendationAtMember(app *appstate.App, b domain.Budget, anchor tim
 			projectionBudget.CategoryIDs = scope.CategoryIDs
 			view := budgeting.EvaluateViewBudget(projectionBudget, budgeting.ViewInput{
 				Period: budgeting.ViewPeriod{Anchor: anchor, Now: now, WeekStart: userPrefs.WeekStartWeekday(), PayCycleAnchor: payCycleAnchor},
-				Ledger: &ledger, Transactions: ledger, Categories: app.Categories(), Recurring: app.Recurring(), Rates: rates, Base: base, HouseholdMethod: app.Settings().BudgetMethod(),
+				Ledger: &ledger, Transactions: ledger, Categories: app.Categories(), Recurring: app.Recurring(), Rates: rates, Base: base, HouseholdMethod: settings.BudgetMethod(),
 			})
 			if view.Projection.Error != nil {
 				err = view.Projection.Error
