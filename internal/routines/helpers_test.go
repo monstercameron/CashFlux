@@ -10,6 +10,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel/assistant"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
+	"github.com/monstercameron/CashFlux/internal/kernelread/aidesk"
 )
 
 // helper is the one that sums up the week.
@@ -83,7 +84,7 @@ func TestAHelperAsksNobody(t *testing.T) {
 			_, err := w.host.Assistant.SetHelper(t.Context(), w.helper(t).ID, assistant.Never)
 			ok(t, err)
 		},
-		"AI is off":                  func(_ *testing.T, w *window) { w.service.state = assistant.Off },
+		"AI is off":                  func(_ *testing.T, w *window) { w.service.state = aidesk.Off },
 		"the service is another one": func(_ *testing.T, w *window) { w.service.address = "https://other.example/v1" },
 		"the household is locked":    func(_ *testing.T, w *window) { w.locked = true },
 	} {
@@ -108,12 +109,12 @@ func TestAHelperTriesAgain(t *testing.T) {
 	w := c.window(t)
 	w.household(t)
 	w.agree(t)
-	c.service.state = assistant.Offline
+	c.service.state = aidesk.Offline
 	c.pass(12 * time.Hour)
 	if c.service.asked != 0 {
 		t.Fatal("it asks although there is no connection")
 	}
-	c.service.state = assistant.Ready
+	c.service.state = aidesk.Ready
 	c.pass(time.Hour + 2*time.Minute)
 	if c.service.asked != 1 {
 		t.Errorf("it asks %d times, want once", c.service.asked)
