@@ -8,6 +8,8 @@ import (
 	"context"
 	"errors"
 	"runtime"
+	"slices"
+	"sync/atomic"
 	"testing"
 	"weak"
 
@@ -207,4 +209,56 @@ func TestReadWithClosingDrawer(t *testing.T) {
 	if data.Peek() != "" {
 		t.Errorf("data still held after leaving page with drawer: %q", data.Peek())
 	}
+}
+
+func TestReadUncomparableTypesAndReload(t *testing.T) {
+	type payload struct {
+		items []string
+		meta  map[string]int
+	}
+	var want atomic.Int32
+	want.Store(1)
+	var data *design.Data[payload]
+	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+		data = design.Read(ctx, func(context.Context) (payload, error) {
+			return payload{items: []string{"a"}, meta: map[string]int{"n": int(want.Load())}}, nil
+		})
+		return h.P(h.T("ok"))
+	})
+	s.WaitFor("first load", func() bool {
+		got, ok := data.Get(rx.Untracked())
+		return ok && got.meta["n"] == 1 && slices.Equal(got.items, []string{"a"})
+	})
+	want.Store(2)
+	data.Reload()
+	s.WaitFor("reload", func() bool {
+		got, ok := data.Get(rx.Untracked())
+		return ok && got.meta["n"] == 2
+	})
+}
+
+func TestReadTypedNilInterface(t *testing.T) {
+	var data *design.Data[error]
+	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+		data = design.Read(ctx, func(context.Context) (error, error) { return nil, nil })
+		return h.P(h.T("ok"))
+	})
+	s.WaitFor("nil interface ready", func() bool {
+		got, ok := data.Get(rx.Untracked())
+		return ok && got == nil
+	})
+}
+
+func TestReadByKeyChange(t *testing.T) {
+	key := rx.New("first")
+	var data *design.Data[string]
+	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+		data = design.ReadBy(ctx, key.Get, func(_ context.Context, k string) (string, error) {
+			return "val:" + k, nil
+		})
+		return h.P(h.T("ok"))
+	})
+	s.WaitFor("first key", func() bool { return data.Peek() == "val:first" })
+	key.Set("second")
+	s.WaitFor("second key", func() bool { return data.Peek() == "val:second" })
 }
