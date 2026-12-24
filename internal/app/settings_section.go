@@ -1176,6 +1176,7 @@ func settingsDataPaneView(p settingsRightProps) uic.Node {
 						Option(Value("off"), SelectedIf(loadBackupCadence() == backup.Off), uistate.T("settings.cadenceOff")),
 					),
 				}),
+				uic.CreateElement(settingsDeviceOfflineRow, struct{}{}),
 			),
 			// AC16: the estate emergency pack — a plain-language document, generated on
 			// this device, for a spouse or executor who needs to step in. Framed with care
