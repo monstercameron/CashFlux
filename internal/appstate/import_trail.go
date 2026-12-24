@@ -65,10 +65,12 @@ func (a *App) importTrails(ledger []domain.Transaction) ([]staging.Trail, error)
 
 // importTrailChange stores what a batch remembers, together with the batch. booked holds the final
 // transactions after same-command workflows (and reciprocal transfer legs), so their prints reflect
-// what was actually saved (#621, #617). An import without an id has no history and leaves nothing.
-func importTrailChange(batch StagedImport, documentID string, booked []domain.Transaction) ([]store.RecordChange, error) {
+// what was actually saved (#621, #617). linkedTrails holds pre-link snapshots for existing payments
+// joined as transfer counterparts so take-back restores them byte for byte.
+// An import without an id has no history and leaves nothing.
+func importTrailChange(batch StagedImport, documentID string, booked []domain.Transaction, linkedTrails []staging.TrailEntry) ([]store.RecordChange, error) {
 	trail := batch.Trail()
-	if documentID == "" || (len(trail) == 0 && len(booked) == 0) {
+	if documentID == "" || (len(trail) == 0 && len(booked) == 0 && len(linkedTrails) == 0) {
 		return nil, nil
 	}
 	if len(booked) > 0 {
@@ -90,6 +92,7 @@ func importTrailChange(batch StagedImport, documentID string, booked []domain.Tr
 			}
 		}
 	}
+	trail = append(trail, linkedTrails...)
 	if len(trail) == 0 {
 		return nil, nil
 	}

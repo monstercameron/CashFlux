@@ -36,6 +36,9 @@ func (m *memory) follow(r kernel.Reader, heads []head, old []domain.Document) er
 		}
 		m.trails = append(m.trails, trail)
 		for _, e := range trail {
+			if e.LinkedBefore != nil {
+				continue
+			}
 			m.known[e.ID] = true
 			m.lines[e.ID] = m.lines[e.ID] || !photo // A photo can be a receipt, whose payment is still to come.
 		}
@@ -70,6 +73,9 @@ func forgetBooked(tx *kernel.Tx, importID string) error {
 	exists := func(id string) bool { _, ok := there[id]; return ok }
 	left := staging.Trail{}
 	for _, e := range trail {
+		if e.LinkedBefore != nil {
+			continue
+		}
 		_, _, ok, err := importtrail.Follow(e.ID, exists, gone(tx))
 		if err != nil {
 			return err

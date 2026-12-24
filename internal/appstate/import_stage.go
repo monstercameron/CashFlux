@@ -138,6 +138,17 @@ func (a *App) StageCSVWithSign(data []byte, accountID string, turnSigns bool) (S
 // the same model as StageCSV. Extracted rows remain drafts until Commit is called.
 // Explicit unknown accounts and currencies never fall back silently.
 func (a *App) Stage(kind domain.DocumentKind, rows []extract.Row, accountID string) (StagedImport, error) {
+	return a.stageRows(kind, rows, accountID, false)
+}
+
+// StageReceiptDraft stages receipt line items for the receipt review editor only.
+// Line items are positive item prices (not bank lines), so scanned-receipt matching
+// is skipped here and performed on commit via FindReceiptMatch (#617).
+func (a *App) StageReceiptDraft(rows []extract.Row, accountID string) (StagedImport, error) {
+	return a.stageRows(domain.DocImage, rows, accountID, true)
+}
+
+func (a *App) stageRows(kind domain.DocumentKind, rows []extract.Row, accountID string, receiptItems bool) (StagedImport, error) {
 	accounts := a.Accounts()
 	resolve := idResolver(accountPairs(accounts))
 	inputs := make([]staging.Input, 0, len(rows))
@@ -182,7 +193,7 @@ func (a *App) Stage(kind domain.DocumentKind, rows []extract.Row, accountID stri
 		}
 		inputs = append(inputs, input)
 	}
-	return a.stageImportWithOptions(kind, accountID, inputs, allowSeparate)
+	return a.stageImportWithOptions(kind, accountID, inputs, allowSeparate, receiptItems)
 }
 
 func accountPairs(accounts []domain.Account) [][2]string {
@@ -213,10 +224,10 @@ func (a *App) importRowError(tx domain.Transaction, accounts []domain.Account) s
 }
 
 func (a *App) stageImport(kind domain.DocumentKind, accountID string, inputs []staging.Input) (StagedImport, error) {
-	return a.stageImportWithOptions(kind, accountID, inputs, nil)
+	return a.stageImportWithOptions(kind, accountID, inputs, nil, false)
 }
 
-func (a *App) stageImportWithOptions(kind domain.DocumentKind, accountID string, inputs []staging.Input, allowSeparate map[string]bool) (StagedImport, error) {
+func (a *App) stageImportWithOptions(kind domain.DocumentKind, accountID string, inputs []staging.Input, allowSeparate map[string]bool, receiptItems bool) (StagedImport, error) {
 	existing, err := a.store.ListTransactions()
 	if err != nil {
 		return StagedImport{}, fmt.Errorf("stage import: read ledger: %w", err)
@@ -244,9 +255,11 @@ func (a *App) stageImportWithOptions(kind domain.DocumentKind, accountID string,
 		return StagedImport{}, fmt.Errorf("stage import: %w", err)
 	}
 	batch := StagedImport{Batch: staging.Stage(inputs, existing, accountID, "", trails...), Kind: kind, AccountID: accountID, owner: a}
-	if kind != domain.DocImage {
-		markReceiptMatches(&batch.Batch, existing, a.Accounts(), allowSeparate)
+	accounts := a.Accounts()
+	if !receiptItems {
+		markReceiptMatches(&batch.Batch, existing, accounts, allowSeparate)
 	}
+	markAmbiguousTransfers(&batch.Batch, existing, accounts)
 	ids := map[string]bool{}
 	for i := range batch.Rows {
 		row := &batch.Rows[i]
@@ -353,7 +366,7 @@ func (a *App) Commit(batch StagedImport, documentID, checkpointID string) (CSVIm
 			Extracted: documentRowsFromExtract(extracted), RowCount: len(prepared),
 			SkippedCount: result.Duplicates + len(result.Failed), DuplicateCount: result.Duplicates, FailedCount: len(result.Failed)}
 	}
-	extraTxns, transferChanges, err := a.planImportTransfers(prepared, documentID)
+	extraTxns, transferChanges, linkedTrails, err := a.planImportTransfers(prepared, documentID)
 	if err != nil {
 		return CSVImportResult{}, err
 	}
@@ -362,7 +375,7 @@ func (a *App) Commit(batch StagedImport, documentID, checkpointID string) (CSVIm
 		return CSVImportResult{}, err
 	}
 	storeTxns := append(append([]domain.Transaction(nil), prepared...), extraTxns...)
-	trail, err := importTrailChange(batch, documentID, storeTxns)
+	trail, err := importTrailChange(batch, documentID, storeTxns, linkedTrails)
 	if err != nil {
 		return CSVImportResult{}, err
 	}

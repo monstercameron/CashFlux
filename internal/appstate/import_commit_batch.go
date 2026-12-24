@@ -191,7 +191,7 @@ func (a *App) commitImportBatch(batch StagedImport, documentID, checkpointID str
 			Extracted: documentRowsFromExtract(extracted), RowCount: len(prepared),
 			SkippedCount: result.Duplicates + len(result.Failed), DuplicateCount: result.Duplicates, FailedCount: len(result.Failed)}
 	}
-	extraTxns, transferChanges, err := a.planImportTransfers(prepared, documentID)
+	extraTxns, transferChanges, linkedTrails, err := a.planImportTransfers(prepared, documentID)
 	if err != nil {
 		return CSVImportResult{}, err
 	}
@@ -215,7 +215,7 @@ func (a *App) commitImportBatch(batch StagedImport, documentID, checkpointID str
 	if seal != batch.seal {
 		return CSVImportResult{}, ErrStaleImport
 	}
-	trail, err := importTrailChange(batch, documentID, storeTxns)
+	trail, err := importTrailChange(batch, documentID, storeTxns, linkedTrails)
 	if err != nil {
 		return CSVImportResult{}, err
 	}

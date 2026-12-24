@@ -12,8 +12,12 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
+	"github.com/monstercameron/CashFlux/internal/staging"
 	"github.com/monstercameron/CashFlux/internal/statement"
 )
+
+// noticeKept reports how many changed transactions stayed untouched during take-back.
+const noticeKept = "documents.notice.kept"
 
 // before is an import from before the lines were kept. What is left of it is its document, and the
 // transactions that carry its id.
@@ -129,20 +133,29 @@ func (b before) row() Row {
 
 // oldSince checks what happened to an earlier import's transactions using the prints saved in its
 // trail. Trails written before prints existed return hasPrints=false.
-func oldSince(r kernel.Reader, b before) (since, bool, error) {
+func oldSince(r kernel.Reader, b before) (since, []staging.TrailEntry, bool, error) {
 	trail, err := readTrail(r, b.ID)
 	if err != nil {
-		return since{}, false, err
+		return since{}, nil, false, err
 	}
 	prints := map[string]string{}
+	var linked []staging.TrailEntry
 	for _, e := range trail {
+		if e.LinkedBefore != nil {
+			linked = append(linked, e)
+			continue
+		}
 		if e.Print != "" {
 			prints[e.ID] = e.Print
 		}
 	}
 	accounts, err := kernel.ByID(r, kernel.Accounts)
 	if err != nil {
-		return since{}, false, err
+		return since{}, nil, false, err
+	}
+	byID, err := kernel.ByID(r, kernel.Transactions)
+	if err != nil {
+		return since{}, nil, false, err
 	}
 	out := since{changed: map[string]bool{}}
 	for _, t := range b.booked {
@@ -155,10 +168,25 @@ func oldSince(r kernel.Reader, b before) (since, bool, error) {
 			out.ticked++
 		}
 	}
-	if len(b.booked) < b.RowCount {
-		out.deleted = b.RowCount - len(b.booked)
+	for _, e := range linked {
+		cur, ok := byID[e.ID]
+		if !ok {
+			out.deleted++
+			continue
+		}
+		if e.LinkedPrint != "" && print(cur) != e.LinkedPrint {
+			out.changed[e.ID] = true
+		}
+		if slices.ContainsFunc(accounts[cur.AccountID].Reconciliations, func(m domain.Reconciliation) bool {
+			return cur.Cleared && reconcile.Covers(m, cur)
+		}) {
+			out.ticked++
+		}
 	}
-	return out, len(prints) > 0, nil
+	if len(b.booked) < b.RowCount {
+		out.deleted += b.RowCount - len(b.booked)
+	}
+	return out, linked, len(prints) > 0 || len(linked) > 0, nil
 }
 
 // oldDetails describes an import from before its lines were kept.
@@ -167,7 +195,7 @@ func oldDetails(r kernel.Reader, importID string, canEdit bool) (Details, error)
 	if err != nil {
 		return Details{}, err
 	}
-	s, _, err := oldSince(r, b)
+	s, _, _, err := oldSince(r, b)
 	if err != nil {
 		return Details{}, err
 	}
@@ -186,7 +214,7 @@ func takeBackOld(tx *kernel.Tx, importID string, changed Changed) error {
 	if !b.RowsLinked {
 		return refuse("", ProblemOld)
 	}
-	s, hasPrints, err := oldSince(tx, b)
+	s, linked, hasPrints, err := oldSince(tx, b)
 	if err != nil {
 		return err
 	}
@@ -203,9 +231,13 @@ func takeBackOld(tx *kernel.Tx, importID string, changed Changed) error {
 		Added: b.UploadedAt, Taken: tx.Now(), Counts: b.counts(), Old: true, Only: b.only(),
 	}}
 	in.From, in.To = b.period()
+	byID, err := kernel.ByID(tx, kernel.Transactions)
+	if err != nil {
+		return err
+	}
 	keepChanged := changed == ChangedKeep
-	// If either side of a transfer booked by this import was edited by hand, keep
-	// both sides so take-back never leaves an orphan transfer leg (#617, #621).
+	// If either side of a transfer booked or linked by this import was edited or
+	// removed by hand, keep both sides so take-back never leaves an orphan leg (#617, #621).
 	keptGroups := map[string]bool{}
 	if keepChanged {
 		for _, t := range b.booked {
@@ -213,8 +245,18 @@ func takeBackOld(tx *kernel.Tx, importID string, changed Changed) error {
 				keptGroups[t.TransferGroupID] = true
 			}
 		}
+		for _, e := range linked {
+			cur, ok := byID[e.ID]
+			group := e.LinkedGroup
+			if group == "" && ok {
+				group = cur.TransferGroupID
+			}
+			if (!ok || s.changed[e.ID]) && group != "" {
+				keptGroups[group] = true
+			}
+		}
 	}
-	removed := 0
+	removed, keptLinked := 0, 0
 	for _, t := range b.booked {
 		if keepChanged && (s.changed[t.ID] || (t.TransferGroupID != "" && keptGroups[t.TransferGroupID])) {
 			t.SourceDocID = ""
@@ -228,8 +270,27 @@ func takeBackOld(tx *kernel.Tx, importID string, changed Changed) error {
 		}
 		removed++
 	}
+	for _, e := range linked {
+		cur, ok := byID[e.ID]
+		group := e.LinkedGroup
+		if group == "" && ok {
+			group = cur.TransferGroupID
+		}
+		if keepChanged && (!ok || s.changed[e.ID] || (group != "" && keptGroups[group])) {
+			if ok {
+				keptLinked++
+			}
+			continue
+		}
+		if err := kernel.Put(tx, kernel.Transactions, *e.LinkedBefore); err != nil {
+			return err
+		}
+	}
 	if removed > 0 {
 		tx.Notify(NoticeTakenBack, removed)
+	}
+	if keptLinked > 0 {
+		tx.Notify(noticeKept, keptLinked)
 	}
 	if err := forgetBooked(tx, importID); err != nil {
 		return err

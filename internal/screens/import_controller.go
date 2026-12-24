@@ -846,12 +846,18 @@ func (c *documentsController) useRemoveDraft() {
 		return importdraft.ReceiptCandidates(c.rows, c.receiptMerchant.Get(), c.receiptTotal.Get(), c.reviewCur, c.app.Transactions(), receiptMatchDate, uistate.Units())
 	}, c.app, c.app.Rev(), c.model.Revision, len(c.rows), c.receiptMode.Get(), c.receiptTotal.Get(), c.receiptMerchant.Get(), c.reviewCur, receiptMatchDate)
 	c.batch = ui.UseMemo(func() appstate.StagedImport {
-		batch, err := c.app.Stage(c.documentKind(), c.rows, c.importAcct.Get())
+		var batch appstate.StagedImport
+		var err error
+		if c.receiptMode.Get() {
+			batch, err = c.app.StageReceiptDraft(c.rows, c.importAcct.Get())
+		} else {
+			batch, err = c.app.Stage(c.documentKind(), c.rows, c.importAcct.Get())
+		}
 		if err != nil {
 			return appstate.StagedImport{}
 		}
 		return batch
-	}, c.app, c.app.Rev(), c.model.Revision, len(c.rows), c.importAcct.Get())
+	}, c.app, c.app.Rev(), c.model.Revision, len(c.rows), c.importAcct.Get(), c.receiptMode.Get())
 	c.summary = ui.UseMemo(func() importdraft.Summary { return importdraft.Summarize(c.batch.Batch) }, c.app.Rev(), c.model.Revision, len(c.batch.Rows), c.batch.Rows)
 	c.spendRows = ui.UseMemo(func() []extract.Row {
 		return importdraft.ApprovedSpendRows(c.batch.Batch, c.reviewCur, uistate.Units())

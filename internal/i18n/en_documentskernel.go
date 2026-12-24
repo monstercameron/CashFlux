@@ -7,6 +7,7 @@ package i18n
 var documentsKernelKeys = Catalog{
 	// %d = transactions.
 	"documents.notice.takenBack": "Transactions removed: %d.",
+	"documents.notice.kept":      "Changed transactions kept as you left them: %d.",
 	"documents.notice.passed":    "Transactions that stay, because another import has them too: %d.",
 	// The codes of the currency of the statement and of the account.
 	"documents.notice.notCompared": "The balances were not compared: the statement is in %s and the account in %s.",
