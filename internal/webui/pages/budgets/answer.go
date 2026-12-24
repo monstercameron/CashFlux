@@ -178,23 +178,27 @@ func spare(page budgets.Page) bool {
 
 // earnsNothing reports that a plan for all the income has no income to go by.
 func earnsNothing(page budgets.Page) bool {
-	return page.Method == budgets.ZeroBased && page.Phase != budgets.Past && page.Income.Complete() && !page.Income.Amount.IsPositive()
+	return len(page.IncomeCategoriesGone) == 0 && page.Method == budgets.ZeroBased && page.Phase != budgets.Past && page.Income.Complete() && !page.Income.Amount.IsPositive()
 }
 
 // unplanned is about the income without a job. That more was given out than comes in is said below,
 // with what to do about it.
 func unplanned(page budgets.Page) []design.Sentence {
+	var out []design.Sentence
+	if len(page.IncomeCategoriesGone) > 0 {
+		out = append(out, say("incomeGone", design.Word("ids", strings.Join(page.IncomeCategoriesGone, ", "))))
+	}
 	switch free := page.Unassigned; {
 	case earnsNothing(page):
-		return []design.Sentence{say("noIncome")}
+		out = append(out, say("noIncome"))
 	case spare(page) && page.Method == budgets.ZeroBased:
-		return []design.Sentence{say("toPlan.month", design.Figure("amount", design.AmountText(*free), design.Plain), design.Word("month", design.Month(page.From)))}
+		out = append(out, say("toPlan.month", design.Figure("amount", design.AmountText(*free), design.Plain), design.Word("month", design.Month(page.From))))
 	case spare(page):
-		return []design.Sentence{say("toPlan", design.Word("amount", design.AmountText(*free)))}
+		out = append(out, say("toPlan", design.Word("amount", design.AmountText(*free))))
 	case page.Method == budgets.ZeroBased && page.Phase != budgets.Past && free != nil && free.IsZero():
-		return []design.Sentence{say("allPlanned")}
+		out = append(out, say("allPlanned"))
 	}
-	return nil
+	return out
 }
 
 // need words a concern and offers what settles it. It leaves out what this person can do nothing

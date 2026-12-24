@@ -5,6 +5,7 @@ package budgeting
 import (
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/categorytree"
@@ -548,6 +549,12 @@ func ResolveViewIncome(basis ViewIncomeBasis, txns []domain.Transaction, categor
 	monthStart, _ := PeriodRange(domain.PeriodMonthly, p.Anchor, p.WeekStart)
 	switch basis.Mode {
 	case IncomeModeAll, IncomeModePaychecks, IncomeModeFixed, IncomeModeCategories:
+		if basis.Mode == IncomeModeCategories && len(basis.CategoryIDs) > 0 {
+			missing := MissingIncomeCategories(categories, basis.CategoryIDs)
+			if len(missing) > 0 && len(missing) == len(uniqueNonEmpty(basis.CategoryIDs)) {
+				return 0, fmt.Errorf("%w: %s", ErrMissingIncomeCategories, strings.Join(missing, ", "))
+			}
+		}
 		sources := NewIncomeSources(categories, basis.CategoryIDs)
 		return AveragedIncomeChecked(basis.Mode, basis.PaycheckMin, basis.Fixed, sources, txns, monthStart, basis.AverageMonths, base, rates)
 	default:

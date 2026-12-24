@@ -175,6 +175,20 @@ func Categories() ui.Node {
 		reassignID.Set(e.GetValue())
 		reassignTo.Set("")
 	})
+	repairMissing := ui.UseEvent(Prevent(func() {
+		res, err := repairMissingCategories()
+		if err != nil {
+			errMsg.Set(uistate.KernelProblem(err))
+			return
+		}
+		if res.Removed == 1 {
+			uistate.PostKernelUndo(uistate.T("categories.missingRepairedOne", res.Removed), res.Receipt)
+		} else if res.Removed > 1 {
+			uistate.PostKernelUndo(uistate.T("categories.missingRepairedMany", res.Removed), res.Receipt)
+		}
+		errMsg.Set("")
+		bump()
+	}))
 	mergeBtn := func() ui.Node {
 		return Button(css.Class("btn btn-tool", tw.InlineFlex, tw.ItemsCenter, tw.Gap15), Type("button"),
 			Attr("data-testid", "categories-merge"), Title(uistate.T("categories.mergeMenuTitle")),
@@ -282,6 +296,35 @@ func Categories() ui.Node {
 	}
 	links, linksErr := app.TxnLinksChecked()
 	facts := categoryview.PreparePeriod(categoryview.PeriodInput{Transactions: txns, Budgets: budgets, TxnLinks: links, TxnLinksErr: linksErr}, periodStart, periodEnd, rates)
+	missingRefs, missingRefsErr := missingCategories()
+	var missingTile ui.Node = Fragment()
+	if missingRefsErr == nil && len(missingRefs) > 0 {
+		repairable := 0
+		var reviewPlaces []string
+		for _, ref := range missingRefs {
+			if ref.Repairable {
+				repairable++
+				continue
+			}
+			reviewPlaces = append(reviewPlaces, missingPlaceLabel(ref))
+		}
+		parts := []any{css.Class("rpt-headsup", tw.Mb2), Attr("data-testid", "cats-missing-refs"), Attr("role", "status")}
+		if repairable > 0 {
+			key := "categories.missingRepairMany"
+			if repairable == 1 {
+				key = "categories.missingRepairOne"
+			}
+			parts = append(parts, P(css.Class(tw.Mb1), uistate.T(key, repairable)))
+			parts = append(parts, Button(css.Class("btn btn-primary"), Type("button"),
+				Attr("data-testid", "cats-repair-missing"), OnClick(repairMissing),
+				uistate.T("categories.missingRepairBtn")))
+		}
+		if len(reviewPlaces) > 0 {
+			parts = append(parts, P(css.Class("muted", tw.FontSM),
+				uistate.T("categories.missingReview", strings.Join(reviewPlaces, ", "))))
+		}
+		missingTile = rptTile("cats-missing-refs", "1 / span 4", Div(parts...))
+	}
 
 	deductibleCount := 0
 	for _, c := range cats {
@@ -503,6 +546,7 @@ func Categories() ui.Node {
 
 	tiles := []any{css.Class("bento bento-cats"),
 		heroTile,
+		missingTile,
 		If(reassignID.Get() != "", rptTile("cats-reassign", "1 / span 4", reassignPanel)),
 		If(errMsg.Get() != "", rptTile("cats-err", "1 / span 4", P(css.Class("notice-danger"), errMsg.Get()))),
 		// Visual category map (GI2): visible on arrival without scrolling past the

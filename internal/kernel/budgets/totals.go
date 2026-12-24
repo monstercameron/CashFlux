@@ -156,6 +156,9 @@ func (p picture) income(r kernel.Reader, page *Page) error {
 		// The months before a future one have not happened, so its income is estimated from today.
 		period.Anchor = dateutil.DayStart(p.now)
 	}
+	if basis.Mode == budgeting.IncomeModeCategories && len(basis.CategoryIDs) > 0 {
+		page.IncomeCategoriesGone = budgeting.MissingIncomeCategories(p.figures.Categories, basis.CategoryIDs)
+	}
 	resolve := func(transactions []domain.Transaction) (int64, error) {
 		return budgeting.ResolveViewIncome(basis, transactions, p.figures.Categories, period, p.base, p.rates)
 	}
@@ -167,6 +170,9 @@ func (p picture) income(r kernel.Reader, page *Page) error {
 		since := dateutil.AddMonths(until, -max(1, basis.AverageMonths))
 		page.Income.Missing = p.unratedIncome(ledger, since, until)
 		monthly, err = resolve(rated)
+	}
+	if errors.Is(err, budgeting.ErrMissingIncomeCategories) {
+		monthly, err = 0, nil
 	}
 	if err != nil {
 		return err
@@ -331,6 +337,9 @@ func (p picture) everydayAmount(r kernel.Reader) (Pool, error) {
 
 // unassigned works out how much of the income has no job yet.
 func unassigned(page *Page) error {
+	if len(page.IncomeCategoriesGone) > 0 && page.Income.Amount.IsZero() {
+		return nil
+	}
 	for _, total := range []kernel.Total{page.Income, page.CarriedIn, page.Planned, page.Saved} {
 		if !total.Complete() {
 			return nil

@@ -78,3 +78,30 @@ func mergePreview(e categories.Effects) string {
 	}
 	return out
 }
+
+func missingCategories() (out []categories.MissingRef, err error) {
+	err = changeCategories(func(ctx context.Context, api categories.API) error {
+		out, err = api.Missing(ctx)
+		return err
+	})
+	return out, err
+}
+
+func repairMissingCategories() (out categories.Repaired, err error) {
+	err = changeCategories(func(ctx context.Context, api categories.API) error {
+		out, err = api.RepairMissing(ctx)
+		return err
+	})
+	return out, err
+}
+
+func missingPlaceLabel(ref categories.MissingRef) string {
+	place := uistate.T("categories.missingUse." + string(ref.Kind))
+	if ref.Name != "" {
+		return place + " (" + ref.Name + ")"
+	}
+	if ref.CategoryID != "" {
+		return place + " (" + ref.CategoryID + ")"
+	}
+	return place
+}

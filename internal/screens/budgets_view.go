@@ -5,6 +5,7 @@
 package screens
 
 import (
+	"errors"
 	"log/slog"
 	"strings"
 	"time"
@@ -259,7 +260,11 @@ func (builder *budgetViewBuilder) addIncome(pr prefs.Prefs) {
 			operation = "calculate selected budget income"
 		}
 		slog.Error(operation, "error", err)
-		v.Incomplete = append(v.Incomplete, uistate.T("budgets.incomplete"))
+		if errors.Is(err, budgeting.ErrMissingIncomeCategories) {
+			v.Incomplete = append(v.Incomplete, uistate.T("budgets.incomeCategoriesGone"))
+		} else {
+			v.Incomplete = append(v.Incomplete, uistate.T("budgets.incomplete"))
+		}
 	}
 	v.BannerIncome = income
 }

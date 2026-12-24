@@ -39,6 +39,7 @@ var answerCopy = i18n.Catalog{
 		"web.budgets.answer.toPlan":            "{amount} of your income is not planned yet.",
 		"web.budgets.answer.toPlan.month":      "You still have {amount} to plan for {month}.",
 		"web.budgets.answer.noIncome":          "Say what you earn, to see what is left to plan.",
+		"web.budgets.answer.incomeGone":        "Your budget income names deleted categories ({ids}). Choose them again.",
 		"web.budgets.answer.allPlanned":        "All your income is planned.",
 		"web.budgets.answer.flex.left":         "You have {amount} left for everyday spending until {day}.",
 		"web.budgets.answer.flex.over":         "Everyday spending is {amount} over.",

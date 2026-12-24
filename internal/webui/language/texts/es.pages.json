@@ -1390,6 +1390,7 @@
 		"web.budgets.answer.next.over": "El plan de {month} supera en {amount} lo que esperas que entre.",
 		"web.budgets.answer.next.plain": "El plan de {month} suma {amount}.",
 		"web.budgets.answer.noIncome": "Indica cuánto ganas para ver lo que queda por planificar.",
+		"web.budgets.answer.incomeGone": "Los ingresos de tu presupuesto nombran categorías eliminadas ({ids}). Elígelas de nuevo.",
 		"web.budgets.answer.over": "{budget} se ha pasado en {amount}.",
 		"web.budgets.answer.partial": "No incluye los importes en {currencies}, que no tienen tipo de cambio.",
 		"web.budgets.answer.past.fine": "En {month} gastaste {amount} menos de lo presupuestado.",
