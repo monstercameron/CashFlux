@@ -86,6 +86,10 @@ func (b *book) draft(now time.Time, ask Ask) (*draft, error) {
 	if err != nil {
 		return nil, err
 	}
+	if ask.UseAvailable && (ask.Amount == nil || !ask.Amount.IsPositive()) && d.plan.Available.IsPositive() {
+		available := d.plan.Available
+		ask.Amount = &available
+	}
 	return b.fill(*d, ask)
 }
 
@@ -114,6 +118,7 @@ func (b *book) ready(now time.Time, ask Ask) (*draft, error) {
 	if err != nil {
 		return nil, err
 	}
+	p.Sources = sources
 	code := base
 	if len(sources) > 0 {
 		from := sources[max(0, slices.IndexFunc(sources, func(s Source) bool { return s.AccountID == ask.FromAccountID }))]

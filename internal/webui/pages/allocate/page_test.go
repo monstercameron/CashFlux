@@ -297,7 +297,8 @@ func TestNothingFree(t *testing.T) {
 		app := webuitest.New(t)
 		api := newFake(app)
 		api.edit = func(p *allocation.Plan) {
-			p.Available, p.Spendable = usd(0), usd(0)
+			p.Available, p.Spendable, p.Amount = usd(0), usd(0), nil
+			p.Opening.Case = allocation.CaseNext
 			p.Concern = &allocation.Concern{Kind: allocation.ConcernGoals, Amount: usd(80_00)}
 			if kind != "" {
 				p.Short = &allocation.Short{Kind: kind, Amount: usd(80_00)}
@@ -632,4 +633,38 @@ type broken struct{ allocation.API }
 
 func (broken) Plan(context.Context, allocation.Ask) (allocation.Plan, error) {
 	return allocation.Plan{}, errors.New("the disk is gone")
+}
+
+type counting struct {
+	allocation.API
+	mu      sync.Mutex
+	sources int
+	plans   []allocation.Ask
+}
+
+func (c *counting) Sources(ctx context.Context, memberID string) ([]allocation.Source, error) {
+	c.mu.Lock()
+	c.sources++
+	c.mu.Unlock()
+	return c.API.Sources(ctx, memberID)
+}
+
+func (c *counting) Plan(ctx context.Context, ask allocation.Ask) (allocation.Plan, error) {
+	c.mu.Lock()
+	c.plans = append(c.plans, ask)
+	c.mu.Unlock()
+	return c.API.Plan(ctx, ask)
+}
+
+func TestOpenUsesOnePlanCall(t *testing.T) {
+	app := webuitest.New(t)
+	api := &counting{API: newFake(app)}
+	s := open(t, app, api, "/allocate")
+	s.WaitFor("the answer", has(s, free))
+	api.mu.Lock()
+	defer api.mu.Unlock()
+	if api.sources != 0 || len(api.plans) == 0 {
+		t.Errorf("opening /allocate called Sources=%d Plan=%d (%+v), want 0 and >=1", api.sources, len(api.plans), api.plans)
+	}
+	t.Logf("opening /allocate called Sources=%d Plan=%d (%+v)", api.sources, len(api.plans), api.plans)
 }

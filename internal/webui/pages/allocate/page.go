@@ -129,25 +129,37 @@ func (p *page) shown(t *rx.Track) sheet {
 	return s
 }
 
-// read asks for the accounts first: they say in which currency the amount is.
+// read asks for the plan in one call when the address has no amount or picked splits to parse in the
+// source account's currency.
 func (p *page) read(ctx context.Context, at look) (sheet, error) {
-	s := sheet{look: at, ask: allocation.Ask{FromAccountID: at.account, MemberID: at.member}}
+	s := sheet{look: at, ask: allocation.Ask{FromAccountID: at.account, MemberID: at.member, UseAvailable: true}}
 	var err error
-	if s.sources, err = p.area.Sources(ctx, at.member); err != nil {
-		return s, err
-	}
-	if from := s.source(at.account); from != nil {
-		s.ask.FromAccountID, s.ask.Fixed = from.AccountID, picked(at.fixed, from.Free.Currency)
-		if amount, ok := parse(at.amount, from.Free.Currency); ok {
-			s.ask.Amount = &amount
+	if at.amount != "" || at.fixed != "" {
+		if s.sources, err = p.area.Sources(ctx, at.member); err != nil {
+			return s, err
+		}
+		if from := s.source(at.account); from != nil {
+			s.ask.FromAccountID, s.ask.Fixed = from.AccountID, picked(at.fixed, from.Free.Currency)
+			if amount, ok := parse(at.amount, from.Free.Currency); ok {
+				s.ask.Amount = &amount
+			}
 		}
 	}
-	if s.Plan, err = p.area.Plan(ctx, s.ask); err != nil || s.Amount != nil || !s.Available.IsPositive() {
+	if s.Plan, err = p.area.Plan(ctx, s.ask); err != nil {
 		return s, err
 	}
-	s.ask.Amount = &s.Available
-	s.Plan, err = p.area.Plan(ctx, s.ask)
-	return s, err
+	s.ask.UseAvailable = false
+	if len(s.sources) == 0 {
+		s.sources = s.Plan.Sources
+	}
+	if s.ask.Amount == nil && s.Plan.Amount != nil {
+		amount := *s.Plan.Amount
+		s.ask.Amount = &amount
+	}
+	if s.Plan.Source != nil {
+		s.ask.FromAccountID = s.Plan.Source.AccountID
+	}
+	return s, nil
 }
 
 // source returns the account with this id, else the first, as the kernel does.

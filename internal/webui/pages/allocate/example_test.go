@@ -180,10 +180,15 @@ func (e *example) plan(ask allocation.Ask) allocation.Plan {
 		allocation.LeftOut{ID: "account:store", RecordID: "store", Name: "Store Card", Kind: allocation.Debt, Why: allocation.NoInterest},
 		allocation.LeftOut{ID: "account:sofa", RecordID: "sofa", Name: "Sofa Loan", Kind: allocation.Debt, Why: allocation.InterestFree})
 	if sources, _ := e.Sources(context.Background(), ask.MemberID); len(sources) > 0 {
+		p.Sources = sources
 		at := max(0, slices.IndexFunc(sources, func(s allocation.Source) bool { return s.AccountID == ask.FromAccountID }))
 		p.Source = &sources[at]
 		p.Spendable = usd(1_412_00)
 		p.Available = money.New(min(p.Source.Free.Amount, 1_412_00), p.Source.Free.Currency)
+	}
+	if ask.UseAvailable && (ask.Amount == nil || !ask.Amount.IsPositive()) && p.Source != nil && p.Available.IsPositive() {
+		available := p.Available
+		ask.Amount = &available
 	}
 	if ask.Amount != nil && ask.Amount.IsPositive() && p.Source != nil {
 		split(&p, *ask.Amount, ask.Fixed)

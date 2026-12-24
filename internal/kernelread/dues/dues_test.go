@@ -12,6 +12,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/integrity"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
@@ -467,6 +468,47 @@ func TestAheadPrefixMatchesFreshBook(t *testing.T) {
 	for i, h := range horizons {
 		if !slices.Equal(gotListed[i], wantListed[i]) {
 			t.Errorf("horizon %s:\n got: %v\nwant: %v", h.Format(time.DateOnly), gotListed[i], wantListed[i])
+		}
+	}
+}
+
+func TestEnteredFutureParity(t *testing.T) {
+	f := home(t)
+	f.Broken("unknown intentionally references a missing account", integrity.CheckOrphanAccount)
+	kerneltest.Seed(t, f, kernel.Accounts,
+		account("eur", domain.TypeChecking, money.New(10000, "EUR")),
+		account("jpy", domain.TypeChecking, money.New(5000, "JPY")),
+	)
+	txns := []domain.Transaction{
+		spend("today", "chk", day(3, 18), usd(-100)),
+		spend("past", "chk", day(3, 10), usd(-200)),
+		spend("zero", "chk", day(3, 22), usd(0)),
+		spend("unknown", "nope", day(3, 22), usd(-300)),
+		spend("eq-a", "chk", day(3, 25), usd(-400)),
+		spend("eq-b", "chk", day(3, 25), usd(250)), // refund on equal date
+		spend("eur-fut", "eur", day(3, 26), money.New(-1000, "EUR")),
+		spend("jpy-fut", "jpy", day(3, 27), money.New(-1000, "JPY")),
+		{ID: "split-fut", AccountID: "chk", Date: day(3, 28), Amount: usd(-900), Payee: "SplitShop", Splits: []domain.CategorySplit{{CategoryID: "a", Amount: usd(-500)}, {CategoryID: "b", Amount: usd(-400)}}},
+		spend("after-limit", "chk", day(4, 2), usd(-700)),
+	}
+	kerneltest.Seed(t, f, kernel.Transactions, txns...)
+	got := forecast(t, f, day(3, 31))
+	gotNames := names(got.Events)
+	slices.Sort(gotNames)
+	wantNames := []string{
+		"03-25 eq-a entered -400",
+		"03-25 eq-b entered 250",
+		"03-26 eur-fut entered -1000",
+		"03-27 jpy-fut entered -1000",
+		"03-28 SplitShop entered -900",
+	}
+	slices.Sort(wantNames)
+	if !slices.Equal(gotNames, wantNames) {
+		t.Errorf("entered future: %v, want %v", gotNames, wantNames)
+	}
+	for _, e := range got.Events {
+		if e.Paid == nil || *e.Paid != e.Amount || !e.PaidOn.Equal(e.Day) {
+			t.Errorf("entered event mismatch: %+v", e)
 		}
 	}
 }

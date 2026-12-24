@@ -11,6 +11,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/integrity"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernelread/saving"
@@ -306,5 +307,41 @@ func TestPaydayIsTheNextIncomeAfterToday(t *testing.T) {
 		if at, err := read(t, f).Payday(days); err != nil || !at.Equal(want) {
 			t.Errorf("within %d days: %v, %v", days, at, err)
 		}
+	}
+}
+
+func TestToSpendReusedBalancesParity(t *testing.T) {
+	f := household(t)
+	arch := account("arch", domain.TypeChecking, usd(99999))
+	arch.Archived = true
+	jpy := account("jpy", domain.TypeSavings, in("JPY", 5000))
+	kerneltest.Seed(t, f, kernel.Accounts, arch, jpy)
+	kerneltest.Seed(t, f, kernel.Transactions,
+		domain.Transaction{ID: "t1", AccountID: "chk", Date: day(3, 10), Amount: usd(-12000), Splits: []domain.CategorySplit{{CategoryID: "a", Amount: usd(-7000)}, {CategoryID: "b", Amount: usd(-5000)}}},
+		domain.Transaction{ID: "t2", AccountID: "chk", Date: day(3, 10), Amount: usd(2000)},
+		domain.Transaction{ID: "t3", AccountID: "chk", Date: day(4, 5), Amount: usd(-50000)}, // future
+		domain.Transaction{ID: "t4", AccountID: "chk", TransferAccountID: "sav", TransferGroupID: "g", Date: day(3, 15), Amount: usd(-10000)},
+		domain.Transaction{ID: "t5", AccountID: "sav", TransferAccountID: "chk", TransferGroupID: "g", Date: day(3, 15), Amount: in("EUR", 8000)},
+		domain.Transaction{ID: "t6", AccountID: "arch", Date: day(3, 12), Amount: usd(-1000)},
+		domain.Transaction{ID: "t7", AccountID: "jpy", Date: day(3, 12), Amount: in("JPY", 1000)},
+	)
+	b := read(t, f)
+	whole := toSpend(t, b, saving.View{})
+	chkOnly := toSpend(t, b, saving.View{Account: func(id string) bool { return id == "chk" }})
+	savOnly := toSpend(t, b, saving.View{Account: func(id string) bool { return id == "sav" }})
+	if whole.Cash.Amount != usd(480000+22500) || !slices.Equal(whole.Cash.Missing, []string{"JPY"}) {
+		t.Fatalf("whole cash = %+v", whole.Cash)
+	}
+	if chkOnly.Cash.Amount != usd(480000) || !chkOnly.Cash.Complete() {
+		t.Fatalf("chkOnly cash = %+v", chkOnly.Cash)
+	}
+	if savOnly.Cash.Amount != usd(22500) || !savOnly.Cash.Complete() {
+		t.Fatalf("savOnly cash = %+v", savOnly.Cash)
+	}
+	// Corrupt currency on an account fails Read cleanly instead of returning a wrong cached balance.
+	f.Broken("bad intentionally stores USD on a EUR account", integrity.CheckCurrencyMismatch)
+	kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{ID: "bad", AccountID: "sav", Date: day(3, 12), Amount: usd(100)})
+	if _, err := kernel.Query(t.Context(), f.Kernel, func(r kernel.Reader) (saving.Book, error) { return saving.Read(r, f.Kernel.Now()) }); err == nil {
+		t.Error("expected currency mismatch error on damaged transaction")
 	}
 }
