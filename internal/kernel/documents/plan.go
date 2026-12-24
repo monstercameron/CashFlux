@@ -3,11 +3,11 @@
 package documents
 
 import (
-	"encoding/json"
 	"slices"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/importdraft"
+	"github.com/monstercameron/CashFlux/internal/importtrail"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/ruleapply"
 )
@@ -131,13 +131,4 @@ func (w *world) suggest(v *verdict) {
 const cardPayment = "card-payment"
 
 // print sums up what a person can change about a transaction, to notice that they did.
-func print(t domain.Transaction) string {
-	raw, err := json.Marshal([]any{
-		t.AccountID, day(t.Date), t.Payee, t.Desc, t.CategoryID, t.Amount, t.Splits, t.TransferAccountID, t.Tags, t.Owners(),
-		t.Note, t.Custom, t.GoalID, t.ExcludeFromReports,
-	})
-	if err != nil {
-		return "" // A value that cannot be written cannot have been read either.
-	}
-	return hash(string(raw))
-}
+func print(t domain.Transaction) string { return importtrail.Print(t) }

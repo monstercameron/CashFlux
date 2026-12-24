@@ -67,6 +67,7 @@ func (c *documentsController) renderDisclosure() ui.Node {
 }
 
 func (c *documentsController) renderHistory() ui.Node {
+	_ = uistate.UseDataRevision().Get()
 	docs := ui.UseMemo(c.app.Documents, c.app, c.app.Rev())
 	txns := ui.UseMemo(c.app.Transactions, c.app, c.app.Rev())
 	return importHistorySection(docs, c.accounts, txns, c.rollbackImport, c.goActivity)

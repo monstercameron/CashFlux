@@ -5,6 +5,7 @@
 package screens
 
 import (
+	"context"
 	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
@@ -304,9 +305,23 @@ type importRunRowProps struct {
 	OnRollback func(domain.Document)
 }
 
+// importCanTakeBack asks the kernel whether an import run can be taken back
+// without replacing the whole dataset (#621).
+func importCanTakeBack(docID string) bool {
+	if docID == "" {
+		return false
+	}
+	host, err := uistate.Kernel()
+	if err != nil {
+		return false
+	}
+	details, err := host.Documents.Details(context.Background(), docID)
+	return err == nil && details.CanTakeBack
+}
+
 // importRunRow is its own component so its click hook sits at a stable
-// position per row. The roll-back button only renders while the run's
-// checkpoint is still in the ring.
+// position per row. The roll-back button renders whenever the kernel can take
+// this import back — even after five newer checkpoints.
 func importRunRow(p importRunRowProps) ui.Node {
 	rollback := ui.UseEvent(Prevent(func() { p.OnRollback(p.Doc) }))
 	stmtDocAtom := useStatementReviewDocID()
@@ -331,9 +346,9 @@ func importRunRow(p importRunRowProps) ui.Node {
 		Div(css.Class(tw.Flex, tw.ItemsCenter, tw.Gap2, tw.ShrinkO),
 			Button(css.Class("btn btn-sm"), Type("button"), Attr("data-testid", "import-history-resume-review"),
 				OnClick(resumeReview), uistate.T("documents.resumeStatementReview")),
-			If(uistate.HasCheckpoint(d.CheckpointID),
+			If(d.RowsLinked && importCanTakeBack(d.ID),
 				Button(css.Class("btn", tw.ShrinkO), Type("button"), Attr("data-testid", "import-rollback"),
-					Title(uistate.T("documents.rollbackTitle")), OnClick(rollback), uistate.T("documents.rollbackBtn"))),
+					Title(uistate.T("documents.takeBackTitle")), OnClick(rollback), uistate.T("documents.rollbackBtn"))),
 		),
 	)
 }

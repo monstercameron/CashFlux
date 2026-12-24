@@ -5,10 +5,31 @@
 package importtrail
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"time"
+
+	"github.com/monstercameron/CashFlux/internal/domain"
 )
+
+// Print sums up what a person can change about a transaction, to notice that they did.
+func Print(t domain.Transaction) string {
+	day := ""
+	if !t.Date.IsZero() {
+		day = t.Date.Format(time.DateOnly)
+	}
+	raw, err := json.Marshal([]any{
+		t.AccountID, day, t.Payee, t.Desc, t.CategoryID, t.Amount, t.Splits, t.TransferAccountID, t.Tags, t.Owners(),
+		t.Note, t.Custom, t.GoalID, t.ExcludeFromReports,
+	})
+	if err != nil {
+		return "" // A value that cannot be written cannot have been read either.
+	}
+	sum := sha256.Sum256(raw)
+	return hex.EncodeToString(sum[:16])
+}
 
 // Gone is what is left of a transaction that no longer exists.
 type Gone struct {

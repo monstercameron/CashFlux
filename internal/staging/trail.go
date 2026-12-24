@@ -25,6 +25,9 @@ type TrailEntry struct {
 	Key string `json:"key"`
 	// ID is the transaction that the line became, or the one that it was found to be already.
 	ID string `json:"id"`
+	// Print is importtrail.Print of the transaction as it was booked (after same-command workflows).
+	// Empty on trails written before prints were recorded.
+	Print string `json:"print,omitempty"`
 	// Now is the transaction that ID was merged into, or empty. It is not kept: merging says so itself.
 	Now string `json:"-"`
 }

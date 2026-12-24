@@ -4,12 +4,14 @@ package documents
 
 import (
 	"cmp"
+	"slices"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/reconcile"
 	"github.com/monstercameron/CashFlux/internal/statement"
 )
 
@@ -125,13 +127,54 @@ func (b before) row() Row {
 	return out
 }
 
+// oldSince checks what happened to an earlier import's transactions using the prints saved in its
+// trail. Trails written before prints existed return hasPrints=false.
+func oldSince(r kernel.Reader, b before) (since, bool, error) {
+	trail, err := readTrail(r, b.ID)
+	if err != nil {
+		return since{}, false, err
+	}
+	prints := map[string]string{}
+	for _, e := range trail {
+		if e.Print != "" {
+			prints[e.ID] = e.Print
+		}
+	}
+	accounts, err := kernel.ByID(r, kernel.Accounts)
+	if err != nil {
+		return since{}, false, err
+	}
+	out := since{changed: map[string]bool{}}
+	for _, t := range b.booked {
+		if p := prints[t.ID]; p != "" && print(t) != p {
+			out.changed[t.ID] = true
+		}
+		if slices.ContainsFunc(accounts[t.AccountID].Reconciliations, func(m domain.Reconciliation) bool {
+			return t.Cleared && reconcile.Covers(m, t)
+		}) {
+			out.ticked++
+		}
+	}
+	if len(b.booked) < b.RowCount {
+		out.deleted = b.RowCount - len(b.booked)
+	}
+	return out, len(prints) > 0, nil
+}
+
 // oldDetails describes an import from before its lines were kept.
 func oldDetails(r kernel.Reader, importID string, canEdit bool) (Details, error) {
 	b, err := readBefore(r, importID)
 	if err != nil {
 		return Details{}, err
 	}
-	return Details{Row: b.row(), CanEdit: canEdit, AccountID: b.AccountID, NoLines: true, CanTakeBack: canEdit && b.RowsLinked}, nil
+	s, _, err := oldSince(r, b)
+	if err != nil {
+		return Details{}, err
+	}
+	return Details{
+		Row: b.row(), CanEdit: canEdit, AccountID: b.AccountID, NoLines: true,
+		Changed: len(s.changed) + s.deleted, Ticked: s.ticked, CanTakeBack: canEdit && b.RowsLinked,
+	}, nil
 }
 
 // takeBackOld takes back an import from before its lines were kept. Its transactions carry its id.
@@ -143,8 +186,16 @@ func takeBackOld(tx *kernel.Tx, importID string, changed Changed) error {
 	if !b.RowsLinked {
 		return refuse("", ProblemOld)
 	}
-	// What was changed since cannot be told, because it was not written down.
-	if changed == ChangedAsk && len(b.booked) != b.RowCount {
+	s, hasPrints, err := oldSince(tx, b)
+	if err != nil {
+		return err
+	}
+	switch {
+	case changed != ChangedAsk:
+	case hasPrints && len(s.changed)+s.ticked > 0:
+		return refuse("", ProblemChanged, len(s.changed)+s.ticked)
+	case !hasPrints && len(b.booked) != b.RowCount:
+		// What was changed since cannot be told, because it was not written down.
 		return refuse("", ProblemChanged, max(b.RowCount-len(b.booked), 1))
 	}
 	in := &imported{head: head{
@@ -152,13 +203,23 @@ func takeBackOld(tx *kernel.Tx, importID string, changed Changed) error {
 		Added: b.UploadedAt, Taken: tx.Now(), Counts: b.counts(), Old: true, Only: b.only(),
 	}}
 	in.From, in.To = b.period()
+	keepChanged := changed == ChangedKeep
+	removed := 0
 	for _, t := range b.booked {
+		if keepChanged && s.changed[t.ID] {
+			t.SourceDocID = ""
+			if err := kernel.Put(tx, kernel.Transactions, t); err != nil {
+				return err
+			}
+			continue
+		}
 		if _, err := kernel.Delete(tx, kernel.Transactions, t.ID); err != nil {
 			return err
 		}
+		removed++
 	}
-	if len(b.booked) > 0 {
-		tx.Notify(NoticeTakenBack, len(b.booked))
+	if removed > 0 {
+		tx.Notify(NoticeTakenBack, removed)
 	}
 	if err := forgetBooked(tx, importID); err != nil {
 		return err

@@ -5,6 +5,7 @@
 package screens
 
 import (
+	"context"
 	"strconv"
 	"strings"
 	"time"
@@ -20,6 +21,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/importai"
 	"github.com/monstercameron/CashFlux/internal/importdraft"
 	"github.com/monstercameron/CashFlux/internal/importmap"
+	"github.com/monstercameron/CashFlux/internal/kernel/documents"
 	"github.com/monstercameron/CashFlux/internal/ofx"
 	"github.com/monstercameron/CashFlux/internal/prefs"
 	"github.com/monstercameron/CashFlux/internal/receiptmatch"
@@ -834,18 +836,40 @@ func (c *documentsController) useSeenSigs() {
 		})
 	})
 	c.rollbackImport = func(d domain.Document) {
-		uistate.ConfirmModal(uistate.T("documents.rollbackConfirm"), true, func(ok bool) {
+		host, err := uistate.Kernel()
+		if err != nil {
+			c.msg.Set(err.Error())
+			return
+		}
+		details, err := host.Documents.Details(context.Background(), d.ID)
+		if err != nil {
+			c.msg.Set(uistate.KernelProblem(err))
+			return
+		}
+		if !details.CanTakeBack {
+			c.msg.Set(uistate.T("documents.problem.old"))
+			return
+		}
+		prompt := uistate.T("documents.takeBackConfirm")
+		if details.Changed > 0 || details.Ticked > 0 {
+			prompt = uistate.T("documents.takeBackChangedConfirm")
+		}
+		uistate.ConfirmModal(prompt, true, func(ok bool) {
 			if !ok || c.busy() {
 				return
 			}
-			if why, ok := uistate.RestoreCheckpoint(d.CheckpointID); ok {
-				c.rev.Set(c.rev.Get() + 1)
-				if text, unread := uistate.Restored(""); unread {
-					c.msg.Set(text)
-				}
-			} else {
-				c.msg.Set(why)
+			receipt, err := host.Documents.TakeBack(context.Background(), d.ID, documents.ChangedKeep)
+			if err != nil {
+				c.msg.Set(uistate.KernelProblem(err))
+				return
 			}
+			text := uistate.KernelNotices(receipt.Notices)
+			if text == "" {
+				text = uistate.T("documents.takeBackDone")
+			}
+			c.msg.Set(text)
+			uistate.PostKernelUndo(text, receipt)
+			c.rev.Set(c.rev.Get() + 1)
 		})
 	}
 }

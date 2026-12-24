@@ -333,7 +333,7 @@ func (a *App) Commit(batch StagedImport, documentID, checkpointID string) (CSVIm
 	if err != nil {
 		return CSVImportResult{}, err
 	}
-	trail, err := importTrailChange(batch, documentID)
+	trail, err := importTrailChange(batch, documentID, prepared)
 	if err != nil {
 		return CSVImportResult{}, err
 	}

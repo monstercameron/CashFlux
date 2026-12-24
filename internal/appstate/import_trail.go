@@ -63,12 +63,24 @@ func (a *App) importTrails(ledger []domain.Transaction) ([]staging.Trail, error)
 	return trails, nil
 }
 
-// importTrailChange stores what a batch remembers, together with the batch. An import without an id
-// has no history and leaves nothing.
-func importTrailChange(batch StagedImport, documentID string) ([]store.RecordChange, error) {
+// importTrailChange stores what a batch remembers, together with the batch. booked holds the final
+// transactions after same-command workflows, so their prints reflect what was actually saved (#621).
+// An import without an id has no history and leaves nothing.
+func importTrailChange(batch StagedImport, documentID string, booked []domain.Transaction) ([]store.RecordChange, error) {
 	trail := batch.Trail()
 	if documentID == "" || len(trail) == 0 {
 		return nil, nil
+	}
+	if len(booked) > 0 {
+		prints := make(map[string]string, len(booked))
+		for _, t := range booked {
+			prints[t.ID] = importtrail.Print(t)
+		}
+		for i := range trail {
+			if p := prints[trail[i].ID]; p != "" {
+				trail[i].Print = p
+			}
+		}
 	}
 	text, err := trail.Text()
 	if err != nil {

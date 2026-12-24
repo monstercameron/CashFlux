@@ -138,3 +138,57 @@ func TestATrailThatCannotBeReadIsAnError(t *testing.T) {
 		t.Error("an import with a damaged trail was taken back")
 	}
 }
+
+func TestTakingBackAnEarlierImportKeepsHandEditedTransactions(t *testing.T) { // #621
+	h := newHome(t)
+	h.earlier("same", "checking", "old", -5_50)
+	h.earlier("edited", "checking", "old", -12_00)
+	h.earlier("manual", "checking", "", -3_00)
+	all := kerneltest.All(t, h.Fixture, kernel.Transactions)
+	prints := map[string]string{}
+	for _, x := range all {
+		prints[x.ID] = importtrail.Print(x)
+	}
+	kerneltest.Seed(t, h.Fixture, kernel.Documents, domain.Document{
+		ID: "old", Kind: domain.DocCSV, AccountID: "checking", UploadedAt: on(time.June, 30),
+		Status: domain.DocImported, RowCount: 2, RowsLinked: true,
+	})
+	lineSame := dedupe.Key(domain.Transaction{AccountID: "checking", Date: on(time.June, 15), Desc: "BLUE BOTTLE", Amount: money.New(-5_50, "USD")})
+	lineEdited := dedupe.Key(domain.Transaction{AccountID: "checking", Date: on(time.June, 15), Desc: "BLUE BOTTLE", Amount: money.New(-12_00, "USD")})
+	text, err := staging.Trail{
+		{Key: lineSame, ID: "same", Print: prints["same"]},
+		{Key: lineEdited, ID: "edited", Print: prints["edited"]},
+	}.Text()
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.Store.Write(t, "appkv", staging.TrailPrefix+"old", text)
+
+	h.change("edited", func(x *domain.Transaction) { x.Desc = "Lunch with friend" })
+	d, err := h.s.Details(t.Context(), "old")
+	if err != nil || d.Changed != 1 || !d.CanTakeBack {
+		t.Fatalf("details: %+v err=%v", d, err)
+	}
+	_, err = h.s.TakeBack(t.Context(), "old", ChangedAsk)
+	refused(t, err, ProblemChanged)
+
+	receipt, err := h.s.TakeBack(t.Context(), "old", ChangedKeep)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(receipt.Notices) != 1 || receipt.Notices[0].Code != NoticeTakenBack || receipt.Notices[0].Args[0] != 1 {
+		t.Errorf("notices: %+v", receipt.Notices)
+	}
+	h.want("checking 06-15 Lunch with friend -12.00", "checking 06-15 BLUE BOTTLE -3.00")
+	if after, err := h.s.Details(t.Context(), "old"); err != nil || after.CanTakeBack || after.TakenBackAt.IsZero() {
+		t.Errorf("details after take-back: %+v err=%v", after, err)
+	}
+	// Undoing take-back brings the removed transaction back and restores ownership.
+	if _, err := h.Kernel.Undo(t.Context(), receipt); err != nil {
+		t.Fatal(err)
+	}
+	h.want("checking 06-15 BLUE BOTTLE -5.50", "checking 06-15 Lunch with friend -12.00", "checking 06-15 BLUE BOTTLE -3.00")
+	if restored, err := h.s.Details(t.Context(), "old"); err != nil || !restored.CanTakeBack || restored.Changed != 1 {
+		t.Errorf("details after undo: %+v err=%v", restored, err)
+	}
+}

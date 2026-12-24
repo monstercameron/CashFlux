@@ -210,7 +210,7 @@ func (a *App) commitImportBatch(batch StagedImport, documentID, checkpointID str
 	if seal != batch.seal {
 		return CSVImportResult{}, ErrStaleImport
 	}
-	trail, err := importTrailChange(batch, documentID)
+	trail, err := importTrailChange(batch, documentID, prepared)
 	if err != nil {
 		return CSVImportResult{}, err
 	}
