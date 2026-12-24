@@ -106,6 +106,7 @@ func (b *books) review(view View, canEdit bool) (Review, error) {
 	if out.Choices, err = b.choices(); err != nil {
 		return Review{}, err
 	}
+	var flat []ReviewRow
 	for _, kind := range tiers {
 		tier := Tier{Kind: kind}
 		for _, p := range piles[kind] {
@@ -115,6 +116,9 @@ func (b *books) review(view View, canEdit bool) (Review, error) {
 			}
 			tier.Count += len(p.hits)
 			tier.Merchants = append(tier.Merchants, m)
+			flat = append(flat, ReviewRow{Merchant: m, Tier: kind})
+			out.SeveralPayments = out.SeveralPayments || len(m.Transactions) > 1
+			out.Members = out.Members || m.ForOthers
 			if out.FirstID == "" {
 				out.FirstID = p.hits[0].ID
 			}
@@ -128,7 +132,86 @@ func (b *books) review(view View, canEdit bool) (Review, error) {
 		}
 		out.Tiers = append(out.Tiers, tier)
 	}
+	sortReviewRows(flat, view.Sort, view.Down)
+	out.ShopCount = len(flat)
+	if view.Limit > 0 {
+		out.Skipped = skipped(view.Skip, view.Limit, len(flat))
+		flat = flat[out.Skipped:min(out.Skipped+view.Limit, len(flat))]
+	}
+	out.Rows = flat
 	return out, nil
+}
+
+// sortReviewRows puts waiting shops in the order of the table. SortUsual keeps the tier order.
+// Empty values and totals with a missing exchange rate stay last either way.
+func sortReviewRows(rows []ReviewRow, by Sort, down bool) {
+	if by == SortUsual || len(rows) < 2 {
+		return
+	}
+	type placed struct {
+		row   ReviewRow
+		text  string
+		value int64
+		known bool
+	}
+	all := make([]placed, len(rows))
+	for i, r := range rows {
+		p := placed{row: r}
+		switch by {
+		case SortDay:
+			p.value, p.known = r.To.Unix(), !r.To.IsZero()
+		case SortAmount:
+			p.value, p.known = r.Total.Amount.Amount, len(r.Total.Missing) == 0
+		default:
+			p.text = strings.ToLower(reviewSortText(r, by))
+			p.known = p.text != ""
+		}
+		all[i] = p
+	}
+	slices.SortStableFunc(all, func(x, y placed) int {
+		if x.known != y.known {
+			if x.known {
+				return -1
+			}
+			return 1
+		}
+		order := cmp.Or(cmp.Compare(x.value, y.value), strings.Compare(x.text, y.text))
+		if down {
+			order = -order
+		}
+		return cmp.Or(order, compareReviewTie(x.row, y.row, by))
+	})
+	for i, p := range all {
+		rows[i] = p.row
+	}
+}
+
+func reviewSortText(r ReviewRow, by Sort) string {
+	switch by {
+	case SortPayee:
+		if r.Unpaired && r.Payee == "" {
+			return r.Account
+		}
+		return r.Payee
+	case SortCategory:
+		if r.Suggested != nil {
+			return r.Suggested.Category
+		}
+	case SortAccount:
+		return strings.Join(r.Accounts, ", ")
+	case SortMember:
+		if r.ForOthers {
+			return strings.Join(r.Members, ", ")
+		}
+	}
+	return ""
+}
+
+func compareReviewTie(x, y ReviewRow, by Sort) int {
+	if by == SortDay {
+		return cmp.Or(x.From.Compare(y.From), strings.Compare(strings.ToLower(x.Payee), strings.ToLower(y.Payee)), strings.Compare(x.ID, y.ID))
+	}
+	return cmp.Or(y.To.Compare(x.To), strings.Compare(strings.ToLower(x.Payee), strings.ToLower(y.Payee)), strings.Compare(x.ID, y.ID))
 }
 
 func (b *books) merchant(kind TierKind, p *pile) (Merchant, error) {
@@ -145,13 +228,40 @@ func (b *books) merchant(kind TierKind, p *pile) (Merchant, error) {
 		return Merchant{}, err
 	}
 	loose, excess, err := unevenBy(rows[0])
+	accounts, members, forOthers := b.merchantPeople(rows)
 	return Merchant{
 		ID: p.id, Payee: p.payee, Transactions: refs, Suggested: p.suggested, Account: p.account, Total: total,
 		From: dateutil.CalendarDayUTC(rows[len(rows)-1].Date), To: dateutil.CalendarDayUTC(rows[0].Date),
 		Unpaired: kind == TierBroken && rows[0].IsTransfer(), Unbalanced: kind == TierBroken && rows[0].HasSplits() && !rows[0].SplitsReconcile(),
 		Unfiled: kind == TierBroken && rows[0].HasSplits() && b.lacksCategory(rows[0]),
-		Loose:   loose, Excess: excess,
+		Loose:   loose, Excess: excess, Accounts: accounts, Members: members, ForOthers: forOthers,
 	}, err
+}
+
+// merchantPeople returns the sorted unique account names and member names for a shop's waiting rows.
+func (b *books) merchantPeople(rows []domain.Transaction) (accounts, members []string, forOthers bool) {
+	seenAcct, seenMember := map[string]bool{}, map[string]bool{}
+	for _, t := range rows {
+		if name := b.account[t.AccountID].Name; name != "" && !seenAcct[name] {
+			seenAcct[name] = true
+			accounts = append(accounts, name)
+		}
+		if b.forOthers(t) {
+			forOthers = true
+			for _, name := range b.namesOf(t.Owners()) {
+				if name != "" && !seenMember[name] {
+					seenMember[name] = true
+					members = append(members, name)
+				}
+			}
+		}
+	}
+	byName := func(a, b string) int {
+		return cmp.Or(strings.Compare(strings.ToLower(a), strings.ToLower(b)), strings.Compare(a, b))
+	}
+	slices.SortFunc(accounts, byName)
+	slices.SortFunc(members, byName)
+	return accounts, members, forOthers
 }
 
 // booked adds up amounts as they were booked, whatever they count as.

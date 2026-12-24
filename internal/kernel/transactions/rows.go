@@ -10,6 +10,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/kernelread/caticon"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -42,7 +43,7 @@ func (b *books) row(h hit, f *filter) (Row, error) {
 		out.Payee = b.payee(h.Transaction)
 	}
 	if category, ok := b.category[h.CategoryID]; ok && !h.HasSplits() {
-		out.CategoryID, out.Category = category.ID, category.Name
+		out.CategoryID, out.Category, out.CategoryIcon = category.ID, category.Name, b.iconOf(category)
 	}
 	if out.Loose, out.Excess, err = unevenBy(h.Transaction); err != nil {
 		return Row{}, err
@@ -245,4 +246,17 @@ func (b *books) summed(hits []hit) (kernel.Total, error) {
 		}
 	}
 	return sum.Total(), nil
+}
+
+// iconOf names the glyph of a category: its own, or the one of a category above it.
+func (b *books) iconOf(category domain.Category) string {
+	var above []domain.Category
+	for at := category; at.ParentID != "" && len(above) < len(b.category); {
+		parent, ok := b.category[at.ParentID]
+		if !ok {
+			break
+		}
+		above, at = append(above, parent), parent
+	}
+	return caticon.ForChain(category, above)
 }

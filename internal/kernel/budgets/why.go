@@ -14,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread/caticon"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/payeealias"
 	"github.com/monstercameron/CashFlux/internal/whyover"
@@ -101,14 +102,20 @@ func (p picture) earlier(v budgeting.ViewBudget) []PastPeriod {
 
 // around fills in what belongs to a budget besides its figures.
 func (p picture) around(r kernel.Reader, b domain.Budget, out *Why) error {
+	byID := make(map[string]domain.Category, len(p.figures.Categories))
+	for _, c := range p.figures.Categories {
+		byID[c.ID] = c
+	}
 	for _, id := range b.TrackedCategoryIDs() {
-		for _, c := range p.figures.Categories {
-			if c.ID == id {
-				out.Counts = append(out.Counts, c.Name)
-			}
+		if c, ok := byID[id]; ok {
+			out.Counts = append(out.Counts, c.Name)
+			out.CountIcons = append(out.CountIcons, categoryIconOf(c, byID))
 		}
 	}
-	out.Counts = append(out.Counts, b.TrackedTags...)
+	for _, tag := range b.TrackedTags {
+		out.Counts = append(out.Counts, tag)
+		out.CountIcons = append(out.CountIcons, "")
+	}
 	goals, err := kernel.List(r, kernel.Goals)
 	if err != nil {
 		return err
@@ -129,6 +136,19 @@ func (p picture) around(r kernel.Reader, b domain.Budget, out *Why) error {
 		}
 	}
 	return err
+}
+
+// categoryIconOf names the glyph of a category: its own, or the one of an ancestor above it.
+func categoryIconOf(category domain.Category, byID map[string]domain.Category) string {
+	var above []domain.Category
+	for at := category; at.ParentID != "" && len(above) < len(byID); {
+		parent, ok := byID[at.ParentID]
+		if !ok {
+			break
+		}
+		above, at = append(above, parent), parent
+	}
+	return caticon.ForChain(category, above)
 }
 
 func (p picture) why(line Line, v budgeting.ViewBudget, shopName func(string) string) (Why, error) {

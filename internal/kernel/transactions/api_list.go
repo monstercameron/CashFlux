@@ -241,7 +241,9 @@ type Row struct {
 	Flow Flow
 	// CategoryID and Category are empty without one and for a split; Parts then counts its lines.
 	CategoryID, Category string
-	Parts                int
+	// CategoryIcon is the name of the glyph for Category.
+	CategoryIcon string
+	Parts        int
 	// Loose is what of a split is in none of its parts, and Excess by how much the parts are more than
 	// the whole. At most one is set, above zero, and both are nil when the parts add up.
 	Loose, Excess      *money.Money
@@ -352,10 +354,26 @@ type Review struct {
 	Count, Ready int
 	// FirstID is where to start going through them one at a time, in the order of the tiers.
 	FirstID string
-	Tiers   []Tier
+	// Tiers holds every waiting shop grouped by tier, unpaged, in the order of the tiers.
+	Tiers []Tier
+	// Rows is the flat, sorted and paged list of waiting shops, ordered by View.Sort and View.Down.
+	// SortUsual keeps the tier order.
+	Rows []ReviewRow
+	// ShopCount is how many shops match across all pages; Skipped is how many come before Rows.
+	ShopCount, Skipped int
+	// SeveralPayments says that at least one waiting shop has more than one transaction.
+	SeveralPayments bool
+	// Members says that at least one waiting shop names people other than its account's owners.
+	Members bool
 	Choices Choices
 	// NoCategories says that the household has no category at all, so nothing can be filed yet.
 	NoCategories bool
+}
+
+// ReviewRow is one waiting shop in the flat Review.Rows list.
+type ReviewRow struct {
+	Merchant
+	Tier TierKind
 }
 
 // OldFiled is what FileOld did. Filed is how many payments got a category, and Left how many wait for one.
@@ -409,6 +427,11 @@ type Merchant struct {
 	Unfiled    bool
 	// Loose and Excess are those of Row, for an unbalanced one.
 	Loose, Excess *money.Money
+	// Accounts are the distinct account names of Transactions, sorted by name.
+	Accounts []string
+	// Members are the distinct member names when ForOthers is true, sorted by name.
+	Members   []string
+	ForOthers bool
 }
 
 // Calendar is a month by days.
@@ -418,8 +441,12 @@ type Calendar struct {
 	Month       time.Time
 	Monday      bool
 	Days, Weeks []DaySum
-	// Chosen are the transactions of View.Day.
+	// Chosen are the transactions of View.Days, newest day first.
 	Chosen []Row
+	// ChosenTotal is the sum of the transactions of View.Days, by the rules of DaySum.
+	ChosenTotal kernel.Total
+	// ChosenDays holds the sum for each chosen day that has transactions, newest day first.
+	ChosenDays []DaySum
 }
 
 // DaySum is what a day or a week came to. Transfers are not in it.

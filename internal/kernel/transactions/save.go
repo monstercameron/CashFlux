@@ -60,7 +60,7 @@ func (b *books) add(tx *kernel.Tx, draft Draft) error {
 	if err := kernel.Create(tx, kernel.Transactions, t, func(t *domain.Transaction) { t.ClearedAt = time.Time{} }); err != nil {
 		return err
 	}
-	return b.setEvent(tx, t.ID, draft.EventID)
+	return b.putInEvent(tx, draft)
 }
 
 // filled is a new transaction, with what the household's rules make of it. What the person chose
@@ -157,7 +157,10 @@ func (b *books) checkRest(problems *kernel.Problems, d Draft, prior domain.Trans
 			problems.Add("category", ProblemCategory)
 		}
 	}
-	if d.EventID != "" {
+	if d.NewEvent != nil && strings.TrimSpace(d.NewEvent.Name) == "" {
+		problems.Add("newEvent", ProblemEventName)
+	}
+	if d.NewEvent == nil && d.EventID != "" {
 		if _, ok, err := kernel.Get(b.r, kernel.Events, d.EventID); err != nil {
 			return err
 		} else if !ok {
@@ -215,7 +218,7 @@ func (s service) Edit(ctx context.Context, edit Edit) (kernel.Receipt, error) {
 		if err != nil {
 			return err
 		}
-		return b.setEvent(tx, edit.ID, edit.EventID)
+		return b.putInEvent(tx, edit.Draft)
 	})
 }
 

@@ -66,6 +66,7 @@ func TestAddProblems(t *testing.T) {
 		"spending":         {func(d *transactions.Draft) { d.CategoryID, d.ComesIn = "fun", true }, transactions.ProblemDirection},
 		"member":           {func(d *transactions.Draft) { d.MemberIDs = []string{"gone"} }, transactions.ProblemMember},
 		"event":            {func(d *transactions.Draft) { d.EventID = "gone" }, transactions.ProblemEvent},
+		"nameless event":   {func(d *transactions.Draft) { d.NewEvent = &transactions.Choice{ID: "e", Name: " "} }, transactions.ProblemEventName},
 		"own field":        {func(d *transactions.Draft) { d.Custom = nil }, transactions.ProblemCustom},
 	}
 	for name, test := range tests {

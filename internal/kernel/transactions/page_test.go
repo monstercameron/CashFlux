@@ -269,12 +269,12 @@ func TestConcernsAndChoices(t *testing.T) {
 
 func TestCalendar(t *testing.T) {
 	f, api := household(t)
-	c, err := api.Calendar(t.Context(), transactions.View{Day: day(7)})
+	c, err := api.Calendar(t.Context(), transactions.View{Days: []time.Time{day(7)}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	same(t, "month", []any{c.Month, len(c.Days), c.Monday}, []any{day(1), 15, false})
-	same(t, "chosen", []any{len(c.Chosen), c.Chosen[0].ID}, []any{1, "out"})
+	same(t, "chosen", []any{len(c.Chosen), c.Chosen[0].ID, c.ChosenTotal.Amount.Amount, len(c.ChosenDays)}, []any{1, "out", int64(0), 1})
 	sum, weeks := int64(0), int64(0)
 	for _, d := range c.Days {
 		sum += d.Total.Amount.Amount
@@ -317,6 +317,59 @@ func TestCalendar(t *testing.T) {
 	same(t, "only what was brought back", on(17, transactions.View{CategoryIDs: []string{"groceries"}}), []int64{0, 20_00, 20_00})
 	if c, err = api.Calendar(t.Context(), transactions.View{Time: allDays}); err != nil || !c.Month.Equal(day(1)) || c.Chosen != nil {
 		t.Errorf("%v %v", c, err)
+	}
+}
+
+// TestCalendarMultipleDays verifies totals, missing rates, transfers, empty days, ordering, and the 62-day cap.
+func TestCalendarMultipleDays(t *testing.T) {
+	f, api := household(t)
+	// day 2: -$42, day 7: transfer (counts as $0), day 11: CHF (no rate), day 20: empty, day 1: +$3,000.
+	c, err := api.Calendar(t.Context(), transactions.View{Days: []time.Time{day(2), day(11), day(7), day(20), day(2), day(1)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	same(t, "chosen total", c.ChosenTotal.Amount, usd(2958_00))
+	same(t, "missing rates", c.ChosenTotal.Missing, []string{"CHF"})
+	var gotDays []time.Time
+	for _, d := range c.ChosenDays {
+		gotDays = append(gotDays, d.Day)
+	}
+	same(t, "chosen days newest first without empty day", gotDays, []time.Time{day(11), day(7), day(2), day(1)})
+	same(t, "day 11 missing rate", c.ChosenDays[0].Total.Missing, []string{"CHF"})
+	same(t, "day 7 transfer", c.ChosenDays[1].Total.Amount, usd(0))
+	same(t, "day 2 purchase", c.ChosenDays[2].Total.Amount, usd(-42_00))
+	same(t, "day 1 income", c.ChosenDays[3].Total.Amount, usd(3000_00))
+	for i := 1; i < len(c.Chosen); i++ {
+		if c.Chosen[i].Day.After(c.Chosen[i-1].Day) {
+			t.Errorf("chosen row %d (%s) is after %s", i, c.Chosen[i].Day, c.Chosen[i-1].Day)
+		}
+	}
+	// Cross-month day is included even when viewing another month.
+	feb := on(time.February, 10)
+	c, err = api.Calendar(t.Context(), transactions.View{Days: []time.Time{feb, day(2)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	same(t, "cross-month total", c.ChosenTotal.Amount, usd(-82_00))
+	same(t, "cross-month days", len(c.ChosenDays), 2)
+	// More than MaxCalendarDays are capped at MaxCalendarDays.
+	beyond := day(1).AddDate(0, 0, transactions.MaxCalendarDays)
+	kerneltest.Seed(t, f, kernel.Transactions, spent("too-far", "Far", "fun", beyond, 99_00))
+	many := make([]time.Time, 0, transactions.MaxCalendarDays+10)
+	for i := range transactions.MaxCalendarDays + 10 {
+		many = append(many, day(1).AddDate(0, 0, i))
+	}
+	c, err = api.Calendar(t.Context(), transactions.View{Days: many})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range c.Chosen {
+		if r.ID == "too-far" {
+			t.Errorf("day beyond MaxCalendarDays (%s) was included", beyond.Format(time.DateOnly))
+		}
+	}
+	if len(c.Chosen) == 0 {
+		t.Fatal("expected chosen rows for capped range")
 	}
 }
 

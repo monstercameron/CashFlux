@@ -71,6 +71,9 @@ func (b *books) details(id string, canEdit bool) (Details, error) {
 	if out.Usual, err = b.usual(t); err != nil {
 		return Details{}, err
 	}
+	if out.Similar, err = b.similar(t); err != nil {
+		return Details{}, err
+	}
 	if out.Belongs, err = b.belongs(t); err != nil {
 		return Details{}, err
 	}
@@ -96,6 +99,7 @@ func (b *books) origin(out *Details, t domain.Transaction) error {
 		}
 		if ok {
 			out.ImportID, out.ImportName = document.ID, document.Filename
+			out.ImportForm, out.ReadBy = formOf(document.Filename), document.ReadBy
 		}
 	}
 	filer, err := b.rulesOf()
