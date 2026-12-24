@@ -1389,7 +1389,7 @@ func (e *Engine) ResolveMerge(ctx context.Context, prefer MergePreference) (Merg
 	if err != nil {
 		return MergeSummary{}, fmt.Errorf("inspect current client before merge: %w", err)
 	}
-	if HashBytes(current) != HashBytes(conflict.LocalJSON) {
+	if !sameJSONCopy(current, conflict.LocalJSON) {
 		return MergeSummary{}, ErrConflictCopyOutdated
 	}
 	mergedJSON, summary, err := MergeDatasets(conflict.LocalJSON, conflict.ServerJSON, conflict.PendingChanges, conflict.CollidingKeys, prefer)
@@ -1406,6 +1406,14 @@ func (e *Engine) ResolveMerge(ctx context.Context, prefer MergePreference) (Merg
 		return summary, err
 	}
 	return summary, nil
+}
+
+// sameJSONCopy reports whether a and b are valid JSON representing equal data after
+// canonical JSON compaction (matching json.Marshal of StoredConflict's json.RawMessage).
+func sameJSONCopy(a, b []byte) bool {
+	ca, errA := json.Marshal(json.RawMessage(a))
+	cb, errB := json.Marshal(json.RawMessage(b))
+	return errA == nil && errB == nil && HashBytes(ca) == HashBytes(cb)
 }
 
 func (e *Engine) commitResolvedDatasetLocked(ctx context.Context, resolvedJSON []byte, serverHead int64, automatic bool) error {

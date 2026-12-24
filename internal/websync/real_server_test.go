@@ -1458,3 +1458,81 @@ func TestStartSyncSameScopeClosedWindowKeepsWaitingChange(t *testing.T) {
 	t.Run("waiting deletion leaving household bare", func(t *testing.T) { runCase(t, true, "hang-del") })
 	t.Run("waiting addition", func(t *testing.T) { runCase(t, false, "hang-add") })
 }
+
+// TestRealServerResolveCombineConvergesBothDevices proves #899 through the real
+// keep.Place drawer and settings.Sync: after a conflict, merging both copies via
+// Resolve(ResolveCombine) succeeds and both devices converge to identical accounts.
+func TestRealServerResolveCombineConvergesBothDevices(t *testing.T) {
+	ctx := t.Context()
+	srv := newRealSyncServer(t)
+
+	devA := newRealDeviceRig(t, srv, "dev-899-a", true)
+	putTestAccount(t, devA.app, "acc-shared", "Shared Checking", 10000, "USD")
+	devA.keeper.Committed(ctx, kernel.Receipt{Command: "accounts.add"})
+	if err := devA.keeper.Save(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := devA.syncer.FindServer(ctx, srv.secure.URL); err != nil {
+		t.Fatal(err)
+	}
+	if err := devA.syncer.SignIn(ctx, settings.SignInDraft{Name: "merge899", Password: realPassword, New: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := devA.syncer.StartSync(ctx, ""); err != nil {
+		t.Fatalf("devA StartSync: %v", err)
+	}
+
+	devB := newRealDeviceRig(t, srv, "dev-899-b", true)
+	if err := devB.syncer.FindServer(ctx, srv.secure.URL); err != nil {
+		t.Fatal(err)
+	}
+	if err := devB.syncer.SignIn(ctx, settings.SignInDraft{Name: "merge899", Password: realPassword}); err != nil {
+		t.Fatal(err)
+	}
+	households := waitServerHouseholds(t, ctx, devB)
+	if err := devB.syncer.StartSync(ctx, households[0].ID); err != nil {
+		t.Fatalf("devB StartSync: %v", err)
+	}
+
+	// Both devices edit acc-shared and add a distinct account each.
+	putTestAccount(t, devA.app, "acc-shared", "Server Edit", 50000, "USD")
+	putTestAccount(t, devA.app, "acc-a-only", "From A", 21000, "USD")
+	devA.keeper.Committed(ctx, kernel.Receipt{Command: "accounts.edit"})
+	if err := devA.keeper.Save(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := devA.syncer.SyncNow(ctx); err != nil {
+		t.Fatalf("devA SyncNow: %v", err)
+	}
+
+	putTestAccount(t, devB.app, "acc-shared", "Local Edit", 77700, "USD")
+	putTestAccount(t, devB.app, "acc-b-only", "From B", 32000, "USD")
+	devB.keeper.Committed(ctx, kernel.Receipt{Command: "accounts.edit"})
+	if err := devB.keeper.Save(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := devB.syncer.SyncNow(ctx); err != nil {
+		t.Fatalf("devB SyncNow conflict: %v", err)
+	}
+
+	var apiB settings.Sync = devB.syncer
+	conflict, err := apiB.Conflict(ctx)
+	if err != nil || conflict.ID == "" {
+		t.Fatalf("Conflict() = (%+v, %v), want active conflict", conflict, err)
+	}
+	if err := apiB.Resolve(ctx, conflict.ID, settings.ResolveCombine); err != nil {
+		t.Fatalf("Resolve(ResolveCombine): %v", err)
+	}
+	if err := devA.syncer.SyncNow(ctx); err != nil {
+		t.Fatalf("devA SyncNow after merge: %v", err)
+	}
+
+	gotA := accountIDsAndBalances(devA.app)
+	gotB := accountIDsAndBalances(devB.app)
+	if !maps.Equal(gotA, gotB) {
+		t.Fatalf("devices diverged after ResolveCombine: devA=%v devB=%v", gotA, gotB)
+	}
+	if gotA["acc-a-only"] != 21000 || gotA["acc-b-only"] != 32000 || gotA["acc-shared"] != 77700 {
+		t.Fatalf("merged accounts unexpected: %v", gotA)
+	}
+}
