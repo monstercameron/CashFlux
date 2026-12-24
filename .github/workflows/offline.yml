@@ -5,7 +5,7 @@ name: Offline start
 # built and it takes seconds. After a train that lands, when one of the files below has changed.
 on:
   push:
-    branches: ["port/gowebframewerks"]
+    branches: ["feature/v2"]
     paths:
       - cmd/cashflux-web/sw.js
       - cmd/cashflux-web/index.html

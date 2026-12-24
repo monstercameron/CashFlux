@@ -6,7 +6,7 @@ name: Kernel gates
 # walk the models and check the proof numbers still run here every time.
 on:
   push:
-    branches: ["port/gowebframewerks", "test/compile-*"]
+    branches: ["feature/v2", "test/compile-*"]
     paths-ignore: ["docs/port/**", "docs/**/*.md", "*.md"]
   pull_request:
   workflow_call:
@@ -26,7 +26,7 @@ jobs:
   # commit twice, unless it is the first one of a day, which runs everything whatever it changed.
   checked:
     name: Checked on a train
-    if: github.event_name == 'push' && github.ref == 'refs/heads/port/gowebframewerks'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/feature/v2'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -117,7 +117,7 @@ jobs:
 
       - name: Fetch the port branch for -since
         if: github.ref == 'refs/heads/port/check/one'
-        run: git fetch -q --depth=1 origin refs/heads/port/gowebframewerks
+        run: git fetch -q --depth=1 origin refs/heads/feature/v2
 
       - name: Run the gates
         run: go run ./tools/kernelgate -quick ${{ github.ref == 'refs/heads/port/check/one' && '-since FETCH_HEAD' || '' }}
@@ -144,7 +144,7 @@ jobs:
         id: can-break
         run: |
           if [[ "$GITHUB_REF" == refs/heads/port/check/* ]]; then
-            git fetch -q --depth=1 origin refs/heads/port/gowebframewerks
+            git fetch -q --depth=1 origin refs/heads/feature/v2
             scripts/port-changed.sh FETCH_HEAD HEAD | tee -a "$GITHUB_OUTPUT"
           else
             printf 'app=true\n' | tee -a "$GITHUB_OUTPUT"

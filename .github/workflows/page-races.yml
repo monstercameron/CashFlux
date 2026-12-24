@@ -10,7 +10,7 @@ on:
   schedule:
     - cron: "17 3 * * *"
   push:
-    branches: ["port/gowebframewerks"]
+    branches: ["feature/v2"]
 
 permissions:
   contents: read

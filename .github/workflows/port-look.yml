@@ -16,7 +16,7 @@ name: Port look
 #   pages  pages.md, the list of every page, if that was asked for
 on:
   push:
-    branches: ["port/look", "port/gowebframewerks"]
+    branches: ["port/look", "feature/v2"]
     paths-ignore: ["docs/port/**", "docs/**/*.md", "*.md"]
 
 # The message names the agent and nothing else, so a new run of an agent replaces its older one. Of the

@@ -1,6 +1,6 @@
 name: Heavy tests (parity, random kernel, external fuzzing)
 
-# Long-running tests run nightly on the tip of port/gowebframewerks (pushed to port/heavy by
+# Long-running tests run nightly on the tip of feature/v2 (pushed to port/heavy by
 # Integration's conductor around 02:30 EST) and on demand. The schedule trigger takes effect once
 # this workflow reaches the default branch; until then the conductor drives the nightly push.
 # One workflow with one job per heavy test lane:

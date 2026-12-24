@@ -568,17 +568,14 @@ func TestSOLP2NotificationObserverDefersAndCancelsObsoleteWork(t *testing.T) {
 	oldSuspended, oldHydrated := suspendAutosave, hydrationSucceeded
 	suspendAutosave, hydrationSucceeded = false, true
 	_ = a.Transactions()
-	oldObserve, oldQuiet := notifySliceObserve, notifyQuietPeriod
-	// The superseding run waits for quiet; keep that wait well inside the
-	// deadline below.
-	notifyQuietPeriod = 100 * time.Millisecond
+	oldObserve := notifySliceObserve
 	t.Cleanup(func() {
 		suspendAutosave, hydrationSucceeded = oldSuspended, oldHydrated
 		notifySchedule.epoch++
 		if notifySchedule.timer != nil {
 			notifySchedule.timer.Stop()
 		}
-		notifySliceObserve, notifyQuietPeriod = oldObserve, oldQuiet
+		notifySliceObserve = oldObserve
 	})
 	notifySchedule.epoch++
 	if notifySchedule.timer != nil {

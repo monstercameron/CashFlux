@@ -27,7 +27,7 @@ set -uo pipefail
 { # Bash reads all of this before it starts, so that a run survives a change of this file.
 export MSYS_NO_PATHCONV=1
 
-branch=port/gowebframewerks
+branch=feature/v2
 usage() { sed -n '4,25p' "$0"; exit 2; }
 say() { echo "$(date +%H:%M:%S) $*"; }
 stop() { say "$*" >&2; exit 2; }

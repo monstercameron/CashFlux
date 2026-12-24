@@ -1,6 +1,6 @@
 name: Proofs (TLA+ and Lean)
 
-# TLA+ and Lean proofs run nightly on the tip of port/gowebframewerks (pushed to port/proofs by the
+# TLA+ and Lean proofs run nightly on the tip of feature/v2 (pushed to port/proofs by the
 # conductor around 02:00) and on demand. The schedule trigger takes effect once this workflow reaches
 # the default branch; until then the conductor drives the nightly push. A failure opens a public
 # port:verify issue naming the owner and does not block the queue. A green run on the release commit

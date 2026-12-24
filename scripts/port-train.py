@@ -47,7 +47,7 @@ import tempfile
 import time
 import traceback
 
-BRANCH = 'refs/heads/port/gowebframewerks'
+BRANCH = 'refs/heads/feature/v2'
 TRAINS = 3  # so many are under way at once
 SEATS = 15
 FEW = 5  # fewer wait for others while a train is under way and checks are open
