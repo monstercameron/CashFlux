@@ -17,7 +17,9 @@
 package spendmix
 
 import (
+	"errors"
 	"math"
+	"slices"
 	"sort"
 	"time"
 
@@ -47,6 +49,8 @@ type Mix struct {
 	// transaction is unknown, and calling unknown spending "discretionary" is the
 	// flattering guess — it tells the reader they had more room than they did.
 	UncategorizedMinor int64
+	// Missing names currencies left out because they have no exchange rate.
+	Missing []string
 }
 
 // CommittedMinor is fixed plus non-monthly: the part of a month that is spoken
@@ -73,12 +77,19 @@ func Summarize(txns []domain.Transaction, cats []domain.Category,
 		classOf[c.ID] = c.ClassOf()
 	}
 	var m Mix
+	var missing map[string]bool
 	for _, t := range txns {
 		if !t.IsExpense() || !t.CountsInReports() || !dateutil.InRange(t.Date, start, end) {
 			continue
 		}
 		amt, err := rates.ToBase(t.Amount)
 		if err != nil {
+			if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {
+				if missing == nil {
+					missing = map[string]bool{}
+				}
+				missing[t.Amount.Currency] = true
+			}
 			continue
 		}
 		v := amt.Amount
@@ -98,6 +109,13 @@ func Summarize(txns []domain.Transaction, cats []domain.Category,
 		default:
 			m.FlexMinor += v
 		}
+	}
+	if len(missing) > 0 {
+		m.Missing = make([]string, 0, len(missing))
+		for code := range missing {
+			m.Missing = append(m.Missing, code)
+		}
+		slices.Sort(m.Missing)
 	}
 	return m
 }

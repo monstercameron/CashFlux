@@ -126,6 +126,11 @@ func TestIssue548MissingRateKeepsReportAndNamesCurrency(t *testing.T) {
 	if spending == nil || !strings.Contains(spending.Text(), "1,000.00") {
 		t.Fatalf("hero spending did not keep convertible USD total ($1,000.00): %v", spending)
 	}
+	// Category histogram must also keep the convertible USD category ($1,000.00).
+	hist := byTestID(f, "div", "rpta-cat-hist")
+	if hist == nil || !strings.Contains(hist.Text(), "1,000.00") {
+		t.Fatalf("category histogram dropped convertible USD amount ($1,000.00): %v", hist)
+	}
 	// Missing currencies must be named on screen with a link to add rates.
 	norate := byTestID(f, "p", "rpta-norate")
 	if norate == nil || !strings.Contains(norate.Text(), "EUR") || !strings.Contains(norate.Text(), "JPY") {

@@ -3,6 +3,8 @@
 package reports
 
 import (
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -59,5 +61,29 @@ func TestYearTaxEmpty(t *testing.T) {
 	}
 	if got.Year != 2025 {
 		t.Errorf("Year label should pass through even when empty, got %d", got.Year)
+	}
+}
+
+func TestYearTaxMissingRateKeepsConvertibleTotalsAndNamesCurrency(t *testing.T) {
+	start, end := dt(2025, time.January, 1), dt(2026, time.January, 1)
+	txns := []domain.Transaction{
+		incomeTxn("salary", 4000, dt(2025, time.January, 15)),
+		expense("food", 200, dt(2025, time.June, 12)),
+		{CategoryID: "travel", Amount: money.New(-15000, "JPY"), Date: dt(2025, time.July, 1)},
+		{CategoryID: "bonus", Amount: money.New(50000, "EUR"), Date: dt(2025, time.August, 1)},
+	}
+	got, err := YearTax(txns, 2025, start, end, usdRates())
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if got.TotalIncome != 400000 || got.TotalExpense != 20000 || got.NetIncome != 380000 {
+		t.Fatalf("totals = %+v, want 400000 / 20000 / 380000", got)
+	}
+	if !slices.Equal(got.Missing, []string{"EUR", "JPY"}) {
+		t.Fatalf("Missing = %v, want [EUR JPY]", got.Missing)
+	}
+	csvText := string(YearTaxCSV(got, func(id string) string { return id }, func(v int64) string { return money.FormatMinor(v, 2) }))
+	if !strings.Contains(csvText, "EUR; JPY") || !strings.Contains(csvText, "4000.00") {
+		t.Fatalf("CSV missing convertible totals or missing-rate row:\n%s", csvText)
 	}
 }

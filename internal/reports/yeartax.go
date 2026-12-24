@@ -3,6 +3,8 @@
 package reports
 
 import (
+	"errors"
+	"slices"
 	"sort"
 	"time"
 
@@ -48,6 +50,13 @@ type YearTaxSummary struct {
 func YearTax(txns []domain.Transaction, year int, start, end time.Time, rates currency.Rates) (YearTaxSummary, error) {
 	income := map[string]int64{}
 	expense := map[string]int64{}
+	var missing map[string]bool
+	noteMissing := func(code string) {
+		if missing == nil {
+			missing = map[string]bool{}
+		}
+		missing[code] = true
+	}
 	for _, t := range txns {
 		if !dateutil.InRange(t.Date, start, end) {
 			continue
@@ -56,12 +65,20 @@ func YearTax(txns []domain.Transaction, year int, start, end time.Time, rates cu
 		case t.IsIncome():
 			conv, err := rates.Convert(t.Amount, rates.Base)
 			if err != nil {
+				if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {
+					noteMissing(t.Amount.Currency)
+					continue
+				}
 				return YearTaxSummary{}, err
 			}
 			income[t.CategoryID] += conv.Abs().Amount
 		case t.IsExpense():
 			conv, err := rates.Convert(t.Amount, rates.Base)
 			if err != nil {
+				if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {
+					noteMissing(t.Amount.Currency)
+					continue
+				}
 				return YearTaxSummary{}, err
 			}
 			expense[t.CategoryID] += conv.Abs().Amount
@@ -77,6 +94,13 @@ func YearTax(txns []domain.Transaction, year int, start, end time.Time, rates cu
 	}
 
 	sum := YearTaxSummary{Year: year, Rows: make([]YearTaxRow, 0, len(ids))}
+	if len(missing) > 0 {
+		sum.Missing = make([]string, 0, len(missing))
+		for code := range missing {
+			sum.Missing = append(sum.Missing, code)
+		}
+		slices.Sort(sum.Missing)
+	}
 	for id := range ids {
 		row := YearTaxRow{CategoryID: id, Income: income[id], Expense: expense[id]}
 		row.Net = row.Income - row.Expense

@@ -330,6 +330,32 @@ func reportController(p reportControllerProps) ui.Node {
 		})
 		return model
 	}, revKey(app), as.Unix(), ae.Unix(), ps.Unix(), pe.Unix(), fmt.Sprintf("%#v", sc), nowActivity.Format(dateutil.Layout), fmt.Sprintf("%#v", confirmedSubs))
+	if kPageErr == nil && !kPage.Empty && len(missingCurrencies) > 0 && activity.Error != nil {
+		if len(activity.Spending) == 0 {
+			for _, line := range kPage.Went.Lines {
+				if line.Kind == reportskernel.NoRate {
+					continue
+				}
+				id := line.ID
+				if id == reportskernel.None {
+					id = ""
+				}
+				activity.Spending = append(activity.Spending, reports.CategorySpend{CategoryID: id, Amount: line.Amount.Amount})
+			}
+		}
+		if len(activity.Income) == 0 {
+			for _, line := range kPage.Came.Lines {
+				if line.Kind == reportskernel.NoRate {
+					continue
+				}
+				id := strings.TrimPrefix(line.ID, "in:")
+				if id == reportskernel.None {
+					id = ""
+				}
+				activity.Income = append(activity.Income, reports.CategorySpend{CategoryID: id, Amount: line.Amount.Amount})
+			}
+		}
+	}
 	categoryReview := ui.UseMemo(func() reportview.CategoryReview {
 		reportModelBuilt("categories")
 		model, err := reportview.BuildCategoryReview(activity.Spending, activity.CategoryTrends, cats, rollupCats.Get(), months, flow.Expense)
@@ -356,6 +382,15 @@ func reportController(p reportControllerProps) ui.Node {
 
 	// Savings reuses the exact cash-flow buckets; it never scans the ledger again.
 	monthFlows := review.MonthFlows
+	if kPageErr == nil && !kPage.Empty && len(missingCurrencies) > 0 && review.FlowError != nil && kPage.StepKind == reportskernel.Monthly {
+		monthFlows = make([]reports.PeriodFlow, 0, len(kPage.Steps))
+		for _, step := range kPage.Steps {
+			monthFlows = append(monthFlows, reports.PeriodFlow{
+				Start: step.From, End: step.To.AddDate(0, 0, 1),
+				Income: step.In.Amount, Expense: step.Out.Amount,
+			})
+		}
+	}
 	catTrends := activity.CategoryTrends
 
 	// Net worth follows the report's scope like every other figure (QA CF-07:
