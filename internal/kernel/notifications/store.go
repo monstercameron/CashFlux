@@ -125,7 +125,7 @@ func (c *parseCache) recordCheck(version kernel.Version, now time.Time, in notif
 	}
 	y, mo, d := now.Date()
 	_, off := now.Zone()
-	next, hasNext := backup.NextDue(in.Backup, in.LastBackup.In(now.Location()))
+	next, hasNext := backup.NextDue(in.Backup, in.LastBackup.In(now.Location())) // moment: LastBackup is a saved UTC timestamp, not a midnight date
 	c.checked = checkMemo{
 		valid:      true,
 		version:    version,

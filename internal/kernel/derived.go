@@ -168,10 +168,15 @@ func Cached[T any](r Reader, name, key string, deps []string, copyVal func(T) T,
 			return zero, fmt.Errorf("%w: cached %q read undeclared table(s) %v", ErrInternal, name, missing)
 		}
 	}
+	v.putDerived(name, key, actor, startSeq, deps, clone(val))
+	return val, nil
+}
+
+func (v *View) putDerived(name, key string, actor Actor, startSeq uint64, deps []string, stored any) {
 	// Do not keep an answer computed while storage moved underneath this View.
 	curVer, verErr := v.k.storage.Version(v.ctx)
 	if verErr != nil || curVer != v.base {
-		return val, nil
+		return
 	}
 	v.k.cache.mu.Lock()
 	if v.k.cache.seq == startSeq && v.base >= v.k.cache.latest && v.k.Actor() == actor {
@@ -188,11 +193,10 @@ func Cached[T any](r Reader, name, key string, deps []string, copyVal func(T) T,
 			actor:    actor,
 			deps:     slices.Clone(deps),
 			lastUsed: v.k.cache.useSeq,
-			value:    clone(val),
+			value:    stored,
 		}
 	}
 	v.k.cache.mu.Unlock()
-	return val, nil
 }
 
 func sortedUnique(in []string) []string {

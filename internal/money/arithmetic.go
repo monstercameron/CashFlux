@@ -162,11 +162,11 @@ func mulDivFast(a, num, den int64, mode RoundingMode) (int64, bool, error) {
 		}
 	}
 	if neg {
-		if q > uint64(math.MaxInt64)+1 {
+		if q > math.MaxInt64 {
+			if q == uint64(math.MaxInt64)+1 {
+				return math.MinInt64, true, nil
+			}
 			return 0, true, ErrOverflow
-		}
-		if q == uint64(math.MaxInt64)+1 {
-			return math.MinInt64, true, nil
 		}
 		return -int64(q), true, nil
 	}

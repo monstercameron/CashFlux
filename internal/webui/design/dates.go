@@ -83,7 +83,8 @@ func appendYear4(dst []byte, y int) []byte {
 }
 
 func appendTwoDigits(dst []byte, n int) []byte {
-	return append(dst, byte('0'+n/10), byte('0'+n%10))
+	const digits = "0123456789"
+	return append(dst, digits[(n/10)%10], digits[n%10])
 }
 
 func writeEnglish(day time.Time, layout string) string {

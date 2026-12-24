@@ -122,15 +122,16 @@ func dayID(day time.Time) string {
 	if y < 0 || y > 9999 {
 		return day.Format(dayIDLayout)
 	}
+	const digits = "0123456789"
 	var buf [8]byte
-	buf[0] = byte('0' + y/1000)
-	buf[1] = byte('0' + (y/100)%10)
-	buf[2] = byte('0' + (y/10)%10)
-	buf[3] = byte('0' + y%10)
-	buf[4] = byte('0' + m/10)
-	buf[5] = byte('0' + m%10)
-	buf[6] = byte('0' + d/10)
-	buf[7] = byte('0' + d%10)
+	buf[0] = digits[y/1000]
+	buf[1] = digits[(y/100)%10]
+	buf[2] = digits[(y/10)%10]
+	buf[3] = digits[y%10]
+	buf[4] = digits[int(m)/10]
+	buf[5] = digits[int(m)%10]
+	buf[6] = digits[d/10]
+	buf[7] = digits[d%10]
 	return string(buf[:])
 }
 
