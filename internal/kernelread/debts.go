@@ -20,6 +20,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/payoff"
 	"github.com/monstercameron/CashFlux/internal/reconcile"
 	"github.com/monstercameron/CashFlux/internal/repay"
 )
@@ -135,18 +136,34 @@ func (d *Debts) Terms(account domain.Account) (repay.Terms, error) {
 	return repay.Of(account, stated, Includes(account), first, day)
 }
 
+// TermsPlan is Terms, also returning the schedule without an extra payment when one was worked out.
+func (d *Debts) TermsPlan(account domain.Account) (repay.Terms, payoff.Schedule, error) {
+	stated, _ := d.Stated(account)
+	first, day, err := d.next(account)
+	if err != nil {
+		return repay.Terms{}, payoff.Schedule{}, err
+	}
+	return repay.OfPlan(account, stated, Includes(account), first, day)
+}
+
 // Coming is Terms from the first payment on that is not done.
 func (d *Debts) Coming(account domain.Account) (repay.Terms, error) {
+	out, _, err := d.ComingPlan(account)
+	return out, err
+}
+
+// ComingPlan is Coming, also returning the schedule without an extra payment when one was worked out.
+func (d *Debts) ComingPlan(account domain.Account) (repay.Terms, payoff.Schedule, error) {
 	first, day, err := d.next(account)
 	if err != nil || account.DueDayOfMonth <= 0 {
-		return d.Terms(account)
+		return d.TermsPlan(account)
 	}
 	done, err := d.Done(account, first)
 	if err != nil || !done {
-		return d.Terms(account)
+		return d.TermsPlan(account)
 	}
 	stated, _ := d.Stated(account)
-	return repay.Later(account, stated, Includes(account), first, day)
+	return repay.LaterPlan(account, stated, Includes(account), first, day)
 }
 
 func (d *Debts) next(account domain.Account) (time.Time, int, error) {

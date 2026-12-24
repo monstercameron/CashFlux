@@ -9,6 +9,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/payoff"
 )
 
 // Done reports whether nothing is left to pay for a due date: somebody marked it as paid, or at least the
@@ -74,23 +75,34 @@ func (p *Payments) PaidOn(due time.Time) (time.Time, error) {
 	return time.Time{}, nil
 }
 
-// Later returns the terms of a debt whose payment on first was made already: they begin a month later, and
-// the interest of the month between is owed on top. The arguments are those of Of.
-func Later(account domain.Account, stated, includes int64, first time.Time, day int) (Terms, error) {
+// LaterPlan is Later, also returning the schedule without an extra payment.
+func LaterPlan(account domain.Account, stated, includes int64, first time.Time, day int) (Terms, payoff.Schedule, error) {
 	now, err := Of(account, stated, includes, first, day)
 	if err != nil || now.Owed == 0 {
-		return now, err
+		return now, payoff.Schedule{}, err
 	}
 	passed, err := Interest(now.Owed, now.APR, 1)
 	if err != nil {
-		return Terms{}, err
+		return Terms{}, payoff.Schedule{}, err
 	}
 	with, err := money.Sub(stated, passed)
 	if err != nil {
-		return Terms{}, err
+		return Terms{}, payoff.Schedule{}, err
 	}
 	next, _ := Next(domain.Account{DueDayOfMonth: day}, first)
-	out, err := Of(account, with, includes, next, day)
+	out, plan, err := OfPlan(account, with, includes, next, day)
 	out.Owed, out.Passed = now.Owed, passed
+	if err == nil && len(plan.Rows) > 0 {
+		plan.Rows[0].InterestMinor += passed
+		plan.Rows[0].PrincipalMinor -= passed
+		plan.Interest, err = money.Add(plan.Interest, passed)
+	}
+	return out, plan, err
+}
+
+// Later returns the terms of a debt whose payment on first was made already: they begin a month later, and
+// the interest of the month between is owed on top. The arguments are those of Of.
+func Later(account domain.Account, stated, includes int64, first time.Time, day int) (Terms, error) {
+	out, _, err := LaterPlan(account, stated, includes, first, day)
 	return out, err
 }

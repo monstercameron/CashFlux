@@ -31,7 +31,8 @@ func (b *books) loan(account domain.Account) (loan, error) {
 	amount := func(minor int64) money.Money { return money.New(minor, account.Currency) }
 	out.Interest, out.Favor, out.Payment = amount(0), amount(0), amount(max(0, account.MinPayment.Amount))
 	var err error
-	if out.terms, err = b.Coming(account); err != nil {
+	var plan payoff.Schedule
+	if out.terms, plan, err = b.ComingPlan(account); err != nil {
 		return loan{}, err
 	}
 	if _, known := b.Stated(account); !known {
@@ -56,9 +57,7 @@ func (b *books) loan(account domain.Account) (loan, error) {
 		out.State = NeverEnds
 	default:
 		out.State = Ends
-		if out.plan, err = out.terms.With(0); err != nil {
-			return loan{}, err
-		}
+		out.plan = plan
 		out.Ends, out.Interest.Amount = last(out.plan), out.plan.Interest
 	}
 	return out, nil

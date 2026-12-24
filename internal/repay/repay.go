@@ -62,6 +62,12 @@ type Terms struct {
 // The recorded payment decides. Without one it is worked out from the payments that are left, which
 // are known only when the account has both the number of payments and the day of the first one.
 func Of(account domain.Account, stated, includes int64, first time.Time, day int) (Terms, error) {
+	out, _, err := OfPlan(account, stated, includes, first, day)
+	return out, err
+}
+
+// OfPlan is Of, also returning the schedule without an extra payment when one was worked out.
+func OfPlan(account domain.Account, stated, includes int64, first time.Time, day int) (Terms, payoff.Schedule, error) {
 	out := Terms{Standing: Ends, First: first, Day: day}
 	out.APR, out.HasRate = account.RateAPR()
 	out.Left, out.TermEnds = left(account, first, day)
@@ -69,37 +75,37 @@ func Of(account domain.Account, stated, includes int64, first time.Time, day int
 	switch {
 	case stated == 0:
 		out.Standing = PaidOff
-		return out, nil
+		return out, payoff.Schedule{}, nil
 	case stated > 0:
 		out.Standing, out.Favor = InFavor, stated
-		return out, nil
+		return out, payoff.Schedule{}, nil
 	}
 	var err error
 	if out.Owed, err = money.Neg(stated); err != nil {
-		return Terms{}, err
+		return Terms{}, payoff.Schedule{}, err
 	}
 	if !out.HasRate {
 		out.Standing = NeedsRate
-		return out, nil
+		return out, payoff.Schedule{}, nil
 	}
 	if account.MinPayment.Amount <= 0 && out.Left > 0 {
 		out.WorkedOut = true
 		if out.Payment, err = WorkOut(out.Owed, out.APR, out.Left); err != nil {
-			return Terms{}, err
+			return Terms{}, payoff.Schedule{}, err
 		}
 	}
 	if out.Payment <= 0 {
 		out.Standing = NeedsPayment
-		return out, nil
+		return out, payoff.Schedule{}, nil
 	}
 	plan, err := out.With(0)
 	if err != nil {
-		return Terms{}, err
+		return Terms{}, payoff.Schedule{}, err
 	}
 	if !plan.Clears {
 		out.Standing = Never
 	}
-	return out, nil
+	return out, plan, nil
 }
 
 // With returns every payment when that much is paid on top each month.
