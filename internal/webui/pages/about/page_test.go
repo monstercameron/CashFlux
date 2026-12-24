@@ -110,7 +110,7 @@ func TestPrivacyPromisesHold(t *testing.T) {
 		"When cloud sync is on (Settings, under Cloud), CashFlux sends an encrypted copy of your budget over HTTPS to the server you chose. The server cannot read your records. It does see the names of your households, your devices and when you sync.",
 		"AI features use the provider you choose, such as OpenAI, with your own API key.",
 		"Your key is stored on this device. If you save it on your server instead, the server sends the requests for you and can read them.",
-		"An AI request carries what it needs for the answer. That can include single transactions, documents, and the photo of a receipt you want read.",
+		"An AI request carries what it needs for the answer. That can include single transactions, documents, and the photo of a receipt you want read. Looking up exchange rates sends your currency codes to the AI service.",
 		"In the assistant, “Totals only” keeps single payments and shops on this device. Helpers you let run by themselves send without asking each time.",
 	} {
 		if !strings.Contains(text, want) {

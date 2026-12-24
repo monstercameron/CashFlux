@@ -168,4 +168,7 @@ func TestPrivacyCopyStatesDefaultAndExceptions(t *testing.T) {
 	if got := b.T(English, "sync.remoteTrustDisclosure"); !strings.Contains(got, "encrypt") {
 		t.Errorf("sync.remoteTrustDisclosure should state that CashFlux encrypts synced household data: %q", got)
 	}
+	if got := b.T(English, "about.aiKeyUsage"); !strings.Contains(got, "exchange rates") || !strings.Contains(got, "currency codes") {
+		t.Errorf("about.aiKeyUsage should state that looking up exchange rates sends currency codes: %q", got)
+	}
 }

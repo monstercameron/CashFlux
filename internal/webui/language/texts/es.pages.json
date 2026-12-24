@@ -15,7 +15,7 @@
 		"web.about.ai.limits": "En el asistente, «Solo totales» deja los pagos y comercios concretos en este dispositivo. Los ayudantes que dejas trabajar solos envían datos sin preguntar cada vez.",
 		"web.about.ai.link": "Añadir o quitar tu clave",
 		"web.about.ai.storage": "Tu clave se guarda en este dispositivo. Si la guardas en tu servidor, es el servidor quien envía las consultas por ti y puede leerlas.",
-		"web.about.ai.usage": "Una consulta de IA lleva lo que hace falta para responder. Puede incluir movimientos concretos, documentos y la foto de un recibo que quieras leer.",
+		"web.about.ai.usage": "Una consulta de IA lleva lo que hace falta para responder. Puede incluir movimientos concretos, documentos y la foto de un recibo que quieras leer. Al buscar tipos de cambio se envían los códigos de tus monedas al servicio de IA.",
 		"web.about.answer": "CashFlux es una app de presupuesto que guarda tus datos en {place}.",
 		"web.about.answer.place": "este dispositivo",
 		"web.about.answer.sync": "La sincronización en la nube está desactivada al principio.",

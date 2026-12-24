@@ -31,6 +31,7 @@ func TestSpanishPrivacyCopyMatchesEnglish(t *testing.T) {
 		}
 	}
 	for key, want := range map[string][]string{
+		"web.about.ai.usage":             {"tipos de cambio", "códigos"},
 		"web.help.where.a":               {"sincronización", "IA"},
 		"web.help.assistant.a":           {"IA", "ayudantes"},
 		"web.settings.answer.local":      {"sincronización", "IA"},

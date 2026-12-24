@@ -3,10 +3,11 @@
 
 **Scope of this review:** every code path where CashFlux transmits user financial
 data off the device as part of an AI feature (Insights Q&A, "explain", affordability
-answers, and document vision import). It documents *what* is sent (scope) and *how*
-it is minimised (redaction / data-minimisation), and records residual risks and
-recommendations. Reviewed against `internal/aicontext`, `internal/aiprompt`,
-`internal/ai` (transport), and `internal/insights`.
+answers, document vision import, and exchange-rate lookup). It documents *what* is
+sent (scope) and *how* it is minimised (redaction / data-minimisation), and records
+what the code sends today. Reviewed against `internal/aicontext`, `internal/aiprompt`,
+`internal/ai` (transport), `internal/currency`, `internal/app/settings.go`, and
+`internal/insights`.
 
 Last reviewed: 2026-06-24. Re-run this review whenever the context builder, the
 tier model, or the transport changes.
@@ -34,32 +35,46 @@ governing rule (documented in the package): *inject a summary, never the raw
 ledger* — bounded by top-N / recent-N and gated by an opt-in privacy tier; the
 agent pulls further detail only via explicit tools (C82).
 
-Data is gated by a **privacy `Tier`** (least → most revealing; the default is the
-most conservative):
+The current conversation privacy control (`aicontext.ConversationTier` in
+`internal/aicontext/privacy.go`) has two levels:
 
-| Tier | Adds to the payload |
-|------|---------------------|
-| `TierAggregates` (default) | Net worth, period income/expense, account **count** only |
-| `TierFormulas` | + the user's enabled KPIs, evaluated to display values |
-| `TierBreakdowns` | + accounts (name/type/balance), budgets, goals, top categories/payees |
-| `TierTransactions` | + recent transactions (date, description, amount, category) |
+| Level | What is sent |
+|-------|--------------|
+| `TierFull` (`"Full detail"`, current default) | Totals, category totals, KPIs, accounts, budgets, goals, top payees, recent transactions, remembered facts, and custom-field definitions; record-reading tools are available. |
+| `TierAggregatesOnly` (`"Aggregates only"`) | Totals, category names, and KPIs only; individual accounts, budgets, goals, payees, transactions, remembered facts, custom-field definitions, and web lookups are withheld. |
 
-Every list is **capped**: `TopN` (default 5) per breakdown, `RecentN` (default 10)
-recent transactions. Money and dates arrive **pre-formatted** as display strings, so
-the builder stays pure (no `appstate`/`money`/`syscall/js`) and unit-tests natively.
+When unset, `aicontext.ParseConversationTier("")` and `uistate.DefaultPrivacyTier()`
+currently return `TierFull`. Switching the conversation chip to `"Aggregates only"`
+restricts the context and tool allowlist and saves that choice as the default for
+future conversations.
+
+The graded context builder (`internal/aicontext/aicontext.go`) also supports a
+separate `Tier` (`TierAggregates`, `TierFormulas`, `TierBreakdowns`,
+`TierTransactions`) with bounded lists: `TopN` (default 5) per breakdown and
+`RecentN` (default 10) recent transactions. Money and dates arrive pre-formatted as
+display strings, so the builder stays pure (no `appstate`/`money`/`syscall/js`) and
+unit-tests natively.
+
+Looking up exchange rates with AI (`internal/app/settings.go`, `fxAIFetch`, using
+`currency.BuildFXPrompt` and `ai.SendResponsesWebSearch`) sends the household's base
+currency and the requested currency codes to the configured AI service with web
+search. It sends no account names, balances, payees, or transactions.
 
 ## 3. Redaction / data-minimisation controls (present today)
 
-1. **Conservative default tier.** Out of the box only aggregates leave the device —
-   no account names, payees, or transactions.
-2. **Opt-in escalation.** Higher tiers (B17/C45 privacy shift) are a deliberate,
-   user-initiated trade of privacy for answer quality.
-3. **Bounded volume.** Top-N / recent-N caps prevent bulk exfiltration of the ledger
-   even at the most revealing tier.
-4. **Summary, not raw rows.** The full transaction store is never serialised; the
-   model must request specifics through tools, which keeps egress observable.
-5. **No secrets in context.** The API key, server token, and CSRF value are never
+1. **Per-conversation privacy tier.** `"Aggregates only"` (`TierAggregatesOnly`)
+   filters individual records out of the context and applies an allowlist of
+   aggregate tools in `internal/aicontext/privacy.go`. When no choice is saved yet,
+   conversations start in `TierFull` (`"Full detail"`).
+2. **Bounded volume.** Top-N / recent-N caps bound how many breakdown and recent
+   transaction items are included in the summary context.
+3. **Summary context plus tools.** The full transaction store is not serialised into
+   the system prompt; record specifics are fetched through tools when `TierFull` is
+   active.
+4. **No secrets in context.** The API key, server token, and CSRF value are never
    placed in the prompt block.
+5. **Minimal FX lookup prompt.** Exchange-rate lookup sends only the base currency
+   and the currency codes requested.
 
 ## 4. Residual risks & recommendations
 
@@ -78,11 +93,10 @@ the builder stays pure (no `appstate`/`money`/`syscall/js`) and unit-tests nativ
   leaves the device, and dedupe/review the extracted rows locally (already done) so
   nothing is auto-committed.
 
-## 5. Verdict
+## 5. Summary
 
-The AI egress path is **minimised by design**: a single network choke point, an
-opt-in conservative-default tier model, hard volume caps, and a summary-not-raw-row
-rule. No secrets are included in prompts. The open items are incremental hardening
-(optional free-text scrub at the transaction tier, explicit point-of-opt-in
-disclosure, vision warning) rather than structural fixes — there is no path today
-that ships the raw ledger or the user's keys off-device.
+The assistant uses a bounded context builder, a per-conversation privacy toggle
+(`TierFull` by default today, `TierAggregatesOnly` to withhold individual records),
+and no secrets in prompt blocks. Document and image import sends the selected file
+bytes to the configured AI service, and exchange-rate lookup sends the base currency
+and requested currency codes to the configured AI service with web search.
