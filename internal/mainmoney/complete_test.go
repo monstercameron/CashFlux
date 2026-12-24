@@ -93,6 +93,7 @@ var left = map[string]string{
 	"importai.wireRow.amount":                                       printed,
 	"importdraft.StatementMeta.closingMinor":                        printed,
 	"importdraft.StatementMeta.openingMinor":                        printed,
+	"jev.response.input_tokens":                                     counter,
 	"kernel/apphost.PriceTool.amount":                               assisted,
 	"kernel/assistant.sheetLine.amount":                             assisted,
 	"kernel/assistant.sheetTotal.amount":                            assisted,
