@@ -48,11 +48,18 @@ type custom struct {
 	others Commands
 	rc     *router.Context
 	data   *design.Data[sheet]
-	// list has every page as its form fills it in. It is read before the form opens.
-	list *design.Data[pages.List]
+	// list has every page as its settings form fills it in. It is read only when that form opens.
+	list *design.Data[pageList]
 	do   *design.Command
 	// shown is the id of the page that was last read here.
 	shown atomic.Pointer[string]
+}
+
+// pageList keeps whether the list was read for the open settings form, so an empty default never
+// flashes "gone" while the real list loads.
+type pageList struct {
+	pages.List
+	loaded bool
 }
 
 // sheet is what was found at an address.
@@ -69,7 +76,13 @@ func New(area pages.API, others Commands) router.PageFunc {
 		return h.Key(func(t *rx.Track) string { return rc.PathValue(t, "slug") }, func(ctx context.Context, slug string) h.Node {
 			p := &custom{area: area, others: others, rc: rc, do: design.NewCommand(ctx)}
 			p.data = design.ReadBy(ctx, rx.Const(slug), p.read)
-			p.list = design.Read(ctx, area.List)
+			p.list = design.ReadBy(ctx, func(t *rx.Track) bool { return p.opened(t) == openSettings }, func(ctx context.Context, open bool) (pageList, error) {
+				if !open {
+					return pageList{}, nil
+				}
+				list, err := area.List(ctx)
+				return pageList{List: list, loaded: err == nil}, err
+			})
 			p.forward(ctx, slug)
 			return h.IfElse(design.Field(p.data, func(s sheet) bool { return s.missing }), nowhere, p.page)
 		})

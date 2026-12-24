@@ -313,3 +313,38 @@ type refusing struct{ pages.API }
 func (refusing) PlaceTile(context.Context, string, string, string) (kernel.Receipt, error) {
 	return kernel.Receipt{}, kernel.ErrForbidden
 }
+
+type countingList struct {
+	pages.API
+	calls atomic.Int32
+}
+
+func (c *countingList) List(ctx context.Context) (pages.List, error) {
+	c.calls.Add(1)
+	return c.API.List(ctx)
+}
+
+func TestListNotLoadedUntilSettingsOpen(t *testing.T) {
+	app, api := household(t)
+	counted := &countingList{API: api}
+	s := openOn(t, app, counted, "/p/shop")
+	s.WaitFor("the title", func() bool { return s.Title() == "Shop" })
+	if got := counted.calls.Load(); got != 0 {
+		t.Fatalf("List called %d times on page open, want 0", got)
+	}
+	s.WaitFor("the menu", func() bool { return len(s.QueryAll(menu)) == 1 })
+	s.User.Click(s.QueryAll(menu)[0])
+	s.Press("menuitem", "Arrange tiles")
+	s.WaitFor("the arranger", has(s, "On this page"))
+	if got := counted.calls.Load(); got != 0 {
+		t.Fatalf("List called %d times when opening arrange drawer, want 0", got)
+	}
+	s.Press("button", "Close")
+	s.WaitFor("the menu again", func() bool { return len(s.QueryAll(menu)) == 1 })
+	s.User.Click(s.QueryAll(menu)[0])
+	s.Press("menuitem", "Page settings")
+	s.WaitFor("the settings form", func() bool { return s.Field("Name") != nil })
+	if got := counted.calls.Load(); got == 0 {
+		t.Fatalf("List was not called when opening settings drawer")
+	}
+}
