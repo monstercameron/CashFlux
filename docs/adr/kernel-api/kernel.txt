@@ -336,6 +336,7 @@ baseVersion
 
 musync.Mutex
 loadedmap[string]*tableData
+recordsmap[recordKey]json.RawMessage
 }
 var AccountGroups
 var Accounts
