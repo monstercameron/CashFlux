@@ -38,10 +38,12 @@ func AddHost() uic.Node {
 	budgetDirty := uic.UseRef(false)
 	uic.UseEffect(func() func() {
 		budgetDirty.Set(false)
-		return nil
+		setFormDirty("budget-add", false)
+		return func() { setFormDirty("budget-add", false) }
 	}, target.Get())
 	close := func() {
 		budgetDirty.Set(false)
+		setFormDirty("budget-add", false)
 		uistate.SetAddTarget("")
 		uistate.SetTaskAddParent("")
 		uistate.SetTaskAddDue("")
@@ -116,7 +118,7 @@ func AddHost() uic.Node {
 			NoFooter:  true,
 			FlushBody: true,
 			OnClose:   guardedBudgetClose,
-			Back:      uic.CreateElement(screens.BudgetAddForm, screens.BudgetAddFormProps{OnDone: close, Seed: budgetSeed.Get(), OnDirtyChange: func(v bool) { budgetDirty.Set(v) }}),
+			Back:      uic.CreateElement(screens.BudgetAddForm, screens.BudgetAddFormProps{OnDone: close, Seed: budgetSeed.Get(), OnDirtyChange: func(v bool) { budgetDirty.Set(v); setFormDirty("budget-add", v) }}),
 		})
 	case "task":
 		// NoFooter: the form is a two-zone "compose slip" that bleeds to the panel edges

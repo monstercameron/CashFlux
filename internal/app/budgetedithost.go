@@ -76,7 +76,8 @@ func BudgetEditHost() uic.Node {
 	dirtyRef := uic.UseRef(false)
 	uic.UseEffect(func() func() {
 		dirtyRef.Set(false)
-		return nil
+		setFormDirty("budget-edit", false)
+		return func() { setFormDirty("budget-edit", false) }
 	}, e.ID, e.Mode)
 	if e.ID == "" || e.Mode == "" {
 		return Fragment()
@@ -85,6 +86,7 @@ func BudgetEditHost() uic.Node {
 	// reopening never lands on a sub-page the user did not ask for.
 	closeModal := func() {
 		dirtyRef.Set(false)
+		setFormDirty("budget-edit", false)
 		if childOpen {
 			uistate.SetBudgetCategoriesEdit("")
 		}
@@ -129,6 +131,6 @@ func BudgetEditHost() uic.Node {
 		NoFooter:  true,
 		FlushBody: true,
 		OnClose:   guardedClose,
-		Back:      uic.CreateElement(screens.BudgetEditForm, screens.BudgetEditFormProps{BudgetID: e.ID, Mode: e.Mode, OnDone: closeModal, OnDirtyChange: func(v bool) { dirtyRef.Set(v) }}),
+		Back:      uic.CreateElement(screens.BudgetEditForm, screens.BudgetEditFormProps{BudgetID: e.ID, Mode: e.Mode, OnDone: closeModal, OnDirtyChange: func(v bool) { dirtyRef.Set(v); setFormDirty("budget-edit", v) }}),
 	})
 }

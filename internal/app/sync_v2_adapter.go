@@ -292,6 +292,9 @@ func (a v2LocalDatasetAdapter) ApplyRemoteChanges(changes []store.RecordChange, 
 	if tabSuperseded() {
 		return errTabSuperseded
 	}
+	if lockIncomingPaused {
+		return syncengine.ErrLocalWaiting
+	}
 	app := appstate.Default
 	if app == nil {
 		return errors.New("app state unavailable")
@@ -316,6 +319,9 @@ func (a v2LocalDatasetAdapter) ApplyRemoteChanges(changes []store.RecordChange, 
 func (a v2LocalDatasetAdapter) ApplyRemoteSnapshot(snapshotJSON []byte) error {
 	if tabSuperseded() {
 		return errTabSuperseded
+	}
+	if lockIncomingPaused {
+		return syncengine.ErrLocalWaiting
 	}
 	app := appstate.Default
 	if app == nil {

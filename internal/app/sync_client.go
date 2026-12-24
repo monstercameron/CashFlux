@@ -46,6 +46,9 @@ import (
 // The incoming dataset may have been created by an older client, so retain the
 // device's credential and connection settings regardless of its contents.
 func importRemoteDataset(app *appstate.App, dataset []byte) ([]byte, error) {
+	if lockIncomingPaused {
+		return nil, syncengine.ErrLocalWaiting
+	}
 	keep := strings.TrimSpace(app.Settings().OpenAIKey)
 	connection := uistate.LoadPrefs().Normalize()
 	if err := applyOthersChanges(app, func() error { return app.ImportJSONWithBlobs(dataset) }); err != nil {
@@ -1723,7 +1726,7 @@ func adoptRemoteWorkspaceIfUntouched(remote []backendrpc.Workspace) bool {
 }
 
 func pullActiveWorkspaceFromBackend(reloadOnApply bool) {
-	if hostedHydrationPullHeld() {
+	if lockIncomingPaused || hostedHydrationPullHeld() {
 		return
 	}
 	if hostedHydrationRequired() && mergingRemoteWorkspaces && !mergedRemoteWorkspaces {

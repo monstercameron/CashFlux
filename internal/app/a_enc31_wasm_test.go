@@ -93,6 +93,7 @@ func TestENC31ProtectedBootAndAppLockLifecycle(t *testing.T) {
 	oldBroadcast, oldLS := js.Global().Get("BroadcastChannel"), js.Global().Get("localStorage")
 	oldApp, oldPasscode, oldPending := appstate.Default, activePasscode, pendingEnvelopeRaw
 	oldHydrated, oldLocal, oldSuspended := hydrationSucceeded, hadLocalDataset, suspendAutosave
+	oldLockIncoming, oldLockReload := lockIncomingPaused, lockReload
 	oldRecovered := bootOpenedAfterProtectedError
 	js.Global().Set("crypto", js.Global().Get("require").Invoke("node:crypto").Get("webcrypto"))
 	js.Global().Set("BroadcastChannel", js.Undefined())
@@ -107,6 +108,7 @@ func TestENC31ProtectedBootAndAppLockLifecycle(t *testing.T) {
 		browserstore.Barrier()
 		appstate.Default, activePasscode, pendingEnvelopeRaw = oldApp, oldPasscode, oldPending
 		hydrationSucceeded, hadLocalDataset, suspendAutosave = oldHydrated, oldLocal, oldSuspended
+		lockIncomingPaused, lockReload = oldLockIncoming, oldLockReload
 		bootOpenedAfterProtectedError = oldRecovered
 		js.Global().Set("BroadcastChannel", oldBroadcast)
 		js.Global().Set("localStorage", oldLS)
@@ -255,6 +257,7 @@ func TestENC31ProtectedBootAndAppLockLifecycle(t *testing.T) {
 		}
 		unlockGate(doc, doc.Call("getElementById", appLockGateID))
 		suspendAutosave = false
+		lockIncomingPaused = false
 	})
 	t.Run("passkey removal acknowledges only an atomic durable commit", func(t *testing.T) {
 		values := map[string]string{webauthnCredKey: "credential-id", webauthnSaltKey: "prf-salt", webauthnVaultKey: "prf-envelope"}

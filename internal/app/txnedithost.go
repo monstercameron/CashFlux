@@ -86,11 +86,12 @@ func TxnEditHost() uic.Node {
 	}
 	uic.UseEffect(func() func() {
 		dirtyRef.Set(false)
+		setFormDirty("txn-edit", false)
 		savingRef.Set(false)
 		savingState.Set(false)
 		slowRef.Set(false)
 		slowState.Set(false)
-		return nil
+		return func() { setFormDirty("txn-edit", false) }
 	}, id)
 	saving := savingState.Get()
 	uic.UseEffect(func() func() {
@@ -118,6 +119,7 @@ func TxnEditHost() uic.Node {
 	close := func() {
 		sessionRef.Set(sessionRef.Get() + 1)
 		dirtyRef.Set(false)
+		setFormDirty("txn-edit", false)
 		savingRef.Set(false)
 		savingState.Set(false)
 		slowRef.Set(false)
@@ -148,6 +150,7 @@ func TxnEditHost() uic.Node {
 	onDirty := func(v bool) {
 		if isSessionCurrent() {
 			dirtyRef.Set(v)
+			setFormDirty("txn-edit", v)
 		}
 	}
 	onSaving := func(v bool) {
