@@ -151,3 +151,20 @@ func MonthlyFlowCSV(flows []PeriodFlow, amount func(int64) string) []byte {
 	w.Flush()
 	return buf.Bytes()
 }
+
+// AppendMissingRateRow appends the missing-exchange-rate footer row used by
+// YearTaxCSV to any report CSV when currencies were left out.
+func AppendMissingRateRow(data []byte, missing []string) []byte {
+	if len(missing) == 0 {
+		return data
+	}
+	var buf bytes.Buffer
+	buf.Write(data)
+	if buf.Len() > 0 && buf.Bytes()[buf.Len()-1] != '\n' {
+		buf.WriteByte('\n')
+	}
+	w := csv.NewWriter(&buf)
+	_ = w.Write([]string{"Missing: amounts without an exchange rate", strings.Join(missing, "; ")})
+	w.Flush()
+	return buf.Bytes()
+}

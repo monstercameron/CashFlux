@@ -886,12 +886,13 @@ type reportToolbarProps struct {
 	Resolution                                                   period.Resolution
 	Rates                                                        currency.Rates
 	Monthly                                                      []reports.PeriodFlow
+	Missing                                                      []string
 }
 
 func reportToolbar(p reportToolbarProps) ui.Node {
 	return rptaToolbar(p.App, p.Scope, p.AccountIDs, p.ScopeOpen, p.OnToggleScope, p.FormulasOn, p.ToggleFormulas,
 		p.ExportOpen, p.OnToggleExport, p.OnCloseExport, p.Transactions, p.Spending, p.Income, p.Payees, p.Largest,
-		p.Members, p.Context.categoryName(p.Names), p.Context.Base, p.Resolution, p.Context.From, p.Rates, p.Monthly)
+		p.Members, p.Context.categoryName(p.Names), p.Context.Base, p.Resolution, p.Context.From, p.Rates, p.Monthly, p.Missing)
 }
 
 // Appendix analyses may appear or disappear as their data changes. The export

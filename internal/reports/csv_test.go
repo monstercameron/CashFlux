@@ -148,3 +148,19 @@ func TestMonthlyFlowCSVEmptyKeepsItsHeader(t *testing.T) {
 		t.Errorf("empty export = %q", got)
 	}
 }
+
+func TestAppendMissingRateRow(t *testing.T) {
+	base := CategoryCSV([]CategorySpend{{CategoryID: "rent", Amount: 100000}}, func(string) string { return "Rent" }, func(int64) string { return "1000.00" })
+	if got := string(AppendMissingRateRow(base, nil)); got != string(base) {
+		t.Fatalf("empty missing changed CSV:\ngot  %q\nwant %q", got, string(base))
+	}
+	withMissing := string(AppendMissingRateRow(base, []string{"EUR", "JPY"}))
+	wantSuffix := "Missing: amounts without an exchange rate,EUR; JPY\n"
+	if !strings.HasSuffix(withMissing, wantSuffix) {
+		t.Fatalf("missing footer not appended:\n%q", withMissing)
+	}
+	monthly := string(AppendMissingRateRow(MonthlyFlowCSV(nil, func(int64) string { return "0" }), []string{"JPY"}))
+	if !strings.HasSuffix(monthly, "Missing: amounts without an exchange rate,JPY\n") {
+		t.Fatalf("monthly CSV missing footer not appended:\n%q", monthly)
+	}
+}
