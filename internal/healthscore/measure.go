@@ -350,6 +350,30 @@ func buildWorthCache(inUse []domain.Account, txns []domain.Transaction, rates cu
 	return out
 }
 
+// MeasureKept works out only the Typical month and Kept (savings rate) measure, reusing the same
+// rule as MeasureOn without computing balances, budgets, cards, or net worth history.
+func MeasureKept(records Records, day time.Time, closed bool) Measures {
+	day = dateutil.DayStart(day)
+	rates := records.View.Rates
+	zero := money.Zero(rates.Base)
+	m := gauge{rates: rates, Measures: Measures{
+		Day: day, Left: zero, Cash: zero, Payment: zero, Owed: zero, Limits: zero, Before: zero, Net: zero,
+	}}
+	through := day
+	if closed {
+		through = day.AddDate(0, 0, 1)
+	}
+	inUse := slices.DeleteFunc(slices.Clone(records.Accounts), func(a domain.Account) bool { return a.Archived })
+	var err error
+	m.Typical, err = cashflow.Typical(records.refunded(), inUse, rates, through, averageMonths)
+	if err != nil {
+		m.Kept.fail(err)
+		return m.Measures
+	}
+	m.measureKept()
+	return m.Measures
+}
+
 // MeasureOn works out the figures at the end of a day. closed says that the day is the last of its
 // month and over, so that the month counts as a whole one. A figure that cannot be worked out is
 // Unread and leaves the others alone.
