@@ -73,7 +73,27 @@ type sheet struct {
 func New(area pages.API, others Commands) router.PageFunc {
 	return func(ctx context.Context, rc *router.Context) h.Node {
 		// One page never shows the tiles of another while its own are read.
-		return h.Key(func(t *rx.Track) string { return rc.PathValue(t, "slug") }, func(ctx context.Context, slug string) h.Node {
+		// Alternate an h.IfElse branch instead of h.Key so GoWebFrameWerks v1.23.1 does not
+		// fall back and double-render the h.IfElse body (see internal/webui/mount.go).
+		var (
+			hasInit bool
+			curSlug string
+			parity  bool
+		)
+		when := func(t *rx.Track) bool {
+			next := rc.PathValue(t, "slug")
+			if !hasInit {
+				hasInit, curSlug = true, next
+				return parity
+			}
+			if next != curSlug {
+				curSlug = next
+				parity = !parity
+			}
+			return parity
+		}
+		branch := func(ctx context.Context) h.Node {
+			slug := curSlug
 			p := &custom{area: area, others: others, rc: rc, do: design.NewCommand(ctx)}
 			p.data = design.ReadBy(ctx, rx.Const(slug), p.read)
 			p.list = design.ReadBy(ctx, func(t *rx.Track) bool { return p.opened(t) == openSettings }, func(ctx context.Context, open bool) (pageList, error) {
@@ -85,7 +105,8 @@ func New(area pages.API, others Commands) router.PageFunc {
 			})
 			p.forward(ctx, slug)
 			return h.IfElse(design.Field(p.data, func(s sheet) bool { return s.missing }), nowhere, p.page)
-		})
+		}
+		return h.IfElse(when, branch, branch)
 	}
 }
 

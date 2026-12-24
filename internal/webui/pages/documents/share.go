@@ -62,13 +62,33 @@ type SharedStore interface {
 func WithShared(store SharedStore) func(documents.API) router.PageFunc {
 	return func(area documents.API) router.PageFunc {
 		return func(ctx context.Context, rc *router.Context) h.Node {
-			return h.Key(rx.At(rc.Query, reviewKey), func(ctx context.Context, id string) h.Node {
+			// Alternate an h.IfElse branch instead of h.Key so GoWebFrameWerks v1.23.1 does not
+			// fall back and double-render draw's h.Fragment root (see internal/webui/mount.go).
+			var (
+				hasInit bool
+				curID   string
+				parity  bool
+			)
+			when := func(t *rx.Track) bool {
+				next := rc.Query(t, reviewKey)
+				if !hasInit {
+					hasInit, curID = true, next
+					return parity
+				}
+				if next != curID {
+					curID = next
+					parity = !parity
+				}
+				return parity
+			}
+			branch := func(ctx context.Context) h.Node {
 				p := &imports{area: area, rc: rc, do: design.NewCommand(ctx), shared: store}
-				if id != "" {
-					return (&review{imports: p, id: id}).draw(ctx)
+				if curID != "" {
+					return (&review{imports: p, id: curID}).draw(ctx)
 				}
 				return (&list{imports: p}).draw(ctx)
-			})
+			}
+			return h.IfElse(when, branch, branch)
 		}
 	}
 }

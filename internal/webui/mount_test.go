@@ -358,3 +358,58 @@ func TestGateAndSavingHidePageWhileBlocked(t *testing.T) {
 		})
 	}
 }
+
+func TestKeyedMountHandlesFragmentsAndNestedControlFlow(t *testing.T) {
+	mounts := map[string]int{}
+	cleanups := map[string]int{}
+	count := func(name string, build func(context.Context, *router.Context) h.Node) router.PageFunc {
+		return func(ctx context.Context, rc *router.Context) h.Node {
+			mounts[name]++
+			rx.OnCleanup(ctx, func() { cleanups[name]++ })
+			return build(ctx, rc)
+		}
+	}
+	frame := func(_ context.Context, _ *router.Context, outlet h.Node) h.Node {
+		return h.Main(outlet)
+	}
+	all := []page{
+		{id: "frag", path: "/frag", page: count("/frag", func(_ context.Context, rc *router.Context) h.Node {
+			return h.Fragment(
+				h.H1(h.Text(func(t *rx.Track) string { return "Frag:" + rc.Query(t, "q") })),
+				h.Div(h.T("Drawer")),
+			)
+		})},
+		{id: "nested", path: "/nested", page: count("/nested", func(_ context.Context, _ *router.Context) h.Node {
+			return h.Key(rx.Const("inner"), func(_ context.Context, _ string) h.Node {
+				return h.Fragment(h.H1(h.T("Nested")), h.Div(h.T("Inner")))
+			})
+		})},
+		{id: "elem", path: "/elem", page: count("/elem", func(_ context.Context, _ *router.Context) h.Node {
+			return h.H1(h.T("Elem"))
+		})},
+	}
+
+	env, dom, rc := mountTestApp(t, frame, all, "/frag")
+	if mounts["/frag"] != 1 || cleanups["/frag"] != 0 {
+		t.Fatalf("initial /frag: mounts=%v cleanups=%v", mounts, cleanups)
+	}
+
+	// Query-only change updates in place without remounting.
+	rc.SetQuery("q", "1")
+	env.Flush()
+	if mounts["/frag"] != 1 || cleanups["/frag"] != 0 || !strings.Contains(dom.Text(), "Frag:1") {
+		t.Fatalf("query change on /frag: mounts=%v cleanups=%v text=%q", mounts, cleanups, dom.Text())
+	}
+
+	for _, next := range []string{"/nested", "/elem", "/frag"} {
+		beforeM, beforeC := mounts[next], cleanups[next]
+		rc.Navigate(next)
+		env.Flush()
+		if mounts[next] != beforeM+1 || cleanups[next] != beforeC {
+			t.Fatalf("navigate %s: mounts=%d (want %d) cleanups=%d (want %d)", next, mounts[next], beforeM+1, cleanups[next], beforeC)
+		}
+	}
+	if cleanups["/frag"] != 1 || cleanups["/nested"] != 1 || cleanups["/elem"] != 1 {
+		t.Fatalf("unexpected cleanups after full cycle: %v", cleanups)
+	}
+}

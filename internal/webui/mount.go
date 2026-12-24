@@ -48,7 +48,7 @@ func pageOutlet(fallback *router.Context, byPath map[string]router.PageFunc) h.N
 			rc = fallback
 		}
 		first := true
-		return h.Key(rc.Path, func(ctx context.Context, path string) h.Node {
+		return keyedMount(rc.Path, func(ctx context.Context, path string) h.Node {
 			page := byPath[path]
 			if page == nil {
 				page = shell.Lost
@@ -62,6 +62,37 @@ func pageOutlet(fallback *router.Context, byPath map[string]router.PageFunc) h.N
 			return node
 		})
 	})
+}
+
+// keyedMount resets and remounts render(ctx, k) whenever key(t) evaluates to a new value, using
+// h.IfElse (mountCond -> swapMountedBranch) instead of h.Key. GoWebFrameWerks v1.23.1 implements
+// h.Key over a 1-row h.For whose fast-mount path (app.batchCreateForRowsRange) disposes and
+// re-renders any row whose root is not a single fast-mountable element (such as h.Fragment).
+func keyedMount[K comparable](key rx.Getter[K], render func(ctx context.Context, k K) h.Node) h.Node {
+	if key == nil || render == nil {
+		return h.None()
+	}
+	var (
+		hasInit bool
+		curKey  K
+		parity  bool
+	)
+	when := func(t *rx.Track) bool {
+		next := key(t)
+		if !hasInit {
+			hasInit, curKey = true, next
+			return parity
+		}
+		if next != curKey {
+			curKey = next
+			parity = !parity
+		}
+		return parity
+	}
+	branch := func(ctx context.Context) h.Node {
+		return render(ctx, curKey)
+	}
+	return h.IfElse(when, branch, branch)
 }
 
 // keptSingle keeps the shell mounted across parameter changes of one parameterised route, building
