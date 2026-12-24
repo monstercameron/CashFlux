@@ -110,14 +110,8 @@ type Row struct {
 // Rows splits the total of one side of p. The rows without NoRate add up to it. The largest is
 // first, those without an exchange rate are last.
 func (b *Book) Rows(p Period, side Side, by By) ([]Row, error) {
-	return rowsOf(b.Entries(p, side), by)
-}
-
-type rowID struct{ key, noRate string }
-
-func rowsOf(entries []Entry, by By) ([]Row, error) {
 	rows := map[rowID]*Row{}
-	for _, entry := range entries {
+	err := b.Visit(p, side, func(entry Entry) error {
 		touched := map[rowID]bool{}
 		add := func(id rowID, amount money.Money) error {
 			row := rows[id]
@@ -134,8 +128,12 @@ func rowsOf(entries []Entry, by By) ([]Row, error) {
 			return err
 		}
 		if err := entry.share(by, add); err != nil {
-			return nil, fmt.Errorf("lookback: rows: %w", err)
+			return fmt.Errorf("lookback: rows: %w", err)
 		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
 	out := make([]Row, 0, len(rows))
 	for _, row := range rows {
@@ -146,6 +144,8 @@ func rowsOf(entries []Entry, by By) ([]Row, error) {
 	})
 	return out, nil
 }
+
+type rowID struct{ key, noRate string }
 
 // share hands the amounts of an entry to the rows they belong to.
 func (e Entry) share(by By, add func(rowID, money.Money) error) error {

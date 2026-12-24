@@ -4,6 +4,7 @@ package lookback
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"time"
 
@@ -27,32 +28,43 @@ type Habits struct {
 
 // Habits looks at the payments of p. first is the day of the first record.
 func (b *Book) Habits(p Period, first time.Time) (Habits, error) {
-	entries := b.Entries(p, Out)
-	total, err := b.sum(entries)
-	if err != nil {
-		return Habits{}, err
-	}
-	out := Habits{Average: money.Zero(b.base), Middle: money.Zero(b.base), NoRate: total.NoRate}
+	out := Habits{Average: money.Zero(b.base), Middle: money.Zero(b.base)}
 	for day := range out.Weekdays {
 		out.Weekdays[day] = money.Zero(b.base)
 	}
+	total := money.Zero(b.base)
+	var without map[string]bool
 	paid := map[time.Time]bool{}
 	var amounts []int64
-	for _, entry := range entries {
+	err := b.Visit(p, Out, func(entry Entry) error {
 		day := dateutil.CalendarDayUTC(entry.Transaction.Date)
 		paid[day] = true
 		if entry.NoRate {
-			continue
+			if without == nil {
+				without = map[string]bool{}
+			}
+			without[entry.Own.Currency] = true
+			return nil
 		}
 		amount, err := entry.Amount()
 		if err != nil {
-			return Habits{}, err
+			return err
+		}
+		if total, err = total.Add(amount); err != nil {
+			return fmt.Errorf("lookback: total: %w", err)
 		}
 		amounts = append(amounts, amount.Amount)
 		on := &out.Weekdays[day.Weekday()]
 		if *on, err = on.Add(amount); err != nil {
-			return Habits{}, fmt.Errorf("lookback: weekdays: %w", err)
+			return fmt.Errorf("lookback: weekdays: %w", err)
 		}
+		return nil
+	})
+	if err != nil {
+		return Habits{}, err
+	}
+	if len(without) > 0 {
+		out.NoRate = slices.Sorted(maps.Keys(without))
 	}
 	seen := p.Until(b.today)
 	if first = dateutil.CalendarDayUTC(first); seen.From.Before(first) {
@@ -63,7 +75,7 @@ func (b *Book) Habits(p Period, first time.Time) (Habits, error) {
 	if out.Count == 0 {
 		return out, nil
 	}
-	if out.Average, err = total.Amount.MulDiv(1, int64(out.Count), money.RoundHalfAwayFromZero); err != nil {
+	if out.Average, err = total.MulDiv(1, int64(out.Count), money.RoundHalfAwayFromZero); err != nil {
 		return Habits{}, fmt.Errorf("lookback: average: %w", err)
 	}
 	slices.Sort(amounts)

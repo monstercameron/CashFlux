@@ -155,6 +155,23 @@ func (b *Book) days(p Period) []Entry {
 	return b.entries[from:max(from, to)]
 }
 
+// Visit calls fn for every entry that counts on one side in p, oldest first, without allocating a
+// slice copy. Nothing dated after today counts, nor does a purchase that came back in full.
+func (b *Book) Visit(p Period, side Side, fn func(Entry) error) error {
+	kind := counted.Spent
+	if side == In {
+		kind = counted.Income
+	}
+	for _, entry := range b.days(p.Until(b.today)) {
+		if entry.Kind == kind && (!entry.Own.IsZero() || !entry.Value.IsZero()) {
+			if err := fn(entry); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 // Entries returns what counts on one side in p, oldest first. Nothing dated after today counts, nor
 // does a purchase that came back in full.
 func (b *Book) Entries(p Period, side Side) []Entry {
@@ -162,8 +179,18 @@ func (b *Book) Entries(p Period, side Side) []Entry {
 	if side == In {
 		kind = counted.Income
 	}
-	var out []Entry
-	for _, entry := range b.days(p.Until(b.today)) {
+	days := b.days(p.Until(b.today))
+	n := 0
+	for _, entry := range days {
+		if entry.Kind == kind && (!entry.Own.IsZero() || !entry.Value.IsZero()) {
+			n++
+		}
+	}
+	if n == 0 {
+		return nil
+	}
+	out := make([]Entry, 0, n)
+	for _, entry := range days {
 		if entry.Kind == kind && (!entry.Own.IsZero() || !entry.Value.IsZero()) {
 			out = append(out, entry)
 		}
