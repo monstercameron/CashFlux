@@ -801,6 +801,7 @@
 		"web.allocate.part.reaches": "{gets} alcanzan la meta.",
 		"web.allocate.part.saves": "{gets} ahorran unos {amount} al año.",
 		"web.allocate.part.why": "Por qué va aquí",
+		"web.allocate.part.working": "Calculando ese reparto…",
 		"web.allocate.picture.all": "Los {amount} tienen destino",
 		"web.allocate.picture.rest": "Se queda donde está",
 		"web.allocate.picture.some": "{rest} de {amount} se quedan donde están",

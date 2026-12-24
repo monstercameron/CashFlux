@@ -57,6 +57,7 @@ var Copy = i18n.Catalog{
 		"web.allocate.part.reaches": "{gets} reaches the goal.",
 		"web.allocate.part.saves":   "{gets} saves about {amount} a year.",
 		"web.allocate.part.earns":   "{gets} earns about {amount} a year.",
+		"web.allocate.part.working": "Working out that split…",
 
 		"web.allocate.need.short":    "{account} has {free} free, {amount} less than that.",
 		"web.allocate.need.goals":    "Your goals still need {amount} this month. That is already kept back.",

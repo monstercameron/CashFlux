@@ -33,8 +33,6 @@ type trial struct {
 	data         *design.Data[tried]
 	stop         *rx.Signal[float64]
 	pendingStep  int
-	pendingSet   bool
-	pendingStop  int
 	pendingPlace string
 }
 
@@ -86,15 +84,8 @@ func (p *page) tries(ctx context.Context) *trial {
 		if ok {
 			if tr.pendingStep != 0 && (tr.pendingPlace == "" || tr.pendingPlace == now.PlaceID) {
 				step := tr.pendingStep
-				tr.pendingStep, tr.pendingPlace, tr.pendingSet = 0, "", false
+				tr.pendingStep, tr.pendingPlace = 0, ""
 				tr.stop.Set(float64(min(max(now.Now+step, 0), len(now.Stops)-1)))
-				rx.After(ctx, 0, p.settle)
-				return
-			}
-			if tr.pendingSet && (tr.pendingPlace == "" || tr.pendingPlace == now.PlaceID) {
-				idx := min(max(tr.pendingStop, 0), len(now.Stops)-1)
-				tr.pendingSet, tr.pendingPlace = false, ""
-				tr.stop.Set(float64(idx))
 				rx.After(ctx, 0, p.settle)
 				return
 			}
@@ -103,6 +94,9 @@ func (p *page) tries(ctx context.Context) *trial {
 			if amount, has := picked(p.rc.Query(t, fixedKey), cur)[now.PlaceID]; has {
 				if i := slices.IndexFunc(now.Stops, func(s allocation.Stop) bool { return s.Amount == amount }); i >= 0 {
 					at = i
+				} else {
+					// Keep the exact amount the person set; never snap it to another stop.
+					return
 				}
 			}
 			tr.stop.Set(float64(at))
@@ -228,25 +222,22 @@ func (p *page) step(by int) {
 	p.settle()
 }
 
-// settle writes the amount of the slider to the address, or takes it out where it is what the place
-// gets anyway. If a quick first drag ends before Trial arrives, it waits for the kernel stops so
-// the settled amount is always exact.
+// settle writes the exact amount of the slider to the address, or takes it out where it is what
+// the place gets anyway. Before Trial arrives it writes the exact preview stop amount (never
+// snapping to another stop) and clears any stale pending step when returned to the starting stop.
 func (p *page) settle() {
-	now, ok := p.trial.loaded(rx.Untracked())
-	if !ok {
-		p.trial.pendingSet = true
-		p.trial.pendingStop = int(p.trial.stop.Peek())
-		p.trial.pendingPlace = p.trial.of(rx.Untracked())
-		p.trial.arm()
+	id, list, nowIdx := p.stopList(rx.Untracked())
+	if len(list) <= 1 || id == "" {
 		return
 	}
-	i := min(max(int(p.trial.stop.Peek()), 0), len(now.Stops)-1)
+	i := min(max(int(p.trial.stop.Peek()), 0), len(list)-1)
+	p.trial.pendingStep, p.trial.pendingPlace = 0, ""
 	var amount *money.Money
-	if i != now.Now {
-		chosen := now.Stops[i].Amount
+	if i != nowIdx {
+		chosen := list[i]
 		amount = &chosen
 	}
-	id := p.trial.of(rx.Untracked())
+	p.trial.arm()
 	p.put(map[string]string{tryKey: id, fixedKey: choosing(p.rc.Query(rx.Untracked(), fixedKey), id, amount)})
 }
 
@@ -297,6 +288,12 @@ func (p *page) slider(ctx context.Context, id string, stops int) h.Node {
 			return design.FullAmount(list[min(max(i, 0), len(list)-1)])
 		},
 		Says: func(t *rx.Track) []design.Sentence {
+			// Do not show the baseline split's sentence for a dragged stop before Trial answers.
+			if _, loaded := p.trial.loaded(t); !loaded {
+				if _, list, nowIdx := p.stopList(t); len(list) > 1 && int(p.trial.stop.Get(t)) != nowIdx {
+					return []design.Sentence{design.Say("web.allocate.part.working")}
+				}
+			}
 			s, now := p.shown(t), place(t)
 			return append([]design.Sentence{reason(ctx, s, now)}, does(now)...)
 		},
