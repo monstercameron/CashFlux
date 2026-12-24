@@ -213,7 +213,8 @@ func (s *Sync) exportForScope(scope conflictcheckpoint.Scope) ([]byte, error) {
 }
 
 // rpcTransport implements syncengine.Transport via serverlink.Calls through connection.Door.
-// Viewers (CanEdit() == false) may read remote changes but never publish to the server.
+// Already-allowed changes saved earlier by an editor are still sent even if a viewer becomes active
+// before sync runs; viewers cannot make new edits and PutSnapshot remains editor-only.
 type rpcTransport struct{ s *Sync }
 
 func (t rpcTransport) who() (connection.Who, error) {
@@ -225,9 +226,6 @@ func (t rpcTransport) who() (connection.Who, error) {
 }
 
 func (t rpcTransport) AppendChanges(ctx context.Context, req backendrpc.AppendChangesRequest) (backendrpc.AppendChangesResponse, error) {
-	if !t.s.canEdit() {
-		return backendrpc.AppendChangesResponse{}, kernel.ErrForbidden
-	}
 	who, err := t.who()
 	if err != nil {
 		return backendrpc.AppendChangesResponse{}, err
@@ -374,7 +372,7 @@ func (l localAdapter) apply(fn func() error) error {
 	}
 	ctx := context.Background()
 	waiting := func() bool {
-		return l.s.canEdit() && l.s.unsent.Waits(l.scope)
+		return l.s.unsent.Waits(l.scope)
 	}
 	if l.s.o.Household != nil {
 		run := func() error {
@@ -408,14 +406,12 @@ func (l localAdapter) apply(fn func() error) error {
 		return syncengine.ErrLocalWaiting
 	}
 	// Check if a local edit happened in the fallback store since the last capture.
-	if l.s.canEdit() {
-		l.s.mu.Lock()
-		prev := l.s.fallbackCur
-		l.s.mu.Unlock()
-		if cur, err := l.s.o.App.Store().ChangeCursor(); err == nil && cur != prev {
-			if _, ch, cErr := l.s.o.App.Store().ChangesSince(prev); cErr != nil || len(appstate.ChangesForOthers(ch)) > 0 {
-				return syncengine.ErrLocalWaiting
-			}
+	l.s.mu.Lock()
+	prev := l.s.fallbackCur
+	l.s.mu.Unlock()
+	if cur, err := l.s.o.App.Store().ChangeCursor(); err == nil && cur != prev {
+		if _, ch, cErr := l.s.o.App.Store().ChangesSince(prev); cErr != nil || len(appstate.ChangesForOthers(ch)) > 0 {
+			return syncengine.ErrLocalWaiting
 		}
 	}
 	if err := fn(); err != nil {
@@ -616,6 +612,10 @@ func buildConflict(stored syncengine.StoredConflict) (settings.Conflict, error) 
 		}
 	}
 
+	sameDecimals := func(code string) bool {
+		return localDS.Settings.TwoDecimals.Decimals(code) == serverDS.Settings.TwoDecimals.Decimals(code)
+	}
+
 	diffs = append(diffs, diffTyped("account", localDS.Accounts, serverDS.Accounts,
 		func(a domain.Account) string { return a.ID },
 		func(a domain.Account) string { return cmp.Or(a.Name, a.ID) },
@@ -623,6 +623,9 @@ func buildConflict(stored syncengine.StoredConflict) (settings.Conflict, error) 
 			if l.OpeningBalance != r.OpeningBalance {
 				lh := normMoney(l.OpeningBalance, cmp.Or(l.Currency, baseCur))
 				rh := normMoney(r.OpeningBalance, cmp.Or(r.Currency, baseCur))
+				if !sameDecimals(lh.Currency) || !sameDecimals(rh.Currency) {
+					return nil, nil
+				}
 				return &lh, &rh
 			}
 			return nil, nil
@@ -638,6 +641,9 @@ func buildConflict(stored syncengine.StoredConflict) (settings.Conflict, error) 
 			lh := money.New(l.Amount.Amount, lCur)
 			rh := money.New(r.Amount.Amount, rCur)
 			if lh != rh {
+				if !sameDecimals(lh.Currency) || !sameDecimals(rh.Currency) {
+					return nil, nil
+				}
 				return &lh, &rh
 			}
 			return nil, nil
@@ -651,6 +657,9 @@ func buildConflict(stored syncengine.StoredConflict) (settings.Conflict, error) 
 			if l.Limit != r.Limit {
 				lh := normMoney(l.Limit, baseCur)
 				rh := normMoney(r.Limit, baseCur)
+				if !sameDecimals(lh.Currency) || !sameDecimals(rh.Currency) {
+					return nil, nil
+				}
 				return &lh, &rh
 			}
 			return nil, nil
@@ -664,11 +673,17 @@ func buildConflict(stored syncengine.StoredConflict) (settings.Conflict, error) 
 			if l.TargetAmount != r.TargetAmount {
 				lh := normMoney(l.TargetAmount, baseCur)
 				rh := normMoney(r.TargetAmount, baseCur)
+				if !sameDecimals(lh.Currency) || !sameDecimals(rh.Currency) {
+					return nil, nil
+				}
 				return &lh, &rh
 			}
 			if l.CurrentAmount != r.CurrentAmount {
 				lh := normMoney(l.CurrentAmount, baseCur)
 				rh := normMoney(r.CurrentAmount, baseCur)
+				if !sameDecimals(lh.Currency) || !sameDecimals(rh.Currency) {
+					return nil, nil
+				}
 				return &lh, &rh
 			}
 			return nil, nil

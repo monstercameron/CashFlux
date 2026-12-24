@@ -477,11 +477,55 @@ func (h r2LateHousehold) ApplySync(ctx context.Context, expectedBookID string, c
 	return (*h.dev).ApplySync(ctx, expectedBookID, checkWaiting, apply)
 }
 
+type r2FaultDrawer struct {
+	base    device.Drawer
+	mu      sync.Mutex
+	failGet func(name string) error
+	failSet func(values map[string]string) error
+}
+
+func (d *r2FaultDrawer) setFailGet(fn func(name string) error) {
+	d.mu.Lock()
+	d.failGet = fn
+	d.mu.Unlock()
+}
+
+func (d *r2FaultDrawer) setFailSet(fn func(values map[string]string) error) {
+	d.mu.Lock()
+	d.failSet = fn
+	d.mu.Unlock()
+}
+
+func (d *r2FaultDrawer) Get(name string) (string, error) {
+	d.mu.Lock()
+	fn := d.failGet
+	d.mu.Unlock()
+	if fn != nil {
+		if err := fn(name); err != nil {
+			return "", err
+		}
+	}
+	return d.base.Get(name)
+}
+
+func (d *r2FaultDrawer) Set(values map[string]string) error {
+	d.mu.Lock()
+	fn := d.failSet
+	d.mu.Unlock()
+	if fn != nil {
+		if err := fn(values); err != nil {
+			return err
+		}
+	}
+	return d.base.Set(values)
+}
+
 type r2Device struct {
 	t      *testing.T
 	devID  string
 	app    *appstate.App
 	disk   *r2Disk
+	drawer *r2FaultDrawer
 	ck     *r2ConnKeeper
 	jar    *cookiejar.Jar
 	caller *r2Caller
@@ -497,6 +541,7 @@ type r2BootOpts struct {
 	disk        *r2Disk
 	ck          *r2ConnKeeper
 	jar         *cookiejar.Jar
+	canEdit     *atomic.Bool
 	autoSync    bool // when true, After schedules real background runs
 	startLocked bool // when true, simulate restart with locked disk before keeper.Open
 	setPasscode bool // when true, initialize a fresh passcode on the lock
@@ -603,17 +648,24 @@ func bootR2Device(t *testing.T, ctx context.Context, srv *r2Server, devID string
 		}
 	}
 
+	drawer := &r2FaultDrawer{base: place}
+	var canEditFn func() bool
+	if opts.canEdit != nil {
+		canEditFn = opts.canEdit.Load
+	}
+
 	// Build websync BEFORE keeper.Open, matching main.go's exact startup order.
 	syncer = websync.New(websync.Options{
 		App:         app,
 		Tab:         tab,
-		Drawer:      place,
+		Drawer:      drawer,
 		Lock:        lck,
 		Cipher:      r2Cipher{},
 		Copies:      r2LateCopies{dev: &dev},
 		Household:   r2LateHousehold{dev: &dev},
 		Save:        keeper.Save,
 		Alone:       keeper.Alone,
+		CanEdit:     canEditFn,
 		AllowUpload: true,
 		DeviceID:    devID,
 		After:       afterFn,
@@ -621,7 +673,7 @@ func bootR2Device(t *testing.T, ctx context.Context, srv *r2Server, devID string
 	t.Cleanup(syncer.Close)
 
 	dev = device.New(app, device.Options{
-		Drawer:     place,
+		Drawer:     drawer,
 		Lock:       lck,
 		Sync:       syncer,
 		KeepUnsent: syncer.KeepUnsent,
@@ -646,7 +698,7 @@ func bootR2Device(t *testing.T, ctx context.Context, srv *r2Server, devID string
 	}
 
 	return &r2Device{
-		t: t, devID: devID, app: app, disk: disk, ck: ck, jar: jar,
+		t: t, devID: devID, app: app, disk: disk, drawer: drawer, ck: ck, jar: jar,
 		caller: caller, place: place, keeper: keeper, lck: lck, dev: dev, tab: tab, syncer: syncer,
 	}
 }
