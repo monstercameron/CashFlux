@@ -1,3 +1,10 @@
+## 2026-12-23 — Cloud prices only when somebody can subscribe
+
+Plans, Settings and the upgrade sheet named $34.99, $3.99 and a 14-day trial to everybody, although no server takes a payment yet (#638, #639, #640). The answer was there already: `/v1/version` says whether billing is on and which payment providers are ready, and the app read both without using them. `backendauth.BillingFor` is now the one rule for all three places. The texts stay in the catalog, so the offer comes back by itself when a server can sell.
+
+A provider counted as ready with its key alone, so a server with a Stripe key and no price would have shown prices and then failed at the checkout. It is named only when it has a price.
+
+Not changed: an ended subscription still cannot be started again while a trial is on record (#639), and the trial is still not part of the checkout (#638). Both have to be settled before billing is switched on.
 
 
 Tests: a real captured journal (edit, add, add-then-delete, delete, new account, app and settings key-values) against the dated sample, the rich minimal fixture and a directly marshalled schema-0 checkpoint (orphan transfer receipt, both device AI keys) produces byte-identical exports through both paths, and the device keys survive; invalid records fail both; a consumed handle refuses to replay or load. Native, 13k transactions: the replay step allocates 193 MB instead of 246 MB, and the whole hydrate's sampled peak in-use heap dropped from 76–84 MB to about 35 MB. The remaining cost is the scratch SQLite store, its snapshot and the indented export that hydration parses again; avoiding those would mean replaying straight into the live store, which changes when migrations run on replayed rows, so it is left as a recommendation.

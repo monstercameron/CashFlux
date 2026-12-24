@@ -439,8 +439,9 @@ func Insights() ui.Node {
 		currentStart := len(msgs)
 		for i, t := range hist {
 			// After switching to Aggregates-only, omit earlier non-aggregate turns
-			// so prior Full-detail answers are not re-sent to the provider.
-			if tier == aicontext.TierAggregatesOnly && i < len(hist)-1 && t.tier != aicontext.TierAggregatesOnly {
+			// and on-device answer pairs (localqa / affordability card) so neither
+			// prior Full-detail answers nor device-local record details are sent.
+			if tier == aicontext.TierAggregatesOnly && i < len(hist)-1 && (t.onDevice || t.tier != aicontext.TierAggregatesOnly) {
 				continue
 			}
 			role := ai.RoleUser
@@ -868,8 +869,8 @@ func Insights() ui.Node {
 		// The device answers first, for everybody. What it can answer goes to no service.
 		if role, says, answered := deviceAnswer(text); answered {
 			hist := append(append([]chatTurn{}, turns.Get()...),
-				chatTurn{ID: id.New(), Role: "user", Text: text, tier: tier},
-				chatTurn{ID: id.New(), Role: role, Text: says, tier: tier},
+				chatTurn{ID: id.New(), Role: "user", Text: text, tier: tier, onDevice: true},
+				chatTurn{ID: id.New(), Role: role, Text: says, tier: tier, onDevice: true},
 			)
 			turns.Set(hist)
 			setComposer("")
@@ -965,12 +966,19 @@ func Insights() ui.Node {
 		hist := make([]chatTurn, 0, len(kept))
 		for i, m := range kept {
 			turn := chatTurn{ID: m.ID, Role: m.Role, Text: m.Text, tier: tier}
-			// Everything before the edit keeps its own accounting, sources, and
-			// attached context; only the reworded turn starts clean.
+			// Everything before the edit keeps its own accounting, sources,
+			// attached context, and on-device marker; the reworded turn keeps
+			// its attached context only when the active tier is Full detail.
 			if i < len(kept)-1 && i < len(cur) {
-				turn.Usage, turn.Sources, turn.Feedback, turn.attachedContext, turn.tier = cur[i].Usage, cur[i].Sources, cur[i].Feedback, cur[i].attachedContext, cur[i].tier
-			} else if tier == aicontext.TierAggregatesOnly && i < len(cur) && cur[i].tier == "" {
-				turn.Text = stripLegacyFlagContext(turn.Text)
+				turn.Usage, turn.Sources, turn.Feedback, turn.attachedContext, turn.onDevice, turn.tier = cur[i].Usage, cur[i].Sources, cur[i].Feedback, cur[i].attachedContext, cur[i].onDevice, cur[i].tier
+			} else if i < len(cur) {
+				if tier == aicontext.TierAggregatesOnly {
+					if cur[i].tier == "" {
+						turn.Text = stripLegacyFlagContext(turn.Text)
+					}
+				} else {
+					turn.attachedContext = cur[i].attachedContext
+				}
 			}
 			hist = append(hist, turn)
 		}
@@ -1794,7 +1802,7 @@ func Insights() ui.Node {
 	shareChars := len(sharePersona) + len(aiCtx.Line()) + shareMeta.catNamesLen + shareCfLen + len(shareMem)
 	shareTurns := 0
 	for _, t := range turns.Get() {
-		if aggOnly && t.tier != aicontext.TierAggregatesOnly {
+		if aggOnly && (t.onDevice || t.tier != aicontext.TierAggregatesOnly) {
 			continue
 		}
 		shareTurns++
@@ -2353,7 +2361,11 @@ type chatTurn struct {
 	// attachedContext holds the formatted flagged-activity details for a user
 	// turn, separate from Text so buildMessages includes it only in Full detail.
 	attachedContext string
-	tier            aicontext.ConversationTier
+	// onDevice marks turns answered locally on the device (localqa or
+	// affordability card) so Aggregates-only requests and share previews omit
+	// the pair regardless of the active privacy tier.
+	onDevice bool
+	tier     aicontext.ConversationTier
 }
 
 // formatFlagContext formats attached flagged-activity bubbles into a context

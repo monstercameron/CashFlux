@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"strconv"
 	"strings"
+	"syscall/js"
 	"testing"
 	"time"
 
@@ -338,6 +339,33 @@ func readShareEstTokens(t *testing.T, f *render.Fixture) int {
 	return 0
 }
 
+func stubComposerFocus(t *testing.T, composer js.Value) {
+	t.Helper()
+	focus := js.FuncOf(func(js.Value, []js.Value) any { return nil })
+	composer.Set("focus", focus)
+	t.Cleanup(focus.Release)
+}
+
+func ensurePrivacyTier(t *testing.T, f *render.Fixture, want aicontext.ConversationTier) {
+	t.Helper()
+	wantLabel := uistate.T("insights.privacyFull")
+	if want == aicontext.TierAggregatesOnly {
+		wantLabel = uistate.T("insights.privacyAggregates")
+	}
+	badge := byTestID(f, "button", "assistant-privacy-badge")
+	if badge == nil {
+		t.Fatal("assistant-privacy-badge not found")
+	}
+	if !strings.Contains(badge.Text(), wantLabel) {
+		badge.Click()
+		f.Stabilize()
+	}
+	badge = byTestID(f, "button", "assistant-privacy-badge")
+	if badge == nil || !strings.Contains(badge.Text(), wantLabel) {
+		t.Fatalf("privacy badge = %v, want %q", badge, wantLabel)
+	}
+}
+
 func TestInsightsAggregatesOnlyFlaggedContextResendEditAndRestored(t *testing.T) {
 	t.Run("a_discuss_and_send_in_aggregates_only", func(t *testing.T) {
 		stubBudgetRowBrowser(t)
@@ -346,6 +374,8 @@ func TestInsightsAggregatesOnlyFlaggedContextResendEditAndRestored(t *testing.T)
 		t.Cleanup(func() { uistate.PersistDefaultPrivacyTier(prev) })
 
 		app, f, composer, callbacks := setupInsightsLifecycle(t)
+		stubComposerFocus(t, composer)
+		ensurePrivacyTier(t, f, aicontext.TierAggregatesOnly)
 		secrets := seedFlaggedDuplicate(t, app)
 		attachFlaggedDiscuss(t, f)
 
@@ -369,7 +399,9 @@ func TestInsightsAggregatesOnlyFlaggedContextResendEditAndRestored(t *testing.T)
 		uistate.PersistDefaultPrivacyTier(aicontext.TierAggregatesOnly)
 		t.Cleanup(func() { uistate.PersistDefaultPrivacyTier(prev) })
 
-		app, f, _, callbacks := setupInsightsLifecycle(t)
+		app, f, composer, callbacks := setupInsightsLifecycle(t)
+		stubComposerFocus(t, composer)
+		ensurePrivacyTier(t, f, aicontext.TierAggregatesOnly)
 		secrets := seedFlaggedDuplicate(t, app)
 		attachFlaggedDiscuss(t, f)
 
@@ -391,14 +423,15 @@ func TestInsightsAggregatesOnlyFlaggedContextResendEditAndRestored(t *testing.T)
 		t.Cleanup(func() { uistate.PersistDefaultPrivacyTier(prev) })
 
 		app, f, composer, callbacks := setupInsightsLifecycle(t)
+		stubComposerFocus(t, composer)
+		ensurePrivacyTier(t, f, aicontext.TierFull)
 		secrets := seedFlaggedDuplicate(t, app)
 		attachFlaggedDiscuss(t, f)
 
 		if byTestID(f, "span", "assistant-ctx-aggregates-notice") != nil {
 			t.Fatal("Aggregates-only notice must not render in Full detail")
 		}
-		byTestID(f, "button", "assistant-privacy-badge").Click()
-		f.Stabilize()
+		ensurePrivacyTier(t, f, aicontext.TierAggregatesOnly)
 		if byTestID(f, "span", "assistant-ctx-aggregates-notice") == nil {
 			t.Fatal("Aggregates-only notice did not appear after switching tier")
 		}
@@ -419,6 +452,8 @@ func TestInsightsAggregatesOnlyFlaggedContextResendEditAndRestored(t *testing.T)
 		t.Cleanup(func() { uistate.PersistDefaultPrivacyTier(prev) })
 
 		app, f, composer, callbacks := setupInsightsLifecycle(t)
+		stubComposerFocus(t, composer)
+		ensurePrivacyTier(t, f, aicontext.TierFull)
 		secrets := seedFlaggedDuplicate(t, app)
 		attachFlaggedDiscuss(t, f)
 
@@ -434,8 +469,7 @@ func TestInsightsAggregatesOnlyFlaggedContextResendEditAndRestored(t *testing.T)
 		(*callbacks)[first].result(ai.Message{Role: ai.RoleAssistant, Content: "Duplicate at SECRET-FLAG-CLINIC for $187.45."}, ai.Usage{PromptTokens: 4, CompletionTokens: 3, TotalTokens: 7})
 		waitForInsightsIdle(t, f)
 
-		byTestID(f, "button", "assistant-privacy-badge").Click()
-		f.Stabilize()
+		ensurePrivacyTier(t, f, aicontext.TierAggregatesOnly)
 
 		start := len(*callbacks)
 		clickInsightsRetry(t, f)
@@ -454,6 +488,8 @@ func TestInsightsAggregatesOnlyFlaggedContextResendEditAndRestored(t *testing.T)
 		t.Cleanup(func() { uistate.PersistDefaultPrivacyTier(prev) })
 
 		app, f, composer, callbacks := setupInsightsLifecycle(t)
+		stubComposerFocus(t, composer)
+		ensurePrivacyTier(t, f, aicontext.TierFull)
 		secrets := seedFlaggedDuplicate(t, app)
 		attachFlaggedDiscuss(t, f)
 
@@ -462,8 +498,7 @@ func TestInsightsAggregatesOnlyFlaggedContextResendEditAndRestored(t *testing.T)
 		(*callbacks)[first].result(ai.Message{Role: ai.RoleAssistant, Content: "Saw SECRET-FLAG-CLINIC $187.45."}, ai.Usage{PromptTokens: 4, CompletionTokens: 3, TotalTokens: 7})
 		waitForInsightsIdle(t, f)
 
-		byTestID(f, "button", "assistant-privacy-badge").Click()
-		f.Stabilize()
+		ensurePrivacyTier(t, f, aicontext.TierAggregatesOnly)
 
 		editBtn := byTestID(f, "button", "assistant-edit-msg")
 		if editBtn == nil {
@@ -491,12 +526,52 @@ func TestInsightsAggregatesOnlyFlaggedContextResendEditAndRestored(t *testing.T)
 		}
 	})
 
-	t.Run("f_restored_conversation_without_tier_in_aggregates_only", func(t *testing.T) {
+	t.Run("e2_edit_resend_in_full_detail_keeps_attached_flag", func(t *testing.T) {
 		stubBudgetRowBrowser(t)
 		prev := uistate.DefaultPrivacyTier()
-		uistate.PersistDefaultPrivacyTier(aicontext.TierAggregatesOnly)
+		uistate.PersistDefaultPrivacyTier(aicontext.TierFull)
 		t.Cleanup(func() { uistate.PersistDefaultPrivacyTier(prev) })
 
+		app, f, composer, callbacks := setupInsightsLifecycle(t)
+		stubComposerFocus(t, composer)
+		ensurePrivacyTier(t, f, aicontext.TierFull)
+		secrets := seedFlaggedDuplicate(t, app)
+		attachFlaggedDiscuss(t, f)
+
+		first := submitInsightsLifecycleTurn(t, f, composer, "Review my outflow", callbacks)
+		waitForInsightsCallbackCount(t, f, callbacks, first+1)
+		(*callbacks)[first].result(ai.Message{Role: ai.RoleAssistant, Content: "Initial review."}, ai.Usage{PromptTokens: 4, CompletionTokens: 3, TotalTokens: 7})
+		waitForInsightsIdle(t, f)
+
+		editBtn := byTestID(f, "button", "assistant-edit-msg")
+		if editBtn == nil {
+			t.Fatal("assistant-edit-msg button not found")
+		}
+		editBtn.Click()
+		f.Stabilize()
+
+		editInput := byTestID(f, "textarea", "assistant-edit-input")
+		if editInput == nil {
+			t.Fatal("assistant-edit-input textarea not found")
+		}
+		editInput.Input("Review my outflow again")
+		f.Stabilize()
+
+		start := len(*callbacks)
+		byTestID(f, "button", "assistant-edit-send").Click()
+		waitForInsightsCallbackCount(t, f, callbacks, start+1)
+		editPayload := joinedOutgoingMessages((*callbacks)[start].messages)
+		for _, s := range secrets {
+			if !strings.Contains(editPayload, s) {
+				t.Fatalf("Full-detail editAndResend dropped attached flag %q:\n%s", s, editPayload)
+			}
+		}
+		if !strings.Contains(editPayload, "Review my outflow again") {
+			t.Fatalf("Full-detail editAndResend missing reworded text:\n%s", editPayload)
+		}
+	})
+
+	t.Run("f_restored_conversation_without_tier_in_aggregates_only", func(t *testing.T) {
 		now := time.Now().UTC()
 		dupDate := time.Date(now.Year(), now.Month(), now.Day(), 12, 0, 0, 0, time.UTC).AddDate(0, 0, -2)
 		dateStr := dupDate.Format("2006-01-02")
@@ -517,7 +592,8 @@ func TestInsightsAggregatesOnlyFlaggedContextResendEditAndRestored(t *testing.T)
 		// 1. Asking a new question in a restored untiered thread must omit prior untiered turns.
 		t.Run("new_ask", func(t *testing.T) {
 			_, f, composer, callbacks := setupInsightsLifecycle(t, restored)
-			f.Stabilize()
+			stubComposerFocus(t, composer)
+			ensurePrivacyTier(t, f, aicontext.TierAggregatesOnly)
 			askIdx := submitInsightsLifecycleTurn(t, f, composer, "What is my savings rate?", callbacks)
 			waitForInsightsCallbackCount(t, f, callbacks, askIdx+1)
 			askPayload := joinedOutgoingMessages((*callbacks)[askIdx].messages)
@@ -529,8 +605,9 @@ func TestInsightsAggregatesOnlyFlaggedContextResendEditAndRestored(t *testing.T)
 
 		// 2. Clicking Ask again on a restored legacy folded-context turn must strip the legacy preamble.
 		t.Run("resend_legacy", func(t *testing.T) {
-			_, f2, _, callbacks2 := setupInsightsLifecycle(t, restored)
-			f2.Stabilize()
+			_, f2, composer2, callbacks2 := setupInsightsLifecycle(t, restored)
+			stubComposerFocus(t, composer2)
+			ensurePrivacyTier(t, f2, aicontext.TierAggregatesOnly)
 			start := len(*callbacks2)
 			clickInsightsRetry(t, f2)
 			waitForInsightsCallbackCount(t, f2, callbacks2, start+1)
@@ -549,7 +626,9 @@ func TestInsightsSharePreviewAndStartersMatchAggregatesOnly(t *testing.T) {
 	uistate.PersistDefaultPrivacyTier(aicontext.TierFull)
 	t.Cleanup(func() { uistate.PersistDefaultPrivacyTier(prev) })
 
-	app, f, _, _ := setupInsightsLifecycle(t)
+	app, f, composer, _ := setupInsightsLifecycle(t)
+	stubComposerFocus(t, composer)
+	ensurePrivacyTier(t, f, aicontext.TierFull)
 	secrets := seedFlaggedDuplicate(t, app)
 	f.Stabilize()
 
@@ -569,8 +648,7 @@ func TestInsightsSharePreviewAndStartersMatchAggregatesOnly(t *testing.T) {
 
 	// Switching to Aggregates-only removes attached flag context from the share estimate,
 	// and starter chips must not include payee, charge amount, budget name, or goal name.
-	byTestID(f, "button", "assistant-privacy-badge").Click()
-	f.Stabilize()
+	ensurePrivacyTier(t, f, aicontext.TierAggregatesOnly)
 	withFlagAggTokens := readShareEstTokens(t, f)
 	byTestID(f, "button", "assistant-ctx-remove").Click()
 	f.Stabilize()
@@ -596,5 +674,151 @@ func TestInsightsSharePreviewAndStartersMatchAggregatesOnly(t *testing.T) {
 		if strings.Contains(starterText.String(), secret) {
 			t.Fatalf("Aggregates-only starter chips leaked %q:\n%s", secret, starterText.String())
 		}
+	}
+}
+
+func TestInsightsAggregatesOnlyOmitsOnDeviceAnswersAndShareCount(t *testing.T) {
+	stubBudgetRowBrowser(t)
+	prev := uistate.DefaultPrivacyTier()
+	uistate.PersistDefaultPrivacyTier(aicontext.TierAggregatesOnly)
+	t.Cleanup(func() { uistate.PersistDefaultPrivacyTier(prev) })
+
+	app, f, composer, callbacks := setupInsightsLifecycle(t)
+	stubComposerFocus(t, composer)
+	ensurePrivacyTier(t, f, aicontext.TierAggregatesOnly)
+
+	now := time.Now().UTC()
+	txnDate := time.Date(now.Year(), now.Month(), now.Day(), 12, 0, 0, 0, time.UTC)
+	if err := app.PutAccount(domain.Account{
+		ID: "acct-local", Name: "Local Checking", Currency: "USD",
+		Class: domain.ClassAsset, Type: domain.TypeChecking,
+		OpeningBalance: money.New(500000, "USD"),
+		OwnerID:        domain.GroupOwnerID, Scope: domain.ScopeShared,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.PutCategory(domain.Category{
+		ID: "cat-local", Name: "Medical", Kind: domain.KindExpense,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.PutCategory(domain.Category{
+		ID: "cat-other", Name: "Other", Kind: domain.KindExpense,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.PutBudget(domain.Budget{
+		ID: "bud-local", Name: "Secret Local Budget", CategoryID: "cat-local",
+		Period: domain.PeriodMonthly, Limit: money.New(20000, "USD"),
+		OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.PutGoal(domain.Goal{
+		ID: "goal-local", Name: "Secret Local Goal",
+		TargetAmount: money.New(200000, "USD"), CurrentAmount: money.New(50000, "USD"),
+		TargetDate: now.AddDate(0, 0, 20),
+		OwnerID:    domain.GroupOwnerID, Scope: domain.ScopeShared,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.PutTransaction(domain.Transaction{
+		ID: "txn-local-1", AccountID: "acct-local", CategoryID: "cat-local",
+		Payee: "SECRET-LOCAL-CLINIC", Desc: "SECRET-LOCAL-CLINIC",
+		Date: txnDate, Amount: money.New(-34567, "USD"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.PutTransaction(domain.Transaction{
+		ID: "txn-local-2", AccountID: "acct-local", CategoryID: "cat-other",
+		Payee: "SECRET-SMALL-SHOP", Desc: "SECRET-SMALL-SHOP",
+		Date: txnDate.Add(-time.Hour), Amount: money.New(-1234, "USD"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	uistate.BumpDataRevision()
+	f.Stabilize()
+
+	byTestID(f, "button", "assistant-settings-toggle").Click()
+	f.Stabilize()
+	byTestID(f, "button", "assistant-share-chip").Click()
+	f.Stabilize()
+	baseTokens := readShareEstTokens(t, f)
+
+	localChecks := []struct {
+		prompt string
+		want   []string
+	}{
+		{prompt: "show my recent transactions", want: []string{"SECRET-LOCAL-CLINIC", "345.67"}},
+		{prompt: "biggest expense", want: []string{"SECRET-LOCAL-CLINIC", "345.67"}},
+		{prompt: "goal progress", want: []string{"Secret Local Goal"}},
+		{prompt: "am I over budget", want: []string{"Secret Local Budget"}},
+		{prompt: "Can I afford $500?", want: []string{"500"}},
+	}
+	for i, tc := range localChecks {
+		wantMsgs := (i + 1) * 2
+		composer.Set("value", tc.prompt)
+		byTestID(f, "button", "assistant-send").Click()
+		deadline := time.Now().Add(2 * time.Second)
+		var conv domain.Conversation
+		for time.Now().Before(deadline) {
+			f.Stabilize()
+			if len(*callbacks) != 0 {
+				t.Fatalf("on-device question %q called AI provider (%d callbacks)", tc.prompt, len(*callbacks))
+			}
+			if cs := app.Conversations(); len(cs) > 0 && len(cs[0].Messages) >= wantMsgs {
+				conv = cs[0]
+				break
+			}
+			time.Sleep(time.Millisecond)
+		}
+		if len(*callbacks) != 0 {
+			t.Fatalf("on-device question %q called AI provider (%d callbacks)", tc.prompt, len(*callbacks))
+		}
+		if len(conv.Messages) != wantMsgs {
+			t.Fatalf("after on-device question %q, conversation had %d messages, want %d", tc.prompt, len(conv.Messages), wantMsgs)
+		}
+		answer := conv.Messages[wantMsgs-1].Text
+		for _, expected := range tc.want {
+			if !strings.Contains(answer, expected) {
+				t.Fatalf("on-device answer for %q did not include %q; got:\n%s", tc.prompt, expected, answer)
+			}
+		}
+	}
+
+	// Share preview in Aggregates-only must exclude all on-device pairs.
+	if got := readShareEstTokens(t, f); got != baseTokens {
+		t.Fatalf("Aggregates-only share token estimate changed after on-device turns: base=%d got=%d", baseTokens, got)
+	}
+	if panel := byTestID(f, "div", "assistant-share-panel"); panel != nil && strings.Contains(panel.Text(), "10 ") {
+		t.Fatalf("Aggregates-only share panel counted on-device turns: %s", panel.Text())
+	}
+
+	// Now ask a question that goes to the AI provider.
+	idx := submitInsightsLifecycleTurn(t, f, composer, "How is my savings rate?", callbacks)
+	waitForInsightsCallbackCount(t, f, callbacks, idx+1)
+	payload := joinedOutgoingMessages((*callbacks)[idx].messages)
+
+	forbidden := []string{
+		"SECRET-LOCAL-CLINIC",
+		"SECRET-SMALL-SHOP",
+		"345.67",
+		"12.34",
+		"145.67",
+		"500.00",
+		"Secret Local Goal",
+		"Secret Local Budget",
+		"show my recent transactions",
+		"biggest expense",
+		"goal progress",
+		"am I over budget",
+		"Can I afford $500?",
+	}
+	assertNoFlagSecrets(t, "Aggregates-only request after on-device answers", payload, forbidden)
+	if !strings.Contains(payload, "358.01") {
+		t.Fatalf("Aggregates-only request omitted monthly spending total $358.01:\n%s", payload)
+	}
+	if !strings.Contains(payload, "How is my savings rate?") {
+		t.Fatalf("AI question missing from outgoing request:\n%s", payload)
 	}
 }

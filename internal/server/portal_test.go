@@ -16,7 +16,7 @@ import (
 func TestMeEndpointReturnsScopedAccount(t *testing.T) {
 	store := openTestStore(t)
 	now := time.Now().UTC()
-	cfg := Config{AuthMode: "oauth", MasterKey: "0123456789abcdef0123456789abcdef", Billing: true, StripeSecretKey: "sk_test"}
+	cfg := Config{AuthMode: "oauth", MasterKey: "0123456789abcdef0123456789abcdef", Billing: true, StripeSecretKey: "sk_test", StripePriceAnnual: "price_annual"}
 	if err := store.UpsertUser(User{ID: "github:1", Provider: "github", Subject: "1", CreatedAt: now}); err != nil {
 		t.Fatalf("UpsertUser: %v", err)
 	}

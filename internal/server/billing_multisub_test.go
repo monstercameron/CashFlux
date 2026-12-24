@@ -128,7 +128,7 @@ func TestEarlierStripeSubscriptionNeverOverwritesNewerInEveryOrder(t *testing.T)
 
 		for _, withAPI := range []bool{false, true} {
 			mode := "webhook_only"
-			cfg := Config{AuthMode: "token", Billing: true, StripeWebhookSecret: "whsec_test", Metrics: NewMetrics()}
+			cfg := Config{AuthMode: "token", DevMode: true, Billing: true, StripeWebhookSecret: "whsec_test", Metrics: NewMetrics()}
 			if withAPI {
 				mode = "with_stripe_api"
 				cfg.StripeSecretKey = "sk_test"
@@ -174,6 +174,7 @@ func TestEarlierStripeSubscriptionNeverOverwritesNewerInEveryOrder(t *testing.T)
 		}
 		cfg := Config{
 			AuthMode:            "token",
+			DevMode:             true,
 			Billing:             true,
 			StripeWebhookSecret: "whsec_test",
 			StripeSecretKey:     "sk_test",
@@ -219,6 +220,7 @@ func TestEarlierStripeSubscriptionNeverOverwritesNewerInEveryOrder(t *testing.T)
 		}
 		cfg := Config{
 			AuthMode:            "token",
+			DevMode:             true,
 			Billing:             true,
 			StripeWebhookSecret: "whsec_test",
 			StripeSecretKey:     "sk_test",
@@ -270,6 +272,7 @@ func TestEarlierStripeSubscriptionNeverOverwritesNewerInEveryOrder(t *testing.T)
 		}
 		cfg := Config{
 			AuthMode:            "token",
+			DevMode:             true,
 			Billing:             true,
 			StripeWebhookSecret: "whsec_test",
 			StripeSecretKey:     "sk_test",
@@ -295,10 +298,10 @@ func TestEarlierStripeSubscriptionNeverOverwritesNewerInEveryOrder(t *testing.T)
 		if rr := send(ev2); rr.Code != http.StatusNoContent {
 			t.Fatalf("retried webhook = %d body %q", rr.Code, rr.Body.String())
 		}
-	got, ok, err := store.GetSubscription("u1")
-	if err != nil || !ok || got.ProviderSubscription != "sub_2" || got.Status != "active" {
-		t.Fatalf("after retry = %+v/%v/%v, want sub_2 active", got, ok, err)
-	}
+		got, ok, err := store.GetSubscription("u1")
+		if err != nil || !ok || got.ProviderSubscription != "sub_2" || got.Status != "active" {
+			t.Fatalf("after retry = %+v/%v/%v, want sub_2 active", got, ok, err)
+		}
 	})
 }
 
@@ -365,7 +368,7 @@ func TestStripeEarlierSubFollowUpFixes(t *testing.T) {
 			t.Fatal(err)
 		}
 		cfg := Config{
-			AuthMode: "token", Billing: true,
+			AuthMode: "token", DevMode: true, Billing: true,
 			StripeWebhookSecret: "whsec_test", StripeSecretKey: "sk_test", StripeAPIBaseURL: srv.URL,
 		}
 		h := NewMux(cfg, store)
@@ -429,7 +432,7 @@ func TestStripeEarlierSubFollowUpFixes(t *testing.T) {
 			t.Fatal(err)
 		}
 		cfg := Config{
-			AuthMode: "token", Billing: true,
+			AuthMode: "token", DevMode: true, Billing: true,
 			StripeWebhookSecret: "whsec_test", StripeSecretKey: "sk_test", StripeAPIBaseURL: stripeSrv.URL,
 		}
 		h := NewMux(cfg, store)
@@ -581,7 +584,7 @@ func TestStripeEarlierSubFollowUpFixes(t *testing.T) {
 			t.Fatal(err)
 		}
 		cfg := Config{
-			AuthMode: "token", Billing: true,
+			AuthMode: "token", DevMode: true, Billing: true,
 			StripeWebhookSecret: "whsec_test", StripeSecretKey: "sk_test", StripeAPIBaseURL: srv.URL,
 		}
 		h := NewMux(cfg, store)
@@ -623,7 +626,7 @@ func TestStripeEarlierSubFollowUpFixes(t *testing.T) {
 			}
 		}
 		cfg := Config{
-			AuthMode: "token", Billing: true,
+			AuthMode: "token", DevMode: true, Billing: true,
 			StripeWebhookSecret: "whsec_test", StripeSecretKey: "sk_test", StripeAPIBaseURL: srv.URL,
 		}
 		h := NewMux(cfg, store)

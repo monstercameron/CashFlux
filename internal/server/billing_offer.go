@@ -326,7 +326,7 @@ func isTransientOfferStatus(status int) bool {
 }
 
 func stripeGetPrice(ctx context.Context, cfg Config, priceID string) (stripePriceObject, error) {
-	if !validPayPalResourceID(priceID) {
+	if !validBillingResourceID(priceID) {
 		return stripePriceObject{}, fmt.Errorf("stripe price id %q is invalid", priceID)
 	}
 	baseURL := strings.TrimRight(strings.TrimSpace(cfg.StripeAPIBaseURL), "/")
@@ -429,7 +429,7 @@ func verifyPayPalOffer(ctx context.Context, cfg Config, offer cloudoffer.Offer) 
 		return fmt.Errorf("paypal auth failed while verifying plans: %w", err)
 	}
 	for _, t := range targets {
-		if !validPayPalResourceID(t.id) {
+		if !validBillingResourceID(t.id) {
 			return fmt.Errorf("paypal %s plan id %q is invalid", t.label, t.id)
 		}
 		var plan paypalPlanObject

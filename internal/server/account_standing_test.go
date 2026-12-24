@@ -191,6 +191,7 @@ func TestWhatASuspendedAccountCanDo(t *testing.T) {
 	}
 	cfg := Config{
 		AuthMode:              "token",
+		DevMode:               true,
 		Token:                 "break-glass",
 		SessionKey:            "admin-session-test-key",
 		Billing:               true,

@@ -27,7 +27,7 @@ var healthSurfaceKeys = Catalog{
 	"health.scoreDetail":    "Right now this scores %d out of 100 and counts for %d%% of your overall number.",
 	"health.varChipTitle":   "This factor's live engine variable — usable in any formula or dashboard widget",
 	"health.stepsTitle":     "Where to focus next",
-	"health.privacy":        "Calculated on your device from your own data — never uploaded or shared.",
+	"health.privacy":        "Calculated on your device from your own data.",
 	"health.historyTitle":   "Score history",
 	"health.historyUp":      "Up %d points across your %d monthly readings.",
 	"health.historyDown":    "Down %d points across your %d monthly readings.",

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
+	"github.com/monstercameron/CashFlux/internal/backendauth"
 	"github.com/monstercameron/CashFlux/internal/prefs"
 	"github.com/monstercameron/CashFlux/internal/screens"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
@@ -92,6 +93,12 @@ func CloudConnectionPane() uic.Node {
 	connection := useCloudServer(prefsAtom, setup.Step, !hosted)
 	auth := useCloudAuth(prefsAtom, connection.URL, bump)
 	devices := useCloudDevices(pr, signedIn)
+	subscription := useBillingStatus(pr.ServerURL, effectiveServerToken(pr), signedIn && !pr.BackendDisabled)
+	billing := cloudBillingProps{}
+	if connection.Phase == discoveryOK {
+		billing.Providers = connection.Discovery.PaymentProviders
+	}
+	billing.View = backendauth.BillingFor(connection.Phase == discoveryOK && connection.Discovery.CanCheckout(), signedIn, subscription.Status)
 	facts := cloudFacts{Disabled: pr.BackendDisabled, SignedIn: signedIn, Protected: protected, Hosted: hosted,
 		Setup: setup.Saved, State: status.State, Pending: status.Pending}
 	step := cloudNextStep(facts)
@@ -163,7 +170,7 @@ func CloudConnectionPane() uic.Node {
 		uic.CreateElement(cloudDisclosure, cloudDisclosureProps{Title: uistate.T("cloud1.advanced"), TestID: "cloud-advanced", Body: Fragment(
 			If(!hosted, uic.CreateElement(cloudAction, cloudActionProps{Label: uistate.T("cloud1.changeConnection"), TestID: "cloud-change-connection", OnClick: setup.Start, Disabled: setup.Busy})),
 			If(status.Message != "" && !detailInHero, P(css.Class(tw.FontXS, tw.TextDim), Attr("data-testid", "sync-status-detail"), status.Message)),
-			If(segmentFor(pr) == "commercial", uic.CreateElement(cloudBillingView, cloudBillingProps{SignedIn: signedIn})),
+			If(segmentFor(pr) == "commercial", uic.CreateElement(cloudBillingView, billing)),
 		)}),
 		If(signedIn || !pr.BackendDisabled, uic.CreateElement(cloudDangerView, cloudDangerProps{Household: householdName, Server: serverHost, OnPause: setup.PauseThen, OnDelete: func(done func(error)) { cloudDeleteCopy(pr, workspaceID, setup.PauseThen, done) }})),
 	)

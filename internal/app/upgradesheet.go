@@ -38,6 +38,8 @@ func UpgradeSheet() uic.Node {
 	open := state.UseAtom(upgradeSheetAtomID, false)
 	capturedUpgrade = open
 	upgradeSheetCapture = true
+	pr := uistate.UsePrefs().Get().Normalize()
+	canCheckout := useCheckout(pr.ServerURL, open.Get() && !pr.BackendDisabled).CanCheckout()
 
 	if !open.Get() {
 		return Fragment()
@@ -50,7 +52,6 @@ func UpgradeSheet() uic.Node {
 	})
 	viewPlans := uic.UseEvent(func() { open.Set(false) })
 
-	price := uistate.T("settings.cloudPriceAnnual")
 	return Div(css.Class("upsheet-backdrop"), Attr("role", "dialog"), Attr("aria-modal", "false"),
 		Attr("aria-label", uistate.T("cloud.upgradeTitle")), OnClick(close),
 		Div(css.Class("upsheet"), OnClick(Stop(func() {})),
@@ -60,16 +61,12 @@ func UpgradeSheet() uic.Node {
 				Li(uistate.T("cloud.benefitBackup")),
 				Li(uistate.T("cloud.benefitAI")),
 			),
-			P(css.Class("upsheet-price", tw.FontSemibold), price),
-			// C303: spell out the free-vs-paid boundary + the 14-day trial in plain language,
-			// right next to the price, so the pitch isn't ambiguous about what costs money.
-			P(css.Class("upsheet-boundary", tw.FontXS, tw.TextDim), uistate.T("cloud.upgradeBoundary", price)),
-			P(css.Class("upsheet-trust", tw.FontXS, tw.TextFaint), uistate.T("cloud.upgradeTrust")),
+			uic.CreateElement(upgradeOffer, upgradeOfferProps{Open: canCheckout}),
 			// Name the self-host path too, so onboarding mentions both once (§3.4): the
 			// managed Cloud above, or run your own server with the same app — no lock-in.
 			P(css.Class("upsheet-selfhost", tw.FontXS, tw.TextFaint), uistate.T("cloud.upgradeSelfHost")),
 			Div(css.Class(tw.Flex, tw.ItemsCenter, tw.Gap2, tw.Mt2),
-				Button(css.Class("btn btn-primary"), Type("button"), OnClick(startTrial), uistate.T("cloud.upgradeStart")),
+				If(canCheckout, Button(css.Class("btn btn-primary"), Type("button"), OnClick(startTrial), uistate.T("cloud.upgradeStart"))),
 				Button(css.Class("btn"), Type("button"), OnClick(close), uistate.T("cloud.upgradeLater")),
 			),
 			// R31-reengage: persistent link to the Plans comparison surface so users can
@@ -79,5 +76,22 @@ func UpgradeSheet() uic.Node {
 				uistate.T("plans.backToPlans"),
 			),
 		),
+	)
+}
+
+type upgradeOfferProps struct{ Open bool }
+
+// upgradeOffer names the price and the trial, or says that nobody can subscribe yet.
+func upgradeOffer(p upgradeOfferProps) uic.Node {
+	if !p.Open {
+		return P(css.Class("upsheet-price", tw.FontSemibold), uistate.T("cloud.notOpen"))
+	}
+	price := uistate.T("settings.cloudPriceAnnual")
+	return Fragment(
+		P(css.Class("upsheet-price", tw.FontSemibold), price),
+		// C303: spell out the free-vs-paid boundary + the 14-day trial in plain language,
+		// right next to the price, so the pitch isn't ambiguous about what costs money.
+		P(css.Class("upsheet-boundary", tw.FontXS, tw.TextDim), uistate.T("cloud.upgradeBoundary", price)),
+		P(css.Class("upsheet-trust", tw.FontXS, tw.TextFaint), uistate.T("cloud.upgradeTrust")),
 	)
 }

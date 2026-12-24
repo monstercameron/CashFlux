@@ -145,18 +145,18 @@ func TestStripeCheckoutSessionPaymentStatus(t *testing.T) {
 			wantActive: false,
 		},
 		{
-			name:       "subscription active event without current_period_end gets bounded end date",
+			name:       "subscription active event without period end does not invent a 24-hour cutoff",
 			event:      fmt.Sprintf(`{"id":"evt_sub_noend","type":"customer.subscription.updated","created":%d,"data":{"object":{"id":"sub_1","customer":"cus_1","status":"active","metadata":{"user_id":"u1","plan":"personal_monthly"}}}}`, start.Unix()),
 			wantStatus: "active",
 			wantActive: true,
-			wantEnd:    true,
+			wantEnd:    false,
 		},
 		{
-			name:       "subscription trialing event without trial_end gets bounded end date",
+			name:       "subscription trialing event without trial_end does not invent a 24-hour cutoff",
 			event:      fmt.Sprintf(`{"id":"evt_trial_noend","type":"customer.subscription.updated","created":%d,"data":{"object":{"id":"sub_1","customer":"cus_1","status":"trialing","metadata":{"user_id":"u1","plan":"personal_annual"}}}}`, start.Unix()),
 			wantStatus: "trialing",
 			wantActive: true,
-			wantEnd:    true,
+			wantEnd:    false,
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -297,6 +297,7 @@ func TestStripeCheckoutSessionPaymentStatus(t *testing.T) {
 		}
 		cfg := Config{
 			AuthMode:            "token",
+			DevMode:             true,
 			Billing:             true,
 			StripeWebhookSecret: "whsec_test",
 			StripeSecretKey:     "sk_test",

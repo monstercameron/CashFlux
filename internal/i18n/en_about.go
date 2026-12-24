@@ -14,22 +14,22 @@ var aboutKeys = Catalog{
 	"about.headingVersion":   "Version & changelog",
 
 	// App identity.
-	"about.tagline": "A local-first, household-aware budgeting app. Track spending, set budgets and goals, and see where your money goes — entirely on your device.",
+	"about.tagline": "A local-first, household-aware budgeting app. Track spending, set budgets and goals, and see where your money goes — your data stays on this device by default.",
 
 	// Privacy / local-first statement (C290, C293).
-	"about.privacyLocalFirst": "CashFlux is local-first. Your financial data is stored on this device only — no account is required, and nothing is uploaded anywhere by default.",
-	"about.privacyExport":     "You can export a full backup of your data at any time from Settings → Data. The app works offline; nothing reaches the network unless you explicitly turn on a feature that does.",
-	"about.privacyNoTracking": "CashFlux collects no analytics, no crash reports, and has no ads. There is no user account and no server that sees your transactions.",
+	"about.privacyLocalFirst": "CashFlux is local-first. Your financial data is stored on this device. You need no account, and nothing is uploaded by default. It leaves the device only when you turn on Cloud sync or use an AI feature, and then only what that feature needs.",
+	"about.privacyExport":     "You can export a full backup of your data at any time from Settings → Data. The app works offline. It asks its own site for new versions, and when you enter a server or AI address in Settings it checks that address for availability or models. Nothing about your money is sent unless you turn on Cloud sync or use an AI feature.",
+	"about.privacyNoTracking": "CashFlux collects no analytics and no crash reports, and has no ads.",
 
 	// Cloud-sync disclosure (C291).
-	"about.cloudSyncOff":     "Cloud sync is off by default. When it is turned off, no financial data ever leaves your device.",
-	"about.cloudSyncOn":      "When cloud sync is on (Settings → Cloud), CashFlux sends an encrypted copy of your budget over HTTPS to the server you set up. Your server and credentials are yours — CashFlux runs no shared sync server.",
+	"about.cloudSyncOff":     "Cloud sync is off by default. While cloud sync is off, only AI features can send financial data.",
+	"about.cloudSyncOn":      "When cloud sync is on (Settings → Cloud), CashFlux encrypts your records and attached files on this device before sending them over HTTPS to the server you chose. The server cannot read encrypted records or files; copies synced from older versions without a passcode stay readable until replaced or deleted. The server does see your sign-in account, the names of your households, your devices, and when you sync. Optional Cloud billing uses Stripe or PayPal, and optional Cloud sign-in uses Google or GitHub.",
 	"about.cloudSyncControl": "You can turn sync off at any time and delete data from your backend independently of the app.",
 
 	// AI-key disclosure (C292).
-	"about.aiKeyOwnKey":   "AI features use OpenAI's API with your own API key (bring-your-own-key). CashFlux does not provide or proxy an API key.",
-	"about.aiKeyStorage":  "Your key is stored only on this device (in the browser's local storage). It is never sent to a CashFlux server.",
-	"about.aiKeyUsage":    "Your key and only the relevant summary (not raw transactions) are sent directly from your browser to OpenAI, and only when you trigger an AI feature.",
+	"about.aiKeyOwnKey":   "AI features use the provider you choose, such as OpenAI, with your own API key (bring-your-own-key), or through your sync server's AI proxy.",
+	"about.aiKeyStorage":  "Your key is stored on this device. If you save it on your server instead, the server sends AI requests for you and can read both the requests and answers.",
+	"about.aiKeyUsage":    "An AI request carries what it needs for the answer. That can include single transactions, documents, and the photo of a receipt you want read. When the assistant looks up public web pages, search words go to DuckDuckGo and page addresses go to r.jina.ai. In the assistant, “Aggregates only” keeps individual records on this device.",
 	"about.aiKeySettings": "Add or remove your key in Settings → AI.",
 
 	// Version card.

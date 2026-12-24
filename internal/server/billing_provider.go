@@ -64,8 +64,8 @@ func paymentProviders() map[string]PaymentProvider {
 }
 
 // ConfiguredPaymentProviders returns the names of providers with complete
-// configuration (billing only — the caller gates on cfg.Billing separately),
-// sorted, so the client's version discovery offers only working buttons. Only
+// configuration and at least one price, sorted, so the client's version discovery
+// offers only working buttons. Only
 // billing-enabled deployments have any.
 func (c Config) ConfiguredPaymentProviders() []string {
 	if !c.Billing {
@@ -73,7 +73,7 @@ func (c Config) ConfiguredPaymentProviders() []string {
 	}
 	var names []string
 	for name, p := range paymentProviders() {
-		if !p.Configured(c) {
+		if !p.Configured(c) || !c.sells(name) {
 			continue
 		}
 		if strings.TrimSpace(c.BillingOfferErrors[name]) != "" {
@@ -86,6 +86,17 @@ func (c Config) ConfiguredPaymentProviders() []string {
 	}
 	sort.Strings(names)
 	return names
+}
+
+// sells reports whether the provider has a price for the year or for the month.
+func (c Config) sells(provider string) bool {
+	switch provider {
+	case "stripe":
+		return strings.TrimSpace(c.StripePriceAnnual) != "" || strings.TrimSpace(c.StripePriceMonthly) != ""
+	case "paypal":
+		return strings.TrimSpace(c.PayPalPlanAnnual) != "" || strings.TrimSpace(c.PayPalPlanMonthly) != ""
+	}
+	return false
 }
 
 // paymentProvider resolves a provider by name, defaulting to Stripe when the name
