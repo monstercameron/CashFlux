@@ -62,7 +62,7 @@ func TestConnectStartStepStates(t *testing.T) {
 		ready.Sample = true
 		ready.HouseholdsState = settings.HouseholdsReady
 		ready.Households = serverHouseholds
-		f.status = &ready
+		f.setStatus(&ready)
 		s.Press("button", "Try again")
 		s.WaitFor("loaded household", has(s, "Family Home on sync.example will be fetched and replace the sample household. Nothing from the sample is sent."))
 	})

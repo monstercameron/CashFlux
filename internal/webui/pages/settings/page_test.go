@@ -59,17 +59,29 @@ func (f *fake) has(what string) func() bool {
 }
 
 func (f *fake) Page(ctx context.Context) (settings.Page, error) {
-	if f.index != nil {
-		return *f.index, nil
+	f.mu.Lock()
+	index := f.index
+	f.mu.Unlock()
+	if index != nil {
+		return *index, nil
 	}
 	return f.API.Page(ctx)
 }
 
 func (f *fake) SyncStatus(ctx context.Context) (settings.SyncStatus, error) {
-	if f.status != nil {
-		return *f.status, nil
+	f.mu.Lock()
+	status := f.status
+	f.mu.Unlock()
+	if status != nil {
+		return *status, nil
 	}
 	return f.API.SyncStatus(ctx)
+}
+
+func (f *fake) setStatus(status *settings.SyncStatus) {
+	f.mu.Lock()
+	f.status = status
+	f.mu.Unlock()
 }
 
 func (f *fake) SyncNow(context.Context) error { f.called("sync"); return nil }
