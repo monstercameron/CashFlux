@@ -90,6 +90,10 @@ func checkoutProbe(p checkoutProbeProps) uic.Node {
 	return uic.Text(strconv.FormatBool(useCheckout("https://money.example.test", p.Ask).CanCheckout()))
 }
 
+type answerFunc func(*http.Request) (*http.Response, error)
+
+func (f answerFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
 // The answer about checkout is asked for once, also when it fails, and never without a server.
 func TestCheckoutIsAskedOnceAndNeverWithoutAServer(t *testing.T) {
 	for name, tc := range map[string]struct {

@@ -166,8 +166,6 @@ func resolveTheme(t prefs.Theme) string {
 // another one within the quarter second, and the preferences read before that are not its own: the
 // next change would write them over the saved ones.
 var (
-	prefsCacheApp   *appstate.App
-	prefsCacheRev   uint64
 	prefsCacheMu    sync.Mutex
 	prefsCacheVal   prefs.Prefs
 	prefsCacheAt    time.Time

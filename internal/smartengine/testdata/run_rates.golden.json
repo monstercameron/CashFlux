@@ -4334,63 +4334,6 @@
   }
  },
  {
-  "Feature": "SMART-P8",
-  "Page": "planning",
-  "Key": "SMART-P8:2026-06",
-  "Title": "Put an extra $114/mo toward debt",
-  "Detail": "You free up about $4,684/mo. Sending $114 of it to Sapphire Card each month clears your debt faster and saves interest.",
-  "TitleKey": "smart.p8.title",
-  "DetailKey": "smart.p8.detail",
-  "TitleArgs": [
-   "$114"
-  ],
-  "DetailArgs": [
-   "$4,684",
-   "$114",
-   "Sapphire Card"
-  ],
-  "Severity": 1,
-  "Amount": {
-   "Amount": 11375,
-   "Currency": "USD"
-  },
-  "HasAmount": true,
-  "AmountCadence": 0,
-  "Action": {
-   "Kind": "navigate",
-   "Label": "Open planning",
-   "LabelKey": "smart.p8.action",
-   "LabelArgs": null,
-   "TaskTitle": "",
-   "TaskNotes": "",
-   "Route": "/planning",
-   "GoalName": "",
-   "GoalTarget": 0,
-   "GoalCurrency": "",
-   "RecurringLabel": "",
-   "RecurringAmount": 0,
-   "RecurringCurrency": "",
-   "RecurringCadence": "",
-   "SubscriptionName": "",
-   "GoalID": "",
-   "GoalMonthlyAmount": 0,
-   "GoalIsSinkingFund": false,
-   "GoalCategoryID": "",
-   "RelatedType": "",
-   "RelatedID": ""
-  },
-  "Confidence": 0,
-  "Prepared": {
-   "Evidence": null,
-   "Assumptions": null,
-   "AssumptionKeys": null,
-   "ImpactMinor": 0,
-   "ImpactCurrency": "",
-   "HasImpact": false,
-   "Choices": null
-  }
- },
- {
   "Feature": "SMART-SU1",
   "Page": "subscriptions",
   "Key": "SMART-SU1:rent",
@@ -4876,63 +4819,6 @@
    "Kind": "navigate",
    "Label": "Open allocate",
    "LabelKey": "smart.al3.action",
-   "LabelArgs": null,
-   "TaskTitle": "",
-   "TaskNotes": "",
-   "Route": "/allocate",
-   "GoalName": "",
-   "GoalTarget": 0,
-   "GoalCurrency": "",
-   "RecurringLabel": "",
-   "RecurringAmount": 0,
-   "RecurringCurrency": "",
-   "RecurringCadence": "",
-   "SubscriptionName": "",
-   "GoalID": "",
-   "GoalMonthlyAmount": 0,
-   "GoalIsSinkingFund": false,
-   "GoalCategoryID": "",
-   "RelatedType": "",
-   "RelatedID": ""
-  },
-  "Confidence": 0,
-  "Prepared": {
-   "Evidence": null,
-   "Assumptions": null,
-   "AssumptionKeys": null,
-   "ImpactMinor": 0,
-   "ImpactCurrency": "",
-   "HasImpact": false,
-   "Choices": null
-  }
- },
- {
-  "Feature": "SMART-AL5",
-  "Page": "allocate",
-  "Key": "SMART-AL5:2026-06",
-  "Title": "Allocating your surplus clears debt in 6 months",
-  "Detail": "Putting your $4,684/mo surplus toward Sapphire Card (highest-interest first) clears your debt in about 6 months.",
-  "TitleKey": "smart.al5.title",
-  "DetailKey": "smart.al5.detail",
-  "TitleArgs": [
-   "6 months"
-  ],
-  "DetailArgs": [
-   "$4,684",
-   "Sapphire Card",
-   "6 months"
-  ],
-  "Severity": 0,
-  "Amount": {
-   "Amount": 468400,
-   "Currency": "USD"
-  },
-  "HasAmount": true,
-  "AmountCadence": 0,
-  "Action": {
-   "Kind": "navigate",
-   "Label": "Open allocate",
-   "LabelKey": "smart.al5.action",
    "LabelArgs": null,
    "TaskTitle": "",
    "TaskNotes": "",
@@ -7297,6 +7183,64 @@
    "TaskTitle": "",
    "TaskNotes": "",
    "Route": "/subscriptions",
+   "GoalName": "",
+   "GoalTarget": 0,
+   "GoalCurrency": "",
+   "RecurringLabel": "",
+   "RecurringAmount": 0,
+   "RecurringCurrency": "",
+   "RecurringCadence": "",
+   "SubscriptionName": "",
+   "GoalID": "",
+   "GoalMonthlyAmount": 0,
+   "GoalIsSinkingFund": false,
+   "GoalCategoryID": "",
+   "RelatedType": "",
+   "RelatedID": ""
+  },
+  "Confidence": 0,
+  "Prepared": {
+   "Evidence": null,
+   "Assumptions": null,
+   "AssumptionKeys": null,
+   "ImpactMinor": 0,
+   "ImpactCurrency": "",
+   "HasImpact": false,
+   "Choices": null
+  }
+ },
+ {
+  "Feature": "SMART-SU9",
+  "Page": "subscriptions",
+  "Key": "SMART-SU9:membership:2026-06-19",
+  "Title": "Membership renews Jun 19",
+  "Detail": "Membership ($49.99) renews on Jun 19. Decide whether to keep it before it charges again.",
+  "TitleKey": "smart.su9.title",
+  "DetailKey": "smart.su9.detail",
+  "TitleArgs": [
+   "Membership",
+   "Jun 19"
+  ],
+  "DetailArgs": [
+   "Membership",
+   "$49.99",
+   "Jun 19"
+  ],
+  "Severity": 0,
+  "Amount": {
+   "Amount": 4999,
+   "Currency": "USD"
+  },
+  "HasAmount": true,
+  "AmountCadence": 0,
+  "Action": {
+   "Kind": "create_task",
+   "Label": "Add a to-do",
+   "LabelKey": "smart.su9.action",
+   "LabelArgs": null,
+   "TaskTitle": "Keep Membership? Renews Jun 19",
+   "TaskNotes": "Membership renews Jun 19 for $49.99.",
+   "Route": "",
    "GoalName": "",
    "GoalTarget": 0,
    "GoalCurrency": "",

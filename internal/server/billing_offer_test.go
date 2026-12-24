@@ -37,6 +37,7 @@ func TestStripeCheckoutSendsTrialDaysOnlyForFirstTimeAccount(t *testing.T) {
 
 	cfg := Config{
 		AuthMode:          "token",
+		DevMode:           true,
 		Token:             "dev-token",
 		Billing:           true,
 		StripeAPIBaseURL:  stripe.URL,
@@ -153,6 +154,7 @@ func TestVerifyBillingOfferStripeChecksAmountCurrencyIntervalAndRefusesSales(t *
 	baseCfg := func(logBuf *bytes.Buffer) Config {
 		return Config{
 			AuthMode:           "token",
+			DevMode:            true,
 			Token:              "dev-token",
 			Billing:            true,
 			StripeAPIBaseURL:   srv.URL,
@@ -412,6 +414,7 @@ func TestVerifyBillingOfferRetriesAfterStartupOutageWithGrowingPauses(t *testing
 	var logBuf bytes.Buffer
 	cfg := Config{
 		AuthMode:          "token",
+		DevMode:           true,
 		Token:             "dev-token",
 		Billing:           true,
 		StripeAPIBaseURL:  srv.URL,
@@ -505,6 +508,7 @@ func TestVerifyBillingOfferRetriesAfterStartupOutageWithGrowingPauses(t *testing
 	logBuf.Reset()
 	cfg2 := VerifyBillingOfferAtStartup(context.Background(), Config{
 		AuthMode:          "token",
+		DevMode:           true,
 		Token:             "dev-token",
 		Billing:           true,
 		StripeAPIBaseURL:  srv.URL,

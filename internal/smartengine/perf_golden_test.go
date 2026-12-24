@@ -240,7 +240,7 @@ func syntheticHousehold(months int, seed uint64) Input {
 	return Input{
 		Now:          perfGoldenNow,
 		Base:         "USD",
-		Rates:        currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.08}}),
+		Rates:        currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.08})},
 		Accounts:     accounts,
 		Transactions: txns,
 		Categories:   categories,
