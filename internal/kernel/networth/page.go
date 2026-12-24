@@ -4,6 +4,7 @@ package networth
 
 import (
 	"cmp"
+	"math"
 	"slices"
 	"time"
 
@@ -146,10 +147,17 @@ func (f *facts) steps(b attribution.Bridge) []Step {
 
 // size is an amount without its sign. Unlike the amount, it always fits.
 func size(m money.Money) uint64 {
-	if m.Amount < 0 {
-		return -uint64(m.Amount) // #nosec G115 -- the size of the smallest amount fits too
+	return absMagnitude(m.Amount)
+}
+
+func absMagnitude(v int64) uint64 {
+	if v == math.MinInt64 {
+		return 1 << 63
 	}
-	return uint64(m.Amount)
+	if v < 0 {
+		return absMagnitude(-v)
+	}
+	return uint64(v)
 }
 
 // answer puts the outcome in a few facts.

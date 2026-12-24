@@ -392,6 +392,10 @@ func wsBlobKey(wsID string) string { return wsBlobPrefix + wsID }
 func bundleCurrent() map[string]string {
 	out := make(map[string]string, len(perWorkspaceKeys))
 	for _, k := range perWorkspaceKeys {
+		if browserstore.ReadError(k) != nil {
+			uistate.PostNotice(uistate.T("bv6d1.workspaceCopyFailed"), true)
+			return nil
+		}
 		if v := lsGet(k); v != "" {
 			out[k] = v
 		}

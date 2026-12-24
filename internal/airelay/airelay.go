@@ -27,17 +27,30 @@ const (
 // "/v1/relay/openai/chat/completions".
 const Path = "/v1/relay/"
 
+type allowedAsk struct {
+	method string
+	path   string
+	limit  int64
+}
+
 type service struct {
 	address string
-	// asks are the only requests that are passed on, with the most bytes that each may have.
-	asks map[string]int64
+	// asks are the only requests that are passed on, with the static upstream path and max bytes.
+	asks map[string]allowedAsk
 }
 
 func services() map[string]service {
 	const file = 48 << 20 // a statement with its pictures, written as text
 	return map[string]service{
-		OpenAI: {aiprovider.OpenAI(), map[string]int64{"GET /models": 0, "POST /chat/completions": file, "POST /responses": file}},
-		Jev:    {"https://api.typesafe.ai/v1", map[string]int64{"GET /models": 0, "POST /systemone": 1 << 20}},
+		OpenAI: {aiprovider.OpenAI(), map[string]allowedAsk{
+			"GET /models":            {http.MethodGet, "/models", 0},
+			"POST /chat/completions": {http.MethodPost, "/chat/completions", file},
+			"POST /responses":        {http.MethodPost, "/responses", file},
+		}},
+		Jev: {"https://api.typesafe.ai/v1", map[string]allowedAsk{
+			"GET /models":     {http.MethodGet, "/models", 0},
+			"POST /systemone": {http.MethodPost, "/systemone", 1 << 20},
+		}},
 	}
 }
 
@@ -78,7 +91,7 @@ func (r relay) ServeHTTP(w http.ResponseWriter, asked *http.Request) {
 	}
 	name, what, _ := strings.Cut(strings.TrimPrefix(asked.URL.Path, Path), "/")
 	to, known := r.services[name]
-	most, allowed := to.asks[asked.Method+" /"+what]
+	ask, allowed := to.asks[asked.Method+" /"+what]
 	if !known || !allowed {
 		http.NotFound(w, asked)
 		return
@@ -89,10 +102,10 @@ func (r relay) ServeHTTP(w http.ResponseWriter, asked *http.Request) {
 		return
 	}
 	var body io.Reader
-	if asked.Method == http.MethodPost {
-		body = http.MaxBytesReader(w, asked.Body, most)
+	if ask.method == http.MethodPost {
+		body = http.MaxBytesReader(w, asked.Body, ask.limit)
 	}
-	out, err := http.NewRequestWithContext(asked.Context(), asked.Method, to.address+"/"+what, body) // #nosec G704 -- the service and the path are on a fixed list
+	out, err := http.NewRequestWithContext(asked.Context(), ask.method, to.address+ask.path, body)
 	if err != nil {
 		http.Error(w, "The request cannot be passed on.", http.StatusBadRequest)
 		return
@@ -104,7 +117,7 @@ func (r relay) ServeHTTP(w http.ResponseWriter, asked *http.Request) {
 		out.Header.Set("Content-Type", "application/json")
 		out.ContentLength = asked.ContentLength
 	}
-	answer, err := r.client.Do(out) // #nosec G704 -- the service and the path are on a fixed list
+	answer, err := r.client.Do(out)
 	var large *http.MaxBytesError
 	switch {
 	case errors.As(err, &large):

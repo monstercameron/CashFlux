@@ -12,7 +12,7 @@ test("device erase removes real files from two locally created workspaces @prod"
     await ready();
     const [chooser] = await Promise.all([
       page.waitForEvent("filechooser"),
-      page.getByRole("button", { name: /upload image/i }).click(),
+      page.getByTestId("artifact-add").click(),
     ]);
     await chooser.setFiles({ name: filename, mimeType: "image/png", buffer: tinyPNG });
     await expect(page.getByTestId("artifact-name").filter({ hasText: filename })).toBeVisible();

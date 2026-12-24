@@ -365,9 +365,14 @@ func percent(spent, limit money.Money) int {
 		return 0
 	}
 	negative := spent.Amount < 0
-	part := uint64(spent.Amount) // #nosec G115 -- a negative amount is turned round below
-	if negative {
-		part = -part
+	var part uint64
+	switch {
+	case spent.Amount == math.MinInt64:
+		part = 1 << 63
+	case negative:
+		part = uint64(-spent.Amount)
+	default:
+		part = uint64(spent.Amount)
 	}
 	high, low := bits.Mul64(part, 100)
 	if high >= uint64(limit.Amount) {
@@ -388,11 +393,15 @@ func percent(spent, limit money.Money) int {
 // counts in hundredths of a percent and the products are compared in full, so nothing is rounded.
 func reaches(part, whole int64, fraction float64) bool {
 	const parts = 10000
-	if part <= 0 {
+	if part <= 0 || whole <= 0 {
 		return fraction <= 0
 	}
+	scaled := math.Round(fraction * parts)
+	if scaled <= 0 {
+		return true
+	}
 	partHigh, partLow := bits.Mul64(uint64(part), parts)
-	wholeHigh, wholeLow := bits.Mul64(uint64(whole), uint64(math.Round(fraction*parts))) // #nosec G115 -- both amounts are positive
+	wholeHigh, wholeLow := bits.Mul64(uint64(whole), uint64(scaled))
 	return partHigh > wholeHigh || partHigh == wholeHigh && partLow >= wholeLow
 }
 

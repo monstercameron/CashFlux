@@ -316,7 +316,6 @@ func fetchCookieRefresh(ctx context.Context, endpoint, csrf string) (cookieRefre
 	opts.Set("method", "POST")
 	opts.Set("redirect", "error")
 	opts.Set("credentials", "include")
-	opts.Set("redirect", "error")
 	opts.Set("headers", headers)
 	controller := js.Undefined()
 	if constructor := js.Global().Get("AbortController"); constructor.Truthy() {
