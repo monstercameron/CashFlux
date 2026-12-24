@@ -10,7 +10,9 @@ import (
 	"slices"
 	"sync"
 	"testing"
+	"time"
 
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
@@ -349,6 +351,133 @@ func TestDerivedCachePromise(t *testing.T) {
 		}
 		if built["e1"] != 2 {
 			t.Fatalf("expected e1 to be evicted and rebuilt, built=%d", built["e1"])
+		}
+	})
+
+	t.Run("midnight passing and time zone change across midnight invalidate day key", func(t *testing.T) {
+		f := kerneltest.New(t)
+		builds := 0
+		read := func() string {
+			t.Helper()
+			key := dateutil.CalendarDayUTC(f.Kernel.Now()).Format(time.DateOnly)
+			got, err := kernel.Query(ctx, f.Kernel, func(r kernel.Reader) (string, error) {
+				return kernel.Cached(r, "promise.day", key, []string{kernel.Tasks.Table()}, nil, func() (string, error) {
+					builds++
+					return fmt.Sprintf("%s#%d", key, builds), nil
+				})
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return got
+		}
+
+		// Midnight passing: 23:59:59 -> 00:00:00 UTC.
+		f.Clock.Set(time.Date(2026, time.March, 18, 23, 59, 59, 0, time.UTC))
+		if got := read(); got != "2026-03-18#1" {
+			t.Fatalf("before midnight: got %q", got)
+		}
+		f.Clock.Set(time.Date(2026, time.March, 19, 0, 0, 0, 0, time.UTC))
+		if got := read(); got != "2026-03-19#2" {
+			t.Fatalf("after midnight: got %q, want 2026-03-19#2", got)
+		}
+
+		// Same instant in a different time zone crossing midnight: UTC-5 -> UTC.
+		west := time.FixedZone("UTC-5", -5*60*60)
+		instant := time.Date(2026, time.March, 18, 22, 30, 0, 0, west)
+		f.Clock.Set(instant)
+		if got := read(); got != "2026-03-18#3" {
+			t.Fatalf("west of UTC: got %q", got)
+		}
+		f.Clock.Set(instant.UTC()) // exact same Unix instant, now 2026-03-19 03:30 UTC
+		if got := read(); got != "2026-03-19#4" {
+			t.Fatalf("after time zone shift across midnight: got %q, want 2026-03-19#4", got)
+		}
+	})
+
+	t.Run("App Lock unread actor never reuses unlocked answer at same version", func(t *testing.T) {
+		f := kerneltest.New(t)
+		f.Identity.Become(domain.RoleOwner)
+		builds := 0
+		read := func() string {
+			t.Helper()
+			got, err := kernel.Query(ctx, f.Kernel, func(r kernel.Reader) (string, error) {
+				return kernel.Cached(r, "promise.lock", "k", []string{kernel.Tasks.Table()}, nil, func() (string, error) {
+					builds++
+					return fmt.Sprintf("unread=%v#%d", f.Kernel.Actor().Unread, builds), nil
+				})
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return got
+		}
+		if got := read(); got != "unread=false#1" {
+			t.Fatalf("unlocked: got %q", got)
+		}
+		f.Identity.BecomeUnread()
+		if got := read(); got != "unread=true#2" {
+			t.Fatalf("unread/locked actor reused unlocked answer: got %q", got)
+		}
+	})
+
+	t.Run("hide amounts flag invalidates via SettingValues dep or key", func(t *testing.T) {
+		f := kerneltest.New(t)
+		// 1. SettingValues-backed flag contract (note: no hide-amounts setting exists in the app yet).
+		const hideKey = "test:hide-amounts"
+		readPref := func() string {
+			t.Helper()
+			got, err := kernel.Query(ctx, f.Kernel, func(r kernel.Reader) (string, error) {
+				return kernel.Cached(r, "promise.hide.pref", "k", []string{kernel.SettingValues.Table()}, nil, func() (string, error) {
+					v, _, err := kernel.Value(r, kernel.SettingValues, hideKey)
+					if err != nil {
+						return "", err
+					}
+					if v == "1" {
+						return "hidden", nil
+					}
+					return "shown", nil
+				})
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return got
+		}
+		if got := readPref(); got != "shown" {
+			t.Fatalf("initial pref: got %q", got)
+		}
+		if _, err := f.Kernel.Do(ctx, kernel.Command{Name: "test.hideOn", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
+			return kernel.SetValue(tx, kernel.SettingValues, hideKey, "1")
+		}}); err != nil {
+			t.Fatal(err)
+		}
+		if got := readPref(); got != "hidden" {
+			t.Fatalf("after turning hide-amounts on via SettingValues: got %q, want hidden", got)
+		}
+
+		// 2. Non-table UI flag contract: passing it in key prevents stale reuse.
+		readFlag := func(hide bool) string {
+			t.Helper()
+			key := fmt.Sprintf("hide=%v", hide)
+			got, err := kernel.Query(ctx, f.Kernel, func(r kernel.Reader) (string, error) {
+				return kernel.Cached(r, "promise.hide.flag", key, []string{kernel.Tasks.Table()}, nil, func() (string, error) {
+					if hide {
+						return "hidden", nil
+					}
+					return "shown", nil
+				})
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return got
+		}
+		if got := readFlag(false); got != "shown" {
+			t.Fatalf("initial flag: got %q", got)
+		}
+		if got := readFlag(true); got != "hidden" {
+			t.Fatalf("after turning hide-amounts on via key: got %q, want hidden", got)
 		}
 	})
 }
