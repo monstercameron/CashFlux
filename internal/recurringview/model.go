@@ -7,7 +7,9 @@ package recurringview
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	budgetrecurring "github.com/monstercameron/CashFlux/internal/budgetview/recurring"
@@ -24,6 +26,8 @@ type FlowFact struct {
 	MonthlyAmount    int64
 	MonthlyAvailable bool
 	MonthlyError     error
+	YearlyAmount     int64
+	YearlyAvailable  bool
 	SharePercent     float64
 	ShareAvailable   bool
 }
@@ -49,6 +53,7 @@ type Model struct {
 	MonthlyIn, MonthlyOut, MonthlyNet int64
 	MonthlyAvailable                  bool
 	MonthlyError                      error
+	MonthlyMissing                    []string
 	IncomeShareAvailable              bool
 	ExpenseShareAvailable             bool
 
@@ -56,6 +61,7 @@ type Model struct {
 	UpcomingIn, UpcomingOut int64
 	UpcomingTotalsAvailable bool
 	UpcomingTotalsError     error
+	UpcomingMissing         []string
 }
 
 // MonthlyExpenseTotal sums the positive magnitudes of known negative-flow
@@ -98,60 +104,105 @@ type SegmentSummary struct {
 	Annual  int64
 }
 
-// SummarizeSegment totals the filtered flows for the selected lineup segment
-// so the summary badge always matches the active tab rather than staying pinned
-// to subscriptions (#191).
+// SummarizeSegment totals the active filtered flows for the selected lineup
+// segment so the summary badge always matches the active tab rather than
+// staying pinned to subscriptions (#191) and leaves out paused or cancelled
+// flows (#533). When every active matching flow carries a checked yearly
+// amount, the monthly total is rounded once from the yearly sum.
 func SummarizeSegment(segment string, flows []FlowFact) (SegmentSummary, error) {
+	label := "Net"
 	switch segment {
 	case "subs":
-		m, err := MonthlyExpenseTotal(flows)
-		if err != nil {
-			return SegmentSummary{Label: "Subscriptions"}, err
-		}
-		a, err := AnnualizeMonthly(m)
-		return SegmentSummary{Label: "Subscriptions", Monthly: m, Annual: a}, err
+		label = "Subscriptions"
 	case "bills":
-		m, err := MonthlyExpenseTotal(flows)
-		if err != nil {
-			return SegmentSummary{Label: "Bills"}, err
-		}
-		a, err := AnnualizeMonthly(m)
-		return SegmentSummary{Label: "Bills", Monthly: m, Annual: a}, err
+		label = "Bills"
 	case "income":
-		var total int64
-		for _, f := range flows {
-			if !f.MonthlyAvailable {
-				return SegmentSummary{Label: "Income"}, f.MonthlyError
-			}
-			if f.MonthlyAmount > 0 {
-				var err error
-				total, err = money.Add(total, f.MonthlyAmount)
-				if err != nil {
-					return SegmentSummary{Label: "Income"}, err
-				}
-			}
-		}
-		a, err := AnnualizeMonthly(total)
-		return SegmentSummary{Label: "Income", Monthly: total, Annual: a}, err
-	default:
-		var net int64
-		for _, f := range flows {
-			if !f.MonthlyAvailable {
-				return SegmentSummary{Label: "Net"}, f.MonthlyError
-			}
-			var err error
-			net, err = money.Add(net, f.MonthlyAmount)
-			if err != nil {
-				return SegmentSummary{Label: "Net"}, err
-			}
-		}
-		a, err := AnnualizeMonthly(net)
-		return SegmentSummary{Label: "Net", Monthly: net, Annual: a}, err
+		label = "Income"
 	}
+	var monthlyTotal, yearlyTotal int64
+	matched := 0
+	allYearly := true
+	for _, f := range flows {
+		if !f.Recurring.Active() {
+			continue
+		}
+		if !f.MonthlyAvailable {
+			return SegmentSummary{Label: label}, f.MonthlyError
+		}
+		var mVal, yVal int64
+		var err error
+		switch segment {
+		case "subs", "bills":
+			if f.MonthlyAmount >= 0 {
+				continue
+			}
+			mVal, err = money.Abs(f.MonthlyAmount)
+			if err == nil && f.YearlyAvailable {
+				yVal, err = money.Abs(f.YearlyAmount)
+			}
+		case "income":
+			if f.MonthlyAmount <= 0 {
+				continue
+			}
+			mVal = f.MonthlyAmount
+			yVal = f.YearlyAmount
+		default:
+			mVal = f.MonthlyAmount
+			yVal = f.YearlyAmount
+		}
+		if err != nil {
+			return SegmentSummary{Label: label}, err
+		}
+		matched++
+		monthlyTotal, err = money.Add(monthlyTotal, mVal)
+		if err != nil {
+			return SegmentSummary{Label: label}, err
+		}
+		if f.YearlyAvailable && allYearly {
+			yearlyTotal, err = money.Add(yearlyTotal, yVal)
+			if err != nil {
+				allYearly = false
+			}
+		} else {
+			allYearly = false
+		}
+	}
+	if matched == 0 {
+		return SegmentSummary{Label: label}, nil
+	}
+	if allYearly {
+		month, err := Monthly(money.New(yearlyTotal, ""))
+		if err != nil {
+			return SegmentSummary{Label: label}, err
+		}
+		return SegmentSummary{Label: label, Monthly: month.Amount, Annual: yearlyTotal}, nil
+	}
+	a, err := AnnualizeMonthly(monthlyTotal)
+	return SegmentSummary{Label: label, Monthly: monthlyTotal, Annual: a}, err
 }
-// occurrences the recurring surface has historically shown. Monthly totals
-// include paused flows; paused flows do not produce occurrences. Occurrences
-// include the cutoff date and retain the eight-per-flow safety cap.
+
+func unknownRateCode(err error, code string) string {
+	if !errors.Is(err, currency.ErrUnknownRate) {
+		return ""
+	}
+	return strings.ToUpper(strings.TrimSpace(code))
+}
+
+func compactSorted(codes []string) []string {
+	if len(codes) == 0 {
+		return nil
+	}
+	slices.Sort(codes)
+	return slices.Compact(codes)
+}
+
+// Build prepares checked monthly facts and the overdue/upcoming 30-day
+// occurrences for the recurring surface. Paused and cancelled flows stay in
+// Flows with their own row figures so they remain visible, but are excluded
+// from totals, shares, missing-rate lists, and occurrences (#533). Monthly
+// totals round once from the summed yearly amounts when each active flow fits
+// in a yearly int64. Occurrences include the cutoff date and retain the
+// eight-per-flow safety cap.
 func Build(flows []domain.Recurring, now time.Time, base string, rates currency.Rates) Model {
 	if base == "" {
 		base = rates.Base
@@ -165,70 +216,146 @@ func Build(flows []domain.Recurring, now time.Time, base string, rates currency.
 		IncomeShareAvailable: true, ExpenseShareAvailable: true,
 	}
 	model.Flows = make([]FlowFact, 0, len(flows))
-	monthlyIn, monthlyOut, monthlyNet := int64(0), int64(0), int64(0)
+	monthlyIn, monthlyOut := int64(0), int64(0)
+	yearlyIn, yearlyOut := int64(0), int64(0)
+	allYearlyIn, allYearlyOut := true, true
+	var monthlyMissing []string
 
 	for _, flow := range flows {
 		fact := FlowFact{Recurring: flow}
-		monthly, err := budgetrecurring.MonthlyEquivalent(flow)
-		if err == nil {
-			amount := money.New(monthly, flow.Amount.Currency)
-			if amount.Currency == "" {
-				amount.Currency = base
-			}
+		code := flow.Amount.Currency
+		if code == "" {
+			code = base
+		}
+		var err error
+		if yearly, yErr := Yearly(flow.Amount, flow.Cadence); yErr == nil {
+			yearly.Currency = code
 			var converted money.Money
-			converted, err = rates.Convert(amount, base)
+			converted, err = rates.Convert(yearly, base)
 			if err == nil {
-				fact.MonthlyAmount = converted.Amount
-				fact.MonthlyAvailable = true
+				fact.YearlyAmount = converted.Amount
+				fact.YearlyAvailable = true
+				var month money.Money
+				month, err = Monthly(converted)
+				if err == nil {
+					fact.MonthlyAmount = month.Amount
+					fact.MonthlyAvailable = true
+				}
+			}
+		} else {
+			monthly, mErr := budgetrecurring.MonthlyEquivalent(flow)
+			err = mErr
+			if err == nil {
+				var converted money.Money
+				converted, err = rates.Convert(money.New(monthly, code), base)
+				if err == nil {
+					fact.MonthlyAmount = converted.Amount
+					fact.MonthlyAvailable = true
+				}
 			}
 		}
 		if err != nil {
 			fact.MonthlyError = fmt.Errorf("recurring %q monthly amount: %w", flow.ID, err)
+			if !flow.Active() {
+				model.Flows = append(model.Flows, fact)
+				continue
+			}
 			model.MonthlyAvailable = false
 			model.MonthlyError = errors.Join(model.MonthlyError, fact.MonthlyError)
+			if missing := unknownRateCode(err, code); missing != "" {
+				monthlyMissing = append(monthlyMissing, missing)
+			}
 			if flow.Amount.Amount >= 0 {
 				model.IncomeShareAvailable = false
 			} else {
 				model.ExpenseShareAvailable = false
 			}
+			model.Flows = append(model.Flows, fact)
+			continue
+		}
+		if !flow.Active() {
+			model.Flows = append(model.Flows, fact)
+			continue
+		}
+		if fact.MonthlyAmount >= 0 {
+			monthlyIn, err = money.Add(monthlyIn, fact.MonthlyAmount)
+			if err != nil {
+				model.IncomeShareAvailable = false
+			}
+			if fact.YearlyAvailable && allYearlyIn {
+				var yErr error
+				yearlyIn, yErr = money.Add(yearlyIn, fact.YearlyAmount)
+				if yErr != nil {
+					allYearlyIn = false
+				}
+			} else {
+				allYearlyIn = false
+			}
 		} else {
-			monthlyNet, err = money.Add(monthlyNet, fact.MonthlyAmount)
-			if err == nil && fact.MonthlyAmount >= 0 {
-				monthlyIn, err = money.Add(monthlyIn, fact.MonthlyAmount)
-				if err != nil {
-					model.IncomeShareAvailable = false
-				}
-			} else if err == nil {
-				magnitude, absErr := money.Abs(fact.MonthlyAmount)
-				err = absErr
-				if err == nil {
-					monthlyOut, err = money.Add(monthlyOut, magnitude)
-				}
-				if err != nil {
-					model.ExpenseShareAvailable = false
-				}
+			magnitude, absErr := money.Abs(fact.MonthlyAmount)
+			err = absErr
+			if err == nil {
+				monthlyOut, err = money.Add(monthlyOut, magnitude)
 			}
 			if err != nil {
-				model.MonthlyAvailable = false
-				model.MonthlyError = errors.Join(model.MonthlyError, fmt.Errorf("recurring monthly total: %w", err))
+				model.ExpenseShareAvailable = false
 			}
+			if fact.YearlyAvailable && allYearlyOut {
+				yMag, yErr := money.Abs(fact.YearlyAmount)
+				if yErr == nil {
+					yearlyOut, yErr = money.Add(yearlyOut, yMag)
+				}
+				if yErr != nil {
+					allYearlyOut = false
+				}
+			} else {
+				allYearlyOut = false
+			}
+		}
+		if err != nil {
+			model.MonthlyAvailable = false
+			model.MonthlyError = errors.Join(model.MonthlyError, fmt.Errorf("recurring monthly total: %w", err))
 		}
 		model.Flows = append(model.Flows, fact)
 	}
+	if allYearlyIn && model.IncomeShareAvailable {
+		if m, err := Monthly(money.New(yearlyIn, base)); err == nil {
+			monthlyIn = m.Amount
+		}
+	}
+	if allYearlyOut && model.ExpenseShareAvailable {
+		if m, err := Monthly(money.New(yearlyOut, base)); err == nil {
+			monthlyOut = m.Amount
+		}
+	}
+	model.MonthlyMissing = compactSorted(monthlyMissing)
 	if model.MonthlyAvailable {
-		model.MonthlyIn, model.MonthlyOut, model.MonthlyNet = monthlyIn, monthlyOut, monthlyNet
+		if monthlyNet, err := money.Sub(monthlyIn, monthlyOut); err == nil {
+			model.MonthlyIn, model.MonthlyOut, model.MonthlyNet = monthlyIn, monthlyOut, monthlyNet
+		} else {
+			model.MonthlyAvailable = false
+			model.MonthlyError = errors.Join(model.MonthlyError, fmt.Errorf("recurring monthly total: %w", err))
+		}
 	}
 	for i := range model.Flows {
 		fact := &model.Flows[i]
-		if fact.MonthlyAmount >= 0 && model.IncomeShareAvailable && fact.MonthlyAvailable {
+		if !fact.Recurring.Active() || !fact.MonthlyAvailable {
+			continue
+		}
+		if fact.MonthlyAmount >= 0 && model.IncomeShareAvailable {
 			fact.ShareAvailable = true
-			if monthlyIn > 0 {
+			if allYearlyIn && fact.YearlyAvailable && yearlyIn > 0 {
+				fact.SharePercent = float64(fact.YearlyAmount) / float64(yearlyIn) * 100
+			} else if monthlyIn > 0 {
 				fact.SharePercent = float64(fact.MonthlyAmount) / float64(monthlyIn) * 100
 			}
-		} else if fact.MonthlyAmount < 0 && model.ExpenseShareAvailable && fact.MonthlyAvailable {
+		} else if fact.MonthlyAmount < 0 && model.ExpenseShareAvailable {
 			fact.ShareAvailable = true
-			magnitude, err := money.Abs(fact.MonthlyAmount)
-			if err == nil && monthlyOut > 0 {
+			if allYearlyOut && fact.YearlyAvailable && yearlyOut > 0 {
+				if magnitude, err := money.Abs(fact.YearlyAmount); err == nil {
+					fact.SharePercent = float64(magnitude) / float64(yearlyOut) * 100
+				}
+			} else if magnitude, err := money.Abs(fact.MonthlyAmount); err == nil && monthlyOut > 0 {
 				fact.SharePercent = float64(magnitude) / float64(monthlyOut) * 100
 			}
 		}
@@ -237,6 +364,7 @@ func Build(flows []domain.Recurring, now time.Time, base string, rates currency.
 	today := calendarDay(now)
 	cutoff := today.AddDate(0, 0, 30)
 	upcomingIn, upcomingOut := int64(0), int64(0)
+	var upcomingMissing []string
 	for _, flow := range flows {
 		if !flow.Active() {
 			continue
@@ -254,6 +382,9 @@ func Build(flows []domain.Recurring, now time.Time, base string, rates currency.
 			fact.Amount, fact.AmountError = rates.Convert(amount, base)
 			fact.AmountAvailable = fact.AmountError == nil
 			if fact.AmountError != nil {
+				if missing := unknownRateCode(fact.AmountError, amount.Currency); missing != "" {
+					upcomingMissing = append(upcomingMissing, missing)
+				}
 				fact.AmountError = fmt.Errorf("recurring %q occurrence amount: %w", flow.ID, fact.AmountError)
 				model.UpcomingTotalsAvailable = false
 				model.UpcomingTotalsError = errors.Join(model.UpcomingTotalsError, fact.AmountError)
@@ -278,6 +409,7 @@ func Build(flows []domain.Recurring, now time.Time, base string, rates currency.
 			model.Occurrences = append(model.Occurrences, fact)
 		}
 	}
+	model.UpcomingMissing = compactSorted(upcomingMissing)
 	sort.SliceStable(model.Flows, func(i, j int) bool {
 		return model.Flows[i].Recurring.NextDue.Before(model.Flows[j].Recurring.NextDue)
 	})

@@ -17,6 +17,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -94,12 +95,14 @@ type recurView struct {
 	MonthlyNet              int64
 	MonthlyAvailable        bool
 	MonthlyError            error
+	MonthlyMissing          []string
 	MonthlyByID             map[string]recurringview.FlowFact
 	Upcoming                []recurOccurrence // overdue + next 30 days, sorted by date
 	UpcomingIn              int64
 	UpcomingOut             int64
 	UpcomingTotalsAvailable bool
 	UpcomingTotalsError     error
+	UpcomingMissing         []string
 	Rates                   currency.Rates
 	// VarPrefixByID maps a flow ID to its engine-variable prefix ("recurring_<slug>_")
 	// — the flow's stable formula identity. Computed over the flows in STORE order
@@ -140,10 +143,11 @@ func computeRecurView(app *appstate.App, now time.Time) recurView {
 	for _, b := range engineenv.RecurringVarBases(flows) {
 		v.VarPrefixByID[b.Recurring.ID] = b.Prefix
 	}
-	model := recurringview.Build(flows, now, base, rates)
+	model := recurringview.Build(cancelwatch.Mark(flows, app.Cancellations()), now, base, rates)
 	v.MonthlyIn, v.MonthlyOut, v.MonthlyNet = model.MonthlyIn, model.MonthlyOut, model.MonthlyNet
 	v.MonthlyAvailable = model.MonthlyAvailable && settingsErr == nil && flowsErr == nil
 	v.MonthlyError = errors.Join(model.MonthlyError, settingsErr, flowsErr)
+	v.MonthlyMissing = model.MonthlyMissing
 	v.MonthlyByID = make(map[string]recurringview.FlowFact, len(model.Flows))
 	for _, fact := range model.Flows {
 		if settingsErr != nil || flowsErr != nil {
@@ -157,6 +161,7 @@ func computeRecurView(app *appstate.App, now time.Time) recurView {
 	v.UpcomingIn, v.UpcomingOut = model.UpcomingIn, model.UpcomingOut
 	v.UpcomingTotalsAvailable = model.UpcomingTotalsAvailable && settingsErr == nil && flowsErr == nil
 	v.UpcomingTotalsError = errors.Join(model.UpcomingTotalsError, settingsErr, flowsErr)
+	v.UpcomingMissing = model.UpcomingMissing
 	for _, fact := range model.Occurrences {
 		if settingsErr != nil || flowsErr != nil {
 			fact.AmountAvailable = false
@@ -528,6 +533,9 @@ func rhyHeroSection(rv rhythmView, onAddIncome any) ui.Node {
 		rhyStat(uistate.T("rhythm.statNet"), net, netTone, "recurring-net"),
 		rhyStat(uistate.T("rhythm.statIn"), income, " "+tw.ColorClass("text-up"), ""),
 		rhyStat(uistate.T("rhythm.statOut"), outflow, " "+tw.ColorClass("text-down"), ""),
+		If(!rv.MonthlyAvailable && len(rv.MonthlyMissing) > 0,
+			P(css.Class("muted"), Attr("role", "status"), Attr("data-testid", "rhy-monthly-missing"),
+				uistate.T("rhythm.noRate", strings.Join(rv.MonthlyMissing, ", ")))),
 	)
 	// The household's own "keep at least this much" floor (from the smart pay
 	// schedule) is the honest threshold for calling a cycle tight.
@@ -564,10 +572,14 @@ func rhyOverdueSection(rv rhythmView, acts rhyActions) ui.Node {
 	}
 	total := int64(0)
 	totalAvailable := true
+	var missing []string
 	for _, occ := range rv.Overdue {
 		if occ.R.Amount.IsNegative() {
 			if !occ.AmountAvailable {
 				totalAvailable = false
+				if errors.Is(occ.AmountError, currency.ErrUnknownRate) && occ.R.Amount.Currency != "" {
+					missing = append(missing, strings.ToUpper(strings.TrimSpace(occ.R.Amount.Currency)))
+				}
 				continue
 			}
 			magnitude, err := money.Abs(occ.Amount.Amount)
@@ -581,6 +593,8 @@ func rhyOverdueSection(rv rhythmView, acts rhyActions) ui.Node {
 			}
 		}
 	}
+	slices.Sort(missing)
+	missing = slices.Compact(missing)
 	rows := []any{}
 	for _, occ := range rv.Overdue {
 		o := occ
@@ -593,6 +607,9 @@ func rhyOverdueSection(rv rhythmView, acts rhyActions) ui.Node {
 	head := Div(css.Class("rhy-overdue-head"),
 		uiw.Icon(icon.AlertTriangle, css.Class(tw.ShrinkO, tw.W4, tw.H4)),
 		Span(uistate.T("rhythm.overdueSummary", plural(len(rv.Overdue), "item"), totalLabel)),
+		If(!totalAvailable && len(missing) > 0,
+			Span(css.Class("muted"), Attr("role", "status"), Attr("data-testid", "rhy-overdue-missing"),
+				" · "+uistate.T("rhythm.noRate", strings.Join(missing, ", ")))),
 	)
 	body := append([]any{css.Class("rhy-section rhy-overdue"), Attr("data-testid", "rhy-overdue"), head}, rows...)
 	return Div(body...)

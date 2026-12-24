@@ -25,14 +25,14 @@ func TestBuildMonthlyFactsConvertBeforeCheckedAggregation(t *testing.T) {
 	model := Build(flows, now, "USD", currency.Rates{
 		Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.5}),
 	})
-	if !model.MonthlyAvailable || model.MonthlyIn != 12000 || model.MonthlyOut != 1500 || model.MonthlyNet != 10500 {
+	if !model.MonthlyAvailable || model.MonthlyIn != 10000 || model.MonthlyOut != 1500 || model.MonthlyNet != 8500 {
 		t.Fatalf("monthly summary = %+v", model)
 	}
 	if len(model.Flows) != 3 || model.Flows[1].Recurring.ID != "yearly-euro" || model.Flows[1].MonthlyAmount != -1500 {
 		t.Fatalf("base converted flow facts = %+v", model.Flows)
 	}
-	if got := model.Flows[2]; !got.MonthlyAvailable || got.MonthlyAmount != 2000 {
-		t.Fatalf("paused flow should remain in monthly roster totals: %+v", got)
+	if got := model.Flows[2]; !got.MonthlyAvailable || got.MonthlyAmount != 2000 || got.ShareAvailable {
+		t.Fatalf("paused flow should keep its own row figure but stay out of totals/shares (#533): %+v", got)
 	}
 	if len(model.Occurrences) != 0 {
 		t.Fatalf("all monthly flows are due after the next-30-day window: %+v", model.Occurrences)

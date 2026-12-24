@@ -52,8 +52,8 @@ func TestRecurringPreparedFactsUseFreshFXAndKeepIndependentRows(t *testing.T) {
 	defer f.Cleanup()
 	f.Render(ui.CreateElement(rhyHeroHost, rhythmView{recurView: view}))
 	f.Stabilize()
-	if got := f.Text(); !strings.Contains(got, uistate.T("common.notReady")) || strings.Contains(got, "$0.00") {
-		t.Fatalf("hero did not mark the incomplete summary unavailable: %s", got)
+	if got := f.Text(); !strings.Contains(got, uistate.T("common.notReady")) || !strings.Contains(got, "EUR") || strings.Contains(got, "$0.00") {
+		t.Fatalf("hero did not mark the incomplete summary unavailable and name EUR: %s", got)
 	}
 
 	settings.FXRates = currency.Quotes(map[string]float64{"EUR": 2})
