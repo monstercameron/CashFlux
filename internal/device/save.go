@@ -83,7 +83,10 @@ func (d *Device) saveChanges(ctx context.Context) (done, wrote bool, err error) 
 					return false, false, nil
 				}
 				probe := map[string]string{}
-				release := d.options.KeepUnsent(books.ActiveID, outbound, false, probe)
+				release, kErr := d.options.KeepUnsent(books.ActiveID, outbound, false, probe)
+				if kErr != nil {
+					return false, false, kErr
+				}
 				release()
 				if len(probe) > 0 {
 					// Sync is active for this book: write household + UnsentBook atomically in keep().
@@ -136,7 +139,10 @@ func (d *Device) keep(ctx context.Context, anyway, recordUnsent bool, write func
 		if bErr != nil {
 			return false, bErr
 		}
-		release := d.options.KeepUnsent(books.ActiveID, changes, whole, values)
+		release, kErr := d.options.KeepUnsent(books.ActiveID, changes, whole, values)
+		if kErr != nil {
+			return false, kErr
+		}
 		defer release()
 	}
 	ds, err := d.open()
@@ -228,42 +234,42 @@ func (d *Device) ApplySync(ctx context.Context, expectedBookID string, checkWait
 		d.mu.Unlock()
 		return fmt.Errorf("snapshot household before sync apply: %w", err)
 	}
+	rollbackIfUnchanged := func(expected uint64) {
+		// Roll back in-memory state only if no other command committed while apply/export/save
+		// ran; otherwise leave the household in memory and d.savedThrough where it was so the
+		// next Save persists everything without losing the concurrent edit.
+		if curNow, cErr := d.app.Store().ChangeCursor(); cErr == nil && curNow == expected {
+			_ = d.app.OpenJSON(beforeRaw)
+			if cur2, rErr := d.app.Store().ChangeCursor(); rErr == nil {
+				d.savedThrough = cur2
+			}
+		}
+	}
 	if err := apply(); err != nil {
+		rollbackIfUnchanged(cur)
 		d.mu.Unlock()
 		return err
 	}
 	after, err := d.app.Store().ChangeCursor()
 	if err != nil {
-		_ = d.app.OpenJSON(beforeRaw)
-		if cur2, cErr := d.app.Store().ChangeCursor(); cErr == nil {
-			d.savedThrough = cur2
-		}
+		rollbackIfUnchanged(cur)
 		d.mu.Unlock()
 		return err
 	}
 	ds, err := d.open()
 	if err != nil {
-		_ = d.app.OpenJSON(beforeRaw)
-		if cur2, cErr := d.app.Store().ChangeCursor(); cErr == nil {
-			d.savedThrough = cur2
-		}
+		rollbackIfUnchanged(after)
 		d.mu.Unlock()
 		return err
 	}
 	raw, err := store.Export(ds)
 	if err != nil {
-		_ = d.app.OpenJSON(beforeRaw)
-		if cur2, cErr := d.app.Store().ChangeCursor(); cErr == nil {
-			d.savedThrough = cur2
-		}
+		rollbackIfUnchanged(after)
 		d.mu.Unlock()
 		return fmt.Errorf("export received household: %w", err)
 	}
 	if err := d.save(map[string]string{datasetKey: string(raw)}); err != nil {
-		_ = d.app.OpenJSON(beforeRaw)
-		if cur2, cErr := d.app.Store().ChangeCursor(); cErr == nil {
-			d.savedThrough = cur2
-		}
+		rollbackIfUnchanged(after)
 		d.mu.Unlock()
 		return err
 	}

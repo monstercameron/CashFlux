@@ -221,10 +221,15 @@ func (d *Device) enter(ds store.Dataset, values map[string]string) error {
 	values[datasetKey] = string(raw)
 	if d.options.KeepUnsent != nil {
 		if _, switching := values[booksKey]; !switching {
-			if books, bErr := d.books(); bErr == nil {
-				release := d.options.KeepUnsent(books.ActiveID, nil, true, values)
-				defer release()
+			books, err := d.books()
+			if err != nil {
+				return err
 			}
+			release, err := d.options.KeepUnsent(books.ActiveID, nil, true, values)
+			if err != nil {
+				return err
+			}
+			defer release()
 		}
 	}
 	if err := d.save(values); err != nil {

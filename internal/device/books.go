@@ -128,11 +128,20 @@ func (d *Device) turnTo(books workspace.Registry, bookID string, next store.Data
 	}
 	values := map[string]string{booksKey: encode(books.SetActive(bookID))}
 	if d.options.KeepUnsent != nil {
-		if through, cErr := d.app.Store().ChangeCursor(); cErr == nil && through != d.savedThrough {
-			if changes, whole, capErr := d.captureUnsent(through); capErr == nil {
-				release := d.options.KeepUnsent(books.ActiveID, changes, whole, values)
-				defer release()
+		through, err := d.app.Store().ChangeCursor()
+		if err != nil {
+			return fmt.Errorf("read household change cursor: %w", err)
+		}
+		if through != d.savedThrough {
+			changes, whole, err := d.captureUnsent(through)
+			if err != nil {
+				return err
 			}
+			release, err := d.options.KeepUnsent(books.ActiveID, changes, whole, values)
+			if err != nil {
+				return err
+			}
+			defer release()
 		}
 	}
 	if err := d.leave(books.ActiveID, here, values); err != nil {

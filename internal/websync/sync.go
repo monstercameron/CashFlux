@@ -141,32 +141,38 @@ type Sync struct {
 
 	unsent *syncengine.UnsentBook
 
-	mu            sync.Mutex
-	activeBook    string
-	stateKnown    bool
-	persisted     persistedState
-	pendingNew    pendingCreate
-	passcode      string // only used when overriding with a separate server passcode or when Lock lacks Close
-	wrongPasscode bool
-	caughtUp      bool
-	offline       bool
-	scheduled     bool
-	scheduledAt   time.Time
-	schedGen      uint64
-	stopTimer     func()
-	polling       bool
-	stopPoll      func()
-	closed        bool
-	fallbackCur   uint64 // used only in unit tests without Keeper/KeepUnsent
-	lastStatus    syncengine.StatusSnapshot
-	lastReason    string
-	devices       []settings.SyncDevice
-	devicesAt     time.Time
-	households    []settings.ServerHousehold
-	householdsAt  time.Time
-	engine        *syncengine.Engine
-	engineScope   conflictcheckpoint.Scope
-	engineBook    string
+	bgCtx    context.Context
+	bgCancel context.CancelFunc
+
+	mu                   sync.Mutex
+	activeBook           string
+	stateKnown           bool
+	persisted            persistedState
+	starting             *persistedState
+	pendingNew           pendingCreate
+	passcode             string // only used when overriding with a separate server passcode or when Lock lacks Close
+	wrongPasscode        bool
+	caughtUp             bool
+	offline              bool
+	scheduled            bool
+	scheduledAt          time.Time
+	schedGen             uint64
+	stopTimer            func()
+	polling              bool
+	stopPoll             func()
+	closed               bool
+	fallbackCur          uint64 // used only in unit tests without Keeper/KeepUnsent
+	lastStatus           syncengine.StatusSnapshot
+	lastReason           string
+	devices              []settings.SyncDevice
+	devicesAt            time.Time
+	devicesRefreshing    bool
+	households           []settings.ServerHousehold
+	householdsAt         time.Time
+	householdsRefreshing bool
+	engine               *syncengine.Engine
+	engineScope          conflictcheckpoint.Scope
+	engineBook           string
 }
 
 var (
@@ -225,7 +231,8 @@ func New(o Options) *Sync {
 	if o.DeviceLabel == "" {
 		o.DeviceLabel = "This browser"
 	}
-	s := &Sync{o: o}
+	bgCtx, bgCancel := context.WithCancel(context.Background())
+	s := &Sync{o: o, bgCtx: bgCtx, bgCancel: bgCancel}
 	s.unsent = &syncengine.UnsentBook{
 		Read: func(scope conflictcheckpoint.Scope) (string, error) {
 			return s.o.Drawer.Get(unsentPrefix + scopeHash(scope))
@@ -259,6 +266,9 @@ func (s *Sync) Close() {
 	s.scheduled = false
 	s.polling = false
 	s.mu.Unlock()
+	if s.bgCancel != nil {
+		s.bgCancel()
+	}
 	if stop != nil {
 		stop()
 	}
@@ -270,19 +280,21 @@ func (s *Sync) Close() {
 // KeepUnsent implements device.Options.KeepUnsent. It records outbound changes for bookID
 // into values so the household and its unsent sync batch are written in one atomic Drawer.Set.
 // Never takes Sync.turn or Engine.opMu.
-func (s *Sync) KeepUnsent(bookID string, changes []store.RecordChange, whole bool, values map[string]string) func() {
-	if !s.o.AllowUpload || s.isSample() || !s.canEdit() {
-		return func() {}
+// S1: records regardless of active account mismatch or viewer switch, consults in-memory state
+// during StartSync, and returns an error if sync state cannot be read.
+func (s *Sync) KeepUnsent(bookID string, changes []store.RecordChange, whole bool, values map[string]string) (func(), error) {
+	if !s.o.AllowUpload || s.isSample() {
+		return func() {}, nil
 	}
 	if !whole && len(changes) == 0 {
-		return func() {}
+		return func() {}, nil
 	}
-	st, ok := s.loadBookState(bookID)
+	st, ok, err := s.loadBookState(bookID)
+	if err != nil {
+		return func() {}, err
+	}
 	if !ok || !st.Enabled || st.WorkspaceID == "" {
-		return func() {}
-	}
-	if s.identityMismatch(st, s.o.Tab.Now()) {
-		return func() {}
+		return func() {}, nil
 	}
 	scope := conflictcheckpoint.Scope{
 		ServerID:    st.Server.ID,
@@ -290,12 +302,12 @@ func (s *Sync) KeepUnsent(bookID string, changes []store.RecordChange, whole boo
 		WorkspaceID: st.WorkspaceID,
 	}
 	if scope.Validate() != nil {
-		return func() {}
+		return func() {}, nil
 	}
 	key := unsentPrefix + scopeHash(scope)
 	return s.unsent.Add(scope, changes, whole, func(text string) {
 		values[key] = text
-	})
+	}), nil
 }
 
 // ForgetPasscode clears any cached override sync passcode from memory.
@@ -424,8 +436,8 @@ func (s *Sync) Committed(_ context.Context, receipt kernel.Receipt) {
 		s.ForgetPasscode()
 		return
 	}
-	if receipt.Command == device.CommandEnter || receipt.Command == device.CommandFollow {
-		// Opened from disk or followed another window / received sync: not a new local edit.
+	if receipt.Command == device.CommandEnter || receipt.Command == device.CommandFollow || receipt.Command == device.CommandErase {
+		// Opened from disk, erased, or followed another window / received sync: not a new local edit.
 		if s.o.Save == nil && s.o.App != nil {
 			if cur, err := s.o.App.Store().ChangeCursor(); err == nil {
 				s.mu.Lock()
@@ -435,7 +447,7 @@ func (s *Sync) Committed(_ context.Context, receipt kernel.Receipt) {
 		}
 		return
 	}
-	if !s.o.AllowUpload || s.o.App == nil || s.isSample() || !s.canEdit() {
+	if !s.o.AllowUpload || s.o.App == nil || s.isSample() {
 		return
 	}
 	if s.canAutoSync() {
@@ -456,9 +468,7 @@ func (s *Sync) SyncStatus(ctx context.Context) (settings.SyncStatus, error) {
 	lastSnap := s.lastStatus
 	lastReason := s.lastReason
 	devices := append([]settings.SyncDevice(nil), s.devices...)
-	devicesAt := s.devicesAt
 	households := append([]settings.ServerHousehold(nil), s.households...)
-	householdsAt := s.householdsAt
 	s.mu.Unlock()
 
 	server := st.Server
@@ -467,17 +477,8 @@ func (s *Sync) SyncStatus(ctx context.Context) (settings.SyncStatus, error) {
 	}
 
 	signedIn := tabState.Kind == connection.SignedIn || tabState.Kind == connection.Unreachable
-	if signedIn && (devicesAt.IsZero() || now.Sub(devicesAt) >= statusRefreshInterval) {
-		if list, err := s.o.Tab.Devices(ctx); err == nil {
-			devices = make([]settings.SyncDevice, 0, len(list))
-			for _, d := range list {
-				devices = append(devices, settings.SyncDevice{ID: d.ID, Name: d.Name, This: d.This, Last: d.Last})
-			}
-			s.mu.Lock()
-			s.devices = devices
-			s.devicesAt = now
-			s.mu.Unlock()
-		}
+	if signedIn && s.o.AllowUpload {
+		s.maybeRefreshDevices(now, tabState)
 	}
 
 	out := settings.SyncStatus{
@@ -529,14 +530,8 @@ func (s *Sync) SyncStatus(ctx context.Context) (settings.SyncStatus, error) {
 		default:
 			out.Step = settings.StepStart
 			out.State = settings.SyncSetup
-			if householdsAt.IsZero() || now.Sub(householdsAt) >= statusRefreshInterval {
-				if list, err := s.listServerHouseholds(ctx); err == nil {
-					households = list
-					s.mu.Lock()
-					s.households = households
-					s.householdsAt = now
-					s.mu.Unlock()
-				}
+			if s.o.AllowUpload {
+				s.maybeRefreshHouseholds(now, tabState)
 			}
 			out.Households = households
 		}
@@ -572,14 +567,8 @@ func (s *Sync) SyncStatus(ctx context.Context) (settings.SyncStatus, error) {
 		out.State = settings.SyncSignedOut
 	case mismatch:
 		out.State = settings.SyncOther
-		if householdsAt.IsZero() || now.Sub(householdsAt) >= statusRefreshInterval {
-			if list, err := s.listServerHouseholds(ctx); err == nil {
-				households = list
-				s.mu.Lock()
-				s.households = households
-				s.householdsAt = now
-				s.mu.Unlock()
-			}
+		if s.o.AllowUpload {
+			s.maybeRefreshHouseholds(now, tabState)
 		}
 		out.Households = households
 	case wrongCode:
@@ -807,6 +796,18 @@ func (s *Sync) StartSync(ctx context.Context, householdID string) error {
 
 	wsID := strings.TrimSpace(householdID)
 	creating := wsID == ""
+	s.mu.Lock()
+	bookID := s.activeBook
+	prev := s.persisted
+	p := s.pendingNew
+	s.mu.Unlock()
+
+	prevScope := conflictcheckpoint.Scope{
+		ServerID:    prev.Server.ID,
+		AccountID:   prev.AccountID,
+		WorkspaceID: prev.WorkspaceID,
+	}
+
 	if !creating {
 		list, err := s.listServerHouseholds(ctx)
 		if err != nil {
@@ -816,60 +817,97 @@ func (s *Sync) StartSync(ctx context.Context, householdID string) error {
 			return kernel.ErrNotFound
 		}
 	} else {
-		s.mu.Lock()
-		bookID := s.activeBook
-		p := s.pendingNew
-		s.mu.Unlock()
 		if p.workspaceID != "" && p.serverID == tabState.Server.ID && p.accountID == tabState.Account.ID && p.localBookID == bookID {
 			wsID = p.workspaceID
 		} else {
 			wsID = s.o.NewID()
-			devID := s.deviceID()
-			calls := serverlink.Calls{Door: s.o.Tab}
-			var out backendrpc.PutWorkspaceResponse
-			err := calls.SendFile(ctx, who, backendrpc.MethodSyncPutWorkspace, backendrpc.PutWorkspaceRequest{
-				Workspace: backendrpc.Workspace{
-					ID:       wsID,
-					Name:     s.activeHouseholdName(),
-					DeviceID: devID,
-				},
-				BaseVersion:    0,
-				BaseVersionSet: true,
-			}, nil, &out)
-			if err != nil && !rpcprotocol.IsCode(err, "Unimplemented") {
-				return err
-			}
-			s.mu.Lock()
-			s.pendingNew = pendingCreate{
-				serverID:    tabState.Server.ID,
-				accountID:   tabState.Account.ID,
-				localBookID: bookID,
-				workspaceID: wsID,
-			}
-			s.mu.Unlock()
 		}
 	}
 
 	devID := s.deviceID()
-	s.mu.Lock()
-	prev := s.persisted
 	next := prev
-	next.LocalBookID = s.activeBook
+	next.LocalBookID = bookID
 	next.Server = tabState.Server
 	next.AccountID = tabState.Account.ID
 	next.WorkspaceID = wsID
 	next.DeviceID = devID
 	next.Enabled = true
+
+	nextScope := conflictcheckpoint.Scope{
+		ServerID:    next.Server.ID,
+		AccountID:   next.AccountID,
+		WorkspaceID: next.WorkspaceID,
+	}
+	sameActiveScope := prev.Enabled && prevScope == nextScope
+	// S2: drop any stale unsent/outbox entries left behind from an earlier StopSync/SignOut
+	// BEFORE staging the current household or recording new changes during StartSync.
+	// When sync is already on for the exact same scope, never clear its queue so closing the
+	// window mid-StartSync (or restarting a household with waiting deletions) cannot lose changes.
+	if !sameActiveScope {
+		if err := s.clearScopeQueue(nextScope); err != nil {
+			return err
+		}
+	}
+
+	// S1(c): publish next in memory BEFORE network calls so any local edit saved during a
+	// slow StartSync (creating or joining) is recorded into UnsentBook for nextScope.
+	startingCopy := next
+	s.mu.Lock()
 	s.persisted = next
+	s.starting = &startingCopy
 	s.engine = nil
 	s.wrongPasscode = false
 	s.caughtUp = false
 	s.householdsAt = time.Time{}
 	s.mu.Unlock()
 
+	rollbackStart := func() {
+		s.mu.Lock()
+		s.starting = nil
+		s.mu.Unlock()
+		s.restorePersisted(prev)
+		if sameActiveScope {
+			return
+		}
+		// Record whole household for prevScope BEFORE clearing nextScope so there is never a
+		// moment in which neither scope holds the changes.
+		if prev.Enabled && prevScope.Validate() == nil {
+			if err := s.recordWholeUnsent(prevScope); err != nil && s.o.Log != nil {
+				s.o.Log.Warn("websync: record whole unsent on StartSync rollback failed", "err", err)
+			}
+		}
+		_ = s.clearScopeQueue(nextScope)
+	}
+
+	if creating && (p.workspaceID != wsID || p.serverID != tabState.Server.ID || p.accountID != tabState.Account.ID || p.localBookID != bookID) {
+		calls := serverlink.Calls{Door: s.o.Tab}
+		var out backendrpc.PutWorkspaceResponse
+		err := calls.SendFile(ctx, who, backendrpc.MethodSyncPutWorkspace, backendrpc.PutWorkspaceRequest{
+			Workspace: backendrpc.Workspace{
+				ID:       wsID,
+				Name:     s.activeHouseholdName(),
+				DeviceID: devID,
+			},
+			BaseVersion:    0,
+			BaseVersionSet: true,
+		}, nil, &out)
+		if err != nil && !rpcprotocol.IsCode(err, "Unimplemented") {
+			rollbackStart()
+			return err
+		}
+		s.mu.Lock()
+		s.pendingNew = pendingCreate{
+			serverID:    tabState.Server.ID,
+			accountID:   tabState.Account.ID,
+			localBookID: bookID,
+			workspaceID: wsID,
+		}
+		s.mu.Unlock()
+	}
+
 	eng, scope, err := s.ensureEngine()
 	if err != nil {
-		s.restorePersisted(prev)
+		rollbackStart()
 		return err
 	}
 
@@ -877,37 +915,51 @@ func (s *Sync) StartSync(ctx context.Context, householdID string) error {
 	// (using device.IsBare across all tables), ALWAYS stage the current local household in the
 	// outbox regardless of any stale cursor left from before StopSync/SignOut. If the server
 	// did not change while sync was off, our changes are uploaded; if the server also changed,
-	// syncengine asks the person with both copies.
-	if !creating && !s.isBareHousehold() {
+	// syncengine asks the person with both copies. Skip when already syncing the exact same
+	// scope so its existing UnsentBook batches remain intact.
+	if !creating && !sameActiveScope && !s.isBareHousehold() {
 		raw, expErr := s.exportForBook(next.LocalBookID)
 		if expErr != nil {
-			s.restorePersisted(prev)
+			rollbackStart()
 			return expErr
 		}
 		if len(raw) > 0 {
 			if enqErr := eng.EnqueueSnapshot(s.o.NewID(), raw); enqErr != nil {
-				s.restorePersisted(prev)
+				rollbackStart()
 				return enqErr
 			}
 		}
 	}
 
 	if err := s.runSyncOnceLocked(ctx, eng, scope); err != nil {
-		s.restorePersisted(prev)
+		rollbackStart()
 		return s.classifySyncError(err)
 	}
 	if snap := eng.Status(); snap.Phase == syncstate.PhaseSynced && !snap.LastSyncedAt.IsZero() {
 		next.LastSyncedAt = snap.LastSyncedAt
 	}
 	if err := s.savePersisted(next); err != nil {
-		s.restorePersisted(prev)
+		rollbackStart()
 		return err
 	}
 	s.mu.Lock()
+	s.starting = nil
 	if creating {
 		s.pendingNew = pendingCreate{}
 	}
 	s.mu.Unlock()
+
+	// S1(c): if a local change was made or saved while the first StartSync was in flight,
+	// sync it immediately so it arrives without waiting for another edit.
+	if s.o.Save != nil {
+		_ = s.o.Save(ctx)
+	}
+	if s.unsent.Waits(scope) {
+		if err := s.runSyncOnceLocked(ctx, eng, scope); err != nil {
+			s.scheduleSync(0)
+		}
+	}
+
 	s.afterSyncRun(eng)
 	s.ensurePolling()
 	s.notify(ctx, "sync.start")
@@ -1068,7 +1120,8 @@ func (s *Sync) SignOut(ctx context.Context) error {
 	_ = s.syncBook()
 
 	s.mu.Lock()
-	next := s.persisted
+	prev := s.persisted
+	next := prev
 	next.Enabled = false
 	next.WorkspaceID = ""
 	next.AccountID = ""
@@ -1076,6 +1129,13 @@ func (s *Sync) SignOut(ctx context.Context) error {
 	s.mu.Unlock()
 	if err := s.savePersisted(next); err != nil {
 		return err
+	}
+	if prev.Enabled && prev.WorkspaceID != "" {
+		_ = s.clearScopeQueue(conflictcheckpoint.Scope{
+			ServerID:    prev.Server.ID,
+			AccountID:   prev.AccountID,
+			WorkspaceID: prev.WorkspaceID,
+		})
 	}
 	s.mu.Lock()
 	s.engine = nil
@@ -1153,7 +1213,8 @@ func (s *Sync) StopSync(ctx context.Context) error {
 	_ = s.syncBook()
 
 	s.mu.Lock()
-	next := s.persisted
+	prev := s.persisted
+	next := prev
 	next.Enabled = false
 	next.WorkspaceID = ""
 	next.AccountID = ""
@@ -1161,6 +1222,13 @@ func (s *Sync) StopSync(ctx context.Context) error {
 	s.mu.Unlock()
 	if err := s.savePersisted(next); err != nil {
 		return err
+	}
+	if prev.Enabled && prev.WorkspaceID != "" {
+		_ = s.clearScopeQueue(conflictcheckpoint.Scope{
+			ServerID:    prev.Server.ID,
+			AccountID:   prev.AccountID,
+			WorkspaceID: prev.WorkspaceID,
+		})
 	}
 	s.mu.Lock()
 	s.engine = nil
@@ -1238,6 +1306,11 @@ func (s *Sync) DeleteServerCopy(ctx context.Context, name string) error {
 		_ = s.savePersisted(prev)
 		return err
 	}
+	_ = s.clearScopeQueue(conflictcheckpoint.Scope{
+		ServerID:    prev.Server.ID,
+		AccountID:   prev.AccountID,
+		WorkspaceID: prev.WorkspaceID,
+	})
 	var v1Out backendrpc.DeleteWorkspaceResponse
 	if err := calls.Invoke(ctx, who, backendrpc.MethodSyncDeleteWorkspace, backendrpc.DeleteWorkspaceRequest{ID: wsID, DeviceID: prev.DeviceID}, &v1Out); err != nil {
 		if !rpcprotocol.IsCode(err, "Unimplemented") && !rpcprotocol.IsCode(err, "NotFound") {
@@ -1250,10 +1323,9 @@ func (s *Sync) DeleteServerCopy(ctx context.Context, name string) error {
 }
 
 // flushUnsent saves any unsaved household changes and moves UnsentBook entries into eng's outbox.
+// S1(b): runs even if a viewer became active after an editor's change, so already-allowed edits
+// are not stranded or overwritten by remote updates.
 func (s *Sync) flushUnsent(ctx context.Context, eng *syncengine.Engine, scope conflictcheckpoint.Scope) error {
-	if !s.canEdit() {
-		return nil
-	}
 	if s.o.Save != nil {
 		if err := s.o.Save(ctx); err != nil {
 			return err
@@ -1262,6 +1334,58 @@ func (s *Sync) flushUnsent(ctx context.Context, eng *syncengine.Engine, scope co
 		return err
 	}
 	return s.unsent.Move(eng, scope)
+}
+
+// clearScopeQueue drops leftover UnsentBook and outbox entries for scope so an earlier
+// offline batch cannot overwrite a newer household snapshot after StopSync/SignOut/StartSync (S2).
+func (s *Sync) clearScopeQueue(scope conflictcheckpoint.Scope) error {
+	if scope.Validate() != nil {
+		return nil
+	}
+	key := unsentPrefix + scopeHash(scope)
+	if raw, err := s.o.Drawer.Get(key); err == nil && raw != "" {
+		if err := s.o.Drawer.Set(map[string]string{key: ""}); err != nil {
+			return err
+		}
+	} else if err != nil {
+		return err
+	}
+	ds := drawerStore{drawer: s.o.Drawer}
+	entries, err := ds.LoadOutbox()
+	if err != nil {
+		return err
+	}
+	if len(entries) == 0 {
+		return nil
+	}
+	keep := make([]syncengine.OutboxEntry, 0, len(entries))
+	removed := false
+	for _, e := range entries {
+		if e.ServerID == scope.ServerID && e.AccountID == scope.AccountID && e.WorkspaceID == scope.WorkspaceID {
+			removed = true
+			continue
+		}
+		keep = append(keep, e)
+	}
+	if removed {
+		return ds.SaveOutbox(keep)
+	}
+	return nil
+}
+
+// recordWholeUnsent marks the whole household as unsent for scope so a failed StartSync rollback
+// never strands edits that were queued for prevScope or saved while StartSync was in flight.
+func (s *Sync) recordWholeUnsent(scope conflictcheckpoint.Scope) error {
+	if scope.Validate() != nil || s.o.Drawer == nil {
+		return nil
+	}
+	values := map[string]string{}
+	key := unsentPrefix + scopeHash(scope)
+	release := s.unsent.Add(scope, nil, true, func(text string) {
+		values[key] = text
+	})
+	defer release()
+	return s.o.Drawer.Set(values)
 }
 
 // runSyncOnceLocked flushes any unsaved local changes into UnsentBook (via Save or fallback),
@@ -1358,21 +1482,128 @@ func (s *Sync) activeBookIDStrict() (string, error) {
 	return reg.ActiveID, nil
 }
 
-func (s *Sync) loadBookState(bookID string) (persistedState, bool) {
+// loadBookState reads the sync state for bookID, propagating drawer read or parse errors so
+// they are never mistaken for "sync is off" (S1(d)), and consulting in-memory starting state
+// while StartSync is in flight before savePersisted completes (S1(c)).
+func (s *Sync) loadBookState(bookID string) (persistedState, bool, error) {
 	bookID = cmp.Or(strings.TrimSpace(bookID), defaultBookID)
+	if s.o.Drawer == nil {
+		return persistedState{}, false, nil
+	}
 	raw, err := s.o.Drawer.Get(s.stateKeyFor(bookID))
-	if err != nil || strings.TrimSpace(raw) == "" {
-		return persistedState{}, false
+	if err != nil {
+		return persistedState{}, false, fmt.Errorf("websync: read sync state for %s: %w", bookID, err)
+	}
+	s.mu.Lock()
+	starting := s.starting
+	s.mu.Unlock()
+	if starting != nil && starting.Enabled && starting.WorkspaceID != "" && starting.LocalBookID == bookID {
+		return *starting, true, nil
+	}
+	if strings.TrimSpace(raw) == "" {
+		return persistedState{}, false, nil
 	}
 	var st persistedState
-	if json.Unmarshal([]byte(raw), &st) != nil {
-		return persistedState{}, false
+	if err := json.Unmarshal([]byte(raw), &st); err != nil {
+		if s.o.Log != nil {
+			s.o.Log.Warn("websync: damaged sync state record treated as stopped", "book", bookID, "err", err)
+		}
+		s.mu.Lock()
+		if s.activeBook == bookID {
+			s.stateKnown = false
+			s.persisted = persistedState{LocalBookID: bookID}
+			s.engine = nil
+		}
+		s.mu.Unlock()
+		return persistedState{}, false, nil
 	}
 	if st.LocalBookID != "" && st.LocalBookID != bookID {
-		return persistedState{}, false
+		return persistedState{}, false, nil
 	}
 	st.LocalBookID = bookID
-	return st, true
+	return st, true, nil
+}
+
+// maybeRefreshDevices starts at most one background refresh of signed-in devices every 30s (S4).
+// Both successes and failures count toward the cooldown so offline callers never block or spam.
+func (s *Sync) maybeRefreshDevices(now time.Time, tabState connection.State) {
+	s.mu.Lock()
+	if s.closed || s.devicesRefreshing || (!s.devicesAt.IsZero() && now.Sub(s.devicesAt) < statusRefreshInterval) {
+		s.mu.Unlock()
+		return
+	}
+	s.devicesRefreshing = true
+	s.devicesAt = now
+	s.mu.Unlock()
+
+	srvID, acctID := tabState.Server.ID, tabState.Account.ID
+	go func() {
+		reqCtx, cancel := context.WithTimeout(s.bgCtx, 15*time.Second)
+		list, err := s.o.Tab.Devices(reqCtx)
+		cancel()
+
+		var next []settings.SyncDevice
+		if err == nil {
+			next = make([]settings.SyncDevice, 0, len(list))
+			for _, d := range list {
+				next = append(next, settings.SyncDevice{ID: d.ID, Name: d.Name, This: d.This, Last: d.Last})
+			}
+		}
+
+		changed := false
+		cur := s.o.Tab.Now()
+		sameIdentity := cur.Server.ID == srvID && cur.Account.ID == acctID && (cur.Kind == connection.SignedIn || cur.Kind == connection.Unreachable)
+		s.mu.Lock()
+		s.devicesRefreshing = false
+		if !s.closed {
+			s.devicesAt = s.o.Now()
+			if err == nil && sameIdentity && !slices.Equal(s.devices, next) {
+				s.devices = next
+				changed = true
+			}
+		}
+		s.mu.Unlock()
+		if changed {
+			s.notify(s.bgCtx, "sync.status")
+		}
+	}()
+}
+
+// maybeRefreshHouseholds starts at most one background refresh of server households every 30s (S4).
+// Both successes and failures count toward the cooldown so offline callers never block or spam.
+func (s *Sync) maybeRefreshHouseholds(now time.Time, tabState connection.State) {
+	s.mu.Lock()
+	if s.closed || s.householdsRefreshing || (!s.householdsAt.IsZero() && now.Sub(s.householdsAt) < statusRefreshInterval) {
+		s.mu.Unlock()
+		return
+	}
+	s.householdsRefreshing = true
+	s.householdsAt = now
+	s.mu.Unlock()
+
+	srvID, acctID := tabState.Server.ID, tabState.Account.ID
+	go func() {
+		reqCtx, cancel := context.WithTimeout(s.bgCtx, 15*time.Second)
+		list, err := s.listServerHouseholds(reqCtx)
+		cancel()
+
+		changed := false
+		cur := s.o.Tab.Now()
+		sameIdentity := cur.Server.ID == srvID && cur.Account.ID == acctID && (cur.Kind == connection.SignedIn || cur.Kind == connection.Unreachable)
+		s.mu.Lock()
+		s.householdsRefreshing = false
+		if !s.closed {
+			s.householdsAt = s.o.Now()
+			if err == nil && sameIdentity && !slices.Equal(s.households, list) {
+				s.households = list
+				changed = true
+			}
+		}
+		s.mu.Unlock()
+		if changed {
+			s.notify(s.bgCtx, "sync.status")
+		}
+	}()
 }
 
 // syncBook ensures in-memory sync state matches the currently open local household.
@@ -1398,9 +1629,10 @@ func (s *Sync) syncBook() error {
 	if strings.TrimSpace(raw) != "" {
 		var parsed persistedState
 		if err := json.Unmarshal([]byte(raw), &parsed); err != nil {
-			return fmt.Errorf("websync: read sync state: %w", err)
-		}
-		if parsed.LocalBookID == "" || parsed.LocalBookID == bookID {
+			if s.o.Log != nil {
+				s.o.Log.Warn("websync: damaged sync state record treated as stopped", "book", bookID, "err", err)
+			}
+		} else if parsed.LocalBookID == "" || parsed.LocalBookID == bookID {
 			parsed.LocalBookID = bookID
 			st = parsed
 		}

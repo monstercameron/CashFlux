@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
@@ -26,14 +27,23 @@ type spyTab struct {
 	connection.Tab
 	state connection.State
 	who   connection.Who
+	mu    sync.Mutex
 	sent  []string
 }
 
 func (s *spyTab) Now() connection.State { return s.state }
 func (s *spyTab) Who() connection.Who   { return s.who }
 func (s *spyTab) Send(_ context.Context, _ connection.Who, req connection.Request) (connection.Answer, error) {
+	s.mu.Lock()
 	s.sent = append(s.sent, req.Path)
+	s.mu.Unlock()
 	return connection.Answer{Status: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{}`))}, nil
+}
+
+func (s *spyTab) calls() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.sent...)
 }
 
 type stubLock struct{ on bool }
@@ -136,7 +146,6 @@ func TestSyncNeverUploadsWhileSavingSwitchIsOff(t *testing.T) {
 		t.Fatalf("SyncStatus = %+v, want sync.example / ana", st)
 	}
 
-	tab.sent = nil
 	if err := host.Settings.StartSync(t.Context(), ""); !settings.NotHere(err) {
 		t.Fatalf("StartSync err = %v, want ProblemNotHere while saving is off", err)
 	}
@@ -159,7 +168,7 @@ func TestSyncNeverUploadsWhileSavingSwitchIsOff(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("household commit: %v", err)
 	}
-	if len(tab.sent) != 0 {
-		t.Fatalf("sync contacted server while saving switch is off: %v", tab.sent)
+	if got := tab.calls(); len(got) != 0 {
+		t.Fatalf("sync contacted server while saving switch is off: %v", got)
 	}
 }

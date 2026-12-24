@@ -32,6 +32,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/backendrpc"
 	"github.com/monstercameron/CashFlux/internal/backendrpc/grpccodec"
 	"github.com/monstercameron/CashFlux/internal/cryptobox"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/device"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/keep"
@@ -567,6 +568,23 @@ func (h lateHousehold) ApplySync(ctx context.Context, expectedBookID string, che
 	return (*h.dev).ApplySync(ctx, expectedBookID, checkWaiting, apply)
 }
 
+func waitServerHouseholds(t *testing.T, ctx context.Context, rig *realDeviceRig) []settings.ServerHousehold {
+	t.Helper()
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		st, err := rig.syncer.SyncStatus(ctx)
+		if err != nil {
+			t.Fatalf("SyncStatus: %v", err)
+		}
+		if len(st.Households) > 0 {
+			return st.Households
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	t.Fatal("timed out waiting for background SyncStatus households refresh")
+	return nil
+}
+
 func putTestAccount(t *testing.T, app *appstate.App, id, name string, cents int64, cur string) {
 	t.Helper()
 	if err := app.PutAccount(domain.Account{
@@ -621,11 +639,11 @@ func TestRealServerPoints1And2CombineConflictAndSafetyCopies(t *testing.T) {
 	if err := devB.syncer.Unlock(ctx, realPasscode); err != nil {
 		t.Fatalf("devB Unlock: %v", err)
 	}
-	stB, err := devB.syncer.SyncStatus(ctx)
-	if err != nil || len(stB.Households) != 1 {
-		t.Fatalf("devB SyncStatus households = %+v (err=%v), want 1", stB.Households, err)
+	households := waitServerHouseholds(t, ctx, devB)
+	if len(households) != 1 {
+		t.Fatalf("devB SyncStatus households = %+v, want 1", households)
 	}
-	wsID := stB.Households[0].ID
+	wsID := households[0].ID
 	if err := devB.syncer.StartSync(ctx, wsID); err != nil {
 		t.Fatalf("devB StartSync: %v", err)
 	}
@@ -665,7 +683,7 @@ func TestRealServerPoints1And2CombineConflictAndSafetyCopies(t *testing.T) {
 	if err := devB.syncer.SyncNow(ctx); err != nil {
 		t.Fatalf("devB SyncNow conflict: %v", err)
 	}
-	stB, err = devB.syncer.SyncStatus(ctx)
+	stB, err := devB.syncer.SyncStatus(ctx)
 	if err != nil {
 		t.Fatalf("devB SyncStatus after conflict: %v", err)
 	}
@@ -881,11 +899,11 @@ func TestRealServerPoint4MultipleLocalHouseholds(t *testing.T) {
 	if err := observer.syncer.Unlock(ctx, realPasscode); err != nil {
 		t.Fatal(err)
 	}
-	stObs, err := observer.syncer.SyncStatus(ctx)
-	if err != nil || len(stObs.Households) != 1 {
-		t.Fatalf("observer households = %+v, err=%v", stObs.Households, err)
+	obsHouseholds := waitServerHouseholds(t, ctx, observer)
+	if len(obsHouseholds) != 1 {
+		t.Fatalf("observer households = %+v, want 1", obsHouseholds)
 	}
-	if err := observer.syncer.StartSync(ctx, stObs.Households[0].ID); err != nil {
+	if err := observer.syncer.StartSync(ctx, obsHouseholds[0].ID); err != nil {
 		t.Fatalf("observer StartSync: %v", err)
 	}
 	for _, a := range observer.app.Accounts() {
@@ -1090,11 +1108,11 @@ func TestRealServerPoint6CommittedDoesNotDropChangesOnFailure(t *testing.T) {
 	if err := peer.syncer.Unlock(ctx, realPasscode); err != nil {
 		t.Fatal(err)
 	}
-	stPeer, err := peer.syncer.SyncStatus(ctx)
-	if err != nil || len(stPeer.Households) != 1 {
-		t.Fatalf("peer households = %+v (err=%v)", stPeer.Households, err)
+	peerHouseholds := waitServerHouseholds(t, ctx, peer)
+	if len(peerHouseholds) != 1 {
+		t.Fatalf("peer households = %+v, want 1", peerHouseholds)
 	}
-	if err := peer.syncer.StartSync(ctx, stPeer.Households[0].ID); err != nil {
+	if err := peer.syncer.StartSync(ctx, peerHouseholds[0].ID); err != nil {
 		t.Fatalf("peer StartSync: %v", err)
 	}
 	found := false
@@ -1157,11 +1175,11 @@ func TestRealServerA12SnapshotRoundTripThroughLink(t *testing.T) {
 	if err := devB.syncer.SignIn(ctx, settings.SignInDraft{Name: "a12user", Password: realPassword}); err != nil {
 		t.Fatalf("devB SignIn: %v", err)
 	}
-	stB, err := devB.syncer.SyncStatus(ctx)
-	if err != nil || len(stB.Households) != 1 {
-		t.Fatalf("devB SyncStatus households = %+v (err=%v)", stB.Households, err)
+	a12Households := waitServerHouseholds(t, ctx, devB)
+	if len(a12Households) != 1 {
+		t.Fatalf("devB SyncStatus households = %+v, want 1", a12Households)
 	}
-	if err := devB.syncer.StartSync(ctx, stB.Households[0].ID); err != nil {
+	if err := devB.syncer.StartSync(ctx, a12Households[0].ID); err != nil {
 		t.Fatalf("devB StartSync (GetSnapshot): %v", err)
 	}
 
@@ -1183,4 +1201,264 @@ func TestRealServerA12SnapshotRoundTripThroughLink(t *testing.T) {
 	if !found {
 		t.Fatalf("devB did not receive acc-a12 from snapshot: %+v", devB.app.Accounts())
 	}
+}
+
+// TestTwoDecimalsConflictNeverMultipliesAmounts proves that when Device A counts KRW
+// with two decimals (legacy) and Device B counts KRW with zero decimals:
+//   - Joining or incremental syncing NEVER combines the two with a 100x amount error;
+//   - ApplyRemoteChanges preserves store.ErrOtherDecimals through ApplySync and Alone
+//     so syncengine enters SyncConflict cleanly;
+//   - Conflict() omits mismatched KRW amounts instead of showing a 100x-off number;
+//   - Resolve(ResolveCombine) is refused with store.ErrOtherDecimals.
+func TestTwoDecimalsConflictNeverMultipliesAmounts(t *testing.T) {
+	ctx := t.Context()
+
+	t.Run("incremental change with other decimals enters conflict without 100x error", func(t *testing.T) {
+		srv := newRealSyncServer(t)
+
+		// Device A and Device B start synced on a USD household.
+		devA := newRealDeviceRig(t, srv, "dev-dec-a", true)
+		putTestAccount(t, devA.app, "acc-usd", "Shared USD", 10000, "USD")
+		devA.keeper.Committed(ctx, kernel.Receipt{Command: "accounts.add"})
+		if err := devA.keeper.Save(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if err := devA.syncer.FindServer(ctx, srv.secure.URL); err != nil {
+			t.Fatal(err)
+		}
+		if err := devA.syncer.SignIn(ctx, settings.SignInDraft{Name: "wonuser1", Password: realPassword, New: true}); err != nil {
+			t.Fatal(err)
+		}
+		if err := devA.syncer.StartSync(ctx, ""); err != nil {
+			t.Fatalf("devA StartSync: %v", err)
+		}
+
+		devB := newRealDeviceRig(t, srv, "dev-dec-b", true)
+		if err := devB.syncer.FindServer(ctx, srv.secure.URL); err != nil {
+			t.Fatal(err)
+		}
+		if err := devB.syncer.SignIn(ctx, settings.SignInDraft{Name: "wonuser1", Password: realPassword}); err != nil {
+			t.Fatal(err)
+		}
+		households := waitServerHouseholds(t, ctx, devB)
+		if err := devB.syncer.StartSync(ctx, households[0].ID); err != nil {
+			t.Fatalf("devB StartSync: %v", err)
+		}
+
+		// Device A counts KRW with two decimals (10000 = 100.00 KRW) and pushes an incremental batch.
+		stA := devA.app.Settings()
+		stA.TwoDecimals = currency.Units{"KRW"}
+		if err := devA.app.PutSettings(stA); err != nil {
+			t.Fatal(err)
+		}
+		putTestAccount(t, devA.app, "acc-krw-a", "Won A", 10000, "KRW")
+		devA.keeper.Committed(ctx, kernel.Receipt{Command: "accounts.add"})
+		if err := devA.keeper.Save(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if err := devA.syncer.SyncNow(ctx); err != nil {
+			t.Fatalf("devA SyncNow KRW: %v", err)
+		}
+
+		// Device B counts KRW with zero decimals (100 = 100 KRW) locally, then syncs.
+		putTestAccount(t, devB.app, "acc-krw-b", "Won B", 100, "KRW")
+		devB.keeper.Committed(ctx, kernel.Receipt{Command: "accounts.add"})
+		if err := devB.keeper.Save(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if err := devB.syncer.SyncNow(ctx); err != nil {
+			t.Fatalf("devB SyncNow KRW: %v", err)
+		}
+
+		stB, err := devB.syncer.SyncStatus(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if stB.State != settings.SyncConflict {
+			t.Fatalf("devB state = %q, want SyncConflict (other decimals must not silently combine)", stB.State)
+		}
+		// Device B must keep its own 100 KRW and NEVER hold Device A's 10000 under 0-decimal KRW.
+		for _, a := range devB.app.Accounts() {
+			if a.ID == "acc-krw-a" {
+				t.Fatalf("devB applied 2-decimal KRW account %+v into 0-decimal KRW household", a)
+			}
+			if a.ID == "acc-krw-b" && a.OpeningBalance.Amount != 100 {
+				t.Fatalf("devB KRW amount mutated to %d, want 100", a.OpeningBalance.Amount)
+			}
+		}
+
+		// Conflict() must omit mismatched KRW Here/There amounts, and ResolveCombine must refuse with ErrOtherDecimals.
+		conflict, err := devB.syncer.Conflict(ctx)
+		if err != nil || conflict.ID == "" {
+			t.Fatalf("Conflict() = (%+v, %v), want active conflict", conflict, err)
+		}
+		for _, d := range conflict.Differences {
+			if d.Here != nil && d.Here.Currency == "KRW" || d.There != nil && d.There.Currency == "KRW" {
+				t.Fatalf("Conflict() displayed mismatched KRW amount: %+v", d)
+			}
+		}
+		if err := devB.syncer.Resolve(ctx, conflict.ID, settings.ResolveCombine); !errors.Is(err, store.ErrOtherDecimals) {
+			t.Fatalf("Resolve(ResolveCombine) err = %v, want store.ErrOtherDecimals", err)
+		}
+	})
+
+	t.Run("disjoint KRW joins with matching decimals when only one side uses KRW", func(t *testing.T) {
+		srv := newRealSyncServer(t)
+
+		// Device A counts KRW with two decimals and creates the synced household.
+		devA := newRealDeviceRig(t, srv, "dev-dec2-a", true)
+		stA := devA.app.Settings()
+		stA.TwoDecimals = currency.Units{"KRW"}
+		if err := devA.app.PutSettings(stA); err != nil {
+			t.Fatal(err)
+		}
+		putTestAccount(t, devA.app, "acc-krw-only", "Won Legacy", 10000, "KRW")
+		devA.keeper.Committed(ctx, kernel.Receipt{Command: "accounts.add"})
+		if err := devA.keeper.Save(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if err := devA.syncer.FindServer(ctx, srv.secure.URL); err != nil {
+			t.Fatal(err)
+		}
+		if err := devA.syncer.SignIn(ctx, settings.SignInDraft{Name: "wonuser2", Password: realPassword, New: true}); err != nil {
+			t.Fatal(err)
+		}
+		if err := devA.syncer.StartSync(ctx, ""); err != nil {
+			t.Fatalf("devA StartSync: %v", err)
+		}
+
+		// Bare Device B joins and receives the exact 2-decimal KRW amount and TwoDecimals setting.
+		devB := newRealDeviceRig(t, srv, "dev-dec2-b", true)
+		if err := devB.syncer.FindServer(ctx, srv.secure.URL); err != nil {
+			t.Fatal(err)
+		}
+		if err := devB.syncer.SignIn(ctx, settings.SignInDraft{Name: "wonuser2", Password: realPassword}); err != nil {
+			t.Fatal(err)
+		}
+		households := waitServerHouseholds(t, ctx, devB)
+		if err := devB.syncer.StartSync(ctx, households[0].ID); err != nil {
+			t.Fatalf("devB StartSync: %v", err)
+		}
+		if devB.app.Settings().TwoDecimals.Decimals("KRW") != 2 {
+			t.Fatalf("devB KRW decimals = %d, want 2", devB.app.Settings().TwoDecimals.Decimals("KRW"))
+		}
+		var gotKRW int64
+		for _, a := range devB.app.Accounts() {
+			if a.ID == "acc-krw-only" {
+				gotKRW = a.OpeningBalance.Amount
+			}
+		}
+		if gotKRW != 10000 {
+			t.Fatalf("devB KRW amount = %d, want 10000", gotKRW)
+		}
+	})
+}
+
+// TestStartSyncSameScopeClosedWindowKeepsWaitingChange proves that calling StartSync for the
+// same active household while a waiting change exists never clears its queue before syncing:
+// if the server hangs and the window closes mid-StartSync, a reopened Sync on the same drawer
+// still delivers the waiting change (including deletions that leave the household bare).
+func TestStartSyncSameScopeClosedWindowKeepsWaitingChange(t *testing.T) {
+	runCase := func(t *testing.T, deleteOnly bool, user string) {
+		r2WithTimeout(t, 15*time.Second, func(ctx context.Context) {
+			srv := newR2Server(t)
+			devA := bootR2Device(t, ctx, srv, "r4-hang-a-"+user, r2BootOpts{setPasscode: true})
+			if err := devA.app.PutAccount(edgeAccount("acc-base", "Base", 10000)); err != nil {
+				t.Fatal(err)
+			}
+			devA.keeper.Committed(ctx, kernel.Receipt{Command: "accounts.add"})
+			if err := devA.keeper.Save(ctx); err != nil {
+				t.Fatal(err)
+			}
+			devA.signInAndStart(ctx, srv, user, true, "")
+			wsID := r2ServerWorkspaceID(t, ctx, devA)
+
+			diskB := newR2Disk()
+			ckB := &r2ConnKeeper{}
+			devB := bootR2Device(t, ctx, srv, "r4-hang-b-"+user, r2BootOpts{disk: diskB, ck: ckB, setPasscode: true})
+			devB.signInAndStart(ctx, srv, user, false, wsID)
+			jarB := devB.jar
+
+			// Queue a waiting change while offline.
+			devB.caller.setHook(func(context.Context, string) error {
+				return errors.New("offline")
+			})
+			if deleteOnly {
+				if _, err := devB.app.Store().DeleteAccount("acc-base"); err != nil {
+					t.Fatal(err)
+				}
+				devB.keeper.Committed(ctx, kernel.Receipt{Command: "accounts.delete"})
+				devB.syncer.Committed(ctx, kernel.Receipt{Command: "accounts.delete"})
+			} else {
+				if err := devB.app.PutAccount(edgeAccount("acc-wait-hang", "Waiting Before Hang", 93000)); err != nil {
+					t.Fatal(err)
+				}
+				devB.keeper.Committed(ctx, kernel.Receipt{Command: "accounts.add"})
+				devB.syncer.Committed(ctx, kernel.Receipt{Command: "accounts.add"})
+			}
+			if err := devB.keeper.Save(ctx); err != nil {
+				t.Fatalf("devB Save waiting change: %v", err)
+			}
+
+			// Hang the server during StartSync(wsID) on the same household after ListWorkspaces.
+			entered := make(chan struct{})
+			hangCtx, cancelHang := context.WithCancel(ctx)
+			defer cancelHang()
+			var once sync.Once
+			devB.caller.setHook(func(callCtx context.Context, method string) error {
+				if method == backendrpc.MethodSyncListWorkspaces {
+					return nil
+				}
+				if method == backendrpc.MethodBlobSyncListChanges {
+					once.Do(func() { close(entered) })
+					<-callCtx.Done()
+					return callCtx.Err()
+				}
+				return nil
+			})
+
+			startDone := make(chan error, 1)
+			go func() {
+				startDone <- devB.syncer.StartSync(hangCtx, wsID)
+			}()
+
+			select {
+			case <-entered:
+			case <-ctx.Done():
+				t.Fatal("StartSync(same scope) never reached ListChanges")
+			}
+
+			// Simulate the browser window closing mid-StartSync WITHOUT letting rollbackStart run:
+			// open a fresh Sync on the exact same disk/drawer while StartSync is still hung, then sync.
+			reopened := bootR2Device(t, ctx, srv, "r4-hang-b-"+user, r2BootOpts{disk: diskB, ck: ckB, jar: jarB})
+			if err := reopened.syncer.Unlock(ctx, r2Passcode); err != nil {
+				t.Fatalf("reopened Unlock: %v", err)
+			}
+			if err := reopened.syncer.SyncNow(ctx); err != nil {
+				t.Fatalf("reopened SyncNow: %v", err)
+			}
+			if err := devA.syncer.SyncNow(ctx); err != nil {
+				t.Fatalf("devA SyncNow: %v", err)
+			}
+
+			// Clean up the hung goroutine after verifying.
+			cancelHang()
+			devB.syncer.Close()
+			<-startDone
+
+			got := accountIDsAndBalances(devA.app)
+			if deleteOnly {
+				if _, stillThere := got["acc-base"]; stillThere {
+					t.Fatalf("waiting deletion lost when window closed during same-scope StartSync: devA=%v reopened=%v",
+						got, accountIDsAndBalances(reopened.app))
+				}
+			} else if got["acc-wait-hang"] != 93000 {
+				t.Fatalf("waiting change lost when window closed during same-scope StartSync: devA=%v reopened=%v",
+					got, accountIDsAndBalances(reopened.app))
+			}
+		})
+	}
+
+	t.Run("waiting deletion leaving household bare", func(t *testing.T) { runCase(t, true, "hang-del") })
+	t.Run("waiting addition", func(t *testing.T) { runCase(t, false, "hang-add") })
 }

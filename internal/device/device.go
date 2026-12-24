@@ -77,7 +77,7 @@ type Options struct {
 	Leave func(ctx context.Context) (string, error)
 	// KeepUnsent adds unsent sync changes into values so they are written in one atomic step with the
 	// household. The returned release function is called after the write completes or fails.
-	KeepUnsent func(bookID string, changes []store.RecordChange, whole bool, values map[string]string) (release func())
+	KeepUnsent func(bookID string, changes []store.RecordChange, whole bool, values map[string]string) (release func(), err error)
 }
 
 // Device is the Host. Its methods may be used at the same time.

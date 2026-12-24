@@ -754,9 +754,21 @@ func TestSyncEdgeOffline(t *testing.T) {
 	ctx := t.Context()
 	r := newEdgeRig(t, nil, 10000, "dev-off")
 	r.startSync(t, "")
-	stOnline, err := r.api.SyncStatus(ctx)
-	if err != nil || len(stOnline.Devices) != 2 {
-		t.Fatalf("online SyncStatus = (%+v, %v)", stOnline, err)
+	deadline := time.Now().Add(2 * time.Second)
+	var stOnline settings.SyncStatus
+	for {
+		var err error
+		stOnline, err = r.api.SyncStatus(ctx)
+		if err != nil {
+			t.Fatalf("online SyncStatus = (%+v, %v)", stOnline, err)
+		}
+		if len(stOnline.Devices) == 2 || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if len(stOnline.Devices) != 2 {
+		t.Fatalf("online SyncStatus did not populate devices: %+v", stOnline)
 	}
 
 	r.tab.setOffline(true)

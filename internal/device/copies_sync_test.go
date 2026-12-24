@@ -154,11 +154,11 @@ func TestSaveWritesUnsentAtomicallyAndApplySyncGuardsBookAndDisk(t *testing.T) {
 	var released bool
 	dev := device.New(app, device.Options{
 		Drawer: drawer,
-		KeepUnsent: func(bookID string, changes []store.RecordChange, _ bool, values map[string]string) func() {
+		KeepUnsent: func(bookID string, changes []store.RecordChange, _ bool, values map[string]string) (func(), error) {
 			keptBook = bookID
 			keptChanges = len(changes)
 			values["test:unsent"] = "batch-1"
-			return func() { released = true }
+			return func() { released = true }, nil
 		},
 	})
 	if _, err := dev.Books(ctx); err != nil {
@@ -225,5 +225,58 @@ func TestSaveWritesUnsentAtomicallyAndApplySyncGuardsBookAndDisk(t *testing.T) {
 	}
 	if len(app.Accounts()) != 2 {
 		t.Fatalf("ApplySync did not keep remote account: %+v", app.Accounts())
+	}
+}
+
+func TestS3SwitchAndEnterReturnKeepUnsentErrors(t *testing.T) {
+	ctx := t.Context()
+	app, err := appstate.New(nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	drawer := newSyncTestDrawer()
+	var failKeep error
+	dev := device.New(app, device.Options{
+		Drawer: drawer,
+		KeepUnsent: func(bookID string, changes []store.RecordChange, whole bool, values map[string]string) (func(), error) {
+			if failKeep != nil {
+				return func() {}, failKeep
+			}
+			return func() {}, nil
+		},
+	})
+	if _, err := dev.Books(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := dev.AddBook(ctx, "book-2", "Second"); err != nil {
+		t.Fatal(err)
+	}
+	if err := dev.OpenBook(ctx, "default"); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.PutAccount(domain.Account{
+		ID: "acc-unsaved", Name: "Unsaved", OwnerID: domain.GroupOwnerID,
+		Scope: domain.ScopeShared, Currency: "USD", Class: domain.ClassAsset, Type: domain.TypeChecking,
+		OpeningBalance: money.New(5000, "USD"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Failing KeepUnsent must refuse Save AND OpenBook without losing the unsaved account.
+	failKeep = errors.New("sync state unreadable")
+	if _, err := dev.Save(ctx); err == nil {
+		t.Fatal("Save succeeded despite KeepUnsent error (S1d)")
+	}
+	if err := dev.OpenBook(ctx, "book-2"); err == nil {
+		t.Fatal("OpenBook succeeded despite KeepUnsent error (S3)")
+	}
+	if len(app.Accounts()) != 1 || app.Accounts()[0].ID != "acc-unsaved" {
+		t.Fatalf("failed OpenBook altered active household: %+v", app.Accounts())
+	}
+
+	// Recovery once error clears succeeds cleanly.
+	failKeep = nil
+	if err := dev.OpenBook(ctx, "book-2"); err != nil {
+		t.Fatalf("recovery OpenBook: %v", err)
 	}
 }

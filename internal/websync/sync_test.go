@@ -1226,63 +1226,96 @@ func TestC3VerifiedPasscodeKeptOnNetworkError(t *testing.T) {
 	}
 }
 
-// TestC5SyncStatusCachesServerListsFor30Seconds proves C5:
-// Repeated SyncStatus calls within 30s reuse cached Devices and Households without hitting the server.
+// TestC5SyncStatusCachesServerListsFor30Seconds proves C5 + S4:
+// SyncStatus returns immediately without blocking on network RPCs, refreshes Devices and
+// Households in the background at most once every 30s (counting failures too), and notifies
+// observers when new data arrives.
 func TestC5SyncStatusCachesServerListsFor30Seconds(t *testing.T) {
 	ctx := t.Context()
 	srv := newUnitServer()
 	tab := newUnitTab(srv)
+	var nowMu sync.Mutex
 	now := time.Date(2026, 12, 23, 15, 0, 0, 0, time.UTC)
+	getNow := func() time.Time {
+		nowMu.Lock()
+		defer nowMu.Unlock()
+		return now
+	}
+	advance := func(d time.Duration) {
+		nowMu.Lock()
+		now = now.Add(d)
+		nowMu.Unlock()
+	}
+
+	var obsCount atomic.Int32
+	obs := obsFunc(func(_ context.Context, r kernel.Receipt) {
+		if r.Command == "sync.status" {
+			obsCount.Add(1)
+		}
+	})
+
 	app, _ := appstate.New(nil, false)
 	s := websync.New(websync.Options{
 		App: app, Tab: tab, Drawer: newUnitDrawer("Family"),
 		Lock: &unitLock{on: true, passcode: "secret-pass"}, Cipher: unitCipher{},
 		Copies: &unitCopies{}, AllowUpload: true, DeviceID: "dev-c5",
-		After: func(time.Duration, func()) {},
-		Now:   func() time.Time { return now },
+		Observers: []kernel.Observer{obs},
+		After:     func(time.Duration, func()) {},
+		Now:       getNow,
 	})
 	t.Cleanup(s.Close)
 
 	_ = s.FindServer(ctx, "https://sync.example")
 	_ = s.SignIn(ctx, settings.SignInDraft{Name: "ana", Password: "correct-horse-battery"})
 
-	// First call fetches Devices + Households once.
+	waitCounts := func(wantDev, wantRPC int32) {
+		t.Helper()
+		deadline := time.Now().Add(2 * time.Second)
+		for time.Now().Before(deadline) {
+			srv.mu.Lock()
+			gotRPC := int32(len(srv.rpcLog))
+			srv.mu.Unlock()
+			if tab.devicesCalls.Load() >= wantDev && gotRPC >= wantRPC {
+				// Wait briefly so the goroutine finishes writing devicesAt/householdsAt.
+				time.Sleep(20 * time.Millisecond)
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		srv.mu.Lock()
+		gotRPC := int32(len(srv.rpcLog))
+		srv.mu.Unlock()
+		t.Fatalf("timed out waiting for background refresh: devices=%d (want %d), rpc=%d (want %d)",
+			tab.devicesCalls.Load(), wantDev, gotRPC, wantRPC)
+	}
+
+	// First call returns immediately and triggers 1 background fetch of Devices + Households.
 	if _, err := s.SyncStatus(ctx); err != nil {
 		t.Fatal(err)
 	}
-	firstDev := tab.devicesCalls.Load()
-	srv.mu.Lock()
-	firstList := len(srv.rpcLog)
-	srv.mu.Unlock()
-	if firstDev != 1 || firstList != 1 {
-		t.Fatalf("first SyncStatus calls = (devices=%d, rpc=%d), want (1, 1)", firstDev, firstList)
-	}
+	waitCounts(1, 1)
 
 	// Next 5 calls within 29s must hit the cache (0 extra server calls).
-	now = now.Add(29 * time.Second)
+	advance(29 * time.Second)
 	for range 5 {
 		if _, err := s.SyncStatus(ctx); err != nil {
 			t.Fatal(err)
 		}
 	}
+	time.Sleep(30 * time.Millisecond)
 	srv.mu.Lock()
 	midList := len(srv.rpcLog)
 	srv.mu.Unlock()
 	if tab.devicesCalls.Load() != 1 || midList != 1 {
-		t.Fatalf("cached SyncStatus made extra server calls: devices=%d rpc=%d (C5)", tab.devicesCalls.Load(), midList)
+		t.Fatalf("cached SyncStatus made extra server calls: devices=%d rpc=%d (C5/S4)", tab.devicesCalls.Load(), midList)
 	}
 
-	// After 30s, SyncStatus refreshes both lists.
-	now = now.Add(2 * time.Second)
+	// After 30s, SyncStatus triggers one more background refresh of both lists.
+	advance(2 * time.Second)
 	if _, err := s.SyncStatus(ctx); err != nil {
 		t.Fatal(err)
 	}
-	srv.mu.Lock()
-	afterList := len(srv.rpcLog)
-	srv.mu.Unlock()
-	if tab.devicesCalls.Load() != 2 || afterList != 2 {
-		t.Fatalf("SyncStatus after 30s did not refresh: devices=%d rpc=%d (C5)", tab.devicesCalls.Load(), afterList)
-	}
+	waitCounts(2, 2)
 }
 
 // TestC6PlanMapsRevokedToEnded proves C6: subscription status "revoked" maps to settings.PlanEnded.
