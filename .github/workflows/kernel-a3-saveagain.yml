@@ -1,0 +1,22 @@
+name: Kernel A SaveAgain passcode wasm test
+
+on:
+  push:
+    branches: [port/kernel-a3]
+
+jobs:
+  saveagain-wasm:
+    name: browserdisk SaveAgain passcode wasm
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Run browserdisk SaveAgain passcode wasm tests
+        run: bash tools/wasm-test.sh ./internal/keep/browserdisk/ -v -run "TestBrowserDiskSaveAgainWithPasscodeWhenStorageRemoved|TestWindowThatSleptPastEraseMarker"
