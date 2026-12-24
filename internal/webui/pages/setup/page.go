@@ -64,10 +64,32 @@ func Page(steps setup.API) router.PageFunc {
 		view := setup.View{Languages: device.PreferredLanguages(ctx)}
 		g := &guide{
 			area: area, rc: rc, change: design.NewCommand(ctx), first: rx.New[*setup.Step](nil), saved: rx.New(0),
-			data:     design.Read(ctx, func(ctx context.Context) (setup.Page, error) { return area.Page(ctx, view) }),
-			accounts: design.Read(ctx, area.Accounts),
-			spend:    design.Read(ctx, area.Spendable),
+			data: design.Read(ctx, func(ctx context.Context) (setup.Page, error) { return area.Page(ctx, view) }),
 		}
+		needAccounts := func(t *rx.Track) bool {
+			page, ok := g.data.Get(t)
+			return ok && asking(page) && g.step(t) == setup.Accounts && stateOf(page, setup.Accounts).Done
+		}
+		needSpend := func(t *rx.Track) bool {
+			page, ok := g.data.Get(t)
+			if !ok || !asking(page) {
+				return false
+			}
+			step := g.step(t)
+			return step == "" || step == setup.Bills || (step == setup.Accounts && stateOf(page, setup.Accounts).Done)
+		}
+		g.accounts = design.ReadBy(ctx, needAccounts, func(ctx context.Context, need bool) (accounts.Page, error) {
+			if !need {
+				return accounts.Page{}, nil
+			}
+			return area.Accounts(ctx)
+		})
+		g.spend = design.ReadBy(ctx, needSpend, func(ctx context.Context, need bool) (dashboard.Spendable, error) {
+			if !need {
+				return dashboard.Spendable{State: dashboard.Unknown}, nil
+			}
+			return area.Spendable(ctx)
+		})
 		rx.WatchSync(ctx, func(t *rx.Track) {
 			if page, ok := g.data.Get(t); ok && g.first.Peek() == nil {
 				g.first.Set(&page.Next)

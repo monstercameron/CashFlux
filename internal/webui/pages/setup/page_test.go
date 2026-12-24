@@ -79,6 +79,42 @@ func hasNot(s *webuitest.Screen, text string) func() bool {
 	return func() bool { return !strings.Contains(s.Text(), text) }
 }
 
+type countingArea struct {
+	Area
+	accountsCalls int
+	spendCalls    int
+}
+
+func (c *countingArea) Accounts(ctx context.Context) (accounts.Page, error) {
+	c.accountsCalls++
+	return c.Area.Accounts(ctx)
+}
+
+func (c *countingArea) Spendable(ctx context.Context) (dashboard.Spendable, error) {
+	c.spendCalls++
+	return c.Area.Spendable(ctx)
+}
+
+func TestSetupSkipsAccountsAndSpendWhenUnused(t *testing.T) {
+	app := webuitest.New(t)
+	e := started(app)
+	e.sample = true
+	counted := &countingArea{Area: e}
+	s := open(t, app, counted, "/setup")
+	s.WaitFor("the sample page", has(s, "sample"))
+	if counted.accountsCalls != 0 || counted.spendCalls != 0 {
+		t.Fatalf("sample setup called Accounts=%d Spendable=%d, want 0/0", counted.accountsCalls, counted.spendCalls)
+	}
+
+	e2 := started(app)
+	counted2 := &countingArea{Area: e2}
+	s2 := open(t, app, counted2, "/setup?view=categories")
+	s2.WaitFor("categories step", has(s2, "categories"))
+	if counted2.accountsCalls != 0 || counted2.spendCalls != 0 {
+		t.Fatalf("categories step called Accounts=%d Spendable=%d, want 0/0", counted2.accountsCalls, counted2.spendCalls)
+	}
+}
+
 // The whole way: one amount gives the first answer, each answer leads on, and nothing jumps ahead
 // before it was seen.
 func TestFromNothingToSetUp(t *testing.T) {
