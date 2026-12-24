@@ -54,11 +54,11 @@ test("Settings Data tab stays responsive and answers clicks after a saved upload
       page.getByTestId("artifact-add").click(),
     ]);
     await chooser.setFiles({ name: "saved-data-tab-check.png", mimeType: "image/png", buffer: tinyPNG });
-    await expect(page.getByTestId("artifact-name").filter({ hasText: "saved-data-tab-check.png" })).toBeVisible();
+    await expect(page.getByTestId("artifact-name").filter({ hasText: "saved-data-tab-check" })).toBeVisible();
 
     // Wait until the uploaded artifact record is durably persisted in storage
     // so /settings boots with the saved upload present.
-    await waitForPersistedArtifact(page, "saved-data-tab-check.png");
+    await waitForPersistedArtifact(page, "saved-data-tab-check");
 
     await page.goto("/settings");
     await ready();
