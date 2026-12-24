@@ -84,15 +84,19 @@ func monthOf(d time.Time) string {
 }
 
 // titled is the title of a conversation. Kept answers and conversations that a helper began have
-// their own title until somebody gives a helper conversation another.
+// their own title until somebody gives a helper conversation another; an untitled conversation
+// falls back to "Conversation" so no row link or heading is ever empty.
 func titled(ctx context.Context, title string, helper assistant.HelperKind, kept bool) string {
 	if kept {
 		return i18n.T(ctx, "web.assistant.kept")
 	}
-	if title != "" || helper == "" || helper == assistant.HelperWorkflow {
+	if title != "" {
 		return title
 	}
-	return i18n.T(ctx, "web.assistant.helper."+string(helper))
+	if helper != "" && helper != assistant.HelperWorkflow {
+		return i18n.T(ctx, "web.assistant.helper."+string(helper))
+	}
+	return i18n.T(ctx, "web.assistant.talk")
 }
 
 func said(ctx context.Context, f assistant.Fact, today time.Time) string {

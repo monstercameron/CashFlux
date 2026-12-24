@@ -623,6 +623,55 @@ func TestConversationOfAHelper(t *testing.T) {
 	s.WaitFor("the title", func() bool { return s.Title() == "Look back at the week" })
 }
 
+// Every line in the conversation list has discernible link text, including kept answers and untitled entries.
+type keptTalkAPI struct{ assistant.API }
+
+func (k keptTalkAPI) Conversation(ctx context.Context, id string) (assistant.Conversation, error) {
+	if id == "kept-answers" {
+		return assistant.Conversation{ID: "kept-answers", Kept: true, Messages: []assistant.Message{{ID: "m1", By: assistant.ByKept, Text: "Saved note", State: assistant.Done}}}, nil
+	}
+	return k.API.Conversation(ctx, id)
+}
+
+func TestEveryConversationLineHasAName(t *testing.T) {
+	at := time.Date(2026, time.December, 1, 9, 0, 0, 0, time.UTC)
+	api := keptTalkAPI{&watched{
+		API: page.Example(),
+		page: func(p *assistant.Page) {
+			p.Conversations = []assistant.Line{
+				{ID: "kept-answers", Kept: true, At: at},
+				{ID: "helper-week", Helper: assistant.HelperWeek, At: at},
+				{ID: "untitled", At: at},
+			}
+			p.Total = len(p.Conversations)
+		},
+	}}
+	s := open(t, api, "/assistant")
+	s.WaitFor("the kept answers link", has(s, "Kept answers"))
+	for _, want := range []struct{ href, name string }{
+		{"/assistant?open=kept-answers", "Kept answers"},
+		{"/assistant?open=helper-week", "Look back at the week"},
+		{"/assistant?open=untitled", "Conversation"},
+	} {
+		link := s.Find("link", want.name)
+		if href, _ := link.Attr("href"); href != want.href {
+			t.Errorf("link %q has href %q, want %q", want.name, href, want.href)
+		}
+	}
+	for _, link := range s.QueryAll("a") {
+		href, _ := link.Attr("href")
+		if !strings.Contains(href, "?open=") {
+			continue
+		}
+		aria, _ := link.Attr("aria-label")
+		if strings.TrimSpace(link.Text()) == "" && strings.TrimSpace(aria) == "" {
+			t.Errorf("conversation link %q has no accessible name", href)
+		}
+	}
+	s = open(t, api, "/assistant?open=kept-answers")
+	s.WaitFor("the kept answers heading", func() bool { return s.Title() == "Kept answers" })
+}
+
 // What holds for everything that is sent is beside what is sent now.
 func TestPromises(t *testing.T) {
 	s := open(t, page.Example(), "/assistant?open=car&send=car-2")
