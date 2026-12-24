@@ -273,7 +273,7 @@ const startBrowser = async (errors) => {
 };
 
 // refWork runs a fixed deterministic CPU loop inside the page to compare runner speeds.
-// Returns the median of 5 runs after 1 warmup run, plus all 5 raw samples.
+// Returns the median of 5 runs after 3 warmup runs, plus all 5 raw samples.
 const refWork = () => {
   const once = () => {
     const t0 = performance.now();
@@ -291,7 +291,7 @@ const refWork = () => {
     for (let i = 0; i < arr.length; i++) acc = (acc + (Math.imul(arr[i], 31) ^ i)) | 0;
     return { dt: performance.now() - t0, acc };
   };
-  once(); // warmup
+  for (let w = 0; w < 3; w++) once(); // warmup
   const samples = [];
   let checksum = 0;
   for (let i = 0; i < 5; i++) {
@@ -319,9 +319,27 @@ const errors = [];
 let browserVersion = "";
 let failed = 0;
 
+// measureRaw settles cold-start spikes and post-boot turbo ramps on run-start
+// so the initial CPU throttling factor is not set too low for the first pages.
+const measureRaw = async (page, label) => {
+  let raw = await page.evaluate(refWork);
+  if (label !== "run-start") return raw;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const min = Math.min(...raw.samples);
+    const max = Math.max(...raw.samples);
+    const noisy = !(min > 0) || max / min > 1.2;
+    await page.waitForTimeout(noisy ? 250 : 150);
+    const next = await page.evaluate(refWork);
+    const moved = raw.ms > 0 && Math.abs(next.ms - raw.ms) / raw.ms > 0.05;
+    raw = next;
+    if (!noisy && !moved) break;
+  }
+  return raw;
+};
+
 const calibrate = async (page, cdp, label, run, prevRate = 0, prevRawMs = 0) => {
   await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
-  const raw = await page.evaluate(refWork);
+  const raw = await measureRaw(page, label);
   let rate = opts.cpu;
   if (opts.refTarget > 0 && raw.ms > 0) {
     rate = clampRate(opts.refTarget / raw.ms, opts.cpu * 2);

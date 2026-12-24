@@ -3,8 +3,8 @@
   "profile": {
     "device": "Pixel 7",
     "cpu_slowdown": 4,
-    "ref_target_ms": 0,
-    "ref_note": "Set to fastest GitHub runner's unthrottled refRawMs * 4 after first calibrated run so slower runners automatically lower CDP throttling to match.",
+    "ref_target_ms": 21,
+    "ref_note": "Pinned to 21 ms (median ubuntu-latest refRawMs 5.20 ms * 4 = 20.8 ms; observed 4.0-6.7 ms across EPYC 9V45/9V74/7763 and Xeon 6973P-C/6975P-C/8573C/8370C). 21 ms keeps the agreed 4x Pixel 7 profile without making limits easier (faster runners slow more, slower runners less).",
     "network": "fast4g",
     "latency_ms": 150,
     "download_kbps": 1600,

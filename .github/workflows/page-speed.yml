@@ -1,7 +1,7 @@
 name: Page speed limits
 
 # Measures all 35 pages across 6 parallel runners using 3,000 transactions over 10 years,
-# fixed 4x CPU slowdown, Fast 4G network throttling, 3 runs (middle value), and repeated
+# calibrated CPU slowdown (base 4x, target in limits.json), Fast 4G network throttling, 3 runs (middle value), and repeated
 # open/close cycles for memory after 10 minutes of use. Timing runs first and uploads per-page
 # results immediately; memory runs afterwards in its own parallel-sharded job. Pages with
 # "fail": true in tools/webpreview/limits.json are enforced; all other pages are shown only.
