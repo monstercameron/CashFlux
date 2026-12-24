@@ -42,6 +42,7 @@ type Notice struct {
 }
 
 func newTx(view *View, actor Actor, now time.Time) *Tx {
+	view.noChunk = true // reads inside kernel.Do stay in one transaction and never yield
 	return &Tx{view: view, actor: actor, now: now, byKey: make(map[recordKey]*staged)}
 }
 

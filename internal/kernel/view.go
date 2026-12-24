@@ -16,9 +16,10 @@ const maxAttempts = 5
 
 // View is a read-only Reader pinned to one version.
 type View struct {
-	ctx  context.Context
-	k    *Kernel
-	base Version
+	ctx     context.Context
+	k       *Kernel
+	base    Version
+	noChunk bool
 
 	mu      sync.Mutex
 	loaded  map[string]*tableData
@@ -57,8 +58,12 @@ func (v *View) table(name string) (*tableData, error) {
 		if err != nil {
 			return nil, err
 		}
-		data = newTableData(records, v.k.verify)
-		v.k.cache.put(name, v.base, data)
+		if existing, hit := v.k.cache.get(name, v.base); hit {
+			data = existing
+		} else {
+			data = newTableData(records, v.k.verify)
+			v.k.cache.put(name, v.base, data)
+		}
 	}
 	v.loaded[name] = data
 	return data, nil
@@ -67,6 +72,10 @@ func (v *View) table(name string) (*tableData, error) {
 // listChunkSize keeps each cold Transactions read/decode piece under ~50 ms on Pixel 7 4x.
 const listChunkSize = 200
 
+// maxChunkAttempts bounds chunked retries under continuous writes; after this
+// many stale retries Query reads in one piece so it does not restart forever.
+const maxChunkAttempts = 2
+
 type listChunker interface {
 	ListPage(ctx context.Context, at Version, table, afterID string, limit int) ([]Record, bool, error)
 }
@@ -74,7 +83,7 @@ type listChunker interface {
 // listTable loads a table; on WASM it reads Transactions in bounded pages pinned
 // to v.base so the UI frame paints first and stays touchable between chunks.
 func (v *View) listTable(name string) ([]Record, error) {
-	if !chunkReadsEnabled || name != Transactions.table {
+	if !chunkReadsEnabled || v.noChunk || name != Transactions.table {
 		return v.k.storage.List(v.ctx, v.base, name)
 	}
 	chunker, ok := v.k.storage.(listChunker)
@@ -286,10 +295,13 @@ func (v *View) checkUnchanged() error {
 // only on the Reader and its input.
 func Query[T any](ctx context.Context, k *Kernel, read func(Reader) (T, error)) (T, error) {
 	var zero T
-	for range maxAttempts {
+	for attempt := range maxAttempts {
 		view, err := k.view(ctx)
 		if err != nil {
 			return zero, err
+		}
+		if attempt >= maxChunkAttempts {
+			view.noChunk = true
 		}
 		result, err := guard(k, "query", func() (T, error) { return read(view) })
 		if errors.Is(err, ErrStale) {
