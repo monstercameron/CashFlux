@@ -90,6 +90,10 @@ func TestOnlyWhatIsAskedForIsRead(t *testing.T) {
 		t.Errorf("the health score read %d of %d figures", all-left, all)
 	}
 	is(t, h, map[string]string{"net_worth": "370249/100"})
+	if left := len(h.unread); left != all-len(engineenv.HealthVarNames)-1-len(balanceNames) {
+		t.Errorf("net_worth read %d of %d figures, want only balances (%d)", all-len(engineenv.HealthVarNames)-1-left, all, len(balanceNames))
+	}
+	is(t, h, map[string]string{"accounts": "3"})
 	if left := len(h.unread); left != 3 { // the limit and the spending of one budget, and what is left of all
 		t.Errorf("%d figures of budgets are left to read", left)
 	}
