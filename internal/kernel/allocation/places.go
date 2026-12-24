@@ -78,7 +78,7 @@ func (b *book) places(from *Source, code, memberID string) ([]candidate, []LeftO
 		if !g.Active() || !sees(memberID, g.OwnerID) {
 			continue
 		}
-		if _, pays := b.Debt(g.Goal); pays {
+		if _, pays := b.Debt(g.Goal); pays && g.Known() {
 			continue // The debt is the place, and names the goal.
 		}
 		if err := add(b.goal(g, code)); err != nil {

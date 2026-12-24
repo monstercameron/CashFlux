@@ -637,6 +637,24 @@ func vbEvalGraph(g cardgraph.Graph, app *appstate.App, now time.Time) (cardgraph
 	if vbGraphUsesDataset(g, "net_worth_series") && prepared.NetWorthSeriesErr != nil {
 		return cardgraph.Result{Issues: []cardgraph.Issue{{Message: uistate.T("vbld.netWorthUnavailable"), Fatal: true}}}, prepared, nil
 	}
+	for _, src := range []struct {
+		dataset string
+		err     error
+	}{
+		{"transactions", prepared.TransactionsErr},
+		{"bills", prepared.BillsErr},
+		{"budgets", prepared.BudgetsErr},
+		{"goals", prepared.GoalsErr},
+	} {
+		if vbGraphUsesDataset(g, src.dataset) && src.err != nil {
+			msg := uistate.T("vbld.datasetCalcUnavailable")
+			var missing *widgetbuilderdata.MissingRatesError
+			if errors.As(src.err, &missing) && len(missing.Currencies) > 0 {
+				msg = uistate.T("vbld.datasetUnavailable", strings.Join(missing.Currencies, ", "))
+			}
+			return cardgraph.Result{Issues: []cardgraph.Issue{{Message: msg, Fatal: true}}}, prepared, nil
+		}
+	}
 	res := cardgraph.Eval(g, cardgraph.Context{
 		Vars: vbVariableSurface(), Strs: vbStringSurface(prepared), Datasets: prepared.Datasets,
 	})

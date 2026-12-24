@@ -207,6 +207,10 @@ func registerGoalsPolish() {
 	rule(".goals-pulse-dot.is-risk",
 		background("var(--danger)"),
 	)
+	rule(".goals-pulse-dot.is-unknown",
+		background("transparent"),
+		border("1.5px solid var(--text-dim)"),
+	)
 	rule(".goals-pulse-pace",
 		marginLeft("auto"),
 		fontVariantNumeric("tabular-nums"),
