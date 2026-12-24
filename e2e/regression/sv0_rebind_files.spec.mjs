@@ -20,7 +20,7 @@ test(`workspace recovery ${action}s an encrypted server copy with a local file`,
   await nav(app, "/artifacts");
   const [chooser] = await Promise.all([
     app.waitForEvent("filechooser"),
-    app.getByRole("button", { name: /upload image/i }).click(),
+    app.getByTestId("artifact-add").click(),
   ]);
   await chooser.setFiles({ name: filename, mimeType: "image/png", buffer: image });
   await expect(app.getByTestId("artifact-name").filter({ hasText: filename })).toBeVisible();
@@ -37,7 +37,7 @@ test(`workspace recovery ${action}s an encrypted server copy with a local file`,
   await nav(app, "/artifacts");
   const [localChooser] = await Promise.all([
     app.waitForEvent("filechooser"),
-    app.getByRole("button", { name: /upload image/i }).click(),
+    app.getByTestId("artifact-add").click(),
   ]);
   await localChooser.setFiles({ name: localName, mimeType: "image/png", buffer: image });
   await expect(app.getByTestId("artifact-name").filter({ hasText: localName })).toBeVisible();

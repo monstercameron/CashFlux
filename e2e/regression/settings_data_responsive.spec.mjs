@@ -51,7 +51,7 @@ test("Settings Data tab stays responsive and answers clicks after a saved upload
 
     const [chooser] = await Promise.all([
       page.waitForEvent("filechooser"),
-      page.getByRole("button", { name: /upload image/i }).click(),
+      page.getByTestId("artifact-add").click(),
     ]);
     await chooser.setFiles({ name: "saved-data-tab-check.png", mimeType: "image/png", buffer: tinyPNG });
     await expect(page.getByTestId("artifact-name").filter({ hasText: "saved-data-tab-check.png" })).toBeVisible();
