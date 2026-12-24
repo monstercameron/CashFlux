@@ -41,6 +41,7 @@ func main() {
 	flag.StringVar(&r.out, "out", "", "the folder to write; it must not exist or be empty")
 	flag.StringVar(&r.app, "app", "cmd/cashflux-web", "the folder of index.html, sw.js and the manifest")
 	flag.StringVar(&r.web, "web", "web", "the folder of the fonts and icons")
+	flag.StringVar(&r.texts, "texts", "internal/webui/language/texts", "the folder of non-English language JSON files copied to /texts/")
 	flag.IntVar(&r.schema, "schema", store.SchemaVersion, "the version of the format that this build saves")
 	flag.BoolVar(&r.whenClosed, "when-closed", false, "let this version take over without a question when no window is open")
 	flag.BoolVar(&r.compress, "compress", true, "write .gz and .br siblings next to the WebAssembly program for servePrecompressed")
@@ -53,11 +54,11 @@ func main() {
 }
 
 type release struct {
-	wasm, loader, id, out, app, web string
-	schema                          int
-	whenClosed                      bool
-	compress                        bool
-	brotliQuality                   int
+	wasm, loader, id, out, app, web, texts string
+	schema                                 int
+	whenClosed                             bool
+	compress                               bool
+	brotliQuality                          int
 }
 
 // file is one line of the worker's list.
@@ -131,6 +132,24 @@ func (r release) write() error {
 		}
 		content[name] = raw
 		files = append(files, listed(name, raw))
+	}
+	if r.texts != "" {
+		entries, err := os.ReadDir(r.texts)
+		if err != nil {
+			return err
+		}
+		for _, entry := range entries {
+			if entry.IsDir() || filepath.Ext(entry.Name()) != ".json" {
+				continue
+			}
+			raw, err := os.ReadFile(filepath.Join(r.texts, entry.Name()))
+			if err != nil {
+				return err
+			}
+			name := "/texts/" + entry.Name()
+			content[name] = raw
+			files = append(files, listed(name, raw))
+		}
 	}
 	if content["/sw.js"], err = r.worker(files); err != nil {
 		return err

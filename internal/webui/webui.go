@@ -82,7 +82,8 @@ func New(host *apphost.Host, commits *design.Commits, o Options) *app.App {
 	}
 	mux := router.New(router.WithA11yFocus())
 	copy := []i18n.Catalog{shell.Copy, saving.Copy, gate.Copy, update.Copy}
-	areas := shell.Areas{Household: host.Household, Pages: host.Pages, Settings: host.Settings, Menu: host.Menu, Notifications: host.Notifications, Search: host.Search}
+	var bundle *i18n.Bundle
+	areas := shell.Areas{Household: host.Household, Pages: host.Pages, Settings: host.Settings, Menu: host.Menu, Notifications: host.Notifications, Search: host.Search, LoadLanguage: languageLoader(&bundle)}
 	if o.Gate != nil {
 		areas.Gate = o.Gate.Gate
 	}
@@ -110,10 +111,9 @@ func New(host *apphost.Host, commits *design.Commits, o Options) *app.App {
 	mountPages(mux, frame, pages)
 	// Fallback when no route matches; /{rest...} handles unknown paths inside the kept frame.
 	mux.NotFound(missing)
-	bundle, translate := design.Bundle(copy...), translated(o.Translate)
-	for tag, texts := range languages() {
-		design.AddLanguage(bundle, tag, texts.Catalog())
-	}
+	var translate func(string, ...any) string
+	bundle, translate = design.Bundle(copy...), translated(o.Translate)
+	initLanguages(bundle)
 	drawn := o.Drawn
 	if drawn == nil {
 		drawn = func() {}

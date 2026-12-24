@@ -4594,6 +4594,7 @@
 		"web.kind.savings": "Ahorros",
 		"web.kind.utilities": "Factura",
 		"web.kind.vehicle": "Vehículo",
+		"web.language.failed": "No se pudieron cargar los textos para {language}. Se muestra inglés por ahora.",
 		"web.load.failed": "No se pudo cargar",
 		"web.load.retry": "Intentar de nuevo",
 		"web.loans.act.balance": "Actualizar saldo",

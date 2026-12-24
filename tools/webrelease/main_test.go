@@ -23,7 +23,7 @@ func write(t *testing.T, program string) (release, string) {
 	dir := t.TempDir()
 	r := release{
 		wasm: filepath.Join(dir, "app.wasm"), loader: filepath.Join(dir, "wasm_exec.js"), id: "test-1", out: filepath.Join(dir, "out"),
-		app: "../../cmd/cashflux-web", web: "../../web", schema: 3, brotliQuality: 9,
+		app: "../../cmd/cashflux-web", web: "../../web", texts: "../../internal/webui/language/texts", schema: 3, brotliQuality: 9,
 	}
 	for name, text := range map[string]string{r.wasm: "\x00asm" + program, r.loader: "class Go {}"} {
 		if err := os.WriteFile(name, []byte(text), 0o600); err != nil {
@@ -100,6 +100,11 @@ func TestEveryFileOfTheListIsThere(t *testing.T) {
 	for _, eraseFile := range []string{"/erase-device.html", "/device-erase.js"} {
 		if !slices.Contains(paths, eraseFile) {
 			t.Errorf("%s is not in the list", eraseFile)
+		}
+	}
+	for _, textFile := range []string{"/texts/es.pages.json", "/texts/es.kernel.json"} {
+		if !slices.Contains(paths, textFile) {
+			t.Errorf("%s is not in the list", textFile)
 		}
 	}
 	if info, err := buildinfo.ParseBuildJSON(read(t, out, "build.json")); err != nil || info.BuildID != "test-1" || info.Schema != 3 {
