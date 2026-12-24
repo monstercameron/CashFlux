@@ -493,7 +493,7 @@ func TestSisterCallerCommitThenReloadClearsVerifiedChain(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		commitThenReload(map[string]string{datasetStoreKey: string(restored)}, recordWorkspace())
+		commitThenReload(map[string]string{datasetStoreKey: string(restored)}, workspaceLeaveBehind, recordWorkspace())
 		select {
 		case <-reloads:
 		case <-time.After(15 * time.Second):
@@ -507,25 +507,40 @@ func TestSisterCallerCommitThenReloadClearsVerifiedChain(t *testing.T) {
 		assertCleanBootAfterReplacement(t, fixture.row)
 	})
 
-	t.Run("preserves record outside verified chain", func(t *testing.T) {
+	t.Run("switch preserves record outside verified chain for recovery on return", func(t *testing.T) {
 		fixture := solp22Journal(t)
+		withOtherWorkspace(t)
 		reloads := onReload(t)
 		ws := recordWorkspace()
-		strayKey := recordWorkspacePrefix(ws) + "reload-stray-outside:0"
-		strayVal := `{"table":"appkv","id":"reload:stray","after":"keep-me"}`
+		strayKey := recordWorkspacePrefix(ws) + "switch-stray-outside:0"
+		strayVal := `{"table":"appkv","id":"switch:stray","after":"keep-me"}`
 		solp22Batch(t, map[string]string{strayKey: strayVal}, nil)
+		t.Cleanup(func() { solp22Batch(t, map[string]string{strayKey: ""}, nil) })
 
-		restored, err := fixture.app.ExportJSONRedacted()
-		if err != nil {
-			t.Fatal(err)
-		}
-		commitThenReload(map[string]string{datasetStoreKey: string(restored)}, ws)
+		switchWorkspace("other")
 		select {
 		case <-reloads:
 		case <-time.After(15 * time.Second):
-			t.Fatal("commitThenReload did not reload")
+			t.Fatal("switchWorkspace did not reload")
 		}
+		browserstore.Barrier()
+		if got := browserstore.GetString(strayKey); got != strayVal {
+			t.Fatalf("stray record changed on switch away: got %q, want %q", got, strayVal)
+		}
+		if left := changeRecords(ws); len(left) != 1 || left[0] != strayKey {
+			t.Fatalf("expected ONLY stray record in %s after switch away, got %v", ws, left)
+		}
+
+		// Switch back: untouched stray record must trigger recovery (repair=true).
+		switchWorkspace(ws)
+		select {
+		case <-reloads:
+		case <-time.After(15 * time.Second):
+			t.Fatal("switchWorkspace back did not reload")
+		}
+		browserstore.Barrier()
 		assertOnlyStrayRecordRemains(t, strayKey, strayVal)
+		_ = fixture
 	})
 }
 

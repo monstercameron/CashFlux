@@ -250,10 +250,7 @@ func wsManageRow(props wsManageRowProps) uic.Node {
 	del := func() {
 		confirmModal(uistate.T("ws.deleteConfirm"), true, func(ok bool) {
 			if ok {
-				deleteWorkspace(id) // reloads when deleting the active one
-				if onChange != nil {
-					onChange()
-				}
+				deleteWorkspace(id, onChange) // reloads when deleting the active one
 			}
 		})
 	}

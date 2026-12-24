@@ -52,3 +52,35 @@ func portableFromVerifiedSnapshot(snap durableDatasetSnapshot) (string, error) {
 func withPrefsInDatasetJSON(snap durableDatasetSnapshot, portable, rawPrefs string) ([]byte, error) {
 	return snap.saved().WithPrefs(portable, rawPrefs)
 }
+
+func workspacePrefix(ws string) string {
+	return (durableDatasetSnapshot{}).saved().Prefix(ws)
+}
+
+func workspacePrefixes(workspaces []string) []string {
+	seen := make(map[string]bool, len(workspaces))
+	out := make([]string, 0, len(workspaces))
+	for _, ws := range workspaces {
+		if ws == "" {
+			continue
+		}
+		p := workspacePrefix(ws)
+		if !seen[p] {
+			seen[p] = true
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func workspaceClearAllPlan(snap durableDatasetSnapshot, workspaces []string, expectedGen string, extraConditions ...string) (map[string]string, []string, error) {
+	return snap.saved().ClearAllPlan(workspaces, expectedGen, extraConditions...)
+}
+
+func workspaceLeaveBehindPlan(snap durableDatasetSnapshot, expectedGen string) (map[string]string, []string, error, error) {
+	return snap.saved().LeaveBehindPlan(expectedGen)
+}
+
+func checkInactiveWorkspaceDelete(snap durableDatasetSnapshot, prevActive, deletedWS, expectedGen string) error {
+	return snap.saved().CheckInactiveDelete(prevActive, deletedWS, expectedGen)
+}

@@ -103,3 +103,67 @@ func TestVerifiedChainExcludesStrayRecordsAndChecksGuards(t *testing.T) {
 		t.Fatalf("WithPrefs produced unexpected dataset: prefs=%q txns=%d", gotDS.SettingsKV["cashflux:prefs"], len(gotDS.Transactions))
 	}
 }
+
+func TestClearAllAndLeaveBehindPlans(t *testing.T) {
+	ds := store.SampleDataset()
+	ds.Transactions = ds.Transactions[:1]
+	raw, err := store.Export(ds)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const wsA, wsB = "ws-a", "ws-b"
+	ckpt := Checkpoint(raw, "gen-1")
+	strayA := WorkspacePrefix(wsA) + "stray:0"
+	strayB := WorkspacePrefix(wsB) + "stray:0"
+	errKeyB := WorkspacePrefix(wsB) + "unreadable:0"
+	snap := Snapshot{
+		Values: map[string]string{
+			DatasetKey:    ckpt,
+			HeadKey:       "{corrupt-head",
+			GenerationKey: "gen-1",
+			OwnerKey:      "owner-1",
+			WorkspacesKey: `{"activeId":"ws-a","workspaces":[{"id":"ws-a"},{"id":"ws-b"}]}`,
+			strayA:        `{"a":1}`,
+			strayB:        `{"b":1}`,
+		},
+		Errors:    map[string]error{errKeyB: errors.New("corrupt ciphertext")},
+		Workspace: wsA,
+	}
+
+	tombstones, conditions, err := snap.ClearAllPlan([]string{wsA, wsB}, "gen-1", "cashflux:ws-data:ws-b")
+	if err != nil {
+		t.Fatalf("ClearAllPlan: %v", err)
+	}
+	for _, k := range []string{strayA, strayB, errKeyB} {
+		if v, ok := tombstones[k]; !ok || v != "" {
+			t.Fatalf("ClearAllPlan missing tombstone for %s: %v", k, tombstones)
+		}
+	}
+	condSet := map[string]bool{}
+	for _, c := range conditions {
+		condSet[c] = true
+	}
+	for _, k := range []string{GenerationKey, HeadKey, DatasetKey, OwnerKey, WorkspacesKey, "cashflux:ws-data:ws-b", strayA, strayB, errKeyB} {
+		if !condSet[k] {
+			t.Fatalf("ClearAllPlan missing condition for %s: %v", k, conditions)
+		}
+	}
+
+	if _, _, err := snap.ClearAllPlan([]string{wsA}, "gen-old"); !errors.Is(err, atrest.ErrRecordChanged) {
+		t.Fatalf("ClearAllPlan mismatched gen err = %v, want ErrRecordChanged", err)
+	}
+
+	leaveTombs, leaveConds, damagedErr, err := snap.LeaveBehindPlan("gen-1")
+	if err != nil || damagedErr == nil || len(leaveTombs) != 0 || len(leaveConds) != 5 {
+		t.Fatalf("LeaveBehindPlan damaged = (%v, %v, %v, %v)", leaveTombs, leaveConds, damagedErr, err)
+	}
+	if _, _, _, err := snap.LeaveBehindPlan("gen-old"); !errors.Is(err, atrest.ErrRecordChanged) {
+		t.Fatalf("LeaveBehindPlan mismatched gen err = %v, want ErrRecordChanged", err)
+	}
+	if err := snap.CheckInactiveDelete(wsA, wsB, "gen-1"); err != nil {
+		t.Fatalf("CheckInactiveDelete valid: %v", err)
+	}
+	if err := snap.CheckInactiveDelete(wsB, wsB, "gen-1"); err == nil {
+		t.Fatal("CheckInactiveDelete should refuse when active workspace matches deleted")
+	}
+}
