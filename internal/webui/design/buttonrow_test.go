@@ -102,6 +102,8 @@ func TestButtonRowRules(t *testing.T) {
 		"[data-button-row]>*",
 		"[data-aside]:has(+:not([data-aside]))",
 		`[data-notice]>[aria-hidden]~[data-placement]:not([data-placement="trailing"])`,
+		"padding-inline-start:0",
+		`[data-notice][data-in="alert"]`,
 	} {
 		if !strings.Contains(css, want) {
 			t.Errorf("GlobalCSS missing selector %q", want)

@@ -4,6 +4,7 @@ package design
 
 import (
 	"context"
+	"fmt"
 	"math"
 	"slices"
 	"strings"
@@ -156,7 +157,8 @@ var (
 	// A name of two lines stays beside its glyph.
 	paceNamed = ds.Lazy{Build: func() css.Sheet { return css.Style(css.Decls("display: flex; align-items: start")) }}
 	paceTitle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("font-weight: var(--pace-weight, var(--fw-weight-medium)); font-size: var(--pace-text, inherit)"))
+		return css.Style(css.Decls("font-weight: var(--pace-weight, var(--fw-weight-medium)); font-size: var(--pace-text, inherit)"),
+			css.Container(slimList, css.Decls("hyphens: auto; "+fmt.Sprintf(slimTitle, "var(--pace-text, var(--fw-text-base))")), css.RawDecl("hyphenate-limit-chars", "12 5 4")))
 	}}
 	paceLink = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Media("(hover: hover)", css.Hover(css.Decls("text-decoration: underline; text-underline-offset: var(--fw-size-underline-offset)"))))

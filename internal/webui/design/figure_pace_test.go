@@ -67,3 +67,16 @@ func TestPaceBarShowsSignAndSeparateNotes(t *testing.T) {
 		t.Errorf("missing separate note lines in %q", got)
 	}
 }
+
+func TestPaceTitleScalesAndHyphenatesInSlimList(t *testing.T) {
+	bars := []design.PaceBar{{ID: "transport", Name: "Transportation", Says: "$10.00 left", Spent: money.New(1000, "USD"), Limit: money.New(2000, "USD")}}
+	rules := rulesOf(t, func(ctx context.Context) h.Node {
+		return design.Showpiece(ctx, design.ShowpieceOpts{ID: "budgets", Picture: design.PacePicture(rx.Const(bars))})
+	})
+	got := rules(`<span[^>]*data-pace-title[^>]*>`, "@container (max-width: 17rem)")
+	for _, want := range []string{"hyphens:auto", "hyphenate-limit-chars:1254", "font-size:min(var(--pace-text,var(--fw-text-base)),8cqi)"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("pace title in slim list has %q, want %q", got, want)
+		}
+	}
+}

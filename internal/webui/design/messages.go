@@ -34,6 +34,7 @@ type Toaster struct {
 	flow *rx.Signal[bool]
 
 	mu     sync.Mutex
+	showMu sync.Mutex // serialises Show and Dismiss without holding mu across widget callbacks
 	clocks map[string]*messageClock
 	// up is the id in the document of each message that has a name, while it is up.
 	up    map[string]string
@@ -77,6 +78,8 @@ func newToaster(ctx context.Context) *Toaster {
 // same ID that is up. Show keeps the time itself, because the widget cannot stop it:
 // monstercameron/GoWebFrameWidgets#288.
 func (m *Toaster) Show(toast widgets.Toast) string {
+	m.showMu.Lock()
+	defer m.showMu.Unlock()
 	if toast.ID != "" {
 		toast.ID = m.place(toast.ID)
 		if act := toast.OnAction; !toast.KeepOnAction {
@@ -120,6 +123,8 @@ func (m *Toaster) Show(toast widgets.Toast) string {
 
 // Dismiss takes a message away by the id that Show returned, or by the name it was given.
 func (m *Toaster) Dismiss(id string) {
+	m.showMu.Lock()
+	defer m.showMu.Unlock()
 	m.mu.Lock()
 	if up := m.up[id]; up != "" {
 		id = up
@@ -381,6 +386,12 @@ func messageRules() []css.GlobalRule {
 		css.Global(css.LayerWhen, drawer, room("var(--fw-pad-inset-lg)")),
 		css.Global(css.LayerWhen, viewer, room("max(var(--fw-space-sm), env(safe-area-inset-bottom))")),
 		css.Global(css.LayerWhen, middle, room("var(--fw-space-md)")),
+		// When a dialog's height is squeezed by a tall message or an open on-screen keyboard, let the
+		// dialog itself scroll instead of collapsing its body or letting its buttons overflow onto the message.
+		css.Global(css.LayerWhen, middle+" > "+openSurface, css.Decls("overflow-y: auto; overscroll-behavior: contain")),
+		css.GlobalMedia(css.LayerWhen, ds.BelowMD, middle+" > "+openSurface, css.Decls("padding: min(var(--fw-pad-inset-lg), 5vw)")),
+		css.GlobalMedia(css.LayerWhen, ds.BelowMD, ":root:has([data-toast-width] [data-tone]) "+middle+" > "+openSurface+" > div:nth-child(2)", css.Decls("flex: 1 0 auto; overflow-y: visible")),
+		css.GlobalMedia(css.LayerWhen, ds.Short, middle+" > "+openSurface+" > div:nth-child(2)", css.Decls("flex: 1 0 auto; overflow-y: visible")),
 		css.Global(css.LayerWhen, page, room("var(--fw-space-lg)")),
 		// With a pinned dock the message sits above it, so the room belongs before the dock rather than after it.
 		css.Global(css.LayerWhen, pinned, css.Decls("margin-block-start: var(--message-room, 0px)")),

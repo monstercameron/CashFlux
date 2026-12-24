@@ -38,6 +38,9 @@ func TestMessageRulesKeepButtonsClear(t *testing.T) {
 		`scroll-padding-bottom:calc(var(--w-bottom-bar-space,0rem)+max(var(--fw-space-sm),var(--message-room,0px)))`,
 		`:not([data-dock]*){scroll-margin-bottom:calc(var(--dock,0px)+3*var(--fw-space-sm)+var(--fw-space-xs)+var(--message-room,0px))`,
 		`[data-toast-width][data-flow="true"]{position:relative`,
+		`overflow-y:auto;overscroll-behavior:contain`,
+		`padding:min(var(--fw-pad-inset-lg),5vw)`,
+		`flex:10auto;overflow-y:visible`,
 	} {
 		if !strings.Contains(rendered, want) {
 			t.Errorf("missing rule %s in:\n%s", want, rendered)
