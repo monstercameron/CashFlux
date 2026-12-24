@@ -155,13 +155,31 @@ func (s Side) holds(t domain.Transaction, kind counted.Kind) bool {
 func (m *moment) transactionRows(who whose, limits List, p lookback.Period) ([]record, error) {
 	accounts, fits := m.accounts(), m.fits(who, limits)
 	counter := counted.New(m.records.Data.Transactions, m.records.Links, m.rates)
-	var rows []record
-	for _, t := range ledger.Recent(m.records.Data.Transactions, len(m.records.Data.Transactions)) {
+	window := p.Until(m.today)
+	all := m.records.Data.Transactions
+	var matched []int
+	for i := range all {
+		t := &all[i]
 		day := dateutil.CalendarDayUTC(t.Date)
-		if !p.Until(m.today).Has(day) ||
-			limits.AccountID != "" && t.AccountID != limits.AccountID || limits.Tag != "" && !hasTag(t, limits.Tag) {
+		if !window.Has(day) ||
+			limits.AccountID != "" && t.AccountID != limits.AccountID || limits.Tag != "" && !hasTag(*t, limits.Tag) {
 			continue
 		}
+		matched = append(matched, i)
+	}
+	slices.SortFunc(matched, func(i, j int) int {
+		if !all[i].Date.Equal(all[j].Date) {
+			if all[i].Date.After(all[j].Date) {
+				return -1
+			}
+			return 1
+		}
+		return cmp.Compare(all[i].ID, all[j].ID)
+	})
+	var rows []record
+	for _, idx := range matched {
+		t := all[idx]
+		day := dateutil.CalendarDayUTC(t.Date)
 		entry, err := counter.Count(t)
 		if err != nil {
 			return nil, err
