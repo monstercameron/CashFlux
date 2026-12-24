@@ -257,7 +257,7 @@ func bottomBar(ctx context.Context, look *design.Data[chosen], side *rx.Signal[b
 		// GoWebFrameWidgets#321: BottomBar trims "/" to "", which matches every page on Werks v1.22.0+.
 		items[0].Command = !state.home
 		return widgets.BottomBar(ctx, widgets.BottomBarOpts{
-			Common: kit.Common{Attrs: []h.Item{h.Data("fits", "")}}, Label: kit.Msg("web.nav"),
+			Common: kit.Common{Attrs: []h.Item{h.Data("fits", ""), design.BottomBarHeight(ctx)}}, Label: kit.Msg("web.nav"),
 			Items: slices.DeleteFunc(items, func(item widgets.BottomBarItem) bool { return c.hides(item.ID) }),
 		})
 	})

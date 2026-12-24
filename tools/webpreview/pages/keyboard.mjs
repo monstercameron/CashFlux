@@ -18,7 +18,7 @@ import { join, resolve } from "node:path";
 const require = createRequire(resolve(process.env.CASHFLUX_E2E ?? "e2e", "package.json"));
 const { chromium } = require("playwright");
 
-const [url = "http://localhost:8090", dir] = process.argv.slice(2);
+const [url = "http://localhost:8090", dir, onlyArg] = process.argv.slice(2);
 if (dir) mkdirSync(dir, { recursive: true });
 const browser = await chromium.launch();
 let failed = 0;
@@ -247,17 +247,33 @@ const record = async (page, picture) => {
   await page.keyboard.press("Escape");
   await page.waitForTimeout(900);
   if (await drawer.count()) wrong.push(`Escape leaves the drawer of "${opener}" open`);
-  const back = await page.evaluate(() => { const e = document.activeElement; return { same: e?.dataset.opener === "1", says: e === document.body ? "nothing" : (e?.innerText || e?.id || "").trim().slice(0, 50) }; });
-  if (elsewhere) { // the drawer is of another page, which has no such link
-    if (back.says === "nothing") wrong.push(`after Escape the focus is on nothing, on ${now.pathname}`);
+  const after = new URL(page.url()), left = elsewhere || after.pathname !== new URL(before).pathname;
+  const back = await page.evaluate(() => {
+    const e = document.activeElement;
+    const key = new URLSearchParams(location.search).get("open");
+    return {
+      same: e?.dataset.opener === "1",
+      tag: e?.tagName ?? "",
+      says: e === document.body ? "nothing" : (e?.innerText || e?.id || "").trim().slice(0, 50),
+      key,
+    };
+  });
+  if (left) { // the drawer is of another page: focus must land on the record if it is on the page, never on nothing
+    const hasMatch = await page.evaluate((op) => [...document.querySelectorAll('[data-control="title"]')].some((e) => e.innerText.trim().slice(0, 50) === op), opener);
+    if (back.says === "nothing") wrong.push(`after Escape the focus is on nothing, on ${after.pathname}`);
+    else if (hasMatch && back.tag === "MAIN") wrong.push(`after Escape the focus is on MAIN instead of "${opener}", on ${after.pathname}`);
   } else if (!back.same && back.says !== opener) wrong.push(`after Escape the focus is on "${back.says}" and not on "${opener}"`);
-  return { wrong, what: `the drawer of "${opener}"${elsewhere ? ` on ${now.pathname}` : ""}` };
+  return { wrong, what: `the drawer of "${opener}"${left ? ` on ${after.pathname}` : ""}` };
 };
 
 // Every address, also those that the menu does not have. A page of the household's own needs one.
-const pages = [...readFileSync("internal/webui/pages.go", "utf8").matchAll(/path: "([^"]+)", page:/g)].map(([, path]) => path.replace("{slug}", "side-hustle"));
+let pages = [...readFileSync("internal/webui/pages.go", "utf8").matchAll(/path: "([^"]+)", page:/g)].map(([, path]) => path.replace("{slug}", "side-hustle"));
 pages.push("/debt?view=loans", "/debt?view=credit"); // pages of their own once, and as much work as one
 if (pages.length < 32) { failed++; console.log("FAIL", `only ${pages.length - 2} addresses in internal/webui/pages.go`); }
+if (onlyArg) {
+  const want = new Set(onlyArg.split(",").map((p) => p.trim()).filter(Boolean));
+  pages = pages.filter((p) => want.has(p));
+}
 
 // Two workers sharing one context so WebAssembly compiles once.
 const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" });

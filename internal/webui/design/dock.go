@@ -55,6 +55,36 @@ const barHeight = "var(--bar-height, var(--fw-size-bar))"
 // BarHeight measures the header of the app, so that nothing scrolls to a place behind it.
 func BarHeight(ctx context.Context) h.Item { return heightOf(Use(ctx).bar) }
 
+// BottomBarHeight measures the bottom bar on a phone, so that a pinned dock knows how much room is left.
+func BottomBarHeight(ctx context.Context) h.Item {
+	bottom := Use(ctx).bottom
+	return h.OnMount(func(ctx context.Context, el *h.ElRef) {
+		size := observers.ElementSize(ctx, el)
+		rx.WatchSync(ctx, func(t *rx.Track) {
+			bottom.Set(size(t).Height)
+		})
+	})
+}
+
+// dockCrowded reports whether the full dock (words and button) would take more than one third of the
+// vertical room left between the sticky header and the bottom bar.
+func dockCrowded(words, button, bar, bottom, screen float64) bool {
+	if screen <= 0 {
+		return false
+	}
+	room := screen
+	if bar > 0 {
+		room -= bar + ds.Pixels("--fw-border-width")
+	}
+	if bottom > 0 {
+		room -= bottom + ds.Pixels("--fw-border-width")
+	}
+	if room <= 0 {
+		return true
+	}
+	return dockShare*(words+button+4*ds.Pixels("--fw-space-sm")) > room
+}
+
 // dockRules keep what has the focus clear of the header, the bottom bar and the dock, and messages above
 // the last two.
 func dockRules() []css.GlobalRule {
@@ -106,8 +136,9 @@ func dock(ctx context.Context, o DockOpts) []h.Item {
 func (o DockOpts) draw(ctx context.Context, pinned rx.Getter[bool], height *rx.Signal[float64]) h.Node {
 	shown := func(ctx context.Context) h.Node {
 		words, button, screen := rx.New(0.0), rx.New(0.0), observers.ViewportSize(ctx)
+		r := Use(ctx)
 		crowded := func(t *rx.Track) bool {
-			return pinned(t) && dockShare*(words.Get(t)+button.Get(t)+4*ds.Pixels("--fw-space-sm")) > screen(t).Height
+			return pinned(t) && dockCrowded(words.Get(t), button.Get(t), r.bar.Get(t), r.bottom.Get(t), screen(t).Height)
 		}
 		rx.OnCleanup(ctx, func() { height.Set(0) })
 		// The room for messages above the dock counts only while there is one, so its last height may stay.

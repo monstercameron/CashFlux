@@ -20,9 +20,14 @@ import (
 var besideRail = "(min-width: " + ds.Value("--fw-bp-split") + ")"
 
 var (
+	// besideFrameStyle lets Beside decide by its own width (in rem), so large text stacks instead of
+	// squeezing the main column beside a wide aside.
+	besideFrameStyle = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("container-type: inline-size; min-width: 0"))
+	}}
 	besideStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: var(--fw-space-lg)"),
-			css.Media(besideRail, css.Decls("grid-template-columns: minmax(0, 1fr) clamp(20rem, 36%, 27rem)")))
+			css.Container("(min-width: 44rem)", css.Decls("grid-template-columns: minmax(0, 1fr) clamp(20rem, 36%, 27rem)")))
 	}}
 	// A calendar fills its column, so that its days line up with what stands above and below.
 	columnStyle = ds.Lazy{Build: func() css.Sheet {
@@ -91,7 +96,7 @@ func Pair(ctx context.Context, parts ...func(context.Context) h.Node) h.Node {
 // windows. Each may hold several panels, one under the other: return them as an h.Fragment. A LinePicture
 // or BandsPicture that is alone in its column grows with the other one.
 func Beside(ctx context.Context, main, aside func(context.Context) h.Node) h.Node {
-	return h.Div(besideStyle.Sheet(), h.Div(columnStyle.Sheet(), h.Data("column", ""), main(ctx)), h.Div(columnStyle.Sheet(), h.Data("column", ""), aside(ctx)))
+	return h.Div(besideFrameStyle.Sheet(), h.Div(besideStyle.Sheet(), h.Div(columnStyle.Sheet(), h.Data("column", ""), main(ctx)), h.Div(columnStyle.Sheet(), h.Data("column", ""), aside(ctx))))
 }
 
 // WideSplit reports whether the viewport is wide enough to show the page rail beside the page.
