@@ -1,0 +1,32 @@
+name: Browser package tests
+on:
+  push:
+    branches: ["port/wasm"]
+permissions:
+  contents: read
+jobs:
+  screens:
+    name: screens
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-app-${{ hashFiles('go.sum') }}
+          restore-keys: go-app-
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: ./internal/screens
+        if: ${{ !cancelled() }}
+        run: |
+          echo "PACKAGE ./internal/screens"
+          bash tools/wasm-test.sh ./internal/screens -v -timeout 10m -run '^(TestApprovalCardShowsTheWholeRequestAsText|TestInsightsAggregatesOnlyOmitsOnDeviceAnswersAndShareCount|TestInsightsWebLookupRequiresPerRequestConfirmation|TestWebLookupFetchRejectsRedirectsAndScopesCredentials|TestWebLookupToolsDefaultOffAndBlockedInAggregatesOnly|TestWebToolsRefuseABadRequestWithoutSendingIt|TestWebToolsSendWhatTheCardShowsAndTheKeyOnlyToThePageReader)$'
