@@ -99,6 +99,7 @@ var own = map[string]bool{
 	"Assistant.Remove": true, "Assistant.Rename": true, "Assistant.SetDigest": true,
 	"Dashboard.CaughtUp": true, "Dashboard.Configure": true, "Dashboard.DismissSetup": true, "Dashboard.DismissUnconfirmed": true, "Dashboard.Focus": true, "Dashboard.Move": true, "Dashboard.RemoveTile": true, "Dashboard.Resize": true, "Dashboard.SetHidden": true, "Dashboard.Visit": true,
 	"OldDashboard.CaughtUp": true, "OldDashboard.Configure": true, "OldDashboard.DismissSetup": true, "OldDashboard.DismissUnconfirmed": true, "OldDashboard.Focus": true, "OldDashboard.Move": true, "OldDashboard.RemoveTile": true, "OldDashboard.Reset": true, "OldDashboard.Resize": true, "OldDashboard.SetHidden": true, "OldDashboard.SetImportance": true, "OldDashboard.SetOrder": true, "OldDashboard.Visit": true,
+	"Menu.AddGroup": true, "Menu.Arrange": true, "Menu.EditGroup": true, "Menu.Favourite": true, "Menu.Hide": true, "Menu.Move": true, "Menu.RemoveGroup": true, "Menu.Reset": true, "Menu.ShowAll": true,
 	"NetWorth.Choose":            true,
 	"Notifications.ClearHistory": true, "Notifications.Post": true, "Notifications.Restore": true, "Notifications.SetRead": true, "Notifications.Snooze": true, "Notifications.Visit": true, "Notifications.Wake": true,
 	"Reports.Choose": true, "Reports.ForgetView": true, "Reports.SaveView": true,

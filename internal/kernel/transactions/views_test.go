@@ -141,7 +141,7 @@ func TestSum(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	same(t, "the salary", []any{pay.Count, pay.Case, pay.In.Amount, pay.Spent.Amount.IsZero()}, []any{1, transactions.OnlyIn, size(3000_00), true})
+	same(t, "the salary", []any{pay.Count, pay.Case, pay.In.Amount, pay.Spent.Amount.IsZero()}, []any{1, transactions.OnlyIn, usd(3000_00), true})
 	moved, err := api.Sum(t.Context(), every, []string{"out"})
 	if err != nil {
 		t.Fatal(err)

@@ -4,12 +4,17 @@ package design
 
 import (
 	"context"
+	"slices"
+	"strings"
 	"sync/atomic"
 
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 )
+
+// visitMoment begins the ids of the values that say when Home was visited.
+const visitMoment = "cashflux:visit:"
 
 // Commits tells the pages that the data changed. Add it to the observers of the kernel, or loaded
 // data will not refresh.
@@ -27,8 +32,11 @@ func NewCommits() *Commits { return &Commits{version: rx.New(uint64(0))} }
 func (c *Commits) Committed(_ context.Context, receipt kernel.Receipt) {
 	switch receipt.Command {
 	case "dashboard.visit":
-		// Visit only updates the last-visit timestamps, and Home reads WhatChanged from its own callback.
-		return
+		// Home reads what changed since the last visit by itself. The first visit can do more, such as
+		// taking over tiles of the old dashboard.
+		if !slices.ContainsFunc(receipt.Changes, func(c kernel.Change) bool { return !strings.HasPrefix(c.ID, visitMoment) }) {
+			return
+		}
 	case "notifications.check":
 		if !c.checked.Swap(true) {
 			return

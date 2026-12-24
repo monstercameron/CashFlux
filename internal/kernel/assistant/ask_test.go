@@ -14,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/kernelread/aidesk"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -146,7 +147,7 @@ func TestRemoveAndReplaceCanBeUndone(t *testing.T) {
 		h.put(t, "c", "q", unknownQuestion)
 		p := must(h.Preview(t.Context(), "q-a", Totals))(t)
 		var receipt kernel.Receipt
-		h.service.answer = func(ctx context.Context, r Request, words func(string)) (Reply, error) {
+		h.service.answer = func(ctx context.Context, r aidesk.Talk, words func(string)) (aidesk.Answer, error) {
 			receipt = must(h.Remove(t.Context(), "c"))(t)
 			return says("Late.")(ctx, r, words)
 		}

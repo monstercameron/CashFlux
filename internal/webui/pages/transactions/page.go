@@ -161,6 +161,7 @@ func (p *ledger) read(ctx context.Context, asked look) (sheet, error) {
 	}
 	out.forSome = namesSome(out.Page)
 	if month, _, there := asked.strip(); there {
+		month.Min, month.Max = view.Min, view.Max // the look does not know the currency
 		out.calendar, err = p.area.Calendar(ctx, month)
 		return out, err
 	}

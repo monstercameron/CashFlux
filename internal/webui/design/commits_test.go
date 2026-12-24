@@ -12,7 +12,7 @@ func TestCommitsSkipsStartupHousekeepingReloads(t *testing.T) {
 	c := NewCommits()
 	ctx := t.Context()
 
-	c.Committed(ctx, kernel.Receipt{Command: "dashboard.visit"})
+	c.Committed(ctx, kernel.Receipt{Command: "dashboard.visit", Changes: []kernel.Change{{ID: "cashflux:visit:lastOpen"}}})
 	if got := c.Version().Peek(); got != 0 {
 		t.Fatalf("dashboard.visit bumped version to %d, want 0", got)
 	}
@@ -30,5 +30,11 @@ func TestCommitsSkipsStartupHousekeepingReloads(t *testing.T) {
 	c.Committed(ctx, kernel.Receipt{Command: "accounts.add"})
 	if got := c.Version().Peek(); got != 2 {
 		t.Fatalf("ordinary commit version = %d, want 2", got)
+	}
+
+	// A visit that takes over old tiles changes what Home shows.
+	c.Committed(ctx, kernel.Receipt{Command: "dashboard.visit", Changes: []kernel.Change{{ID: "cashflux:visit:lastOpen"}, {ID: "us:kpi-assets"}}})
+	if got := c.Version().Peek(); got != 3 {
+		t.Fatalf("a visit that changed tiles left the version at %d, want 3", got)
 	}
 }

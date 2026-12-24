@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -309,7 +310,28 @@ func TestCalendarSaysWhatADayCameTo(t *testing.T) {
 	s.WaitFor("its list with the sum", has(s, "Corner Market", "−$73.85"))
 }
 
-// What the app filed by itself says so, and its category comes off in one step.
+// The days above the list count what the list shows, also when it is filtered by amount.
+func TestStripFollowsTheAmounts(t *testing.T) {
+	area := &asked{API: page.Example()}
+	s := open(t, area, "/transactions?min=20&max=50")
+	s.WaitFor("the chips", has(s, "$20 to $50"))
+	s.WaitFor("the days", func() bool { return area.calendar.Load() != nil })
+	view := area.calendar.Load()
+	if view.Min == nil || view.Max == nil || view.Min.Amount != 20_00 || view.Max.Amount != 50_00 {
+		t.Errorf("the days are asked for between %v and %v", view.Min, view.Max)
+	}
+}
+
+type asked struct {
+	transactions.API
+	calendar atomic.Pointer[transactions.View]
+}
+
+func (f *asked) Calendar(ctx context.Context, view transactions.View) (transactions.Calendar, error) {
+	f.calendar.Store(&view)
+	return f.API.Calendar(ctx, view)
+}
+
 // A list by category or by shop puts transfers under their own name, and not among what lacks a category.
 func TestTransfersHaveTheirOwnGroup(t *testing.T) {
 	for _, by := range []string{"category", "shop"} {
@@ -336,6 +358,7 @@ func (f *steady) Transaction(ctx context.Context, id string) (transactions.Detai
 	return d, err
 }
 
+// What the app filed by itself says so, and its category comes off in one step.
 func TestFiledByItself(t *testing.T) {
 	f := examples()
 	f.record = func(d *transactions.Details) { d.ByItself = d.Category != "" }

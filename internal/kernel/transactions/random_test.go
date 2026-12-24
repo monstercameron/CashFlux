@@ -193,6 +193,82 @@ func TestTotalsAreTheSumOfTheRows(t *testing.T) {
 	}
 }
 
+// The days above the list, the sum of chosen rows and the group of what lacks a category say the same as
+// the list itself, whatever is filtered.
+func TestEveryPartOfThePageSaysTheSame(t *testing.T) {
+	const everything = 10_000
+	r := rand.New(rand.NewPCG(304, 5))
+	months, lacking, chosen := 0, 0, 0
+	for range 8 {
+		f, api := household(t)
+		kerneltest.Seed(t, f, kernel.Transactions, randomRows(r)...)
+		for range 40 {
+			view := randomView(r)
+			view.Limit = everything
+			say := func(what string, got, want any) {
+				t.Helper()
+				same(t, fmt.Sprintf("%+v: %s", view, what), got, want)
+			}
+			whole := page(t, api, view)
+			byID, net := map[string]int64{}, int64(0)
+			for _, g := range whole.Groups {
+				for _, row := range g.Rows {
+					byID[row.ID] = counts(t, row)
+					net += byID[row.ID]
+				}
+			}
+
+			if kind := view.Time.Kind; kind == transactions.ThisMonth || kind == transactions.Month {
+				months++
+				c, err := api.Calendar(t.Context(), view)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for name, sums := range map[string][]transactions.DaySum{"days": c.Days, "weeks": c.Weeks} {
+					count, total := 0, int64(0)
+					for _, sum := range sums {
+						count, total = count+sum.Count, total+sum.Total.Amount.Amount
+					}
+					say("the "+name, []any{count, total}, []any{whole.Count, net})
+				}
+			}
+
+			picked, want := []string{}, int64(0)
+			for id, n := range byID {
+				if sometimes(r, 2) {
+					picked, want = append(picked, id), want+n
+				}
+			}
+			sum, err := api.Sum(t.Context(), view, picked)
+			if err != nil {
+				t.Fatal(err)
+			}
+			say("how many are chosen", sum.Count, len(picked))
+			if sum.Case != transactions.OneAccount && sum.Case != transactions.NothingListed {
+				chosen++
+				say("what the chosen come to", sum.In.Amount.Amount+sum.Back.Amount.Amount-sum.Spent.Amount.Amount, want)
+			}
+
+			// With a category an amount is that of the part of a split that is in it, so amounts stay out here.
+			view.CategoryIDs, view.Min, view.Max, view.By = nil, nil, nil, transactions.ByCategory
+			for _, g := range page(t, api, view).Groups {
+				if g.ID != transactions.None {
+					continue
+				}
+				lacking++
+				view.CategoryIDs = []string{transactions.None}
+				say("without a category", g.Count, page(t, api, view).Count)
+			}
+			if t.Failed() {
+				return
+			}
+		}
+	}
+	if months < 60 || lacking < 60 || chosen < 60 {
+		t.Errorf("the views say too little: %d months, %d without a category, %d chosen", months, lacking, chosen)
+	}
+}
+
 // Undoing a change of many transactions puts every record back, down to the last field.
 func TestUndoingAChangeOfManyPutsEverythingBack(t *testing.T) {
 	r := rand.New(rand.NewPCG(304, 4))
