@@ -1961,6 +1961,9 @@
 		"web.categories.tax.sum": "Este año hasta ahora",
 		"web.categories.tax.yes": "Sí",
 		"web.categories.title": "Categorías",
+		"web.categories.missing.button": "Quitar referencias sin uso",
+		"web.categories.missing.done": "Se quitaron las referencias sin uso a categorías eliminadas.",
+		"web.categories.missing.review": "Todavía apuntan a categorías eliminadas (sin cambios): {places}.",
 		"web.categories.twin.in": "«{name}» está dos veces en {parent}.",
 		"web.categories.twin.look": "Ver una",
 		"web.categories.twin.merge": "Unirlas",
@@ -8772,6 +8775,10 @@
 		"web.categories.answer.some": {
 			"one": "{count} movimiento todavía no tiene categoría.",
 			"other": "{count} movimientos todavía no tienen categoría."
+		},
+		"web.categories.missing.clean": {
+			"one": "{count} referencia sin uso apunta a una categoría eliminada.",
+			"other": "{count} referencias sin uso apuntan a categorías eliminadas."
 		},
 		"web.categories.answer.waiting": {
 			"one": "Tu categoría está lista para los primeros movimientos.",
