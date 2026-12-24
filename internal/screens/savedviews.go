@@ -91,6 +91,10 @@ func savedAnswerTotal(ans transactions.Answer) int64 {
 	return ans.In.Amount.Amount - ans.Spent.Amount.Amount + ans.Back.Amount.Amount
 }
 
+func savedBaseMoney(minor int64, base string) string {
+	return fmtMoney(money.New(minor, base))
+}
+
 // baseConversionFunc converts each transaction into the base currency while
 // preserving conversion failures so summaries can exclude and disclose them.
 func baseConversionFunc(rates currency.Rates, base string) savedtxnview.ConversionFunc {
@@ -393,7 +397,7 @@ func savedViewRow(props savedViewRowProps) ui.Node {
 	toggleAlert := ui.UseEvent(Prevent(func() { alertOpen.Set(!alertOpen.Get()) }))
 
 	summary := uistate.T("savedViews.rowSummary",
-		fmtMoney(money.New(props.Total, props.Base)), savedViewMatches(props.Count))
+		savedBaseMoney(props.Total, props.Base), savedViewMatches(props.Count))
 	var unconverted ui.Node = Fragment()
 	if props.Unconverted > 0 {
 		msg := uistate.T("transactions.scopeUnconverted", props.Unconverted)
@@ -428,7 +432,7 @@ func savedViewRow(props savedViewRowProps) ui.Node {
 		}
 		standing = Span(ClassStr("saved-view-standing "+tw.ColorClass(tone)),
 			Attr("data-testid", "saved-view-standing-"+v.ID),
-			uistate.T(key, st.PctOfTarget, fmtMoney(money.New(remaining, props.Base))))
+			uistate.T(key, st.PctOfTarget, savedBaseMoney(remaining, props.Base)))
 	}
 
 	// WF8: and what NORMAL looks like. A target is a guess somebody made once;
@@ -447,7 +451,7 @@ func savedViewRow(props savedViewRowProps) ui.Node {
 		}
 		usual = Span(css.Class("saved-view-usual", tw.TextDim),
 			Attr("data-testid", "saved-view-usual-"+v.ID),
-			uistate.T(key, fmtMoney(money.New(delta, props.Base)), c.Periods))
+			uistate.T(key, savedBaseMoney(delta, props.Base), c.Periods))
 	}
 
 	alertLabel := uistate.T("savedViews.setAlert")
@@ -463,7 +467,7 @@ func savedViewRow(props savedViewRowProps) ui.Node {
 		dismiss := ui.UseEvent(Prevent(func() { uistate.DismissSavedViewThreshold(dismissAtom, key) }))
 		notice = Div(css.Class("saved-view-alert"), Attr("role", "status"), Attr("data-testid", "saved-view-threshold"),
 			uiw.Icon(icon.Bell, css.Class("btn-tool-ico")),
-			Span(uistate.T("savedViews.thresholdNotice", v.Name, fmtMoney(money.New(alertAmt, props.Base)))),
+			Span(uistate.T("savedViews.thresholdNotice", v.Name, savedBaseMoney(alertAmt, props.Base))),
 			Button(css.Class("btn btn-sm"), Type("button"), Attr("data-testid", "saved-view-threshold-dismiss"),
 				OnClick(dismiss), uistate.T("savedViews.thresholdDismiss")),
 		)
@@ -694,7 +698,7 @@ func savedViewPinnedTile(props savedViewTileProps) ui.Node {
 				Span(Text(uistate.T("savedViews.eyebrow")))),
 			Div(css.Class("saved-view-tile-body"),
 				Div(css.Class("saved-view-tile-figs"),
-					Span(css.Class("saved-view-tile-total"), Text(fmtMoney(money.New(total, props.Base)))),
+					Span(css.Class("saved-view-tile-total"), Text(savedBaseMoney(total, props.Base))),
 					Span(css.Class("saved-view-tile-sub"), Text(savedViewMatches(count)))),
 				If(unconvertedCount > 0, Span(css.Class("saved-view-unconverted"),
 					func() string {
