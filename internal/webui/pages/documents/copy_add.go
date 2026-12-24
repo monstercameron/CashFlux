@@ -24,6 +24,8 @@ var addCopy = i18n.Catalog{
 		"web.documents.help":         "Where do I get such a file?",
 		"web.documents.help.text":    "Sign in to your bank, open the account and look for \"Download\" or \"Export\". OFX or QFX is best, then CSV, then PDF.",
 		"web.documents.reading":      "Reading {file}",
+		"web.documents.reading.of":   "Reading {number} of {total}: {file}",
+		"web.documents.cancel":       "Cancel",
 		"web.documents.again":        "This file was imported {day}. Nothing was added again.",
 
 		"web.documents.send":                 "Before this is sent",

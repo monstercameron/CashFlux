@@ -27,7 +27,7 @@ type fake struct {
 	page    func(documents.Page) documents.Page
 	review  func(documents.Review) documents.Review
 	offer   func(documents.Offer) documents.Offer
-	read    func() error
+	read    func(context.Context) error
 	add     func() error
 	send    func() error
 	sent    atomic.Int32
@@ -61,7 +61,7 @@ func (f *fake) Offer(ctx context.Context, id string, ask documents.Ask) (documen
 
 func (f *fake) Read(ctx context.Context, id string, file documents.File) (documents.Outcome, error) {
 	if f.read != nil {
-		if err := f.read(); err != nil {
+		if err := f.read(ctx); err != nil {
 			return documents.Outcome{}, err
 		}
 	}
@@ -165,7 +165,7 @@ func TestPastedTextLeadsToItsReviewAndNothingIsAddedYet(t *testing.T) {
 func TestAFileThatCannotBeReadKeepsWhatWasTyped(t *testing.T) {
 	broken := atomic.Bool{}
 	broken.Store(true)
-	s := open(t, &fake{read: func() error {
+	s := open(t, &fake{read: func(context.Context) error {
 		if broken.Load() {
 			return &kernel.InvalidError{Problems: []kernel.Problem{{Field: "file", Code: documents.ProblemLines, Args: []any{"", 20000}}}}
 		}
@@ -425,5 +425,48 @@ func TestSmartImportDrawerShowsCopyBlockedStateAndPlainLink(t *testing.T) {
 				hides(s, "Look at the settings")
 			}
 		})
+	}
+}
+
+func TestReadingShowsProgressAndCanBeCancelled(t *testing.T) {
+	started := make(chan struct{}, 1)
+	canceled := make(chan struct{}, 1)
+	var calls atomic.Int32
+	var rcRef *router.Context
+	s := webuitest.New(t).Open(t, "/documents", "/documents?open=new&account=checking", func(ctx context.Context, rc *router.Context) h.Node {
+		rcRef = rc
+		return page.Page(&fake{
+			API: page.Example(),
+			read: func(ctx context.Context) error {
+				calls.Add(1)
+				select {
+				case started <- struct{}{}:
+				default:
+				}
+				<-ctx.Done()
+				select {
+				case canceled <- struct{}{}:
+				default:
+				}
+				return ctx.Err()
+			},
+		})(ctx, rc)
+	}, page.Copy)
+	s.Fill("Lines from your bank, a receipt or an order", "12/03 Coffee 5.50")
+	s.Press("button", "Read this text")
+	<-started
+	shows(s, "Reading Pasted text", "Cancel")
+	s.Press("button", "Cancel")
+	select {
+	case <-canceled:
+	case <-time.After(2 * time.Second):
+		t.Fatal("expected read context to be cancelled")
+	}
+	hides(s, "Reading Pasted text")
+	if got := rcRef.Location(rx.Untracked()).RawQuery; !strings.Contains(got, "open=new") {
+		t.Fatalf("cancelled read navigated away: %q", got)
+	}
+	if calls.Load() != 1 {
+		t.Fatalf("read calls = %d, want 1", calls.Load())
 	}
 }

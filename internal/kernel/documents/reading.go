@@ -54,6 +54,9 @@ func (s service) Read(ctx context.Context, importID string, file File) (Outcome,
 	if err != nil {
 		return Outcome{}, err
 	}
+	if err := ctx.Err(); err != nil {
+		return Outcome{}, err
+	}
 	out := Outcome{ImportID: importID, NeedsService: unread, Others: len(parts) - 1}
 	out.Receipt, err = s.do(ctx, "documents.read", func(tx *kernel.Tx) error {
 		if before, ok, err := readHead(tx, importID); err != nil {
