@@ -2186,6 +2186,7 @@ func importJSON(onChange func(), notify func(string, bool)) {
 			notify(uistate.ReplaceFailure(err, uistate.T("settings.importErr", err.Error())), true)
 			return
 		}
+		workspace := activeWorkspaceID()
 		// C295: confirm before overwriting all current data.
 		uistate.ConfirmModalLabeled(
 			uistate.T("settings.importConfirm"),
@@ -2196,21 +2197,37 @@ func importJSON(onChange func(), notify func(string, bool)) {
 					return
 				}
 				replaceHousehold(uistate.T("replace.beforeImport"), func(copied bool) {
-					// ImportFile moves embedded artifact image bytes
-					// into IndexedDB so the autosave doesn't write them back to
-					// localStorage (C294 — blob-complete round-trip on import).
-					if err := app.ImportFile(data); err != nil {
-						notify(uistate.ReplaceFailure(err, uistate.T("settings.importErr", err.Error())), true)
-						return
-					}
-					// A real import means the user is no longer on sample data (L6).
-					uistate.SetSampleActive(false)
-					onChange()
-					notify(uistate.Restored(replaced("settings.importedData", copied)))
+					importJSONConfirmed(app, workspace, data, onChange, func(msg string, bad bool) {
+						if !bad && msg == uistate.T("settings.importedData") {
+							notify(uistate.Restored(replaced("settings.importedData", copied)))
+							return
+						}
+						notify(msg, bad)
+					})
 				})
 			},
 		)
 	})
+}
+
+func importJSONConfirmed(app *appstate.App, workspace string, data []byte, onChange func(), notify func(string, bool)) {
+	// Off the click handler: ImportFile writes embedded artifact image
+	// bytes into IndexedDB (C294 — blob-complete round-trip on import), which
+	// blocks on a channel and would deadlock the browser click callback if run inline.
+	go func() {
+		if appstate.Default != app || activeWorkspaceID() != workspace || tabSuperseded() {
+			notify(uistate.T("settings.importSQLiteWorkspaceChanged"), true)
+			return
+		}
+		if err := app.ImportFile(data); err != nil {
+			notify(uistate.ReplaceFailure(err, uistate.T("settings.importErr", err.Error())), true)
+			return
+		}
+		// A real import means the user is no longer on sample data (L6).
+		uistate.SetSampleActive(false)
+		onChange()
+		notify(uistate.T("settings.importedData"), false)
+	}()
 }
 
 // loadSample replaces all data with the built-in sample dataset and refreshes. It asks first when

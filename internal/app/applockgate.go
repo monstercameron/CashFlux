@@ -128,9 +128,12 @@ func showProtectedStorageGate(cause error, onReady func()) {
 	}
 	titleText := protectedGateText("enc31.title")
 	initialMsg := protectedGateText("enc31.preserved")
+	newerVersion := errors.Is(cause, atrest.ErrUnsupportedEnvelopeVersion)
 	if errors.Is(cause, atrest.ErrLocked) {
 		titleText = protectedGateText("enc31.unlockTitle")
 		initialMsg = protectedGateText("enc31.perTabScope")
+	} else if newerVersion {
+		initialMsg = protectedGateText("enc31.newerVersion")
 	}
 	title := add("h1", "cf-protected-title", titleText)
 	title.Get("style").Set("cssText", "margin:0;font-size:var(--font-size-xl);font-weight:var(--font-weight-semibold);color:var(--text);")
@@ -171,7 +174,7 @@ func showProtectedStorageGate(cause error, onReady func()) {
 	state := browserstore.SecureKeyState()
 	legacy := errors.Is(cause, errLegacyDatasetLocked)
 	pendingChange := errors.Is(cause, errPendingLockTransition)
-	unlock.Set("disabled", !legacy && !pendingChange && (state == nil || !state.AppLock))
+	unlock.Set("disabled", newerVersion || (!legacy && !pendingChange && (state == nil || !state.AppLock)))
 	canRecover := false
 	if state != nil && state.Ring != nil {
 		for _, w := range state.Ring.Current().Wraps {
@@ -180,9 +183,12 @@ func showProtectedStorageGate(cause error, onReady func()) {
 			}
 		}
 	}
-	recovery.Set("disabled", legacy || pendingChange || !canRecover)
+	recovery.Set("disabled", newerVersion || legacy || pendingChange || !canRecover)
 	if !canRecover {
 		recovery.Get("style").Set("display", "none")
+	}
+	if newerVersion {
+		input.Set("disabled", true)
 	}
 	if pendingChange {
 		unlock.Set("textContent", protectedGateText("enc31.retry"))
@@ -232,6 +238,14 @@ func showProtectedStorageGate(cause error, onReady func()) {
 		slog.Info("applock unlock completed", "ok", err == nil, "duration_ms", elapsedMs)
 		setBusy(false)
 		if err != nil {
+			if errors.Is(err, atrest.ErrUnsupportedEnvelopeVersion) {
+				message.Set("textContent", protectedGateText("enc31.newerVersion"))
+				input.Set("value", "")
+				input.Set("disabled", true)
+				unlock.Set("disabled", true)
+				recovery.Set("disabled", true)
+				return
+			}
 			message.Set("textContent", protectedGateText("enc31.failed"))
 			input.Set("value", "")
 			input.Call("focus")

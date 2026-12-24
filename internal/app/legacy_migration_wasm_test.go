@@ -228,11 +228,11 @@ func TestLegacyMigrationBannerNamesTheRequiredAction(t *testing.T) {
 	f := render.New(t)
 	defer f.Cleanup()
 	f.Render(Body(uic.CreateElement(retrySaveBanner)))
-	f.Stabilize()
-	buttons := f.AllByTag("button")
-	if len(buttons) != 1 || buttons[0].Text() != uistate.T("migration.enableLock") {
-		t.Fatal("legacy save banner offered a generic Retry instead of App Lock")
-	}
+	migrationWait(t, func() bool {
+		f.Stabilize()
+		buttons := f.AllByTag("button")
+		return len(buttons) == 1 && buttons[0].Text() == uistate.T("migration.enableLock")
+	})
 }
 
 func TestLegacyMigrationRetainedLocalEditsStillPromptWithoutRebasing(t *testing.T) {

@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"math"
 	"net/http"
 	"sync"
 	"time"
@@ -59,37 +60,22 @@ var howCarried = map[string]carried{
 }
 
 func pack(about json.RawMessage, file []byte) []byte {
-	out := make([]byte, 4+len(about)+len(file))
-	binary.BigEndian.PutUint32(out, uint32(len(about))) // #nosec G115 -- what goes with a file is far below 4 GiB
-	copy(out[4:], about)
-	copy(out[4+len(about):], file)
-	return out
-}
-
-// rawBytesBody wraps a pre-built response slice so Calls.send can hand it back
-// without copying a 20+ MB snapshot through io.ReadAll.
-type rawBytesBody struct {
-	data []byte
-	pos  int
-}
-
-func (r *rawBytesBody) Read(p []byte) (int, error) {
-	if r.pos >= len(r.data) {
-		return 0, io.EOF
+	out := make([]byte, 4, 4+len(about)+len(file))
+	n := len(about)
+	if n < 0 || n > math.MaxUint32 {
+		n = math.MaxUint32
 	}
-	n := copy(p, r.data[r.pos:])
-	r.pos += n
-	return n, nil
+	binary.BigEndian.PutUint32(out, uint32(n))
+	return append(append(out, about...), file...)
 }
-
-func (r *rawBytesBody) Close() error { return nil }
 
 func unpack(body []byte) (about json.RawMessage, file []byte, ok bool) {
 	if len(body) < 4 {
 		return nil, nil, false
 	}
 	size := uint64(binary.BigEndian.Uint32(body))
-	if size > uint64(len(body)-4) { // #nosec G115 -- at least four bytes, checked above
+	rest := len(body) - 4
+	if rest < 0 || size > uint64(rest) {
 		return nil, nil, false
 	}
 	return body[4 : 4+size : 4+size], body[4+size:], true
@@ -127,9 +113,9 @@ func (l *Link) carry(ctx context.Context, how carried, address, token string, re
 		return connection.Answer{}, err
 	}
 	if how == fileDown || how == download {
-		return answered(http.StatusOK, withFile, &rawBytesBody{data: pack(out, file)}), nil
+		return answered(http.StatusOK, withFile, io.NopCloser(bytes.NewReader(pack(out, file)))), nil
 	}
-	return answered(http.StatusOK, jsonKind, &rawBytesBody{data: out}), nil
+	return answered(http.StatusOK, jsonKind, io.NopCloser(bytes.NewReader(out))), nil
 }
 
 func answered(status int, kind string, body io.ReadCloser) connection.Answer {

@@ -30,7 +30,7 @@ func TestLiveEngineVarsCacheTracksPersistedInputsWithoutRevisionBump(t *testing.
 	}
 	for _, txn := range []domain.Transaction{
 		{ID: "oct", AccountID: "cash", Desc: "October expense", Date: time.Date(2026, 10, 15, 0, 0, 0, 0, time.UTC), Amount: money.New(-10000, "USD")},
-		{ID: "nov", AccountID: "cash", Desc: "November expense", Date: time.Date(2026, 11, 15, 0, 0, 0, 0, time.UTC), Amount: money.New(-25000, "USD")},
+		{ID: "nov", AccountID: "cash", Desc: "November expense", Date: time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC), Amount: money.New(-25000, "USD")},
 	} {
 		if err := app.PutTransaction(txn); err != nil {
 			t.Fatal(err)
