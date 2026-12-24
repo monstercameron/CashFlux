@@ -8,6 +8,7 @@ import (
 	"context"
 	"net/http/cookiejar"
 	"net/url"
+	"slices"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -17,6 +18,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/backendrpc"
 	"github.com/monstercameron/CashFlux/internal/device"
+	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/keep"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/connection"
@@ -302,5 +304,56 @@ func testRealServerWatchDeliversFastNoLoopAndNoOwnEcho(t *testing.T, useWire boo
 			idleList, getCount(backendrpc.MethodBlobSyncListChanges),
 			idleAppend, getCount(backendrpc.MethodBlobSyncAppendChanges),
 			idleWatch, getCount(backendrpc.MethodBlobSyncWatch))
+	}
+}
+
+// TestRealServerJoinedFromSampleHearsOfChanges: a device that showed the sample when it joined gets
+// what another device changes, and the other way round, long before the next poll.
+func TestRealServerJoinedFromSampleHearsOfChanges(t *testing.T) {
+	forBothWays(t, testRealServerJoinedFromSampleHearsOfChanges)
+}
+
+func testRealServerJoinedFromSampleHearsOfChanges(t *testing.T, useWire bool) {
+	ctx := t.Context()
+	srv := newRealSyncServer(t, useWire)
+	enter := func(rig *realDeviceRig, fresh bool) {
+		t.Helper()
+		if err := rig.syncer.FindServer(ctx, srv.secure.URL); err != nil {
+			t.Fatal(err)
+		}
+		if err := rig.syncer.SignIn(ctx, settings.SignInDraft{Name: "joiner", Password: realPassword, New: fresh}); err != nil {
+			t.Fatal(err)
+		}
+		if err := rig.syncer.Unlock(ctx, realPasscode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	devA, _, watchA := newRealWatchRig(t, srv, "dev-join-a")
+	putTestAccount(t, devA.app, "acc-1", "Main", 10000, "USD")
+	enter(devA, true)
+	if err := devA.syncer.StartSync(ctx, ""); err != nil {
+		t.Fatal(err)
+	}
+
+	devB, _, watchB := newRealWatchRig(t, srv, "dev-join-b")
+	loadSampleOnRig(t, devB, "Household", "Sample marker")
+	enter(devB, false)
+	if err := devB.syncer.StartSync(ctx, waitServerHouseholds(t, ctx, devB)[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "both devices listen", func() bool { return watchA.Load() >= 1 && watchB.Load() >= 1 })
+
+	for _, way := range []struct {
+		from, to *realDeviceRig
+		id       string
+	}{{devA, devB, "acc-from-a"}, {devB, devA, "acc-from-b"}} {
+		putTestAccount(t, way.from.app, way.id, "Live "+way.id, 42000, "USD")
+		way.from.syncer.Committed(ctx, kernel.Receipt{Command: "account.put"})
+		if err := way.from.syncer.SyncNow(ctx); err != nil {
+			t.Fatal(err)
+		}
+		waitFor(t, way.id+" arrives", func() bool {
+			return slices.ContainsFunc(way.to.app.Accounts(), func(a domain.Account) bool { return a.ID == way.id })
+		})
 	}
 }

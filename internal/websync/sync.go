@@ -1012,11 +1012,16 @@ func (s *Sync) StartSync(ctx context.Context, householdID string) error {
 
 	s.afterSyncRun(eng)
 	s.syncLabelIfNeeded(ctx, scope, devID, true)
+	s.begun(ctx)
+	return nil
+}
+
+// begun keeps this device up to date from now on, however sync was started.
+func (s *Sync) begun(ctx context.Context) {
 	s.ensurePolling()
 	s.resetListenRefusal()
 	s.ensureListening()
 	s.notify(ctx, "sync.start")
-	return nil
 }
 
 // SyncNow sends and fetches at once. Viewers may receive changes but never upload.
@@ -1706,8 +1711,7 @@ func (s *Sync) joinServerFromSample(ctx context.Context, eng *syncengine.Engine,
 	if s.o.OnSynced != nil {
 		s.o.OnSynced()
 	}
-	s.ensurePolling()
-	s.notify(ctx, "sync.start")
+	s.begun(ctx)
 	return nil
 }
 
