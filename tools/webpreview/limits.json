@@ -92,6 +92,106 @@
       "holds": 10,
       "kept": 0.2,
       "memory10m": 4
+    },
+    "/allocate": {
+      "fail": false,
+      "download": 0,
+      "open": 1000,
+      "tap": 200,
+      "pause": 200,
+      "holds": 10,
+      "kept": 0.2,
+      "memory10m": 4
+    },
+    "/debt": {
+      "fail": false,
+      "download": 0,
+      "open": 1000,
+      "tap": 200,
+      "pause": 200,
+      "holds": 10,
+      "kept": 0.2,
+      "memory10m": 4
+    },
+    "/goals": {
+      "fail": false,
+      "download": 0,
+      "open": 1000,
+      "tap": 200,
+      "pause": 200,
+      "holds": 10,
+      "kept": 0.2,
+      "memory10m": 4
+    },
+    "/planning": {
+      "fail": false,
+      "download": 0,
+      "open": 1000,
+      "tap": 200,
+      "pause": 200,
+      "holds": 10,
+      "kept": 0.2,
+      "memory10m": 4
+    },
+    "/investments": {
+      "fail": false,
+      "download": 0,
+      "open": 1000,
+      "tap": 200,
+      "pause": 200,
+      "holds": 10,
+      "kept": 0.2,
+      "memory10m": 4
+    },
+    "/accounts": {
+      "fail": false,
+      "download": 0,
+      "open": 1000,
+      "tap": 200,
+      "pause": 200,
+      "holds": 10,
+      "kept": 0.2,
+      "memory10m": 4
+    },
+    "/recurring": {
+      "fail": false,
+      "download": 0,
+      "open": 1000,
+      "tap": 200,
+      "pause": 200,
+      "holds": 10,
+      "kept": 0.2,
+      "memory10m": 4
+    },
+    "/budgets": {
+      "fail": false,
+      "download": 0,
+      "open": 1000,
+      "tap": 200,
+      "pause": 200,
+      "holds": 10,
+      "kept": 0.2,
+      "memory10m": 4
+    },
+    "/transactions": {
+      "fail": false,
+      "download": 0,
+      "open": 1000,
+      "tap": 200,
+      "pause": 200,
+      "holds": 10,
+      "kept": 0.2,
+      "memory10m": 4
+    },
+    "/reports": {
+      "fail": false,
+      "download": 0,
+      "open": 1000,
+      "tap": 200,
+      "pause": 200,
+      "holds": 10,
+      "kept": 0.2,
+      "memory10m": 4
     }
   }
 }
