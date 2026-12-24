@@ -64,7 +64,7 @@ func Photo(ctx context.Context, o PhotoOpts) h.Node {
 	return h.IfElse(gone.Get, other, func(context.Context) h.Node {
 		return h.Span(photoFrame.Sheet(), h.Data("photo", o.ID), h.Data("wide", boolText(o.Wide)),
 			h.If(func(t *rx.Track) bool { return !address.Get(t).IsZero() }, func(context.Context) h.Node {
-				return h.Img(photoImage.Sheet(), h.SrcPreview(address.Peek()), alt, h.OnError(func(h.Event) { gone.Set(true) }))
+				return h.Img(photoImage.Sheet(), h.SrcPreview(address.Peek()), alt, h.Attr("loading", "lazy"), h.Attr("decoding", "async"), h.OnError(func(h.Event) { gone.Set(true) }))
 			}))
 	})
 }

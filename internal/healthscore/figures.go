@@ -188,6 +188,12 @@ func (g *gauge) measureBudgets(records Records, closed bool) {
 		if budget.TrackingOnly || budget.IsSaving() {
 			continue
 		}
+		if !budget.EffectiveFrom.IsZero() {
+			start, _ := budgeting.PeriodRangeAnchored(budget.Period, view.Period.Anchor, view.Period.WeekStart, view.Period.PayCycleAnchor)
+			if start.Before(budget.EffectiveFrom) {
+				continue
+			}
+		}
 		kept := budgeting.EvaluateViewBudget(budget, view)
 		switch {
 		case !budget.EffectiveFrom.IsZero() && kept.Start.Before(budget.EffectiveFrom):

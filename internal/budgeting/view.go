@@ -181,7 +181,10 @@ func EvaluateViewBudget(b domain.Budget, in ViewInput) ViewBudget {
 			spendEnd = cutoff
 		}
 	}
-	st, err := evaluateWith(eval, in.Transactions, start, spendEnd, in.Rates, DefaultNearThreshold, func(id string) bool { return eval.TracksCategory(id) || v.Covers[id] })
+	// All current-period checks only read transactions in [start, end).
+	periodTxns := transactionsInPeriod(in.Transactions, start, end)
+	periodLedger := NettedLedger(periodTxns)
+	st, err := evaluateWith(eval, periodLedger, start, spendEnd, in.Rates, DefaultNearThreshold, func(id string) bool { return eval.TracksCategory(id) || v.Covers[id] })
 	if err != nil {
 		v.fail("evaluate budget", err)
 		return v
@@ -189,9 +192,6 @@ func EvaluateViewBudget(b domain.Budget, in ViewInput) ViewBudget {
 	st.End = end
 	smoothingBudget := b
 	smoothingBudget.CategoryIDs = ScopeOf(b, v.Covers).CategoryIDs
-	// Only transactions posted inside [start, end) participate in smoothing,
-	// committed matching, and posted-recurring matching for this period.
-	periodTxns := transactionsInPeriod(in.Transactions, start, end)
 	offset, items, err := SmoothingLandingItemsWithRates(smoothingBudget, in.Recurring, periodTxns, start, end, in.Rates)
 	if err != nil {
 		v.fail("calculate smoothed budget spend", err)
@@ -399,14 +399,20 @@ func (v *ViewBudget) previousPeriod(in ViewInput) {
 	if len(v.Rollover.Prior) > 0 {
 		eval.Limit = v.Rollover.Prior[len(v.Rollover.Prior)-1].EffectiveCap
 	}
-	prev, err := evaluateWith(eval, in.Transactions, start, end, in.Rates, DefaultNearThreshold, func(id string) bool { return eval.TracksCategory(id) || v.Covers[id] })
+	prevTxns := make([]domain.Transaction, 0)
+	for i := range in.Transactions {
+		if dateutil.InRange(in.Transactions[i].Date, start, end) {
+			prevTxns = append(prevTxns, in.Transactions[i])
+		}
+	}
+	prev, err := evaluateWith(eval, NettedLedger(prevTxns), start, end, in.Rates, DefaultNearThreshold, func(id string) bool { return eval.TracksCategory(id) || v.Covers[id] })
 	if err != nil {
 		v.issue("evaluate prior budget spending", err)
 		return
 	}
 	smoothingBudget := eval
 	smoothingBudget.CategoryIDs = ScopeOf(eval, v.Covers).CategoryIDs
-	offset, _, err := SmoothingLandingItemsWithRates(smoothingBudget, in.Recurring, in.Transactions, start, end, in.Rates)
+	offset, _, err := SmoothingLandingItemsWithRates(smoothingBudget, in.Recurring, prevTxns, start, end, in.Rates)
 	if err == nil {
 		prev, err = ApplySmoothingOffsetChecked(prev, offset, DefaultNearThreshold)
 	}

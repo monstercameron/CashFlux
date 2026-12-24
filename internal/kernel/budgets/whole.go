@@ -79,8 +79,15 @@ func (p picture) wholeLimit(r kernel.Reader, plans []budgeting.Status) (kernel.T
 	amounts := []money.Money{money.New(planned, p.base)}
 	in := p.figures
 	in.ShowPrior, in.Period.Anchor = false, p.from
+	byID := make(map[string]budgeting.ViewBudget, len(p.views))
+	for _, v := range p.views {
+		byID[v.Budget.ID] = v
+	}
 	for _, plan := range plans {
-		v := budgeting.EvaluateViewBudget(plan.Budget, in)
+		v, ok := byID[plan.Budget.ID]
+		if !ok || v.Start.After(p.from) || !v.End.After(p.from) {
+			v = budgeting.EvaluateViewBudget(plan.Budget, in)
+		}
 		for first := true; v.Start.Before(p.to); v, first = p.after(v), false {
 			if !v.Valid {
 				continue // Its limit has a rate, or the budget would have no figures at all.
