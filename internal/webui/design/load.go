@@ -129,6 +129,9 @@ func (d *Data[T]) Peek() T {
 // Reload asks again, for a "Try again" button.
 func (d *Data[T]) Reload() { d.raw.reload() }
 
+// Err returns the error from the most recent load, or nil.
+func (d *Data[T]) Err(t *rx.Track) error { return d.resource.Err(t) }
+
 // Field returns a getter for one part of the data; the zero value until it has loaded.
 func Field[T, F any](d *Data[T], pick func(T) F) rx.Getter[F] {
 	return func(t *rx.Track) F {
@@ -219,6 +222,12 @@ func (l loadView) draw(ctx context.Context) h.Node {
 		}
 		return widgets.Skeleton(ctx, widgets.SkeletonOpts{Lines: max(l.lines, 1)})
 	})
+}
+
+// LoadFailed renders the app's standard inline error notice with a retry action for a read that
+// failed outside Load (such as a deferred opening summary or side-column suggestions).
+func LoadFailed(ctx context.Context, err error, retry func()) h.Node {
+	return loadFailed(ctx, err, retry)
 }
 
 func loadFailed(ctx context.Context, err error, retry func()) h.Node {

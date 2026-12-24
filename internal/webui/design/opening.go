@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"reflect"
+	"strconv"
 	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/css"
@@ -38,13 +39,17 @@ type Opening struct {
 	// More is the way to everything else that waits, a link in the last line under Attention: "21 more
 	// things to look at". Without Attention it is not shown.
 	More *widgets.Action
+	// Pending marks an answer still being worked out so opening temporarily reserves space for a
+	// typical settled answer. Once false, the reservation is removed so short answers leave no hole.
+	Pending bool
 }
 
 const maxAttention = 3
 
 var (
 	openingStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--fw-space-md)"))
+		return css.Style(css.Decls("display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--fw-space-md)"),
+			css.AttrSel(`[data-pending="true"]`, css.Decls("min-block-size: calc(2 * 1.25 * clamp(1.5rem, 1.1rem + 1.8vw, 2.25rem) + var(--fw-space-md) + var(--fw-space-lg)); align-content: start")))
 	}}
 	answerStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: grid; gap: var(--fw-space-sm); border-radius: var(--fw-radius-sm)"), ds.FocusRing)
@@ -87,8 +92,8 @@ var (
 // elsewhere does not take the focus from its buttons.
 func opening(ctx context.Context, get rx.Getter[*Opening]) h.Node {
 	now := func(t *rx.Track) Opening { return newest(get(t)) }
-	return h.If(func(t *rx.Track) bool { o := now(t); return len(o.Answer)+len(o.Links)+len(o.Attention) > 0 }, func(ctx context.Context) h.Node {
-		return h.Div(openingStyle.Sheet(),
+	return h.If(func(t *rx.Track) bool { o := now(t); return len(o.Answer)+len(o.Links)+len(o.Attention) > 0 || o.Pending }, func(ctx context.Context) h.Node {
+		return h.Div(openingStyle.Sheet(), h.BindAttr("data-pending", func(t *rx.Track) string { return strconv.FormatBool(now(t).Pending) }),
 			h.If(func(t *rx.Track) bool { return len(now(t).Answer) > 0 }, func(ctx context.Context) h.Node {
 				return answer(ctx, func(t *rx.Track) []Sentence { return now(t).Answer })
 			}),

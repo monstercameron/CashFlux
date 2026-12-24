@@ -50,3 +50,16 @@ func TestAttentionWithoutAnActionHasNoButton(t *testing.T) {
 	now.Set(&design.Opening{Attention: []design.Attention{line}})
 	s.WaitFor("the button", func() bool { return len(s.QueryAll("#loan button")) == 1 })
 }
+
+func TestOpeningPendingReservesOnlyWhileLoading(t *testing.T) {
+	now := rx.New(&design.Opening{Answer: []design.Sentence{design.Written(design.Word("", "Checking…"))}, Pending: true})
+	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node { return design.OpeningPart(ctx, now.Get) })
+	if len(s.QueryAll(`[data-pending="true"]`)) != 1 {
+		t.Fatalf("expected data-pending=true while loading")
+	}
+	now.Set(&design.Opening{Answer: []design.Sentence{design.Written(design.Word("", "Nothing unusual."))}, Pending: false})
+	s.WaitFor("pending cleared", func() bool { return len(s.QueryAll(`[data-pending="true"]`)) == 0 })
+	if len(s.QueryAll(`[data-pending="false"]`)) != 1 {
+		t.Fatalf("expected data-pending=false after answer arrived")
+	}
+}
