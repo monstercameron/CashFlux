@@ -807,6 +807,10 @@ func SortWithLabels(txns []domain.Transaction, c Criteria, labels Labels) []doma
 
 func sortSliceWithLabels(out []domain.Transaction, c Criteria, labels Labels) []domain.Transaction {
 	asc := c.Dir == Asc
+	if c.Sort == "amount" {
+		sortByAmountInBase(out, asc, labels)
+		return out
+	}
 	sort.SliceStable(out, func(i, j int) bool {
 		if emptySortValue(out[i], c.Sort) != emptySortValue(out[j], c.Sort) {
 			return !emptySortValue(out[i], c.Sort)
@@ -820,6 +824,63 @@ func sortSliceWithLabels(out []domain.Transaction, c Criteria, labels Labels) []
 		return out[i].ID < out[j].ID
 	})
 	return out
+}
+
+// sortByAmountInBase orders transactions by their displayed amount converted to
+// the household's base currency. Conversion runs once per row; rows without an
+// exchange rate always sort last regardless of direction (#558).
+func sortByAmountInBase(out []domain.Transaction, asc bool, labels Labels) {
+	if len(out) < 2 {
+		return
+	}
+	base := effectiveBaseCurrency(labels.BaseCurrency)
+	singleCurrency := true
+	firstCur := strings.ToUpper(strings.TrimSpace(out[0].Amount.Currency))
+	if labels.ToBase == nil {
+		for _, t := range out[1:] {
+			if strings.ToUpper(strings.TrimSpace(t.Amount.Currency)) != firstCur {
+				singleCurrency = false
+				break
+			}
+		}
+	}
+	type rankedRow struct {
+		txn   domain.Transaction
+		value int64
+		known bool
+	}
+	ranked := make([]rankedRow, len(out))
+	for i, t := range out {
+		raw := displayedAmount(t)
+		cur := strings.ToUpper(strings.TrimSpace(t.Amount.Currency))
+		r := rankedRow{txn: t}
+		switch {
+		case cur == "" || cur == base || (labels.ToBase == nil && singleCurrency):
+			r.value, r.known = raw, true
+		case labels.ToBase != nil:
+			converted, err := labels.ToBase(money.New(raw, cur))
+			if err == nil && (converted.Currency == "" || strings.ToUpper(converted.Currency) == base) {
+				r.value, r.known = converted.Amount, true
+			}
+		}
+		ranked[i] = r
+	}
+	sort.SliceStable(ranked, func(i, j int) bool {
+		a, b := ranked[i], ranked[j]
+		if a.known != b.known {
+			return a.known
+		}
+		if a.known && a.value != b.value {
+			if asc {
+				return a.value < b.value
+			}
+			return a.value > b.value
+		}
+		return a.txn.ID < b.txn.ID
+	})
+	for i, r := range ranked {
+		out[i] = r.txn
+	}
 }
 
 // ApplyWithLabelsChecked applies the filter and returns every amount-conversion

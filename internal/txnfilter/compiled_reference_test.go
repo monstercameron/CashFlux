@@ -187,6 +187,10 @@ func legacyApply(rows []domain.Transaction, c Criteria, labels Labels, checked b
 			out = append(out, row)
 		}
 	}
+	if f.c.Sort == "amount" {
+		sortByAmountInBase(out, f.c.Dir == Asc, labels)
+		return out, issues
+	}
 	sort.SliceStable(out, func(i, j int) bool {
 		if emptySortValue(out[i], f.c.Sort) != emptySortValue(out[j], f.c.Sort) {
 			return !emptySortValue(out[i], f.c.Sort)

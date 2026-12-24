@@ -144,11 +144,20 @@ func dateField(label, value string, style prefs.DateStyle, onPick func(string)) 
 		Placeholder(filterDatePlaceholder(style)), OnChange(onChange), uiw.FieldValue(formatFilterDate(style, value))))
 }
 
-func amountField(label, placeholder, value string, onInput ui.Handler) ui.Node {
+func amountStepForDecimals(decimals int) string {
+	if decimals <= 0 {
+		return "1"
+	}
+	return "0." + strings.Repeat("0", decimals-1) + "1"
+}
+
+func amountField(label, placeholder, value, base string, units currency.Units, onInput ui.Handler) ui.Node {
+	prefix := currency.Symbol(base)
+	step := amountStepForDecimals(units.Decimals(base))
 	return withFieldLabel(label, Span(css.Class("filter-amount-control"),
-		Span(css.Class("filter-amount-prefix"), Attr("aria-hidden", "true"), "$"),
+		Span(css.Class("filter-amount-prefix"), Attr("aria-hidden", "true"), prefix),
 		uiw.NumberInput(uiw.TextFieldProps{
-			Step:        "0.01",
+			Step:        step,
 			Min:         "0",
 			AriaLabel:   label,
 			Placeholder: placeholder,
@@ -527,10 +536,6 @@ type txnToolbarProps struct {
 // and the import / review-duplicates sub-view toggles), plus a select-all control, a
 // duplicate notice, and a screen-reader live summary of the filtered set. It writes
 // the shared filter / view / selection atoms so the table and bulk tiles react in step.
-// txnLargeThreshold is the absolute-amount floor (major units) the "Large" quick
-// filter applies via AmountMin (TXC-3).
-const txnLargeThreshold = "100"
-
 // txnPresetProps configures one quick-filter preset chip.
 type txnPresetProps struct {
 	Label    string
@@ -560,7 +565,7 @@ func txnPresetChip(props txnPresetProps) ui.Node {
 		Span(css.Class("txn-preset-count"), Attr("aria-hidden", "true"), strconv.Itoa(props.Count)))
 }
 
-func txnPresetRow(uncategorized, flagged, large int, uncatActive, flaggedActive, largeActive bool, onUncategorized, onFlagged, onLarge func()) ui.Node {
+func txnPresetRow(uncategorized, flagged int, uncatActive, flaggedActive bool, onUncategorized, onFlagged func()) ui.Node {
 	return Div(css.Class("txn-presets"), Attr("data-testid", "txn-presets"),
 		Span(css.Class("txn-presets-label"), uistate.T("transactions.presetsLabel")),
 		ui.CreateElement(txnPresetChip, txnPresetProps{
@@ -570,10 +575,6 @@ func txnPresetRow(uncategorized, flagged, large int, uncatActive, flaggedActive,
 		ui.CreateElement(txnPresetChip, txnPresetProps{
 			Label: uistate.T("transactions.presetNeedsReview"), TestID: "txn-preset-review", Active: flaggedActive, Count: flagged,
 			OnToggle: onFlagged,
-		}),
-		ui.CreateElement(txnPresetChip, txnPresetProps{
-			Label: uistate.T("transactions.presetLarge"), TestID: "txn-preset-large", Active: largeActive, Count: large,
-			OnToggle: onLarge,
 		}),
 		Span(css.Class("txn-presets-note"), Attr("data-testid", "txn-presets-note"), uistate.T("transactions.presetScopeNote")),
 	)
@@ -1004,9 +1005,9 @@ func txnToolbarFilterPanel(props txnToolbarRenderProps) ui.Node {
 		{Value: "no", Label: uistate.T("transactions.notCleared")},
 		{Value: "yes", Label: uistate.T("transactions.cleared")},
 	}
-	uncatN, reviewN2, largeN := summary.presets.Uncategorized, summary.presets.NeedsReview, summary.presets.Large
-	presetsRow := txnPresetRow(uncatN, reviewN2, largeN,
-		f.Uncategorized, f.Tag == reviewqueue.ReviewTag, f.AmountMin == txnLargeThreshold,
+	uncatN, reviewN2 := summary.presets.Uncategorized, summary.presets.NeedsReview
+	presetsRow := txnPresetRow(uncatN, reviewN2,
+		f.Uncategorized, f.Tag == reviewqueue.ReviewTag,
 		func() { setFilter(func(x *uistate.TxFilter) { x.Uncategorized = !x.Uncategorized }) },
 		func() {
 			setFilter(func(x *uistate.TxFilter) {
@@ -1014,15 +1015,6 @@ func txnToolbarFilterPanel(props txnToolbarRenderProps) ui.Node {
 					x.Tag = ""
 				} else {
 					x.Tag = reviewqueue.ReviewTag
-				}
-			})
-		},
-		func() {
-			setFilter(func(x *uistate.TxFilter) {
-				if x.AmountMin == txnLargeThreshold {
-					x.AmountMin = ""
-				} else {
-					x.AmountMin = txnLargeThreshold
 				}
 			})
 		},
@@ -1040,8 +1032,8 @@ func txnToolbarFilterPanel(props txnToolbarRenderProps) ui.Node {
 		Div(css.Class("filter-ranges"),
 			dateField(uistate.T("transactions.fromDate"), f.From, displayPrefs.DateStyle, onFilterFrom),
 			dateField(uistate.T("transactions.toDate"), f.To, displayPrefs.DateStyle, onFilterTo),
-			amountField(uistate.T("transactions.filterAmountMin"), uistate.T("transactions.filterAmountMinPh"), f.AmountMin, onFilterAmountMin),
-			amountField(uistate.T("transactions.filterAmountMax"), uistate.T("transactions.filterAmountMaxPh"), f.AmountMax, onFilterAmountMax),
+			amountField(uistate.T("transactions.filterAmountMin"), uistate.T("transactions.filterAmountMinPh"), f.AmountMin, props.Base, uistate.Units(), onFilterAmountMin),
+			amountField(uistate.T("transactions.filterAmountMax"), uistate.T("transactions.filterAmountMaxPh"), f.AmountMax, props.Base, uistate.Units(), onFilterAmountMax),
 			If(txnFilterRangeError(fOwn, props.Base) != "", uiw.Callout(uiw.CalloutProps{Tone: uiw.CalloutDanger, Live: uiw.CalloutLiveAlert, Body: Span(txnFilterRangeError(fOwn, props.Base))})),
 			filterSelect(uistate.T("transactions.clearedStatus"), f.Cleared, clearedOpts, func(v string) { setFilter(func(x *uistate.TxFilter) { x.Cleared = v }) }),
 			filterSelect(uistate.T("transactions.flowLabel"), f.Flow, flowOpts, func(v string) { setFilter(func(x *uistate.TxFilter) { x.Flow = v }) }),

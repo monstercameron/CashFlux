@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/prefs"
 	"github.com/monstercameron/CashFlux/internal/txnfilter"
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
@@ -75,32 +76,48 @@ func TestR2FAccountCategoryAndTagGroupsAreSearchableMultiSelects(t *testing.T) {
 }
 
 func TestR2FAmountRangeShowsCurrencyPrefix(t *testing.T) {
-	for _, label := range []string{"Min amount", "Max amount"} {
-		t.Run(label, func(t *testing.T) {
-			f := render.New(t)
-			f.Render(amountField(label, "10", "", ui.Handler{}))
-			found := false
-			for _, node := range f.AllByTag("span") {
-				if node.Attr("class") == "filter-amount-prefix" && node.Text() == "$" {
-					found = true
+	cases := []struct {
+		code, wantPrefix, wantStep string
+	}{
+		{"USD", "$", "0.01"},
+		{"EUR", "€", "0.01"},
+		{"JPY", "¥", "1"},
+	}
+	for _, tc := range cases {
+		for _, label := range []string{"Min amount", "Max amount"} {
+			t.Run(tc.code+"/"+label, func(t *testing.T) {
+				f := render.New(t)
+				f.Render(amountField(label, "10", "", tc.code, currency.Units{}, ui.Handler{}))
+				foundPrefix := false
+				for _, node := range f.AllByTag("span") {
+					if node.Attr("class") == "filter-amount-prefix" && node.Text() == tc.wantPrefix {
+						foundPrefix = true
+					}
 				}
-			}
-			if !found {
-				t.Fatal("amount range has no visible dollar prefix")
-			}
-		})
+				if !foundPrefix {
+					t.Fatalf("amount range has no visible %q prefix for %s", tc.wantPrefix, tc.code)
+				}
+				inputs := f.AllByTag("input")
+				if len(inputs) != 1 || inputs[0].Attr("step") != tc.wantStep {
+					t.Fatalf("input step = %q, want %q for %s", inputs[0].Attr("step"), tc.wantStep, tc.code)
+				}
+			})
+		}
 	}
 }
 
 func TestR2FQuickFilterPresetsDoNotDuplicateThePeriod(t *testing.T) {
 	f := render.New(t)
-	f.Render(txnPresetRow(2, 3, 4, false, false, false, func() {}, func() {}, func() {}))
+	f.Render(txnPresetRow(2, 3, false, false, func() {}, func() {}))
 	if strings.Contains(f.Text(), "This month") {
 		t.Fatalf("quick filter presets duplicate the period selector: %q", f.Text())
 	}
 	for _, button := range f.AllByTag("button") {
 		if button.Attr("data-testid") == "txn-preset-month" {
 			t.Fatal("month quick filter is still rendered")
+		}
+		if button.Attr("data-testid") == "txn-preset-large" {
+			t.Fatal("large quick filter is still rendered (#558)")
 		}
 	}
 }
