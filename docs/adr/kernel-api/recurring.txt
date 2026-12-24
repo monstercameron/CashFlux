@@ -540,4 +540,6 @@ BudgetIDstring
 // Search looks at names, companies, categories and accounts.
 Searchstring
 KindKind
+// SkipReview leaves Review empty so a page can render immediately and load Review separately.
+SkipReviewbool
 }
