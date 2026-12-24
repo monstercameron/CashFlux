@@ -64,7 +64,57 @@
       "memory10m": 4
     },
     "/events": {
-      "fail": false,
+      "fail": true,
+      "download": 0,
+      "open": 1000,
+      "tap": 200,
+      "pause": 200,
+      "holds": 10,
+      "kept": 0.2,
+      "memory10m": 4
+    },
+    "/activity": {
+      "fail": true,
+      "download": 0,
+      "open": 1000,
+      "tap": 200,
+      "pause": 200,
+      "holds": 10,
+      "kept": 0.2,
+      "memory10m": 4
+    },
+    "/help": {
+      "fail": true,
+      "download": 0,
+      "open": 1000,
+      "tap": 200,
+      "pause": 200,
+      "holds": 10,
+      "kept": 0.2,
+      "memory10m": 4
+    },
+    "/plans": {
+      "fail": true,
+      "download": 0,
+      "open": 1000,
+      "tap": 200,
+      "pause": 200,
+      "holds": 10,
+      "kept": 0.2,
+      "memory10m": 4
+    },
+    "/about": {
+      "fail": true,
+      "download": 0,
+      "open": 1000,
+      "tap": 200,
+      "pause": 200,
+      "holds": 10,
+      "kept": 0.2,
+      "memory10m": 4
+    },
+    "/admin": {
+      "fail": true,
       "download": 0,
       "open": 1000,
       "tap": 200,
