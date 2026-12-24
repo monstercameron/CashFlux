@@ -77,32 +77,46 @@ func (p *Payments) PaidOn(due time.Time) (time.Time, error) {
 
 // LaterPlan is Later, also returning the schedule without an extra payment.
 func LaterPlan(account domain.Account, stated, includes int64, first time.Time, day int) (Terms, payoff.Schedule, error) {
-	now, err := Of(account, stated, includes, first, day)
+	out, plan, _, err := later(account, stated, includes, first, day, true)
+	return out, plan, err
+}
+
+// LaterSummary is Later, also returning the payoff summary without allocating per-month schedule rows.
+func LaterSummary(account domain.Account, stated, includes int64, first time.Time, day int) (Terms, payoff.Summary, error) {
+	out, _, sum, err := later(account, stated, includes, first, day, false)
+	return out, sum, err
+}
+
+func later(account domain.Account, stated, includes int64, first time.Time, day int, keepRows bool) (Terms, payoff.Schedule, payoff.Summary, error) {
+	now, _, err := OfSummary(account, stated, includes, first, day)
 	if err != nil || now.Owed == 0 {
-		return now, payoff.Schedule{}, err
+		return now, payoff.Schedule{}, payoff.Summary{}, err
 	}
 	passed, err := Interest(now.Owed, now.APR, 1)
 	if err != nil {
-		return Terms{}, payoff.Schedule{}, err
+		return Terms{}, payoff.Schedule{}, payoff.Summary{}, err
 	}
 	with, err := money.Sub(stated, passed)
 	if err != nil {
-		return Terms{}, payoff.Schedule{}, err
+		return Terms{}, payoff.Schedule{}, payoff.Summary{}, err
 	}
 	next, _ := Next(domain.Account{DueDayOfMonth: day}, first)
-	out, plan, err := OfPlan(account, with, includes, next, day)
+	out, plan, sum, err := of(account, with, includes, next, day, keepRows)
 	out.Owed, out.Passed = now.Owed, passed
-	if err == nil && len(plan.Rows) > 0 {
+	if err == nil && keepRows && len(plan.Rows) > 0 {
 		plan.Rows[0].InterestMinor += passed
 		plan.Rows[0].PrincipalMinor -= passed
 		plan.Interest, err = money.Add(plan.Interest, passed)
 	}
-	return out, plan, err
+	if err == nil && !keepRows && sum.Months > 0 {
+		sum.Interest, err = money.Add(sum.Interest, passed)
+	}
+	return out, plan, sum, err
 }
 
 // Later returns the terms of a debt whose payment on first was made already: they begin a month later, and
 // the interest of the month between is owed on top. The arguments are those of Of.
 func Later(account domain.Account, stated, includes int64, first time.Time, day int) (Terms, error) {
-	out, _, err := LaterPlan(account, stated, includes, first, day)
+	out, _, err := LaterSummary(account, stated, includes, first, day)
 	return out, err
 }

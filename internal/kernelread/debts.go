@@ -176,9 +176,19 @@ func (d *Debts) TermsPlan(account domain.Account) (repay.Terms, payoff.Schedule,
 	return repay.OfPlan(account, stated, Includes(account), first, day)
 }
 
+// TermsSummary is Terms, also returning the payoff summary without allocating per-month schedule rows.
+func (d *Debts) TermsSummary(account domain.Account) (repay.Terms, payoff.Summary, error) {
+	stated, _ := d.Stated(account)
+	first, day, err := d.next(account)
+	if err != nil {
+		return repay.Terms{}, payoff.Summary{}, err
+	}
+	return repay.OfSummary(account, stated, Includes(account), first, day)
+}
+
 // Coming is Terms from the first payment on that is not done.
 func (d *Debts) Coming(account domain.Account) (repay.Terms, error) {
-	out, _, err := d.ComingPlan(account)
+	out, _, err := d.ComingSummary(account)
 	return out, err
 }
 
@@ -194,6 +204,20 @@ func (d *Debts) ComingPlan(account domain.Account) (repay.Terms, payoff.Schedule
 	}
 	stated, _ := d.Stated(account)
 	return repay.LaterPlan(account, stated, Includes(account), first, day)
+}
+
+// ComingSummary is Coming, also returning the payoff summary without allocating per-month schedule rows.
+func (d *Debts) ComingSummary(account domain.Account) (repay.Terms, payoff.Summary, error) {
+	first, day, err := d.next(account)
+	if err != nil || account.DueDayOfMonth <= 0 {
+		return d.TermsSummary(account)
+	}
+	done, err := d.Done(account, first)
+	if err != nil || !done {
+		return d.TermsSummary(account)
+	}
+	stated, _ := d.Stated(account)
+	return repay.LaterSummary(account, stated, Includes(account), first, day)
 }
 
 func (d *Debts) next(account domain.Account) (time.Time, int, error) {

@@ -24,7 +24,7 @@ import (
 // oldLoan reproduces books.loan prior to reusing the schedule from ComingPlan (calling Coming and
 // then out.terms.With(0) separately).
 func oldLoan(b *books, account domain.Account) (loan, error) {
-	out := loan{account: account}
+	out := loan{account: account, hasPlan: true}
 	out.AccountID, out.Name, out.LeftOut = account.ID, account.Name, account.ExcludeFromNetWorth
 	out.Checked, out.Old = b.Checked(account)
 	amount := func(minor int64) money.Money { return money.New(minor, account.Currency) }
@@ -237,5 +237,47 @@ func TestLoansParityMatchesOriginal(t *testing.T) {
 				t.Fatalf("seed %d view %+v: Page mismatch\ngot:  %+v\nwant: %+v", seed, view, got, want)
 			}
 		}
+	}
+}
+
+// TestLoansListDoesNotBuildSchedules verifies that rendering a list of long loans allocates far
+// fewer objects than building their full amortization schedules.
+func TestLoansListDoesNotBuildSchedules(t *testing.T) {
+	f := kerneltest.New(t, func(c *kernel.Config) { c.VerifyReads = false })
+	f.Store.Write(t, "settings", "app", settings.Settings{BaseCurrency: "USD"})
+	today := f.Today()
+	rate := 6.0
+	accts := make([]domain.Account, 10)
+	for i := range accts {
+		accts[i] = domain.Account{
+			ID: fmt.Sprintf("m%d", i), Name: fmt.Sprintf("Mortgage %d", i),
+			Class: domain.ClassLiability, Type: domain.TypeMortgage, Currency: "USD",
+			OpeningBalance: money.New(-400_000_00, "USD"), LiabilitySign: domain.LiabilityNegativeOwed,
+			BalanceAsOf: today.AddDate(0, -1, 0), InterestRateAPR: &rate,
+			TermMonths: 360, OriginationDate: today.AddDate(-1, 0, 0), DueDayOfMonth: 15,
+			MinPayment: money.New(2_400_00, "USD"),
+		}
+	}
+	kerneltest.Seed(t, f, kernel.Accounts, accts...)
+	svc := service{k: f.Kernel}
+	listAllocs := testing.AllocsPerRun(5, func() {
+		p, err := svc.Page(t.Context(), View{})
+		if err != nil || len(p.Loans) != len(accts) || p.Loan != nil {
+			t.Fatalf("unexpected list result: len=%d loan=%v err=%v", len(p.Loans), p.Loan, err)
+		}
+	})
+	oldListAllocs := testing.AllocsPerRun(5, func() {
+		if _, err := kernel.Query(t.Context(), f.Kernel, func(r kernel.Reader) (Page, error) {
+			b, err := svc.read(r)
+			if err != nil {
+				return Page{}, err
+			}
+			return oldPage(b, View{})
+		}); err != nil {
+			t.Fatal(err)
+		}
+	})
+	if listAllocs >= oldListAllocs {
+		t.Errorf("expected list view allocs (%.0f) < full-schedule list allocs (%.0f)", listAllocs, oldListAllocs)
 	}
 }

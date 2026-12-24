@@ -62,12 +62,23 @@ type Terms struct {
 // The recorded payment decides. Without one it is worked out from the payments that are left, which
 // are known only when the account has both the number of payments and the day of the first one.
 func Of(account domain.Account, stated, includes int64, first time.Time, day int) (Terms, error) {
-	out, _, err := OfPlan(account, stated, includes, first, day)
+	out, _, err := OfSummary(account, stated, includes, first, day)
 	return out, err
 }
 
 // OfPlan is Of, also returning the schedule without an extra payment when one was worked out.
 func OfPlan(account domain.Account, stated, includes int64, first time.Time, day int) (Terms, payoff.Schedule, error) {
+	out, plan, _, err := of(account, stated, includes, first, day, true)
+	return out, plan, err
+}
+
+// OfSummary is Of, also returning the payoff summary without allocating per-month schedule rows.
+func OfSummary(account domain.Account, stated, includes int64, first time.Time, day int) (Terms, payoff.Summary, error) {
+	out, _, sum, err := of(account, stated, includes, first, day, false)
+	return out, sum, err
+}
+
+func of(account domain.Account, stated, includes int64, first time.Time, day int, keepRows bool) (Terms, payoff.Schedule, payoff.Summary, error) {
 	out := Terms{Standing: Ends, First: first, Day: day}
 	out.APR, out.HasRate = account.RateAPR()
 	out.Left, out.TermEnds = left(account, first, day)
@@ -75,37 +86,47 @@ func OfPlan(account domain.Account, stated, includes int64, first time.Time, day
 	switch {
 	case stated == 0:
 		out.Standing = PaidOff
-		return out, payoff.Schedule{}, nil
+		return out, payoff.Schedule{}, payoff.Summary{}, nil
 	case stated > 0:
 		out.Standing, out.Favor = InFavor, stated
-		return out, payoff.Schedule{}, nil
+		return out, payoff.Schedule{}, payoff.Summary{}, nil
 	}
 	var err error
 	if out.Owed, err = money.Neg(stated); err != nil {
-		return Terms{}, payoff.Schedule{}, err
+		return Terms{}, payoff.Schedule{}, payoff.Summary{}, err
 	}
 	if !out.HasRate {
 		out.Standing = NeedsRate
-		return out, payoff.Schedule{}, nil
+		return out, payoff.Schedule{}, payoff.Summary{}, nil
 	}
 	if account.MinPayment.Amount <= 0 && out.Left > 0 {
 		out.WorkedOut = true
 		if out.Payment, err = WorkOut(out.Owed, out.APR, out.Left); err != nil {
-			return Terms{}, payoff.Schedule{}, err
+			return Terms{}, payoff.Schedule{}, payoff.Summary{}, err
 		}
 	}
 	if out.Payment <= 0 {
 		out.Standing = NeedsPayment
-		return out, payoff.Schedule{}, nil
+		return out, payoff.Schedule{}, payoff.Summary{}, nil
 	}
-	plan, err := out.With(0)
+	if keepRows {
+		plan, err := out.With(0)
+		if err != nil {
+			return Terms{}, payoff.Schedule{}, payoff.Summary{}, err
+		}
+		if !plan.Clears {
+			out.Standing = Never
+		}
+		return out, plan, payoff.Summary{}, nil
+	}
+	sum, err := out.Summary(0)
 	if err != nil {
-		return Terms{}, payoff.Schedule{}, err
+		return Terms{}, payoff.Schedule{}, payoff.Summary{}, err
 	}
-	if !plan.Clears {
+	if !sum.Clears {
 		out.Standing = Never
 	}
-	return out, plan, nil
+	return out, payoff.Schedule{}, sum, nil
 }
 
 // With returns every payment when that much is paid on top each month.
@@ -122,6 +143,23 @@ func (t Terms) With(extra int64) (payoff.Schedule, error) {
 	}
 	out.Rows[0].InterestMinor += t.Passed
 	out.Rows[0].PrincipalMinor -= t.Passed
+	out.Interest, err = money.Add(out.Interest, t.Passed)
+	return out, err
+}
+
+// Summary returns the payoff totals, end date, and balance at term when that much is paid on top
+// each month, without allocating per-month schedule rows.
+func (t Terms) Summary(extra int64) (payoff.Summary, error) {
+	balance, err := money.Add(t.Owed, t.Passed)
+	if err != nil {
+		return payoff.Summary{}, err
+	}
+	out, err := payoff.Summarize(payoff.Loan{
+		Balance: balance, APRPercent: t.APR, Term: t.Term(), Payment: t.Payment, Extra: extra, First: t.First, DueDay: t.Day,
+	}, t.Left)
+	if err != nil || out.Months == 0 {
+		return out, err
+	}
 	out.Interest, err = money.Add(out.Interest, t.Passed)
 	return out, err
 }

@@ -16,23 +16,37 @@ import (
 	"github.com/monstercameron/CashFlux/internal/transfer"
 )
 
-// loan is one loan with its schedule as things stand.
+// loan is one loan with its terms and either a lightweight summary (list view) or full schedule (detail view).
 type loan struct {
 	Row
 	account domain.Account
 	terms   repay.Terms
+	summary payoff.Summary
 	plan    payoff.Schedule
+	hasPlan bool
 }
 
 func (b *books) loan(account domain.Account) (loan, error) {
-	out := loan{account: account}
+	return b.readLoan(account, true)
+}
+
+func (b *books) loanSummary(account domain.Account) (loan, error) {
+	return b.readLoan(account, false)
+}
+
+func (b *books) readLoan(account domain.Account, keepRows bool) (loan, error) {
+	out := loan{account: account, hasPlan: keepRows}
 	out.AccountID, out.Name, out.LeftOut = account.ID, account.Name, account.ExcludeFromNetWorth
 	out.Checked, out.Old = b.Checked(account)
 	amount := func(minor int64) money.Money { return money.New(minor, account.Currency) }
 	out.Interest, out.Favor, out.Payment = amount(0), amount(0), amount(max(0, account.MinPayment.Amount))
 	var err error
-	var plan payoff.Schedule
-	if out.terms, plan, err = b.ComingPlan(account); err != nil {
+	if keepRows {
+		out.terms, out.plan, err = b.ComingPlan(account)
+	} else {
+		out.terms, out.summary, err = b.ComingSummary(account)
+	}
+	if err != nil {
 		return loan{}, err
 	}
 	if _, known := b.Stated(account); !known {
@@ -57,8 +71,14 @@ func (b *books) loan(account domain.Account) (loan, error) {
 		out.State = NeverEnds
 	default:
 		out.State = Ends
-		out.plan = plan
-		out.Ends, out.Interest.Amount = last(out.plan), out.plan.Interest
+		if keepRows {
+			out.Ends, out.Interest.Amount = last(out.plan), out.plan.Interest
+		} else {
+			if out.summary.Clears && out.summary.Months > 0 {
+				out.Ends = out.summary.LastDate
+			}
+			out.Interest.Amount = out.summary.Interest
+		}
 	}
 	return out, nil
 }
@@ -83,7 +103,7 @@ func (b *books) page(view View) (Page, error) {
 		if !account.IsInstallment() || !shows(view.MemberID, account) {
 			continue
 		}
-		l, err := b.loan(account)
+		l, err := b.loanSummary(account)
 		if err != nil {
 			return Page{}, err
 		}
@@ -114,7 +134,11 @@ func (b *books) page(view View) (Page, error) {
 			one = &l
 		}
 	} else if len(listed) == 1 {
-		one = &listed[0]
+		l, err := b.loan(listed[0].account)
+		if err != nil {
+			return Page{}, err
+		}
+		one = &l
 	}
 	if one == nil {
 		if out.Concerns, err = b.concerns(owing, false); err != nil {
@@ -234,7 +258,13 @@ func (b *books) concerns(loans []loan, one bool) ([]Concern, error) {
 		if l.State != Ends || l.terms.WorkedOut || l.terms.TermEnds.IsZero() {
 			continue
 		}
-		if left := l.terms.LeftAtTerm(l.plan); left > 0 {
+		var left int64
+		if l.hasPlan {
+			left = l.terms.LeftAtTerm(l.plan)
+		} else {
+			left = l.summary.AtBalance
+		}
+		if left > 0 {
 			c.Kind, c.Day, c.Amount = LeftAtTerm, l.terms.TermEnds, l.amount(left)
 			term = append(term, c)
 		} else if months := repay.Months(l.Ends, l.terms.TermEnds); months > 12 && l.account.Type == domain.TypeMortgage && l.account.PaymentIncludes == nil {
