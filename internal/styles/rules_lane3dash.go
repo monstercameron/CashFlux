@@ -41,10 +41,14 @@ func registerLane3Dashboard() {
 	// value, sub-line, and label WRAP so the full text reads across two lines, and
 	// tighten the inter-cell spacing so each cell gets a little more room. Keyed on
 	// CONTENT width (pane minus rail), not the viewport, per the app's breakpoints.
+	//
+	// The value keeps the base rule's two-line clamp and overflow:hidden: it wraps
+	// onto a second line and then ellipsizes (its title attribute holds the full
+	// text). Making it overflow:visible here let a long, space-poor value such as a
+	// bank-imported payee keep painting past its two-line box — over its own
+	// sub-line, over the next cell, and off the bottom of the tile on phones.
 	ruleContentMax(contentGrid4, ".cf-recap-val",
 		whiteSpace("normal"),
-		overflow("visible"),
-		textOverflow("clip"),
 		overflowWrap("anywhere"),
 	)
 	ruleContentMax(contentGrid4, ".cf-recap-sub",
