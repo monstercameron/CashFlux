@@ -40,6 +40,19 @@ func (s *service) book(r kernel.Reader) (*book, error) {
 	return &book{now: now, today: s.k.Today(), memberID: s.k.Actor().MemberID, canEdit: s.k.Allows(kernel.EditRecords), uses: uses}, err
 }
 
+func (s *service) bookFile(r kernel.Reader, fileID string) (*book, error) {
+	now := s.k.Now()
+	b := &book{now: now, today: s.k.Today(), memberID: s.k.Actor().MemberID, canEdit: s.k.Allows(kernel.EditRecords)}
+	uses, err := fileuse.OfFile(r, now, fileID)
+	if err != nil {
+		return b, err
+	}
+	if len(uses) > 0 {
+		b.uses = map[string][]fileuse.Use{fileID: uses}
+	}
+	return b, nil
+}
+
 // seen returns the uses of a file that the member may see, and how many others there are.
 func (b *book) seen(fileID string) (shown []fileuse.Use, hidden int) {
 	for _, use := range b.uses[fileID] {
@@ -104,7 +117,7 @@ func (s *service) one(ctx context.Context, fileID string) (*book, known, error) 
 		known
 	}
 	out, err := kernel.Query(ctx, s.k, func(r kernel.Reader) (found, error) {
-		b, err := s.book(r)
+		b, err := s.bookFile(r, fileID)
 		if err != nil {
 			return found{}, err
 		}

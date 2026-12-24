@@ -256,7 +256,7 @@ func table(file domain.Artifact, data []byte) *Table {
 func (s *service) Targets(ctx context.Context, fileID string) (Targets, error) {
 	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Targets, error) {
 		var out Targets
-		b, err := s.book(r)
+		b, err := s.bookFile(r, fileID)
 		if err != nil {
 			return out, err
 		}
