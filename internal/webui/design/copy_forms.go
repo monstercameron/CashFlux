@@ -12,6 +12,7 @@ var copyForms = i18n.Catalog{
 		"web.filter.both":      "Search and filter",
 		"web.filter.chip":      "{filter}: {value}",
 		"web.filter.searched":  "“{text}”",
+		"web.filter.any":       "Any",
 		"web.filter.clear":     "Clear filters",
 		"web.filter.views":     "Saved views",
 		"web.filter.save":      "Save this view",

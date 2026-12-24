@@ -120,6 +120,31 @@ func TestTableFollowsTheAddress(t *testing.T) {
 	}
 }
 
+func TestTableSaysWhatTheChosenRowsComeTo(t *testing.T) {
+	s := wide(t, page.Example(), "/transactions")
+	s.WaitFor("the table", has(s, "Greenleaf Foods"))
+	s.User.Click(s.QueryAll("tbody input[type=checkbox]")[0])
+	want := strings.TrimLeft(column(s, len(s.QueryAll("thead th"))-2)[0], "−-") + " spent"
+	s.WaitFor(want, has(s, "1 selected", want))
+}
+
+func TestACategoryInTheTableOpensItsDrawer(t *testing.T) {
+	s := wide(t, page.Example(), "/transactions")
+	s.WaitFor("the table", has(s, "Greenleaf Foods"))
+	links := s.QueryAll("tbody [data-changes]")
+	if len(links) == 0 {
+		t.Fatal("no category is a link")
+	}
+	href, _ := links[0].Attr("href")
+	label, _ := links[0].Attr("aria-label")
+	if !strings.Contains(href, "categorize=") || !strings.HasPrefix(label, strings.TrimSpace(links[0].Text())) {
+		t.Errorf("it leads to %q and is called %q", href, label)
+	}
+	if back, _ := links[0].Attr("tabindex"); back != "-1" {
+		t.Error("the Tab key stops at every category")
+	}
+}
+
 func TestTableKeepsWhatIsChosenWhenItIsSorted(t *testing.T) {
 	s := wide(t, page.Example(), "/transactions")
 	s.WaitFor("the table", has(s, "Greenleaf Foods"))

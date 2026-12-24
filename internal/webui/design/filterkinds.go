@@ -126,7 +126,7 @@ func (f *filters) several(ctx context.Context, filter Filter) h.Node {
 	}
 	return h.Key(few, func(ctx context.Context, few string) h.Node {
 		if few == "" {
-			return kit.MultiSelect(ctx, kit.MultiSelectOpts{Common: common, Label: filter.Label, Values: chosen, OptionsFn: filter.Options, OnChange: choose})
+			return kit.MultiSelect(ctx, kit.MultiSelectOpts{Common: common, Label: filter.Label, Values: chosen, OptionsFn: filter.Options, OnChange: choose, Placeholder: kit.Msg("web.filter.any"), NoBatch: true})
 		}
 		return kit.CheckboxGroup(ctx, kit.CheckboxGroupOpts{Common: common, Legend: filter.Label, Values: chosen, Options: filter.Options(rx.Untracked()), OnChange: choose})
 	})

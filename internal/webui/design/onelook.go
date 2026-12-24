@@ -91,6 +91,10 @@ func layout() []css.GlobalRule {
 		css.Global(css.LayerWhen, `:root:has(`+rail+`[data-column="true"]) header[data-sticky="true"] > div`, css.Decls("max-width: none; padding-inline-start: calc(var(--fw-space-sm) + var(--fw-border-width-accent) + var(--fw-space-xs) + ("+menuSign+" - var(--fw-size-bar-mark)) / 2)")),
 		// The number on a button lets a press through to it (monstercameron/GoWebFrameWidgets#309).
 		css.Global(css.LayerWhen, "[data-badge-placement]:not(:has(button))", css.Decls("pointer-events: none; translate: 20% -10%")),
+		// Below a slim picture the numbers stand on a line with the hint, without a rule above them, and take
+		// the whole width while they are open.
+		css.Global(css.LayerWhen, `[data-piece-foot] :is(details, details > summary)`, css.Decls("border: 0")),
+		css.Global(css.LayerWhen, `[data-piece-foot] > :is(details[open], :has([aria-expanded="true"], details[open]))`, css.Decls("flex: 1 0 100%")),
 		// A sign alone in its button stands in the middle of it, not on the line of words that are not there.
 		css.Global(css.LayerWhen, `:is(a, button)[data-icon="true"] svg`, css.Decls("display: block")),
 		css.Global(css.LayerWhen, rail+" button [data-area]", css.Decls("color: var(--menu-quiet, "+areaInk+")")),

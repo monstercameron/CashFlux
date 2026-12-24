@@ -75,6 +75,7 @@ func (p *ledger) tools(ctx context.Context, s rx.Getter[sheet]) h.Node {
 					return h.Fragment()
 				}
 				p.chosen = design.NewSelection(ctx, func(t *rx.Track) []string { return listed(s(t)) })
+				p.chosen.Says = p.sumOf(ctx, p.chosen)
 				// On a phone the menu of the page has it, so that the search has room. A table always
 				// shows its boxes.
 				return h.If(func(t *rx.Track) bool { return !p.phone(t) && !s(t).look.table() }, p.chosen.Button)

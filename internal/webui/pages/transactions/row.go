@@ -28,7 +28,7 @@ func (p *ledger) rows(ctx context.Context, s sheet, rows []transactions.Row) []d
 func (p *ledger) row(ctx context.Context, s sheet, row transactions.Row) design.Row {
 	out := design.Row{
 		ID: row.ID, Part: design.PartOfDay(row.Day), Title: titleOf(ctx, row, s.aboutAccount()), Href: p.addressWith(panel{openVerb, row.ID}),
-		Facts: facts(ctx, s, row), Note: note(ctx, s, row), Total: &kernel.Total{Amount: row.Amount},
+		Facts: p.facts(ctx, s, row), Note: note(ctx, s, row), Total: &kernel.Total{Amount: row.Amount},
 	}
 	out.Signed = row.Flow != transactions.Moved || s.aboutAccount()
 	if row.Flow == transactions.In {
@@ -89,7 +89,7 @@ func titleOf(ctx context.Context, row transactions.Row, sided bool) string {
 //
 // A transfer names both accounts in its title and is spent on nothing and for nobody. It leaves those
 // columns to its title, which is a long one.
-func facts(ctx context.Context, s sheet, row transactions.Row) []design.Fact {
+func (p *ledger) facts(ctx context.Context, s sheet, row transactions.Row) []design.Fact {
 	var out []design.Fact
 	add := func(says bool, text func() string) {
 		fact := design.Fact{}
@@ -99,7 +99,7 @@ func facts(ctx context.Context, s sheet, row transactions.Row) []design.Fact {
 		out = append(out, fact)
 	}
 	if s.look.table() {
-		return tableFacts(ctx, s, row)
+		return p.tableFacts(ctx, s, row)
 	}
 	by, transfer := s.look.view().By, row.Flow == transactions.Moved && row.Other != ""
 	if by != transactions.ByDay || s.look.flat() {

@@ -3,6 +3,7 @@
 package design
 
 import (
+	"cmp"
 	"context"
 	"slices"
 
@@ -182,8 +183,17 @@ func (r *recordTable) cell(ctx context.Context, id string, column RecordColumn) 
 			return r.buttons(ctx, item)
 		}
 		fact := func(t *rx.Track) Fact { return at(item.Get(t).Facts, column.Fact) }
-		return h.Span(factStyle.Sheet(), toneAttr(func(t *rx.Track) Tone { return fact(t).Tone }), h.Text(func(t *rx.Track) string { return fact(t).Text }))
+		return tableFact(ctx, fact)
 	}))
+}
+
+// tableFact is a fact in its column, as a link when it leads somewhere.
+func tableFact(ctx context.Context, fact rx.Getter[Fact]) h.Node {
+	text := h.Span(factStyle.Sheet(), toneAttr(func(t *rx.Track) Tone { return fact(t).Tone }), h.Text(func(t *rx.Track) string { return fact(t).Text }))
+	return h.IfElse(func(t *rx.Track) bool { return fact(t).Href != "" }, func(ctx context.Context) h.Node {
+		return link(ctx, func(t *rx.Track) string { return fact(t).Href }, factLink.Sheet(), h.Data(changesKey, ""), h.TabIndex(-1),
+			h.BindAttr("aria-label", func(t *rx.Track) string { return cmp.Or(fact(t).Label, fact(t).Text) }), text)
+	}, func(context.Context) h.Node { return text })
 }
 
 // place ties a cell to its row, which the table of the widget does not do.
@@ -243,8 +253,12 @@ func (r liveRow) Get(t *rx.Track) Row { row, _ := r.rows.Get(t, r.id); return ro
 // Peek reads the row once.
 func (r liveRow) Peek() Row { row, _ := r.rows.Peek(r.id); return row }
 
-// recordsKey marks the element around the table.
-const recordsKey = "records"
+const (
+	// recordsKey marks the element around the table.
+	recordsKey = "records"
+	// changesKey marks a fact that can be changed with a press.
+	changesKey = "changes"
+)
 
 // recordTableRules keep the headings below the bar of the app while the rows go by. For that the box of the
 // table must not scroll by itself. What gets the focus stays clear of them.
@@ -258,6 +272,8 @@ func recordTableRules() []css.GlobalRule {
 		css.Global(css.LayerWhen, box+" thead button", css.Decls("padding-block: var(--fw-space-2xs); margin-block: calc(-1 * var(--fw-space-2xs))")),
 		css.Global(css.LayerWhen, box+" thead th:first-child", css.Decls("border-start-start-radius: var(--fw-radius-md)")),
 		css.Global(css.LayerWhen, box+" thead th:last-child", css.Decls("border-start-end-radius: var(--fw-radius-md)")),
+		// The row under the pointer shows which of its facts can be changed.
+		css.GlobalMedia(css.LayerWhen, "(hover: hover)", box+" tbody tr:hover [data-"+changesKey+"]", css.Decls("text-decoration-line: underline")),
 		css.Global(css.LayerWhen, box+" tbody :is(a, button, input)", css.Decls("scroll-margin-top: calc("+barHeight+" + 2 * var(--fw-touch-target))")),
 	}
 }
@@ -274,6 +290,11 @@ var (
 	// more than one line, so that the rows are of the same height.
 	tableCell = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("position: relative; min-width: 0"), css.AttrSel(`[data-short="true"]`, css.Container(abreastList, css.Decls("white-space: nowrap"))))
+	}}
+	factLink = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("border-radius: var(--fw-radius-sm); color: var(--fw-muted); text-decoration: none dotted; text-underline-offset: var(--fw-size-underline-offset)"),
+			css.Media("(hover: hover)", css.Hover(css.Decls("text-decoration-style: solid"))),
+			ds.FocusRing, css.Media(ds.Coarse, css.After(css.Decls(`content: ""; position: absolute; inset: 0`))))
 	}}
 	tableLines = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: grid; justify-items: start; font-weight: var(--fw-weight-regular)"))

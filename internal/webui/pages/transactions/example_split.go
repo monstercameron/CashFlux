@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/csv"
+	"slices"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -75,6 +76,27 @@ func (e *example) Split(ctx context.Context, split transactions.Split) (kernel.R
 	return e.change([]transactions.Ref{split.Ref}, func(r *transactions.Row) {
 		r.Parts, r.CategoryID, r.Category, r.Waiting, r.Suggested = len(split.Lines), "", "", len(split.Lines) == 0, nil
 	})
+}
+
+// Sum adds up the chosen rows. All of the example is in dollars.
+func (e *example) Sum(ctx context.Context, view transactions.View, ids []string) (transactions.Answer, error) {
+	view.Limit = 0
+	page, err := e.Page(ctx, view)
+	zero := kernel.Total{Amount: money.Zero("USD")}
+	out := transactions.Answer{Spent: zero, In: zero, Moved: zero, Back: zero}
+	for _, group := range page.Groups {
+		for _, r := range group.Rows {
+			if !slices.Contains(ids, r.ID) {
+				continue
+			}
+			out.Count++
+			sum := map[transactions.Flow]*kernel.Total{transactions.Out: &out.Spent, transactions.In: &out.In, transactions.Moved: &out.Moved}[r.Flow]
+			if sum != nil {
+				sum.Amount.Amount += r.Amount.Abs().Amount
+			}
+		}
+	}
+	return out, err
 }
 
 func (e *example) Export(ctx context.Context, view transactions.View, ids []string) (transactions.File, error) {

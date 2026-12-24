@@ -93,8 +93,8 @@ var (
 			css.AttrSel(`[data-chosen="true"]`, css.Decls("color: var(--fw-blue); font-weight: var(--fw-weight-semibold); box-shadow: inset 0 calc(-1 * var(--fw-border-width-strong)) 0 var(--fw-blue)")))
 	}}
 	stripWell = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("position: relative; height: clamp(6rem, 16cqi, 9rem); border-block-end: var(--fw-border-width) solid var(--fw-border-strong); overflow: clip"),
-			css.Container("(max-width: 39.99rem)", css.Decls("height: 3.5rem")),
+		return css.Style(css.Decls("position: relative; height: var(--strip-height, clamp(6rem, 16cqi, 9rem)); border-block-end: var(--fw-border-width) solid var(--fw-border-strong); overflow: clip"),
+			css.Container("(max-width: 39.99rem)", css.Decls("height: var(--strip-low, 3.5rem)")),
 			css.AttrSel(`[data-later="true"]`, css.Decls("border-block-end-style: dotted")))
 	}}
 	stripInk = ds.Lazy{Build: func() css.Sheet {

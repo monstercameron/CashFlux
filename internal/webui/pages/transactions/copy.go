@@ -192,6 +192,12 @@ var rowCopy = i18n.Catalog{Messages: map[string]string{
 	"web.transactions.do.todo":     "Add a to-do",
 	"web.transactions.do.template": "Save as template",
 	"web.transactions.do.history":  "History",
+	"web.transactions.sum.spent":   "{amount} spent",
+	"web.transactions.sum.back":    "{amount} came back",
+	"web.transactions.sum.in":      "{amount} came in",
+	"web.transactions.sum.moved":   "{amount} moved",
+	"web.transactions.refile":      "{category}, change it for {payee}",
+
 	"web.transactions.bulk.change": "Change",
 	"web.transactions.bulk.right":  "Mark as looked at",
 	"web.transactions.bulk.group":  "Count as one purchase",

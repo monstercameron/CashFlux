@@ -20,6 +20,9 @@ type Selection struct {
 	all rx.Getter[[]string]
 	ids *rx.Signal[[]string]
 	on  *rx.Signal[bool]
+	// Says is what the chosen records come to, such as "$395.63 spent". It follows the count in the
+	// SelectionBar. Nil, or empty while it is worked out, says nothing.
+	Says rx.Getter[string]
 	// anchor is the record a range starts at. extend says that Shift is held.
 	anchor guarded[string]
 	extend guarded[bool]

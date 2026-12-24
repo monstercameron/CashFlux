@@ -6,6 +6,7 @@ import (
 	"context"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
@@ -81,11 +82,27 @@ func tableColumns(now shape) []design.RecordColumn {
 	return out
 }
 
+// refile is where the category of a row is changed: the parts of a split, or the drawer to choose one. A
+// transfer has none.
+func (p *ledger) refile(row transactions.Row) string {
+	switch {
+	case row.Parts > 0:
+		return p.addressWith(panel{splitVerb, row.ID})
+	case payment(row) && row.Category != "":
+		return p.addressWith(panel{fileVerb, row.ID})
+	}
+	return ""
+}
+
 // tableFacts are the facts of a row under the headings of the table, which say what each of them is.
-func tableFacts(ctx context.Context, s sheet, row transactions.Row) []design.Fact {
+func (p *ledger) tableFacts(ctx context.Context, s sheet, row transactions.Row) []design.Fact {
 	out := make([]design.Fact, balanceFact+1)
 	out[dayFact].Text = capital(design.DayAlone(ctx, row.Day, s.Today))
 	out[categoryFact].Text, out[accountFact].Text = categoryOf(ctx, row), row.Account
+	if s.CanEdit {
+		out[categoryFact].Href = p.refile(row)
+		out[categoryFact].Label = i18n.T(ctx, "web.transactions.refile", i18n.Str("category", out[categoryFact].Text), i18n.Str("payee", titleOf(ctx, row, s.aboutAccount())))
+	}
 	if row.ForOthers {
 		out[memberFact].Text = listOf(row.Members)
 	}

@@ -41,6 +41,9 @@ type API interface {
 	// Calendar returns what each day and week of the view's last month came to, and the
 	// transactions of View.Day.
 	Calendar(ctx context.Context, view View) (Calendar, error)
+	// Sum says what some of the matches of a view come to, by the same rules as Page.Answer. With a filter
+	// that a split fits only in part, that part counts. Ids that do not match are left out.
+	Sum(ctx context.Context, view View, transactionIDs []string) (Answer, error)
 	// Export returns the chosen transactions as a CSV file, or all matches of the view when there
 	// are no ids. Amounts are as booked, with their currency.
 	Export(ctx context.Context, view View, transactionIDs []string) (File, error)

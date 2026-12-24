@@ -77,6 +77,10 @@ type Row struct {
 type Fact struct {
 	Text string
 	Tone Tone
+	// Href makes the fact a link in a RecordTable, to change it there and then, and Label is what a screen
+	// reader calls it, beginning with Text. The Tab key passes it by, so the menu of the row has to lead
+	// to the same place.
+	Href, Label string
 }
 
 // Tick is a checkbox for a record that gets done. Label says what a press does, such as "Mark Pay

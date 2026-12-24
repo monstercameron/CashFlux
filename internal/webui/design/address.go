@@ -33,9 +33,12 @@ func addressOf(at router.Location, href string) string {
 }
 
 // goTo follows an href. A record opens over the page it is on, which therefore keeps its scroll
-// position.
+// position, also where the href names that page in full, like "/transactions?open=food".
 func goTo(rc *router.Context, href string) {
-	rc.Navigate(addressOf(rc.Location(rx.Untracked()), href), router.WithScroll(!staysHere(href)))
+	at := rc.Location(rx.Untracked())
+	to := addressOf(at, href)
+	path, _, _ := strings.Cut(to, "?")
+	rc.Navigate(to, router.WithScroll(path != at.Path))
 }
 
 // link is an anchor whose address follows the page it is on. Unlike router.Link it does not say
