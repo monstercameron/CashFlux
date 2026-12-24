@@ -93,6 +93,34 @@ func syncRPCKeyAndPairingOptions(cfg Config, store *Store, svc *BlobSyncService)
 			}
 			return resp, nil
 		}, blobSyncAdmission(cfg, store, backendrpc.MethodBlobSyncClaimPair)),
+		wire.WithProcedure(syncrpc.ListWorkspaces, func(ctx context.Context, req backendrpc.ListSealedWorkspacesRequest) (backendrpc.ListSealedWorkspacesResponse, error) {
+			ctx, err := attachVerifiedAuthUser(ctx)
+			if err != nil {
+				return backendrpc.ListSealedWorkspacesResponse{}, err
+			}
+			resp, err := svc.ListWorkspaces(ctx, req)
+			if err != nil {
+				return backendrpc.ListSealedWorkspacesResponse{}, mapGRPCError(ctx, err)
+			}
+			return resp, nil
+		}, blobSyncAdmission(cfg, store, backendrpc.MethodBlobSyncListWorkspaces)),
+		wire.WithProcedure(syncrpc.PutWorkspace, func(ctx context.Context, req backendrpc.PutSealedWorkspaceRequest) (backendrpc.PutSealedWorkspaceResponse, error) {
+			ctx, err := attachVerifiedAuthUser(ctx)
+			if err != nil {
+				return backendrpc.PutSealedWorkspaceResponse{}, err
+			}
+			if err := validateNames(req.ID, req.DeviceID); err != nil {
+				return backendrpc.PutSealedWorkspaceResponse{}, err
+			}
+			if err := validateWorkspaceLabel(req.Label); err != nil {
+				return backendrpc.PutSealedWorkspaceResponse{}, err
+			}
+			resp, err := svc.PutWorkspace(ctx, req)
+			if err != nil {
+				return backendrpc.PutSealedWorkspaceResponse{}, mapGRPCError(ctx, err)
+			}
+			return resp, nil
+		}, blobSyncAdmission(cfg, store, backendrpc.MethodBlobSyncPutWorkspace)),
 	}
 }
 

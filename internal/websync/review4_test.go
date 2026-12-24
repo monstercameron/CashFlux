@@ -21,8 +21,12 @@ import (
 // the household or prevent re-enabling sync. A change saves and survives reload,
 // SyncStatus reports sync is not on, StartSync works again, and everything arrives.
 func TestReview4ADamagedSyncStateRecoversCleanly(t *testing.T) {
+	forBothWays(t, testReview4ADamagedSyncStateRecoversCleanly)
+}
+
+func testReview4ADamagedSyncStateRecoversCleanly(t *testing.T, useWire bool) {
 	r2WithTimeout(t, 15*time.Second, func(ctx context.Context) {
-		srv := newR2Server(t)
+		srv := newR2ServerWay(t, useWire)
 		devA := bootR2Device(t, ctx, srv, "r4-a-devA", r2BootOpts{setPasscode: true})
 		if err := devA.app.PutAccount(edgeAccount("acc-1", "Checking", 10000)); err != nil {
 			t.Fatal(err)
@@ -110,9 +114,13 @@ func TestReview4ADamagedSyncStateRecoversCleanly(t *testing.T) {
 // when the connection returns, BOTH the offline waiting change AND the in-flight change
 // must arrive on the server — tested both with the same server household and with another.
 func TestReview4BFailedStartSyncWhileAlreadyOnPreservesWaitingAndInFlightChanges(t *testing.T) {
+	forBothWays(t, testReview4BFailedStartSyncWhileAlreadyOnPreservesWaitingAndInFlightChanges)
+}
+
+func testReview4BFailedStartSyncWhileAlreadyOnPreservesWaitingAndInFlightChanges(t *testing.T, useWire bool) {
 	runCase := func(t *testing.T, otherHousehold bool, user string) {
 		r2WithTimeout(t, 15*time.Second, func(ctx context.Context) {
-			srv := newR2Server(t)
+			srv := newR2ServerWay(t, useWire)
 			devA := bootR2Device(t, ctx, srv, "r4-b-a-"+user, r2BootOpts{setPasscode: true})
 			if err := devA.app.PutAccount(edgeAccount("acc-1", "Base", 10000)); err != nil {
 				t.Fatal(err)
@@ -135,8 +143,8 @@ func TestReview4BFailedStartSyncWhileAlreadyOnPreservesWaitingAndInFlightChanges
 					t.Fatal(err)
 				}
 				devOther.signInAndStart(ctx, srv, user, false, "")
-				var resp backendrpc.ListWorkspacesResponse
-				if err := (serverlink.Calls{Door: devOther.tab}).Invoke(ctx, devOther.tab.Who(), backendrpc.MethodSyncListWorkspaces, backendrpc.ListWorkspacesRequest{}, &resp); err != nil {
+				var resp backendrpc.ListSealedWorkspacesResponse
+				if err := (serverlink.Calls{Door: devOther.tab}).Invoke(ctx, devOther.tab.Who(), backendrpc.MethodBlobSyncListWorkspaces, backendrpc.ListSealedWorkspacesRequest{}, &resp); err != nil {
 					t.Fatalf("devOther ListWorkspaces: %v", err)
 				}
 				for _, ws := range resp.Workspaces {
@@ -173,7 +181,7 @@ func TestReview4BFailedStartSyncWhileAlreadyOnPreservesWaitingAndInFlightChanges
 			release := make(chan struct{})
 			var once sync.Once
 			devB.caller.setHook(func(callCtx context.Context, method string) error {
-				if method == backendrpc.MethodSyncListWorkspaces {
+				if method == backendrpc.MethodSyncListWorkspaces || method == backendrpc.MethodBlobSyncListWorkspaces {
 					return nil
 				}
 				if method == backendrpc.MethodBlobSyncListChanges {

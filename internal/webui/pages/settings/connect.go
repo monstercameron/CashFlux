@@ -5,6 +5,7 @@ package settings
 import (
 	"context"
 	"slices"
+	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -110,7 +111,11 @@ func (p *page) startStep(ctx context.Context, now settings.SyncStatus, close fun
 		fields: func(model *validate.TypedForm[startDraft]) []widgets.FormField[startDraft] {
 			choices := []kit.Option{{Value: newHousehold, Label: kit.Msg("web.settings.sync.household.new")}}
 			for _, there := range now.Households {
-				choices = append(choices, kit.Option{Value: there.ID, Label: kit.Lit(there.Name)})
+				label := kit.Lit(there.Name)
+				if strings.TrimSpace(there.Name) == "" {
+					label = kit.Msg("web.settings.page.household")
+				}
+				choices = append(choices, kit.Option{Value: there.ID, Label: label})
 			}
 			return []widgets.FormField[startDraft]{design.ChoiceInput(model, widgets.Field{Name: "household", Label: kit.Msg("web.settings.sync.household")},
 				func(d startDraft) string { return d.Household }, func(d *startDraft, v string) { d.Household = v }, choices)}

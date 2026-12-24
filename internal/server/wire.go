@@ -494,12 +494,18 @@ func statusErrorForGRPC(ctx context.Context, err error) *rpc.StatusError {
 		return mapResourceExhausted(ctx, st)
 	case codes.FailedPrecondition:
 		return &rpc.StatusError{Status: http.StatusPreconditionFailed, Code: "failed_precondition", Message: "precondition failed"}
-	case codes.AlreadyExists, codes.Aborted:
+	case codes.AlreadyExists:
+		return &rpc.StatusError{Status: http.StatusConflict, Code: "already_exists", Message: "resource already exists"}
+	case codes.Aborted:
 		return &rpc.StatusError{Status: http.StatusConflict, Code: "aborted", Message: "request conflicts with current state"}
 	case codes.NotFound:
 		return &rpc.StatusError{Status: http.StatusNotFound, Code: "not_found", Message: "resource not found"}
 	case codes.Unavailable:
 		return &rpc.StatusError{Status: http.StatusServiceUnavailable, Code: "unavailable", Message: "service temporarily unavailable"}
+	case codes.DeadlineExceeded:
+		return &rpc.StatusError{Status: http.StatusGatewayTimeout, Code: "deadline_exceeded", Message: "request timed out"}
+	case codes.Canceled:
+		return &rpc.StatusError{Status: 499, Code: "canceled", Message: "request canceled"}
 	case codes.Unimplemented:
 		return &rpc.StatusError{Status: http.StatusNotImplemented, Code: "unimplemented", Message: "not implemented"}
 	default:

@@ -111,6 +111,22 @@ func (s *edgeServer) handleRPC(method string, body []byte) (int, []byte, error) 
 		return 0, nil, err
 	}
 	switch method {
+	case backendrpc.MethodBlobSyncListWorkspaces:
+		var list []backendrpc.SealedWorkspace
+		for _, ws := range s.workspaces {
+			list = append(list, backendrpc.SealedWorkspace{ID: ws.ID, Deleted: ws.Deleted, Version: ws.Version, DeviceID: ws.DeviceID, OldName: ws.Name})
+		}
+		raw, _ := json.Marshal(backendrpc.ListSealedWorkspacesResponse{Workspaces: list})
+		return http.StatusOK, raw, nil
+	case backendrpc.MethodBlobSyncPutWorkspace:
+		var req backendrpc.PutSealedWorkspaceRequest
+		_ = json.Unmarshal(body, &req)
+		s.workspaces[req.ID] = backendrpc.Workspace{ID: req.ID, DeviceID: req.DeviceID, Version: 1}
+		raw, _ := json.Marshal(backendrpc.PutSealedWorkspaceResponse{
+			Accepted:  true,
+			Workspace: backendrpc.SealedWorkspace{ID: req.ID, DeviceID: req.DeviceID, Version: 1, Label: req.Label},
+		})
+		return http.StatusOK, raw, nil
 	case backendrpc.MethodSyncListWorkspaces:
 		var list []backendrpc.Workspace
 		for _, ws := range s.workspaces {
@@ -127,12 +143,6 @@ func (s *edgeServer) handleRPC(method string, body []byte) (int, []byte, error) 
 		}
 		s.workspaces[req.Workspace.ID] = req.Workspace
 		raw, _ := json.Marshal(backendrpc.PutWorkspaceResponse{Accepted: true, Workspace: req.Workspace, Version: 1})
-		return http.StatusOK, raw, nil
-	case backendrpc.MethodSyncDeleteWorkspace:
-		var req backendrpc.DeleteWorkspaceRequest
-		_ = json.Unmarshal(body, &req)
-		delete(s.workspaces, req.ID)
-		raw, _ := json.Marshal(backendrpc.DeleteWorkspaceResponse{Deleted: true})
 		return http.StatusOK, raw, nil
 	case backendrpc.MethodBlobSyncDelete:
 		var req backendrpc.BlobSyncDeleteWorkspaceRequest
@@ -1111,12 +1121,5 @@ func TestSyncEdgeFailureHalfWay(t *testing.T) {
 			t.Fatal("DeleteServerCopy did not roll back local sync after server refusal")
 		}
 		delete(r.srv.failMethod, backendrpc.MethodBlobSyncDelete)
-
-		// v1 SyncDeleteWorkspace failure is surfaced (not silently swallowed).
-		r.srv.failMethod[backendrpc.MethodSyncDeleteWorkspace] = errors.New("v1 delete failed")
-		if err := r.api.DeleteServerCopy(ctx, "Household"); err == nil {
-			t.Fatal("DeleteServerCopy swallowed v1 SyncDeleteWorkspace error")
-		}
-		delete(r.srv.failMethod, backendrpc.MethodSyncDeleteWorkspace)
 	})
 }

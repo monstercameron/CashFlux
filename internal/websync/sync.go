@@ -31,7 +31,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/connection"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
-	"github.com/monstercameron/CashFlux/internal/rpcprotocol"
 	"github.com/monstercameron/CashFlux/internal/serverlink"
 	"github.com/monstercameron/CashFlux/internal/store"
 	"github.com/monstercameron/CashFlux/internal/syncengine"
@@ -114,13 +113,14 @@ type Options struct {
 }
 
 type persistedState struct {
-	LocalBookID  string            `json:"localBookId,omitempty"`
-	Server       connection.Server `json:"server,omitempty"`
-	WorkspaceID  string            `json:"workspaceId,omitempty"`
-	AccountID    string            `json:"accountId,omitempty"`
-	DeviceID     string            `json:"deviceId,omitempty"`
-	Enabled      bool              `json:"enabled,omitempty"`
-	LastSyncedAt time.Time         `json:"lastSyncedAt,omitempty"`
+	LocalBookID     string            `json:"localBookId,omitempty"`
+	Server          connection.Server `json:"server,omitempty"`
+	WorkspaceID     string            `json:"workspaceId,omitempty"`
+	AccountID       string            `json:"accountId,omitempty"`
+	DeviceID        string            `json:"deviceId,omitempty"`
+	Enabled         bool              `json:"enabled,omitempty"`
+	LastSyncedAt    time.Time         `json:"lastSyncedAt,omitempty"`
+	AgreedLabelName string            `json:"agreedLabelName,omitempty"`
 }
 
 type pendingCreate struct {
@@ -173,6 +173,10 @@ type Sync struct {
 	engine               *syncengine.Engine
 	engineScope          conflictcheckpoint.Scope
 	engineBook           string
+	labelChecked         bool
+	labelScope           conflictcheckpoint.Scope
+	labelCache           map[[32]byte]labelCacheEntry
+	labelCacheAge        uint64
 }
 
 var (
@@ -310,10 +314,11 @@ func (s *Sync) KeepUnsent(bookID string, changes []store.RecordChange, whole boo
 	}), nil
 }
 
-// ForgetPasscode clears any cached override sync passcode from memory.
+// ForgetPasscode clears any cached override sync passcode and opened household names from memory.
 func (s *Sync) ForgetPasscode() {
 	s.mu.Lock()
 	s.passcode = ""
+	s.clearLabelCacheLocked()
 	s.mu.Unlock()
 }
 
@@ -684,6 +689,7 @@ func (s *Sync) FindServer(ctx context.Context, address string) error {
 		s.lastStatus = syncengine.StatusSnapshot{}
 		s.pendingNew = pendingCreate{}
 		s.passcode = ""
+		s.clearLabelCacheLocked()
 		s.mu.Unlock()
 	}
 	s.notify(ctx, "sync.findServer")
@@ -761,6 +767,7 @@ func (s *Sync) SignIn(ctx context.Context, draft settings.SignInDraft) error {
 		s.lastStatus = syncengine.StatusSnapshot{}
 		s.pendingNew = pendingCreate{}
 		s.passcode = ""
+		s.clearLabelCacheLocked()
 		s.mu.Unlock()
 	}
 	s.notify(ctx, "sync.signIn")
@@ -880,21 +887,12 @@ func (s *Sync) StartSync(ctx context.Context, householdID string) error {
 	}
 
 	if creating && (p.workspaceID != wsID || p.serverID != tabState.Server.ID || p.accountID != tabState.Account.ID || p.localBookID != bookID) {
-		calls := serverlink.Calls{Door: s.o.Tab}
-		var out backendrpc.PutWorkspaceResponse
-		err := calls.SendFile(ctx, who, backendrpc.MethodSyncPutWorkspace, backendrpc.PutWorkspaceRequest{
-			Workspace: backendrpc.Workspace{
-				ID:       wsID,
-				Name:     s.activeHouseholdName(),
-				DeviceID: devID,
-			},
-			BaseVersion:    0,
-			BaseVersionSet: true,
-		}, nil, &out)
-		if err != nil && !rpcprotocol.IsCode(err, "Unimplemented") {
+		localName := s.activeHouseholdName()
+		if err := s.putSealedWorkspace(ctx, wsID, devID, localName); err != nil {
 			rollbackStart()
 			return err
 		}
+		next.AgreedLabelName = strings.TrimSpace(localName)
 		s.mu.Lock()
 		s.pendingNew = pendingCreate{
 			serverID:    tabState.Server.ID,
@@ -902,6 +900,15 @@ func (s *Sync) StartSync(ctx context.Context, householdID string) error {
 			localBookID: bookID,
 			workspaceID: wsID,
 		}
+		s.persisted.AgreedLabelName = next.AgreedLabelName
+		s.labelChecked = true
+		s.labelScope = nextScope
+		s.mu.Unlock()
+	} else if !creating && !sameActiveScope {
+		next.AgreedLabelName = strings.TrimSpace(s.activeHouseholdName())
+		s.mu.Lock()
+		s.persisted.AgreedLabelName = next.AgreedLabelName
+		s.labelChecked = false
 		s.mu.Unlock()
 	}
 
@@ -961,6 +968,7 @@ func (s *Sync) StartSync(ctx context.Context, householdID string) error {
 	}
 
 	s.afterSyncRun(eng)
+	s.syncLabelIfNeeded(ctx, scope, devID, true)
 	s.ensurePolling()
 	s.notify(ctx, "sync.start")
 	return nil
@@ -1005,6 +1013,7 @@ func (s *Sync) SyncNow(ctx context.Context) error {
 		return s.classifySyncError(err)
 	}
 	s.afterSyncRun(eng)
+	s.syncLabelIfNeeded(ctx, scope, s.deviceID(), true)
 	s.notify(ctx, "sync.now")
 	return nil
 }
@@ -1069,10 +1078,16 @@ func (s *Sync) Unlock(ctx context.Context, passcode string) error {
 	useOverride := !verifiedByLock || !lockCloses || wasWrong
 	if useOverride {
 		s.mu.Lock()
+		if s.passcode != passcode {
+			s.clearLabelCacheLocked()
+		}
 		s.passcode = passcode
 		s.mu.Unlock()
 	} else {
 		s.mu.Lock()
+		if s.passcode != "" {
+			s.clearLabelCacheLocked()
+		}
 		s.passcode = ""
 		s.mu.Unlock()
 	}
@@ -1096,6 +1111,7 @@ func (s *Sync) Unlock(ctx context.Context, passcode string) error {
 				}
 				s.mu.Lock()
 				s.wrongPasscode = true
+				s.clearLabelCacheLocked()
 				s.mu.Unlock()
 				return invalid("passcode", settings.ProblemPasscode)
 			}
@@ -1147,6 +1163,7 @@ func (s *Sync) SignOut(ctx context.Context) error {
 	s.wrongPasscode = false
 	s.passcode = ""
 	s.pendingNew = pendingCreate{}
+	s.clearLabelCacheLocked()
 	s.lastReason = ""
 	s.lastStatus = syncengine.StatusSnapshot{}
 	s.mu.Unlock()
@@ -1236,6 +1253,7 @@ func (s *Sync) StopSync(ctx context.Context) error {
 	s.wrongPasscode = false
 	s.passcode = ""
 	s.pendingNew = pendingCreate{}
+	s.clearLabelCacheLocked()
 	s.lastReason = ""
 	s.lastStatus = syncengine.StatusSnapshot{}
 	s.mu.Unlock()
@@ -1311,13 +1329,6 @@ func (s *Sync) DeleteServerCopy(ctx context.Context, name string) error {
 		AccountID:   prev.AccountID,
 		WorkspaceID: prev.WorkspaceID,
 	})
-	var v1Out backendrpc.DeleteWorkspaceResponse
-	if err := calls.Invoke(ctx, who, backendrpc.MethodSyncDeleteWorkspace, backendrpc.DeleteWorkspaceRequest{ID: wsID, DeviceID: prev.DeviceID}, &v1Out); err != nil {
-		if !rpcprotocol.IsCode(err, "Unimplemented") && !rpcprotocol.IsCode(err, "NotFound") {
-			s.notify(ctx, "sync.deleteServerCopy")
-			return fmt.Errorf("delete server household listing: %w", err)
-		}
-	}
 	s.notify(ctx, "sync.deleteServerCopy")
 	return nil
 }
@@ -1638,6 +1649,11 @@ func (s *Sync) syncBook() error {
 		}
 	}
 
+	// State from before AgreedLabelName existed treats the present local name as
+	// agreed so upgrading never overwrites a household's name on the server.
+	if st.Enabled && st.WorkspaceID != "" && st.AgreedLabelName == "" {
+		st.AgreedLabelName = strings.TrimSpace(s.activeHouseholdName())
+	}
 	s.mu.Lock()
 	switched := s.activeBook != bookID || !s.stateKnown
 	s.activeBook = bookID
@@ -1648,6 +1664,7 @@ func (s *Sync) syncBook() error {
 		s.engineBook = ""
 		s.caughtUp = false
 		s.wrongPasscode = false
+		s.clearLabelCacheLocked()
 		s.lastReason = ""
 		s.lastStatus = syncengine.StatusSnapshot{}
 	}
@@ -1958,6 +1975,7 @@ func (s *Sync) backgroundSync(ctx context.Context) {
 		return
 	}
 	s.afterSyncRun(eng)
+	s.syncLabelIfNeeded(ctx, scope, s.deviceID(), true)
 	s.notify(ctx, "sync.auto")
 }
 
@@ -2043,9 +2061,9 @@ func (s *Sync) listServerHouseholds(ctx context.Context) ([]settings.ServerHouse
 	if who == (connection.Who{}) {
 		return nil, invalid("", settings.ProblemNoServer)
 	}
-	var resp backendrpc.ListWorkspacesResponse
+	var resp backendrpc.ListSealedWorkspacesResponse
 	calls := serverlink.Calls{Door: s.o.Tab}
-	if err := calls.Invoke(ctx, who, backendrpc.MethodSyncListWorkspaces, backendrpc.ListWorkspacesRequest{}, &resp); err != nil {
+	if err := calls.Invoke(ctx, who, backendrpc.MethodBlobSyncListWorkspaces, backendrpc.ListSealedWorkspacesRequest{}, &resp); err != nil {
 		return nil, err
 	}
 	out := make([]settings.ServerHousehold, 0, len(resp.Workspaces))
@@ -2053,7 +2071,8 @@ func (s *Sync) listServerHouseholds(ctx context.Context) ([]settings.ServerHouse
 		if ws.Deleted {
 			continue
 		}
-		out = append(out, settings.ServerHousehold{ID: ws.ID, Name: cmp.Or(strings.TrimSpace(ws.Name), ws.ID)})
+		name, _, _ := s.openLabel(ctx, ws)
+		out = append(out, settings.ServerHousehold{ID: ws.ID, Name: name})
 	}
 	return out, nil
 }
