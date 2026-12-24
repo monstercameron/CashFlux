@@ -11,6 +11,7 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"maps"
 	"slices"
@@ -285,7 +286,32 @@ func TestDamagedFilesLeaveDeviceUnchanged(t *testing.T) {
 				if f.isSQLite && (pos < 18 || (pos >= 28 && pos < 32) || (pos >= 60 && pos < 64)) && err == nil {
 					t.Errorf("SQLite header flip at %d was accepted", pos)
 				}
+				if f.isSQLite && pos == 60 {
+					var refused *kernel.InvalidError
+					if !errors.As(err, &refused) || !slices.ContainsFunc(refused.Problems, func(p kernel.Problem) bool {
+						return p.Code == settings.ProblemDamaged
+					}) {
+						t.Errorf("SQLite header flip at 60 err = %v, want %s", err, settings.ProblemDamaged)
+					}
+				}
 				assertDeviceStateEqual(t, f.name+" flip", before, captureDeviceState(t, dev.app, dev.drawer))
+			}
+			if f.isSQLite {
+				for _, high := range [][4]byte{{0x80, 0x00, 0x00, 0x00}, {0xFF, 0xFF, 0xFF, 0xFF}} {
+					damaged := bytes.Clone(f.data)
+					copy(damaged[60:64], high[:])
+					_, err, pan := safeRead(dev.Device, ctx, f.fileName, damaged, f.pass)
+					if pan != nil {
+						t.Fatalf("SQLite user_version %x panicked: %v", high, pan)
+					}
+					var refused *kernel.InvalidError
+					if !errors.As(err, &refused) || !slices.ContainsFunc(refused.Problems, func(p kernel.Problem) bool {
+						return p.Code == settings.ProblemDamaged
+					}) {
+						t.Errorf("SQLite user_version %x err = %v, want %s", high, err, settings.ProblemDamaged)
+					}
+					assertDeviceStateEqual(t, f.name+" user_version", before, captureDeviceState(t, dev.app, dev.drawer))
+				}
 			}
 		})
 	}

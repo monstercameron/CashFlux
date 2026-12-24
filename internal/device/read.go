@@ -8,6 +8,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -149,12 +150,18 @@ func refusal(version int, err error) error {
 }
 
 // databaseVersion reads the schema version from the head of a SQLite file.
+// Values above math.MaxInt32 represent negative 32-bit header integers and are
+// returned as -1 so callers refuse them as damaged rather than newer.
 func databaseVersion(data []byte) int {
 	const at = 60
 	if len(data) < at+4 {
 		return 0
 	}
-	return int(int32(binary.BigEndian.Uint32(data[at:])))
+	raw := binary.BigEndian.Uint32(data[at:])
+	if raw > math.MaxInt32 {
+		return -1
+	}
+	return int(raw)
 }
 
 // datasetVersion reads the schema version of a dataset, or 0.
