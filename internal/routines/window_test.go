@@ -19,9 +19,9 @@ import (
 	"github.com/monstercameron/CashFlux/internal/keep"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
-	"github.com/monstercameron/CashFlux/internal/kernel/assistant"
 	"github.com/monstercameron/CashFlux/internal/kernel/notifications"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
+	"github.com/monstercameron/CashFlux/internal/kernelread/aidesk"
 	"github.com/monstercameron/CashFlux/internal/routines"
 )
 
@@ -82,23 +82,30 @@ type computer struct {
 
 // service is the AI service that the windows can reach.
 type service struct {
-	state   assistant.ServiceState
+	state   aidesk.State
 	address string
 	asked   int
 	during  func() // happens while the answer is on its way
 }
 
-func (s *service) Connection(context.Context) (assistant.Connection, error) {
-	return assistant.Connection{State: s.state, Name: "AI", Address: s.address, Model: "small", Price: &assistant.Price{In: 1, Out: 1}}, nil
+func (s *service) Connection(context.Context) (aidesk.Connection, error) {
+	return aidesk.Connection{State: s.state, Name: "AI", Address: s.address, Model: "small", Price: &aidesk.Price{In: 1, Out: 1}}, nil
 }
 
-func (s *service) Ask(context.Context, assistant.Request, func(string)) (assistant.Reply, error) {
+func (s *service) Ask(context.Context, aidesk.Talk, func(string)) (aidesk.Answer, error) {
 	s.asked++
 	if s.during != nil {
 		s.during()
 	}
-	return assistant.Reply{Text: "All is well.", Counted: true, In: 1, Out: 1}, nil
+	return aidesk.Answer{Text: "All is well.", Counted: true, In: 1, Out: 1}, nil
 }
+
+// The helpers do no single jobs.
+func (s *service) Terms(context.Context, aidesk.Job) (aidesk.Terms, error) {
+	return aidesk.Terms{}, nil
+}
+
+func (s *service) Send(context.Context, aidesk.Job) (aidesk.Reply, error) { return aidesk.Reply{}, nil }
 
 type timer struct {
 	at time.Time
@@ -109,7 +116,7 @@ type timer struct {
 var evening = time.Date(2026, 3, 9, 21, 0, 0, 0, time.FixedZone("here", -5*60*60))
 
 func newComputer() *computer {
-	return &computer{disk: &disk{values: map[string]string{}}, now: evening, taken: map[string]bool{}, service: &service{state: assistant.Ready, address: "https://ai.example/v1"}}
+	return &computer{disk: &disk{values: map[string]string{}}, now: evening, taken: map[string]bool{}, service: &service{state: aidesk.Ready, address: "https://ai.example/v1"}}
 }
 
 func (c *computer) after(wait time.Duration, do func()) func() {
@@ -219,7 +226,7 @@ func (c *computer) closed(t *testing.T) *window {
 	observers := []kernel.Observer{w.keeper, w.own}
 	w.home = device.New(app, device.Options{Drawer: place, Observers: observers})
 	w.copies.home = w.home
-	w.host, err = apphost.New(app, apphost.Options{Observers: observers, Settings: w.home, Asker: c.service, Keep: w.keep})
+	w.host, err = apphost.New(app, apphost.Options{Observers: observers, Settings: w.home, AI: c.service, Keep: w.keep})
 	ok(t, err)
 	return w
 }
