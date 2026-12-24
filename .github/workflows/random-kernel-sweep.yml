@@ -1,0 +1,60 @@
+name: Random kernel sweep (H 975bdd3b9 final)
+
+on:
+  push:
+    branches: ["test/random-kernel"]
+  workflow_dispatch:
+
+concurrency:
+  group: random-kernel-sweep-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  sweep:
+    name: Sweep 975bdd3b9 (${{ matrix.label }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        include:
+          - label: "empty+random 2026122600..05"
+            modes: "empty,random"
+            seeds: "2026122600,2026122601,2026122602,2026122603,2026122604,2026122605"
+          - label: "sample 2026122600..02"
+            modes: "sample"
+            seeds: "2026122600,2026122601,2026122602"
+          - label: "sample 2026122603..05"
+            modes: "sample"
+            seeds: "2026122603,2026122604,2026122605"
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-heavy-${{ hashFiles('go.sum') }}
+          restore-keys: |
+            go-heavy-
+            go-gates-
+
+      - name: Run 1000-step random sweep (${{ matrix.label }})
+        env:
+          CASHFLUX_RANDOM_MODES: ${{ matrix.modes }}
+          CASHFLUX_RANDOM_EXPLICIT_SEEDS: ${{ matrix.seeds }}
+          CASHFLUX_RANDOM_STEPS: "1000"
+          CASHFLUX_RANDOM_PAGES_EVERY: "50"
+          CASHFLUX_RANDOM_ROUNDTRIP_EVERY: "200"
+          CASHFLUX_RANDOM_SHRINK_SECONDS: "30"
+        run: go test -v -count=1 -timeout 35m -run '^TestWholeKernelRandom$' ./internal/kernel/apphost
