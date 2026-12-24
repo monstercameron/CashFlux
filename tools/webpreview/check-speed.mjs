@@ -197,6 +197,10 @@ const inPage = () => {
   w.choose = () => {
     const stays = (e) => !e.href || new URL(e.href).pathname === location.pathname;
     const seen = (e) => {
+      // Closed <details> bodies rendered with overflow:clip keep non-zero rects and visibility:visible,
+      // so skip descendants of any closed <details> except that disclosure's own <summary>.
+      const closed = e.closest("details:not([open])");
+      if (closed && !(e.tagName === "SUMMARY" && e.parentElement === closed)) return false;
       const r = e.getBoundingClientRect();
       return r.width > 0 && r.height > 0 && getComputedStyle(e).visibility !== "hidden" && !e.disabled && e.getAttribute("aria-disabled") !== "true";
     };
