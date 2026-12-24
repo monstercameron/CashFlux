@@ -140,7 +140,8 @@ func Find(b Books) ([]Copies, error) {
 type finder struct {
 	Books
 	entries  []Entry
-	payees   []string // of From
+	days     []time.Time // of From
+	payees   []string    // of From
 	accounts map[string]domain.Account
 	items    map[string]domain.Recurring
 	bills    map[string]paid // by transaction
@@ -149,7 +150,7 @@ type finder struct {
 }
 
 func newFinder(b Books) *finder {
-	f := &finder{Books: b, accounts: make(map[string]domain.Account, len(b.Accounts)), bills: map[string]paid{}, items: map[string]domain.Recurring{}}
+	f := &finder{Books: b, accounts: make(map[string]domain.Account, len(b.Accounts)), bills: map[string]paid{}, items: make(map[string]domain.Recurring, len(b.Recurring))}
 	for _, account := range b.Accounts {
 		f.accounts[account.ID] = account
 	}
@@ -164,67 +165,90 @@ func newFinder(b Books) *finder {
 		}
 	}
 	f.enter()
-	rank := func(e Entry) int {
-		if FromFile(e.From) {
-			return 1
+	type sortKey struct {
+		idx  int
+		day  time.Time
+		rank int
+		id   string
+	}
+	keys := make([]sortKey, len(f.entries))
+	for i := range f.entries {
+		r := 0
+		if FromFile(f.entries[i].From) {
+			r = 1
 		}
-		return 0
+		keys[i] = sortKey{idx: i, day: dayOf(f.entries[i].From), rank: r, id: f.entries[i].ID()}
 	}
-	slices.SortFunc(f.entries, func(a, b Entry) int {
-		return cmp.Or(dayOf(a.From).Compare(dayOf(b.From)), rank(a)-rank(b), cmp.Compare(a.ID(), b.ID()))
+	slices.SortFunc(keys, func(a, b sortKey) int {
+		return cmp.Or(a.day.Compare(b.day), a.rank-b.rank, cmp.Compare(a.id, b.id))
 	})
-	f.claimed = make([]bool, len(f.entries))
+	sorted := make([]Entry, len(f.entries))
+	f.days = make([]time.Time, len(f.entries))
 	f.payees = make([]string, len(f.entries))
-	for i, e := range f.entries {
-		f.payees[i] = payeeOf(e.From)
+	for i, k := range keys {
+		sorted[i] = f.entries[k.idx]
+		f.days[i] = k.day
+		f.payees[i] = payeeOf(sorted[i].From)
 	}
+	f.entries = sorted
+	f.claimed = make([]bool, len(f.entries))
 	return f
 }
 
-// enter makes the entries. A transaction that is alone with its account and amount cannot be a copy, so
-// most of a ledger is left out at once.
+// enter makes the entries. A transaction with no other transaction of the same account, currency,
+// and amount within Near days cannot match any duplicate rule and is left out at once.
 func (f *finder) enter() {
-	count := make(map[alike]int, len(f.Transactions))
+	type dayIdx struct {
+		day int64
+		idx int
+	}
+	byAlike := make(map[alike][]dayIdx, len(f.Transactions))
 	var moves []domain.Transaction
 	for i := range f.Transactions {
 		t := &f.Transactions[i]
-		count[alikeOf(t)]++
+		if t.IsBalanceCheckpoint() {
+			continue
+		}
+		key := alikeOf(t)
+		byAlike[key] = append(byAlike[key], dayIdx{day: dayOf(*t).Unix() / 86400, idx: i})
 		if t.IsTransfer() {
 			moves = append(moves, *t)
 		}
 	}
-	var paired map[string]bool
-	var pairs []transferpair.Pair
+	keep := make([]bool, len(f.Transactions))
+	for _, bucket := range byAlike {
+		if len(bucket) < 2 {
+			continue
+		}
+		slices.SortFunc(bucket, func(a, b dayIdx) int { return cmp.Compare(a.day, b.day) })
+		for j := range bucket {
+			if (j > 0 && bucket[j].day-bucket[j-1].day <= Near) || (j+1 < len(bucket) && bucket[j+1].day-bucket[j].day <= Near) {
+				keep[bucket[j].idx] = true
+			}
+		}
+	}
+	idxByID := map[string]int{}
 	if len(moves) > 0 {
-		pairs = transferpair.NewSides(moves, f.Rates, f.Books.Accounts...).Pairs()
-		paired = make(map[string]bool, len(pairs)*2)
-		for i := range pairs {
-			paired[pairs[i].From.ID], paired[pairs[i].To.ID] = true, true
+		idxByID = make(map[string]int, len(moves))
+		for i := range f.Transactions {
+			if f.Transactions[i].IsTransfer() {
+				idxByID[f.Transactions[i].ID] = i
+			}
 		}
 	}
-	n := 0
-	for i := range pairs {
-		if count[alikeOf(&pairs[i].From)] > 1 || count[alikeOf(&pairs[i].To)] > 1 {
-			n++
-		}
-	}
-	for i := range f.Transactions {
-		t := &f.Transactions[i]
-		if count[alikeOf(t)] > 1 && !paired[t.ID] && !t.IsBalanceCheckpoint() {
-			n++
-		}
-	}
-	f.entries = make([]Entry, 0, n)
-	for i := range pairs {
-		p := pairs[i]
-		if count[alikeOf(&p.From)] > 1 || count[alikeOf(&p.To)] > 1 {
-			f.entries = append(f.entries, Entry{From: p.From, To: &p.To})
+	var paired map[string]bool
+	if len(moves) > 0 {
+		paired = make(map[string]bool, len(moves))
+		for _, p := range transferpair.NewSides(moves, f.Rates, f.Books.Accounts...).Pairs() {
+			paired[p.From.ID], paired[p.To.ID] = true, true
+			if keep[idxByID[p.From.ID]] || keep[idxByID[p.To.ID]] {
+				f.entries = append(f.entries, Entry{From: p.From, To: &p.To})
+			}
 		}
 	}
 	for i := range f.Transactions {
-		t := &f.Transactions[i]
-		if count[alikeOf(t)] > 1 && !paired[t.ID] && !t.IsBalanceCheckpoint() {
-			f.entries = append(f.entries, Entry{From: *t})
+		if keep[i] && !paired[f.Transactions[i].ID] {
+			f.entries = append(f.entries, Entry{From: f.Transactions[i]})
 		}
 	}
 }
@@ -338,7 +362,7 @@ func (f *finder) sameDay() [][]int {
 		if e.To != nil {
 			continue
 		}
-		key := sameDay{f.withPayee(i), dayOf(e.From).Unix()}
+		key := sameDay{f.withPayee(i), f.days[i].Unix()}
 		if byKey[key] = append(byKey[key], i); len(byKey[key]) == 2 {
 			keys = append(keys, key)
 		}

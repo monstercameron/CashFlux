@@ -69,14 +69,14 @@ type alikeSide struct {
 
 // NewSides returns the Sides of a household's transactions.
 func NewSides(all []domain.Transaction, rates currency.Rates, accounts ...domain.Account) Sides {
-	s := Sides{rates: rates, accounts: accounts, all: all, byID: make(map[string]int, len(all)),
+	s := Sides{rates: rates, accounts: accounts, all: all, byID: map[string]int{},
 		grouped: map[groupedSide]string{}, alike: map[alikeSide][]string{}}
 	for i := range all {
 		t := &all[i]
-		s.byID[t.ID] = i
 		if !t.IsTransfer() {
 			continue
 		}
+		s.byID[t.ID] = i
 		if t.TransferGroupID != "" {
 			s.grouped[groupedSide{t.TransferGroupID, t.AccountID, t.TransferAccountID}] = t.ID
 		} else if side, ok := s.side(*t); ok {

@@ -15,15 +15,23 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
+// oldRow preserves the unoptimized row shape prior to precomputing day.
+type oldRow struct {
+	entry int
+	domain.Transaction
+}
+
 // oldNear reproduces dedupe.near prior to 0ecfb52ba.
-func oldNear(left, right map[alike][]row, reason Reason) []pair {
+func oldNear(left, right map[alike][]oldRow, reason Reason) []pair {
 	var out []pair
 	for key, mine := range left {
 		theirs := slices.Clone(right[key])
-		slices.SortFunc(theirs, func(x, y row) int { return cmp.Or(dayOf(x.Transaction).Compare(dayOf(y.Transaction)), x.entry-y.entry) })
+		slices.SortFunc(theirs, func(x, y oldRow) int {
+			return cmp.Or(dayOf(x.Transaction).Compare(dayOf(y.Transaction)), x.entry-y.entry)
+		})
 		for _, l := range mine {
 			first, last := dayOf(l.Transaction).AddDate(0, 0, -Near), dayOf(l.Transaction).AddDate(0, 0, Near)
-			from, _ := slices.BinarySearchFunc(theirs, first, func(r row, day time.Time) int { return dayOf(r.Transaction).Compare(day) })
+			from, _ := slices.BinarySearchFunc(theirs, first, func(r oldRow, day time.Time) int { return dayOf(r.Transaction).Compare(day) })
 			for _, r := range theirs[from:] {
 				if dayOf(r.Transaction).After(last) {
 					break
@@ -52,20 +60,20 @@ func TestNearParityMatchesOriginal(t *testing.T) {
 		base := time.Date(2026, 3, 15, 0, 0, 0, 0, time.UTC)
 		left := map[alike][]row{}
 		right := map[alike][]row{}
+		oldLeft := map[alike][]oldRow{}
+		oldRight := map[alike][]oldRow{}
 
-		makeRow := func(entry int, key alike, dayOff int) row {
+		makeRow := func(entry int, key alike, dayOff int) (row, oldRow) {
 			loc := locs[rng.IntN(len(locs))]
 			d := base.AddDate(0, 0, dayOff)
-			return row{
-				entry: entry,
-				Transaction: domain.Transaction{
-					ID:        fmt.Sprintf("t%d", entry),
-					AccountID: key.account,
-					Payee:     key.payee,
-					Date:      time.Date(d.Year(), d.Month(), d.Day(), rng.IntN(24), rng.IntN(60), 0, 0, loc),
-					Amount:    money.New(key.amount, key.currency),
-				},
+			txn := domain.Transaction{
+				ID:        fmt.Sprintf("t%d", entry),
+				AccountID: key.account,
+				Payee:     key.payee,
+				Date:      time.Date(d.Year(), d.Month(), d.Day(), rng.IntN(24), rng.IntN(60), 0, 0, loc),
+				Amount:    money.New(key.amount, key.currency),
 			}
+			return row{entry: entry, day: dayOf(txn)}, oldRow{entry: entry, Transaction: txn}
 		}
 
 		entry := 0
@@ -80,7 +88,9 @@ func TestNearParityMatchesOriginal(t *testing.T) {
 			nLeft := rng.IntN(8)
 			for range nLeft {
 				dayOff := []int{-Near - 2, -Near - 1, -Near, -1, 0, 1, Near, Near + 1, Near + 2}[rng.IntN(9)]
-				left[key] = append(left[key], makeRow(entry, key, dayOff))
+				r, o := makeRow(entry, key, dayOff)
+				left[key] = append(left[key], r)
+				oldLeft[key] = append(oldLeft[key], o)
 				entry++
 			}
 			// Occasionally leave right[key] empty to test empty fast-path.
@@ -90,15 +100,16 @@ func TestNearParityMatchesOriginal(t *testing.T) {
 			nRight := rng.IntN(10)
 			for range nRight {
 				dayOff := []int{-Near - 2, -Near - 1, -Near, -1, 0, 1, Near, Near + 1, Near + 2}[rng.IntN(9)]
-				right[key] = append(right[key], makeRow(entry, key, dayOff))
+				r, o := makeRow(entry, key, dayOff)
+				right[key] = append(right[key], r)
+				oldRight[key] = append(oldRight[key], o)
 				entry++
 			}
 		}
 
 		reason := reasons[rng.IntN(len(reasons))]
-		// Clone right maps because oldNear clones internally while near does not mutate src.
 		got := near(left, right, reason)
-		want := oldNear(left, right, reason)
+		want := oldNear(oldLeft, oldRight, reason)
 		if !reflect.DeepEqual(got, want) {
 			t.Fatalf("seed %d reason %v: near mismatch\ngot:  %v\nwant: %v", seed, reason, got, want)
 		}
