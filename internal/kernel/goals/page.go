@@ -57,7 +57,7 @@ func (in look) page(view View) (Page, error) {
 		} else {
 			shown = append(shown, goal)
 		}
-		row, err := in.row(goal)
+		row, err := in.rowView(goal, view.CourseLimit <= 0)
 		if err != nil {
 			return page, err
 		}
@@ -69,6 +69,31 @@ func (in look) page(view View) (Page, error) {
 		if rows := groups[kind]; len(rows) > 0 {
 			sortRows(rows)
 			page.Groups = append(page.Groups, Group{Kind: kind, Rows: rows})
+		}
+	}
+	if view.CourseLimit > 0 {
+		drawn := 0
+		for gi := range page.Groups {
+			for ri := range page.Groups[gi].Rows {
+				row := &page.Groups[gi].Rows[ri]
+				if row.Measure != Money || row.Standing == Unknown || row.Standing == Finished {
+					continue
+				}
+				if drawn >= view.CourseLimit {
+					break
+				}
+				drawn++
+				if g, ok := in.Goal(row.ID); ok && !g.Active() {
+					way, err := in.going(g)
+					if err != nil {
+						return page, err
+					}
+					row.Finish = way.month()
+				}
+			}
+			if drawn >= view.CourseLimit {
+				break
+			}
 		}
 	}
 	if page.Concerns, err = in.concerns(shown); err != nil {
@@ -103,8 +128,10 @@ func sortRows(rows []Row) {
 	})
 }
 
-// row describes a goal in the list.
-func (in look) row(goal domain.Goal) (Row, error) {
+// row describes a goal in the list, including its course.
+func (in look) row(goal domain.Goal) (Row, error) { return in.rowView(goal, true) }
+
+func (in look) rowView(goal domain.Goal, withCourse bool) (Row, error) {
 	standing, err := in.standing(goal)
 	if err != nil {
 		return Row{}, err
@@ -139,11 +166,13 @@ func (in look) row(goal domain.Goal) (Row, error) {
 	if g.Flat != nil && !goal.MonthlyContribution.IsPositive() && g.Flat.Amount > g.ByDay.Amount {
 		row.Growth, row.Flat = goal.ExpectedReturnBips, g.Flat
 	}
-	way, err := in.going(g)
-	if err != nil {
-		return row, err
+	if g.Active() || withCourse {
+		way, err := in.going(g)
+		if err != nil {
+			return row, err
+		}
+		row.Finish = way.month()
 	}
-	row.Finish = way.month()
 	if g.Active() && g.Known() && billOf(g.Goal) == "" {
 		amounts, err := stops(g, in.Rates.TwoDecimals)
 		if err != nil {

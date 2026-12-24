@@ -18,6 +18,10 @@ type View struct {
 	AccountID string
 	// Finished adds the finished goals.
 	Finished bool
+	// CourseLimit caps how many drawn money goals have a non-active course (Finish) worked out by
+	// Page. Zero means all of them; active goals always keep theirs because they share what is left.
+	// A goal's course is always worked out when it is opened with Goal.
+	CourseLimit int
 }
 
 // Page is what the goals page shows.

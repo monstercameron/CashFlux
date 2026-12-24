@@ -35,7 +35,7 @@ type look struct {
 
 func lookAt(rc *router.Context) rx.Getter[look] {
 	return func(t *rx.Track) look {
-		out := look{view: goals.View{MemberID: rc.Query(t, design.MemberKey), AccountID: rc.Query(t, accountKey), Finished: rc.Query(t, archivedKey) != ""}}
+		out := look{view: goals.View{MemberID: rc.Query(t, design.MemberKey), AccountID: rc.Query(t, accountKey), Finished: rc.Query(t, archivedKey) != "", CourseLimit: mostWays}}
 		out.places = rc.Query(t, groupKey) == byAccount || out.view.AccountID != ""
 		return out
 	}
