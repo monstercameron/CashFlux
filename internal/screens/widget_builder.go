@@ -65,6 +65,7 @@ const vbStyleCSS = `
 .vb-danger{color:var(--danger,#dc2626);border-color:color-mix(in srgb, var(--danger,#dc2626) 45%, var(--border,#2a2a2d))}
 .vb-danger:hover{background:color-mix(in srgb, var(--danger,#dc2626) 10%, transparent)}
 .vb-status{font-size:var(--font-size-sm);color:var(--accent,#3b82f6);display:flex;align-items:center;flex-wrap:wrap;gap:var(--space-2)}
+.vb-name-err{font-size:var(--font-size-xs);color:var(--danger,#dc2626)}
 .vb-main{display:flex;gap:var(--space-3);flex:1;min-height:0}
 .vb-palette{width:180px;flex:0 0 180px;overflow:auto;display:flex;flex-direction:column;gap:var(--space-1);padding:var(--space-3);border:1px solid var(--border,#2a2a2d);border-radius:var(--radius-lg);background:color-mix(in srgb, var(--text,#e5e7eb) 2.5%, transparent)}
 .vb-pane-title{font-size:var(--font-size-xs);font-weight:var(--font-weight-semibold);text-transform:uppercase;letter-spacing:.14em;color:var(--accent,#3b82f6);margin-bottom:var(--space-1)}
@@ -120,6 +121,9 @@ func VisualBuilder() ui.Node {
 	}, "vb-drag-shim")
 	ui.UseEffect(func() func() {
 		doc := js.Global().Get("document")
+		if doc.IsUndefined() || doc.IsNull() || doc.Get("getElementById").Type() != js.TypeFunction {
+			return nil
+		}
 		if doc.Call("getElementById", "vb-style").Type() == js.TypeNull {
 			st := doc.Call("createElement", "style")
 			st.Set("id", "vb-style")
@@ -306,6 +310,8 @@ func VisualBuilder() ui.Node {
 		ng.Edges = edges
 		setGraph(ng)
 	}
+	chosenCard := ui.UseState("")
+	nameErr := ui.UseState("")
 	loadPreset := ui.UseEvent(func(e ui.Event) {
 		if p, ok := vbPresets()[e.GetValue()]; ok {
 			// Restore the preset's intended size (if it carries one) before setGraph, so
@@ -317,14 +323,21 @@ func VisualBuilder() ui.Node {
 				row.Set(vbDim(p.Rows, 3))
 			}
 			setGraph(p)
+			chosenCard.Set("")
+			nameErr.Set("")
 			selected.Set("")
 		}
 	})
-	clearGraph := ui.UseEvent(func() { setGraph(vbStarterGraph()); selected.Set("") })
+	clearGraph := ui.UseEvent(func() {
+		setGraph(vbStarterGraph())
+		chosenCard.Set("")
+		nameErr.Set("")
+		selected.Set("")
+	})
 
 	// Saved-cards library: name + Save persists the current graph under that name to a
-	// local library; "My cards" loads one back; Delete removes it. rev forces a
-	// re-render so the library dropdown refreshes after a save/delete.
+	// local library; "My cards" loads one back; Delete removes the chosen card. rev
+	// forces a re-render so the library dropdown refreshes after a save/delete.
 	cardName := ui.UseState("")
 	rev := ui.UseState(0)
 	_ = rev.Get()
@@ -333,63 +346,88 @@ func VisualBuilder() ui.Node {
 	// "Open dashboard" affordance) — a flag, not a string-prefix sniff, so the
 	// status copy can be translated freely.
 	publishedOK := ui.UseState(false)
-	onCardName := ui.UseEvent(func(v string) { cardName.Set(v) })
-	publish := ui.UseEvent(func() {
-		name := strings.TrimSpace(cardName.Get())
-		if name == "" {
-			published.Set(uistate.T("vbld.needName"))
+	onCardName := ui.UseEvent(func(v string) {
+		cardName.Set(v)
+		nameErr.Set("")
+	})
+	prepareCard := func(name string, reportEmpty bool) (map[string]cardgraph.Graph, string, bool) {
+		next, saved, err := cardgraph.SaveCard(vbLoadCards(), chosenCard.Get(), name, sized(g))
+		if err != nil {
 			publishedOK.Set(false)
+			switch {
+			case errors.Is(err, cardgraph.ErrCardNameEmpty) && reportEmpty:
+				published.Set(uistate.T("vbld.needName"))
+				nameErr.Set("")
+			case errors.Is(err, cardgraph.ErrCardNameTaken):
+				nameErr.Set(uistate.T("vbld.nameTaken", strings.TrimSpace(name)))
+				published.Set("")
+			}
+			return nil, "", false
+		}
+		return next, saved, true
+	}
+	publish := ui.UseEvent(func() {
+		next, saved, ok := prepareCard(cardName.Get(), true)
+		if !ok {
 			return
 		}
-		lib := vbLoadCards()
-		lib[name] = sized(g)
-		vbSaveCards(lib)
-		id := vbCardPrefix + name
+		id := vbCardPrefix + saved
 		if !uistate.ChangeDashboard(func(ctx context.Context, api dashboard.OldAPI) (kernel.Receipt, error) {
 			return api.AddTile(ctx, dashboard.NewTile{ID: id, Width: col.Get(), Height: row.Get()})
 		}) {
 			publishedOK.Set(false)
 			return
 		}
-		published.Set(uistate.T("vbld.publishedStatus", name))
+		vbSaveCards(next)
+		chosenCard.Set(saved)
+		cardName.Set(saved)
+		nameErr.Set("")
+		published.Set(uistate.T("vbld.publishedStatus", saved))
 		publishedOK.Set(true)
 	})
 	saveCard := ui.UseEvent(func() {
-		name := strings.TrimSpace(cardName.Get())
-		if name == "" {
+		next, saved, ok := prepareCard(cardName.Get(), false)
+		if !ok {
 			return
 		}
-		lib := vbLoadCards()
-		lib[name] = sized(g)
-		vbSaveCards(lib)
+		vbSaveCards(next)
+		chosenCard.Set(saved)
+		cardName.Set(saved)
+		nameErr.Set("")
 		uistate.RequestPersist()
 		rev.Set(rev.Get() + 1)
 	})
 	loadCard := ui.UseEvent(func(e ui.Event) {
-		if c, ok := vbLoadCards()[e.GetValue()]; ok {
+		name := e.GetValue()
+		if c, ok := vbLoadCards()[name]; ok {
 			// Restore the saved card's size onto the W/H steppers before loading it.
 			col.Set(vbDim(c.Cols, 4))
 			row.Set(vbDim(c.Rows, 3))
 			setGraph(c)
-			cardName.Set(e.GetValue())
+			chosenCard.Set(name)
+			cardName.Set(name)
+			nameErr.Set("")
 			selected.Set("")
 		}
 	})
 	deleteCard := ui.UseEvent(func() {
-		name := strings.TrimSpace(cardName.Get())
-		lib := vbLoadCards()
-		if _, ok := lib[name]; ok {
-			delete(lib, name)
-			vbSaveCards(lib)
-			// A published card's tile goes with it, or the widget list keeps a tile without content.
-			if id := vbCardPrefix + name; uistate.UntrackedDashboard().Place(id) >= 0 {
-				uistate.ChangeDashboard(func(ctx context.Context, api dashboard.OldAPI) (kernel.Receipt, error) {
-					return api.RemoveTile(ctx, id)
-				})
-			}
-			uistate.RequestPersist()
-			rev.Set(rev.Get() + 1)
+		next, deleted, err := cardgraph.DeleteCard(vbLoadCards(), chosenCard.Get())
+		if err != nil {
+			nameErr.Set(uistate.T("vbld.chooseToDelete"))
+			return
 		}
+		vbSaveCards(next)
+		// A published card's tile goes with it, or the widget list keeps a tile without content.
+		if id := vbCardPrefix + deleted; uistate.UntrackedDashboard().Place(id) >= 0 {
+			uistate.ChangeDashboard(func(ctx context.Context, api dashboard.OldAPI) (kernel.Receipt, error) {
+				return api.RemoveTile(ctx, id)
+			})
+		}
+		chosenCard.Set("")
+		cardName.Set("")
+		nameErr.Set("")
+		uistate.RequestPersist()
+		rev.Set(rev.Get() + 1)
 	})
 
 	// Evaluate against one prepared snapshot. Read failures remain visible in the
@@ -435,12 +473,15 @@ func VisualBuilder() ui.Node {
 			Div(css.Class("vb-group"),
 				Span(css.Class("vb-group-label"), uistate.T("vbld.startFrom")),
 				vbSelectRaw(uistate.T("vbld.presetAria"), "", append([][2]string{{"", uistate.T("vbld.loadPreset")}}, vbPresetOptions()...), loadPreset),
-				vbSelectRaw(uistate.T("vbld.myCards"), "", append([][2]string{{"", uistate.T("vbld.myCardsEllipsis")}}, vbCardOptions()...), loadCard),
+				vbSelectRaw(uistate.T("vbld.myCards"), chosenCard.Get(), append([][2]string{{"", uistate.T("vbld.myCardsEllipsis")}}, vbCardOptions()...), loadCard),
 			),
 			Div(css.Class("vb-group"),
 				Span(css.Class("vb-group-label"), uistate.T("vbld.thisCard")),
 				Input(css.Class("set-input"), Type("text"), Attr("placeholder", uistate.T("vbld.cardName")),
-					Attr("aria-label", uistate.T("vbld.cardName")), Style(map[string]string{"width": "9rem"}), OnInput(onCardName), uiw.FieldValue(cardName.Get())),
+					Attr("aria-label", uistate.T("vbld.cardName")), Attr("aria-invalid", strconv.FormatBool(nameErr.Get() != "")),
+					Style(map[string]string{"width": "9rem"}), OnInput(onCardName), uiw.FieldValue(cardName.Get())),
+				If(nameErr.Get() != "",
+					Span(css.Class("vb-name-err"), Attr("role", "alert"), Attr("data-testid", "vb-name-err"), nameErr.Get())),
 				Button(css.Class("data-btn"), Type("button"), Attr("data-testid", "vb-save"), OnClick(saveCard), uistate.T("vbld.save")),
 				Button(css.Class("btn btn-primary vb-publish"), Type("button"), Attr("data-testid", "vb-publish"), OnClick(publish), uistate.T("vbld.publishBtn")),
 				Button(css.Class("data-btn vb-danger"), Type("button"), Attr("title", uistate.T("vbld.deleteTitle")), Attr("aria-label", uistate.T("vbld.deleteTitle")), OnClick(deleteCard), uistate.T("vbld.delete")),
@@ -1402,16 +1443,17 @@ func vbCanvas(g cardgraph.Graph, selected cardgraph.NodeID, onSelect func(cardgr
 // replacing any existing wire into that input (one source per input port).
 func vbWireEdge(g cardgraph.Graph, fromID, toID, port string) cardgraph.Graph {
 	ng := vbCloneGraph(g)
+	to := cardgraph.NodeID(toID)
 	edges := ng.Edges[:0:0]
 	for _, e := range ng.Edges {
-		if !(e.To.Node == cardgraph.NodeID(toID) && e.To.Port == port) {
+		if !(e.To.Node == to && e.To.Port == port) {
 			edges = append(edges, e)
 		}
 	}
 	if fromID != "" && fromID != toID {
 		edges = append(edges, cardgraph.Edge{
 			From: cardgraph.PortRef{Node: cardgraph.NodeID(fromID), Port: cardgraph.OutPort},
-			To:   cardgraph.PortRef{Node: cardgraph.NodeID(toID), Port: port},
+			To:   cardgraph.PortRef{Node: to, Port: port},
 		})
 	}
 	ng.Edges = edges
@@ -1420,15 +1462,7 @@ func vbWireEdge(g cardgraph.Graph, fromID, toID, port string) cardgraph.Graph {
 
 // vbUnwire returns g with any edge into (toID, port) removed.
 func vbUnwire(g cardgraph.Graph, toID, port string) cardgraph.Graph {
-	ng := vbCloneGraph(g)
-	edges := ng.Edges[:0:0]
-	for _, e := range ng.Edges {
-		if !(e.To.Node == cardgraph.NodeID(toID) && e.To.Port == port) {
-			edges = append(edges, e)
-		}
-	}
-	ng.Edges = edges
-	return ng
+	return vbWireEdge(g, "", toID, port)
 }
 
 // vbView is the canvas pan/zoom state: a translate (tx,ty in screen px) and a scale.
