@@ -112,12 +112,20 @@ func run() error {
 	devices.Observers = observers
 	here = device.New(state, devices)
 	service.Follow(here) // before anything else is made, so that nothing can ask while no answer says "off"
+	people := devices.Drawer
+	if !keepsHousehold {
+		var menuObserver kernel.Observer
+		people, menuObserver = openPreview(state)
+		if menuObserver != nil {
+			observers = append(observers, menuObserver)
+		}
+	}
 	host, err := apphost.New(state, apphost.Options{
 		Observers: observers,
 		Files:     files,
 		Save:      save,
 		Settings:  here,
-		Device:    device.NewPeople(devices.Drawer),
+		Device:    device.NewPeople(people),
 		AI:        service,
 	})
 	if err != nil {

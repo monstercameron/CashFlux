@@ -7,15 +7,85 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/url"
 	"os"
 	"strings"
 	"syscall/js"
 
 	"github.com/monstercameron/CashFlux/internal/airelay"
+	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/device"
+	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 )
+
+// openPreview restores kept member menus and returns the preview drawer (active member ID only)
+// and menu observer. With ?start=empty nothing is read or written.
+func openPreview(state *appstate.App) (device.Drawer, kernel.Observer) {
+	if startsEmpty() {
+		return nil, nil
+	}
+	store := browserPreviewStore{}
+	warn := previewWarnOnce(state.Log())
+	loadPreviewMenus(store, state.SetKV, warn)
+	return newPreviewDrawer(store, warn), newPreviewMenuObserver(store, state.GetKV, warn)
+}
+
+type browserPreviewStore struct{}
+
+func tryLocalStorage(fn func(js.Value) error) (err error) {
+	defer func() {
+		if cause := recover(); cause != nil {
+			err = fmt.Errorf("localStorage: %v", cause)
+		}
+	}()
+	ls := js.Global().Get("localStorage")
+	if !ls.Truthy() {
+		return errors.New("localStorage is unavailable")
+	}
+	return fn(ls)
+}
+
+func (browserPreviewStore) Get(key string) (value string, ok bool, err error) {
+	err = tryLocalStorage(func(ls js.Value) error {
+		got := ls.Call("getItem", key)
+		if got.IsNull() || got.IsUndefined() {
+			return nil
+		}
+		value, ok = got.String(), true
+		return nil
+	})
+	return value, ok, err
+}
+
+func (browserPreviewStore) Set(key, value string) error {
+	return tryLocalStorage(func(ls js.Value) error {
+		ls.Call("setItem", key, value)
+		return nil
+	})
+}
+
+func (browserPreviewStore) Remove(key string) error {
+	return tryLocalStorage(func(ls js.Value) error {
+		ls.Call("removeItem", key)
+		return nil
+	})
+}
+
+func (browserPreviewStore) Keys() (keys []string, err error) {
+	err = tryLocalStorage(func(ls js.Value) error {
+		n := ls.Get("length").Int()
+		for i := range n {
+			got := ls.Call("key", i)
+			if !got.IsNull() && !got.IsUndefined() {
+				keys = append(keys, got.String())
+			}
+		}
+		return nil
+	})
+	return keys, err
+}
 
 // startsEmpty reports that the address asks for the app of a new person, who has entered nothing:
 // /budgets?start=empty. It counts for the page load, and nothing keeps it.

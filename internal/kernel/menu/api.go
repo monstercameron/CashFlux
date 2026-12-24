@@ -2,7 +2,8 @@
 
 // Package menu holds the business logic of the menu as each member arranged it: which groups and entries are
 // hidden, what stands in what order and how, what is a favourite, and the groups that somebody made. It is
-// about looking only. A hidden page keeps its address, and other members keep their own menus.
+// about looking only. A hidden page keeps its address, and other members keep their own menus. Each menu
+// belongs to its member and travels with the household's data.
 package menu
 
 import (
