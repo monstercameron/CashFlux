@@ -141,6 +141,13 @@ func (s *SQLiteStore) ReplayFrom(changes []RecordChange, units currency.Units) e
 	return err
 }
 
+// ReplayFromAt is ReplayFrom gated on the store's change cursor still equalling base inside the same
+// write transaction. It fails with ErrStaleCommit without writing if any commit intervened, and
+// otherwise returns the exact in-transaction change cursor after the replay.
+func (s *SQLiteStore) ReplayFromAt(changes []RecordChange, units currency.Units, base uint64) (uint64, error) {
+	return s.commitChanges(context.Background(), changes, replayOptions{atCursor: true, base: base, foreign: true, units: units})
+}
+
 // meet returns the currencies that the household begins to keep with two decimals because changes, which
 // were written with units, bring their first amounts.
 func meet(ctx context.Context, tx *sql.Tx, changes []RecordChange, units currency.Units) (currency.Units, error) {

@@ -274,6 +274,26 @@ func (a *App) ImportJSONWithBlobs(data []byte) error {
 	return a.replaceWith(ds)
 }
 
+// ImportJSONWithBlobsAt is ImportJSONWithBlobs gated on the store's change cursor still equalling
+// base inside the same SQLite transaction. It returns store.ErrStaleCommit if any local write
+// intervened, and otherwise returns the exact in-transaction change cursor after the load.
+func (a *App) ImportJSONWithBlobsAt(data []byte, base uint64) (uint64, error) {
+	ds, err := store.Import(data)
+	if err != nil {
+		return 0, err
+	}
+	if err := a.keepOwn(&ds); err != nil {
+		return 0, err
+	}
+	a.stashArtifactBytes(ds.Artifacts)
+	after, err := a.store.LoadAt(ds, base)
+	if err != nil {
+		return 0, err
+	}
+	a.log.Info("imported dataset with blob migration", "accounts", len(ds.Accounts), "transactions", len(ds.Transactions), "artifacts", len(ds.Artifacts))
+	return after, nil
+}
+
 func (a *App) replaceWith(ds store.Dataset) error {
 	if err := a.keepOwn(&ds); err != nil {
 		return err

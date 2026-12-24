@@ -203,7 +203,19 @@ func (s *SQLiteStore) Load(ds Dataset) error {
 	if err != nil {
 		return err
 	}
-	return s.loadPreparedRows(ds)
+	_, err = s.loadPreparedRowsAt(ds, false, 0)
+	return err
+}
+
+// LoadAt is Load gated on the store's change cursor still equalling base inside the same
+// write transaction. It fails with ErrStaleCommit without writing if any commit intervened,
+// and otherwise returns the exact in-transaction change cursor after the load.
+func (s *SQLiteStore) LoadAt(ds Dataset, base uint64) (uint64, error) {
+	ds, err := normalized(ds)
+	if err != nil {
+		return 0, err
+	}
+	return s.loadPreparedRowsAt(ds, true, base)
 }
 
 // normalized brings what earlier versions wrote differently into the form of this one.
@@ -224,27 +236,51 @@ func (s *SQLiteStore) LoadPrepared(prepared *PreparedDataset, deviceOpenAIKey st
 	}
 	ds := prepared.dataset
 	ds.Settings.OpenAIKey = deviceOpenAIKey
-	return s.loadPreparedRows(ds)
+	_, err := s.loadPreparedRowsAt(ds, false, 0)
+	return err
 }
 
-// loadPreparedRows persists an already-normalized dataset. Only Load and
+// loadPreparedRowsAt persists an already-normalized dataset. Only Load, LoadAt and
 // LoadPrepared call this helper after applying their respective ingress rules.
-func (s *SQLiteStore) loadPreparedRows(ds Dataset) error {
+func (s *SQLiteStore) loadPreparedRowsAt(ds Dataset, atCursor bool, base uint64) (uint64, error) {
 	if err := s.ensureDebtPaymentSchema(); err != nil {
-		return err
+		return 0, err
 	}
 	tx, err := s.db.Begin()
 	if err != nil {
-		return err
+		return 0, err
 	}
 	defer func() { _ = tx.Rollback() }()
 	// The triggers journal every write to every table, so a journal that never moved proves that
 	// there is nothing to clear.
 	cursor, err := changeCursor(tx)
 	if err != nil {
-		return err
+		return 0, err
 	}
-	fresh := cursor == 0
+	if atCursor && cursor != base {
+		return 0, ErrStaleCommit
+	}
+	if err := s.writeDatasetRows(tx, ds, cursor == 0); err != nil {
+		return 0, err
+	}
+	after, err := changeCursor(tx)
+	if err != nil {
+		return 0, err
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	// A full load replaces the entire dataset, so advance the mutation revision —
+	// same reasoning as Wipe (§1.6). Undo/redo, sample-load, and import all funnel
+	// through here, and revision-keyed memoization (read-accessor caches, derived
+	// views such as the dashboard selectors) must invalidate when the whole dataset
+	// is swapped underneath them, otherwise they serve stale rows.
+	s.tellUnits()
+	s.markMutation()
+	return after, nil
+}
+
+func (s *SQLiteStore) writeDatasetRows(tx *sql.Tx, ds Dataset, fresh bool) error {
 
 	if err := replaceRows(tx, "members", ds.Members, func(m domain.Member) string { return m.ID }, fresh); err != nil {
 		return err
@@ -401,16 +437,6 @@ func (s *SQLiteStore) loadPreparedRows(ds Dataset) error {
 	if err := s.replaceTransferReceipts(tx, ds.TransferOperations, fresh); err != nil {
 		return err
 	}
-	if err := tx.Commit(); err != nil {
-		return err
-	}
-	// A full load replaces the entire dataset, so advance the mutation revision —
-	// same reasoning as Wipe (§1.6). Undo/redo, sample-load, and import all funnel
-	// through here, and revision-keyed memoization (read-accessor caches, derived
-	// views such as the dashboard selectors) must invalidate when the whole dataset
-	// is swapped underneath them, otherwise they serve stale rows.
-	s.tellUnits()
-	s.markMutation()
 	return nil
 }
 

@@ -483,4 +483,94 @@ func TestCursorNeverSkipsRecordsAndHandlesCaptureExpired(t *testing.T) {
 			}
 		}
 	})
+
+	t.Run("ReplayFromAt and LoadAt reject intervening local writes and return in-tx cursor", func(t *testing.T) {
+		r1 := newEdgeRig(t, nil, 10000, "dev-at-1")
+		r2 := newEdgeRig(t, nil, 10000, "dev-at-2")
+
+		// Prepare one remote change from r1.
+		cur1, err := r1.app.Store().ChangeCursor()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := r1.app.PutAccount(edgeAccount("rem-at", "Remote At", 5500)); err != nil {
+			t.Fatal(err)
+		}
+		_, remoteChanges, err := r1.app.Store().ChangesSince(cur1)
+		if err != nil {
+			t.Fatal(err)
+		}
+		snap, err := r1.app.ExportJSON()
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		// Record r2's base cursor, then write a local edit before applying remote changes/snapshot.
+		base, err := r2.app.Store().ChangeCursor()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := r2.app.PutAccount(edgeAccount("loc-before", "Local Before", 9100)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := r2.app.SaveChangesOfOthersAt(remoteChanges, nil, base); !errors.Is(err, store.ErrStaleCommit) {
+			t.Fatalf("SaveChangesOfOthersAt with stale base err = %v, want store.ErrStaleCommit", err)
+		}
+		if _, err := r2.app.ImportJSONWithBlobsAt(snap, base); !errors.Is(err, store.ErrStaleCommit) {
+			t.Fatalf("ImportJSONWithBlobsAt with stale base err = %v, want store.ErrStaleCommit", err)
+		}
+
+		// Applying at the current cursor succeeds and returns the exact in-tx cursor,
+		// so any local edit committed right after remains strictly above afterCur.
+		nowCur, err := r2.app.Store().ChangeCursor()
+		if err != nil {
+			t.Fatal(err)
+		}
+		afterCur, err := r2.app.SaveChangesOfOthersAt(remoteChanges, nil, nowCur)
+		if err != nil {
+			t.Fatalf("SaveChangesOfOthersAt at current cursor: %v", err)
+		}
+		if err := r2.app.PutAccount(edgeAccount("loc-after", "Local After", 9200)); err != nil {
+			t.Fatal(err)
+		}
+		_, postChanges, err := r2.app.Store().ChangesSince(afterCur)
+		if err != nil {
+			t.Fatal(err)
+		}
+		foundAfter := false
+		for _, ch := range postChanges {
+			if ch.Table == "accounts" && ch.ID == "loc-after" {
+				foundAfter = true
+			}
+		}
+		if !foundAfter {
+			t.Fatalf("ChangesSince(afterCur=%d) missed loc-after: %+v", afterCur, postChanges)
+		}
+
+		// Same guarantee for ImportJSONWithBlobsAt.
+		snapBase, err := r2.app.Store().ChangeCursor()
+		if err != nil {
+			t.Fatal(err)
+		}
+		snapAfter, err := r2.app.ImportJSONWithBlobsAt(snap, snapBase)
+		if err != nil {
+			t.Fatalf("ImportJSONWithBlobsAt at current cursor: %v", err)
+		}
+		if err := r2.app.PutAccount(edgeAccount("loc-after-snap", "Local After Snap", 9300)); err != nil {
+			t.Fatal(err)
+		}
+		_, postSnapChanges, err := r2.app.Store().ChangesSince(snapAfter)
+		if err != nil {
+			t.Fatal(err)
+		}
+		foundAfterSnap := false
+		for _, ch := range postSnapChanges {
+			if ch.Table == "accounts" && ch.ID == "loc-after-snap" {
+				foundAfterSnap = true
+			}
+		}
+		if !foundAfterSnap {
+			t.Fatalf("ChangesSince(snapAfter=%d) missed loc-after-snap: %+v", snapAfter, postSnapChanges)
+		}
+	})
 }

@@ -107,6 +107,17 @@ func (a *App) SaveChangesOfOthers(changes []store.RecordChange, units currency.U
 	return a.store.ReplayFrom(changes, units)
 }
 
+// SaveChangesOfOthersAt is SaveChangesOfOthers gated on the store's change cursor still equalling
+// base inside the same SQLite transaction. It returns store.ErrStaleCommit if any local write
+// intervened, and otherwise returns the exact in-transaction change cursor after the replay.
+func (a *App) SaveChangesOfOthersAt(changes []store.RecordChange, units currency.Units, base uint64) (uint64, error) {
+	changes, err := a.ChangesForHere(changes)
+	if err != nil {
+		return 0, err
+	}
+	return a.store.ReplayFromAt(changes, units, base)
+}
+
 func isValue(c store.RecordChange) bool {
 	return c.Table == valuesTable || c.Table == settingValuesTable
 }
