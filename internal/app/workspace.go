@@ -439,15 +439,20 @@ func importWorkspace(data []byte) bool {
 	if name == "" {
 		name = uistate.T("ws.importedDefault")
 	}
-	// The file is made ready before anything of this device is touched.
-	imported, err := appstate.ValuesFromFile(env.Bundle, datasetStoreKey)
-	if err != nil {
-		return false
+	// Validate before reading or changing anything on this device.
+	if saved := env.Bundle[datasetStoreKey]; strings.TrimSpace(saved) != "" {
+		if err := checkHouseholdFile([]byte(saved)); err != nil {
+			return false
+		}
 	}
 	r := loadRegistry()
 	current := bundleCurrent()
 	if current == nil {
 		return true
+	}
+	imported, err := appstate.ValuesFromFileKeeping(env.Bundle, datasetStoreKey, lsGet(prefsKey), []byte(current[datasetStoreKey]))
+	if err != nil {
+		return false
 	}
 	newID := newWorkspaceID()
 	color := env.Color
