@@ -29,7 +29,7 @@ var (
 	}
 	waitingDeps = []string{
 		kernel.Transactions.Table(), kernel.Accounts.Table(), kernel.Categories.Table(),
-		kernel.DebtPayments.Table(), kernel.TxnLinks.Table(), kernel.PayeeAliases.Table(),
+		kernel.Members.Table(), kernel.DebtPayments.Table(), kernel.TxnLinks.Table(), kernel.PayeeAliases.Table(),
 		kernel.Rules.Table(), kernel.Recurring.Table(), kernel.SettingsTable,
 		kernel.SettingValues.Table(), kernel.Values.Table(),
 	}
