@@ -29,8 +29,8 @@ var txnScopeKeys = Catalog{
 	"transactions.scopeMoved": "%s transferred between your accounts",
 	// The counterpart is not in THIS VIEW. It may exist outside the filter, so the
 	// wording describes the view rather than accusing the data of being broken.
-	"transactions.scopeUnpaired":          "%d transfers are missing their other account",
-	"transactions.scopeUnpairedOne":       "1 transfer is missing its other account",
+	"transactions.scopeUnpaired":           "%d transfers are missing their other account",
+	"transactions.scopeUnpairedOne":        "1 transfer is missing its other account",
 	"transactions.transferDirectionLocked": "Transfer direction stays fixed to keep both accounts balanced. To reverse it, remove the transfer link or record a new transfer.",
 
 	// The member lens, shown as its own chip rather than folded in with the page's
@@ -42,6 +42,7 @@ var txnScopeKeys = Catalog{
 	// quick filter showed the literal "1", and a custom-field filter showed its
 	// value with no hint of which field it belonged to.
 	"transactions.chipUncategorized": "No category yet",
+	"transactions.chipChargesOnly":   "Fees and interest",
 	"transactions.chipCustom":        "%s: %s",
 
 	// One reset, and it counts what it will remove. The toolbar's second "Clear

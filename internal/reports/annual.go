@@ -165,6 +165,131 @@ func PositiveSavingsPer100(incomeMinor, expenseMinor int64) (whole, tenths int64
 	return scaled / 10, scaled % 10, true, nil
 }
 
+// AllocatePer100Checked apportions 100 units of income across the top n
+// spending categories (rows beyond n fold into CategoryID "") and positive net
+// savings using largest remainders (Hamilton's method). When decimals > 0 the
+// shares are apportioned in tenths (1000 tenths = 100.0) so displayed rows sum
+// exactly to 100.0; when decimals == 0 they are apportioned in whole units so
+// displayed rows sum to 100. When spending exceeds income (or incomeMinor <= 0),
+// no savings row is returned and each spending row is rounded half-away-from-zero
+// against income so overspent periods can exceed 100.
+func AllocatePer100Checked(rows []CategorySpend, incomeMinor, expenseMinor int64, n, decimals int) (cats []Per100Row, savings Per100Row, hasSavings bool, err error) {
+	if incomeMinor <= 0 || n < 0 {
+		return nil, Per100Row{}, false, nil
+	}
+	totalUnits := int64(1000)
+	if decimals == 0 {
+		totalUnits = 100
+	}
+	splitShare := func(units int64) (whole, tenths int64) {
+		if decimals == 0 {
+			return units, 0
+		}
+		return units / 10, units % 10
+	}
+	saved, err := money.Sub(incomeMinor, expenseMinor)
+	if err != nil {
+		return nil, Per100Row{}, false, fmt.Errorf("reports: per-100 savings: %w", err)
+	}
+	capacity := min(n, len(rows)) + 1
+	cats = make([]Per100Row, 0, capacity)
+	var restMinor, totalSpend int64
+	for i, r := range rows {
+		a, absErr := money.Abs(r.Amount)
+		if absErr != nil {
+			return nil, Per100Row{}, false, fmt.Errorf("reports: per-100 category %q magnitude: %w", r.CategoryID, absErr)
+		}
+		if a == 0 {
+			continue
+		}
+		totalSpend, err = money.Add(totalSpend, a)
+		if err != nil {
+			return nil, Per100Row{}, false, fmt.Errorf("reports: per-100 total spend: %w", err)
+		}
+		if i < n {
+			cats = append(cats, Per100Row{CategoryID: r.CategoryID, AmountMinor: a})
+		} else {
+			restMinor, err = money.Add(restMinor, a)
+			if err != nil {
+				return nil, Per100Row{}, false, fmt.Errorf("reports: per-100 everything-else total: %w", err)
+			}
+		}
+	}
+	if restMinor > 0 {
+		cats = append(cats, Per100Row{CategoryID: "", AmountMinor: restMinor})
+	}
+	if saved > 0 {
+		hasSavings = true
+		savings = Per100Row{AmountMinor: saved}
+	}
+	// When spending does not exceed income, allocate exact units via Hamilton's
+	// method so categories + rest + savings add up to 100 (or 100.0).
+	if totalSpend <= incomeMinor {
+		weights := make([]int64, 0, len(cats)+2)
+		for _, c := range cats {
+			weights = append(weights, c.AmountMinor)
+		}
+		savIdx := -1
+		if hasSavings {
+			savIdx = len(weights)
+			weights = append(weights, saved)
+		}
+		// Keep unattributed income/expense gap in the denominator without emitting
+		// a synthetic row (e.g. when a caller supplies partial category rows).
+		used := totalSpend
+		if hasSavings {
+			if used, err = money.Add(used, saved); err != nil {
+				return nil, Per100Row{}, false, fmt.Errorf("reports: per-100 weight sum: %w", err)
+			}
+		}
+		if used < incomeMinor {
+			weights = append(weights, incomeMinor-used)
+		}
+		if len(weights) > 0 && used <= incomeMinor {
+			parts, allocErr := money.Allocate(totalUnits, weights)
+			if allocErr != nil {
+				return nil, Per100Row{}, false, fmt.Errorf("reports: per-100 allocate: %w", allocErr)
+			}
+			for i := range cats {
+				cats[i].Per100, cats[i].Tenths = splitShare(parts[i])
+			}
+			if savIdx >= 0 {
+				savings.Per100, savings.Tenths = splitShare(parts[savIdx])
+			}
+			if len(cats) == 0 && !hasSavings {
+				return nil, Per100Row{}, false, nil
+			}
+			return cats, savings, hasSavings, nil
+		}
+	}
+	// Overspent period (or inconsistent category total > income): round each row
+	// independently against income so shares accurately exceed 100.
+	roundShare := func(amt int64) (whole, tenths int64, rErr error) {
+		scaled, mErr := money.MulDiv(amt, totalUnits, incomeMinor, money.RoundHalfAwayFromZero)
+		if mErr != nil {
+			return 0, 0, mErr
+		}
+		whole, tenths = splitShare(scaled)
+		return whole, tenths, nil
+	}
+	for i := range cats {
+		cats[i].Per100, cats[i].Tenths, err = roundShare(cats[i].AmountMinor)
+		if err != nil {
+			return nil, Per100Row{}, false, fmt.Errorf("reports: per-100 category %q: %w", cats[i].CategoryID, err)
+		}
+	}
+	if hasSavings {
+		savings.Per100, savings.Tenths, err = roundShare(savings.AmountMinor)
+		if err != nil {
+			return nil, Per100Row{}, false, fmt.Errorf("reports: per-100 savings: %w", err)
+		}
+	}
+	if len(cats) == 0 && !hasSavings {
+		return nil, Per100Row{}, false, nil
+	}
+	return cats, savings, hasSavings, nil
+}
+
 // TrimTarget is one plan suggestion: a category whose recent spending runs above
 // its own yearly norm, with the concrete monthly trim that returning to the
 // median would free up.

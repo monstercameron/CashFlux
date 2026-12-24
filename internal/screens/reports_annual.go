@@ -1099,7 +1099,7 @@ func reportController(p reportControllerProps) ui.Node {
 				Span(css.Class("budget-amount", "rpta-tone-down"), fmtMinor(it.Amount))))
 		}
 		problemBits = append(problemBits, Div(css.Class("rpta-inset-card", "rpta-list-card"),
-			rptaSub(head, ui.CreateElement(rptaDrill, rptaDrillProps{Label: uistate.T("reports.viewTransactions"), TestID: "costs-drill", From: as, To: ae, ExpenseOnly: true})),
+			rptaSub(head, ui.CreateElement(rptaDrill, rptaDrillProps{Label: uistate.T("reports.viewTransactions"), TestID: "costs-drill", From: as, To: ae, ChargesOnly: true})),
 			Div(css.Class("rows"), Attr("data-testid", "rpta-costs"), costRows)))
 	}
 	if len(debtRowNodes) > 0 {
@@ -2006,8 +2006,13 @@ type rptaMonthDrillProps struct {
 func rptaMonthDrill(props rptaMonthDrillProps) ui.Node {
 	nav := router.UseNavigate()
 	filterAtom := uistate.UseTxFilter()
+	reportScope := uistate.UseReportScope().Get()
 	drill := ui.UseEvent(Prevent(func() {
-		f := uistate.TxFilter{From: props.From, To: props.To}.Normalize()
+		f := uistate.TxFilter{From: props.From, To: props.To}
+		if app := appstate.Default; app != nil {
+			applyReportScope(&f, app.Accounts(), reportScope)
+		}
+		f = f.Normalize()
 		filterAtom.Set(f)
 		uistate.PersistTxFilter(f)
 		nav.Navigate(uistate.RoutePath("/transactions"))

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/chartspec"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/customfields"
@@ -313,6 +314,7 @@ type deductibleRowProps struct {
 func deductibleRow(props deductibleRowProps) ui.Node {
 	nav := router.UseNavigate()
 	filterAtom := uistate.UseTxFilter()
+	reportScope := uistate.UseReportScope().Get()
 	drill := ui.UseEvent(Prevent(func() {
 		f := uistate.TxFilter{From: props.From, To: props.To}
 		set := drillCategorySet([]string{props.CategoryID})
@@ -320,6 +322,9 @@ func deductibleRow(props deductibleRowProps) ui.Node {
 			f.Categories = set
 		} else {
 			f.Category = props.CategoryID
+		}
+		if app := appstate.Default; app != nil {
+			applyReportScope(&f, app.Accounts(), reportScope)
 		}
 		f = f.Normalize()
 		filterAtom.Set(f)

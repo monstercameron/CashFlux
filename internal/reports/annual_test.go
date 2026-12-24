@@ -122,6 +122,74 @@ func TestPositiveSavingsPer100(t *testing.T) {
 	}
 }
 
+func TestAllocatePer100Checked(t *testing.T) {
+	t.Run("sums to 100.0 with savings", func(t *testing.T) {
+		rows := []CategorySpend{
+			{CategoryID: "a", Amount: 1000},
+			{CategoryID: "b", Amount: 1000},
+		}
+		cats, sav, hasSav, err := AllocatePer100Checked(rows, 3000, 2000, 10, 2)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if !hasSav {
+			t.Fatal("expected positive savings row")
+		}
+		total := sav.Per100*10 + sav.Tenths
+		for _, c := range cats {
+			total += c.Per100*10 + c.Tenths
+		}
+		if total != 1000 {
+			t.Fatalf("shares summed to %d tenths, want 1000 (cats=%+v, sav=%+v)", total, cats, sav)
+		}
+	})
+	t.Run("zero-decimal currency sums to 100", func(t *testing.T) {
+		rows := []CategorySpend{
+			{CategoryID: "a", Amount: 100},
+			{CategoryID: "b", Amount: 100},
+			{CategoryID: "c", Amount: 100},
+		}
+		cats, _, hasSav, err := AllocatePer100Checked(rows, 300, 300, 10, 0)
+		if err != nil || hasSav {
+			t.Fatalf("got hasSav=%v err=%v", hasSav, err)
+		}
+		var total int64
+		for _, c := range cats {
+			if c.Tenths != 0 {
+				t.Fatalf("expected zero tenths for 0-decimal currency, got %+v", c)
+			}
+			total += c.Per100
+		}
+		if total != 100 {
+			t.Fatalf("shares summed to %d, want 100 (cats=%+v)", total, cats)
+		}
+	})
+	t.Run("overspent exceeds 100 without savings row", func(t *testing.T) {
+		rows := []CategorySpend{
+			{CategoryID: "rent", Amount: 120000},
+		}
+		cats, _, hasSav, err := AllocatePer100Checked(rows, 100000, 120000, 10, 2)
+		if err != nil || hasSav {
+			t.Fatalf("got hasSav=%v err=%v", hasSav, err)
+		}
+		if len(cats) != 1 || cats[0].Per100 != 120 || cats[0].Tenths != 0 {
+			t.Fatalf("got %+v, want 120.0", cats)
+		}
+	})
+	t.Run("overflow returns error", func(t *testing.T) {
+		_, _, _, err := AllocatePer100Checked([]CategorySpend{{CategoryID: "x", Amount: math.MaxInt64}}, 1, math.MaxInt64, 1, 2)
+		if err == nil || !errors.Is(err, money.ErrOverflow) {
+			t.Fatalf("got err=%v, want money.ErrOverflow", err)
+		}
+	})
+	t.Run("no income returns empty", func(t *testing.T) {
+		cats, _, hasSav, err := AllocatePer100Checked([]CategorySpend{{CategoryID: "a", Amount: 100}}, 0, 100, 10, 2)
+		if err != nil || hasSav || len(cats) != 0 {
+			t.Fatalf("got cats=%v hasSav=%v err=%v", cats, hasSav, err)
+		}
+	})
+}
+
 func TestTrimTargets(t *testing.T) {
 	trends := []CategoryTrend{
 		// Creeping: sorted [90 100 100 110 150 150 180] → median 110; recent avg

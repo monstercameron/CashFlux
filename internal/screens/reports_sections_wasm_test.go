@@ -351,13 +351,120 @@ func TestReportsMoneyFlowUsesCheckedPer100AndDisclosesOverflow(t *testing.T) {
 	props := reportMoneyFlowProps{Context: reportSectionContext{Base: "USD", Accent: "#2e8b57"}, Flow: reports.PeriodFlow{Income: math.MaxInt64, Expense: 1}}
 	f.Render(ui.CreateElement(reportMoneyFlowSection, props))
 	table := byTestID(f, "table", "rpta-per100")
-	if table == nil || !strings.Contains(table.Text(), "$99.90") {
-		t.Fatalf("large valid savings share wrapped: %v", table)
+	if table == nil || !strings.Contains(table.Text(), "$100.00") {
+		t.Fatalf("large valid savings share wrapped or truncated: %v", table)
 	}
+	// Euro household: no hardcoded dollar sign, and shares sum to €100.00.
+	props.Context.Base = "EUR"
+	props.Flow = reports.PeriodFlow{Income: 30000, Expense: 20000}
+	props.Spending = []reports.CategorySpend{
+		{CategoryID: "a", Amount: 10000},
+		{CategoryID: "b", Amount: 10000},
+	}
+	props.Names = map[string]string{"a": "Rent", "b": "Food"}
+	f.Rerender(ui.CreateElement(reportMoneyFlowSection, props))
+	if strings.Contains(f.Text(), "$") {
+		t.Fatalf("euro money flow leaked dollar sign: %s", f.Text())
+	}
+	if !strings.Contains(f.Text(), "Where each €100 of income went") || !strings.Contains(f.Text(), "/€100") {
+		t.Fatalf("euro money flow missing euro heading/column: %s", f.Text())
+	}
+	table = byTestID(f, "table", "rpta-per100")
+	if table == nil || !strings.Contains(table.Text(), "€33.40") || !strings.Contains(table.Text(), "€33.30") {
+		t.Fatalf("euro per-100 did not distribute rounding to 100.00: %v", table)
+	}
+	props.Context.Base = "USD"
 	props.Flow = reports.PeriodFlow{Income: 1, Expense: math.MaxInt64}
 	props.Spending = []reports.CategorySpend{{CategoryID: "expense", Amount: math.MaxInt64}}
 	f.Rerender(ui.CreateElement(reportMoneyFlowSection, props))
 	if byTestID(f, "p", "rpta-per100-unavailable") == nil || byTestID(f, "table", "rpta-per100") != nil {
 		t.Fatal("unrepresentable per-100 share looked like a valid empty table")
+	}
+}
+
+func TestReportsDrillCarriesPeriodRollupScopeAndCharges(t *testing.T) {
+	from := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
+	to := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
+	accounts := []domain.Account{
+		{ID: "a-1", Name: "One", Institution: "Bank"},
+		{ID: "a-2", Name: "Two", Institution: "Bank"},
+		{ID: "a-3", Name: "Three", Institution: "Other"},
+	}
+	sc := scope.ReportScope{Institutions: []string{"Bank"}}
+	f := buildReportDrillFilter(rptaDrillProps{From: from, To: to, ChargesOnly: true}, accounts, sc)
+	if f.From != "2026-03-01" || f.To != "2026-05-31" {
+		t.Fatalf("window = %s..%s, want 2026-03-01..2026-05-31", f.From, f.To)
+	}
+	if f.Accounts != "a-1,a-2" || f.Account != "" {
+		t.Fatalf("accounts = %q (account=%q), want a-1,a-2", f.Accounts, f.Account)
+	}
+	if !f.ChargesOnly || f.Flow != "" {
+		t.Fatalf("charges=%v flow=%q, want ChargesOnly=true and Flow empty", f.ChargesOnly, f.Flow)
+	}
+	uncat := buildReportDrillFilter(rptaDrillProps{From: from, To: to, Uncategorized: true, ExpenseOnly: true}, accounts, sc)
+	if !uncat.Uncategorized || uncat.Flow != "out" || uncat.Accounts != "a-1,a-2" {
+		t.Fatalf("uncategorized drill = %+v", uncat)
+	}
+}
+
+func TestReportsCategoryDrillCarriesPeriodRollupAndScope(t *testing.T) {
+	fx, app := renderLazyReport(t)
+	acct2 := app.Accounts()[0]
+	acct2.ID = "a-2"
+	acct2.Name = "Second"
+	if err := app.PutAccount(acct2); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.PutCategory(domain.Category{ID: "c-parent", Name: "Food", Kind: domain.KindExpense}); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.PutCategory(domain.Category{ID: "c-child", Name: "Dining", Kind: domain.KindExpense, ParentID: "c-parent"}); err != nil {
+		t.Fatal(err)
+	}
+	uistate.SetReportScope(scope.ReportScope{AccountIDs: []string{"a-check", "a-2"}})
+	from := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	to := time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC)
+	rows := []reports.CategorySpend{
+		{CategoryID: "c-parent", Amount: 10000},
+		{CategoryID: "c-child", Amount: 5000},
+	}
+	cats := app.Categories()
+	review, err := reportview.BuildCategoryReview(rows, nil, cats, true, 3, 15000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := map[string]string{"c-parent": "Food", "c-child": "Dining"}
+	props := reportCategoriesProps{
+		Context: reportSectionContext{Base: "USD", Language: "en", Accent: "#abc", From: from, To: to},
+		Review:  review,
+		Names:   names,
+		Rollup:  true,
+		Actions: &reportSectionActions{},
+	}
+	fx.Rerender(ui.CreateElement(reportCategoriesSection, props))
+	var foodBtn *render.QueryNode
+	for _, btn := range fx.AllByTag("button") {
+		if strings.Contains(btn.Text(), "Food") {
+			foodBtn = btn
+			break
+		}
+	}
+	if foodBtn == nil {
+		t.Fatal("missing Food drill button")
+	}
+	foodBtn.Click()
+	fx.Stabilize()
+	got := uistate.CurrentTxFilter()
+	if got.From != "2026-01-01" || got.To != "2026-03-31" {
+		t.Fatalf("category drill dates = %s..%s, want 2026-01-01..2026-03-31", got.From, got.To)
+	}
+	if got.Categories != "c-child,c-parent" {
+		t.Fatalf("category drill Categories = %q, want c-child,c-parent", got.Categories)
+	}
+	if got.Accounts != "a-2,a-check" {
+		t.Fatalf("category drill Accounts = %q, want a-2,a-check", got.Accounts)
+	}
+	if got.Flow != "out" {
+		t.Fatalf("category drill Flow = %q, want out", got.Flow)
 	}
 }

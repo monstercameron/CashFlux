@@ -185,6 +185,8 @@ func (p Presentation) FilterChipLabel(af txnfilter.ActiveFilter, names Indexes, 
 		return p.Text("transactions.chipFlowOut")
 	case txnfilter.FieldUncategorized:
 		return p.Text("transactions.chipUncategorized")
+	case txnfilter.FieldChargesOnly:
+		return p.Text("transactions.chipChargesOnly")
 	case txnfilter.FieldCustom:
 		return p.Text("transactions.chipCustom", customLabel, af.Value)
 	}

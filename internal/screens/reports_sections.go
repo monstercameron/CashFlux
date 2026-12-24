@@ -127,8 +127,18 @@ func reportMoneyFlowSection(p reportMoneyFlowProps) ui.Node {
 	incomeRows, rows, flow := p.Income, p.Spending, p.Flow
 	nameOf, fmtMinor := p.Context.categoryName(p.Names), p.Context.formatMinor
 	decimals, accent := currency.Decimals(base), p.Context.Accent
-	per100, per100Err := reports.Per100Checked(rows, flow.Income, 10)
-	// ── 02 · The flow of money (in-house smooth-ribbon sankey + per-$100). ───
+	sym := currency.Symbol(base)
+	formatPer100 := func(whole, tenths int64) string {
+		if decimals == 0 {
+			return fmt.Sprintf("%s%d", sym, whole)
+		}
+		if decimals == 1 {
+			return fmt.Sprintf("%s%d.%d", sym, whole, tenths)
+		}
+		return fmt.Sprintf("%s%d.%d0", sym, whole, tenths)
+	}
+	per100, savingsPer100, hasSavings, per100Err := reports.AllocatePer100Checked(rows, flow.Income, flow.Expense, 10, decimals)
+	// ── 02 · The flow of money (in-house smooth-ribbon sankey + per-100). ───
 	sankeyFactor := int64(1)
 	for i := 0; i < decimals; i++ {
 		sankeyFactor *= 10
@@ -152,20 +162,19 @@ func reportMoneyFlowSection(p reportMoneyFlowProps) ui.Node {
 		}
 		per100Rows = append(per100Rows, Tr(
 			Td(css.Class("rpta-td-name"), per100Dot(flowColors.of(label)), label),
-			Td(css.Class("rpta-td-num"), fmt.Sprintf("$%d.%d0", p.Per100, p.Tenths)),
+			Td(css.Class("rpta-td-num"), formatPer100(p.Per100, p.Tenths)),
 			Td(css.Class("rpta-td-num", "rpta-muted"), fmtMinor(p.AmountMinor)),
 		))
 	}
-	whole, tenths, hasSavings, savingsErr := reports.PositiveSavingsPer100(flow.Income, flow.Expense)
-	if hasSavings && savingsErr == nil {
+	if hasSavings && per100Err == nil {
 		per100Rows = append(per100Rows, Tr(css.Class("rpta-tr-kept"),
 			Td(css.Class("rpta-td-name"), per100Dot("#4ea777"), uistate.T("rpta.nodeSavings")),
-			Td(css.Class("rpta-td-num"), fmt.Sprintf("$%d.%d0", whole, tenths)),
-			Td(css.Class("rpta-td-num", "rpta-muted"), fmtMinor(flow.Net()))))
+			Td(css.Class("rpta-td-num"), formatPer100(savingsPer100.Per100, savingsPer100.Tenths)),
+			Td(css.Class("rpta-td-num", "rpta-muted"), fmtMinor(savingsPer100.AmountMinor))))
 	}
 	var per100Table ui.Node = Table(css.Class("rpta-table", "rpta-per100"), Attr("data-testid", "rpta-per100"),
-		Thead(Tr(Th(uistate.T("rpta.per100Where")), Th("/$100"), Th(uistate.T("rpta.per100Year")))), Tbody(per100Rows))
-	if per100Err != nil || savingsErr != nil {
+		Thead(Tr(Th(uistate.T("rpta.per100Where")), Th("/"+sym+"100"), Th(uistate.T("rpta.per100Year")))), Tbody(per100Rows))
+	if per100Err != nil {
 		per100Table = P(css.Class("rpta-muted"), Attr("role", "status"), Attr("data-testid", "rpta-per100-unavailable"), uistate.T("rpta.activityIncomplete"))
 	}
 
@@ -176,9 +185,9 @@ func reportMoneyFlowSection(p reportMoneyFlowProps) ui.Node {
 	if len(rows) > 0 {
 		askFlow += fmt.Sprintf("; biggest category %s at %s", nameOf(rows[0].CategoryID), fmtMinor(absMinor(rows[0].Amount)))
 	}
-	return rptaSection("rpta-02", "02", uistate.T("reports.moneyFlow"), "up", uistate.T("rpta.secFlowSub"), askFlow, Fragment(
+	return rptaSection("rpta-02", "02", uistate.T("reports.moneyFlow"), "up", uistate.T("rpta.secFlowSub", sym), askFlow, Fragment(
 		If(len(moneyFlows) > 1, Div(css.Class("rpta-inset-card", "rpta-sankey"),
-			rptaMoneyFlowSVG(moneyFlows, flowColors, flow.Income, fmtMinor, sankeyFactor, currency.Symbol(base)),
+			rptaMoneyFlowSVG(moneyFlows, flowColors, flow.Income, fmtMinor, sankeyFactor, sym),
 			Div(css.Class("rpta-flow-key"),
 				Span(css.Class("rpta-flow-key-item"), Span(css.Class("rpta-flow-dot"), Style(map[string]string{"background": rptaSrcPalette[0]})), uistate.T("rpta.keySources")),
 				Span(css.Class("rpta-flow-key-item"), Span(css.Class("rpta-flow-dot"), Style(map[string]string{"background": accent})), uistate.T("rpta.nodeIncome")),
@@ -187,7 +196,7 @@ func reportMoneyFlowSection(p reportMoneyFlowProps) ui.Node {
 				Span(css.Class("rpta-flow-key-note"), uistate.T("rpta.keyWidth")),
 			))),
 		Div(css.Class("rpta-inset-card", "rpta-flow-side"),
-			rptaSub(uistate.T("rpta.per100Head"),
+			rptaSub(uistate.T("rpta.per100Head", sym),
 				ui.CreateElement(rptaDrill, rptaDrillProps{Label: uistate.T("reports.viewTransactions"), TestID: "moneyflow-drill", From: as, To: ae})),
 			Div(css.Class("rpta-table-wrap"), per100Table),
 		),
@@ -487,8 +496,26 @@ func reportCategoriesSection(p reportCategoriesProps) ui.Node {
 	catName, nameOf, fmtMinor := p.Names, p.Context.categoryName(p.Names), p.Context.formatMinor
 	nav := router.UseNavigate()
 	txFilterAtom := uistate.UseTxFilter()
+	reportScope := uistate.UseReportScope().Get()
 	drillCategory := func(categoryID string) {
-		f := uistate.TxFilter{Category: categoryID}.Normalize()
+		dp := rptaDrillProps{From: as, To: ae, ExpenseOnly: true}
+		if categoryID == "" {
+			dp.Uncategorized = true
+		} else if p.Rollup {
+			set := drillCategorySet([]string{categoryID})
+			if strings.Contains(set, ",") {
+				dp.Categories = set
+			} else {
+				dp.Category = categoryID
+			}
+		} else {
+			dp.Category = categoryID
+		}
+		var accounts []domain.Account
+		if app := appstate.Default; app != nil {
+			accounts = app.Accounts()
+		}
+		f := buildReportDrillFilter(dp, accounts, reportScope)
 		txFilterAtom.Set(f)
 		uistate.PersistTxFilter(f)
 		nav.Navigate(uistate.RoutePath("/transactions"))

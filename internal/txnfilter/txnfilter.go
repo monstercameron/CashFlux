@@ -16,6 +16,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/lookback"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -155,6 +156,9 @@ type Criteria struct {
 	// Uncategorized, when true, keeps only non-transfer transactions with no
 	// category — the "needs categorizing" quick-filter preset (TXC-3).
 	Uncategorized bool `json:"uncategorized,omitempty"`
+	// ChargesOnly, when true, keeps only countable expense transactions that
+	// lookback.ChargeOf classifies as a bank/card fee or interest charge.
+	ChargesOnly bool `json:"chargesOnly,omitempty"`
 	// HideAdjustments visually excludes balance adjustments and reconciliation
 	// checkpoints from the ledger/calendar view without modifying underlying balances.
 	HideAdjustments bool `json:"hideAdjustments,omitempty"`
@@ -373,8 +377,10 @@ const (
 	FieldAmountMin FilterField = "amountMin"
 	// FieldUncategorized is the "no category yet" quick filter (TXC-3).
 	FieldUncategorized FilterField = "uncategorized"
-	FieldAmountMax     FilterField = "amountMax"
-	FieldCustom        FilterField = "custom"
+	// FieldChargesOnly restricts to bank/card fee and interest expenses.
+	FieldChargesOnly FilterField = "charges"
+	FieldAmountMax   FilterField = "amountMax"
+	FieldCustom      FilterField = "custom"
 )
 
 // ActiveFilter describes one engaged criterion. PageFilters returns these for
@@ -414,6 +420,9 @@ func (c Criteria) PageFilters() []ActiveFilter {
 	}
 	if c.Uncategorized {
 		out = append(out, ActiveFilter{Field: FieldUncategorized, Value: "1"})
+	}
+	if c.ChargesOnly {
+		out = append(out, ActiveFilter{Field: FieldChargesOnly, Value: "1"})
 	}
 	if c.CustomKey != "" && c.CustomVal != "" {
 		out = append(out, ActiveFilter{Field: FieldCustom, Value: c.CustomVal})
@@ -488,6 +497,8 @@ func (c Criteria) Without(f FilterField) Criteria {
 		c.Flow = ""
 	case FieldUncategorized:
 		c.Uncategorized = false
+	case FieldChargesOnly:
+		c.ChargesOnly = false
 	case FieldCustom:
 		c.CustomKey, c.CustomVal = "", ""
 	}
@@ -924,6 +935,9 @@ func (f compiledCriteria) matches(t domain.Transaction) bool {
 		return false
 	}
 	if c.Uncategorized && (!hasUncategorizedCategory(t) || t.IsTransfer() || !t.CountsInReports()) {
+		return false
+	}
+	if c.ChargesOnly && (!t.IsExpense() || !t.CountsInReports() || lookback.ChargeOf(t.Desc, t.Payee, labels.Category[t.CategoryID]) == lookback.NoCharge) {
 		return false
 	}
 	if (c.Members != "" || c.Member != "") && !f.matchesMembers(t) {
