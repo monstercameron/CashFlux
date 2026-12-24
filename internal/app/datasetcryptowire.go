@@ -309,6 +309,18 @@ func prepareSecureLockTransition(passcode string, config applock.Config, discard
 }
 
 func commitSecureLockTransition(t *secureLockTransition, journal string) error {
+	// Verify the causal journal chain for the expected household generation
+	// before changing the keyring wrap. Only verified-chain keys are tombstoned;
+	// unchained/orphaned records stay untouched to trigger boot recovery.
+	_, chainKeys, chainExpected, err := verifiedChainForReplacement(t.Expected[datasetGenKey], recordWorkspace())
+	if err != nil {
+		return err
+	}
+	for key, val := range chainExpected {
+		if prev, ok := t.Expected[key]; ok && prev != val {
+			return atrest.ErrRecordChanged
+		}
+	}
 	state := browserstore.SecureKeyState()
 	if state == nil {
 		return atrest.ErrRecoveryRequired
@@ -327,11 +339,7 @@ func commitSecureLockTransition(t *secureLockTransition, journal string) error {
 		}
 	}
 	values, expected := t.Finish(journal)
-	// The household is written whole. A change saved since it was prepared has moved the head, which stops
-	// this. After FinishAround, which leaves the household as it is, these records would have to stay.
-	for _, key := range changeRecords(recordWorkspace()) {
-		values[key] = ""
-	}
+	applyVerifiedChainTombstones(values, expected, chainKeys, chainExpected)
 	if err := awaitSecureAction(func(done func(error)) { browserstore.SetSecureBatch(values, expected, done) }); err != nil {
 		return err
 	}

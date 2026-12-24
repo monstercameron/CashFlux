@@ -17,7 +17,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/browserstore"
 	"github.com/monstercameron/CashFlux/internal/id"
-	"github.com/monstercameron/CashFlux/internal/saved"
 	"github.com/monstercameron/CashFlux/internal/store"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 	"github.com/monstercameron/CashFlux/internal/workspace"
@@ -64,33 +63,6 @@ func lsGet(key string) string { return browserstore.GetString(key) }
 func lsSet(key, val string)   { browserstore.Set(key, val) }
 func lsRemove(key string)     { browserstore.Remove(key) }
 func reloadPage()             { js.Global().Get("location").Call("reload") }
-
-func clearSupersededWorkspaceRecords(values map[string]string, wsIDs ...string) {
-	prefixes := make([]string, 0, len(wsIDs))
-	for _, wsID := range wsIDs {
-		if wsID == "" {
-			continue
-		}
-		prefixes = append(prefixes, saved.WorkspacePrefix(wsID))
-	}
-	for _, key := range supersededWorkspaceRecordKeys(browserstore.Keys(), prefixes...) {
-		values[key] = ""
-	}
-}
-
-// changeRecords returns the keys of the changes that are saved beside the last whole household of a
-// workspace. Whoever writes that household again, with those changes in it, clears them in the same step.
-// Left behind, they belong to nothing, and the next start would say that saved data cannot be read. What is
-// saved after this was called stays: it is not in the household, and the next whole save clears it.
-func changeRecords(workspaceID string) []string {
-	var left []string
-	for _, key := range supersededWorkspaceRecordKeys(browserstore.Keys(), saved.WorkspacePrefix(workspaceID)) {
-		if browserstore.GetString(key) != "" {
-			left = append(left, key)
-		}
-	}
-	return left
-}
 
 // replaceWorkspace puts a bundle in the place of the open workspace and reloads. others are the
 // bundles of workspaces that are not open; a nil one deletes it. superseded are the workspaces whose
@@ -146,18 +118,48 @@ func commitThenReload(values map[string]string, superseded ...string) {
 			if timer != nil {
 				timer.Stop()
 			}
-			clearSupersededWorkspaceRecords(values, superseded...)
-			batch, expected := prepareWorkspaceCommit(values, readDatasetGen())
-			browserstore.SetSecureBatch(batch, expected, func(err error) {
-				if err != nil {
-					abort(err)
+			if _, replaces := values[datasetStoreKey]; !replaces {
+				batch, expected := prepareWorkspaceCommit(values, readDatasetGen())
+				browserstore.SetSecureBatch(batch, expected, func(err error) {
+					if err != nil {
+						abort(err)
+						return
+					}
+					if generation, ok := batch[datasetGenKey]; ok {
+						datasetMyGen = generation
+					}
+					reloadPage()
+				})
+				return
+			}
+			// Replacing the dataset checkpoint must clear ONLY verified journal
+			// records in the same storage transaction. Reading the coherent
+			// snapshot awaits IndexedDB, so run off any browser event callback.
+			copied := make(map[string]string, len(values))
+			for k, v := range values {
+				copied[k] = v
+			}
+			generation := readDatasetGen()
+			ws := recordWorkspace()
+			go func() {
+				_, chainKeys, chainExpected, snapErr := verifiedChainForReplacement(generation, ws)
+				if snapErr != nil {
+					abort(snapErr)
 					return
 				}
-				if generation, ok := batch[datasetGenKey]; ok {
-					datasetMyGen = generation
-				}
-				reloadPage()
-			})
+				batch, expected := prepareWorkspaceCommit(copied, generation)
+				applyVerifiedChainTombstones(batch, expected, chainKeys, chainExpected)
+				browserstore.SetSecureBatch(batch, expected, func(err error) {
+					if err != nil {
+						abort(err)
+						return
+					}
+					if nextGen, ok := batch[datasetGenKey]; ok {
+						datasetMyGen = nextGen
+					}
+					reloadPage()
+				})
+			}()
 		})
 	}
 	if onAutosaveIdle != nil {
@@ -263,13 +265,20 @@ func applyStartupWorkspace() {
 		workspacesKey:         string(nextRaw),
 		targetKey:             targetRaw,
 	}
-	clearSupersededWorkspaceRecords(values, r.ActiveID, target)
 	expected := map[string]string{
 		datasetGenKey:         generation,
 		workspacesKey:         registryRaw,
 		targetKey:             targetRaw,
 		wsBlobKey(r.ActiveID): lsGet(wsBlobKey(r.ActiveID)),
 	}
+	_, chainKeys, chainExpected, snapErr := verifiedChainForReplacement(generation, r.ActiveID)
+	if snapErr != nil {
+		if app := appstate.Default; app != nil {
+			app.Log().Error("startup workspace could not verify journal; current workspace was kept", "err", snapErr)
+		}
+		return
+	}
+	applyVerifiedChainTombstones(values, expected, chainKeys, chainExpected)
 	if err := applyBundle(bundle, values, expected); err != nil {
 		if app := appstate.Default; app != nil {
 			app.Log().Error("startup workspace could not be committed; current workspace was kept", "err", err)

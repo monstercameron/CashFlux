@@ -2187,50 +2187,62 @@ func saveSyncedDatasetThen(workspaceID string, dataset []byte, meta syncMeta, do
 		}
 		ownerRaw = string(encoded)
 	}
-	old := changeRecords(workspaceID)
 	var attempt func(string, int)
 	attempt = func(generation string, retries int) {
-		updates := map[string]string{datasetStoreKey: string(payload), syncMetaKey(workspaceID): string(data)}
-		if ownerRaw != "" {
-			updates[datasetOwnerKey] = ownerRaw
-		}
-		for _, key := range old {
-			updates[key] = ""
-		}
-		values, expected := prepareWorkspaceCommit(updates, generation)
-		browserstore.SetSecureBatch(values, expected, func(err error) {
-			if err != nil {
-				// An autosave already in flight when the pull began may own the
-				// generation that won this CAS. Retry only when this same page
-				// adopted that generation; a different tab's write stays foreign.
-				if errors.Is(err, atrest.ErrRecordChanged) && retries < 3 && appstate.Default == app && activeWorkspaceID() == workspaceID && signedInUserID() == meta.Owner && datasetMyGen != generation && datasetMyGen == readDatasetGen() {
+		go func() {
+			_, chainKeys, chainExpected, snapErr := verifiedChainForReplacement(generation, workspaceID)
+			if snapErr != nil {
+				if errors.Is(snapErr, atrest.ErrRecordChanged) && retries < 3 && appstate.Default == app && activeWorkspaceID() == workspaceID && signedInUserID() == meta.Owner && datasetMyGen != generation && datasetMyGen == readDatasetGen() {
 					attempt(datasetMyGen, retries+1)
 					return
 				}
 				syncApplyPaused = false
-				logSyncError("backend sync local replacement failed", err)
+				logSyncError("backend sync local replacement failed", snapErr)
 				message := uistate.T("sync.localReplacementFailed")
 				setSyncStatus(syncStatus{State: "error", Message: message})
 				markHostedHydrationError(message)
 				return
 			}
-			datasetMyGen = values[datasetGenKey]
-			hadLocalDataset = true
-			if appstate.Default == app && activeWorkspaceID() == workspaceID {
-				hydratedRecordApp = app
-				hydratedRecordCursor, _ = app.Store().ChangeCursor()
-				hydratedRecordRevision = app.Rev()
-				if ownerRaw != "" {
-					lastAcceptedOwnerClaim = acceptedOwnerClaim{app: app, workspace: workspaceID, value: ownerRaw}
+			updates := map[string]string{datasetStoreKey: string(payload), syncMetaKey(workspaceID): string(data)}
+			if ownerRaw != "" {
+				updates[datasetOwnerKey] = ownerRaw
+			}
+			values, expected := prepareWorkspaceCommit(updates, generation)
+			applyVerifiedChainTombstones(values, expected, chainKeys, chainExpected)
+			browserstore.SetSecureBatch(values, expected, func(err error) {
+				if err != nil {
+					// An autosave already in flight when the pull began may own the
+					// generation that won this CAS. Retry only when this same page
+					// adopted that generation; a different tab's write stays foreign.
+					if errors.Is(err, atrest.ErrRecordChanged) && retries < 3 && appstate.Default == app && activeWorkspaceID() == workspaceID && signedInUserID() == meta.Owner && datasetMyGen != generation && datasetMyGen == readDatasetGen() {
+						attempt(datasetMyGen, retries+1)
+						return
+					}
+					syncApplyPaused = false
+					logSyncError("backend sync local replacement failed", err)
+					message := uistate.T("sync.localReplacementFailed")
+					setSyncStatus(syncStatus{State: "error", Message: message})
+					markHostedHydrationError(message)
+					return
 				}
-			}
-			syncApplyPaused = false
-			noteSyncActivity()
-			setSyncStatus(syncStatus{State: "synced", Pending: pendingSyncCount(), LastSyncedAt: time.Now().UTC().Format(time.RFC3339Nano)})
-			if done != nil {
-				done()
-			}
-		})
+				datasetMyGen = values[datasetGenKey]
+				hadLocalDataset = true
+				if appstate.Default == app && activeWorkspaceID() == workspaceID {
+					hydratedRecordApp = app
+					hydratedRecordCursor, _ = app.Store().ChangeCursor()
+					hydratedRecordRevision = app.Rev()
+					if ownerRaw != "" {
+						lastAcceptedOwnerClaim = acceptedOwnerClaim{app: app, workspace: workspaceID, value: ownerRaw}
+					}
+				}
+				syncApplyPaused = false
+				noteSyncActivity()
+				setSyncStatus(syncStatus{State: "synced", Pending: pendingSyncCount(), LastSyncedAt: time.Now().UTC().Format(time.RFC3339Nano)})
+				if done != nil {
+					done()
+				}
+			})
+		}()
 	}
 	attempt(datasetMyGen, 0)
 }

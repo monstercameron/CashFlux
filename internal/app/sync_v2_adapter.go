@@ -349,9 +349,6 @@ func (a v2LocalDatasetAdapter) ApplyRemoteSnapshot(snapshotJSON []byte) error {
 // cryptobox.Envelope) so subsequent incremental record autosaves chain cleanly
 // without requiring a page reload.
 func commitLiveAppliedCheckpoint(app *appstate.App, scope conflictcheckpoint.Scope) error {
-	// Taken before the export: what is written while this saves is not part of it, and has to be
-	// saved again.
-	old := changeRecords(scope.WorkspaceID)
 	cursor, err := app.Store().ChangeCursor()
 	if err != nil {
 		return err
@@ -370,6 +367,15 @@ func commitLiveAppliedCheckpoint(app *appstate.App, scope conflictcheckpoint.Sco
 	var lastErr error
 	generation := datasetMyGen
 	for retries := 0; retries < 3; retries++ {
+		_, chainKeys, chainExpected, snapErr := verifiedChainForReplacement(generation, scope.WorkspaceID)
+		if snapErr != nil {
+			lastErr = snapErr
+			if errors.Is(snapErr, atrest.ErrRecordChanged) && datasetMyGen != generation && datasetMyGen == readDatasetGen() {
+				generation = datasetMyGen
+				continue
+			}
+			break
+		}
 		nextGen := id.New()
 		checkpoint := encodeRecordCheckpointGeneration(data, nextGen)
 		updates := map[string]string{
@@ -380,11 +386,9 @@ func commitLiveAppliedCheckpoint(app *appstate.App, scope conflictcheckpoint.Sco
 		if ownerRaw != "" {
 			updates[datasetOwnerKey] = ownerRaw
 		}
-		for _, key := range old {
-			updates[key] = ""
-		}
 		values, expected := prepareWorkspaceCommit(updates, generation)
 		values[datasetGenKey] = nextGen
+		applyVerifiedChainTombstones(values, expected, chainKeys, chainExpected)
 		done := make(chan error, 1)
 		browserstore.SetSecureBatch(values, expected, func(err error) { done <- err })
 		err := <-done

@@ -5,6 +5,7 @@
 package app
 
 import (
+	"github.com/monstercameron/CashFlux/internal/browserstore"
 	"github.com/monstercameron/CashFlux/internal/saved"
 	"github.com/monstercameron/CashFlux/internal/store"
 )
@@ -39,4 +40,14 @@ func journalKeysFromHead(head datasetRecordHead, workspace string, read func(str
 
 func portableDatasetFromRecords(checkpoint string, records []store.RecordChange) (string, error) {
 	return saved.Portable(checkpoint, records)
+}
+
+func changeRecords(workspaceID string) []string {
+	var left []string
+	for _, key := range supersededWorkspaceRecordKeys(browserstore.Keys(), saved.WorkspacePrefix(workspaceID)) {
+		if browserstore.GetString(key) != "" {
+			left = append(left, key)
+		}
+	}
+	return left
 }

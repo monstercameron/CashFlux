@@ -171,8 +171,13 @@ func TestAFailedReplacementLeavesTheHouseholdSaving(t *testing.T) {
 			before := replaceable()
 			failed := solp23FailPut(t, workspacesKey) // and not just the next write, which another timer can make
 			replacing(t)[name]()
+			// commitThenReload verifies the journal chain off the callback stack
+			// before queueing SetSecureBatch, so wait for the failure notice.
+			deadline := time.Now().Add(15 * time.Second)
+			for (!*failed || fixture.notice.Get().Text == "") && time.Now().Before(deadline) {
+				time.Sleep(10 * time.Millisecond)
+			}
 			browserstore.Barrier()
-			time.Sleep(50 * time.Millisecond) // the answer to the page comes after the write
 			if !*failed {
 				t.Fatal("the write did not fail")
 			}
