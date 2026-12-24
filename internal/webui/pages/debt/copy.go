@@ -131,7 +131,7 @@ var pageCopy = i18n.Catalog{
 		"web.debt.how":          "How this is worked out",
 		"web.debt.how.same":     "The same amount goes to your debts every month: all minimums and the extra. When a debt is gone, its share goes to the next one.",
 		"web.debt.how.now":      "Rates and minimums stay as they are today, and nothing new is bought on the cards. New purchases make it take longer.",
-		"web.debt.how.order":    "Highest rate first costs the least interest. Smallest debt first clears single debts sooner.",
+		"web.debt.how.order":    "Highest rate first costs the least interest, unless the two are so close that rounding to whole cents decides. Smallest debt first usually clears a debt sooner.",
 		"web.debt.how.minimums": "\"Only the minimums\" means that each debt is paid by itself, with today's minimum until it is gone.",
 
 		"web.debt.span.both": "{years} and {months}",
