@@ -94,6 +94,24 @@ func TestTheListOfImports(t *testing.T) {
 	}
 }
 
+// Regression test for #857: both Open and Done lists place newer imports first
+// even when the newer import has a lexicographically larger ID.
+func TestImportsListPlacesNewestFirstRegardlessOfID(t *testing.T) {
+	h := newHome(t)
+	h.with("alpha", "checking", june)
+	h.read("a-open", "savings", "06/13/2026,GIFT,5.00\n")
+	h.Clock.Set(on(time.July, 2))
+	h.with("zeta", "card", "06/13/2026,SHOP,-5.00\n")
+	h.read("z-open", "savings", "06/14/2026,GIFT,6.00\n")
+	p := h.page(View{})
+	if len(p.Done) != 2 || p.Done[0].ID != "zeta" || p.Done[1].ID != "alpha" {
+		t.Fatalf("Done order = %+v, want [zeta alpha]", p.Done)
+	}
+	if len(p.Open) != 2 || p.Open[0].ID != "z-open" || p.Open[1].ID != "a-open" {
+		t.Fatalf("Open order = %+v, want [z-open a-open]", p.Open)
+	}
+}
+
 func usd(minor int64) *money.Money { m := money.New(minor, "USD"); return &m }
 
 func TestTheLinesAreComparedWithTheStatement(t *testing.T) {
