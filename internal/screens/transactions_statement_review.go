@@ -139,9 +139,9 @@ func StatementReviewSheet(_ struct{}) ui.Node {
 		OnClose: closeSheet,
 		Body: Div(css.Class(tw.FlexCol, tw.Gap4),
 			If(hasExplicitWindow, P(css.Class(tw.FontSM, tw.TextDim), Attr("data-testid", "statement-review-window"),
-				fmt.Sprintf("Statement period: %s – %s", dateutil.FormatDate(rev.StatementStart), dateutil.FormatDate(rev.StatementEnd)))),
+				uistate.T("importux.stmtReviewPeriod", dateutil.FormatDate(rev.StatementStart), dateutil.FormatDate(rev.StatementEnd)))),
 			If(!rev.FirstDate.IsZero(), P(css.Class(tw.FontSM, tw.TextDim), Attr("data-testid", "statement-review-txn-range"),
-				fmt.Sprintf("Imported transactions: %s – %s", dateutil.FormatDate(rev.FirstDate), dateutil.FormatDate(rev.LastDate)))),
+				uistate.T("importux.stmtReviewImportedRange", dateutil.FormatDate(rev.FirstDate), dateutil.FormatDate(rev.LastDate)))),
 			P(css.Class(tw.FontMD, tw.FontMedium), Attr("data-testid", "statement-review-progress"), progressText),
 			uiw.KeyValue(uiw.KeyValueProps{
 				Facts: []uiw.KeyValueFact{

@@ -44,11 +44,12 @@ type budgetOverageExplainProps struct {
 func budgetOverageExplainPanel(props budgetOverageExplainProps) ui.Node {
 	openAtom := useBudgetOverageExplainOpen()
 	openBudgetOverageExplainFn = func() { openAtom.Set(true) }
+	nav := router.UseNavigate()
+	vw := uistate.UsePeriod().Get()
+	txFilter := uistate.UseTxFilter()
 	if !openAtom.Get() {
 		return Fragment()
 	}
-	nav := router.UseNavigate()
-	vw := uistate.UsePeriod().Get()
 	from, to := vw.Range()
 	fromISO := dateutil.FormatDate(from)
 	toISO := dateutil.FormatDate(to.AddDate(0, 0, -1))
@@ -71,7 +72,6 @@ func budgetOverageExplainPanel(props budgetOverageExplainProps) ui.Node {
 	}
 	closePanel := func() { openAtom.Set(false) }
 
-	txFilter := uistate.UseTxFilter()
 	drillItem := func(item budgetview.OverageContributor) {
 		f := txnfilter.Criteria{
 			From: fromISO,

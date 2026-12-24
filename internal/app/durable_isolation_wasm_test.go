@@ -16,16 +16,19 @@ func isolateDurableGlobals(t *testing.T) {
 	oldQuarantined, oldQuarantinePending := datasetQuarantined, quarantinePending
 	oldRaw, oldAvailable := quarantineRaw, quarantineAvailable
 	oldHosted := currentHostedHydration()
+	oldAutosaveIdle := onAutosaveIdle
 
 	suspendAutosave, syncApplyPaused, pendingEnvelopeRaw = false, false, ""
 	datasetQuarantined, quarantinePending = false, false
 	quarantineRaw, quarantineAvailable = "", false
 	setHostedHydration(hostedHydrationStatus{})
+	onAutosaveIdle = nil
 
 	t.Cleanup(func() {
 		suspendAutosave, syncApplyPaused, pendingEnvelopeRaw = oldSuspend, oldSync, oldPending
 		datasetQuarantined, quarantinePending = oldQuarantined, oldQuarantinePending
 		quarantineRaw, quarantineAvailable = oldRaw, oldAvailable
 		setHostedHydration(oldHosted)
+		onAutosaveIdle = oldAutosaveIdle
 	})
 }

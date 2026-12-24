@@ -115,29 +115,38 @@ func replaceWorkspace(open map[string]string, others map[string]map[string]strin
 		}
 		values[wsBlobKey(wsID)] = string(data)
 	}
-	clearSupersededWorkspaceRecords(values, superseded...)
-	commitThenReload(values)
+	commitThenReload(values, superseded...)
 }
 
 // commitThenReload saves all values at once and reloads the page with them. Until then the open
-// household is not saved, so that it cannot take their place. When they cannot be saved, nothing has
-// changed: the person is told, and the open household is saved as before (#651).
-func commitThenReload(values map[string]string) {
+// household is not saved, so that it cannot take their place. If an autosave from this tab is
+// already in flight, it finishes first so its generation update and any journal records it wrote
+// are accounted for before the atomic replacement runs. When the replacement cannot be saved,
+// nothing has changed: the person is told, and the open household is saved as before (#651).
+func commitThenReload(values map[string]string, superseded ...string) {
 	before := suspendAutosave
 	suspendAutosave = true
-	values, expected := prepareWorkspaceCommit(values, readDatasetGen())
-	browserstore.SetSecureBatch(values, expected, func(err error) {
-		if err != nil {
-			suspendAutosave = before
-			uistate.RequestPersist()
-			replacementFailed(err)
-			return
-		}
-		if generation, ok := values[datasetGenKey]; ok {
-			datasetMyGen = generation
-		}
-		reloadPage()
-	})
+	commit := func() {
+		clearSupersededWorkspaceRecords(values, superseded...)
+		batch, expected := prepareWorkspaceCommit(values, readDatasetGen())
+		browserstore.SetSecureBatch(batch, expected, func(err error) {
+			if err != nil {
+				suspendAutosave = before
+				uistate.RequestPersist()
+				replacementFailed(err)
+				return
+			}
+			if generation, ok := batch[datasetGenKey]; ok {
+				datasetMyGen = generation
+			}
+			reloadPage()
+		})
+	}
+	if onAutosaveIdle != nil {
+		onAutosaveIdle(commit)
+		return
+	}
+	commit()
 }
 
 func replacementFailed(err error) {

@@ -475,7 +475,7 @@ func rhyAgendaRow(props rhyAgendaRowProps) ui.Node {
 			}
 		}
 		if payRecurring(recurringkernel.Payment{ID: strings.TrimPrefix(it.AccountID, "recurring:"), Due: it.Date}) {
-			uistate.PostNotice("Marked "+it.Name+" ("+uistate.CurrentPrefs().FormatDate(it.Date)+") paid.", false)
+			uistate.PostNotice(uistate.T("recurring.markedPaidNotice", it.Name, uistate.CurrentPrefs().FormatDate(it.Date)), false)
 		}
 	}))
 	// The budget-fit chip is a CONTROL, not a caption: "this fits Groceries" is a

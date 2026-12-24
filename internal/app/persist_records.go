@@ -26,6 +26,12 @@ import (
 
 const datasetHeadKey = saved.HeadKey
 
+// onAutosaveIdle runs fn immediately when no dataset autosave is in flight, or
+// once the current in-flight autosave settles. Workspace replacement waits for
+// it (with suspendAutosave already set) so an in-flight autosave from this same
+// tab cannot advance cashflux:dataset:gen under commitThenReload's CAS check.
+var onAutosaveIdle func(func())
+
 // The form in which a household lies on the device is defined once, in internal/saved, for this app and
 // the new one. These are the parts of it that other files here use on their own.
 
@@ -131,6 +137,24 @@ func newRecordAutosave(app *appstate.App, commit func(map[string]string, map[str
 	forceVersion, savedForce := uint64(0), uint64(0)
 	inFlight := false
 	var waiters []durableWaiter
+	var idleWaiters []func()
+	drainIdle := func() {
+		if len(idleWaiters) == 0 {
+			return
+		}
+		pending := idleWaiters
+		idleWaiters = nil
+		for _, fn := range pending {
+			fn()
+		}
+	}
+	onAutosaveIdle = func(fn func()) {
+		if !inFlight || appstate.Default != app {
+			fn()
+			return
+		}
+		idleWaiters = append(idleWaiters, fn)
+	}
 	datasetMyGen = base.Generation
 	paused := datasetPersistencePaused
 	pausedErr := errors.New("saving is paused; keep this page open until recovery finishes")
@@ -165,6 +189,7 @@ func newRecordAutosave(app *appstate.App, commit func(map[string]string, map[str
 				inFlight = false
 				app.Log().Error("save could not finish", "err", recovered)
 				refuse(fmt.Errorf("protected saving could not finish: %v", recovered))
+				drainIdle()
 			}
 		}()
 		if inFlight {
@@ -249,19 +274,23 @@ func newRecordAutosave(app *appstate.App, commit func(map[string]string, map[str
 					inFlight = false
 					app.Log().Error("save could not finish", "err", recovered)
 					refuse(fmt.Errorf("protected saving could not finish: %v", recovered))
+					drainIdle()
 				}
 			}()
 			if appstate.Default != app || recordWorkspace() != workspace {
 				inFlight = false
 				refuse(errors.New("the workspace changed before saving could finish"))
+				drainIdle()
 				return
 			}
 			if paused() {
 				inFlight = false
 				if hostedHydrationRequired() && len(waiters) == 0 {
+					drainIdle()
 					return
 				}
 				refuse(pausedErr)
+				drainIdle()
 				return
 			}
 			captureUndoPoint()
@@ -271,6 +300,7 @@ func newRecordAutosave(app *appstate.App, commit func(map[string]string, map[str
 				inFlight = false
 				app.Log().Error("changes remain unsaved", "err", err)
 				completeWaiters(targetRevision, targetCursor, err)
+				drainIdle()
 			}
 			if err != nil {
 				fail(err)
@@ -280,6 +310,7 @@ func newRecordAutosave(app *appstate.App, commit func(map[string]string, map[str
 				savedRevision = targetRevision
 				inFlight = false
 				completeWaiters(targetRevision, targetCursor, nil)
+				drainIdle()
 				return
 			}
 			capture := func(from uint64) (changes []store.RecordChange, err error) {
@@ -334,6 +365,7 @@ func newRecordAutosave(app *appstate.App, commit func(map[string]string, map[str
 				publishDurableUndo(targetCursor)
 				inFlight = false
 				completeWaiters(targetRevision, targetCursor, nil)
+				drainIdle()
 				if app.Rev() != savedRevision || forceVersion != savedForce || len(waiters) > 0 {
 					save()
 				}
@@ -422,6 +454,7 @@ func newRecordAutosave(app *appstate.App, commit func(map[string]string, map[str
 				}
 				inFlight = false
 				completeWaiters(targetRevision, targetCursor, nil)
+				drainIdle()
 				// The legacy sync protocol still needs a portable full JSON snapshot.
 				// Assemble from committed records, never from newer live SQL rows.
 				if push != nil {

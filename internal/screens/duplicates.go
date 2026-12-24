@@ -530,10 +530,10 @@ func DuplicatesPanel(props duplicatesPanelProps) ui.Node {
 		if scopeDocID != "" {
 			return uiw.Card(uiw.CardProps{
 				Body: Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap2), Attr("data-testid", "duplicates-statement-empty"),
-					P(ClassStr("t-body "+tw.Fold(tw.FontMedium)), "No possible duplicates found in this statement."),
-					P(css.Class("t-caption", tw.TextDim), "Every row imported by this statement is distinct from existing ledger entries in its account."),
+					P(ClassStr("t-body "+tw.Fold(tw.FontMedium)), uistate.T("duplicates.stmtEmptyTitle")),
+					P(css.Class("t-caption", tw.TextDim), uistate.T("duplicates.stmtEmptyBody")),
 					If(allWorkspaceGroups > 0, Button(css.Class("btn btn-sm"), Type("button"), Attr("data-testid", "duplicates-show-all-accounts"),
-						OnClick(clearScope), fmt.Sprintf("Review %d duplicate group(s) across all accounts", allWorkspaceGroups))),
+						OnClick(clearScope), uistate.T("duplicates.stmtShowAll", allWorkspaceGroups))),
 				),
 			})
 		}

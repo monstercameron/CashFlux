@@ -185,7 +185,7 @@ func showQuarantineBanner() {
 		detailKey = "datasetQuarantine.detailLive"
 	}
 	detail.Set("textContent", uistate.T(detailKey, recoveryWorkspaceName()))
-	detail.Set("style", "margin:0 0 var(--space-3);font-size:13px;opacity:0.9")
+	detail.Set("style", "margin:0 0 var(--space-3);font-size:var(--font-size-sm);opacity:0.9")
 	banner.Call("appendChild", detail)
 	buttons := doc.Call("createElement", "div")
 	buttons.Set("style", "display:flex;gap:var(--space-3);flex-wrap:wrap")
@@ -200,7 +200,7 @@ func showQuarantineBanner() {
 	note := doc.Call("createElement", "p")
 	note.Set("id", "cashflux-quarantine-download-note")
 	note.Set("textContent", uistate.T("datasetQuarantine.downloadNote"))
-	note.Set("style", "margin:var(--space-2) 0 0;font-size:13px;opacity:0.9")
+	note.Set("style", "margin:var(--space-2) 0 0;font-size:var(--font-size-sm);opacity:0.9")
 	banner.Call("appendChild", note)
 	body := doc.Get("body")
 	if first := body.Get("firstChild"); first.Truthy() {

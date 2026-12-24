@@ -49,10 +49,10 @@ type budgetPlanNextMonthProps struct {
 func budgetPlanNextMonthDialog(props budgetPlanNextMonthProps) ui.Node {
 	openAtom := useBudgetPlanNextMonthOpen()
 	openBudgetPlanNextMonthFn = func() { openAtom.Set(true) }
+	vw := uistate.UsePeriod().Get()
 	if !openAtom.Get() {
 		return Fragment()
 	}
-	vw := uistate.UsePeriod().Get()
 	dest := vw.Shift(1)
 	return ui.CreateElement(budgetPlanNextMonthInner, budgetPlanNextMonthInnerProps{
 		View:    props.View,
@@ -349,7 +349,7 @@ func budgetPlanNextMonthInner(props budgetPlanNextMonthInnerProps) ui.Node {
 	var summaryNode ui.Node
 	if invalid {
 		summaryNode = Div(css.Class("pnm-summary-card"), Attr("data-testid", "plan-next-comparisons"), Attr("role", "alert"),
-			P(css.Class(tw.FontSM, tw.TextDown), "Fix the invalid amount(s) below before applying this plan."),
+			P(css.Class(tw.FontSM, tw.TextDown), uistate.T("budgetsGlance.planNextFixInvalid")),
 		)
 	} else {
 		ceilingHeading := "Under ceiling"
@@ -374,10 +374,10 @@ func budgetPlanNextMonthInner(props budgetPlanNextMonthInnerProps) ui.Node {
 		summaryNode = Div(css.Class("pnm-summary-card"), Attr("data-testid", "plan-next-comparisons"),
 			Div(css.Class("pnm-summary-grid"),
 				Div(css.Class("pnm-kpi"),
-					Span(css.Class("pnm-kpi-label"), "Projected plan"),
+					Span(css.Class("pnm-kpi-label"), uistate.T("budgetsGlance.planNextProjected")),
 					Span(css.Class("pnm-kpi-val"), fmtMoney(money.New(sum.ProjectedMonthlyTotal, base))),
 					Span(css.Class("pnm-kpi-sub"), Attr("data-testid", "plan-next-projected"),
-						fmt.Sprintf("Projected %s monthly plan: %s", dest.Label(), fmtMoney(money.New(sum.ProjectedMonthlyTotal, base)))),
+						uistate.T("budgetsGlance.planNextProjectedSub", dest.Label(), fmtMoney(money.New(sum.ProjectedMonthlyTotal, base)))),
 				),
 				Div(css.Class("pnm-kpi"),
 					Span(css.Class("pnm-kpi-label"), ceilingHeading),
@@ -399,7 +399,7 @@ func budgetPlanNextMonthInner(props budgetPlanNextMonthInnerProps) ui.Node {
 				Span(Attr("data-testid", "plan-next-locked-summary"),
 					uistate.T("budgetsGlance.planNextLockedRoom", fmtMoney(money.New(sum.LockedTotal, base)), fmtMoney(money.New(sum.UnlockedRoom, base)))),
 				If(uncoveredMinor > 0, Div(css.Class("pnm-uncovered-note"), Attr("data-testid", "plan-next-uncovered-summary"),
-					fmt.Sprintf("Still unbudgeted from last month: %s — include any below to allocate under your ceiling.", fmtMoney(money.New(uncoveredMinor, base))))),
+					uistate.T("budgetsGlance.planNextUncoveredNote", fmtMoney(money.New(uncoveredMinor, base))))),
 			),
 		)
 	}
@@ -455,8 +455,8 @@ func budgetPlanNextMonthInner(props budgetPlanNextMonthInnerProps) ui.Node {
 			summaryNode,
 			Div(css.Class("pnm-section"),
 				Div(css.Class("pnm-section-head"),
-					Span(css.Class("pnm-section-title"), "Category allocations"),
-					Span(css.Class("pnm-kpi-sub"), "Lock a row to keep its limit fixed when fitting"),
+					Span(css.Class("pnm-section-title"), uistate.T("budgetsGlance.planNextCategoryAllocations")),
+					Span(css.Class("pnm-kpi-sub"), uistate.T("budgetsGlance.planNextLockHint")),
 				),
 				Div(css.Class("pnm-list"), Attr("data-testid", "plan-next-table"),
 					rowNodes,
@@ -464,7 +464,7 @@ func budgetPlanNextMonthInner(props budgetPlanNextMonthInnerProps) ui.Node {
 			),
 			If(len(plan.Unbudgeted) > 0, Div(css.Class("pnm-section"), Attr("data-testid", "plan-next-unbudgeted"),
 				Div(css.Class("pnm-section-head"),
-					Span(css.Class("pnm-section-title"), "Unbudgeted last month"),
+					Span(css.Class("pnm-section-title"), uistate.T("budgetsGlance.planNextUnbudgetedSection")),
 					Span(css.Class("pnm-kpi-sub"), fmt.Sprintf("%d categories", len(plan.Unbudgeted))),
 				),
 				Div(css.Class("pnm-list"),
@@ -475,10 +475,10 @@ func budgetPlanNextMonthInner(props budgetPlanNextMonthInnerProps) ui.Node {
 		Footer: Div(css.Class("pnm-footer-bar"),
 			Div(css.Class("pnm-footer-status"), Attr("data-testid", "plan-next-footer-status"),
 				IfElse(invalid,
-					Span(css.Class("pnm-footer-delta is-down"), "Fix invalid amounts to apply."),
+					Span(css.Class("pnm-footer-delta is-down"), uistate.T("budgetsGlance.planNextFixInvalidShort")),
 					Fragment(
 						Div(css.Class("pnm-footer-figures"),
-							Span(css.Class("pnm-footer-total"), fmt.Sprintf("Plan %s", fmtMoney(money.New(sum.ProjectedMonthlyTotal, base)))),
+							Span(css.Class("pnm-footer-total"), uistate.T("budgetsGlance.planNextPlanTotal", fmtMoney(money.New(sum.ProjectedMonthlyTotal, base)))),
 							Span(ClassStr(footerDeltaCls), footerDelta),
 						),
 						If(overCeiling, Label(css.Class("pnm-footer-confirm"),
@@ -486,7 +486,7 @@ func budgetPlanNextMonthInner(props budgetPlanNextMonthInnerProps) ui.Node {
 								Attr("data-testid", "plan-next-allow-over"),
 								CheckedIf(confirmOverCeiling.Get()),
 								onConfirmOverChange),
-							Span("Allow exceeding ceiling"),
+							Span(uistate.T("budgetsGlance.planNextAllowExceed")),
 						)),
 					),
 				),
@@ -532,8 +532,8 @@ func planNextMonthRowComp(p planNextMonthRowProps) ui.Node {
 	return Div(ClassStr(rowCls), Attr("data-testid", "plan-next-row-"+r.BudgetID),
 		Div(css.Class("pnm-row-main"),
 			Div(css.Class("pnm-row-left"),
-				Label(ClassStr(lockPillCls), Title("Lock this category to preserve its amount when fitting to ceiling"),
-					Input(append([]any{css.Class("cf-check"), Type("checkbox"), Attr("data-testid", "plan-next-lock-"+r.BudgetID), Attr("aria-label", fmt.Sprintf("Lock %s", r.Name)), OnChange(onLock)}, checkedAttr(r.Locked)...)...),
+				Label(ClassStr(lockPillCls), Title(uistate.T("budgetsGlance.planNextLockTitle")),
+					Input(append([]any{css.Class("cf-check"), Type("checkbox"), Attr("data-testid", "plan-next-lock-"+r.BudgetID), Attr("aria-label", uistate.T("budgetsGlance.planNextLockAria", r.Name)), OnChange(onLock)}, checkedAttr(r.Locked)...)...),
 					Span(lockLabel),
 				),
 				Div(css.Class("pnm-row-text"),
@@ -543,7 +543,7 @@ func planNextMonthRowComp(p planNextMonthRowProps) ui.Node {
 					),
 					Div(css.Class("pnm-row-meta"),
 						Span(fmt.Sprintf("%s: %s", actualLbl, fmtMoney(money.New(r.LastActualMinor, p.Base)))),
-						Span(fmt.Sprintf("Current %s/mo", fmtMoney(money.New(r.CurrentLimitMinor, p.Base)))),
+						Span(uistate.T("budgetsGlance.planNextCurrentLimit", fmtMoney(money.New(r.CurrentLimitMinor, p.Base)))),
 					),
 				),
 			),
@@ -590,7 +590,7 @@ func planNextUnbudgetedComp(p planNextUnbudgetedProps) ui.Node {
 		Div(css.Class("pnm-row-main"),
 			Div(css.Class("pnm-row-text"),
 				Span(css.Class("pnm-row-name"), c.Name),
-				Span(css.Class("pnm-kpi-sub"), fmt.Sprintf("Last actual %s", fmtMoney(money.New(c.ActualMinor, p.Base)))),
+				Span(css.Class("pnm-kpi-sub"), uistate.T("budgetsGlance.planNextLastActual", fmtMoney(money.New(c.ActualMinor, p.Base)))),
 			),
 			Div(css.Class("pnm-unb-actions"),
 				Attr("role", "group"),
@@ -598,15 +598,15 @@ func planNextUnbudgetedComp(p planNextUnbudgetedProps) ui.Node {
 				If(!c.Uncategorized, Button(ClassStr(btnCls(c.Action == "include")), Type("button"),
 					Attr("data-testid", "plan-next-unb-include-"+c.CategoryID),
 					Attr("aria-pressed", ariaBool(c.Action == "include")),
-					OnClick(onInclude), "Include in plan")),
+					OnClick(onInclude), uistate.T("budgetsGlance.planNextUnbInclude"))),
 				Button(ClassStr(btnCls(c.Action == "" || c.Action == "leave")), Type("button"),
 					Attr("data-testid", "plan-next-unb-leave-"+c.CategoryID),
 					Attr("aria-pressed", ariaBool(c.Action == "" || c.Action == "leave")),
-					OnClick(onLeave), "Leave unbudgeted"),
+					OnClick(onLeave), uistate.T("budgetsGlance.planNextUnbLeave")),
 				Button(ClassStr(btnCls(c.Action == "skip")), Type("button"),
 					Attr("data-testid", "plan-next-unb-skip-"+c.CategoryID),
 					Attr("aria-pressed", ariaBool(c.Action == "skip")),
-					OnClick(onSkip), "Skip once"),
+					OnClick(onSkip), uistate.T("budgetsGlance.planNextUnbSkip")),
 			),
 		),
 	)

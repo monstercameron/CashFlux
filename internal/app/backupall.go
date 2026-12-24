@@ -193,8 +193,7 @@ func applyBackup(env backup.Envelope) {
 		replaced = append(replaced, w.ID)
 	}
 	replaceHousehold(uistate.T("replace.beforeRestore"), func(bool) {
-		clearSupersededWorkspaceRecords(values, replaced...)
-		commitThenReload(values)
+		commitThenReload(values, replaced...)
 	})
 }
 

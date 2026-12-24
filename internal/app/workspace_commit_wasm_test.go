@@ -361,3 +361,38 @@ func TestSavingTheHouseholdWholeLeavesNoOldChanges(t *testing.T) {
 		})
 	}
 }
+
+// Creating a workspace while this tab already has an autosave in flight waits for
+// that autosave to settle instead of tripping a generation mismatch on itself.
+func TestReplacementWaitsForInFlightAutosave(t *testing.T) {
+	isolateDurableGlobals(t)
+	fixture := solp22Journal(t)
+	withOtherWorkspace(t)
+	reloads := onReload(t)
+	fixture.row.Desc = "Saved right as workspace is created"
+	if err := fixture.app.PutTransaction(fixture.row); err != nil {
+		t.Fatal(err)
+	}
+	saveDone := make(chan appstate.DurableResult, 1)
+	fixture.app.RequestDurable(func(result appstate.DurableResult) { saveDone <- result })
+	// Start workspace creation immediately while the autosave above is still in flight.
+	createWorkspace("During Save")
+	select {
+	case <-reloads:
+	case <-time.After(30 * time.Second):
+		t.Fatal("workspace creation did not finish and reload after the in-flight autosave settled")
+	}
+	select {
+	case <-saveDone:
+	case <-time.After(5 * time.Second):
+		t.Fatal("in-flight autosave waiter did not settle")
+	}
+	browserstore.Barrier()
+	if left := changeRecords("solp22-workspace"); len(left) != 0 {
+		t.Errorf("%d superseded journal records remained after workspace creation", len(left))
+	}
+	if active := loadRegistry().ActiveID; active == "solp22-workspace" || active == "other" {
+		t.Errorf("unexpected active workspace %q after createWorkspace", active)
+	}
+	solp22AssertRow(t, loadBlob("solp22-workspace")[datasetStoreKey], fixture.row)
+}
