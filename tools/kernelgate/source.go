@@ -33,7 +33,7 @@ const (
 )
 
 // supportDirs are the packages under internal/kernel that are not areas.
-var supportDirs = []string{"kerneltest", "apphost"}
+var supportDirs = []string{"kerneltest", "apphost", "randomtest"}
 
 type source struct {
 	path string // slash-separated, from the module root

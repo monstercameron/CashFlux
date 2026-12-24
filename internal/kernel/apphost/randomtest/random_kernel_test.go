@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MIT
 
-package apphost
+package randomtest
 
 import (
 	"bytes"
 	"context"
 	"fmt"
+	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
 	"io"
 	"math/rand/v2"
 	"os"
@@ -182,7 +183,7 @@ func buildStartState(ctx context.Context, mode startMode, seed uint64) (*execSta
 		}
 		return domain.RoleOwner
 	})
-	host, err := New(app, Options{Device: dev, Settings: &testSettingsHost{}})
+	host, err := apphost.New(app, apphost.Options{Device: dev, Settings: &testSettingsHost{}})
 	if err != nil {
 		return nil, fmt.Errorf("new apphost: %w", err)
 	}

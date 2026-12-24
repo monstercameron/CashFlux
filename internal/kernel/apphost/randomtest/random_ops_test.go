@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: MIT
 
-package apphost
+package randomtest
 
 import (
 	"cmp"
 	"context"
 	"fmt"
+	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
 	"math/rand/v2"
 	"slices"
 	"strings"
@@ -315,7 +316,7 @@ type undoRecord struct {
 
 type execState struct {
 	app                *appstate.App
-	host               *Host
+	host               *apphost.Host
 	device             *household.Memory
 	now                time.Time
 	forceView          bool

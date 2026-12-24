@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT
 
-package apphost
+package randomtest
 
 import (
 	"bytes"
@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
 	"io"
 	"math"
 	"reflect"
@@ -267,7 +268,7 @@ func snapshotAccountBalances(ctx context.Context, k *kernel.Kernel, today time.T
 //  3. Every transaction matches its account's currency and belongs to an existing account.
 //  4. Every transfer group has exactly 2 legs on 2 distinct accounts, pointing at each other,
 //     going in opposite directions, and summing to 0 when in the same currency.
-func checkBalancesAndTransfers(ctx context.Context, h *Host, today time.Time) error {
+func checkBalancesAndTransfers(ctx context.Context, h *apphost.Host, today time.Time) error {
 	books, err := kernel.Query(ctx, h.Kernel, func(r kernel.Reader) (integrity.Input, error) {
 		return kernelread.Books(r, today)
 	})
@@ -503,7 +504,7 @@ func checkMoneyConservation(
 
 // checkSaveLoadRoundTrip verifies that exporting the household (both JSON and SQLite) and loading
 // it into a fresh App yields the exact same stored dataset and identical page totals.
-func checkSaveLoadRoundTrip(ctx context.Context, app *appstate.App, h *Host, now func() time.Time) error {
+func checkSaveLoadRoundTrip(ctx context.Context, app *appstate.App, h *apphost.Host, now func() time.Time) error {
 	origDump, err := dumpStorage(ctx, app, false)
 	if err != nil {
 		return fmt.Errorf("save/load: dump original: %w", err)
@@ -530,7 +531,7 @@ func checkSaveLoadRoundTrip(ctx context.Context, app *appstate.App, h *Host, now
 	if err := jsonApp.ImportJSON(rawJSON); err != nil {
 		return fmt.Errorf("save/load: ImportJSON: %w", err)
 	}
-	jsonHost, err := New(jsonApp, Options{Settings: &testSettingsHost{}})
+	jsonHost, err := apphost.New(jsonApp, apphost.Options{Settings: &testSettingsHost{}})
 	if err != nil {
 		return fmt.Errorf("save/load: new json host: %w", err)
 	}
@@ -570,7 +571,7 @@ func checkSaveLoadRoundTrip(ctx context.Context, app *appstate.App, h *Host, now
 	if err := sqlApp.ImportSQLite(rawSQL); err != nil {
 		return fmt.Errorf("save/load: ImportSQLite: %w", err)
 	}
-	sqlHost, err := New(sqlApp, Options{Settings: &testSettingsHost{}})
+	sqlHost, err := apphost.New(sqlApp, apphost.Options{Settings: &testSettingsHost{}})
 	if err != nil {
 		return fmt.Errorf("save/load: new sqlite host: %w", err)
 	}
@@ -685,7 +686,7 @@ func canonicalJSON(raw []byte) string {
 // checkCrossPageAgreement verifies that every page that displays the same figure agrees with Home
 // and with each other, extending agree_test.go, agree_spendable_test.go, agree_debt_test.go, and
 // agree_needs_test.go across arbitrary live states.
-func checkCrossPageAgreement(ctx context.Context, h *Host, today time.Time) error {
+func checkCrossPageAgreement(ctx context.Context, h *apphost.Host, today time.Time) error {
 	everything := widgetcfg.Config{"count": "200", "rows": "200"}
 	allTiles := map[string]widgetcfg.Config{
 		dashboard.TileAccounts:  everything,
@@ -1058,7 +1059,7 @@ func checkCrossPageAgreement(ctx context.Context, h *Host, today time.Time) erro
 	return nil
 }
 
-func smokeOtherPages(ctx context.Context, h *Host) error {
+func smokeOtherPages(ctx context.Context, h *apphost.Host) error {
 	var errs []error
 	if _, err := h.Categories.Page(ctx, categories.View{}); err != nil {
 		errs = append(errs, fmt.Errorf("Categories.Page: %w", err))

@@ -99,13 +99,13 @@ jobs:
           CASHFLUX_RANDOM_ROUNDTRIP_EVERY: "200"
           CASHFLUX_RANDOM_SHRINK_SECONDS: "30"
         run: |
-          if ! ls internal/kernel/apphost/random_*_test.go >/dev/null 2>&1; then
-            echo "internal/kernel/apphost/random_*_test.go not landed yet; skipping"
+          if ! ls internal/kernel/apphost/randomtest/random_*_test.go >/dev/null 2>&1; then
+            echo "internal/kernel/apphost/randomtest/random_*_test.go not landed yet; skipping"
             exit 0
           fi
           base="${BASE_SEED:-$(( $(date -u +%Y%m%d) * 100 ))}"
           echo "CASHFLUX_RANDOM_BASE_SEED=$base"
-          CASHFLUX_RANDOM_BASE_SEED="$base" go test -v -count=1 -timeout 40m -run '^TestWholeKernelRandom$' ./internal/kernel/apphost
+          CASHFLUX_RANDOM_BASE_SEED="$base" go test -v -count=1 -timeout 40m -run '^TestWholeKernelRandom$' ./internal/kernel/apphost/randomtest
 
   fuzz-external:
     name: External input fuzzing (Part 3C)
