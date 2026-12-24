@@ -3,7 +3,7 @@ import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { serverCommand } from "./server-command.mjs";
+import { serverCommand, stopServer } from "./server-command.mjs";
 
 const port = Number(process.argv[2] || 8198);
 const appPort = Number(process.argv[3] || 8099);
@@ -29,7 +29,7 @@ let stopping = false;
 function stop(signal = "SIGTERM") {
   if (stopping) return;
   stopping = true;
-  child.kill(signal);
+  stopServer(child, signal);
 }
 
 process.on("SIGINT", () => stop("SIGINT"));
