@@ -27,8 +27,9 @@ type world struct {
 	accounts []domain.Account // by name
 	account  map[string]domain.Account
 	category map[string]domain.Category
-	all      []domain.Transaction
-	byID     map[string]domain.Transaction
+	all       []domain.Transaction
+	allLoaded bool
+	byID      map[string]domain.Transaction
 	filer    *ruleapply.Filer
 	habits   *kernelread.Habits
 	base     string // the currency of the household
@@ -88,8 +89,14 @@ func readWorldFor(r kernel.Reader, now time.Time, withHabits bool) (*world, erro
 	for _, c := range household.Categories {
 		w.category[c.ID] = c
 	}
-	if w.all, err = kernel.List(r, kernel.Transactions); err != nil {
+	if w.heads, w.old, err = heads(r); err != nil {
 		return nil, err
+	}
+	if withHabits || len(w.old) > 0 {
+		if w.all, err = kernel.List(r, kernel.Transactions); err != nil {
+			return nil, err
+		}
+		w.allLoaded = true
 	}
 	if withHabits {
 		w.ensureByID()
@@ -97,9 +104,6 @@ func readWorldFor(r kernel.Reader, now time.Time, withHabits bool) (*world, erro
 		w.habits = kernelread.NewHabits(w.all, household.Categories, func(t domain.Transaction) string {
 			return strings.ToLower(names.Resolve(cmp.Or(strings.TrimSpace(t.Payee), strings.TrimSpace(t.Desc))))
 		})
-	}
-	if w.heads, w.old, err = heads(r); err != nil {
-		return nil, err
 	}
 	w.headIdx = make(map[string]int, len(w.heads))
 	for i, h := range w.heads {
@@ -174,6 +178,13 @@ func (w *world) ensureByID() {
 }
 
 func (w *world) ensureCompare() error {
+	if !w.allLoaded {
+		var err error
+		if w.all, err = kernel.List(w.r, kernel.Transactions); err != nil {
+			return err
+		}
+		w.allLoaded = true
+	}
 	w.ensureByID()
 	if w.filer != nil && w.habits != nil {
 		return nil

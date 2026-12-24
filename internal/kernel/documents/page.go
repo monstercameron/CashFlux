@@ -101,6 +101,9 @@ func (w *world) finishedRow(h head) Row {
 }
 
 func (w *world) oldRows() []Row {
+	if len(w.old) == 0 {
+		return nil
+	}
 	var out []Row
 	booked := bookedBy(w.all)
 	for _, d := range w.old {
