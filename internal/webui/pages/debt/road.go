@@ -151,7 +151,7 @@ func (p *plan) other(now rx.Getter[debt.Plan]) h.Node {
 		})
 		return kit.CurrencyField(ctx, kit.CurrencyFieldOpts{
 			Common: kit.Common{ID: "amount", Attrs: []h.Item{kit.Msg("web.debt.more.such").Attr(ctx, "placeholder")}},
-			Label:  kit.Msg("web.debt.more.other", i18n.Str("currency", currency.Symbol(code))), Value: minor, Draft: draft, Currency: code, Scale: uint8(currency.Decimals(code)),
+			Label:  kit.Msg("web.debt.more.other", i18n.Str("currency", currency.Symbol(code))), Value: minor, Draft: draft, Currency: code, Scale: uint8(currency.Decimals(code)), // #nosec G115 -- a currency has a handful of decimals
 			OnInput: func(text string) {
 				if strings.TrimSpace(text) == "" {
 					ask(money.Zero(code))

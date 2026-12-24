@@ -109,7 +109,7 @@ func load(roots ...string) ([]source, error) {
 			if !strings.HasSuffix(name, ".go") {
 				return nil
 			}
-			text, err := os.ReadFile(name)
+			text, err := os.ReadFile(name) // #nosec G122 -- reads the checked-out code of the project
 			if err != nil {
 				return err
 			}

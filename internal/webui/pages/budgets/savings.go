@@ -106,7 +106,7 @@ func (p *plan) savingsAccount(ctx context.Context, item rx.Read[budgets.SavingsA
 			Label: kit.Fn(func(t *rx.Track) string {
 				return i18n.T(ctx, "web.budgets.save.account", i18n.Str("account", item.Get(t).Name), i18n.Str("currency", currency.Symbol(code)))
 			}),
-			Value: value, Currency: code, ReadOnly: save.IsBusy, Scale: uint8(currency.Decimals(code)),
+			Value: value, Currency: code, ReadOnly: save.IsBusy, Scale: uint8(currency.Decimals(code)), // #nosec G115 -- a currency has a handful of decimals
 			Invalid: func(t *rx.Track) bool { return refused.Get(t) != "" },
 			Error: kit.Fn(func(t *rx.Track) string {
 				if why := refused.Get(t); why != "" {

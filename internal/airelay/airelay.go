@@ -92,7 +92,7 @@ func (r relay) ServeHTTP(w http.ResponseWriter, asked *http.Request) {
 	if asked.Method == http.MethodPost {
 		body = http.MaxBytesReader(w, asked.Body, most)
 	}
-	out, err := http.NewRequestWithContext(asked.Context(), asked.Method, to.address+"/"+what, body)
+	out, err := http.NewRequestWithContext(asked.Context(), asked.Method, to.address+"/"+what, body) // #nosec G704 -- the service and the path are on a fixed list
 	if err != nil {
 		http.Error(w, "The request cannot be passed on.", http.StatusBadRequest)
 		return
@@ -104,7 +104,7 @@ func (r relay) ServeHTTP(w http.ResponseWriter, asked *http.Request) {
 		out.Header.Set("Content-Type", "application/json")
 		out.ContentLength = asked.ContentLength
 	}
-	answer, err := r.client.Do(out)
+	answer, err := r.client.Do(out) // #nosec G704 -- the service and the path are on a fixed list
 	var large *http.MaxBytesError
 	switch {
 	case errors.As(err, &large):

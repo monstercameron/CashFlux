@@ -147,7 +147,7 @@ func (f *facts) steps(b attribution.Bridge) []Step {
 // size is an amount without its sign. Unlike the amount, it always fits.
 func size(m money.Money) uint64 {
 	if m.Amount < 0 {
-		return -uint64(m.Amount)
+		return -uint64(m.Amount) // #nosec G115 -- the size of the smallest amount fits too
 	}
 	return uint64(m.Amount)
 }

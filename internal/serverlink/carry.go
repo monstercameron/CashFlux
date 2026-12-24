@@ -60,7 +60,7 @@ var howCarried = map[string]carried{
 
 func pack(about json.RawMessage, file []byte) []byte {
 	out := make([]byte, 4+len(about)+len(file))
-	binary.BigEndian.PutUint32(out, uint32(len(about)))
+	binary.BigEndian.PutUint32(out, uint32(len(about))) // #nosec G115 -- what goes with a file is far below 4 GiB
 	copy(out[4:], about)
 	copy(out[4+len(about):], file)
 	return out
@@ -89,7 +89,7 @@ func unpack(body []byte) (about json.RawMessage, file []byte, ok bool) {
 		return nil, nil, false
 	}
 	size := uint64(binary.BigEndian.Uint32(body))
-	if size > uint64(len(body)-4) {
+	if size > uint64(len(body)-4) { // #nosec G115 -- at least four bytes, checked above
 		return nil, nil, false
 	}
 	return body[4 : 4+size : 4+size], body[4+size:], true

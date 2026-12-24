@@ -294,7 +294,7 @@ func SortByChange(changes []Change) {
 // size is the magnitude of an amount. It does not overflow.
 func size(amount int64) uint64 {
 	if amount < 0 {
-		return -uint64(amount)
+		return -uint64(amount) // #nosec G115 -- the size of the smallest amount fits too
 	}
 	return uint64(amount)
 }

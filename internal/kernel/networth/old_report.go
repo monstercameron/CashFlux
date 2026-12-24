@@ -222,7 +222,7 @@ func oldMovers(listed []OldAccount) []OldAccount {
 	}
 	size := func(a OldAccount) uint64 {
 		if amount := a.Move.Amount; amount < 0 {
-			return -uint64(amount)
+			return -uint64(amount) // #nosec G115 -- the size of the smallest amount fits too
 		}
 		return uint64(a.Move.Amount)
 	}

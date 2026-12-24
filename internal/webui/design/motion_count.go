@@ -130,7 +130,7 @@ func wheelsOf(before, now string) []wheel {
 			if down {
 				i = -i
 			}
-			w.rim = append(w.rim, '0'+byte((int(was-'0')+i+10)%10))
+			w.rim = append(w.rim, '0'+byte((int(was-'0')+i+10)%10)) // #nosec G115 -- a digit from 0 to 9
 		}
 		out = append(out, w)
 		place++

@@ -135,7 +135,7 @@ func (v *view) amount(ctx context.Context, loan rx.Getter[loans.Loan]) h.Node {
 		return kit.CurrencyField(ctx, kit.CurrencyFieldOpts{
 			Common: kit.Common{ID: "other", Attrs: []h.Item{kit.Msg("web.loans.more.such").Attr(ctx, "placeholder")}},
 			Label:  kit.Msg("web.loans.more.other", i18n.Str("currency", currency.Symbol(code))),
-			Value:  minor, Draft: draft, Currency: code, Scale: uint8(currency.Decimals(code)), Evaluate: design.EvaluateAmount(code),
+			Value:  minor, Draft: draft, Currency: code, Scale: uint8(currency.Decimals(code)), Evaluate: design.EvaluateAmount(code), // #nosec G115 -- a currency has a handful of decimals
 			OnInput: func(text string) {
 				if strings.TrimSpace(text) == "" {
 					ask(money.Zero(code))

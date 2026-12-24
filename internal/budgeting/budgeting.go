@@ -365,7 +365,7 @@ func percent(spent, limit money.Money) int {
 		return 0
 	}
 	negative := spent.Amount < 0
-	part := uint64(spent.Amount)
+	part := uint64(spent.Amount) // #nosec G115 -- a negative amount is turned round below
 	if negative {
 		part = -part
 	}
@@ -392,7 +392,7 @@ func reaches(part, whole int64, fraction float64) bool {
 		return fraction <= 0
 	}
 	partHigh, partLow := bits.Mul64(uint64(part), parts)
-	wholeHigh, wholeLow := bits.Mul64(uint64(whole), uint64(math.Round(fraction*parts)))
+	wholeHigh, wholeLow := bits.Mul64(uint64(whole), uint64(math.Round(fraction*parts))) // #nosec G115 -- both amounts are positive
 	return partHigh > wholeHigh || partHigh == wholeHigh && partLow >= wholeLow
 }
 

@@ -420,7 +420,7 @@ func (s *Sync) appliedSeq(scope conflictcheckpoint.Scope) int64 {
 
 func (s *Sync) listenBackoff(attempt int) time.Duration {
 	base := backoff.Delay(attempt, listenRetryBase, listenRetryCap)
-	rnd := rand.Float64()
+	rnd := rand.Float64() // #nosec G404 -- spreads the attempts of many devices, guards nothing
 	if s.o.Random != nil {
 		rnd = s.o.Random()
 	}

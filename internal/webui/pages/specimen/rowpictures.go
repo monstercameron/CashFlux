@@ -48,7 +48,7 @@ func shade(_ context.Context, id string) (design.PickedFile, error) {
 	picture := image.NewGray(image.Rect(0, 0, width, height))
 	for y := range height {
 		for x := range width {
-			picture.SetGray(x, y, color.Gray{Y: uint8(x*(n%5+1)/4 + y/2)})
+			picture.SetGray(x, y, color.Gray{Y: uint8(x*(n%5+1)/4 + y/2)}) // #nosec G115 -- a made-up picture may wrap round
 		}
 	}
 	var out bytes.Buffer
