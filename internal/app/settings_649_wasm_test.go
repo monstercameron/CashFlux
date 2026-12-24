@@ -268,7 +268,7 @@ func TestAlertLimitsInOldSettingsFormAcrossDecimals(t *testing.T) {
 }
 
 func TestOldSettingsChangingBaseCurrencyJPYAndKWD(t *testing.T) {
-	a, _, dialog := baseFixture(t)
+	a, f, dialog := baseFixture(t)
 	s := a.Settings()
 	s.FXRates = currency.Quotes(map[string]float64{"JPY": 0.01, "KWD": 3.25})
 	if err := a.PutSettings(s); err != nil {
@@ -291,6 +291,7 @@ func TestOldSettingsChangingBaseCurrencyJPYAndKWD(t *testing.T) {
 		}
 	}
 	asked.OnResult(true, "")
+	f.Stabilize()
 	if got := uistate.CurrentPrefs().MonthlyIncomeMinor; got != 400000 {
 		t.Errorf("JPY income = %d, want 400000", got)
 	}
@@ -306,6 +307,7 @@ func TestOldSettingsChangingBaseCurrencyJPYAndKWD(t *testing.T) {
 		t.Fatal("expected confirmation dialog for KWD")
 	}
 	asked.OnResult(true, "")
+	f.Stabilize()
 	if got := uistate.CurrentPrefs().MonthlyIncomeMinor; got != 1230769 {
 		t.Errorf("KWD income = %d, want 1230769", got)
 	}

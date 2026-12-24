@@ -240,6 +240,8 @@ func TestLegacyMigrationBannerNamesTheRequiredAction(t *testing.T) {
 
 func TestLegacyMigrationRetainedLocalEditsStillPromptWithoutRebasing(t *testing.T) {
 	migrationFixture(t)
+	oldHadLocal := hadLocalDataset
+	t.Cleanup(func() { hadLocalDataset = oldHadLocal })
 	hadLocalDataset = true
 	saveSyncMeta(activeWorkspaceID(), syncMeta{Owner: signedInUserID(), Version: 4, UpdatedAt: time.Now().Add(time.Hour).UTC().Format(time.RFC3339Nano)})
 	pullActiveWorkspaceFromBackend(false)

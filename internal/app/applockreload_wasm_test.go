@@ -36,6 +36,8 @@ func lockReloadFixture(t *testing.T) {
 	oldSyncPaused := syncApplyPaused
 	oldLockIncoming := lockIncomingPaused
 	oldClosing := appLockClosing
+	oldHydrated, oldHadLocal, oldPending := hydrationSucceeded, hadLocalDataset, pendingEnvelopeRaw
+	oldQuarantined, oldQuarantinePending := datasetQuarantined, quarantinePending
 	t.Cleanup(func() {
 		appstate.Default = oldApp
 		lockSaveTimeout = oldTimeout
@@ -47,6 +49,8 @@ func lockReloadFixture(t *testing.T) {
 		syncApplyPaused = oldSyncPaused
 		lockIncomingPaused = oldLockIncoming
 		appLockClosing = oldClosing
+		hydrationSucceeded, hadLocalDataset, pendingEnvelopeRaw = oldHydrated, oldHadLocal, oldPending
+		datasetQuarantined, quarantinePending = oldQuarantined, oldQuarantinePending
 		dirtyFormsMu.Lock()
 		clear(dirtyForms)
 		dirtyFormsMu.Unlock()

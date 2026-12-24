@@ -100,6 +100,8 @@ func TestENC35LiveSessionBoundaries(t *testing.T) {
 	}
 	oldApp, oldTransport := appstate.Default, http.DefaultTransport
 	oldLocation, oldDocument, oldFetch, oldWorker := js.Global().Get("location"), js.Global().Get("document"), js.Global().Get("fetch"), js.Global().Get("Worker")
+	oldRPC := js.Global().Get("__enc35RPC")
+	oldHostedPage := hostedPage
 	oldNavigator := js.Global().Get("navigator")
 	appstate.Default = nil
 	transport := &enc35Transport{account: "enc35-account-a"}
@@ -114,21 +116,23 @@ func TestENC35LiveSessionBoundaries(t *testing.T) {
 	js.Global().Set("location", map[string]any{"origin": "https://app.test", "href": "https://app.test/settings/cloud"})
 	js.Global().Call("eval", `globalThis.__enc35RPC={calls:[],error:"",next:1};
  globalThis.Worker=class {
- constructor(){setTimeout(()=>this.onmessage({data:{version:2,kind:"ready"}}),0)}
+ constructor(){this._dead=false;setTimeout(()=>{if(!this._dead&&this.onmessage)this.onmessage({data:{version:2,kind:"ready"}})},0)}
+ terminate(){this._dead=true}
  postMessage(m){
-  if(m.kind!=="unary")return;
+  if(this._dead||m.kind!=="unary")return;
   const cfg=globalThis.__enc35RPC;cfg.calls.push(m);
   let reply;
   if(cfg.error)reply={version:2,kind:"failure",id:m.id,error:{code:cfg.error,message:"mock failure",mayHaveApplied:false}};
   else if(m.method.endsWith("/RefreshToken")) {let n=cfg.next++;reply={version:2,kind:"reply",id:m.id,payload:JSON.stringify({accessToken:"enc35-access-"+n,refreshToken:"enc35-refresh-"+n,expiresInSeconds:900})}}
   else reply={version:2,kind:"reply",id:m.id,payload:"{}"};
-  setTimeout(()=>this.onmessage({data:reply}),0);
+  setTimeout(()=>{if(!this._dead&&this.onmessage)this.onmessage({data:reply})},0);
  }
  };`)
 	if _, err := rpcworker.StartDefault(); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
+		rpcworker.ResetDefault()
 		browserstore.Barrier()
 		enc35ResetPage()
 		appstate.Default, http.DefaultTransport = oldApp, oldTransport
@@ -136,6 +140,8 @@ func TestENC35LiveSessionBoundaries(t *testing.T) {
 		js.Global().Set("document", oldDocument)
 		js.Global().Set("fetch", oldFetch)
 		js.Global().Set("Worker", oldWorker)
+		js.Global().Set("__enc35RPC", oldRPC)
+		hostedPage = oldHostedPage
 		enc33SetGlobal("navigator", oldNavigator)
 	})
 	var atom state.Atom[prefs.Prefs]

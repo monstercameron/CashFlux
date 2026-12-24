@@ -98,6 +98,9 @@ func solp22JournalDataset(t *testing.T, ds store.Dataset, workspaceID string) so
 	oldApp, oldPasscode, oldPending := appstate.Default, activePasscode, pendingEnvelopeRaw
 	oldHydrated, oldLocal, oldSuspend := hydrationSucceeded, hadLocalDataset, suspendAutosave
 	oldQ, oldQP, oldRaw, oldAvailable := datasetQuarantined, quarantinePending, quarantineRaw, quarantineAvailable
+	oldStaleNotice, oldStaleLive := staleDatasetNotice, staleDatasetNoticeLive
+	oldHostedRev, oldHostedRevLive := capturedHostedHydrationRev, hostedHydrationRevCaptured
+	oldSyncAct, oldSyncActLive := capturedSyncActivity, syncActivityCaptured
 	oldHosted, oldGen := currentHostedHydration(), datasetMyGen
 	oldHApp, oldHCursor, oldHRev := hydratedRecordApp, hydratedRecordCursor, hydratedRecordRevision
 	oldUndoPending, oldUndoCursor := undoPending, undoCaptureCursor
@@ -117,6 +120,7 @@ func solp22JournalDataset(t *testing.T, ds store.Dataset, workspaceID string) so
 	activePasscode, pendingEnvelopeRaw = "", ""
 	hydrationSucceeded, hadLocalDataset, suspendAutosave = true, true, false
 	datasetQuarantined, quarantinePending, quarantineRaw, quarantineAvailable = false, false, "", false
+	staleDatasetNoticeLive, hostedHydrationRevCaptured, syncActivityCaptured = false, false, false
 	initializeHostedHydration(false)
 	undoPending, undoCaptureCursor = nil, 0
 	t.Cleanup(func() {
@@ -143,6 +147,9 @@ func solp22JournalDataset(t *testing.T, ds store.Dataset, workspaceID string) so
 		appstate.Default, activePasscode, pendingEnvelopeRaw = oldApp, oldPasscode, oldPending
 		hydrationSucceeded, hadLocalDataset, suspendAutosave = oldHydrated, oldLocal, oldSuspend
 		datasetQuarantined, quarantinePending, quarantineRaw, quarantineAvailable = oldQ, oldQP, oldRaw, oldAvailable
+		staleDatasetNotice, staleDatasetNoticeLive = oldStaleNotice, oldStaleLive
+		capturedHostedHydrationRev, hostedHydrationRevCaptured = oldHostedRev, oldHostedRevLive
+		capturedSyncActivity, syncActivityCaptured = oldSyncAct, oldSyncActLive
 		setHostedHydration(oldHosted)
 		datasetMyGen = oldGen
 		hydratedRecordApp, hydratedRecordCursor, hydratedRecordRevision = oldHApp, oldHCursor, oldHRev
