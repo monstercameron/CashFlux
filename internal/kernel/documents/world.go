@@ -37,8 +37,8 @@ type world struct {
 	heads   []head
 	headIdx map[string]int
 	old     []domain.Document // imports from before their lines were kept
-	files  map[string]string // import id -> name of its file
-	memory memory
+	files   map[string]string // import id -> name of its file
+	memory  memory
 }
 
 // memory is what earlier imports made of their lines.
