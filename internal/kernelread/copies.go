@@ -55,8 +55,12 @@ func CopiesFrom(r kernel.Reader, transactions []domain.Transaction, accounts []d
 	return CopiesWith(r, books)
 }
 
-// CopiesWith runs dedupe.Find on already-loaded books, filling in only Apart and ApartNames from r.
+// CopiesWith runs dedupe.Find on already-loaded books, reading Recurring, Apart and ApartNames from r.
 func CopiesWith(r kernel.Reader, books dedupe.Books) ([]dedupe.Copies, error) {
+	var err error
+	if books.Recurring, err = kernel.List(r, kernel.Recurring); err != nil {
+		return nil, err
+	}
 	books.Apart, books.ApartNames = saidApart(r, dedupe.ApartName), saidApart(r, dedupe.ApartNamesName)
 	return dedupe.Find(books)
 }

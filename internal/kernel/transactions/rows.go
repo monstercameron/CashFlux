@@ -133,13 +133,9 @@ func (b *books) mark(out *Row, h hit, f *filter) error {
 // kept as separate is not among them.
 func (b *books) twice() ([]dedupe.Copies, error) {
 	if b.double == nil {
-		recurring, err := kernel.List(b.r, kernel.Recurring)
-		if err != nil {
-			return nil, err
-		}
 		copies, err := kernelread.CopiesWith(b.r, dedupe.Books{
 			Transactions: b.all, Accounts: b.accounts, Links: b.links,
-			Recurring: recurring, Rates: b.rates, Name: b.names.Resolve,
+			Rates: b.rates, Name: b.names.Resolve,
 		})
 		if err != nil {
 			return nil, err
