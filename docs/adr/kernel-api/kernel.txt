@@ -61,6 +61,7 @@ func Create[T any](tx *Tx, c Collection[T], value T, ignoring ...func(*T)) error
 func Delete[T any](tx *Tx, c Collection[T], id string) (bool, error)
 func Deltas[T any](tx *Tx, c Collection[T]) ([]Delta[T], error)
 func Describe(changes []Change) auditlog.Changes
+func Each[T any](r Reader, c Collection[T], fn func(T) error) error
 func Get[T any](r Reader, c Collection[T], id string) (T, bool, error)
 func HasAny[T any](r Reader, c Collection[T]) (bool, error)
 func List[T any](r Reader, c Collection[T]) ([]T, error)
@@ -98,18 +99,18 @@ KindCauseKind
 IDstring
 }
 type CauseKind string
-type Change struct
+type Change struct {
+Tablestring
+IDstring
+Beforejson.RawMessage
+Afterjson.RawMessage
+}
 type CheckedCall struct {
 Namestring
 Hitbool
 Read[]string
 Declared[]string
 Missing[]string
-} {
-Tablestring
-IDstring
-Beforejson.RawMessage
-Afterjson.RawMessage
 }
 type Clock interface {
 Now() time.Time
@@ -348,14 +349,12 @@ type View struct {
 ctxcontext.Context
 k*Kernel
 baseVersion
+noChunkbool
 
 musync.Mutex
 loadedmap[string]*tableData
-<<<<<<< HEAD
 recordsmap[recordKey]json.RawMessage
-=======
 readTrackers[]map[string]struct{}
->>>>>>> e5d779208 (test(kernel): verify declared kernel.Cached deps against actual reads)
 }
 var AccountGroups
 var Accounts

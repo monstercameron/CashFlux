@@ -663,6 +663,11 @@ From, Totime.Time
 // about a member itself. Empty is the whole household.
 MemberIDstring
 }
+type WallOpen struct {
+PagePage
+TilesTileList
+Shownmap[string]Shown
+}
 type Width int
 type Words struct {
 Textstring
