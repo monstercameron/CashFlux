@@ -38,6 +38,7 @@ type Debts struct {
 	windows      freshness.Windows
 	rowsMu       sync.Mutex
 	rows         map[string][]domain.Transaction
+	rowsIdx      map[string][]int
 	stored       map[string]money.Money
 	bills        repay.Household
 	dueDates     DueDates
@@ -151,18 +152,32 @@ func (d *Debts) Stated(account domain.Account) (int64, bool) {
 }
 
 // Rows returns the entries of an account and the expenses that were linked to its bill.
+// It indexes d.transactions lazily once so callers querying multiple accounts scan the ledger once.
 func (d *Debts) Rows(accountID string) []domain.Transaction {
 	d.rowsMu.Lock()
 	defer d.rowsMu.Unlock()
 	if rows, ok := d.rows[accountID]; ok {
 		return rows
 	}
-	var out []domain.Transaction
-	for i := range d.transactions {
-		row := &d.transactions[i]
-		if row.AccountID == accountID || row.BillAccountID == accountID {
-			out = append(out, *row)
+	if d.rowsIdx == nil {
+		idx := make(map[string][]int, len(d.accounts))
+		for i := range d.transactions {
+			row := &d.transactions[i]
+			idx[row.AccountID] = append(idx[row.AccountID], i)
+			if row.BillAccountID != row.AccountID {
+				idx[row.BillAccountID] = append(idx[row.BillAccountID], i)
+			}
 		}
+		d.rowsIdx = idx
+	}
+	positions := d.rowsIdx[accountID]
+	if len(positions) == 0 {
+		d.rows[accountID] = nil
+		return nil
+	}
+	out := make([]domain.Transaction, len(positions))
+	for i, pos := range positions {
+		out[i] = d.transactions[pos]
 	}
 	d.rows[accountID] = out
 	return out
