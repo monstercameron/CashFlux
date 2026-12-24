@@ -23,11 +23,16 @@ func (s service) Remove(ctx context.Context, accountID string) (kernel.Receipt, 
 		if err != nil {
 			return err
 		}
-		transactions, err := kernel.List(tx, kernel.Transactions)
-		if err != nil {
+		hasTxns := false
+		if err := kernel.Each(tx, kernel.Transactions, func(t domain.Transaction) error {
+			if t.AccountID == accountID || t.TransferAccountID == accountID {
+				hasTxns = true
+			}
+			return nil
+		}); err != nil {
 			return err
 		}
-		if used(transactions, accountID) {
+		if hasTxns {
 			var problems kernel.Problems
 			problems.Add("", ProblemHasTransactions, account.Name)
 			return problems.Err()
