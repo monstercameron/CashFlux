@@ -6,17 +6,18 @@ stores sync snapshots, blobs, encrypted BYO OpenAI keys, and auth state.
 
 ## Quickstart
 
-1. Copy the environment template:
+1. Copy the environment templates:
 
    ```sh
-   install -m 600 deploy/cashflux-server.env.example deploy/cashflux-server.env
+   cp deploy/cashflux-server.env.example deploy/cashflux-server.env
+   cp deploy/caddy.env.example deploy/caddy.env
    ```
 
-   The file will hold the server's keys, so only its owner can read it. `deploy/install.sh` does the same.
-
-2. Edit `deploy/cashflux-server.env`:
+2. Edit `deploy/caddy.env` (read only by Caddy):
    - `CASHFLUX_DOMAIN`: the hostname pointed at this server.
    - `CASHFLUX_TLS_EMAIL`: email for Caddy ACME notices.
+
+   Edit `deploy/cashflux-server.env` (read only by `cashflux-server`):
    - `CASHFLUX_SERVER_APP_ORIGIN`: the browser app origin, usually `https://<domain>`.
    - `CASHFLUX_SERVER_MASTER_KEY`: 16, 24, or 32 bytes. Keep it secret and stable.
 
@@ -95,6 +96,24 @@ username and password for routine administration. Keep the static token offline 
 an emergency/bootstrap credential, not the normal browser login. Existing
 `CASHFLUX_SERVER_ADMIN_USER_IDS` entries remain compatible, but role-based `owner` accounts are the
 preferred configuration.
+
+If a server has no active `owner` (for example, its only owner account was suspended before an
+upgrade, and the server runs with `CASHFLUX_SERVER_ADMIN_USER_IDS` and no static token), recover
+access with a temporary break-glass token:
+
+1. Generate a one-time token and its hash:
+
+   ```sh
+   docker compose -f docker-compose.selfhost.yml run --rm cashflux-server rotate-token
+   ```
+
+2. Add the printed `CASHFLUX_SERVER_TOKEN_SHA256` to `deploy/cashflux-server.env` and restart the
+   server (`docker compose -f docker-compose.selfhost.yml up -d`).
+3. Open `https://<domain>/console/`, choose **Use a break-glass token**, paste the printed
+   `CASHFLUX_SERVER_TOKEN`, and reinstate the suspended owner (or promote an active account to
+   `owner`).
+4. Sign out of the break-glass session, remove `CASHFLUX_SERVER_TOKEN_SHA256` from
+   `deploy/cashflux-server.env` if the server does not keep a static token, and restart the server.
 
 ## Hosted Client Login
 
@@ -203,6 +222,15 @@ git pull
 docker compose -f docker-compose.selfhost.yml up -d --build
 ```
 
+If you are upgrading an existing server that does not yet have `deploy/caddy.env`, `docker compose`
+will not start until that file exists. Run the installer once from your checkout directory — it
+creates `deploy/caddy.env` from your existing `CASHFLUX_DOMAIN` and `CASHFLUX_TLS_EMAIL`, leaves
+`deploy/cashflux-server.env` untouched, and starts the stack:
+
+```sh
+sudo CASHFLUX_INSTALL_DIR="$PWD" sh deploy/install.sh
+```
+
 Migrations run on server startup. Back up the data volume before upgrading. The server rejects a database schema newer than it supports.
 Before rebuilding, run `docker compose -f docker-compose.selfhost.yml run --rm cashflux-server migrate-check`
 to apply migrations to a temporary database copy and confirm the target binary can migrate safely.
@@ -232,10 +260,8 @@ In Docker, the proxy's requests arrive from the bridge network gateway (for exam
 `127.0.0.1`, even when nginx proxies to a port published on loopback. Include the Docker range
 (`172.16.0.0/12`) in `CASHFLUX_SERVER_TRUSTED_PROXIES`, or the server treats every request as plain HTTP and
 refuses session sign-in with "secure same-origin request is required" (403). The value lives in the host env
-file, so changing it needs only a container restart, not a new release. `deploy/cashflux-server.env.example`
-and `deploy/install.sh` set this range for the bundled Caddy container; in an env file made before, set it
-yourself. `deploy/install.sh` writes the one-time initial access token to a root-only file
-(`deploy/cashflux-initial-token.txt`) instead of printing it to stdout.
+file, so changing it needs only a container restart, not a new release. `deploy/install.sh` sets the Docker range in a
+new env file. In one that was made before, set it yourself.
 
 Do not expose a default token or example master key in production. Generate real token material with `rotate-token`, set the SHA-256 digest in the env file, and store the plaintext token in a password manager.
 

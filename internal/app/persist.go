@@ -204,9 +204,8 @@ var (
 	datasetStaleNotified bool
 )
 
-// datasetStoreKey is the localStorage key holding the autosaved dataset, so the
-// app's data survives a page reload (previously every reload reset to the sample
-// dataset). The OpenAI key is redacted before saving — it stays session-only.
+// datasetStoreKey is the storage key holding the autosaved dataset, so the
+// app's data survives a page reload.
 const datasetStoreKey = "cashflux:dataset"
 
 // seededFlagKey records that the sample has been seeded at least once, so a later

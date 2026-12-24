@@ -89,11 +89,12 @@ func TestOnlyOwnersChangeOwners(t *testing.T) {
 	}
 }
 
-// The last owner who can sign in stays one, whoever asks. A suspended owner does not count.
+// The last owner who can sign in cannot be deleted or demoted, whoever asks. A suspended owner does
+// not count. The server's static token may temporarily suspend the sole active owner (and reinstate
+// them), while non-token callers cannot.
 func TestTheLastActiveOwnerStays(t *testing.T) {
 	for _, test := range []struct{ name, method, path, body string }{
 		{"demote", http.MethodPatch, "/v1/admin/users/local:cam", `{"role":"member"}`},
-		{"suspend", http.MethodPost, "/v1/admin/users/local:cam/suspend", suspendBody},
 		{"delete", http.MethodDelete, "/v1/admin/users/local:cam", ""},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -120,6 +121,21 @@ func TestTheLastActiveOwnerStays(t *testing.T) {
 			}
 		})
 	}
+	t.Run("suspend with token is allowed and reversible", func(t *testing.T) {
+		h, cfg, store := operatorServer(t)
+		if w := adminReq(t, h, http.MethodPost, "/v1/admin/users/local:cam/suspend", cfg.Token, suspendBody); w.Code != http.StatusOK {
+			t.Fatalf("suspend with token: got %d %s, want 200", w.Code, w.Body)
+		}
+		if suspended, err := store.IsUserSuspended("local:cam"); err != nil || !suspended {
+			t.Fatalf("suspended = %v, %v; want true", suspended, err)
+		}
+		if w := adminReq(t, h, http.MethodPost, "/v1/admin/users/local:cam/suspend", cfg.Token, liftBody); w.Code != http.StatusOK {
+			t.Fatalf("reinstate with token: got %d %s, want 200", w.Code, w.Body)
+		}
+		if suspended, err := store.IsUserSuspended("local:cam"); err != nil || suspended {
+			t.Fatalf("suspended after reinstate = %v, %v; want false", suspended, err)
+		}
+	})
 }
 
 // Owners who demote or suspend each other at the same moment leave one of them.

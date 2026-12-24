@@ -252,6 +252,9 @@ func (s *BlobSyncService) AppendChanges(ctx context.Context, req backendrpc.Appe
 		}
 		batch[i] = storedChange{ChangeID: c.ChangeID, DeviceID: c.DeviceID, Blob: c.Blob}
 	}
+	if req.ExpectedHead != nil && *req.ExpectedHead < 0 {
+		return backendrpc.AppendChangesResponse{}, status.Error(codes.InvalidArgument, "expected head must be non-negative")
+	}
 	seqs, err := s.store.appendBlobChanges(ctx, u.ID, ws, batch, req.ExpectedHead, time.Now().UTC())
 	if err == errHeadChanged {
 		return backendrpc.AppendChangesResponse{Stale: true}, nil

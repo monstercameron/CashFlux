@@ -319,6 +319,7 @@ func sessionHTTP(ctx context.Context, endpoint, path, token, csrf string, cookie
 	}
 	opts := js.Global().Get("Object").New()
 	opts.Set("method", "POST")
+	opts.Set("redirect", "error")
 	opts.Set("headers", headers)
 	opts.Set("credentials", "omit")
 	opts.Set("redirect", "error")

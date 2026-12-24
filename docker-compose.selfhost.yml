@@ -39,7 +39,7 @@ services:
     depends_on:
       - cashflux-server
     env_file:
-      - ./deploy/cashflux-server.env
+      - ./deploy/caddy.env
     ports:
       - "80:80"
       - "443:443"

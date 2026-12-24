@@ -637,6 +637,16 @@ func (s *memBlobSyncServer) AppendChanges(_ context.Context, req backendrpc.Appe
 	if s.byChangeID[req.Workspace] == nil {
 		s.byChangeID[req.Workspace] = map[string]int64{}
 	}
+	hasNew := false
+	for _, ch := range req.Changes {
+		if _, ok := s.byChangeID[req.Workspace][ch.ChangeID]; !ok {
+			hasNew = true
+			break
+		}
+	}
+	if hasNew && req.ExpectedHead != nil && s.head[req.Workspace] != *req.ExpectedHead {
+		return backendrpc.AppendChangesResponse{}, errors.New("workspace head has advanced")
+	}
 	seqs := make([]int64, len(req.Changes))
 	for i, ch := range req.Changes {
 		if existing, ok := s.byChangeID[req.Workspace][ch.ChangeID]; ok {

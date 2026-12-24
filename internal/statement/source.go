@@ -217,9 +217,11 @@ func openPDF(data []byte, currencyCode string, units currency.Units) (Source, er
 }
 
 func openArchive(data []byte) (Source, error) {
-	isXLSX, isDocx := sniffZip(data)
+	isXLSX, isDocx, err := sniffZip(data)
+	if err != nil {
+		return Source{}, ErrDamaged
+	}
 	var grid [][]string
-	var err error
 	switch {
 	case isXLSX:
 		grid, err = xlsx.Parse(data)

@@ -28,6 +28,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/rpcprotocol"
 	"github.com/monstercameron/CashFlux/internal/rpcworker"
 	"github.com/monstercameron/CashFlux/internal/store"
+	"github.com/monstercameron/CashFlux/internal/syncengine"
 	"github.com/monstercameron/CashFlux/internal/syncstate"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 	"github.com/monstercameron/CashFlux/internal/workspace"
@@ -957,8 +958,43 @@ func ReplaceServerCopyWithThisDevice() {
 		})
 }
 
+// setSyncNewerAppStatus records the newer-app attention state with the single
+// i18n copy shared across the Cloud hero and sync status chip.
+func setSyncNewerAppStatus() {
+	setSyncStatus(syncStatus{
+		State:   string(syncstate.PhaseNewerApp),
+		Pending: pendingSyncCount(),
+		Message: uistate.T("cloud1.newerAppHint"),
+	})
+}
+
+// remoteDatasetIsNewer inspects a server snapshot (decrypting first when
+// encrypted and unlocked) and reports whether a newer version of CashFlux
+// wrote it.
+func remoteDatasetIsNewer(dataset []byte) bool {
+	if len(dataset) == 0 {
+		return false
+	}
+	plain := dataset
+	if cryptobox.IsEnvelope(dataset) {
+		if activePasscode == "" {
+			return false
+		}
+		decrypted, err := decryptEnvelopeSync(dataset, activePasscode)
+		if err != nil {
+			return false
+		}
+		plain = decrypted
+	}
+	return store.Newer(plain)
+}
+
 func queueActiveWorkspaceAtServerVersion(force bool) {
 	if syncApplyPaused {
+		return
+	}
+	if loadSyncStatus().State == string(syncstate.PhaseNewerApp) {
+		setSyncNewerAppStatus()
 		return
 	}
 	pr := uistate.LoadPrefs().Normalize()
@@ -1014,6 +1050,10 @@ func queueActiveWorkspaceAtServerVersion(force bool) {
 			return
 		}
 		if !syncstate.PushableEntry(syncstate.ScopedEntry{WorkspaceID: workspaceID, OwnerUserID: ownerUserID}, signedInUserID()) {
+			return
+		}
+		if current.Found && remoteDatasetIsNewer(current.Dataset) {
+			setSyncNewerAppStatus()
 			return
 		}
 		latestRegistry := loadRegistry()
@@ -1322,6 +1362,10 @@ func flushBackendSyncQueue() {
 			// client merely because the server rejected an older version.
 			if !resp.Accepted {
 				if err := reconcileLegacyClientConflict(ctx, pr, item); err != nil {
+					if errors.Is(err, syncengine.ErrNewerApp) {
+						setSyncNewerAppStatus()
+						return
+					}
 					setSyncStatus(syncStatus{State: "conflict", LegacyConflict: true, Pending: pendingSyncCount(), Message: err.Error()})
 					logSyncError("client-first sync paused", err)
 				}
@@ -1787,16 +1831,17 @@ func pullActiveWorkspaceFromBackend(reloadOnApply bool) {
 		// still hold a legacy plaintext snapshot, and refusing it locks the owner
 		// out of their own data. Uploads stay encrypted-only (SEC6), so the first
 		// App Lock setup replaces that legacy copy with an encrypted one.
-		if (loadAppLock().Active() || serverWorkspaceWasEncrypted(w.ID)) && !cryptobox.IsEnvelope(payload) {
+		isEnv := cryptobox.IsEnvelope(payload)
+		if (loadAppLock().Active() || serverWorkspaceWasEncrypted(w.ID)) && !isEnv {
 			message := "The server returned an unprotected copy. CashFlux did not load it."
 			setSyncStatus(syncStatus{State: "error", Pending: pendingSyncCount(), Message: message})
 			markHostedHydrationError(message)
 			return
 		}
-		if cryptobox.IsEnvelope(payload) {
+		if isEnv {
 			rememberServerWorkspaceEncrypted(w.ID)
 		}
-		if cryptobox.IsEnvelope(payload) && activePasscode != "" {
+		if isEnv && activePasscode != "" {
 			decrypted, decryptErr := decryptEnvelopeSync(payload, activePasscode)
 			if decryptErr != nil {
 				if app := appstate.Default; app != nil {
@@ -1814,6 +1859,11 @@ func pullActiveWorkspaceFromBackend(reloadOnApply bool) {
 			// the server keeps it, and onAppUnlocked re-pulls once the passcode is known.
 			setSyncStatus(syncStatus{State: "locked", Pending: pendingSyncCount(), Message: "unlock to sync encrypted data"})
 			markHostedHydrationLocked(resp.Dataset, "")
+			return
+		}
+		if errors.Is(err, syncengine.ErrNewerApp) {
+			setSyncNewerAppStatus()
+			markHostedHydrationError(uistate.T("cloud1.newerAppHint"))
 			return
 		}
 		if err != nil {
@@ -1931,6 +1981,10 @@ func pullActiveWorkspaceFromBackend(reloadOnApply bool) {
 						return
 					}
 					if err := reconcileLegacyClientConflict(ctx, pr, item); err != nil {
+						if errors.Is(err, syncengine.ErrNewerApp) {
+							setSyncNewerAppStatus()
+							return
+						}
 						setSyncStatus(syncStatus{State: "conflict", LegacyConflict: true, Pending: pendingSyncCount(), Message: err.Error()})
 						logSyncError("client-first sync paused", err)
 					}
@@ -2363,6 +2417,10 @@ func queueConflictBackupAtCurrentVersion(pr prefs.Prefs, workspaceID string, ite
 			setSyncStatus(syncStatus{State: "conflict", Message: uistate.T("sync.savedChangeInactive")})
 			return
 		}
+		if current.Found && remoteDatasetIsNewer(current.Dataset) {
+			setSyncNewerAppStatus()
+			return
+		}
 		if tabSuperseded() {
 			setSyncStatus(syncStatus{State: "conflict", Message: uistate.T("sync.clientTabOutdated")})
 			return
@@ -2474,6 +2532,10 @@ func resolveConflictUseServer() {
 					"pulledWorkspace", pulledWorkspaceID, "activeWorkspace", activeWorkspaceID(),
 					"requestedOwner", requestedOwner, "signedInOwner", signedInUserID())
 			}
+			return
+		}
+		if errors.Is(err, syncengine.ErrNewerApp) {
+			setSyncNewerAppStatus()
 			return
 		}
 		if err != nil {

@@ -782,9 +782,14 @@ func sameRequestOrigin(origin string, r *http.Request, cfg Config) bool {
 	if !strings.EqualFold(parsed.Hostname(), reqURL.Hostname()) {
 		return false
 	}
-	if scheme, known := knownRequestScheme(r, cfg); known {
-		reqURL.Scheme = scheme
-		return strings.EqualFold(parsed.Scheme, scheme) && sessionOriginPort(parsed) == sessionOriginPort(reqURL)
+	if schemes := knownRequestSchemes(r, cfg); len(schemes) > 0 {
+		for _, scheme := range schemes {
+			reqURL.Scheme = scheme
+			if strings.EqualFold(parsed.Scheme, scheme) && sessionOriginPort(parsed) == sessionOriginPort(reqURL) {
+				return true
+			}
+		}
+		return false
 	}
 	// The server does not know its own scheme (for example behind a reverse proxy not yet
 	// listed in CASHFLUX_SERVER_TRUSTED_PROXIES). Compare host and port as before so running
@@ -800,28 +805,42 @@ func sameRequestOrigin(origin string, r *http.Request, cfg Config) bool {
 	return true
 }
 
-func knownRequestScheme(r *http.Request, cfg Config) (string, bool) {
+// knownRequestSchemes returns every scheme known for r.Host from direct TLS, a trusted
+// proxy's X-Forwarded-Proto header, and configured public addresses for that host.
+// Collecting all sources lets a two-proxy deployment (for example an outer TLS proxy
+// forwarding plain HTTP to Caddy, which sets X-Forwarded-Proto: http) accept the
+// configured https public origin while still refusing mismatched schemes.
+func knownRequestSchemes(r *http.Request, cfg Config) []string {
+	var schemes []string
+	add := func(scheme string) {
+		for _, existing := range schemes {
+			if existing == scheme {
+				return
+			}
+		}
+		schemes = append(schemes, scheme)
+	}
 	if r.TLS != nil {
-		return "https", true
+		add("https")
 	}
 	if len(cfg.TrustedProxies) > 0 && ipInNets(remoteHost(r.RemoteAddr), cfg.TrustedProxies) {
 		switch proto := strings.ToLower(strings.TrimSpace(r.Header.Get("X-Forwarded-Proto"))); proto {
 		case "http", "https":
-			return proto, true
+			add(proto)
 		}
 	}
-	if scheme, ok := configuredSchemeForHost(cfg, r.Host); ok {
-		return scheme, true
+	for _, scheme := range configuredSchemesForHost(cfg, r.Host) {
+		add(scheme)
 	}
-	return "", false
+	return schemes
 }
 
-// configuredSchemeForHost checks existing public-address settings (CASHFLUX_SERVER_APP_ORIGIN
-// and configured OAuth redirect URLs) for an entry whose host and port match r.Host.
-func configuredSchemeForHost(cfg Config, host string) (string, bool) {
+// configuredSchemesForHost checks existing public-address settings (CASHFLUX_SERVER_APP_ORIGIN
+// and configured OAuth redirect URLs) for entries whose host and port match r.Host.
+func configuredSchemesForHost(cfg Config, host string) []string {
 	host = strings.TrimSpace(host)
 	if host == "" {
-		return "", false
+		return nil
 	}
 	candidates := make([]string, 0, 1+len(cfg.OAuthProviders))
 	if appOrigin := strings.TrimSpace(cfg.AppOrigin); appOrigin != "" && appOrigin != "*" {
@@ -832,6 +851,7 @@ func configuredSchemeForHost(cfg Config, host string) (string, bool) {
 			candidates = append(candidates, redirect)
 		}
 	}
+	var out []string
 	for _, raw := range candidates {
 		u, err := url.Parse(raw)
 		if err != nil || u.Hostname() == "" {
@@ -843,10 +863,10 @@ func configuredSchemeForHost(cfg Config, host string) (string, bool) {
 		}
 		reqURL := &url.URL{Scheme: scheme, Host: host}
 		if strings.EqualFold(u.Hostname(), reqURL.Hostname()) && sessionOriginPort(u) == sessionOriginPort(reqURL) {
-			return scheme, true
+			out = append(out, scheme)
 		}
 	}
-	return "", false
+	return out
 }
 
 func warnUnknownRequestSchemeOnce(cfg Config, host string) {

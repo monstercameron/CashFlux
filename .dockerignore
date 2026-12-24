@@ -13,3 +13,4 @@ static/wasm_exec.js
 .env.*
 deploy/cashflux-server.env
 deploy/cashflux-initial-token.txt
+deploy/caddy.env

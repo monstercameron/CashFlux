@@ -16,6 +16,13 @@ import (
 	"github.com/monstercameron/CashFlux/internal/xlsx"
 )
 
+const (
+	// maxParseAnyBytes caps the raw bytes ParseAny reads from r.
+	maxParseAnyBytes = 50 << 20
+	// maxZipEntries caps the number of ZIP entries sniffZip inspects.
+	maxZipEntries = 1_000
+)
+
 // ParseAny detects the format of r and parses it into rows.
 //
 // Detection order (by magic bytes / prefix):
@@ -24,9 +31,12 @@ import (
 //  3. OFX markers → OFX 1.x SGML or OFX 2.x XML.
 //  4. Anything else → delimited (CSV/TSV/etc.) via Parse.
 func ParseAny(r io.Reader, decimals int) ([]Row, error) {
-	data, err := io.ReadAll(r)
+	data, err := io.ReadAll(io.LimitReader(r, maxParseAnyBytes+1))
 	if err != nil {
 		return nil, err
+	}
+	if len(data) > maxParseAnyBytes {
+		return nil, fmt.Errorf("statement: file exceeds %d byte limit", maxParseAnyBytes)
 	}
 
 	// Strip UTF-8 BOM before any inspection.
@@ -84,7 +94,10 @@ func ParseAny(r io.Reader, decimals int) ([]Row, error) {
 // parseZipFormat opens data as a ZIP, detects whether it is an XLSX or DOCX,
 // parses accordingly, and feeds the resulting grid through the column mapper.
 func parseZipFormat(data []byte, decimals int) ([]Row, error) {
-	isXLSX, isDocx := sniffZip(data)
+	isXLSX, isDocx, err := sniffZip(data)
+	if err != nil {
+		return nil, err
+	}
 
 	switch {
 	case isXLSX:
@@ -106,24 +119,28 @@ func parseZipFormat(data []byte, decimals int) ([]Row, error) {
 	}
 }
 
-// sniffZip inspects the ZIP central directory to detect whether data contains
-// XLSX (entries under xl/) or DOCX (entries under word/). Reading the central
-// directory handles archives written with streaming data descriptors (bit 3,
-// where local file headers carry compressed size 0).
-func sniffZip(data []byte) (isXLSX, isDocx bool) {
+// sniffZip inspects the ZIP central directory to detect whether data is an
+// XLSX archive (entries under xl/) or a DOCX archive (entries under word/).
+// Reading the central directory handles streaming ZIP writers (Excel, Word,
+// Go's archive/zip) that write general-purpose bit 3 data descriptors with
+// zeroed sizes in local file headers.
+func sniffZip(data []byte) (isXLSX, isDocx bool, err error) {
 	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
-	if err != nil || len(zr.File) > 1_000 {
-		return false, false
+	if err != nil {
+		return false, false, nil
+	}
+	if len(zr.File) > maxZipEntries {
+		return false, false, fmt.Errorf("statement: zip entry count %d exceeds limit %d", len(zr.File), maxZipEntries)
 	}
 	for _, f := range zr.File {
 		if strings.HasPrefix(f.Name, "xl/") {
-			return true, false
+			return true, false, nil
 		}
 		if strings.HasPrefix(f.Name, "word/") {
-			return false, true
+			return false, true, nil
 		}
 	}
-	return false, false
+	return false, false, nil
 }
 
 // parsePDF extracts text from a PDF and feeds it through the delimited parser.
