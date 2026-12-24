@@ -162,7 +162,7 @@ func setAppAssetHeaders(w http.ResponseWriter, rel string) {
 // an apparently successful SPA response through the root catch-all.
 func appReservedPath(requestPath string) bool {
 	for _, prefix := range []string{
-		"/v1", "/grpc", "/console", "/portal", "/legal",
+		"/v1", "/grpc", "/_fw", "/console", "/portal", "/legal",
 		"/livez", "/healthz", "/readyz", "/status", "/metrics",
 	} {
 		if requestPath == prefix || strings.HasPrefix(requestPath, prefix+"/") {

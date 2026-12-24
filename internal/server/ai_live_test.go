@@ -55,6 +55,9 @@ func liveAIKey(t *testing.T) string {
 			return strings.TrimSpace(value)
 		}
 	}
+	if err := sc.Err(); err != nil {
+		t.Fatalf("read .env: %v", err)
+	}
 	t.Skip("no OPENAIKEY found")
 	return ""
 }

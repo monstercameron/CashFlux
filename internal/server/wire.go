@@ -1,0 +1,513 @@
+// SPDX-License-Identifier: MIT
+
+//go:build !js || !wasm
+
+package server
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"math"
+	"net/http"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/backendrpc"
+	"github.com/monstercameron/CashFlux/internal/cryptobox"
+	"github.com/monstercameron/CashFlux/internal/syncrpc"
+	"github.com/monstercameron/GoWebFrameWerks/fwerr"
+	"github.com/monstercameron/GoWebFrameWerks/rpc"
+	"github.com/monstercameron/GoWebFrameWire/identity"
+	"github.com/monstercameron/GoWebFrameWire/wire"
+	"google.golang.org/genproto/googleapis/rpc/errdetails"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+)
+
+const (
+	wireAuthIssuer     = "cashflux-server"
+	wireAuthAudience   = "cashflux-sync"
+	wireStaticTokenTTL = time.Minute
+
+	defaultDrainTimeout      = 10 * time.Second
+	defaultCheckpointTimeout = 5 * time.Second
+
+	// syncRPCAllowHeaders matches the exact headers sent by the Werks browser
+	// client (rpc/transport_wasm.go, rpc/version_mismatch.go) plus Bearer auth.
+	syncRPCAllowHeaders  = "Authorization, Content-Type, X-FW-Build, X-FW-Correlation-ID"
+	syncRPCAllowMethods  = "POST, OPTIONS"
+	syncRPCExposeHeaders = "X-FW-Build, X-FW-Reload-Max, X-FW-Revalidate, Retry-After"
+)
+
+// NewServer constructs the single Wire server for the process and wraps the
+// backend HTTP mux with it while preserving NewMux's signature and middleware
+// order. Live/health probes stay 204 during drain; /readyz reports 503.
+func NewServer(cfg Config, store *Store) (*wire.Server, http.Handler, error) {
+	return newServerWithDrainDelay(cfg, store, 0)
+}
+
+func newServerWithDrainDelay(cfg Config, store *Store, drainDelay time.Duration) (*wire.Server, http.Handler, error) {
+	if resolved, err := ResolveSessionKey(cfg, store); err == nil {
+		cfg = resolved
+	} else if cfg.Logger != nil {
+		cfg.Logger.Error("session signing key unavailable; sessions cannot be issued", "err", err)
+	}
+	logger := cfg.Logger
+	if logger == nil {
+		logger = slog.Default()
+	}
+	blobSvc := NewBlobSyncService(store, cfg)
+	opts := []wire.Option{
+		wire.WithLogger(logger),
+		// The mux's requestLogMiddlewareSampled already logs every HTTP request once.
+		// Keeping WithLogger without completion records ensures panics are still
+		// recorded with type and stack only (never the panic value).
+		wire.WithAccessLog(wire.AccessLog{Skip: func(*http.Request, int) bool { return true }}),
+		wire.WithRPCMetrics(rpc.NewMetricsRegistry()),
+		wire.WithAuthenticator(wireAuthAudience, tokenAuthenticator{cfg: cfg, store: store}),
+		wire.WithErrorMapper(grpcErrorMapper{}),
+		wire.WithRegistry(syncrpc.Registry),
+	}
+	if drainDelay > 0 {
+		opts = append(opts, wire.WithDrainDelay(drainDelay))
+	}
+	opts = append(opts, syncRPCProcedureOptions(cfg, store, blobSvc)...)
+	wireServer, err := wire.New(opts...)
+	if err != nil {
+		return nil, nil, err
+	}
+	mux := newMux(cfg, store, blobSvc, wireServer)
+	wrapped := wireServer.Wrap(mux)
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// A /grpc socket stays open for as long as an old client runs, so it is
+		// not a request to wait for: tracked, it would hold up every stop until
+		// the deadline. It ends with the process, as it always has.
+		socket := r.URL.Path == "/grpc" && !wireServer.Draining()
+		if socket || wireServer.Draining() && isLivenessProbe(r) {
+			mux.ServeHTTP(w, r)
+			return
+		}
+		wrapped.ServeHTTP(w, r)
+	})
+	return wireServer, handler, nil
+}
+
+func isLivenessProbe(r *http.Request) bool {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		return false
+	}
+	return r.URL.Path == "/livez" || r.URL.Path == "/healthz"
+}
+
+// Shutdown drains wireServer (withdrawing readiness first), shuts down both
+// srv and wireServer under one shared deadline, and always checkpoints the
+// store WAL under its own deadline — even when draining hit its deadline
+// (for example because of a hijacked /grpc WebSocket).
+func Shutdown(srv *http.Server, wireServer *wire.Server, store *Store, drainTimeout, checkpointTimeout time.Duration, logger *slog.Logger) error {
+	if logger == nil {
+		logger = slog.Default()
+	}
+	if drainTimeout <= 0 {
+		drainTimeout = defaultDrainTimeout
+	}
+	if checkpointTimeout <= 0 {
+		checkpointTimeout = defaultCheckpointTimeout
+	}
+	var errs []error
+	drainCtx, drainCancel := context.WithTimeout(context.Background(), drainTimeout)
+	defer drainCancel()
+
+	if wireServer != nil {
+		if err := wireServer.BeginDrain(drainCtx); err != nil && !isDeadlineError(err) {
+			errs = append(errs, err)
+		}
+	}
+
+	var wg sync.WaitGroup
+	var errMu sync.Mutex
+	recordDrainErr := func(name string, err error) {
+		if err == nil {
+			return
+		}
+		if isDeadlineError(err) {
+			logger.Warn("shutdown deadline reached; active connections cancelled", "component", name, "error", err)
+			return
+		}
+		errMu.Lock()
+		errs = append(errs, err)
+		errMu.Unlock()
+	}
+	if srv != nil {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			err := srv.Shutdown(drainCtx)
+			if isDeadlineError(err) {
+				_ = srv.Close()
+			}
+			recordDrainErr("http", err)
+		}()
+	}
+	if wireServer != nil {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			recordDrainErr("wire", wireServer.Shutdown(drainCtx))
+		}()
+	}
+	wg.Wait()
+
+	if store != nil {
+		cpCtx, cpCancel := context.WithTimeout(context.Background(), checkpointTimeout)
+		defer cpCancel()
+		if err := store.CheckpointWAL(cpCtx); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func isDeadlineError(err error) bool {
+	return errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled)
+}
+
+type tokenAuthenticator struct {
+	cfg   Config
+	store *Store
+}
+
+func (a tokenAuthenticator) Authenticate(_ context.Context, cred identity.Credential, audience string) (identity.Principal, identity.Outcome) {
+	if audience != wireAuthAudience {
+		return identity.Principal{}, identity.Unauthenticated()
+	}
+	token, ok := bearerTokenFromHeader(cred.Header())
+	if !ok {
+		return identity.Principal{}, identity.Unauthenticated()
+	}
+	now := time.Now().UTC()
+	// Check token format, signature, and expiry via authUserForToken without the
+	// store first so a store failure maps to Unavailable instead of Unauthenticated.
+	user, ok := authUserForToken(token, a.cfg, nil)
+	if !ok {
+		return identity.Principal{}, identity.Unauthenticated()
+	}
+	if a.store == nil {
+		return identity.Principal{}, identity.Unavailable()
+	}
+	deleted, err := a.store.AccountDeleted(user.ID)
+	if err != nil {
+		return identity.Principal{}, identity.Unavailable()
+	}
+	if deleted {
+		return identity.Principal{}, identity.Unauthenticated()
+	}
+	expiresAt := now.Add(wireStaticTokenTTL)
+	if !a.cfg.matchesStaticToken(token) {
+		claims, ok := verifySessionClaims(a.cfg, token, "access", now)
+		if !ok {
+			return identity.Principal{}, identity.Unauthenticated()
+		}
+		expiresAt = time.Unix(claims.Exp, 0).UTC()
+	}
+	return identity.Principal{
+		Subject:   user.ID,
+		Tenant:    user.ID,
+		Issuer:    wireAuthIssuer,
+		Audience:  wireAuthAudience,
+		ExpiresAt: expiresAt,
+	}, identity.Allow()
+}
+
+func bearerTokenFromHeader(header http.Header) (string, bool) {
+	fields := strings.Fields(header.Get("Authorization"))
+	if len(fields) != 2 || !strings.EqualFold(fields[0], "bearer") {
+		return "", false
+	}
+	tok := strings.TrimSpace(fields[1])
+	if tok == "" {
+		return "", false
+	}
+	return tok, true
+}
+
+func blobSyncAdmission(cfg Config, store *Store, grpcMethod string) wire.Admission {
+	return func(ctx context.Context, p identity.Principal) identity.Outcome {
+		if skipsEntitlementCheck(grpcMethod) {
+			return identity.Allow()
+		}
+		if store == nil || strings.TrimSpace(p.Subject) == "" {
+			return identity.Unavailable()
+		}
+		active, err := IsCloudActive(ctx, cfg, store, AuthUser{ID: p.Subject})
+		if err != nil {
+			if status.Code(err) == codes.Unauthenticated {
+				return identity.Unauthenticated()
+			}
+			return identity.Unavailable()
+		}
+		if active {
+			return identity.Allow()
+		}
+		code := fwerr.Code(ErrorReasonBillingLapsed)
+		if suspended, sErr := store.IsUserSuspended(p.Subject); sErr == nil && suspended {
+			code = fwerr.Code(ErrorReasonAdminSuspended)
+		}
+		return identity.Deny(code)
+	}
+}
+
+func syncRPCProcedureOptions(cfg Config, store *Store, svc *BlobSyncService) []wire.Option {
+	return []wire.Option{
+		wire.WithProcedure(syncrpc.AppendChanges, func(ctx context.Context, req backendrpc.AppendChangesRequest) (backendrpc.AppendChangesResponse, error) {
+			ctx, err := attachVerifiedAuthUser(ctx)
+			if err != nil {
+				return backendrpc.AppendChangesResponse{}, err
+			}
+			if err := validateSealedChanges(req); err != nil {
+				return backendrpc.AppendChangesResponse{}, err
+			}
+			resp, err := svc.AppendChanges(ctx, req)
+			if err != nil {
+				return backendrpc.AppendChangesResponse{}, mapGRPCError(ctx, err)
+			}
+			return resp, nil
+		}, blobSyncAdmission(cfg, store, backendrpc.MethodBlobSyncAppendChanges)),
+		wire.WithProcedure(syncrpc.ListChanges, func(ctx context.Context, req backendrpc.ListChangesRequest) (backendrpc.ListChangesResponse, error) {
+			ctx, err := attachVerifiedAuthUser(ctx)
+			if err != nil {
+				return backendrpc.ListChangesResponse{}, err
+			}
+			resp, err := svc.ListChanges(ctx, req)
+			if err != nil {
+				return backendrpc.ListChangesResponse{}, mapGRPCError(ctx, err)
+			}
+			return resp, nil
+		}, blobSyncAdmission(cfg, store, backendrpc.MethodBlobSyncListChanges)),
+		wire.WithProcedure(syncrpc.PutSnapshot, func(ctx context.Context, req backendrpc.PutSnapshotRequest) (backendrpc.PutSnapshotResponse, error) {
+			ctx, err := attachVerifiedAuthUser(ctx)
+			if err != nil {
+				return backendrpc.PutSnapshotResponse{}, err
+			}
+			if err := validateNames(req.Workspace); err != nil {
+				return backendrpc.PutSnapshotResponse{}, err
+			}
+			if err := validateSealedBlob(req.Blob); err != nil {
+				return backendrpc.PutSnapshotResponse{}, err
+			}
+			resp, err := svc.PutSnapshot(ctx, req)
+			if err != nil {
+				return backendrpc.PutSnapshotResponse{}, mapGRPCError(ctx, err)
+			}
+			return resp, nil
+		}, blobSyncAdmission(cfg, store, backendrpc.MethodBlobSyncPutSnapshot)),
+		wire.WithProcedure(syncrpc.GetSnapshot, func(ctx context.Context, req backendrpc.GetSnapshotRequest) (backendrpc.GetSnapshotResponse, error) {
+			ctx, err := attachVerifiedAuthUser(ctx)
+			if err != nil {
+				return backendrpc.GetSnapshotResponse{}, err
+			}
+			resp, err := svc.GetSnapshot(ctx, req)
+			if err != nil {
+				return backendrpc.GetSnapshotResponse{}, mapGRPCError(ctx, err)
+			}
+			return resp, nil
+		}, blobSyncAdmission(cfg, store, backendrpc.MethodBlobSyncGetSnapshot)),
+	}
+}
+
+func attachVerifiedAuthUser(ctx context.Context) (context.Context, error) {
+	p, ok := identity.From(ctx)
+	if !ok || strings.TrimSpace(p.Subject) == "" {
+		return nil, rpc.Error(http.StatusUnauthorized, "unauthenticated", "authentication required")
+	}
+	return ContextWithAuthUser(ctx, AuthUser{ID: p.Subject}), nil
+}
+
+// maxNameBytes bounds the ids that the server stores as they are. They are made
+// by programs and short; without a bound they would be a way past the seal.
+const maxNameBytes = 200
+
+func validateNames(names ...string) error {
+	for _, name := range names {
+		if len(name) > maxNameBytes {
+			return rpc.Error(http.StatusBadRequest, "invalid_argument", "an id is too long")
+		}
+	}
+	return nil
+}
+
+func validateSealedChanges(req backendrpc.AppendChangesRequest) error {
+	if err := validateNames(req.Workspace); err != nil {
+		return err
+	}
+	for _, c := range req.Changes {
+		if err := validateNames(c.ChangeID, c.DeviceID); err != nil {
+			return err
+		}
+		if err := validateSealedBlob(c.Blob); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validateSealedBlob(blob []byte) error {
+	if !cryptobox.IsSealed(blob) {
+		return rpc.Error(http.StatusBadRequest, syncrpc.CodeUnsealedData, "payload must be a sealed cryptobox envelope")
+	}
+	return nil
+}
+
+type grpcErrorMapper struct{}
+
+func (grpcErrorMapper) Map(ctx context.Context, err error) *rpc.StatusError {
+	if err == nil {
+		return nil
+	}
+	if _, ok := status.FromError(err); !ok {
+		return nil
+	}
+	return statusErrorForGRPC(ctx, err)
+}
+
+func mapGRPCError(ctx context.Context, err error) error { return statusErrorForGRPC(ctx, err) }
+
+func statusErrorForGRPC(ctx context.Context, err error) *rpc.StatusError {
+	st, ok := status.FromError(err)
+	if !ok {
+		return &rpc.StatusError{Status: http.StatusInternalServerError, Code: "internal", Message: "internal server error"}
+	}
+	switch st.Code() {
+	case codes.Unauthenticated:
+		return &rpc.StatusError{Status: http.StatusUnauthorized, Code: "unauthenticated", Message: "authentication required"}
+	case codes.PermissionDenied:
+		return &rpc.StatusError{Status: http.StatusForbidden, Code: "permission_denied", Message: "access denied"}
+	case codes.InvalidArgument:
+		return &rpc.StatusError{Status: http.StatusBadRequest, Code: "invalid_argument", Message: "invalid request"}
+	case codes.ResourceExhausted:
+		return mapResourceExhausted(ctx, st)
+	case codes.FailedPrecondition:
+		return &rpc.StatusError{Status: http.StatusPreconditionFailed, Code: "failed_precondition", Message: "precondition failed"}
+	case codes.AlreadyExists, codes.Aborted:
+		return &rpc.StatusError{Status: http.StatusConflict, Code: "aborted", Message: "request conflicts with current state"}
+	case codes.NotFound:
+		return &rpc.StatusError{Status: http.StatusNotFound, Code: "not_found", Message: "resource not found"}
+	case codes.Unavailable:
+		return &rpc.StatusError{Status: http.StatusServiceUnavailable, Code: "unavailable", Message: "service temporarily unavailable"}
+	default:
+		return &rpc.StatusError{Status: http.StatusInternalServerError, Code: "internal", Message: "internal server error"}
+	}
+}
+
+func mapResourceExhausted(ctx context.Context, st *status.Status) *rpc.StatusError {
+	msg := strings.ToLower(st.Message())
+	for _, detail := range st.Details() {
+		if info, ok := detail.(*errdetails.ErrorInfo); ok {
+			switch ErrorReason(info.Reason) {
+			case ErrorReasonPayloadTooLarge:
+				return &rpc.StatusError{Status: http.StatusRequestEntityTooLarge, Code: "resource_exhausted", Message: "payload exceeds size limit"}
+			case ErrorReasonRateLimited:
+				setRetryAfter(ctx, retrySecondsFromStatus(st))
+				return &rpc.StatusError{Status: http.StatusTooManyRequests, Code: "resource_exhausted", Message: "rate limit exceeded"}
+			}
+		}
+	}
+	if strings.Contains(msg, "size") || strings.Contains(msg, "exceeds") || strings.Contains(msg, "too large") {
+		return &rpc.StatusError{Status: http.StatusRequestEntityTooLarge, Code: "resource_exhausted", Message: "payload exceeds size limit"}
+	}
+	setRetryAfter(ctx, retrySecondsFromStatus(st))
+	return &rpc.StatusError{Status: http.StatusTooManyRequests, Code: "resource_exhausted", Message: "rate limit exceeded"}
+}
+
+func retrySecondsFromStatus(st *status.Status) int {
+	for _, detail := range st.Details() {
+		if retry, ok := detail.(*errdetails.RetryInfo); ok && retry.RetryDelay != nil {
+			d := retry.RetryDelay.AsDuration()
+			if d > 0 {
+				return max(1, int(math.Ceil(d.Seconds())))
+			}
+		}
+	}
+	return 1
+}
+
+func setRetryAfter(ctx context.Context, seconds int) {
+	if seconds < 1 {
+		seconds = 1
+	}
+	_ = rpc.ResponseHeader(ctx, "Retry-After", strconv.Itoa(seconds))
+}
+
+func syncRPCHandler(cfg Config, wireServer *wire.Server) http.Handler {
+	var rpcOpts []rpc.HTTPHandlerOption
+	if appOrigin := strings.TrimSpace(cfg.AppOrigin); appOrigin != "" && appOrigin != "*" {
+		rpcOpts = append(rpcOpts, rpc.WithTrustedOrigins(appOrigin))
+	}
+	inner := wireServer.Binding().HTTPHandler(rpcOpts...)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		pw := &privateNoStoreWriter{ResponseWriter: w}
+		// Reject the leading-slash alias (/_fw/rpc//<name>) that Werks HTTPHandler accepts.
+		if strings.HasPrefix(r.URL.Path, "/_fw/rpc//") {
+			pw.Header().Set("Content-Type", "application/json")
+			pw.WriteHeader(http.StatusNotFound)
+			_, _ = pw.Write([]byte(`{"status":404,"code":"not_found","message":"rpc procedure not found"}`))
+			return
+		}
+		if !writeCORS(pw, r, cfg) {
+			writeErrorJSON(pw, ErrorReasonPermissionDenied, "origin not allowed")
+			return
+		}
+		if origin := r.Header.Get("Origin"); origin != "" {
+			pw.Header().Set("Access-Control-Allow-Headers", syncRPCAllowHeaders)
+			pw.Header().Set("Access-Control-Allow-Methods", syncRPCAllowMethods)
+			pw.Header().Set("Access-Control-Expose-Headers", syncRPCExposeHeaders)
+		}
+		if r.Method == http.MethodOptions {
+			pw.WriteHeader(http.StatusNoContent)
+			return
+		}
+		// When writeCORS approved a cross-origin loopback alias or wildcard mode,
+		// clear Origin so Werks's exact-match CrossOriginProtection does not
+		// disagree with CashFlux's origin policy (foreign origins were already
+		// rejected with 403 above). Sec-Fetch-Site stays intact when Origin is empty.
+		if origin := r.Header.Get("Origin"); origin != "" && needsOriginBridge(origin, cfg) {
+			r = r.Clone(r.Context())
+			r.Header.Del("Origin")
+			r.Header.Del("Sec-Fetch-Site")
+		}
+		inner.ServeHTTP(pw, r)
+	})
+}
+
+func needsOriginBridge(origin string, cfg Config) bool {
+	configured := strings.TrimSpace(cfg.AppOrigin)
+	if configured == "*" {
+		return true
+	}
+	return configured != "" && origin != configured && sameLoopbackOrigin(origin, configured)
+}
+
+type privateNoStoreWriter struct {
+	http.ResponseWriter
+	wroteHeader bool
+}
+
+func (w *privateNoStoreWriter) WriteHeader(code int) {
+	if !w.wroteHeader {
+		w.wroteHeader = true
+		w.ResponseWriter.Header().Set("Cache-Control", "private, no-store")
+	}
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *privateNoStoreWriter) Write(p []byte) (int, error) {
+	if !w.wroteHeader {
+		w.WriteHeader(http.StatusOK)
+	}
+	return w.ResponseWriter.Write(p)
+}
+
+// Unwrap lets http.ResponseController reach the underlying writer.
+func (w *privateNoStoreWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }

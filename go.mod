@@ -7,6 +7,7 @@ require (
 	github.com/monstercameron/GoWebComponents/v8 v8.0.0
 	github.com/monstercameron/GoWebFrameWerks v1.23.1
 	github.com/monstercameron/GoWebFrameWidgets v0.21.0
+	github.com/monstercameron/GoWebFrameWire v0.5.0
 	github.com/ncruces/go-sqlite3 v0.39.0
 	github.com/yuin/goldmark v1.8.7
 	go.opentelemetry.io/otel v1.48.0
@@ -28,7 +29,6 @@ require (
 	github.com/google/uuid v1.6.0 // indirect
 	github.com/gorilla/websocket v1.5.4-0.20240701034025-d67f41855da4 // indirect
 	github.com/grpc-ecosystem/grpc-gateway/v2 v2.34.0 // indirect
-	github.com/monstercameron/GoWebFrameWire v0.5.0 // indirect
 	github.com/ncruces/go-sqlite3-wasm/v6 v6.8.35500 // indirect
 	github.com/ncruces/julianday v1.0.0 // indirect
 	github.com/x448/float16 v0.8.4 // indirect

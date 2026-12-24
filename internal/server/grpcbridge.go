@@ -77,11 +77,19 @@ func grpcMaxMessageBytes(cfg Config) int {
 	return limit
 }
 
+// NewGRPCBridgeHandler builds the gRPC-over-WebSocket handler with every service.
 func NewGRPCBridgeHandler(cfg Config, stores ...*Store) http.Handler {
 	var store *Store
 	if len(stores) > 0 {
 		store = stores[0]
 	}
+	return newGRPCBridgeHandler(cfg, store, NewBlobSyncService(store, cfg))
+}
+
+// newGRPCBridgeHandler takes the blind sync service from outside. The Wire calls
+// use the same one, so that a device that watches over the old connection hears
+// of a change that came in over the new one, and both count against one limit.
+func newGRPCBridgeHandler(cfg Config, store *Store, blobSync *BlobSyncService) http.Handler {
 	// Fill in a server-generated session-signing key when the operator configured
 	// none, so signing can never fall back to a credential the clients hold.
 	// A failure here is not fatal: the deployment keeps serving, and
@@ -104,7 +112,7 @@ func NewGRPCBridgeHandler(cfg Config, stores ...*Store) http.Handler {
 		}),
 	)
 	RegisterSyncServiceServer(grpcServer, NewSyncServiceWithLimits(store, cfg.GRPCMaxStreamsPerUser, cfg.Metrics))
-	RegisterBlobSyncServiceServer(grpcServer, NewBlobSyncService(store, cfg))
+	RegisterBlobSyncServiceServer(grpcServer, blobSync)
 	RegisterAIServiceServer(grpcServer, newAIService(store, cfg))
 	RegisterAuthServiceServer(grpcServer, authServiceForRegistrationPolicy(store, cfg))
 	RegisterAccountServiceServer(grpcServer, newAccountService(store, cfg))

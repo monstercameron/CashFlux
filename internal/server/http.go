@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/airelay"
+	"github.com/monstercameron/GoWebFrameWire/wire"
 )
 
 // VersionResponse is returned by /v1/version for client compatibility checks.
@@ -84,6 +85,12 @@ func NewMux(cfg Config, stores ...*Store) http.Handler {
 	if len(stores) > 0 {
 		store = stores[0]
 	}
+	return newMux(cfg, store, NewBlobSyncService(store, cfg), nil)
+}
+
+// newMux builds every route. With a wireServer it serves the Wire calls too and
+// reports when the server is about to stop.
+func newMux(cfg Config, store *Store, blobSync *BlobSyncService, wireServer *wire.Server) http.Handler {
 	// Fill in a server-generated session-signing key when the operator configured
 	// none, so signing can never fall back to a credential the clients hold.
 	// A failure here is not fatal: the deployment keeps serving, and
@@ -151,10 +158,18 @@ func NewMux(cfg Config, stores ...*Store) http.Handler {
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	})
+	draining := func() bool {
+		return wireServer != nil && wireServer.Draining()
+	}
 	mux.HandleFunc("GET /status", func(w http.ResponseWriter, _ *http.Request) {
 		code := http.StatusOK
 		status := "ok"
 		components := map[string]string{"process": "ok", "database": "ok"}
+		if draining() {
+			code = http.StatusServiceUnavailable
+			status = "draining"
+			components["process"] = "draining"
+		}
 		if err := store.Ready(); err != nil {
 			code = http.StatusServiceUnavailable
 			status = "degraded"
@@ -168,6 +183,10 @@ func NewMux(cfg Config, stores ...*Store) http.Handler {
 		})
 	})
 	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, _ *http.Request) {
+		if draining() {
+			writeErrorJSON(w, ErrorReasonServerUnavailable, "server is draining")
+			return
+		}
 		if err := store.Ready(); err != nil {
 			writeErrorJSON(w, ErrorReasonServerUnavailable, "store is not ready")
 			return
@@ -315,7 +334,10 @@ func NewMux(cfg Config, stores ...*Store) http.Handler {
 	mux.Handle("POST /v1/auth/refresh/logout", authLimiter(handleOAuthLogout(cfg, store)))
 	mux.HandleFunc("OPTIONS /v1/auth/logout-all", handleCORSPreflight(cfg))
 	mux.Handle("POST /v1/auth/logout-all", authLimiter(handleOAuthLogoutAll(cfg, store)))
-	mux.Handle("/grpc", NewGRPCBridgeHandler(cfg, store))
+	mux.Handle("/grpc", newGRPCBridgeHandler(cfg, store, blobSync))
+	if wireServer != nil {
+		mux.Handle("/_fw/rpc/", syncRPCHandler(cfg, wireServer))
+	}
 	mux.HandleFunc("OPTIONS /v1/blobs/{hash}", func(w http.ResponseWriter, r *http.Request) {
 		if !writeCORS(w, r, cfg) {
 			writeErrorJSON(w, ErrorReasonPermissionDenied, "origin not allowed")
@@ -453,7 +475,8 @@ func securityHeadersMiddleware(next http.Handler) http.Handler {
 		// error responses and endpoints that use cookies instead of bearer auth.
 		// Keep the public discovery response under the same policy so new API
 		// routes cannot accidentally become cacheable by omission.
-		if strings.HasPrefix(r.URL.Path, "/v1/") || r.URL.Path == "/grpc" {
+		if strings.HasPrefix(r.URL.Path, "/v1/") || r.URL.Path == "/grpc" ||
+			r.URL.Path == "/_fw" || strings.HasPrefix(r.URL.Path, "/_fw/") {
 			header.Set("Cache-Control", "private, no-store")
 		}
 		header.Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")

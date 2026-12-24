@@ -12,7 +12,9 @@ client sealed, says in which order it came, and can read none of it. Everything 
 ## Rules
 
 1. **Only sealed data comes in.** A call that carries household data is refused unless every blob is an envelope of
-   `internal/cryptobox`. The server checks the form of the envelope. It has no key and cannot open one.
+   `internal/cryptobox`. The server checks the form of the envelope to the last byte (`cryptobox.IsSealed`): the five
+   fields, sizes that can be right, and nothing beside them. Ids are at most 200 bytes. It has no key, so it cannot see
+   whether the ciphertext is one.
 2. **What the server can see is written down** and stays small: who the account is, which device wrote, sizes, times and
    the order of changes. A new readable field needs a decision.
 3. **No secret and no blob is logged**, whether a call succeeds or fails.
@@ -20,7 +22,15 @@ client sealed, says in which order it came, and can read none of it. Everything 
    server both use. No framework code is generated.
 5. **Everything is refused by default.** A call names who may make it. An account that is deleted, suspended or not
    entitled is refused, as it is today.
-6. **Old clients keep working.** `/grpc` stays, unchanged, until no supported version uses it.
+6. **Old clients keep working.** `/grpc` stays, unchanged, until no supported version uses it. Both ways use one
+   `BlobSyncService`: a device on the old connection hears of a change that came in over the new one, and calls on both
+   count against one limit.
+
+## What the server can see
+
+With the calls of step 2: the account, the ids of workspace, device and change, how large each blob is, when it came and
+in which order, and which change a snapshot covers. The older calls and tables show more, above all names and colours of
+workspaces. Step 5 ends that. The older calls also do not check that data is sealed. Only the client sees to it there.
 
 ## Why not Wire's tunnel
 
@@ -42,6 +52,13 @@ procedures of Wire, over plain HTTP. That also leaves out a second protocol in t
 
 Steps 1 and 2 come first. The new app does not sync yet, so step 2 changes nothing for anybody until it is connected.
 
+## Stopping
+
+A stop first turns `/readyz` to 503, takes in nothing new, lets running requests finish for at most 10 seconds, and
+then writes the database log back, also when time ran out. A socket on `/grpc` stays open as long as an old client
+runs. It is therefore not a request to wait for, does not pass through Wire's frame, and ends with the process.
+`pkg/embed` still gives out the old bridges without Wire.
+
 ## Requests to AI services
 
 `internal/airelay` passes requests on for people who choose that, and always for Jev. The server can read these while
@@ -53,4 +70,6 @@ they pass, and keeps nothing. This is the one exception to "blind", and it is no
   may import it, so that a change stays in one place. No release is made from this branch before Go 1.28 is out, unless
   somebody decides so.
 - **Wire is tested with Werks up to v1.21.0**, and CashFlux uses v1.23.1.
+- **The contract has fixed limits** (32 MiB for a snapshot, before encoding). A server that is set to take more takes it
+  over `/grpc` only.
 - **Sealed data is a third larger as JSON.** Limits count the encoded size. A binary form comes when sizes ask for it.
