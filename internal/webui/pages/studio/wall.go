@@ -4,6 +4,8 @@ package studio
 
 import (
 	"context"
+	"slices"
+	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -17,9 +19,33 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
+// tileBatcher is implemented by studio.service so the wall evaluates all tiles in one kernel query.
+type tileBatcher interface {
+	ShowTiles(ctx context.Context, ids []string, view studio.View) (map[string]studio.Shown, error)
+}
+
 // wall shows the tiles themselves, because a tile is known by how it looks: a board for each board
 // they stand on. A tile is worked out and drawn when it comes near the window.
 func (p *page) wall(ctx context.Context, found rx.Getter[studio.TileList]) h.Node {
+	var batch *design.Data[map[string]studio.Shown]
+	if batcher, ok := p.Made.(tileBatcher); ok {
+		idsKey := func(t *rx.Track) string {
+			var ids []string
+			for _, one := range found(t).Boards {
+				for _, tile := range one.Tiles {
+					ids = append(ids, tile.ID)
+				}
+			}
+			slices.Sort(ids)
+			return strings.Join(slices.Compact(ids), "\x00")
+		}
+		batch = design.ReadBy(ctx, idsKey, func(ctx context.Context, key string) (map[string]studio.Shown, error) {
+			if key == "" {
+				return map[string]studio.Shown{}, nil
+			}
+			return batcher.ShowTiles(ctx, strings.Split(key, "\x00"), studio.View{})
+		})
+	}
 	board := func(t *rx.Track, id string) studio.BoardTiles {
 		for _, one := range found(t).Boards {
 			if one.Place.ID == id {
@@ -57,7 +83,7 @@ func (p *page) wall(ctx context.Context, found rx.Getter[studio.TileList]) h.Nod
 						}
 					}
 					return studio.TileRow{}
-				}, found(rx.Untracked()).CanEdit)
+				}, found(rx.Untracked()).CanEdit, batch)
 			},
 		})
 	}))
@@ -92,16 +118,39 @@ func roomFor(kind studio.Kind) int {
 }
 
 // onWall is one tile of the wall. All of it leads to its form.
-func (p *page) onWall(ctx context.Context, row rx.Getter[studio.TileRow], canEdit bool) design.Tile {
+func (p *page) onWall(ctx context.Context, row rx.Getter[studio.TileRow], canEdit bool, batch *design.Data[map[string]studio.Shown]) design.Tile {
 	first := row(rx.Untracked())
 	tile := design.Tile{
 		Title: kit.Fn(func(t *rx.Track) string { return row(t).Title }), Open: changeTile(first.ID).href(),
 		Body: func(ctx context.Context) h.Node {
-			data := design.Read(ctx, func(ctx context.Context) (studio.Shown, error) { return p.Made.Tile(ctx, first.ID, studio.View{}) })
-			return stacked(ctx,
-				func(ctx context.Context) h.Node {
+			var content func(context.Context) h.Node
+			if batch != nil {
+				ready := func(t *rx.Track) bool {
+					all, ok := batch.Get(t)
+					if !ok {
+						return false
+					}
+					_, has := all[first.ID]
+					return has
+				}
+				content = func(ctx context.Context) h.Node {
+					return h.IfElse(ready, func(ctx context.Context) h.Node {
+						return p.small(ctx, func(t *rx.Track) studio.Shown {
+							all, _ := batch.Get(t)
+							return all[first.ID]
+						})
+					}, func(ctx context.Context) h.Node {
+						return widgets.Skeleton(ctx, widgets.SkeletonOpts{Lines: roomFor(first.Kind)})
+					})
+				}
+			} else {
+				data := design.Read(ctx, func(ctx context.Context) (studio.Shown, error) { return p.Made.Tile(ctx, first.ID, studio.View{}) })
+				content = func(ctx context.Context) h.Node {
 					return design.Load(ctx, design.LoadOpts[studio.Shown]{Data: data, Lines: roomFor(first.Kind), View: p.small})
-				},
+				}
+			}
+			return stacked(ctx,
+				content,
 				func(ctx context.Context) h.Node {
 					also := func(t *rx.Track) string { return alsoText(ctx, row(t).Places) }
 					return h.If(func(t *rx.Track) bool { return also(t) != "" }, func(context.Context) h.Node { return h.P(ds.Muted, h.Text(also)) })

@@ -33,9 +33,13 @@ type moment struct {
 	rates    currency.Rates
 	decimals int
 
-	source *figures.Source // nil before somebody asks for a figure
-	worked map[figures.Window]*figures.Household
-	used   map[string][]Use // filled in by uses
+	source   *figures.Source // nil before somebody asks for a figure
+	worked   map[figures.Window]*figures.Household
+	used     map[string][]Use // filled in by uses
+	allLines *lookback.Book
+	acctMap  map[string]domain.Account
+	firstDay time.Time
+	hasFirst bool
 }
 
 func read(r kernel.Reader, now time.Time, memberID string) (*moment, error) {
@@ -120,12 +124,16 @@ func (m *moment) period(t Time, view View) lookback.Period {
 
 // firstEntry is the day of the oldest transaction, or today.
 func (m *moment) firstEntry() time.Time {
+	if m.hasFirst {
+		return m.firstDay
+	}
 	first := m.today
 	for _, one := range m.records.Data.Transactions {
 		if day := dateutil.CalendarDayUTC(one.Date); day.Before(first) {
 			first = day
 		}
 	}
+	m.firstDay, m.hasFirst = first, true
 	return first
 }
 
@@ -175,10 +183,14 @@ func (w whose) transaction(t domain.Transaction, accounts map[string]domain.Acco
 }
 
 func (m *moment) accounts() map[string]domain.Account {
+	if m.acctMap != nil {
+		return m.acctMap
+	}
 	out := make(map[string]domain.Account, len(m.records.Data.Accounts))
 	for _, account := range m.records.Data.Accounts {
 		out[account.ID] = account
 	}
+	m.acctMap = out
 	return out
 }
 
@@ -193,7 +205,14 @@ func (m *moment) categoryName(id string) string {
 
 // lines returns the household's transactions with what each counts for, limited to some of them.
 func (m *moment) lines(asked lookback.Asked) (*lookback.Book, error) {
-	return lookback.New(m.records.Data.Transactions, m.records.Links, m.rates, m.today, asked)
+	if asked.Account == nil && asked.Line == nil && m.allLines != nil {
+		return m.allLines, nil
+	}
+	book, err := lookback.New(m.records.Data.Transactions, m.records.Links, m.rates, m.today, asked)
+	if err == nil && asked.Account == nil && asked.Line == nil {
+		m.allLines = book
+	}
+	return book, err
 }
 
 // inView limits a question to the accounts of whom somebody is looking at.

@@ -4,10 +4,12 @@ package studio
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/catname"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread/made"
 	"github.com/monstercameron/CashFlux/internal/tiles"
@@ -50,9 +52,52 @@ type BoardTiles struct {
 var everyKind = []Kind{Figure, Records, Chart, Note, Picture, Table, Steps}
 
 func (s service) Tiles(ctx context.Context, q TilesQuery) (TileList, error) {
-	list, err := ask(ctx, s, "", func(m *moment) (TileList, error) { return m.wall(q) })
+	var list TileList
+	var err error
+	if !q.Values {
+		now := s.k.Now()
+		list, err = kernel.Query(ctx, s.k, func(r kernel.Reader) (TileList, error) {
+			all, err := made.Read(r)
+			if err != nil {
+				return TileList{}, err
+			}
+			m := &moment{r: r, now: now, today: dateutil.CalendarDayUTC(now), made: all}
+			return m.wall(q)
+		})
+	} else {
+		list, err = ask(ctx, s, "", func(m *moment) (TileList, error) { return m.wall(q) })
+	}
 	list.CanEdit = s.k.Allows(kernel.EditRecords)
 	return list, err
+}
+
+// ShowTiles evaluates multiple saved tiles inside one kernel query moment so the studio wall
+// loads records and figures once instead of once per tile.
+func (s service) ShowTiles(ctx context.Context, ids []string, view View) (map[string]Shown, error) {
+	return ask(ctx, s, view.MemberID, func(m *moment) (map[string]Shown, error) {
+		out := make(map[string]Shown, len(ids))
+		for _, id := range ids {
+			if unread, ok := m.made.UnreadTile(id); ok {
+				out[id] = Shown{ID: unread.ID, Title: unread.Title, Width: Half, Today: m.today, Trouble: damaged(unread)}
+				continue
+			}
+			tile, ok := m.made.Tile(id)
+			if !ok {
+				continue
+			}
+			shown, err := m.tile(tile, view)
+			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+				return nil, err
+			}
+			if err != nil {
+				shown = Shown{ID: tile.ID, Title: tile.Title, Kind: Kind(tile.Kind), Width: Width(tile.Width), Today: m.today,
+					Trouble: &Trouble{Kind: BadFormula, ID: tile.ID, Title: tile.Title, Problem: &kernel.Problem{Code: ProblemFailed}}}
+			}
+			shown.Steps = nil
+			out[id] = shown
+		}
+		return out, nil
+	})
 }
 
 func (m *moment) wall(q TilesQuery) (TileList, error) {

@@ -66,10 +66,25 @@ func Page(areas Areas) router.PageFunc {
 		p := &page{Areas: areas, rc: rc, at: at(rc), do: design.NewCommand(ctx), phone: observers.MatchMedia(ctx, ds.BelowMD), looked: rx.New(address{view: tilesView}), worked: rx.NewEqual([]studio.StepShown(nil), nil)}
 		p.tiles = design.Read(ctx, areas.Made.Page)
 		if areas.Pages != nil {
-			p.own = design.Read(ctx, areas.Pages.List)
+			needOwn := func(t *rx.Track) bool {
+				now := p.at(t)
+				return now.view == pagesView || (now.view == figuresView && now.open != "")
+			}
+			p.own = design.ReadBy(ctx, needOwn, func(ctx context.Context, need bool) (pages.List, error) {
+				if !need {
+					return pages.List{}, nil
+				}
+				return areas.Pages.List(ctx)
+			})
 		}
 		if areas.Workflows != nil {
-			p.flows = design.Read(ctx, areas.Workflows.Page)
+			needFlows := func(t *rx.Track) bool { return p.at(t).view == workflowsView }
+			p.flows = design.ReadBy(ctx, needFlows, func(ctx context.Context, need bool) (workflows.Page, error) {
+				if !need {
+					return workflows.Page{}, nil
+				}
+				return areas.Workflows.Page(ctx)
+			})
 		}
 		making := func(t *rx.Track) bool { return p.at(t).making() }
 		add := widgets.Action{ID: "add", OnClick: p.add, Label: kit.Fn(func(t *rx.Track) string {
