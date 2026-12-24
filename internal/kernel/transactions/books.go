@@ -100,14 +100,24 @@ func readBooks(r kernel.Reader, now time.Time) (*books, error) {
 	b.account = index(b.accounts, func(a domain.Account) string { return a.ID })
 	b.category = index(b.categories, func(c domain.Category) string { return c.ID })
 	b.member = index(b.members, func(m domain.Member) string { return m.ID })
-	b.counter = counted.New(b.all, b.links, b.rates)
+	b.counter, err = kernel.Cached(r, "transactions.counter", "", counterDeps, func() (counted.Counter, error) {
+		return counted.New(b.all, b.links, b.rates), nil
+	})
+	if err != nil {
+		return nil, err
+	}
 	return b, nil
 }
 
 // transferSides builds the transfer-pair index on first use so queries like Calendar skip it.
 func (b *books) transferSides() transferpair.Sides {
 	if b.sides == nil {
-		s := transferpair.NewSides(b.all, b.rates, b.accounts...)
+		s, err := kernel.Cached(b.r, "transactions.sides", "", sidesDeps, func() (transferpair.Sides, error) {
+			return transferpair.NewSides(b.all, b.rates, b.accounts...), nil
+		})
+		if err != nil {
+			s = transferpair.NewSides(b.all, b.rates, b.accounts...)
+		}
 		b.sides = &s
 	}
 	return *b.sides

@@ -384,13 +384,42 @@ func (f *filter) concerns(hits []hit, views []SavedView) ([]Concern, error) {
 	if err != nil {
 		return nil, err
 	}
-	review, err := b.filterOf(View{Time: Time{Kind: AllDays}, AccountIDs: f.view.AccountIDs, MemberIDs: f.view.MemberIDs})
-	if err != nil {
-		return nil, err
-	}
-	waiting, err := b.whyWaiting(review)
-	if err != nil {
-		return nil, err
+	var waiting Concern
+	if len(f.view.AccountIDs) == 0 && len(f.view.MemberIDs) == 0 {
+		if b.asides == nil {
+			if b.asides, err = readAsides(b.r); err != nil {
+				return nil, err
+			}
+		}
+		if len(b.asides) == 0 {
+			waiting, err = kernel.Cached(b.r, "transactions.waiting", b.today.Format(time.DateOnly), waitingDeps, func() (Concern, error) {
+				review, err := b.filterOf(View{Time: Time{Kind: AllDays}})
+				if err != nil {
+					return Concern{}, err
+				}
+				return b.whyWaiting(review)
+			})
+			if err != nil {
+				return nil, err
+			}
+			waiting.Tiers = slices.Clone(waiting.Tiers)
+		} else {
+			review, err := b.filterOf(View{Time: Time{Kind: AllDays}})
+			if err != nil {
+				return nil, err
+			}
+			if waiting, err = b.whyWaiting(review); err != nil {
+				return nil, err
+			}
+		}
+	} else {
+		review, err := b.filterOf(View{Time: Time{Kind: AllDays}, AccountIDs: f.view.AccountIDs, MemberIDs: f.view.MemberIDs})
+		if err != nil {
+			return nil, err
+		}
+		if waiting, err = b.whyWaiting(review); err != nil {
+			return nil, err
+		}
 	}
 	if waiting.Count > 0 {
 		out = append(out, waiting)
@@ -450,6 +479,14 @@ func (f *filter) about() (*About, error) {
 
 // choices returns what the filters can offer: what transactions of the household use.
 func (b *books) choices() (Choices, error) {
+	got, err := kernel.Cached(b.r, "transactions.choices", "", choicesDeps, b.choicesUncached)
+	if err != nil {
+		return Choices{}, err
+	}
+	return cloneChoices(got), nil
+}
+
+func (b *books) choicesUncached() (Choices, error) {
 	var out Choices
 	used, banks, kinds := map[string]bool{}, map[string]bool{}, map[domain.AccountType]bool{}
 	categories, sources := map[string]bool{}, map[domain.TxnSource]bool{}
