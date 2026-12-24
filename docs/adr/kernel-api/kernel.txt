@@ -78,6 +78,7 @@ func Require[T any](r Reader, c Collection[T], id string) (T, error)
 func ReversalOf(r Reader, now time.Time, entryID string) (Reversal, error)
 func SetValue(tx *Tx, space Keyspace, name, value string) error
 func Settings(r Reader) (settings.Settings, error)
+func SnapshotVersion(r Reader) Version
 func StampOf[T any](r Reader, c Collection[T], id string) (Stamp, error)
 func StampsOf[T any](r Reader, c Collection[T], ids []string) (map[string]Stamp, error)
 func StandingOf(r Reader) (func(entryID string) (undone, known bool), error)

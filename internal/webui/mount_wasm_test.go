@@ -58,6 +58,11 @@ func (c *countingReports) Page(ctx context.Context, view reportsapi.View) (repor
 	return c.API.Page(ctx, view)
 }
 
+func (c *countingReports) Summary(ctx context.Context, view reportsapi.View) (reportsapi.Page, error) {
+	c.pages.Add(1)
+	return c.API.Summary(ctx, view)
+}
+
 type countingPages struct {
 	pagesapi.API
 	pages atomic.Int32

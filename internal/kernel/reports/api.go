@@ -38,6 +38,10 @@ import (
 type API interface {
 	// Page returns the report for a view.
 	Page(ctx context.Context, view View) (Page, error)
+	// Summary returns first-paint sections (without Went, Came, Findings, Steps or Rhythm).
+	Summary(ctx context.Context, view View) (Page, error)
+	// Section loads SectionReasons or SectionChart at version, or returns kernel.ErrStale.
+	Section(ctx context.Context, view View, version kernel.Version, section Section) (Page, error)
 	// Line returns what is behind one line of the report, by the Line.ID of a line or of a part, or by
 	// FeesID, with the newest payments, as many as asked for. A line that nothing counts toward in this time has no
 	// payments. ErrNotFound means that the id names nothing, or a record that is gone.
@@ -171,7 +175,8 @@ type View struct {
 
 // Page is a report.
 type Page struct {
-	Today time.Time
+	Version kernel.Version // snapshot version for checking deferred sections
+	Today   time.Time
 	// Empty means that the household has no transaction at all. Then only Today and CanEdit are
 	// filled in.
 	Empty   bool

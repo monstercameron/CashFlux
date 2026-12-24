@@ -49,12 +49,27 @@ func (r *report) opens(t *rx.Track) string { return r.rc.Query(t, design.OpenKey
 
 // drawer opens on what the address names, over the page, which keeps its place.
 func (r *report) drawer(ctx context.Context) h.Node {
-	page := design.Field(r.data, func(p reports.Page) reports.Page { return p })
+	page := r.merged
+	rx.WatchSync(ctx, func(t *rx.Track) {
+		switch r.opens(t) {
+		case openAllOut, openAllIn:
+			r.reasonsNear.Set(true)
+		case openDays:
+			r.chartNear.Set(true)
+		}
+	})
 	return design.Drawer(ctx, design.DrawerOpts{
 		Key: r.opens,
 		Ready: func(t *rx.Track) bool {
+			word := r.opens(t)
+			if word == openAllOut || word == openAllIn {
+				return r.data.Ready(t) && r.reasonsReady(t)
+			}
+			if word == openDays {
+				return r.data.Ready(t) && r.chartReady(t)
+			}
 			line, _ := r.line.Get(t)
-			return r.data.Ready(t) && (!isLine(r.opens(t)) || line.id == r.opens(t))
+			return r.data.Ready(t) && (!isLine(word) || line.id == word)
 		},
 		Close: func() { r.rc.SetQuery(design.OpenKey, "", router.WithScroll(false)) },
 		Title: func(word string) kit.Text {

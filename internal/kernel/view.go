@@ -77,6 +77,19 @@ var smallRecordTables = map[string]bool{
 
 const maxRawCacheBytes = 256 << 10
 
+// SnapshotVersion returns the dataset version that r reads from. Callers that load a page in
+// stages compare this value so sections loaded later can never mix figures from two versions.
+func SnapshotVersion(r Reader) Version {
+	switch v := r.(type) {
+	case *View:
+		return v.base
+	case *Tx:
+		if v.view != nil {
+			return v.view.base
+		}
+	}
+	return 0
+}
 func (v *View) table(name string) (*tableData, error) {
 	v.noteRead(name)
 	v.mu.Lock()

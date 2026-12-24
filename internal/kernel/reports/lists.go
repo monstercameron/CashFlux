@@ -213,6 +213,9 @@ func written(value any) string {
 
 // went lists what went out by the way of the view.
 func (r *report) went() (List, error) {
+	if r.view.By == ByCategory && !r.view.MostChanged && r.hasCats {
+		return cloneList(r.cats), nil
+	}
 	return r.list(lookback.Out, r.view.By, r.view.MostChanged)
 }
 
