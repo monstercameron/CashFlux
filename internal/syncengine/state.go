@@ -93,6 +93,15 @@ func (c *WorkspaceCursor) reached(seq int64) {
 	c.Ahead = nil
 }
 
+// rewindTo resets the cursor back to seq after the server log was restored from an older backup.
+func (c *WorkspaceCursor) rewindTo(seq int64) {
+	c.AppliedSeq = seq
+	c.AckedChangeIDs = nil
+	c.Ahead = nil
+	c.SnapshotSeq = 0
+	c.ChangesSinceSnapshot = 0
+}
+
 // OutboxEntry is one durable, idempotent v2 change batch waiting to be
 // appended to the server. Entries are append-only in the outbox and keyed by
 // ChangeID — a failed push attempt NEVER overwrites a newer queued entry.

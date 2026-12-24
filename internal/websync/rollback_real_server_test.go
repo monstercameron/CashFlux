@@ -1,0 +1,445 @@
+// SPDX-License-Identifier: MIT
+
+//go:build !js || !wasm
+
+package websync_test
+
+import (
+	"context"
+	"errors"
+	"maps"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/settings"
+	"github.com/monstercameron/CashFlux/internal/server"
+)
+
+type swapHTTPHandler struct {
+	mu sync.RWMutex
+	h  http.Handler
+}
+
+func (s *swapHTTPHandler) set(next http.Handler) {
+	s.mu.Lock()
+	s.h = next
+	s.mu.Unlock()
+}
+
+func (s *swapHTTPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	s.mu.RLock()
+	h := s.h
+	s.mu.RUnlock()
+	h.ServeHTTP(w, r)
+}
+
+// rollbackRealServer runs the real internal/server SQLite database behind stable
+// HTTPS/HTTP URLs so a test can take a real SQLite backup and restore it between syncs.
+type rollbackRealServer struct {
+	t          *testing.T
+	dbPath     string
+	backupPath string
+	cfg        server.Config
+	mu         sync.Mutex
+	store      *server.Store
+	handler    *swapHTTPHandler
+	r2         *r2Server
+	callers    []*r2Caller
+}
+
+func newRollbackRealServer(t *testing.T) *rollbackRealServer {
+	t.Helper()
+	dir := t.TempDir()
+	dbPath := filepath.Join(dir, "server.db")
+	backupPath := filepath.Join(dir, "server-backup.db")
+	st, err := server.OpenStore(dbPath)
+	if err != nil {
+		t.Fatalf("OpenStore: %v", err)
+	}
+	cfg := server.Config{
+		AuthMode:         "token",
+		Token:            "rb-static-token",
+		SessionKey:       "rb-websync-test-session-key",
+		RegistrationOpen: true,
+		AppOrigin:        "*",
+		DataDir:          filepath.Join(dir, "data"),
+	}
+	h := &swapHTTPHandler{h: server.NewMux(cfg, st)}
+	secure := httptest.NewUnstartedServer(h)
+	secure.StartTLS()
+	plain := httptest.NewServer(h)
+
+	rs := &rollbackRealServer{
+		t:          t,
+		dbPath:     dbPath,
+		backupPath: backupPath,
+		cfg:        cfg,
+		store:      st,
+		handler:    h,
+		r2:         &r2Server{store: st, secure: secure, plain: plain},
+	}
+	t.Cleanup(func() {
+		secure.Close()
+		plain.Close()
+		rs.mu.Lock()
+		if rs.store != nil {
+			_ = rs.store.Close()
+			rs.store = nil
+		}
+		rs.mu.Unlock()
+	})
+	return rs
+}
+
+func (rs *rollbackRealServer) track(d *r2Device) *r2Device {
+	rs.mu.Lock()
+	rs.callers = append(rs.callers, d.caller)
+	rs.mu.Unlock()
+	return d
+}
+
+func (rs *rollbackRealServer) closeCallersLocked() {
+	for _, c := range rs.callers {
+		c.close()
+	}
+}
+
+func (rs *rollbackRealServer) takeBackup() {
+	rs.t.Helper()
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	rs.closeCallersLocked()
+	if err := rs.store.Close(); err != nil {
+		rs.t.Fatalf("close store for backup: %v", err)
+	}
+	data, err := os.ReadFile(rs.dbPath)
+	if err != nil {
+		rs.t.Fatalf("read server.db for backup: %v", err)
+	}
+	if err := os.WriteFile(rs.backupPath, data, 0o600); err != nil {
+		rs.t.Fatalf("write backup db: %v", err)
+	}
+	st, err := server.OpenStore(rs.dbPath)
+	if err != nil {
+		rs.t.Fatalf("reopen store after backup: %v", err)
+	}
+	rs.store = st
+	rs.r2.store = st
+	rs.handler.set(server.NewMux(rs.cfg, st))
+}
+
+func (rs *rollbackRealServer) restoreBackup() {
+	rs.t.Helper()
+	rs.mu.Lock()
+	defer rs.mu.Unlock()
+	rs.closeCallersLocked()
+	if err := rs.store.Close(); err != nil {
+		rs.t.Fatalf("close store before restore: %v", err)
+	}
+	for _, suffix := range []string{"", "-wal", "-shm"} {
+		_ = os.Remove(rs.dbPath + suffix)
+	}
+	data, err := os.ReadFile(rs.backupPath)
+	if err != nil {
+		rs.t.Fatalf("read backup db: %v", err)
+	}
+	if err := os.WriteFile(rs.dbPath, data, 0o600); err != nil {
+		rs.t.Fatalf("restore server.db: %v", err)
+	}
+	st, err := server.OpenStore(rs.dbPath)
+	if err != nil {
+		rs.t.Fatalf("reopen restored store: %v", err)
+	}
+	rs.store = st
+	rs.r2.store = st
+	rs.handler.set(server.NewMux(rs.cfg, st))
+}
+
+// TestRealServerBackupRollbackReconcilesWithoutLoss proves #752 end-to-end against the real
+// internal/server SQLite database across all four scenarios under -race:
+//   - server restored from an older backup without waiting local changes;
+//   - server restored with waiting local changes AND another device writing to the restored server;
+//   - window closed between noticing the rollback and resolving it;
+//   - a brand-new device joining afterwards and converging with every record from both sides.
+func TestRealServerBackupRollbackReconcilesWithoutLoss(t *testing.T) {
+	t.Run("without waiting changes, new device joining afterwards gets post-backup data", func(t *testing.T) {
+		r2WithTimeout(t, 20*time.Second, func(ctx context.Context) {
+			srv := newRollbackRealServer(t)
+
+			devA := srv.track(bootR2Device(t, ctx, srv.r2, "rb1-a", r2BootOpts{setPasscode: true}))
+			if err := devA.app.PutAccount(edgeAccount("acc-base", "Base", 10000)); err != nil {
+				t.Fatal(err)
+			}
+			devA.keeper.Committed(ctx, kernel.Receipt{Command: "accounts.add"})
+			if err := devA.keeper.Save(ctx); err != nil {
+				t.Fatal(err)
+			}
+			devA.signInAndStart(ctx, srv.r2, "rb-user-1", true, "")
+			wsID := r2ServerWorkspaceID(t, ctx, devA)
+
+			devB := srv.track(bootR2Device(t, ctx, srv.r2, "rb1-b", r2BootOpts{setPasscode: true}))
+			devB.signInAndStart(ctx, srv.r2, "rb-user-1", false, wsID)
+
+			// Take real SQLite backup at seq 1 (acc-base only).
+			srv.takeBackup()
+
+			// Advance server to seq 2 (acc-after-backup) and pull on devB.
+			if err := devA.app.PutAccount(edgeAccount("acc-after-backup", "After Backup", 41000)); err != nil {
+				t.Fatal(err)
+			}
+			devA.keeper.Committed(ctx, kernel.Receipt{Command: "accounts.add"})
+			if err := devA.keeper.Save(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if err := devA.syncer.SyncNow(ctx); err != nil {
+				t.Fatalf("devA SyncNow post-backup: %v", err)
+			}
+			if err := devB.syncer.SyncNow(ctx); err != nil {
+				t.Fatalf("devB SyncNow post-backup: %v", err)
+			}
+			if got := accountIDsAndBalances(devB.app); got["acc-after-backup"] != 41000 {
+				t.Fatalf("devB did not receive acc-after-backup: %v", got)
+			}
+
+			// Restore the server database back to the seq 1 backup.
+			srv.restoreBackup()
+
+			// Device B (with zero waiting changes) syncs: must notice the rollback and
+			// enter SyncConflict rather than reporting SyncDone or silently overwriting server.
+			if err := devB.syncer.SyncNow(ctx); err != nil {
+				t.Fatalf("devB SyncNow after server rollback: %v", err)
+			}
+			stB, err := devB.syncer.SyncStatus(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if stB.State != settings.SyncConflict {
+				t.Fatalf("devB state after server rollback = %q, want SyncConflict (must not say up to date)", stB.State)
+			}
+
+			// Server must still hold only acc-base before person resolves.
+			probe := srv.track(bootR2Device(t, ctx, srv.r2, "rb1-probe", r2BootOpts{setPasscode: true}))
+			probe.signInAndStart(ctx, srv.r2, "rb-user-1", false, wsID)
+			if got := accountIDsAndBalances(probe.app); got["acc-after-backup"] != 0 {
+				t.Fatalf("server was overwritten before user resolved rollback conflict: %v", got)
+			}
+			probe.syncer.Close()
+
+			// Person combines copies on devB: server receives acc-after-backup again.
+			conflict, err := devB.syncer.Conflict(ctx)
+			if err != nil || conflict.ID == "" {
+				t.Fatalf("Conflict() = (%+v, %v), want active rollback conflict", conflict, err)
+			}
+			if err := devB.syncer.Resolve(ctx, conflict.ID, settings.ResolveCombine); err != nil {
+				t.Fatalf("devB ResolveCombine: %v", err)
+			}
+
+			// Brand-new Device C joins afterwards and receives both acc-base and acc-after-backup.
+			devC := srv.track(bootR2Device(t, ctx, srv.r2, "rb1-c", r2BootOpts{setPasscode: true}))
+			devC.signInAndStart(ctx, srv.r2, "rb-user-1", false, wsID)
+			gotB := accountIDsAndBalances(devB.app)
+			gotC := accountIDsAndBalances(devC.app)
+			if !maps.Equal(gotB, gotC) || gotC["acc-base"] != 10000 || gotC["acc-after-backup"] != 41000 {
+				t.Fatalf("new device C did not converge after rollback recovery: devB=%v devC=%v", gotB, gotC)
+			}
+		})
+	})
+
+	t.Run("with waiting changes and restored-server edit, nothing is lost on either side", func(t *testing.T) {
+		r2WithTimeout(t, 20*time.Second, func(ctx context.Context) {
+			srv := newRollbackRealServer(t)
+
+			devA := srv.track(bootR2Device(t, ctx, srv.r2, "rb2-a", r2BootOpts{setPasscode: true}))
+			if err := devA.app.PutAccount(edgeAccount("acc-base", "Base", 10000)); err != nil {
+				t.Fatal(err)
+			}
+			devA.keeper.Committed(ctx, kernel.Receipt{Command: "accounts.add"})
+			if err := devA.keeper.Save(ctx); err != nil {
+				t.Fatal(err)
+			}
+			devA.signInAndStart(ctx, srv.r2, "rb-user-2", true, "")
+			wsID := r2ServerWorkspaceID(t, ctx, devA)
+
+			devB := srv.track(bootR2Device(t, ctx, srv.r2, "rb2-b", r2BootOpts{setPasscode: true}))
+			devB.signInAndStart(ctx, srv.r2, "rb-user-2", false, wsID)
+
+			// Take backup at seq 1.
+			srv.takeBackup()
+
+			// Advance to seq 3 (two synced post-backup changes) so even after another device
+			// writes seq 2 to the restored server, server head (2) < devB AppliedSeq (3).
+			for _, item := range []struct {
+				id   string
+				name string
+				amt  int64
+			}{
+				{"acc-post-1", "Post Backup 1", 42000},
+				{"acc-post-2", "Post Backup 2", 43000},
+			} {
+				if err := devA.app.PutAccount(edgeAccount(item.id, item.name, item.amt)); err != nil {
+					t.Fatal(err)
+				}
+				devA.keeper.Committed(ctx, kernel.Receipt{Command: "accounts.add"})
+				if err := devA.keeper.Save(ctx); err != nil {
+					t.Fatal(err)
+				}
+				if err := devA.syncer.SyncNow(ctx); err != nil {
+					t.Fatalf("devA SyncNow(%s): %v", item.id, err)
+				}
+			}
+			if err := devB.syncer.SyncNow(ctx); err != nil {
+				t.Fatalf("devB SyncNow to seq 3: %v", err)
+			}
+
+			// Device B queues an offline waiting edit while at AppliedSeq=3.
+			devB.caller.setHook(func(context.Context, string) error { return errors.New("offline") })
+			if err := devB.app.PutAccount(edgeAccount("acc-waiting", "Waiting Offline", 44000)); err != nil {
+				t.Fatal(err)
+			}
+			devB.keeper.Committed(ctx, kernel.Receipt{Command: "accounts.add"})
+			if err := devB.keeper.Save(ctx); err != nil {
+				t.Fatal(err)
+			}
+
+			// Restore server to seq 1 backup; another device joins the restored server and adds acc-on-restored (seq 2).
+			srv.restoreBackup()
+			devOther := srv.track(bootR2Device(t, ctx, srv.r2, "rb2-other", r2BootOpts{setPasscode: true}))
+			devOther.signInAndStart(ctx, srv.r2, "rb-user-2", false, wsID)
+			if err := devOther.app.PutAccount(edgeAccount("acc-on-restored", "Added On Restored Server", 45000)); err != nil {
+				t.Fatal(err)
+			}
+			devOther.keeper.Committed(ctx, kernel.Receipt{Command: "accounts.add"})
+			if err := devOther.keeper.Save(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if err := devOther.syncer.SyncNow(ctx); err != nil {
+				t.Fatalf("devOther SyncNow on restored server: %v", err)
+			}
+
+			// Device B comes back online: head (2) < AppliedSeq (3) -> must enter SyncConflict.
+			devB.caller.setHook(nil)
+			if err := devB.syncer.SyncNow(ctx); err != nil {
+				t.Fatalf("devB SyncNow after rollback+edit: %v", err)
+			}
+			stB, err := devB.syncer.SyncStatus(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if stB.State != settings.SyncConflict {
+				t.Fatalf("devB state = %q, want SyncConflict", stB.State)
+			}
+
+			// ResolveCombine must keep ALL five accounts from both sides!
+			conflict, err := devB.syncer.Conflict(ctx)
+			if err != nil || conflict.ID == "" {
+				t.Fatalf("Conflict() = (%+v, %v)", conflict, err)
+			}
+			if err := devB.syncer.Resolve(ctx, conflict.ID, settings.ResolveCombine); err != nil {
+				t.Fatalf("devB ResolveCombine: %v", err)
+			}
+			if err := devOther.syncer.SyncNow(ctx); err != nil {
+				t.Fatalf("devOther SyncNow after resolve: %v", err)
+			}
+
+			// Brand-new Device C joins afterwards and must also see all five accounts.
+			devC := srv.track(bootR2Device(t, ctx, srv.r2, "rb2-c", r2BootOpts{setPasscode: true}))
+			devC.signInAndStart(ctx, srv.r2, "rb-user-2", false, wsID)
+
+			want := map[string]int64{
+				"acc-base":        10000,
+				"acc-post-1":      42000,
+				"acc-post-2":      43000,
+				"acc-waiting":     44000,
+				"acc-on-restored": 45000,
+			}
+			for label, got := range map[string]map[string]int64{
+				"devB":     accountIDsAndBalances(devB.app),
+				"devOther": accountIDsAndBalances(devOther.app),
+				"devC":     accountIDsAndBalances(devC.app),
+			} {
+				if !maps.Equal(got, want) {
+					t.Fatalf("%s accounts = %v, want %v", label, got, want)
+				}
+			}
+		})
+	})
+
+	t.Run("window closed between noticing rollback and resolving still recovers cleanly", func(t *testing.T) {
+		r2WithTimeout(t, 20*time.Second, func(ctx context.Context) {
+			srv := newRollbackRealServer(t)
+
+			devA := srv.track(bootR2Device(t, ctx, srv.r2, "rb3-a", r2BootOpts{setPasscode: true}))
+			if err := devA.app.PutAccount(edgeAccount("acc-base", "Base", 10000)); err != nil {
+				t.Fatal(err)
+			}
+			devA.keeper.Committed(ctx, kernel.Receipt{Command: "accounts.add"})
+			if err := devA.keeper.Save(ctx); err != nil {
+				t.Fatal(err)
+			}
+			devA.signInAndStart(ctx, srv.r2, "rb-user-3", true, "")
+			wsID := r2ServerWorkspaceID(t, ctx, devA)
+
+			diskB := newR2Disk()
+			ckB := &r2ConnKeeper{}
+			devB := srv.track(bootR2Device(t, ctx, srv.r2, "rb3-b", r2BootOpts{disk: diskB, ck: ckB, setPasscode: true}))
+			devB.signInAndStart(ctx, srv.r2, "rb-user-3", false, wsID)
+			jarB := devB.jar
+
+			srv.takeBackup()
+
+			if err := devA.app.PutAccount(edgeAccount("acc-post", "Post Backup", 46000)); err != nil {
+				t.Fatal(err)
+			}
+			devA.keeper.Committed(ctx, kernel.Receipt{Command: "accounts.add"})
+			if err := devA.keeper.Save(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if err := devA.syncer.SyncNow(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if err := devB.syncer.SyncNow(ctx); err != nil {
+				t.Fatal(err)
+			}
+
+			// Restore server to backup, notice conflict on devB, then close window before resolving.
+			srv.restoreBackup()
+			if err := devB.syncer.SyncNow(ctx); err != nil {
+				t.Fatal(err)
+			}
+			if st, err := devB.syncer.SyncStatus(ctx); err != nil || st.State != settings.SyncConflict {
+				t.Fatalf("devB state before close = (%+v, %v), want SyncConflict", st, err)
+			}
+			devB.syncer.Close()
+
+			// Reopen fresh Sync on the same diskB: must still show SyncConflict (never SyncDone).
+			reopened := srv.track(bootR2Device(t, ctx, srv.r2, "rb3-b", r2BootOpts{disk: diskB, ck: ckB, jar: jarB}))
+			if err := reopened.syncer.Unlock(ctx, r2Passcode); err != nil {
+				t.Fatalf("reopened Unlock: %v", err)
+			}
+			if st, err := reopened.syncer.SyncStatus(ctx); err != nil || st.State != settings.SyncConflict {
+				t.Fatalf("reopened state = (%+v, %v), want SyncConflict", st, err)
+			}
+			conflict, err := reopened.syncer.Conflict(ctx)
+			if err != nil || conflict.ID == "" {
+				t.Fatalf("reopened Conflict() = (%+v, %v)", conflict, err)
+			}
+			if err := reopened.syncer.Resolve(ctx, conflict.ID, settings.ResolveCombine); err != nil {
+				t.Fatalf("reopened ResolveCombine: %v", err)
+			}
+
+			// New Device C joins afterwards and sees both acc-base and acc-post.
+			devC := srv.track(bootR2Device(t, ctx, srv.r2, "rb3-c", r2BootOpts{setPasscode: true}))
+			devC.signInAndStart(ctx, srv.r2, "rb-user-3", false, wsID)
+			gotC := accountIDsAndBalances(devC.app)
+			if gotC["acc-base"] != 10000 || gotC["acc-post"] != 46000 {
+				t.Fatalf("devC accounts after closed-window recovery = %v", gotC)
+			}
+		})
+	})
+}

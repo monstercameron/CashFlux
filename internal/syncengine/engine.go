@@ -686,7 +686,10 @@ func (e *Engine) pullAndReconcileLocked(ctx context.Context, cursor *WorkspaceCu
 	if err != nil {
 		return fmt.Errorf("list v2 changes: %w", err)
 	}
-	if firstPage.Head <= cursor.AppliedSeq {
+	if firstPage.Head < cursor.AppliedSeq {
+		return e.reconcileServerRollbackLocked(ctx, cursor, firstPage.Head)
+	}
+	if firstPage.Head == cursor.AppliedSeq {
 		if len(cursor.Ahead) > 0 {
 			return ErrChangesOutOfOrder // the server took them past this
 		}
@@ -1078,7 +1081,68 @@ func (e *Engine) buildServerPreviewLocked(ctx context.Context, head int64, log [
 	return copied, upTo, err
 }
 
+// reconcileServerRollbackLocked handles the case where the server log head moved
+// backward below cursor.AppliedSeq (e.g., server restored from an older backup).
+// It reads the server's current state without advancing past it and enters a
+// review-required conflict with localPending=nil so a merge combines full snapshots
+// without dropping records synced since the backup or silently overwriting the server.
+func (e *Engine) reconcileServerRollbackLocked(ctx context.Context, cursor *WorkspaceCursor, serverHead int64) error {
+	snap, err := e.transport.GetSnapshot(ctx, backendrpc.GetSnapshotRequest{Workspace: e.cfg.Scope.WorkspaceID})
+	if err != nil {
+		return fmt.Errorf("get v2 snapshot after server rollback: %w", err)
+	}
+	var serverJSON []byte
+	head := serverHead
+	switch {
+	case snap.Found:
+		plainSnap, err := e.cipher.Decrypt(ctx, snap.Blob)
+		if err != nil {
+			return fmt.Errorf("decrypt v2 snapshot after server rollback: %w", err)
+		}
+		if store.Newer(plainSnap) {
+			return ErrNewerApp
+		}
+		tailBatches, tailHead, err := e.fetchAndDecryptChangesLocked(ctx, snap.CoversSeq, serverHead)
+		if err != nil {
+			return err
+		}
+		head = tailHead
+		serverJSON, err = materializeSnapshotWithBatches(plainSnap, tailBatches)
+		if err != nil {
+			return err
+		}
+	case serverHead > 0:
+		batches, fetchedHead, err := e.fetchAndDecryptChangesLocked(ctx, 0, serverHead)
+		if err != nil {
+			return err
+		}
+		if len(batches) == 0 {
+			return errors.New("syncengine: remote change log was pruned and no snapshot is available")
+		}
+		head = fetchedHead
+		serverJSON, err = materializeSnapshotWithBatches(nil, batches)
+		if err != nil {
+			return err
+		}
+	default:
+		db, err := store.NewMemory()
+		if err != nil {
+			return fmt.Errorf("syncengine: open empty preview store: %w", err)
+		}
+		defer db.Close()
+		serverJSON, err = exportJSONFromStore(db)
+		if err != nil {
+			return fmt.Errorf("syncengine: export empty preview dataset: %w", err)
+		}
+	}
+	return e.enterConflictWithReviewLocked(*cursor, serverJSON, head, nil, nil, true)
+}
+
 func (e *Engine) enterConflictLocked(cursor WorkspaceCursor, serverJSON []byte, serverHead int64, colliding []RecordKey, localPending []store.RecordChange) error {
+	return e.enterConflictWithReviewLocked(cursor, serverJSON, serverHead, colliding, localPending, false)
+}
+
+func (e *Engine) enterConflictWithReviewLocked(cursor WorkspaceCursor, serverJSON []byte, serverHead int64, colliding []RecordKey, localPending []store.RecordChange, requiresReview bool) error {
 	if store.Newer(serverJSON) {
 		return ErrNewerApp
 	}
@@ -1113,6 +1177,7 @@ func (e *Engine) enterConflictLocked(cursor WorkspaceCursor, serverJSON []byte, 
 		ServerHeadSeq:  serverHead,
 		CollidingKeys:  colliding,
 		PendingChanges: localPending,
+		RequiresReview: requiresReview,
 	}
 	if err := e.state.SaveConflict(stored); err != nil {
 		return fmt.Errorf("save conflict checkpoint: %w", err)
@@ -1343,7 +1408,11 @@ func (e *Engine) ResolveUseServer(ctx context.Context) error {
 	cursor.ServerID = e.cfg.Scope.ServerID
 	cursor.AccountID = e.cfg.Scope.AccountID
 	cursor.WorkspaceID = e.cfg.Scope.WorkspaceID
-	cursor.reached(conflict.ServerHeadSeq)
+	if conflict.ServerHeadSeq < cursor.AppliedSeq {
+		cursor.rewindTo(conflict.ServerHeadSeq)
+	} else {
+		cursor.reached(conflict.ServerHeadSeq)
+	}
 	cursor.LastSyncedHash = HashBytes(conflict.ServerJSON)
 	if err := e.state.SaveCursor(cursor); err != nil {
 		return err
@@ -1424,7 +1493,11 @@ func (e *Engine) commitResolvedDatasetLocked(ctx context.Context, resolvedJSON [
 	cursor.ServerID = e.cfg.Scope.ServerID
 	cursor.AccountID = e.cfg.Scope.AccountID
 	cursor.WorkspaceID = e.cfg.Scope.WorkspaceID
-	cursor.reached(serverHead)
+	if serverHead < cursor.AppliedSeq {
+		cursor.rewindTo(serverHead)
+	} else {
+		cursor.reached(serverHead)
+	}
 	if automatic {
 		cursor.LastAuthorityHash, cursor.LastAuthorityAt = HashBytes(resolvedJSON), e.cfg.Now()
 	} else {
