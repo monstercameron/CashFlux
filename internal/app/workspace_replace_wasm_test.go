@@ -6,6 +6,7 @@ package app
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -15,6 +16,9 @@ import (
 	"github.com/monstercameron/CashFlux/internal/id"
 	"github.com/monstercameron/CashFlux/internal/store"
 	"github.com/monstercameron/CashFlux/internal/uistate"
+	. "github.com/monstercameron/GoWebComponents/v8/html/shorthand"
+	"github.com/monstercameron/GoWebComponents/v8/testkit/render"
+	"github.com/monstercameron/GoWebComponents/v8/ui"
 )
 
 func nonEmptyPrefixKeys(t *testing.T, wsID string) []string {
@@ -397,4 +401,33 @@ func TestRestoreBackupRefusedWhenSecondWindowSavesBetweenReadAndCommit(t *testin
 	}
 	solp22AssertRow(t, portable, win2Txn)
 	solp22AssertRow(t, portable, fixture.row)
+}
+
+func TestSolp22IsolatesLeakedCapturedStateFromEarlierFixture(t *testing.T) {
+	// Simulate an earlier shard test that mounted Toast + SyncPulse and left a
+	// pending dataset persist failure without unmounting fibers on Cleanup.
+	restore := uistate.ResetCaptured()
+	t.Cleanup(restore)
+	oldStaleLive, oldSyncLive, oldSyncActLive := staleDatasetNoticeLive, syncStatusCaptured, syncActivityCaptured
+	oldStaleAtom, oldSyncAtom, oldSyncActAtom := staleDatasetNotice, capturedSyncRev, capturedSyncActivity
+	t.Cleanup(func() {
+		staleDatasetNotice, staleDatasetNoticeLive = oldStaleAtom, oldStaleLive
+		capturedSyncRev, syncStatusCaptured = oldSyncAtom, oldSyncLive
+		capturedSyncActivity, syncActivityCaptured = oldSyncActAtom, oldSyncActLive
+	})
+
+	leaked := render.New(t)
+	leaked.Render(Body(ui.CreateElement(Toast), ui.CreateElement(SyncPulse)))
+	leaked.Stabilize()
+	uistate.ReportPersistFailure("dataset", func() {})
+	leaked.Cleanup()
+
+	t.Run("refused restore notice still reaches the new fixture", func(t *testing.T) {
+		isolateDurableGlobals(t)
+		fixture := solp22Journal(t)
+		replacementFailed(errors.New("simulated concurrent save"))
+		if got := fixture.notice.Get(); !got.Err || got.Text != uistate.T("bv6d1.replaceFailed") {
+			t.Fatalf("refused restore notice = %+v, want error %q", got, uistate.T("bv6d1.replaceFailed"))
+		}
+	})
 }

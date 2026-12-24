@@ -95,15 +95,14 @@ func solp22JournalDataset(t *testing.T, ds store.Dataset, workspaceID string) so
 		}
 	}
 	f := render.New(t)
+	isolateCapturedGlobals(t)
 	oldApp, oldPasscode, oldPending := appstate.Default, activePasscode, pendingEnvelopeRaw
 	oldHydrated, oldLocal, oldSuspend := hydrationSucceeded, hadLocalDataset, suspendAutosave
 	oldQ, oldQP, oldRaw, oldAvailable := datasetQuarantined, quarantinePending, quarantineRaw, quarantineAvailable
-	oldStaleNotice, oldStaleLive := staleDatasetNotice, staleDatasetNoticeLive
-	oldHostedRev, oldHostedRevLive := capturedHostedHydrationRev, hostedHydrationRevCaptured
-	oldSyncAct, oldSyncActLive := capturedSyncActivity, syncActivityCaptured
 	oldHosted, oldGen := currentHostedHydration(), datasetMyGen
 	oldHApp, oldHCursor, oldHRev := hydratedRecordApp, hydratedRecordCursor, hydratedRecordRevision
 	oldUndoPending, oldUndoCursor := undoPending, undoCaptureCursor
+	oldAutosaveIdle := onAutosaveIdle
 	oldUser := browserstore.GetString(syncUserIDKey)
 	keys := []string{datasetStoreKey, datasetHeadKey, datasetGenKey, datasetOwnerKey, workspacesKey,
 		appLockKey, credVaultStoreKey, aiCredentialStoreKey, webauthnCredKey, webauthnSaltKey,
@@ -120,7 +119,7 @@ func solp22JournalDataset(t *testing.T, ds store.Dataset, workspaceID string) so
 	activePasscode, pendingEnvelopeRaw = "", ""
 	hydrationSucceeded, hadLocalDataset, suspendAutosave = true, true, false
 	datasetQuarantined, quarantinePending, quarantineRaw, quarantineAvailable = false, false, "", false
-	staleDatasetNoticeLive, hostedHydrationRevCaptured, syncActivityCaptured = false, false, false
+	onAutosaveIdle = nil
 	initializeHostedHydration(false)
 	undoPending, undoCaptureCursor = nil, 0
 	t.Cleanup(func() {
@@ -143,13 +142,13 @@ func solp22JournalDataset(t *testing.T, ds store.Dataset, workspaceID string) so
 		}
 		jrnlRemoveFixtureRecords(t, detachedRecords)
 		browserstore.SetMemory(syncUserIDKey, oldUser)
+		f.Render(ui.Fragment())
+		f.Stabilize()
 		f.Cleanup()
 		appstate.Default, activePasscode, pendingEnvelopeRaw = oldApp, oldPasscode, oldPending
 		hydrationSucceeded, hadLocalDataset, suspendAutosave = oldHydrated, oldLocal, oldSuspend
 		datasetQuarantined, quarantinePending, quarantineRaw, quarantineAvailable = oldQ, oldQP, oldRaw, oldAvailable
-		staleDatasetNotice, staleDatasetNoticeLive = oldStaleNotice, oldStaleLive
-		capturedHostedHydrationRev, hostedHydrationRevCaptured = oldHostedRev, oldHostedRevLive
-		capturedSyncActivity, syncActivityCaptured = oldSyncAct, oldSyncActLive
+		onAutosaveIdle = oldAutosaveIdle
 		setHostedHydration(oldHosted)
 		datasetMyGen = oldGen
 		hydratedRecordApp, hydratedRecordCursor, hydratedRecordRevision = oldHApp, oldHCursor, oldHRev
