@@ -3,6 +3,7 @@
 package dues
 
 import (
+	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -72,15 +73,37 @@ func (b Book) Worth(amount money.Money, cadence domain.RecurringCadence) (month,
 // Minimums returns the first open minimum payment of every debt that has one and that no item pays, with
 // the whole minimum: what is left of this month's payment is not what the debt costs by month.
 func (b Book) Minimums() ([]Due, error) {
-	ahead, err := b.Ahead(b.Today.AddDate(0, 0, Longest))
-	if err != nil {
-		return nil, err
+	to := b.Today.AddDate(0, 0, Longest)
+	var list []Due
+	if cached, ok := b.ahead[to]; ok {
+		list = cached
+	} else {
+		open, err := bills.Outstanding(b.Accounts, b.Items, b.Settled, b.Today, to)
+		if err != nil {
+			return nil, err
+		}
+		if open, err = bills.WithBehind(open, b.Accounts, b.Behind); err != nil {
+			return nil, err
+		}
+		list = make([]Due, 0, len(open))
+		for _, bill := range open {
+			state := Open
+			if bill.DueDate.Before(b.Today) {
+				state = stateOf(bill)
+			}
+			d, err := b.bill(bill, state)
+			if err != nil {
+				return nil, err
+			}
+			list = append(list, d)
+		}
 	}
 	var out []Due
 	seen := map[string]bool{}
-	for _, d := range ahead {
+	for _, d := range list {
 		if d.ItemID == "" && d.DebtID != "" && !seen[d.DebtID] {
 			seen[d.DebtID] = true
+			var err error
 			if d.Amount, err = b.accounts[d.DebtID].MinPayment.Abs().NegChecked(); err != nil {
 				return nil, err
 			}

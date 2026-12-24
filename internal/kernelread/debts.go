@@ -48,15 +48,26 @@ type Debts struct {
 
 // ReadDebts loads them. now is the kernel's clock.
 func ReadDebts(r kernel.Reader, now time.Time) (*Debts, error) {
+	return readDebts(r, now, nil, nil, nil, false)
+}
+
+// ReadDebtsShared builds Debts reusing already-loaded accounts, transactions, and recurring items
+// so callers that loaded them (such as health after kernelread.Budgets) do not clone those tables again.
+func ReadDebtsShared(r kernel.Reader, now time.Time, accounts []domain.Account, transactions []domain.Transaction, items []domain.Recurring) (*Debts, error) {
+	return readDebts(r, now, accounts, transactions, items, true)
+}
+
+func readDebts(r kernel.Reader, now time.Time, accounts []domain.Account, all []domain.Transaction, items []domain.Recurring, shared bool) (*Debts, error) {
 	d := &Debts{Now: now, Today: dateutil.CalendarDayUTC(now), rows: map[string][]domain.Transaction{}}
 	household, err := kernel.Settings(r)
 	if err != nil {
 		return nil, err
 	}
 	d.Rates, d.windows = Rates(household), FreshnessWindows(household)
-	accounts, err := kernel.List(r, kernel.Accounts)
-	if err != nil {
-		return nil, err
+	if !shared {
+		if accounts, err = kernel.List(r, kernel.Accounts); err != nil {
+			return nil, err
+		}
 	}
 	d.accounts = accounts
 	for _, account := range accounts {
@@ -67,23 +78,31 @@ func ReadDebts(r kernel.Reader, now time.Time) (*Debts, error) {
 	slices.SortFunc(d.InUse, func(x, y domain.Account) int {
 		return cmp.Or(cmp.Compare(strings.ToLower(x.Name), strings.ToLower(y.Name)), cmp.Compare(x.ID, y.ID))
 	})
-	all, err := kernel.List(r, kernel.Transactions)
-	if err != nil {
-		return nil, err
+	if !shared {
+		if all, err = kernel.List(r, kernel.Transactions); err != nil {
+			return nil, err
+		}
 	}
 	d.transactions = all
 	// The error is about the first account that could not be worked out; all of those are missing.
 	d.stored, _ = ledger.BalancesThrough(d.InUse, all, d.Today)
 	d.bills = repay.Household{Accounts: d.InUse, Rows: d.Rows, Stated: d.Stated, Today: d.Today}
-	if d.bills.Refunds, err = refunds(r); err != nil {
+	links, err := kernel.List(r, kernel.TxnLinks)
+	if err != nil {
 		return nil, err
 	}
-	if d.bills.Items, err = Recurring(r); err != nil {
-		return nil, err
+	d.bills.Refunds = repay.Refunds(links)
+	if !shared {
+		if items, err = Recurring(r); err != nil {
+			return nil, err
+		}
+	} else {
+		items = slices.Clone(items)
 	}
-	d.items = d.bills.Items
+	d.bills.Items = items
+	d.items = items
 	d.bills.TakenBack = takenBack(r)
-	if d.dueDates, err = ReadDueDates(r); err != nil {
+	if d.dueDates, err = readDueDatesWithLinks(r, links); err != nil {
 		return nil, err
 	}
 	d.bills.Dealt = d.dueDates.Settled
@@ -120,12 +139,6 @@ func takenBack(r kernel.Reader) func(itemID string, due time.Time) (bool, error)
 		}
 		return before[bills.BookedKey(itemID, due)], nil
 	}
-}
-
-// refunds are the ids of the entries that somebody linked to a purchase as its refund.
-func refunds(r kernel.Reader) (map[string]bool, error) {
-	links, err := kernel.List(r, kernel.TxnLinks)
-	return repay.Refunds(links), err
 }
 
 // Stated returns what an account holds at the end of today as a person reads it, so money owed is

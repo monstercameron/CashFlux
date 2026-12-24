@@ -225,6 +225,7 @@ func MeasureSeries(records Records, points []DayPoint) []Measures {
 		typical:     map[time.Time]monthSummary{},
 		periodCache: map[periodWindow][]domain.Transaction{},
 		worthByDay:  buildWorthCache(inUse, records.View.Transactions, rates, points),
+		heldByDay:   buildBalancesCache(inUse, records.View.Transactions, rates, points),
 	}
 	out := make([]Measures, len(points))
 	for i, pt := range points {
@@ -255,6 +256,7 @@ type seriesCache struct {
 	typical     map[time.Time]monthSummary
 	periodCache map[periodWindow][]domain.Transaction
 	worthByDay  map[time.Time]worthPair
+	heldByDay   map[time.Time][]holding
 }
 
 func (c *seriesCache) monthOf(records Records, month time.Time) monthSummary {
@@ -406,7 +408,12 @@ func measureWith(records Records, day time.Time, closed bool, shared *seriesCach
 			measure.fail(err)
 		}
 	}
-	held := balancesOn(inUse, records.View.Transactions, rates, day)
+	var held []holding
+	if shared != nil && shared.heldByDay != nil {
+		held = shared.heldByDay[day]
+	} else {
+		held = balancesOn(inUse, records.View.Transactions, rates, day)
+	}
 	m.measureKept()
 	m.measureReserve(held)
 	m.measurePayments(held)
@@ -443,6 +450,74 @@ type holding struct {
 	amount  money.Money
 	rated   bool
 	err     error
+}
+
+func buildBalancesCache(accounts []domain.Account, transactions []domain.Transaction, rates currency.Rates, points []DayPoint) map[time.Time][]holding {
+	if len(points) == 0 {
+		return nil
+	}
+	days := make([]time.Time, 0, len(points))
+	for _, pt := range points {
+		days = append(days, dateutil.DayStart(pt.Day))
+	}
+	slices.SortFunc(days, func(a, b time.Time) int { return a.Compare(b) })
+	days = slices.Compact(days)
+
+	idxByAcct := make(map[string]int, len(accounts))
+	opening := make([]int64, len(accounts))
+	for i, a := range accounts {
+		if a.OpeningBalance.Currency != "" && a.OpeningBalance.Currency != a.Currency {
+			return nil // preserve exact per-account error semantics via balancesOn
+		}
+		idxByAcct[a.ID] = i
+		opening[i] = a.OpeningBalance.Amount
+	}
+	deltas := make([][]int64, len(accounts))
+	for i := range accounts {
+		deltas[i] = make([]int64, len(days))
+	}
+	for i := range transactions {
+		t := &transactions[i]
+		ai, ok := idxByAcct[t.AccountID]
+		if !ok {
+			continue
+		}
+		if t.Amount.Currency != accounts[ai].Currency {
+			return nil
+		}
+		txDay := dateutil.CalendarDayUTC(t.Date)
+		di, _ := slices.BinarySearchFunc(days, txDay, func(d, target time.Time) int { return d.Compare(target) })
+		if di >= len(days) {
+			continue
+		}
+		next, err := money.Add(deltas[ai][di], t.Amount.Amount)
+		if err != nil {
+			return nil
+		}
+		deltas[ai][di] = next
+	}
+	running := slices.Clone(opening)
+	out := make(map[time.Time][]holding, len(days))
+	for di, day := range days {
+		held := make([]holding, len(accounts))
+		for ai, a := range accounts {
+			next, err := money.Add(running[ai], deltas[ai][di])
+			if err != nil {
+				return nil
+			}
+			running[ai] = next
+			h := holding{account: a, rated: rates.Has(a.Currency)}
+			if h.rated {
+				bal := money.New(next, a.Currency)
+				if h.amount, h.err = bal.Mul(a.InflowSign()); h.err == nil {
+					h.amount, h.err = rates.Convert(h.amount, rates.Base)
+				}
+			}
+			held[ai] = h
+		}
+		out[day] = held
+	}
+	return out
 }
 
 func balancesOn(accounts []domain.Account, transactions []domain.Transaction, rates currency.Rates, day time.Time) []holding {

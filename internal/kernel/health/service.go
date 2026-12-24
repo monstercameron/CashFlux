@@ -124,7 +124,11 @@ func (h *household) ready() time.Time {
 
 // bills adds what the repeating payments cost.
 func (h *household) bills(r kernel.Reader, now time.Time, kept *Kept) error {
-	book, err := dues.Read(r, now)
+	debts, err := kernelread.ReadDebtsShared(r, now, h.records.Accounts, h.records.View.Transactions, h.records.View.Recurring)
+	if err != nil {
+		return err
+	}
+	book, err := dues.ReadFromDebts(r, now, debts)
 	if err != nil {
 		return err
 	}
