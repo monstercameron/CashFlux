@@ -205,9 +205,9 @@ func txnLabel(t domain.Transaction) string {
 	return strings.TrimSpace(t.Desc)
 }
 
-// csvField quotes a field that contains a comma or quote so the CSV stays valid.
+// csvField quotes a field that contains a comma, quote, or line break so the CSV stays valid.
 func csvField(s string) string {
-	if strings.ContainsAny(s, ",\"\n") {
+	if strings.ContainsAny(s, ",\"\r\n") {
 		return "\"" + strings.ReplaceAll(s, "\"", "\"\"") + "\""
 	}
 	return s
