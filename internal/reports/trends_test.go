@@ -93,6 +93,26 @@ func TestCategoryTrendsSplitCouponNetsToReceiptTotal(t *testing.T) {
 	}
 }
 
+func TestCategoryTrendsSkipping(t *testing.T) {
+	in := []CategoryTrend{
+		{CategoryID: "food", Spend: []int64{10000, 15000, 2000}, Total: 27000, DeltaPct: -80, HasDelta: true},
+	}
+	got := CategoryTrendsSkipping(in, 2)
+	if !got[0].HasDelta || got[0].DeltaPct != 50 {
+		t.Fatalf("skipping partial last bucket gave (%d, %v), want (+50, true)", got[0].DeltaPct, got[0].HasDelta)
+	}
+	if in[0].DeltaPct != -80 {
+		t.Fatal("CategoryTrendsSkipping mutated input")
+	}
+	short := []CategoryTrend{
+		{CategoryID: "food", Spend: []int64{10000, 2000}, Total: 12000, DeltaPct: -80, HasDelta: true},
+	}
+	gotShort := CategoryTrendsSkipping(short, 1)
+	if gotShort[0].HasDelta {
+		t.Fatalf("only 1 completed bucket should have HasDelta=false, got %+v", gotShort[0])
+	}
+}
+
 // equalI64 reports whether two int64 slices are element-wise equal.
 func equalI64(a, b []int64) bool {
 	if len(a) != len(b) {

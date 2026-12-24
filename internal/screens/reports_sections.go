@@ -173,15 +173,19 @@ func reportMoneyFlowSection(p reportMoneyFlowProps) ui.Node {
 			Td(css.Class("rpta-td-num", "rpta-muted"), fmtMinor(savingsPer100.AmountMinor))))
 	}
 	var per100Table ui.Node = Table(css.Class("rpta-table", "rpta-per100"), Attr("data-testid", "rpta-per100"),
-		Thead(Tr(Th(uistate.T("rpta.per100Where")), Th("/"+sym+"100"), Th(uistate.T("rpta.per100Year")))), Tbody(per100Rows))
+		Thead(Tr(Th(uistate.T("rpta.per100Where")), Th("/"+sym+"100"), Th(uistate.T("rpta.per100Period")))), Tbody(per100Rows))
 	if per100Err != nil {
 		per100Table = P(css.Class("rpta-muted"), Attr("role", "status"), Attr("data-testid", "rpta-per100-unavailable"), uistate.T("rpta.activityIncomplete"))
 	}
 
 	// srcTotal, not srcCount — the render cap (5 named ribbons) used to leak into
 	// the caption, which claimed "from 5 sources" no matter how many there were.
-	askFlow := fmt.Sprintf("income %s from %d sources; spending %s; savings %s (%d%% of income)",
-		fmtMinor(flow.Income), srcTotal, fmtMinor(flow.Expense), fmtMinor(flow.Net()), flow.SavingsRate())
+	keptPhrase := "no income"
+	if sr, ok := flow.SavingsRateKnown(); ok {
+		keptPhrase = fmt.Sprintf("%d%% of income", sr)
+	}
+	askFlow := fmt.Sprintf("income %s from %d sources; spending %s; savings %s (%s)",
+		fmtMinor(flow.Income), srcTotal, fmtMinor(flow.Expense), fmtMinor(flow.Net()), keptPhrase)
 	if len(rows) > 0 {
 		askFlow += fmt.Sprintf("; biggest category %s at %s", nameOf(rows[0].CategoryID), fmtMinor(absMinor(rows[0].Amount)))
 	}
@@ -314,11 +318,15 @@ func reportMotionSection(p reportMotionProps) ui.Node {
 	if flow.Net() < 0 {
 		cashStroke = rptaToneDown
 	}
-	srStroke := rptaToneDown
-	if sr := flow.SavingsRate(); sr >= 15 {
-		srStroke = rptaToneUp
-	} else if sr >= 5 {
-		srStroke = rptaToneWarn
+	srVal, srOK := flow.SavingsRateKnown()
+	srStroke := "var(--text-dim)"
+	if srOK {
+		srStroke = rptaToneDown
+		if srVal >= 15 {
+			srStroke = rptaToneUp
+		} else if srVal >= 5 {
+			srStroke = rptaToneWarn
+		}
 	}
 	nwStroke := rptaToneUp
 	if nwChange < 0 {
@@ -406,12 +414,16 @@ func reportMotionSection(p reportMotionProps) ui.Node {
 
 	cashHeadline := fmtMinor(flow.Net())
 	cashTone := rptaToneFor(flow.Net())
-	srHeadline := fmt.Sprintf("%d%%", flow.SavingsRate())
-	srTone := "down"
-	if sr := flow.SavingsRate(); sr >= 15 {
-		srTone = "up"
-	} else if sr >= 5 {
-		srTone = "warn"
+	srHeadline := "—"
+	srTone := ""
+	if srOK {
+		srHeadline = fmt.Sprintf("%d%%", srVal)
+		srTone = "down"
+		if srVal >= 15 {
+			srTone = "up"
+		} else if srVal >= 5 {
+			srTone = "warn"
+		}
 	}
 	nwHeadline := ""
 	nwTone := ""
@@ -531,7 +543,7 @@ func reportCategoriesSection(p reportCategoriesProps) ui.Node {
 		node := ui.CreateElement(rptaCatRow, rptaCatRowProps{Context: p.Context,
 			CategoryID: r.CategoryID, Name: nameOf(r.CategoryID),
 			Dot:    flowColors.of(nameOf(r.CategoryID)),
-			Amount: row.Amount, Average: row.AverageMinor, SharePercent: row.SharePercent, WidthPercent: row.WidthPercent,
+			Amount: row.Amount, Average: row.AverageMinor, NoAverage: categoryReview.HasCompleted && categoryReview.AverageMonths == 0, SharePercent: row.SharePercent, WidthPercent: row.WidthPercent,
 			Prior: r.Prior, HasDelta: r.HasDelta, DeltaPct: r.DeltaPct, PriorZero: r.PriorZero, Spark: row.Spark,
 			FmtMinor: fmtMinor, OnDrill: drillCategory,
 		})
@@ -614,7 +626,16 @@ func reportCategoriesSection(p reportCategoriesProps) ui.Node {
 				Div(css.Class("rpta-cat-head"),
 					Span(css.Class("rpta-cat-h-name"), uistate.T("reports.viewCategories")),
 					Span(css.Class("rpta-cat-h"), uistate.T("rpta.colYear")),
-					Span(css.Class("rpta-cat-h"), uistate.T("rpta.colPerMonth")),
+					Span(css.Class("rpta-cat-h"), func() string {
+						switch categoryReview.AverageMonths {
+						case 0:
+							return uistate.T("rpta.colPerMonth")
+						case 1:
+							return uistate.T("rpta.colPerMonthOne")
+						default:
+							return uistate.T("rpta.colPerMonthN", categoryReview.AverageMonths)
+						}
+					}()),
 					Span(css.Class("rpta-cat-h", "rpta-cat-h-spark"), uistate.T("rpta.colTrend")),
 					Span(css.Class("rpta-cat-h"), uistate.T("rpta.colVsPrior")),
 					Span(css.Class("rpta-cat-h"), uistate.T("rpta.colShare")),

@@ -320,11 +320,18 @@ func reportController(p reportControllerProps) ui.Node {
 		missingCurrencies = reportUniqueMissing(kPage.In.Missing, kPage.Out.Missing)
 		beforeMissingCurrencies = reportUniqueMissing(kPage.BeforeMissing)
 	}
+	var firstTxn time.Time
+	for _, t := range txns {
+		if !t.Date.IsZero() && (firstTxn.IsZero() || t.Date.Before(firstTxn)) {
+			firstTxn = t.Date
+		}
+	}
 	confirmedSubs := loadConfirmedSubs()
 	activity := ui.UseMemo(func() reportview.Activity {
 		reportModelBuilt("activity")
 		model, _ := reportview.BuildActivity(reportview.ActivityInput{
-			Series: review, Bounds: bounds, PriorStart: ps, PriorEnd: pe, Rates: rates,
+			Series: review, Bounds: bounds, PriorStart: ps, PriorEnd: pe,
+			MatchElapsedDays: true, FirstTxn: firstTxn, SkipBeforeFirstTxn: true, Rates: rates,
 			Categories: cats, HouseholdAccounts: accounts, Recurring: app.Recurring(),
 			ConfirmedSubs: confirmedSubs, Now: nowActivity,
 		})
@@ -358,10 +365,10 @@ func reportController(p reportControllerProps) ui.Node {
 	}
 	categoryReview := ui.UseMemo(func() reportview.CategoryReview {
 		reportModelBuilt("categories")
-		model, err := reportview.BuildCategoryReview(activity.Spending, activity.CategoryTrends, cats, rollupCats.Get(), months, flow.Expense)
+		model, err := reportview.BuildCategoryReviewCompleted(activity.Spending, activity.CategoryTrends, cats, rollupCats.Get(), months, flow.Expense, activity.CompletedActive)
 		model.Error = err
 		return model
-	}, revKey(app), as.Unix(), ae.Unix(), ps.Unix(), pe.Unix(), fmt.Sprintf("%#v", sc), rollupCats.Get())
+	}, revKey(app), as.Unix(), ae.Unix(), ps.Unix(), pe.Unix(), fmt.Sprintf("%#v", sc), rollupCats.Get(), nowActivity.Format(dateutil.Layout))
 	adherence := ui.UseMemo(func() reportview.BudgetAdherence {
 		reportModelBuilt("adherence")
 		model, _ := reportview.BuildBudgetAdherence(app.Budgets(), budgetLedgerForApp(app), bounds, rates)
@@ -391,7 +398,6 @@ func reportController(p reportControllerProps) ui.Node {
 			})
 		}
 	}
-	catTrends := activity.CategoryTrends
 
 	// Net worth follows the report's scope like every other figure (QA CF-07:
 	// scoped income/spending beside an unscoped $152k net worth read as a broken
@@ -612,6 +618,10 @@ func reportController(p reportControllerProps) ui.Node {
 		}
 		return ls
 	}
+	keptSub := uistate.T("rpta.keptNoIncome")
+	if sr, ok := flow.SavingsRateKnown(); ok {
+		keptSub = uistate.T("rpta.keptRate", sr)
+	}
 	mastFigs := []ui.Node{
 		ui.CreateElement(rptaProvFig, rptaProvFigProps{
 			ID: "rpta-prov-income", Label: uistate.T("dashboard.income"),
@@ -628,7 +638,7 @@ func reportController(p reportControllerProps) ui.Node {
 		ui.CreateElement(rptaProvFig, rptaProvFigProps{
 			ID: "rpta-prov-kept", Label: uistate.T("rpta.kept"),
 			Value: fmtMoney(kept), Tone: rptaToneFor(kept.Amount),
-			Sub:   uistate.T("rpta.keptRate", flow.SavingsRate()),
+			Sub:   keptSub,
 			Title: uistate.T("rpta.kept"),
 			Lines: provLines(uistate.T("rpta.provKept", plural(provFlow.Counted(), "transaction"), plural(provFlow.AccountCount, "account"))),
 		}),
@@ -642,13 +652,7 @@ func reportController(p reportControllerProps) ui.Node {
 			if nwChange < 0 {
 				arrow, tone = "▼", "down"
 			}
-			changeWindow := uistate.T("rpta.overYear")
-			if len(monthFlows) == 1 {
-				changeWindow = "in " + lastMonth.Format("Jan 2006")
-			} else if len(monthFlows) > 1 && len(monthFlows) < 12 {
-				changeWindow = fmt.Sprintf("over %d months", len(monthFlows))
-			}
-			sub = arrow + " " + fmtMinor(absMinor(nwChange)) + " " + changeWindow
+			sub = arrow + " " + fmtMinor(absMinor(nwChange)) + " " + reportWindowPhrase(len(monthFlows), lastMonth)
 		}
 		nwInts := make([]int64, 0, len(nwSeries))
 		for _, m := range nwSeries {
@@ -945,7 +949,7 @@ func reportController(p reportControllerProps) ui.Node {
 
 	// ── 08 · Watch list (rising, subscriptions, price creep). ────────────────
 	var risingNodes []ui.Node
-	for _, tr := range catTrends {
+	for _, tr := range activity.RisingTrends {
 		if !tr.HasDelta || tr.DeltaPct < 25 || tr.Total < 10000 {
 			continue
 		}
@@ -1270,12 +1274,12 @@ func reportController(p reportControllerProps) ui.Node {
 		// Stamp the window: this delta spans the whole report period, not "this
 		// month" — an unlabelled arrow beside net worth reads as month-to-date
 		// and disagrees with every surface that means it (C341/C343).
-		nwSub = arrow + " " + fmtMinor(absMinor(nwChange)) + " " + uistate.T("rpta.overYear")
+		nwSub = arrow + " " + fmtMinor(absMinor(nwChange)) + " " + reportWindowPhrase(len(monthFlows), lastMonth)
 	}
 	sumTrends := Div(css.Class("rpta-sum-trends"), Attr("data-testid", "rpta-sum-trends"),
 		trendItem(uistate.T("dashboard.income"), fmtMinor(flow.Income), "", "", sumIncSeries),
 		trendItem(uistate.T("dashboard.spending"), fmtMinor(flow.Expense), "", "", sumExpSeries),
-		trendItem(uistate.T("rpta.kept"), fmtMinor(flow.Net()), uistate.T("rpta.keptRate", flow.SavingsRate()), rptaToneFor(flow.Net()), sumNetSeries),
+		trendItem(uistate.T("rpta.kept"), fmtMinor(flow.Net()), keptSub, rptaToneFor(flow.Net()), sumNetSeries),
 		trendItem(uistate.T("rpta.sumDebt"), totalDebtValue, "", "", nil),
 		trendItem(uistate.T("dashboard.netWorth"), fmtMoney(nwNet), nwSub, nwTone, sumNWSeries),
 	)
@@ -1989,8 +1993,26 @@ func rptaToolbar(app *appstate.App, sc scope.ReportScope, accountIDs []string, s
 		}}),
 		If(scopeOpenV, ui.CreateElement(ScopeSelector)),
 		// Life-event annotations: the events intersecting this report window.
-		ui.CreateElement(reportEventChips, struct{}{}),
+		ui.CreateElement(reportEventChips, func() reportEventChipsProps {
+			if len(monthFlows) > 0 {
+				return reportEventChipsProps{From: monthFlows[0].Start, To: monthFlows[len(monthFlows)-1].End}
+			}
+			return reportEventChipsProps{From: from, To: from}
+		}()),
 	)
+}
+
+// reportWindowPhrase labels the window a change spans so a 3-month report never
+// reads "over the year".
+func reportWindowPhrase(monthCount int, lastMonth time.Time) string {
+	switch {
+	case monthCount == 1:
+		return "in " + lastMonth.Format("Jan 2006")
+	case monthCount > 1 && monthCount != 12:
+		return fmt.Sprintf("over %d months", monthCount)
+	default:
+		return uistate.T("rpta.overYear")
+	}
 }
 
 // rptaMonthDrillProps drives one month-name drill in the year-in-motion table.
@@ -2037,6 +2059,7 @@ type rptaCatRowProps struct {
 	DeltaPct                            int64
 	PriorZero                           bool
 	Average, SharePercent, WidthPercent int64
+	NoAverage                           bool
 	Spark                               []int64
 	FmtMinor                            func(int64) string
 	OnDrill                             func(string)
@@ -2076,7 +2099,7 @@ func rptaCatRow(props rptaCatRowProps) ui.Node {
 			Div(css.Class("share-bar"), Div(css.Class("share-bar-fill"), Style(map[string]string{"width": fmt.Sprintf("%d%%", props.WidthPercent)}))),
 		),
 		Span(css.Class("rpta-cat-amt", tw.FontDisplay), props.FmtMinor(amt)),
-		Span(css.Class("rpta-cat-avg", "rpta-muted"), props.FmtMinor(props.Average)),
+		Span(css.Class("rpta-cat-avg", "rpta-muted"), If2(props.NoAverage, "—", props.FmtMinor(props.Average))),
 		Span(css.Class("rpta-cat-spark"), sparklineSVG(props.Spark, uistate.T("rpta.catSparkAlt"))),
 		Span(ClassStr(deltaCls), delta),
 		Span(css.Class("rpta-cat-share", "rpta-muted"), fmt.Sprintf("%d%%", props.SharePercent)),

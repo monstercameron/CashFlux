@@ -45,3 +45,16 @@ func NoSpendDays(txns []domain.Transaction, start, end, now time.Time) int {
 	}
 	return count
 }
+
+// NoSpendDaysSince counts no-spend days in [start, end) starting no earlier
+// than firstTxn, so days before the household's first recorded transaction are
+// not counted as no-spend days. A zero firstTxn yields 0.
+func NoSpendDaysSince(txns []domain.Transaction, start, end, now, firstTxn time.Time) int {
+	if firstTxn.IsZero() {
+		return 0
+	}
+	if first := dayStart(firstTxn); first.After(dayStart(start)) {
+		start = first
+	}
+	return NoSpendDays(txns, start, end, now)
+}

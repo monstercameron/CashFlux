@@ -100,3 +100,16 @@ func TestTrailingMonthlyNet(t *testing.T) {
 		t.Fatalf("TrailingMonthlyNet = %d, want %d", got, want)
 	}
 }
+
+func TestSavingsRateKnown(t *testing.T) {
+	if _, ok := (PeriodFlow{Income: 0, Expense: 5000}).SavingsRateKnown(); ok {
+		t.Fatal("expected unknown savings rate when income is 0")
+	}
+	if _, ok := (PeriodFlow{Income: 0, Expense: 0}).SavingsRateKnown(); ok {
+		t.Fatal("expected unknown savings rate when nothing happened")
+	}
+	rate, ok := (PeriodFlow{Income: 400000, Expense: 200000}).SavingsRateKnown()
+	if !ok || rate != 50 {
+		t.Fatalf("SavingsRateKnown = (%d, %v), want (50, true)", rate, ok)
+	}
+}

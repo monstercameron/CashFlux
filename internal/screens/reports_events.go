@@ -5,6 +5,8 @@
 package screens
 
 import (
+	"time"
+
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/reports"
 	"github.com/monstercameron/CashFlux/internal/uistate"
@@ -14,23 +16,25 @@ import (
 	"github.com/monstercameron/GoWebComponents/v8/ui"
 )
 
+type reportEventChipsProps struct {
+	From, To time.Time
+}
+
 // reportEventChips annotates the report with the household's life events
 // (domain.Event — trips, projects, weddings) that intersect the report window:
 // the "why does this period look like that?" context the charts alone can't
 // carry. Chips are read-only here; Manage routes to /events where the entities
 // live. Renders nothing when no event touches the window.
-func reportEventChips(props struct{}) ui.Node {
+func reportEventChips(props reportEventChipsProps) ui.Node {
 	app := appstate.Default
 	if app == nil {
 		return Fragment()
 	}
 	_ = uistate.UseDataRevision().Get()
-	w := uistate.UsePeriod().Get()
 	nav := router.UseNavigate()
 	goEvents := ui.UseEvent(Prevent(func() { nav.Navigate(uistate.RoutePath("/events")) }))
 
-	start, end := w.Range()
-	evs := reports.EventsIn(app.Events(), start, end)
+	evs := reports.EventsIn(app.Events(), props.From, props.To)
 	if len(evs) == 0 {
 		return Fragment()
 	}

@@ -468,3 +468,72 @@ func TestReportsCategoryDrillCarriesPeriodRollupAndScope(t *testing.T) {
 		t.Fatalf("category drill Flow = %q, want out", got.Flow)
 	}
 }
+
+func TestReports552NoIncomePeriodLabelsAndEventChips(t *testing.T) {
+	// Window phrase matches 1, 3, 12, and 24 months instead of hardcoded "over the year".
+	dec := time.Date(2026, time.December, 1, 0, 0, 0, 0, time.UTC)
+	if got := reportWindowPhrase(1, dec); got != "in Dec 2026" {
+		t.Fatalf("1 month phrase = %q", got)
+	}
+	if got := reportWindowPhrase(3, dec); got != "over 3 months" {
+		t.Fatalf("3 month phrase = %q", got)
+	}
+	if got := reportWindowPhrase(12, dec); got != uistate.T("rpta.overYear") {
+		t.Fatalf("12 month phrase = %q", got)
+	}
+	if got := reportWindowPhrase(24, dec); got != "over 24 months" {
+		t.Fatalf("24 month phrase = %q", got)
+	}
+
+	// Category table shows completed-month count in "/month" header, and "—" when no completed months.
+	fx := render.New(t)
+	review := reportview.CategoryReview{
+		HasCompleted:  true,
+		AverageMonths: 1,
+		Rows: []reportview.CategoryRow{{
+			Spend:        reports.CategorySpend{CategoryID: "rent", Amount: 300000},
+			Amount:       300000,
+			AverageMinor: 150000,
+		}},
+	}
+	props := reportCategoriesProps{Context: reportSectionContext{Base: "USD", Language: "en", Accent: "#abc"}, Review: review, Names: map[string]string{"rent": "Rent"}, Actions: &reportSectionActions{}}
+	fx.Render(ui.CreateElement(reportCategoriesSection, props))
+	if !strings.Contains(fx.Text(), "/month (1 mo)") {
+		t.Fatalf("missing completed-month average header: %s", fx.Text())
+	}
+
+	// Motion section shows "—" instead of "0%" when no income arrived.
+	motionProps := reportMotionProps{
+		Context: reportSectionContext{Base: "USD", Language: "en", Accent: "#abc"},
+		Series: reportview.Series{
+			Flow:       reports.PeriodFlow{Income: 0, Expense: 10000},
+			MonthFlows: []reports.PeriodFlow{{Income: 0, Expense: 5000}, {Income: 0, Expense: 5000}},
+		},
+		Bounds: []time.Time{time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)},
+	}
+	fx.Rerender(ui.CreateElement(reportMotionSection, motionProps))
+	if strings.Contains(fx.Text(), "0%") {
+		t.Fatalf("motion section showed 0%% savings rate without income: %s", fx.Text())
+	}
+}
+
+func TestReports552EventChipsUseReportWindow(t *testing.T) {
+	// Event chips use the report's [From, To), not the top-bar period.
+	fx, app := renderLazyReport(t)
+	if err := app.Store().PutEvent(domain.Event{
+		ID:    "ev-report-only",
+		Name:  "Summer Trip",
+		Start: time.Date(2025, 7, 1, 0, 0, 0, 0, time.UTC),
+		End:   time.Date(2025, 7, 15, 0, 0, 0, 0, time.UTC),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	uistate.BumpDataRevision()
+	fx.Rerender(ui.CreateElement(reportEventChips, reportEventChipsProps{
+		From: time.Date(2025, 7, 1, 0, 0, 0, 0, time.UTC),
+		To:   time.Date(2025, 8, 1, 0, 0, 0, 0, time.UTC),
+	}))
+	if !strings.Contains(fx.Text(), "Summer Trip") {
+		t.Fatalf("event chips ignored report window props: %s", fx.Text())
+	}
+}
