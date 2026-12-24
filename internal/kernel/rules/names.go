@@ -25,13 +25,12 @@ func (s service) Names(ctx context.Context, search string) (Names, error) {
 		if err != nil {
 			return Names{}, err
 		}
-		transactions, err := kernel.List(r, kernel.Transactions)
-		if err != nil {
-			return Names{}, err
-		}
 		count := make(map[string]int)
-		for _, t := range transactions {
+		if err := kernel.Each(r, kernel.Transactions, func(t domain.Transaction) error {
 			count[rawKey(t.Payee)]++
+			return nil
+		}); err != nil {
+			return Names{}, err
 		}
 		out := Names{CanEdit: canEdit, Count: len(saved)}
 		for _, n := range saved {
@@ -81,16 +80,15 @@ func (s service) TryName(ctx context.Context, name NameDraft) (int, error) {
 		if err != nil {
 			return 0, err
 		}
-		transactions, err := kernel.List(r, kernel.Transactions)
-		if err != nil {
-			return 0, err
-		}
 		now, count := payeealias.NewResolver(saved), 0
 		raw, shown := rawKey(name.Raw), strings.TrimSpace(name.Shown)
-		for _, t := range transactions {
+		if err := kernel.Each(r, kernel.Transactions, func(t domain.Transaction) error {
 			if raw != "" && shown != "" && rawKey(t.Payee) == raw && now.Resolve(t.Payee) != shown {
 				count++
 			}
+			return nil
+		}); err != nil {
+			return 0, err
 		}
 		return count, nil
 	})
