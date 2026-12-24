@@ -65,6 +65,7 @@ func (s service) Why(ctx context.Context, id string, day time.Time) (Why, error)
 			return Why{}, err
 		}
 		out.Earlier = p.earlier(view)
+		out.EarlierAverage = averageSpent(out.Earlier)
 		out.CanRelease = s.k.Allows(kernel.EditRecords) && !line.Saving && line.Left.IsPositive() && dateutil.DayStart(in.now).Before(view.End)
 		return out, p.around(r, b, &out)
 	})
@@ -98,6 +99,32 @@ func (p picture) earlier(v budgeting.ViewBudget) []PastPeriod {
 		start = before.Start
 	}
 	return out
+}
+
+// averageSpent returns the exact average spent across earlier periods, rounded half away from zero,
+// or nil when there are none or their currencies differ.
+func averageSpent(periods []PastPeriod) *money.Money {
+	if len(periods) == 0 {
+		return nil
+	}
+	code := periods[0].Spent.Currency
+	var sum int64
+	for _, p := range periods {
+		if p.Spent.Currency != code {
+			return nil
+		}
+		next, err := money.Add(sum, p.Spent.Amount)
+		if err != nil {
+			return nil
+		}
+		sum = next
+	}
+	average, err := money.MulDiv(sum, 1, int64(len(periods)), money.RoundHalfAwayFromZero)
+	if err != nil {
+		return nil
+	}
+	out := money.New(average, code)
+	return &out
 }
 
 // around fills in what belongs to a budget besides its figures.

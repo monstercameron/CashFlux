@@ -32,6 +32,8 @@ type AmountRow struct {
 type AmountRowsOpts struct {
 	// Label names the list.
 	Label kit.Text
+	// Header and AmountHeader are optional short column headings shown above the list.
+	Header, AmountHeader kit.Text
 	// Field names the amount of a row, for those who hear it: "Amount for the holiday".
 	Field func(AmountRow) kit.Text
 	Rows  rx.Getter[[]AmountRow]
@@ -44,8 +46,14 @@ var (
 	amountRowsStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("margin: 0; padding: 0; list-style: none"))
 	}}
+	amountHeadStyle = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("display: grid; grid-template-columns: minmax(0, 1fr) minmax(7rem, 9.5rem); gap: var(--fw-space-md); padding-block-end: var(--fw-space-xs); border-block-end: var(--fw-line-subtle); font-size: var(--fw-text-md); font-weight: var(--fw-weight-semibold); color: var(--fw-muted)"))
+	}}
+	amountHeadEndStyle = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("text-align: end"))
+	}}
 	amountRowStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("display: grid; grid-template-columns: minmax(0, 1fr) minmax(7rem, 9.5rem); align-items: start; gap: var(--fw-space-2xs) var(--fw-space-md); padding-block: var(--fw-space-sm); border-block-end: var(--fw-line-subtle)"))
+		return css.Style(css.Decls("display: grid; grid-template-columns: minmax(0, 1fr) minmax(7rem, 9.5rem); align-items: start; gap: var(--fw-space-2xs) var(--fw-space-md); padding-block: var(--fw-space-xs); border-block-end: var(--fw-line-subtle)"))
 	}}
 	amountRowNoteStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("margin: 0; color: var(--fw-muted)"),
@@ -58,11 +66,15 @@ var (
 // AmountRows is a list in which every line has an amount to change, such as what goes to each goal.
 // The page keeps the amounts and answers with new notes.
 func AmountRows(ctx context.Context, o AmountRowsOpts) h.Node {
-	return h.Ul(amountRowsStyle.Sheet(), h.Role("list"), o.Label.Attr(ctx, "aria-label"),
+	list := h.Ul(amountRowsStyle.Sheet(), h.Role("list"), o.Label.Attr(ctx, "aria-label"),
 		h.ForSlice(o.Rows, func(r AmountRow) string { return r.ID }, func(a, b AmountRow) bool { return reflect.DeepEqual(a, b) },
 			func(ctx context.Context, row rx.Read[AmountRow], _ rx.Read[int]) h.Node {
 				return amountRow(ctx, o, row)
 			}))
+	if o.Header.Zero() && o.AmountHeader.Zero() {
+		return list
+	}
+	return h.Div(AmountHead(ctx, o.Header, o.AmountHeader), list)
 }
 
 func amountRow(ctx context.Context, o AmountRowsOpts, row rx.Read[AmountRow]) h.Node {

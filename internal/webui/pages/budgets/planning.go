@@ -90,23 +90,33 @@ func (p *plan) planning(ctx context.Context, open record) h.Node {
 }
 
 func (v *planner) sheet(ctx context.Context, now rx.Getter[proposed]) h.Node {
+	summary := h.Div(h.Aria("live", "polite"), h.P(h.Text(func(t *rx.Track) string {
+		var parts []string
+		for _, s := range comesTo(now(t).Proposal) {
+			parts = append(parts, s.String(ctx))
+		}
+		return strings.Join(parts, " ")
+	})))
 	return stack(ctx,
 		func(ctx context.Context) h.Node {
-			return design.OpeningPart(ctx, func(t *rx.Track) *design.Opening { return &design.Opening{Answer: comesTo(now(t).Proposal)} })
+			return design.RecordAnswer(ctx, func(t *rx.Track) []design.Sentence { return comesTo(now(t).Proposal) })
 		},
 		func(ctx context.Context) h.Node {
 			return design.Worksheet(ctx, design.WorksheetOpts[planDraft]{Start: v.draft, Fields: v.fields, Tried: v.tried})
 		},
 		func(ctx context.Context) h.Node {
 			return design.AmountRows(ctx, design.AmountRowsOpts{
-				Label: kit.Msg("web.budgets.next.amounts"), OnChange: v.typedIn,
-				Rows: func(t *rx.Track) []design.AmountRow { return v.rows(ctx, t, now(t).Proposal) },
+				Label:        kit.Msg("web.budgets.next.amounts"),
+				Header:       kit.Msg("web.budgets.next.colBudget"),
+				AmountHeader: kit.Msg("web.budgets.next.colAmount"),
+				OnChange:     v.typedIn,
+				Rows:         func(t *rx.Track) []design.AmountRow { return v.rows(ctx, t, now(t).Proposal) },
 				Field: func(row design.AmountRow) kit.Text {
 					return kit.Msg("web.budgets.next.amountOf", i18n.Str("name", row.Title))
 				},
 			})
 		},
-		func(ctx context.Context) h.Node { return v.saveButton(ctx, now) })
+		func(ctx context.Context) h.Node { return v.saveFooter(ctx, now, summary) })
 }
 
 // wanted is what to ask the kernel for.
@@ -151,7 +161,9 @@ func (v *planner) fields(m *validate.TypedForm[planDraft]) []widgets.FormField[p
 			func(planDraft) string { return v.base }),
 	}
 	if len(v.without) > 0 {
-		out = append(out, design.ListInput(m, label("give"), func(d planDraft) []string { return d.Give }, func(d *planDraft, ids []string) { d.Give = ids }, v.without))
+		give := label("give")
+		give.Placeholder = kit.Msg("web.budgets.form.pickCategories")
+		out = append(out, design.ListInput(m, give, func(d planDraft) []string { return d.Give }, func(d *planDraft, ids []string) { d.Give = ids }, v.without))
 	}
 	return out
 }
@@ -209,7 +221,7 @@ func (v *planner) rows(ctx context.Context, t *rx.Track, plan budgets.Proposal) 
 
 // detail is what helps to choose an amount: what was spent, and what the budget has now.
 func detail(ctx context.Context, plan budgets.Proposal, row budgets.ProposalRow) string {
-	current, month := i18n.Str("amount", design.AmountText(row.Current)), i18n.Str("month", design.Month(plan.SpentIn))
+	current, month := i18n.Str("amount", design.AmountText(row.Current)), i18n.Str("month", design.ShortMonth(plan.SpentIn))
 	switch {
 	case row.Spent != nil && row.New:
 		return i18n.T(ctx, "web.budgets.next.spent", i18n.Str("spent", design.AmountText(*row.Spent)), month)
@@ -221,12 +233,16 @@ func detail(ctx context.Context, plan budgets.Proposal, row budgets.ProposalRow)
 	return ""
 }
 
-// saveButton saves the plan on the screen, once it is the answer to what was typed last.
-func (v *planner) saveButton(ctx context.Context, now rx.Getter[proposed]) h.Node {
+// saveFooter keeps the total and Cancel + Save pinned at the bottom of the drawer.
+func (v *planner) saveFooter(ctx context.Context, now rx.Getter[proposed], summary h.Node) h.Node {
 	changes := func(plan budgets.Proposal) int { return len(plan.Plan.New) + len(plan.Plan.Changes) }
-	return h.Div(design.Button(ctx, kit.ButtonOpts{
+	cancel := design.Button(ctx, kit.ButtonOpts{
+		Common: kit.Common{ID: "cancel-plan"}, Label: kit.Msg("web.cancel"), Variant: kit.Ghost,
+		OnClick: v.plan.close,
+	})
+	save := design.Button(ctx, kit.ButtonOpts{
 		Common: kit.Common{ID: "save-plan", Disabled: func(t *rx.Track) bool { return now(t).of != v.ask.Get(t) || changes(now(t).Proposal) == 0 }},
-		Label:  kit.Msg("web.budgets.next.save"), Busy: v.do.IsBusy,
+		Label:  kit.Msg("web.budgets.next.save"), Busy: v.do.IsBusy, Variant: kit.Primary,
 		OnClick: func() {
 			plan := now(rx.Untracked()).Proposal
 			count := changes(plan)
@@ -236,5 +252,6 @@ func (v *planner) saveButton(ctx context.Context, now rx.Getter[proposed]) h.Nod
 				Then: func(kernel.Receipt) { v.plan.close() },
 			})
 		},
-	}))
+	})
+	return design.StickyFooter(ctx, summary, cancel, save)
 }

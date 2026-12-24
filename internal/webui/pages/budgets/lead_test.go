@@ -64,7 +64,7 @@ func TestForgetWhatWasCarriedIn(t *testing.T) {
 	kerneltest.Seed(t, app.Fixture, kernel.Budgets,
 		domain.Budget{ID: "car", Name: "Car", CategoryID: "car", OwnerID: budgets.Shared, Period: domain.PeriodMonthly, Limit: usd(4000), Rollover: true, RolloverStart: date(1, 1)})
 	s := open(t, app, api, "/budgets?open=car")
-	s.WaitFor("what it carries", has(s, "From the period before", "Since Jan 1"))
+	s.WaitFor("what it carries", has(s, "Overspent in February", "Since Jan 1"))
 	inDrawer(s, "More")
 	s.Press("menuitem", "Forget what was carried in")
 	s.WaitFor("the message", has(s, "It carries over from this period on."))

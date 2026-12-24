@@ -282,8 +282,10 @@ SavingOnlybool
 }
 type CategoryClass struct {
 ID, Namestring
-// Parent is the name of the category above it, if any.
-Parentstring
+// ParentID and Parent name the category above it, if any.
+ParentID, Parentstring
+// Icon is the category glyph name, inherited from its ancestor when unset.
+Iconstring
 ClassClass
 }
 type Change struct {
@@ -312,9 +314,11 @@ type Closing struct {
 Month, Nexttime.Time
 // Ended reports that the month is over. Until then its figures can still change.
 Endedbool
-// Over are the budgets that are over, the worst first, and Left what the others have left.
-// CoverOffer finds the money for the first, Leftover says what can be done with the second.
+// Over are the budgets that are over, the worst first, OverTotal their sum, and Left what the
+// others have left. CoverOffer finds the money for the first, Leftover says what can be done
+// with the second.
 Over[]BudgetAmount
+OverTotalkernel.Total
 Leftkernel.Total
 // Raises are the raises CopyRaises would repeat, by name. A budget that has one in its next
 // period already is not among them.
@@ -820,8 +824,10 @@ Counts[]string
 // CountIcons holds the glyph name for each entry of Counts in the same order, empty for tags.
 CountIcons[]string
 // Earlier are the periods before this one, the newest first, back to the first spending or to
-// when the budget began, at most six.
+// when the budget began, at most six. EarlierAverage is the average spent across them, or nil
+// when there are none.
 Earlier[]PastPeriod
+EarlierAverage*money.Money
 // Goal is what the budget saves for, OpenTasks how many to-dos about it are not done.
 Goal*Choice
 OpenTasksint

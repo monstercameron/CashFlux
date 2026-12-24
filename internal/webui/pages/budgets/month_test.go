@@ -19,7 +19,7 @@ func TestPlanAMonth(t *testing.T) {
 	s := open(t, app, api, "/budgets")
 	s.Press("button", "More")
 	s.Press("menuitem", "Plan April 2026")
-	s.WaitFor("the plan", has(s, "This gives out", "$638 spent in February 2026, now $600", "Also give a budget to"))
+	s.WaitFor("the plan", has(s, "This gives out", "$638 in Feb, now $600", "Also give a budget to"))
 	s.Find("textbox", "Amount for Food").Input("650")
 	s.WaitFor("what it comes to", has(s, "$2,100"))
 	inDrawer(s, "Save the plan")
@@ -49,7 +49,7 @@ func TestFinishAMonth(t *testing.T) {
 	s := open(t, app, api, "/budgets?month=2026-02&open=close")
 	s.WaitFor("the month", has(s, "In February 2026 $4,200 came in", "Overspent", "$38 over", "Your budgets have $50 left.", "Give it to a goal"))
 	inDrawer(s, "Move money")
-	s.WaitFor("where it can come from", has(s, "Car gives $38 and keeps $12."))
+	s.WaitFor("where it can come from", has(s, "gives $38, $12 left"))
 }
 
 func TestRepeatAnAddition(t *testing.T) {
@@ -85,7 +85,7 @@ func TestChangeHowToBudget(t *testing.T) {
 	app, api := household(t)
 	s := open(t, app, api, "/budgets?open=rules")
 	s.WaitFor("the rules", has(s, "Plan everything", "Income you count on"))
-	s.Press("radio", "Plan everything: all income goes somewhere")
+	s.Press("radio", "Plan everything")
 	s.WaitFor("the message", has(s, "Changes saved"))
 	s.WaitFor("the method", func() bool { return current(t, api).Method == budgets.ZeroBased })
 	s.Press("radio", "A fixed amount a month")

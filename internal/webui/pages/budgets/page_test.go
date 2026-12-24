@@ -216,19 +216,19 @@ func TestAPlanOverTheIncomeSaysSo(t *testing.T) {
 func TestSavingAccounts(t *testing.T) {
 	app, api := household(t)
 	s := open(t, app, api, "/budgets?open=saving")
-	s.WaitFor("the goal behind the account", has(s, "For Emergency fund"))
-	s.Fill("Rainy day ($)", "300")
-	leave(s, "Rainy day ($)")
+	s.WaitFor("the goal behind the account", has(s, "You put aside $250 a month.", "For Emergency fund"))
+	fillSaving(s, "Rainy day (USD)", "300")
+	leaveSaving(s, "Rainy day (USD)")
 	s.WaitFor("the message", has(s, "Rainy day gets $300 a month"))
 	if got := current(t, api).Savings[0].Monthly; got != usd(30000) {
 		t.Errorf("saved %v", got)
 	}
 	s.Press("button", "Undo")
-	s.WaitFor("the amount to return", func() bool { return s.Field("Rainy day ($)").Value() == "250.00" })
+	s.WaitFor("the amount to return", func() bool { return s.Find("textbox", "Rainy day (USD)").Value() == "250.00" })
 	s.Press("button", "Use $250 for the goal too")
 	s.WaitFor("the goal", has(s, "Goal updated"))
 	s.Press("button", "Share $2,150 equally")
-	s.WaitFor("the share", func() bool { return s.Field("Rainy day ($)").Value() == "2400.00" })
+	s.WaitFor("the share", func() bool { return s.Find("textbox", "Rainy day (USD)").Value() == "2,400.00" })
 }
 
 // slowPage holds back what the page reads until it is let go.
@@ -247,24 +247,24 @@ func TestAQuickUndoShowsInTheField(t *testing.T) {
 	app, api := household(t)
 	slow := slowPage{api, new(sync.RWMutex)}
 	s := open(t, app, slow, "/budgets?open=saving")
-	s.WaitFor("the field", has(s, "Rainy day ($)"))
+	s.WaitFor("the field", has(s, "Rainy day"))
 	slow.gate.Lock()
-	s.Fill("Rainy day ($)", "300")
-	leave(s, "Rainy day ($)")
+	fillSaving(s, "Rainy day (USD)", "300")
+	leaveSaving(s, "Rainy day (USD)")
 	s.WaitFor("the message", has(s, "Rainy day gets $300 a month"))
 	s.Press("button", "Undo")
 	s.WaitFor("the amount to return", func() bool { return current(t, api).Savings[0].Monthly == usd(25000) })
 	slow.gate.Unlock()
-	s.WaitFor("the field to follow", func() bool { return s.Field("Rainy day ($)").Value() == "250.00" })
+	s.WaitFor("the field to follow", func() bool { return s.Find("textbox", "Rainy day (USD)").Value() == "250.00" })
 }
 
 func TestSavingKeepsWhatWasRefused(t *testing.T) {
 	app, api := household(t)
 	s := open(t, app, api, "/budgets?open=saving")
-	s.Fill("Rainy day ($)", "-5")
-	leave(s, "Rainy day ($)")
+	fillSaving(s, "Rainy day (USD)", "-5")
+	leaveSaving(s, "Rainy day (USD)")
 	s.WaitFor("the refusal", func() bool { return len(s.QueryAll(`[aria-invalid="true"]`)) == 1 })
-	if got := s.Field("Rainy day ($)").Value(); got != "-5" {
+	if got := s.Find("textbox", "Rainy day (USD)").Value(); got != "-5" {
 		t.Errorf("the field lost what was typed: %q", got)
 	}
 	if got := current(t, api).Savings[0].Monthly; got != usd(25000) {
@@ -275,15 +275,30 @@ func TestSavingKeepsWhatWasRefused(t *testing.T) {
 func TestAnEmptySavingFieldSavesNothing(t *testing.T) {
 	app, api := household(t)
 	s := open(t, app, api, "/budgets?open=saving")
-	s.Fill("Rainy day ($)", "")
-	leave(s, "Rainy day ($)")
+	fillSaving(s, "Rainy day (USD)", "")
+	leaveSaving(s, "Rainy day (USD)")
 	s.WaitFor("what to type", has(s, "Type an amount, such as 250.00"))
 	if got := current(t, api).Savings[0].Monthly; got != usd(25000) {
 		t.Errorf("saved %v", got)
 	}
-	s.Fill("Rainy day ($)", "0")
-	leave(s, "Rainy day ($)")
+	fillSaving(s, "Rainy day (USD)", "0")
+	leaveSaving(s, "Rainy day (USD)")
 	s.WaitFor("no saving", func() bool { return current(t, api).Savings[0].Monthly.Amount == 0 })
+}
+
+// fillSaving and leaveSaving operate on an aria-labelled saving input.
+func fillSaving(s *webuitest.Screen, label, text string) {
+	field := s.Find("textbox", label)
+	s.User.Clear(field)
+	if text != "" {
+		s.User.Type(field, text)
+	}
+	s.Flush()
+}
+
+func leaveSaving(s *webuitest.Screen, label string) {
+	field := s.Find("textbox", label)
+	field.Change(field.Value())
 }
 
 // leave tells a field that the person is done with it.
@@ -365,5 +380,5 @@ func TestMissingRateIsNamed(t *testing.T) {
 		}
 	}
 	s.Press("button", "Saving accounts")
-	s.WaitFor("each account in its own currency", func() bool { return s.Field("Swiss savings (CHF)").Value() == "100.00" })
+	s.WaitFor("each account in its own currency", func() bool { return s.Find("textbox", "Swiss savings (CHF)").Value() == "100.00" })
 }

@@ -14,7 +14,6 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -32,14 +31,46 @@ func (p *plan) savings(ctx context.Context) h.Node {
 			Actions: []widgets.Action{{ID: "accounts", Label: kit.Msg("web.budgets.save.accounts"), Variant: kit.Secondary, Href: "/accounts"}},
 		})
 	}, func(ctx context.Context) h.Node {
-		fields := func(context.Context) h.Node {
-			return h.ForSlice(accounts, func(a budgets.SavingsAccount) string { return a.ID },
-				func(a, b budgets.SavingsAccount) bool { return reflect.DeepEqual(a, b) }, p.savingsAccount)
+		list := func(ctx context.Context) h.Node {
+			return h.Div(
+				design.AmountHead(ctx, kit.Msg("web.budgets.save.colAccount"), kit.Msg("web.budgets.save.colAmount")),
+				h.Ul(design.AmountListStyle(), h.Role("list"), kit.Msg("web.budgets.save.title").Attr(ctx, "aria-label"),
+					h.ForSlice(accounts, func(a budgets.SavingsAccount) string { return a.ID },
+						func(a, b budgets.SavingsAccount) bool { return reflect.DeepEqual(a, b) }, p.savingsAccount)),
+			)
 		}
-		return stack(ctx, p.share, func(ctx context.Context) h.Node {
-			return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{fields}})
-		}, savingLinks)
+		lead := func(ctx context.Context) h.Node {
+			return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
+				func(ctx context.Context) h.Node {
+					return design.RecordAnswer(ctx, func(t *rx.Track) []design.Sentence {
+						page, _ := p.data.Get(t)
+						return savingsSummary(page)
+					})
+				},
+				p.share,
+			}})
+		}
+		return stack(ctx, lead, list, savingLinks)
 	})
+}
+
+func savingsSummary(page budgets.Page) []design.Sentence {
+	out := []design.Sentence{
+		design.Say("web.budgets.save.summary", design.Figure("amount", design.AmountText(page.Saved.Amount), design.Plain)),
+	}
+	switch free := page.Unassigned; {
+	case free == nil:
+	case free.IsNegative():
+		out = append(out, design.Say("web.budgets.save.overIncome", design.Figure("amount", design.AmountText(free.Abs()), design.Bad)))
+	case free.IsZero():
+		out = append(out, design.Say("web.budgets.answer.allPlanned"))
+	default:
+		out = append(out, design.Say("web.budgets.answer.toPlan", design.Figure("amount", design.AmountText(*free), design.Plain)))
+	}
+	if len(page.Saved.Missing) > 0 {
+		out = append(out, design.Say("web.budgets.answer.partial", design.Word("currencies", strings.Join(page.Saved.Missing, ", "))))
+	}
+	return out
 }
 
 // share offers to divide what is not planned yet over the accounts.
@@ -86,47 +117,33 @@ func (p *plan) shareEqually(ctx context.Context) {
 func (p *plan) savingsAccount(ctx context.Context, item rx.Read[budgets.SavingsAccount], _ rx.Read[int]) h.Node {
 	first := item.Peek()
 	code := first.Monthly.Currency
-	value, refused := rx.New(first.Monthly.Amount), rx.New("")
+	refused, typed := rx.New(""), rx.New(false)
 	save := design.NewCommand(ctx) // its own, because a person is at the next field before this one is saved
-	// Every reading counts, also one with the amount from before: after a quick Undo the account
-	// never changed as far as the page knows, but the field did.
-	typed := rx.New(false)
-	rx.WatchSync(ctx, func(t *rx.Track) {
-		page, _ := p.data.Get(t)
-		for _, account := range page.Savings {
-			if account.ID == first.ID && !typed.Peek() {
-				value.Set(account.Monthly.Amount)
-			}
-		}
-	})
 	unmatched := func(t *rx.Track) bool { account := item.Get(t); return account.Match != nil && !account.Matched }
-	return h.Div(
-		kit.CurrencyField(ctx, kit.CurrencyFieldOpts{
-			Common: kit.Common{ID: "save-" + first.ID, Description: kit.Fn(func(t *rx.Track) string { return forGoal(ctx, item.Get(t)) })},
+	goalText := func(t *rx.Track) string { return forGoal(ctx, item.Get(t)) }
+	return h.Li(design.AmountLineStyle(),
+		design.RowMeta(ctx,
+			h.Strong(h.Text(func(t *rx.Track) string { return item.Get(t).Name })),
+			h.If(func(t *rx.Track) bool { return goalText(t) != "" }, func(ctx context.Context) h.Node {
+				return design.QuietNote(ctx, kit.Fn(goalText))
+			}),
+			h.If(unmatched, func(ctx context.Context) h.Node { return h.Div(p.match(ctx, item)) })),
+		design.MoneyField(ctx, design.MoneyFieldOpts{
+			ID:       "save-" + first.ID,
+			Currency: code,
 			Label: kit.Fn(func(t *rx.Track) string {
-				return i18n.T(ctx, "web.budgets.save.account", i18n.Str("account", item.Get(t).Name), i18n.Str("currency", currency.Symbol(code)))
+				return i18n.T(ctx, "web.budgets.save.account", i18n.Str("account", item.Get(t).Name), i18n.Str("currency", code))
 			}),
-			Value: value, Currency: code, ReadOnly: save.IsBusy, Scale: uint8(min(max(currency.Decimals(code), 0), 255)),
-			Invalid: func(t *rx.Track) bool { return refused.Get(t) != "" },
-			Error: kit.Fn(func(t *rx.Track) string {
-				if why := refused.Get(t); why != "" {
-					return why
-				}
-				return i18n.T(ctx, "web.budgets.save.unread")
-			}),
-			OnInput: func(text string) {
-				typed.Set(true)
-				if strings.TrimSpace(text) == "" {
-					refused.Set(i18n.T(ctx, "web.budgets.save.unread"))
-					return
-				}
-				refused.Set("")
+			Value:      func(t *rx.Track) money.Money { return item.Get(t).Monthly },
+			ReadOnly:   save.IsBusy,
+			Refused:    refused.Get,
+			EmptyError: kit.Msg("web.budgets.save.unread"),
+			Editing:    typed,
+			OnEdit:     func() { refused.Set("") },
+			OnCommit: func(amount money.Money) {
+				p.saveMonthly(ctx, save, item.Peek(), amount, refused, func() { typed.Set(false) })
 			},
-			OnChange: func(minor int64) {
-				p.saveMonthly(ctx, save, item.Peek(), money.New(minor, code), refused, func() { typed.Set(false) })
-			},
-		}),
-		h.If(unmatched, func(ctx context.Context) h.Node { return p.match(ctx, item) }))
+		}))
 }
 
 func forGoal(ctx context.Context, account budgets.SavingsAccount) string {
@@ -156,7 +173,7 @@ func (p *plan) saveMonthly(ctx context.Context, save *design.Command, account bu
 // match gives the goal behind an account the same monthly amount.
 func (p *plan) match(ctx context.Context, item rx.Read[budgets.SavingsAccount]) h.Node {
 	return design.Button(ctx, kit.ButtonOpts{
-		Common: kit.Common{Size: kit.SizeSm, Disabled: p.do.IsBusy}, Variant: kit.Ghost,
+		Common: kit.Common{Size: kit.SizeSm, Disabled: p.do.IsBusy, Attrs: []h.Item{design.FlushStart()}}, Variant: kit.Ghost,
 		Label: kit.Fn(func(t *rx.Track) string {
 			amount := ""
 			if match := item.Get(t).Match; match != nil {
@@ -180,12 +197,8 @@ func (p *plan) match(ctx context.Context, item rx.Read[budgets.SavingsAccount]) 
 }
 
 func savingLinks(ctx context.Context) h.Node {
-	link := func(id, href string) func(context.Context) h.Node {
-		return func(ctx context.Context) h.Node {
-			return design.Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: "to-" + id, Size: kit.SizeSm}, Label: kit.Msg("web.budgets.save." + id), Variant: kit.Ghost, Href: href})
-		}
-	}
-	return widgets.Stack(ctx, widgets.StackOpts{Row: true, Wrap: true, Gap: widgets.GapXS, Items: []func(context.Context) h.Node{
-		link("accounts", "/accounts"), link("goals", "/goals"),
-	}})
+	return design.InlineLinks(ctx,
+		design.TextLink(ctx, widgets.Action{ID: "to-accounts", Label: kit.Msg("web.budgets.save.accounts"), Href: "/accounts"}),
+		design.TextLink(ctx, widgets.Action{ID: "to-goals", Label: kit.Msg("web.budgets.save.goals"), Href: "/goals"}),
+	)
 }

@@ -5,6 +5,8 @@ package budgets
 import (
 	"context"
 	"reflect"
+	"slices"
+	"strings"
 	"sync"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -53,13 +55,19 @@ type mover struct {
 	// shown is the last offer the person has read, and for which form. It is what gets saved.
 	shown budgets.CoverOffer
 	of    move
+	// live reflects the latest offer to the source rows and the submit button.
+	live      *rx.Signal[budgets.CoverOffer]
+	liveDraft *rx.Signal[move]
 }
 
 func (v *mover) every() bool { return v.asked.panel.id == everyID }
 
 // moving is the form that brings money into a budget, or into all that are over.
 func (p *plan) moving(ctx context.Context, open record) h.Node {
-	v := &mover{plan: p, asked: open.asked, line: open.why.Line}
+	v := &mover{
+		plan: p, asked: open.asked, line: open.why.Line,
+		shown: open.offer, live: rx.NewEqual(open.offer, func(a, b budgets.CoverOffer) bool { return reflect.DeepEqual(a, b) }),
+	}
 	start := move{Source: fromOthers, For: once}
 	if line := v.line; !v.every() && line.By.IsPositive() && (line.Standing == budgets.OverLimit || line.Standing == budgets.ShortForBills) {
 		start.Amount = &line.By
@@ -69,15 +77,21 @@ func (p *plan) moving(ctx context.Context, open record) h.Node {
 			start.From = append(start.From, source.ID)
 		}
 	}
-	if len(open.offer.Sources) == 0 {
+	if len(open.offer.Sources) == 0 || !hasFreeSource(open.offer.Sources) {
 		start.Source = fromNobody
 	}
+	v.of = start
+	v.liveDraft = rx.NewEqual(start, func(a, b move) bool { return reflect.DeepEqual(a, b) })
 	back := func() { p.open(panel{verb: openVerb, id: open.panel.id}) }
 	if v.every() {
 		back = p.close
 	}
 	return design.Editor(ctx, design.EditorOpts[move]{
-		Initial: start, Close: back, SaveLabel: kit.Msg("web.budgets.row.move"), Saved: kit.Msg("web.budgets.move.done"),
+		Answer:    func(t *rx.Track) []design.Sentence { return v.opening(t) },
+		Initial:   start,
+		Close:     back,
+		SaveLabel: kit.Fn(func(t *rx.Track) string { return v.buttonLabel(ctx, t) }),
+		Saved:     kit.Msg("web.budgets.move.done"),
 		Fields: func(m *validate.TypedForm[move]) []widgets.FormField[move] {
 			return v.fields(ctx, m, open.offer.Sources)
 		},
@@ -93,6 +107,62 @@ func (p *plan) moving(ctx context.Context, open record) h.Node {
 			return start, v.save, err
 		},
 	})
+}
+
+func hasFreeSource(sources []budgets.Source) bool {
+	for _, s := range sources {
+		if s.Free.IsPositive() {
+			return true
+		}
+	}
+	return false
+}
+
+// opening says at the top of the drawer what is missing.
+func (v *mover) opening(t *rx.Track) []design.Sentence {
+	if !v.every() {
+		line := v.line
+		switch line.Standing {
+		case budgets.OverLimit:
+			return []design.Sentence{design.Say("web.budgets.move.lead.over",
+				design.Word("budget", line.Name),
+				design.Figure("amount", design.AmountText(line.By), design.Bad))}
+		case budgets.ShortForBills:
+			return []design.Sentence{design.Say("web.budgets.move.lead.bills",
+				design.Word("budget", line.Name),
+				design.Figure("amount", design.AmountText(line.By), design.Watch))}
+		}
+		return []design.Sentence{design.Say("web.budgets.move.lead.other", design.Word("budget", line.Name))}
+	}
+	page, _ := v.plan.data.Get(t)
+	var names []string
+	for _, line := range page.Budgets {
+		if line.Standing == budgets.OverLimit {
+			names = append(names, line.Name)
+		}
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	lead := design.SayCount("web.budgets.move.lead.count", len(names))
+	for _, concern := range page.Concerns {
+		if concern.Kind == budgets.SeveralOver {
+			lead = design.SayCount("web.budgets.alert.many", concern.Count, design.Figure("amount", design.AmountText(concern.Amount), design.Bad))
+		}
+	}
+	return []design.Sentence{lead, design.Say("web.budgets.move.lead.names", design.Word("budgets", strings.Join(names, ", ")))}
+}
+
+func (v *mover) buttonLabel(ctx context.Context, t *rx.Track) string {
+	d := v.liveDraft.Get(t)
+	offer := v.live.Get(t)
+	if d.Source == fromNobody && d.Amount != nil && d.Amount.IsPositive() {
+		return i18n.T(ctx, "web.budgets.move.saveNew", i18n.Str("amount", design.AmountText(*d.Amount)))
+	}
+	if offer.Total.Amount.IsPositive() {
+		return i18n.T(ctx, "web.budgets.move.save", i18n.Str("amount", design.AmountText(offer.Total.Amount)))
+	}
+	return i18n.T(ctx, "web.budgets.row.move")
 }
 
 func (v *mover) fields(ctx context.Context, m *validate.TypedForm[move], sources []budgets.Source) []widgets.FormField[move] {
@@ -114,18 +184,102 @@ func (v *mover) fields(ctx context.Context, m *validate.TypedForm[move], sources
 		where = []string{fromOthers, fromNext}
 	}
 	out = append(out, design.ChoiceInput(m, label("source"), func(d move) string { return d.Source }, func(d *move, s string) { d.Source = s }, options("move.", where...)))
-	givers := make([]kit.Option, len(sources))
-	for i, source := range sources {
-		givers[i] = kit.Option{Value: source.ID, Label: kit.Msg("web.budgets.move.free", i18n.Str("budget", source.Name), i18n.Str("amount", design.AmountText(source.Free)))}
+	if len(sources) > 0 {
+		out = append(out, v.sourceField(ctx, m, sources))
 	}
-	from := label("from")
-	from.Hidden = func(t *rx.Track, _ func(string) string) bool {
-		return m.Value(t).Source != fromOthers || len(givers) == 0
-	}
-	out = append(out, design.ListInput(m, from, func(d move) []string { return d.From }, func(d *move, ids []string) { d.From = ids }, givers))
 	how := options("move.", once, always)
 	how[0].Label = kit.Msg("web.budgets.move.once", i18n.Str("from", design.Day(ctx, v.asked.day, v.plan.kernel.Today())))
 	return append(out, design.ChoiceInput(m, label("for"), func(d move) string { return d.For }, func(d *move, s string) { d.For = s }, how))
+}
+
+func (v *mover) sourceField(_ context.Context, m *validate.TypedForm[move], sources []budgets.Source) widgets.FormField[move] {
+	typed := validate.RegisterFieldEqual(m, "from", rx.NewLens(
+		func(d move) []string { return d.From },
+		func(d *move, ids []string) { d.From = ids },
+	), slices.Equal[[]string])
+	field := widgets.Field{
+		Name: "from", Label: kit.Msg("web.budgets.move.from"), Span: -1,
+		Hidden: func(t *rx.Track, _ func(string) string) bool {
+			return m.Value(t).Source != fromOthers
+		},
+		Render: func(ctx context.Context, b widgets.FieldBinding) h.Node {
+			return v.sourceList(ctx, b, m, sources)
+		},
+	}
+	return widgets.FormField[move]{Field: field, Binding: widgets.BindTypedField(typed.StringAdapter(func(text string) ([]string, error) {
+		if text == "" {
+			return nil, nil
+		}
+		return strings.Split(text, ","), nil
+	}, func(ids []string) string { return strings.Join(ids, ",") }))}
+}
+
+func (v *mover) sourceList(ctx context.Context, b widgets.FieldBinding, m *validate.TypedForm[move], sources []budgets.Source) h.Node {
+	var items []h.Item
+	for _, s := range sources {
+		items = append(items, v.sourceRow(ctx, m, s))
+	}
+	hitsMin := func(t *rx.Track) bool {
+		for _, s := range v.live.Get(t).Sources {
+			if s.Gives.IsPositive() && s.After.IsZero() {
+				return true
+			}
+		}
+		return false
+	}
+	items = append(items, h.If(hitsMin, func(ctx context.Context) h.Node {
+		return design.QuietNote(ctx, kit.Msg("web.budgets.move.minNote"))
+	}))
+	return design.CheckList(ctx, b.Label, items...)
+}
+
+func (v *mover) sourceRow(ctx context.Context, m *validate.TypedForm[move], first budgets.Source) h.Node {
+	checked := rx.New(slices.Contains(m.Peek().From, first.ID))
+	rx.WatchSync(ctx, func(t *rx.Track) { checked.Set(slices.Contains(m.Value(t).From, first.ID)) })
+	canGive := first.Free.IsPositive()
+	info := func(t *rx.Track) budgets.Source {
+		for _, s := range v.live.Get(t).Sources {
+			if s.ID == first.ID {
+				return s
+			}
+		}
+		return first
+	}
+	text := func(t *rx.Track) string {
+		s := info(t)
+		switch {
+		case !canGive && s.Kept.IsPositive():
+			return i18n.T(ctx, "web.budgets.move.keptBills", i18n.Str("amount", design.AmountText(s.Kept)))
+		case !canGive:
+			return i18n.T(ctx, "web.budgets.move.nothingFree")
+		case checked.Get(t) && s.Gives.IsPositive():
+			return i18n.T(ctx, "web.budgets.move.rowGives",
+				i18n.Str("gives", design.AmountText(s.Gives)),
+				i18n.Str("left", design.AmountText(s.After)))
+		}
+		return i18n.T(ctx, "web.budgets.move.rowFree", i18n.Str("amount", design.AmountText(s.Free)))
+	}
+	active := func(t *rx.Track) bool {
+		return checked.Get(t) && info(t).Gives.IsPositive()
+	}
+	box := kit.Checkbox(ctx, kit.CheckboxOpts{
+		Common:  kit.Common{ID: "from-" + first.ID, Size: kit.SizeSm, Disabled: func(*rx.Track) bool { return !canGive }},
+		Label:   kit.Lit(first.Name),
+		Checked: checked,
+		OnChange: func(on bool) {
+			if !canGive {
+				return
+			}
+			cur := m.Peek()
+			next := slices.DeleteFunc(slices.Clone(cur.From), func(id string) bool { return id == first.ID })
+			if on {
+				next = append(next, first.ID)
+			}
+			cur.From = next
+			m.Store().Set(cur)
+		},
+	})
+	return design.CheckRow(ctx, box, text, active)
 }
 
 // offer asks the kernel where the money would come from.
@@ -142,9 +296,11 @@ func (v *mover) ready(d move) bool {
 	return d.Source != fromNobody && (v.every() || d.Amount != nil && d.Amount.IsPositive())
 }
 
-// says what each budget would give and keep.
+// says summarizes whether the move covers what is needed or how much is still missing.
 func (v *mover) says(ctx context.Context, d move) ([]design.Sentence, error) {
+	v.liveDraft.Set(d)
 	if !v.ready(d) {
+		v.live.Set(budgets.CoverOffer{})
 		if d.Source == fromNobody && d.Amount != nil && d.Amount.IsPositive() {
 			return []design.Sentence{design.Say("web.budgets.move.raises", design.Word("budget", v.line.Name), design.Word("amount", design.AmountText(*d.Amount)))}, nil
 		}
@@ -157,23 +313,27 @@ func (v *mover) says(ctx context.Context, d move) ([]design.Sentence, error) {
 	v.mu.Lock()
 	v.shown, v.of = offer, d
 	v.mu.Unlock()
-	var out []design.Sentence
-	for _, source := range offer.Sources {
-		if source.Gives.IsPositive() {
-			out = append(out, design.Say("web.budgets.move.gives", design.Word("budget", source.Name),
-				design.Word("amount", design.AmountText(source.Gives)), design.Word("left", design.AmountText(source.After))))
-		}
+	v.live.Set(offer)
+	switch {
+	case d.Source == fromNext && offer.Total.Amount.IsPositive() && offer.Short.Amount.IsPositive():
+		return []design.Sentence{design.Say("web.budgets.move.borrowsShort",
+			design.Word("amount", design.AmountText(offer.Total.Amount)),
+			design.Figure("short", design.AmountText(offer.Short.Amount), design.Watch))}, nil
+	case d.Source == fromNext && offer.Total.Amount.IsPositive():
+		return []design.Sentence{design.Say("web.budgets.move.borrows", design.Word("amount", design.AmountText(offer.Total.Amount)))}, nil
+	case offer.Short.Amount.IsPositive() && offer.Total.Amount.IsPositive():
+		return []design.Sentence{design.Say("web.budgets.move.partial",
+			design.Word("moved", design.AmountText(offer.Total.Amount)),
+			design.Figure("amount", design.AmountText(offer.Short.Amount), design.Watch))}, nil
+	case offer.Short.Amount.IsPositive():
+		return []design.Sentence{design.Say("web.budgets.move.short", design.Figure("amount", design.AmountText(offer.Short.Amount), design.Watch))}, nil
+	case offer.Total.Amount.IsPositive():
+		return []design.Sentence{design.Say("web.budgets.move.covered", design.Word("amount", design.AmountText(offer.Total.Amount)))}, nil
 	}
-	if d.Source == fromNext && offer.Total.Amount.IsPositive() {
-		out = append(out, design.Say("web.budgets.move.borrows", design.Word("amount", design.AmountText(offer.Total.Amount))))
-	}
-	if offer.Short.Amount.IsPositive() {
-		out = append(out, design.Say("web.budgets.move.short", design.Figure("amount", design.AmountText(offer.Short.Amount), design.Watch)))
-	}
-	return out, nil
+	return nil, nil
 }
 
-// save does what the person has read. Without enough money nothing moves.
+// save moves what the button says. Without any available money nothing moves.
 func (v *mover) save(ctx context.Context, d move) (kernel.Receipt, error) {
 	if d.Source == fromNobody {
 		raise := budgets.Raise{ID: v.line.ID, Stamp: v.line.Stamp, Day: v.asked.day, ForGood: d.For == always, Amount: money.Zero(v.line.Limit.Currency)}
@@ -194,7 +354,7 @@ func (v *mover) save(ctx context.Context, d move) (kernel.Receipt, error) {
 			return kernel.Receipt{}, err
 		}
 	}
-	if offer.Short.Amount.IsPositive() || len(offer.Moves) == 0 {
+	if len(offer.Moves) == 0 {
 		return kernel.Receipt{}, &kernel.InvalidError{Problems: []kernel.Problem{{Field: "from", Code: budgets.ProblemSource}}}
 	}
 	return v.plan.area.Cover(ctx, budgets.Cover{Day: v.asked.day, Moves: offer.Moves, ForGood: d.For == always})

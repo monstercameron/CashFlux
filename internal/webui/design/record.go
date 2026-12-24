@@ -19,6 +19,8 @@ import (
 // Section is a part of a record under its own heading.
 type Section struct {
 	Title kit.Text
+	// Note is optional quiet text shown beside Title, such as a total or average.
+	Note rx.Getter[string]
 	// Action is an optional quiet button or link at the right end of the heading's line.
 	Action *widgets.Action
 	// When shows the section only while it is true, so that no heading stands over nothing. Nil
@@ -56,6 +58,12 @@ var (
 	sectionHeadStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--fw-space-2xs) var(--fw-space-md)"))
 	}}
+	sectionTitleGroupStyle = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--fw-space-2xs) var(--fw-space-sm); min-width: 0"))
+	}}
+	sectionNoteStyle = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("font-size: var(--fw-text-md); font-weight: var(--fw-weight-regular); color: var(--fw-muted); font-variant-numeric: tabular-nums lining-nums"))
+	}}
 	sectionActionStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("flex: none"), wordsAtEdge)
 	}}
@@ -69,6 +77,11 @@ func Record(ctx context.Context, o RecordOpts) h.Node {
 		items = append(items, recordSection(ctx, section))
 	}
 	return h.Div(items...)
+}
+
+// RecordAnswer draws the opening sentence of a drawer panel in the shared size and face.
+func RecordAnswer(_ context.Context, answer rx.Getter[[]Sentence]) h.Node {
+	return recordAnswer(answer)
 }
 
 // recordAnswer is read out when it changes, for example after a payment.
@@ -141,9 +154,19 @@ func recordButton(ctx context.Context, action widgets.Action, variant kit.Varian
 func recordSection(ctx context.Context, section Section) h.Node {
 	draw := func(ctx context.Context) h.Node {
 		head := SectionTitle(ctx, section.Title)
-		if section.Action != nil {
-			head = h.Div(sectionHeadStyle.Sheet(), h.Data("section-head", ""), head,
-				optionalAction(rx.Const(section.Action), sectionActionStyle.Sheet()))
+		if section.Note != nil || section.Action != nil {
+			titleNode := head
+			if section.Note != nil {
+				note := h.If(func(t *rx.Track) bool { return section.Note(t) != "" }, func(context.Context) h.Node {
+					return h.Span(sectionNoteStyle.Sheet(), h.Text(section.Note))
+				})
+				titleNode = h.Div(sectionTitleGroupStyle.Sheet(), head, note)
+			}
+			items := []h.Item{sectionHeadStyle.Sheet(), h.Data("section-head", ""), titleNode}
+			if section.Action != nil {
+				items = append(items, optionalAction(rx.Const(section.Action), sectionActionStyle.Sheet()))
+			}
+			head = h.Div(items...)
 		}
 		return h.Section(sectionStyle.Sheet(), head, section.Body(ctx))
 	}

@@ -17,6 +17,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	page "github.com/monstercameron/CashFlux/internal/webui/pages/budgets"
 )
@@ -98,8 +99,66 @@ func TestBudgetDrawerPhoneUsesRows(t *testing.T) {
 	s := app.Open(t, "/budgets", "/budgets?month=2026-02&open=food", func(ctx context.Context, rc *router.Context) h.Node {
 		return build(observers.WithMocks(ctx, window), rc)
 	}, page.Copy)
-	s.WaitFor("the budget", has(s, "Where it went", "Earlier periods", "January 2026"))
+	s.WaitFor("the budget", has(s, "Where it went", "Earlier periods", "January 2026", "Usually $310"))
 	if n := len(s.QueryAll("[role=dialog] table")); n != 0 {
 		t.Errorf("phone drawer rendered %d tables, want 0", n)
 	}
+}
+
+func TestMoveMoneyTitleLeadAndSourceRows(t *testing.T) {
+	app, api := household(t)
+	spare(t, app)
+	s := open(t, app, api, "/budgets?month=2026-02&cover=food")
+	s.WaitFor("the move drawer", has(s, "Move money to Food", "Food is $38 over.", "gives $38, $12 left", "All covered. $38 moves now."))
+	if strings.Contains(s.Text(), "Select visible") {
+		t.Error("unexpected Select visible in move money")
+	}
+}
+
+func TestClosingManyOverspentShowsTotalAndMoveAll(t *testing.T) {
+	app, api := household(t)
+	spare(t, app)
+	kerneltest.Seed(t, app.Fixture, kernel.Budgets,
+		domain.Budget{ID: "hair", Name: "Haircuts", CategoryID: "hair", OwnerID: budgets.Shared, Period: domain.PeriodMonthly, Limit: usd(4000)})
+	s := open(t, app, api, "/budgets?month=2026-02&open=close")
+	s.WaitFor("overspent head", has(s, "Overspent", "$43 over", "Move all", "left to decide"))
+	inDrawer(s, "Move all")
+	s.WaitFor("move all drawer", has(s, "Move money to overspent budgets", "2 budgets are $43 over together."))
+}
+
+func TestSortCategoriesTreeNoCardAndGlyphs(t *testing.T) {
+	app, api := household(t)
+	kerneltest.Seed(t, app.Fixture, kernel.Categories,
+		domain.Category{ID: "bread", Name: "Bread", ParentID: "food", Kind: domain.KindExpense, CategoryClass: domain.ClassFlex})
+	s := open(t, app, api, "/budgets?open=categories")
+	s.WaitFor("the classes", has(s, "Choose how each category counts", "Bread"))
+	if n := len(s.QueryAll(`[role="dialog"] [data-category-sign]`)); n < 1 {
+		t.Errorf("expected category glyphs in sort categories, got %d", n)
+	}
+	if n := len(s.QueryAll(`[role="dialog"] [data-child="true"]`)); n != 1 {
+		t.Errorf("expected 1 indented child category, got %d", n)
+	}
+	if strings.Contains(s.Text(), "Food, Bread") {
+		t.Error("child category should not repeat parent name")
+	}
+}
+
+func TestListInputNoBatchAndClearWhenChosen(t *testing.T) {
+	app, api := household(t)
+	s := open(t, app, api, "/budgets?open=plan&month=2026-04")
+	s.WaitFor("the plan", has(s, "Also give a budget to", "Cancel", "Save the plan"))
+	if strings.Contains(s.Text(), "Select visible") {
+		t.Error("unexpected Select visible button")
+	}
+	if strings.Contains(s.Text(), "Clear all") {
+		t.Error("unexpected Clear all when nothing is selected")
+	}
+}
+
+func TestAdjustShowsCurrentTotalBeforeTyping(t *testing.T) {
+	app, api := household(t)
+	s := open(t, app, api, "/budgets?open=adjust")
+	s.WaitFor("current total", has(s, "2 budgets come to $1,800 a month right now."))
+	enter(s, "Change by", "10")
+	s.WaitFor("updated total", has(s, "2 budgets go from $1,800 to $1,980 together."))
 }

@@ -338,6 +338,9 @@ func TestWhyTellsTheRest(t *testing.T) {
 	if !reflect.DeepEqual(got.Earlier, want) {
 		t.Errorf("earlier %+v, want %+v", got.Earlier, want)
 	}
+	if wantAvg := usd(1500); got.EarlierAverage == nil || *got.EarlierAverage != wantAvg {
+		t.Errorf("earlier average %v, want %v", got.EarlierAverage, wantAvg)
+	}
 	if past := why(date(2, 10)); past.CanRelease || len(past.Earlier) != 1 {
 		t.Errorf("in February: can release %t, earlier %+v", past.CanRelease, past.Earlier)
 	}
