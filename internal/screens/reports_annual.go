@@ -770,14 +770,16 @@ func reportController(p reportControllerProps) ui.Node {
 		covPct, savedPct := evaluation.Coverage.CoveragePercent, evaluation.Coverage.SavedPercent
 		tone, chipKey := "", "rpta.goalStateCurrent"
 		barColor := rptaToneUp
-		switch state {
-		case goalsvc.StateCompleted:
+		switch {
+		case evaluation.Err != nil:
+			tone, chipKey = "warn", "rpta.goalStateUnavailable"
+		case state == goalsvc.StateCompleted:
 			tone, chipKey = "up", "rpta.goalStateReached"
-		case goalsvc.StateMissed:
+		case state == goalsvc.StateMissed:
 			tone, chipKey, barColor = "down", "rpta.goalStateMissed", rptaToneDown
 		default:
 			tone = "dim"
-			if evaluation.Err == nil && !g.TargetDate.IsZero() && g.TargetDate.Before(nowT.AddDate(0, 3, 0)) && covPct < 80 {
+			if !g.TargetDate.IsZero() && g.TargetDate.Before(nowT.AddDate(0, 3, 0)) && covPct < 80 {
 				// Due within a quarter and materially short: worth amber.
 				tone, barColor = "warn", rptaToneWarn
 			}
@@ -805,6 +807,9 @@ func reportController(p reportControllerProps) ui.Node {
 		))
 	}
 	askGoals := uistate.T("rpta.goalsSummary", gc.Completed, gc.Current, gc.Missed)
+	if goalFacts.Unavailable > 0 {
+		askGoals += " " + uistate.T("rpta.goalsUnavailableNote", goalFacts.Unavailable)
+	}
 	goalsSec := Fragment()
 	if len(goalRows) > 0 || gc.Completed+gc.Missed > 0 {
 		goalsSec = rptaSectionWithAction("rpta-06", "06", uistate.T("rpta.secGoals"), "neutral", uistate.T("rpta.secGoalsSub"), askGoals, hhChip("rpta.hhChipTitle"), Fragment(

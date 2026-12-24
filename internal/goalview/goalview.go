@@ -5,6 +5,7 @@
 package goalview
 
 import (
+	"errors"
 	"sort"
 	"time"
 
@@ -114,16 +115,36 @@ func Build(in Input) View {
 		saved, savedErr := in.Rates.Convert(g.CurrentAmount, in.Base)
 		target, targetErr := in.Rates.Convert(g.TargetAmount, in.Base)
 		setAside, asideErr := allocationTotal(g, in.Rates, in.Base)
+		isRateErr := func(err error) bool {
+			return errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate)
+		}
 		if asideErr != nil {
-			for _, allocation := range g.Allocations {
-				excluded[allocation.Amount.Currency] = true
+			if isRateErr(asideErr) {
+				for _, allocation := range g.Allocations {
+					if allocation.Amount.Amount == 0 {
+						continue
+					}
+					if _, err := in.Rates.Convert(money.New(1, allocation.Amount.Currency), in.Base); isRateErr(err) {
+						excluded[allocation.Amount.Currency] = true
+					}
+				}
+				if _, err := in.Rates.Convert(money.New(1, g.TargetAmount.Currency), in.Base); isRateErr(err) {
+					excluded[g.TargetAmount.Currency] = true
+				}
+			} else {
+				for _, allocation := range g.Allocations {
+					if allocation.Amount.Amount != 0 {
+						excluded[allocation.Amount.Currency] = true
+					}
+				}
+				excluded[g.TargetAmount.Currency] = true
 			}
 		}
 		if savedErr != nil || targetErr != nil || asideErr != nil {
 			if savedErr != nil {
 				excluded[g.CurrentAmount.Currency] = true
 			}
-			if targetErr != nil || asideErr != nil {
+			if targetErr != nil {
 				excluded[g.TargetAmount.Currency] = true
 			}
 			continue

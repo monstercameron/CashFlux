@@ -3,13 +3,16 @@
 package goals
 
 import (
+	"errors"
 	"fmt"
 	"math/bits"
+	"slices"
 	"sort"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/goalplan"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -62,6 +65,21 @@ func AllocationTotal(g domain.Goal, rates currency.Rates, to string) (money.Mone
 	return total, nil
 }
 
+func isRateErr(err error) bool {
+	return errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate)
+}
+
+func missingRateCodes(rates currency.Rates, codes ...string) []string {
+	var out []string
+	for _, code := range codes {
+		if _, err := rates.Convert(money.New(1, code), rates.Base); isRateErr(err) {
+			out = append(out, code)
+		}
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
 // EvaluateCoverage checks saved money, reservations and all arithmetic. Missing
 // FX and overflow return an explicit error, never a relabeled amount or a false
 // completion. An unspecified currency is accepted only for legacy zero savings.
@@ -74,7 +92,15 @@ func EvaluateCoverage(g domain.Goal, rates currency.Rates) (CoverageEvaluation, 
 	var err error
 	c.Saved, err = rates.Convert(saved, g.TargetAmount.Currency)
 	if err != nil {
-		c.UnavailableCurrencies = []string{saved.Currency}
+		if isRateErr(err) && rates.Base != "" {
+			if missing := missingRateCodes(rates, saved.Currency, g.TargetAmount.Currency); len(missing) > 0 {
+				c.UnavailableCurrencies = missing
+			} else {
+				c.UnavailableCurrencies = []string{saved.Currency}
+			}
+		} else {
+			c.UnavailableCurrencies = []string{saved.Currency}
+		}
 		return c, fmt.Errorf("goals: goal %s saved amount: %w", g.ID, err)
 	}
 	c.SavedKnown = true
@@ -93,10 +119,21 @@ func EvaluateCoverage(g domain.Goal, rates currency.Rates) (CoverageEvaluation, 
 				codes[a.Amount.Currency] = true
 			}
 		}
+		allCodes := make([]string, 0, len(codes))
 		for code := range codes {
-			c.UnavailableCurrencies = append(c.UnavailableCurrencies, code)
+			allCodes = append(allCodes, code)
 		}
-		sort.Strings(c.UnavailableCurrencies)
+		if isRateErr(err) && rates.Base != "" {
+			if missing := missingRateCodes(rates, allCodes...); len(missing) > 0 {
+				c.UnavailableCurrencies = missing
+			} else {
+				sort.Strings(allCodes)
+				c.UnavailableCurrencies = allCodes
+			}
+		} else {
+			sort.Strings(allCodes)
+			c.UnavailableCurrencies = allCodes
+		}
 		return c, fmt.Errorf("goals: goal %s coverage: %w", g.ID, err)
 	}
 	if c.Remaining.Amount < 0 {
@@ -136,6 +173,15 @@ func EvaluateGoal(g domain.Goal, tasks TaskSummary, rates currency.Rates, now ti
 		e.Progress = Progress{Kind: domain.GoalKindFinancial, Percent: e.Coverage.SavedPercent}
 		if e.Err == nil {
 			e.MonthlyNeeded, e.HasMonthlyNeeded, e.Err = MonthlyNeeded(g, rates, now)
+			if e.Err != nil && len(e.Coverage.UnavailableCurrencies) == 0 && isRateErr(e.Err) {
+				r := rates
+				if code := g.TargetAmount.Currency; !r.Has(code) {
+					r = currency.Rates{Base: code}
+				}
+				if plan, err := goalplan.Of(g, r, now); err == nil && len(plan.Missing) > 0 {
+					e.Coverage.UnavailableCurrencies = append([]string(nil), plan.Missing...)
+				}
+			}
 		}
 		if e.Err != nil {
 			return e

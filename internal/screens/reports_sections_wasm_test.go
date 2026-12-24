@@ -314,11 +314,11 @@ func TestReportsGoalCountsAndCoverageUseCanonicalFX(t *testing.T) {
 	byTestID(f, "button", "rpta-mode-full").Click()
 	f.Stabilize()
 	row := byTestID(f, "div", "rpta-goal-row")
-	if row == nil || !strings.Contains(row.Text(), uistate.T("goals.coverageUnavailableShort")) || strings.Contains(row.Text(), uistate.T("rpta.goalStateReached")) || strings.Contains(row.Text(), uistate.T("rpta.goalStateMissed")) {
+	if row == nil || !strings.Contains(row.Text(), uistate.T("goals.coverageUnavailableShort")) || strings.Contains(row.Text(), uistate.T("rpta.goalStateReached")) || strings.Contains(row.Text(), uistate.T("rpta.goalStateMissed")) || strings.Contains(row.Text(), uistate.T("rpta.goalStateCurrent")) || !strings.Contains(row.Text(), uistate.T("rpta.goalStateUnavailable")) {
 		t.Fatalf("unknown goal coverage was treated as known completion/deadline state: %v", row)
 	}
-	if summary := byTestID(f, "p", "rpta-goals-summary"); summary == nil || !strings.Contains(summary.Text(), uistate.T("rpta.goalsSummary", 0, 1, 0)) {
-		t.Fatal("unknown-FX goal did not stay Current")
+	if summary := byTestID(f, "p", "rpta-goals-summary"); summary == nil || !strings.Contains(summary.Text(), uistate.T("rpta.goalsSummary", 0, 1, 0)) || !strings.Contains(summary.Text(), uistate.T("rpta.goalsUnavailableNote", 1)) {
+		t.Fatal("unknown-FX goal summary did not keep Current and name unavailable count")
 	}
 	settings := app.Settings()
 	settings.BaseCurrency = "USD"
