@@ -399,12 +399,7 @@ func (v *ViewBudget) previousPeriod(in ViewInput) {
 	if len(v.Rollover.Prior) > 0 {
 		eval.Limit = v.Rollover.Prior[len(v.Rollover.Prior)-1].EffectiveCap
 	}
-	prevTxns := make([]domain.Transaction, 0)
-	for i := range in.Transactions {
-		if dateutil.InRange(in.Transactions[i].Date, start, end) {
-			prevTxns = append(prevTxns, in.Transactions[i])
-		}
-	}
+	prevTxns := transactionsInPeriod(in.Transactions, start, end)
 	prev, err := evaluateWith(eval, NettedLedger(prevTxns), start, end, in.Rates, DefaultNearThreshold, func(id string) bool { return eval.TracksCategory(id) || v.Covers[id] })
 	if err != nil {
 		v.issue("evaluate prior budget spending", err)

@@ -137,13 +137,16 @@ func (p picture) asOne(plans []budgeting.Status, limit money.Money) (domain.Budg
 	}
 	union := budgeting.PrepareSpendUnion(p.figures.Categories, list)
 	until := budgeting.UnbudgetedCutoffEnd(p.from, p.to, p.now)
-	posted, _ := split(*p.figures.Ledger, func(t domain.Transaction) bool {
-		if !p.rated(t.Amount.Currency) || !dateutil.InRange(t.Date, p.from, until) {
-			return false
+	var posted []domain.Transaction
+	for i := range p.ratedTxns {
+		t := &p.ratedTxns[i]
+		if !dateutil.InRange(t.Date, p.from, until) {
+			continue
 		}
-		_, counted, _ := union.Contribution(budgeting.WholeIn(t, p.rates, p.base))
-		return counted
-	})
+		if _, counted, _ := union.Contribution(budgeting.WholeIn(*t, p.rates, p.base)); counted {
+			posted = append(posted, *t)
+		}
+	}
 	return all, posted
 }
 

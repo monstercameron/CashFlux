@@ -52,6 +52,9 @@ type Asked struct {
 	// Line reports whether a line of a transaction is wanted, for example because it belongs to one
 	// person. Nil means every line.
 	Line func(domain.Transaction, counted.Line) bool
+	// From and To, when both are set, limit the returned entries to [From, To] inclusive while
+	// still building the refund/link counter over all transactions.
+	From, To time.Time
 }
 
 // Book holds the transactions that were asked for, oldest first, each with what it counts for.
@@ -105,11 +108,23 @@ func byDay(all []domain.Transaction, asked Asked) []int {
 		day time.Time
 		at  int
 	}
-	var places []place
+	hasRange := !asked.From.IsZero() && !asked.To.IsZero()
+	var from, to time.Time
+	capHint := len(all)
+	if hasRange {
+		from, to = dateutil.CalendarDayUTC(asked.From), dateutil.CalendarDayUTC(asked.To)
+		capHint = 0
+	}
+	places := make([]place, 0, capHint)
 	for i := range all {
-		if asked.Account == nil || asked.Account(all[i].AccountID) {
-			places = append(places, place{dateutil.CalendarDayUTC(all[i].Date), i})
+		if asked.Account != nil && !asked.Account(all[i].AccountID) {
+			continue
 		}
+		day := dateutil.CalendarDayUTC(all[i].Date)
+		if hasRange && (day.Before(from) || day.After(to)) {
+			continue
+		}
+		places = append(places, place{day, i})
 	}
 	slices.SortFunc(places, func(a, b place) int { return cmp.Or(a.day.Compare(b.day), cmp.Compare(a.at, b.at)) })
 	out := make([]int, len(places))
