@@ -125,9 +125,22 @@ func (s service) picture(r kernel.Reader, view View) (picture, error) {
 	}
 	p.inPlan, _ = split(p.all, p.started)
 	began, booked := cashflow.FirstDay(p.figures.Transactions)
-	for _, b := range budgeting.ViewBudgets(p.inPlan, view.MemberID) {
+	shown := budgeting.ViewBudgets(p.inPlan, view.MemberID)
+	periods := make([]budgeting.ViewPeriod, len(shown))
+	spans := make([]budgeting.PeriodSpan, 0, len(shown)*2)
+	for i, b := range shown {
+		ownPeriod, _ := p.figures.Period.For(b, p.to)
+		periods[i] = ownPeriod
+		start, end := budgeting.PeriodRangeAnchored(b.Period, ownPeriod.Anchor, p.weekStart, p.payday)
+		spans = append(spans, budgeting.PeriodSpan{Start: start, End: end})
+		prevStart, prevEnd := budgeting.PreviousPeriodRangeAnchored(b.Period, ownPeriod.Anchor, p.weekStart, p.payday)
+		spans = append(spans, budgeting.PeriodSpan{Start: prevStart, End: prevEnd})
+	}
+	// Pre-slice every budget's current and prior windows in one pass over the ledger.
+	p.figures.PeriodIndex = budgeting.BuildPeriodIndex(*p.figures.Ledger, spans)
+	for i, b := range shown {
 		own := p.figures
-		own.Period, _ = own.Period.For(b, p.to)
+		own.Period = periods[i]
 		v := budgeting.EvaluateViewBudget(b, own)
 		if start, _ := budgeting.PreviousPeriodRangeAnchored(b.Period, own.Period.Anchor, p.weekStart, p.payday); !booked || start.Before(began) {
 			v.HasPrior = false // the records do not have that period, or only a part of it
