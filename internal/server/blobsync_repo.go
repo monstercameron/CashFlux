@@ -40,7 +40,7 @@ func computeChainHash(prevHash string, seq int64, changeID string, blob []byte) 
 	h.Write([]byte(prevHash))
 	h.Write([]byte{0})
 	var seqBuf [8]byte
-	binary.BigEndian.PutUint64(seqBuf[:], uint64(seq))
+	binary.BigEndian.PutUint64(seqBuf[:], uint64(seq)) // #nosec G115 -- only the eight bytes of seq go into the hash; every int64 maps to its own value.
 	h.Write(seqBuf[:])
 	h.Write([]byte{0})
 	h.Write([]byte(changeID))

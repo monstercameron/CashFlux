@@ -27,6 +27,7 @@ type Change struct {
 	DeviceId      string                 `protobuf:"bytes,2,opt,name=device_id,json=deviceId,proto3" json:"device_id,omitempty"`
 	Blob          []byte                 `protobuf:"bytes,3,opt,name=blob,proto3" json:"blob,omitempty"`
 	Seq           int64                  `protobuf:"varint,4,opt,name=seq,proto3" json:"seq,omitempty"`
+	ChainHash     string                 `protobuf:"bytes,5,opt,name=chain_hash,json=chainHash,proto3" json:"chain_hash,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -89,12 +90,22 @@ func (x *Change) GetSeq() int64 {
 	return 0
 }
 
+func (x *Change) GetChainHash() string {
+	if x != nil {
+		return x.ChainHash
+	}
+	return ""
+}
+
 type AppendChangesRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Workspace     string                 `protobuf:"bytes,1,opt,name=workspace,proto3" json:"workspace,omitempty"`
 	Changes       []*Change              `protobuf:"bytes,2,rep,name=changes,proto3" json:"changes,omitempty"`
 	ExpectedHead  *int64                 `protobuf:"varint,3,opt,name=expected_head,json=expectedHead,proto3,oneof" json:"expected_head,omitempty"`
 	Snapshot      bool                   `protobuf:"varint,4,opt,name=snapshot,proto3" json:"snapshot,omitempty"`
+	ExpectedHash  string                 `protobuf:"bytes,5,opt,name=expected_hash,json=expectedHash,proto3" json:"expected_hash,omitempty"`
+	BaseSeq       *int64                 `protobuf:"varint,6,opt,name=base_seq,json=baseSeq,proto3,oneof" json:"base_seq,omitempty"`
+	BaseHash      string                 `protobuf:"bytes,7,opt,name=base_hash,json=baseHash,proto3" json:"base_hash,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -157,10 +168,34 @@ func (x *AppendChangesRequest) GetSnapshot() bool {
 	return false
 }
 
+func (x *AppendChangesRequest) GetExpectedHash() string {
+	if x != nil {
+		return x.ExpectedHash
+	}
+	return ""
+}
+
+func (x *AppendChangesRequest) GetBaseSeq() int64 {
+	if x != nil && x.BaseSeq != nil {
+		return *x.BaseSeq
+	}
+	return 0
+}
+
+func (x *AppendChangesRequest) GetBaseHash() string {
+	if x != nil {
+		return x.BaseHash
+	}
+	return ""
+}
+
 type AppendChangesResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Seqs          []int64                `protobuf:"varint,1,rep,packed,name=seqs,proto3" json:"seqs,omitempty"`
 	Stale         bool                   `protobuf:"varint,2,opt,name=stale,proto3" json:"stale,omitempty"`
+	Head          int64                  `protobuf:"varint,3,opt,name=head,proto3" json:"head,omitempty"`
+	HeadHash      string                 `protobuf:"bytes,4,opt,name=head_hash,json=headHash,proto3" json:"head_hash,omitempty"`
+	SeqHashes     []string               `protobuf:"bytes,5,rep,name=seq_hashes,json=seqHashes,proto3" json:"seq_hashes,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -207,6 +242,27 @@ func (x *AppendChangesResponse) GetStale() bool {
 		return x.Stale
 	}
 	return false
+}
+
+func (x *AppendChangesResponse) GetHead() int64 {
+	if x != nil {
+		return x.Head
+	}
+	return 0
+}
+
+func (x *AppendChangesResponse) GetHeadHash() string {
+	if x != nil {
+		return x.HeadHash
+	}
+	return ""
+}
+
+func (x *AppendChangesResponse) GetSeqHashes() []string {
+	if x != nil {
+		return x.SeqHashes
+	}
+	return nil
 }
 
 type ListChangesRequest struct {
@@ -270,11 +326,14 @@ func (x *ListChangesRequest) GetLimit() int32 {
 }
 
 type ListChangesResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Changes       []*Change              `protobuf:"bytes,1,rep,name=changes,proto3" json:"changes,omitempty"`
-	Head          int64                  `protobuf:"varint,2,opt,name=head,proto3" json:"head,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	Changes          []*Change              `protobuf:"bytes,1,rep,name=changes,proto3" json:"changes,omitempty"`
+	Head             int64                  `protobuf:"varint,2,opt,name=head,proto3" json:"head,omitempty"`
+	HeadHash         string                 `protobuf:"bytes,3,opt,name=head_hash,json=headHash,proto3" json:"head_hash,omitempty"`
+	SinceHash        string                 `protobuf:"bytes,4,opt,name=since_hash,json=sinceHash,proto3" json:"since_hash,omitempty"`
+	SinceHashUnknown bool                   `protobuf:"varint,5,opt,name=since_hash_unknown,json=sinceHashUnknown,proto3" json:"since_hash_unknown,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *ListChangesResponse) Reset() {
@@ -319,6 +378,27 @@ func (x *ListChangesResponse) GetHead() int64 {
 		return x.Head
 	}
 	return 0
+}
+
+func (x *ListChangesResponse) GetHeadHash() string {
+	if x != nil {
+		return x.HeadHash
+	}
+	return ""
+}
+
+func (x *ListChangesResponse) GetSinceHash() string {
+	if x != nil {
+		return x.SinceHash
+	}
+	return ""
+}
+
+func (x *ListChangesResponse) GetSinceHashUnknown() bool {
+	if x != nil {
+		return x.SinceHashUnknown
+	}
+	return false
 }
 
 type PutSnapshotRequest struct {
@@ -474,6 +554,7 @@ type GetSnapshotResponse struct {
 	Found         bool                   `protobuf:"varint,1,opt,name=found,proto3" json:"found,omitempty"`
 	CoversSeq     int64                  `protobuf:"varint,2,opt,name=covers_seq,json=coversSeq,proto3" json:"covers_seq,omitempty"`
 	Blob          []byte                 `protobuf:"bytes,3,opt,name=blob,proto3" json:"blob,omitempty"`
+	CoversHash    string                 `protobuf:"bytes,4,opt,name=covers_hash,json=coversHash,proto3" json:"covers_hash,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -527,6 +608,13 @@ func (x *GetSnapshotResponse) GetBlob() []byte {
 		return x.Blob
 	}
 	return nil
+}
+
+func (x *GetSnapshotResponse) GetCoversHash() string {
+	if x != nil {
+		return x.CoversHash
+	}
+	return ""
 }
 
 type GetKeyringRequest struct {
@@ -1149,28 +1237,42 @@ var File_cashflux_v2_cashflux_proto protoreflect.FileDescriptor
 
 const file_cashflux_v2_cashflux_proto_rawDesc = "" +
 	"\n" +
-	"\x1acashflux/v2/cashflux.proto\x12\vcashflux.v2\"h\n" +
+	"\x1acashflux/v2/cashflux.proto\x12\vcashflux.v2\"\x87\x01\n" +
 	"\x06Change\x12\x1b\n" +
 	"\tchange_id\x18\x01 \x01(\tR\bchangeId\x12\x1b\n" +
 	"\tdevice_id\x18\x02 \x01(\tR\bdeviceId\x12\x12\n" +
 	"\x04blob\x18\x03 \x01(\fR\x04blob\x12\x10\n" +
-	"\x03seq\x18\x04 \x01(\x03R\x03seq\"\xbb\x01\n" +
+	"\x03seq\x18\x04 \x01(\x03R\x03seq\x12\x1d\n" +
+	"\n" +
+	"chain_hash\x18\x05 \x01(\tR\tchainHash\"\xaa\x02\n" +
 	"\x14AppendChangesRequest\x12\x1c\n" +
 	"\tworkspace\x18\x01 \x01(\tR\tworkspace\x12-\n" +
 	"\achanges\x18\x02 \x03(\v2\x13.cashflux.v2.ChangeR\achanges\x12(\n" +
 	"\rexpected_head\x18\x03 \x01(\x03H\x00R\fexpectedHead\x88\x01\x01\x12\x1a\n" +
-	"\bsnapshot\x18\x04 \x01(\bR\bsnapshotB\x10\n" +
-	"\x0e_expected_head\"A\n" +
+	"\bsnapshot\x18\x04 \x01(\bR\bsnapshot\x12#\n" +
+	"\rexpected_hash\x18\x05 \x01(\tR\fexpectedHash\x12\x1e\n" +
+	"\bbase_seq\x18\x06 \x01(\x03H\x01R\abaseSeq\x88\x01\x01\x12\x1b\n" +
+	"\tbase_hash\x18\a \x01(\tR\bbaseHashB\x10\n" +
+	"\x0e_expected_headB\v\n" +
+	"\t_base_seq\"\x91\x01\n" +
 	"\x15AppendChangesResponse\x12\x12\n" +
 	"\x04seqs\x18\x01 \x03(\x03R\x04seqs\x12\x14\n" +
-	"\x05stale\x18\x02 \x01(\bR\x05stale\"^\n" +
+	"\x05stale\x18\x02 \x01(\bR\x05stale\x12\x12\n" +
+	"\x04head\x18\x03 \x01(\x03R\x04head\x12\x1b\n" +
+	"\thead_hash\x18\x04 \x01(\tR\bheadHash\x12\x1d\n" +
+	"\n" +
+	"seq_hashes\x18\x05 \x03(\tR\tseqHashes\"^\n" +
 	"\x12ListChangesRequest\x12\x1c\n" +
 	"\tworkspace\x18\x01 \x01(\tR\tworkspace\x12\x14\n" +
 	"\x05since\x18\x02 \x01(\x03R\x05since\x12\x14\n" +
-	"\x05limit\x18\x03 \x01(\x05R\x05limit\"X\n" +
+	"\x05limit\x18\x03 \x01(\x05R\x05limit\"\xc2\x01\n" +
 	"\x13ListChangesResponse\x12-\n" +
 	"\achanges\x18\x01 \x03(\v2\x13.cashflux.v2.ChangeR\achanges\x12\x12\n" +
-	"\x04head\x18\x02 \x01(\x03R\x04head\"e\n" +
+	"\x04head\x18\x02 \x01(\x03R\x04head\x12\x1b\n" +
+	"\thead_hash\x18\x03 \x01(\tR\bheadHash\x12\x1d\n" +
+	"\n" +
+	"since_hash\x18\x04 \x01(\tR\tsinceHash\x12,\n" +
+	"\x12since_hash_unknown\x18\x05 \x01(\bR\x10sinceHashUnknown\"e\n" +
 	"\x12PutSnapshotRequest\x12\x1c\n" +
 	"\tworkspace\x18\x01 \x01(\tR\tworkspace\x12\x1d\n" +
 	"\n" +
@@ -1179,12 +1281,14 @@ const file_cashflux_v2_cashflux_proto_rawDesc = "" +
 	"\x13PutSnapshotResponse\x12\x1a\n" +
 	"\baccepted\x18\x01 \x01(\bR\baccepted\"2\n" +
 	"\x12GetSnapshotRequest\x12\x1c\n" +
-	"\tworkspace\x18\x01 \x01(\tR\tworkspace\"^\n" +
+	"\tworkspace\x18\x01 \x01(\tR\tworkspace\"\x7f\n" +
 	"\x13GetSnapshotResponse\x12\x14\n" +
 	"\x05found\x18\x01 \x01(\bR\x05found\x12\x1d\n" +
 	"\n" +
 	"covers_seq\x18\x02 \x01(\x03R\tcoversSeq\x12\x12\n" +
-	"\x04blob\x18\x03 \x01(\fR\x04blob\"1\n" +
+	"\x04blob\x18\x03 \x01(\fR\x04blob\x12\x1f\n" +
+	"\vcovers_hash\x18\x04 \x01(\tR\n" +
+	"coversHash\"1\n" +
 	"\x11GetKeyringRequest\x12\x1c\n" +
 	"\tworkspace\x18\x01 \x01(\tR\tworkspace\"X\n" +
 	"\x12GetKeyringResponse\x12\x14\n" +
