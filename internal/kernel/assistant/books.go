@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/auditlog"
 	"github.com/monstercameron/CashFlux/internal/balancesheet"
 	"github.com/monstercameron/CashFlux/internal/categorytree"
 	"github.com/monstercameron/CashFlux/internal/counted"
@@ -38,7 +39,10 @@ type books struct {
 	names      map[string]string // categories by id
 	weekStart  time.Weekday
 
-	budgeted *measured // once budgetsNow has run
+	budgeted    *measured // once budgetsNow has run
+	historyRead bool
+	history     []auditlog.Entry
+	trail       auditlog.Trail
 }
 
 func readBooks(r kernel.Reader, now time.Time) (*books, error) {

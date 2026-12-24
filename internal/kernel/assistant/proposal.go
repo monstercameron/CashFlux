@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/monstercameron/CashFlux/internal/auditlog"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 )
@@ -29,17 +30,58 @@ func requireProposal(r kernel.Reader, id string) (domain.AIProposal, error) {
 	return out, err
 }
 
-func lineOf(p domain.AIProposal) ProposalLine {
+func (b *books) lineOf(p domain.AIProposal) (ProposalLine, error) {
 	out := ProposalLine{ID: p.ID, State: Open, Count: len(p.Changes)}
+	if p.Decided == string(Declined) {
+		out.State = Declined
+		return out, nil
+	}
 	if p.Decided != "" {
 		out.State = ProposalState(p.Decided)
+	}
+	undone, err := b.approvalUndone(p.ID)
+	if err != nil {
+		return out, err
+	}
+	if undone {
+		out.State = Undone
+		return out, nil
 	}
 	for _, change := range p.Changes {
 		if change.Made {
 			out.Made++
 		}
 	}
-	return out
+	return out, nil
+}
+
+// approvalUndone reports whether the latest approval entry for proposalID in kernel.History stands
+// undone.
+func (b *books) approvalUndone(proposalID string) (bool, error) {
+	if !b.historyRead {
+		entries, err := kernel.List(b.r, kernel.History)
+		if err != nil {
+			return false, err
+		}
+		b.history, b.trail, b.historyRead = entries, auditlog.NewTrail(entries), true
+	}
+	var latest auditlog.Entry
+	for _, e := range b.history {
+		if e.Cause != string(kernel.CauseAssistant) || e.CauseID != proposalID {
+			continue
+		}
+		if e.Action == auditlog.ActionUndone || e.Action == auditlog.ActionRedone {
+			continue
+		}
+		if latest.ID == "" || e.Later(latest) {
+			latest = e
+		}
+	}
+	if latest.ID == "" {
+		return false, nil
+	}
+	_, undone := b.trail.Standing(latest.ID)
+	return undone, nil
 }
 
 // about lists the records a change is about, as (table, id). A new record is about none of its own.
@@ -140,10 +182,14 @@ func (s service) weigh(b *books, id string) (Proposal, domain.AIProposal, error)
 	if err != nil {
 		return Proposal{}, stored, err
 	}
-	out := Proposal{ProposalLine: lineOf(stored), Today: b.Today, CanEdit: s.k.Allows(kernel.EditRecords)}
+	line, err := b.lineOf(stored)
+	if err != nil {
+		return Proposal{}, stored, err
+	}
+	out := Proposal{ProposalLine: line, Today: b.Today, CanEdit: s.k.Allows(kernel.EditRecords)}
 	for _, c := range stored.Changes {
-		change := Change{ID: c.ID, Says: readFact(c.Says), Made: c.Made}
-		if out.State == Open {
+		change := Change{ID: c.ID, Says: readFact(c.Says), Made: c.Made && out.State != Undone}
+		if stored.Decided == "" {
 			if change.Problem, err = b.obstacle(c); err != nil {
 				return out, stored, err
 			}
@@ -189,7 +235,7 @@ func (s service) Approve(ctx context.Context, approval Approval) (kernel.Receipt
 		if err != nil {
 			return err
 		}
-		if shown.State != Open || shown.Stamp != approval.Stamp {
+		if stored.Decided != "" || shown.Stamp != approval.Stamp {
 			return kernel.ErrConflict
 		}
 		stored.Changes = slices.Clone(stored.Changes)
@@ -221,7 +267,7 @@ func (s service) Decline(ctx context.Context, proposalID string) (kernel.Receipt
 		if err != nil {
 			return err
 		}
-		switch lineOf(stored).State {
+		switch ProposalState(stored.Decided) {
 		case Approved:
 			return kernel.ErrConflict
 		case Declined:

@@ -464,14 +464,14 @@ type Sent struct {
 	Cost    Cost
 }
 
-// ProposalLine is a proposal in short. Made is how many of its Count changes were made.
+// ProposalLine is a proposal in short. Made is how many of its Count changes stand made.
 type ProposalLine struct {
 	ID          string
 	State       ProposalState
 	Count, Made int
 }
 
-// ProposalState says whether a proposal still waits.
+// ProposalState says whether a proposal still waits, was decided, or was undone.
 type ProposalState string
 
 // The states of a proposal.
@@ -479,6 +479,7 @@ const (
 	Open     ProposalState = "open"
 	Approved ProposalState = "approved" // at least one change was made
 	Declined ProposalState = "declined"
+	Undone   ProposalState = "undone" // its approval was undone in history
 )
 
 // Proposal is what the service proposes to change.

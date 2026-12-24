@@ -194,6 +194,8 @@ func (p *page) drawProposal(ctx context.Context, m assistant.Message) h.Node {
 	switch {
 	case line.State == assistant.Declined:
 		title, label = i18n.T(ctx, "web.assistant.plan.declined"), kit.Msg("web.assistant.plan.see")
+	case line.State == assistant.Undone:
+		title, label = i18n.T(ctx, "web.assistant.plan.undone"), kit.Msg("web.assistant.plan.see")
 	case line.State == assistant.Approved && line.Made == line.Count:
 		title, label = count(ctx, "web.assistant.plan.made", line.Made), kit.Msg("web.assistant.plan.see")
 	case line.State == assistant.Approved:

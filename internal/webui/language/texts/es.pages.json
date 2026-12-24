@@ -1218,6 +1218,7 @@
 		"web.assistant.often.weekly": "Cada semana",
 		"web.assistant.often.workflow": "Cada vez que funciona su automatización",
 		"web.assistant.plan.declined": "No se cambió nada",
+		"web.assistant.plan.undone": "Se deshicieron los cambios aprobados",
 		"web.assistant.plan.done": "Hecho",
 		"web.assistant.plan.gone": "Ya no es posible",
 		"web.assistant.plan.include": "Incluir el cambio en {name}",

@@ -341,6 +341,59 @@ func TestDecline(t *testing.T) {
 	s.WaitFor("the outcome", has(s, "Nothing was changed"))
 }
 
+// A proposal whose approval was undone shows as undone in the conversation and drawer, and as
+// approved again once redone (#845).
+func TestProposalUndone(t *testing.T) {
+	proposal := &proposalOverride{API: page.Example(), state: assistant.Undone}
+	s := open(t, proposal, "/assistant?open=tidy")
+	s.WaitFor("the undone notice", has(s, "Approved changes were undone"))
+	if has(s, "changes to check")() || has(s, "change made")() || has(s, "changes made")() {
+		t.Errorf("undone proposal still showed open or approved text: %s", s.Text())
+	}
+	s.Press("button", "See them")
+	s.WaitFor("the drawer text", func() bool { return len(s.QueryAll(`[role="dialog"]`)) > 0 && has(s, "Approved changes were undone")() })
+	for _, b := range s.QueryAll(`[role="dialog"] button`) {
+		if strings.Contains(b.Text(), "Change nothing") || strings.Contains(b.Text(), "Make ") {
+			t.Errorf("undone proposal drawer offered decision button %q", b.Text())
+		}
+	}
+
+	proposal.state, proposal.made = assistant.Approved, 2
+	s = open(t, proposal, "/assistant?open=tidy")
+	s.WaitFor("the redone outcome", has(s, "2 of 4 changes made"))
+}
+
+type proposalOverride struct {
+	assistant.API
+	state assistant.ProposalState
+	made  int
+}
+
+func (p *proposalOverride) Conversation(ctx context.Context, id string) (assistant.Conversation, error) {
+	out, err := p.API.Conversation(ctx, id)
+	if err == nil {
+		for i := range out.Messages {
+			if out.Messages[i].Proposal != nil {
+				line := *out.Messages[i].Proposal
+				line.State, line.Made = p.state, p.made
+				out.Messages[i].Proposal = &line
+			}
+		}
+	}
+	return out, err
+}
+
+func (p *proposalOverride) Proposal(ctx context.Context, id string) (assistant.Proposal, error) {
+	out, err := p.API.Proposal(ctx, id)
+	if err == nil {
+		out.State, out.Made = p.state, p.made
+		for i := range out.Changes {
+			out.Changes[i].Made = i < p.made && p.state == assistant.Approved
+		}
+	}
+	return out, err
+}
+
 func TestRenameAndDelete(t *testing.T) {
 	s := open(t, page.Example(), "/assistant?open=food")
 	s.WaitFor("the title", func() bool { return s.Title() == "How to save on food" })

@@ -8,7 +8,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/monstercameron/CashFlux/internal/auditlog"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
@@ -90,9 +92,9 @@ func TestEveryChange(t *testing.T) {
 	if again, err := h.Approve(t.Context(), Approval{ProposalID: got.ID, ChangeIDs: ids[9:], Stamp: done.Stamp}); !errors.Is(err, kernel.ErrConflict) {
 		t.Errorf("%+v, %v", again, err)
 	}
-	// One undo takes all of it back, and the person can decide again.
+	// One undo takes all of it back, shows the proposal as undone, and lets the person decide again.
 	must(h.Undo(t.Context(), receipt))(t)
-	if back := must(h.Proposal(t.Context(), got.ID))(t); back.State != Open || back.Made != 0 || len(kerneltest.All(t, h.Fixture, kernel.Tasks)) != 0 {
+	if back := must(h.Proposal(t.Context(), got.ID))(t); back.State != Undone || back.Made != 0 || len(kerneltest.All(t, h.Fixture, kernel.Tasks)) != 0 {
 		t.Errorf("%+v", back)
 	}
 }
@@ -298,4 +300,155 @@ func TestProposalsGoAway(t *testing.T) {
 	if back := must(h.Proposal(t.Context(), got.ID))(t); back.ID != got.ID {
 		t.Errorf("proposal did not come back: %+v", back)
 	}
+}
+
+// Undoing an approved proposal from Activity shows it as undone in the conversation and in the
+// proposal drawer, and redoing it shows it as approved again (#845).
+func TestProposalUndoneAndRedoneFromActivity(t *testing.T) {
+	reverse := func(t *testing.T, h *home, entryID string) kernel.Receipt {
+		t.Helper()
+		return must(h.Kernel.Reverse(t.Context(), entryID, func(*kernel.Tx, kernel.Reversal) error { return nil }))(t)
+	}
+
+	t.Run("undo_and_redo", func(t *testing.T) {
+		h := household(t)
+		got := h.propose(t, "q", Totals, call("add_task", `{"title":"Call bank"}`))
+		receipt := must(h.Approve(t.Context(), Approval{ProposalID: got.ID, ChangeIDs: []string{got.Changes[0].ID}, Stamp: got.Stamp}))(t)
+		if line := h.message(t, "c-q", "q-a").Proposal; line == nil || line.State != Approved || line.Made != 1 {
+			t.Fatalf("after approve: message proposal = %+v", line)
+		}
+
+		// Undo the approval entry from Activity.
+		undoReceipt := reverse(t, h, receipt.EntryID)
+		if len(kerneltest.All(t, h.Fixture, kernel.Tasks)) != 0 {
+			t.Fatal("task was not reverted by Activity undo")
+		}
+		if line := h.message(t, "c-q", "q-a").Proposal; line == nil || line.State != Undone || line.Made != 0 {
+			t.Errorf("after Activity undo: message proposal = %+v, want state undone and made 0", line)
+		}
+		if prop := must(h.Proposal(t.Context(), got.ID))(t); prop.State != Undone || prop.Made != 0 || prop.Changes[0].Made {
+			t.Errorf("after Activity undo: proposal = %+v, want state undone and made 0", prop)
+		}
+
+		// Redo the approval entry from Activity.
+		reverse(t, h, receipt.EntryID)
+		if len(kerneltest.All(t, h.Fixture, kernel.Tasks)) != 1 {
+			t.Fatal("task was not restored by Activity redo")
+		}
+		if line := h.message(t, "c-q", "q-a").Proposal; line == nil || line.State != Approved || line.Made != 1 {
+			t.Errorf("after Activity redo: message proposal = %+v, want state approved and made 1", line)
+		}
+		if prop := must(h.Proposal(t.Context(), got.ID))(t); prop.State != Approved || prop.Made != 1 || !prop.Changes[0].Made {
+			t.Errorf("after Activity redo: proposal = %+v, want state approved and made 1", prop)
+		}
+
+		// Undo again, then redo by reversing the undo entry itself.
+		reverse(t, h, receipt.EntryID)
+		if line := h.message(t, "c-q", "q-a").Proposal; line == nil || line.State != Undone || line.Made != 0 {
+			t.Errorf("after second undo: message proposal = %+v, want state undone", line)
+		}
+		reverse(t, h, undoReceipt.EntryID)
+		if line := h.message(t, "c-q", "q-a").Proposal; line == nil || line.State != Approved || line.Made != 1 {
+			t.Errorf("after reversing undo entry: message proposal = %+v, want state approved", line)
+		}
+	})
+
+	t.Run("reapprove_and_decline_after_undo", func(t *testing.T) {
+		h := household(t)
+		got := h.propose(t, "q", Totals, call("add_task", `{"title":"Call bank"}`))
+		first := must(h.Approve(t.Context(), Approval{ProposalID: got.ID, ChangeIDs: []string{got.Changes[0].ID}, Stamp: got.Stamp}))(t)
+		reverse(t, h, first.EntryID)
+		undone := must(h.Proposal(t.Context(), got.ID))(t)
+		if undone.State != Undone || undone.Made != 0 {
+			t.Fatalf("after undo: proposal = %+v", undone)
+		}
+		// Re-approving creates a newer active approval entry, so the proposal shows approved again.
+		h.Clock.Set(h.Clock.Now().Add(time.Minute))
+		second := must(h.Approve(t.Context(), Approval{ProposalID: got.ID, ChangeIDs: []string{got.Changes[0].ID}, Stamp: undone.Stamp}))(t)
+		if line := h.message(t, "c-q", "q-a").Proposal; line == nil || line.State != Approved || line.Made != 1 {
+			t.Errorf("after re-approve: message proposal = %+v, want state approved and made 1", line)
+		}
+		// Undoing the re-approval shows undone, and declining after that takes precedence.
+		reverse(t, h, second.EntryID)
+		if line := h.message(t, "c-q", "q-a").Proposal; line == nil || line.State != Undone || line.Made != 0 {
+			t.Errorf("after second undo: message proposal = %+v, want state undone and made 0", line)
+		}
+		must(h.Decline(t.Context(), got.ID))(t)
+		if line := h.message(t, "c-q", "q-a").Proposal; line == nil || line.State != Declined || line.Made != 0 {
+			t.Errorf("after decline: message proposal = %+v, want state declined and made 0", line)
+		}
+	})
+
+	t.Run("legacy_approval_value_not_reverted", func(t *testing.T) {
+		h := household(t)
+		got := h.propose(t, "q", Totals, call("add_task", `{"title":"Legacy task"}`))
+		task := domain.Task{ID: "t-legacy", Title: "Legacy task", Status: domain.StatusOpen}
+		stored := must(kernel.Query(t.Context(), h.Kernel, func(r kernel.Reader) (domain.AIProposal, error) {
+			return requireProposal(r, got.ID)
+		}))(t)
+		stored.Decided = string(Approved)
+		stored.Changes[0].Made = true
+		propRaw, err := json.Marshal(stored)
+		if err != nil {
+			t.Fatal(err)
+		}
+		kerneltest.Seed(t, h.Fixture, kernel.Tasks, task)
+		h.Store.Write(t, "appkv", keyProposal+stored.ID, string(propRaw))
+		taskRaw := json.RawMessage(h.Store.Dump()[kernel.Tasks.Table()][task.ID])
+		entry := auditlog.Entry{
+			ID:         "legacy-approve-only-task",
+			At:         h.Clock.Now().Add(-time.Minute),
+			Actor:      "user",
+			Action:     "added",
+			EntityType: "task",
+			EntityID:   task.ID,
+			Summary:    task.Title,
+			Command:    "assistant.approve",
+			Needs:      "records",
+			MemberID:   h.Identity.Actor().MemberID,
+			Cause:      string(kernel.CauseAssistant),
+			CauseID:    got.ID,
+			Changes:    kernel.Describe([]kernel.Change{{Table: kernel.Tasks.Table(), ID: task.ID, After: taskRaw}}),
+		}
+		kerneltest.Seed(t, h.Fixture, kernel.History, entry)
+
+		reverse(t, h, entry.ID)
+		before := h.Store.Dump()
+		if len(kerneltest.All(t, h.Fixture, kernel.Tasks)) != 0 {
+			t.Fatal("legacy task was not reverted")
+		}
+		if line := h.message(t, "c-q", "q-a").Proposal; line == nil || line.State != Undone || line.Made != 0 {
+			t.Errorf("legacy undone: message proposal = %+v, want state undone and made 0", line)
+		}
+		prop := must(h.Proposal(t.Context(), got.ID))(t)
+		if prop.State != Undone || prop.Made != 0 || prop.Changes[0].Made {
+			t.Errorf("legacy undone: proposal = %+v, want state undone and made 0", prop)
+		}
+		if gotStore := h.Store.Dump(); strings.Compare(toJSON(t, gotStore), toJSON(t, before)) != 0 {
+			t.Error("reading undone legacy proposal mutated the store")
+		}
+		if _, err := h.Approve(t.Context(), Approval{ProposalID: got.ID, ChangeIDs: []string{got.Changes[0].ID}, Stamp: prop.Stamp}); !errors.Is(err, kernel.ErrConflict) {
+			t.Errorf("Approve legacy undone = %v, want ErrConflict", err)
+		}
+		if _, err := h.Decline(t.Context(), got.ID); !errors.Is(err, kernel.ErrConflict) {
+			t.Errorf("Decline legacy undone = %v, want ErrConflict", err)
+		}
+
+		reverse(t, h, entry.ID)
+		if line := h.message(t, "c-q", "q-a").Proposal; line == nil || line.State != Approved || line.Made != 1 {
+			t.Errorf("legacy redone: message proposal = %+v, want state approved and made 1", line)
+		}
+		if prop := must(h.Proposal(t.Context(), got.ID))(t); prop.State != Approved || prop.Made != 1 || !prop.Changes[0].Made {
+			t.Errorf("legacy redone: proposal = %+v, want state approved and made 1", prop)
+		}
+	})
+}
+
+func toJSON(t *testing.T, v any) string {
+	t.Helper()
+	raw, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
 }

@@ -95,7 +95,7 @@ func TestProposalsFollowTheSpecification(t *testing.T) {
 					return errors.Join(err, kernel.Put(tx, kernel.Transactions, payment))
 				})
 				edits[i]++
-				edited[i] = edited[i] || state == Open
+				edited[i] = edited[i] || state == Open || state == Undone
 				seen["edited"]++
 			case 3, 4: // Approve
 				if p == nil {
@@ -113,7 +113,7 @@ func TestProposalsFollowTheSpecification(t *testing.T) {
 				switch {
 				case len(approval.ChangeIDs) == 0:
 					refused(t, err, ProblemChoice)
-				case p.State != Open || state != Open:
+				case p.State != state || state != Open && state != Undone:
 					isError(t, err, kernel.ErrConflict)
 					seen["decided already"]++
 				case !slices.Equal(p.edited, edited):
@@ -128,6 +128,7 @@ func TestProposalsFollowTheSpecification(t *testing.T) {
 					seen["approved"]++
 					if random.under(3) == 0 {
 						must(h.Undo(t.Context(), receipt))(t)
+						state = Undone
 						seen["undone"]++
 						break
 					}

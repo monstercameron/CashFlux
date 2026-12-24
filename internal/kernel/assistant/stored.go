@@ -115,7 +115,10 @@ func (b *books) readMessage(m domain.ChatMessage) (Message, error) {
 	if err != nil || !found {
 		return out, err
 	}
-	line := lineOf(proposal)
+	line, err := b.lineOf(proposal)
+	if err != nil {
+		return out, err
+	}
 	out.Proposal = &line
 	return out, nil
 }

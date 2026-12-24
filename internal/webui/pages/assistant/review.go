@@ -67,6 +67,8 @@ func decided(ctx context.Context, line assistant.ProposalLine) string {
 	switch {
 	case line.State == assistant.Declined:
 		return i18n.T(ctx, "web.assistant.plan.declined")
+	case line.State == assistant.Undone:
+		return i18n.T(ctx, "web.assistant.plan.undone")
 	case line.Made == line.Count:
 		return count(ctx, "web.assistant.plan.made", line.Made)
 	}

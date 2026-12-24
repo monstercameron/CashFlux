@@ -111,6 +111,7 @@ var pageText = map[string]string{
 	"web.assistant.plan.none":      "Choose at least one change.",
 	"web.assistant.plan.no":        "Change nothing",
 	"web.assistant.plan.declined":  "Nothing was changed",
+	"web.assistant.plan.undone":    "Approved changes were undone",
 	"web.assistant.plan.see":       "See them",
 	"web.assistant.plan.done":      "Made",
 	"web.assistant.plan.moved":     "Your data changed meanwhile. Look at the changes again.",
