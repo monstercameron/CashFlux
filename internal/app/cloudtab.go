@@ -158,6 +158,7 @@ func CloudConnectionPane() uic.Node {
 			Facts:      facts,
 			Step:       step,
 			Arrived:    status.Arrived,
+			Replaced:   status.Replaced,
 			LastSync:   syncLastSyncedLabel(status.LastSyncedAt, time.Now()),
 			Device:     customSyncDeviceLabel(),
 			Peers:      peers,
@@ -165,6 +166,7 @@ func CloudConnectionPane() uic.Node {
 			Detail:     status.Message,
 			Action:     statusAction,
 			OnActivity: func() { uistate.NavigateTo("/activity") },
+			OnCopies:   func() { uistate.NavigateTo("/settings/data") },
 		}),
 		If(setup.Error != "", uiw.Callout(uiw.CalloutProps{Tone: uiw.CalloutDanger, Live: uiw.CalloutLiveAlert, Body: Span(setup.Error)})),
 		If(!hosted && status.AuthFailed && uistate.Session(pr.ServerURL, pr.ServerToken).Present(), uiw.Callout(uiw.CalloutProps{

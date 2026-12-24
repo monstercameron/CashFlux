@@ -32,6 +32,7 @@ const CopyJoined
 const CopyLateDebts
 const CopyRemoved
 const CopyReplace
+const CopyReplaced
 const CopyRules
 const CopySample
 const CopyServer
@@ -1063,6 +1064,8 @@ Lasttime.Time
 Waitingint
 // Arrived is how many changes from another device were added in the last sync cycle that brought any.
 Arrivedint
+// Replaced is how many entries were removed or turned back when an older whole copy arrived.
+Replacedint
 // Reason is the code of a problem in SyncFailed, or empty when nobody knows more.
 Reasonstring
 // Steps are all that this device has to do before the first sync, in order. One that is settled

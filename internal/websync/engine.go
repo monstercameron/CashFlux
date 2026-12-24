@@ -495,10 +495,83 @@ func (l localAdapter) stillOpen() error {
 	return nil
 }
 
+// ReplacedSyncCopyApplier applies an incoming whole copy in one transaction together with a
+// safety copy when the copy would remove or turn back records this device has (*device.Device).
+type ReplacedSyncCopyApplier interface {
+	ApplySyncSnapshotAt(ctx context.Context, expectedBookID string, checkWaiting func() bool, snapshotJSON []byte, apply func(base uint64) (uint64, error)) (replaced int, err error)
+}
+
+// ReplacedSyncCopies saves a safety copy before an incoming whole copy removes or turns back
+// entries in fallback setups without ReplacedSyncCopyApplier (*device.Device).
+type ReplacedSyncCopies interface {
+	KeepReplacedSyncCopy(ctx context.Context, localJSON []byte, count int) error
+}
+
 func (l localAdapter) ApplyRemoteSnapshot(snapshotJSON []byte) error {
-	return l.apply(func(base uint64) (uint64, error) {
+	applyFn := func(base uint64) (uint64, error) {
 		return l.s.o.App.ImportJSONWithBlobsAt(snapshotJSON, base)
-	})
+	}
+	if applier, ok := l.s.o.Household.(ReplacedSyncCopyApplier); ok {
+		if l.s.o.App == nil {
+			return errors.New("websync: app state unavailable")
+		}
+		ctx := context.Background()
+		waiting := func() bool { return l.s.unsent.Waits(l.scope) }
+		var replaced int
+		run := func() error {
+			var err error
+			replaced, err = applier.ApplySyncSnapshotAt(ctx, l.bookID, waiting, snapshotJSON, applyFn)
+			if errors.Is(err, device.ErrUnsaved) {
+				return syncengine.ErrLocalWaiting
+			}
+			return err
+		}
+		var err error
+		if l.s.o.Alone != nil {
+			err = l.s.o.Alone(ctx, run)
+			if errors.Is(err, device.ErrUnsaved) {
+				return syncengine.ErrLocalWaiting
+			}
+		} else {
+			err = run()
+		}
+		if err != nil {
+			return err
+		}
+		if replaced > 0 {
+			l.s.mu.Lock()
+			l.s.lastReplaced = replaced
+			l.s.mu.Unlock()
+		}
+		return nil
+	}
+	localJSON, err := l.ExportRedactedJSON()
+	if err != nil {
+		return err
+	}
+	replaced := 0
+	if len(localJSON) > 0 {
+		replaced, err = store.ReplacedRecordCount(localJSON, snapshotJSON)
+		if err != nil {
+			return fmt.Errorf("compare incoming sync copy: %w", err)
+		}
+		if replaced > 0 {
+			if copier, ok := l.s.o.Copies.(ReplacedSyncCopies); ok {
+				if err := copier.KeepReplacedSyncCopy(context.Background(), localJSON, replaced); err != nil {
+					return fmt.Errorf("keep replaced sync copy: %w", err)
+				}
+			}
+		}
+	}
+	if err := l.apply(applyFn); err != nil {
+		return err
+	}
+	if replaced > 0 {
+		l.s.mu.Lock()
+		l.s.lastReplaced = replaced
+		l.s.mu.Unlock()
+	}
+	return nil
 }
 
 // drawerStore implements syncengine.StateStore over device.Drawer.

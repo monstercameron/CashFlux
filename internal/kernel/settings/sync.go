@@ -136,6 +136,8 @@ type SyncStatus struct {
 	Waiting int
 	// Arrived is how many changes from another device were added in the last sync cycle that brought any.
 	Arrived int
+	// Replaced is how many entries were removed or turned back when an older whole copy arrived.
+	Replaced int
 	// Reason is the code of a problem in SyncFailed, or empty when nobody knows more.
 	Reason string
 	// Steps are all that this device has to do before the first sync, in order. One that is settled

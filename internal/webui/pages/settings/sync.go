@@ -106,6 +106,10 @@ func (p *page) syncOpening(ctx context.Context, now settings.SyncStatus) *design
 			out.Answer = append(out.Answer, design.SayCount("web.settings.sync.arrived", now.Arrived))
 			out.Links = append(out.Links, widgets.Action{ID: "sync-activity", Label: kit.Msg("web.settings.sync.activity"), Href: "/activity"})
 		}
+		if now.Replaced > 0 {
+			out.Answer = append(out.Answer, design.SayCount("web.settings.sync.replaced", now.Replaced))
+			out.Links = append(out.Links, widgets.Action{ID: "sync-copies", Label: kit.Msg("web.settings.sync.copies"), Href: "/settings/data"})
+		}
 	case settings.SyncOff:
 		out.Answer = append(out.Answer, design.Say("web.settings.sync.off.text"))
 	}

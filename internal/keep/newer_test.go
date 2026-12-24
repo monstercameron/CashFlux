@@ -128,6 +128,23 @@ var commands = map[string]func(context.Context, *device.Device, things) error{
 	"ApplySyncAt": func(ctx context.Context, d *device.Device, _ things) error {
 		return d.ApplySyncAt(ctx, saved.DefaultWorkspace, nil, func(base uint64) (uint64, error) { return base, nil })
 	},
+	"ApplySyncSnapshotAt": func(ctx context.Context, d *device.Device, _ things) error {
+		raw, err := store.Export(store.EmptyDataset())
+		if err != nil {
+			return err
+		}
+		_, err = d.ApplySyncSnapshotAt(ctx, saved.DefaultWorkspace, nil, raw, func(base uint64) (uint64, error) { return base, nil })
+		return err
+	},
+	"KeepReplacedSyncCopy": func(ctx context.Context, d *device.Device, _ things) error {
+		ds := store.EmptyDataset()
+		ds.Tasks = []domain.Task{{ID: "own", Title: "Before replace"}}
+		raw, err := store.Export(ds)
+		if err != nil {
+			return err
+		}
+		return d.KeepReplacedSyncCopy(ctx, raw, 1)
+	},
 	"KeepSyncCopies": func(ctx context.Context, d *device.Device, _ things) error {
 		raw, err := store.Export(store.EmptyDataset())
 		if err != nil {

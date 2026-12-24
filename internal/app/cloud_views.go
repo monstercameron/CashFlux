@@ -53,10 +53,12 @@ type cloudStatusProps struct {
 	Facts                           cloudFacts
 	Step                            cloudStep
 	Arrived                         int
+	Replaced                        int
 	LastSync, Device, Peers, Server string
 	Detail                          string
 	Action                          uic.Node
 	OnActivity                      func()
+	OnCopies                        func()
 }
 
 func cloudStatusView(p cloudStatusProps) uic.Node {
@@ -108,9 +110,30 @@ func cloudStatusView(p cloudStatusProps) uic.Node {
 				activityLink,
 			)
 		}
+		var replacedLine uic.Node
+		if p.Step == cloudDone && p.Replaced > 0 {
+			text := uistate.T("cloud1.replacedMany", p.Replaced)
+			if p.Replaced == 1 {
+				text = uistate.T("cloud1.replacedOne")
+			}
+			var copiesLink uic.Node
+			if p.OnCopies != nil {
+				copiesLink = uic.CreateElement(cloudAction, cloudActionProps{
+					Label:   uistate.T("cloud1.viewCopies"),
+					TestID:  "sync-replaced-copies",
+					Kind:    cloudActionQuiet,
+					OnClick: p.OnCopies,
+				})
+			}
+			replacedLine = Div(css.Class(tw.Flex, tw.FlexWrap, tw.ItemsCenter, tw.Gap2), Attr("data-testid", "sync-replaced-status"),
+				Span(css.Class(tw.FontXS, tw.TextDim), text),
+				copiesLink,
+			)
+		}
 		footer = Fragment(
 			cloudStatusPipeline(p, tone),
 			arrivedLine,
+			replacedLine,
 			If(p.Peers != "", P(css.Class(tw.FontXS, tw.TextDim), p.Peers)),
 		)
 	}

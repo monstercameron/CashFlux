@@ -14,6 +14,7 @@ var syncCopy = i18n.Catalog{
 		"web.settings.sync.done":           "Everything is synced.",
 		"web.settings.sync.done.do":        "Sync now",
 		"web.settings.sync.activity":       "View activity",
+		"web.settings.sync.copies":         "View saved copies",
 		"web.settings.sync.last":           "Last time: {at}.",
 		"web.settings.sync.offline":        "Waiting for a connection. You can go on working.",
 		"web.settings.sync.sample":         "The sample household is not synced.",
@@ -117,6 +118,7 @@ var syncCopy = i18n.Catalog{
 	},
 	Plurals: map[string]i18n.PluralForms{
 		"web.settings.sync.arrived":      {One: "{count} change from another device was added.", Other: "{count} changes from another device were added."},
+		"web.settings.sync.replaced":     {One: "An older copy from another device replaced {count} entry. A safety copy is saved under Backup and files.", Other: "An older copy from another device replaced {count} entries. A safety copy is saved under Backup and files."},
 		"web.settings.sync.running":      {One: "Syncing {count} change.", Other: "Syncing {count} changes."},
 		"web.settings.sync.differs.more": {One: "And {count} more", Other: "And {count} more"},
 	},

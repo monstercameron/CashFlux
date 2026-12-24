@@ -6830,6 +6830,7 @@
 		"web.settings.sync.how": "Cómo funciona",
 		"web.settings.sync.how.text": "La sincronización guarda una copia en un servidor y en tus otros dispositivos.",
 		"web.settings.sync.activity": "Ver actividad",
+		"web.settings.sync.copies": "Ver copias guardadas",
 		"web.settings.sync.last": "Última vez: {at}.",
 		"web.settings.sync.locked": "Escribe tu código para que la sincronización pueda seguir.",
 		"web.settings.sync.locked.do": "Desbloquear",
@@ -10108,6 +10109,10 @@
 			"one": "Antes de traer un archivo",
 			"other": "Antes de traer un archivo"
 		},
+		"web.settings.copy.replaced": {
+			"one": "Antes de que una copia anterior reemplazara {count} entrada",
+			"other": "Antes de que una copia anterior reemplazara {count} entradas"
+		},
 		"web.settings.copy.rules": {
 			"one": "Antes de que las reglas cambiaran movimientos anteriores",
 			"other": "Antes de que las reglas cambiaran movimientos anteriores"
@@ -10183,6 +10188,10 @@
 		"web.settings.sync.arrived": {
 			"one": "Se añadió {count} cambio de otro dispositivo.",
 			"other": "Se añadieron {count} cambios de otro dispositivo."
+		},
+		"web.settings.sync.replaced": {
+			"one": "Una copia anterior de otro dispositivo reemplazó {count} entrada. Se guardó una copia de seguridad en Copia de seguridad y archivos.",
+			"other": "Una copia anterior de otro dispositivo reemplazó {count} entradas. Se guardó una copia de seguridad en Copia de seguridad y archivos."
 		},
 		"web.settings.sync.differs.more": {
 			"one": "Y {count} más",

@@ -67,7 +67,15 @@ func importRemoteDatasetAt(app *appstate.App, dataset []byte, baseCursor uint64)
 	}
 	connection := uistate.LoadPrefs().Normalize()
 	// appstate.KeepOwn preserves this device's OpenAI key and connection prefs during import.
-	after, rev, err := applyOthersChangesAt(app, func() (uint64, error) { return app.ImportJSONWithBlobsAt(dataset, baseCursor) })
+	// captureUndoAuditBase skips only audit_log rows appended by captureIncrementalUndo for
+	// an earlier local-only settingsState write; any concurrent household edit still fails.
+	base, err := captureUndoAuditBase(app, baseCursor)
+	if err != nil {
+		return nil, 0, 0, err
+	}
+	after, rev, err := applyOthersChangesAt(app, func() (uint64, error) {
+		return app.ImportJSONWithBlobsAt(dataset, base)
+	})
 	if err != nil {
 		return nil, 0, 0, err
 	}
@@ -190,6 +198,7 @@ type syncStatus struct {
 	LegacyConflict bool   `json:"legacyConflict,omitempty"`
 	Pending        int    `json:"pending,omitempty"`
 	Arrived        int    `json:"arrived,omitempty"`
+	Replaced       int    `json:"replaced,omitempty"`
 	LastSyncedAt   string `json:"lastSyncedAt,omitempty"`
 	Message        string `json:"message,omitempty"`
 	// AuthFailed is true when the server explicitly rejected the current

@@ -177,6 +177,7 @@ type Sync struct {
 	fallbackCur          uint64 // used only in unit tests without Keeper/KeepUnsent
 	lastStatus           syncengine.StatusSnapshot
 	lastArrived          int
+	lastReplaced         int
 	lastReason           string
 	devices              []settings.SyncDevice
 	devicesAt            time.Time
@@ -512,6 +513,7 @@ func (s *Sync) SyncStatus(ctx context.Context) (settings.SyncStatus, error) {
 	caughtUp := s.caughtUp
 	lastSnap := s.lastStatus
 	lastArrived := s.lastArrived
+	lastReplaced := s.lastReplaced
 	lastReason := s.lastReason
 	devices := append([]settings.SyncDevice(nil), s.devices...)
 	households := append([]settings.ServerHousehold(nil), s.households...)
@@ -638,6 +640,7 @@ func (s *Sync) SyncStatus(ctx context.Context) (settings.SyncStatus, error) {
 			out.State = mapPhase(lastSnap.Phase)
 			if out.State == settings.SyncDone {
 				out.Arrived = lastArrived
+				out.Replaced = lastReplaced
 			}
 			if out.State == settings.SyncFailed {
 				out.Reason = lastReason
@@ -741,6 +744,7 @@ func (s *Sync) FindServer(ctx context.Context, address string) error {
 		s.lastReason = ""
 		s.lastStatus = syncengine.StatusSnapshot{}
 		s.lastArrived = 0
+		s.lastReplaced = 0
 		s.pendingNew = pendingCreate{}
 		s.passcode = ""
 		s.clearLabelCacheLocked()
@@ -824,6 +828,7 @@ func (s *Sync) SignIn(ctx context.Context, draft settings.SignInDraft) error {
 		s.lastReason = ""
 		s.lastStatus = syncengine.StatusSnapshot{}
 		s.lastArrived = 0
+		s.lastReplaced = 0
 		s.pendingNew = pendingCreate{}
 		s.passcode = ""
 		s.clearLabelCacheLocked()
@@ -1985,6 +1990,7 @@ func (s *Sync) syncBook() error {
 		s.lastReason = ""
 		s.lastStatus = syncengine.StatusSnapshot{}
 		s.lastArrived = 0
+		s.lastReplaced = 0
 	}
 	s.mu.Unlock()
 

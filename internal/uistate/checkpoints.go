@@ -304,11 +304,39 @@ func PlanDailySyncCopy(ctx context.Context, app *appstate.App, localJSON []byte)
 	return &DailySyncCopyPlan{Values: drawer.writes, Expected: drawer.read}, nil
 }
 
+// PlanReplacedSyncCopy checks whether incomingJSON would remove or turn back records in
+// beforeJSON. When it would, it runs device.Device.KeepReplacedSyncCopy without writing yet
+// (even if today's daily sync copy already exists). When nothing would be removed or turned
+// back, it returns (0, nil, nil).
+func PlanReplacedSyncCopy(ctx context.Context, app *appstate.App, beforeJSON, incomingJSON []byte) (int, *DailySyncCopyPlan, error) {
+	if app == nil {
+		return 0, nil, errors.New("checkpoint: no household is open")
+	}
+	replaced, err := store.ReplacedRecordCount(beforeJSON, incomingJSON)
+	if err != nil {
+		return 0, nil, err
+	}
+	if replaced == 0 {
+		return 0, nil, nil
+	}
+	drawer := &planDrawer{}
+	if err := device.New(app, device.Options{Drawer: drawer}).KeepReplacedSyncCopy(ctx, beforeJSON, replaced); err != nil {
+		return 0, nil, err
+	}
+	if len(drawer.writes) == 0 {
+		return 0, nil, nil
+	}
+	return replaced, &DailySyncCopyPlan{Values: drawer.writes, Expected: drawer.read}, nil
+}
+
 // CheckpointLabel returns the display label for a saved checkpoint, localizing
-// daily sync safety copies created by device.Device.KeepDailySyncCopy.
+// daily and replaced sync safety copies created by device.Device.
 func CheckpointLabel(cp checkpoint.Checkpoint) string {
-	if cp.Label == string(settings.CopySync) {
+	switch cp.Label {
+	case string(settings.CopySync):
 		return T("ckpt.beforeSync")
+	case string(settings.CopyReplaced):
+		return T("ckpt.beforeReplaced")
 	}
 	return cp.Label
 }

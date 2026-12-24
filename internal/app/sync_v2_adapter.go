@@ -360,12 +360,48 @@ func (a v2LocalDatasetAdapter) ApplyRemoteChanges(changes []store.RecordChange, 
 	if err != nil {
 		return err
 	}
-	if err := commitLiveAppliedCheckpointWithPreCombineAndDailyAt(app, a.scope, after, rev, preKey, preRaw, daily); err != nil {
+	if err := commitLiveAppliedCheckpointWithCopyAt(app, a.scope, after, rev, preKey, preRaw, daily, "sync.dailyCopyFailed"); err != nil {
 		return err
 	}
 	uistate.BumpDataRevision()
 	markHostedHydrationReady()
 	return nil
+}
+
+func (a v2LocalDatasetAdapter) captureBeforeSnapshot(app *appstate.App, snapshotJSON []byte) (string, []byte, int, *uistate.DailySyncCopyPlan, error) {
+	if !hadLocalDataset || uistate.SampleActive() {
+		return "", nil, 0, nil, nil
+	}
+	preKey, preRaw, err := a.capturePreCombine(app)
+	if err != nil {
+		uistate.PostNotice(uistate.T("sync.replacedCopyFailed"), true)
+		return "", nil, 0, nil, err
+	}
+	export := preRaw
+	if len(export) == 0 {
+		export, err = localDatasetExport(app)
+		if err != nil {
+			uistate.PostNotice(uistate.T("sync.replacedCopyFailed"), true)
+			return "", nil, 0, nil, err
+		}
+	}
+	replaced, copyPlan, err := uistate.PlanReplacedSyncCopy(context.Background(), app, export, snapshotJSON)
+	if err != nil {
+		uistate.PostNotice(uistate.T("sync.replacedCopyFailed"), true)
+		return "", nil, 0, nil, err
+	}
+	return preKey, preRaw, replaced, copyPlan, nil
+}
+
+func postReplacedNotice(replaced int) {
+	if replaced <= 0 {
+		return
+	}
+	if replaced == 1 {
+		uistate.PostNotice(uistate.T("cloud1.replacedNoticeOne"), false)
+		return
+	}
+	uistate.PostNotice(uistate.T("cloud1.replacedNoticeMany", replaced), false)
 }
 
 func (a v2LocalDatasetAdapter) ApplyRemoteSnapshot(snapshotJSON []byte) error {
@@ -386,7 +422,7 @@ func (a v2LocalDatasetAdapter) ApplyRemoteSnapshot(snapshotJSON []byte) error {
 	if waiting {
 		return syncengine.ErrLocalWaiting
 	}
-	preKey, preRaw, daily, err := a.captureBeforeCombine(app)
+	preKey, preRaw, replaced, copyPlan, err := a.captureBeforeSnapshot(app, snapshotJSON)
 	if err != nil {
 		return err
 	}
@@ -400,8 +436,17 @@ func (a v2LocalDatasetAdapter) ApplyRemoteSnapshot(snapshotJSON []byte) error {
 	if err != nil {
 		return err
 	}
-	if err := commitLiveAppliedCheckpointWithPreCombineAndDailyAt(app, a.scope, after, rev, preKey, preRaw, daily); err != nil {
+	if err := commitLiveAppliedCheckpointWithCopyAt(app, a.scope, after, rev, preKey, preRaw, copyPlan, "sync.replacedCopyFailed"); err != nil {
 		return err
+	}
+	if replaced > 0 {
+		var st syncStatus
+		if raw := lsGet(syncStatusKey); raw != "" {
+			_ = json.Unmarshal([]byte(raw), &st)
+		}
+		st.Replaced = replaced
+		setSyncStatus(st)
+		postReplacedNotice(replaced)
 	}
 	uistate.BumpDataRevision()
 	markHostedHydrationReady()
@@ -435,6 +480,10 @@ func commitLiveAppliedCheckpointWithPreCombineAt(app *appstate.App, scope confli
 }
 
 func commitLiveAppliedCheckpointWithPreCombineAndDailyAt(app *appstate.App, scope conflictcheckpoint.Scope, cursor, revision uint64, preKey string, preRaw []byte, daily *uistate.DailySyncCopyPlan) error {
+	return commitLiveAppliedCheckpointWithCopyAt(app, scope, cursor, revision, preKey, preRaw, daily, "sync.dailyCopyFailed")
+}
+
+func commitLiveAppliedCheckpointWithCopyAt(app *appstate.App, scope conflictcheckpoint.Scope, cursor, revision uint64, preKey string, preRaw []byte, daily *uistate.DailySyncCopyPlan, failNotice string) error {
 	data, err := localDatasetExport(app)
 	if err != nil {
 		return err
@@ -518,7 +567,10 @@ func commitLiveAppliedCheckpointWithPreCombineAndDailyAt(app *appstate.App, scop
 		break
 	}
 	if daily != nil && lastErr != nil {
-		uistate.PostNotice(uistate.T("sync.dailyCopyFailed"), true)
+		if failNotice == "" {
+			failNotice = "sync.dailyCopyFailed"
+		}
+		uistate.PostNotice(uistate.T(failNotice), true)
 	}
 	return lastErr
 }
@@ -743,6 +795,9 @@ func publishV2SyncStatus(snap syncengine.StatusSnapshot) {
 		next.Arrived = snap.Arrived
 	} else if snap.Phase == syncstate.PhaseSynced || snap.Phase == syncstate.PhaseSyncing {
 		next.Arrived = cur.Arrived
+	}
+	if snap.Phase == syncstate.PhaseSynced || snap.Phase == syncstate.PhaseSyncing {
+		next.Replaced = cur.Replaced
 	}
 	if snap.Phase == syncstate.PhaseNewerApp {
 		// These screens know no such state and would say "Synced". The message says what to do.

@@ -211,7 +211,8 @@ func (d *Device) ApplySync(ctx context.Context, expectedBookID string, checkWait
 	if apply == nil {
 		return errors.New("device: nobody applies the sync")
 	}
-	return d.applySync(ctx, expectedBookID, checkWaiting, apply, nil)
+	_, err := d.applySync(ctx, expectedBookID, checkWaiting, apply, nil, nil)
+	return err
 }
 
 // ApplySyncAt is ApplySync gated on the store's change cursor still equalling base inside the
@@ -222,44 +223,63 @@ func (d *Device) ApplySyncAt(ctx context.Context, expectedBookID string, checkWa
 	if apply == nil {
 		return errors.New("device: nobody applies the sync")
 	}
-	return d.applySync(ctx, expectedBookID, checkWaiting, nil, apply)
+	_, err := d.applySync(ctx, expectedBookID, checkWaiting, nil, apply, nil)
+	return err
 }
 
-func (d *Device) applySync(ctx context.Context, expectedBookID string, checkWaiting func() bool, apply func() error, applyAt func(base uint64) (uint64, error)) error {
+// ApplySyncSnapshotAt is ApplySyncAt for an incoming whole copy. When snapshotJSON would remove
+// or turn back records in the open household, a CopyReplaced safety copy is written in the same
+// atomic drawer save and the count of affected entries is returned.
+func (d *Device) ApplySyncSnapshotAt(ctx context.Context, expectedBookID string, checkWaiting func() bool, snapshotJSON []byte, apply func(base uint64) (uint64, error)) (int, error) {
+	if apply == nil {
+		return 0, errors.New("device: nobody applies the sync")
+	}
+	return d.applySync(ctx, expectedBookID, checkWaiting, nil, apply, snapshotJSON)
+}
+
+func (d *Device) applySync(ctx context.Context, expectedBookID string, checkWaiting func() bool, apply func() error, applyAt func(base uint64) (uint64, error), snapshotJSON []byte) (int, error) {
 	d.mu.Lock()
 	books, err := d.books()
 	if err != nil {
 		d.mu.Unlock()
-		return err
+		return 0, err
 	}
 	if expectedBookID != "" && books.ActiveID != expectedBookID {
 		d.mu.Unlock()
-		return ErrBookChanged
+		return 0, ErrBookChanged
 	}
 	cur, err := d.app.Store().ChangeCursor()
 	if err != nil {
 		d.mu.Unlock()
-		return err
+		return 0, err
 	}
 	if cur != d.savedThrough {
 		d.mu.Unlock()
-		return ErrUnsaved
+		return 0, ErrUnsaved
 	}
 	if checkWaiting != nil && checkWaiting() {
 		d.mu.Unlock()
-		return ErrUnsaved
+		return 0, ErrUnsaved
 	}
 	// Keep a rollback copy so if writing to the drawer fails, in-memory SQLite stays
 	// consistent with what is on disk.
 	beforeDS, err := d.open()
 	if err != nil {
 		d.mu.Unlock()
-		return err
+		return 0, err
 	}
 	beforeRaw, err := store.Export(beforeDS)
 	if err != nil {
 		d.mu.Unlock()
-		return fmt.Errorf("snapshot household before sync apply: %w", err)
+		return 0, fmt.Errorf("snapshot household before sync apply: %w", err)
+	}
+	replaced := 0
+	if len(snapshotJSON) > 0 && !contentsOf(beforeDS).bare {
+		replaced, err = store.ReplacedRecordCount(beforeRaw, snapshotJSON)
+		if err != nil {
+			d.mu.Unlock()
+			return 0, fmt.Errorf("compare incoming sync copy: %w", err)
+		}
 	}
 	rollbackIfUnchanged := func(expected uint64) {
 		// Roll back in-memory state only if no other command committed while apply/export/save
@@ -278,39 +298,47 @@ func (d *Device) applySync(ctx context.Context, expectedBookID string, checkWait
 		if errors.Is(err, store.ErrStaleCommit) {
 			rollbackIfUnchanged(cur)
 			d.mu.Unlock()
-			return ErrUnsaved
+			return 0, ErrUnsaved
 		}
 		if err != nil {
 			rollbackIfUnchanged(cur)
 			d.mu.Unlock()
-			return err
+			return 0, err
 		}
 	} else {
 		if err := apply(); err != nil {
 			rollbackIfUnchanged(cur)
 			d.mu.Unlock()
-			return err
+			return 0, err
 		}
 		after, err = d.app.Store().ChangeCursor()
 		if err != nil {
 			rollbackIfUnchanged(cur)
 			d.mu.Unlock()
-			return err
+			return 0, err
 		}
 	}
 	ds, err := d.open()
 	if err != nil {
 		rollbackIfUnchanged(after)
 		d.mu.Unlock()
-		return err
+		return 0, err
 	}
 	raw, err := store.Export(ds)
 	if err != nil {
 		rollbackIfUnchanged(after)
 		d.mu.Unlock()
-		return fmt.Errorf("export received household: %w", err)
+		return 0, fmt.Errorf("export received household: %w", err)
 	}
 	values := map[string]string{datasetKey: string(raw)}
+	if replaced > 0 {
+		open, _ := books.Active()
+		if err := d.stageReplacedSyncCopy(open, beforeDS, replaced, values); err != nil {
+			rollbackIfUnchanged(after)
+			d.mu.Unlock()
+			return 0, fmt.Errorf("keep replaced sync copy: %w", err)
+		}
+	}
 	var release func()
 	if applyAt != nil && d.options.KeepUnsent != nil {
 		// If a local edit committed after applyAt's SQLite transaction, include it in unsent
@@ -318,13 +346,13 @@ func (d *Device) applySync(ctx context.Context, expectedBookID string, checkWait
 		if curNow, cErr := d.app.Store().ChangeCursor(); cErr != nil {
 			rollbackIfUnchanged(after)
 			d.mu.Unlock()
-			return cErr
+			return 0, cErr
 		} else if curNow != after {
 			changes, whole, capErr := d.captureUnsentFrom(after)
 			if capErr != nil {
 				rollbackIfUnchanged(after)
 				d.mu.Unlock()
-				return capErr
+				return 0, capErr
 			}
 			if whole || len(changes) > 0 {
 				var kErr error
@@ -332,7 +360,7 @@ func (d *Device) applySync(ctx context.Context, expectedBookID string, checkWait
 				if kErr != nil {
 					rollbackIfUnchanged(after)
 					d.mu.Unlock()
-					return kErr
+					return 0, kErr
 				}
 			}
 		}
@@ -343,7 +371,7 @@ func (d *Device) applySync(ctx context.Context, expectedBookID string, checkWait
 		}
 		rollbackIfUnchanged(after)
 		d.mu.Unlock()
-		return err
+		return 0, err
 	}
 	if release != nil {
 		release()
@@ -352,7 +380,7 @@ func (d *Device) applySync(ctx context.Context, expectedBookID string, checkWait
 	d.mu.Unlock()
 	// Notify pages (Keeper ignores CommandFollow because the household is already saved on disk).
 	d.tell(ctx, kernel.Receipt{Command: CommandFollow, At: d.app.ClockNow(), Whole: true})
-	return nil
+	return replaced, nil
 }
 
 // captureUnsentFrom returns outbound household changes strictly after from.
