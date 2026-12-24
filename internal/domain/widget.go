@@ -253,8 +253,9 @@ func (f Field) Int64(i int) int64 {
 // one. Money columns hold minor-unit int64; a FieldTone column lets a row carry
 // its own color/state so the renderer needn't recompute it.
 type Frame struct {
-	Fields []Field `json:"fields"`
-	Rows   int     `json:"rows"`
+	Fields  []Field  `json:"fields"`
+	Rows    int      `json:"rows"`
+	Missing []string `json:"missing,omitempty"`
 }
 
 // Column returns the named field.

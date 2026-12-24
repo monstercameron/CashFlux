@@ -3136,6 +3136,7 @@ var english = Catalog{
 	"pages.widget":          "Widget",
 	"pages.allAccounts":     "All accounts",
 	"pages.accountScope":    "Account scope",
+	"pages.accountDeleted":  "This account was deleted.",
 	"pages.period":          "Period",
 	"pages.periodFollow":    "Follow global period",
 	"pages.periodThisMonth": "This month",

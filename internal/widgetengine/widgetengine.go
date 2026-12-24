@@ -286,9 +286,9 @@ func resolveSource(s domain.Source, dc DataCtx) (domain.Frame, error) {
 			}
 			return widgetsource.BudgetStatus(dc.Budgets, dc.Categories, ledger, dc.Rates, dc.Start, dc.End, false, 0), nil
 		case "accounts":
-			return widgetsource.AccountBalances(dc.Accounts, dc.Transactions, s.Cleared, 0), nil
+			return widgetsource.AccountBalancesThrough(dc.Accounts, dc.Transactions, s.Cleared, 0, dc.Now), nil
 		case "transactions":
-			return widgetsource.RecentTransactions(dc.Transactions), nil
+			return widgetsource.RecentTransactionsThrough(dc.Transactions, dc.Now), nil
 		case "transactions-full":
 			return widgetsource.RichTransactions(dc.Transactions, dc.Accounts, dc.Categories), nil
 		case "bills":

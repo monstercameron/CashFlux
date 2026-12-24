@@ -53,7 +53,8 @@ func genericListWidget(p genericListProps) ui.Node {
 
 	if fr.Rows == 0 {
 		return Div(css.Class(tw.Flex, tw.FlexCol, tw.MinH0),
-			P(css.Class("empty t-body", tw.TextDim), uistate.T("dashboard.noDataYet")))
+			P(css.Class("empty t-body", tw.TextDim), uistate.T("dashboard.noDataYet")),
+			missingRatesNote(fr.Missing))
 	}
 
 	labelCol, hasLabel := frameLabelCol(fr)
@@ -95,13 +96,13 @@ func genericListWidget(p genericListProps) ui.Node {
 		}
 		rowNodes = append(rowNodes, Div(css.Class("t-body", tw.Flex, tw.JustifyBetween, tw.Py25, tw.BorderB, tw.BorderLine70),
 			Span(css.Class(tw.TextDim), label),
-			Span(css.Class("fig", tw.FontDisplay), dataViewValue(valCol, i, p.Base)),
+			Span(css.Class("fig", tw.FontDisplay), dataViewValue(valCol, i, frameRowCurrency(fr, i, p.Base))),
 		))
 	}
 
 	// Rows take the available height and clip/scroll; the pager + link live in a
 	// fixed footer that is ALWAYS visible (never pushed out by overflowing rows).
-	listBody := Div(css.Class("studio-list-body"), rowNodes)
+	listBody := Div(css.Class("studio-list-body"), Div(rowNodes), missingRatesNote(fr.Missing))
 
 	hasLink := false
 	var link ui.Node = Fragment()
