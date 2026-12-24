@@ -99,6 +99,15 @@ func SecureKeyState() *atrest.KeyState {
 	return secureKeys.State()
 }
 
+// ReadError returns the cached boot/lock/damage error for key without panicking
+// or performing blocking IndexedDB I/O.
+func ReadError(key string) error {
+	mu.Lock()
+	err := cachedError(key)
+	mu.Unlock()
+	return err
+}
+
 func cachedError(key string) error {
 	if atrest.Classify(key) != atrest.MustEncrypt {
 		return nil
@@ -306,6 +315,23 @@ func writeSecureBatchComparedContext(ctx context.Context, values, expected map[s
 			}
 		}
 		plain, write := values[key]
+		if write && have && atrest.Classify(key) == atrest.MustEncrypt {
+			_, snapshotCAS := ciphertexts[key]
+			_, plainCAS := expected[key]
+			if !snapshotCAS {
+				mu.Lock()
+				cachedErr := readErrors[key]
+				mu.Unlock()
+				if cachedErr != nil {
+					return cachedErr
+				}
+				if !plainCAS && atrest.IsSealed(old) {
+					if _, err := storage().Decode(key, old); err != nil {
+						return &RecordError{Key: key, Err: err}
+					}
+				}
+			}
+		}
 		var value string
 		if write {
 			value, err = encodeSecureRecord(key, plain)

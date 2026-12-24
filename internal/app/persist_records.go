@@ -95,14 +95,21 @@ func newRecordAutosave(app *appstate.App, commit func(map[string]string, map[str
 	resetStaleDatasetState()
 	durableNoticeApp = app
 	workspace := recordWorkspace()
-	stored, read := map[string]string{
-		datasetStoreKey: browserstore.GetString(datasetStoreKey),
-		datasetGenKey:   readDatasetGen(),
-		datasetOwnerKey: browserstore.GetString(datasetOwnerKey),
-		datasetHeadKey:  browserstore.GetString(datasetHeadKey),
-	}, browserstore.GetSecure
+	var stored map[string]string
+	read := browserstore.GetSecure
 	if hydratedDatasetState.app == app {
 		stored, read = hydratedDatasetState.snapshot.Values, hydratedDatasetState.snapshot.Read
+	} else {
+		stored = map[string]string{
+			datasetGenKey:   readDatasetGen(),
+			datasetOwnerKey: browserstore.GetString(datasetOwnerKey),
+		}
+		if browserstore.ReadError(datasetStoreKey) == nil {
+			stored[datasetStoreKey] = browserstore.GetString(datasetStoreKey)
+		}
+		if browserstore.ReadError(datasetHeadKey) == nil {
+			stored[datasetHeadKey] = browserstore.GetString(datasetHeadKey)
+		}
 	}
 	base, journalErr := saved.BaseOf(workspace, stored, read)
 	if journalErr != nil {
@@ -182,6 +189,14 @@ func newRecordAutosave(app *appstate.App, commit func(map[string]string, map[str
 				return
 			}
 			refuse(pausedErr)
+			return
+		}
+		if err := browserstore.ReadError(datasetStoreKey); err != nil {
+			completeWaiters(app.Rev(), 0, err)
+			return
+		}
+		if err := browserstore.ReadError(datasetHeadKey); err != nil {
+			completeWaiters(app.Rev(), 0, err)
 			return
 		}
 		// Only an explicit full replacement adopted by this hydrated App may
