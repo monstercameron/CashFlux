@@ -21,9 +21,47 @@ type View struct {
 	base    Version
 	noChunk bool
 
-	mu      sync.Mutex
-	loaded  map[string]*tableData
-	records map[recordKey]json.RawMessage
+	mu           sync.Mutex
+	loaded       map[string]*tableData
+	records      map[recordKey]json.RawMessage
+	readTrackers []map[string]struct{}
+}
+
+func (v *View) pushReadTracker(t map[string]struct{}) {
+	v.mu.Lock()
+	v.readTrackers = append(v.readTrackers, t)
+	v.mu.Unlock()
+}
+
+func (v *View) popReadTracker() {
+	v.mu.Lock()
+	v.readTrackers = v.readTrackers[:len(v.readTrackers)-1]
+	v.mu.Unlock()
+}
+
+func (v *View) hasReadTrackers() bool {
+	v.mu.Lock()
+	has := len(v.readTrackers) > 0
+	v.mu.Unlock()
+	return has
+}
+
+func (v *View) noteRead(table string) {
+	v.mu.Lock()
+	for _, t := range v.readTrackers {
+		t[table] = struct{}{}
+	}
+	v.mu.Unlock()
+}
+
+func (v *View) noteReads(tables []string) {
+	v.mu.Lock()
+	for _, t := range v.readTrackers {
+		for _, name := range tables {
+			t[name] = struct{}{}
+		}
+	}
+	v.mu.Unlock()
 }
 
 func (v *View) stagedIn(string) []*staged { return nil }
@@ -40,6 +78,7 @@ var smallRecordTables = map[string]bool{
 const maxRawCacheBytes = 256 << 10
 
 func (v *View) table(name string) (*tableData, error) {
+	v.noteRead(name)
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if data, ok := v.loaded[name]; ok {
@@ -122,6 +161,7 @@ func readChunked(ctx context.Context, chunker listChunker, at Version, name stri
 }
 
 func (v *View) record(table, id string) (json.RawMessage, error) {
+	v.noteRead(table)
 	key := recordKey{table: table, id: id}
 	v.mu.Lock()
 	if v.records != nil {

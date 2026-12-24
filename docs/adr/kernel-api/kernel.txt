@@ -55,6 +55,7 @@ func AccessOf(entry auditlog.Entry, who Actor) Access
 func ByID[T any](r Reader, c Collection[T]) (map[string]T, error)
 func Cached[T any](r Reader, name, key string, deps []string, copyVal func(T) T, build func() (T, error)) (T, error)
 func CauseOf(ctx context.Context) (Cause, bool)
+func CheckCachedDeps[T any](ctx context.Context, k *Kernel, read func(Reader) (T, error)) (T, []CheckedCall, error)
 func ClearValue(tx *Tx, space Keyspace, name string) error
 func Create[T any](tx *Tx, c Collection[T], value T, ignoring ...func(*T)) error
 func Delete[T any](tx *Tx, c Collection[T], id string) (bool, error)
@@ -96,7 +97,14 @@ KindCauseKind
 IDstring
 }
 type CauseKind string
-type Change struct {
+type Change struct
+type CheckedCall struct {
+Namestring
+Hitbool
+Read[]string
+Declared[]string
+Missing[]string
+} {
 Tablestring
 IDstring
 Beforejson.RawMessage
@@ -342,7 +350,11 @@ baseVersion
 
 musync.Mutex
 loadedmap[string]*tableData
+<<<<<<< HEAD
 recordsmap[recordKey]json.RawMessage
+=======
+readTrackers[]map[string]struct{}
+>>>>>>> e5d779208 (test(kernel): verify declared kernel.Cached deps against actual reads)
 }
 var AccountGroups
 var Accounts

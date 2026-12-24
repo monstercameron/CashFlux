@@ -17,6 +17,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/payeealias"
 	"github.com/monstercameron/CashFlux/internal/pricecreep"
@@ -31,11 +32,19 @@ const lateDays = 7
 // Review returns what the app noticed.
 func (s service) Review(ctx context.Context) (Review, error) {
 	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Review, error) {
-		b, err := s.read(r)
+		return s.review(r)
+	})
+}
+
+func (s service) review(r kernel.Reader) (Review, error) {
+	now := s.k.Now()
+	key := s.k.Today().Format(time.DateOnly)
+	return kernel.Cached(r, "recurring.review", key, reviewDeps, cloneReview, func() (Review, error) {
+		book, err := dues.Read(r, now)
 		if err != nil {
 			return Review{}, err
 		}
-		return b.review(r)
+		return records{Book: book, now: now}.reviewUncached(r)
 	})
 }
 
