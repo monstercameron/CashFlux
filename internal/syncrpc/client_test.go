@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/backendrpc"
@@ -42,6 +43,12 @@ func TestBase64LimitsCoverEncodedSealedPayloads(t *testing.T) {
 	}
 	if MaxPutSnapshotBodyBytes <= Base64EncodedBytes(MaxSnapshotBlobBytes) {
 		t.Fatalf("MaxPutSnapshotBodyBytes=%d does not include framing overhead", MaxPutSnapshotBodyBytes)
+	}
+	if MaxPutKeyringBodyBytes <= Base64EncodedBytes(MaxKeyringBlobBytes) {
+		t.Fatalf("MaxPutKeyringBodyBytes=%d does not include framing overhead", MaxPutKeyringBodyBytes)
+	}
+	if MaxCreatePairingBodyBytes <= Base64EncodedBytes(MaxPairingBlobBytes) {
+		t.Fatalf("MaxCreatePairingBodyBytes=%d does not include framing overhead", MaxCreatePairingBodyBytes)
 	}
 }
 
@@ -196,5 +203,64 @@ func TestClientUsesPOSTAndBearerHeader(t *testing.T) {
 		if s.build != "b-1" {
 			t.Errorf("call %d: %s = %q, want b-1", i, rpc.HeaderFWBuild, s.build)
 		}
+	}
+}
+
+func TestReadSSEStreamAndSingleAttemptWatch(t *testing.T) {
+	var data []string
+	var errs []error
+	ended, err := readSSEStream(strings.NewReader(
+		": ping\n\n"+
+			"event: data\ndata: {\"workspace\":\"ws\",\"head\":2}\n\n"+
+			"event: error\ndata: {\"status\":403,\"code\":\"permission_denied\",\"message\":\"denied\"}\n\n"+
+			"event: end\ndata: {}\n\n",
+	), func(b []byte) { data = append(data, string(b)) }, func(e error) { errs = append(errs, e) })
+	if err != nil || !ended {
+		t.Fatalf("readSSEStream = (%v, %v), want (true, nil)", ended, err)
+	}
+	if len(data) != 1 || data[0] != `{"workspace":"ws","head":2}` {
+		t.Fatalf("data = %v", data)
+	}
+	if len(errs) != 1 {
+		t.Fatalf("errs = %v", errs)
+	}
+	if !errors.Is(classifyError(context.Background(), errs[0]), ErrForbidden) {
+		t.Fatalf("error event classified as %v, want ErrForbidden", classifyError(context.Background(), errs[0]))
+	}
+
+	// Verify Client.Watch sends POST with Bearer header, no token in URL, and
+	// does NOT reconnect after a dropped stream (SingleAttempt).
+	var attempts int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		attempts++
+		if r.Method != http.MethodPost || r.URL.Path != "/_fw/rpc/"+ProcWatch {
+			t.Errorf("unexpected watch request: %s %s", r.Method, r.URL.Path)
+		}
+		if r.URL.RawQuery != "" {
+			t.Errorf("watch URL must not carry query/token: %q", r.URL.RawQuery)
+		}
+		if got := r.Header.Get("Authorization"); got != "Bearer watch-secret" {
+			t.Errorf("Authorization = %q, want Bearer watch-secret", got)
+		}
+		w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("event: data\ndata: {\"workspace\":\"ws\",\"head\":7}\n\n"))
+		// Close without event: end to simulate a drop.
+	}))
+	defer srv.Close()
+
+	var events []backendrpc.WatchEvent
+	c := NewClient(srv.URL, func() string { return "watch-secret" })
+	watchErr := c.Watch(context.Background(), backendrpc.WatchRequest{Workspace: "ws"}, func(ev backendrpc.WatchEvent) {
+		events = append(events, ev)
+	})
+	if watchErr == nil {
+		t.Fatal("expected error when stream closed without end event")
+	}
+	if attempts != 1 {
+		t.Fatalf("Watch made %d attempts, want 1 (caller owns reconnect)", attempts)
+	}
+	if len(events) != 1 || events[0].Workspace != "ws" || events[0].Head != 7 {
+		t.Fatalf("events = %+v", events)
 	}
 }

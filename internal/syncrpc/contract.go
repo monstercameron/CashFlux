@@ -14,10 +14,16 @@ import (
 // Dot-separated names match the Werks procedure-name grammar while keeping a
 // direct one-to-one mapping to cashflux.v2.BlobSync methods.
 const (
-	ProcAppendChanges = "cashflux.v2.BlobSync.AppendChanges"
-	ProcListChanges   = "cashflux.v2.BlobSync.ListChanges"
-	ProcPutSnapshot   = "cashflux.v2.BlobSync.PutSnapshot"
-	ProcGetSnapshot   = "cashflux.v2.BlobSync.GetSnapshot"
+	ProcAppendChanges   = "cashflux.v2.BlobSync.AppendChanges"
+	ProcListChanges     = "cashflux.v2.BlobSync.ListChanges"
+	ProcPutSnapshot     = "cashflux.v2.BlobSync.PutSnapshot"
+	ProcGetSnapshot     = "cashflux.v2.BlobSync.GetSnapshot"
+	ProcWatch           = "cashflux.v2.BlobSync.Watch"
+	ProcGetKeyring      = "cashflux.v2.BlobSync.GetKeyring"
+	ProcPutKeyring      = "cashflux.v2.BlobSync.PutKeyring"
+	ProcDeleteWorkspace = "cashflux.v2.BlobSync.DeleteWorkspace"
+	ProcCreatePairing   = "cashflux.v2.BlobSync.CreatePairing"
+	ProcClaimPairing    = "cashflux.v2.BlobSync.ClaimPairing"
 )
 
 // CodeUnsealedData is the canonical RPC error code returned when a write call
@@ -45,6 +51,25 @@ const (
 	MaxListChangesBodyBytes int64 = 64 << 10
 	// MaxGetSnapshotBodyBytes bounds GetSnapshot JSON input (workspace).
 	MaxGetSnapshotBodyBytes int64 = 16 << 10
+	// MaxWatchBodyBytes bounds Watch JSON input (workspace, cursor).
+	MaxWatchBodyBytes int64 = 16 << 10
+	// MaxKeyringBlobBytes is the default byte limit for a keyring blob (1 MiB),
+	// matching BlobSyncChangeMaxBytes and keyring.MaxKeyringSize.
+	MaxKeyringBlobBytes int64 = 1 << 20
+	// MaxPairingBlobBytes is the default sealed byte limit for a pairing envelope (64 KiB).
+	MaxPairingBlobBytes int64 = 64 << 10
+	// keyringEnvelopeOverheadBytes reserves space for JSON framing, workspace id,
+	// and expectedVersion in PutKeyring.
+	keyringEnvelopeOverheadBytes int64 = 64 << 10
+	// pairingEnvelopeOverheadBytes reserves space for JSON framing, id, and
+	// ttlSeconds in CreatePairing.
+	pairingEnvelopeOverheadBytes int64 = 16 << 10
+	// MaxGetKeyringBodyBytes bounds GetKeyring JSON input (workspace).
+	MaxGetKeyringBodyBytes int64 = 16 << 10
+	// MaxDeleteWorkspaceBodyBytes bounds DeleteWorkspace JSON input (workspace).
+	MaxDeleteWorkspaceBodyBytes int64 = 16 << 10
+	// MaxClaimPairingBodyBytes bounds ClaimPairing JSON input (pairing id).
+	MaxClaimPairingBodyBytes int64 = 16 << 10
 )
 
 // Base64EncodedBytes returns the exact length of standard base64 encoding for
@@ -64,6 +89,14 @@ var MaxAppendBodyBytes = Base64EncodedBytes(MaxSnapshotBlobBytes) + appendEnvelo
 // MaxPutSnapshotBodyBytes is the HTTP body limit for PutSnapshot, derived from
 // the base64-encoded size of MaxSnapshotBlobBytes plus JSON framing overhead.
 var MaxPutSnapshotBodyBytes = Base64EncodedBytes(MaxSnapshotBlobBytes) + snapshotEnvelopeOverheadBytes
+
+// MaxPutKeyringBodyBytes is the HTTP body limit for PutKeyring, derived from
+// the base64-encoded size of MaxKeyringBlobBytes plus JSON framing overhead.
+var MaxPutKeyringBodyBytes = Base64EncodedBytes(MaxKeyringBlobBytes) + keyringEnvelopeOverheadBytes
+
+// MaxCreatePairingBodyBytes is the HTTP body limit for CreatePairing, derived
+// from the base64-encoded size of MaxPairingBlobBytes plus JSON framing overhead.
+var MaxCreatePairingBodyBytes = Base64EncodedBytes(MaxPairingBlobBytes) + pairingEnvelopeOverheadBytes
 
 // Registry is the single shared RPC contract registry for blind sync.
 // Servers bind it privately via wire.WithRegistry; clients call the typed
@@ -102,4 +135,51 @@ var GetSnapshot = rpc.Query[backendrpc.GetSnapshotRequest, backendrpc.GetSnapsho
 	ProcGetSnapshot,
 	rpc.WithMaxBodyBytes(MaxGetSnapshotBodyBytes),
 	rpc.WithNoDedup(),
+)
+
+// Watch subscribes to workspace head-advance events (workspace id and head
+// number only). It carries authentication in the Authorization header, never
+// in the URL.
+var Watch = rpc.Stream[backendrpc.WatchRequest, backendrpc.WatchEvent](
+	Registry,
+	ProcWatch,
+	rpc.WithMaxBodyBytes(MaxWatchBodyBytes),
+)
+
+// GetKeyring fetches a workspace's v2 keyring blob. AllowGET is omitted so
+// calls always use POST and are never cached.
+var GetKeyring = rpc.Query[backendrpc.GetKeyringRequest, backendrpc.GetKeyringResponse](
+	Registry,
+	ProcGetKeyring,
+	rpc.WithMaxBodyBytes(MaxGetKeyringBodyBytes),
+	rpc.WithNoDedup(),
+)
+
+// PutKeyring conditionally replaces a workspace's v2 keyring blob using its
+// expected version (compare-and-swap).
+var PutKeyring = rpc.Action[backendrpc.PutKeyringRequest, backendrpc.PutKeyringResponse](
+	Registry,
+	ProcPutKeyring,
+	rpc.WithMaxBodyBytes(MaxPutKeyringBodyBytes),
+)
+
+// DeleteWorkspace tombstones a workspace log so subsequent writes are refused.
+var DeleteWorkspace = rpc.Action[backendrpc.BlobSyncDeleteWorkspaceRequest, backendrpc.BlobSyncDeleteWorkspaceResponse](
+	Registry,
+	ProcDeleteWorkspace,
+	rpc.WithMaxBodyBytes(MaxDeleteWorkspaceBodyBytes),
+)
+
+// CreatePairing stores a sealed pairing envelope with a bounded lifetime.
+var CreatePairing = rpc.Action[backendrpc.CreatePairingRequest, backendrpc.CreatePairingResponse](
+	Registry,
+	ProcCreatePairing,
+	rpc.WithMaxBodyBytes(MaxCreatePairingBodyBytes),
+)
+
+// ClaimPairing consumes a pairing envelope belonging to the authenticated account.
+var ClaimPairing = rpc.Action[backendrpc.ClaimPairingRequest, backendrpc.ClaimPairingResponse](
+	Registry,
+	ProcClaimPairing,
+	rpc.WithMaxBodyBytes(MaxClaimPairingBodyBytes),
 )

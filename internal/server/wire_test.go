@@ -30,7 +30,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/syncengine"
 	"github.com/monstercameron/CashFlux/internal/syncrpc"
 	"github.com/monstercameron/GoWebFrameWire/identity"
-	"github.com/monstercameron/GoWebFrameWire/wire"
 )
 
 type testEnvelopeCipher struct {
@@ -191,7 +190,7 @@ func (m *wireTestStateStore) ClearConflict(scope conflictcheckpoint.Scope) error
 	return nil
 }
 
-func newWireTestServer(t *testing.T, cfg Config) (*wire.Server, *httptest.Server, *Store, string) {
+func newWireTestServer(t *testing.T, cfg Config) (*Frame, *httptest.Server, *Store, string) {
 	t.Helper()
 	dir := t.TempDir()
 	dbPath := filepath.Join(dir, "cashflux-server.db")

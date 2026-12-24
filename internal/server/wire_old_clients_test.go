@@ -149,3 +149,31 @@ func TestReadableTextBesideTheSealIsRefused(t *testing.T) {
 		t.Fatalf("head = %d, err = %v: something was stored", listed.Head, err)
 	}
 }
+
+// TestStopEndsTheNewsOfARealServer goes through NewServer, which has to connect
+// the stop with the streams.
+func TestStopEndsTheNewsOfARealServer(t *testing.T) {
+	cfg := Config{Token: "stop-news-token"}
+	frame, srv, st, _ := newWireTestServer(t, cfg)
+	client := syncrpc.NewClient(srv.URL, func() string { return cfg.Token })
+	if _, err := client.AppendChanges(t.Context(), backendrpc.AppendChangesRequest{
+		Workspace: "ws", Changes: []backendrpc.BlobChange{{ChangeID: "c", DeviceID: "d", Blob: sealedBlob(t, "x")}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	began, ended := make(chan struct{}), make(chan error, 1)
+	go func() {
+		ended <- client.Watch(t.Context(), backendrpc.WatchRequest{Workspace: "ws"}, func(backendrpc.WatchEvent) { close(began) })
+	}()
+	<-began
+	start := time.Now()
+	if err := Shutdown(srv.Config, frame, st, 5*time.Second, time.Second, nil); err != nil {
+		t.Fatal(err)
+	}
+	if took := time.Since(start); took > 2*time.Second {
+		t.Fatalf("the stop took %v with a device watching", took)
+	}
+	if err := <-ended; err != nil {
+		t.Fatalf("Watch = %v, want nil", err)
+	}
+}

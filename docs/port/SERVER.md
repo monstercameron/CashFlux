@@ -29,8 +29,22 @@ client sealed, says in which order it came, and can read none of it. Everything 
 ## What the server can see
 
 With the calls of step 2: the account, the ids of workspace, device and change, how large each blob is, when it came and
-in which order, and which change a snapshot covers. The older calls and tables show more, above all names and colours of
-workspaces. Step 5 ends that. The older calls also do not check that data is sealed. Only the client sees to it there.
+in which order, and which change a snapshot covers. With step 3, a watch event carries only the workspace id and a head
+number. With step 4:
+
+- **Keyring blobs (`PutKeyring` / `GetKeyring`)** use `internal/keyring`'s canonical v2 JSON format (checked with
+  `keyring.IsSealed`). The server can read the format version, current and retained key versions, key ids, key checks,
+  metadata MAC, how many unlock wraps exist and of which kind (`passcode`, `recovery`, `passkey`, `device`), passcode
+  salt and iteration count, passkey credential id and PRF salt, and the `id` of each wrap: at most 200 letters, digits
+  and `-_.:`, so that nobody writes the name of a person or a device there. It cannot open a wrapped key.
+- **Pairing envelopes (`CreatePairing` / `ClaimPairing`)** carry a sealed `internal/cryptobox` envelope (checked with
+  `cryptobox.IsSealed`), plus the pairing id (22 to 200 bytes; 24 random bytes in hex when omitted), creation time and expiry
+  time (at most 600 seconds). At most 20 of an account wait at once. The messages of the pairing in `internal/keyring`
+  have no written form yet. When they get one, the check has to know it.
+- **Workspace deletion (`DeleteWorkspace`)** stores only the tombstone timestamp for the account and workspace id.
+
+The older calls and tables show more, above all names and colours of workspaces. Step 5 ends that. The older calls also
+do not check that data is sealed. Only the client sees to it there.
 
 ## Why not Wire's tunnel
 
@@ -54,10 +68,11 @@ Steps 1 and 2 come first. The new app does not sync yet, so step 2 changes nothi
 
 ## Stopping
 
-A stop first turns `/readyz` to 503, takes in nothing new, lets running requests finish for at most 10 seconds, and
-then writes the database log back, also when time ran out. A socket on `/grpc` stays open as long as an old client
-runs. It is therefore not a request to wait for, does not pass through Wire's frame, and ends with the process.
-`pkg/embed` still gives out the old bridges without Wire.
+A stop first turns `/readyz` to 503, tells open Wire `Watch` streams to end at once (without waiting for the drain
+deadline), takes in nothing new, lets running ordinary requests finish for at most 10 seconds, and then writes the
+database log back, also when time ran out. A socket on `/grpc` stays open as long as an old client runs. It is therefore
+not a request to wait for, does not pass through Wire's frame, and ends with the process. `pkg/embed` still gives out
+the old bridges without Wire.
 
 ## Requests to AI services
 

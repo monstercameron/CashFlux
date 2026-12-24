@@ -110,7 +110,7 @@ func TestShutdownDrainsReadyzFirstAndKeepsLiveness204(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	ws, handler, err := newServerWithDrainDelay(Config{DataDir: dir, AuthMode: "token", Token: "t"}, st, 250*time.Millisecond)
+	ws, handler, err := newServer(Config{DataDir: dir, AuthMode: "token", Token: "t"}, st, timing{drainDelay: 250 * time.Millisecond})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -219,7 +219,7 @@ func TestShutdownWaitsForRunningRequest(t *testing.T) {
 
 	shutDone := make(chan error, 1)
 	go func() {
-		shutDone <- Shutdown(srv, ws, st, 2*time.Second, 2*time.Second, nil)
+		shutDone <- Shutdown(srv, &Frame{Server: ws}, st, 2*time.Second, 2*time.Second, nil)
 	}()
 	time.Sleep(40 * time.Millisecond)
 	close(release)
@@ -276,7 +276,7 @@ func TestShutdownCheckpointsWALAfterDrainDeadline(t *testing.T) {
 	<-started
 
 	start := time.Now()
-	if err := Shutdown(srv, ws, st, 120*time.Millisecond, 2*time.Second, nil); err != nil {
+	if err := Shutdown(srv, &Frame{Server: ws}, st, 120*time.Millisecond, 2*time.Second, nil); err != nil {
 		t.Fatalf("Shutdown returned error on drain deadline: %v", err)
 	}
 	if elapsed := time.Since(start); elapsed > 1500*time.Millisecond {

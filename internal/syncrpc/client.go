@@ -4,6 +4,7 @@ package syncrpc
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"strings"
 
@@ -105,6 +106,95 @@ func (c *Client) GetSnapshot(ctx context.Context, req backendrpc.GetSnapshotRequ
 	resp, err := GetSnapshot.Call(ctx, req)
 	if err != nil {
 		return backendrpc.GetSnapshotResponse{}, classifyError(ctx, err)
+	}
+	return resp, nil
+}
+
+// Watch subscribes to workspace head-advance events and invokes heard for each
+// received event. It blocks until the stream ends: with nil when the server is
+// about to stop, with ErrStreamLost when the stream broke off, which is also how
+// a session ends whose time is up, and otherwise with a classified error. In the
+// first two cases the caller watches again from its latest cursor, with a fresh
+// token. Watch opens one connection only (rpc.SingleAttempt), because the
+// browser transport does not reconnect either.
+func (c *Client) Watch(ctx context.Context, req backendrpc.WatchRequest, heard func(backendrpc.WatchEvent)) error {
+	ctx = c.prepareContext(ctx)
+	done := make(chan rpc.StreamResult, 1)
+	Watch.SubscribeWith(
+		ctx,
+		req,
+		func(ev backendrpc.WatchEvent) {
+			if heard != nil {
+				heard(ev)
+			}
+		},
+		nil,
+		rpc.SingleAttempt(),
+		rpc.OnDone(func(res rpc.StreamResult) {
+			done <- res
+		}),
+	)
+	res := <-done
+	switch res.Outcome {
+	case rpc.StreamCompleted:
+		return nil
+	case rpc.StreamTruncated:
+		if res.Err == nil {
+			return ErrStreamLost
+		}
+		return fmt.Errorf("%w: %w", ErrStreamLost, res.Err)
+	default:
+		return classifyError(ctx, res.Err)
+	}
+}
+
+// GetKeyring fetches the workspace's v2 keyring blob if present.
+func (c *Client) GetKeyring(ctx context.Context, req backendrpc.GetKeyringRequest) (backendrpc.GetKeyringResponse, error) {
+	ctx = c.prepareContext(ctx)
+	resp, err := GetKeyring.Call(ctx, req)
+	if err != nil {
+		return backendrpc.GetKeyringResponse{}, classifyError(ctx, err)
+	}
+	return resp, nil
+}
+
+// PutKeyring conditionally replaces the workspace's v2 keyring blob using its
+// expected version (compare-and-swap).
+func (c *Client) PutKeyring(ctx context.Context, req backendrpc.PutKeyringRequest) (backendrpc.PutKeyringResponse, error) {
+	ctx = c.prepareContext(ctx)
+	resp, err := PutKeyring.Call(ctx, req)
+	if err != nil {
+		return backendrpc.PutKeyringResponse{}, classifyError(ctx, err)
+	}
+	return resp, nil
+}
+
+// DeleteWorkspace tombstones a workspace log so subsequent appends are refused.
+func (c *Client) DeleteWorkspace(ctx context.Context, req backendrpc.BlobSyncDeleteWorkspaceRequest) (backendrpc.BlobSyncDeleteWorkspaceResponse, error) {
+	ctx = c.prepareContext(ctx)
+	resp, err := DeleteWorkspace.Call(ctx, req)
+	if err != nil {
+		return backendrpc.BlobSyncDeleteWorkspaceResponse{}, classifyError(ctx, err)
+	}
+	return resp, nil
+}
+
+// CreatePairing stores a sealed pairing envelope with a bounded lifetime.
+func (c *Client) CreatePairing(ctx context.Context, req backendrpc.CreatePairingRequest) (backendrpc.CreatePairingResponse, error) {
+	ctx = c.prepareContext(ctx)
+	resp, err := CreatePairing.Call(ctx, req)
+	if err != nil {
+		return backendrpc.CreatePairingResponse{}, classifyError(ctx, err)
+	}
+	return resp, nil
+}
+
+// ClaimPairing consumes a pairing envelope belonging to the authenticated account.
+func (c *Client) ClaimPairing(ctx context.Context, req backendrpc.ClaimPairingRequest) (backendrpc.ClaimPairingResponse, error) {
+	ctx = c.prepareContext(ctx)
+	resp, err := ClaimPairing.Call(ctx, req)
+	if err != nil {
+		return backendrpc.ClaimPairingResponse{}, classifyError(ctx, err)
 	}
 	return resp, nil
 }

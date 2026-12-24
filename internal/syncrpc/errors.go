@@ -35,6 +35,8 @@ var (
 	ErrUnavailable = errors.New("syncrpc: service unavailable")
 	// ErrUnsealedData indicates the server rejected a write carrying unsealed or empty data.
 	ErrUnsealedData = errors.New("syncrpc: server refused unsealed data")
+	// ErrStreamLost indicates that a stream broke off without a word from the server.
+	ErrStreamLost = errors.New("syncrpc: the stream broke off")
 	// ErrOffline aliases syncengine.ErrOffline so syncengine classifies network
 	// failures directly as PhaseOffline.
 	ErrOffline = syncengine.ErrOffline

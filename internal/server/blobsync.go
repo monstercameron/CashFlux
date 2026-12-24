@@ -28,9 +28,10 @@ type BlobSyncService struct {
 	buckets   map[string]blobSyncBucket
 	lastSweep time.Time
 
-	watchMu        sync.Mutex
-	watchers       map[blobWatchKey]map[chan int64]struct{}
-	streamsPerUser map[string]int
+	watchMu              sync.Mutex
+	watchers             map[blobWatchKey]map[chan int64]struct{}
+	streamsPerUser       map[string]int
+	watchRecheckInterval time.Duration
 }
 
 type blobWatchKey struct {
@@ -47,6 +48,10 @@ const defaultBlobSyncPairingMaxBytes int64 = 64 << 10
 
 const maxBlobSyncRateBuckets = 10_000
 
+// maxWaitingPairings is how many pairings of one account may wait to be claimed.
+// Somebody pairs one device at a time; the rest is for attempts given up.
+const maxWaitingPairings = 20
+
 const blobSyncRateSweepInterval = 30 * time.Second
 
 // NewBlobSyncService creates the v2 blind sync service.
@@ -58,6 +63,13 @@ func NewBlobSyncService(store *Store, cfg Config) *BlobSyncService {
 		watchers:       make(map[blobWatchKey]map[chan int64]struct{}),
 		streamsPerUser: make(map[string]int),
 	}
+}
+
+func (s *BlobSyncService) recheckInterval() time.Duration {
+	if s != nil && s.watchRecheckInterval > 0 {
+		return s.watchRecheckInterval
+	}
+	return 15 * time.Second
 }
 
 func (s *BlobSyncService) notifyWatchers(userID, workspaceID string, head int64) {
@@ -465,6 +477,13 @@ func (s *BlobSyncService) CreatePairing(ctx context.Context, req backendrpc.Crea
 	expires := now.Add(time.Duration(ttl) * time.Second)
 	if err := s.store.sweepPairingRelay(ctx, now); err != nil {
 		return backendrpc.CreatePairingResponse{}, status.Error(codes.Internal, err.Error())
+	}
+	var waiting int
+	if err := s.store.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM pairing_relay WHERE user_id=?`, u.ID).Scan(&waiting); err != nil {
+		return backendrpc.CreatePairingResponse{}, status.Error(codes.Internal, "waiting pairings could not be counted")
+	}
+	if waiting >= maxWaitingPairings {
+		return backendrpc.CreatePairingResponse{}, status.Error(codes.ResourceExhausted, "too many pairings are waiting")
 	}
 	result, err := s.store.db.ExecContext(ctx, `INSERT OR IGNORE INTO pairing_relay(user_id,id,created_at,expires_at,blob) VALUES(?,?,?,?,?)`, u.ID, id, formatSortableTime(now), formatSortableTime(expires), req.Blob)
 	if err != nil {

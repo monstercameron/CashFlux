@@ -42,14 +42,29 @@ const (
 	syncRPCExposeHeaders = "X-FW-Build, X-FW-Reload-Max, X-FW-Revalidate, Retry-After"
 )
 
+// Frame is the Wire server of the process, and what tells its streams of news
+// that the process is about to stop. Wire has no hook for that: it would wait
+// for them as it does for any request.
+type Frame struct {
+	*wire.Server
+	news *stopSignal
+}
+
+// timing is what tests make shorter. Zero values are what a real server uses.
+type timing struct {
+	drainDelay time.Duration // between "not ready" and "takes in nothing new"
+	ping       time.Duration // on a quiet stream of news
+	recheck    time.Duration // whether a watcher may still watch
+}
+
 // NewServer constructs the single Wire server for the process and wraps the
 // backend HTTP mux with it while preserving NewMux's signature and middleware
 // order. Live/health probes stay 204 during drain; /readyz reports 503.
-func NewServer(cfg Config, store *Store) (*wire.Server, http.Handler, error) {
-	return newServerWithDrainDelay(cfg, store, 0)
+func NewServer(cfg Config, store *Store) (*Frame, http.Handler, error) {
+	return newServer(cfg, store, timing{})
 }
 
-func newServerWithDrainDelay(cfg Config, store *Store, drainDelay time.Duration) (*wire.Server, http.Handler, error) {
+func newServer(cfg Config, store *Store, times timing) (*Frame, http.Handler, error) {
 	if resolved, err := ResolveSessionKey(cfg, store); err == nil {
 		cfg = resolved
 	} else if cfg.Logger != nil {
@@ -60,6 +75,8 @@ func newServerWithDrainDelay(cfg Config, store *Store, drainDelay time.Duration)
 		logger = slog.Default()
 	}
 	blobSvc := NewBlobSyncService(store, cfg)
+	blobSvc.watchRecheckInterval = times.recheck
+	news := newStopSignal()
 	opts := []wire.Option{
 		wire.WithLogger(logger),
 		// The mux's requestLogMiddlewareSampled already logs every HTTP request once.
@@ -71,15 +88,17 @@ func newServerWithDrainDelay(cfg Config, store *Store, drainDelay time.Duration)
 		wire.WithErrorMapper(grpcErrorMapper{}),
 		wire.WithRegistry(syncrpc.Registry),
 	}
-	if drainDelay > 0 {
-		opts = append(opts, wire.WithDrainDelay(drainDelay))
+	if times.drainDelay > 0 {
+		opts = append(opts, wire.WithDrainDelay(times.drainDelay))
 	}
 	opts = append(opts, syncRPCProcedureOptions(cfg, store, blobSvc)...)
+	opts = append(opts, syncRPCStreamOptions(cfg, store, blobSvc, news)...)
+	opts = append(opts, syncRPCKeyAndPairingOptions(cfg, store, blobSvc)...)
 	wireServer, err := wire.New(opts...)
 	if err != nil {
 		return nil, nil, err
 	}
-	mux := newMux(cfg, store, blobSvc, wireServer)
+	mux := newMux(cfg, store, blobSvc, wireServer, times.ping)
 	wrapped := wireServer.Wrap(mux)
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// A /grpc socket stays open for as long as an old client runs, so it is
@@ -90,9 +109,12 @@ func newServerWithDrainDelay(cfg Config, store *Store, drainDelay time.Duration)
 			mux.ServeHTTP(w, r)
 			return
 		}
+		if !wireServer.Draining() && handleWatchPreflightOrForeignOrigin(w, r, cfg) {
+			return
+		}
 		wrapped.ServeHTTP(w, r)
 	})
-	return wireServer, handler, nil
+	return &Frame{Server: wireServer, news: news}, handler, nil
 }
 
 func isLivenessProbe(r *http.Request) bool {
@@ -102,11 +124,11 @@ func isLivenessProbe(r *http.Request) bool {
 	return r.URL.Path == "/livez" || r.URL.Path == "/healthz"
 }
 
-// Shutdown drains wireServer (withdrawing readiness first), shuts down both
-// srv and wireServer under one shared deadline, and always checkpoints the
+// Shutdown ends the streams of news, drains frame (withdrawing readiness
+// first), shuts down both srv and frame under one shared deadline, and always checkpoints the
 // store WAL under its own deadline — even when draining hit its deadline
 // (for example because of a hijacked /grpc WebSocket).
-func Shutdown(srv *http.Server, wireServer *wire.Server, store *Store, drainTimeout, checkpointTimeout time.Duration, logger *slog.Logger) error {
+func Shutdown(srv *http.Server, frame *Frame, store *Store, drainTimeout, checkpointTimeout time.Duration, logger *slog.Logger) error {
 	if logger == nil {
 		logger = slog.Default()
 	}
@@ -120,8 +142,9 @@ func Shutdown(srv *http.Server, wireServer *wire.Server, store *Store, drainTime
 	drainCtx, drainCancel := context.WithTimeout(context.Background(), drainTimeout)
 	defer drainCancel()
 
-	if wireServer != nil {
-		if err := wireServer.BeginDrain(drainCtx); err != nil && !isDeadlineError(err) {
+	if frame != nil {
+		frame.news.send()
+		if err := frame.BeginDrain(drainCtx); err != nil && !isDeadlineError(err) {
 			errs = append(errs, err)
 		}
 	}
@@ -151,11 +174,11 @@ func Shutdown(srv *http.Server, wireServer *wire.Server, store *Store, drainTime
 			recordDrainErr("http", err)
 		}()
 	}
-	if wireServer != nil {
+	if frame != nil {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			recordDrainErr("wire", wireServer.Shutdown(drainCtx))
+			recordDrainErr("wire", frame.Shutdown(drainCtx))
 		}()
 	}
 	wg.Wait()
@@ -440,10 +463,13 @@ func setRetryAfter(ctx context.Context, seconds int) {
 	_ = rpc.ResponseHeader(ctx, "Retry-After", strconv.Itoa(seconds))
 }
 
-func syncRPCHandler(cfg Config, wireServer *wire.Server) http.Handler {
+func syncRPCHandler(cfg Config, wireServer *wire.Server, watchPing time.Duration) http.Handler {
 	var rpcOpts []rpc.HTTPHandlerOption
 	if appOrigin := strings.TrimSpace(cfg.AppOrigin); appOrigin != "" && appOrigin != "*" {
 		rpcOpts = append(rpcOpts, rpc.WithTrustedOrigins(appOrigin))
+	}
+	if watchPing > 0 {
+		rpcOpts = append(rpcOpts, rpc.WithPingInterval(watchPing))
 	}
 	inner := wireServer.Binding().HTTPHandler(rpcOpts...)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

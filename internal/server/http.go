@@ -85,12 +85,13 @@ func NewMux(cfg Config, stores ...*Store) http.Handler {
 	if len(stores) > 0 {
 		store = stores[0]
 	}
-	return newMux(cfg, store, NewBlobSyncService(store, cfg), nil)
+	return newMux(cfg, store, NewBlobSyncService(store, cfg), nil, 0)
 }
 
 // newMux builds every route. With a wireServer it serves the Wire calls too and
-// reports when the server is about to stop.
-func newMux(cfg Config, store *Store, blobSync *BlobSyncService, wireServer *wire.Server) http.Handler {
+// reports when the server is about to stop. A watchPing of zero leaves the time
+// between two pings to Werks.
+func newMux(cfg Config, store *Store, blobSync *BlobSyncService, wireServer *wire.Server, watchPing time.Duration) http.Handler {
 	// Fill in a server-generated session-signing key when the operator configured
 	// none, so signing can never fall back to a credential the clients hold.
 	// A failure here is not fatal: the deployment keeps serving, and
@@ -336,7 +337,7 @@ func newMux(cfg Config, store *Store, blobSync *BlobSyncService, wireServer *wir
 	mux.Handle("POST /v1/auth/logout-all", authLimiter(handleOAuthLogoutAll(cfg, store)))
 	mux.Handle("/grpc", newGRPCBridgeHandler(cfg, store, blobSync))
 	if wireServer != nil {
-		mux.Handle("/_fw/rpc/", syncRPCHandler(cfg, wireServer))
+		mux.Handle("/_fw/rpc/", syncRPCHandler(cfg, wireServer, watchPing))
 	}
 	mux.HandleFunc("OPTIONS /v1/blobs/{hash}", func(w http.ResponseWriter, r *http.Request) {
 		if !writeCORS(w, r, cfg) {
