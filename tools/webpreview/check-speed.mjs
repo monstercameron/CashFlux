@@ -36,6 +36,7 @@ const args = process.argv.slice(2);
 const opts = {
   household: "many",
   txns: profile.txns ?? 50000,
+  tasks: 0,
   runs: profile.runs ?? 3,
   cycles: profile.cycles ?? 10,
   cpu: profile.cpu_slowdown ?? 4,
@@ -54,6 +55,7 @@ for (let i = 0; i < args.length; i++) {
   const a = args[i];
   if (a === "--household") opts.household = args[++i];
   else if (a === "--txns") opts.txns = Number(args[++i]);
+  else if (a === "--tasks") opts.tasks = Number(args[++i]);
   else if (a === "--runs") opts.runs = Number(args[++i]);
   else if (a === "--cycles") opts.cycles = Number(args[++i]);
   else if (a === "--cpu") opts.cpu = Number(args[++i]);
@@ -211,8 +213,15 @@ const navigate = async (page, address) => {
 };
 
 const bootUrl = (baseUrl) => {
-  const qs = opts.household === "many" ? `?household=many&txns=${opts.txns}` : "?household=sample";
-  return `${baseUrl}/about${qs}`;
+  const params = new URLSearchParams();
+  if (opts.household === "many") {
+    params.set("household", "many");
+    params.set("txns", String(opts.txns));
+  } else {
+    params.set("household", "sample");
+  }
+  if (opts.tasks > 0) params.set("tasks", String(opts.tasks));
+  return `${baseUrl}/about?${params.toString()}`;
 };
 
 // Build only when --app is not supplied, and clean up our temp directory afterwards.

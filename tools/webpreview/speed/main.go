@@ -16,6 +16,7 @@ import (
 	"runtime"
 	"strconv"
 	"syscall/js"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/artifactstore"
@@ -68,6 +69,15 @@ func run() error {
 		}
 		if err := state.Store().PutTransactionsAtomic(many(state, count)); err != nil {
 			return err
+		}
+	}
+	if raw := address.Query().Get("tasks"); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n > 0 {
+			for _, task := range manyTasks(state, n) {
+				if err := state.Store().PutTask(task); err != nil {
+					return err
+				}
+			}
 		}
 	}
 	// As in cmd/cashflux-web: without these, Settings, Files and Help have next to nothing to show.
@@ -141,6 +151,31 @@ func many(state *appstate.App, count int) []domain.Transaction {
 			}
 		}
 		out = append(out, t)
+	}
+	return out
+}
+
+// manyTasks seeds count tasks (40% completed) across priorities and due dates from a fixed seed.
+func manyTasks(state *appstate.App, count int) []domain.Task {
+	random := rand.New(rand.NewPCG(seed+1, seed+1))
+	today := dateutil.CalendarDayUTC(state.ClockNow())
+	priorities := []domain.TaskPriority{domain.PriorityHigh, domain.PriorityMedium, domain.PriorityLow}
+	out := make([]domain.Task, count)
+	for i := range count {
+		status := domain.StatusOpen
+		var doneAt time.Time
+		if i%5 < 2 {
+			status = domain.StatusDone
+			doneAt = today.AddDate(0, 0, -random.IntN(180))
+		}
+		out[i] = domain.Task{
+			ID:       fmt.Sprintf("speed-task-%04d", i),
+			Title:    fmt.Sprintf("Task %d review item", i+1),
+			Status:   status,
+			Priority: priorities[random.IntN(len(priorities))],
+			Due:      today.AddDate(0, 0, random.IntN(120)-30),
+			DoneAt:   doneAt,
+		}
 	}
 	return out
 }
