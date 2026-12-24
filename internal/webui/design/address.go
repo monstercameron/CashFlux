@@ -37,8 +37,13 @@ func addressOf(at router.Location, href string) string {
 func goTo(rc *router.Context, href string) {
 	at := rc.Location(rx.Untracked())
 	to := addressOf(at, href)
+	rc.Navigate(to, router.WithScroll(!samePage(at, to)))
+}
+
+// samePage reports whether an address names the page a person is at, whatever its query says.
+func samePage(at router.Location, to string) bool {
 	path, _, _ := strings.Cut(to, "?")
-	rc.Navigate(to, router.WithScroll(path != at.Path))
+	return path == at.Path
 }
 
 // link is an anchor whose address follows the page it is on. Unlike router.Link it does not say
