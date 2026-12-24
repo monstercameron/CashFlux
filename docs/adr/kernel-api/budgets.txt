@@ -461,6 +461,8 @@ GoalIDstring
 }
 type Line struct {
 ID, Name, OwnerIDstring
+// Icon is the glyph name of the budget's first counted category, or empty if none.
+Iconstring
 // OwnerName is empty for a budget everyone shares. OnlyOwner reports that the budget counts only
 // what its owner spent.
 OwnerNamestring

@@ -68,6 +68,7 @@ func TestGuessEnglishAndSpanish(t *testing.T) {
 		{"Car repairs", "car"},
 		{"Gas", "fuel"},
 		{"Public transport", "transit"},
+		{"Transportation", "car"},
 		{"Travel", "travel"},
 		{"Dentist", "health"},
 		{"Pharmacy", "medicine"},

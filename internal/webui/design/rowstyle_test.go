@@ -85,7 +85,7 @@ func TestTheArrowsOfATileAreWideEnoughForAFinger(t *testing.T) {
 
 // In a wide list the buttons stand on the line of the amount.
 func TestTheMenuStandsBesideTheFigure(t *testing.T) {
-	if got := rowRules(t)(`<div[^>]*data-control="menu"[^>]*>`, "@container (min-width: 40rem)"); !strings.Contains(got, "height:1lh") {
+	if got := rowRules(t)(`<div[^>]*data-control="menu"[^>]*>`, "@container (min-width: 37rem)"); !strings.Contains(got, "height:1lh") {
 		t.Errorf("the menu has these rules in a wide list: %q", got)
 	}
 }
@@ -129,7 +129,7 @@ func TestARowWithItsFactsAbreast(t *testing.T) {
 	rules := rulesOf(t, func(ctx context.Context) h.Node {
 		return design.Rows(ctx, design.RowsOpts{Label: kit.Lit("Payments"), Abreast: true, Rows: rx.Const([]design.Row{row})})
 	})
-	const wide, abreast = "@container (min-width: 40rem)", "@container (min-width: 58rem)"
+	const wide, abreast = "@container (min-width: 37rem)", "@container (min-width: 58rem)"
 	for name, want := range map[string][3]string{
 		"the list":               {`<div[^>]*data-abreast="true"[^>]*><ul`, abreast, "repeat(5,auto)"},
 		"the buttons":            {`<div[^>]*role="group"[^>]*>`, abreast, "grid-column:var(--place);justify-self:start;grid-row:1"},
@@ -164,11 +164,27 @@ func TestTheNameKeepsItsRoomBesideABar(t *testing.T) {
 	rules := rulesOf(t, func(ctx context.Context) h.Node {
 		return design.Rows(ctx, design.RowsOpts{Label: kit.Lit("Events"), Rows: rx.Const([]design.Row{row})})
 	})
-	const wide = "@container (min-width: 40rem)"
+	const wide = "@container (min-width: 37rem)"
 	if got := rules(`<div[^>]*><ul`, wide); !strings.Contains(got, "minmax(min(12rem,26cqi),1fr)") {
 		t.Errorf("the columns of a wide list are %q, without a least width for the name", got)
 	}
 	if got := rules(`<div[^>]*>(?:<!--[^>]*-->)*<div[^>]*role="meter"`, wide); !strings.Contains(got, "min-width:8rem") {
 		t.Errorf("the bar has %q, and does not give way", got)
+	}
+}
+
+// A row with buttons and no detail line keeps the buttons on row 2 in narrow lists instead of leaving empty gaps.
+func TestActionRowWithoutDetailsUsesSecondLine(t *testing.T) {
+	row := design.Row{ID: "gifts", Title: "Gifts", Reading: "$440.00", Actions: []widgets.Action{action("give", "Make a budget", nil)}}
+	mux := router.New()
+	mux.Handle("/t", func(ctx context.Context, _ *router.Context) h.Node {
+		return design.Rows(ctx, design.RowsOpts{Label: kit.Lit("Unbudgeted"), Rows: rx.Const([]design.Row{row})})
+	})
+	page := testkit.RenderSSR(t, app.New(mux, app.WithI18n(i18n.Config{DefaultLocale: "en", Supported: []string{"en"}, Bundle: design.Bundle(copyText)})), "/t")
+	if !strings.Contains(page.HTML, `data-under-title="true"`) {
+		t.Fatalf("expected data-under-title=true on row actions without details")
+	}
+	if !strings.Contains(strings.ReplaceAll(page.CSS, " ", ""), `[data-under-title="true"]{grid-row:calc(2+var(--moved,0))}`) {
+		t.Errorf("expected data-under-title rule to place buttons on row 2")
 	}
 }

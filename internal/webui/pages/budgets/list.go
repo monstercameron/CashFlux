@@ -3,9 +3,11 @@
 package budgets
 
 import (
+	"cmp"
 	"context"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -91,8 +93,8 @@ func bars(ctx context.Context, page budgets.Page) []design.PaceBar {
 	var out []design.PaceBar
 	for _, line := range page.Budgets {
 		if group := line.Group(); group == budgets.NeedsLook || group == budgets.InOrder {
-			says, tone := reading(ctx, line)
-			out = append(out, design.PaceBar{ID: line.ID, Name: line.Name, Says: says, Tone: tone, Note: note(ctx, line), Spent: line.Spent, Limit: line.Limit, Elapsed: line.Elapsed})
+			says, tone := rowReading(ctx, line)
+			out = append(out, design.PaceBar{ID: line.ID, Name: line.Name, Sign: signOf(line), Says: says, Tone: tone, Note: note(ctx, line, page.Today), Spent: line.Spent, Limit: line.Limit, Elapsed: line.Elapsed})
 		}
 	}
 	if whole := page.Whole; whole != nil && len(out) > 1 {
@@ -112,14 +114,18 @@ func wholeBar(ctx context.Context, whole budgets.Whole) design.PaceBar {
 	case line.Left.IsZero():
 		line.Standing = budgets.UsedUp
 	}
-	says, tone := reading(ctx, line)
+	says, tone := rowReading(ctx, line)
 	return design.PaceBar{ID: wholeID, Whole: true, Name: i18n.T(ctx, "web.budgets.whole.name"), Says: says, Tone: tone,
 		Spent: whole.Spent.Amount, Limit: whole.Limit.Amount, Elapsed: whole.Elapsed}
 }
 
-// note is what the figures of a bar leave open: how often the budget starts again, unless that is
-// each month, whose spending it counts, and why it allows what it allows.
-func note(ctx context.Context, line budgets.Line) string {
+// signOf is the glyph before the name of a budget. One that counts tags has the tag, so that the names
+// line up.
+func signOf(line budgets.Line) string { return cmp.Or(line.Icon, "other") }
+
+// note is what the figures of a bar leave open, one short thought per line: how often the budget
+// starts again, whose spending it counts, and why it allows what it allows.
+func note(ctx context.Context, line budgets.Line, today time.Time) string {
 	var out []string
 	if line.Period != budgets.Monthly {
 		out = append(out, i18n.T(ctx, "web.budgets.every."+string(line.Period)))
@@ -127,16 +133,22 @@ func note(ctx context.Context, line budgets.Line) string {
 	if line.OnlyOwner {
 		out = append(out, i18n.T(ctx, "web.budgets.limit.owner", i18n.Str("name", line.OwnerName)))
 	}
-	if why := allows(ctx, line); why != "" {
+	if why := allows(ctx, line, today); why != "" {
 		out = append(out, why)
 	}
-	return strings.Join(out, ", ")
+	return strings.Join(out, "\n")
 }
 
-// allows says why a budget allows another amount than was set: "$250 less $44.80 overspent before".
-func allows(ctx context.Context, line budgets.Line) string {
+// allows says why a budget allows another amount than was set: "$450.00, less $244.80 over in November".
+// It includes the year only when it differs from today's year.
+func allows(ctx context.Context, line budgets.Line, today time.Time) string {
 	var changes []string
-	before := i18n.Str("month", design.Month(line.From.AddDate(0, -1, 0))) // only monthly budgets name it
+	prev := line.From.AddDate(0, -1, 0) // only monthly budgets name it
+	month := design.Month(prev)
+	if prev.Year() == today.Year() {
+		month = design.DateText(prev, design.MonthName)
+	}
+	before := i18n.Str("month", month)
 	add := func(key string, amount money.Money) {
 		switch {
 		case amount.IsPositive():
@@ -146,7 +158,7 @@ func allows(ctx context.Context, line budgets.Line) string {
 		default:
 			return
 		}
-		changes = append(changes, i18n.T(ctx, "web.budgets.limit."+key, i18n.Str("amount", design.AmountText(amount.Abs())), before))
+		changes = append(changes, i18n.T(ctx, "web.budgets.limit."+key, i18n.Str("amount", design.FullAmount(amount.Abs())), before))
 	}
 	carried := "carried"
 	if line.Period == budgets.Monthly {
@@ -154,7 +166,7 @@ func allows(ctx context.Context, line budgets.Line) string {
 	}
 	add(carried, line.CarriedIn)
 	add("raised", line.Raised)
-	base := i18n.Str("base", design.AmountText(line.Base))
+	base := i18n.Str("base", design.FullAmount(line.Base))
 	switch len(changes) {
 	case 0:
 		return ""
@@ -176,21 +188,21 @@ func (p *plan) others(ctx context.Context, page budgets.Page) []design.Group {
 }
 
 func budgetRow(ctx context.Context, line budgets.Line) design.Row {
-	row := design.Row{ID: line.ID, Title: line.Name, Href: panel{verb: openVerb, id: line.ID}.href()}
+	row := design.Row{ID: line.ID, Title: line.Name, Sign: signOf(line), Href: panel{verb: openVerb, id: line.ID}.href()}
 	if line.Standing == budgets.Unknown {
 		row.Detail = i18n.T(ctx, "web.budgets.row.rate", i18n.Str("currencies", strings.Join(line.Missing, ", ")))
 		return row
 	}
 	row.Detail = progress(ctx, line)
-	row.Reading, row.Tone = reading(ctx, line)
+	row.Reading, row.Tone = rowReading(ctx, line)
 	row.Meter = meter(ctx, line, row.Tone)
 	return row
 }
 
-// progress is how much of the amount is used: "$638 of $600".
+// progress is how much of the amount is used: "$638.00 of $600.00".
 func progress(ctx context.Context, line budgets.Line) string {
 	return i18n.T(ctx, "web.budgets.row.of."+string(line.Period),
-		i18n.Str("spent", design.AmountText(line.Spent)), i18n.Str("limit", design.AmountText(line.Limit)))
+		i18n.Str("spent", design.FullAmount(line.Spent)), i18n.Str("limit", design.FullAmount(line.Limit)))
 }
 
 func meter(ctx context.Context, line budgets.Line, tone design.Tone) *design.Meter {
@@ -201,8 +213,17 @@ func meter(ctx context.Context, line budgets.Line, tone design.Tone) *design.Met
 	return out
 }
 
-// reading is how a budget stands in a few words, such as "$38 over".
+// reading is how a budget stands in a sentence, such as "$38 over".
 func reading(ctx context.Context, line budgets.Line) (string, design.Tone) {
+	return readingWith(ctx, line, design.AmountText)
+}
+
+// rowReading is how a budget stands in a list or bar, with cents so amounts align and match.
+func rowReading(ctx context.Context, line budgets.Line) (string, design.Tone) {
+	return readingWith(ctx, line, design.FullAmount)
+}
+
+func readingWith(ctx context.Context, line budgets.Line, format func(money.Money) string) (string, design.Tone) {
 	key, amount, tone := "left", line.Left, design.Plain
 	switch line.Standing {
 	case budgets.OverLimit:
@@ -230,5 +251,5 @@ func reading(ctx context.Context, line budgets.Line) (string, design.Tone) {
 	case budgets.Unknown:
 		return i18n.T(ctx, "web.budgets.group.unknown"), design.Plain
 	}
-	return i18n.T(ctx, "web.budgets.row."+key, i18n.Str("amount", design.AmountText(amount))), tone
+	return i18n.T(ctx, "web.budgets.row."+key, i18n.Str("amount", format(amount))), tone
 }

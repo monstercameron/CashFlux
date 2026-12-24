@@ -6,11 +6,15 @@ package design_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
+	"github.com/monstercameron/GoWebFrameWerks/web/observers"
 
+	"github.com/monstercameron/GoWebFrameWidgets/ds"
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
@@ -54,6 +58,27 @@ func TestBeside(t *testing.T) {
 	})
 	if p := s.QueryAll("p"); len(p) != 2 || p[0].Text() != "the list" || p[1].Text() != "the reasons" {
 		t.Errorf("got %q", s.Text())
+	}
+}
+
+func TestBesideAsideFirstOrdersByWidth(t *testing.T) {
+	text := func(s string) func(context.Context) h.Node {
+		return func(context.Context) h.Node { return h.P(h.T(s)) }
+	}
+	phone := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+		return design.BesideAsideFirst(ctx, text("the list"), text("the plan"))
+	})
+	if strings.Index(phone.Text(), "the plan") > strings.Index(phone.Text(), "the list") {
+		t.Errorf("narrow should put aside first, got %q", phone.Text())
+	}
+	window := observers.NewMocks()
+	window.SetMediaQuery("(min-width: "+ds.Value("--fw-bp-split")+")", true)
+	app := webuitest.New(t)
+	wide := app.Open(t, "/t", "/t", func(ctx context.Context, _ *router.Context) h.Node {
+		return design.BesideAsideFirst(observers.WithMocks(ctx, window), text("the list"), text("the plan"))
+	}, copyText)
+	if strings.Index(wide.Text(), "the list") > strings.Index(wide.Text(), "the plan") {
+		t.Errorf("wide should put main first, got %q", wide.Text())
 	}
 }
 

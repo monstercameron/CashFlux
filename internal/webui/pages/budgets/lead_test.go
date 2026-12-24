@@ -7,6 +7,7 @@ package budgets_test
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -40,7 +41,7 @@ func TestWhyMoneyIsCountedNowhere(t *testing.T) {
 	spend(t, app.Fixture, "ben-cut", "hair", "ben", 3000)
 	s := open(t, app, api, "/budgets")
 	s.WaitFor("the reason", has(s, "Ana’s hair counts only what Ana spends"))
-	s.WaitFor("whose budget it is", has(s, "$0.00 of $60.00, only what Ana spends"))
+	s.WaitFor("whose budget it is", has(s, "$0.00 of $60.00", "Only Ana’s spending"))
 	s.Press("button", "Count everyone’s spending")
 	s.WaitFor("the message", has(s, "Ana’s hair counts what everyone spends"))
 	s.WaitFor("all of it", func() bool { return line(t, api, budgets.View{}, "cuts").Spent == usd(7500) })
@@ -55,7 +56,7 @@ func TestWhyALimitIsNotTheSetAmount(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := open(t, app, api, "/budgets")
-	s.WaitFor("the reason", has(s, "$172.00 of $650.00", "$600 plus $50 added"))
+	s.WaitFor("the reason", has(s, "$172.00 of $650.00", "$600.00, plus $50.00 added"))
 }
 
 func TestForgetWhatWasCarriedIn(t *testing.T) {
@@ -72,8 +73,15 @@ func TestForgetWhatWasCarriedIn(t *testing.T) {
 
 func TestALimitNamesTheMonthItCarriesFrom(t *testing.T) {
 	app, api := household(t)
+	kerneltest.Seed(t, app.Fixture, kernel.Transactions,
+		domain.Transaction{ID: "car-dec-25", Date: date(time.December, 10).AddDate(-1, 0, 0), CategoryID: "car", AccountID: "checking", Amount: usd(-5000)})
 	kerneltest.Seed(t, app.Fixture, kernel.Budgets,
 		domain.Budget{ID: "car", Name: "Car", CategoryID: "car", OwnerID: budgets.Shared, Period: domain.PeriodMonthly, Limit: usd(4000), Rollover: true})
-	s := open(t, app, api, "/budgets")
-	s.WaitFor("the reason", has(s, "$40 less", "overspent by the end of February 2026"))
+	s := open(t, app, api, "/budgets?month=2026-01")
+	s.WaitFor("the reason", has(s, "$40.00, less", "over in December 2025"))
+	s = open(t, app, api, "/budgets?month=2026-04")
+	s.WaitFor("same year omits year", has(s, "over in March"))
+	if strings.Contains(s.Text(), "over in March 2026") {
+		t.Errorf("same year should omit year in carry note: %s", s.Text())
+	}
 }

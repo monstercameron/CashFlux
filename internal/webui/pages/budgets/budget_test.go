@@ -65,7 +65,7 @@ func spare(t *testing.T, app *webuitest.App) {
 func TestReadABudget(t *testing.T) {
 	app, api := household(t)
 	s := open(t, app, api, "/budgets?month=2026-02&open=food")
-	s.WaitFor("the budget", has(s, "$38 over.", "$638 of $600", "Set amount", "$600.00", "Where it went", "Earlier periods", "January 2026", "$290 left", "Without a name", "Counts", "Every month"))
+	s.WaitFor("the budget", has(s, "$38 over.", "$638.00 of $600.00", "Set amount", "$600.00", "Where it went", "Earlier periods", "January 2026", "$290 left", "Without a name", "Counts", "Every month"))
 	s.WaitFor("the way to help it", func() bool { return len(s.QueryAll(`[role="dialog"]`)) == 1 })
 	inDrawer(s, "Edit")
 	s.WaitFor("its form", has(s, "Edit budget", "Counts from Feb 1 on"))

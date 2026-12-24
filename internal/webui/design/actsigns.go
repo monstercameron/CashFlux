@@ -190,7 +190,7 @@ var actSigns = []labelSign{
 		"en": {"category", "categories", "change category", "choose category", "other category"},
 		"es": {"categoría", "categorías", "cambiar categoría", "cambiar la categoría", "elegir categoría", "elegir una categoría", "otra categoría"},
 	}},
-	{sign{picture: picBank}, map[string][]string{"en": {"banks"}, "es": {"bancos"}}},
+	{sign{picture: picBank}, map[string][]string{"en": {"banks", "saving accounts"}, "es": {"bancos", "cuentas de ahorro"}}},
 	{sign{picture: picGoals}, map[string][]string{"en": {"targets"}, "es": {"objetivos"}}},
 	{sign{glyph: glyph.Chart}, map[string][]string{"en": {"compare"}, "es": {"comparar"}}},
 	{moreSign, map[string][]string{"en": {"more"}, "es": {"más"}}},

@@ -126,6 +126,8 @@ type Whole struct {
 // Line is one budget in its own period. Base + CarriedIn + Raised = Limit, and Limit - Spent = Left.
 type Line struct {
 	ID, Name, OwnerID string
+	// Icon is the glyph name of the budget's first counted category, or empty if none.
+	Icon string
 	// OwnerName is empty for a budget everyone shares. OnlyOwner reports that the budget counts only
 	// what its owner spent.
 	OwnerName   string

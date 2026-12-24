@@ -23,7 +23,7 @@ import (
 // however long the names are. In a narrow one each row has its own, so that one large amount does
 // not squeeze every name, and the details, the meter and the buttons get lines of their own.
 const (
-	wideList = "(min-width: 40rem)"
+	wideList = "(min-width: 37rem)"
 	// In a slim list, such as on a phone with large text, the title has the first line for itself. The
 	// figure and the menu go below it and move the lines after them down, so that names break between
 	// words and a figure stays whole.
@@ -222,6 +222,7 @@ var (
 	}}
 	rowActionsStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("position: relative; z-index: 1; grid-column: 2 / -1; grid-row: calc(4 + var(--moved, 0)); justify-self: end; display: var(--resting-line, flex); visibility: var(--resting, visible); flex-wrap: wrap; justify-content: end; gap: var(--fw-space-2xs); margin-block-end: calc(-1 * var(--fw-space-xs))"), wordsAtEdge,
+			css.AttrSel(`[data-under-title="true"]`, css.Decls("grid-row: calc(2 + var(--moved, 0))")),
 			css.AttrSel(`[data-compact="true"]`, css.Decls("grid-column: 5; grid-row: 1; flex-wrap: nowrap; margin-inline: var(--fw-space-sm) 0; "+onFirstLine), css.Media(ds.Coarse, css.Decls(onFirstLineTouch)), css.Container(slimList, css.Decls("grid-row: 2"))),
 			css.AttrSel(`[data-brief="true"]`, css.Decls("grid-column: 5 / -1; grid-row: calc(2 + var(--moved, 0)); flex-wrap: nowrap; margin-inline-start: var(--fw-space-sm); "+onFirstLine), css.Media(ds.Coarse, css.Decls(onFirstLineTouch))),
 			css.Container(wideList, css.Decls(wideActions),

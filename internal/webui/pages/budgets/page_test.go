@@ -12,6 +12,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/router"
+	"github.com/monstercameron/GoWebFrameWerks/web/observers"
+
+	"github.com/monstercameron/GoWebFrameWidgets/ds"
+
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
@@ -92,14 +98,14 @@ func TestBudgetsSayWhatIsLeft(t *testing.T) {
 	kerneltest.Seed(t, app.Fixture, kernel.Budgets,
 		domain.Budget{ID: "trip", Name: "Holiday", CategoryID: "car", OwnerID: budgets.Shared, Period: domain.PeriodYearly, Limit: usd(100000), Direction: domain.DirectionSave})
 	s := open(t, app, api, "/budgets")
-	s.WaitFor("this month", has(s, "You have $428 left to spend until", "Every budget is on track", "$428 left", "$172.00 of $600.00", "Saving up", "Holiday", "a year"))
+	s.WaitFor("this month", has(s, "You have $428 left to spend until", "Every budget is on track", "$428.00 left", "$172.00 of $600.00", "Saving up", "Holiday", "a year"))
 	if !strings.Contains(s.Text(), "All used") {
 		t.Errorf("a paid rent needs no look: %s", s.Text())
 	}
 	s.Press("button", "Previous month")
 	s.WaitFor("a month that is over", has(s, "February 2026 ended $38 over.", "Food ended $38 over.", "1 budget needs a look", "$638.00 of $600.00"))
 	s = open(t, app, api, "/budgets?month=2026-05")
-	s.WaitFor("a month ahead", has(s, "The plan for May 2026", "$600 planned"))
+	s.WaitFor("a month ahead", has(s, "The plan for May 2026", "$600.00 planned"))
 }
 
 func TestWithoutBudgets(t *testing.T) {
@@ -118,12 +124,56 @@ func TestWithoutBudgets(t *testing.T) {
 func TestPlanComparesWithIncome(t *testing.T) {
 	app, api := household(t)
 	s := open(t, app, api, "/budgets")
-	s.WaitFor("the plan", has(s, "$2,150 of your income is not planned yet.", "Decide what gets it", "Your plan"))
-	s.Press("button", "Your plan")
-	s.WaitFor("its parts", has(s, "$1,800.00", "$250.00", "$4,200.00"))
+	s.WaitFor("the plan", has(s, "$2,150 of your income is not planned yet.", "Decide what gets it", "Your plan", "$1,800.00", "$250.00", "$4,200.00"))
 	s.WaitFor("what no budget counts", has(s, "No budget counts this", "$107.34", "Haircuts", "Car", "Without a category"))
 	if href, _ := s.Find("link", "Sort them").Attr("href"); href != "/transactions?category=none" {
 		t.Errorf("sorting leads to %q", href)
+	}
+	// It reads from what comes in to what is left of it.
+	at := strings.Index(s.Text(), "Your plan")
+	for _, name := range []string{"Income you count on", "Budgets", "Saving", "Not planned", "Come in so far"} {
+		next := strings.Index(s.Text()[at:], name)
+		if next < 0 {
+			t.Fatalf("%q is missing or in the wrong place: %s", name, s.Text())
+		}
+		at += next + len(name)
+	}
+}
+
+func TestUnbudgetedShowsFiveAndMore(t *testing.T) {
+	app, api := household(t)
+	for i := range 5 {
+		id := fmt.Sprintf("extra-%d", i)
+		name := fmt.Sprintf("Extra %d", i)
+		kerneltest.Seed(t, app.Fixture, kernel.Categories, domain.Category{ID: id, Name: name, Kind: domain.KindExpense, CategoryClass: domain.ClassFlex})
+		spend(t, app.Fixture, "tx-"+id, id, "", int64((i+1)*100))
+	}
+	// Total unbudgeted categories: Car ($50), Haircuts ($45), Without a category ($12.34), Extra 4..0 ($5..$1) = 8 rows.
+	s := open(t, app, api, "/budgets")
+	s.WaitFor("five largest and more button", has(s, "No budget counts this", "$122.34", "Car", "Haircuts", "Show 3 more"))
+	if strings.Contains(s.Text(), "Extra 0") {
+		t.Errorf("smallest unbudgeted row should be hidden until expanded")
+	}
+	s.Press("button", "Show 3 more")
+	s.WaitFor("all rows shown", has(s, "Extra 0", "Show fewer", "$122.34"))
+}
+
+func TestPlanOrderPhoneVsWide(t *testing.T) {
+	app, api := household(t)
+	build := page.Page(api)
+	phone := open(t, app, api, "/budgets")
+	phone.WaitFor("both sections", has(phone, "Your plan", "No budget counts this"))
+	if strings.Index(phone.Text(), "Your plan") > strings.Index(phone.Text(), "No budget counts this") {
+		t.Errorf("on phone, Your plan should appear before No budget counts this")
+	}
+	window := observers.NewMocks()
+	window.SetMediaQuery("(min-width: "+ds.Value("--fw-bp-split")+")", true)
+	wide := app.Open(t, "/budgets", "/budgets", func(ctx context.Context, rc *router.Context) h.Node {
+		return build(observers.WithMocks(ctx, window), rc)
+	}, page.Copy)
+	wide.WaitFor("both sections", has(wide, "Your plan", "No budget counts this"))
+	if strings.Index(wide.Text(), "No budget counts this") > strings.Index(wide.Text(), "Your plan") {
+		t.Errorf("on wide screen, No budget counts this should be main (before Your plan aside): %s", wide.Text())
 	}
 }
 
@@ -157,8 +207,7 @@ func TestAPlanOverTheIncomeSaysSo(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := open(t, app, api, "/budgets")
-	s.Press("button", "The plan is $600 more than your income")
-	s.WaitFor("the excess", has(s, "Over your income", "$600.00"))
+	s.WaitFor("the excess", has(s, "The plan is $600 more than your income", "Over your income", "$600.00"))
 	if strings.Contains(s.Text(), "Decide what gets it") {
 		t.Error("there is nothing to give out")
 	}
@@ -290,7 +339,6 @@ func TestViewersOnlyLook(t *testing.T) {
 	app.Identity.Become(domain.RoleViewer)
 	s := open(t, app, api, "/budgets?open=saving")
 	s.WaitFor("the note", has(s, "You can look at this page, but not change it."))
-	s.Press("button", "Your plan")
 	s.WaitFor("the plan", has(s, "Income you count on"))
 	if !closed(s)() {
 		t.Error("a form opened")
@@ -310,8 +358,7 @@ func TestMissingRateIsNamed(t *testing.T) {
 		domain.Budget{ID: "ski", Name: "Skiing", CategoryID: "car", OwnerID: budgets.Shared, Period: domain.PeriodMonthly, Limit: money.New(5000, "CHF")})
 	s := open(t, app, api, "/budgets")
 	s.WaitFor("the budget without figures", has(s, "No figures", "Skiing", "Needs an exchange rate for CHF"))
-	s.Press("button", "Your plan")
-	s.WaitFor("the currency", has(s, "$250.00", "without CHF, which has no exchange rate"))
+	s.WaitFor("the currency", has(s, "$250.00", "Without CHF, which has no exchange rate"))
 	for _, claim := range []string{"Not planned", "Over your income"} {
 		if strings.Contains(s.Text(), claim) {
 			t.Errorf("the page says %q without knowing it", claim)

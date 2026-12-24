@@ -44,7 +44,7 @@ func (p *plan) everydayGroup(ctx context.Context, pool *budgets.Pool) design.Gro
 	line := budgets.Line{Standing: pool.Standing, By: pool.By, Limit: pool.Target, Spent: pool.Spent, Left: pool.Left, Percent: pool.Percent,
 		Elapsed: pool.Elapsed, Day: pool.Day, Days: pool.Days, DaysLeft: pool.DaysLeft, Period: budgets.Monthly}
 	if pool.Standing != budgets.Unknown {
-		text, tone := reading(ctx, line)
+		text, tone := rowReading(ctx, line)
 		row := design.Row{ID: "pool", Title: progress(ctx, line), Reading: text, Tone: tone, Meter: meter(ctx, line, tone)}
 		if pool.OnlyNow {
 			row.Detail = p.exception(ctx, *pool)

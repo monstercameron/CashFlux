@@ -85,7 +85,11 @@ func drawRow(ctx context.Context, o RowsOpts, item rx.Read[Row], tree rx.Getter[
 	}
 	if len(row.Actions) > 0 {
 		last := row.Actions[min(maxActions, len(row.Actions))-1]
-		buttons := h.Div(rowActionsStyle.Sheet(), bare(last), besideIt, inFactPlace(o, item), h.Data("compact", strconv.FormatBool(row.compact)), h.Data("brief", strconv.FormatBool(row.Brief)), h.Role("group"), nameText(ctx, item, "web.row.actions").Attr(ctx, "aria-label"), rowActions(ctx, item))
+		underTitle := h.Group()
+		if row.short() && !abreast && lines == 0 {
+			underTitle = h.Data("under-title", "true")
+		}
+		buttons := h.Div(rowActionsStyle.Sheet(), bare(last), besideIt, underTitle, inFactPlace(o, item), h.Data("compact", strconv.FormatBool(row.compact)), h.Data("brief", strconv.FormatBool(row.Brief)), h.Role("group"), nameText(ctx, item, "web.row.actions").Attr(ctx, "aria-label"), rowActions(ctx, item))
 		if short {
 			buttons = h.Div(shortLineStyle.Sheet(), h.Data("abreast", strconv.FormatBool(abreast)), below, buttons)
 		}

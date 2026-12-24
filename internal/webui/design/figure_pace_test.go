@@ -44,3 +44,26 @@ func TestAllBarsShareTheirColumns(t *testing.T) {
 		}
 	}
 }
+
+func TestPaceBarShowsSignAndSeparateNotes(t *testing.T) {
+	bars := []design.PaceBar{
+		{ID: "all", Whole: true, Name: "All budgets", Says: "$100.00 left", Spent: money.New(20000, "USD"), Limit: money.New(30000, "USD")},
+		{ID: "food", Name: "Groceries", Sign: "groceries", Says: "$20.00 over", Tone: design.Bad, Note: "Each week\n$100.00, less $20.00 over in November", Spent: money.New(10000, "USD"), Limit: money.New(8000, "USD")},
+	}
+	s := showpiece(t, design.ShowpieceOpts{
+		ID: "budgets", Picture: design.PacePicture(rx.Const(bars)),
+		Choose: func(string) {}, ChooseLabel: design.ShowpieceOpts{}.ChooseLabel,
+	})
+	if len(s.QueryAll(`[data-category-sign="groceries"]`)) != 1 {
+		t.Errorf("expected groceries category glyph on bar")
+	}
+	if len(s.QueryAll(`button[data-whole="false"]`)) != 1 {
+		t.Errorf("expected clickable budget bar button")
+	}
+	if len(s.QueryAll(`div[data-whole="true"]`)) != 1 || len(s.QueryAll(`button[data-whole="true"]`)) != 0 {
+		t.Errorf("All budgets must stay non-clickable")
+	}
+	if got := s.Text(); !strings.Contains(got, "Each week") || !strings.Contains(got, "$100.00, less $20.00 over in November") {
+		t.Errorf("missing separate note lines in %q", got)
+	}
+}

@@ -123,9 +123,11 @@ func (p *plan) matrix(ctx context.Context, year rx.Getter[budgets.Year]) h.Node 
 		}
 		return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
 			func(ctx context.Context) h.Node {
-				return widgets.MatrixTable(ctx, widgets.MatrixTableOpts{
-					Common: kit.Common{ID: "year"}, Label: kit.Msg("web.budgets.year.title", i18n.Str("year", yearName(now))), Rows: rows, Periods: months,
-					ActivePeriod: rx.New(shown.Format(monthLayout)), OnActivate: p.fromYear,
+				return design.FullMatrix(ctx, func(ctx context.Context) h.Node {
+					return widgets.MatrixTable(ctx, widgets.MatrixTableOpts{
+						Common: kit.Common{ID: "year"}, Label: kit.Msg("web.budgets.year.title", i18n.Str("year", yearName(now))), Rows: rows, Periods: months,
+						ActivePeriod: rx.New(shown.Format(monthLayout)), OnActivate: p.fromYear,
+					})
 				})
 			},
 			func(ctx context.Context) h.Node { return h.P(kit.Msg("web.budgets.year.help").Node(ctx)) },
@@ -181,7 +183,7 @@ func yearCell(ctx context.Context, month budgets.Month, ahead bool) widgets.Matr
 	}
 	cell := widgets.MatrixCell{Text: design.Whole(month.Spent)}
 	if month.Over {
-		cell.Tone, cell.Detail = widgets.ToneDanger, i18n.T(ctx, "web.budgets.year.over", i18n.Str("amount", design.Whole(month.By)))
+		cell.Tone, cell.Detail = widgets.ToneDanger, i18n.T(ctx, "web.budgets.row.over", i18n.Str("amount", design.Whole(month.By)))
 	}
 	return cell
 }

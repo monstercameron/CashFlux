@@ -191,6 +191,15 @@ func (p picture) line(r kernel.Reader, v budgeting.ViewBudget) (Line, error) {
 	}
 	line := p.figuresOf(v)
 	line.OwnerName = p.members[line.OwnerID]
+	if len(line.CategoryIDs) > 0 {
+		byID := make(map[string]domain.Category, len(p.figures.Categories))
+		for _, c := range p.figures.Categories {
+			byID[c.ID] = c
+		}
+		if c, ok := byID[line.CategoryIDs[0]]; ok {
+			line.Icon = categoryIconOf(c, byID)
+		}
+	}
 	p.stand(&line)
 	var err error
 	if v.Valid {

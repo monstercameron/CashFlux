@@ -34,12 +34,13 @@ type plan struct {
 	opened *design.Data[record]
 	whole  *design.Data[budgets.Year]
 	do     *design.Command
+	wide   rx.Getter[bool]
 }
 
 // Page returns the page on the budgets area.
 func Page(area budgets.API) router.PageFunc {
 	return func(ctx context.Context, rc *router.Context) h.Node {
-		p := &plan{area: area, rc: rc, kernel: design.Use(ctx).Kernel, do: design.NewCommand(ctx)}
+		p := &plan{area: area, rc: rc, kernel: design.Use(ctx).Kernel, do: design.NewCommand(ctx), wide: design.WideSplit(ctx)}
 		p.data = design.ReadBy(ctx, p.view, area.Page)
 		p.opened = design.ReadBy(ctx, p.asked, p.record)
 		p.whole = design.ReadBy(ctx, p.yearAsked, p.loadYear)

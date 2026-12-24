@@ -9,6 +9,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/css"
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
+	"github.com/monstercameron/GoWebFrameWerks/web/observers"
 
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
@@ -91,6 +92,24 @@ func Pair(ctx context.Context, parts ...func(context.Context) h.Node) h.Node {
 // or BandsPicture that is alone in its column grows with the other one.
 func Beside(ctx context.Context, main, aside func(context.Context) h.Node) h.Node {
 	return h.Div(besideStyle.Sheet(), h.Div(columnStyle.Sheet(), h.Data("column", ""), main(ctx)), h.Div(columnStyle.Sheet(), h.Data("column", ""), aside(ctx)))
+}
+
+// WideSplit reports whether the viewport is wide enough to show the page rail beside the page.
+func WideSplit(ctx context.Context) rx.Getter[bool] {
+	return observers.MatchMedia(ctx, besideRail)
+}
+
+// BesideAsideFirst puts aside next to main where the list of pages is always there, and places aside
+// before main in narrower windows so reading and tab order both match the screen.
+func BesideAsideFirst(ctx context.Context, main, aside func(context.Context) h.Node) h.Node {
+	return BesideAsideFirstWith(ctx, WideSplit(ctx), main, aside)
+}
+
+// BesideAsideFirstWith is BesideAsideFirst using a caller-owned WideSplit getter created at page top.
+func BesideAsideFirstWith(ctx context.Context, wide rx.Getter[bool], main, aside func(context.Context) h.Node) h.Node {
+	return h.IfElse(wide,
+		func(ctx context.Context) h.Node { return Beside(ctx, main, aside) },
+		func(ctx context.Context) h.Node { return Stacked(ctx, aside, main) })
 }
 
 // leadToStep moves the focus to the answer when a page of several steps shows another one, and to

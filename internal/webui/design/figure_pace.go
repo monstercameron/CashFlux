@@ -6,6 +6,7 @@ import (
 	"context"
 	"math"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/css"
@@ -22,13 +23,15 @@ import (
 // PaceBar is an amount that fills up to a limit, such as a budget.
 type PaceBar struct {
 	ID, Name string
+	// Sign is the glyph of a category, by its name, right before the name. See CategorySign.
+	Sign string
 	// Says is what is left or over: "$38.00 over".
 	Says         string
 	Tone         Tone
 	Spent, Limit money.Money
 	// Elapsed is how much of the time is over, in percent. 0 draws no mark.
 	Elapsed int
-	// Note is a quiet line after "$242.50 of $205.20", such as why the limit is not a round one.
+	// Note holds quiet lines shown under "$242.50 of $205.20", separated by newlines.
 	Note string
 	// Whole is the bar for all the others together. It is larger and cannot be pressed.
 	Whole bool
@@ -61,23 +64,41 @@ type pace struct {
 	words context.Context // the language of the frame
 }
 
-// of are the figures of a bar and its note: "$242.50 of $205.20, $250 less $44.80 from November".
+// of are the figures of a bar: "$242.50 of $205.20".
 func (p *pace) of(b PaceBar) string {
 	key := "web.picture.pace"
 	if b.Compare {
 		key = "web.picture.pace.usual"
 	}
-	text := i18n.T(p.words, key, i18n.Str("spent", FullAmount(b.Spent)), i18n.Str("limit", FullAmount(b.Limit)))
-	if b.Note != "" {
-		text += ", " + b.Note
+	return i18n.T(p.words, key, i18n.Str("spent", FullAmount(b.Spent)), i18n.Str("limit", FullAmount(b.Limit)))
+}
+
+// detail adds any extra note lines for the accessible numbers table.
+func (p *pace) detail(b PaceBar) string {
+	text := p.of(b)
+	if lines := noteLines(b.Note); len(lines) > 0 {
+		text += ", " + strings.Join(lines, ", ")
 	}
 	return text
+}
+
+func noteLines(note string) []string {
+	if note == "" {
+		return nil
+	}
+	var out []string
+	for _, line := range strings.Split(note, "\n") {
+		if trimmed := strings.TrimSpace(line); trimmed != "" {
+			out = append(out, trimmed)
+		}
+	}
+	return out
 }
 
 func (p *pace) parts(t *rx.Track) []PicturePart {
 	var out []PicturePart
 	for _, b := range p.bars(t) {
-		out = append(out, PicturePart{ID: b.ID, Name: b.Name, Value: b.Says, Note: p.of(b), Tone: b.Tone})
+		out = append(out, PicturePart{ID: b.ID, Name: b.Name, Value: b.Says, Note: p.detail(b), Tone: b.Tone})
 	}
 	return out
 }
@@ -122,16 +143,23 @@ var (
 	}}
 	paceRow = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: baseline; gap: var(--fw-space-2xs) var(--fw-space-md); width: 100%; margin: 0; padding: var(--fw-space-xs) 0; border: none; border-radius: var(--fw-radius-sm); background: none; font: inherit; line-height: var(--fw-leading-tight); text-align: start; color: inherit"),
-			css.AttrSel(`[data-whole="true"]`, css.Decls("--pace-weight: var(--fw-weight-semibold); --pace-text: var(--fw-text-lg); --pace-gap: 0.375rem; --pace-lane: 3.75rem; --pace-lane-small: 2.25rem; margin-block-end: var(--fw-space-xs)")),
-			css.AttrSel(`[type="button"]`, css.Decls("cursor: pointer"), css.Media("(hover: hover)", css.Hover(css.Decls("background: var(--fw-surface-alt)")))),
-			css.Container(wideBars, css.Decls(ofAllBars+"; align-items: center; padding-block: 0")),
+			css.AttrSel(`[data-whole="true"]`, css.Decls("--pace-weight: var(--fw-weight-semibold); --pace-text: var(--fw-text-lg); --pace-gap: 0.375rem; --pace-lane: 3.75rem; --pace-lane-small: 2.25rem; margin-block-end: var(--fw-space-xs); padding-block-end: var(--fw-space-sm); border-block-end: var(--fw-line-subtle); border-radius: 0")),
+			css.AttrSel(`[type="button"]`, css.Decls("--pace-weight: var(--fw-weight-semibold); cursor: pointer"),
+				css.Media("(hover: hover)", css.Hover(css.Decls("background: var(--fw-surface-alt); box-shadow: 0 0 0 var(--fw-space-2xs) var(--fw-surface-alt)")))),
+			css.Container(wideBars, css.Decls(ofAllBars+"; align-items: center; padding-block: var(--fw-space-xs)"),
+				css.AttrSel(`[data-whole="true"]`, css.Decls("padding-block: 0 var(--fw-space-xs)"))),
 			css.Container(slimList, css.Decls("grid-template-columns: minmax(0, 1fr)")), ds.FocusRing)
 	}}
 	paceName = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("display: grid; gap: var(--fw-space-3xs, 0.125rem); min-width: 0; overflow-wrap: anywhere"))
 	}}
+	// A name of two lines stays beside its glyph.
+	paceNamed = ds.Lazy{Build: func() css.Sheet { return css.Style(css.Decls("display: flex; align-items: start")) }}
 	paceTitle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("font-weight: var(--pace-weight, var(--fw-weight-medium)); font-size: var(--pace-text, inherit)"))
+	}}
+	paceLink = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Media("(hover: hover)", css.Hover(css.Decls("text-decoration: underline; text-underline-offset: var(--fw-size-underline-offset)"))))
 	}}
 	paceNote = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("font-size: var(--fw-text-sm); font-variant-numeric: lining-nums; color: var(--fw-muted)"))
@@ -239,9 +267,20 @@ func (p *pace) bar(ctx context.Context, s *stage, item rx.Read[PaceBar]) h.Node 
 	})
 	// Up to the limit it is ink like the others. Only what goes over it is red.
 	within := func(b PaceBar) float64 { return min(b.share(), 1) }
+	clickable := s.choose != nil && !item.Peek().Whole
+	nameClass := h.Group(paceTitle.Sheet())
+	if clickable {
+		nameClass = h.Group(paceTitle.Sheet(), paceLink.Sheet())
+	}
+	title := h.Span(nameClass, h.Data("pace-title", ""), h.Text(func(t *rx.Track) string { return item.Get(t).Name }))
+	sign := signBefore(ctx, func(t *rx.Track) string { return item.Get(t).Sign })
+	notes := h.ForSlice(func(t *rx.Track) []string { return noteLines(item.Get(t).Note) }, func(line string) string { return line }, func(a, b string) bool { return a == b },
+		func(_ context.Context, line rx.Read[string], _ rx.Read[int]) h.Node {
+			return h.Span(paceNote.Sheet(), h.Text(line.Get))
+		})
 	items := []h.Item{paceRow.Sheet(),
-		h.Span(paceName.Sheet(), h.Span(paceTitle.Sheet(), h.Text(func(t *rx.Track) string { return item.Get(t).Name })), h.T(" "),
-			h.Span(paceNote.Sheet(), h.Text(func(t *rx.Track) string { return p.of(item.Get(t)) }))), h.T(" "),
+		h.Span(paceName.Sheet(), h.Span(paceNamed.Sheet(), sign, title), h.T(" "),
+			h.Span(paceNote.Sheet(), h.Text(func(t *rx.Track) string { return p.of(item.Get(t)) })), notes), h.T(" "),
 		h.Span(paceSays.Sheet(), tone, h.Text(func(t *rx.Track) string { return item.Get(t).Says })), h.T(" "),
 		h.Span(paceLane.Sheet(), h.Aria("hidden", "true"), h.Data("lane", ""),
 			css.BindProp("--limit", place(func(PaceBar) float64 { return 1 })), css.BindProp("--share", place(within)), css.BindProp("--all", place(PaceBar.share)),
@@ -249,7 +288,7 @@ func (p *pace) bar(ctx context.Context, s *stage, item rx.Read[PaceBar]) h.Node 
 			h.Span(paceTrack.Sheet()), fills(PaceBar.share, over, torn), fills(within, tone), h.Span(paceLimit.Sheet()),
 			h.If(func(t *rx.Track) bool { e := item.Get(t).Elapsed; return e > 0 && e < 100 }, func(context.Context) h.Node { return h.Span(paceToday.Sheet()) })),
 		h.BindAttr("data-whole", func(t *rx.Track) string { return boolText(item.Get(t).Whole) })}
-	if s.choose == nil || item.Peek().Whole {
+	if !clickable {
 		return h.Div(items...)
 	}
 	id := item.Peek().ID
