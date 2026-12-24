@@ -47,18 +47,31 @@ func daysApart(a, b domain.Transaction) int {
 // near returns the pairs of a row on the left and one on the right that are alike, with at most Near
 // days between them.
 func near(left, right map[alike][]row, reason Reason) []pair {
+	type timed struct {
+		r   row
+		day time.Time
+	}
 	var out []pair
 	for key, mine := range left {
-		theirs := right[key]
-		slices.SortFunc(theirs, func(x, y row) int { return cmp.Or(dayOf(x.Transaction).Compare(dayOf(y.Transaction)), x.entry-y.entry) })
+		src := right[key]
+		if len(src) == 0 {
+			continue
+		}
+		theirs := make([]timed, len(src))
+		for i, r := range src {
+			theirs[i] = timed{r: r, day: dayOf(r.Transaction)}
+		}
+		slices.SortFunc(theirs, func(x, y timed) int { return cmp.Or(x.day.Compare(y.day), x.r.entry-y.r.entry) })
 		for _, l := range mine {
-			first, last := dayOf(l.Transaction).AddDate(0, 0, -Near), dayOf(l.Transaction).AddDate(0, 0, Near)
-			from, _ := slices.BinarySearchFunc(theirs, first, func(r row, day time.Time) int { return dayOf(r.Transaction).Compare(day) })
+			lDay := dayOf(l.Transaction)
+			first, last := lDay.AddDate(0, 0, -Near), lDay.AddDate(0, 0, Near)
+			from, _ := slices.BinarySearchFunc(theirs, first, func(r timed, day time.Time) int { return r.day.Compare(day) })
 			for _, r := range theirs[from:] {
-				if dayOf(r.Transaction).After(last) {
+				if r.day.After(last) {
 					break
 				}
-				out = append(out, pair{a: min(l.entry, r.entry), b: max(l.entry, r.entry), days: daysApart(l.Transaction, r.Transaction), reason: reason})
+				days := dateutil.DaysBetween(lDay, r.day)
+				out = append(out, pair{a: min(l.entry, r.r.entry), b: max(l.entry, r.r.entry), days: max(days, -days), reason: reason})
 			}
 		}
 	}
