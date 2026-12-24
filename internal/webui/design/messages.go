@@ -95,8 +95,13 @@ func (m *Toaster) Show(toast widgets.Toast) string {
 	return id
 }
 
-// Dismiss takes a message away by the id that Show returned.
+// Dismiss takes a message away by the id that Show returned, or by the name it was given.
 func (m *Toaster) Dismiss(id string) {
+	m.mu.Lock()
+	if up := m.up[id]; up != "" {
+		id = up
+	}
+	m.mu.Unlock()
 	m.gone(id)
 	m.Toaster.Dismiss(id)
 }

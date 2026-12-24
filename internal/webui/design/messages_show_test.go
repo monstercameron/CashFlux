@@ -6,6 +6,7 @@ package design_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -43,4 +44,7 @@ func TestAMessageThatLeavesKeepsItsID(t *testing.T) {
 	if third := show("Saved"); third == second || third == first {
 		t.Errorf("after Dismiss a message comes back as %s", third)
 	}
+	says.Dismiss("outcome")
+	s.Flush()
+	s.WaitFor("the message to go by its name", func() bool { return !strings.Contains(s.Text(), "Saved") })
 }

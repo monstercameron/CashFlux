@@ -27,9 +27,10 @@ func (p *ledger) calendar(ctx context.Context, s rx.Getter[sheet]) h.Node {
 	return design.Beside(ctx, func(ctx context.Context) h.Node { return p.month(ctx, s, sel) }, func(ctx context.Context) h.Node { return p.dayList(ctx, s, sel) })
 }
 
-// month is the calendar. The address says which month and days it shows, and follows its buttons.
-func (p *ledger) month(ctx context.Context, s rx.Getter[sheet], sel *daySelection) h.Node {
-	shown, chosen := rx.New(""), rx.New("")
+// follow returns the month and the day that the calendar stands on. The address says both, and follows the
+// buttons for another month.
+func (p *ledger) follow(ctx context.Context, s rx.Getter[sheet], sel *daySelection) (shown, chosen *rx.Signal[string]) {
+	shown, chosen = rx.New(""), rx.New("")
 	lastMonth := s(rx.Untracked()).calendar.Month.Format(monthLayout)
 	rx.WatchSync(ctx, func(t *rx.Track) {
 		month := s(t).calendar.Month.Format(time.DateOnly)
@@ -61,6 +62,12 @@ func (p *ledger) month(ctx context.Context, s rx.Getter[sheet], sel *daySelectio
 			p.turnTo(month)
 		}
 	})
+	return shown, chosen
+}
+
+// month is the calendar.
+func (p *ledger) month(ctx context.Context, s rx.Getter[sheet], sel *daySelection) h.Node {
+	shown, chosen := p.follow(ctx, s, sel)
 	now := s(rx.Untracked())
 	today, _ := a11y.ParseISO(now.Today.Format(time.DateOnly))
 	count := func(t *rx.Track, date a11y.CalendarDate) int { return sumOn(s(t).calendar.Days, date.ISO()).Count }

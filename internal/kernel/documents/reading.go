@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"net/http"
 	"slices"
 	"strconv"
 	"strings"
@@ -91,9 +90,7 @@ func mimeOf(file File) string {
 	case bytes.HasPrefix(file.Data, []byte("%PDF")):
 		return "application/pdf"
 	case file.MIME == "" && len(file.Data) > 0:
-		if kind := http.DetectContentType(file.Data); strings.HasPrefix(kind, "image/") {
-			return kind
-		}
+		return docfile.Picture(file.Data)
 	}
 	return file.MIME
 }
