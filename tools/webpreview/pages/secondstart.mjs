@@ -51,16 +51,46 @@ const url = `http://localhost:${server.address().port}`;
 // start opens the app in a new browser and says when the program was compiled and when a heading was there.
 async function start(profile, address, slower, after) {
   const context = await chromium.launchPersistentContext(profile, { channel: "chromium", viewport: { width: 1280, height: 900 } });
+  const heard = [];
   try {
     const page = context.pages()[0] ?? await context.newPage();
+    page.on("pageerror", (e) => heard.push(`pageerror: ${String(e.message ?? e).split("\n")[0]}`));
+    page.on("console", (m) => { if (m.type() === "error" || m.text().startsWith("panic:")) heard.push(`console: ${m.text().split("\n")[0].slice(0, 200)}`); });
     if (slower > 1) await (await context.newCDPSession(page)).send("Emulation.setCPUThrottlingRate", { rate: slower });
     await page.addInitScript(() => {
       const real = WebAssembly.instantiateStreaming;
       WebAssembly.instantiateStreaming = (...given) => real.apply(WebAssembly, given).then((made) => { window.compiledAt = performance.now(); return made; });
       new MutationObserver((_, seen) => { if (document.querySelector("h1")) { window.shownAt = performance.now(); seen.disconnect(); } }).observe(document, { childList: true, subtree: true });
     });
-    await page.goto(url + address, { timeout: 180000 });
-    await page.waitForFunction(() => window.shownAt, null, { timeout: 180000 });
+    try {
+      await page.goto(url + address, { timeout: 180000 });
+      await page.waitForFunction(() => window.shownAt, null, { timeout: 180000, polling: 200 });
+      // After shownAt is set, the page's main thread must still answer a roundtrip within 2 s.
+      const limit = 2000;
+      let timer;
+      const stalled = new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error(`page did not answer within ${limit} ms after shownAt`)), limit);
+      });
+      try {
+        await Promise.race([
+          page.evaluate(() => new Promise((done) => setTimeout(done, 0))),
+          stalled,
+        ]);
+      } finally {
+        clearTimeout(timer);
+      }
+    } catch (e) {
+      const state = await page.evaluate(() => ({
+        h1: document.querySelector("h1")?.textContent ?? null,
+        shownAt: window.shownAt ?? null,
+        body: (document.body?.innerText ?? "").replace(/\s+/g, " ").trim().slice(0, 160),
+      })).catch(() => null);
+      const extra = [
+        state ? `h1=${JSON.stringify(state.h1)} shownAt=${state.shownAt} body=${JSON.stringify(state.body)}` : "page unreadable",
+        ...heard,
+      ].join("; ");
+      throw new Error(`${address}: ${String(e.message ?? e).split("\n")[0]} (${extra})`);
+    }
     await after?.(page);
     return await page.evaluate(() => ({ compiled: window.compiledAt, shown: window.shownAt, heading: document.querySelector("h1").textContent }));
   } finally {
