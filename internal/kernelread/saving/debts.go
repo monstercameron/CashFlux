@@ -131,8 +131,15 @@ func (b Book) paysOff(debt domain.Account) bool {
 }
 
 // usuallyRows returns the negative transactions within the whole months of the usual month,
-// scanned once so multiple debt checks avoid repeated calendar-day conversions.
+// scanned once in work() so repeated debt checks avoid repeated calendar-day conversions.
 func (b Book) usuallyRows() []domain.Transaction {
+	if b.usualRead {
+		return b.usual
+	}
+	return b.computeUsuallyRows()
+}
+
+func (b Book) computeUsuallyRows() []domain.Transaction {
 	from, to := b.Month.Flows[0].From, b.Month.Flows[len(b.Month.Flows)-1].To
 	out := make([]domain.Transaction, 0)
 	for i := range b.netted {

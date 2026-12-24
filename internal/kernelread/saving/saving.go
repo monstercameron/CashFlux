@@ -46,6 +46,9 @@ type Book struct {
 	Left  *money.Money
 
 	netted budgeting.NettedLedger
+	// usual holds the negative transactions within the whole months of Month when Month.Known().
+	usual     []domain.Transaction
+	usualRead bool
 	// balances are those of today, and leaving is what goes out of each account by the end of the month.
 	balances, leaving map[string]money.Money
 	free              map[string]Account
@@ -89,11 +92,50 @@ func (b Book) With(goals []domain.Goal) (Book, error) {
 	return b, b.goals()
 }
 
+// WithContribution returns the book as if one non-debt goal's monthly contribution changed. It
+// reports false when the change needs a full recompute (for example a debt payoff goal, whose
+// monthly amount can affect later goals sharing the same debt, or a currency mismatch).
+func (b Book) WithContribution(goalID string, monthly money.Money) (Book, bool, error) {
+	i := slices.IndexFunc(b.Goals, func(g goalplan.Goal) bool { return g.ID == goalID })
+	if i < 0 {
+		return Book{}, false, nil
+	}
+	cur := b.Goals[i]
+	if cur.DebtID != "" || cur.Archived || !cur.Known() || (monthly.Currency != "" && monthly.Currency != cur.TargetAmount.Currency) {
+		return Book{}, false, nil
+	}
+	allIdx := slices.IndexFunc(b.All, func(g domain.Goal) bool { return g.ID == goalID })
+	if allIdx < 0 {
+		return Book{}, false, nil
+	}
+	raw := b.All[allIdx]
+	raw.MonthlyContribution = monthly
+	updated, err := goalplan.Of(raw, b.Rates, b.Today)
+	if err != nil {
+		return Book{}, false, err
+	}
+	// If the goal's reached/paused status changed (it shouldn't for MonthlyContribution alone), fall back.
+	if updated.Archived != cur.Archived || updated.Paused != cur.Paused || updated.Reached() != cur.Reached() || !updated.Known() {
+		return Book{}, false, nil
+	}
+	allCopy := slices.Clone(b.All)
+	allCopy[allIdx] = raw
+	goalsCopy := slices.Clone(b.Goals)
+	goalsCopy[i] = updated
+	b.All = allCopy
+	b.Goals = goalsCopy
+	return b, true, nil
+}
+
 func (b *Book) work(links []domain.TxnLink) error {
 	var err error
 	b.netted = budgeting.NewNettedLedger(b.Transactions, links)
 	if b.Month, err = cashflow.Typical(b.netted, b.Accounts, b.Rates, b.Today, usualMonths); err != nil {
 		return err
+	}
+	if b.Month.Known() {
+		b.usual = b.computeUsuallyRows()
+		b.usualRead = true
 	}
 	if b.leaving, err = b.going(); err != nil {
 		return err

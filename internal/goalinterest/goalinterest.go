@@ -56,6 +56,9 @@ func Yield(apy float64) (money.Rate, error) {
 // 600 is 6%, and a balance is 6% larger after a year (docs/adr/0002-money.md, rule 13). A lender's
 // rate is not one of these: it is a twelfth for each month.
 func Return(bips int) (money.Rate, error) {
+	if bips == 0 {
+		return money.NewRate(0, 1)
+	}
 	part, err := money.NewRate(int64(bips), 10_000)
 	if err != nil {
 		return money.Rate{}, err

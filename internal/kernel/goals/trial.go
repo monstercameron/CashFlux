@@ -9,8 +9,10 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/goalplan"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread/saving"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -33,8 +35,20 @@ func (s service) Trial(ctx context.Context, goalID string) (Trial, error) {
 		if err != nil {
 			return out, err
 		}
+		var plan *trialPlan
+		if g.DebtID == "" {
+			plan, err = in.newTrialPlan(g)
+			if err != nil {
+				return out, err
+			}
+		}
 		for i, amount := range amounts {
-			stop, err := in.stop(g, amount)
+			var stop Stop
+			if plan != nil {
+				stop, err = in.stopFast(g, amount, plan)
+			} else {
+				stop, err = in.stop(g, amount)
+			}
 			if err != nil {
 				return out, err
 			}
@@ -46,6 +60,187 @@ func (s service) Trial(ctx context.Context, goalID string) (Trial, error) {
 		}
 		return out, nil
 	})
+}
+
+// trialPlan holds unchanged savers and baseline months across all stops of a non-debt goal's trial.
+type trialPlan struct {
+	goalID        string
+	going         []goalplan.Goal
+	savers        []goalplan.Saver
+	saverIdx      int
+	hasSharedDebt bool
+	beforePlanned time.Time
+	beforeFinish  time.Time
+}
+
+func (in look) newTrialPlan(g goalplan.Goal) (*trialPlan, error) {
+	going, savers, err := goalplan.Savers(in.Goals, in.Rates)
+	if err != nil {
+		return nil, err
+	}
+	tp := &trialPlan{
+		goalID:        g.ID,
+		going:         going,
+		savers:        savers,
+		saverIdx:      slices.IndexFunc(going, func(o goalplan.Goal) bool { return o.ID == g.ID }),
+		hasSharedDebt: slices.ContainsFunc(savers, func(s goalplan.Saver) bool { return len(s.With) > 0 }),
+	}
+	if tp.beforePlanned, err = in.planned(g); err != nil {
+		return nil, err
+	}
+	if tp.beforeFinish, err = in.finish(g); err != nil {
+		return nil, err
+	}
+	return tp, nil
+}
+
+func (in look) stopFast(g goalplan.Goal, amount int64, tp *trialPlan) (Stop, error) {
+	out := Stop{Monthly: money.New(amount, g.TargetAmount.Currency)}
+	if amount == 0 {
+		return in.stopZeroFast(g, out, tp)
+	}
+	if g.Part != nil && amount == g.Part.Amount {
+		out.Ends = endsOf(in.ways)
+		goal, _ := in.saved(g.ID)
+		var err error
+		out.Outcome, err = in.compare(in, goal)
+		return out, err
+	}
+	book, ok, err := in.Book.WithContribution(g.ID, out.Monthly)
+	if err != nil {
+		return out, err
+	}
+	if !ok {
+		return in.stop(g, amount)
+	}
+	after, updated, updatedSaver, ready, err := in.applyFast(book, g.ID, tp)
+	if err != nil {
+		return out, err
+	}
+	if !ready {
+		goal, _ := in.saved(g.ID)
+		goal.MonthlyContribution = out.Monthly
+		out.Ends = endsOf(after.ways)
+		out.Outcome, err = in.compare(after, goal)
+		return out, err
+	}
+	out.Ends = endsOf(after.ways)
+	out.Outcome, err = in.compareFast(after, updated, updatedSaver, tp)
+	return out, err
+}
+
+func (in look) stopZeroFast(g goalplan.Goal, out Stop, tp *trialPlan) (Stop, error) {
+	out.Outcome = Outcome{Kind: Never}
+	if tp.saverIdx >= 0 && !tp.hasSharedDebt {
+		going := slices.Delete(slices.Clone(tp.going), tp.saverIdx, tp.saverIdx+1)
+		savers := slices.Delete(slices.Clone(tp.savers), tp.saverIdx, tp.saverIdx+1)
+		paths, err := goalplan.Paths(savers, in.Sharing(going))
+		if err != nil {
+			return out, err
+		}
+		out.Ends = make(map[string]time.Time, len(paths))
+		start := dateutil.MonthStart(in.Today)
+		for i, balances := range paths {
+			if balances != nil {
+				out.Ends[going[i].ID] = path{from: start, balances: balances, reached: true}.month()
+			}
+		}
+		return out, nil
+	}
+	var err error
+	out.Ends, err = in.finishes(slices.DeleteFunc(slices.Clone(in.Goals), func(o goalplan.Goal) bool { return o.ID == g.ID }))
+	return out, err
+}
+
+func (in look) applyFast(book saving.Book, goalID string, tp *trialPlan) (look, goalplan.Goal, goalplan.Saver, bool, error) {
+	after := in
+	after.Book = book
+	var err error
+	if after.gets, after.judged, err = after.Shares(); err != nil {
+		return after, goalplan.Goal{}, goalplan.Saver{}, false, err
+	}
+	if after.next, _, err = after.NextShares(); err != nil {
+		return after, goalplan.Goal{}, goalplan.Saver{}, false, err
+	}
+	updated, _ := after.Goal(goalID)
+	updatedSaver, err := updated.Saver(updated.Takes())
+	if err != nil {
+		return after, updated, updatedSaver, false, err
+	}
+	if tp.saverIdx < 0 && updated.Active() && updated.Known() && (updated.Part != nil || updated.DebtID != "") {
+		after, err = after.shared()
+		return after, updated, updatedSaver, false, err
+	}
+	going, savers := tp.going, tp.savers
+	if tp.saverIdx >= 0 {
+		going = slices.Clone(tp.going)
+		going[tp.saverIdx] = updated
+		savers = slices.Clone(tp.savers)
+		savers[tp.saverIdx] = updatedSaver
+	}
+	paths, err := goalplan.Paths(savers, after.Sharing(going))
+	if err != nil {
+		return after, updated, updatedSaver, false, err
+	}
+	start := dateutil.MonthStart(after.Today)
+	after.ways = make(map[string]path, len(paths))
+	for i, balances := range paths {
+		if balances != nil {
+			after.ways[going[i].ID] = path{from: start, balances: balances, reached: true}
+		}
+	}
+	return after, updated, updatedSaver, true, nil
+}
+
+func endsOf(ways map[string]path) map[string]time.Time {
+	out := make(map[string]time.Time, len(ways))
+	for id, way := range ways {
+		out[id] = way.month()
+	}
+	return out
+}
+
+func (in look) compareFast(after look, g goalplan.Goal, saver goalplan.Saver, tp *trialPlan) (Outcome, error) {
+	if !g.Known() || g.Archived || g.Reached() || !g.Goes() {
+		return Outcome{}, nil
+	}
+	out := Outcome{}
+	if !g.TargetDate.IsZero() {
+		out.Monthly, out.Flat = g.ByDay, g.Flat
+	}
+	if after.judged && g.Active() && g.Part != nil {
+		if over := g.Asks().Amount - after.gets[g.ID].Amount; over > 0 {
+			out.TooMuch = ptr(money.New(over, g.Part.Currency))
+		}
+	}
+	if g.Active() && out.TooMuch == nil {
+		out.Before = tp.beforeFinish
+		p, err := after.going(g)
+		if err != nil {
+			return out, err
+		}
+		out.Finish = p.month()
+	} else {
+		out.Before = tp.beforePlanned
+		balances, reached, err := goalplan.Path(saver)
+		if err != nil {
+			return out, err
+		}
+		out.Finish = path{from: g.StartsOn(after.Today), balances: balances, reached: reached}.month()
+	}
+	switch months := monthsBetween(out.Before, out.Finish); {
+	case out.Finish.IsZero():
+		out.Kind = Never
+	case out.Before.IsZero():
+		out.Kind = ReachedIn
+	case months < 0:
+		out.Kind, out.Months = Sooner, -months
+	case months > 0:
+		out.Kind, out.Months = Later, months
+	default:
+		out.Kind = Same
+	}
+	return out, nil
 }
 
 // stop tries one amount a month.
