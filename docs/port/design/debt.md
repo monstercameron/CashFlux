@@ -20,7 +20,7 @@ From `Page.Answer`. The end comes first, set large. What to do until then follow
 | `NonePlanned`: all taken out by choice | You owe **$213,480**, and none of it is in your plan. |
 | `Nothing`: nothing owed; `Unknown`: a balance is damaged | You owe **nothing**. / The balance of Sapphire Card cannot be worked out, so there is no plan. |
 
-Without any debt there is no answer; the empty view speaks. "5 debts in your plan" becomes "your 5 debts" when no debt is outside it. A debt without a payment day has "this month" instead of "by Jan 5" (`.month`). What was already paid for a due date counts, so after paying the sentence moves to the next one. "never paid off" is Bad, "nothing" Good, the rest Plain. The answer is about the saved plan, also while another one is tried. **Attention**, from `Page.Concerns`, only with `CanEdit`, holds only debts that grow. The other concerns stand on the row of their debt, with the button that settles them, so that the plan is not three notices away:
+Without any debt there is no answer; the empty view speaks. "5 debts in your plan" becomes "your 5 debts" when no debt is outside it. A debt without a payment day has "this month" instead of "by Jan 5" (`.month`), and one to pay today has "today" (`.today`). What was already paid for a due date counts, so after paying the sentence moves to the next one. "never paid off" is Bad, "nothing" Good, the rest Plain. The answer is about the saved plan, also while another one is tried. **Attention**, from `Page.Concerns`, only with `CanEdit`, holds only debts that grow. The other concerns stand on the row of their debt, with the button that settles them, so that the plan is not three notices away:
 
 | Kind | Text | Action |
 | --- | --- | --- |
