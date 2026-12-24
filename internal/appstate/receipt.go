@@ -4,14 +4,19 @@ package appstate
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/extract"
 	"github.com/monstercameron/CashFlux/internal/id"
+	"github.com/monstercameron/CashFlux/internal/importtrail"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/receiptmatch"
 	"github.com/monstercameron/CashFlux/internal/rules"
+	"github.com/monstercameron/CashFlux/internal/staging"
+	"github.com/monstercameron/CashFlux/internal/store"
 )
 
 // mapReceiptCategory resolves a receipt line to an existing category id. The
@@ -165,6 +170,158 @@ func (a *App) ImportReceipt(r extract.Receipt, accountID string, date time.Time)
 	if err := a.PutTransaction(tx); err != nil {
 		return domain.Transaction{}, err
 	}
+	a.log.Info("receipt imported", "id", tx.ID, "lines", len(splits), "total", tx.Amount.String())
+	return tx, nil
+}
+
+// ReceiptTrailKey returns a deterministic identity key for an imported receipt,
+// matching the kernel's purchase key format so duplicates are recognized (#617).
+func ReceiptTrailKey(accountID string, date time.Time, merchant string, totalMinor int64, cur string) string {
+	norm := strings.ToLower(strings.Join(strings.Fields(merchant), " "))
+	return strings.Join([]string{accountID, "receipt", norm, date.UTC().Format("2006-01-02"), strconv.FormatInt(totalMinor, 10), cur}, "\x1f")
+}
+
+// FindReceiptMatch checks whether a receipt duplicates one already imported
+// (exact trail key or same-day scanned receipt) or matches an existing bank
+// payment via receiptmatch.Match (#617).
+func (a *App) FindReceiptMatch(r extract.Receipt, accountID string, date time.Time) (exactDup bool, cands []receiptmatch.Candidate) {
+	ac, ok := a.findAccount(accountID)
+	if !ok {
+		return false, nil
+	}
+	cur := strings.ToUpper(strings.TrimSpace(ac.Currency))
+	dec := a.Settings().TwoDecimals.Decimals(cur)
+	totalMinor, err := r.TotalMinor(dec)
+	if err != nil || totalMinor <= 0 {
+		return false, nil
+	}
+	key := ReceiptTrailKey(accountID, date, r.Merchant, totalMinor, cur)
+	txns := a.Transactions()
+	exists := make(map[string]bool, len(txns))
+	for _, t := range txns {
+		exists[t.ID] = true
+	}
+	if trails, err := a.store.KVWithPrefix(staging.TrailPrefix); err == nil {
+		for _, text := range trails {
+			trail, rerr := staging.ReadTrail(text)
+			if rerr != nil {
+				continue
+			}
+			for _, e := range trail {
+				if e.Key == key && exists[e.ID] {
+					exactDup = true
+					break
+				}
+			}
+			if exactDup {
+				break
+			}
+		}
+	}
+	// Also detect receipts imported via ImportReceipt (before trail existed).
+	normMerchant := strings.ToLower(strings.Join(strings.Fields(r.Merchant), " "))
+	if !exactDup {
+		for _, t := range txns {
+			if t.Source != domain.TxnSourceScanned || !t.HasSplits() || t.AccountID != accountID {
+				continue
+			}
+			tMerch := strings.ToLower(strings.Join(strings.Fields(t.Payee), " "))
+			if tMerch == "" {
+				tMerch = strings.ToLower(strings.Join(strings.Fields(t.Desc), " "))
+			}
+			if t.Amount == money.New(-totalMinor, cur) && t.Date.UTC().Format("2006-01-02") == date.UTC().Format("2006-01-02") && tMerch == normMerchant {
+				exactDup = true
+				break
+			}
+		}
+	}
+	cands = receiptmatch.Match(money.New(totalMinor, cur), r.Merchant, date, txns, receiptmatch.DefaultWindowDays)
+	return exactDup, cands
+}
+
+// ImportReceiptDocument imports a receipt, its history record (RowsLinked=true),
+// and its trail entry (with transaction print for kernel take-back) atomically (#617, #621).
+func (a *App) ImportReceiptDocument(r extract.Receipt, accountID string, date time.Time, docID, cpID string, docRows []domain.DocumentRow) (domain.Transaction, error) {
+	if accountID == "" {
+		return domain.Transaction{}, fmt.Errorf("appstate: a receipt needs an account to import into")
+	}
+	accountCurrency, err := accountReceiptCurrency(a, accountID)
+	if err != nil {
+		return domain.Transaction{}, err
+	}
+	if err := validateReceiptCurrency(r, accountCurrency); err != nil {
+		return domain.Transaction{}, err
+	}
+	dec := a.Settings().TwoDecimals.Decimals(accountCurrency)
+	if !r.Reconciles(dec) {
+		return domain.Transaction{}, fmt.Errorf("appstate: receipt line splits do not sum to the total")
+	}
+	totalMinor, err := r.TotalMinor(dec)
+	if err != nil {
+		return domain.Transaction{}, fmt.Errorf("appstate: receipt total: %w", err)
+	}
+	negativeTotal, err := money.Neg(totalMinor)
+	if err != nil {
+		return domain.Transaction{}, fmt.Errorf("appstate: receipt total sign: %w", err)
+	}
+	cats := a.Categories()
+	userRules := a.Rules()
+	splits := make([]domain.CategorySplit, 0, len(r.Lines))
+	for _, line := range r.Lines {
+		lineMinor, lerr := line.AmountMinor(dec)
+		if lerr != nil {
+			return domain.Transaction{}, fmt.Errorf("appstate: receipt line %q: %w", line.Description, lerr)
+		}
+		negativeLine, lerr := money.Neg(lineMinor)
+		if lerr != nil {
+			return domain.Transaction{}, fmt.Errorf("appstate: receipt line %q sign: %w", line.Description, lerr)
+		}
+		splits = append(splits, domain.CategorySplit{
+			CategoryID: a.mapReceiptCategory(cats, userRules, line, r.Merchant),
+			Amount:     money.New(negativeLine, accountCurrency),
+		})
+	}
+	desc := strings.TrimSpace(r.Merchant)
+	if desc == "" {
+		desc = "Receipt"
+	}
+	tx := domain.Transaction{
+		ID: id.New(), AccountID: accountID, Date: date, Desc: desc, Payee: strings.TrimSpace(r.Merchant),
+		Amount: money.New(negativeTotal, accountCurrency), Splits: splits, Source: domain.TxnSourceScanned,
+		SourceDocID: docID,
+	}
+	if cat := singleCategory(splits); cat != "" {
+		tx.CategoryID = cat
+	}
+	if !tx.SplitsReconcile() {
+		return domain.Transaction{}, fmt.Errorf("appstate: receipt splits do not reconcile to the total")
+	}
+	doc := domain.Document{
+		ID: docID, Kind: domain.DocImage, UploadedAt: a.now(), AccountID: accountID,
+		Status: domain.DocImported, Extracted: docRows, RowCount: 1,
+		RowsLinked: true, CheckpointID: cpID,
+	}
+	var changes []store.RecordChange
+	if docID != "" {
+		trail := staging.Trail{{
+			Key:   ReceiptTrailKey(accountID, date, r.Merchant, totalMinor, accountCurrency),
+			ID:    tx.ID,
+			Print: importtrail.Print(tx),
+		}}
+		text, terr := trail.Text()
+		if terr != nil {
+			return domain.Transaction{}, terr
+		}
+		ch, cerr := importChange("appkv", staging.TrailPrefix+docID, nil, text)
+		if cerr != nil {
+			return domain.Transaction{}, cerr
+		}
+		changes = append(changes, ch)
+	}
+	if err := a.store.PutImportBatchWithChanges([]domain.Transaction{tx}, doc, changes); err != nil {
+		return domain.Transaction{}, err
+	}
+	a.fireTxnMutated()
 	a.log.Info("receipt imported", "id", tx.ID, "lines", len(splits), "total", tx.Amount.String())
 	return tx, nil
 }

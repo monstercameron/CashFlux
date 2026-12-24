@@ -433,6 +433,12 @@ func (d *unitDrawer) Get(name string) (string, error) {
 	return d.values[name], nil
 }
 
+func (d *unitDrawer) setFailSet(err error) {
+	d.mu.Lock()
+	d.failSet = err
+	d.mu.Unlock()
+}
+
 func (d *unitDrawer) Set(values map[string]string) error {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -557,7 +563,7 @@ func TestPoint7DeleteServerCopySafety(t *testing.T) {
 
 	// 7b: If saving local state fails, server delete is NOT called.
 	drawer.mu.Lock()
-	drawer.failSet = errors.New("disk full")
+	drawer.setFailSet(errors.New("disk full"))
 	drawer.mu.Unlock()
 	srv.rpcLog = nil
 	if err := s.DeleteServerCopy(ctx, "My Family"); err == nil {
@@ -569,7 +575,7 @@ func TestPoint7DeleteServerCopySafety(t *testing.T) {
 		}
 	}
 	drawer.mu.Lock()
-	drawer.failSet = nil
+	drawer.setFailSet(nil)
 	drawer.mu.Unlock()
 
 	// 7c: If server refuses v2 delete, local sync state is rolled back to enabled.

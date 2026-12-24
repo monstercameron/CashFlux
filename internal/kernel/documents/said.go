@@ -106,28 +106,7 @@ func (in *imported) say(account domain.Account, known bool, base string, units c
 // contrary returns an example amount when a card file appears to write purchases above zero: either a
 // card repayment came out negative, or most non-repayment lines in a single-amount file are positive.
 func (s said) contrary(account domain.Account, lines []statement.Line, code string, singleAmount bool) string {
-	var firstPositive string
-	positive, negative := 0, 0
-	for _, line := range lines {
-		if !line.HasAmount || line.Amount == 0 {
-			continue
-		}
-		if line.Amount < 0 {
-			if importdraft.IsLikelyCardRepayment(account, line.Text, -line.Amount) {
-				return s.plain(line.Amount, code)
-			}
-			negative++
-			continue
-		}
-		if account.Type == domain.TypeCreditCard && !importdraft.IsLikelyCardRepayment(account, line.Text, line.Amount) {
-			positive++
-			firstPositive = cmp.Or(firstPositive, s.plain(line.Amount, code))
-		}
-	}
-	if singleAmount && account.Type == domain.TypeCreditCard && positive > negative {
-		return firstPositive
-	}
-	return ""
+	return importdraft.ContraryCardSign(account, lines, code, s.units, singleAmount)
 }
 
 // table reads the lines of a file with columns, as the file and the answers say.

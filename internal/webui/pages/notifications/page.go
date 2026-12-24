@@ -27,6 +27,11 @@ const (
 	viewHistory = "history"
 )
 
+type winsState struct {
+	loaded bool
+	wins   []notifications.Win
+}
+
 type page struct {
 	area   notifications.API
 	kernel *kernel.Kernel
@@ -35,7 +40,7 @@ type page struct {
 	// seen runs apart from do, so that noting the visit never holds up a button.
 	seen *design.Command
 	data *design.Data[board]
-	wins *design.Data[[]notifications.Win]
+	wins *design.Data[winsState]
 }
 
 // Page returns the page on the notifications area.
@@ -43,8 +48,19 @@ func Page(area notifications.API) router.PageFunc {
 	return func(ctx context.Context, rc *router.Context) h.Node {
 		p := &page{
 			area: area, kernel: design.Use(ctx).Kernel, rc: rc, do: design.NewCommand(ctx), seen: design.NewCommand(ctx),
-			data: design.ReadBy(ctx, func(t *rx.Track) string { return rc.Query(t, design.MemberKey) }, reader(area)), wins: design.Read(ctx, area.Wins),
+			data: design.ReadBy(ctx, func(t *rx.Track) string { return rc.Query(t, design.MemberKey) }, reader(area)),
 		}
+		// Load wins after the alerts render so they never block the first screen on scanning the ledger.
+		p.wins = design.ReadBy(ctx, p.data.Ready, func(ctx context.Context, ready bool) (winsState, error) {
+			if !ready {
+				return winsState{}, nil
+			}
+			wins, err := area.Wins(ctx)
+			if err != nil {
+				return winsState{}, err
+			}
+			return winsState{loaded: true, wins: wins}, nil
+		})
 		p.visit(ctx)
 		return h.Fragment(
 			design.Page(ctx, design.PageOpts{
@@ -98,13 +114,13 @@ func (p *page) visit(ctx context.Context) {
 	}
 	noted := false
 	rx.WatchSync(ctx, func(t *rx.Track) {
-		wins, ready := p.wins.Get(t)
-		if noted || !p.data.Ready(t) || !ready {
+		state, _ := p.wins.Get(t)
+		if noted || !p.data.Ready(t) || !state.loaded {
 			return
 		}
 		noted = true
-		keys := make([]string, len(wins))
-		for i, win := range wins {
+		keys := make([]string, len(state.wins))
+		for i, win := range state.wins {
 			keys[i] = win.Key
 		}
 		p.seen.Run(design.RunOpts{Do: func(ctx context.Context) (kernel.Receipt, error) {

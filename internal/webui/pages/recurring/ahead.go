@@ -41,7 +41,7 @@ func (p *page) ahead(ctx context.Context, s rx.Getter[sheet]) h.Node {
 		func(ctx context.Context) h.Node {
 			return design.Stacked(ctx,
 				func(ctx context.Context) h.Node {
-					return h.If(func(t *rx.Track) bool { return len(s(t).Review.Prices) > 0 }, func(ctx context.Context) h.Node { return p.dearer(ctx, s) })
+					return h.If(func(t *rx.Track) bool { rev, _ := p.review.Get(t); return len(rev.Prices) > 0 }, func(ctx context.Context) h.Node { return p.dearer(ctx) })
 				},
 				func(ctx context.Context) h.Node { return p.eachMonth(ctx, s) },
 			)
@@ -114,8 +114,8 @@ func mark(groups *rx.Signal[map[string]bool], id string, is bool) {
 
 // dearer lists what costs more than the last time. What was cancelled and still charges stands above
 // all of it, under the answer.
-func (p *page) dearer(ctx context.Context, s rx.Getter[sheet]) h.Node {
-	prices := func(t *rx.Track) []recurring.PriceRise { return s(t).Review.Prices }
+func (p *page) dearer(ctx context.Context) h.Node {
+	prices := func(t *rx.Track) []recurring.PriceRise { rev, _ := p.review.Get(t); return rev.Prices }
 	return design.Panel(ctx, widgets.PanelOpts{Title: kit.Msg("web.recurring.dearer.title"), HeadingLevel: 2, Body: func(ctx context.Context) h.Node {
 		return h.Fragment(
 			design.Rows(ctx, design.RowsOpts{Plain: true, Label: kit.Msg("web.recurring.dearer.title"), Rows: func(t *rx.Track) []design.Row {

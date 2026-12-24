@@ -87,6 +87,9 @@ type Ask struct {
 	// everything else. The other places share the rest. One for the source does not count when the
 	// source is no place.
 	Fixed map[string]money.Money
+	// UseAvailable fills in Plan.Available when Amount is nil or not positive and Available is
+	// positive, so callers do not have to ask for Plan twice on initial load.
+	UseAvailable bool
 }
 
 // Share asks for a split to be carried out.
@@ -110,6 +113,9 @@ type Plan struct {
 	Members           []Choice
 	// Source is where the money is. It is nil when the household has no source.
 	Source *Source
+	// Sources are the accounts money can be shared out from for Ask.MemberID, the one with the
+	// most free money first.
+	Sources []Source
 	// Amount is what is shared out; nil when the Ask had none.
 	Amount *money.Money
 	// Available is what the page offers to fill in, in the currency of the source: Spendable, or

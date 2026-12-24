@@ -18,6 +18,9 @@ var budgetsRecurringKeys = Catalog{
 	"budgets.recurring.uncategorized": "Uncategorized",
 	"budgets.recurring.autopay":       "Autopay",
 	"budgets.recurring.manage":        "Manage recurring",
+	"budgets.recurring.missingRates":  "Excluded because there is no exchange rate for %s.",
+	"budgets.incompleteMissingRates":  "Some figures are incomplete (no exchange rate for %s).",
+	"budgets.incomeMissingRates":      "Budget income is incomplete (no exchange rate for %s).",
 
 	// Feedback #6: the future-period projection tile (shows only when the period
 	// control is paged into the future, so a future month is never empty).

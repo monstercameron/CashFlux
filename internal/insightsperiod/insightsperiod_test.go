@@ -27,20 +27,24 @@ func TestThisMonthRunsToTheEndOfTodayNotThisMorning(t *testing.T) {
 }
 
 func TestAPartialMonthIsComparedWithTheSamePartOfTheMonthBefore(t *testing.T) {
-	// Seventeen days of August compared with seventeen days of July, NOT with the
-	// whole of July. This is the check that stops a normal month reading as a
-	// collapse in spending.
+	// Seventeen days of August compared with the first seventeen days of July,
+	// not with the last seventeen days of July or the whole of July.
 	r := Resolve(ThisMonth, now)
-	span := r.End.Sub(r.Start)
-	priorSpan := r.PriorEnd.Sub(r.PriorStart)
-	if span != priorSpan {
-		t.Fatalf("window is %v but its comparison is %v — a partial period compared against a complete one", span, priorSpan)
+	if !r.PriorStart.Equal(day(2026, time.July, 1)) {
+		t.Fatalf("prior start = %v, want 1 July", r.PriorStart)
 	}
-	if !r.PriorEnd.Equal(r.Start) {
-		t.Fatalf("the comparison window does not end where the current one begins: %v vs %v", r.PriorEnd, r.Start)
+	if !r.PriorEnd.Equal(day(2026, time.July, 18)) {
+		t.Fatalf("prior end = %v, want 18 July", r.PriorEnd)
 	}
-	if !r.PriorStart.Equal(day(2026, time.July, 15)) {
-		t.Fatalf("prior start = %v, want 17 days before 1 August", r.PriorStart)
+	// On Dec 5, Dec 1..5 is compared with Nov 1..5 (not Nov 26..30).
+	dec := Resolve(ThisMonth, time.Date(2026, time.December, 5, 10, 0, 0, 0, time.UTC))
+	if !dec.PriorStart.Equal(day(2026, time.November, 1)) || !dec.PriorEnd.Equal(day(2026, time.November, 6)) {
+		t.Fatalf("Dec 5 prior = %v..%v, want Nov 1..Nov 6", dec.PriorStart, dec.PriorEnd)
+	}
+	// On Mar 31, the comparison is clamped to the end of February (Feb 28).
+	mar := Resolve(ThisMonth, time.Date(2026, time.March, 31, 10, 0, 0, 0, time.UTC))
+	if !mar.PriorStart.Equal(day(2026, time.February, 1)) || !mar.PriorEnd.Equal(day(2026, time.March, 1)) {
+		t.Fatalf("Mar 31 prior = %v..%v, want Feb 1..Mar 1", mar.PriorStart, mar.PriorEnd)
 	}
 }
 
@@ -73,13 +77,13 @@ func TestEveryPeriodComparesAgainstTheWindowImmediatelyBefore(t *testing.T) {
 	// calendar month even though months are unequal lengths.
 	for _, p := range All() {
 		r := Resolve(p, now)
-		if !r.PriorEnd.Equal(r.Start) {
+		if p != ThisMonth && !r.PriorEnd.Equal(r.Start) {
 			t.Errorf("%s: comparison ends at %v but the window starts at %v", p, r.PriorEnd, r.Start)
 		}
 		if r.End.Before(r.Start) || r.PriorEnd.Before(r.PriorStart) {
 			t.Errorf("%s: a window ends before it starts", p)
 		}
-		if p == LastMonth {
+		if p == LastMonth || p == ThisMonth {
 			continue
 		}
 		if got, want := r.PriorEnd.Sub(r.PriorStart), r.End.Sub(r.Start); got != want {
@@ -144,8 +148,8 @@ func TestResolvingOnTheFirstOfAMonthIsSane(t *testing.T) {
 	if !r.Start.Equal(day(2026, time.September, 1)) || !r.End.Equal(day(2026, time.September, 2)) {
 		t.Fatalf("range = %v..%v", r.Start, r.End)
 	}
-	if !r.PriorStart.Equal(day(2026, time.August, 31)) {
-		t.Fatalf("prior start = %v, want the equivalent single day before", r.PriorStart)
+	if !r.PriorStart.Equal(day(2026, time.August, 1)) || !r.PriorEnd.Equal(day(2026, time.August, 2)) {
+		t.Fatalf("prior = %v..%v, want the 1st of August", r.PriorStart, r.PriorEnd)
 	}
 }
 

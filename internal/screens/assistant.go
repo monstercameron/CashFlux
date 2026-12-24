@@ -20,6 +20,7 @@ package screens
 import (
 	"fmt"
 	"sort"
+	"strings"
 	"syscall/js"
 	"time"
 
@@ -374,31 +375,62 @@ func assistantInsightsDataPanel() ui.Node {
 
 	// ── Hero card: StatusHero + 3-node Pipeline + sliding period selector ─────
 
+	spendMissing := strings.Join(data.SpentTotal.Missing, ", ")
+	priorMissing := strings.Join(data.PriorTotal.Missing, ", ")
+	monthMerchantMissing := strings.Join(data.MonthMerchantsMissing, ", ")
+	merchantsMissing := strings.Join(data.MerchantsMissing, ", ")
+	briefText := assistantBriefLine(mtd, pace, base, anomalies)
+	if data.SpendError != nil {
+		briefText = uistate.T("assistant.spendUnavailable")
+	} else if !data.SpentTotal.Complete() {
+		briefText = uistate.T("assistant.missingRates", spendMissing)
+	}
+
 	heroTone := uiw.StatusHeroAccent
 	heroPills := []ui.Node{}
-	if delta := mtd - pace; delta != 0 {
-		arrow, pillTone, key := "▲", uiw.PillDanger, "assistant.paceAhead"
-		mag := delta
-		heroTone = uiw.StatusHeroWarn
-		if delta < 0 {
-			arrow, pillTone, key, mag = "▼", uiw.PillPositive, "assistant.paceBehind", -delta
-			heroTone = uiw.StatusHeroPositive
+	if data.SpendError == nil && data.SpentTotal.Complete() && data.PriorTotal.Complete() {
+		if delta := mtd - pace; delta != 0 {
+			arrow, pillTone, key := "▲", uiw.PillDanger, "assistant.paceAhead"
+			mag := delta
+			heroTone = uiw.StatusHeroWarn
+			if delta < 0 {
+				arrow, pillTone, key, mag = "▼", uiw.PillPositive, "assistant.paceBehind", -delta
+				heroTone = uiw.StatusHeroPositive
+			}
+			heroPills = append(heroPills, uiw.Pill(uiw.PillProps{
+				Label:  arrow + " " + uistate.T(key, fmtMoney(money.New(mag, base))),
+				Title:  uistate.T(insightsperiod.ComparisonKey(window.Period)),
+				Tone:   pillTone,
+				TestID: "ast-pace-delta",
+			}))
 		}
-		heroPills = append(heroPills, uiw.Pill(uiw.PillProps{
-			Label:  arrow + " " + uistate.T(key, fmtMoney(money.New(mag, base))),
-			Title:  uistate.T(insightsperiod.ComparisonKey(window.Period)),
-			Tone:   pillTone,
-			TestID: "ast-pace-delta",
-		}))
+	}
+
+	priorVal := fmtMoney(money.New(prev, base))
+	priorDetail := uistate.T(insightsperiod.ComparisonKey(window.Period))
+	if data.SpendError != nil || (!data.PriorTotal.Complete() && prev == 0) {
+		priorVal = uistate.T("assistant.figureUnavailable")
+	}
+	if data.SpendError == nil && !data.PriorTotal.Complete() {
+		priorDetail += " · " + uistate.T("assistant.missingRates", priorMissing)
 	}
 
 	merchantVal := uistate.T("insights1.pipelineMerchant0")
 	merchantSub := uistate.T("insights1.pipelineMerchant")
 	merchantTone := uiw.PipelineNeutral
-	if len(data.MonthMerchants) > 0 {
+	switch {
+	case data.MonthMerchantsError != nil:
+		merchantVal = uistate.T("assistant.figureUnavailable")
+	case len(data.MonthMerchants) > 0:
 		merchantVal = fmtMoney(money.New(data.MonthMerchants[0].Amount, base))
 		merchantSub = data.MonthMerchants[0].Name
+		if monthMerchantMissing != "" {
+			merchantSub += " · " + uistate.T("assistant.missingRates", monthMerchantMissing)
+		}
 		merchantTone = uiw.PipelineAccent
+	case monthMerchantMissing != "":
+		merchantVal = uistate.T("assistant.figureUnavailable")
+		merchantSub = uistate.T("assistant.missingRates", monthMerchantMissing)
 	}
 	flaggedVal := uistate.T("insights1.pipelineFlagged0")
 	flaggedNodeTone := uiw.PipelinePositive
@@ -413,8 +445,8 @@ func assistantInsightsDataPanel() ui.Node {
 		Nodes: []uiw.PipelineNode{
 			{
 				Label:  uistate.T("insights1.pipelinePrior"),
-				Value:  fmtMoney(money.New(prev, base)),
-				Detail: uistate.T(insightsperiod.ComparisonKey(window.Period)),
+				Value:  priorVal,
+				Detail: priorDetail,
 				Tone:   uiw.PipelineNeutral,
 			},
 			{
@@ -432,6 +464,11 @@ func assistantInsightsDataPanel() ui.Node {
 		},
 	})
 
+	heroValueText := fmtMoney(money.New(mtd, base))
+	if data.SpendError != nil || (!data.SpentTotal.Complete() && mtd == 0) {
+		heroValueText = uistate.T("assistant.figureUnavailable")
+	}
+
 	periodControl := ui.CreateElement(insightsPeriodPicker, insightsPeriodPickerProps{
 		Selected: string(window.Period),
 		OnPick:   func(v string) { periodAtom.Set(v) },
@@ -440,7 +477,7 @@ func assistantInsightsDataPanel() ui.Node {
 		uiw.StatusHero(uiw.StatusHeroProps{
 			Tone:     heroTone,
 			Title:    uistate.T(insightsperiod.LabelKey(window.Period)),
-			Subtitle: assistantBriefLine(mtd, pace, base, anomalies),
+			Subtitle: briefText,
 			Pills:    heroPills,
 			Action:   periodControl,
 			Meta: []ui.Node{
@@ -449,9 +486,8 @@ func assistantInsightsDataPanel() ui.Node {
 						pr.FormatDate(window.Start),
 						pr.FormatDate(window.End.AddDate(0, 0, -1)))),
 				Div(css.Class("cf-hero-figure"), Attr("data-countup", ""), Attr("data-testid", "ast-hero-value"),
-					fmtMoney(money.New(mtd, base))),
-				Span(Attr("data-testid", "ast-brief"), css.Class("sr-only"),
-					assistantBriefLine(mtd, pace, base, anomalies)),
+					heroValueText),
+				Span(Attr("data-testid", "ast-brief"), css.Class("sr-only"), briefText),
 			},
 			Footer: heroPipeline,
 			TestID: "ast-hero",
@@ -600,9 +636,14 @@ func assistantInsightsDataPanel() ui.Node {
 	// ── Merchants + pinned pair ────────────────────────────────────────────────
 
 	var merchantsBody ui.Node
-	if len(merchants) == 0 {
+	switch {
+	case data.MerchantsError != nil:
+		merchantsBody = P(css.Class("empty"), Attr("role", "status"), uistate.T("assistant.merchantsUnavailable"))
+	case len(merchants) == 0 && merchantsMissing != "":
+		merchantsBody = P(css.Class("empty"), Attr("role", "status"), uistate.T("assistant.missingRates", merchantsMissing))
+	case len(merchants) == 0:
 		merchantsBody = P(css.Class("empty"), uistate.T("assistant.merchantsEmpty"))
-	} else {
+	default:
 		ms := make([]merchantSpend, len(merchants))
 		for i, s := range merchants {
 			ms[i] = merchantSpend{Name: s.Name, Total: s.Amount, Count: s.Count}
@@ -613,14 +654,17 @@ func assistantInsightsDataPanel() ui.Node {
 				Merchant: merchant, Base: base, Rank: i + 1, OnDrill: viewMerchantTransactions,
 			}), merchant.Name))
 		}
-		merchantsBody = uiw.ExpandableList(uiw.ExpandableListProps{
-			Items:         rows,
-			Limit:         5,
-			ShowMoreLabel: insightsShowMore,
-			ShowLessLabel: uistate.T("insights1.showLess"),
-			ListClass:     "insight-list",
-			TestID:        "ast-merchants-more",
-		})
+		merchantsBody = Fragment(
+			If(merchantsMissing != "", P(css.Class("muted"), Attr("role", "status"), uistate.T("assistant.missingRates", merchantsMissing))),
+			uiw.ExpandableList(uiw.ExpandableListProps{
+				Items:         rows,
+				Limit:         5,
+				ShowMoreLabel: insightsShowMore,
+				ShowLessLabel: uistate.T("insights1.showLess"),
+				ListClass:     "insight-list",
+				TestID:        "ast-merchants-more",
+			}),
+		)
 	}
 	merchantsTile := insightsCard("sec-ast-merchants", uistate.T("insights.topMerchantsTitle"), uistate.T("insights1.merchantsSub"), nil, merchantsBody)
 
@@ -768,7 +812,10 @@ func useAssistantBriefing(app *appstate.App, sc scope.ReportScope, selected insi
 // month to their average, and a quiet note with fewer than 2 points. UI-only toggles
 // and flag verdicts reuse the cached series instead of rescanning the ledger.
 func assistantSpendTrendData(data assistantview.Trend, err error, base, accent string) ui.Node {
-	if err != nil || len(data.Flows) < 2 {
+	if err != nil {
+		return P(css.Class("empty"), Attr("role", "status"), uistate.T("assistant.spendUnavailable"))
+	}
+	if len(data.Flows) < 2 {
 		return P(css.Class("empty"), uistate.T("assistant.trendEmpty"))
 	}
 	valueLabels := make([]string, len(data.Flows))

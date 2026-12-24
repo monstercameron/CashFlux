@@ -19,6 +19,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/backup"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/prefs"
 	"github.com/monstercameron/CashFlux/internal/ui"
@@ -39,7 +40,9 @@ type settingsLeftProps struct {
 	OnBase              uic.Handler // UseEvent(func(e uic.Event){…})
 	PickedBase          string      // a main currency that is picked and not confirmed yet
 	Base                string
-	OnMethod            uic.Handler // UseEvent(func(e uic.Event){…})
+	Symbol              string
+	Units               currency.Units // decimals override for currencies kept with two decimals before v3
+	OnMethod            uic.Handler    // UseEvent(func(e uic.Event){…})
 	OnMethodSelect      func(string)
 	CurMethod           budgeting.Methodology
 	FXRows              []uic.Node
@@ -330,6 +333,9 @@ func archivedLabel(a domain.Account, base string) string {
 // Card, SettingList, Segmented, ToggleRow, and ActionButton primitives.
 func settingsAlertsPane(p settingsLeftProps) uic.Node {
 	return uic.CreateElement(notifySettings, notifySettingsProps{
+		Base:          p.Base,
+		Symbol:        p.Symbol,
+		Units:         p.Units,
 		FreshnessRows: p.FreshnessRows,
 	})
 }
@@ -343,11 +349,15 @@ func settingsAlertsPane(p settingsLeftProps) uic.Node {
 type settingsRightProps struct {
 	// Appearance
 	Pr               prefs.Prefs
+	Base             string
+	Symbol           string
+	Decimals         int
+	Units            currency.Units
 	OnAppearanceLink func()      // switches to the Appearance tab
 	OnDateStyle      uic.Handler // UseEvent
 	OnWeekStart      func(string)
-	OnPayCycleAnchor func(string) // sets PayCycleAnchor ("YYYY-MM-DD" or "")
-	OnMonthlyIncome  func(string) // sets MonthlyIncomeMinor from a major-unit string (empty = 0)
+	OnPayCycleAnchor func(string)        // sets PayCycleAnchor ("YYYY-MM-DD" or "")
+	OnMonthlyIncome  func(string) string // validates and saves MonthlyIncomeMinor; returns error text or ""
 	// OnIdleCashBenchmarkAPR: AC15's idle-cash benchmark rate (percent, e.g. "4.5").
 	OnIdleCashBenchmarkAPR uic.Handler // UseEvent
 	// AI
@@ -483,9 +493,17 @@ func settingsPreferencesPane(p settingsRightProps) uic.Node {
 	weekLabel := uistate.T(prefsWeekStartKey(p.Pr.WeekStart))
 	dateExample := prefsDateStyleExample(p.Pr.DateStyle)
 
+	base := cmp.Or(p.Base, "USD")
+	dec := p.Decimals
+	if p.Base == "" && dec == 0 {
+		dec = 2
+	}
+	if p.Units != nil {
+		dec = p.Units.Decimals(base)
+	}
 	incomeVal := uistate.T("prefs1.pipelineIncomeAuto")
 	incomeTone := ui.PipelineNeutral
-	if amt := prefsIncomeMajorSummary(p.Pr.MonthlyIncomeMinor); amt != "" {
+	if amt := prefsIncomeMajorSummary(p.Pr.MonthlyIncomeMinor, dec); amt != "" {
 		incomeVal = uistate.T("prefs1.pipelineIncomeFixed", amt)
 		incomeTone = ui.PipelineAccent
 	}
@@ -596,6 +614,9 @@ func settingsPreferencesPane(p settingsRightProps) uic.Node {
 				Action: Div(css.Class("prefs-compact-input"),
 					uic.CreateElement(monthlyIncomeInput, monthlyIncomeInputProps{
 						ValueMinor: p.Pr.MonthlyIncomeMinor,
+						Base:       base,
+						Symbol:     p.Symbol,
+						Decimals:   dec,
 						OnChange:   p.OnMonthlyIncome,
 					}),
 				),
@@ -1044,21 +1065,28 @@ func settingsDataPaneView(p settingsRightProps) uic.Node {
 		reqID := seq.Add(1)
 		cancelled := false
 		targetApp, targetKey := a, checkKey
+		var queue uistate.RenderQueue
 		go func() {
 			files := targetApp.UnavailableArtifacts()
 			if cancelled || seq.Load() != reqID {
 				return
 			}
-			missingState.Set(missingFilesCheckState{
-				key:     targetKey,
-				reqID:   reqID,
-				ready:   true,
-				missing: files,
+			queue.Post(func() {
+				if cancelled || seq.Load() != reqID {
+					return
+				}
+				missingState.Set(missingFilesCheckState{
+					key:     targetKey,
+					reqID:   reqID,
+					ready:   true,
+					missing: files,
+				})
 			})
 		}()
 		return func() {
 			cancelled = true
 			seq.Add(1)
+			queue.Close()
 		}
 	}, checkKey)
 
@@ -1114,7 +1142,7 @@ func settingsDataPaneView(p settingsRightProps) uic.Node {
 				Title:       uistate.T("data1.jsonTitle"),
 				Description: uistate.T("data1.jsonDesc"),
 				Action: Fragment(
-					ui.ActionButton(ui.ActionButtonProps{Label: uistate.T("settings.exportJSON"), OnClick: p.OnExportJSON}),
+					ui.ActionButton(ui.ActionButtonProps{Label: uistate.T("settings.exportJSON"), TestID: "settings-export", OnClick: p.OnExportJSON}),
 					ui.ActionButton(ui.ActionButtonProps{Label: uistate.T("settings.importDataset"), OnClick: p.OnImportJSON}),
 				),
 			}),
@@ -1155,6 +1183,7 @@ func settingsDataPaneView(p settingsRightProps) uic.Node {
 						Option(Value("off"), SelectedIf(loadBackupCadence() == backup.Off), uistate.T("settings.cadenceOff")),
 					),
 				}),
+				uic.CreateElement(settingsDeviceOfflineRow, struct{}{}),
 			),
 			// AC16: the estate emergency pack — a plain-language document, generated on
 			// this device, for a spouse or executor who needs to step in. Framed with care
@@ -1296,39 +1325,74 @@ func settingsAdvancedPane(p settingsRightProps, debugLog, about uic.Node) uic.No
 }
 
 // monthlyIncomeInputProps configures the monthly-income text field. ValueMinor
-// is the persisted value in minor units (0 = unset); OnChange receives the raw
-// string the user typed, which the caller converts and persists.
+// is the persisted value in minor units of Base (0 = unset); OnChange validates
+// and persists the raw string when the user leaves the field, returning an error
+// message if refused.
 type monthlyIncomeInputProps struct {
 	ValueMinor int64
-	OnChange   func(string)
+	Base       string
+	Symbol     string
+	Decimals   int
+	OnChange   func(string) string
+}
+
+type incomeFieldErr struct {
+	msg   string
+	base  string
+	minor int64
 }
 
 // monthlyIncomeInput is the "Monthly income" entry field (C22). It is its own
-// component so the OnInput hook sits at a stable position — not inside a loop.
-// The field shows a major-unit decimal (e.g. "5000.00" for 500000 cents); the
-// caller is responsible for parsing and persisting the value.
+// component so its hooks sit at a stable position — not inside a loop.
+// The field formats exact minor units using the household's base currency
+// decimals (e.g. "300000" for JPY, "5000.00" for USD, "1250.500" for KWD) and
+// commits only when the user leaves the field.
 func monthlyIncomeInput(props monthlyIncomeInputProps) uic.Node {
-	// Derive the display value: major units as a plain decimal string, or blank
-	// when unset (0) so the placeholder shows instead of a distracting "0.00".
+	base := cmp.Or(props.Base, "USD")
+	dec := props.Decimals
+	if props.Base == "" && dec == 0 {
+		dec = 2
+	}
 	displayVal := ""
 	if props.ValueMinor > 0 {
-		// USD-style: divide by 100. Use the generic 2-decimal representation for
-		// all currencies since this is a display default; exact decimal places are
-		// calibrated on the parse side where the base currency is available.
-		displayVal = strconv.FormatFloat(float64(props.ValueMinor)/100, 'f', 2, 64)
+		displayVal = prefsMinorPlain(props.ValueMinor, dec)
+	}
+	errState := uic.UseState(incomeFieldErr{})
+	curErr := errState.Get()
+	shownErr := ""
+	if curErr.msg != "" && curErr.base == base && curErr.minor == props.ValueMinor {
+		shownErr = curErr.msg
 	}
 	on := uic.UseEvent(func(v string) {
-		if props.OnChange != nil {
-			props.OnChange(v)
+		if props.OnChange == nil {
+			return
 		}
+		if errMsg := props.OnChange(v); errMsg != "" {
+			errState.Set(incomeFieldErr{msg: errMsg, base: base, minor: props.ValueMinor})
+			return
+		}
+		errState.Set(incomeFieldErr{})
 	})
-	return Input(
-		css.Class("set-input"),
-		Type("text"),
-		Attr("inputmode", "decimal"),
-		Attr("aria-label", uistate.T("settings.monthlyIncome")),
-		Attr("placeholder", uistate.T("settings.monthlyIncomePlaceholder")),
-		OnInput(on), ui.FieldValue(displayVal))
+	var symNode uic.Node = Fragment()
+	if props.Symbol != "" {
+		symNode = Span(css.Class(tw.FontXS, tw.TextDim), props.Symbol)
+	}
+	return Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap1),
+		Div(css.Class(tw.Flex, tw.ItemsCenter, tw.Gap1),
+			symNode,
+			Input(
+				css.Class("set-input"),
+				Type("text"),
+				Attr("inputmode", "decimal"),
+				Attr("data-testid", "monthly-income-input"),
+				Attr("aria-label", uistate.T("settings.monthlyIncome")),
+				Attr("placeholder", prefsZeroPlaceholder(dec)),
+				OnChange(on), ui.FieldValue(displayVal)),
+		),
+		If(shownErr != "", P(css.Class("form-err", tw.FontXS),
+			Attr("data-testid", "monthly-income-error"),
+			Attr("role", "alert"), shownErr)),
+	)
 }
 
 // lastBackupKey holds the timestamp (RFC3339) of the user's most recent JSON

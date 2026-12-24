@@ -11,6 +11,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/budgeting"
+	"github.com/monstercameron/CashFlux/internal/budgetview"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -251,7 +252,7 @@ func (builder *budgetViewBuilder) addEnvelopes(budgets []domain.Budget) {
 func (builder *budgetViewBuilder) addIncome(pr prefs.Prefs) {
 	v, in := &builder.view, builder.input
 	basis := budgeting.ViewIncomeBasis{Mode: pr.BudgetIncomeMode, PaycheckMin: pr.BudgetPaycheckMinMinor, Fixed: pr.MonthlyIncomeMinor, CategoryIDs: pr.BudgetIncomeCategoryIDs, AverageMonths: pr.BudgetIncomeAvgMonths}
-	income, err := budgeting.ResolveViewIncome(basis, in.Transactions, in.Categories, in.Period, in.Base, in.Rates)
+	income, kind, missing, err := budgetview.ResolveIncomeWithDiagnostics(basis, in.Transactions, in.Categories, in.Period, in.Base, in.Rates)
 	explicit := basis.Mode == budgeting.IncomeModeAll || basis.Mode == budgeting.IncomeModePaychecks || basis.Mode == budgeting.IncomeModeFixed || basis.Mode == budgeting.IncomeModeCategories
 	if err != nil {
 		operation := "calculate budget income"
@@ -259,7 +260,16 @@ func (builder *budgetViewBuilder) addIncome(pr prefs.Prefs) {
 			operation = "calculate selected budget income"
 		}
 		slog.Error(operation, "error", err)
-		v.Incomplete = append(v.Incomplete, uistate.T("budgets.incomplete"))
+		v.IncomeIncomplete = true
+		v.IncomeMissingRates = missing
+		switch {
+		case kind == budgetview.IncomeErrCategoriesGone:
+			v.Incomplete = append(v.Incomplete, uistate.T("budgets.incomeCategoriesGone"))
+		case kind == budgetview.IncomeErrMissingRates && len(missing) > 0:
+			v.Incomplete = append(v.Incomplete, uistate.T("budgets.incomeMissingRates", strings.Join(missing, ", ")))
+		default:
+			v.Incomplete = append(v.Incomplete, uistate.T("budgets.incomplete"))
+		}
 	}
 	v.BannerIncome = income
 }

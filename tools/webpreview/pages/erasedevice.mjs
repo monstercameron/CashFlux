@@ -36,7 +36,7 @@ if (process.env.CASHFLUX_ERASE_DIR && existsSync(process.env.CASHFLUX_ERASE_DIR)
   }
   const loader = join(go({}, "env", "GOROOT"), "lib", "wasm", "wasm_exec.js");
   served = join(work, id);
-  go({ GOOS: "", GOARCH: "" }, "run", "./tools/webrelease", "-when-closed", "-wasm", wasm, "-loader", loader, "-id", id, "-out", served);
+  go({ GOOS: "", GOARCH: "" }, "run", "./tools/webrelease", "-when-closed", "-compress=false", "-wasm", wasm, "-loader", loader, "-id", id, "-out", served);
 }
 say(`serving release from ${served}`);
 

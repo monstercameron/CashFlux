@@ -95,7 +95,9 @@ type budgetView struct {
 	TotalLimit        int64
 	TotalOver         int64
 	TotalFundSetAside int64
-	BannerIncome      int64 // monthly income (per the chosen basis) for the assign banner
+	BannerIncome       int64    // monthly income (per the chosen basis) for the assign banner
+	IncomeIncomplete   bool     // true when BannerIncome could not be calculated (e.g. missing FX rate)
+	IncomeMissingRates []string // currencies missing an exchange rate in the income window
 	// SavingsAssigned is the total monthly income assigned to savings/investments —
 	// the sum of every savings/investment account's monthly savings budget
 	// (Account.MonthlySavings), FX-converted to base minor units. Counts toward

@@ -23,7 +23,7 @@ const closeRate = 3
 
 // canPair reports whether a transaction can become a side of a transfer.
 func (b *books) canPair(t domain.Transaction) bool {
-	_, paired := b.sides.Of(t.ID)
+	_, paired := b.transferSides().Of(t.ID)
 	return !paired && !t.IsBalanceCheckpoint() && !t.Amount.IsZero()
 }
 
@@ -214,7 +214,7 @@ func (b *books) created(t domain.Transaction, pairing Pairing) (domain.Transacti
 		Desc: cmp.Or(t.Desc, transfer.DefaultDescription), Amount: money.New(booked, account.Currency), Note: t.Note,
 		Source: domain.TxnSourceManual, ExcludeFromReports: t.ExcludeFromReports}
 	out.SetOwners(t.Owners())
-	if _, taken := b.byID[out.ID]; taken || out.ID == "" {
+	if _, taken := b.txnByID(out.ID); taken || out.ID == "" {
 		return domain.Transaction{}, kernel.ErrExists
 	}
 	return out, nil

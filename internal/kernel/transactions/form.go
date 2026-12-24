@@ -104,7 +104,7 @@ func (b *books) formOf(id string) (Form, error) {
 	if err != nil {
 		return Form{}, err
 	}
-	other, paired := b.sides.Of(id)
+	other, paired := b.transferSides().Of(id)
 	if paired && b.arrives(t) && !b.arrives(other) {
 		t, other = other, t
 	}

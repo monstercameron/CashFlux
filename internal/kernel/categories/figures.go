@@ -53,6 +53,8 @@ type figures struct {
 	counts, below map[string]int
 	// uneven are the transactions whose parts do not add up to them.
 	uneven []lookback.Entry
+	// totals memoizes recursive subtree totals so deep trees are summed once.
+	totals map[string]*sum
 }
 
 // during adds up what was spent and came in from one day to another.
@@ -77,6 +79,9 @@ func (f *figures) file(kind Kind, entry lookback.Entry) error {
 	if uneven(entry) {
 		f.uneven = append(f.uneven, entry)
 	}
+	if len(entry.Lines) == 1 {
+		return f.fileSingle(kind, entry, entry.Lines[0])
+	}
 	touched := map[*sum]bool{}
 	within, under := map[string]bool{}, map[string]bool{}
 	for _, line := range entry.Lines {
@@ -95,8 +100,8 @@ func (f *figures) file(kind Kind, entry lookback.Entry) error {
 				f.own[c.ID] = into
 			}
 			within[c.ID] = true
-			for _, id := range f.above(c.ID) {
-				within[id], under[id] = true, true
+			for at := f.parent[c.ID]; at != ""; at = f.parent[at] {
+				within[at], under[at] = true, true
 			}
 		}
 		for _, to := range []*sum{into, f.sides[kind]} {
@@ -118,6 +123,39 @@ func (f *figures) file(kind Kind, entry lookback.Entry) error {
 	return nil
 }
 
+func (f *figures) fileSingle(kind Kind, entry lookback.Entry, line counted.Line) error {
+	amount, missing, err := valueOf(entry, line)
+	if err != nil {
+		return err
+	}
+	c, there := f.byID[line.CategoryID]
+	into := f.without[kind]
+	switch {
+	case there && kindOf(c) != kind:
+		into = f.elsewhere[kind]
+	case there:
+		if into = f.own[c.ID]; into == nil {
+			into = &sum{}
+			f.own[c.ID] = into
+		}
+		f.counts[c.ID]++
+		for at := f.parent[c.ID]; at != ""; at = f.parent[at] {
+			f.counts[at]++
+			f.below[at]++
+		}
+	}
+	if err := into.add(amount, missing); err != nil {
+		return err
+	}
+	into.count++
+	side := f.sides[kind]
+	if err := side.add(amount, missing); err != nil {
+		return err
+	}
+	side.count++
+	return nil
+}
+
 // valueOf returns what a line counts for: spending as an amount above zero.
 func valueOf(entry lookback.Entry, line counted.Line) (int64, map[string]bool, error) {
 	if entry.NoRate {
@@ -136,6 +174,10 @@ func valueOf(entry lookback.Entry, line counted.Line) (int64, map[string]bool, e
 // total returns what is in a category and everything in it: its own part and the totals of its
 // subcategories. Proved in formal/lean/CashFlux/Categories.lean.
 func (f *figures) total(id string) (*sum, error) {
+	if cached, ok := f.totals[id]; ok {
+		copy := *cached
+		return &copy, nil
+	}
 	out := &sum{count: f.counts[id]}
 	if own := f.own[id]; own != nil {
 		if err := out.add(own.amount, own.missing); err != nil {
@@ -151,6 +193,11 @@ func (f *figures) total(id string) (*sum, error) {
 			return nil, err
 		}
 	}
+	if f.totals == nil {
+		f.totals = map[string]*sum{}
+	}
+	stored := *out
+	f.totals[id] = &stored
 	return out, nil
 }
 
@@ -194,7 +241,11 @@ func (b *books) lookback() (*lookback.Book, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	book, err := kernelread.Lookback(b.r, b.today, lookback.Asked{})
+	links, err := kernel.List(b.r, kernel.TxnLinks)
+	if err != nil {
+		return nil, "", err
+	}
+	book, err := lookback.New(b.transactions, links, kernelread.Rates(household), b.today, lookback.Asked{})
 	return book, household.BaseCurrency, err
 }
 

@@ -15,9 +15,12 @@ import (
 
 func TestAutosaveRefusesQuarantinedData(t *testing.T) {
 	oldQuarantined, oldPending, oldHydrated := datasetQuarantined, quarantinePending, hydrationSucceeded
+	oldHadLocal, oldEnvelope := hadLocalDataset, pendingEnvelopeRaw
 	t.Cleanup(func() {
 		datasetQuarantined, quarantinePending, hydrationSucceeded = oldQuarantined, oldPending, oldHydrated
+		hadLocalDataset, pendingEnvelopeRaw = oldHadLocal, oldEnvelope
 	})
+	hadLocalDataset, pendingEnvelopeRaw = false, ""
 	datasetQuarantined, quarantinePending, hydrationSucceeded = true, false, true
 	if !autosaveBlocked() {
 		t.Fatal("autosave should be blocked while unreadable data is quarantined")

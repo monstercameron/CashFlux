@@ -238,7 +238,7 @@ func frameDataCtxAt(ctx widgetrender.RenderCtx, now time.Time) widgetengine.Data
 			return memoMonthVars(key, s, e, func() map[string]float64 {
 				data := ctx.App.EngineRecords()
 				data.Accounts, data.Transactions = ctx.ScopedAccounts, ctx.ScopedTxns
-				data.Ledger, data.Rates, data.Now = scopedLedger, ctx.Rates, now
+				data.Ledger, data.Rates, data.Now = scopedLedger, ctx.Rates, monthEndNow(now, e)
 				data.PeriodStart, data.PeriodEnd = s, e
 				return engineenv.Vars(data)
 			})
@@ -313,10 +313,49 @@ func frameValueCol(fr domain.Frame) (domain.Field, bool) {
 	return out, found
 }
 
+// monthEndNow returns the last calendar day of the month ending at exclusive
+// bound e, capped at today so past months value balances as of their own end
+// rather than today.
+func monthEndNow(now, e time.Time) time.Time {
+	if e.IsZero() {
+		return now
+	}
+	ny, nm, nd := now.Date()
+	today := time.Date(ny, nm, nd, 0, 0, 0, 0, time.UTC)
+	ey, em, ed := e.Date()
+	end := time.Date(ey, em, ed-1, 0, 0, 0, 0, time.UTC)
+	if end.After(today) {
+		return today
+	}
+	return end
+}
+
+// frameRowCurrency returns the row's own currency column when present and
+// non-empty, falling back to base.
+func frameRowCurrency(fr domain.Frame, i int, base string) string {
+	if curCol, ok := fr.Column("currency"); ok {
+		if cur := curCol.Str(i); cur != "" {
+			return cur
+		}
+	}
+	return base
+}
+
+// missingRatesNote names currencies omitted because they have no exchange rate.
+func missingRatesNote(missing []string) ui.Node {
+	if len(missing) == 0 {
+		return Fragment()
+	}
+	return P(css.Class("t-caption", tw.TextDim), uistate.T("dashboard.withoutRate", strings.Join(missing, ", ")))
+}
+
 // genericListBody renders a Frame as label/value rows.
 func genericListBody(fr domain.Frame, base string) ui.Node {
 	if fr.Rows == 0 {
-		return P(css.Class("empty t-body", tw.TextDim), uistate.T("dashboard.noDataYet"))
+		return Div(
+			P(css.Class("empty t-body", tw.TextDim), uistate.T("dashboard.noDataYet")),
+			missingRatesNote(fr.Missing),
+		)
 	}
 	labelCol, hasLabel := frameLabelCol(fr)
 	valCol, _ := frameValueCol(fr)
@@ -328,29 +367,26 @@ func genericListBody(fr domain.Frame, base string) ui.Node {
 		}
 		rows = append(rows, Div(css.Class("t-body", tw.Flex, tw.JustifyBetween, tw.Py25, tw.BorderB, tw.BorderLine70),
 			Span(css.Class(tw.TextDim), label),
-			Span(css.Class("fig", tw.FontDisplay), dataViewValue(valCol, i, base)),
+			Span(css.Class("fig", tw.FontDisplay), dataViewValue(valCol, i, frameRowCurrency(fr, i, base))),
 		))
 	}
-	return Div(css.Class("t-body"), rows)
+	return Div(css.Class("t-body"), Div(rows), missingRatesNote(fr.Missing))
 }
 
-// genericChartBody projects a Frame into an area chart (time series: a "t" column +
-// a value) or a bar chart (categorical: a label column + a value). Falls back to a
-// list when neither shape is present.
-func genericChartBody(fr domain.Frame, base string) ui.Node {
-	if fr.Rows == 0 {
-		return P(css.Class("empty t-body", tw.TextDim), uistate.T("dashboard.noDataYet"))
-	}
+// genericChartSpec builds the chartspec.Spec for a Frame. Cash-flow frames with
+// both "income" and "expense" columns plot both series; formula gaps (nil
+// entries) are omitted rather than drawn as zero.
+func genericChartSpec(fr domain.Frame, base string) (chartspec.Spec, bool) {
 	valCol, hasVal := frameValueCol(fr)
 	if !hasVal {
-		return genericListBody(fr, base)
+		return chartspec.Spec{}, false
 	}
 	div := 1.0
 	for i := 0; i < currency.Decimals(base); i++ {
 		div *= 10
 	}
-	scale := func(v float64) float64 {
-		switch valCol.Type {
+	scale := func(t domain.FieldType, v float64) float64 {
+		switch t {
 		case domain.FieldMoney:
 			return v / div
 		case domain.FieldPercent:
@@ -362,38 +398,101 @@ func genericChartBody(fr domain.Frame, base string) ui.Node {
 		return v
 	}
 	tCol, isSeries := fr.Column("t")
-	pts := make([]chartspec.Point, fr.Rows)
-	kind := chartspec.Bar
-	if isSeries {
-		kind = chartspec.Area
-		for i := 0; i < fr.Rows; i++ {
-			// .UTC(): series timestamps are UTC calendar boundaries; local-zone
-			// reconstruction shifts a month-start label to the previous month
-			// west of UTC (C339).
-			pts[i] = chartspec.Point{X: float64(i), Y: scale(valCol.Num(i)), Label: time.Unix(int64(tCol.Num(i)), 0).UTC().Format("Jan '06")}
-		}
-	} else {
-		labelCol, hasLabel := frameLabelCol(fr)
-		for i := 0; i < fr.Rows; i++ {
-			lbl := fmt.Sprintf("%d", i+1)
-			if hasLabel {
-				lbl = labelCol.Str(i)
-			}
-			pts[i] = chartspec.Point{X: float64(i), Y: scale(valCol.Num(i)), Label: lbl}
-		}
-	}
+	incCol, hasInc := fr.Column("income")
+	expCol, hasExp := fr.Column("expense")
 	yFmt := ".3~s"
 	if valCol.Type == domain.FieldMoney && currency.Symbol(base) == "$" {
 		yFmt = "$.3~s"
 	} else if valCol.Type == domain.FieldPercent {
 		yFmt = "~%"
 	}
-	spec := chartspec.Spec{
+	if isSeries && hasInc && hasExp && incCol.Type == domain.FieldMoney && expCol.Type == domain.FieldMoney {
+		incPts := make([]chartspec.Point, 0, fr.Rows)
+		expPts := make([]chartspec.Point, 0, fr.Rows)
+		for i := 0; i < fr.Rows; i++ {
+			lbl := time.Unix(int64(tCol.Num(i)), 0).UTC().Format("Jan '06")
+			if i < len(incCol.Values) && incCol.Values[i] != nil {
+				incPts = append(incPts, chartspec.Point{X: float64(i), Y: scale(incCol.Type, incCol.Num(i)), Label: lbl})
+			}
+			if i < len(expCol.Values) && expCol.Values[i] != nil {
+				expPts = append(expPts, chartspec.Point{X: float64(i), Y: scale(expCol.Type, expCol.Num(i)), Label: lbl})
+			}
+		}
+		var series []chartspec.Series
+		if len(incPts) > 0 {
+			series = append(series, chartspec.Series{Name: uistate.T("dashboard.income"), Color: "#54b884", Points: incPts})
+		}
+		if len(expPts) > 0 {
+			series = append(series, chartspec.Series{Name: uistate.T("dashboard.spending"), Color: "#d8716f", Points: expPts})
+		}
+		return chartspec.Spec{
+			Kind:   chartspec.Line,
+			Series: series,
+			Y:      chartspec.Axis{Format: yFmt},
+			Legend: len(series) > 1,
+		}, len(series) > 0
+	}
+	pts := make([]chartspec.Point, 0, fr.Rows)
+	kind := chartspec.Bar
+	if isSeries {
+		kind = chartspec.Area
+		for i := 0; i < fr.Rows; i++ {
+			if i >= len(valCol.Values) || valCol.Values[i] == nil {
+				continue
+			}
+			// .UTC(): series timestamps are UTC calendar boundaries; local-zone
+			// reconstruction shifts a month-start label to the previous month
+			// west of UTC (C339).
+			pts = append(pts, chartspec.Point{X: float64(i), Y: scale(valCol.Type, valCol.Num(i)), Label: time.Unix(int64(tCol.Num(i)), 0).UTC().Format("Jan '06")})
+		}
+	} else {
+		labelCol, hasLabel := frameLabelCol(fr)
+		for i := 0; i < fr.Rows; i++ {
+			if i >= len(valCol.Values) || valCol.Values[i] == nil {
+				continue
+			}
+			lbl := fmt.Sprintf("%d", i+1)
+			if hasLabel {
+				lbl = labelCol.Str(i)
+			}
+			pts = append(pts, chartspec.Point{X: float64(i), Y: scale(valCol.Type, valCol.Num(i)), Label: lbl})
+		}
+	}
+	return chartspec.Spec{
 		Kind:   kind,
 		Series: []chartspec.Series{{Name: uistate.T("dashboard.seriesValue"), Points: pts}},
 		Y:      chartspec.Axis{Format: yFmt},
+	}, len(pts) > 0
+}
+
+// genericChartBody projects a Frame into an area/line chart (time series: a "t"
+// column + value, or income + expense) or a bar chart (categorical: a label
+// column + a value). Falls back to a list when neither shape is present.
+func genericChartBody(fr domain.Frame, base string) ui.Node {
+	if fr.Rows == 0 {
+		return Div(
+			P(css.Class("empty t-body", tw.TextDim), uistate.T("dashboard.noDataYet")),
+			missingRatesNote(fr.Missing),
+		)
 	}
-	return uiw.Chart(uiw.ChartProps{Spec: spec, Height: "100%", Class: "trend-chart"})
+	spec, ok := genericChartSpec(fr, base)
+	if !ok {
+		if _, hasVal := frameValueCol(fr); !hasVal {
+			return genericListBody(fr, base)
+		}
+		return Div(
+			P(css.Class("empty t-body", tw.TextDim), uistate.T("dashboard.noDataYet")),
+			missingRatesNote(fr.Missing),
+		)
+	}
+	chart := uiw.Chart(uiw.ChartProps{Spec: spec, Height: "100%", Class: "trend-chart"})
+	if len(fr.Missing) == 0 {
+		return chart
+	}
+	return Div(css.Class(tw.Flex, tw.FlexCol, tw.MinH0, tw.HFull),
+		Div(css.Class(tw.Flex1, tw.MinH0), chart),
+		missingRatesNote(fr.Missing),
+	)
 }
 
 // userSpecPrefix namespaces a Studio-designed widget's id (and its dashboard-layout
@@ -521,14 +620,17 @@ func renderBlockDataView(spec domain.WidgetSpec, ctx widgetrender.RenderCtx, sty
 	for i := 0; i < n; i++ {
 		rows = append(rows, Div(css.Class("t-body", tw.Flex, tw.JustifyBetween),
 			Span(css.Class(tw.TextDim), labelCol.Str(i)),
-			Span(css.Class("fig", tw.FontDisplay), dataViewValue(valCol, i, ctx.Base)),
+			Span(css.Class("fig", tw.FontDisplay), dataViewValue(valCol, i, frameRowCurrency(fr, i, ctx.Base))),
 		))
 	}
-	return Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap1), Style(style), rows)
+	return Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap1), Style(style), Div(rows), missingRatesNote(fr.Missing))
 }
 
 // dataViewValue formats a frame cell for a data-view row by column type.
 func dataViewValue(f domain.Field, i int, base string) string {
+	if i < 0 || i >= len(f.Values) || f.Values[i] == nil {
+		return "—"
+	}
 	switch f.Type {
 	case domain.FieldMoney:
 		return fmtMoney(money.New(f.Int64(i), base))

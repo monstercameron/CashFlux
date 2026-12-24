@@ -23,7 +23,11 @@ import (
 func cloudTestFixture(t *testing.T, node uic.Node) *render.Fixture {
 	t.Helper()
 	f := render.New(t)
-	t.Cleanup(f.Cleanup)
+	t.Cleanup(func() {
+		f.Render(Body())
+		f.Stabilize()
+		f.Cleanup()
+	})
 	f.Render(Body(ID("cloud-test-body"), node))
 	f.Stabilize()
 	return f

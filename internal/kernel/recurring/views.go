@@ -25,6 +25,8 @@ type View struct {
 	// Search looks at names, companies, categories and accounts.
 	Search string
 	Kind   Kind
+	// SkipReview leaves Review empty so a page can render immediately and load Review separately.
+	SkipReview bool
 }
 
 // NoBudget is the View.BudgetID of what no budget counts.

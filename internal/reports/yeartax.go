@@ -3,6 +3,8 @@
 package reports
 
 import (
+	"errors"
+	"slices"
 	"sort"
 	"time"
 
@@ -34,6 +36,8 @@ type YearTaxSummary struct {
 	TotalIncome  int64
 	TotalExpense int64
 	NetIncome    int64 // TotalIncome - TotalExpense
+	// Missing names currencies left out because they have no exchange rate.
+	Missing []string
 }
 
 // YearTax rolls every income and expense transaction dated in [start, end) up by
@@ -46,20 +50,67 @@ type YearTaxSummary struct {
 func YearTax(txns []domain.Transaction, year int, start, end time.Time, rates currency.Rates) (YearTaxSummary, error) {
 	income := map[string]int64{}
 	expense := map[string]int64{}
+	var missing map[string]bool
+	noteMissing := func(code string) {
+		if missing == nil {
+			missing = map[string]bool{}
+		}
+		missing[code] = true
+	}
 	for _, t := range txns {
-		if !dateutil.InRange(t.Date, start, end) {
+		if !t.CountsInReports() || !dateutil.InRange(t.Date, start, end) {
 			continue
 		}
 		switch {
 		case t.IsIncome():
+			if t.HasSplits() {
+				for _, s := range t.Splits {
+					conv, err := rates.Convert(s.Amount, rates.Base)
+					if err != nil {
+						if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {
+							noteMissing(s.Amount.Currency)
+							continue
+						}
+						return YearTaxSummary{}, err
+					}
+					income[s.CategoryID] += conv.Amount
+				}
+				continue
+			}
 			conv, err := rates.Convert(t.Amount, rates.Base)
 			if err != nil {
+				if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {
+					noteMissing(t.Amount.Currency)
+					continue
+				}
 				return YearTaxSummary{}, err
 			}
 			income[t.CategoryID] += conv.Abs().Amount
 		case t.IsExpense():
+			if t.HasSplits() {
+				for _, s := range t.Splits {
+					conv, err := rates.Convert(s.Amount, rates.Base)
+					if err != nil {
+						if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {
+							noteMissing(s.Amount.Currency)
+							continue
+						}
+						return YearTaxSummary{}, err
+					}
+					neg, err := conv.NegChecked()
+					if err != nil {
+						return YearTaxSummary{}, err
+					}
+					expense[s.CategoryID] += neg.Amount
+				}
+				continue
+			}
 			conv, err := rates.Convert(t.Amount, rates.Base)
 			if err != nil {
+				if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {
+					noteMissing(t.Amount.Currency)
+					continue
+				}
 				return YearTaxSummary{}, err
 			}
 			expense[t.CategoryID] += conv.Abs().Amount
@@ -75,6 +126,13 @@ func YearTax(txns []domain.Transaction, year int, start, end time.Time, rates cu
 	}
 
 	sum := YearTaxSummary{Year: year, Rows: make([]YearTaxRow, 0, len(ids))}
+	if len(missing) > 0 {
+		sum.Missing = make([]string, 0, len(missing))
+		for code := range missing {
+			sum.Missing = append(sum.Missing, code)
+		}
+		slices.Sort(sum.Missing)
+	}
 	for id := range ids {
 		row := YearTaxRow{CategoryID: id, Income: income[id], Expense: expense[id]}
 		row.Net = row.Income - row.Expense

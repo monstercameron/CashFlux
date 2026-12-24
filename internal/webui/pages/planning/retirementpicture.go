@@ -23,10 +23,12 @@ func savings(value rx.Getter[planning.Retirement], control func(context.Context)
 		return design.Showpiece(ctx, design.ShowpieceOpts{
 			ID: "savings", Title: kit.Fn(func(t *rx.Track) string { return savingsTitle(ctx, value(t)) }), Control: control,
 			Picture: design.LinePicture(design.LineOpts{
-				Whole:    true,
-				Line:     func(t *rx.Track) []design.DayAmount { return firstDay(value(t).Years) },
-				Expected: func(t *rx.Track) []design.DayAmount { return laterDays(value(t).Years) },
-				Mark:     func(t *rx.Track) *design.LineMark { return stopMark(ctx, value(t)) },
+				Whole:     true,
+				Line:      func(t *rx.Track) []design.DayAmount { return firstDay(value(t).Years) },
+				Expected:  func(t *rx.Track) []design.DayAmount { return laterDays(value(t).Years) },
+				Range:     func(t *rx.Track) []design.DayRange { return likelyDays(value(t)) },
+				RangeName: kit.Msg("web.planning.old.likely"),
+				Mark:      func(t *rx.Track) *design.LineMark { return stopMark(ctx, value(t)) },
 				Other: func(t *rx.Track) []design.DayAmount {
 					if lower := value(t).Lower; lower != nil {
 						return days(lower.Years)
@@ -55,11 +57,26 @@ func growing(ctx context.Context, rate *int) string {
 	return msg(ctx, "old.at", i18n.Str("percent", design.Percent(*rate)))
 }
 
-func savingsNote(v planning.Retirement) []design.Sentence {
-	if v.Lower == nil || v.Used.Return == nil {
-		return []design.Sentence{say("old.chart")}
+func likelyDays(v planning.Retirement) []design.DayRange {
+	if len(v.Likely) == 0 || len(v.Likely) != len(v.Years) {
+		return nil
 	}
-	return []design.Sentence{say("old.between", design.Word("low", design.Percent(v.Lower.Return)), design.Word("percent", design.Percent(*v.Used.Return))), say("old.chart")}
+	out := make([]design.DayRange, len(v.Likely))
+	for i, r := range v.Likely {
+		out[i] = design.DayRange{Day: v.Years[i].Day, From: r.From, To: r.To}
+	}
+	return out
+}
+
+func savingsNote(v planning.Retirement) []design.Sentence {
+	var out []design.Sentence
+	if v.Lower != nil && v.Used.Return != nil {
+		out = append(out, say("old.between", design.Word("low", design.Percent(v.Lower.Return)), design.Word("percent", design.Percent(*v.Used.Return))))
+	}
+	if len(v.Likely) > 0 && len(v.Likely) == len(v.Years) {
+		out = append(out, say("old.likely.note"))
+	}
+	return append(out, say("old.chart"))
 }
 
 // savingsTitle says whether the savings become what it takes, with the amount that is marked on the line.

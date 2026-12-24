@@ -5,6 +5,7 @@ package prefs
 import (
 	"encoding/json"
 	"maps"
+	"slices"
 	"strings"
 )
 
@@ -20,6 +21,12 @@ var choices = []string{"serverMode", "connectionSegment", "backendDisabled", aiO
 
 // aiOff is the field that turns the AI service off.
 const aiOff = "aiDisabled"
+
+// Credentials returns the JSON field names that connect this device to a server.
+func Credentials() []string { return slices.Clone(credentials) }
+
+// Choices returns the JSON field names for this device's server and AI choices.
+func Choices() []string { return slices.Clone(choices) }
 
 // HasConnection reports whether saved preferences lead to a server, or cannot be read, so that they may.
 func HasConnection(saved string) bool {

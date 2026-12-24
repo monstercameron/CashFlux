@@ -31,10 +31,19 @@ func TestResolveAccountScope(t *testing.T) {
 		t.Fatalf("a2 scope = (%+v, %d txns), want 1 acct + 2 txns", gotA, len(gotT))
 	}
 
-	// Deleted / unknown account degrades gracefully to full slices.
+	// Deleted / unknown account never falls back to the whole household.
 	gotA, gotT = ResolveAccountScope(accts, txns, "missing")
-	if len(gotA) != 2 || len(gotT) != 3 {
-		t.Fatalf("unknown scope = (%d, %d), want fallback (2, 3)", len(gotA), len(gotT))
+	if len(gotA) != 0 || len(gotT) != 0 {
+		t.Fatalf("unknown scope = (%d, %d), want (0, 0)", len(gotA), len(gotT))
+	}
+	if AccountScopeMissing(accts, "") {
+		t.Error("empty scope should not be missing")
+	}
+	if AccountScopeMissing(accts, "a2") {
+		t.Error("existing account should not be missing")
+	}
+	if !AccountScopeMissing(accts, "missing") {
+		t.Error("unknown account should be reported missing")
 	}
 }
 
@@ -61,6 +70,17 @@ func TestResolvePeriod(t *testing.T) {
 			t.Errorf("ResolvePeriod(%q) = (%s, %s, %q), want (%s, %s, %q)",
 				tc.override, s.Format("2006-01-02"), e.Format("2006-01-02"), lbl, tc.wantStart, tc.wantEnd, tc.wantLabel)
 		}
+	}
+
+	// West of UTC: period bounds must still be midnight UTC so a Dec 1 salary
+	// is in December and a Jan 1 salary is excluded from December.
+	ny := time.FixedZone("EST", -5*60*60)
+	nowNY := time.Date(2026, time.December, 15, 20, 0, 0, 0, ny)
+	dec1 := time.Date(2026, time.December, 1, 0, 0, 0, 0, time.UTC)
+	jan1 := time.Date(2027, time.January, 1, 0, 0, 0, 0, time.UTC)
+	s, e, _ := ResolvePeriod(nowNY, gStart, gEnd, "Oct 2026", PeriodThisMonth)
+	if !s.Equal(dec1) || !e.Equal(jan1) || s.Location() != time.UTC || e.Location() != time.UTC {
+		t.Errorf("ResolvePeriod west of UTC = (%v, %v), want midnight UTC [%v, %v)", s, e, dec1, jan1)
 	}
 }
 

@@ -80,11 +80,32 @@ func TestBuildPartitionsAndDoesNotMutate(t *testing.T) {
 	if !reflect.DeepEqual(got.Excluded, []string{"Unnamed bill", "alpha", "zeta"}) {
 		t.Fatalf("excluded=%v", got.Excluded)
 	}
+	if !reflect.DeepEqual(got.MissingCurrencies, []string{"ZZZ"}) || len(got.ExcludedBills) != 3 || got.ExcludedBills[0].Amount != money.New(-500, "ZZZ") || !got.ExcludedBills[0].MissingRate {
+		t.Fatalf("excluded bills=%+v missing=%v", got.ExcludedBills, got.MissingCurrencies)
+	}
 	if len(got.Unbudgeted) != 1 || got.Unbudgeted[0].CategoryName != "Food" || got.Unbudgeted[0].LimitMajor != "6.00" || !got.Unbudgeted[0].CanBudget {
 		t.Fatalf("category=%+v", got.Unbudgeted)
 	}
 	if !reflect.DeepEqual(recs, before) {
 		t.Fatal("input mutated")
+	}
+}
+
+func TestBuildRoundsOnceFromYearlySum533(t *testing.T) {
+	in := Input{
+		BaseCurrency: "USD",
+		Recurring: []domain.Recurring{
+			bill("q1", -2000, "USD", domain.CadenceQuarterly),
+			bill("q2", -2000, "USD", domain.CadenceQuarterly),
+			bill("q3", -2000, "USD", domain.CadenceQuarterly),
+		},
+	}
+	got, err := Build(in, "Uncategorized", "Unnamed")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.TotalMonthly.Amount != 2000 || got.UnbudgetedMonthly.Amount != 2000 {
+		t.Fatalf("three $20/quarter = %+v, want 2000 ($240/yr / 12)", got.TotalMonthly)
 	}
 }
 

@@ -115,7 +115,7 @@ func (p *page) readOnly(ctx context.Context, loaded record) h.Node {
 func (p *page) drawerTitle(ctx context.Context) kit.Text {
 	return kit.Fn(func(t *rx.Track) string {
 		loaded, _ := p.opened.Get(t)
-		s, _ := p.data.Get(t)
+		rev, _ := p.review.Get(t)
 		switch at := loaded.panel; {
 		case at.adds():
 			return i18n.T(ctx, "web.recurring.form.new")
@@ -128,11 +128,11 @@ func (p *page) drawerTitle(ctx context.Context) kit.Text {
 		case at == panel{openVerb, dayID}:
 			return p.dayTitle(ctx)
 		case at.verb == foundVerb:
-			if found := s.found(at.id); found != nil {
+			if found := foundIn(rev, at.id); found != nil {
 				return found.Name
 			}
 		case at.verb == priceVerb:
-			if rise := s.rise(at.id); rise != nil {
+			if rise := riseIn(rev, at.id); rise != nil {
 				return rise.Name
 			}
 		case loaded.detail.Name != "":

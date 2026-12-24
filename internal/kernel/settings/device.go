@@ -135,6 +135,8 @@ const (
 	CopyConflict CopyWhy = "conflict" // this device's side of a sync conflict
 	CopyServer   CopyWhy = "server"   // the server's side
 	CopyJoined   CopyWhy = "joined"   // a household from the server took the place of the sample
+	CopySync     CopyWhy = "sync"     // before the first combination of changes from another device of a day
+	CopyReplaced CopyWhy = "replaced" // before an incoming whole copy removed or turned back entries
 	// CopyDebts was made before debts got the sign every other account has, and CopyLateDebts before
 	// entries that came later from another device got it.
 	CopyDebts     CopyWhy = "debts"

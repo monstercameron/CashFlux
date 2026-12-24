@@ -15,6 +15,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/kernelread/made"
 	"github.com/monstercameron/CashFlux/internal/lookback"
+	"github.com/monstercameron/CashFlux/internal/tiles"
 )
 
 // moment is the household at one moment, for one reading or command. Every tile, figure and formula of
@@ -33,9 +34,14 @@ type moment struct {
 	rates    currency.Rates
 	decimals int
 
-	source *figures.Source // nil before somebody asks for a figure
-	worked map[figures.Window]*figures.Household
-	used   map[string][]Use // filled in by uses
+	source   *figures.Source // nil before somebody asks for a figure
+	worked   map[figures.Window]*figures.Household
+	used     map[string][]Use // filled in by uses
+	allLines *lookback.Book
+	acctMap  map[string]domain.Account
+	files    map[string]domain.Artifact
+	firstDay time.Time
+	hasFirst bool
 }
 
 func read(r kernel.Reader, now time.Time, memberID string) (*moment, error) {
@@ -64,6 +70,135 @@ func read(r kernel.Reader, now time.Time, memberID string) (*moment, error) {
 		m.own[figure.Name] = figure
 	}
 	return m, nil
+}
+
+// readTile loads only what a single saved tile needs. Transaction lists and flow charts skip
+// ReadDebts, goal plans, bill schedules, and figure descriptions.
+func readTile(r kernel.Reader, now time.Time, memberID, tileID string) (*moment, error) {
+	m := &moment{r: r, now: now, today: dateutil.CalendarDayUTC(now), memberID: memberID, worked: map[figures.Window]*figures.Household{}}
+	if memberID != "" {
+		if _, err := kernel.Require(r, kernel.Members, memberID); err != nil {
+			return nil, err
+		}
+	}
+	var err error
+	if m.made, err = made.Read(r); err != nil {
+		return nil, err
+	}
+	if _, damaged := m.made.UnreadTile(tileID); damaged {
+		return m, nil
+	}
+	if stored, ok := m.made.Tile(tileID); ok {
+		draft := fromTile(stored)
+		if lightTile(draft) {
+			if m.records, err = readLightRecords(r); err != nil {
+				return nil, err
+			}
+			m.rates = m.records.Data.Rates
+			m.decimals = m.rates.TwoDecimals.Decimals(m.rates.Base)
+			return m, nil
+		}
+		if exprs := flowExprs(draft); len(exprs) > 0 {
+			records, flowOnly, err := kernelread.FlowRecords(r, now, exprs...)
+			if err != nil {
+				return nil, err
+			}
+			if flowOnly {
+				m.records = records
+				m.rates = m.records.Data.Rates
+				m.decimals = m.rates.TwoDecimals.Decimals(m.rates.Base)
+				m.builtIn = figures.Described(m.records.Data)
+				return m, nil
+			}
+		}
+	}
+	if m.records, err = kernelread.Records(r, now); err != nil {
+		return nil, err
+	}
+	m.rates = m.records.Data.Rates
+	m.decimals = m.rates.TwoDecimals.Decimals(m.rates.Base)
+	m.builtIn = figures.Described(m.records.Data)
+	own, err := kernelread.OwnFigures(r, m.builtIn)
+	if err != nil {
+		return nil, err
+	}
+	m.own = make(map[string]kernelread.OwnFigure, len(own))
+	for _, figure := range own {
+		m.own[figure.Name] = figure
+	}
+	return m, nil
+}
+
+// flowExprs returns all formula expressions evaluated by a Figure or OfFigure-chart tile, or nil
+// for any other tile kind. Used to check whether kernelread.FlowRecords suffices.
+func flowExprs(d Draft) []string {
+	switch d.Kind {
+	case Figure:
+		if len(d.Lines) == 0 {
+			return nil
+		}
+		out := make([]string, 0, len(d.Lines)*2)
+		for _, line := range d.Lines {
+			if line.Formula == "" {
+				return nil
+			}
+			out = append(out, line.Formula)
+			if line.Target != "" {
+				out = append(out, line.Target)
+			}
+			if line.Below != "" {
+				for _, p := range tiles.Pieces(line.Below) {
+					if p.Formula {
+						out = append(out, p.Text)
+					}
+				}
+			}
+		}
+		return out
+	case Chart:
+		if d.Chart.Over == OfFigure && d.Chart.Formula != "" {
+			return []string{d.Chart.Formula}
+		}
+	}
+	return nil
+}
+
+// lightTile reports whether a tile only reads transactions, accounts, categories, members, links,
+// and rates — never formulas, debts, budgets, goals, or bills.
+func lightTile(d Draft) bool {
+	switch d.Kind {
+	case Records:
+		return d.List.Of == Transactions
+	case Chart:
+		switch d.Chart.Over {
+		case Flow, Spending, Income, Left, Shares:
+			return true
+		}
+	}
+	return false
+}
+
+func readLightRecords(r kernel.Reader) (figures.Records, error) {
+	var out figures.Records
+	household, err := kernel.Settings(r)
+	if err != nil {
+		return out, err
+	}
+	out.Data.Rates = kernelread.Rates(household)
+	if out.Data.Accounts, err = kernel.List(r, kernel.Accounts); err != nil {
+		return out, err
+	}
+	if out.Data.Transactions, err = kernel.List(r, kernel.Transactions); err != nil {
+		return out, err
+	}
+	if out.Data.Categories, err = kernel.List(r, kernel.Categories); err != nil {
+		return out, err
+	}
+	if out.Data.Members, err = kernel.List(r, kernel.Members); err != nil {
+		return out, err
+	}
+	out.Links, err = kernel.List(r, kernel.TxnLinks)
+	return out, err
 }
 
 // figures returns every figure over a stretch of time. A balance is the one at its end, or today's when
@@ -120,12 +255,16 @@ func (m *moment) period(t Time, view View) lookback.Period {
 
 // firstEntry is the day of the oldest transaction, or today.
 func (m *moment) firstEntry() time.Time {
+	if m.hasFirst {
+		return m.firstDay
+	}
 	first := m.today
 	for _, one := range m.records.Data.Transactions {
 		if day := dateutil.CalendarDayUTC(one.Date); day.Before(first) {
 			first = day
 		}
 	}
+	m.firstDay, m.hasFirst = first, true
 	return first
 }
 
@@ -175,10 +314,14 @@ func (w whose) transaction(t domain.Transaction, accounts map[string]domain.Acco
 }
 
 func (m *moment) accounts() map[string]domain.Account {
+	if m.acctMap != nil {
+		return m.acctMap
+	}
 	out := make(map[string]domain.Account, len(m.records.Data.Accounts))
 	for _, account := range m.records.Data.Accounts {
 		out[account.ID] = account
 	}
+	m.acctMap = out
 	return out
 }
 
@@ -193,7 +336,15 @@ func (m *moment) categoryName(id string) string {
 
 // lines returns the household's transactions with what each counts for, limited to some of them.
 func (m *moment) lines(asked lookback.Asked) (*lookback.Book, error) {
-	return lookback.New(m.records.Data.Transactions, m.records.Links, m.rates, m.today, asked)
+	unbounded := asked.Account == nil && asked.Line == nil && asked.From.IsZero() && asked.To.IsZero()
+	if unbounded && m.allLines != nil {
+		return m.allLines, nil
+	}
+	book, err := lookback.New(m.records.Data.Transactions, m.records.Links, m.rates, m.today, asked)
+	if err == nil && unbounded {
+		m.allLines = book
+	}
+	return book, err
 }
 
 // inView limits a question to the accounts of whom somebody is looking at.

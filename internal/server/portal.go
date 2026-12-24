@@ -7,6 +7,8 @@ package server
 import (
 	"net/http"
 	"time"
+
+	"github.com/monstercameron/CashFlux/internal/cloudoffer"
 )
 
 // portalHandler serves the customer self-service portal SPA from cfg.PortalDir
@@ -48,8 +50,9 @@ type MeUsageToday struct {
 }
 
 type MeBillingConfig struct {
-	Enabled          bool     `json:"enabled"`
-	PaymentProviders []string `json:"paymentProviders,omitempty"`
+	Enabled          bool             `json:"enabled"`
+	PaymentProviders []string         `json:"paymentProviders,omitempty"`
+	Offer            *cloudoffer.Wire `json:"offer,omitempty"`
 }
 
 // handleMe serves GET /v1/me — the authenticated user's own account snapshot for
@@ -70,6 +73,7 @@ func handleMe(cfg Config, store *Store) http.HandlerFunc {
 			Billing: MeBillingConfig{
 				Enabled:          cfg.Billing,
 				PaymentProviders: cfg.ConfiguredPaymentProviders(),
+				Offer:            cfg.AdvertisedCloudOffer(),
 			},
 		}
 		now := time.Now().UTC()

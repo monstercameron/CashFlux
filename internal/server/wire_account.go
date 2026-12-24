@@ -56,13 +56,16 @@ func wireBillingCheckoutHandler(store *Store, billing *billingServer) func(conte
 			return backendrpc.CreateCheckoutSessionResponse{}, err
 		}
 		user, _ := AuthUserFromContext(ctx)
+		if berr := billing.checkShownOffer(req.Offer); berr != nil {
+			return backendrpc.CreateCheckoutSessionResponse{}, wireBillingError(berr)
+		}
 		provider, trialDays, berr := billing.prepareCheckout(ctx, user.ID, req.Provider, req.Plan, true)
 		if berr != nil {
 			return backendrpc.CreateCheckoutSessionResponse{}, wireBillingError(berr)
 		}
 		route := "/_fw/rpc/" + accountrpc.ProcBillingCreateCheckoutSession
 		key := strings.TrimSpace(rpc.RequestHeader(ctx, accountrpc.IdempotencyKeyHeader))
-		requestHash := billingRequestHash("checkout", user.ID, provider.Name(), req.Plan)
+		requestHash := billingCheckoutRequestHash(user.ID, provider.Name(), req.Plan, req.Offer)
 		if raw, replayed, rerr := lookupWireIdempotency(store, user.ID, route, key, requestHash); rerr != nil {
 			return backendrpc.CreateCheckoutSessionResponse{}, rerr
 		} else if replayed {

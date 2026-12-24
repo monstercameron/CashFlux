@@ -821,6 +821,36 @@ func TestListing(t *testing.T) {
 	}
 }
 
+// Regression test for #857: newly uploaded files with lexicographically larger
+// IDs must still appear first in the default newest-first listing.
+func TestListingPlacesNewestFirstRegardlessOfID(t *testing.T) {
+	f, _, api := start(t)
+	base := time.Date(2026, time.April, 1, 12, 0, 0, 0, time.UTC)
+	for i := range 25 {
+		kerneltest.Seed(t, f, kernel.Artifacts, domain.Artifact{
+			ID:        "art-" + string(rune('a'+i/26)) + string(rune('a'+i%26)),
+			Name:      "older.png",
+			Kind:      "image",
+			Bytes:     []byte{1},
+			CreatedAt: base.Add(time.Duration(i) * time.Minute),
+		})
+	}
+	kerneltest.Seed(t, f, kernel.Artifacts, domain.Artifact{
+		ID:        "ffff-newest",
+		Name:      "erase-first-workspace.png",
+		Kind:      "image",
+		Bytes:     []byte{1},
+		CreatedAt: base.Add(24 * time.Hour),
+	})
+	got := page(t, api, artifacts.View{})
+	if len(got.IDs) == 0 || got.IDs[0] != "ffff-newest" {
+		t.Fatalf("first ID = %v, want ffff-newest first", got.IDs)
+	}
+	if len(got.Groups) == 0 || len(got.Groups[0].Rows) == 0 || got.Groups[0].Rows[0].ID != "ffff-newest" {
+		t.Fatalf("first visible row = %+v, want ffff-newest", got.Groups)
+	}
+}
+
 // A payment can name a file that is gone, or none. Neither is a file.
 func TestNoFiles(t *testing.T) {
 	f, _, api := start(t)
@@ -870,4 +900,17 @@ func TestSpace(t *testing.T) {
 	if got := page(t, api, artifacts.View{}); got.Space.Allowed != 0 {
 		t.Errorf("got %+v", got.Space)
 	}
+}
+
+func TestFileSkipsRereadForCheckedPicture(t *testing.T) {
+	_, files, api := start(t)
+	add(t, api, "pic", "receipt.png", "image/png", pngText)
+	page(t, api, artifacts.View{})
+
+	files.Fail("Get", errors.New("unexpected reread"))
+	got := file(t, api, "pic")
+	if got.State != artifacts.Here || got.Bytes != int64(len(pngText)) {
+		t.Fatalf("got state=%v bytes=%d, want Here %d", got.State, got.Bytes, len(pngText))
+	}
+	files.Fail("Get", nil)
 }

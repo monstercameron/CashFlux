@@ -74,6 +74,82 @@ func TestLimitsInACurrencyWithoutCents(t *testing.T) {
 	}
 }
 
+func TestLimitsInACurrencyWithThreeDecimals(t *testing.T) {
+	f, api, _ := household(t)
+	f.Store.Write(t, "settings", "app", stored.Settings{BaseCurrency: "KWD"})
+	if limit := *alertOf(t, api, settings.AlertLarge).Limit; limit != money.New(500000, "KWD") {
+		t.Errorf("the standard is %v, want 500000 KWD", limit)
+	}
+	// A legacy limit saved as cents (500 * 100 = 50000 -> KD 50.000) shows what it was likely meant to be (KD 500.000).
+	f.Store.Write(t, "settingskv", "cashflux:notify:ruleconfig", `{"enabled":{},"thresholds":{"default-large":50000}}`)
+	rule := alertOf(t, api, settings.AlertLarge)
+	if *rule.Limit != money.New(50000, "KWD") || rule.Doubt == nil || *rule.Doubt != money.New(500000, "KWD") {
+		t.Errorf("got %v, doubt %v", rule.Limit, rule.Doubt)
+	}
+	// Saving 12.345 KWD stores 12345 fils with no doubt, and undo restores the prior state.
+	edit := editOf(rule)
+	kwd := money.New(12345, "KWD")
+	edit.Limit = &kwd
+	receipt, err := api.SetAlert(t.Context(), edit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := alertOf(t, api, settings.AlertLarge); got.Doubt != nil || *got.Limit != kwd {
+		t.Errorf("saved kwd limit: got %v (doubt %v), want %v", got.Limit, got.Doubt, kwd)
+	}
+	if _, err := f.Undo(t.Context(), receipt); err != nil {
+		t.Fatal(err)
+	}
+	if got := alertOf(t, api, settings.AlertLarge); got.Doubt == nil || *got.Limit != money.New(50000, "KWD") {
+		t.Errorf("after undo: got %v (doubt %v)", got.Limit, got.Doubt)
+	}
+}
+
+func TestChangingBaseCurrencyWithIncomeAndAlertLimits(t *testing.T) {
+	f, api, _ := household(t)
+	// Seed a USD large alert limit of $500.00 (50000) and household monthly income is $4,000.00 (400000).
+	f.Store.Write(t, "settingskv", "cashflux:notify:ruleconfig", `{"enabled":{},"thresholds":{"default-large":50000},"limitIn":{"default-large":"USD"}}`)
+	if _, err := api.SetRate(t.Context(), settings.RateEdit{RateDraft: settings.RateDraft{Code: "JPY", Worth: "0.01", Day: today}, Stamp: rateOf(t, api, "JPY").Stamp}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := api.SetRate(t.Context(), settings.RateEdit{RateDraft: settings.RateDraft{Code: "KWD", Worth: "3.25", Day: today}}); err != nil {
+		t.Fatal(err)
+	}
+
+	// USD -> JPY.
+	draft := settings.BaseDraft{Code: "JPY"}
+	change, err := api.PreviewBase(t.Context(), draft)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := api.SetBase(t.Context(), draft, change.Stamp); err != nil {
+		t.Fatal(err)
+	}
+	if got := alertOf(t, api, settings.AlertLarge); got.Doubt != nil || *got.Limit != money.New(50000, "JPY") {
+		t.Errorf("after USD->JPY: got %v (doubt %v), want 50000 JPY", got.Limit, got.Doubt)
+	}
+
+	// JPY -> KWD.
+	draft = settings.BaseDraft{Code: "KWD"}
+	change, err = api.PreviewBase(t.Context(), draft)
+	if err != nil {
+		t.Fatal(err)
+	}
+	receipt, err := api.SetBase(t.Context(), draft, change.Stamp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := alertOf(t, api, settings.AlertLarge); got.Doubt != nil || *got.Limit != money.New(153846, "KWD") {
+		t.Errorf("after JPY->KWD: got %v (doubt %v), want 153846 KWD", got.Limit, got.Doubt)
+	}
+	if _, err := f.Undo(t.Context(), receipt); err != nil {
+		t.Fatal(err)
+	}
+	if got := alertOf(t, api, settings.AlertLarge); got.Doubt != nil || *got.Limit != money.New(50000, "JPY") {
+		t.Errorf("after undo KWD->JPY: got %v (doubt %v), want 50000 JPY", got.Limit, got.Doubt)
+	}
+}
+
 func TestAlertProblems(t *testing.T) {
 	_, api, _ := household(t)
 	euros, nothing := money.New(100, "EUR"), money.New(0, "USD")

@@ -30,6 +30,8 @@ type Runtime struct {
 	dock *rx.Signal[float64]
 	// bar is how high the header is, without the line below it.
 	bar *rx.Signal[float64]
+	// bottom is how high the bottom bar is on a phone.
+	bottom *rx.Signal[float64]
 	// drafts has a question for every part of the page that can hold something unsaved.
 	drafts sync.Map
 	// motions is what the app remembers about its movements.
@@ -47,7 +49,7 @@ var runtimeKey = rx.NewKey[*Runtime]()
 // Provide makes a Runtime available to every part below ctx.
 func Provide(ctx context.Context, r *Runtime) context.Context {
 	r.app, r.refresh = ctx, newRefresh(ctx, r.Commits)
-	r.Toasts, r.dock, r.bar = newToaster(ctx), rx.New(0.0), rx.New(0.0)
+	r.Toasts, r.dock, r.bar, r.bottom = newToaster(ctx), rx.New(0.0), rx.New(0.0), rx.New(0.0)
 	ctx, r.motions = withMotions(rx.Provide(ctx, runtimeKey, r))
 	return ctx
 }

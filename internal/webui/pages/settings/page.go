@@ -7,6 +7,7 @@ package settings
 
 import (
 	"context"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/router"
@@ -42,18 +43,33 @@ const (
 	later      = "later" // those that are not there yet
 )
 
+// Device is what the browser knows outside the household area: whether this version can start
+// without a network, and when a copy from before the switch to this version was kept.
+type Device struct {
+	// Offline reports whether this version can start without a network right now.
+	Offline rx.Getter[string]
+	// CheckOffline re-reads Offline from the browser when Settings opens or comes back into view.
+	CheckOffline func(context.Context)
+	// Before is when the untouched copy from before the switch to this version was kept, or zero.
+	Before rx.Getter[time.Time]
+}
+
 // page is the page while it is open.
 type page struct {
-	area settings.API
-	rc   *router.Context
-	run  *design.Command
-	app  *design.Runtime
+	area   settings.API
+	device Device
+	rc     *router.Context
+	run    *design.Command
+	app    *design.Runtime
 }
 
 // Page returns the page on the settings area.
-func Page(area settings.API) router.PageFunc {
+func Page(area settings.API) router.PageFunc { return PageWith(area, Device{}) }
+
+// PageWith returns the page on the settings area with live browser status.
+func PageWith(area settings.API, dev Device) router.PageFunc {
 	return func(ctx context.Context, rc *router.Context) h.Node {
-		p := &page{area: area, rc: rc, run: design.NewCommand(ctx), app: design.Use(ctx)}
+		p := &page{area: area, device: dev, rc: rc, run: design.NewCommand(ctx), app: design.Use(ctx)}
 		// The sections do not wait for this: people come here when something is broken.
 		data := design.Read(ctx, area.Page)
 		missing := design.Read(ctx, p.missing)

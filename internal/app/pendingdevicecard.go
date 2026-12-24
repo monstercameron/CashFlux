@@ -92,6 +92,16 @@ func pendingDeviceWatcher() uic.Node {
 	uic.UseEffect(func() func() {
 		pr := prefsAtom.Get().Normalize()
 		ctx, cancel := context.WithCancel(context.Background())
+		var queue uistate.RenderQueue
+		post := func(fn func()) {
+			if ctx.Err() == nil {
+				queue.Post(func() {
+					if ctx.Err() == nil {
+						fn()
+					}
+				})
+			}
+		}
 		go func() {
 			// RequestDevicePairing/WatchPairingStatus are skip-listed
 			// server-side (no bearer token required) — a brand-new device
@@ -104,18 +114,27 @@ func pendingDeviceWatcher() uic.Node {
 				backendrpc.RequestDevicePairingRequest{DeviceLabel: customSyncDeviceLabel()},
 				&reqOut)
 			if reqErr != nil {
-				phase.Set(string(pendingPhaseError))
-				errMsg.Set(customSyncErrorMessage(reqErr, uistate.T("authCards.pendingRequestFailed")))
+				msg := customSyncErrorMessage(reqErr, uistate.T("authCards.pendingRequestFailed"))
+				post(func() {
+					phase.Set(string(pendingPhaseError))
+					errMsg.Set(msg)
+				})
 				return
 			}
-			deviceID.Set(reqOut.DeviceID)
-			phase.Set(string(pendingPhaseWaiting))
+			id := reqOut.DeviceID
+			post(func() {
+				deviceID.Set(id)
+				phase.Set(string(pendingPhaseWaiting))
+			})
 
 			stream, err := openWorkerRPCStream(ctx, pr.ServerURL, "refresh", backendrpc.MethodAuthWatchPairingStatus,
 				backendrpc.WatchPairingStatusRequest{DeviceID: reqOut.DeviceID})
 			if err != nil {
-				phase.Set(string(pendingPhaseError))
-				errMsg.Set(customSyncErrorMessage(err, uistate.T("authCards.pendingWatchFailed")))
+				msg := customSyncErrorMessage(err, uistate.T("authCards.pendingWatchFailed"))
+				post(func() {
+					phase.Set(string(pendingPhaseError))
+					errMsg.Set(msg)
+				})
 				return
 			}
 			var ev backendrpc.PairingStatusEvent
@@ -126,8 +145,11 @@ func pendingDeviceWatcher() uic.Node {
 					// nobody's looking at it anymore.
 					return
 				}
-				phase.Set(string(pendingPhaseError))
-				errMsg.Set(customSyncErrorMessage(err, uistate.T("authCards.pendingWatchFailed")))
+				msg := customSyncErrorMessage(err, uistate.T("authCards.pendingWatchFailed"))
+				post(func() {
+					phase.Set(string(pendingPhaseError))
+					errMsg.Set(msg)
+				})
 				return
 			}
 			switch ev.Status {
@@ -136,10 +158,13 @@ func pendingDeviceWatcher() uic.Node {
 				// watcher that reconnected after redeeming, and it means
 				// approved — not expired, which is what the old default branch
 				// told the user.
-				pairingCode.Set(ev.PairingCode)
-				phase.Set(string(pendingPhaseApproved))
+				code := ev.PairingCode
+				post(func() {
+					pairingCode.Set(code)
+					phase.Set(string(pendingPhaseApproved))
+				})
 			case "rejected":
-				phase.Set(string(pendingPhaseRejected))
+				post(func() { phase.Set(string(pendingPhaseRejected)) })
 			case "canceled":
 				// The device's own withdrawal. onCancel already set this phase
 				// optimistically and did NOT cancel this watch, so the server's
@@ -147,12 +172,15 @@ func pendingDeviceWatcher() uic.Node {
 				// state with a danger-styled "expired" — telling the user their
 				// request timed out when they had just cancelled it themselves.
 				// Found by adversarial review, 2026-08-17.
-				phase.Set(string(pendingPhaseCanceled))
+				post(func() { phase.Set(string(pendingPhaseCanceled)) })
 			default: // "expired", or anything unrecognized
-				phase.Set(string(pendingPhaseExpired))
+				post(func() { phase.Set(string(pendingPhaseExpired)) })
 			}
 		}()
-		return cancel
+		return func() {
+			cancel()
+			queue.Close()
+		}
 	}, "pending-device-watch-mount")
 
 	notifyAtom := uistate.UseNotice()

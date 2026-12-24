@@ -47,13 +47,18 @@ type csvPreflightInfo struct {
 	// normalized, hashed and given a verdict, from the app's one duplicate rule
 	// (C689). It is what the counts below are read from, so the preview cannot
 	// reach a different verdict from the import that follows it.
-	Batch    staging.Batch
-	Failures []store.CSVRowError
+	Batch       staging.Batch
+	Failures    []store.CSVRowError
+	SignExample string
 }
 
 // csvPreflightCard renders the staged import's pre-commit preview with the
 // only two ways forward: Import now, or Cancel (which drops the staged bytes).
 func csvPreflightCard(info *csvPreflightInfo, confirm, cancel ui.Handler) ui.Node {
+	return csvPreflightCardWithSign(info, confirm, cancel, ui.Handler{})
+}
+
+func csvPreflightCardWithSign(info *csvPreflightInfo, confirm, cancel, flipSigns ui.Handler) ui.Node {
 	if info == nil {
 		return Fragment()
 	}
@@ -165,6 +170,10 @@ func csvPreflightCard(info *csvPreflightInfo, confirm, cancel ui.Handler) ui.Nod
 	}
 
 	return Div(css.Class("notice", tw.Mt2), Attr("data-testid", "csv-preflight"),
+		If(info.SignExample != "", Div(css.Class("notice notice-warn", tw.Mt1), Attr("role", "alert"), Attr("data-testid", "csv-preflight-sign-question"),
+			P(uistate.T("impc.signQuestion", info.SignExample)),
+			Button(css.Class("btn btn-sm"), Type("button"), Attr("data-testid", "csv-preflight-flip-signs"),
+				OnClick(flipSigns), uistate.T("impc.signFlipAction")))),
 		P(Attr("data-testid", "csv-preflight-counts"),
 			uistate.T("documents.preflightCounts", importCount(newRows, "new transaction", "new transactions"), info.Dupes)),
 		extra,

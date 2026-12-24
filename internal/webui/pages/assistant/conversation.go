@@ -178,7 +178,7 @@ func (p *page) plain(ctx context.Context, m assistant.Message) string {
 }
 
 // message returns a message of the open conversation, with the answer that is on its way in the
-// place it will take.
+// place it will take. Only the arriving message tracks p.coming chunks.
 func (p *page) message(t *rx.Track, id string) assistant.Message {
 	now, _ := p.talk.Get(t)
 	i := slices.IndexFunc(now.Messages, func(m assistant.Message) bool { return m.ID == id })
@@ -186,8 +186,10 @@ func (p *page) message(t *rx.Track, id string) assistant.Message {
 		return assistant.Message{}
 	}
 	m := now.Messages[i]
-	if c := p.coming.Get(t); c.id == id {
-		m = assistant.Message{ID: id, By: assistant.ByService, Text: c.text, State: arriving}
+	if p.comingID.Get(t) == id {
+		if c := p.coming.Get(t); c.id == id {
+			m = assistant.Message{ID: id, By: assistant.ByService, Text: c.text, State: arriving}
+		}
 	}
 	return m
 }

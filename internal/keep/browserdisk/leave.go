@@ -41,7 +41,9 @@ var replaceLocation = func(target string) {
 
 // Leave hands erasing this browser over to erase-device.html so that the Wasm app releases its
 // databases and open tabs coordinate before IndexedDB, caches and localStorage are removed.
-func Leave(context.Context) (string, error) {
+// Pending unencrypted files shared to Documents are removed here as well.
+func Leave(ctx context.Context) (string, error) {
+	deleteShareCache(ctx)
 	ticket, err := markErasePending()
 	if err != nil {
 		return "", err
@@ -49,6 +51,26 @@ func Leave(context.Context) (string, error) {
 	target := eraseURL(ticket)
 	replaceLocation(target)
 	return target, nil
+}
+
+// deleteShareCache removes waiting files saved by the web share target directly from page code
+// before handing off to erase-device.html.
+func deleteShareCache(ctx context.Context) {
+	caches := js.Global().Get("caches")
+	if !caches.Truthy() || caches.Get("delete").Type() != js.TypeFunction {
+		return
+	}
+	done := make(chan struct{}, 1)
+	cb := js.FuncOf(func(js.Value, []js.Value) any {
+		done <- struct{}{}
+		return nil
+	})
+	defer cb.Release()
+	caches.Call("delete", "cashflux-web-share").Call("then", cb, cb)
+	select {
+	case <-done:
+	case <-ctx.Done():
+	}
 }
 
 func markErasePending() (ticket string, err error) {

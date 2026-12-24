@@ -178,7 +178,7 @@ func (h *household) readChoices(r kernel.Reader) error {
 
 // readMonth works out the average month, by the rules of Health.
 func (h *household) readMonth(accounts []domain.Account, view budgeting.ViewInput) error {
-	measures := healthscore.MeasureOn(healthscore.Records{Accounts: accounts, View: view}, h.today, false)
+	measures := healthscore.MeasureKept(healthscore.Records{Accounts: accounts, View: view}, h.today, false)
 	if measures.Kept.Err != nil {
 		return measures.Kept.Err
 	}

@@ -59,7 +59,15 @@ func ListRows(source string, d Data, n int) (rows []Row, ok bool) {
 	}
 	switch source {
 	case widgetspec.SourceTransactions:
-		txns := append([]domain.Transaction(nil), d.Transactions...)
+		hasToday := !d.Now.IsZero()
+		today := dateutil.CalendarDayUTC(d.Now)
+		txns := make([]domain.Transaction, 0, len(d.Transactions))
+		for _, t := range d.Transactions {
+			if hasToday && dateutil.CalendarDayUTC(t.Date).After(today) {
+				continue
+			}
+			txns = append(txns, t)
+		}
 		sort.SliceStable(txns, func(i, j int) bool { return txns[i].Date.After(txns[j].Date) })
 		for i, t := range txns {
 			if i >= n {
@@ -72,11 +80,22 @@ func ListRows(source string, d Data, n int) (rows []Row, ok bool) {
 			rows = append(rows, Row{Label: firstNonEmpty(t.Desc, t.Payee), Value: d.Rates.TwoDecimals.Format(t.Amount), Sub: sub})
 		}
 	case widgetspec.SourceAccounts:
-		for i, a := range d.Accounts {
-			if i >= n {
+		for _, a := range d.Accounts {
+			if a.Archived {
+				continue
+			}
+			if len(rows) >= n {
 				break
 			}
-			bal, _ := ledger.Balance(a, d.Transactions)
+			bal, err := ledger.BalanceThrough(a, d.Transactions, d.Now)
+			if err != nil {
+				continue
+			}
+			if a.InflowSign() < 0 {
+				if neg, negErr := bal.NegChecked(); negErr == nil {
+					bal = neg
+				}
+			}
 			rows = append(rows, Row{Label: a.Name, Value: d.Rates.TwoDecimals.Format(bal)})
 		}
 	case widgetspec.SourceBudgets:
@@ -143,16 +162,23 @@ func KPIText(value float64, format, base string, units currency.Units) string {
 	return widgetspec.Format(value, format)
 }
 
-// ChartWindow returns the month-start cutoffs for a `months`-long net-worth trend
-// ending at the month after `now` (matching the dashboard trend). Pure given now.
+// ChartWindow returns the exclusive cutoffs for a `months`-long net-worth trend
+// ending at `now` (capped at the day after `now` so later-dated transactions in
+// the current month are excluded). Subtracting one day gives the calendar day
+// each cutoff represents. Pure given now.
 func ChartWindow(now time.Time, months int) []time.Time {
 	if months < 1 {
 		months = 1
 	}
 	start := dateutil.MonthStart(now)
+	tomorrow := dateutil.CalendarDayUTC(now).AddDate(0, 0, 1)
 	cutoffs := make([]time.Time, 0, months)
 	for i := 0; i < months; i++ {
-		cutoffs = append(cutoffs, dateutil.AddMonths(start, i-(months-2)))
+		c := dateutil.AddMonths(start, i-(months-2))
+		if c.After(tomorrow) {
+			c = tomorrow
+		}
+		cutoffs = append(cutoffs, c)
 	}
 	return cutoffs
 }

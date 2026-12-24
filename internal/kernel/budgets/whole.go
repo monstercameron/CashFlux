@@ -79,8 +79,15 @@ func (p picture) wholeLimit(r kernel.Reader, plans []budgeting.Status) (kernel.T
 	amounts := []money.Money{money.New(planned, p.base)}
 	in := p.figures
 	in.ShowPrior, in.Period.Anchor = false, p.from
+	byID := make(map[string]budgeting.ViewBudget, len(p.views))
+	for _, v := range p.views {
+		byID[v.Budget.ID] = v
+	}
 	for _, plan := range plans {
-		v := budgeting.EvaluateViewBudget(plan.Budget, in)
+		v, ok := byID[plan.Budget.ID]
+		if !ok || v.Start.After(p.from) || !v.End.After(p.from) {
+			v = budgeting.EvaluateViewBudget(plan.Budget, in)
+		}
 		for first := true; v.Start.Before(p.to); v, first = p.after(v), false {
 			if !v.Valid {
 				continue // Its limit has a rate, or the budget would have no figures at all.
@@ -130,13 +137,16 @@ func (p picture) asOne(plans []budgeting.Status, limit money.Money) (domain.Budg
 	}
 	union := budgeting.PrepareSpendUnion(p.figures.Categories, list)
 	until := budgeting.UnbudgetedCutoffEnd(p.from, p.to, p.now)
-	posted, _ := split(*p.figures.Ledger, func(t domain.Transaction) bool {
-		if !p.rated(t.Amount.Currency) || !dateutil.InRange(t.Date, p.from, until) {
-			return false
+	var posted []domain.Transaction
+	for i := range p.ratedTxns {
+		t := &p.ratedTxns[i]
+		if !dateutil.InRange(t.Date, p.from, until) {
+			continue
 		}
-		_, counted, _ := union.Contribution(budgeting.WholeIn(t, p.rates, p.base))
-		return counted
-	})
+		if _, counted, _ := union.Contribution(budgeting.WholeIn(*t, p.rates, p.base)); counted {
+			posted = append(posted, *t)
+		}
+	}
 	return all, posted
 }
 

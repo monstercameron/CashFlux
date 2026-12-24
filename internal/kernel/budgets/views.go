@@ -72,6 +72,8 @@ type Page struct {
 
 	// Income is what the plan counts on for the days in view, Received what came in during them.
 	Income, Received kernel.Total
+	// IncomeCategoriesGone lists deleted category ids still named by the by-source income basis.
+	IncomeCategoriesGone []string
 	// Corrected is how many times the balance of an account was set right in the days in view, which is
 	// neither income nor spending, and CorrectedAmount what that added to the balances: negative when
 	// they went down.

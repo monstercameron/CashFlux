@@ -5,9 +5,13 @@ package shell
 import (
 	"context"
 	"sync"
+	"sync/atomic"
 
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
+
+	"github.com/monstercameron/GoWebFrameWidgets/kit"
+	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
@@ -36,7 +40,7 @@ func speakCacheFor(rt *design.Runtime) *speakCache {
 
 // speak lets the app follow the language the household chose. Labels change by themselves. What a page has
 // written from its records is written again, because every page reads them again.
-func speak(ctx context.Context, area settings.API) {
+func speak(ctx context.Context, area settings.API, load func(context.Context, string) error) {
 	if area == nil {
 		return
 	}
@@ -63,13 +67,40 @@ func speak(ctx context.Context, area settings.API) {
 		return calendar.Language, nil
 	})
 	commits := rt.Commits
+	var reqSeq atomic.Uint64
+	apply := func(tag string) {
+		design.SetLanguage(tag)
+		i18n.SetLocale(ctx, tag)
+		commits.Update(func(n uint64) uint64 { return n + 1 })
+	}
 	rx.WatchSync(ctx, func(t *rx.Track) {
 		tag, ok := chosen.Get(t)
 		if !ok || tag == design.Language() {
 			return
 		}
-		design.SetLanguage(tag)
-		i18n.SetLocale(ctx, tag)
-		commits.Update(func(n uint64) uint64 { return n + 1 })
+		seq := reqSeq.Add(1)
+		if tag == "" || tag == "en" || load == nil {
+			apply(tag)
+			return
+		}
+		go func() {
+			if err := load(ctx, tag); err != nil {
+				if reqSeq.Load() != seq {
+					return
+				}
+				if rt.Toasts != nil {
+					rt.Toasts.Show(widgets.Toast{
+						ID:   "language-failed",
+						Tone: widgets.ToneDanger,
+						Text: kit.Msg("web.language.failed", i18n.Str("language", tag)),
+					})
+				}
+				return
+			}
+			if reqSeq.Load() != seq {
+				return
+			}
+			apply(tag)
+		}()
 	})
 }

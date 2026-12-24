@@ -314,11 +314,11 @@ func TestReportsGoalCountsAndCoverageUseCanonicalFX(t *testing.T) {
 	byTestID(f, "button", "rpta-mode-full").Click()
 	f.Stabilize()
 	row := byTestID(f, "div", "rpta-goal-row")
-	if row == nil || !strings.Contains(row.Text(), uistate.T("goals.coverageUnavailableShort")) || strings.Contains(row.Text(), uistate.T("rpta.goalStateReached")) || strings.Contains(row.Text(), uistate.T("rpta.goalStateMissed")) {
+	if row == nil || !strings.Contains(row.Text(), uistate.T("goals.coverageUnavailableShort")) || strings.Contains(row.Text(), uistate.T("rpta.goalStateReached")) || strings.Contains(row.Text(), uistate.T("rpta.goalStateMissed")) || strings.Contains(row.Text(), uistate.T("rpta.goalStateCurrent")) || !strings.Contains(row.Text(), uistate.T("rpta.goalStateUnavailable")) {
 		t.Fatalf("unknown goal coverage was treated as known completion/deadline state: %v", row)
 	}
-	if summary := byTestID(f, "p", "rpta-goals-summary"); summary == nil || !strings.Contains(summary.Text(), uistate.T("rpta.goalsSummary", 0, 1, 0)) {
-		t.Fatal("unknown-FX goal did not stay Current")
+	if summary := byTestID(f, "p", "rpta-goals-summary"); summary == nil || !strings.Contains(summary.Text(), uistate.T("rpta.goalsSummary", 0, 1, 0)) || !strings.Contains(summary.Text(), uistate.T("rpta.goalsUnavailableNote", 1)) {
+		t.Fatal("unknown-FX goal summary did not keep Current and name unavailable count")
 	}
 	settings := app.Settings()
 	settings.BaseCurrency = "USD"
@@ -351,13 +351,189 @@ func TestReportsMoneyFlowUsesCheckedPer100AndDisclosesOverflow(t *testing.T) {
 	props := reportMoneyFlowProps{Context: reportSectionContext{Base: "USD", Accent: "#2e8b57"}, Flow: reports.PeriodFlow{Income: math.MaxInt64, Expense: 1}}
 	f.Render(ui.CreateElement(reportMoneyFlowSection, props))
 	table := byTestID(f, "table", "rpta-per100")
-	if table == nil || !strings.Contains(table.Text(), "$99.90") {
-		t.Fatalf("large valid savings share wrapped: %v", table)
+	if table == nil || !strings.Contains(table.Text(), "$100.00") {
+		t.Fatalf("large valid savings share wrapped or truncated: %v", table)
 	}
+	// Euro household: no hardcoded dollar sign, and shares sum to €100.00.
+	props.Context.Base = "EUR"
+	props.Flow = reports.PeriodFlow{Income: 30000, Expense: 20000}
+	props.Spending = []reports.CategorySpend{
+		{CategoryID: "a", Amount: 10000},
+		{CategoryID: "b", Amount: 10000},
+	}
+	props.Names = map[string]string{"a": "Rent", "b": "Food"}
+	f.Rerender(ui.CreateElement(reportMoneyFlowSection, props))
+	if strings.Contains(f.Text(), "$") {
+		t.Fatalf("euro money flow leaked dollar sign: %s", f.Text())
+	}
+	if !strings.Contains(f.Text(), "Where each €100 of income went") || !strings.Contains(f.Text(), "/€100") {
+		t.Fatalf("euro money flow missing euro heading/column: %s", f.Text())
+	}
+	table = byTestID(f, "table", "rpta-per100")
+	if table == nil || !strings.Contains(table.Text(), "€33.40") || !strings.Contains(table.Text(), "€33.30") {
+		t.Fatalf("euro per-100 did not distribute rounding to 100.00: %v", table)
+	}
+	props.Context.Base = "USD"
 	props.Flow = reports.PeriodFlow{Income: 1, Expense: math.MaxInt64}
 	props.Spending = []reports.CategorySpend{{CategoryID: "expense", Amount: math.MaxInt64}}
 	f.Rerender(ui.CreateElement(reportMoneyFlowSection, props))
 	if byTestID(f, "p", "rpta-per100-unavailable") == nil || byTestID(f, "table", "rpta-per100") != nil {
 		t.Fatal("unrepresentable per-100 share looked like a valid empty table")
+	}
+}
+
+func TestReportsDrillCarriesPeriodRollupScopeAndCharges(t *testing.T) {
+	from := time.Date(2026, 3, 1, 0, 0, 0, 0, time.UTC)
+	to := time.Date(2026, 6, 1, 0, 0, 0, 0, time.UTC)
+	accounts := []domain.Account{
+		{ID: "a-1", Name: "One", Institution: "Bank"},
+		{ID: "a-2", Name: "Two", Institution: "Bank"},
+		{ID: "a-3", Name: "Three", Institution: "Other"},
+	}
+	sc := scope.ReportScope{Institutions: []string{"Bank"}}
+	f := buildReportDrillFilter(rptaDrillProps{From: from, To: to, ChargesOnly: true}, accounts, sc)
+	if f.From != "2026-03-01" || f.To != "2026-05-31" {
+		t.Fatalf("window = %s..%s, want 2026-03-01..2026-05-31", f.From, f.To)
+	}
+	if f.Accounts != "a-1,a-2" || f.Account != "" {
+		t.Fatalf("accounts = %q (account=%q), want a-1,a-2", f.Accounts, f.Account)
+	}
+	if !f.ChargesOnly || f.Flow != "" {
+		t.Fatalf("charges=%v flow=%q, want ChargesOnly=true and Flow empty", f.ChargesOnly, f.Flow)
+	}
+	uncat := buildReportDrillFilter(rptaDrillProps{From: from, To: to, Uncategorized: true, ExpenseOnly: true}, accounts, sc)
+	if !uncat.Uncategorized || uncat.Flow != "out" || uncat.Accounts != "a-1,a-2" {
+		t.Fatalf("uncategorized drill = %+v", uncat)
+	}
+}
+
+func TestReportsCategoryDrillCarriesPeriodRollupAndScope(t *testing.T) {
+	fx, app := renderLazyReport(t)
+	acct2 := app.Accounts()[0]
+	acct2.ID = "a-2"
+	acct2.Name = "Second"
+	if err := app.PutAccount(acct2); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.PutCategory(domain.Category{ID: "c-parent", Name: "Food", Kind: domain.KindExpense}); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.PutCategory(domain.Category{ID: "c-child", Name: "Dining", Kind: domain.KindExpense, ParentID: "c-parent"}); err != nil {
+		t.Fatal(err)
+	}
+	uistate.SetReportScope(scope.ReportScope{AccountIDs: []string{"a-check", "a-2"}})
+	from := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	to := time.Date(2026, 4, 1, 0, 0, 0, 0, time.UTC)
+	rows := []reports.CategorySpend{
+		{CategoryID: "c-parent", Amount: 10000},
+		{CategoryID: "c-child", Amount: 5000},
+	}
+	cats := app.Categories()
+	review, err := reportview.BuildCategoryReview(rows, nil, cats, true, 3, 15000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := map[string]string{"c-parent": "Food", "c-child": "Dining"}
+	props := reportCategoriesProps{
+		Context: reportSectionContext{Base: "USD", Language: "en", Accent: "#abc", From: from, To: to},
+		Review:  review,
+		Names:   names,
+		Rollup:  true,
+		Actions: &reportSectionActions{},
+	}
+	fx.Rerender(ui.CreateElement(reportCategoriesSection, props))
+	var foodBtn *render.QueryNode
+	for _, btn := range fx.AllByTag("button") {
+		if strings.Contains(btn.Text(), "Food") {
+			foodBtn = btn
+			break
+		}
+	}
+	if foodBtn == nil {
+		t.Fatal("missing Food drill button")
+	}
+	foodBtn.Click()
+	fx.Stabilize()
+	got := uistate.CurrentTxFilter()
+	if got.From != "2026-01-01" || got.To != "2026-03-31" {
+		t.Fatalf("category drill dates = %s..%s, want 2026-01-01..2026-03-31", got.From, got.To)
+	}
+	if got.Categories != "c-child,c-parent" {
+		t.Fatalf("category drill Categories = %q, want c-child,c-parent", got.Categories)
+	}
+	if got.Accounts != "a-2,a-check" {
+		t.Fatalf("category drill Accounts = %q, want a-2,a-check", got.Accounts)
+	}
+	if got.Flow != "out" {
+		t.Fatalf("category drill Flow = %q, want out", got.Flow)
+	}
+}
+
+func TestReports552NoIncomePeriodLabelsAndEventChips(t *testing.T) {
+	// Window phrase matches 1, 3, 12, and 24 months instead of hardcoded "over the year".
+	dec := time.Date(2026, time.December, 1, 0, 0, 0, 0, time.UTC)
+	if got := reportWindowPhrase(1, dec); got != "in Dec 2026" {
+		t.Fatalf("1 month phrase = %q", got)
+	}
+	if got := reportWindowPhrase(3, dec); got != "over 3 months" {
+		t.Fatalf("3 month phrase = %q", got)
+	}
+	if got := reportWindowPhrase(12, dec); got != uistate.T("rpta.overYear") {
+		t.Fatalf("12 month phrase = %q", got)
+	}
+	if got := reportWindowPhrase(24, dec); got != "over 24 months" {
+		t.Fatalf("24 month phrase = %q", got)
+	}
+
+	// Category table shows completed-month count in "/month" header, and "—" when no completed months.
+	fx := render.New(t)
+	review := reportview.CategoryReview{
+		HasCompleted:  true,
+		AverageMonths: 1,
+		Rows: []reportview.CategoryRow{{
+			Spend:        reports.CategorySpend{CategoryID: "rent", Amount: 300000},
+			Amount:       300000,
+			AverageMinor: 150000,
+		}},
+	}
+	props := reportCategoriesProps{Context: reportSectionContext{Base: "USD", Language: "en", Accent: "#abc"}, Review: review, Names: map[string]string{"rent": "Rent"}, Actions: &reportSectionActions{}}
+	fx.Render(ui.CreateElement(reportCategoriesSection, props))
+	if !strings.Contains(fx.Text(), "/month (1 mo)") {
+		t.Fatalf("missing completed-month average header: %s", fx.Text())
+	}
+
+	// Motion section shows "—" instead of "0%" when no income arrived.
+	motionProps := reportMotionProps{
+		Context: reportSectionContext{Base: "USD", Language: "en", Accent: "#abc"},
+		Series: reportview.Series{
+			Flow:       reports.PeriodFlow{Income: 0, Expense: 10000},
+			MonthFlows: []reports.PeriodFlow{{Income: 0, Expense: 5000}, {Income: 0, Expense: 5000}},
+		},
+		Bounds: []time.Time{time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC), time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)},
+	}
+	fx.Rerender(ui.CreateElement(reportMotionSection, motionProps))
+	if strings.Contains(fx.Text(), "0%") {
+		t.Fatalf("motion section showed 0%% savings rate without income: %s", fx.Text())
+	}
+}
+
+func TestReports552EventChipsUseReportWindow(t *testing.T) {
+	// Event chips use the report's [From, To), not the top-bar period.
+	fx, app := renderLazyReport(t)
+	if err := app.Store().PutEvent(domain.Event{
+		ID:    "ev-report-only",
+		Name:  "Summer Trip",
+		Start: time.Date(2025, 7, 1, 0, 0, 0, 0, time.UTC),
+		End:   time.Date(2025, 7, 15, 0, 0, 0, 0, time.UTC),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	uistate.BumpDataRevision()
+	fx.Rerender(ui.CreateElement(reportEventChips, reportEventChipsProps{
+		From: time.Date(2025, 7, 1, 0, 0, 0, 0, time.UTC),
+		To:   time.Date(2025, 8, 1, 0, 0, 0, 0, time.UTC),
+	}))
+	if !strings.Contains(fx.Text(), "Summer Trip") {
+		t.Fatalf("event chips ignored report window props: %s", fx.Text())
 	}
 }

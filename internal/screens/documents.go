@@ -105,17 +105,23 @@ func mapImportErrors(rows []importmap.RowError) []store.CSVRowError {
 
 // prepareCSVPreflight computes the exact preview inputs before a CSV import is acknowledged.
 func prepareCSVPreflight(app *appstate.App, accountID string, data []byte) (*csvPreflightInfo, bool, error) {
-	staged, err := app.StageCSV(data, accountID)
+	return prepareCSVPreflightWithSign(app, accountID, data, false)
+}
+
+func prepareCSVPreflightWithSign(app *appstate.App, accountID string, data []byte, turnSigns bool) (*csvPreflightInfo, bool, error) {
+	staged, err := app.StageCSVWithSign(data, accountID, turnSigns)
 	if err != nil {
 		return nil, false, err
 	}
 	if len(staged.Rows) == 0 {
 		return nil, true, nil
 	}
-	preview := importdraft.BatchPreview(staged.Batch, app.Accounts(), app.Transactions(), accountID, uistate.Units())
+	accounts := app.Accounts()
+	preview, signExample := importdraft.PreflightSummary(staged.Batch, accounts, app.Transactions(), accountID, uistate.Units(), turnSigns)
 	return &csvPreflightInfo{Total: len(staged.Rows), Dupes: staged.Counts.Duplicate, Batch: staged.Batch, Staged: staged, AccountID: accountID,
 		Failures: preview.Failures, Pairs: preview.Pairs, Dec: preview.Decimals, AcctName: preview.Account.Name,
-		BeforeMinor: preview.Before, NetMinor: preview.Net, AfterMinor: preview.After, HasBal: preview.HasBalance, Jump: preview.Jump}, false, nil
+		BeforeMinor: preview.Before, NetMinor: preview.Net, AfterMinor: preview.After, HasBal: preview.HasBalance, Jump: preview.Jump,
+		SignExample: signExample}, false, nil
 }
 
 func validateCSVRowLimit(data []byte, limit int) error {
@@ -203,6 +209,7 @@ func paginatedDraftReview(props draftReviewProps) ui.Node {
 		return ui.CreateElement(DraftRow, draftRowProps{
 			Index: index, Row: row, Currency: props.ReviewCur, Accounts: props.Accounts, ImportAcctID: props.ImportAcctID, Categories: props.Categories,
 			IsDuplicate: summary.DuplicateIDs[row.ID], WasDeleted: summary.DeletedIDs[row.ID], PossibleDuplicate: summary.RepeatedIDs[row.ID],
+			ReceiptMatchDesc:      summary.ReceiptMatchIDs[row.ID],
 			PossibleDuplicateNote: formatPossibleDuplicateNote(summary.RepeatedDetail[row.ID]),
 			CategoryBasisNote:     formatSuggestionNote(props.SuggestionNotes[row.ID]),
 			Error:                 importdraft.RowErrorForReview(row, props.ImportAcctID, summary.Errors, props.Errors), Disabled: props.SavingCheckpoint,
@@ -305,9 +312,10 @@ type draftRowProps struct {
 	PossibleDuplicate     bool
 	PossibleDuplicateNote string
 	CategoryBasisNote     string
-	IsDuplicate           bool // G14 §4: row matches an existing transaction — show badge
-	WasDeleted            bool // the row was imported before and deleted since (#617)
-	ColorBySign           bool // statement mode: tint the amount by direction (money in/out); off for receipts (all positive line prices)
+	IsDuplicate           bool   // G14 §4: row matches an existing transaction — show badge
+	WasDeleted            bool   // the row was imported before and deleted since (#617)
+	ReceiptMatchDesc      string // matched scanned receipt description (#617)
+	ColorBySign           bool   // statement mode: tint the amount by direction (money in/out); off for receipts (all positive line prices)
 	OnRemove              func(int)
 	OnUpdate              func(int, extract.Row)
 }
@@ -468,6 +476,14 @@ func draftRowDisplay(v draftRowView) ui.Node {
 			Option(Value("refund"), SelectedIf(repaymentVal == "refund"), uistate.T("documents.repaymentMerchantRefund")),
 		)
 	}
+	bookSeparately := ui.UseEvent(Prevent(func() {
+		if props.Disabled {
+			return
+		}
+		next := props.Row
+		next.Kind = "separate"
+		props.OnUpdate(props.Index, next)
+	}))
 	return Div(css.Class(importStack), Attr("data-testid", "draft-review-row"), Style(map[string]string{"gap": "var(--space-2)", "padding": "var(--space-4) 0", "border-bottom": "var(--border-hairline)"}),
 		Div(css.Class(importStatementColumns), Attr("role", "row"),
 			Span(Attr("role", "cell"), css.Class(importMuted), row.Date),
@@ -476,8 +492,11 @@ func draftRowDisplay(v draftRowView) ui.Node {
 				If(showRepaymentFlag, Div(Attr("data-testid", "draft-repayment-flag"), Style(map[string]string{"margin-top": "var(--space-2)", "display": "flex", "flex-wrap": "wrap", "align-items": "center", "gap": "var(--space-2)"}),
 					Select(css.Class("field"), Attr("aria-label", uistate.T("documents.repaymentHandlingAria")), Disabled(props.Disabled), OnChange(onRepaymentMode), uiw.FieldValue(repaymentVal), repaymentOpts))),
 				If(props.Error != "", P(css.Class("err"), Attr("role", "alert"), Attr("data-testid", "draft-row-error"), Style(map[string]string{"margin": "var(--space-2) 0 0"}), props.Error)),
-				If(props.PossibleDuplicate, P(css.Class(importMuted), Attr("data-testid", "draft-possible-duplicate-note"), textutil.FirstNonEmpty(props.PossibleDuplicateNote, uistate.T("imb.possibleDuplicate")))),
-				If(props.IsDuplicate && !props.WasDeleted, P(css.Class(importMuted), uistate.T("documents.alreadyImported"))),
+				If(props.PossibleDuplicate && props.ReceiptMatchDesc == "", P(css.Class(importMuted), Attr("data-testid", "draft-possible-duplicate-note"), textutil.FirstNonEmpty(props.PossibleDuplicateNote, uistate.T("imb.possibleDuplicate")))),
+				If(props.ReceiptMatchDesc != "", Div(Attr("data-testid", "draft-receipt-match"),
+					P(css.Class(importMuted), uistate.T("documents.receiptMatchRow", props.ReceiptMatchDesc)),
+					Button(css.Class("btn btn-sm"), Type("button"), Attr("data-testid", "draft-book-separately"), Disabled(props.Disabled), OnClick(bookSeparately), uistate.T("documents.bookSeparately")))),
+				If(props.IsDuplicate && !props.WasDeleted && props.ReceiptMatchDesc == "", P(css.Class(importMuted), uistate.T("documents.alreadyImported"))),
 				If(props.WasDeleted, P(css.Class(importMuted), Attr("data-testid", "draft-deleted-before"), uistate.T("ima.deletedBefore")))),
 			Div(Attr("role", "cell"),
 				Button(css.Class("btn-link", importFocus), Type("button"), Attr("aria-label", uistate.T("documents.categoryPlaceholder")), OnClick(v.OpenPicker), Disabled(props.Disabled),
@@ -712,6 +731,13 @@ func wizardCard(
 }
 
 func statementFormatControls(dateOrder, numberFormat string, ambiguousDates, ambiguousNumbers, invalidRows int, onDateOrder, onNumberFormat, onApply ui.Handler) ui.Node {
+	return statementFormatControlsWithSign(dateOrder, numberFormat, "", ambiguousDates, ambiguousNumbers, invalidRows, onDateOrder, onNumberFormat, ui.Handler{}, onApply)
+}
+
+func statementFormatControlsWithSign(dateOrder, numberFormat, signChoice string, ambiguousDates, ambiguousNumbers, invalidRows int, onDateOrder, onNumberFormat, onSignChoice, onApply ui.Handler) ui.Node {
+	if signChoice == "" {
+		signChoice = "minus"
+	}
 	return Div(css.Class("card", tw.Mt2), Attr("data-testid", "statement-format-preview"),
 		H3(css.Class("card-title"), uistate.T("impc.formatTitle")),
 		P(css.Class("muted", tw.FontXS), statementImportCounts(ambiguousDates, ambiguousNumbers, invalidRows)),
@@ -727,6 +753,11 @@ func statementFormatControls(dateOrder, numberFormat string, ambiguousDates, amb
 					Option(Value("auto"), SelectedIf(numberFormat == "auto"), uistate.T("impc.detectAutomatically")),
 					Option(Value("dot"), SelectedIf(numberFormat == "dot"), uistate.T("impc.dotDecimal")),
 					Option(Value("comma"), SelectedIf(numberFormat == "comma"), uistate.T("impc.commaDecimal")))),
+			Div(Label(For("statement-sign-direction"), uistate.T("impc.signDirection")),
+				Select(css.Class("field"), Attr("id", "statement-sign-direction"), Attr("data-testid", "statement-sign-direction"),
+					Attr("aria-label", uistate.T("impc.signDirection")), OnChange(onSignChoice),
+					Option(Value("minus"), SelectedIf(signChoice == "minus"), uistate.T("impc.signMinus")),
+					Option(Value("plus"), SelectedIf(signChoice == "plus"), uistate.T("impc.signPlus")))),
 		),
 		Button(css.Class("btn"), Type("button"), Attr("data-testid", "statement-apply-formats"),
 			OnClick(onApply), uistate.T("impc.applyFormats")),

@@ -11,6 +11,8 @@ import (
 	"slices"
 	"strings"
 	"sync"
+
+	"github.com/monstercameron/CashFlux/internal/domain"
 )
 
 // Reader is one consistent view of the dataset. A *View and a *Tx are the only Readers; a Tx also
@@ -29,9 +31,31 @@ type tableData struct {
 	mu      sync.Mutex
 	raw     []Record
 	decoded any                 // []T, in the order of ids
+	checked bool                // raw records passed JSON decode check for HasAny
 	index   map[string]struct{} // built on first lookup when ids is non-empty
 	verify  bool                // keep check up to date
 	check   func() error        // reports a decoded record that was changed in place
+	patch   func(index map[string]struct{}, changes []Change) (*tableData, bool)
+}
+
+func (d *tableData) patchable() bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.patch != nil
+}
+
+func (d *tableData) applyChanges(changes []Change) (*tableData, bool) {
+	if len(changes) == 0 {
+		return d, true
+	}
+	d.mu.Lock()
+	patch := d.patch
+	oldIndex := d.index
+	d.mu.Unlock()
+	if patch == nil {
+		return nil, false
+	}
+	return patch(oldIndex, changes)
 }
 
 func newTableData(records []Record, verify bool) *tableData {
@@ -76,7 +100,7 @@ func List[T any](r Reader, c Collection[T]) ([]T, error) {
 			gone[s.id] = true
 			continue
 		}
-		value, err := decode[T](c.table, s.id, s.after)
+		value, err := decodeWith(c, s.id, s.after)
 		if err != nil {
 			return nil, err
 		}
@@ -104,6 +128,56 @@ func List[T any](r Reader, c Collection[T]) ([]T, error) {
 	return out, nil
 }
 
+// HasAny reports whether a collection holds at least one record and still reports
+// any unreadable record in the collection. When the table is already decoded it
+// avoids cloning the slice; when it is still raw it validates each record into a
+// single reusable value without retaining a decoded slice.
+func HasAny[T any](r Reader, c Collection[T]) (bool, error) {
+	data, err := r.table(c.table)
+	if err != nil {
+		return false, err
+	}
+	changes := r.stagedIn(c.table)
+	data.mu.Lock()
+	values, isDecoded := data.decoded.([]T)
+	checked := data.checked
+	raw := data.raw
+	data.mu.Unlock()
+	if !isDecoded && !checked {
+		var zero, scratch T
+		for _, record := range raw {
+			scratch = zero
+			if err := unmarshalWith(c, record.Data, &scratch); err != nil {
+				return false, fmt.Errorf("kernel: read %s %q: %w", c.table, record.ID, err)
+			}
+		}
+		data.mu.Lock()
+		data.checked = true
+		data.mu.Unlock()
+	}
+	if len(changes) == 0 {
+		if isDecoded {
+			return len(values) > 0, nil
+		}
+		return len(data.ids) > 0, nil
+	}
+	present := make(map[string]bool, len(data.ids))
+	for _, id := range data.ids {
+		present[id] = true
+	}
+	for _, s := range changes {
+		if s.after == nil {
+			delete(present, s.id)
+			continue
+		}
+		if _, err := decodeWith(c, s.id, s.after); err != nil {
+			return false, err
+		}
+		present[s.id] = true
+	}
+	return len(present) > 0, nil
+}
+
 // Get returns one record and whether it exists.
 func Get[T any](r Reader, c Collection[T], id string) (T, bool, error) {
 	var zero T
@@ -111,7 +185,7 @@ func Get[T any](r Reader, c Collection[T], id string) (T, bool, error) {
 	if err != nil || raw == nil {
 		return zero, false, err
 	}
-	value, err := decode[T](c.table, id, raw)
+	value, err := decodeWith(c, id, raw)
 	if err != nil {
 		return zero, false, err
 	}
@@ -184,6 +258,31 @@ func StampOf[T any](r Reader, c Collection[T], id string) (Stamp, error) {
 	return Stamp(hex.EncodeToString(sum[:16])), nil
 }
 
+// StampsOf returns the stamps of several stored records in one batched read when the Reader
+// supports it. Missing records map to the empty stamp.
+func StampsOf[T any](r Reader, c Collection[T], ids []string) (map[string]Stamp, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	if v, ok := r.(*View); ok {
+		if err := v.prefetchRecords(c.table, ids); err != nil {
+			return nil, err
+		}
+	}
+	out := make(map[string]Stamp, len(ids))
+	for _, id := range ids {
+		if _, done := out[id]; done {
+			continue
+		}
+		stamp, err := StampOf(r, c, id)
+		if err != nil {
+			return nil, err
+		}
+		out[id] = stamp
+	}
+	return out, nil
+}
+
 // RequireStamp returns a record, or ErrConflict when it no longer carries the stamp.
 func RequireStamp[T any](r Reader, c Collection[T], id string, stamp Stamp) (T, error) {
 	value, err := Require(r, c, id)
@@ -209,15 +308,100 @@ func decodedTable[T any](r Reader, c Collection[T]) (*tableData, []T, error) {
 	}
 	values := make([]T, len(data.raw))
 	for i, record := range data.raw {
-		if values[i], err = decode[T](c.table, record.ID, record.Data); err != nil {
-			return nil, nil, err
+		if err = unmarshalWith(c, record.Data, &values[i]); err != nil {
+			return nil, nil, fmt.Errorf("kernel: read %s %q: %w", c.table, record.ID, err)
 		}
 	}
 	data.decoded, data.raw = values, nil
 	if data.verify {
 		data.check, err = unchangedCheck(c.table, data.ids, values)
+	} else {
+		ids := data.ids
+		data.patch = func(oldIndex map[string]struct{}, changes []Change) (*tableData, bool) {
+			return patchTable(c, ids, values, oldIndex, changes)
+		}
 	}
 	return data, values, err
+}
+
+func patchTable[T any](c Collection[T], oldIDs []string, oldValues []T, oldIndex map[string]struct{}, changes []Change) (*tableData, bool) {
+	latest := make(map[string]json.RawMessage, len(changes))
+	for _, ch := range changes {
+		latest[ch.ID] = ch.After
+	}
+	decoded := make(map[string]T, len(latest))
+	allInPlace := true
+	for id, raw := range latest {
+		if raw == nil {
+			allInPlace = false
+			continue
+		}
+		val, err := decodeWith(c, id, raw)
+		if err != nil {
+			return nil, false
+		}
+		decoded[id] = val
+		if allInPlace {
+			if _, ok := slices.BinarySearch(oldIDs, id); !ok {
+				allInPlace = false
+			}
+		}
+	}
+	var newIDs []string
+	var newValues []T
+	var newIndex map[string]struct{}
+	if allInPlace {
+		newIDs = oldIDs
+		newIndex = oldIndex
+		newValues = slices.Clone(oldValues)
+		for id, val := range decoded {
+			pos, _ := slices.BinarySearch(newIDs, id)
+			newValues[pos] = val
+		}
+	} else {
+		newIDs, newValues = mergeTable(oldIDs, oldValues, latest, decoded)
+	}
+	out := &tableData{ids: newIDs, decoded: newValues, index: newIndex}
+	out.patch = func(idx map[string]struct{}, next []Change) (*tableData, bool) {
+		return patchTable(c, newIDs, newValues, idx, next)
+	}
+	return out, true
+}
+
+func mergeTable[T any](oldIDs []string, oldValues []T, latest map[string]json.RawMessage, decoded map[string]T) ([]string, []T) {
+	added := make([]string, 0, len(decoded))
+	for id, raw := range latest {
+		if raw != nil {
+			if _, exists := slices.BinarySearch(oldIDs, id); !exists {
+				added = append(added, id)
+			}
+		}
+	}
+	slices.Sort(added)
+	newIDs := make([]string, 0, len(oldIDs)+len(added))
+	newValues := make([]T, 0, len(oldIDs)+len(added))
+	i, j := 0, 0
+	for i < len(oldIDs) || j < len(added) {
+		if j < len(added) && (i == len(oldIDs) || added[j] < oldIDs[i]) {
+			id := added[j]
+			newIDs = append(newIDs, id)
+			newValues = append(newValues, decoded[id])
+			j++
+			continue
+		}
+		id := oldIDs[i]
+		val := oldValues[i]
+		i++
+		if raw, changed := latest[id]; changed {
+			if raw == nil {
+				continue
+			}
+			val = decoded[id]
+		}
+		newIDs = append(newIDs, id)
+		newValues = append(newValues, val)
+	}
+	return newIDs, newValues
 }
 
 // unchangedCheck returns a function that reports a record whose contents differ from now.
@@ -239,6 +423,22 @@ func unchangedCheck[T any](table string, ids []string, values []T) (func() error
 		}
 		return nil
 	}, nil
+}
+
+func unmarshalWith[T any](_ Collection[T], raw json.RawMessage, dst *T) error {
+	if tx, ok := any(dst).(*domain.Transaction); ok {
+		return domain.DecodeTransaction(raw, tx)
+	}
+	return json.Unmarshal(raw, dst)
+}
+
+func decodeWith[T any](c Collection[T], id string, raw json.RawMessage) (T, error) {
+	var value T
+	if err := unmarshalWith(c, raw, &value); err != nil {
+		var zero T
+		return zero, fmt.Errorf("kernel: read %s %q: %w", c.table, id, err)
+	}
+	return value, nil
 }
 
 func decode[T any](table, id string, raw json.RawMessage) (T, error) {

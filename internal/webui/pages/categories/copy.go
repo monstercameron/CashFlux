@@ -21,23 +21,26 @@ func merged(parts ...i18n.Catalog) i18n.Catalog {
 }
 
 var pageCopy = i18n.Catalog{Messages: map[string]string{
-	"web.categories.title":       "Categories",
-	"web.categories.add":         "Add category",
-	"web.categories.more.merge":  "Merge categories",
-	"web.categories.more.unused": "Delete unused categories",
-	"web.categories.spending":    "Spending",
-	"web.categories.income":      "Income",
-	"web.categories.since":       "Last 12 months",
-	"web.categories.search":      "Search categories",
-	"web.categories.by.amount":   "Largest first",
-	"web.categories.by.name":     "By name",
-	"web.categories.none.title":  "Nothing matches",
-	"web.categories.none.clear":  "Clear search",
-	"web.categories.empty.title": "Name what your money is for",
-	"web.categories.empty.text":  "Categories such as Groceries or Rent show where your money goes, and budgets and rules use them.",
-	"web.categories.empty.set":   "Start with a ready set",
-	"web.categories.parts.two":   "{first} and {second}",
-	"web.categories.parts.in":    "{name} in {parent}",
+	"web.categories.title":          "Categories",
+	"web.categories.add":            "Add category",
+	"web.categories.more.merge":     "Merge categories",
+	"web.categories.more.unused":    "Delete unused categories",
+	"web.categories.spending":       "Spending",
+	"web.categories.income":         "Income",
+	"web.categories.since":          "Last 12 months",
+	"web.categories.search":         "Search categories",
+	"web.categories.by.amount":      "Largest first",
+	"web.categories.by.name":        "By name",
+	"web.categories.none.title":     "Nothing matches",
+	"web.categories.none.clear":     "Clear search",
+	"web.categories.empty.title":    "Name what your money is for",
+	"web.categories.empty.text":     "Categories such as Groceries or Rent show where your money goes, and budgets and rules use them.",
+	"web.categories.empty.set":      "Start with a ready set",
+	"web.categories.parts.two":      "{first} and {second}",
+	"web.categories.parts.in":       "{name} in {parent}",
+	"web.categories.missing.review": "Still pointing to deleted categories (left unchanged): {places}.",
+	"web.categories.missing.button": "Remove unused references",
+	"web.categories.missing.done":   "Removed unused references to deleted categories.",
 }}
 
 var answerCopy = i18n.Catalog{Messages: map[string]string{
@@ -72,6 +75,10 @@ var answerCopy = i18n.Catalog{Messages: map[string]string{
 	"web.categories.answer.waiting": {
 		One:   "Your category is ready for the first transactions.",
 		Other: "Your {count} categories are ready for the first transactions.",
+	},
+	"web.categories.missing.clean": {
+		One:   "{count} unused reference points to a deleted category.",
+		Other: "{count} unused references point to deleted categories.",
 	},
 }}
 

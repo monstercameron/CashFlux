@@ -29,6 +29,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/widgetdata"
 	"github.com/monstercameron/CashFlux/internal/widgetengine"
 	"github.com/monstercameron/CashFlux/internal/widgetregistry"
+	"github.com/monstercameron/CashFlux/internal/widgetsource"
 	"github.com/monstercameron/CashFlux/internal/widgetspec"
 	"github.com/monstercameron/GoWebComponents/v8/css"
 	_ "github.com/monstercameron/GoWebComponents/v8/html/markdown"
@@ -608,7 +609,7 @@ func cpDataCtx(ctx pageCtx) widgetengine.DataCtx {
 		MonthVars: func(s, e time.Time) map[string]float64 {
 			return memoMonthVars(revKey(app)+"|custompage", s, e, func() map[string]float64 {
 				data := app.EngineRecords()
-				data.Ledger, data.Rates, data.Now = budgetLedgerForTransactions(ctx.App, data.Transactions), ctx.Rates, now
+				data.Ledger, data.Rates, data.Now = budgetLedgerForTransactions(ctx.App, data.Transactions), ctx.Rates, monthEndNow(now, e)
 				data.PeriodStart, data.PeriodEnd = s, e
 				return engineenv.Vars(data)
 			})
@@ -694,6 +695,9 @@ func cpKPIBody(w domain.PageWidget, ctx pageCtx) ui.Node {
 // pure internal/widgetdata package; this just renders the rows.
 func listBody(w domain.PageWidget, ctx pageCtx) ui.Node {
 	accts, txns := widgetdata.ResolveAccountScope(ctx.App.Accounts(), ctx.App.Transactions(), w.Config[widgetdata.AccountScopeKey])
+	if strings.TrimSpace(w.Config[widgetdata.AccountScopeKey]) != "" && len(accts) == 0 {
+		return P(css.Class("empty"), uistate.T("pages.accountDeleted"))
+	}
 	data := widgetdata.Data{
 		Transactions: txns, Accounts: accts,
 		Budgets: ctx.App.Budgets(), Goals: ctx.App.Goals(), Tasks: ctx.App.Tasks(),
@@ -751,11 +755,13 @@ func chartBody(ctx pageCtx) ui.Node {
 	accounts, txns := app.Accounts(), app.Transactions()
 	net, _, _, _ := ledger.NetWorth(accounts, txns, ctx.Rates)
 	cutoffs := widgetdata.ChartWindow(time.Now(), 6)
-	series, _ := ledger.NetWorthSeries(accounts, txns, cutoffs, ctx.Rates)
+	fr := widgetsource.NetWorthSeries(accounts, txns, ctx.Rates, cutoffs)
+	tCol, _ := fr.Column("t")
+	vCol, _ := fr.Column("value")
 	div := minorPerMajor(net.Currency)
-	pts := make([]chartspec.Point, len(series))
-	for i, m := range series {
-		pts[i] = chartspec.Point{X: float64(i), Y: float64(m.Amount) / div}
+	pts := make([]chartspec.Point, fr.Rows)
+	for i := range fr.Rows {
+		pts[i] = chartspec.Point{X: float64(i), Y: vCol.Num(i) / div, Label: time.Unix(int64(tCol.Num(i)), 0).UTC().Format("Jan '06")}
 	}
 	yFmt := ".3~s"
 	if currency.Symbol(net.Currency) == "$" {
@@ -766,7 +772,11 @@ func chartBody(ctx pageCtx) ui.Node {
 		Series: []chartspec.Series{{Name: uistate.T("nav.netWorth"), Points: pts}},
 		Y:      chartspec.Axis{Format: yFmt},
 	}
-	return uiw.Chart(uiw.ChartProps{Spec: spec, Height: "140px", Label: uistate.T("dashboard.netWorthTrend")})
+	chart := uiw.Chart(uiw.ChartProps{Spec: spec, Height: "140px", Label: uistate.T("dashboard.netWorthTrend")})
+	if len(fr.Missing) == 0 {
+		return chart
+	}
+	return Div(chart, missingRatesNote(fr.Missing))
 }
 
 // textBody renders the widget's authored text.

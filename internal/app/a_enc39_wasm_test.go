@@ -54,21 +54,23 @@ func enc39Page(t *testing.T) {
 	oldWorker, oldRPC := js.Global().Get("Worker"), js.Global().Get("__enc35RPC")
 	js.Global().Call("eval", `globalThis.__enc35RPC={calls:[],error:"",next:1};
  globalThis.Worker=class {
- constructor(){setTimeout(()=>this.onmessage({data:{version:2,kind:"ready"}}),0)}
+ constructor(){this._dead=false;setTimeout(()=>{if(!this._dead&&this.onmessage)this.onmessage({data:{version:2,kind:"ready"}})},0)}
+ terminate(){this._dead=true}
  postMessage(m){
-  if(m.kind!=="unary")return;
+  if(this._dead||m.kind!=="unary")return;
   const cfg=globalThis.__enc35RPC;cfg.calls.push(m);
   let reply;
   if(cfg.error)reply={version:2,kind:"failure",id:m.id,error:{code:cfg.error,message:"mock failure",mayHaveApplied:false}};
   else if(m.method.endsWith("/RefreshToken")){let n=cfg.next++;reply={version:2,kind:"reply",id:m.id,payload:JSON.stringify({accessToken:"enc35-access-"+n,refreshToken:"enc35-refresh-"+n,expiresInSeconds:900})}}
   else reply={version:2,kind:"reply",id:m.id,payload:"{}"};
-  setTimeout(()=>this.onmessage({data:reply}),0);
+  setTimeout(()=>{if(!this._dead&&this.onmessage)this.onmessage({data:reply})},0);
  }
  };`)
 	if _, err := rpcworker.StartDefault(); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
+		rpcworker.ResetDefault()
 		browserstore.Barrier()
 		for _, field := range []string{"_failNext", "_failNextWrite", "_failNextOpen", "_failNextTransaction"} {
 			control.Set(field, js.Null())
@@ -171,9 +173,11 @@ func TestENC39EraseRevokeAndLocalCredentialDeleteAreBestEffort(t *testing.T) {
 	_, restoreLocalStorage := legacyStorageShim(t)
 	t.Cleanup(restoreLocalStorage)
 	oldTransport, oldDocument, oldLocation := http.DefaultTransport, js.Global().Get("document"), js.Global().Get("location")
+	oldHostedPage := hostedPage
 	http.DefaultTransport = enc39Transport{account: "enc39-wipe-account"}
 	document := js.Global().Get("document")
 	document.Set("querySelector", js.Global().Get("Function").New("return {}"))
+	hostedPage = pageFlag{}
 	navigations := make(chan string, 2)
 	replace := js.FuncOf(func(_ js.Value, args []js.Value) any { navigations <- args[0].String(); return nil })
 	js.Global().Set("location", map[string]any{"origin": "https://app.test", "replace": replace})
@@ -182,6 +186,7 @@ func TestENC39EraseRevokeAndLocalCredentialDeleteAreBestEffort(t *testing.T) {
 		http.DefaultTransport = oldTransport
 		js.Global().Set("document", oldDocument)
 		js.Global().Set("location", oldLocation)
+		hostedPage = oldHostedPage
 	})
 	scope := enc33Scope(t, "enc39-wipe-server", "enc39-wipe-account")
 	pair := backendrpc.TokenPairResponse{AccessToken: "enc39-wipe-access", RefreshToken: "enc39-wipe-refresh", ExpiresInSeconds: 900}

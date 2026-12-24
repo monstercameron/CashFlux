@@ -12,6 +12,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/integrity"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
@@ -417,4 +418,97 @@ func TestAMinimumPaymentThatIsBehind(t *testing.T) {
 	same(t, "paid late", forecast(t, f, day(4, 9)).Events)
 	all := with(t, f, func(b dues.Book) ([]dues.Due, error) { return b.Between(day(3, 1), day(4, 9)) })
 	same(t, "paid late, listed", all, "03-10 The card settled -2500")
+}
+
+// TestAheadPrefixMatchesFreshBook verifies that asking Ahead for a shorter horizon after a longer
+// one returns the exact same dues as reading a fresh Book for that shorter horizon, including future
+// entered transactions, transfers staying within cash, and overdue items.
+func TestAheadPrefixMatchesFreshBook(t *testing.T) {
+	f := home(t)
+	kerneltest.Seed(t, f, kernel.Recurring,
+		item("overdue", usd(-5000), domain.CadenceMonthly, day(3, 10), "chk"),
+		item("rent", usd(-100000), domain.CadenceMonthly, day(3, 25), "chk"),
+		item("pay", usd(200000), domain.CadenceBiweekly, day(3, 27), "chk"),
+	)
+	kerneltest.Seed(t, f, kernel.Accounts, account("eur", domain.TypeChecking, money.New(10000, "EUR")))
+	// Future entered expense + future internal cash transfer (same day) + future transfer arriving next day.
+	trOut := domain.Transaction{ID: "tr-out", Date: day(3, 28), Amount: usd(-20000), AccountID: "chk", TransferAccountID: "sav", TransferGroupID: "tg1", Payee: "To Savings"}
+	trIn := domain.Transaction{ID: "tr-in", Date: day(3, 28), Amount: usd(20000), AccountID: "sav", TransferAccountID: "chk", TransferGroupID: "tg1", Payee: "From Checking"}
+	trOne := domain.Transaction{ID: "tr-one", Date: day(4, 2), Amount: usd(-5000), AccountID: "chk", TransferAccountID: "sav", TransferGroupID: "tg2", Payee: "In Transit"}
+	trOneIn := domain.Transaction{ID: "tr-one-in", Date: day(4, 3), Amount: usd(5000), AccountID: "sav", TransferAccountID: "chk", TransferGroupID: "tg2", Payee: "Arrived"}
+	kerneltest.Seed(t, f, kernel.Transactions,
+		spend("future-exp", "chk", day(3, 26), usd(-3000)),
+		spend("future-far", "chk", day(5, 10), usd(-4000)),
+		spend("future-eur", "eur", day(3, 29), money.New(-1000, "EUR")),
+		trOut, trIn, trOne, trOneIn,
+	)
+
+	horizons := []time.Time{day(3, 20), day(3, 31), day(4, 15)}
+	// Fresh Book per horizon.
+	wantListed := make([][]string, len(horizons))
+	for i, h := range horizons {
+		got := with(t, f, func(b dues.Book) ([]dues.Due, error) { return b.Listed(h) })
+		wantListed[i] = names(got)
+	}
+	// Single Book warmed with Longest first, then queried for each shorter horizon.
+	gotListed := with(t, f, func(b dues.Book) ([][]string, error) {
+		if _, err := b.Ahead(b.Today.AddDate(0, 0, dues.Longest)); err != nil {
+			return nil, err
+		}
+		out := make([][]string, len(horizons))
+		for i, h := range horizons {
+			list, err := b.Listed(h)
+			if err != nil {
+				return nil, err
+			}
+			out[i] = names(list)
+		}
+		return out, nil
+	})
+	for i, h := range horizons {
+		if !slices.Equal(gotListed[i], wantListed[i]) {
+			t.Errorf("horizon %s:\n got: %v\nwant: %v", h.Format(time.DateOnly), gotListed[i], wantListed[i])
+		}
+	}
+}
+
+func TestEnteredFutureParity(t *testing.T) {
+	f := home(t)
+	f.Broken("unknown intentionally references a missing account", integrity.CheckOrphanAccount)
+	kerneltest.Seed(t, f, kernel.Accounts,
+		account("eur", domain.TypeChecking, money.New(10000, "EUR")),
+		account("jpy", domain.TypeChecking, money.New(5000, "JPY")),
+	)
+	txns := []domain.Transaction{
+		spend("today", "chk", day(3, 18), usd(-100)),
+		spend("past", "chk", day(3, 10), usd(-200)),
+		spend("zero", "chk", day(3, 22), usd(0)),
+		spend("unknown", "nope", day(3, 22), usd(-300)),
+		spend("eq-a", "chk", day(3, 25), usd(-400)),
+		spend("eq-b", "chk", day(3, 25), usd(250)), // refund on equal date
+		spend("eur-fut", "eur", day(3, 26), money.New(-1000, "EUR")),
+		spend("jpy-fut", "jpy", day(3, 27), money.New(-1000, "JPY")),
+		{ID: "split-fut", AccountID: "chk", Date: day(3, 28), Amount: usd(-900), Payee: "SplitShop", Splits: []domain.CategorySplit{{CategoryID: "a", Amount: usd(-500)}, {CategoryID: "b", Amount: usd(-400)}}},
+		spend("after-limit", "chk", day(4, 2), usd(-700)),
+	}
+	kerneltest.Seed(t, f, kernel.Transactions, txns...)
+	got := forecast(t, f, day(3, 31))
+	gotNames := names(got.Events)
+	slices.Sort(gotNames)
+	wantNames := []string{
+		"03-25 eq-a entered -400",
+		"03-25 eq-b entered 250",
+		"03-26 eur-fut entered -1000",
+		"03-27 jpy-fut entered -1000",
+		"03-28 SplitShop entered -900",
+	}
+	slices.Sort(wantNames)
+	if !slices.Equal(gotNames, wantNames) {
+		t.Errorf("entered future: %v, want %v", gotNames, wantNames)
+	}
+	for _, e := range got.Events {
+		if e.Paid == nil || *e.Paid != e.Amount || !e.PaidOn.Equal(e.Day) {
+			t.Errorf("entered event mismatch: %+v", e)
+		}
+	}
 }

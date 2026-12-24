@@ -46,8 +46,9 @@ type page struct {
 	replaces *rx.Signal[string]
 	// around holds the question box and the list, for the keys that go there.
 	around *h.ElRef
-	// coming is the answer that is on its way.
-	coming *rx.Signal[coming]
+	// coming is the answer that is on its way. comingID changes only when streaming starts or stops.
+	coming   *rx.Signal[coming]
+	comingID *rx.Memo[string]
 	// unsent is the answer whose request was refused, because something changed after it was agreed to.
 	unsent *rx.Signal[string]
 	// folds are the groups and rows somebody opened or closed.
@@ -72,6 +73,7 @@ func Page(area assistant.API) router.PageFunc {
 			draft: rx.New(""), means: rx.New[*assistant.Fact](nil), replaces: rx.New(""), around: &h.ElRef{},
 			coming: rx.New(coming{}), unsent: rx.New(""), folds: rx.NewEqual(map[string]bool{}, maps.Equal),
 		}
+		p.comingID = rx.NewMemo(ctx, func(t *rx.Track) string { return p.coming.Get(t).id })
 		p.load(ctx)
 		rx.OnCleanup(ctx, p.halt) // leaving the page stops the answer
 		return h.Fragment(

@@ -66,8 +66,12 @@ func ask(ctx context.Context, area settings.API) (facts, error) {
 func answer(ctx context.Context, now facts) []design.Sentence {
 	plan := now.plan
 	until := design.Figure("day", design.Day(ctx, plan.Until, plan.Today), design.Plain)
+	freeCurrency := cloudoffer.Current().Year.Currency
+	if plan.Offer.Valid() {
+		freeCurrency = plan.Offer.Year.Currency
+	}
 	out := []design.Sentence{design.Say("web.plans.answer",
-		design.Figure("price", design.AmountText(money.Zero(cloudoffer.Current().Year.Currency)), design.Plain))}
+		design.Figure("price", design.AmountText(money.Zero(freeCurrency)), design.Plain))}
 
 	if now.onCloud() {
 		key := "web.plans.has"
@@ -97,7 +101,7 @@ func answer(ctx context.Context, now facts) []design.Sentence {
 		case settings.PlanUnknown:
 			out = append(out, design.Say("web.plans.unknown"))
 		}
-		if !plan.CanSubscribe {
+		if !plan.CanSubscribe || !plan.Offer.Valid() {
 			out = append(out, design.Say("web.plans.cloud.closed"))
 		}
 	}

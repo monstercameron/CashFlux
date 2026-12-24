@@ -43,15 +43,35 @@ type report struct {
 func Page(area reports.API) router.PageFunc {
 	return func(ctx context.Context, rc *router.Context) h.Node {
 		phone := observers.MatchMedia(ctx, ds.BelowMD)
-		return h.Key(rx.At(rc.Query, viewKey), func(ctx context.Context, view string) h.Node {
-			switch view {
+		// Alternate an h.IfElse branch instead of h.Key so GoWebFrameWerks v1.23.1 does not
+		// fall back and double-render reportPage's h.Fragment root (see internal/webui/mount.go).
+		var (
+			hasInit bool
+			curView string
+			parity  bool
+		)
+		when := func(t *rx.Track) bool {
+			next := rc.Query(t, viewKey)
+			if !hasInit {
+				hasInit, curView = true, next
+				return parity
+			}
+			if next != curView {
+				curView = next
+				parity = !parity
+			}
+			return parity
+		}
+		branch := func(ctx context.Context) h.Node {
+			switch curView {
 			case taxView:
 				return taxPage(ctx, rc, area)
 			case paperView:
 				return paperPage(ctx, rc, area)
 			}
 			return reportPage(ctx, rc, area, phone)
-		})
+		}
+		return h.IfElse(when, branch, branch)
 	}
 }
 

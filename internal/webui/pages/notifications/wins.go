@@ -20,7 +20,7 @@ const firstWins = 3
 
 // goingWell lists the wins. It is not there without any.
 func (p *page) goingWell(context.Context) h.Node {
-	won := func(t *rx.Track) []notifications.Win { wins, _ := p.wins.Get(t); return wins }
+	won := func(t *rx.Track) []notifications.Win { state, _ := p.wins.Get(t); return state.wins }
 	return h.If(func(t *rx.Track) bool { return len(won(t)) > 0 }, func(ctx context.Context) h.Node {
 		return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.notifications.wins"), Limit: firstWins, Groups: func(t *rx.Track) []design.Group {
 			group := design.Group{ID: "wins", Title: i18n.T(ctx, "web.notifications.wins")}

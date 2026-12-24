@@ -74,3 +74,54 @@ func TestFromPrefsMinScaleStaysValid(t *testing.T) {
 		t.Errorf("theme at minimum scale should be valid, got %+v", issues)
 	}
 }
+
+func TestApplyToPrefsKeepsSystemModeOnColorAndTypeEdits(t *testing.T) {
+	base := prefs.Default()
+	base.Theme = prefs.ThemeSystem
+	dark := Default()
+
+	accent := dark
+	accent.Accent = "#c45a86"
+	accent.Density = Compact
+	accent.Scale = 1.15
+	got := ApplyToPrefs(base, dark, accent)
+	if got.Theme != prefs.ThemeSystem {
+		t.Fatalf("Theme = %q, want %q", got.Theme, prefs.ThemeSystem)
+	}
+	if !got.Compact || got.Scale != 115 {
+		t.Fatalf("got Compact=%v Scale=%d, want true/115", got.Compact, got.Scale)
+	}
+
+	var light Theme
+	for _, preset := range Presets() {
+		if preset.IsLight() {
+			light = preset
+			break
+		}
+	}
+	if !light.IsLight() {
+		t.Fatal("expected a built-in light preset")
+	}
+	got = ApplyToPrefs(base, dark, light)
+	if got.Theme != prefs.ThemeLight {
+		t.Fatalf("picking a light preset set Theme = %q, want %q", got.Theme, prefs.ThemeLight)
+	}
+}
+
+func TestResetPrefsRestoresModeDensityScaleAndAccent(t *testing.T) {
+	def := prefs.Default()
+	p := def
+	p.Theme = prefs.ThemeLight
+	p.Compact = true
+	p.Scale = 135
+	p.Accent = "#c45a86"
+	p.WeekStart = prefs.WeekMonday
+
+	got := ResetPrefs(p)
+	if got.Theme != def.Theme || got.Compact != def.Compact || got.Scale != def.Scale || got.Accent != def.Accent {
+		t.Fatalf("ResetPrefs = %+v, want mode/density/scale/accent from %+v", got, def)
+	}
+	if got.WeekStart != prefs.WeekMonday {
+		t.Fatalf("ResetPrefs changed unrelated WeekStart to %q", got.WeekStart)
+	}
+}

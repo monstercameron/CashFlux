@@ -31,8 +31,12 @@ func (s service) Page(ctx context.Context, view View) (Page, error) {
 		standing.Ready = len(page.Suggestions)
 		page.Standing = standing
 		in := categorytree.Descendants(h.Categories, view.CategoryID)
+		allLimits := make([]rules.Limits, len(h.Rules))
+		for i, r := range h.filer.Rules() {
+			allLimits[i] = r.Limits(h.Currency)
+		}
 		for i, rule := range h.Rules {
-			row, err := h.row(r, i, decided[rule.ID])
+			row, err := h.rowWithLimits(r, i, decided[rule.ID], allLimits)
 			if err != nil {
 				return Page{}, err
 			}
@@ -60,8 +64,10 @@ func (h *household) tally() (Standing, map[string]int) {
 		needs := t.NeedsCategory(h.exists)
 		if needs {
 			st.Uncategorized++
-			if filed, _ := h.filer.Refile(t, ruleapply.FillIn, ""); filed.CategoryID != t.CategoryID {
-				st.Fillable++
+			if ruleapply.Past(t) {
+				if filed, _ := h.filer.Refile(t, ruleapply.FillIn, ""); filed.CategoryID != t.CategoryID {
+					st.Fillable++
+				}
 			}
 		}
 		d := h.filer.Decide(t)
@@ -74,8 +80,16 @@ func (h *household) tally() (Standing, map[string]int) {
 		default:
 			hand++
 		}
-		for id := range d.Deciders() {
-			decided[id]++
+		var seen [rules.LeavesOut + 1]string
+		n := 0
+		for e := rules.SetsCategory; e <= rules.LeavesOut; e++ {
+			if r := d.By(e); r != nil && r.ID != "" {
+				if !slices.Contains(seen[:n], r.ID) {
+					seen[n] = r.ID
+					n++
+					decided[r.ID]++
+				}
+			}
 		}
 	}
 	st.Parts = append(h.chosen(chosen), some(PartHand, hand)...)
@@ -126,10 +140,15 @@ func some(kind PartKind, count int) []Part {
 
 // used returns the categories that rules file into.
 func (h *household) used() []Choice {
+	seen := make(map[string]bool)
 	var out []Choice
 	for _, r := range h.Rules {
+		if seen[r.SetCategoryID] {
+			continue
+		}
+		seen[r.SetCategoryID] = true
 		c := h.path(r.SetCategoryID)
-		if !c.Gone && !slices.Contains(out, c) {
+		if !c.Gone {
 			out = append(out, c)
 		}
 	}
@@ -139,14 +158,22 @@ func (h *household) used() []Choice {
 
 // row describes the rule at a place in the order.
 func (h *household) row(r kernel.Reader, at, decided int) (Row, error) {
+	allLimits := make([]rules.Limits, len(h.Rules))
+	for i, rule := range h.filer.Rules() {
+		allLimits[i] = rule.Limits(h.Currency)
+	}
+	return h.rowWithLimits(r, at, decided, allLimits)
+}
+
+func (h *household) rowWithLimits(r kernel.Reader, at, decided int, allLimits []rules.Limits) (Row, error) {
 	rule := h.Rules[at]
 	stamp, err := kernel.StampOf(r, kernel.Rules, rule.ID)
 	if err != nil {
 		return Row{}, err
 	}
-	limits := rule.Limits(h.Currency)
+	limits := allLimits[at]
 	row := Row{
-		ID: rule.ID, Stamp: stamp, Text: limits.Text, Limits: h.limits(limits), Decided: decided, Trouble: h.trouble(at),
+		ID: rule.ID, Stamp: stamp, Text: limits.Text, Limits: h.limits(limits), Decided: decided, Trouble: h.trouble(at, allLimits),
 		Does: Does{
 			Category: h.category(rule.SetCategoryID),
 			Member:   choice(h.members, rule.SetMemberID),
@@ -194,10 +221,10 @@ func weight(kind TroubleKind) int { return slices.Index(troubles, kind) }
 
 // trouble says what is wrong with the rule at a place in the order, the worst if it is several
 // things.
-func (h *household) trouble(at int) *Trouble {
+func (h *household) trouble(at int, allLimits []rules.Limits) *Trouble {
 	list := h.filer.Rules() // with a currency on every amount
 	r := list[at]
-	l := r.Limits(h.Currency)
+	l := allLimits[at]
 	out := Trouble{RuleID: r.ID, Rule: l.Text}
 	switch {
 	case h.category(r.SetCategoryID).Gone:
@@ -211,7 +238,7 @@ func (h *household) trouble(at int) *Trouble {
 	case !l.Readable():
 		out.Kind = Unreadable
 	default:
-		for _, other := range list[:at] {
+		for i, other := range list[:at] {
 			switch {
 			case rules.Same(other, r):
 				out.Kind = Double
@@ -220,7 +247,7 @@ func (h *household) trouble(at int) *Trouble {
 			default:
 				continue
 			}
-			out.OtherID, out.Other = other.ID, other.Limits(h.Currency).Text
+			out.OtherID, out.Other = other.ID, allLimits[i].Text
 			return &out
 		}
 		return nil

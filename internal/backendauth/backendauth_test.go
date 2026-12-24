@@ -5,6 +5,9 @@ package backendauth
 import (
 	"reflect"
 	"testing"
+
+	"github.com/monstercameron/CashFlux/internal/cloudoffer"
+	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 func TestDiscoveryNormalize(t *testing.T) {
@@ -44,13 +47,16 @@ func TestOAuthProvidersOrFallback(t *testing.T) {
 // CustomAuthEnabled, BillingEnabled, and PaymentProviders survive Normalize() untouched (they
 // aren't part of the auth-mode/provider dedupe logic Normalize exists for).
 func TestDiscoveryNormalizePreservesCapabilityFields(t *testing.T) {
+	raw := cloudoffer.Offer{Year: money.New(4999, " eur "), Month: money.New(599, "EUR"), TrialDays: 30}
 	got := (Discovery{
 		AuthMode:          ModeToken,
 		HostedApp:         true,
 		CustomAuthEnabled: true,
 		BillingEnabled:    true,
 		PaymentProviders:  []string{"Stripe", "paypal", "stripe"},
+		Offer:             &raw,
 	}).Normalize()
+	raw.TrialDays = 0
 	if !got.HostedApp {
 		t.Fatalf("HostedApp = false, want true")
 	}
@@ -63,6 +69,10 @@ func TestDiscoveryNormalizePreservesCapabilityFields(t *testing.T) {
 	want := []string{"stripe", "paypal"}
 	if !reflect.DeepEqual(got.PaymentProviders, want) {
 		t.Fatalf("PaymentProviders = %#v, want %#v", got.PaymentProviders, want)
+	}
+	wantOffer := cloudoffer.Offer{Year: money.New(4999, "EUR"), Month: money.New(599, "EUR"), TrialDays: 30}
+	if got.Offer == nil || !got.Offer.Equal(wantOffer) {
+		t.Fatalf("Offer = %#v, want %#v", got.Offer, wantOffer)
 	}
 }
 

@@ -110,9 +110,12 @@ type Point struct {
 // wrong total that looks right.
 func Series(accounts []domain.Account, txns []domain.Transaction, cutoffs []time.Time, rates currency.Rates) ([]Point, error) {
 	out := make([]Point, len(cutoffs))
+	order := make([]int, len(cutoffs))
 	for i, at := range cutoffs {
 		out[i] = newPoint(at)
+		order[i] = i
 	}
+	slices.SortStableFunc(order, func(a, b int) int { return cutoffs[a].Compare(cutoffs[b]) })
 	rows := map[string][]int{}
 	for i := range txns {
 		rows[txns[i].AccountID] = append(rows[txns[i].AccountID], i)
@@ -124,18 +127,22 @@ func Series(accounts []domain.Account, txns []domain.Transaction, cutoffs []time
 		if err := inCurrencyOf(account, account.OpeningBalance); err != nil {
 			return nil, err
 		}
-		for i := range out {
-			balance := account.OpeningBalance.Amount
-			var err error
-			for _, row := range rows[account.ID] {
-				if txns[row].Date.Before(out[i].At) {
-					if err := inCurrencyOf(account, txns[row].Amount); err != nil {
-						return nil, err
-					}
-					if balance, err = money.Add(balance, txns[row].Amount.Amount); err != nil {
-						return nil, fmt.Errorf("balancesheet: account %s: %w", account.ID, err)
-					}
+		acctRows := rows[account.ID]
+		slices.SortStableFunc(acctRows, func(a, b int) int { return txns[a].Date.Compare(txns[b].Date) })
+		balance := account.OpeningBalance.Amount
+		pos := 0
+		for _, i := range order {
+			cutoff := out[i].At
+			for pos < len(acctRows) && txns[acctRows[pos]].Date.Before(cutoff) {
+				row := txns[acctRows[pos]]
+				if err := inCurrencyOf(account, row.Amount); err != nil {
+					return nil, err
 				}
+				var err error
+				if balance, err = money.Add(balance, row.Amount.Amount); err != nil {
+					return nil, fmt.Errorf("balancesheet: account %s: %w", account.ID, err)
+				}
+				pos++
 			}
 			converted, err := rates.Convert(money.New(balance, account.Currency), rates.Base)
 			if err != nil {

@@ -100,7 +100,7 @@ test("Cloud prices follow what the server says about checkout", async ({ app, re
     await openPlans();
     await expectClosedPlans(app);
 
-    version = { billingEnabled: true, paymentProviders: ["stripe"] };
+    version = { billingEnabled: true, paymentProviders: ["stripe"], offer: { yearAmount: 3499, monthAmount: 399, currency: "USD", trialDays: 14 } };
     await openPlans();
     await expect(main.getByTestId("plans-start-trial")).toBeVisible({ timeout: 20_000 });
     await eachSize(app, info, "plans-open", async () => {

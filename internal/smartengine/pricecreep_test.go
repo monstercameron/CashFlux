@@ -3,12 +3,16 @@
 package smartengine
 
 import (
+	"reflect"
+	"sort"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/bills"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 func gymRecurring() domain.Recurring {
@@ -183,5 +187,155 @@ func TestOldPricePayeesIgnoresFutureAndOtherItemLinks(t *testing.T) {
 		if got := DetectCreep(in); len(got) != 0 {
 			t.Errorf("%s: got creep %+v, want none", name, got)
 		}
+	}
+}
+
+func TestCreepInOwnCurrencyKeepsBillsOwnCurrency(t *testing.T) {
+	now := time.Date(2026, 7, 15, 0, 0, 0, 0, time.UTC)
+	in := Input{
+		Now:  now,
+		Base: "USD",
+		Rates: currency.Rates{
+			Base:  "USD",
+			Rates: currency.Quotes(map[string]float64{"EUR": 1.25}),
+		},
+		Recurring: []domain.Recurring{{
+			ID: "sub-eur", Label: "Stream", Amount: money.New(-2000, "EUR"),
+			Cadence: domain.CadenceMonthly, NextDue: time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC),
+		}},
+		Transactions: []domain.Transaction{
+			{ID: "c1", AccountID: "eur", Date: time.Date(2026, 5, 5, 0, 0, 0, 0, time.UTC), Amount: money.New(-2600, "EUR"), Desc: "Stream"},
+			{ID: "c2", AccountID: "eur", Date: time.Date(2026, 6, 5, 0, 0, 0, 0, time.UTC), Amount: money.New(-2600, "EUR"), Desc: "Stream"},
+		},
+	}
+	got := CreepInOwnCurrency(in)
+	if len(got) != 1 || got[0].Currency != "EUR" || got[0].ExpectedMinor != 2000 || got[0].NewMinor != 2600 {
+		t.Fatalf("CreepInOwnCurrency = %+v, want EUR 2000->2600", got)
+	}
+}
+
+// referenceDetectCreep is a literal copy of the original DetectCreep for parity testing.
+func referenceDetectCreep(in Input) []Creep {
+	var out []Creep
+	for _, r := range in.Recurring {
+		if !r.Amount.IsNegative() {
+			continue
+		}
+		expected, ok := in.inBase(abs64(r.Amount.Amount), r.Amount.Currency)
+		if !ok || expected < priceCreepMinExpected {
+			continue
+		}
+		bounds := recentCycleBoundaries(r, in.Now, priceCreepLookback)
+		if len(bounds) < priceCreepCycles+1 {
+			continue
+		}
+		threshold := expected + expected*priceCreepTolBps/10000
+		if threshold <= expected {
+			threshold = expected + 1
+		}
+		consecutive, known := 0, oldPricePayees(in, r, expected, threshold)
+		var newest int64
+		for k := 1; k < len(bounds); k++ {
+			actual, has := matchedInWindow(in, r, known, bounds[k], bounds[k-1])
+			if !has {
+				break
+			}
+			if actual <= threshold || actual > expected*priceCreepMaxRatio {
+				break
+			}
+			if consecutive == 0 {
+				newest = actual
+			}
+			consecutive++
+		}
+		if consecutive >= priceCreepCycles {
+			out = append(out, Creep{
+				Currency: in.Base, RecurringID: r.ID, Label: r.Label, ExpectedMinor: expected,
+				NewMinor: newest, Cycles: consecutive, CategoryID: r.CategoryID,
+			})
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].RecurringID < out[j].RecurringID })
+	return out
+}
+
+func referenceCreepInOwnCurrency(in Input) []Creep {
+	byCurrency := map[string][]domain.Recurring{}
+	for _, r := range in.Recurring {
+		byCurrency[r.Amount.Currency] = append(byCurrency[r.Amount.Currency], r)
+	}
+	var codes []string
+	for code := range byCurrency {
+		codes = append(codes, code)
+	}
+	sort.Strings(codes)
+	var out []Creep
+	for _, code := range codes {
+		own := in
+		own.Base, own.Recurring, own.Transactions = code, byCurrency[code], nil
+		for _, t := range in.Transactions {
+			if t.Amount.Currency == code {
+				own.Transactions = append(own.Transactions, t)
+			} else if _, err := currency.ConvertBetween(t.Amount.Amount, t.Amount.Currency, code, in.Rates); err == nil {
+				own.Transactions = append(own.Transactions, t)
+			}
+		}
+		out = append(out, referenceDetectCreep(own)...)
+	}
+	return out
+}
+
+func TestCreepParityWithReference(t *testing.T) {
+	now := time.Date(2026, 7, 15, 0, 0, 0, 0, time.UTC)
+	rates := currency.Rates{
+		Base:  "USD",
+		Rates: currency.Quotes(map[string]float64{"EUR": 1.25}),
+	}
+	recurring := []domain.Recurring{
+		{ID: "r-gym", Label: "Gym", CategoryID: "health", Amount: usd(-30_00), Cadence: domain.CadenceMonthly, NextDue: time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC)},
+		{ID: "r-net", Label: "Netflix", CategoryID: "fun", Amount: usd(-20_00), Cadence: domain.CadenceMonthly, NextDue: time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC)},
+		{ID: "r-eur", Label: "Stream", CategoryID: "fun", Amount: money.New(-20_00, "EUR"), Cadence: domain.CadenceMonthly, NextDue: time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC)},
+		{ID: "r-jpy", Label: "NoRate", CategoryID: "fun", Amount: money.New(-2000, "JPY"), Cadence: domain.CadenceMonthly, NextDue: time.Date(2026, 7, 1, 0, 0, 0, 0, time.UTC)},
+		{ID: "r-inc", Label: "Salary", Amount: usd(3000_00), Cadence: domain.CadenceMonthly, NextDue: time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC)},
+	}
+	txns := []domain.Transaction{
+		// Gym crept 30 -> 35 for 2 cycles.
+		{ID: "g1", AccountID: "chk", Date: time.Date(2026, 4, 15, 0, 0, 0, 0, time.UTC), Amount: usd(-30_00), Desc: "Gym", CategoryID: "health"},
+		{ID: "g2", AccountID: "chk", Date: time.Date(2026, 5, 15, 0, 0, 0, 0, time.UTC), Amount: usd(-35_00), Desc: "Gym", CategoryID: "health"},
+		{ID: "g3", AccountID: "chk", Date: time.Date(2026, 6, 15, 0, 0, 0, 0, time.UTC), Amount: usd(-35_00), Desc: "Gym", CategoryID: "health"},
+		// Refund (positive) and transfer (ignored).
+		{ID: "g4", AccountID: "chk", Date: time.Date(2026, 6, 20, 0, 0, 0, 0, time.UTC), Amount: usd(35_00), Desc: "Gym refund", CategoryID: "health"},
+		{ID: "tr1", AccountID: "chk", Date: time.Date(2026, 6, 15, 0, 0, 0, 0, time.UTC), Amount: usd(-40_00), Desc: "Gym", TransferGroupID: "tg-1"},
+		// Category payee fallback with old price + linked to other item.
+		{ID: "n1", AccountID: "chk", Date: time.Date(2026, 4, 15, 0, 0, 0, 0, time.UTC), Amount: usd(-20_00), Payee: "Provider", CategoryID: "fun"},
+		{ID: "n2", AccountID: "chk", Date: time.Date(2026, 5, 15, 0, 0, 0, 0, time.UTC), Amount: usd(-25_00), Payee: "Provider", CategoryID: "fun"},
+		{ID: "n3", AccountID: "chk", Date: time.Date(2026, 6, 15, 0, 0, 0, 0, time.UTC), Amount: usd(-25_00), Payee: "Provider", CategoryID: "fun"},
+		{ID: "n4", AccountID: "chk", Date: time.Date(2026, 6, 16, 0, 0, 0, 0, time.UTC), Amount: usd(-29_00), Payee: "Netflix", CategoryID: "fun", BillAccountID: bills.RecurringBill("other")},
+		// Future date should not qualify old-price payee.
+		{ID: "f1", AccountID: "chk", Date: time.Date(2026, 9, 15, 0, 0, 0, 0, time.UTC), Amount: usd(-20_00), Payee: "Future", CategoryID: "fun"},
+		// EUR charges.
+		{ID: "e1", AccountID: "eur", Date: time.Date(2026, 5, 5, 0, 0, 0, 0, time.UTC), Amount: money.New(-26_00, "EUR"), Desc: "Stream", CategoryID: "fun"},
+		{ID: "e2", AccountID: "eur", Date: time.Date(2026, 6, 5, 0, 0, 0, 0, time.UTC), Amount: money.New(-26_00, "EUR"), Desc: "Stream", CategoryID: "fun"},
+		// No-rate JPY charge.
+		{ID: "j1", AccountID: "jpy", Date: time.Date(2026, 5, 5, 0, 0, 0, 0, time.UTC), Amount: money.New(-2500, "JPY"), Desc: "NoRate", CategoryID: "fun"},
+		{ID: "j2", AccountID: "jpy", Date: time.Date(2026, 6, 5, 0, 0, 0, 0, time.UTC), Amount: money.New(-2500, "JPY"), Desc: "NoRate", CategoryID: "fun"},
+		// Equal date competing match (nearest to expected wins).
+		{ID: "g5", AccountID: "chk", Date: time.Date(2026, 6, 15, 0, 0, 0, 0, time.UTC), Amount: usd(-33_00), Desc: "Gym", CategoryID: "health"},
+	}
+
+	for name, in := range map[string]Input{
+		"empty":    {Now: now, Base: "USD", Rates: rates},
+		"zero now": {Base: "USD", Rates: rates, Recurring: recurring, Transactions: txns},
+		"full":     {Now: now, Base: "USD", Rates: rates, Recurring: recurring, Transactions: txns},
+		"only eur": {Now: now, Base: "USD", Rates: rates, Recurring: recurring[2:3], Transactions: txns[10:12]},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if got, want := DetectCreep(in), referenceDetectCreep(in); !reflect.DeepEqual(got, want) {
+				t.Errorf("DetectCreep mismatch:\n got: %+v\nwant: %+v", got, want)
+			}
+			if got, want := CreepInOwnCurrency(in), referenceCreepInOwnCurrency(in); !reflect.DeepEqual(got, want) {
+				t.Errorf("CreepInOwnCurrency mismatch:\n got: %+v\nwant: %+v", got, want)
+			}
+		})
 	}
 }

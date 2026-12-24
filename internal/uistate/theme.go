@@ -77,6 +77,34 @@ func HasCustomTheme() bool { return SettingKVGet(themeStoreID) != "" }
 // preference nothing reads.
 func ClearTheme() { SettingKVDelete(themeStoreID) }
 
+// SaveThemeSelection mirrors theme edits into preferences via theme.ApplyToPrefs,
+// persists them first, and then applies and stores the theme.
+func SaveThemeSelection(prev, next theme.Theme) error {
+	p := theme.ApplyToPrefs(loadPrefs(), prev, next)
+	if err := PersistPrefs(p); err != nil {
+		return err
+	}
+	if prefsCaptured {
+		capturedPrefs.Set(p)
+	}
+	ApplyTheme(next)
+	PersistTheme(next)
+	return nil
+}
+
+// ResetTheme resets the mirrored appearance preferences via theme.ResetPrefs,
+// removes any saved custom theme, and applies and returns the default theme.
+func ResetTheme() (theme.Theme, error) {
+	p := theme.ResetPrefs(loadPrefs())
+	if err := SetPrefs(p); err != nil {
+		return theme.Theme{}, err
+	}
+	ClearTheme()
+	def := DefaultTheme()
+	ApplyTheme(def)
+	return def, nil
+}
+
 // SyncThemeToMode re-bases a saved custom theme whose shell disagrees with
 // the (resolved) mode preference: the surface palette swaps to the target
 // mode's stock palette while the personal tokens — accent, fonts, radius,

@@ -126,4 +126,36 @@ func TestFormulaSeries(t *testing.T) {
 	if pv.Type != domain.FieldPercent || pv.Num(0) != 42 {
 		t.Errorf("percent series: type %s value %v, want percent 42", pv.Type, pv.Num(0))
 	}
+
+	// Failed month leaves a nil gap rather than a fake zero.
+	call := 0
+	gap := FormulaSeries(now, 3, "", "USD", func(start, end time.Time) (float64, bool) {
+		call++
+		if call == 2 {
+			return 0, false
+		}
+		return 10, true
+	}, nil)
+	gv, _ := gap.Column("value")
+	if gv.Values[1] != nil {
+		t.Errorf("failed month = %v, want nil gap", gv.Values[1])
+	}
+	if gv.Int64(0) != 1000 || gv.Int64(2) != 1000 {
+		t.Errorf("valid months = (%v, %v), want (1000, 1000)", gv.Values[0], gv.Values[2])
+	}
+
+	// FilteredFlowSeries names missing exchange rates.
+	rates := currency.Rates{Base: "USD"}
+	match, err := TxnFilterMatcher("cat:cat-biz", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mixed := []domain.Transaction{
+		seriesTxn("u1", time.Date(2026, 6, 3, 0, 0, 0, 0, time.UTC), -50000, "cat-biz", nil, nil),
+		{ID: "c1", AccountID: "a", Date: time.Date(2026, 6, 4, 0, 0, 0, 0, time.UTC), Amount: money.New(-30000, "CHF"), CategoryID: "cat-biz"},
+	}
+	frMissing := FilteredFlowSeries(mixed, rates, now, 2, match, true)
+	if len(frMissing.Missing) != 1 || frMissing.Missing[0] != "CHF" {
+		t.Errorf("filtered flow missing = %v, want [CHF]", frMissing.Missing)
+	}
 }

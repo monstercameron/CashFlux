@@ -10,7 +10,6 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/artifacts"
 	"github.com/monstercameron/CashFlux/internal/browser"
-	"github.com/monstercameron/CashFlux/internal/prefs"
 	"github.com/monstercameron/CashFlux/internal/theme"
 	"github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
@@ -29,25 +28,16 @@ func ThemeEditor() uic.Node {
 	importMsg := uic.UseState("")
 	fonts := uic.UseState(uistate.LoadFonts())
 	fontMsg := uic.UseState("")
-	prefsAtom := uistate.UsePrefs()
 	t := cur.Get()
 
 	applyNamed := func(next theme.Theme, keepName bool) {
 		if !keepName || strings.TrimSpace(next.Name) == "" {
 			next.Name = "Custom"
 		}
-		uistate.ApplyTheme(next)
-		uistate.PersistTheme(next)
-		p := prefsAtom.Get()
-		p.Compact = next.Density == theme.Compact
-		p.Scale = int(next.Scale*100 + 0.5)
-		if next.IsLight() {
-			p.Theme = prefs.ThemeLight
-		} else {
-			p.Theme = prefs.ThemeDark
+		if err := uistate.SaveThemeSelection(t, next); err != nil {
+			uistate.PostNotice(uistate.KernelProblem(err), true)
+			return
 		}
-		prefsAtom.Set(p)
-		uistate.PersistPrefs(p)
 		cur.Set(next)
 		uistate.BumpDataRevision()
 	}
@@ -410,9 +400,11 @@ func ThemeEditor() uic.Node {
 						Class: "btn-sm",
 						OnClick: func() {
 							importMsg.Set("")
-							uistate.ClearTheme()
-							def := uistate.DefaultTheme()
-							uistate.ApplyTheme(def)
+							def, err := uistate.ResetTheme()
+							if err != nil {
+								uistate.PostNotice(uistate.KernelProblem(err), true)
+								return
+							}
 							cur.Set(def)
 							uistate.BumpDataRevision()
 						},

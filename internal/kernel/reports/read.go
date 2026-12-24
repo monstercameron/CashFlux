@@ -19,6 +19,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/lookback"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/payeealias"
+	"github.com/monstercameron/CashFlux/internal/transferpair"
 )
 
 // facts is what the queries of this area read, all of it at one moment.
@@ -44,6 +45,7 @@ type facts struct {
 
 	aliases *payeealias.Resolver
 	shown   map[string]string // names that were worked out, by what the transaction says
+	sides   *transferpair.Sides
 
 	// first is the day of the oldest transaction of the household, zero when there is none.
 	first time.Time
@@ -137,9 +139,18 @@ func (f *facts) root(categoryID string) string { return f.roots[categoryID] }
 // zero is nothing in the household's currency.
 func (f *facts) zero() money.Money { return money.Zero(f.rates.Base) }
 
-// books returns the transactions that match the filters of a view.
-func (f *facts) books(view View) (*lookback.Book, error) {
-	asked := lookback.Asked{}
+// transferSides builds the household transfer-pair index once per facts snapshot.
+func (f *facts) transferSides() transferpair.Sides {
+	if f.sides == nil {
+		sides := transferpair.NewSides(f.all, f.rates, f.accounts...)
+		f.sides = &sides
+	}
+	return *f.sides
+}
+
+// books returns the transactions that match the filters of a view within [from, to] (unbounded when either is zero).
+func (f *facts) books(view View, from, to time.Time) (*lookback.Book, error) {
+	asked := lookback.Asked{From: from, To: to}
 	if len(view.AccountIDs) > 0 || view.BankID != "" || view.Kind != "" {
 		asked.Account = func(id string) bool {
 			account := f.account[id]
@@ -189,7 +200,19 @@ func (f *facts) reportOf(view View) (*report, error) {
 			out.before = &before
 		}
 	}
-	out.book, err = f.books(view)
+	var from, to time.Time
+	if view.Time.Kind != AllDays {
+		from, to = out.span.From, out.span.To
+		if out.before != nil {
+			if !out.before.From.IsZero() && (from.IsZero() || out.before.From.Before(from)) {
+				from = out.before.From
+			}
+			if !out.before.To.IsZero() && (to.IsZero() || out.before.To.After(to)) {
+				to = out.before.To
+			}
+		}
+	}
+	out.book, err = f.books(view, from, to)
 	return out, err
 }
 

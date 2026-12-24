@@ -52,24 +52,39 @@ func tail(text string, lines int) []string {
 	return all[max(0, len(all)-lines):]
 }
 
+// isFailLine reports whether line names a failing test or package.
+func isFailLine(line string) bool {
+	trimmed := strings.TrimSpace(line)
+	return strings.HasPrefix(trimmed, "--- FAIL") || trimmed == "FAIL" || strings.HasPrefix(trimmed, "FAIL\t") || strings.HasPrefix(trimmed, "FAIL ")
+}
+
 // failure returns the part of a test run that says what went wrong: a data race from its start,
-// because its cause stands first, and otherwise all but the packages that passed or have no tests.
-// Of a long output it returns the start and the end.
+// because its cause stands first, and otherwise all failing test/package lines first followed by
+// the remaining non-passing lines (cut to start and end when long).
 func failure(out string) []string {
 	if i := strings.Index(out, "WARNING: DATA RACE"); i >= 0 {
 		race := strings.Split(strings.ReplaceAll(out[i:], "\r\n", "\n"), "\n")
 		return append(race[:min(len(race), 80)], tail(out, 15)...)
 	}
-	var lines []string
+	var lines, fails, rest []string
 	for _, line := range tail(out, math.MaxInt) {
-		if !strings.HasPrefix(line, "ok  \t") && !strings.HasPrefix(line, "?   \t") && !strings.HasSuffix(line, "\t\tcoverage: 0.0% of statements") {
-			lines = append(lines, line)
+		if strings.HasPrefix(line, "ok  \t") || strings.HasPrefix(line, "?   \t") || strings.HasSuffix(line, "\t\tcoverage: 0.0% of statements") {
+			continue
+		}
+		lines = append(lines, line)
+		if isFailLine(line) {
+			fails = append(fails, line)
+		} else {
+			rest = append(rest, line)
 		}
 	}
-	if len(lines) > 160 {
-		return append(append(lines[:100:100], "..."), lines[len(lines)-60:]...)
+	if len(lines) <= 160 {
+		return lines
 	}
-	return lines
+	if len(rest) > 160 {
+		rest = append(append(rest[:100:100], "..."), rest[len(rest)-60:]...)
+	}
+	return append(fails, rest...)
 }
 
 func checkVet(bool) (string, []string) {

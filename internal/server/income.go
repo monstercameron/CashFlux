@@ -8,12 +8,10 @@ import (
 	"fmt"
 	"strings"
 	"time"
-
-	"github.com/monstercameron/CashFlux/internal/cloudoffer"
 )
 
 // The plans the checkout sells, by the names it stores. Prices come from
-// internal/cloudoffer so metrics, checkout, and pages always agree.
+// cfg.EffectiveCloudOffer() so metrics, checkout, and pages always agree.
 const (
 	planMonthly = "personal_monthly"
 	planAnnual  = "personal_annual"
@@ -36,7 +34,7 @@ type SubscriptionIncome struct {
 // subscriptionIncome works out the income from the stored subscriptions. Trials, late payments and
 // subscriptions that an operator gave away bring in nothing.
 func subscriptionIncome(cfg Config, subs []Subscription) SubscriptionIncome {
-	offer := cloudoffer.Current()
+	offer := cfg.EffectiveCloudOffer()
 	income := SubscriptionIncome{Currency: offer.Year.Currency}
 	twelfths := int64(0)
 	for _, sub := range subs {

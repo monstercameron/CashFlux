@@ -66,18 +66,57 @@ func Derive(rows []domain.Transaction, f txnfilter.Criteria, labels txnfilter.La
 	return DeriveWithAccounts(rows, nil, f, labels, rates, base, now)
 }
 
+// DeriveOptions supplies full household context to DeriveWithOptions.
+type DeriveOptions struct {
+	Accounts []domain.Account
+	Links    []domain.TxnLink
+	AllRows  []domain.Transaction
+	Criteria txnfilter.Criteria
+	Labels   txnfilter.Labels
+	Rates    currency.Rates
+	Base     string
+	Now      time.Time
+}
+
 // DeriveWithAccounts filters a current immutable ledger snapshot and folds the
 // uncollapsed rows while honoring each account's fixed booking sign convention
 // for transfer pairing.
 func DeriveWithAccounts(rows []domain.Transaction, accounts []domain.Account, f txnfilter.Criteria, labels txnfilter.Labels, rates currency.Rates, base string, now time.Time) (Derived, error) {
+	return DeriveWithOptions(rows, DeriveOptions{
+		Accounts: accounts,
+		AllRows:  rows,
+		Criteria: f,
+		Labels:   labels,
+		Rates:    rates,
+		Base:     base,
+		Now:      now,
+	})
+}
+
+// DeriveWithOptions filters a current immutable ledger snapshot and folds the
+// uncollapsed rows using the shared counted rules (linked refund netting,
+// allocated converted splits, and budget tag+category split scoping).
+func DeriveWithOptions(rows []domain.Transaction, opts DeriveOptions) (Derived, error) {
+	f := opts.Criteria
 	f.Page, f.PageSize = 0, 0
-	visible, issues := txnfilter.ApplyWithLabelsChecked(rows, f, labels)
+	visible, issues := txnfilter.ApplyWithLabelsChecked(rows, f, opts.Labels)
 	categoryRows := visible
 	if categoryScope := CategoryScope(f); categoryScope != SummaryScope(f) {
-		categoryRows = txnfilter.ApplyWithLabels(rows, categoryScope, labels)
+		categoryRows = txnfilter.ApplyWithLabels(rows, categoryScope, opts.Labels)
 	}
-	counts := PresetCounts(rows, f, labels, base, now)
-	view, err := txnview.SummarizeWithScope(visible, categoryRows, accounts, buildSplitScope(f), rates, base)
+	counts := PresetCounts(rows, f, opts.Labels, opts.Base, opts.Now)
+	allRows := opts.AllRows
+	if len(allRows) == 0 {
+		allRows = rows
+	}
+	view, err := txnview.SummarizeWithOptions(visible, categoryRows, txnview.Options{
+		Accounts: opts.Accounts,
+		Scope:    buildSplitScope(f),
+		Links:    opts.Links,
+		AllRows:  allRows,
+		Rates:    opts.Rates,
+		Base:     opts.Base,
+	})
 	if err != nil {
 		return Derived{Rows: visible, Issues: issues, Presets: counts, View: txnview.View{Count: len(visible), Categories: []txnview.CategoryTotal{}}}, fmt.Errorf("derive transaction toolbar: %w", err)
 	}
@@ -86,7 +125,7 @@ func DeriveWithAccounts(rows []domain.Transaction, accounts []domain.Account, f 
 
 func buildSplitScope(f txnfilter.Criteria) txnview.SplitScope {
 	var scope txnview.SplitScope
-	if !f.ScopeAny && (f.Category != "" || f.Categories != "" || f.Uncategorized) {
+	if f.Category != "" || f.Categories != "" || f.Uncategorized {
 		allowed := make(map[string]struct{})
 		if f.Category != "" {
 			allowed[f.Category] = struct{}{}
@@ -102,6 +141,27 @@ func buildSplitScope(f txnfilter.Criteria) txnview.SplitScope {
 		scope.CategoryMatch = func(categoryID string) bool {
 			_, ok := allowed[categoryID]
 			return ok
+		}
+	}
+	if f.ScopeAny && (f.Tag != "" || f.Tags != "") {
+		allowedTags := make(map[string]struct{})
+		if tag := strings.ToLower(strings.TrimSpace(f.Tag)); tag != "" {
+			allowedTags[tag] = struct{}{}
+		}
+		for _, part := range strings.Split(f.Tags, ",") {
+			if tag := strings.ToLower(strings.TrimSpace(part)); tag != "" {
+				allowedTags[tag] = struct{}{}
+			}
+		}
+		if len(allowedTags) > 0 {
+			scope.WholeTxnMatch = func(txn domain.Transaction) bool {
+				for _, tag := range txn.Tags {
+					if _, ok := allowedTags[strings.ToLower(strings.TrimSpace(tag))]; ok {
+						return true
+					}
+				}
+				return false
+			}
 		}
 	}
 	if f.Member != "" || f.Members != "" {

@@ -3,7 +3,9 @@
 package documents
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"math"
 	"slices"
 	"strings"
@@ -14,6 +16,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/statement"
 )
 
 func question(t *testing.T, r Review, kind QuestionKind) Question {
@@ -355,6 +358,57 @@ func TestFilesThatCannotBeImported(t *testing.T) {
 		if _, err := h.s.Read(t.Context(), "file", file); !errors.Is(err, kernel.ErrNotFound) {
 			t.Errorf("got %v", err)
 		}
+	}
+}
+
+func TestFiftyThousandRowCSVHasNoSilentDropsAndIsRefusedWithoutSaving(t *testing.T) {
+	const rows = 50_000
+	var b strings.Builder
+	b.Grow(rows * 28)
+	b.WriteString("Date,Description,Amount\n")
+	for i := range rows {
+		fmt.Fprintf(&b, "06/%02d/2026,SHOP %d,-1.00\n", (i%28)+1, i)
+	}
+	data := []byte(b.String())
+
+	// Parser layer: every single row must be present with zero silent truncation.
+	src, err := statement.OpenIn(data, "USD", nil)
+	if err != nil {
+		t.Fatalf("statement.OpenIn(50k): %v", err)
+	}
+	if len(src.Lines) != rows {
+		t.Fatalf("statement.OpenIn(50k) got %d lines, want %d", len(src.Lines), rows)
+	}
+	if src.Lines[0].Number != 2 || src.Lines[rows-1].Number != rows+1 {
+		t.Fatalf("unexpected line numbers: first=%d last=%d", src.Lines[0].Number, src.Lines[rows-1].Number)
+	}
+
+	// Documents layer: refused cleanly with ProblemLines and zero records saved.
+	h := newHome(t)
+	_, err = h.s.Read(t.Context(), "csv50k", File{Name: "big.csv", MIME: "text/csv", Data: data, AccountID: "checking", Keep: true})
+	refused(t, err, ProblemLines)
+	if got := len(kerneltest.All(t, h.Fixture, kernel.Documents)); got != 0 {
+		t.Fatalf("documents saved = %d, want 0", got)
+	}
+	if got := len(kerneltest.All(t, h.Fixture, kernel.Artifacts)); got != 0 {
+		t.Fatalf("artifacts saved = %d, want 0", got)
+	}
+}
+
+func TestCancelledReadLeavesNoHalfSavedData(t *testing.T) {
+	h := newHome(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	data := []byte("Date,Description,Amount\n" + june)
+	_, err := h.s.Read(ctx, "cancelled", File{Name: "june.csv", MIME: "text/csv", Data: data, AccountID: "checking", Keep: true})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("got err=%v, want context.Canceled", err)
+	}
+	if got := len(kerneltest.All(t, h.Fixture, kernel.Documents)); got != 0 {
+		t.Fatalf("documents saved = %d, want 0", got)
+	}
+	if got := len(kerneltest.All(t, h.Fixture, kernel.Artifacts)); got != 0 {
+		t.Fatalf("artifacts saved = %d, want 0", got)
 	}
 }
 

@@ -1275,6 +1275,23 @@ func (b Budget) TrackedTagSet() map[string]bool {
 // tags. A single intersection is enough — the caller counts the transaction once, so
 // overlapping tags never inflate the total.
 func (b Budget) TracksAnyTag(txnTags []string) bool {
+	if len(txnTags) == 0 || len(b.TrackedTags) == 0 {
+		return false
+	}
+	if len(b.TrackedTags) <= 8 {
+		for _, tt := range txnTags {
+			want := strings.ToLower(strings.TrimSpace(tt))
+			if want == "" {
+				continue
+			}
+			for _, bt := range b.TrackedTags {
+				if strings.ToLower(strings.TrimSpace(bt)) == want {
+					return true
+				}
+			}
+		}
+		return false
+	}
 	set := b.TrackedTagSet()
 	if len(set) == 0 {
 		return false

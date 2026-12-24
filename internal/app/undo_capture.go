@@ -163,19 +163,59 @@ func newestUndoID() string {
 // recorded first and stays its own step; the others' changes become part of the state it starts
 // from, so undoing here never takes back what somebody else did (#594).
 func applyOthersChanges(app *appstate.App, write func() error) error {
+	_, _, err := applyOthersChangesAt(app, func() (uint64, error) {
+		return 0, write()
+	})
+	return err
+}
+
+// captureUndoAuditBase records any pending local undo/audit entry before a conditional
+// dataset import and advances base only past audit_log rows appended by that call, so
+// any concurrent household edit still triggers store.ErrStaleCommit.
+func captureUndoAuditBase(target *appstate.App, base uint64) (uint64, error) {
+	if lastUndoCaptureApp != target || lastUndoSnap == nil || applyingUndo {
+		return base, nil
+	}
+	beforeUndo, bErr := target.Store().ChangeCursor()
+	if err := captureIncrementalUndo(target); err != nil {
+		return 0, fmt.Errorf("record this device's changes: %w", err)
+	}
+	if afterUndo, aErr := target.Store().ChangeCursor(); bErr == nil && aErr == nil && beforeUndo == base && afterUndo != base {
+		if _, ch, cErr := target.Store().ChangesSince(base); cErr == nil && onlyAuditLog(ch) {
+			return afterUndo, nil
+		}
+	}
+	return base, nil
+}
+
+func onlyAuditLog(changes []store.RecordChange) bool {
+	if len(changes) == 0 {
+		return false
+	}
+	for _, c := range changes {
+		if c.Table != "audit_log" {
+			return false
+		}
+	}
+	return true
+}
+
+// applyOthersChangesAt is applyOthersChanges for writers that check the store's change cursor
+// inside the same SQLite transaction and return the exact post-write cursor and revision.
+func applyOthersChangesAt(app *appstate.App, write func() (uint64, error)) (uint64, uint64, error) {
 	ours := lastUndoCaptureApp == app && lastUndoSnap != nil
 	if ours && !applyingUndo {
 		if err := captureIncrementalUndo(app); err != nil {
-			return fmt.Errorf("record this device's changes: %w", err)
+			return 0, 0, fmt.Errorf("record this device's changes: %w", err)
 		}
 	}
-	if err := write(); err != nil {
-		return err
+	after, rev, records, wrote, err := app.ApplyAndChangesThrough(undoCaptureCursor, ours, write)
+	if !wrote {
+		return 0, 0, err
 	}
 	if !ours {
-		return nil
+		return after, rev, nil
 	}
-	target, records, err := app.Store().ChangesSince(undoCaptureCursor)
 	if err == nil {
 		_, err = applyCapturedRecords(lastUndoSnap, records)
 	}
@@ -183,10 +223,10 @@ func applyOthersChanges(app *appstate.App, write func() error) error {
 		// The changes are in. Start from the state as it is now instead of half of them.
 		captureFailed(app, "changes from elsewhere", err)
 		initUndo()
-		return nil
+		return after, rev, nil
 	}
-	followed(app, target)
-	return nil
+	followed(app, after)
+	return after, rev, nil
 }
 
 func captureFailed(app *appstate.App, what string, err error) {

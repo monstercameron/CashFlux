@@ -8,6 +8,8 @@ import (
 	"maps"
 	"slices"
 	"strconv"
+	"sync"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/a11y"
 	"github.com/monstercameron/GoWebFrameWerks/css"
@@ -120,6 +122,7 @@ func boardTiles(ctx context.Context, o BoardOpts, name h.Item) h.Node {
 		func(ctx context.Context) h.Node { return emptyBoard(ctx, o) },
 		func(ctx context.Context) h.Node {
 			heights := rx.NewEqual(map[string]int{}, maps.Equal[map[string]int])
+			batch := newHeightBatch(ctx, heights)
 			free := func(columns int) rx.Getter[[]int] {
 				return rx.NewMemoEqual(ctx, slices.Equal[[]int], func(t *rx.Track) []int { return fillBelow(o.Tiles(t), heights.Get(t), columns) }).Get
 			}
@@ -134,9 +137,7 @@ func boardTiles(ctx context.Context, o BoardOpts, name h.Item) h.Node {
 							return func(t *rx.Track) string { return strconv.Itoa(at(free(t), index.Get(t))) + "px" }
 						}
 						height, measured := tileHeight(func(rows int) {
-							known := maps.Clone(heights.Peek())
-							known[item.Peek().ID] = rows
-							heights.Set(known)
+							batch.set(item.Peek().ID, rows)
 						})
 						return h.Li(boardItem.Sheet(), layered(), h.Data("tile", item.Peek().ID),
 							css.BindProp("--of-2", columns(2)), css.BindProp("--of-4", columns(4)), css.BindProp("--height", height),
@@ -146,6 +147,77 @@ func boardTiles(ctx context.Context, o BoardOpts, name h.Item) h.Node {
 							})))
 					})))
 		})
+}
+
+// heightBatch coalesces burst ResizeObserver measurements from all tiles on a board into one
+// heights update so fillBelow's O(N^2) packing runs once per batch instead of once per tile.
+type heightBatch struct {
+	ctx     context.Context
+	heights *rx.Signal[map[string]int]
+	mu      sync.Mutex
+	pending map[string]int
+	timer   *time.Timer
+}
+
+func newHeightBatch(ctx context.Context, heights *rx.Signal[map[string]int]) *heightBatch {
+	b := &heightBatch{ctx: ctx, heights: heights}
+	if ctx != nil {
+		context.AfterFunc(ctx, b.stop)
+	}
+	return b
+}
+
+func (b *heightBatch) set(id string, rows int) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.pending == nil && b.heights.Peek()[id] == rows {
+		return
+	}
+	if b.pending == nil {
+		b.pending = make(map[string]int)
+	}
+	if cur, ok := b.pending[id]; ok && cur == rows {
+		return
+	}
+	b.pending[id] = rows
+	if b.timer == nil && (b.ctx == nil || b.ctx.Err() == nil) {
+		b.timer = time.AfterFunc(8*time.Millisecond, b.flush)
+	}
+}
+
+func (b *heightBatch) flush() {
+	b.mu.Lock()
+	pending := b.pending
+	b.pending = nil
+	b.timer = nil
+	b.mu.Unlock()
+	if len(pending) == 0 || (b.ctx != nil && b.ctx.Err() != nil) {
+		return
+	}
+	cur := b.heights.Peek()
+	var next map[string]int
+	for id, rows := range pending {
+		if cur[id] == rows {
+			continue
+		}
+		if next == nil {
+			next = maps.Clone(cur)
+		}
+		next[id] = rows
+	}
+	if next != nil {
+		b.heights.Set(next)
+	}
+}
+
+func (b *heightBatch) stop() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.timer != nil {
+		b.timer.Stop()
+		b.timer = nil
+	}
+	b.pending = nil
 }
 
 func emptyBoard(ctx context.Context, o BoardOpts) h.Node {
@@ -391,13 +463,16 @@ func tileContent(ctx context.Context, board BoardOpts, o Tile, lines int) h.Node
 	return h.Fragment(parts...)
 }
 
+// boardNearWindow keeps compact tile skeletons from flipping near all at once far below the fold.
+const boardNearWindow = "120px 0px"
+
 // whenNear keeps the room of some lines until it comes near the window, and builds then what belongs there.
 func whenNear(ctx context.Context, lines int, build func(context.Context) h.Node) h.Node {
 	near := rx.New(false)
 	return h.IfElse(near.Get, build, func(ctx context.Context) h.Node {
 		room := strconv.Itoa(max(lines, 1)) + "lh"
 		return h.Div(tileRoom.Sheet(), css.BindProp("--room", rx.Const(room)), h.Aria("hidden", "true"), h.OnMount(func(ctx context.Context, el *h.ElRef) {
-			seen := stopgap.NearWindow(ctx, el, nearWindow)
+			seen := stopgap.NearWindow(ctx, el, boardNearWindow)
 			rx.WatchSync(ctx, func(t *rx.Track) {
 				if seen(t) {
 					near.Set(true)

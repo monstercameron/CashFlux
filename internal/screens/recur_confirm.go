@@ -7,9 +7,9 @@ package screens
 import (
 	"context"
 
+	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	recurringkernel "github.com/monstercameron/CashFlux/internal/kernel/recurring"
-	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/recurdiscover"
 )
 
@@ -23,13 +23,15 @@ import (
 // reports every past cycle as missed. Two copies of that would have stayed correct
 // for exactly as long as nobody edited one of them.
 //
-// The kernel converts the amount when the account has another currency and saves the commitment with
-// its links in one step. Returns whether that worked; a problem is shown as a notice.
+// When all evidence charges share a single non-base currency, the candidate's
+// amount is kept directly in that currency so Track does not round-trip it
+// through the household currency (#535). Returns whether that worked; a problem
+// is shown as a notice.
 func ConfirmRecurCandidate(c recurdiscover.Candidate, base string) bool {
-	amount := money.New(c.Evidence.Amount.Typical, base)
-	if c.Direction == recurdiscover.Out {
-		amount = amount.Neg()
+	if appstate.Default == nil {
+		return false
 	}
+	amount := appstate.Default.CandidateAmount(c, base)
 	return doRecurring(func(ctx context.Context, api recurringkernel.API) error {
 		_, err := api.Track(ctx, recurringkernel.Charge{ID: kernel.NewID(), Name: c.Payee, Amount: amount,
 			Cadence: recurdiscover.DomainCadence(c.Evidence.Cadence), LastSeen: c.Evidence.LastSeen,

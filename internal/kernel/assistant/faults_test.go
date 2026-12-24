@@ -22,7 +22,12 @@ type disk struct {
 	// left is how many reads still work, and below zero all of them do. failed says that one did not.
 	left   int
 	failed bool
+	// shift advances the visible version between fault injections so the kernel's table and raw caches
+	// start cold for every read under test.
+	shift kernel.Version
 }
+
+func (d *disk) cold() { d.shift += 1000 }
 
 func (d *disk) read() error {
 	if d.left == 0 {
@@ -33,22 +38,32 @@ func (d *disk) read() error {
 	return nil
 }
 
+func (d *disk) Version(ctx context.Context) (kernel.Version, error) {
+	v, err := d.Storage.Version(ctx)
+	return v + d.shift, err
+}
+
 func (d *disk) List(ctx context.Context, at kernel.Version, table string) ([]kernel.Record, error) {
 	if err := d.read(); err != nil {
 		return nil, err
 	}
-	return d.Storage.List(ctx, at, table)
+	return d.Storage.List(ctx, at-d.shift, table)
 }
 
 func (d *disk) Get(ctx context.Context, at kernel.Version, table, id string) (json.RawMessage, error) {
 	// The kernel looks up who did something for the history, which goes on without the name.
 	if table == "members" {
-		return d.Storage.Get(ctx, at, table, id)
+		return d.Storage.Get(ctx, at-d.shift, table, id)
 	}
 	if err := d.read(); err != nil {
 		return nil, err
 	}
-	return d.Storage.Get(ctx, at, table, id)
+	return d.Storage.Get(ctx, at-d.shift, table, id)
+}
+
+func (d *disk) Commit(ctx context.Context, base kernel.Version, changes []kernel.Change) (kernel.Version, error) {
+	next, err := d.Storage.Commit(ctx, base-d.shift, changes)
+	return next + d.shift, err
 }
 
 // Whichever read fails, the person hears of it. No figure is worked out from a part of the records, and
@@ -147,6 +162,7 @@ func onDisk(t *testing.T) (h *home, d *disk, finding, proposal string) {
 func fails(t *testing.T, h *home, d *disk, do func() error, after func()) {
 	t.Helper()
 	for n := 0; ; n++ {
+		d.cold()
 		d.left, d.failed = n, false
 		asked := len(h.service.asked)
 		err := do()

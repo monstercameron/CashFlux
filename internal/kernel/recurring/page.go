@@ -30,12 +30,15 @@ func (s service) Page(ctx context.Context, view View) (Page, error) {
 		if err := b.addUp(&page); err != nil {
 			return Page{}, err
 		}
-		for _, load := range []func() error{
+		loads := []func() error{
 			func() error { return b.coming(r, &page) },
 			func() (err error) { page.Groups, err = b.groups(page.Items); return err },
 			func() (err error) { page.Agenda, err = b.agenda(); return err },
-			func() (err error) { page.Review, err = b.review(r); return err },
-		} {
+		}
+		if !view.SkipReview {
+			loads = append(loads, func() (err error) { page.Review, err = b.review(r); return err })
+		}
+		for _, load := range loads {
 			if err := load(); err != nil {
 				return Page{}, err
 			}
@@ -234,13 +237,13 @@ const dearerMonths = 12
 // risen returns by how many percent the last price change raised a charge, by name, while that is less
 // than dearerMonths ago. What was entered for a later day has not been charged yet.
 func (b records) risen() (map[string]int, error) {
-	var rated []domain.Transaction
+	rated := make([]domain.Transaction, 0, len(b.Transactions)/2)
 	for _, t := range b.Transactions {
 		value, err := b.Value(t.Amount)
 		if err != nil {
 			return nil, err
 		}
-		if value != nil && !dateutil.CalendarDayUTC(t.Date).After(b.Today) {
+		if value != nil && t.IsExpense() && !dateutil.CalendarDayUTC(t.Date).After(b.Today) {
 			rated = append(rated, t)
 		}
 	}

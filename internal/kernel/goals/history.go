@@ -3,6 +3,7 @@
 package goals
 
 import (
+	"slices"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/dateutil"
@@ -92,16 +93,42 @@ func (in look) past(g goalplan.Goal) ([]DayAmount, error) {
 	if oldest := dateutil.AddMonths(this, -mostPast); month.Before(oldest) {
 		month = oldest
 	}
-	var out []DayAmount
+	// Sweep month-ends newest-first, accumulating flows strictly on or after each cutoff once.
+	var months []time.Time
 	for ; month.Before(this); month = dateutil.AddMonths(month, 1) {
-		next := dateutil.AddMonths(month, 1)
-		had, err := in.before(g, all, next)
+		months = append(months, month)
+	}
+	if len(months) == 0 {
+		return []DayAmount{now}, nil
+	}
+	slices.SortStableFunc(all, func(a, b flow) int { return b.day.Compare(a.day) })
+	out := make([]DayAmount, len(months)+1)
+	out[len(months)] = now
+	var since []money.Money
+	pos := 0
+	for i := len(months) - 1; i >= 0; i-- {
+		cutoff := dateutil.AddMonths(months[i], 1)
+		for pos < len(all) && !all[pos].day.Before(cutoff) {
+			since = append(since, all[pos].amount)
+			pos++
+		}
+		moved, missing, err := goalplan.Sum(since, g.TargetAmount.Currency, in.Rates)
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, DayAmount{Day: monthEnd(month), Amount: had})
+		had := g.Have
+		if len(missing) == 0 {
+			had, err = g.Have.Sub(moved)
+			if err != nil || had.IsNegative() {
+				had = money.Zero(g.TargetAmount.Currency)
+			}
+			if err != nil {
+				return nil, err
+			}
+		}
+		out[i] = DayAmount{Day: monthEnd(months[i]), Amount: had}
 	}
-	return append(out, now), nil
+	return out, nil
 }
 
 // monthsMet counts the last whole months in which the goal got at least the part it had then.

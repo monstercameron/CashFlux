@@ -305,9 +305,20 @@ func (m *moment) showFile(out *Shown, d Draft) error {
 }
 
 func (m *moment) file(id string) (domain.Artifact, error) {
+	if m.files != nil {
+		if file, ok := m.files[id]; ok {
+			return file, nil
+		}
+	}
 	file, ok, err := kernel.Get(m.r, kernel.Artifacts, id)
 	if err == nil && !ok {
 		err = goneError{"file", id}
+	}
+	if err == nil {
+		if m.files == nil {
+			m.files = map[string]domain.Artifact{}
+		}
+		m.files[id] = file
 	}
 	return file, err
 }

@@ -17,6 +17,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -28,8 +29,8 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/engineenv"
 	"github.com/monstercameron/CashFlux/internal/icon"
+	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
 	recurringkernel "github.com/monstercameron/CashFlux/internal/kernel/recurring"
-	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/recurdiscover"
 	"github.com/monstercameron/CashFlux/internal/recurringview"
@@ -94,12 +95,14 @@ type recurView struct {
 	MonthlyNet              int64
 	MonthlyAvailable        bool
 	MonthlyError            error
+	MonthlyMissing          []string
 	MonthlyByID             map[string]recurringview.FlowFact
 	Upcoming                []recurOccurrence // overdue + next 30 days, sorted by date
 	UpcomingIn              int64
 	UpcomingOut             int64
 	UpcomingTotalsAvailable bool
 	UpcomingTotalsError     error
+	UpcomingMissing         []string
 	Rates                   currency.Rates
 	// VarPrefixByID maps a flow ID to its engine-variable prefix ("recurring_<slug>_")
 	// — the flow's stable formula identity. Computed over the flows in STORE order
@@ -140,10 +143,11 @@ func computeRecurView(app *appstate.App, now time.Time) recurView {
 	for _, b := range engineenv.RecurringVarBases(flows) {
 		v.VarPrefixByID[b.Recurring.ID] = b.Prefix
 	}
-	model := recurringview.Build(flows, now, base, rates)
+	model := recurringview.Build(cancelwatch.Mark(flows, app.Cancellations()), now, base, rates)
 	v.MonthlyIn, v.MonthlyOut, v.MonthlyNet = model.MonthlyIn, model.MonthlyOut, model.MonthlyNet
 	v.MonthlyAvailable = model.MonthlyAvailable && settingsErr == nil && flowsErr == nil
 	v.MonthlyError = errors.Join(model.MonthlyError, settingsErr, flowsErr)
+	v.MonthlyMissing = model.MonthlyMissing
 	v.MonthlyByID = make(map[string]recurringview.FlowFact, len(model.Flows))
 	for _, fact := range model.Flows {
 		if settingsErr != nil || flowsErr != nil {
@@ -157,6 +161,7 @@ func computeRecurView(app *appstate.App, now time.Time) recurView {
 	v.UpcomingIn, v.UpcomingOut = model.UpcomingIn, model.UpcomingOut
 	v.UpcomingTotalsAvailable = model.UpcomingTotalsAvailable && settingsErr == nil && flowsErr == nil
 	v.UpcomingTotalsError = errors.Join(model.UpcomingTotalsError, settingsErr, flowsErr)
+	v.UpcomingMissing = model.UpcomingMissing
 	for _, fact := range model.Occurrences {
 		if settingsErr != nil || flowsErr != nil {
 			fact.AmountAvailable = false
@@ -248,9 +253,11 @@ func addRecurringButton() ui.Node {
 type rhythmView struct {
 	recurView
 	Now         time.Time
-	PayCycle    runway.PayCycle
-	Tide        []cashflow.Event
-	Overdue     []recurOccurrence
+	PayCycle        runway.PayCycle
+	Tide            []cashflow.Event
+	ForecastErr     error
+	ForecastMissing []string
+	Overdue         []recurOccurrence
 	Agenda      []recurOccurrence
 	Discover    recurdiscover.Result
 	LateCharges []subscriptions.LateCharge
@@ -286,23 +293,14 @@ func computeRhythm(app *appstate.App, now time.Time, withDiscovery bool) rhythmV
 		}
 	}
 
-	// Tideline: liquid cash + the ACTIVE recurring flows drive the pay-cycle band.
-	active := make([]domain.Recurring, 0, len(rv.Flows))
-	for _, r := range rv.Flows {
-		if r.Active() {
-			active = append(active, r)
-		}
-	}
-	if liquid, err := ledger.LiquidBalance(app.Accounts(), app.Transactions(), rv.Rates); err == nil {
-		rv.LiquidMinor = liquid.Amount
-	}
-	if pc, err := runway.Tideline(rv.LiquidMinor, active, now, rv.Rates); err == nil {
-		rv.PayCycle = pc
-		// WindowDays+1: the window is sized to the next income event, and Events
-		// is half-open (day < days), so asking for exactly WindowDays drops the
-		// very paycheck that anchors the cycle — the band then renders with no
-		// income up-tick at all.
-		rv.Tide, _ = runway.Events(active, now, pc.WindowDays+1, rv.Rates)
+	// Forecast: read from the kernel so overdue bills, debt minimums, early
+	// payments, and future-dated entries match the rest of the app (#534).
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, time.UTC)
+	if page, err := recurringPage(app, today, today); err != nil {
+		rv.ForecastErr = err
+	} else {
+		rv.LiquidMinor = page.Forecast.Start.Amount.Amount - page.Forecast.Overdrawn.Amount.Amount
+		rv.PayCycle, rv.Tide, rv.ForecastMissing = payCycleFromForecast(page.Forecast)
 	}
 
 	// Discovery: evidence-carrying candidates + the cluster matches that belong to
@@ -528,16 +526,27 @@ func rhyHeroSection(rv rhythmView, onAddIncome any) ui.Node {
 		rhyStat(uistate.T("rhythm.statNet"), net, netTone, "recurring-net"),
 		rhyStat(uistate.T("rhythm.statIn"), income, " "+tw.ColorClass("text-up"), ""),
 		rhyStat(uistate.T("rhythm.statOut"), outflow, " "+tw.ColorClass("text-down"), ""),
+		If(!rv.MonthlyAvailable && len(rv.MonthlyMissing) > 0,
+			P(css.Class("muted"), Attr("role", "status"), Attr("data-testid", "rhy-monthly-missing"),
+				uistate.T("rhythm.noRate", strings.Join(rv.MonthlyMissing, ", ")))),
 	)
 	// The household's own "keep at least this much" floor (from the smart pay
 	// schedule) is the honest threshold for calling a cycle tight.
 	keepFloor := uistate.BillsSmartConfigGet().MinKeepMinor
 	band := Div(css.Class("rhy-tide"),
-		rhyTideline(rv.PayCycle, rv.Tide, rv.Base, rv.Dec, rv.Now),
-		rhyPinchNote(rv.PayCycle, rv.Base, keepFloor),
-		If(!rv.PayCycle.HasIncome,
-			Button(css.Class("btn btn-sm", tw.Mt2), Type("button"), Attr("data-testid", "rhy-add-income"),
-				OnClick(onAddIncome), uistate.T("rhythm.tideAddIncome"))),
+		If(rv.ForecastErr != nil,
+			P(css.Class("muted"), Attr("role", "status"), Attr("data-testid", "rhy-forecast-err"),
+				uistate.KernelProblem(rv.ForecastErr))),
+		If(rv.ForecastErr == nil, Fragment(
+			rhyTideline(rv.PayCycle, rv.Tide, rv.Base, rv.Dec, rv.Now),
+			rhyPinchNote(rv.PayCycle, rv.Base, keepFloor),
+			If(len(rv.ForecastMissing) > 0,
+				P(css.Class("muted"), Attr("role", "status"), Attr("data-testid", "rhy-forecast-missing"),
+					uistate.T("rhythm.noRate", strings.Join(rv.ForecastMissing, ", ")))),
+			If(!rv.PayCycle.HasIncome,
+				Button(css.Class("btn btn-sm", tw.Mt2), Type("button"), Attr("data-testid", "rhy-add-income"),
+					OnClick(onAddIncome), uistate.T("rhythm.tideAddIncome"))),
+		)),
 	)
 	return rhySection("sec-overview", uistate.T("rhythm.heroTitle"), uistate.T("rhythm.heroNote"), nil,
 		Div(css.Class("rhy-hero"), band, stats))
@@ -564,10 +573,14 @@ func rhyOverdueSection(rv rhythmView, acts rhyActions) ui.Node {
 	}
 	total := int64(0)
 	totalAvailable := true
+	var missing []string
 	for _, occ := range rv.Overdue {
 		if occ.R.Amount.IsNegative() {
 			if !occ.AmountAvailable {
 				totalAvailable = false
+				if errors.Is(occ.AmountError, currency.ErrUnknownRate) && occ.R.Amount.Currency != "" {
+					missing = append(missing, strings.ToUpper(strings.TrimSpace(occ.R.Amount.Currency)))
+				}
 				continue
 			}
 			magnitude, err := money.Abs(occ.Amount.Amount)
@@ -581,6 +594,8 @@ func rhyOverdueSection(rv rhythmView, acts rhyActions) ui.Node {
 			}
 		}
 	}
+	slices.Sort(missing)
+	missing = slices.Compact(missing)
 	rows := []any{}
 	for _, occ := range rv.Overdue {
 		o := occ
@@ -593,6 +608,9 @@ func rhyOverdueSection(rv rhythmView, acts rhyActions) ui.Node {
 	head := Div(css.Class("rhy-overdue-head"),
 		uiw.Icon(icon.AlertTriangle, css.Class(tw.ShrinkO, tw.W4, tw.H4)),
 		Span(uistate.T("rhythm.overdueSummary", plural(len(rv.Overdue), "item"), totalLabel)),
+		If(!totalAvailable && len(missing) > 0,
+			Span(css.Class("muted"), Attr("role", "status"), Attr("data-testid", "rhy-overdue-missing"),
+				" · "+uistate.T("rhythm.noRate", strings.Join(missing, ", ")))),
 	)
 	body := append([]any{css.Class("rhy-section rhy-overdue"), Attr("data-testid", "rhy-overdue"), head}, rows...)
 	return Div(body...)
@@ -612,8 +630,8 @@ func rhyFindingsSection(rv rhythmView, acts rhyActions) ui.Node {
 	for _, w := range cancelwatch.StillCharging(watched) {
 		acting[strings.ToLower(strings.TrimSpace(w.Name))] = true
 		rows = append(rows, ui.CreateElement(rhyFindingRow, rhyFindingRowProps{
-			Kind: findingCharged, Name: w.Name,
-			Text: stillChargingText(w, rv.Base),
+			Kind: findingCharged, Name: w.Name, Base: rv.Base,
+			Text: stillChargingText(w, rv.Rates),
 		}))
 	}
 	for _, lc := range rv.LateCharges {
@@ -623,7 +641,7 @@ func rhyFindingsSection(rv rhythmView, acts rhyActions) ui.Node {
 			continue
 		}
 		rows = append(rows, ui.CreateElement(rhyFindingRow, rhyFindingRowProps{
-			Kind: findingCharged, Name: c.SubName,
+			Kind: findingCharged, Name: c.SubName, Base: rv.Base,
 			Text: uistate.T("rhythm.findCharged", c.SubName, fmtMoney(money.New(c.Amount, rv.Base))),
 			Late: c,
 		}))
@@ -763,11 +781,86 @@ func rhythmSurfaceFocused(f rhythmFocus) ui.Node {
 // seam that makes a reader trust the finding less than it deserves — and this
 // finding is asking them to go argue with a company, so it has to read like
 // somebody wrote it.
-func stillChargingText(w cancelwatch.Status, base string) string {
-	amount := fmtMoney(money.New(w.TotalSinceMinor, base))
-	when := uistate.LoadPrefs().FormatDate(w.LastChargeOn)
-	if w.ChargesSince == 1 {
-		return uistate.T("rhythm.findStillChargingOne", w.Name, amount, when)
+func stillChargingText(w cancelwatch.Status, rates currency.Rates) string {
+	total, missing, err := w.TotalInBase(rates)
+	amount := uistate.T("common.notReady")
+	if err == nil && !(len(missing) > 0 && total.IsZero()) {
+		amount = fmtMoney(total)
 	}
-	return uistate.T("rhythm.findStillCharging", w.Name, w.ChargesSince, amount, when)
+	when := uistate.LoadPrefs().FormatDate(w.LastChargeOn)
+	text := uistate.T("rhythm.findStillCharging", w.Name, w.ChargesSince, amount, when)
+	if w.ChargesSince == 1 {
+		text = uistate.T("rhythm.findStillChargingOne", w.Name, amount, when)
+	}
+	if len(missing) > 0 {
+		text += " · " + uistate.T("rhythm.noRate", strings.Join(missing, ", "))
+	}
+	return text
+}
+
+func recurringPage(app *appstate.App, from, to time.Time) (recurringkernel.Page, error) {
+	var host *apphost.Host
+	var err error
+	if app == appstate.Default {
+		host, err = uistate.Kernel()
+	} else {
+		host, err = apphost.New(app, apphost.Options{})
+	}
+	if err != nil {
+		return recurringkernel.Page{}, err
+	}
+	return host.Recurring.Page(context.Background(), recurringkernel.View{From: from, To: to})
+}
+
+func missingFromTotals(lists ...[]string) []string {
+	var out []string
+	for _, list := range lists {
+		out = append(out, list...)
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+func payCycleFromForecast(f recurringkernel.Forecast) (runway.PayCycle, []cashflow.Event, []string) {
+	missing := missingFromTotals(f.Start.Missing, f.Overdrawn.Missing, f.In.Missing, f.Out.Missing)
+	if len(f.Days) == 0 {
+		return runway.PayCycle{NextIncomeDay: -1}, nil, missing
+	}
+	today := f.Days[0].Day
+	windowDays := max(len(f.Days)-1, 1)
+	nextIncomeDay := -1
+	if !f.NextIncome.IsZero() {
+		nextIncomeDay = max(0, int(f.NextIncome.Sub(today).Hours()/24))
+	}
+	pc := runway.PayCycle{
+		WindowDays:    windowDays,
+		NextIncomeDay: nextIncomeDay,
+		HasIncome:     !f.NextIncome.IsZero(),
+		StartMinor:    f.Start.Amount.Amount - f.Overdrawn.Amount.Amount,
+		Cushion:       make([]cashflow.DailyBalance, len(f.Days)),
+	}
+	for i, d := range f.Days {
+		pc.Cushion[i] = cashflow.DailyBalance{Day: i, Balance: d.Amount.Amount}
+	}
+	pc.Pinch = runway.Pinch{
+		Day:         max(0, int(f.Low.Day.Sub(today).Hours()/24)),
+		Date:        f.Low.Day,
+		AmountMinor: f.Low.Amount.Amount,
+		Negative:    f.Low.Amount.IsNegative(),
+	}
+	events := make([]cashflow.Event, 0, len(f.Events))
+	for _, e := range f.Events {
+		if e.Value == nil {
+			continue
+		}
+		events = append(events, cashflow.Event{
+			Day:    max(0, int(e.Day.Sub(today).Hours()/24)),
+			Amount: e.Value.Amount,
+			Label:  e.Name,
+		})
+	}
+	return pc, events, missing
 }

@@ -191,10 +191,15 @@ func (a *App) commitImportBatch(batch StagedImport, documentID, checkpointID str
 			Extracted: documentRowsFromExtract(extracted), RowCount: len(prepared),
 			SkippedCount: result.Duplicates + len(result.Failed), DuplicateCount: result.Duplicates, FailedCount: len(result.Failed)}
 	}
+	extraTxns, transferChanges, linkedTrails, err := a.planImportTransfers(prepared, documentID)
+	if err != nil {
+		return CSVImportResult{}, err
+	}
 	plan, err := a.planImportEffects(prepared, yield)
 	if err != nil {
 		return CSVImportResult{}, err
 	}
+	storeTxns := append(slices.Clone(prepared), extraTxns...)
 	// Every timer/progress callback above can admit another edit. Revalidate at
 	// the final boundary, then never yield until all SQLite effects are complete.
 	if a.Rev() != startRevision {
@@ -210,14 +215,18 @@ func (a *App) commitImportBatch(batch StagedImport, documentID, checkpointID str
 	if seal != batch.seal {
 		return CSVImportResult{}, ErrStaleImport
 	}
-	trail, err := importTrailChange(batch, documentID, prepared)
+	trail, err := importTrailChange(batch, documentID, storeTxns, linkedTrails)
 	if err != nil {
 		return CSVImportResult{}, err
 	}
+	allChanges := make([]store.RecordChange, 0, len(plan.changes)+len(transferChanges)+len(trail))
+	allChanges = append(allChanges, plan.changes...)
+	allChanges = append(allChanges, transferChanges...)
+	allChanges = append(allChanges, trail...)
 	beforeRev := a.store.Rev()
 	auditview.SetSessionActor(auditview.ActorImport)
 	defer func() { auditview.CaptureNow(); auditview.SetSessionActor("") }()
-	if err := a.store.PutImportBatchWithChanges(prepared, doc, append(plan.changes, trail...)); err != nil {
+	if err := a.store.PutImportBatchWithChanges(storeTxns, doc, allChanges); err != nil {
 		for _, index := range outcomeIndexes {
 			outcome := &result.Outcomes[index]
 			outcome.Status, outcome.Reason = "failed", "import batch was not saved: "+err.Error()
@@ -226,7 +235,7 @@ func (a *App) commitImportBatch(batch StagedImport, documentID, checkpointID str
 		result.DocumentID = ""
 		return result, fmt.Errorf("commit import: %w", err)
 	}
-	if err := a.reads.transactions.addImported(a.store, beforeRev, prepared); err != nil {
+	if err := a.reads.transactions.addImported(a.store, beforeRev, storeTxns); err != nil {
 		a.logErr("refresh imported ledger", err)
 	}
 	result.Imported = len(prepared)

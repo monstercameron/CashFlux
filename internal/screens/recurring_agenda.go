@@ -15,7 +15,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	recurringkernel "github.com/monstercameron/CashFlux/internal/kernel/recurring"
-	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/recurringview"
 	"github.com/monstercameron/CashFlux/internal/subscriptions"
@@ -587,6 +586,7 @@ func rhyAgendaRow(props rhyAgendaRowProps) ui.Node {
 func rhyProjectedClosing(app *appstate.App, span recurringview.AgendaSpan, month time.Time,
 	base string, now time.Time) (map[string]int64, ui.Node) {
 
+	_ = span
 	if app == nil {
 		return nil, Fragment()
 	}
@@ -594,27 +594,48 @@ func rhyProjectedClosing(app *appstate.App, span recurringview.AgendaSpan, month
 	if monthEnd.Before(now) {
 		return nil, Fragment()
 	}
-	rates := app.Settings().RatesIn(base)
-	liq, err := ledger.LiquidBalance(app.Accounts(), app.Transactions(), rates)
+	from := time.Date(month.Year(), month.Month(), 1, 0, 0, 0, 0, time.UTC)
+	to := from.AddDate(0, 1, -1)
+	page, err := recurringPage(app, from, to)
 	if err != nil {
-		return nil, Fragment()
+		return nil, P(css.Class("muted"), Attr("role", "status"), Attr("data-testid", "rhy-cal-unavailable"),
+			uistate.KernelProblem(err))
 	}
-	pr, ok := recurringview.ProjectAgendaMonth(span, liq.Amount, month, now)
-	if !ok {
-		return nil, Fragment()
+	closing := make(map[string]int64, len(page.Agenda.ByDay))
+	var firstShort time.Time
+	var lowMinor int64
+	haveLow := false
+	daysShort := 0
+	for _, d := range page.Agenda.ByDay {
+		if d.Balance == nil {
+			continue
+		}
+		closing[d.Day.Format("2006-01-02")] = d.Balance.Amount
+		if !haveLow || d.Balance.Amount < lowMinor {
+			lowMinor, haveLow = d.Balance.Amount, true
+		}
+		if d.Balance.IsNegative() {
+			if daysShort == 0 {
+				firstShort = d.Day
+			}
+			daysShort++
+		}
 	}
-	closing := make(map[string]int64, len(pr.Days))
-	for _, d := range pr.Days {
-		closing[d.Date.Format("2006-01-02")] = d.ClosingMinor
-	}
-	var note ui.Node = Fragment()
-	if pr.AnyShortfall() {
+	var notes []any
+	if daysShort > 0 {
 		// The FIRST short day leads, not the deepest: "when does this break" is
 		// actionable in a way "how bad does it get" is not.
-		note = P(ClassStr("muted "+tw.ColorClass("text-down")), Attr("data-testid", "rhy-cal-short"),
+		notes = append(notes, P(ClassStr("muted "+tw.ColorClass("text-down")), Attr("data-testid", "rhy-cal-short"),
 			uistate.T("bills.calShortfall",
-				uistate.LoadPrefs().FormatDate(pr.FirstShortDate),
-				fmtMoney(money.New(pr.LowMinor, base)), pr.DaysShort))
+				uistate.LoadPrefs().FormatDate(firstShort),
+				fmtMoney(money.New(lowMinor, base)), daysShort)))
 	}
-	return closing, note
+	if missing := missingFromTotals(page.Forecast.Start.Missing, page.Forecast.Overdrawn.Missing, page.Agenda.ToPay.Missing, page.Agenda.ToCome.Missing); len(missing) > 0 {
+		notes = append(notes, P(css.Class("muted"), Attr("role", "status"), Attr("data-testid", "rhy-cal-missing"),
+			uistate.T("rhythm.noRate", strings.Join(missing, ", "))))
+	}
+	if len(notes) == 0 {
+		return closing, Fragment()
+	}
+	return closing, Fragment(notes...)
 }

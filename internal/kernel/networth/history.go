@@ -10,9 +10,59 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 )
 
-// series returns the balance sheet at those moments and at the end of today.
-func (f *facts) series(days []time.Time, accounts []domain.Account) ([]balancesheet.Point, error) {
-	return balancesheet.Series(accounts, f.transactions, append(slices.Clone(days), f.today.AddDate(0, 0, 1)), f.rates)
+// history holds the balance sheet series computed once and reused by the chart, balance sheet, and
+// milestones on the same page.
+type history struct {
+	now           balancesheet.Point
+	points        []Point
+	monthlyDays   []time.Time
+	monthlySheets []balancesheet.Point
+}
+
+// buildHistory merges the chart window cutoffs, the full monthly history cutoffs, and the end of
+// today into one sorted call to balancesheet.Series.
+func (f *facts) buildHistory(w Window, first time.Time, accounts []domain.Account) (history, error) {
+	chartDays := balancesheet.Moments(w.From, f.today, w.step()) // the point of today is the end of the day
+	monthlyDays := balancesheet.Moments(first, f.today, 1)
+	endToday := f.today.AddDate(0, 0, 1)
+
+	allDays := make([]time.Time, 0, len(chartDays)+len(monthlyDays)+1)
+	allDays = append(allDays, chartDays...)
+	allDays = append(allDays, monthlyDays...)
+	allDays = append(allDays, endToday)
+	slices.SortFunc(allDays, func(a, b time.Time) int { return a.Compare(b) })
+	allDays = slices.CompactFunc(allDays, func(a, b time.Time) bool { return a.Equal(b) })
+
+	sheets, err := balancesheet.Series(accounts, f.transactions, allDays, f.rates)
+	if err != nil {
+		return history{}, err
+	}
+	byDay := make(map[int64]balancesheet.Point, len(allDays))
+	for i, d := range allDays {
+		byDay[d.UnixNano()] = sheets[i]
+	}
+	pick := func(days []time.Time) []balancesheet.Point {
+		out := make([]balancesheet.Point, len(days)+1)
+		for i, d := range days {
+			out[i] = byDay[d.UnixNano()]
+		}
+		out[len(days)] = byDay[endToday.UnixNano()]
+		return out
+	}
+	chartSheets := pick(chartDays)
+	pts := make([]Point, len(chartSheets))
+	for i, sheet := range chartSheets {
+		pts[i] = Point{Day: f.today, Net: f.base(sheet.NetMinor), Own: f.base(sheet.AssetsMinor), Owe: f.base(sheet.LiabilitiesMinor)}
+		if i < len(chartDays) {
+			pts[i].Day = chartDays[i]
+		}
+	}
+	return history{
+		now:           byDay[endToday.UnixNano()],
+		points:        pts,
+		monthlyDays:   monthlyDays,
+		monthlySheets: pick(monthlyDays),
+	}, nil
 }
 
 // step is how many months lie between two points of a window, or zero when it has one for every day.
@@ -24,30 +74,8 @@ func (w Window) step() int {
 	return (months + mostPoints - 1) / mostPoints
 }
 
-// points is the history over a window.
-func (f *facts) points(w Window, accounts []domain.Account) ([]Point, error) {
-	days := balancesheet.Moments(w.From, f.today, w.step()) // the point of today is the end of the day
-	sheets, err := f.series(days, accounts)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]Point, len(sheets))
-	for i, sheet := range sheets {
-		out[i] = Point{Day: f.today, Net: f.base(sheet.NetMinor), Own: f.base(sheet.AssetsMinor), Owe: f.base(sheet.LiabilitiesMinor)}
-		if i < len(days) {
-			out[i].Day = days[i]
-		}
-	}
-	return out, nil
-}
-
-// milestones reads the whole history, a month at a time.
-func (f *facts) milestones(out *Page, first time.Time, accounts []domain.Account) error {
-	days := balancesheet.Moments(first, f.today, 1)
-	sheets, err := f.series(days, accounts)
-	if err != nil {
-		return err
-	}
+// milestonesFrom derives milestones and pace from the shared monthly balance sheet series.
+func (f *facts) milestonesFrom(out *Page, first time.Time, days []time.Time, sheets []balancesheet.Point) error {
 	pace := balancesheet.BuildPace(sheets)
 	reached := map[int]map[int64]int{}
 	for i, rung := range pace.Rungs {

@@ -185,3 +185,48 @@ func TestGoalIsNotMissedOnTargetDay(t *testing.T) {
 		})
 	}
 }
+
+// UnavailableCurrencies names only currencies without a valid rate to the base currency (#740).
+func TestEvaluateCoverageUnavailableCurrenciesBlamesOnlyUnrated(t *testing.T) {
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.1})}
+	cases := []struct {
+		name string
+		goal domain.Goal
+		want []string
+	}{
+		{
+			name: "target without rate and base savings",
+			goal: domain.Goal{ID: "trip", TargetAmount: money.New(300000, "JPY"), CurrentAmount: money.New(50000, "USD")},
+			want: []string{"JPY"},
+		},
+		{
+			name: "target without rate and rated foreign savings",
+			goal: domain.Goal{ID: "trip", TargetAmount: money.New(300000, "JPY"), CurrentAmount: money.New(50000, "EUR")},
+			want: []string{"JPY"},
+		},
+		{
+			name: "allocation without rate alongside rated allocation",
+			goal: domain.Goal{
+				ID:            "mixed",
+				TargetAmount:  money.New(100000, "USD"),
+				CurrentAmount: money.New(10000, "USD"),
+				Allocations: []domain.GoalAllocation{
+					{AccountID: "a", Amount: money.New(1000, "EUR")},
+					{AccountID: "b", Amount: money.New(1000, "GBP")},
+				},
+			},
+			want: []string{"GBP"},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			c, err := EvaluateCoverage(tc.goal, rates)
+			if !errors.Is(err, currency.ErrUnknownRate) {
+				t.Fatalf("err = %v, want ErrUnknownRate", err)
+			}
+			if !reflect.DeepEqual(c.UnavailableCurrencies, tc.want) {
+				t.Fatalf("UnavailableCurrencies = %v, want %v", c.UnavailableCurrencies, tc.want)
+			}
+		})
+	}
+}

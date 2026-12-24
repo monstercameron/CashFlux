@@ -11,7 +11,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/freshness"
 	"github.com/monstercameron/CashFlux/internal/kernel"
-	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/kernelread/saving"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/safespend"
@@ -50,10 +49,11 @@ func (f *facts) billsInView(list []bills.Bill) []bills.Bill {
 
 // outstanding returns late bills and the unpaid ones up to and including until, soonest first.
 func (f *facts) outstanding(until time.Time) ([]dueBill, error) {
-	payable, err := kernelread.Payable(f.r, f.now)
+	book, err := f.savings()
 	if err != nil {
 		return nil, err
 	}
+	payable := book.Payable()
 	unpaid, err := bills.Outstanding(f.accounts, f.recurring, payable.Settled, f.today, until)
 	if err != nil {
 		return nil, err

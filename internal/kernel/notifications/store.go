@@ -5,9 +5,11 @@ package notifications
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/backup"
@@ -55,6 +57,65 @@ func saveJSON(tx *kernel.Tx, name string, value any, empty bool) error {
 		return fmt.Errorf("store %s: %w", name, err)
 	}
 	return kernel.SetValue(tx, kernel.Values, name, string(data))
+}
+
+// parseCache reuses the decoded alert list and delivered log while their stored JSON is unchanged.
+type parseCache struct {
+	mu           sync.Mutex
+	itemsRaw     string
+	items        []notifyfeed.Item
+	deliveredRaw string
+	delivered    notify.DeliveredLog
+}
+
+func (s service) loadItemsCached(r kernel.Reader) ([]notifyfeed.Item, error) {
+	if s.cache == nil {
+		return loadItems(r)
+	}
+	raw, ok, err := kernel.Value(r, kernel.Values, itemsKey)
+	if err != nil || !ok || strings.TrimSpace(raw) == "" {
+		return nil, err
+	}
+	s.cache.mu.Lock()
+	if s.cache.itemsRaw == raw {
+		out := slices.Clone(s.cache.items)
+		s.cache.mu.Unlock()
+		return out, nil
+	}
+	s.cache.mu.Unlock()
+	var items []notifyfeed.Item
+	_ = json.Unmarshal([]byte(raw), &items)
+	s.cache.mu.Lock()
+	s.cache.itemsRaw, s.cache.items = raw, items
+	s.cache.mu.Unlock()
+	return slices.Clone(items), nil
+}
+
+func (s service) loadDeliveredCached(r kernel.Reader) (notify.DeliveredLog, error) {
+	if s.cache == nil {
+		return loadDelivered(r)
+	}
+	raw, ok, err := kernel.Value(r, kernel.Values, deliveredKey)
+	if err != nil || !ok || strings.TrimSpace(raw) == "" {
+		return notify.NewDeliveredLog(), err
+	}
+	s.cache.mu.Lock()
+	if s.cache.deliveredRaw == raw {
+		out := maps.Clone(s.cache.delivered)
+		s.cache.mu.Unlock()
+		return out, nil
+	}
+	s.cache.mu.Unlock()
+	var ids []string
+	_ = json.Unmarshal([]byte(raw), &ids)
+	log := notify.NewDeliveredLog()
+	for _, id := range ids {
+		log.Mark(id)
+	}
+	s.cache.mu.Lock()
+	s.cache.deliveredRaw, s.cache.delivered = raw, log
+	s.cache.mu.Unlock()
+	return maps.Clone(log), nil
 }
 
 func loadItems(r kernel.Reader) ([]notifyfeed.Item, error) {

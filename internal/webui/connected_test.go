@@ -17,6 +17,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 	"github.com/monstercameron/CashFlux/internal/webui/pages/accounts"
+	"github.com/monstercameron/CashFlux/internal/webui/pages/settings"
 	"github.com/monstercameron/CashFlux/internal/webui/shell"
 )
 
@@ -41,7 +42,7 @@ func TestEveryPageIsConnected(t *testing.T) {
 	// The kernel has no assistant yet (#393). Once it has one, its page has to be there too.
 	waits := map[string]bool{"assistant": host.Assistant == nil}
 	a := New(host, commits, Options{Specimen: true, Translate: func(key string, _ ...any) string { return key }})
-	for _, p := range pages(host, accounts.Device{}, false, false) {
+	for _, p := range pages(host, accounts.Device{}, settings.Device{}, false, false) {
 		if waits[p.id] {
 			continue
 		}

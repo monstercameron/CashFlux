@@ -100,6 +100,32 @@ var (
 		return css.Style(css.Decls("min-width: 0"), css.AttrSel(`[aria-busy="true"]`, css.Decls("opacity: 0.55")),
 			css.Media("(prefers-reduced-motion: no-preference)", css.Transition("opacity var(--fw-duration-base) var(--fw-ease)")))
 	}}
+	// Prebuilt sheets for Showpiece's "Show the numbers" table so opening the disclosure avoids
+	// widgets.Table's per-cell css.MergeSheets and finalizeSheet work.
+	numTableWrap = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("overflow: auto; max-block-size: 24rem; min-width: 0"))
+	}}
+	numTableStyle = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("width: 100%; border-collapse: collapse; font-size: var(--fw-text-sm); line-height: var(--fw-leading-snug); color: var(--fw-fg)"))
+	}}
+	numTableHead = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("position: sticky; top: 0; z-index: 1; background: var(--fw-surface-elev); border-block-end: 1px solid var(--fw-border); padding: var(--fw-space-2xs) var(--fw-space-xs); text-align: start; font-weight: var(--fw-weight-semibold); color: var(--fw-muted); white-space: nowrap"))
+	}}
+	numTableHeadNum = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("position: sticky; top: 0; z-index: 1; background: var(--fw-surface-elev); border-block-end: 1px solid var(--fw-border); padding: var(--fw-space-2xs) var(--fw-space-xs); text-align: end; font-weight: var(--fw-weight-semibold); color: var(--fw-muted); white-space: nowrap"))
+	}}
+	numTableRow = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("border-block-end: 1px solid var(--fw-border-subtle)"))
+	}}
+	numTableKey = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("padding: var(--fw-space-2xs) var(--fw-space-xs); text-align: start; font-weight: var(--fw-weight-normal)"))
+	}}
+	numTableVal = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("padding: var(--fw-space-2xs) var(--fw-space-xs); text-align: start"))
+	}}
+	numTableValNum = ds.Lazy{Build: func() css.Sheet {
+		return css.Style(css.Decls("padding: var(--fw-space-2xs) var(--fw-space-xs); text-align: end; white-space: nowrap; font-variant-numeric: tabular-nums lining-nums"))
+	}}
 )
 
 // Showpiece is the frame of a page's living picture: its message, the drawing, a line that reads
@@ -239,18 +265,42 @@ func (s *stage) reads(below bool) h.Node {
 }
 
 // table holds the numbers of the drawing, for whoever wants to read or copy them.
+// It uses prebuilt static sheets instead of widgets.Table to keep opening the disclosure fast.
 func (s *stage) table(ctx context.Context, titles [3]kit.Text) h.Node {
 	rows := rx.NewEqual([]PicturePart(nil), slices.Equal[[]PicturePart])
 	rx.WatchSync(ctx, func(t *rx.Track) { rows.Set(s.parts(t)) })
-	columns := []widgets.Column[PicturePart]{
-		{ID: "name", Title: firstOf(titles[0], kit.Msg("web.picture.what")), RowHeader: true, Value: func(p PicturePart) string { return p.Name }},
-		{ID: "value", Title: firstOf(titles[1], kit.Msg("web.picture.amount")), Numeric: titles[1].Zero(), NoWrap: titles[1].Zero(), Value: func(p PicturePart) string { return p.Value }},
+	hasNote := func(t *rx.Track) bool {
+		return slices.ContainsFunc(rows.Get(t), func(p PicturePart) bool { return p.Note != "" })
 	}
-	if slices.ContainsFunc(rows.Peek(), func(p PicturePart) bool { return p.Note != "" }) {
-		columns = append(columns, widgets.Column[PicturePart]{ID: "note", Title: firstOf(titles[2], kit.Msg("web.picture.note")), Value: func(p PicturePart) string { return cmp.Or(p.whole, p.Note) }})
+	numeric := titles[1].Zero()
+	nameHead := firstOf(titles[0], kit.Msg("web.picture.what"))
+	valHead := firstOf(titles[1], kit.Msg("web.picture.amount"))
+	noteHead := firstOf(titles[2], kit.Msg("web.picture.note"))
+	valHeadSheet := &numTableHead
+	valCellSheet := &numTableVal
+	if numeric {
+		valHeadSheet = &numTableHeadNum
+		valCellSheet = &numTableValNum
 	}
-	return widgets.Table(ctx, widgets.TableOpts[PicturePart]{
-		Common:  kit.Common{AriaLabel: kit.Fn(s.label)},
-		Columns: columns, Rows: rows, Key: func(p PicturePart) string { return p.ID }, Ruled: true, Dense: true, Sticky: true,
-	})
+	head := h.Thead(h.Tr(
+		h.Th(numTableHead.Sheet(), h.Attr("scope", "col"), nameHead.Node(ctx)),
+		h.Th(valHeadSheet.Sheet(), h.Attr("scope", "col"), valHead.Node(ctx)),
+		h.If(hasNote, func(ctx context.Context) h.Node {
+			return h.Th(numTableHead.Sheet(), h.Attr("scope", "col"), noteHead.Node(ctx))
+		}),
+	))
+	body := h.Tbody(h.ForSlice(rows.Get, func(p PicturePart) string { return p.ID }, func(a, b PicturePart) bool { return a == b },
+		func(_ context.Context, item rx.Read[PicturePart], _ rx.Read[int]) h.Node {
+			return h.Tr(numTableRow.Sheet(),
+				h.Th(numTableKey.Sheet(), h.Attr("scope", "row"), h.Text(func(t *rx.Track) string { return item.Get(t).Name })),
+				h.Td(valCellSheet.Sheet(), h.Text(func(t *rx.Track) string { return item.Get(t).Value })),
+				h.If(hasNote, func(context.Context) h.Node {
+					return h.Td(numTableVal.Sheet(), h.Text(func(t *rx.Track) string {
+						p := item.Get(t)
+						return cmp.Or(p.whole, p.Note)
+					}))
+				}),
+			)
+		}))
+	return h.Div(numTableWrap.Sheet(), h.Table(numTableStyle.Sheet(), h.BindAttr("aria-label", s.label), head, body))
 }

@@ -189,11 +189,16 @@ func applyBackup(env backup.Envelope) {
 		values[wsBlobKey(w.ID)] = string(b)
 	}
 	replaced := []string{recordWorkspace()}
-	for _, w := range r.Workspaces {
-		replaced = append(replaced, w.ID)
+	if len(r.Workspaces) > 0 {
+		for _, w := range loadRegistry().Workspaces {
+			replaced = append(replaced, w.ID)
+		}
+		for _, w := range r.Workspaces {
+			replaced = append(replaced, w.ID)
+		}
 	}
 	replaceHousehold(uistate.T("replace.beforeRestore"), func(bool) {
-		commitThenReload(values, replaced...)
+		commitThenReload(values, workspaceReplaceAll, replaced...)
 	})
 }
 

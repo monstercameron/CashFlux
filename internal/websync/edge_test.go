@@ -96,6 +96,22 @@ func (s *edgeServer) resetCalls() {
 	s.mu.Unlock()
 }
 
+func (s *edgeServer) callsSnapshot() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.calls...)
+}
+
+func (s *edgeServer) setFailMethod(method string, err error) {
+	s.mu.Lock()
+	if err == nil {
+		delete(s.failMethod, method)
+	} else {
+		s.failMethod[method] = err
+	}
+	s.mu.Unlock()
+}
+
 func (s *edgeServer) onlyWorkspaceID(t *testing.T) string {
 	t.Helper()
 	s.mu.Lock()
@@ -483,6 +499,12 @@ type edgeCopies struct {
 	err          error
 }
 
+func (c *edgeCopies) setErr(err error) {
+	c.mu.Lock()
+	c.err = err
+	c.mu.Unlock()
+}
+
 func (c *edgeCopies) KeepSyncCopies(_ context.Context, localJSON, serverJSON []byte) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -518,6 +540,12 @@ func (d *edgeDrawer) Get(name string) (string, error) {
 		return "", d.getErr
 	}
 	return d.values[name], nil
+}
+
+func (d *edgeDrawer) setWriteErr(err error) {
+	d.mu.Lock()
+	d.setErr = err
+	d.mu.Unlock()
 }
 
 func (d *edgeDrawer) Set(values map[string]string) error {
@@ -674,7 +702,7 @@ func TestSyncEdgeNotConfigured(t *testing.T) {
 			t.Fatalf("SignOut unconfigured: %v", err)
 		}
 		if r.srv.callCount() != 0 {
-			t.Fatalf("unconfigured calls contacted server: %v", r.srv.calls)
+			t.Fatalf("unconfigured calls contacted server: %v", r.srv.callsSnapshot())
 		}
 	})
 
@@ -777,7 +805,7 @@ func TestSyncEdgeSignedOut(t *testing.T) {
 			t.Fatal("SetPassword expired succeeded")
 		}
 		if r.srv.callCount() != 0 {
-			t.Fatalf("expired session sent RPCs: %v", r.srv.calls)
+			t.Fatalf("expired session sent RPCs: %v", r.srv.callsSnapshot())
 		}
 		if !r.syncer.Syncing() {
 			t.Fatal("expired refusals unexpectedly turned sync off")
@@ -908,7 +936,7 @@ func TestSyncEdgeViewer(t *testing.T) {
 			t.Fatalf("viewer SyncNow: %v", err)
 		}
 		if r1.srv.hasCall(backendrpc.MethodBlobSyncAppendChanges) || r1.srv.hasCall(backendrpc.MethodBlobSyncPutSnapshot) {
-			t.Fatalf("viewer uploaded to server: %v", r1.srv.calls)
+			t.Fatalf("viewer uploaded to server: %v", r1.srv.callsSnapshot())
 		}
 		if len(r2.app.Accounts()) != 2 {
 			t.Fatalf("viewer did not receive owner's new account: %+v", r2.app.Accounts())
@@ -964,7 +992,7 @@ func TestSyncEdgeViewer(t *testing.T) {
 			t.Fatalf("viewer Resolve altered conflict: %+v", still)
 		}
 		if r1.srv.callCount() != 0 {
-			t.Fatalf("viewer Resolve contacted server: %v", r1.srv.calls)
+			t.Fatalf("viewer Resolve contacted server: %v", r1.srv.callsSnapshot())
 		}
 	})
 }
@@ -974,11 +1002,11 @@ func TestSyncEdgeFailureHalfWay(t *testing.T) {
 
 	t.Run("FindServer drawer failure leaves server unchanged", func(t *testing.T) {
 		r := newEdgeRig(t, nil, 10000, "dev-hf1")
-		r.drawer.setErr = errors.New("quota full")
+		r.drawer.setWriteErr(errors.New("quota full"))
 		if err := r.api.FindServer(ctx, "https://sync.example"); err == nil {
 			t.Fatal("FindServer succeeded despite drawer error")
 		}
-		r.drawer.setErr = nil
+		r.drawer.setWriteErr(nil)
 		if st, _ := r.api.SyncStatus(ctx); st.Server != "" || st.State != settings.SyncOff {
 			t.Fatalf("server mutated after failed FindServer: %+v", st)
 		}
@@ -989,16 +1017,16 @@ func TestSyncEdgeFailureHalfWay(t *testing.T) {
 		_ = r.api.FindServer(ctx, "https://sync.example")
 		_ = r.api.SignIn(ctx, settings.SignInDraft{Name: "ana", Password: "correct-horse-battery"})
 		_ = r.api.Unlock(ctx, "secret-pass")
-		r.srv.failMethod[backendrpc.MethodBlobSyncPutSnapshot] = errors.New("snapshot upload failed")
-		r.srv.failMethod[backendrpc.MethodBlobSyncAppendChanges] = errors.New("append failed")
+		r.srv.setFailMethod(backendrpc.MethodBlobSyncPutSnapshot, errors.New("snapshot upload failed"))
+		r.srv.setFailMethod(backendrpc.MethodBlobSyncAppendChanges, errors.New("append failed"))
 		if err := r.api.StartSync(ctx, ""); err == nil {
 			t.Fatal("StartSync succeeded despite upload error")
 		}
 		if r.syncer.Syncing() {
 			t.Fatal("failed StartSync left Syncing() == true")
 		}
-		delete(r.srv.failMethod, backendrpc.MethodBlobSyncPutSnapshot)
-		delete(r.srv.failMethod, backendrpc.MethodBlobSyncAppendChanges)
+		r.srv.setFailMethod(backendrpc.MethodBlobSyncPutSnapshot, nil)
+		r.srv.setFailMethod(backendrpc.MethodBlobSyncAppendChanges, nil)
 	})
 
 	t.Run("SyncNow failure after ListChanges preserves local data and retries cleanly", func(t *testing.T) {
@@ -1008,11 +1036,11 @@ func TestSyncEdgeFailureHalfWay(t *testing.T) {
 			t.Fatal(err)
 		}
 		r.syncer.Committed(ctx, kernel.Receipt{Command: "accounts.add"})
-		r.srv.failMethod[backendrpc.MethodBlobSyncAppendChanges] = errors.New("append failed")
+		r.srv.setFailMethod(backendrpc.MethodBlobSyncAppendChanges, errors.New("append failed"))
 		if err := r.api.SyncNow(ctx); err == nil {
 			t.Fatal("SyncNow succeeded despite AppendChanges error")
 		}
-		delete(r.srv.failMethod, backendrpc.MethodBlobSyncAppendChanges)
+		r.srv.setFailMethod(backendrpc.MethodBlobSyncAppendChanges, nil)
 		if len(r.app.Accounts()) != 2 {
 			t.Fatalf("local accounts lost after failed SyncNow: %+v", r.app.Accounts())
 		}
@@ -1033,22 +1061,22 @@ func TestSyncEdgeFailureHalfWay(t *testing.T) {
 			t.Fatalf("expected conflict, got (%+v, %v)", conflict, err)
 		}
 
-		r2.copies.err = errors.New("no room for conflict copies")
+		r2.copies.setErr(errors.New("no room for conflict copies"))
 		waitFor(t, "both initial watches refused", func() bool { return r1.srv.methodCount(backendrpc.MethodBlobSyncWatch) >= 2 })
 		r1.srv.resetCalls()
 		if err := r2.api.Resolve(ctx, conflict.ID, settings.ResolveCombine); err == nil {
 			t.Fatal("Resolve succeeded despite KeepSyncCopies error")
 		}
-		r2.copies.err = nil
+		r2.copies.setErr(nil)
 		if still, _ := r2.api.Conflict(ctx); still.ID != conflict.ID {
 			t.Fatalf("conflict lost after failed KeepSyncCopies: %+v", still)
 		}
 		if r1.srv.callCount() != 0 {
-			t.Fatalf("failed KeepSyncCopies still touched server: %v", r1.srv.calls)
+			t.Fatalf("failed KeepSyncCopies still touched server: %v", r1.srv.callsSnapshot())
 		}
 
-		r1.srv.failMethod[backendrpc.MethodBlobSyncPutSnapshot] = errors.New("write dropped")
-		r1.srv.failMethod[backendrpc.MethodBlobSyncAppendChanges] = errors.New("write dropped")
+		r1.srv.setFailMethod(backendrpc.MethodBlobSyncPutSnapshot, errors.New("write dropped"))
+		r1.srv.setFailMethod(backendrpc.MethodBlobSyncAppendChanges, errors.New("write dropped"))
 		if err := r2.api.Resolve(ctx, conflict.ID, settings.ResolveHere); err == nil {
 			t.Fatal("Resolve(ResolveHere) succeeded despite server write failure")
 		}
@@ -1087,28 +1115,30 @@ func TestSyncEdgeFailureHalfWay(t *testing.T) {
 
 		// Restore network: SyncNow delivers Device 2's chosen household exactly once,
 		// and a second SyncNow sends zero duplicate mutations.
-		delete(r1.srv.failMethod, backendrpc.MethodBlobSyncPutSnapshot)
-		delete(r1.srv.failMethod, backendrpc.MethodBlobSyncAppendChanges)
+		r1.srv.setFailMethod(backendrpc.MethodBlobSyncPutSnapshot, nil)
+		r1.srv.setFailMethod(backendrpc.MethodBlobSyncAppendChanges, nil)
 		r1.srv.resetCalls()
 		if err := reopened.SyncNow(ctx); err != nil {
 			t.Fatalf("reopened SyncNow after network return: %v", err)
 		}
 		firstPushes := 0
-		for _, m := range r1.srv.calls {
+		calls := r1.srv.callsSnapshot()
+		for _, m := range calls {
 			if m == backendrpc.MethodBlobSyncAppendChanges || m == backendrpc.MethodBlobSyncPutSnapshot {
 				firstPushes++
 			}
 		}
 		if firstPushes == 0 {
-			t.Fatalf("reopened SyncNow did not deliver ResolveHere snapshot: calls=%v", r1.srv.calls)
+			t.Fatalf("reopened SyncNow did not deliver ResolveHere snapshot: calls=%v", calls)
 		}
 		r1.srv.resetCalls()
 		if err := reopened.SyncNow(ctx); err != nil {
 			t.Fatalf("second SyncNow after delivery: %v", err)
 		}
-		for _, m := range r1.srv.calls {
+		calls = r1.srv.callsSnapshot()
+		for _, m := range calls {
 			if m == backendrpc.MethodBlobSyncAppendChanges || m == backendrpc.MethodBlobSyncPutSnapshot {
-				t.Fatalf("ResolveHere was sent more than once (duplicate %s): calls=%v", m, r1.srv.calls)
+				t.Fatalf("ResolveHere was sent more than once (duplicate %s): calls=%v", m, calls)
 			}
 		}
 		if still, err := reopened.Conflict(ctx); err != nil || still.ID != "" {
@@ -1125,8 +1155,11 @@ func TestSyncEdgeFailureHalfWay(t *testing.T) {
 	t.Run("StopSync, SignOut, and DeleteServerCopy failures preserve consistent state", func(t *testing.T) {
 		r := newEdgeRig(t, nil, 10000, "dev-hf5")
 		r.startSync(t, "")
+		// Let the background watch that starting sync opens arrive first, so that the calls
+		// counted below are only those of the action under test.
+		waitFor(t, "initial watch refused", func() bool { return r.srv.methodCount(backendrpc.MethodBlobSyncWatch) >= 1 })
 
-		r.drawer.setErr = errors.New("drawer write failed")
+		r.drawer.setWriteErr(errors.New("drawer write failed"))
 		if err := r.api.StopSync(ctx); err == nil || !r.syncer.Syncing() {
 			t.Fatalf("StopSync drawer failure = %v, syncing=%v", err, r.syncer.Syncing())
 		}
@@ -1138,18 +1171,18 @@ func TestSyncEdgeFailureHalfWay(t *testing.T) {
 			t.Fatalf("DeleteServerCopy drawer failure = %v, syncing=%v", err, r.syncer.Syncing())
 		}
 		if r.srv.callCount() != 0 {
-			t.Fatalf("DeleteServerCopy called server despite local drawer failure: %v", r.srv.calls)
+			t.Fatalf("DeleteServerCopy called server despite local drawer failure: %v", r.srv.callsSnapshot())
 		}
-		r.drawer.setErr = nil
+		r.drawer.setWriteErr(nil)
 
 		// BlobSyncDelete server refusal rolls back local sync to enabled.
-		r.srv.failMethod[backendrpc.MethodBlobSyncDelete] = errors.New("delete refused")
+		r.srv.setFailMethod(backendrpc.MethodBlobSyncDelete, errors.New("delete refused"))
 		if err := r.api.DeleteServerCopy(ctx, "Household"); err == nil {
 			t.Fatal("DeleteServerCopy succeeded despite BlobSyncDelete error")
 		}
 		if !r.syncer.Syncing() {
 			t.Fatal("DeleteServerCopy did not roll back local sync after server refusal")
 		}
-		delete(r.srv.failMethod, backendrpc.MethodBlobSyncDelete)
+		r.srv.setFailMethod(backendrpc.MethodBlobSyncDelete, nil)
 	})
 }

@@ -114,3 +114,37 @@ func TestGroupDepositsPreservesResolvedNameAmountAndLatestDate(t *testing.T) {
 		t.Fatal("grouping mutated input")
 	}
 }
+
+func TestCategoryReviewCompletedActiveMonths(t *testing.T) {
+	// Household started in November with $1,500 rent; December is in progress with $1,500 rent.
+	flows := make([]reports.PeriodFlow, 12)
+	flows[10] = reports.PeriodFlow{Expense: 150000} // Nov (completed)
+	flows[11] = reports.PeriodFlow{Expense: 150000} // Dec (in progress)
+	active := CompletedActiveMonths(flows, 11)
+	spark := make([]int64, 12)
+	spark[10], spark[11] = 150000, 150000
+	got, err := BuildCategoryReviewCompleted(
+		[]reports.CategorySpend{{CategoryID: "rent", Amount: 300000}},
+		[]reports.CategoryTrend{{CategoryID: "rent", Spend: spark, Total: 300000}},
+		nil, false, 12, 300000, active,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.HasCompleted || got.AverageMonths != 1 || got.Rows[0].AverageMinor != 150000 {
+		t.Fatalf("got HasCompleted=%v AverageMonths=%d AverageMinor=%d, want true/1/150000", got.HasCompleted, got.AverageMonths, got.Rows[0].AverageMinor)
+	}
+	// Brand-new household with only an in-progress month has 0 completed months.
+	noneActive := CompletedActiveMonths([]reports.PeriodFlow{{Expense: 50000}}, 0)
+	gotNone, err := BuildCategoryReviewCompleted(
+		[]reports.CategorySpend{{CategoryID: "food", Amount: 50000}},
+		[]reports.CategoryTrend{{CategoryID: "food", Spend: []int64{50000}, Total: 50000}},
+		nil, false, 1, 50000, noneActive,
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !gotNone.HasCompleted || gotNone.AverageMonths != 0 || gotNone.Rows[0].AverageMinor != 0 {
+		t.Fatalf("brand-new month = %+v, want HasCompleted=true AverageMonths=0 AverageMinor=0", gotNone)
+	}
+}

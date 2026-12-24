@@ -53,19 +53,30 @@ func (f *facts) page() (Page, error) {
 	if out.Answer, err = f.answer(out, missing); err != nil {
 		return Page{}, err
 	}
-	if err := f.balanceSheet(&out, listed, missing); err != nil {
+	hist, err := f.buildHistory(out.Window, first, counted)
+	if err != nil {
+		return Page{}, err
+	}
+	if err := f.balanceSheet(&out, listed, missing, hist.now); err != nil {
 		return Page{}, err
 	}
 	out.Movers = movers(listed)
 	f.trust(&out, counted, listed)
-	if out.Points, err = f.points(out.Window, counted); err != nil {
-		return Page{}, err
-	}
+	out.Points = hist.points
 	out.Course = course(out.Points, out.Window.step())
 	if out.Marks, err = f.marks(out.Points); err != nil {
 		return Page{}, err
 	}
-	return out, f.milestones(&out, first, counted)
+	return out, f.milestonesFrom(&out, first, hist.monthlyDays, hist.monthlySheets)
+}
+
+// bridge builds the attribution bridge from the beginning of from to the end of lastDay(to).
+func (f *facts) bridge(from, to time.Time) (attribution.Bridge, error) {
+	last := f.lastDay(to)
+	return attribution.BuildBridge(attribution.Input{
+		Accounts: f.rated, Txns: f.transactions, Rates: f.rates,
+		Since: from, Until: last.AddDate(0, 0, 1), IsAdjustment: ledger.StatedBalances(f.view.Adjustment),
+	})
 }
 
 // compare explains the change from the beginning of one day to the beginning of another, or to the
@@ -76,10 +87,7 @@ func (f *facts) compare(from, to time.Time) (attribution.Bridge, []Account, erro
 	if err != nil {
 		return attribution.Bridge{}, nil, err
 	}
-	bridge, err := attribution.BuildBridge(attribution.Input{
-		Accounts: f.rated, Txns: f.transactions, Rates: f.rates,
-		Since: from, Until: last.AddDate(0, 0, 1), IsAdjustment: ledger.StatedBalances(f.view.Adjustment),
-	})
+	bridge, err := f.bridge(from, to)
 	if err != nil {
 		return attribution.Bridge{}, nil, err
 	}
@@ -295,14 +303,10 @@ func movers(listed []Account) []Account {
 	return out
 }
 
-// balanceSheet fills in the two sides and what they say together.
-func (f *facts) balanceSheet(out *Page, listed []Account, missing []string) error {
-	sheet, err := balancesheet.Series(f.rated, f.transactions, []time.Time{f.today.AddDate(0, 0, 1)}, f.rates)
-	if err != nil {
-		return err
-	}
-	now := sheet[0]
+// balanceSheet fills in the two sides and what they say together from the shared history point.
+func (f *facts) balanceSheet(out *Page, listed []Account, missing []string, now balancesheet.Point) error {
 	total := func(amount int64) kernel.Total { return kernel.Total{Amount: f.base(amount), Missing: missing} }
+	var err error
 	if out.Own, err = f.side(listed, false, total(now.AssetsMinor)); err != nil {
 		return err
 	}

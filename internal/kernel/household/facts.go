@@ -8,9 +8,11 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/lookback"
 	"github.com/monstercameron/CashFlux/internal/memberrole"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -24,6 +26,7 @@ const leftKey = "cashflux:household:left:"
 type facts struct {
 	r     kernel.Reader
 	today time.Time
+	rates currency.Rates
 	base  string
 	zero  money.Money
 	// people are in the order of the page.
@@ -35,8 +38,15 @@ type facts struct {
 	left map[string]string
 	// deals are the costs and payments, newest first.
 	deals []deal
-	// book is that of counting. It goes through every transaction, so it is made once.
-	book *lookback.Book
+	// txns and links are read once per request so worths, counting, and details share them.
+	txns      []domain.Transaction
+	txnsRead  bool
+	links     []domain.TxnLink
+	linksRead bool
+	// book is that of counting. It holds entries in [bookFrom, bookTo] when non-zero, otherwise all.
+	book     *lookback.Book
+	bookFrom time.Time
+	bookTo   time.Time
 }
 
 // deal is a cost or a payment as it is saved.
@@ -54,6 +64,7 @@ func read(r kernel.Reader, today time.Time) (*facts, error) {
 	if err != nil {
 		return nil, err
 	}
+	f.rates = kernelread.Rates(settings)
 	f.base, f.zero = code(settings.BaseCurrency), money.Zero(settings.BaseCurrency)
 	members, err := kernel.List(r, kernel.Members)
 	if err != nil {
@@ -69,6 +80,28 @@ func (f *facts) setPeople(members []domain.Member) {
 	for i, m := range f.people {
 		f.place[m.ID] = i
 	}
+}
+
+func (f *facts) transactions() ([]domain.Transaction, error) {
+	if !f.txnsRead {
+		var err error
+		if f.txns, err = kernel.List(f.r, kernel.Transactions); err != nil {
+			return nil, err
+		}
+		f.txnsRead = true
+	}
+	return f.txns, nil
+}
+
+func (f *facts) txnLinks() ([]domain.TxnLink, error) {
+	if !f.linksRead {
+		var err error
+		if f.links, err = kernel.List(f.r, kernel.TxnLinks); err != nil {
+			return nil, err
+		}
+		f.linksRead = true
+	}
+	return f.links, nil
 }
 
 func (f *facts) has(personID string) bool { _, ok := f.place[personID]; return ok }

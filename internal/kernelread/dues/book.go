@@ -39,40 +39,35 @@ type Book struct {
 	payable  repay.Household
 	items    map[string]domain.Recurring
 	accounts map[string]domain.Account
-	payments map[string]domain.Transaction
+	payments map[string]int
 	// cash are the accounts whose balances make up the household's cash.
 	cash map[string]bool
 	// behind are the payments of debts that were due and are open, by the id of the debt.
 	behind map[string]bills.Bill
 	// ahead remembers Ahead by its last day, because every forecast starts with it.
 	ahead map[time.Time][]Due
+	// future holds indices into Transactions dated after Today.
+	future []int
+	// balances holds BalancesThrough(Accounts, Transactions, Today) when already computed.
+	balances map[string]money.Money
 }
+
+// SetBalances supplies precomputed BalancesThrough(Accounts, Transactions, Today) so Forecast.start
+// does not rescan all transactions.
+func (b *Book) SetBalances(balances map[string]money.Money) { b.balances = balances }
 
 // Read loads the book. now is the kernel's clock.
 func Read(r kernel.Reader, now time.Time) (Book, error) {
 	b := Book{Today: dateutil.CalendarDayUTC(now), r: r, items: map[string]domain.Recurring{},
-		accounts: map[string]domain.Account{}, payments: map[string]domain.Transaction{}, cash: map[string]bool{}, ahead: map[time.Time][]Due{}}
-	household, err := kernel.Settings(r)
+		accounts: map[string]domain.Account{}, payments: map[string]int{}, cash: map[string]bool{}, ahead: map[time.Time][]Due{}}
+	debts, err := kernelread.ReadDebts(r, now)
 	if err != nil {
 		return b, err
 	}
-	b.Rates = kernelread.Rates(household)
-	if b.DueDates, err = kernelread.ReadDueDates(r); err != nil {
-		return b, err
-	}
-	if b.payable, err = kernelread.Payable(r, now); err != nil {
-		return b, err
-	}
+	b.Rates = debts.Rates
+	b.payable = debts.Payable()
+	b.DueDates, b.Accounts, b.Items, b.Transactions = debts.SharedLists()
 	if b.Keep, err = Keep(r, b.Rates); err != nil {
-		return b, err
-	}
-	if b.Accounts, err = kernel.List(r, kernel.Accounts); err != nil {
-		return b, err
-	}
-	if b.Items, err = kernelread.Recurring(r); err != nil {
-		return b, err
-	}
-	if b.Transactions, err = kernel.List(r, kernel.Transactions); err != nil {
 		return b, err
 	}
 	for _, a := range b.Accounts {
@@ -91,8 +86,11 @@ func Read(r kernel.Reader, now time.Time) (Book, error) {
 		b.Items[i] = kernelread.ByDay(item)
 		b.items[item.ID] = b.Items[i]
 	}
-	for _, t := range b.Transactions {
-		b.payments[t.ID] = t
+	for i := range b.Transactions {
+		b.payments[b.Transactions[i].ID] = i
+		if dateutil.CalendarDayUTC(b.Transactions[i].Date).After(b.Today) {
+			b.future = append(b.future, i)
+		}
 	}
 	return b, nil
 }
@@ -113,6 +111,9 @@ func Keep(r kernel.Reader, rates currency.Rates) (money.Money, error) {
 func noRate(err error) bool {
 	return errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate)
 }
+
+// Payable returns the household bill tracker already loaded with this book.
+func (b Book) Payable() repay.Household { return b.payable }
 
 // Settled reports whether nothing is left to do about a due date of a bill, as kernelread.Payable.
 func (b Book) Settled(billID string, due time.Time) (bool, error) {
@@ -151,7 +152,13 @@ func (b Book) Item(id string) (domain.Recurring, bool) { item, ok := b.items[id]
 func (b Book) Account(id string) (domain.Account, bool) { a, ok := b.accounts[id]; return a, ok }
 
 // Payment returns a transaction by its id.
-func (b Book) Payment(id string) (domain.Transaction, bool) { t, ok := b.payments[id]; return t, ok }
+func (b Book) Payment(id string) (domain.Transaction, bool) {
+	i, ok := b.payments[id]
+	if !ok {
+		return domain.Transaction{}, false
+	}
+	return b.Transactions[i], true
+}
 
 // Value converts an amount to the household's currency; nil without an exchange rate.
 func (b Book) Value(amount money.Money) (*money.Money, error) { return b.in(amount, b.Rates.Base) }
@@ -231,14 +238,14 @@ func (b Book) complete(d Due) (Due, error) {
 // paymentOf returns the transaction that pays a due date: the one matched to it, or the one that the app
 // booked for it.
 func (b Book) paymentOf(itemID string, due time.Time) (domain.Transaction, bool) {
-	if t, ok := b.payments[b.Matched[billmatch.Key(itemID, due)]]; ok {
+	if t, ok := b.Payment(b.Matched[billmatch.Key(itemID, due)]); ok {
 		return t, true
 	}
 	if _, marked := b.Marked[domain.OccurrenceKey(bills.RecurringBill(itemID), due)]; !marked {
 		return domain.Transaction{}, false
 	}
 	for _, side := range []string{"transaction", "out"} {
-		if t, ok := b.payments[transfer.RowID(bills.BookingID(itemID, due), side)]; ok {
+		if t, ok := b.Payment(transfer.RowID(bills.BookingID(itemID, due), side)); ok {
 			return t, true
 		}
 	}
@@ -353,6 +360,25 @@ func (b Book) Ahead(to time.Time) ([]Due, error) {
 	if known, ok := b.ahead[to]; ok {
 		return known, nil
 	}
+	if !to.Before(b.Today) {
+		var bestKey time.Time
+		var best []Due
+		for k, list := range b.ahead {
+			if !to.After(k) && (bestKey.IsZero() || k.Before(bestKey)) {
+				bestKey, best = k, list
+			}
+		}
+		if !bestKey.IsZero() {
+			out := make([]Due, 0, len(best))
+			for _, d := range best {
+				if !d.Day.After(to) {
+					out = append(out, d)
+				}
+			}
+			b.ahead[to] = out
+			return out, nil
+		}
+	}
 	open, err := bills.Outstanding(b.Accounts, b.Items, b.Settled, b.Today, to)
 	if err != nil {
 		return nil, err
@@ -400,8 +426,13 @@ func (b Book) Listed(to time.Time) ([]Due, error) {
 // accounts that make up the cash. A side whose other one has another day counts: until both are
 // there the money is on its way.
 func (b Book) staysCash(d Due) bool {
-	t := b.payments[d.TransactionID]
-	return d.State == Entered && b.cash[t.AccountID] && b.cash[t.TransferAccountID] && slices.ContainsFunc(b.Transactions, func(other domain.Transaction) bool {
+	idx, ok := b.payments[d.TransactionID]
+	if !ok || d.State != Entered {
+		return false
+	}
+	t := b.Transactions[idx]
+	return b.cash[t.AccountID] && b.cash[t.TransferAccountID] && slices.ContainsFunc(b.future, func(i int) bool {
+		other := b.Transactions[i]
 		return other.AccountID == t.TransferAccountID && other.TransferAccountID == t.AccountID && other.TransferGroupID == t.TransferGroupID &&
 			other.Amount.IsNegative() != t.Amount.IsNegative() && dateutil.CalendarDayUTC(other.Date).Equal(d.Day)
 	})
@@ -435,17 +466,25 @@ func (b Book) Incomes(to time.Time) ([]Due, error) {
 
 // entered lists the transactions that are entered for a day after today, up to a day.
 func (b Book) entered(to time.Time) ([]Due, error) {
+	if len(b.future) == 0 {
+		return nil, nil
+	}
 	var out []Due
-	for _, t := range b.Transactions {
-		day := dateutil.CalendarDayUTC(t.Date)
-		if _, known := b.accounts[t.AccountID]; !known || !day.After(b.Today) || day.After(to) || t.Amount.IsZero() {
+	for _, idx := range b.future {
+		t := &b.Transactions[idx]
+		if _, known := b.accounts[t.AccountID]; !known || t.Amount.IsZero() {
 			continue
 		}
-		d, err := b.complete(Due{Name: cmp.Or(t.Payee, t.Desc), Day: day, State: Entered, Amount: t.Amount, AccountID: t.AccountID})
+		day := dateutil.CalendarDayUTC(t.Date)
+		if !day.After(b.Today) || day.After(to) {
+			continue
+		}
+		amount := t.Amount
+		d, err := b.complete(Due{Name: cmp.Or(t.Payee, t.Desc), Day: day, State: Entered, Amount: amount, AccountID: t.AccountID})
 		if err != nil {
 			return nil, err
 		}
-		d.TransactionID, d.Paid, d.PaidOn = t.ID, &t.Amount, day
+		d.TransactionID, d.Paid, d.PaidOn = t.ID, &amount, day
 		out = append(out, d)
 	}
 	return out, nil

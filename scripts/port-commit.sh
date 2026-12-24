@@ -15,7 +15,7 @@
 # A commit with the subject of one that waits takes its place. Documents need no check and land at once.
 set -uo pipefail
 
-branch=feature/v2
+branch="${PORT_BRANCH:-feature/v2}"
 documents='^(docs/port/.*|docs/.*\.md|[^/]*\.md)$'
 
 usage() { sed -n '4,17p' "$0"; exit 2; }

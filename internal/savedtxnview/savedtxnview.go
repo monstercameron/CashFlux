@@ -17,6 +17,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/counted"
+	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/txnfilter"
@@ -107,12 +110,18 @@ func (v SavedTxnView) Summary(txns []domain.Transaction, amount AmountFunc) (cou
 
 // SummaryOptions supplies the live ledger context (merchant aliases, FX
 // conversion, current time for rolling periods, and excluded-row handling) so
-// saved views match the live ledger identically (#130, #135, #150).
+// saved views match the live ledger identically (#130, #135, #150, #556).
 type SummaryOptions struct {
 	Labels          txnfilter.Labels
 	Convert         ConversionFunc
 	Now             time.Time
 	IncludeExcluded bool
+	// Links and AllRows let linked refund pairs net out across periods.
+	Links   []domain.TxnLink
+	AllRows []domain.Transaction
+	// Rates and Base enable exact allocated split conversion via counted.
+	Rates currency.Rates
+	Base  string
 }
 
 // SummaryResult holds the full saved-view evaluation: row count, all-rows total,
@@ -122,6 +131,7 @@ type SummaryResult struct {
 	Count           int
 	Total           int64
 	ReportableTotal int64
+	ReportableSpent int64
 	ExcludedCount   int
 	Unconverted     int
 }
@@ -135,19 +145,26 @@ func (r SummaryResult) AlertTotal(includeExcluded bool) int64 {
 	return r.ReportableTotal
 }
 
-// SummaryWithOptions evaluates the view using the same label, alias, FX, and
-// rolling-period resolution as the live ledger (#130, #135, #150).
+// SummaryWithOptions evaluates the view using the same label, alias, FX,
+// rolling-period, transfer-exclusion, refund-netting, and split-scoping rules
+// as the live ledger (#130, #135, #150, #556).
 func (v SavedTxnView) SummaryWithOptions(txns []domain.Transaction, opts SummaryOptions) SummaryResult {
 	criteria := v.Criteria
 	if !opts.Now.IsZero() {
 		criteria = criteria.ResolvePeriod(opts.Now)
 	}
+	base := strings.TrimSpace(opts.Base)
+	if base == "" {
+		base = strings.TrimSpace(opts.Rates.Base)
+	}
+	if base == "" {
+		base = strings.TrimSpace(opts.Labels.BaseCurrency)
+	}
+	if base == "" {
+		base = "USD"
+	}
 	labels := opts.Labels
 	if labels.ToBase == nil && opts.Convert != nil {
-		base := labels.BaseCurrency
-		if base == "" {
-			base = "USD"
-		}
 		labels.BaseCurrency = base
 		labels.ToBase = func(m money.Money) (money.Money, error) {
 			amt, ok := opts.Convert(domain.Transaction{Amount: m})
@@ -159,26 +176,192 @@ func (v SavedTxnView) SummaryWithOptions(txns []domain.Transaction, opts Summary
 	}
 	rows, issues := txnfilter.ApplyWithLabelsChecked(txns, criteria, labels)
 	res := SummaryResult{Count: len(rows), Unconverted: len(issues)}
+
+	useRates := opts.Rates.Base != "" || len(opts.Rates.Rates) > 0
+	rates := opts.Rates
+	if rates.Base == "" {
+		rates.Base = base
+	}
+	allRows := opts.AllRows
+	if len(allRows) == 0 {
+		allRows = txns
+	}
+	var counter counted.Counter
+	useCounter := len(opts.Links) > 0 || useRates
+	if useCounter {
+		counter = counted.New(allRows, opts.Links, rates)
+	}
+	catFilter, hasCat := criteriaCategorySet(criteria)
+	memberIDs, hasMember := criteriaMemberList(criteria)
+	tagFilter, hasTag := criteriaTagSet(criteria)
+	scopedSplits := hasCat || hasMember
+
 	for _, t := range rows {
+		// Transfers and balance corrections are neither spending nor income (#556).
+		if t.IsTransfer() || t.IsBalanceCheckpoint() {
+			continue
+		}
 		var amount int64
-		if opts.Convert != nil {
-			a, ok := opts.Convert(t)
-			if !ok {
+		var isSpent bool
+		if useCounter && (useRates || opts.Convert == nil) {
+			entry, err := counter.Count(t)
+			if err != nil || entry.NoRate {
 				res.Unconverted++
 				continue
 			}
-			amount = a
+			isSpent = entry.Kind == counted.Spent
+			if scopedSplits && len(t.Splits) > 0 {
+				wholeByTag := criteria.ScopeAny && hasTag && txnHasAnyTag(t, tagFilter)
+				part, ok, partErr := entry.Of(func(l counted.Line) bool {
+					if hasMember && !txnLineMatchesMember(t, l.Split, memberIDs) {
+						return false
+					}
+					if wholeByTag {
+						return true
+					}
+					if hasCat {
+						_, match := catFilter[l.CategoryID]
+						return match
+					}
+					return true
+				})
+				if partErr != nil || !ok {
+					continue
+				}
+				amount = part.Value.Amount
+			} else {
+				amount = entry.Value.Amount
+			}
 		} else {
-			amount = t.Amount.Amount
+			lineTxn := t
+			if scopedSplits && len(t.Splits) > 0 {
+				wholeByTag := criteria.ScopeAny && hasTag && txnHasAnyTag(t, tagFilter)
+				var scopedMinor int64
+				matched := false
+				for _, split := range t.Splits {
+					if hasMember && !txnLineMatchesMember(t, split, memberIDs) {
+						continue
+					}
+					if !wholeByTag && hasCat {
+						if _, ok := catFilter[split.CategoryID]; !ok {
+							continue
+						}
+					}
+					matched = true
+					scopedMinor += split.Amount.Amount
+				}
+				if !matched {
+					continue
+				}
+				lineTxn.Amount = money.New(scopedMinor, t.Amount.Currency)
+			}
+			if useCounter && len(opts.Links) > 0 {
+				if back, ok := counter.Back(t.ID); ok {
+					signed := back.Amount
+					if lineTxn.Amount.Amount > 0 {
+						signed = -signed
+					}
+					lineTxn.Amount = money.New(lineTxn.Amount.Amount+signed, lineTxn.Amount.Currency)
+				}
+			}
+			if opts.Convert != nil {
+				a, ok := opts.Convert(lineTxn)
+				if !ok {
+					res.Unconverted++
+					continue
+				}
+				amount = a
+			} else {
+				amount = lineTxn.Amount.Amount
+			}
+			isSpent = lineTxn.Amount.Amount < 0
 		}
 		res.Total += amount
 		if t.CountsInReports() {
 			res.ReportableTotal += amount
+			if isSpent {
+				res.ReportableSpent += amount
+			}
 		} else {
 			res.ExcludedCount++
 		}
 	}
 	return res
+}
+
+func criteriaCategorySet(c txnfilter.Criteria) (map[string]struct{}, bool) {
+	if c.Category == "" && c.Categories == "" && !c.Uncategorized {
+		return nil, false
+	}
+	out := make(map[string]struct{})
+	if c.Category != "" {
+		out[c.Category] = struct{}{}
+	}
+	for _, part := range strings.Split(c.Categories, ",") {
+		if id := strings.TrimSpace(part); id != "" {
+			out[id] = struct{}{}
+		}
+	}
+	if c.Uncategorized {
+		out[""] = struct{}{}
+	}
+	return out, len(out) > 0
+}
+
+func criteriaMemberList(c txnfilter.Criteria) ([]string, bool) {
+	if c.Member == "" && c.Members == "" {
+		return nil, false
+	}
+	var out []string
+	if c.Member != "" {
+		out = append(out, c.Member)
+	}
+	for _, part := range strings.Split(c.Members, ",") {
+		if id := strings.TrimSpace(part); id != "" {
+			out = append(out, id)
+		}
+	}
+	return out, len(out) > 0
+}
+
+func criteriaTagSet(c txnfilter.Criteria) (map[string]struct{}, bool) {
+	if c.Tag == "" && c.Tags == "" {
+		return nil, false
+	}
+	out := make(map[string]struct{})
+	if tag := strings.ToLower(strings.TrimSpace(c.Tag)); tag != "" {
+		out[tag] = struct{}{}
+	}
+	for _, part := range strings.Split(c.Tags, ",") {
+		if tag := strings.ToLower(strings.TrimSpace(part)); tag != "" {
+			out[tag] = struct{}{}
+		}
+	}
+	return out, len(out) > 0
+}
+
+func txnHasAnyTag(t domain.Transaction, want map[string]struct{}) bool {
+	for _, tag := range t.Tags {
+		if _, ok := want[strings.ToLower(strings.TrimSpace(tag))]; ok {
+			return true
+		}
+	}
+	return false
+}
+
+func txnLineMatchesMember(t domain.Transaction, line domain.CategorySplit, memberIDs []string) bool {
+	for _, id := range memberIDs {
+		if id == txnfilter.UnassignedMemberID {
+			if t.SplitLineIsUnassigned(line) {
+				return true
+			}
+			continue
+		}
+		if t.SplitLineHasOwner(line, id) {
+			return true
+		}
+	}
+	return false
 }
 
 // SummaryConverted evaluates the view's criteria over txns and totals only
@@ -234,6 +417,70 @@ func List(kv map[string]string) []SavedTxnView {
 		}
 		return out[i].ID < out[j].ID
 	})
+	return out
+}
+
+// IsMonthlyAnchor reports whether a resolved criteria covers exactly one
+// calendar month, and returns the first day of that month when it does (#556).
+func IsMonthlyAnchor(resolved txnfilter.Criteria, now time.Time) (bool, time.Time) {
+	_ = now
+	if resolved.From == "" || resolved.To == "" {
+		return false, time.Time{}
+	}
+	from, err := dateutil.ParseDate(resolved.From)
+	if err != nil {
+		return false, time.Time{}
+	}
+	to, err := dateutil.ParseDate(resolved.To)
+	if err != nil {
+		return false, time.Time{}
+	}
+	start := dateutil.MonthStart(from)
+	if !from.Equal(start) || !to.Equal(start.AddDate(0, 1, -1)) {
+		return false, time.Time{}
+	}
+	return true, start
+}
+
+// PriorTotals returns the view's total in each of up to six COMPLETED prior
+// months before anchor, oldest first. Non-monthly views return nil (#556).
+func PriorTotals(v SavedTxnView, txns []domain.Transaction, opts SummaryOptions, anchor time.Time, isOneAccount bool) []int64 {
+	if anchor.IsZero() {
+		return nil
+	}
+	const months = 6
+	thisMonth := time.Date(anchor.Year(), anchor.Month(), 1, 0, 0, 0, 0, anchor.Location())
+	opts.Now = time.Time{}
+	if len(opts.AllRows) == 0 {
+		opts.AllRows = txns
+	}
+	out := make([]int64, 0, months)
+	for i := months; i >= 1; i-- {
+		from := dateutil.AddMonths(thisMonth, -i)
+		to := dateutil.AddMonths(thisMonth, -i+1)
+		window := make([]domain.Transaction, 0, len(txns)/8)
+		for _, t := range txns {
+			if !t.Date.Before(from) && t.Date.Before(to) {
+				window = append(window, t)
+			}
+		}
+		if len(window) == 0 {
+			continue
+		}
+		mv := v
+		mv.Criteria.PeriodPreset = txnfilter.PeriodCustom
+		mv.Criteria.From = from.Format("2006-01-02")
+		mv.Criteria.To = to.AddDate(0, 0, -1).Format("2006-01-02")
+		res := mv.SummaryWithOptions(window, opts)
+		if res.Unconverted > 0 {
+			continue
+		}
+		if isOneAccount {
+			out = append(out, res.ReportableSpent)
+		} else {
+			out = append(out, res.ReportableTotal)
+		}
+	}
 	return out
 }
 

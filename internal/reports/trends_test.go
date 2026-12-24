@@ -75,6 +75,44 @@ func TestCategoryTrendsTooFewBounds(t *testing.T) {
 	}
 }
 
+func TestCategoryTrendsSplitCouponNetsToReceiptTotal(t *testing.T) {
+	bounds := []time.Time{dt(2026, time.April, 1), dt(2026, time.May, 1)}
+	split := domain.Transaction{
+		CategoryID: "groceries", Amount: money.New(-10000, "USD"), Date: dt(2026, time.April, 5),
+		Splits: []domain.CategorySplit{
+			{CategoryID: "groceries", Amount: money.New(-12000, "USD")},
+			{CategoryID: "groceries", Amount: money.New(2000, "USD")},
+		},
+	}
+	got, err := CategoryTrends([]domain.Transaction{split}, bounds, usdRates())
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if len(got) != 1 || got[0].Total != 10000 || !equalI64(got[0].Spend, []int64{10000}) {
+		t.Fatalf("got %+v, want groceries total=10000", got)
+	}
+}
+
+func TestCategoryTrendsSkipping(t *testing.T) {
+	in := []CategoryTrend{
+		{CategoryID: "food", Spend: []int64{10000, 15000, 2000}, Total: 27000, DeltaPct: -80, HasDelta: true},
+	}
+	got := CategoryTrendsSkipping(in, 2)
+	if !got[0].HasDelta || got[0].DeltaPct != 50 {
+		t.Fatalf("skipping partial last bucket gave (%d, %v), want (+50, true)", got[0].DeltaPct, got[0].HasDelta)
+	}
+	if in[0].DeltaPct != -80 {
+		t.Fatal("CategoryTrendsSkipping mutated input")
+	}
+	short := []CategoryTrend{
+		{CategoryID: "food", Spend: []int64{10000, 2000}, Total: 12000, DeltaPct: -80, HasDelta: true},
+	}
+	gotShort := CategoryTrendsSkipping(short, 1)
+	if gotShort[0].HasDelta {
+		t.Fatalf("only 1 completed bucket should have HasDelta=false, got %+v", gotShort[0])
+	}
+}
+
 // equalI64 reports whether two int64 slices are element-wise equal.
 func equalI64(a, b []int64) bool {
 	if len(a) != len(b) {

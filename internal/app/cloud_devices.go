@@ -46,6 +46,7 @@ func useCloudDevices(pr prefs.Prefs, signedIn bool) cloudDevicesProps {
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		phase.Set(cloudDevicesLoading)
+		var queue uistate.RenderQueue
 		go func() {
 			var out backendrpc.ListDevicesResponse
 			err := invokeAuthed(ctx, pr, backendrpc.MethodAuthListDevices, backendrpc.ListDevicesRequest{}, &out)
@@ -54,13 +55,25 @@ func useCloudDevices(pr prefs.Prefs, signedIn bool) cloudDevicesProps {
 			}
 			if err != nil {
 				logSyncError("list cloud devices failed", err)
-				phase.Set(cloudDevicesFailed)
+				queue.Post(func() {
+					if ctx.Err() != context.Canceled {
+						phase.Set(cloudDevicesFailed)
+					}
+				})
 				return
 			}
-			devices.Set(out.Devices)
-			phase.Set(cloudDevicesReady)
+			list := out.Devices
+			queue.Post(func() {
+				if ctx.Err() != context.Canceled {
+					devices.Set(list)
+					phase.Set(cloudDevicesReady)
+				}
+			})
 		}()
-		return cancel
+		return func() {
+			cancel()
+			queue.Close()
+		}
 	}, pr.ServerURL, effectiveServerToken(pr), signedIn, rev.Get())
 	retry := func() { rev.Update(func(n int) int { return n + 1 }) }
 	revoke := func(d backendrpc.DeviceSession) {

@@ -50,22 +50,43 @@ func FilterByQuery(recs []domain.Recurring, query string) []domain.Recurring {
 }
 
 // MonthlyTotal returns the monthly cost of the active services, as positive base-currency minor
-// units. Paused services are skipped, as scheduling skips them. A service in a currency with no
-// exchange rate to base makes the whole total an error.
+// units, rounded once from the summed yearly amounts (#533). Paused services are skipped, as
+// scheduling skips them. A service in a currency with no exchange rate to base makes the whole
+// total an error.
 func MonthlyTotal(recs []domain.Recurring, base string, rates currency.Rates) (int64, error) {
-	var total int64
+	var total, yearlyTotal int64
+	allYearly := true
 	for _, r := range Of(recs) {
 		if !r.Active() {
 			continue
 		}
-		monthly, err := recurring.MonthlyBase(r, base, rates)
-		if err != nil {
-			return 0, fmt.Errorf("service %q: %w", r.Label, err)
+		var monthly int64
+		var err error
+		if yearly, yErr := recurring.YearlyBase(r, base, rates); yErr == nil {
+			monthly, err = money.MulDiv(yearly, 1, 12, money.RoundHalfAwayFromZero)
+			if err != nil {
+				return 0, fmt.Errorf("service %q: %w", r.Label, err)
+			}
+			if allYearly {
+				yearlyTotal, err = money.Add(yearlyTotal, yearly)
+				if err != nil {
+					allYearly = false
+				}
+			}
+		} else {
+			allYearly = false
+			monthly, err = recurring.MonthlyBase(r, base, rates)
+			if err != nil {
+				return 0, fmt.Errorf("service %q: %w", r.Label, err)
+			}
 		}
 		total, err = money.Add(total, monthly)
 		if err != nil {
 			return 0, fmt.Errorf("service total: %w", err)
 		}
+	}
+	if allYearly {
+		return money.MulDiv(yearlyTotal, 1, 12, money.RoundHalfAwayFromZero)
 	}
 	return total, nil
 }

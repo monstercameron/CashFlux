@@ -227,6 +227,10 @@ func members(r kernel.Reader) ([]Member, error) {
 
 // alerts returns stored alerts as they stand on the day of now. Those raised after since are new.
 func alerts(r kernel.Reader, now, since time.Time, items []notifyfeed.Item) ([]Alert, error) {
+	return alertsFrom(r, now, since, items, nil)
+}
+
+func alertsFrom(r kernel.Reader, now, since time.Time, items []notifyfeed.Item, txns []domain.Transaction) ([]Alert, error) {
 	if len(items) == 0 {
 		return nil, nil
 	}
@@ -234,9 +238,16 @@ func alerts(r kernel.Reader, now, since time.Time, items []notifyfeed.Item) ([]A
 	if err != nil {
 		return nil, err
 	}
+	var byTxn map[string]int
+	if len(txns) > 0 {
+		byTxn = make(map[string]int, len(txns))
+		for i := range txns {
+			byTxn[txns[i].ID] = i
+		}
+	}
 	out := make([]Alert, 0, len(items))
 	for _, item := range items {
-		alert, err := alertOf(r, now, item)
+		alert, err := alertOf(r, now, item, txns, byTxn)
 		if err != nil {
 			return nil, err
 		}
@@ -247,7 +258,7 @@ func alerts(r kernel.Reader, now, since time.Time, items []notifyfeed.Item) ([]A
 	return out, nil
 }
 
-func alertOf(r kernel.Reader, now time.Time, item notifyfeed.Item) (Alert, error) {
+func alertOf(r kernel.Reader, now time.Time, item notifyfeed.Item, txns []domain.Transaction, byTxn map[string]int) (Alert, error) {
 	severity := severityOf(item.Severity)
 	alert := Alert{
 		ID: item.ID, Kind: kindOf(item.ID, severity), RuleID: item.Rule(), Severity: severity, RaisedAt: moment(item.At, now),
@@ -267,9 +278,18 @@ func alertOf(r kernel.Reader, now time.Time, item notifyfeed.Item) (Alert, error
 		alert.Body = notifyfeed.DueText(alert.DaysLeft)
 	}
 	if alert.About.Kind == AboutTransaction {
-		txn, found, err := kernel.Get(r, kernel.Transactions, alert.About.ID)
-		if err != nil {
-			return Alert{}, err
+		var txn domain.Transaction
+		var found bool
+		if byTxn != nil {
+			if idx, ok := byTxn[alert.About.ID]; ok {
+				txn, found = txns[idx], true
+			}
+		} else {
+			var err error
+			txn, found, err = kernel.Get(r, kernel.Transactions, alert.About.ID)
+			if err != nil {
+				return Alert{}, err
+			}
 		}
 		if found {
 			amount := txn.Amount.Abs()

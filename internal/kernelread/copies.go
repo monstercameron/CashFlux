@@ -5,7 +5,9 @@ package kernelread
 import (
 	"slices"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dedupe"
+	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/payeealias"
 )
@@ -17,24 +19,48 @@ func Copies(r kernel.Reader) ([]dedupe.Copies, error) {
 	if err != nil {
 		return nil, err
 	}
-	books := dedupe.Books{Rates: Rates(household)}
-	if books.Transactions, err = kernel.List(r, kernel.Transactions); err != nil {
+	transactions, err := kernel.List(r, kernel.Transactions)
+	if err != nil {
 		return nil, err
 	}
-	if books.Accounts, err = kernel.List(r, kernel.Accounts); err != nil {
+	accounts, err := kernel.List(r, kernel.Accounts)
+	if err != nil {
 		return nil, err
 	}
-	if books.Links, err = kernel.List(r, kernel.TxnLinks); err != nil {
+	links, err := kernel.List(r, kernel.TxnLinks)
+	if err != nil {
 		return nil, err
 	}
-	if books.Recurring, err = kernel.List(r, kernel.Recurring); err != nil {
+	recurring, err := kernel.List(r, kernel.Recurring)
+	if err != nil {
 		return nil, err
 	}
+	return CopiesFrom(r, transactions, accounts, links, recurring, Rates(household))
+}
+
+// CopiesFrom is Copies using already-loaded slices so callers do not clone every table again.
+func CopiesFrom(r kernel.Reader, transactions []domain.Transaction, accounts []domain.Account, links []domain.TxnLink, recurring []domain.Recurring, rates currency.Rates) ([]dedupe.Copies, error) {
 	aliases, err := kernel.List(r, kernel.PayeeAliases)
 	if err != nil {
 		return nil, err
 	}
-	books.Name = payeealias.NewResolver(aliases).Resolve
+	books := dedupe.Books{
+		Transactions: transactions,
+		Accounts:     accounts,
+		Links:        links,
+		Recurring:    recurring,
+		Rates:        rates,
+		Name:         payeealias.NewResolver(aliases).Resolve,
+	}
+	return CopiesWith(r, books)
+}
+
+// CopiesWith runs dedupe.Find on already-loaded books, reading Recurring, Apart and ApartNames from r.
+func CopiesWith(r kernel.Reader, books dedupe.Books) ([]dedupe.Copies, error) {
+	var err error
+	if books.Recurring, err = kernel.List(r, kernel.Recurring); err != nil {
+		return nil, err
+	}
 	books.Apart, books.ApartNames = saidApart(r, dedupe.ApartName), saidApart(r, dedupe.ApartNamesName)
 	return dedupe.Find(books)
 }

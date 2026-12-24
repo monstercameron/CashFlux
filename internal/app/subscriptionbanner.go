@@ -22,6 +22,7 @@ type billingStatus struct {
 	Plan             string `json:"plan,omitempty"`
 	CurrentPeriodEnd string `json:"currentPeriodEnd,omitempty"`
 	TrialEnd         string `json:"trialEnd,omitempty"`
+	Active           bool   `json:"active"`
 }
 
 // fetchBillingStatus GETs the caller's subscription state from the backend. Runs
@@ -102,7 +103,7 @@ func subBannerFace(bs billingStatus, canCheckout bool) (text, cls string, ok boo
 func SubscriptionBanner() uic.Node {
 	prefsAtom := uistate.UsePrefs()
 	pr := prefsAtom.Get().Normalize()
-	status := useBillingStatus(pr.ServerURL, pr.ServerToken, true)
+	status := useBillingStatus(pr.ServerURL, effectiveServerToken(pr), !pr.BackendDisabled)
 	offered := useCheckout(pr.ServerURL, status.Status == "canceled" && !pr.BackendDisabled)
 
 	text, cls, ok := subBannerFace(status, offered.CanCheckout())

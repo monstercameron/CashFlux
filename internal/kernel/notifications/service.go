@@ -4,13 +4,16 @@ package notifications
 
 import (
 	"context"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/copytext"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/notify"
 	"github.com/monstercameron/CashFlux/internal/notifyfeed"
 	"github.com/monstercameron/CashFlux/internal/notifyhistory"
 )
@@ -18,12 +21,15 @@ import (
 // longestSnooze is the most days an alert can be hidden for.
 const longestSnooze = 366
 
-type service struct{ k *kernel.Kernel }
+type service struct {
+	k     *kernel.Kernel
+	cache *parseCache
+}
 
 var _ API = service{}
 
 // New returns the notifications area on k.
-func New(k *kernel.Kernel) API { return service{k} }
+func New(k *kernel.Kernel) API { return service{k: k, cache: &parseCache{}} }
 
 func (s service) do(ctx context.Context, name string, plan func(*kernel.Tx) error) (kernel.Receipt, error) {
 	return s.k.Do(ctx, kernel.Command{Name: name, Needs: kernel.EditOwn, Plan: plan})
@@ -51,26 +57,30 @@ func (s service) Check(ctx context.Context) (Raised, error) {
 		if err != nil {
 			return err
 		}
-		items, err := loadItems(tx)
+		items, err := s.loadItemsCached(tx)
 		if err != nil {
 			return err
 		}
-		delivered, err := loadDelivered(tx)
+		delivered, err := s.loadDeliveredCached(tx)
 		if err != nil {
 			return err
 		}
 		out := notifyfeed.Reconcile(items, delivered, notifyfeed.Find(in), in.Config.IsEnabled, tx.Now())
-		if err := saveItems(tx, out.Items); err != nil {
-			return err
+		if !sameItems(items, out.Items) {
+			if err := saveJSON(tx, itemsKey, out.Items, len(out.Items) == 0); err != nil {
+				return err
+			}
 		}
-		if err := saveJSON(tx, deliveredKey, out.Delivered.Keys(), len(delivered) == 0 && len(out.Delivered) == 0); err != nil {
-			return err
+		if !sameDelivered(delivered, out.Delivered) {
+			if err := saveJSON(tx, deliveredKey, out.Delivered.Keys(), len(delivered) == 0 && len(out.Delivered) == 0); err != nil {
+				return err
+			}
 		}
 		if err := archive(tx, out.Raised); err != nil {
 			return err
 		}
 		raised.Quiet = in.Config.InQuietHours(tx.Now())
-		raised.New, err = alerts(tx, tx.Now(), time.Time{}, out.Raised)
+		raised.New, err = alertsFrom(tx, tx.Now(), time.Time{}, out.Raised, in.Transactions)
 		for i := range raised.New {
 			raised.New[i].New = true
 		}
@@ -81,6 +91,88 @@ func (s service) Check(ctx context.Context) (Raised, error) {
 	}
 	raised.Receipt = receipt
 	return raised, nil
+}
+
+func sameDelivered(a, b notify.DeliveredLog) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for k := range a {
+		if !b[k] {
+			return false
+		}
+	}
+	return true
+}
+
+func sameItems(a, b []notifyfeed.Item) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if !sameItem(a[i], b[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func sameItem(a, b notifyfeed.Item) bool {
+	if a.ID != b.ID || a.Title != b.Title || a.Body != b.Body || a.At != b.At || a.Read != b.Read ||
+		a.Severity != b.Severity || a.SnoozedUntil != b.SnoozedUntil || a.DueAt != b.DueAt ||
+		a.From != b.From || a.To != b.To || a.MemberID != b.MemberID || a.Subject != b.Subject ||
+		!sameText(a.TitleText, b.TitleText) || !sameText(a.BodyText, b.BodyText) || !sameReason(a.Reason, b.Reason) {
+		return false
+	}
+	if (a.Amount == nil) != (b.Amount == nil) {
+		return false
+	}
+	return a.Amount == nil || *a.Amount == *b.Amount
+}
+
+func sameReason(a, b notify.Reason) bool {
+	return a.EntityHref == b.EntityHref &&
+		sameText(a.Trigger, b.Trigger) &&
+		sameText(a.Threshold, b.Threshold) &&
+		sameText(a.Observed, b.Observed) &&
+		sameText(a.EntityLabel, b.EntityLabel)
+}
+
+func sameText(a, b copytext.Text) bool {
+	if a.Key != b.Key || a.Fallback != b.Fallback || len(a.Args) != len(b.Args) {
+		return false
+	}
+	for i := range a.Args {
+		if !sameArg(a.Args[i], b.Args[i]) {
+			return false
+		}
+	}
+	return true
+}
+
+func sameArg(a, b any) bool {
+	if as, aok := a.(string); aok {
+		bs, bok := b.(string)
+		return bok && as == bs
+	}
+	if ai, aok := asInt64(a); aok {
+		bi, bok := asInt64(b)
+		return bok && ai == bi
+	}
+	return reflect.DeepEqual(a, b)
+}
+
+func asInt64(v any) (int64, bool) {
+	switch n := v.(type) {
+	case int:
+		return int64(n), true
+	case int64:
+		return n, true
+	case int32:
+		return int64(n), true
+	default:
+		return 0, false
+	}
 }
 
 func (s service) Post(ctx context.Context, note Note) (kernel.Receipt, error) {

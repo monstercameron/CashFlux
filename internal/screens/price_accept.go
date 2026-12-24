@@ -135,7 +135,7 @@ func PriceAcceptCard(props PriceAcceptProps) ui.Node {
 // so a host surface can populate PriceAcceptProps without re-deriving detection.
 // Returns ok=false when the recurring isn't currently crept.
 func PriceCreepFor(app *appstate.App, recurringID string, weekStart time.Weekday) (smartengine.Creep, bool) {
-	for _, c := range smartengine.DetectCreep(buildSmartInput(app, weekStart)) {
+	for _, c := range smartengine.CreepInOwnCurrency(buildSmartInput(app, weekStart)) {
 		if c.RecurringID == recurringID {
 			return c, true
 		}

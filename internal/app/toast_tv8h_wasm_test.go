@@ -19,6 +19,8 @@ import (
 )
 
 func TestTV8HToastRequiresExplicitUndoAndPersistencePolicy(t *testing.T) {
+	// Clear any bound undo left on Seq 1 by an earlier test calling PostUndoableAction.
+	uistate.PostUndoable("")
 	old := auditview.CanUndoFunc
 	auditview.CanUndoFunc = func() bool { return true }
 	defer func() { auditview.CanUndoFunc = old }()

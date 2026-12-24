@@ -42,25 +42,16 @@ const (
 
 // imports is the page while it is open.
 type imports struct {
-	area documents.API
-	rc   *router.Context
-	do   *design.Command
+	area   documents.API
+	rc     *router.Context
+	do     *design.Command
+	shared SharedStore
 	// refresh reads again what is on the page.
 	refresh func()
 }
 
 // Page returns the page on the documents area.
-func Page(area documents.API) router.PageFunc {
-	return func(ctx context.Context, rc *router.Context) h.Node {
-		return h.Key(rx.At(rc.Query, reviewKey), func(ctx context.Context, id string) h.Node {
-			p := &imports{area: area, rc: rc, do: design.NewCommand(ctx)}
-			if id != "" {
-				return (&review{imports: p, id: id}).draw(ctx)
-			}
-			return (&list{imports: p}).draw(ctx)
-		})
-	}
-}
+func Page(area documents.API) router.PageFunc { return WithShared(nil)(area) }
 
 // open adds words to the address, so that Back closes what they open.
 func (p *imports) open(words ...string) { p.at(words) }

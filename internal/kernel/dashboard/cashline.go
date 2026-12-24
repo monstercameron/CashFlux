@@ -4,10 +4,11 @@ package dashboard
 
 import (
 	"slices"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/balancesheet"
 	"github.com/monstercameron/CashFlux/internal/bills"
-	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -58,18 +59,59 @@ func (f *facts) cashBefore() ([]CashDay, error) {
 	}
 	accounts := spend.Accounts
 	from := balancesheet.Opens(ledger.Begins(accounts, f.all, f.now), f.today, 1)
-	theirs := slices.DeleteFunc(slices.Clone(f.all), func(t domain.Transaction) bool {
-		return !slices.ContainsFunc(accounts, func(a domain.Account) bool { return a.ID == t.AccountID })
-	})
-	var out []CashDay
-	for _, day := range balancesheet.Moments(from, f.today, 0) {
-		balances := make([]money.Money, len(accounts))
-		for i, account := range accounts {
-			if balances[i], err = ledger.BalanceThrough(account, theirs, day); err != nil {
-				return nil, err
+	days := balancesheet.Moments(from, f.today, 0)
+	if len(days) == 0 {
+		return nil, nil
+	}
+	want := make(map[string]int, len(accounts))
+	for i, a := range accounts {
+		want[a.ID] = i
+	}
+	counts := make([]int, len(accounts))
+	for i := range f.all {
+		if idx, ok := want[f.all[i].AccountID]; ok {
+			counts[idx]++
+		}
+	}
+	type dayDelta struct {
+		day    time.Time
+		amount money.Money
+	}
+	byAcct := make([][]dayDelta, len(accounts))
+	for i, n := range counts {
+		if n > 0 {
+			byAcct[i] = make([]dayDelta, 0, n)
+		}
+	}
+	for i := range f.all {
+		t := &f.all[i]
+		if idx, ok := want[t.AccountID]; ok {
+			byAcct[idx] = append(byAcct[idx], dayDelta{day: dateutil.CalendarDayUTC(t.Date), amount: t.Amount})
+		}
+	}
+	running := make([]money.Money, len(accounts))
+	pos := make([]int, len(accounts))
+	for i, account := range accounts {
+		slices.SortStableFunc(byAcct[i], func(a, b dayDelta) int {
+			return a.day.Compare(b.day)
+		})
+		if running[i], err = ledger.BalanceThrough(account, nil, days[0]); err != nil {
+			return nil, err
+		}
+	}
+	out := make([]CashDay, 0, len(days))
+	for _, day := range days {
+		cutoff := dateutil.CalendarDayUTC(day)
+		for i := range accounts {
+			rows := byAcct[i]
+			for pos[i] < len(rows) && !rows[pos[i]].day.After(cutoff) {
+				if running[i], err = running[i].Add(rows[pos[i]].amount); err != nil {
+					return nil, err
+				}
+				pos[i]++
 			}
 		}
-		held, err := f.sum(balances)
+		held, err := f.sum(running)
 		if err != nil {
 			return nil, err
 		}

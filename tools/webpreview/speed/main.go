@@ -14,7 +14,9 @@ import (
 	"net/url"
 	"os"
 	"runtime"
+	"strconv"
 	"syscall/js"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/artifactstore"
@@ -59,8 +61,23 @@ func run() error {
 		return err
 	}
 	if address.Query().Get("household") == "many" {
-		if err := state.Store().PutTransactionsAtomic(many(state)); err != nil {
+		count := manyTransactions
+		if raw := address.Query().Get("txns"); raw != "" {
+			if n, err := strconv.Atoi(raw); err == nil && n > 0 {
+				count = n
+			}
+		}
+		if err := state.Store().PutTransactionsAtomic(many(state, count)); err != nil {
 			return err
+		}
+	}
+	if raw := address.Query().Get("tasks"); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n > 0 {
+			for _, task := range manyTasks(state, n) {
+				if err := state.Store().PutTask(task); err != nil {
+					return err
+				}
+			}
 		}
 	}
 	// As in cmd/cashflux-web: without these, Settings, Files and Help have next to nothing to show.
@@ -96,7 +113,7 @@ func memory() map[string]any {
 // many makes up transactions like those of the sample household: its accounts, categories and people,
 // other amounts and eight times as many shops. One in twenty is split, one in fifty is half of a
 // transfer between two accounts, and all of them end today.
-func many(state *appstate.App) []domain.Transaction {
+func many(state *appstate.App, count int) []domain.Transaction {
 	random := rand.New(rand.NewPCG(seed, seed))
 	today := dateutil.CalendarDayUTC(state.ClockNow())
 	var like []domain.Transaction
@@ -106,8 +123,8 @@ func many(state *appstate.App) []domain.Transaction {
 		}
 	}
 	days := dateutil.DaysBetween(today.AddDate(-manyYears, 0, 0), today)
-	out := make([]domain.Transaction, 0, manyTransactions)
-	for i := 0; len(out) < manyTransactions; i++ {
+	out := make([]domain.Transaction, 0, count)
+	for i := 0; len(out) < count; i++ {
 		from := like[random.IntN(len(like))]
 		shop := from.Payee
 		if shop == "" {
@@ -120,7 +137,7 @@ func many(state *appstate.App) []domain.Transaction {
 		if t.Amount.IsZero() {
 			continue
 		}
-		if to := like[random.IntN(len(like))]; random.IntN(100) == 0 && to.AccountID != t.AccountID && to.Amount.Currency == t.Amount.Currency && len(out)+1 < manyTransactions {
+		if to := like[random.IntN(len(like))]; random.IntN(100) == 0 && to.AccountID != t.AccountID && to.Amount.Currency == t.Amount.Currency && len(out)+1 < count {
 			t.CategoryID, t.Tags, t.TransferAccountID, t.TransferGroupID = "", nil, to.AccountID, t.ID
 			other := t
 			other.ID, other.AccountID, other.TransferAccountID, other.Amount = t.ID+"-to", t.TransferAccountID, t.AccountID, t.Amount.Neg()
@@ -134,6 +151,31 @@ func many(state *appstate.App) []domain.Transaction {
 			}
 		}
 		out = append(out, t)
+	}
+	return out
+}
+
+// manyTasks seeds count tasks (40% completed) across priorities and due dates from a fixed seed.
+func manyTasks(state *appstate.App, count int) []domain.Task {
+	random := rand.New(rand.NewPCG(seed+1, seed+1))
+	today := dateutil.CalendarDayUTC(state.ClockNow())
+	priorities := []domain.TaskPriority{domain.PriorityHigh, domain.PriorityMedium, domain.PriorityLow}
+	out := make([]domain.Task, count)
+	for i := range count {
+		status := domain.StatusOpen
+		var doneAt time.Time
+		if i%5 < 2 {
+			status = domain.StatusDone
+			doneAt = today.AddDate(0, 0, -random.IntN(180))
+		}
+		out[i] = domain.Task{
+			ID:       fmt.Sprintf("speed-task-%04d", i),
+			Title:    fmt.Sprintf("Task %d review item", i+1),
+			Status:   status,
+			Priority: priorities[random.IntN(len(priorities))],
+			Due:      today.AddDate(0, 0, random.IntN(120)-30),
+			DoneAt:   doneAt,
+		}
 	}
 	return out
 }

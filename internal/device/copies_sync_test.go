@@ -6,6 +6,7 @@ import (
 	"errors"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/device"
@@ -278,5 +279,67 @@ func TestS3SwitchAndEnterReturnKeepUnsentErrors(t *testing.T) {
 	failKeep = nil
 	if err := dev.OpenBook(ctx, "book-2"); err != nil {
 		t.Fatalf("recovery OpenBook: %v", err)
+	}
+}
+
+func TestKeepDailySyncCopyKeepsAtMostOnePerDayAndSkipsBare(t *testing.T) {
+	ctx := t.Context()
+	app, err := appstate.New(nil, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 24, 9, 0, 0, 0, time.UTC)
+	app.SetClock(func() time.Time { return now })
+	drawer := newSyncTestDrawer()
+	dev := device.New(app, device.Options{Drawer: drawer})
+
+	bareJSON, err := app.ExportJSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := dev.KeepDailySyncCopy(ctx, bareJSON); err != nil {
+		t.Fatalf("KeepDailySyncCopy bare: %v", err)
+	}
+	if safety, err := dev.Safety(ctx); err != nil || len(safety.Copies) != 0 {
+		t.Fatalf("bare household created a daily copy: (%+v, %v)", safety.Copies, err)
+	}
+
+	if err := app.PutAccount(domain.Account{
+		ID: "acc-1", Name: "Checking", OwnerID: domain.GroupOwnerID,
+		Scope: domain.ScopeShared, Currency: "USD", Class: domain.ClassAsset, Type: domain.TypeChecking,
+		OpeningBalance: money.New(10000, "USD"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	day1JSON, err := app.ExportJSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := dev.KeepDailySyncCopy(ctx, day1JSON); err != nil {
+		t.Fatalf("KeepDailySyncCopy day 1 first: %v", err)
+	}
+	// Second combination later the same day must not add another copy.
+	now = now.Add(3 * time.Hour)
+	if err := dev.KeepDailySyncCopy(ctx, day1JSON); err != nil {
+		t.Fatalf("KeepDailySyncCopy day 1 second: %v", err)
+	}
+	safety, err := dev.Safety(ctx)
+	if err != nil || len(safety.Copies) != 1 || safety.Copies[0].Why != settings.CopySync {
+		t.Fatalf("after day 1 copies = (%+v, %v), want 1 CopySync", safety.Copies, err)
+	}
+
+	// Next day keeps a new daily copy.
+	now = now.Add(24 * time.Hour)
+	if err := dev.KeepDailySyncCopy(ctx, day1JSON); err != nil {
+		t.Fatalf("KeepDailySyncCopy day 2: %v", err)
+	}
+	safety, err = dev.Safety(ctx)
+	if err != nil || len(safety.Copies) != 2 {
+		t.Fatalf("after day 2 copies = (%+v, %v), want 2", safety.Copies, err)
+	}
+
+	// Unreadable snapshot fails cleanly.
+	if err := dev.KeepDailySyncCopy(ctx, []byte("{bad")); err == nil {
+		t.Fatal("expected error for invalid JSON")
 	}
 }

@@ -97,7 +97,7 @@ Look(d) ==
     /\ conflict[d] = None
     /\ read' = [read EXCEPT ![d] = Len(log)]
     /\ sent' = [sent EXCEPT ![d] = SelectSeq(out[d], LAMBDA c : c.id \in Ids(SubSeq(log, at[d] + 1, Len(log))))]
-    /\ Go(d, IF Len(log) = at[d] THEN "send" ELSE IF at[d] < gone THEN "behind" ELSE "looked")
+    /\ Go(d, IF Len(log) = at[d] THEN "send" ELSE IF at[d] < gone \/ (at[d] = 0 /\ snap.covers > 0) THEN "behind" ELSE "looked")
     /\ UNCHANGED <<Durable, made, closes, asked>>
 
 New(d) == SubSeq(log, at[d] + 1, read[d])
@@ -131,7 +131,8 @@ Apply(d) ==
        ELSE has' = [has EXCEPT ![d] = Replay(@, Others(d))] /\ Go(d, "applied") /\ UNCHANGED <<conflict, asked, read>>
     /\ UNCHANGED <<log, gone, snap, at, ahead, out, sent, made, closes>>
 
-\* The server does not have the changes after this device's place any more.
+\* The server does not have the changes after this device's place any more, or a new device starts
+\* from the server's whole copy (snapshot) plus the tail even before the server trims the log.
 Catch(d) ==
     /\ pc[d] = "behind"
     /\ IF out[d] # <<>> \/ (CheckCrossed /\ ahead[d] # {}) THEN Ask(d)

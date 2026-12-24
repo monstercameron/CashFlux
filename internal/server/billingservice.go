@@ -61,6 +61,9 @@ func (s *billingServer) CreateCheckoutSession(ctx context.Context, req backendrp
 	if !ok {
 		return backendrpc.CreateCheckoutSessionResponse{}, status.Error(codes.Unauthenticated, "authenticated user is required")
 	}
+	if berr := s.checkShownOffer(req.Offer); berr != nil {
+		return backendrpc.CreateCheckoutSessionResponse{}, berr.asGRPC()
+	}
 	provider, trialDays, err := s.prepareCheckout(ctx, user.ID, req.Provider, req.Plan, false)
 	if err != nil {
 		return backendrpc.CreateCheckoutSessionResponse{}, err.asGRPC()
@@ -89,6 +92,20 @@ func (e *billingOpError) asGRPC() error {
 		code = row.GRPC
 	}
 	return status.Error(code, e.message)
+}
+
+func (s *billingServer) checkShownOffer(shown *cloudoffer.Wire) *billingOpError {
+	if shown == nil {
+		return nil
+	}
+	offer := shown.ToOffer()
+	if !offer.Valid() || !offer.Equal(s.cfg.EffectiveCloudOffer()) {
+		return &billingOpError{
+			reason:  ErrorReasonFailedPrecondition,
+			message: "the price or trial has changed; reload the page to see the current offer",
+		}
+	}
+	return nil
 }
 
 func (s *billingServer) prepareCheckout(ctx context.Context, userID, providerName, interval string, checkSuspended bool) (PaymentProvider, int, *billingOpError) {
@@ -133,9 +150,16 @@ func (s *billingServer) prepareCheckout(ctx context.Context, userID, providerNam
 	if !allowed {
 		return nil, 0, &billingOpError{reason: ErrorReasonFailedPrecondition, message: reason, grpcErr: RichBillingLapsedError(reason)}
 	}
-	trialDays, err := checkoutTrialDays(s.store, userID, cloudoffer.Current())
+	offer := s.cfg.EffectiveCloudOffer()
+	trialDays, err := checkoutTrialDays(s.store, userID, offer)
 	if err != nil {
 		return nil, 0, &billingOpError{reason: ErrorReasonInternal, message: "subscription lookup failed"}
+	}
+	if provider.Name() == "paypal" && trialDays == 0 && offer.TrialDays > 0 {
+		return nil, 0, &billingOpError{
+			reason:  ErrorReasonFailedPrecondition,
+			message: "PayPal cannot start a returning subscription without a trial; pay by card instead",
+		}
 	}
 	return provider, trialDays, nil
 }

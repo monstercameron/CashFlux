@@ -4,6 +4,8 @@ package recurdiscover
 
 import (
 	"math/rand"
+	"reflect"
+	"sort"
 	"testing"
 	"time"
 )
@@ -160,4 +162,159 @@ func canonSet(cs []SignatureCluster) map[string]int {
 		m[c.Canonical+"|"+c.Direction.String()] = len(c.Txns)
 	}
 	return m
+}
+
+// referenceCluster is a literal copy of the original uncached Cluster for parity tests.
+func referenceCluster(txns []Txn, pins Pins) []SignatureCluster {
+	ordered := append([]Txn(nil), txns...)
+	sort.SliceStable(ordered, func(i, j int) bool {
+		if !ordered[i].Date.Equal(ordered[j].Date) {
+			return ordered[i].Date.Before(ordered[j].Date)
+		}
+		return ordered[i].ID < ordered[j].ID
+	})
+
+	type cluster struct {
+		accountID string
+		direction Direction
+		txns      []Txn
+		sigCounts map[string]int
+		canonical string
+	}
+	var clusters []*cluster
+
+	for _, t := range ordered {
+		sig := Signature(t.Payee)
+		var best *cluster
+		bestScore := 0.0
+		for _, c := range clusters {
+			if c.accountID != t.AccountID || c.direction != t.Direction {
+				continue
+			}
+			if pins.neverMerge(sig, c.canonical) {
+				continue
+			}
+			if sig == c.canonical {
+				best = c
+				bestScore = 1
+				break
+			}
+			if pins.forceMerge(sig, c.canonical) {
+				if 1.0 > bestScore || best == nil {
+					best, bestScore = c, 1
+				}
+				continue
+			}
+			if len(sig) < minFuzzySignatureLen || len(c.canonical) < minFuzzySignatureLen {
+				continue
+			}
+			s := tokenSetSimilarity(sig, c.canonical)
+			if s >= fuzzyJoinThreshold && s > bestScore {
+				best, bestScore = c, s
+			}
+		}
+		if best == nil {
+			best = &cluster{
+				accountID: t.AccountID,
+				direction: t.Direction,
+				sigCounts: map[string]int{},
+			}
+			clusters = append(clusters, best)
+		}
+		best.txns = append(best.txns, t)
+		best.sigCounts[sig]++
+		best.canonical = canonicalSignature(best.sigCounts)
+	}
+
+	out := make([]SignatureCluster, 0, len(clusters))
+	for _, c := range clusters {
+		out = append(out, SignatureCluster{
+			Canonical: c.canonical,
+			AccountID: c.accountID,
+			Direction: c.direction,
+			Txns:      c.txns,
+		})
+	}
+	return out
+}
+
+func TestClusterParityWithReference(t *testing.T) {
+	cases := []struct {
+		name string
+		txns []Txn
+		pins Pins
+	}{
+		{"empty", nil, Pins{}},
+		{"single", []Txn{{ID: "1", Date: d(2026, 1, 1), Payee: "SPOTIFY", AmountMinor: 1099, AccountID: "a", Direction: Out}}, Pins{}},
+		{
+			name: "mixed edge cases",
+			txns: []Txn{
+				{ID: "e1", Date: d(2026, 1, 1), Payee: "UBER", AmountMinor: 1200, AccountID: "chk", Direction: Out},
+				{ID: "e2", Date: d(2026, 1, 1), Payee: "UBER EATS", AmountMinor: 2500, AccountID: "chk", Direction: Out},
+				{ID: "e3", Date: d(2026, 1, 2), Payee: "NETFLIX SUBSCRIPTION", AmountMinor: 1599, AccountID: "chk", Direction: Out},
+				{ID: "e4", Date: d(2026, 2, 2), Payee: "NETFLIX SUBSCRIPTON", AmountMinor: 1599, AccountID: "chk", Direction: Out},
+				{ID: "e5", Date: d(2026, 3, 2), Payee: "NETFLIX SUBSCRIPTON", AmountMinor: 1599, AccountID: "chk", Direction: Out},
+				{ID: "e6", Date: d(2026, 1, 3), Payee: "SPOTIFY P1A2B3", AmountMinor: 1099, AccountID: "chk", Direction: Out},
+				{ID: "e7", Date: d(2026, 2, 3), Payee: "SPOTIFY K9X2M1", AmountMinor: 1099, AccountID: "chk", Direction: Out},
+				{ID: "e8", Date: d(2026, 1, 3), Payee: "SPOTIFY K9X2M1", AmountMinor: 1099, AccountID: "sav", Direction: Out},
+				{ID: "e9", Date: d(2026, 1, 3), Payee: "SPOTIFY K9X2M1", AmountMinor: 1099, AccountID: "chk", Direction: In},
+				{ID: "e10", Date: d(2026, 1, 4), Payee: "CAFÉ ABONNEMENT MENSUEL", AmountMinor: 2200, AccountID: "chk", Direction: Out},
+				{ID: "e11", Date: d(2026, 2, 4), Payee: "CAFE ABONNEMENT MENSUEL", AmountMinor: 2200, AccountID: "chk", Direction: Out},
+				{ID: "e12", Date: d(2026, 1, 5), Payee: "GYM DOWNTOWN", AmountMinor: 5000, AccountID: "chk", Direction: Out},
+				{ID: "e13", Date: d(2026, 2, 5), Payee: "FITNESS CLUB", AmountMinor: 5000, AccountID: "chk", Direction: Out},
+				{ID: "e14", Date: d(2026, 1, 5), Payee: "   ", AmountMinor: 100, AccountID: "chk", Direction: Out},
+				{ID: "e15", Date: d(2026, 1, 5), Payee: "", AmountMinor: 100, AccountID: "chk", Direction: Out},
+				// Tie-break between equal-count signatures in same cluster.
+				{ID: "e16", Date: d(2026, 4, 2), Payee: "NETFLIX SUBSCRIPTIQN", AmountMinor: 1599, AccountID: "chk", Direction: Out},
+				{ID: "e17", Date: d(2026, 5, 2), Payee: "NETFLIX SUBSCRIPTIQN", AmountMinor: 1599, AccountID: "chk", Direction: Out},
+				// Very long token (>64 runes) to hit heap fallback in levenshteinRunes.
+				{ID: "e18", Date: d(2026, 1, 6), Payee: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", AmountMinor: 900, AccountID: "chk", Direction: Out},
+				{ID: "e19", Date: d(2026, 2, 6), Payee: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAB", AmountMinor: 900, AccountID: "chk", Direction: Out},
+				// Equal date tie-break via ID.
+				{ID: "e20b", Date: d(2026, 1, 7), Payee: "BETA SERVICE PLAN", AmountMinor: 500, AccountID: "chk", Direction: Out},
+				{ID: "e20a", Date: d(2026, 1, 7), Payee: "ALPHA SERVICE PLAN", AmountMinor: 500, AccountID: "chk", Direction: Out},
+				// Different account order interleaved with exact matches.
+				{ID: "e21", Date: d(2026, 1, 8), Payee: "WATER UTILITY 12345678", AmountMinor: 4500, AccountID: "a2", Direction: Out},
+				{ID: "e22", Date: d(2026, 1, 9), Payee: "WATER UTILITY 99999999", AmountMinor: 4500, AccountID: "a1", Direction: Out},
+				{ID: "e23", Date: d(2026, 2, 8), Payee: "WATER UTILITY 11111111", AmountMinor: 4500, AccountID: "a2", Direction: Out},
+				{ID: "e24", Date: d(2026, 2, 9), Payee: "WATER UTILITY 22222222", AmountMinor: 4500, AccountID: "a1", Direction: Out},
+				// Never-merge pair where exact/fuzzy would otherwise apply.
+				{ID: "e25", Date: d(2026, 1, 10), Payee: "CLOUD HOSTING PLAN", AmountMinor: 1200, AccountID: "chk", Direction: Out},
+				{ID: "e26", Date: d(2026, 2, 10), Payee: "CLOUD HOSTING PLAM", AmountMinor: 1200, AccountID: "chk", Direction: Out},
+				// Future date.
+				{ID: "e27", Date: d(2030, 6, 1), Payee: "FUTURE STREAMING", AmountMinor: 1400, AccountID: "chk", Direction: Out},
+			},
+			pins: Pins{
+				NeverMerge: [][2]string{{"CLOUD HOSTING PLAN", "CLOUD HOSTING PLAM"}},
+				ForceMerge: [][2]string{{"GYM DOWNTOWN", "FITNESS CLUB"}},
+			},
+		},
+	}
+
+	sortClusters := func(cs []SignatureCluster) {
+		sort.Slice(cs, func(i, j int) bool {
+			if cs[i].AccountID != cs[j].AccountID {
+				return cs[i].AccountID < cs[j].AccountID
+			}
+			if cs[i].Direction != cs[j].Direction {
+				return cs[i].Direction < cs[j].Direction
+			}
+			if cs[i].Canonical != cs[j].Canonical {
+				return cs[i].Canonical < cs[j].Canonical
+			}
+			return cs[i].Txns[0].ID < cs[j].Txns[0].ID
+		})
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			want := referenceCluster(tc.txns, tc.pins)
+			got := Cluster(tc.txns, tc.pins)
+			sortClusters(want)
+			sortClusters(got)
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("Cluster mismatch:\n got: %+v\nwant: %+v", got, want)
+			}
+		})
+	}
 }

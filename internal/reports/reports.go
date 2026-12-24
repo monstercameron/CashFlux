@@ -61,7 +61,11 @@ func categoryTotals(txns []domain.Transaction, start, end time.Time, rates curre
 				if err != nil {
 					return nil, err
 				}
-				out[s.CategoryID] += conv.Abs().Amount
+				amount, err := conv.NegChecked()
+				if err != nil {
+					return nil, err
+				}
+				out[s.CategoryID] += amount.Amount
 			}
 			continue
 		}

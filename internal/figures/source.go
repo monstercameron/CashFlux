@@ -26,6 +26,8 @@ type Source struct {
 	book        *lookback.Book
 	// readings are the records for each calculation, nil before the first one.
 	readings *readings
+	// balance caches assets/liabilities computed via balancesheet.Series per cutoff day.
+	balance *balanceBook
 	// whole is set for a member. It has the figures about records, which are the same for everybody, and
 	// ofWhole their names.
 	whole   *Source
@@ -92,11 +94,13 @@ func (s *Source) In(w Window) (*Household, error) {
 		}
 		out.whole, out.ofWhole = whole.Set, s.ofWhole
 	}
-	var ofHealth, ofBudgets, others []About
+	var ofBalances, ofHealth, ofBudgets, others []About
 	for _, a := range s.about {
 		_, known := values[a.Name]
 		switch {
 		case known || s.defined[a.Name]:
+		case balanceNames[a.Name]:
+			ofBalances = append(ofBalances, a)
 		case healthNames[a.Name]:
 			ofHealth = append(ofHealth, a)
 		case a.ofBudgets():
@@ -105,6 +109,7 @@ func (s *Source) In(w Window) (*Household, error) {
 			others = append(others, a)
 		}
 	}
+	out.later(ofBalances, func() { out.take(ofBalances, s.balances(w)) })
 	out.later(ofHealth, func() { out.take(ofHealth, s.measure(w, health)) })
 	out.later(ofBudgets, func() { out.take(ofBudgets, s.measure(w, budgeted)) })
 	if s.whole != nil && s.defined[interestTotal] && !s.records.defines(interestTotal) {

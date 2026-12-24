@@ -33,6 +33,8 @@ func named(err error) error {
 		return errors.Join(keep.ErrChanged, err)
 	case errors.Is(err, atrest.ErrLocked):
 		return errors.Join(keep.ErrLocked, err)
+	case errors.Is(err, atrest.ErrNewer):
+		return errors.Join(keep.ErrNewer, err)
 	}
 	return keep.Named(err)
 }

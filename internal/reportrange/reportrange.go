@@ -206,3 +206,31 @@ func (s Settings) Windows(anchor time.Time) (Span, Span, bool) {
 	cmp, ok := Compare(primary, s.Compare)
 	return primary, cmp, ok
 }
+
+// ComparableWindows caps primary (and its comparison span, when present) to the
+// same day of the month when now falls inside an unfinished final month of
+// primary. For completed or entirely-future windows it returns the original
+// exclusive ends and partial=false.
+func ComparableWindows(primary, cmp Span, hasCompare bool, now time.Time) (curEnd, cmpEnd time.Time, partial bool) {
+	curEnd, cmpEnd = primary.End, cmp.End
+	if !primary.Valid() || now.IsZero() {
+		return curEnd, cmpEnd, false
+	}
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, primary.Start.Location())
+	tomorrow := today.AddDate(0, 0, 1)
+	if !today.Before(primary.Start) && tomorrow.Before(primary.End) {
+		curEnd = tomorrow
+		if hasCompare && cmp.Valid() {
+			monthOffset := (today.Year()-primary.Start.Year())*12 + int(today.Month()-primary.Start.Month())
+			cmpMonth := dateutil.AddMonths(cmp.Start, monthOffset)
+			daysInCmpMonth := time.Date(cmpMonth.Year(), cmpMonth.Month()+1, 0, 0, 0, 0, 0, cmpMonth.Location()).Day()
+			d := min(today.Day(), daysInCmpMonth)
+			cmpEnd = time.Date(cmpMonth.Year(), cmpMonth.Month(), d, 0, 0, 0, 0, cmp.Start.Location()).AddDate(0, 0, 1)
+			if cmpEnd.After(cmp.End) {
+				cmpEnd = cmp.End
+			}
+		}
+		return curEnd, cmpEnd, true
+	}
+	return curEnd, cmpEnd, false
+}

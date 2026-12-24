@@ -31,17 +31,34 @@ func Convertible(accounts []domain.Account, rates currency.Rates) ([]domain.Acco
 // ConvertibleBetween returns the transactions dated in [start, end) that have an exchange rate, and
 // the currencies, sorted, of income and spending in that time that have none.
 func ConvertibleBetween(transactions []domain.Transaction, rates currency.Rates, start, end time.Time) ([]domain.Transaction, []string) {
-	kept := make([]domain.Transaction, 0, len(transactions))
-	missing := map[string]bool{}
-	for _, txn := range transactions {
-		if txn.Date.Before(start) || !txn.Date.Before(end) {
+	n := 0
+	for i := range transactions {
+		date := transactions[i].Date
+		if !date.Before(start) && date.Before(end) && rates.Has(transactions[i].Amount.Currency) {
+			n++
+		}
+	}
+	var kept []domain.Transaction
+	if n > 0 {
+		kept = make([]domain.Transaction, 0, n)
+	}
+	var missing map[string]bool
+	for i := range transactions {
+		date := transactions[i].Date
+		if date.Before(start) || !date.Before(end) {
 			continue
 		}
-		if rates.Has(txn.Amount.Currency) {
-			kept = append(kept, txn)
-		} else if !txn.IsTransfer() && txn.CountsInReports() && !txn.Amount.IsZero() {
-			missing[txn.Amount.Currency] = true
+		if rates.Has(transactions[i].Amount.Currency) {
+			kept = append(kept, transactions[i])
+		} else if !transactions[i].IsTransfer() && transactions[i].CountsInReports() && !transactions[i].Amount.IsZero() {
+			if missing == nil {
+				missing = map[string]bool{}
+			}
+			missing[transactions[i].Amount.Currency] = true
 		}
+	}
+	if len(missing) == 0 {
+		return kept, nil
 	}
 	return kept, slices.Sorted(maps.Keys(missing))
 }

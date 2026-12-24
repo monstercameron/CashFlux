@@ -42,15 +42,21 @@ func (h *household) finder(view View) (*finder, error) {
 	if err != nil {
 		return nil, err
 	}
-	for range categories { // at most as deep as there are categories
-		before := len(f.records)
-		for _, category := range categories {
-			if f.records[category.ParentID] {
-				f.records[category.ID] = true
-			}
+	children := make(map[string][]string, len(categories))
+	for _, category := range categories {
+		if category.ParentID != "" {
+			children[category.ParentID] = append(children[category.ParentID], category.ID)
 		}
-		if len(f.records) == before {
-			break
+	}
+	queue := []string{view.Record.ID}
+	for len(queue) > 0 {
+		id := queue[0]
+		queue = queue[1:]
+		for _, child := range children[id] {
+			if !f.records[child] {
+				f.records[child] = true
+				queue = append(queue, child)
+			}
 		}
 	}
 	return f, nil

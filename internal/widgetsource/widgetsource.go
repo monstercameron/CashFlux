@@ -15,7 +15,9 @@ package widgetsource
 
 import (
 	"fmt"
+	"maps"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -87,6 +89,14 @@ func stateTone(s budgeting.State) string {
 // cleared selects the cleared balance. Accounts whose balance can't be computed
 // (FX mismatch) are skipped. limit caps rows (0 = no cap).
 func AccountBalances(accounts []domain.Account, txns []domain.Transaction, cleared bool, limit int) domain.Frame {
+	return AccountBalancesThrough(accounts, txns, cleared, limit, time.Time{})
+}
+
+// AccountBalancesThrough is AccountBalances restricted to transactions dated on
+// or before through (by UTC calendar day) when through is non-zero. Liabilities
+// follow Account.InflowSign so positive-stored debts show negative and an
+// overpaid card shows positive money owned.
+func AccountBalancesThrough(accounts []domain.Account, txns []domain.Transaction, cleared bool, limit int, through time.Time) domain.Frame {
 	var ids, names, balances, currencies, tones []any
 	for _, a := range accounts {
 		if a.Archived {
@@ -98,24 +108,19 @@ func AccountBalances(accounts []domain.Account, txns []domain.Transaction, clear
 		var bal money.Money
 		var err error
 		if cleared {
-			bal, err = ledger.ClearedBalance(a, txns)
+			bal, err = ledger.ClearedBalanceThrough(a, txns, through)
 		} else {
-			bal, err = ledger.Balance(a, txns)
+			bal, err = ledger.BalanceThrough(a, txns, through)
 		}
 		if err != nil {
 			continue
 		}
-		// A liability presents as the owed magnitude, negative — accounting parens
-		// + down tone — regardless of its at-rest sign convention (the sample data
-		// stores debts negative; the "amount you owe" add form stores them
-		// positive). A positive-stored $550 loan used to render as a healthy
-		// "$550.00" here while /accounts showed "($550.00)" (QA CF-09).
-		if a.Class == domain.ClassLiability {
-			m := bal.Amount
-			if m < 0 {
-				m = -m
+		if a.InflowSign() < 0 {
+			neg, negErr := bal.NegChecked()
+			if negErr != nil {
+				continue
 			}
-			bal = money.New(-m, bal.Currency)
+			bal = neg
 		}
 		tone := ""
 		if bal.IsNegative() {
@@ -137,23 +142,28 @@ func AccountBalances(accounts []domain.Account, txns []domain.Transaction, clear
 }
 
 // NetWorthSeries produces a chart Frame for the Trend widget: one row per cutoff
-// with columns t (cutoff time, unix seconds as number) and value (money minor
-// units). The renderer formats labels and builds the chart from these.
+// with columns t (the calendar day the cutoff represents, unix seconds as number)
+// and value (money minor units). Unconvertible accounts are excluded and named in
+// Frame.Missing. The renderer formats labels and builds the chart from these.
 func NetWorthSeries(accounts []domain.Account, txns []domain.Transaction, rates currency.Rates, cutoffs []time.Time) domain.Frame {
-	series, _ := ledger.NetWorthSeries(accounts, txns, cutoffs, rates)
+	rated, missing := ledger.Convertible(accounts, rates)
 	var ts, values []any
-	for i := range series {
-		var when time.Time
-		if i < len(cutoffs) {
-			when = cutoffs[i]
+	if series, err := ledger.NetWorthSeries(rated, txns, cutoffs, rates); err == nil {
+		for i := range series {
+			var when time.Time
+			if i < len(cutoffs) {
+				when = cutoffs[i].AddDate(0, 0, -1)
+			}
+			ts = append(ts, float64(when.Unix()))
+			values = append(values, series[i].Amount)
 		}
-		ts = append(ts, float64(when.Unix()))
-		values = append(values, series[i].Amount)
 	}
-	return domain.NewFrame(
+	fr := domain.NewFrame(
 		domain.Field{Name: "t", Type: domain.FieldNumber, Values: ts},
 		domain.Field{Name: "value", Type: domain.FieldMoney, Values: values},
 	)
+	fr.Missing = missing
+	return fr
 }
 
 // RecentTransactions produces a Frame for the Recent widget: every transaction,
@@ -161,7 +171,24 @@ func NetWorthSeries(accounts []domain.Account, txns []domain.Transaction, rates 
 // (money minor units — the transaction's own currency, signed) and currency. The
 // row cap is a limit transform applied by the pipeline.
 func RecentTransactions(txns []domain.Transaction) domain.Frame {
-	recent := ledger.Recent(txns, len(txns))
+	return RecentTransactionsThrough(txns, time.Time{})
+}
+
+// RecentTransactionsThrough is RecentTransactions excluding transactions dated
+// after through (by UTC calendar day) when through is non-zero.
+func RecentTransactionsThrough(txns []domain.Transaction, through time.Time) domain.Frame {
+	filtered := txns
+	if !through.IsZero() {
+		today := dateutil.CalendarDayUTC(through)
+		filtered = make([]domain.Transaction, 0, len(txns))
+		for _, t := range txns {
+			if dateutil.CalendarDayUTC(t.Date).After(today) {
+				continue
+			}
+			filtered = append(filtered, t)
+		}
+	}
+	recent := ledger.Recent(filtered, len(filtered))
 	var ids, dates, descs, amounts, currencies []any
 	for _, t := range recent {
 		ids = append(ids, t.ID)
@@ -256,33 +283,44 @@ func UpcomingBills(accounts []domain.Account, recurring []domain.Recurring, now 
 // CashFlowSeries produces a chart Frame for the Cash flow widget: income vs expense
 // per month for a trailing window ending at the current month, columns t (month
 // start, unix seconds as number), income (money minor, base currency) and expense
-// (money minor, base currency). Totals via ledger.PeriodTotals.
+// (money minor, base currency). Unconvertible currencies are skipped and named in
+// Frame.Missing instead of zeroing out the month. Totals via ledger.PeriodTotals.
 func CashFlowSeries(txns []domain.Transaction, rates currency.Rates, now time.Time, months int) domain.Frame {
 	if months < 1 {
 		months = 4
 	}
 	start := dateutil.MonthStart(now)
 	var ts, incomes, expenses []any
+	missing := map[string]bool{}
 	for i := 0; i < months; i++ {
 		ms := dateutil.AddMonths(start, i-(months-1)) // (months-1) ago … current
 		s, e := dateutil.MonthRange(ms)
-		inc, exp, _ := ledger.PeriodTotals(txns, s, e, rates)
+		kept, lacks := ledger.ConvertibleBetween(txns, rates, s, e)
+		for _, cur := range lacks {
+			missing[cur] = true
+		}
+		inc, exp, _ := ledger.PeriodTotals(kept, s, e, rates)
 		ts = append(ts, float64(ms.Unix()))
 		incomes = append(incomes, inc.Amount)
 		expenses = append(expenses, exp.Amount)
 	}
-	return domain.NewFrame(
+	fr := domain.NewFrame(
 		domain.Field{Name: "t", Type: domain.FieldNumber, Values: ts},
 		domain.Field{Name: "income", Type: domain.FieldMoney, Values: incomes},
 		domain.Field{Name: "expense", Type: domain.FieldMoney, Values: expenses},
 	)
+	if len(missing) > 0 {
+		fr.Missing = slices.Sorted(maps.Keys(missing))
+	}
+	return fr
 }
 
 // SpendingBreakdown produces a Frame for the Spending breakdown widget: period
 // expenses rolled up to each root category and ranked by spend (descending), with
 // columns name (string, "" → uncategorized), amount (money minor, base currency)
-// and percent (share of total spend). The widget collapses the tail into "Other"
-// at render time per its top-N setting; the engine supplies the full ranked rollup.
+// and percent (share of total spend). Unconvertible currencies are named in
+// Frame.Missing. The widget collapses the tail into "Other" at render time per
+// its top-N setting; the engine supplies the full ranked rollup.
 func SpendingBreakdown(cats []domain.Category, txns []domain.Transaction, rates currency.Rates, start, end time.Time) domain.Frame {
 	catName := make(map[string]string, len(cats))
 	parent := make(map[string]string, len(cats))
@@ -305,6 +343,7 @@ func SpendingBreakdown(cats []domain.Category, txns []domain.Transaction, rates 
 		return id
 	}
 	totals := make(map[string]int64)
+	missing := map[string]bool{}
 	var total int64
 	for _, t := range txns {
 		if !t.IsExpense() || !dateutil.InRange(t.Date, start, end) {
@@ -312,6 +351,7 @@ func SpendingBreakdown(cats []domain.Category, txns []domain.Transaction, rates 
 		}
 		conv, err := rates.Convert(t.Amount, rates.Base)
 		if err != nil {
+			missing[t.Amount.Currency] = true
 			continue
 		}
 		amt := conv.Amount
@@ -336,12 +376,16 @@ func SpendingBreakdown(cats []domain.Category, txns []domain.Transaction, rates 
 		}
 		percents = append(percents, pct)
 	}
-	return domain.NewFrame(
+	fr := domain.NewFrame(
 		domain.Field{Name: "id", Type: domain.FieldString, Values: ids},
 		domain.Field{Name: "name", Type: domain.FieldString, Values: names},
 		domain.Field{Name: "amount", Type: domain.FieldMoney, Values: amounts},
 		domain.Field{Name: "percent", Type: domain.FieldPercent, Values: percents},
 	)
+	if len(missing) > 0 {
+		fr.Missing = slices.Sorted(maps.Keys(missing))
+	}
+	return fr
 }
 
 // TxnFilterMatcher parses a flow-series filter into a per-transaction
@@ -409,7 +453,8 @@ func TxnFilterMatcher(filter string, cats []domain.Category) (func(domain.Transa
 // currency) for the trailing `months` months — the "graph MY tag / category /
 // custom value" series behind Metric=="flow". Sums are signed unless abs is set,
 // in which case each month plots its magnitude (so a pure-expense "costs" series
-// reads as positive dollars rather than a chart of negatives).
+// reads as positive dollars rather than a chart of negatives). Unconvertible
+// currencies are skipped and named in Frame.Missing.
 func FilteredFlowSeries(txns []domain.Transaction, rates currency.Rates, now time.Time, months int, match func(domain.Transaction) bool, abs bool) domain.Frame {
 	if months < 1 {
 		months = 12
@@ -418,6 +463,7 @@ func FilteredFlowSeries(txns []domain.Transaction, rates currency.Rates, now tim
 	// zero on a trend chart, which looks broken rather than honest.
 	start := dateutil.AddMonths(dateutil.MonthStart(now), -1)
 	var ts, values []any
+	missing := map[string]bool{}
 	for i := 0; i < months; i++ {
 		ms := dateutil.AddMonths(start, i-(months-1))
 		s, e := dateutil.MonthRange(ms)
@@ -428,6 +474,7 @@ func FilteredFlowSeries(txns []domain.Transaction, rates currency.Rates, now tim
 			}
 			conv, err := rates.ToBase(t.Amount)
 			if err != nil {
+				missing[t.Amount.Currency] = true
 				continue
 			}
 			sum += conv.Amount
@@ -438,16 +485,20 @@ func FilteredFlowSeries(txns []domain.Transaction, rates currency.Rates, now tim
 		ts = append(ts, float64(ms.Unix()))
 		values = append(values, sum)
 	}
-	return domain.NewFrame(
+	fr := domain.NewFrame(
 		domain.Field{Name: "t", Type: domain.FieldNumber, Values: ts},
 		domain.Field{Name: "value", Type: domain.FieldMoney, Values: values},
 	)
+	if len(missing) > 0 {
+		fr.Missing = slices.Sorted(maps.Keys(missing))
+	}
+	return fr
 }
 
 // FormulaSeries plots a formula's value for each trailing month window — the
 // series behind Metric=="formula". eval receives each window's bounds and
 // returns the formula's value against that month's variable surface (ok=false
-// plots the month as zero rather than dropping it, keeping the x-axis dense).
+// leaves a nil gap rather than plotting a fake zero).
 // format selects the value column's type: "percent", "number", or currency
 // (the default — values arrive in major units and are stored as minor).
 func FormulaSeries(now time.Time, months int, format, base string, eval func(start, end time.Time) (float64, bool), units currency.Units) domain.Frame {
@@ -470,10 +521,11 @@ func FormulaSeries(now time.Time, months int, format, base string, eval func(sta
 		ms := dateutil.AddMonths(start, i-(months-1))
 		s, e := dateutil.MonthRange(ms)
 		v, ok := eval(s, e)
-		if !ok {
-			v = 0
-		}
 		ts = append(ts, float64(ms.Unix()))
+		if !ok {
+			values = append(values, nil)
+			continue
+		}
 		if fieldType == domain.FieldMoney {
 			values = append(values, int64(math.Round(v*mul)))
 		} else {

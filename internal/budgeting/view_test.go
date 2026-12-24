@@ -3,6 +3,7 @@
 package budgeting
 
 import (
+	"errors"
 	"math"
 	"reflect"
 	"testing"
@@ -273,5 +274,9 @@ func TestResolveViewIncome(t *testing.T) {
 	txns[1].Amount.Currency = "EUR"
 	if _, err := ResolveViewIncome(ViewIncomeBasis{Mode: IncomeModeAll}, txns, nil, in.Period, in.Base, in.Rates); err == nil {
 		t.Fatal("missing income rate must be reported")
+	}
+	cats := []domain.Category{{ID: "pay", Name: "Pay", Kind: domain.KindIncome}}
+	if _, err := ResolveViewIncome(ViewIncomeBasis{Mode: IncomeModeCategories, CategoryIDs: []string{"gone-salary"}}, txns, cats, in.Period, in.Base, in.Rates); !errors.Is(err, ErrMissingIncomeCategories) {
+		t.Fatalf("missing income categories error = %v, want ErrMissingIncomeCategories", err)
 	}
 }

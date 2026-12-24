@@ -168,6 +168,7 @@
 		"debt.problem.owed": "Escribe un saldo mayor que cero.",
 		"debt.problem.payment": "Escribe un pago mayor que cero.",
 		"debt.problem.rate": "Escribe un tipo de interés entre 0 % y 1,000 %.",
+		"documents.notice.kept": "Movimientos cambiados que se quedan como los dejaste: %d.",
 		"documents.notice.notCompared": "Los saldos no se compararon: el extracto está en %s y la cuenta en %s.",
 		"documents.notice.passed": "Movimientos que se quedan, porque también están en otra importación: %d.",
 		"documents.notice.takenBack": "Movimientos quitados: %d.",

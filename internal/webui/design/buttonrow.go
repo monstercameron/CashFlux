@@ -66,7 +66,12 @@ func buttonRowRules() []css.GlobalRule {
 		css.Global(css.LayerWhen, formRow+" > button", css.Container(slimRow, css.Decls("flex: 1 1 auto"))),
 		// What is not about saving stands at the other end.
 		css.Global(css.LayerWhen, formRow+" > button[data-aside]:has(+ :not([data-aside]))", css.Decls("margin-inline-end: auto")),
-		// The button of a notice begins where its words do.
-		css.Global(css.LayerWhen, "[data-notice] > [aria-hidden] ~ [data-placement]:not([data-placement=\"trailing\"])", css.Decls("box-sizing: border-box; padding-inline-start: min(calc(var(--fw-text-xl) + var(--fw-space-sm)), 10vw)")),
+		// The button of a notice begins where its words do. In a slim notice the words start at the edge,
+		// so the buttons align there too and keep room for long words at large text.
+		css.Global(css.LayerWhen, "[data-notice] > [aria-hidden] ~ [data-placement]:not([data-placement=\"trailing\"])",
+			css.Decls("box-sizing: border-box; padding-inline-start: min(calc(var(--fw-text-xl) + var(--fw-space-sm)), 10vw)"),
+			css.Container(slimList, css.Decls("padding-inline-start: 0"))),
+		css.Global(css.LayerWhen, "[data-notice] [data-in=\"alert\"]",
+			css.Container(slimList, css.Decls("padding-inline: min(var(--c-px), 5vw)"))),
 	}
 }

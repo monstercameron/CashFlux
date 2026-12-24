@@ -24,6 +24,21 @@ const MINE = `${OURS}web-${RELEASE.build}`;
 // new one has not started yet, /bad, one that could not start, /asked, one that found the household damaged
 // and lets the one before look, and /failed, why this one is missing.
 const NOTE = `${OURS}web-note`;
+const SHARE = `${OURS}web-share`; // holds files shared to Documents until opened and unlocked
+const SHARE_PENDING = "/pending.json";
+const SHARE_MAX_BYTES = 10_000_000;
+const SHARE_MAX_FILES = 10;
+const SHARE_MAX_REFUSED = 20;
+const SHARE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+const SHARE_LOCK = "cashflux:share";
+const SHARE_EXTS = new Set([".csv", ".tsv", ".txt", ".ofx", ".qfx", ".qbo", ".qif", ".xlsx", ".pdf"]);
+const SHARE_REFUSED_EXTS = new Set([".svg", ".svgz", ".html", ".htm", ".xhtml", ".xhtm", ".xht", ".shtml", ".shtm", ".mht", ".mhtml", ".xml", ".xsl", ".xslt", ".js", ".mjs", ".hta"]);
+const SHARE_TYPES = new Set([
+  "application/pdf", "text/csv", "text/plain", "text/tab-separated-values",
+  "application/x-ofx", "application/vnd.intu.qfx", "application/vnd.intu.qbo",
+  "application/x-qif", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+]);
+const SHARE_IMAGES = new Set(["png", "jpeg", "jpg", "webp", "gif", "bmp", "avif", "heic", "heif", "tiff"]);
 const WHOLE = "/whole"; // is written last into a store
 
 // The server answers these itself. internal/server/app.go has the same list.
@@ -76,7 +91,7 @@ async function isRight(store, { path, pieces }) {
 
 // clear deletes the stores of versions that no window gets any more.
 async function clear(prefix, waiting) {
-  const keep = [await chosen(), await noted("/before"), await noted("/asked"), waiting, MINE, NOTE];
+  const keep = [await chosen(), await noted("/before"), await noted("/asked"), waiting, MINE, NOTE, SHARE];
   for (const name of await caches.keys()) {
     if (name.startsWith(prefix) && !keep.includes(name)) await caches.delete(name);
   }
@@ -137,10 +152,149 @@ async function stored(path) {
   return name ? read(name, path) : undefined;
 }
 
+function shareExtension(name) {
+  const clean = (name || "").trim().replace(/[. ]+$/, "").toLowerCase();
+  const dot = clean.lastIndexOf(".");
+  return dot >= 0 ? clean.slice(dot) : "";
+}
+
+function shareAllowed(file) {
+  const ext = shareExtension(file.name);
+  if (SHARE_REFUSED_EXTS.has(ext)) return false;
+  const type = (file.type || "").split(";", 1)[0].trim().toLowerCase();
+  if (type) {
+    const [top, sub = ""] = type.split("/", 2);
+    if (sub === "html" || sub === "xml" || sub === "xsl" || sub === "xslt" || sub === "svg"
+      || sub.endsWith("+xml") || sub.endsWith("+html") || sub.includes("javascript") || sub.includes("ecmascript")) {
+      return false;
+    }
+    if (SHARE_TYPES.has(type)) return true;
+    if (top === "image" && SHARE_IMAGES.has(sub.replace(/^x-/, ""))) return true;
+  }
+  return SHARE_EXTS.has(ext);
+}
+
+function makeShareID() {
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+function withShareLock(run) {
+  const locks = self.navigator?.locks;
+  return locks && typeof locks.request === "function" ? locks.request(SHARE_LOCK, run) : run();
+}
+
+async function clearShareStore(store) {
+  for (const req of await store.keys()) await store.delete(req);
+}
+
+// receiveShare keeps files shared to CashFlux on this device until Documents opens them (after App Lock).
+async function receiveShare(request) {
+  let incoming = [];
+  let badForm = false;
+  try {
+    incoming = (await request.formData()).getAll("file").filter((item) => item && typeof item.arrayBuffer === "function");
+  } catch {
+    badForm = true;
+  }
+  await withShareLock(async () => {
+    const now = Date.now();
+    const store = await caches.open(SHARE);
+    let state = { files: [], refused: [] };
+    const prev = await store.match(SHARE_PENDING);
+    if (prev) {
+      try {
+        const parsed = await prev.json();
+        if (!parsed || typeof parsed !== "object" || !Array.isArray(parsed.files) || !Array.isArray(parsed.refused)) {
+          throw new Error("bad pending share");
+        }
+        for (const f of parsed.files) {
+          if (!f || typeof f.id !== "string" || typeof f.addedAt !== "number" || now - f.addedAt > SHARE_MAX_AGE_MS) {
+            if (f?.id) await store.delete(`/file-${f.id}`).catch(() => {});
+            state.refused.push({ id: makeShareID(), code: "expired", name: typeof f?.name === "string" ? f.name : "", addedAt: now });
+            continue;
+          }
+          state.files.push(f);
+        }
+        for (const r of parsed.refused) {
+          if (r && typeof r.id === "string" && typeof r.code === "string" && typeof r.addedAt === "number" && now - r.addedAt <= SHARE_MAX_AGE_MS) {
+            state.refused.push(r);
+          }
+        }
+      } catch {
+        await clearShareStore(store);
+        state = { files: [], refused: [{ id: makeShareID(), code: "corrupt", name: "", addedAt: now }] };
+      }
+    }
+    if (badForm) {
+      state.refused.push({ id: makeShareID(), code: "empty", name: "", addedAt: now });
+    }
+    let sawMany = false;
+    for (const file of incoming) {
+      const name = (file.name || "").trim();
+      if (!file.size) {
+        state.refused.push({ id: makeShareID(), code: "empty", name, addedAt: now });
+        continue;
+      }
+      if (state.files.length >= SHARE_MAX_FILES) {
+        if (!sawMany) {
+          state.refused.push({ id: makeShareID(), code: "many", name, addedAt: now });
+          sawMany = true;
+        }
+        continue;
+      }
+      if (file.size > SHARE_MAX_BYTES) {
+        state.refused.push({ id: makeShareID(), code: "size", name, addedAt: now });
+        continue;
+      }
+      if (!shareAllowed(file)) {
+        state.refused.push({ id: makeShareID(), code: "kind", name, addedAt: now });
+        continue;
+      }
+      const id = makeShareID();
+      const path = `/file-${id}`;
+      const mime = (file.type || "").split(";", 1)[0].trim().toLowerCase() || "application/octet-stream";
+      try {
+        await store.put(path, new Response(await file.arrayBuffer(), { headers: { "Content-Type": mime } }));
+        state.files.push({ id, name, mime, size: file.size, addedAt: now });
+      } catch (e) {
+        await store.delete(path).catch(() => {});
+        state.refused.push({ id: makeShareID(), code: e?.name === "QuotaExceededError" ? "room" : "damaged", name, addedAt: now });
+      }
+    }
+    if (state.refused.length > SHARE_MAX_REFUSED) {
+      state.refused = state.refused.slice(-SHARE_MAX_REFUSED);
+    }
+    await store.put(SHARE_PENDING, new Response(JSON.stringify(state), { headers: { "Content-Type": "application/json" } }));
+  });
+  return Response.redirect("/documents?shared=1", 303);
+}
+
 self.addEventListener("fetch", (event) => {
-  const { request } = event, { origin, pathname } = new URL(request.url);
+  const { request } = event, url = new URL(request.url), { origin, pathname } = url;
+  if (request.method === "POST" && origin === self.location.origin && pathname === "/documents" && url.searchParams.get("share") === "1") {
+    event.respondWith(receiveShare(request));
+    return;
+  }
   if (request.method !== "GET" || origin !== self.location.origin || PLAIN.has(pathname)) return;
   if (SERVER.some((path) => pathname === path || pathname.startsWith(`${path}/`))) return;
   const page = request.mode === "navigate" && !isFile(pathname);
   event.respondWith(stored(page ? "/index.html" : pathname).catch(() => undefined).then((found) => found || fetch(request)));
+});
+
+// Clicking a phone or desktop notification opens the alert (or /notifications when neutral or missing).
+self.addEventListener("notificationclick", (event) => {
+  event.notification.close();
+  const target = new URL(event.notification.data?.url || "/notifications", self.location.origin);
+  if (target.origin !== self.location.origin) return;
+  event.waitUntil((async () => {
+    const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+    for (const win of windows) {
+      if (new URL(win.url).origin === self.location.origin) {
+        await win.focus();
+        if ("navigate" in win) await win.navigate(target.href).catch(() => {});
+        return;
+      }
+    }
+    await self.clients.openWindow(target.href);
+  })());
 });

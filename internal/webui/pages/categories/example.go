@@ -89,6 +89,11 @@ func (i item) used() bool { return i.count > 0 || len(i.uses) > 0 }
 
 func (e *example) lock() (unlock func()) { e.mu.Lock(); return e.mu.Unlock }
 
+func (*example) Missing(context.Context) ([]categories.MissingRef, error) { return nil, nil }
+func (*example) RepairMissing(context.Context) (categories.Repaired, error) {
+	return categories.Repaired{}, nil
+}
+
 func refused(field, code string) error {
 	var problems kernel.Problems
 	problems.Add(field, code)

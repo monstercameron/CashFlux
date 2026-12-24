@@ -5,6 +5,7 @@
 package screens
 
 import (
+	"context"
 	"fmt"
 	"sort"
 	"strings"
@@ -22,9 +23,11 @@ import (
 	goalsvc "github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/healthscore"
 	"github.com/monstercameron/CashFlux/internal/icon"
+	reportskernel "github.com/monstercameron/CashFlux/internal/kernel/reports"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/period"
 	"github.com/monstercameron/CashFlux/internal/provenance"
+	"github.com/monstercameron/CashFlux/internal/reportrange"
 	"github.com/monstercameron/CashFlux/internal/reports"
 	"github.com/monstercameron/CashFlux/internal/reportview"
 	"github.com/monstercameron/CashFlux/internal/scope"
@@ -305,22 +308,67 @@ func reportController(p reportControllerProps) ui.Node {
 	flow := review.Flow
 	cats := app.Categories()
 	nowActivity := reportNow()
+	kView := reportKernelView(rangeCfg, primarySpan, hasCompare, review.AccountIDs, sc, nowActivity, reportskernel.ByCategory)
+	kPageKey := fmt.Sprintf("%#v", kView)
+	kPage, kPageErr := askReports(reportKernelPageCache, revKey(app), nowActivity.Format(dateutil.Layout), kPageKey, func(ctx context.Context, api reportskernel.API) (reportskernel.Page, error) {
+		return api.Page(ctx, kView)
+	})
+	var missingCurrencies, beforeMissingCurrencies []string
+	if kPageErr == nil && !kPage.Empty {
+		flow.Income = kPage.In.Amount.Amount
+		flow.Expense = kPage.Out.Amount.Amount
+		missingCurrencies = reportUniqueMissing(kPage.In.Missing, kPage.Out.Missing)
+		beforeMissingCurrencies = reportUniqueMissing(kPage.BeforeMissing)
+	}
+	var firstTxn time.Time
+	for _, t := range txns {
+		if !t.Date.IsZero() && (firstTxn.IsZero() || t.Date.Before(firstTxn)) {
+			firstTxn = t.Date
+		}
+	}
 	confirmedSubs := loadConfirmedSubs()
 	activity := ui.UseMemo(func() reportview.Activity {
 		reportModelBuilt("activity")
 		model, _ := reportview.BuildActivity(reportview.ActivityInput{
-			Series: review, Bounds: bounds, PriorStart: ps, PriorEnd: pe, Rates: rates,
+			Series: review, Bounds: bounds, PriorStart: ps, PriorEnd: pe,
+			MatchElapsedDays: true, FirstTxn: firstTxn, SkipBeforeFirstTxn: true, Rates: rates,
 			Categories: cats, HouseholdAccounts: accounts, Recurring: app.Recurring(),
 			ConfirmedSubs: confirmedSubs, Now: nowActivity,
 		})
 		return model
 	}, revKey(app), as.Unix(), ae.Unix(), ps.Unix(), pe.Unix(), fmt.Sprintf("%#v", sc), nowActivity.Format(dateutil.Layout), fmt.Sprintf("%#v", confirmedSubs))
+	if kPageErr == nil && !kPage.Empty && len(missingCurrencies) > 0 && activity.Error != nil {
+		if len(activity.Spending) == 0 {
+			for _, line := range kPage.Went.Lines {
+				if line.Kind == reportskernel.NoRate {
+					continue
+				}
+				id := line.ID
+				if id == reportskernel.None {
+					id = ""
+				}
+				activity.Spending = append(activity.Spending, reports.CategorySpend{CategoryID: id, Amount: line.Amount.Amount})
+			}
+		}
+		if len(activity.Income) == 0 {
+			for _, line := range kPage.Came.Lines {
+				if line.Kind == reportskernel.NoRate {
+					continue
+				}
+				id := strings.TrimPrefix(line.ID, "in:")
+				if id == reportskernel.None {
+					id = ""
+				}
+				activity.Income = append(activity.Income, reports.CategorySpend{CategoryID: id, Amount: line.Amount.Amount})
+			}
+		}
+	}
 	categoryReview := ui.UseMemo(func() reportview.CategoryReview {
 		reportModelBuilt("categories")
-		model, err := reportview.BuildCategoryReview(activity.Spending, activity.CategoryTrends, cats, rollupCats.Get(), months, flow.Expense)
+		model, err := reportview.BuildCategoryReviewCompleted(activity.Spending, activity.CategoryTrends, cats, rollupCats.Get(), months, flow.Expense, activity.CompletedActive)
 		model.Error = err
 		return model
-	}, revKey(app), as.Unix(), ae.Unix(), ps.Unix(), pe.Unix(), fmt.Sprintf("%#v", sc), rollupCats.Get())
+	}, revKey(app), as.Unix(), ae.Unix(), ps.Unix(), pe.Unix(), fmt.Sprintf("%#v", sc), rollupCats.Get(), nowActivity.Format(dateutil.Layout))
 	adherence := ui.UseMemo(func() reportview.BudgetAdherence {
 		reportModelBuilt("adherence")
 		model, _ := reportview.BuildBudgetAdherence(app.Budgets(), budgetLedgerForApp(app), bounds, rates)
@@ -341,7 +389,15 @@ func reportController(p reportControllerProps) ui.Node {
 
 	// Savings reuses the exact cash-flow buckets; it never scans the ledger again.
 	monthFlows := review.MonthFlows
-	catTrends := activity.CategoryTrends
+	if kPageErr == nil && !kPage.Empty && len(missingCurrencies) > 0 && review.FlowError != nil && kPage.StepKind == reportskernel.Monthly {
+		monthFlows = make([]reports.PeriodFlow, 0, len(kPage.Steps))
+		for _, step := range kPage.Steps {
+			monthFlows = append(monthFlows, reports.PeriodFlow{
+				Start: step.From, End: step.To.AddDate(0, 0, 1),
+				Income: step.In.Amount, Expense: step.Out.Amount,
+			})
+		}
+	}
 
 	// Net worth follows the report's scope like every other figure (QA CF-07:
 	// scoped income/spending beside an unscoped $152k net worth read as a broken
@@ -562,6 +618,10 @@ func reportController(p reportControllerProps) ui.Node {
 		}
 		return ls
 	}
+	keptSub := uistate.T("rpta.keptNoIncome")
+	if sr, ok := flow.SavingsRateKnown(); ok {
+		keptSub = uistate.T("rpta.keptRate", sr)
+	}
 	mastFigs := []ui.Node{
 		ui.CreateElement(rptaProvFig, rptaProvFigProps{
 			ID: "rpta-prov-income", Label: uistate.T("dashboard.income"),
@@ -578,7 +638,7 @@ func reportController(p reportControllerProps) ui.Node {
 		ui.CreateElement(rptaProvFig, rptaProvFigProps{
 			ID: "rpta-prov-kept", Label: uistate.T("rpta.kept"),
 			Value: fmtMoney(kept), Tone: rptaToneFor(kept.Amount),
-			Sub:   uistate.T("rpta.keptRate", flow.SavingsRate()),
+			Sub:   keptSub,
 			Title: uistate.T("rpta.kept"),
 			Lines: provLines(uistate.T("rpta.provKept", plural(provFlow.Counted(), "transaction"), plural(provFlow.AccountCount, "account"))),
 		}),
@@ -592,13 +652,7 @@ func reportController(p reportControllerProps) ui.Node {
 			if nwChange < 0 {
 				arrow, tone = "▼", "down"
 			}
-			changeWindow := uistate.T("rpta.overYear")
-			if len(monthFlows) == 1 {
-				changeWindow = "in " + lastMonth.Format("Jan 2006")
-			} else if len(monthFlows) > 1 && len(monthFlows) < 12 {
-				changeWindow = fmt.Sprintf("over %d months", len(monthFlows))
-			}
-			sub = arrow + " " + fmtMinor(absMinor(nwChange)) + " " + changeWindow
+			sub = arrow + " " + fmtMinor(absMinor(nwChange)) + " " + reportWindowPhrase(len(monthFlows), lastMonth)
 		}
 		nwInts := make([]int64, 0, len(nwSeries))
 		for _, m := range nwSeries {
@@ -679,7 +733,7 @@ func reportController(p reportControllerProps) ui.Node {
 
 	// ── Toolbar (tabless): scope, metrics, export. ───────────────────────────
 	toolbar := ui.CreateElement(reportToolbar, reportToolbarProps{
-		Context: sectionContext, App: app, Scope: sc,
+		Context: sectionContext, App: app, Scope: sc, AccountIDs: review.AccountIDs,
 		ScopeOpen: scopeOpen.Get(), FormulasOn: showFormulas.Get(), ExportOpen: exportOpen.Get(),
 		OnToggleScope: onToggleScope, ToggleFormulas: toggleFormulas, OnToggleExport: onToggleExport, OnCloseExport: onCloseExport,
 		Transactions: scopedTxns, Spending: rows, Income: incomeRows, Payees: payees, Largest: largest,
@@ -746,7 +800,15 @@ func reportController(p reportControllerProps) ui.Node {
 
 	flowSec := ui.CreateElement(reportMoneyFlowSection, reportMoneyFlowProps{Context: sectionContext, Flow: flow, Income: incomeRows, Spending: rows, Names: catName})
 
-	motion := ui.CreateElement(reportMotionSection, reportMotionProps{Context: sectionContext, Series: review, Activity: activity, Bounds: bounds, InProgress: reportview.InProgressMonth(bounds, nowActivity)})
+	motion := ui.CreateElement(reportMotionSection, reportMotionProps{
+		Context: sectionContext, Series: review, Bounds: bounds, InProgress: reportview.InProgressMonth(bounds, nowActivity),
+		Activity: reportMotionActivity{
+			NetWorthSeries: activity.NetWorthSeries, NetWorthChange: activity.NetWorthChange,
+			SpendStats: activity.SpendStats, Weekday: activity.Weekday,
+			HighMonth: activity.HighMonth, LowMonth: activity.LowMonth, HasSeasonality: activity.HasSeasonality,
+			MonthsNegative: activity.MonthsNegative,
+		},
+	})
 
 	categories := ui.CreateElement(reportCategoriesSection, reportCategoriesProps{Context: sectionContext, Review: categoryReview, Flow: flow, Income: incomeRows, Tags: tagSpend, Names: catName, Rollup: rollupCats.Get(), Actions: sectionActions})
 
@@ -770,14 +832,16 @@ func reportController(p reportControllerProps) ui.Node {
 		covPct, savedPct := evaluation.Coverage.CoveragePercent, evaluation.Coverage.SavedPercent
 		tone, chipKey := "", "rpta.goalStateCurrent"
 		barColor := rptaToneUp
-		switch state {
-		case goalsvc.StateCompleted:
+		switch {
+		case evaluation.Err != nil:
+			tone, chipKey = "warn", "rpta.goalStateUnavailable"
+		case state == goalsvc.StateCompleted:
 			tone, chipKey = "up", "rpta.goalStateReached"
-		case goalsvc.StateMissed:
+		case state == goalsvc.StateMissed:
 			tone, chipKey, barColor = "down", "rpta.goalStateMissed", rptaToneDown
 		default:
 			tone = "dim"
-			if evaluation.Err == nil && !g.TargetDate.IsZero() && g.TargetDate.Before(nowT.AddDate(0, 3, 0)) && covPct < 80 {
+			if !g.TargetDate.IsZero() && g.TargetDate.Before(nowT.AddDate(0, 3, 0)) && covPct < 80 {
 				// Due within a quarter and materially short: worth amber.
 				tone, barColor = "warn", rptaToneWarn
 			}
@@ -805,6 +869,9 @@ func reportController(p reportControllerProps) ui.Node {
 		))
 	}
 	askGoals := uistate.T("rpta.goalsSummary", gc.Completed, gc.Current, gc.Missed)
+	if goalFacts.Unavailable > 0 {
+		askGoals += " " + uistate.T("rpta.goalsUnavailableNote", goalFacts.Unavailable)
+	}
 	goalsSec := Fragment()
 	if len(goalRows) > 0 || gc.Completed+gc.Missed > 0 {
 		goalsSec = rptaSectionWithAction("rpta-06", "06", uistate.T("rpta.secGoals"), "neutral", uistate.T("rpta.secGoalsSub"), askGoals, hhChip("rpta.hhChipTitle"), Fragment(
@@ -890,7 +957,7 @@ func reportController(p reportControllerProps) ui.Node {
 
 	// ── 08 · Watch list (rising, subscriptions, price creep). ────────────────
 	var risingNodes []ui.Node
-	for _, tr := range catTrends {
+	for _, tr := range activity.RisingTrends {
 		if !tr.HasDelta || tr.DeltaPct < 25 || tr.Total < 10000 {
 			continue
 		}
@@ -1044,7 +1111,7 @@ func reportController(p reportControllerProps) ui.Node {
 				Span(css.Class("budget-amount", "rpta-tone-down"), fmtMinor(it.Amount))))
 		}
 		problemBits = append(problemBits, Div(css.Class("rpta-inset-card", "rpta-list-card"),
-			rptaSub(head, ui.CreateElement(rptaDrill, rptaDrillProps{Label: uistate.T("reports.viewTransactions"), TestID: "costs-drill", From: as, To: ae, ExpenseOnly: true})),
+			rptaSub(head, ui.CreateElement(rptaDrill, rptaDrillProps{Label: uistate.T("reports.viewTransactions"), TestID: "costs-drill", From: as, To: ae, ChargesOnly: true})),
 			Div(css.Class("rows"), Attr("data-testid", "rpta-costs"), costRows)))
 	}
 	if len(debtRowNodes) > 0 {
@@ -1141,7 +1208,7 @@ func reportController(p reportControllerProps) ui.Node {
 	plan := rptaSection("rpta-10", "10", uistate.T("rpta.secPlan"), "plan", uistate.T("rpta.secPlanSub"), askPlan,
 		Div(css.Class("rpta-plan"), Attr("data-testid", "rpta-plan"), planItems))
 
-	appendix := ui.CreateElement(reportAppendixSection, reportAppendixProps{Context: sectionContext, Accounts: scopedAccounts, Transactions: scopedTxns, Categories: cats, Definitions: cfDefs, SelectedCFKey: selectedCFKey.Get(), Actions: sectionActions, Rates: rates})
+	appendix := ui.CreateElement(reportAppendixSection, reportAppendixProps{Context: sectionContext, Accounts: scopedAccounts, Transactions: scopedTxns, Activity: review.Activity, Categories: cats, Definitions: cfDefs, SelectedCFKey: selectedCFKey.Get(), Actions: sectionActions, Rates: rates})
 	metricsModal := ui.CreateElement(reportMetricsModal, reportMetricsProps{Context: sectionContext, OnClose: func() { showFormulas.Set(false) }})
 
 	// ── Summary (executive) view ──────────────────────────────────────────────
@@ -1215,12 +1282,12 @@ func reportController(p reportControllerProps) ui.Node {
 		// Stamp the window: this delta spans the whole report period, not "this
 		// month" — an unlabelled arrow beside net worth reads as month-to-date
 		// and disagrees with every surface that means it (C341/C343).
-		nwSub = arrow + " " + fmtMinor(absMinor(nwChange)) + " " + uistate.T("rpta.overYear")
+		nwSub = arrow + " " + fmtMinor(absMinor(nwChange)) + " " + reportWindowPhrase(len(monthFlows), lastMonth)
 	}
 	sumTrends := Div(css.Class("rpta-sum-trends"), Attr("data-testid", "rpta-sum-trends"),
 		trendItem(uistate.T("dashboard.income"), fmtMinor(flow.Income), "", "", sumIncSeries),
 		trendItem(uistate.T("dashboard.spending"), fmtMinor(flow.Expense), "", "", sumExpSeries),
-		trendItem(uistate.T("rpta.kept"), fmtMinor(flow.Net()), uistate.T("rpta.keptRate", flow.SavingsRate()), rptaToneFor(flow.Net()), sumNetSeries),
+		trendItem(uistate.T("rpta.kept"), fmtMinor(flow.Net()), keptSub, rptaToneFor(flow.Net()), sumNetSeries),
 		trendItem(uistate.T("rpta.sumDebt"), totalDebtValue, "", "", nil),
 		trendItem(uistate.T("dashboard.netWorth"), fmtMoney(nwNet), nwSub, nwTone, sumNWSeries),
 	)
@@ -1280,7 +1347,11 @@ func reportController(p reportControllerProps) ui.Node {
 			uistate.T(reportview.TabCaptionKey(activeTab))),
 	)
 
-	if flow.Income == 0 && flow.Expense == 0 && sc.IsAll() {
+	isEmptyReport := flow.Income == 0 && flow.Expense == 0 && sc.IsAll()
+	if kPageErr == nil {
+		isEmptyReport = kPage.Empty
+	}
+	if isEmptyReport {
 		return ui.CreateElement(EmptyStateCTA, emptyCTAProps{Message: uistate.T("reports.empty"), CTALabel: uistate.T("reports.addFirst"), Href: "/transactions"})
 	}
 
@@ -1321,7 +1392,9 @@ func reportController(p reportControllerProps) ui.Node {
 		// them against a finished month.
 		provisionalNotice(app, as, ae),
 		leakNotice,
-		If(activity.Error != nil || categoryReview.Error != nil || review.FlowError != nil || review.CardsError != nil,
+		reportMissingNotice("rpta-norate", "rpta.noRateCurrencies", missingCurrencies),
+		reportMissingNotice("rpta-before-norate", "rpta.beforeNoRateCurrencies", beforeMissingCurrencies),
+		If(len(missingCurrencies) == 0 && (activity.Error != nil || categoryReview.Error != nil || review.FlowError != nil || review.CardsError != nil),
 			P(css.Class("rpta-muted"), Attr("data-testid", "rpta-activity-incomplete"), uistate.T("rpta.activityIncomplete"))),
 		If(position.Error != nil, P(css.Class("rpta-muted"), Attr("data-testid", "rpta-position-incomplete"), uistate.T("rpta.positionUnavailable"))),
 		If(goalFacts.Unavailable > 0, P(css.Class("rpta-muted"), Attr("role", "status"), Attr("data-testid", "rpta-goals-unavailable"), uistate.T("dashboard.goalStatesUnavailable", goalFacts.Unavailable))),
@@ -1348,6 +1421,107 @@ var (
 	reportEssBasisCache = newViewCache[emergencyfund.Basis](8)
 	reportProvCache     = newViewCache[reportProvMemo](8)
 )
+
+// reportKernelView maps the current Reports screen controls to a kernel View.
+func reportKernelView(rangeCfg reportrange.Settings, primarySpan reportrange.Span, hasCompare bool, accountIDs []string, sc scope.ReportScope, now time.Time, by reportskernel.By) reportskernel.View {
+	against := reportskernel.Nothing
+	if hasCompare {
+		switch rangeCfg.Compare {
+		case reportrange.ComparePriorPeriod:
+			against = reportskernel.TimeBefore
+		default:
+			against = reportskernel.YearBefore
+		}
+	}
+	var ids []string
+	if !sc.IsAll() {
+		if len(accountIDs) == 0 {
+			ids = []string{reportskernel.None}
+		} else {
+			ids = accountIDs
+		}
+	}
+	today := dateutil.CalendarDayUTC(now)
+	spanTime := reportskernel.Time{Kind: reportskernel.Days, From: primarySpan.Start, To: primarySpan.End.AddDate(0, 0, -1)}
+	switch {
+	case primarySpan.Months() == 1:
+		spanTime = reportskernel.Time{Kind: reportskernel.Month, From: primarySpan.Start}
+	case rangeCfg.Preset == reportrange.PresetYearToDate, rangeCfg.Preset == reportrange.PresetLastCalendarYear:
+		spanTime = reportskernel.Time{Kind: reportskernel.Year, From: primarySpan.Start}
+	case !primarySpan.End.Before(today) && (rangeCfg.Preset == reportrange.PresetTrailing12 || rangeCfg.Preset == reportrange.PresetTrailing6 || rangeCfg.Preset == reportrange.PresetTrailing3):
+		spanTime = reportskernel.Time{Kind: reportskernel.Months, Months: primarySpan.Months()}
+	}
+	return reportskernel.View{Time: spanTime, Against: against, AccountIDs: ids, By: by}
+}
+
+// buildYearTaxExport asks the kernel for a calendar year's report so refunds,
+// splits, report exclusions, and missing exchange rates are all honored.
+func buildYearTaxExport(taxYear int, accountIDs []string, nameOf func(string) string, csvAmount func(int64) string) (reports.YearTaxSummary, []byte, error) {
+	host, err := uistate.Kernel()
+	if err != nil {
+		return reports.YearTaxSummary{}, nil, err
+	}
+	ys := time.Date(taxYear, time.January, 1, 0, 0, 0, 0, time.UTC)
+	page, err := host.Reports.Page(context.Background(), reportskernel.View{
+		Time:       reportskernel.Time{Kind: reportskernel.Year, From: ys},
+		Against:    reportskernel.Nothing,
+		AccountIDs: accountIDs,
+		By:         reportskernel.ByCategory,
+	})
+	if err != nil {
+		return reports.YearTaxSummary{}, nil, err
+	}
+	income := map[string]int64{}
+	expense := map[string]int64{}
+	for _, line := range page.Came.Lines {
+		if line.Kind == reportskernel.NoRate {
+			continue
+		}
+		id := strings.TrimPrefix(line.ID, "in:")
+		if id == reportskernel.None {
+			id = ""
+		}
+		income[id] += line.Amount.Amount
+	}
+	for _, line := range page.Went.Lines {
+		if line.Kind == reportskernel.NoRate {
+			continue
+		}
+		id := line.ID
+		if id == reportskernel.None {
+			id = ""
+		}
+		expense[id] += line.Amount.Amount
+	}
+	ids := map[string]struct{}{}
+	for id := range income {
+		ids[id] = struct{}{}
+	}
+	for id := range expense {
+		ids[id] = struct{}{}
+	}
+	summary := reports.YearTaxSummary{
+		Year:         taxYear,
+		Rows:         make([]reports.YearTaxRow, 0, len(ids)),
+		TotalIncome:  page.In.Amount.Amount,
+		TotalExpense: page.Out.Amount.Amount,
+		NetIncome:    page.Kept.Amount,
+		Missing:      reportUniqueMissing(page.In.Missing, page.Out.Missing),
+	}
+	for id := range ids {
+		row := reports.YearTaxRow{CategoryID: id, Income: income[id], Expense: expense[id]}
+		row.Net = row.Income - row.Expense
+		summary.Rows = append(summary.Rows, row)
+	}
+	sort.Slice(summary.Rows, func(i, j int) bool {
+		ai, aj := absMinor(summary.Rows[i].Net), absMinor(summary.Rows[j].Net)
+		if ai != aj {
+			return ai > aj
+		}
+		return summary.Rows[i].CategoryID < summary.Rows[j].CategoryID
+	})
+	return summary, reports.YearTaxCSV(summary, nameOf, csvAmount), nil
+}
 
 // If2 is a tiny string ternary for class/detail composition.
 func If2(cond bool, a, b string) string {
@@ -1680,15 +1854,16 @@ func rptaIndex() ui.Node {
 }
 
 // rptaToolbar renders the tabless control strip: scope, metrics, export.
-func rptaToolbar(app *appstate.App, sc scope.ReportScope, scopeOpenV bool, onToggleScope ui.Handler,
+func rptaToolbar(app *appstate.App, sc scope.ReportScope, accountIDs []string, scopeOpenV bool, onToggleScope ui.Handler,
 	formulasOn bool, toggleFormulas ui.Handler, exportOpenV bool, onToggleExport, onCloseExport ui.Handler,
 	scopedTxns []domain.Transaction, rows []reports.CategorySpend, incomeRows []reports.CategorySpend,
 	payees []reports.PayeeTotal, largest []reports.ExpenseItem, memberSpend []reports.MemberSpend,
 	nameOf func(string) string, base string, res period.Resolution, from time.Time, rates currency.Rates,
 	monthFlows []reports.PeriodFlow) ui.Node {
 
+	allAccounts, members := app.Accounts(), app.Members()
 	scopeCount := len(sc.Institutions) + len(sc.Owners) + len(sc.Types) + len(sc.AccountIDs)
-	scopeChipText := rptaScopeChipText(sc, app.Accounts(), app.Members())
+	scopeChipText := rptaScopeChipText(sc, allAccounts, members)
 	scopeLabel := uistate.T("reports.scope")
 	if scopeCount > 0 {
 		scopeLabel = uistate.T("reports.scopeCount", scopeCount)
@@ -1705,7 +1880,7 @@ func rptaToolbar(app *appstate.App, sc scope.ReportScope, scopeOpenV bool, onTog
 	}
 	csvAmount := func(v int64) string { return money.FormatMinor(v, currency.Decimals(base)) }
 	memberNmMap := map[string]string{}
-	for _, m := range app.Members() {
+	for _, m := range members {
 		memberNmMap[m.ID] = m.Name
 	}
 	memberNm := func(id string) string {
@@ -1716,7 +1891,6 @@ func rptaToolbar(app *appstate.App, sc scope.ReportScope, scopeOpenV bool, onTog
 	}
 	taxYear := from.Year()
 	ys := time.Date(taxYear, time.January, 1, 0, 0, 0, 0, time.UTC)
-	ye := time.Date(taxYear+1, time.January, 1, 0, 0, 0, 0, time.UTC)
 	exportItem := func(testID, label string, on func()) ui.Node {
 		return Button(css.Class("add-item"), Type("button"), Attr("role", "menuitem"),
 			Attr("data-testid", testID), OnClick(on), label)
@@ -1758,8 +1932,22 @@ func rptaToolbar(app *appstate.App, sc scope.ReportScope, scopeOpenV bool, onTog
 				downloadBytes(reports.ExportFilename("monthly-cash-flow", res, from), "text/csv", reports.MonthlyFlowCSV(monthFlows, csvAmount))
 			}),
 			exportItem("reports-export-tax", uistate.T("reports.taxSummary"), func() {
-				summary, _ := reports.YearTax(scopedTxns, taxYear, ys, ye, rates)
-				downloadBytes(reports.ExportFilename("tax-summary", period.Year, ys), "text/csv", reports.YearTaxCSV(summary, nameOf, csvAmount))
+				var taxAccounts []string
+				if !sc.IsAll() {
+					taxAccounts = accountIDs
+					if len(taxAccounts) == 0 {
+						taxAccounts = []string{reportskernel.None}
+					}
+				}
+				summary, csvBytes, err := buildYearTaxExport(taxYear, taxAccounts, nameOf, csvAmount)
+				if err != nil {
+					uistate.PostNotice(uistate.T("reports.taxSummaryFailed", err.Error()), true)
+					return
+				}
+				downloadBytes(reports.ExportFilename("tax-summary", period.Year, ys), "text/csv", csvBytes)
+				if len(summary.Missing) > 0 {
+					uistate.PostNotice(uistate.T("reports.taxSummaryNoRate", strings.Join(summary.Missing, ", ")), true)
+				}
 			}),
 			exportItem("reports-export-pdf", uistate.T("reports.saveAsPDF"), func() {
 				js.Global().Call("print")
@@ -1813,8 +2001,26 @@ func rptaToolbar(app *appstate.App, sc scope.ReportScope, scopeOpenV bool, onTog
 		}}),
 		If(scopeOpenV, ui.CreateElement(ScopeSelector)),
 		// Life-event annotations: the events intersecting this report window.
-		ui.CreateElement(reportEventChips, struct{}{}),
+		ui.CreateElement(reportEventChips, func() reportEventChipsProps {
+			if len(monthFlows) > 0 {
+				return reportEventChipsProps{From: monthFlows[0].Start, To: monthFlows[len(monthFlows)-1].End}
+			}
+			return reportEventChipsProps{From: from, To: from}
+		}()),
 	)
+}
+
+// reportWindowPhrase labels the window a change spans so a 3-month report never
+// reads "over the year".
+func reportWindowPhrase(monthCount int, lastMonth time.Time) string {
+	switch {
+	case monthCount == 1:
+		return "in " + lastMonth.Format("Jan 2006")
+	case monthCount > 1 && monthCount != 12:
+		return fmt.Sprintf("over %d months", monthCount)
+	default:
+		return uistate.T("rpta.overYear")
+	}
 }
 
 // rptaMonthDrillProps drives one month-name drill in the year-in-motion table.
@@ -1822,6 +2028,7 @@ type rptaMonthDrillProps struct {
 	Label      string
 	From, To   string // inclusive ledger-filter dates for the month
 	InProgress bool   // the month contains today — label it, don't let it read as a collapse
+	Accounts   []domain.Account
 }
 
 // rptaMonthDrill renders a month name as a drill into the ledger filtered to
@@ -1831,8 +2038,11 @@ type rptaMonthDrillProps struct {
 func rptaMonthDrill(props rptaMonthDrillProps) ui.Node {
 	nav := router.UseNavigate()
 	filterAtom := uistate.UseTxFilter()
+	reportScope := uistate.UseReportScope().Get()
 	drill := ui.UseEvent(Prevent(func() {
-		f := uistate.TxFilter{From: props.From, To: props.To}.Normalize()
+		f := uistate.TxFilter{From: props.From, To: props.To}
+		applyReportScope(&f, props.Accounts, reportScope)
+		f = f.Normalize()
 		filterAtom.Set(f)
 		uistate.PersistTxFilter(f)
 		nav.Navigate(uistate.RoutePath("/transactions"))
@@ -1857,6 +2067,7 @@ type rptaCatRowProps struct {
 	DeltaPct                            int64
 	PriorZero                           bool
 	Average, SharePercent, WidthPercent int64
+	NoAverage                           bool
 	Spark                               []int64
 	FmtMinor                            func(int64) string
 	OnDrill                             func(string)
@@ -1896,7 +2107,7 @@ func rptaCatRow(props rptaCatRowProps) ui.Node {
 			Div(css.Class("share-bar"), Div(css.Class("share-bar-fill"), Style(map[string]string{"width": fmt.Sprintf("%d%%", props.WidthPercent)}))),
 		),
 		Span(css.Class("rpta-cat-amt", tw.FontDisplay), props.FmtMinor(amt)),
-		Span(css.Class("rpta-cat-avg", "rpta-muted"), props.FmtMinor(props.Average)),
+		Span(css.Class("rpta-cat-avg", "rpta-muted"), If2(props.NoAverage, "—", props.FmtMinor(props.Average))),
 		Span(css.Class("rpta-cat-spark"), sparklineSVG(props.Spark, uistate.T("rpta.catSparkAlt"))),
 		Span(ClassStr(deltaCls), delta),
 		Span(css.Class("rpta-cat-share", "rpta-muted"), fmt.Sprintf("%d%%", props.SharePercent)),

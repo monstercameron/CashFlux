@@ -41,6 +41,50 @@ type books struct {
 	sweeps Sweeps
 }
 
+// readCheckBooks loads only what Checks needs (no dues, no sweep suggestions, no sparklines).
+func readCheckBooks(r kernel.Reader, now time.Time) (*books, error) {
+	b := &books{r: r, now: now, today: dateutil.CalendarDayUTC(now)}
+	settings, err := kernel.Settings(r)
+	if err != nil {
+		return nil, err
+	}
+	b.windows = kernelread.FreshnessWindows(settings)
+	b.rates = kernelread.Rates(settings)
+	var accountsList []domain.Account
+	if err := load(r, kernel.Accounts, &accountsList); err != nil {
+		return nil, err
+	}
+	b.accounts = make(map[string]domain.Account, len(accountsList))
+	for _, a := range accountsList {
+		b.accounts[a.ID] = a
+	}
+	if err := load(r, kernel.Transactions, &b.transactions); err != nil {
+		return nil, err
+	}
+	slices.SortFunc(accountsList, func(x, y domain.Account) int {
+		return cmp.Or(cmp.Compare(strings.ToLower(x.Name), strings.ToLower(y.Name)), cmp.Compare(x.ID, y.ID))
+	})
+	b.stored, _ = ledger.BalancesThrough(accountsList, b.transactions, b.today)
+	for _, account := range accountsList {
+		if account.Archived {
+			b.away = append(b.away, account)
+		} else {
+			b.inUse = append(b.inUse, account)
+		}
+	}
+	var banks []domain.Institution
+	for _, read := range []func() error{
+		func() error { return load(r, kernel.Institutions, &banks) },
+		func() error { return load(r, kernel.Members, &b.members) },
+	} {
+		if err := read(); err != nil {
+			return nil, err
+		}
+	}
+	b.banks = domain.InstitutionByID(banks)
+	return b, nil
+}
+
 func readBooks(r kernel.Reader, now time.Time) (*books, error) {
 	b := &books{r: r, now: now, today: dateutil.CalendarDayUTC(now)}
 	settings, err := kernel.Settings(r)

@@ -225,16 +225,20 @@ func TestSignOutSurfacesUnreachableServerAfterReload(t *testing.T) {
 }
 
 func TestFallbackTokenLockCoordinatesWithoutWebLocks(t *testing.T) {
-	oldNav := js.Global().Get("navigator")
+	oldNavDesc := js.Global().Get("Object").Call("getOwnPropertyDescriptor", js.Global(), "navigator")
 	oldLS := js.Global().Get("localStorage")
 	oldTTL, oldRenew, oldClaim, oldPoll, oldTimeout := tokenLockLeaseTTL, tokenLockRenewInterval, tokenLockClaimWait, tokenLockPollInterval, tokenLockAcquireTimeout
 	t.Cleanup(func() {
-		js.Global().Set("navigator", oldNav)
+		if oldNavDesc.Truthy() {
+			js.Global().Get("Object").Call("defineProperty", js.Global(), "navigator", oldNavDesc)
+		} else {
+			js.Global().Delete("navigator")
+		}
 		js.Global().Set("localStorage", oldLS)
 		tokenLockLeaseTTL, tokenLockRenewInterval, tokenLockClaimWait, tokenLockPollInterval, tokenLockAcquireTimeout = oldTTL, oldRenew, oldClaim, oldPoll, oldTimeout
 	})
 
-	js.Global().Set("navigator", map[string]any{})
+	enc33SetGlobal("navigator", map[string]any{})
 	js.Global().Call("eval", `(function(){
 		var m = new Map();
 		globalThis.localStorage = {

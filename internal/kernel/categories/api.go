@@ -42,6 +42,8 @@ type API interface {
 	// TryMerge says what Merge would change, worked out by the same function that changes it. An
 	// unfinished choice gives the zero Effects.
 	TryMerge(ctx context.Context, merge Merge) (Effects, error)
+	// Missing lists references across saved records to category ids that no longer exist.
+	Missing(ctx context.Context) ([]MissingRef, error)
 
 	// Add creates a category. Adding the same draft twice changes nothing the second time.
 	//
@@ -87,6 +89,11 @@ type API interface {
 	// proposals without saving anything. Unknown answer words are ignored and hand-chosen icons are
 	// never proposed.
 	ProposeIcons(ctx context.Context, ids []string, agreed Agreed) ([]IconProposal, error)
+	// RepairMissing removes only references that are safe to drop (essentials and ignored
+	// subscriptions when no surviving category or transaction still holds the id), in one
+	// transaction with one undo. Uncertain references are left untouched in Remaining. Running it
+	// twice changes nothing.
+	RepairMissing(ctx context.Context) (Repaired, error)
 }
 
 // View says what to show.
@@ -502,6 +509,24 @@ type Removed struct {
 	kernel.Receipt
 	// MovedUp are the names of the categories that were in it.
 	MovedUp []string
+}
+
+// MissingRef is a saved reference to a category id that no longer exists.
+type MissingRef struct {
+	CategoryID string
+	Use
+	// Repairable reports that RepairMissing removes this reference safely because no surviving
+	// category or transaction still holds the id.
+	Repairable bool
+}
+
+// Repaired is the outcome of RepairMissing.
+type Repaired struct {
+	kernel.Receipt
+	// Removed is how many gone category references were removed.
+	Removed int
+	// Remaining are the references left untouched for the person to review.
+	Remaining []MissingRef
 }
 
 // The problems the commands report. The fields are "name", "kind", "partOf", "taxLine" and "into".

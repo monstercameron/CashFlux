@@ -64,7 +64,8 @@ type billingSessionResponse struct {
 }
 
 type checkoutRequest struct {
-	Interval string `json:"interval"`
+	Interval string           `json:"interval"`
+	Offer    *cloudoffer.Wire `json:"offer,omitempty"`
 }
 
 func handleBillingCheckout(cfg Config, store *Store, svc *billingServer) http.HandlerFunc {
@@ -83,12 +84,16 @@ func handleBillingCheckout(cfg Config, store *Store, svc *billingServer) http.Ha
 		if !decodeOptionalJSONBody(w, r, &req, 64<<10) {
 			return
 		}
+		if berr := svc.checkShownOffer(req.Offer); berr != nil {
+			writeErrorJSON(w, berr.reason, berr.message)
+			return
+		}
 		provider, trialDays, berr := svc.prepareCheckout(r.Context(), user.ID, r.URL.Query().Get("provider"), req.Interval, false)
 		if berr != nil {
 			writeErrorJSON(w, berr.reason, berr.message)
 			return
 		}
-		requestHash := billingRequestHash("checkout", user.ID, provider.Name(), req.Interval)
+		requestHash := billingCheckoutRequestHash(user.ID, provider.Name(), req.Interval, req.Offer)
 		if replayBillingIdempotency(w, r, store, user.ID, requestHash) {
 			return
 		}
@@ -114,9 +119,10 @@ func isBillingConfigError(err error) bool {
 
 // checkoutAllowed is the transport-free check (shared by the REST
 // /v1/billing/checkout handler, BillingService.CreateCheckoutSession, and Wire)
-// for whether a user may start a new checkout: ok is false if the user already
-// has a trial on record or an active/trialing/past_due subscription, with
-// reason set to a human-readable explanation.
+// for whether a user may start a new checkout: ok is false only while a
+// subscription is still running (active, trialing, past_due, or canceled with
+// remaining paid time). Accounts whose trial or subscription has ended may
+// start a paid checkout without receiving a second trial (see checkoutTrialDays).
 func checkoutAllowed(store *Store, userID string) (ok bool, reason string, err error) {
 	sub, found, err := store.GetSubscription(userID)
 	if err != nil {
@@ -125,14 +131,25 @@ func checkoutAllowed(store *Store, userID string) (ok bool, reason string, err e
 	if !found {
 		return true, "", nil
 	}
-	if !sub.TrialEnd.IsZero() {
-		return false, "cloud trial already used", nil
-	}
-	switch strings.TrimSpace(sub.Status) {
+	switch strings.ToLower(strings.TrimSpace(sub.Status)) {
 	case "active", "trialing", "past_due":
 		return false, "cloud subscription is already active", nil
+	case "canceled":
+		if subscriptionCloudActive(sub, timeNowUTC()) {
+			return false, "cloud subscription is already active", nil
+		}
+		return true, "", nil
 	default:
 		return true, "", nil
+	}
+}
+
+// preservePriorTrialEnd retains an account's recorded trial end when an
+// incoming webhook omits one, so a prior trial is not forgotten after a paid
+// resubscription or cancellation.
+func preservePriorTrialEnd(next *Subscription, previous Subscription, hadPrevious bool) {
+	if hadPrevious && next.TrialEnd.IsZero() && !previous.TrialEnd.IsZero() {
+		next.TrialEnd = previous.TrialEnd
 	}
 }
 
@@ -214,6 +231,15 @@ func handleBillingPortal(cfg Config, store *Store, svc *billingServer) http.Hand
 		}
 		writeBillingSession(w, r, store, user.ID, requestHash, billingSessionResponse{URL: sessionURL})
 	}
+}
+
+func billingCheckoutRequestHash(userID, providerName, interval string, shown *cloudoffer.Wire) string {
+	parts := []string{"checkout", userID, providerName, interval}
+	if shown != nil {
+		offer := shown.ToOffer()
+		parts = append(parts, offer.Year.Currency, strconv.FormatInt(offer.Year.Amount, 10), strconv.FormatInt(offer.Month.Amount, 10), strconv.Itoa(offer.TrialDays))
+	}
+	return billingRequestHash(parts...)
 }
 
 func billingRequestHash(parts ...string) string {
@@ -349,6 +375,9 @@ func stripeAllowedAPIPath(relPath string) bool {
 	if id, ok := strings.CutPrefix(relPath, "/subscriptions/"); ok {
 		return validBillingResourceID(id)
 	}
+	if id, ok := strings.CutPrefix(relPath, "/prices/"); ok {
+		return validBillingResourceID(id)
+	}
 	return false
 }
 
@@ -480,7 +509,7 @@ func isProvisionalCheckoutSubscription(sub Subscription) bool {
 	case "incomplete", "incomplete_expired":
 		return sub.CurrentPeriodEnd.IsZero() && sub.TrialEnd.IsZero()
 	case "active":
-		if !sub.TrialEnd.IsZero() {
+		if !sub.TrialEnd.IsZero() && (sub.LastEventAt.IsZero() || !sub.TrialEnd.Before(sub.LastEventAt)) {
 			return false
 		}
 		return sub.CurrentPeriodEnd.IsZero() ||
@@ -1366,6 +1395,7 @@ func applyStripeEventLocked(ctx context.Context, cfg Config, store *Store, mu *s
 			}
 			next = stripeSubscriptionFromObject(obj, next, now, eventTime)
 		}
+		preservePriorTrialEnd(&next, previous, hadPrevious)
 		ensureActiveSubscriptionEndDate(&next, eventTime)
 		if err := store.PutSubscription(next); err != nil {
 			return err
@@ -1471,6 +1501,7 @@ func applyStripeEventLocked(ctx context.Context, cfg Config, store *Store, mu *s
 				next = stripeSubscriptionFromObject(best, next, now, maxTime(previous.LastEventAt, eventTime))
 			}
 		}
+		preservePriorTrialEnd(&next, previous, hadPrevious)
 		if err := store.PutSubscription(next); err != nil {
 			return err
 		}

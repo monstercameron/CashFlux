@@ -3,10 +3,13 @@
 package widgetbuilderdata
 
 import (
+	"errors"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/cardgraph"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -148,5 +151,61 @@ func TestPrepareUsesDefaultBaseCurrencyAndPreservesUnavailableDerivedSources(t *
 	}
 	if prepared.NetWorthChange.Known {
 		t.Fatal("unavailable net-worth change marked known")
+	}
+}
+
+// Missing FX rates must never show unconverted foreign numbers as base currency (#740).
+func TestPrepareConvertsSourcesAndReportsMissingRates(t *testing.T) {
+	now := time.Date(2026, 10, 12, 9, 0, 0, 0, time.UTC)
+	prepared, err := Prepare(Snapshot{
+		At:           now,
+		BaseCurrency: "USD",
+		FXRates:      currency.Quotes(map[string]float64{"EUR": 2}),
+		Transactions: []domain.Transaction{
+			{ID: "eur-exp", Date: now, Payee: "Cafe", Amount: money.New(-1000, "EUR")},
+			{ID: "jpy-exp", Date: now, Payee: "Rail", Amount: money.New(-5000, "JPY")},
+		},
+		Budgets: []domain.Budget{
+			{Name: "Dining", Limit: money.New(10000, "EUR")},
+			{Name: "Tokyo", Limit: money.New(30000, "JPY")},
+		},
+		Goals: []domain.Goal{
+			{ID: "eu", Name: "Europe", TargetAmount: money.New(10000, "EUR"), CurrentAmount: money.New(2500, "EUR")},
+			{ID: "trip", Name: "Trip", TargetAmount: money.New(300000, "JPY"), CurrentAmount: money.New(50000, "JPY")},
+			{ID: "mix", Name: "Mixed", TargetAmount: money.New(100000, "USD"), CurrentAmount: money.New(10000, "USD"),
+				Allocations: []domain.GoalAllocation{{AccountID: "a", Amount: money.New(1000, "EUR")}, {AccountID: "b", Amount: money.New(1000, "GBP")}}},
+		},
+	})
+	if err != nil {
+		t.Fatalf("Prepare: %v", err)
+	}
+
+	assertMissing := func(name string, gotErr error, want []string) {
+		t.Helper()
+		var missing *MissingRatesError
+		if !errors.Is(gotErr, currency.ErrUnknownRate) || !errors.As(gotErr, &missing) || !slices.Equal(missing.Currencies, want) {
+			t.Fatalf("%s error = %v, want missing %v", name, gotErr, want)
+		}
+	}
+	assertMissing("transactions", prepared.TransactionsErr, []string{"JPY"})
+	assertMissing("bills", prepared.BillsErr, []string{"JPY"})
+	assertMissing("budgets", prepared.BudgetsErr, []string{"JPY"})
+	assertMissing("goals", prepared.GoalsErr, []string{"GBP", "JPY"})
+
+	if txRows := prepared.Datasets["transactions"].Rows; len(txRows) != 2 || txRows[0]["amount"].Num != 20 || txRows[0]["signed"].Num != -20 {
+		t.Fatalf("transactions rows = %+v, want converted EUR row", txRows)
+	} else if _, hasAmt := txRows[1]["amount"]; hasAmt {
+		t.Fatalf("unrated JPY transaction leaked amount: %+v", txRows[1])
+	} else if _, hasSigned := txRows[1]["signed"]; hasSigned {
+		t.Fatalf("unrated JPY transaction leaked signed amount: %+v", txRows[1])
+	}
+	if billRows := prepared.Datasets["bills"].Rows; len(billRows) != 1 || billRows[0]["amount"].Num != 20 {
+		t.Fatalf("bills rows = %+v, want only converted EUR bill", billRows)
+	}
+	if budgetRows := prepared.Datasets["budgets"].Rows; len(budgetRows) != 1 || budgetRows[0]["limit"].Num != 200 {
+		t.Fatalf("budgets rows = %+v, want only converted EUR budget", budgetRows)
+	}
+	if goalRows := prepared.Datasets["goals"].Rows; len(goalRows) != 1 || goalRows[0]["target"].Num != 200 || goalRows[0]["saved"].Num != 50 {
+		t.Fatalf("goals rows = %+v, want only converted EUR goal", goalRows)
 	}
 }

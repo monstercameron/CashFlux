@@ -62,6 +62,8 @@ func enc31RawRecord(t *testing.T, key, raw string) {
 func enc31FakeDocument(t *testing.T) {
 	t.Helper()
 	old := js.Global().Get("document")
+	oldHosted := hostedPage
+	hostedPage = pageFlag{}
 	js.Global().Call("eval", `(function(){
       function element(tag) {
         return {tagName:tag, id:"", textContent:"", value:"", disabled:false, style:{display:""}, children:[], attrs:{}, events:{},
@@ -79,7 +81,10 @@ func enc31FakeDocument(t *testing.T) {
       };
       var root=element("div");root.id="app";body.appendChild(root);
     })()`)
-	t.Cleanup(func() { js.Global().Set("document", old) })
+	t.Cleanup(func() {
+		js.Global().Set("document", old)
+		hostedPage = oldHosted
+	})
 }
 
 // This fixture initializes the shared Node page once: browserstore intentionally
@@ -93,6 +98,7 @@ func TestENC31ProtectedBootAndAppLockLifecycle(t *testing.T) {
 	oldBroadcast, oldLS := js.Global().Get("BroadcastChannel"), js.Global().Get("localStorage")
 	oldApp, oldPasscode, oldPending := appstate.Default, activePasscode, pendingEnvelopeRaw
 	oldHydrated, oldLocal, oldSuspended := hydrationSucceeded, hadLocalDataset, suspendAutosave
+	oldLockIncoming, oldLockReload := lockIncomingPaused, lockReload
 	oldRecovered := bootOpenedAfterProtectedError
 	js.Global().Set("crypto", js.Global().Get("require").Invoke("node:crypto").Get("webcrypto"))
 	js.Global().Set("BroadcastChannel", js.Undefined())
@@ -107,6 +113,7 @@ func TestENC31ProtectedBootAndAppLockLifecycle(t *testing.T) {
 		browserstore.Barrier()
 		appstate.Default, activePasscode, pendingEnvelopeRaw = oldApp, oldPasscode, oldPending
 		hydrationSucceeded, hadLocalDataset, suspendAutosave = oldHydrated, oldLocal, oldSuspended
+		lockIncomingPaused, lockReload = oldLockIncoming, oldLockReload
 		bootOpenedAfterProtectedError = oldRecovered
 		js.Global().Set("BroadcastChannel", oldBroadcast)
 		js.Global().Set("localStorage", oldLS)
@@ -255,6 +262,7 @@ func TestENC31ProtectedBootAndAppLockLifecycle(t *testing.T) {
 		}
 		unlockGate(doc, doc.Call("getElementById", appLockGateID))
 		suspendAutosave = false
+		lockIncomingPaused = false
 	})
 	t.Run("passkey removal acknowledges only an atomic durable commit", func(t *testing.T) {
 		values := map[string]string{webauthnCredKey: "credential-id", webauthnSaltKey: "prf-salt", webauthnVaultKey: "prf-envelope"}

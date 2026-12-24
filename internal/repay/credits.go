@@ -29,9 +29,16 @@ type purchases map[string][]move
 func bought(account domain.Account, rows []domain.Transaction) purchases {
 	out := purchases{}
 	convention := reconcile.ConventionFor(account)
-	for _, row := range rows {
+	for i := range rows {
+		row := &rows[i]
+		if row.AccountID != account.ID || row.IsTransfer() || corrects(*row) {
+			continue
+		}
 		in := reconcile.Stated(row.Amount.Amount, convention)
-		if from := payee(row); row.AccountID == account.ID && in < 0 && from != "" && !row.IsTransfer() && !corrects(row) {
+		if in >= 0 {
+			continue
+		}
+		if from := payee(*row); from != "" {
 			out[from] = append(out[from], move{day: dateutil.CalendarDayUTC(row.Date), in: in})
 		}
 	}

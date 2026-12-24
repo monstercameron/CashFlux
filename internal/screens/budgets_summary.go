@@ -51,22 +51,7 @@ func budgetSummaryPlan(v budgetView, app *appstate.App, vw period.Window) budget
 	// currency or cadence cannot be converted; the disclosure below says so.
 	rates := app.Settings().RatesIn(v.Base)
 	planTotal, planExcluded, planIssues := budgetSummaryWindowPlan(v.Statuses, vw, v.LastMonthMode, rates)
-	issues := append([]budgeting.ViewIssue(nil), planIssues...)
-	excluded := 0
-	for _, status := range v.Statuses {
-		if status.Error != nil {
-			excluded++
-			issues = append(issues, status.Issues...)
-			if len(status.Issues) == 0 {
-				issues = append(issues, budgeting.ViewIssue{BudgetID: status.Budget.ID, Operation: "evaluate budget", Err: status.Error})
-			}
-			continue
-		}
-		issues = append(issues, status.Issues...)
-	}
 	normalizedBudgetTotal := planTotal
-	excluded += planExcluded
-	issues = budgeting.DeduplicateViewIssues(issues)
 	normalizationOK := planExcluded == 0 && len(v.Incomplete) == 0
 	planView := v
 	planView.TotalLimit = normalizedBudgetTotal
@@ -74,7 +59,7 @@ func budgetSummaryPlan(v budgetView, app *appstate.App, vw period.Window) budget
 	if !v.SummaryReady {
 		spending = budgetSummarySpending(budgetLedgerForApp(app), app.Categories(), v.Statuses, vw, v.LastMonthMode, rates, v.Base)
 	}
-	issues = budgeting.DeduplicateViewIssues(append(issues, spending.Issues...))
+	issues, excluded := budgetview.CombinePlanIssues(planIssues, v.Statuses, spending.Issues, planExcluded)
 	planView.TotalSpent = spending.Amount.Amount
 	planView.SummaryActual, planView.SummaryUnbudgeted, planView.SummaryIssues = spending.Amount.Amount, spending.UnbudgetedAmount.Amount, spending.Issues
 	planView.SummaryKnown, planView.SummaryComplete, planView.SummaryReady = spending.Known, spending.Complete, true
@@ -186,7 +171,7 @@ func budgetSummaryPool(vw period.Window, v budgetView, hist bool, normalizedBudg
 	// such pool (money lives in the envelopes), so it never alerts there.
 	pool := budgetview.PreparePool(budgetview.PoolInput{
 		Method: v.Method, Expected: v.BannerIncome, Rollover: v.RolledOver,
-		Budgeted: normalizedBudgetTotal, Fixed: v.SavingsAssigned, PlanKnown: normalizationOK,
+		Budgeted: normalizedBudgetTotal, Fixed: v.SavingsAssigned, PlanKnown: normalizationOK && !v.IncomeIncomplete,
 	})
 	var fundFree int64
 	fundHasPool := pool.Known && pool.HasPool
@@ -583,7 +568,11 @@ func budgetSummaryStatus(p budgetSummaryStatusProps) ui.Node {
 			fmtMoney(money.New(p.v.BannerIncome, p.v.Base)))
 	}
 	if len(p.v.Incomplete) > 0 || !p.normalizationOK || !spendingComplete {
-		statusCopy = uistate.T("budgets.incomplete")
+		if missing := budgetMissingRateList(p.v, p.issues); missing != "" {
+			statusCopy = uistate.T("budgets.incompleteMissingRates", missing)
+		} else {
+			statusCopy = uistate.T("budgets.incomplete")
+		}
 	}
 	if p.excluded > 0 {
 		statusCopy += " · " + budgetExclusionsLabel(p.excluded)
@@ -833,6 +822,10 @@ func budgetSummaryDiagnosticLines(issues []budgeting.ViewIssue) ui.Node {
 		If(len(failures) > 0, P(css.Class("budget-sub", tw.TextWarn), Attr("data-testid", "budgets-status-issues"), strings.Join(failures, " · "))),
 		If(len(notes) > 0, P(css.Class("budget-sub", tw.TextDim), Attr("data-testid", "budgets-status-notes"), strings.Join(notes, " · "))),
 	)
+}
+
+func budgetMissingRateList(v budgetView, issues []budgeting.ViewIssue) string {
+	return budgetview.JoinMissingRateCodes(v.IncomeMissingRates, issues)
 }
 
 func budgetHeadlineWindowLabel(vw period.Window, previous bool) string {

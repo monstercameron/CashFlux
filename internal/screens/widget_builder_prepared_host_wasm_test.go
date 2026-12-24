@@ -90,6 +90,23 @@ func TestWidgetBuilderPreparedHostKeepsLiteralAndRejectsUnavailableNetWorthSourc
 	if result.Render != nil || len(result.Issues) == 0 || !strings.Contains(result.Issues[0].Message, "net worth") {
 		t.Fatalf("unavailable net-worth source result = %#v, want explicit preview issue", result)
 	}
+
+	if err := app.PutGoal(domain.Goal{
+		ID: "trip", Name: "Trip", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared,
+		TargetAmount: money.New(300_000, "JPY"), CurrentAmount: money.New(50_000, "JPY"),
+	}); err != nil {
+		t.Fatalf("PutGoal: %v", err)
+	}
+	goalsGraph := cardgraph.Graph{Nodes: []cardgraph.Node{{
+		ID: "goals", Kind: cardgraph.KindSourceDataset, Props: map[string]string{"which": "goals"},
+	}}, Root: "goals"}
+	result, _, err = vbEvalGraph(goalsGraph, app, now)
+	if err != nil {
+		t.Fatalf("goals graph should return a preview issue, not a snapshot read error: %v", err)
+	}
+	if result.Render != nil || len(result.Issues) == 0 || !strings.Contains(result.Issues[0].Message, "JPY") || strings.Contains(result.Issues[0].Message, "USD") {
+		t.Fatalf("unavailable goals source result = %#v, want issue naming JPY only", result)
+	}
 }
 
 func TestWidgetBuilderPreparedHostInvalidatesByRevisionAndDoesNotHideReadErrors(t *testing.T) {

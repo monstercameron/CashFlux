@@ -41,27 +41,51 @@ import (
 )
 
 // IncomePerPayday converts active positive recurring income to the base
-// currency, sums checked monthly equivalents, then scales to the pay cycle.
-// Any cadence, FX, or arithmetic failure makes the result unavailable.
+// currency, sums exact yearly amounts (rounded once at the end, #533), then
+// scales to the pay cycle. Any cadence, FX, or arithmetic failure makes the
+// result unavailable.
 func IncomePerPayday(flows []domain.Recurring, rates currency.Rates, frequency string) (int64, error) {
 	base := rates.Base
 	if base == "" {
 		base = "USD"
 	}
-	var monthlyTotal int64
+	var yearlyTotal, monthlyTotal int64
+	allYearly := true
 	for _, flow := range flows {
 		if !flow.Active() || flow.Amount.Amount <= 0 {
 			continue
 		}
-		monthly, err := recurringview.MonthlyEquivalent(flow)
-		if err != nil {
-			return 0, fmt.Errorf("recurring income cadence: %w", err)
+		var monthVal int64
+		if yearly, yErr := money.Mul(flow.Amount.Amount, flow.Cadence.TimesAYear()); yErr == nil {
+			convYear, err := rates.Convert(money.New(yearly, flow.Amount.Currency), base)
+			if err != nil {
+				return 0, fmt.Errorf("recurring income FX: %w", err)
+			}
+			month, err := money.MulDiv(convYear.Amount, 1, 12, money.RoundHalfAwayFromZero)
+			if err != nil {
+				return 0, fmt.Errorf("recurring income cadence: %w", err)
+			}
+			monthVal = month
+			if allYearly {
+				yearlyTotal, err = money.Add(yearlyTotal, convYear.Amount)
+				if err != nil {
+					allYearly = false
+				}
+			}
+		} else {
+			allYearly = false
+			monthly, err := recurringview.MonthlyEquivalent(flow)
+			if err != nil {
+				return 0, fmt.Errorf("recurring income cadence: %w", err)
+			}
+			converted, err := rates.Convert(money.New(monthly, flow.Amount.Currency), base)
+			if err != nil {
+				return 0, fmt.Errorf("recurring income FX: %w", err)
+			}
+			monthVal = converted.Amount
 		}
-		converted, err := rates.Convert(money.New(monthly, flow.Amount.Currency), base)
-		if err != nil {
-			return 0, fmt.Errorf("recurring income FX: %w", err)
-		}
-		monthlyTotal, err = money.Add(monthlyTotal, converted.Amount)
+		var err error
+		monthlyTotal, err = money.Add(monthlyTotal, monthVal)
 		if err != nil {
 			return 0, fmt.Errorf("recurring income total: %w", err)
 		}
@@ -74,6 +98,12 @@ func IncomePerPayday(flows []domain.Recurring, rates currency.Rates, frequency s
 		periods = 24
 	case "monthly":
 		periods = 12
+	}
+	if allYearly {
+		if periods == 12 {
+			return money.MulDiv(yearlyTotal, 1, 12, money.RoundHalfAwayFromZero)
+		}
+		return money.MulDiv(yearlyTotal, 1, periods, money.RoundTowardZero)
 	}
 	return money.MulDiv(monthlyTotal, 12, periods, money.RoundTowardZero)
 }

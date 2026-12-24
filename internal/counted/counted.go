@@ -109,15 +109,26 @@ func (c Counter) Count(t domain.Transaction) (Entry, error) {
 			lines = txnlinks.ScaleSplits(lines, t.Amount.Amount, own.Amount)
 		}
 	}
-	amounts := []money.Money{entry.Own}
-	entry.Lines = []Line{{CategoryID: t.CategoryID, Own: entry.Own}}
-	if t.HasSplits() && domain.SplitsReconcile(entry.Own, lines) {
-		amounts, entry.Lines = nil, nil
-		for i, line := range lines {
-			own := money.New(line.Amount.Amount, entry.Own.Currency)
-			amounts = append(amounts, own)
-			entry.Lines = append(entry.Lines, Line{CategoryID: line.CategoryID, Split: t.Splits[i], Own: own})
+	if !t.HasSplits() || !domain.SplitsReconcile(entry.Own, lines) {
+		value, err := c.convert(entry.Own)
+		if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {
+			entry.Lines = []Line{{CategoryID: t.CategoryID, Own: entry.Own}}
+			entry.NoRate = true
+			return entry, nil
 		}
+		if err != nil {
+			return Entry{}, fmt.Errorf("counted: convert %s: %w", t.ID, err)
+		}
+		entry.Value = value
+		entry.Lines = []Line{{CategoryID: t.CategoryID, Own: entry.Own, Value: value}}
+		return entry, nil
+	}
+	amounts := make([]money.Money, len(lines))
+	entry.Lines = make([]Line, len(lines))
+	for i, line := range lines {
+		own := money.New(line.Amount.Amount, entry.Own.Currency)
+		amounts[i] = own
+		entry.Lines[i] = Line{CategoryID: line.CategoryID, Split: t.Splits[i], Own: own}
 	}
 	values, err := shares(amounts, c.convert)
 	if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {

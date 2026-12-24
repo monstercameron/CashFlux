@@ -31,10 +31,11 @@ type facts struct {
 	// limited is true when not every account of the household is in view.
 	limited bool
 
-	now   time.Time
-	today time.Time
-	rates currency.Rates
-	prefs prefs.Prefs
+	now    time.Time
+	today  time.Time
+	rates  currency.Rates
+	method budgeting.Methodology
+	prefs  prefs.Prefs
 	// windows say after how many days a balance needs confirming.
 	windows freshness.Windows
 
@@ -42,6 +43,7 @@ type facts struct {
 	household, accounts []domain.Account
 	// all is every transaction and transactions those in view, both as they were entered.
 	all, transactions []domain.Transaction
+	links             []domain.TxnLink
 	// everything is every transaction and ledger those in view, both after refunds.
 	everything, ledger budgeting.NettedLedger
 	// book says what was spent, earned and kept in the accounts in view.
@@ -57,6 +59,22 @@ type facts struct {
 	// saved is what savings read and spend what toSpend returned, once somebody asked.
 	saved *saving.Book
 	spend *saving.ToSpend
+	// txnsByAcct groups f.all by AccountID once so account balance checks stay O(accounts + txns).
+	txnsByAcct map[string][]domain.Transaction
+	// todayBudgets memoizes budgetStatuses(f.today, f.end) shared by budgetNeeds and budgetList.
+	todayBudgetsDone bool
+	todayBudgets     []budgeting.Status
+	todayUnavailable []string
+}
+
+func (f *facts) byAccount() map[string][]domain.Transaction {
+	if f.txnsByAcct == nil {
+		f.txnsByAcct = make(map[string][]domain.Transaction, len(f.accounts))
+		for _, t := range f.all {
+			f.txnsByAcct[t.AccountID] = append(f.txnsByAcct[t.AccountID], t)
+		}
+	}
+	return f.txnsByAcct
 }
 
 // tomorrow is the first moment that is not part of today.
@@ -107,7 +125,7 @@ func readScope(r kernel.Reader, now, today time.Time, view scope.ReportScope, st
 	if f.prefs, err = kernelread.Preferences(r); err != nil {
 		return nil, err
 	}
-	f.rates, f.windows = kernelread.Rates(settings), kernelread.FreshnessWindows(settings)
+	f.rates, f.method, f.windows = kernelread.Rates(settings), settings.BudgetMethod(), kernelread.FreshnessWindows(settings)
 	if err := f.records(); err != nil {
 		return nil, err
 	}
@@ -118,6 +136,7 @@ func readScope(r kernel.Reader, now, today time.Time, view scope.ReportScope, st
 	if err != nil {
 		return nil, err
 	}
+	f.links = links
 	ids := scope.ResolveScope(f.household, view, func(a domain.Account) string { return a.Institution })
 	f.accounts = scope.ApplyScopeToAccounts(f.household, ids)
 	f.everything = budgeting.NewNettedLedger(f.all, links)

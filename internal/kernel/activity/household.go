@@ -46,13 +46,27 @@ func (s service) read(r kernel.Reader, now time.Time) (*household, error) {
 	auditlog.Sort(h.entries)
 	h.trail = auditlog.NewTrail(h.entries)
 	// What has a day and no time belongs to that day here, wherever its midnight was. It stands below
-	// the changes whose time is known.
-	slices.SortStableFunc(h.entries, func(a, b entry) int {
-		if days := h.day(b).Compare(h.day(a)); days != 0 {
+	// the changes whose time is known. Sort indices so day/clock are computed once per entry.
+	type sortKey struct {
+		idx   int
+		day   time.Time
+		clock time.Time
+	}
+	keys := make([]sortKey, len(h.entries))
+	for i := range h.entries {
+		keys[i] = sortKey{idx: i, day: h.day(h.entries[i]), clock: h.clock(h.entries[i])}
+	}
+	slices.SortStableFunc(keys, func(a, b sortKey) int {
+		if days := b.day.Compare(a.day); days != 0 {
 			return days
 		}
-		return h.clock(b).Compare(h.clock(a))
+		return b.clock.Compare(a.clock)
 	})
+	sorted := make([]entry, len(h.entries))
+	for i, k := range keys {
+		sorted[i] = h.entries[k.idx]
+	}
+	h.entries = sorted
 	members, err := kernel.List(r, kernel.Members)
 	if err != nil {
 		return nil, err

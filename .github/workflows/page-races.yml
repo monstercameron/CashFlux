@@ -10,7 +10,7 @@ on:
   schedule:
     - cron: "17 3 * * *"
   push:
-    branches: ["feature/v2"]
+    branches: ["feature/v2", "feature/close-issues"]
 
 permissions:
   contents: read

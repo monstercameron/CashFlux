@@ -51,3 +51,21 @@ func TestNoSpendDaysFuturePeriod(t *testing.T) {
 		t.Errorf("future period = %d, want 0", got)
 	}
 }
+
+func TestNoSpendDaysSinceFirstTransaction(t *testing.T) {
+	start, end := midnight(2026, time.January, 1), midnight(2027, time.January, 1)
+	now := midnight(2026, time.December, 22)
+	// Household started Nov 1 with rent on Nov 1 and Dec 1.
+	first := midnight(2026, time.November, 1)
+	txns := []domain.Transaction{
+		expense("rent", 1500, midnight(2026, time.November, 1)),
+		expense("rent", 1500, midnight(2026, time.December, 1)),
+	}
+	// Nov (30 days) + Dec 1..22 (22 days) = 52 elapsed days; 2 spend days -> 50 no-spend days (NOT 354).
+	if got := NoSpendDaysSince(txns, start, end, now, first); got != 50 {
+		t.Errorf("NoSpendDaysSince = %d, want 50", got)
+	}
+	if got := NoSpendDaysSince(nil, start, end, now, time.Time{}); got != 0 {
+		t.Errorf("zero firstTxn = %d, want 0", got)
+	}
+}

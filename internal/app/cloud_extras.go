@@ -74,6 +74,16 @@ type cloudBillingProps struct {
 	View backendauth.BillingView
 	// Server is what the server offers, with its ways to pay.
 	Server backendauth.Discovery
+	// SignedIn reports whether an account session is active for billing calls.
+	SignedIn bool
+	// Status is the raw /v1/billing/status value ("none", "trialing", "active", "past_due", "canceled", ...).
+	Status string
+	// Active reports whether the subscription still grants Cloud access.
+	Active bool
+	// TrialUsed reports whether the account has already used its free trial.
+	TrialUsed bool
+	// OnSignIn moves a signed-out visitor into sign-in before checkout.
+	OnSignIn func()
 }
 
 func cloudBillingView(p cloudBillingProps) uic.Node {
@@ -85,24 +95,43 @@ func cloudBillingView(p cloudBillingProps) uic.Node {
 	payWith := p.Server.PayWith(provider.Get())
 	checkout := func() {
 		pr := atom.Get()
-		startBillingCheckout(pr.ServerURL, effectiveServerToken(pr), interval.Get(), payWith, onError)
+		startBillingCheckout(pr.ServerURL, effectiveServerToken(pr), interval.Get(), payWith, p.Server.Offer, onError)
 	}
 	portal := func() { pr := atom.Get(); openBillingPortal(pr.ServerURL, effectiveServerToken(pr), onError) }
-	price := uistate.T("settings.cloudPriceAnnual")
-	if interval.Get() == "monthly" {
-		price = uistate.T("settings.cloudPriceMonthly")
+	status := strings.ToLower(strings.TrimSpace(p.Status))
+	canOffer := p.View.Offer && !(status == "canceled" && p.Active)
+	hasOffer := canOffer && p.Server.Offer != nil && p.Server.Offer.Valid()
+	closed := p.View.Closed || (canOffer && !hasOffer)
+	var price, trialNote string
+	if hasOffer {
+		offer := p.Server.Offer.Normalize()
+		if interval.Get() == "monthly" {
+			price = uistate.T("plans.priceMonthly", offer.MonthPrice())
+		} else {
+			price = uistate.T("plans.priceAnnual", offer.YearPrice())
+		}
+		if !p.TrialUsed && offer.TrialDays > 0 {
+			trialNote = uistate.T("settings.cloudTrialNoteDays", offer.TrialDays)
+		}
+	}
+	ended := status == "canceled" || status == "revoked"
+	subLabel := uistate.T("settings.cloudSubscribe")
+	if ended {
+		subLabel = uistate.T("settings.cloudResubscribe")
 	}
 	return Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap3),
 		H3(css.Class(tw.FontLG, tw.FontSemibold), uistate.T("settings.cloudPlanTitle")),
 		If(p.View.Manage, uic.CreateElement(cloudAction, cloudActionProps{Label: uistate.T("settings.manageSub"), TestID: "manage-subscription", OnClick: portal})),
-		If(p.View.Closed, P(css.Class(tw.FontMD), Attr("data-testid", "cloud-not-open"), uistate.T("cloud.notOpen"))),
-		If(p.View.Offer && !p.View.Manage, Fragment(
-			P(css.Class(tw.FontMD), price), P(css.Class(tw.FontMD, tw.TextDim), uistate.T("settings.cloudTrialNote")),
+		If(closed, P(css.Class(tw.FontMD), Attr("data-testid", "cloud-not-open"), uistate.T("cloud.notOpen"))),
+		If(hasOffer, Fragment(
+			P(css.Class(tw.FontMD), price),
+			If(trialNote != "", P(css.Class(tw.FontMD, tw.TextDim), trialNote)),
 			uiw.Segmented(uiw.SegmentedProps{Label: uistate.T("settings.cloudPlanBilling"), Selected: interval.Get(), OnSelect: interval.Set,
 				Options: []uiw.SegOption{{Value: "annual", Label: uistate.T("settings.cloudPlanAnnual")}, {Value: "monthly", Label: uistate.T("settings.cloudPlanMonthly")}}}),
-			If(len(p.Server.PaymentProviders) > 1, WithKey(uic.CreateElement(cloudPayPicker, cloudPayPickerProps{Selected: payWith, Providers: p.Server.PaymentProviders, OnSelect: provider.Set}),
+			If(p.SignedIn && len(p.Server.PaymentProviders) > 1, WithKey(uic.CreateElement(cloudPayPicker, cloudPayPickerProps{Selected: payWith, Providers: p.Server.PaymentProviders, OnSelect: provider.Set}),
 				"pay-with-"+strings.Join(p.Server.PaymentProviders, "-"))),
-			uic.CreateElement(cloudAction, cloudActionProps{Label: uistate.T("settings.cloudSubscribe"), TestID: "cloud-subscribe", OnClick: checkout}),
+			If(p.SignedIn, uic.CreateElement(cloudAction, cloudActionProps{Label: subLabel, TestID: "cloud-subscribe", OnClick: checkout})),
+			If(!p.SignedIn, uic.CreateElement(cloudAction, cloudActionProps{Label: uistate.T("settings.cloudSignInToSubscribe"), TestID: "cloud-signin-to-subscribe", OnClick: p.OnSignIn, Disabled: p.OnSignIn == nil})),
 		)),
 	)
 }

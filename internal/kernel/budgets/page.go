@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
@@ -30,11 +31,18 @@ type picture struct {
 	prefs     prefs.Prefs
 	household settings.Settings
 	figures   budgeting.ViewInput
+	links     []domain.TxnLink
 	members   map[string]string // names by id
 	// unratedBills are kept out of figures, so that one bill without an exchange rate does not take
 	// the others with it.
 	unratedBills []domain.Recurring
-	views        []budgeting.ViewBudget
+	// ratedTxns, unratedTxns, and goalPaid are partitioned once per picture so spending, income,
+	// pool, and every budget line avoid rescanning and copying the full ledger.
+	ratedTxns   []domain.Transaction
+	unratedTxns []domain.Transaction
+	goalPaid    []domain.Transaction
+	hasGoalPaid bool
+	views       []budgeting.ViewBudget
 	// inPlan are the budgets of everyone that were part of the plan, all of them also the others.
 	inPlan, all []domain.Budget
 }
@@ -106,8 +114,12 @@ func (s service) picture(r kernel.Reader, view View) (picture, error) {
 	if p.figures, err = p.calendar.figures(r); err != nil {
 		return picture{}, err
 	}
+	if p.links, err = kernel.List(r, kernel.TxnLinks); err != nil {
+		return picture{}, err
+	}
 	p.figures.ShowPrior = true
 	p.figures.Recurring, p.unratedBills = split(p.figures.Recurring, func(bill domain.Recurring) bool { return p.rated(bill.Amount.Currency) })
+	p.partitionLedger()
 	if p.all, err = kernel.List(r, kernel.Budgets); err != nil {
 		return picture{}, err
 	}
@@ -144,6 +156,35 @@ func split[T any](all []T, test func(T) bool) (passed, failed []T) {
 		}
 	}
 	return passed, failed
+}
+
+// partitionLedger separates rated/unrated transactions and goal-funded transactions in one pass.
+// When every transaction is rated (the common case), ratedTxns aliases the ledger without copying.
+func (p *picture) partitionLedger() {
+	all := *p.figures.Ledger
+	unratedCount := 0
+	for i := range all {
+		if !p.rated(all[i].Amount.Currency) {
+			unratedCount++
+		}
+		if all[i].GoalID != "" && strings.TrimSpace(all[i].GoalID) != "" {
+			p.goalPaid = append(p.goalPaid, all[i])
+		}
+	}
+	p.hasGoalPaid = len(p.goalPaid) > 0
+	if unratedCount == 0 {
+		p.ratedTxns = all
+		return
+	}
+	p.ratedTxns = make([]domain.Transaction, 0, len(all)-unratedCount)
+	p.unratedTxns = make([]domain.Transaction, 0, unratedCount)
+	for i := range all {
+		if p.rated(all[i].Amount.Currency) {
+			p.ratedTxns = append(p.ratedTxns, all[i])
+		} else {
+			p.unratedTxns = append(p.unratedTxns, all[i])
+		}
+	}
 }
 
 func (p picture) phase() Phase {

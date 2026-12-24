@@ -2,6 +2,8 @@
 
 package backendrpc
 
+import "github.com/monstercameron/CashFlux/internal/cloudoffer"
+
 // MethodBillingCreateCheckoutSession is the BillingService.CreateCheckoutSession
 // full method name (TODOS.md C440 — replaces the REST createBillingSession call
 // from internal/app/backend.go). It must stay in lockstep with the generated
@@ -10,10 +12,13 @@ package backendrpc
 const MethodBillingCreateCheckoutSession = "/cashflux.v1.BillingService/CreateCheckoutSession"
 
 // CreateCheckoutSessionRequest asks the server to start a hosted checkout
-// session with a payment provider for the given plan.
+// session with a payment provider for the given plan. Offer, when present,
+// carries the prices and trial length shown to the caller so the server refuses
+// checkout if they no longer match its configured offer.
 type CreateCheckoutSessionRequest struct {
-	Plan     string `json:"plan"`
-	Provider string `json:"provider,omitempty"`
+	Plan     string           `json:"plan"`
+	Provider string           `json:"provider,omitempty"`
+	Offer    *cloudoffer.Wire `json:"offer,omitempty"`
 }
 
 // CreateCheckoutSessionResponse carries the URL the client redirects the

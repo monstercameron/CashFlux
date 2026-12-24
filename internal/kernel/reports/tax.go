@@ -66,20 +66,23 @@ func (f *facts) rules(year int) bool {
 	return err == nil
 }
 
-// only returns what counts for some categories in the whole household.
-func (f *facts) only(fits func(categoryID string) bool) (*lookback.Book, error) {
+// only returns what counts for some categories in the given period.
+func (f *facts) only(fits func(categoryID string) bool, p lookback.Period) (*lookback.Book, error) {
 	return lookback.New(f.all, f.links, f.rates, f.today, lookback.Asked{
 		Line: func(_ domain.Transaction, line counted.Line) bool { return fits(line.CategoryID) },
+		From: p.From,
+		To:   p.To,
 	})
 }
 
 // deductible returns what was spent under deductible categories in a year, by line of the tax form.
 func (f *facts) deductible(year int) ([]TaxLine, kernel.Total, error) {
-	book, err := f.only(func(id string) bool { return f.category[id].Deductible })
+	period := f.year(year).period()
+	book, err := f.only(func(id string) bool { return f.category[id].Deductible }, period)
 	if err != nil {
 		return nil, kernel.Total{}, err
 	}
-	rows, err := book.Rows(f.year(year).period(), lookback.Out, lookback.ByCategory(func(id string) string { return id }))
+	rows, err := book.Rows(period, lookback.Out, lookback.ByCategory(func(id string) string { return id }))
 	if err != nil {
 		return nil, kernel.Total{}, err
 	}
@@ -117,16 +120,17 @@ func (f *facts) estimate(t Tax) (*Estimate, error) {
 	if len(t.Draft.IncomeCategoryIDs) == 0 || t.Draft.Rate == nil {
 		return nil, nil
 	}
+	period := t.Span.period()
 	book, err := f.only(func(id string) bool {
 		return slices.ContainsFunc(t.Draft.IncomeCategoryIDs, func(chosen string) bool {
 			_, inside := f.under(chosen, id)
 			return inside
 		})
-	})
+	}, period)
 	if err != nil {
 		return nil, err
 	}
-	flow, err := book.Flow(t.Span.period())
+	flow, err := book.Flow(period)
 	if err != nil {
 		return nil, err
 	}

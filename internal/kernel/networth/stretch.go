@@ -62,7 +62,7 @@ func (f *facts) marks(points []Point) ([]Mark, error) {
 		if by := size(jump.change); len(out) == mostMarks || by <= usual || by-usual <= usual {
 			break
 		}
-		bridge, _, err := f.compare(points[jump.to-1].Day, points[jump.to].Day)
+		bridge, err := f.bridge(points[jump.to-1].Day, points[jump.to].Day)
 		if err != nil {
 			return nil, err
 		}

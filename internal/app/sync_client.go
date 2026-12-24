@@ -46,10 +46,38 @@ import (
 // The incoming dataset may have been created by an older client, so retain the
 // device's credential and connection settings regardless of its contents.
 func importRemoteDataset(app *appstate.App, dataset []byte) ([]byte, error) {
-	keep := strings.TrimSpace(app.Settings().OpenAIKey)
-	connection := uistate.LoadPrefs().Normalize()
-	if err := applyOthersChanges(app, func() error { return app.ImportJSONWithBlobs(dataset) }); err != nil {
+	if lockIncomingPaused {
+		return nil, syncengine.ErrLocalWaiting
+	}
+	pt, err := app.CursorPoint()
+	if err != nil {
 		return nil, err
+	}
+	exported, _, _, err := importRemoteDatasetAt(app, dataset, pt.Cursor)
+	return exported, err
+}
+
+// importRemoteDatasetAt replaces the local dataset only if the store's change cursor still equals
+// baseCursor inside the same SQLite transaction (and refuses when App Lock pauses incoming sync),
+// keeping this device's OpenAI key and connection preferences. It returns the exact post-import
+// cursor and revision (advancing past our own device-local writes only when no outbound edit raced).
+func importRemoteDatasetAt(app *appstate.App, dataset []byte, baseCursor uint64) ([]byte, uint64, uint64, error) {
+	if lockIncomingPaused {
+		return nil, 0, 0, syncengine.ErrLocalWaiting
+	}
+	connection := uistate.LoadPrefs().Normalize()
+	// appstate.KeepOwn preserves this device's OpenAI key and connection prefs during import.
+	// captureUndoAuditBase skips only audit_log rows appended by captureIncrementalUndo for
+	// an earlier local-only settingsState write; any concurrent household edit still fails.
+	base, err := captureUndoAuditBase(app, baseCursor)
+	if err != nil {
+		return nil, 0, 0, err
+	}
+	after, rev, err := applyOthersChangesAt(app, func() (uint64, error) {
+		return app.ImportJSONWithBlobsAt(dataset, base)
+	})
+	if err != nil {
+		return nil, 0, 0, err
 	}
 	// A server dataset can contain older/default connection preferences. Keep
 	// this page bound to its authenticated server while importing display prefs;
@@ -57,28 +85,22 @@ func importRemoteDataset(app *appstate.App, dataset []byte) ([]byte, error) {
 	remote := prefs.Default()
 	if raw := uistate.SettingKVGet("cashflux:prefs"); raw != "" {
 		if err := json.Unmarshal([]byte(raw), &remote); err != nil {
-			return nil, fmt.Errorf("read imported preferences: %w", err)
+			return nil, 0, 0, fmt.Errorf("read imported preferences: %w", err)
 		}
 	}
 	remote.ServerURL, remote.ServerToken, remote.ServerCSRF = connection.ServerURL, connection.ServerToken, connection.ServerCSRF
 	remote.ServerMode, remote.ConnectionSegment, remote.BackendDisabled = connection.ServerMode, connection.ConnectionSegment, connection.BackendDisabled
 	remote.AIDisabled, remote.AIProxyDisabled = connection.AIDisabled, connection.AIProxyDisabled
 	if err := uistate.PersistPrefs(remote.Normalize()); err != nil {
-		return nil, fmt.Errorf("keep this device's server connection after import: %w", err)
+		return nil, 0, 0, fmt.Errorf("keep this device's server connection after import: %w", err)
 	}
-	if keep != "" {
-		s := app.Settings()
-		if strings.TrimSpace(s.OpenAIKey) == "" {
-			s.OpenAIKey = keep
-			if err := app.PutSettings(s); err != nil {
-				app.Log().Error("restoring on-device OpenAI key after remote import", "err", err)
-			}
-		}
-	}
+	// Advance past our own device-local preference restore only when no outbound edit raced.
+	after = app.AdvanceCursorPastLocalWrites(after)
 	// The server snapshot intentionally has no device connection fields. Export
 	// the imported store after restoring this browser's settings so the local
 	// checkpoint remains able to bootstrap its saved session on the next load.
-	return localDatasetExport(app)
+	exported, err := localDatasetExport(app)
+	return exported, after, rev, err
 }
 
 const syncMetaPrefix = "cashflux:sync-meta:"
@@ -175,6 +197,8 @@ type syncStatus struct {
 	State          string `json:"state"`
 	LegacyConflict bool   `json:"legacyConflict,omitempty"`
 	Pending        int    `json:"pending,omitempty"`
+	Arrived        int    `json:"arrived,omitempty"`
+	Replaced       int    `json:"replaced,omitempty"`
 	LastSyncedAt   string `json:"lastSyncedAt,omitempty"`
 	Message        string `json:"message,omitempty"`
 	// AuthFailed is true when the server explicitly rejected the current
@@ -1723,7 +1747,7 @@ func adoptRemoteWorkspaceIfUntouched(remote []backendrpc.Workspace) bool {
 }
 
 func pullActiveWorkspaceFromBackend(reloadOnApply bool) {
-	if hostedHydrationPullHeld() {
+	if lockIncomingPaused || hostedHydrationPullHeld() {
 		return
 	}
 	if hostedHydrationRequired() && mergingRemoteWorkspaces && !mergedRemoteWorkspaces {
@@ -1881,6 +1905,17 @@ func pullActiveWorkspaceFromBackend(reloadOnApply bool) {
 			markHostedHydrationReady()
 			return
 		}
+		// Capture the base cursor before ShouldApplyRemote / foreign-dataset checks so any edit
+		// made after the decision causes importRemoteDatasetAt to return store.ErrStaleCommit.
+		var (
+			baseCursor uint64
+			hasBase    bool
+		)
+		if app := appstate.Default; app != nil {
+			if pt, cErr := app.CursorPoint(); cErr == nil {
+				baseCursor, hasBase = pt.Cursor, true
+			}
+		}
 		meta := loadSyncMeta(w.ID)
 		localUpdatedAt, hasLocalMeta := parseSyncMetaTime(meta)
 		remoteUpdatedAt, err := time.Parse(time.RFC3339Nano, resp.Workspace.UpdatedAt)
@@ -1953,14 +1988,13 @@ func pullActiveWorkspaceFromBackend(reloadOnApply bool) {
 						setSyncStatus(syncStatus{State: "conflict", LegacyConflict: true, Pending: pendingSyncCount(), Message: uistate.T("sync.clientOwnerUnverified")})
 						return
 					}
-					revision := app.Rev()
-					local, compareErr := app.ExportJSONRedacted()
+					local, pt, compareErr := app.ExportRedactedWithCursor()
 					var matches bool
 					if compareErr == nil {
 						matches, compareErr = syncSnapshotsEquivalent(ctx, app, scope, local, dataset)
 					}
 					current, stillValid := currentV2Scope()
-					if compareErr == nil && (!stillValid || !current.Same(scope) || appstate.Default != app || app.Rev() != revision || tabSuperseded()) {
+					if compareErr == nil && (!stillValid || !current.Same(scope) || appstate.Default != app || app.CursorMoved(pt) || tabSuperseded()) {
 						compareErr = errors.New("client data changed while comparing copies; retry with the latest data")
 					}
 					if compareErr != nil {
@@ -2022,12 +2056,26 @@ func pullActiveWorkspaceFromBackend(reloadOnApply bool) {
 			markHostedHydrationError("CashFlux could not open its local data store.")
 			return
 		}
+		if lockIncomingPaused {
+			return
+		}
+		if !hasBase {
+			markHostedHydrationError("CashFlux could not read its local data store.")
+			return
+		}
 		syncApplyPaused = true
 		committedPushJob++
-		localDataset, err := importRemoteDataset(app, dataset)
+		localDataset, appliedCursor, appliedRev, err := importRemoteDatasetAt(app, dataset, baseCursor)
 		if err != nil {
 			syncApplyPaused = false
+			if errors.Is(err, syncengine.ErrLocalWaiting) {
+				return
+			}
 			logSyncError("backend sync import failed", err)
+			if errors.Is(err, store.ErrStaleCommit) {
+				setSyncStatus(syncStatus{State: "error", Message: uistate.T("sync.localChangedDuringLoad")})
+				return
+			}
 			markHostedHydrationError("CashFlux could not import your server data.")
 			return
 		}
@@ -2064,13 +2112,13 @@ func pullActiveWorkspaceFromBackend(reloadOnApply bool) {
 			if meta.LegacyPlaintext && !datasetEncryptionActive() {
 				done = markHostedLegacyProtection
 			}
-			saveSyncedDatasetThen(w.ID, localDataset, meta, done)
+			saveSyncedDatasetAtThen(w.ID, localDataset, meta, appliedCursor, appliedRev, true, func(bool) { done() })
 			return
 		}
 		// Live in-place apply: persist the dataset and sync metadata together,
 		// then bump data revision so all open views refresh smoothly without
 		// reloading the browser or discarding UI state.
-		saveSyncedDatasetThen(w.ID, localDataset, meta, func() {
+		saveSyncedDatasetAtThen(w.ID, localDataset, meta, appliedCursor, appliedRev, true, func(bool) {
 			uistate.BumpDataRevision()
 			requestV2Sync()
 		})
@@ -2143,10 +2191,30 @@ func syncMetaAfterAck(previous, next syncMeta) syncMeta {
 }
 
 // saveSyncedDatasetThen persists a pulled dataset and the metadata that proves
-// where it came from before continuing. They must survive or fail as a reload
-// boundary together: a dataset without its server timestamp/hash is treated as
-// unsynced local work and correctly protected from later remote overwrites.
+// where it came from before continuing. It captures the cursor and revision
+// belonging to the data before starting the asynchronous write.
 func saveSyncedDatasetThen(workspaceID string, dataset []byte, meta syncMeta, done func()) {
+	var (
+		pt        appstate.CursorPoint
+		hasCursor bool
+	)
+	if app := appstate.Default; app != nil {
+		if cur, err := app.CursorPoint(); err == nil {
+			pt, hasCursor = cur, true
+		}
+	}
+	saveSyncedDatasetAtThen(workspaceID, dataset, meta, pt.Cursor, pt.Rev, hasCursor, func(bool) {
+		if done != nil {
+			done()
+		}
+	})
+}
+
+// saveSyncedDatasetAtThen persists dataset and meta using the cursor and revision captured before
+// the write, never reading ChangeCursor inside the async callback. Any local edit made while the
+// save ran is included in unsent in the same transaction when possible, stays strictly above
+// hydratedRecordCursor, and is reported via done(localChanged) so callers do not reload over it.
+func saveSyncedDatasetAtThen(workspaceID string, dataset []byte, meta syncMeta, appliedCursor, appliedRev uint64, hasCursor bool, done func(localChanged bool)) {
 	app := appstate.Default
 	data, err := json.Marshal(meta)
 	if err != nil {
@@ -2184,50 +2252,88 @@ func saveSyncedDatasetThen(workspaceID string, dataset []byte, meta syncMeta, do
 		}
 		ownerRaw = string(encoded)
 	}
-	old := changeRecords(workspaceID)
 	var attempt func(string, int)
 	attempt = func(generation string, retries int) {
-		updates := map[string]string{datasetStoreKey: string(payload), syncMetaKey(workspaceID): string(data)}
-		if ownerRaw != "" {
-			updates[datasetOwnerKey] = ownerRaw
-		}
-		for _, key := range old {
-			updates[key] = ""
-		}
-		values, expected := prepareWorkspaceCommit(updates, generation)
-		browserstore.SetSecureBatch(values, expected, func(err error) {
-			if err != nil {
-				// An autosave already in flight when the pull began may own the
-				// generation that won this CAS. Retry only when this same page
-				// adopted that generation; a different tab's write stays foreign.
-				if errors.Is(err, atrest.ErrRecordChanged) && retries < 3 && appstate.Default == app && activeWorkspaceID() == workspaceID && signedInUserID() == meta.Owner && datasetMyGen != generation && datasetMyGen == readDatasetGen() {
+		go func() {
+			_, chainKeys, chainExpected, snapErr := verifiedChainForReplacement(generation, workspaceID)
+			if snapErr != nil {
+				if errors.Is(snapErr, atrest.ErrRecordChanged) && retries < 3 && appstate.Default == app && activeWorkspaceID() == workspaceID && signedInUserID() == meta.Owner && datasetMyGen != generation && datasetMyGen == readDatasetGen() {
 					attempt(datasetMyGen, retries+1)
 					return
 				}
 				syncApplyPaused = false
-				logSyncError("backend sync local replacement failed", err)
+				logSyncError("backend sync local replacement failed", snapErr)
 				message := uistate.T("sync.localReplacementFailed")
 				setSyncStatus(syncStatus{State: "error", Message: message})
 				markHostedHydrationError(message)
 				return
 			}
-			datasetMyGen = values[datasetGenKey]
-			hadLocalDataset = true
-			if appstate.Default == app && activeWorkspaceID() == workspaceID {
-				hydratedRecordApp = app
-				hydratedRecordCursor, _ = app.Store().ChangeCursor()
-				hydratedRecordRevision = app.Rev()
-				if ownerRaw != "" {
-					lastAcceptedOwnerClaim = acceptedOwnerClaim{app: app, workspace: workspaceID, value: ownerRaw}
+			updates := map[string]string{datasetStoreKey: string(payload), syncMetaKey(workspaceID): string(data)}
+			if ownerRaw != "" {
+				updates[datasetOwnerKey] = ownerRaw
+			}
+			var release func()
+			if hasCursor && appstate.Default == app && activeWorkspaceID() == workspaceID {
+				if outbound, whole := app.OutboundChangesSince(appliedCursor); whole || len(outbound) > 0 {
+					var kept bool
+					release, kept = keepUnsent(workspaceID, ownerRaw, updates, outbound, whole)
+					if !kept {
+						syncApplyPaused = false
+						message := uistate.T("sync.localReplacementFailed")
+						setSyncStatus(syncStatus{State: "error", Message: message})
+						markHostedHydrationError(message)
+						return
+					}
 				}
 			}
-			syncApplyPaused = false
-			noteSyncActivity()
-			setSyncStatus(syncStatus{State: "synced", Pending: pendingSyncCount(), LastSyncedAt: time.Now().UTC().Format(time.RFC3339Nano)})
-			if done != nil {
-				done()
-			}
-		})
+			values, expected := prepareWorkspaceCommit(updates, generation)
+			applyVerifiedChainTombstones(values, expected, chainKeys, chainExpected)
+			browserstore.SetSecureBatch(values, expected, func(err error) {
+				if release != nil {
+					release()
+				}
+				if err != nil {
+					// An autosave already in flight when the pull began may own the
+					// generation that won this CAS. Retry only when this same page
+					// adopted that generation; a different tab's write stays foreign.
+					if errors.Is(err, atrest.ErrRecordChanged) && retries < 3 && appstate.Default == app && activeWorkspaceID() == workspaceID && signedInUserID() == meta.Owner && datasetMyGen != generation && datasetMyGen == readDatasetGen() {
+						attempt(datasetMyGen, retries+1)
+						return
+					}
+					syncApplyPaused = false
+					logSyncError("backend sync local replacement failed", err)
+					message := uistate.T("sync.localReplacementFailed")
+					setSyncStatus(syncStatus{State: "error", Message: message})
+					markHostedHydrationError(message)
+					return
+				}
+				datasetMyGen = values[datasetGenKey]
+				hadLocalDataset = true
+				localChanged := !hasCursor
+				if appstate.Default == app && activeWorkspaceID() == workspaceID {
+					if hasCursor {
+						hydratedRecordApp = app
+						hydratedRecordCursor = appliedCursor
+						hydratedRecordRevision = appliedRev
+						appliedRecords.app, appliedRecords.generation, appliedRecords.cursor = app, values[datasetGenKey], appliedCursor
+						if app.CursorMoved(appstate.CursorPoint{Cursor: appliedCursor, Rev: appliedRev}) {
+							localChanged = true
+						}
+					}
+					if ownerRaw != "" {
+						lastAcceptedOwnerClaim = acceptedOwnerClaim{app: app, workspace: workspaceID, value: ownerRaw}
+					}
+				}
+				syncApplyPaused = false
+				noteSyncActivity()
+				if !localChanged {
+					setSyncStatus(syncStatus{State: "synced", Pending: pendingSyncCount(), LastSyncedAt: time.Now().UTC().Format(time.RFC3339Nano)})
+				}
+				if done != nil {
+					done(localChanged)
+				}
+			})
+		}()
 	}
 	attempt(datasetMyGen, 0)
 }
@@ -2443,15 +2549,42 @@ func queueConflictBackupAtCurrentVersion(pr prefs.Prefs, workspaceID string, ite
 }
 
 func refreshConflictBackupFromLive(app *appstate.App, item queuedSyncMutation) (queuedSyncMutation, error) {
+	item, _, err := refreshConflictBackupFromLiveWithCursor(app, item)
+	return item, err
+}
+
+func refreshConflictBackupFromLiveWithCursor(app *appstate.App, item queuedSyncMutation) (queuedSyncMutation, uint64, error) {
 	if app == nil {
-		return item, errors.New("current client data is unavailable")
+		return item, 0, errors.New("current client data is unavailable")
 	}
-	local, err := app.ExportJSONRedacted()
+	local, pt, err := app.ExportRedactedWithCursor()
 	if err != nil {
-		return item, fmt.Errorf("read current client copy: %w", err)
+		return item, 0, fmt.Errorf("read current client copy: %w", err)
 	}
 	item.Dataset, item.Hash = string(local), datasetHash(local)
-	return item, nil
+	return item, pt.Cursor, nil
+}
+
+// preserveLiveCopyForResolve exports the live local copy into the workspace conflict backup and
+// returns the pre-export cursor so importRemoteDatasetAt refuses to replace any edit made after
+// the backup copy was taken.
+func preserveLiveCopyForResolve(app *appstate.App, workspaceID, workspaceName, owner string) (uint64, error) {
+	item, ok := loadConflictBackup(workspaceID)
+	if !ok {
+		item = queuedSyncMutation{
+			UserID:          owner,
+			WorkspaceID:     workspaceID,
+			Name:            workspaceName,
+			DeviceID:        syncDeviceID(),
+			ClientUpdatedAt: time.Now().UTC().Format(time.RFC3339Nano),
+		}
+	}
+	item, cursor, err := refreshConflictBackupFromLiveWithCursor(app, item)
+	if err != nil {
+		return 0, err
+	}
+	saveConflictBackup(item)
+	return cursor, nil
 }
 
 // resolveConflictUseServer pulls the current server snapshot, applies it
@@ -2459,6 +2592,9 @@ func refreshConflictBackupFromLive(app *appstate.App, item queuedSyncMutation) (
 // import — so the stash is never lost due to a mid-operation failure. Called by
 // SyncConflictHost's "Use server version" action. (C309 / #464)
 func resolveConflictUseServer() {
+	if lockIncomingPaused {
+		return
+	}
 	if resolveV2ConflictUseServer() {
 		return
 	}
@@ -2548,11 +2684,29 @@ func resolveConflictUseServer() {
 			setSyncStatus(syncStatus{State: "conflict"})
 			return
 		}
+		if lockIncomingPaused {
+			return
+		}
+		// Export the live local copy into the conflict backup and capture its base cursor BEFORE
+		// importing the server copy. If any edit lands after export, ImportJSONWithBlobsAt rejects
+		// with store.ErrStaleCommit and leaves the backup and live household untouched.
+		baseCursor, bErr := preserveLiveCopyForResolve(app, wID, w.Name, requestedOwner)
+		if bErr != nil {
+			setSyncStatus(syncStatus{State: "conflict", Message: customSyncErrorMessage(bErr, "import failed")})
+			return
+		}
 		syncApplyPaused = true
 		committedPushJob++
-		localDataset, err := importRemoteDataset(app, dataset)
+		localDataset, appliedCursor, appliedRev, err := importRemoteDatasetAt(app, dataset, baseCursor)
 		if err != nil {
 			syncApplyPaused = false
+			if errors.Is(err, syncengine.ErrLocalWaiting) {
+				return
+			}
+			if errors.Is(err, store.ErrStaleCommit) {
+				setSyncStatus(syncStatus{State: "conflict", Message: uistate.T("sync.localChangedDuringLoad")})
+				return
+			}
 			setSyncStatus(syncStatus{State: "conflict", Message: customSyncErrorMessage(err, "import failed"), AuthFailed: isAuthError(err)})
 			logSyncError("conflict resolve-server import failed", err)
 			return
@@ -2575,8 +2729,13 @@ func resolveConflictUseServer() {
 		}
 		// Retain the recovery copy and the old generation until the replacement
 		// is durable; an in-memory import alone cannot acknowledge resolution.
-		saveSyncedDatasetThen(wID, localDataset, meta, func() {
+		saveSyncedDatasetAtThen(wID, localDataset, meta, appliedCursor, appliedRev, true, func(localChanged bool) {
 			clearConflictBackup(wID)
+			if localChanged {
+				uistate.PostNotice(uistate.T("sync.keptOpenToSaveLocalEdit"), true)
+				uistate.BumpDataRevision()
+				return
+			}
 			uistate.PostNotice(uistate.T("sync.conflictResolvedUseServer"), false)
 			reloadPage()
 		})

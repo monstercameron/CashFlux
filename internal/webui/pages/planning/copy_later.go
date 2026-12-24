@@ -116,6 +116,8 @@ var laterCopy = map[string]string{
 	"web.planning.old.range":           "If you stop working in {year}, you would have about {low} to {amount} in today's money.",
 	"web.planning.old.then.range":      "You would have about {low} to {amount} then, in today's money, and spend {spending} a year.",
 	"web.planning.old.between":         "Nobody knows how savings grow. This is between {low} and {percent} a year.",
+	"web.planning.old.likely":          "Likely range",
+	"web.planning.old.likely.note":     "The shaded area is a likely range from the simulated futures (10 of 100 end below, 10 above), not a promise.",
 	"web.planning.old.empty":           "Say when you want to stop working, and the years appear here.",
 	"web.planning.old.inflation":       "Prices rise each year by",
 	"web.planning.old.inflationHelp":   "Year ahead uses this too.",

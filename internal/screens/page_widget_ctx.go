@@ -5,6 +5,7 @@
 package screens
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"time"
@@ -95,15 +96,18 @@ func componentRoute(id string) string {
 	}
 }
 
+var errCustomPageAccountDeleted = errors.New("custom page: account deleted")
+
 // buildCustomPageRenderCtx reads what a standard tile on a custom page shows, honoring the tile's own
 // account (_account) and period (_period).
 func buildCustomPageRenderCtx(ctx pageCtx, tileID string, cfg widgetcfg.Config, colSpan, rowSpan int) (widgetrender.RenderCtx, error) {
 	start, end, label := widgetdata.ResolvePeriod(time.Now(), ctx.Start, ctx.End, ctx.PeriodLabel, cfg[widgetdata.PeriodOverrideKey])
 	var accounts scope.ReportScope
 	if id := strings.TrimSpace(cfg[widgetdata.AccountScopeKey]); id != "" {
-		if slices.ContainsFunc(ctx.App.Accounts(), func(a domain.Account) bool { return a.ID == id }) {
-			accounts.AccountIDs = []string{id}
+		if !slices.ContainsFunc(ctx.App.Accounts(), func(a domain.Account) bool { return a.ID == id }) {
+			return widgetrender.RenderCtx{}, errCustomPageAccountDeleted
 		}
+		accounts.AccountIDs = []string{id}
 	}
 	page, err := readDashboard(ctx.App, dashboardView(start, end, accounts, map[string]widgetcfg.Config{tileID: cfg}))
 	if err != nil {
@@ -127,6 +131,9 @@ func renderLiveComponent(w domain.PageWidget, ctx pageCtx, colSpan, rowSpan int)
 		spec.Title = w.Title
 	}
 	rctx, err := buildCustomPageRenderCtx(ctx, compID, w.Config, colSpan, rowSpan)
+	if errors.Is(err, errCustomPageAccountDeleted) {
+		return P(css.Class("empty"), uistate.T("pages.accountDeleted"))
+	}
 	if err != nil {
 		return dashboardProblem(err)
 	}

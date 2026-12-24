@@ -126,18 +126,35 @@ func Reconcile(items []Item, delivered notify.DeliveredLog, found Found, enabled
 // Trim keeps the most severe and then the newest alerts about things that happened when there are more
 // than Limit. The others say what is so now and go by themselves, so none of them may be missing.
 func Trim(items []Item) []Item {
-	ranked := slices.DeleteFunc(slices.Clone(items), func(i Item) bool { return known(i.Rule()) && !notify.Lasting(i.Rule()) })
-	if len(ranked) <= Limit {
+	count := 0
+	for _, i := range items {
+		if rule := i.Rule(); !known(rule) || notify.Lasting(rule) {
+			count++
+		}
+	}
+	if count <= Limit {
 		return items
+	}
+	ranked := make([]Item, 0, count)
+	for _, i := range items {
+		if rule := i.Rule(); !known(rule) || notify.Lasting(rule) {
+			ranked = append(ranked, i)
+		}
 	}
 	slices.SortStableFunc(ranked, func(a, b Item) int {
 		return cmp.Or(cmp.Compare(Rank(b.Severity), Rank(a.Severity)), cmp.Compare(b.At, a.At))
 	})
-	drop := make(map[string]bool)
+	drop := make(map[string]bool, len(ranked)-Limit)
 	for _, item := range ranked[Limit:] {
 		drop[item.ID] = true
 	}
-	return slices.DeleteFunc(slices.Clone(items), func(i Item) bool { return drop[i.ID] })
+	out := make([]Item, 0, len(items)-len(drop))
+	for _, i := range items {
+		if !drop[i.ID] {
+			out = append(out, i)
+		}
+	}
+	return out
 }
 
 // NewestFirst orders alerts by when they were raised.
@@ -194,8 +211,19 @@ func follow(item *Item, c notify.Candidate, now time.Time) bool {
 }
 
 func known(ruleID string) bool {
-	if ruleID == notify.RuleMissingRate {
+	switch ruleID {
+	case notify.RuleMissingRate,
+		notify.RuleBillDue,
+		notify.RuleBudget,
+		notify.RuleStale,
+		notify.RuleDigest,
+		notify.RuleBackup,
+		notify.RuleLarge,
+		notify.RuleLowBalance,
+		notify.RulePaycheck,
+		notify.RuleUnusual,
+		notify.RuleTaskReminder:
 		return true
 	}
-	return slices.ContainsFunc(notify.DefaultRules(), func(r notify.Rule) bool { return r.ID == ruleID })
+	return false
 }

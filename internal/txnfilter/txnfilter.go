@@ -16,6 +16,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/lookback"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -155,6 +156,9 @@ type Criteria struct {
 	// Uncategorized, when true, keeps only non-transfer transactions with no
 	// category — the "needs categorizing" quick-filter preset (TXC-3).
 	Uncategorized bool `json:"uncategorized,omitempty"`
+	// ChargesOnly, when true, keeps only countable expense transactions that
+	// lookback.ChargeOf classifies as a bank/card fee or interest charge.
+	ChargesOnly bool `json:"chargesOnly,omitempty"`
 	// HideAdjustments visually excludes balance adjustments and reconciliation
 	// checkpoints from the ledger/calendar view without modifying underlying balances.
 	HideAdjustments bool `json:"hideAdjustments,omitempty"`
@@ -373,8 +377,10 @@ const (
 	FieldAmountMin FilterField = "amountMin"
 	// FieldUncategorized is the "no category yet" quick filter (TXC-3).
 	FieldUncategorized FilterField = "uncategorized"
-	FieldAmountMax     FilterField = "amountMax"
-	FieldCustom        FilterField = "custom"
+	// FieldChargesOnly restricts to bank/card fee and interest expenses.
+	FieldChargesOnly FilterField = "charges"
+	FieldAmountMax   FilterField = "amountMax"
+	FieldCustom      FilterField = "custom"
 )
 
 // ActiveFilter describes one engaged criterion. PageFilters returns these for
@@ -414,6 +420,9 @@ func (c Criteria) PageFilters() []ActiveFilter {
 	}
 	if c.Uncategorized {
 		out = append(out, ActiveFilter{Field: FieldUncategorized, Value: "1"})
+	}
+	if c.ChargesOnly {
+		out = append(out, ActiveFilter{Field: FieldChargesOnly, Value: "1"})
 	}
 	if c.CustomKey != "" && c.CustomVal != "" {
 		out = append(out, ActiveFilter{Field: FieldCustom, Value: c.CustomVal})
@@ -488,6 +497,8 @@ func (c Criteria) Without(f FilterField) Criteria {
 		c.Flow = ""
 	case FieldUncategorized:
 		c.Uncategorized = false
+	case FieldChargesOnly:
+		c.ChargesOnly = false
 	case FieldCustom:
 		c.CustomKey, c.CustomVal = "", ""
 	}
@@ -796,6 +807,10 @@ func SortWithLabels(txns []domain.Transaction, c Criteria, labels Labels) []doma
 
 func sortSliceWithLabels(out []domain.Transaction, c Criteria, labels Labels) []domain.Transaction {
 	asc := c.Dir == Asc
+	if c.Sort == "amount" {
+		sortByAmountInBase(out, asc, labels)
+		return out
+	}
 	sort.SliceStable(out, func(i, j int) bool {
 		if emptySortValue(out[i], c.Sort) != emptySortValue(out[j], c.Sort) {
 			return !emptySortValue(out[i], c.Sort)
@@ -809,6 +824,63 @@ func sortSliceWithLabels(out []domain.Transaction, c Criteria, labels Labels) []
 		return out[i].ID < out[j].ID
 	})
 	return out
+}
+
+// sortByAmountInBase orders transactions by their displayed amount converted to
+// the household's base currency. Conversion runs once per row; rows without an
+// exchange rate always sort last regardless of direction (#558).
+func sortByAmountInBase(out []domain.Transaction, asc bool, labels Labels) {
+	if len(out) < 2 {
+		return
+	}
+	base := effectiveBaseCurrency(labels.BaseCurrency)
+	singleCurrency := true
+	firstCur := strings.ToUpper(strings.TrimSpace(out[0].Amount.Currency))
+	if labels.ToBase == nil {
+		for _, t := range out[1:] {
+			if strings.ToUpper(strings.TrimSpace(t.Amount.Currency)) != firstCur {
+				singleCurrency = false
+				break
+			}
+		}
+	}
+	type rankedRow struct {
+		txn   domain.Transaction
+		value int64
+		known bool
+	}
+	ranked := make([]rankedRow, len(out))
+	for i, t := range out {
+		raw := displayedAmount(t)
+		cur := strings.ToUpper(strings.TrimSpace(t.Amount.Currency))
+		r := rankedRow{txn: t}
+		switch {
+		case cur == "" || cur == base || (labels.ToBase == nil && singleCurrency):
+			r.value, r.known = raw, true
+		case labels.ToBase != nil:
+			converted, err := labels.ToBase(money.New(raw, cur))
+			if err == nil && (converted.Currency == "" || strings.ToUpper(converted.Currency) == base) {
+				r.value, r.known = converted.Amount, true
+			}
+		}
+		ranked[i] = r
+	}
+	sort.SliceStable(ranked, func(i, j int) bool {
+		a, b := ranked[i], ranked[j]
+		if a.known != b.known {
+			return a.known
+		}
+		if a.known && a.value != b.value {
+			if asc {
+				return a.value < b.value
+			}
+			return a.value > b.value
+		}
+		return a.txn.ID < b.txn.ID
+	})
+	for i, r := range ranked {
+		out[i] = r.txn
+	}
 }
 
 // ApplyWithLabelsChecked applies the filter and returns every amount-conversion
@@ -924,6 +996,9 @@ func (f compiledCriteria) matches(t domain.Transaction) bool {
 		return false
 	}
 	if c.Uncategorized && (!hasUncategorizedCategory(t) || t.IsTransfer() || !t.CountsInReports()) {
+		return false
+	}
+	if c.ChargesOnly && (!t.IsExpense() || !t.CountsInReports() || lookback.ChargeOf(t.Desc, t.Payee, labels.Category[t.CategoryID]) == lookback.NoCharge) {
 		return false
 	}
 	if (c.Members != "" || c.Member != "") && !f.matchesMembers(t) {

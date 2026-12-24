@@ -44,22 +44,57 @@ func Orphans(all []domain.Transaction, sides Sides, accounts []domain.Account) m
 // amounts can belong together, so each amount is looked at by itself.
 func FindUnlinked(all []domain.Transaction, sides Sides, accounts []domain.Account) Unlinked {
 	out := Unlinked{Orphans: map[string]bool{}, Maybe: map[string]domain.Transaction{}}
-	same := map[money.Money][]domain.Transaction{}
-	for _, t := range all {
+	same := map[money.Money][]int{}
+	for i := range all {
+		t := &all[i]
 		if t.IsBalanceCheckpoint() || t.Amount.IsZero() {
 			continue
 		}
 		if _, linked := sides.Of(t.ID); !linked {
 			size := t.Amount.Abs()
-			same[size] = append(same[size], t)
+			same[size] = append(same[size], i)
 		}
 	}
-	for _, rows := range same {
-		if len(rows) == 1 {
-			if rows[0].IsTransfer() {
-				out.Orphans[rows[0].ID] = true
+	for _, idxs := range same {
+		if len(idxs) == 1 {
+			if all[idxs[0]].IsTransfer() {
+				out.Orphans[all[idxs[0]].ID] = true
 			}
 			continue
+		}
+		// Quick reject buckets that cannot form any pair: all rows on one account,
+		// or no flagged transfer and all rows moving the same direction.
+		firstAcc := all[idxs[0]].AccountID
+		firstIn := isIncoming(all[idxs[0]], accounts)
+		hasTransfer, multiAcc, bothDirs := all[idxs[0]].IsTransfer(), false, false
+		for _, idx := range idxs[1:] {
+			t := &all[idx]
+			if t.IsTransfer() {
+				hasTransfer = true
+			}
+			if t.AccountID != firstAcc {
+				multiAcc = true
+			}
+			if isIncoming(*t, accounts) != firstIn {
+				bothDirs = true
+			}
+			if multiAcc && (hasTransfer || bothDirs) {
+				break
+			}
+		}
+		if !multiAcc || (!hasTransfer && !bothDirs) {
+			if hasTransfer {
+				for _, idx := range idxs {
+					if all[idx].IsTransfer() {
+						out.Orphans[all[idx].ID] = true
+					}
+				}
+			}
+			continue
+		}
+		rows := make([]domain.Transaction, len(idxs))
+		for i, idx := range idxs {
+			rows[i] = all[idx]
 		}
 		report := Build(rows, accounts)
 		for _, item := range report.Items {

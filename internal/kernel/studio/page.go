@@ -178,7 +178,12 @@ func (s Shown) wrong() *Trouble {
 }
 
 func (s service) Tile(ctx context.Context, tileID string, view View) (Shown, error) {
-	return ask(ctx, s, view.MemberID, func(m *moment) (Shown, error) {
+	now := s.k.Now()
+	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Shown, error) {
+		m, err := readTile(r, now, view.MemberID, tileID)
+		if err != nil {
+			return Shown{}, err
+		}
 		if unread, ok := m.made.UnreadTile(tileID); ok {
 			return Shown{ID: unread.ID, Title: unread.Title, Width: Half, Today: m.today, Trouble: damaged(unread)}, nil
 		}

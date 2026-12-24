@@ -122,3 +122,49 @@ func TestActivitySurfacesSectionFXFailures(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestActivityComparablePartialWindowAndFirstTxn(t *testing.T) {
+	accounts := []domain.Account{{ID: "cash", Currency: "USD", Type: domain.TypeChecking}}
+	txns := []domain.Transaction{
+		// Prior year: $600/mo in Oct, Nov, and Dec 2025 ($1,800 full; $1,626 through Dec 22).
+		{ID: "p-oct", AccountID: "cash", Date: time.Date(2025, 10, 10, 0, 0, 0, 0, time.UTC), CategoryID: "gro", Amount: money.New(-60000, "USD")},
+		{ID: "p-nov", AccountID: "cash", Date: time.Date(2025, 11, 10, 0, 0, 0, 0, time.UTC), CategoryID: "gro", Amount: money.New(-60000, "USD")},
+		{ID: "p-dec-early", AccountID: "cash", Date: time.Date(2025, 12, 10, 0, 0, 0, 0, time.UTC), CategoryID: "gro", Amount: money.New(-42600, "USD")},
+		{ID: "p-dec-late", AccountID: "cash", Date: time.Date(2025, 12, 28, 0, 0, 0, 0, time.UTC), CategoryID: "gro", Amount: money.New(-17400, "USD")},
+		// Current year: $700/mo in Oct, Nov, and $497 through Dec 22 ($1,897 so far).
+		{ID: "c-oct", AccountID: "cash", Date: time.Date(2026, 10, 10, 0, 0, 0, 0, time.UTC), CategoryID: "gro", Amount: money.New(-70000, "USD")},
+		{ID: "c-nov", AccountID: "cash", Date: time.Date(2026, 11, 10, 0, 0, 0, 0, time.UTC), CategoryID: "gro", Amount: money.New(-70000, "USD")},
+		{ID: "c-dec", AccountID: "cash", Date: time.Date(2026, 12, 10, 0, 0, 0, 0, time.UTC), CategoryID: "gro", Amount: money.New(-49700, "USD")},
+	}
+	bounds := []time.Time{
+		time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC),
+		time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC),
+		time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC),
+		time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC),
+	}
+	rates := currency.Rates{Base: "USD"}
+	series := BuildSeries(accounts, txns, txns, scope.ReportScope{}, bounds, rates)
+	in := ActivityInput{
+		Series:             series,
+		Bounds:             bounds,
+		PriorStart:         time.Date(2025, 10, 1, 0, 0, 0, 0, time.UTC),
+		PriorEnd:           time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
+		MatchElapsedDays:   true,
+		FirstTxn:           time.Date(2026, 10, 10, 0, 0, 0, 0, time.UTC),
+		SkipBeforeFirstTxn: true,
+		Rates:              rates,
+		HouseholdAccounts:  accounts,
+		Now:                time.Date(2026, 12, 22, 0, 0, 0, 0, time.UTC),
+	}
+	got, err := BuildActivity(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Spending) != 1 || got.Spending[0].Prior != 162600 || got.Spending[0].Amount != 189700 {
+		t.Fatalf("comparable spending = %+v, want Amount=189700 Prior=162600", got.Spending)
+	}
+	// Days from Oct 10..Dec 22 inclusive = 22+30+22 = 74 days; 3 spend days -> 71 no-spend days (NOT 80).
+	if got.NoSpendDays != 71 {
+		t.Fatalf("NoSpendDays = %d, want 71", got.NoSpendDays)
+	}
+}

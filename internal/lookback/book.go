@@ -52,6 +52,9 @@ type Asked struct {
 	// Line reports whether a line of a transaction is wanted, for example because it belongs to one
 	// person. Nil means every line.
 	Line func(domain.Transaction, counted.Line) bool
+	// From and To, when both are set, limit the returned entries to [From, To] inclusive while
+	// still building the refund/link counter over all transactions.
+	From, To time.Time
 }
 
 // Book holds the transactions that were asked for, oldest first, each with what it counts for.
@@ -105,11 +108,23 @@ func byDay(all []domain.Transaction, asked Asked) []int {
 		day time.Time
 		at  int
 	}
-	var places []place
+	hasRange := !asked.From.IsZero() && !asked.To.IsZero()
+	var from, to time.Time
+	capHint := len(all)
+	if hasRange {
+		from, to = dateutil.CalendarDayUTC(asked.From), dateutil.CalendarDayUTC(asked.To)
+		capHint = 0
+	}
+	places := make([]place, 0, capHint)
 	for i := range all {
-		if asked.Account == nil || asked.Account(all[i].AccountID) {
-			places = append(places, place{dateutil.CalendarDayUTC(all[i].Date), i})
+		if asked.Account != nil && !asked.Account(all[i].AccountID) {
+			continue
 		}
+		day := dateutil.CalendarDayUTC(all[i].Date)
+		if hasRange && (day.Before(from) || day.After(to)) {
+			continue
+		}
+		places = append(places, place{day, i})
 	}
 	slices.SortFunc(places, func(a, b place) int { return cmp.Or(a.day.Compare(b.day), cmp.Compare(a.at, b.at)) })
 	out := make([]int, len(places))
@@ -140,6 +155,23 @@ func (b *Book) days(p Period) []Entry {
 	return b.entries[from:max(from, to)]
 }
 
+// Visit calls fn for every entry that counts on one side in p, oldest first, without allocating a
+// slice copy. Nothing dated after today counts, nor does a purchase that came back in full.
+func (b *Book) Visit(p Period, side Side, fn func(Entry) error) error {
+	kind := counted.Spent
+	if side == In {
+		kind = counted.Income
+	}
+	for _, entry := range b.days(p.Until(b.today)) {
+		if entry.Kind == kind && (!entry.Own.IsZero() || !entry.Value.IsZero()) {
+			if err := fn(entry); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 // Entries returns what counts on one side in p, oldest first. Nothing dated after today counts, nor
 // does a purchase that came back in full.
 func (b *Book) Entries(p Period, side Side) []Entry {
@@ -147,13 +179,28 @@ func (b *Book) Entries(p Period, side Side) []Entry {
 	if side == In {
 		kind = counted.Income
 	}
-	var out []Entry
-	for _, entry := range b.days(p.Until(b.today)) {
+	days := b.days(p.Until(b.today))
+	n := 0
+	for _, entry := range days {
+		if entry.Kind == kind && (!entry.Own.IsZero() || !entry.Value.IsZero()) {
+			n++
+		}
+	}
+	if n == 0 {
+		return nil
+	}
+	out := make([]Entry, 0, n)
+	for _, entry := range days {
 		if entry.Kind == kind && (!entry.Own.IsZero() || !entry.Value.IsZero()) {
 			out = append(out, entry)
 		}
 	}
 	return out
+}
+
+// ForEach visits what counts on one side in p, oldest first, without allocating a slice of entries.
+func (b *Book) ForEach(p Period, side Side, fn func(Entry) error) error {
+	return b.Visit(p, side, fn)
 }
 
 // Sum is a total in the household's currency.
@@ -171,16 +218,51 @@ type Flow struct {
 	In, Out, Kept Sum
 }
 
-// Flow adds up p.
+// Flow adds up p in a single pass over its entries without allocating intermediate slices.
 func (b *Book) Flow(p Period) (Flow, error) {
-	var out Flow
+	out := Flow{
+		In:   Sum{Amount: money.Zero(b.base)},
+		Out:  Sum{Amount: money.Zero(b.base)},
+		Kept: Sum{Amount: money.Zero(b.base)},
+	}
+	var inNoRate, outNoRate map[string]bool
+	for _, entry := range b.days(p.Until(b.today)) {
+		if entry.Own.IsZero() && entry.Value.IsZero() {
+			continue
+		}
+		var sum *Sum
+		var without *map[string]bool
+		switch entry.Kind {
+		case counted.Income:
+			sum, without = &out.In, &inNoRate
+		case counted.Spent:
+			sum, without = &out.Out, &outNoRate
+		default:
+			continue
+		}
+		sum.Count++
+		if entry.NoRate {
+			if *without == nil {
+				*without = map[string]bool{}
+			}
+			(*without)[entry.Own.Currency] = true
+			continue
+		}
+		amount, err := entry.Amount()
+		if err == nil {
+			sum.Amount, err = sum.Amount.Add(amount)
+		}
+		if err != nil {
+			return Flow{}, fmt.Errorf("lookback: total: %w", err)
+		}
+	}
+	if len(inNoRate) > 0 {
+		out.In.NoRate = slices.Sorted(maps.Keys(inNoRate))
+	}
+	if len(outNoRate) > 0 {
+		out.Out.NoRate = slices.Sorted(maps.Keys(outNoRate))
+	}
 	var err error
-	if out.In, err = b.sum(b.Entries(p, In)); err != nil {
-		return Flow{}, err
-	}
-	if out.Out, err = b.sum(b.Entries(p, Out)); err != nil {
-		return Flow{}, err
-	}
 	if out.Kept.Amount, err = out.In.Amount.Sub(out.Out.Amount); err != nil {
 		return Flow{}, fmt.Errorf("lookback: kept: %w", err)
 	}

@@ -24,6 +24,8 @@ var addCopy = i18n.Catalog{
 		"web.documents.help":         "Where do I get such a file?",
 		"web.documents.help.text":    "Sign in to your bank, open the account and look for \"Download\" or \"Export\". OFX or QFX is best, then CSV, then PDF.",
 		"web.documents.reading":      "Reading {file}",
+		"web.documents.reading.of":   "Reading {number} of {total}: {file}",
+		"web.documents.cancel":       "Cancel",
 		"web.documents.again":        "This file was imported {day}. Nothing was added again.",
 
 		"web.documents.send":                 "Before this is sent",
@@ -62,8 +64,12 @@ var addCopy = i18n.Catalog{
 
 		"web.documents.bad.kind":      "{file} is not a kind of file we can read.",
 		"web.documents.bad.damaged":   "{file} is damaged.",
+		"web.documents.bad.corrupt":   "Files shared to CashFlux could not be read and were removed from this device. Share them again if you still need them.",
+		"web.documents.bad.expired":   "Shared files are removed after 7 days. {file} waited too long and was removed from this device.",
+		"web.documents.bad.viewer":    "Shared files were not added because you can only look at this page, not change it. They were removed from this device.",
 		"web.documents.bad.locked":    "{file} is protected by a password. Save it without one and try again.",
 		"web.documents.bad.size":      "{file} is larger than {limit}.",
+		"web.documents.bad.room":      "There is not enough room on this device to keep {file}.",
 		"web.documents.bad.many":      "Choose at most {limit} files at a time.",
 		"web.documents.bad.lines":     "{file} has more than {limit} lines. Download a shorter time.",
 		"web.documents.bad.empty":     "There is nothing in {file}.",

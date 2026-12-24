@@ -28,6 +28,13 @@ type TrailEntry struct {
 	// Print is importtrail.Print of the transaction as it was booked (after same-command workflows).
 	// Empty on trails written before prints were recorded.
 	Print string `json:"print,omitempty"`
+	// LinkedBefore keeps the full pre-link transaction when an imported transfer linked an
+	// existing counterpart payment, so taking the import back restores it exactly if unchanged (#617).
+	LinkedBefore *domain.Transaction `json:"linkedBefore,omitempty"`
+	// LinkedPrint is importtrail.Print of the linked payment immediately after linking (#617).
+	LinkedPrint string `json:"linkedPrint,omitempty"`
+	// LinkedGroup is the TransferGroupID assigned when linking, so partial edits keep both legs (#617).
+	LinkedGroup string `json:"linkedGroup,omitempty"`
 	// Now is the transaction that ID was merged into, or empty. It is not kept: merging says so itself.
 	Now string `json:"-"`
 }
@@ -88,7 +95,12 @@ func newBooked(existing []domain.Transaction, trails []Trail, key func(domain.Tr
 	undone := map[string]bool{}
 	for _, trail := range trails {
 		left := false
+		hasFileLine := false
 		for _, e := range trail {
+			if e.LinkedBefore != nil {
+				continue
+			}
+			hasFileLine = true
 			now := cmp.Or(e.Now, e.ID)
 			if !exists[now] {
 				now = ""
@@ -96,9 +108,11 @@ func newBooked(existing []domain.Transaction, trails []Trail, key func(domain.Tr
 			b.now[e.ID] = now
 			left = left || now != ""
 		}
-		if !left {
+		if hasFileLine && !left {
 			for _, e := range trail {
-				undone[e.ID] = true
+				if e.LinkedBefore == nil {
+					undone[e.ID] = true
+				}
 			}
 		}
 	}
@@ -107,6 +121,9 @@ func newBooked(existing []domain.Transaction, trails []Trail, key func(domain.Tr
 	for _, there := range []bool{true, false} {
 		for _, trail := range trails {
 			for _, e := range trail {
+				if e.LinkedBefore != nil || e.Key == "" {
+					continue
+				}
 				if (b.now[e.ID] != "") == there && !undone[e.ID] {
 					b.lines[e.Key] = append(b.lines[e.Key], e.ID)
 				}

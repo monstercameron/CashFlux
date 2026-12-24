@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
-	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -83,7 +82,7 @@ func with[V comparable](values map[string]V, name string, value V) map[string]V 
 // withLimit saves an amount together with the currency it is in.
 func withLimit(rules notify.RuleConfig, rule string, limit money.Money) notify.RuleConfig {
 	rules.Thresholds = with(rules.Thresholds, rule, limit.Amount)
-	rules.LimitIn = with(rules.LimitIn, rule, limit.Currency)
+	rules.LimitIn = with(rules.LimitIn, rule, normalCode(limit.Currency))
 	return rules
 }
 
@@ -140,8 +139,8 @@ func (a alarm) rule(kind AlertKind, asks Asks) AlertRule {
 			limit.Amount = saved
 		}
 		out.Limit = &limit
-		if saved > 0 && a.rules.LimitIn[id] != a.base {
-			out.Doubt = doubt(limit, a.units)
+		if saved > 0 {
+			out.Doubt = notify.LegacyLimitDoubt(id, a.rules, a.base, a.units)
 		}
 	case AsksDays:
 		out.Days = int(notify.EffectiveThreshold(id, a.rules, standardDays(id)))
@@ -165,20 +164,6 @@ func (a alarm) stamp(rule AlertRule) kernel.Stamp {
 		parts = append(parts, strconv.FormatInt(rule.Limit.Amount, 10), strconv.FormatBool(rule.Doubt != nil))
 	}
 	return stampOf(parts...)
-}
-
-// doubt returns what an amount was meant to be that was saved as if the currency had cents, or nil for
-// one that has. An amount too large for that was not meant that way.
-func doubt(limit money.Money, in currency.Units) *money.Money {
-	units := in.Whole(limit.Currency)
-	if units == 100 || limit.Amount > math.MaxInt64/units {
-		return nil
-	}
-	meant := money.New(limit.Amount*units/100, limit.Currency)
-	if meant.Amount <= 0 {
-		return nil
-	}
-	return &meant
 }
 
 func standardDays(id string) int64 {

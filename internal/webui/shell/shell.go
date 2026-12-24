@@ -68,13 +68,15 @@ type Areas struct {
 	// Search are the names of the records. Without it the search has only pages and actions.
 	Search search.API
 	Gate   settings.Gate // locks CashFlux now, or nil when there is no lock
+	// LoadLanguage fetches a non-English language pack before switching. Nil means all packs are embedded.
+	LoadLanguage func(ctx context.Context, tag string) error
 }
 
 // Frame returns the layout that draws the shell around a page. It needs a design.Runtime in ctx.
 func Frame(areas Areas) router.LayoutFunc {
 	return func(ctx context.Context, rc *router.Context, outlet h.Node) h.Node {
 		i18n.SyncDocumentLang(ctx)
-		speak(ctx, areas.Settings)
+		speak(ctx, areas.Settings, areas.LoadLanguage)
 		who, own, look := newPerson(ctx, areas.Household, areas.Settings, areas.Gate), design.Read(ctx, areas.Pages.List), readLook(ctx, areas.Settings)
 		news, side := newBell(ctx, areas.Notifications), rx.New(false)
 		find := newFinder(ctx, areas.Search, own, look)
@@ -257,7 +259,7 @@ func bottomBar(ctx context.Context, look *design.Data[chosen], side *rx.Signal[b
 		// GoWebFrameWidgets#321: BottomBar trims "/" to "", which matches every page on Werks v1.22.0+.
 		items[0].Command = !state.home
 		return widgets.BottomBar(ctx, widgets.BottomBarOpts{
-			Common: kit.Common{Attrs: []h.Item{h.Data("fits", "")}}, Label: kit.Msg("web.nav"),
+			Common: kit.Common{Attrs: []h.Item{h.Data("fits", ""), design.BottomBarHeight(ctx)}}, Label: kit.Msg("web.nav"),
 			Items: slices.DeleteFunc(items, func(item widgets.BottomBarItem) bool { return c.hides(item.ID) }),
 		})
 	})

@@ -26,3 +26,21 @@ func TestDataHeroState(t *testing.T) {
 		})
 	}
 }
+
+func TestDeviceOfflineKeys(t *testing.T) {
+	cases := []struct {
+		lasting, offline  string
+		wantLast, wantOff string
+	}{
+		{"on", "yes", "data1.deviceLastingOn", "data1.deviceOfflineYes"},
+		{"off", "notYet", "data1.deviceLastingOff", "data1.deviceOfflineNotYet"},
+		{"refused", "never", "data1.deviceLastingRefused", "data1.deviceOfflineNever"},
+		{"none", "", "data1.deviceLastingNone", "data1.deviceOfflineNever"},
+	}
+	for _, tc := range cases {
+		gotLast, gotOff := deviceOfflineKeys(tc.lasting, tc.offline)
+		if gotLast != tc.wantLast || gotOff != tc.wantOff {
+			t.Fatalf("deviceOfflineKeys(%q, %q) = (%q, %q), want (%q, %q)", tc.lasting, tc.offline, gotLast, gotOff, tc.wantLast, tc.wantOff)
+		}
+	}
+}

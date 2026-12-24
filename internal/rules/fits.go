@@ -52,7 +52,22 @@ func (l look) describe(desc string) look {
 }
 
 func (l *look) read() {
-	l.text = strings.ToLower(l.Payee + " " + l.Shown + " " + l.Desc + " " + l.Clean)
+	var b strings.Builder
+	b.Grow(len(l.Payee) + len(l.Shown) + len(l.Desc) + len(l.Clean) + 3)
+	b.WriteString(l.Payee)
+	if l.Shown != "" && l.Shown != l.Payee {
+		b.WriteByte(' ')
+		b.WriteString(l.Shown)
+	}
+	if l.Desc != "" && l.Desc != l.Payee && l.Desc != l.Shown {
+		b.WriteByte(' ')
+		b.WriteString(l.Desc)
+	}
+	if l.Clean != "" && l.Clean != l.Payee && l.Clean != l.Shown && l.Clean != l.Desc {
+		b.WriteByte(' ')
+		b.WriteString(l.Clean)
+	}
+	l.text = strings.ToLower(b.String())
 }
 
 // Fits reports whether the rule fits a transaction: its text is found and every limit holds. A
@@ -66,7 +81,14 @@ func (r Rule) Fits(f Facts, currency string) bool {
 
 func (r Rule) fits(l look) bool {
 	if len(r.Conditions) == 0 {
-		return startsWord(l.text, strings.ToLower(strings.TrimSpace(r.Match))) || r.named(l) && strings.TrimSpace(r.Match) != ""
+		return r.fitsPattern(l, strings.ToLower(strings.TrimSpace(r.Match)))
+	}
+	return r.fitsPattern(l, "")
+}
+
+func (r Rule) fitsPattern(l look, pattern string) bool {
+	if len(r.Conditions) == 0 {
+		return startsWord(l.text, pattern) || r.named(l) && pattern != ""
 	}
 	for _, c := range r.Conditions {
 		if !c.fits(l) && !(c.readsDescription() && r.named(l)) {

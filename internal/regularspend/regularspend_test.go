@@ -3,6 +3,7 @@
 package regularspend
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -151,6 +152,25 @@ func TestBuildHistorySparseAndCurrentMonthExcluded(t *testing.T) {
 	}
 	if got.TypicalEssential.Base.Amount != 0 || len(got.Contributors) != 0 {
 		t.Fatalf("two months should remain unestimated: %+v", got)
+	}
+}
+
+func TestBuildDeletedEssentialsReportsIncompleteInsteadOfZero(t *testing.T) {
+	cat := domain.Category{ID: "food", Name: "Food", Kind: domain.KindExpense}
+	got, err := Build(Input{
+		AsOf:       date("2026-10-15"),
+		Categories: []domain.Category{cat},
+		Overrides:  Overrides{EssentialCategoryIDs: []string{"gone-groceries"}},
+		Rates:      Rates{Base: "USD"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.TypicalEssential.Incomplete {
+		t.Fatalf("expected TypicalEssential.Incomplete when all chosen essentials are gone, got %+v", got.TypicalEssential)
+	}
+	if len(got.DataQualityNotes) == 0 || !strings.Contains(strings.Join(got.DataQualityNotes, " "), "no longer exist") {
+		t.Fatalf("expected note about missing essential categories, got %v", got.DataQualityNotes)
 	}
 }
 

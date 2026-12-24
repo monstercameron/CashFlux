@@ -14,6 +14,7 @@ var workflowSurfaceKeys = Catalog{
 	"wfs.quickKicker": "Savings quick-starts",
 	"wfs.compLede":    "A trigger, an optional condition, then one or more actions. The preview below reads it back before you save.",
 	"wfs.cadence":     "How often",
+	"wfs.firstDay":    "Next run day",
 	"wfs.details":     "Details",
 	"wfs.actionsHead": "Actions",
 
@@ -32,7 +33,7 @@ var workflowSurfaceKeys = Catalog{
 	"wfs.thenPart":      "then:",
 
 	"wfs.pyfActiveTitle":  "Already set up",
-	"wfs.pyfActiveHint":   "Turn it off — or delete it — under Your workflows below. To change the amount, delete it and set it up again.",
+	"wfs.pyfActiveHint":   "Turn it off, edit it, or delete it under Your workflows below.",
 	"wfs.pyfAddAnother":   "Add another",
 	"wfs.condPlaceholder": "e.g. txn_abs > 200",
 	"wfs.insertVar":       "Insert any variable…",

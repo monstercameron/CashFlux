@@ -629,6 +629,7 @@ func applyPayPalWebhookLocked(ctx context.Context, cfg Config, store *Store, mu 
 		}
 		next = chosen
 	}
+	preservePriorTrialEnd(&next, stored, hasStored)
 	ensureActiveSubscriptionEndDate(&next, eventTime)
 	if err := store.PutSubscription(next); err != nil {
 		return err

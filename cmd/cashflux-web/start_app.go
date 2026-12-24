@@ -9,6 +9,9 @@ import (
 	"github.com/monstercameron/CashFlux/internal/device"
 )
 
+// isPreview reports whether development-only preview helpers and /specimen are compiled in.
+const isPreview = false
+
 // addExamples is only there in previews.
 func addExamples(*appstate.App) error { return nil }
 

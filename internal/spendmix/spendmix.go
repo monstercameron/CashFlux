@@ -17,7 +17,9 @@
 package spendmix
 
 import (
+	"errors"
 	"math"
+	"slices"
 	"sort"
 	"time"
 
@@ -47,6 +49,8 @@ type Mix struct {
 	// transaction is unknown, and calling unknown spending "discretionary" is the
 	// flattering guess — it tells the reader they had more room than they did.
 	UncategorizedMinor int64
+	// Missing names currencies left out because they have no exchange rate.
+	Missing []string
 }
 
 // CommittedMinor is fixed plus non-monthly: the part of a month that is spoken
@@ -73,24 +77,14 @@ func Summarize(txns []domain.Transaction, cats []domain.Category,
 		classOf[c.ID] = c.ClassOf()
 	}
 	var m Mix
-	for _, t := range txns {
-		if !t.IsExpense() || !t.CountsInReports() || !dateutil.InRange(t.Date, start, end) {
-			continue
-		}
-		amt, err := rates.ToBase(t.Amount)
-		if err != nil {
-			continue
-		}
-		v := amt.Amount
-		if v < 0 {
-			v = -v
-		}
+	var missing map[string]bool
+	add := func(catID string, v int64) {
 		m.TotalMinor += v
-		if t.CategoryID == "" {
+		if catID == "" {
 			m.UncategorizedMinor += v
-			continue
+			return
 		}
-		switch classOf[t.CategoryID] {
+		switch classOf[catID] {
 		case domain.ClassFixed:
 			m.FixedMinor += v
 		case domain.ClassNonMonthly:
@@ -98,6 +92,49 @@ func Summarize(txns []domain.Transaction, cats []domain.Category,
 		default:
 			m.FlexMinor += v
 		}
+	}
+	noteMissing := func(code string) {
+		if missing == nil {
+			missing = map[string]bool{}
+		}
+		missing[code] = true
+	}
+	for _, t := range txns {
+		if !t.IsExpense() || !t.CountsInReports() || !dateutil.InRange(t.Date, start, end) {
+			continue
+		}
+		if t.HasSplits() {
+			for _, s := range t.Splits {
+				amt, err := rates.ToBase(s.Amount)
+				if err != nil {
+					if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {
+						noteMissing(s.Amount.Currency)
+					}
+					continue
+				}
+				add(s.CategoryID, -amt.Amount)
+			}
+			continue
+		}
+		amt, err := rates.ToBase(t.Amount)
+		if err != nil {
+			if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {
+				noteMissing(t.Amount.Currency)
+			}
+			continue
+		}
+		v := amt.Amount
+		if v < 0 {
+			v = -v
+		}
+		add(t.CategoryID, v)
+	}
+	if len(missing) > 0 {
+		m.Missing = make([]string, 0, len(missing))
+		for code := range missing {
+			m.Missing = append(m.Missing, code)
+		}
+		slices.Sort(m.Missing)
 	}
 	return m
 }

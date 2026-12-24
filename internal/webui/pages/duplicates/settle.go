@@ -95,18 +95,31 @@ func (d *deck) panel(ctx context.Context, common kit.Common, now rx.Getter[dupli
 	if d.phone(rx.Untracked()) {
 		padding = widgets.PaddingMd
 	}
+	place := d.place(ctx, group.ID)
 	return design.Panel(ctx, widgets.PanelOpts{
 		Common: common, Variant: widgets.PanelRaised, Padding: padding, HeadingLevel: 2,
-		Title: kit.Lit(cardTitle(ctx, group)), Badge: kit.Fn(d.place(ctx, group.ID)),
+		Title: kit.Lit(cardTitle(ctx, group)),
+		// On a phone the count stands below the title so long merchant names stay whole at 200 % text.
+		Badge: kit.Fn(func(t *rx.Track) string {
+			if d.phone(t) {
+				return ""
+			}
+			return place(t)
+		}),
 		Body: func(ctx context.Context) h.Node {
 			return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapLG, Items: []func(context.Context) h.Node{
+				func(context.Context) h.Node {
+					return h.If(func(t *rx.Track) bool { return d.phone(t) && place(t) != "" }, func(ctx context.Context) h.Node {
+						return h.P(ds.Muted, h.Text(place))
+					})
+				},
 				func(ctx context.Context) h.Node {
 					return sentences(func(t *rx.Track) []design.Sentence { return reasons(ctx, now(t)) })
 				},
 				func(context.Context) h.Node { return changedNote(c.changed) },
 				func(ctx context.Context) h.Node { return d.tickList(ctx, now) },
 				func(context.Context) h.Node { return d.sideBySide(now, c) },
-				func(ctx context.Context) h.Node { return outcome(ctx, now) },
+				func(ctx context.Context) h.Node { return d.outcome(ctx, now) },
 				func(context.Context) h.Node { return d.buttons(now, c) },
 			}})
 		},
@@ -152,15 +165,32 @@ func warningsOf(ctx context.Context, g duplicates.Comparison) []warning {
 	return out
 }
 
-func warnings(ctx context.Context, now rx.Getter[duplicates.Comparison]) h.Node {
-	shape := func(t *rx.Track) string { return fmt.Sprint(warningsOf(ctx, now(t))) }
+func (d *deck) warnings(ctx context.Context, now rx.Getter[duplicates.Comparison]) h.Node {
+	shape := func(t *rx.Track) string { return fmt.Sprint(d.phone(t), warningsOf(ctx, now(t))) }
 	return h.Key(shape, func(ctx context.Context, _ string) h.Node {
+		phone := d.phone(rx.Untracked())
 		var items []func(context.Context) h.Node
 		for _, w := range warningsOf(ctx, now(rx.Untracked())) {
+			text := kit.Msg("web.duplicates."+w.key, i18n.Str("account", w.account), i18n.Str("day", w.day))
+			label := kit.Msg("web.duplicates." + w.key + ".do")
+			if phone {
+				// On a phone, putting the link below keeps it from being squeezed beside the notice padding and icon at 200 % text.
+				items = append(items, func(ctx context.Context) h.Node {
+					return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapXS, Items: []func(context.Context) h.Node{
+						func(ctx context.Context) h.Node {
+							return design.Notice(ctx, widgets.AlertOpts{Tone: widgets.ToneWarning, Text: text})
+						},
+						func(ctx context.Context) h.Node {
+							return h.Div(kit.Link(ctx, kit.LinkOpts{Common: kit.Common{ID: w.key}, Label: label, Href: w.href, Standalone: true}))
+						},
+					}})
+				})
+				continue
+			}
 			items = append(items, func(ctx context.Context) h.Node {
 				return design.Notice(ctx, widgets.AlertOpts{
-					Tone: widgets.ToneWarning, Text: kit.Msg("web.duplicates."+w.key, i18n.Str("account", w.account), i18n.Str("day", w.day)),
-					Actions: []widgets.Action{{ID: w.key, Label: kit.Msg("web.duplicates." + w.key + ".do"), Variant: kit.Secondary, Href: w.href}},
+					Tone: widgets.ToneWarning, Text: text,
+					Actions: []widgets.Action{{ID: w.key, Label: label, Variant: kit.Secondary, Href: w.href}},
 				})
 			})
 		}
@@ -173,7 +203,7 @@ func warnings(ctx context.Context, now rx.Getter[duplicates.Comparison]) h.Node 
 
 // outcome says before merging what it does to the balances, what the entry that stays has, and what
 // to check at the accounts afterwards.
-func outcome(_ context.Context, now rx.Getter[duplicates.Comparison]) h.Node {
+func (d *deck) outcome(_ context.Context, now rx.Getter[duplicates.Comparison]) h.Node {
 	merging := func(t *rx.Track) bool { g := now(t); return g.CanEdit && len(g.Ticked) > 1 }
 	return h.If(merging, func(ctx context.Context) h.Node {
 		return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
@@ -183,7 +213,7 @@ func outcome(_ context.Context, now rx.Getter[duplicates.Comparison]) h.Node {
 			func(ctx context.Context) h.Node {
 				return sentences(func(t *rx.Track) []design.Sentence { return outcomes(ctx, now(t)) })
 			},
-			func(ctx context.Context) h.Node { return warnings(ctx, now) },
+			func(ctx context.Context) h.Node { return d.warnings(ctx, now) },
 		}})
 	})
 }
@@ -192,15 +222,21 @@ func outcome(_ context.Context, now rx.Getter[duplicates.Comparison]) h.Node {
 func (d *deck) buttons(now rx.Getter[duplicates.Comparison], c *choice) h.Node {
 	shape := func(t *rx.Track) string {
 		g := now(t)
-		return fmt.Sprint(g.CanEdit, g.Likely, g.Kept, len(g.Entries), g.Remembers)
+		return fmt.Sprint(d.phone(t), g.CanEdit, g.Likely, g.Kept, len(g.Entries), g.Remembers)
 	}
 	return h.Key(shape, func(ctx context.Context, _ string) h.Node {
-		g := now(rx.Untracked())
+		g, phone := now(rx.Untracked()), d.phone(rx.Untracked())
+		hint := func(key string) string {
+			if phone {
+				return ""
+			}
+			return key
+		}
 		more := func(t *rx.Track) bool { return len(d.after(t, g.Group.ID)) > 0 && !g.Kept }
 		skip := h.If(more, func(ctx context.Context) h.Node {
 			do := func() { d.skip(g.Group.ID) }
 			return design.Button(ctx, kit.ButtonOpts{
-				Common: kit.Common{ID: "skip", Attrs: d.key(skipKey, do)}, Label: kit.Msg("web.duplicates.do.skip"), Variant: kit.Ghost, Shortcut: skipKey, Busy: d.busy, OnClick: do,
+				Common: kit.Common{ID: "skip", Attrs: d.key(skipKey, do)}, Label: kit.Msg("web.duplicates.do.skip"), Variant: kit.Ghost, Shortcut: hint(skipKey), Busy: d.busy, OnClick: do,
 			})
 		})
 		if !g.CanEdit {
@@ -208,7 +244,7 @@ func (d *deck) buttons(now rx.Getter[duplicates.Comparison], c *choice) h.Node {
 		}
 		few := func(t *rx.Track) bool { return len(now(t).Ticked) < 2 }
 		merge := kit.ButtonOpts{
-			Common: kit.Common{ID: "merge", Disabled: few}, Label: kit.Msg("web.duplicates.do.merge"), Variant: kit.Secondary, Shortcut: mergeKey, Busy: d.busy,
+			Common: kit.Common{ID: "merge", Disabled: few}, Label: kit.Msg("web.duplicates.do.merge"), Variant: kit.Secondary, Shortcut: hint(mergeKey), Busy: d.busy,
 			OnClick: func() { d.merge(now(rx.Untracked()), c) },
 		}
 		if len(g.Entries) > 2 {
@@ -217,7 +253,7 @@ func (d *deck) buttons(now rx.Getter[duplicates.Comparison], c *choice) h.Node {
 			})
 		}
 		other := kit.ButtonOpts{
-			Common: kit.Common{ID: "keep"}, Label: keepLabel(g.Group), Shortcut: keepKey, Busy: d.busy,
+			Common: kit.Common{ID: "keep"}, Label: keepLabel(g.Group), Shortcut: hint(keepKey), Busy: d.busy,
 			OnClick: func() { d.keep(now(rx.Untracked()).Group, c) },
 		}
 		switch {

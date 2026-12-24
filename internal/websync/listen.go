@@ -54,7 +54,17 @@ type listenState struct {
 	stopHidden    func()
 	refused       bool
 	refusedScope  conflictcheckpoint.Scope
+	refusalGen    uint64
 }
+
+type refusalOutcome uint8
+
+const (
+	refusalNone refusalOutcome = iota
+	refusalRecorded
+	refusalCleared
+	refusalStale
+)
 
 // NotifyHidden records that the app window is hidden. After listenHiddenGrace
 // it stops listening and releases the single-window lock so a visible window
@@ -161,7 +171,45 @@ func (s *Sync) resetListenRefusal() {
 	s.listen.mu.Lock()
 	s.listen.refused = false
 	s.listen.refusedScope = conflictcheckpoint.Scope{}
+	s.listen.refusalGen++
 	s.listen.mu.Unlock()
+}
+
+func (s *Sync) currentRefusalGen() uint64 {
+	s.listen.mu.Lock()
+	gen := s.listen.refusalGen
+	s.listen.mu.Unlock()
+	return gen
+}
+
+// recordListenRefusal records a permanent watch refusal and marks the listener
+// generation inactive under s.listen.mu before anything observes the stream as
+// closed. A refusal caused only by canceling this listener, or from a
+// generation whose refusal was cleared by Start or SignIn, is not recorded.
+func (s *Sync) recordListenRefusal(gen, refusalGen uint64, scope conflictcheckpoint.Scope, err error) refusalOutcome {
+	if !isPermanentWatchError(err) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return refusalNone
+	}
+	s.listen.mu.Lock()
+	if s.listen.gen != gen || (s.bgCtx != nil && s.bgCtx.Err() != nil) {
+		s.listen.mu.Unlock()
+		return refusalStale
+	}
+	if s.listen.refusalGen != refusalGen {
+		s.listen.mu.Unlock()
+		return refusalCleared
+	}
+	s.listen.refused = true
+	s.listen.refusedScope = scope
+	s.listen.active = false
+	s.listen.gen++
+	s.listen.scope = conflictcheckpoint.Scope{}
+	s.listen.who = connection.Who{}
+	s.listen.cancel = nil
+	s.listen.done = nil
+	s.listen.mu.Unlock()
+	s.o.Log.Info("websync: watch refused; polling continues", "reason", safeListenErrReason(err))
+	return refusalRecorded
 }
 
 func (s *Sync) stopListener() {
@@ -271,11 +319,11 @@ func (s *Sync) runListener(ctx context.Context, gen uint64, scope conflictcheckp
 	failures := 0
 	for ctx.Err() == nil && s.listenMatches(scope, who) {
 		if s.o.ListenAlone == nil {
-			s.listenLoop(ctx, scope, who)
+			s.listenLoop(ctx, gen, scope, who)
 			return
 		}
 		err := s.o.ListenAlone(ctx, listenLockName, func() {
-			s.listenLoop(ctx, scope, who)
+			s.listenLoop(ctx, gen, scope, who)
 		})
 		if ctx.Err() != nil || !s.listenMatches(scope, who) {
 			return
@@ -292,26 +340,35 @@ func (s *Sync) runListener(ctx context.Context, gen uint64, scope conflictcheckp
 	}
 }
 
-func (s *Sync) listenLoop(ctx context.Context, scope conflictcheckpoint.Scope, who connection.Who) {
+func (s *Sync) listenLoop(ctx context.Context, gen uint64, scope conflictcheckpoint.Scope, who connection.Who) {
 	failures := 0
 	authRefusals := 0
 	for {
 		if ctx.Err() != nil || !s.listenMatches(scope, who) {
 			return
 		}
+		refusalGen := s.currentRefusalGen()
 		openedAt := s.o.Now()
 		stream, err := s.openWatchStream(ctx, who, backendrpc.WatchRequest{
 			Workspace: scope.WorkspaceID,
 			Since:     s.appliedSeq(scope),
 		})
 		if err != nil {
+			switch s.recordListenRefusal(gen, refusalGen, scope, err) {
+			case refusalRecorded, refusalStale:
+				return
+			case refusalCleared:
+				failures = 0
+				authRefusals = 0
+				continue
+			}
 			if ctx.Err() != nil || !s.listenMatches(scope, who) {
 				return
 			}
 			// Real serverlink.Calls.Open already renewed once on Unauthenticated;
 			// custom OpenStream hooks may need Tab.Check explicitly.
 			allowCheck := s.o.OpenStream != nil
-			wait, stop := s.handleListenFailure(ctx, scope, err, allowCheck, &failures, &authRefusals)
+			wait, stop := s.handleListenFailure(ctx, err, allowCheck, &failures, &authRefusals)
 			if stop {
 				return
 			}
@@ -325,10 +382,18 @@ func (s *Sync) listenLoop(ctx context.Context, scope conflictcheckpoint.Scope, w
 		stopHealthy := s.listenAfter(listenHealthyAfter, func() {
 			healthy.Store(true)
 		})
-		streamErr := s.consumeWatchStream(ctx, scope, who, stream)
+		streamErr, outcome := s.consumeWatchStream(ctx, gen, refusalGen, scope, who, stream)
 		stopHealthy()
 		_ = stream.Close()
 
+		switch outcome {
+		case refusalRecorded, refusalStale:
+			return
+		case refusalCleared:
+			failures = 0
+			authRefusals = 0
+			continue
+		}
 		if ctx.Err() != nil || !s.listenMatches(scope, who) {
 			return
 		}
@@ -336,7 +401,7 @@ func (s *Sync) listenLoop(ctx context.Context, scope conflictcheckpoint.Scope, w
 			failures = 0
 			authRefusals = 0
 		}
-		wait, stop := s.handleListenFailure(ctx, scope, streamErr, true, &failures, &authRefusals)
+		wait, stop := s.handleListenFailure(ctx, streamErr, true, &failures, &authRefusals)
 		if stop {
 			return
 		}
@@ -346,17 +411,20 @@ func (s *Sync) listenLoop(ctx context.Context, scope conflictcheckpoint.Scope, w
 	}
 }
 
-func (s *Sync) consumeWatchStream(ctx context.Context, scope conflictcheckpoint.Scope, who connection.Who, stream EventStream) error {
+func (s *Sync) consumeWatchStream(ctx context.Context, gen, refusalGen uint64, scope conflictcheckpoint.Scope, who connection.Who, stream EventStream) (error, refusalOutcome) {
 	stopClose := context.AfterFunc(ctx, func() { _ = stream.Close() })
 	defer stopClose()
 
 	for {
 		var ev backendrpc.WatchEvent
 		if err := stream.Next(&ev); err != nil {
-			return err
+			if isPermanentWatchError(err) {
+				return err, s.recordListenRefusal(gen, refusalGen, scope, err)
+			}
+			return err, refusalNone
 		}
 		if ctx.Err() != nil || !s.listenMatches(scope, who) {
-			return context.Canceled
+			return context.Canceled, refusalNone
 		}
 		if ev.Workspace != scope.WorkspaceID {
 			continue
@@ -384,20 +452,11 @@ func (s *Sync) handleWatchHead(ctx context.Context, scope conflictcheckpoint.Sco
 
 func (s *Sync) handleListenFailure(
 	ctx context.Context,
-	scope conflictcheckpoint.Scope,
 	err error,
 	allowCheck bool,
 	failures, authRefusals *int,
 ) (wait time.Duration, stop bool) {
 	if errors.Is(err, connection.ErrChanged) || errors.Is(err, connection.ErrExpired) {
-		return 0, true
-	}
-	if isPermanentWatchError(err) {
-		s.listen.mu.Lock()
-		s.listen.refused = true
-		s.listen.refusedScope = scope
-		s.listen.mu.Unlock()
-		s.o.Log.Info("websync: watch refused; polling continues", "reason", safeListenErrReason(err))
 		return 0, true
 	}
 	if isAuthWatchError(err) {

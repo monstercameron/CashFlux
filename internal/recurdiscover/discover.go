@@ -23,13 +23,22 @@ func Discover(txns []Txn, existing []Commitment, pins Pins, opts Options) Result
 	} else {
 		// Payments entered for a later day have not been charged yet (#743).
 		today := dayOf(now)
-		posted := make([]Txn, 0, len(txns))
-		for _, t := range txns {
-			if !dayOf(t.Date).After(today) {
-				posted = append(posted, t)
+		hasFuture := false
+		for i := range txns {
+			if dayOf(txns[i].Date).After(today) {
+				hasFuture = true
+				break
 			}
 		}
-		txns = posted
+		if hasFuture {
+			posted := make([]Txn, 0, len(txns))
+			for _, t := range txns {
+				if !dayOf(t.Date).After(today) {
+					posted = append(posted, t)
+				}
+			}
+			txns = posted
+		}
 	}
 
 	clusters := Cluster(txns, pins)
@@ -75,13 +84,28 @@ func Discover(txns []Txn, existing []Commitment, pins Pins, opts Options) Result
 // concurrent subscriptions, then models each (sub)group's rhythm and cost, keeping
 // only groups with a usable rhythm, coherent cost, and enough occurrences.
 func candidatesFromCluster(c SignatureCluster, now time.Time, opts Options) []Candidate {
-	txns := append([]Txn(nil), c.Txns...)
-	sort.SliceStable(txns, func(i, j int) bool {
-		if !txns[i].Date.Equal(txns[j].Date) {
-			return txns[i].Date.Before(txns[j].Date)
+	txns := c.Txns
+	sorted := true
+	for i := 1; i < len(txns); i++ {
+		if !txns[i-1].Date.Equal(txns[i].Date) {
+			if txns[i].Date.Before(txns[i-1].Date) {
+				sorted = false
+				break
+			}
+		} else if txns[i].ID < txns[i-1].ID {
+			sorted = false
+			break
 		}
-		return txns[i].ID < txns[j].ID
-	})
+	}
+	if !sorted {
+		txns = append([]Txn(nil), c.Txns...)
+		sort.SliceStable(txns, func(i, j int) bool {
+			if !txns[i].Date.Equal(txns[j].Date) {
+				return txns[i].Date.Before(txns[j].Date)
+			}
+			return txns[i].ID < txns[j].ID
+		})
+	}
 
 	// Determine the split floor from the fastest plausible cadence (monthly).
 	splitFloor := CadenceMonthly.evidenceFloor()

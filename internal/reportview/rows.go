@@ -12,7 +12,6 @@ import (
 )
 
 // CategoryRow holds one unformatted category's table and histogram readings.
-// AverageMinor uses the configured window length, including inactive months.
 type CategoryRow struct {
 	Spend                                                              reports.CategorySpend
 	Amount, AverageMinor, SharePercent, WidthPercent, HistogramPercent int64
@@ -30,13 +29,44 @@ type CategoryReview struct {
 	RestMinor, RestSharePercent, RestWidthPercent int64
 	RestCount                                     int
 	UncategorizedMinor, UncategorizedPercent      int64
+	// AverageMonths is how many completed months with records went into AverageMinor.
+	// HasCompleted is true when BuildCategoryReviewCompleted supplied completedActive.
+	AverageMonths int
+	HasCompleted  bool
+}
+
+// CompletedActiveMonths marks each bucket that is finished (not partial) and
+// recorded income or spending.
+func CompletedActiveMonths(flows []reports.PeriodFlow, partial int) []bool {
+	out := make([]bool, len(flows))
+	for i, f := range flows {
+		if i != partial && (f.Income > 0 || f.Expense > 0) {
+			out[i] = true
+		}
+	}
+	return out
 }
 
 // BuildCategoryReview prepares report category readings without formatting or
 // browser state. months is the full selected bucket count, not active months.
 // Failed arithmetic returns an error rather than wrapping financial figures.
 func BuildCategoryReview(spending []reports.CategorySpend, trends []reports.CategoryTrend, categories []domain.Category, rollup bool, months int, expense int64) (CategoryReview, error) {
+	return BuildCategoryReviewCompleted(spending, trends, categories, rollup, months, expense, nil)
+}
+
+// BuildCategoryReviewCompleted is BuildCategoryReview averaging each category
+// over only the completed months with records marked in completedActive. When
+// completedActive is nil, it falls back to dividing Amount by months.
+func BuildCategoryReviewCompleted(spending []reports.CategorySpend, trends []reports.CategoryTrend, categories []domain.Category, rollup bool, months int, expense int64, completedActive []bool) (CategoryReview, error) {
 	out := CategoryReview{Spending: spending}
+	if completedActive != nil {
+		out.HasCompleted = true
+		for _, ok := range completedActive {
+			if ok {
+				out.AverageMonths++
+			}
+		}
+	}
 	var series map[string][]int64
 	if rollup {
 		var err error
@@ -67,7 +97,23 @@ func BuildCategoryReview(spending []reports.CategorySpend, trends []reports.Cate
 		}
 		amount, _ := money.Abs(spend.Amount) // checked in the maximum pass above
 		row := CategoryRow{Spend: spend, Amount: amount, Spark: series[spend.CategoryID]}
-		if months > 0 {
+		switch {
+		case out.HasCompleted && out.AverageMonths > 0 && len(row.Spark) == len(completedActive):
+			var sum int64
+			var err error
+			for i, ok := range completedActive {
+				if !ok {
+					continue
+				}
+				sum, err = money.Add(sum, row.Spark[i])
+				if err != nil {
+					return CategoryReview{}, fmt.Errorf("category %q average: %w", spend.CategoryID, err)
+				}
+			}
+			row.AverageMinor = sum / int64(out.AverageMonths)
+		case out.HasCompleted:
+			row.AverageMinor = 0
+		case months > 0:
 			row.AverageMinor = amount / int64(months)
 		}
 		var err error

@@ -53,12 +53,12 @@ type Check struct {
 
 func (s service) Checks(ctx context.Context) (Checks, error) {
 	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Checks, error) {
-		b, err := readBooks(r, s.k.Now())
+		b, err := readCheckBooks(r, s.k.Now())
 		if err != nil {
 			return Checks{}, err
 		}
 		out := Checks{Today: b.today, CanEdit: s.k.Allows(kernel.EditRecords)}
-		for _, group := range b.byBank(b.rows(b.inUse, nil)) {
+		for _, group := range b.byBank(b.checkRows(b.inUse)) {
 			bank := Bank{Name: group.Name}
 			for _, row := range group.Rows {
 				account := b.accounts[row.AccountID]
@@ -78,6 +78,34 @@ func (s service) Checks(ctx context.Context) (Checks, error) {
 		}
 		return out, nil
 	})
+}
+
+// checkRows matches b.rows(list, nil) without computing sparklines or concerns.
+func (b *books) checkRows(list []domain.Account) []Row {
+	size := map[string]int64{}
+	unknown := func(id string) bool { _, ok := size[id]; return !ok }
+	out := make([]Row, 0, len(list))
+	for _, account := range list {
+		row := Row{
+			AccountID: account.ID, Name: account.Name, Type: account.Type, Kind: accountkind.Of(account, b.today), Bank: b.bank(account),
+			Owner: b.owner(account), LeftOut: !account.Archived && !accountkind.Counts(account), Checked: b.checked(account), Old: !account.Archived && b.old(account),
+		}
+		if amount, ok := b.stated(account); ok {
+			row.Amount = &amount
+			row.InFavor = account.IsLiability() && amount.IsPositive()
+			if converted, ok := b.inBase(amount); ok {
+				size[account.ID] = converted.Amount
+				if amount.Currency != b.rates.Base {
+					row.InBase = &converted
+				}
+			}
+		}
+		out = append(out, row)
+	}
+	slices.SortStableFunc(out, func(x, y Row) int {
+		return cmp.Or(rank(unknown(x.AccountID))-rank(unknown(y.AccountID)), cmp.Compare(size[y.AccountID], size[x.AccountID]))
+	})
+	return out
 }
 
 // TransferForm is what the form for moving money offers.

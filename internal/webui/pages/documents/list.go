@@ -46,6 +46,7 @@ func (l *list) draw(ctx context.Context) h.Node {
 	l.data = design.ReadBy(ctx, l.view, l.area.Page)
 	l.refresh = l.data.Reload
 	rx.WatchSync(ctx, l.toReview)
+	l.watchShared(ctx)
 	add := widgets.Action{ID: "add", Label: kit.Msg("web.documents.new"), OnClick: func() { l.open(design.OpenKey, design.OpenNew) }}
 	smart := design.SmartWith(ctx, widgets.Action{
 		ID: "import-smart", Label: kit.Msg("web.documents.smart.button"), Variant: kit.Outline,

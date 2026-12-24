@@ -40,7 +40,7 @@ func WithOtherSides(all []domain.Transaction, ids []string, rates currency.Rates
 // OtherSide returns the row that books the same transfer as t in the other account.
 func OtherSide(t domain.Transaction, all []domain.Transaction, rates currency.Rates, accounts ...domain.Account) (domain.Transaction, bool) {
 	index := NewSides(all, rates, accounts...)
-	index.byID[t.ID] = t
+	index.extra = map[string]domain.Transaction{t.ID: t}
 	return index.Of(t.ID)
 }
 
@@ -49,7 +49,9 @@ func OtherSide(t domain.Transaction, all []domain.Transaction, rates currency.Ra
 type Sides struct {
 	rates    currency.Rates
 	accounts []domain.Account
-	byID     map[string]domain.Transaction
+	all      []domain.Transaction
+	byID     map[string]int
+	extra    map[string]domain.Transaction
 	grouped  map[groupedSide]string
 	alike    map[alikeSide][]string
 }
@@ -67,33 +69,49 @@ type alikeSide struct {
 
 // NewSides returns the Sides of a household's transactions.
 func NewSides(all []domain.Transaction, rates currency.Rates, accounts ...domain.Account) Sides {
-	s := Sides{rates: rates, accounts: accounts, byID: make(map[string]domain.Transaction, len(all)),
+	s := Sides{rates: rates, accounts: accounts, all: all, byID: map[string]int{},
 		grouped: map[groupedSide]string{}, alike: map[alikeSide][]string{}}
-	for _, t := range all {
-		s.byID[t.ID] = t
+	for i := range all {
+		t := &all[i]
 		if !t.IsTransfer() {
 			continue
 		}
+		s.byID[t.ID] = i
 		if t.TransferGroupID != "" {
 			s.grouped[groupedSide{t.TransferGroupID, t.AccountID, t.TransferAccountID}] = t.ID
-		} else if side, ok := s.side(t); ok {
+		} else if side, ok := s.side(*t); ok {
 			s.alike[side] = append(s.alike[side], t.ID)
 		}
 	}
 	return s
 }
 
+func (s Sides) lookup(id string) (domain.Transaction, bool) {
+	if s.extra != nil {
+		if t, ok := s.extra[id]; ok {
+			return t, true
+		}
+	}
+	if i, ok := s.byID[id]; ok {
+		return s.all[i], true
+	}
+	return domain.Transaction{}, false
+}
+
 // Of returns the row that books the same transfer as the given one in the other account.
 func (s Sides) Of(id string) (domain.Transaction, bool) {
 	other, ok := s.find(id, map[string]bool{id: true}, nil)
-	return s.byID[other], ok
+	if !ok {
+		return domain.Transaction{}, false
+	}
+	return s.lookup(other)
 }
 
 // find returns the other side of a row that is not in seen yet. When several fit, one that was asked
 // for comes first: of two equal transfers on one day, a person who picked both sides of one keeps
 // the other.
 func (s Sides) find(id string, seen, asked map[string]bool) (string, bool) {
-	t, ok := s.byID[id]
+	t, ok := s.lookup(id)
 	if !ok || !t.IsTransfer() {
 		return "", false
 	}

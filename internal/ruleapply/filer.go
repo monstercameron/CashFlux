@@ -33,6 +33,7 @@ type Household struct {
 type Filer struct {
 	own, all   rules.List
 	names      *payeealias.Resolver
+	shown      map[string]string
 	merchants  map[string]merchant
 	categories map[string]bool
 	accounts   map[string]bool
@@ -50,6 +51,7 @@ func New(h Household) *Filer {
 	f := &Filer{
 		own:        rules.NewList(h.Rules, h.Currency),
 		names:      payeealias.NewResolver(h.Names),
+		shown:      make(map[string]string),
 		merchants:  make(map[string]merchant),
 		categories: make(map[string]bool, len(h.Categories)),
 		accounts:   make(map[string]bool, len(h.Accounts)),
@@ -82,11 +84,22 @@ func (f *Filer) Rules() []rules.Rule { return f.own.Rules() }
 // HasCategory reports whether a category exists.
 func (f *Filer) HasCategory(id string) bool { return f.categories[id] }
 
+// Shown returns the display name the household sees for payee, without running
+// processor-cleanup regexes when only the shown name is needed.
+func (f *Filer) Shown(payee string) string {
+	if s, ok := f.shown[payee]; ok {
+		return s
+	}
+	s := f.names.Resolve(payee)
+	f.shown[payee] = s
+	return s
+}
+
 // Facts returns what a rule sees of a transaction.
 func (f *Filer) Facts(t domain.Transaction) rules.Facts {
 	m, ok := f.merchants[t.Payee]
 	if !ok {
-		m = merchant{shown: f.names.Resolve(t.Payee), clean: rules.CleanPayee(t.Payee)}
+		m = merchant{shown: f.Shown(t.Payee), clean: rules.CleanPayee(t.Payee)}
 		f.merchants[t.Payee] = m
 	}
 	return rules.Facts{

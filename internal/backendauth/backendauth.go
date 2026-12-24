@@ -5,6 +5,8 @@ package backendauth
 import (
 	"strconv"
 	"strings"
+
+	"github.com/monstercameron/CashFlux/internal/cloudoffer"
 )
 
 const (
@@ -47,6 +49,9 @@ type Discovery struct {
 	// which payment providers are actually configured and ready to use.
 	BillingEnabled   bool
 	PaymentProviders []string
+	// Offer is the Cloud price and trial advertised by the server when checkout
+	// is available. Clients show only this offer and never invent prices.
+	Offer *cloudoffer.Offer
 }
 
 func (d Discovery) Normalize() Discovery {
@@ -57,6 +62,10 @@ func (d Discovery) Normalize() Discovery {
 		mode = ModeToken
 	}
 	out := Discovery{AuthMode: mode, HostedApp: d.HostedApp, CustomAuthEnabled: d.CustomAuthEnabled, RegistrationOpen: d.RegistrationOpen, BillingEnabled: d.BillingEnabled}
+	if d.Offer != nil {
+		offer := d.Offer.Normalize()
+		out.Offer = &offer
+	}
 	seen := map[string]bool{}
 	for _, provider := range d.AuthProviders {
 		provider = strings.ToLower(strings.TrimSpace(provider))

@@ -9,6 +9,39 @@
   "background_color": "#18231E",
   "theme_color": "#18231E",
   "categories": ["finance", "productivity"],
+  "share_target": {
+    "action": "/documents?share=1",
+    "method": "POST",
+    "enctype": "multipart/form-data",
+    "params": {
+      "files": [
+        {
+          "name": "file",
+          "accept": [
+            "image/*",
+            "application/pdf",
+            "text/csv",
+            "text/plain",
+            "text/tab-separated-values",
+            "application/x-ofx",
+            "application/vnd.intu.qfx",
+            "application/vnd.intu.qbo",
+            "application/x-qif",
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            ".csv",
+            ".tsv",
+            ".txt",
+            ".ofx",
+            ".qfx",
+            ".qbo",
+            ".qif",
+            ".xlsx",
+            ".pdf"
+          ]
+        }
+      ]
+    }
+  },
   "icons": [
     { "src": "/favicon.svg", "type": "image/svg+xml", "sizes": "any" },
     { "src": "/icon-192.png", "type": "image/png", "sizes": "192x192" },

@@ -24,6 +24,7 @@ var rhythmKeys = Catalog{
 	"rhythm.statNet":   "Net / mo",
 	"rhythm.statIn":    "In / mo",
 	"rhythm.statOut":   "Out / mo",
+	"rhythm.noRate":    "Missing exchange rate for %s. Add one in Settings.",
 
 	// ── Overdue strip ───────────────────────────────────────────────────────
 	"rhythm.overdueSummary": "%s overdue · %s total",

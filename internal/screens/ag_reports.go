@@ -1165,7 +1165,7 @@ func agRptYearTax(c agRptCtx) string {
 	if err != nil {
 		return agReportUnavailable(err)
 	}
-	if len(s.Rows) == 0 {
+	if len(s.Rows) == 0 && len(s.Missing) == 0 {
 		return "Nothing to roll up for " + c.label + "."
 	}
 	var b strings.Builder
@@ -1174,6 +1174,9 @@ func agRptYearTax(c agRptCtx) string {
 	for _, r := range s.Rows {
 		fmt.Fprintf(&b, "  %s: income %s, expense %s, net %s\n",
 			c.nameOf(r.CategoryID), c.fmtM(r.Income), c.fmtM(r.Expense), c.fmtM(r.Net))
+	}
+	if len(s.Missing) > 0 {
+		fmt.Fprintf(&b, "  Leaves out amounts in %s, which have no exchange rate.\n", strings.Join(s.Missing, ", "))
 	}
 	return strings.TrimRight(b.String(), "\n")
 }

@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"encoding/csv"
 	"strconv"
+	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/csvsafe"
 )
@@ -115,6 +116,9 @@ func YearTaxCSV(s YearTaxSummary, name func(id string) string, amount func(int64
 		_ = w.Write([]string{csvsafe.Guard(name(r.CategoryID)), amount(r.Income), amount(r.Expense), amount(r.Net)})
 	}
 	_ = w.Write([]string{"TOTAL", amount(s.TotalIncome), amount(s.TotalExpense), amount(s.NetIncome)})
+	if len(s.Missing) > 0 {
+		_ = w.Write([]string{"Missing: amounts without an exchange rate", strings.Join(s.Missing, "; ")})
+	}
 	w.Flush()
 	return buf.Bytes()
 }

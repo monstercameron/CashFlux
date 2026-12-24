@@ -6,6 +6,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/cloudoffer"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -87,7 +88,7 @@ type Sync interface {
 	Plan(ctx context.Context) (Plan, error)
 }
 
-// Plan is the subscription. What it costs is in internal/cloudoffer.
+// Plan is the subscription.
 type Plan struct {
 	State PlanState
 	// Yearly is false for a plan that is paid by the month. It counts for PlanPaid and PlanLate only.
@@ -107,6 +108,9 @@ type Plan struct {
 	// may a page name a price of Cloud, a trial or a way to subscribe. It says nothing about State:
 	// whoever has a subscription keeps it.
 	CanSubscribe bool
+	// Offer is the price and trial reported by the connected server when CanSubscribe is true.
+	// Zero means the server sent no offer, so a page shows no price and no trial.
+	Offer cloudoffer.Offer
 }
 
 // PlanState is where a subscription stands.
@@ -130,6 +134,10 @@ type SyncStatus struct {
 	// Last is when the server last had every change, or zero for never.
 	Last    time.Time
 	Waiting int
+	// Arrived is how many changes from another device were added in the last sync cycle that brought any.
+	Arrived int
+	// Replaced is how many entries were removed or turned back when an older whole copy arrived.
+	Replaced int
 	// Reason is the code of a problem in SyncFailed, or empty when nobody knows more.
 	Reason string
 	// Steps are all that this device has to do before the first sync, in order. One that is settled

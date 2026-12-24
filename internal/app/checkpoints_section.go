@@ -91,8 +91,9 @@ func checkpointRow(p checkpointRowProps) uic.Node {
 	if kb < 1 {
 		kb = 1
 	}
+	label := uistate.CheckpointLabel(p.CP)
 	return uiw.SettingRow(uiw.SettingRowProps{
-		Title:       p.CP.Label,
+		Title:       label,
 		Description: p.CP.At.Format("Jan 2, 2006 3:04 PM") + " · " + uistate.T("ckpt.sizeKB", kb),
 		TestID:      "checkpoint-row",
 		Action: Fragment(
@@ -102,14 +103,14 @@ func checkpointRow(p checkpointRowProps) uic.Node {
 				Class:   "btn-sm",
 				TestID:  "checkpoint-restore",
 				Title:   uistate.T("ckpt.restoreTitle"),
-				OnClick: func() { p.OnRestore(p.CP.ID, p.CP.Label) },
+				OnClick: func() { p.OnRestore(p.CP.ID, label) },
 			}),
 			uiw.ActionButton(uiw.ActionButtonProps{
 				Label:     "✕",
 				Kind:      uiw.ActionQuiet,
 				Class:     "btn-sm",
 				TestID:    "checkpoint-delete",
-				AriaLabel: uistate.T("ckpt.deleteAria", p.CP.Label),
+				AriaLabel: uistate.T("ckpt.deleteAria", label),
 				OnClick:   func() { p.OnDelete(p.CP.ID) },
 			}),
 		),

@@ -32,7 +32,9 @@ func TestEvalAmount(t *testing.T) {
 		{"half a cent goes up", "1.005*1", 2, "1.01"},
 		{"no binary fractions", "0.07*100", 2, "7.00"},
 		{"yen have no decimals", "100*3", 0, "300"},
+		{"yen sum has no decimals (#558)", "500+250", 0, "750"},
 		{"three decimals", "1.255*1", 3, "1.255"},
+		{"dinar sum keeps three decimals (#558)", "1.234+1.111", 3, "2.345"},
 		{"large amounts are exact", "9007199254740993+0", 0, "9007199254740993"},
 
 		{"negative result rejected", "10-20", 2, ""},

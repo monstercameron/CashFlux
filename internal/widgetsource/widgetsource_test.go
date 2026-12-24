@@ -141,18 +141,18 @@ func TestAccountBalancesFrame(t *testing.T) {
 	}
 }
 
-// TestAccountBalancesLiabilityPresentation locks the QA CF-09 fix: a liability
-// presents as its owed magnitude NEGATIVE (accounting parens + down tone) under
-// both at-rest sign conventions — positive-stored (the "amount you owe" add
-// form) and negative-stored (the sample data).
+// TestAccountBalancesLiabilityPresentation locks both liability sign conventions
+// and overpaid cards: positive-stored debts show negative, negative-stored debts
+// stay negative, and an overpaid card shows positive money owned.
 func TestAccountBalancesLiabilityPresentation(t *testing.T) {
 	accounts := []domain.Account{
 		{ID: "l1", Name: "Loan+", Class: domain.ClassLiability, Currency: "USD", OpeningBalance: usd(55000)},
 		{ID: "l2", Name: "Loan-", Class: domain.ClassLiability, Currency: "USD", OpeningBalance: usd(-55000)},
+		{ID: "c1", Name: "Overpaid", Class: domain.ClassLiability, LiabilitySign: domain.LiabilityPositiveOwed, Currency: "USD", OpeningBalance: usd(-2000)},
 	}
 	fr := AccountBalances(accounts, nil, false, 0)
-	if fr.Rows != 2 {
-		t.Fatalf("rows = %d, want 2", fr.Rows)
+	if fr.Rows != 3 {
+		t.Fatalf("rows = %d, want 3", fr.Rows)
 	}
 	balCol, _ := fr.Column("balance")
 	toneCol, _ := fr.Column("tone")
@@ -163,6 +163,22 @@ func TestAccountBalancesLiabilityPresentation(t *testing.T) {
 		if got := toneCol.Str(i); got != "down" {
 			t.Errorf("row%d tone = %q, want down", i, got)
 		}
+	}
+	if got := balCol.Int64(2); got != 2000 {
+		t.Errorf("overpaid card balance = %d, want +2000", got)
+	}
+	if got := toneCol.Str(2); got != "" {
+		t.Errorf("overpaid card tone = %q, want empty", got)
+	}
+
+	// Through stops future transactions from altering balances.
+	txns := []domain.Transaction{
+		{ID: "f1", AccountID: "l1", Date: mustDate("2026-12-29"), Amount: usd(10000)},
+	}
+	frNow := AccountBalancesThrough(accounts, txns, false, 0, mustDate("2026-12-22"))
+	balNow, _ := frNow.Column("balance")
+	if got := balNow.Int64(0); got != -55000 {
+		t.Errorf("future txn leaked into AccountBalancesThrough: got %d, want -55000", got)
 	}
 }
 
@@ -188,6 +204,16 @@ func TestRecentTransactionsFrame(t *testing.T) {
 	}
 	if amtCol.Type != domain.FieldMoney {
 		t.Errorf("amount type = %s, want money", amtCol.Type)
+	}
+
+	// Through excludes transactions dated after today.
+	frThrough := RecentTransactionsThrough(txns, mustDate("2026-06-15"))
+	if frThrough.Rows != 2 {
+		t.Fatalf("through rows = %d, want 2", frThrough.Rows)
+	}
+	descThrough, _ := frThrough.Column("desc")
+	if descThrough.Str(0) != "Mid" {
+		t.Errorf("through row0 = %q, want Mid", descThrough.Str(0))
 	}
 }
 
@@ -271,7 +297,37 @@ func TestNetWorthSeriesFrame(t *testing.T) {
 	if got := vCol.Int64(2); got != 20000 {
 		t.Errorf("value2 = %d, want 20000", got)
 	}
-	if got := int64(tCol.Num(2)); got != cutoffs[2].Unix() {
-		t.Errorf("t2 = %d, want %d", got, cutoffs[2].Unix())
+	if got := int64(tCol.Num(2)); got != cutoffs[2].AddDate(0, 0, -1).Unix() {
+		t.Errorf("t2 = %d, want %d (day before cutoff)", got, cutoffs[2].AddDate(0, 0, -1).Unix())
+	}
+
+	// Missing exchange rate excludes the unconvertible account and names its currency.
+	accounts = append(accounts, domain.Account{ID: "chf", Currency: "CHF", OpeningBalance: money.New(30000, "CHF")})
+	frMissing := NetWorthSeries(accounts, txns, rates, cutoffs)
+	if len(frMissing.Missing) != 1 || frMissing.Missing[0] != "CHF" {
+		t.Errorf("missing = %v, want [CHF]", frMissing.Missing)
+	}
+}
+
+func TestMissingRatesNamedInCashFlowAndBreakdown(t *testing.T) {
+	rates := currency.Rates{Base: "USD"}
+	txns := []domain.Transaction{
+		{ID: "t1", Amount: usd(620000), Date: mustDate("2026-06-05")},
+		{ID: "t2", Amount: usd(-50000), CategoryID: "food", Date: mustDate("2026-06-10")},
+		{ID: "t3", Amount: money.New(-30000, "CHF"), CategoryID: "food", Date: mustDate("2026-06-12")},
+	}
+	cf := CashFlowSeries(txns, rates, mustDate("2026-06-15"), 2)
+	incCol, _ := cf.Column("income")
+	expCol, _ := cf.Column("expense")
+	if incCol.Int64(1) != 620000 || expCol.Int64(1) != 50000 {
+		t.Errorf("cashflow month = (%d, %d), want (620000, 50000) without zeroing month", incCol.Int64(1), expCol.Int64(1))
+	}
+	if len(cf.Missing) != 1 || cf.Missing[0] != "CHF" {
+		t.Errorf("cashflow missing = %v, want [CHF]", cf.Missing)
+	}
+
+	bd := SpendingBreakdown([]domain.Category{{ID: "food", Name: "Food"}}, txns, rates, mustDate("2026-06-01"), mustDate("2026-07-01"))
+	if len(bd.Missing) != 1 || bd.Missing[0] != "CHF" {
+		t.Errorf("breakdown missing = %v, want [CHF]", bd.Missing)
 	}
 }

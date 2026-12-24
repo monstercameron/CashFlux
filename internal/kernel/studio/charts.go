@@ -145,10 +145,14 @@ func (m *moment) limited(c ChartOf, months []lookback.Period) (out []dot, missin
 		return nil, nil, errWaiting
 	}
 	categories := m.below(c.CategoryID)
-	book, err := m.lines(lookback.Asked{Account: m.inView(), Line: func(t domain.Transaction, line counted.Line) bool {
+	asked := lookback.Asked{Account: m.inView(), Line: func(t domain.Transaction, line counted.Line) bool {
 		return (categories == nil || categories[line.CategoryID]) && (c.Tag == "" || hasTag(t, c.Tag)) &&
 			(c.FieldKey == "" || strings.EqualFold(fieldValue(t, c.FieldKey), c.FieldValue))
-	}})
+	}}
+	if len(months) > 0 {
+		asked.From, asked.To = months[0].From, months[len(months)-1].To
+	}
+	book, err := m.lines(asked)
 	if err != nil {
 		return nil, nil, err
 	}

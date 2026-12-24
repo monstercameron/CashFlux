@@ -36,10 +36,15 @@ func branches(o RowsOpts, rows []Row) bool {
 }
 
 // rowsBelow are the rows inside a row, as a list of their own.
-func rowsBelow(o RowsOpts, item rx.Read[Row]) h.Node {
-	return h.If(func(t *rx.Track) bool { r := item.Get(t); return len(r.Rows) > 0 && !hidesRows(o, r) }, func(context.Context) h.Node {
-		return h.Ul(rowsStyle.Sheet(), rowsBelowStyle.Sheet(), h.BindAttr("aria-label", func(t *rx.Track) string { return item.Get(t).Title }),
-			rowItems(o, func(t *rx.Track) []Row { return item.Get(t).Rows }))
+func rowsBelow(o RowsOpts, item rx.Read[rowEntry]) h.Node {
+	return h.If(func(t *rx.Track) bool { r := item.Get(t).row; return len(r.Rows) > 0 && !hidesRows(o, r) }, func(context.Context) h.Node {
+		entries := func(t *rx.Track) []rowEntry {
+			cur := item.Get(t)
+			return wrapEntries(cur.row.Rows, cur.rev)
+		}
+		full := func(t *rx.Track) int { return len(item.Get(t).row.Rows) }
+		return h.Ul(rowsStyle.Sheet(), rowsBelowStyle.Sheet(), h.BindAttr("aria-label", func(t *rx.Track) string { return item.Get(t).row.Title }),
+			rowItems(o, entries, full))
 	})
 }
 

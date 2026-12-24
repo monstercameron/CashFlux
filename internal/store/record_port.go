@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 )
 
 // ErrStaleCommit reports that the dataset changed after the caller read it. Nothing was written.
@@ -80,6 +81,57 @@ func (s *SQLiteStore) GetRecord(ctx context.Context, name, id string) (RawRecord
 		record.Data = redacted
 	}
 	return record, cursor, nil
+}
+
+// maxGetRecordsBatch stays comfortably below SQLite's bind-parameter limit.
+const maxGetRecordsBatch = 500
+
+// GetRecords returns the requested records that exist in a table, together with the change cursor
+// they belong to, all read in one transaction. Device credentials are blanked.
+func (s *SQLiteStore) GetRecords(ctx context.Context, name string, ids []string) ([]RawRecord, uint64, error) {
+	table, err := s.recordTable(name)
+	if err != nil {
+		return nil, 0, err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, 0, fmt.Errorf("store: begin reading %s: %w", name, err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	cursor, err := changeCursor(tx)
+	if err != nil {
+		return nil, 0, err
+	}
+	if len(ids) == 0 {
+		return nil, cursor, nil
+	}
+	out := make([]RawRecord, 0, len(ids))
+	for start := 0; start < len(ids); start += maxGetRecordsBatch {
+		chunk := ids[start:min(start+maxGetRecordsBatch, len(ids))]
+		marks := strings.Repeat("?,", len(chunk)-1) + "?"
+		args := make([]any, len(chunk))
+		for i, id := range chunk {
+			args[i] = id
+		}
+		rows, err := tx.QueryContext(ctx, "SELECT "+table.key+","+table.value+" FROM "+table.name+" WHERE "+table.key+" IN ("+marks+")", args...)
+		if err != nil {
+			return nil, 0, fmt.Errorf("store: read %s records: %w", name, err)
+		}
+		for rows.Next() {
+			record, err := scanRecord(name, rows)
+			if err != nil {
+				_ = rows.Close()
+				return nil, 0, err
+			}
+			out = append(out, record)
+		}
+		if err := rows.Err(); err != nil {
+			_ = rows.Close()
+			return nil, 0, fmt.Errorf("store: read %s records: %w", name, err)
+		}
+		_ = rows.Close()
+	}
+	return out, cursor, nil
 }
 
 // CommitAt applies changes in one transaction, only while the change cursor still equals base,

@@ -52,9 +52,13 @@ func cloudAction(p cloudActionProps) uic.Node {
 type cloudStatusProps struct {
 	Facts                           cloudFacts
 	Step                            cloudStep
+	Arrived                         int
+	Replaced                        int
 	LastSync, Device, Peers, Server string
 	Detail                          string
 	Action                          uic.Node
+	OnActivity                      func()
+	OnCopies                        func()
 }
 
 func cloudStatusView(p cloudStatusProps) uic.Node {
@@ -86,8 +90,50 @@ func cloudStatusView(p cloudStatusProps) uic.Node {
 	if p.Step == cloudOff {
 		footer = P(css.Class(tw.FontXS, tw.TextDim), uistate.T("cloud1.thisDevice", p.Device))
 	} else {
+		var arrivedLine uic.Node
+		if p.Step == cloudDone && p.Arrived > 0 {
+			text := uistate.T("cloud1.arrivedMany", p.Arrived)
+			if p.Arrived == 1 {
+				text = uistate.T("cloud1.arrivedOne")
+			}
+			var activityLink uic.Node
+			if p.OnActivity != nil {
+				activityLink = uic.CreateElement(cloudAction, cloudActionProps{
+					Label:   uistate.T("cloud1.viewActivity"),
+					TestID:  "sync-arrived-activity",
+					Kind:    cloudActionQuiet,
+					OnClick: p.OnActivity,
+				})
+			}
+			arrivedLine = Div(css.Class(tw.Flex, tw.FlexWrap, tw.ItemsCenter, tw.Gap2), Attr("data-testid", "sync-arrived-status"),
+				Span(css.Class(tw.FontXS, tw.TextDim), text),
+				activityLink,
+			)
+		}
+		var replacedLine uic.Node
+		if p.Step == cloudDone && p.Replaced > 0 {
+			text := uistate.T("cloud1.replacedMany", p.Replaced)
+			if p.Replaced == 1 {
+				text = uistate.T("cloud1.replacedOne")
+			}
+			var copiesLink uic.Node
+			if p.OnCopies != nil {
+				copiesLink = uic.CreateElement(cloudAction, cloudActionProps{
+					Label:   uistate.T("cloud1.viewCopies"),
+					TestID:  "sync-replaced-copies",
+					Kind:    cloudActionQuiet,
+					OnClick: p.OnCopies,
+				})
+			}
+			replacedLine = Div(css.Class(tw.Flex, tw.FlexWrap, tw.ItemsCenter, tw.Gap2), Attr("data-testid", "sync-replaced-status"),
+				Span(css.Class(tw.FontXS, tw.TextDim), text),
+				copiesLink,
+			)
+		}
 		footer = Fragment(
 			cloudStatusPipeline(p, tone),
+			arrivedLine,
+			replacedLine,
 			If(p.Peers != "", P(css.Class(tw.FontXS, tw.TextDim), p.Peers)),
 		)
 	}

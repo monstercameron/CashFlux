@@ -9,6 +9,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/cashflow"
+	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
@@ -70,7 +71,9 @@ func (b Book) ToSpend(view View) (ToSpend, error) {
 	}
 	out := ToSpend{Until: safespend.Until(b.Today), Lacking: money.Zero(b.Rates.Base)}
 	var err error
-	if h.Balances, err = ledger.BalancesThrough(h.Accounts, h.Transactions, h.Today); err != nil {
+	if b.balances != nil {
+		h.Balances = b.balances
+	} else if h.Balances, err = ledger.BalancesThrough(h.Accounts, h.Transactions, h.Today); err != nil {
 		return out, err
 	}
 	holdings, err := h.Cash()
@@ -223,12 +226,22 @@ func (b Book) Everyday() (*money.Money, error) {
 			names[name] = true
 		}
 	}
-	rest := slices.Clone(b.netted)
-	for i, t := range rest {
-		if paid[t.ID] || t.Source == domain.TxnSourceRecurring || names[plain(t.Payee)] || names[plain(t.Desc)] {
-			// It stays in the list, because the first record says which months are whole.
-			rest[i].Amount, rest[i].Splits = money.Zero(t.Amount.Currency), nil
+	end := dateutil.MonthStart(b.Today)
+	start := b.Month.Flows[0].From
+	keepFrom := start.AddDate(0, 0, -1)
+	keepTo := end.AddDate(0, 0, 1)
+	rest := make([]domain.Transaction, 0, 1+len(b.netted)/8)
+	// Preserve the first whole month even if every transaction in it was a bill payment.
+	rest = append(rest, domain.Transaction{Date: start, Amount: money.Zero(b.Rates.Base)})
+	for i := range b.netted {
+		t := &b.netted[i]
+		if t.Date.Before(keepFrom) || !t.Date.Before(keepTo) {
+			continue
 		}
+		if paid[t.ID] || t.Source == domain.TxnSourceRecurring || names[plain(t.Payee)] || names[plain(t.Desc)] {
+			continue
+		}
+		rest = append(rest, *t)
 	}
 	month, err := cashflow.Typical(rest, b.Accounts, b.Rates, b.Today, usualMonths)
 	if err != nil {

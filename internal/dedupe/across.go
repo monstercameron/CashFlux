@@ -22,7 +22,7 @@ type pair struct {
 // row is a transaction that is compared across days, with the entry it belongs to.
 type row struct {
 	entry int
-	domain.Transaction
+	day   time.Time
 }
 
 // alike is what the two entries of one payment have in common. The payee is empty where it does not
@@ -33,8 +33,19 @@ type alike struct {
 	payee             string
 }
 
+func upperASCII(s string) string {
+	for i := range len(s) {
+		if b := s[i]; b >= 'a' && b <= 'z' {
+			return strings.ToUpper(s)
+		} else if b >= 0x80 {
+			return strings.ToUpper(s)
+		}
+	}
+	return s
+}
+
 func alikeOf(t *domain.Transaction) alike {
-	return alike{account: t.AccountID, currency: strings.ToUpper(t.Amount.Currency), amount: t.Amount.Amount}
+	return alike{account: t.AccountID, currency: upperASCII(t.Amount.Currency), amount: t.Amount.Amount}
 }
 
 func dayOf(t domain.Transaction) time.Time { return dateutil.CalendarDayUTC(t.Date) }
@@ -50,15 +61,19 @@ func near(left, right map[alike][]row, reason Reason) []pair {
 	var out []pair
 	for key, mine := range left {
 		theirs := right[key]
-		slices.SortFunc(theirs, func(x, y row) int { return cmp.Or(dayOf(x.Transaction).Compare(dayOf(y.Transaction)), x.entry-y.entry) })
+		if len(theirs) == 0 {
+			continue
+		}
+		slices.SortFunc(theirs, func(x, y row) int { return cmp.Or(x.day.Compare(y.day), x.entry-y.entry) })
 		for _, l := range mine {
-			first, last := dayOf(l.Transaction).AddDate(0, 0, -Near), dayOf(l.Transaction).AddDate(0, 0, Near)
-			from, _ := slices.BinarySearchFunc(theirs, first, func(r row, day time.Time) int { return dayOf(r.Transaction).Compare(day) })
+			first, last := l.day.AddDate(0, 0, -Near), l.day.AddDate(0, 0, Near)
+			from, _ := slices.BinarySearchFunc(theirs, first, func(r row, day time.Time) int { return r.day.Compare(day) })
 			for _, r := range theirs[from:] {
-				if dayOf(r.Transaction).After(last) {
+				if r.day.After(last) {
 					break
 				}
-				out = append(out, pair{a: min(l.entry, r.entry), b: max(l.entry, r.entry), days: daysApart(l.Transaction, r.Transaction), reason: reason})
+				days := dateutil.DaysBetween(l.day, r.day)
+				out = append(out, pair{a: min(l.entry, r.entry), b: max(l.entry, r.entry), days: max(days, -days), reason: reason})
 			}
 		}
 	}
@@ -82,9 +97,9 @@ func (f *finder) payeeDays() []pair {
 		key := f.withPayee(i)
 		switch {
 		case onlyFile(e.From):
-			file[key] = append(file[key], row{i, e.From})
+			file[key] = append(file[key], row{i, f.days[i]})
 		case waits(e.From):
-			written[key] = append(written[key], row{i, e.From})
+			written[key] = append(written[key], row{i, f.days[i]})
 		}
 	}
 	pairs := near(written, file, Days)
@@ -104,9 +119,9 @@ func (f *finder) billDays() []pair {
 		switch {
 		case e.To != nil:
 		case byBill(e.From):
-			bills[key] = append(bills[key], row{i, e.From})
+			bills[key] = append(bills[key], row{i, f.days[i]})
 		case onlyFile(e.From):
-			file[key] = append(file[key], row{i, e.From})
+			file[key] = append(file[key], row{i, f.days[i]})
 		}
 	}
 	return near(bills, file, BillDays)
@@ -127,7 +142,10 @@ func (f *finder) transfers() []pair {
 		for at, a := range same {
 			for _, b := range same[at+1:] {
 				x, y := f.entries[a], f.entries[b]
-				days := daysApart(x.From, y.From)
+				days := dateutil.DaysBetween(f.days[a], f.days[b])
+				if days < 0 {
+					days = -days
+				}
 				if days > Near {
 					break // they are in the order of these days
 				}
@@ -146,22 +164,22 @@ func (f *finder) transferAndFile() []pair {
 	for i, e := range f.entries {
 		if e.To == nil {
 			if onlyFile(e.From) {
-				file[alikeOf(&e.From)] = append(file[alikeOf(&e.From)], row{i, e.From})
+				file[alikeOf(&e.From)] = append(file[alikeOf(&e.From)], row{i, f.days[i]})
 			}
 			continue
 		}
-		for _, t := range e.Rows() {
-			sides[alikeOf(&t)] = append(sides[alikeOf(&t)], row{i, t})
-		}
+		sides[alikeOf(&e.From)] = append(sides[alikeOf(&e.From)], row{i, f.days[i]})
+		sides[alikeOf(e.To)] = append(sides[alikeOf(e.To)], row{i, dayOf(*e.To)})
 	}
 	return slices.DeleteFunc(near(sides, file, TransferAndFile), func(p pair) bool {
 		transfer, entry := f.entries[p.a], f.entries[p.b]
 		if transfer.To == nil {
 			transfer, entry = entry, transfer
 		}
-		return slices.ContainsFunc(transfer.Rows(), func(t domain.Transaction) bool {
-			return t.AccountID == entry.From.AccountID && listedTwice(t, entry.From)
-		})
+		if transfer.From.AccountID == entry.From.AccountID && listedTwice(transfer.From, entry.From) {
+			return true
+		}
+		return transfer.To != nil && transfer.To.AccountID == entry.From.AccountID && listedTwice(*transfer.To, entry.From)
 	})
 }
 

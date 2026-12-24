@@ -182,9 +182,12 @@ func (r *Routines) alone(ctx context.Context, name string, holdTurn bool, do fun
 func (r *Routines) Look() { r.want(wanted{alerts: true, all: true}) }
 
 // Committed implements kernel.Observer. Records that came from elsewhere, another household and another
-// person can all mean that something is due. After any other change only the alerts can be different.
+// person can all mean that something is due. Viewing or settling alerts never changes alert inputs.
 func (r *Routines) Committed(_ context.Context, receipt kernel.Receipt) {
-	if receipt.Command == commandCheck {
+	switch receipt.Command {
+	case commandCheck,
+		"notifications.visit", "notifications.set-read", "notifications.snooze", "notifications.wake",
+		"notifications.dismiss", "notifications.dismiss-all", "notifications.restore", "notifications.clear-history":
 		return
 	}
 	r.want(wanted{alerts: true, all: receipt.Whole || !receipt.Changed()})

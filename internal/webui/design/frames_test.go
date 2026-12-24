@@ -9,9 +9,11 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/monstercameron/GoWebFrameWerks/app"
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
+	"github.com/monstercameron/GoWebFrameWerks/testkit"
 	"github.com/monstercameron/GoWebFrameWerks/web/observers"
 
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
@@ -58,6 +60,22 @@ func TestBeside(t *testing.T) {
 	})
 	if p := s.QueryAll("p"); len(p) != 2 || p[0].Text() != "the list" || p[1].Text() != "the reasons" {
 		t.Errorf("got %q", s.Text())
+	}
+}
+
+// Beside stacks into one column by its own width in rem, so large text at 1280 px does not squeeze
+// the main column to a few dozen pixels beside the aside.
+func TestBesideStacksByItsOwnWidth(t *testing.T) {
+	mux := router.New()
+	mux.Handle("/t", func(ctx context.Context, _ *router.Context) h.Node {
+		return design.Beside(ctx, func(context.Context) h.Node { return h.P(h.T("main")) }, func(context.Context) h.Node { return h.P(h.T("aside")) })
+	})
+	page := testkit.RenderSSR(t, app.New(mux, app.WithGlobalCSS(design.GlobalCSS(design.Theme())...)), "/t")
+	css := strings.ReplaceAll(page.CSS, " ", "")
+	for _, want := range []string{"container-type:inline-size", "@container(min-width:44rem)"} {
+		if !strings.Contains(css, want) {
+			t.Errorf("Beside CSS missing %s", want)
+		}
 	}
 }
 

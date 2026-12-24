@@ -21,7 +21,7 @@ import (
 
 // one returns a transaction of the household.
 func (b *books) one(id string) (domain.Transaction, error) {
-	t, ok := b.byID[id]
+	t, ok := b.txnByID(id)
 	if !ok {
 		return t, fmt.Errorf("%w (transaction %q)", kernel.ErrNotFound, id)
 	}
@@ -57,7 +57,7 @@ func (b *books) details(id string, canEdit bool) (Details, error) {
 	if out.Row, err = b.rowOf(t); err != nil {
 		return Details{}, err
 	}
-	if other, ok := b.sides.Of(id); ok {
+	if other, ok := b.transferSides().Of(id); ok {
 		row, err := b.rowOf(other)
 		if err != nil {
 			return Details{}, err
@@ -127,7 +127,7 @@ func lineID(at int) string { return strconv.Itoa(at + 1) }
 // it is enough that one side was matched.
 func (b *books) matchedOn(t domain.Transaction) time.Time {
 	sides := []domain.Transaction{t}
-	if other, ok := b.sides.Of(t.ID); ok {
+	if other, ok := b.transferSides().Of(t.ID); ok {
 		sides = append(sides, other)
 	}
 	for _, side := range sides {
@@ -216,7 +216,8 @@ func (b *books) linked(t domain.Transaction, link domain.TxnLink) (Belongs, bool
 		if len(link.TxnIDs) != 2 {
 			return Belongs{}, false, nil
 		}
-		purchase, refund := b.byID[link.TxnIDs[0]], b.byID[link.TxnIDs[1]]
+		purchase, _ := b.txnByID(link.TxnIDs[0])
+		refund, _ := b.txnByID(link.TxnIDs[1])
 		other := purchase
 		if t.ID == purchase.ID {
 			other = refund
@@ -230,7 +231,13 @@ func (b *books) linked(t domain.Transaction, link domain.TxnLink) (Belongs, bool
 
 // groupTotal adds up the transactions of one purchase. It is nil when they are in several currencies.
 func (b *books) groupTotal(link domain.TxnLink) (*money.Money, error) {
-	members := txnlinks.GroupMembers(link, b.byID)
+	subset := make(map[string]domain.Transaction, len(link.TxnIDs))
+	for _, id := range link.TxnIDs {
+		if t, ok := b.txnByID(id); ok {
+			subset[id] = t
+		}
+	}
+	members := txnlinks.GroupMembers(link, subset)
 	if len(members) == 0 {
 		return nil, nil
 	}

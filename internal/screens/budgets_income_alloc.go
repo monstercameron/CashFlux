@@ -6,6 +6,7 @@ package screens
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -74,6 +75,20 @@ func resolveAllocationChecked(v budgetView) (allocRead, error) {
 // dropped the separate loader band (zero-based live views); elsewhere the band
 // still owns that question and a rail here would draw it twice.
 func budgetIncomeAllocation(v budgetView, action ui.Node, hist bool, showSpend bool) ui.Node {
+	if v.IncomeIncomplete {
+		msg := uistate.T("budgets.incomplete")
+		if len(v.IncomeMissingRates) > 0 {
+			msg = uistate.T("budgets.incomeMissingRates", strings.Join(v.IncomeMissingRates, ", "))
+		}
+		return Div(css.Class("budget-alloc"), Attr("data-testid", "budgets-income-alloc"),
+			Attr("data-state", "unavailable"),
+			Div(css.Class("budget-alloc-cap"),
+				Span(css.Class("budget-alloc-cap-label"), uistate.T(allocCapKey(hist))),
+				Span(css.Class(tw.MlAuto), action),
+			),
+			P(css.Class("form-err"), Attr("role", "status"), Attr("data-testid", "budgets-alloc-income-missing"), msg),
+		)
+	}
 	r, err := resolveAllocationChecked(v)
 	if err != nil {
 		return P(css.Class("form-err"), Attr("role", "status"), uistate.T("budgets.allocationError"))

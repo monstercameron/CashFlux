@@ -271,6 +271,23 @@ func Build(in Input) (Result, error) {
 	if len(essentialRoots) == 0 {
 		out.DataQualityNotes = append(out.DataQualityNotes, "Choose essential categories to estimate typical variable essentials.")
 		out.TypicalEssential.Incomplete = true
+	} else if len(in.Categories) > 0 {
+		existingCats := make(map[string]bool, len(in.Categories))
+		for _, c := range in.Categories {
+			existingCats[c.ID] = true
+		}
+		missingEssentials := 0
+		for _, id := range essentialRoots {
+			if !existingCats[id] {
+				missingEssentials++
+			}
+		}
+		if missingEssentials == len(essentialRoots) {
+			out.DataQualityNotes = append(out.DataQualityNotes, "The chosen essential categories no longer exist. Choose them again to estimate typical variable essentials.")
+			out.TypicalEssential.Incomplete = true
+		} else if missingEssentials > 0 {
+			out.DataQualityNotes = append(out.DataQualityNotes, "Some chosen essential categories no longer exist. Review them on Categories.")
+		}
 	}
 	maxMonths := in.HistoryMonths
 	if maxMonths <= 0 || maxMonths > 12 {

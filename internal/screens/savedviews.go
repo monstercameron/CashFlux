@@ -12,11 +12,11 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/currency"
-	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/icon"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/dashboard"
+	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/savedtxnview"
 	"github.com/monstercameron/CashFlux/internal/txnfilter"
@@ -49,6 +49,50 @@ func init() {
 			Preview: c.Preview,
 		})
 	})
+}
+
+var savedViewAnswersCache = newViewCache[savedViewAnswersResult](8)
+
+type savedViewAnswersResult struct {
+	answers map[string]transactions.SavedAnswer
+	err     error
+}
+
+// askSavedViewAnswers queries internal/kernel/transactions for the given saved
+// view IDs in a single call, memoized per revision, day, and ID list.
+func askSavedViewAnswers(app *appstate.App, viewIDs []string, now time.Time) (map[string]transactions.SavedAnswer, error) {
+	if len(viewIDs) == 0 {
+		return nil, nil
+	}
+	if app != nil {
+		if err := app.Store().CheckReady(); err != nil {
+			return nil, err
+		}
+	}
+	key := strings.Join([]string{revKey(app), now.Format(time.DateOnly), strings.Join(viewIDs, ",")}, "|")
+	res := memoByRev(savedViewAnswersCache, key, func() savedViewAnswersResult {
+		host, err := uistate.Kernel()
+		if err != nil {
+			return savedViewAnswersResult{err: err}
+		}
+		ans, err := host.Transactions.SavedAnswers(context.Background(), viewIDs, "")
+		return savedViewAnswersResult{answers: ans, err: err}
+	})
+	return res.answers, res.err
+}
+
+// savedAnswerTotal turns a kernel Answer into the signed total a saved view
+// shows. For single-account views, Answer.In and Answer.Out include transfers,
+// so only spending and refunds count (#556).
+func savedAnswerTotal(ans transactions.Answer) int64 {
+	if ans.Case == transactions.OneAccount {
+		return ans.Back.Amount.Amount - ans.Spent.Amount.Amount
+	}
+	return ans.In.Amount.Amount - ans.Spent.Amount.Amount + ans.Back.Amount.Amount
+}
+
+func savedBaseMoney(minor int64, base string) string {
+	return fmtMoney(money.New(minor, base))
 }
 
 // baseConversionFunc converts each transaction into the base currency while
@@ -159,6 +203,7 @@ func savedViewsMenuBody(props txnSavedViewsMenuProps) ui.Node {
 		rows := make([]any, 0, len(views)+1)
 		rows = append(rows, css.Class("saved-views-list"))
 		txns := app.Transactions()
+		links := app.TxnLinks()
 		rates := app.Settings().RatesIn(props.Base)
 		labels := txnfilter.Labels{
 			BaseCurrency: props.Base, TwoDecimals: uistate.Units(),
@@ -166,15 +211,62 @@ func savedViewsMenuBody(props txnSavedViewsMenuProps) ui.Node {
 			ToBase: func(m money.Money) (money.Money, error) { return rates.Convert(m, props.Base) },
 		}
 		now := time.Now()
+		viewIDs := make([]string, len(views))
+		for i, v := range views {
+			viewIDs[i] = v.ID
+		}
+		answers, kErr := askSavedViewAnswers(app, viewIDs, now)
+		sumOpts := savedtxnview.SummaryOptions{
+			Labels:  labels,
+			Convert: convert,
+			Now:     now,
+			Links:   links,
+			AllRows: txns,
+			Rates:   rates,
+			Base:    props.Base,
+		}
 		for _, v := range views {
-			res := v.SummaryWithOptions(txns, savedtxnview.SummaryOptions{
-				Labels:  labels,
-				Convert: convert,
-				Now:     now,
-			})
+			var count, excluded, unconverted int
+			var total, alertTotal int64
+			var anchor time.Time
+			var missing []string
+			found := false
+			isOneAccount := false
+			if kErr == nil {
+				if sa, ok := answers[v.ID]; ok {
+					found = true
+					ans := sa.Answer
+					isOneAccount = ans.Case == transactions.OneAccount
+					count = ans.Count
+					total = savedAnswerTotal(ans)
+					alertTotal = ans.Spent.Amount.Amount
+					unconverted = len(ans.Missing)
+					missing = ans.Missing
+					if ans.Span == transactions.OneMonth || ans.Span == transactions.SoFar {
+						anchor = ans.From
+					}
+					if ans.Also == transactions.AlsoLeftOut {
+						excluded = ans.AlsoCount
+					}
+				}
+			}
+			if !found {
+				res := v.SummaryWithOptions(txns, sumOpts)
+				_, isOneAccount = v.Criteria.SingleAccount()
+				count, total, excluded, unconverted = res.Count, res.ReportableTotal, res.ExcludedCount, res.Unconverted
+				if isOneAccount {
+					total = res.ReportableSpent
+				}
+				alertTotal = total
+				resolved := v.Criteria.ResolvePeriod(now)
+				if monthly, mAnchor := savedtxnview.IsMonthlyAnchor(resolved, now); monthly {
+					anchor = mAnchor
+				}
+			}
 			rows = append(rows, ui.CreateElement(savedViewRow, savedViewRowProps{
-				App: app, View: v, Base: props.Base, Count: res.Count, Total: res.ReportableTotal, Excluded: res.ExcludedCount, Unconverted: res.Unconverted,
-				PriorTotals: savedViewPriorTotals(v, txns, convert),
+				App: app, View: v, Base: props.Base, Count: count, Total: total, AlertTotal: alertTotal,
+				Excluded: excluded, Unconverted: unconverted, MissingCurrencies: missing,
+				PriorTotals: savedtxnview.PriorTotals(v, txns, sumOpts, anchor, isOneAccount),
 			}))
 		}
 		list = Div(rows...)
@@ -244,13 +336,15 @@ func saveViewForm(props saveViewFormProps) ui.Node {
 
 // savedViewRowProps carries one saved view plus its freshly-computed live totals.
 type savedViewRowProps struct {
-	App         *appstate.App
-	View        savedtxnview.SavedTxnView
-	Base        string
-	Count       int
-	Total       int64
-	Excluded    int
-	Unconverted int
+	App               *appstate.App
+	View              savedtxnview.SavedTxnView
+	Base              string
+	Count             int
+	Total             int64
+	AlertTotal        int64
+	Excluded          int
+	Unconverted       int
+	MissingCurrencies []string
 	// PriorTotals is this view's total in each COMPLETED prior month, oldest
 	// first — the baseline "usual" is measured against (WF8). Fewer than
 	// watchlist.MinPeriodsForAverage entries means no baseline is claimed.
@@ -303,11 +397,14 @@ func savedViewRow(props savedViewRowProps) ui.Node {
 	toggleAlert := ui.UseEvent(Prevent(func() { alertOpen.Set(!alertOpen.Get()) }))
 
 	summary := uistate.T("savedViews.rowSummary",
-		fmtMoney(money.New(props.Total, props.Base)), savedViewMatches(props.Count))
+		savedBaseMoney(props.Total, props.Base), savedViewMatches(props.Count))
 	var unconverted ui.Node = Fragment()
 	if props.Unconverted > 0 {
-		unconverted = Span(css.Class("saved-view-unconverted"),
-			uistate.T("transactions.scopeUnconverted", props.Unconverted))
+		msg := uistate.T("transactions.scopeUnconverted", props.Unconverted)
+		if len(props.MissingCurrencies) > 0 {
+			msg = msg + " (" + strings.Join(props.MissingCurrencies, ", ") + ")"
+		}
+		unconverted = Span(css.Class("saved-view-unconverted"), msg)
 	}
 	var excludedNote ui.Node = Fragment()
 	if props.Excluded > 0 {
@@ -319,8 +416,9 @@ func savedViewRow(props savedViewRowProps) ui.Node {
 	// WF8: the threshold was binary — crossed or not — and a binary answer
 	// arrives too late to act on. This says where the total stands BEFORE it
 	// crosses, so somebody watching a category still has a month to change course.
+	alertAmt := props.AlertTotal
 	var standing ui.Node = Fragment()
-	if st := watchlist.Evaluate(props.Total, v.Threshold); st.Signal != watchlist.SignalNone {
+	if st := watchlist.Evaluate(alertAmt, v.Threshold); st.Signal != watchlist.SignalNone {
 		key, tone := "savedViews.standingUnder", "text-up"
 		switch st.Signal {
 		case watchlist.SignalOver:
@@ -334,7 +432,7 @@ func savedViewRow(props savedViewRowProps) ui.Node {
 		}
 		standing = Span(ClassStr("saved-view-standing "+tw.ColorClass(tone)),
 			Attr("data-testid", "saved-view-standing-"+v.ID),
-			uistate.T(key, st.PctOfTarget, fmtMoney(money.New(remaining, props.Base))))
+			uistate.T(key, st.PctOfTarget, savedBaseMoney(remaining, props.Base)))
 	}
 
 	// WF8: and what NORMAL looks like. A target is a guess somebody made once;
@@ -353,7 +451,7 @@ func savedViewRow(props savedViewRowProps) ui.Node {
 		}
 		usual = Span(css.Class("saved-view-usual", tw.TextDim),
 			Attr("data-testid", "saved-view-usual-"+v.ID),
-			uistate.T(key, fmtMoney(money.New(delta, props.Base)), c.Periods))
+			uistate.T(key, savedBaseMoney(delta, props.Base), c.Periods))
 	}
 
 	alertLabel := uistate.T("savedViews.setAlert")
@@ -364,12 +462,12 @@ func savedViewRow(props savedViewRowProps) ui.Node {
 	// Threshold notice: shown when the live total has crossed the view's threshold
 	// and this exact (view + threshold) notice hasn't been dismissed.
 	var notice ui.Node = Fragment()
-	if v.CrossedThreshold(props.Total) && !dismissAtom.Get()[v.DismissalKey()] {
+	if v.CrossedThreshold(alertAmt) && !dismissAtom.Get()[v.DismissalKey()] {
 		key := v.DismissalKey()
 		dismiss := ui.UseEvent(Prevent(func() { uistate.DismissSavedViewThreshold(dismissAtom, key) }))
 		notice = Div(css.Class("saved-view-alert"), Attr("role", "status"), Attr("data-testid", "saved-view-threshold"),
 			uiw.Icon(icon.Bell, css.Class("btn-tool-ico")),
-			Span(uistate.T("savedViews.thresholdNotice", v.Name, fmtMoney(money.New(props.Total, props.Base)))),
+			Span(uistate.T("savedViews.thresholdNotice", v.Name, savedBaseMoney(alertAmt, props.Base))),
 			Button(css.Class("btn btn-sm"), Type("button"), Attr("data-testid", "saved-view-threshold-dismiss"),
 				OnClick(dismiss), uistate.T("savedViews.thresholdDismiss")),
 		)
@@ -543,12 +641,43 @@ func savedViewPinnedTile(props savedViewTileProps) ui.Node {
 		})
 	}
 
-	count, total, unconvertedCount := v.SummaryConverted(props.Txns, baseConversionFunc(props.Rates, props.Base))
+	now := time.Now()
+	var count, unconvertedCount int
+	var total int64
+	var missing []string
+	if answers, err := askSavedViewAnswers(props.App, []string{props.ViewID}, now); err == nil {
+		if sa, ok := answers[props.ViewID]; ok {
+			count = sa.Answer.Count
+			total = savedAnswerTotal(sa.Answer)
+			unconvertedCount = len(sa.Answer.Missing)
+			missing = sa.Answer.Missing
+		}
+	} else {
+		var links []domain.TxnLink
+		if props.App != nil {
+			links = props.App.TxnLinks()
+		}
+		res := v.SummaryWithOptions(props.Txns, savedtxnview.SummaryOptions{
+			Labels: txnfilter.Labels{
+				BaseCurrency: props.Base,
+				TwoDecimals:  uistate.Units(),
+				ToBase:       func(m money.Money) (money.Money, error) { return props.Rates.Convert(m, props.Base) },
+			},
+			Convert: baseConversionFunc(props.Rates, props.Base),
+			Now:     now,
+			Links:   links,
+			AllRows: props.Txns,
+			Rates:   props.Rates,
+			Base:    props.Base,
+		})
+		count, total, unconvertedCount = res.Count, res.ReportableTotal, res.Unconverted
+	}
 	// Resolve the filter atom in render — UseTxFilter is a hook; the handler only
 	// reads/sets the captured atom.
 	txFilterAtom := uistate.UseTxFilter()
 	go2 := ui.UseEvent(Prevent(func() {
-		next := v.Criteria.ResetPageIfScopeChanged(txFilterAtom.Get())
+		resolved := v.Criteria.ResolvePeriod(now)
+		next := resolved.ResetPageIfScopeChanged(txFilterAtom.Get())
 		txFilterAtom.Set(next)
 		uistate.PersistTxFilter(next)
 		uistate.BumpDataRevision()
@@ -569,10 +698,16 @@ func savedViewPinnedTile(props savedViewTileProps) ui.Node {
 				Span(Text(uistate.T("savedViews.eyebrow")))),
 			Div(css.Class("saved-view-tile-body"),
 				Div(css.Class("saved-view-tile-figs"),
-					Span(css.Class("saved-view-tile-total"), Text(fmtMoney(money.New(total, props.Base)))),
+					Span(css.Class("saved-view-tile-total"), Text(savedBaseMoney(total, props.Base))),
 					Span(css.Class("saved-view-tile-sub"), Text(savedViewMatches(count)))),
 				If(unconvertedCount > 0, Span(css.Class("saved-view-unconverted"),
-					uistate.T("transactions.scopeUnconverted", unconvertedCount))),
+					func() string {
+						msg := uistate.T("transactions.scopeUnconverted", unconvertedCount)
+						if len(missing) > 0 {
+							return msg + " (" + strings.Join(missing, ", ") + ")"
+						}
+						return msg
+					}())),
 				Span(css.Class("saved-view-tile-go"),
 					Span(Text(uistate.T("savedViews.open"))),
 					uiw.Icon(icon.ChevronRight, css.Class("saved-view-tile-go-ico")))),
@@ -587,42 +722,4 @@ func savedViewMatches(n int) string {
 		return uistate.T("savedViews.matchesOne")
 	}
 	return uistate.T("savedViews.matchesMany", n)
-}
-
-// savedViewPriorTotals is this view's total in each COMPLETED prior month,
-// oldest first (WF8).
-//
-// Completed months only, and the current one excluded. Comparing a half-finished
-// month against full ones would report every household as spending less than
-// usual until the 28th, which is the most reliable way to make a monitor useless.
-func savedViewPriorTotals(v savedtxnview.SavedTxnView, txns []domain.Transaction,
-	convert savedtxnview.ConversionFunc) []int64 {
-
-	const months = 6
-	now := time.Now()
-	thisMonth := time.Date(now.Year(), now.Month(), 1, 0, 0, 0, 0, now.Location())
-
-	out := make([]int64, 0, months)
-	for i := months; i >= 1; i-- {
-		from := dateutil.AddMonths(thisMonth, -i)
-		to := dateutil.AddMonths(thisMonth, -i+1)
-		window := make([]domain.Transaction, 0, len(txns)/8)
-		for _, t := range txns {
-			if !t.Date.Before(from) && t.Date.Before(to) {
-				window = append(window, t)
-			}
-		}
-		if len(window) == 0 {
-			// A month with no transactions at all is a gap in the record, not a
-			// month of zero spending — including it would drag every average down.
-			continue
-		}
-		_, total, unconverted := v.SummaryConverted(window, convert)
-		if unconverted > 0 {
-			// A partial month is not a useful baseline for a base-currency total.
-			continue
-		}
-		out = append(out, total)
-	}
-	return out
 }

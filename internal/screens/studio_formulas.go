@@ -78,7 +78,7 @@ func StudioFormulas() ui.Node {
 			return
 		}
 		if err := app.PutMolecule(domain.Molecule{Name: name, Formula: f}); err != nil {
-			newMsg.Set(err.Error())
+			newMsg.Set(studioFormulaError(err))
 			return
 		}
 		newName.Set("")
@@ -193,7 +193,7 @@ func studioMoleculeRow(p studioMoleculeRowProps) ui.Node {
 		m := p.M
 		m.Formula = strings.TrimSpace(draft.Get())
 		if err := p.OnSave(m); err != nil {
-			msg.Set(err.Error())
+			msg.Set(studioFormulaError(err))
 			return
 		}
 		editing.Set(false)
@@ -203,7 +203,7 @@ func studioMoleculeRow(p studioMoleculeRowProps) ui.Node {
 		// A refused delete (e.g. other formulas still reference this molecule)
 		// keeps the editor open with the reason — not a silent no-op.
 		if err := p.OnRemove(p.M.Name); err != nil {
-			msg.Set(err.Error())
+			msg.Set(studioFormulaError(err))
 			return
 		}
 		editing.Set(false)
@@ -238,7 +238,7 @@ func studioMoleculeRow(p studioMoleculeRowProps) ui.Node {
 		var preview ui.Node
 		if v, err := p.Eval(strings.TrimSpace(draft.Get())); err != nil {
 			preview = P(ClassStr("t-caption "+tw.ColorClass("text-down")), Attr("role", "status"),
-				uistate.T("studio.molPreviewErr", err.Error()))
+				uistate.T("studio.molPreviewErr", uistate.T("studio.errFormulaBad")))
 		} else {
 			preview = P(ClassStr("t-caption "+tw.ColorClass("text-up")), Attr("data-testid", "mol-preview-"+p.M.Name),
 				uistate.T("studio.molPreview", v))

@@ -3,33 +3,59 @@
 package cloudoffer_test
 
 import (
-	"fmt"
-	"strings"
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/cloudoffer"
-	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/i18n"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
-// The interface before the port has its prices and trial length in its texts. Both must name the same ones.
-func TestSamePricesAsTheOldTexts(t *testing.T) {
-	text := func(m money.Money) string {
-		return money.FormatAccounting(m.Amount, currency.Decimals(m.Currency), currency.Symbol(m.Currency))
+// Pages show only the server's advertised offer, so the old fixed price and trial
+// keys must no longer exist in the English catalog.
+func TestNoFixedCloudPricesOrTrialLeftInTexts(t *testing.T) {
+	for _, key := range []string{
+		"settings.cloudPriceAnnual",
+		"settings.cloudPriceMonthly",
+		"settings.cloudTrialNote",
+		"settings.cloudPricingTeaser",
+		"cloud.upgradeBoundary",
+		"plans.cloudTrial",
+	} {
+		if got := i18n.Source(key); got != key && got != "" {
+			t.Errorf("fixed offer text key %q is still present: %q", key, got)
+		}
 	}
-	offer := cloudoffer.Current()
-	if got, want := text(offer.Year)+"/year", i18n.Source("settings.cloudPriceAnnual"); got != want {
-		t.Errorf("a year costs %q, the old text says %q", got, want)
+}
+
+func TestOfferValidationNormalizationAndWireRoundTrip(t *testing.T) {
+	def := cloudoffer.Current()
+	if !def.Valid() {
+		t.Fatalf("default offer %+v must be valid", def)
 	}
-	if got, want := text(offer.Month)+"/month", i18n.Source("settings.cloudPriceMonthly"); got != want {
-		t.Errorf("a month costs %q, the old text says %q", got, want)
+	w := def.ToWire()
+	if !w.ToOffer().Equal(def) {
+		t.Fatalf("wire round-trip = %+v, want %+v", w.ToOffer(), def)
 	}
-	trialPrefix := fmt.Sprintf("%d-day", offer.TrialDays)
-	if note := i18n.Source("settings.cloudTrialNote"); !strings.Contains(note, trialPrefix) {
-		t.Errorf("trial is %d days, settings.cloudTrialNote says %q", offer.TrialDays, note)
+	noTrial := cloudoffer.Offer{Year: money.New(4999, " eur "), Month: money.New(599, "EUR"), TrialDays: 0}
+	if !noTrial.Valid() {
+		t.Fatalf("zero-trial EUR offer should be valid")
 	}
-	if note := i18n.Source("plans.cloudTrial"); !strings.Contains(note, trialPrefix) {
-		t.Errorf("trial is %d days, plans.cloudTrial says %q", offer.TrialDays, note)
+	if got := noTrial.Normalize(); got.Year.Currency != "EUR" || got.Month.Currency != "EUR" {
+		t.Fatalf("Normalize = %+v, want EUR", got)
+	}
+	if got := cloudoffer.FormatPrice(noTrial.Year); got != "€49.99" {
+		t.Errorf("FormatPrice(EUR 4999) = %q, want €49.99", got)
+	}
+	for name, bad := range map[string]cloudoffer.Offer{
+		"zero":              {},
+		"negative trial":    {Year: money.New(3499, "USD"), Month: money.New(399, "USD"), TrialDays: -1},
+		"zero year price":   {Year: money.New(0, "USD"), Month: money.New(399, "USD"), TrialDays: 14},
+		"zero month price":  {Year: money.New(3499, "USD"), Month: money.New(0, "USD"), TrialDays: 14},
+		"currency mismatch": {Year: money.New(3499, "USD"), Month: money.New(399, "EUR"), TrialDays: 14},
+		"unknown currency":  {Year: money.New(3499, "ZZZ"), Month: money.New(399, "ZZZ"), TrialDays: 14},
+	} {
+		if bad.Valid() {
+			t.Errorf("%s: Valid() = true, want false", name)
+		}
 	}
 }

@@ -5,12 +5,15 @@ package backendauth
 import (
 	"slices"
 	"strings"
+
+	"github.com/monstercameron/CashFlux/internal/cloudoffer"
 )
 
-// CanCheckout reports whether the server says that somebody can subscribe on it. A server that was
-// not asked, did not answer or has nobody to pay through cannot.
+// CanCheckout reports whether the server says that somebody can subscribe on it
+// and gave a valid offer to display. A server that was not asked, did not
+// answer, has nobody to pay through, or sent no offer cannot.
 func (d Discovery) CanCheckout() bool {
-	return d.BillingEnabled && len(d.Normalize().PaymentProviders) > 0
+	return d.BillingEnabled && len(d.Normalize().PaymentProviders) > 0 && d.Offer != nil && d.Offer.Valid()
 }
 
 // BillingView is what a page about CashFlux Cloud shows.
@@ -23,6 +26,8 @@ type BillingView struct {
 	Offer bool
 	// Closed: say that Cloud is not open for subscriptions.
 	Closed bool
+	// Terms holds the server-advertised prices and trial when Offer is true.
+	Terms cloudoffer.Offer
 }
 
 // BillingFor is the one rule for every page that names a price: only a server that can take the
@@ -46,7 +51,11 @@ func BillingFor(canCheckout, signedIn bool, status string) BillingView {
 // Billing is BillingFor with what this server offers. The empty Discovery, of a server that was not
 // asked or did not answer, offers nothing.
 func (d Discovery) Billing(signedIn bool, status string) BillingView {
-	return BillingFor(d.CanCheckout(), signedIn, status)
+	v := BillingFor(d.CanCheckout(), signedIn, status)
+	if v.Offer && d.Offer != nil {
+		v.Terms = d.Offer.Normalize()
+	}
+	return v
 }
 
 // PayWith is PaymentProvider among the providers of this server.

@@ -67,6 +67,15 @@ func Discover(h Household) (Found, error) {
 func Transactions(h Household) ([]recurdiscover.Txn, []string, error) {
 	out := make([]recurdiscover.Txn, 0, len(h.Transactions))
 	missing, today := map[string]bool{}, dateutil.CalendarDayUTC(h.Now)
+	payeeCache := make(map[string]string, 64)
+	resolve := func(raw string) string {
+		if clean, ok := payeeCache[raw]; ok {
+			return clean
+		}
+		clean := h.Payee(raw)
+		payeeCache[raw] = clean
+		return clean
+	}
 	for _, t := range h.Transactions {
 		if t.TransferAccountID != "" || t.Amount.IsZero() || !h.Now.IsZero() && dateutil.CalendarDayUTC(t.Date).After(today) {
 			continue
@@ -83,7 +92,7 @@ func Transactions(h Household) ([]recurdiscover.Txn, []string, error) {
 		if t.Amount.IsNegative() {
 			direction = recurdiscover.Out
 		}
-		out = append(out, recurdiscover.Txn{ID: t.ID, Date: t.Date, Payee: h.Payee(t.Payee),
+		out = append(out, recurdiscover.Txn{ID: t.ID, Date: t.Date, Payee: resolve(t.Payee),
 			AmountMinor: amount.Amount, AccountID: t.AccountID, Direction: direction, Currency: h.Rates.Base})
 	}
 	return out, slices.Sorted(maps.Keys(missing)), nil
@@ -108,11 +117,16 @@ func size(amount money.Money, rates currency.Rates) (money.Money, bool, error) {
 func Commitments(h Household) ([]recurdiscover.Commitment, error) {
 	payees := make(map[string]string, len(h.Transactions))
 	signatures := map[string]map[string]bool{}
+	sigCache := map[string]string{}
 	add := func(itemID, payee string) {
 		if itemID == "" || strings.TrimSpace(payee) == "" {
 			return
 		}
-		signature := recurdiscover.Signature(h.Payee(payee))
+		signature, ok := sigCache[payee]
+		if !ok {
+			signature = recurdiscover.Signature(h.Payee(payee))
+			sigCache[payee] = signature
+		}
 		if signature == "" {
 			return
 		}

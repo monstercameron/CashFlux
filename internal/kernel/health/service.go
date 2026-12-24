@@ -67,8 +67,9 @@ type household struct {
 	empty bool
 	// unread is why the budgets could not be read.
 	unread error
-	// now are the figures of today, and missing the currencies left out of each of them.
+	// now are the figures of today, prior those of the preceding month ends, and missing the currencies left out of each of them.
 	now     healthscore.Measures
+	prior   []healthscore.Measures
 	missing map[FactorKind][]string
 }
 
@@ -91,17 +92,22 @@ func read(r kernel.Reader, now time.Time) (*household, error) {
 	}
 	h.rates = h.records.View.Rates
 	h.records.Budgets, h.unread = kernel.List(r, kernel.Budgets)
-	h.now = h.on(h.today, false)
-	return h, nil
-}
-
-// on works out the figures of a day. closed says that it is the last of a month that is over.
-func (h *household) on(day time.Time, closed bool) healthscore.Measures {
-	m := healthscore.MeasureOn(h.records, day, closed)
-	if h.unread != nil {
-		m.Budgets = healthscore.Measure{Why: healthscore.Unread, Err: h.unread}
+	// Index enough history for the 12-month sparkline plus a prior-period/quarterly margin.
+	h.records.PrepareIndex(dateutil.AddMonths(dateutil.MonthStart(h.today), -(readings + 6)))
+	month := dateutil.MonthStart(h.today)
+	points := make([]healthscore.DayPoint, 0, readings)
+	for back := readings - 2; back >= 0; back-- {
+		points = append(points, healthscore.DayPoint{Day: dateutil.AddMonths(month, -back).AddDate(0, 0, -1), Closed: true})
 	}
-	return m
+	points = append(points, healthscore.DayPoint{Day: h.today})
+	all := healthscore.MeasureSeries(h.records, points)
+	if h.unread != nil {
+		for i := range all {
+			all[i].Budgets = healthscore.Measure{Why: healthscore.Unread, Err: h.unread}
+		}
+	}
+	h.prior, h.now = all[:len(all)-1], all[len(all)-1]
+	return h, nil
 }
 
 // ready returns the day after the first whole month, while that is what a score waits for.

@@ -169,13 +169,56 @@ func TestChartWindow(t *testing.T) {
 	if len(w) != 6 {
 		t.Fatalf("want 6 cutoffs, got %d", len(w))
 	}
-	// Monotonic, month-aligned.
+	// Monotonic, month-aligned for past months, final cutoff capped at day after now.
 	for i := 1; i < len(w); i++ {
 		if !w[i].After(w[i-1]) {
 			t.Errorf("cutoffs not increasing: %v", w)
 		}
 	}
-	if ChartWindow(time.Now(), 0); len(ChartWindow(time.Now(), 0)) != 1 {
+	if want := time.Date(2026, 6, 16, 0, 0, 0, 0, time.UTC); !w[5].Equal(want) {
+		t.Errorf("last cutoff = %v, want %v (day after now)", w[5], want)
+	}
+	if want := time.Date(2026, 5, 31, 0, 0, 0, 0, time.UTC); !w[4].AddDate(0, 0, -1).Equal(want) {
+		t.Errorf("previous point day = %v, want %v", w[4].AddDate(0, 0, -1), want)
+	}
+	if len(ChartWindow(time.Now(), 0)) != 1 {
 		t.Error("months<1 should clamp to 1")
+	}
+}
+
+func TestListRowsAccountsAndRecentStopAtToday(t *testing.T) {
+	today := time.Date(2026, 12, 22, 12, 0, 0, 0, time.UTC)
+	d := Data{
+		Now:   today,
+		Rates: currency.Rates{Base: "USD"},
+		Accounts: []domain.Account{
+			{ID: "closed", Name: "Closed", Class: domain.ClassAsset, Currency: "USD", OpeningBalance: money.New(90000, "USD"), Archived: true},
+			{ID: "chk", Name: "Checking", Class: domain.ClassAsset, Currency: "USD", OpeningBalance: money.New(10000, "USD")},
+			{ID: "loan", Name: "Loan", Class: domain.ClassLiability, Currency: "USD", OpeningBalance: money.New(55000, "USD")},
+			{ID: "card", Name: "Overpaid card", Class: domain.ClassLiability, LiabilitySign: domain.LiabilityPositiveOwed, Currency: "USD", OpeningBalance: money.New(-2000, "USD")},
+		},
+		Transactions: []domain.Transaction{
+			{ID: "past", AccountID: "chk", Date: time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC), Desc: "Today-ish", Amount: money.New(5000, "USD")},
+			{ID: "future", AccountID: "chk", Date: time.Date(2026, 12, 29, 0, 0, 0, 0, time.UTC), Desc: "Future", Amount: money.New(99900, "USD")},
+		},
+	}
+
+	acctRows, ok := ListRows(widgetspec.SourceAccounts, d, 3)
+	if !ok || len(acctRows) != 3 {
+		t.Fatalf("accounts rows = %+v (ok=%v), want 3 active accounts", acctRows, ok)
+	}
+	if acctRows[0].Label != "Checking" || acctRows[0].Value != "$150.00" {
+		t.Errorf("checking = %+v, want Checking / $150.00 (no future txn)", acctRows[0])
+	}
+	if acctRows[1].Label != "Loan" || acctRows[1].Value != "($550.00)" {
+		t.Errorf("loan = %+v, want Loan / ($550.00)", acctRows[1])
+	}
+	if acctRows[2].Label != "Overpaid card" || acctRows[2].Value != "$20.00" {
+		t.Errorf("card = %+v, want Overpaid card / $20.00", acctRows[2])
+	}
+
+	txnRows, ok := ListRows(widgetspec.SourceTransactions, d, 5)
+	if !ok || len(txnRows) != 1 || txnRows[0].Label != "Today-ish" {
+		t.Errorf("recent rows = %+v, want only non-future transaction", txnRows)
 	}
 }

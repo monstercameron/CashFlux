@@ -12,4 +12,6 @@ func holdsFocus(*h.ElRef) bool { return false }
 
 func hasFocus(*h.ElRef) bool { return false }
 
+func focusLost(*h.ElRef) bool { return false }
+
 func chosenIn(group *h.ElRef) *h.ElRef { return group.Find(`input[type="radio"][checked]`) }

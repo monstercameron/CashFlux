@@ -170,21 +170,28 @@ func retrySaveBanner() ui.Node {
 		reqID := seq.Add(1)
 		cancelled := false
 		targetKey := checkKey
+		var queue uistate.RenderQueue
 		go func() {
 			needed := legacyWorkspaceNeedsProtection() && !datasetEncryptionActive()
 			if cancelled || seq.Load() != reqID {
 				return
 			}
-			asyncState.Set(legacyProtectionCheckState{
-				key:    targetKey,
-				reqID:  reqID,
-				ready:  true,
-				needed: needed,
+			queue.Post(func() {
+				if cancelled || seq.Load() != reqID {
+					return
+				}
+				asyncState.Set(legacyProtectionCheckState{
+					key:    targetKey,
+					reqID:  reqID,
+					ready:  true,
+					needed: needed,
+				})
 			})
 		}()
 		return func() {
 			cancelled = true
 			seq.Add(1)
+			queue.Close()
 		}
 	}, checkKey)
 

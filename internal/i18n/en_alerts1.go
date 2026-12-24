@@ -37,6 +37,10 @@ func init() {
 		"alerts1.rulesCardTitle":        "Alert rules",
 		"alerts1.rulesCardSubtitle":     "Toggle individual events, tune thresholds, route ownership to a household member, or test what matches today.",
 		"alerts1.ruleMutedTag":          "Off",
+		"alerts1.limitInvalid":          "Enter a number using your currency's decimals.",
+		"alerts1.limitZero":             "Use the switch to turn this alert off instead of entering 0.",
+		"alerts1.limitSaved":            "Alert limit saved.",
+		"alerts1.limitDoubt":            "Saved as %s. Was this meant to be %s? Save the right amount to confirm.",
 	} {
 		english[key] = value
 	}

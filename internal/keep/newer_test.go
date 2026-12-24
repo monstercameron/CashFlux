@@ -128,6 +128,23 @@ var commands = map[string]func(context.Context, *device.Device, things) error{
 	"ApplySyncAt": func(ctx context.Context, d *device.Device, _ things) error {
 		return d.ApplySyncAt(ctx, saved.DefaultWorkspace, nil, func(base uint64) (uint64, error) { return base, nil })
 	},
+	"ApplySyncSnapshotAt": func(ctx context.Context, d *device.Device, _ things) error {
+		raw, err := store.Export(store.EmptyDataset())
+		if err != nil {
+			return err
+		}
+		_, err = d.ApplySyncSnapshotAt(ctx, saved.DefaultWorkspace, nil, raw, func(base uint64) (uint64, error) { return base, nil })
+		return err
+	},
+	"KeepReplacedSyncCopy": func(ctx context.Context, d *device.Device, _ things) error {
+		ds := store.EmptyDataset()
+		ds.Tasks = []domain.Task{{ID: "own", Title: "Before replace"}}
+		raw, err := store.Export(ds)
+		if err != nil {
+			return err
+		}
+		return d.KeepReplacedSyncCopy(ctx, raw, 1)
+	},
 	"KeepSyncCopies": func(ctx context.Context, d *device.Device, _ things) error {
 		raw, err := store.Export(store.EmptyDataset())
 		if err != nil {
@@ -144,9 +161,19 @@ var commands = map[string]func(context.Context, *device.Device, things) error{
 		}
 		return d.KeepSample(ctx, raw)
 	},
+	"KeepDailySyncCopy": func(ctx context.Context, d *device.Device, _ things) error {
+		ds := store.EmptyDataset()
+		ds.Tasks = []domain.Task{{ID: "own", Title: "Before sync"}}
+		raw, err := store.Export(ds)
+		if err != nil {
+			return err
+		}
+		return d.KeepDailySyncCopy(ctx, raw)
+	},
+	"MarkSwitchedSeen": func(ctx context.Context, d *device.Device, _ things) error { return d.MarkSwitchedSeen(ctx) },
 }
 
-var reading = []string{"Access", "Ask", "Backup", "BookFile", "Books", "Checks", "CopyFile", "Enter", "Export", "ExportForSync", "Follow", "Guard", "Hand", "LastingDue", "LookForUpdate", "Outside", "Read", "Safety", "Service", "Window"}
+var reading = []string{"Access", "Ask", "Backup", "BookFile", "Books", "Checks", "CopyFile", "Enter", "Export", "ExportForSync", "Follow", "Guard", "Hand", "HasFiles", "LastingDue", "LookForUpdate", "Outside", "Read", "Safety", "Service", "SwitchedDue", "Window"}
 
 // writesNothing tries everything that writes on the device.
 func (w *window) writesNothing(t *testing.T, d *disk, on things) {

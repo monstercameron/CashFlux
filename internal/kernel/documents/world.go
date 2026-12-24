@@ -24,20 +24,22 @@ type world struct {
 	r     kernel.Reader
 	today time.Time
 
-	accounts []domain.Account // by name
-	account  map[string]domain.Account
-	category map[string]domain.Category
-	all      []domain.Transaction
-	byID     map[string]domain.Transaction
-	filer    *ruleapply.Filer
-	habits   *kernelread.Habits
-	base     string // the currency of the household
-	units    currency.Units
+	accounts  []domain.Account // by name
+	account   map[string]domain.Account
+	category  map[string]domain.Category
+	all       []domain.Transaction
+	allLoaded bool
+	byID      map[string]domain.Transaction
+	filer     *ruleapply.Filer
+	habits    *kernelread.Habits
+	base      string // the currency of the household
+	units     currency.Units
 
-	heads  []head
-	old    []domain.Document // imports from before their lines were kept
-	files  map[string]string // import id -> name of its file
-	memory memory
+	heads   []head
+	headIdx map[string]int
+	old     []domain.Document // imports from before their lines were kept
+	files   map[string]string // import id -> name of its file
+	memory  memory
 }
 
 // memory is what earlier imports made of their lines.
@@ -55,12 +57,23 @@ type memory struct {
 }
 
 func readWorld(r kernel.Reader, now time.Time) (*world, error) {
+	return readWorldFor(r, now, true)
+}
+
+func readListWorld(r kernel.Reader, now time.Time) (*world, error) {
+	return readWorldFor(r, now, false)
+}
+
+func readWorldFor(r kernel.Reader, now time.Time, withHabits bool) (*world, error) {
 	w := &world{r: r, today: dateutil.CalendarDayUTC(now), files: map[string]string{}}
 	household, err := kernelread.Rules(r)
 	if err != nil {
 		return nil, err
 	}
-	w.filer, w.base = ruleapply.New(household), household.Currency
+	w.base = household.Currency
+	if withHabits {
+		w.filer = ruleapply.New(household)
+	}
 	if w.units, err = kernelread.Units(r); err != nil {
 		return nil, err
 	}
@@ -68,27 +81,34 @@ func readWorld(r kernel.Reader, now time.Time) (*world, error) {
 	slices.SortStableFunc(w.accounts, func(a, b domain.Account) int {
 		return cmp.Or(cmp.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name)), cmp.Compare(a.ID, b.ID))
 	})
-	if w.account, err = kernel.ByID(r, kernel.Accounts); err != nil {
-		return nil, err
+	w.account = make(map[string]domain.Account, len(household.Accounts))
+	for _, a := range household.Accounts {
+		w.account[a.ID] = a
 	}
-	if w.category, err = kernel.ByID(r, kernel.Categories); err != nil {
-		return nil, err
+	w.category = make(map[string]domain.Category, len(household.Categories))
+	for _, c := range household.Categories {
+		w.category[c.ID] = c
 	}
-	if w.all, err = kernel.List(r, kernel.Transactions); err != nil {
-		return nil, err
-	}
-	if w.byID, err = kernel.ByID(r, kernel.Transactions); err != nil {
-		return nil, err
-	}
-	names := payeealias.NewResolver(household.Names)
-	w.habits = kernelread.NewHabits(w.all, household.Categories, func(t domain.Transaction) string {
-		return strings.ToLower(names.Resolve(cmp.Or(strings.TrimSpace(t.Payee), strings.TrimSpace(t.Desc))))
-	})
 	if w.heads, w.old, err = heads(r); err != nil {
 		return nil, err
 	}
-	for _, h := range w.heads {
+	if withHabits || len(w.old) > 0 {
+		if w.all, err = kernel.List(r, kernel.Transactions); err != nil {
+			return nil, err
+		}
+		w.allLoaded = true
+	}
+	if withHabits {
+		w.ensureByID()
+		names := payeealias.NewResolver(household.Names)
+		w.habits = kernelread.NewHabits(w.all, household.Categories, func(t domain.Transaction) string {
+			return strings.ToLower(names.Resolve(cmp.Or(strings.TrimSpace(t.Payee), strings.TrimSpace(t.Desc))))
+		})
+	}
+	w.headIdx = make(map[string]int, len(w.heads))
+	for i, h := range w.heads {
 		w.files[h.ID] = h.File
+		w.headIdx[h.ID] = i
 	}
 	for _, d := range w.old {
 		w.files[d.ID] = d.Filename
@@ -147,7 +167,42 @@ func bookedID(key string) string { return "import-" + hash(key) }
 // became returns the transaction a line with this key is, if that is known and it is there. When it
 // was there once, deleted is true, and at is when it was deleted, or zero when that is not known. One
 // that is taken by another line is not it, unless a person merged the two.
+func (w *world) ensureByID() {
+	if w.byID != nil {
+		return
+	}
+	w.byID = make(map[string]domain.Transaction, len(w.all))
+	for i := range w.all {
+		w.byID[w.all[i].ID] = w.all[i]
+	}
+}
+
+func (w *world) ensureCompare() error {
+	if !w.allLoaded {
+		var err error
+		if w.all, err = kernel.List(w.r, kernel.Transactions); err != nil {
+			return err
+		}
+		w.allLoaded = true
+	}
+	w.ensureByID()
+	if w.filer != nil && w.habits != nil {
+		return nil
+	}
+	household, err := kernelread.Rules(w.r)
+	if err != nil {
+		return err
+	}
+	w.filer = ruleapply.New(household)
+	names := payeealias.NewResolver(household.Names)
+	w.habits = kernelread.NewHabits(w.all, household.Categories, func(t domain.Transaction) string {
+		return strings.ToLower(names.Resolve(cmp.Or(strings.TrimSpace(t.Payee), strings.TrimSpace(t.Desc))))
+	})
+	return nil
+}
+
 func (w *world) became(key string, taken map[string]bool) (id string, deleted bool, at time.Time, err error) {
+	w.ensureByID()
 	exists := func(id string) bool { _, ok := w.byID[id]; return ok }
 	if own := bookedID(key); exists(own) {
 		return own, false, time.Time{}, nil

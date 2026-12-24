@@ -160,7 +160,8 @@ func Rows(ctx context.Context, o RowsOpts) h.Node {
 func list(ctx context.Context, o RowsOpts, id string) h.Node {
 	plain := h.Data("plain", strconv.FormatBool(o.Plain))
 	o.focus = newFocusKeeper(ctx, o.Selection, o.Keys)
-	limit := newRowLimit(o)
+	limit := newRowLimit(ctx, o)
+	o.focus.onMore = limit.mount.expandAll
 	grid := []h.Item{gridStyle.Sheet(), h.Data("abreast", strconv.FormatBool(o.Abreast)), h.Data("titled", strconv.FormatBool(!o.Title.Zero() && !o.Plain)), h.Ref(limit.list)}
 	if !o.Title.Zero() {
 		grid = append(grid, h.Div(listHeadStyle.Sheet(), plain, listHead(ctx, o, id+"-title", plain)))
@@ -168,12 +169,13 @@ func list(ctx context.Context, o RowsOpts, id string) h.Node {
 	if o.Groups != nil {
 		grid = append(grid, groupItems(limit))
 	} else {
-		shown := func(t *rx.Track) []Row { return limit.shown(t, "", o.Rows(t)) }
-		grid = append(grid, h.Ul(rowsStyle.Sheet(), Glide(ctx, rowIDs(shown)), o.Label.Attr(ctx, "aria-label"), rowItems(o, shown)),
-			limit.button("", o.Rows))
+		entries := limit.mount.flatEntries
+		full := func(t *rx.Track) int { return len(limit.mount.rows(t)) }
+		grid = append(grid, h.Ul(rowsStyle.Sheet(), Glide(ctx, limit.mount.flatIDs), o.Label.Attr(ctx, "aria-label"), rowItems(o, entries, full)),
+			limit.button("", limit.mount.rows))
 	}
-	menus := func(t *rx.Track) string { return strconv.FormatBool(hasMenus(o, t)) }
-	root := []h.Item{listStyle.Sheet(), layered(), plain, h.BindAttr("data-menus", menus), o.pointing(), o.focus.keep(ctx, places(limit)), h.Div(grid...)}
+	menus := func(t *rx.Track) string { return strconv.FormatBool(hasMenus(limit, t)) }
+	root := []h.Item{listStyle.Sheet(), layered(), plain, h.BindAttr("data-menus", menus), o.pointing(), o.focus.keep(ctx, places(limit)), limit.mount.listeners(), h.Div(grid...)}
 	if o.Selection != nil {
 		root = append(root, o.Selection.watchShift())
 	}
@@ -181,11 +183,11 @@ func list(ctx context.Context, o RowsOpts, id string) h.Node {
 }
 
 // hasMenus reports that a row of the list has a menu, so that the menus have a column.
-func hasMenus(o RowsOpts, t *rx.Track) bool {
-	if o.Groups == nil {
-		return anyMenu(o.Rows(t))
+func hasMenus(limit *rowLimit, t *rx.Track) bool {
+	if limit.Groups == nil {
+		return anyMenu(limit.mount.rows(t))
 	}
-	return slices.ContainsFunc(o.Groups(t), func(g Group) bool { return anyMenu(g.Rows) })
+	return slices.ContainsFunc(limit.mount.groups(t), func(g Group) bool { return anyMenu(g.Rows) })
 }
 
 func anyMenu(rows []Row) bool {
@@ -202,13 +204,17 @@ func places(o *rowLimit) rx.Getter[[]place] {
 			}
 		}
 		if o.Groups == nil {
-			add("", o.shown(t, "", o.Rows(t)))
+			for _, e := range o.mount.flatEntries(t) {
+				add("", []Row{e.row})
+			}
 			return out
 		}
-		for _, group := range o.Groups(t) {
+		for _, group := range o.mount.groups(t) {
 			out = append(out, place{group: group.ID})
 			if !folded(o.RowsOpts, group) {
-				add(group.ID, o.shown(t, group.ID, group.Rows))
+				for _, e := range o.mount.groupEntries(t, group.ID) {
+					add(group.ID, []Row{e.row})
+				}
 			}
 		}
 		return out
@@ -255,29 +261,30 @@ func totalKey(total *kernel.Total) string {
 	return FullAmount(total.Amount) + " " + strings.Join(total.Missing, " ")
 }
 
-func rowItems(o RowsOpts, rows rx.Getter[[]Row]) h.Node {
-	tree := func(t *rx.Track) bool { return branches(o, rows(t)) }
-	return h.ForSlice(rows, func(r Row) string { return r.ID }, sameRow,
-		func(rowCtx context.Context, item rx.Read[Row], index rx.Read[int]) h.Node {
+func rowItems(o RowsOpts, entries rx.Getter[[]rowEntry], full rx.Getter[int]) h.Node {
+	tree := func(t *rx.Track) bool {
+		list := entries(t)
+		rows := make([]Row, len(list))
+		for i, e := range list {
+			rows[i] = e.row
+		}
+		return branches(o, rows)
+	}
+	return h.ForSlice(entries, func(e rowEntry) string { return e.row.ID }, sameRowEntry,
+		func(rowCtx context.Context, raw rx.Read[rowEntry], index rx.Read[int]) h.Node {
+			item := entryRead{raw}
 			first := func(t *rx.Track) string { return strconv.FormatBool(index.Get(t) == 0) }
+			setSize := func(t *rx.Track) string { return strconv.Itoa(full(t)) }
+			posInSet := func(t *rx.Track) string { return strconv.Itoa(index.Get(t) + 1) }
 			menu := holdShape(func(t *rx.Track) string { return shapeOf(item.Get(t)) })
-			return h.Li(rowStyle.Sheet(), layered(), h.Data("row", item.Peek().ID), h.BindAttr("data-first", first), o.Selection.mark(item.Peek().ID), o.pointedAt(item),
+			return h.Li(rowStyle.Sheet(), layered(), h.Data("row", item.Peek().ID), h.BindAttr("data-first", first),
+				h.BindAttr("aria-setsize", setSize), h.BindAttr("aria-posinset", posInSet),
+				o.Selection.mark(item.Peek().ID), o.pointedAt(item),
 				// Parts that come or go redraw the row; new texts do not.
 				h.Key(menu.get, func(ctx context.Context, _ string) h.Node {
 					return drawRow(ctx, o, item, tree, o.focus.opens(rowCtx, menu.open))
-				}), Pencilled(rowCtx, item.Peek().ID), rowsBelow(o, item))
+				}), Pencilled(rowCtx, item.Peek().ID), rowsBelow(o, raw))
 		})
-}
-
-func rowIDs(rows rx.Getter[[]Row]) rx.Getter[[]string] {
-	return func(t *rx.Track) []string {
-		all := rows(t)
-		ids := make([]string, len(all))
-		for i, row := range all {
-			ids[i] = row.ID
-		}
-		return ids
-	}
 }
 
 // sameRow keeps a row that did not change as it is. Functions never compare as equal, so a row with

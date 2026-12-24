@@ -29,6 +29,7 @@ type page struct {
 	rc      *router.Context
 	look    rx.Getter[look]
 	data    *design.Data[sheet]
+	review  *design.Data[recurring.Review]
 	choices *design.Data[recurring.Choices]
 	opened  *design.Data[record]
 	do      *design.Command
@@ -55,9 +56,12 @@ func Page(area recurring.API) router.PageFunc {
 		p := &page{area: area, rc: rc, do: design.NewCommand(ctx), folded: rx.NewEqual(map[string]bool{}, always), whole: rx.NewEqual(map[string]bool{}, always), pointed: rx.New("")}
 		p.look = lookAt(rc, design.Use(ctx).Kernel.Today)
 		p.data = design.ReadBy(ctx, p.look, func(ctx context.Context, asked look) (sheet, error) {
-			out, err := area.Page(ctx, asked.view())
+			view := asked.view()
+			view.SkipReview = true
+			out, err := area.Page(ctx, view)
 			return sheet{asked, out}, err
 		})
+		p.review = design.Read(ctx, area.Review)
 		p.choices = design.Read(ctx, area.Choices)
 		p.opened = design.ReadBy(ctx, panelAt(rc), p.record)
 		p.trial = p.tries(ctx)
@@ -75,7 +79,11 @@ func Page(area recurring.API) router.PageFunc {
 				MainWhen: design.Field(p.data, func(s sheet) bool { return s.CanEdit && !s.Empty }),
 				MoreFn:   design.Field(p.data, func(s sheet) []widgets.MenuEntry { return p.more(ctx, s) }),
 				ViewOnly: func(t *rx.Track) bool { s, ok := p.data.Get(t); return ok && !s.CanEdit },
-				Opening:  func(t *rx.Track) *design.Opening { s, _ := p.data.Get(t); return opening(ctx, s) },
+				Opening: func(t *rx.Track) *design.Opening {
+					s, _ := p.data.Get(t)
+					rev, _ := p.review.Get(t)
+					return opening(ctx, s, rev)
+				},
 				Body: func(ctx context.Context) h.Node {
 					return design.Load(ctx, design.LoadOpts[sheet]{Data: p.data, Lines: 8, View: p.body})
 				},
@@ -127,17 +135,21 @@ func (p *page) body(ctx context.Context, s rx.Getter[sheet]) h.Node {
 }
 
 // nothingYet also says when the app has already found what could stand here.
-func (p *page) nothingYet(ctx context.Context, s rx.Getter[sheet], canEdit bool) h.Node {
-	o := widgets.EmptyOpts{Title: kit.Msg("web.recurring.empty.title"), Text: kit.Msg("web.recurring.empty.text"), HeadingLevel: 2}
-	found := len(s(rx.Untracked()).Review.Found)
-	if canEdit {
-		o.Actions = []widgets.Action{{ID: "add-first", Label: kit.Msg("web.recurring.add"), OnClick: func() { p.open(panel{openVerb, design.OpenNew}) }}}
-	}
-	if found > 0 {
-		o.Text = kit.Lit(plural(ctx, "web.recurring.empty.found", found))
-		o.Actions = append(o.Actions, widgets.Action{ID: "look", Label: kit.Msg("web.recurring.empty.look"), Variant: kit.Outline, OnClick: func() { p.open(panel{openVerb, checkID}) }})
-	}
-	return design.EmptyState(ctx, o)
+func (p *page) nothingYet(ctx context.Context, _ rx.Getter[sheet], canEdit bool) h.Node {
+	return h.Key(func(t *rx.Track) int {
+		rev, _ := p.review.Get(t)
+		return len(rev.Found)
+	}, func(ctx context.Context, found int) h.Node {
+		o := widgets.EmptyOpts{Title: kit.Msg("web.recurring.empty.title"), Text: kit.Msg("web.recurring.empty.text"), HeadingLevel: 2}
+		if canEdit {
+			o.Actions = []widgets.Action{{ID: "add-first", Label: kit.Msg("web.recurring.add"), OnClick: func() { p.open(panel{openVerb, design.OpenNew}) }}}
+		}
+		if found > 0 {
+			o.Text = kit.Lit(plural(ctx, "web.recurring.empty.found", found))
+			o.Actions = append(o.Actions, widgets.Action{ID: "look", Label: kit.Msg("web.recurring.empty.look"), Variant: kit.Outline, OnClick: func() { p.open(panel{openVerb, checkID}) }})
+		}
+		return design.EmptyState(ctx, o)
+	})
 }
 
 // tools switch between the three views and leave rows out of them.

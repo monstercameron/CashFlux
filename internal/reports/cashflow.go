@@ -30,6 +30,15 @@ func (f PeriodFlow) Net() int64 { return f.Income - f.Expense }
 // income, via the shared ledger rule so it matches the dashboard KPI.
 func (f PeriodFlow) SavingsRate() int { return ledger.SavingsRate(f.Income, f.Expense) }
 
+// SavingsRateKnown reports the percent of income kept when income is positive.
+// When nothing came in, ok is false because a share of zero income is unknown.
+func (f PeriodFlow) SavingsRateKnown() (int, bool) {
+	if f.Income <= 0 {
+		return 0, false
+	}
+	return ledger.SavingsRate(f.Income, f.Expense), true
+}
+
 // IncomeVsExpense totals income and expense over a single half-open period
 // [start, end) in the base currency (transfers excluded), reusing
 // ledger.PeriodTotals so it matches the rest of the app.

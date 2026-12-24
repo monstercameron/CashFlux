@@ -14,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/reportrange"
 	"github.com/monstercameron/CashFlux/internal/reports"
 	"github.com/monstercameron/CashFlux/internal/subscriptions"
 )
@@ -24,7 +25,11 @@ import (
 type ActivityInput struct {
 	Series               Series
 	Bounds               []time.Time
+	CurEnd               time.Time
 	PriorStart, PriorEnd time.Time
+	MatchElapsedDays     bool
+	FirstTxn             time.Time
+	SkipBeforeFirstTxn   bool
 	Rates                currency.Rates
 	Categories           []domain.Category
 	HouseholdAccounts    []domain.Account
@@ -41,6 +46,8 @@ type Activity struct {
 	Error                   error
 	Spending                []reports.CategorySpend
 	CategoryTrends          []reports.CategoryTrend
+	RisingTrends            []reports.CategoryTrend
+	CompletedActive         []bool
 	PayeeTrends             map[string][]int64
 	NetWorthSeries          []money.Money
 	NetWorth                money.Money
@@ -76,6 +83,17 @@ func BuildActivity(in ActivityInput) (Activity, error) {
 		return out, nil
 	}
 	start, end := in.Bounds[0], in.Bounds[len(in.Bounds)-1]
+	cmpEnd, priorEnd := end, in.PriorEnd
+	if !in.CurEnd.IsZero() {
+		cmpEnd = in.CurEnd
+	} else if in.MatchElapsedDays {
+		cmpEnd, priorEnd, _ = reportrange.ComparableWindows(
+			reportrange.Span{Start: start, End: end},
+			reportrange.Span{Start: in.PriorStart, End: in.PriorEnd},
+			in.PriorEnd.After(in.PriorStart),
+			in.Now,
+		)
+	}
 	txns, activity, accounts := in.Series.Transactions, in.Series.Activity, in.Series.Accounts
 	var failures []error
 	keep := func(section string, err error) {
@@ -84,7 +102,7 @@ func BuildActivity(in ActivityInput) (Activity, error) {
 		}
 	}
 	var err error
-	out.Spending, err = reports.SpendingByCategory(activity, start, end, true, in.PriorStart, in.PriorEnd, in.Rates)
+	out.Spending, err = reports.SpendingByCategory(activity, start, cmpEnd, true, in.PriorStart, priorEnd, in.Rates)
 	keep("categories", err)
 	out.CategoryTrends, err = reports.CategoryTrends(activity, in.Bounds, in.Rates)
 	keep("category trends", err)
@@ -129,11 +147,15 @@ func BuildActivity(in ActivityInput) (Activity, error) {
 	keep("income sources", err)
 	out.Members, err = reports.SpendingByMember(activity, start, end, in.Rates)
 	keep("member spending", err)
-	out.Tags, err = reports.SpendingByTag(activity, start, end, true, in.PriorStart, in.PriorEnd, in.Rates)
+	out.Tags, err = reports.SpendingByTag(activity, start, cmpEnd, true, in.PriorStart, priorEnd, in.Rates)
 	keep("tag spending", err)
 	out.SpendStats, err = reports.SpendingStats(activity, start, end, in.Rates)
 	keep("spending statistics", err)
-	out.NoSpendDays = reports.NoSpendDays(activity, start, end, in.Now)
+	if in.SkipBeforeFirstTxn {
+		out.NoSpendDays = reports.NoSpendDaysSince(activity, start, end, in.Now, in.FirstTxn)
+	} else {
+		out.NoSpendDays = reports.NoSpendDays(activity, start, end, in.Now)
+	}
 	out.Weekday, err = reports.SpendingByWeekday(activity, start, end, in.Rates)
 	keep("weekday spending", err)
 	keep("subscriptions", buildActivitySubscriptions(&out, in))
@@ -146,6 +168,8 @@ func BuildActivity(in ActivityInput) (Activity, error) {
 		}
 	}
 	out.HighMonth, out.LowMonth, out.HasSeasonality = reports.SeasonalExtremesSkipping(in.Series.MonthFlows, partial)
+	out.RisingTrends = reports.CategoryTrendsSkipping(out.CategoryTrends, partial)
+	out.CompletedActive = CompletedActiveMonths(in.Series.MonthFlows, partial)
 	out.Trims = reports.TrimTargets(out.CategoryTrends, 2500, 3)
 	out.Error = errors.Join(failures...)
 	return out, out.Error

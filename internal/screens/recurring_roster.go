@@ -5,12 +5,15 @@
 package screens
 
 import (
+	"errors"
+	"slices"
 	"sort"
 	"strings"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/bills"
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/recurringview"
@@ -133,6 +136,23 @@ func rhyRosterSection(props rhyRosterProps) ui.Node {
 		filteredFacts = append(filteredFacts, v.MonthlyByID[r.ID])
 	}
 	segSummary, segErr := recurringview.SummarizeSegment(cur, filteredFacts)
+	var segMissing []string
+	if segErr != nil {
+		for _, f := range filteredFacts {
+			if !f.Recurring.Active() || f.MonthlyAvailable {
+				continue
+			}
+			if errors.Is(f.MonthlyError, currency.ErrUnknownRate) && f.Recurring.Amount.Currency != "" {
+				segMissing = append(segMissing, strings.ToUpper(strings.TrimSpace(f.Recurring.Amount.Currency)))
+			}
+		}
+		slices.Sort(segMissing)
+		segMissing = slices.Compact(segMissing)
+	}
+	segErrText := segSummary.Label + ": " + uistate.T("rhythm.subsSubtotal", uistate.T("common.notReady"), uistate.T("common.notReady"))
+	if len(segMissing) > 0 {
+		segErrText = segSummary.Label + ": " + uistate.T("rhythm.noRate", strings.Join(segMissing, ", "))
+	}
 
 	// Sort.
 	sortFlows(filtered, sortKey.Get(), creep, v.MonthlyByID)
@@ -192,7 +212,7 @@ func rhyRosterSection(props rhyRosterProps) ui.Node {
 		rhyLensBtn(uistate.T("rhythm.lensSubs"), "recurring-tab-subscriptions", cur == "subs", setLens("subs")),
 		rhyLensBtn(uistate.T("rhythm.lensIncome"), "rhy-lens-income", cur == "income", setLens("income")),
 		If(segErr != nil, Span(css.Class("rhy-lens-sub"), Attr("data-testid", "rhy-subs-subtotal"),
-			segSummary.Label+": "+uistate.T("rhythm.subsSubtotal", uistate.T("common.notReady"), uistate.T("common.notReady")))),
+			segErrText)),
 		If(segErr == nil && len(filteredFacts) > 0, Span(css.Class("rhy-lens-sub"), Attr("data-testid", "rhy-subs-subtotal"),
 			segSummary.Label+": "+uistate.T("rhythm.subsSubtotal", fmtMoney(money.New(segSummary.Monthly, base)), fmtMoney(money.New(segSummary.Annual, base))))),
 	)

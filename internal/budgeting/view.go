@@ -5,6 +5,7 @@ package budgeting
 import (
 	"fmt"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/categorytree"
@@ -180,7 +181,10 @@ func EvaluateViewBudget(b domain.Budget, in ViewInput) ViewBudget {
 			spendEnd = cutoff
 		}
 	}
-	st, err := evaluateWith(eval, in.Transactions, start, spendEnd, in.Rates, DefaultNearThreshold, func(id string) bool { return eval.TracksCategory(id) || v.Covers[id] })
+	// All current-period checks only read transactions in [start, end).
+	periodTxns := transactionsInPeriod(in.Transactions, start, end)
+	periodLedger := NettedLedger(periodTxns)
+	st, err := evaluateWith(eval, periodLedger, start, spendEnd, in.Rates, DefaultNearThreshold, func(id string) bool { return eval.TracksCategory(id) || v.Covers[id] })
 	if err != nil {
 		v.fail("evaluate budget", err)
 		return v
@@ -188,7 +192,7 @@ func EvaluateViewBudget(b domain.Budget, in ViewInput) ViewBudget {
 	st.End = end
 	smoothingBudget := b
 	smoothingBudget.CategoryIDs = ScopeOf(b, v.Covers).CategoryIDs
-	offset, items, err := SmoothingLandingItemsWithRates(smoothingBudget, in.Recurring, in.Transactions, start, end, in.Rates)
+	offset, items, err := SmoothingLandingItemsWithRates(smoothingBudget, in.Recurring, periodTxns, start, end, in.Rates)
 	if err != nil {
 		v.fail("calculate smoothed budget spend", err)
 		return v
@@ -212,7 +216,7 @@ func EvaluateViewBudget(b domain.Budget, in ViewInput) ViewBudget {
 		if !p.Now.IsZero() && !p.Now.Before(end) {
 			upcoming = nil // a period that is over has no bills left to pay
 		}
-		v.Committed, err = CommittedWithRates(commitBudget, upcoming, in.Transactions, st.Remaining, start, end, in.Rates)
+		v.Committed, err = CommittedWithRates(commitBudget, upcoming, periodTxns, st.Remaining, start, end, in.Rates)
 		if err == nil {
 			v.FreeAfterCommitted, err = st.Remaining.Sub(v.Committed.Required)
 		}
@@ -233,7 +237,7 @@ func EvaluateViewBudget(b domain.Budget, in ViewInput) ViewBudget {
 	postedRecurring := money.Zero(st.Spent.Currency)
 	var matchErr error
 	if !b.IsSaving() {
-		postedRecurring, matchErr = PostedRecurring(commitBudget, in.Recurring, in.Transactions, start, end, st.Spent.Currency, in.Rates)
+		postedRecurring, matchErr = PostedRecurring(commitBudget, in.Recurring, periodTxns, start, end, st.Spent.Currency, in.Rates)
 		if matchErr != nil {
 			v.issue("match posted recurring spending", matchErr)
 		}
@@ -395,14 +399,15 @@ func (v *ViewBudget) previousPeriod(in ViewInput) {
 	if len(v.Rollover.Prior) > 0 {
 		eval.Limit = v.Rollover.Prior[len(v.Rollover.Prior)-1].EffectiveCap
 	}
-	prev, err := evaluateWith(eval, in.Transactions, start, end, in.Rates, DefaultNearThreshold, func(id string) bool { return eval.TracksCategory(id) || v.Covers[id] })
+	prevTxns := transactionsInPeriod(in.Transactions, start, end)
+	prev, err := evaluateWith(eval, NettedLedger(prevTxns), start, end, in.Rates, DefaultNearThreshold, func(id string) bool { return eval.TracksCategory(id) || v.Covers[id] })
 	if err != nil {
 		v.issue("evaluate prior budget spending", err)
 		return
 	}
 	smoothingBudget := eval
 	smoothingBudget.CategoryIDs = ScopeOf(eval, v.Covers).CategoryIDs
-	offset, _, err := SmoothingLandingItemsWithRates(smoothingBudget, in.Recurring, in.Transactions, start, end, in.Rates)
+	offset, _, err := SmoothingLandingItemsWithRates(smoothingBudget, in.Recurring, prevTxns, start, end, in.Rates)
 	if err == nil {
 		prev, err = ApplySmoothingOffsetChecked(prev, offset, DefaultNearThreshold)
 	}
@@ -545,9 +550,37 @@ func ResolveViewIncome(basis ViewIncomeBasis, txns []domain.Transaction, categor
 	monthStart, _ := PeriodRange(domain.PeriodMonthly, p.Anchor, p.WeekStart)
 	switch basis.Mode {
 	case IncomeModeAll, IncomeModePaychecks, IncomeModeFixed, IncomeModeCategories:
+		if basis.Mode == IncomeModeCategories && len(basis.CategoryIDs) > 0 {
+			missing := MissingIncomeCategories(categories, basis.CategoryIDs)
+			if len(missing) > 0 && len(missing) == len(uniqueNonEmpty(basis.CategoryIDs)) {
+				return 0, fmt.Errorf("%w: %s", ErrMissingIncomeCategories, strings.Join(missing, ", "))
+			}
+		}
 		sources := NewIncomeSources(categories, basis.CategoryIDs)
 		return AveragedIncomeChecked(basis.Mode, basis.PaycheckMin, basis.Fixed, sources, txns, monthStart, basis.AverageMonths, base, rates)
 	default:
 		return IncomeForBudgetsChecked(basis.Fixed, txns, dateutil.AddMonths(monthStart, -1), monthStart, base, rates)
 	}
+}
+
+func transactionsInPeriod(txns []domain.Transaction, start, end time.Time) []domain.Transaction {
+	count := 0
+	for i := range txns {
+		if dateutil.InRange(txns[i].Date, start, end) {
+			count++
+		}
+	}
+	if count == 0 {
+		return nil
+	}
+	if count == len(txns) {
+		return txns
+	}
+	out := make([]domain.Transaction, 0, count)
+	for i := range txns {
+		if dateutil.InRange(txns[i].Date, start, end) {
+			out = append(out, txns[i])
+		}
+	}
+	return out
 }

@@ -189,3 +189,37 @@ func TestSpanHelpers(t *testing.T) {
 		t.Errorf("backwards span = %d months, want 0", back.Months())
 	}
 }
+
+func TestComparableWindows(t *testing.T) {
+	// Dec 22 on a 3-month trailing report ending in Dec: compare Oct 1–Dec 22 vs Oct 1–Dec 22 last year.
+	primary := Span{Start: m(2026, time.October), End: m(2027, time.January)}
+	cmp, _ := Compare(primary, CompareSameLastYear)
+	curEnd, cmpEnd, partial := ComparableWindows(primary, cmp, true, time.Date(2026, time.December, 22, 12, 0, 0, 0, time.UTC))
+	if !partial || !curEnd.Equal(time.Date(2026, time.December, 23, 0, 0, 0, 0, time.UTC)) || !cmpEnd.Equal(time.Date(2025, time.December, 23, 0, 0, 0, 0, time.UTC)) {
+		t.Fatalf("Dec 22: curEnd=%v cmpEnd=%v partial=%v", curEnd, cmpEnd, partial)
+	}
+	// Leap-day Feb 29 clamped to Feb 28 in a non-leap comparison year.
+	leapPrimary := Span{Start: m(2024, time.January), End: m(2024, time.March)}
+	leapCmp, _ := Compare(leapPrimary, CompareSameLastYear)
+	curEnd, cmpEnd, partial = ComparableWindows(leapPrimary, leapCmp, true, time.Date(2024, time.February, 29, 0, 0, 0, 0, time.UTC))
+	if partial {
+		t.Fatalf("Feb 29 is the final day of Feb 2024, should not be partial: curEnd=%v cmpEnd=%v", curEnd, cmpEnd)
+	}
+	// Leap-day Feb 29 inside a Jan–Mar window caps both spans at the end of February.
+	curEnd, cmpEnd, partial = ComparableWindows(Span{Start: m(2024, time.January), End: m(2024, time.April)}, Span{Start: m(2023, time.January), End: m(2023, time.April)}, true, time.Date(2024, time.February, 29, 0, 0, 0, 0, time.UTC))
+	if !partial || !curEnd.Equal(time.Date(2024, time.March, 1, 0, 0, 0, 0, time.UTC)) || !cmpEnd.Equal(time.Date(2023, time.March, 1, 0, 0, 0, 0, time.UTC)) {
+		t.Fatalf("Feb 29 in Jan–Mar: curEnd=%v cmpEnd=%v partial=%v", curEnd, cmpEnd, partial)
+	}
+	// Prior-month comparison clamps day 31 to day 30 in a 30-day month.
+	marPrimary := Span{Start: m(2026, time.May), End: m(2026, time.June)}
+	marCmp := Span{Start: m(2026, time.April), End: m(2026, time.May)}
+	curEnd, cmpEnd, partial = ComparableWindows(marPrimary, marCmp, true, time.Date(2026, time.May, 30, 0, 0, 0, 0, time.UTC))
+	if !partial || !curEnd.Equal(time.Date(2026, time.May, 31, 0, 0, 0, 0, time.UTC)) || !cmpEnd.Equal(time.Date(2026, time.May, 1, 0, 0, 0, 0, time.UTC)) {
+		t.Fatalf("May 30 vs April: curEnd=%v cmpEnd=%v partial=%v", curEnd, cmpEnd, partial)
+	}
+	// Completed window stays untouched.
+	curEnd, cmpEnd, partial = ComparableWindows(primary, cmp, true, time.Date(2027, time.January, 5, 0, 0, 0, 0, time.UTC))
+	if partial || !curEnd.Equal(primary.End) || !cmpEnd.Equal(cmp.End) {
+		t.Fatalf("completed window changed: curEnd=%v cmpEnd=%v partial=%v", curEnd, cmpEnd, partial)
+	}
+}

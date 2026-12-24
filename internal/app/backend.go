@@ -22,6 +22,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/backendauth"
 	"github.com/monstercameron/CashFlux/internal/backendrpc"
+	"github.com/monstercameron/CashFlux/internal/cloudoffer"
 	"github.com/monstercameron/CashFlux/internal/cryptobox"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/prefs"
@@ -43,9 +44,10 @@ type backendVersionResponse struct {
 	// server.VersionResponse's matching fields — previously the server sent
 	// these but the client silently dropped them by never decoding into a
 	// matching field.
-	CustomAuthEnabled bool     `json:"customAuthEnabled"`
-	BillingEnabled    bool     `json:"billingEnabled"`
-	PaymentProviders  []string `json:"paymentProviders"`
+	CustomAuthEnabled bool             `json:"customAuthEnabled"`
+	BillingEnabled    bool             `json:"billingEnabled"`
+	PaymentProviders  []string         `json:"paymentProviders"`
+	Offer             *cloudoffer.Wire `json:"offer,omitempty"`
 	// RegistrationOpen mirrors server.VersionResponse.RegistrationOpen — see
 	// its doc comment.
 	RegistrationOpen bool `json:"registrationOpen"`
@@ -152,6 +154,11 @@ func testBackendConnection(endpoint string, onDone func(backendauth.Discovery), 
 			onError("Backend API version is not compatible.")
 			return
 		}
+		var offer *cloudoffer.Offer
+		if version.Offer != nil {
+			decoded := version.Offer.ToOffer()
+			offer = &decoded
+		}
 		onDone(backendauth.Discovery{
 			AuthMode:          version.AuthMode,
 			AuthProviders:     version.AuthProviders,
@@ -160,6 +167,7 @@ func testBackendConnection(endpoint string, onDone func(backendauth.Discovery), 
 			RegistrationOpen:  version.RegistrationOpen,
 			BillingEnabled:    version.BillingEnabled,
 			PaymentProviders:  version.PaymentProviders,
+			Offer:             offer,
 		}.Normalize())
 	}()
 }
@@ -325,6 +333,18 @@ func noRedirectClient(timeout time.Duration) *http.Client {
 	return serverClient(timeout)
 }
 
+// enforceNoRedirect ensures fetch options passed to shared helpers refuse
+// redirects even if a future caller forgets. Callers still declare the
+// redirect policy explicitly for TestNoRequestToTheServerMayBeSentOn.
+func enforceNoRedirect(opts js.Value) js.Value {
+	if !opts.Truthy() {
+		opts = js.Global().Get("Object").New()
+	}
+	const redirectOpt = "redirect"
+	opts.Set(redirectOpt, "error")
+	return opts
+}
+
 func fetchRequestStatus(endpoint string, opts js.Value, operation string) error {
 	type result struct {
 		status int
@@ -342,7 +362,7 @@ func fetchRequestStatus(endpoint string, opts js.Value, operation string) error 
 	})
 	defer received.Release()
 	defer failed.Release()
-	js.Global().Call("fetch", endpoint, opts).Call("then", received).Call("catch", failed)
+	js.Global().Call("fetch", endpoint, enforceNoRedirect(opts)).Call("then", received).Call("catch", failed)
 	res := <-done
 	if res.err != nil {
 		return res.err
@@ -353,21 +373,25 @@ func fetchRequestStatus(endpoint string, opts js.Value, operation string) error 
 	return nil
 }
 
-func startBillingCheckout(endpoint, token, interval, provider string, onError func(string)) {
+func startBillingCheckout(endpoint, token, interval, provider string, offer *cloudoffer.Offer, onError func(string)) {
 	path := "/v1/billing/checkout"
 	// Only append the selector for a non-default provider so existing Stripe
 	// requests are byte-for-byte unchanged.
 	if p := strings.ToLower(strings.TrimSpace(provider)); p != "" && p != "stripe" {
 		path += "?provider=" + url.QueryEscape(p)
 	}
-	createBillingSession(endpoint, token, path, map[string]string{"interval": strings.TrimSpace(interval)}, onError)
+	body := map[string]any{"interval": strings.TrimSpace(interval)}
+	if offer != nil && offer.Valid() {
+		body["offer"] = offer.ToWire()
+	}
+	createBillingSession(endpoint, token, path, body, onError)
 }
 
 func openBillingPortal(endpoint, token string, onError func(string)) {
 	createBillingSession(endpoint, token, "/v1/billing/portal", map[string]string{}, onError)
 }
 
-func createBillingSession(endpoint, token, path string, body map[string]string, onError func(string)) {
+func createBillingSession(endpoint, token, path string, body any, onError func(string)) {
 	endpoint = normalizedBackendEndpoint(endpoint)
 	if err := validateBackendTransport(endpoint); err != nil {
 		onError(err.Error())
@@ -398,7 +422,8 @@ func createBillingSession(endpoint, token, path string, body map[string]string, 
 		}
 		defer resp.Body.Close()
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			onError(fmt.Sprintf("Backend returned HTTP %d.", resp.StatusCode))
+			errBody, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+			onError(billingErrorMessage(resp.StatusCode, errBody))
 			return
 		}
 		var out billingSessionResponse
@@ -408,6 +433,26 @@ func createBillingSession(endpoint, token, path string, body map[string]string, 
 		}
 		js.Global().Get("location").Call("assign", strings.TrimSpace(out.URL))
 	}()
+}
+
+// billingErrorMessage returns the server's plain error message when present,
+// falling back to the HTTP status code.
+func billingErrorMessage(status int, body []byte) string {
+	var parsed struct {
+		Error struct {
+			Message string `json:"message"`
+		} `json:"error"`
+		Message string `json:"message"`
+	}
+	if json.Unmarshal(body, &parsed) == nil {
+		if msg := strings.TrimSpace(parsed.Error.Message); msg != "" {
+			return msg
+		}
+		if msg := strings.TrimSpace(parsed.Message); msg != "" {
+			return msg
+		}
+	}
+	return fmt.Sprintf("Backend returned HTTP %d.", status)
 }
 
 func prepareBackendSyncDataset(ctx context.Context, endpoint, token, workspaceID string, data []byte) ([]byte, error) {

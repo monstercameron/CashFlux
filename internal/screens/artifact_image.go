@@ -5,6 +5,8 @@
 package screens
 
 import (
+	"sync/atomic"
+
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/artifacts"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -25,6 +27,10 @@ type loadedArtifactImage struct {
 // An inline legacy artifact remains visible while it awaits migration.
 func useArtifactImageURL(app *appstate.App, art domain.Artifact) string {
 	loaded := ui.UseState(loadedArtifactImage{})
+	seqRef := ui.UseRef((*atomic.Uint64)(nil))
+	if seqRef.Get() == nil {
+		seqRef.Set(&atomic.Uint64{})
+	}
 	hash := ""
 	if art.BlobRef != nil {
 		hash = art.BlobRef.Hash
@@ -35,15 +41,29 @@ func useArtifactImageURL(app *appstate.App, art domain.Artifact) string {
 		if !needsBlob {
 			return nil
 		}
-		cancelled := false
+		seq := seqRef.Get()
+		reqID := seq.Add(1)
+		var queue renderQueue
+		current := func() bool {
+			return seq.Load() == reqID && appstate.Default == app
+		}
 		go func() {
 			data, err := app.GetBlobForArtifact(art.ID)
-			if !cancelled && err == nil && len(data) > 0 && (art.Size == 0 || len(data) == art.Size) {
-				loaded.Set(loadedArtifactImage{app: app, id: art.ID, mime: art.MIME,
-					size: art.Size, hash: hash, url: artifacts.DataURL(art.MIME, data)})
+			if err != nil || len(data) == 0 || (art.Size != 0 && len(data) != art.Size) || !current() {
+				return
 			}
+			next := loadedArtifactImage{app: app, id: art.ID, mime: art.MIME,
+				size: art.Size, hash: hash, url: artifacts.DataURL(art.MIME, data)}
+			queue.post(func() {
+				if current() {
+					loaded.Set(next)
+				}
+			})
 		}()
-		return func() { cancelled = true }
+		return func() {
+			seq.Add(1)
+			queue.close()
+		}
 	}, app, art.ID, art.MIME, art.Size, hash, needsBlob)
 	if len(art.Bytes) > 0 {
 		return artifacts.DataURL(art.MIME, art.Bytes)

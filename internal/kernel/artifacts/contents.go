@@ -172,7 +172,17 @@ func (s *service) contents(ctx context.Context, on shelf, file domain.Artifact) 
 }
 
 func (s *service) Contents(ctx context.Context, fileID string) (Contents, error) {
-	_, file, err := s.one(ctx, fileID)
+	var file domain.Artifact
+	var err error
+	if s.k.Actor().MemberID == "" {
+		file, err = kernel.Query(ctx, s.k, func(r kernel.Reader) (domain.Artifact, error) {
+			return kernel.Require(r, kernel.Artifacts, fileID)
+		})
+	} else {
+		var k known
+		_, k, err = s.one(ctx, fileID)
+		file = k.Artifact
+	}
 	if err != nil {
 		return Contents{}, err
 	}
@@ -180,12 +190,12 @@ func (s *service) Contents(ctx context.Context, fileID string) (Contents, error)
 	if err != nil {
 		return Contents{}, err
 	}
-	found, err := s.contents(ctx, on, file.Artifact)
+	found, err := s.contents(ctx, on, file)
 	if err != nil {
 		return Contents{}, err
 	}
-	out := handedOut(file.Artifact, found)
-	if kindOf(file.Artifact) == Picture && docfile.IsSVG(out.Data) {
+	out := handedOut(file, found)
+	if kindOf(file) == Picture && docfile.IsSVG(out.Data) {
 		out.MIME = docfile.SVG // a drawing that an earlier version took; design.FileView knows how to show it
 		out.CanShow = true
 	}

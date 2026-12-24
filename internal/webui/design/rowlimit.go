@@ -21,10 +21,13 @@ type rowLimit struct {
 	// whole are the groups that people opened. A list without groups has the id "".
 	whole *rx.Signal[map[string]bool]
 	list  *h.ElRef
+	mount *rowMount
 }
 
-func newRowLimit(o RowsOpts) *rowLimit {
-	return &rowLimit{RowsOpts: o, whole: rx.NewEqual(map[string]bool{}, maps.Equal[map[string]bool]), list: &h.ElRef{}}
+func newRowLimit(ctx context.Context, o RowsOpts) *rowLimit {
+	l := &rowLimit{RowsOpts: o, whole: rx.NewEqual(map[string]bool{}, maps.Equal[map[string]bool]), list: &h.ElRef{}}
+	l.mount = newRowMount(ctx, l)
+	return l
 }
 
 // left is how many rows are out of sight at first. A single one is not worth a button: it has the
@@ -80,6 +83,7 @@ func (l *rowLimit) turn(ctx context.Context, group string, rows []Row) {
 	if !now[group] || left == 0 {
 		return
 	}
+	l.mount.expandAll()
 	next := rows[len(rows)-left].ID
 	rx.AfterCommit(ctx, func() {
 		for _, title := range l.list.FindAll("[data-" + walkKey + "]") {

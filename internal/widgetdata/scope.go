@@ -27,9 +27,9 @@ const (
 )
 
 // ResolveAccountScope filters accounts and transactions to a single account
-// when accountID is non-empty. An empty or unknown accountID returns the
-// supplied slices unchanged so the widget degrades cleanly if an account is
-// later deleted.
+// when accountID is non-empty. An empty accountID returns the supplied slices
+// unchanged. An unknown accountID returns empty slices so a tile scoped to a
+// deleted account never silently switches to the whole household.
 func ResolveAccountScope(accounts []domain.Account, txns []domain.Transaction, accountID string) ([]domain.Account, []domain.Transaction) {
 	id := strings.TrimSpace(accountID)
 	if id == "" {
@@ -43,7 +43,7 @@ func ResolveAccountScope(accounts []domain.Account, txns []domain.Transaction, a
 		}
 	}
 	if len(matched) == 0 {
-		return accounts, txns
+		return nil, nil
 	}
 	filtered := make([]domain.Transaction, 0, len(txns))
 	for _, t := range txns {
@@ -54,20 +54,36 @@ func ResolveAccountScope(accounts []domain.Account, txns []domain.Transaction, a
 	return matched, filtered
 }
 
+// AccountScopeMissing reports whether accountID is set and does not match any
+// account in accounts.
+func AccountScopeMissing(accounts []domain.Account, accountID string) bool {
+	id := strings.TrimSpace(accountID)
+	if id == "" {
+		return false
+	}
+	for _, a := range accounts {
+		if a.ID == id {
+			return false
+		}
+	}
+	return true
+}
+
 // ResolvePeriod resolves a widget's period override against the surface's
-// global period window. Unknown or empty overrides follow the global window.
+// global period window. Boundaries are midnight UTC so calendar-dated
+// transactions match in every time zone. Unknown or empty overrides follow the
+// global window.
 func ResolvePeriod(now, globalStart, globalEnd time.Time, globalLabel, override string) (start, end time.Time, label string) {
-	loc := now.Location()
 	y, m, _ := now.Date()
 	switch strings.TrimSpace(override) {
 	case PeriodThisMonth:
-		s := time.Date(y, m, 1, 0, 0, 0, 0, loc)
+		s := time.Date(y, m, 1, 0, 0, 0, 0, time.UTC)
 		return s, s.AddDate(0, 1, 0), s.Format("Jan 2006")
 	case PeriodLastMonth:
-		s := time.Date(y, m, 1, 0, 0, 0, 0, loc).AddDate(0, -1, 0)
+		s := time.Date(y, m, 1, 0, 0, 0, 0, time.UTC).AddDate(0, -1, 0)
 		return s, s.AddDate(0, 1, 0), s.Format("Jan 2006")
 	case PeriodThisYear:
-		s := time.Date(y, time.January, 1, 0, 0, 0, 0, loc)
+		s := time.Date(y, time.January, 1, 0, 0, 0, 0, time.UTC)
 		return s, s.AddDate(1, 0, 0), s.Format("2006")
 	default:
 		return globalStart, globalEnd, globalLabel

@@ -44,7 +44,11 @@ func (p *page) missing(ctx context.Context) (absent, error) {
 	if err == nil {
 		out[service] = !ai.CanReach && !ai.OldWebKey
 	}
-	_, err = p.area.Safety(ctx)
+	if probe, ok := p.area.(interface{ HasFiles(context.Context) error }); ok {
+		err = probe.HasFiles(ctx)
+	} else {
+		_, err = p.area.Safety(ctx)
+	}
 	ask(err, files, erase)
 	_, err = p.area.SyncStatus(ctx)
 	ask(err, cloud)

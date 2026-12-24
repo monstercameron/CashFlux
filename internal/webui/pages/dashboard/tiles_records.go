@@ -165,11 +165,15 @@ func budgetRows(ctx context.Context, s sheet) []design.Row {
 	rows := make([]design.Row, len(s.Tiles.Budgets.Rows))
 	for i, budget := range s.Tiles.Budgets.Rows {
 		tone := map[string]design.Tone{budgetOver: design.Bad, budgetNear: design.Watch}[string(budget.State)]
+		pace := i18n.T(ctx, "web.dashboard.budgets.pace")
 		rows[i] = design.Row{
 			ID: budget.ID, Title: budget.Name, Href: s.address("/budgets?open=", budget.ID),
 			Reading: i18n.T(ctx, "web.dashboard.budgets.used",
 				i18n.Str("spent", design.FullAmount(budget.Spent)), i18n.Str("limit", design.FullAmount(budget.Limit))),
-			Meter: &design.Meter{Percent: budget.Percent, Limit: !budget.Saving, Marker: budget.Pace, MarkerText: i18n.T(ctx, "web.dashboard.budgets.pace"), Tone: tone},
+			Meter: &design.Meter{Percent: budget.Percent, Limit: !budget.Saving, Marker: budget.Pace, MarkerText: pace, Tone: tone},
+		}
+		if budget.Pace > 0 {
+			rows[i].Facts = append(rows[i].Facts, design.Fact{Text: pace})
 		}
 		// The bar has little room beyond the limit, so words say how far over it is.
 		if budget.Lacking.IsPositive() {

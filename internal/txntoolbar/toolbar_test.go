@@ -64,7 +64,7 @@ func TestDeriveCurrentUncollapsedScope(t *testing.T) {
 		{"coffee", txnfilter.Criteria{Text: "coffee"}, 400, 0, 1, 0, 0, 0},
 		{"clear search uses whole pair", txnfilter.Criteria{}, 20400, 100000, 6, 1, 1, 0},
 		{"no results", txnfilter.Criteria{Text: "dentist"}, 0, 0, 0, 0, 0, 0},
-		{"one leg", txnfilter.Criteria{Account: "checking"}, 20400, 100000, 5, 1, 1, 1},
+		{"one leg", txnfilter.Criteria{Account: "checking"}, 20400, 100000, 5, 1, 1, 0},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			got, err := Derive(rows, tt.filter, labels, rates, "USD", rows[0].Date)

@@ -58,12 +58,19 @@ func goalSummaryWidget(props goalSummaryProps) ui.Node {
 	needsTone := "is-up"
 	needsSub := uistate.T("goalsGlance.kpiNeedsPlanZero")
 	if hero.NeedsPlanCount > 0 {
-		needsSub = uistate.T("goalsGlance.kpiNeedsPlanSub", hero.RiskCount, hero.WatchCount)
+		if len(hero.Unknown) > 0 {
+			needsSub = uistate.T("goalsGlance.kpiNeedsPlanSubUnknown", hero.RiskCount, hero.WatchCount, len(hero.Unknown))
+		} else {
+			needsSub = uistate.T("goalsGlance.kpiNeedsPlanSub", hero.RiskCount, hero.WatchCount)
+		}
 		if hero.RiskCount > 0 {
 			needsTone = "is-down"
 		} else {
 			needsTone = "is-warn"
 		}
+	} else if len(hero.Unknown) > 0 {
+		needsSub = uistate.T("goalsGlance.kpiNeedsPlanUnknown", len(hero.Unknown))
+		needsTone = "is-warn"
 	}
 	onTrackTone := ""
 	if hero.OnTrackCount > 0 {
@@ -72,10 +79,14 @@ func goalSummaryWidget(props goalSummaryProps) ui.Node {
 
 	var pulseStrip ui.Node = Fragment()
 	if hero.TotalOpen > 0 {
+		pulseAria := uistate.T("goalsGlance.pulseAria", hero.OnTrackCount, hero.WatchCount, hero.RiskCount)
+		if len(hero.Unknown) > 0 {
+			pulseAria = uistate.T("goalsGlance.pulseAriaUnknown", hero.OnTrackCount, hero.WatchCount, hero.RiskCount, len(hero.Unknown))
+		}
 		pulseStrip = Div(css.Class("goals-pulse"),
 			Div(css.Class("goals-pulse-bar"),
 				Attr("role", "img"),
-				Attr("aria-label", uistate.T("goalsGlance.pulseAria", hero.OnTrackCount, hero.WatchCount, hero.RiskCount)),
+				Attr("aria-label", pulseAria),
 				If(hero.OnTrackPct > 0, Div(css.Class("goals-pulse-seg", "is-ontrack"), Style(map[string]string{"width": fmt.Sprintf("%d%%", hero.OnTrackPct)}))),
 				If(hero.WatchPct > 0, Div(css.Class("goals-pulse-seg", "is-watch"), Style(map[string]string{"width": fmt.Sprintf("%d%%", hero.WatchPct)}))),
 				If(hero.RiskPct > 0, Div(css.Class("goals-pulse-seg", "is-risk"), Style(map[string]string{"width": fmt.Sprintf("%d%%", hero.RiskPct)}))),
@@ -84,6 +95,7 @@ func goalSummaryWidget(props goalSummaryProps) ui.Node {
 				Span(css.Class("goals-pulse-item"), Span(css.Class("goals-pulse-dot", "is-ontrack"), Attr("aria-hidden", "true")), uistate.T("goalsGlance.pulseOnTrack", hero.OnTrackCount)),
 				Span(css.Class("goals-pulse-item"), Span(css.Class("goals-pulse-dot", "is-watch"), Attr("aria-hidden", "true")), uistate.T("goalsGlance.pulseWatch", hero.WatchCount)),
 				Span(css.Class("goals-pulse-item"), Span(css.Class("goals-pulse-dot", "is-risk"), Attr("aria-hidden", "true")), uistate.T("goalsGlance.pulseRisk", hero.RiskCount)),
+				If(len(hero.Unknown) > 0, Span(css.Class("goals-pulse-item"), Span(css.Class("goals-pulse-dot", "is-unknown"), Attr("aria-hidden", "true")), uistate.T("goalsGlance.pulseUnknown", len(hero.Unknown)))),
 				If(hero.HasMonthlyNeeded, Span(css.Class("goals-pulse-pace"), uistate.T("goalsGlance.kpiMonthlyPace")+": ", Strong(fmtMoney(hero.MonthlyNeededTotal)))),
 			),
 		)
@@ -486,11 +498,23 @@ func goalListWidget(props goalListProps) ui.Node {
 			healthyFund = append(healthyFund, g)
 		}
 	}
+	knownOnly := func(list []domain.Goal) []domain.Goal {
+		out := list[:0]
+		for _, g := range list {
+			if v.Rows[g.ID].Evaluation.Err == nil {
+				out = append(out, g)
+			}
+		}
+		return out
+	}
 	if goalSort != uistate.GoalSortActionable {
 		healthyActive = goalview.OrderedOpen(v, goalSort, now)
 		if healthFilter != goalview.FilterAll {
 			filtered := healthyActive[:0]
 			for _, g := range healthyActive {
+				if healthFilter == goalview.FilterOnTrack && v.Rows[g.ID].Evaluation.Err != nil {
+					continue
+				}
 				if goalview.MatchesHealthFilter(healthFilter, missedByID[g.ID], v.Health[g.ID].Health) {
 					filtered = append(filtered, g)
 				}
@@ -504,6 +528,8 @@ func goalListWidget(props goalListProps) ui.Node {
 			healthyFund = nil
 		} else if healthFilter == goalview.FilterOnTrack {
 			planEntries = nil
+			healthyActive = knownOnly(healthyActive)
+			healthyFund = knownOnly(healthyFund)
 		}
 	}
 
@@ -586,7 +612,14 @@ func goalListWidget(props goalListProps) ui.Node {
 		})
 		var secHint ui.Node = Fragment()
 		if goalSort == uistate.GoalSortActionable {
-			secHint = P(css.Class("goals-sec-hint"), uistate.T("goalsGlance.healthySectionSub"))
+			hintKey := "goalsGlance.healthySectionSub"
+			for _, g := range healthyActive {
+				if v.Rows[g.ID].Evaluation.Err != nil {
+					hintKey = "goalsGlance.healthySectionSubUnknown"
+					break
+				}
+			}
+			secHint = P(css.Class("goals-sec-hint"), uistate.T(hintKey))
 		}
 		listSection = uiw.Card(uiw.CardProps{
 			ClassParts: []any{"goals-sec-card", "goals-sec-healthy"},

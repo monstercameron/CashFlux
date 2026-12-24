@@ -110,6 +110,17 @@ func Default() *Client {
 	return defaultClient
 }
 
+// ResetDefault terminates and clears the process-wide worker client so a test
+// that installs a fake Worker never leaks it into later tests.
+func ResetDefault() {
+	defaultClientMu.Lock()
+	defer defaultClientMu.Unlock()
+	if defaultClient != nil {
+		defaultClient.terminate()
+		defaultClient = nil
+	}
+}
+
 func (c *Client) isDead() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()

@@ -56,7 +56,11 @@ func CategoryTrends(txns []domain.Transaction, bounds []time.Time, rates currenc
 				if err != nil {
 					return err
 				}
-				add(line.CategoryID, i, conv.Abs().Amount)
+				amount, err := conv.NegChecked()
+				if err != nil {
+					return err
+				}
+				add(line.CategoryID, i, amount.Amount)
 			}
 			return nil
 		}
@@ -87,4 +91,27 @@ func CategoryTrends(txns []domain.Transaction, bounds []time.Time, rates currenc
 		return out[i].CategoryID < out[j].CategoryID
 	})
 	return out, nil
+}
+
+// CategoryTrendsSkipping returns a copy of trends whose DeltaPct/HasDelta skip
+// an unfinished final bucket at skipIdx. When skipIdx is the last bucket, the
+// change compares the last completed bucket to the first; fewer than two
+// completed buckets yields HasDelta=false. Inputs are never mutated.
+func CategoryTrendsSkipping(trends []CategoryTrend, skipIdx int) []CategoryTrend {
+	if len(trends) == 0 {
+		return nil
+	}
+	out := make([]CategoryTrend, len(trends))
+	copy(out, trends)
+	for i := range out {
+		n := len(out[i].Spend)
+		if skipIdx == n-1 && n >= 1 {
+			if n < 3 {
+				out[i].DeltaPct, out[i].HasDelta = 0, false
+				continue
+			}
+			out[i].DeltaPct, out[i].HasDelta = ledger.PercentChange(out[i].Spend[n-2], out[i].Spend[0])
+		}
+	}
+	return out
 }

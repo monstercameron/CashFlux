@@ -3,11 +3,13 @@
 package kernelread_test
 
 import (
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/integrity"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
@@ -188,5 +190,49 @@ func TestDebtPlan(t *testing.T) {
 		return kernelread.SaveDebtPlan(tx, kernelread.DebtPlan{Extra: 1})
 	}}); err == nil {
 		t.Error("a damaged plan was written over")
+	}
+}
+
+func TestReadDebtsRowsParity(t *testing.T) {
+	archived := card("arch", 100_00)
+	archived.Archived = true
+	eur := domain.Account{ID: "eur", Name: "Euro", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "EUR", OpeningBalance: money.New(500_00, "EUR")}
+	chk := domain.Account{ID: "chk", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD", OpeningBalance: money.New(1000_00, "USD")}
+	c1 := card("c1", 200_00)
+	f := debtHousehold(t, archived, eur, chk, c1)
+	f.Broken("orphan-bill intentionally references a missing account", integrity.CheckOrphanAccount)
+	txns := []domain.Transaction{
+		{ID: "split", AccountID: "chk", Date: june(10), Amount: money.New(-50_00, "USD"), Splits: []domain.CategorySplit{{CategoryID: "a", Amount: money.New(-20_00, "USD")}, {CategoryID: "b", Amount: money.New(-30_00, "USD")}}},
+		{ID: "bill", AccountID: "chk", BillAccountID: "c1", Date: june(10), Amount: money.New(-25_00, "USD")},
+		{ID: "selfbill", AccountID: "c1", BillAccountID: "c1", Date: june(11), Amount: money.New(-10_00, "USD")},
+		{ID: "xfer-out", AccountID: "chk", TransferAccountID: "c1", TransferGroupID: "g1", Date: june(12), Amount: money.New(-40_00, "USD")},
+		{ID: "xfer-in", AccountID: "c1", TransferAccountID: "chk", TransferGroupID: "g1", Date: june(12), Amount: money.New(40_00, "USD")},
+		{ID: "refund", AccountID: "c1", Date: june(15), Amount: money.New(15_00, "USD")},
+		{ID: "future", AccountID: "chk", Date: june(30), Amount: money.New(-5_00, "USD")},
+		{ID: "eur", AccountID: "eur", Date: june(10), Amount: money.New(-10_00, "EUR")},
+		{ID: "arch-tx", AccountID: "arch", Date: june(5), Amount: money.New(-10_00, "USD")},
+		{ID: "orphan-bill", AccountID: "missing", BillAccountID: "c1", Date: june(5), Amount: money.New(-1_00, "USD")},
+	}
+	kerneltest.Seed(t, f, kernel.Transactions, txns...)
+	debts := readDebts(t, f)
+
+	want := map[string][]string{}
+	for _, row := range txns {
+		want[row.AccountID] = append(want[row.AccountID], row.ID)
+		if row.BillAccountID != "" && row.BillAccountID != row.AccountID {
+			want[row.BillAccountID] = append(want[row.BillAccountID], row.ID)
+		}
+	}
+	for _, id := range []string{"chk", "c1", "eur", "arch", "missing", "empty"} {
+		rows := debts.Rows(id)
+		var got []string
+		for _, r := range rows {
+			got = append(got, r.ID)
+		}
+		slices.Sort(got)
+		slices.Sort(want[id])
+		if !slices.Equal(got, want[id]) {
+			t.Errorf("%s: got %v, want %v", id, got, want[id])
+		}
 	}
 }

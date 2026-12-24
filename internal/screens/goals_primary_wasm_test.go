@@ -14,6 +14,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/store"
 	"github.com/monstercameron/CashFlux/internal/uistate"
+	. "github.com/monstercameron/GoWebComponents/v8/html/shorthand"
 	"github.com/monstercameron/GoWebComponents/v8/testkit/render"
 	"github.com/monstercameron/GoWebComponents/v8/ui"
 )
@@ -300,5 +301,57 @@ func TestPrimaryGoalFundScopeDisclosesMissingFX(t *testing.T) {
 	}
 	if scope := byTestID(f, "p", "goal-headline-scope"); scope == nil || !strings.Contains(scope.Text(), "2,100.00") {
 		t.Fatalf("fund target did not update: %s", f.Text())
+	}
+}
+
+// A goal without an exchange rate must not read as "All goals covered" or appear under On track (#740).
+func TestGoalsHeroAndOnTrackFilterDiscloseUnknownGoal(t *testing.T) {
+	app := primaryAccountsGoalsApp(t)
+	if err := app.PutSettings(store.Settings{BaseCurrency: "USD"}); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	if err := app.PutAccount(domain.Account{
+		ID: "chk-740", Name: "Checking", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared,
+		Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD", OpeningBalance: money.New(100000, "USD"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	for _, g := range []domain.Goal{
+		{ID: "usd", Name: "Emergency", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, TargetAmount: money.New(600000, "USD"), CurrentAmount: money.New(400000, "USD"), TargetDate: now.AddDate(0, 2, 0)},
+		{ID: "trip", Name: "Trip", OwnerID: domain.GroupOwnerID, Scope: domain.ScopeShared, TargetAmount: money.New(300000, "JPY"), CurrentAmount: money.New(0, "JPY"), Allocations: []domain.GoalAllocation{{AccountID: "chk-740", Amount: money.New(50000, "USD")}}, TargetDate: now.AddDate(0, 6, 0)},
+	} {
+		if err := app.PutGoal(g); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f := render.New(t)
+	defer f.Cleanup()
+	f.Render(Fragment(
+		ui.CreateElement(goalSummaryWidget, goalSummaryProps{App: app}),
+		ui.CreateElement(goalToolbarWidget, goalToolbarProps{App: app}),
+		ui.CreateElement(goalListWidget, goalListProps{App: app}),
+	))
+	f.Stabilize()
+	initial := f.Text()
+	if !strings.Contains(initial, uistate.T("goalsGlance.healthySectionSubUnknown")) {
+		t.Fatalf("healthy section claimed all funding meets target dates with an unrated goal: %s", initial)
+	}
+	if strings.Contains(initial, uistate.T("goalsGlance.kpiNeedsPlanZero")) {
+		t.Fatalf("hero claimed all goals covered with an unrated goal: %s", initial)
+	}
+	if !strings.Contains(initial, uistate.T("goalsGlance.pulseUnknown", 1)) {
+		t.Fatalf("hero pulse legend omitted unrated goal: %s", initial)
+	}
+	byTestID(f, "button", "goals-filter-on-track").Click()
+	f.Stabilize()
+	defer func() {
+		if all := byTestID(f, "button", "goals-filter-all"); all != nil {
+			all.Click()
+			f.Stabilize()
+		}
+	}()
+	if byTestID(f, "div", "goal-row-trip") != nil {
+		t.Fatalf("unrated goal appeared under On track filter: %s", f.Text())
 	}
 }

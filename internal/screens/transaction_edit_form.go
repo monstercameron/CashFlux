@@ -498,10 +498,12 @@ func (s txnEditState) attach() {
 			}
 			stored, err := s.app.StoreBlobForArtifact(art)
 			if err != nil {
-				if isCurrent() {
-					s.setSaving(false)
-					s.showProblem(txnEditSaveError(err))
-				}
+				afterSettleTimer(0, func() {
+					if isCurrent() {
+						s.setSaving(false)
+						s.showProblem(txnEditSaveError(err))
+					}
+				})
 				return
 			}
 			s.app.RefreshBlobUsage()
@@ -511,13 +513,15 @@ func (s txnEditState) attach() {
 			_ = CommitUndoable(s.app, uistate.T("transactions.attachReceiptTitle"), []string{s.props.TxnID}, func() error {
 				return s.app.AttachTransactionArtifact(s.props.TxnID, stored)
 			}, func(err error) {
-				if !isCurrent() {
-					return
-				}
-				s.setSaving(false)
-				if err != nil {
-					s.errMsg.Set(txnEditSaveError(err))
-				}
+				afterSettleTimer(0, func() {
+					if !isCurrent() {
+						return
+					}
+					s.setSaving(false)
+					if err != nil {
+						s.errMsg.Set(txnEditSaveError(err))
+					}
+				})
 			})
 		}()
 	})

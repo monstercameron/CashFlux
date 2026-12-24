@@ -188,6 +188,8 @@ type state struct {
 	AI        aiState             `json:"ai,omitzero"`
 	// Asked: the browser was asked to keep the data, or the person did not want that.
 	Asked bool `json:"lastingAsked,omitempty"`
+	// SwitchedSeen: the person dismissed the welcome notice after switching from an earlier version.
+	SwitchedSeen bool `json:"switchedSeen,omitempty"`
 	// Since is when the first key was entered that stays in its window. Erase deletes it with everything
 	// else, so that such a key is gone from the other windows too.
 	Since time.Time `json:"since,omitzero"`

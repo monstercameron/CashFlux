@@ -241,45 +241,42 @@ func budgetPlanForWindow(b domain.Budget, from, to time.Time, rates currency.Rat
 		if !coveredEnd.After(coveredStart) {
 			continue
 		}
-		at := monthStart
-		switch b.Period {
-		case domain.PeriodWeekly, domain.PeriodBiweekly, domain.PeriodSemimonthly:
-			at = coveredStart
-		}
-		baseLimit, err := budgeting.BudgetBaseAt(b, at)
-		if err != nil {
-			return money.Zero(cur), err
-		}
-		if baseLimit.Currency == "" {
-			baseLimit.Currency = cur
-		}
-		yearly, err := budgeting.PeriodEquivalent(baseLimit, b.Period, domain.PeriodYearly)
-		if err != nil {
-			return money.Zero(cur), err
-		}
-		yearlyBase, err := rates.Convert(yearly, cur)
-		if err != nil {
-			return money.Zero(cur), err
-		}
-		prevCum, err := money.MulDiv(yearlyBase.Amount, int64(m), 12, money.RoundHalfAwayFromZero)
-		if err != nil {
-			return money.Zero(cur), err
-		}
-		currCum, err := money.MulDiv(yearlyBase.Amount, int64(m+1), 12, money.RoundHalfAwayFromZero)
-		if err != nil {
-			return money.Zero(cur), err
-		}
-		planBase := money.New(currCum-prevCum, cur)
-		coveredDays := int64(dateutil.DaysBetween(coveredStart, coveredEnd))
 		monthDays := int64(dateutil.DaysBetween(monthStart, monthEnd))
-		if coveredDays < monthDays {
-			planBase, err = planBase.MulDiv(coveredDays, monthDays, money.RoundHalfAwayFromZero)
+		for _, span := range budgeting.PlanLimitSpans(b, monthStart, coveredStart, coveredEnd) {
+			baseLimit, err := budgeting.BudgetBaseAt(b, span.LimitAt)
 			if err != nil {
 				return money.Zero(cur), err
 			}
-		}
-		if total, err = total.Add(planBase); err != nil {
-			return money.Zero(cur), err
+			if baseLimit.Currency == "" {
+				baseLimit.Currency = cur
+			}
+			yearly, err := budgeting.PeriodEquivalent(baseLimit, b.Period, domain.PeriodYearly)
+			if err != nil {
+				return money.Zero(cur), err
+			}
+			yearlyBase, err := rates.Convert(yearly, cur)
+			if err != nil {
+				return money.Zero(cur), err
+			}
+			prevCum, err := money.MulDiv(yearlyBase.Amount, int64(m), 12, money.RoundHalfAwayFromZero)
+			if err != nil {
+				return money.Zero(cur), err
+			}
+			currCum, err := money.MulDiv(yearlyBase.Amount, int64(m+1), 12, money.RoundHalfAwayFromZero)
+			if err != nil {
+				return money.Zero(cur), err
+			}
+			planBase := money.New(currCum-prevCum, cur)
+			spanDays := int64(dateutil.DaysBetween(span.Start, span.End))
+			if spanDays < monthDays {
+				planBase, err = planBase.MulDiv(spanDays, monthDays, money.RoundHalfAwayFromZero)
+				if err != nil {
+					return money.Zero(cur), err
+				}
+			}
+			if total, err = total.Add(planBase); err != nil {
+				return money.Zero(cur), err
+			}
 		}
 	}
 	return total, nil

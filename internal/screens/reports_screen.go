@@ -304,6 +304,7 @@ type deductibleRowProps struct {
 	Name       string
 	Amount     string
 	From, To   string // inclusive ledger-filter dates for the report window
+	Accounts   []domain.Account
 	Bar        ui.Node
 }
 
@@ -313,6 +314,7 @@ type deductibleRowProps struct {
 func deductibleRow(props deductibleRowProps) ui.Node {
 	nav := router.UseNavigate()
 	filterAtom := uistate.UseTxFilter()
+	reportScope := uistate.UseReportScope().Get()
 	drill := ui.UseEvent(Prevent(func() {
 		f := uistate.TxFilter{From: props.From, To: props.To}
 		set := drillCategorySet([]string{props.CategoryID})
@@ -321,6 +323,7 @@ func deductibleRow(props deductibleRowProps) ui.Node {
 		} else {
 			f.Category = props.CategoryID
 		}
+		applyReportScope(&f, props.Accounts, reportScope)
 		f = f.Normalize()
 		filterAtom.Set(f)
 		uistate.PersistTxFilter(f)
@@ -349,6 +352,7 @@ func deductibleSection(context reportSectionContext,
 	base string,
 	fmtMinor func(int64) string,
 	win period.Window,
+	scopedAccounts []domain.Account,
 ) ui.Node {
 	// Only show the section when at least one deductible category exists.
 	hasDeductible := false
@@ -391,6 +395,7 @@ func deductibleSection(context reportSectionContext,
 			Amount:     fmtMinor(r.Amount),
 			From:       start.Format(dateutil.Layout),
 			To:         end.AddDate(0, 0, -1).Format(dateutil.Layout),
+			Accounts:   scopedAccounts,
 			Bar:        bar,
 		}))
 	}

@@ -27,7 +27,7 @@ execSync("npx playwright install --no-shell chromium", { cwd: e2e, stdio: "ignor
 
 const work = mkdtempSync(join(tmpdir(), "start-")), folder = join(work, "release");
 for (const name of ["app.wasm", "wasm_exec.js"]) writeFileSync(join(work, name), Buffer.from(await (await fetch(`${app}/${name}`)).arrayBuffer()));
-const made = spawnSync("go", ["run", "./tools/webrelease", "-wasm", join(work, "app.wasm"), "-loader", join(work, "wasm_exec.js"), "-id", "measured-1", "-out", folder], { encoding: "utf8", env: { ...process.env, GOOS: "", GOARCH: "" } });
+const made = spawnSync("go", ["run", "./tools/webrelease", "-compress=false", "-wasm", join(work, "app.wasm"), "-loader", join(work, "wasm_exec.js"), "-id", "measured-1", "-out", folder], { encoding: "utf8", env: { ...process.env, GOOS: "", GOARCH: "" } });
 if (made.status !== 0) { console.log(`there is no release: ${made.stderr}`); process.exit(1); }
 
 const types = { ".wasm": "application/wasm", ".js": "text/javascript", ".html": "text/html; charset=utf-8", ".json": "application/json", ".woff2": "font/woff2", ".svg": "image/svg+xml", ".png": "image/png", ".webmanifest": "application/manifest+json" };

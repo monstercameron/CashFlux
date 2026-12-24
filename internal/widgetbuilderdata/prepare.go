@@ -5,7 +5,9 @@
 package widgetbuilderdata
 
 import (
+	"errors"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -35,14 +37,73 @@ type Snapshot struct {
 	Tasks        []domain.Task
 }
 
+// MissingRatesError reports currencies without a valid exchange rate to the
+// base currency for one dataset source.
+type MissingRatesError struct {
+	Source     string
+	Currencies []string
+	Err        error
+}
+
+func (e *MissingRatesError) Error() string {
+	return e.Source + ": missing exchange rate for " + strings.Join(e.Currencies, ", ")
+}
+
+func (e *MissingRatesError) Unwrap() error { return e.Err }
+
+type sourceIssues struct {
+	missing []string
+	err     error
+}
+
+func (s *sourceIssues) record(rates currency.Rates, err error, codes ...string) {
+	if err == nil {
+		return
+	}
+	if s.err == nil {
+		s.err = err
+	}
+	if isRateErr(err) {
+		for _, code := range codes {
+			if code == "" {
+				continue
+			}
+			if _, convErr := rates.Convert(money.New(1, code), rates.Base); isRateErr(convErr) {
+				s.missing = append(s.missing, code)
+			}
+		}
+	}
+}
+
+func (s *sourceIssues) finish(source string) error {
+	if s.err == nil {
+		return nil
+	}
+	if len(s.missing) == 0 {
+		return s.err
+	}
+	slices.Sort(s.missing)
+	s.missing = slices.Compact(s.missing)
+	return &MissingRatesError{Source: source, Currencies: s.missing, Err: s.err}
+}
+
+func isRateErr(err error) bool {
+	return errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate)
+}
+
 // Prepared contains the dataset sources and the month-to-date change used by
 // the string-source surface. Callers should treat its maps and collections as
 // read-only.
 type Prepared struct {
 	Datasets       map[string]cardgraph.Collection
 	NetWorthChange nwchange.Change
-	// NetWorthSeriesErr and NetWorthChangeErr report unavailable derived sources
-	// without blocking unrelated transaction, account, budget, goal, or task data.
+	// TransactionsErr, BillsErr, BudgetsErr, GoalsErr, NetWorthSeriesErr and
+	// NetWorthChangeErr report unavailable derived sources without blocking
+	// unrelated data.
+	TransactionsErr   error
+	BillsErr          error
+	BudgetsErr        error
+	GoalsErr          error
 	NetWorthSeriesErr error
 	NetWorthChangeErr error
 }
@@ -83,20 +144,27 @@ func Prepare(snapshot Snapshot) (Prepared, error) {
 		{Name: "month", Type: cardgraph.TypeText}, {Name: "date", Type: cardgraph.TypeText},
 		{Name: "desc", Type: cardgraph.TypeText}, {Name: "signed", Type: cardgraph.TypeNumber},
 	}
+	var txIssues, billIssues, budgetIssues, goalIssues sourceIssues
 	txRows := make([]cardgraph.Row, 0, len(snapshot.Transactions))
 	billRows := make([]cardgraph.Row, 0)
 	for _, transaction := range snapshot.Transactions {
 		kind := "transfer"
-		signed := signedMajor(transaction.Amount)
+		converted, convErr := rates.Convert(transaction.Amount, base)
+		if convErr != nil {
+			txIssues.record(rates, convErr, transaction.Amount.Currency)
+		}
 		switch {
 		case transaction.IsIncome():
 			kind = "income"
 		case transaction.IsExpense():
 			kind = "expense"
-			signed = -math.Abs(signed)
-			billRows = append(billRows, cardgraph.Row{
-				"payee": cardgraph.Text(transaction.Payee), "amount": cardgraph.Num(major(transaction.Amount)),
-			})
+			if convErr != nil {
+				billIssues.record(rates, convErr, transaction.Amount.Currency)
+			} else {
+				billRows = append(billRows, cardgraph.Row{
+					"payee": cardgraph.Text(transaction.Payee), "amount": cardgraph.Num(major(converted)),
+				})
+			}
 		}
 		category := catName[transaction.CategoryID]
 		if strings.TrimSpace(category) == "" {
@@ -106,13 +174,21 @@ func Prepare(snapshot Snapshot) (Prepared, error) {
 		if desc == "" {
 			desc = category
 		}
-		txRows = append(txRows, cardgraph.Row{
+		row := cardgraph.Row{
 			"category": cardgraph.Text(category), "payee": cardgraph.Text(transaction.Payee),
-			"amount": cardgraph.Num(major(transaction.Amount)), "type": cardgraph.Text(kind),
+			"type":  cardgraph.Text(kind),
 			"month": cardgraph.Text(transaction.Date.Format("2006-01")),
 			"date":  cardgraph.Text(transaction.Date.Format("Jan 2")), "desc": cardgraph.Text(desc),
-			"signed": cardgraph.Num(signed),
-		})
+		}
+		if convErr == nil {
+			signed := signedMajor(converted)
+			if transaction.IsExpense() {
+				signed = -math.Abs(signed)
+			}
+			row["amount"] = cardgraph.Num(major(converted))
+			row["signed"] = cardgraph.Num(signed)
+		}
+		txRows = append(txRows, row)
 	}
 	datasets["transactions"] = cardgraph.Collection{Cols: txCols, Rows: txRows}
 	datasets["bills"] = cardgraph.Collection{
@@ -136,8 +212,13 @@ func Prepare(snapshot Snapshot) (Prepared, error) {
 
 	budgetRows := make([]cardgraph.Row, 0, len(snapshot.Budgets))
 	for _, budget := range snapshot.Budgets {
+		limit, err := rates.Convert(budget.Limit, base)
+		if err != nil {
+			budgetIssues.record(rates, err, budget.Limit.Currency)
+			continue
+		}
 		budgetRows = append(budgetRows, cardgraph.Row{
-			"name": cardgraph.Text(budget.Name), "limit": cardgraph.Num(major(budget.Limit)),
+			"name": cardgraph.Text(budget.Name), "limit": cardgraph.Num(major(limit)),
 		})
 	}
 	datasets["budgets"] = cardgraph.Collection{
@@ -147,12 +228,23 @@ func Prepare(snapshot Snapshot) (Prepared, error) {
 
 	goalRows := make([]cardgraph.Row, 0, len(snapshot.Goals))
 	for _, goal := range snapshot.Goals {
-		saved := goal.CurrentAmount
-		if cov, err := goals.EvaluateCoverage(goal, rates); err == nil {
-			saved = cov.Covered
+		target, targetErr := rates.Convert(goal.TargetAmount, base)
+		if targetErr != nil {
+			goalIssues.record(rates, targetErr, goal.TargetAmount.Currency)
+			continue
+		}
+		cov, covErr := goals.EvaluateCoverage(goal, rates)
+		if covErr != nil {
+			goalIssues.record(rates, covErr, cov.UnavailableCurrencies...)
+			continue
+		}
+		saved, savedErr := rates.Convert(cov.Covered, base)
+		if savedErr != nil {
+			goalIssues.record(rates, savedErr, cov.Covered.Currency)
+			continue
 		}
 		goalRows = append(goalRows, cardgraph.Row{
-			"name": cardgraph.Text(goal.Name), "target": cardgraph.Num(major(goal.TargetAmount)),
+			"name": cardgraph.Text(goal.Name), "target": cardgraph.Num(major(target)),
 			"saved": cardgraph.Num(major(saved)),
 		})
 	}
@@ -198,6 +290,10 @@ func Prepare(snapshot Snapshot) (Prepared, error) {
 	change, changeErr := nwchange.MonthToDateChange(snapshot.Accounts, snapshot.Transactions, rates, snapshot.At)
 	return Prepared{
 		Datasets: datasets, NetWorthChange: change,
+		TransactionsErr:   txIssues.finish("transactions"),
+		BillsErr:          billIssues.finish("bills"),
+		BudgetsErr:        budgetIssues.finish("budgets"),
+		GoalsErr:          goalIssues.finish("goals"),
 		NetWorthSeriesErr: seriesErr, NetWorthChangeErr: changeErr,
 	}, nil
 }

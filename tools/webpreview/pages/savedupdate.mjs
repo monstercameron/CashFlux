@@ -37,7 +37,7 @@ for (const i of [1, 3, 4]) {
 writeFileSync(join(work, "2.wasm"), Buffer.from([0, 97, 115, 109, 1, 0, 0, 0]));
 const loader = join(go({}, "env", "GOROOT"), "lib", "wasm", "wasm_exec.js");
 const releases = ids.map((id, i) => {
-  go({ GOOS: "", GOARCH: "" }, "run", "./tools/webrelease", "-when-closed", "-wasm", join(work, `${i}.wasm`), "-loader", loader, "-id", id, "-out", join(work, id));
+  go({ GOOS: "", GOARCH: "" }, "run", "./tools/webrelease", "-when-closed", "-compress=false", "-wasm", join(work, `${i}.wasm`), "-loader", loader, "-id", id, "-out", join(work, id));
   return join(work, id);
 });
 say("five releases are built");

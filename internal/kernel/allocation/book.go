@@ -16,7 +16,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread/fixstep"
 	"github.com/monstercameron/CashFlux/internal/kernelread/saving"
-	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/transfer"
 )
@@ -24,9 +23,8 @@ import (
 // book is everything a plan is made from, as it stands at one moment.
 type book struct {
 	saving.Book
-	r        kernel.Reader
-	balances map[string]money.Money
-	waiting  []domain.Earmark
+	r       kernel.Reader
+	waiting []domain.Earmark
 	// spend is what Home says about the money there is. cash is what the cash accounts hold, and left
 	// what bills and goals leave of it, before the amount to keep, because that has a concern of its own.
 	// Both are in the household's currency.
@@ -45,9 +43,6 @@ func read(r kernel.Reader, now time.Time) (*book, error) {
 		return nil, err
 	}
 	if b.waiting, err = kernel.List(r, kernel.Earmarks); err != nil {
-		return nil, err
-	}
-	if b.balances, err = ledger.BalancesThrough(b.Accounts, b.Transactions, b.Today); err != nil {
 		return nil, err
 	}
 	return b, b.readCash()

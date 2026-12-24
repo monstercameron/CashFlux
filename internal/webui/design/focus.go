@@ -34,6 +34,8 @@ type focusKeeper struct {
 	// selection is nil for a list without one.
 	selection *Selection
 	keys      map[string]func(id string)
+	// onMore expands progressively mounted rows; it returns true if any were still pending.
+	onMore func() bool
 }
 
 // holding is the control that has the focus.
@@ -180,6 +182,21 @@ func (k *focusKeeper) walk(e h.Event) {
 		return
 	}
 	e.PreventDefault() // the page would scroll as well
+	if (e.Key() == "End" || (e.Key() == "ArrowDown" && at == len(stops)-1)) && k.onMore != nil && k.onMore() {
+		key := e.Key()
+		rx.AfterCommit(k.ctx, func() {
+			all := k.list.FindAll("[data-" + walkKey + "]")
+			if len(all) == 0 {
+				return
+			}
+			target := len(all) - 1
+			if key == "ArrowDown" && at+1 < len(all) {
+				target = at + 1
+			}
+			all[target].Focus()
+		})
+		return
+	}
 	if to >= 0 && to < len(stops) {
 		stops[to].Focus()
 	}

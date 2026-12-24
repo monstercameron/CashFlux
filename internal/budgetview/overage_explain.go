@@ -151,54 +151,16 @@ func WindowMonthlyPlanByBudget(statuses []budgeting.Status, start, end time.Time
 	if !end.After(start) {
 		return plans
 	}
-	firstMonth := time.Date(start.Year(), start.Month(), 1, 0, 0, 0, 0, start.Location())
-	for monthStart := firstMonth; monthStart.Before(end); monthStart = monthStart.AddDate(0, 1, 0) {
-		monthEnd := monthStart.AddDate(0, 1, 0)
-		coveredStart := start
-		if monthStart.After(coveredStart) {
-			coveredStart = monthStart
-		}
-		coveredEnd := end
-		if monthEnd.Before(coveredEnd) {
-			coveredEnd = monthEnd
-		}
-		if !coveredEnd.After(coveredStart) {
+	for _, s := range statuses {
+		if s.Error != nil || s.Budget.IsSaving() {
 			continue
 		}
-		coveredDays := int64(coveredEnd.Sub(coveredStart).Hours() / 24)
-		monthDays := int64(monthEnd.Sub(monthStart).Hours() / 24)
-		if monthDays <= 0 {
+		if s.Budget.TrackingOnly {
+			plans[s.Budget.ID] = 0
 			continue
 		}
-		for _, s := range statuses {
-			if s.Error != nil || s.Budget.IsSaving() {
-				continue
-			}
-			if s.Budget.TrackingOnly {
-				plans[s.Budget.ID] += 0
-				continue
-			}
-			b := s.Budget
-			base, err := budgeting.BudgetBaseAt(b, monthStart)
-			if !s.Start.IsZero() && s.Start.Equal(monthStart) && s.Base.Currency != "" {
-				base = s.Base
-			}
-			if err != nil {
-				continue
-			}
-			b.Limit = base
-			norm, _ := budgeting.NormalizeBudgets([]domain.Budget{b}, domain.PeriodMonthly, rates)
-			if len(norm.Lines) == 0 {
-				continue
-			}
-			amt := norm.Lines[0].Amount
-			if coveredDays < monthDays {
-				if scaled, err := amt.MulDiv(coveredDays, monthDays, money.RoundHalfAwayFromZero); err == nil {
-					amt = scaled
-				}
-			}
-			plans[s.Budget.ID] += amt.Amount
-		}
+		amt, _, _ := WindowPlan([]budgeting.Status{s}, start, end, rates)
+		plans[s.Budget.ID] = amt
 	}
 	return plans
 }

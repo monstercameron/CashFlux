@@ -3,7 +3,10 @@
 package budgeting
 
 import (
+	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/categorytree"
@@ -71,6 +74,43 @@ func AveragedIncomeChecked(
 // average divides a sum by how many amounts it is made of, rounded once, an exact half away from zero.
 func average(total int64, count int) (int64, error) {
 	return money.MulDiv(total, 1, int64(count), money.RoundHalfAwayFromZero)
+}
+
+// ErrMissingIncomeCategories reports that a by-source income basis names no
+// category that still exists, so the figure is unknown rather than zero.
+var ErrMissingIncomeCategories = errors.New("chosen income categories no longer exist")
+
+// MissingIncomeCategories returns chosen category IDs that do not exist in cats.
+// When cats is empty it returns nil so callers without a category tree keep working.
+func MissingIncomeCategories(cats []domain.Category, chosen []string) []string {
+	if len(cats) == 0 || len(chosen) == 0 {
+		return nil
+	}
+	present := make(map[string]bool, len(cats))
+	for _, c := range cats {
+		present[c.ID] = true
+	}
+	var missing []string
+	for _, id := range chosen {
+		id = strings.TrimSpace(id)
+		if id == "" || present[id] || slices.Contains(missing, id) {
+			continue
+		}
+		missing = append(missing, id)
+	}
+	return missing
+}
+
+func uniqueNonEmpty(ids []string) []string {
+	var out []string
+	for _, id := range ids {
+		id = strings.TrimSpace(id)
+		if id == "" || slices.Contains(out, id) {
+			continue
+		}
+		out = append(out, id)
+	}
+	return out
 }
 
 // IncomeSources is the RESOLVED set of category ids a "by source" income basis

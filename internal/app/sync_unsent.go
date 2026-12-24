@@ -74,6 +74,12 @@ func syncV2(ctx context.Context, eng *syncengine.Engine, scope conflictcheckpoin
 		scheduleV2Retry(5 * time.Second)
 		return err
 	}
+	if !tabSuperseded() {
+		if err := eng.StageWholeCopyIfFirstSync(); err != nil {
+			scheduleV2Retry(5 * time.Second)
+			return err
+		}
+	}
 	return eng.RequestSync(ctx)
 }
 

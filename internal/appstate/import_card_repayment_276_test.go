@@ -60,8 +60,16 @@ func TestStageCardPrincipalPaymentExcludedFromIncomeWhileReducingDebt_276(t *tes
 				t.Fatalf("principal payment must be excluded from reports/income: %+v", tx)
 			}
 		case "Online Payment - Thank You":
-			if !tx.IsTransfer() || tx.TransferAccountID != "chk" {
-				t.Fatalf("linked payment must be a transfer to chk: %+v", tx)
+			if tx.AccountID == "cc" {
+				if !tx.IsTransfer() || tx.TransferAccountID != "chk" {
+					t.Fatalf("linked payment must be a transfer to chk: %+v", tx)
+				}
+			} else if tx.AccountID == "chk" {
+				if !tx.IsTransfer() || tx.TransferAccountID != "cc" || tx.Amount.Amount != -20000 {
+					t.Fatalf("reciprocal checking leg invalid: %+v", tx)
+				}
+			} else {
+				t.Fatalf("unexpected account for linked payment: %+v", tx)
 			}
 		case "Amazon Refund":
 			if !tx.CountsInReports() || tx.IsTransfer() {

@@ -247,3 +247,30 @@ func TestTheOtherWayOfAStepLineFallsInSteps(t *testing.T) {
 		t.Errorf("the first way has %d turns and the second %d", first, second)
 	}
 }
+
+func TestLineDrawsAndReadsLikelyRange(t *testing.T) {
+	s := showpiece(t, design.ShowpieceOpts{Picture: design.LinePicture(design.LineOpts{
+		Whole: true,
+		Line:  rx.Const([]design.DayAmount{onDay(1, 100000)}),
+		Expected: rx.Const([]design.DayAmount{
+			onDay(10, 120000), onDay(20, 150000),
+		}),
+		Range: rx.Const([]design.DayRange{
+			{Day: onDay(1, 0).Day, From: money.New(100000, "USD"), To: money.New(100000, "USD")},
+			{Day: onDay(10, 0).Day, From: money.New(90000, "USD"), To: money.New(150000, "USD")},
+			{Day: onDay(20, 0).Day, From: money.New(80000, "USD"), To: money.New(210000, "USD")},
+		}),
+		RangeName: kit.Lit("Likely range"),
+	})})
+	if bands := s.QueryAll(`path[data-range="likely"]`); len(bands) != 1 {
+		t.Fatalf("got %d likely range paths, want 1", len(bands))
+	} else if d, _ := bands[0].Attr("d"); d == "" {
+		t.Error("likely range path d is empty")
+	}
+	slider := s.Find("slider", "Rent takes most of it")
+	slider.KeyDown("End")
+	s.Flush()
+	if got, _ := slider.Attr("aria-valuetext"); !strings.Contains(got, "Likely range $800 to $2,100") {
+		t.Errorf("slider at end says %q, want likely range", got)
+	}
+}

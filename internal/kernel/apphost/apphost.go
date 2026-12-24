@@ -338,12 +338,51 @@ func (s storage) Get(ctx context.Context, at kernel.Version, table, id string) (
 	return row.Data, nil
 }
 
+func (s storage) GetMany(ctx context.Context, at kernel.Version, table string, ids []string) (map[string]json.RawMessage, error) {
+	rows, cursor, err := s.db.GetRecords(ctx, table, ids)
+	if err != nil {
+		return nil, err
+	}
+	if kernel.Version(cursor) != at {
+		return nil, kernel.ErrStale
+	}
+	out := make(map[string]json.RawMessage, len(rows))
+	for _, row := range rows {
+		out[row.ID] = row.Data
+	}
+	return out, nil
+}
+
 func (s storage) Commit(ctx context.Context, base kernel.Version, changes []kernel.Change) (kernel.Version, error) {
 	next, err := s.db.CommitAt(ctx, uint64(base), recordChanges(changes))
 	if errors.Is(err, store.ErrStaleCommit) {
 		return 0, kernel.ErrStale
 	}
 	return kernel.Version(next), err
+}
+
+func (s storage) Changes(ctx context.Context, from, at kernel.Version, limit int) ([]kernel.Change, bool, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, false, err
+	}
+	if at <= from {
+		return nil, false, nil
+	}
+	page, err := s.db.CaptureChanges(uint64(from), uint64(at), limit)
+	if errors.Is(err, store.ErrCaptureExpired) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	if page.Through != uint64(at) {
+		return nil, false, nil
+	}
+	out := make([]kernel.Change, len(page.Changes))
+	for i, c := range page.Changes {
+		out[i] = kernel.Change{Table: c.Table, ID: c.ID, Before: c.Before, After: c.After}
+	}
+	return out, true, nil
 }
 
 func recordChanges(changes []kernel.Change) []store.RecordChange {

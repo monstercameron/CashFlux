@@ -6,6 +6,8 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"sync/atomic"
+	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/app"
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -33,6 +35,8 @@ type adding struct {
 	ctx context.Context
 	// onPage: it is the field on the page, so that Back returns to the list.
 	onPage bool
+	// sayErrors reports read failures in a persistent toast when no inline message box is visible (shared files on phones).
+	sayErrors bool
 	// smart: the drawer was opened for Smart+ reading, so every file leads to the send step.
 	smart   bool
 	page    documents.Page
@@ -41,9 +45,13 @@ type adding struct {
 	text    *rx.Signal[string]
 	// reading is the name of the file being read, wrong what went wrong, and again tries that once more.
 	reading *rx.Signal[string]
+	done    *rx.Signal[int]
+	total   *rx.Signal[int]
 	busy    *rx.Signal[bool]
 	wrong   *rx.Signal[[]string]
 	again   []chosen
+	cancel  atomic.Pointer[context.CancelFunc]
+	runID   atomic.Uint64
 }
 
 // chosen is one file with the id of its import, which stays the same when it is tried again.
@@ -111,7 +119,8 @@ func (a *adding) plainLink(ctx context.Context) h.Node {
 
 func (l *list) newAdding(ctx context.Context, page documents.Page, smart bool) *adding {
 	return &adding{
-		list: l, ctx: ctx, smart: smart, page: page, account: rx.New(l.rc.PeekQuery(accountKey)), keep: rx.New(false), text: rx.New(""), reading: rx.New(""), busy: rx.New(false),
+		list: l, ctx: ctx, smart: smart, page: page, account: rx.New(l.rc.PeekQuery(accountKey)), keep: rx.New(false), text: rx.New(""),
+		reading: rx.New(""), done: rx.New(0), total: rx.New(0), busy: rx.New(false),
 		wrong: rx.NewEqual([]string(nil), nil),
 	}
 }
@@ -144,9 +153,32 @@ func (a *adding) step(words ...string) {
 func (a *adding) message(context.Context) h.Node {
 	return h.Fragment(
 		h.If(a.busy.Get, func(ctx context.Context) h.Node {
-			return design.Notice(ctx, widgets.AlertOpts{Live: true, Text: kit.Fn(func(t *rx.Track) string {
-				return i18n.T(ctx, "web.documents.reading", i18n.Str("file", fileName(ctx, a.reading.Get(t))))
-			})})
+			label := kit.Fn(func(t *rx.Track) string {
+				name := fileName(ctx, a.reading.Get(t))
+				total := a.total.Get(t)
+				if total > 1 {
+					return i18n.T(ctx, "web.documents.reading.of", i18n.Int("number", min(a.done.Get(t)+1, total)), i18n.Int("total", total), i18n.Str("file", name))
+				}
+				return i18n.T(ctx, "web.documents.reading", i18n.Str("file", name))
+			})
+			return stack(ctx, widgets.GapXS,
+				func(ctx context.Context) h.Node {
+					return design.Notice(ctx, widgets.AlertOpts{
+						Common: kit.Common{ID: "reading-notice"}, Live: true, Text: label,
+						Actions: []widgets.Action{{ID: "cancel-read", Label: kit.Msg("web.documents.cancel"), Variant: kit.Secondary, OnClick: a.stop}},
+					})
+				},
+				func(ctx context.Context) h.Node {
+					return kit.Progress(ctx, kit.ProgressOpts{
+						Common:          kit.Common{ID: "reading-progress"},
+						Label:           label,
+						IndeterminateFn: func(t *rx.Track) bool { return a.total.Get(t) <= 1 },
+						Value:           func(t *rx.Track) float64 { return float64(a.done.Get(t)) },
+						Max:             float64(max(1, a.total.Peek())),
+						Status:          kit.ProgressStatusActive,
+					})
+				},
+			)
 		}),
 		h.Key(func(t *rx.Track) string {
 			switch {
@@ -245,30 +277,72 @@ func (a *adding) take(files []device.File) {
 	a.read(list)
 }
 
+// stop cancels the active file read and clears the progress state without altering what the user chose.
+func (a *adding) stop() {
+	a.runID.Add(1)
+	if fn := a.cancel.Swap(nil); fn != nil {
+		(*fn)()
+	}
+	a.busy.Set(false)
+	a.reading.Set("")
+	a.done.Set(0)
+	a.total.Set(0)
+}
+
 // read reads one file after the other. One that fails does not hold up the others.
 func (a *adding) read(files []chosen) {
 	if a.busy.Peek() || len(files) == 0 {
 		return
 	}
+	id := a.runID.Add(1)
+	readCtx, cancel := context.WithCancel(a.ctx)
+	a.cancel.Store(&cancel)
 	a.busy.Set(true)
+	a.done.Set(0)
+	a.total.Set(len(files))
 	a.wrong.Set(nil)
 	account, keep, payment := a.account.Peek(), a.keep.Peek(), a.rc.PeekQuery(paymentKey)
 	smart := a.smart && len(files) == 1
 	app.Go(a.ctx, func(ctx context.Context) {
+		defer cancel()
+		defer func() {
+			if a.runID.Load() == id {
+				a.cancel.Store(nil)
+			}
+		}()
 		var texts []string
 		var failed []chosen
 		var last documents.Outcome
-		for _, file := range files {
-			a.reading.Set(file.name)
-			outcome, err := a.readOne(ctx, file, documents.File{Name: file.name, MIME: file.mime, FileID: file.fileID, AccountID: account, TransactionID: payment, Keep: keep, Smart: smart})
-			if errors.Is(err, context.Canceled) {
-				return // the drawer was closed; what is read already waits in the list
+		for i, file := range files {
+			if i > 0 {
+				timer := time.NewTimer(0)
+				select {
+				case <-readCtx.Done():
+					timer.Stop()
+					return
+				case <-ctx.Done():
+					timer.Stop()
+					return
+				case <-timer.C:
+				}
 			}
+			if readCtx.Err() != nil || ctx.Err() != nil || a.runID.Load() != id {
+				return
+			}
+			a.reading.Set(file.name)
+			outcome, err := a.readOne(readCtx, file, documents.File{Name: file.name, MIME: file.mime, FileID: file.fileID, AccountID: account, TransactionID: payment, Keep: keep, Smart: smart})
+			if errors.Is(err, context.Canceled) || readCtx.Err() != nil || ctx.Err() != nil || a.runID.Load() != id {
+				return // cancelled or drawer closed; no partial file is committed
+			}
+			a.done.Set(i + 1)
 			if err != nil {
 				texts, failed = append(texts, failure(ctx, err)), append(failed, file)
 				continue
 			}
 			last = outcome
+		}
+		if readCtx.Err() != nil || ctx.Err() != nil || a.runID.Load() != id {
+			return
 		}
 		a.again = failed
 		a.wrong.Set(texts)
@@ -276,6 +350,8 @@ func (a *adding) read(files []chosen) {
 		a.refresh()
 		if len(failed) == 0 {
 			a.lead(ctx, last, len(files))
+		} else if a.sayErrors {
+			a.say(ctx, kit.Lit(strings.Join(texts, " ")))
 		}
 	})
 }

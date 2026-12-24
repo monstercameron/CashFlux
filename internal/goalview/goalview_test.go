@@ -254,6 +254,29 @@ func TestExplicitSortSpansFundingAndLifecycleSections(t *testing.T) {
 	}
 }
 
+// ExcludedCurrencies blames only currencies without a rate to the base currency (#740).
+func TestBuildExcludedCurrenciesBlamesOnlyUnrated(t *testing.T) {
+	now := time.Date(2026, 10, 20, 0, 0, 0, 0, time.UTC)
+	v := Build(Input{
+		Base:  "USD",
+		Rates: currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.1})},
+		Goals: []domain.Goal{{
+			ID:            "mixed",
+			Name:          "Mixed",
+			TargetAmount:  money.New(100000, "USD"),
+			CurrentAmount: money.New(10000, "USD"),
+			Allocations: []domain.GoalAllocation{
+				{AccountID: "a", Amount: money.New(1000, "EUR")},
+				{AccountID: "b", Amount: money.New(1000, "JPY")},
+			},
+		}},
+		Now: now,
+	})
+	if len(v.ExcludedCurrencies) != 1 || v.ExcludedCurrencies[0] != "JPY" {
+		t.Fatalf("ExcludedCurrencies = %v, want [JPY]", v.ExcludedCurrencies)
+	}
+}
+
 func BenchmarkSortClosest(b *testing.B) {
 	now := time.Date(2026, 10, 20, 0, 0, 0, 0, time.UTC)
 	gs := make([]domain.Goal, 200)

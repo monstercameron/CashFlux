@@ -3,6 +3,7 @@
 package kernel
 
 import (
+	"bytes"
 	"encoding/json"
 	"slices"
 	"strings"
@@ -287,7 +288,7 @@ func ObstacleOf(e auditlog.Entry, now time.Time) Obstacle {
 // and whether it is still as that change left it.
 func Recorded(r Reader, change auditlog.RecordChange) (raw json.RawMessage, untouched bool, err error) {
 	raw, err = r.record(change.Table, change.ID)
-	return raw, err == nil && check(raw, recordedOf(change.Table, change.ID), change.Table) == change.After, err
+	return bytes.Clone(raw), err == nil && check(raw, recordedOf(change.Table, change.ID), change.Table) == change.After, err
 }
 
 // proposalKeyPrefix is the named-value prefix for assistant proposals. Proposals belong to

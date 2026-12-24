@@ -192,3 +192,16 @@ func TestBuildBudgetVarianceMatchesWindowCurrencyNameAndLeftOut(t *testing.T) {
 		t.Errorf("euro-lunches = %+v, want label Work lunches, limit 960000 ($9,600 for EUR 400*12 at 2x), spent 480000", e)
 	}
 }
+
+func TestBudgetVarianceUsesMidMonthWeeklyLimit(t *testing.T) {
+	from := time.Date(2026, time.October, 1, 0, 0, 0, 0, time.UTC)
+	to := time.Date(2026, time.November, 1, 0, 0, 0, 0, time.UTC)
+	weekly := domain.Budget{
+		ID: "w", Name: "Weekly", CategoryID: "food", Period: domain.PeriodWeekly,
+		Limit: money.New(60000, "USD"), LimitHistory: map[string]int64{"2026-01-01": 50000, "2026-10-19": 60000},
+	}
+	got := BuildBudgetVariance([]domain.Budget{weekly}, nil, []domain.Category{{ID: "food", Name: "Food"}}, from, to, currency.Rates{Base: "USD"}, "Uncategorized")
+	if len(got.Report.Rows) != 1 || got.Report.Rows[0].LimitMinor != 234839 {
+		t.Fatalf("weekly October report limit = %+v, want 234839", got.Report.Rows)
+	}
+}

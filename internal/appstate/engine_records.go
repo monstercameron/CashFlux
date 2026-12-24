@@ -17,5 +17,6 @@ func (a *App) EngineRecords() engineenv.Data {
 		Budgets: a.Budgets(), Goals: a.Goals(), Tasks: a.Tasks(), Categories: a.Categories(),
 		Recurring: a.Recurring(), Earmarks: a.Earmarks(), Settled: dealt, Dealt: dealt, Refunds: repay.Refunds(a.TxnLinks()), Keep: a.AmountToKeep(),
 		CustomDefs: a.CustomFieldDefs(), Molecules: a.Molecules(),
+		HouseholdMethod: a.Settings().BudgetMethod(),
 	}
 }

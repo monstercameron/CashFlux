@@ -5,6 +5,7 @@ package healthscore
 import (
 	"errors"
 	"math"
+	"reflect"
 	"slices"
 	"testing"
 	"time"
@@ -53,6 +54,34 @@ func months(in, out int64) []domain.Transaction {
 		txns = append(txns, entry("bank", on(2026, month, 1), in), entry("bank", on(2026, month, 2), -out))
 	}
 	return txns
+}
+
+func TestMeasureKeptMatchesMeasureOn(t *testing.T) {
+	cases := []struct {
+		name   string
+		rec    Records
+		day    time.Time
+		closed bool
+	}{
+		{"normal", household([]domain.Account{bank(5000)}, months(4000, 3000)...), today, false},
+		{"closed", household([]domain.Account{bank(5000)}, months(4000, 3000)...), on(2026, 11, 30), true},
+		{"no month", household([]domain.Account{bank(6100)}, entry("bank", on(2026, 11, 28), -100)), today, false},
+		{"overspent", household([]domain.Account{bank(9000)}, months(3000, 3020)...), today, false},
+		{"no income", household([]domain.Account{bank(18000)}, months(0, 3000)...), today, false},
+		{"nothing moved", household([]domain.Account{bank(1000)}), today, false},
+		{"no rate", household([]domain.Account{bank(5000)}, domain.Transaction{AccountID: "bank", Date: on(2026, 11, 1), Amount: money.New(1000, "EUR"), CategoryID: "food"}), today, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			want := MeasureOn(tc.rec, tc.day, tc.closed)
+			got := MeasureKept(tc.rec, tc.day, tc.closed)
+			if !reflect.DeepEqual(got.Kept, want.Kept) || got.Left != want.Left || got.Typical.Income != want.Typical.Income ||
+				got.Typical.Spending != want.Typical.Spending || got.Typical.Cost != want.Typical.Cost ||
+				!slices.Equal(got.Typical.Missing, want.Typical.Missing) {
+				t.Fatalf("MeasureKept = (%+v, %+v, %+v), want (%+v, %+v, %+v)", got.Kept, got.Left, got.Typical, want.Kept, want.Left, want.Typical)
+			}
+		})
+	}
 }
 
 func TestAMonthIsNotAThirdOfAMonth(t *testing.T) {

@@ -6,10 +6,12 @@ import (
 	"context"
 	"strings"
 
+	"github.com/monstercameron/GoWebFrameWerks/app"
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 	"github.com/monstercameron/GoWebFrameWerks/validate"
+	"github.com/monstercameron/GoWebFrameWerks/web/observers"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
@@ -27,6 +29,25 @@ const (
 
 func (p *page) files(ctx context.Context) h.Node {
 	data := design.Read(ctx, p.area.Safety)
+	if p.device.CheckOffline != nil {
+		app.Go(ctx, p.device.CheckOffline)
+	}
+	visible := observers.PageVisibility(ctx)
+	wasHidden := false
+	rx.WatchSync(ctx, func(t *rx.Track) {
+		shown := visible(t)
+		if !shown {
+			wasHidden = true
+			return
+		}
+		if wasHidden {
+			wasHidden = false
+			data.Reload()
+			if p.device.CheckOffline != nil {
+				app.Go(ctx, p.device.CheckOffline)
+			}
+		}
+	})
 	top := section{main: &widgets.Action{ID: "back-up", Label: kit.Msg("web.settings.backup.now"), OnClick: p.open(backupDrawer)}}
 	return h.Fragment(
 		top.draw(ctx, design.Load(ctx, design.LoadOpts[settings.Safety]{Data: data, Lines: 8, View: p.fileLists})),
@@ -55,13 +76,23 @@ func (p *page) fileLists(ctx context.Context, now rx.Getter[settings.Safety]) h.
 		return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.settings.data." + name), Title: kit.Msg("web.settings.data." + name), Rows: rows})
 	}
 	return h.Fragment(
-		list("backup", func(t *rx.Track) []design.Row { return p.backupRows(ctx, now(t)) }),
-		h.If(func(t *rx.Track) bool { return len(now(t).Copies) > 0 }, func(ctx context.Context) h.Node {
+		list("backup", func(t *rx.Track) []design.Row { return p.backupRows(ctx, now(t), t) }),
+		h.If(func(t *rx.Track) bool { return len(now(t).Copies) > 0 || p.hasBefore(t) }, func(ctx context.Context) h.Node {
 			return list("copies", func(t *rx.Track) []design.Row {
 				all := now(t)
-				rows := make([]design.Row, len(all.Copies))
-				for i, kept := range all.Copies {
-					rows[i] = p.copyRow(ctx, kept, all)
+				var rows []design.Row
+				if p.device.Before != nil {
+					if at := p.device.Before(t); !at.IsZero() {
+						rows = append(rows, design.Row{
+							ID:      "before-switch",
+							Title:   i18n.T(ctx, "web.settings.before.title"),
+							Reading: design.Moment(ctx, at, all.Today),
+							Detail:  i18n.T(ctx, "web.settings.before.text"),
+						})
+					}
+				}
+				for _, kept := range all.Copies {
+					rows = append(rows, p.copyRow(ctx, kept, all))
 				}
 				return rows
 			})
@@ -81,7 +112,11 @@ func (p *page) fileLists(ctx context.Context, now rx.Getter[settings.Safety]) h.
 	)
 }
 
-func (p *page) backupRows(ctx context.Context, now settings.Safety) []design.Row {
+func (p *page) hasBefore(t *rx.Track) bool {
+	return p.device.Before != nil && !p.device.Before(t).IsZero()
+}
+
+func (p *page) backupRows(ctx context.Context, now settings.Safety, t *rx.Track) []design.Row {
 	last := design.Row{ID: "last", Title: i18n.T(ctx, "web.settings.backup.last"), Reading: i18n.T(ctx, "web.settings.backup.never"), Tone: design.Watch}
 	if at := now.Backup.At; !at.IsZero() {
 		last.Reading, last.Tone = design.Moment(ctx, at, now.Today), design.Plain
@@ -90,9 +125,13 @@ func (p *page) backupRows(ctx context.Context, now settings.Safety) []design.Row
 			last.Detail = i18n.T(ctx, "web.settings.backup.encrypted")
 		}
 	}
+	offline := ""
+	if p.device.Offline != nil {
+		offline = p.device.Offline(t)
+	}
 	rows := []design.Row{last}
-	if now.Lasting != settings.PermissionNone {
-		rows = append(rows, p.lastingRow(ctx, now.Lasting))
+	if now.Lasting != settings.PermissionNone || offline != "" {
+		rows = append(rows, p.lastingRow(ctx, now.Lasting, offline))
 	}
 	if now.CanEdit {
 		rows = append(rows, design.Row{
@@ -106,18 +145,32 @@ func (p *page) backupRows(ctx context.Context, now settings.Safety) []design.Row
 	})
 }
 
-// lastingRow says whether the browser keeps the household when the device runs low on space.
-func (p *page) lastingRow(ctx context.Context, now settings.Permission) design.Row {
+// lastingRow says in one plain sentence whether the browser has promised lasting storage and whether
+// the app is ready to start without a network.
+func (p *page) lastingRow(ctx context.Context, now settings.Permission, offline string) design.Row {
 	about := "web.settings.lasting"
-	row := design.Row{ID: "lasting", Title: i18n.T(ctx, about)}
-	if now == settings.PermissionOn {
-		row.Reading, row.Detail = i18n.T(ctx, about+".on"), i18n.T(ctx, about+".on.text")
+	row := design.Row{ID: "lasting", Title: i18n.T(ctx, about), Detail: deviceSentence(ctx, now, offline)}
+	switch now {
+	case settings.PermissionOn:
+		row.Reading = i18n.T(ctx, about+".on")
+	case settings.PermissionOff:
+		row.Reading = i18n.T(ctx, about+".off")
+	case settings.PermissionRefused:
+		row.Reading, row.Tone = i18n.T(ctx, about+".refused"), design.Watch
+	case settings.PermissionNone:
+		if offline == "yes" {
+			row.Reading = i18n.T(ctx, "web.settings.offline.ready")
+		}
+	}
+	if offline == "noRoom" || offline == "failed" {
+		row.Tone = design.Watch
+	}
+	if now != settings.PermissionOff && now != settings.PermissionRefused {
 		return row
 	}
-	row.Reading, row.Detail = i18n.T(ctx, about+".off"), i18n.T(ctx, about+".off.text")
 	label := about + ".ask"
 	if now == settings.PermissionRefused {
-		row.Reading, row.Tone, label = i18n.T(ctx, about+".refused"), design.Watch, about+".again"
+		label = about + ".again"
 	}
 	row.Actions = []widgets.Action{button("ask-lasting", label, func() {
 		var got settings.Permission
@@ -133,6 +186,26 @@ func (p *page) lastingRow(ctx context.Context, now settings.Permission) design.R
 		})
 	})}
 	return row
+}
+
+func deviceSentence(ctx context.Context, lasting settings.Permission, offline string) string {
+	key := "web.settings.device.lasting."
+	switch lasting {
+	case settings.PermissionOn:
+		key += "on"
+	case settings.PermissionOff:
+		key += "off"
+	case settings.PermissionRefused:
+		key += "refused"
+	default:
+		key += "none"
+	}
+	first := i18n.T(ctx, key)
+	switch offline {
+	case "yes", "notYet", "noRoom", "failed", "never":
+		return i18n.T(ctx, "web.settings.device.sentence", i18n.Str("lasting", first), i18n.Str("offline", i18n.T(ctx, "web.settings.device.offline."+offline)))
+	}
+	return i18n.T(ctx, "web.settings.device.only", i18n.Str("lasting", first))
 }
 
 func (p *page) copyRow(ctx context.Context, kept settings.Copy, all settings.Safety) design.Row {

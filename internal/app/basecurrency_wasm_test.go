@@ -34,10 +34,16 @@ func baseFixture(t *testing.T) (*appstate.App, *render.Fixture, func() *uistate.
 	}
 	var dialog state.Atom[*uistate.DialogRequest]
 	f := render.New(t)
-	t.Cleanup(f.Cleanup)
+	t.Cleanup(func() {
+		dialog.Set(nil)
+		f.Render(Body())
+		f.Stabilize()
+		f.Cleanup()
+	})
 	f.Render(uic.CreateElement(func() uic.Node {
 		dialog = uistate.UseDialog()
 		uistate.UseNotice()
+		uistate.UsePrefs()
 		return Body(uic.CreateElement(DialogHost))
 	}))
 	f.Stabilize()
@@ -72,6 +78,7 @@ func TestAnotherMainCurrencyIsShownAndThenConverts(t *testing.T) {
 
 	pick("EUR")
 	dialog().OnResult(true, "")
+	f.Stabilize()
 	s := a.Settings()
 	if s.BaseCurrency != "EUR" || !strings.HasPrefix(s.FXRates["GBP"].Decimal(12), "1.175925") || s.FXRates["USD"].Sign() <= 0 {
 		t.Errorf("after Yes: %s, %v", s.BaseCurrency, s.FXRates)

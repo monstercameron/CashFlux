@@ -55,6 +55,14 @@ func TestMonthlyTotalNormalisesCadence(t *testing.T) {
 	if got != 1000 {
 		t.Fatalf("yearly 120.00 as a monthly total = %d, want 1000", got)
 	}
+	q := []domain.Recurring{
+		{ID: "q1", Label: "A", Service: true, Cadence: domain.CadenceQuarterly, Amount: money.New(-2000, "USD")},
+		{ID: "q2", Label: "B", Service: true, Cadence: domain.CadenceQuarterly, Amount: money.New(-2000, "USD")},
+		{ID: "q3", Label: "C", Service: true, Cadence: domain.CadenceQuarterly, Amount: money.New(-2000, "USD")},
+	}
+	if got, err = MonthlyTotal(q, "USD", noRates); err != nil || got != 2000 {
+		t.Fatalf("three $20/quarter services = %d, %v; want 2000", got, err)
+	}
 }
 
 func TestNewMonthlyStoresASpendingServiceMarkedAsAService(t *testing.T) {

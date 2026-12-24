@@ -133,7 +133,10 @@ func (b *books) mark(out *Row, h hit, f *filter) error {
 // kept as separate is not among them.
 func (b *books) twice() ([]dedupe.Copies, error) {
 	if b.double == nil {
-		copies, err := kernelread.Copies(b.r)
+		copies, err := kernelread.CopiesWith(b.r, dedupe.Books{
+			Transactions: b.all, Accounts: b.accounts, Links: b.links,
+			Rates: b.rates, Name: b.names.Resolve,
+		})
 		if err != nil {
 			return nil, err
 		}
@@ -153,6 +156,11 @@ func (b *books) twice() ([]dedupe.Copies, error) {
 // habit is a payee in one currency.
 type habit struct{ shop, currency string }
 
+type paidItem struct {
+	id  string
+	abs int64
+}
+
 // enoughPayments is how many payments it takes to say what is usual.
 const enoughPayments = 3
 
@@ -160,25 +168,31 @@ const enoughPayments = 3
 // payment can be left out, so that it is not compared with itself.
 func (b *books) spentAt(shop, currency, except string) []int64 {
 	if b.paid == nil {
-		b.paid = make(map[habit][]domain.Transaction)
+		b.paid = make(map[habit][]paidItem)
 		since := b.today.AddDate(-1, 0, 0)
 		for _, t := range b.all {
 			if flowOf(t) == Out && t.Date.After(since) && !b.later(t) {
 				key := habit{b.shop(t), t.Amount.Currency}
-				b.paid[key] = append(b.paid[key], t)
+				b.paid[key] = append(b.paid[key], paidItem{id: t.ID, abs: t.Amount.Abs().Amount})
 			}
 		}
 		for _, rows := range b.paid {
-			slices.SortStableFunc(rows, func(x, y domain.Transaction) int {
-				c, _ := y.Amount.Cmp(x.Amount) // one currency; money out is negative
-				return c
+			slices.SortStableFunc(rows, func(x, y paidItem) int {
+				switch {
+				case x.abs < y.abs:
+					return -1
+				case x.abs > y.abs:
+					return 1
+				}
+				return 0
 			})
 		}
 	}
-	var out []int64
-	for _, t := range b.paid[habit{shop, currency}] {
-		if t.ID != except {
-			out = append(out, t.Amount.Abs().Amount)
+	items := b.paid[habit{shop, currency}]
+	out := make([]int64, 0, len(items))
+	for _, it := range items {
+		if it.id != except {
+			out = append(out, it.abs)
 		}
 	}
 	return out
@@ -236,16 +250,13 @@ func (b *books) refs(rows []domain.Transaction) ([]Ref, error) {
 
 // summed adds up what hits count for: money that came in, less what was spent.
 func (b *books) summed(hits []hit) (kernel.Total, error) {
-	sum, err := kernel.NewSummer(b.r)
-	if err != nil {
-		return kernel.Total{}, err
-	}
+	sum := b.summer()
 	for _, h := range hits {
 		if err := b.addCounted(sum, h); err != nil {
 			return kernel.Total{}, err
 		}
 	}
-	return sum.Total(), nil
+	return sum.total(), nil
 }
 
 // iconOf names the glyph of a category: its own, or the one of a category above it.

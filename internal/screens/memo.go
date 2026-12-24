@@ -91,6 +91,13 @@ func afterSettleTimer(delay time.Duration, settled func()) func() {
 	}
 }
 
+// renderQueue delegates to uistate.RenderQueue so background state writes in
+// screens return to a browser macrotask before updating UI state.
+type renderQueue struct{ q uistate.RenderQueue }
+
+func (q *renderQueue) post(fn func()) { q.q.Post(fn) }
+func (q *renderQueue) close()         { q.q.Close() }
+
 // memoByRev shares one computation across tiles and keeps recently used scopes
 // warm. Keys must begin with revKey and include all remaining calculation inputs.
 func memoByRev[T any](cache *viewcache.Cache[string, T], key string, compute func() T) T {

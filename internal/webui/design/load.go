@@ -56,6 +56,11 @@ func ReadBy[K comparable, T any](ctx context.Context, by rx.Getter[K], query fun
 			d.last.Set(&value)
 		}
 	})
+	rx.OnCleanup(ctx, func() {
+		var zero T
+		d.last.Set(nil)
+		d.resource.Mutate(zero)
+	})
 	return d
 }
 

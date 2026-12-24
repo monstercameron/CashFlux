@@ -34,6 +34,7 @@ type books struct {
 	r          kernel.Reader
 	now        time.Time
 	spent      *lookback.Book
+	links      []domain.TxnLink
 	categories []domain.Category
 	budgets    []domain.Budget
 	names      map[string]string // categories by id
@@ -51,19 +52,43 @@ func readBooks(r kernel.Reader, now time.Time) (*books, error) {
 	if b.Book, err = saving.Read(r, now); err != nil {
 		return nil, err
 	}
-	if b.spent, err = kernelread.Lookback(r, b.Today, lookback.Asked{}); err != nil {
+	return finishBooks(b, lookback.Asked{})
+}
+
+// readPageBooks loads only what assistant.Page needs (findings, starters, service, conversations),
+// skipping saving.Read's cashflow.Typical, balance sweep, goals math, and older lookback buckets.
+func readPageBooks(r kernel.Reader, now time.Time) (*books, error) {
+	b := &books{r: r, now: now, names: map[string]string{}}
+	d, err := dues.Read(r, now)
+	if err != nil {
 		return nil, err
 	}
-	if b.categories, err = kernel.List(r, kernel.Categories); err != nil {
+	goals, err := kernel.List(r, kernel.Goals)
+	if err != nil {
 		return nil, err
 	}
-	if b.budgets, err = kernel.List(r, kernel.Budgets); err != nil {
+	b.Book = saving.Book{Book: d, All: goals}
+	return finishBooks(b, lookback.Asked{From: dateutil.AddMonthsClamped(b.Today, -unsortedMonths), To: b.Today})
+}
+
+func finishBooks(b *books, asked lookback.Asked) (*books, error) {
+	var err error
+	if b.links, err = kernel.List(b.r, kernel.TxnLinks); err != nil {
+		return nil, err
+	}
+	if b.spent, err = lookback.New(b.Transactions, b.links, b.Rates, b.Today, asked); err != nil {
+		return nil, err
+	}
+	if b.categories, err = kernel.List(b.r, kernel.Categories); err != nil {
+		return nil, err
+	}
+	if b.budgets, err = kernel.List(b.r, kernel.Budgets); err != nil {
 		return nil, err
 	}
 	for _, c := range b.categories {
 		b.names[c.ID] = c.Name
 	}
-	preferences, err := kernelread.Preferences(r)
+	preferences, err := kernelread.Preferences(b.r)
 	b.weekStart = preferences.WeekStartWeekday()
 	return b, err
 }

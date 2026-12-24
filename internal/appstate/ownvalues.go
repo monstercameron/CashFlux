@@ -21,6 +21,12 @@ var ownNames = []string{"cashflux:credvault", "cashflux:member-pins", "cashflux:
 // ownGroups are the beginnings of such names: what was remembered for signing in and the passkeys.
 var ownGroups = []string{"cashflux:cred:", "cashflux:webauthn-"}
 
+// OwnNames returns the exact saved-value keys that belong to this device, besides those marked ShouldNotPersist.
+func OwnNames() []string { return slices.Clone(ownNames) }
+
+// OwnGroups returns the key prefixes that belong to this device.
+func OwnGroups() []string { return slices.Clone(ownGroups) }
+
 // OfDevice reports whether the saved value with this name belongs to this device and not to the
 // household. It is in no file and in nothing that is synced, and none is taken from there.
 func OfDevice(name string) bool {
@@ -65,7 +71,7 @@ func KeepOwn(ds *store.Dataset, here store.Dataset) {
 	ds.KV, ds.SettingsKV = withOwn(ds.KV, here.KV), withOwn(ds.SettingsKV, here.SettingsKV)
 	// Older versions had the preferences among the other values. They only count when there are no newer.
 	own := cmp.Or(here.SettingsKV[prefs.StorageKey], here.KV[prefs.StorageKey])
-	ds.KV = withPreferences(ds.KV, prefs.WithoutConnection(ds.KV[prefs.StorageKey]))
+	ds.KV = withPreferences(ds.KV, prefs.WithConnectionOf(ds.KV[prefs.StorageKey], "{}"))
 	ds.SettingsKV = withPreferences(ds.SettingsKV, prefs.WithConnectionOf(ds.SettingsKV[prefs.StorageKey], own))
 	theme.CheckSaved(ds.KV)
 	theme.CheckSaved(ds.SettingsKV)
@@ -170,19 +176,26 @@ func ValuesForFile(values map[string]string, dataset string) map[string]string {
 // device-local keys, with connection fields stripped from prefs, and with any saved household
 // cleaned via DatasetFromFile (failing if the household cannot be read).
 func ValuesFromFile(values map[string]string, dataset string) (map[string]string, error) {
+	return ValuesFromFileKeeping(values, dataset, "", nil)
+}
+
+// ValuesFromFileKeeping returns a copy of an imported workspace bundle without device-local keys
+// from the file, preserving this device's server connection and choices from currentPrefs and its
+// own device values from currentDataset.
+func ValuesFromFileKeeping(values map[string]string, dataset, currentPrefs string, currentDataset []byte) (map[string]string, error) {
 	out := make(map[string]string, len(values))
 	for name, value := range values {
 		if !OfDevice(name) {
 			out[name] = value
 		}
 	}
-	if saved, ok := out[prefs.StorageKey]; ok {
-		if out[prefs.StorageKey] = prefs.WithoutConnection(saved); out[prefs.StorageKey] == "" {
-			delete(out, prefs.StorageKey)
-		}
+	if kept := prefs.WithConnectionOf(out[prefs.StorageKey], currentPrefs); kept == "" {
+		delete(out, prefs.StorageKey)
+	} else {
+		out[prefs.StorageKey] = kept
 	}
 	if saved := out[dataset]; strings.TrimSpace(saved) != "" {
-		clean, err := DatasetFromFile([]byte(saved), nil)
+		clean, err := DatasetFromFile([]byte(saved), currentDataset)
 		if err != nil {
 			return nil, err
 		}

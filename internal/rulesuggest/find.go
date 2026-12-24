@@ -110,18 +110,37 @@ func crossing(habits map[string]*habit) map[string]bool {
 		if !h.settled() {
 			continue
 		}
-		letters := []rune(longer)
-		for from := range letters {
-			if from > 0 && (unicode.IsLetter(letters[from-1]) || unicode.IsDigit(letters[from-1])) {
+		for short, sh := range habits {
+			if len(short) >= len(longer) || (sh.CategoryID == h.CategoryID && sh.settled()) {
 				continue
 			}
-			for to := from + 1; to <= len(letters); to++ {
-				short, ok := habits[string(letters[from:to])]
-				if ok && to-from < len(letters) && (short.CategoryID != h.CategoryID || !short.settled()) {
-					out[string(letters[from:to])] = true
-				}
+			if containsWordStart(longer, short) {
+				out[short] = true
 			}
 		}
 	}
 	return out
+}
+
+// containsWordStart reports whether short occurs in longer at a position not immediately
+// preceded by a letter or digit.
+func containsWordStart(longer, short string) bool {
+	if short == "" {
+		return false
+	}
+	for from := 0; ; {
+		at := strings.Index(longer[from:], short)
+		if at < 0 {
+			return false
+		}
+		at += from
+		if at == 0 {
+			return true
+		}
+		prev, _ := utf8.DecodeLastRuneInString(longer[:at])
+		if !unicode.IsLetter(prev) && !unicode.IsDigit(prev) {
+			return true
+		}
+		from = at + 1
+	}
 }

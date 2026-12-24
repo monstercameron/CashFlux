@@ -109,6 +109,38 @@ func TestDeductibleTotals_IncomeExcluded(t *testing.T) {
 	}
 }
 
+func TestDeductibleTotals_CountsDeductibleSplitLines(t *testing.T) {
+	cats := testCats("home-office")
+	start, end := dt(2025, time.January, 1), dt(2026, time.January, 1)
+	txns := []domain.Transaction{
+		// $300 purchase filed under food with an $80 deductible home-office split line.
+		{
+			CategoryID: "food", Date: dt(2025, time.June, 1), Amount: money.New(-30000, "USD"),
+			Splits: []domain.CategorySplit{
+				{CategoryID: "food", Amount: money.New(-22000, "USD")},
+				{CategoryID: "home-office", Amount: money.New(-8000, "USD")},
+			},
+		},
+		// $100 deductible purchase with a -$20 coupon split line.
+		{
+			CategoryID: "home-office", Date: dt(2025, time.June, 2), Amount: money.New(-8000, "USD"),
+			Splits: []domain.CategorySplit{
+				{CategoryID: "home-office", Amount: money.New(-10000, "USD")},
+				{CategoryID: "home-office", Amount: money.New(2000, "USD")},
+			},
+		},
+		// Excluded deductible transaction must not count.
+		{CategoryID: "home-office", Date: dt(2025, time.June, 3), Amount: money.New(-50000, "USD"), ExcludeFromReports: true},
+	}
+	got, err := DeductibleTotals(txns, cats, start, end, usdRates())
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if got.Total != 16000 || len(got.Rows) != 1 || got.Rows[0].CategoryID != "home-office" || got.Rows[0].Amount != 16000 {
+		t.Fatalf("got %+v, want home-office=16000", got)
+	}
+}
+
 func TestDeductibleTotalsRejectsMagnitudeCategoryAndGrandTotalOverflow(t *testing.T) {
 	start, end := dt(2025, time.January, 1), dt(2026, time.January, 1)
 	cases := []struct {

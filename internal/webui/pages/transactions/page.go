@@ -29,13 +29,14 @@ import (
 
 // ledger is the page while it is open.
 type ledger struct {
-	area   transactions.API
-	files  Receipts
-	home   Home
-	rc     *router.Context
-	look   rx.Getter[look]
-	data   *design.Data[sheet]
-	opened *design.Data[record]
+	area      transactions.API
+	files     Receipts
+	home      Home
+	rc        *router.Context
+	look      rx.Getter[look]
+	data      *design.Data[sheet]
+	stripData *design.Data[transactions.Calendar]
+	opened    *design.Data[record]
 	// pinned are the saved views that show on Home.
 	pinned *design.Data[map[string]bool]
 	do     *design.Command
@@ -86,6 +87,7 @@ func New(area transactions.API, files Receipts, home Home) router.PageFunc {
 		wide := observers.MatchMedia(ctx, ds.AtLG)
 		p := &ledger{area: area, files: files, home: home, rc: rc, wide: wide, look: lookAt(rc, wide), do: design.NewCommand(ctx), first: design.Use(ctx).Kernel.Today(), unfolded: rx.NewEqual(nil, sameIDs), pointed: rx.New("")}
 		p.data = design.ReadBy(ctx, p.look, p.read)
+		p.stripData = design.ReadBy(ctx, p.stripAsked, p.readStrip)
 		p.opened = design.ReadBy(ctx, p.asked, p.record)
 		p.pinned = p.pinnedViews(ctx)
 		p.phone = observers.MatchMedia(ctx, ds.BelowMD)
@@ -175,11 +177,6 @@ func (p *ledger) read(ctx context.Context, asked look) (sheet, error) {
 		return out, err
 	}
 	out.forSome = namesSome(out.Page)
-	if month, _, there := asked.strip(); there {
-		month.Min, month.Max = view.Min, view.Max // the look does not know the currency
-		out.calendar, err = p.area.Calendar(ctx, month)
-		return out, err
-	}
 	switch asked.layout {
 	case reviewing:
 		out.review, err = p.area.Review(ctx, view)

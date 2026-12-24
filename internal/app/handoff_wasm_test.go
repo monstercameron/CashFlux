@@ -89,8 +89,16 @@ func openLinkWith(t *testing.T, link string, host func() uic.Node) *handoffPage 
 		fetch.Release()
 	})
 
+	oldStaleNotice, oldStaleLive := staleDatasetNotice, staleDatasetNoticeLive
+	oldHostedRev, oldHostedRevLive := capturedHostedHydrationRev, hostedHydrationRevCaptured
+	oldSyncAct, oldSyncActLive := capturedSyncActivity, syncActivityCaptured
 	page.fixture = render.New(t)
-	t.Cleanup(page.fixture.Cleanup)
+	t.Cleanup(func() {
+		staleDatasetNotice, staleDatasetNoticeLive = oldStaleNotice, oldStaleLive
+		capturedHostedHydrationRev, hostedHydrationRevCaptured = oldHostedRev, oldHostedRevLive
+		capturedSyncActivity, syncActivityCaptured = oldSyncAct, oldSyncActLive
+		page.fixture.Cleanup()
+	})
 	page.fixture.Render(uic.CreateElement(func() uic.Node {
 		page.dialog, page.notice = uistate.UseDialog(), uistate.UseNotice()
 		return Body(host())

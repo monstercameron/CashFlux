@@ -4,6 +4,7 @@ package design
 
 import (
 	"context"
+	"strings"
 	"sync"
 
 	"github.com/monstercameron/GoWebFrameWerks/anim"
@@ -106,6 +107,7 @@ func Drawer(ctx context.Context, o DrawerOpts) h.Node {
 	narrow := observers.MatchMedia(ctx, ds.BelowMD)
 	open := rx.New(false)
 	shown := rx.New("") // stays while the drawer slides out
+	anchor := &h.ElRef{}
 	leaving := holdWhileLeaving(ctx)
 	rx.WatchSync(ctx, func(t *rx.Track) {
 		key := o.Key(t)
@@ -115,30 +117,89 @@ func Drawer(ctx context.Context, o DrawerOpts) h.Node {
 		if key != "" {
 			shown.Set(key)
 		} else if open.Peek() {
+			closedKey := shown.Peek()
 			leaving()
+			rx.After(ctx, 0, func() { restoreDrawerFocus(anchor, closedKey) })
 		}
 		open.Set(key != "")
 	})
-	return widgets.Drawer(ctx, widgets.DrawerOpts{
-		Edge: widgets.EdgeEnd, NarrowEdge: widgets.EdgeBottom, Height: widgets.SheetHeightTall,
-		SurfaceOpts: widgets.SurfaceOpts{
-			Common: kit.Common{ID: o.id}, Open: open, Width: widgets.WidthLg, Dismissible: true, CloseOnOutside: true,
-			BeforeClose: func(widgets.CloseReason) bool {
-				if hold.busy() {
+	return h.Fragment(
+		h.Span(h.Attr("hidden", ""), h.Ref(anchor)),
+		widgets.Drawer(ctx, widgets.DrawerOpts{
+			Edge: widgets.EdgeEnd, NarrowEdge: widgets.EdgeBottom, Height: widgets.SheetHeightTall,
+			SurfaceOpts: widgets.SurfaceOpts{
+				Common: kit.Common{ID: o.id}, Open: open, Width: widgets.WidthLg, Dismissible: true, CloseOnOutside: true,
+				BeforeClose: func(widgets.CloseReason) bool {
+					if hold.busy() {
+						return false
+					}
+					o.Close()
 					return false
-				}
-				o.Close()
-				return false
+				},
+				Title: kit.Fn(func(t *rx.Track) string { return o.Title(shown.Get(t)).Getter(ctx)(t) }),
+				Body: func(ctx context.Context) h.Node {
+					bodyCtx := context.WithValue(context.WithValue(ctx, drawerHoldKey{}, hold), drawerNarrowKey{}, narrow)
+					return h.Div(startInForm(bodyCtx), h.Key(shown.Get, func(ctx context.Context, key string) h.Node {
+						return o.Body(context.WithValue(context.WithValue(ctx, drawerHoldKey{}, hold), drawerNarrowKey{}, narrow), key, o.Close)
+					}))
+				},
 			},
-			Title: kit.Fn(func(t *rx.Track) string { return o.Title(shown.Get(t)).Getter(ctx)(t) }),
-			Body: func(ctx context.Context) h.Node {
-				bodyCtx := context.WithValue(context.WithValue(ctx, drawerHoldKey{}, hold), drawerNarrowKey{}, narrow)
-				return h.Div(startInForm(bodyCtx), h.Key(shown.Get, func(ctx context.Context, key string) h.Node {
-					return o.Body(context.WithValue(context.WithValue(ctx, drawerHoldKey{}, hold), drawerNarrowKey{}, narrow), key, o.Close)
-				}))
-			},
-		},
-	})
+		}),
+	)
+}
+
+// restoreDrawerFocus moves focus to the closed record's row when the drawer's opener belonged to
+// another page and focus fell back to body or main.
+func restoreDrawerFocus(anchor *h.ElRef, key string) {
+	if anchor == nil || key == "" || !anchor.IsConnected() {
+		return
+	}
+	root := anchor.Closest("body")
+	if root == nil || !root.IsConnected() {
+		return
+	}
+	if !focusLost(root) {
+		return
+	}
+	focusRow(root, key)
+}
+
+func focusRow(root *h.ElRef, key string) {
+	keys := []string{key}
+	if _, rest, ok := strings.Cut(key, " "); ok && rest != "" {
+		keys = append(keys, rest)
+	}
+	var partial *h.ElRef
+	for _, row := range root.FindAll("[data-row]") {
+		id := row.Data("row")
+		exact, prefix := false, false
+		for _, k := range keys {
+			if id == k {
+				exact = true
+				break
+			}
+			if strings.HasPrefix(id, k+" ") {
+				prefix = true
+			}
+		}
+		if !exact && !prefix {
+			continue
+		}
+		target := row.Find(`[data-control="title"]`)
+		if target == nil || !target.IsConnected() {
+			continue
+		}
+		if exact {
+			target.Focus()
+			return
+		}
+		if partial == nil {
+			partial = target
+		}
+	}
+	if partial != nil {
+		partial.Focus()
+	}
 }
 
 // holdWhileLeaving returns what a drawer calls when it closes. Until it is out of sight it keeps what

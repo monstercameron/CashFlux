@@ -174,8 +174,15 @@ func (g *gauge) inBase(amount money.Money, missing map[string]bool) (money.Money
 	return converted, err == nil, err
 }
 
+// periodWindow keys narrowed budget transaction slices for one [start, end) range.
+type periodWindow struct{ start, end time.Time }
+
 // measureBudgets: the share of the budgets that limit spending and were kept.
 func (g *gauge) measureBudgets(records Records, closed bool) {
+	g.measureBudgetsWith(records, closed, nil)
+}
+
+func (g *gauge) measureBudgetsWith(records Records, closed bool, periodCache map[periodWindow][]domain.Transaction) {
 	out, missing := &g.Budgets, map[string]bool{}
 	view := records.View
 	at := g.Day
@@ -184,11 +191,47 @@ func (g *gauge) measureBudgets(records Records, closed bool) {
 	}
 	g.Month = at
 	view.Period.Anchor, view.Period.Now, view.ShowPrior = at, at.Add(noon), false
+	// Use the pre-bucketed month index when available; otherwise fall back to filtering the
+	// already-refund-netted ledger slice so linked refunds are never dropped.
+	var fallbackRefunded budgeting.NettedLedger
+	haveFallback := false
+	if periodCache == nil {
+		periodCache = map[periodWindow][]domain.Transaction{}
+	}
 	for _, budget := range records.Budgets {
 		if budget.TrackingOnly || budget.IsSaving() {
 			continue
 		}
-		kept := budgeting.EvaluateViewBudget(budget, view)
+		start, end := budgeting.PeriodRangeAnchored(budget.Period, view.Period.Anchor, view.Period.WeekStart, view.Period.PayCycleAnchor)
+		if !budget.EffectiveFrom.IsZero() && start.Before(budget.EffectiveFrom) {
+			continue
+		}
+		in := view
+		if !in.Carries(budget) && !in.ShowPrior {
+			key := periodWindow{start: start, end: end}
+			narrowed, ok := periodCache[key]
+			if !ok {
+				if records.byMonth != nil && (records.byMonth.since.IsZero() || !start.Before(records.byMonth.since)) {
+					narrowed = records.byMonth.between(start, end)
+				} else {
+					if !haveFallback {
+						fallbackRefunded = records.refunded()
+						haveFallback = true
+					}
+					for i := range fallbackRefunded {
+						d := fallbackRefunded[i].Date
+						if !d.Before(start) && d.Before(end) {
+							narrowed = append(narrowed, fallbackRefunded[i])
+						}
+					}
+				}
+				periodCache[key] = narrowed
+			}
+			ledger := budgeting.NettedLedger(narrowed)
+			in.Transactions = narrowed
+			in.Ledger = &ledger
+		}
+		kept := budgeting.EvaluateViewBudget(budget, in)
 		switch {
 		case !budget.EffectiveFrom.IsZero() && kept.Start.Before(budget.EffectiveFrom):
 			continue
@@ -315,6 +358,27 @@ func (g *gauge) measureWorth(accounts []domain.Account, transactions []domain.Tr
 		return
 	}
 	g.Before, g.Net = money.New(points[0].NetMinor, g.rates.Base), money.New(points[1].NetMinor, g.rates.Base)
+	g.finishWorth()
+}
+
+func (g *gauge) applyWorth(w worthPair) {
+	out := &g.Worth
+	out.Missing = w.missing
+	g.Since = w.since
+	switch {
+	case w.noFX:
+		out.Why = NoRate
+		return
+	case w.short:
+		out.Why = Short
+		return
+	}
+	g.Before, g.Net = w.before, w.net
+	g.finishWorth()
+}
+
+func (g *gauge) finishWorth() {
+	out := &g.Worth
 	if !g.Before.IsPositive() {
 		out.Why = Below
 		return

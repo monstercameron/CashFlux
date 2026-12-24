@@ -575,6 +575,7 @@ func TestBV6DToastTimerToleratesAbsentAndPartialDocuments(t *testing.T) {
 	for _, mode := range []string{"absent", "partial document", "partial element"} {
 		t.Run(mode, func(t *testing.T) {
 			previousApp, previousDocument := appstate.Default, js.Global().Get("document")
+			previousHosted := hostedPage
 			a, err := appstate.New(io.Discard, false)
 			if err != nil {
 				t.Fatal(err)
@@ -583,6 +584,7 @@ func TestBV6DToastTimerToleratesAbsentAndPartialDocuments(t *testing.T) {
 			t.Cleanup(func() {
 				appstate.Default = previousApp
 				js.Global().Set("document", previousDocument)
+				hostedPage = previousHosted
 				a.Store().Close()
 			})
 			f := render.New(t)
@@ -602,6 +604,7 @@ func TestBV6DToastTimerToleratesAbsentAndPartialDocuments(t *testing.T) {
 				}
 			}
 			js.Global().Set("document", document)
+			hostedPage = pageFlag{}
 			// Exercise the installed production interval, not a duplicate timer.
 			time.Sleep(2 * toastTickMS * time.Millisecond)
 			f.Stabilize()

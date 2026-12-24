@@ -84,7 +84,11 @@ func (s service) Page(ctx context.Context, view View) (Page, error) {
 	if err != nil {
 		return Page{}, err
 	}
-	return ask(ctx, s, func(b *books) (Page, error) {
+	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Page, error) {
+		b, err := readPageBooks(r, s.k.Now())
+		if err != nil {
+			return Page{}, err
+		}
 		out := Page{Today: b.Today, Empty: len(b.Accounts) == 0, CanEdit: s.k.Allows(kernel.EditRecords)}
 		found, err := b.findings()
 		if err != nil {
@@ -186,6 +190,11 @@ func (s service) Conversation(ctx context.Context, id string) (Conversation, err
 	c, err := s.connection(ctx)
 	if err != nil {
 		return Conversation{}, err
+	}
+	now := s.k.Now()
+	fast, needBooks, err := s.conversationFast(ctx, id, c, now)
+	if err != nil || !needBooks {
+		return fast, err
 	}
 	return ask(ctx, s, func(b *books) (Conversation, error) {
 		stored, found, err := kernel.Get(b.r, kernel.Conversations, id)

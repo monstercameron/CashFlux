@@ -9,8 +9,10 @@ package categories
 import (
 	"context"
 	"strconv"
+	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 	"github.com/monstercameron/GoWebFrameWerks/web/observers"
@@ -19,18 +21,20 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
+	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/categories"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
 // page is the page while it is open.
 type page struct {
-	area   categories.API
-	rc     *router.Context
-	data   *design.Data[categories.Page]
-	opened *design.Data[record]
-	do     *design.Command
-	phone  rx.Getter[bool]
+	area    categories.API
+	rc      *router.Context
+	data    *design.Data[categories.Page]
+	missing *design.Data[[]categories.MissingRef]
+	opened  *design.Data[record]
+	do      *design.Command
+	phone   rx.Getter[bool]
 }
 
 // Page returns the page on the categories area.
@@ -38,6 +42,9 @@ func Page(area categories.API) router.PageFunc {
 	return func(ctx context.Context, rc *router.Context) h.Node {
 		p := &page{area: area, rc: rc, do: design.NewCommand(ctx), phone: observers.MatchMedia(ctx, ds.BelowMD)}
 		p.data = design.ReadBy(ctx, viewAt(rc), area.Page)
+		p.missing = design.ReadBy(ctx, func(*rx.Track) struct{} { return struct{}{} }, func(ctx context.Context, _ struct{}) ([]categories.MissingRef, error) {
+			return area.Missing(ctx)
+		})
 		p.opened = design.ReadBy(ctx, panelAt(rc), p.record)
 		add := widgets.Action{ID: "add", Label: kit.Msg("web.categories.add"), Href: panel{verb: openVerb, id: design.OpenNew}.href()}
 		return h.Fragment(
@@ -52,7 +59,11 @@ func Page(area categories.API) router.PageFunc {
 				MainWhen: func(t *rx.Track) bool { now, _ := p.data.Get(t); return now.CanEdit && now.Count > 0 },
 				MoreFn:   p.more,
 				ViewOnly: func(t *rx.Track) bool { now, ok := p.data.Get(t); return ok && !now.CanEdit },
-				Opening:  func(t *rx.Track) *design.Opening { now, _ := p.data.Get(t); return opening(ctx, now) },
+				Opening: func(t *rx.Track) *design.Opening {
+					now, _ := p.data.Get(t)
+					gone, _ := p.missing.Get(t)
+					return p.opening(ctx, now, gone)
+				},
 				Body: func(ctx context.Context) h.Node {
 					return design.Load(ctx, design.LoadOpts[categories.Page]{
 						Data: p.data, Lines: 8,
@@ -116,7 +127,7 @@ func (p *page) more(t *rx.Track) []widgets.MenuEntry {
 }
 
 // opening says whether everything is in a category. Without categories the empty view speaks for it.
-func opening(ctx context.Context, now categories.Page) *design.Opening {
+func (p *page) opening(ctx context.Context, now categories.Page, missing []categories.MissingRef) *design.Opening {
 	out := &design.Opening{}
 	link := func(id, href string) {
 		out.Links = append(out.Links, widgets.Action{ID: id, Label: kit.Msg("web.categories.answer." + id), Href: href})
@@ -144,8 +155,59 @@ func opening(ctx context.Context, now categories.Page) *design.Opening {
 	if now.Uneven.Count > 0 {
 		out.Attention = append(out.Attention, uneven(ctx, now.Uneven))
 	}
+	out.Attention = append(out.Attention, p.missingAttention(ctx, missing, now.CanEdit)...)
 	for _, twin := range now.Twins {
 		out.Attention = append(out.Attention, attention(twin, now.CanEdit))
+	}
+	return out
+}
+
+func (p *page) missingAttention(ctx context.Context, refs []categories.MissingRef, canEdit bool) []design.Attention {
+	var repairable int
+	var review []string
+	for _, ref := range refs {
+		if ref.Repairable {
+			repairable++
+			continue
+		}
+		var place string
+		if ref.Kind == categories.UsedByRules {
+			place = i18n.Plural(ctx, "web.categories.use.rules", float64(ref.Count), i18n.Int("count", ref.Count))
+		} else {
+			place = i18n.T(ctx, "web.categories.use."+string(ref.Kind))
+		}
+		if ref.Name != "" {
+			place += " (" + ref.Name + ")"
+		}
+		review = append(review, place)
+	}
+	var out []design.Attention
+	if repairable > 0 {
+		item := design.Attention{
+			ID: "missing-repair", Tone: design.Watch,
+			Text: design.SayCount("web.categories.missing.clean", repairable, design.Figure("count", strconv.Itoa(repairable), design.Plain)),
+		}
+		if canEdit {
+			item.Action = widgets.Action{
+				ID: "repair-missing", Label: kit.Msg("web.categories.missing.button"), Busy: p.do.IsBusy,
+				OnClick: func() {
+					p.do.Run(design.RunOpts{
+						Do: func(ctx context.Context) (kernel.Receipt, error) {
+							res, err := p.area.RepairMissing(ctx)
+							return res.Receipt, err
+						},
+						Done: kit.Msg("web.categories.missing.done"),
+					})
+				},
+			}
+		}
+		out = append(out, item)
+	}
+	if len(review) > 0 {
+		out = append(out, design.Attention{
+			ID: "missing-review", Tone: design.Watch,
+			Text: design.Say("web.categories.missing.review", design.Word("places", strings.Join(review, ", "))),
+		})
 	}
 	return out
 }

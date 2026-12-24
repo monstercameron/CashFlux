@@ -93,14 +93,36 @@ func CloudConnectionPane() uic.Node {
 	auth := useCloudAuth(prefsAtom, connection.URL, bump)
 	devices := useCloudDevices(pr, signedIn)
 	subscription := useBillingStatus(pr.ServerURL, effectiveServerToken(pr), signedIn && !pr.BackendDisabled)
-	billing := cloudBillingProps{}
+	hostedDiscovery := useCheckout(pr.ServerURL, hosted && segmentFor(pr) == "commercial")
+	billing := cloudBillingProps{
+		SignedIn:  signedIn,
+		Status:    subscription.Status,
+		Active:    subscription.Active,
+		TrialUsed: subscription.TrialEnd != "",
+	}
 	if connection.Phase == discoveryOK {
 		billing.Server = connection.Discovery
+	} else if hosted {
+		billing.Server = hostedDiscovery
 	}
 	billing.View = billing.Server.Billing(signedIn, subscription.Status)
 	facts := cloudFacts{Disabled: pr.BackendDisabled, SignedIn: signedIn, Protected: protected, Hosted: hosted,
 		Setup: setup.Saved, State: status.State, Pending: status.Pending}
 	step := cloudNextStep(facts)
+	billing.OnSignIn = func() {
+		switch step {
+		case cloudOff:
+			setup.Start()
+		case cloudWhere:
+			if connection.Phase == discoveryOK {
+				setup.Continue()
+			} else {
+				focusCloudSelector(`[data-testid="cloud-setup-where"]`)
+			}
+		default:
+			focusCloudSelector(`[data-testid="cloud-setup-signin"]`)
+		}
+	}
 	action := cloudActionProps{Label: uistate.T("cloud1.syncNow"), TestID: "sync-now", Kind: cloudActionPrimary, OnClick: setup.SyncNow, Disabled: !cloudCanSync(facts) || setup.Busy}
 	switch {
 	case step == cloudOff && !hosted:
@@ -133,14 +155,18 @@ func CloudConnectionPane() uic.Node {
 			P(css.Class(tw.FontMD, tw.TextDim), uistate.T("cloud1.subtitle")),
 		),
 		uic.CreateElement(cloudStatusView, cloudStatusProps{
-			Facts:    facts,
-			Step:     step,
-			LastSync: syncLastSyncedLabel(status.LastSyncedAt, time.Now()),
-			Device:   customSyncDeviceLabel(),
-			Peers:    peers,
-			Server:   serverHost,
-			Detail:   status.Message,
-			Action:   statusAction,
+			Facts:      facts,
+			Step:       step,
+			Arrived:    status.Arrived,
+			Replaced:   status.Replaced,
+			LastSync:   syncLastSyncedLabel(status.LastSyncedAt, time.Now()),
+			Device:     customSyncDeviceLabel(),
+			Peers:      peers,
+			Server:     serverHost,
+			Detail:     status.Message,
+			Action:     statusAction,
+			OnActivity: func() { uistate.NavigateTo("/activity") },
+			OnCopies:   func() { uistate.NavigateTo("/settings/data") },
 		}),
 		If(setup.Error != "", uiw.Callout(uiw.CalloutProps{Tone: uiw.CalloutDanger, Live: uiw.CalloutLiveAlert, Body: Span(setup.Error)})),
 		If(!hosted && status.AuthFailed && uistate.Session(pr.ServerURL, pr.ServerToken).Present(), uiw.Callout(uiw.CalloutProps{
@@ -180,6 +206,16 @@ func cloudHouseholdName() string {
 		return w.Name
 	}
 	return uistate.T("cloud1.household")
+}
+
+func focusCloudSelector(selector string) {
+	doc := js.Global().Get("document")
+	if !doc.Truthy() || doc.Get("querySelector").Type() != js.TypeFunction {
+		return
+	}
+	if el := doc.Call("querySelector", selector); el.Truthy() && el.Get("scrollIntoView").Type() == js.TypeFunction {
+		el.Call("scrollIntoView", map[string]any{"block": "center"})
+	}
 }
 
 func cloudHouseholdSummary(name string) uic.Node {

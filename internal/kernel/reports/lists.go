@@ -355,7 +355,7 @@ func (f *facts) way(by By) (Way, bool) {
 // ways returns the ways that make sense for what went out in this time, and the one of the view.
 func (r *report) ways() []Way {
 	tagged, classed, filled := false, false, map[string]bool{}
-	for _, entry := range r.book.Entries(r.span.period(), lookback.Out) {
+	_ = r.book.Visit(r.span.period(), lookback.Out, func(entry lookback.Entry) error {
 		t := entry.Transaction
 		tagged = tagged || slices.ContainsFunc(t.Tags, func(tag string) bool { return strings.TrimSpace(tag) != "" })
 		for _, line := range entry.Lines {
@@ -365,7 +365,8 @@ func (r *report) ways() []Way {
 		for _, field := range r.fields {
 			filled[field.Key] = filled[field.Key] || written(t.Custom[field.Key]) != ""
 		}
-	}
+		return nil
+	})
 	fits := map[By]bool{ByCategory: true, ByShop: true, ByMember: len(r.members) > 1, ByTag: tagged, ByClass: classed, ByPayment: true}
 	order := []By{ByCategory, ByShop, ByMember, ByTag, ByClass, ByPayment}
 	for _, field := range r.fields {

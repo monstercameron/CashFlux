@@ -20,6 +20,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/accountrpc"
 	"github.com/monstercameron/CashFlux/internal/authrpc"
 	"github.com/monstercameron/CashFlux/internal/backendrpc"
+	"github.com/monstercameron/CashFlux/internal/cloudoffer"
 )
 
 func TestBillingWireLapsedSuspendedAndNoOpenRedirect(t *testing.T) {
@@ -115,6 +116,15 @@ func TestBillingWireLapsedSuspendedAndNoOpenRedirect(t *testing.T) {
 	// Suspended user without running subscription cannot open portal.
 	if _, err := mint("bill-susp-stop").CreatePortalSession(ctx, backendrpc.CreatePortalSessionRequest{}); !errors.Is(err, accountrpc.ErrForbidden) {
 		t.Fatalf("suspended no-sub portal = %v, want ErrForbidden", err)
+	}
+	// Wire checkout refuses a stale shown offer and accepts the matching one.
+	staleOffer := cloudoffer.Wire{YearAmount: 4999, MonthAmount: 599, Currency: "EUR", TrialDays: 0}
+	if _, err := lapsed.CreateCheckoutSession(ctx, backendrpc.CreateCheckoutSessionRequest{Plan: "annual", Offer: &staleOffer}); err == nil {
+		t.Fatal("wire checkout accepted stale offer")
+	}
+	currentOffer := cloudoffer.Current().ToWire()
+	if resp, err := lapsed.CreateCheckoutSession(ctx, backendrpc.CreateCheckoutSessionRequest{Plan: "annual", Offer: &currentOffer}); err != nil || resp.CheckoutURL == "" {
+		t.Fatalf("wire checkout with matching offer = (%+v, %v)", resp, err)
 	}
 }
 

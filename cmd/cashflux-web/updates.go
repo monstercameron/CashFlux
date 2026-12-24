@@ -6,6 +6,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -60,7 +61,13 @@ func ask(name string, args ...any) bool {
 }
 
 // served reads build.json. The time in the address keeps stores on the way from answering.
+// When the browser reports itself offline, skip the request so starting offline emits no network error.
 func served(ctx context.Context) (string, error) {
+	if nav := js.Global().Get("navigator"); nav.Truthy() {
+		if online := nav.Get("onLine"); online.Type() == js.TypeBoolean && !online.Bool() {
+			return "", errors.New("offline")
+		}
+	}
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, "/build.json?at="+strconv.FormatInt(time.Now().Unix(), 10), nil)
 	if err != nil {
 		return "", err

@@ -103,6 +103,10 @@ func (f *filter) list(out *Page, hits []hit) error {
 	}
 	at := 0
 	out.IDs = make([]string, 0, len(hits))
+	// Prefetch stamps for visible rows in one batched query instead of one SQLite read per row.
+	if err := f.b.prefetchRefs(visibleRowIDs(groups, paged, out.Skipped, limit)); err != nil {
+		return err
+	}
 	listed, known := map[string]bool{}, map[string]bool{}
 	for _, g := range groups {
 		total, err := f.b.summed(g.hits)
@@ -142,6 +146,36 @@ func (f *filter) list(out *Page, hits []hit) error {
 	}
 	out.Left = len(hits) - out.Skipped - len(listed)
 	return nil
+}
+
+// visibleRowIDs collects the unique transaction IDs that will be rendered in list so their stamps
+// can be prefetched in one batched storage read.
+func visibleRowIDs(groups []bunch, paged bool, skip, limit int) []string {
+	var ids []string
+	var at, listed int
+	seen := map[string]bool{}
+	for _, g := range groups {
+		room := groupLimit
+		if paged {
+			room = max(limit-listed, 0)
+		}
+		inGroup := 0
+		for _, h := range g.hits {
+			if at++; at <= skip {
+				continue
+			}
+			if inGroup >= room {
+				continue
+			}
+			inGroup++
+			if !seen[h.ID] {
+				seen[h.ID] = true
+				ids = append(ids, h.ID)
+			}
+			listed++
+		}
+	}
+	return ids
 }
 
 // skipped is where a page of a list begins. Past the end that is the last page.

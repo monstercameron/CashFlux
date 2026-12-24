@@ -933,8 +933,15 @@ func RecurringVarSlug(s string) string { return budgetVarSlug(s) }
 // monthly aggregates (in/out/net/count) plus, per flow, recurring_<slug>_monthly
 // (its signed monthly equivalent) and recurring_<slug>_amount (its signed
 // per-occurrence amount). Money is FX-converted to the base currency, major units.
+// Monthly totals sum exact yearly amounts in base and round once at the end,
+// matching the Bills page and kernel (#533).
 func addRecurringVars(out map[string]float64, d Data, major func(int64) float64, rates currency.Rates) {
+	if rates.Base == "" {
+		rates.Base = "USD"
+	}
 	var in, outflow int64
+	var yearlyIn, yearlyOut int64
+	allYearlyIn, allYearlyOut := true, true
 	inErr, outErr := error(nil), error(nil)
 	active := 0
 	for _, r := range d.Recurring {
@@ -942,7 +949,7 @@ func addRecurringVars(out map[string]float64, d Data, major func(int64) float64,
 			continue // nothing comes in or goes out while it is paused, or after it was cancelled
 		}
 		active++
-		monthly, err := recurringview.MonthlyEquivalent(r)
+		monthVal, yearVal, hasYear, err := recurringWorthBase(r, rates)
 		if err != nil {
 			if r.Amount.Amount > 0 {
 				inErr = err
@@ -951,22 +958,22 @@ func addRecurringVars(out map[string]float64, d Data, major func(int64) float64,
 			}
 			continue
 		}
-		baseAmount, err := checkedToBase(monthly, r.Amount.Currency, rates)
-		if err != nil {
-			if monthly > 0 {
-				inErr = err
-			} else if monthly < 0 {
-				outErr = err
-			}
-			continue
-		}
-		if baseAmount > 0 {
-			in, err = money.Add(in, baseAmount)
+		if monthVal > 0 || (monthVal == 0 && yearVal > 0) {
+			in, err = money.Add(in, monthVal)
 			if err != nil {
 				inErr = err
 			}
-		} else if baseAmount < 0 {
-			magnitude, negErr := money.Neg(baseAmount)
+			if hasYear && allYearlyIn {
+				var yErr error
+				yearlyIn, yErr = money.Add(yearlyIn, yearVal)
+				if yErr != nil {
+					allYearlyIn = false
+				}
+			} else {
+				allYearlyIn = false
+			}
+		} else if monthVal < 0 || (monthVal == 0 && yearVal < 0) {
+			magnitude, negErr := money.Neg(monthVal)
 			if negErr != nil {
 				outErr = negErr
 				continue
@@ -975,6 +982,31 @@ func addRecurringVars(out map[string]float64, d Data, major func(int64) float64,
 			if err != nil {
 				outErr = err
 			}
+			if hasYear && allYearlyOut {
+				yMag, yErr := money.Neg(yearVal)
+				if yErr == nil {
+					yearlyOut, yErr = money.Add(yearlyOut, yMag)
+				}
+				if yErr != nil {
+					allYearlyOut = false
+				}
+			} else {
+				allYearlyOut = false
+			}
+		}
+	}
+	if inErr == nil && allYearlyIn {
+		if m, err := money.MulDiv(yearlyIn, 1, 12, money.RoundHalfAwayFromZero); err == nil {
+			in = m
+		} else {
+			inErr = err
+		}
+	}
+	if outErr == nil && allYearlyOut {
+		if m, err := money.MulDiv(yearlyOut, 1, 12, money.RoundHalfAwayFromZero); err == nil {
+			outflow = m
+		} else {
+			outErr = err
 		}
 	}
 	if inErr == nil {
@@ -989,17 +1021,42 @@ func addRecurringVars(out map[string]float64, d Data, major func(int64) float64,
 		}
 	}
 	out["recurring_count"] = float64(active)
-	for _, base := range RecurringVarBases(d.Recurring) {
-		r := base.Recurring
-		if monthly, err := recurringview.MonthlyEquivalent(r); err == nil {
-			if converted, err := checkedToBase(monthly, r.Amount.Currency, rates); err == nil {
-				out[base.Prefix+"monthly"] = major(converted)
-			}
+	for _, b := range RecurringVarBases(d.Recurring) {
+		r := b.Recurring
+		if monthVal, _, _, err := recurringWorthBase(r, rates); err == nil {
+			out[b.Prefix+"monthly"] = major(monthVal)
 		}
 		if converted, err := checkedToBase(r.Amount.Amount, r.Amount.Currency, rates); err == nil {
-			out[base.Prefix+"amount"] = major(converted)
+			out[b.Prefix+"amount"] = major(converted)
 		}
 	}
+}
+
+// recurringWorthBase returns a flow's signed monthly and yearly amounts in
+// rates.Base, matching dues.Book.Worth: exact yearly amount converted first,
+// then divided by 12 once (half away from zero). Falls back to MonthlyEquivalent
+// only when the yearly product overflows int64.
+func recurringWorthBase(r domain.Recurring, rates currency.Rates) (monthly, yearly int64, hasYear bool, err error) {
+	if y, yErr := money.Mul(r.Amount.Amount, r.Cadence.TimesAYear()); yErr == nil {
+		yearly, err = checkedToBase(y, r.Amount.Currency, rates)
+		if err != nil {
+			return 0, 0, false, err
+		}
+		m, mErr := money.MulDiv(yearly, 1, 12, money.RoundHalfAwayFromZero)
+		if mErr != nil {
+			return 0, 0, false, mErr
+		}
+		return m, yearly, true, nil
+	}
+	m, mErr := recurringview.MonthlyEquivalent(r)
+	if mErr != nil {
+		return 0, 0, false, mErr
+	}
+	converted, cErr := checkedToBase(m, r.Amount.Currency, rates)
+	if cErr != nil {
+		return 0, 0, false, cErr
+	}
+	return converted, 0, false, nil
 }
 
 func checkedToBase(amount int64, from string, rates currency.Rates) (int64, error) {

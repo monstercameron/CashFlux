@@ -1,0 +1,197 @@
+name: Page speed limits
+
+# Measures all 35 pages across 6 parallel runners using 3,000 transactions over 10 years,
+# calibrated CPU slowdown (base 4x, target in limits.json), Fast 4G network throttling, 3 runs (middle value), and repeated
+# open/close cycles for memory after 10 minutes of use. Timing runs first and uploads per-page
+# results immediately; memory runs afterwards in its own parallel-sharded job. Pages with
+# "fail": true in tools/webpreview/limits.json are enforced; all other pages are shown only.
+on:
+  pull_request:
+    paths:
+      - "**/*.go"
+      - tools/webpreview/**
+      - .github/workflows/page-speed.yml
+  push:
+    branches: ["feature/close-issues", "feature/v2"]
+    paths:
+      - "**/*.go"
+      - tools/webpreview/**
+      - .github/workflows/page-speed.yml
+  workflow_dispatch:
+    inputs:
+      pages:
+        description: "Space-separated page paths (empty = all 35 pages)"
+        required: false
+        default: ""
+      household:
+        description: "Household profile: many or sample"
+        required: false
+        default: "many"
+      txns:
+        description: "Transaction count when household=many"
+        required: false
+        default: "3000"
+      runs:
+        description: "Timing runs per page"
+        required: false
+        default: "3"
+      cycles:
+        description: "Repeated open/close cycles for 10m memory"
+        required: false
+        default: "10"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: page-speed-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  measure-timing:
+    name: Measure timing (shard ${{ matrix.shard }}/6)
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-gates-${{ hashFiles('go.sum') }}
+          restore-keys: |
+            go-gates-
+
+      - name: Build speed app and install Chromium
+        run: |
+          set -o pipefail
+          (cd e2e && npm ci --no-audit --no-fund && npx playwright install --only-shell chromium) > browser.txt 2>&1 &
+          mkdir -p speed-app
+          GOOS=js GOARCH=wasm go build -buildvcs=false -ldflags="-w" -o speed-app/app.wasm ./tools/webpreview/speed
+          cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" cmd/cashflux-web/index.html speed-app/
+          cp -r web/fonts speed-app/
+          wait $! || { cat browser.txt; exit 1; }
+
+      - name: Measure timing shard ${{ matrix.shard }}
+        timeout-minutes: 10
+        continue-on-error: true
+        env:
+          INPUT_PAGES: ${{ inputs.pages }}
+          INPUT_HOUSEHOLD: ${{ inputs.household || 'many' }}
+          INPUT_TXNS: ${{ inputs.txns || '3000' }}
+          INPUT_RUNS: ${{ inputs.runs || '3' }}
+          SHARD: ${{ matrix.shard }}
+        run: |
+          if [ -n "$INPUT_PAGES" ]; then
+            # shellcheck disable=SC2086
+            node tools/webpreview/check-speed.mjs $INPUT_PAGES --mode timing --shard "${SHARD}/6" --household "$INPUT_HOUSEHOLD" --txns "$INPUT_TXNS" --runs "$INPUT_RUNS" --app speed-app --out "speed-results/timing-${SHARD}"
+          else
+            node tools/webpreview/check-speed.mjs --all --mode timing --shard "${SHARD}/6" --household "$INPUT_HOUSEHOLD" --txns "$INPUT_TXNS" --runs "$INPUT_RUNS" --app speed-app --out "speed-results/timing-${SHARD}"
+          fi
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: speed-shard-timing-${{ matrix.shard }}
+          path: speed-results/timing-${{ matrix.shard }}
+          retention-days: 7
+
+  measure-memory:
+    name: Measure memory (shard ${{ matrix.shard }}/6)
+    needs: measure-timing
+    if: always() && needs.measure-timing.result != 'skipped' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      max-parallel: 6
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: go-gates-${{ hashFiles('go.sum') }}
+          restore-keys: |
+            go-gates-
+
+      - name: Build speed app and install Chromium
+        run: |
+          set -o pipefail
+          (cd e2e && npm ci --no-audit --no-fund && npx playwright install --only-shell chromium) > browser.txt 2>&1 &
+          mkdir -p speed-app
+          GOOS=js GOARCH=wasm go build -buildvcs=false -ldflags="-w" -o speed-app/app.wasm ./tools/webpreview/speed
+          cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" cmd/cashflux-web/index.html speed-app/
+          cp -r web/fonts speed-app/
+          wait $! || { cat browser.txt; exit 1; }
+
+      - name: Measure memory shard ${{ matrix.shard }}
+        timeout-minutes: 10
+        continue-on-error: true
+        env:
+          INPUT_PAGES: ${{ inputs.pages }}
+          INPUT_HOUSEHOLD: ${{ inputs.household || 'many' }}
+          INPUT_TXNS: ${{ inputs.txns || '3000' }}
+          INPUT_CYCLES: ${{ inputs.cycles || '10' }}
+          SHARD: ${{ matrix.shard }}
+        run: |
+          if [ -n "$INPUT_PAGES" ]; then
+            # shellcheck disable=SC2086
+            node tools/webpreview/check-speed.mjs $INPUT_PAGES --mode memory --shard "${SHARD}/6" --household "$INPUT_HOUSEHOLD" --txns "$INPUT_TXNS" --cycles "$INPUT_CYCLES" --app speed-app --out "speed-results/memory-${SHARD}"
+          else
+            node tools/webpreview/check-speed.mjs --all --mode memory --shard "${SHARD}/6" --household "$INPUT_HOUSEHOLD" --txns "$INPUT_TXNS" --cycles "$INPUT_CYCLES" --app speed-app --out "speed-results/memory-${SHARD}"
+          fi
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: speed-shard-memory-${{ matrix.shard }}
+          path: speed-results/memory-${{ matrix.shard }}
+          retention-days: 7
+
+  summary:
+    name: Summarize all pages
+    needs: [measure-timing, measure-memory]
+    if: always() && (needs.measure-timing.result != 'skipped' || needs.measure-memory.result != 'skipped') && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: speed-shard-*
+          path: speed-shards
+          merge-multiple: false
+
+      - name: Build single summary table
+        run: node tools/webpreview/summarize-speed.mjs --in speed-shards --out speed-summary/summary.md
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: all-pages-speed-summary
+          path: speed-summary/summary.md
+          retention-days: 14

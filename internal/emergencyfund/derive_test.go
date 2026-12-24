@@ -83,6 +83,7 @@ func TestAnEssentialMonthCountsABillOnce(t *testing.T) {
 		{"older months do not count", household(append([]time.Month{time.January, time.February}, spring...)...), 0, 40_000},
 		{"half a cent goes up", household(time.April, time.May).with([]time.Month{time.May}, "food", usd(-1)), 0, 40_001},
 		{"groceries in a split", split, 0, 40_000},
+		{"three quarterly $20 bills", household(spring...).bill("rent", usd(-2000), domain.CadenceQuarterly).bill("rent", usd(-2000), domain.CadenceQuarterly).bill("rent", usd(-2000), domain.CadenceQuarterly), 2000, 40_000},
 		{"left out of the reports", hidden, 0, 0},
 	}
 	for _, tt := range cases {

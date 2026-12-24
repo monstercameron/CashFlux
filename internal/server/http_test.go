@@ -3009,7 +3009,7 @@ func TestBillingCheckoutRejectsUnsupportedContentType(t *testing.T) {
 	}
 }
 
-func TestBillingCheckoutRejectsUsedTrial(t *testing.T) {
+func TestBillingCheckoutAllowsUsedTrialWithoutSecondTrial(t *testing.T) {
 	store := openTestStore(t)
 	user := authUserFromToken("dev-token")
 	now := time.Date(2026, time.June, 19, 15, 20, 0, 0, time.UTC)
@@ -3025,10 +3025,16 @@ func TestBillingCheckoutRejectsUsedTrial(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("PutSubscription: %v", err)
 	}
+	var gotForm url.Values
 	stripeCalled := false
 	stripe := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		stripeCalled = true
-		w.WriteHeader(http.StatusInternalServerError)
+		if err := r.ParseForm(); err != nil {
+			t.Fatalf("ParseForm: %v", err)
+		}
+		gotForm = r.PostForm
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"url":"https://checkout.stripe.test/returning"}`))
 	}))
 	defer stripe.Close()
 	cfg := Config{
@@ -3047,13 +3053,18 @@ func TestBillingCheckoutRejectsUsedTrial(t *testing.T) {
 	req.Header.Set("Authorization", "Bearer dev-token")
 	rr := httptest.NewRecorder()
 	h.ServeHTTP(rr, req)
-	if rr.Code != http.StatusPreconditionFailed {
-		t.Fatalf("checkout status = %d body %q", rr.Code, rr.Body.String())
+	if rr.Code != http.StatusOK {
+		t.Fatalf("checkout status = %d body %q, want 200", rr.Code, rr.Body.String())
 	}
-	if stripeCalled {
-		t.Fatal("stripe was called for used trial")
+	if !stripeCalled {
+		t.Fatal("stripe was not called for returning user after ended trial")
 	}
-	assertHTTPErrorReason(t, rr, ErrorReasonFailedPrecondition)
+	if got := gotForm.Get("subscription_data[trial_period_days]"); got != "" {
+		t.Fatalf("returning checkout sent trial_period_days = %q, want empty", got)
+	}
+	if got := gotForm.Get("metadata[subscription_status]"); got != "active" {
+		t.Fatalf("returning checkout metadata[subscription_status] = %q, want active", got)
+	}
 }
 
 func blobHash(data []byte) string {

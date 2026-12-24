@@ -2,7 +2,13 @@
 
 package notify
 
-import "github.com/monstercameron/CashFlux/internal/currency"
+import (
+	"math"
+	"strings"
+
+	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/money"
+)
 
 // defaultBillLeadDays is how many days before a bill's due date the default
 // bill-due rule starts notifying. C158: 7 days was too short to act before a pay
@@ -63,6 +69,57 @@ func StandardLimit(ruleID, code string, units currency.Units) int64 {
 		limit *= 10
 	}
 	return limit
+}
+
+// LegacyLimitDoubt returns what a saved money threshold was likely meant to be when an earlier
+// version stored it without recording its currency and treated every currency as having cents. It
+// returns nil when the currency is recorded, when the household counts the currency with two
+// decimals, or when the scaled amount cannot be represented.
+func LegacyLimitDoubt(ruleID string, cfg RuleConfig, base string, units currency.Units) *money.Money {
+	saved := cfg.Thresholds[ruleID]
+	if saved <= 0 || strings.EqualFold(strings.TrimSpace(cfg.LimitIn[ruleID]), strings.TrimSpace(base)) {
+		return nil
+	}
+	whole := units.Whole(base)
+	if whole == 100 || saved > math.MaxInt64/whole {
+		return nil
+	}
+	meant := money.New(saved*whole/100, strings.ToUpper(strings.TrimSpace(base)))
+	if meant.Amount <= 0 {
+		return nil
+	}
+	return &meant
+}
+
+// AlertLimitDisplay returns the exact editable text for a money alert rule in the
+// household's base currency, the raw saved minor-unit override (0 when using the
+// standard default), and any legacy doubt when an earlier version saved the limit
+// without recording its currency.
+func AlertLimitDisplay(ruleID, base string, units currency.Units, cfg RuleConfig) (text string, savedMinor int64, doubt *money.Money) {
+	savedMinor = cfg.Thresholds[ruleID]
+	amount := StandardLimit(ruleID, base, units)
+	if savedMinor > 0 {
+		amount = savedMinor
+	}
+	text = money.FormatMinor(amount, units.Decimals(base))
+	if savedMinor > 0 {
+		doubt = LegacyLimitDoubt(ruleID, cfg, base, units)
+	}
+	return text, savedMinor, doubt
+}
+
+// ParseAlertLimit parses a money alert threshold in the household's base currency.
+// Only positive numbers matching the currency's decimal precision are accepted;
+// zero is refused with an i18n key prompting the person to use the rule's switch.
+func ParseAlertLimit(raw, base string, units currency.Units) (amt int64, errKey string) {
+	amt, err := money.ParseMinor(strings.TrimSpace(raw), units.Decimals(base))
+	if err != nil || amt < 0 {
+		return 0, "alerts1.limitInvalid"
+	}
+	if amt == 0 {
+		return 0, "alerts1.limitZero"
+	}
+	return amt, ""
 }
 
 // DefaultRules returns the recommended Phase-A notification rules — one per

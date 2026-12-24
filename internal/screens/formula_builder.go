@@ -301,7 +301,7 @@ func FormulaBuilder(props FormulaBuilderProps) ui.Node {
 			fid = id.New()
 		}
 		if err := app.PutFormula(domain.Formula{ID: fid, Name: name, Expr: ex, Enabled: true}); err != nil {
-			fMsg.Set(err.Error())
+			fMsg.Set(studioFormulaError(err))
 			return
 		}
 		fName.Set("")
@@ -312,8 +312,9 @@ func FormulaBuilder(props FormulaBuilderProps) ui.Node {
 	loadFormula := func(f domain.Formula) { emit(f.Expr); fName.Set(f.Name); editID.Set(f.ID); fMsg.Set("") }
 	deleteFormula := func(fid string) {
 		if err := app.DeleteFormula(fid); err != nil {
-			fMsg.Set(err.Error())
-			uistate.PostNotice(err.Error(), true)
+			msg := studioFormulaError(err)
+			fMsg.Set(msg)
+			uistate.PostNotice(msg, true)
 			return
 		}
 		if editID.Get() == fid {
@@ -333,7 +334,7 @@ func FormulaBuilder(props FormulaBuilderProps) ui.Node {
 	default:
 		if val, err := formula.Eval(e, formula.Env{Vars: vars}); err != nil {
 			resultCls += " is-err"
-			resultNode = Span(css.Class("fb-result-err"), Attr("role", "alert"), err.Error())
+			resultNode = Span(css.Class("fb-result-err"), Attr("role", "alert"), uistate.T("studio.errFormulaBad"))
 		} else {
 			resultNode = Span(css.Class("fb-result-val"), formatFormulaValue(val))
 		}

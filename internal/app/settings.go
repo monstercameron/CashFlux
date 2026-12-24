@@ -37,6 +37,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/dashboard"
 	"github.com/monstercameron/CashFlux/internal/kernel/notifications"
+	settingsk "github.com/monstercameron/CashFlux/internal/kernel/settings"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/notify"
 	"github.com/monstercameron/CashFlux/internal/prefs"
@@ -50,6 +51,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/widgetcfg"
 	"github.com/monstercameron/GoWebComponents/v8/css"
 	. "github.com/monstercameron/GoWebComponents/v8/html/shorthand"
+	"github.com/monstercameron/GoWebComponents/v8/interop"
 	"github.com/monstercameron/GoWebComponents/v8/router"
 	"github.com/monstercameron/GoWebComponents/v8/state"
 	uic "github.com/monstercameron/GoWebComponents/v8/ui"
@@ -131,6 +133,9 @@ type widgetSettingsFormProps struct {
 // bound to the persisted WidgetConfigs atom so changes survive reloads. Widgets
 // with no schema yet show a friendly placeholder.
 type notifySettingsProps struct {
+	Base          string
+	Symbol        string
+	Units         currency.Units
 	FreshnessRows []uic.Node
 }
 
@@ -148,7 +153,8 @@ func notifySettings(props notifySettingsProps) uic.Node {
 
 	// Load the persisted rule config on each render; child rows re-read on write
 	// and call bumpLocal so the hero and active-count pill stay live.
-	cfg := notify.UnmarshalRuleConfig(uistate.SettingKVGet(notify.RuleConfigKey()))
+	ruleKey := notify.RuleConfigKey()
+	cfg := notify.UnmarshalRuleConfig(uistate.SettingKVGet(ruleKey))
 	rules := notify.DefaultRules()
 	enabledCount, totalCount := countEnabledAlerts(cfg, rules)
 
@@ -256,29 +262,30 @@ func notifySettings(props notifySettingsProps) uic.Node {
 		),
 	})
 
+	base := cmp.Or(props.Base, "USD")
+	sym := cmp.Or(props.Symbol, currency.Symbol(base))
 	rows := make([]any, 0, len(rules))
 	for _, r := range rules {
 		rp := alertRowProps{
 			RuleID:    r.ID,
+			RuleKey:   ruleKey,
 			Label:     alertLabel(r.ID),
+			Base:      base,
+			Units:     props.Units,
 			Enabled:   cfg.IsEnabled(r.ID),
 			MemberID:  cfg.MemberFor(r.ID),
 			OnChanged: bumpLocal,
 		}
 		// Attach threshold controls for rules that expose a user-tunable threshold.
 		switch r.ID {
-		case "default-large", "default-low-balance", "default-paycheck":
-			// Money rule: display in dollars (major units); store in cents (minor units).
-			defaultDollars := int(r.Threshold) / 100
-			overrideMinor := cfg.Thresholds[r.ID]
-			displayVal := defaultDollars
-			if overrideMinor > 0 {
-				displayVal = int(overrideMinor / 100)
-			}
-			rp.ThresholdLabel = "$"
-			rp.ThresholdValue = displayVal
+		case notify.RuleLarge, notify.RuleLowBalance, notify.RulePaycheck, notify.RuleUnusual:
+			text, savedMinor, doubt := notify.AlertLimitDisplay(r.ID, base, props.Units, cfg)
+			rp.ThresholdLabel = sym
+			rp.ThresholdText = text
 			rp.ThresholdIsMoney = true
-		case "default-bill-due":
+			rp.SavedMinor = savedMinor
+			rp.Doubt = doubt
+		case notify.RuleBillDue:
 			// Days rule: display and store directly as integer days.
 			defaultDays := int(r.Threshold)
 			overrideDays := cfg.Thresholds[r.ID]
@@ -287,7 +294,7 @@ func notifySettings(props notifySettingsProps) uic.Node {
 				displayVal = int(overrideDays)
 			}
 			rp.ThresholdLabel = "days"
-			rp.ThresholdValue = displayVal
+			rp.ThresholdText = strconv.Itoa(displayVal)
 			rp.ThresholdIsMoney = false
 		}
 		rows = append(rows, uic.CreateElement(alertRow, rp))
@@ -390,43 +397,60 @@ func humanizeRuleID(ruleID string) string {
 }
 
 type alertRowProps struct {
-	RuleID string
-	Label  string
-	// Enabled is the initial enabled state read from the persisted config.
+	RuleID  string
+	RuleKey string
+	Label   string
+	Base    string
+	Units   currency.Units
+	// Enabled is the persisted enabled state for this rule.
 	Enabled bool
 	// MemberID is the household member this rule's alerts are routed to (C407),
 	// empty for household-wide.
 	MemberID string
 	// ThresholdLabel is the unit label shown next to the threshold input
-	// ("$" for money rules, "days" for bill-due). Empty means no threshold input.
+	// (the base currency symbol for money rules, "days" for bill-due). Empty means no threshold input.
 	ThresholdLabel string
-	// ThresholdValue is the currently persisted threshold in display units
-	// (dollars for money rules, days for bill-due).
-	ThresholdValue int
-	// ThresholdIsMoney indicates the input is in dollars and should be stored
-	// as minor units (cents = dollars × 100).
+	// ThresholdText is the currently persisted threshold in exact display units
+	// (decimal string in the base currency's precision for money rules, integer days for bill-due).
+	ThresholdText string
+	// ThresholdIsMoney indicates the input is a money amount in Base using Units decimals.
 	ThresholdIsMoney bool
+	// SavedMinor is the raw saved minor-unit override (0 when using the standard default).
+	SavedMinor int64
+	// Doubt is non-nil when an earlier version saved the threshold without recording its currency
+	// in a currency that does not have two decimals.
+	Doubt *money.Money
 	// OnChanged notifies the parent Alerts pane so summary counts update live.
 	OnChanged func()
+}
+
+type alertLimitErr struct {
+	msg  string
+	base string
+	text string
 }
 
 // alertRow is a single per-alert-type rule card with toggle, optional threshold,
 // optional member routing, and live "Test this rule" action. It is its own
 // component so hooks stay at stable positions outside the loop.
 func alertRow(props alertRowProps) uic.Node {
-	enabled := uic.UseState(props.Enabled)
-	thresh := uic.UseState(props.ThresholdValue)
+	base := cmp.Or(props.Base, "USD")
+	limitErr := uic.UseState(alertLimitErr{})
+	curErr := limitErr.Get()
+	shownLimitErr := ""
+	if curErr.msg != "" && curErr.base == base && curErr.text == props.ThresholdText {
+		shownLimitErr = curErr.msg
+	}
 
 	onToggle := func(v bool) {
-		enabled.Set(v)
 		// Re-read, mutate, and write back so concurrent toggles compose
 		// (each row owns exactly one key).
-		cfg := notify.UnmarshalRuleConfig(uistate.SettingKVGet(notify.RuleConfigKey()))
+		cfg := notify.UnmarshalRuleConfig(uistate.SettingKVGet(props.RuleKey))
 		if cfg.Enabled == nil {
 			cfg.Enabled = map[string]bool{}
 		}
 		cfg.Enabled[props.RuleID] = v
-		uistate.SettingKVSet(notify.RuleConfigKey(), notify.MarshalRuleConfig(cfg))
+		uistate.SettingKVSet(props.RuleKey, notify.MarshalRuleConfig(cfg))
 		// Settings KV only reaches IndexedDB on the autosave ticker — without
 		// an immediate persist a toggle followed by a quick reload silently
 		// reverts (the C2 landmine; caught by the parity-scan e2e).
@@ -436,24 +460,66 @@ func alertRow(props alertRowProps) uic.Node {
 		}
 	}
 	onThresh := uic.UseEvent(func(v string) {
-		n, err := strconv.Atoi(strings.TrimSpace(v))
-		if err != nil || n < 0 {
+		if !props.ThresholdIsMoney {
+			n, err := strconv.Atoi(strings.TrimSpace(v))
+			if err != nil || n < 0 {
+				return
+			}
+			cfg := notify.UnmarshalRuleConfig(uistate.SettingKVGet(props.RuleKey))
+			if cfg.Thresholds == nil {
+				cfg.Thresholds = map[string]int64{}
+			}
+			cfg.Thresholds[props.RuleID] = int64(n)
+			uistate.SettingKVSet(props.RuleKey, notify.MarshalRuleConfig(cfg))
+			uistate.RequestPersist() // same landmine as the toggle above
+			if props.OnChanged != nil {
+				props.OnChanged()
+			}
 			return
 		}
-		thresh.Set(n)
-		cfg := notify.UnmarshalRuleConfig(uistate.SettingKVGet(notify.RuleConfigKey()))
-		if cfg.Thresholds == nil {
-			cfg.Thresholds = map[string]int64{}
+		amt, errKey := notify.ParseAlertLimit(v, base, props.Units)
+		if errKey != "" {
+			limitErr.Set(alertLimitErr{msg: uistate.T(errKey), base: base, text: props.ThresholdText})
+			return
 		}
-		var stored int64
-		if props.ThresholdIsMoney {
-			stored = int64(n) * 100 // dollars → cents
-		} else {
-			stored = int64(n)
+		host, err := uistate.Kernel()
+		if err != nil {
+			limitErr.Set(alertLimitErr{msg: uistate.KernelProblem(err), base: base, text: props.ThresholdText})
+			return
 		}
-		cfg.Thresholds[props.RuleID] = stored
-		uistate.SettingKVSet(notify.RuleConfigKey(), notify.MarshalRuleConfig(cfg))
-		uistate.RequestPersist() // same landmine as the toggle above
+		ctx := context.Background()
+		all, err := host.Settings.Alerts(ctx)
+		if err != nil {
+			limitErr.Set(alertLimitErr{msg: uistate.KernelProblem(err), base: base, text: props.ThresholdText})
+			return
+		}
+		var rule settingsk.AlertRule
+		found := false
+		for _, each := range all.Rules {
+			if string(each.Kind) == props.RuleID {
+				rule, found = each, true
+				break
+			}
+		}
+		if !found {
+			return
+		}
+		limit := money.Money{Amount: amt, Currency: all.Base}
+		receipt, err := host.Settings.SetAlert(ctx, settingsk.AlertEdit{
+			Kind: rule.Kind, On: rule.On, Limit: &limit, Days: rule.Days,
+			Rhythm: rule.Rhythm, MemberID: rule.MemberID, Stamp: rule.Stamp,
+		})
+		if err != nil {
+			limitErr.Set(alertLimitErr{msg: uistate.KernelProblem(err), base: base, text: props.ThresholdText})
+			return
+		}
+		limitErr.Set(alertLimitErr{})
+		if receipt.Changed() {
+			uistate.PostKernelUndo(uistate.T("alerts1.limitSaved"), receipt)
+		}
+		if props.OnChanged != nil {
+			props.OnChanged()
+		}
 	})
 
 	// C408: "Test this rule" shows what the rule finds today without raising it.
@@ -485,12 +551,22 @@ func alertRow(props alertRowProps) uic.Node {
 	var threshControl uic.Node = Fragment()
 	if props.ThresholdLabel != "" {
 		ariaLabel := props.Label + " threshold (" + props.ThresholdLabel + ")"
+		inputArgs := []any{
+			css.Class("rate-in"),
+			Attr("aria-label", ariaLabel),
+			Attr("data-testid", "alert-limit-"+props.RuleID),
+			ui.FieldValue(props.ThresholdText),
+			OnChange(onThresh),
+		}
+		if props.ThresholdIsMoney {
+			inputArgs = append(inputArgs, Type("text"), Attr("inputmode", "decimal"),
+				Attr("placeholder", prefsZeroPlaceholder(props.Units.Decimals(base))))
+		} else {
+			inputArgs = append(inputArgs, Type("number"), Attr("min", "0"), Attr("step", "1"))
+		}
 		threshControl = Label(css.Class("alert-rule-field"),
 			Span(uistate.T("settings.alert.threshold", props.ThresholdLabel)),
-			Input(css.Class("rate-in"), Type("number"), Attr("min", "0"), Attr("step", "1"),
-				Attr("aria-label", ariaLabel),
-				Value(strconv.Itoa(thresh.Get())),
-				OnChange(onThresh)),
+			Input(inputArgs...),
 		)
 	}
 
@@ -506,15 +582,25 @@ func alertRow(props alertRowProps) uic.Node {
 	}
 
 	itemClass := "alert-rule-item"
-	if !enabled.Get() {
+	if !props.Enabled {
 		itemClass = "alert-rule-item is-off"
+	}
+
+	var doubtNote uic.Node = Fragment()
+	if shownLimitErr == "" && props.Doubt != nil {
+		savedText, _ := ui.FormatMoneyFig(money.Money{Amount: props.SavedMinor, Currency: base}, ui.MoneyMagnitude, false)
+		doubtText, _ := ui.FormatMoneyFig(*props.Doubt, ui.MoneyMagnitude, false)
+		doubtNote = P(css.Class(tw.TextDim, tw.FontXS),
+			Attr("data-testid", "alert-limit-doubt-"+props.RuleID),
+			Attr("role", "status"), Attr("aria-live", "polite"),
+			uistate.T("alerts1.limitDoubt", savedText, doubtText))
 	}
 
 	return Div(ClassStr(itemClass), Attr("data-testid", "alert-rule-"+props.RuleID),
 		Div(css.Class("alert-rule-head"),
 			ui.ToggleRow(ui.ToggleRowProps{
 				Label:    props.Label,
-				On:       enabled.Get(),
+				On:       props.Enabled,
 				OnChange: onToggle,
 			}),
 		),
@@ -530,6 +616,10 @@ func alertRow(props alertRowProps) uic.Node {
 				OnClick:   runTest,
 			}),
 		),
+		If(shownLimitErr != "", P(css.Class("form-err", tw.FontXS),
+			Attr("data-testid", "alert-limit-error-"+props.RuleID),
+			Attr("role", "alert"), shownLimitErr)),
+		doubtNote,
 		If(preview.Get() != "", P(css.Class(tw.TextFaint, tw.FontXS),
 			Attr("data-testid", "alert-test-result-"+props.RuleID),
 			Attr("role", "status"), Attr("aria-live", "polite"), preview.Get())),
@@ -905,24 +995,69 @@ type freshnessRowProps struct {
 	Label   string
 	TypeKey string
 	Days    int
-	OnSet   func(typeKey string, days int)
+	OnSet   func(typeKey string, days int) string
+}
+
+type freshnessFieldErr struct {
+	msg   string
+	saved string
 }
 
 // freshnessRow is one editable staleness-window row. Its own component so the
-// number input's change hook stays at a stable position across the list.
+// number input's change hook stays at a stable position across the list. Edits
+// stay local while typing and are checked and saved only when the field commits,
+// so clearing it to type a new number never disables reminders.
 func freshnessRow(props freshnessRowProps) uic.Node {
-	on := uic.UseEvent(func(v string) {
-		n, _ := strconv.Atoi(strings.TrimSpace(v))
-		props.OnSet(props.TypeKey, n)
+	saved := strconv.Itoa(displayFreshnessDays(props.Days))
+	draft := uic.UseState(saved)
+	errState := uic.UseState(freshnessFieldErr{})
+	curErr := errState.Get()
+	shownErr := ""
+	if curErr.msg != "" && curErr.saved == saved {
+		shownErr = curErr.msg
+	}
+	uic.UseEffect(func() func() {
+		draft.Set(saved)
+		return nil
+	}, saved)
+	onInput := uic.UseEvent(func(v string) {
+		draft.Set(v)
+	})
+	revert := func(e uic.Event) {
+		draft.Set(saved)
+		if target := e.JSValue().Get("target"); target.Truthy() {
+			target.Set("value", saved)
+			target.Set("__cfTyped", false)
+		}
+	}
+	onChange := uic.UseEvent(func(e uic.Event) {
+		days, ok := parseFreshnessDays(e.GetValue())
+		if !ok {
+			errState.Set(freshnessFieldErr{msg: uistate.T("settings.problem.days"), saved: saved})
+			revert(e)
+			return
+		}
+		if props.OnSet != nil {
+			if errMsg := props.OnSet(props.TypeKey, days); errMsg != "" {
+				errState.Set(freshnessFieldErr{msg: errMsg, saved: saved})
+				revert(e)
+				return
+			}
+		}
+		errState.Set(freshnessFieldErr{})
+		draft.Set(strconv.Itoa(displayFreshnessDays(days)))
 	})
 	return Div(css.Class("freshness-item"),
 		Span(css.Class("freshness-item-label"), props.Label),
 		Div(css.Class("freshness-item-input"),
 			Input(css.Class("rate-in"), Type("number"), Attr("min", "0"),
 				Attr("aria-label", uistate.T("settings.freshnessAria", props.Label)),
-				OnInput(on), ui.FieldValue(strconv.Itoa(props.Days))),
+				OnInput(onInput), OnChange(onChange), ui.FieldValue(draft.Get())),
 			Span(css.Class(tw.TextFaint, tw.FontXS), uistate.T("alerts1.freshnessDaysUnit")),
 		),
+		If(shownErr != "", P(css.Class("form-err", tw.FontXS),
+			Attr("data-testid", "freshness-error-"+props.TypeKey),
+			Attr("role", "alert"), shownErr)),
 	)
 }
 
@@ -1084,13 +1219,16 @@ func settingsTabBody(props settingsTabBodyProps) uic.Node {
 	}
 	aiKey := uic.UseState(curKey)
 	onKey := func(v string) {
-		aiKey.Set(v)
-		uistate.AIKeyEntered(v)
 		if a := appstate.Default; a != nil {
 			s := a.Settings()
 			s.OpenAIKey = v
-			_ = a.PutSettings(s)
+			if err := a.PutSettings(s); err != nil {
+				notify(uistate.KernelProblem(err), true)
+				return
+			}
 		}
+		aiKey.Set(v)
+		uistate.AIKeyEntered(v)
 		// Entering a key opts into remembering it on this device. It is stored
 		// separately from workspace data, encrypted whenever App Lock is active.
 		remember := prefsAtom.Get().RememberAIKey || strings.TrimSpace(v) != ""
@@ -1111,7 +1249,10 @@ func settingsTabBody(props settingsTabBodyProps) uic.Node {
 		if a := appstate.Default; a != nil {
 			s := a.Settings()
 			s.OpenAIModel = v
-			_ = a.PutSettings(s)
+			if err := a.PutSettings(s); err != nil {
+				notify(uistate.KernelProblem(err), true)
+				return
+			}
 		}
 		bump()
 	}
@@ -1127,12 +1268,15 @@ func settingsTabBody(props settingsTabBodyProps) uic.Node {
 	}
 	baseURLState := uic.UseState(curBaseURL)
 	onBaseURL := func(v string) {
-		baseURLState.Set(v)
 		if a := appstate.Default; a != nil {
 			s := a.Settings()
 			s.OpenAIBaseURL = strings.TrimSpace(v)
-			_ = a.PutSettings(s)
+			if err := a.PutSettings(s); err != nil {
+				notify(uistate.KernelProblem(err), true)
+				return
+			}
 		}
+		baseURLState.Set(v)
 	}
 	// Load models from the selected AI route only while the AI settings tab is
 	// open. Server mode must never fetch directly with this browser's provider key.
@@ -1246,6 +1390,7 @@ func settingsTabBody(props settingsTabBodyProps) uic.Node {
 	var members []domain.Member
 	defaultAcctName := ""
 	base := "USD"
+	var units currency.Units
 	var fxRows []uic.Node
 	var fxNonBaseCodes []string
 	var fxCurrentRates map[string]money.Rate
@@ -1265,6 +1410,7 @@ func settingsTabBody(props settingsTabBodyProps) uic.Node {
 		if s.BaseCurrency != "" {
 			base = s.BaseCurrency
 		}
+		units = s.TwoDecimals
 		fxCurrentRates = s.FXRates
 		inUse := slices.Collect(maps.Keys(s.FXRates))
 		for _, account := range app.Accounts() {
@@ -1309,19 +1455,17 @@ func settingsTabBody(props settingsTabBodyProps) uic.Node {
 
 	pr := prefsAtom.Get().Normalize()
 
-	// Freshness window editor: per-type day inputs writing Settings.FreshnessOverrides.
-	setFreshness := func(typeKey string, days int) {
-		a := appstate.Default
-		if a == nil {
-			return
+	// Freshness window editor: per-type day inputs validated and saved via the kernel.
+	setFreshness := func(typeKey string, days int) string {
+		host, err := uistate.Kernel()
+		if err == nil {
+			_, err = host.Settings.SetAge(context.Background(), typeKey, days)
 		}
-		s := a.Settings()
-		if s.FreshnessOverrides == nil {
-			s.FreshnessOverrides = map[string]int{}
+		if err != nil {
+			return uistate.KernelProblem(err)
 		}
-		s.FreshnessOverrides[typeKey] = days
-		_ = a.PutSettings(s)
 		bump()
+		return ""
 	}
 	var freshnessRows []uic.Node
 	if a := appstate.Default; a != nil {
@@ -1372,6 +1516,8 @@ func settingsTabBody(props settingsTabBodyProps) uic.Node {
 		OnBase:              onBase,
 		PickedBase:          pickedBase.Get(),
 		Base:                base,
+		Symbol:              currency.Symbol(base),
+		Units:               units,
 		OnMethod:            onMethod,
 		OnMethodSelect:      setMethod,
 		CurMethod:           curMethod,
@@ -1395,20 +1541,25 @@ func settingsTabBody(props settingsTabBodyProps) uic.Node {
 	// leftProps). Ordered by usage frequency: everyday preferences first, AI is
 	// setup-once, Cloud is power-user.
 	rightProps := settingsRightProps{
-		Pr: pr,
+		Pr:       pr,
+		Base:     base,
+		Symbol:   leftProps.Symbol,
+		Decimals: units.Decimals(base),
+		Units:    units,
 		// Appearance is its own tab now — the Preferences link just switches to it.
 		OnAppearanceLink: func() { uistate.NavigateTo("/settings/appearance") },
 		OnDateStyle:      onDateStyle,
 		OnWeekStart:      func(v string) { p := prefsAtom.Get(); p.WeekStart = prefs.WeekStart(v); savePrefs(p) },
 		OnPayCycleAnchor: func(v string) { p := prefsAtom.Get(); p.PayCycleAnchor = strings.TrimSpace(v); savePrefs(p) },
-		OnMonthlyIncome: func(v string) {
-			amt, err := money.ParseMinor(strings.TrimSpace(v), currency.Decimals(base))
-			if err != nil || amt < 0 {
-				amt = 0
+		OnMonthlyIncome: func(v string) string {
+			amt, errKey := settingsinput.ParseMonthlyIncome(v, base, units)
+			if errKey != "" {
+				return uistate.T(errKey)
 			}
 			p := prefsAtom.Get()
 			p.MonthlyIncomeMinor = amt
 			savePrefs(p)
+			return ""
 		},
 		// AC15: the idle-cash benchmark rate. A blank/invalid/negative entry clears it
 		// (0 disables the idle_cash_forgone_annual figure — nothing to compare to).
@@ -1533,12 +1684,19 @@ func settingsTabBody(props settingsTabBodyProps) uic.Node {
 				sb.WriteString("[" + e.Level.String() + "] " + e.Message + "\n")
 			}
 		}
-		if nv := js.Global().Get("navigator"); nv.Truthy() {
-			if cb := nv.Get("clipboard"); cb.Truthy() {
-				cb.Call("writeText", sb.String())
-			}
+		clip, err := interop.NavigatorClipboard()
+		if err != nil {
+			notify(uistate.T("creds.clipboardFail"), true)
+			return
 		}
-		notify(uistate.T("settings.bugReportCopied"), false)
+		text := sb.String()
+		go func() {
+			if err := clip.WriteText(context.Background(), text); err != nil {
+				notify(uistate.T("creds.clipboardFail"), true)
+				return
+			}
+			notify(uistate.T("settings.bugReportCopied"), false)
+		}()
 	}
 	logCount := 0
 	if a := appstate.Default; a != nil {

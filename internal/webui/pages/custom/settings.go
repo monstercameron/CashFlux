@@ -32,7 +32,7 @@ func (p *custom) settings(ctx context.Context, close func()) h.Node {
 			return p.area.Edit(ctx, pages.Edit{Draft: draft, Stamp: stamp})
 		}
 	}
-	list := p.list.Peek()
+	list := p.list.Peek().List
 	i := at(list)
 	if i < 0 {
 		return design.Gone(ctx, close)

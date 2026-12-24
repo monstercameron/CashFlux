@@ -127,8 +127,18 @@ func reportMoneyFlowSection(p reportMoneyFlowProps) ui.Node {
 	incomeRows, rows, flow := p.Income, p.Spending, p.Flow
 	nameOf, fmtMinor := p.Context.categoryName(p.Names), p.Context.formatMinor
 	decimals, accent := currency.Decimals(base), p.Context.Accent
-	per100, per100Err := reports.Per100Checked(rows, flow.Income, 10)
-	// ── 02 · The flow of money (in-house smooth-ribbon sankey + per-$100). ───
+	sym := currency.Symbol(base)
+	formatPer100 := func(whole, tenths int64) string {
+		if decimals == 0 {
+			return fmt.Sprintf("%s%d", sym, whole)
+		}
+		if decimals == 1 {
+			return fmt.Sprintf("%s%d.%d", sym, whole, tenths)
+		}
+		return fmt.Sprintf("%s%d.%d0", sym, whole, tenths)
+	}
+	per100, savingsPer100, hasSavings, per100Err := reports.AllocatePer100Checked(rows, flow.Income, flow.Expense, 10, decimals)
+	// ── 02 · The flow of money (in-house smooth-ribbon sankey + per-100). ───
 	sankeyFactor := int64(1)
 	for i := 0; i < decimals; i++ {
 		sankeyFactor *= 10
@@ -152,33 +162,36 @@ func reportMoneyFlowSection(p reportMoneyFlowProps) ui.Node {
 		}
 		per100Rows = append(per100Rows, Tr(
 			Td(css.Class("rpta-td-name"), per100Dot(flowColors.of(label)), label),
-			Td(css.Class("rpta-td-num"), fmt.Sprintf("$%d.%d0", p.Per100, p.Tenths)),
+			Td(css.Class("rpta-td-num"), formatPer100(p.Per100, p.Tenths)),
 			Td(css.Class("rpta-td-num", "rpta-muted"), fmtMinor(p.AmountMinor)),
 		))
 	}
-	whole, tenths, hasSavings, savingsErr := reports.PositiveSavingsPer100(flow.Income, flow.Expense)
-	if hasSavings && savingsErr == nil {
+	if hasSavings && per100Err == nil {
 		per100Rows = append(per100Rows, Tr(css.Class("rpta-tr-kept"),
 			Td(css.Class("rpta-td-name"), per100Dot("#4ea777"), uistate.T("rpta.nodeSavings")),
-			Td(css.Class("rpta-td-num"), fmt.Sprintf("$%d.%d0", whole, tenths)),
-			Td(css.Class("rpta-td-num", "rpta-muted"), fmtMinor(flow.Net()))))
+			Td(css.Class("rpta-td-num"), formatPer100(savingsPer100.Per100, savingsPer100.Tenths)),
+			Td(css.Class("rpta-td-num", "rpta-muted"), fmtMinor(savingsPer100.AmountMinor))))
 	}
 	var per100Table ui.Node = Table(css.Class("rpta-table", "rpta-per100"), Attr("data-testid", "rpta-per100"),
-		Thead(Tr(Th(uistate.T("rpta.per100Where")), Th("/$100"), Th(uistate.T("rpta.per100Year")))), Tbody(per100Rows))
-	if per100Err != nil || savingsErr != nil {
+		Thead(Tr(Th(uistate.T("rpta.per100Where")), Th("/"+sym+"100"), Th(uistate.T("rpta.per100Period")))), Tbody(per100Rows))
+	if per100Err != nil {
 		per100Table = P(css.Class("rpta-muted"), Attr("role", "status"), Attr("data-testid", "rpta-per100-unavailable"), uistate.T("rpta.activityIncomplete"))
 	}
 
 	// srcTotal, not srcCount — the render cap (5 named ribbons) used to leak into
 	// the caption, which claimed "from 5 sources" no matter how many there were.
-	askFlow := fmt.Sprintf("income %s from %d sources; spending %s; savings %s (%d%% of income)",
-		fmtMinor(flow.Income), srcTotal, fmtMinor(flow.Expense), fmtMinor(flow.Net()), flow.SavingsRate())
+	keptPhrase := "no income"
+	if sr, ok := flow.SavingsRateKnown(); ok {
+		keptPhrase = fmt.Sprintf("%d%% of income", sr)
+	}
+	askFlow := fmt.Sprintf("income %s from %d sources; spending %s; savings %s (%s)",
+		fmtMinor(flow.Income), srcTotal, fmtMinor(flow.Expense), fmtMinor(flow.Net()), keptPhrase)
 	if len(rows) > 0 {
 		askFlow += fmt.Sprintf("; biggest category %s at %s", nameOf(rows[0].CategoryID), fmtMinor(absMinor(rows[0].Amount)))
 	}
-	return rptaSection("rpta-02", "02", uistate.T("reports.moneyFlow"), "up", uistate.T("rpta.secFlowSub"), askFlow, Fragment(
+	return rptaSection("rpta-02", "02", uistate.T("reports.moneyFlow"), "up", uistate.T("rpta.secFlowSub", sym), askFlow, Fragment(
 		If(len(moneyFlows) > 1, Div(css.Class("rpta-inset-card", "rpta-sankey"),
-			rptaMoneyFlowSVG(moneyFlows, flowColors, flow.Income, fmtMinor, sankeyFactor, currency.Symbol(base)),
+			rptaMoneyFlowSVG(moneyFlows, flowColors, flow.Income, fmtMinor, sankeyFactor, sym),
 			Div(css.Class("rpta-flow-key"),
 				Span(css.Class("rpta-flow-key-item"), Span(css.Class("rpta-flow-dot"), Style(map[string]string{"background": rptaSrcPalette[0]})), uistate.T("rpta.keySources")),
 				Span(css.Class("rpta-flow-key-item"), Span(css.Class("rpta-flow-dot"), Style(map[string]string{"background": accent})), uistate.T("rpta.nodeIncome")),
@@ -187,7 +200,7 @@ func reportMoneyFlowSection(p reportMoneyFlowProps) ui.Node {
 				Span(css.Class("rpta-flow-key-note"), uistate.T("rpta.keyWidth")),
 			))),
 		Div(css.Class("rpta-inset-card", "rpta-flow-side"),
-			rptaSub(uistate.T("rpta.per100Head"),
+			rptaSub(uistate.T("rpta.per100Head", sym),
 				ui.CreateElement(rptaDrill, rptaDrillProps{Label: uistate.T("reports.viewTransactions"), TestID: "moneyflow-drill", From: as, To: ae})),
 			Div(css.Class("rpta-table-wrap"), per100Table),
 		),
@@ -195,12 +208,23 @@ func reportMoneyFlowSection(p reportMoneyFlowProps) ui.Node {
 
 }
 
+type reportMotionActivity struct {
+	NetWorthSeries []money.Money
+	NetWorthChange int64
+	SpendStats     reports.SpendStats
+	Weekday        [7]int64
+	HighMonth      int
+	LowMonth       int
+	HasSeasonality bool
+	MonthsNegative int
+}
+
 type reportMotionProps struct {
 	// InProgress is the prepared month-label index; unrelated sections need no clock.
 	InProgress int
 	Context    reportSectionContext
 	Series     reportview.Series
-	Activity   reportview.Activity
+	Activity   reportMotionActivity
 	Bounds     []time.Time
 }
 
@@ -257,6 +281,7 @@ func reportMotionSection(p reportMotionProps) ui.Node {
 			From:       bounds[i].Format(dateutil.Layout),
 			To:         bounds[i+1].AddDate(0, 0, -1).Format(dateutil.Layout),
 			InProgress: i == p.InProgress,
+			Accounts:   p.Series.Accounts,
 		})
 		monthRows = append(monthRows, Tr(ClassStr(rowCls),
 			Td(css.Class("rpta-td-name"), nameCell),
@@ -304,11 +329,15 @@ func reportMotionSection(p reportMotionProps) ui.Node {
 	if flow.Net() < 0 {
 		cashStroke = rptaToneDown
 	}
-	srStroke := rptaToneDown
-	if sr := flow.SavingsRate(); sr >= 15 {
-		srStroke = rptaToneUp
-	} else if sr >= 5 {
-		srStroke = rptaToneWarn
+	srVal, srOK := flow.SavingsRateKnown()
+	srStroke := "var(--text-dim)"
+	if srOK {
+		srStroke = rptaToneDown
+		if srVal >= 15 {
+			srStroke = rptaToneUp
+		} else if srVal >= 5 {
+			srStroke = rptaToneWarn
+		}
 	}
 	nwStroke := rptaToneUp
 	if nwChange < 0 {
@@ -396,12 +425,16 @@ func reportMotionSection(p reportMotionProps) ui.Node {
 
 	cashHeadline := fmtMinor(flow.Net())
 	cashTone := rptaToneFor(flow.Net())
-	srHeadline := fmt.Sprintf("%d%%", flow.SavingsRate())
-	srTone := "down"
-	if sr := flow.SavingsRate(); sr >= 15 {
-		srTone = "up"
-	} else if sr >= 5 {
-		srTone = "warn"
+	srHeadline := "—"
+	srTone := ""
+	if srOK {
+		srHeadline = fmt.Sprintf("%d%%", srVal)
+		srTone = "down"
+		if srVal >= 15 {
+			srTone = "up"
+		} else if srVal >= 5 {
+			srTone = "warn"
+		}
 	}
 	nwHeadline := ""
 	nwTone := ""
@@ -487,8 +520,26 @@ func reportCategoriesSection(p reportCategoriesProps) ui.Node {
 	catName, nameOf, fmtMinor := p.Names, p.Context.categoryName(p.Names), p.Context.formatMinor
 	nav := router.UseNavigate()
 	txFilterAtom := uistate.UseTxFilter()
+	reportScope := uistate.UseReportScope().Get()
 	drillCategory := func(categoryID string) {
-		f := uistate.TxFilter{Category: categoryID}.Normalize()
+		dp := rptaDrillProps{From: as, To: ae, ExpenseOnly: true}
+		if categoryID == "" {
+			dp.Uncategorized = true
+		} else if p.Rollup {
+			set := drillCategorySet([]string{categoryID})
+			if strings.Contains(set, ",") {
+				dp.Categories = set
+			} else {
+				dp.Category = categoryID
+			}
+		} else {
+			dp.Category = categoryID
+		}
+		var accounts []domain.Account
+		if app := appstate.Default; app != nil {
+			accounts = app.Accounts()
+		}
+		f := buildReportDrillFilter(dp, accounts, reportScope)
 		txFilterAtom.Set(f)
 		uistate.PersistTxFilter(f)
 		nav.Navigate(uistate.RoutePath("/transactions"))
@@ -503,7 +554,7 @@ func reportCategoriesSection(p reportCategoriesProps) ui.Node {
 		node := ui.CreateElement(rptaCatRow, rptaCatRowProps{Context: p.Context,
 			CategoryID: r.CategoryID, Name: nameOf(r.CategoryID),
 			Dot:    flowColors.of(nameOf(r.CategoryID)),
-			Amount: row.Amount, Average: row.AverageMinor, SharePercent: row.SharePercent, WidthPercent: row.WidthPercent,
+			Amount: row.Amount, Average: row.AverageMinor, NoAverage: categoryReview.HasCompleted && categoryReview.AverageMonths == 0, SharePercent: row.SharePercent, WidthPercent: row.WidthPercent,
 			Prior: r.Prior, HasDelta: r.HasDelta, DeltaPct: r.DeltaPct, PriorZero: r.PriorZero, Spark: row.Spark,
 			FmtMinor: fmtMinor, OnDrill: drillCategory,
 		})
@@ -586,7 +637,16 @@ func reportCategoriesSection(p reportCategoriesProps) ui.Node {
 				Div(css.Class("rpta-cat-head"),
 					Span(css.Class("rpta-cat-h-name"), uistate.T("reports.viewCategories")),
 					Span(css.Class("rpta-cat-h"), uistate.T("rpta.colYear")),
-					Span(css.Class("rpta-cat-h"), uistate.T("rpta.colPerMonth")),
+					Span(css.Class("rpta-cat-h"), func() string {
+						switch categoryReview.AverageMonths {
+						case 0:
+							return uistate.T("rpta.colPerMonth")
+						case 1:
+							return uistate.T("rpta.colPerMonthOne")
+						default:
+							return uistate.T("rpta.colPerMonthN", categoryReview.AverageMonths)
+						}
+					}()),
 					Span(css.Class("rpta-cat-h", "rpta-cat-h-spark"), uistate.T("rpta.colTrend")),
 					Span(css.Class("rpta-cat-h"), uistate.T("rpta.colVsPrior")),
 					Span(css.Class("rpta-cat-h"), uistate.T("rpta.colShare")),
@@ -740,6 +800,7 @@ type reportAppendixProps struct {
 	Context       reportSectionContext
 	Accounts      []domain.Account
 	Transactions  []domain.Transaction
+	Activity      []domain.Transaction
 	Categories    []domain.Category
 	Definitions   []customfields.Def
 	SelectedCFKey string
@@ -752,10 +813,14 @@ func reportAppendixSection(p reportAppendixProps) ui.Node {
 	onCFKeyChange := OnChange(p.Actions.ChangeCFKey)
 	base, as, ae := p.Context.Base, p.Context.From, p.Context.To
 	scopedAccounts, scopedTxns, cats, cfDefs, rates := p.Accounts, p.Transactions, p.Categories, p.Definitions, p.Rates
+	activityTxns := p.Activity
+	if activityTxns == nil {
+		activityTxns = scopedTxns
+	}
 	fmtMinor := p.Context.formatMinor
 	// ── 09 · Appendix (tax, custom fields, metrics). ──────────────────────────
 	winForExports := period.Window{Res: period.Year, From: as}
-	deductible := deductibleSection(p.Context, scopedTxns, cats, as, ae, rates, base, fmtMinor, winForExports)
+	deductible := deductibleSection(p.Context, activityTxns, cats, as, ae, rates, base, fmtMinor, winForExports, scopedAccounts)
 	var appendixBits []ui.Node
 	if deductible != nil {
 		appendixBits = append(appendixBits, deductible)
@@ -764,7 +829,7 @@ func reportAppendixSection(p reportAppendixProps) ui.Node {
 		appendixBits = append(appendixBits, invperf)
 	}
 	if len(cfDefs) > 0 {
-		appendixBits = append(appendixBits, customFieldSpendSection(p.Context, scopedTxns, cfDefs, p.SelectedCFKey, onCFKeyChange, as, ae, rates, base, fmtMinor, winForExports))
+		appendixBits = append(appendixBits, customFieldSpendSection(p.Context, activityTxns, cfDefs, p.SelectedCFKey, onCFKeyChange, as, ae, rates, base, fmtMinor, winForExports))
 	}
 	var appendix ui.Node = Fragment()
 	if len(appendixBits) > 0 {
@@ -809,6 +874,7 @@ type reportToolbarProps struct {
 	Context                                                      reportSectionContext
 	App                                                          *appstate.App
 	Scope                                                        scope.ReportScope
+	AccountIDs                                                   []string
 	ScopeOpen, FormulasOn, ExportOpen                            bool
 	OnToggleScope, ToggleFormulas, OnToggleExport, OnCloseExport ui.Handler
 	Transactions                                                 []domain.Transaction
@@ -823,7 +889,7 @@ type reportToolbarProps struct {
 }
 
 func reportToolbar(p reportToolbarProps) ui.Node {
-	return rptaToolbar(p.App, p.Scope, p.ScopeOpen, p.OnToggleScope, p.FormulasOn, p.ToggleFormulas,
+	return rptaToolbar(p.App, p.Scope, p.AccountIDs, p.ScopeOpen, p.OnToggleScope, p.FormulasOn, p.ToggleFormulas,
 		p.ExportOpen, p.OnToggleExport, p.OnCloseExport, p.Transactions, p.Spending, p.Income, p.Payees, p.Largest,
 		p.Members, p.Context.categoryName(p.Names), p.Context.Base, p.Resolution, p.Context.From, p.Rates, p.Monthly)
 }

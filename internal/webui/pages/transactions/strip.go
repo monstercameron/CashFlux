@@ -4,6 +4,7 @@ package transactions
 
 import (
 	"context"
+	"net/url"
 	"strings"
 	"time"
 
@@ -36,13 +37,67 @@ func (l look) strip() (view transactions.View, chosen time.Time, there bool) {
 	return view, time.Time{}, false
 }
 
+// stripAsked returns a stable cache key for the month strip (independent of which single day is
+// chosen inside that month), or "" when no strip is shown.
+func (p *ledger) stripAsked(t *rx.Track) string {
+	asked := p.look(t)
+	month, _, there := asked.strip()
+	if !there {
+		return ""
+	}
+	q, _ := url.ParseQuery(asked.words)
+	if q.Get(savedKey) != "" {
+		return ""
+	}
+	for _, k := range []string{dayKey, fromKey, toKey, pageKey, byKey, sortKey, showKey, viewKey, reviewKey} {
+		q.Del(k)
+	}
+	key := month.Time.From.Format(monthLayout) + "|" + q.Encode()
+	if q.Get(minKey)+q.Get(maxKey) != "" {
+		if code, ok := p.currency.Load().(string); ok {
+			key += "|" + code
+		}
+	}
+	return key
+}
+
+// readStrip loads the mini day strip independently so Page and Previous month taps do not block on
+// Calendar.
+func (p *ledger) readStrip(ctx context.Context, key string) (transactions.Calendar, error) {
+	if key == "" {
+		return transactions.Calendar{}, nil
+	}
+	asked := p.look(rx.Untracked())
+	month, _, there := asked.strip()
+	if !there {
+		return transactions.Calendar{}, nil
+	}
+	if words := asked.values(); words.Get(minKey)+words.Get(maxKey) != "" {
+		code, _ := p.currency.Load().(string)
+		if code == "" {
+			page, err := p.area.Page(ctx, month)
+			if err != nil {
+				return transactions.Calendar{}, err
+			}
+			code = page.Currency
+			p.currency.Store(code)
+		}
+		month.Min, month.Max = design.AmountRange{Min: minKey, Max: maxKey, Currency: rx.Const(code)}.Of(p.rc)(rx.Untracked())
+	}
+	return p.area.Calendar(ctx, month)
+}
+
 // stripOf draws what was spent on each day. A press on a day shows only that day, and a press on it
 // again the whole month.
 func (p *ledger) stripOf(ctx context.Context, s rx.Getter[sheet]) h.Node {
 	chosen := func(t *rx.Track) time.Time { _, day, _ := s(t).look.strip(); return day }
 	there := func(t *rx.Track) bool {
 		_, _, there := s(t).look.strip()
-		return there && len(s(t).calendar.Days) > 0
+		if !there {
+			return false
+		}
+		cal, ok := p.stripData.Get(t)
+		return ok && len(cal.Days) > 0
 	}
 	again := func(t *rx.Track) bool {
 		day, at := chosen(t), p.pointed.Get(t)
@@ -52,8 +107,8 @@ func (p *ledger) stripOf(ctx context.Context, s rx.Getter[sheet]) h.Node {
 		return design.Showpiece(ctx, design.ShowpieceOpts{
 			ID: "days", Title: kit.Msg("web.transactions.strip"), Pointed: p.pointed, Slim: true,
 			Picture: design.StripPicture(design.StripOpts{
-				Month: func(t *rx.Track) time.Time { return s(t).calendar.Month }, Monday: s(rx.Untracked()).calendar.Monday,
-				Days: func(t *rx.Track) []design.StripDay { return inked(ctx, s(t).calendar.Days) }, Today: p.today, Chosen: chosen,
+				Month: func(t *rx.Track) time.Time { c, _ := p.stripData.Get(t); return c.Month }, Monday: p.stripData.Peek().Monday,
+				Days: func(t *rx.Track) []design.StripDay { c, _ := p.stripData.Get(t); return inked(ctx, c.Days) }, Today: p.today, Chosen: chosen,
 			}),
 			Choose: func(id string) {
 				day := design.DayOfPart(id)

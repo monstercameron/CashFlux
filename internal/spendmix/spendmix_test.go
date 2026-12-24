@@ -3,6 +3,7 @@
 package spendmix
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -127,6 +128,46 @@ func TestForeignSpendConvertsToBase(t *testing.T) {
 	tx := domain.Transaction{CategoryID: "dining", Date: d(2026, time.March, 5), Amount: money.New(-1_000, "EUR")}
 	if m := Summarize([]domain.Transaction{tx}, sampleCats(), from, to, rates); m.FlexMinor != 1_100 {
 		t.Errorf("flex = %d, want 1100", m.FlexMinor)
+	}
+}
+
+func TestMissingExchangeRateIsNamed(t *testing.T) {
+	from, to := month()
+	txns := []domain.Transaction{
+		spend("rent", d(2026, time.March, 1), 100_000),
+		{CategoryID: "insurance", Date: d(2026, time.March, 5), Amount: money.New(-50_000, "EUR")},
+		{CategoryID: "dining", Date: d(2026, time.March, 6), Amount: money.New(-2_000, "JPY")},
+	}
+	m := Summarize(txns, sampleCats(), from, to, currency.Rates{Base: "USD"})
+	if m.FixedMinor != 100_000 || m.TotalMinor != 100_000 {
+		t.Fatalf("missing rate dropped convertible spend: %+v", m)
+	}
+	if !slices.Equal(m.Missing, []string{"EUR", "JPY"}) {
+		t.Fatalf("Missing = %v, want [EUR JPY]", m.Missing)
+	}
+}
+
+func TestSplitLinesBucketByTheirOwnCategoryAndNetCoupons(t *testing.T) {
+	from, to := month()
+	txns := []domain.Transaction{
+		{
+			CategoryID: "dining", Date: d(2026, time.March, 2), Amount: money.New(-30_000, "USD"),
+			Splits: []domain.CategorySplit{
+				{CategoryID: "dining", Amount: money.New(-22_000, "USD")},
+				{CategoryID: "rent", Amount: money.New(-8_000, "USD")},
+			},
+		},
+		{
+			CategoryID: "dining", Date: d(2026, time.March, 3), Amount: money.New(-10_000, "USD"),
+			Splits: []domain.CategorySplit{
+				{CategoryID: "dining", Amount: money.New(-12_000, "USD")},
+				{CategoryID: "dining", Amount: money.New(2_000, "USD")},
+			},
+		},
+	}
+	m := Summarize(txns, sampleCats(), from, to, rates)
+	if m.FixedMinor != 8_000 || m.FlexMinor != 32_000 || m.TotalMinor != 40_000 {
+		t.Fatalf("got %+v, want fixed=8000 flex=32000 total=40000", m)
 	}
 }
 

@@ -131,9 +131,11 @@ func (b Book) CashAccounts() []domain.Account {
 // start adds up the cash and savings there are today, and by how much accounts are overdrawn. Pages
 // show the first as it is everywhere, but a forecast that forgot the second would be too hopeful.
 func (b Book) start() (have, overdrawn kernel.Total, err error) {
-	balances, err := ledger.BalancesThrough(b.Accounts, b.Transactions, b.Today)
-	if err != nil {
-		return have, overdrawn, err
+	balances := b.balances
+	if balances == nil {
+		if balances, err = ledger.BalancesThrough(b.Accounts, b.Transactions, b.Today); err != nil {
+			return have, overdrawn, err
+		}
 	}
 	above, err := kernel.NewSummer(b.r)
 	if err != nil {

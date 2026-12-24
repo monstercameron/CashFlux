@@ -64,14 +64,29 @@ func Derive(r Records) (Basis, error) {
 	}
 	from, to, months := window(r.Ledger, r.Now)
 	covered := make(map[string]int64) // by category, what its monthly bills come to in a month
+	coveredYearly := make(map[string]int64)
+	catAllYearly := make(map[string]bool)
+	var fixedYearly int64
+	fixedAllYearly := true
 	var bills []bill
 	for _, item := range r.Recurring {
 		if !item.Amount.IsNegative() || !item.Active() {
 			continue
 		}
-		monthly, err := recurring.MonthlyEquivalent(item)
-		if err == nil {
-			monthly, err = inBase(monthly, item.Amount.Currency, r.Rates)
+		var monthly, yearly int64
+		hasYear := false
+		var err error
+		if y, yErr := money.Mul(item.Amount.Amount, item.Cadence.TimesAYear()); yErr == nil {
+			yearly, err = inBase(y, item.Amount.Currency, r.Rates)
+			if err == nil {
+				hasYear = true
+				monthly, err = money.MulDiv(yearly, 1, 12, money.RoundHalfAwayFromZero)
+			}
+		} else {
+			monthly, err = recurring.MonthlyEquivalent(item)
+			if err == nil {
+				monthly, err = inBase(monthly, item.Amount.Currency, r.Rates)
+			}
 		}
 		if err != nil {
 			return Basis{}, fmt.Errorf("emergencyfund: %s: %w", item.ID, err)
@@ -79,11 +94,32 @@ func Derive(r Records) (Basis, error) {
 		if basis.FixedMonthlyMinor, err = money.Add(basis.FixedMonthlyMinor, monthly); err != nil {
 			return Basis{}, fmt.Errorf("emergencyfund: commitments: %w", err)
 		}
+		if hasYear && fixedAllYearly {
+			if ySum, yErr := money.Add(fixedYearly, yearly); yErr == nil {
+				fixedYearly = ySum
+			} else {
+				fixedAllYearly = false
+			}
+		} else {
+			fixedAllYearly = false
+		}
 		times := item.Cadence.TimesAYear()
 		switch {
 		case essential[item.CategoryID] && times >= 12:
 			if covered[item.CategoryID], err = money.Add(covered[item.CategoryID], monthly); err != nil {
 				return Basis{}, fmt.Errorf("emergencyfund: commitments: %w", err)
+			}
+			if _, seen := catAllYearly[item.CategoryID]; !seen {
+				catAllYearly[item.CategoryID] = true
+			}
+			if hasYear && catAllYearly[item.CategoryID] {
+				if ySum, yErr := money.Add(coveredYearly[item.CategoryID], yearly); yErr == nil {
+					coveredYearly[item.CategoryID] = ySum
+				} else {
+					catAllYearly[item.CategoryID] = false
+				}
+			} else {
+				catAllYearly[item.CategoryID] = false
 			}
 		case essential[item.CategoryID] || item.CategoryID == "":
 			amount, err := inBase(item.Amount.Amount, item.Amount.Currency, r.Rates)
@@ -91,6 +127,18 @@ func Derive(r Records) (Basis, error) {
 				return Basis{}, fmt.Errorf("emergencyfund: %s: %w", item.ID, err)
 			}
 			bills = append(bills, bill{category: item.CategoryID, amount: amount, bookings: (times*months + 11) / 12})
+		}
+	}
+	if fixedAllYearly {
+		if m, err := money.MulDiv(fixedYearly, 1, 12, money.RoundHalfAwayFromZero); err == nil {
+			basis.FixedMonthlyMinor = m
+		}
+	}
+	for category, allY := range catAllYearly {
+		if allY {
+			if m, err := money.MulDiv(coveredYearly[category], 1, 12, money.RoundHalfAwayFromZero); err == nil {
+				covered[category] = m
+			}
 		}
 	}
 	if months == 0 {

@@ -25,8 +25,17 @@ const openTiles = "tiles"
 // closed for somebody who may only look, also when they come with the address of a form.
 func (p *custom) drawer(ctx context.Context) h.Node {
 	return design.Drawer(ctx, design.DrawerOpts{
-		Key:   p.opened,
-		Ready: func(t *rx.Track) bool { return p.data.Ready(t) && p.list.Ready(t) }, Close: func() { p.open("") },
+		Key: p.opened,
+		Ready: func(t *rx.Track) bool {
+			if !p.data.Ready(t) {
+				return false
+			}
+			if p.opened(t) != openSettings {
+				return true
+			}
+			list, ok := p.list.Get(t)
+			return ok && list.loaded
+		}, Close: func() { p.open("") },
 		Title: func(key string) kit.Text {
 			if key == openSettings {
 				return kit.Msg("web.custom.settings")

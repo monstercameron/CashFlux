@@ -28,15 +28,19 @@ var CloudBilling = func() backendauth.BillingView { return backendauth.BillingVi
 // (R31-reengage). No dark patterns: both prices shown, easy navigation away.
 func Plans() ui.Node {
 	billing := CloudBilling()
+	hasOffer := billing.Offer && billing.Terms.Valid()
 	current := uistate.T("plans.currentPlan")
-	// Neither a price nor a promise about one, until somebody can subscribe.
+	// Neither a price nor a promise about one, until the server sends a valid offer.
 	price := P(css.Class(tw.FontMD, tw.FontSemibold, tw.My2), Attr("data-testid", "cloud-not-open"), uistate.T("cloud.notOpen"))
 	switch {
 	case billing.Subscribed:
 		current = uistate.T("plans.currentCloud")
 		price = Fragment()
-	case billing.Offer:
-		price = planPrice(uistate.T("settings.cloudPriceAnnual"), uistate.T("plans.orMonthly", uistate.T("settings.cloudPriceMonthly")))
+	case hasOffer:
+		offer := billing.Terms.Normalize()
+		annual := uistate.T("plans.priceAnnual", offer.YearPrice())
+		monthly := uistate.T("plans.priceMonthly", offer.MonthPrice())
+		price = planPrice(annual, uistate.T("plans.orMonthly", monthly))
 	}
 	return Div(css.Class("plans-page", tw.Flex, tw.FlexCol, tw.Gap4, tw.MxAuto, tw.Py2),
 		Attr("aria-label", uistate.T("plans.pageTitle")),
@@ -80,7 +84,7 @@ func Plans() ui.Node {
 		),
 
 		// Trust / cancellation note — a promise about a subscription, so it comes with one.
-		If(billing.Offer, P(css.Class("plans-trust", tw.FontXS, tw.TextFaint, tw.TextCenter, tw.Mx3),
+		If(hasOffer, P(css.Class("plans-trust", tw.FontXS, tw.TextFaint, tw.TextCenter, tw.Mx3),
 			uistate.T("plans.cloudTrust"),
 		)),
 
@@ -99,11 +103,18 @@ func cloudPlanAction(billing backendauth.BillingView) ui.Node {
 	button := func(id, label string) ui.Node {
 		return Button(Type("button"), css.Class("btn btn-primary", tw.WFull, tw.TextCenter), Attr("data-testid", id), OnClick(openCloud), label)
 	}
+	hasOffer := billing.Offer && billing.Terms.Valid()
+	actionLabel := uistate.T("settings.cloudSubscribe")
+	trialNote := ""
+	if hasOffer && billing.Terms.TrialDays > 0 {
+		actionLabel = uistate.T("plans.startTrial")
+		trialNote = uistate.T("plans.cloudTrialDays", billing.Terms.TrialDays)
+	}
 	return Fragment(
 		If(billing.Subscribed, button("plans-manage", uistate.T("plans.manageSub"))),
-		If(billing.Offer, Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap2),
-			button("plans-start-trial", uistate.T("plans.startTrial")),
-			P(css.Class(tw.FontXS, tw.TextDim, tw.TextCenter), uistate.T("plans.cloudTrial")),
+		If(hasOffer, Div(css.Class(tw.Flex, tw.FlexCol, tw.Gap2),
+			button("plans-start-trial", actionLabel),
+			If(trialNote != "", P(css.Class(tw.FontXS, tw.TextDim, tw.TextCenter), trialNote)),
 		)),
 	)
 }

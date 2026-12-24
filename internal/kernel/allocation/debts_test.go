@@ -43,6 +43,23 @@ func TestAGoalForADebtIsNoPlaceOfItsOwn(t *testing.T) {
 	}
 }
 
+// An unrated goal linked to a debt must still appear in LeftOut and Missing (#740).
+func TestAnUnratedGoalForADebtIsLeftOutWithItsCurrency(t *testing.T) {
+	goal := carLoan("loan", true, money.New(300000, "JPY"))
+	goal.CurrentAmount = money.New(50000, "JPY")
+	h := household(t, []domain.Account{holds("checking", domain.TypeChecking, usd(500000)), owes("loan", usd(-200000), 6)}, goal)
+	h.rule(t, func(*Rules) {})
+	p := h.plan(t, Ask{Amount: some(100000)})
+	if !slices.ContainsFunc(p.LeftOut, func(l LeftOut) bool {
+		return l.RecordID == "payoff" && l.Why == NoRate && l.Currency == "JPY"
+	}) {
+		t.Errorf("unrated debt goal disappeared from LeftOut: %+v", p.LeftOut)
+	}
+	if !slices.Contains(p.Opening.Missing, "JPY") {
+		t.Errorf("Opening.Missing = %v, want JPY", p.Opening.Missing)
+	}
+}
+
 // A loan without interest is no place, unless a goal is there to pay it off.
 func TestAGoalMakesAnInterestFreeDebtAPlace(t *testing.T) {
 	accounts := []domain.Account{holds("checking", domain.TypeChecking, usd(500000)), owes("loan", usd(-80000), 0)}

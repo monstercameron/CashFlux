@@ -120,3 +120,32 @@ func TestSeenBy(t *testing.T) {
 		}
 	}
 }
+
+func TestOfFileMatchesOf(t *testing.T) {
+	f := kerneltest.New(t)
+	at := time.Date(2026, time.March, 10, 23, 0, 0, 0, kerneltest.Now.Location())
+	kerneltest.Seed(t, f, kernel.Accounts,
+		domain.Account{ID: "bank", Name: "Checking", Currency: "USD", OwnerID: "ann", DocRefs: []domain.AccountDocRef{{ArtifactID: "f", AttachedAt: at}}},
+		domain.Account{ID: "arch", Name: "Old", Currency: "USD", Archived: true, OwnerID: "bob", DocRefs: []domain.AccountDocRef{{ArtifactID: "g"}}},
+	)
+	kerneltest.Seed(t, f, kernel.Transactions,
+		domain.Transaction{ID: "noatt", AccountID: "bank", Date: day(time.March, 1), Amount: money.New(-100, "USD")},
+		domain.Transaction{ID: "att", AccountID: "bank", Date: day(time.March, 2), Payee: "Shop", Amount: money.New(-200, "USD"), Attachments: []domain.AttachmentRef{{ArtifactID: "f"}, {ArtifactID: "g"}}},
+	)
+	kerneltest.Seed(t, f, kernel.Goals, domain.Goal{ID: "goal1", Name: "Trip", GoalImageArtifactID: "f", TargetAmount: money.New(100, "USD")})
+	all := uses(t, f)
+	for _, id := range []string{"", "f", "g", "missing"} {
+		got, err := kernel.Query(t.Context(), f.Kernel, func(r kernel.Reader) ([]fileuse.Use, error) {
+			return fileuse.OfFile(r, kerneltest.Now, id)
+		})
+		if err != nil {
+			t.Fatalf("%q: %v", id, err)
+		}
+		if !slices.EqualFunc(got, all[id], func(a, b fileuse.Use) bool {
+			return a.Kind == b.Kind && a.RecordID == b.RecordID && a.OwnerID == b.OwnerID && a.Name == b.Name && a.Account == b.Account &&
+				(a.Amount == nil) == (b.Amount == nil) && (a.Amount == nil || *a.Amount == *b.Amount) && a.Day.Equal(b.Day) && a.Until.Equal(b.Until)
+		}) {
+			t.Errorf("OfFile(%q) = %+v, want %+v", id, got, all[id])
+		}
+	}
+}

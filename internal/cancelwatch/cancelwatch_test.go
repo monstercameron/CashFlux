@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
@@ -224,5 +225,26 @@ func TestMark(t *testing.T) {
 	}
 	if same := Mark(items, nil); len(same) != 2 || !same[0].Active() {
 		t.Errorf("%+v without a cancellation", same)
+	}
+}
+
+func TestTotalInBaseConvertsMixedCurrenciesAndNamesMissing(t *testing.T) {
+	rates := currency.Rates{Base: "USD", Rates: currency.Quotes(map[string]float64{"EUR": 1.25})}
+	cancelled := day(2026, time.April, 1)
+	txns := []domain.Transaction{
+		{ID: "u", Payee: "Streamly", Desc: "Streamly", Date: day(2026, time.May, 10), Amount: money.New(-1000, "USD")},
+		{ID: "e", Payee: "Streamly", Desc: "Streamly", Date: day(2026, time.June, 10), Amount: money.New(-1000, "EUR")},
+	}
+	got := Check([]domain.SubscriptionCancellation{cancellation("Streamly", cancelled)}, txns, day(2026, time.June, 20))
+	total, missing, err := got[0].TotalInBase(rates)
+	if err != nil || len(missing) != 0 || total.Amount != 2250 || total.Currency != "USD" {
+		t.Fatalf("TotalInBase = %v missing=%v err=%v, want 2250 USD", total, missing, err)
+	}
+
+	txns = append(txns, domain.Transaction{ID: "g", Payee: "Streamly", Desc: "Streamly", Date: day(2026, time.July, 10), Amount: money.New(-500, "GBP")})
+	got = Check([]domain.SubscriptionCancellation{cancellation("Streamly", cancelled)}, txns, day(2026, time.July, 20))
+	total, missing, err = got[0].TotalInBase(rates)
+	if err != nil || !slices.Equal(missing, []string{"GBP"}) || total.Amount != 2250 {
+		t.Fatalf("TotalInBase with missing GBP = %v missing=%v err=%v, want 2250 USD missing [GBP]", total, missing, err)
 	}
 }

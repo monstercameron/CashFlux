@@ -120,31 +120,47 @@ func TestPlansAndCloudCopyMatchesWhatTheAppDoes(t *testing.T) {
 	// so no unreviewed promise can be added silently.
 	plansKeyRe := regexp.MustCompile(`uistate\.T\("(plans\.[^"]+)"`)
 	knownPlansKeys := map[string]string{
-		"plans.pageTitle":     "page heading",
-		"plans.currentPlan":   "free/local state label",
-		"plans.currentCloud":  "active subscription state label",
-		"plans.freeTitle":     "free tier heading",
-		"plans.freeTagline":   "local-first app summary",
-		"plans.freePrice":     "free tier price ($0)",
-		"plans.freeFeature1":  "budgets, goals, and reports routes",
-		"plans.freeFeature2":  "planning, debt payoff, and insights routes",
-		"plans.freeFeature3":  "client-side BYOK OpenAI setting",
-		"plans.freeFeature4":  "no account required on device",
-		"plans.cloudTitle":    "cloud tier heading",
-		"plans.cloudTagline":  "multi-device sync (checked above)",
-		"plans.cloudFeature1": "everything in free",
-		"plans.cloudFeature2": "multi-device sync of encrypted records and files (checked above)",
-		"plans.cloudTrust":    "cancellation, export, qualified encryption, local app (checked above)",
-		"plans.orSelfHost":    "self-host server (cmd/cashflux-server/main.go)",
-		"plans.manageSub":     "billing portal for active subscribers",
-		"plans.startTrial":    "checkout CTA gated on billing.Offer (#638/#639)",
-		"plans.cloudTrial":    "trial note gated on billing.Offer (#638)",
-		"plans.orMonthly":     "monthly price label gated on billing.Offer (#638)",
+		"plans.pageTitle":      "page heading",
+		"plans.currentPlan":    "free/local state label",
+		"plans.currentCloud":   "active subscription state label",
+		"plans.freeTitle":      "free tier heading",
+		"plans.freeTagline":    "local-first app summary",
+		"plans.freePrice":      "free tier price ($0)",
+		"plans.freeFeature1":   "budgets, goals, and reports routes",
+		"plans.freeFeature2":   "planning, debt payoff, and insights routes",
+		"plans.freeFeature3":   "client-side BYOK OpenAI setting",
+		"plans.freeFeature4":   "no account required on device",
+		"plans.cloudTitle":     "cloud tier heading",
+		"plans.cloudTagline":   "multi-device sync (checked above)",
+		"plans.cloudFeature1":  "everything in free",
+		"plans.cloudFeature2":  "multi-device sync of encrypted records and files (checked above)",
+		"plans.cloudTrust":     "cancellation, export, qualified encryption, local app (checked above)",
+		"plans.orSelfHost":     "self-host server (cmd/cashflux-server/main.go)",
+		"plans.manageSub":      "billing portal for active subscribers",
+		"plans.startTrial":     "checkout CTA gated on billing.Offer and TrialDays > 0 (#638/#639)",
+		"plans.cloudTrialDays": "trial note formatted from server Offer.TrialDays (#638)",
+		"plans.priceAnnual":    "annual price formatted from server Offer.Year (#638)",
+		"plans.priceMonthly":   "monthly price formatted from server Offer.Month (#638)",
+		"plans.orMonthly":      "monthly price label gated on billing.Offer (#638)",
 	}
 	plansSrc := readRepoFile(t, "internal/screens/plans.go")
 	for _, m := range plansKeyRe.FindAllStringSubmatch(plansSrc, -1) {
 		if _, ok := knownPlansKeys[m[1]]; !ok {
 			t.Errorf("internal/screens/plans.go renders %q without a keeper entry in TestPlansAndCloudCopyMatchesWhatTheAppDoes", m[1])
+		}
+	}
+
+	// Prices and trial lengths come only from the server offer, never hardcoded in copy (#638).
+	hardcodedOffer := []string{"$34.99", "$3.99", "14-day", "14 days"}
+	for key, val := range english {
+		if !strings.HasPrefix(key, "plans.") && !strings.HasPrefix(key, "cloud.") && !strings.HasPrefix(key, "settings.cloud") {
+			continue
+		}
+		lower := strings.ToLower(val)
+		for _, bad := range hardcodedOffer {
+			if strings.Contains(lower, bad) {
+				t.Errorf("copy key %q hardcodes offer value %q: %q", key, bad, val)
+			}
 		}
 	}
 }

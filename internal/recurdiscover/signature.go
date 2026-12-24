@@ -226,23 +226,97 @@ func Cluster(txns []Txn, pins Pins) []SignatureCluster {
 		return ordered[i].ID < ordered[j].ID
 	})
 
-	type cluster struct {
+	type clusterKey struct {
 		accountID string
 		direction Direction
-		txns      []Txn
-		sigCounts map[string]int
-		canonical string
 	}
+	type cluster struct {
+		accountID      string
+		direction      Direction
+		txns           []Txn
+		sigCounts      map[string]int
+		canonical      string
+		canonicalCount int
+	}
+	type sigToken struct {
+		text  string
+		runes []rune
+	}
+	type sigPair struct{ a, b string }
+
 	var clusters []*cluster
+	byKey := map[clusterKey][]*cluster{}
+	sigOfPayee := map[string]string{}
+	tokensOf := map[string][]sigToken{}
+	simCache := map[sigPair]float64{}
+	var usedBuf []bool
+
+	tokensFor := func(sig string) []sigToken {
+		if toks, ok := tokensOf[sig]; ok {
+			return toks
+		}
+		fields := strings.Fields(sig)
+		toks := make([]sigToken, len(fields))
+		for i, f := range fields {
+			toks[i] = sigToken{text: f, runes: []rune(f)}
+		}
+		tokensOf[sig] = toks
+		return toks
+	}
+	simFor := func(a, b string) float64 {
+		if a > b {
+			a, b = b, a
+		}
+		pair := sigPair{a, b}
+		if s, ok := simCache[pair]; ok {
+			return s
+		}
+		ta, tb := tokensFor(a), tokensFor(b)
+		if len(ta) == 0 || len(tb) == 0 {
+			simCache[pair] = 0
+			return 0
+		}
+		if len(ta) > len(tb) {
+			ta, tb = tb, ta
+		}
+		if cap(usedBuf) < len(tb) {
+			usedBuf = make([]bool, len(tb))
+		}
+		used := usedBuf[:len(tb)]
+		clear(used)
+		var sum float64
+		for _, x := range ta {
+			bestRatio := -1.0
+			bestIdx := -1
+			for i, y := range tb {
+				if used[i] {
+					continue
+				}
+				r := editRatioRunes(x.text, x.runes, y.text, y.runes)
+				if r > bestRatio {
+					bestRatio, bestIdx = r, i
+				}
+			}
+			if bestIdx >= 0 {
+				used[bestIdx] = true
+				sum += bestRatio
+			}
+		}
+		s := sum / float64(len(tb))
+		simCache[pair] = s
+		return s
+	}
 
 	for _, t := range ordered {
-		sig := Signature(t.Payee)
+		sig, ok := sigOfPayee[t.Payee]
+		if !ok {
+			sig = Signature(t.Payee)
+			sigOfPayee[t.Payee] = sig
+		}
+		key := clusterKey{accountID: t.AccountID, direction: t.Direction}
 		var best *cluster
 		var bestScore float64
-		for _, c := range clusters {
-			if c.accountID != t.AccountID || c.direction != t.Direction {
-				continue // hard keys never merge across
-			}
+		for _, c := range byKey[key] {
 			if pins.neverMerge(sig, c.canonical) {
 				continue
 			}
@@ -263,7 +337,7 @@ func Cluster(txns []Txn, pins Pins) []SignatureCluster {
 			if len(sig) < minFuzzySignatureLen || len(c.canonical) < minFuzzySignatureLen {
 				continue
 			}
-			s := tokenSetSimilarity(sig, c.canonical)
+			s := simFor(sig, c.canonical)
 			if s >= fuzzyJoinThreshold && s > bestScore {
 				best, bestScore = c, s
 			}
@@ -275,10 +349,14 @@ func Cluster(txns []Txn, pins Pins) []SignatureCluster {
 				sigCounts: map[string]int{},
 			}
 			clusters = append(clusters, best)
+			byKey[key] = append(byKey[key], best)
 		}
 		best.txns = append(best.txns, t)
-		best.sigCounts[sig]++
-		best.canonical = canonicalSignature(best.sigCounts)
+		n := best.sigCounts[sig] + 1
+		best.sigCounts[sig] = n
+		if n > best.canonicalCount || (n == best.canonicalCount && (best.canonical == "" || sig < best.canonical)) {
+			best.canonical, best.canonicalCount = sig, n
+		}
 	}
 
 	out := make([]SignatureCluster, 0, len(clusters))
@@ -291,6 +369,48 @@ func Cluster(txns []Txn, pins Pins) []SignatureCluster {
 		})
 	}
 	return out
+}
+
+func editRatioRunes(a string, ra []rune, b string, rb []rune) float64 {
+	if a == b {
+		return 1
+	}
+	d := levenshteinRunes(ra, rb)
+	m := len(a)
+	if len(b) > m {
+		m = len(b)
+	}
+	if m == 0 {
+		return 1
+	}
+	return 1 - float64(d)/float64(m)
+}
+
+func levenshteinRunes(ra, rb []rune) int {
+	n := len(rb) + 1
+	var prevBuf, curBuf [64]int
+	var prev, cur []int
+	if n <= len(prevBuf) {
+		prev, cur = prevBuf[:n], curBuf[:n]
+	} else {
+		prev, cur = make([]int, n), make([]int, n)
+	}
+	for j := range prev {
+		prev[j] = j
+	}
+	for i := 1; i <= len(ra); i++ {
+		cur[0] = i
+		ri := ra[i-1]
+		for j := 1; j <= len(rb); j++ {
+			cost := 1
+			if ri == rb[j-1] {
+				cost = 0
+			}
+			cur[j] = min3(prev[j]+1, cur[j-1]+1, prev[j-1]+cost)
+		}
+		prev, cur = cur, prev
+	}
+	return prev[len(rb)]
 }
 
 // canonicalSignature returns the most common signature in the tally, breaking a

@@ -3,6 +3,7 @@
 package recurring
 
 import (
+	"strings"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/budgeting"
@@ -26,6 +27,8 @@ type Text struct {
 type Summary struct {
 	Total, Count, FoldHint, Covered, Unbudgeted, ExcludedCount string
 	TotalPlain, UnbudgetedPlain                                string
+	ExcludedLines                                              []string
+	MissingCurrencies                                          string
 	CoveredPct, UnbudgetedPct                                  int
 	CoveredCount, UnbudgetedCount                              int
 	HasUnbudgeted                                              bool
@@ -35,21 +38,34 @@ type Summary struct {
 // PresentSummary keeps pluralization and money formatting out of the renderer.
 func PresentSummary(m Model, text Text) Summary {
 	coveredPct, unbudgetedPct := coveragePercentages(m.CoveredMonthly.Amount, m.TotalMonthly.Amount)
+	excludedLines := make([]string, 0, len(m.ExcludedBills))
+	for _, b := range m.ExcludedBills {
+		line := b.Label + " — " + formatMoney(b.Amount)
+		if b.Currency != "" {
+			line += " (" + b.Currency + ")"
+		}
+		excludedLines = append(excludedLines, line)
+	}
+	if len(excludedLines) == 0 && len(m.Excluded) > 0 {
+		excludedLines = append(excludedLines, m.Excluded...)
+	}
 	return Summary{
-		Total:           text.T("budgets.recurring.totalVal", formatMoney(m.TotalMonthly)),
-		TotalPlain:      formatMoney(m.TotalMonthly),
-		Count:           text.TN("budgets.recurring.billOne", "budgets.recurring.billMany", m.Count),
-		FoldHint:        text.TN("budgets.recurring.billFoldOne", "budgets.recurring.billFoldMany", m.Count, formatMoney(m.TotalMonthly)),
-		Covered:         formatMoney(m.CoveredMonthly),
-		Unbudgeted:      text.T("budgets.recurring.unbudgetedMonthly", formatMoney(m.UnbudgetedMonthly)),
-		UnbudgetedPlain: formatMoney(m.UnbudgetedMonthly),
-		CoveredPct:      coveredPct,
-		UnbudgetedPct:   unbudgetedPct,
-		CoveredCount:    len(m.Covered),
-		UnbudgetedCount: len(m.Unbudgeted),
-		HasUnbudgeted:   m.UnbudgetedMonthly.Amount > 0,
-		ExcludedCount:   text.TN("budgets.recurring.excludedOne", "budgets.recurring.excludedMany", len(m.Excluded)),
-		ShowExcluded:    len(m.Excluded) > 0,
+		Total:             text.T("budgets.recurring.totalVal", formatMoney(m.TotalMonthly)),
+		TotalPlain:        formatMoney(m.TotalMonthly),
+		Count:             text.TN("budgets.recurring.billOne", "budgets.recurring.billMany", m.Count),
+		FoldHint:          text.TN("budgets.recurring.billFoldOne", "budgets.recurring.billFoldMany", m.Count, formatMoney(m.TotalMonthly)),
+		Covered:           formatMoney(m.CoveredMonthly),
+		Unbudgeted:        text.T("budgets.recurring.unbudgetedMonthly", formatMoney(m.UnbudgetedMonthly)),
+		UnbudgetedPlain:   formatMoney(m.UnbudgetedMonthly),
+		ExcludedLines:     excludedLines,
+		MissingCurrencies: strings.Join(m.MissingCurrencies, ", "),
+		CoveredPct:        coveredPct,
+		UnbudgetedPct:     unbudgetedPct,
+		CoveredCount:      len(m.Covered),
+		UnbudgetedCount:   len(m.Unbudgeted),
+		HasUnbudgeted:     m.UnbudgetedMonthly.Amount > 0,
+		ExcludedCount:     text.TN("budgets.recurring.excludedOne", "budgets.recurring.excludedMany", len(m.Excluded)),
+		ShowExcluded:      len(m.Excluded) > 0,
 	}
 }
 

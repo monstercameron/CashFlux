@@ -34,9 +34,10 @@ func (f *facts) accountList(cleared bool, limit int) (*Accounts, error) {
 	if cleared {
 		balance = ledger.ClearedBalanceThrough
 	}
+	byAcct := f.byAccount()
 	out := &Accounts{Total: len(f.accounts)}
 	for _, account := range firstOf(f.accounts, limit) {
-		amount, err := balance(account, f.all, f.today)
+		amount, err := balance(account, byAcct[account.ID], f.today)
 		if err != nil {
 			return nil, err
 		}
@@ -54,11 +55,15 @@ func (f *facts) accountList(cleared bool, limit int) (*Accounts, error) {
 // budgetStatuses measures every budget over the period of its own that holds the given days, as
 // the Budgets page does. One that begins after their month is left out.
 func (f *facts) budgetStatuses(start, end time.Time) (statuses []budgeting.Status, unavailable []string) {
+	isToday := start.Equal(f.today) && end.Equal(f.end)
+	if isToday && f.todayBudgetsDone {
+		return slices.Clone(f.todayBudgets), slices.Clone(f.todayUnavailable)
+	}
 	input := budgeting.ViewInput{
 		Ledger:       &f.everything,
 		Period:       budgeting.ResolveViewPeriod(start, end, f.now, f.prefs.WeekStartWeekday(), f.prefs.PayAnchor()),
 		Transactions: f.everything, Categories: f.categories, Recurring: f.recurring,
-		Rates: f.rates, Base: f.rates.Base, PoolRollover: f.prefs.BudgetRolloverLeftover,
+		Rates: f.rates, Base: f.rates.Base, PoolRollover: f.prefs.BudgetRolloverLeftover, HouseholdMethod: f.method,
 	}
 	for _, budget := range f.budgets {
 		own, begun := input, false
@@ -74,6 +79,9 @@ func (f *facts) budgetStatuses(start, end time.Time) (statuses []budgeting.Statu
 			continue
 		}
 		statuses = append(statuses, view.Status)
+	}
+	if isToday {
+		f.todayBudgets, f.todayUnavailable, f.todayBudgetsDone = slices.Clone(statuses), slices.Clone(unavailable), true
 	}
 	return statuses, unavailable
 }
@@ -197,16 +205,48 @@ func (f *facts) recent(limit int) []RecentRow {
 
 // latest returns the latest transactions up to today, newest first; a limit of zero returns all.
 func (f *facts) latest(limit int) []domain.Transaction {
+	tomorrow := f.tomorrow()
+	if limit > 0 {
+		return latestTop(f.transactions, tomorrow, limit)
+	}
 	past := make([]domain.Transaction, 0, len(f.transactions))
-	for _, txn := range f.transactions {
-		if txn.Date.Before(f.tomorrow()) {
-			past = append(past, txn)
+	for i := range f.transactions {
+		if f.transactions[i].Date.Before(tomorrow) {
+			past = append(past, f.transactions[i])
 		}
 	}
-	if limit <= 0 {
-		limit = len(past)
+	return ledger.Recent(past, len(past))
+}
+
+// latestTop selects up to limit newest transactions dated strictly before before
+// in one pass without copying or sorting the whole slice. Order matches ledger.Recent:
+// newest Date first, breaking ties by smaller ID.
+func latestTop(txns []domain.Transaction, before time.Time, limit int) []domain.Transaction {
+	newer := func(a, b domain.Transaction) bool {
+		if !a.Date.Equal(b.Date) {
+			return a.Date.After(b.Date)
+		}
+		return a.ID < b.ID
 	}
-	return ledger.Recent(past, limit)
+	out := make([]domain.Transaction, 0, min(limit, len(txns)))
+	for i := range txns {
+		if !txns[i].Date.Before(before) {
+			continue
+		}
+		if len(out) == limit && !newer(txns[i], out[limit-1]) {
+			continue
+		}
+		at := len(out)
+		for at > 0 && newer(txns[i], out[at-1]) {
+			at--
+		}
+		if len(out) < limit {
+			out = append(out, txns[i])
+		}
+		copy(out[at+1:], out[at:])
+		out[at] = txns[i]
+	}
+	return out
 }
 
 // openTasks returns the open to-dos by day, late ones first, those without a day last.
@@ -281,13 +321,23 @@ func (f *facts) forecast() (*Forecast, error) {
 	if err != nil {
 		return nil, err
 	}
+	want := make(map[string]int, len(spend.Accounts))
+	for i, a := range spend.Accounts {
+		want[a.ID] = i
+	}
+	byAcct := make([][]domain.Transaction, len(spend.Accounts))
+	for _, t := range f.all {
+		if i, ok := want[t.AccountID]; ok {
+			byAcct[i] = append(byAcct[i], t)
+		}
+	}
 	after := func(days int) (kernel.Total, error) {
 		sum, err := kernel.NewSummer(f.r)
 		if err != nil {
 			return kernel.Total{}, err
 		}
-		for _, account := range spend.Accounts {
-			balance, err := ledger.BalanceThrough(account, f.all, f.today.AddDate(0, 0, days))
+		for i, account := range spend.Accounts {
+			balance, err := ledger.BalanceThrough(account, byAcct[i], f.today.AddDate(0, 0, days))
 			if err != nil {
 				return kernel.Total{}, err
 			}

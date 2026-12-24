@@ -73,3 +73,31 @@ func FromPrefs(p prefs.Prefs) Theme {
 	}
 	return base
 }
+
+// ApplyToPrefs mirrors theme density and text size into prefs. When prefs
+// follows the system color scheme, edits that do not flip light vs. dark (such
+// as trying an accent color, font, radius, or scale) keep ThemeSystem instead
+// of pinning the app to light or dark.
+func ApplyToPrefs(p prefs.Prefs, prev, next Theme) prefs.Prefs {
+	p.Compact = next.Density == Compact
+	p.Scale = int(next.Scale*100 + 0.5)
+	if p.Theme != prefs.ThemeSystem || next.IsLight() != prev.IsLight() {
+		if next.IsLight() {
+			p.Theme = prefs.ThemeLight
+		} else {
+			p.Theme = prefs.ThemeDark
+		}
+	}
+	return p.Normalize()
+}
+
+// ResetPrefs restores the appearance fields that the theme editor mirrors into
+// preferences (mode, density, text size, and accent) back to defaults.
+func ResetPrefs(p prefs.Prefs) prefs.Prefs {
+	def := prefs.Default()
+	p.Theme = def.Theme
+	p.Compact = def.Compact
+	p.Scale = def.Scale
+	p.Accent = def.Accent
+	return p.Normalize()
+}

@@ -5,18 +5,27 @@
 package recurring_test
 
 import (
+	"context"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/monstercameron/GoWebFrameWerks/app"
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
+	"github.com/monstercameron/GoWebFrameWerks/router"
 	"github.com/monstercameron/GoWebFrameWerks/testkit"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
+	copytext "github.com/monstercameron/CashFlux/internal/i18n"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/kernel/recurring"
+	"github.com/monstercameron/CashFlux/internal/kernelcopy"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
 	page "github.com/monstercameron/CashFlux/internal/webui/pages/recurring"
 	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
 )
@@ -597,4 +606,84 @@ func TestFiltersAreInTheAddress(t *testing.T) {
 func TestIncomeFromTheAddress(t *testing.T) {
 	s := open(t, household(t, 2_380_00, bills()...), "/recurring?open=new&way=in")
 	s.WaitFor("the account it goes to", has(s, "Goes to"))
+}
+
+func TestRecurringSkipReviewAndOpenLeave(t *testing.T) {
+	hApp := household(t, 2_380_00, bills()...)
+	area := recurring.New(hApp.Kernel)
+	fast, err := area.Page(t.Context(), recurring.View{SkipReview: true})
+	if err != nil {
+		t.Fatalf("Page(SkipReview): %v", err)
+	}
+	if fast.Review.Count != 0 || len(fast.Review.Found) != 0 || len(fast.Review.Prices) != 0 {
+		t.Fatalf("SkipReview returned non-empty review: %+v", fast.Review)
+	}
+
+	commits := design.NewCommits()
+	mux := router.New(router.WithA11yFocus())
+	mux.Layout(func(ctx context.Context, _ *router.Context, outlet h.Node) h.Node {
+		return h.Div(h.Main(outlet), design.Messages(ctx), h.Div(h.ID("modal-root")))
+	}, func(mux *router.Mux) {
+		mux.Handle("/about", func(context.Context, *router.Context) h.Node {
+			return h.H1(h.T("About"))
+		})
+		mux.Handle("/recurring", page.Page(area))
+	})
+	words := copytext.DefaultBundle()
+	translate := func(key string, args ...any) string { return words.T(copytext.English, key, args...) }
+	ui := app.New(mux,
+		app.WithI18n(i18n.Config{DefaultLocale: "en", Supported: []string{"en"}, Bundle: design.Bundle(page.Copy)}),
+		app.WithSetup(func(ctx context.Context) context.Context {
+			return design.Provide(ctx, &design.Runtime{
+				Kernel: hApp.Kernel, Commits: commits.Version(),
+				Problem: func(err error) string { return kernelcopy.Problem(err, translate) },
+				Notices: func(notices []kernel.Notice) string { return kernelcopy.Notices(notices, translate) },
+			})
+		}),
+	)
+	env := testkit.New(t, testkit.WithApp(ui), testkit.InitialURL("/about"))
+	env.SetReducedMotion(true)
+	dom := env.MountApp()
+	nav := dom.Router()
+	env.Flush()
+
+	waitFor := func(what string, ok func() bool) {
+		t.Helper()
+		end := time.Now().Add(5 * time.Second)
+		for time.Now().Before(end) {
+			env.Flush()
+			if ok() {
+				return
+			}
+			time.Sleep(time.Millisecond)
+		}
+		t.Fatalf("timed out waiting for %s; text=%q", what, dom.Text())
+	}
+
+	var firstBytes uint64
+	var lastBytes uint64
+	var firstG int
+	const cycles = 10
+	for i := range cycles {
+		nav.Navigate("/recurring")
+		waitFor("recurring page", func() bool { return strings.Contains(dom.Text(), "City Power") })
+		nav.Navigate("/about")
+		waitFor("about page", func() bool { return strings.Contains(dom.Text(), "About") })
+		time.Sleep(15 * time.Millisecond)
+		env.Flush()
+		runtime.GC()
+		runtime.GC()
+		var m runtime.MemStats
+		runtime.ReadMemStats(&m)
+		if i == 1 {
+			firstBytes, firstG = m.HeapAlloc, runtime.NumGoroutine()
+		}
+		lastBytes = m.HeapAlloc
+	}
+	if growth := int64(lastBytes) - int64(firstBytes); growth > 512*1024 {
+		t.Fatalf("heap grew %d bytes across %d visits", growth, cycles-2)
+	}
+	if g := runtime.NumGoroutine(); g > firstG+2 {
+		t.Fatalf("goroutines grew from %d to %d", firstG, g)
+	}
 }

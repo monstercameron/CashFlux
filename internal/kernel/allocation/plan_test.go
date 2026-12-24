@@ -529,3 +529,29 @@ func TestTheSourceStillLeadsAfterAStep(t *testing.T) {
 		t.Errorf("got %v", parts(p))
 	}
 }
+
+func TestUseAvailableMatchesTwoCallPlan(t *testing.T) {
+	h := household(t, []domain.Account{
+		holds("checking", domain.TypeChecking, usd(500000)),
+		holds("eur", domain.TypeSavings, money.New(20000, "EUR")),
+		owes("visa", usd(-100000), 22),
+	}, wish("trip", usd(80000)))
+	sources, err := h.Sources(t.Context(), "")
+	ok(t, err)
+
+	first := h.plan(t, Ask{})
+	same(t, "sources on plan", first.Sources, sources)
+	want := h.plan(t, Ask{Amount: &first.Available})
+	got := h.plan(t, Ask{UseAvailable: true})
+	same(t, "UseAvailable matches two calls", got, want)
+
+	// When Amount is explicitly provided, UseAvailable does not replace it.
+	explicit := h.plan(t, Ask{Amount: some(5000), UseAvailable: true})
+	same(t, "explicit amount wins", explicit, h.plan(t, Ask{Amount: some(5000)}))
+
+	// When nothing is available (empty household), UseAvailable leaves Amount nil.
+	empty := household(t, nil)
+	if p := empty.plan(t, Ask{UseAvailable: true}); p.Amount != nil || len(p.Sources) != 0 {
+		t.Errorf("empty UseAvailable: %+v", p)
+	}
+}

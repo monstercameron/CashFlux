@@ -33,7 +33,7 @@ func (v *viewed) sorted(list []Category) []Category {
 
 // color returns the color of a category, or of the nearest one it is in that has one.
 func (b *books) color(id string) string {
-	for _, at := range append([]string{id}, b.above(id)...) {
+	for at := id; at != ""; at = b.parent[at] {
 		if color := b.byID[at].Color; color != "" {
 			return color
 		}

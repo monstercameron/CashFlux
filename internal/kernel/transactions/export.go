@@ -31,7 +31,7 @@ func (b *books) chosen(view View, ids []string) ([]domain.Transaction, error) {
 	var rows []domain.Transaction
 	if len(ids) > 0 {
 		for _, id := range ids {
-			if t, ok := b.byID[id]; ok {
+			if t, ok := b.txnByID(id); ok {
 				rows = append(rows, t)
 			}
 		}

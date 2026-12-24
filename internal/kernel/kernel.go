@@ -147,7 +147,7 @@ func New(cfg Config) (*Kernel, error) {
 		invariants: slices.Clone(cfg.Invariants),
 		observers:  slices.Clone(cfg.Observers),
 		verify:     cfg.VerifyReads,
-		cache:      cache{tables: make(map[string]cached)},
+		cache:      cache{tables: make(map[string]cached), raw: make(map[string]cachedRaw)},
 		files:      cfg.Files,
 		save:       cfg.Save,
 	}, nil
@@ -189,7 +189,9 @@ func (k *Kernel) Do(ctx context.Context, cmd Command) (Receipt, error) {
 		k.logFailure(ctx, cmd.Name, err)
 		return Receipt{}, err
 	}
-	k.log.InfoContext(ctx, "command done", "command", cmd.Name, "changes", len(receipt.Changes))
+	if receipt.Changed() {
+		k.log.InfoContext(ctx, "command done", "command", cmd.Name, "changes", len(receipt.Changes))
+	}
 	k.notify(ctx)
 	return receipt, nil
 }

@@ -94,8 +94,15 @@ func retirementLasts(answer planningkernel.Retirement) ui.Node {
 	}
 	futures := ui.Node(Fragment())
 	if answer.Futures != nil {
+		var likely ui.Node = Fragment()
+		if n := len(answer.Likely); n > 0 && n == len(answer.Years) {
+			last := answer.Likely[n-1]
+			likely = P(css.Class("muted", tw.FontXS), Attr("data-testid", "plan-retire-range"),
+				uistate.T("retire.likelyRange", answer.Years[n-1].Day.Year(), fmtMoney(last.From), fmtMoney(last.To)))
+		}
 		futures = Fragment(
 			P(css.Class("retire-read"), Attr("data-testid", "plan-retire-mc"), uistate.T("retire.futures", *answer.Futures, answer.Horizon)),
+			likely,
 			P(css.Class("muted", tw.FontXS), Attr("data-testid", "plan-retire-mc-method"), uistate.T("retire.futuresMethod", answer.Simulated)),
 		)
 	}

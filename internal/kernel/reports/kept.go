@@ -13,7 +13,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/lookback"
 	"github.com/monstercameron/CashFlux/internal/money"
-	"github.com/monstercameron/CashFlux/internal/transferpair"
 )
 
 // place is the part of Parts that an account belongs to.
@@ -71,13 +70,13 @@ func (r *report) parts(p lookback.Period) (*Parts, error) {
 		return nil
 	}
 	for _, side := range []lookback.Side{lookback.In, lookback.Out} {
-		for _, entry := range r.book.Entries(p, side) {
+		if err := r.book.Visit(p, side, func(entry lookback.Entry) error {
 			if entry.NoRate {
-				continue
+				return nil
 			}
-			if err := add(placeOf(r.account[entry.Transaction.AccountID]), entry.Value); err != nil {
-				return nil, err
-			}
+			return add(placeOf(r.account[entry.Transaction.AccountID]), entry.Value)
+		}); err != nil {
+			return nil, err
 		}
 	}
 	moves, err := r.moves()
@@ -121,7 +120,7 @@ func (r *report) moves() ([]move, error) {
 		}
 		return err
 	}
-	for _, pair := range transferpair.NewSides(r.all, r.rates, r.accounts...).Pairs() {
+	for _, pair := range r.transferSides().Pairs() {
 		paired[pair.From.ID], paired[pair.To.ID] = true, true
 		if err := add(pair.From, pair.To); err != nil {
 			return nil, err
