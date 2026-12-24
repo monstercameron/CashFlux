@@ -101,6 +101,7 @@ func (b *Book) work(links []domain.TxnLink) error {
 	if b.balances, err = ledger.BalancesThrough(b.Accounts, b.Transactions, b.Today); err != nil {
 		return err
 	}
+	b.SetBalances(b.balances)
 	bills := safespend.Household{Accounts: b.Accounts, Recurring: b.Items, Settled: b.Settled, Rest: b.Rest, Today: b.Today}
 	if b.owed, err = bills.Owed(); err != nil {
 		return err

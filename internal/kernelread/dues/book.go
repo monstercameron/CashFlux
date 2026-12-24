@@ -48,7 +48,13 @@ type Book struct {
 	ahead map[time.Time][]Due
 	// future holds indices into Transactions dated after Today.
 	future []int
+	// balances holds BalancesThrough(Accounts, Transactions, Today) when already computed.
+	balances map[string]money.Money
 }
+
+// SetBalances supplies precomputed BalancesThrough(Accounts, Transactions, Today) so Forecast.start
+// does not rescan all transactions.
+func (b *Book) SetBalances(balances map[string]money.Money) { b.balances = balances }
 
 // Read loads the book. now is the kernel's clock.
 func Read(r kernel.Reader, now time.Time) (Book, error) {
