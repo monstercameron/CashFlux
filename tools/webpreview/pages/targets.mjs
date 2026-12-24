@@ -95,6 +95,10 @@ await visit(desk, "/");
 const pages = await desk.evaluate(() => [...new Set([...document.querySelectorAll("nav a[href^='/']")].map((a) => a.getAttribute("href")))]);
 await desk.close();
 if (pages.length < 10) { failed++; console.log("FAIL", `the menu has only ${pages.length} pages`); }
+// Pages reached outside the menu and debt views that share /debt.
+for (const path of ["/setup", "/admin", "/duplicates", "/plans", "/debt?view=loans", "/debt?view=credit"]) {
+  if (!pages.includes(path)) pages.push(path);
+}
 
 const each = async (address) => {
   const page = await fresh(), said = [];

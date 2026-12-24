@@ -309,8 +309,21 @@ func TestOnAPhone(t *testing.T) {
 	if len(cells) < 2 || cells[0].Text() != "Came fromTyped in" || !strings.HasPrefix(cells[1].Text(), "Came from") {
 		t.Errorf("%d cells", len(cells))
 	}
+	if strings.Contains(s.QueryAll("#pair h2")[0].Text(), "4 of 9") {
+		t.Errorf("phone heading should not crowd the title with the count badge: %q", s.QueryAll("#pair h2")[0].Text())
+	}
+	if !has(s, "4 of 9")() {
+		t.Error("phone card should still show its position")
+	}
+	if _, shown := s.QueryAll("#merge")[0].Attr("aria-keyshortcuts"); shown {
+		t.Error("phone merge button should hide the visual shortcut hint")
+	}
 	window.SetMediaQuery(ds.BelowMD, false)
 	s.WaitFor("a column of names", func() bool { return len(s.QueryAll("#pair thead th")) == 3 })
+	s.WaitFor("the count badge beside the heading", func() bool { return strings.Contains(s.QueryAll("#pair h2")[0].Text(), "4 of 9") })
+	if sc, _ := s.QueryAll("#merge")[0].Attr("aria-keyshortcuts"); sc != "M" {
+		t.Errorf("desktop merge button aria-keyshortcuts = %q, want M", sc)
+	}
 }
 
 // TestOneKeyDecides walks down the list with the keyboard alone.
