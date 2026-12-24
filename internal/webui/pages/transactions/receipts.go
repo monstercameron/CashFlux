@@ -51,12 +51,17 @@ func (p *ledger) receipts(ctx context.Context, d transactions.Details) h.Node {
 		}
 	}
 	if p.takesReceipts(d) {
-		parts = append(parts, design.PickFiles(ctx, design.PickFilesOpts{
+		opts := design.PickFilesOpts{
 			Label: kit.Msg("web.transactions.receipt.add"), Accept: "image/*,.pdf", Done: kit.Msg("web.transactions.did.receipt"),
 			Add: func(ctx context.Context, id string, file design.PickedFile) (kernel.Receipt, error) {
 				return p.files.Keep(ctx, id, d.ID, file)
 			},
-		}))
+		}
+		if len(d.Receipts) == 0 {
+			parts = append(parts, design.PickFilesQuiet(ctx, opts))
+		} else {
+			parts = append(parts, design.PickFiles(ctx, opts))
+		}
 	}
 	return h.Div(parts...)
 }

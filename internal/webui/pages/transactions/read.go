@@ -3,6 +3,7 @@
 package transactions
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -41,7 +42,7 @@ func (p *ledger) following(ctx context.Context, first record) h.Node {
 		// What can be done depends on what it is: a transfer has other buttons than a payment.
 		return h.Key(func(t *rx.Track) string {
 			d := shown(t)
-			return fmt.Sprint(d.Row, d.Note, d.Tags, d.Belongs, d.Receipts, d.Lines, d.Unpaired, d.CanTransfer)
+			return fmt.Sprint(d.Row, d.Note, d.Tags, d.Belongs, d.Receipts, d.Lines, d.Unpaired, d.CanTransfer, d.Usual, d.Similar != nil && d.Similar.ByShop)
 		}, func(ctx context.Context, _ string) h.Node { return p.reading(ctx, shown) })
 	})
 }
@@ -54,27 +55,31 @@ func (p *ledger) reading(ctx context.Context, now rx.Getter[transactions.Details
 	o := design.RecordOpts{
 		Answer:    func(t *rx.Track) []design.Sentence { return p.standing(ctx, now(t)) },
 		Attention: func(t *rx.Track) []design.Attention { return p.troubles(now(t)) },
-		Close:     p.close,
 		Sections: []design.Section{
 			section("details", true, func(ctx context.Context) h.Node {
-				return widgets.Descriptions(ctx, widgets.DescriptionsOpts{Inline: true, Items: details(ctx, d)})
+				return design.Facts(ctx, details(ctx, d))
 			}),
 			section("parts", len(d.Lines) > 0, func(ctx context.Context) h.Node { return parts(ctx, d) }),
 			section("other", d.OtherSide != nil, func(ctx context.Context) h.Node { return p.otherSide(ctx, d) }),
+			{
+				Title:  kit.Msg("web.transactions.sec." + earlierTitle(d)),
+				Action: p.earlierAction(d),
+				When:   rx.Const(d.Usual != nil || d.Similar != nil),
+				Body:   func(ctx context.Context) h.Node { return p.earlier(ctx, d) },
+			},
 			section("belongs", len(d.Belongs) > 0, func(ctx context.Context) h.Node { return p.belongs(ctx, d) }),
 			section("receipts", len(d.Receipts) > 0 || p.takesReceipts(d), func(ctx context.Context) h.Node { return p.receipts(ctx, d) }),
-			section("shop", d.Usual != nil, func(ctx context.Context) h.Node { return p.usual(ctx, d) }),
 		},
 	}
 	if d.CanEdit {
 		o.Main = &widgets.Action{ID: "record-edit", Label: kit.Msg("web.transactions.do.edit"), OnClick: func() { p.open(panel{editVerb, d.ID}) }}
-		if d.CanCategorize {
+		hasCategory := d.CanCategorize && !needsCategory(d.Row) // or the notice above asks for it
+		if hasCategory {
 			o.Actions = append(o.Actions, widgets.Action{ID: "record-category", Label: kit.Msg("web.transactions.do.category"), OnClick: func() { p.open(panel{fileVerb, d.ID}) }})
-		}
-		if d.CanSplit {
+		} else if d.CanSplit {
 			o.Actions = append(o.Actions, widgets.Action{ID: "record-split", Label: kit.Msg("web.transactions.do.split"), OnClick: func() { p.open(panel{splitVerb, d.ID}) }})
 		}
-		o.More = p.rarely(ctx, d)
+		o.More = p.rarely(ctx, d, hasCategory && d.CanSplit)
 	}
 	return design.Record(ctx, o)
 }
@@ -122,7 +127,8 @@ func (p *ledger) troubles(d transactions.Details) []design.Attention {
 	var out []design.Attention
 	add := func(id string, do widgets.Action) {
 		do.ID, do.Label = id, kit.Msg("web.transactions.is."+id+".do")
-		out = append(out, design.Attention{ID: id, Tone: design.Watch, Text: design.Say("web.transactions.is." + id), Action: do})
+		// The page behind the drawer has notices of its own, by the same names.
+		out = append(out, design.Attention{ID: "is-" + id, Tone: design.Watch, Text: design.Say("web.transactions.is." + id), Action: do})
 	}
 	if d.CanEdit && d.CanCategorize && needsCategory(d.Row) {
 		add("waiting", widgets.Action{OnClick: func() { p.open(panel{fileVerb, d.ID}) }})
@@ -146,14 +152,18 @@ func (p *ledger) troubles(d transactions.Details) []design.Attention {
 	return out
 }
 
-// rarely are the things people seldom do with a transaction.
-func (p *ledger) rarely(ctx context.Context, d transactions.Details) []widgets.MenuEntry {
+// rarely are the things people seldom do with a transaction. When Split does not fit beside Edit
+// and Change category, it stands first in this menu.
+func (p *ledger) rarely(ctx context.Context, d transactions.Details, includeSplit bool) []widgets.MenuEntry {
 	entry := func(id string, do func()) widgets.MenuEntry {
 		return widgets.MenuEntry{ID: id, Label: kit.Msg("web.transactions.do." + id), OnSelect: do}
 	}
 	leave := func(id, href string) widgets.MenuEntry { return entry(id, func() { p.rc.Navigate(href) }) }
 	at := url.QueryEscape(d.ID)
 	var out []widgets.MenuEntry
+	if includeSplit {
+		out = append(out, entry("split", func() { p.open(panel{splitVerb, d.ID}) }))
+	}
 	if d.ByItself || d.Waiting && !needsCategory(d.Row) && !partNeedsCategory(d.Row) {
 		out = append(out, entry("right", func() { p.accept(ctx, d.Ref) }))
 	}
@@ -192,20 +202,20 @@ func (p *ledger) rarely(ctx context.Context, d transactions.Details) []widgets.M
 }
 
 // details are the facts that are set.
-func details(ctx context.Context, d transactions.Details) []widgets.Description {
-	var out []widgets.Description
+func details(ctx context.Context, d transactions.Details) []design.FactItem {
+	var out []design.FactItem
 	add := func(term, value string) {
 		if value != "" {
-			out = append(out, widgets.Description{Term: kit.Msg("web.transactions." + term), Value: kit.Lit(value)})
+			out = append(out, design.FactItem{Term: kit.Msg("web.transactions." + term), Value: value})
 		}
 	}
 	link := func(term, text, href string) {
-		out = append(out, widgets.Description{Term: kit.Msg("web.transactions." + term), Content: func(ctx context.Context) h.Node {
-			return kit.Link(ctx, kit.LinkOpts{Label: kit.Lit(text), Href: href})
-		}})
+		out = append(out, design.FactItem{Term: kit.Msg("web.transactions." + term), Value: text, Href: href})
 	}
 	if d.Flow != transactions.Moved {
-		add("category", categoryOf(ctx, d.Row))
+		if cat := categoryOf(ctx, d.Row); cat != "" {
+			out = append(out, design.FactItem{Term: kit.Msg("web.transactions.category"), Value: cat, Sign: iconOf(d.Row)})
+		}
 	}
 	if d.RuleID != "" {
 		link("d.rule", i18n.T(ctx, "web.transactions.d.rule.show"), "/rules?open="+url.QueryEscape(d.RuleID))
@@ -222,14 +232,11 @@ func details(ctx context.Context, d transactions.Details) []widgets.Description 
 	} else {
 		add("d.text", d.BankText)
 	}
+	add("source", sourceSays(ctx, d))
 	if d.ImportID != "" {
-		link("source", i18n.T(ctx, "web.transactions.d.file", i18n.Str("file", d.ImportName)), "/documents?open="+url.QueryEscape(d.ImportID))
-	} else if d.AgreedBy != "" {
-		// The assistant only proposes. Who said yes is what people want to know later.
-		add("source", i18n.T(ctx, "web.transactions.d.agreed", i18n.Str("name", d.AgreedBy)))
-	} else if d.Source != "" {
-		add("source", i18n.T(ctx, "web.transactions.source."+string(d.Source)))
+		link("d.file", cmp.Or(d.ImportName, i18n.T(ctx, "web.transactions.d.file.show")), "/documents?open="+url.QueryEscape(d.ImportID))
 	}
+	add("d.readBy", d.ReadBy)
 	if d.Cleared {
 		add("form.cleared", i18n.T(ctx, "web.transactions.yes"))
 	}
@@ -238,8 +245,25 @@ func details(ctx context.Context, d transactions.Details) []widgets.Description 
 	}
 	for _, field := range d.Fields {
 		if value, ok := d.Custom[field.Key]; ok {
-			out = append(out, widgets.Description{Term: kit.Lit(field.Label), Value: kit.Lit(ownValue(ctx, value))})
+			out = append(out, design.FactItem{Term: kit.Lit(field.Label), Value: ownValue(ctx, value)})
 		}
 	}
 	return out
+}
+
+// sourceSays is how a transaction got here: by hand, from which kind of file, and whether Smart+ read it.
+func sourceSays(ctx context.Context, d transactions.Details) string {
+	switch {
+	case d.Source == transactions.SourceManual && d.ImportID != "":
+		return i18n.T(ctx, "web.transactions.d.missing")
+	case d.ImportID != "" && d.ReadBy != "":
+		return i18n.T(ctx, "web.transactions.d.smart."+string(cmp.Or(d.ImportForm, "file")))
+	case d.ImportID != "":
+		return i18n.T(ctx, "web.transactions.d.form."+string(cmp.Or(d.ImportForm, "file")))
+	case d.AgreedBy != "": // The assistant only proposes. Who said yes is what people want to know later.
+		return i18n.T(ctx, "web.transactions.d.agreed", i18n.Str("name", d.AgreedBy))
+	case d.Source != "":
+		return i18n.T(ctx, "web.transactions.source."+string(d.Source))
+	}
+	return ""
 }

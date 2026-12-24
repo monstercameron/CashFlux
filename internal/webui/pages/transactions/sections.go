@@ -6,7 +6,6 @@ import (
 	"context"
 	"fmt"
 	"net/url"
-	"slices"
 	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -102,22 +101,4 @@ func (p *ledger) belongs(ctx context.Context, d transactions.Details) h.Node {
 		rows[i] = row
 	}
 	return plainRows(ctx, "sec.belongs", rows)
-}
-
-// usual says what this shop costs, so that a payment out of the ordinary stands out.
-func (p *ledger) usual(ctx context.Context, d transactions.Details) h.Node {
-	words := without(append(slices.Clone(lookKeys), verbs...)...)
-	words[shopKey], words[monthsKey] = d.Payee, "12"
-	low, high := design.AmountText(d.Usual.Low), design.AmountText(d.Usual.High)
-	pays := design.Say("web.transactions.shop.usual", design.Figure("low", low, design.Plain), design.Figure("high", high, design.Plain))
-	if low == high {
-		pays = design.Say("web.transactions.shop.about", design.Figure("amount", low, design.Plain))
-	}
-	return design.Record(ctx, design.RecordOpts{
-		Answer: rx.Const([]design.Sentence{
-			pays,
-			design.SayCount("web.transactions.shop.sum", d.Usual.Count, design.Word("amount", design.AmountText(d.Usual.Total))),
-		}),
-		Actions: []widgets.Action{{ID: "shop-all", Label: kit.Msg("web.transactions.shop.all"), OnClick: func() { p.show(words) }}},
-	})
 }

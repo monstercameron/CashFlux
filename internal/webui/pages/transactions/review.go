@@ -48,8 +48,8 @@ func (p *ledger) reviewOpening(s sheet) *design.Opening {
 
 func (p *ledger) leaveReview() { p.show(without(reviewKey, monthsKey)) }
 
-// waiting is the review: a row for each payee, in groups by how much the app can help.
-func (p *ledger) waiting(ctx context.Context, s rx.Getter[sheet]) h.Node {
+// waiting is the review: one sortable table in a wide window, and tier groups below ds.AtLG.
+func (p *ledger) waiting(ctx context.Context, now shape, s rx.Getter[sheet]) h.Node {
 	done := func(ctx context.Context) h.Node {
 		return design.EmptyState(ctx, widgets.EmptyOpts{
 			Title: kit.Msg("web.transactions.done.title"), Compact: true, HeadingLevel: 2,
@@ -57,59 +57,80 @@ func (p *ledger) waiting(ctx context.Context, s rx.Getter[sheet]) h.Node {
 		})
 	}
 	return h.IfElse(func(t *rx.Track) bool { return s(t).review.Count == 0 }, done, func(ctx context.Context) h.Node {
-		return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.transactions.review.label"), Abreast: true, Groups: func(t *rx.Track) []design.Group {
-			s := s(t)
-			out := make([]design.Group, len(s.review.Tiers))
-			for i, tier := range s.review.Tiers {
-				out[i] = design.Group{ID: string(tier.Kind), Title: i18n.T(ctx, "web.transactions.review."+string(tier.Kind)), Count: tier.Count}
-				if tier.Kind == transactions.TierSure && s.CanEdit {
-					out[i].Action = p.useAll(ctx, tier)
+		if now.table {
+			return p.reviewTable(ctx, now, s)
+		}
+		o := design.RowsOpts{
+			Label: kit.Msg("web.transactions.review.label"), Selection: p.reviewChosen, Keys: p.reviewKeys(ctx),
+			Groups: func(t *rx.Track) []design.Group {
+				s := s(t)
+				out := make([]design.Group, len(s.review.Tiers))
+				for i, tier := range s.review.Tiers {
+					out[i] = design.Group{ID: string(tier.Kind), Title: i18n.T(ctx, "web.transactions.review."+string(tier.Kind)), Count: tier.Count}
+					if tier.Kind == transactions.TierSure && s.CanEdit {
+						out[i].Action = p.useAll(ctx, s.review, "all", "web.transactions.review.all")
+					}
+					for _, merchant := range tier.Merchants {
+						out[i].Rows = append(out[i].Rows, p.merchant(ctx, s, tier.Kind, merchant, false))
+					}
 				}
-				for _, merchant := range tier.Merchants {
-					out[i].Rows = append(out[i].Rows, p.merchant(ctx, s, tier.Kind, merchant))
-				}
-			}
-			return out
+				return out
+			},
+		}
+		return widgets.Stack(ctx, widgets.StackOpts{Items: []func(context.Context) h.Node{
+			func(ctx context.Context) h.Node { return design.Rows(ctx, o) },
+			func(ctx context.Context) h.Node { return p.reviewSelectionBar(ctx) },
 		}})
 	})
 }
 
 // useAll files everything the app is sure of. One undo takes all of it back.
-func (p *ledger) useAll(ctx context.Context, tier transactions.Tier) *widgets.Action {
+func (p *ledger) useAll(ctx context.Context, review transactions.Review, id, labelKey string) *widgets.Action {
 	var choices []transactions.Categorized
 	count := 0
-	for _, m := range tier.Merchants {
-		if m.Suggested != nil {
-			choices = append(choices, transactions.Categorized{Transactions: m.Transactions, CategoryID: m.Suggested.CategoryID})
-			count += len(m.Transactions)
+	for _, tier := range review.Tiers {
+		if tier.Kind != transactions.TierSure {
+			continue
+		}
+		for _, m := range tier.Merchants {
+			if m.Suggested != nil {
+				choices = append(choices, transactions.Categorized{Transactions: m.Transactions, CategoryID: m.Suggested.CategoryID})
+				count += len(m.Transactions)
+			}
 		}
 	}
 	if len(choices) < 2 {
 		return nil
 	}
-	return &widgets.Action{ID: "all", Label: kit.Lit(plural(ctx, "web.transactions.review.all", count)), Variant: kit.Outline, OnClick: func() {
+	return &widgets.Action{ID: id, Label: kit.Lit(plural(ctx, labelKey, count)), Variant: kit.Outline, OnClick: func() {
 		p.queue(plural(ctx, "web.transactions.did.filedAll", count), func(ctx context.Context) (kernel.Receipt, error) { return p.area.CategorizeAll(ctx, choices) })
 	}}
 }
 
-func (p *ledger) merchant(ctx context.Context, s sheet, tier transactions.TierKind, m transactions.Merchant) design.Row {
+func (p *ledger) merchant(ctx context.Context, s sheet, tier transactions.TierKind, m transactions.Merchant, table bool) design.Row {
 	first := m.Transactions[0].ID
 	out := design.Row{ID: m.ID, Title: m.Payee, Href: p.addressWith(panel{openVerb, first}), Total: &m.Total, Signed: true, Note: why(ctx, m)}
 	if m.Payee == "" {
 		out.Title = i18n.T(ctx, "web.transactions.unnamed")
-	}
-	var several design.Fact // a single one leaves its column empty
-	if n := len(m.Transactions); n > 1 {
-		several.Text = plural(ctx, "web.transactions.review.count", n)
 	}
 	days := capital(design.DayAlone(ctx, m.To, s.Today))
 	if !m.From.Equal(m.To) {
 		from, to := ends(ctx, design.DayAlone, m.From, m.To, s.Today)
 		days = capital(i18n.T(ctx, "web.transactions.days", i18n.Str("from", from), i18n.Str("to", to)))
 	}
-	out.Facts = []design.Fact{{Text: days}, several}
+	if table {
+		if m.Suggested != nil && s.CanEdit { // the button beside it names the category
+			out.Note = because(ctx, "web.transactions.review.short.", *m.Suggested)
+		}
+		out.Facts = reviewFacts(ctx, m, days)
+	} else {
+		out.Facts = []design.Fact{{Text: days}}
+		if n := len(m.Transactions); n > 1 {
+			out.Facts = append(out.Facts, design.Fact{Text: plural(ctx, "web.transactions.review.count", n)})
+		}
+	}
 	if s.CanEdit {
-		out.Actions = p.settle(ctx, tier, m, first)
+		out.Actions, out.Menu = p.settle(ctx, tier, m, first)
 	}
 	return out
 }
@@ -134,33 +155,31 @@ func why(ctx context.Context, m transactions.Merchant) string {
 	return ""
 }
 
-// settle are the one or two ways to be done with a payee.
-func (p *ledger) settle(ctx context.Context, tier transactions.TierKind, m transactions.Merchant, first string) []widgets.Action {
+// settle returns the one button and the optional menu entry for a waiting shop.
+func (p *ledger) settle(ctx context.Context, tier transactions.TierKind, m transactions.Merchant, first string) ([]widgets.Action, []widgets.MenuEntry) {
 	action := func(id, label string, variant kit.Variant, do func(), args ...i18n.Arg) widgets.Action {
 		return widgets.Action{ID: id, Label: kit.Msg("web.transactions."+label, args...), Variant: variant, OnClick: do}
+	}
+	entry := func(id, label string, do func()) widgets.MenuEntry {
+		return widgets.MenuEntry{ID: id, Label: kit.Msg("web.transactions." + label), OnSelect: do}
 	}
 	choose := func() { p.open(panel{fileVerb, first}) }
 	pair := func() { p.open(panel{transferVerb, first}) }
 	switch {
 	case m.Suggested != nil:
-		return []widgets.Action{
-			p.using(ctx, *m.Suggested, m.Transactions...),
-			action("other", "do.other", kit.Ghost, choose),
-		}
+		return []widgets.Action{p.using(ctx, *m.Suggested, m.Transactions...)}, []widgets.MenuEntry{entry("other", "do.other", choose)}
 	case tier == transactions.TierTransfer:
-		return []widgets.Action{
-			action("transfer", "do.transfer", kit.Outline, pair),
-			action("payment", "review.pay", kit.Ghost, func() { p.accept(ctx, m.Transactions...) }),
-		}
+		return []widgets.Action{action("transfer", "do.transfer", kit.Outline, pair)},
+			[]widgets.MenuEntry{entry("payment", "review.pay", func() { p.accept(ctx, m.Transactions...) })}
 	case m.Unpaired:
-		return []widgets.Action{action("find", "is.unpaired.do", kit.Outline, pair)}
+		return []widgets.Action{action("find", "is.unpaired.do", kit.Outline, pair)}, nil
 	case m.Unbalanced:
 		if even, needed := p.evening(first, m.Loose, m.Excess); needed {
-			return []widgets.Action{even}
+			return []widgets.Action{even}, nil
 		}
-		return nil
+		return nil, nil
 	case m.Unfiled:
-		return []widgets.Action{action("choose", "do.choose", kit.Outline, func() { p.open(panel{splitVerb, first}) })}
+		return []widgets.Action{action("choose", "do.choose", kit.Outline, func() { p.open(panel{splitVerb, first}) })}, nil
 	}
-	return []widgets.Action{action("choose", "do.choose", kit.Outline, choose)}
+	return []widgets.Action{action("choose", "do.choose", kit.Outline, choose)}, nil
 }

@@ -56,7 +56,7 @@ type shape struct {
 	by     transactions.By
 	table  bool
 	// These are the columns of a table.
-	forSome, balances, edits, oneAccount bool
+	forSome, balances, edits, oneAccount, severalPayments bool
 }
 
 // evidence is the tools and below them the days of the month and the list, or why there is nothing in
@@ -68,6 +68,8 @@ func (p *ledger) evidence(ctx context.Context, s rx.Getter[sheet]) h.Node {
 		out := shape{found: s.found(), layout: s.look.layout, by: s.look.view().By, table: s.look.table()}
 		if out.table {
 			out.by, out.forSome, out.balances, out.edits, out.oneAccount = "", s.forSome, s.Balances, s.CanEdit, s.aboutAccount()
+		} else if s.look.reviewTable() {
+			out.table, out.forSome, out.edits, out.oneAccount, out.severalPayments = true, s.review.Members, s.CanEdit, s.aboutAccount(), s.review.SeveralPayments
 		}
 		return out
 	}
@@ -89,7 +91,7 @@ func (p *ledger) shown(ctx context.Context, now shape, s rx.Getter[sheet]) h.Nod
 	case now.found != something:
 		return p.nothing(ctx, now.found, s)
 	case now.layout == reviewing:
-		return p.waiting(ctx, s)
+		return p.waiting(ctx, now, s)
 	case now.layout == calendar:
 		return p.calendar(ctx, s)
 	}

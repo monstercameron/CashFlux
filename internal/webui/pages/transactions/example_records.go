@@ -6,6 +6,7 @@ import (
 	"context"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
@@ -23,11 +24,15 @@ func (e *example) needing() []transactions.Row {
 	return waiting
 }
 
-func (e *example) Review(context.Context, transactions.View) (transactions.Review, error) {
+func (e *example) Review(_ context.Context, view transactions.View) (transactions.Review, error) {
 	out := transactions.Review{CanEdit: true}
 	tiers := map[transactions.TierKind]*transactions.Tier{}
 	for _, r := range e.needing() {
-		m := transactions.Merchant{ID: r.ID, Payee: r.Payee, Transactions: []transactions.Ref{r.Ref}, From: r.Day, To: r.Day, Total: kernel.Total{Amount: r.Amount}, Suggested: r.Suggested}
+		m := transactions.Merchant{
+			ID: r.ID, Payee: r.Payee, Transactions: []transactions.Ref{r.Ref}, From: r.Day, To: r.Day,
+			Total: kernel.Total{Amount: r.Amount}, Suggested: r.Suggested,
+			Accounts: []string{r.Account}, Members: r.Members, ForOthers: r.ForOthers,
+		}
 		kind := transactions.TierOpen
 		switch {
 		case r.Flow == transactions.Moved:
@@ -43,19 +48,31 @@ func (e *example) Review(context.Context, transactions.View) (transactions.Revie
 		tiers[kind].Merchants = append(tiers[kind].Merchants, m)
 		out.Count++
 	}
+	var flat []transactions.ReviewRow
 	for _, kind := range []transactions.TierKind{transactions.TierSure, transactions.TierOpen, transactions.TierBroken} {
 		if tier := tiers[kind]; tier != nil {
 			out.Tiers = append(out.Tiers, *tier)
+			for _, m := range tier.Merchants {
+				flat = append(flat, transactions.ReviewRow{Merchant: m, Tier: kind})
+				out.SeveralPayments = out.SeveralPayments || len(m.Transactions) > 1
+				out.Members = out.Members || m.ForOthers
+			}
 		}
 	}
 	if out.Count > 0 && out.Tiers[0].Kind != transactions.TierBroken {
 		out.FirstID = out.Tiers[0].Merchants[0].Transactions[0].ID
 	}
+	out.ShopCount = len(flat)
+	if view.Limit > 0 && view.Skip < len(flat) {
+		out.Skipped = view.Skip
+		flat = flat[out.Skipped:min(out.Skipped+view.Limit, len(flat))]
+	}
+	out.Rows = flat
 	return out, nil
 }
 
 func (e *example) Calendar(ctx context.Context, view transactions.View) (transactions.Calendar, error) {
-	day := view.Day
+	chosen := view.Days
 	view.By = transactions.ByDay
 	page, err := e.Page(ctx, view)
 	out := transactions.Calendar{Month: page.From}
@@ -72,11 +89,55 @@ func (e *example) Calendar(ctx context.Context, view transactions.View) (transac
 			sum := &out.Weeks[len(out.Weeks)-1]
 			sum.Count, sum.Total.Amount.Amount = sum.Count+group.Count, sum.Total.Amount.Amount+group.Total.Amount.Amount
 		}
-		if group.Day.Equal(day) && !day.IsZero() {
-			out.Chosen = group.Rows
-		}
+	}
+	if len(chosen) > 0 {
+		out.Chosen, out.ChosenDays, out.ChosenTotal = e.chosenSummary(view, chosen)
 	}
 	return out, err
+}
+
+func (e *example) chosenSummary(view transactions.View, chosen []time.Time) ([]transactions.Row, []transactions.DaySum, kernel.Total) {
+	want := daySet(normalDays(chosen))
+	view.Time = transactions.Time{Kind: transactions.AllDays}
+	e.mu.Lock()
+	matched, _ := e.matching(view)
+	e.mu.Unlock()
+	total := kernel.Total{Amount: money.Zero("USD")}
+	byDay := map[string]*transactions.Group{}
+	var order []string
+	var rows []transactions.Row
+	for _, r := range matched {
+		iso := r.Day.Format(time.DateOnly)
+		if !want[iso] {
+			continue
+		}
+		rows = append(rows, r)
+		g := byDay[iso]
+		if g == nil {
+			g = &transactions.Group{ID: iso, Day: r.Day, Total: kernel.Total{Amount: money.Zero("USD")}}
+			byDay[iso] = g
+			order = append(order, iso)
+		}
+		g.Rows, g.Count = append(g.Rows, r), g.Count+1
+		if amount, ok := e.counted(r); ok {
+			g.Total.Amount.Amount += amount.Amount
+			total.Amount.Amount += amount.Amount
+		} else if r.Amount.Currency == "CHF" {
+			if !slices.Contains(g.Total.Missing, "CHF") {
+				g.Total.Missing = append(g.Total.Missing, "CHF")
+			}
+			if !slices.Contains(total.Missing, "CHF") {
+				total.Missing = append(total.Missing, "CHF")
+			}
+		}
+	}
+	slices.SortStableFunc(rows, func(a, b transactions.Row) int { return b.Day.Compare(a.Day) })
+	slices.SortFunc(order, func(a, b string) int { return strings.Compare(b, a) })
+	days := make([]transactions.DaySum, 0, len(order))
+	for _, iso := range order {
+		days = append(days, e.daySum(*byDay[iso]))
+	}
+	return rows, days, total
 }
 
 // daySum tells what was spent on a day from what came in.
@@ -108,13 +169,18 @@ func (e *example) Refs(_ context.Context, ids []string) ([]transactions.Ref, err
 
 func (e *example) Transaction(_ context.Context, id string) (transactions.Details, error) {
 	r, err := e.find(id)
-	out := transactions.Details{Row: r, Today: e.today, CanEdit: true, Source: transactions.SourceImported, ImportID: "june", ImportName: "December.csv", BankText: strings.ToUpper(r.Payee) + " 0412"}
+	out := transactions.Details{Row: r, Today: e.today, CanEdit: true, Source: transactions.SourceImported, ImportID: "june", ImportName: "December.csv", ImportForm: transactions.FormTable, BankText: strings.ToUpper(r.Payee) + " 0412"}
 	out.CanCategorize, out.CanSplit, out.CanTransfer = payment(r), payment(r), payment(r)
 	out.Twice, out.Unpaired = r.Mark == transactions.MarkTwice, r.Mark == transactions.MarkUnpaired
 	switch id {
 	case "foods":
 		out.Note, out.Tags = "For the party on Saturday", []string{"party"}
 		out.Usual = &transactions.Usual{Low: money.New(3800, "USD"), High: money.New(5500, "USD"), Count: 12, Total: money.New(51040, "USD")}
+		out.Similar = &transactions.Similar{ByShop: true, Rows: []transactions.Row{
+			{Ref: transactions.Ref{ID: "foods-1"}, Day: e.today.AddDate(0, 0, -7), Payee: r.Payee, Category: "Groceries", CategoryIcon: "groceries", Amount: money.New(-3840, "USD"), Flow: transactions.Out},
+			{Ref: transactions.Ref{ID: "foods-2"}, Day: e.today.AddDate(0, 0, -14), Payee: r.Payee, Category: "Groceries", CategoryIcon: "groceries", Amount: money.New(-5120, "USD"), Flow: transactions.Out},
+			{Ref: transactions.Ref{ID: "foods-3"}, Day: e.today.AddDate(0, 0, -21), Payee: r.Payee, Category: "Groceries", CategoryIcon: "groceries", Amount: money.New(-4485, "USD"), Flow: transactions.Out},
+		}}
 		out.Receipts = []transactions.Receipt{{FileID: "receipt", Name: "Greenleaf receipt.jpg"}}
 	case "boots":
 		back := money.New(3000, "USD")

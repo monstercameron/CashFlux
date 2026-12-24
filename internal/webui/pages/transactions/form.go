@@ -27,15 +27,24 @@ import (
 type entry struct {
 	transactions.Draft
 	tags string
+	// eventName is that of the event to create, while EventID is newEvent.
+	eventName string
 }
+
+// newEvent stands for an event that does not exist yet.
+const newEvent = "new"
 
 func entryOf(draft transactions.Draft) entry {
 	return entry{Draft: draft, tags: strings.Join(draft.Tags, ", ")}
 }
 
-func (e entry) draft() transactions.Draft {
+// draft is what to save. eventID is the id for an event that is new.
+func (e entry) draft(eventID string) transactions.Draft {
 	out := e.Draft
 	out.Tags = tagsIn(e.tags)
+	if e.EventID == newEvent {
+		out.EventID, out.NewEvent = "", &transactions.Choice{ID: eventID, Name: e.eventName}
+	}
 	return out
 }
 
@@ -93,15 +102,16 @@ func (p *ledger) form(ctx context.Context, open transactions.Form, existing bool
 	if !existing {
 		open.ID = kernel.NewID()
 	}
+	eventID := kernel.NewID()
 	o := design.EditorOpts[entry]{
 		Initial: entryOf(open.Draft), Fields: p.fields(ctx, open, existing), Close: p.close,
 		SaveLabel: kit.Msg("web.transactions.add"), Saved: kit.Msg("web.transactions.did.add"),
-		Save: func(ctx context.Context, e entry) (kernel.Receipt, error) { return p.area.Add(ctx, e.draft()) },
+		Save: func(ctx context.Context, e entry) (kernel.Receipt, error) { return p.area.Add(ctx, e.draft(eventID)) },
 	}
 	if existing {
 		save := func(stamp kernel.Stamp) func(context.Context, entry) (kernel.Receipt, error) {
 			return func(ctx context.Context, e entry) (kernel.Receipt, error) {
-				return p.area.Edit(ctx, transactions.Edit{Draft: e.draft(), Stamp: stamp})
+				return p.area.Edit(ctx, transactions.Edit{Draft: e.draft(eventID), Stamp: stamp})
 			}
 		}
 		ref := transactions.Ref{ID: open.ID, Stamp: open.Stamp}
@@ -267,13 +277,15 @@ func (p *ledger) rareFields(m *validate.TypedForm[entry], open transactions.Form
 		out = append(out, design.ListInput(m, widgets.Field{Name: "memberIds", Label: kit.Msg("web.transactions.form.for"), Help: kit.Msg("web.transactions.form.for.help")},
 			func(e entry) []string { return e.MemberIDs }, func(e *entry, v []string) { e.MemberIDs = v }, optionsOf(open.Members)))
 	}
-	if len(open.Events) > 0 {
-		out = append(out, design.ChoiceInput(m, widgets.Field{Name: "eventId", Label: kit.Msg("web.transactions.form.event")},
-			func(e entry) string { return e.EventID }, func(e *entry, v string) { e.EventID = v },
-			append([]kit.Option{{Label: kit.Msg("web.transactions.form.event.none")}}, optionsOf(open.Events)...)))
-	}
-	out = append(out, design.SwitchInput(m, widgets.Field{Name: "leftOut", Label: kit.Msg("web.transactions.do.leave")},
-		func(e entry) bool { return e.LeftOut }, func(e *entry, v bool) { e.LeftOut = v }))
+	events := append([]kit.Option{{Label: kit.Msg("web.transactions.form.event.none")}}, optionsOf(open.Events)...)
+	out = append(out, design.ChoiceInput(m, widgets.Field{Name: "event", Label: kit.Msg("web.transactions.form.event")},
+		func(e entry) string { return e.EventID }, func(e *entry, v string) { e.EventID = v },
+		append(events, kit.Option{Value: newEvent, Label: kit.Msg("web.transactions.form.event.new")})),
+		design.TextInput(m, widgets.Field{Name: "newEvent", Label: kit.Msg("web.transactions.form.event.name"), Help: kit.Msg("web.transactions.form.event.name.help"), Required: true,
+			Hidden: func(t *rx.Track, _ func(string) string) bool { return m.Value(t).EventID != newEvent }},
+			func(e entry) string { return e.eventName }, func(e *entry, v string) { e.eventName = v }),
+		design.SwitchInput(m, widgets.Field{Name: "leftOut", Label: kit.Msg("web.transactions.do.leave")},
+			func(e entry) bool { return e.LeftOut }, func(e *entry, v bool) { e.LeftOut = v }))
 	own := make([]design.CustomField, len(open.Fields))
 	for i, field := range open.Fields {
 		own[i] = design.CustomField{Key: field.Key, Label: field.Label, Kind: string(field.Type), Options: field.Options, Required: field.Required}

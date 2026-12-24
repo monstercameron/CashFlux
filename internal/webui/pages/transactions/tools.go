@@ -67,18 +67,30 @@ func (p *ledger) tools(ctx context.Context, s rx.Getter[sheet]) h.Node {
 			})
 		},
 		p.order,
+		func(ctx context.Context) h.Node { return p.useAllButton(ctx, s) },
 		func(context.Context) h.Node {
 			// It follows the data and not the address, so that a selection comes and goes with its list.
-			return h.Key(func(t *rx.Track) bool { s := s(t); return s.look.layout == listing && s.CanEdit }, func(ctx context.Context, selects bool) h.Node {
-				p.chosen = nil
-				if !selects {
-					return h.Fragment()
+			return h.Key(func(t *rx.Track) layout {
+				s := s(t)
+				if !s.CanEdit {
+					return calendar
 				}
-				p.chosen = design.NewSelection(ctx, func(t *rx.Track) []string { return listed(s(t)) })
-				p.chosen.Says = p.sumOf(ctx, p.chosen)
-				// On a phone the menu of the page has it, so that the search has room. A table always
-				// shows its boxes.
-				return h.If(func(t *rx.Track) bool { return !p.phone(t) && !s(t).look.table() }, p.chosen.Button)
+				return s.look.layout
+			}, func(ctx context.Context, mode layout) h.Node {
+				p.chosen, p.reviewChosen = nil, nil
+				switch mode {
+				case listing:
+					p.chosen = design.NewSelection(ctx, func(t *rx.Track) []string { return listed(s(t)) })
+					p.chosen.Says = p.sumOf(ctx, p.chosen)
+					// On a phone the menu of the page has it, so that the search has room. A table always
+					// shows its boxes.
+					return h.If(func(t *rx.Track) bool { return !p.phone(t) && !s(t).look.table() }, p.chosen.Button)
+				case reviewing:
+					p.reviewChosen = design.NewSelection(ctx, func(t *rx.Track) []string { return reviewShopIDs(s(t)) })
+					p.reviewChosen.Says = p.reviewSumOf(ctx, p.reviewChosen)
+					return h.If(func(t *rx.Track) bool { return !p.phone(t) && !s(t).look.reviewTable() }, p.reviewChosen.Button)
+				}
+				return h.Fragment()
 			})
 		},
 	}})

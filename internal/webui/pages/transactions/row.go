@@ -107,6 +107,7 @@ func (p *ledger) facts(ctx context.Context, s sheet, row transactions.Row) []des
 	}
 	if by != transactions.ByCategory {
 		add(!transfer, func() string { return categoryOf(ctx, row) })
+		out[len(out)-1].Sign = iconOf(row)
 	}
 	if by != transactions.ByAccount && !s.aboutAccount() {
 		add(!transfer, func() string { return row.Account })
@@ -127,6 +128,14 @@ func namesSome(page transactions.Page) bool {
 	return page.Members && slices.ContainsFunc(page.Groups, func(g transactions.Group) bool {
 		return slices.ContainsFunc(g.Rows, func(r transactions.Row) bool { return r.ForOthers })
 	})
+}
+
+// iconOf is the glyph for what categoryOf says, which only a category has.
+func iconOf(row transactions.Row) string {
+	if row.Flow == transactions.Moved {
+		return ""
+	}
+	return row.CategoryIcon
 }
 
 func categoryOf(ctx context.Context, row transactions.Row) string {

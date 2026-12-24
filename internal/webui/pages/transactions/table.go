@@ -99,6 +99,7 @@ func (p *ledger) tableFacts(ctx context.Context, s sheet, row transactions.Row) 
 	out := make([]design.Fact, balanceFact+1)
 	out[dayFact].Text = capital(design.DayAlone(ctx, row.Day, s.Today))
 	out[categoryFact].Text, out[accountFact].Text = categoryOf(ctx, row), row.Account
+	out[categoryFact].Sign = iconOf(row)
 	if s.CanEdit {
 		out[categoryFact].Href = p.refile(row)
 		out[categoryFact].Label = i18n.T(ctx, "web.transactions.refile", i18n.Str("category", out[categoryFact].Text), i18n.Str("payee", titleOf(ctx, row, s.aboutAccount())))

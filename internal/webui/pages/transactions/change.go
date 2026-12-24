@@ -61,8 +61,8 @@ func (p *ledger) changing(ctx context.Context, refs []transactions.Ref) h.Node {
 	// Giving up leaves the selection as it was; saving ends it.
 	changed := rx.New(0)
 	leave := func() {
-		if changed.Peek() > 0 && p.chosen != nil {
-			p.chosen.End()
+		if sel := p.activeSelection(); changed.Peek() > 0 && sel != nil {
+			sel.End()
 		}
 		p.close()
 	}

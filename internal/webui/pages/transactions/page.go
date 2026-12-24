@@ -51,6 +51,8 @@ type ledger struct {
 	pointed *rx.Signal[string]
 	// chosen are the rows a person selected. Each time the list opens it begins with none.
 	chosen *design.Selection
+	// reviewChosen are the shops selected in Review, kept separate from transaction ids.
+	reviewChosen *design.Selection
 }
 
 // sheet is what the kernel returned, with what it was asked for. While another view loads, the page
@@ -97,9 +99,10 @@ func New(area transactions.API, files Receipts, home Home) router.PageFunc {
 						p.open(panel{openVerb, design.OpenNew})
 					}
 				}},
-				Title: kit.Msg("web.transactions.title"),
-				Scope: p.scope,
-				Main:  p.adding(),
+				Title:  kit.Msg("web.transactions.title"),
+				Scope:  p.scope,
+				Second: p.smartImport(ctx),
+				Main:   p.adding(),
 				MainWhen: func(t *rx.Track) bool {
 					s, _ := p.data.Get(t)
 					// On a phone the bar at the bottom has this button.
@@ -113,6 +116,8 @@ func New(area transactions.API, files Receipts, home Home) router.PageFunc {
 							out = append(out, widgets.MenuEntry{ID: "select", Label: kit.Msg("web.select"), OnSelect: func() { p.chosen.Start() }})
 						}
 						out = append(append(out, widgets.MenuEntry{Separator: true}), p.arrangements(false)...)
+					} else if p.phone(t) && s.look.layout == reviewing && s.CanEdit && s.review.Count > 0 {
+						out = append(out, widgets.MenuEntry{ID: "select", Label: kit.Msg("web.select"), OnSelect: func() { p.reviewChosen.Start() }})
 					}
 					return out
 				},
@@ -185,14 +190,32 @@ func (p *ledger) adding() *widgets.Action {
 	return &widgets.Action{ID: "add", Label: kit.Msg("web.transactions.add"), OnClick: func() { p.open(panel{openVerb, design.OpenNew}) }}
 }
 
-// imports lead to the files transactions come from. Imports books nothing twice, shows every line before it
-// is added, and can take a whole file back.
-func (p *ledger) imports(s sheet) []widgets.MenuEntry {
+// smartImport opens the Smart+ statement import drawer, carrying the account when filtered to one.
+func (p *ledger) smartImport(ctx context.Context) *widgets.Action {
+	a := design.SmartWith(ctx, widgets.Action{
+		ID: "import-smart", Label: kit.Msg("web.transactions.importSmart"), Variant: kit.Outline,
+		OnClick: func() { p.rc.Navigate(importHref(p.data.Peek(), true)) },
+	}, "web.smart.import")
+	return &a
+}
+
+func importHref(s sheet, smart bool) string {
 	file := "/documents?open=new"
+	if smart {
+		file += "&smart=yes"
+	}
 	if accounts := s.look.view().AccountIDs; len(accounts) == 1 {
 		file += "&account=" + url.QueryEscape(accounts[0])
 	}
+	return file
+}
+
+// imports lead to the files transactions come from. Imports books nothing twice, shows every line before it
+// is added, and can take a whole file back.
+func (p *ledger) imports(s sheet) []widgets.MenuEntry {
+	smart, file := importHref(s, true), importHref(s, false)
 	return []widgets.MenuEntry{
+		design.SmartEntry(widgets.MenuEntry{ID: "import-smart", Label: kit.Msg("web.transactions.importSmart.menu"), OnSelect: func() { p.rc.Navigate(smart) }}),
 		{ID: "import", Label: kit.Msg("web.transactions.import"), OnSelect: func() { p.rc.Navigate(file) }},
 		{ID: "imports", Label: kit.Msg("web.transactions.imports"), OnSelect: func() { p.rc.Navigate("/documents") }},
 		{Separator: true},

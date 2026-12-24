@@ -26,7 +26,7 @@ func Example() transactions.API {
 	row := func(id string, day int, payee string, amount int64, currency, category, account string, set ...func(*transactions.Row)) transactions.Row {
 		out := transactions.Row{
 			Ref: transactions.Ref{ID: id, Stamp: "1"}, Day: at(day), Payee: payee, Amount: money.New(amount, currency), Flow: transactions.Out,
-			CategoryID: category, Category: exampleCategories[category], AccountID: account, Account: exampleAccounts[account], Waiting: category == "",
+			CategoryID: category, Category: exampleCategories[category], CategoryIcon: exampleIcons[category], AccountID: account, Account: exampleAccounts[account], Waiting: category == "",
 		}
 		if amount > 0 {
 			out.Flow = transactions.In
@@ -68,6 +68,7 @@ func Example() transactions.API {
 
 var (
 	exampleCategories = map[string]string{"groceries": "Groceries", "eating": "Eating out", "home": "Home", "clothes": "Clothes", "travel": "Travel", "fun": "Fun", "income": "Income"}
+	exampleIcons      = map[string]string{"groceries": "groceries", "eating": "eating-out", "home": "home", "clothes": "clothes", "travel": "travel", "fun": "films", "income": "salary"}
 	exampleAccounts   = map[string]string{"card": "Rewards Card", "checking": "Everyday Checking", "savings": "Rainy Day Savings"}
 	exampleMembers    = map[string]string{"maya": "Maya", "theo": "Theo"}
 )

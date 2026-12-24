@@ -112,6 +112,9 @@ func (l look) paged() bool {
 // table reports that the list is a table with headings.
 func (l look) table() bool { return l.wide && l.paged() }
 
+// reviewTable reports that the review is a table with headings.
+func (l look) reviewTable() bool { return l.wide && l.layout == reviewing }
+
 // flat reports that it has no days either: a table, or on a narrow screen a list that somebody sorted.
 func (l look) flat() bool {
 	by, _ := sortIn(l.values())
@@ -141,6 +144,9 @@ func lookAt(rc *router.Context, wide rx.Getter[bool]) rx.Getter[look] {
 		return out
 	}
 }
+
+// days returns the chosen calendar days from the address, normalized and sorted ascending.
+func (l look) days() []time.Time { return parseDays(l.values()[dayKey]) }
 
 func (l look) values() url.Values {
 	words, _ := url.ParseQuery(l.words)
@@ -174,15 +180,15 @@ func (l look) view() transactions.View {
 			out.Review = transactions.TransfersOnly
 		}
 	}
-	if l.flat() {
+	if l.flat() || l.reviewTable() {
 		out.Table = true
 		out.Sort, out.Down = sortIn(words)
 	}
-	out.Day, _ = time.Parse(time.DateOnly, words.Get(dayKey))
+	out.Days = parseDays(words[dayKey])
 	if n, err := strconv.Atoi(words.Get(showKey)); err == nil && n > 0 {
 		out.Limit = n
 	}
-	if l.paged() {
+	if l.paged() || l.reviewTable() {
 		out.Limit = cmp.Or(out.Limit, pageSizes[0])
 		if page, err := strconv.Atoi(words.Get(pageKey)); err == nil && page > 1 {
 			out.Skip = (page - 1) * out.Limit
