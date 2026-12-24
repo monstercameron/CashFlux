@@ -6,12 +6,12 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"time"
 
 	"github.com/monstercameron/CashFlux/internal/accountkind"
 	"github.com/monstercameron/CashFlux/internal/counted"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
-	"github.com/monstercameron/CashFlux/internal/kernelread"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/lookback"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -38,15 +38,11 @@ func (f *facts) worths() (worths, error) {
 	if err != nil {
 		return worths{}, err
 	}
-	transactions, err := kernel.List(f.r, kernel.Transactions)
+	transactions, err := f.transactions()
 	if err != nil {
 		return worths{}, err
 	}
-	settings, err := kernel.Settings(f.r)
-	if err != nil {
-		return worths{}, err
-	}
-	rates := kernelread.Rates(settings)
+	rates := f.rates
 	accounts = slices.DeleteFunc(slices.Clone(accounts), func(a domain.Account) bool { return !accountkind.Counts(a) })
 	balances, err := ledger.BalancesThrough(accounts, transactions, f.today)
 	if err != nil {
@@ -164,13 +160,32 @@ type flow struct {
 	count int
 }
 
-// counting returns the transactions with what they count for, and whom each of their lines belongs
-// to: the ids of people in the household, and "" for nobody.
-func (f *facts) counting() (*lookback.Book, lookback.By, error) {
-	if f.book == nil {
-		var err error
-		if f.book, err = kernelread.Lookback(f.r, f.today, lookback.Asked{}); err != nil {
+// countingIn returns the transactions covering [from, to] (or all when either is zero) with what
+// they count for, and whom each of their lines belongs to: the ids of people in the household, and
+// "" for nobody.
+func (f *facts) countingIn(from, to time.Time) (*lookback.Book, lookback.By, error) {
+	unbounded := from.IsZero() || to.IsZero()
+	covered := f.book != nil && (f.bookFrom.IsZero() || (!unbounded && !from.Before(f.bookFrom) && !to.After(f.bookTo)))
+	if !covered {
+		transactions, err := f.transactions()
+		if err != nil {
 			return nil, nil, err
+		}
+		links, err := f.txnLinks()
+		if err != nil {
+			return nil, nil, err
+		}
+		asked := lookback.Asked{From: from, To: to}
+		if unbounded {
+			asked = lookback.Asked{}
+		}
+		if f.book, err = lookback.New(transactions, links, f.rates, f.today, asked); err != nil {
+			return nil, nil, err
+		}
+		if unbounded {
+			f.bookFrom, f.bookTo = time.Time{}, time.Time{}
+		} else {
+			f.bookFrom, f.bookTo = from, to
 		}
 	}
 	people := lookback.ByPerson(nil)
@@ -187,7 +202,20 @@ func (f *facts) counting() (*lookback.Book, lookback.By, error) {
 
 // flows returns one result for each period. The figures are those of the reports.
 func (f *facts) flows(periods ...lookback.Period) ([]flows, error) {
-	book, by, err := f.counting()
+	var minFrom, maxTo time.Time
+	for i, period := range periods {
+		if period.From.IsZero() || period.To.IsZero() {
+			minFrom, maxTo = time.Time{}, time.Time{}
+			break
+		}
+		if i == 0 || period.From.Before(minFrom) {
+			minFrom = period.From
+		}
+		if i == 0 || period.To.After(maxTo) {
+			maxTo = period.To
+		}
+	}
+	book, by, err := f.countingIn(minFrom, maxTo)
 	if err != nil {
 		return nil, err
 	}

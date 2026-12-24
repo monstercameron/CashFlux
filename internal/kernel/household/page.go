@@ -115,7 +115,7 @@ func (f *facts) details(m domain.Member) (PersonDetails, error) {
 	if err != nil {
 		return PersonDetails{}, err
 	}
-	transactions, err := kernel.List(f.r, kernel.Transactions)
+	transactions, err := f.transactions()
 	if err != nil {
 		return PersonDetails{}, err
 	}
@@ -131,7 +131,7 @@ func (f *facts) details(m domain.Member) (PersonDetails, error) {
 	if out.Standing, out.Open, err = f.standing(out.Debts, m.ID); err != nil {
 		return PersonDetails{}, err
 	}
-	theirs, err := f.theirs(m.ID)
+	theirs, err := f.theirsFor(m.ID, false)
 	if err != nil {
 		return PersonDetails{}, err
 	}

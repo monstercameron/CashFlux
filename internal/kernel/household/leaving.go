@@ -27,7 +27,9 @@ type theirs struct {
 	members []domain.Member
 }
 
-func (f *facts) theirs(personID string) (theirs, error) {
+func (f *facts) theirs(personID string) (theirs, error) { return f.theirsFor(personID, true) }
+
+func (f *facts) theirsFor(personID string, keepTxns bool) (theirs, error) {
 	out := theirs{personID: personID}
 	for _, load := range []func() error{
 		those(f.r, kernel.Accounts, &out.accounts, func(a domain.Account) bool {
@@ -40,9 +42,18 @@ func (f *facts) theirs(personID string) (theirs, error) {
 			return g.OwnerID == personID || pledged ||
 				slices.ContainsFunc(g.Contributions, func(c domain.GoalContribution) bool { return c.MemberID == personID })
 		}),
-		those(f.r, kernel.Transactions, &out.transactions, func(t domain.Transaction) bool {
-			return t.HasOwner(personID) || slices.ContainsFunc(t.Splits, func(s domain.CategorySplit) bool { return s.MemberID == personID })
-		}),
+		func() error {
+			transactions, err := f.transactions()
+			if err != nil || !keepTxns {
+				return err
+			}
+			for i := range transactions {
+				if transactions[i].HasOwner(personID) || slices.ContainsFunc(transactions[i].Splits, func(s domain.CategorySplit) bool { return s.MemberID == personID }) {
+					out.transactions = append(out.transactions, transactions[i])
+				}
+			}
+			return nil
+		},
 		those(f.r, kernel.Tasks, &out.tasks, func(t domain.Task) bool { return t.MemberID == personID }),
 		those(f.r, kernel.Rules, &out.rules, func(r rules.Rule) bool { return r.SetMemberID == personID }),
 		those(f.r, kernel.Documents, &out.documents, func(d domain.Document) bool { return d.MemberID == personID }),
@@ -60,8 +71,15 @@ func (f *facts) theirs(personID string) (theirs, error) {
 func those[T any](r kernel.Reader, from kernel.Collection[T], into *[]T, match func(T) bool) func() error {
 	return func() error {
 		all, err := kernel.List(r, from)
-		*into = slices.DeleteFunc(slices.Clone(all), func(v T) bool { return !match(v) })
-		return err
+		if err != nil {
+			return err
+		}
+		for i := range all {
+			if match(all[i]) {
+				*into = append(*into, all[i])
+			}
+		}
+		return nil
 	}
 }
 

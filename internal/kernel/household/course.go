@@ -15,7 +15,7 @@ import (
 // course adds up what came in and went out day by day, by the rule of flows, so that its last day has
 // the figures of the whole period. It is nil when nothing did either.
 func (f *facts) course(period lookback.Period) (*Course, error) {
-	book, by, err := f.counting()
+	book, by, err := f.countingIn(period.From, period.To)
 	if err != nil {
 		return nil, err
 	}
