@@ -245,3 +245,23 @@ func TestGoalsListCountsMoneySetAside(t *testing.T) {
 		}
 	}
 }
+
+func TestGoalsListWorksOutDebtGoalFromLoan(t *testing.T) {
+	h := household(t)
+	kerneltest.Seed(t, h.Fixture, kernel.Accounts, domain.Account{
+		ID: "car", Name: "Car loan", Class: domain.ClassLiability, Type: domain.TypeLoan,
+		Currency: "USD", LiabilitySign: domain.LiabilityNegativeOwed, OpeningBalance: usd(-1_000_00),
+		InterestRateAPR: domain.APR(6), BalanceAsOf: day(time.March, 1),
+	})
+	kerneltest.Seed(t, h.Fixture, kernel.Transactions, domain.Transaction{
+		ID: "pay-car", AccountID: "car", Date: day(time.March, 10), Amount: usd(250_00),
+	})
+	kerneltest.Seed(t, h.Fixture, kernel.Goals, domain.Goal{
+		ID: "payoff", Name: "Pay off car", AccountID: "car",
+		TargetAmount: usd(1_000_00), CurrentAmount: usd(10_00), CreatedAt: day(time.March, 1),
+	})
+	got := text(h.show(t, list(studio.List{Of: studio.Goals})))
+	if !strings.Contains(got, "Pay off car 250.00 of 1000.00 25%") {
+		t.Errorf("goals list = %q, want Pay off car 250.00 of 1000.00 25%%", got)
+	}
+}

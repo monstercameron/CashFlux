@@ -140,3 +140,34 @@ func TestFiguresLeaveOutPlannedTransfers(t *testing.T) {
 		t.Errorf("7.00 is planned, but %v of %v left", left, before)
 	}
 }
+
+// A goal that pays off a loan shows what was paid off on the loan, and the two count as one place (#734).
+func TestFiguresWorkOutDebtGoalFromTheLoan(t *testing.T) {
+	f := seeded(t)
+	kerneltest.Seed(t, f, kernel.Accounts, domain.Account{
+		ID: "car", Name: "Car loan", Class: domain.ClassLiability, Type: domain.TypeLoan,
+		Currency: "EUR", LiabilitySign: domain.LiabilityNegativeOwed, OpeningBalance: money.New(-100_000, "EUR"),
+		InterestRateAPR: domain.APR(6), BalanceAsOf: day(1),
+	})
+	kerneltest.Seed(t, f, kernel.Transactions, domain.Transaction{
+		ID: "pay-car", AccountID: "car", Date: day(10), Amount: money.New(25_000, "EUR"),
+	})
+	kerneltest.Seed(t, f, kernel.Goals, domain.Goal{
+		ID: "payoff", Name: "Pay off car", AccountID: "car",
+		TargetAmount: money.New(100_000, "EUR"), CurrentAmount: money.New(1_000, "EUR"),
+		CreatedAt: day(1),
+	})
+	h := read(t, f, func(r kernel.Reader) (*figures.Household, error) {
+		return kernelread.Figures(r, figures.MonthOf(kerneltest.Now), "")
+	})
+	if saved, err := h.Value("goal_pay_off_car_saved"); err != nil || saved.String() != "250" {
+		t.Errorf("goal_pay_off_car_saved = %v, %v; want 250", saved, err)
+	}
+	if rem, err := h.Value("goal_pay_off_car_remaining"); err != nil || rem.String() != "750" {
+		t.Errorf("goal_pay_off_car_remaining = %v, %v; want 750", rem, err)
+	}
+	// seeded(t) has 2 asset accounts (euro, dollar) + 1 loan with its payoff goal = 3 destinations (not 4).
+	if count, err := h.Value("alloc_destination_count"); err != nil || count.String() != "3" {
+		t.Errorf("alloc_destination_count = %v, %v; want 3", count, err)
+	}
+}

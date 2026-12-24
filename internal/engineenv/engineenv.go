@@ -41,6 +41,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/emergencyfund"
 	"github.com/monstercameron/CashFlux/internal/formula"
+	"github.com/monstercameron/CashFlux/internal/goalplan"
 	"github.com/monstercameron/CashFlux/internal/goals"
 	"github.com/monstercameron/CashFlux/internal/idlecash"
 	"github.com/monstercameron/CashFlux/internal/ledger"
@@ -1138,22 +1139,31 @@ func addAllocVars(out map[string]float64, d Data, major func(int64) float64) {
 			reservedPct = 100
 		}
 	}
-	// Eligible destinations: non-archived asset accounts + interest-bearing liabilities +
-	// non-archived goals — the same universe the allocate ranker draws from.
+	// Eligible destinations: non-archived asset accounts + interest-bearing liabilities (or ones a
+	// goal pays off) + non-archived goals that do not pay off a debt — matching allocation.
 	destinations := 0
+	debtWithGoal := map[string]bool{}
+	goalCount := 0
+	for _, g := range d.Goals {
+		if debt, pays := goalplan.DebtOf(g, d.Accounts); pays {
+			debtWithGoal[debt.ID] = true
+			continue
+		}
+		goalCount++
+	}
 	for _, a := range d.Accounts {
 		if a.Archived {
 			continue
 		}
 		if a.Class == domain.ClassLiability {
-			if r, ok := a.RateAPR(); ok && r > 0 {
+			if r, ok := a.RateAPR(); (ok && r > 0) || debtWithGoal[a.ID] {
 				destinations++
 			}
 			continue
 		}
 		destinations++
 	}
-	destinations += len(d.Goals)
+	destinations += goalCount
 
 	out["alloc_amount"] = amount
 	out["alloc_reserve"] = reserve
