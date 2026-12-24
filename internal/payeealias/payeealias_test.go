@@ -3,6 +3,8 @@
 package payeealias
 
 import (
+	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -98,5 +100,55 @@ func TestNilResolver(t *testing.T) {
 	}
 	if r.HasLearned("x") {
 		t.Error("nil resolver HasLearned should be false")
+	}
+}
+
+func TestTidyParityWithRegex(t *testing.T) {
+	refTrailing := regexp.MustCompile(`(?i)[\s#*]+[A-Z0-9()-]*\d[A-Z0-9()-]*$`)
+	refSpace := regexp.MustCompile(`\s+`)
+	refTitle := func(s string) string {
+		words := strings.Fields(s)
+		for i, w := range words {
+			if knownAcronyms[strings.ToUpper(w)] {
+				words[i] = strings.ToUpper(w)
+				continue
+			}
+			lower := strings.ToLower(w)
+			r := []rune(lower)
+			r[0] = []rune(strings.ToUpper(string(r[0])))[0]
+			words[i] = string(r)
+		}
+		return strings.Join(words, " ")
+	}
+	refTidy := func(s string) string {
+		s = strings.TrimSpace(s)
+		if s == "" {
+			return ""
+		}
+		stripped := s
+		for i := 0; i < 4; i++ {
+			next := strings.TrimSpace(refTrailing.ReplaceAllString(stripped, ""))
+			if next == "" || next == stripped {
+				break
+			}
+			stripped = next
+		}
+		if stripped == "" {
+			stripped = s
+		}
+		stripped = refSpace.ReplaceAllString(stripped, " ")
+		return refTitle(stripped)
+	}
+	samples := []string{
+		"", "   ", "998812", "STORE 1234", "STORE *#1234", "STORE 855-431-0459",
+		"STORE (855)431-0459", "STORE A1 B2 C3 D4 E5", "AMC llc bbq 0012",
+		"CO us tv", "BIG\t\n  MART   0012", "CAFÉ   BLANC 0042",
+		"NO DIGITS HERE", "123", "SHOP #", "SHOP *", "SHOP *ABC", "SHOP *A1B",
+		"A\u00a0B  01", "ÉCOLE 99", "  FOO\r\nBAR  99  88  ",
+	}
+	for _, s := range samples {
+		if got, want := tidy(s), refTidy(s); got != want {
+			t.Errorf("tidy(%q) = %q, want %q", s, got, want)
+		}
 	}
 }

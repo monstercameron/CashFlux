@@ -234,13 +234,13 @@ const dearerMonths = 12
 // risen returns by how many percent the last price change raised a charge, by name, while that is less
 // than dearerMonths ago. What was entered for a later day has not been charged yet.
 func (b records) risen() (map[string]int, error) {
-	var rated []domain.Transaction
+	rated := make([]domain.Transaction, 0, len(b.Transactions)/2)
 	for _, t := range b.Transactions {
 		value, err := b.Value(t.Amount)
 		if err != nil {
 			return nil, err
 		}
-		if value != nil && !dateutil.CalendarDayUTC(t.Date).After(b.Today) {
+		if value != nil && t.IsExpense() && !dateutil.CalendarDayUTC(t.Date).After(b.Today) {
 			rated = append(rated, t)
 		}
 	}

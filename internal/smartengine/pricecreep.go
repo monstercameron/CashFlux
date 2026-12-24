@@ -64,6 +64,42 @@ type Creep struct {
 // detection lives in one place. Findings are sorted by recurring id for a stable
 // order.
 func DetectCreep(in Input) []Creep {
+	if len(in.Recurring) == 0 {
+		return nil
+	}
+	type creepTxn struct {
+		txn    domain.Transaction
+		absAmt int64
+		posted bool
+		linked string
+		isLink bool
+	}
+	hasNow := !in.Now.IsZero()
+	var today time.Time
+	if hasNow {
+		today = dateutil.CalendarDayUTC(in.Now)
+	}
+	expenses := make([]creepTxn, 0, len(in.Transactions)/2)
+	byCategory := map[string][]int{}
+	for _, t := range in.Transactions {
+		if t.IsTransfer() || !t.Amount.IsNegative() {
+			continue
+		}
+		posted := !hasNow || !dateutil.CalendarDayUTC(t.Date).After(today)
+		linked, isLink := linkedItem(t)
+		idx := len(expenses)
+		expenses = append(expenses, creepTxn{
+			txn:    t,
+			absAmt: abs64(t.Amount.Amount),
+			posted: posted,
+			linked: linked,
+			isLink: isLink,
+		})
+		if posted && t.CategoryID != "" {
+			byCategory[t.CategoryID] = append(byCategory[t.CategoryID], idx)
+		}
+	}
+
 	var out []Creep
 	for _, r := range in.Recurring {
 		if !r.Amount.IsNegative() {
@@ -81,26 +117,94 @@ func DetectCreep(in Input) []Creep {
 		if threshold <= expected {
 			threshold = expected + 1
 		}
-		// Walk completed cycles most-recent-first: cycle k spans [bounds[k], bounds[k-1]).
-		consecutive, known := 0, oldPricePayees(in, r, expected, threshold)
-		var newest int64
-		for k := 1; k < len(bounds); k++ {
-			actual, has := matchedInWindow(in, r, known, bounds[k], bounds[k-1])
-			if !has {
+		var known map[string]bool
+		if catIdxs := byCategory[r.CategoryID]; r.CategoryID != "" && len(catIdxs) > 0 {
+			for _, idx := range catIdxs {
+				ct := &expenses[idx]
+				if ct.isLink && ct.linked != r.ID {
+					continue
+				}
+				if base, ok := in.inBase(ct.absAmt, ct.txn.Amount.Currency); ok && base <= threshold && expected-base <= threshold-expected {
+					if key := payeebase.Key(ct.txn); key != "" {
+						if known == nil {
+							known = map[string]bool{}
+						}
+						known[key] = true
+					}
+				}
+			}
+		}
+
+		// Bucket matching charges across all lookback cycles in a single pass.
+		numCycles := len(bounds) - 1
+		oldest, newest := bounds[numCycles], bounds[0]
+		best := make([]int64, numCycles)
+		bestDist := make([]int64, numCycles)
+		bestByLabel := make([]bool, numCycles)
+		for i := range bestDist {
+			bestDist[i] = -1
+		}
+		for i := range expenses {
+			ct := &expenses[i]
+			t := ct.txn
+			if t.Date.Before(oldest) || !t.Date.Before(newest) {
+				continue
+			}
+			if ct.isLink && ct.linked != r.ID {
+				continue // it paid another bill
+			}
+			// Find cycle k in [1, numCycles] where bounds[k] <= t.Date < bounds[k-1].
+			k := 0
+			for c := 1; c <= numCycles; c++ {
+				if !t.Date.Before(bounds[c]) {
+					k = c
+					break
+				}
+			}
+			if k == 0 {
+				continue
+			}
+			byLabel := ct.isLink || textutil.Names(txnLabel(t), r.Label)
+			if !byLabel && (t.CategoryID != r.CategoryID || !known[payeebase.Key(t)]) {
+				continue
+			}
+			base, ok := in.inBase(ct.absAmt, t.Amount.Currency)
+			if !ok {
+				continue
+			}
+			dist := base - expected
+			if dist < 0 {
+				dist = -dist
+			}
+			slot := k - 1
+			switch {
+			case bestDist[slot] < 0,
+				byLabel && !bestByLabel[slot],
+				byLabel == bestByLabel[slot] && dist < bestDist[slot]:
+				best[slot], bestDist[slot], bestByLabel[slot] = base, dist, byLabel
+			}
+		}
+
+		// Walk completed cycles most-recent-first.
+		consecutive := 0
+		var newestAmt int64
+		for slot := 0; slot < numCycles; slot++ {
+			if bestDist[slot] < 0 {
 				break // a cycle with no matched charge breaks the streak
 			}
+			actual := best[slot]
 			if actual <= threshold || actual > expected*priceCreepMaxRatio {
 				break // on-price, or implausibly high (a mis-match, not a creep)
 			}
 			if consecutive == 0 {
-				newest = actual
+				newestAmt = actual
 			}
 			consecutive++
 		}
 		if consecutive >= priceCreepCycles {
 			out = append(out, Creep{
 				Currency: in.Base, RecurringID: r.ID, Label: r.Label, ExpectedMinor: expected,
-				NewMinor: newest, Cycles: consecutive, CategoryID: r.CategoryID,
+				NewMinor: newestAmt, Cycles: consecutive, CategoryID: r.CategoryID,
 			})
 		}
 	}
@@ -115,15 +219,37 @@ func CreepInOwnCurrency(in Input) []Creep {
 	for _, r := range in.Recurring {
 		byCurrency[r.Amount.Currency] = append(byCurrency[r.Amount.Currency], r)
 	}
+	if len(byCurrency) == 0 {
+		return nil
+	}
+	// Only negative non-transfer transactions affect DetectCreep.
+	expenses := make([]domain.Transaction, 0, len(in.Transactions)/2)
+	for _, t := range in.Transactions {
+		if !t.IsTransfer() && t.Amount.IsNegative() {
+			expenses = append(expenses, t)
+		}
+	}
 	var out []Creep
 	for _, code := range slices.Sorted(maps.Keys(byCurrency)) {
 		own := in
 		own.Base, own.Recurring, own.Transactions = code, byCurrency[code], nil
-		for _, t := range in.Transactions {
-			if t.Amount.Currency == code {
-				own.Transactions = append(own.Transactions, t)
-			} else if _, err := currency.ConvertBetween(t.Amount.Amount, t.Amount.Currency, code, in.Rates); err == nil {
-				own.Transactions = append(own.Transactions, t)
+		allSame := true
+		for _, t := range expenses {
+			if t.Amount.Currency != code {
+				allSame = false
+				break
+			}
+		}
+		if allSame {
+			own.Transactions = expenses
+		} else {
+			own.Transactions = make([]domain.Transaction, 0, len(expenses))
+			for _, t := range expenses {
+				if t.Amount.Currency == code {
+					own.Transactions = append(own.Transactions, t)
+				} else if _, err := currency.ConvertBetween(t.Amount.Amount, t.Amount.Currency, code, in.Rates); err == nil {
+					own.Transactions = append(own.Transactions, t)
+				}
 			}
 		}
 		out = append(out, DetectCreep(own)...)

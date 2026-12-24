@@ -24,42 +24,76 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 )
 
-// stripTrailingRef strips trailing processor reference noise matching
-// `(?i)[\s#*]+[A-Z0-9()-]*\d[A-Z0-9()-]*$` without regex backtracking: a run of
-// store numbers, auth codes, hashes, or a customer-service phone number at the
-// end of a merchant string, optionally introduced by '#', '*', or ASCII whitespace.
-func stripTrailingRef(s string) string {
+func isASCIISpace(b byte) bool {
+	return b == ' ' || b == '\t' || b == '\n' || b == '\f' || b == '\r'
+}
+
+func isRefSep(b byte) bool {
+	return isASCIISpace(b) || b == '#' || b == '*'
+}
+
+func isRefChar(b byte) bool {
+	return (b >= 'A' && b <= 'Z') || (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9') || b == '(' || b == ')' || b == '-'
+}
+
+// stripTrailingRef trims one trailing match of (?i)[\s#*]+[A-Z0-9()-]*\d[A-Z0-9()-]*$.
+// The separator and token character classes are disjoint, so scanning from the end finds the exact
+// same leftmost match as the regexp with no allocation.
+func stripTrailingRef(s string) (string, bool) {
 	i := len(s)
 	hasDigit := false
-	for i > 0 {
-		c := s[i-1]
-		switch {
-		case c >= '0' && c <= '9':
+	for i > 0 && isRefChar(s[i-1]) {
+		i--
+		if s[i] >= '0' && s[i] <= '9' {
 			hasDigit = true
-			i--
-		case (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '(' || c == ')' || c == '-':
-			i--
-		default:
-			goto sep
 		}
 	}
-sep:
 	if !hasDigit {
-		return s
+		return s, false
 	}
-	j := i
-	for j > 0 {
-		c := s[j-1]
-		if c == ' ' || c == '\t' || c == '\n' || c == '\f' || c == '\r' || c == '#' || c == '*' {
-			j--
-			continue
+	sepEnd := i
+	for i > 0 && isRefSep(s[i-1]) {
+		i--
+	}
+	if i == sepEnd {
+		return s, false
+	}
+	return s[:i], true
+}
+
+// collapseASCIISpace collapses runs of ASCII whitespace (\t\n\f\r ) to a single space.
+func collapseASCIISpace(s string) string {
+	need := false
+	prevSpace := false
+	for i := 0; i < len(s); i++ {
+		if isASCIISpace(s[i]) {
+			if s[i] != ' ' || prevSpace {
+				need = true
+				break
+			}
+			prevSpace = true
+		} else {
+			prevSpace = false
 		}
-		break
 	}
-	if j == i {
+	if !need {
 		return s
 	}
-	return s[:j]
+	var b strings.Builder
+	b.Grow(len(s))
+	prevSpace = false
+	for i := 0; i < len(s); i++ {
+		if isASCIISpace(s[i]) {
+			if !prevSpace {
+				b.WriteByte(' ')
+				prevSpace = true
+			}
+		} else {
+			b.WriteByte(s[i])
+			prevSpace = false
+		}
+	}
+	return b.String()
 }
 
 // prefixRule strips a known processor prefix and optionally forces a canonical
@@ -153,7 +187,11 @@ func tidy(s string) string {
 	// a name that is entirely reference noise keeps its last token.
 	stripped := s
 	for range 4 {
-		next := strings.TrimSpace(stripTrailingRef(stripped))
+		cut, ok := stripTrailingRef(stripped)
+		if !ok {
+			break
+		}
+		next := strings.TrimSpace(cut)
 		if next == "" || next == stripped {
 			break
 		}
@@ -162,6 +200,7 @@ func tidy(s string) string {
 	if stripped == "" {
 		stripped = s
 	}
+	stripped = collapseASCIISpace(stripped)
 	return titleCase(stripped)
 }
 
@@ -173,9 +212,79 @@ var knownAcronyms = map[string]bool{
 	"US": false, "PC": true, "AMC": true, "IHOP": true, "KFC": true,
 }
 
+func isASCII(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 0x80 {
+			return false
+		}
+	}
+	return true
+}
+
+func isKnownAcronymASCII(w string) bool {
+	if len(w) < 2 || len(w) > 4 {
+		return false
+	}
+	var buf [4]byte
+	for i := 0; i < len(w); i++ {
+		c := w[i]
+		if c >= 'a' && c <= 'z' {
+			c -= 'a' - 'A'
+		}
+		buf[i] = c
+	}
+	return knownAcronyms[string(buf[:len(w)])]
+}
+
 // titleCase upper-cases the first letter of each word and lower-cases the rest,
 // so "JOES PIZZA" → "Joes Pizza". Words in knownAcronyms are preserved uppercase.
 func titleCase(s string) string {
+	if isASCII(s) {
+		var b strings.Builder
+		b.Grow(len(s))
+		i := 0
+		firstWord := true
+		for i < len(s) {
+			for i < len(s) && isASCIISpace(s[i]) {
+				i++
+			}
+			if i >= len(s) {
+				break
+			}
+			start := i
+			for i < len(s) && !isASCIISpace(s[i]) {
+				i++
+			}
+			w := s[start:i]
+			if !firstWord {
+				b.WriteByte(' ')
+			}
+			firstWord = false
+			if isKnownAcronymASCII(w) {
+				for j := 0; j < len(w); j++ {
+					c := w[j]
+					if c >= 'a' && c <= 'z' {
+						c -= 'a' - 'A'
+					}
+					b.WriteByte(c)
+				}
+				continue
+			}
+			c0 := w[0]
+			if c0 >= 'a' && c0 <= 'z' {
+				c0 -= 'a' - 'A'
+			}
+			b.WriteByte(c0)
+			for j := 1; j < len(w); j++ {
+				c := w[j]
+				if c >= 'A' && c <= 'Z' {
+					c += 'a' - 'A'
+				}
+				b.WriteByte(c)
+			}
+		}
+		return b.String()
+	}
 	words := strings.Fields(s)
 	for i, w := range words {
 		if knownAcronyms[strings.ToUpper(w)] {

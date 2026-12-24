@@ -46,6 +46,8 @@ type Book struct {
 	behind map[string]bills.Bill
 	// ahead remembers Ahead by its last day, because every forecast starts with it.
 	ahead map[time.Time][]Due
+	// future holds indices into Transactions dated after Today.
+	future []int
 }
 
 // Read loads the book. now is the kernel's clock.
@@ -80,6 +82,9 @@ func Read(r kernel.Reader, now time.Time) (Book, error) {
 	}
 	for i := range b.Transactions {
 		b.payments[b.Transactions[i].ID] = i
+		if dateutil.CalendarDayUTC(b.Transactions[i].Date).After(b.Today) {
+			b.future = append(b.future, i)
+		}
 	}
 	return b, nil
 }
@@ -349,6 +354,25 @@ func (b Book) Ahead(to time.Time) ([]Due, error) {
 	if known, ok := b.ahead[to]; ok {
 		return known, nil
 	}
+	if !to.Before(b.Today) {
+		var bestKey time.Time
+		var best []Due
+		for k, list := range b.ahead {
+			if !to.After(k) && (bestKey.IsZero() || k.Before(bestKey)) {
+				bestKey, best = k, list
+			}
+		}
+		if !bestKey.IsZero() {
+			out := make([]Due, 0, len(best))
+			for _, d := range best {
+				if !d.Day.After(to) {
+					out = append(out, d)
+				}
+			}
+			b.ahead[to] = out
+			return out, nil
+		}
+	}
 	open, err := bills.Outstanding(b.Accounts, b.Items, b.Settled, b.Today, to)
 	if err != nil {
 		return nil, err
@@ -401,7 +425,8 @@ func (b Book) staysCash(d Due) bool {
 		return false
 	}
 	t := b.Transactions[idx]
-	return b.cash[t.AccountID] && b.cash[t.TransferAccountID] && slices.ContainsFunc(b.Transactions, func(other domain.Transaction) bool {
+	return b.cash[t.AccountID] && b.cash[t.TransferAccountID] && slices.ContainsFunc(b.future, func(i int) bool {
+		other := b.Transactions[i]
 		return other.AccountID == t.TransferAccountID && other.TransferAccountID == t.AccountID && other.TransferGroupID == t.TransferGroupID &&
 			other.Amount.IsNegative() != t.Amount.IsNegative() && dateutil.CalendarDayUTC(other.Date).Equal(d.Day)
 	})
@@ -435,9 +460,12 @@ func (b Book) Incomes(to time.Time) ([]Due, error) {
 
 // entered lists the transactions that are entered for a day after today, up to a day.
 func (b Book) entered(to time.Time) ([]Due, error) {
+	if len(b.future) == 0 {
+		return nil, nil
+	}
 	var out []Due
-	for i := range b.Transactions {
-		t := &b.Transactions[i]
+	for _, idx := range b.future {
+		t := &b.Transactions[idx]
 		if _, known := b.accounts[t.AccountID]; !known || t.Amount.IsZero() {
 			continue
 		}
