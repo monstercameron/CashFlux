@@ -301,6 +301,102 @@ func (e *Engine) EnqueueSnapshot(changeID string, snapshotJSON []byte) error {
 	return nil
 }
 
+// moveUnsent prepares outbox entries for batches under opMu and hands them to commit so the
+// outbox and the caller's unsent record update together in one transaction.
+func (e *Engine) moveUnsent(
+	batches []UnsentBatch,
+	household func() ([]byte, error),
+	commit func(entries []OutboxEntry, moved map[string]bool, forOthers func([]store.RecordChange) []store.RecordChange) (pending int, applied bool, err error),
+) error {
+	if len(batches) == 0 {
+		return nil
+	}
+	e.opMu.Lock()
+	defer e.opMu.Unlock()
+
+	cursor, err := e.state.LoadCursor(e.cfg.Scope)
+	if err != nil {
+		return e.recordStateReadFailure(err)
+	}
+	var needUnits, needWhole bool
+	for _, b := range batches {
+		if b.Whole {
+			needWhole = true
+		} else {
+			needUnits = true
+		}
+	}
+	var units currency.Units
+	if needUnits {
+		units, err = e.local.Units()
+		if err != nil {
+			return e.recordStateReadFailure(err)
+		}
+	}
+	var snapshotJSON []byte
+	if needWhole {
+		snapshotJSON, err = household()
+		if err != nil {
+			return err
+		}
+		if len(snapshotJSON) == 0 || !json.Valid(snapshotJSON) {
+			return errors.New("syncengine: snapshot JSON is invalid")
+		}
+	}
+	now := e.cfg.Now()
+	entries := make([]OutboxEntry, 0, len(batches))
+	moved := make(map[string]bool, len(batches))
+	for _, b := range batches {
+		moved[b.ID] = true
+		if b.Whole {
+			entries = append(entries, OutboxEntry{
+				ChangeID:     b.ID,
+				ServerID:     e.cfg.Scope.ServerID,
+				AccountID:    e.cfg.Scope.AccountID,
+				WorkspaceID:  e.cfg.Scope.WorkspaceID,
+				DeviceID:     e.cfg.DeviceID,
+				BaseSeq:      cursor.AppliedSeq,
+				Kind:         BatchKindSnapshot,
+				SnapshotJSON: append(json.RawMessage(nil), snapshotJSON...),
+				Version:      BatchFormatVersion,
+				QueuedAt:     now,
+			})
+			continue
+		}
+		changes := b.Changes
+		if e.cfg.ForOthers != nil {
+			changes = e.cfg.ForOthers(changes)
+		}
+		changes = store.CoalesceChanges(changes)
+		if len(changes) == 0 {
+			continue
+		}
+		entries = append(entries, OutboxEntry{
+			ChangeID:    b.ID,
+			ServerID:    e.cfg.Scope.ServerID,
+			AccountID:   e.cfg.Scope.AccountID,
+			WorkspaceID: e.cfg.Scope.WorkspaceID,
+			DeviceID:    e.cfg.DeviceID,
+			BaseSeq:     cursor.AppliedSeq,
+			Kind:        BatchKindRecords,
+			Changes:     changes,
+			TwoDecimals: units,
+			Version:     BatchFormatVersion,
+			QueuedAt:    now,
+		})
+	}
+	pending, applied, err := commit(entries, moved, e.cfg.ForOthers)
+	if err != nil {
+		return err
+	}
+	if applied {
+		cur := e.Status()
+		cur.Pending = pending
+		e.setStatus(cur, true)
+	}
+	return nil
+}
+
 // NotifyOffline marks the device offline without clobbering attention states
 // (conflict, locked, rebind, needs-data-protection, identity-unknown).
 func (e *Engine) NotifyOffline() {

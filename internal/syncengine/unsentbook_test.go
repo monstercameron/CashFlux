@@ -163,3 +163,61 @@ func TestOnlyAHouseholdWithAnOwnerHasAnEntry(t *testing.T) {
 		}
 	}
 }
+
+func TestMoveOutboxMovesAllBatchesAtomically(t *testing.T) {
+	p := &page{}
+	b := p.book()
+	e, state := bookEngine(t)
+	var calls int
+	var failNext bool
+	b.MoveOutbox = func(scope conflictcheckpoint.Scope, entries []OutboxEntry, moved map[string]bool, forOthers func([]store.RecordChange) []store.RecordChange) (int, string, bool, error) {
+		calls++
+		if failNext {
+			return 0, "", false, errors.New("crash")
+		}
+		now := ReadUnsent(p.text)
+		present := map[string]bool{}
+		for _, batch := range now.Batches {
+			if moved[batch.ID] {
+				present[batch.ID] = true
+			}
+		}
+		if len(present) == 0 {
+			return 0, p.text, false, nil
+		}
+		outbox, err := state.LoadOutbox()
+		if err != nil {
+			return 0, "", false, err
+		}
+		for _, entry := range entries {
+			if present[entry.ChangeID] {
+				outbox = EnqueueOutbox(outbox, entry)
+			}
+		}
+		if err := state.SaveOutbox(outbox); err != nil {
+			return 0, "", false, err
+		}
+		p.text = now.Without(present).String()
+		return len(OutboxForScope(outbox, scope)), p.text, true, nil
+	}
+
+	p.add(b, []store.RecordChange{edit("a", 1)}, false)
+	p.add(b, []store.RecordChange{edit("b", 2)}, false)
+
+	failNext = true
+	if err := b.Move(e, bookScope); err == nil {
+		t.Fatal("expected error when MoveOutbox failed")
+	}
+	if !b.Waits(bookScope) || len(waitingIDs(t, state)) != 0 {
+		t.Fatalf("failed atomic move changed state: text=%q outbox=%v", p.text, waitingIDs(t, state))
+	}
+
+	failNext = false
+	calls = 0
+	if err := b.Move(e, bookScope); err != nil {
+		t.Fatalf("Move: %v", err)
+	}
+	if calls != 1 || b.Waits(bookScope) || len(waitingIDs(t, state)) != 2 || e.Status().Pending != 2 {
+		t.Fatalf("calls=%d text=%q outbox=%v pending=%d", calls, p.text, waitingIDs(t, state), e.Status().Pending)
+	}
+}

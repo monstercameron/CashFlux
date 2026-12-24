@@ -20,6 +20,11 @@ type UnsentBook struct {
 	Replace func(scope conflictcheckpoint.Scope, old, next string) error
 	// Household is the whole household of a scope as it is saved now.
 	Household func(scope conflictcheckpoint.Scope) ([]byte, error)
+	// MoveOutbox, when set, writes entries into the outbox and removes moved batch IDs from the
+	// unsent record in one transaction. It returns the outbox count for scope after the write, what
+	// remains unsent afterwards, and whether the unsent record was updated (false when none of moved
+	// remained on disk). Without it, Move uses separate Enqueue* and Replace calls.
+	MoveOutbox func(scope conflictcheckpoint.Scope, entries []OutboxEntry, moved map[string]bool, forOthers func([]store.RecordChange) []store.RecordChange) (pending int, left string, applied bool, err error)
 
 	write sync.Mutex // held by whoever reads an entry to write it again
 	move  sync.Mutex // held while batches go to the outbox
@@ -55,11 +60,38 @@ func (b *UnsentBook) Add(scope conflictcheckpoint.Scope, changes []store.RecordC
 	}
 }
 
-// Move puts the unsent changes into the outbox of e and forgets them only when they are there. A change
+// Move puts the unsent changes into the outbox of e and forgets them only when they are there.
+// When MoveOutbox is set, the outbox and the unsent entry change in one transaction. A change
 // that is moved twice, because the app was closed in between, keeps its id and is sent once.
 func (b *UnsentBook) Move(e *Engine, scope conflictcheckpoint.Scope) error {
 	b.move.Lock()
 	defer b.move.Unlock()
+	if b.MoveOutbox != nil {
+		for {
+			raw, err := b.Read(scope)
+			if err != nil {
+				return fmt.Errorf("read the unsent changes: %w", err)
+			}
+			batches := ReadUnsent(raw).Batches
+			if len(batches) == 0 {
+				return nil
+			}
+			var left string
+			err = e.moveUnsent(batches, func() ([]byte, error) { return b.Household(scope) }, func(entries []OutboxEntry, moved map[string]bool, forOthers func([]store.RecordChange) []store.RecordChange) (int, bool, error) {
+				b.write.Lock()
+				defer b.write.Unlock()
+				pending, remaining, applied, moveErr := b.MoveOutbox(scope, entries, moved, forOthers)
+				left = remaining
+				return pending, applied, moveErr
+			})
+			if err != nil {
+				return fmt.Errorf("queue the unsent changes: %w", err)
+			}
+			if left == "" {
+				return nil
+			}
+		}
+	}
 	for {
 		raw, err := b.Read(scope)
 		if err != nil {

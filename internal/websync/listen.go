@@ -16,6 +16,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/connection"
 	"github.com/monstercameron/CashFlux/internal/rpcprotocol"
 	"github.com/monstercameron/CashFlux/internal/serverlink"
+	"github.com/monstercameron/CashFlux/internal/syncengine"
 )
 
 const (
@@ -104,8 +105,27 @@ func (s *Sync) NotifyHidden() {
 
 // NotifyAuthChanged re-evaluates whether listening should continue or start
 // after a sign-in change reported by connection.Tab (for example from another tab).
+// When sign-in is confirmed and saved changes wait, it schedules an immediate sync.
 func (s *Sync) NotifyAuthChanged() {
+	s.mu.Lock()
+	unlocking := s.unlocking > 0
+	s.mu.Unlock()
+	if !unlocking && s.canAutoSync() && s.hasWaiting() {
+		s.scheduleSync(0)
+	}
 	s.ensureListening()
+}
+
+func (s *Sync) hasWaiting() bool {
+	scope, err := s.matchingScope()
+	if err != nil {
+		return false
+	}
+	if s.unsent.Waits(scope) {
+		return true
+	}
+	entries, err := (drawerStore{drawer: s.o.Drawer}).LoadOutbox()
+	return err == nil && len(syncengine.OutboxForScope(entries, scope)) > 0
 }
 
 func (s *Sync) notifyVisible() {

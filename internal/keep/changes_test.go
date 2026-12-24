@@ -180,3 +180,69 @@ func TestChangesBesideADamagedOne(t *testing.T) {
 	}
 	d.holds(t, "one two")
 }
+
+// AddWith writes extra values in the same transaction as the journal records, rejects household keys,
+// and leaves both untouched when another window changed an extra value first.
+func TestAddWithWritesJournalAndExtraInOneStep(t *testing.T) {
+	d := newDisk()
+	w := open(t, d)
+	w.change(t, "one")
+	ok(t, w.Save(t.Context()))
+	place := keep.NewPlace(d, nil)
+	seen, err := place.Open(t.Context())
+	ok(t, err)
+	place.Take(seen)
+	ok(t, place.Set(map[string]string{saved.DatasetKey: string(seen.Dataset)}))
+
+	const extraKey = "cashflux:websync-unsent:scope-1"
+	if _, err := place.Get(extraKey); err != nil {
+		t.Fatal(err)
+	}
+	if added, err := place.AddWith(nil, map[string]string{saved.DatasetKey: "nope"}); added || err == nil {
+		t.Fatalf("accepted household key: %v, %v", added, err)
+	}
+	if added, err := place.AddWith(nil, map[string]string{saved.RecordPrefix + "x": "nope"}); added || err == nil {
+		t.Fatalf("accepted journal key: %v, %v", added, err)
+	}
+	if added, err := place.AddWith(nil, map[string]string{extraKey: "v1"}); added || err != nil {
+		t.Fatalf("empty changes with extra values: %v, %v", added, err)
+	}
+
+	cursor, err := w.app.Store().ChangeCursor()
+	ok(t, err)
+	w.change(t, "two")
+	nextCursor, changes, err := w.app.Store().ChangesSince(cursor)
+	ok(t, err)
+	// Simulate another window updating extraKey after Get.
+	d.values[extraKey] = "other"
+	before := maps.Clone(d.values)
+	writes := d.writes
+	if added, err := place.AddWith(changes, map[string]string{extraKey: "v1"}); added || err == nil {
+		t.Fatalf("expected conflict on extra value: %v, %v", added, err)
+	}
+	if d.writes != writes || !maps.Equal(before, d.values) {
+		t.Fatal("disk changed despite extra value conflict")
+	}
+
+	// Re-read extraKey and commit journal + extraKey in one Disk.Write.
+	got, err := place.Get(extraKey)
+	ok(t, err)
+	if got != "other" {
+		t.Fatalf("got %q, want other", got)
+	}
+	writes = d.writes
+	added, err := place.AddWith(changes, map[string]string{extraKey: "v2"})
+	ok(t, err)
+	if !added || d.writes != writes+1 || d.values[extraKey] != "v2" {
+		t.Fatalf("added=%v writes=%d (want %d) extra=%q", added, d.writes, writes+1, d.values[extraKey])
+	}
+	// A follow-up AddWith sees v2 in p.others without needing another Get.
+	w.change(t, "three")
+	_, changes3, err := w.app.Store().ChangesSince(nextCursor)
+	ok(t, err)
+	added, err = place.AddWith(changes3, map[string]string{extraKey: "v3"})
+	ok(t, err)
+	if !added || d.values[extraKey] != "v3" {
+		t.Fatalf("second AddWith failed: added=%v extra=%q", added, d.values[extraKey])
+	}
+}

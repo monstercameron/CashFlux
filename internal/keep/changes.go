@@ -22,10 +22,28 @@ import (
 // written whole when nobody looks (see Keeper.Tidy), and with this many in any case.
 const most = 1000
 
-var _ device.Recorder = (*Place)(nil)
+var (
+	_ device.Recorder       = (*Place)(nil)
+	_ device.ValuesRecorder = (*Place)(nil)
+)
 
 // Add is that of device.Recorder. The changes lie beside the household in the form of the current app.
 func (p *Place) Add(changes []store.RecordChange) (bool, error) {
+	return p.AddWith(changes, nil)
+}
+
+// AddWith is Add that writes values in the same transaction as the changes. Values may not name a
+// record of the household or its journal. It writes only over values that Get has returned or Set
+// or AddWith has written, and otherwise returns device.ErrElsewhere without writing anything.
+func (p *Place) AddWith(changes []store.RecordChange, values map[string]string) (bool, error) {
+	for name := range values {
+		if slices.Contains(household, name) || strings.HasPrefix(name, saved.RecordPrefix) {
+			return false, fmt.Errorf("keep: %s belongs to the household", name)
+		}
+	}
+	if len(changes) == 0 && len(values) > 0 {
+		return false, nil
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
 	defer cancel()
 	if err := p.lock(ctx); err != nil {
@@ -47,6 +65,15 @@ func (p *Place) Add(changes []store.RecordChange) (bool, error) {
 	}
 	// Whoever writes the household gives it another generation, so it need not be read to compare it.
 	delete(save.Expected, saved.DatasetKey)
+	for name, value := range values {
+		save.Values[name] = value
+		if name == saved.AIKey && p.lost {
+			continue
+		}
+		if known, read := p.others[name]; read || value != "" {
+			save.Expected[name] = known
+		}
+	}
 	if err := p.disk.Write(ctx, save.Values, save.Expected); err != nil {
 		return false, refusal(err)
 	}
@@ -60,6 +87,10 @@ func (p *Place) Add(changes []store.RecordChange) (bool, error) {
 	}
 	p.hold(next)
 	p.base = &save.Next
+	for name, value := range values {
+		p.others[name] = value
+		p.lost = p.lost && name != saved.AIKey
+	}
 	return true, nil
 }
 

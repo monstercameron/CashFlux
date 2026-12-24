@@ -259,6 +259,7 @@ func New(o Options) *Sync {
 		Household: func(scope conflictcheckpoint.Scope) ([]byte, error) {
 			return s.exportForScope(scope)
 		},
+		MoveOutbox: s.moveUnsentToOutbox,
 	}
 	// Best-effort initial read; if the drawer is locked (e.g. before keeper.Open / Unlock),
 	// stateKnown stays false and will be loaded once unlocked.
@@ -1445,27 +1446,83 @@ func (s *Sync) flushUnsent(ctx context.Context, eng *syncengine.Engine, scope co
 	return s.unsent.Move(eng, scope)
 }
 
-// clearScopeQueue drops leftover UnsentBook and outbox entries for scope so an earlier
-// offline batch cannot overwrite a newer household snapshot after StopSync/SignOut/StartSync (S2).
+// moveUnsentToOutbox writes entries into the outbox and removes moved batch IDs from the unsent
+// record in one atomic Drawer.Set call. UnsentBook holds write while calling this.
+func (s *Sync) moveUnsentToOutbox(scope conflictcheckpoint.Scope, entries []syncengine.OutboxEntry, moved map[string]bool, forOthers func([]store.RecordChange) []store.RecordChange) (int, string, bool, error) {
+	unsentKey := unsentPrefix + scopeHash(scope)
+	rawNow, err := s.o.Drawer.Get(unsentKey)
+	if err != nil {
+		return 0, "", false, err
+	}
+	nowUnsent := syncengine.ReadUnsent(rawNow)
+	present := map[string]bool{}
+	for _, b := range nowUnsent.Batches {
+		if moved[b.ID] {
+			present[b.ID] = true
+		}
+	}
+	if len(present) == 0 {
+		return 0, rawNow, false, nil
+	}
+	nextUnsent := nowUnsent.Without(present).String()
+
+	outboxNow, err := (drawerStore{drawer: s.o.Drawer}).LoadOutbox()
+	if err != nil {
+		return 0, "", false, err
+	}
+	nextOutbox := make([]syncengine.OutboxEntry, 0, len(outboxNow)+len(entries))
+	for _, entry := range outboxNow {
+		if entry.Kind == syncengine.BatchKindRecords && forOthers != nil {
+			if entry.Changes = forOthers(entry.Changes); len(entry.Changes) == 0 {
+				continue
+			}
+		}
+		nextOutbox = append(nextOutbox, entry)
+	}
+	added := 0
+	for _, entry := range entries {
+		if present[entry.ChangeID] {
+			nextOutbox = syncengine.EnqueueOutbox(nextOutbox, entry)
+			added++
+		}
+	}
+	values := map[string]string{unsentKey: nextUnsent}
+	if added > 0 {
+		if len(nextOutbox) == 0 {
+			values[outboxKey] = ""
+		} else {
+			encoded, err := json.Marshal(nextOutbox)
+			if err != nil {
+				return 0, "", false, err
+			}
+			values[outboxKey] = string(encoded)
+		}
+	}
+	if err := s.o.Drawer.Set(values); err != nil {
+		return 0, "", false, err
+	}
+	return len(syncengine.OutboxForScope(nextOutbox, scope)), nextUnsent, true, nil
+}
+
+// clearScopeQueue drops leftover UnsentBook and outbox entries for scope in one atomic write so an
+// earlier offline batch cannot overwrite a newer household snapshot after StopSync/SignOut/StartSync (S2).
 func (s *Sync) clearScopeQueue(scope conflictcheckpoint.Scope) error {
 	if scope.Validate() != nil {
 		return nil
 	}
 	key := unsentPrefix + scopeHash(scope)
-	if raw, err := s.o.Drawer.Get(key); err == nil && raw != "" {
-		if err := s.o.Drawer.Set(map[string]string{key: ""}); err != nil {
-			return err
-		}
-	} else if err != nil {
+	values := map[string]string{}
+	raw, err := s.o.Drawer.Get(key)
+	if err != nil {
 		return err
+	}
+	if raw != "" {
+		values[key] = ""
 	}
 	ds := drawerStore{drawer: s.o.Drawer}
 	entries, err := ds.LoadOutbox()
 	if err != nil {
 		return err
-	}
-	if len(entries) == 0 {
-		return nil
 	}
 	keep := make([]syncengine.OutboxEntry, 0, len(entries))
 	removed := false
@@ -1477,9 +1534,20 @@ func (s *Sync) clearScopeQueue(scope conflictcheckpoint.Scope) error {
 		keep = append(keep, e)
 	}
 	if removed {
-		return ds.SaveOutbox(keep)
+		if len(keep) == 0 {
+			values[outboxKey] = ""
+		} else {
+			encoded, err := json.Marshal(keep)
+			if err != nil {
+				return err
+			}
+			values[outboxKey] = string(encoded)
+		}
 	}
-	return nil
+	if len(values) == 0 {
+		return nil
+	}
+	return s.o.Drawer.Set(values)
 }
 
 // recordWholeUnsent marks the whole household as unsent for scope so a failed StartSync rollback

@@ -57,6 +57,13 @@ type Recorder interface {
 	Add(changes []store.RecordChange) (bool, error)
 }
 
+// ValuesRecorder is a Recorder that can write extra values in the same transaction as changes.
+type ValuesRecorder interface {
+	Recorder
+	// AddWith keeps changes together with values in one transaction. False means nothing was written.
+	AddWith(changes []store.RecordChange, values map[string]string) (bool, error)
+}
+
 // saveChanges is Save for what has changed. done is false when the whole household has to be written.
 func (d *Device) saveChanges(ctx context.Context) (done, wrote bool, err error) {
 	to, ok := d.options.Drawer.(Recorder)
@@ -76,25 +83,30 @@ func (d *Device) saveChanges(ctx context.Context) (done, wrote bool, err error) 
 		return false, false, fmt.Errorf("save the household: %w", err)
 	}
 	if changes = store.CoalesceChanges(changes); len(changes) > 0 {
+		values := map[string]string{}
 		if d.options.KeepUnsent != nil {
 			if outbound := appstate.ChangesForOthers(changes); len(outbound) > 0 {
 				books, bErr := d.books()
 				if bErr != nil {
 					return false, false, nil
 				}
-				probe := map[string]string{}
-				release, kErr := d.options.KeepUnsent(books.ActiveID, outbound, false, probe)
+				release, kErr := d.options.KeepUnsent(books.ActiveID, outbound, false, values)
 				if kErr != nil {
 					return false, false, kErr
 				}
-				release()
-				if len(probe) > 0 {
-					// Sync is active for this book: write household + UnsentBook atomically in keep().
-					return false, false, nil
-				}
+				defer release()
 			}
 		}
-		if wrote, err = to.Add(changes); err != nil || !wrote {
+		if len(values) > 0 {
+			rec, ok := to.(ValuesRecorder)
+			if !ok {
+				// Drawer cannot write unsent values alongside journal changes: write household + UnsentBook atomically in keep().
+				return false, false, nil
+			}
+			if wrote, err = rec.AddWith(changes, values); err != nil || !wrote {
+				return false, false, refused(err)
+			}
+		} else if wrote, err = to.Add(changes); err != nil || !wrote {
 			return false, false, refused(err)
 		}
 	}
