@@ -8,7 +8,9 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"os"
+	"strings"
 	"syscall/js"
 	"time"
 
@@ -137,7 +139,7 @@ func run() error {
 			Keeper: signinstore.NewKeeper(),
 			Turn:   signinstore.Turn{},
 			Backend: serverlink.New(serverlink.Options{
-				Caller: serverlink.Worker(),
+				Caller: serverlink.Wire(serverlink.WithDeviceID(syncDeviceID)),
 				Page:   origin,
 				Cookie: browserCookie,
 				Device: "This browser",
@@ -393,4 +395,30 @@ func browserCookie(name string) string {
 		return ""
 	}
 	return cookieValue(raw.String(), name)
+}
+
+// syncDeviceID reuses the same stored key as internal/rpcworker so existing
+// signed-in devices keep their refresh-token binding across the Wire switch.
+const syncDeviceIDKey = "cashflux:sync-device-id"
+
+func syncDeviceID() string {
+	if id := strings.TrimSpace(browserstore.GetString(syncDeviceIDKey)); id != "" {
+		return id
+	}
+	id := ""
+	crypto := js.Global().Get("crypto")
+	if !crypto.IsUndefined() && !crypto.IsNull() {
+		func() {
+			defer func() { _ = recover() }()
+			candidate := crypto.Call("randomUUID")
+			if candidate.Type() == js.TypeString {
+				id = strings.TrimSpace(candidate.String())
+			}
+		}()
+	}
+	if id == "" {
+		id = fmt.Sprintf("browser-%d", time.Now().UTC().UnixNano())
+	}
+	browserstore.Set(syncDeviceIDKey, id)
+	return id
 }

@@ -46,14 +46,34 @@ type rollbackRealServer struct {
 	dbPath     string
 	backupPath string
 	cfg        server.Config
+	wire       bool
 	mu         sync.Mutex
 	store      *server.Store
+	frame      *server.Frame
 	handler    *swapHTTPHandler
 	r2         *r2Server
 	callers    []*r2Caller
 }
 
-func newRollbackRealServer(t *testing.T) *rollbackRealServer {
+func (rs *rollbackRealServer) buildHandlerLocked(st *server.Store) http.Handler {
+	if rs.frame != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		_ = rs.frame.Shutdown(ctx)
+		cancel()
+		rs.frame = nil
+	}
+	if rs.wire {
+		frame, h, err := server.NewServer(rs.cfg, st)
+		if err != nil {
+			rs.t.Fatalf("server.NewServer: %v", err)
+		}
+		rs.frame = frame
+		return h
+	}
+	return server.NewMux(rs.cfg, st)
+}
+
+func newRollbackRealServer(t *testing.T, useWire bool) *rollbackRealServer {
 	t.Helper()
 	dir := t.TempDir()
 	dbPath := filepath.Join(dir, "server.db")
@@ -70,24 +90,30 @@ func newRollbackRealServer(t *testing.T) *rollbackRealServer {
 		AppOrigin:        "*",
 		DataDir:          filepath.Join(dir, "data"),
 	}
-	h := &swapHTTPHandler{h: server.NewMux(cfg, st)}
-	secure := httptest.NewUnstartedServer(h)
-	secure.StartTLS()
-	plain := httptest.NewServer(h)
-
 	rs := &rollbackRealServer{
 		t:          t,
 		dbPath:     dbPath,
 		backupPath: backupPath,
 		cfg:        cfg,
+		wire:       useWire,
 		store:      st,
-		handler:    h,
-		r2:         &r2Server{store: st, secure: secure, plain: plain},
 	}
+	h := &swapHTTPHandler{h: rs.buildHandlerLocked(st)}
+	secure := httptest.NewUnstartedServer(h)
+	secure.StartTLS()
+	plain := httptest.NewServer(h)
+	rs.handler = h
+	rs.r2 = &r2Server{store: st, secure: secure, plain: plain, wire: useWire}
 	t.Cleanup(func() {
 		secure.Close()
 		plain.Close()
 		rs.mu.Lock()
+		if rs.frame != nil {
+			ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+			_ = rs.frame.Shutdown(ctx)
+			cancel()
+			rs.frame = nil
+		}
 		if rs.store != nil {
 			_ = rs.store.Close()
 			rs.store = nil
@@ -131,7 +157,7 @@ func (rs *rollbackRealServer) takeBackup() {
 	}
 	rs.store = st
 	rs.r2.store = st
-	rs.handler.set(server.NewMux(rs.cfg, st))
+	rs.handler.set(rs.buildHandlerLocked(st))
 }
 
 func (rs *rollbackRealServer) restoreBackup() {
@@ -158,7 +184,7 @@ func (rs *rollbackRealServer) restoreBackup() {
 	}
 	rs.store = st
 	rs.r2.store = st
-	rs.handler.set(server.NewMux(rs.cfg, st))
+	rs.handler.set(rs.buildHandlerLocked(st))
 }
 
 // TestRealServerBackupRollbackReconcilesWithoutLoss proves #752 end-to-end against the real
@@ -168,9 +194,13 @@ func (rs *rollbackRealServer) restoreBackup() {
 //   - window closed between noticing the rollback and resolving it;
 //   - a brand-new device joining afterwards and converging with every record from both sides.
 func TestRealServerBackupRollbackReconcilesWithoutLoss(t *testing.T) {
+	forBothWays(t, testRealServerBackupRollbackReconcilesWithoutLoss)
+}
+
+func testRealServerBackupRollbackReconcilesWithoutLoss(t *testing.T, useWire bool) {
 	t.Run("without waiting changes, new device joining afterwards gets post-backup data", func(t *testing.T) {
 		r2WithTimeout(t, 20*time.Second, func(ctx context.Context) {
-			srv := newRollbackRealServer(t)
+			srv := newRollbackRealServer(t, useWire)
 
 			devA := srv.track(bootR2Device(t, ctx, srv.r2, "rb1-a", r2BootOpts{setPasscode: true}))
 			if err := devA.app.PutAccount(edgeAccount("acc-base", "Base", 10000)); err != nil {
@@ -253,7 +283,7 @@ func TestRealServerBackupRollbackReconcilesWithoutLoss(t *testing.T) {
 
 	t.Run("with waiting changes and restored-server edit, nothing is lost on either side", func(t *testing.T) {
 		r2WithTimeout(t, 20*time.Second, func(ctx context.Context) {
-			srv := newRollbackRealServer(t)
+			srv := newRollbackRealServer(t, useWire)
 
 			devA := srv.track(bootR2Device(t, ctx, srv.r2, "rb2-a", r2BootOpts{setPasscode: true}))
 			if err := devA.app.PutAccount(edgeAccount("acc-base", "Base", 10000)); err != nil {
@@ -372,7 +402,7 @@ func TestRealServerBackupRollbackReconcilesWithoutLoss(t *testing.T) {
 
 	t.Run("window closed between noticing rollback and resolving still recovers cleanly", func(t *testing.T) {
 		r2WithTimeout(t, 20*time.Second, func(ctx context.Context) {
-			srv := newRollbackRealServer(t)
+			srv := newRollbackRealServer(t, useWire)
 
 			devA := srv.track(bootR2Device(t, ctx, srv.r2, "rb3-a", r2BootOpts{setPasscode: true}))
 			if err := devA.app.PutAccount(edgeAccount("acc-base", "Base", 10000)); err != nil {

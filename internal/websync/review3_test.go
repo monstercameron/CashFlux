@@ -22,9 +22,13 @@ import (
 // S1: Every saved change must be recorded as unsent so it is never silently lost when
 // savedThrough moves on.
 func TestReview3S1SavedChangesAlwaysRecordedUnsent(t *testing.T) {
+	forBothWays(t, testReview3S1SavedChangesAlwaysRecordedUnsent)
+}
+
+func testReview3S1SavedChangesAlwaysRecordedUnsent(t *testing.T, useWire bool) {
 	t.Run("(a) other account signed in during save, right account again delivers change", func(t *testing.T) {
 		r2WithTimeout(t, 15*time.Second, func(ctx context.Context) {
-			srv := newR2Server(t)
+			srv := newR2ServerWay(t, useWire)
 			devA := bootR2Device(t, ctx, srv, "r3-s1a-a", r2BootOpts{setPasscode: true})
 			if err := devA.app.PutAccount(edgeAccount("acc-1", "Checking", 10000)); err != nil {
 				t.Fatal(err)
@@ -91,7 +95,7 @@ func TestReview3S1SavedChangesAlwaysRecordedUnsent(t *testing.T) {
 
 	t.Run("(b) change made by editor then viewer becomes active before save still arrives", func(t *testing.T) {
 		r2WithTimeout(t, 15*time.Second, func(ctx context.Context) {
-			srv := newR2Server(t)
+			srv := newR2ServerWay(t, useWire)
 			devA := bootR2Device(t, ctx, srv, "r3-s1b-a", r2BootOpts{setPasscode: true})
 			if err := devA.app.PutAccount(edgeAccount("acc-1", "Checking", 10000)); err != nil {
 				t.Fatal(err)
@@ -136,7 +140,7 @@ func TestReview3S1SavedChangesAlwaysRecordedUnsent(t *testing.T) {
 
 	t.Run("(c) change during slow first StartSync creating arrives without another change", func(t *testing.T) {
 		r2WithTimeout(t, 15*time.Second, func(ctx context.Context) {
-			srv := newR2Server(t)
+			srv := newR2ServerWay(t, useWire)
 			devA := bootR2Device(t, ctx, srv, "r3-s1c1-a", r2BootOpts{setPasscode: true, autoSync: true})
 			if err := devA.app.PutAccount(edgeAccount("acc-1", "Base", 10000)); err != nil {
 				t.Fatal(err)
@@ -220,7 +224,7 @@ func TestReview3S1SavedChangesAlwaysRecordedUnsent(t *testing.T) {
 
 	t.Run("(c) change during slow first StartSync joining arrives without another change", func(t *testing.T) {
 		r2WithTimeout(t, 15*time.Second, func(ctx context.Context) {
-			srv := newR2Server(t)
+			srv := newR2ServerWay(t, useWire)
 			devA := bootR2Device(t, ctx, srv, "r3-s1c2-a", r2BootOpts{setPasscode: true})
 			if err := devA.app.PutAccount(edgeAccount("acc-1", "Base", 10000)); err != nil {
 				t.Fatal(err)
@@ -309,7 +313,7 @@ func TestReview3S1SavedChangesAlwaysRecordedUnsent(t *testing.T) {
 
 	t.Run("(d) read error of sync state during save never silently drops change", func(t *testing.T) {
 		r2WithTimeout(t, 15*time.Second, func(ctx context.Context) {
-			srv := newR2Server(t)
+			srv := newR2ServerWay(t, useWire)
 			devA := bootR2Device(t, ctx, srv, "r3-s1d-a", r2BootOpts{setPasscode: true})
 			if err := devA.app.PutAccount(edgeAccount("acc-1", "Base", 10000)); err != nil {
 				t.Fatal(err)
@@ -364,9 +368,13 @@ func TestReview3S1SavedChangesAlwaysRecordedUnsent(t *testing.T) {
 // S2: An old unsent entry left before StopSync or SignOut must NEVER overwrite a newer
 // value entered while off after starting sync again.
 func TestReview3S2OldUnsentNeverBeatsNewerAfterStopOrSignOut(t *testing.T) {
+	forBothWays(t, testReview3S2OldUnsentNeverBeatsNewerAfterStopOrSignOut)
+}
+
+func testReview3S2OldUnsentNeverBeatsNewerAfterStopOrSignOut(t *testing.T, useWire bool) {
 	runCase := func(t *testing.T, viaSignOut bool, user string) {
 		r2WithTimeout(t, 15*time.Second, func(ctx context.Context) {
-			srv := newR2Server(t)
+			srv := newR2ServerWay(t, useWire)
 			devA := bootR2Device(t, ctx, srv, "r3-s2-a-"+user, r2BootOpts{setPasscode: true})
 			if err := devA.app.PutAccount(edgeAccount("acc-x", "Account X", 1000)); err != nil {
 				t.Fatal(err)
@@ -460,9 +468,13 @@ func TestReview3S2OldUnsentNeverBeatsNewerAfterStopOrSignOut(t *testing.T) {
 // S3: A single failure while switching or replacing the household must refuse the switch
 // cleanly instead of dropping the error and losing unsent records.
 func TestReview3S3SwitchHouseholdRefusesOnSingleFailureWithoutLosingData(t *testing.T) {
+	forBothWays(t, testReview3S3SwitchHouseholdRefusesOnSingleFailureWithoutLosingData)
+}
+
+func testReview3S3SwitchHouseholdRefusesOnSingleFailureWithoutLosingData(t *testing.T, useWire bool) {
 	t.Run("single drawer error during enter refuses instead of dropping unsent snapshot", func(t *testing.T) {
 		r2WithTimeout(t, 15*time.Second, func(ctx context.Context) {
-			srv := newR2Server(t)
+			srv := newR2ServerWay(t, useWire)
 			devA := bootR2Device(t, ctx, srv, "r3-s3a-a", r2BootOpts{setPasscode: true})
 			if err := devA.app.PutAccount(edgeAccount("acc-1", "Original", 10000)); err != nil {
 				t.Fatal(err)
@@ -538,7 +550,7 @@ func TestReview3S3SwitchHouseholdRefusesOnSingleFailureWithoutLosingData(t *test
 
 	t.Run("single failure during OpenBook switch refuses and loses nothing", func(t *testing.T) {
 		r2WithTimeout(t, 15*time.Second, func(ctx context.Context) {
-			srv := newR2Server(t)
+			srv := newR2ServerWay(t, useWire)
 			devA := bootR2Device(t, ctx, srv, "r3-s3b-a", r2BootOpts{setPasscode: true})
 			if err := devA.app.PutAccount(edgeAccount("acc-a", "Household A", 10000)); err != nil {
 				t.Fatal(err)
@@ -616,8 +628,12 @@ func TestReview3S3SwitchHouseholdRefusesOnSingleFailureWithoutLosingData(t *test
 // S4: With a server that does not answer, SyncStatus must return immediately from cache
 // (never blocking on network RPCs), and 20 rapid calls must make at most 1 refresh request.
 func TestReview3S4SyncStatusNeverBlocksAndCoalescesOffline(t *testing.T) {
+	forBothWays(t, testReview3S4SyncStatusNeverBlocksAndCoalescesOffline)
+}
+
+func testReview3S4SyncStatusNeverBlocksAndCoalescesOffline(t *testing.T, useWire bool) {
 	r2WithTimeout(t, 12*time.Second, func(ctx context.Context) {
-		srv := newR2Server(t)
+		srv := newR2ServerWay(t, useWire)
 		devA := bootR2Device(t, ctx, srv, "r3-s4-a", r2BootOpts{setPasscode: true})
 		if err := devA.app.PutAccount(edgeAccount("acc-1", "Checking", 10000)); err != nil {
 			t.Fatal(err)
@@ -644,7 +660,7 @@ func TestReview3S4SyncStatusNeverBlocksAndCoalescesOffline(t *testing.T) {
 			switch method {
 			case backendrpc.MethodAuthListDevices:
 				deviceReqs.Add(1)
-			case backendrpc.MethodSyncListWorkspaces:
+			case backendrpc.MethodSyncListWorkspaces, backendrpc.MethodBlobSyncListWorkspaces:
 				householdReqs.Add(1)
 			default:
 				return nil

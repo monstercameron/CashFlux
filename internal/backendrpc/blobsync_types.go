@@ -4,16 +4,18 @@ package backendrpc
 
 // BlobSync method names identify the v2 service methods on the JSON gRPC wire.
 const (
-	MethodBlobSyncAppendChanges = "/cashflux.v2.BlobSync/AppendChanges"
-	MethodBlobSyncListChanges   = "/cashflux.v2.BlobSync/ListChanges"
-	MethodBlobSyncPutSnapshot   = "/cashflux.v2.BlobSync/PutSnapshot"
-	MethodBlobSyncGetSnapshot   = "/cashflux.v2.BlobSync/GetSnapshot"
-	MethodBlobSyncGetKeyring    = "/cashflux.v2.BlobSync/GetKeyring"
-	MethodBlobSyncPutKeyring    = "/cashflux.v2.BlobSync/PutKeyring"
-	MethodBlobSyncDelete        = "/cashflux.v2.BlobSync/DeleteWorkspace"
-	MethodBlobSyncCreatePair    = "/cashflux.v2.BlobSync/CreatePairing"
-	MethodBlobSyncClaimPair     = "/cashflux.v2.BlobSync/ClaimPairing"
-	MethodBlobSyncWatch         = "/cashflux.v2.BlobSync/Watch"
+	MethodBlobSyncAppendChanges  = "/cashflux.v2.BlobSync/AppendChanges"
+	MethodBlobSyncListChanges    = "/cashflux.v2.BlobSync/ListChanges"
+	MethodBlobSyncPutSnapshot    = "/cashflux.v2.BlobSync/PutSnapshot"
+	MethodBlobSyncGetSnapshot    = "/cashflux.v2.BlobSync/GetSnapshot"
+	MethodBlobSyncGetKeyring     = "/cashflux.v2.BlobSync/GetKeyring"
+	MethodBlobSyncPutKeyring     = "/cashflux.v2.BlobSync/PutKeyring"
+	MethodBlobSyncDelete         = "/cashflux.v2.BlobSync/DeleteWorkspace"
+	MethodBlobSyncCreatePair     = "/cashflux.v2.BlobSync/CreatePairing"
+	MethodBlobSyncClaimPair      = "/cashflux.v2.BlobSync/ClaimPairing"
+	MethodBlobSyncWatch          = "/cashflux.v2.BlobSync/Watch"
+	MethodBlobSyncListWorkspaces = "/cashflux.v2.BlobSync/ListWorkspaces"
+	MethodBlobSyncPutWorkspace   = "/cashflux.v2.BlobSync/PutWorkspace"
 )
 
 // BlobChange carries one opaque encrypted change and its server-assigned sequence.
@@ -146,4 +148,42 @@ type WatchRequest struct {
 type WatchEvent struct {
 	Workspace string `json:"workspace"`
 	Head      int64  `json:"head"`
+}
+
+// SealedWorkspace is a workspace registry row carried over the blind Wire API.
+// Label holds a sealed cryptobox envelope (at most 4 KiB). OldName is returned
+// only for legacy rows created before a sealed label existed.
+type SealedWorkspace struct {
+	ID        string `json:"id"`
+	Deleted   bool   `json:"deleted,omitempty"`
+	Version   int64  `json:"version,omitempty"`
+	UpdatedAt string `json:"updatedAt,omitempty"`
+	DeviceID  string `json:"deviceId,omitempty"`
+	Label     []byte `json:"label,omitempty"`
+	OldName   string `json:"oldName,omitempty"`
+}
+
+// ListSealedWorkspacesRequest asks for the caller's workspaces over Wire.
+type ListSealedWorkspacesRequest struct {
+	IncludeDeleted bool `json:"includeDeleted,omitempty"`
+}
+
+// ListSealedWorkspacesResponse returns the caller's workspaces with sealed labels.
+type ListSealedWorkspacesResponse struct {
+	Workspaces []SealedWorkspace `json:"workspaces"`
+}
+
+// PutSealedWorkspaceRequest stores or updates a workspace with a sealed label only.
+// Readable name, color, and deleted fields are intentionally absent: deletion has
+// its own call so a rename can never resurrect a deleted household.
+type PutSealedWorkspaceRequest struct {
+	ID       string `json:"id"`
+	DeviceID string `json:"deviceId,omitempty"`
+	Label    []byte `json:"label"`
+}
+
+// PutSealedWorkspaceResponse returns the stored workspace row.
+type PutSealedWorkspaceResponse struct {
+	Accepted  bool            `json:"accepted"`
+	Workspace SealedWorkspace `json:"workspace"`
 }

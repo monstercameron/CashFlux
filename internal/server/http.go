@@ -88,10 +88,21 @@ func NewMux(cfg Config, stores ...*Store) http.Handler {
 	return newMux(cfg, store, NewBlobSyncService(store, cfg), nil, 0)
 }
 
-// newMux builds every route. With a wireServer it serves the Wire calls too and
-// reports when the server is about to stop. A watchPing of zero leaves the time
-// between two pings to Werks.
+// newMux builds every route.
+// With a wireServer it serves the Wire calls too and reports when the server is
+// about to stop. A watchPing of zero leaves the time between two pings to Werks.
 func newMux(cfg Config, store *Store, blobSync *BlobSyncService, wireServer *wire.Server, watchPing time.Duration) http.Handler {
+	// Fill in a server-generated session-signing key when the operator configured
+	// none, so signing can never fall back to a credential the clients hold.
+	// A failure here is not fatal: the deployment keeps serving, and
+	// sessionSigningSecret returns nothing, so session issue fails closed rather
+	// than silently signing with something guessable. It comes before
+	// newServerServices, which keeps cfg.
+	if resolved, err := ResolveSessionKey(cfg, store); err == nil {
+		cfg = resolved
+	} else if cfg.Logger != nil {
+		cfg.Logger.Error("session signing key unavailable; sessions cannot be issued", "err", err)
+	}
 	svc := newServerServices(store, cfg)
 	if blobSync != nil {
 		svc.blobSync = blobSync
@@ -99,17 +110,9 @@ func newMux(cfg Config, store *Store, blobSync *BlobSyncService, wireServer *wir
 	return newMuxWithServices(cfg, store, svc, wireServer, nil, nil, watchPing, timing{})
 }
 
+// newMuxWithServices expects cfg to already have passed through ResolveSessionKey
+// (done by both newMux and newServer before constructing svc).
 func newMuxWithServices(cfg Config, store *Store, svc serverServices, wireServer *wire.Server, mounts []wireMount, news *stopSignal, watchPing time.Duration, times timing) http.Handler {
-	// Fill in a server-generated session-signing key when the operator configured
-	// none, so signing can never fall back to a credential the clients hold.
-	// A failure here is not fatal: the deployment keeps serving, and
-	// sessionSigningSecret returns nothing, so session issue fails closed rather
-	// than silently signing with something guessable.
-	if resolved, err := ResolveSessionKey(cfg, store); err == nil {
-		cfg = resolved
-	} else if cfg.Logger != nil {
-		cfg.Logger.Error("session signing key unavailable; sessions cannot be issued", "err", err)
-	}
 	if cfg.Metrics == nil {
 		cfg.Metrics = NewMetrics()
 	}

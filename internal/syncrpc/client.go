@@ -158,3 +158,23 @@ func (c *Client) ClaimPairing(ctx context.Context, req backendrpc.ClaimPairingRe
 	}
 	return resp, nil
 }
+
+// ListWorkspaces lists the caller's workspaces with sealed labels.
+func (c *Client) ListWorkspaces(ctx context.Context, req backendrpc.ListSealedWorkspacesRequest) (backendrpc.ListSealedWorkspacesResponse, error) {
+	ctx = c.base.PrepareContext(ctx)
+	resp, err := ListWorkspaces.Call(ctx, req)
+	if err != nil {
+		return backendrpc.ListSealedWorkspacesResponse{}, c.base.Classify(ctx, err)
+	}
+	return resp, nil
+}
+
+// PutWorkspace creates or updates a workspace using a sealed label envelope.
+func (c *Client) PutWorkspace(ctx context.Context, req backendrpc.PutSealedWorkspaceRequest) (backendrpc.PutSealedWorkspaceResponse, error) {
+	ctx = c.base.PrepareContext(ctx)
+	resp, err := PutWorkspace.Call(ctx, req)
+	if err != nil {
+		return backendrpc.PutSealedWorkspaceResponse{}, c.base.Classify(ctx, err)
+	}
+	return resp, nil
+}

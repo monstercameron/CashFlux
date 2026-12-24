@@ -71,6 +71,9 @@ func (c Calls) send(ctx context.Context, who connection.Who, method, kind string
 		return nil, err
 	}
 	defer func() { _ = answer.Body.Close() }()
+	if rb, ok := answer.Body.(*rawBytesBody); ok && rb.pos == 0 {
+		return rb.data, nil
+	}
 	return io.ReadAll(answer.Body)
 }
 

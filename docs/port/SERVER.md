@@ -76,9 +76,21 @@ number. With step 4:
   enforces same-origin and CSRF checks on every call (reads included), verifies operator authority (including refusing
   non-operators on `ListAuditEvents` and clearing cookies), enforces the procedure's body limit before reading, and
   forwards a bearer-authenticated clone with `Cookie` removed to the same admin Wire handler.
+- **Workspace labels (`ListWorkspaces` / `PutWorkspace` on `internal/syncrpc`)** carry the workspace id, version, server
+  update time, device id, and a sealed `internal/cryptobox` envelope (checked with `cryptobox.IsSealed`, at most 4 KiB).
+  `PutWorkspace` has no `deleted` field and refuses with `FailedPrecondition` if the workspace is deleted in either
+  `workspaces` or `ws_head`. Updating a sealed label never increments `workspaces.version` (so old `/grpc` clients keep
+  comparing against their dataset version), and blanks readable `name` and `color` in the same transaction; the server
+  also opens SQLite with `PRAGMA secure_delete = ON` so blanked values do not remain in free pages. Later `/grpc`
+  `PutWorkspace` calls cannot restore them and `/grpc` reads answer with the neutral name `"Household"`. Legacy rows
+  created before a sealed label exists return their previous readable name as `oldName` over Wire until a new client
+  seals it (preserving `oldName`) on its next sync. Clients write a sealed label only when creating the household,
+  when no sealed label exists yet, when the person renamed it on that device after last agreement, or when a label
+  cannot be opened after a successful sync with a non-default local name; opened and unreadable labels are cached by
+  ciphertext hash and forgotten on lock, sign-out, stop, delete, or passcode change.
 
-The older calls and tables show more, above all names and colours of workspaces. Step 5 ends that. The older calls also
-do not check that data is sealed. Only the client sees to it there.
+The older `/grpc` calls and legacy rows without a sealed label still carry names and colours of workspaces, and the
+older `/grpc` calls do not check that data is sealed. Only the client sees to it there.
 
 ## Why not Wire's tunnel
 
@@ -94,8 +106,8 @@ procedures of Wire, over plain HTTP. That also leaves out a second protocol in t
 | 2. Blind sync | The four calls of `syncengine.Transport` (append, list, put snapshot, get snapshot) are Wire procedures that take sealed data only. | Two sync engines exchange a household through a real server over the new calls, and readable data is refused. |
 | 3. News | Watching a workspace becomes a typed stream that ends when the session does. | A change on one device reaches the other without asking again. |
 | 4. Keys and pairing | Keyring and pairing calls move over. | A new device is paired over the new calls. |
-| 5. Names | Names and colours of workspaces are sealed as well. | The database holds none in the clear, also for households from before. |
-| 6. Sign-in, files, account, operators | Sign-in, devices, entitlement, and sealed attachments move over Wire (`internal/authrpc`). AI proxy, billing, own-account export/delete, and pairing-code minting move over Wire (`internal/accountrpc`). Operator procedures move over Wire (`internal/adminrpc`): bearer sessions use `/_fw/rpc/` (never cookies), cookie sessions use `POST /v1/admin/rpc/{name}` with same-origin + CSRF checks, and `cmd/cashflux-admin` uses one typed client for both (keeping `adminDo` only for `/v1/admin/setup` and `/v1/admin/session*`). Stripe/PayPal webhooks, OAuth redirects, `/v1/admin/dev/seed`, and `internal/airelay` stay plain HTTP. | Nothing but old clients uses `/grpc`. |
+| 5. Names | Names and colours of workspaces are sealed as well. | Done: `ListWorkspaces` and `PutWorkspace` over Wire accept sealed labels only (`cryptobox.IsSealed`, at most 4 KiB), blank `name` and `color` atomically, keep them blank against old `/grpc` writes (which see `"Household"`), and migrate legacy `oldName` rows on next sync. |
+| 6. Sign-in, files, account, operators | Sign-in, devices, entitlement, and sealed attachments move over Wire (`internal/authrpc`). AI proxy, billing, own-account export/delete, and pairing-code minting move over Wire (`internal/accountrpc`). Operator procedures move over Wire (`internal/adminrpc`): bearer sessions use `/_fw/rpc/` (never cookies), cookie sessions use `POST /v1/admin/rpc/{name}` with same-origin + CSRF checks, and `cmd/cashflux-admin` uses one typed client for both (keeping `adminDo` only for `/v1/admin/setup` and `/v1/admin/session*`). Stripe/PayPal webhooks, OAuth redirects, `/v1/admin/dev/seed`, and `internal/airelay` stay plain HTTP. The new app (`cmd/cashflux-web`) reaches the server through `serverlink.Wire`. | Done: nothing but the old app and other old clients uses `/grpc`. |
 | 7. Take away | `/grpc`, GoGRPCBridge and the first sync protocol go. | No supported version needs them. |
 
 Steps 1 and 2 come first. The new app does not sync yet, so step 2 changes nothing for anybody until it is connected.

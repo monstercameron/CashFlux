@@ -25,6 +25,8 @@ const (
 	ProcDeleteWorkspace = "cashflux.v2.BlobSync.DeleteWorkspace"
 	ProcCreatePairing   = "cashflux.v2.BlobSync.CreatePairing"
 	ProcClaimPairing    = "cashflux.v2.BlobSync.ClaimPairing"
+	ProcListWorkspaces  = "cashflux.v2.BlobSync.ListWorkspaces"
+	ProcPutWorkspace    = "cashflux.v2.BlobSync.PutWorkspace"
 )
 
 // CodeUnsealedData is the canonical RPC error code returned when a write call
@@ -71,6 +73,12 @@ const (
 	MaxDeleteWorkspaceBodyBytes int64 = 16 << 10
 	// MaxClaimPairingBodyBytes bounds ClaimPairing JSON input (pairing id).
 	MaxClaimPairingBodyBytes int64 = 16 << 10
+	// MaxWorkspaceLabelBytes is the ceiling for a sealed workspace label envelope.
+	MaxWorkspaceLabelBytes int64 = 4 << 10
+	// MaxListWorkspacesBodyBytes bounds ListWorkspaces JSON input (includeDeleted).
+	MaxListWorkspacesBodyBytes int64 = 4 << 10
+	// workspaceLabelOverheadBytes reserves space for JSON framing, id, deleted, and deviceId.
+	workspaceLabelOverheadBytes int64 = 4 << 10
 )
 
 // Base64EncodedBytes returns the exact length of standard base64 encoding for
@@ -95,6 +103,10 @@ var MaxPutKeyringBodyBytes = Base64EncodedBytes(MaxKeyringBlobBytes) + keyringEn
 // MaxCreatePairingBodyBytes is the HTTP body limit for CreatePairing, derived
 // from the base64-encoded size of MaxPairingBlobBytes plus JSON framing overhead.
 var MaxCreatePairingBodyBytes = Base64EncodedBytes(MaxPairingBlobBytes) + pairingEnvelopeOverheadBytes
+
+// MaxPutWorkspaceBodyBytes is the HTTP body limit for PutWorkspace, derived
+// from the base64-encoded size of MaxWorkspaceLabelBytes plus JSON framing overhead.
+var MaxPutWorkspaceBodyBytes = Base64EncodedBytes(MaxWorkspaceLabelBytes) + workspaceLabelOverheadBytes
 
 // Registry is the single shared RPC contract registry for blind sync.
 // Servers bind it privately via wire.WithRegistry; clients call the typed
@@ -180,4 +192,21 @@ var ClaimPairing = rpc.Action[backendrpc.ClaimPairingRequest, backendrpc.ClaimPa
 	Registry,
 	ProcClaimPairing,
 	rpc.WithMaxBodyBytes(MaxClaimPairingBodyBytes),
+)
+
+// ListWorkspaces lists the authenticated caller's workspaces with sealed labels.
+// Legacy rows without a sealed label carry their previous readable name in OldName.
+// AllowGET is omitted so calls always use POST and are never cached.
+var ListWorkspaces = rpc.Query[backendrpc.ListSealedWorkspacesRequest, backendrpc.ListSealedWorkspacesResponse](
+	Registry,
+	ProcListWorkspaces,
+	rpc.WithMaxBodyBytes(MaxListWorkspacesBodyBytes),
+	rpc.WithNoDedup(),
+)
+
+// PutWorkspace creates or updates a workspace using a sealed label envelope only.
+var PutWorkspace = rpc.Action[backendrpc.PutSealedWorkspaceRequest, backendrpc.PutSealedWorkspaceResponse](
+	Registry,
+	ProcPutWorkspace,
+	rpc.WithMaxBodyBytes(MaxPutWorkspaceBodyBytes),
 )

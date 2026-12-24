@@ -435,14 +435,20 @@ func (s *BlobSyncService) DeleteWorkspace(ctx context.Context, req backendrpc.Bl
 	if ws == "" {
 		return backendrpc.BlobSyncDeleteWorkspaceResponse{}, status.Error(codes.InvalidArgument, "workspace is required")
 	}
-	ok, err := s.store.deleteBlobWorkspace(ctx, u.ID, ws, time.Now())
+	now := time.Now().UTC()
+	ok, err := s.store.deleteBlobWorkspace(ctx, u.ID, ws, now)
 	if err != nil {
 		return backendrpc.BlobSyncDeleteWorkspaceResponse{}, status.Error(codes.Internal, err.Error())
+	}
+	// Also tombstone any workspace registry row so ListWorkspaces stops showing it.
+	regDeleted, regErr := s.store.SoftDeleteWorkspace(u.ID, ws, now, "")
+	if regErr != nil {
+		return backendrpc.BlobSyncDeleteWorkspaceResponse{}, status.Error(codes.Internal, regErr.Error())
 	}
 	if ok {
 		s.notifyWatchers(u.ID, ws, -1)
 	}
-	return backendrpc.BlobSyncDeleteWorkspaceResponse{Deleted: ok}, nil
+	return backendrpc.BlobSyncDeleteWorkspaceResponse{Deleted: ok || regDeleted}, nil
 }
 
 // CreatePairing stores an opaque pairing envelope with a bounded lifetime.

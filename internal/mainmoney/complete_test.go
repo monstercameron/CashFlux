@@ -17,6 +17,7 @@ import (
 // apart are the packages that keep nothing of a household, or nothing in its data.
 var apart = map[string]string{
 	"backendrpc":  "what is sent to the server",
+	"adminrpc":    "what the operator's console sends to the server and shows, nothing of it is saved",
 	"loadgen":     "measures the server",
 	"rpcprotocol": "what is sent between two parts of the app",
 	"server":      "keeps data that it cannot read",
