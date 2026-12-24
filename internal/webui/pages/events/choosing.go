@@ -64,7 +64,7 @@ func choose(ctx context.Context, area events.API, id string, today time.Time, no
 		return cost{len(ids), net}, err
 	})
 	return design.Record(ctx, design.RecordOpts{
-		Answer: c.answer, Close: close,
+		Answer:  c.answer,
 		Actions: []widgets.Action{{ID: "transactions", Label: kit.Msg("web.events.transactions"), Href: transactionsOf(id)}},
 		Sections: []design.Section{{Body: c.body, Title: kit.Fn(func(t *rx.Track) string {
 			if now(t).CanEdit {

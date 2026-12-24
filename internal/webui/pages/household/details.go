@@ -41,7 +41,6 @@ func (p *page) read(ctx context.Context, now rx.Getter[record]) h.Node {
 func (p *page) readCost(ctx context.Context, now rx.Getter[household.CostDetails]) h.Node {
 	first := now(rx.Untracked())
 	o := design.RecordOpts{
-		Close:  p.close,
 		Answer: func(t *rx.Track) []design.Sentence { return p.costSays(ctx, now(t)) },
 		Sections: []design.Section{{
 			Title: kit.Msg("web.household.parts"), When: func(t *rx.Track) bool { return len(now(t).Parts) > 0 },
@@ -99,7 +98,7 @@ func pairs(ctx context.Context, items []widgets.Description) h.Node {
 }
 
 func (p *page) readPayment(ctx context.Context, now rx.Getter[household.Entry]) h.Node {
-	o := design.RecordOpts{Close: p.close, Answer: func(t *rx.Track) []design.Sentence {
+	o := design.RecordOpts{Answer: func(t *rx.Track) []design.Sentence {
 		paid := now(t)
 		return []design.Sentence{design.Say("web.household.payment.says",
 			design.Word("from", name(ctx, paid.From)), design.Word("to", name(ctx, paid.To)),
@@ -116,7 +115,7 @@ func (p *page) readPerson(ctx context.Context, now rx.Getter[household.PersonDet
 	money := func(t *rx.Track) []widgets.Description { return moneyRows(ctx, now(t), page.Today) }
 	fields := func(t *rx.Track) []widgets.Description { return ownFields(ctx, now(t)) }
 	o := design.RecordOpts{
-		Answer: func(t *rx.Track) []design.Sentence { return personSays(now(t)) }, Close: p.close,
+		Answer:  func(t *rx.Track) []design.Sentence { return personSays(now(t)) },
 		Actions: []widgets.Action{{ID: "record-transactions", Label: kit.Msg("web.household.transactions"), Href: "/transactions?member=" + url.QueryEscape(first.ID)}},
 		More:    p.personMenu(first, page),
 		Sections: []design.Section{

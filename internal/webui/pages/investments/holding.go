@@ -35,7 +35,6 @@ func (p *page) holding(ctx context.Context) h.Node {
 		o := design.RecordOpts{
 			More:   []widgets.MenuEntry{transactions},
 			Answer: func(t *rx.Track) []design.Sentence { return holds(ctx, now(t)) },
-			Close:  p.close,
 		}
 		remove := widgets.MenuEntry{ID: "remove", Label: kit.Msg("web.investments.one.remove"), Tone: widgets.ToneDanger, OnSelect: func() { p.remove(now(rx.Untracked())) }}
 		if may.edit && !may.trade {

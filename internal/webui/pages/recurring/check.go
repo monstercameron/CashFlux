@@ -185,7 +185,7 @@ func (p *page) found(ctx context.Context, signature string) h.Node {
 	}
 	back := func(kernel.Receipt) { p.open(panel{openVerb, checkID}) }
 	o := design.RecordOpts{
-		Answer: rx.Const([]design.Sentence{design.Say("web.recurring.seen.says", design.Word("evidence", evidence(ctx, s, *f)))}), Close: p.close,
+		Answer: rx.Const([]design.Sentence{design.Say("web.recurring.seen.says", design.Word("evidence", evidence(ctx, s, *f)))}),
 		Sections: []design.Section{{Title: kit.Msg("web.recurring.seen.payments"), Body: func(ctx context.Context) h.Node {
 			return design.Rows(ctx, design.RowsOpts{Plain: true, Label: kit.Msg("web.recurring.seen.payments"), Rows: rx.Const(payments(ctx, s, *f))})
 		}}},

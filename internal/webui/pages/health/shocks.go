@@ -85,7 +85,6 @@ func shock(ctx context.Context, page rx.Getter[health.Page], kind health.ShockKi
 				return lines(func(t *rx.Track) []line { return basis(ctx, kind, page(t).Basis) })
 			}},
 		},
-		Close: close,
 	})
 }
 

@@ -57,7 +57,7 @@ func (p *page) goal(ctx context.Context) h.Node {
 				}
 				return []design.Attention{need}
 			},
-			Sections: p.sections(ctx, now), Close: p.close,
+			Sections: p.sections(ctx, now),
 		}
 		if can.edit {
 			o.Main, o.Actions = p.mainOf(ctx, now(rx.Untracked()), can)

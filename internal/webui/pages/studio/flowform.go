@@ -39,7 +39,7 @@ func (p *page) flowStarts(ctx context.Context) h.Node {
 		if !now(rx.Untracked()).CanEdit {
 			return p.onlyLooking(ctx)
 		}
-		return design.Record(ctx, design.RecordOpts{Close: p.close, Sections: []design.Section{
+		return design.Record(ctx, design.RecordOpts{Sections: []design.Section{
 			{Title: kit.Msg("web.studio.new.ready"), When: func(t *rx.Track) bool { return len(now(t).Ready) > 0 }, Body: func(ctx context.Context) h.Node {
 				return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.studio.new.ready"), Plain: true, Rows: func(t *rx.Track) []design.Row {
 					ids := now(t).Ready
@@ -117,7 +117,7 @@ func (p *page) flowForm(ctx context.Context, asked address) h.Node {
 
 // onlyLooking stands in the place of a form for somebody who may not change anything.
 func (p *page) onlyLooking(ctx context.Context) h.Node {
-	return design.Record(ctx, design.RecordOpts{Close: p.close, Answer: rx.Const([]design.Sentence{
+	return design.Record(ctx, design.RecordOpts{Answer: rx.Const([]design.Sentence{
 		design.Say("web.studio.flow.say", design.Word("text", design.WhyViewOnly(ctx).Resolve(ctx))),
 	})})
 }

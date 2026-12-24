@@ -191,7 +191,7 @@ func (r *report) stepRecord(ctx context.Context, now rx.Getter[partial], close f
 			}
 			return []design.Sentence{design.Say(key, design.Figure("amount", whole(kept), design.Plain))}
 		},
-		Actions: actions, Close: close,
+		Actions: actions,
 		Sections: []design.Section{
 			{Title: kit.Msg("web.reports.inOut"), Body: func(ctx context.Context) h.Node { return balance(ctx, page) }},
 			{
@@ -253,7 +253,6 @@ func days(ctx context.Context, page rx.Getter[reports.Page], close func()) h.Nod
 			}
 			return []design.Sentence{design.Say("web.reports.days.busiest", design.Word("weekday", rhythm.Busiest.String())), design.SayCount("web.reports.days.free", rhythm.FreeDays)}
 		},
-		Close: close,
 		Sections: []design.Section{
 			{Title: kit.Msg("web.reports.days.week"), Body: func(ctx context.Context) h.Node {
 				return bars(ctx, kit.Msg("web.reports.days.week"), []barSeries{{"out", kit.Msg("web.reports.out"), outSlot}}, func(t *rx.Track) []bar {

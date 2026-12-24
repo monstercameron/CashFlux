@@ -47,7 +47,6 @@ func (f *files) record(ctx context.Context, close func()) h.Node {
 		now := func(t *rx.Track) artifacts.File { at, _ := f.open.Get(t); return at.file }
 		o := design.RecordOpts{
 			Answer: func(t *rx.Track) []design.Sentence { page, _ := f.page.Get(t); return isFor(ctx, now(t), page) },
-			Close:  close,
 		}
 		f.actions(ctx, file, l, &o)
 		if file.State == artifacts.Here {

@@ -40,7 +40,6 @@ func (p *page) rule(ctx context.Context) h.Node {
 				{Title: kit.Msg("web.rules.one.details"), Body: func(ctx context.Context) h.Node { return p.particulars(ctx, now) }},
 				{Title: kit.Msg("web.rules.one.transactions"), When: func(t *rx.Track) bool { return now(t).Count > 0 }, Body: func(ctx context.Context) h.Node { return p.decided(ctx, now) }},
 			},
-			Close: p.close,
 		}
 		if can.edit {
 			p.editable(ctx, &o, can.id, now)

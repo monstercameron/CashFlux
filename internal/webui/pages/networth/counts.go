@@ -28,7 +28,7 @@ func counts(ctx context.Context, page rx.Getter[networth.Page], close func()) h.
 			actions = []widgets.Action{{ID: "confirm", Label: kit.Msg("web.networth.counts.update"), Href: confirmBalances}}
 		}
 		return design.Record(ctx, design.RecordOpts{
-			Answer: func(t *rx.Track) []design.Sentence { return []design.Sentence{counted(page(t))} }, Actions: actions, Close: close,
+			Answer: func(t *rx.Track) []design.Sentence { return []design.Sentence{counted(page(t))} }, Actions: actions,
 			Sections: []design.Section{
 				accountSection("web.networth.counts.check", func(t *rx.Track) []design.Row { return oldRows(ctx, page(t)) }),
 				accountSection("web.networth.counts.left", func(t *rx.Track) []design.Row { return leftOutRows(ctx, page(t)) }),

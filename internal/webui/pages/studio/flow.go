@@ -46,7 +46,7 @@ func (p *page) flow(ctx context.Context, id string) h.Node {
 
 func (p *page) flowRecord(ctx context.Context, now workflows.Details) h.Node {
 	once := now.ID == workflows.SpareMoneyID // it is set up on Accounts
-	o := design.RecordOpts{Close: p.close, Answer: rx.Const(flowAnswer(ctx, now))}
+	o := design.RecordOpts{Answer: rx.Const(flowAnswer(ctx, now))}
 	if now.CanEdit {
 		edit := widgets.Action{ID: "edit", Label: kit.Msg("web.studio.flow.change"), Href: address{view: workflowsView, edit: now.ID}.href()}
 		if once {

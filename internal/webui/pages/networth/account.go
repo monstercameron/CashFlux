@@ -58,7 +58,7 @@ func (w *worth) account(ctx context.Context, page rx.Getter[networth.Page], id s
 			sections = append(sections, design.Section{Title: kit.Msg("web.networth.account.path"), Body: func(ctx context.Context) h.Node { return path(ctx, p, c, a) }})
 		}
 		sections = append(sections, design.Section{Title: kit.Msg("web.networth.account.about"), Body: func(ctx context.Context) h.Node { return about(ctx, p, a.Account) }})
-		return design.Record(ctx, design.RecordOpts{Answer: rx.Const(holds(p, a)), Actions: accountActions(c, a), Close: close, Sections: sections})
+		return design.Record(ctx, design.RecordOpts{Answer: rx.Const(holds(p, a)), Actions: accountActions(c, a), Sections: sections})
 	})
 }
 

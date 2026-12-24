@@ -93,7 +93,7 @@ func (r *report) lineRecord(ctx context.Context, page rx.Getter[reports.Page], d
 		actions = append(actions, widgets.Action{ID: "whole", Label: kit.Msg("web.reports.partOfLine", i18n.Str("name", lineName(ctx, of, wayOfID(of.ID)))), OnClick: func() { r.open(of.ID) }, Keep: true})
 	}
 	return design.Record(ctx, design.RecordOpts{
-		Answer: func(t *rx.Track) []design.Sentence { return []design.Sentence{lineAnswer(ctx, page(t), detail(t))} }, Actions: actions, Close: close,
+		Answer: func(t *rx.Track) []design.Sentence { return []design.Sentence{lineAnswer(ctx, page(t), detail(t))} }, Actions: actions,
 		Sections: []design.Section{
 			{
 				Title: kit.Fn(func(t *rx.Track) string { return i18n.T(ctx, "web.reports.over."+string(page(t).StepKind)) }),

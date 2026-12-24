@@ -31,7 +31,7 @@ func (p *history) change(ctx context.Context, now rx.Getter[activity.Details]) h
 	}
 	return h.Key(func(t *rx.Track) buttons { d := now(t); return buttons{d.Change.State, d.Open, d.Reversed} }, func(ctx context.Context, b buttons) h.Node {
 		o := design.RecordOpts{
-			Answer: func(t *rx.Track) []design.Sentence { return told(ctx, now(t)) }, Close: p.close,
+			Answer: func(t *rx.Track) []design.Sentence { return told(ctx, now(t)) },
 			Sections: []design.Section{
 				{Title: kit.Msg("web.activity.open.fields"), When: func(t *rx.Track) bool { d := now(t); return len(d.Fields)+d.OtherFields > 0 }, Body: changedFields(now)},
 				{Title: kit.Msg("web.activity.open.also"), When: func(t *rx.Track) bool { d := now(t); return len(d.Records)+d.MoreRecords > 0 }, Body: changedRecords(now)},

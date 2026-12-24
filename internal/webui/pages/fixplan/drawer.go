@@ -72,7 +72,7 @@ func (p *plan) record(ctx context.Context, page rx.Getter[fixplan.Page], word st
 		}
 		first := step(rx.Untracked())
 		record := design.RecordOpts{
-			Answer: func(t *rx.Track) []design.Sentence { return where(ctx, step(t), page(t)) }, Close: close,
+			Answer:   func(t *rx.Track) []design.Sentence { return where(ctx, step(t), page(t)) },
 			Sections: []design.Section{{Title: kit.Msg("web.fixplan.why"), Body: prose("web.fixplan.why." + word)}},
 		}
 		if ways := p.ways(ctx, first, o.canEdit); len(ways) > 0 {

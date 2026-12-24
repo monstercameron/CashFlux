@@ -22,7 +22,7 @@ import (
 func (p *page) sale(ctx context.Context) h.Node {
 	sale := *p.follow(ctx)(rx.Untracked()).sale
 	o := design.RecordOpts{
-		Answer: rx.Const([]design.Sentence{soldFor(ctx, sale)}), Close: p.close,
+		Answer:  rx.Const([]design.Sentence{soldFor(ctx, sale)}),
 		Actions: []widgets.Action{{ID: "transactions", Label: kit.Msg("web.investments.one.transactions"), Href: pageOf("/transactions", accountKey, sale.AccountID)}},
 		Sections: []design.Section{
 			{Title: kit.Msg("web.investments.facts"), Body: func(ctx context.Context) h.Node { return saleFacts(ctx, sale) }},
