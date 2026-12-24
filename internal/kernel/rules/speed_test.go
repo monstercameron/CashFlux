@@ -15,15 +15,16 @@ import (
 	"github.com/monstercameron/CashFlux/internal/settings"
 )
 
-func BenchmarkRules500x50000(b *testing.B) {
-	f := kerneltest.New(b, func(c *kernel.Config) { c.VerifyReads = false })
-	f.Store.Write(b, "settings", "app", settings.Settings{BaseCurrency: "USD"})
+func seedRulesScale(tb testing.TB, ruleCount, txnCount int) rules.API {
+	tb.Helper()
+	f := kerneltest.New(tb, func(c *kernel.Config) { c.VerifyReads = false })
+	f.Store.Write(tb, "settings", "app", settings.Settings{BaseCurrency: "USD"})
 	acct := domain.Account{ID: "a1", Name: "Checking", Class: domain.ClassAsset, Type: domain.TypeChecking, Currency: "USD"}
 	cat := domain.Category{ID: "c1", Name: "Food", Kind: domain.KindExpense}
-	kerneltest.Seed(b, f, kernel.Accounts, acct)
-	kerneltest.Seed(b, f, kernel.Categories, cat)
+	kerneltest.Seed(tb, f, kernel.Accounts, acct)
+	kerneltest.Seed(tb, f, kernel.Categories, cat)
 
-	rs := make([]rulemodel.Rule, 500)
+	rs := make([]rulemodel.Rule, ruleCount)
 	for i := range rs {
 		rs[i] = rulemodel.Rule{
 			ID:            fmt.Sprintf("r%03d", i),
@@ -32,9 +33,9 @@ func BenchmarkRules500x50000(b *testing.B) {
 			SetCategoryID: cat.ID,
 		}
 	}
-	kerneltest.Seed(b, f, kernel.Rules, rs...)
+	kerneltest.Seed(tb, f, kernel.Rules, rs...)
 
-	txns := make([]domain.Transaction, 50000)
+	txns := make([]domain.Transaction, txnCount)
 	for i := range txns {
 		txns[i] = domain.Transaction{
 			ID:        fmt.Sprintf("t%05d", i),
@@ -44,9 +45,38 @@ func BenchmarkRules500x50000(b *testing.B) {
 			Amount:    money.New(-int64(100+i%5000), "USD"),
 		}
 	}
-	kerneltest.Seed(b, f, kernel.Transactions, txns...)
+	kerneltest.Seed(tb, f, kernel.Transactions, txns...)
+	return rules.New(f.Kernel)
+}
 
-	api := rules.New(f.Kernel)
+func checkRulesScale(t *testing.T, ruleCount, txnCount int) {
+	t.Helper()
+	api := seedRulesScale(t, ruleCount, txnCount)
+	page, err := api.Page(t.Context(), rules.View{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if page.Count != ruleCount || len(page.Rules) != ruleCount {
+		t.Fatalf("got Count=%d len=%d, want %d", page.Count, len(page.Rules), ruleCount)
+	}
+	if page.Standing.Counted == 0 || page.Standing.Covered == 0 {
+		t.Fatalf("unexpected standing: %+v", page.Standing)
+	}
+	var sumMatched int
+	for _, r := range page.Rules {
+		sumMatched += r.Decided
+	}
+	if sumMatched != page.Standing.Covered {
+		t.Errorf("sum of rule matches (%d) != standing covered (%d)", sumMatched, page.Standing.Covered)
+	}
+}
+
+func TestRules500x50000(t *testing.T) {
+	checkRulesScale(t, 500, 50_000)
+}
+
+func BenchmarkRules500x50000(b *testing.B) {
+	api := seedRulesScale(b, 500, 50_000)
 	b.ReportAllocs()
 	b.ResetTimer()
 	for b.Loop() {
