@@ -29,10 +29,10 @@ var (
 		return css.Style(css.Decls("display: grid; place-items: center; min-height: 100dvh; padding: var(--fw-space-lg) var(--fw-space-md); background: var(--fw-bg); color: var(--fw-fg); font-family: var(--fw-font-body); line-height: var(--fw-leading-normal)"))
 	}}
 	aboveStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("margin-block-end: var(--fw-space-lg)"))
+		return css.Style(css.Decls("container-type: inline-size; margin-block-end: var(--fw-space-lg)"))
 	}}
 	columnStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("display: flex; flex-direction: column; gap: var(--fw-space-lg); width: min(100%, 40rem)"))
+		return css.Style(css.Decls("container-type: inline-size; display: flex; flex-direction: column; gap: var(--fw-space-lg); width: min(100%, 40rem)"))
 	}}
 	titleStyle = ds.Lazy{Build: func() css.Sheet {
 		return css.Style(css.Decls("margin: 0; font-family: var(--fw-font-display); font-size: var(--fw-text-xl); font-weight: var(--fw-weight-semibold); line-height: var(--fw-leading-tight)"))
