@@ -93,8 +93,7 @@ func assistantRuleTool(category func(string) (domain.Category, bool), names func
 		return r, trial
 	}
 	return chatTool{
-		spec:    assistantRuleSpec(),
-		mutates: true,
+		spec: assistantRuleSpec(),
 		preview: func(raw json.RawMessage) string {
 			r, trial := prepare(raw)
 			if r.problem != "" {

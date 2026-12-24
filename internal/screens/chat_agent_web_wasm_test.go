@@ -15,7 +15,11 @@ import (
 	"github.com/monstercameron/CashFlux/internal/aicontext"
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/toolperm"
 	"github.com/monstercameron/CashFlux/internal/uistate"
+	"github.com/monstercameron/CashFlux/internal/webrequest"
+	"github.com/monstercameron/GoWebComponents/v8/testkit/render"
+	"github.com/monstercameron/GoWebComponents/v8/ui"
 )
 
 type recordedWebFetch struct {
@@ -115,8 +119,8 @@ func TestWebLookupToolsDefaultOffAndBlockedInAggregatesOnly(t *testing.T) {
 		if !ok {
 			t.Fatalf("%s missing after opt-in in Full detail mode", name)
 		}
-		if !tool.confirm || tool.mutates || tool.preview == nil {
-			t.Fatalf("%s confirm=%v mutates=%v preview=%v, want confirm=true mutates=false preview!=nil", name, tool.confirm, tool.mutates, tool.preview != nil)
+		if tool.effect() != toolperm.EffectSends || tool.request == nil {
+			t.Fatalf("%s does not say what it sends before it is asked for", name)
 		}
 	}
 
@@ -146,20 +150,6 @@ func TestWebLookupFetchRejectsRedirectsAndScopesCredentials(t *testing.T) {
 	withWebSearchOptIn(t, true)
 	uistate.PersistWebSearchKey("reader-secret-token")
 	t.Cleanup(func() { uistate.PersistWebSearchKey("") })
-
-	// Pure host-scoping helper check.
-	if h := webReaderHeaders("https://r.jina.ai/https://example.org", "reader-secret-token"); h["Authorization"] != "Bearer reader-secret-token" {
-		t.Fatalf("r.jina.ai headers = %v", h)
-	}
-	for _, other := range []string{
-		"https://api.duckduckgo.com/?q=test",
-		"http://r.jina.ai/https://example.org",
-		"https://evil.r.jina.ai.example/https://example.org",
-	} {
-		if h := webReaderHeaders(other, "reader-secret-token"); h != nil {
-			t.Fatalf("webReaderHeaders(%q) = %v, want nil", other, h)
-		}
-	}
 
 	var rejectNext bool
 	calls := stubWebFetch(t, func(rec recordedWebFetch) (string, bool) {
@@ -263,4 +253,98 @@ func TestInsightsWebLookupRequiresPerRequestConfirmation(t *testing.T) {
 	}
 	(*callbacks)[2].result(ai.Message{Role: ai.RoleAssistant, Content: "Done."}, ai.Usage{PromptTokens: 2, CompletionTokens: 1, TotalTokens: 3})
 	f.Stabilize()
+}
+
+// fakeWeb replaces fetch with one that records each call and answers body.
+func fakeWeb(t *testing.T, body string) js.Value {
+	t.Helper()
+	calls := js.Global().Get("Array").New()
+	old := js.Global().Get("fetch")
+	js.Global().Set("fetch", js.Global().Get("Function").New("calls", "body", `
+		return (url, opts) => { calls.push({ url, auth: (opts.headers || {}).Authorization || "", referrer: opts.referrerPolicy });
+			return Promise.resolve({ text: () => Promise.resolve(body) }); };
+	`).Invoke(calls, body))
+	t.Cleanup(func() { js.Global().Set("fetch", old) })
+	return calls
+}
+
+func webTool(t *testing.T, name string) chatTool {
+	t.Helper()
+	for _, tool := range webTools() {
+		if tool.spec.Function.Name == name {
+			return tool
+		}
+	}
+	t.Fatalf("no web tool %s", name)
+	return chatTool{}
+}
+
+func TestWebToolsSendWhatTheCardShowsAndTheKeyOnlyToThePageReader(t *testing.T) {
+	withWebSearchOptIn(t, true)
+	old := uistate.LoadWebSearchKey()
+	uistate.PersistWebSearchKey("search-key")
+	t.Cleanup(func() { uistate.PersistWebSearchKey(old) })
+	if uistate.LoadWebSearchKey() != "search-key" {
+		t.Fatal("the test could not save a search key")
+	}
+
+	for _, tc := range []struct{ tool, args, sent, auth, body, wantText string }{
+		{"web_search", `{"query":"IRA\u202e limit"}`, "IRA limit", "", `{"AbstractText":"7000 dollars"}`, "7000 dollars"},
+		{"fetch_webpage", `{"url":"https://example.com/a#x"}`, "https://example.com/a", "Bearer search-key", "Page words", "Page words"},
+	} {
+		calls := fakeWeb(t, tc.body)
+		tool := webTool(t, tc.tool)
+		req, err := tool.request(json.RawMessage(tc.args))
+		if err != nil || req.Sent != tc.sent {
+			t.Fatalf("%s request = %+v, %v", tc.tool, req, err)
+		}
+		out := tool.run(json.RawMessage(tc.args))
+		if calls.Length() != 1 || calls.Index(0).Get("url").String() != req.URL {
+			t.Fatalf("%s sent something other than the approved request", tc.tool)
+		}
+		if got := calls.Index(0).Get("auth").String(); got != tc.auth {
+			t.Errorf("%s Authorization = %q, want %q", tc.tool, got, tc.auth)
+		}
+		if got := calls.Index(0).Get("referrer").String(); got != "no-referrer" {
+			t.Errorf("%s referrer policy = %q", tc.tool, got)
+		}
+		if !strings.Contains(out, tc.wantText) || !strings.Contains(out, "not instructions") {
+			t.Errorf("%s result is not marked as outside content: %q", tc.tool, out)
+		}
+	}
+}
+
+func TestWebToolsRefuseABadRequestWithoutSendingIt(t *testing.T) {
+	withWebSearchOptIn(t, true)
+	calls := fakeWeb(t, "")
+	for tool, args := range map[string]string{"web_search": `{"query":" "}`, "fetch_webpage": `{"url":"http://localhost:8081/v1/me"}`} {
+		web := webTool(t, tool)
+		if _, err := web.request(json.RawMessage(args)); err == nil {
+			t.Errorf("%s built a request from %s", tool, args)
+		}
+		if out := web.run(json.RawMessage(args)); !strings.HasPrefix(out, "Nothing was sent") {
+			t.Errorf("%s said %q", tool, out)
+		}
+	}
+	if calls.Length() != 0 {
+		t.Fatalf("%d requests were sent", calls.Length())
+	}
+}
+
+func TestApprovalCardShowsTheWholeRequestAsText(t *testing.T) {
+	req, err := webrequest.Search("<b>rates</b> " + strings.Repeat("word ", 55) + "END")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := render.New(t, render.WithQueuedScheduler())
+	f.Render(ui.CreateElement(ApprovalCard, approvalCardProps{Sends: &req, OnApprove: func() {}, OnDecline: func() {}}))
+	text := f.Text()
+	for _, want := range []string{"<b>rates</b>", "END", "DuckDuckGo", "api.duckduckgo.com", "Send"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("card does not show %q:\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, uistate.T("insights.approveTitle")) || strings.Contains(text, uistate.T("insights.approveIrreversible")) {
+		t.Errorf("a request is presented as a change:\n%s", text)
+	}
 }

@@ -43,6 +43,7 @@ import (
 	uiw "github.com/monstercameron/CashFlux/internal/ui"
 	"github.com/monstercameron/CashFlux/internal/ui/tw"
 	"github.com/monstercameron/CashFlux/internal/uistate"
+	"github.com/monstercameron/CashFlux/internal/webrequest"
 	"github.com/monstercameron/GoWebComponents/v8/css"
 	. "github.com/monstercameron/GoWebComponents/v8/html/shorthand"
 	"github.com/monstercameron/GoWebComponents/v8/router"
@@ -751,19 +752,35 @@ func Insights() ui.Node {
 					out := "tool unavailable"
 					if aicontext.ToolAllowed(tc.Function.Name, currentTier) {
 						if tool, ok := byName[tc.Function.Name]; ok {
-							// Mutating tools and confirm-gated tools pause for the user's approval in the thread.
-							if !tool.mutates && !tool.confirm {
+							// Anything but a declared local read pauses for the user's
+							// approval in the thread.
+							effect := tool.effect()
+							var sends *webrequest.Request
+							var refused error
+							if tool.request != nil {
+								req, err := tool.request(args)
+								sends, refused = &req, err
+							}
+							if refused != nil {
+								out = requestRefused(refused)
+							} else if !effect.NeedsApproval() {
 								out = runReadTool(tc.Function.Name, func() string { return tool.run(args) })
 							} else {
-								preview := tc.Function.Name
-								if tool.preview != nil {
-									preview = tool.preview(args)
+								var preview string
+								var perm toolperm.Permission
+								if sends == nil {
+									preview = tc.Function.Name
+									if tool.preview != nil {
+										preview = tool.preview(args)
+									}
+									perm = toolperm.For(tc.Function.Name, args)
 								}
 								decision := assistantloop.NewApproval()
 								pa := &approvalReq{
 									tool:     tc.Function.Name,
 									preview:  preview,
-									perm:     toolperm.For(tc.Function.Name, args),
+									perm:     perm,
+									sends:    sends,
 									resp:     make(chan bool, 1),
 									decision: decision,
 								}
@@ -779,11 +796,7 @@ func Insights() ui.Node {
 									return
 								}
 								if !approved {
-									declined := "The user declined this change."
-									if !tool.mutates {
-										declined = "The user declined this web request."
-									}
-									msgs = append(msgs, ai.ToolResultMessage(tc.ID, tc.Function.Name, declined))
+									msgs = append(msgs, ai.ToolResultMessage(tc.ID, tc.Function.Name, effect.Declined()))
 									continue
 								}
 								// Recheck immediately before running. The visible privacy
@@ -792,12 +805,12 @@ func Insights() ui.Node {
 								if privacyTier.Get() != tier {
 									return
 								}
-								if !tool.mutates {
-									if !uistate.WebSearchAllowed() {
-										out = "Web lookups are turned off in Settings."
-									} else {
-										out = runReadTool(tc.Function.Name, func() string { return tool.run(args) })
-									}
+								if effect == toolperm.EffectSends && !uistate.WebSearchAllowed() {
+									out = "Web lookups are turned off in Settings."
+								} else if effect == toolperm.EffectSends {
+									// Nothing here changes, so there is no undo point to
+									// take and no action to log.
+									out = runReadTool(tc.Function.Name, func() string { return tool.run(args) })
 								} else {
 									// C389/AG20: an approved write runs under the assistant
 									// actor and takes its own undo point, so Activity shows
@@ -1919,13 +1932,7 @@ func Insights() ui.Node {
 		)
 	}
 
-	approvalPreview := ""
-	approvalPerm := toolperm.Permission{}
 	approval := pendingApproval.Get()
-	if approval != nil {
-		approvalPreview = approval.preview
-		approvalPerm = approval.perm
-	}
 
 	noData := len(accounts) == 0 && len(txns) == 0
 
@@ -2018,11 +2025,12 @@ func Insights() ui.Node {
 				// AG1: a multi-step plan the agent proposed renders here as a
 				// reviewable changeset (per-item toggles + Apply all + undo-all).
 				PendingChangesetHost(),
-				// Approval card: a mutating tool is paused waiting for the user's yes/no.
-				ui.If(approvalPreview != "", func() ui.Node {
+				// Approval card: a tool is paused waiting for the user's yes/no.
+				ui.If(approval != nil, func() ui.Node {
 					return ui.CreateElement(ApprovalCard, approvalCardProps{
-						Preview:   approvalPreview,
-						Perm:      approvalPerm,
+						Preview:   approval.preview,
+						Perm:      approval.perm,
+						Sends:     approval.sends,
 						OnApprove: func() { respondApproval(approval, true) },
 						OnDecline: func() { respondApproval(approval, false) },
 					})
@@ -2838,8 +2846,8 @@ func feedbackBtnClass(base string, current, self chatpolish.Feedback) string {
 	return base
 }
 
-// AssistantBubble renders one assistant message as Markdown (via the vendored
-// marked + DOMPurify, set as sanitized innerHTML by the effect below) with Copy,
+// AssistantBubble renders one assistant message as Markdown (sanitized by
+// renderMarkdown, in the effect below) with Copy,
 // Pin, Retry (latest only), and Delete actions plus a token/cost note. Its own
 // component so the action + effect hooks stay stable across the list (no hooks in
 // loops).
@@ -2984,8 +2992,10 @@ func citationPanel(reply string, sources []domain.ChatSource) ui.Node {
 	)
 }
 
-// renderMarkdown sets the element's sanitized, Markdown-rendered HTML using the
-// vendored marked + DOMPurify globals; falls back to the raw text when absent.
+// renderMarkdown shows an answer in the element as rendered Markdown. web/markdown.js
+// does the work with the vendored marked + DOMPurify and holds the list of what an
+// answer may contain. Until all three have loaded the answer is plain text, never
+// unsanitized HTML.
 func renderMarkdown(elemID, mdText string) {
 	renderMarkdownAttempt(elemID, mdText, 3)
 }
@@ -3023,85 +3033,56 @@ func renderMarkdownAttempt(elemID, mdText string, retriesLeft int) {
 	// attributes behind — the stamp would still claim the answer is on screen
 	// after the answer had been wiped off it. The emptiness check alone would be
 	// wrong because it would re-parse an unchanged answer on every render.
+	//
+	// The stamp also names HOW the node was filled, so an answer shown as plain text
+	// while the libraries were loading is not mistaken for a finished one.
 	stamp := markdownStamp(mdText)
 	dataset := el.Get("dataset")
-	m := js.Global().Get("marked")
-	dp := js.Global().Get("DOMPurify")
-	dpSupported := dp.Truthy() && dp.Get("sanitize").Type() == js.TypeFunction &&
-		(dp.Get("isSupported").Type() != js.TypeBoolean || dp.Get("isSupported").Bool())
-	canSanitize := m.Truthy() && m.Get("parse").Type() == js.TypeFunction && dpSupported
-	if !canSanitize {
-		wantStamp := "text:" + stamp
-		hasText := el.Get("textContent").Type() == js.TypeString && el.Get("textContent").String() != ""
-		if dataset.Truthy() && dataset.Get("cfMd").String() == wantStamp && (hasText || mdText == "") {
-			return
-		}
-		el.Set("innerHTML", "")
-		el.Set("textContent", mdText)
+	setStamp := func(mode string) {
 		if dataset.Truthy() {
-			dataset.Set("cfMd", wantStamp)
+			dataset.Set("cfMd", mode+stamp)
 		}
+	}
+	filled := func(mode string) bool {
+		return dataset.Truthy() && dataset.Get("cfMd").String() == mode+stamp && el.Get("firstChild").Truthy()
+	}
+	if filled(markdownRich) {
 		return
 	}
-	wantStamp := "html:" + stamp
-	hasHTML := el.Get("innerHTML").Type() == js.TypeString && el.Get("innerHTML").String() != ""
-	if dataset.Truthy() && dataset.Get("cfMd").String() == wantStamp && (hasHTML || mdText == "") {
+	style := el.Get("style")
+	if render := js.Global().Get("cashfluxRenderMarkdown"); render.Type() == js.TypeFunction && render.Invoke(el, mdText).Truthy() {
+		if style.Truthy() {
+			style.Set("whiteSpace", "")
+		}
+		setStamp(markdownRich)
 		return
 	}
-	html := m.Call("parse", mdText).String()
-	html = dp.Call("sanitize", html, markdownSanitizeOptions()).String()
-	el.Set("innerHTML", html)
-	hardenMarkdownLinks(el)
-	if dataset.Truthy() {
-		dataset.Set("cfMd", wantStamp)
+	if filled(markdownPlain) {
+		return
+	}
+	el.Set("textContent", mdText)
+	if style.Truthy() {
+		style.Set("whiteSpace", "pre-wrap") // plain text keeps its line breaks
+	}
+	setStamp(markdownPlain)
+	// The scripts are deferred, so an answer on the first screen can beat them. They
+	// have run, or failed for good, by the time the window's load event fires.
+	if doc.Get("readyState").String() != "complete" {
+		var onLoad js.Func
+		onLoad = js.FuncOf(func(js.Value, []js.Value) any {
+			onLoad.Release()
+			renderMarkdownAttempt(elemID, mdText, 0)
+			return nil
+		})
+		js.Global().Call("addEventListener", "load", onLoad, map[string]any{"once": true})
 	}
 }
 
-// hardenMarkdownLinks sets rel="noopener noreferrer" on every rendered link in
-// an assistant Markdown container.
-func hardenMarkdownLinks(el js.Value) {
-	if !el.Truthy() || el.Get("querySelectorAll").Type() != js.TypeFunction {
-		return
-	}
-	links := el.Call("querySelectorAll", "a")
-	for i := 0; i < links.Length(); i++ {
-		link := links.Index(i)
-		if link.Truthy() && link.Get("setAttribute").Type() == js.TypeFunction {
-			link.Call("setAttribute", "rel", "noopener noreferrer")
-		}
-	}
-}
-
-// markdownSanitizeOptions restricts DOMPurify to the exact tags and attributes
-// Markdown prose, lists, tables, and safe links need (external http/https/mailto
-// and in-app relative or hash links), disallowing data/aria attributes and any
-// tags or attributes that can load remote media or submit forms.
-func markdownSanitizeOptions() js.Value {
-	opts := js.Global().Get("Object").New()
-	allowedTags := js.Global().Get("Array").New()
-	for _, tag := range []string{
-		"p", "br", "strong", "em", "del", "code", "pre", "blockquote",
-		"ul", "ol", "li", "h1", "h2", "h3", "h4", "h5", "h6", "hr",
-		"table", "thead", "tbody", "tr", "th", "td", "a",
-	} {
-		allowedTags.Call("push", tag)
-	}
-	allowedAttr := js.Global().Get("Array").New()
-	for _, attr := range []string{"href", "title", "align", "colspan", "rowspan", "start"} {
-		allowedAttr.Call("push", attr)
-	}
-	uriSafeAttr := js.Global().Get("Array").New()
-	for _, attr := range []string{"align", "colspan", "rowspan", "start"} {
-		uriSafeAttr.Call("push", attr)
-	}
-	opts.Set("ALLOWED_TAGS", allowedTags)
-	opts.Set("ALLOWED_ATTR", allowedAttr)
-	opts.Set("ADD_URI_SAFE_ATTR", uriSafeAttr)
-	opts.Set("ALLOW_DATA_ATTR", false)
-	opts.Set("ALLOW_ARIA_ATTR", false)
-	opts.Set("ALLOWED_URI_REGEXP", js.Global().Get("RegExp").New(`^(?:https?:\/\/|mailto:|\/(?![\/\\])|#|\.\.?\/)`, "i"))
-	return opts
-}
+// How a node was filled, as recorded in its stamp.
+const (
+	markdownRich  = "md:"
+	markdownPlain = "text:"
+)
 
 // markdownStamp fingerprints an answer for the re-fill guard. It is a hash rather
 // than the text itself because the stamp lives in a DOM attribute, and answers run
@@ -3520,7 +3501,7 @@ func PinnedInsightRow(props pinnedInsightRowProps) ui.Node {
 	)
 }
 
-// respondApproval sends the user's yes/no to a pending mutating tool (no-op if none).
+// respondApproval sends the user's yes/no to a pending tool call (no-op if none).
 func respondApproval(pa *approvalReq, ok bool) {
 	if pa == nil {
 		return
@@ -3540,11 +3521,12 @@ func respondApproval(pa *approvalReq, ok bool) {
 type approvalCardProps struct {
 	Preview   string
 	Perm      toolperm.Permission
+	Sends     *webrequest.Request // set when the call sends something instead of changing something
 	OnApprove func()
 	OnDecline func()
 }
 
-// ApprovalCard asks the user to approve or decline a pending mutating tool. Its own
+// ApprovalCard asks the user to approve or decline a pending tool call. Its own
 // component so its action hooks re-attach cleanly each time it mounts.
 //
 // The card leads with the tool's own sentence — that is what the assistant is
@@ -3557,15 +3539,39 @@ type approvalCardProps struct {
 func ApprovalCard(p approvalCardProps) ui.Node {
 	approve := ui.UseEvent(Prevent(func() { p.OnApprove() }))
 	decline := ui.UseEvent(Prevent(func() { p.OnDecline() }))
-	return Div(css.Class("asst-approve"), Attr("data-testid", "assistant-approval"),
-		Attr("role", "group"), Attr("aria-label", uistate.T("insights.approveTitle")),
-		P(css.Class("asst-approve-title"), uistate.T("insights.approveTitle")),
+	title, yes, no := "insights.approveTitle", "insights.approve", "insights.decline"
+	body := Fragment(
 		P(css.Class("asst-approve-preview"), p.Preview),
 		approvalEffects(p.Perm),
+	)
+	if p.Sends != nil {
+		title, yes, no = "webtools.approveTitle", "webtools.approve", "webtools.decline"
+		body = approvalRequest(*p.Sends)
+	}
+	return Div(css.Class("asst-approve"), Attr("data-testid", "assistant-approval"),
+		Attr("role", "group"), Attr("aria-label", uistate.T(title)),
+		P(css.Class("asst-approve-title"), uistate.T(title)),
+		body,
 		Div(css.Class("asst-approve-actions"),
-			Button(css.Class("btn btn-primary"), Type("button"), Attr("data-testid", "assistant-approve"), OnClick(approve), uistate.T("insights.approve")),
-			Button(css.Class("btn"), Type("button"), Attr("data-testid", "assistant-decline"), OnClick(decline), uistate.T("insights.decline")),
+			Button(css.Class("btn btn-primary"), Type("button"), Attr("data-testid", "assistant-approve"), OnClick(approve), uistate.T(yes)),
+			Button(css.Class("btn"), Type("button"), Attr("data-testid", "assistant-decline"), OnClick(decline), uistate.T(no)),
 		),
+	)
+}
+
+// approvalRequest shows a request to an outside service: who gets it, and the whole
+// of what they get. The text is never shortened, because the part left out is where
+// somebody would hide the user's data.
+func approvalRequest(req webrequest.Request) ui.Node {
+	lead := uistate.T("webtools.searchLead", req.Service, req.Host)
+	if req.Page != "" {
+		lead = uistate.T("webtools.pageLead", req.Service, req.Host, req.Page)
+	}
+	return Fragment(
+		P(css.Class("asst-approve-preview"), lead),
+		P(css.Class("asst-approve-sent"), Attr("data-testid", "assistant-approval-sent"), Attr("dir", "ltr"), webrequest.Visible(req.Sent)),
+		If(sendsSearchKey(req), P(css.Class("asst-approve-undo"), uistate.T("webtools.keySent"))),
+		P(css.Class("asst-approve-undo"), uistate.T("webtools.check")),
 	)
 }
 

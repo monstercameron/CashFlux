@@ -58,8 +58,7 @@ func agToolsTransactionWrites(app *appstate.App) []chatTool {
 		}
 		schema := json.RawMessage(`{"type":"object","properties":{"target":{"type":"string","description":"required payee or description phrase"},"transaction_id":{"type":"string","description":"optional exact transaction id to disambiguate"},"amount":{"type":"string","description":"optional exact absolute decimal amount, for example 38.49"},"date":{"type":"string","description":"optional exact calendar date in YYYY-MM-DD form"}},"required":["target"],"additionalProperties":false}`)
 		return chatTool{
-			spec:    ai.FunctionTool(name, description, schema),
-			mutates: true,
+			spec: ai.FunctionTool(name, description, schema),
 			preview: func(raw json.RawMessage) string {
 				_, _, plan := prepare(raw)
 				if plan.err != "" {

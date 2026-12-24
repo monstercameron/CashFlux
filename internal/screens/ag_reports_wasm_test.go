@@ -16,6 +16,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/toolperm"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 )
 
@@ -235,7 +236,7 @@ func TestAgFindTransactionsAmountFilterLeavesOutUnratedCurrency(t *testing.T) {
 func TestAgUpdateTransactionEditsExactlyOneRow(t *testing.T) {
 	app := agrApp(t)
 	tool := agrTool(t, app, "update_transaction", aicontext.TierFull)
-	if !tool.mutates {
+	if tool.effect() != toolperm.EffectWrite {
 		t.Fatal("update_transaction must require approval")
 	}
 	args := json.RawMessage(`{"id":"ff666666","category":"Groceries","payee":"Corner Store"}`)

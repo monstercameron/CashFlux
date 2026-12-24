@@ -53,6 +53,7 @@ const (
 var cspPages = []cspPage{
 	{file: "index.html", connect: appConnect},
 	{file: "erase-device.html", connect: sameOrigin},
+	{file: "signed-in.html", connect: sameOrigin},
 	{file: "admin/index.html", googleFonts: true, connect: sameOrigin},
 	{file: "portal/index.html", googleFonts: true, connect: sameOrigin},
 }

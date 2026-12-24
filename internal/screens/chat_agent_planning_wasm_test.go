@@ -18,13 +18,14 @@ import (
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/toolperm"
 )
 
 func assistantPlanningTool(t *testing.T, tools []chatTool, name string) chatTool {
 	t.Helper()
 	for _, tool := range tools {
 		if tool.spec.Function.Name == name {
-			if tool.mutates || tool.preview != nil {
+			if tool.effect() != toolperm.EffectLocalRead || tool.preview != nil {
 				t.Fatalf("read tool %s unexpectedly mutates", name)
 			}
 			return tool
@@ -72,7 +73,7 @@ func TestAssistantPlanningToolsRegisteredOnceAndReadOnly(t *testing.T) {
 		}
 	}
 	for _, tool := range agToolsPlanning(app, "USD", currency.Rates{Base: "USD"}) {
-		if tool.mutates || tool.preview != nil {
+		if tool.effect() != toolperm.EffectLocalRead || tool.preview != nil {
 			t.Fatalf("planning read %s requires mutation approval", tool.spec.Function.Name)
 		}
 	}

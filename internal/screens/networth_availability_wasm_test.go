@@ -182,7 +182,6 @@ func TestPrimaryAssistantNetWorthAvailabilityInSharedContext(t *testing.T) {
 			el, ok := markdown[key]
 			if !ok {
 				el = js.Global().Get("Object").New()
-				el.Set("innerHTML", "")
 				el.Set("textContent", "")
 				el.Set("dataset", js.Global().Get("Object").New())
 				markdown[key] = el
@@ -228,10 +227,7 @@ func TestPrimaryAssistantNetWorthAvailabilityInSharedContext(t *testing.T) {
 	// not in the way.
 	answered := false
 	for _, el := range markdown {
-		body := el.Get("innerHTML").String()
-		if body == "" {
-			body = el.Get("textContent").String()
-		}
+		body := el.Get("textContent").String()
 		answered = answered || strings.Contains(body, "Not now. To pay $500.00,")
 	}
 	if !answered {

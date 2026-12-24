@@ -439,7 +439,7 @@ func executeAssistantCreation(app *appstate.App, name string, p *assistantCreati
 func agToolsCreation(app *appstate.App, _ string, _ currency.Rates) []chatTool {
 	plans := map[string]*assistantCreationPlan{}
 	makeTool := func(name, description, schema string, prepare func(*appstate.App, json.RawMessage) *assistantCreationPlan) chatTool {
-		return chatTool{spec: ai.FunctionTool(name, description, json.RawMessage(schema)), mutates: true, preview: func(raw json.RawMessage) string {
+		return chatTool{spec: ai.FunctionTool(name, description, json.RawMessage(schema)), preview: func(raw json.RawMessage) string {
 			p := prepare(app, raw)
 			plans[name+":"+string(raw)] = p
 			if p.err != nil {

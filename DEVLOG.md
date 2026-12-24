@@ -1,3 +1,6 @@
+## 2026-12-22 — Safer assistant answers and web requests
+
+Assistant answers go through a tag allow-list in `web/markdown.js`, and show as plain text if a library is missing. The `mutates` flag became a declared effect in `toolperm`, where an undeclared tool asks. `webrequest` builds one request for both the approval card and the send, so what is shown is what goes out.
 ## 2026-12-22 — A Content-Security-Policy for every page
 
 The app was served with `frame-ancestors` only. The pages now carry a full policy. It is a meta tag, not a header, because the service worker can pair a cached page with newer headers and the script hashes have to match the page they came with. It also covers GitHub Pages, which cannot send headers. The server still adds `frame-ancestors`, which a meta tag cannot express.

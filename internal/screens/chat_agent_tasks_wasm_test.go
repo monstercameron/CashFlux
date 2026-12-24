@@ -16,6 +16,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/toolperm"
 )
 
 func assistantTasksApp(t *testing.T, tasks ...domain.Task) *appstate.App {
@@ -47,7 +48,7 @@ func TestAssistantCompleteTaskRegisteredOnceAndMutating(t *testing.T) {
 	for _, tool := range buildChatTools(app, "USD", currency.Rates{Base: "USD"}, aicontext.TierFull) {
 		if tool.spec.Function.Name == "complete_task" {
 			count++
-			if !tool.mutates || tool.preview == nil || !strings.Contains(string(tool.spec.Function.Parameters), `"task_id"`) {
+			if tool.effect() != toolperm.EffectWrite || tool.preview == nil || !strings.Contains(string(tool.spec.Function.Parameters), `"task_id"`) {
 				t.Fatal("completion lost approval gating or exact-ID parameter")
 			}
 		}

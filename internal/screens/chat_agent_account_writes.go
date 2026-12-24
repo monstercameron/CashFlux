@@ -120,8 +120,7 @@ func agToolsAccountWrites(app *appstate.App) []chatTool {
 		}
 		schema := json.RawMessage(`{"type":"object","properties":{"account_id":{"type":"string","description":"stable account ID; use this or an exact unique account name"},"account":{"type":"string","description":"exact unique account name; use this or account_id"},"balance":{"type":"string","description":"exact decimal amount in the account currency; for liabilities enter the positive amount still owed"},"as_of":{"type":"string","description":"optional exact YYYY-MM-DD date the statement balance was true"}},"required":["balance"],"additionalProperties":false}`)
 		return chatTool{
-			spec:    ai.FunctionTool("update_account_balance", "Reconcile one account to a statement balance. A liability balance is the positive amount still owed. This records an excluded balance checkpoint and does not rewrite the opening balance.", schema),
-			mutates: true,
+			spec: ai.FunctionTool("update_account_balance", "Reconcile one account to a statement balance. A liability balance is the positive amount still owed. This records an excluded balance checkpoint and does not rewrite the opening balance.", schema),
 			preview: func(raw json.RawMessage) string {
 				_, _, plan := prepare(raw)
 				if plan.err != "" {
@@ -225,8 +224,7 @@ func agToolsAccountWrites(app *appstate.App) []chatTool {
 		}
 		schema := json.RawMessage(`{"type":"object","properties":{"from_account_id":{"type":"string","description":"stable source account ID; use this or an exact unique source name"},"from_account":{"type":"string","description":"exact unique source account name; use this or from_account_id"},"to_account_id":{"type":"string","description":"stable destination account ID; use this or an exact unique destination name"},"to_account":{"type":"string","description":"exact unique destination account name; use this or to_account_id"},"amount":{"type":"string","description":"positive exact decimal amount in the source account currency"},"received_amount":{"type":"string","description":"optional positive exact amount received in the destination currency; required when a saved FX rate is unavailable"},"fee":{"type":"string","description":"optional exact nonnegative fee in the source currency"},"date":{"type":"string","description":"optional exact YYYY-MM-DD transfer date"},"description":{"type":"string","description":"optional transfer description"},"operation_id":{"type":"string","description":"optional stable idempotency key of at most 64 letters, numbers, hyphens, or underscores"}},"required":["amount"],"additionalProperties":false}`)
 		return chatTool{
-			spec:    ai.FunctionTool("add_transfer", "Move money between two accounts as one matched transfer. For different currencies, the preview uses the current saved exchange rate or the exact received amount you provide.", schema),
-			mutates: true,
+			spec: ai.FunctionTool("add_transfer", "Move money between two accounts as one matched transfer. For different currencies, the preview uses the current saved exchange rate or the exact received amount you provide.", schema),
 			preview: func(raw json.RawMessage) string {
 				_, _, plan := prepare(raw)
 				if plan.err != "" {

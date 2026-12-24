@@ -120,7 +120,7 @@ func setupInsightsLifecycle(t *testing.T, conversations ...domain.Conversation) 
 			el, ok := markdown[key]
 			if !ok {
 				el = js.Global().Get("Object").New()
-				el.Set("innerHTML", "")
+				el.Set("textContent", "")
 				el.Set("dataset", js.Global().Get("Object").New())
 				markdown[key] = el
 			}

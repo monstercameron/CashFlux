@@ -210,7 +210,6 @@ func agToolsGoalWrites(app *appstate.App, _ string, _ currency.Rates) []chatTool
 	return []chatTool{{
 		spec: ai.FunctionTool("add_goal_contribution", "Record a positive memo-only contribution toward a financial savings goal; this updates saved progress and contribution history without posting a ledger transaction. Prefer exact goal_id, otherwise an exact or uniquely matching goal name. Amount is an exact decimal number or string in the goal's SAVED-money currency (shown by preview); currency may explicitly confirm it. Archived/nonfinancial goals, ambiguous names, unavailable FX, nonpositive/overflowing amounts and stale approvals are rejected. Contribution time is now; a historical date is unsupported. Requires approval.",
 			json.RawMessage(`{"type":"object","properties":{"goal_id":{"type":"string"},"goal":{"type":"string"},"amount":{"type":["number","string"]},"currency":{"type":"string"}},"required":["amount"],"anyOf":[{"required":["goal_id"]},{"required":["goal"]}],"additionalProperties":false}`)),
-		mutates: true,
 		preview: func(raw json.RawMessage) string {
 			p := prepareAssistantGoalContribution(app, raw)
 			prepared[string(raw)] = &p

@@ -20,6 +20,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/scope"
+	"github.com/monstercameron/CashFlux/internal/toolperm"
 	"github.com/monstercameron/CashFlux/internal/uistate"
 	"github.com/monstercameron/GoWebComponents/v8/testkit/render"
 )
@@ -186,7 +187,7 @@ func TestAggregatesOnlyAddedToolsExposeNoHouseholdRecords(t *testing.T) {
 
 	// 3. create_category: mutates (asks the user first), returns only category name/ID/kind.
 	catTool := allowed["create_category"]
-	if !catTool.mutates {
+	if catTool.effect() != toolperm.EffectWrite {
 		t.Fatal("create_category must require user approval")
 	}
 	newArgs := json.RawMessage(`{"name":"Pet Care","kind":"expense"}`)

@@ -342,8 +342,7 @@ func agToolsBasicCreation(app *appstate.App) []chatTool {
 	accountSchema := json.RawMessage(`{"type":"object","properties":{"name":{"type":"string"},"class":{"type":"string","enum":["asset","liability"]},"type":{"type":"string","enum":["checking","savings","cash","investment","loan","credit_card","mortgage","line_of_credit"]},"currency":{"type":"string","description":"Optional supported ISO currency; defaults to saved base currency, or USD when unset"},"balance":{"type":["number","string"],"description":"Plain exact decimal opening amount in major units, without exponent notation; for liabilities enter a nonnegative amount owed"},"apr":{"type":["number","string"],"description":"Finite nonnegative percentage as a plain decimal"},"credit_limit":{"type":["number","string"],"description":"Nonnegative exact decimal amount in account currency, without exponent notation"},"min_payment":{"type":["number","string"],"description":"Nonnegative exact decimal amount in account currency, without exponent notation"}},"required":["name","class"],"additionalProperties":false}`)
 	return []chatTool{
 		{
-			spec:    ai.FunctionTool("add_task", "Add a to-do task. The approval preview shows the complete title, notes, priority and due date; invalid values and stale previews are rejected.", taskSchema),
-			mutates: true,
+			spec: ai.FunctionTool("add_task", "Add a to-do task. The approval preview shows the complete title, notes, priority and due date; invalid values and stale previews are rejected.", taskSchema),
 			preview: func(raw json.RawMessage) string {
 				plan := prepareAssistantTask(app, raw)
 				preparedTasks[string(raw)] = plan
@@ -369,8 +368,7 @@ func agToolsBasicCreation(app *appstate.App) []chatTool {
 			},
 		},
 		{
-			spec:    ai.FunctionTool("add_account", "Create an asset or liability account. Account class and type must agree. Enter liability balances as positive amounts owed. The preview shows all written fields, owner, scope and currency; invalid values and stale previews are rejected.", accountSchema),
-			mutates: true,
+			spec: ai.FunctionTool("add_account", "Create an asset or liability account. Account class and type must agree. Enter liability balances as positive amounts owed. The preview shows all written fields, owner, scope and currency; invalid values and stale previews are rejected.", accountSchema),
 			preview: func(raw json.RawMessage) string {
 				plan := prepareAssistantAccount(app, raw)
 				preparedAccounts[string(raw)] = plan

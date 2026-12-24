@@ -51,7 +51,18 @@ func TestAssistantEnabledToolCatalogIsCompleteAndUnambiguous(t *testing.T) {
 				t.Errorf("%s requires undefined argument %q", name, required)
 			}
 		}
-		if tool.mutates {
+		// A tool nobody classified still asks, but the card then has nothing true to
+		// say about it. Declare every new tool in internal/toolperm.
+		if tool.effect() == toolperm.EffectUndeclared {
+			t.Errorf("tool %s has no declared effect in toolperm", name)
+		}
+		if sends := tool.effect() == toolperm.EffectSends; sends != (tool.request != nil) {
+			t.Errorf("tool %s: declared as sending = %v, builds a request to show = %v", name, sends, tool.request != nil)
+		}
+		if tool.preview != nil && tool.effect() != toolperm.EffectWrite {
+			t.Errorf("tool %s previews a change but is not declared as a write", name)
+		}
+		if tool.effect() == toolperm.EffectWrite {
 			permission := toolperm.For(name, json.RawMessage(`{}`))
 			if tool.preview == nil || !permission.Known || permission.ReadOnly() {
 				t.Errorf("enabled mutation %s lacks a preview or truthful write permission", name)

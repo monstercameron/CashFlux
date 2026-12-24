@@ -6,6 +6,13 @@ and every commit updates this file under `Unreleased`.
 
 ## [Unreleased]
 
+### Security
+- Assistant answers can no longer load remote pictures or run code, and a link that leaves the app shows where it goes.
+- The assistant asks before it searches the web or opens a page, and shows exactly what it will send. A tool nobody classified asks too.
+- The web search key is no longer sent to the page-reading service.
+
+### Changed
+- DOMPurify, the library that cleans assistant answers, is updated to 3.5.2.
 ### Fixed
 - The desktop window stays on the bundled `app://cashflux/` app, refuses new windows, opens `http` and `https` links in the system browser, and returns `400 Bad Request` for malformed `app://` addresses instead of failing in the protocol handler. Saved account documents fall back to downloading the file when no new window opens (`desktop/links.js`, `desktop/main.js`, `desktop/check.js`, `desktop/links.test.js`, `internal/screens/accounts_docs.go`, `internal/i18n/en_acctformfixes.go`, `.github/workflows/ci.yml`).
 - The desktop app starts again. It stopped at "wasm_exec.js failed to load" because the page's `<base href="/">` sent every asset to the root of the disk when loaded from a file. It now serves the bundled web app from its own `app://cashflux/` address, so the app's files, the WebAssembly download and the background services worker all load (`desktop/main.js`, `internal/rpcworker/workerurl.go`). `npm run build:wasm` also builds `services.wasm` and copies `wasm_exec.js` from the Go in use, and the desktop app has its CashFlux icon (`desktop/icon.png`).
