@@ -7,6 +7,7 @@ package custom_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -118,6 +119,68 @@ func openOn(t *testing.T, app *webuitest.App, api pages.API, address string) *we
 	t.Helper()
 	draw := page.Commands{CustomTile: func(_ context.Context, id string) design.Tile { return design.Tile{Title: kit.Lit(id)} }}
 	return app.Open(t, "/p/{slug}", address, page.New(api, draw), page.Copy)
+}
+
+// TestFiftyWidgetsUpdateOnlyChangedTile checks that a custom page with 50 tiles renders all 50
+// and redraws only the single tile whose data changes.
+func TestFiftyWidgetsUpdateOnlyChangedTile(t *testing.T) {
+	const count = 50
+	const changedIdx = 23
+	tiles := make([]pages.Tile, count)
+	values := make([]*rx.Signal[string], count)
+	builds := make([]atomic.Int32, count)
+	for i := range count {
+		id := fmt.Sprintf("tile-%02d", i)
+		tiles[i] = pages.Tile{ID: id, Title: id, Width: pages.Small}
+		values[i] = rx.New(fmt.Sprintf("val-%02d-a", i))
+	}
+	area := changed{
+		API: page.Example(),
+		with: func(p *pages.Page) error {
+			p.Tiles = tiles
+			return nil
+		},
+	}
+	indexByID := make(map[string]int, count)
+	for i, tile := range tiles {
+		indexByID[tile.ID] = i
+	}
+	draw := page.Commands{
+		CustomTile: func(_ context.Context, id string) design.Tile {
+			idx := indexByID[id]
+			return design.Tile{
+				Title: kit.Lit(id),
+				Body: func(ctx context.Context) h.Node {
+					return h.Key(values[idx].Get, func(_ context.Context, v string) h.Node {
+						builds[idx].Add(1)
+						return h.P(h.T(v))
+					})
+				},
+			}
+		},
+	}
+	s := webuitest.New(t).Open(t, "/p/{slug}", "/p/side-hustle", page.New(area, draw), page.Copy)
+	s.WaitFor("last tile", has(s, "val-49-a"))
+	if got := len(s.QueryAll("[data-tile]")); got != count {
+		t.Fatalf("rendered %d tiles, want %d", got, count)
+	}
+	before := make([]int32, count)
+	for i := range count {
+		before[i] = builds[i].Load()
+	}
+	values[changedIdx].Set("val-23-b")
+	s.WaitFor("updated tile", has(s, "val-23-b"))
+	if got := builds[changedIdx].Load() - before[changedIdx]; got != 1 {
+		t.Errorf("changed tile rebuilt %d times, want 1", got)
+	}
+	for i := range count {
+		if i == changedIdx {
+			continue
+		}
+		if diff := builds[i].Load() - before[i]; diff != 0 {
+			t.Errorf("unchanged tile %02d rebuilt %d times, want 0", i, diff)
+		}
+	}
 }
 
 func TestSettings(t *testing.T) {
