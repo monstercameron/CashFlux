@@ -446,9 +446,27 @@ func securityHeadersMiddleware(next http.Handler) http.Handler {
 		header.Set("Referrer-Policy", "no-referrer")
 		header.Set("Cross-Origin-Opener-Policy", "same-origin")
 		header.Set("Cross-Origin-Embedder-Policy", "require-corp")
-		header.Set("Content-Security-Policy", "frame-ancestors 'none'")
+		header.Set("Content-Security-Policy", pageCSP)
+		if apiPath(r.URL.Path) {
+			header.Set("Content-Security-Policy", apiCSP)
+		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// pageCSP is the header for the app's own files. The pages carry their real policy in a
+// meta tag (see web/index.html): its script hashes must match the HTML, and the service
+// worker can pair cached HTML with newer headers or the reverse. The header holds only
+// what a meta tag cannot say.
+const pageCSP = "frame-ancestors 'none'"
+
+// apiCSP is for responses that are data. Opened as a page, one can run and load nothing.
+// A handler that answers with HTML, such as the sign-in callback, sets its own.
+const apiCSP = "default-src 'none'; frame-ancestors 'none'"
+
+// apiPath reports whether a path belongs to the API rather than to a web app.
+func apiPath(p string) bool {
+	return appReservedPath(p) && !strings.HasPrefix(p, "/console") && !strings.HasPrefix(p, "/portal")
 }
 
 func maxInFlightMiddleware(limit int, next http.Handler) http.Handler {

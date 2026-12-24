@@ -5,11 +5,17 @@
 package screens
 
 import (
+	"os"
 	"strings"
 	"testing"
 )
 
 func TestWidgetCanvasStorageKeepsPendingValuesWithoutBridge(t *testing.T) {
+	raw, err := os.ReadFile("../../web/widget-canvas.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	shim := string(raw)
 	for _, want := range []string{
 		"window.__wbPendingStorage",
 		"window.__wbStorageMemory",
@@ -17,11 +23,11 @@ func TestWidgetCanvasStorageKeepsPendingValuesWithoutBridge(t *testing.T) {
 		"cashfluxDataSet",
 		"cashfluxStoreSet",
 	} {
-		if !strings.Contains(vbDragShimJS, want) {
+		if !strings.Contains(shim, want) {
 			t.Errorf("widget drag shim is missing %q", want)
 		}
 	}
-	if strings.Contains(vbDragShimJS, "localStorage.setItem(") || strings.Contains(vbDragShimJS, "sessionStorage.setItem(") {
+	if strings.Contains(shim, "localStorage.setItem(") || strings.Contains(shim, "sessionStorage.setItem(") {
 		t.Fatal("widget drag shim writes around encrypted browserstore")
 	}
 }

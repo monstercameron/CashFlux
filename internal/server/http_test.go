@@ -579,7 +579,7 @@ func TestSecurityHeaders(t *testing.T) {
 		"Referrer-Policy":              "no-referrer",
 		"Cross-Origin-Opener-Policy":   "same-origin",
 		"Cross-Origin-Embedder-Policy": "require-corp",
-		"Content-Security-Policy":      "frame-ancestors 'none'",
+		"Content-Security-Policy":      apiCSP,
 	}
 	for name, value := range want {
 		if got := rr.Header().Get(name); got != value {

@@ -28,10 +28,13 @@ export default function globalSetup() {
   // can leave web/wasm_exec.js read-only and block the next overwrite (EPERM on
   // Windows). Remove any existing copy first, then copy and mark it writable.
   const adminDir = path.join(root, "web", "admin");
+  const portalDir = path.join(root, "web", "portal");
   mkdirSync(adminDir, { recursive: true });
+  mkdirSync(portalDir, { recursive: true });
   for (const wasmExecDst of [
     path.join(root, "web", "wasm_exec.js"),
     path.join(adminDir, "wasm_exec.js"),
+    path.join(portalDir, "wasm_exec.js"),
   ]) {
     rmSync(wasmExecDst, { force: true });
     copyFileSync(src, wasmExecDst);
@@ -58,13 +61,15 @@ export default function globalSetup() {
   });
   renameSync(servicesTmp, path.join(binDir, "services.wasm"));
 
-  const adminTmp = path.join(adminDir, "admin.wasm.e2e-tmp");
-  execFileSync("go", ["build", "-o", adminTmp, "./cmd/cashflux-admin"], {
-    cwd: root,
-    stdio: "inherit",
-    env: { ...process.env, GOOS: "js", GOARCH: "wasm" },
-  });
-  renameSync(adminTmp, path.join(adminDir, "admin.wasm"));
+  for (const [dir, name] of [[adminDir, "admin"], [portalDir, "portal"]]) {
+    const tmpWasm = path.join(dir, `${name}.wasm.e2e-tmp`);
+    execFileSync("go", ["build", "-o", tmpWasm, `./cmd/cashflux-${name}`], {
+      cwd: root,
+      stdio: "inherit",
+      env: { ...process.env, GOOS: "js", GOARCH: "wasm" },
+    });
+    renameSync(tmpWasm, path.join(dir, `${name}.wasm`));
+  }
 
   // 3. Build the sync server the hosted specs start (see server-command.mjs).
   mkdirSync(path.dirname(SERVER_BINARY), { recursive: true });
@@ -77,4 +82,5 @@ export default function globalSetup() {
   rmSync(path.join(binDir, "main.wasm.gz"), { force: true });
   rmSync(path.join(binDir, "services.wasm.gz"), { force: true });
   rmSync(path.join(adminDir, "admin.wasm.gz"), { force: true });
+  rmSync(path.join(portalDir, "portal.wasm.gz"), { force: true });
 }

@@ -1,3 +1,10 @@
+## 2026-12-22 — A Content-Security-Policy for every page
+
+The app was served with `frame-ancestors` only. The pages now carry a full policy. It is a meta tag, not a header, because the service worker can pair a cached page with newer headers and the script hashes have to match the page they came with. It also covers GitHub Pages, which cannot send headers. The server still adds `frame-ancestors`, which a meta tag cannot express.
+
+GoWebComponents turns four fixed strings into functions at runtime. `web/gwc-csp.js` holds those four as real code instead of allowing eval, and a test fails when a framework upgrade changes them. The widget canvas script and one inline image handler moved for the same reason.
+
+`connect-src` stays broad because people set their own AI and sync addresses. Plain http is limited to this device and local names. The desktop shell is unchanged here: it still loads over `file://`, which #293 replaces. The policy spec runs in Chromium and WebKit.
 ## 2026-12-23 — Keep the desktop window at the bundled app
 
 Moved the desktop window link and navigation rules into `desktop/links.js` (matching the port's form so both branches share one module and check suite): new windows are denied by default, navigation and redirects away from the bundled app are refused, only `http:` and `https:` addresses with a hostname and no credentials are handed to the system browser, and malformed `app://` addresses return `400 Bad Request` instead of throwing in `protocol.handle`. Added `desktop/links.test.js` (run in CI) and `desktop/check.js` (14 real-window Electron checks, all passing in Electron 45.7.0). Account document opening now downloads the file when no new window opens.
