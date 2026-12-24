@@ -54,3 +54,26 @@ func TestTopbarPolishStylesUseDesignTokensOnly(t *testing.T) {
 		}
 	}
 }
+
+// TestNotifyTrayHangsFromTheTopBarOnPhones pins the phone layout: the bell's
+// tray spans the screen under the top bar instead of hanging from the bell,
+// which sits mid-row and pushed the tray off the left edge.
+func TestNotifyTrayHangsFromTheTopBarOnPhones(t *testing.T) {
+	resetSheet()
+	registerUIComponents()
+	registerTopbarPolish()
+	cssOut := Build()
+	i := strings.Index(cssOut, ".topbar .notify-wrap > .cf-tray{")
+	if i < 0 {
+		t.Fatal("no phone rule for the notification tray")
+	}
+	media := strings.LastIndex(cssOut[:i], "@media")
+	if media < 0 || !strings.HasPrefix(cssOut[media:], "@media (max-width: 640px)") {
+		t.Fatalf("the tray rule is not inside the phone media query: %q", cssOut[max(0, media):i])
+	}
+	for _, want := range []string{".topbar .notify-wrap{position:static", "left:var(--space-3)", "right:var(--space-3)", "width:auto"} {
+		if !strings.Contains(cssOut, want) {
+			t.Errorf("built stylesheet missing %q", want)
+		}
+	}
+}

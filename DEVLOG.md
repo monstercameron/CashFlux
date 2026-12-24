@@ -1,3 +1,6 @@
+## 2026-12-15 — Notifications panel off-screen on phones
+
+The bell's tray (`.cf-tray`) is absolutely positioned with `right: 0` against `.notify-wrap` and sized to `min(23rem, 100vw - 1.5rem)`. On phones the bell sits mid-row in the top bar, so the tray's left edge went off-screen. Below 640px the wrapper is now `position: static`, so the tray hangs from the sticky top bar with `left`/`right` set to `var(--space-3)` and `width: auto`. Checked in a 390px frame; style test TestNotifyTrayHangsFromTheTopBarOnPhones.
 ## 2026-12-23 — A test that measured the number and not the screen
 
 About a hundred and forty commits landed between ten and noon, among them the parts that will let the new

@@ -211,6 +211,19 @@ func registerTopbarPolish() {
 		paddingLeft("0"),
 		gap("var(--space-1)"),
 	)
+	// On a phone the bell sits mid-row, so a tray pinned to the bell's right
+	// edge ran off the left of the screen. There the tray hangs from the top bar
+	// instead (the bell's wrapper stops being its anchor), spanning the screen
+	// with a small inset on each side.
+	ruleMedia("(max-width: 640px)", ".topbar .notify-wrap",
+		position("static"),
+	)
+	ruleMedia("(max-width: 640px)", ".topbar .notify-wrap > .cf-tray",
+		top("calc(100% + var(--space-1))"),
+		left("var(--space-3)"),
+		right("var(--space-3)"),
+		width("auto"),
+	)
 	ruleMedia("(prefers-reduced-motion: reduce)", ".topbar .tb-menu, .topbar .tb-actions .btn-tool, .topbar .add-menu .add-item",
 		transition("none"),
 	)
