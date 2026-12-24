@@ -51,6 +51,9 @@ var flowCopy = map[string]string{
 	"web.studio.flow.empty.text": "Keep one, and it runs by itself. You can turn it off at any time.",
 	"web.studio.flow.on":         "On",
 	"web.studio.flow.off":        "Off",
+	"web.studio.flow.damaged":    "Cannot be read",
+	"web.studio.flow.isDamaged":  "The way it was saved is damaged, so it does nothing.",
+	"web.studio.flow.delete.of":  "Delete: {name}",
 	"web.studio.flow.next":       "Next: {day}",
 	"web.studio.flow.last":       "Last ran: {day}",
 	"web.studio.flow.never":      "Has not done anything yet",
@@ -129,6 +132,8 @@ var flowCopy = map[string]string{
 	"web.studio.flow.deleted":              "Workflow deleted",
 	"web.studio.flow.is.on":                "{name} is on.",
 	"web.studio.flow.is.off":               "{name} is off.",
+	"web.studio.flow.is.damaged":           "{name} cannot be read. The way it was saved is damaged, so it does nothing.",
+	"web.studio.flow.is.lost":              "You can only delete it.",
 	"web.studio.flow.is.next":              "Next: {day}.",
 	"web.studio.flow.ran":                  "{name}: {what}",
 

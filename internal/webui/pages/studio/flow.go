@@ -47,6 +47,20 @@ func (p *page) flow(ctx context.Context, id string) h.Node {
 func (p *page) flowRecord(ctx context.Context, now workflows.Details) h.Node {
 	once := now.ID == workflows.SpareMoneyID // it is set up on Accounts
 	o := design.RecordOpts{Close: p.close, Answer: rx.Const(flowAnswer(ctx, now))}
+	did := design.Section{Title: kit.Msg("web.studio.flow.did"), When: rx.Const(len(now.Last) > 0), Body: func(ctx context.Context) h.Node {
+		rows := make([]design.Row, len(now.Last))
+		for i, run := range now.Last {
+			rows[i] = runRow(ctx, run, now.Today)
+		}
+		return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.studio.flow.did"), Plain: true, Rows: rx.Const(rows)})
+	}}
+	if now.Damaged { // what it does is lost
+		if now.CanEdit {
+			o.Main = &widgets.Action{ID: "delete", Label: kit.Msg("web.studio.flow.delete"), OnClick: func() { p.removeFlow(now.ID) }}
+		}
+		o.Sections = []design.Section{did}
+		return design.Record(ctx, o)
+	}
 	if now.CanEdit {
 		edit := widgets.Action{ID: "edit", Label: kit.Msg("web.studio.flow.change"), Href: address{view: workflowsView, edit: now.ID}.href()}
 		if once {
@@ -71,32 +85,39 @@ func (p *page) flowRecord(ctx context.Context, now workflows.Details) h.Node {
 			if now.ID != workflows.RoundUpID {
 				entry("copy", func() { p.goTo(address{view: workflowsView, open: design.OpenNew, from: "copy:" + now.ID}) })
 			}
-			entry("delete", func() {
-				p.do.Run(design.RunOpts{
-					Do:   func(ctx context.Context) (kernel.Receipt, error) { return p.Workflows.Remove(ctx, now.ID) },
-					Done: kit.Msg("web.studio.flow.deleted"), Then: func(kernel.Receipt) { p.close() },
-				})
-			})
+			entry("delete", func() { p.removeFlow(now.ID) })
 		}
 	}
 	o.Sections = []design.Section{
 		{Title: kit.Msg("web.studio.flow.does"), Body: func(ctx context.Context) h.Node { return flowSteps(ctx, now.Draft, now.Names, now.CompareAs) }},
 		{Title: kit.Msg("web.studio.flow.would"), Body: func(ctx context.Context) h.Node { return runBody(ctx, now.Now) }},
-		{Title: kit.Msg("web.studio.flow.did"), When: rx.Const(len(now.Last) > 0), Body: func(ctx context.Context) h.Node {
-			rows := make([]design.Row, len(now.Last))
-			for i, run := range now.Last {
-				rows[i] = runRow(ctx, run, now.Today)
-			}
-			return design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.studio.flow.did"), Plain: true, Rows: rx.Const(rows)})
-		}},
+		did,
 	}
 	return design.Record(ctx, o)
+}
+
+// removeFlow deletes a workflow and leaves its record, when that is open.
+func (p *page) removeFlow(id string) {
+	p.do.Run(design.RunOpts{
+		Do:   func(ctx context.Context) (kernel.Receipt, error) { return p.Workflows.Remove(ctx, id) },
+		Done: kit.Msg("web.studio.flow.deleted"),
+		Then: func(kernel.Receipt) {
+			if p.at(rx.Untracked()).drawer() != "" {
+				p.close()
+			}
+		},
+	})
 }
 
 // flowAnswer says whether a workflow is on, and of one that is off what turning it on will change.
 func flowAnswer(ctx context.Context, now workflows.Details) []design.Sentence {
 	name := design.Word("name", flowName(ctx, now.ID, now.Name))
-	if !now.On {
+	switch {
+	case now.Damaged && now.CanEdit:
+		return []design.Sentence{design.Say("web.studio.flow.is.damaged", name), design.Say("web.studio.flow.is.lost")}
+	case now.Damaged:
+		return []design.Sentence{design.Say("web.studio.flow.is.damaged", name)}
+	case !now.On:
 		return []design.Sentence{design.Say("web.studio.flow.is.off", name), design.Say("web.studio.flow.then." + string(now.Start.Kind))}
 	}
 	out := []design.Sentence{design.Say("web.studio.flow.is.on", name)}
