@@ -287,11 +287,11 @@ func TestV2DailySyncCopyAtomicityEvictionAndFailure(t *testing.T) {
 		{ID: "old-4", At: day.Add(-6 * 24 * time.Hour), Label: "Old 4", Size: 10},
 	}
 	seed := map[string]string{
-		"cashflux:checkpoints":             checkpoint.EncodeIndex(index),
-		"cashflux:checkpoint-data:old-1":   "{}",
-		"cashflux:checkpoint-data:old-2":   "{}",
-		"cashflux:checkpoint-data:old-3":   "{}",
-		"cashflux:checkpoint-data:old-4":   "{}",
+		"cashflux:checkpoints":                 checkpoint.EncodeIndex(index),
+		"cashflux:checkpoint-data:old-1":       "{}",
+		"cashflux:checkpoint-data:old-2":       "{}",
+		"cashflux:checkpoint-data:old-3":       "{}",
+		"cashflux:checkpoint-data:old-4":       "{}",
 		"cashflux:checkpoint-data:repair-keep": "{}",
 	}
 	solp22Batch(t, seed, nil)
