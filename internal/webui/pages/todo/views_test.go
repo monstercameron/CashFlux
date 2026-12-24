@@ -6,10 +6,16 @@ package todo_test
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
+	"time"
+
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/router"
+	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -126,14 +132,33 @@ func TestViewersGetNoSuggestions(t *testing.T) {
 
 type gatedSuggestions struct {
 	tasks.API
-	once   sync.Once
-	called chan struct{}
-	gate   chan struct{}
+	once     sync.Once
+	called   chan struct{}
+	gate     chan struct{}
+	mu       sync.Mutex
+	failOnce error
+	canceled chan struct{}
 }
 
 func (g *gatedSuggestions) Suggestions(ctx context.Context) ([]tasks.Suggestion, error) {
 	g.once.Do(func() { close(g.called) })
-	<-g.gate
+	g.mu.Lock()
+	fail := g.failOnce
+	g.failOnce = nil
+	g.mu.Unlock()
+	if g.gate != nil {
+		select {
+		case <-g.gate:
+		case <-ctx.Done():
+			if g.canceled != nil {
+				close(g.canceled)
+			}
+			return nil, ctx.Err()
+		}
+	}
+	if fail != nil {
+		return nil, fail
+	}
 	return g.API.Suggestions(ctx)
 }
 
@@ -191,4 +216,49 @@ func TestSuggestionsKeepListElementsFocusAndTypedText(t *testing.T) {
 	if got := addField.Value(); got != "Call the bank" {
 		t.Fatalf("typed text lost when suggestions arrived: got %q, want %q", got, "Call the bank")
 	}
+}
+
+func TestSuggestionsFailureRetryAndUnmount(t *testing.T) {
+	t.Run("failure shows error, keeps list working, and retries", func(t *testing.T) {
+		app, base := household(t, task("Buy filters"))
+		old := today.AddDate(0, -6, 0)
+		kerneltest.Seed(t, app.Fixture, kernel.Accounts,
+			domain.Account{ID: "loan", Name: "Car loan", Currency: "USD", BalanceAsOf: old, Class: domain.ClassLiability, Type: domain.TypeLoan},
+			domain.Account{ID: "savings", Name: "Rainy day", Currency: "USD", BalanceAsOf: old, Class: domain.ClassAsset, Type: domain.TypeSavings})
+		api := &gatedSuggestions{API: base, called: make(chan struct{}), failOnce: errors.New("disk offline")}
+		s := open(t, app, api, "/todo")
+		s.WaitFor("error notice", has(s, "This could not be loaded"))
+		s.WaitFor("task list stays visible", has(s, "Buy filters"))
+		addField := s.Find("textbox", "Add a to-do")
+		s.User.Type(addField, "Still works")
+		if got := addField.Value(); got != "Still works" {
+			t.Fatalf("quick-add value %q, want %q", got, "Still works")
+		}
+		s.Press("button", "Try again")
+		s.WaitFor("suggestions after retry", has(s, "Suggested for you 2"))
+		if strings.Contains(s.Text(), "This could not be loaded") {
+			t.Fatal("error notice stayed after successful retry")
+		}
+	})
+
+	t.Run("leaving page while suggestions are pending cancels without updating", func(t *testing.T) {
+		app, base := household(t, task("Buy filters"))
+		api := &gatedSuggestions{API: base, called: make(chan struct{}), gate: make(chan struct{}), canceled: make(chan struct{})}
+		shown := rx.New(true)
+		p := page.Page(api)
+		s := app.Open(t, "/todo", "/todo", func(ctx context.Context, rc *router.Context) h.Node {
+			return h.If(shown.Get, func(ctx context.Context) h.Node { return p(ctx, rc) })
+		}, page.Copy)
+		s.WaitFor("task list", has(s, "Buy filters"))
+		<-api.called
+		shown.Set(false)
+		s.Flush()
+		select {
+		case <-api.canceled:
+		case <-time.After(3 * time.Second):
+			t.Fatal("expected Suggestions context to be canceled on unmount")
+		}
+		close(api.gate)
+		s.Flush()
+	})
 }

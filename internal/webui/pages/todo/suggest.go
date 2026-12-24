@@ -25,7 +25,7 @@ func (p *todo) withSuggestions(ctx context.Context, list func(context.Context) h
 	some := func(t *rx.Track) bool {
 		found, _ := p.suggested.Get(t)
 		s, _ := p.data.Get(t)
-		return s.CanEdit && len(found) > 0
+		return s.CanEdit && (len(found) > 0 || p.suggested.Err(t) != nil)
 	}
 	return design.BesideWhen(ctx, list, p.suggestions, some)
 }
@@ -33,21 +33,28 @@ func (p *todo) withSuggestions(ctx context.Context, list func(context.Context) h
 // suggestions stand open where there is room beside the list and are folded below it otherwise.
 func (p *todo) suggestions(ctx context.Context) h.Node {
 	wide := observers.MatchMedia(ctx, "(min-width: "+ds.Value("--fw-bp-split")+")")
-	return design.Rows(ctx, design.RowsOpts{
-		Label:  kit.Msg("web.todo.suggest"),
-		OnFold: func(_ string, folded bool) { p.fewer.Set(&folded) },
-		Groups: func(t *rx.Track) []design.Group {
-			found, _ := p.suggested.Get(t)
-			group := design.Group{ID: "suggested", Title: i18n.T(ctx, "web.todo.suggest"), Count: len(found), Folded: !wide(t)}
-			if chosen := p.fewer.Get(t); chosen != nil {
-				group.Folded = *chosen
-			}
-			for _, suggestion := range found {
-				group.Rows = append(group.Rows, p.suggestion(ctx, suggestion))
-			}
-			return []design.Group{group}
-		},
-	})
+	return h.Fragment(
+		h.If(func(t *rx.Track) bool { return p.suggested.Err(t) != nil }, func(ctx context.Context) h.Node {
+			return design.LoadFailed(ctx, p.suggested.Err(rx.Untracked()), p.suggested.Reload)
+		}),
+		h.If(func(t *rx.Track) bool { found, _ := p.suggested.Get(t); return len(found) > 0 }, func(ctx context.Context) h.Node {
+			return design.Rows(ctx, design.RowsOpts{
+				Label:  kit.Msg("web.todo.suggest"),
+				OnFold: func(_ string, folded bool) { p.fewer.Set(&folded) },
+				Groups: func(t *rx.Track) []design.Group {
+					found, _ := p.suggested.Get(t)
+					group := design.Group{ID: "suggested", Title: i18n.T(ctx, "web.todo.suggest"), Count: len(found), Folded: !wide(t)}
+					if chosen := p.fewer.Get(t); chosen != nil {
+						group.Folded = *chosen
+					}
+					for _, suggestion := range found {
+						group.Rows = append(group.Rows, p.suggestion(ctx, suggestion))
+					}
+					return []design.Group{group}
+				},
+			})
+		}),
+	)
 }
 
 func (p *todo) suggestion(ctx context.Context, s tasks.Suggestion) design.Row {

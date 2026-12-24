@@ -53,7 +53,11 @@ func Page(area tasks.API) router.PageFunc {
 		})
 		// Defer suggestions until after the first paint so scanning transactions never delays opening.
 		suggestAsked := rx.New(false)
-		stopgap.AfterFirstPaint(ctx, func() { suggestAsked.Set(true) })
+		stopgap.AfterFirstPaint(ctx, func() {
+			if ctx.Err() == nil {
+				suggestAsked.Set(true)
+			}
+		})
 		p.suggested = design.ReadBy(ctx, suggestAsked.Get, func(ctx context.Context, asked bool) ([]tasks.Suggestion, error) {
 			if !asked {
 				return nil, nil
