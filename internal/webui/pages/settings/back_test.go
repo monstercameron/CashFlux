@@ -30,7 +30,7 @@ func TestBackToSetup(t *testing.T) {
 		var at atomic.Pointer[router.Context] // the latest: the first one is that of the server, which stays where it is
 		s := webuitest.New(t).Open(t, "/settings", address, func(ctx context.Context, rc *router.Context) h.Node {
 			at.Store(rc)
-			return page.SavingPage(&fake{API: page.WholeExample()})(ctx, rc)
+			return page.Page(&fake{API: page.WholeExample()})(ctx, rc)
 		}, page.Copy)
 		s.Press("button", "Cancel")
 		s.WaitFor("the way from "+address+" to "+want, func() bool {

@@ -154,7 +154,7 @@ func TestMountingPagesWritesNothing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	all := pages(host, accounts.Device{}, false)
+	all := pages(host, accounts.Device{}, false, false)
 	catalogs := []i18n.Catalog{shell.Copy}
 	for _, p := range all {
 		catalogs = append(catalogs, p.copy)

@@ -17,6 +17,21 @@ import (
 // against the #start=<ticket> fragment before erasing origin-wide storage.
 const eraseMarker = "cashflux:erase-in-progress"
 
+// erasedFlag is the nonpersonal marker written by web/erase-device.html after erasing this device,
+// so the next boot starts with an empty household instead of seeding the sample data again.
+const erasedFlag = "cf-device-erased-v1"
+
+// WasErased reports whether web/erase-device.html finished erasing this device, so this boot starts
+// empty instead of seeding the sample household.
+func WasErased() bool {
+	storage := js.Global().Get("localStorage")
+	if !storage.Truthy() || storage.Get("getItem").Type() != js.TypeFunction {
+		return false
+	}
+	got := storage.Call("getItem", erasedFlag)
+	return got.Type() == js.TypeString && got.String() == "1"
+}
+
 var replaceLocation = func(target string) {
 	loc := js.Global().Get("location")
 	if loc.Truthy() && loc.Get("replace").Type() == js.TypeFunction {

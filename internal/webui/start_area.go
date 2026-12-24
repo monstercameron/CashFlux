@@ -18,8 +18,8 @@ import (
 type startArea struct{ setupArea }
 
 // newStart is nil without the areas a new household is set up with.
-func newStart(host *apphost.Host) home.Start {
-	if area, ok := newSetupArea(host).(setupArea); ok {
+func newStart(host *apphost.Host, kept bool) home.Start {
+	if area, ok := newSetupArea(host, kept).(setupArea); ok {
 		return startArea{area}
 	}
 	return nil

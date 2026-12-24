@@ -45,19 +45,15 @@ const (
 // page is the page while it is open.
 type page struct {
 	area settings.API
-	// saves means that the household is still there after a reload.
-	saves bool
-	rc    *router.Context
-	run   *design.Command
-	app   *design.Runtime
+	rc   *router.Context
+	run  *design.Command
+	app  *design.Runtime
 }
 
 // Page returns the page on the settings area.
-func Page(area settings.API) router.PageFunc { return on(area, saves) }
-
-func on(area settings.API, saves bool) router.PageFunc {
+func Page(area settings.API) router.PageFunc {
 	return func(ctx context.Context, rc *router.Context) h.Node {
-		p := &page{area: area, saves: saves, rc: rc, run: design.NewCommand(ctx), app: design.Use(ctx)}
+		p := &page{area: area, rc: rc, run: design.NewCommand(ctx), app: design.Use(ctx)}
 		// The sections do not wait for this: people come here when something is broken.
 		data := design.Read(ctx, area.Page)
 		missing := design.Read(ctx, p.missing)

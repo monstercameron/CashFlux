@@ -19,10 +19,6 @@ import (
 // notHere is the answer about something that this version of the app cannot do yet.
 const notHere = "settings.problem.notHere"
 
-// saves is false as long as a reload brings back what was there before. Restoring a backup, another
-// workspace and starting over would not last, so they are not offered.
-const saves = false
-
 // absent are the sections that this version of the app cannot do yet.
 type absent map[string]bool
 
@@ -56,9 +52,6 @@ func (p *page) missing(ctx context.Context) (absent, error) {
 	ask(err, vault)
 	_, err = p.area.Books(ctx)
 	ask(err, workspaces)
-	if !p.saves {
-		out[files], out[workspaces], out[erase] = true, true, true
-	}
 	return out, nil
 }
 

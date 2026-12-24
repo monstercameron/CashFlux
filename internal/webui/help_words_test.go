@@ -31,7 +31,7 @@ func TestHelpNamesWhatIsThere(t *testing.T) {
 	for _, text := range design.Copy.Messages {
 		names[text] = true
 	}
-	for _, page := range pages(&apphost.Host{}, accounts.Device{}, false) {
+	for _, page := range pages(&apphost.Host{}, accounts.Device{}, false, false) {
 		if page.id == "help" {
 			continue
 		}

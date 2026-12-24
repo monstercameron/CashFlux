@@ -51,7 +51,6 @@ var pageCopy = i18n.Catalog{
 		"web.settings.workspaces.notYet": "You cannot keep more than one workspace here yet.",
 		"web.settings.erase.notYet":      "You cannot start over or erase this device here yet.",
 
-		"web.settings.answer.notKept":     "Nothing you change here is kept after a reload yet.",
 		"web.settings.answer.synced":      "Your data is synced. Your last backup is from {day}.",
 		"web.settings.answer.local":       "Your data is only on this device. Your last backup is from {day}.",
 		"web.settings.answer.synced.none": "Your data is synced, but there is {none} yet.",

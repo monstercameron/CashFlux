@@ -6,8 +6,7 @@ package help
 // at most three sentences. It puts the name of a button in quotes and spells it as the page with the
 // button does, which TestHelpNamesWhatIsThere compares.
 //
-// An answer says what the app does today. backup, passcode, device, offline and security speak of
-// something that is not there yet: change them in the commit that adds it.
+// An answer says what the app does today. security speaks of something that is not there yet.
 var copyAnswers = map[string]string{
 	"web.help.begin.q":     "Where do I begin?",
 	"web.help.begin.a":     "Add the account you pay from, with today's balance. Then add what you spend, or bring in a file from your bank. A budget and a goal can wait until you have seen a month.",
@@ -74,7 +73,7 @@ var copyAnswers = map[string]string{
 	"web.help.role.words": "read-only, permission, viewer",
 
 	"web.help.device.q":     "Can I use CashFlux on my phone and my computer?",
-	"web.help.device.a":     "You can open it on both, but they do not share your data yet. That will need CashFlux Cloud, which is not available yet.",
+	"web.help.device.a":     "Yes, with sync on a server of your own. In Settings, under \"Sync\", choose \"Set up sync\". CashFlux Cloud is not available yet.",
 	"web.help.device.words": "sync, cloud, phone, tablet, server",
 
 	"web.help.where.q":     "Where is my data?",
@@ -82,7 +81,7 @@ var copyAnswers = map[string]string{
 	"web.help.where.words": "privacy, private, storage, server, upload, save, lost, gone, reload, delete, erase, reset, everything",
 
 	"web.help.backup.q":     "How do I make a backup?",
-	"web.help.backup.a":     "You cannot make one yet. You can take your transactions with you: choose \"Download\" in the menu of Transactions. That is a list for a spreadsheet, and it does not replace a backup.",
+	"web.help.backup.a":     "In Settings, under \"Backup and files\", choose \"Back up now\". You can also protect it with a passphrase. Save it somewhere safe.",
 	"web.help.backup.words": "export, save, restore, csv, excel",
 
 	"web.help.undo.q":     "I did something by mistake. Can I take it back?",
@@ -90,7 +89,7 @@ var copyAnswers = map[string]string{
 	"web.help.undo.words": "delete, restore, mistake, history",
 
 	"web.help.passcode.q":     "Can I lock CashFlux with a passcode?",
-	"web.help.passcode.a":     "Not yet. Anybody who can use this device can open it. You can set a PIN for each person under Household, so that nobody picks the wrong name, but it does not protect the data.",
+	"web.help.passcode.a":     "Yes. In Settings, under \"Lock and sign-ins\", choose \"Set a passcode\". Nobody can recover it for you, so keep it somewhere safe.",
 	"web.help.passcode.words": "password, lock, forgot, pin, security",
 
 	"web.help.assistant.q":     "What does the assistant get to see?",
@@ -98,7 +97,7 @@ var copyAnswers = map[string]string{
 	"web.help.assistant.words": "ai, openai, key, privacy, chat",
 
 	"web.help.offline.q":     "Does it work without the internet?",
-	"web.help.offline.a":     "Once it is open, yes. Opening it needs a connection, and so do links to other websites.",
+	"web.help.offline.a":     "Yes, after you have opened it once in this browser. Sync, AI features and links to other websites still need a connection.",
 	"web.help.offline.words": "internet, connection, airplane, wifi",
 
 	"web.help.bug.q":     "Something is broken, or I have an idea.",

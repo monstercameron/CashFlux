@@ -240,6 +240,7 @@ func (p *Place) whole(ctx context.Context, known, values map[string]string) erro
 
 // replaced notes what finish has written.
 func (p *Place) replaced(values map[string]string) {
+	p.cache.forgetMap(values)
 	for _, name := range saved.LockNames() {
 		p.others[name] = values[name]
 	}

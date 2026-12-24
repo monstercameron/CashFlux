@@ -24,6 +24,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/pages/specimen"
 	"github.com/monstercameron/CashFlux/internal/webui/saving"
 	"github.com/monstercameron/CashFlux/internal/webui/shell"
+	"github.com/monstercameron/CashFlux/internal/webui/update"
 )
 
 // Options are the parts of the interface that depend on how it is started.
@@ -37,6 +38,10 @@ type Options struct {
 	Saving *saving.Options
 	// Gate asks for the passcode in place of every page. Nil means that there is no lock.
 	Gate *gate.Options
+	// Update keeps a release on the device and brings new versions. Nil means that nobody looks for one.
+	Update *update.Updates
+	// Drawn is called once the first page is there.
+	Drawn func()
 	// Copies keeps the household before an old debt is settled. Without it none can be.
 	Copies accounts.Copies
 	// Unsynced says whether other devices can have sent something that is not here yet. Nil means no sync.
@@ -51,18 +56,23 @@ type Options struct {
 
 // New returns the app on a host. commits must be one of the host's observers.
 func New(host *apphost.Host, commits *design.Commits, o Options) *app.App {
-	pages := pages(host, accounts.Device{Copies: o.Copies, Unsynced: o.Unsynced}, o.Specimen)
+	pages := pages(host, accounts.Device{Copies: o.Copies, Unsynced: o.Unsynced}, o.Specimen, o.Saving != nil)
 	if o.Specimen {
 		pages = append(pages, page{id: "specimen", path: "/specimen", page: specimen.Page, copy: specimen.Copy})
 	}
 	mux := router.New(router.WithA11yFocus())
-	copy := []i18n.Catalog{shell.Copy, saving.Copy, gate.Copy}
+	copy := []i18n.Catalog{shell.Copy, saving.Copy, gate.Copy, update.Copy}
 	areas := shell.Areas{Household: host.Household, Pages: host.Pages, Settings: host.Settings, Menu: host.Menu, Notifications: host.Notifications, Search: host.Search}
 	if o.Gate != nil {
 		areas.Gate = o.Gate.Gate
 	}
 	frame := shell.Frame(areas)
 	missing := shell.Missing(areas)
+	if o.Update != nil {
+		inside := update.Frame(o.Update, frame)
+		frame = inside
+		missing = func(ctx context.Context, rc *router.Context) h.Node { return inside(ctx, rc, shell.Lost(ctx, rc)) }
+	}
 	if o.Saving != nil {
 		inside := saving.Frame(*o.Saving, frame)
 		frame = inside
@@ -84,7 +94,12 @@ func New(host *apphost.Host, commits *design.Commits, o Options) *app.App {
 	for tag, texts := range languages() {
 		design.AddLanguage(bundle, tag, texts.Catalog())
 	}
+	drawn := o.Drawn
+	if drawn == nil {
+		drawn = func() {}
+	}
 	return app.New(mux,
+		app.WithOnMount(func(context.Context) { drawn() }),
 		app.WithGlobalCSS(design.GlobalCSS(design.Theme())...),
 		app.WithI18n(i18n.Config{DefaultLocale: "en", Supported: append([]string{language.English}, language.Tags()...), Bundle: bundle}),
 		app.WithSetup(func(ctx context.Context) context.Context {

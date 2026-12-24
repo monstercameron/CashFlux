@@ -39,6 +39,9 @@ func named(err error) error {
 
 // Read is that of keep.Disk.
 func (Disk) Read(ctx context.Context, names, prefixes []string) (keep.Contents, error) {
+	if erasing() {
+		return keep.Contents{}, keep.ErrErased
+	}
 	if browserstore.InitError() == nil && browserstore.Locked() {
 		return keep.Contents{}, keep.ErrLocked
 	}
@@ -195,6 +198,20 @@ func listenEraseChannel(ctx context.Context, onErase func()) {
 		defer func() { _ = recover() }()
 		ch.Call("close")
 	}()
+}
+
+// Cache keeps small non-household records in memory inside place and drops them
+// whenever another window writes to them. Call it right after browserstore.Init,
+// before place is opened or read.
+func Cache(place *keep.Place, names ...string) {
+	for _, name := range names {
+		key := name
+		browserstore.Watch(key, func(string, bool) { place.Forget(key) })
+	}
+	bypass := func(name string) bool {
+		return browserstore.InitError() != nil || browserstore.Locked() || browserstore.ReadError(name) != nil
+	}
+	place.KeepCached(bypass, names...)
 }
 
 // Attach connects a Keeper with the window: it looks at the other windows, saves when this one goes out

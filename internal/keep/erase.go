@@ -29,6 +29,7 @@ func (p *Place) Close() {
 
 // close marks the device erased with mu held.
 func (p *Place) close() {
+	p.cache.clear()
 	p.open, p.erased, p.gone, p.base, p.pending = false, true, false, nil, false
 }
 
