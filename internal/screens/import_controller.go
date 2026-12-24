@@ -6,6 +6,7 @@ package screens
 
 import (
 	"context"
+	"errors"
 	"strconv"
 	"strings"
 	"time"
@@ -22,7 +23,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/importdraft"
 	"github.com/monstercameron/CashFlux/internal/importmap"
 	"github.com/monstercameron/CashFlux/internal/kernel/documents"
-	"github.com/monstercameron/CashFlux/internal/ofx"
 	"github.com/monstercameron/CashFlux/internal/prefs"
 	"github.com/monstercameron/CashFlux/internal/receiptmatch"
 	"github.com/monstercameron/CashFlux/internal/statement"
@@ -100,6 +100,10 @@ type documentsController struct {
 	wizardCredit                  ui.State[string]
 	dateOrderChoice               ui.State[string]
 	numberFormatChoice            ui.State[string]
+	signChoice                    ui.State[string]
+	signExample                   ui.State[string]
+	runningBalances               ui.State[map[string]importdraft.RunningBalance]
+	csvTurnSigns                  ui.State[bool]
 	statementRaw                  ui.State[string]
 	statementAmbiguousDates       ui.State[int]
 	statementAmbiguousNumbers     ui.State[int]
@@ -128,6 +132,10 @@ type documentsController struct {
 	parseStatement                ui.Handler
 	onDateOrderChoice             ui.Handler
 	onNumberFormatChoice          ui.Handler
+	onSignChoice                  ui.Handler
+	onFlipSigns                   ui.Handler
+	onKeepSigns                   ui.Handler
+	onFlipCSVSigns                ui.Handler
 	applyStatementFormats         ui.Handler
 	applyWizard                   func()
 	saveProfile                   func()
@@ -173,6 +181,10 @@ type documentsController struct {
 	job                           *importPanelJob
 	batch                         appstate.StagedImport
 	summary                       importdraft.Summary
+	spendRows                     []extract.Row
+	runningBalanceMsg             string
+	runningBalanceWarn            bool
+	runningBalanceShow            bool
 	categorizeAI                  ui.Handler
 	pinnedFooter                  bool
 	sessionOpenAIKey              ui.State[string]
@@ -303,6 +315,8 @@ func (c *documentsController) useGoInput() {
 		// statement auto-detects its own date order and decimal separator (#156).
 		c.dateOrderChoice.Set("")
 		c.numberFormatChoice.Set("")
+		c.signChoice.Set("")
+		c.signExample.Set("")
 		c.statementAmbiguousDates.Set(0)
 		c.statementAmbiguousNumbers.Set(0)
 		next := transitionImportFlow(importFlowState{Stage: importFlowStage(c.stage.Get()), Source: importFlowSource(c.source.Get())}, importActionAddMore)
@@ -327,6 +341,10 @@ func (c *documentsController) useGoInput() {
 	c.wizardCredit = ui.UseState("-1")
 	c.dateOrderChoice = ui.UseState("")
 	c.numberFormatChoice = ui.UseState("auto")
+	c.signChoice = ui.UseState("")
+	c.signExample = ui.UseState("")
+	c.runningBalances = ui.UseState(map[string]importdraft.RunningBalance(nil))
+	c.csvTurnSigns = ui.UseState(false)
 	c.statementRaw = ui.UseState("")
 	c.statementAmbiguousDates = ui.UseState(0)
 	c.statementAmbiguousNumbers = ui.UseState(0)
@@ -391,8 +409,21 @@ func (c *documentsController) useCsvContext() {
 	c.confirmCSV = ui.UseEvent(func() { c.commitCSVImport(nil) })
 	c.cancelCSVPreflight = ui.UseEvent(Prevent(func() {
 		if !c.busy() {
+			c.csvTurnSigns.Set(false)
 			c.invalidateCSV()
 		}
+	}))
+	c.onFlipCSVSigns = ui.UseEvent(Prevent(func() {
+		data := c.pendingCSV.Get()
+		if len(data) == 0 || c.busy() {
+			return
+		}
+		info, empty, err := prepareCSVPreflightWithSign(c.app, c.importAcct.Get(), data, true)
+		if err != nil || empty {
+			return
+		}
+		c.csvTurnSigns.Set(true)
+		c.csvPreflightS.Set(info)
 	}))
 }
 
@@ -411,7 +442,7 @@ func (c *documentsController) useBuildCSVPreflight() {
 			c.msg.Set(uistate.T("impc.tooManyRows", maxImportRows))
 			return
 		}
-		info, empty, err := prepareCSVPreflight(c.app, c.importAcct.Get(), data)
+		info, empty, err := prepareCSVPreflightWithSign(c.app, c.importAcct.Get(), data, false)
 		if err != nil {
 			c.msg.Set(uistate.T("documents.csvError", strings.TrimPrefix(err.Error(), "store: ")))
 			return
@@ -420,6 +451,7 @@ func (c *documentsController) useBuildCSVPreflight() {
 			c.msg.Set(uistate.T("documents.csvEmpty"))
 			return
 		}
+		c.csvTurnSigns.Set(false)
 		c.csvText.Set(string(data))
 		c.pendingCSV.Set(append([]byte(nil), data...))
 
@@ -467,6 +499,7 @@ func (c *documentsController) pickImportAccount(id string) {
 	c.cancelAI()
 	c.model.Cancel()
 	c.importAcct.Set(id)
+	c.csvTurnSigns.Set(false)
 	c.invalidateCSV()
 }
 
@@ -515,70 +548,94 @@ func (c *documentsController) useParseStatement() {
 				return
 			}
 		}
-		// Parse amounts at the import account's currency precision. ParseAny
-		// auto-detects the format — OFX 1.x/2.x (bank/card statements) as well as the
-		// delimited CSV/TSV/pipe path — so a pasted .ofx/.qfx statement now imports
-		// through the same review pipeline (C74 Tier 2).
-		dec := currency.Decimals(reviewCurrencyFor(c.app, c.accounts, c.importAcct.Get()))
+		// Parse through statement.OpenTextIn (shared with the kernel) so every line,
+		// including unreadable rows and running balances, is preserved (#620, #618).
+		cur := reviewCurrencyFor(c.app, c.accounts, c.importAcct.Get())
+		dec := currency.Decimals(cur)
 		c.statementRaw.Set(data)
-		// Hide CSV date/decimal format controls for structured OFX inputs (#180).
 		c.statementFormatOptionsVisible.Set(!isStructured)
-		options := statementParseOptions(c.dateOrderChoice.Get(), c.numberFormatChoice.Get())
-		var st statement.Statement
-		var stErr error
-		var stRows []statement.Row
 		pendingStatementMeta = importdraft.StatementMeta{}
-		if isStructured {
-			stRows, stErr = statement.ParseAny(strings.NewReader(data), dec)
-			if stErr == nil {
-				if ofxRes, err := ofx.ParseDetailed(strings.NewReader(data), dec); err == nil {
-					pendingStatementMeta = importdraft.StatementMeta{
-						StatementStart: ofxRes.StatementStart,
-						StatementEnd:   ofxRes.StatementEnd,
-						HasClosing:     ofxRes.HasClosingBalance,
-						ClosingMinor:   ofxRes.ClosingBalanceMinor,
-						ClosingAsOf:    ofxRes.ClosingBalanceAsOf,
-					}
-				}
-			}
-		} else {
-			st, stErr = statement.ParseWithOptions(data, dec, options)
-			stRows = st.Rows
-			c.statementAmbiguousDates.Set(st.AmbiguousDates)
-			c.statementAmbiguousNumbers.Set(st.AmbiguousNumbers)
-			c.statementInvalidRows.Set(len(st.Errors))
-			if st.DateOrder != "" {
-				c.dateOrderChoice.Set(string(st.DateOrder))
-			}
-			if st.NumberFormat.DecimalSep == ',' {
-				c.numberFormatChoice.Set("comma")
-			} else if st.NumberFormat.DecimalSep == '.' && st.NumberFormat.GroupSep == ',' {
-				c.numberFormatChoice.Set("dot")
-			}
+		opts := importdraft.StatementParseOptions{
+			DateOrder:    c.dateOrderChoice.Get(),
+			NumberFormat: c.numberFormatChoice.Get(),
+			SignChoice:   c.signChoice.Get(),
+			TurnSigns:    c.signChoice.Get() == "plus",
 		}
-		err := stErr
-		if err != nil {
-			c.showStatementFailure(data, dec, err)
+		parsed := importdraft.ParseStatementDraftForAccount(data, c.accounts, c.importAcct.Get(), cur, uistate.Units(), opts, uistate.T)
+		if parsed.Err != nil {
+			c.showStatementFailure(data, dec, parsed.Err)
 			return
 		}
-		rows := statementRowsForDraft(stRows, dec)
-		if len(rows) == 0 {
+		if parsed.NeedsWizard {
+			c.showStatementFailure(data, dec, errStatementMappingNeeded)
+			return
+		}
+		pendingStatementMeta = parsed.Meta
+		c.statementAmbiguousDates.Set(parsed.AmbiguousDates)
+		c.statementAmbiguousNumbers.Set(parsed.AmbiguousNumbers)
+		c.statementInvalidRows.Set(parsed.InvalidRows)
+		c.signExample.Set(parsed.SignExample)
+		c.runningBalances.Set(parsed.Balances)
+		if parsed.DateOrder != "" {
+			c.dateOrderChoice.Set(string(parsed.DateOrder))
+		}
+		if parsed.NumberFormat != "" {
+			c.numberFormatChoice.Set(parsed.NumberFormat)
+		}
+		if len(parsed.Rows) == 0 {
 			c.msg.Set(uistate.T("documents.stmtNoneFound"))
 			return
 		}
-		// Successful parse — hide wizard, clear any prior AI error, populate draft.
 		c.aiErr.Set("")
 		c.wizardVisible.Set(false)
-		if c.applyIncomingRows(rows) {
-			c.msg.Set(uistate.T("documents.stmtParsed", importCount(len(rows), "row", "rows")) + statementImportCounts(c.statementAmbiguousDates.Get(), c.statementAmbiguousNumbers.Get(), c.statementInvalidRows.Get()))
+		if c.applyIncomingRows(parsed.Rows) {
+			for rowID, reason := range parsed.Errors {
+				c.model.Errors[rowID] = reason
+			}
+			c.syncDraft()
+			c.msg.Set(uistate.T("documents.stmtParsed", importCount(len(parsed.Rows), "row", "rows")) + statementImportCounts(parsed.AmbiguousDates, parsed.AmbiguousNumbers, parsed.InvalidRows))
 		}
 		c.rev.Set(c.rev.Get() + 1)
 	}))
 }
 
+func (c *documentsController) applySignChoice(choice string) {
+	c.signChoice.Set(choice)
+	c.signExample.Set("")
+	if choice != "plus" {
+		return
+	}
+	if data := c.statementRaw.Get(); data != "" {
+		cur := reviewCurrencyFor(c.app, c.accounts, c.importAcct.Get())
+		parsed := importdraft.ParseStatementDraftForAccount(data, c.accounts, c.importAcct.Get(), cur, uistate.Units(), importdraft.StatementParseOptions{
+			DateOrder:    c.dateOrderChoice.Get(),
+			NumberFormat: c.numberFormatChoice.Get(),
+			SignChoice:   "plus",
+			TurnSigns:    true,
+		}, uistate.T)
+		if parsed.Err == nil && len(parsed.Rows) > 0 {
+			c.runningBalances.Set(parsed.Balances)
+			c.model.ReplaceAll(c.source.Get(), parsed.Rows)
+			for rowID, reason := range parsed.Errors {
+				c.model.Errors[rowID] = reason
+			}
+			c.syncDraft()
+			c.rev.Set(c.rev.Get() + 1)
+			return
+		}
+	}
+	dec := currency.Decimals(reviewCurrencyFor(c.app, c.accounts, c.importAcct.Get()))
+	c.model.ReplaceAll(c.source.Get(), importdraft.FlipRowSigns(c.model.Rows, dec))
+	c.syncDraft()
+	c.rev.Set(c.rev.Get() + 1)
+}
+
 func (c *documentsController) useOnDateOrderChoice() {
 	c.onDateOrderChoice = ui.UseEvent(func(e ui.Event) { c.dateOrderChoice.Set(e.GetValue()) })
 	c.onNumberFormatChoice = ui.UseEvent(func(e ui.Event) { c.numberFormatChoice.Set(e.GetValue()) })
+	c.onSignChoice = ui.UseEvent(func(e ui.Event) { c.signChoice.Set(e.GetValue()) })
+	c.onFlipSigns = ui.UseEvent(Prevent(func() { c.applySignChoice("plus") }))
+	c.onKeepSigns = ui.UseEvent(Prevent(func() { c.applySignChoice("minus") }))
 }
 
 func (c *documentsController) useApplyStatementFormats() {
@@ -587,35 +644,29 @@ func (c *documentsController) useApplyStatementFormats() {
 		if data == "" {
 			return
 		}
-		dec := currency.Decimals(reviewCurrencyFor(c.app, c.accounts, c.importAcct.Get()))
-		if importdraft.StructuredSource(data) {
-			stRows, err := statement.ParseAny(strings.NewReader(data), dec)
-			if err != nil {
-				c.msg.Set(uistate.T("documents.stmtError", strings.TrimPrefix(err.Error(), "statement: ")))
-				return
-			}
-			rows := statementRowsForDraft(stRows, dec)
-			c.confirmReplace(rows)
-			c.msg.Set(uistate.T("documents.stmtParsed", importCount(len(rows), "row", "rows")))
+		cur := reviewCurrencyFor(c.app, c.accounts, c.importAcct.Get())
+		parsed := importdraft.ParseStatementDraftForAccount(data, c.accounts, c.importAcct.Get(), cur, uistate.Units(), importdraft.StatementParseOptions{
+			DateOrder:    c.dateOrderChoice.Get(),
+			NumberFormat: c.numberFormatChoice.Get(),
+			SignChoice:   c.signChoice.Get(),
+			TurnSigns:    c.signChoice.Get() == "plus",
+		}, uistate.T)
+		if parsed.Err != nil {
+			c.msg.Set(uistate.T("documents.stmtError", strings.TrimPrefix(parsed.Err.Error(), "statement: ")))
 			return
 		}
-		options := statementParseOptions(c.dateOrderChoice.Get(), c.numberFormatChoice.Get())
-		st, err := statement.ParseWithOptions(data, dec, options)
-		if err != nil {
-			c.msg.Set(uistate.T("documents.stmtError", strings.TrimPrefix(err.Error(), "statement: ")))
+		c.statementAmbiguousDates.Set(parsed.AmbiguousDates)
+		c.statementAmbiguousNumbers.Set(parsed.AmbiguousNumbers)
+		c.statementInvalidRows.Set(parsed.InvalidRows)
+		c.statementFormatOptionsVisible.Set(!parsed.Structured)
+		c.signExample.Set(parsed.SignExample)
+		c.runningBalances.Set(parsed.Balances)
+		if len(parsed.Rows) == 0 {
+			c.msg.Set(uistate.T("impc.noValidRows", parsed.InvalidRows))
 			return
 		}
-		c.statementAmbiguousDates.Set(st.AmbiguousDates)
-		c.statementAmbiguousNumbers.Set(st.AmbiguousNumbers)
-		c.statementInvalidRows.Set(len(st.Errors))
-		c.statementFormatOptionsVisible.Set(true)
-		rows := statementRowsForDraft(st.Rows, dec)
-		if len(rows) == 0 {
-			c.msg.Set(uistate.T("impc.noValidRows", len(st.Errors)))
-			return
-		}
-		c.confirmReplace(rows)
-		c.msg.Set(uistate.T("documents.stmtParsed", importCount(len(rows), "row", "rows")) + statementImportCounts(st.AmbiguousDates, st.AmbiguousNumbers, len(st.Errors)))
+		c.confirmReplaceWithErrors(parsed.Rows, parsed.Errors)
+		c.msg.Set(uistate.T("documents.stmtParsed", importCount(len(parsed.Rows), "row", "rows")) + statementImportCounts(parsed.AmbiguousDates, parsed.AmbiguousNumbers, parsed.InvalidRows))
 	}))
 }
 
@@ -802,6 +853,10 @@ func (c *documentsController) useRemoveDraft() {
 		return batch
 	}, c.app, c.app.Rev(), c.model.Revision, len(c.rows), c.importAcct.Get())
 	c.summary = ui.UseMemo(func() importdraft.Summary { return importdraft.Summarize(c.batch.Batch) }, c.app.Rev(), c.model.Revision, len(c.batch.Rows), c.batch.Rows)
+	c.spendRows = ui.UseMemo(func() []extract.Row {
+		return importdraft.ApprovedSpendRows(c.batch.Batch, c.reviewCur, uistate.Units())
+	}, c.batch.Rows, c.reviewCur)
+	c.runningBalanceMsg, c.runningBalanceWarn, c.runningBalanceShow = importdraft.RunningBalanceNotice(c.rows, c.runningBalances.Get(), c.accounts, c.importAcct.Get(), c.reviewCur, uistate.Units(), uistate.T, fmtMoney)
 }
 
 func (c *documentsController) useAttachReceipt() {
@@ -1052,6 +1107,10 @@ func (c *documentsController) useFlowScreen() {
 func (c *documentsController) wizardSelection() importdraft.WizardSelection {
 	return importdraft.WizardSelection{Date: c.wizardDate.Get(), Description: c.wizardDescCol.Get(), Amount: c.wizardAmount.Get(), Debit: c.wizardDebit.Get(), Credit: c.wizardCredit.Get(), NumberFormat: c.numberFormatChoice.Get(), DateOrder: c.dateOrderChoice.Get()}
 }
+
+// errStatementMappingNeeded triggers the column-mapping wizard when a delimited
+// statement header cannot be mapped automatically.
+var errStatementMappingNeeded = errors.New("statement: could not find required columns")
 
 func (c *documentsController) showStatementFailure(data string, dec int, err error) {
 	// Tier 3: scanned/image-only or encrypted PDF — don't show the wizard,

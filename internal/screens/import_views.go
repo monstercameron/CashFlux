@@ -110,7 +110,7 @@ func importCSVSource(c *documentsController) ui.Node {
 			OnCsvInput:   c.onCsv,
 			OnImportCSV:  c.importCSV,
 
-			Preflight: csvPreflightCard(c.csvPreflightS.Get(), c.confirmCSV, c.cancelCSVPreflight),
+			Preflight: csvPreflightCardWithSign(c.csvPreflightS.Get(), c.confirmCSV, c.cancelCSVPreflight, c.onFlipCSVSigns),
 		}),
 	)
 }
@@ -206,7 +206,7 @@ func importStatementOptions(c *documentsController) ui.Node {
 	)
 }
 func importFormatOptions(c *documentsController) ui.Node {
-	return statementFormatControls(c.dateOrderChoice.Get(), c.numberFormatChoice.Get(), c.statementAmbiguousDates.Get(), c.statementAmbiguousNumbers.Get(), c.statementInvalidRows.Get(), c.onDateOrderChoice, c.onNumberFormatChoice, c.applyStatementFormats)
+	return statementFormatControlsWithSign(c.dateOrderChoice.Get(), c.numberFormatChoice.Get(), c.signChoice.Get(), c.statementAmbiguousDates.Get(), c.statementAmbiguousNumbers.Get(), c.statementInvalidRows.Get(), c.onDateOrderChoice, c.onNumberFormatChoice, c.onSignChoice, c.applyStatementFormats)
 }
 func importSavedProfiles(c *documentsController) ui.Node {
 	return savedProfilesCard(c.app, c.accounts, c.importAcct.Get(), c.showProfiles.Get(), func() { c.showProfiles.Set(!c.showProfiles.Get()) }, c.applySavedProfile, func(id string) {
@@ -257,6 +257,8 @@ func importReviewStage(c *documentsController) ui.Node {
 	return Fragment(
 		ui.CreateElement(importAccountPlacement, importPlacementProps{Accounts: c.accounts, AccountID: c.importAcct.Get(), OnChange: c.pickImportAccount, Disabled: c.busy() || c.aiLoading.Get(), Rows: c.rows, Summary: c.summary, Currency: c.reviewCur}),
 		If(c.source.Get() == "pdf" && len(c.rows) > 0, ui.CreateElement(importStatementCheckBanner, c)),
+		If(c.signExample.Get() != "" && c.signChoice.Get() == "" && len(c.rows) > 0, ui.CreateElement(statementSignQuestionBanner, c)),
+		If(len(c.runningBalances.Get()) > 0 && len(c.rows) > 0, ui.CreateElement(runningBalanceCheckBanner, c)),
 		Div(css.Class(tw.Flex, tw.FlexWrap, tw.ItemsCenter, tw.JustifyBetween, tw.Mb2),
 			Button(css.Class("btn btn-ghost btn-sm import-back-btn"), Type("button"), Attr("data-testid", "import-back-btn"), Disabled(c.busy()),
 				OnClick(c.goInput), uistate.T("importux.addSource")),
@@ -316,12 +318,36 @@ func importReviewStage(c *documentsController) ui.Node {
 		// implausible-jump warning.
 		c.renderImpact(),
 		ui.CreateElement(SpendSummaryCard, spendSummaryCardProps{
-			Rows:         c.rows,
+			Rows:         c.spendRows,
 			Accounts:     c.accounts,
 			ImportAcctID: c.importAcct.Get(),
 			BaseCurrency: c.app.Settings().BaseCurrency,
 		}),
 	)
+}
+
+func statementSignQuestionBanner(c *documentsController) ui.Node {
+	return Div(css.Class("notice notice-warn"), Attr("role", "alert"), Attr("data-testid", "statement-sign-question"),
+		Style(map[string]string{"display": "flex", "flex-wrap": "wrap", "align-items": "center", "justify-content": "space-between", "gap": "var(--space-2)", "margin-bottom": "var(--space-3)"}),
+		Span(uistate.T("impc.signQuestion", c.signExample.Get())),
+		Div(css.Class(tw.Flex, tw.Gap2),
+			Button(css.Class("btn btn-primary btn-sm"), Type("button"), Attr("data-testid", "statement-flip-signs"),
+				OnClick(c.onFlipSigns), uistate.T("impc.signFlipAction")),
+			Button(css.Class("btn btn-ghost btn-sm"), Type("button"), Attr("data-testid", "statement-keep-signs"),
+				OnClick(c.onKeepSigns), uistate.T("impc.signKeepAction")),
+		))
+}
+
+func runningBalanceCheckBanner(c *documentsController) ui.Node {
+	if !c.runningBalanceShow {
+		return Fragment()
+	}
+	if !c.runningBalanceWarn {
+		return Div(css.Class("notice"), Attr("data-testid", "import-running-balance-check"), Style(map[string]string{"margin-bottom": "var(--space-3)"}),
+			Span(c.runningBalanceMsg))
+	}
+	return Div(css.Class("notice notice-warn"), Attr("role", "alert"), Attr("data-testid", "import-running-balance-check"),
+		Style(map[string]string{"margin-bottom": "var(--space-3)"}), Span(c.runningBalanceMsg))
 }
 
 // importStatementCheckBanner verifies whether extracted PDF statement rows

@@ -134,6 +134,9 @@ type Row struct {
 	Key string
 	// Deleted says that MatchID was imported before and is no longer there.
 	Deleted bool
+	// ReceiptMatchID names an existing scanned receipt in the ledger that matches this bank line (#617).
+	ReceiptMatchID   string
+	ReceiptMatchDesc string
 }
 
 // Approved reports whether this row will be written.

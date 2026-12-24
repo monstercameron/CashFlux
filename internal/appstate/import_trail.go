@@ -64,11 +64,11 @@ func (a *App) importTrails(ledger []domain.Transaction) ([]staging.Trail, error)
 }
 
 // importTrailChange stores what a batch remembers, together with the batch. booked holds the final
-// transactions after same-command workflows, so their prints reflect what was actually saved (#621).
-// An import without an id has no history and leaves nothing.
+// transactions after same-command workflows (and reciprocal transfer legs), so their prints reflect
+// what was actually saved (#621, #617). An import without an id has no history and leaves nothing.
 func importTrailChange(batch StagedImport, documentID string, booked []domain.Transaction) ([]store.RecordChange, error) {
 	trail := batch.Trail()
-	if documentID == "" || len(trail) == 0 {
+	if documentID == "" || (len(trail) == 0 && len(booked) == 0) {
 		return nil, nil
 	}
 	if len(booked) > 0 {
@@ -76,11 +76,22 @@ func importTrailChange(batch StagedImport, documentID string, booked []domain.Tr
 		for _, t := range booked {
 			prints[t.ID] = importtrail.Print(t)
 		}
+		seen := make(map[string]bool, len(trail))
 		for i := range trail {
+			seen[trail[i].ID] = true
 			if p := prints[trail[i].ID]; p != "" {
 				trail[i].Print = p
 			}
 		}
+		// Record prints for reciprocal transfer legs booked alongside the staged rows (#617, #621).
+		for _, t := range booked {
+			if !seen[t.ID] && t.SourceDocID == documentID {
+				trail = append(trail, staging.TrailEntry{ID: t.ID, Print: prints[t.ID]})
+			}
+		}
+	}
+	if len(trail) == 0 {
+		return nil, nil
 	}
 	text, err := trail.Text()
 	if err != nil {
@@ -131,6 +142,9 @@ func (a *App) importContextOf(accounts []domain.Account, rows []domain.Transacti
 
 // duplicateReason says why a line is not imported.
 func duplicateReason(row staging.Row) string {
+	if row.ReceiptMatchID != "" {
+		return "matches scanned receipt already in the ledger"
+	}
 	if row.Deleted {
 		return "imported before and deleted since"
 	}

@@ -204,9 +204,19 @@ func takeBackOld(tx *kernel.Tx, importID string, changed Changed) error {
 	}}
 	in.From, in.To = b.period()
 	keepChanged := changed == ChangedKeep
+	// If either side of a transfer booked by this import was edited by hand, keep
+	// both sides so take-back never leaves an orphan transfer leg (#617, #621).
+	keptGroups := map[string]bool{}
+	if keepChanged {
+		for _, t := range b.booked {
+			if s.changed[t.ID] && t.TransferGroupID != "" {
+				keptGroups[t.TransferGroupID] = true
+			}
+		}
+	}
 	removed := 0
 	for _, t := range b.booked {
-		if keepChanged && s.changed[t.ID] {
+		if keepChanged && (s.changed[t.ID] || (t.TransferGroupID != "" && keptGroups[t.TransferGroupID])) {
 			t.SourceDocID = ""
 			if err := kernel.Put(tx, kernel.Transactions, t); err != nil {
 				return err

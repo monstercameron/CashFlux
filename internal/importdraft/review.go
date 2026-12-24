@@ -54,20 +54,23 @@ type Summary struct {
 	Errors                                    map[string]string
 	DuplicateIDs, RepeatedIDs                 map[string]bool
 	// DeletedIDs are the duplicates that were imported before and deleted since.
-	DeletedIDs     map[string]bool
-	RepeatedDetail map[string]RepeatedMatch
-	Overflow       bool
+	DeletedIDs map[string]bool
+	// ReceiptMatchIDs maps a duplicate bank line ID to the matched scanned receipt description (#617).
+	ReceiptMatchIDs map[string]string
+	RepeatedDetail  map[string]RepeatedMatch
+	Overflow        bool
 }
 
 // Summarize calculates review facts once per staged batch, in linear time.
 func Summarize(batch staging.Batch) Summary {
 	s := Summary{
-		Indices:        map[string]int{},
-		Errors:         map[string]string{},
-		DuplicateIDs:   map[string]bool{},
-		DeletedIDs:     map[string]bool{},
-		RepeatedIDs:    map[string]bool{},
-		RepeatedDetail: map[string]RepeatedMatch{},
+		Indices:         map[string]int{},
+		Errors:          map[string]string{},
+		DuplicateIDs:    map[string]bool{},
+		DeletedIDs:      map[string]bool{},
+		ReceiptMatchIDs: map[string]string{},
+		RepeatedIDs:     map[string]bool{},
+		RepeatedDetail:  map[string]RepeatedMatch{},
 	}
 	for i, row := range batch.Rows {
 		s.Indices[row.ID] = i
@@ -77,6 +80,9 @@ func Summarize(batch staging.Batch) Summary {
 			s.DuplicateIDs[row.ID] = true
 			if row.Deleted {
 				s.DeletedIDs[row.ID] = true
+			}
+			if row.ReceiptMatchID != "" {
+				s.ReceiptMatchIDs[row.ID] = row.ReceiptMatchDesc
 			}
 		case staging.Unusable:
 			s.Invalid++

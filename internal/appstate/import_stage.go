@@ -67,6 +67,12 @@ type ImportRowOutcome struct {
 // StageCSV parses CSV with the same account resolver and currency precision as
 // the file preflight and feeds the shared staged-batch model. It never writes.
 func (a *App) StageCSV(data []byte, accountID string) (StagedImport, error) {
+	return a.StageCSVWithSign(data, accountID, false)
+}
+
+// StageCSVWithSign is StageCSV with an optional sign flip for credit-card files
+// that list purchases as positive numbers (#618).
+func (a *App) StageCSVWithSign(data []byte, accountID string, turnSigns bool) (StagedImport, error) {
 	accounts := a.Accounts()
 	list := make([]store.CSVAccount, 0, len(accounts))
 	for _, ac := range accounts {
@@ -85,6 +91,13 @@ func (a *App) StageCSV(data []byte, accountID string) (StagedImport, error) {
 	inputs := make([]staging.Input, 0, len(txns)+len(failed))
 	filer := a.RuleFiler()
 	for i, tx := range txns {
+		if turnSigns {
+			neg, nerr := tx.Amount.NegChecked()
+			if nerr != nil {
+				return StagedImport{}, fmt.Errorf("flip CSV sign: %w", nerr)
+			}
+			tx.Amount = neg
+		}
 		tx.TransferAccountID = resolveAccount(tx.TransferAccountID)
 		tx.CategoryID = resolveCategory(tx.CategoryID)
 		owners := tx.Owners()
@@ -128,6 +141,7 @@ func (a *App) Stage(kind domain.DocumentKind, rows []extract.Row, accountID stri
 	accounts := a.Accounts()
 	resolve := idResolver(accountPairs(accounts))
 	inputs := make([]staging.Input, 0, len(rows))
+	allowSeparate := map[string]bool{}
 	pick := func(stated string) (domain.Account, bool) {
 		if strings.TrimSpace(stated) == "" {
 			stated = accountID
@@ -138,6 +152,9 @@ func (a *App) Stage(kind domain.DocumentKind, rows []extract.Row, accountID stri
 		rowID := row.ID
 		if rowID == "" {
 			rowID = id.New()
+		}
+		if strings.EqualFold(strings.TrimSpace(row.Kind), "separate") {
+			allowSeparate[rowID] = true
 		}
 		selected := strings.TrimSpace(row.AccountID)
 		if selected == "" {
@@ -165,7 +182,7 @@ func (a *App) Stage(kind domain.DocumentKind, rows []extract.Row, accountID stri
 		}
 		inputs = append(inputs, input)
 	}
-	return a.stageImport(kind, accountID, inputs)
+	return a.stageImportWithOptions(kind, accountID, inputs, allowSeparate)
 }
 
 func accountPairs(accounts []domain.Account) [][2]string {
@@ -196,6 +213,10 @@ func (a *App) importRowError(tx domain.Transaction, accounts []domain.Account) s
 }
 
 func (a *App) stageImport(kind domain.DocumentKind, accountID string, inputs []staging.Input) (StagedImport, error) {
+	return a.stageImportWithOptions(kind, accountID, inputs, nil)
+}
+
+func (a *App) stageImportWithOptions(kind domain.DocumentKind, accountID string, inputs []staging.Input, allowSeparate map[string]bool) (StagedImport, error) {
 	existing, err := a.store.ListTransactions()
 	if err != nil {
 		return StagedImport{}, fmt.Errorf("stage import: read ledger: %w", err)
@@ -223,6 +244,9 @@ func (a *App) stageImport(kind domain.DocumentKind, accountID string, inputs []s
 		return StagedImport{}, fmt.Errorf("stage import: %w", err)
 	}
 	batch := StagedImport{Batch: staging.Stage(inputs, existing, accountID, "", trails...), Kind: kind, AccountID: accountID, owner: a}
+	if kind != domain.DocImage {
+		markReceiptMatches(&batch.Batch, existing, a.Accounts(), allowSeparate)
+	}
 	ids := map[string]bool{}
 	for i := range batch.Rows {
 		row := &batch.Rows[i]
@@ -329,17 +353,26 @@ func (a *App) Commit(batch StagedImport, documentID, checkpointID string) (CSVIm
 			Extracted: documentRowsFromExtract(extracted), RowCount: len(prepared),
 			SkippedCount: result.Duplicates + len(result.Failed), DuplicateCount: result.Duplicates, FailedCount: len(result.Failed)}
 	}
+	extraTxns, transferChanges, err := a.planImportTransfers(prepared, documentID)
+	if err != nil {
+		return CSVImportResult{}, err
+	}
 	plan, err := a.planImportAutomation(prepared)
 	if err != nil {
 		return CSVImportResult{}, err
 	}
-	trail, err := importTrailChange(batch, documentID, prepared)
+	storeTxns := append(append([]domain.Transaction(nil), prepared...), extraTxns...)
+	trail, err := importTrailChange(batch, documentID, storeTxns)
 	if err != nil {
 		return CSVImportResult{}, err
 	}
+	allChanges := make([]store.RecordChange, 0, len(plan.changes)+len(transferChanges)+len(trail))
+	allChanges = append(allChanges, plan.changes...)
+	allChanges = append(allChanges, transferChanges...)
+	allChanges = append(allChanges, trail...)
 	auditview.SetSessionActor(auditview.ActorImport)
 	defer func() { auditview.CaptureNow(); auditview.SetSessionActor("") }()
-	if err := a.store.PutImportBatchWithChanges(prepared, doc, append(plan.changes, trail...)); err != nil {
+	if err := a.store.PutImportBatchWithChanges(storeTxns, doc, allChanges); err != nil {
 		for _, i := range preparedOutcomes {
 			outcome := &result.Outcomes[i]
 			outcome.Status, outcome.Reason = "failed", "import batch was not saved: "+err.Error()

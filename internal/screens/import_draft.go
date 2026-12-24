@@ -65,6 +65,10 @@ func (c *documentsController) applyIncomingRows(rows []extract.Row) bool {
 }
 
 func (c *documentsController) confirmReplace(rows []extract.Row) {
+	c.confirmReplaceWithErrors(rows, nil)
+}
+
+func (c *documentsController) confirmReplaceWithErrors(rows []extract.Row, rowErrors map[string]string) {
 	if c.busy() {
 		return
 	}
@@ -75,6 +79,10 @@ func (c *documentsController) confirmReplace(rows []extract.Row) {
 		}
 		c.model.Reset()
 		c.appendRows(rows)
+		for id, reason := range rowErrors {
+			c.model.Errors[id] = reason
+		}
+		c.syncDraft()
 	})
 }
 
@@ -218,26 +226,52 @@ func (c *documentsController) commitReceipt(txnID string) {
 	}
 	accountID := c.importAcct.Get()
 	rows := append([]extract.Row(nil), c.model.Rows...)
-	c.checkpointRun(uistate.T("ckpt.beforeReceiptImport"), func(cpID string) {
-		var tx domain.Transaction
-		var err error
-		if txnID == "" {
-			tx, err = c.app.ImportReceipt(receipt, accountID, importdraft.ReceiptDate(rows, time.Now()))
-		} else {
-			tx, err = c.app.AttachReceiptToTransaction(txnID, receipt)
-		}
-		if err != nil {
-			c.checkpointSaving.Set(false)
-			c.msg.Set(uistate.T("imb.receiptFailed"))
+	receiptDate := importdraft.ReceiptDate(rows, time.Now())
+	run := func() {
+		c.checkpointRun(uistate.T("ckpt.beforeReceiptImport"), func(cpID string) {
+			docID := id.New()
+			var tx domain.Transaction
+			var err error
+			if txnID == "" {
+				tx, err = c.app.ImportReceiptDocument(receipt, accountID, receiptDate, docID, cpID, toDocumentRows(rows))
+			} else {
+				tx, err = c.app.AttachReceiptToTransaction(txnID, receipt)
+				if err == nil {
+					if herr := recordDocumentAs(c.app, docID, domain.DocImage, accountID, rows, 1, 0, 0, 0, cpID); herr != nil {
+						c.job.receiptWarning = uistate.T("imb.historyFailed")
+						c.msg.Set(c.job.receiptWarning)
+					}
+				}
+			}
+			if err != nil {
+				c.checkpointSaving.Set(false)
+				c.msg.Set(uistate.T("imb.receiptFailed"))
+				return
+			}
+			learnReceiptChoices(receipt.Merchant, tx.Splits)
+			c.awaitReceipt(tx, txnID != "")
+		})
+	}
+	if txnID == "" {
+		exactDup, cands := c.app.FindReceiptMatch(receipt, accountID, receiptDate)
+		if exactDup {
+			uistate.ConfirmModal(uistate.T("documents.receiptDupConfirm", receipt.Merchant), true, func(ok bool) {
+				if ok {
+					run()
+				}
+			})
 			return
 		}
-		if err = recordDocumentAs(c.app, id.New(), domain.DocImage, accountID, rows, 1, 0, 0, 0, cpID); err != nil {
-			c.job.receiptWarning = uistate.T("imb.historyFailed")
-			c.msg.Set(c.job.receiptWarning)
+		if len(cands) > 0 {
+			uistate.ConfirmModal(uistate.T("documents.receiptMatchConfirm", len(cands)), true, func(ok bool) {
+				if ok {
+					run()
+				}
+			})
+			return
 		}
-		learnReceiptChoices(receipt.Merchant, tx.Splits)
-		c.awaitReceipt(tx, txnID != "")
-	})
+	}
+	run()
 }
 
 func (c *documentsController) awaitReceipt(tx domain.Transaction, attached bool) {
