@@ -124,7 +124,7 @@ func TestMakingFigures(t *testing.T) {
 		draft studio.FigureDraft
 		want  string
 	}{
-		{studio.FigureDraft{Title: "", Formula: ""}, "title title, formula formula"},
+		{studio.FigureDraft{Title: "", Formula: ""}, "title title, formula text"},
 		{studio.FigureDraft{Title: strings.Repeat("x", 61), Formula: "1"}, "title titleLong"},
 		{studio.FigureDraft{Name: "Not good", Title: "T", Formula: "1"}, "name name"},
 		{studio.FigureDraft{Name: "income", Title: "T", Formula: "1"}, "name nameTaken"},

@@ -4,10 +4,10 @@ package studio
 
 import (
 	"context"
+	"strconv"
 	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
-	"github.com/monstercameron/GoWebFrameWerks/web/intl"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/studio"
@@ -22,8 +22,7 @@ func valueText(ctx context.Context, value studio.Value) string {
 	case studio.Percent:
 		return i18n.T(ctx, "web.studio.percent", i18n.Str("number", numberText(ctx, value.Hundredths)))
 	case studio.InMonths, studio.InDays:
-		number := plotHundredths(value.Hundredths)
-		return i18n.Plural(ctx, "web.studio.in."+string(value.Kind), number, i18n.Str("number", decimalText(ctx, number)))
+		return i18n.Plural(ctx, "web.studio.in."+string(value.Kind), plotHundredths(value.Hundredths), i18n.Str("number", numberText(ctx, value.Hundredths)))
 	case studio.YesNo:
 		if value.Yes {
 			return i18n.T(ctx, "web.studio.yes")
@@ -61,12 +60,16 @@ func sumText(ctx context.Context, value studio.Value, missing []string) string {
 }
 
 // numberText writes a number that is kept in hundredths, without zeros at its end.
-func numberText(ctx context.Context, hundredths int64) string {
-	return decimalText(ctx, plotHundredths(hundredths))
+func numberText(_ context.Context, hundredths int64) string {
+	return design.Decimal(hundredths, 2)
 }
 
-func decimalText(ctx context.Context, value float64) string {
-	return i18n.FormatNumber(ctx, value, intl.NumberOptions{MaximumFractionDigits: 2})
+func decimalText(_ context.Context, value float64) string {
+	fixed := strconv.FormatFloat(value, 'f', 2, 64)
+	if hundredths, err := strconv.ParseInt(strings.ReplaceAll(fixed, ".", ""), 10, 64); err == nil {
+		return design.Decimal(hundredths, 2)
+	}
+	return fixed
 }
 
 // plotHundredths is a number for a chart and for writing it down, never for a sum.

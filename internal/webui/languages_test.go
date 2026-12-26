@@ -112,9 +112,9 @@ func TestLanguagesSayEverything(t *testing.T) {
 // said are the codes of the kernel that have words, from its source. They are the keys of internal/i18n.
 func said(t *testing.T) []string {
 	t.Helper()
-	code, english := regexp.MustCompile(`"([a-z]+(?:\.[a-zA-Z0-9]+)+)"`), words.DefaultBundle()
+	code, lead, english := regexp.MustCompile(`"([a-z]+(?:\.[a-zA-Z0-9]+)+)"`), regexp.MustCompile(`leadText\("([^"]+)"`), words.DefaultBundle()
 	var out []string
-	for _, pattern := range []string{"../kernel/*.go", "../kernel/*/*.go", "../kernelcopy/*.go"} {
+	for _, pattern := range []string{"../kernel/*.go", "../kernel/*/*.go", "../kernelcopy/*.go", "../notifyfeed/*.go"} {
 		files, err := filepath.Glob(pattern)
 		if err != nil || len(files) == 0 {
 			t.Fatalf("no source at %s: %v", pattern, err)
@@ -130,6 +130,14 @@ func said(t *testing.T) []string {
 			for _, match := range code.FindAllSubmatch(source, -1) {
 				if key := string(match[1]); english.T(words.English, key) != key {
 					out = append(out, key)
+				}
+			}
+			for _, match := range lead.FindAllSubmatch(source, -1) {
+				base := string(match[1])
+				for _, suffix := range []string{"", "None", "One"} {
+					if key := base + suffix; english.T(words.English, key) != key {
+						out = append(out, key)
+					}
 				}
 			}
 		}

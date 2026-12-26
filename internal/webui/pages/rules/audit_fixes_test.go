@@ -78,3 +78,13 @@ func TestSuggestionAndTroubleButtonsHaveEntityLabels(t *testing.T) {
 			len(s.QueryAll(`button[aria-label="Not now: Coffee"]`)) == 1
 	})
 }
+
+func TestMerchantNamesTabShowsAddButtonAfterTabSwitch(t *testing.T) {
+	app, api := empty(t)
+	s := open(t, app, api, "/rules")
+	s.WaitFor("rules tab", has(s, "Merchant names"))
+	s.Press("tab", "Merchant names")
+	s.WaitFor("add a name button", func() bool {
+		return len(s.QueryAll(`button`)) > 0 && has(s, "Add a name")()
+	})
+}

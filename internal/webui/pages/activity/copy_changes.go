@@ -10,6 +10,7 @@ var copyChanges = i18n.Catalog{
 		"web.activity.what":                     "{what}: {name}",
 		"web.activity.and":                      "{name} and {count} more",
 		"web.activity.set":                      "{field}: {value}",
+		"web.activity.setMore":                  "{field}: {value}, and {count} more",
 		"web.activity.was":                      "{field}: {value}, was {before}",
 		"web.activity.wasMore":                  "{field}: {value}, was {before}, and {count} more",
 		"web.activity.by":                       "{name}",
@@ -106,6 +107,9 @@ var copyChanges = i18n.Catalog{
 		"web.activity.value.high":               "high",
 		"web.activity.value.every-4-weeks":      "every 4 weeks",
 		"web.activity.value.twice-a-year":       "twice a year",
+		"web.activity.value.owner":              "Owner",
+		"web.activity.value.admin":              "Can edit",
+		"web.activity.value.viewer":             "Can look",
 	},
 	Plurals: map[string]i18n.PluralForms{
 		"web.activity.open.other": {One: "{count} other detail", Other: "{count} other details"},

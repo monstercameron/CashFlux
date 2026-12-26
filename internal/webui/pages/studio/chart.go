@@ -56,13 +56,14 @@ func shareBar(ctx context.Context, shown studio.Shown) h.Node {
 		}
 		parts[i] = charts.Share{ID: "slice " + slice.ID, Label: kit.Lit(name), Value: plotHundredths(int64(slice.Hundredths)), Text: kit.Lit(valueText(ctx, slice.Value))}
 	}
-	return charts.ShareBar(ctx, charts.ShareBarOpts{Common: kit.Common{AriaLabel: kit.Lit(shown.Title)}, Shares: rx.Const(parts)})
+	return charts.ShareBar(ctx, charts.ShareBarOpts{Common: kit.Common{AriaLabel: kit.Lit(shownTitle(ctx, shown.Title))}, Shares: rx.Const(parts)})
 }
 
 // monthBars has a bar for each month, or two for what came in and what was spent.
 func monthBars(ctx context.Context, shown studio.Shown, table, low bool) h.Node {
+	title := shownTitle(ctx, shown.Title)
 	var labels []kit.Text
-	first := charts.Values{Key: "first", Name: kit.Lit(shown.Title), Slot: 8}
+	first := charts.Values{Key: "first", Name: kit.Lit(title), Slot: 8}
 	second := charts.Values{Key: "second", Name: kit.Msg("web.studio.chart.out"), Slot: 8}
 	paired := false
 	for _, point := range shown.Points {
@@ -86,7 +87,7 @@ func monthBars(ctx context.Context, shown studio.Shown, table, low bool) h.Node 
 		}
 	}
 	return design.BarRoom(ctx, low, charts.Bar(ctx, charts.BarOpts{
-		Common: kit.Common{AriaLabel: kit.Lit(shown.Title), Size: size}, Legend: legend, DataToggle: table, Labels: rx.Const(labels), Series: rx.Const(series),
+		Common: kit.Common{AriaLabel: kit.Lit(title), Size: size}, Legend: legend, DataToggle: table, Labels: rx.Const(labels), Series: rx.Const(series),
 		FormatValue: func(value float64) string { return plottedText(ctx, shown.Points, value) },
 	}))
 }

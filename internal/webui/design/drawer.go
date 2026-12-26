@@ -138,10 +138,10 @@ func Drawer(ctx context.Context, o DrawerOpts) h.Node {
 				},
 				Title: kit.Fn(func(t *rx.Track) string { return o.Title(shown.Get(t)).Getter(ctx)(t) }),
 				Body: func(ctx context.Context) h.Node {
-					bodyCtx := context.WithValue(context.WithValue(ctx, drawerHoldKey{}, hold), drawerNarrowKey{}, narrow)
-					return h.Div(startInForm(bodyCtx), h.Key(shown.Get, func(ctx context.Context, key string) h.Node {
-						return o.Body(context.WithValue(context.WithValue(ctx, drawerHoldKey{}, hold), drawerNarrowKey{}, narrow), key, o.Close)
-					}))
+					return h.Key(shown.Get, func(ctx context.Context, key string) h.Node {
+						bodyCtx := context.WithValue(context.WithValue(ctx, drawerHoldKey{}, hold), drawerNarrowKey{}, narrow)
+						return h.Div(startInForm(bodyCtx), o.Body(bodyCtx, key, o.Close))
+					})
 				},
 			},
 		}),
@@ -227,6 +227,10 @@ func startInFirstField(ctx context.Context) h.Item {
 
 // startInForm does so in a drawer that is all form. A record is there to be read first: the caret
 // stays at its top, or the drawer would open scrolled down to a field at its end.
+// StartInForm moves focus to the first field once a swapped drawer view mounts (when it is not a
+// read-only record view).
+func StartInForm(ctx context.Context) h.Item { return startInForm(ctx) }
+
 func startInForm(ctx context.Context) h.Item {
 	return h.OnMount(func(_ context.Context, body *h.ElRef) {
 		rx.After(ctx, 0, func() {

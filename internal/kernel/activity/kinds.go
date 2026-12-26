@@ -16,7 +16,9 @@ var kinds = map[string]Kind{
 	kernel.Cancellations.Table(): Bill, kernel.Ignores.Table(): Bill, kernel.Budgets.Table(): Budget, kernel.Goals.Table(): Goal,
 	kernel.Tasks.Table(): ToDo, kernel.Events.Table(): Event, kernel.Categories.Table(): Category, kernel.Rules.Table(): Rule,
 	kernel.Workflows.Table(): Workflow, kernel.Documents.Table(): File, kernel.Artifacts.Table(): File,
-	kernel.Members.Table(): Member, kernel.CustomPages.Table(): CustomPage, settingsTable: Setting,
+	kernel.Members.Table(): Member, kernel.CustomPages.Table(): CustomPage, kernel.Placements.Table(): Tile,
+	kernel.Molecules.Table(): Figure, kernel.Formulas.Table(): Figure, kernel.PayeeAliases.Table(): Merchant,
+	kernel.CustomFields.Table(): CustomField, settingsTable: Setting,
 }
 
 // The tables that are no collection: the household's settings, and the two of named values.
@@ -33,6 +35,7 @@ var valueKinds = []struct {
 }{
 	{"recurring-occurrence:", Bill}, {"cashflux:bills:", Bill}, {"cashflux:subs:", Bill},
 	{"cashflux:budgets:", Budget}, {"cashflux:goals:", Goal}, {"cashflux:import", File},
+	{"cashflux:wb-cards", Tile},
 }
 
 func isValue(table string) bool { return table == valuesTable || table == settingValuesTable }
@@ -63,7 +66,8 @@ var earlierTables = map[string]string{
 
 // groups are the groups of kinds. A kind that is missing is a group of its own.
 var groups = map[Kind]Group{
-	Rule: Categories, Workflow: Categories, Member: Household, Setting: Household, Event: AnythingElse, CustomPage: AnythingElse,
+	Rule: Categories, Workflow: Categories, Merchant: Categories, Member: Household, Setting: Household, CustomField: Household,
+	Event: AnythingElse, CustomPage: AnythingElse, Tile: AnythingElse, Figure: AnythingElse,
 }
 
 func groupOf(kind Kind) Group {

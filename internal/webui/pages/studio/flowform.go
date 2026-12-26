@@ -5,6 +5,7 @@ package studio
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -188,6 +189,11 @@ func flowFields(model flowModel, form workflows.Form) []flowField {
 				d.Start.Kind = workflows.StartKind(v)
 				if d.Start.Kind == workflows.StartScheduled && d.Start.Every == "" {
 					d.Start.Every = workflows.Monthly
+				}
+				if d.Start.Kind != workflows.StartTxnAdded && d.Only != nil {
+					if at := slices.IndexFunc(form.Figures, func(f workflows.Compared) bool { return f.Name == d.Only.Name }); at >= 0 && form.Figures[at].OfTransaction {
+						d.Only = nil
+					}
 				}
 			}, options("web.studio.flow.start.", startKinds...)),
 		every, first,

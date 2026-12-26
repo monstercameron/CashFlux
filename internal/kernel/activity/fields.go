@@ -81,6 +81,10 @@ var details = map[string][]detail{
 	kernel.Members.Table():   {{"role", FieldRole, text}, {"name", FieldName, text}},
 
 	kernel.CustomPages.Table():  {{"name", FieldName, text}},
+	kernel.Molecules.Table():    {{"title", FieldName, text}, {"name", FieldName, text}},
+	kernel.Formulas.Table():     {{"name", FieldName, text}},
+	kernel.PayeeAliases.Table(): {{"display", FieldName, text}, {"rawPayee", FieldPayee, text}},
+	kernel.CustomFields.Table(): {{"label", FieldName, text}},
 	kernel.Institutions.Table(): {{"name", FieldName, text}},
 	settingsTable:               {{"baseCurrency", FieldCurrency, text}},
 }

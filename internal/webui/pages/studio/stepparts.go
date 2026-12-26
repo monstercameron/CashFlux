@@ -39,6 +39,25 @@ func startsWith(s studio.Step) string {
 	return fromFigure
 }
 
+// valueRead reads a reactive string without depending on StringFieldAdapter's WatchSync.
+type valueRead struct {
+	get  rx.Getter[string]
+	peek func() string
+}
+
+func (r valueRead) Get(t *rx.Track) string { return r.get(t) }
+func (r valueRead) Peek() string           { return r.peek() }
+
+// liveChoice keeps a step choice's displayed value synced with model.Value even when EntriesInput
+// creates the row form without a reactive owner (so StringFieldAdapter's own WatchSync never runs).
+func liveChoice(field stepField, model stepModel, get func(studio.Step) string) stepField {
+	field.Binding.Value = valueRead{
+		get:  func(t *rx.Track) string { return get(model.Value(t)) },
+		peek: func() string { return get(model.Peek()) },
+	}
+	return field
+}
+
 // takeFields say what a step starts with, and the formula of one that works something out.
 func takeFields(model stepModel, form studio.Form, when whenStep) []stepField {
 	take := func(s *studio.Step, v string) {
@@ -52,9 +71,9 @@ func takeFields(model stepModel, form studio.Form, when whenStep) []stepField {
 		}
 	}
 	fields := []stepField{
-		alwaysChoiceInput(model, widgets.Field{Name: "of", Label: kit.Msg("web.studio.step.of"), Hidden: when(isKind(studio.Take))}, startsWith, take,
+		liveChoice(alwaysChoiceInput(model, widgets.Field{Name: "of", Label: kit.Msg("web.studio.step.of"), Hidden: when(isKind(studio.Take))}, startsWith, take,
 			append(options("web.studio.records.", everyRecord...),
-				kit.Option{Value: fromFigure, Label: kit.Msg("web.studio.step.of.figure")}, kit.Option{Value: fromChart, Label: kit.Msg("web.studio.step.of.chart")})),
+				kit.Option{Value: fromFigure, Label: kit.Msg("web.studio.step.of.figure")}, kit.Option{Value: fromChart, Label: kit.Msg("web.studio.step.of.chart")})), model, startsWith),
 		figureInput(model, widgets.Field{Name: "formula", Label: kit.Msg("web.studio.step.formula"), Help: kit.Msg("web.studio.step.formula.help"), Required: true,
 			Hidden: when(func(s studio.Step) bool {
 				return s.Kind == studio.Work || s.Kind == studio.Choose || startsWith(s) == fromFigure
@@ -138,17 +157,19 @@ func (p *page) columnFields(model stepModel, tile tileModel, when whenStep) []st
 	}
 	summed := func(s studio.Step) bool { return s.Kind == studio.AddUp && s.Sum != studio.Rows }
 	return []stepField{
-		alwaysChoiceInput(model, widgets.Field{Name: "sum", Label: kit.Msg("web.studio.step.how"), Hidden: when(isKind(studio.AddUp))},
+		liveChoice(alwaysChoiceInput(model, widgets.Field{Name: "sum", Label: kit.Msg("web.studio.step.how"), Hidden: when(isKind(studio.AddUp))},
 			func(s studio.Step) string { return string(s.Sum) }, func(s *studio.Step, v string) { s.Sum = studio.Sum(v) },
-			options("web.studio.step.sum.", studio.Added, studio.Rows, studio.Average, studio.Smallest, studio.Greatest)),
+			options("web.studio.step.sum.", studio.Added, studio.Rows, studio.Average, studio.Smallest, studio.Greatest)), model,
+			func(s studio.Step) string { return string(s.Sum) }),
 		p.redrawn(tile, id, design.PickInput(model, widgets.Field{Name: "column", Label: kit.Msg("web.studio.step.column"), Required: true,
 			Hidden: when(func(s studio.Step) bool { return s.Kind == studio.Keep || summed(s) })},
 			func(s studio.Step) string { return s.Column }, func(s *studio.Step, v string) { s.Column = v }, columns)),
 		p.redrawn(tile, id, design.PickInput(model, widgets.Field{Name: "by", Label: kit.Msg("web.studio.step.by"), Placeholder: kit.Msg("web.studio.step.by.none"), Hidden: when(isKind(studio.AddUp))},
 			func(s studio.Step) string { return s.By }, func(s *studio.Step, v string) { s.By = v }, columns)),
-		alwaysChoiceInput(model, widgets.Field{Name: "test", Label: kit.Msg("web.studio.step.test"), Hidden: when(isKind(studio.Keep))},
+		liveChoice(alwaysChoiceInput(model, widgets.Field{Name: "test", Label: kit.Msg("web.studio.step.test"), Hidden: when(isKind(studio.Keep))},
 			func(s studio.Step) string { return string(s.Test) }, func(s *studio.Step, v string) { s.Test = studio.Test(v) },
-			options("web.studio.step.test.", studio.Is, studio.IsNot, studio.Contains, studio.More, studio.Less)),
+			options("web.studio.step.test.", studio.Is, studio.IsNot, studio.Contains, studio.More, studio.Less)), model,
+			func(s studio.Step) string { return string(s.Test) }),
 		design.TextInput(model, widgets.Field{Name: "value", Label: kit.Msg("web.studio.step.with"), Hidden: when(isKind(studio.Keep))},
 			func(s studio.Step) string { return s.Value }, func(s *studio.Step, v string) { s.Value = v }),
 	}
@@ -220,9 +241,10 @@ func showFields(model stepModel, form studio.Form, when whenStep) []stepField {
 
 // buttonFields say what a button does and what stands on it.
 func buttonFields(model stepModel, when whenStep) []stepField {
-	return []stepField{design.ChoiceInput(model, widgets.Field{Name: "press", Label: kit.Msg("web.studio.step.press"), Hidden: when(isKind(studio.Button))},
+	return []stepField{liveChoice(design.ChoiceInput(model, widgets.Field{Name: "press", Label: kit.Msg("web.studio.step.press"), Hidden: when(isKind(studio.Button))},
 		func(s studio.Step) string { return string(s.Press) }, func(s *studio.Step, v string) { s.Press = studio.Pressed(v) },
-		options("web.studio.press.", studio.ApplyRules, studio.BookDue, studio.AddTask)),
+		options("web.studio.press.", studio.ApplyRules, studio.BookDue, studio.AddTask)), model,
+		func(s studio.Step) string { return string(s.Press) }),
 		design.TextInput(model, widgets.Field{Name: "words", Label: kit.Msg("web.studio.step.words"), Help: kit.Msg("web.studio.step.words.help"), Hidden: when(isKind(studio.Button))},
 			func(s studio.Step) string { return s.Value }, func(s *studio.Step, v string) { s.Value = v }),
 	}

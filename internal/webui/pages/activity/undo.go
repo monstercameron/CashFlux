@@ -97,7 +97,11 @@ func (p *history) outcome(ctx context.Context, t *rx.Track, plan activity.Plan) 
 	if p.changed.Get(t) {
 		out = append(out, design.Say("web.activity.undo.changed"))
 	}
-	out = append(out, design.SayCount("web.activity.undo.effect."+string(plan.Effect), plan.Change.Records, name))
+	effectKey := "web.activity.undo.effect." + string(plan.Effect)
+	if plan.PutsBack && plan.Effect == activity.Removed {
+		effectKey = "web.activity.back.effect.removed"
+	}
+	out = append(out, design.SayCount(effectKey, plan.Change.Records, name))
 	if also := len(plan.Also); also > 0 {
 		out = append(out, design.SayCount("web.activity."+direction(plan)+".also", also))
 	}

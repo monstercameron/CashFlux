@@ -188,7 +188,7 @@ func (h *household) presentName(table, id string) string {
 	if !ok {
 		return ""
 	}
-	for _, part := range []string{"name", "payee", "desc", "label", "title", "filename"} {
+	for _, part := range []string{"name", "display", "payee", "desc", "label", "title", "filename"} {
 		value, _ := of(part)
 		if name, _ := read[string](value); strings.TrimSpace(name) != "" {
 			return strings.TrimSpace(name)

@@ -287,7 +287,7 @@ func (h *household) state(e entry) (State, *Undoing) {
 	obstacle := kernel.ObstacleOf(standing, h.now)
 	if undone {
 		undoing := &Undoing{By: h.by(standing), At: h.clock(standing), Day: h.day(standing)}
-		if obstacle != kernel.NoObstacle {
+		if obstacle != kernel.NoObstacle || !h.allows(kernel.AccessOf(standing, h.who)) {
 			return UndoneForGood, undoing
 		}
 		return Undone, undoing

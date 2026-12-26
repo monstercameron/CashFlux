@@ -6,6 +6,7 @@ package shell
 import (
 	"context"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/css"
@@ -92,6 +93,10 @@ func Frame(areas Areas) router.LayoutFunc {
 		}
 		return h.Fragment(lookNode(look), h.Div(rootStyle.Sheet(), h.BindHTMLAttr("data-theme", mode.Mode()), design.OnTheWay(ctx),
 			h.BindAttr("data-area", func(t *rx.Track) string { return string(design.AreaOf(rc.Location(t).Path)) }),
+			h.BindAttr("data-large-text", func(t *rx.Track) string {
+				c, _ := look.Get(t)
+				return strconv.FormatBool(c.Look.Scale >= 150)
+			}),
 			// Without room for the menu beside the page, the key opens the drawer it is in.
 			design.SingleKeyShortcut(ctx, design.KeyPages, func(h.Event) { side.Set(!wide(rx.Untracked())) }, h.SkipEditable()),
 			design.SingleKeyShortcut(ctx, design.KeyHelp, func(h.Event) { rc.Navigate("/help?view=keys") }, h.SkipEditable()),

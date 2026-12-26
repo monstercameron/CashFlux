@@ -116,6 +116,7 @@ var calendarCopy = i18n.Catalog{
 		"web.settings.record.transaction": "Transactions",
 		"web.settings.record.account":     "Accounts",
 		"web.settings.record.budget":      "Budgets",
+		"web.settings.record.cover":       "Recurring bill cover",
 		"web.settings.record.goal":        "Goals",
 		"web.settings.record.task":        "To-do",
 		"web.settings.record.member":      "People",

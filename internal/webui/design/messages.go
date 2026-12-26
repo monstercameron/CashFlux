@@ -343,18 +343,18 @@ func (m *Toaster) focusTarget(body *h.ElRef) *h.ElRef {
 }
 
 // flowsBelow reports whether floating messages would cover more than half the room between the header
-// and the bottom edge of the window. Once placed below the page, they stay there until they close or
-// comfortably fit again, so that a wider line cannot flicker back and forth.
+// and the bottom edge of the window. Once placed below the page, they stay there until they close so
+// that a wider line shrinking in height cannot oscillate back and forth.
 func flowsBelow(was bool, message, window, bar, bottom float64) bool {
 	if message <= 0 || window <= 0 {
 		return false
 	}
+	if was {
+		return true
+	}
 	usable := window - bar - bottom
 	if usable <= 0 {
 		return true
-	}
-	if was {
-		return message*3 >= usable
 	}
 	return message*2 > usable
 }

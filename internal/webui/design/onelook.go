@@ -133,7 +133,7 @@ func layout() []css.GlobalRule {
 // The title stays the first thing of the page for a screen reader.
 func titleInBar() []css.GlobalRule {
 	const (
-		column = `:root:has([data-rail][data-column="true"])`
+		column = `:root:has([data-rail][data-column="true"]):not(:has([data-large-text="true"]))`
 		head   = column + ` [data-page] > header`
 		title  = head + ` > h1`
 		// A page that begins with its tabs has them right below its head, unless the head holds its opening.
@@ -154,7 +154,7 @@ func titleInBar() []css.GlobalRule {
 		css.Global(css.LayerWhen, tabbed+` > [data-scope]`, css.Decls("flex: none; margin-inline-start: auto")),
 		css.Global(css.LayerWhen, tabbed+` > [data-scope]:not(:empty) ~ [data-actions]`, css.Decls("margin-inline-start: 0")),
 		// It has no place of its own from the side, so it begins where the page does.
-		css.Global(css.LayerWhen, title, css.Decls("position: fixed; inset-block-start: 0; z-index: var(--fw-z-sticky); box-sizing: border-box; align-items: center; block-size: "+barHeight+"; max-inline-size: calc(100vw - var(--fw-size-nav-rail) - var(--fw-size-table)); padding-block: var(--fw-size-bar-thin) 0; border-block-end: "+titleLine)),
+		css.Global(css.LayerWhen, title, css.Decls("position: fixed; inset-block-start: 0; z-index: var(--fw-z-sticky); box-sizing: border-box; align-items: center; block-size: "+barHeight+"; max-inline-size: max(0px, calc(100vw - var(--fw-size-nav-rail) - var(--fw-size-table))); min-inline-size: 0; overflow: hidden; padding-block: var(--fw-size-bar-thin) 0; border-block-end: "+titleLine)),
 		// The ring of the focus stays in sight below the edge of the window.
 		css.Global(css.LayerWhen, title+":focus-visible", css.Decls("outline-offset: calc(-1 * var(--fw-border-width-accent))")),
 		css.Global(css.LayerWhen, title+` > span`, css.Decls("margin-block: 0; translate: none")),

@@ -4,6 +4,7 @@ package settings
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/app"
@@ -265,6 +266,9 @@ func (p *page) backup(ctx context.Context, now settings.Safety, close func()) h.
 		text:    []kit.Text{kit.Lit(message(ctx, "backup.what", now.Here.Workspaces, i18n.Str("inside", amounts(ctx, now.Here))))},
 		initial: backupDraft{Protect: true}, save: kit.Msg("web.settings.backup.save"), close: close, fields: backupFields,
 		do: func(saving context.Context, draft backupDraft) error {
+			if draft.Protect && strings.TrimSpace(draft.Passphrase) == "" {
+				return errors.New(i18n.T(saving, "web.settings.backup.passphrase.empty"))
+			}
 			if !draft.Protect {
 				draft.Passphrase = ""
 			}
@@ -294,6 +298,12 @@ func backupFields(model *validate.TypedForm[backupDraft]) []widgets.FormField[ba
 	first := widgets.Field{
 		Name: "passphrase", Kind: widgets.FieldPassword, Label: kit.Msg("web.settings.backup.passphrase"), Help: kit.Msg("web.settings.backup.passphrase.help"),
 		Autocomplete: "off", Hidden: open,
+		Validate: func(value string, values func(string) string) kit.Text {
+			if values("protect") == "true" && strings.TrimSpace(value) == "" {
+				return kit.Msg("web.settings.backup.passphrase.empty")
+			}
+			return kit.Text{}
+		},
 	}
 	again := widgets.Field{
 		Name: "again", Kind: widgets.FieldPassword, Label: kit.Msg("web.settings.again"), Autocomplete: "off", Hidden: open,

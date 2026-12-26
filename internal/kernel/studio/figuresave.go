@@ -156,6 +156,10 @@ func checkTitle(problems *kernel.Problems, title, before string) {
 // divides by zero, is fine.
 func (m *moment) checkFigure(problems *kernel.Problems, draft FigureDraft, titleBefore string) error {
 	checkTitle(problems, draft.Title, titleBefore)
+	if strings.TrimSpace(draft.Formula) == "" {
+		problems.Add("formula", ProblemText)
+		return problems.Err()
+	}
 	records := m.records
 	records.Own = append(slices.DeleteFunc(slices.Clone(records.Own), func(d figures.Definition) bool { return d.Name == draft.Name }),
 		figures.Definition{Name: draft.Name, Formula: draft.Formula})

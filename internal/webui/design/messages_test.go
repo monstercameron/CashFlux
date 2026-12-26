@@ -63,7 +63,8 @@ func TestFlowsBelow(t *testing.T) {
 		{"phone 200% setup", false, 288, 740, 218, 112, true},
 		{"phone 200% specimen", false, 372, 740, 218, 112, true},
 		{"stays below while wide enough to flicker", true, 160, 740, 218, 112, true},
-		{"returns when comfortably small", true, 120, 740, 218, 112, false},
+		{"stays below until closed even when smaller", true, 120, 740, 218, 112, true},
+		{"returns when toast closes", true, 0, 740, 218, 112, false},
 		{"no room left at all", false, 10, 100, 60, 50, true},
 	}
 	for _, tc := range cases {

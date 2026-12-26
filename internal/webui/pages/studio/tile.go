@@ -73,7 +73,7 @@ func Tiles(area studio.API, picture Picture) func(ctx context.Context, ids rx.Ge
 				one, has := all[id]
 				return one, has
 			}
-			title := kit.Fn(func(t *rx.Track) string { one, _ := shown(t); return one.Title })
+			title := kit.Fn(func(t *rx.Track) string { one, _ := shown(t); return shownTitle(ctx, one.Title) })
 			saysFn := func(t *rx.Track) *design.Sentence {
 				one, ok := shown(t)
 				if !ok {
@@ -103,10 +103,18 @@ func Tiles(area studio.API, picture Picture) func(ctx context.Context, ids rx.Ge
 	}
 }
 
+// shownTitle gives an untitled tile preview a non-empty heading and chart label.
+func shownTitle(ctx context.Context, title string) string {
+	if strings.TrimSpace(title) == "" {
+		return i18n.T(ctx, "web.studio.preview.untitled")
+	}
+	return title
+}
+
 // drawn is a tile on what the kernel says it shows. Only a saved tile has a way back to its form.
 func (s source) drawn(ctx context.Context, data *design.Data[studio.Shown], saved bool) look {
 	return look{
-		title: kit.Fn(design.Field(data, func(s studio.Shown) string { return s.Title })),
+		title: kit.Fn(design.Field(data, func(s studio.Shown) string { return shownTitle(ctx, s.Title) })),
 		says:  design.Field(data, func(s studio.Shown) *design.Sentence { return says(ctx, s) }),
 		empty: func(t *rx.Track) *widgets.EmptyOpts {
 			shown, ok := data.Get(t)
@@ -129,7 +137,7 @@ func (s source) drawn(ctx context.Context, data *design.Data[studio.Shown], save
 func (s source) still(ctx context.Context, shown studio.Shown) look {
 	s.area = nil
 	return look{
-		title: kit.Lit(shown.Title), says: rx.Const(says(ctx, shown)), empty: rx.Const(emptyText(ctx, shown, false)),
+		title: kit.Lit(shownTitle(ctx, shown.Title)), says: rx.Const(says(ctx, shown)), empty: rx.Const(emptyText(ctx, shown, false)),
 		body: func(ctx context.Context) h.Node { return s.evidence(ctx, shown) },
 	}
 }

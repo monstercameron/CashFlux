@@ -22,6 +22,7 @@ const Categories
 const Category
 const Changed
 const ChangedSince
+const CustomField
 const CustomPage
 const EarlierVersion
 const Empty
@@ -57,6 +58,7 @@ const FieldTags
 const FieldTarget
 const FieldTargetDay
 const FieldToAccount
+const Figure
 const File
 const Files
 const Fixed
@@ -67,6 +69,7 @@ const Household
 const Import
 const InUse
 const Member
+const Merchant
 const Mixed
 const Never
 const NotAllowed
@@ -85,6 +88,7 @@ const Reversal
 const Rule
 const Rules
 const Setting
+const Tile
 const ToDo
 const ToDos
 const TooOld

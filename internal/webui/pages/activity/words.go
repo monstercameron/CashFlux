@@ -103,6 +103,10 @@ func fieldLine(ctx context.Context, field activity.Field, action activity.Action
 		return i18n.T(ctx, "web.activity.set", name, now)
 	case action == activity.Removed:
 		return i18n.T(ctx, "web.activity.set", name, i18n.Str("value", valueText(ctx, field.Key, field.Before)))
+	case field.Before == nil && more > 0:
+		return i18n.T(ctx, "web.activity.setMore", name, now, i18n.Int("count", more))
+	case field.Before == nil:
+		return i18n.T(ctx, "web.activity.set", name, now)
 	case more > 0:
 		return i18n.T(ctx, "web.activity.wasMore", name, now, before, i18n.Int("count", more))
 	}
@@ -145,7 +149,7 @@ func fieldName(ctx context.Context, key activity.FieldKey) string {
 }
 
 // wordy are the details that hold a word of the kernel, such as "monthly".
-var wordy = map[activity.FieldKey]bool{activity.FieldPeriod: true, activity.FieldRepeats: true, activity.FieldPriority: true}
+var wordy = map[activity.FieldKey]bool{activity.FieldPeriod: true, activity.FieldRepeats: true, activity.FieldPriority: true, activity.FieldRole: true}
 
 func valueText(ctx context.Context, key activity.FieldKey, value any) string {
 	switch v := value.(type) {

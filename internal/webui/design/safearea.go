@@ -18,7 +18,7 @@ func safeAreaRules() []css.GlobalRule {
 		toasts    = `[data-toast-width]`
 		flowToast = toasts + `[data-flow="true"]`
 		dockPin   = `[data-dock][data-pinned="true"]`
-		barTitle  = `:root:has([data-rail][data-column="true"]) [data-page] > header > h1`
+		barTitle  = `:root:has([data-rail][data-column="true"]):not(:has([data-large-text="true"])) [data-page] > header > h1`
 	)
 	return []css.GlobalRule{
 		css.Global(css.LayerBase, ":root", css.Decls(

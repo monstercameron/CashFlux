@@ -283,6 +283,10 @@ const (
 	Member      Kind = "member"
 	Setting     Kind = "setting" // exchange rates too
 	CustomPage  Kind = "page"
+	Tile        Kind = "tile"
+	Figure      Kind = "figure"
+	Merchant    Kind = "merchant"
+	CustomField Kind = "field"
 	Other       Kind = "other"
 )
 

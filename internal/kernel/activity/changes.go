@@ -68,6 +68,20 @@ func (h *household) title(e entry) string {
 		return h.nameOf(main.table, main.id)
 	}
 	change := main.change
+	if change.Table == kernel.Molecules.Table() {
+		if before, after, err := h.sides(e, change); err == nil {
+			for _, side := range []contents{after, before} {
+				if side == nil {
+					continue
+				}
+				if raw, _ := side("title"); raw != nil {
+					if title, _ := read[string](raw); strings.TrimSpace(title) != "" {
+						return strings.TrimSpace(title)
+					}
+				}
+			}
+		}
+	}
 	if change.Table == settingsTable {
 		for _, field := range change.Fields {
 			if field.Key != "fxRates" {

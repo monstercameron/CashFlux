@@ -484,6 +484,12 @@
 		"web.activity.did.recurring.match": "Vinculado con un pago",
 		"web.activity.did.setup.loadSample": "Hogar de ejemplo cargado",
 		"web.activity.did.setup.startOwn": "Empezaste con tu propio hogar",
+		"web.activity.did.studio.addFigure": "Cifra añadida",
+		"web.activity.did.studio.addTile": "Recuadro añadido",
+		"web.activity.did.studio.editFigure": "Cifra cambiada",
+		"web.activity.did.studio.editTile": "Recuadro cambiado",
+		"web.activity.did.studio.removeFigure": "Cifra quitada",
+		"web.activity.did.studio.removeTile": "Recuadro quitado",
 		"web.activity.did.tasks.assign": "Pendiente traspasado",
 		"web.activity.did.tasks.complete": "Pendiente hecho",
 		"web.activity.did.tasks.prioritize": "Prioridad cambiada",
@@ -575,6 +581,7 @@
 		"web.activity.restore": "Puntos de restauración",
 		"web.activity.search": "Buscar por nombre",
 		"web.activity.set": "{field}: {value}",
+		"web.activity.setMore": "{field}: {value}, y {count} más",
 		"web.activity.source": "Cómo",
 		"web.activity.source.all": "De cualquier forma",
 		"web.activity.source.all.app": "Automático",
@@ -618,6 +625,7 @@
 		"web.activity.undone": "Deshecho por {name}",
 		"web.activity.undone.nobody": "Deshecho",
 		"web.activity.undone.you": "Deshecho por ti",
+		"web.activity.value.admin": "Puede editar",
 		"web.activity.value.biweekly": "cada 2 semanas",
 		"web.activity.value.daily": "cada día",
 		"web.activity.value.every-4-weeks": "cada 4 semanas",
@@ -625,9 +633,11 @@
 		"web.activity.value.low": "baja",
 		"web.activity.value.med": "media",
 		"web.activity.value.monthly": "cada mes",
+		"web.activity.value.owner": "Propietario",
 		"web.activity.value.quarterly": "cada 3 meses",
 		"web.activity.value.semimonthly": "dos veces al mes",
 		"web.activity.value.twice-a-year": "dos veces al año",
+		"web.activity.value.viewer": "Puede mirar",
 		"web.activity.value.weekly": "cada semana",
 		"web.activity.value.yearly": "cada año",
 		"web.activity.was": "{field}: {value}, antes {before}",
@@ -860,6 +870,7 @@
 		"web.allocate.rules.save": "Guardar cambios",
 		"web.allocate.rules.saved": "Cambios guardados",
 		"web.allocate.rules.split": "Cómo dividirlo",
+		"web.allocate.sep": ", ",
 		"web.allocate.share": "Repartir {amount}",
 		"web.allocate.share.both": "El dinero para metas se aparta al momento. Las transferencias las haces tú, y siguen en tu lista de aquí hasta entonces.",
 		"web.allocate.share.changed": "Algo cambió. Mira otra vez los importes.",
@@ -874,7 +885,6 @@
 		"web.allocate.split.each": "Un poco a cada uno",
 		"web.allocate.split.help": "Un poco a cada uno: cada destino recibe una parte, y el primero la mayor. Uno tras otro: cada uno recibe todo lo que admite antes que el siguiente. Tu próximo paso en Arreglar mis finanzas siempre se llena primero, si lo elegiste arriba.",
 		"web.allocate.split.order": "Uno tras otro",
-		"web.allocate.sep": ", ",
 		"web.allocate.title": "Repartir",
 		"web.allocate.wait": "Por transferir",
 		"web.allocate.wait.done": "Está hecha",
@@ -901,9 +911,9 @@
 		"web.artifacts.answer.closed": "Tienes {files}. Este navegador no deja que CashFlux los abra.",
 		"web.artifacts.answer.some": "{broken} no se pueden abrir en este dispositivo.",
 		"web.artifacts.attach": "Adjuntar",
-		"web.artifacts.attach.of": "Adjuntar: {name}",
 		"web.artifacts.attach.account": "Una cuenta",
 		"web.artifacts.attach.choice": "{name}, {amount}, {day}",
+		"web.artifacts.attach.of": "Adjuntar: {name}",
 		"web.artifacts.attach.save": "Adjuntar",
 		"web.artifacts.attach.title": "¿Para qué es {file}?",
 		"web.artifacts.attach.to": "Pertenece a",
@@ -2009,9 +2019,9 @@
 		"web.categories.tax.sum": "Este año hasta ahora",
 		"web.categories.tax.yes": "Sí",
 		"web.categories.title": "Categorías",
+		"web.categories.twin.action": "{action}: {name}",
 		"web.categories.twin.in": "«{name}» está dos veces en {parent}.",
 		"web.categories.twin.look": "Ver una",
-		"web.categories.twin.action": "{action}: {name}",
 		"web.categories.twin.merge": "Unirlas",
 		"web.categories.twin.top": "«{name}» está dos veces.",
 		"web.categories.uneven.in": "Un ingreso de {amount} de {payee} cuenta entero en «{category}»: a sus partes les faltan {gap}.",
@@ -2652,6 +2662,8 @@
 		"web.documents.check.end.on": "Saldo {day}",
 		"web.documents.check.enter": "Escribir los saldos del extracto",
 		"web.documents.check.from": "El saldo del archivo deja de cuadrar en la línea {line}.",
+		"web.documents.check.needEnd": "Escribe el saldo final con el que comparar.",
+		"web.documents.check.needStart": "Escribe el saldo inicial con el que comparar.",
 		"web.documents.check.none": "Este archivo no indica un saldo con el que comparar.",
 		"web.documents.check.over": "Sus líneas suman {amount} más que el extracto.",
 		"web.documents.check.save": "Comparar",
@@ -2986,9 +2998,9 @@
 		"web.duplicates.place": "{number} de {count}",
 		"web.duplicates.reopens": "La conciliación de {account} con tu extracto que cierra {day} cuenta estas anotaciones. Al unirlas se vuelve a abrir.",
 		"web.duplicates.reopens.do": "Ver extracto",
+		"web.duplicates.sep": ", ",
 		"web.duplicates.settled.do": "Seguir",
 		"web.duplicates.settled.text": "Las anotaciones se unieron, se conservaron por separado o cambiaron.",
-		"web.duplicates.sep": ", ",
 		"web.duplicates.settled.title": "Esto ya está resuelto",
 		"web.duplicates.shared.amount": "Misma cuenta e importe, el mismo día.",
 		"web.duplicates.shared.amount.days": "Misma cuenta e importe, {first} y {last}.",
@@ -3277,7 +3289,6 @@
 		"web.fixplan.goal.starter": "Fondo de emergencia",
 		"web.fixplan.have": "{cash} de {target}",
 		"web.fixplan.have.missing": "{cash} de {target} (sin {currencies})",
-		"web.fixplan.sep": ", ",
 		"web.fixplan.health": "Cómo vas",
 		"web.fixplan.how": "Cómo se calcula",
 		"web.fixplan.is.ask": "Pregunta",
@@ -3324,6 +3335,7 @@
 		"web.fixplan.say.open": "Retirarlo",
 		"web.fixplan.say.unsure": "No lo sé",
 		"web.fixplan.say.yes": "Sí",
+		"web.fixplan.sep": ", ",
 		"web.fixplan.short": "Falta por ahorrar",
 		"web.fixplan.step.ahead": "Ahorrar para gastos grandes a la vista",
 		"web.fixplan.step.cheap": "Pagar las deudas baratas",
@@ -3545,8 +3557,8 @@
 		"web.goals.idea.trip": "Viaje",
 		"web.goals.idea.wedding": "Boda",
 		"web.goals.locate": "Indicar dónde está",
-		"web.goals.locate.label": "Indicar dónde está para {goal}",
 		"web.goals.locate.done": "Guardado donde está el dinero",
+		"web.goals.locate.label": "Indicar dónde está para {goal}",
 		"web.goals.locate.save": "Guardar",
 		"web.goals.locate.text": "La meta conserva el mismo importe. En la cuenta deja de estar libre.",
 		"web.goals.locate.title": "¿Dónde está el dinero para {goal}?",
@@ -3698,14 +3710,14 @@
 		"web.goals.row.streak": "{count} seguidos",
 		"web.goals.row.toGo": "Faltan {amount}",
 		"web.goals.row.until": "Hasta {day}",
+		"web.goals.sep": ", ",
 		"web.goals.shared": "El hogar",
 		"web.goals.steps": "Pasos",
 		"web.goals.steps.all": "Verlos en Pendientes",
-		"web.goals.sep": ", ",
 		"web.goals.take": "Sacar",
-		"web.goals.take.label": "Sacar de {goal}",
 		"web.goals.take.done": "Sacado de {goal}",
 		"web.goals.take.from": "¿De qué cuenta?",
+		"web.goals.take.label": "Sacar de {goal}",
 		"web.goals.take.loose": "Sin cuenta asignada, {amount}",
 		"web.goals.take.option": "{account}, {amount} apartados",
 		"web.goals.take.title": "Sacar dinero de {goal}",
@@ -3756,7 +3768,6 @@
 		"web.health.add.limit": "Añadir límite",
 		"web.health.add.rate": "Añadir tipo de cambio",
 		"web.health.add.rate.for": "Añadir tipo de cambio para {part}",
-		"web.health.sep": ", ",
 		"web.health.answer.critical": "Tu salud financiera es de {score} sobre 100, y eso es muy bajo.",
 		"web.health.answer.excellent": "Tu salud financiera es de {score} sobre 100, y eso es excelente.",
 		"web.health.answer.excellent.gap": "Tu salud financiera es de {score} sobre 100: excelente, con una gran carencia.",
@@ -3950,6 +3961,7 @@
 		"web.health.score.past": "Los meses anteriores se calculan de nuevo a partir de tus anotaciones, con los presupuestos, límites y pagos de hoy.",
 		"web.health.score.private": "La puntuación es de todo el hogar y se calcula en este dispositivo. No es una puntuación de crédito.",
 		"web.health.score.says": "Seis cosas juntas suman 100 puntos. Lo que no se aplica a ti se excluye, y lo demás cuenta más.",
+		"web.health.sep": ", ",
 		"web.health.time.none": "El mes que viene podrás comparar.",
 		"web.health.time.now": "Ahora",
 		"web.health.time.same": "Igual que hace un mes.",
@@ -4625,6 +4637,7 @@
 		"web.investments.sell.split": "De ello, {long} por lo que tuviste más de un año y {short} por lo demás.",
 		"web.investments.sell.up": "Ganas {amount}.",
 		"web.investments.sell.which": "Cuáles",
+		"web.investments.sep": ", ",
 		"web.investments.show": "Mostrar",
 		"web.investments.show.accounts": "Cuentas",
 		"web.investments.show.all": "Todo",
@@ -4634,7 +4647,6 @@
 		"web.investments.show.people": "Personas",
 		"web.investments.show.which": "Elegir qué mostrar",
 		"web.investments.sold": "Vendido",
-		"web.investments.sep": ", ",
 		"web.investments.sold.reports": "Informes",
 		"web.investments.sum": "Cómo se compone",
 		"web.investments.sum.fees": "Comisiones cobradas",
@@ -4976,8 +4988,8 @@
 		"web.networth.answer.worse": "Debes {amount} más de lo que tienes. Son {change} peor que {day}.",
 		"web.networth.changed": "Qué cambió",
 		"web.networth.changed.evenedOut": "Lo que subió y lo que bajó se compensan.",
-		"web.networth.changed.moved": "De {before} a {now}",
 		"web.networth.changed.missing": "{title}. {missing}",
+		"web.networth.changed.moved": "De {before} a {now}",
 		"web.networth.changed.none": "No cambió nada.",
 		"web.networth.changed.part": "Qué cambió entre {from} y {to}",
 		"web.networth.changed.started": "Todavía no ha cambiado nada.",
@@ -5438,11 +5450,11 @@
 		"web.planning.touches.goals": "Si lo compras ahora, {day} al dinero para tus metas le faltarían {amount}.",
 		"web.planning.touches.keep": "Si lo compras ahora, {day} tendrías {amount} menos del importe que conservas.",
 		"web.planning.view": "Qué planificar",
-		"web.planning.viewOnly": "Puedes mirar aquí, pero no hacer este cambio.",
 		"web.planning.view.cash": "Efectivo",
 		"web.planning.view.purchase": "Compra",
 		"web.planning.view.retirement": "Jubilación",
 		"web.planning.view.year": "El año próximo",
+		"web.planning.viewOnly": "Puedes mirar aquí, pero no hacer este cambio.",
 		"web.planning.year.below": "A tu ritmo habitual, deberías más de lo que tienes desde {month}.",
 		"web.planning.year.down": "Son {change} menos que hoy, a tu ritmo habitual.",
 		"web.planning.year.end": "Tu patrimonio sería de unos {amount} en {month}.",
@@ -6037,8 +6049,8 @@
 		"web.reports.row.new": "Gastaste {amount} en esto {when}, y nada {than}.",
 		"web.reports.row.only": "Gastaste {amount} en esto {when}.",
 		"web.reports.row.same": "Gastaste {amount} en esto, más o menos lo mismo que {than}.",
-		"web.reports.sep": ", ",
 		"web.reports.saved": "Informe guardado",
+		"web.reports.sep": ", ",
 		"web.reports.sort": "Orden",
 		"web.reports.sort.change": "Lo que más cambió",
 		"web.reports.sort.size": "Las más grandes",
@@ -6107,8 +6119,6 @@
 		"web.reports.view.months": "Por mes",
 		"web.reports.view.table": "Tabla",
 		"web.reports.view.years": "Por año",
-		"web.reports.went": "Adónde fue",
-		"web.reports.wentout": "Salió",
 		"web.reports.weekday.short.0": "dom",
 		"web.reports.weekday.short.1": "lun",
 		"web.reports.weekday.short.2": "mar",
@@ -6116,6 +6126,8 @@
 		"web.reports.weekday.short.4": "jue",
 		"web.reports.weekday.short.5": "vie",
 		"web.reports.weekday.short.6": "sáb",
+		"web.reports.went": "Adónde fue",
+		"web.reports.wentout": "Salió",
 		"web.reports.when.day": "{from}",
 		"web.reports.when.days": "entre {from} y {to}",
 		"web.reports.when.in": "en {name}",
@@ -6272,9 +6284,9 @@
 		"web.rules.rule.in": "Dinero que entra",
 		"web.rules.rule.out": "Dinero que sale",
 		"web.rules.search": "Buscar reglas",
+		"web.rules.search.names": "Buscar nombres",
 		"web.rules.sentenceSep": ". ",
 		"web.rules.sep": ", ",
-		"web.rules.search.names": "Buscar nombres",
 		"web.rules.sources.hand": "Clasificados sin regla",
 		"web.rules.sources.open": "Sin regla ni categoría",
 		"web.rules.sources.show": "Abrir la regla",
@@ -6533,6 +6545,7 @@
 		"web.settings.backup.now": "Hacer una copia ahora",
 		"web.settings.backup.open": "Cualquiera que tenga el archivo puede leerlo",
 		"web.settings.backup.passphrase": "Frase de contraseña",
+		"web.settings.backup.passphrase.empty": "Escribe una frase de paso o desactiva la protección.",
 		"web.settings.backup.passphrase.help": "12 caracteres o más. Nadie puede recuperarla por ti.",
 		"web.settings.backup.protect": "Protegerla con una frase de contraseña",
 		"web.settings.backup.protect.help": "Sin ella, cualquiera que tenga el archivo puede leerlo.",
@@ -6881,6 +6894,7 @@
 		"web.settings.record.account": "Cuentas",
 		"web.settings.record.budget": "Presupuestos",
 		"web.settings.record.category": "Categorías",
+		"web.settings.record.cover": "Cobertura de facturas",
 		"web.settings.record.goal": "Metas",
 		"web.settings.record.member": "Personas",
 		"web.settings.record.task": "Pendientes",
@@ -7562,6 +7576,7 @@
 		"web.studio.press.bookDue": "Anotar lo que vence",
 		"web.studio.press.done": "Listo",
 		"web.studio.preview": "Vista previa",
+		"web.studio.preview.untitled": "Vista previa",
 		"web.studio.preview.wait": "Elige qué mostrar.",
 		"web.studio.ready.category": "Una categoría por mes",
 		"web.studio.ready.daily": "Queda para gastar cada día",
@@ -7599,6 +7614,7 @@
 		"web.studio.says.rose": "Sube {change} de {since} a {month}.",
 		"web.studio.says.same": "Lo mismo en {month} que en {since}, {value}.",
 		"web.studio.says.went": "De {from} en {since} a {to} en {month}.",
+		"web.studio.sep": ", ",
 		"web.studio.settings": "Ajustes",
 		"web.studio.side.both": "Dinero que entra y sale",
 		"web.studio.side.earned": "Ingresos",
@@ -7695,7 +7711,6 @@
 		"web.studio.time.month": "Este mes",
 		"web.studio.time.page": "Como en la página",
 		"web.studio.time.year": "Este año",
-		"web.studio.sep": ", ",
 		"web.studio.title": "Estudio",
 		"web.studio.use.figure": "Una cifra",
 		"web.studio.use.page": "La primera frase de una página",
@@ -8376,6 +8391,14 @@
 			"one": "Evento añadido",
 			"other": "Eventos añadidos"
 		},
+		"web.activity.added.field": {
+			"one": "Campo añadido",
+			"other": "Campos añadidos"
+		},
+		"web.activity.added.figure": {
+			"one": "Cifra añadida",
+			"other": "Cifras añadidas"
+		},
 		"web.activity.added.file": {
 			"one": "Archivo añadido",
 			"other": "Archivos añadidos"
@@ -8387,6 +8410,10 @@
 		"web.activity.added.member": {
 			"one": "Persona añadida",
 			"other": "Personas añadidas"
+		},
+		"web.activity.added.merchant": {
+			"one": "Nombre de comercio añadido",
+			"other": "Nombres de comercio añadidos"
 		},
 		"web.activity.added.other": {
 			"one": "Algo añadido",
@@ -8403,6 +8430,10 @@
 		"web.activity.added.setting": {
 			"one": "Ajuste añadido",
 			"other": "Ajustes añadidos"
+		},
+		"web.activity.added.tile": {
+			"one": "Recuadro añadido",
+			"other": "Recuadros añadidos"
 		},
 		"web.activity.added.todo": {
 			"one": "Pendiente añadido",
@@ -8452,6 +8483,10 @@
 			"one": "Cambio devuelto",
 			"other": "{count} cambios devueltos"
 		},
+		"web.activity.back.effect.removed": {
+			"one": "{name} se restaurará.",
+			"other": "{name} se restaurarán."
+		},
 		"web.activity.changed.account": {
 			"one": "Cuenta cambiada",
 			"other": "Cuentas cambiadas"
@@ -8472,6 +8507,14 @@
 			"one": "Evento cambiado",
 			"other": "Eventos cambiados"
 		},
+		"web.activity.changed.field": {
+			"one": "Campo cambiado",
+			"other": "Campos cambiados"
+		},
+		"web.activity.changed.figure": {
+			"one": "Cifra cambiada",
+			"other": "Cifras cambiadas"
+		},
 		"web.activity.changed.file": {
 			"one": "Archivo cambiado",
 			"other": "Archivos cambiados"
@@ -8483,6 +8526,10 @@
 		"web.activity.changed.member": {
 			"one": "Persona cambiada",
 			"other": "Personas cambiadas"
+		},
+		"web.activity.changed.merchant": {
+			"one": "Nombre de comercio cambiado",
+			"other": "Nombres de comercio cambiados"
 		},
 		"web.activity.changed.other": {
 			"one": "Algo cambiado",
@@ -8499,6 +8546,10 @@
 		"web.activity.changed.setting": {
 			"one": "Ajuste cambiado",
 			"other": "Ajustes cambiados"
+		},
+		"web.activity.changed.tile": {
+			"one": "Recuadro cambiado",
+			"other": "Recuadros cambiados"
 		},
 		"web.activity.changed.todo": {
 			"one": "Pendiente cambiado",
@@ -8548,6 +8599,14 @@
 			"one": "Evento quitado",
 			"other": "Eventos quitados"
 		},
+		"web.activity.removed.field": {
+			"one": "Campo quitado",
+			"other": "Campos quitados"
+		},
+		"web.activity.removed.figure": {
+			"one": "Cifra quitada",
+			"other": "Cifras quitadas"
+		},
 		"web.activity.removed.file": {
 			"one": "Archivo quitado",
 			"other": "Archivos quitados"
@@ -8559,6 +8618,10 @@
 		"web.activity.removed.member": {
 			"one": "Persona quitada",
 			"other": "Personas quitadas"
+		},
+		"web.activity.removed.merchant": {
+			"one": "Nombre de comercio quitado",
+			"other": "Nombres de comercio quitados"
 		},
 		"web.activity.removed.other": {
 			"one": "Algo quitado",
@@ -8575,6 +8638,10 @@
 		"web.activity.removed.setting": {
 			"one": "Ajuste quitado",
 			"other": "Ajustes quitados"
+		},
+		"web.activity.removed.tile": {
+			"one": "Recuadro quitado",
+			"other": "Recuadros quitados"
 		},
 		"web.activity.removed.todo": {
 			"one": "Pendiente quitado",
@@ -9473,6 +9540,10 @@
 			"one": "{done} de {count} meta está hecha.",
 			"other": "{done} de {count} metas están hechas."
 		},
+		"web.goals.log.months": {
+			"one": "{done} del último mes tuvo lo necesario",
+			"other": "{done} de los últimos {count} tuvieron lo necesario"
+		},
 		"web.goals.money.goals": {
 			"one": "{count} meta",
 			"other": "{count} metas"
@@ -9508,10 +9579,6 @@
 		"web.goals.row.steps.day": {
 			"one": "{done} de {count} paso para {day}",
 			"other": "{done} de {count} pasos para {day}"
-		},
-		"web.goals.log.months": {
-			"one": "{done} del último mes tuvo lo necesario",
-			"other": "{done} de los últimos {count} tuvieron lo necesario"
 		},
 		"web.goals.steps.open": {
 			"one": "{count} pendiente abierto",

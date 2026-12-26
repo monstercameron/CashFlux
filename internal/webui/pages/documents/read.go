@@ -299,7 +299,13 @@ func (r *review) check(ctx context.Context) h.Node {
 
 func checkText(ctx context.Context, check *documents.Check) string {
 	switch {
-	case check == nil || check.Off == nil:
+	case check == nil:
+		return i18n.T(ctx, "web.documents.check.none")
+	case check.Off == nil && check.Start != nil && check.End == nil:
+		return i18n.T(ctx, "web.documents.check.needEnd")
+	case check.Off == nil && check.End != nil && check.Start == nil:
+		return i18n.T(ctx, "web.documents.check.needStart")
+	case check.Off == nil:
 		return i18n.T(ctx, "web.documents.check.none")
 	case check.Off.IsZero():
 		return i18n.T(ctx, "web.documents.review.adds")

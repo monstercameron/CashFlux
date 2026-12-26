@@ -80,6 +80,9 @@ var holders = map[string]holder{
 			return b.RecurringCover.Custom
 		},
 		func(b domain.Budget, v map[string]any) domain.Budget {
+			if b.RecurringCover == nil {
+				return b
+			}
 			cover := *b.RecurringCover
 			cover.Custom = v
 			b.RecurringCover = &cover

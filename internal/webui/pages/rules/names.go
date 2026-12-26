@@ -30,20 +30,27 @@ func (p *page) merchants(ctx context.Context, names rx.Getter[rules.Names]) h.No
 	}})
 }
 
+type nameListKey struct {
+	state   found
+	canEdit bool
+}
+
 func (p *page) nameList(names rx.Getter[rules.Names]) h.Node {
-	return h.Key(func(t *rx.Track) found {
-		switch now := names(t); {
+	return h.Key(func(t *rx.Track) nameListKey {
+		now := names(t)
+		key := nameListKey{state: something, canEdit: now.CanEdit}
+		switch {
 		case now.Count == 0:
-			return nothingYet
+			key.state = nothingYet
 		case now.Matching == 0:
-			return noMatch
+			key.state = noMatch
 		}
-		return something
-	}, func(ctx context.Context, now found) h.Node {
-		switch now {
+		return key
+	}, func(ctx context.Context, now nameListKey) h.Node {
+		switch now.state {
 		case nothingYet:
 			o := widgets.EmptyOpts{HeadingLevel: 2, Title: kit.Msg("web.rules.names.emptyTitle"), Text: kit.Msg("web.rules.names.emptyText")}
-			if names(rx.Untracked()).CanEdit {
+			if now.canEdit {
 				o.Actions = []widgets.Action{p.addName(kit.Primary)}
 			}
 			return design.EmptyState(ctx, o)

@@ -166,7 +166,9 @@ func (p *page) menuRow(ctx context.Context, now settings.Appearance) design.Row 
 	}
 	row := design.Row{ID: menuDrawer, Title: i18n.T(ctx, "web.settings.menu"), Detail: counted(ctx, "menu.hidden", hidden)}
 	if now.CanEdit {
-		row.Actions = []widgets.Action{button("menu-change", "web.settings.change", p.open(menuDrawer))}
+		action := button("menu-change", "web.settings.change", p.open(menuDrawer))
+		row.Actions = []widgets.Action{action}
+		row.ActionLabels = []kit.Text{actionOf(ctx, action.Label, row.Title)}
 	}
 	return row
 }

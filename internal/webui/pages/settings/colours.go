@@ -179,14 +179,18 @@ func (p *page) coloursRow(ctx context.Context, now settings.Appearance) design.R
 		return row
 	}
 	if now.Look.Own != nil {
-		row.Actions = append(row.Actions, button("colours-ours", "web.settings.colours.back", func() {
+		back := button("colours-ours", "web.settings.colours.back", func() {
 			p.do(kit.Msg("web.settings.colours.saved"), func(ctx context.Context) (kernel.Receipt, error) {
 				look := now.Look
 				look.Own = nil
 				return p.area.SetLook(ctx, look)
 			})
-		}))
+		})
+		row.Actions = append(row.Actions, back)
+		row.ActionLabels = append(row.ActionLabels, actionOf(ctx, back.Label, row.Title))
 	}
-	row.Actions = append(row.Actions, button("colours-change", "web.settings.change", p.open(coloursDrawer)))
+	change := button("colours-change", "web.settings.change", p.open(coloursDrawer))
+	row.Actions = append(row.Actions, change)
+	row.ActionLabels = append(row.ActionLabels, actionOf(ctx, change.Label, row.Title))
 	return row
 }

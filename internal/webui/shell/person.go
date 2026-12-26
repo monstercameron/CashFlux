@@ -201,7 +201,7 @@ func (p *person) drawer(ctx context.Context) h.Node {
 				Body: func(context.Context) h.Node {
 					return h.Key(p.shown.Get, func(ctx context.Context, what choosing) h.Node {
 						if what.asked != "" {
-							return p.pin(ctx, find(p.data.Peek(), what.asked))
+							return h.Div(design.StartInForm(ctx), p.pin(ctx, find(p.data.Peek(), what.asked)))
 						}
 						return p.people(ctx)
 					})

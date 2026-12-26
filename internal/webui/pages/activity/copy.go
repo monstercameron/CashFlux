@@ -111,6 +111,7 @@ var copyPage = i18n.Catalog{
 		"web.activity.strip.count":         {One: "{count} change", Other: "{count} changes"},
 		"web.activity.matches":             {One: "Show {count} change", Other: "Show {count} changes"},
 		"web.activity.undo.effect.removed": {One: "{name} will be removed.", Other: "{name} will be removed."},
+		"web.activity.back.effect.removed": {One: "{name} will be put back.", Other: "{name} will be put back."},
 		"web.activity.undo.effect.added":   {One: "{name} will be back.", Other: "{name} will be back."},
 		"web.activity.undo.effect.changed": {One: "{name} goes back to how it was.", Other: "{name} go back to how they were."},
 		"web.activity.undo.also":           {One: "{count} later change depends on it and will be undone too.", Other: "{count} later changes depend on it and will be undone too."},
