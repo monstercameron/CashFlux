@@ -295,10 +295,18 @@ func (f Form) ApplyPayee(d *Draft, filled Payee, name string) Payee {
 		f.SetDirection(d, known.ComesIn)
 	}
 	if d.CategoryID == filled.CategoryID || d.CategoryID == "" {
-		d.CategoryID = known.CategoryID
+		if known.CategoryID != "" && f.fitsDirection(known.CategoryID, d.ComesIn) {
+			d.CategoryID = known.CategoryID
+		} else if d.CategoryID == filled.CategoryID {
+			d.CategoryID = ""
+		}
 	}
 	if d.AccountID == filled.AccountID && known.AccountID != "" {
 		d.AccountID = known.AccountID
 	}
 	return Payee{CategoryID: d.CategoryID, AccountID: d.AccountID, ComesIn: d.ComesIn}
+}
+
+func (f Form) fitsDirection(categoryID string, comesIn bool) bool {
+	return slices.ContainsFunc(f.Categories(comesIn), func(c Choice) bool { return c.ID == categoryID })
 }

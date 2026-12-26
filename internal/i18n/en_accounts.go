@@ -9,6 +9,7 @@ var accountsProblemKeys = Catalog{
 	"accounts.problem.groupName":        "Give the group a name.",
 	"accounts.problem.institutionName":  "Give the institution a name.",
 	"accounts.problem.institutionColor": "Pick the colour again. It has to be a hex value such as #7c83ff.",
+	"accounts.problem.institutionSite":  "Enter a website address such as beaconbank.example or https://beaconbank.example.",
 	"accounts.problem.missing":          "Fill this in.",
 	"accounts.problem.unusable":         "Check this value. It cannot be used as it is.",
 	"accounts.problem.range":            "Use a number from %d to %d.",

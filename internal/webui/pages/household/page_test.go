@@ -328,3 +328,54 @@ func TestViewerBlockedFromFormDrawers(t *testing.T) {
 		}
 	}
 }
+
+func TestViewerBlockedFromOtherPINDrawer(t *testing.T) {
+	s := open(t, &noPIN{API: page.Example()}, "/household?pin=marcus")
+	s.WaitFor("viewer notice", has(s, "You can look here, but not make this change."))
+	if len(s.QueryAll(`[role="dialog"] button[type="submit"]`)) > 0 {
+		t.Error("viewer saw a submit button on owner's PIN drawer")
+	}
+}
+
+type noPIN struct{ household.API }
+
+func (n *noPIN) Open(ctx context.Context, id string) (household.Details, error) {
+	d, err := n.API.Open(ctx, id)
+	if d.Person != nil {
+		d.Person.CanSetPIN = false
+	}
+	return d, err
+}
+
+func TestClearPINBlankShowsMissingAndSuccessDismissesToast(t *testing.T) {
+	s := open(t, &pinStub{API: page.Example()}, "/household?pin=priya")
+	s.WaitFor("PIN form", has(s, "Remove PIN"))
+	s.Press("button", "Remove PIN")
+	s.WaitFor("missing PIN message", has(s, "Enter the current PIN."))
+	s.Fill("Present PIN", "0000")
+	s.Press("button", "Remove PIN")
+	s.WaitFor("wrong PIN toast", has(s, "This is not the right PIN."))
+	s.Fill("Present PIN", "4711")
+	s.Press("button", "Remove PIN")
+	s.WaitFor("cleared toast", has(s, "PIN removed"))
+	s.WaitFor("wrong PIN toast dismissed", hasNot(s, "This is not the right PIN."))
+}
+
+type pinStub struct{ household.API }
+
+func (p *pinStub) Open(ctx context.Context, id string) (household.Details, error) {
+	d, err := p.API.Open(ctx, id)
+	if d.Person != nil {
+		d.Person.HasPIN, d.Person.AsksPIN, d.Person.CanSetPIN = true, true, true
+	}
+	return d, err
+}
+
+func (p *pinStub) ClearPIN(_ context.Context, _, present string) error {
+	if present != "4711" {
+		var problems kernel.Problems
+		problems.Add("present", household.ProblemPINWrong)
+		return problems.Err()
+	}
+	return nil
+}

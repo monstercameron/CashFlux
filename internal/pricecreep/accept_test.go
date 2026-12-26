@@ -76,12 +76,20 @@ func TestTask(t *testing.T) {
 	if Watches(task) != "bill" || Watches(domain.Task{}) != "" {
 		t.Errorf("task is about %q", Watches(task))
 	}
-	copy := i18n.DefaultBundle()
-	if got := copy.T(i18n.English, task.Title, "Internet"); got != "Review the price of Internet" {
-		t.Errorf("title = %q", got)
+	if task.Title != "Review the price of Internet" {
+		t.Errorf("title = %q", task.Title)
 	}
-	if got := copy.T(i18n.English, task.Notes, "Internet"); got == task.Notes {
-		t.Error("the note has no wording")
+	if task.Notes == "" || task.Notes == "pricecreep.taskNotes" {
+		t.Errorf("notes = %q", task.Notes)
+	}
+	copy := i18n.DefaultBundle()
+	titleKey, _ := task.Custom["titleKey"].(string)
+	if got := copy.T(i18n.English, titleKey, "Internet"); got != "Review the price of Internet" {
+		t.Errorf("titleKey = %q", got)
+	}
+	notesKey, _ := task.Custom["notesKey"].(string)
+	if got := copy.T(i18n.English, notesKey, "Internet"); got == notesKey {
+		t.Error("the note key has no wording")
 	}
 	if cheap := Task("t", domain.Recurring{}, money.New(10, "USD")); cheap.Resolve.MatchToleranceMinor != 1 {
 		t.Errorf("tolerance = %d", cheap.Resolve.MatchToleranceMinor)

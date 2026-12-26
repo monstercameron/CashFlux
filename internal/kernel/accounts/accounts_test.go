@@ -418,6 +418,17 @@ func TestInstitutions(t *testing.T) {
 	bank.Name, bank.Color = " ", "red; background: url(x)"
 	_, err = api.EditInstitution(t.Context(), bank.InstitutionEdit)
 	wantProblems(t, err, accounts.ProblemInstitutionName, accounts.ProblemInstitutionColor)
+	for _, bad := range []string{"not a site", "javascript:alert(1)", "data:text/html,hi"} {
+		badDraft := accounts.InstitutionDraft{ID: "bad-url", Name: "Bad", SupportURL: bad}
+		_, err = api.AddInstitution(t.Context(), badDraft)
+		wantProblems(t, err, accounts.ProblemInstitutionSite)
+	}
+	for i, good := range []string{"beaconbank.example", "https://beaconbank.example"} {
+		goodDraft := accounts.InstitutionDraft{ID: "good-url-" + string(rune('a'+i)), Name: "Good", SupportURL: good}
+		if _, err = api.AddInstitution(t.Context(), goodDraft); err != nil {
+			t.Errorf("valid website %q rejected: %v", good, err)
+		}
+	}
 	bank.Name, bank.Color = "Big bank", ""
 	if _, err := api.EditInstitution(t.Context(), bank.InstitutionEdit); err != nil {
 		t.Fatal(err)

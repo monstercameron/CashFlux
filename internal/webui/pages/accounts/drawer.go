@@ -177,7 +177,10 @@ func (p *page) shown(ctx context.Context, open record) h.Node {
 
 func (p *page) ifCanEdit(ctx context.Context, canEdit bool, draw func() h.Node) h.Node {
 	if !canEdit {
-		return design.Gone(ctx, p.close)
+		return design.EmptyState(ctx, widgets.EmptyOpts{
+			Compact: true, HeadingLevel: 3, Title: design.WhyViewOnly(ctx),
+			Actions: []widgets.Action{{ID: "close", Label: kit.Msg("web.gone.close"), Variant: kit.Secondary, OnClick: p.close}},
+		})
 	}
 	return draw()
 }

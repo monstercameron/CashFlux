@@ -66,7 +66,7 @@ func Select(tasks []domain.Task, f Filter) []domain.Task {
 		if f.HideDone && t.Status == domain.StatusDone || f.Priority.Valid() && t.Priority != f.Priority {
 			continue
 		}
-		if q != "" && !strings.Contains(strings.ToLower(t.Title), q) && !strings.Contains(strings.ToLower(t.Notes), q) {
+		if q != "" && !matchesSearch(t, q) {
 			continue
 		}
 		linked := t.RelatedID != "" && t.RelatedType != "" && t.RelatedType != domain.RelatedNone
@@ -94,6 +94,24 @@ func Select(tasks []domain.Task, f Filter) []domain.Task {
 		out = append(out, t)
 	}
 	return out
+}
+
+// matchesSearch reports whether a task's title, notes, or localized title/notes
+// arguments match the lower-cased search query q.
+func matchesSearch(t domain.Task, q string) bool {
+	if strings.Contains(strings.ToLower(t.Title), q) || strings.Contains(strings.ToLower(t.Notes), q) {
+		return true
+	}
+	for _, key := range []string{"titleArgs", "notesArgs"} {
+		if args, ok := t.Custom[key].([]any); ok {
+			for _, arg := range args {
+				if s, ok := arg.(string); ok && strings.Contains(strings.ToLower(s), q) {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }
 
 // ByDueDay buckets dated tasks by their own calendar date, ordering each day by

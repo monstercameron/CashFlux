@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/auditlog"
+	"github.com/monstercameron/CashFlux/internal/i18n"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 )
 
@@ -68,6 +69,15 @@ func (h *household) title(e entry) string {
 		return h.nameOf(main.table, main.id)
 	}
 	change := main.change
+	if change.Table == kernel.Tasks.Table() {
+		if before, after, err := h.sides(e, change); err == nil {
+			for _, side := range []contents{after, before} {
+				if title := taskTitle(side, change.Name); title != "" {
+					return title
+				}
+			}
+		}
+	}
 	if change.Table == kernel.Molecules.Table() {
 		if before, after, err := h.sides(e, change); err == nil {
 			for _, side := range []contents{after, before} {
@@ -105,6 +115,31 @@ func (h *household) title(e entry) string {
 		}
 	}
 	return change.Name
+}
+
+// taskTitle resolves custom.titleKey and custom.titleArgs when a stored task title is a raw copy key.
+func taskTitle(side contents, name string) string {
+	if side == nil {
+		return ""
+	}
+	raw, _ := side("custom")
+	if raw == nil {
+		return ""
+	}
+	var custom map[string]any
+	if json.Unmarshal(raw, &custom) != nil {
+		return ""
+	}
+	key, _ := custom["titleKey"].(string)
+	if key == "" || (name != "" && name != key) {
+		return ""
+	}
+	args, _ := custom["titleArgs"].([]any)
+	resolved := i18n.Source(key, args...)
+	if resolved == key {
+		return ""
+	}
+	return resolved
 }
 
 // tileTitle reads spec.title from a stored placement record.

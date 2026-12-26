@@ -11,6 +11,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/categorytree"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/i18n"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -66,10 +67,13 @@ func Watches(task domain.Task) string {
 }
 
 // Task returns the task to cancel or downgrade an item that became more expensive. It is done by
-// itself when the old price, give or take 2%, is charged again. Title and note are copy keys.
+// itself when the old price, give or take 2%, is charged again. Custom holds the copy keys for
+// localized display while Title and Notes hold the English text for logs, search and summaries.
 func Task(id string, item domain.Recurring, old money.Money) domain.Task {
 	return domain.Task{
-		ID: id, Title: "pricecreep.taskTitle", Notes: "pricecreep.taskNotes",
+		ID:     id,
+		Title:  i18n.Source("pricecreep.taskTitle", item.Label),
+		Notes:  i18n.Source("pricecreep.taskNotes", item.Label),
 		Status: domain.StatusOpen, Priority: domain.PriorityMedium, Source: domain.SourceNudge,
 		Custom: map[string]any{
 			watchedKey: item.ID,

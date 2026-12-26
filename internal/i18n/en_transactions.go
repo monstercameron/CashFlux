@@ -22,7 +22,7 @@ var transactionsProblemKeys = Catalog{
 	"transactions.problem.splitLines":       "A split needs at least two parts.",
 	"transactions.problem.splitRest":        "Leave only one part empty. It gets the rest.",
 	"transactions.problem.splitShort":       "The parts do not add up yet. %s is missing.",
-	"transactions.problem.splitOver":        "The parts are %s more than the whole.",
+	"transactions.problem.splitOver":        "The parts are %s more than the payment.",
 	"transactions.problem.splitZero":        "Every part needs an amount of more than zero.",
 	"transactions.problem.splitBalance":     "A transfer or a balance correction cannot be split.",
 	"transactions.problem.pairSame":         "Both sides are in the same account. Choose another account.",

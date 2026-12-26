@@ -324,7 +324,7 @@ func TestViewersCannotOpenMutationDrawers(t *testing.T) {
 			app, api := household(t, checking(), sapphire())
 			app.Identity.Become(domain.RoleViewer)
 			s := open(t, app, api, "/accounts"+address)
-			s.WaitFor("gone notice", has(s, "This no longer exists"))
+			s.WaitFor("viewer notice", has(s, "You can look at this page, but not change it."))
 			if len(s.QueryAll(`[role="dialog"] button[type="submit"]`)) > 0 {
 				t.Errorf("viewer sees submit button on %s", address)
 			}

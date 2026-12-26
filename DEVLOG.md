@@ -1,3 +1,10 @@
+## 2026-12-26 — Round 2 Pass R2-D: Transactions refund speed, future bill dues, review stability, pricecreep titles, Accounts & Household fixes
+
+Fixed all 9 Squad 1 Round 2 defects across Transactions, Bills/Dues, Pricecreep/To-do/Activity, Accounts, and Household:
+- **Performance & money/schedule correctness (`R2-S1-H1`, `R2-S1-H2`):** Replaced `O(N^2)` `txnlinks.RemainingRefundable` loop in `kernel/transactions/offer.go` with single-pass `O(N + L)` `refundIndex()`, eliminating the ~9s freeze when linking incoming payments; stopped `kernelread/dues/book.go` from fabricating `"Paid"` rows on future pre-`NextDue` bill occurrences when no payment/mark exists.
+- **Review, refunds & price to-dos (`R2-S1-M1`, `R2-S1-L1`, `R2-S1-M3`, `R2-S1-L8`, `R2-S1-M4`, `R2-S1-L7`):** Stabilized review ordering (`placeOrder`) and auto-advanced open review drawers on background auto-filing; checked direction compatibility in `ApplyPayee` and `asLastTime`, and marked Edit Category `Required`; populated readable `i18n.Source` titles in `pricecreep.Task` alongside `Custom["titleKey"]` + `taskview` arg search + `kernel/activity` legacy copy-key resolution; aligned `transactions.problem.splitOver` copy.
+- **Accounts & Household (`R2-S1-L2`, `R2-S1-L3`, `R2-S1-L5`, `R2-S1-L6`):** Switched Accounts viewer mutation drawers to `WhyViewOnly`; gated Household PIN drawers on `CanSetPIN`, dismissed stale `"failed"` toasts on PIN success, and required non-empty current PIN before clearing; validated bank websites via `institution.NormalizeURL` (`ProblemInstitutionSite` in `docs/adr/kernel-api/accounts.txt`).
+
 ## 2026-12-26 — Round 2 Pass R2-C: Spanish routine alerts, Activity tile/role/figure fixes, Studio defaults & legacy test cleanup
 
 Fixed all 7 Squad 4 Round 2 follow-ups and legacy test cleanups:

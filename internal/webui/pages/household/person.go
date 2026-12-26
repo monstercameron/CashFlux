@@ -4,6 +4,7 @@ package household
 
 import (
 	"context"
+	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -102,6 +103,7 @@ func (p *page) pinForm(ctx context.Context, person household.PersonDetails) h.No
 	toasts := design.Use(ctx).Toasts
 	done := func(err error, key string) (kernel.Receipt, error) {
 		if err == nil {
+			toasts.Dismiss("failed")
 			toasts.Show(widgets.Toast{ID: "pin", Tone: widgets.ToneSuccess, Text: kit.Msg(key)})
 		}
 		return kernel.Receipt{}, err
@@ -117,10 +119,23 @@ func (p *page) pinForm(ctx context.Context, person household.PersonDetails) h.No
 		},
 	}
 	if person.HasPIN {
-		o.RemoveLabel = kit.Msg("web.household.pin.clear")
-		o.Remove = func(ctx context.Context) (kernel.Receipt, error) {
-			return done(p.area.ClearPIN(ctx, person.ID, model.Peek().present), "web.household.pin.cleared")
-		}
+		command := design.NewCommand(ctx)
+		o.Actions = []widgets.Action{{
+			ID: "clear-pin", Label: kit.Msg("web.household.pin.clear"),
+			OnClick: func() {
+				present := model.Peek().present
+				if person.AsksPIN && strings.TrimSpace(present) == "" {
+					toasts.Show(widgets.Toast{ID: "failed", Tone: widgets.ToneDanger, Text: kit.Msg("web.household.pin.presentMissing"), Duration: -1})
+					return
+				}
+				command.Run(design.RunOpts{
+					Do: func(ctx context.Context) (kernel.Receipt, error) {
+						return done(p.area.ClearPIN(ctx, person.ID, present), "web.household.pin.cleared")
+					},
+					Then: func(kernel.Receipt) { p.close() },
+				})
+			},
+		}}
 	}
 	return design.Editor(ctx, o)
 }

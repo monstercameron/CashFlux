@@ -276,8 +276,6 @@ func (b Book) state(bill bills.Bill, item domain.Recurring, p domain.Payment) (S
 		return stateOf(behind), nil
 	}
 	switch {
-	case item.ID != "" && p.Scheduled.Before(item.NextDue) && !p.Day.Before(b.Today):
-		return Settled, nil // Somebody dealt with it early, and the schedule moved on.
 	case !p.Day.Before(b.Today):
 		return Open, nil
 	case item.ID == "" || item.Autopay || p.Scheduled.Before(item.NextDue):
@@ -309,6 +307,15 @@ func (b Book) Between(from, to time.Time) ([]Due, error) {
 			payments = append(payments, item.MovedOut(from, to)...)
 		}
 		for _, p := range payments {
+			if p.Scheduled.Before(item.NextDue) && !p.Day.Before(b.Today) {
+				state, err := b.state(bills.Bill{}, item, p)
+				if err != nil {
+					return nil, err
+				}
+				if state != Settled && state != Skipped {
+					continue
+				}
+			}
 			if item.Amount.IsNegative() {
 				all = append(all, bills.Bill{AccountID: bills.RecurringBill(item.ID), Name: item.Label, Amount: item.Amount.Abs(), DueDate: p.Day, Scheduled: movedFrom(p), Autopay: item.Autopay})
 				continue
@@ -452,6 +459,9 @@ func (b Book) Incomes(to time.Time) ([]Due, error) {
 			continue
 		}
 		for _, p := range item.Payments(b.Today, to) {
+			if p.Scheduled.Before(item.NextDue) {
+				continue
+			}
 			state, err := b.state(bills.Bill{}, item, p)
 			if err != nil {
 				return nil, err

@@ -7,6 +7,7 @@ package institution
 
 import (
 	"errors"
+	"net/url"
 	"sort"
 	"strings"
 
@@ -18,6 +19,47 @@ const DefaultSwatchColor = "#7c83ff"
 
 // ErrInvalidColor reports a colour that is not a plain #rgb or #rrggbb value.
 var ErrInvalidColor = errors.New("institution: colour must be #rgb or #rrggbb")
+
+// ErrInvalidURL reports a website address that is not an http or https host.
+var ErrInvalidURL = errors.New("institution: website must be an http or https address")
+
+// NormalizeURL validates a bank website address and returns it trimmed. A blank
+// value stays blank. People may omit the scheme (e.g. "beaconbank.example"), so
+// validation checks with "https://" prepended when no "://" is present. Only
+// http and https URLs with a dotted hostname or localhost are accepted.
+func NormalizeURL(raw string) (string, error) {
+	s := strings.TrimSpace(raw)
+	if s == "" {
+		return "", nil
+	}
+	if strings.ContainsAny(s, " \t\r\n") {
+		return "", ErrInvalidURL
+	}
+	probe := s
+	if !strings.Contains(s, "://") {
+		if idx := strings.IndexByte(s, ':'); idx >= 0 {
+			if slash := strings.IndexByte(s, '/'); slash < 0 || idx < slash {
+				rest := s[idx+1:]
+				if slash >= 0 {
+					rest = s[idx+1 : slash]
+				}
+				if rest == "" || strings.ContainsFunc(rest, func(r rune) bool { return r < '0' || r > '9' }) {
+					return "", ErrInvalidURL
+				}
+			}
+		}
+		probe = "https://" + s
+	}
+	u, err := url.Parse(probe)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") {
+		return "", ErrInvalidURL
+	}
+	host := strings.ToLower(u.Hostname())
+	if host == "" || (!strings.Contains(host, ".") && host != "localhost") || strings.HasPrefix(host, ".") || strings.HasSuffix(host, ".") {
+		return "", ErrInvalidURL
+	}
+	return s, nil
+}
 
 // IsHexColor reports whether s is a #rgb or #rrggbb colour.
 func IsHexColor(s string) bool {

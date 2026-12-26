@@ -55,6 +55,7 @@ const ProblemHandleTaken
 const ProblemHasTransactions
 const ProblemInstitutionColor
 const ProblemInstitutionName
+const ProblemInstitutionSite
 const ProblemKindFixed
 const ProblemMissing
 const ProblemNegative

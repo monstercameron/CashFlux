@@ -140,3 +140,22 @@ func TestMoleculeUsesDistinctFormulaNameField(t *testing.T) {
 		t.Errorf("FieldFormulaName = %v, want %q", keys[activity.FieldFormulaName], "monthly_surplus")
 	}
 }
+
+func TestTaskTitleResolvesLegacyCopyKey(t *testing.T) {
+	f := newFixture(t)
+	id := write(f, "recurring.questionPrice", kernel.Tasks, domain.Task{
+		ID:    "t-legacy",
+		Title: "pricecreep.taskTitle",
+		Custom: map[string]any{
+			"titleKey":  "pricecreep.taskTitle",
+			"titleArgs": []any{"Netflix"},
+		},
+	})
+	got, err := f.area.Change(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Change.Name != "Review the price of Netflix" {
+		t.Errorf("Change.Name = %q, want %q", got.Change.Name, "Review the price of Netflix")
+	}
+}

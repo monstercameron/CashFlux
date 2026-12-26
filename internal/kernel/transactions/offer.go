@@ -5,6 +5,7 @@ package transactions
 import (
 	"cmp"
 	"context"
+	"math"
 	"slices"
 	"strings"
 
@@ -126,20 +127,22 @@ func (o offer) bills() ([]LinkChoice, error) {
 
 // refunds returns purchases for money back, and money back for a purchase.
 func (o offer) refunds() []LinkChoice {
-	if o.b.isRefund(o.t.ID) {
+	refundedByOrig, refundIDs := o.b.refundIndex()
+	if refundIDs[o.t.ID] {
 		return nil
 	}
+	myShop := o.b.shop(o.t)
 	var out []LinkChoice
 	for _, other := range o.b.newest() {
 		purchase, refund := other, o.t
 		if o.t.Amount.IsNegative() {
 			purchase, refund = o.t, other
 		}
-		if !o.b.canRefund(purchase, refund) {
+		if !o.b.canRefundWith(purchase, refund, refundedByOrig, refundIDs) {
 			continue
 		}
 		apart := daysBetween(purchase.Date, refund.Date)
-		likely := o.b.shop(other) == o.b.shop(o.t) && o.b.shop(o.t) != "" && apart <= txnlinks.RefundWindowDays
+		likely := myShop != "" && o.b.shop(other) == myShop && apart <= txnlinks.RefundWindowDays
 		amount := other.Amount
 		if name := o.b.payee(other); o.wants(likely, name, &amount) {
 			out = append(out, LinkChoice{RecordID: other.ID, Name: name, Day: dateutil.CalendarDayUTC(other.Date), Amount: &amount, Likely: likely})
@@ -148,16 +151,48 @@ func (o offer) refunds() []LinkChoice {
 	return out
 }
 
-// canRefund reports whether money can have come back for a purchase: on the same day or later, in the
-// same currency, and not more than is left of the purchase.
-func (b *books) canRefund(purchase, refund domain.Transaction) bool {
+// refundIndex precomputes how much of each original purchase has already been refunded and which
+// transaction IDs are already linked as refunds, in a single O(N + L) pass.
+func (b *books) refundIndex() (refundedByOrig map[string]int64, refundIDs map[string]bool) {
+	byID := make(map[string]domain.Transaction, len(b.all))
+	for _, t := range b.all {
+		byID[t.ID] = t
+	}
+	refundedByOrig = make(map[string]int64)
+	refundIDs = make(map[string]bool)
+	for _, l := range b.links {
+		if l.Kind != domain.TxnLinkRefundPair || len(l.TxnIDs) < 2 {
+			continue
+		}
+		if len(l.TxnIDs) == 2 {
+			refundIDs[l.TxnIDs[1]] = true
+		}
+		orig, ok1 := byID[l.TxnIDs[0]]
+		ref, ok2 := byID[l.TxnIDs[1]]
+		if !ok1 || !ok2 || !strings.EqualFold(strings.TrimSpace(orig.Amount.Currency), strings.TrimSpace(ref.Amount.Currency)) {
+			continue
+		}
+		refundedByOrig[orig.ID] += txnlinks.RefundNet(l, orig, ref).Amount
+	}
+	return refundedByOrig, refundIDs
+}
+
+// canRefundWith reports whether money can have come back for a purchase using precomputed refund maps:
+// on the same day or later, in the same currency, and not more than is left of the purchase.
+func (b *books) canRefundWith(purchase, refund domain.Transaction, refundedByOrig map[string]int64, refundIDs map[string]bool) bool {
 	if !purchase.IsExpense() || !refund.IsIncome() || purchase.IsBalanceCheckpoint() || refund.IsBalanceCheckpoint() ||
-		purchase.Amount.Currency != refund.Amount.Currency || b.isRefund(refund.ID) ||
+		purchase.Amount.Currency != refund.Amount.Currency || refundIDs[refund.ID] ||
 		dateutil.CalendarDayUTC(refund.Date).Before(dateutil.CalendarDayUTC(purchase.Date)) {
 		return false
 	}
-	_, left := txnlinks.RemainingRefundable(purchase, b.all, b.links)
-	return refund.Amount.Amount <= left
+	origAmt := purchase.Amount.Amount
+	if origAmt == math.MinInt64 {
+		origAmt = math.MaxInt64
+	} else if origAmt < 0 {
+		origAmt = -origAmt
+	}
+	refunded := min(refundedByOrig[purchase.ID], origAmt)
+	return refund.Amount.Amount <= origAmt-refunded
 }
 
 // debts returns the debts a payment may be for. Likely are those that this payee was linked to before

@@ -57,14 +57,7 @@ func (b *books) place(out *Filing, id string, view View) error {
 	if err != nil {
 		return err
 	}
-	var order []string
-	for _, tier := range tiers {
-		for _, p := range piles[tier] {
-			for _, h := range p.hits {
-				order = append(order, h.ID)
-			}
-		}
-	}
+	order := b.placeOrder(piles)
 	out.Of = len(order)
 	at := slices.Index(order, id)
 	if at >= 0 {
@@ -75,6 +68,8 @@ func (b *books) place(out *Filing, id string, view View) error {
 		case len(order) > 1:
 			out.NextID = order[0]
 		}
+	} else if len(order) > 0 {
+		out.NextID = order[0]
 	}
 	return nil
 }

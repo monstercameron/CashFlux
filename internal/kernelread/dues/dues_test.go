@@ -512,3 +512,29 @@ func TestEnteredFutureParity(t *testing.T) {
 		}
 	}
 }
+
+func TestFutureBillHasNoFakePaidRows(t *testing.T) {
+	f := home(t)
+	monthly := item("far-mo", usd(-2100), domain.CadenceMonthly, time.Date(2027, time.April, 15, 0, 0, 0, 0, time.UTC), "chk")
+	yearly := item("far-yr", usd(-9900), domain.CadenceYearly, time.Date(2028, time.February, 29, 0, 0, 0, 0, time.UTC), "chk")
+	kerneltest.Seed(t, f, kernel.Recurring, monthly, yearly)
+
+	got := with(t, f, func(b dues.Book) ([]dues.Due, error) {
+		return b.Between(day(3, 18), time.Date(2028, time.March, 15, 0, 0, 0, 0, time.UTC))
+	})
+	for _, d := range got {
+		if d.State == dues.Settled {
+			t.Errorf("unexpected fake settled row: %+v", d)
+		}
+	}
+	// An occurrence explicitly marked paid early still appears as Settled.
+	paid, err := bills.MarkPaid("", bills.RecurringBill("far-mo"), time.Date(2027, time.March, 15, 0, 0, 0, 0, time.UTC), day(3, 18))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.Store.Write(t, "appkv", bills.PaidKey, paid)
+	got = with(t, f, func(b dues.Book) ([]dues.Due, error) {
+		return b.Between(time.Date(2027, time.March, 1, 0, 0, 0, 0, time.UTC), time.Date(2027, time.April, 30, 0, 0, 0, 0, time.UTC))
+	})
+	same(t, "marked early", got, "03-15 The far-mo settled -2100", "04-15 The far-mo open -2100")
+}

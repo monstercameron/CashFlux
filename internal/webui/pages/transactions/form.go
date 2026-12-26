@@ -197,7 +197,7 @@ func (p *ledger) filingFields(ctx context.Context, m *validate.TypedForm[entry],
 			}, design.Free),
 	}
 	if !open.Split {
-		fields = append(fields, design.PickInput(m, widgets.Field{Name: "category", Label: kit.Msg("web.transactions.form.category"), Help: asLastTime(ctx, m, open, existing)},
+		fields = append(fields, design.PickInput(m, widgets.Field{Name: "category", Label: kit.Msg("web.transactions.form.category"), Required: existing, Help: asLastTime(ctx, m, open, existing)},
 			func(e entry) string { return e.CategoryID }, func(e *entry, v string) { e.CategoryID = v },
 			func(_ context.Context, e entry) ([]kit.Option, error) {
 				return optionsOf(open.Categories(e.ComesIn)), nil
@@ -217,7 +217,7 @@ func (p *ledger) filingFields(ctx context.Context, m *validate.TypedForm[entry],
 func asLastTime(ctx context.Context, m *validate.TypedForm[entry], open transactions.Form, existing bool) kit.Text {
 	return kit.Fn(func(t *rx.Track) string {
 		now := m.Value(t)
-		if known, ok := open.MatchPayee(now.Payee); !existing && ok && known.CategoryID != "" && known.CategoryID == now.CategoryID {
+		if known, ok := open.MatchPayee(now.Payee); !existing && ok && known.CategoryID != "" && known.CategoryID == now.CategoryID && known.ComesIn == now.ComesIn {
 			return i18n.T(ctx, "web.transactions.form.filled", i18n.Str("payee", now.Payee))
 		}
 		return ""

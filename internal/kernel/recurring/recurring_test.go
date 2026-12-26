@@ -389,9 +389,12 @@ func TestQuestionPrice(t *testing.T) {
 		t.Fatal(err)
 	}
 	task := kerneltest.All(t, f, kernel.Tasks)[0]
-	if task.Title != "pricecreep.taskTitle" || task.Resolve == nil || task.Resolve.MatchAmountMinor != 2000 ||
+	if task.Title != "Review the price of Gym" || task.Resolve == nil || task.Resolve.MatchAmountMinor != 2000 ||
 		task.Resolve.MatchToleranceMinor != 40 || task.Resolve.MatchPayee != "Gym" || task.Resolve.MatchCurrency != "USD" {
 		t.Errorf("task = %+v", task)
+	}
+	if task.Custom["titleKey"] != "pricecreep.taskTitle" {
+		t.Errorf("titleKey = %v, want pricecreep.taskTitle", task.Custom["titleKey"])
 	}
 	_, err := api.QuestionPrice(t.Context(), PriceQuestion{TaskID: "u", ID: "gym", OldPrice: usd(-1)})
 	refused(t, err, ProblemAmount)

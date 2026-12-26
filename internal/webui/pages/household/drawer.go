@@ -194,6 +194,8 @@ func (p *page) drawn(ctx context.Context, loaded record) h.Node {
 		return p.payForm(ctx, *loaded.debt)
 	case loaded.leaving != nil:
 		return p.following(ctx, loaded, p.leaving)
+	case at.verb == pinVerb && loaded.Person != nil && !loaded.Person.CanSetPIN:
+		return design.Notice(ctx, widgets.AlertOpts{Tone: widgets.ToneInfo, Text: kit.Msg("web.household.viewer")})
 	case at.verb == pinVerb && loaded.Person != nil:
 		return p.pinForm(ctx, *loaded.Person)
 	}

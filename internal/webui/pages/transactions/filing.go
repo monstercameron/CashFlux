@@ -28,7 +28,7 @@ type filing struct {
 // categorizing files one transaction, and with it the others of its payee. In a review it goes on
 // with the next one.
 func (p *ledger) categorizing(ctx context.Context, open transactions.Filing) h.Node {
-	saved, ruleID := false, kernel.NewID()
+	saved, moved, ruleID := false, false, kernel.NewID()
 	openNow := func(t *rx.Track) transactions.Filing {
 		if loaded, ok := p.opened.Get(t); ok && loaded.panel.verb == fileVerb && loaded.panel.id == open.ID && loaded.err == nil {
 			return loaded.filing
@@ -42,6 +42,21 @@ func (p *ledger) categorizing(ctx context.Context, open transactions.Filing) h.N
 		}
 		p.close()
 	}
+	if open.Place > 0 {
+		rx.WatchSync(ctx, func(t *rx.Track) {
+			if saved || moved {
+				return
+			}
+			if loaded, ok := p.opened.Get(t); ok && loaded.panel.verb == fileVerb && loaded.panel.id == open.ID && loaded.err == nil && loaded.filing.Place == 0 {
+				moved = true
+				if loaded.filing.NextID != "" {
+					p.open(panel{fileVerb, loaded.filing.NextID})
+				} else {
+					p.close()
+				}
+			}
+		})
+	}
 	start := filing{categoryID: open.CategoryID, same: open.Place > 0 && len(open.Same) > 0}
 	if start.categoryID == "" && open.Suggested != nil {
 		start.categoryID = open.Suggested.CategoryID
@@ -49,7 +64,9 @@ func (p *ledger) categorizing(ctx context.Context, open transactions.Filing) h.N
 	skip := func(id, done string, do func(context.Context, []transactions.Ref) (kernel.Receipt, error)) widgets.Action {
 		return widgets.Action{ID: id, Label: kit.Msg("web.transactions.file." + id), OnClick: func() {
 			p.do.Run(design.RunOpts{
-				Do:   func(ctx context.Context) (kernel.Receipt, error) { return do(ctx, []transactions.Ref{open.Ref}) },
+				Do: func(ctx context.Context) (kernel.Receipt, error) {
+					return do(ctx, []transactions.Ref{openNow(rx.Untracked()).Ref})
+				},
 				Done: kit.Msg(done), Then: func(kernel.Receipt) { saved = true; next() },
 			})
 		}}
@@ -70,9 +87,10 @@ func (p *ledger) categorizing(ctx context.Context, open transactions.Filing) h.N
 		Fields: categorizeFields(ctx, open), Initial: start, Close: next, Equal: func(a, b filing) bool { return a == b },
 		SaveLabel: kit.Msg("web.transactions.file.save"), Saved: kit.Msg("web.transactions.did.filed"),
 		Save: func(ctx context.Context, f filing) (kernel.Receipt, error) {
-			choice := transactions.Categorized{Transactions: []transactions.Ref{open.Ref}, CategoryID: f.categoryID}
+			cur := openNow(rx.Untracked())
+			choice := transactions.Categorized{Transactions: []transactions.Ref{cur.Ref}, CategoryID: f.categoryID}
 			if f.same {
-				choice.Transactions = append(choice.Transactions, open.Same...)
+				choice.Transactions = append(choice.Transactions, cur.Same...)
 			}
 			if f.always {
 				choice.RuleID = ruleID

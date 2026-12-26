@@ -63,6 +63,24 @@ func (b *books) piles(view View) (map[TierKind][]*pile, error) {
 	return out, nil
 }
 
+// placeOrder orders waiting transactions deterministically by tier, payee, and pile id so
+// stepping through "One at a time" does not reshuffle when one pile shrinks.
+func (b *books) placeOrder(piles map[TierKind][]*pile) []string {
+	var order []string
+	for _, kind := range tiers {
+		sorted := slices.Clone(piles[kind])
+		slices.SortStableFunc(sorted, func(x, y *pile) int {
+			return cmp.Or(strings.Compare(strings.ToLower(x.payee), strings.ToLower(y.payee)), strings.Compare(x.id, y.id))
+		})
+		for _, p := range sorted {
+			for _, h := range p.hits {
+				order = append(order, h.ID)
+			}
+		}
+	}
+	return order
+}
+
 // pileOf says what a transaction waits together with. One without a name waits alone, and
 // so does what is broken, because each is put right by itself.
 func (b *books) pileOf(tier TierKind, t domain.Transaction) (pile, error) {
@@ -141,6 +159,9 @@ func (b *books) review(view View, canEdit bool) (Review, error) {
 	if view.Limit > 0 {
 		out.Skipped = skipped(view.Skip, view.Limit, len(flat))
 		flat = flat[out.Skipped:min(out.Skipped+view.Limit, len(flat))]
+	}
+	if order := b.placeOrder(piles); len(order) > 0 {
+		out.FirstID = order[0]
 	}
 	out.Rows = flat
 	return out, nil

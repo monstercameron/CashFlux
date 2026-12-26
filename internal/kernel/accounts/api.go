@@ -222,6 +222,7 @@ const (
 	ProblemGroupName        = "accounts.problem.groupName"
 	ProblemInstitutionName  = "accounts.problem.institutionName"
 	ProblemInstitutionColor = "accounts.problem.institutionColor"
+	ProblemInstitutionSite  = "accounts.problem.institutionSite"
 
 	// What can be wrong with a field of the account form. ProblemRange has the lowest and the
 	// highest value as arguments, ProblemShares the total, ProblemHandleTaken the other account

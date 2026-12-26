@@ -154,6 +154,20 @@ func TestLayoutsAgree(t *testing.T) {
 	}
 }
 
+func TestSearchMatchesPricecreepTitleArgs(t *testing.T) {
+	_, api := household(t,
+		task("legacy", func(t *domain.Task) {
+			t.Title = "pricecreep.taskTitle"
+			t.Custom = map[string]any{"titleKey": "pricecreep.taskTitle", "titleArgs": []any{"Netflix"}}
+		}),
+		task("plain", func(t *domain.Task) { t.Title = "Review the price of Spotify" }),
+	)
+	got := show(t, api, tasks.View{Search: "netflix"})
+	if len(got.Rows) != 1 || got.Rows[0].ID != "legacy" {
+		t.Fatalf("search netflix returned %+v, want [legacy]", got.Rows)
+	}
+}
+
 func TestStanding(t *testing.T) {
 	f := kerneltest.New(t)
 	api := tasks.New(f.Kernel)

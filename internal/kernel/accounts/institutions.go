@@ -112,7 +112,11 @@ func (d InstitutionDraft) fill(entry *domain.Institution) error {
 	}
 	entry.Color = color
 	entry.SupportPhone = strings.TrimSpace(d.SupportPhone)
-	entry.SupportURL = strings.TrimSpace(d.SupportURL)
+	site, err := institution.NormalizeURL(d.SupportURL)
+	if err != nil {
+		problems.Add("support-url", ProblemInstitutionSite)
+	}
+	entry.SupportURL = site
 	entry.Note = strings.TrimSpace(d.Note)
 	return problems.Err()
 }

@@ -59,3 +59,19 @@ func (w withRule) Transaction(ctx context.Context, id string) (transactions.Deta
 	}
 	return d, err
 }
+
+func TestAddFormNoHiddenAsLastTimeAndEditCategoryRequired(t *testing.T) {
+	s := open(t, page.Example(), "/transactions?open=new")
+	s.WaitFor("form open", has(s, "Category"))
+	s.Press("radio", "Came in")
+	s.Fill("From whom", "Corner Market")
+	s.WaitFor("no wrong as-last-time hint", func() bool {
+		return !strings.Contains(s.Text(), "As last time at Corner Market")
+	})
+
+	edit := open(t, page.Example(), "/transactions?edit=foods")
+	edit.WaitFor("edit form open", has(edit, "Category"))
+	if req, _ := edit.Field("Category").Attr("aria-required"); req != "true" {
+		t.Errorf("edit Category aria-required = %q, want true", req)
+	}
+}

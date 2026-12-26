@@ -4308,6 +4308,7 @@
 		"web.household.pin.cleared": "PIN quitado",
 		"web.household.pin.new": "PIN nuevo",
 		"web.household.pin.old": "PIN actual",
+		"web.household.pin.presentMissing": "Introduce el PIN actual.",
 		"web.household.pin.save": "Guardar PIN",
 		"web.household.pin.saved": "PIN puesto",
 		"web.household.pin.set": "Poner un PIN",
