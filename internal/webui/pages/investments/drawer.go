@@ -189,7 +189,10 @@ func isMutation(at panel) bool {
 
 func (p *page) panel(ctx context.Context, r record) h.Node {
 	if isMutation(r.panel) && !p.data.Peek().CanEdit {
-		return design.Gone(ctx, func() { p.leave(panel{}) })
+		return design.EmptyState(ctx, widgets.EmptyOpts{
+			Compact: true, HeadingLevel: 3, Title: design.WhyViewOnly(ctx),
+			Actions: []widgets.Action{{ID: "close", Label: kit.Msg("web.gone.close"), Variant: kit.Secondary, OnClick: func() { p.leave(panel{}) }}},
+		})
 	}
 	switch {
 	case errors.Is(r.err, kernel.ErrNotFound):

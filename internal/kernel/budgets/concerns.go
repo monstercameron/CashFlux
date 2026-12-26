@@ -127,9 +127,9 @@ func (p picture) budgetConcerns(r kernel.Reader, about map[ConcernKind][]Concern
 	if len(over) == 1 {
 		line, kind := over[0], IsOver
 		switch {
-		case line.Day == 0:
+		case page.Phase == Past && line.Day == 0:
 			kind = EndedOver
-		case line.DaysLeft == 0:
+		case page.Phase == Current && line.DaysLeft == 0:
 			kind = EndsOver
 		}
 		about[kind] = []Concern{{BudgetID: line.ID, Budget: line.Name, Amount: line.By, DaysLeft: line.DaysLeft, Day: line.To}}

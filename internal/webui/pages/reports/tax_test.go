@@ -67,11 +67,15 @@ func TestTaxesOfOtherYears(t *testing.T) {
 	sees(t, open(t, taxed{tax: tax}, "/reports?view=tax&open=taxes"), "This no longer exists")
 
 	tax.Deductible, tax.CanEdit = total(5000, "CHF"), false
-	tax.Sales = &reports.Sales{LongGain: usd(0), ShortGain: usd(0), Unknown: 1, LeftOut: []reports.LeftOut{
-		{ID: "free", Name: "Free shares", Day: on(2, 20), Why: reports.CostUnknown}, {ID: "euros", Name: "Old euro fund", Day: on(1, 9), Why: reports.CurrencyUnclear},
-	}}
+	tax.Sales = &reports.Sales{
+		LongGain: usd(0), ShortGain: usd(5000), Unknown: 1,
+		Short: []reports.Sale{{ID: "u1", Name: "Unknown lot", Day: on(12, 26), Gain: usd(5000), Undated: true}},
+		LeftOut: []reports.LeftOut{
+			{ID: "free", Name: "Free shares", Day: on(2, 20), Why: reports.CostUnknown}, {ID: "euros", Name: "Old euro fund", Day: on(1, 9), Why: reports.CurrencyUnclear},
+		},
+	}
 	s = open(t, taxed{tax: tax}, "/reports?view=tax")
-	sees(t, s, "You can deduct $50 in 2026.", "amounts in CHF", "Not in the sums", "Free shares", "Cost not known", "Old euro fund", "Currency not known")
+	sees(t, s, "You can deduct $50 in 2026.", "amounts in CHF", "Bought on an unknown day", "Not in the sums", "Free shares", "Cost not known", "Old euro fund", "Currency not known")
 	if got, _ := s.Find("link", "Old euro fund").Attr("href"); got != "/investments?open=euros" {
 		t.Errorf("the sale leads to %q", got)
 	}

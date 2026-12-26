@@ -11,7 +11,7 @@ var allocationKernelKeys = Catalog{
 	"allocation.problem.free":    "“%s” only has %s that is free. The rest is set aside, waits to be transferred or is needed for bills.",
 	"allocation.problem.fixed":   "The amounts you chose come to more than there is, or more than a place can take.",
 	"allocation.problem.nothing": "No place can take any of this.",
-	"allocation.problem.weights": "Give at least one weight a number from 0 to 10.",
+	"allocation.problem.weights": "Choose at least one thing to count.",
 	"allocation.problem.points":  "Enter points from 0 to 100 for every kind of place.",
 	"allocation.problem.most":    "Enter a limit above zero in your main currency.",
 	"allocation.problem.mix":     "Choose one of the listed ways to share money out.",

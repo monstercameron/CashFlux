@@ -136,6 +136,12 @@ func TestAPriceThatChangedMeanwhile(t *testing.T) {
 	}
 }
 
+func TestPricesFutureDateShowsLiveError(t *testing.T) {
+	s := at(t, "/investments?open=prices")
+	s.Field("Prices of").Input("2026-12-29")
+	sees(t, s, "Enter today or an earlier date.")
+}
+
 func TestTheIndex(t *testing.T) {
 	s := at(t, "/investments?open=index")
 	s.Fill("Name of the index", "World")

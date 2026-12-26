@@ -233,6 +233,9 @@ func TestViewer(t *testing.T) {
 	for _, address := range []string{"/goals?open=japan", "/goals?edit=japan", "/goals?aside=japan", "/goals?take=japan", "/goals?locate=japan", "/goals?pause=japan"} {
 		s := open(t, address, looks)
 		s.drawerSays("Japan trip has $3,200 of $5,000.")
+		if title := strings.TrimSpace(s.QueryAll(`[role="dialog"] h2`)[0].Text()); title != "Japan trip" {
+			t.Errorf("%s shows drawer title %q to viewer, want %q", address, title, "Japan trip")
+		}
 		for _, button := range s.QueryAll(`[role="dialog"] button`) {
 			if slices.Contains([]string{"Edit", "Pause", "Say where it is", "Use this amount", "Take back"}, strings.TrimSpace(button.Text())) {
 				t.Errorf("%s offers %q to somebody who may only look", address, button.Text())

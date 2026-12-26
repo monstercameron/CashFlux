@@ -53,7 +53,7 @@ func (p *plan) closing(ctx context.Context) h.Node {
 				overSection.Action = nil
 			}
 			return design.Record(ctx, design.RecordOpts{
-				Answer: func(t *rx.Track) []design.Sentence { return ended(open(t).closing) },
+				Answer: func(t *rx.Track) []design.Sentence { now := open(t); return ended(now.closing, now.leftover) },
 				Sections: []design.Section{
 					overSection,
 					leftSection,
@@ -64,7 +64,7 @@ func (p *plan) closing(ctx context.Context) h.Node {
 		})
 	}
 	return design.Record(ctx, design.RecordOpts{
-		Answer: func(t *rx.Track) []design.Sentence { return ended(open(t).closing) },
+		Answer: func(t *rx.Track) []design.Sentence { now := open(t); return ended(now.closing, now.leftover) },
 		Sections: []design.Section{
 			overSection,
 			leftSection,
@@ -74,7 +74,7 @@ func (p *plan) closing(ctx context.Context) h.Node {
 	})
 }
 
-func ended(c budgets.Closing) []design.Sentence {
+func ended(c budgets.Closing, l budgets.Leftover) []design.Sentence {
 	month := design.Word("month", design.Month(c.Month))
 	var out []design.Sentence
 	if c.Income.Amount.IsPositive() && complete(c.Income, c.Received) {
@@ -85,7 +85,7 @@ func ended(c budgets.Closing) []design.Sentence {
 	if len(c.Over) > 0 {
 		toDecide++
 	}
-	if c.Left.Amount.IsPositive() && c.Ended {
+	if c.Left.Amount.IsPositive() && c.Ended && !l.CarriedAsPool && l.Month.Equal(c.Month) && l.Due && l.Amount.IsPositive() {
 		toDecide++
 	}
 	if len(c.Raises) > 0 {
@@ -150,6 +150,22 @@ func (p *plan) closeLeft(ctx context.Context, open rx.Getter[record]) h.Node {
 	decides := func(t *rx.Track) bool {
 		now := open(t)
 		return now.closing.Ended && !now.leftover.CarriedAsPool && now.leftover.Month.Equal(now.closing.Month)
+	}
+	text = func(t *rx.Track) string {
+		now := open(t)
+		out := i18n.T(ctx, "web.budgets.close.leftText", i18n.Str("amount", design.AmountText(now.closing.Left.Amount)))
+		if !now.closing.Left.Complete() {
+			out += " " + i18n.T(ctx, "web.budgets.answer.partial", i18n.Str("currencies", joinWords(ctx, now.closing.Left.Missing)))
+		}
+		switch {
+		case now.leftover.CarriedAsPool:
+			return out + " " + i18n.T(ctx, "web.budgets.close.pool")
+		case !now.closing.Ended:
+			return out + " " + i18n.T(ctx, "web.budgets.close.wait", i18n.Str("month", design.Month(now.closing.Month)))
+		case decides(t) && now.leftover.Amount.Amount < now.closing.Left.Amount.Amount:
+			return out + " " + i18n.T(ctx, "web.budgets.close.leftMonthly")
+		}
+		return out
 	}
 	return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapSM, Items: []func(context.Context) h.Node{
 		func(context.Context) h.Node { return h.P(h.Text(text)) },

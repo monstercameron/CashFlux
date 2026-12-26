@@ -428,6 +428,8 @@ type Sale struct {
 ID, Namestring
 Daytime.Time
 Gainmoney.Money
+// Undated says that part or all of the short-term gain came from shares without a purchase day.
+Undatedbool
 }
 type SaleGap string
 type Sales struct {

@@ -38,7 +38,15 @@ type pricing struct {
 func (p *page) prices(ctx context.Context, all investments.Prices, holdingID string) h.Node {
 	initial := all.Today.Format(time.DateOnly)
 	r := &pricing{page: p, day: rx.New(initial), dayRaw: rx.New(initial), dayErr: rx.NewEqual(kit.Text{}, nil), do: design.NewCommand(ctx)}
-	rx.WatchSync(ctx, func(t *rx.Track) { r.dayRaw.Get(t); r.day.Get(t); r.dayErr.Set(kit.Text{}) })
+	rx.WatchSync(ctx, func(t *rx.Track) {
+		raw := strings.TrimSpace(r.dayRaw.Get(t))
+		r.day.Get(t)
+		if day, err := time.Parse(time.DateOnly, raw); err == nil && !all.Today.IsZero() && day.After(all.Today) {
+			r.dayErr.Set(kit.Msg("web.investments.prices.day.future"))
+			return
+		}
+		r.dayErr.Set(kit.Text{})
+	})
 	for _, quote := range all.Rows {
 		if holdingID != "" && !slices.Contains(quote.HoldingIDs, holdingID) {
 			continue

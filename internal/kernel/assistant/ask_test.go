@@ -105,10 +105,15 @@ func TestRenameMaxLength(t *testing.T) {
 	h := household(t)
 	h.put(t, "c", "q", "what did we spend")
 	conv := must(h.Conversation(t.Context(), "c"))(t)
+	if _, err := h.Rename(t.Context(), Title{ConversationID: "c", Title: "   ", Stamp: conv.Stamp}); err == nil {
+		t.Fatal("expected empty title to be refused")
+	} else if p := refused(t, err, ProblemTitle); p.Field != "title" {
+		t.Errorf("got %+v", p)
+	}
 	tooLong := strings.Repeat("a", maxTitleRunes+1)
 	if _, err := h.Rename(t.Context(), Title{ConversationID: "c", Title: tooLong, Stamp: conv.Stamp}); err == nil {
 		t.Fatal("expected long title to be refused")
-	} else if p := refused(t, err, ProblemTitle); p.Field != "title" {
+	} else if p := refused(t, err, ProblemTitleLong); p.Field != "title" {
 		t.Errorf("got %+v", p)
 	}
 	exact := strings.Repeat("é", maxTitleRunes)

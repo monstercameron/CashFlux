@@ -200,6 +200,10 @@ func (v *mover) fields(ctx context.Context, m *validate.TypedForm[move], sources
 	fromDay := v.asked.day
 	if !v.every() && !v.line.From.IsZero() {
 		fromDay = v.line.From
+	} else if v.every() {
+		if start := v.plan.data.Peek().From; !start.IsZero() {
+			fromDay = start
+		}
 	}
 	how[0].Label = kit.Msg("web.budgets.move.once", i18n.Str("from", design.Day(ctx, fromDay, v.plan.kernel.Today())))
 	return append(out, design.ChoiceInput(m, label("for"), func(d move) string { return d.For }, func(d *move, s string) { d.For = s }, how))
@@ -380,11 +384,33 @@ func (v *mover) save(ctx context.Context, d move) (kernel.Receipt, error) {
 	if !known {
 		var err error
 		if offer, err = v.offer(ctx, d); err != nil {
-			return kernel.Receipt{}, err
+			return kernel.Receipt{}, sourceFieldError(err)
 		}
 	}
 	if len(offer.Moves) == 0 {
 		return kernel.Receipt{}, &kernel.InvalidError{Problems: []kernel.Problem{{Field: "from", Code: budgets.ProblemSource}}}
 	}
-	return v.plan.area.Cover(ctx, budgets.Cover{Day: v.asked.day, Moves: offer.Moves, ForGood: d.For == always})
+	receipt, err := v.plan.area.Cover(ctx, budgets.Cover{Day: v.asked.day, Moves: offer.Moves, ForGood: d.For == always})
+	return receipt, sourceFieldError(err)
+}
+
+// sourceFieldError attaches ProblemFromNext to the "source" control so widgets.Form clears it as
+// soon as the user switches Source away from Next month.
+func sourceFieldError(err error) error {
+	invalid, ok := err.(*kernel.InvalidError)
+	if !ok {
+		return err
+	}
+	changed := false
+	problems := slices.Clone(invalid.Problems)
+	for i := range problems {
+		if problems[i].Code == budgets.ProblemFromNext && problems[i].Field == "" {
+			problems[i].Field = "source"
+			changed = true
+		}
+	}
+	if !changed {
+		return err
+	}
+	return &kernel.InvalidError{Problems: problems}
 }

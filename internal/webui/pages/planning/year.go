@@ -170,7 +170,8 @@ func (p *planner) trim(ctx context.Context, year rx.Getter[planning.Year]) h.Nod
 			return []widgets.FormField[trim]{design.AmountInput(model, widgets.Field{Name: "less", Label: kit.Msg("web.planning.year.less")},
 				func(v trim) *money.Money { return v.Less }, func(v *trim, less *money.Money) { v.Less = less }, func(trim) string { return first.Now.Amount.Currency })}
 		},
-		Tried: func(v trim) { p.try(viewYear, map[string]string{amountKey: decimal(v.Less)}) },
+		Tried:    func(v trim) { p.try(viewYear, map[string]string{amountKey: decimal(v.Less)}) },
+		OnUnread: func() { p.try(viewYear, map[string]string{amountKey: ""}) },
 	}
 	if first.CanEdit {
 		o.Link = &widgets.Action{ID: "keep", Label: kit.Msg("web.planning.year.save"), OnClick: func() { p.show(map[string]string{design.OpenKey: design.OpenNew}) }}

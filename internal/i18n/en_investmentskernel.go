@@ -31,6 +31,7 @@ var investmentsKernelKeys = Catalog{
 	// %s = percent.
 	"investments.problem.targets":         "The targets add up to %s%%. They have to make 100%%.",
 	"investments.problem.index":           "Paste at least two lines with a date and a value.",
+	"investments.problem.indexDuplicate":  "Each date can only appear once.",
 	"investments.problem.unclear":         "First say in which currency the amounts of this account were entered.",
 	"investments.problem.unknownCurrency": "CashFlux does not know this currency.",
 	// %s = currency code.

@@ -55,6 +55,12 @@ func TestATrial(t *testing.T) {
 	same(t, "nothing", got.Stops[0].Ends, map[string]time.Time{"second": on(2026, 6, 1)})
 	same(t, "nothing", got.Stops[0].Outcome, Outcome{Kind: Never})
 	same(t, "nothing", got.Stops[0].Moved, []Moved{{GoalID: "second", Goal: "second", Was: rows["second"].Finish, Finish: on(2026, 6, 1)}})
+	neg := usd(-500)
+	if _, err := area.Outcome(t.Context(), OutcomeAsk{GoalID: "first", Monthly: &neg}); err == nil {
+		t.Fatal("expected negative monthly amount to return an error")
+	} else if !errors.Is(err, kernel.ErrInvalid) {
+		t.Fatalf("got %v, want ErrInvalid", err)
+	}
 	before := int64(-1)
 	for _, stop := range got.Stops[1:] {
 		if stop.Monthly.Amount <= before {

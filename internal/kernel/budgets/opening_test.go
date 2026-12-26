@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -246,6 +247,14 @@ func TestConcerns(t *testing.T) {
 		f, api := small(t, limit("fun", 10000))
 		kerneltest.Seed(t, f, kernel.Transactions, spend("2", "fun", date(3, 17), 7000))
 		expect(t, page(t, api, budgets.View{}), "pace fun 2098 0 13 0 03-31 []")
+	})
+	t.Run("future over", func(t *testing.T) {
+		// In a future month a carried-over budget that is already over says "over", not "over-past" (R2-S2-N11).
+		f, api := small(t, domain.Budget{ID: "carry", Name: "carry", CategoryID: "carry", OwnerID: budgets.Shared, Period: domain.PeriodMonthly, Limit: usd(10000), Rollover: true, RolloverStart: date(3, 1)})
+		kerneltest.Seed(t, f, kernel.Transactions, spend("over-mar", "carry", date(3, 2), 28000))
+		if got := seen(page(t, api, monthView(4, ""))); len(got) == 0 || !strings.HasPrefix(got[0], "over carry ") {
+			t.Errorf("future month over concern: %q, want prefix %q", got, "over carry ")
+		}
 	})
 	t.Run("plan", func(t *testing.T) {
 		_, api := small(t, limit("all", 300100))

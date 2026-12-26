@@ -42,6 +42,7 @@ const ProblemCurrency
 const ProblemDecimals
 const ProblemFuture
 const ProblemIndex
+const ProblemIndexDuplicate
 const ProblemKeeps
 const ProblemLast
 const ProblemMissing

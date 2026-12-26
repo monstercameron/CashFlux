@@ -246,6 +246,7 @@ func (f *facts) sales(days lookback.Period) (*Sales, error) {
 		}
 		if !one.Short.IsZero() || one.Long.IsZero() {
 			sale.Gain = one.Short
+			sale.Undated = one.UndatedGainMinor != 0
 			out.Short = append(out.Short, sale)
 		}
 	}

@@ -123,28 +123,29 @@ type API interface {
 
 // The problems commands and queries report. What follows the code is its argument.
 const (
-	ProblemView      = "investments.problem.view"      // two filters, or Months that are not one of Windows
-	ProblemBalance   = "investments.problem.balance"   // the name of an account whose balance cannot be worked out
-	ProblemMissing   = "investments.problem.missing"   // a field that has to be filled in
-	ProblemName      = "investments.problem.name"      // neither a name nor a ticker
-	ProblemNegative  = "investments.problem.negative"  // an amount below zero
-	ProblemPositive  = "investments.problem.positive"  // zero or less where there must be something
-	ProblemRange     = "investments.problem.range"     // too large, or outside what the field allows
-	ProblemCurrency  = "investments.problem.currency"  // the currency of the account, when it is another one
-	ProblemCategory  = "investments.problem.category"  // a dividend without an income category that exists
-	ProblemFuture    = "investments.problem.future"    // a day after today
-	ProblemOlder     = "investments.problem.older"     // the day of the price on record
-	ProblemPurchases = "investments.problem.purchases" // the Decimal or money.Money the purchases have
-	ProblemNoPrice   = "investments.problem.noPrice"   // the name of a security that has none
-	ProblemLast      = "investments.problem.lastShares"
-	ProblemTooMany   = "investments.problem.tooMany" // the Decimal that could be sold
-	ProblemKeeps     = "investments.problem.keeps"
-	ProblemColumns   = "investments.problem.columns"
-	ProblemTargets   = "investments.problem.targets" // the Decimal they add up to, in percent
-	ProblemIndex     = "investments.problem.index"
-	ProblemUnclear   = "investments.problem.unclear" // nobody has said in which currency the amounts are
-	ProblemUnknown   = "investments.problem.unknownCurrency"
-	ProblemDecimals  = "investments.problem.decimals" // the currency the amounts were entered in
+	ProblemView           = "investments.problem.view"      // two filters, or Months that are not one of Windows
+	ProblemBalance        = "investments.problem.balance"   // the name of an account whose balance cannot be worked out
+	ProblemMissing        = "investments.problem.missing"   // a field that has to be filled in
+	ProblemName           = "investments.problem.name"      // neither a name nor a ticker
+	ProblemNegative       = "investments.problem.negative"  // an amount below zero
+	ProblemPositive       = "investments.problem.positive"  // zero or less where there must be something
+	ProblemRange          = "investments.problem.range"     // too large, or outside what the field allows
+	ProblemCurrency       = "investments.problem.currency"  // the currency of the account, when it is another one
+	ProblemCategory       = "investments.problem.category"  // a dividend without an income category that exists
+	ProblemFuture         = "investments.problem.future"    // a day after today
+	ProblemOlder          = "investments.problem.older"     // the day of the price on record
+	ProblemPurchases      = "investments.problem.purchases" // the Decimal or money.Money the purchases have
+	ProblemNoPrice        = "investments.problem.noPrice"   // the name of a security that has none
+	ProblemLast           = "investments.problem.lastShares"
+	ProblemTooMany        = "investments.problem.tooMany" // the Decimal that could be sold
+	ProblemKeeps          = "investments.problem.keeps"
+	ProblemColumns        = "investments.problem.columns"
+	ProblemTargets        = "investments.problem.targets" // the Decimal they add up to, in percent
+	ProblemIndex          = "investments.problem.index"
+	ProblemIndexDuplicate = "investments.problem.indexDuplicate"
+	ProblemUnclear        = "investments.problem.unclear" // nobody has said in which currency the amounts are
+	ProblemUnknown        = "investments.problem.unknownCurrency"
+	ProblemDecimals       = "investments.problem.decimals" // the currency the amounts were entered in
 	// ProblemOtherAccount has the currency of the account the holding is in.
 	ProblemOtherAccount = "investments.problem.otherAccount"
 	ProblemTable        = "investments.problem.table" // there is no table, or it is longer than 20,000 lines

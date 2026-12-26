@@ -130,19 +130,19 @@ func (p *page) shown(ctx context.Context, open record) h.Node {
 }
 
 func (p *page) title(ctx context.Context, at panel) kit.Text {
-	switch {
-	case at.verb == design.OpenKey && !at.goal():
+	if at.verb == design.OpenKey && !at.goal() {
 		return kit.Msg("web.goals.title." + at.id)
-	case at.verb == editVerb:
-		return kit.Msg("web.goals.form.edit")
 	}
-	key := map[string]string{asideVerb: "aside.title", takeVerb: "take.title", locateVerb: "locate.title", pauseVerb: "pause.title", photoVerb: "photo.title"}[at.verb]
+	key := map[string]string{editVerb: "form.edit", asideVerb: "aside.title", takeVerb: "take.title", locateVerb: "locate.title", pauseVerb: "pause.title", photoVerb: "photo.title"}[at.verb]
 	return kit.Fn(func(t *rx.Track) string {
 		loaded, _ := p.opened.Get(t)
 		switch {
 		case loaded.panel != at || loaded.goal.Name == "":
+			if at.verb == editVerb {
+				return i18n.T(ctx, "web.goals.form.edit")
+			}
 			return i18n.T(ctx, "web.goals.goal")
-		case key == "":
+		case key == "" || !loaded.goal.CanEdit:
 			return loaded.goal.Name
 		}
 		return i18n.T(ctx, "web.goals."+key, with("goal", loaded.goal.Name))

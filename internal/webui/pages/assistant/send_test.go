@@ -115,6 +115,12 @@ func TestTheServiceChangesWhileSomebodyChooses(t *testing.T) {
 	}
 }
 
+func TestHelperConsentFallsBackWhenServiceNameIsEmpty(t *testing.T) {
+	api := &moving{told: told{API: page.Example()}, named: ""}
+	s := open(t, api, "/assistant?view=automations&send=week")
+	s.WaitFor("fallback service name", has(s, "When this runs by itself, it sends this to the AI service each time."))
+}
+
 // The button agrees to what the drawer shows, so it waits until that is what was chosen.
 func TestTheButtonWaitsForTheChoice(t *testing.T) {
 	api := &moving{told: told{API: page.Example()}, named: "OpenAI", slow: make(chan struct{})}

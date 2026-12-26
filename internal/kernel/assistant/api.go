@@ -46,6 +46,8 @@ const (
 	ProblemQuestion = "assistant.problem.question"
 	// ProblemTitle: the title has no words.
 	ProblemTitle = "assistant.problem.title"
+	// ProblemTitleLong: the title is longer than 120 characters.
+	ProblemTitleLong = "assistant.problem.titleTooLong"
 	// ProblemSetup: no AI service is set up, or AI is switched off.
 	ProblemSetup = "assistant.problem.setup"
 	// ProblemOffline: there is no connection.

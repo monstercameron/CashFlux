@@ -108,17 +108,55 @@ func summary(_ context.Context, now rx.Getter[sheet]) h.Node {
 // changeRules is the drawer with the rules, and below them what belongs to them but saves by itself.
 func (p *page) changeRules(ctx context.Context) h.Node {
 	return p.withRules(ctx, func(ctx context.Context, now rx.Getter[allocation.RulesForm]) h.Node {
-		initial := startRules(now(rx.Untracked()))
+		first := now(rx.Untracked())
+		initial := startRules(first)
 		edited := rx.NewEqual(initial.Weights, nil)
+		ownStamp := rx.New(initial.Stamp)
+		mixes := rx.NewEqual(first.Mixes, nil)
+		// Remember mixes saved from this drawer so an in-flight Rules reload cannot erase them.
+		var addedMixes []allocation.Mix
+		rx.WatchSync(ctx, func(t *rx.Track) {
+			next := slices.Clone(now(t).Mixes)
+			for _, m := range addedMixes {
+				if !slices.ContainsFunc(next, func(x allocation.Mix) bool { return x.ID == m.ID }) {
+					next = append(next, m)
+				}
+			}
+			mixes.Set(next)
+		})
+		var syncOwn func(kernel.Stamp)
+		onOwn := func(stamp kernel.Stamp, added *allocation.Mix) {
+			if stamp != "" {
+				ownStamp.Set(stamp)
+			}
+			if added != nil {
+				addedMixes = append(addedMixes, *added)
+				cur := slices.Clone(mixes.Peek())
+				if !slices.ContainsFunc(cur, func(m allocation.Mix) bool { return m.ID == added.ID }) {
+					mixes.Set(append(cur, *added))
+				}
+			}
+			if syncOwn != nil {
+				syncOwn(stamp)
+			}
+		}
 		return widgets.Stack(ctx, widgets.StackOpts{Gap: widgets.GapLG, Items: []func(context.Context) h.Node{
 			func(ctx context.Context) h.Node {
-				return p.editRules(ctx, now(rx.Untracked()), func(ctx context.Context, model *validate.TypedForm[allocation.Rules], form allocation.RulesForm) []widgets.FormField[allocation.Rules] {
+				return p.editRules(ctx, first, ownStamp.Peek, func(ctx context.Context, model *validate.TypedForm[allocation.Rules], form allocation.RulesForm) []widgets.FormField[allocation.Rules] {
+					syncOwn = func(stamp kernel.Stamp) {
+						if stamp == "" {
+							return
+						}
+						cur := model.Peek()
+						cur.Stamp = stamp
+						model.Store().Set(cur)
+					}
 					rx.WatchSync(ctx, func(t *rx.Track) { edited.Set(model.Value(t).Weights) })
-					return ruleFields(ctx, model, form)
+					return ruleFields(ctx, model, form, mixes.Get)
 				})
 			},
-			func(ctx context.Context) h.Node { return p.ownMix(ctx, now, edited.Peek) },
-			func(ctx context.Context) h.Node { return p.around(ctx, now(rx.Untracked())) },
+			func(ctx context.Context) h.Node { return p.ownMix(ctx, now, edited.Peek, onOwn) },
+			func(ctx context.Context) h.Node { return p.around(ctx, first) },
 		}})
 	})
 }
@@ -126,7 +164,8 @@ func (p *page) changeRules(ctx context.Context) h.Node {
 // changePoints is the drawer with the opinion about each kind of place.
 func (p *page) changePoints(ctx context.Context) h.Node {
 	return p.withRules(ctx, func(ctx context.Context, now rx.Getter[allocation.RulesForm]) h.Node {
-		return p.editRules(ctx, now(rx.Untracked()), pointFields)
+		first := now(rx.Untracked())
+		return p.editRules(ctx, first, func() kernel.Stamp { return first.Rules.Stamp }, pointFields)
 	})
 }
 
@@ -138,31 +177,26 @@ type fieldsOf func(context.Context, *validate.TypedForm[allocation.Rules], alloc
 
 // editRules is a form for some of the rules, as they were when it opened. A change by somebody else
 // is told on saving.
-func (p *page) editRules(ctx context.Context, form allocation.RulesForm, fields fieldsOf) h.Node {
+func (p *page) editRules(ctx context.Context, form allocation.RulesForm, stampNow func() kernel.Stamp, fields fieldsOf) h.Node {
 	return design.Editor(ctx, design.EditorOpts[allocation.Rules]{
 		Initial: startRules(form), Close: p.close, SaveLabel: kit.Msg("web.allocate.rules.save"), Saved: kit.Msg("web.allocate.rules.saved"),
 		Fields: func(model *validate.TypedForm[allocation.Rules]) []widgets.FormField[allocation.Rules] {
 			return fields(ctx, model, form)
 		},
 		Save: func(ctx context.Context, rules allocation.Rules) (kernel.Receipt, error) {
+			rules.Stamp = stampNow()
 			return p.area.SetRules(ctx, rules)
 		},
 	})
 }
 
-func ruleFields(ctx context.Context, model *validate.TypedForm[allocation.Rules], form allocation.RulesForm) []widgets.FormField[allocation.Rules] {
-	var mixes []kit.Option
-	for _, mix := range form.Mixes {
-		mixes = append(mixes, kit.Option{Value: mix.ID, Label: mixName(mix.ID, mix.Name)})
-	}
-	mixes = append(mixes, kit.Option{Value: "", Label: mixName("", "")})
+func ruleFields(ctx context.Context, model *validate.TypedForm[allocation.Rules], form allocation.RulesForm, mixes rx.Getter[[]allocation.Mix]) []widgets.FormField[allocation.Rules] {
 	accounts := make([]kit.Option, len(form.Accounts))
 	for i, account := range form.Accounts {
 		accounts[i] = kit.Option{Value: account.ID, Label: kit.Lit(account.Name)}
 	}
 	fields := []widgets.FormField[allocation.Rules]{
-		design.ChoiceInput(model, widgets.Field{Name: "mixId", Label: kit.Msg("web.allocate.rules.first"), Help: fits(ctx, form)},
-			func(r allocation.Rules) string { return r.MixID }, func(r *allocation.Rules, id string) { r.MixID = id }, mixes),
+		mixField(ctx, model, form, mixes),
 	}
 	fields = append(fields, weightFields(ctx, model)...)
 	return append(fields,

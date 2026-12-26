@@ -90,6 +90,29 @@ func TestSaveOwnMixStaysInDirtyDrawer(t *testing.T) {
 	}
 }
 
+func TestSaveAsMyOwnThenSaveChanges(t *testing.T) {
+	app := webuitest.New(t)
+	api := newFake(app)
+	s := open(t, app, api, "/allocate?open=rules")
+	s.WaitFor("rules drawer", has(s, "What comes first"))
+	s.Field("What comes first").Change("")
+	s.WaitFor("weights", has(s, "Clears a debt"))
+	s.Press("button", "Save changes")
+	s.WaitFor("the message", has(s, "Changes saved"))
+
+	s.Press("button", "Change")
+	s.WaitFor("name your mix", has(s, "Name your mix"))
+	s.Find("combobox", "Clears a debt").Change("40")
+	s.Fill("Name your mix", "Debt focus")
+	s.Press("button", "Save as my own")
+	s.WaitFor("mix saved", has(s, "Debt focus saved"))
+	s.WaitFor("new mix in list", func() bool {
+		return strings.Contains(s.Field("What comes first").Text(), "Debt focus")
+	})
+	s.Press("button", "Save changes")
+	s.WaitFor("changes saved without conflict", has(s, "Changes saved"))
+}
+
 func TestWaitingAndPlaceMenusHaveDistinctAriaLabels(t *testing.T) {
 	app := webuitest.New(t)
 	api := newFake(app)

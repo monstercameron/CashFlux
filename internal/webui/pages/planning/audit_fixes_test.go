@@ -55,3 +55,28 @@ func TestStartsWithSelectOmitsChooseOne(t *testing.T) {
 		}
 	}
 }
+
+func TestStaleHeadlinesClearedOnInvalidOrUnreadInput(t *testing.T) {
+	b := household(t)
+
+	s := b.open(t, "/planning?view=purchase&amount=100")
+	says(t, s, "Yes.")
+	s.Field("Price").Input("abc")
+	s.WaitFor("purchase URL cleared on unread", func() bool {
+		return !strings.Contains(s.Text(), "After paying $100")
+	})
+
+	s = b.open(t, "/planning?view=purchase&amount=100")
+	says(t, s, "Yes.")
+	s.Field("Price").Input("-5")
+	s.WaitFor("purchase URL cleared on negative", func() bool {
+		return !strings.Contains(s.Text(), "After paying $100")
+	})
+
+	s = b.open(t, "/planning?view=year&amount=100")
+	says(t, s, "100")
+	s.Field("Spend less each month").Input("51,67")
+	s.WaitFor("year trim cleared on unread", func() bool {
+		return !strings.Contains(s.Text(), "with $100 less")
+	})
+}

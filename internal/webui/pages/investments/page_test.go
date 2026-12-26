@@ -492,7 +492,7 @@ func TestAnAccountBehindItsHoldings(t *testing.T) {
 
 type viewerFake struct{ fake }
 
-func (viewerFake) Form(context.Context, string) (investments.Form, error) {
+func (*viewerFake) Form(context.Context, string) (investments.Form, error) {
 	return investments.Form{Today: day(2026, 12, 22), Accounts: []investments.FormAccount{{ID: "a", Name: "Broker", Currency: "USD"}}}, nil
 }
 
@@ -506,6 +506,6 @@ func TestViewerBlockedFromMutationDrawers(t *testing.T) {
 	}}
 	for _, path := range []string{"/investments?open=new", "/investments?open=import", "/investments?open=index", "/investments?open=targets", "/investments?income=vti", "/investments?edit=vti", "/investments?buy=vti", "/investments?sell=vti"} {
 		s := open(t, area, path)
-		sees(t, s, "This no longer exists")
+		sees(t, s, "You can look at this page, but not change it.")
 	}
 }

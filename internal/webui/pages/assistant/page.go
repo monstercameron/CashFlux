@@ -83,7 +83,7 @@ func Page(area assistant.API) router.PageFunc {
 			design.Page(ctx, design.PageOpts{
 				Keys: map[string]func(){
 					design.KeyAdd:    func() { p.around.Find("textarea").Focus() },
-					design.KeySearch: func() { p.around.Find("input[type=search]").Focus() },
+					design.KeySearch: func() { p.around.Find("input[type=search], input[role=searchbox]").Focus() },
 				},
 				Title:    kit.Fn(func(t *rx.Track) string { return p.title(ctx, t) }),
 				Main:     &widgets.Action{ID: "new", Label: kit.Msg("web.assistant.new"), OnClick: func() { p.goTo(design.OpenKey, "") }},

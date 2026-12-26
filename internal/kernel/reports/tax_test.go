@@ -187,6 +187,18 @@ func TestSales(t *testing.T) {
 		"\n2026-02-20,free,,,,"+days+"\n2026-01-09,old euros,,,,"+days+"\n"; got != want {
 		t.Errorf("file:\n%s", got)
 	}
+	undatedFlag := sale("undated", "checking", on(2, 10), 5000, 0)
+	undatedFlag.UndatedGainMinor = 5000
+	kerneltest.Seed(t, f, kernel.RealizedSales, undatedFlag)
+	var sawUndated bool
+	for _, one := range tax(t, api, 0).Sales.Short {
+		if one.ID == "undated" {
+			sawUndated = one.Undated
+		}
+	}
+	if !sawUndated {
+		t.Errorf("expected undated sale to set Undated=true")
+	}
 	_, none := household(t)
 	if got := file(t, none, march, reports.FileRequest{Kind: reports.SalesFile}); got != "day,name,held,gain,currency,days\n" {
 		t.Errorf("no sales:\n%s", got)

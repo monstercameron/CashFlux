@@ -137,6 +137,7 @@ func (r *retiring) sheet(ctx context.Context, value rx.Getter[planning.Retiremen
 			return nil, nil
 		},
 		Save:      func(ctx context.Context, draft assumed) (kernel.Receipt, error) { return r.saving(draft)(ctx) },
+		OnUnread:  func() { r.tried.Set(nil) },
 		Saved:     func(t *rx.Track) assumed { return assumedIn(value(t).Saved) },
 		CanSave:   func(t *rx.Track) bool { return value(t).CanEdit },
 		SaveLabel: kit.Msg("web.planning.old.save"), Done: kit.Msg("web.planning.old.saved"),

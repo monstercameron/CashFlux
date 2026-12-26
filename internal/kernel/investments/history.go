@@ -4,6 +4,7 @@ package investments
 
 import (
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/dateutil"
@@ -118,11 +119,34 @@ func (b *books) kindOf(txn *domain.Transaction, stated bool, inside map[string]b
 		if txn.CategoryID == "" || lookback.ChargeOf(txn.Desc, txn.Payee, b.categoryName(txn.CategoryID)) != lookback.NoCharge {
 			return spent
 		}
-		return other
-	case txn.CategoryID != "" && b.incomeCategory(txn.CategoryID):
+		if isMarketReturnCategory(b.categoryName(txn.CategoryID)) {
+			return other
+		}
+		return paid
+	case txn.CategoryID != "" && isMarketReturnCategory(b.categoryName(txn.CategoryID)):
 		return other
 	}
 	return paid
+}
+
+func isMarketReturnCategory(name string) bool {
+	lower := strings.ToLower(strings.TrimSpace(name))
+	if lower == "" {
+		return false
+	}
+	for _, needle := range []string{
+		"investing gain", "investing loss",
+		"investment gain", "investment loss",
+		"capital gain", "capital loss",
+		"market gain", "market loss",
+		"unrealized", "realized",
+		"trading gain", "trading loss",
+	} {
+		if strings.Contains(lower, needle) {
+			return true
+		}
+	}
+	return false
 }
 
 // add puts what one account did into the states.

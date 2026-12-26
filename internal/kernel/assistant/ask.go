@@ -540,8 +540,11 @@ func (s service) Rename(ctx context.Context, title Title) (kernel.Receipt, error
 		return kernel.Receipt{}, err
 	}
 	text := strings.Join(strings.Fields(title.Title), " ")
-	if text == "" || utf8.RuneCountInString(text) > maxTitleRunes {
+	if text == "" {
 		return kernel.Receipt{}, problem("title", ProblemTitle)
+	}
+	if utf8.RuneCountInString(text) > maxTitleRunes {
+		return kernel.Receipt{}, problem("title", ProblemTitleLong)
 	}
 	return s.k.Do(ctx, kernel.Command{Name: "assistant.rename", Needs: kernel.EditOwn, Plan: s.onOwn(title.ConversationID, func(tx *kernel.Tx, c domain.Conversation) error {
 		if err := refuseKept(tx, title.ConversationID); err != nil {

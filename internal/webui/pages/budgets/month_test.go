@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/budgets"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
@@ -158,4 +159,43 @@ func TestAWholeYear(t *testing.T) {
 	}
 	s = open(t, app, api, "/budgets?view=year&year=2026&month=2026-02&open=food")
 	s.WaitFor("the budget as it was", has(s, "$38 over."))
+}
+
+func TestCoverAllUsesPeriodStartAndClearsFromNextError(t *testing.T) {
+	app, api := household(t)
+	spare(t, app)
+	kerneltest.Seed(t, app.Fixture, kernel.Budgets,
+		domain.Budget{ID: "hair", Name: "Haircuts", CategoryID: "hair", OwnerID: budgets.Shared, Period: domain.PeriodMonthly, Limit: usd(4000)})
+	s := open(t, app, api, "/budgets?month=2026-02&cover=all")
+	s.WaitFor("period start label", has(s, "Only the period that starts Feb 1"))
+	if strings.Contains(s.Text(), "starts today") {
+		t.Errorf("Cover all should say period start date, not 'starts today'")
+	}
+
+	// Make Food carry over so Next month fails with ProblemFromNext.
+	form, err := api.Form(t.Context(), "food", date(2, 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	form.CarryOver = true
+	if _, err := api.Edit(t.Context(), budgets.Edit{Draft: form.Draft, Stamp: form.Stamp}); err != nil {
+		t.Fatal(err)
+	}
+	s = open(t, app, api, "/budgets?month=2026-02&cover=all")
+	s.Press("radio", "The next period of the budget")
+	inDrawer(s, "Move money")
+	s.WaitFor("fromNext error", has(s, "carries money over"))
+	s.Press("radio", "Other budgets")
+	s.WaitFor("fromNext error cleared", func() bool {
+		return !strings.Contains(s.Text(), "carries money over")
+	})
+}
+
+func TestFinishMonthLeftoverNoteAndDecideCount(t *testing.T) {
+	app, api := household(t)
+	spare(t, app)
+	kerneltest.Seed(t, app.Fixture, kernel.Budgets,
+		domain.Budget{ID: "weekly", Name: "Coffee", CategoryID: "hair", OwnerID: budgets.Shared, Period: domain.PeriodWeekly, Limit: usd(2500)})
+	s := open(t, app, api, "/budgets?month=2026-02&open=close")
+	s.WaitFor("monthly note", has(s, "Only monthly budgets can move what is left."))
 }

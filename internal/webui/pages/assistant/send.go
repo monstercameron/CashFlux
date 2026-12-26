@@ -101,7 +101,11 @@ func (s *sharing) says(ctx context.Context) h.Node {
 		h.If(func(t *rx.Track) bool { return s.unsent && !moved(t) }, warn("web.assistant.send.unsent")),
 		h.P(ds.Prose, h.Text(func(t *rx.Track) string {
 			v := s.now(t).Preview
-			return i18n.T(ctx, previewSays(v), i18n.Str("service", v.Service.Name))
+			name := v.Service.Name
+			if name == "" {
+				name = i18n.T(ctx, "web.assistant.send.serviceFallback")
+			}
+			return i18n.T(ctx, previewSays(v), i18n.Str("service", name))
 		})))
 }
 

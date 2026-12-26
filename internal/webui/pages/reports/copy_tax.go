@@ -22,6 +22,7 @@ var copyTaxes = map[string]string{
 	"web.reports.tax.sales":                   "Sold investments",
 	"web.reports.tax.sales.long":              "Held for more than a year",
 	"web.reports.tax.sales.short":             "Held for a year or less",
+	"web.reports.tax.undated":                 "{day} · Bought on an unknown day",
 	"web.reports.tax.leftOut":                 "Not in the sums",
 	"web.reports.tax.leftOut.note":            "What they brought cannot be worked out yet.",
 	"web.reports.tax.leftOut.costUnknown":     "Cost not known",

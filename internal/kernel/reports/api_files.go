@@ -126,6 +126,8 @@ type Sale struct {
 	ID, Name string
 	Day      time.Time
 	Gain     money.Money
+	// Undated says that part or all of the short-term gain came from shares without a purchase day.
+	Undated bool
 }
 
 // Estimate is how much tax to send during the year, by the rules of the United States for that year.

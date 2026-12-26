@@ -617,3 +617,62 @@ func TestInvestmentGainsLossesAndFeesClassification(t *testing.T) {
 		t.Errorf("identity failed: %d != Now %d", lhs, r.Now.Amount)
 	}
 }
+
+// TestSalaryAndShoppingOnInvestmentAccount ensures ordinary income and spending booked directly in
+// an investment account count as paid in/out, not as market gains/losses or fees (R2-S3-N1).
+func TestSalaryAndShoppingOnInvestmentAccount(t *testing.T) {
+	f, api := empty(t)
+	kerneltest.Seed(t, f, kernel.Accounts, account("broker", domain.TypeInvestment, usd(100000), on(2025, 1, 1)))
+	kerneltest.Seed(t, f, kernel.Categories,
+		domain.Category{ID: "salary", Name: "Salary", Kind: domain.KindIncome},
+		domain.Category{ID: "shopping", Name: "Shopping", Kind: domain.KindExpense},
+		domain.Category{ID: "inv-gains", Name: "Investing gains", Kind: domain.KindIncome},
+		domain.Category{ID: "inv-losses", Name: "Investing losses", Kind: domain.KindExpense},
+		domain.Category{ID: "fees", Name: "Account fees", Kind: domain.KindExpense},
+	)
+	salary := entry("sal", "broker", on(2025, 6, 1), usd(50000))
+	salary.CategoryID = "salary"
+	shopping := entry("shop", "broker", on(2025, 7, 1), usd(-20000))
+	shopping.CategoryID = "shopping"
+	gain := entry("gain", "broker", on(2025, 8, 1), usd(12000))
+	gain.CategoryID = "inv-gains"
+	loss := entry("loss", "broker", on(2025, 9, 1), usd(-4000))
+	loss.CategoryID = "inv-losses"
+	fee := entry("fee", "broker", on(2025, 10, 1), usd(-1500))
+	fee.CategoryID = "fees"
+	kerneltest.Seed(t, f, kernel.Transactions, salary, shopping, gain, loss, fee)
+
+	r := page(t, api, investments.View{Months: 12}).Result
+	if r == nil {
+		t.Fatal("no result")
+	}
+	if r.In != usd(50000) {
+		t.Errorf("In = %v, want %v (Salary must count as Paid in)", r.In, usd(50000))
+	}
+	if r.Out != usd(20000) {
+		t.Errorf("Out = %v, want %v (Shopping must count as Taken out)", r.Out, usd(20000))
+	}
+	if r.Prices != usd(8000) {
+		t.Errorf("Prices = %v, want %v (Investing gains 120 - Investing losses 40)", r.Prices, usd(8000))
+	}
+	if r.Fees != usd(1500) {
+		t.Errorf("Fees = %v, want %v", r.Fees, usd(1500))
+	}
+	lhs := r.Start.Amount + r.In.Amount - r.Out.Amount + r.Income.Amount + r.Prices.Amount - r.Fees.Amount
+	if lhs != r.Now.Amount {
+		t.Errorf("identity failed: %d != Now %d", lhs, r.Now.Amount)
+	}
+}
+
+// TestIndexDuplicateDateProblem verifies duplicate dates return ProblemIndexDuplicate (R2-S3-N5).
+func TestIndexDuplicateDateProblem(t *testing.T) {
+	_, api := invested(t)
+	_, err := api.ReadIndex(t.Context(), investments.Index{
+		Name:  "Dup",
+		Table: "2026-01-01,100\n2026-01-01,101",
+	})
+	var invalid *kernel.InvalidError
+	if !errors.As(err, &invalid) || len(invalid.Problems) != 1 || invalid.Problems[0].Code != investments.ProblemIndexDuplicate {
+		t.Fatalf("got %v, want %s", err, investments.ProblemIndexDuplicate)
+	}
+}

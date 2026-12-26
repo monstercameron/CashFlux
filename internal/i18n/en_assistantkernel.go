@@ -5,14 +5,15 @@ package i18n
 // assistantKernelKeys holds the wording for the codes internal/kernel/assistant reports, and for what the
 // screen of today says with them. internal/assistantwords fills in the names in braces.
 var assistantKernelKeys = Catalog{
-	"assistant.problem.question": "Type a question first.",
-	"assistant.problem.title":    "Enter a name for the conversation.",
-	"assistant.problem.setup":    "AI is switched off, or no AI service is set up. Nothing was sent.",
-	"assistant.problem.offline":  "You are offline. Your question is kept.",
-	"assistant.problem.key":      "The AI service did not accept your key. Check it in Settings.",
-	"assistant.problem.credit":   "Your account with the AI service has no credit left. Your question is kept.",
-	"assistant.problem.answer":   "The AI service did not answer. Your question is kept.",
-	"assistant.problem.share":    "Choose first what the AI service may see.",
+	"assistant.problem.question":     "Type a question first.",
+	"assistant.problem.title":        "Enter a name for the conversation.",
+	"assistant.problem.titleTooLong": "Use at most 120 characters.",
+	"assistant.problem.setup":        "AI is switched off, or no AI service is set up. Nothing was sent.",
+	"assistant.problem.offline":      "You are offline. Your question is kept.",
+	"assistant.problem.key":          "The AI service did not accept your key. Check it in Settings.",
+	"assistant.problem.credit":       "Your account with the AI service has no credit left. Your question is kept.",
+	"assistant.problem.answer":       "The AI service did not answer. Your question is kept.",
+	"assistant.problem.share":        "Choose first what the AI service may see.",
 	// %s = the monthly limit.
 	"assistant.problem.limit": "You have used the %s you allow for AI this month. Nothing was sent.",
 	// %s = the most it can cost, %s = what is left of the limit.

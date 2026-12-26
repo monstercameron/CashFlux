@@ -43,7 +43,9 @@ func (s service) Outcome(ctx context.Context, asked OutcomeAsk) (Outcome, error)
 			tried = tried.WaitUntil(in.Today, until)
 		case asked.Monthly == nil || asked.Monthly.Currency != goalCurrency(tried):
 			return Outcome{}, nil
-		case !asked.Monthly.IsPositive():
+		case asked.Monthly.IsNegative():
+			return Outcome{}, problem("amount", ProblemMonthly)
+		case asked.Monthly.IsZero():
 			return Outcome{Kind: Never}, nil
 		default:
 			tried.MonthlyContribution = *asked.Monthly

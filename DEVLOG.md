@@ -1,3 +1,9 @@
+## 2026-12-26 — Round 2 Pass R2-B: Investments money fix, Reports, Assistant, Allocate, Budgets, Planning & Goals
+
+Fixed all 12 Squad 2 & Squad 3 defects surfaced in Round 2 Opus 5.6 verification:
+- **Investments & Reports (`R2-S3-N1`, `R2-S3-N4`, `R2-S3-N5`, `R2-S3-N9`, `R2-S3-N10`, `TEST-03`):** Narrowed `kernel/investments/history.go` `kindOf` so only investment/market return categories (`isMarketReturnCategory`) route to `Prices` while Salary (`+$500`) counts as `Paid in` and Shopping (`-$200`) counts as `Taken out`; added `reports.Sale.Undated` (`docs/adr/kernel-api/reports.txt`) with `"Bought on an unknown day"` caveat on Taxes; added distinct `ProblemIndexDuplicate` and `assistant.ProblemTitleLong` errors; switched Investments viewer mutation drawers to `WhyViewOnly` and fixed `(*viewerFake).Form` vet warning; added live future-date validation on Update prices.
+- **Assistant, Allocate, Budgets, Planning & Goals (`R2-S3-N6`, `R2-S3-N7`, `R2-S2-N2`, `R2-S2-N4`, `R2-S2-N5`, `R2-S2-N6`, `R2-S2-N10`..`N13`, `R2-S2-N15`):** Fixed `/` searchbox selector and empty AI service fallback on Assistant; synced `Rules.Stamp` and reactive mix options after Allocate `"Save as my own"`; checked `leftover.Due` in Finish month `ended()` and explained monthly-only leftover moves; anchored `Cover all` period-start wording on `page.From` and mapped `ProblemFromNext` onto `source`; wired `OnUnread` + invalid clearing across Planning Purchase/Year/Retirement; fixed future-month `EndedOver` concerns, `allocation.problem.weights` wording, negative goal monthly trial rejection, and read-only goal drawer titles.
+
 ## 2026-12-26 — Round 2 Pass R2-A: shared design, shell, stopgap, splash theme & kernel recorded registry fixes
 
 Fixed all 12 shared infrastructure defects plus `TEST-01`/`TEST-02` surfaced by the Round 2 Opus 5.6 verification squads and full-repo testing:
