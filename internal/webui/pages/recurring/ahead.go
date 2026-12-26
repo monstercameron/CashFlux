@@ -90,19 +90,13 @@ func (p *page) stretch(ctx context.Context, s sheet, stretch recurring.Stretch, 
 // toPay says how many payments a stretch has, and how many of them wait for a person: not those that
 // are collected or recorded by themselves, nor what is entered already.
 func toPay(ctx context.Context, stretch recurring.Stretch) string {
-	own := 0
-	for _, due := range stretch.Dues {
-		if due.Amount.IsNegative() && !due.OutsideCash && due.BillID != "" && !due.PostsItself && !due.PaidByBiller {
-			own++
-		}
-	}
-	switch own {
+	switch stretch.ByHand {
 	case stretch.Count:
-		return plural(ctx, "web.recurring.group.toPay", own)
+		return plural(ctx, "web.recurring.group.toPay", stretch.ByHand)
 	case 0:
 		return plural(ctx, "web.recurring.group.none", stretch.Count)
 	}
-	return plural(ctx, "web.recurring.group.own", stretch.Count, i18n.Int("own", own))
+	return plural(ctx, "web.recurring.group.own", stretch.Count, i18n.Int("own", stretch.ByHand))
 }
 
 // mark notes something about one group.

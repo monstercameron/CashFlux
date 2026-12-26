@@ -19,6 +19,7 @@ const (
 	PhaseIdentityUnknown         SyncPhase = "identity-unknown"
 	PhaseSampleData              SyncPhase = "sample-data"
 	PhaseNewerApp                SyncPhase = "newer-app"
+	PhaseWorkspaceDeleted        SyncPhase = "workspace-deleted"
 	PhaseError                   SyncPhase = "error"
 )
 
@@ -27,7 +28,7 @@ const (
 // an empty queue flush or an offline browser event).
 func (p SyncPhase) IsAttention() bool {
 	switch p {
-	case PhaseConflict, PhaseRebind, PhaseLocked, PhaseLockedDifferentPasscode, PhaseNeedsDataProtection, PhaseIdentityUnknown, PhaseSampleData, PhaseNewerApp:
+	case PhaseConflict, PhaseRebind, PhaseLocked, PhaseLockedDifferentPasscode, PhaseNeedsDataProtection, PhaseIdentityUnknown, PhaseSampleData, PhaseNewerApp, PhaseWorkspaceDeleted:
 		return true
 	default:
 		return false
@@ -57,7 +58,7 @@ func NormalizePhase(raw string) SyncPhase {
 	switch SyncPhase(raw) {
 	case PhaseLocal, PhaseSyncing, PhaseSynced, PhaseOffline, PhaseConflict,
 		PhaseRebind, PhaseLocked, PhaseLockedDifferentPasscode,
-		PhaseNeedsDataProtection, PhaseIdentityUnknown, PhaseSampleData, PhaseNewerApp, PhaseError:
+		PhaseNeedsDataProtection, PhaseIdentityUnknown, PhaseSampleData, PhaseNewerApp, PhaseWorkspaceDeleted, PhaseError:
 		return SyncPhase(raw)
 	case "needs-rebind":
 		return PhaseRebind

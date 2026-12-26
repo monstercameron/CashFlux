@@ -27,6 +27,7 @@ const Same
 const Started
 const Up
 const Values
+func (c Change) Turn(a Account) string
 func Invariants() []kernel.Hook
 func New(k *kernel.Kernel) API
 func NewOld(k *kernel.Kernel) OldAPI

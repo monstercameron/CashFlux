@@ -54,6 +54,7 @@ const ShortGoals
 const ShortKeep
 const Stay
 const Transfer
+func (p Plan) Stops(placeID string, fixed map[string]money.Money, one int64) ([]money.Money, int)
 func Invariants() []kernel.Hook
 func New(k *kernel.Kernel) API
 func NewOld(k *kernel.Kernel) OldAPI

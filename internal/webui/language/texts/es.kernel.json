@@ -560,6 +560,7 @@
 		"settings.problem.unsaved": "En esta ventana hay algo sin guardar, así que el código no se cambió. Guarda primero e inténtalo otra vez.",
 		"settings.problem.wait": "Demasiados intentos fallidos. Puedes volver a intentarlo en %d min.",
 		"settings.problem.weak": "Este código es fácil de adivinar. Usa al menos 4 caracteres, y no uno repetido ni una serie como 1234.",
+		"settings.problem.workspaceDeleted": "Este hogar se eliminó del servidor. Tu copia en este dispositivo está a salvo.",
 		"settings.problem.wrongPassphrase": "La frase de contraseña no coincide, o el archivo está dañado.",
 		"setup.problem.categoryName": "Escribe un nombre o deja fuera esta categoría.",
 		"setup.problem.categoryTwice": "Usas el nombre %s dos veces.",

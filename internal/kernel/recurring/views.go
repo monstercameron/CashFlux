@@ -159,11 +159,13 @@ type Stretch struct {
 	// row of the next stretch.
 	Income   string
 	From, To time.Time
-	// Count is how many payments ToPay adds up. What is charged to a card or another account outside
-	// the household's cash is among Dues only.
-	Count int
-	ToPay kernel.Total
-	Dues  []Due
+	// Count is how many payments ToPay adds up. ByHand is how many of them wait for a person to pay
+	// or record them. What is charged to a card or another account outside the household's cash is
+	// among Dues only.
+	Count  int
+	ByHand int
+	ToPay  kernel.Total
+	Dues   []Due
 }
 
 // StretchKind says what bounds a Stretch.

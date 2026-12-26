@@ -1,3 +1,10 @@
+## 2026-12-26 — Round 4 Pass R4-E: server/sync/security fixes, UI/kernel bifurcation & backend/kernel test coverage
+
+Resolved all Specialist 10 reproduced server/sync/security bugs, UI logic leaks, and high-priority coverage gaps:
+- **Server, sync & dev-tool security:** Fixed `websync.DeleteServerCopy` rollback to preserve in-flight edits (`recordWholeUnsent(prevScope)`), restore passcode/listener, and surface `savePersisted` errors; wired `WORKSPACE_DELETED` → `ErrWorkspaceDeleted` → `PhaseWorkspaceDeleted` → `settings.problem.workspaceDeleted` (EN+ES) across server, transport, syncengine, and websync so second devices stop retrying cleanly; migrated all 5 sealed sync tables atomically in `server.TransferWorkspace` and blocked unsafe plain-text replace/merge on sealed workspaces; rejected non-loopback `Host`/`Origin` and non-JSON `POST` in `tools/codexapi`.
+- **UI/kernel bifurcation & gate hardening:** Moved `budgets.Whole.Standing`/`By`, `allocation.Plan.Stops`, `accounts.TransferForm.DefaultFromID`, `recurring.Stretch.ByHand`, and `networth.Change.Turn` into their respective kernels (`docs/adr/kernel-api/{settings,budgets,allocation,accounts,recurring,networth}.txt`), replaced `strconv.ParseFloat` in `pages/accounts/formfields.go` with `money.ParseRate` (and rejected `NaN`/`Inf` in `internal/validate`), and added `tools/kernelgate/source.go` rules forbidding `internal/kernel/apphost` imports and unannotated `strconv.ParseFloat` in `pages/`.
+- **Error surfacing & coverage:** Surfaced ignored `LoadOutbox`/`ExportRedactedJSON` errors in `internal/syncengine/engine.go`; lifted coverage on `internal/txnlinks` to **91.1%** (`ScaleSplits`, `PairOf`, `GroupMembers`) and `internal/kernel/activity` to **91.6%** (indexed `apphost` path), plus added regression/coverage tests across `syncengine`, `websync`, `server`, `allocation`, `accounts`, `networth`, and `tools/codexapi`.
+
 ## 2026-12-26 — Round 4 Pass R4-D: Specialist 9 cross-links, prefilled deep links & 4 quick-win product features
 
 Wired all 15 high-leverage cross-links and 4 quick-win product features from the Round 4 Specialist 9 audit with full EN+ES parity and unit tests:

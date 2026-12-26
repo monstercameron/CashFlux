@@ -141,6 +141,7 @@ const ProblemUnread
 const ProblemUnsaved
 const ProblemWait
 const ProblemWeak
+const ProblemWorkspaceDeleted
 const ProblemWrongPassphrase
 const ResolveCombine
 const ResolveHere

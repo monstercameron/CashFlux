@@ -19,10 +19,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
-// mostSteps matches internal/kernel/allocation.mostSteps so the initial slider has the exact same
-// stops before Trial loads on first interaction.
-const mostSteps = 50
-
 // trial is the place whose amount can be dragged, with every plan that would come of it. Trial is
 // deferred until the person interacts with the slider or buttons (or the URL names a try/set),
 // while previewStops renders the exact same slider geometry from Plan on frame 1 so nothing jumps.
@@ -126,49 +122,13 @@ func unitOf(code string) int64 {
 	return one
 }
 
-// previewStops mirrors allocation.Trial's stop list using Plan alone so the slider renders at its
-// final size and value on frame 1 without running Trial before the person touches it.
+// previewStops delegates to allocation.Plan.Stops so the slider renders at its final size and
+// value on frame 1 without duplicating the kernel's stop-list math.
 func previewStops(s sheet, id string) ([]money.Money, int) {
 	if s.Amount == nil || id == "" {
 		return nil, -1
 	}
-	place := s.find(id)
-	if place == nil || place.Gets == nil {
-		return nil, -1
-	}
-	code := s.Amount.Currency
-	top := s.Amount.Amount
-	for otherID, other := range s.ask.Fixed {
-		if otherID != id && other.Currency == code {
-			top -= max(other.Amount, 0)
-		}
-	}
-	if place.Most != nil && place.Most.Currency == code && place.Most.Amount < top {
-		top = place.Most.Amount
-	}
-	if top <= 0 {
-		return nil, -1
-	}
-	now := place.Gets.Amount
-	raw := []int64{0, now, top}
-	step := money.RoundStep(top, unitOf(code), mostSteps)
-	for n := int64(1); n <= top/step; n++ {
-		raw = append(raw, n*step)
-	}
-	slices.Sort(raw)
-	raw = slices.Compact(raw)
-	if len(raw) <= 1 {
-		return nil, -1
-	}
-	out := make([]money.Money, len(raw))
-	nowIdx := 0
-	for i, a := range raw {
-		out[i] = money.New(a, code)
-		if a == now {
-			nowIdx = i
-		}
-	}
-	return out, nowIdx
+	return s.Plan.Stops(id, s.ask.Fixed, unitOf(s.Amount.Currency))
 }
 
 // stopList returns the authoritative Trial stops once loaded, otherwise previewStops from Plan.

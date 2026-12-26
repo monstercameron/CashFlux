@@ -52,13 +52,27 @@ func (p picture) whole(r kernel.Reader, page Page) (*Whole, error) {
 		return nil, err
 	}
 	out.Lasts, out.TooEarly = !out.EndsWith.IsNegative(), periodage.Of(p.from, p.to, p.now).Early()
-	line := Line{From: p.from, To: lastDay(p.to)}
-	p.stand(&line)
-	out.Day, out.Days, out.DaysLeft, out.Elapsed = line.Day, line.Days, line.DaysLeft, line.Elapsed
 	free, err := out.Left.Amount.Sub(out.Bills.Amount)
 	if err != nil {
 		return nil, err
 	}
+	line := Line{
+		From: p.from, To: lastDay(p.to),
+		Limit: out.Limit.Amount, Spent: out.Spent.Amount, Left: out.Left.Amount,
+		Free: free, State: OnTrack,
+	}
+	if !out.Lasts && !out.TooEarly && out.EndsWith.IsNegative() {
+		line.ProjectedOver = out.EndsWith.Abs()
+	}
+	if out.Limit.Amount.IsPositive() && budgeting.PercentSpent(out.Spent.Amount, out.Limit.Amount) >= nearPercent {
+		line.State = Near
+	}
+	if len(out.Left.Missing) > 0 || len(out.Limit.Missing) > 0 {
+		line.State = Unavailable
+	}
+	p.stand(&line)
+	out.Day, out.Days, out.DaysLeft, out.Elapsed = line.Day, line.Days, line.DaysLeft, line.Elapsed
+	out.Standing, out.By = line.Standing, line.By
 	// Floor division so the daily guidance never exceeds what is actually left.
 	out.PerDay = money.New(max(free.Amount, 0)/int64(out.DaysLeft+1), p.base)
 	if !out.Lasts {

@@ -813,6 +813,9 @@ EndsWithmoney.Money
 RunsOuttime.Time
 // TooEarly reports that too little of the days in view has passed to judge the pace.
 TooEarlybool
+// Standing and By say how all budgets together stand, using the same rules as Line.
+StandingStanding
+Bymoney.Money
 }
 type Why struct {
 LineLine

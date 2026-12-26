@@ -94,20 +94,9 @@ func holds(p networth.Page, a shown) []design.Sentence {
 		design.Word("change", size(a.Move)), design.Word("before", size(a.Start)), design.Word("day", opened(p)))}
 }
 
-// turn says how an account changed, as the last word of a copy key. Up is more of what it is now,
-// so a debt that grew went up. One that was on the other side before has crossed over.
+// turn says how an account changed, as the last word of a copy key.
 func turn(p networth.Page, a networth.Account) string {
-	switch {
-	case p.Answer.Way == networth.Started:
-		return "now"
-	case a.Move.IsZero():
-		return "same"
-	case !a.Start.IsZero() && a.Start.IsNegative() != a.Owed:
-		return "crossed"
-	case a.Move.IsNegative() == a.Owed:
-		return "up"
-	}
-	return "down"
+	return networth.Change{Way: p.Answer.Way}.Turn(a)
 }
 
 // moved is the line below an account in a list.

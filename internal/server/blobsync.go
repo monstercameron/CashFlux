@@ -354,7 +354,7 @@ func (s *BlobSyncService) GetSnapshot(ctx context.Context, req backendrpc.GetSna
 	}
 	var deleted string
 	if scanErr := s.store.db.QueryRowContext(ctx, `SELECT deleted_at FROM ws_head WHERE user_id=? AND workspace_id=?`, u.ID, ws).Scan(&deleted); scanErr == nil && deleted != "" {
-		return backendrpc.GetSnapshotResponse{}, status.Error(codes.FailedPrecondition, "workspace has been deleted")
+		return backendrpc.GetSnapshotResponse{}, workspaceDeletedError()
 	} else if scanErr != nil && scanErr != sql.ErrNoRows {
 		return backendrpc.GetSnapshotResponse{}, status.Error(codes.Internal, "workspace scope could not be checked")
 	}
@@ -423,7 +423,7 @@ func (s *BlobSyncService) requireLiveWorkspace(ctx context.Context, userID, work
 		return status.Error(codes.Internal, "workspace scope could not be checked")
 	}
 	if deleted != "" {
-		return status.Error(codes.FailedPrecondition, "workspace has been deleted")
+		return workspaceDeletedError()
 	}
 	return nil
 }
@@ -552,9 +552,13 @@ func (s *BlobSyncService) ClaimPairing(ctx context.Context, req backendrpc.Claim
 	return backendrpc.ClaimPairingResponse{Found: true, Blob: blob}, nil
 }
 
+func workspaceDeletedError() error {
+	return RichErrorInfo(codes.FailedPrecondition, ErrorReasonWorkspaceDeleted, "workspace has been deleted", nil)
+}
+
 func mapBlobSyncError(err error) error {
 	if err == errWorkspaceDeleted {
-		return status.Error(codes.FailedPrecondition, "workspace has been deleted")
+		return workspaceDeletedError()
 	}
 	return status.Error(codes.Internal, fmt.Sprintf("blob sync: %v", err))
 }

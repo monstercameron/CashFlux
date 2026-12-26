@@ -75,6 +75,23 @@ type Change struct {
 	Movers []Account
 }
 
+// Turn says how an account changed over c: "now", "same", "crossed", "up" or "down".
+// Up is more of what it is now, so a debt that grew went up; one that was on the other side before
+// has crossed over.
+func (c Change) Turn(a Account) string {
+	switch {
+	case c.Way == Started:
+		return "now"
+	case a.Move.IsZero():
+		return "same"
+	case !a.Start.IsZero() && a.Start.IsNegative() != a.Owed:
+		return "crossed"
+	case a.Move.IsNegative() == a.Owed:
+		return "up"
+	}
+	return "down"
+}
+
 // Choice is what the page remembers.
 type Choice struct {
 	Months int

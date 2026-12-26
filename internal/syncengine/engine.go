@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/backoff"
 	"github.com/monstercameron/CashFlux/internal/conflictcheckpoint"
 	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/rpcprotocol"
 	"github.com/monstercameron/CashFlux/internal/store"
 	"github.com/monstercameron/CashFlux/internal/syncstate"
 )
@@ -611,7 +613,10 @@ func (e *Engine) syncOnceLocked(ctx context.Context) error {
 		return err
 	}
 
-	outbox, _ = e.state.LoadOutbox()
+	outbox, loadErr := e.state.LoadOutbox()
+	if loadErr != nil {
+		return e.recordStateReadFailure(loadErr)
+	}
 	remaining := len(OutboxForScope(outbox, e.cfg.Scope))
 	e.runMu.Lock()
 	e.consecutiveFailures = 0
@@ -695,8 +700,7 @@ func (e *Engine) recordStateReadFailure(err error) error {
 }
 
 func (e *Engine) recordNewerAppLocked(cursor WorkspaceCursor) error {
-	outbox, _ := e.state.LoadOutbox()
-	pending := len(OutboxForScope(outbox, e.cfg.Scope))
+	pending := e.pendingCountLogged()
 	e.setStatus(StatusSnapshot{
 		Phase:      syncstate.PhaseNewerApp,
 		Pending:    pending,
@@ -706,9 +710,20 @@ func (e *Engine) recordNewerAppLocked(cursor WorkspaceCursor) error {
 	return ErrNewerApp
 }
 
+func (e *Engine) pendingCountLogged() int {
+	outbox, err := e.state.LoadOutbox()
+	if err != nil {
+		e.cfg.Logger.Warn("syncengine: load outbox failed while recording status", "workspace", e.cfg.Scope.WorkspaceID, "err", err)
+		return e.Status().Pending
+	}
+	return len(OutboxForScope(outbox, e.cfg.Scope))
+}
+
 func (e *Engine) recordFailureLocked(cursor WorkspaceCursor, err error) error {
-	outbox, _ := e.state.LoadOutbox()
-	pending := len(OutboxForScope(outbox, e.cfg.Scope))
+	if isWorkspaceDeletedError(err) {
+		err = ErrWorkspaceDeleted
+	}
+	pending := e.pendingCountLogged()
 	phase := classifySyncError(err)
 	e.runMu.Lock()
 	isOffline := e.offline
@@ -730,6 +745,10 @@ func (e *Engine) recordFailureLocked(cursor WorkspaceCursor, err error) error {
 		message = ErrNewerApp.Error()
 		err = ErrNewerApp
 	}
+	if phase == syncstate.PhaseWorkspaceDeleted {
+		message = ErrWorkspaceDeleted.Error()
+		err = ErrWorkspaceDeleted
+	}
 	e.setStatus(StatusSnapshot{
 		Phase:       phase,
 		Pending:     pending,
@@ -738,6 +757,22 @@ func (e *Engine) recordFailureLocked(cursor WorkspaceCursor, err error) error {
 		NextRetryAt: nextRetry,
 	}, true)
 	return err
+}
+
+func isWorkspaceDeletedError(err error) bool {
+	if errors.Is(err, ErrWorkspaceDeleted) {
+		return true
+	}
+	var said *rpcprotocol.Error
+	if errors.As(err, &said) {
+		if said.Reason == "WORKSPACE_DELETED" {
+			return true
+		}
+		if said.Code == "FailedPrecondition" && strings.Contains(strings.ToLower(said.Message), "workspace has been deleted") {
+			return true
+		}
+	}
+	return false
 }
 
 func classifyCipherError(err error) syncstate.SyncPhase {
@@ -763,6 +798,8 @@ func classifySyncError(err error) syncstate.SyncPhase {
 		return syncstate.PhaseLocked
 	case errors.Is(err, ErrIdentityUnknown):
 		return syncstate.PhaseIdentityUnknown
+	case errors.Is(err, ErrWorkspaceDeleted):
+		return syncstate.PhaseWorkspaceDeleted
 	case errors.Is(err, ErrOffline):
 		return syncstate.PhaseOffline
 	case errors.Is(err, ErrLocalWaiting):
@@ -1066,7 +1103,10 @@ func (e *Engine) applyRemoteSnapshotLocked(cursor *WorkspaceCursor, serverJSON [
 	if store.Newer(serverJSON) {
 		return ErrNewerApp
 	}
-	prevJSON, _ := e.local.ExportRedactedJSON()
+	prevJSON, expErr := e.local.ExportRedactedJSON()
+	if expErr != nil && cursor.AppliedSeq > 0 {
+		return fmt.Errorf("export local dataset before remote snapshot: %w", expErr)
+	}
 	if cursor.AppliedSeq > 0 {
 		if err := CheckDestructiveGuard(prevJSON, serverJSON, false); err != nil {
 			return fmt.Errorf("destructive remote snapshot blocked: %w", err)
@@ -1349,8 +1389,7 @@ func (e *Engine) enterConflictWithReviewLocked(cursor WorkspaceCursor, serverJSO
 	if err := e.state.SaveConflict(stored); err != nil {
 		return fmt.Errorf("save conflict checkpoint: %w", err)
 	}
-	outbox, _ := e.state.LoadOutbox()
-	pending := len(OutboxForScope(outbox, e.cfg.Scope))
+	pending := e.pendingCountLogged()
 	e.setStatus(StatusSnapshot{
 		Phase:      syncstate.PhaseConflict,
 		Pending:    pending,
@@ -1381,6 +1420,9 @@ func (e *Engine) FetchRemote(ctx context.Context) (serverJSON []byte, head, snap
 
 	snap, err := e.transport.GetSnapshot(ctx, backendrpc.GetSnapshotRequest{Workspace: e.cfg.Scope.WorkspaceID})
 	if err != nil {
+		if isWorkspaceDeletedError(err) {
+			return nil, 0, 0, ErrWorkspaceDeleted
+		}
 		return nil, 0, 0, fmt.Errorf("get v2 snapshot: %w", err)
 	}
 	var base []byte

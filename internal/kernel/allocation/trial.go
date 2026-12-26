@@ -64,6 +64,47 @@ func (s service) Trial(ctx context.Context, ask Ask, placeID string) (Trial, err
 	})
 }
 
+// Stops returns the candidate amounts for placeID given the current Plan, fixed amounts, and one
+// major unit of the plan currency, along with the index of what placeID currently gets.
+// It returns nil, -1 when there is no amount, the place cannot be found, or only one stop exists.
+func (p Plan) Stops(placeID string, fixed map[string]money.Money, one int64) ([]money.Money, int) {
+	if p.Amount == nil || placeID == "" {
+		return nil, -1
+	}
+	at := slices.IndexFunc(p.Places, func(pl Place) bool { return pl.ID == placeID })
+	if at < 0 || p.Places[at].Gets == nil {
+		return nil, -1
+	}
+	place := p.Places[at]
+	code := p.Amount.Currency
+	top := p.Amount.Amount
+	for otherID, other := range fixed {
+		if otherID == placeID || other.Currency != code {
+			continue
+		}
+		var err error
+		if top, err = money.Sub(top, max(other.Amount, 0)); err != nil {
+			return nil, -1
+		}
+	}
+	if place.Most != nil && place.Most.Currency == code && place.Most.Amount < top {
+		top = place.Most.Amount
+	}
+	raw := stops(place.Gets.Amount, top, one)
+	if len(raw) <= 1 {
+		return nil, -1
+	}
+	out := make([]money.Money, len(raw))
+	nowIdx := 0
+	for i, a := range raw {
+		out[i] = money.New(a, code)
+		if a == place.Gets.Amount {
+			nowIdx = i
+		}
+	}
+	return out, nowIdx
+}
+
 // stops returns the amounts to try, from nothing to top in round steps of units, with now and top among
 // them. There are none when nothing can be given.
 func stops(now, top, one int64) []int64 {

@@ -506,6 +506,8 @@ func statusToRPCError(se *rpc.StatusError) *rpcprotocol.Error {
 		return &rpcprotocol.Error{Code: "ResourceExhausted", Message: "limit exceeded"}
 	case "failed_precondition":
 		return &rpcprotocol.Error{Code: "FailedPrecondition", Message: "precondition failed"}
+	case "workspace_deleted":
+		return &rpcprotocol.Error{Code: "FailedPrecondition", Message: "workspace has been deleted", Reason: "WORKSPACE_DELETED"}
 	case "already_exists":
 		return &rpcprotocol.Error{Code: "AlreadyExists", Message: "resource already exists"}
 	case "aborted":

@@ -123,6 +123,9 @@ type Whole struct {
 	RunsOut time.Time
 	// TooEarly reports that too little of the days in view has passed to judge the pace.
 	TooEarly bool
+	// Standing and By say how all budgets together stand, using the same rules as Line.
+	Standing Standing
+	By       money.Money
 }
 
 // Line is one budget in its own period. Base + CarriedIn + Raised = Limit, and Limit - Spent = Left.

@@ -520,9 +520,11 @@ KindStretchKind
 // row of the next stretch.
 Incomestring
 From, Totime.Time
-// Count is how many payments ToPay adds up. What is charged to a card or another account outside
-// the household's cash is among Dues only.
+// Count is how many payments ToPay adds up. ByHand is how many of them wait for a person to pay
+// or record them. What is charged to a card or another account outside the household's cash is
+// among Dues only.
 Countint
+ByHandint
 ToPaykernel.Total
 Dues[]Due
 }

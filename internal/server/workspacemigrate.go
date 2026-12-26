@@ -118,7 +118,12 @@ var (
 	// data — silently, with the migration reported as successful. Both sides are
 	// therefore locked, which closes the window rather than narrowing it.
 	ErrMigrationTargetUnlocked = errors.New("server migrate: both accounts must be suspended for the duration")
+	// ErrMigrationSealedUnsupported refuses plaintext replace or merge when either
+	// side contains end-to-end encrypted BlobSync rows.
+	ErrMigrationSealedUnsupported = errors.New("server migrate: sealed workspaces cannot be replaced or merged on the server")
 )
+
+var sealedWorkspaceTables = []string{"change_log", "change_hash", "ws_head", "ws_snapshot", "keyring"}
 
 // PreviewMigration assembles the before picture without changing anything.
 func (s *Store) PreviewMigration(mode MigrationMode, sourceUserID, targetUserID, workspaceID string) (MigrationPreview, error) {
@@ -168,6 +173,16 @@ func (s *Store) previewMigration(mode MigrationMode, sourceUserID, targetUserID,
 	} else {
 		out.SourceBlobs = n
 	}
+	sealedBytes, sealedHead, hasSealed, err := s.sealedWorkspaceStats(sourceUserID, workspaceID)
+	if err != nil {
+		return MigrationPreview{}, err
+	}
+	if hasSealed {
+		out.SourceBytes += sealedBytes
+		if sealedHead > out.SourceVersion {
+			out.SourceVersion = sealedHead
+		}
+	}
 
 	switch mode {
 	case MigrateTransfer:
@@ -192,7 +207,7 @@ func (s *Store) previewMigration(mode MigrationMode, sourceUserID, targetUserID,
 				}
 			}
 		}
-		if out.SourceBytes == 0 {
+		if out.SourceBytes == 0 && !hasSealed {
 			out.Warnings = append(out.Warnings, "the source workspace has no snapshot yet — this transfers an empty workspace")
 		}
 	case MigrateReplace:
@@ -262,6 +277,11 @@ func (s *Store) previewReplace(sourceUserID, sourceWorkspaceID, targetUserID, ta
 	if out.TargetBlobs, err = s.countWorkspaceBlobs(out.TargetUserID, out.TargetWorkspac); err != nil {
 		return MigrationPreview{}, err
 	}
+	if sealed, err := s.anySealedWorkspace(out.SourceUserID, out.WorkspaceID, out.TargetUserID, out.TargetWorkspac); err != nil {
+		return MigrationPreview{}, err
+	} else if sealed {
+		return blockPreview(out, ErrMigrationSealedUnsupported.Error()), nil
+	}
 	if out.SourceBytes == 0 {
 		return blockPreview(out, "the source workspace has no snapshot — replacing with nothing would erase the target"), nil
 	}
@@ -319,6 +339,55 @@ func (s *Store) countWorkspaceBlobs(userID, workspaceID string) (int, error) {
 		return 0, fmt.Errorf("server store: count workspace blobs: %w", err)
 	}
 	return n, nil
+}
+
+func (s *Store) sealedWorkspaceStats(userID, workspaceID string) (bytes int, head int64, hasSealed bool, err error) {
+	var snapBytes, logBytes, keyBytes, headRows int
+	if err = s.db.QueryRow(`SELECT COALESCE(SUM(LENGTH(blob)), 0) FROM ws_snapshot WHERE user_id = ? AND workspace_id = ?`, userID, workspaceID).Scan(&snapBytes); err != nil {
+		return 0, 0, false, fmt.Errorf("server store: sealed snapshot stats: %w", err)
+	}
+	if err = s.db.QueryRow(`SELECT COALESCE(SUM(LENGTH(blob)), 0) FROM change_log WHERE user_id = ? AND workspace_id = ?`, userID, workspaceID).Scan(&logBytes); err != nil {
+		return 0, 0, false, fmt.Errorf("server store: sealed change_log stats: %w", err)
+	}
+	if err = s.db.QueryRow(`SELECT COALESCE(SUM(LENGTH(blob)), 0) FROM keyring WHERE user_id = ? AND workspace_id = ?`, userID, workspaceID).Scan(&keyBytes); err != nil {
+		return 0, 0, false, fmt.Errorf("server store: sealed keyring stats: %w", err)
+	}
+	err = s.db.QueryRow(`SELECT COUNT(*), COALESCE(MAX(next_seq), 0) FROM ws_head WHERE user_id = ? AND workspace_id = ?`, userID, workspaceID).Scan(&headRows, &head)
+	if err != nil {
+		return 0, 0, false, fmt.Errorf("server store: sealed ws_head stats: %w", err)
+	}
+	if head > 0 {
+		head-- // next_seq is 1 past the last committed seq
+	}
+	bytes = snapBytes + logBytes + keyBytes
+	hasSealed = headRows > 0 || bytes > 0
+	return bytes, head, hasSealed, nil
+}
+
+func hasSealedWorkspaceTx(tx *sql.Tx, userID, workspaceID string) (bool, error) {
+	for _, table := range sealedWorkspaceTables {
+		var n int
+		if err := tx.QueryRow(`SELECT COUNT(*) FROM `+table+` WHERE user_id = ? AND workspace_id = ?`, userID, workspaceID).Scan(&n); err != nil {
+			return false, fmt.Errorf("server migrate: check sealed %s: %w", table, err)
+		}
+		if n > 0 {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func (s *Store) anySealedWorkspace(sourceUserID, sourceWorkspaceID, targetUserID, targetWorkspaceID string) (bool, error) {
+	tx, err := s.db.Begin()
+	if err != nil {
+		return false, fmt.Errorf("server migrate: check sealed begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	srcSealed, err := hasSealedWorkspaceTx(tx, sourceUserID, sourceWorkspaceID)
+	if err != nil || srcSealed {
+		return srcSealed, err
+	}
+	return hasSealedWorkspaceTx(tx, targetUserID, targetWorkspaceID)
 }
 
 // TransferWorkspace moves ownership of one workspace to another account, in a
@@ -406,6 +475,11 @@ func (s *Store) transferWorkspace(sourceUserID, targetUserID, workspaceID string
 	if clash > 0 {
 		return MigrationResult{}, ErrMigrationTargetExists
 	}
+	if targetSealed, err := hasSealedWorkspaceTx(tx, targetUserID, workspaceID); err != nil {
+		return MigrationResult{}, err
+	} else if targetSealed {
+		return MigrationResult{}, ErrMigrationTargetExists
+	}
 	res, err := tx.Exec(`UPDATE workspaces SET user_id = ?, updated_at = ? WHERE id = ? AND user_id = ?`,
 		targetUserID, formatTime(now.UTC()), workspaceID, sourceUserID)
 	if err != nil {
@@ -418,9 +492,11 @@ func (s *Store) transferWorkspace(sourceUserID, targetUserID, workspaceID string
 	if affected == 0 {
 		return MigrationResult{}, ErrMigrationSourceMissing
 	}
-	// The workspace's data has to follow it. Same transaction as the line above,
-	// so ownership can never end up split between two accounts.
-	for _, table := range []string{"snapshots", "snapshot_history", "workspace_blobs"} {
+	// The workspace's data (including sealed BlobSync rows) has to follow it.
+	// Same transaction as the line above, so ownership can never end up split
+	// between two accounts.
+	tables := append([]string{"snapshots", "snapshot_history", "workspace_blobs"}, sealedWorkspaceTables...)
+	for _, table := range tables {
 		if _, err := tx.Exec(
 			`UPDATE `+table+` SET user_id = ? WHERE user_id = ? AND workspace_id = ?`,
 			targetUserID, sourceUserID, workspaceID); err != nil {
@@ -474,6 +550,16 @@ func (s *Store) replaceWorkspaceSnapshot(sourceUserID, sourceWorkspaceID, target
 		if err := requireBothSuspendedTx(tx, sourceUserID, targetUserID); err != nil {
 			return MigrationResult{}, err
 		}
+	}
+	if srcSealed, err := hasSealedWorkspaceTx(tx, sourceUserID, sourceWorkspaceID); err != nil {
+		return MigrationResult{}, err
+	} else if srcSealed {
+		return MigrationResult{}, ErrMigrationSealedUnsupported
+	}
+	if tgtSealed, err := hasSealedWorkspaceTx(tx, targetUserID, targetWorkspaceID); err != nil {
+		return MigrationResult{}, err
+	} else if tgtSealed {
+		return MigrationResult{}, ErrMigrationSealedUnsupported
 	}
 	var sourceDataset []byte
 	err = tx.QueryRow(`SELECT dataset_json FROM snapshots WHERE user_id = ? AND workspace_id = ?`,

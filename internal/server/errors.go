@@ -22,6 +22,7 @@ const (
 	ErrorReasonUnsupportedMedia    ErrorReason = "REQUEST_UNSUPPORTED_MEDIA"
 	ErrorReasonNotFound            ErrorReason = "RESOURCE_NOT_FOUND"
 	ErrorReasonFailedPrecondition  ErrorReason = "FAILED_PRECONDITION"
+	ErrorReasonWorkspaceDeleted    ErrorReason = "WORKSPACE_DELETED"
 	ErrorReasonResourceExhausted   ErrorReason = "RESOURCE_EXHAUSTED"
 	ErrorReasonRateLimited         ErrorReason = "RATE_LIMITED"
 	ErrorReasonUpstreamUnavailable ErrorReason = "UPSTREAM_UNAVAILABLE"

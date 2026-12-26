@@ -76,6 +76,7 @@ const Unfinished
 const WillRunShort
 const YouOwe
 const YouOwn
+func (f TransferForm) DefaultFromID(toID, code string) string
 func Invariants() []kernel.Hook
 func New(k *kernel.Kernel) API
 func Reactions() []kernel.Hook

@@ -140,6 +140,13 @@ type completionCase struct {
 	wantContent   string
 }
 
+func newJSONPost(target string, body io.Reader) *http.Request {
+	req := httptest.NewRequest(http.MethodPost, target, body)
+	req.Host = "127.0.0.1:8099"
+	req.Header.Set("Content-Type", "application/json")
+	return req
+}
+
 func assertCompletionCase(t *testing.T, tc completionCase, wantSchema string, wantImgBytes []byte) {
 	t.Helper()
 	var gotArgs []string
@@ -166,7 +173,7 @@ func assertCompletionCase(t *testing.T, tc completionCase, wantSchema string, wa
 
 	srv := NewServer(Config{Bin: "mock-codex", ForceEffort: tc.forceEffort}, runner, quietLogger())
 	rec := httptest.NewRecorder()
-	srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, tc.path, strings.NewReader(tc.body)))
+	srv.Handler().ServeHTTP(rec, newJSONPost(tc.path, strings.NewReader(tc.body)))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200; body = %s", rec.Code, rec.Body.String())
 	}
@@ -375,7 +382,7 @@ func runFilePartCase(t *testing.T, filename, fileData string, wantImg, wantDir b
 		t.Fatalf("marshal request: %v", err)
 	}
 	rec := httptest.NewRecorder()
-	NewServer(Config{Bin: "mock-codex"}, runner, quietLogger()).Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/v1/chat/completions", bytes.NewReader(payload)))
+	NewServer(Config{Bin: "mock-codex"}, runner, quietLogger()).Handler().ServeHTTP(rec, newJSONPost("/v1/chat/completions", bytes.NewReader(payload)))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200; body = %s", rec.Code, rec.Body.String())
 	}
@@ -401,7 +408,7 @@ func TestChatCompletionsRunnerError(t *testing.T) {
 	}
 	srv := NewServer(Config{Bin: "mock-codex"}, runner, quietLogger())
 	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{
+	req := newJSONPost("/v1/chat/completions", strings.NewReader(`{
 		"messages": [{"role": "user", "content": "hi"}]
 	}`))
 	srv.Handler().ServeHTTP(rec, req)
@@ -440,5 +447,57 @@ func TestLoopbackValidation(t *testing.T) {
 	}
 	if isLoopbackOrigin("http://localhost.evil.example") {
 		t.Error("expected lookalike origin to be rejected")
+	}
+}
+
+func TestRejectsCrossSiteRequests(t *testing.T) {
+	srv := NewServer(Config{Bin: "mock-codex"}, func(_ context.Context, _ string, _ []string, _ string) (RunResult, error) {
+		return RunResult{Stdout: "ok"}, nil
+	}, quietLogger())
+	h := srv.Handler()
+	validBody := `{"messages":[{"role":"user","content":"hi"}]}`
+
+	cases := []struct {
+		name        string
+		method      string
+		target      string
+		host        string
+		origin      string
+		contentType string
+		body        string
+		wantStatus  int
+	}{
+		{"foreign host on GET", http.MethodGet, "/healthz", "evil.example", "", "", "", http.StatusForbidden},
+		{"foreign host on POST", http.MethodPost, "/v1/chat/completions", "evil.example:8099", "", "application/json", validBody, http.StatusForbidden},
+		{"foreign origin on GET", http.MethodGet, "/v1/models", "127.0.0.1:8099", "https://evil.example", "", "", http.StatusForbidden},
+		{"foreign origin on POST", http.MethodPost, "/v1/chat/completions", "127.0.0.1:8099", "https://evil.example", "application/json", validBody, http.StatusForbidden},
+		{"foreign origin on OPTIONS", http.MethodOptions, "/v1/chat/completions", "127.0.0.1:8099", "https://evil.example", "", "", http.StatusForbidden},
+		{"text/plain POST rejected", http.MethodPost, "/v1/chat/completions", "127.0.0.1:8099", "", "text/plain", validBody, http.StatusUnsupportedMediaType},
+		{"missing content-type POST rejected", http.MethodPost, "/v1/chat/completions", "127.0.0.1:8099", "", "", validBody, http.StatusUnsupportedMediaType},
+		{"valid loopback JSON POST", http.MethodPost, "/v1/chat/completions", "127.0.0.1:8099", "http://127.0.0.1:8080", "application/json; charset=utf-8", validBody, http.StatusOK},
+		{"valid localhost host POST without origin", http.MethodPost, "/chat/completions", "localhost:8099", "", "application/json", validBody, http.StatusOK},
+		{"valid ipv6 loopback host GET", http.MethodGet, "/healthz", "[::1]:8099", "http://[::1]:3000", "", "", http.StatusOK},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var body io.Reader
+			if tc.body != "" {
+				body = strings.NewReader(tc.body)
+			}
+			req := httptest.NewRequest(tc.method, tc.target, body)
+			req.Host = tc.host
+			if tc.origin != "" {
+				req.Header.Set("Origin", tc.origin)
+			}
+			if tc.contentType != "" {
+				req.Header.Set("Content-Type", tc.contentType)
+			}
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+			if rec.Code != tc.wantStatus {
+				t.Fatalf("status = %d, want %d (body=%s)", rec.Code, tc.wantStatus, rec.Body.String())
+			}
+		})
 	}
 }

@@ -6,7 +6,7 @@ import (
 	"context"
 	"maps"
 	"slices"
-	"strconv"
+	"strings"
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -137,14 +137,26 @@ func rate(m *validate.TypedForm[draft], field widgets.Field, get func(draft) *fl
 			if text == "" {
 				return nil, nil
 			}
-			value, err := strconv.ParseFloat(text, 64)
-			return &value, err
+			parsed, err := money.ParseRate(strings.TrimSpace(text))
+			if err != nil {
+				return nil, err
+			}
+			steps, err := parsed.Of(1_000_000, money.RoundHalfAwayFromZero)
+			if err != nil {
+				return nil, err
+			}
+			value := float64(steps) / 1_000_000 // float: accounts.Draft stores rate percentages as float64
+			return &value, nil
 		},
 		func(value *float64) string {
 			if value == nil {
 				return ""
 			}
-			return strconv.FormatFloat(*value, 'f', -1, 64)
+			parsed, err := money.RateOf(*value)
+			if err != nil {
+				return ""
+			}
+			return parsed.Decimal(6)
 		}))}
 }
 

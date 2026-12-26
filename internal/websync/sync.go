@@ -32,6 +32,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/connection"
 	"github.com/monstercameron/CashFlux/internal/kernel/settings"
+	"github.com/monstercameron/CashFlux/internal/rpcprotocol"
 	"github.com/monstercameron/CashFlux/internal/serverlink"
 	"github.com/monstercameron/CashFlux/internal/store"
 	"github.com/monstercameron/CashFlux/internal/syncengine"
@@ -1422,6 +1423,11 @@ func (s *Sync) DeleteServerCopy(ctx context.Context, name string) error {
 		return err
 	}
 	s.mu.Lock()
+	prevPasscode := s.passcode
+	prevReason := s.lastReason
+	prevStatus := s.lastStatus
+	prevCaughtUp := s.caughtUp
+	prevWrong := s.wrongPasscode
 	s.engine = nil
 	s.caughtUp = false
 	s.wrongPasscode = false
@@ -1433,17 +1439,40 @@ func (s *Sync) DeleteServerCopy(ctx context.Context, name string) error {
 	s.mu.Unlock()
 	s.stopListener()
 
-	calls := serverlink.Calls{Door: s.o.Tab}
-	var v2Out backendrpc.BlobSyncDeleteWorkspaceResponse
-	if err := calls.Invoke(ctx, who, backendrpc.MethodBlobSyncDelete, backendrpc.BlobSyncDeleteWorkspaceRequest{Workspace: wsID}, &v2Out); err != nil {
-		_ = s.savePersisted(prev)
-		return err
-	}
-	_ = s.clearScopeQueue(conflictcheckpoint.Scope{
+	prevScope := conflictcheckpoint.Scope{
 		ServerID:    prev.Server.ID,
 		AccountID:   prev.AccountID,
 		WorkspaceID: prev.WorkspaceID,
-	})
+	}
+	calls := serverlink.Calls{Door: s.o.Tab}
+	var v2Out backendrpc.BlobSyncDeleteWorkspaceResponse
+	if err := calls.Invoke(ctx, who, backendrpc.MethodBlobSyncDelete, backendrpc.BlobSyncDeleteWorkspaceRequest{Workspace: wsID}, &v2Out); err != nil {
+		saveErr := s.savePersisted(prev)
+		if saveErr != nil {
+			s.restorePersisted(prev)
+			if s.o.Log != nil {
+				s.o.Log.Warn("websync: restore sync state on DeleteServerCopy rollback failed", "err", saveErr)
+			}
+		}
+		s.mu.Lock()
+		s.passcode = prevPasscode
+		s.lastReason = prevReason
+		s.lastStatus = prevStatus
+		s.caughtUp = prevCaughtUp
+		s.wrongPasscode = prevWrong
+		s.mu.Unlock()
+		if prev.Enabled && prevScope.Validate() == nil {
+			if recErr := s.recordWholeUnsent(prevScope); recErr != nil && s.o.Log != nil {
+				s.o.Log.Warn("websync: record whole unsent on DeleteServerCopy rollback failed", "err", recErr)
+			}
+		}
+		s.ensureListening()
+		if saveErr != nil {
+			return errors.Join(err, saveErr)
+		}
+		return err
+	}
+	_ = s.clearScopeQueue(prevScope)
 	s.notify(ctx, "sync.deleteServerCopy")
 	return nil
 }
@@ -2150,8 +2179,9 @@ func (s *Sync) canAutoSync() bool {
 	st := s.persisted
 	offline := s.offline
 	closed := s.closed
+	deleted := s.lastStatus.Phase == syncstate.PhaseWorkspaceDeleted || s.lastReason == settings.ProblemWorkspaceDeleted
 	s.mu.Unlock()
-	if closed || offline || !known || !s.o.AllowUpload || !st.Enabled || st.WorkspaceID == "" {
+	if closed || offline || deleted || !known || !s.o.AllowUpload || !st.Enabled || st.WorkspaceID == "" {
 		return false
 	}
 	if s.isSample() || !s.hasUsablePasscode() {
@@ -2436,6 +2466,14 @@ func (s *Sync) classifySyncError(err error) error {
 		return invalid("", settings.ProblemNoLock)
 	case errors.Is(err, syncengine.ErrConflictCopyOutdated), errors.Is(err, syncengine.ErrNoActiveConflict):
 		return kernel.ErrConflict
+	case isWorkspaceDeleted(err):
+		s.mu.Lock()
+		s.caughtUp = false
+		s.lastReason = settings.ProblemWorkspaceDeleted
+		s.lastStatus.Phase = syncstate.PhaseWorkspaceDeleted
+		s.mu.Unlock()
+		s.stopListener()
+		return syncengine.ErrWorkspaceDeleted
 	default:
 		s.mu.Lock()
 		if errors.Is(err, syncengine.ErrNewerApp) {
@@ -2444,6 +2482,15 @@ func (s *Sync) classifySyncError(err error) error {
 		s.mu.Unlock()
 		return err
 	}
+}
+
+func isWorkspaceDeleted(err error) bool {
+	if errors.Is(err, syncengine.ErrWorkspaceDeleted) {
+		return true
+	}
+	var said *rpcprotocol.Error
+	return errors.As(err, &said) && (said.Reason == "WORKSPACE_DELETED" ||
+		(said.Code == "FailedPrecondition" && strings.Contains(strings.ToLower(said.Message), "workspace has been deleted")))
 }
 
 func mapPhase(phase syncstate.SyncPhase) settings.SyncState {

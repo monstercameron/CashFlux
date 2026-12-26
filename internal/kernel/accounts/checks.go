@@ -124,6 +124,19 @@ type TransferForm struct {
 	CanEdit bool
 }
 
+// DefaultFromID returns the first cash account in code other than toID, or "" when none exists.
+func (f TransferForm) DefaultFromID(toID, code string) string {
+	for _, c := range f.Accounts {
+		if c.AccountID == toID || c.Kind != accountkind.Cash {
+			continue
+		}
+		if c.Balance != nil && c.Balance.Currency == code {
+			return c.AccountID
+		}
+	}
+	return ""
+}
+
 // TransferChoice is one account of a transfer.
 type TransferChoice struct {
 	AccountID string

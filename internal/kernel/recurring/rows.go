@@ -178,6 +178,9 @@ func (b register) stretches(f dues.Forecast) ([]Stretch, error) {
 		for _, d := range s.Dues {
 			if d.Amount.IsNegative() && !d.OutsideCash {
 				paying = append(paying, d.Due)
+				if d.BillID != "" && !d.PostsItself && !d.PaidByBiller {
+					s.ByHand++
+				}
 			}
 		}
 		if _, s.ToPay, err = b.Sums(paying); err != nil {

@@ -67,7 +67,8 @@ var settingsKernelKeys = Catalog{
 	"settings.problem.weak":         "This passcode is easy to guess. Use at least 4 characters, and not one repeated or a row such as 1234.",
 	"settings.problem.hint":         "The hint must not contain the passcode.",
 	"settings.problem.deviceUnlock": "This device could not be used to unlock CashFlux.",
-	"settings.problem.notHere":      "This version of CashFlux cannot do this yet. Nothing was changed.",
+	"settings.problem.notHere":          "This version of CashFlux cannot do this yet. Nothing was changed.",
+	"settings.problem.workspaceDeleted": "This household was deleted on the server. Your copy on this device is safe.",
 }
 
 func init() {

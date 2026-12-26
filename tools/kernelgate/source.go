@@ -192,6 +192,8 @@ func importProblem(f source, imported string) string {
 		return "pages do not import each other: share through internal/webui/design"
 	case page(f.path) != "" && strings.HasSuffix(imported, "/GoWebFrameWerks/css"):
 		return "pages have no styles of their own: ask for a part in internal/webui/design"
+	case page(f.path) != "" && isLocal && !f.test() && local == kernelDir+"/apphost":
+		return "pages reach the app through area APIs, not internal/kernel/apphost"
 	case within(f.path, webDir) && isLocal && !f.test() && local != kernelDir+"/apphost" && !slices.ContainsFunc(webAllowed, func(dir string) bool { return within(local, dir) }):
 		return "pages reach the app through internal/kernel only"
 	case !within(f.path, kernelDir):
@@ -298,6 +300,9 @@ func sourceProblems(f source) []string {
 			name := callName(n)
 			if page(f.path) != "" && slices.Contains([]string{"h.Raw", "h.Elem", "h.Style", "h.Input", "h.Button", "h.Select", "h.Textarea"}, name) {
 				problems = append(problems, fmt.Sprintf("%s: %s: controls come from GoWebFrameWidgets", f.at(n.Pos()), name))
+			}
+			if page(f.path) != "" && name == "strconv.ParseFloat" && !marked(n.Pos()) {
+				problems = append(problems, fmt.Sprintf("%s: %s: parse rates with money.ParseRate and amounts with money.ParseMinor; for a figure that is not money, end the line with %q and why", f.at(n.Pos()), name, exactMarker))
 			}
 			if fix, banned := bannedCalls[name]; banned && !marked(n.Pos()) {
 				problems = append(problems, fmt.Sprintf("%s: %s: %s", f.at(n.Pos()), name, fix))

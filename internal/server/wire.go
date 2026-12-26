@@ -502,6 +502,14 @@ func statusErrorForGRPC(ctx context.Context, err error) *rpc.StatusError {
 	case codes.ResourceExhausted:
 		return mapResourceExhausted(ctx, st)
 	case codes.FailedPrecondition:
+		for _, detail := range st.Details() {
+			if info, ok := detail.(*errdetails.ErrorInfo); ok && ErrorReason(info.Reason) == ErrorReasonWorkspaceDeleted {
+				return &rpc.StatusError{Status: http.StatusPreconditionFailed, Code: "workspace_deleted", Message: "workspace has been deleted"}
+			}
+		}
+		if strings.Contains(strings.ToLower(st.Message()), "workspace has been deleted") {
+			return &rpc.StatusError{Status: http.StatusPreconditionFailed, Code: "workspace_deleted", Message: "workspace has been deleted"}
+		}
 		return &rpc.StatusError{Status: http.StatusPreconditionFailed, Code: "failed_precondition", Message: "precondition failed"}
 	case codes.AlreadyExists:
 		return &rpc.StatusError{Status: http.StatusConflict, Code: "already_exists", Message: "resource already exists"}

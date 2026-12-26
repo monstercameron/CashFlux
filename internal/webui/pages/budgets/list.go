@@ -107,13 +107,7 @@ func bars(ctx context.Context, page budgets.Page) []design.PaceBar {
 const wholeID = "all-budgets"
 
 func wholeBar(ctx context.Context, whole budgets.Whole) design.PaceBar {
-	line := budgets.Line{Standing: budgets.Fine, Left: whole.Left.Amount, Limit: whole.Limit.Amount}
-	switch {
-	case line.Left.IsNegative():
-		line.Standing, line.By = budgets.OverLimit, line.Left.Abs()
-	case line.Left.IsZero():
-		line.Standing = budgets.UsedUp
-	}
+	line := budgets.Line{Standing: whole.Standing, By: whole.By, Left: whole.Left.Amount, Limit: whole.Limit.Amount}
 	says, tone := rowReading(ctx, line)
 	return design.PaceBar{ID: wholeID, Whole: true, Name: i18n.T(ctx, "web.budgets.whole.name"), Says: says, Tone: tone,
 		Spent: whole.Spent.Amount, Limit: whole.Limit.Amount, Elapsed: whole.Elapsed}

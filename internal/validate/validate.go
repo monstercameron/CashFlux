@@ -10,6 +10,7 @@ package validate
 
 import (
 	"fmt"
+	"math"
 	"strings"
 
 	"github.com/monstercameron/CashFlux/internal/catname"
@@ -111,8 +112,12 @@ func ValidateAccount(a domain.Account) Issues {
 	}
 	// A rate that was never recorded is not a negative rate (WF4-b): there is
 	// nothing to reject when nobody has filled one in.
-	if r, ok := a.RateAPR(); ok && r < 0 {
-		is.add("interestRateApr", "cannot be negative")
+	if r, ok := a.RateAPR(); ok {
+		if math.IsNaN(r) || math.IsInf(r, 0) {
+			is.add("interestRateApr", "must be a finite number")
+		} else if r < 0 {
+			is.add("interestRateApr", "cannot be negative")
+		}
 	}
 	return is
 }

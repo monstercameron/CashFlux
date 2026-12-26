@@ -42,6 +42,11 @@ func (s *Store) previewMerge(sourceUserID, sourceWorkspaceID, targetUserID, targ
 	if blind {
 		out.WorkspaceName = ""
 	}
+	if sealed, err := s.anySealedWorkspace(out.SourceUserID, out.WorkspaceID, out.TargetUserID, out.TargetWorkspac); err != nil {
+		return MigrationPreview{}, err
+	} else if sealed {
+		return blockPreview(out, ErrMigrationSealedUnsupported.Error()), nil
+	}
 	if len(source) == 0 {
 		return blockPreview(out, "the source workspace has no snapshot — there is nothing to merge in"), nil
 	}
@@ -109,6 +114,16 @@ func (s *Store) mergeWorkspaceSnapshot(sourceUserID, sourceWorkspaceID, targetUs
 		if err := requireBothSuspendedTx(tx, sourceUserID, targetUserID); err != nil {
 			return MigrationResult{}, report, err
 		}
+	}
+	if srcSealed, err := hasSealedWorkspaceTx(tx, sourceUserID, sourceWorkspaceID); err != nil {
+		return MigrationResult{}, report, err
+	} else if srcSealed {
+		return MigrationResult{}, report, ErrMigrationSealedUnsupported
+	}
+	if tgtSealed, err := hasSealedWorkspaceTx(tx, targetUserID, targetWorkspaceID); err != nil {
+		return MigrationResult{}, report, err
+	} else if tgtSealed {
+		return MigrationResult{}, report, ErrMigrationSealedUnsupported
 	}
 	var sourceDataset []byte
 	err = tx.QueryRow(`SELECT dataset_json FROM snapshots WHERE user_id = ? AND workspace_id = ?`,

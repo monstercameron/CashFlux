@@ -87,24 +87,12 @@ func startOf(open record, today time.Time) move {
 	}
 	code := cmp.Or(currencyIn(open.transfer.Accounts, at.from), currencyIn(open.transfer.Accounts, at.to))
 	if out.From == "" && out.To != "" && code != "" {
-		out.From = defaultSourceAccount(open.transfer.Accounts, out.To, code)
+		out.From = open.transfer.DefaultFromID(out.To, code)
 	}
 	if minor, err := money.ParseMinor(at.amount, currency.Decimals(code)); err == nil && code != "" && minor > 0 {
 		out.Amount = &money.Money{Amount: minor, Currency: code}
 	}
 	return out
-}
-
-func defaultSourceAccount(choices []accounts.TransferChoice, toID, code string) string {
-	for _, c := range choices {
-		if c.AccountID == toID || string(c.Kind) != "cash" {
-			continue
-		}
-		if c.Balance != nil && c.Balance.Currency == code {
-			return c.AccountID
-		}
-	}
-	return ""
 }
 
 func (p *page) transferring(ctx context.Context, open record) h.Node {
