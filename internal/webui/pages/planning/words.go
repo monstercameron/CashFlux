@@ -66,16 +66,16 @@ func on(ctx context.Context, day, today time.Time) string {
 	return msg(ctx, "on", i18n.Str("day", text))
 }
 
-func currencies(codes []string) design.Part {
-	return design.Word("currencies", strings.Join(codes, ", "))
+func currencies(ctx context.Context, codes []string) design.Part {
+	return design.Word("currencies", strings.Join(codes, msg(ctx, "sep")))
 }
 
 // partial adds that a figure is not complete. Such a figure must not look as if it were.
-func partial(answer []design.Sentence, missing []string) []design.Sentence {
+func partial(ctx context.Context, answer []design.Sentence, missing []string) []design.Sentence {
 	if len(missing) == 0 {
 		return answer
 	}
-	return append(answer, say("partial", currencies(missing)))
+	return append(answer, say("partial", currencies(ctx, missing)))
 }
 
 // links are the ways on from an answer.
@@ -88,7 +88,7 @@ func links(ctx context.Context, canEdit bool, missing []string, more ...widgets.
 }
 
 func addRate(ctx context.Context, missing []string) widgets.Action {
-	return widgets.Action{ID: "rate", Label: kit.Lit(msg(ctx, "rate", i18n.Str("currencies", strings.Join(missing, ", ")))), Href: currencyRates}
+	return widgets.Action{ID: "rate", Label: kit.Lit(msg(ctx, "rate", i18n.Str("currencies", strings.Join(missing, msg(ctx, "sep"))))), Href: currencyRates}
 }
 
 // withoutRate is the answer when nothing can be worked out until there is a rate.
@@ -96,11 +96,28 @@ func withoutRate(ctx context.Context, canEdit bool, missing []string) *design.Op
 	if len(missing) == 0 {
 		return nil
 	}
-	o := &design.Opening{Answer: []design.Sentence{say("noRate", currencies(missing))}}
+	o := &design.Opening{Answer: []design.Sentence{say("noRate", currencies(ctx, missing))}}
 	if canEdit {
 		o.Links = []widgets.Action{addRate(ctx, missing)}
 	}
 	return o
+}
+
+// absMoney and negMoney wrap checked money helpers for display so callers never invoke panicking Neg/Abs.
+func absMoney(m money.Money) money.Money {
+	out, err := m.AbsChecked()
+	if err != nil {
+		return m
+	}
+	return out
+}
+
+func negMoney(m money.Money) money.Money {
+	out, err := m.NegChecked()
+	if err != nil {
+		return m
+	}
+	return out
 }
 
 // term is a line of a sum that adds up to its last one.

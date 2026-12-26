@@ -83,7 +83,7 @@ func cashOpening(ctx context.Context, c planning.Cash) *design.Opening {
 	if c.Daily != nil && c.Payday != nil && (c.Daily.State != planning.DailyFree || c.Daily.Tight) {
 		answer = append(answer, daily(ctx, c))
 	}
-	return &design.Opening{Answer: partial(answer, c.Missing), Links: links(ctx, c.CanEdit, c.Missing, cashLinks(ctx, c)...)}
+	return &design.Opening{Answer: partial(ctx, answer, c.Missing), Links: links(ctx, c.CanEdit, c.Missing, cashLinks(ctx, c)...)}
 }
 
 // everyday says what usual spending makes of the result.
@@ -92,7 +92,7 @@ func everyday(ctx context.Context, c planning.Cash) design.Sentence {
 	if c.WithEveryday.IsNegative() {
 		key = "cash.everyday.short"
 	}
-	return say(key, amount("usual", *c.Everyday), amount("amount", c.WithEveryday.Abs()), design.Word("day", design.Day(ctx, c.To, c.Today)))
+	return say(key, amount("usual", *c.Everyday), amount("amount", absMoney(*c.WithEveryday)), design.Word("day", design.Day(ctx, c.To, c.Today)))
 }
 
 // daily says what can be spent until the next income, or what holds it back.
@@ -138,7 +138,7 @@ func moves(cash rx.Getter[planning.Cash]) func(context.Context) h.Node {
 
 // moveRow is what comes or goes with the same amount each time, on all its days.
 func moveRow(ctx context.Context, c planning.Cash, move planning.CashGroup) design.Row {
-	row := design.Row{ID: move.ItemID + move.TransactionID + move.Amount.String(), Title: move.Name, Total: &kernel.Total{Amount: move.Amount}, Signed: true}
+	row := design.Row{ID: "item:" + move.ItemID + "|tx:" + move.TransactionID + "|" + move.Amount.String(), Title: move.Name, Total: &kernel.Total{Amount: move.Amount}, Signed: true}
 	for i, due := range move.Days {
 		fact := design.Fact{Text: design.DayAlone(ctx, due, c.Today)}
 		if move.Overdue && i == 0 {
@@ -186,7 +186,7 @@ func cashSum(cash rx.Getter[planning.Cash]) func(context.Context) h.Node {
 				if !c.DueToday.IsZero() {
 					now.Detail = msg(ctx, "cash.start.tonight", i18n.Str("amount", design.FullAmount(c.Tonight)))
 				}
-				return []design.Row{now, term("in", msg(ctx, "cash.in"), c.In.Amount, true), term("out", msg(ctx, "cash.outgo"), c.Out.Amount.Neg(), true)}
+				return []design.Row{now, term("in", msg(ctx, "cash.in"), c.In.Amount, true), term("out", msg(ctx, "cash.outgo"), negMoney(c.Out.Amount), true)}
 			},
 		})
 	}

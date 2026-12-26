@@ -89,7 +89,7 @@ func paceSum(ctx context.Context, pace *planning.Pace) []entry {
 		if paysDebts(*pace) {
 			key = "basis.debts"
 		}
-		out = append(out, signed(msg(ctx, key), pace.Debts.Neg()), signed(msg(ctx, "basis.left"), pace.Kept))
+		out = append(out, signed(msg(ctx, key), negMoney(*pace.Debts)), signed(msg(ctx, "basis.left"), pace.Kept))
 	}
 	return out
 }

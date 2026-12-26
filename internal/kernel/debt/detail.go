@@ -25,7 +25,11 @@ func (b *books) detail(accountID string, view View) (Detail, error) {
 	out.IsLoan, out.IsCard, out.HasBill = account.IsInstallment(), account.Type == domain.TypeCreditCard, b.HasBill(account)
 	out.Interest, out.NextInterest, out.Favor = money.Zero(account.Currency), money.Zero(account.Currency), money.Zero(account.Currency)
 	if account.MinPayment.IsPositive() {
-		minimum := money.New(max(0, account.MinPayment.Amount-kernelread.Includes(account)), account.Currency)
+		net, err := money.Sub(account.MinPayment.Amount, kernelread.Includes(account))
+		if err != nil {
+			return Detail{}, err
+		}
+		minimum := money.New(max(0, net), account.Currency)
 		out.Minimum = &minimum
 	}
 	if owing < 0 {

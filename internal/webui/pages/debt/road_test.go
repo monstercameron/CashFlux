@@ -74,3 +74,22 @@ func TestAnotherAmountDebouncesAndSavesLatest(t *testing.T) {
 		t.Fatalf("saved extra = %q, want %q", saved, "95.00")
 	}
 }
+
+func TestAnotherAmountRejectsDecimalCommaAndAcceptsGrouped(t *testing.T) {
+	b := household(t)
+	s := b.open(t, "/debt?extra=300")
+	says(t, s, triedResult)
+
+	asked := b.queries.Load()
+	field := s.Field("Another amount ($)")
+	field.Input("51,67")
+	time.Sleep(450 * time.Millisecond)
+	if got := b.queries.Load() - asked; got != 0 {
+		t.Fatalf("decimal comma input triggered %d queries, want 0", got)
+	}
+	says(t, s, triedResult)
+
+	field = s.Field("Another amount ($)")
+	field.Input("1,234.50")
+	says(t, s, "With $1,234.50 extra a month")
+}

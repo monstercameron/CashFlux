@@ -88,7 +88,7 @@ func purchaseOpening(ctx context.Context, b planning.Purchase) *design.Opening {
 		save = append(save, widgets.Action{ID: "goal", Label: kit.Msg("web.planning.buy.goal"),
 			Href: "/goals?" + url.Values{design.OpenKey: {design.OpenNew}, amountKey: {decimal(b.Price)}}.Encode()})
 	}
-	return &design.Opening{Answer: partial(append(purchaseAnswer(ctx, b), touched(ctx, b)...), b.Missing), Links: links(ctx, b.CanEdit, b.Missing, save...)}
+	return &design.Opening{Answer: partial(ctx, append(purchaseAnswer(ctx, b), touched(ctx, b)...), b.Missing), Links: links(ctx, b.CanEdit, b.Missing, save...)}
 }
 
 func purchaseAnswer(ctx context.Context, b planning.Purchase) []design.Sentence {
@@ -122,7 +122,7 @@ func purchaseAnswer(ctx context.Context, b planning.Purchase) []design.Sentence 
 	if debts && b.Stuck == planning.StuckOverspent {
 		return append(short, say("buy.never.debts", amount("amount", b.Pace.Before), amount("debts", *b.Pace.Debts)))
 	}
-	short = append(short, say("buy.never."+string(b.Stuck), amount("amount", b.Pace.Kept.Abs())))
+	short = append(short, say("buy.never."+string(b.Stuck), amount("amount", absMoney(b.Pace.Kept))))
 	if debts {
 		short = append(short, usualMonth(*b.Pace))
 	}

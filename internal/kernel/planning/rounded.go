@@ -12,7 +12,14 @@ import (
 // every further zero. Below 1,000 it is a single unit, so that small savings do not become nothing.
 func stepFor(amount money.Money, in currency.Units) money.Money {
 	unit := in.Whole(amount.Currency)
-	size, step := max(amount.Amount/unit, -(amount.Amount/unit)), int64(1)
+	q := amount.Amount / unit
+	var size uint64
+	if q < 0 {
+		size = uint64(-(q + 1)) + 1 // #nosec G115 -- handles math.MinInt64 when unit == 1
+	} else {
+		size = uint64(q) // #nosec G115 -- non-negative
+	}
+	step := uint64(1)
 	switch {
 	case size >= 100_000:
 		step = 1000
@@ -22,7 +29,7 @@ func stepFor(amount money.Money, in currency.Units) money.Money {
 	for size/step >= 10_000 {
 		step *= 10
 	}
-	return money.New(step*unit, amount.Currency)
+	return money.New(int64(step)*unit, amount.Currency)
 }
 
 // toStep rounds an amount to a whole number of steps.

@@ -68,6 +68,7 @@ var pageCopy = i18n.Catalog{
 		"web.debt.act.minimum":     "Add minimum",
 		"web.debt.act.both":        "Add details",
 		"web.debt.act.exchange":    "Add exchange rate",
+		"web.debt.act.for":         "{action} for {debt}",
 		"web.debt.act.overdrawn":   "Move money",
 
 		"web.debt.road.without":  "Without extra",

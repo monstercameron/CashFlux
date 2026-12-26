@@ -64,11 +64,11 @@ func yearOpening(ctx context.Context, y planning.Year) *design.Opening {
 		return withoutRate(ctx, y.CanEdit, y.Missing)
 	case planning.YearNoPace:
 		return &design.Opening{
-			Answer: partial([]design.Sentence{say("noPace", design.Word("day", on(ctx, y.Ready, y.Today)))}, y.Missing),
+			Answer: partial(ctx, []design.Sentence{say("noPace", design.Word("day", on(ctx, y.Ready, y.Today)))}, y.Missing),
 			Links:  links(ctx, y.CanEdit, y.Missing)[1:], // there is no usual month to explain
 		}
 	}
-	return &design.Opening{Answer: partial(yearAnswer(y), y.Missing), Links: links(ctx, y.CanEdit, y.Missing)}
+	return &design.Opening{Answer: partial(ctx, yearAnswer(y), y.Missing), Links: links(ctx, y.CanEdit, y.Missing)}
 }
 
 func yearAnswer(y planning.Year) []design.Sentence {
@@ -136,7 +136,7 @@ func yearTitle(ctx context.Context, y planning.Year) string {
 	case y.Tried != nil:
 		return msg(ctx, "year.with", i18n.Str("less", whole(y.Tried.Less)))
 	case y.Pace.Kept.IsNegative():
-		return msg(ctx, "year.spends", i18n.Str("amount", whole(y.Pace.Kept.Abs())))
+		return msg(ctx, "year.spends", i18n.Str("amount", whole(absMoney(y.Pace.Kept))))
 	case y.Pace.Kept.IsZero():
 		return msg(ctx, "year.even")
 	}

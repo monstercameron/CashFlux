@@ -69,7 +69,7 @@ func planFields(model *validate.TypedForm[planning.PlanDraft], form planning.Pla
 	}
 	fields := []widgets.FormField[draft]{
 		design.TextInput(model, name, func(d draft) string { return d.Name }, func(d *draft, v string) { d.Name = v }),
-		design.ChoiceInput(model, field("startsWith", "starts"), func(d draft) string { return d.StartsWith }, func(d *draft, v string) { d.StartsWith = v }, startOptions(form.Starts)),
+		alwaysChoiceInput(model, field("startsWith", "starts"), func(d draft) string { return d.StartsWith }, func(d *draft, v string) { d.StartsWith = v }, startOptions(form.Starts)),
 		design.AmountInput(model, own, func(d draft) *money.Money { return d.Amount }, func(d *draft, v *money.Money) { d.Amount = v }, household),
 		design.DayInput(model, from, func(d draft) time.Time { return d.From }, func(d *draft, v time.Time) { d.From = v }),
 		design.DayInput(model, to, func(d draft) time.Time { return d.To }, func(d *draft, v time.Time) { d.To = v }),
@@ -92,6 +92,16 @@ func planFields(model *validate.TypedForm[planning.PlanDraft], form planning.Pla
 	return append(fields, design.Fold(kit.Msg("web.planning.form.rates"),
 		design.PercentInput(model, field("growth", "growth"), func(d draft) *int { return d.Growth }, func(d *draft, v *int) { d.Growth = v }),
 		design.PercentInput(model, field("return", "return"), func(d draft) *int { return d.Return }, func(d *draft, v *int) { d.Return = v }))...)
+}
+
+// alwaysChoiceInput renders radios for up to four options and a select without an empty
+// placeholder when there are five or more, because startsWith always has a selected value.
+func alwaysChoiceInput(m *validate.TypedForm[planning.PlanDraft], field widgets.Field, get func(planning.PlanDraft) string, set func(*planning.PlanDraft, string), opts []kit.Option) widgets.FormField[planning.PlanDraft] {
+	if len(opts) <= 4 {
+		return design.ChoiceInput(m, field, get, set, opts)
+	}
+	field.Kind, field.Options = widgets.FieldSelect, opts
+	return design.TextInput(m, field, get, set)
 }
 
 // startOptions are what a plan can begin with.

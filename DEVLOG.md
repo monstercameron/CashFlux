@@ -1,3 +1,10 @@
+## 2026-12-26 — Fix Debt, Planning, and EntriesInput overflow/money safety, viewer guards, and UI/WCAG/i18n defects
+
+Completed the Wave 2B audit and fix pass across `internal/kernel/{debt,planning}`, `internal/webui/design/entriesinput.go`, and `internal/webui/pages/{debt,planning}`:
+- **Debt:** Guarded `(*books).needed` against `step*2` overflow looping; replaced panicking `Neg()` and raw `int64` arithmetic with checked `money` helpers; guarded `OldPage.Share` on complete FX and matched `combine()` `when` length; added `parseTypedExtra` to reject decimal-comma corruption while accepting grouped thousands; URL-escaped `AccountID` links; added entity-named `ActionLabels` (`web.debt.act.for`) and corrected Spanish `web.debt.act.rate`.
+- **Planning & Design:** Rejected `Year: 0` in `Assumptions.check` even when unset; standardized `s.k.Today()` in `retirement.go` and preserved `goalsAsk` missing currencies in `purchase.go`; replaced panicking `Neg()`/`Abs()` and unchecked integer negations; guarded viewer direct Add/Edit Plan drawer URLs; removed redundant `"Choose one"` on `startsWith`; localized currency joins (`web.planning.sep`); delimited `moveRow` IDs; merged `design.EntriesInput` into a single `aria-live="polite"` container.
+- Verified with native + `js/wasm` `go vet`, `go test -p 2 -count=1` on `kernel/{debt,planning}`, `design`, `pages/{debt,planning}`, `language`, and 6/6 static gates of `kernelgate -quick -area debt,planning`.
+
 ## 2026-12-26 — Fix Goals, Allocate, and Events money integrity, missing-FX reporting, and UI/WCAG/i18n defects
 
 Completed the Wave 2A audit and fix pass across `internal/kernel/{goals,allocation}` and `internal/webui/pages/{goals,allocate,events}`:

@@ -56,7 +56,9 @@ func row(ctx context.Context, page debt.Page, r debt.Row) design.Row {
 		if concern.Kind == debt.WrongBalance && concern.AccountID == r.AccountID {
 			out.Facts = []design.Fact{{Text: i18n.T(ctx, "web.debt.row.wrong", i18n.Str("amount", design.Whole(concern.Amount))), Tone: design.Watch}}
 			if page.CanEdit {
-				out.Actions = []widgets.Action{{ID: "balance", Variant: kit.Ghost, Label: kit.Msg("web.debt.act.balance"), Href: confirmHref(r.AccountID)}}
+				label := kit.Msg("web.debt.act.balance")
+				out.Actions = []widgets.Action{{ID: "balance", Variant: kit.Ghost, Label: label, Href: confirmHref(r.AccountID)}}
+				out.ActionLabels = []kit.Text{kit.Msg("web.debt.act.for", i18n.Str("action", label.Resolve(ctx)), i18n.Str("debt", r.Name))}
 			}
 		}
 	}
@@ -116,6 +118,7 @@ func (p *plan) outside(ctx context.Context, page debt.Page, r debt.Row) design.R
 	out.Facts = append(out.Facts, fact)
 	if page.CanEdit && action.ID != "" {
 		out.Actions = append(out.Actions, action)
+		out.ActionLabels = append(out.ActionLabels, kit.Msg("web.debt.act.for", i18n.Str("action", action.Label.Resolve(ctx)), i18n.Str("debt", r.Name)))
 	}
 	return out
 }

@@ -82,10 +82,12 @@ func (p *Purchase) answer(b saving.Book, lacking int64, months int) error {
 	question := afford.Question{Price: p.Price.Amount, Now: p.Free.Amount.Amount, Keep: lacking, Months: months}
 	if p.Pace != nil {
 		question.Usual = p.Pace.Kept.Amount
+		var missing []string
 		var err error
-		if question.Goals, _, err = goalsAsk(b); err != nil {
+		if question.Goals, missing, err = goalsAsk(b); err != nil {
 			return err
 		}
+		p.Missing = together(p.Missing, missing)
 	}
 	answer, err := afford.Ask(question)
 	if err != nil {
@@ -148,19 +150,37 @@ func (p *Purchase) lines(a afford.Answer, months int, base func(int64) money.Mon
 			p.Lines = append(p.Lines, Line{Kind: kind, Months: months, Amount: base(amount)})
 		}
 	}
+	addNeg := func(kind LineKind, months int, amount int64, always bool) error {
+		if !always && amount == 0 {
+			return nil
+		}
+		neg, err := money.Neg(amount)
+		if err != nil {
+			return err
+		}
+		add(kind, months, neg, always)
+		return nil
+	}
 	add(LineFree, 0, a.Now, true)
 	add(LineUsual, months, usual, false)
-	add(LineDebts, months, -debts, false)
-	add(LineGoals, months, -a.Goals, false)
-	add(LineKeep, 0, -a.Keep, false)
+	if err := addNeg(LineDebts, months, debts, false); err != nil {
+		return err
+	}
+	if err := addNeg(LineGoals, months, a.Goals, false); err != nil {
+		return err
+	}
+	if err := addNeg(LineKeep, 0, a.Keep, false); err != nil {
+		return err
+	}
 	if months > 0 {
 		add(LineHave, 0, a.Have, true)
 	}
-	add(LinePrice, 0, -p.Price.Amount, true)
+	if err := addNeg(LinePrice, 0, p.Price.Amount, true); err != nil {
+		return err
+	}
 	if a.Fits {
 		add(LineLeft, 0, a.Left, true)
-	} else {
-		add(LineMissing, 0, -a.Left, true)
+		return nil
 	}
-	return nil
+	return addNeg(LineMissing, 0, a.Left, true)
 }

@@ -5,6 +5,7 @@ package debt
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"strconv"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -132,7 +133,7 @@ func (d *debts) record(ctx context.Context, do *design.Command, now rx.Getter[de
 	o.Actions = append(o.Actions, widgets.Action{ID: "account", Label: kit.Msg("web.debt.one.account"), Variant: kit.Ghost, Href: accountHref(is.AccountID)})
 	switch {
 	case is.IsLoan && d.views.Loans != nil:
-		o.Actions = append(o.Actions, widgets.Action{ID: "loan", Label: kit.Msg("web.debt.one.loan"), Variant: kit.Ghost, Href: "/debt?view=loans&account=" + is.AccountID})
+		o.Actions = append(o.Actions, widgets.Action{ID: "loan", Label: kit.Msg("web.debt.one.loan"), Variant: kit.Ghost, Href: "/debt?" + url.Values{viewKey: {loansView}, "account": {is.AccountID}}.Encode()})
 	case is.IsCard && d.views.Cards != nil:
 		o.Actions = append(o.Actions, widgets.Action{ID: "card", Label: kit.Msg("web.debt.one.card"), Variant: kit.Ghost, Href: "/debt?view=credit"})
 	}

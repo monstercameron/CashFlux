@@ -5,6 +5,7 @@ package debt
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -187,6 +188,9 @@ func (b *books) needed(extra int64, by payoff.Strategy) (int64, error) {
 	low, step := extra, int64(1)
 	high, err := money.Add(low, step)
 	for err == nil && !clears(high) {
+		if step > math.MaxInt64/2 {
+			return 0, money.ErrOverflow
+		}
 		low, step = high, step*2
 		high, err = money.Add(low, step)
 	}

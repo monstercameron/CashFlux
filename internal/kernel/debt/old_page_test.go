@@ -250,3 +250,22 @@ func TestTheOldPageSaysWhatIsLeftOfALimit(t *testing.T) {
 		t.Errorf("%+v", got)
 	}
 }
+
+func TestOldPageShareIsZeroWhenFXMissing(t *testing.T) {
+	f, _ := household(t,
+		domain.Account{ID: "cash", Name: "Cash", Type: domain.TypeChecking, Currency: "USD", OpeningBalance: money.New(1_000_00, "USD")},
+		visa(),
+		with(owes("chf", 500_00, 10, 20_00, 1), func(a *domain.Account) {
+			a.Currency = "CHF"
+			a.OpeningBalance = money.New(-500_00, "CHF")
+			a.MinPayment = money.New(20_00, "CHF")
+		}),
+	)
+	got := oldPage(t, f)
+	if got.Owed.Complete() {
+		t.Fatal("expected missing FX on Owed")
+	}
+	if got.Share != 0 {
+		t.Fatalf("Share = %d with missing FX, want 0", got.Share)
+	}
+}

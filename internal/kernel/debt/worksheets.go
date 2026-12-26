@@ -99,12 +99,20 @@ func (b *books) combine(offer Offer) (Combined, error) {
 	if err != nil {
 		return Combined{}, err
 	}
-	next, err := run(append(rest, gone), when, max(0, before-after), b.saved.Strategy)
+	extraAfter, err := money.Sub(before, after)
+	if err != nil {
+		return Combined{}, err
+	}
+	above, err := money.Sub(after, before)
+	if err != nil {
+		return Combined{}, err
+	}
+	next, err := run(append(rest, gone), append(when, clock{}), max(0, extraAfter), b.saved.Strategy)
 	if err != nil {
 		return Combined{}, err
 	}
 	out.Borrowed, out.Payment, out.Now = b.amount(loan.Balance), b.amount(loan.MinPayment), b.amount(now)
-	out.Above, out.Difference = b.amount(max(0, after-before)), b.amount(0)
+	out.Above, out.Difference = b.amount(max(0, above)), b.amount(0)
 	err = out.compare(saved, next, fee)
 	return out, err
 }
@@ -120,22 +128,31 @@ func (out *Combined) compare(saved, next ending, fee int64) error {
 	if err != nil {
 		return err
 	}
-	out.Cost, out.Difference.Amount = way(cost - saved.Interest)
+	diff, err := money.Sub(cost, saved.Interest)
+	if err != nil {
+		return err
+	}
+	if out.Cost, out.Difference.Amount, err = way(diff); err != nil {
+		return err
+	}
 	months := int64(0)
-	out.Time, months = way(int64(repay.Months(saved.Last, next.Last)))
+	if out.Time, months, err = way(int64(repay.Months(saved.Last, next.Last))); err != nil {
+		return err
+	}
 	out.By = Span(repay.SpanOf(int(months)))
 	return nil
 }
 
 // way says on which side of zero a difference is, and how large it is.
-func way(difference int64) (Way, int64) {
+func way(difference int64) (Way, int64, error) {
 	switch {
 	case difference < 0:
-		return Less, -difference
+		size, err := money.Neg(difference)
+		return Less, size, err
 	case difference > 0:
-		return More, difference
+		return More, difference, nil
 	default:
-		return Equal, 0
+		return Equal, 0, nil
 	}
 }
 

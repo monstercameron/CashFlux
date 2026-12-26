@@ -88,14 +88,14 @@ func (r *retiring) answer(ctx context.Context, v planning.Retirement) *design.Op
 	case planning.RetirementNoRate:
 		return withoutRate(ctx, v.CanEdit, v.Now.Missing)
 	case planning.RetirementNoYear:
-		return &design.Opening{Answer: partial([]design.Sentence{say("old.saved.now", figure("amount", v.Now.Amount, design.Plain)), say("old.noYear")}, v.Now.Missing)}
+		return &design.Opening{Answer: partial(ctx, []design.Sentence{say("old.saved.now", figure("amount", v.Now.Amount, design.Plain)), say("old.noYear")}, v.Now.Missing)}
 	}
 	answer := lasting(v)
 	more := r.suggested(ctx, v)
 	if len(more) > 0 {
 		answer = append(answer, say("old.keptWhy", amount("amount", *v.KeptYear)))
 	}
-	o := &design.Opening{Answer: partial(answer, v.Now.Missing), Links: links(ctx, v.CanEdit, v.Now.Missing, more...)}
+	o := &design.Opening{Answer: partial(ctx, answer, v.Now.Missing), Links: links(ctx, v.CanEdit, v.Now.Missing, more...)}
 	if v.CountsFromToday && v.CanEdit && !v.Differs {
 		year := strconv.Itoa(*v.Saved.Year)
 		o.Attention = []design.Attention{{ID: "moving", Tone: design.Watch, Text: say("old.moving"), Action: widgets.Action{

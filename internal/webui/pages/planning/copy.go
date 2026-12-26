@@ -41,6 +41,7 @@ func together(parts ...map[string]string) map[string]string {
 var nowCopy = map[string]string{
 	"web.planning.title":           "Planning",
 	"web.planning.view":            "What to plan",
+	"web.planning.viewOnly":        "You can look here, but not make this change.",
 	"web.planning.view.cash":       "Cash",
 	"web.planning.view.purchase":   "Purchase",
 	"web.planning.view.year":       "Year ahead",
@@ -50,6 +51,7 @@ var nowCopy = map[string]string{
 	"web.planning.partial":         "That leaves out amounts in {currencies}, which have no exchange rate.",
 	"web.planning.noRate":          "Your accounts are in {currencies}, which has no exchange rate. Add one to see what lies ahead.",
 	"web.planning.rate":            "Add rate for {currencies}",
+	"web.planning.sep":             ", ",
 	"web.planning.noPace":          "A whole month of records is needed to look ahead. You have one {day}.",
 	"web.planning.noPace.now":      "Until then, choose \"Now\".",
 	"web.planning.empty.title":     "Try a decision before you make it",

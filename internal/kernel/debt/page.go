@@ -264,7 +264,9 @@ func (b *books) answer(saved shown) (Answer, error) {
 	default:
 		out.Monthly, out.Done = b.amount(monthly), saved.Last
 		out.MinimumsOnly = End{Ends: b.alone.ends, Done: b.alone.Last}
-		out.Case, out.Next = b.first(saved)
+		if out.Case, out.Next, err = b.first(saved); err != nil {
+			return Answer{}, err
+		}
 	}
 	return out, nil
 }
@@ -296,10 +298,10 @@ func (b *books) unplanned(out Answer) (Answer, error) {
 
 // first is the payment to name: the one that goes beyond the minimum of a debt, in the first month that
 // has one still to make. With a single debt it is its next payment.
-func (b *books) first(saved shown) (Case, Next) {
+func (b *books) first(saved shown) (Case, Next, error) {
 	if len(b.planned) == 1 {
 		next, _ := b.next(b.planned[0], saved)
-		return One, next
+		return One, next, nil
 	}
 	for month := range 2 {
 		for _, d := range b.ordered(b.saved.Strategy) {
@@ -309,7 +311,10 @@ func (b *books) first(saved shown) (Case, Next) {
 			}
 			paid := rows[month].Paid
 			if month == 0 {
-				paid += d.InBase.Ahead
+				var err error
+				if paid, err = money.Add(paid, d.InBase.Ahead); err != nil {
+					return "", Next{}, err
+				}
 			}
 			if paid <= d.InBase.MinPayment {
 				continue
@@ -319,12 +324,12 @@ func (b *books) first(saved shown) (Case, Next) {
 				continue // its minimum of the month before comes first
 			}
 			if rows[month].Left == 0 {
-				return PayOff, next
+				return PayOff, next, nil
 			}
-			return Pay, next
+			return Pay, next, nil
 		}
 	}
-	return Minimums, Next{}
+	return Minimums, Next{}, nil
 }
 
 // concerns are what is wrong with debts, worst first.
@@ -487,7 +492,11 @@ func (b *books) trend(now shown) (Trend, error) {
 	}
 	switch {
 	case out.Amount.IsNegative():
-		out.Way, out.Amount = Less, out.Amount.Neg()
+		neg, err := out.Amount.NegChecked()
+		if err != nil {
+			return Trend{}, err
+		}
+		out.Way, out.Amount = Less, neg
 	case out.Amount.IsPositive():
 		out.Way = More
 	}

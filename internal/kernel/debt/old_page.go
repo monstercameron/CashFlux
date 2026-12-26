@@ -50,7 +50,7 @@ func (b *books) oldPage() (OldPage, error) {
 			}
 		}
 	}
-	if out.Assets.Amount.IsPositive() {
+	if out.Assets.Amount.IsPositive() && out.Owed.Complete() && out.Assets.Complete() {
 		if out.Share, err = money.MulDiv(out.Owed.Amount.Amount, 100, out.Assets.Amount.Amount, money.RoundHalfAwayFromZero); err != nil {
 			return OldPage{}, err
 		}
@@ -198,7 +198,11 @@ func (b *books) better(rate, balance OldOrder) (OldBetter, error) {
 		return OldBetter{}, err
 	}
 	out.Cheaper = winner(cmp.Compare(saves, 0))
-	out.Saves.Amount = max(saves, -saves)
+	abs, err := money.Abs(saves)
+	if err != nil {
+		return OldBetter{}, err
+	}
+	out.Saves.Amount = abs
 	return out, nil
 }
 

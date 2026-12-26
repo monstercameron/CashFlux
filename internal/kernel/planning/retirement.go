@@ -46,7 +46,7 @@ type assumed struct {
 
 func (s service) Retirement(ctx context.Context, try *Assumptions) (Retirement, error) {
 	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Retirement, error) {
-		out := Retirement{Today: dateutil.CalendarDayUTC(s.k.Now()), CanEdit: s.k.Allows(kernel.EditRecords), State: RetirementNoAccount}
+		out := Retirement{Today: s.k.Today(), CanEdit: s.k.Allows(kernel.EditRecords), State: RetirementNoAccount}
 		household, err := kernel.Settings(r)
 		if err != nil {
 			return out, err
@@ -282,7 +282,7 @@ func (s service) SetRetirement(ctx context.Context, wanted Assumptions) (kernel.
 // check refuses assumptions that cannot be worked with. The year that is saved already may have passed.
 func (a Assumptions) check(today time.Time, base string, stored storedAssumptions) error {
 	var problems kernel.Problems
-	if year := a.Year; year != nil && *year != stored.plan.Year && (*year < today.Year() || *year > today.Year()+farthest) {
+	if year := a.Year; year != nil && (*year == 0 || *year != stored.plan.Year) && (*year < today.Year() || *year > today.Year()+farthest) {
 		problems.Add("year", ProblemYear, today.Year(), today.Year()+farthest)
 	}
 	for _, amount := range []struct {

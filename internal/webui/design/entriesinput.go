@@ -198,12 +198,14 @@ func (l *entryList[E]) draw(ctx context.Context, b widgets.FieldBinding) h.Node 
 		h.If(func(t *rx.Track) bool { return !full(t) }, func(ctx context.Context) h.Node {
 			return h.Div(Button(ctx, kit.ButtonOpts{Common: kit.Common{ID: b.ID + "-add", Disabled: b.Disabled}, Label: l.Add, Variant: kit.Outline, OnClick: l.add}))
 		}))
+	var live []h.Item
 	if l.Status != nil {
-		items = append(items, h.P(noteStyle.Sheet(), h.Aria("live", "polite"), h.Text(func(t *rx.Track) string { return l.Status(ctx, l.value(t)) })))
+		live = append(live, h.P(noteStyle.Sheet(), h.Text(func(t *rx.Track) string { return l.Status(ctx, l.value(t)) })))
 	}
-	return h.Div(append(items, h.Div(h.Aria("live", "polite"), h.If(func(t *rx.Track) bool { return !b.Error(t).Zero() }, func(ctx context.Context) h.Node {
+	live = append(live, h.If(func(t *rx.Track) bool { return !b.Error(t).Zero() }, func(ctx context.Context) h.Node {
 		return h.P(wrongStyle.Sheet(), h.Text(errorOf(ctx, b).Getter(ctx)))
-	})))...)
+	}))
+	return h.Div(append(items, h.Div(append([]h.Item{h.Aria("live", "polite")}, live...)...))...)
 }
 
 func (l *entryList[E]) line(ctx context.Context, b widgets.FieldBinding, row *entry[E], at rx.Read[int]) h.Node {

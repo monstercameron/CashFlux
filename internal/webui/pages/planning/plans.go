@@ -102,20 +102,31 @@ func (p *planner) load(ctx context.Context, key string) (opened, error) {
 }
 
 func (p *planner) planDrawer(ctx context.Context, year *design.Data[planning.Year]) h.Node {
-	data := design.ReadBy(ctx, p.drawerKey, p.load)
+	key := func(t *rx.Track) string {
+		raw := p.drawerKey(t)
+		if id, isEdit := strings.CutPrefix(raw, editing); isEdit && year.Ready(t) {
+			if y, ok := year.Get(t); ok && !y.CanEdit {
+				return id
+			}
+		}
+		return raw
+	}
+	data := design.ReadBy(ctx, key, p.load)
 	return design.Drawer(ctx, design.DrawerOpts{
-		Key: p.drawerKey,
+		Key: key,
 		Ready: func(t *rx.Track) bool {
 			got, loaded := data.Get(t)
-			return loaded && got.key == p.drawerKey(t) && year.Ready(t)
+			return loaded && got.key == key(t) && year.Ready(t)
 		},
 		Close: p.closeDrawer,
-		Title: func(key string) kit.Text { return planTitle(ctx, data, key) },
-		Body: func(ctx context.Context, key string, close func()) h.Node {
+		Title: func(k string) kit.Text { return planTitle(ctx, data, k) },
+		Body: func(ctx context.Context, k string, close func()) h.Node {
 			got := data.Peek()
 			switch {
-			case key == openBasis:
+			case k == openBasis:
 				return basisRecord(ctx, paceSections(ctx, "basis.debts.worth", func(t *rx.Track) *planning.Pace { y, _ := year.Get(t); return y.Pace }), close)
+			case got.form != nil && !year.Peek().CanEdit:
+				return design.Notice(ctx, widgets.AlertOpts{Common: kit.Common{ID: "view-only"}, Tone: widgets.ToneInfo, Text: kit.Msg("web.planning.viewOnly")})
 			case got.form != nil:
 				return p.form(ctx, *got.form, year.Peek().Tried, close)
 			case got.plan != nil:
@@ -162,7 +173,7 @@ func (p *planner) record(ctx context.Context, data *design.Data[opened], first p
 	}
 	known := func(t *rx.Track) bool { return plan(t).State != planning.PlanUnknown }
 	o := design.RecordOpts{
-		Answer: func(t *rx.Track) []design.Sentence { return planAnswer(plan(t)) },
+		Answer: func(t *rx.Track) []design.Sentence { return planAnswer(ctx, plan(t)) },
 		Sections: []design.Section{
 			{Title: kit.Msg("web.planning.plan.course"), When: known, Body: func(ctx context.Context) h.Node { return planCourse(ctx, plan) }},
 			{Title: kit.Msg("web.planning.plan.happens"), When: known, Body: func(ctx context.Context) h.Node {
@@ -198,7 +209,7 @@ func (p *planner) record(ctx context.Context, data *design.Data[opened], first p
 	return design.Record(ctx, o)
 }
 
-func planAnswer(plan planning.Plan) []design.Sentence {
+func planAnswer(ctx context.Context, plan planning.Plan) []design.Sentence {
 	if plan.State == planning.PlanUnknown {
 		return []design.Sentence{say("plan.unknownWhy")}
 	}
@@ -218,7 +229,7 @@ func planAnswer(plan planning.Plan) []design.Sentence {
 	if plan.State == planning.PlanLasts && plan.Compared != nil {
 		answer = append(answer, say("plan.compared."+string(plan.Compared.Way), amount("change", plan.Compared.By)))
 	}
-	return partial(answer, plan.Missing)
+	return partial(ctx, answer, plan.Missing)
 }
 
 func planCourse(ctx context.Context, plan rx.Getter[planning.Plan]) h.Node {

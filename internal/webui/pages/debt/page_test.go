@@ -51,8 +51,10 @@ func TestThePlan(t *testing.T) {
 		t.Errorf("%d pictures, want one", n)
 	}
 	for name, want := range map[string]string{
-		"Add rate": "/accounts?edit=travel", "Add exchange rate": "/settings?view=currencies", "Move money": "/accounts?open=transfer&to=checking",
-		"Sapphire Card": "/debt?open=sapphire",
+		"Add rate for Travel Card":                  "/accounts?edit=travel",
+		"Add exchange rate for Loan in Switzerland": "/settings?view=currencies",
+		"Move money for Joint checking":             "/accounts?open=transfer&to=checking",
+		"Sapphire Card":                             "/debt?open=sapphire",
 	} {
 		if href, _ := s.Find("link", name).Attr("href"); href != want {
 			t.Errorf("%s goes to %q, want %q", name, href, want)
@@ -104,7 +106,7 @@ func TestABalanceThatIsTooLow(t *testing.T) {
 	}
 	s := b.open(t, "/debt")
 	says(t, s, "You owe about $166 more than this")
-	if href, _ := s.Find("link", "Update balance").Attr("href"); href != "/accounts?confirm=car" {
+	if href, _ := s.Find("link", "Update balance for Car loan").Attr("href"); href != "/accounts?confirm=car" {
 		t.Errorf("the button goes to %q", href)
 	}
 }
@@ -235,7 +237,7 @@ func TestSomebodyElseChangedIt(t *testing.T) {
 
 func TestPutTheMortgageIn(t *testing.T) {
 	s := household(t).open(t, "/debt")
-	s.Press("button", "Add to plan")
+	s.Press("button", "Add to plan for Mortgage")
 	says(t, s, "Mortgage is in your plan", "The 6 debts in your plan")
 	s.Press("button", "Undo")
 	says(t, s, "The 5 debts in your plan")
