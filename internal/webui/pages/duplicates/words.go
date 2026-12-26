@@ -34,7 +34,7 @@ func answer(ctx context.Context, page duplicates.Page, oneFile bool) []design.Se
 	default:
 		out = append(out, design.Say("web.duplicates.answer.settled"))
 	}
-	if missing := design.Word("currencies", strings.Join(a.Extra.Total.Missing, ", ")); a.Case == duplicates.Likely && !a.Extra.Total.Complete() {
+	if missing := design.Word("currencies", strings.Join(a.Extra.Total.Missing, i18n.T(ctx, "web.duplicates.sep"))); a.Case == duplicates.Likely && !a.Extra.Total.Complete() {
 		if a.Extra.Off == duplicates.Unknown {
 			out = append(out, design.Say("web.duplicates.answer.noRate", missing))
 		} else {
@@ -101,7 +101,11 @@ func fileName(ctx context.Context, name string) string {
 
 // cardTitle names a group with its amount, which is the same for all its entries.
 func cardTitle(ctx context.Context, g duplicates.Group) string {
-	return i18n.T(ctx, "web.duplicates.card", i18n.Str("name", nameOf(ctx, g)), i18n.Str("amount", design.AmountText(g.Amount.Abs())))
+	amount, err := g.Amount.AbsChecked()
+	if err != nil {
+		amount = g.Amount
+	}
+	return i18n.T(ctx, "web.duplicates.card", i18n.Str("name", nameOf(ctx, g)), i18n.Str("amount", design.AmountText(amount)))
 }
 
 func accountOf(ctx context.Context, g duplicates.Group) string {
@@ -166,7 +170,7 @@ func kept(ctx context.Context, g duplicates.Comparison) []design.Sentence {
 			texts = append(texts, keptText(ctx, k, g.Today))
 		}
 		if len(texts) > 0 {
-			out = append(out, design.Say(key(id), design.Word("things", strings.Join(texts, ", "))))
+			out = append(out, design.Say(key(id), design.Word("things", strings.Join(texts, i18n.T(ctx, "web.duplicates.sep")))))
 		}
 	}
 	things("kept", g.Carried)
@@ -206,7 +210,7 @@ func fieldName(ctx context.Context, field duplicates.Field, label string) string
 }
 
 func valueText(ctx context.Context, v duplicates.Value, today time.Time) string {
-	names := strings.Join(v.Names, ", ")
+	names := strings.Join(v.Names, i18n.T(ctx, "web.duplicates.sep"))
 	switch {
 	case v.On != nil:
 		return yesNo(ctx, *v.On)

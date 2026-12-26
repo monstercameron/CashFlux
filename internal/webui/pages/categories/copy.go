@@ -36,8 +36,10 @@ var pageCopy = i18n.Catalog{Messages: map[string]string{
 	"web.categories.empty.title":    "Name what your money is for",
 	"web.categories.empty.text":     "Categories such as Groceries or Rent show where your money goes, and budgets and rules use them.",
 	"web.categories.empty.set":      "Start with a ready set",
+	"web.categories.sep":            ", ",
 	"web.categories.parts.two":      "{first} and {second}",
 	"web.categories.parts.in":       "{name} in {parent}",
+	"web.categories.missing.named":  "{place} ({name})",
 	"web.categories.missing.review": "Still pointing to deleted categories (left unchanged): {places}.",
 	"web.categories.missing.button": "Remove unused references",
 	"web.categories.missing.done":   "Removed unused references to deleted categories.",
@@ -54,6 +56,7 @@ var answerCopy = i18n.Catalog{Messages: map[string]string{
 	"web.categories.twin.in":        "“{name}” is there twice in {parent}.",
 	"web.categories.twin.merge":     "Merge them",
 	"web.categories.twin.look":      "Look at one",
+	"web.categories.twin.action":    "{action}: {name}",
 
 	"web.categories.uneven.out":              "A receipt of {amount} from {payee} counts whole under “{category}”: its parts are {gap} short.",
 	"web.categories.uneven.out.over":         "A receipt of {amount} from {payee} counts whole under “{category}”: its parts are {gap} more than that.",

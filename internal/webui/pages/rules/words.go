@@ -54,7 +54,7 @@ func alsoDoes(ctx context.Context, does rules.Does) []string {
 			out = append(out, text)
 		}
 	}
-	add(len(does.Tags) > 0, plural(ctx, "does.tags", len(does.Tags), i18n.Str("tags", strings.Join(does.Tags, ", "))))
+	add(len(does.Tags) > 0, plural(ctx, "does.tags", len(does.Tags), i18n.Str("tags", strings.Join(does.Tags, say(ctx, "sep")))))
 	add(does.Rename != "", say(ctx, "does.rename", i18n.Str("name", does.Rename)))
 	add(does.Member.Name != "", say(ctx, "does.member", i18n.Str("name", does.Member.Name)))
 	add(does.Pays.Name != "", say(ctx, "does.pays", i18n.Str("account", does.Pays.Name)))

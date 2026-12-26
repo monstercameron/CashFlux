@@ -169,7 +169,7 @@ func (p *custom) page(ctx context.Context) h.Node {
 		Title:    kit.Fn(design.Field(p.data, func(s sheet) string { return s.Name })),
 		MoreFn:   design.Field(p.data, p.more),
 		ViewOnly: func(t *rx.Track) bool { s, ok := p.data.Get(t); return ok && !s.CanEdit },
-		Opening:  design.Field(p.data, func(s sheet) *design.Opening { return p.opening(s.Page) }),
+		Opening:  design.Field(p.data, func(s sheet) *design.Opening { return p.opening(ctx, s.Page) }),
 		Body:     p.body,
 	}), p.drawer(ctx))
 }

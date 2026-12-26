@@ -72,7 +72,7 @@ func (p *page) nameGroup(ctx context.Context, names rules.Names) design.Group {
 			Reading: plural(ctx, "names.count", name.Transactions),
 		}
 		if names.CanEdit {
-			row.Href = panel{verb: openVerb, id: name.ID}.href()
+			row.Href = panel{names: true, verb: openVerb, id: name.ID}.href()
 			row.Menu = []widgets.MenuEntry{{ID: "edit", Label: kit.Msg("web.rules.do.edit")}, {ID: "remove", Label: kit.Msg("web.rules.names.remove")}}
 			row.OnMenu = func(chosen string) { p.chooseName(name.ID, chosen) }
 		}

@@ -87,7 +87,8 @@ func (p *page) particulars(ctx context.Context, now rx.Getter[rules.Details]) h.
 		if d.Total > 0 {
 			total = plural(ctx, "one.total", d.Total, i18n.Str("day", design.Day(ctx, d.Last, s.Today)))
 		}
-		return [3]string{strings.Join(onlyWhen(ctx, d.Row, s.Today), ". "), strings.Join(alsoDoes(ctx, d.Does), ". "), total}
+		sep := say(ctx, "sentenceSep")
+		return [3]string{strings.Join(onlyWhen(ctx, d.Row, s.Today), sep), strings.Join(alsoDoes(ctx, d.Does), sep), total}
 	}
 	return h.Key(texts, func(ctx context.Context, all [3]string) h.Node {
 		var items []widgets.Description

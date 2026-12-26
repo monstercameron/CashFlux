@@ -111,7 +111,7 @@ func (p *page) glyphField(m *validate.TypedForm[draft], form categories.Form) wi
 					},
 					func(ctx context.Context) h.Node {
 						return h.If(func(t *rx.Track) bool { return wrong.Get(t) != "" }, func(ctx context.Context) h.Node {
-							return design.Notice(ctx, widgets.AlertOpts{Tone: widgets.ToneDanger, Live: true, Text: kit.Fn(wrong.Get)})
+							return design.Notice(ctx, widgets.AlertOpts{Tone: widgets.ToneDanger, Text: kit.Fn(wrong.Get)})
 						})
 					},
 				}})
@@ -134,9 +134,12 @@ func (p *page) suggestGlyph(ctx context.Context, id string, set func(string), bu
 		offer, err := p.area.OfferIcons(ctx, []string{id})
 		if err != nil || offer.Blocked != "" || offer.Agreed == "" {
 			busy.Set(false)
-			if err != nil {
+			switch {
+			case err != nil:
 				wrong.Set(design.Use(ctx).Problem(err))
-			} else {
+			case offer.Blocked != "":
+				wrong.Set(i18n.T(ctx, "web.categories.icons.blocked."+string(offer.Blocked)))
+			default:
 				wrong.Set(i18n.T(ctx, "web.categories.form.glyphSuggestFailed"))
 			}
 			return

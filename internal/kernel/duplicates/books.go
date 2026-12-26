@@ -10,7 +10,6 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/customfields"
-	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/dedupe"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -32,8 +31,8 @@ type books struct {
 	rows     map[string][]domain.Transaction // by account, once somebody asks
 }
 
-func readBooks(r kernel.Reader, now time.Time) (*books, error) {
-	b := &books{r: r, now: now, today: dateutil.CalendarDayUTC(now), files: map[string]string{}}
+func readBooks(r kernel.Reader, now, today time.Time) (*books, error) {
+	b := &books{r: r, now: now, today: today, files: map[string]string{}}
 	household, err := kernel.Settings(r)
 	if err != nil {
 		return nil, err

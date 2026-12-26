@@ -390,12 +390,12 @@ func TestTroubles(t *testing.T) {
 	s := open(t, app, api, "/rules")
 	s.WaitFor("the worst trouble", has(s, "“Bean” files into a category that is gone."))
 	s.WaitFor("the hidden rule", has(s, "“Uber Eats” never decides anything: “Uber” above it comes first."))
-	s.Press("button", "Move it up")
+	s.Press("button", "Move it up: Uber Eats")
 	s.WaitFor("the trouble to go", lacks(s, "never decides anything"))
 	if got := order(t, api); got != "Uber Eats, Uber, Shell, Bean" {
 		t.Errorf("the rules are %s", got)
 	}
-	s.Press("button", "Choose another")
+	s.Press("button", "Choose another: Bean")
 	s.WaitFor("the form", has(s, "Edit rule"))
 }
 
@@ -407,10 +407,10 @@ func TestSuggestions(t *testing.T) {
 	s := open(t, app, api, "/rules")
 	s.WaitFor("the answer", has(s, "You have no rules yet. 2 are ready, from how you file by hand."))
 	s.WaitFor("why", has(s, "3 of 3 went to Eating out."))
-	s.Press("button", "Not now")
+	s.Press("button", "Not now: Bean")
 	s.WaitFor("the message", has(s, "Hidden for 30 days"))
 	s.WaitFor("one suggestion less", has(s, "1 is ready"))
-	s.Press("button", "Add")
+	s.Press("button", "Add: Metro")
 	s.WaitFor("the rule", has(s, "Your rules 1"))
 }
 

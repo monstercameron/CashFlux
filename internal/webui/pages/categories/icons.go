@@ -110,7 +110,7 @@ func (p *page) iconsOffer(ctx context.Context, o categories.Offer, reload func()
 	}
 	items = append(items, func(ctx context.Context) h.Node {
 		return h.If(func(t *rx.Track) bool { return wrong.Get(t) != "" }, func(ctx context.Context) h.Node {
-			return design.Notice(ctx, widgets.AlertOpts{Tone: widgets.ToneDanger, Live: true, Text: kit.Fn(wrong.Get)})
+			return design.Notice(ctx, widgets.AlertOpts{Tone: widgets.ToneDanger, Text: kit.Fn(wrong.Get)})
 		})
 	}, func(ctx context.Context) h.Node {
 		return p.iconsOfferButtons(ctx, o, busy, send)

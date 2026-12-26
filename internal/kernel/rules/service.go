@@ -43,7 +43,7 @@ func (s service) Edit(ctx context.Context, draft Draft) (kernel.Receipt, error) 
 
 // save stages a rule, the category it needs and what it changes on saved transactions.
 func save(tx *kernel.Tx, draft Draft, before rules.Rule, put func(*household, rules.Rule) error) error {
-	h, err := load(tx, tx.Now())
+	h, err := load(tx, tx.Now(), tx.Today())
 	if err != nil {
 		return err
 	}
@@ -128,7 +128,7 @@ func filePast(tx *kernel.Tx, past Past) error {
 	if past.How == Leave {
 		return nil
 	}
-	h, err := load(tx, tx.Now())
+	h, err := load(tx, tx.Now(), tx.Today())
 	if err != nil {
 		return err
 	}
@@ -156,14 +156,14 @@ func (p Past) first(today time.Time) time.Time {
 }
 
 func (s service) TryPast(ctx context.Context, past Past) (PastTrial, error) {
-	now := s.k.Now()
+	now, today := s.k.Now(), s.k.Today()
 	return kernel.Query(ctx, s.k, func(r kernel.Reader) (PastTrial, error) {
 		if past.RuleID != "" {
 			if _, err := kernel.Require(r, kernel.Rules, past.RuleID); err != nil {
 				return PastTrial{}, err
 			}
 		}
-		h, err := load(r, now)
+		h, err := load(r, now, today)
 		if err != nil {
 			return PastTrial{}, err
 		}
@@ -206,7 +206,13 @@ func (h *household) tryPast(past Past) PastTrial {
 
 // difference says what a pass makes of a transaction.
 func (h *household) difference(t, filed domain.Transaction) Does {
-	out := Does{Tags: append([]string(nil), filed.Tags[len(t.Tags):]...), Reviewed: filed.Reviewed && !t.Reviewed, LeaveOut: filed.ExcludeFromReports && !t.ExcludeFromReports}
+	var addedTags []string
+	for _, tag := range filed.Tags {
+		if !slices.Contains(t.Tags, tag) {
+			addedTags = append(addedTags, tag)
+		}
+	}
+	out := Does{Tags: addedTags, Reviewed: filed.Reviewed && !t.Reviewed, LeaveOut: filed.ExcludeFromReports && !t.ExcludeFromReports}
 	if filed.CategoryID != t.CategoryID {
 		out.Category = h.category(filed.CategoryID)
 	}
@@ -226,9 +232,9 @@ func (h *household) difference(t, filed domain.Transaction) Does {
 const wide = 3
 
 func (s service) Try(ctx context.Context, draft Draft) (Trial, error) {
-	now := s.k.Now()
+	now, today := s.k.Now(), s.k.Today()
 	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Trial, error) {
-		h, err := load(r, now)
+		h, err := load(r, now, today)
 		if err != nil {
 			return Trial{}, err
 		}

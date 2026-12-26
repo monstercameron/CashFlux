@@ -114,7 +114,7 @@ func (d *deck) panel(ctx context.Context, common kit.Common, now rx.Getter[dupli
 					})
 				},
 				func(ctx context.Context) h.Node {
-					return sentences(func(t *rx.Track) []design.Sentence { return reasons(ctx, now(t)) })
+					return sentences(func(t *rx.Track) []design.Sentence { return reasons(ctx, now(t)) }, false)
 				},
 				func(context.Context) h.Node { return changedNote(c.changed) },
 				func(ctx context.Context) h.Node { return d.tickList(ctx, now) },
@@ -126,40 +126,44 @@ func (d *deck) panel(ctx context.Context, common kit.Common, now rx.Getter[dupli
 	})
 }
 
-// sentences are read out again when they change.
-func sentences(get rx.Getter[[]design.Sentence]) h.Node {
-	return h.P(ds.Prose, h.Aria("live", "polite"), h.Aria("atomic", "true"),
-		h.Key(func(t *rx.Track) string { return fmt.Sprint(get(t)) }, func(ctx context.Context, _ string) h.Node {
-			var parts []h.Item
-			for i, sentence := range get(rx.Untracked()) {
-				if i > 0 {
-					parts = append(parts, h.T(" "))
-				}
-				parts = append(parts, sentence.Nodes(ctx))
+// sentences renders prose paragraphs; live marks the single dynamic region read out on change.
+func sentences(get rx.Getter[[]design.Sentence], live bool) h.Node {
+	attrs := []h.Item{ds.Prose}
+	if live {
+		attrs = append(attrs, h.Aria("live", "polite"), h.Aria("atomic", "true"))
+	}
+	attrs = append(attrs, h.Key(func(t *rx.Track) string { return fmt.Sprint(get(t)) }, func(ctx context.Context, _ string) h.Node {
+		var parts []h.Item
+		for i, sentence := range get(rx.Untracked()) {
+			if i > 0 {
+				parts = append(parts, h.T(" "))
 			}
-			return h.Fragment(parts...)
-		}))
+			parts = append(parts, sentence.Nodes(ctx))
+		}
+		return h.Fragment(parts...)
+	}))
+	return h.P(attrs...)
 }
 
 // changedNote says that somebody else changed the group meanwhile.
 func changedNote(changed *rx.Signal[bool]) h.Node {
 	return h.If(changed.Get, func(ctx context.Context) h.Node {
-		return design.Notice(ctx, widgets.AlertOpts{Tone: widgets.ToneWarning, Text: kit.Msg("web.duplicates.changed"), Live: true})
+		return design.Notice(ctx, widgets.AlertOpts{Tone: widgets.ToneWarning, Text: kit.Msg("web.duplicates.changed")})
 	})
 }
 
 // warning is one thing that merging sets off at an account.
-type warning struct{ key, account, day, href string }
+type warning struct{ key, accountID, account, day, href string }
 
 func warningsOf(ctx context.Context, g duplicates.Comparison) []warning {
 	var out []warning
 	for _, e := range g.Effects {
 		id := url.QueryEscape(e.AccountID)
 		if !e.Reopens.IsZero() {
-			out = append(out, warning{"reopens", e.Account, design.Day(ctx, e.Reopens, g.Today), "/accounts?match=" + id})
+			out = append(out, warning{"reopens", e.AccountID, e.Account, design.Day(ctx, e.Reopens, g.Today), "/accounts?match=" + id})
 		}
 		if !e.SetByHand.IsZero() {
-			out = append(out, warning{"byHand", e.Account, design.Day(ctx, e.SetByHand, g.Today), "/accounts?confirm=" + id})
+			out = append(out, warning{"byHand", e.AccountID, e.Account, design.Day(ctx, e.SetByHand, g.Today), "/accounts?confirm=" + id})
 		}
 	}
 	return out
@@ -171,6 +175,7 @@ func (d *deck) warnings(ctx context.Context, now rx.Getter[duplicates.Comparison
 		phone := d.phone(rx.Untracked())
 		var items []func(context.Context) h.Node
 		for _, w := range warningsOf(ctx, now(rx.Untracked())) {
+			actionID := w.key + "-" + w.accountID
 			text := kit.Msg("web.duplicates."+w.key, i18n.Str("account", w.account), i18n.Str("day", w.day))
 			label := kit.Msg("web.duplicates." + w.key + ".do")
 			if phone {
@@ -181,7 +186,7 @@ func (d *deck) warnings(ctx context.Context, now rx.Getter[duplicates.Comparison
 							return design.Notice(ctx, widgets.AlertOpts{Tone: widgets.ToneWarning, Text: text})
 						},
 						func(ctx context.Context) h.Node {
-							return h.Div(kit.Link(ctx, kit.LinkOpts{Common: kit.Common{ID: w.key}, Label: label, Href: w.href, Standalone: true}))
+							return h.Div(kit.Link(ctx, kit.LinkOpts{Common: kit.Common{ID: actionID}, Label: label, Href: w.href, Standalone: true}))
 						},
 					}})
 				})
@@ -190,7 +195,7 @@ func (d *deck) warnings(ctx context.Context, now rx.Getter[duplicates.Comparison
 			items = append(items, func(ctx context.Context) h.Node {
 				return design.Notice(ctx, widgets.AlertOpts{
 					Tone: widgets.ToneWarning, Text: text,
-					Actions: []widgets.Action{{ID: w.key, Label: label, Variant: kit.Secondary, Href: w.href}},
+					Actions: []widgets.Action{{ID: actionID, Label: label, Variant: kit.Secondary, Href: w.href, Attrs: []h.Item{h.ID(actionID)}}},
 				})
 			})
 		}
@@ -211,7 +216,7 @@ func (d *deck) outcome(_ context.Context, now rx.Getter[duplicates.Comparison]) 
 				return design.SectionTitle(ctx, kit.Msg("web.duplicates.outcome"))
 			},
 			func(ctx context.Context) h.Node {
-				return sentences(func(t *rx.Track) []design.Sentence { return outcomes(ctx, now(t)) })
+				return sentences(func(t *rx.Track) []design.Sentence { return outcomes(ctx, now(t)) }, true)
 			},
 			func(ctx context.Context) h.Node { return d.warnings(ctx, now) },
 		}})

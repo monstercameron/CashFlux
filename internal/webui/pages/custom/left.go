@@ -104,12 +104,14 @@ func leftRow(ctx context.Context, pageID string, canEdit bool, index int, item p
 		if item.Title != "" {
 			title = item.Title
 			if !strings.EqualFold(item.Title, name) {
-				detail = i18n.T(ctx, "web.custom.left.was", i18n.Str("name", name)) + " " + detail
+				prefix := i18n.T(ctx, "web.custom.left.was", i18n.Str("name", name))
+				detail = i18n.T(ctx, "web.custom.left.detail", i18n.Str("prefix", prefix), i18n.Str("detail", detail))
 			}
 		}
 		return design.Row{
 			ID: id, Title: title, Detail: detail,
-			Actions: []widgets.Action{{ID: "open", Label: kit.Msg(known.link), Href: known.href, Variant: kit.Outline}},
+			Actions:      []widgets.Action{{ID: "open", Label: kit.Msg(known.link), Href: known.href, Variant: kit.Outline}},
+			ActionLabels: []kit.Text{kit.Msg("web.custom.left.action", i18n.Str("action", i18n.T(ctx, known.link)), i18n.Str("title", title))},
 		}
 	}
 	title, detail := item.Title, i18n.T(ctx, "web.custom.left.unknown.detail")
@@ -119,11 +121,13 @@ func leftRow(ctx context.Context, pageID string, canEdit bool, index int, item p
 	case title == "":
 		title = i18n.T(ctx, "web.custom.left.unknown")
 	case item.Part != "":
-		detail = i18n.T(ctx, "web.custom.left.unknown.stored", i18n.Str("part", item.Part)) + " " + detail
+		prefix := i18n.T(ctx, "web.custom.left.unknown.stored", i18n.Str("part", item.Part))
+		detail = i18n.T(ctx, "web.custom.left.detail", i18n.Str("prefix", prefix), i18n.Str("detail", detail))
 	}
 	row := design.Row{ID: id, Title: title, Detail: detail}
 	if canEdit {
 		row.Actions = []widgets.Action{{ID: "build", Label: kit.Msg("web.custom.left.build"), Href: studioNewTile(pageID), Variant: kit.Outline}}
+		row.ActionLabels = []kit.Text{kit.Msg("web.custom.left.action", i18n.Str("action", i18n.T(ctx, "web.custom.left.build")), i18n.Str("title", title))}
 	}
 	return row
 }

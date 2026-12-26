@@ -20,9 +20,9 @@ import (
 )
 
 func (s service) Form(ctx context.Context, seed Seed) (Form, error) {
-	now := s.k.Now()
+	now, today := s.k.Now(), s.k.Today()
 	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Form, error) {
-		h, err := load(r, now)
+		h, err := load(r, now, today)
 		if err != nil {
 			return Form{}, err
 		}

@@ -7,13 +7,12 @@ import (
 	"context"
 	"slices"
 
-	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 )
 
 func (s service) Missing(ctx context.Context) ([]MissingRef, error) {
 	return kernel.Query(ctx, s.k, func(r kernel.Reader) ([]MissingRef, error) {
-		b := &books{r: r, today: dateutil.DayStart(s.k.Now()), rows: map[string]int{}}
+		b := &books{r: r, today: s.k.Today(), rows: map[string]int{}}
 		all, err := kernel.List(r, kernel.Categories)
 		if err != nil {
 			return nil, err

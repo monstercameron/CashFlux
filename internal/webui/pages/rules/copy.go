@@ -32,6 +32,9 @@ var pageCopy = map[string]string{
 	"web.rules.more.studio":    "Workflows in Studio",
 	"web.rules.list":           "Your rules",
 	"web.rules.list.note":      "The first rule that fits decides.",
+	"web.rules.sep":            ", ",
+	"web.rules.sentenceSep":    ". ",
+	"web.rules.action":         "{action}: {name}",
 	"web.rules.gone":           "A category that is gone",
 
 	"web.rules.answer.every":   "Your rules cover every transaction of the last 12 months.",
@@ -75,6 +78,7 @@ var ruleCopy = map[string]string{
 	"web.rules.rule.out":      "Money going out",
 	"web.rules.rule.all":      "Every transaction",
 	"web.rules.does.category": "Goes to {category}",
+	"web.rules.does.gone":     "Goes to a category that is gone",
 	"web.rules.does.rename":   "Renames it to {name}",
 	"web.rules.does.member":   "For {name}",
 	"web.rules.does.pays":     "Counts as a payment to {account}",

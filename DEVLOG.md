@@ -1,3 +1,12 @@
+## 2026-12-26 — Fix Custom pages, Categories, Rules, and Duplicates broken links, missing copy, money safety, and UI/WCAG/i18n
+
+Completed the Wave 4A audit and fix pass across `internal/kernel/{pages,categories,rules,duplicates}` and `internal/webui/pages/{custom,categories,rules,duplicates}`:
+- **Custom pages:** Standardized `Today()` and trimmed `draft.Name` in `Add`; localized separators/sentence assembly (`web.custom.{sep,left.detail}`) and added WCAG 2.5.3 `ActionLabels` on legacy row links.
+- **Categories:** Replaced panicking `Abs()` and unchecked sign multiplication with checked `money` helpers; standardized `Today()`; added entity-named `aria-label`s on twin alerts; removed competing in-form `Live: true` notices; surfaced `offer.Blocked` reasons; localized joins (`web.categories.sep`).
+- **Rules:** Added missing `web.rules.does.gone` (EN + ES); fixed merchant-name links to include `view=names`; added viewer (`!CanEdit`) refusal guards on direct mutation drawer URLs; standardized `Today()` and hardened `difference()` tag diffing; omitted redundant `"Choose one"` on currency selects; added WCAG 2.5.3 labels on suggestions/troubles and localized joins (`web.rules.{sep,sentenceSep}`).
+- **Duplicates:** Replaced panicking `Neg()`/`Abs()` with checked helpers and standardized `Today()`; scoped transfer account warning DOM IDs by `AccountID`; limited `#pair` `aria-live="polite"` to `outcomes`; added `ActionLabels` on kept rows and localized joins (`web.duplicates.sep`).
+- Verified with native + `js/wasm` `go vet`, `go test -p 2 -count=1` on all 8 packages + `language` + `TestLanguagesSay`, and 6/6 static gates of `kernelgate -quick -area pages,categories,rules,duplicates`.
+
 ## 2026-12-26 — Fix Health, Fix plan, and Assistant ownership guards, FX/money safety, and full EN+ES parity
 
 Completed the Wave 3B audit and fix pass across `internal/kernel/{health,assistant}`, `internal/i18n`, and `internal/webui/pages/{health,fixplan,assistant}`:

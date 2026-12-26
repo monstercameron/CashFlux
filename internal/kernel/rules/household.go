@@ -34,7 +34,7 @@ func (h *household) day(t domain.Transaction) time.Time {
 	return dateutil.RecordedDay(t.Date, h.now)
 }
 
-func load(r kernel.Reader, now time.Time) (*household, error) {
+func load(r kernel.Reader, now, today time.Time) (*household, error) {
 	in, err := kernelread.Rules(r)
 	if err != nil {
 		return nil, err
@@ -43,7 +43,6 @@ func load(r kernel.Reader, now time.Time) (*household, error) {
 	if err != nil {
 		return nil, err
 	}
-	today := dateutil.CalendarDayUTC(now)
 	h := &household{
 		Household: in, filer: ruleapply.New(in),
 		now: now, today: today, since: yearAgo(today),

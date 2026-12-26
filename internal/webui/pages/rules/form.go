@@ -118,7 +118,7 @@ func (f ruleForm) limits(ctx context.Context, m *validate.TypedForm[draft]) inpu
 		for i, code := range f.Currencies {
 			currencies[i] = kit.Option{Value: code, Label: kit.Lit(code)}
 		}
-		out = append(out, design.ChoiceInput(m, field("currency"), in, func(d *draft, v string) { d.Currency = v }, currencies))
+		out = append(out, alwaysChoiceInput(m, field("currency"), in, func(d *draft, v string) { d.Currency = v }, currencies))
 	}
 	out = append(out,
 		design.PickInput(m, field("account"),
@@ -160,6 +160,16 @@ func (f ruleForm) effects(ctx context.Context, m *validate.TypedForm[draft]) inp
 			func(d draft) bool { return d.Reviewed }, func(d *draft, v bool) { d.Reviewed = v }),
 		design.SwitchInput(m, field("leaveOut"),
 			func(d draft) bool { return d.LeaveOut }, func(d *draft, v bool) { d.LeaveOut = v }))
+}
+
+// alwaysChoiceInput renders radios for up to four options and a select without an empty
+// placeholder for five or more, because a currency is always selected.
+func alwaysChoiceInput[T any](m *validate.TypedForm[T], field widgets.Field, get func(T) string, set func(*T, string), opts []kit.Option) widgets.FormField[T] {
+	if len(opts) <= 4 {
+		return design.ChoiceInput(m, field, get, set, opts)
+	}
+	field.Kind, field.Options = widgets.FieldSelect, opts
+	return design.TextInput(m, field, get, set)
 }
 
 // records offers records to search in.

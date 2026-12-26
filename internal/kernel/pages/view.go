@@ -15,7 +15,7 @@ import (
 )
 
 func (s service) Page(ctx context.Context, slug string) (Page, error) {
-	now := s.k.Now()
+	now, today := s.k.Now(), s.k.Today()
 	page, err := kernel.Query(ctx, s.k, func(r kernel.Reader) (Page, error) {
 		all, err := made.Read(r)
 		if err != nil {
@@ -39,7 +39,7 @@ func (s service) Page(ctx context.Context, slug string) (Page, error) {
 				out.Left = append(out.Left, left)
 			}
 		}
-		out.Opening, err = opening(r, now, found.Opening)
+		out.Opening, err = opening(r, now, today, found.Opening)
 		return out, err
 	})
 	page.CanEdit = s.k.Allows(kernel.EditRecords)

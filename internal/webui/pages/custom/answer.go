@@ -3,8 +3,10 @@
 package custom
 
 import (
+	"context"
 	"strings"
 
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
@@ -14,12 +16,12 @@ import (
 
 // opening is the sentence the household wrote for the top of its page. Without one those who may
 // write it are led to the form.
-func (p *custom) opening(page pages.Page) *design.Opening {
+func (p *custom) opening(ctx context.Context, page pages.Page) *design.Opening {
 	switch page.Opening.State {
 	case pages.Ready:
 		answer := []design.Sentence{written(page.Opening.Words)}
 		if missing := page.Opening.Missing; len(missing) > 0 {
-			answer = append(answer, design.Say("web.custom.answer.missing", design.Word("currencies", strings.Join(missing, ", "))))
+			answer = append(answer, design.Say("web.custom.answer.missing", design.Word("currencies", strings.Join(missing, i18n.T(ctx, "web.custom.sep")))))
 		}
 		return &design.Opening{Answer: answer}
 	case pages.Gone:

@@ -18,6 +18,7 @@ import (
 func TestOpeningFlowRecordsMatchesFullRecords(t *testing.T) {
 	now := time.Date(2026, 6, 20, 12, 0, 0, 0, time.UTC)
 	d := func(day int) time.Time { return time.Date(2026, 6, day, 0, 0, 0, 0, time.UTC) }
+	today := d(20)
 
 	run := func(t *testing.T, custom []domain.Molecule, text string) (Opening, Opening) {
 		t.Helper()
@@ -45,11 +46,11 @@ func TestOpeningFlowRecordsMatchesFullRecords(t *testing.T) {
 		var got, want Opening
 		if _, err := kernel.Query(t.Context(), f.Kernel, func(r kernel.Reader) (struct{}, error) {
 			var err error
-			if got, err = opening(r, now, text); err != nil {
+			if got, err = opening(r, now, today, text); err != nil {
 				return struct{}{}, err
 			}
 			// Compare with full-records path by passing a sentinel empty call to readBook.
-			b, err := readBook(r, now)
+			b, err := readBook(r, now, today)
 			if err != nil {
 				return struct{}{}, err
 			}

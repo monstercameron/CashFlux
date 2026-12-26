@@ -62,7 +62,7 @@ func (s service) Merge(ctx context.Context, merge Merge) (kernel.Receipt, error)
 		if err != nil {
 			return err
 		}
-		b, err := readBooks(tx, tx.Now())
+		b, err := readBooks(tx, tx.Now(), tx.Today())
 		if err != nil {
 			return err
 		}

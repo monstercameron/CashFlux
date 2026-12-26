@@ -93,13 +93,15 @@ func (p *page) drawer(ctx context.Context) h.Node {
 		Ready: p.data.Ready,
 		Close: p.close,
 		Title: func(key string) kit.Text { return p.drawerTitle(ctx, panelOf(key)) },
-		Body: func(ctx context.Context, _ string, _ func()) h.Node {
-			loaded := p.opened.Peek()
+		Body: func(ctx context.Context, key string, _ func()) h.Node {
+			at, loaded := panelOf(key), p.opened.Peek()
 			switch {
 			case errors.Is(loaded.err, kernel.ErrNotFound):
 				return design.Gone(ctx, p.close)
 			case loaded.err != nil:
-				return p.failed(ctx, loaded.err)
+				return p.failed(ctx, loaded.err, p.opened.Reload)
+			case at.changes() && !p.data.Peek().CanEdit:
+				return p.failed(ctx, design.Use(ctx).Kernel.Actor().Refusal(), nil)
 			}
 			return p.shown(ctx, loaded)
 		},
@@ -153,9 +155,10 @@ func (p *page) drawerTitle(ctx context.Context, at panel) kit.Text {
 	})
 }
 
-func (p *page) failed(ctx context.Context, err error) h.Node {
-	return design.Notice(ctx, widgets.AlertOpts{
-		Tone: widgets.ToneDanger, Live: true, Title: kit.Msg("web.load.failed"), Text: kit.Lit(design.Use(ctx).Problem(err)),
-		Actions: []widgets.Action{{ID: "retry", Label: kit.Msg("web.load.retry"), Variant: kit.Secondary, OnClick: p.opened.Reload}},
-	})
+func (p *page) failed(ctx context.Context, err error, retry func()) h.Node {
+	o := widgets.AlertOpts{Tone: widgets.ToneDanger, Live: true, Title: kit.Msg("web.load.failed"), Text: kit.Lit(design.Use(ctx).Problem(err))}
+	if retry != nil {
+		o.Actions = []widgets.Action{{ID: "retry", Label: kit.Msg("web.load.retry"), Variant: kit.Secondary, OnClick: retry}}
+	}
+	return design.Notice(ctx, o)
 }

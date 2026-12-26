@@ -294,7 +294,7 @@ func TestRulesParityMatchesOriginal(t *testing.T) {
 					return 0, nil
 				}
 				want, wantErr = oldPage(r, oldH, now, canEdit, view)
-				newH, err := load(r, now)
+				newH, err := load(r, now, dateutil.DayStart(now))
 				if err != nil {
 					t.Fatalf("seed %d: new load failed: %v", seed, err)
 				}

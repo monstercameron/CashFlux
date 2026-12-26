@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strconv"
 
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
@@ -68,22 +70,29 @@ func standing(page rules.Page) *design.Opening {
 
 // attention is a trouble with the action that settles it.
 func (p *page) attention(ctx context.Context, s sheet, trouble rules.Trouble) design.Attention {
+	ruleName := s.name(ctx, trouble.RuleID, trouble.Rule)
 	out := design.Attention{ID: "trouble-" + trouble.RuleID, Tone: tone(trouble.Kind), Text: design.Say("web.rules.trouble."+string(trouble.Kind),
-		design.Word("rule", s.name(ctx, trouble.RuleID, trouble.Rule)), design.Word("other", s.name(ctx, trouble.OtherID, trouble.Other)))}
+		design.Word("rule", ruleName), design.Word("other", s.name(ctx, trouble.OtherID, trouble.Other)))}
 	edit := panel{verb: editVerb, id: trouble.RuleID}.href()
+	actionKey := "fix.choose"
 	switch trouble.Kind {
 	case rules.Hidden:
+		actionKey = "fix.up"
 		out.Action = widgets.Action{ID: "up", Label: kit.Msg("web.rules.fix.up"), OnClick: func() { p.move(trouble.RuleID, &trouble.OtherID) }}
 	case rules.Double:
+		actionKey = "fix.delete"
 		out.Action = widgets.Action{ID: "delete", Label: kit.Msg("web.rules.fix.delete"), OnClick: func() { p.remove(trouble.RuleID) }}
 	case rules.Unreadable:
+		actionKey = "fix.limit"
 		out.Action = widgets.Action{ID: "limit", Label: kit.Msg("web.rules.fix.limit"), Href: edit}
 	default:
 		out.Action = widgets.Action{ID: "choose", Label: kit.Msg("web.rules.fix.choose"), Href: edit}
 	}
 	if !s.CanEdit {
+		actionKey = "fix.look"
 		out.Action = widgets.Action{ID: "look", Label: kit.Msg("web.rules.fix.look"), Href: panel{verb: openVerb, id: trouble.RuleID}.href()}
 	}
+	out.Action.Attrs = []h.Item{h.Aria("label", say(ctx, "action", i18n.Str("action", say(ctx, actionKey)), i18n.Str("name", ruleName)))}
 	return out
 }
 

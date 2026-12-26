@@ -47,10 +47,10 @@ func (s service) Names(ctx context.Context, search string) (Names, error) {
 }
 
 func (s service) Name(ctx context.Context, id string) (NameDetails, error) {
-	now := s.k.Now()
+	now, today := s.k.Now(), s.k.Today()
 	return kernel.Query(ctx, s.k, func(r kernel.Reader) (NameDetails, error) {
 		if id == "" {
-			h, err := load(r, now)
+			h, err := load(r, now, today)
 			if err != nil {
 				return NameDetails{}, err
 			}

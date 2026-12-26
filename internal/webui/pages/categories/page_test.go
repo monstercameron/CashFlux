@@ -419,7 +419,7 @@ func TestKindClearsPartOf(t *testing.T) {
 func TestMerge(t *testing.T) {
 	f := examples()
 	s := open(t, f, "/categories")
-	s.Press("button", "Merge them")
+	s.Press("button", "Merge them: Gas")
 	s.WaitFor("what happens", has(s, "Everything in Gas moves to the category you choose, and Gas is deleted."))
 	press(s, "Merge")
 	s.WaitFor("the merge", func() bool { return len(told(f, &f.merges)) == 1 })

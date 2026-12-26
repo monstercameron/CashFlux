@@ -162,7 +162,7 @@ func (p *page) opening(ctx context.Context, now categories.Page, missing []categ
 	}
 	out.Attention = append(out.Attention, p.missingAttention(ctx, missing, now.CanEdit)...)
 	for _, twin := range now.Twins {
-		out.Attention = append(out.Attention, attention(twin, now.CanEdit))
+		out.Attention = append(out.Attention, attention(ctx, twin, now.CanEdit))
 	}
 	return out
 }
@@ -182,7 +182,7 @@ func (p *page) missingAttention(ctx context.Context, refs []categories.MissingRe
 			place = i18n.T(ctx, "web.categories.use."+string(ref.Kind))
 		}
 		if ref.Name != "" {
-			place += " (" + ref.Name + ")"
+			place = i18n.T(ctx, "web.categories.missing.named", i18n.Str("place", place), i18n.Str("name", ref.Name))
 		}
 		review = append(review, place)
 	}
@@ -211,7 +211,7 @@ func (p *page) missingAttention(ctx context.Context, refs []categories.MissingRe
 	if len(review) > 0 {
 		out = append(out, design.Attention{
 			ID: "missing-review", Tone: design.Watch,
-			Text: design.Say("web.categories.missing.review", design.Word("places", strings.Join(review, ", "))),
+			Text: design.Say("web.categories.missing.review", design.Word("places", strings.Join(review, i18n.T(ctx, "web.categories.sep")))),
 		})
 	}
 	return out
@@ -222,15 +222,19 @@ func counted(key string, count int) design.Sentence {
 }
 
 // attention is about two categories with one name. Whoever may not merge them can look at one.
-func attention(twin categories.Twin, canEdit bool) design.Attention {
+func attention(ctx context.Context, twin categories.Twin, canEdit bool) design.Attention {
 	text := design.Say("web.categories.twin.top", design.Word("name", twin.Name))
 	if twin.Parent != "" {
 		text = design.Say("web.categories.twin.in", design.Word("name", twin.Name), design.Word("parent", twin.Parent))
 	}
-	action := widgets.Action{ID: "merge", Label: kit.Msg("web.categories.twin.merge"), Href: panel{verb: mergeVerb, id: twin.ID, into: twin.IntoID}.href()}
+	actionKey := "web.categories.twin.merge"
+	action := widgets.Action{ID: "merge", Label: kit.Msg(actionKey), Href: panel{verb: mergeVerb, id: twin.ID, into: twin.IntoID}.href()}
 	if !canEdit {
-		action = widgets.Action{ID: "look", Label: kit.Msg("web.categories.twin.look"), Href: panel{verb: openVerb, id: twin.ID}.href()}
+		actionKey = "web.categories.twin.look"
+		action = widgets.Action{ID: "look", Label: kit.Msg(actionKey), Href: panel{verb: openVerb, id: twin.ID}.href()}
 	}
+	aria := i18n.T(ctx, "web.categories.twin.action", i18n.Str("action", i18n.T(ctx, actionKey)), i18n.Str("name", twin.Name))
+	action.Attrs = []h.Item{h.Aria("label", aria)}
 	return design.Attention{ID: twin.ID, Tone: design.Watch, Text: text, Action: action}
 }
 

@@ -226,3 +226,26 @@ func TestLeftRemoveFails(t *testing.T) {
 		t.Error("left-parts notice should remain when RemoveLeft fails")
 	}
 }
+
+func TestLeftRowActionLabels(t *testing.T) {
+	with := func(p *pages.Page) error {
+		p.Left = []pages.Left{
+			{Title: "Budget overview", Part: "highlight"},
+			{Title: "My widget", Part: "custom"},
+		}
+		return nil
+	}
+	s := open(t, changed{page.Example(), with}, "/p/side-hustle")
+	s.WaitFor("the left-parts notice", has(s, "2 parts from an earlier version can't be shown here"))
+	got := map[string]string{}
+	for _, el := range s.QueryAll("li[data-row] a[aria-label]") {
+		if label, ok := el.Attr("aria-label"); ok {
+			got[label] = el.Text()
+		}
+	}
+	for _, want := range []string{"Open Reports: Budget overview", "Build a tile: My widget"} {
+		if _, ok := got[want]; !ok {
+			t.Errorf("missing aria-label %q in %v", want, got)
+		}
+	}
+}

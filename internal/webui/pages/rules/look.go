@@ -83,18 +83,26 @@ func (p panel) words() url.Values {
 	return out
 }
 
-func (p panel) href() string { return "?" + p.words().Encode() }
+func (p panel) changes() bool {
+	return p.names || p.adds() || p.verb == editVerb || p.verb == applyVerb || p.id == pastID || p.id == orderID
+}
+
+func (p panel) allWords() url.Values {
+	words := p.words()
+	if p.names {
+		words.Set(viewKey, namesView)
+	}
+	return words
+}
+
+func (p panel) href() string { return "?" + p.allWords().Encode() }
 
 // key names the panel for the drawer, which only knows words.
 func (p panel) key() string {
 	if !p.open() {
 		return ""
 	}
-	words := p.words()
-	if p.names {
-		words.Set(viewKey, namesView)
-	}
-	return words.Encode()
+	return p.allWords().Encode()
 }
 
 func panelAt(rc *router.Context) rx.Getter[panel] {

@@ -7,6 +7,7 @@ import "github.com/monstercameron/GoWebFrameWerks/i18n"
 // Copy is the wording of the page.
 var Copy = i18n.Catalog{
 	Messages: map[string]string{
+		"web.duplicates.sep":               ", ",
 		"web.duplicates.title":             "Duplicates",
 		"web.duplicates.list":              "Transactions that may be there twice",
 		"web.duplicates.link.transactions": "Back to transactions",
@@ -98,6 +99,7 @@ var Copy = i18n.Catalog{
 		"web.duplicates.do.keep":       "Keep both",
 		"web.duplicates.do.keepAll":    "Keep all {count}",
 		"web.duplicates.do.ask":        "Ask again",
+		"web.duplicates.do.askLabel":   "Ask again: {name}",
 
 		"web.duplicates.why.typedAndFile":    "One was typed in, the other came from {file}.",
 		"web.duplicates.why.twoFiles":        "One came from {file}, the other from {other}.",

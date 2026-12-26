@@ -64,7 +64,7 @@ func dismissals(r kernel.Reader) (map[string]int64, error) {
 
 func (s service) Accept(ctx context.Context, key, id string) (kernel.Receipt, error) {
 	return s.do(ctx, "rules.accept", func(tx *kernel.Tx) error {
-		h, err := load(tx, tx.Now())
+		h, err := load(tx, tx.Now(), tx.Today())
 		if err != nil {
 			return err
 		}

@@ -94,7 +94,7 @@ func (p *page) row(ctx context.Context, shows showing, c categories.Category) de
 
 // figures is a category as it is listed anywhere: its name, what is in it and how it was used.
 func figures(ctx context.Context, c categories.Category) design.Row {
-	out := design.Row{ID: c.ID, Title: c.Name, Sign: c.Icon, Detail: strings.Join(c.InNames, ", ")}
+	out := design.Row{ID: c.ID, Title: c.Name, Sign: c.Icon, Detail: strings.Join(c.InNames, i18n.T(ctx, "web.categories.sep"))}
 	if c.Twin {
 		out.Note, out.NoteTone = i18n.T(ctx, "web.categories.row.twin"), design.Watch
 	}

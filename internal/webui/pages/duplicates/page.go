@@ -151,6 +151,7 @@ func (s *screen) groups(ctx context.Context, t *rx.Track, page duplicates.Page, 
 			row := s.row(ctx, page, g, isOf(g, d.current(t)))
 			if list.id == keptList && page.CanEdit {
 				row.Actions = []widgets.Action{{ID: "ask", Label: kit.Msg("web.duplicates.do.ask"), Variant: kit.Ghost, Busy: s.run.IsBusy, OnClick: func() { d.askAgain(g) }}}
+				row.ActionLabels = []kit.Text{kit.Msg("web.duplicates.do.askLabel", i18n.Str("name", nameOf(ctx, g)))}
 			}
 			group.Rows = append(group.Rows, row)
 		}

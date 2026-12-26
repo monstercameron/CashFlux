@@ -21,7 +21,7 @@ type book struct {
 	base string
 }
 
-func readBook(r kernel.Reader, now time.Time, exprs ...string) (book, error) {
+func readBook(r kernel.Reader, now, today time.Time, exprs ...string) (book, error) {
 	var records figures.Records
 	var flowOnly bool
 	var err error
@@ -37,7 +37,6 @@ func readBook(r kernel.Reader, now time.Time, exprs ...string) (book, error) {
 			return book{}, err
 		}
 	}
-	today := dateutil.CalendarDayUTC(now)
 	out := book{own: map[string]kernelread.OwnFigure{}, base: records.Data.Rates.Base}
 	if out.Household, err = figures.Of(records, figures.Window{Today: today, From: dateutil.MonthStart(today), To: today}); err != nil {
 		return book{}, err
@@ -54,7 +53,7 @@ func readBook(r kernel.Reader, now time.Time, exprs ...string) (book, error) {
 
 // unreadable returns the formulas in a sentence that never have a value that can be shown. One that has
 // none today, for example because it divides by zero, is not among them.
-func unreadable(r kernel.Reader, now time.Time, text string) ([]string, error) {
+func unreadable(r kernel.Reader, now, today time.Time, text string) ([]string, error) {
 	pieces := tiles.Pieces(text)
 	var exprs []string
 	for _, p := range pieces {
@@ -65,7 +64,7 @@ func unreadable(r kernel.Reader, now time.Time, text string) ([]string, error) {
 	if len(exprs) == 0 {
 		return nil, nil
 	}
-	book, err := readBook(r, now, exprs...)
+	book, err := readBook(r, now, today, exprs...)
 	if err != nil {
 		return nil, err
 	}
@@ -89,7 +88,7 @@ func unreadable(r kernel.Reader, now time.Time, text string) ([]string, error) {
 }
 
 // opening works out a sentence. It is ready when every figure in it has a value.
-func opening(r kernel.Reader, now time.Time, text string) (Opening, error) {
+func opening(r kernel.Reader, now, today time.Time, text string) (Opening, error) {
 	if text == "" {
 		return Opening{State: NoOpening}, nil
 	}
@@ -105,7 +104,7 @@ func opening(r kernel.Reader, now time.Time, text string) (Opening, error) {
 		out.Words = []Words{{Text: text}}
 		return out, nil
 	}
-	book, err := readBook(r, now, exprs...)
+	book, err := readBook(r, now, today, exprs...)
 	if err != nil {
 		return Opening{}, err
 	}

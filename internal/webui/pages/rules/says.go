@@ -24,7 +24,7 @@ func (t trial) rule(ctx context.Context, d draft) ([]design.Sentence, error) {
 	}
 	out := []design.Sentence{design.Say("web.rules.try.none")}
 	if found.Fits > 0 {
-		out[0] = design.SayCount("web.rules.try.fits", found.Fits, design.Word("names", strings.Join(found.Names, ", ")))
+		out[0] = design.SayCount("web.rules.try.fits", found.Fits, design.Word("names", strings.Join(found.Names, say(ctx, "sep"))))
 	}
 	switch {
 	case d.Past != rules.Leave:

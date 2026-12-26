@@ -58,5 +58,13 @@ func gap(t domain.Transaction) (money.Money, bool, error) {
 	if apart, err = apart.AbsChecked(); err != nil {
 		return money.Money{}, false, err
 	}
-	return apart, parts.Abs().Amount > t.Amount.Abs().Amount, nil
+	partsAbs, err := parts.AbsChecked()
+	if err != nil {
+		return money.Money{}, false, err
+	}
+	totalAbs, err := t.Amount.AbsChecked()
+	if err != nil {
+		return money.Money{}, false, err
+	}
+	return apart, partsAbs.Amount > totalAbs.Amount, nil
 }

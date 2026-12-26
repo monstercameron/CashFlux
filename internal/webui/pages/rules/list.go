@@ -140,6 +140,10 @@ func (p *page) suggestion(ctx context.Context, idea rules.Suggestion) design.Row
 			{ID: "accept", Label: kit.Msg("web.rules.suggest.add"), Variant: kit.Outline, OnClick: func() { p.accept(idea.Key) }},
 			{ID: "later", Label: kit.Msg("web.rules.suggest.later"), Variant: kit.Ghost, OnClick: func() { p.dismiss(idea.Key) }},
 		},
+		ActionLabels: []kit.Text{
+			kit.Msg("web.rules.action", i18n.Str("action", say(ctx, "suggest.add")), i18n.Str("name", idea.Text)),
+			kit.Msg("web.rules.action", i18n.Str("action", say(ctx, "suggest.later")), i18n.Str("name", idea.Text)),
+		},
 	}
 }
 

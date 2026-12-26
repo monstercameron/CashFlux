@@ -43,9 +43,10 @@ func (s service) do(ctx context.Context, name string, plan func(*kernel.Tx, *mad
 func (s service) Add(ctx context.Context, draft Draft) (kernel.Receipt, error) {
 	return s.do(ctx, "pages.add", func(tx *kernel.Tx, all *made.Household) error {
 		stored := records(all)
+		name := strings.TrimSpace(draft.Name)
 		page := domain.CustomPage{
-			ID: draft.ID, Name: strings.TrimSpace(draft.Name), Opening: strings.TrimSpace(draft.Opening), Hidden: draft.Hidden,
-			Slug: pages.UniqueSlug(draft.Name, stored, draft.ID), Order: pages.NextOrder(stored), CreatedAt: tx.Now(),
+			ID: draft.ID, Name: name, Opening: strings.TrimSpace(draft.Opening), Hidden: draft.Hidden,
+			Slug: pages.UniqueSlug(name, stored, draft.ID), Order: pages.NextOrder(stored), CreatedAt: tx.Now(),
 		}
 		if err := check(tx, page, domain.CustomPage{}, stored); err != nil {
 			return err
@@ -230,7 +231,7 @@ func check(tx *kernel.Tx, page, before domain.CustomPage, stored []domain.Custom
 	case utf8.RuneCountInString(page.Opening) > longestOpening:
 		problems.Add("opening", ProblemOpeningLong)
 	default:
-		wrong, err := unreadable(tx, tx.Now(), page.Opening)
+		wrong, err := unreadable(tx, tx.Now(), tx.Today(), page.Opening)
 		if err != nil {
 			return err
 		}

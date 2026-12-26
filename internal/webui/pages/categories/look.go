@@ -188,7 +188,7 @@ func listed(ctx context.Context, names []string) string {
 		return strings.Join(names, "")
 	}
 	last := len(names) - 1
-	return i18n.T(ctx, "web.categories.parts.two", i18n.Str("first", strings.Join(names[:last], ", ")), i18n.Str("second", names[last]))
+	return i18n.T(ctx, "web.categories.parts.two", i18n.Str("first", strings.Join(names[:last], i18n.T(ctx, "web.categories.sep"))), i18n.Str("second", names[last]))
 }
 
 // placed names a category together with the one it is in, because two may have the same name.
@@ -196,5 +196,5 @@ func placed(ctx context.Context, choice categories.Choice) string {
 	if len(choice.Path) == 0 {
 		return choice.Name
 	}
-	return i18n.T(ctx, "web.categories.parts.in", i18n.Str("name", choice.Name), i18n.Str("parent", strings.Join(choice.Path, ", ")))
+	return i18n.T(ctx, "web.categories.parts.in", i18n.Str("name", choice.Name), i18n.Str("parent", strings.Join(choice.Path, i18n.T(ctx, "web.categories.sep"))))
 }

@@ -376,9 +376,21 @@ func (b *books) shift(before, after map[string]bool) (TaxShift, error) {
 			if own == nil || !counts || change.unless[id] {
 				continue
 			}
-			if err := total.add(change.sign*own.amount, own.missing); err != nil {
+			var delta int64
+			var err error
+			if change.sign > 0 {
+				delta, err = money.Add(total.amount, own.amount)
+			} else {
+				delta, err = money.Sub(total.amount, own.amount)
+			}
+			if err != nil {
 				return TaxShift{}, err
 			}
+			total.amount = delta
+			if len(own.missing) > 0 && total.missing == nil {
+				total.missing = map[string]bool{}
+			}
+			maps.Copy(total.missing, own.missing)
 		}
 	}
 	size, err := money.Abs(total.amount)

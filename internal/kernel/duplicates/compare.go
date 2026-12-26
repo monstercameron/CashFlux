@@ -22,7 +22,7 @@ func (s service) Compare(ctx context.Context, transactionID string, tickedIDs []
 		if err != nil {
 			return Comparison{}, err
 		}
-		b, err := readBooks(r, s.k.Now())
+		b, err := readBooks(r, s.k.Now(), s.k.Today())
 		if err != nil {
 			return Comparison{}, err
 		}

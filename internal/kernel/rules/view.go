@@ -15,9 +15,9 @@ import (
 )
 
 func (s service) Page(ctx context.Context, view View) (Page, error) {
-	now, canEdit := s.k.Now(), s.k.Allows(kernel.EditRecords)
+	now, today, canEdit := s.k.Now(), s.k.Today(), s.k.Allows(kernel.EditRecords)
 	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Page, error) {
-		h, err := load(r, now)
+		h, err := load(r, now, today)
 		if err != nil {
 			return Page{}, err
 		}
@@ -267,12 +267,12 @@ func (row Row) matches(search string) bool {
 }
 
 func (s service) Rule(ctx context.Context, id string, limit int) (Details, error) {
-	now := s.k.Now()
+	now, today := s.k.Now(), s.k.Today()
 	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Details, error) {
 		if _, err := kernel.Require(r, kernel.Rules, id); err != nil {
 			return Details{}, err
 		}
-		h, err := load(r, now)
+		h, err := load(r, now, today)
 		if err != nil {
 			return Details{}, err
 		}

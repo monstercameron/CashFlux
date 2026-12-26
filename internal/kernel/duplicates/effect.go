@@ -98,7 +98,12 @@ func (p *plan) effect(account domain.Account, rows []domain.Transaction) (Effect
 	}
 	out.Case = effectCase(before, after, planned)
 	if out.Case == Owes {
-		before, after = before.Neg(), after.Neg()
+		if before, err = before.NegChecked(); err != nil {
+			return out, false, err
+		}
+		if after, err = after.NegChecked(); err != nil {
+			return out, false, err
+		}
 	}
 	out.Before, out.After = before, after
 	return out, true, nil
