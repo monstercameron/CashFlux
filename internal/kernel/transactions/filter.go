@@ -3,6 +3,7 @@
 package transactions
 
 import (
+	"cmp"
 	"slices"
 	"strings"
 	"time"
@@ -184,8 +185,40 @@ func (f *filter) find(within func(time.Time) bool) ([]hit, error) {
 		other, ok := f.b.transferSides().Of(h.ID)
 		return ok && found[other.ID] && f.b.arrives(h.Transaction) && !f.b.arrives(other)
 	})
-	slices.SortStableFunc(out, func(x, y hit) int { return newestFirst(x.Transaction, y.Transaction) })
-	return out, nil
+	return sortHitsNewestFirst(out), nil
+}
+
+func sortHitsNewestFirst(out []hit) []hit {
+	if len(out) < 2 {
+		return out
+	}
+	type sortKey struct {
+		day   time.Time
+		id    string
+		index int
+	}
+	keys := make([]sortKey, len(out))
+	for i := range out {
+		keys[i] = sortKey{
+			day:   dateutil.CalendarDayUTC(out[i].Date),
+			id:    out[i].ID,
+			index: i,
+		}
+	}
+	slices.SortFunc(keys, func(a, b sortKey) int {
+		if c := b.day.Compare(a.day); c != 0 {
+			return c
+		}
+		if c := strings.Compare(a.id, b.id); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.index, b.index)
+	})
+	sorted := make([]hit, len(out))
+	for i, k := range keys {
+		sorted[i] = out[k.index]
+	}
+	return sorted
 }
 
 func newestFirst(x, y domain.Transaction) int {

@@ -87,7 +87,7 @@ func readDebts(r kernel.Reader, now time.Time, accounts []domain.Account, all []
 	d.transactions = all
 	// The error is about the first account that could not be worked out; all of those are missing.
 	d.stored, _ = ledger.BalancesThrough(d.InUse, all, d.Today)
-	d.bills = repay.Household{Accounts: d.InUse, Rows: d.Rows, Stated: d.Stated, Today: d.Today}
+	d.bills = (repay.Household{Accounts: d.InUse, Rows: d.Rows, Stated: d.Stated, Today: d.Today}).Remembering()
 	links, err := kernel.List(r, kernel.TxnLinks)
 	if err != nil {
 		return nil, err

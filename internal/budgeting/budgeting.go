@@ -137,11 +137,11 @@ func ownsSplitScope(budget domain.Budget, txn domain.Transaction, split domain.C
 func spentCovered(budget domain.Budget, all NettedLedger, start, end time.Time, rates currency.Rates, covers func(string) bool) (money.Money, error) {
 	limit := normalizedLimit(budget, rates)
 	total := money.Zero(limit.Currency)
-	for _, t := range all {
-		if !dateutil.InRange(t.Date, start, end) {
+	for i := range all {
+		if !dateutil.InRange(all[i].Date, start, end) {
 			continue
 		}
-		t = WholeIn(t, rates, limit.Currency)
+		t := WholeIn(all[i], rates, limit.Currency)
 		amount, ok, err := ContributionChecked(budget, t, covers)
 		if err != nil {
 			return money.Money{}, err

@@ -1,3 +1,9 @@
+## 2026-12-26 — Round 4 Pass R4-F: Specialist 11 safe code optimizations for well-tested code
+
+Implemented all 5 benchmarked, behavior-preserving optimizations from Specialist 11 with parity and key-stability tests:
+- **Annual budget grid & debt reads:** Added single-pass UTC month bucketing (`byMonth`) in `internal/budgeting/annualgrid.go` and indexed pre-copy date checks in `internal/budgeting/budgeting.go` `spentCovered` (`TestBuildAnnualGridBucketedParity` across 250 randomized multi-TZ/multi-currency ledgers); added `repay.Household.Remembering()` memoizing normalized `purchases` per `(accountID, reconcile.Convention)` and wired it in `internal/kernelread/debts.go` (`TestHouseholdRememberingParityAndConcurrency`).
+- **Transaction sort, member dashboard & stable UI keys:** Switched `internal/kernel/transactions/filter.go` `find()` to sort compact `{day, id, index}` keys (`sortHitsNewestFirst`, `TestSortHitsNewestFirstMatchesStableSort`); eliminated double history-book construction and linear account scans in `internal/kernel/dashboard/facts.go` (`readScopeFor`); replaced pointer-address `fmt.Sprint` UI keys with value-based keys in `pages/todo/record.go`, `pages/transactions/read.go`, `pages/budgets/budget.go`, and `pages/duplicates/compare.go` (each guarded by dedicated key-stability unit tests).
+
 ## 2026-12-26 — Round 4 Pass R4-E: server/sync/security fixes, UI/kernel bifurcation & backend/kernel test coverage
 
 Resolved all Specialist 10 reproduced server/sync/security bugs, UI logic leaks, and high-priority coverage gaps:

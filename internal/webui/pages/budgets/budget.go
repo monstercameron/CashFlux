@@ -191,10 +191,37 @@ func fact(key, value string) design.FactItem {
 	return design.FactItem{Term: kit.Msg("web.budgets." + key), Value: value}
 }
 
+// whyKey formats a budget explanation using value semantics so freshly allocated
+// pointer fields on an unchanged re-read do not remount the facts list.
+func whyKey(why budgets.Why) string {
+	hasPrev := why.Line.Previous != nil
+	var prev budgets.Previous
+	if hasPrev {
+		prev = *why.Line.Previous
+	}
+	why.Line.Previous = nil
+
+	hasAvg := why.EarlierAverage != nil
+	var avg money.Money
+	if hasAvg {
+		avg = *why.EarlierAverage
+	}
+	why.EarlierAverage = nil
+
+	hasGoal := why.Goal != nil
+	var goal budgets.Choice
+	if hasGoal {
+		goal = *why.Goal
+	}
+	why.Goal = nil
+
+	return fmt.Sprint(why, hasPrev, prev, hasAvg, avg, hasGoal, goal)
+}
+
 // facts draws a list of facts anew when one of them changes.
 func facts(now rx.Getter[budgets.Why], of func(context.Context, budgets.Why) []design.FactItem) func(context.Context) h.Node {
 	return func(ctx context.Context) h.Node {
-		return h.Key(func(t *rx.Track) string { return fmt.Sprint(now(t)) }, func(ctx context.Context, _ string) h.Node {
+		return h.Key(func(t *rx.Track) string { return whyKey(now(t)) }, func(ctx context.Context, _ string) h.Node {
 			return design.Facts(ctx, of(ctx, now(rx.Untracked())))
 		})
 	}

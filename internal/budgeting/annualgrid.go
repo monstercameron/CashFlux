@@ -73,71 +73,9 @@ func BuildAnnualGrid(budgets []domain.Budget, all NettedLedger, year int, rates 
 	grid.GrandPlan = money.Zero(cur)
 	grid.GrandActual = money.Zero(cur)
 
+	months := byMonth(all, year)
 	for _, b := range budgets {
-		row := AnnualGridRow{BudgetID: b.ID, Name: b.Name, Saving: b.IsSaving()}
-		row.PlanTotal = money.Zero(cur)
-		row.ActualTotal = money.Zero(cur)
-		cov := covers[b.ID]
-		for m := 0; m < 12; m++ {
-			start := time.Date(year, time.Month(m+1), 1, 0, 0, 0, 0, time.UTC)
-			end := time.Date(year, time.Month(m+2), 1, 0, 0, 0, 0, time.UTC)
-			baseLimit, err := BudgetBaseAt(b, start)
-			if err != nil {
-				row.Error = fmt.Errorf("budget %q limit for %s: %w", b.ID, start.Format("2006-01"), err)
-				break
-			}
-			if baseLimit.Currency == "" {
-				baseLimit.Currency = cur
-			}
-			yearly, err := PeriodEquivalent(baseLimit, b.Period, domain.PeriodYearly)
-			if err != nil {
-				row.Error = fmt.Errorf("budget %q yearly plan: %w", b.ID, err)
-				break
-			}
-			// Cumulative integer rounding ensures the 12 monthly cells telescope
-			// to the exact yearly normalized total with zero penny drift (#44).
-			prevCum, err := money.MulDiv(yearly.Amount, int64(m), 12, money.RoundHalfAwayFromZero)
-			if err != nil {
-				row.Error = fmt.Errorf("budget %q monthly plan: %w", b.ID, err)
-				break
-			}
-			currCum, err := money.MulDiv(yearly.Amount, int64(m+1), 12, money.RoundHalfAwayFromZero)
-			if err != nil {
-				row.Error = fmt.Errorf("budget %q monthly plan: %w", b.ID, err)
-				break
-			}
-			plan := money.New(currCum-prevCum, yearly.Currency)
-			st, err := EvaluateRollup(b, all, start, end, rates, DefaultNearThreshold, cov)
-			if err != nil {
-				row.Error = fmt.Errorf("budget %q actual for %s: %w", b.ID, start.Format("2006-01"), err)
-				break
-			}
-			// Convert each month independently because budget history can change its plan.
-			planBase, err := rates.Convert(plan, cur)
-			if err != nil {
-				row.Error = fmt.Errorf("budget %q plan currency: %w", b.ID, err)
-				break
-			}
-			actualBase, err := rates.Convert(st.Spent, cur)
-			if err != nil {
-				row.Error = fmt.Errorf("budget %q actual currency: %w", b.ID, err)
-				break
-			}
-			cell := AnnualGridCell{
-				Plan:   planBase,
-				Actual: actualBase,
-				Over:   !b.IsSaving() && actualBase.Amount > planBase.Amount,
-			}
-			row.Cells[m] = cell
-			if row.PlanTotal, err = row.PlanTotal.Add(planBase); err != nil {
-				row.Error = fmt.Errorf("budget %q plan total: %w", b.ID, err)
-				break
-			}
-			if row.ActualTotal, err = row.ActualTotal.Add(actualBase); err != nil {
-				row.Error = fmt.Errorf("budget %q actual total: %w", b.ID, err)
-				break
-			}
-		}
+		row := buildAnnualRow(b, months, year, cur, rates, covers[b.ID])
 		if row.Error == nil && !b.IsSaving() {
 			var err error
 			if grid.GrandPlan, err = grid.GrandPlan.Add(row.PlanTotal); err != nil {
@@ -154,6 +92,89 @@ func BuildAnnualGrid(budgets []domain.Budget, all NettedLedger, year int, rates 
 	// Compute household monthly and annual actual totals using the union of
 	// evaluable spending budgets so overlapping category/tag or parent/child
 	// budgets never double-count a single purchase (#147).
+	if err := addAnnualActuals(&grid, budgets, months, cur, rates, covers); err != nil {
+		return AnnualGrid{}, err
+	}
+	return grid, nil
+}
+
+// byMonth buckets transactions into the twelve UTC calendar months of year, preserving order.
+func byMonth(all NettedLedger, year int) (out [12]NettedLedger) {
+	for i := range all {
+		utc := all[i].Date.UTC()
+		if utc.Year() != year {
+			continue
+		}
+		out[int(utc.Month())-1] = append(out[int(utc.Month())-1], all[i])
+	}
+	return out
+}
+
+func buildAnnualRow(b domain.Budget, months [12]NettedLedger, year int, cur string, rates currency.Rates, cov map[string]bool) AnnualGridRow {
+	row := AnnualGridRow{BudgetID: b.ID, Name: b.Name, Saving: b.IsSaving(), PlanTotal: money.Zero(cur), ActualTotal: money.Zero(cur)}
+	for m := 0; m < 12; m++ {
+		start := time.Date(year, time.Month(m+1), 1, 0, 0, 0, 0, time.UTC)
+		end := time.Date(year, time.Month(m+2), 1, 0, 0, 0, 0, time.UTC)
+		baseLimit, err := BudgetBaseAt(b, start)
+		if err != nil {
+			row.Error = fmt.Errorf("budget %q limit for %s: %w", b.ID, start.Format("2006-01"), err)
+			break
+		}
+		if baseLimit.Currency == "" {
+			baseLimit.Currency = cur
+		}
+		yearly, err := PeriodEquivalent(baseLimit, b.Period, domain.PeriodYearly)
+		if err != nil {
+			row.Error = fmt.Errorf("budget %q yearly plan: %w", b.ID, err)
+			break
+		}
+		// Cumulative integer rounding ensures the 12 monthly cells telescope
+		// to the exact yearly normalized total with zero penny drift (#44).
+		prevCum, err := money.MulDiv(yearly.Amount, int64(m), 12, money.RoundHalfAwayFromZero)
+		if err != nil {
+			row.Error = fmt.Errorf("budget %q monthly plan: %w", b.ID, err)
+			break
+		}
+		currCum, err := money.MulDiv(yearly.Amount, int64(m+1), 12, money.RoundHalfAwayFromZero)
+		if err != nil {
+			row.Error = fmt.Errorf("budget %q monthly plan: %w", b.ID, err)
+			break
+		}
+		plan := money.New(currCum-prevCum, yearly.Currency)
+		st, err := EvaluateRollup(b, months[m], start, end, rates, DefaultNearThreshold, cov)
+		if err != nil {
+			row.Error = fmt.Errorf("budget %q actual for %s: %w", b.ID, start.Format("2006-01"), err)
+			break
+		}
+		// Convert each month independently because budget history can change its plan.
+		planBase, err := rates.Convert(plan, cur)
+		if err != nil {
+			row.Error = fmt.Errorf("budget %q plan currency: %w", b.ID, err)
+			break
+		}
+		actualBase, err := rates.Convert(st.Spent, cur)
+		if err != nil {
+			row.Error = fmt.Errorf("budget %q actual currency: %w", b.ID, err)
+			break
+		}
+		row.Cells[m] = AnnualGridCell{
+			Plan:   planBase,
+			Actual: actualBase,
+			Over:   !b.IsSaving() && actualBase.Amount > planBase.Amount,
+		}
+		if row.PlanTotal, err = row.PlanTotal.Add(planBase); err != nil {
+			row.Error = fmt.Errorf("budget %q plan total: %w", b.ID, err)
+			break
+		}
+		if row.ActualTotal, err = row.ActualTotal.Add(actualBase); err != nil {
+			row.Error = fmt.Errorf("budget %q actual total: %w", b.ID, err)
+			break
+		}
+	}
+	return row
+}
+
+func addAnnualActuals(grid *AnnualGrid, budgets []domain.Budget, months [12]NettedLedger, cur string, rates currency.Rates, covers map[string]map[string]bool) error {
 	spendBudgets := make([]domain.Budget, 0, len(budgets))
 	for i, b := range budgets {
 		if !b.IsSaving() && i < len(grid.Rows) && grid.Rows[i].Error == nil {
@@ -162,31 +183,26 @@ func BuildAnnualGrid(budgets []domain.Budget, all NettedLedger, year int, rates 
 	}
 	union := PrepareSpendUnionWithCovers(spendBudgets, covers)
 	for m := 0; m < 12; m++ {
-		start := time.Date(year, time.Month(m+1), 1, 0, 0, 0, 0, time.UTC)
-		end := time.Date(year, time.Month(m+2), 1, 0, 0, 0, 0, time.UTC)
 		monthActual := money.Zero(cur)
-		for _, txn := range all {
-			if txn.Date.Before(start) || !txn.Date.Before(end) {
-				continue
-			}
-			contrib, matched, _ := union.Contribution(WholeIn(txn, rates, cur))
+		for i := range months[m] {
+			contrib, matched, _ := union.Contribution(WholeIn(months[m][i], rates, cur))
 			if !matched {
 				continue
 			}
 			conv, err := rates.Convert(contrib, cur)
 			if err != nil {
-				return AnnualGrid{}, err
+				return err
 			}
 			monthActual, err = monthActual.Add(conv)
 			if err != nil {
-				return AnnualGrid{}, err
+				return err
 			}
 		}
 		grid.MonthActualTotals[m] = monthActual
 		var err error
 		if grid.GrandActual, err = grid.GrandActual.Add(monthActual); err != nil {
-			return AnnualGrid{}, err
+			return err
 		}
 	}
-	return grid, nil
+	return nil
 }

@@ -116,27 +116,9 @@ func read(r kernel.Reader, now, today time.Time, memberID string) (*facts, error
 		}
 		view.Owners = []string{memberID}
 	}
-	f, err := readScope(r, now, today, view, dateutil.MonthStart(today), today.AddDate(0, 0, 1))
+	f, err := readScopeFor(r, now, today, view, dateutil.MonthStart(today), today.AddDate(0, 0, 1), memberID)
 	if err != nil || memberID == "" {
 		return f, err
-	}
-	asked := lookback.Asked{
-		Account: func(id string) bool {
-			return slices.ContainsFunc(f.accounts, func(a domain.Account) bool { return a.ID == id })
-		},
-		Line: func(t domain.Transaction, line counted.Line) bool {
-			if t.SplitLineHasOwner(line.Split, memberID) {
-				return true
-			}
-			if t.SplitLineIsUnassigned(line.Split) {
-				i := slices.IndexFunc(f.household, func(a domain.Account) bool { return a.ID == t.AccountID })
-				return i >= 0 && f.household[i].OwnerID == memberID && len(f.household[i].OwnershipShares) == 0
-			}
-			return false
-		},
-	}
-	if f.book, err = lookback.New(f.all, f.links, f.rates, f.today, asked); err != nil {
-		return nil, err
 	}
 	theirs := func(ownerID string) bool {
 		return ownerID == memberID || ownerID == "" || ownerID == domain.GroupOwnerID
@@ -149,6 +131,10 @@ func read(r kernel.Reader, now, today time.Time, memberID string) (*facts, error
 
 // readScope loads the figures of a period for some of the accounts.
 func readScope(r kernel.Reader, now, today time.Time, view scope.ReportScope, start, end time.Time) (*facts, error) {
+	return readScopeFor(r, now, today, view, start, end, "")
+}
+
+func readScopeFor(r kernel.Reader, now, today time.Time, view scope.ReportScope, start, end time.Time, memberID string) (*facts, error) {
 	f := &facts{r: r, now: now, today: today, start: start, end: end, limited: !view.IsAll()}
 	settings, err := kernel.Settings(r)
 	if err != nil {
@@ -173,17 +159,52 @@ func readScope(r kernel.Reader, now, today time.Time, view scope.ReportScope, st
 	f.accounts = scope.ApplyScopeToAccounts(f.household, ids)
 	f.everything = budgeting.NewNettedLedger(f.all, links)
 	f.transactions, f.ledger = f.all, f.everything
-	asked := lookback.Asked{}
 	// Archived accounts stay out of f.accounts (active list, net worth, spendable cash),
 	// while an unscoped household view keeps their historical transactions in f.book and f.ledger
 	// so Home agrees with Reports and Budgets (#865).
 	if f.limited {
 		f.transactions = scope.ApplyScopeToTxns(f.all, ids)
 		f.ledger = budgeting.NettedLedger(scope.ApplyScopeToTxns(f.everything, ids))
-		asked.Account = func(id string) bool { return slices.Contains(ids, id) }
 	}
+	asked := buildAsked(f, ids, memberID)
 	f.book, err = lookback.New(f.all, links, f.rates, f.today, asked)
 	return f, err
+}
+
+func buildAsked(f *facts, ids []string, memberID string) lookback.Asked {
+	if memberID != "" {
+		accountSet := make(map[string]bool, len(f.accounts))
+		for _, a := range f.accounts {
+			accountSet[a.ID] = true
+		}
+		householdByID := make(map[string]domain.Account, len(f.household))
+		for _, a := range f.household {
+			householdByID[a.ID] = a
+		}
+		return lookback.Asked{
+			Account: func(id string) bool { return accountSet[id] },
+			Line: func(t domain.Transaction, line counted.Line) bool {
+				if t.SplitLineHasOwner(line.Split, memberID) {
+					return true
+				}
+				if t.SplitLineIsUnassigned(line.Split) {
+					a, ok := householdByID[t.AccountID]
+					return ok && a.OwnerID == memberID && len(a.OwnershipShares) == 0
+				}
+				return false
+			},
+		}
+	}
+	if f.limited {
+		idSet := make(map[string]bool, len(ids))
+		for _, id := range ids {
+			idSet[id] = true
+		}
+		return lookback.Asked{
+			Account: func(id string) bool { return idSet[id] },
+		}
+	}
+	return lookback.Asked{}
 }
 
 func (f *facts) records() (err error) {

@@ -6,12 +6,14 @@ import (
 	"cmp"
 	"math"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/reconcile"
 )
 
 // Household is what the payments of its debts are found in. It has the one answer to the question
@@ -33,6 +35,43 @@ type Household struct {
 	// TakenBack says whether somebody undid the booking of a due date of an item. The app does not book it
 	// again (#779), so it is paid like one that it never books. Without it no booking was undone.
 	TakenBack func(itemID string, due time.Time) (bool, error)
+	cache     *purchasesCache
+}
+
+type purchasesKey struct {
+	accountID  string
+	convention reconcile.Convention
+}
+
+type purchasesCache struct {
+	mu   sync.Mutex
+	buys map[purchasesKey]purchases
+}
+
+// Remembering returns a copy of h that caches normalized purchase lookups per account and balance
+// convention. Call it only when Rows returns immutable slices for each account ID.
+func (h Household) Remembering() Household {
+	h.cache = &purchasesCache{buys: make(map[purchasesKey]purchases)}
+	return h
+}
+
+func (c *purchasesCache) bought(account domain.Account, convention reconcile.Convention, rows []domain.Transaction) purchases {
+	key := purchasesKey{accountID: account.ID, convention: convention}
+	c.mu.Lock()
+	buys, ok := c.buys[key]
+	c.mu.Unlock()
+	if ok {
+		return buys
+	}
+	built := bought(account, rows)
+	c.mu.Lock()
+	if existing, exists := c.buys[key]; exists {
+		built = existing
+	} else {
+		c.buys[key] = built
+	}
+	c.mu.Unlock()
+	return built
 }
 
 // Payments returns the payments of a debt. What somebody marked as paid in Bills counts, for the bill
@@ -45,7 +84,15 @@ func (h Household) Payments(account domain.Account) (*Payments, error) {
 			return h.dealt(account, due)
 		}
 	}
-	return NewPayments(account, h.Rows(account.ID), h.Refunds, stated, known, h.Today, settled)
+	rows := h.Rows(account.ID)
+	var loadBuys func(reconcile.Convention) purchases
+	if h.cache != nil {
+		cache := h.cache
+		loadBuys = func(convention reconcile.Convention) purchases {
+			return cache.bought(account, convention, rows)
+		}
+	}
+	return newPayments(account, rows, h.Refunds, stated, known, h.Today, settled, loadBuys)
 }
 
 func (h Household) dealt(account domain.Account, due time.Time) (bool, error) {

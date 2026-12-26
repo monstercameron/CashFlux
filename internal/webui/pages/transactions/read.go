@@ -43,10 +43,53 @@ func (p *ledger) following(ctx context.Context, first record) h.Node {
 	return h.IfElse(gone.Get, func(ctx context.Context) h.Node { return design.Gone(ctx, p.close) }, func(ctx context.Context) h.Node {
 		// What can be done depends on what it is: a transfer has other buttons than a payment.
 		return h.Key(func(t *rx.Track) string {
-			d := shown(t)
-			return fmt.Sprint(d.Row, d.Note, d.Tags, d.Belongs, d.Receipts, d.Lines, d.Unpaired, d.CanTransfer, d.Usual, d.Similar != nil && d.Similar.ByShop)
+			return detailsKey(shown(t))
 		}, func(ctx context.Context, _ string) h.Node { return p.reading(ctx, shown) })
 	})
+}
+
+func moneyKey(m *money.Money) (bool, money.Money) {
+	if m == nil {
+		return false, money.Money{}
+	}
+	return true, *m
+}
+
+// detailsKey formats a transaction's read-drawer state using value semantics so
+// freshly allocated pointer fields on an unchanged re-read keep the same key.
+func detailsKey(d transactions.Details) string {
+	row := d.Row
+	hasOf, of := moneyKey(row.Of)
+	hasBack, back := moneyKey(row.Back)
+	hasLoose, loose := moneyKey(row.Loose)
+	hasExcess, excess := moneyKey(row.Excess)
+	hasBal, bal := moneyKey(row.Balance)
+	hasSug := row.Suggested != nil
+	var sug transactions.Suggestion
+	if hasSug {
+		sug = *row.Suggested
+	}
+	row.Of, row.Back, row.Loose, row.Excess, row.Balance, row.Suggested = nil, nil, nil, nil, nil, nil
+
+	belongs := make([]struct {
+		transactions.Belongs
+		hasAmount bool
+		amount    money.Money
+	}, len(d.Belongs))
+	for i, b := range d.Belongs {
+		hasAmt, amt := moneyKey(b.Amount)
+		b.Amount = nil
+		belongs[i].Belongs, belongs[i].hasAmount, belongs[i].amount = b, hasAmt, amt
+	}
+
+	hasUsual := d.Usual != nil
+	var usual transactions.Usual
+	if hasUsual {
+		usual = *d.Usual
+	}
+
+	return fmt.Sprint(row, hasOf, of, hasBack, back, hasLoose, loose, hasExcess, excess, hasBal, bal, hasSug, sug,
+		d.Note, d.Tags, belongs, d.Receipts, d.Lines, d.Unpaired, d.CanTransfer, hasUsual, usual, d.Similar != nil && d.Similar.ByShop)
 }
 
 func (p *ledger) reading(ctx context.Context, now rx.Getter[transactions.Details]) h.Node {

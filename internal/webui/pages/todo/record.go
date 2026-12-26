@@ -26,7 +26,7 @@ func (p *todo) read(ctx context.Context, now rx.Getter[record]) h.Node {
 		Answer: func(t *rx.Track) []design.Sentence { return p.standing(ctx, now(t)) },
 		Sections: []design.Section{
 			{Title: kit.Msg("web.todo.details"), When: func(t *rx.Track) bool { return len(p.details(ctx, now(t))) > 0 }, Body: func(context.Context) h.Node {
-				return h.Key(func(t *rx.Track) string { return fmt.Sprint(now(t).Row) }, func(ctx context.Context, _ string) h.Node {
+				return h.Key(func(t *rx.Track) string { return rowKey(now(t).Row) }, func(ctx context.Context, _ string) h.Node {
 					return widgets.Descriptions(ctx, widgets.DescriptionsOpts{Inline: true, Items: p.details(ctx, now(rx.Untracked()))})
 				})
 			}},
@@ -134,6 +134,18 @@ func (p *todo) steps(ctx context.Context, now rx.Getter[record], canEdit bool) h
 			})
 		},
 	}})
+}
+
+// rowKey formats a task row using value semantics so freshly allocated Parent
+// pointers on an unchanged re-read do not trigger a DOM remount.
+func rowKey(row tasks.Row) string {
+	var parent tasks.Parent
+	hasParent := row.Parent != nil
+	if hasParent {
+		parent = *row.Parent
+	}
+	row.Parent = nil
+	return fmt.Sprint(row, hasParent, parent)
 }
 
 // lines is text with the line breaks somebody typed.

@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -147,15 +148,7 @@ func dayOrNone(ctx context.Context, day, today time.Time) string {
 // stands above its values there.
 func (d *deck) sideBySide(now rx.Getter[duplicates.Comparison], c *choice) h.Node {
 	shape := func(t *rx.Track) string {
-		g := now(t)
-		out := fmt.Sprint(d.phone(t), g.CanEdit, g.Ticked)
-		for _, c := range g.Copies {
-			out += fmt.Sprint(c.Entry, c.Day, c.File, c.Cleared, c.Statement)
-		}
-		for _, q := range g.Questions {
-			out += fmt.Sprint(q)
-		}
-		return out + fmt.Sprint(g.Carried, g.Shared, lineTexts(g))
+		return comparisonKey(d.phone(t), now(t))
 	}
 	return h.Key(shape, func(ctx context.Context, _ string) h.Node {
 		g := now(rx.Untracked())
@@ -205,12 +198,52 @@ func nameAbove(name string, seen bool) h.Node {
 	return h.Div(h.Span(ds.SrOnly, h.T(name)), h.Span(h.Attr("aria-hidden", "true"), h.T("\u00a0")))
 }
 
+// valueKey formats a Value using value semantics so freshly allocated On pointers
+// keep the same key while still distinguishing nil, false, and true.
+func valueKey(v duplicates.Value) string {
+	hasOn := v.On != nil
+	on := hasOn && *v.On
+	v.On = nil
+	return fmt.Sprint(v, hasOn, on)
+}
+
+func carriedKeys(items []duplicates.Carried) []string {
+	out := make([]string, len(items))
+	for i, k := range items {
+		vk := valueKey(k.Value)
+		k.Value = duplicates.Value{}
+		out[i] = fmt.Sprint(k, vk)
+	}
+	return out
+}
+
+func questionKey(q duplicates.Question) string {
+	opts := make([]string, len(q.Options))
+	for i, opt := range q.Options {
+		opts[i] = fmt.Sprint(opt.TransactionIDs, valueKey(opt.Value))
+	}
+	return fmt.Sprint(q.Field, q.Label, q.Chosen, opts)
+}
+
+func comparisonKey(phone bool, g duplicates.Comparison) string {
+	var b strings.Builder
+	b.WriteString(fmt.Sprint(phone, g.CanEdit, g.Ticked))
+	for _, c := range g.Copies {
+		b.WriteString(fmt.Sprint(c.Entry, c.Day, c.File, c.Cleared, c.Statement))
+	}
+	for _, q := range g.Questions {
+		b.WriteString(questionKey(q))
+	}
+	b.WriteString(fmt.Sprint(carriedKeys(g.Carried), carriedKeys(g.Shared), lineTexts(g)))
+	return b.String()
+}
+
 // lineTexts are the values of the details, to tell when they change.
 func lineTexts(g duplicates.Comparison) []string {
 	var out []string
 	for _, l := range g.Lines {
 		for _, v := range l.Values {
-			out = append(out, fmt.Sprint(l.Field, l.Match, v.Text, v.Names, v.Split, v.Day, v.On != nil && *v.On, v.Count))
+			out = append(out, fmt.Sprint(l.Field, l.Match, valueKey(v)))
 		}
 	}
 	return out

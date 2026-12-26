@@ -1,0 +1,57 @@
+// SPDX-License-Identifier: MIT
+
+package transactions
+
+import (
+	"testing"
+
+	"github.com/monstercameron/CashFlux/internal/kernel/transactions"
+	"github.com/monstercameron/CashFlux/internal/money"
+)
+
+func TestDetailsKeyIgnoresPointerAddresses(t *testing.T) {
+	makeDetails := func(sugCat string, backMinor int64, usualCount int) transactions.Details {
+		of := money.New(-5000, "USD")
+		back := money.New(backMinor, "USD")
+		loose := money.New(100, "USD")
+		excess := money.New(200, "USD")
+		bal := money.New(90000, "USD")
+		belAmt := money.New(1500, "USD")
+		return transactions.Details{
+			Row: transactions.Row{
+				Payee:     "Market",
+				Amount:    money.New(-4000, "USD"),
+				Of:        &of,
+				Back:      &back,
+				Loose:     &loose,
+				Excess:    &excess,
+				Balance:   &bal,
+				Suggested: &transactions.Suggestion{CategoryID: sugCat, Category: "Groceries", Why: transactions.WhyBefore, Count: 4},
+			},
+			Belongs: []transactions.Belongs{{Kind: transactions.LinkBill, RecordID: "b1", Name: "Rent", Amount: &belAmt}},
+			Usual:   &transactions.Usual{Low: money.New(2000, "USD"), High: money.New(6000, "USD"), Count: usualCount, Total: money.New(12000, "USD")},
+		}
+	}
+	a := makeDetails("food", 500, 3)
+	b := makeDetails("food", 500, 3)
+	if a.Suggested == b.Suggested || a.Back == b.Back || a.Usual == b.Usual || a.Belongs[0].Amount == b.Belongs[0].Amount {
+		t.Fatal("test setup: expected distinct pointers")
+	}
+	if detailsKey(a) != detailsKey(b) {
+		t.Fatalf("equal details with freshly allocated pointers produced different keys")
+	}
+	if detailsKey(a) == detailsKey(makeDetails("dining", 500, 3)) {
+		t.Fatal("expected different key when Suggested changes")
+	}
+	if detailsKey(a) == detailsKey(makeDetails("food", 600, 3)) {
+		t.Fatal("expected different key when Back changes")
+	}
+	if detailsKey(a) == detailsKey(makeDetails("food", 500, 4)) {
+		t.Fatal("expected different key when Usual changes")
+	}
+	noSug := a
+	noSug.Suggested = nil
+	if detailsKey(a) == detailsKey(noSug) {
+		t.Fatal("expected different key when Suggested changes between nil and non-nil")
+	}
+}

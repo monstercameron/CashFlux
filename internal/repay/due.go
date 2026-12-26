@@ -86,6 +86,10 @@ type move struct {
 // money that refunds names by the id of its entry, or that comes from somebody the debt had bought
 // from. Any other money that came in is Unsure.
 func NewPayments(account domain.Account, rows []domain.Transaction, refunds map[string]bool, stated int64, known bool, today time.Time, settled func(due time.Time) (bool, error)) (*Payments, error) {
+	return newPayments(account, rows, refunds, stated, known, today, settled, nil)
+}
+
+func newPayments(account domain.Account, rows []domain.Transaction, refunds map[string]bool, stated int64, known bool, today time.Time, settled func(due time.Time) (bool, error), loadBuys func(reconcile.Convention) purchases) (*Payments, error) {
 	p := &Payments{account: account, today: dateutil.CalendarDayUTC(today), known: known, settled: settled}
 	if known {
 		var err error
@@ -110,7 +114,11 @@ func NewPayments(account domain.Account, rows []domain.Transaction, refunds map[
 				m.pay = m.in
 			case !refunds[row.ID]:
 				if buys == nil {
-					buys = bought(account, rows)
+					if loadBuys != nil {
+						buys = loadBuys(convention)
+					} else {
+						buys = bought(account, rows)
+					}
 				}
 				if !buys.refunds(*row, m) {
 					m.unsure = &Credit{ID: row.ID, Day: m.day, Amount: m.in, Name: name(*row)}
