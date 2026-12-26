@@ -108,7 +108,7 @@ const reachable = async (page, inside) => {
   });
   judge("smaller than 44 pixels", small);
 };
-// whole finds what large letters break: words torn apart without a hyphen, a chosen option outside of its
+// whole finds what large letters break: words torn apart where nothing divides them with a hyphen, a chosen option outside of its
 // strip, and headings, links and buttons that lie on each other.
 const whole = async (page, inside = "main") => {
   const found = await page.locator(inside).first().evaluate((root) => {
@@ -116,7 +116,7 @@ const whole = async (page, inside = "main") => {
     const walk = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     for (let node = walk.nextNode(); node; node = walk.nextNode()) {
       const e = node.parentElement;
-      if (!seen(e) || e.getBoundingClientRect().width < 2) continue;
+      if (!seen(e) || e.getBoundingClientRect().width < 2 || getComputedStyle(e).hyphens === "auto") continue;
       for (const { 0: word, index } of node.data.matchAll(/(?<![\p{L}\p{N}])[\p{L}\p{N}]{2,14}(?![\p{L}\p{N}])/gu)) {
         const range = document.createRange();
         range.setStart(node, index);
@@ -132,11 +132,17 @@ const whole = async (page, inside = "main") => {
       const at = e.getBoundingClientRect(), box = strip.getBoundingClientRect();
       if (at.left < box.left - 4 || at.right > box.right + 4) out.push(`cut off ${(e.ariaLabel || e.textContent || e.labels?.[0]?.textContent || "").trim()}`);
     }
+    // The lines of a text, because the last one often leaves room for a button beside it.
+    const lines = (e) => {
+      if (e.matches("button") || !e.textContent.trim()) return [e.getBoundingClientRect()];
+      const range = document.createRange();
+      range.selectNodeContents(e);
+      return [...range.getClientRects()];
+    };
     const things = [...root.querySelectorAll("h1, h2, h3, a[href], button")].filter(seen);
     for (const [i, a] of things.entries()) for (const b of things.slice(i + 1)) {
       if (a.contains(b) || b.contains(a)) continue;
-      const p = a.getBoundingClientRect(), q = b.getBoundingClientRect();
-      if (Math.min(p.right, q.right) - Math.max(p.left, q.left) > 4 && Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top) > 4) {
+      if (lines(a).some((p) => lines(b).some((q) => Math.min(p.right, q.right) - Math.max(p.left, q.left) > 4 && Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top) > 4))) {
         out.push(`"${a.textContent.trim().slice(0, 24)}" under "${(b.ariaLabel || b.textContent).trim().slice(0, 24)}"`);
       }
     }
