@@ -5,6 +5,7 @@
 package transactions_test
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"testing"
@@ -265,4 +266,32 @@ func TestDownload(t *testing.T) {
 	s.Press("menuitem", "Download")
 	// Outside a browser there is nowhere to put a file, and the page says so.
 	s.WaitFor("an answer", func() bool { return len(s.QueryAll("[role=alert]")) > 0 })
+}
+
+type manyAccounts struct{ transactions.API }
+
+func (m manyAccounts) Form(ctx context.Context, id string, seed transactions.Seed) (transactions.Form, error) {
+	f, err := m.API.Form(ctx, id, seed)
+	if err != nil {
+		return f, err
+	}
+	f.Accounts = []transactions.AccountChoice{
+		{ID: "a1", Name: "Checking", Currency: "USD"},
+		{ID: "a2", Name: "Savings", Currency: "USD"},
+		{ID: "a3", Name: "Card One", Currency: "USD"},
+		{ID: "a4", Name: "Card Two", Currency: "USD"},
+		{ID: "a5", Name: "Reserve", Currency: "USD"},
+	}
+	f.AccountID = "a1"
+	return f, nil
+}
+
+func TestAccountSelectWithManyAccountsHasNoChooseOne(t *testing.T) {
+	s := open(t, manyAccounts{API: page.Example()}, "/transactions?open=new")
+	s.WaitFor("the account select", func() bool { return len(s.QueryAll("select option")) == 5 })
+	for _, opt := range s.QueryAll("select option") {
+		if strings.TrimSpace(opt.Text()) == "Choose one" {
+			t.Errorf("unexpected redundant 'Choose one' option on preselected Account select")
+		}
+	}
 }

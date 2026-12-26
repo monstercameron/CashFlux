@@ -113,7 +113,7 @@ var (
 	// would leave it less. A line of its own is as high as one with buttons, so that every title is in the
 	// same place.
 	titleStyle = ds.Lazy{Build: func() css.Sheet {
-		return css.Style(css.Decls("display: flex; align-items: baseline; gap: var(--fw-space-xs); flex: 1 1 min(100%, calc(var(--letters, 0) * 0.3em)); min-width: min-content; white-space: var(--breaks, normal); margin: 0; padding-block: max(0px, (var(--fw-control-icon) - 1lh) / 2); font-family: var(--fw-font-display); font-size: var(--fw-text-xl); font-weight: var(--fw-weight-semibold); line-height: var(--fw-leading-tight); color: var(--fw-fg-soft)"), css.Media(roomyHead, css.Decls("flex: 0 1 auto")), ds.FocusRing)
+		return css.Style(css.Decls("display: flex; align-items: baseline; gap: var(--fw-space-xs); flex: 1 1 min(100%, calc(var(--letters, 0) * 0.3em)); min-width: 0; max-width: 100%; overflow-wrap: anywhere; white-space: var(--breaks, normal); margin: 0; padding-block: max(0px, (var(--fw-control-icon) - 1lh) / 2); font-family: var(--fw-font-display); font-size: var(--fw-text-xl); font-weight: var(--fw-weight-semibold); line-height: var(--fw-leading-tight); color: var(--fw-fg-soft)"), css.Media(roomyHead, css.Decls("flex: 0 1 auto")), ds.FocusRing)
 	}}
 	// The sign does not make the line higher. On most phones the title needs its room, so that the
 	// buttons stay on its line.
@@ -220,12 +220,12 @@ func titleRoom(title string) int {
 	return utf8.RuneCountInString(title)
 }
 
-// titleBreaks keeps a title of one word on one line, because "To-do" would break at its hyphen.
+// titleBreaks keeps a short title of one word on one line, because "To-do" would break at its hyphen.
 func titleBreaks(title string) string {
-	if strings.Contains(title, " ") {
-		return "normal"
+	if !strings.Contains(title, " ") && utf8.RuneCountInString(title) <= 20 {
+		return "nowrap"
 	}
-	return "nowrap"
+	return "normal"
 }
 
 // pageSign stands before the title, as before the entry of the page in the menu.

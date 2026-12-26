@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/css"
@@ -75,6 +76,10 @@ func newToaster(ctx context.Context) *Toaster {
 	return m
 }
 
+// restingClickGuard ignores a click on a toast action right after it appears under a resting pointer,
+// preventing a double-click on Save from accidentally triggering Undo.
+const restingClickGuard = 500 * time.Millisecond
+
 // Show raises a message and returns its id in the document. A message takes the place of the one with the
 // same ID that is up. Show keeps the time itself, because the widget cannot stop it:
 // monstercameron/GoWebFrameWidgets#288.
@@ -84,11 +89,21 @@ func (m *Toaster) Show(toast widgets.Toast) string {
 	if toast.ID != "" {
 		toast.ID = m.place(toast.ID)
 	}
+	var guarding atomic.Bool
+	guarding.Store(true)
+	rx.After(m.app, restingClickGuard, func() { guarding.Store(false) })
+	var shownID string
 	if act := toast.OnAction; !toast.KeepOnAction {
-		id := toast.ID
+		toast.KeepOnAction = true
 		toast.OnAction = func() {
-			if id != "" {
-				m.gone(id) // the widget takes it away after this
+			if m.ignoreAccidentalAction(guarding.Load()) {
+				return
+			}
+			m.mu.Lock()
+			target := shownID
+			m.mu.Unlock()
+			if target != "" {
+				m.Dismiss(target)
 			}
 			if act != nil {
 				act()
@@ -106,6 +121,7 @@ func (m *Toaster) Show(toast widgets.Toast) string {
 	focused := holdsFocus(m.region)
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	shownID = id
 	m.focused = focused
 	if old := m.clocks[id]; old != nil {
 		old.halt()
@@ -124,6 +140,12 @@ func (m *Toaster) Show(toast widgets.Toast) string {
 		m.start(id)
 	}
 	return id
+}
+
+func (m *Toaster) ignoreAccidentalAction(guarding bool) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return guarding && m.waitingMove && !m.focused
 }
 
 // Dismiss takes a message away by the id that Show returned, or by the name it was given.

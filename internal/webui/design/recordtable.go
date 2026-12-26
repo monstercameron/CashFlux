@@ -274,9 +274,10 @@ func recordTableRules() []css.GlobalRule {
 		plain  = box + `[data-plain="true"]`
 	)
 	return []css.GlobalRule{
-		css.Global(css.LayerWhen, framed+` [role="region"]`, css.Decls("overflow: visible")),
+		css.Global(css.LayerWhen, framed+` [role="region"]`, css.Decls("overflow: visible"), css.Container("not "+abreastList, css.Decls("overflow-x: auto"))),
 		css.Global(css.LayerWhen, framed+" thead tr", css.Decls("background: none")),
-		css.Global(css.LayerWhen, framed+" thead th", css.Decls("position: sticky; inset-block-start: "+barHeight+"; z-index: var(--fw-z-raised); box-shadow: inset 0 calc(-1 * var(--fw-border-width)) var(--fw-border-strong)")),
+		css.Global(css.LayerWhen, framed+" thead th", css.Decls("position: sticky; inset-block-start: "+barHeight+"; z-index: var(--fw-z-raised); box-shadow: inset 0 calc(-1 * var(--fw-border-width)) var(--fw-border-strong)"), css.Container("not "+abreastList, css.Decls("position: static; white-space: normal; overflow-wrap: anywhere"))),
+		css.Global(css.LayerWhen, framed+` tbody td[data-nowrap="true"]`, css.Container("not "+abreastList, css.Decls("white-space: normal"))),
 		// More room to press than the word has, without a taller heading.
 		css.Global(css.LayerWhen, framed+" thead button", css.Decls("padding-block: var(--fw-space-2xs); margin-block: calc(-1 * var(--fw-space-2xs))")),
 		css.Global(css.LayerWhen, framed+" thead th:first-child", css.Decls("border-start-start-radius: var(--fw-radius-md)")),

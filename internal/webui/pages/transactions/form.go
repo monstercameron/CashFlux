@@ -203,8 +203,14 @@ func (p *ledger) filingFields(ctx context.Context, m *validate.TypedForm[entry],
 				return optionsOf(open.Categories(e.ComesIn)), nil
 			}))
 	}
+	opts := accountOptions(open.Accounts)
+	if len(opts) > 4 && open.AccountID != "" {
+		accounts.Kind, accounts.Options = widgets.FieldSelect, opts
+		return append(fields, design.TextInput(m, accounts,
+			func(e entry) string { return e.AccountID }, func(e *entry, v string) { e.AccountID = v }))
+	}
 	return append(fields, design.ChoiceInput(m, accounts,
-		func(e entry) string { return e.AccountID }, func(e *entry, v string) { e.AccountID = v }, accountOptions(open.Accounts)))
+		func(e entry) string { return e.AccountID }, func(e *entry, v string) { e.AccountID = v }, opts))
 }
 
 // asLastTime says that the category was filled in from the last time this payee was paid.

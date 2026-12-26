@@ -131,7 +131,7 @@ func (p *page) drawer(ctx context.Context) h.Node {
 			at, loaded := panelOf(key), p.opened.Peek()
 			switch {
 			case at.updates():
-				return p.update(ctx, at)
+				return p.ifCanEdit(ctx, p.checks.Peek().CanEdit, func() h.Node { return p.update(ctx, at) })
 			case errors.Is(loaded.err, kernel.ErrNotFound) && at.verb == settleVerb:
 				return p.settled(ctx)
 			case errors.Is(loaded.err, kernel.ErrNotFound):
@@ -148,31 +148,38 @@ func (p *page) shown(ctx context.Context, open record) h.Node {
 	at := open.panel
 	switch {
 	case at.adds():
-		return p.adding(ctx, open.form)
+		return p.ifCanEdit(ctx, open.form.CanEdit, func() h.Node { return p.adding(ctx, open.form) })
 	case at.verb == editVerb:
-		return p.editing(ctx, open.form)
+		return p.ifCanEdit(ctx, open.form.CanEdit, func() h.Node { return p.editing(ctx, open.form) })
 	case at.verb == matchVerb:
-		return p.matching(ctx, open.match)
+		return p.ifCanEdit(ctx, open.match.CanEdit, func() h.Node { return p.matching(ctx, open.match) })
 	case at.verb == attachVerb:
-		return p.attaching(ctx, at.id, open.papers.CanEdit)
+		return p.ifCanEdit(ctx, open.papers.CanEdit, func() h.Node { return p.attaching(ctx, at.id, open.papers.CanEdit) })
 	case at.verb == settleVerb:
 		return p.settling(ctx)
 	case at.id == transferID:
-		return p.transferring(ctx, open)
+		return p.ifCanEdit(ctx, open.transfer.CanEdit, func() h.Node { return p.transferring(ctx, open) })
 	case at.id == groupsID && at.sub != "":
-		return p.groupForm(ctx, open.group)
+		return p.ifCanEdit(ctx, open.group.CanEdit, func() h.Node { return p.groupForm(ctx, open.group) })
 	case at.id == groupsID:
 		return p.groupList(ctx)
 	case at.id == banksID && at.sub != "":
-		return p.bankForm(ctx, open)
+		return p.ifCanEdit(ctx, open.banks.CanEdit, func() h.Node { return p.bankForm(ctx, open) })
 	case at.id == banksID:
 		return p.bankList(ctx)
 	case at.id == spareID && at.sub != "":
-		return p.ruleForm(ctx, open.transfer)
+		return p.ifCanEdit(ctx, open.spare.CanEdit, func() h.Node { return p.ruleForm(ctx, open.transfer) })
 	case at.id == spareID:
 		return p.spareMoney(ctx)
 	}
 	return p.account(ctx)
+}
+
+func (p *page) ifCanEdit(ctx context.Context, canEdit bool, draw func() h.Node) h.Node {
+	if !canEdit {
+		return design.Gone(ctx, p.close)
+	}
+	return draw()
 }
 
 // titles are the headings of the drawers that are not about one account.

@@ -11,6 +11,8 @@ import (
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
+
+	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
 // searchKey is the word of the address that holds what is searched for.
@@ -35,7 +37,7 @@ func (g *guide) searchField(ctx context.Context) h.Node {
 	})
 	rests := rx.Debounce(ctx, restBeforeSearch, search)
 	return h.Div(
-		h.Shortcut("/", func(h.Event) { g.field.Focus() }, h.SkipEditable()),
+		design.SingleKeyShortcut(ctx, "/", func(h.Event) { g.field.Focus() }, h.SkipEditable()),
 		kit.SearchField(ctx, kit.SearchFieldOpts{
 			Common:      kit.Common{ID: "search", AriaLabel: kit.Msg("web.help.search"), Attrs: []h.Item{h.Ref(g.field)}},
 			Placeholder: kit.Msg("web.help.search"), Value: typed, Clearable: true,

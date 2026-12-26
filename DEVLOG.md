@@ -1,3 +1,10 @@
+## 2026-12-26 — Stress-test Pass A: shared `design/` fixes, WCAG 2.1.4 shortcuts, and Accounts viewer drawer guards
+
+Fixed 10 defects discovered in Round 1 stress testing and hands-on browser verification:
+- **Toast Undo double-click guard (`S2-02`):** `Toaster.Show` now arms a 500ms `rx.After` guard (`restingClickGuard`) so a resting-pointer double-click on Save cannot accidentally trigger Undo on the toast appearing beneath the cursor, while keyboard-focused activation and pointer-moved clicks continue working immediately (`design/messages.go`).
+- **Forms & Worksheets (`S1-09`, `S1-12`/`S2-11`, `S2-13`, `HAND-09`):** Replaced `kit.MultiSelect` in `ListInput` with searchable `kit.Combobox` + removable `kit.Chip`s; stopped raw `errUnread` (`"the number cannot be read"`) from surfacing via `numberField.shownError`; tracked `*kernel.InvalidError` field problems reactively in `design.Worksheet` so out-of-range numbers show `aria-invalid="true"` and clear when fixed; omitted redundant `"Choose one"` on preselected Transactions Account selects.
+- **Layout, i18n & WCAG (`S1-18`, `S3-06`, `HAND-05`..`HAND-08`):** Made sidebar collapse/expand button labels reactive on locale switches; wrapped long/unbroken page titles (`min-width: 0; overflow-wrap: anywhere`, `nowrap` capped at ≤20 runes); added narrow-container wrapping and `overflow-x: auto` to framed record tables below `58rem` so 200% text scale never overflows the viewport; routed Duplicates and Help single-key shortcuts through `design.SingleKeyShortcut`; blocked read-only viewers from direct mutation drawer URLs in `accounts/drawer.go`.
+
 ## 2026-12-26 — Full-repo kernelgate formatting cleanup
 
 Ran full-repository `go run ./tools/kernelgate -quick` across all 2,185 files and 41 kernel API areas; formatted `internal/webui/pages/allocate/copy.go` and `internal/webui/pages/todo/copy.go` with `gofmt` so all 6 static gates (`format`, `imports`, `test circles`, `source rules`, `API listing`, `screens budget`) pass 100%.

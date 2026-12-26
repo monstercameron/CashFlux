@@ -285,3 +285,62 @@ func TestPickInputTakesOtherWords(t *testing.T) {
 		t.Errorf("saved %q", got)
 	}
 }
+
+func TestListInputManyUsesComboboxAndChips(t *testing.T) {
+	store := &saver{}
+	choices := options("Alpha", "Bravo", "Charlie", "Delta", "Echo")
+	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+		return design.Editor(ctx, design.EditorOpts[record]{
+			Fields: func(m *validate.TypedForm[record]) []widgets.FormField[record] {
+				return []widgets.FormField[record]{
+					design.ListInput(m, field("tags", "Tags"), func(r record) []string { return r.Tags }, func(r *record, v []string) { r.Tags = v }, choices),
+				}
+			},
+			Save: store.save, SaveLabel: kit.Lit("Save"), Saved: kit.Lit("Saved"), Close: store.close,
+		})
+	})
+	if strings.Contains(s.Text(), "Clear all") {
+		t.Fatal("Clear all should be hidden when nothing is chosen")
+	}
+	box := s.Find("combobox", "Tags")
+	s.User.Press(box, "ArrowDown")
+	s.WaitFor("options open", func() bool { return len(s.QueryAll(`[role="option"]`)) == len(choices) })
+	s.Fill("Tags", "brav")
+	s.WaitFor("filtered option", func() bool { return len(s.QueryAll(`[role="option"]`)) == 1 })
+	s.User.Click(s.QueryAll(`[role="option"]`)[0])
+	s.WaitFor("chip added", func() bool { return strings.Contains(s.Text(), "Bravo") && strings.Contains(s.Text(), "Clear all") })
+	s.User.Press(s.Find("combobox", "Tags"), "ArrowDown")
+	s.WaitFor("remaining options exclude chosen", func() bool {
+		for _, opt := range s.QueryAll(`[role="option"]`) {
+			if strings.Contains(opt.Text(), "Bravo") {
+				return false
+			}
+		}
+		return len(s.QueryAll(`[role="option"]`)) == len(choices)-1
+	})
+	s.Press("button", "Save")
+	s.WaitFor("the form to close", store.done)
+	if got := store.last(t).Tags; !slices.Equal(got, []string{"bravo"}) {
+		t.Errorf("saved tags %v, want [bravo]", got)
+	}
+}
+
+func TestNumberInputNeverLeaksErrUnread(t *testing.T) {
+	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+		return design.Worksheet(ctx, design.WorksheetOpts[record]{
+			Start: record{Currency: "USD"},
+			Fields: func(m *validate.TypedForm[record]) []widgets.FormField[record] {
+				return []widgets.FormField[record]{
+					design.AmountInput(m, field("amount", "Amount"), func(r record) *money.Money { return r.Amount }, func(r *record, v *money.Money) { r.Amount = v }, currencyOf),
+				}
+			},
+		})
+	})
+	s.Fill("Amount", "abc")
+	s.WaitFor("localized error shown", func() bool {
+		return strings.Contains(s.Text(), "Type a number")
+	})
+	if strings.Contains(s.Text(), "the number cannot be read") {
+		t.Fatalf("raw errUnread leaked into UI: %q", s.Text())
+	}
+}

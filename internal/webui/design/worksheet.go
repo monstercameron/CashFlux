@@ -4,6 +4,8 @@ package design
 
 import (
 	"context"
+	"errors"
+	"maps"
 	"reflect"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -67,6 +69,8 @@ func worksheet[T any](ctx context.Context, o WorksheetOpts[T], start T, again fu
 	model := validate.NewTypedFormEqual(ctx, start, same)
 	form := draftFor(model, same)
 	forgetRefusals(ctx, form)
+	command := NewCommand(ctx)
+	problems := rx.NewEqual(map[string]string{}, maps.Equal)
 	answer := askAbout(ctx, form.changed, func(ctx context.Context) (tried, error) {
 		draft := model.Peek()
 		if o.Tried != nil {
@@ -79,6 +83,15 @@ func worksheet[T any](ctx context.Context, o WorksheetOpts[T], start T, again fu
 		}
 		if o.Notes != nil && err == nil {
 			out.notes = o.Notes(ctx, draft)
+		}
+		if ctx.Err() == nil {
+			var invalid *kernel.InvalidError
+			switch {
+			case errors.As(err, &invalid):
+				problems.Set(command.fieldErrors(invalid).(fieldErrors).byField)
+			case err == nil:
+				problems.Set(nil)
+			}
 		}
 		return out, err
 	})
@@ -95,9 +108,15 @@ func worksheet[T any](ctx context.Context, o WorksheetOpts[T], start T, again fu
 				return h.P(noteStyle.Sheet(), h.Text(note.Get))
 			}))
 
-	command := NewCommand(ctx)
 	for _, field := range o.Fields(model) {
-		items = append(items, fieldView(ctx, "try-"+field.Name, plainOf(field), command.IsBusy))
+		name := field.Name
+		wrong := func(t *rx.Track) kit.Text {
+			if msg := problems.Get(t)[name]; msg != "" {
+				return kit.Lit(msg)
+			}
+			return kit.Text{}
+		}
+		items = append(items, checkedField(ctx, "try-"+name, plainOf(field), command.IsBusy, wrong))
 	}
 	if o.Link != nil {
 		items = append(items, h.Div(linksStyle.Sheet(), textLinks(rx.Const([]widgets.Action{*o.Link}))))

@@ -12,6 +12,7 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
+	"github.com/monstercameron/GoWebFrameWerks/validate"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
@@ -115,5 +116,41 @@ func TestWorksheetFollowsWhatIsSaved(t *testing.T) {
 	s.Flush()
 	if got := s.Field("Name").Value(); got != "Mine" {
 		t.Errorf("the draft became %q", got)
+	}
+}
+
+func TestWorksheetShowsAndClearsInvalidErrors(t *testing.T) {
+	s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
+		return design.Worksheet(ctx, design.WorksheetOpts[record]{
+			Start: record{Currency: "USD"},
+			Fields: func(m *validate.TypedForm[record]) []widgets.FormField[record] {
+				return []widgets.FormField[record]{
+					design.NumberInput(m, field("days", "Days"), func(r record) *int { return r.Days }, func(r *record, v *int) { r.Days = v }),
+				}
+			},
+			Result: func(_ context.Context, r record) ([]design.Sentence, error) {
+				if r.Days != nil && *r.Days <= 0 {
+					return nil, &kernel.InvalidError{Problems: []kernel.Problem{{Field: "days", Code: "kernel.notFound"}}}
+				}
+				return over(context.Background(), r)
+			},
+		})
+	})
+	s.Fill("Days", "0")
+	s.WaitFor("field marked invalid", func() bool {
+		v, _ := s.Field("Days").Attr("aria-invalid")
+		return v == "true"
+	})
+	s.Fill("Days", "12")
+	s.WaitFor("field error cleared", func() bool {
+		v, _ := s.Field("Days").Attr("aria-invalid")
+		return v != "true"
+	})
+	s.Fill("Days", "abc")
+	s.WaitFor("localized unread error", func() bool {
+		return strings.Contains(s.Text(), "Type a number")
+	})
+	if strings.Contains(s.Text(), "the number cannot be read") {
+		t.Fatalf("raw errUnread leaked into worksheet: %q", s.Text())
 	}
 }

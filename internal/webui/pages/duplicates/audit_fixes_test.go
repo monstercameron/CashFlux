@@ -5,12 +5,20 @@
 package duplicates_test
 
 import (
+	"context"
 	"math"
 	"testing"
 	"time"
 
+	"github.com/monstercameron/GoWebFrameWerks/h"
+	"github.com/monstercameron/GoWebFrameWerks/router"
+	"github.com/monstercameron/GoWebFrameWerks/testkit"
+
 	"github.com/monstercameron/CashFlux/internal/kernel/duplicates"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
+	page "github.com/monstercameron/CashFlux/internal/webui/pages/duplicates"
+	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
 )
 
 func TestTransferWarningIDsAreUniquePerAccount(t *testing.T) {
@@ -65,4 +73,22 @@ func TestKeptAskAgainHasEntityLabelAndMinIntCardNoPanic(t *testing.T) {
 	s.WaitFor("ask again aria-label", func() bool {
 		return len(s.QueryAll(`button[aria-label="Ask again: Metro fare"]`)) == 1
 	})
+}
+
+func TestSingleKeyShortcutsRespectPreference(t *testing.T) {
+	a := example()
+	draw := page.Page(a)
+	s := webuitest.New(t).Open(t, "/duplicates", "/duplicates?open=wings-2", func(ctx context.Context, rc *router.Context) h.Node {
+		design.SetSingleKeysEnabled(ctx, false)
+		return draw(ctx, rc)
+	}, page.Copy)
+	card(s, "DoorDash Wingstop")
+	s.DispatchDocumentEventData("keydown", testkit.EventData{Key: "M"})
+	s.Flush()
+	a.lock.Lock()
+	count := len(a.merged)
+	a.lock.Unlock()
+	if count != 0 {
+		t.Fatalf("expected M shortcut to be ignored when single-key shortcuts are disabled, merged %d times", count)
+	}
 }

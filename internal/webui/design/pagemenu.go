@@ -248,15 +248,16 @@ func (m *pageMenu) fold(group string, want bool) {
 func (m *pageMenu) top(ctx context.Context) h.Node {
 	items := []h.Item{menuTopStyle.Sheet(), h.Data("menu-top", ""), h.Ref(m.topRef), heightOf(m.topH)}
 	if m.o.Column {
+		wide, narrow := kit.Msg("web.menu.wide").Getter(ctx), kit.Msg("web.menu.narrow").Getter(ctx)
 		items = append(items,
 			h.IfElse(m.slim, func(ctx context.Context) h.Node {
 				return m.sign(ctx, "menu-search", lens, kit.Msg("web.menu.search"), func() { m.search(ctx) })
 			}, m.field),
 			m.sign(ctx, "menu-narrow", func(context.Context) h.Node { return picColumn.draw(glyph.AnimSpecial, glyph.OnHover) }, kit.Fn(func(t *rx.Track) string {
 				if m.slim(t) {
-					return i18n.T(ctx, "web.menu.wide")
+					return wide(t)
 				}
-				return i18n.T(ctx, "web.menu.narrow")
+				return narrow(t)
 			}), m.narrow),
 		)
 	} else {

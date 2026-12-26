@@ -306,3 +306,28 @@ func TestAccountFormSelectsHaveNoChooseOnePlaceholder(t *testing.T) {
 		}
 	}
 }
+
+func TestViewersCannotOpenMutationDrawers(t *testing.T) {
+	for _, address := range []string{
+		"?open=new",
+		"?edit=checking",
+		"?confirm=checking",
+		"?open=confirm",
+		"?match=checking",
+		"?attach=checking",
+		"?open=transfer&account=checking",
+		"?open=groups&group=new",
+		"?open=banks&bank=new",
+		"?open=spare&rule=new",
+	} {
+		t.Run(address, func(t *testing.T) {
+			app, api := household(t, checking(), sapphire())
+			app.Identity.Become(domain.RoleViewer)
+			s := open(t, app, api, "/accounts"+address)
+			s.WaitFor("gone notice", has(s, "This no longer exists"))
+			if len(s.QueryAll(`[role="dialog"] button[type="submit"]`)) > 0 {
+				t.Errorf("viewer sees submit button on %s", address)
+			}
+		})
+	}
+}

@@ -82,21 +82,7 @@ func ListInput[T any](model *validate.TypedForm[T], field widgets.Field, get fun
 		if placeholder.Zero() {
 			placeholder = kit.Msg("web.form.pickMany")
 		}
-		hasAny := func(t *rx.Track) bool { return len(chosen.Get(t)) > 0 }
-		return h.Div(
-			kit.MultiSelect(ctx, kit.MultiSelectOpts{
-				Common: controlOf(b), Label: b.Label, Values: chosen, Options: options, Placeholder: placeholder,
-				Required: field.Required, Invalid: invalid, Error: why, OnChange: choose, NoBatch: true,
-			}),
-			h.If(hasAny, func(ctx context.Context) h.Node {
-				return h.Div(Button(ctx, kit.ButtonOpts{
-					Common:  kit.Common{Size: kit.SizeSm, Disabled: b.Disabled, Attrs: []h.Item{FlushStart()}},
-					Label:   kit.Msg("web.form.clearAll"),
-					Variant: kit.Ghost,
-					OnClick: func() { choose([]string{}) },
-				}))
-			}),
-		)
+		return multiChoice(ctx, b, field, chosen, options, placeholder, invalid, why, choose)
 	}
 	return widgets.FormField[T]{Field: field, Binding: widgets.BindTypedField(typed.StringAdapter(func(text string) ([]string, error) {
 		values := readList(text)
@@ -105,6 +91,77 @@ func ListInput[T any](model *validate.TypedForm[T], field widgets.Field, get fun
 		}
 		return values, nil
 	}, writeList))}
+}
+
+// multiChoice pairs a searchable Combobox with removable chips so picking works reliably on click
+// and tap without covering Save. Works around kit.MultiSelect lacking a click-to-open trigger.
+func multiChoice(ctx context.Context, b widgets.FieldBinding, field widgets.Field, chosen *rx.Signal[[]string],
+	options []kit.Option, placeholder kit.Text, invalid rx.Getter[bool], why kit.Text, choose func([]string)) h.Node {
+	picked := rx.New("")
+	available := func(t *rx.Track) []kit.Option {
+		selected := chosen.Get(t)
+		var out []kit.Option
+		for _, op := range options {
+			if !slices.Contains(selected, op.Value) {
+				out = append(out, op)
+			}
+		}
+		return out
+	}
+	labelFor := func(t *rx.Track, value string) string {
+		for _, op := range options {
+			if op.Value == value {
+				return op.Label.Getter(ctx)(t)
+			}
+		}
+		return value
+	}
+	toggle := func(value string, add bool) {
+		cur := slices.Clone(chosen.Peek())
+		has := slices.Contains(cur, value)
+		switch {
+		case add && !has:
+			cur = append(cur, value)
+		case !add && has:
+			cur = slices.DeleteFunc(cur, func(v string) bool { return v == value })
+		default:
+			return
+		}
+		chosen.Set(cur)
+		choose(cur)
+	}
+	hasAny := func(t *rx.Track) bool { return len(chosen.Get(t)) > 0 }
+	chips := h.If(hasAny, func(ctx context.Context) h.Node {
+		return h.Div(filterRowStyle.Sheet(), h.ForSlice(chosen.Get, func(v string) string { return v }, func(a, b string) bool { return a == b },
+			func(ctx context.Context, item rx.Read[string], _ rx.Read[int]) h.Node {
+				v := item.Peek()
+				return kit.Chip(ctx, kit.ChipOpts{
+					Common:    kit.Common{Size: kit.SizeSm, Disabled: b.Disabled},
+					Label:     kit.Fn(func(t *rx.Track) string { return labelFor(t, v) }),
+					Removable: true,
+					OnRemove:  func() { toggle(v, false) },
+				})
+			}))
+	})
+	box := kit.Combobox(ctx, kit.ComboboxOpts{
+		Common: controlOf(b), Label: b.Label, Value: picked, OptionsFn: available, Placeholder: placeholder,
+		Required: field.Required, Invalid: invalid, Error: why,
+		OnChange: func(value string) {
+			if value != "" {
+				toggle(value, true)
+				picked.Set("")
+			}
+		},
+	})
+	clear := h.If(hasAny, func(ctx context.Context) h.Node {
+		return h.Div(Button(ctx, kit.ButtonOpts{
+			Common:  kit.Common{Size: kit.SizeSm, Disabled: b.Disabled, Attrs: []h.Item{FlushStart()}},
+			Label:   kit.Msg("web.form.clearAll"),
+			Variant: kit.Ghost,
+			OnClick: func() { chosen.Set(nil); choose([]string{}) },
+		}))
+	})
+	return h.Div(amountsStyle.Sheet(), box, chips, clear)
 }
 
 // The form keeps every value as text. A list is written as JSON, because an option may contain any

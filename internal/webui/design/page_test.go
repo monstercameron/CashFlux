@@ -189,8 +189,10 @@ func TestAnOpenMenuStaysAsItIs(t *testing.T) {
 }
 
 // On a phone a title of one word takes the room it has and no more, and "To-do" does not break at its hyphen.
+// Long unbroken titles are allowed to wrap so they never push past the header or cause horizontal overflow.
 func TestATitleOfOneWordStaysWhole(t *testing.T) {
-	for title, want := range map[string][2]string{"To-do": {"0", "nowrap"}, "Net worth": {"9", "normal"}} {
+	long := strings.Repeat("Supercalifragilistic", 3)
+	for title, want := range map[string][2]string{"To-do": {"0", "nowrap"}, "Net worth": {"9", "normal"}, long: {"0", "normal"}} {
 		s := draw(t, webuitest.New(t), func(ctx context.Context) h.Node {
 			return design.Page(ctx, design.PageOpts{Title: kit.Lit(title), Body: func(context.Context) h.Node { return h.Fragment() }})
 		})

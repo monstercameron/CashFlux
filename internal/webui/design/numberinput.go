@@ -154,7 +154,7 @@ func (n numberField) draw(ctx context.Context, b widgets.FieldBinding) h.Node {
 		Common: common, Label: label, Placeholder: n.Placeholder, Required: n.Required,
 		Value: mirror(ctx, b.Value), Prefix: prefix, Suffix: n.suffix, InputMode: n.keypad, Autocomplete: "off", NoSpellcheck: true,
 		Invalid: func(t *rx.Track) bool { return !b.Error(t).Zero() || !wrong.Get(t).Zero() },
-		Error:   kit.Fn(func(t *rx.Track) string { return firstOf(b.Error(t), wrong.Get(t)).Getter(ctx)(t) }),
+		Error:   kit.Fn(func(t *rx.Track) string { return n.shownError(ctx, t, b, wrong).Getter(ctx)(t) }),
 		OnInput: func(text string) { wrong.Set(kit.Text{}); b.Set(text) },
 		OnChange: func(text string) {
 			tidied, why := n.tidy(text)
@@ -163,6 +163,24 @@ func (n numberField) draw(ctx context.Context, b widgets.FieldBinding) h.Node {
 			}
 		},
 	})
+}
+
+// shownError hides the internal errUnread sentinel behind the field's localized message.
+func (n numberField) shownError(ctx context.Context, t *rx.Track, b widgets.FieldBinding, wrong *rx.Signal[kit.Text]) kit.Text {
+	if w := wrong.Get(t); !w.Zero() {
+		return w
+	}
+	errText := b.Error(t)
+	if errText.Zero() {
+		return kit.Text{}
+	}
+	if errText.Getter(ctx)(t) == errUnread.Error() {
+		if _, why := n.tidy(b.Value.Get(t)); !why.Zero() {
+			return why
+		}
+		return kit.Msg("web.form.number", example(2))
+	}
+	return errText
 }
 
 // rereadWith reads a field again when its unit changes, because "12.50" is an amount in dollars but

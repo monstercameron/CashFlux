@@ -241,7 +241,7 @@ func (d *deck) buttons(now rx.Getter[duplicates.Comparison], c *choice) h.Node {
 		skip := h.If(more, func(ctx context.Context) h.Node {
 			do := func() { d.skip(g.Group.ID) }
 			return design.Button(ctx, kit.ButtonOpts{
-				Common: kit.Common{ID: "skip", Attrs: d.key(skipKey, do)}, Label: kit.Msg("web.duplicates.do.skip"), Variant: kit.Ghost, Shortcut: hint(skipKey), Busy: d.busy, OnClick: do,
+				Common: kit.Common{ID: "skip", Attrs: d.key(ctx, skipKey, do)}, Label: kit.Msg("web.duplicates.do.skip"), Variant: kit.Ghost, Shortcut: hint(skipKey), Busy: d.busy, OnClick: do,
 			})
 		})
 		if !g.CanEdit {
@@ -268,9 +268,9 @@ func (d *deck) buttons(now rx.Getter[duplicates.Comparison], c *choice) h.Node {
 		case g.Likely:
 			merge.Variant, other.Variant = kit.Primary, kit.Secondary
 		}
-		merge.Attrs = d.key(mergeKey, merge.OnClick)
+		merge.Attrs = d.key(ctx, mergeKey, merge.OnClick)
 		if !g.Kept {
-			other.Attrs = d.key(keepKey, other.OnClick)
+			other.Attrs = d.key(ctx, keepKey, other.OnClick)
 		}
 		note := h.Fragment()
 		if g.Remembers && !g.Kept {
@@ -290,8 +290,8 @@ func (d *deck) buttons(now rx.Getter[duplicates.Comparison], c *choice) h.Node {
 
 // key makes one letter do what its button does. A key that is held down decides only once, and
 // nothing is decided while a card gives way to the next one.
-func (d *deck) key(letter string, do func()) []h.Item {
-	return []h.Item{h.Shortcut(letter, func(e h.Event) {
+func (d *deck) key(ctx context.Context, letter string, do func()) []h.Item {
+	return []h.Item{design.SingleKeyShortcut(ctx, letter, func(e h.Event) {
 		if !e.Repeat() && !d.busy(rx.Untracked()) {
 			do()
 		}

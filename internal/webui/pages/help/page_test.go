@@ -13,12 +13,14 @@ import (
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/router"
+	"github.com/monstercameron/GoWebFrameWerks/testkit"
 	"github.com/monstercameron/GoWebFrameWerks/web/observers"
 
 	"github.com/monstercameron/GoWebFrameWidgets/ds"
 
 	"github.com/monstercameron/CashFlux/internal/kernel/help"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
+	"github.com/monstercameron/CashFlux/internal/webui/design"
 	page "github.com/monstercameron/CashFlux/internal/webui/pages/help"
 	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
 )
@@ -120,6 +122,23 @@ func TestAnswer(t *testing.T) {
 				t.Errorf("the page still counts: %s", s.Text())
 			}
 		})
+	}
+}
+
+func TestSlashShortcutRespectsPreference(t *testing.T) {
+	draw := page.Page(answers(t))
+	window := observers.NewMocks()
+	window.SetMediaQuery(ds.BelowMD, false)
+	window.SetMediaQuery("(any-pointer: fine)", true)
+	s := webuitest.New(t).Open(t, "/help", "/help", func(ctx context.Context, rc *router.Context) h.Node {
+		design.SetSingleKeysEnabled(ctx, false)
+		return draw(observers.WithMocks(ctx, window), rc)
+	}, page.Copy)
+	s.WaitFor("search field", func() bool { return len(s.QueryAll("#search")) == 1 })
+	s.DispatchDocumentEventData("keydown", testkit.EventData{Key: "/"})
+	s.Flush()
+	if s.FocusedID() == "search" {
+		t.Fatal("expected / shortcut to be ignored when single-key shortcuts are disabled")
 	}
 }
 

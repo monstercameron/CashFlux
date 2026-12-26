@@ -110,3 +110,30 @@ func TestRestingPointerDoesNotHoldMessage(t *testing.T) {
 	}
 	m.clocks["m1"].halt()
 }
+
+func TestRestingPointerIgnoresAccidentalAction(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	m := &Toaster{app: ctx, clocks: map[string]*messageClock{}, up: map[string]string{}}
+	m.waitingMove = true
+
+	if !m.ignoreAccidentalAction(true) {
+		t.Fatal("expected click under resting pointer right after Show to be ignored")
+	}
+	// Keyboard focus allows immediate activation.
+	m.focused = true
+	if m.ignoreAccidentalAction(true) {
+		t.Fatal("expected focused toast action to be accepted immediately")
+	}
+	m.focused = false
+	// Moving the pointer allows immediate activation.
+	m.waitingMove = false
+	if m.ignoreAccidentalAction(true) {
+		t.Fatal("expected click after pointer move to be accepted immediately")
+	}
+	m.waitingMove = true
+	// After the guard window expires, even an unmoved pointer click is accepted.
+	if m.ignoreAccidentalAction(false) {
+		t.Fatal("expected click after guard window to be accepted")
+	}
+}
