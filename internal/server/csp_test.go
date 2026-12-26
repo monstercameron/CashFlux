@@ -8,19 +8,12 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/base64"
-	"go/ast"
-	"go/parser"
-	"go/token"
 	"io/fs"
-	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
-	"slices"
-	"strconv"
 	"strings"
 	"testing"
 )
@@ -208,102 +201,6 @@ func TestAppRunsNoTextAsCode(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-}
-
-// TestFrameworkRuntimeCodeIsPrecompiled ties web/gwc-csp.js to the framework version in
-// go.mod: every text the framework turns into code must be in that file.
-func TestFrameworkRuntimeCodeIsPrecompiled(t *testing.T) {
-	shim, err := os.ReadFile(filepath.Join(webRoot, "gwc-csp.js"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, dir := range []string{"admin", "portal"} {
-		other, err := os.ReadFile(filepath.Join(webRoot, dir, "gwc-csp.js"))
-		if err != nil || !bytes.Equal(shim, other) {
-			t.Errorf("web/%s/gwc-csp.js differs from web/gwc-csp.js (%v)", dir, err)
-		}
-	}
-	out, err := exec.Command("go", "list", "-m", "-f", "{{.Dir}}", "github.com/monstercameron/GoWebComponents/v8").Output()
-	if err != nil || len(bytes.TrimSpace(out)) == 0 {
-		t.Skipf("framework source is not available: %v", err)
-	}
-	root := string(bytes.TrimSpace(out))
-
-	// How often each file of the framework reaches for eval or Function.
-	uses := map[string]int{}
-	var texts []string
-	for _, dir := range []string{"interop", "internal/platform/jsdom"} {
-		files, err := filepath.Glob(filepath.Join(root, dir, "*.go"))
-		if err != nil || len(files) == 0 {
-			t.Fatalf("no framework source in %s: %v", dir, err)
-		}
-		for _, name := range files {
-			if strings.HasSuffix(name, "_test.go") {
-				continue
-			}
-			file, err := parser.ParseFile(token.NewFileSet(), name, nil, 0)
-			if err != nil {
-				t.Fatal(err)
-			}
-			ast.Inspect(file, func(n ast.Node) bool {
-				switch n := n.(type) {
-				case *ast.ValueSpec:
-					if len(n.Names) == 1 && n.Names[0].Name == "attrBatchHelperScript" {
-						texts = append(texts, strings.TrimSuffix(stringLiteral(n.Values[0]), "()"))
-					}
-				case *ast.CallExpr:
-					sel, ok := n.Fun.(*ast.SelectorExpr)
-					if !ok {
-						return true
-					}
-					if sel.Sel.Name == "Get" && len(n.Args) == 1 {
-						if arg := stringLiteral(n.Args[0]); arg == "eval" || arg == "Function" {
-							uses[filepath.Base(name)]++
-						}
-					}
-					if sel.Sel.Name != "New" || len(n.Args) < 2 {
-						return true
-					}
-					var parts []string
-					for _, arg := range n.Args {
-						parts = append(parts, stringLiteral(arg))
-					}
-					if slices.Contains(parts, "") {
-						return true // not all fixed text, so not a call to Function
-					}
-					body := parts[len(parts)-1]
-					// import() needs no precompiled form: the app loads no modules.
-					if !strings.Contains(body, "import(") {
-						texts = append(texts, "("+strings.Join(parts[:len(parts)-1], ", ")+") => {"+body+"}")
-					}
-				}
-				return true
-			})
-		}
-	}
-	if want := map[string]int{"attr_batch.go": 1, "value_wasm.go": 1, "interop_wasm.go": 2}; !maps.Equal(uses, want) {
-		t.Errorf("the framework's uses of eval and Function changed: %v, want %v", uses, want)
-	}
-	if len(texts) != 4 {
-		t.Errorf("found %d texts the framework runs as code, want 4", len(texts))
-	}
-	for _, text := range texts {
-		if !bytes.Contains(shim, []byte(text)) {
-			t.Errorf("web/gwc-csp.js does not hold this framework code:\n%s", text)
-		}
-	}
-}
-
-func stringLiteral(e ast.Expr) string {
-	lit, ok := e.(*ast.BasicLit)
-	if !ok || lit.Kind != token.STRING {
-		return ""
-	}
-	s, err := strconv.Unquote(lit.Value)
-	if err != nil {
-		return ""
-	}
-	return s
 }
 
 func TestContentSecurityPolicyHeaders(t *testing.T) {

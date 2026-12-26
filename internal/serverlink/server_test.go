@@ -70,7 +70,7 @@ func (d *device) asks(account string) {
 	if code, body := d.send(http.MethodGet, "/v1/me"); code != 200 || !strings.Contains(body, account) {
 		d.t.Errorf("a request: %d %s", code, body)
 	}
-	if code, body := d.send(http.MethodPost, backendrpc.MethodSyncListWorkspaces); code != 200 || !strings.HasPrefix(body, "{") {
+	if code, body := d.send(http.MethodPost, backendrpc.MethodBlobSyncListWorkspaces); code != 200 || !strings.HasPrefix(body, "{") {
 		d.t.Errorf("a call: %d %s", code, body)
 	}
 	if code, _ := d.send(http.MethodGet, "/v1/admin/users"); code != 403 {
@@ -159,7 +159,7 @@ func TestTheCodeOfAnOwnServer(t *testing.T) {
 
 func (d *device) asksTyped() {
 	d.t.Helper()
-	if code, body := d.send(http.MethodPost, backendrpc.MethodSyncListWorkspaces); code != 200 {
+	if code, body := d.send(http.MethodPost, backendrpc.MethodBlobSyncListWorkspaces); code != 200 {
 		d.t.Errorf("a call: %d %s", code, body)
 	}
 }

@@ -21,7 +21,16 @@ const screensBudget = "docs/port/screens-budget.json"
 var viewPackages = []string{"ui", "ui/tw", "uistate", "i18n", "icon", "styles", "screens", "app", "kernel", "browser", "browserstore", "pages", "routebase", "buildinfo"}
 
 func checkScreens(update bool) (string, []string) {
-	files, err := load("internal/screens", "internal/ui", "internal/app")
+	var dirs []string
+	for _, dir := range []string{"internal/screens", "internal/ui", "internal/app"} {
+		if _, err := os.Stat(dir); err == nil {
+			dirs = append(dirs, dir)
+		}
+	}
+	if len(dirs) == 0 {
+		return "0 direct calls left (legacy screens removed)", nil
+	}
+	files, err := load(dirs...)
 	if err != nil {
 		return "", []string{err.Error()}
 	}

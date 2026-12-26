@@ -22,9 +22,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/ai"
 	"github.com/monstercameron/CashFlux/internal/airelay"
 	"github.com/monstercameron/CashFlux/internal/backendrpc"
-	"github.com/monstercameron/CashFlux/internal/syncbridge"
 	"github.com/monstercameron/CashFlux/internal/wireclient"
-	"google.golang.org/grpc"
 )
 
 const testWireMasterKey = "0123456789abcdef0123456789abcdef"
@@ -289,27 +287,18 @@ func TestAIWireSharedLimitsStreamStopExpiryAndCORS(t *testing.T) {
 	if _, err := client.SetKey(ctx, backendrpc.SetKeyRequest{Provider: "openai", Key: "sk-shared-limit"}); err != nil {
 		t.Fatal(err)
 	}
-	// Shared concurrent stream limit: 1 stream on /grpc blocks 2nd stream on Wire.
-	conn, err := syncbridge.Dial(ctx, syncbridge.Config{ServerURL: srv.URL, Token: tok})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer conn.Close()
+	// Concurrent stream limit: 1 active stream on Wire blocks a 2nd stream.
 	sCtx, sCancel := context.WithCancel(ctx)
-	gStream, err := conn.NewStream(sCtx, &grpc.StreamDesc{ServerStreams: true}, backendrpc.MethodAIChatStream, backendrpc.JSONCallOptions()...)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := gStream.SendMsg(&backendrpc.ChatRequest{
-		Model: "gpt-5.4-mini", Messages: []backendrpc.Message{{Role: ai.RoleUser, Content: "hold"}},
-	}); err != nil {
-		t.Fatal(err)
-	}
-	_ = gStream.CloseSend()
+	firstDone := make(chan error, 1)
+	go func() {
+		firstDone <- client.ChatStream(sCtx, backendrpc.ChatRequest{
+			Model: "gpt-5.4-mini", Messages: []backendrpc.Message{{Role: ai.RoleUser, Content: "hold"}},
+		}, nil)
+	}()
 	select {
 	case <-started:
 	case <-time.After(2 * time.Second):
-		t.Fatal("gRPC stream never reached upstream")
+		t.Fatal("first AI stream never reached upstream")
 	}
 	if err := client.ChatStream(ctx, backendrpc.ChatRequest{
 		Model: "gpt-5.4-mini", Messages: []backendrpc.Message{{Role: ai.RoleUser, Content: "second"}},
@@ -318,8 +307,7 @@ func TestAIWireSharedLimitsStreamStopExpiryAndCORS(t *testing.T) {
 	}
 	sCancel()
 	close(releaseUpstream)
-	var drain backendrpc.CompletionChunk
-	_ = gStream.RecvMsg(&drain)
+	<-firstDone
 }
 
 func TestAIWireStreamStopsOnStopSignalAndExpiry(t *testing.T) {
@@ -413,19 +401,13 @@ func TestAIWireSharedDailyLimitAndVisionBodyLimits(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("near-limit Vision failed: %v", err)
 	}
-	// Second request over /grpc consumes slot 2 of 2.
-	conn, err := syncbridge.Dial(ctx, syncbridge.Config{ServerURL: srv.URL, Token: tok})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer conn.Close()
-	var gResp backendrpc.Completion
-	if err := conn.Invoke(ctx, backendrpc.MethodAIChat, backendrpc.ChatRequest{
+	// Second request over Wire consumes slot 2 of 2.
+	if _, err := client.Chat(ctx, backendrpc.ChatRequest{
 		Model: "gpt-4o", Messages: []backendrpc.Message{{Role: ai.RoleUser, Content: "two"}},
-	}, &gResp, backendrpc.JSONCallOptions()...); err != nil {
-		t.Fatalf("gRPC Chat 2/2 failed: %v", err)
+	}); err != nil {
+		t.Fatalf("Wire Chat 2/2 failed: %v", err)
 	}
-	// Third request over Wire hits the shared daily cap.
+	// Third request over Wire hits the daily cap.
 	if _, err := client.Chat(ctx, backendrpc.ChatRequest{
 		Model: "gpt-4o", Messages: []backendrpc.Message{{Role: ai.RoleUser, Content: "three"}},
 	}); !errors.Is(err, accountrpc.ErrRateLimited) {

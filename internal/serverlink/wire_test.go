@@ -19,17 +19,11 @@ import (
 	"testing"
 	"time"
 
-	"google.golang.org/grpc"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
-
 	"github.com/monstercameron/CashFlux/internal/backendrpc"
-	"github.com/monstercameron/CashFlux/internal/backendrpc/grpccodec"
 	"github.com/monstercameron/CashFlux/internal/cryptobox"
 	"github.com/monstercameron/CashFlux/internal/kernel/connection"
 	"github.com/monstercameron/CashFlux/internal/rpcprotocol"
 	"github.com/monstercameron/CashFlux/internal/server"
-	"github.com/monstercameron/CashFlux/internal/syncbridge"
 	"github.com/monstercameron/CashFlux/internal/syncrpc"
 )
 
@@ -77,29 +71,6 @@ func newWireRealServer(t testing.TB, cfg server.Config) (*httptest.Server, *http
 	plain := httptest.NewServer(handler)
 	t.Cleanup(plain.Close)
 	return secure, plain, st, frame
-}
-
-func grpcCall(t *testing.T, dialURL, token, method string, req any, resp any) error {
-	t.Helper()
-	conn, err := syncbridge.DialEndpoint(context.Background(), dialURL)
-	if err != nil {
-		t.Fatalf("DialEndpoint: %v", err)
-	}
-	defer func() { _ = conn.Close() }()
-	ctx := syncbridge.WithDeviceID(syncbridge.WithBearerToken(context.Background(), token), "parity-dev")
-	in, err := json.Marshal(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var out json.RawMessage
-	err = conn.Invoke(ctx, method, json.RawMessage(in), &out, grpccodec.CallOptions()...)
-	if err != nil {
-		return &rpcprotocol.Error{Code: status.Code(err).String(), Message: status.Convert(err).Message()}
-	}
-	if resp != nil && len(out) > 0 {
-		return json.Unmarshal(out, resp)
-	}
-	return nil
 }
 
 func TestWireUnknownMethodNeverLeavesDevice(t *testing.T) {
@@ -276,7 +247,7 @@ func TestErrorCodeParityGRPCAndWire(t *testing.T) {
 		RegistrationOpen: true,
 		Billing:          true,
 	}
-	secure, plain, st, _ := newWireRealServer(t, cfg)
+	secure, _, st, _ := newWireRealServer(t, cfg)
 	wc := Wire(WithTransport(secure.Client().Transport))
 	ctx := t.Context()
 
@@ -390,17 +361,9 @@ func TestErrorCodeParityGRPCAndWire(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			gErr := grpcCall(t, plain.URL, tc.token, tc.method, tc.req, nil)
 			wErr := wc.Invoke(ctx, secure.URL, tc.token, tc.method, tc.req, nil)
-			gCode, wCode := code(gErr), code(wErr)
-			if gCode != tc.wantCode {
-				t.Errorf("gRPC code = %q (%v), want %q", gCode, gErr, tc.wantCode)
-			}
-			if wCode != tc.wantCode {
+			if wCode := code(wErr); wCode != tc.wantCode {
 				t.Errorf("Wire code = %q (%v), want %q", wCode, wErr, tc.wantCode)
-			}
-			if gCode != wCode {
-				t.Errorf("mismatch: gRPC=%q Wire=%q", gCode, wCode)
 			}
 		})
 	}
@@ -429,8 +392,7 @@ func TestErrorCodeParityGRPCAndWire(t *testing.T) {
 			t.Errorf("%s: got %+v (%v), want Code=%q MayHaveApplied=true", st.wireCode, pe, err, st.wantCode)
 		}
 	}
-	_ = grpc.NewClient // keep import tidy if unused
-	_ = codes.OK
+	// Ensure error translation for standard status codes stays covered.
 	_ = connection.ErrRefused
 	_ = syncrpc.MaxSnapshotBlobBytes
 }

@@ -16,133 +16,45 @@ import (
 	"testing"
 	"time"
 
-	"google.golang.org/grpc"
-
 	"github.com/monstercameron/CashFlux/internal/backendrpc"
-	"github.com/monstercameron/CashFlux/internal/backendrpc/grpccodec"
 	"github.com/monstercameron/CashFlux/internal/kernel/connection"
 	"github.com/monstercameron/CashFlux/internal/rpcprotocol"
 )
 
-// The services worker puts the file into the field of the message that is for it, and takes it out
-// again. This does the same.
-var fileField = map[string]string{
-	backendrpc.MethodSyncPutWorkspace: "dataset", backendrpc.MethodSyncGetWorkspace: "dataset",
-	backendrpc.MethodBlobSyncPutSnapshot: "blob", backendrpc.MethodBlobSyncGetSnapshot: "blob",
-}
-
 func (c *caller) InvokeWithBinaryRequest(ctx context.Context, endpoint, token, method string, request, response any, file []byte) error {
-	var in map[string]any
-	raw, err := json.Marshal(request)
-	if err != nil {
+	if err := c.check(endpoint, token, method); err != nil {
 		return err
 	}
-	if err := json.Unmarshal(raw, &in); err != nil {
-		return err
-	}
-	in[fileField[method]] = file
-	return c.Invoke(ctx, endpoint, token, method, in, response)
+	return c.wire.InvokeWithBinaryRequest(ctx, endpoint, token, method, request, response, file)
 }
 
 func (c *caller) InvokeWithBinaryResponse(ctx context.Context, endpoint, token, method string, request, response any) ([]byte, error) {
-	var out map[string]json.RawMessage
-	if err := c.Invoke(ctx, endpoint, token, method, request, &out); err != nil {
+	if err := c.check(endpoint, token, method); err != nil {
 		return nil, err
 	}
-	var file []byte
-	if raw := out[fileField[method]]; raw != nil {
-		if err := json.Unmarshal(raw, &file); err != nil {
-			return nil, err
-		}
-	}
-	delete(out, fileField[method])
-	rest, err := json.Marshal(out)
-	if err != nil {
-		return nil, err
-	}
-	return file, json.Unmarshal(rest, response)
-}
-
-func (c *caller) open(ctx context.Context, endpoint, token, method string, about grpc.StreamDesc, messages ...any) (grpc.ClientStream, error) {
-	ctx, conn, err := c.to(ctx, endpoint, token, method)
-	if err != nil {
-		return nil, err
-	}
-	stream, err := conn.NewStream(ctx, &about, method, grpccodec.CallOptions()...)
-	for _, message := range messages {
-		if err == nil {
-			err = stream.SendMsg(message)
-		}
-	}
-	if err == nil || err == io.EOF {
-		err = stream.CloseSend()
-	}
-	return stream, said(err)
+	return c.wire.InvokeWithBinaryResponse(ctx, endpoint, token, method, request, response)
 }
 
 func (c *caller) UploadBlob(ctx context.Context, endpoint, token, method string, header, response any, file []byte) error {
-	raw, err := json.Marshal(header)
-	if err != nil {
+	if err := c.check(endpoint, token, method); err != nil {
 		return err
 	}
-	var about backendrpc.UploadBlobHeader
-	if err := json.Unmarshal(raw, &about); err != nil {
-		return err
-	}
-	messages := []any{&backendrpc.UploadBlobChunk{Header: &about}}
-	for piece := range bytes.SplitAfterSeq(file, []byte("\n")) {
-		messages = append(messages, &backendrpc.UploadBlobChunk{Data: piece})
-	}
-	stream, err := c.open(ctx, endpoint, token, method, grpc.StreamDesc{ClientStreams: true}, messages...)
-	if err != nil {
-		return err
-	}
-	var out json.RawMessage
-	if err := stream.RecvMsg(&out); err != nil {
-		return said(err)
-	}
-	return json.Unmarshal(out, response)
+	return c.wire.UploadBlob(ctx, endpoint, token, method, header, response, file)
 }
 
 func (c *caller) DownloadBlob(ctx context.Context, endpoint, token, method string, request any) ([]byte, error) {
-	stream, err := c.open(ctx, endpoint, token, method, grpc.StreamDesc{ServerStreams: true}, request)
-	if err != nil {
+	if err := c.check(endpoint, token, method); err != nil {
 		return nil, err
 	}
-	var file []byte
-	for {
-		var piece backendrpc.DownloadBlobChunk
-		if err := stream.RecvMsg(&piece); err == io.EOF {
-			return file, nil
-		} else if err != nil {
-			return nil, said(err)
-		}
-		file = append(file, piece.Data...)
-	}
+	return c.wire.DownloadBlob(ctx, endpoint, token, method, request)
 }
 
 func (c *caller) Stream(ctx context.Context, endpoint, token, method string, request any) (Events, error) {
-	ctx, cancel := context.WithCancel(ctx)
-	stream, err := c.open(ctx, endpoint, token, method, grpc.StreamDesc{ServerStreams: true}, request)
-	if err != nil {
-		cancel()
+	if err := c.check(endpoint, token, method); err != nil {
 		return nil, err
 	}
-	return streaming{stream, cancel}, nil
+	return c.wire.Stream(ctx, endpoint, token, method, request)
 }
-
-type streaming struct {
-	from  grpc.ClientStream
-	close context.CancelFunc
-}
-
-func (s streaming) Next(context.Context) (json.RawMessage, error) {
-	var raw json.RawMessage
-	err := s.from.RecvMsg(&raw)
-	return raw, said(err)
-}
-
-func (s streaming) Close() { s.close() }
 
 func code(err error) string {
 	var said *rpcprotocol.Error
@@ -169,20 +81,32 @@ func TestFilesWithTheRealServer(t *testing.T) {
 	w := newWorld(t)
 	d, calls := w.signedIn()
 	ctx, who := t.Context(), d.Who()
-	dataset := []byte(`{"accounts":[],"note":"three € and a line` + "\\n" + `"}`)
-	var put backendrpc.PutWorkspaceResponse
-	w.calls.stale = 1
-	if err := calls.SendFile(ctx, who, backendrpc.MethodSyncPutWorkspace, backendrpc.PutWorkspaceRequest{Workspace: backendrpc.Workspace{ID: book, Name: "Home"}}, dataset, &put); err != nil {
+	dataset := sealedTestEnvelope(t, []byte(`{"accounts":[],"note":"three € and a line`+"\\n"+`"}`))
+	if err := calls.Invoke(ctx, who, backendrpc.MethodBlobSyncPutWorkspace, backendrpc.PutSealedWorkspaceRequest{
+		ID: book, DeviceID: "a-device", Label: sealedTestEnvelope(t, []byte("Home")),
+	}, nil); err != nil {
 		t.Fatal(err)
 	}
-	var got backendrpc.GetWorkspaceResponse
+	var appended backendrpc.AppendChangesResponse
+	if err := calls.Invoke(ctx, who, backendrpc.MethodBlobSyncAppendChanges, backendrpc.AppendChangesRequest{
+		Workspace: book,
+		Changes:   []backendrpc.BlobChange{{ChangeID: "seed-1", DeviceID: "a-device", Blob: sealedTestEnvelope(t, []byte("seed"))}},
+	}, &appended); err != nil {
+		t.Fatal(err)
+	}
+	var put backendrpc.PutSnapshotResponse
 	w.calls.stale = 1
-	back, err := calls.GetFile(ctx, who, backendrpc.MethodSyncGetWorkspace, backendrpc.GetWorkspaceRequest{ID: book}, &got)
-	if err != nil || !bytes.Equal(back, dataset) || !got.Found || got.Workspace.Name != "Home" {
-		t.Errorf("a workspace: %+v, %q, %v", got, back, err)
+	if err := calls.SendFile(ctx, who, backendrpc.MethodBlobSyncPutSnapshot, backendrpc.PutSnapshotRequest{Workspace: book, CoversSeq: appended.Head}, dataset, &put); err != nil {
+		t.Fatal(err)
+	}
+	var got backendrpc.GetSnapshotResponse
+	w.calls.stale = 1
+	back, err := calls.GetFile(ctx, who, backendrpc.MethodBlobSyncGetSnapshot, backendrpc.GetSnapshotRequest{Workspace: book}, &got)
+	if err != nil || !bytes.Equal(back, dataset) || !got.Found || got.CoversSeq != appended.Head {
+		t.Errorf("a snapshot: %+v, %d bytes, %v", got, len(back), err)
 	}
 
-	picture := bytes.Repeat([]byte("\x00\xff not text\n"), 9000)
+	picture := sealedTestEnvelope(t, bytes.Repeat([]byte("\x00\xff not text\n"), 9000))
 	sum := sha256.Sum256(picture)
 	hash := hex.EncodeToString(sum[:])
 	var stored backendrpc.UploadBlobResponse
@@ -201,17 +125,17 @@ func TestFilesWithTheRealServer(t *testing.T) {
 	if err := calls.SendFile(ctx, who, backendrpc.MethodBlobUploadBlob, header, picture, &stored); code(err) != "NotFound" {
 		t.Errorf("into a workspace that is not there: %v", err)
 	}
-	var list backendrpc.ListWorkspacesResponse
-	if err := calls.Invoke(ctx, who, backendrpc.MethodSyncListWorkspaces, struct{}{}, &list); err != nil || len(list.Workspaces) != 1 {
+	var list backendrpc.ListSealedWorkspacesResponse
+	if err := calls.Invoke(ctx, who, backendrpc.MethodBlobSyncListWorkspaces, backendrpc.ListSealedWorkspacesRequest{}, &list); err != nil || len(list.Workspaces) != 1 {
 		t.Errorf("a call: %+v, %v", list, err)
 	}
 
 	w.calls.stale = 2
-	if err := calls.Invoke(ctx, who, backendrpc.MethodSyncListWorkspaces, struct{}{}, &list); code(err) != "Unauthenticated" {
+	if err := calls.Invoke(ctx, who, backendrpc.MethodBlobSyncListWorkspaces, backendrpc.ListSealedWorkspacesRequest{}, &list); code(err) != "Unauthenticated" {
 		t.Errorf("refused twice: %v", err)
 	}
 	w.calls.stale = 0
-	if err := calls.Invoke(ctx, connection.Who{Server: "s", Account: "a", SignIn: "x"}, backendrpc.MethodSyncListWorkspaces, struct{}{}, &list); !errors.Is(err, connection.ErrChanged) {
+	if err := calls.Invoke(ctx, connection.Who{Server: "s", Account: "a", SignIn: "x"}, backendrpc.MethodBlobSyncListWorkspaces, backendrpc.ListSealedWorkspacesRequest{}, &list); !errors.Is(err, connection.ErrChanged) {
 		t.Errorf("as somebody else: %v", err)
 	}
 }
@@ -223,11 +147,16 @@ func TestAStreamWithTheRealServer(t *testing.T) {
 	d.link.patience = 50 * time.Millisecond
 	ctx, who := t.Context(), d.Who()
 	w.calls.stale = 1
-	stream, err := calls.Open(ctx, who, backendrpc.MethodSyncWatchWorkspaces, backendrpc.WatchWorkspacesRequest{})
+	stream, err := calls.Open(ctx, who, backendrpc.MethodBlobSyncWatch, backendrpc.WatchRequest{Workspace: book})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := calls.SendFile(ctx, who, backendrpc.MethodSyncPutWorkspace, backendrpc.PutWorkspaceRequest{Workspace: backendrpc.Workspace{ID: book, Name: "Home"}}, []byte("{}"), nil); err != nil {
+	// Give the server a moment to register the watch stream before appending.
+	time.Sleep(30 * time.Millisecond)
+	if err := calls.Invoke(ctx, who, backendrpc.MethodBlobSyncAppendChanges, backendrpc.AppendChangesRequest{
+		Workspace: book,
+		Changes:   []backendrpc.BlobChange{{ChangeID: "ev-1", DeviceID: "a-device", Blob: sealedTestEnvelope(t, []byte("{}"))}},
+	}, nil); err != nil {
 		t.Fatal(err)
 	}
 	for {
@@ -239,17 +168,20 @@ func TestAStreamWithTheRealServer(t *testing.T) {
 			break
 		}
 	}
-	quiet, err := calls.Open(ctx, who, backendrpc.MethodBlobSyncWatch, backendrpc.WatchRequest{Workspace: book})
+	quiet, err := calls.Open(ctx, who, backendrpc.MethodBlobSyncWatch, backendrpc.WatchRequest{Workspace: book + "-quiet"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	stopped, stop := context.WithCancel(ctx)
-	mine, err := calls.Open(stopped, who, backendrpc.MethodBlobSyncWatch, backendrpc.WatchRequest{Workspace: book})
+	mine, err := calls.Open(stopped, who, backendrpc.MethodBlobSyncWatch, backendrpc.WatchRequest{Workspace: book + "-stopped"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	stop()
-	if err := mine.Next(nil); !errors.Is(err, context.Canceled) {
+	for err = nil; err == nil; {
+		err = mine.Next(nil)
+	}
+	if !errors.Is(err, context.Canceled) {
 		t.Errorf("that nobody wants any more: %v", err)
 	}
 	if _, err := calls.Open(ctx, who, backendrpc.MethodBlobSyncWatch, backendrpc.WatchRequest{}); code(err) != "InvalidArgument" {

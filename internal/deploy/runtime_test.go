@@ -655,7 +655,7 @@ func TestBackendDependencySetDocumentsOAuthChoice(t *testing.T) {
 	}
 	mod := string(goMod)
 	for _, want := range []string{
-		"github.com/monstercameron/GoGRPCBridge",
+		"github.com/monstercameron/GoWebFrameWire",
 		"github.com/ncruces/go-sqlite3",
 		"google.golang.org/grpc",
 		"google.golang.org/protobuf",

@@ -199,9 +199,8 @@ func testSampleJoinsExistingHousehold(t *testing.T, useWire bool) {
 
 	// Spy on everything Device B sends to the server.
 	spy := &spyCaller{next: srv.calls}
-	srvB := &realSyncServer{t: t, store: srv.store, secure: srv.secure, plain: srv.plain, calls: &realGRPCaller{
+	srvB := &realSyncServer{t: t, store: srv.store, secure: srv.secure, calls: &realGRPCaller{
 		endpoint: srv.calls.endpoint,
-		dial:     srv.calls.dial,
 		failBlob: &srv.failBlob,
 		wire:     spy,
 	}}

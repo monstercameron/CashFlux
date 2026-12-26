@@ -6,7 +6,6 @@ package serverlink
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -20,15 +19,10 @@ import (
 	"testing"
 	"time"
 
-	"google.golang.org/grpc"
-	"google.golang.org/grpc/status"
-
-	"github.com/monstercameron/CashFlux/internal/backendrpc/grpccodec"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/connection"
 	"github.com/monstercameron/CashFlux/internal/rpcprotocol"
 	"github.com/monstercameron/CashFlux/internal/server"
-	"github.com/monstercameron/CashFlux/internal/syncbridge"
 )
 
 const (
@@ -63,35 +57,40 @@ func newWorldWith(t *testing.T, config func(address string) server.Config) *worl
 	secure := httptest.NewUnstartedServer(nil)
 	c := config("https://" + secure.Listener.Addr().String())
 	c.DataDir = t.TempDir()
-	secure.Config.Handler = server.NewMux(c, store)
+	frame, handler, err := server.NewServer(c, store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		_ = frame.Shutdown(ctx)
+	})
+	secure.Config.Handler = handler
 	secure.StartTLS()
-	c.AppOrigin = "*" // the calls do not come from a browser here, which would say where the app is from
-	plain := httptest.NewServer(server.NewMux(c, store))
 	t.Cleanup(secure.Close)
-	t.Cleanup(plain.Close)
-	calls := &caller{t: t, endpoint: secure.URL, dial: plain.URL}
-	t.Cleanup(calls.close)
+	calls := &caller{
+		t:        t,
+		endpoint: secure.URL,
+		wire: Wire(
+			WithTransport(secure.Client().Transport),
+			WithDeviceID(func() string { return "a-device" }),
+		),
+	}
 	return &world{t: t, address: secure.URL, trusts: secure.Client().Transport, calls: calls}
 }
 
-// caller does what the services worker does.
+// caller wraps Wire with test fault injection (stale credential simulation).
 type caller struct {
-	t              *testing.T
-	endpoint, dial string
-	mu             sync.Mutex
-	conn           *grpc.ClientConn
+	t        *testing.T
+	endpoint string
+	wire     Caller
+	mu       sync.Mutex
 	// stale is how many of the next calls the server refuses as if the credential had run out.
 	stale int
 }
 
-func (c *caller) close() {
-	if c.conn != nil {
-		_ = c.conn.Close()
-	}
-}
-
-// to returns the connection to the server, and ctx with the credential.
-func (c *caller) to(ctx context.Context, endpoint, token, method string) (context.Context, *grpc.ClientConn, error) {
+func (c *caller) check(endpoint, token, method string) error {
 	if endpoint != c.endpoint || token == "" {
 		c.t.Errorf("%s goes to %q with a credential of %d characters", method, endpoint, len(token))
 	}
@@ -99,39 +98,16 @@ func (c *caller) to(ctx context.Context, endpoint, token, method string) (contex
 	defer c.mu.Unlock()
 	if c.stale > 0 && !strings.Contains(method, "AuthService") {
 		c.stale--
-		return nil, nil, &rpcprotocol.Error{Code: "Unauthenticated", Message: "too old"}
+		return &rpcprotocol.Error{Code: "Unauthenticated", Message: "too old"}
 	}
-	if c.conn == nil {
-		conn, err := syncbridge.DialEndpoint(context.Background(), c.dial)
-		if err != nil {
-			return nil, nil, err
-		}
-		c.conn = conn
-	}
-	return syncbridge.WithDeviceID(syncbridge.WithBearerToken(ctx, token), "a-device"), c.conn, nil
-}
-
-func said(err error) error {
-	if err == nil || err == io.EOF {
-		return err
-	}
-	return &rpcprotocol.Error{Code: status.Code(err).String(), Message: status.Convert(err).Message()}
+	return nil
 }
 
 func (c *caller) Invoke(ctx context.Context, endpoint, token, method string, request, response any) error {
-	ctx, conn, err := c.to(ctx, endpoint, token, method)
-	if err != nil {
+	if err := c.check(endpoint, token, method); err != nil {
 		return err
 	}
-	in, err := json.Marshal(request)
-	if err != nil {
-		return err
-	}
-	var out json.RawMessage
-	if err := conn.Invoke(ctx, method, json.RawMessage(in), &out, grpccodec.CallOptions()...); err != nil {
-		return said(err)
-	}
-	return json.Unmarshal(out, response)
+	return c.wire.Invoke(ctx, endpoint, token, method, request, response)
 }
 
 // device is one browser with one tab.

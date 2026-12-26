@@ -99,18 +99,16 @@ func newRollbackRealServer(t *testing.T, useWire bool) *rollbackRealServer {
 		dbPath:     dbPath,
 		backupPath: backupPath,
 		cfg:        cfg,
-		wire:       useWire,
+		wire:       true,
 		store:      st,
 	}
 	h := &swapHTTPHandler{h: rs.buildHandlerLocked(st)}
 	secure := httptest.NewUnstartedServer(h)
 	secure.StartTLS()
-	plain := httptest.NewServer(h)
 	rs.handler = h
-	rs.r2 = &r2Server{store: st, secure: secure, plain: plain, wire: useWire}
+	rs.r2 = &r2Server{store: st, secure: secure, wire: true}
 	t.Cleanup(func() {
 		secure.Close()
-		plain.Close()
 		rs.mu.Lock()
 		if rs.frame != nil {
 			ctx, cancel := context.WithTimeout(context.Background(), time.Second)

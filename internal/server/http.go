@@ -355,7 +355,6 @@ func newMuxWithServices(cfg Config, store *Store, svc serverServices, wireServer
 	mux.Handle("POST /v1/auth/refresh/logout", authLimiter(handleOAuthLogout(cfg, store)))
 	mux.HandleFunc("OPTIONS /v1/auth/logout-all", handleCORSPreflight(cfg))
 	mux.Handle("POST /v1/auth/logout-all", authLimiter(handleOAuthLogoutAll(cfg, store)))
-	mux.Handle("/grpc", newGRPCBridgeHandlerWithServices(cfg, store, svc))
 	if wireServer != nil {
 		mux.Handle("/_fw/rpc/", combinedRPCHandler(cfg, wireServer, mounts, svc.rawAuth, news, watchPing, times))
 	}

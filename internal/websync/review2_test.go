@@ -6,7 +6,6 @@ package websync_test
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
 	"maps"
@@ -23,12 +22,8 @@ import (
 	"testing"
 	"time"
 
-	"google.golang.org/grpc"
-	"google.golang.org/grpc/status"
-
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/backendrpc"
-	"github.com/monstercameron/CashFlux/internal/backendrpc/grpccodec"
 	"github.com/monstercameron/CashFlux/internal/device"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/keep"
@@ -39,7 +34,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/rpcprotocol"
 	"github.com/monstercameron/CashFlux/internal/server"
 	"github.com/monstercameron/CashFlux/internal/serverlink"
-	"github.com/monstercameron/CashFlux/internal/syncbridge"
 	"github.com/monstercameron/CashFlux/internal/websync"
 )
 
@@ -69,16 +63,15 @@ func r2WithTimeout(t *testing.T, limit time.Duration, fn func(ctx context.Contex
 type r2Server struct {
 	store  *server.Store
 	secure *httptest.Server
-	plain  *httptest.Server
 	wire   bool
 }
 
 func newR2Server(t *testing.T) *r2Server {
 	t.Helper()
-	return newR2ServerWay(t, false)
+	return newR2ServerWay(t, true)
 }
 
-func newR2ServerWay(t *testing.T, useWire bool) *r2Server {
+func newR2ServerWay(t *testing.T, _ bool) *r2Server {
 	t.Helper()
 	st, err := server.OpenStore(filepath.Join(t.TempDir(), "r2-server.db"))
 	if err != nil {
@@ -94,63 +87,40 @@ func newR2ServerWay(t *testing.T, useWire bool) *r2Server {
 		AppOrigin:        "*",
 		DataDir:          t.TempDir(),
 	}
-	if useWire {
-		frame, handler, err := server.NewServer(cfg, st)
-		if err != nil {
-			t.Fatalf("server.NewServer: %v", err)
-		}
-		t.Cleanup(func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-			defer cancel()
-			_ = frame.Shutdown(ctx)
-		})
-		secure := httptest.NewTLSServer(handler)
-		t.Cleanup(secure.Close)
-		return &r2Server{store: st, secure: secure, wire: true}
+	frame, handler, err := server.NewServer(cfg, st)
+	if err != nil {
+		t.Fatalf("server.NewServer: %v", err)
 	}
-	secure := httptest.NewUnstartedServer(server.NewMux(cfg, st))
-	secure.StartTLS()
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		_ = frame.Shutdown(ctx)
+	})
+	secure := httptest.NewTLSServer(handler)
 	t.Cleanup(secure.Close)
-
-	plain := httptest.NewServer(server.NewMux(cfg, st))
-	t.Cleanup(plain.Close)
-
-	return &r2Server{store: st, secure: secure, plain: plain}
+	return &r2Server{store: st, secure: secure, wire: true}
 }
 
 type r2Caller struct {
-	dial       string
 	devID      string
 	wire       serverlink.Caller
 	mu         sync.Mutex
-	conn       *grpc.ClientConn
 	calls      []string
 	beforeCall func(ctx context.Context, method string) error
 }
 
 func newR2Caller(t *testing.T, srv *r2Server, devID string) *r2Caller {
 	t.Helper()
-	c := &r2Caller{devID: devID}
-	if srv.wire {
-		c.wire = serverlink.Wire(serverlink.WithTransport(originRT{
+	return &r2Caller{
+		devID: devID,
+		wire: serverlink.Wire(serverlink.WithTransport(originRT{
 			page: "https://app.example",
 			next: srv.secure.Client().Transport,
-		}), serverlink.WithDeviceID(func() string { return devID })) // as the app does
-	} else {
-		c.dial = srv.plain.URL
+		}), serverlink.WithDeviceID(func() string { return devID })), // as the app does
 	}
-	t.Cleanup(c.close)
-	return c
 }
 
-func (c *r2Caller) close() {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.conn != nil {
-		_ = c.conn.Close()
-		c.conn = nil
-	}
-}
+func (*r2Caller) close() {}
 
 func (c *r2Caller) setHook(fn func(ctx context.Context, method string) error) {
 	c.mu.Lock()
@@ -181,152 +151,33 @@ func (c *r2Caller) Invoke(ctx context.Context, endpoint, token, method string, r
 			return err
 		}
 	}
-	if c.wire != nil {
-		return c.wire.Invoke(ctx, endpoint, token, method, request, response)
-	}
-
-	if method == backendrpc.MethodBlobSyncListWorkspaces {
-		var v1 backendrpc.ListWorkspacesResponse
-		if err := c.Invoke(ctx, "", token, backendrpc.MethodSyncListWorkspaces, backendrpc.ListWorkspacesRequest{}, &v1); err != nil {
-			return err
-		}
-		out := make([]backendrpc.SealedWorkspace, 0, len(v1.Workspaces))
-		for _, ws := range v1.Workspaces {
-			out = append(out, backendrpc.SealedWorkspace{ID: ws.ID, Deleted: ws.Deleted, Version: ws.Version, UpdatedAt: ws.UpdatedAt, DeviceID: ws.DeviceID, OldName: ws.Name})
-		}
-		if response != nil {
-			raw, _ := json.Marshal(backendrpc.ListSealedWorkspacesResponse{Workspaces: out})
-			return json.Unmarshal(raw, response)
-		}
-		return nil
-	}
-	if method == backendrpc.MethodBlobSyncPutWorkspace {
-		rawIn, _ := json.Marshal(request)
-		var req backendrpc.PutSealedWorkspaceRequest
-		if err := json.Unmarshal(rawIn, &req); err != nil {
-			return err
-		}
-		var v1Resp backendrpc.PutWorkspaceResponse
-		err := c.Invoke(ctx, "", token, backendrpc.MethodSyncPutWorkspace, backendrpc.PutWorkspaceRequest{
-			Workspace:      backendrpc.Workspace{ID: req.ID, Name: "Household", DeviceID: req.DeviceID},
-			BaseVersion:    0,
-			BaseVersionSet: true,
-		}, &v1Resp)
-		if err != nil {
-			return err
-		}
-		if response != nil {
-			raw, _ := json.Marshal(backendrpc.PutSealedWorkspaceResponse{
-				Accepted:  v1Resp.Accepted,
-				Workspace: backendrpc.SealedWorkspace{ID: req.ID, Version: v1Resp.Version, UpdatedAt: v1Resp.UpdatedAt, DeviceID: req.DeviceID, Label: req.Label},
-			})
-			return json.Unmarshal(raw, response)
-		}
-		return nil
-	}
-
-	c.mu.Lock()
-	if c.conn == nil {
-		conn, err := syncbridge.DialEndpoint(context.Background(), c.dial)
-		if err != nil {
-			c.mu.Unlock()
-			return err
-		}
-		c.conn = conn
-	}
-	conn := c.conn
-	c.mu.Unlock()
-
-	callCtx := syncbridge.WithDeviceID(syncbridge.WithBearerToken(ctx, token), c.devID)
-	in, err := json.Marshal(request)
-	if err != nil {
-		return err
-	}
-	var out json.RawMessage
-	if err := conn.Invoke(callCtx, method, json.RawMessage(in), &out, grpccodec.CallOptions()...); err != nil {
-		if err == io.EOF {
-			return err
-		}
-		return &rpcprotocol.Error{Code: status.Code(err).String(), Message: status.Convert(err).Message()}
-	}
-	if response == nil {
-		return nil
-	}
-	return json.Unmarshal(out, response)
-}
-
-var r2FileField = map[string]string{
-	backendrpc.MethodSyncPutWorkspace:    "dataset",
-	backendrpc.MethodSyncGetWorkspace:    "dataset",
-	backendrpc.MethodBlobSyncPutSnapshot: "blob",
-	backendrpc.MethodBlobSyncGetSnapshot: "blob",
+	return c.wire.Invoke(ctx, endpoint, token, method, request, response)
 }
 
 func (c *r2Caller) InvokeWithBinaryRequest(ctx context.Context, endpoint, token, method string, request, response any, file []byte) error {
-	if c.wire != nil {
-		c.mu.Lock()
-		c.calls = append(c.calls, method)
-		hook := c.beforeCall
-		c.mu.Unlock()
-		if hook != nil {
-			if err := hook(ctx, method); err != nil {
-				return err
-			}
+	c.mu.Lock()
+	c.calls = append(c.calls, method)
+	hook := c.beforeCall
+	c.mu.Unlock()
+	if hook != nil {
+		if err := hook(ctx, method); err != nil {
+			return err
 		}
-		return c.wire.InvokeWithBinaryRequest(ctx, endpoint, token, method, request, response, file)
 	}
-	var in map[string]any
-	raw, err := json.Marshal(request)
-	if err != nil {
-		return err
-	}
-	if err := json.Unmarshal(raw, &in); err != nil {
-		return err
-	}
-	if in == nil {
-		in = map[string]any{}
-	}
-	if field := r2FileField[method]; field != "" {
-		in[field] = file
-	}
-	return c.Invoke(ctx, endpoint, token, method, in, response)
+	return c.wire.InvokeWithBinaryRequest(ctx, endpoint, token, method, request, response, file)
 }
 
 func (c *r2Caller) InvokeWithBinaryResponse(ctx context.Context, endpoint, token, method string, request, response any) ([]byte, error) {
-	if c.wire != nil {
-		c.mu.Lock()
-		c.calls = append(c.calls, method)
-		hook := c.beforeCall
-		c.mu.Unlock()
-		if hook != nil {
-			if err := hook(ctx, method); err != nil {
-				return nil, err
-			}
+	c.mu.Lock()
+	c.calls = append(c.calls, method)
+	hook := c.beforeCall
+	c.mu.Unlock()
+	if hook != nil {
+		if err := hook(ctx, method); err != nil {
+			return nil, err
 		}
-		return c.wire.InvokeWithBinaryResponse(ctx, endpoint, token, method, request, response)
 	}
-	var out map[string]json.RawMessage
-	if err := c.Invoke(ctx, endpoint, token, method, request, &out); err != nil {
-		return nil, err
-	}
-	var file []byte
-	field := r2FileField[method]
-	if field != "" {
-		if raw := out[field]; raw != nil {
-			if err := json.Unmarshal(raw, &file); err != nil {
-				return nil, err
-			}
-		}
-		delete(out, field)
-	}
-	if response == nil {
-		return file, nil
-	}
-	rest, err := json.Marshal(out)
-	if err != nil {
-		return nil, err
-	}
-	return file, json.Unmarshal(rest, response)
+	return c.wire.InvokeWithBinaryResponse(ctx, endpoint, token, method, request, response)
 }
 
 func (*r2Caller) UploadBlob(context.Context, string, string, string, any, any, []byte) error {

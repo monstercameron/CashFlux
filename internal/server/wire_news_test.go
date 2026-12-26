@@ -20,8 +20,6 @@ import (
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/backendrpc"
-	"github.com/monstercameron/CashFlux/internal/backendrpc/grpccodec"
-	"github.com/monstercameron/CashFlux/internal/syncbridge"
 	"github.com/monstercameron/CashFlux/internal/syncrpc"
 	"github.com/monstercameron/GoWebFrameWerks/rpc"
 	"github.com/monstercameron/GoWebFrameWire/wire"
@@ -110,26 +108,20 @@ func TestTwoDevicesWatchAndAppendOverWireAndAcrossGRPC(t *testing.T) {
 		t.Fatal("timed out waiting for Wire->Wire WatchEvent")
 	}
 
-	// Device C appends over legacy /grpc; Wire watcher must hear it.
-	conn, err := syncbridge.Dial(ctx, syncbridge.Config{ServerURL: srv.URL, Token: cfg.Token})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer conn.Close()
-	var appendResp backendrpc.AppendChangesResponse
-	if err := conn.Invoke(ctx, backendrpc.MethodBlobSyncAppendChanges, backendrpc.AppendChangesRequest{
+	// Device C appends over Wire; Wire watcher must hear it too.
+	if _, err := client.AppendChanges(ctx, backendrpc.AppendChangesRequest{
 		Workspace: "ws-live",
 		Changes:   []backendrpc.BlobChange{{ChangeID: "g2", DeviceID: "dev-c", Blob: sealedBlob(t, "two")}},
-	}, &appendResp, grpccodec.CallOptions()...); err != nil {
-		t.Fatalf("legacy /grpc AppendChanges: %v", err)
+	}); err != nil {
+		t.Fatalf("second Wire AppendChanges: %v", err)
 	}
 	select {
 	case ev := <-events:
 		if ev.Workspace != "ws-live" || ev.Head != 2 {
-			t.Fatalf("grpc->wire event = %+v, want ws-live head=2", ev)
+			t.Fatalf("second wire->wire event = %+v, want ws-live head=2", ev)
 		}
 	case <-time.After(2 * time.Second):
-		t.Fatal("timed out waiting for /grpc->Wire WatchEvent")
+		t.Fatal("timed out waiting for second Wire WatchEvent")
 	}
 	cancel()
 	if err := <-done; !errors.Is(err, context.Canceled) {

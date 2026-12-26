@@ -7,7 +7,6 @@ package adminclient_test
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -22,20 +21,14 @@ import (
 	"testing"
 	"time"
 
-	"google.golang.org/grpc"
-	"google.golang.org/grpc/status"
-
 	"github.com/monstercameron/CashFlux/internal/adminclient"
 	"github.com/monstercameron/CashFlux/internal/appstate"
-	"github.com/monstercameron/CashFlux/internal/backendrpc/grpccodec"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/admin"
 	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
 	"github.com/monstercameron/CashFlux/internal/kernel/connection"
-	"github.com/monstercameron/CashFlux/internal/rpcprotocol"
 	"github.com/monstercameron/CashFlux/internal/server"
 	"github.com/monstercameron/CashFlux/internal/serverlink"
-	"github.com/monstercameron/CashFlux/internal/syncbridge"
 )
 
 const (
@@ -64,7 +57,6 @@ type realWorld struct {
 	t          *testing.T
 	store      *server.Store
 	secure     *httptest.Server
-	plain      *httptest.Server
 	calls      *testCaller
 	hits       atomic.Int64
 	injectCode atomic.Int32
@@ -90,7 +82,15 @@ func newRealWorld(t *testing.T) *realWorld {
 		AppOrigin:        "*",
 		DataDir:          t.TempDir(),
 	}
-	mux := server.NewMux(cfg, store)
+	frame, mux, err := server.NewServer(cfg, store)
+	if err != nil {
+		t.Fatalf("server.NewServer: %v", err)
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		_ = frame.Shutdown(ctx)
+	})
 	secure.Config.Handler = http.HandlerFunc(func(rw http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/v1/admin/") {
 			w.hits.Add(1)
@@ -107,14 +107,15 @@ func newRealWorld(t *testing.T) *realWorld {
 	secure.StartTLS()
 	t.Cleanup(secure.Close)
 
-	plain := httptest.NewServer(server.NewMux(cfg, store))
-	t.Cleanup(plain.Close)
-
-	calls := &testCaller{endpoint: secure.URL, dial: plain.URL}
-	t.Cleanup(calls.close)
+	calls := &testCaller{
+		endpoint: secure.URL,
+		wire: serverlink.Wire(
+			serverlink.WithTransport(secure.Client().Transport),
+			serverlink.WithDeviceID(func() string { return "admin-test-device" }),
+		),
+	}
 
 	w.secure = secure
-	w.plain = plain
 	w.calls = calls
 	return w
 }
@@ -255,48 +256,15 @@ func (o originTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 }
 
 type testCaller struct {
-	endpoint, dial string
-	mu             sync.Mutex
-	conn           *grpc.ClientConn
-}
-
-func (c *testCaller) close() {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.conn != nil {
-		_ = c.conn.Close()
-	}
+	endpoint string
+	wire     serverlink.Caller
 }
 
 func (c *testCaller) Invoke(ctx context.Context, endpoint, token, method string, request, response any) error {
 	if endpoint != c.endpoint {
 		return errors.New("unexpected endpoint")
 	}
-	c.mu.Lock()
-	if c.conn == nil {
-		conn, err := syncbridge.DialEndpoint(context.Background(), c.dial)
-		if err != nil {
-			c.mu.Unlock()
-			return err
-		}
-		c.conn = conn
-	}
-	conn := c.conn
-	c.mu.Unlock()
-
-	callCtx := syncbridge.WithDeviceID(ctx, "admin-test-device")
-	if token != "" {
-		callCtx = syncbridge.WithBearerToken(callCtx, token)
-	}
-	in, err := json.Marshal(request)
-	if err != nil {
-		return err
-	}
-	var out json.RawMessage
-	if err := conn.Invoke(callCtx, method, json.RawMessage(in), &out, grpccodec.CallOptions()...); err != nil {
-		return &rpcprotocol.Error{Code: status.Code(err).String(), Message: status.Convert(err).Message()}
-	}
-	return json.Unmarshal(out, response)
+	return c.wire.Invoke(ctx, endpoint, token, method, request, response)
 }
 
 func (c *testCaller) InvokeWithBinaryRequest(context.Context, string, string, string, any, any, []byte) error {

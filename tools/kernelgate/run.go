@@ -118,7 +118,7 @@ func checkVet(bool) (string, []string) {
 }
 
 // browserUsers are the packages outside the new app that are built for the browser.
-var browserUsers = []string{".", "./cmd/cashflux-web", "./internal/ai", "./internal/app", "./internal/screens", "./internal/uistate"}
+var browserUsers = []string{"./cmd/cashflux-web", "./internal/ai"}
 
 // altered matches a line of git diff -U0 that takes away or changes something other packages may use.
 var altered = regexp.MustCompile(`(?m)^-(func |type |var |const |\t[A-Z]\w*[ (])`)

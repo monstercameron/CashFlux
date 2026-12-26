@@ -182,9 +182,6 @@ func TestTheServersOwnOriginHasItsScheme(t *testing.T) {
 			if test.forwarded != "" {
 				req.Header.Set("X-Forwarded-Proto", test.forwarded)
 			}
-			if got := grpcBridgeOriginAllowed(req, cfg); got != test.want {
-				t.Errorf("the tunnel: %v, want %v", got, test.want)
-			}
 			if got := writeCORS(httptest.NewRecorder(), req, cfg); got != test.want {
 				t.Errorf("the routes: %v, want %v", got, test.want)
 			}

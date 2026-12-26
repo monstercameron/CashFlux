@@ -16,8 +16,6 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/authrpc"
 	"github.com/monstercameron/CashFlux/internal/backendrpc"
-	"github.com/monstercameron/CashFlux/internal/backendrpc/grpccodec"
-	"github.com/monstercameron/CashFlux/internal/syncbridge"
 )
 
 func newAuthWireTestServer(t *testing.T, cfg Config, times timing) (*Frame, *httptest.Server, *Store, string) {
@@ -353,24 +351,16 @@ func TestAuthWireFullDeviceLifecycleAndRevokeSemantics(t *testing.T) {
 	}
 }
 
-func TestAuthWireCrossTransportPairingAndSharedLimits(t *testing.T) {
+func TestAuthWirePairingAndRateLimits(t *testing.T) {
 	cfg := Config{RegistrationOpen: true, AppOrigin: "*"}
 	_, srv, st, _ := newAuthWireTestServer(t, cfg, timing{})
 	ctx := context.Background()
 	wireClient := authrpc.NewClient(srv.URL, nil)
 
-	conn, err := syncbridge.Dial(ctx, syncbridge.Config{ServerURL: srv.URL, Token: "unauth-placeholder"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer conn.Close()
-
-	// Pairing code created for an account registered over /grpc is redeemed over Wire.
-	var regResp backendrpc.TokenPairResponse
-	if err := conn.Invoke(ctx, backendrpc.MethodAuthRegister, backendrpc.RegisterRequest{
-		Username: "cross-u", Password: "correct-horse-battery", DeviceLabel: "grpc-dev",
-	}, &regResp, grpccodec.CallOptions()...); err != nil {
-		t.Fatalf("/grpc Register: %v", err)
+	if _, err := wireClient.Register(ctx, backendrpc.RegisterRequest{
+		Username: "cross-u", Password: "correct-horse-battery", DeviceLabel: "dev-1",
+	}); err != nil {
+		t.Fatalf("Wire Register: %v", err)
 	}
 	code, _, err := st.MintPairingCode(localUserID("cross-u"), time.Now().UTC())
 	if err != nil {
@@ -379,17 +369,10 @@ func TestAuthWireCrossTransportPairingAndSharedLimits(t *testing.T) {
 	if pair, err := wireClient.RedeemPairingCode(ctx, backendrpc.RedeemPairingCodeRequest{
 		PairingCode: code, DeviceLabel: "wire-dev",
 	}); err != nil || pair.AccessToken == "" {
-		t.Fatalf("Wire RedeemPairingCode of /grpc account = (%+v, %v)", pair, err)
+		t.Fatalf("Wire RedeemPairingCode = (%+v, %v)", pair, err)
 	}
 
-	// Cross-transport: pairing code attempts are counted together across /grpc and Wire.
-	for range 5 {
-		var tmp backendrpc.TokenPairResponse
-		_ = conn.Invoke(ctx, backendrpc.MethodAuthRedeemPairingCode, backendrpc.RedeemPairingCodeRequest{
-			PairingCode: "000000", DeviceLabel: "shared-label",
-		}, &tmp, grpccodec.CallOptions()...)
-	}
-	for range 5 {
+	for range 10 {
 		_, _ = wireClient.RedeemPairingCode(ctx, backendrpc.RedeemPairingCodeRequest{
 			PairingCode: "000000", DeviceLabel: "shared-label",
 		})
@@ -399,21 +382,8 @@ func TestAuthWireCrossTransportPairingAndSharedLimits(t *testing.T) {
 	}); !errors.Is(err, authrpc.ErrRateLimited) {
 		t.Fatalf("11th pairing redeem over Wire err = %v, want ErrRateLimited", err)
 	}
-	var tmpPair backendrpc.TokenPairResponse
-	if err := conn.Invoke(ctx, backendrpc.MethodAuthRedeemPairingCode, backendrpc.RedeemPairingCodeRequest{
-		PairingCode: "000000", DeviceLabel: "shared-label",
-	}, &tmpPair, grpccodec.CallOptions()...); err == nil || !strings.Contains(err.Error(), "too many pairing attempts") {
-		t.Fatalf("12th pairing redeem over /grpc err = %v, want rate limit", err)
-	}
 
-	// Shared Register limiter (short passwords skip bcrypt, still count against limiter).
-	for range 3 {
-		var tmp backendrpc.TokenPairResponse
-		_ = conn.Invoke(ctx, backendrpc.MethodAuthRegister, backendrpc.RegisterRequest{
-			Username: "reg-lim", Password: "x", DeviceLabel: "shared-reg-dev",
-		}, &tmp, grpccodec.CallOptions()...)
-	}
-	for range 2 {
+	for range 5 {
 		_, _ = wireClient.Register(ctx, backendrpc.RegisterRequest{
 			Username: "reg-lim", Password: "x", DeviceLabel: "shared-reg-dev",
 		})
@@ -424,14 +394,7 @@ func TestAuthWireCrossTransportPairingAndSharedLimits(t *testing.T) {
 		t.Fatalf("6th Register over Wire err = %v, want ErrRateLimited", err)
 	}
 
-	// Shared ResetPassword limiter (unknown username hits dummy bcrypt only for first 5, wait: count 3+2).
-	for range 3 {
-		var tmp backendrpc.TokenPairResponse
-		_ = conn.Invoke(ctx, backendrpc.MethodAuthResetPassword, backendrpc.ResetPasswordRequest{
-			Username: "rst-lim", RecoveryCode: "WRONG", NewPassword: "new-password-123",
-		}, &tmp, grpccodec.CallOptions()...)
-	}
-	for range 2 {
+	for range 5 {
 		_, _ = wireClient.ResetPassword(ctx, backendrpc.ResetPasswordRequest{
 			Username: "rst-lim", RecoveryCode: "WRONG", NewPassword: "new-password-123",
 		})
@@ -442,14 +405,7 @@ func TestAuthWireCrossTransportPairingAndSharedLimits(t *testing.T) {
 		t.Fatalf("6th ResetPassword over Wire err = %v, want ErrRateLimited", err)
 	}
 
-	// Shared login attempt limiter: 5 over /grpc + 5 over Wire = 10 allowed, 11th refused on both.
-	for range 5 {
-		var tmp backendrpc.TokenPairResponse
-		_ = conn.Invoke(ctx, backendrpc.MethodAuthLogin, backendrpc.LoginRequest{
-			Username: "limit-target", Password: "wrong-password",
-		}, &tmp, grpccodec.CallOptions()...)
-	}
-	for range 5 {
+	for range 10 {
 		_, _ = wireClient.Login(ctx, backendrpc.LoginRequest{
 			Username: "limit-target", Password: "wrong-password",
 		})
@@ -458,11 +414,5 @@ func TestAuthWireCrossTransportPairingAndSharedLimits(t *testing.T) {
 		Username: "limit-target", Password: "wrong-password",
 	}); !errors.Is(err, authrpc.ErrRateLimited) {
 		t.Fatalf("11th login over Wire err = %v, want ErrRateLimited", err)
-	}
-	var tmp backendrpc.TokenPairResponse
-	if err := conn.Invoke(ctx, backendrpc.MethodAuthLogin, backendrpc.LoginRequest{
-		Username: "limit-target", Password: "wrong-password",
-	}, &tmp, grpccodec.CallOptions()...); err == nil || !strings.Contains(err.Error(), "too many login attempts") {
-		t.Fatalf("12th login over /grpc err = %v, want rate limit", err)
 	}
 }

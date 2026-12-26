@@ -20,10 +20,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/authrpc"
 	"github.com/monstercameron/CashFlux/internal/backendrpc"
-	"github.com/monstercameron/CashFlux/internal/backendrpc/grpccodec"
 	"github.com/monstercameron/CashFlux/internal/cryptobox"
-	"github.com/monstercameron/CashFlux/internal/syncbridge"
-	"google.golang.org/grpc"
 )
 
 func sha256Hex(data []byte) string {
@@ -115,34 +112,6 @@ func TestBlobWireSealedRoundTripBetweenTwoDevicesAndBlindAtRest(t *testing.T) {
 	})
 	if !cryptobox.IsSealed(enc) {
 		t.Fatal("encrypted attachment is not a sealed cryptobox envelope")
-	}
-
-	// Cross-transport: download over /grpc retrieves what was uploaded over Wire.
-	conn, err := syncbridge.Dial(ctx, syncbridge.Config{ServerURL: srv.URL, Token: devB.AccessToken})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer conn.Close()
-	stream, err := conn.NewStream(ctx, &grpc.StreamDesc{StreamName: "DownloadBlob", ServerStreams: true}, backendrpc.MethodBlobDownloadBlob, grpccodec.CallOptions()...)
-	if err != nil {
-		t.Fatalf("/grpc NewStream DownloadBlob: %v", err)
-	}
-	if err := stream.SendMsg(backendrpc.DownloadBlobRequest{WorkspaceID: "ws-att", Hash: hash}); err != nil {
-		t.Fatalf("/grpc SendMsg DownloadBlob: %v", err)
-	}
-	if err := stream.CloseSend(); err != nil {
-		t.Fatalf("/grpc CloseSend DownloadBlob: %v", err)
-	}
-	var grpcData []byte
-	for {
-		var ch backendrpc.DownloadBlobChunk
-		if rErr := stream.RecvMsg(&ch); rErr != nil {
-			break
-		}
-		grpcData = append(grpcData, ch.Data...)
-	}
-	if !bytes.Equal(grpcData, enc) {
-		t.Fatalf("/grpc DownloadBlob len=%d, want %d", len(grpcData), len(enc))
 	}
 }
 

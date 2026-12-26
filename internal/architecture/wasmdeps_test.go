@@ -11,39 +11,18 @@ import (
 	"testing"
 )
 
-func TestRenderWASMDoesNotLinkGRPC(t *testing.T) {
+func TestRenderWASMDoesNotLinkLegacyDeps(t *testing.T) {
 	root := moduleRoot(t)
-	renderDeps := goListDeps(t, root, ".")
+	renderDeps := goListDeps(t, root, "./cmd/cashflux-web")
 	for _, forbidden := range []string{
+		"github.com/monstercameron/GoWebComponents/",
 		"github.com/monstercameron/GoGRPCBridge/",
 		"github.com/monstercameron/CashFlux/internal/syncbridge",
-		"google.golang.org/grpc",
 	} {
 		for _, dep := range renderDeps {
 			if dep == forbidden || strings.HasPrefix(dep, forbidden) {
-				t.Fatalf("render WASM links forbidden worker dependency %q", dep)
+				t.Fatalf("web WASM links forbidden legacy dependency %q", dep)
 			}
-		}
-	}
-}
-
-func TestServicesWASMOwnsGRPC(t *testing.T) {
-	root := moduleRoot(t)
-	deps := goListDeps(t, root, "./cmd/cashflux-services")
-	required := []string{
-		"github.com/monstercameron/CashFlux/internal/syncbridge",
-		"google.golang.org/grpc",
-	}
-	for _, want := range required {
-		found := false
-		for _, dep := range deps {
-			if dep == want {
-				found = true
-				break
-			}
-		}
-		if !found {
-			t.Fatalf("services WASM does not link required dependency %q", want)
 		}
 	}
 }

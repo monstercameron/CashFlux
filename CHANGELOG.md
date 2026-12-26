@@ -6,6 +6,9 @@ and every commit updates this file under `Unreleased`.
 
 ## [Unreleased]
 
+### Removed
+- Removed legacy `GoWebComponents/v8` and `GoGRPCBridge` dependencies (along with `gorilla/websocket`, `fxamacker/cbor/v2`, and `x448/float16`) and everything depending on them: the legacy v1 UI (`main.go`, `cmd/cashflux-admin`, `cmd/cashflux-portal`, `internal/{app,screens,ui,uistate,accountpicker,widgetrender}`, `.deferred/L29`) and the legacy `/grpc` WebSocket tunnel (`cmd/cashflux-services`, `cmd/cashflux-loadgen`, `internal/{syncbridge,loadgen}`, `pkg/embed`, `internal/server/grpcbridge.go`). Real-server tests in `internal/server`, `internal/serverlink`, `internal/adminclient`, and `internal/websync` now run purely over `GoWebFrameWire`.
+
 ### Changed
 - Upgraded `GoWebFrameWerks` (`v1.23.1` → `v1.27.1`) and `GoWebFrameWidgets` (`v0.21.0` → `v0.22.0`); confirmed `GoWebFrameWire` is already on latest (`v0.5.0`) (`go.mod`, `go.sum`).
 - Rules trial previews now separate category changes ("Category changes") from detail-only updates ("Only details change"), note whether the list covers the last 12 months or all history, and wrap the Rules/Merchant names tabs cleanly (`internal/webui/pages/rules/`, `internal/webui/language/texts/es.pages.json`, `docs/port/design/rules.md`, `tools/webpreview/pages/rules.mjs`).

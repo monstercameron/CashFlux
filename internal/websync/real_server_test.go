@@ -10,7 +10,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"io"
 	"maps"
 	"net/http"
 	"net/http/cookiejar"
@@ -25,12 +24,8 @@ import (
 	"testing"
 	"time"
 
-	"google.golang.org/grpc"
-	"google.golang.org/grpc/status"
-
 	"github.com/monstercameron/CashFlux/internal/appstate"
 	"github.com/monstercameron/CashFlux/internal/backendrpc"
-	"github.com/monstercameron/CashFlux/internal/backendrpc/grpccodec"
 	"github.com/monstercameron/CashFlux/internal/cryptobox"
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/device"
@@ -45,7 +40,6 @@ import (
 	"github.com/monstercameron/CashFlux/internal/server"
 	"github.com/monstercameron/CashFlux/internal/serverlink"
 	"github.com/monstercameron/CashFlux/internal/store"
-	"github.com/monstercameron/CashFlux/internal/syncbridge"
 	"github.com/monstercameron/CashFlux/internal/websync"
 )
 
@@ -58,25 +52,16 @@ type realSyncServer struct {
 	t        *testing.T
 	store    *server.Store
 	secure   *httptest.Server
-	plain    *httptest.Server
 	calls    *realGRPCaller
 	failBlob atomic.Bool
 }
 
 func forBothWays(t *testing.T, fn func(t *testing.T, useWire bool)) {
 	t.Helper()
-	for _, tc := range []struct {
-		name string
-		wire bool
-	}{
-		{name: "grpc", wire: false},
-		{name: "wire", wire: true},
-	} {
-		t.Run(tc.name, func(t *testing.T) { fn(t, tc.wire) })
-	}
+	t.Run("wire", func(t *testing.T) { fn(t, true) })
 }
 
-func newRealSyncServer(t *testing.T, useWire bool) *realSyncServer {
+func newRealSyncServer(t *testing.T, _ bool) *realSyncServer {
 	t.Helper()
 	st, err := server.OpenStore(filepath.Join(t.TempDir(), "server.db"))
 	if err != nil {
@@ -94,55 +79,37 @@ func newRealSyncServer(t *testing.T, useWire bool) *realSyncServer {
 		AppOrigin:        "*",
 		DataDir:          t.TempDir(),
 	}
-	if useWire {
-		frame, handler, err := server.NewServer(cfg, st)
-		if err != nil {
-			t.Fatalf("server.NewServer: %v", err)
-		}
-		t.Cleanup(func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-			defer cancel()
-			_ = frame.Shutdown(ctx)
-		})
-		secure.Config.Handler = handler
-		secure.StartTLS()
-		t.Cleanup(secure.Close)
-		calls := &realGRPCaller{
-			endpoint: secure.URL,
-			failBlob: &srv.failBlob,
-			wire: serverlink.Wire(serverlink.WithTransport(originRT{
-				page: "https://app.example",
-				next: secure.Client().Transport,
-			}), serverlink.WithDeviceID(func() string { return "real-test-device" })), // as the app does
-		}
-		srv.secure = secure
-		srv.calls = calls
-		return srv
+	frame, handler, err := server.NewServer(cfg, st)
+	if err != nil {
+		t.Fatalf("server.NewServer: %v", err)
 	}
-	secure.Config.Handler = server.NewMux(cfg, st)
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		_ = frame.Shutdown(ctx)
+	})
+	secure.Config.Handler = handler
 	secure.StartTLS()
 	t.Cleanup(secure.Close)
-
-	plain := httptest.NewServer(server.NewMux(cfg, st))
-	t.Cleanup(plain.Close)
-
-	calls := &realGRPCaller{endpoint: secure.URL, dial: plain.URL, failBlob: &srv.failBlob}
-	t.Cleanup(calls.close)
-
+	calls := &realGRPCaller{
+		endpoint: secure.URL,
+		failBlob: &srv.failBlob,
+		wire: serverlink.Wire(serverlink.WithTransport(originRT{
+			page: "https://app.example",
+			next: secure.Client().Transport,
+		}), serverlink.WithDeviceID(func() string { return "real-test-device" })), // as the app does
+	}
 	srv.secure = secure
-	srv.plain = plain
 	srv.calls = calls
 	return srv
 }
 
 type realGRPCaller struct {
-	endpoint, dial      string
+	endpoint            string
 	wire                serverlink.Caller
 	failBlob            *atomic.Bool
 	mu                  sync.Mutex
-	callMu              sync.Mutex
 	onCall              func(method string)
-	conn                *grpc.ClientConn
 	lastPutSnapshotJSON []byte
 	lastPutSnapshotFile []byte
 	lastGetSnapshotFile []byte
@@ -157,99 +124,12 @@ func (c *realGRPCaller) recordCall(method string) {
 	}
 }
 
-func (c *realGRPCaller) close() {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.conn != nil {
-		_ = c.conn.Close()
-	}
-}
-
 func (c *realGRPCaller) Invoke(ctx context.Context, endpoint, token, method string, request, response any) error {
 	c.recordCall(method)
 	if c.failBlob != nil && c.failBlob.Load() && strings.Contains(method, "BlobSync") {
 		return &rpcprotocol.Error{Code: "Unavailable", Message: "injected blob outage"}
 	}
-	if c.wire != nil {
-		return c.wire.Invoke(ctx, endpoint, token, method, request, response)
-	}
-	if method == backendrpc.MethodBlobSyncListWorkspaces {
-		var v1 backendrpc.ListWorkspacesResponse
-		if err := c.Invoke(ctx, endpoint, token, backendrpc.MethodSyncListWorkspaces, backendrpc.ListWorkspacesRequest{}, &v1); err != nil {
-			return err
-		}
-		out := make([]backendrpc.SealedWorkspace, 0, len(v1.Workspaces))
-		for _, ws := range v1.Workspaces {
-			out = append(out, backendrpc.SealedWorkspace{ID: ws.ID, Deleted: ws.Deleted, Version: ws.Version, UpdatedAt: ws.UpdatedAt, DeviceID: ws.DeviceID, OldName: ws.Name})
-		}
-		if response != nil {
-			raw, _ := json.Marshal(backendrpc.ListSealedWorkspacesResponse{Workspaces: out})
-			return json.Unmarshal(raw, response)
-		}
-		return nil
-	}
-	if method == backendrpc.MethodBlobSyncPutWorkspace {
-		rawIn, _ := json.Marshal(request)
-		var req backendrpc.PutSealedWorkspaceRequest
-		if err := json.Unmarshal(rawIn, &req); err != nil {
-			return err
-		}
-		var v1Resp backendrpc.PutWorkspaceResponse
-		err := c.Invoke(ctx, endpoint, token, backendrpc.MethodSyncPutWorkspace, backendrpc.PutWorkspaceRequest{
-			Workspace:      backendrpc.Workspace{ID: req.ID, Name: "Household", DeviceID: req.DeviceID},
-			BaseVersion:    0,
-			BaseVersionSet: true,
-		}, &v1Resp)
-		if err != nil {
-			return err
-		}
-		if response != nil {
-			raw, _ := json.Marshal(backendrpc.PutSealedWorkspaceResponse{
-				Accepted:  v1Resp.Accepted,
-				Workspace: backendrpc.SealedWorkspace{ID: req.ID, Version: v1Resp.Version, UpdatedAt: v1Resp.UpdatedAt, DeviceID: req.DeviceID, Label: req.Label},
-			})
-			return json.Unmarshal(raw, response)
-		}
-		return nil
-	}
-	c.mu.Lock()
-	if c.conn == nil {
-		conn, err := syncbridge.DialEndpoint(context.Background(), c.dial)
-		if err != nil {
-			c.mu.Unlock()
-			return err
-		}
-		c.conn = conn
-	}
-	conn := c.conn
-	c.mu.Unlock()
-
-	callCtx := syncbridge.WithDeviceID(syncbridge.WithBearerToken(ctx, token), "real-test-device")
-	in, err := json.Marshal(request)
-	if err != nil {
-		return err
-	}
-	var out json.RawMessage
-	c.callMu.Lock()
-	invokeErr := conn.Invoke(callCtx, method, json.RawMessage(in), &out, grpccodec.CallOptions()...)
-	c.callMu.Unlock()
-	if invokeErr != nil {
-		if invokeErr == io.EOF {
-			return invokeErr
-		}
-		return &rpcprotocol.Error{Code: status.Code(invokeErr).String(), Message: status.Convert(invokeErr).Message()}
-	}
-	if response == nil {
-		return nil
-	}
-	return json.Unmarshal(out, response)
-}
-
-var realFileField = map[string]string{
-	backendrpc.MethodSyncPutWorkspace:    "dataset",
-	backendrpc.MethodSyncGetWorkspace:    "dataset",
-	backendrpc.MethodBlobSyncPutSnapshot: "blob",
-	backendrpc.MethodBlobSyncGetSnapshot: "blob",
+	return c.wire.Invoke(ctx, endpoint, token, method, request, response)
 }
 
 func (c *realGRPCaller) InvokeWithBinaryRequest(ctx context.Context, endpoint, token, method string, request, response any, file []byte) error {
@@ -266,55 +146,20 @@ func (c *realGRPCaller) InvokeWithBinaryRequest(ctx context.Context, endpoint, t
 		c.lastPutSnapshotFile = append([]byte(nil), file...)
 		c.mu.Unlock()
 	}
-	if c.wire != nil {
-		return c.wire.InvokeWithBinaryRequest(ctx, endpoint, token, method, request, response, file)
-	}
-	var in map[string]any
-	if err := json.Unmarshal(raw, &in); err != nil {
-		return err
-	}
-	if field, ok := realFileField[method]; ok {
-		in[field] = file
-	}
-	return c.Invoke(ctx, endpoint, token, method, in, response)
+	return c.wire.InvokeWithBinaryRequest(ctx, endpoint, token, method, request, response, file)
 }
 
 func (c *realGRPCaller) InvokeWithBinaryResponse(ctx context.Context, endpoint, token, method string, request, response any) ([]byte, error) {
 	if c.failBlob != nil && c.failBlob.Load() && strings.Contains(method, "BlobSync") {
 		return nil, &rpcprotocol.Error{Code: "Unavailable", Message: "injected blob outage"}
 	}
-	if c.wire != nil {
-		file, err := c.wire.InvokeWithBinaryResponse(ctx, endpoint, token, method, request, response)
-		if err == nil && method == backendrpc.MethodBlobSyncGetSnapshot {
-			c.mu.Lock()
-			c.lastGetSnapshotFile = append([]byte(nil), file...)
-			c.mu.Unlock()
-		}
-		return file, err
-	}
-	var out map[string]json.RawMessage
-	if err := c.Invoke(ctx, endpoint, token, method, request, &out); err != nil {
-		return nil, err
-	}
-	var file []byte
-	if field, ok := realFileField[method]; ok {
-		if raw := out[field]; raw != nil {
-			if err := json.Unmarshal(raw, &file); err != nil {
-				return nil, err
-			}
-		}
-		delete(out, field)
-	}
-	if method == backendrpc.MethodBlobSyncGetSnapshot {
+	file, err := c.wire.InvokeWithBinaryResponse(ctx, endpoint, token, method, request, response)
+	if err == nil && method == backendrpc.MethodBlobSyncGetSnapshot {
 		c.mu.Lock()
 		c.lastGetSnapshotFile = append([]byte(nil), file...)
 		c.mu.Unlock()
 	}
-	rest, err := json.Marshal(out)
-	if err != nil {
-		return nil, err
-	}
-	return file, json.Unmarshal(rest, response)
+	return file, err
 }
 
 func (*realGRPCaller) UploadBlob(context.Context, string, string, string, any, any, []byte) error {
@@ -327,54 +172,8 @@ func (*realGRPCaller) DownloadBlob(context.Context, string, string, string, any)
 
 func (c *realGRPCaller) Stream(ctx context.Context, endpoint, token, method string, request any) (serverlink.Events, error) {
 	c.recordCall(method)
-	if c.wire != nil {
-		return c.wire.Stream(ctx, endpoint, token, method, request)
-	}
-	c.mu.Lock()
-	if c.conn == nil {
-		conn, err := syncbridge.DialEndpoint(context.Background(), c.dial)
-		if err != nil {
-			c.mu.Unlock()
-			return nil, err
-		}
-		c.conn = conn
-	}
-	conn := c.conn
-	c.mu.Unlock()
-
-	sctx, cancel := context.WithCancel(ctx)
-	callCtx := syncbridge.WithDeviceID(syncbridge.WithBearerToken(sctx, token), "real-test-device")
-	stream, err := conn.NewStream(callCtx, &grpc.StreamDesc{ServerStreams: true}, method, grpccodec.CallOptions()...)
-	if err != nil {
-		cancel()
-		return nil, err
-	}
-	if err := stream.SendMsg(request); err != nil {
-		cancel()
-		return nil, err
-	}
-	if err := stream.CloseSend(); err != nil {
-		cancel()
-		return nil, err
-	}
-	return &realGRPCStream{stream: stream, cancel: cancel}, nil
+	return c.wire.Stream(ctx, endpoint, token, method, request)
 }
-
-type realGRPCStream struct {
-	stream grpc.ClientStream
-	cancel context.CancelFunc
-}
-
-func (s *realGRPCStream) Next(context.Context) (json.RawMessage, error) {
-	var raw json.RawMessage
-	err := s.stream.RecvMsg(&raw)
-	if err == nil || err == io.EOF {
-		return raw, err
-	}
-	return nil, &rpcprotocol.Error{Code: status.Code(err).String(), Message: status.Convert(err).Message()}
-}
-
-func (s *realGRPCStream) Close() { s.cancel() }
 
 type originRT struct {
 	page string
