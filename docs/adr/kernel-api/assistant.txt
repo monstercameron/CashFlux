@@ -40,6 +40,7 @@ const FigureAside
 const FigureBills
 const FigureBudget
 const FigureCash
+const FigureDebt
 const FigureGoal
 const FigureGoals
 const FigureIncome

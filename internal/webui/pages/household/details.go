@@ -209,14 +209,24 @@ func moneyRows(ctx context.Context, d household.PersonDetails, today time.Time) 
 	if !d.LastFrom.IsZero() {
 		spentLast, incomeLast, from = "spentPart", "incomePart", i18n.Str("day", design.Day(ctx, d.LastFrom, today))
 	}
+	thisStart := time.Date(today.Year(), today.Month(), 1, 0, 0, 0, 0, time.UTC)
+	thisMonth := thisStart.Format("2006-01")
+	lastMonth := thisStart.AddDate(0, -1, 0).Format("2006-01")
 	var out []widgets.Description
 	for _, line := range []struct {
-		key   string
-		total *kernel.Total
-	}{{"spent", d.Month.Spent}, {spentLast, d.LastMonth.Spent}, {"income", d.Month.Income}, {incomeLast, d.LastMonth.Income}} {
+		key, flow, month string
+		total            *kernel.Total
+	}{
+		{"spent", "out", thisMonth, d.Month.Spent},
+		{spentLast, "out", lastMonth, d.LastMonth.Spent},
+		{"income", "in", thisMonth, d.Month.Income},
+		{incomeLast, "in", lastMonth, d.LastMonth.Income},
+	} {
 		if line.total != nil {
+			href := "/transactions?member=" + url.QueryEscape(d.ID) + "&flow=" + line.flow + "&month=" + line.month
+			total := *line.total
 			out = append(out, widgets.Description{Term: kit.Lit(i18n.T(ctx, "web.household.money."+line.key, from)), Content: func(ctx context.Context) h.Node {
-				return design.Total(ctx, *line.total, design.AmountOpts{})
+				return h.A(h.Href(href), design.Total(ctx, total, design.AmountOpts{}))
 			}})
 		}
 	}

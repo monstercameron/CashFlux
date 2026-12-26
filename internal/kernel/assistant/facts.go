@@ -199,6 +199,7 @@ const (
 	FigureKept    FactKind = "figure.kept"    // what the household wants to have at all times
 	FigureAfter   FactKind = "figure.after"   // what there is to spend after paying Amount
 	FigureWorth   FactKind = "figure.worth"   // net worth
+	FigureDebt    FactKind = "figure.debt"    // total debt owed
 	FigureAccount FactKind = "figure.account" // the balance of the account Name
 	FigureBudget  FactKind = "figure.budget"  // what is left of the budget Name
 	FigureGoal    FactKind = "figure.goal"    // what the goal or the savings budget Name has

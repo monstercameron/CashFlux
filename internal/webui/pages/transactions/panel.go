@@ -100,6 +100,9 @@ func (p *ledger) asked(t *rx.Track) panel {
 	case !ok:
 		return panel{}
 	case !s.CanEdit:
+		if at == (panel{openVerb, design.OpenNew}) {
+			return at
+		}
 		return at.readOnly()
 	case at == panel{openVerb, changeID} && len(p.selected()) == 0:
 		return panel{} // after a reload nothing is selected any more
@@ -153,6 +156,9 @@ func (p *ledger) record(ctx context.Context, at panel) (record, error) {
 	case at == panel{openVerb, changeID}:
 		out.refs, out.err = p.selectedRefs(ctx)
 	case at == panel{openVerb, design.OpenNew}:
+		if !p.data.Peek().CanEdit {
+			return out, nil
+		}
 		out.form, out.err = p.area.Form(ctx, "", p.seed())
 	case at == panel{openVerb, templatesID}:
 		out.templates, out.err = p.area.Templates(ctx)
@@ -218,6 +224,8 @@ func (p *ledger) panel(ctx context.Context, loaded record) h.Node {
 		return design.Gone(ctx, p.close)
 	case loaded.err != nil:
 		return p.failed(ctx, loaded.err)
+	case loaded.panel.id == design.OpenNew && !p.data.Peek().CanEdit:
+		return design.EmptyState(ctx, widgets.EmptyOpts{Compact: true, HeadingLevel: 3, Title: design.WhyViewOnly(ctx)})
 	case (loaded.panel.id == design.OpenNew || loaded.panel.id == lineID) && len(loaded.form.Accounts) == 0:
 		return p.needsAccount(ctx)
 	case loaded.panel.id == design.OpenNew, loaded.panel.verb == editVerb:

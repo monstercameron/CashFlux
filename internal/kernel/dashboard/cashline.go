@@ -6,12 +6,15 @@ import (
 	"slices"
 	"time"
 
+	"github.com/monstercameron/CashFlux/internal/accountkind"
 	"github.com/monstercameron/CashFlux/internal/balancesheet"
 	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
+	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
 	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
+	"github.com/monstercameron/CashFlux/internal/reconcile"
 )
 
 // cashLine plays the bills that Spendable takes off against the cash there is, day by day. It is
@@ -24,7 +27,17 @@ func (f *facts) cashLine(spendable Spendable) (*CashLine, error) {
 	if err != nil {
 		return nil, err
 	}
-	out := &CashLine{Start: spendable.Cash, Keep: money.Zero(f.rates.Base), Missing: spendable.Cash.Missing}
+	overdrawn, err := f.overdrawnCash()
+	if err != nil {
+		return nil, err
+	}
+	startAmount, err := spendable.Cash.Amount.Sub(overdrawn.Amount)
+	if err != nil {
+		return nil, err
+	}
+	missing := union(spendable.Cash.Missing, overdrawn.Missing)
+	start := kernel.Total{Amount: startAmount, Missing: missing}
+	out := &CashLine{Start: start, Keep: money.Zero(f.rates.Base), Missing: missing}
 	if !f.limited {
 		if out.Keep, err = dues.Keep(f.r, f.rates); err != nil {
 			return nil, err
@@ -34,7 +47,7 @@ func (f *facts) cashLine(spendable Spendable) (*CashLine, error) {
 		return nil, err
 	}
 	moves := spend.Owed.All()
-	balance := spendable.Cash.Amount
+	balance := start.Amount
 	for day := f.today; !day.After(spendable.Until); day = day.AddDate(0, 0, 1) {
 		for len(moves) > 0 && !moves[0].DueDate.After(day) {
 			if balance, err = out.pay(f, balance, moves[0]); err != nil {
@@ -137,4 +150,29 @@ func (c *CashLine) pay(f *facts, balance money.Money, bill bills.Bill) (money.Mo
 	}
 	c.Missing = union(c.Missing, value.Missing)
 	return balance.Sub(value.Amount)
+}
+
+// overdrawnCash sums the negative balances of cash accounts in view (as positive amounts),
+// matching dues.Book.start so Home's cash line includes overdrafts instead of contradicting Bills.
+func (f *facts) overdrawnCash() (kernel.Total, error) {
+	balances, err := f.balances(false)
+	if err != nil {
+		return kernel.Total{}, err
+	}
+	var amounts []money.Money
+	for _, account := range f.accounts {
+		if !accountkind.Counts(account) || accountkind.Of(account, f.today) != accountkind.Cash {
+			continue
+		}
+		balance := balances[account.ID]
+		balance.Amount = reconcile.Stated(balance.Amount, reconcile.ConventionFor(account))
+		if !accountkind.Spendable(account, balance.Amount, f.today) {
+			neg, err := balance.NegChecked()
+			if err != nil {
+				return kernel.Total{}, err
+			}
+			amounts = append(amounts, neg)
+		}
+	}
+	return f.sum(amounts)
 }

@@ -78,6 +78,8 @@ func record(tx *kernel.Tx, d Draft, before domain.Recurring) (domain.Recurring, 
 	}
 	if _, err := d.Amount.AbsChecked(); err != nil || d.Amount.IsZero() || d.Amount.Currency == "" {
 		problems.Add("amount", ProblemAmount)
+	} else if d.Amount.ExceedsMax() {
+		problems.Add("amount", ProblemTooLarge)
 	}
 	if !d.Cadence.Known() && (d.Cadence == "" || d.Cadence != before.Cadence) {
 		problems.Add("cadence", ProblemCadence)

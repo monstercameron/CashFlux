@@ -15,6 +15,7 @@ var budgetsKernelKeys = Catalog{
 	"budgets.problem.method":      "Choose a budgeting method from the list.",
 	"budgets.problem.class":       "Choose flexible, fixed or non-monthly for every category.",
 	"budgets.problem.amount":      "Enter an amount above zero.",
+	"budgets.problem.tooLarge":    "That amount is too large. Enter a smaller amount.",
 	// %s = currency code.
 	"budgets.problem.currency":     "Enter the amount in %s.",
 	"budgets.problem.carryPeriods": "The number of periods to carry over cannot be negative.",

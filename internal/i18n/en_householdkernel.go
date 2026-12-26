@@ -5,10 +5,12 @@ package i18n
 // householdKernelKeys holds the wording for the codes internal/kernel/household reports.
 var householdKernelKeys = Catalog{
 	"household.problem.amount":     "Enter an amount above zero.",
+	"household.problem.tooLarge":   "That amount is too large. Enter a smaller amount.",
 	"household.problem.currency":   "Choose a currency from the list.",
 	"household.problem.payer":      "Choose who paid.",
 	"household.problem.sharedBy":   "Choose who shares the cost.",
-	"household.problem.onlyPayer":  "Choose somebody besides the person who paid. Otherwise there is nothing to share.",
+	"household.problem.onlyPayer":     "Choose somebody besides the person who paid. Otherwise there is nothing to share.",
+	"household.problem.splitTooSmall": "That amount is too small to split between more than one person.",
 	"household.problem.partsRange": "Enter a whole number from 0 to 1000.",
 	"household.problem.partsNone":  "Give at least one person a part.",
 	"household.problem.division":   "The parts were saved for another amount or other people. Choose how to divide the cost.",

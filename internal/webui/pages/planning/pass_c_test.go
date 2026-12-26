@@ -40,7 +40,7 @@ func TestPurchaseRejectsNegativePrice(t *testing.T) {
 		invalid, _ := s.Field("Price").Attr("aria-invalid")
 		return invalid == "true"
 	})
-	says(t, s, "Enter an amount. It cannot be below zero.")
+	says(t, s, "Enter an amount above zero.")
 	if q := rc.PeekQuery("amount"); strings.Contains(q, "-5") {
 		t.Errorf("negative price leaked into URL query: %q", q)
 	}

@@ -43,6 +43,8 @@ const ProblemPayer
 const ProblemPersonGone
 const ProblemRole
 const ProblemSharedBy
+const ProblemSplitTooSmall
+const ProblemTooLarge
 const ProblemTooMuch
 const ProblemUnclear
 const Several

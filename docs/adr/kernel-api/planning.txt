@@ -25,6 +25,7 @@ const PlanLasts
 const PlanShort
 const PlanUnknown
 const ProblemAmount
+const ProblemAmountZero
 const ProblemCurrency
 const ProblemEmpty
 const ProblemLong

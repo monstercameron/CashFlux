@@ -6,6 +6,7 @@ import "github.com/monstercameron/GoWebFrameWerks/i18n"
 
 var doneCopy = i18n.Catalog{Messages: map[string]string{
 	"web.transactions.did.add":          "Transaction added",
+	"web.transactions.did.addRefund":    "Transaction added — link it to the original purchase",
 	"web.transactions.did.edit":         "Changes saved",
 	"web.transactions.did.filed":        "Category saved",
 	"web.transactions.did.right":        "Marked as looked at",
@@ -46,6 +47,8 @@ var formCopy = i18n.Catalog{Messages: map[string]string{
 	"web.transactions.form.category":        "Category",
 	"web.transactions.form.group.income":    "Income",
 	"web.transactions.form.group.refund":    "Money back for something you bought",
+	"web.transactions.form.refundOption":    "{name} (refund)",
+	"web.transactions.form.refundHelp":      "Linking a refund to the original purchase lowers spending in that category instead of counting as income.",
 	"web.transactions.form.newCategory":     "New category",
 	"web.transactions.form.account":         "Account",
 	"web.transactions.form.day":             "Day",

@@ -130,7 +130,7 @@ func TestKeepingAnAmount(t *testing.T) {
 
 func TestBackToNow(t *testing.T) {
 	s := open(t, "/goals?try=boat&with=30000", sharing)
-	s.sees("With $300 a month, Boat would be reached in March 2027. A usual month leaves $100 less for it, so it becomes June 2027.")
+	s.sees("With $300 a month, Boat would be reached in March 2027. After bills, spending, and debt payments, future months come up $100 short, pushing it to June 2027.")
 	s.Press("button", "Back to now")
 	s.sees("With $100 a month, Boat is reached in August 2027.")
 	s.lacks("Use this amount")
@@ -143,9 +143,9 @@ func TestWhatAMonthDoesNotLeave(t *testing.T) {
 		end  time.Time
 		want string
 	}{
-		"later":         {day(2027, 6, 1), "Boat would be reached in March 2027. A usual month leaves $100 less for it, so it becomes June 2027."},
-		"never":         {time.Time{}, "Boat would be reached in March 2027. A usual month leaves $100 less for it, so it is not reached as things go."},
-		"just the same": {day(2027, 3, 1), "Boat is reached in March 2027, although a usual month leaves $100 less for it."},
+		"later":         {day(2027, 6, 1), "Boat would be reached in March 2027. After bills, spending, and debt payments, future months come up $100 short, pushing it to June 2027."},
+		"never":         {time.Time{}, "Boat would be reached in March 2027. After bills, spending, and debt payments, future months come up $100 short, so it is not reached as things go."},
+		"just the same": {day(2027, 3, 1), "Boat is still reached in March 2027, even though future months come up $100 short after bills, spending, and debt payments."},
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := open(t, "/goals?try=boat&with=30000", func(f *fake) { f.API = share{f.API, tc.end} })

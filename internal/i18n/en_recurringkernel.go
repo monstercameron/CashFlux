@@ -8,6 +8,7 @@ var recurringKernelKeys = Catalog{
 	"recurring.unnamed.income":  "Income without a name",
 	"recurring.problem.name":    "Give it a name.",
 	"recurring.problem.amount":  "Enter an amount above zero.",
+	"recurring.problem.tooLarge": "That amount is too large. Enter a smaller amount.",
 	// %s = account name, %s = currency code.
 	"recurring.problem.currency": "To post by itself, the amount has to be in the currency of “%s”: %s.",
 	// %s = currency code.

@@ -540,17 +540,18 @@ type Start struct {
 // The problems of the commands, and of Retirement when it tries something. The field is the name of the
 // draft's field with a small first letter; those of Once are "once.<ID>.<field>".
 const (
-	ProblemName     = "planning.problem.name"     // empty
-	ProblemStart    = "planning.problem.start"    // unknown, or an account that is no longer in use
-	ProblemRate     = "planning.problem.rate"     // args: the currency of the account
-	ProblemAmount   = "planning.problem.amount"   // missing, zero or below zero where that makes no sense
-	ProblemCurrency = "planning.problem.currency" // args: the household's currency
-	ProblemMonth    = "planning.problem.month"    // missing or out of reach
-	ProblemOrder    = "planning.problem.order"    // the last month is before the first
-	ProblemLong     = "planning.problem.long"     // args: the most months a plan can have
-	ProblemOutside  = "planning.problem.outside"  // the day is not in the months of the plan
-	ProblemEmpty    = "planning.problem.empty"    // neither a monthly nor a single amount
-	ProblemPercent  = "planning.problem.percent"  // args: the lowest and the highest percentage, as people write them
-	ProblemYear     = "planning.problem.year"     // args: the first and the last year
-	ProblemTooLarge = "planning.problem.tooLarge" // the amounts cannot be worked with
+	ProblemName       = "planning.problem.name"       // empty
+	ProblemStart      = "planning.problem.start"      // unknown, or an account that is no longer in use
+	ProblemRate       = "planning.problem.rate"       // args: the currency of the account
+	ProblemAmount     = "planning.problem.amount"     // missing, zero or below zero where that makes no sense
+	ProblemAmountZero = "planning.problem.amountZero" // zero or below zero where a positive amount is required
+	ProblemCurrency   = "planning.problem.currency"   // args: the household's currency
+	ProblemMonth      = "planning.problem.month"      // missing or out of reach
+	ProblemOrder      = "planning.problem.order"      // the last month is before the first
+	ProblemLong       = "planning.problem.long"       // args: the most months a plan can have
+	ProblemOutside    = "planning.problem.outside"    // the day is not in the months of the plan
+	ProblemEmpty      = "planning.problem.empty"      // neither a monthly nor a single amount
+	ProblemPercent    = "planning.problem.percent"    // args: the lowest and the highest percentage, as people write them
+	ProblemYear       = "planning.problem.year"       // args: the first and the last year
+	ProblemTooLarge   = "planning.problem.tooLarge"   // the amounts cannot be worked with
 )

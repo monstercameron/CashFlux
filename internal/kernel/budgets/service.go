@@ -52,6 +52,8 @@ func (in *saved) add(tx *kernel.Tx, draft Draft) (string, error) {
 		problems.Add("amount", ProblemCurrency)
 	} else if !b.Limit.IsPositive() {
 		problems.Add("amount", ProblemAmount)
+	} else if b.Limit.ExceedsMax() {
+		problems.Add("amount", ProblemTooLarge)
 	}
 	b.Period = domain.Period(draft.Period)
 	if b.CategoryID != "" && budgeting.IsDuplicateBudget(in.budgets, b.CategoryID, string(b.Period), b.OwnerID, b.ID) {
@@ -110,6 +112,8 @@ func (in calendar) withAmount(b, before domain.Budget, period domain.Period, amo
 		problems.Add("amount", ProblemCurrency, before.Limit.Currency)
 	case amount.IsNegative(), amount.IsZero() && (changed || period != before.Period) && !before.TrackingOnly:
 		problems.Add("amount", ProblemAmount)
+	case amount.ExceedsMax():
+		problems.Add("amount", ProblemTooLarge)
 	}
 	if err := problems.Err(); err != nil {
 		return b, err

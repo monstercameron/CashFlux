@@ -167,8 +167,8 @@ func TestRecordDrawerCrossLinksAndQuickActions(t *testing.T) {
 	for _, want := range []string{
 		`/categories?open=groceries`,
 		`/categories?open=produce`,
-		`/transactions?member=ana`,
-		`/transactions?tag=organic+food`,
+		`/transactions?member=ana&months=all`,
+		`/transactions?tag=organic+food&months=all`,
 	} {
 		if links := s.QueryAll(`[role="dialog"] a[href="` + want + `"]`); len(links) != 1 {
 			t.Errorf("expected 1 link to %q, got %d", want, len(links))

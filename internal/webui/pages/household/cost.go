@@ -34,7 +34,7 @@ type (
 func (p *page) costForm(ctx context.Context, at panel, form household.CostForm) h.Node {
 	o := design.EditorOpts[costDraft]{Initial: form.Edit.CostDraft, Fields: p.costFields(ctx, form), Close: p.close}
 	if at.split {
-		o.Initial = p.filledIn(o.Initial, form.People)
+		o.Initial = p.filledIn(o.Initial, form.People, form.Currencies)
 		o.Save, o.SaveLabel, o.Saved = p.area.Split, kit.Msg("web.household.form.split"), kit.Msg("web.household.form.done")
 		return design.Editor(ctx, o)
 	}
@@ -54,9 +54,9 @@ func (p *page) saveCost(stamp kernel.Stamp) func(context.Context, costDraft) (ke
 
 // filledIn is a new cost with what the address already knows about it. Words nobody can read count
 // as left out.
-func (p *page) filledIn(draft costDraft, people []household.Who) costDraft {
+func (p *page) filledIn(draft costDraft, people []household.Who, currencies []string) costDraft {
 	draft.ID, draft.What = kernel.NewID(), p.rc.PeekQuery(titleKey)
-	if code := p.rc.PeekQuery(currencyKey); code != "" {
+	if code := p.rc.PeekQuery(currencyKey); code != "" && slices.Contains(currencies, code) {
 		draft.Currency = code
 	}
 	if amount, err := money.ParseMinor(p.rc.PeekQuery(amountKey), currency.Decimals(draft.Currency)); err == nil {

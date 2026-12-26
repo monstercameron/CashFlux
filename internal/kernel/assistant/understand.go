@@ -68,7 +68,7 @@ var fillers = wordSet(`a about account all already am an and any anything are at
 	whats when which with you your far right
 	el la los las un una unos unas de del al en con por para sobre mi mis nuestro nuestra nuestros nuestras qué que cuál cuáles
 	cuánto cuánta cuántos cuántas cómo como cuándo cuando dónde donde hay es son está están tengo tenemos puedo podemos quiero
-	queremos nos te le les se lo y o pero más mas menos ya ahora favor dime muestra ver muéstrame muestrame fue dinero hemos`)
+	queremos nos te le les se lo y o pero más mas ya ahora favor dime muestra ver muéstrame muestrame fue dinero hemos`)
 
 // some of them change what is asked in one topic and are not left out there.
 var telling = map[topic]map[string]bool{
@@ -113,7 +113,7 @@ var topics = []struct {
 	{onGoals, []string{"goal", "goals", "close", "meta", "metas", "objetivo", "objetivos"}, wordSet("progress saved savings reach reaching going go target status update close ahorro ahorros ahorrado progreso falta faltan van va")},
 	// What is left for a category, or of everything.
 	{onSpendable, []string{"left"}, wordSet("still more")},
-	{onDebt, []string{"owe", "owed", "debt", "debts", "debo", "debemos", "deuda", "deudas"}, wordSet("household hogar total")},
+	{onDebt, []string{"owe", "debt", "debts", "debo", "debemos", "deuda", "deudas"}, wordSet("household hogar total")},
 	{onAccounts, []string{"balance", "balances", "cash", "have", "account", "saldo", "saldos", "efectivo", "cuentas", "cuenta", "tengo", "tenemos"}, wordSet("bank household banco hogar total cuentas cuenta")},
 }
 
@@ -134,6 +134,9 @@ func understand(text string, k known) asks {
 		if !found {
 			continue
 		}
+		if t.topic == onMost && isSpanishMost(words) && !hasSpanishMostTarget(words) {
+			return asks{}
+		}
 		out.topic = t.topic
 		for _, word := range rest {
 			f := foldWord(word)
@@ -152,6 +155,26 @@ var accentReplacer = strings.NewReplacer(
 )
 
 func foldWord(s string) string { return accentReplacer.Replace(s) }
+
+func isSpanishMost(words []string) bool {
+	return slices.ContainsFunc(words, func(w string) bool {
+		f := foldWord(w)
+		return f == "gastamos" || f == "gaste" || f == "gastado" || f == "gasto"
+	})
+}
+
+func hasSpanishMostTarget(words []string) bool {
+	for i, w := range words {
+		f := foldWord(w)
+		if f == "donde" || f == "cual" || f == "cuales" {
+			return true
+		}
+		if f == "en" && i+1 < len(words) && foldWord(words[i+1]) == "que" {
+			return true
+		}
+	}
+	return false
+}
 
 // spendsPrice says whether a question asks "can I spend $200" (or Spanish "puedo comprar una bici de $300"),
 // which is about that price and not about how much there is to spend.
@@ -365,9 +388,10 @@ func nearDays(way, count, unit string, week lookback.Period, today time.Time) (l
 }
 
 // Words after a price that make it another question: a price every month, a loan, two things.
-var otherPrice = wordSet(`month months monthly week weekly year years yearly annual annually day daily per each every and or more if unless
-	loan loans instalments installments payment payments rent mortgage without after before instead extra another by next last
-	mes meses mensual semana semanas semanal ano anos anual dia dias cada alquiler renta prestamo cuota cuotas hipoteca mas sin despues antes`)
+var otherPrice = wordSet(`month months monthly week weekly biweekly quarterly year years yearly annual annually day daily per each every and or more if unless
+	loan loans instalments installments payment payments rent lease subscription membership mortgage without after before instead extra another by next last
+	two three four five dos tres cuatro cinco
+	mes meses mensual mensuales semana semanas semanal semanales quincena ano anos anual anuales dia dias cada alquiler renta prestamo cuota cuotas plazos hipoteca mas sin despues antes`)
 
 // afford reads "can we afford a $300 bike by December". What is bought may be named with up to three
 // words that say nothing about the price.

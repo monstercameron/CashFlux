@@ -216,6 +216,7 @@ type Charge struct {
 const (
 	ProblemName         = "recurring.problem.name"
 	ProblemAmount       = "recurring.problem.amount"
+	ProblemTooLarge     = "recurring.problem.tooLarge"
 	ProblemCurrency     = "recurring.problem.currency"     // args: account name, its currency
 	ProblemItemCurrency = "recurring.problem.itemCurrency" // args: the currency of the item
 	ProblemCadence      = "recurring.problem.cadence"

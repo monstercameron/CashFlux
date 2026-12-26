@@ -161,6 +161,8 @@ func (f *facts) check(draft CostDraft, before *domain.SharedExpense) (checked, e
 	switch {
 	case draft.Amount == nil || !draft.Amount.IsPositive():
 		problems.Add("amount", ProblemAmount)
+	case draft.Amount.ExceedsMax():
+		problems.Add("amount", ProblemTooLarge)
 	case code(draft.Amount.Currency) != currency:
 		problems.Add("currency", ProblemCurrency)
 	}
@@ -203,7 +205,11 @@ func (f *facts) check(draft CostDraft, before *domain.SharedExpense) (checked, e
 		bears = bears || amount > 0 && out.people[i] != out.payer
 	}
 	if problems.Err() == nil && !bears {
-		problems.Add("sharedBy", ProblemOnlyPayer)
+		if slices.ContainsFunc(out.people, func(id string) bool { return id != out.payer }) {
+			problems.Add("amount", ProblemSplitTooSmall)
+		} else {
+			problems.Add("sharedBy", ProblemOnlyPayer)
+		}
 	}
 	return out, problems.Err()
 }
@@ -324,6 +330,8 @@ func (f *facts) pay(tx *kernel.Tx, p PaymentDraft) error {
 		switch {
 		case !amount.IsPositive():
 			problems.Add("amount", ProblemAmount)
+		case amount.ExceedsMax():
+			problems.Add("amount", ProblemTooLarge)
 		case amount.Currency != debt.Amount.Currency:
 			problems.Add("amount", ProblemCurrency)
 		case amount.Amount > debt.Amount.Amount:

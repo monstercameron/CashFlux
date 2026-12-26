@@ -37,7 +37,10 @@ func (p *home) monthTile(ctx context.Context) design.Tile {
 		},
 		Body: func(ctx context.Context) h.Node {
 			return h.Fragment(p.rows(ctx, "web.dashboard.month.name", flowRows),
-				line(ctx, func(t *rx.Track) *design.Sentence { return sayMover(ctx, month(t)) }),
+				line(ctx, func(t *rx.Track) *design.Sentence {
+					s, _ := p.data.Get(t)
+					return sayMover(ctx, s, month(t))
+				}),
 				line(ctx, func(t *rx.Track) *design.Sentence { return leftOut(ctx, month(t).Net.Missing) }))
 		},
 	}
@@ -59,7 +62,7 @@ func sayMonth(m dashboard.Month, member string) *design.Sentence {
 	return &says
 }
 
-func sayMover(ctx context.Context, m dashboard.Month) *design.Sentence {
+func sayMover(ctx context.Context, s sheet, m dashboard.Month) *design.Sentence {
 	if m.MoverChange.IsZero() || m.Compared == dashboard.NotCompared {
 		return nil
 	}
@@ -69,7 +72,7 @@ func sayMover(ctx context.Context, m dashboard.Month) *design.Sentence {
 	}
 	category := design.Word("category", named(ctx, m.Mover))
 	if m.MoverID != "" {
-		category = design.Link("category", named(ctx, m.Mover), "/reports?open="+url.QueryEscape(m.MoverID))
+		category = design.Link("category", named(ctx, m.Mover), s.address("/reports?open=", m.MoverID))
 	}
 	says := design.Say(key, category,
 		design.Word("amount", design.AmountText(m.MoverChange)), design.Word("month", monthName(m.Before)))

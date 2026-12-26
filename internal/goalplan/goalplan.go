@@ -55,12 +55,14 @@ type Goal struct {
 	Used money.Money
 	// Needs is what is still to be set aside this month. It is zero for a goal that is not active.
 	Needs money.Money
-	// DebtID is the debt that the goal pays off. Bills is what the bills for it bring in each month after
+	// DebtID is the debt that the goal pays off. DebtAPR is its yearly interest rate in percent when
+	// known and positive. Bills is what the bills for it bring in each month after
 	// this one, and Due what they and transfers that were decided on still bring this month. Others is what
 	// the goals for the same debt that come before this one ask for in a month. All of it is part of Part, and
 	// nobody has to find it again. Empty and zero for a goal that pays off no debt. Of does not know them; see
 	// safespend.Household.Saving.
 	DebtID             string
+	DebtAPR            float64
 	Bills, Due, Others money.Money
 	// Wait is how many months, this one counted, pass before a pause of such a goal ends. The bills go on
 	// in them. Zero for one that is not paused.
@@ -267,7 +269,7 @@ func (g Goal) Saver(monthly int64) (Saver, error) {
 	if g.Later != nil && g.Part != nil && monthly == g.Part.Amount {
 		monthly = g.Later.Amount
 	}
-	return Saver{Have: g.Have.Amount, Target: g.TargetAmount.Amount, Growth: growth, Due: g.Due.Amount, Bills: g.Bills.Amount, Wait: g.Wait,
+	return Saver{Have: g.Have.Amount, Target: g.TargetAmount.Amount, Growth: growth, DebtAPR: g.DebtAPR, Due: g.Due.Amount, Bills: g.Bills.Amount, Wait: g.Wait,
 		First: StillAsks(first, g.Due.Amount), Monthly: StillAsks(monthly, g.Bills.Amount)}, nil
 }
 

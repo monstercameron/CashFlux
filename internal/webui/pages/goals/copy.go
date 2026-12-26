@@ -64,8 +64,8 @@ var answerCopy = i18n.Catalog{
 		"web.goals.answer.open.member":    "Set aside {amount} this month for {member}'s goals. After all goals, you can spend {spendable}.",
 		"web.goals.answer.partly":         "Set aside {amount} more this month. After all goals, you can spend {spendable}.",
 		"web.goals.answer.partly.member":  "Set aside {amount} more this month for {member}'s goals. After all goals, you can spend {spendable}.",
-		"web.goals.answer.done":           "Your goals have what they need this month. You have set aside {amount}.",
-		"web.goals.answer.done.member":    "{member}'s goals have what they need this month, with {amount} set aside.",
+		"web.goals.answer.done":           "This month is done: you have set aside {amount}.",
+		"web.goals.answer.done.member":    "This month is done for {member}'s goals: {amount} is set aside.",
 		"web.goals.answer.lacking":        "Your goals need {amount} more this month than the {free} that is left after bills.",
 		"web.goals.answer.lacking.member": "{member}'s goals need {amount} more this month than the {free} that is left after bills.",
 		"web.goals.answer.noPlan":         "You have set aside {amount} of the {target} your goals need.",
@@ -84,7 +84,7 @@ var answerCopy = i18n.Catalog{
 
 		"web.goals.need.late":       "{goal} was meant for {day} and is {amount} short.",
 		"web.goals.need.overbooked": "Your goals have set aside {amount} in {account}, which holds {free}.",
-		"web.goals.need.behind":     "{goal} needs {amount} a month. After usual bills and spending, a typical month leaves {free} for it.",
+		"web.goals.need.behind":     "{goal} needs {amount} a month. After usual bills, spending, and debt payments, a typical future month only leaves {free}.",
 
 		"web.goals.act.move":   "Move to {day}",
 		"web.goals.act.moved":  "{goal} moved to {day}",
@@ -98,8 +98,8 @@ var answerCopy = i18n.Catalog{
 	Plurals: map[string]i18n.PluralForms{
 		"web.goals.answer.others": {One: "{done} of {count} goal is done.", Other: "{done} of {count} goals are done."},
 		"web.goals.need.shared": {
-			One:   "{count} goal needs more than your typical monthly surplus of {free} after bills and spending.",
-			Other: "{count} goals need more than your typical monthly surplus of {free} after bills and spending.",
+			One:   "{count} goal needs more than the {free} left in a typical future month after bills, spending, and debt payments.",
+			Other: "{count} goals need more than the {free} left in a typical future month after bills, spending, and debt payments.",
 		},
 		"web.goals.need.unrated": {
 			One:   "There is no exchange rate for {currencies}, so {count} goal is not counted.",

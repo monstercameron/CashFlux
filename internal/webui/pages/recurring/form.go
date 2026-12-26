@@ -3,8 +3,10 @@
 package recurring
 
 import (
+	"cmp"
 	"context"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -128,26 +130,46 @@ func (p *page) form(ctx context.Context, open record) h.Node {
 func (p *page) start(known recurring.Choices) draft {
 	s := p.data.Peek()
 	out := draft{Way: goesOut, How: bySelf, Code: s.Base, Draft: recurring.Draft{ID: kernel.NewID(), Cadence: monthly, NextDue: s.Today}}
-	if p.rc.PeekQuery(wayKey) == comesIn || p.look(rx.Untracked()).kind == recurring.Income {
+	pick := func(startKey, legacyKey string) string {
+		return cmp.Or(p.rc.PeekQuery(startKey), p.rc.PeekQuery(legacyKey))
+	}
+	if pick(startWayKey, wayKey) == comesIn || p.look(rx.Untracked()).kind == recurring.Income {
 		out.Way = comesIn
 	}
-	if id := p.rc.PeekQuery(accountKey); currencyOf(known.Accounts, id) != "" {
+	if id := pick(startAccountKey, accountKey); currencyOf(known.Accounts, id) != "" {
 		out.paidFrom(known.Accounts, id)
 	}
-	if id := p.rc.PeekQuery(categoryKey); slices.ContainsFunc(known.Categories, func(c recurring.Choice) bool { return c.ID == id }) {
+	if id := pick(startCategoryKey, categoryKey); slices.ContainsFunc(known.Categories, func(c recurring.Choice) bool { return c.ID == id }) {
 		out.CategoryID = id
 	}
-	if title := p.rc.PeekQuery(titleKey); title != "" {
+	if title := pick(startTitleKey, titleKey); title != "" {
 		out.Name = title
 	}
-	if minor, err := money.ParseMinor(p.rc.PeekQuery(amountKey), currency.Decimals(out.Code)); err == nil && minor > 0 {
-		amount := money.New(minor, out.Code)
-		out.Size = &amount
+	wantCurrency := strings.ToUpper(strings.TrimSpace(p.rc.PeekQuery(startCurrencyKey)))
+	if wantCurrency != "" && wantCurrency != out.Code {
+		if match := firstAccountInCurrency(known.Accounts, wantCurrency); match != "" {
+			out.paidFrom(known.Accounts, match)
+		}
 	}
-	if day, err := time.Parse(time.DateOnly, p.rc.PeekQuery(dayKey)); err == nil {
+	if wantCurrency == "" || wantCurrency == out.Code {
+		if minor, err := money.ParseMinor(pick(startAmountKey, amountKey), currency.Decimals(out.Code)); err == nil && minor > 0 {
+			amount := money.New(minor, out.Code)
+			out.Size = &amount
+		}
+	}
+	if day, err := time.Parse(time.DateOnly, pick(startDayKey, dayKey)); err == nil {
 		out.NextDue = day
 	}
 	return out
+}
+
+func firstAccountInCurrency(accounts []recurring.Choice, code string) string {
+	for _, a := range accounts {
+		if strings.EqualFold(a.Currency, code) {
+			return a.ID
+		}
+	}
+	return ""
 }
 
 // paidFrom chooses the account, whose currency the amount then has.

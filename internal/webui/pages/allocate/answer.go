@@ -33,7 +33,8 @@ func (p *page) opening(ctx context.Context, s sheet) *design.Opening {
 	}
 	out := &design.Opening{Answer: answer}
 	if s.UnlinkedGoals != nil && s.UnlinkedGoals.IsPositive() {
-		out.Answer = append(out.Answer, design.Say("web.allocate.answer.unlinked", design.Word("amount", design.AmountText(*s.UnlinkedGoals))))
+		out.Answer = append(out.Answer, design.Say("web.allocate.answer.unlinked",
+			design.Link("amount", design.AmountText(*s.UnlinkedGoals), "/goals?group=account")))
 	}
 	if s.Step != nil && s.Step.Ask && s.CanEdit {
 		out.Answer = append(out.Answer, design.Say("web.allocate.answer.question"))

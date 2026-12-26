@@ -402,7 +402,7 @@ func (b *books) sayDebt(q asks) (answer, error) {
 	owed := kernel.Total{Amount: parts.Than, Missing: total.Missing}
 	var out answer
 	out.say(Fact{Kind: SayDebt, Amount: owed.Amount}, owed)
-	out.figure(FigureWorth, "", owed, OfWorth, "", lookback.Period{To: b.Today})
+	out.figure(FigureDebt, "", owed, OfWorth, "", lookback.Period{To: b.Today})
 	return out, nil
 }
 

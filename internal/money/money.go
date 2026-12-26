@@ -25,6 +25,16 @@ var ErrCurrencyMismatch = errors.New("money: currency mismatch")
 // the underlying int64 minor-unit representation.
 var ErrOverflow = errors.New("money: amount overflow")
 
+// MaxMinor is the largest absolute minor-unit amount accepted for user-entered
+// records ($1 trillion for two-decimal currencies). Leaving headroom below
+// math.MaxInt64 prevents downstream sums and projections from overflowing.
+const MaxMinor int64 = 1_000_000_000_000_00
+
+// ExceedsMax reports whether m's magnitude exceeds MaxMinor.
+func (m Money) ExceedsMax() bool {
+	return m.Amount > MaxMinor || m.Amount < -MaxMinor
+}
+
 // Money is an amount in a single currency, stored as integer minor units.
 type Money struct {
 	// Amount is the value in the currency's smallest unit (e.g. cents).

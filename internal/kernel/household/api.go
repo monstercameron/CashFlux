@@ -518,13 +518,16 @@ type File struct {
 
 // The problems commands report. Those with an argument name it.
 const (
-	ProblemAmount = "household.problem.amount" // missing, zero or negative
+	ProblemAmount   = "household.problem.amount"   // missing, zero or negative
+	ProblemTooLarge = "household.problem.tooLarge" // exceeds money.MaxMinor
 	// ProblemCurrency is a currency that is not among the choices, or an amount in another one.
 	ProblemCurrency = "household.problem.currency"
 	ProblemPayer    = "household.problem.payer"    // nobody chosen
 	ProblemSharedBy = "household.problem.sharedBy" // nobody chosen
 	// ProblemOnlyPayer means that the payer would bear all of it, so there is nothing to settle.
 	ProblemOnlyPayer = "household.problem.onlyPayer"
+	// ProblemSplitTooSmall means the amount is too small to give anyone besides the payer a share.
+	ProblemSplitTooSmall = "household.problem.splitTooSmall"
 	// ProblemPartsRange is a number of parts below 0 or above 1000, ProblemPartsNone that all are 0,
 	// in the field of the first person.
 	ProblemPartsRange = "household.problem.partsRange"

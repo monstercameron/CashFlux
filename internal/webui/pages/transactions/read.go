@@ -236,8 +236,11 @@ func (p *ledger) rarely(ctx context.Context, d transactions.Details, includeSpli
 		out = append(out, leave("rename", "/rules?view=names&open=new&text="+url.QueryEscape(d.BankText)))
 	}
 	out = append(out, leave("todo", "/todo?open=new&transaction="+at))
-	if payment(d.Row) {
-		out = append(out, leave("splitHousehold", splitHouseholdHref(ctx, d)), leave("makeBill", makeBillHref(ctx, d)))
+	if d.Row.Amount.IsNegative() {
+		out = append(out, leave("splitHousehold", splitHouseholdHref(ctx, d)))
+	}
+	if payment(d.Row) && !hasBillLink(d) {
+		out = append(out, leave("makeBill", makeBillHref(ctx, d)))
 	}
 	if d.CanMakeTemplate {
 		out = append(out, entry("template", func() {
@@ -265,6 +268,32 @@ func splitHouseholdHref(ctx context.Context, d transactions.Details) string {
 	return "/household?" + values.Encode()
 }
 
+func hasBillLink(d transactions.Details) bool {
+	for _, b := range d.Belongs {
+		if b.Kind == transactions.LinkBill {
+			return true
+		}
+	}
+	return false
+}
+
+// nextDueAfter advances a payment day by whole months (clamping to month end) until it is strictly
+// after today, so turning a past charge into a bill never creates a late bill.
+func nextDueAfter(day, today time.Time) time.Time {
+	today = time.Date(today.Year(), today.Month(), today.Day(), 0, 0, 0, 0, time.UTC)
+	if day.IsZero() {
+		return today.AddDate(0, 0, 1)
+	}
+	day = time.Date(day.Year(), day.Month(), day.Day(), 0, 0, 0, 0, time.UTC)
+	next := day
+	for months := 1; !next.After(today); months++ {
+		first := time.Date(day.Year(), day.Month()+time.Month(months), 1, 0, 0, 0, 0, time.UTC)
+		last := first.AddDate(0, 1, -1).Day()
+		next = first.AddDate(0, 0, min(day.Day(), last)-1)
+	}
+	return next
+}
+
 func makeBillHref(ctx context.Context, d transactions.Details) string {
 	abs := d.Amount.Abs()
 	way := "out"
@@ -272,17 +301,18 @@ func makeBillHref(ctx context.Context, d transactions.Details) string {
 		way = "in"
 	}
 	values := url.Values{
-		"open":   {design.OpenNew},
-		"title":  {titleOf(ctx, d.Row)},
-		"amount": {money.FormatMinor(abs.Amount, currency.Decimals(abs.Currency))},
-		"day":    {d.Day.Format(time.DateOnly)},
-		"way":    {way},
+		"open":          {design.OpenNew},
+		"startTitle":    {titleOf(ctx, d.Row)},
+		"startAmount":   {money.FormatMinor(abs.Amount, currency.Decimals(abs.Currency))},
+		"startCurrency": {abs.Currency},
+		"startDay":      {nextDueAfter(d.Day, d.Today).Format(time.DateOnly)},
+		"startWay":      {way},
 	}
 	if d.AccountID != "" {
-		values.Set("account", d.AccountID)
+		values.Set("startAccount", d.AccountID)
 	}
 	if d.CategoryID != "" {
-		values.Set("category", d.CategoryID)
+		values.Set("startCategory", d.CategoryID)
 	}
 	return "/recurring?" + values.Encode()
 }
@@ -319,7 +349,7 @@ func details(ctx context.Context, d transactions.Details) []design.FactItem {
 		for i, name := range d.Members {
 			val := design.FactValue{Text: name}
 			if i < len(d.MemberIDs) && d.MemberIDs[i] != "" {
-				val.Href = "/transactions?member=" + url.QueryEscape(d.MemberIDs[i])
+				val.Href = "/transactions?member=" + url.QueryEscape(d.MemberIDs[i]) + "&months=all"
 			}
 			values[i] = val
 		}
@@ -328,7 +358,7 @@ func details(ctx context.Context, d transactions.Details) []design.FactItem {
 	if len(d.Tags) > 0 {
 		values := make([]design.FactValue, len(d.Tags))
 		for i, tag := range d.Tags {
-			values[i] = design.FactValue{Text: tag, Href: "/transactions?tag=" + url.QueryEscape(tag)}
+			values[i] = design.FactValue{Text: tag, Href: "/transactions?tag=" + url.QueryEscape(tag) + "&months=all"}
 		}
 		out = append(out, design.FactItem{Term: kit.Msg("web.transactions.form.tags"), Values: values})
 	}

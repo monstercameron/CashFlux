@@ -64,6 +64,8 @@ func answer(ctx context.Context, s sheet) []design.Sentence {
 		said = append(said, design.SayCount("web.transactions.answer."+string(a.Case), a.Count, count, name, spent))
 	case transactions.Found:
 		said = append(said, found)
+	case "":
+		said = append(said, found)
 	default:
 		// Only what was spent on them has a plural, "on it" and "on them".
 		said = append(said, found, design.SayCount("web.transactions."+string(a.Case), a.Count, spent, in, back))

@@ -4,6 +4,7 @@ package transactions
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"time"
 
@@ -92,10 +93,30 @@ func (p *ledger) form(ctx context.Context, open transactions.Form, existing bool
 		open.ID = kernel.NewID()
 	}
 	eventID := kernel.NewID()
+	savedRefund := rx.New(false)
+	closeForm := func() {
+		if savedRefund.Peek() {
+			p.open(panel{linkVerb, open.ID})
+			return
+		}
+		p.close()
+	}
 	o := design.EditorOpts[entry]{
-		Initial: entryOf(open.Draft), Fields: p.fields(ctx, open, existing), Close: p.close,
-		SaveLabel: kit.Msg("web.transactions.add"), Saved: kit.Msg("web.transactions.did.add"),
-		Save: func(ctx context.Context, e entry) (kernel.Receipt, error) { return p.area.Add(ctx, e.draft(eventID)) },
+		Initial: entryOf(open.Draft), Fields: p.fields(ctx, open, existing), Close: closeForm,
+		SaveLabel: kit.Msg("web.transactions.add"),
+		Saved: kit.Fn(func(t *rx.Track) string {
+			if savedRefund.Get(t) {
+				return i18n.T(ctx, "web.transactions.did.addRefund")
+			}
+			return i18n.T(ctx, "web.transactions.did.add")
+		}),
+		Save: func(ctx context.Context, e entry) (kernel.Receipt, error) {
+			rec, err := p.area.Add(ctx, e.draft(eventID))
+			if err == nil && e.ComesIn && isSpendingCategory(open, e.CategoryID) {
+				savedRefund.Set(true)
+			}
+			return rec, err
+		},
 	}
 	if existing {
 		save := func(stamp kernel.Stamp) func(context.Context, entry) (kernel.Receipt, error) {
@@ -197,13 +218,13 @@ func (p *ledger) filingFields(ctx context.Context, m *validate.TypedForm[entry],
 			}, design.Free),
 	}
 	if !open.Split {
-		fields = append(fields, design.PickInput(m, widgets.Field{Name: "category", Label: kit.Msg("web.transactions.form.category"), Required: true, Help: asLastTime(ctx, m, open, existing)},
+		fields = append(fields, design.PickInput(m, widgets.Field{Name: "category", Label: kit.Msg("web.transactions.form.category"), Required: true, Help: categoryHelp(ctx, m, open, existing)},
 			func(e entry) string { return e.CategoryID }, func(e *entry, v string) { e.CategoryID = v },
-			func(_ context.Context, e entry) ([]kit.Option, error) {
+			func(ctx context.Context, e entry) ([]kit.Option, error) {
 				if !e.ComesIn {
 					return optionsOf(open.Spending), nil
 				}
-				return incomingCategoryOptions(open), nil
+				return incomingCategoryOptions(ctx, open), nil
 			}))
 	}
 	opts := accountOptions(open.Accounts)
@@ -216,10 +237,18 @@ func (p *ledger) filingFields(ctx context.Context, m *validate.TypedForm[entry],
 		func(e entry) string { return e.AccountID }, func(e *entry, v string) { e.AccountID = v }, opts))
 }
 
-// asLastTime says that the category was filled in from the last time this payee was paid.
-func asLastTime(ctx context.Context, m *validate.TypedForm[entry], open transactions.Form, existing bool) kit.Text {
+func isSpendingCategory(open transactions.Form, id string) bool {
+	return id != "" && slices.ContainsFunc(open.Spending, func(c transactions.Choice) bool { return c.ID == id })
+}
+
+// categoryHelp explains refund linking when incoming money uses a spending category, or notes
+// that the category was filled in from the last time this payee was paid.
+func categoryHelp(ctx context.Context, m *validate.TypedForm[entry], open transactions.Form, existing bool) kit.Text {
 	return kit.Fn(func(t *rx.Track) string {
 		now := m.Value(t)
+		if now.ComesIn && isSpendingCategory(open, now.CategoryID) {
+			return i18n.T(ctx, "web.transactions.form.refundHelp")
+		}
 		if known, ok := open.MatchPayee(now.Payee); !existing && ok && known.CategoryID != "" && known.CategoryID == now.CategoryID && known.ComesIn == now.ComesIn {
 			return i18n.T(ctx, "web.transactions.form.filled", i18n.Str("payee", now.Payee))
 		}
@@ -271,7 +300,7 @@ func optionsOf(choices []transactions.Choice) []kit.Option {
 	return out
 }
 
-func incomingCategoryOptions(open transactions.Form) []kit.Option {
+func incomingCategoryOptions(ctx context.Context, open transactions.Form) []kit.Option {
 	incomeGroup := kit.Msg("web.transactions.form.group.income")
 	refundGroup := kit.Msg("web.transactions.form.group.refund")
 	out := make([]kit.Option, 0, len(open.Income)+len(open.Spending))
@@ -279,7 +308,8 @@ func incomingCategoryOptions(open transactions.Form) []kit.Option {
 		out = append(out, kit.Option{Value: choice.ID, Label: kit.Lit(choice.Name), Group: incomeGroup})
 	}
 	for _, choice := range open.Spending {
-		out = append(out, kit.Option{Value: choice.ID, Label: kit.Lit(choice.Name), Group: refundGroup})
+		label := i18n.T(ctx, "web.transactions.form.refundOption", i18n.Str("name", choice.Name))
+		out = append(out, kit.Option{Value: choice.ID, Label: kit.Lit(label), Group: refundGroup})
 	}
 	return out
 }

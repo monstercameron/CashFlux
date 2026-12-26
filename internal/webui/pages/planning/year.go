@@ -176,7 +176,7 @@ func (p *planner) trim(ctx context.Context, year rx.Getter[planning.Year]) h.Nod
 			if v.Less != nil && !v.Less.IsPositive() {
 				invalid.Set(true)
 				p.try(viewYear, map[string]string{amountKey: ""})
-				return nil, &kernel.InvalidError{Problems: []kernel.Problem{{Field: "less", Code: "web.planning.year.amount.wrong"}}}
+				return nil, &kernel.InvalidError{Problems: []kernel.Problem{{Field: "less", Code: planning.ProblemAmountZero}}}
 			}
 			invalid.Set(false)
 			return nil, nil

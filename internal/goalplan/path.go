@@ -31,6 +31,10 @@ type Saver struct {
 	// Growth is the interest of one month. It is added at the start of every month but the first, as
 	// in goalinterest.Project, which formal/lean/CashFlux/SavingGrowth.lean proves.
 	Growth money.Rate
+	// DebtAPR is the yearly interest rate in percent on a linked debt payoff goal. When positive,
+	// each month after the first charges a twelfth of it on the remaining balance (Target - Have),
+	// matching payoff.Amortize.
+	DebtAPR float64
 }
 
 // pays is what the saver wants in a month, the first of which is zero.
@@ -133,6 +137,10 @@ func Paths(savers []Saver, left *Left) ([][]int64, error) {
 	paths := make([][]int64, len(savers))
 	have := make([]int64, len(savers))
 	done := make([]bool, len(savers))
+	debtRates, err := debtRatesOf(savers)
+	if err != nil {
+		return nil, err
+	}
 	open := len(savers)
 	for i, s := range savers {
 		if s.First < 0 || s.Monthly < 0 || s.Due < 0 || s.Bills < 0 || s.Growth.Sign() < 0 {
@@ -148,12 +156,17 @@ func Paths(savers []Saver, left *Left) ([][]int64, error) {
 				continue
 			}
 			if month > 0 {
-				now, err := grown(have[i], s.Growth)
+				var ok, moved bool
+				have[i], moved, ok, err = stepBalance(have[i], s, debtRates[i], month)
 				if err != nil {
-					return nil, fmt.Errorf("goalplan: month %d: %w", month, err)
+					return nil, err
 				}
-				moves = moves || now > have[i]
-				have[i] = now
+				if !ok {
+					done[i] = true
+					open--
+					continue
+				}
+				moves = moves || moved
 			}
 			lacks, err := money.Sub(s.Target, have[i])
 			if err != nil {
@@ -202,6 +215,50 @@ func Paths(savers []Saver, left *Left) ([][]int64, error) {
 		}
 	}
 	return paths, nil
+}
+
+// debtRatesOf converts each saver's DebtAPR into a monthly rate matching payoff.Amortize.
+func debtRatesOf(savers []Saver) ([]money.Rate, error) {
+	rates := make([]money.Rate, len(savers))
+	twelve, _ := money.NewRate(12, 1)
+	for i, s := range savers {
+		if s.DebtAPR <= 0 {
+			continue
+		}
+		yearly, err := money.Percent(s.DebtAPR)
+		if err != nil {
+			return nil, fmt.Errorf("goalplan: debt rate: %w", err)
+		}
+		if rates[i], err = yearly.Div(twelve); err != nil {
+			return nil, fmt.Errorf("goalplan: debt rate: %w", err)
+		}
+	}
+	return rates, nil
+}
+
+// stepBalance applies one month's debt interest (on Target-have) or saving growth (on have).
+// ok is false when debt interest overflows int64, meaning the debt cannot be paid off.
+func stepBalance(have int64, s Saver, debtRate money.Rate, month int) (next int64, moved, ok bool, err error) {
+	if debtRate.Sign() > 0 {
+		owed, subErr := money.Sub(s.Target, have)
+		if subErr != nil || owed < 0 {
+			return have, false, false, nil
+		}
+		interest, intErr := debtRate.Of(owed, money.RoundHalfAwayFromZero)
+		if intErr != nil {
+			return have, false, false, nil
+		}
+		nextHave, subErr := money.Sub(have, interest)
+		if subErr != nil {
+			return have, false, false, nil
+		}
+		return nextHave, interest > 0, true, nil
+	}
+	now, err := grown(have, s.Growth)
+	if err != nil {
+		return have, false, false, fmt.Errorf("goalplan: month %d: %w", month, err)
+	}
+	return now, now > have, true, nil
 }
 
 // withSum converts and adds what earlier savers for the same debt want or get, in s's currency.

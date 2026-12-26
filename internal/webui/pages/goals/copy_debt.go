@@ -22,8 +22,8 @@ var debtCopy = i18n.Catalog{Messages: map[string]string{
 
 	"web.goals.answer.debts":            "Paying off debts takes another {debts}.",
 	"web.goals.answer.debts.counted":    "This counts {debts} for paying off debts.",
-	"web.goals.answer.doneDebts":        "You have set aside {amount}, and that is enough this month.",
-	"web.goals.answer.doneDebts.member": "{amount} is set aside for {member}'s goals, and that is enough this month.",
+	"web.goals.answer.doneDebts":        "This month is done: you have set aside {amount}.",
+	"web.goals.answer.doneDebts.member": "This month is done for {member}'s goals: {amount} is set aside.",
 	"web.goals.answer.onlyDebts":        "Your goals ask for {debts} this month, to pay off debts.",
 	"web.goals.answer.onlyDebts.member": "{member}'s goals ask for {debts} this month, to pay off debts.",
 
@@ -33,7 +33,7 @@ var debtCopy = i18n.Catalog{Messages: map[string]string{
 	"web.goals.open.paid":       "{amount} of {target} is paid off.",
 	"web.goals.open.already":    "Each month, {bills} goes to {debt} already.",
 	"web.goals.open.bills":      "Bills pay {bills} a month towards {debt}, so it is reached in {month}.",
-	"web.goals.need.another":    "{goal} needs another {amount} a month. After usual bills and spending, a typical month leaves {free} for it.",
+	"web.goals.need.another":    "{goal} needs another {amount} a month. After usual bills, spending, and debt payments, a typical future month only leaves {free}.",
 	"web.goals.pay":             "Record a payment",
 	"web.goals.debt":            "The debt",
 	"web.goals.debt.owed":       "{amount} owed",

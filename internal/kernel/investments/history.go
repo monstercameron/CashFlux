@@ -162,8 +162,9 @@ func isMarketReturnCategory(name string) bool {
 		"unrealized", "realized",
 		"trading gain", "trading gains", "trading loss", "trading losses",
 		"interest", "dividend", "dividends",
-		"ganancias de inversión", "pérdidas de inversión",
-		"intereses", "dividendos",
+		"ganancia de inversion", "ganancias de inversion", "ganancia de capital", "ganancias de capital",
+		"perdida de inversion", "perdidas de inversion", "perdida de capital", "perdidas de capital",
+		"intereses", "dividendo", "dividendos",
 	} {
 		if containsWordPhrase(tokens, tokenizeCategoryWords(needle)) {
 			return true
@@ -172,8 +173,13 @@ func isMarketReturnCategory(name string) bool {
 	return false
 }
 
+var marketReturnAccents = strings.NewReplacer(
+	"á", "a", "é", "e", "í", "i", "ó", "o", "ú", "u", "ü", "u", "ñ", "n",
+)
+
 func tokenizeCategoryWords(s string) []string {
-	return strings.FieldsFunc(strings.ToLower(strings.TrimSpace(s)), func(r rune) bool {
+	folded := marketReturnAccents.Replace(strings.ToLower(strings.TrimSpace(s)))
+	return strings.FieldsFunc(folded, func(r rune) bool {
 		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
 	})
 }

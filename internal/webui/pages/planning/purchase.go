@@ -69,7 +69,7 @@ func (p *planner) wish(ctx context.Context, buy planning.Purchase) h.Node {
 		Result: func(_ context.Context, w wish) ([]design.Sentence, error) {
 			if w.Price != nil && !w.Price.IsPositive() {
 				p.try(viewPurchase, map[string]string{amountKey: "", monthKey: w.Month})
-				return nil, &kernel.InvalidError{Problems: []kernel.Problem{{Field: "price", Code: planning.ProblemAmount}}}
+				return nil, &kernel.InvalidError{Problems: []kernel.Problem{{Field: "price", Code: planning.ProblemAmountZero}}}
 			}
 			return nil, nil
 		},

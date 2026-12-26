@@ -8,7 +8,8 @@ var planningKernelKeys = Catalog{
 	"planning.problem.start": "Choose what the plan starts with. This account is not in use any more.",
 	// %s = currency code.
 	"planning.problem.rate":   "There is no exchange rate for %s. Add one in Settings first.",
-	"planning.problem.amount": "Enter an amount. It cannot be below zero.",
+	"planning.problem.amount":     "Enter an amount. It cannot be below zero.",
+	"planning.problem.amountZero": "Enter an amount above zero.",
 	// %s = the household's currency.
 	"planning.problem.currency": "The amount has to be in %s.",
 	"planning.problem.month":    "Choose a month within the next fifty years.",

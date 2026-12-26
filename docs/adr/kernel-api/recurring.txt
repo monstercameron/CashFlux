@@ -45,6 +45,7 @@ const ProblemNotNext
 const ProblemPaused
 const ProblemRange
 const ProblemRate
+const ProblemTooLarge
 const RunsOut
 const Settled
 const Skipped

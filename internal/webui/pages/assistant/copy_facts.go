@@ -170,6 +170,7 @@ var factText = map[string]string{
 	factCopy + "figure.planned":         "Shared out, still to be moved",
 	factCopy + "figure.after":           "Left to spend after paying {amount}",
 	factCopy + "figure.worth":           "Net worth",
+	factCopy + "figure.debt":            "Total debt",
 	factCopy + "figure.account":         "Balance of {name}",
 	factCopy + "figure.budget":          "Left of the budget {name}",
 	factCopy + "figure.goal":            "Set aside for {name}",

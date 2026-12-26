@@ -27,6 +27,15 @@ const (
 	categoryKey = "category"
 	titleKey    = "title"
 	amountKey   = "amount"
+	// Distinct prefill query params used by cross-page links like "Make this a bill" so closing or
+	// saving the drawer never leaves Bills filtered or pollutes the next "Add bill".
+	startAccountKey  = "startAccount"
+	startCategoryKey = "startCategory"
+	startDayKey      = "startDay"
+	startCurrencyKey = "startCurrency"
+	startTitleKey    = "startTitle"
+	startAmountKey   = "startAmount"
+	startWayKey      = "startWay"
 )
 
 // The three views. The first one is not in the address.
@@ -137,7 +146,10 @@ const (
 	wayKey = "way"
 )
 
-var drawerKeys = append(slices.Clone(verbs), dueKey, wayKey, titleKey, amountKey)
+var drawerKeys = append(slices.Clone(verbs),
+	dueKey, wayKey, titleKey, amountKey,
+	startAccountKey, startCategoryKey, startDayKey, startCurrencyKey, startTitleKey, startAmountKey, startWayKey,
+)
 
 // The payment that is tried on another day: its bill, the day it is due and the day it is tried on.
 const (

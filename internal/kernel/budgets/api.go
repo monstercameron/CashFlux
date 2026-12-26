@@ -421,6 +421,7 @@ const (
 	ProblemMethod       = "budgets.problem.method"
 	ProblemClass        = "budgets.problem.class"
 	ProblemAmount       = "budgets.problem.amount"
+	ProblemTooLarge     = "budgets.problem.tooLarge"
 	ProblemCurrency     = "budgets.problem.currency"
 	ProblemCarryPeriods = "budgets.problem.carryPeriods"
 	ProblemTarget       = "budgets.problem.target"

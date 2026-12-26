@@ -344,6 +344,7 @@ const MaxCalendarDays = 62
 // The problems commands report.
 const (
 	ProblemAmount    = "transactions.problem.amount"    // missing or not above zero
+	ProblemTooLarge  = "transactions.problem.tooLarge"  // exceeds money.MaxMinor
 	ProblemNoAmount  = "transactions.problem.noAmount"  // the line has no amount in it
 	ProblemPayee     = "transactions.problem.payee"     // neither a payee nor a category
 	ProblemAccount   = "transactions.problem.account"   // missing, gone or archived

@@ -123,6 +123,8 @@ func (b *books) check(d Draft, before *domain.Transaction) error {
 	}
 	if d.Amount == nil || !d.Amount.IsPositive() {
 		problems.Add("amount", ProblemAmount)
+	} else if d.Amount.ExceedsMax() {
+		problems.Add("amount", ProblemTooLarge)
 	}
 	if d.Day.IsZero() {
 		problems.Add("day", ProblemDay)

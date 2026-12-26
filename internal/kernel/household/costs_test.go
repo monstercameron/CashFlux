@@ -76,7 +76,7 @@ func TestACostThatIsRefused(t *testing.T) {
 		{"nobody shares it", func(d *household.CostDraft) { d.SharedBy = nil }, []string{"sharedBy sharedBy"}},
 		{"a stranger shares it", func(d *household.CostDraft) { d.SharedBy = []string{"ana", "eve"} }, []string{"sharedBy personGone"}},
 		{"only the payer", func(d *household.CostDraft) { d.SharedBy = []string{"ana"} }, []string{"sharedBy onlyPayer"}},
-		{"only the payer bears a cent", func(d *household.CostDraft) { d.Amount = ptr(usd(1)) }, []string{"sharedBy onlyPayer"}},
+		{"only the payer bears a cent", func(d *household.CostDraft) { d.Amount = ptr(usd(1)) }, []string{"amount splitTooSmall"}},
 		{"tomorrow", func(d *household.CostDraft) { d.Day = day(time.March, 19) }, []string{"day futureDay"}},
 		{"too long", func(d *household.CostDraft) { d.What = strings.Repeat("ä", 201) }, []string{"what long"}},
 		{"no such division", func(d *household.CostDraft) { d.How = "" }, []string{"how division"}},
