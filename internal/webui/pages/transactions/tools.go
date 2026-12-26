@@ -6,6 +6,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/monstercameron/GoWebFrameWerks/a11y"
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
@@ -113,7 +114,7 @@ func (p *ledger) order(ctx context.Context) h.Node {
 	return h.If(func(t *rx.Track) bool { return p.look(t).layout != reviewing && !p.phone(t) }, func(ctx context.Context) h.Node {
 		return h.Key(p.wide, func(ctx context.Context, wide bool) h.Node {
 			return design.Menu(ctx, widgets.MenuOpts{
-				Common: kit.Common{ID: "order"}, Variant: kit.Outline, Items: p.arrangements(wide),
+				Common: kit.Common{ID: "order"}, Variant: kit.Outline, Items: p.arrangements(wide), Placement: a11y.BottomEnd,
 				Label: kit.Fn(func(t *rx.Track) string { return i18n.T(ctx, name(p.look(t))) }),
 			})
 		})

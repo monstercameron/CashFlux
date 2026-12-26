@@ -6,6 +6,7 @@ import (
 	"context"
 	"strconv"
 
+	"github.com/monstercameron/GoWebFrameWerks/a11y"
 	"github.com/monstercameron/GoWebFrameWerks/css"
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -77,7 +78,7 @@ func pageSize(ctx context.Context, o PagerOpts, choose func(int)) h.Node {
 		})
 	}
 	return Menu(ctx, widgets.MenuOpts{
-		Common: kit.Common{ID: "page-size", Size: kit.SizeSm}, Variant: kit.Outline, Items: entries,
+		Common: kit.Common{ID: "page-size", Size: kit.SizeSm}, Variant: kit.Outline, Items: entries, Placement: a11y.BottomEnd,
 		Label: kit.Fn(func(t *rx.Track) string { return name(o.Shown(t).Size).Getter(ctx)(t) }),
 	})
 }

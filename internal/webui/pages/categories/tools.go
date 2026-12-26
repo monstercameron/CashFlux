@@ -6,6 +6,7 @@ import (
 	"context"
 	"net/url"
 
+	"github.com/monstercameron/GoWebFrameWerks/a11y"
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
@@ -49,7 +50,7 @@ var orderNames = map[categories.By]string{categories.ByAmount: "web.categories.b
 func (p *page) order(context.Context) h.Node {
 	return h.If(func(t *rx.Track) bool { return !p.phone(t) }, func(ctx context.Context) h.Node {
 		return design.Menu(ctx, widgets.MenuOpts{
-			Common: kit.Common{ID: "order"}, Variant: kit.Outline, Items: p.orders(),
+			Common: kit.Common{ID: "order"}, Variant: kit.Outline, Items: p.orders(), Placement: a11y.BottomEnd,
 			Label: kit.Fn(func(t *rx.Track) string { return i18n.T(ctx, orderNames[viewAt(p.rc)(t).By]) }),
 		})
 	})

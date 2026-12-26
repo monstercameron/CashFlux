@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"reflect"
 
+	"github.com/monstercameron/GoWebFrameWerks/a11y"
 	"github.com/monstercameron/GoWebFrameWerks/css"
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
@@ -134,7 +135,7 @@ func recordActions(ctx context.Context, o RecordOpts) h.Node {
 		buttons = append(buttons, recordButton(ctx, action, kit.Outline))
 	}
 	if len(o.More) > 0 {
-		buttons = append(buttons, Menu(ctx, widgets.MenuOpts{Label: kit.Msg("web.more"), Items: o.More, OnSelect: o.OnMore, Variant: kit.Ghost}))
+		buttons = append(buttons, Menu(ctx, widgets.MenuOpts{Label: kit.Msg("web.more"), Items: o.More, OnSelect: o.OnMore, Variant: kit.Ghost, Placement: a11y.BottomEnd}))
 	}
 	if len(buttons) == 0 {
 		return h.Fragment()

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/monstercameron/GoWebFrameWerks/a11y"
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
@@ -70,7 +71,7 @@ func (p *page) accountBar(ctx context.Context, can buttons, now rx.Getter[accoun
 	}
 	if can.edit {
 		items = append(items, func(ctx context.Context) h.Node {
-			return design.Menu(ctx, widgets.MenuOpts{Label: kit.Msg("web.more"), Items: p.accountMenu(ctx, can, now), Variant: kit.Ghost})
+			return design.Menu(ctx, widgets.MenuOpts{Label: kit.Msg("web.more"), Items: p.accountMenu(ctx, can, now), Variant: kit.Ghost, Placement: a11y.BottomEnd})
 		})
 	}
 	return widgets.Stack(ctx, widgets.StackOpts{Row: true, Wrap: true, Gap: widgets.GapSM, Items: items})

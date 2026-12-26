@@ -1,3 +1,7 @@
+## 2026-12-26 — Right-align trailing toolbar, pager, and drawer menus with a11y.BottomEnd
+
+The `Table ▾` (`#order`) view-switcher menu on the far right of the Transactions toolbar defaulted to `BottomStart` and clipped off the right edge of the viewport. Added `Placement: a11y.BottomEnd` across all 5 trailing menu call sites (`internal/webui/pages/transactions/tools.go`, `internal/webui/pages/categories/tools.go`, `internal/webui/design/pager.go`, `internal/webui/design/record.go`, and `internal/webui/pages/accounts/account.go`), audited every other `MenuOpts` usage in `internal/webui/`, and added `TestTrailingMenusUseBottomEnd` in `internal/webui/design/menu_placement_test.go`. Verified with `gofmt`, native + `js/wasm` `go vet`, `go test -p 2 -count=1` on `design`, `transactions`, `categories`, and `accounts`, and live Playwright viewport-bounds check on `#order`.
+
 ## 2026-12-25 — Move focus out of dismissing Undo toast before exit transition completes
 
 Live Playwright verification showed focus still landed on `document.body` after clicking Undo because `restoreFocus()` checked `focusLost(body)` during `rx.AfterCommit` while the exiting Undo button was still mounted and focused. Updated `internal/webui/design/messages.go` to wrap `OnAction` regardless of `toast.ID` and call `leaveToast()` whenever `focusLost(body) || holdsFocus(m.region)`. Verified with native + `js/wasm` `go vet` and `go test -p 2 -count=1 ./internal/webui/design`.
