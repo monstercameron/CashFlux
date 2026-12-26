@@ -33,9 +33,11 @@ const (
 
 // The words of ?open= that are not the id of a transaction.
 const (
-	lineID      = "line"
-	changeID    = "change"
-	templatesID = "templates"
+	lineID        = "line"
+	changeID      = "change"
+	templatesID   = "templates"
+	importID      = "import"
+	importSmartID = "import-smart"
 )
 
 // Words that fill in a new transaction, besides those of the filters.
@@ -63,7 +65,7 @@ func (p panel) String() string {
 // reads reports that the drawer shows a transaction and changes nothing by itself.
 func (p panel) reads() bool {
 	switch p.id {
-	case "", design.OpenNew, lineID, changeID, templatesID:
+	case "", design.OpenNew, lineID, changeID, templatesID, importID, importSmartID:
 		return false
 	}
 	return p.verb == openVerb
@@ -154,6 +156,7 @@ func (p *ledger) record(ctx context.Context, at panel) (record, error) {
 		out.form, out.err = p.area.Form(ctx, "", p.seed())
 	case at == panel{openVerb, templatesID}:
 		out.templates, out.err = p.area.Templates(ctx)
+	case at == panel{openVerb, importID}, at == panel{openVerb, importSmartID}:
 	case at.verb == editVerb:
 		out.form, out.err = p.area.Form(ctx, at.id, transactions.Seed{})
 	case at.verb == fileVerb:
@@ -233,8 +236,24 @@ func (p *ledger) panel(ctx context.Context, loaded record) h.Node {
 		return p.changing(ctx, loaded.refs)
 	case loaded.panel.id == templatesID:
 		return p.templates(ctx)
+	case loaded.panel.id == importID, loaded.panel.id == importSmartID:
+		return p.importPanel(ctx, loaded.panel.id == importSmartID)
 	}
 	return p.following(ctx, loaded)
+}
+
+func (p *ledger) importPanel(ctx context.Context, smart bool) h.Node {
+	if p.importer == nil {
+		return p.failed(ctx, kernel.ErrNotFound)
+	}
+	accountID := ""
+	if accounts := p.look(rx.Untracked()).view().AccountIDs; len(accounts) == 1 {
+		accountID = accounts[0]
+	}
+	return p.importer(ctx, smart, accountID, func() {
+		p.data.Reload()
+		p.stripData.Reload()
+	}, p.close)
 }
 
 func (p *ledger) drawerTitle(ctx context.Context) kit.Text {
@@ -247,6 +266,10 @@ func (p *ledger) drawerTitle(ctx context.Context) kit.Text {
 			return i18n.T(ctx, "web.transactions.form.edit")
 		case at.id == lineID || at.id == templatesID:
 			return i18n.T(ctx, "web.transactions."+at.id)
+		case at.id == importSmartID:
+			return i18n.T(ctx, "web.transactions.importSmart.menu")
+		case at.id == importID:
+			return i18n.T(ctx, "web.transactions.importFile")
 		case at.id == changeID:
 			return plural(ctx, "web.transactions.change.title", len(loaded.refs))
 		case at.verb == fileVerb && loaded.filing.ID != "":

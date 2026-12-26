@@ -26,6 +26,7 @@ var pageCopy = i18n.Catalog{Messages: map[string]string{
 	"web.transactions.add":              "Add transaction",
 	"web.transactions.line":             "Add several in a row",
 	"web.transactions.import":           "Import a CSV, PDF or photo",
+	"web.transactions.importFile":       "Import a file",
 	"web.transactions.importSmart":      "Import statement",
 	"web.transactions.importSmart.menu": "Import a statement with Smart+",
 	"web.transactions.imports":          "Take an import back",

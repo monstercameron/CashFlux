@@ -216,3 +216,61 @@ func TestTheTransactionsOfOneImportCanBeTakenBack(t *testing.T) {
 		t.Error("a viewer is offered to take the import back")
 	}
 }
+
+func TestImportOpensInPlaceDrawerWithoutNavigating(t *testing.T) {
+	var gotSmart bool
+	var gotAccount string
+	var opened int
+	importer := func(ctx context.Context, smart bool, accountID string, onImported, close func()) h.Node {
+		opened++
+		gotSmart, gotAccount = smart, accountID
+		return h.Div(h.ID("in-place-import"), h.T("In-place import drawer"))
+	}
+	window := observers.NewMocks()
+	build := page.WithImporter(page.Example(), page.Receipts{}, nil, importer)
+	var rcRef *router.Context
+	s := webuitest.New(t).Open(t, "/transactions", "/transactions?account=checking", func(ctx context.Context, rc *router.Context) h.Node {
+		rcRef = rc
+		return build(observers.WithMocks(ctx, window), rc)
+	}, page.Copy)
+	loc := func() string {
+		l := rcRef.Location(rx.Untracked())
+		if l.RawQuery == "" {
+			return l.Path
+		}
+		return l.Path + "?" + l.RawQuery
+	}
+
+	s.WaitFor("the list", has(s, "Lakeside Design Studio"))
+	if opened != 0 {
+		t.Fatalf("importer called %d times on initial load, want 0", opened)
+	}
+
+	// Desktop "Import statement" opens Smart+ drawer in place on /transactions with account preserved.
+	s.Press("button", "Import statement")
+	s.WaitFor("in-place smart drawer", has(s, "In-place import drawer"))
+	if !gotSmart || gotAccount != "checking" {
+		t.Errorf("got smart=%v account=%q, want true checking", gotSmart, gotAccount)
+	}
+	if !strings.HasPrefix(loc(), "/transactions?") || !strings.Contains(loc(), "account=checking") {
+		t.Errorf("URL left /transactions or dropped filter: %q", loc())
+	}
+
+	// Closing drawer stays on /transactions with account filter intact.
+	s.Press("button", "Close")
+	s.WaitFor("drawer closed", func() bool { return !strings.Contains(loc(), "open=import") })
+	if loc() != "/transactions?account=checking" {
+		t.Errorf("URL after close = %q, want /transactions?account=checking", loc())
+	}
+
+	// Menu "Import a CSV, PDF or photo" opens non-Smart drawer in place.
+	s.User.Click(s.QueryAll("header button[aria-haspopup=menu]")[0])
+	s.Press("menuitem", "Import a CSV, PDF or photo")
+	s.WaitFor("in-place file drawer", has(s, "In-place import drawer"))
+	if gotSmart || gotAccount != "checking" {
+		t.Errorf("file import got smart=%v account=%q, want false checking", gotSmart, gotAccount)
+	}
+	if !strings.HasPrefix(loc(), "/transactions?") || !strings.Contains(loc(), "account=checking") {
+		t.Errorf("URL left /transactions: %q", loc())
+	}
+}

@@ -6,16 +6,26 @@ package webui
 
 import (
 	"bytes"
+	"context"
+	"maps"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
+
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
+	"github.com/monstercameron/CashFlux/internal/kernel/apphost"
 	"github.com/monstercameron/CashFlux/internal/kernel/artifacts"
+	"github.com/monstercameron/CashFlux/internal/kernel/documents"
 	"github.com/monstercameron/CashFlux/internal/kernel/kerneltest"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
+	docspage "github.com/monstercameron/CashFlux/internal/webui/pages/documents"
 	"github.com/monstercameron/CashFlux/internal/webui/pages/transactions"
+	"github.com/monstercameron/CashFlux/internal/webui/webuitest"
 )
 
 func TestReceiptsAreFilesOfTheHousehold(t *testing.T) {
@@ -45,4 +55,35 @@ func TestReceiptsAreFilesOfTheHousehold(t *testing.T) {
 	if got := receipts(nil); got.Keep != nil || got.Load != nil {
 		t.Errorf("without files: %+v", transactions.Receipts(got))
 	}
+}
+
+type countingDocsAPI struct {
+	documents.API
+	pageCalls atomic.Int32
+}
+
+func (c *countingDocsAPI) Page(ctx context.Context, view documents.View) (documents.Page, error) {
+	c.pageCalls.Add(1)
+	return c.API.Page(ctx, view)
+}
+
+func TestTransactionsPageLazyImporter(t *testing.T) {
+	docs := &countingDocsAPI{API: documentsExample()}
+	host := &apphost.Host{Documents: docs}
+	build := transactionsPage(host)(transactions.Example())
+	catalog := i18n.Catalog{Messages: map[string]string{}, Plurals: map[string]i18n.PluralForms{}}
+	maps.Copy(catalog.Messages, transactions.Copy.Messages)
+	maps.Copy(catalog.Plurals, transactions.Copy.Plurals)
+	maps.Copy(catalog.Messages, docspage.Copy.Messages)
+	maps.Copy(catalog.Plurals, docspage.Copy.Plurals)
+
+	s := webuitest.New(t).Open(t, "/transactions", "/transactions", build, catalog)
+	s.WaitFor("list loaded", func() bool { return strings.Contains(s.Text(), "Greenleaf Foods") })
+	if n := docs.pageCalls.Load(); n != 0 {
+		t.Fatalf("documents.Page called %d times on initial /transactions load, want 0", n)
+	}
+	s.Press("button", "Import statement")
+	s.WaitFor("in-place import drawer loaded", func() bool {
+		return docs.pageCalls.Load() == 1 && strings.Contains(s.Text(), "Import without Smart+")
+	})
 }

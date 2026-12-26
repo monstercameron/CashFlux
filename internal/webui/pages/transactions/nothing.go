@@ -26,8 +26,13 @@ func (p *ledger) empty(ctx context.Context) h.Node {
 			o.Title, o.Text = kit.Msg("web.transactions.account.title"), kit.Msg("web.transactions.account.text")
 			o.Actions = []widgets.Action{accountFirst(true)}
 		case now.add:
+			importAction := widgets.Action{ID: "import", Label: kit.Msg("web.transactions.empty.import"), Variant: kit.Secondary, Href: "/documents?open=new"}
+			if p.importer != nil {
+				importAction.Href = ""
+				importAction.OnClick = func() { p.open(panel{openVerb, importID}) }
+			}
 			o.Title, o.Text = kit.Msg("web.transactions.empty.title"), kit.Msg("web.transactions.empty.text")
-			o.Actions = []widgets.Action{*p.adding(), *p.smartImport(ctx), {ID: "import", Label: kit.Msg("web.transactions.empty.import"), Variant: kit.Secondary, Href: "/documents?open=new"}}
+			o.Actions = []widgets.Action{*p.adding(), *p.smartImport(ctx), importAction}
 		}
 		return design.EmptyState(ctx, o)
 	})

@@ -5,6 +5,7 @@ package webui
 import (
 	"context"
 
+	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/router"
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
@@ -12,14 +13,28 @@ import (
 	"github.com/monstercameron/CashFlux/internal/kernel/artifacts"
 	kerneltransactions "github.com/monstercameron/CashFlux/internal/kernel/transactions"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
+	"github.com/monstercameron/CashFlux/internal/webui/pages/documents"
 	"github.com/monstercameron/CashFlux/internal/webui/pages/transactions"
 )
 
-// transactionsPage gives Transactions the household's files, for the receipts of a payment, and Home,
-// for its saved views. Without one of them the page does not offer what needs it.
+// transactionsPage gives Transactions the household's files (for receipts), Home (for saved views),
+// and the in-place statement import drawer (for Import statement / Import a file without navigating
+// to /documents).
 func transactionsPage(host *apphost.Host) func(kerneltransactions.API) router.PageFunc {
+	docs := host.Documents
+	if docs == nil && host.Transactions == nil && documentsExample != nil {
+		docs = documentsExample()
+	}
+	var importer transactions.Importer
+	if docs != nil {
+		importer = func(ctx context.Context, smart bool, accountID string, onImported, close func()) h.Node {
+			return documents.ImportDrawer(ctx, docs, documents.ImportDrawerOpts{
+				Smart: smart, AccountID: accountID, OnImported: onImported, Close: close,
+			})
+		}
+	}
 	return func(area kerneltransactions.API) router.PageFunc {
-		return transactions.New(area, receipts(host.Artifacts), host.Dashboard)
+		return transactions.WithImporter(area, receipts(host.Artifacts), host.Dashboard, importer)
 	}
 }
 

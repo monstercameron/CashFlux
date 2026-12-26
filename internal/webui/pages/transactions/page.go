@@ -27,11 +27,16 @@ import (
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
+// Importer renders an in-place statement import drawer over Transactions so importing never
+// navigates away to another page.
+type Importer func(ctx context.Context, smart bool, accountID string, onImported, close func()) h.Node
+
 // ledger is the page while it is open.
 type ledger struct {
 	area      transactions.API
 	files     Receipts
 	home      Home
+	importer  Importer
 	rc        *router.Context
 	look      rx.Getter[look]
 	data      *design.Data[sheet]
@@ -80,12 +85,18 @@ func Page(area transactions.API) router.PageFunc { return New(area, Receipts{}, 
 // New returns the page on the transactions area, with the files that receipts are kept in and
 // with Home for saved views.
 func New(area transactions.API, files Receipts, home Home) router.PageFunc {
+	return WithImporter(area, files, home, nil)
+}
+
+// WithImporter returns the page on the transactions area with an optional in-place statement
+// import drawer so clicking Import statement never navigates away from Transactions.
+func WithImporter(area transactions.API, files Receipts, home Home, importer Importer) router.PageFunc {
 	return func(ctx context.Context, rc *router.Context) h.Node {
 		if made, ok := area.(*example); ok {
 			made.commits = design.Use(ctx).Commits
 		}
 		wide := observers.MatchMedia(ctx, ds.AtLG)
-		p := &ledger{area: area, files: files, home: home, rc: rc, wide: wide, look: lookAt(rc, wide), do: design.NewCommand(ctx), first: design.Use(ctx).Kernel.Today(), unfolded: rx.NewEqual(nil, sameIDs), pointed: rx.New("")}
+		p := &ledger{area: area, files: files, home: home, importer: importer, rc: rc, wide: wide, look: lookAt(rc, wide), do: design.NewCommand(ctx), first: design.Use(ctx).Kernel.Today(), unfolded: rx.NewEqual(nil, sameIDs), pointed: rx.New("")}
 		p.data = design.ReadBy(ctx, p.look, p.read)
 		p.stripData = design.ReadBy(ctx, p.stripAsked, p.readStrip)
 		p.opened = design.ReadBy(ctx, p.asked, p.record)
@@ -197,11 +208,18 @@ func (p *ledger) adding() *widgets.Action {
 	return &widgets.Action{ID: "add", Label: kit.Msg("web.transactions.add"), OnClick: func() { p.open(panel{openVerb, design.OpenNew}) }}
 }
 
-// smartImport opens the Smart+ statement import drawer, carrying the account when filtered to one.
+// smartImport opens the Smart+ statement import drawer in place when wired, falling back to
+// /documents otherwise.
 func (p *ledger) smartImport(ctx context.Context) *widgets.Action {
 	a := design.SmartWith(ctx, widgets.Action{
 		ID: "import-smart", Label: kit.Msg("web.transactions.importSmart"), Variant: kit.Outline,
-		OnClick: func() { p.rc.Navigate(importHref(p.data.Peek(), true)) },
+		OnClick: func() {
+			if p.importer != nil {
+				p.open(panel{openVerb, importSmartID})
+				return
+			}
+			p.rc.Navigate(importHref(p.data.Peek(), true))
+		},
 	}, "web.smart.import")
 	return &a
 }
@@ -224,10 +242,22 @@ func (p *ledger) imports(s sheet, includeSmart bool) []widgets.MenuEntry {
 	smart, file := importHref(s, true), importHref(s, false)
 	var out []widgets.MenuEntry
 	if includeSmart {
-		out = append(out, design.SmartEntry(widgets.MenuEntry{ID: "import-smart", Label: kit.Msg("web.transactions.importSmart.menu"), OnSelect: func() { p.rc.Navigate(smart) }}))
+		out = append(out, design.SmartEntry(widgets.MenuEntry{ID: "import-smart", Label: kit.Msg("web.transactions.importSmart.menu"), OnSelect: func() {
+			if p.importer != nil {
+				p.open(panel{openVerb, importSmartID})
+				return
+			}
+			p.rc.Navigate(smart)
+		}}))
 	}
 	return append(out,
-		widgets.MenuEntry{ID: "import", Label: kit.Msg("web.transactions.import"), OnSelect: func() { p.rc.Navigate(file) }},
+		widgets.MenuEntry{ID: "import", Label: kit.Msg("web.transactions.import"), OnSelect: func() {
+			if p.importer != nil {
+				p.open(panel{openVerb, importID})
+				return
+			}
+			p.rc.Navigate(file)
+		}},
 		widgets.MenuEntry{ID: "imports", Label: kit.Msg("web.transactions.imports"), OnSelect: func() { p.rc.Navigate("/documents") }},
 		widgets.MenuEntry{Separator: true},
 	)

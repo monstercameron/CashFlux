@@ -2669,6 +2669,9 @@
 		"web.documents.from.scanned": "De una imagen",
 		"web.documents.help": "¿Dónde consigo un archivo así?",
 		"web.documents.help.text": "Entra en tu banco, abre la cuenta y busca «Descargar» o «Exportar». Lo mejor es OFX o QFX, luego CSV y luego PDF.",
+		"web.documents.import.done": "Hecho",
+		"web.documents.import.reviewLines": "Revisar líneas una por una",
+		"web.documents.import.see": "Ver en Importaciones",
 		"web.documents.keep": "Guardar una copia en Archivos",
 		"web.documents.kind": "Tipo de archivo",
 		"web.documents.kind.orders": "Pedidos",
@@ -7969,6 +7972,7 @@
 		"web.transactions.home.off": "Quitar de Inicio",
 		"web.transactions.home.show": "Mostrar en Inicio",
 		"web.transactions.import": "Importar un CSV, un PDF o una foto",
+		"web.transactions.importFile": "Importar un archivo",
 		"web.transactions.importSmart": "Importar extracto",
 		"web.transactions.importSmart.menu": "Importar un extracto con Smart+",
 		"web.transactions.imports": "Deshacer una importación",
@@ -9136,6 +9140,10 @@
 		"web.documents.did.leave": {
 			"one": "{count} línea excluida",
 			"other": "{count} líneas excluidas"
+		},
+		"web.documents.did.many": {
+			"one": "{count} archivo importado",
+			"other": "{count} archivos importados"
 		},
 		"web.documents.fact.added": {
 			"one": "{count} añadido",

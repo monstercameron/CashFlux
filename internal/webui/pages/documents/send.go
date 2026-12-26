@@ -30,10 +30,13 @@ type sending struct {
 	ctx context.Context
 	id  string
 	// names is set to send the texts of lines without a category instead of the file.
-	names bool
-	close func()
-	busy  *rx.Signal[bool]
-	wrong *rx.Signal[string]
+	names  bool
+	close  func()
+	onRead func(documents.Outcome)
+	onType func()
+	onHere func()
+	busy   *rx.Signal[bool]
+	wrong  *rx.Signal[string]
 	// setUp is set when the settings of the service are what is wrong.
 	setUp *rx.Signal[bool]
 	stop  context.CancelFunc
@@ -138,13 +141,25 @@ func (s *sending) buttons(ctx context.Context, o documents.Offer, again func()) 
 		})
 	}
 	switch {
-	case o.Read && s.rc.PeekQuery(reviewKey) != "":
+	case o.Read && s.rc != nil && s.rc.PeekQuery(reviewKey) != "":
 		items = append(items, button("later", "not", kit.Ghost, func() { s.close() }))
 	case o.Read:
-		items = append(items, button("here", "here", kit.Secondary, func() { s.goTo(reviewKey, s.id) }))
+		items = append(items, button("here", "here", kit.Secondary, func() {
+			if s.onHere != nil {
+				s.onHere()
+				return
+			}
+			s.goTo(reviewKey, s.id)
+		}))
 	default:
 		if !s.names {
-			items = append(items, button("type", "type", kit.Ghost, func() { s.rc.Navigate("/transactions?open=new") }))
+			items = append(items, button("type", "type", kit.Ghost, func() {
+				if s.onType != nil {
+					s.onType()
+					return
+				}
+				s.rc.Navigate("/transactions?open=new")
+			}))
 		}
 		items = append(items, button("later", "not", kit.Ghost, func() { s.close() }))
 	}
@@ -202,12 +217,18 @@ func (s *sending) send(o documents.Offer, again func()) {
 			again() // an agreement is good for one time only
 			return
 		}
-		s.refresh()
+		if s.refresh != nil {
+			s.refresh()
+		}
 		if s.names {
 			s.close()
 			return
 		}
 		sayOthers(ctx, outcome.Others)
+		if s.onRead != nil {
+			s.onRead(outcome)
+			return
+		}
 		s.goTo(reviewKey, outcome.ImportID)
 	})
 }

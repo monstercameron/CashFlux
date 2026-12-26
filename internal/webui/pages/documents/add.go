@@ -39,6 +39,9 @@ type adding struct {
 	sayErrors bool
 	// smart: the drawer was opened for Smart+ reading, so every file leads to the send step.
 	smart   bool
+	onPlain func()
+	onDone  func(documents.Outcome, int)
+	payment string
 	page    documents.Page
 	account *rx.Signal[string]
 	keep    *rx.Signal[bool]
@@ -113,7 +116,13 @@ func (a *adding) serviceNotice(ctx context.Context) h.Node {
 func (a *adding) plainLink(ctx context.Context) h.Node {
 	return design.TextLink(ctx, widgets.Action{
 		ID: "plain-import", Label: kit.Msg("web.documents.smart.plain"),
-		OnClick: func() { a.replace(smartKey, "") },
+		OnClick: func() {
+			if a.onPlain != nil {
+				a.onPlain()
+				return
+			}
+			a.replace(smartKey, "")
+		},
 	})
 }
 
@@ -301,7 +310,11 @@ func (a *adding) read(files []chosen) {
 	a.done.Set(0)
 	a.total.Set(len(files))
 	a.wrong.Set(nil)
-	account, keep, payment := a.account.Peek(), a.keep.Peek(), a.rc.PeekQuery(paymentKey)
+	payment := a.payment
+	if a.rc != nil {
+		payment = a.rc.PeekQuery(paymentKey)
+	}
+	account, keep := a.account.Peek(), a.keep.Peek()
 	smart := a.smart && len(files) == 1
 	app.Go(a.ctx, func(ctx context.Context) {
 		defer cancel()
@@ -347,7 +360,9 @@ func (a *adding) read(files []chosen) {
 		a.again = failed
 		a.wrong.Set(texts)
 		a.busy.Set(false)
-		a.refresh()
+		if a.refresh != nil {
+			a.refresh()
+		}
 		if len(failed) == 0 {
 			a.lead(ctx, last, len(files))
 		} else if a.sayErrors {
@@ -383,6 +398,10 @@ func (a *adding) lead(ctx context.Context, outcome documents.Outcome, files int)
 	// Of a file that was read before, the others may be finished.
 	if files == 1 && outcome.Known.IsZero() {
 		sayOthers(ctx, outcome.Others)
+	}
+	if a.onDone != nil {
+		a.onDone(outcome, files)
+		return
 	}
 	switch {
 	case files > 1:
