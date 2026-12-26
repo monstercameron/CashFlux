@@ -87,7 +87,7 @@ func TestThePriceToolCountsOnlyCash(t *testing.T) {
 	})
 	ask := func() string {
 		t.Helper()
-		got, err := PriceTool(t.Context(), h, json.RawMessage(`{"amount":9007199254740993}`))
+		got, err := PriceTool(t.Context(), h, json.RawMessage(`{"amount":99999999999999}`))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -96,10 +96,13 @@ func TestThePriceToolCountsOnlyCash(t *testing.T) {
 	if got := ask(); !strings.Contains(got, "no account with cash") {
 		t.Error(got)
 	}
-	// An amount this large is exact, which it would not be as a floating point number.
+	// An amount at the upper bound is kept exact, and anything past MaxMinor is refused.
 	put("savings", func(*domain.Account) {})
-	if got := ask(); !strings.Contains(got, "9,007,199,254,740,993") || !strings.Contains(got, "it ") {
+	if got := ask(); !strings.Contains(got, "99,999,999,999,999") || !strings.Contains(got, "it ") {
 		t.Error(got)
+	}
+	if _, err := PriceTool(t.Context(), h, json.RawMessage(`{"amount":9007199254740993}`)); err == nil {
+		t.Error("expected amount above MaxMinor to be refused")
 	}
 }
 

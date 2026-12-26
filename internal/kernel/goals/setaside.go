@@ -141,8 +141,17 @@ func setAside(tx *kernel.Tx, aside SetAside, roundUp bool) (before, after domain
 // between its currency and that of the goal, or the sum of what the goal has is out of range. Such a
 // goal could not be worked out any more, nor any page that shows it (#711).
 func counts(tx *kernel.Tx, goal domain.Goal, amount money.Money, rates currency.Rates) error {
-	if _, err := convert(amount, goal.TargetAmount.Currency, rates); err != nil {
+	converted, err := convert(amount, goal.TargetAmount.Currency, rates)
+	if err != nil {
 		return err
+	}
+	if converted.ExceedsMax() || goal.CurrentAmount.ExceedsMax() {
+		return problem("amount", ProblemEmpty)
+	}
+	for _, part := range goal.Allocations {
+		if part.Amount.ExceedsMax() {
+			return problem("amount", ProblemEmpty)
+		}
 	}
 	if _, err := goalplan.Of(goal, rates, tx.Today()); err != nil {
 		return unusable(err)
@@ -170,6 +179,9 @@ func addAside(tx *kernel.Tx, goal domain.Goal, aside SetAside, roundUp bool, rat
 		total, err := have.Add(*aside.Amount)
 		if err != nil {
 			return goal, unusable(err)
+		}
+		if total.ExceedsMax() {
+			return goal, problem("amount", ProblemEmpty)
 		}
 		goal.CurrentAmount = total
 	} else {
@@ -222,7 +234,7 @@ func bring(tx *kernel.Tx, goal domain.Goal, to domain.Account, aside SetAside, d
 	if err != nil {
 		return "", err
 	}
-	if !leaving.IsPositive() {
+	if !leaving.IsPositive() || leaving.ExceedsMax() {
 		return "", problem("amount", ProblemEmpty)
 	}
 	most, err := unclaimed(tx, from, tx.Today(), rates)
@@ -340,7 +352,7 @@ func usable(id string, goal domain.Goal, amount *money.Money, code string) error
 	} else if goal.Archived {
 		problems.Add("goal", ProblemFinished, goal.Name)
 	}
-	if amount == nil || !amount.IsPositive() {
+	if amount == nil || !amount.IsPositive() || amount.ExceedsMax() {
 		problems.Add("amount", ProblemEmpty)
 	} else if code != "" && amount.Currency != code {
 		problems.Add("amount", ProblemCurrency)

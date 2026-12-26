@@ -109,28 +109,31 @@ type entry struct {
 }
 
 func (b *books) kindOf(txn *domain.Transaction, stated bool, inside map[string]bool) kind {
-	switch {
-	case stated, txn.IsTransfer() && inside[txn.TransferAccountID]:
-		return other
-	case txn.IsTransfer():
-		return paid
-	case txn.HoldingID != "":
-		return income
-	case txn.Amount.IsNegative():
-		if txn.CategoryID == "" || lookback.ChargeOf(txn.Desc, txn.Payee, b.categoryName(txn.CategoryID)) != lookback.NoCharge {
-			return spent
+	isCharge := lookback.ChargeOf(txn.Desc, txn.Payee, b.categoryName(txn.CategoryID)) != lookback.NoCharge
+	isInvRet := b.isInvestmentReturnCategory(txn.CategoryID, txn.Amount.IsNegative())
+	switch holdings.ClassifyEntry(holdings.AccountEntry{
+		Amount:           txn.Amount.Amount,
+		Stated:           stated,
+		InternalTransfer: txn.IsTransfer() && inside[txn.TransferAccountID],
+		ExternalTransfer: txn.IsTransfer() && !inside[txn.TransferAccountID],
+		HasHolding:       txn.HoldingID != "",
+		InvestmentReturn: isInvRet,
+		Uncategorized:    txn.CategoryID == "",
+		IsCharge:         isCharge,
+	}) {
+	case holdings.EntryReturnGain, holdings.EntryReturnLoss:
+		if txn.HoldingID != "" && !stated && !txn.IsTransfer() && !txn.Amount.IsNegative() {
+			return income
 		}
-		if b.isInvestmentReturnCategory(txn.CategoryID) {
-			return other
-		}
-		return paid
-	case txn.CategoryID != "" && b.isInvestmentReturnCategory(txn.CategoryID):
 		return other
+	case holdings.EntryFee:
+		return spent
+	default:
+		return paid
 	}
-	return paid
 }
 
-func (b *books) isInvestmentReturnCategory(id string) bool {
+func (b *books) isInvestmentReturnCategory(id string, negative bool) bool {
 	if id == "" {
 		return false
 	}
@@ -143,7 +146,10 @@ func (b *books) isInvestmentReturnCategory(id string) bool {
 			if c.InvestmentReturn {
 				return true
 			}
-			return isMarketReturnCategory(c.Name)
+			if !isMarketReturnCategory(c.Name) {
+				return false
+			}
+			return !negative || lookback.ChargeOf(c.Name) == lookback.NoCharge
 		}
 	}
 	return false

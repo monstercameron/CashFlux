@@ -2,9 +2,13 @@
 SPDX-License-Identifier: MIT
 
 A goal that pays off a debt. What it has is worked out from the debt, so that no payment counts for the
-goal and for the debt again (#734).
-Go: paidOff and StillAsks in internal/goalplan/debt.go, Household.Saving in internal/safespend/debts.go.
+goal and for the debt again (#734). Monthly interest is charged on the full remaining debt balance,
+not only on a part-balance goal's target, and a payment that does not cover that interest never reaches the goal.
+Go: paidOff and StillAsks in internal/goalplan/debt.go, LeastDebt and Paths in internal/goalplan/path.go,
+Household.Saving in internal/safespend/debts.go.
 -/
+import CashFlux.GoalAsk
+
 namespace CashFlux.DebtGoal
 
 /-- What was paid off: what is gone of the debt it began with, and not more than the target. -/
@@ -94,5 +98,404 @@ theorem all_get_their_part (others : Int) (needs : List Int) (h : 0 ≤ others) 
       simp only [goes, List.foldl_cons]; omega
     · have := rest n hm
       simp only [goes, List.foldl_cons] at *; exact this
+
+/-! ### Monthly debt interest, part-balance debt goals, non-amortization, and exact monthly ask -/
+
+/-- One month's interest on a remaining debt balance `owed` at monthly rate `p / q` (half away from zero). -/
+def debtInterest (p q : Nat) (owed : Int) : Int :=
+  if owed ≤ 0 then 0 else round (owed * p) q
+
+theorem debtInterest_nonneg (p q : Nat) (hq : 0 < q) (owed : Int) : 0 ≤ debtInterest p q owed := by
+  unfold debtInterest
+  split
+  · exact Int.le_refl 0
+  · have h := round_mono q (show (0 : Int) * q ≤ owed * p by
+      rw [Int.zero_mul]; exact Int.mul_nonneg (by omega) (by omega))
+    rw [round_exact 0 q hq] at h
+    exact h
+
+theorem debtInterest_mono (p q : Nat) (hq : 0 < q) {a b : Int} (h : a ≤ b) :
+    debtInterest p q a ≤ debtInterest p q b := by
+  unfold debtInterest
+  split <;> split
+  · exact Int.le_refl 0
+  · have h0 := round_mono q (show (0 : Int) * q ≤ b * p by
+      rw [Int.zero_mul]; exact Int.mul_nonneg (by omega) (by omega))
+    rw [round_exact 0 q hq] at h0
+    exact h0
+  · omega
+  · exact round_mono q (Int.mul_le_mul_of_nonneg_right h (by omega))
+
+theorem debtInterest_zero (q : Nat) (hq : 0 < q) (owed : Int) : debtInterest 0 q owed = 0 := by
+  unfold debtInterest
+  split
+  · rfl
+  · have h : owed * ((0 : Nat) : Int) = 0 * (q : Int) := by simp
+    rw [h, round_exact 0 q hq]
+
+/-- Remaining debt balance after one payment now and `more` later payments, charging monthly
+interest `p / q` on the full remaining debt balance between payments and stopping once the
+goal's target balance `floor` is reached.
+Go: LeastDebt and Paths in internal/goalplan/path.go. -/
+def debtAfter (p q : Nat) (payment floor : Int) : Int → Nat → Int
+  | owed, 0 => max (owed - payment) floor
+  | owed, more + 1 =>
+    let b := owed - payment
+    if b ≤ floor then floor
+    else debtAfter p q payment floor (b + debtInterest p q b) more
+
+theorem debtAfter_ge_floor (p q : Nat) (payment floor owed : Int) (more : Nat) :
+    floor ≤ debtAfter p q payment floor owed more := by
+  induction more generalizing owed with
+  | zero => unfold debtAfter; omega
+  | succ n ih =>
+    unfold debtAfter
+    simp only
+    split
+    · exact Int.le_refl floor
+    · exact ih _
+
+/-- **Larger total debt principal never finishes with less remaining debt**, so a part-balance payoff
+goal on a larger debt cannot finish sooner than on a smaller debt. -/
+theorem debtAfter_mono_owed (p q : Nat) (hq : 0 < q) (payment floor : Int)
+    {a b : Int} (h : a ≤ b) (more : Nat) :
+    debtAfter p q payment floor a more ≤ debtAfter p q payment floor b more := by
+  induction more generalizing a b with
+  | zero => unfold debtAfter; omega
+  | succ n ih =>
+    unfold debtAfter
+    simp only
+    split
+    · split
+      · exact Int.le_refl floor
+      · exact debtAfter_ge_floor p q payment floor _ n
+    · split
+      · omega
+      · have hi := debtInterest_mono p q hq (show a - payment ≤ b - payment by omega)
+        exact ih (by omega)
+
+/-- **Paying more each month never leaves more debt remaining.** -/
+theorem debtAfter_anti_payment (p q : Nat) (hq : 0 < q) (floor owed : Int)
+    {less much : Int} (h : less ≤ much) (more : Nat) :
+    debtAfter p q much floor owed more ≤ debtAfter p q less floor owed more := by
+  induction more generalizing owed with
+  | zero => unfold debtAfter; omega
+  | succ n ih =>
+    unfold debtAfter
+    simp only
+    split
+    · split
+      · exact Int.le_refl floor
+      · exact debtAfter_ge_floor p q less floor _ n
+    · split
+      · omega
+      · have hi := debtInterest_mono p q hq (show owed - much ≤ owed - less by omega)
+        have step1 := ih (owed - much + debtInterest p q (owed - much))
+        have step2 := debtAfter_mono_owed p q hq less floor
+          (show owed - much + debtInterest p q (owed - much) ≤ owed - less + debtInterest p q (owed - less) by omega) n
+        exact Int.le_trans step1 step2
+
+/-- **A non-amortizing payment never reduces the debt below its balance after month 0**: when
+`b = owed - payment` is still above `floor` and `payment` does not exceed one month's interest on
+the full remaining debt `b`, the balance never falls below `b` in any number of months. -/
+theorem non_amortizing_never_reaches (p q : Nat) (hq : 0 < q) (payment floor : Int) (more : Nat) :
+    ∀ owed, floor < owed - payment → payment ≤ debtInterest p q (owed - payment) →
+      owed - payment ≤ debtAfter p q payment floor owed more := by
+  induction more with
+  | zero =>
+    intro owed _ _
+    unfold debtAfter; omega
+  | succ n ih =>
+    intro owed hgt hno
+    unfold debtAfter
+    simp only
+    split
+    · omega
+    · have hnext : owed - payment ≤ (owed - payment + debtInterest p q (owed - payment)) - payment := by omega
+      have hint := debtInterest_mono p q hq hnext
+      have hrec := ih (owed - payment + debtInterest p q (owed - payment)) (by omega) (by omega)
+      omega
+
+/-- **A non-amortizing payment never reaches the goal**, full or part-balance. -/
+theorem non_amortizing_not_reached (p q : Nat) (hq : 0 < q) (payment floor owed : Int) (more : Nat)
+    (hgt : floor < owed - payment) (hno : payment ≤ debtInterest p q (owed - payment)) :
+    floor < debtAfter p q payment floor owed more := by
+  have := non_amortizing_never_reaches p q hq payment floor more owed hgt hno
+  omega
+
+/-- **Debt interest never reduces what is owed**: after `more + 1` payments, at least
+`owed - payment * (more + 1)` remains (capped below by `floor`). -/
+theorem debtAfter_ge_flat (p q : Nat) (hq : 0 < q) (payment floor : Int) (hp : 0 ≤ payment) (more : Nat) :
+    ∀ owed, max (owed - payment * (more + 1)) floor ≤ debtAfter p q payment floor owed more := by
+  induction more with
+  | zero =>
+    intro owed
+    unfold debtAfter; omega
+  | succ n ih =>
+    intro owed
+    unfold debtAfter
+    simp only
+    have hmul : payment * ((n + 1 : Nat) + 1 : Int) = payment * (n + 1) + payment := by grind
+    have hpos : 0 ≤ payment * ((n : Int) + 1) := Int.mul_nonneg hp (by omega)
+    split
+    · rw [hmul]; omega
+    · have hi := debtInterest_nonneg p q hq (owed - payment)
+      have hrec := ih (owed - payment + debtInterest p q (owed - payment))
+      rw [hmul]
+      omega
+
+/-- Without interest, each payment reduces the debt by its full amount until `floor`. -/
+theorem debtAfter_zero_rate (q : Nat) (hq : 0 < q) (payment floor : Int) (hp : 0 ≤ payment) (more : Nat) :
+    ∀ owed, debtAfter 0 q payment floor owed more = max (owed - payment * (more + 1)) floor := by
+  induction more with
+  | zero =>
+    intro owed
+    unfold debtAfter; omega
+  | succ n ih =>
+    intro owed
+    unfold debtAfter
+    simp only
+    have hmul : payment * ((n + 1 : Nat) + 1 : Int) = payment * (n + 1) + payment := by grind
+    have hpos : 0 ≤ payment * ((n : Int) + 1) := Int.mul_nonneg hp (by omega)
+    split
+    · rw [hmul]; omega
+    · rw [debtInterest_zero q hq, Int.add_zero, ih, hmul]
+      omega
+
+theorem flat_pos (m more : Nat) (hm : 0 < m) : 0 < GoalAsk.flat m (more + 1) := by
+  unfold GoalAsk.flat
+  have : more + 1 ≤ m + (more + 1) - 1 := by omega
+  exact Nat.div_pos this (by omega)
+
+theorem flat_le (m more : Nat) : GoalAsk.flat m (more + 1) ≤ m := by
+  unfold GoalAsk.flat
+  rcases Nat.eq_zero_or_pos m with rfl | hm
+  · exact Nat.le_of_eq (Nat.div_eq_of_lt (by omega))
+  · rw [Nat.div_le_iff_le_mul_add_pred (by omega)]
+    have : m ≤ (more + 1) * m := Nat.le_mul_of_pos_left m (by omega)
+    omega
+
+theorem flat_pred_lt (m more : Nat) (hm : 0 < m) :
+    (GoalAsk.flat m (more + 1) - 1) * (more + 1) < m := by
+  have hpos := flat_pos m more hm
+  have hmul : GoalAsk.flat m (more + 1) * (more + 1) ≤ m + (more + 1) - 1 := by
+    unfold GoalAsk.flat
+    rw [Nat.mul_comm]
+    exact Nat.mul_div_le (m + (more + 1) - 1) (more + 1)
+  have hsub : (GoalAsk.flat m (more + 1) - 1) * (more + 1) + (more + 1) =
+      GoalAsk.flat m (more + 1) * (more + 1) := by
+    calc (GoalAsk.flat m (more + 1) - 1) * (more + 1) + (more + 1)
+        = (GoalAsk.flat m (more + 1) - 1 + 1) * (more + 1) := by rw [Nat.add_mul, Nat.one_mul]
+      _ = GoalAsk.flat m (more + 1) * (more + 1) := by rw [Nat.sub_add_cancel hpos]
+  omega
+
+theorem debtAfter_missing (p q : Nat) (floor missing : Int) (more : Nat) :
+    debtAfter p q missing floor (floor + missing) more ≤ floor := by
+  cases more with
+  | zero => unfold debtAfter; omega
+  | succ n =>
+    unfold debtAfter
+    simp only
+    split
+    · exact Int.le_refl floor
+    · omega
+
+/-- The target remaining debt balance when paying off `missing` of a debt of `owed`. -/
+def debtFloor (owed missing : Int) : Int := max (owed - missing) 0
+
+/-- The effective starting debt balance, at least `missing`. -/
+def debtStart (owed missing : Int) : Int := debtFloor owed missing + missing
+
+/-- The least monthly payment that reduces a debt of `owed` by `missing` (to `debtFloor owed missing`)
+within `more + 1` monthly payments at monthly rate `p / q`.
+Go: LeastDebt in internal/goalplan/path.go. -/
+def debtAsk (p q : Nat) (pick : Int → Int → Int) (owed missing : Int) (more : Nat) : Int :=
+  if missing ≤ 0 then 0
+  else
+    let floor := debtFloor owed missing
+    let start := debtStart owed missing
+    let enough := fun each => decide (debtAfter p q each floor start more ≤ floor)
+    let low : Int := (GoalAsk.flat missing.toNat (more + 1) : Int) - 1
+    GoalAsk.close enough pick missing.toNat low missing
+
+/-- **The monthly amount asked for a debt goal reaches the goal in time, and no smaller amount does.** -/
+theorem debtAsk_least (p q : Nat) (hq : 0 < q) (pick : Int → Int → Int)
+    (owed missing : Int) (hm : 0 < missing) (more : Nat) :
+    debtAfter p q (debtAsk p q pick owed missing more) (debtFloor owed missing) (debtStart owed missing) more
+        ≤ debtFloor owed missing ∧
+      ∀ each, each < debtAsk p q pick owed missing more →
+        debtFloor owed missing < debtAfter p q each (debtFloor owed missing) (debtStart owed missing) more := by
+  unfold debtAsk
+  rw [ite_eq_right (by omega)]
+  simp only
+  let low : Int := (GoalAsk.flat missing.toNat (more + 1) : Int) - 1
+  have hmNat : 0 < missing.toNat := by omega
+  have hpos := flat_pos missing.toNat more hmNat
+  have hle := flat_le missing.toNat more
+  have hpred := flat_pred_lt missing.toNat more hmNat
+  have hlow_nonneg : 0 ≤ low := by omega
+  have hlow_lt : low < missing := by omega
+  have hlow_mul : low * ((more : Int) + 1) < missing := by
+    have hcast : (((GoalAsk.flat missing.toNat (more + 1) - 1) * (more + 1) : Nat) : Int) =
+        low * ((more : Int) + 1) := by
+      rw [Int.natCast_mul]
+      have h1 : ((GoalAsk.flat missing.toNat (more + 1) - 1 : Nat) : Int) = low := by omega
+      have h2 : ((more + 1 : Nat) : Int) = (more : Int) + 1 := by omega
+      rw [h1, h2]
+    omega
+  have hlow_short : debtFloor owed missing < debtAfter p q low (debtFloor owed missing) (debtStart owed missing) more := by
+    have hflat := debtAfter_ge_flat p q hq low (debtFloor owed missing) hlow_nonneg more (debtStart owed missing)
+    unfold debtStart at hflat ⊢
+    omega
+  have hhigh_ok : debtAfter p q missing (debtFloor owed missing) (debtStart owed missing) more ≤ debtFloor owed missing :=
+    debtAfter_missing p q (debtFloor owed missing) missing more
+  obtain ⟨a, b⟩ := GoalAsk.close_least
+    (fun each => decide (debtAfter p q each (debtFloor owed missing) (debtStart owed missing) more ≤ debtFloor owed missing)) pick
+    (fun x y hxy hx => by
+      have := debtAfter_anti_payment p q hq (debtFloor owed missing) (debtStart owed missing) hxy more
+      simp only [decide_eq_true_eq] at hx ⊢
+      omega)
+    missing.toNat low missing
+    (by simp only [decide_eq_false_iff_not]; omega)
+    (by simp only [decide_eq_true_eq]; exact hhigh_ok)
+    hlow_lt (by omega)
+  refine ⟨by simpa only [decide_eq_true_eq] using a, fun each hlt => ?_⟩
+  have hf := b each hlt
+  simp only [decide_eq_false_iff_not] at hf
+  omega
+
+/-- **The monthly amount asked for a debt goal is at least flat division and at most `missing`.** -/
+theorem debtAsk_bounds (p q : Nat) (hq : 0 < q) (pick : Int → Int → Int)
+    (owed missing : Int) (hm : 0 < missing) (more : Nat) :
+    (GoalAsk.flat missing.toNat (more + 1) : Int) ≤ debtAsk p q pick owed missing more ∧
+      debtAsk p q pick owed missing more ≤ missing := by
+  obtain ⟨hok, hmin⟩ := debtAsk_least p q hq pick owed missing hm more
+  have hmNat : 0 < missing.toNat := by omega
+  have hpos := flat_pos missing.toNat more hmNat
+  have hpred := flat_pred_lt missing.toNat more hmNat
+  have hlo : (GoalAsk.flat missing.toNat (more + 1) : Int) ≤ debtAsk p q pick owed missing more := by
+    rcases Decidable.em (debtAsk p q pick owed missing more < (GoalAsk.flat missing.toNat (more + 1) : Int)) with hlt | hge
+    · have hlt' : debtAsk p q pick owed missing more ≤ (GoalAsk.flat missing.toNat (more + 1) : Int) - 1 := by omega
+      have hlow_nonneg : 0 ≤ (GoalAsk.flat missing.toNat (more + 1) : Int) - 1 := by omega
+      have hanti := debtAfter_anti_payment p q hq (debtFloor owed missing) (debtStart owed missing) hlt' more
+      have hflat := debtAfter_ge_flat p q hq ((GoalAsk.flat missing.toNat (more + 1) : Int) - 1)
+        (debtFloor owed missing) hlow_nonneg more (debtStart owed missing)
+      have hcast : (((GoalAsk.flat missing.toNat (more + 1) - 1) * (more + 1) : Nat) : Int) =
+          ((GoalAsk.flat missing.toNat (more + 1) : Int) - 1) * ((more : Int) + 1) := by
+        rw [Int.natCast_mul]
+        have h1 : ((GoalAsk.flat missing.toNat (more + 1) - 1 : Nat) : Int) =
+            (GoalAsk.flat missing.toNat (more + 1) : Int) - 1 := by omega
+        have h2 : ((more + 1 : Nat) : Int) = (more : Int) + 1 := by omega
+        rw [h1, h2]
+      unfold debtStart at hflat hok hanti
+      omega
+    · omega
+  have hhi : debtAsk p q pick owed missing more ≤ missing := by
+    rcases Decidable.em (missing < debtAsk p q pick owed missing more) with hgt | hle
+    · have hnot := hmin missing hgt
+      have hmiss := debtAfter_missing p q (debtFloor owed missing) missing more
+      unfold debtStart at hnot
+      omega
+    · omega
+  exact ⟨hlo, hhi⟩
+
+/-- **At 0% APR, the monthly amount asked for a debt goal is flat division.** -/
+theorem debtAsk_zero_rate (q : Nat) (hq : 0 < q) (pick : Int → Int → Int)
+    (owed missing : Int) (hm : 0 < missing) (more : Nat) :
+    debtAsk 0 q pick owed missing more = (GoalAsk.flat missing.toNat (more + 1) : Int) := by
+  obtain ⟨hlo, _⟩ := debtAsk_bounds 0 q hq pick owed missing hm more
+  obtain ⟨_, hmin⟩ := debtAsk_least 0 q hq pick owed missing hm more
+  rcases Decidable.em ((GoalAsk.flat missing.toNat (more + 1) : Int) < debtAsk 0 q pick owed missing more) with hgt | hle
+  · have hnot := hmin (GoalAsk.flat missing.toNat (more + 1)) hgt
+    have hzero := debtAfter_zero_rate q hq (GoalAsk.flat missing.toNat (more + 1))
+      (debtFloor owed missing) (by omega) more (debtStart owed missing)
+    have henough := GoalAsk.flat_enough missing.toNat more
+    have hcast : ((GoalAsk.flat missing.toNat (more + 1) * (more + 1) : Nat) : Int) =
+        (GoalAsk.flat missing.toNat (more + 1) : Int) * ((more : Int) + 1) := by
+      rw [Int.natCast_mul]
+      have : ((more + 1 : Nat) : Int) = (more : Int) + 1 := by omega
+      rw [this]
+    unfold debtStart at hnot hzero
+    omega
+  · omega
+
+/-- How many monthly payments (1 for month 0, up to `fuel`) it takes for `payment` a month to
+bring `owed` down to `floor`, charging `p / q` on the full remaining debt before every payment
+after the first. Returns `none` when `floor` is not reached within `fuel` payments (or never). -/
+def debtMonthsAux (p q : Nat) (payment floor : Int) : Nat → Nat → Int → Option Nat
+  | 0, _, _ => none
+  | fuel + 1, count, owed =>
+    let b := owed - payment
+    if b ≤ floor then some (count + 1)
+    else
+      let i := debtInterest p q b
+      if payment ≤ i then none
+      else debtMonthsAux p q payment floor fuel (count + 1) (b + i)
+
+/-- Months to reach `floor` from `owed` with monthly payment `payment` within `limit` payments. -/
+def debtMonths (p q : Nat) (payment floor owed : Int) (limit : Nat) : Option Nat :=
+  if owed ≤ floor then some 1
+  else debtMonthsAux p q payment floor limit 0 owed
+
+/-- **When `debtMonthsAux` returns `some k`, `k` is the exact first payment count that reaches `floor`.** -/
+theorem debtMonthsAux_some (p q : Nat) (payment floor : Int) (fuel : Nat) :
+    ∀ count owed k, debtMonthsAux p q payment floor fuel count owed = some k →
+      count < k ∧ k ≤ count + fuel ∧
+        debtAfter p q payment floor owed (k - count - 1) ≤ floor ∧
+        ∀ j, j < k - count - 1 → floor < debtAfter p q payment floor owed j := by
+  induction fuel with
+  | zero => intro c o k h; simp [debtMonthsAux] at h
+  | succ n ih =>
+    intro c o k h
+    unfold debtMonthsAux at h
+    simp only at h
+    split at h
+    · simp only [Option.some.injEq] at h
+      subst h
+      have hsub : c + 1 - c - 1 = 0 := by omega
+      rw [hsub]
+      refine ⟨by omega, by omega, ?_, fun j hj => by omega⟩
+      unfold debtAfter; omega
+    · split at h
+      · simp at h
+      · obtain ⟨h1, h2, h3, h4⟩ := ih (c + 1) (o - payment + debtInterest p q (o - payment)) k h
+        have hstep : k - c - 1 = (k - (c + 1) - 1) + 1 := by omega
+        refine ⟨by omega, by omega, ?_, fun j hj => ?_⟩
+        · rw [hstep]; unfold debtAfter; simp only
+          split
+          · omega
+          · exact h3
+        · cases j with
+          | zero => unfold debtAfter; omega
+          | succ m =>
+            unfold debtAfter; simp only
+            split
+            · omega
+            · exact h4 m (by omega)
+
+/-- **When `debtMonthsAux` returns `none`, no payment count within `fuel` reaches `floor`.** -/
+theorem debtMonthsAux_none (p q : Nat) (hq : 0 < q) (payment floor : Int) (fuel : Nat) :
+    ∀ count owed, debtMonthsAux p q payment floor fuel count owed = none →
+      ∀ j, j < fuel → floor < debtAfter p q payment floor owed j := by
+  induction fuel with
+  | zero => intro c o _ j hj; omega
+  | succ n ih =>
+    intro c o h j hj
+    unfold debtMonthsAux at h
+    simp only at h
+    split at h
+    · simp at h
+    · cases j with
+      | zero => unfold debtAfter; omega
+      | succ m =>
+        unfold debtAfter; simp only
+        split
+        · omega
+        · split at h
+          · have hnext : o - payment ≤ (o - payment + debtInterest p q (o - payment)) - payment := by omega
+            have hint := debtInterest_mono p q hq hnext
+            exact non_amortizing_not_reached p q hq payment floor
+              (o - payment + debtInterest p q (o - payment)) m (by omega) (by omega)
+          · exact ih (c + 1) (o - payment + debtInterest p q (o - payment)) h m (by omega)
 
 end CashFlux.DebtGoal

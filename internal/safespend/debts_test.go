@@ -9,6 +9,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/currency"
 	"github.com/monstercameron/CashFlux/internal/domain"
+	"github.com/monstercameron/CashFlux/internal/goalplan"
 	"github.com/monstercameron/CashFlux/internal/money"
 )
 
@@ -187,5 +188,80 @@ func TestGoalsForADebtNeverAskForMoreThanTheirPart(t *testing.T) {
 		if together != most {
 			t.Fatalf("%d go to the debt each month, and %d are needed: %+v", together, most, all)
 		}
+	}
+}
+
+// Partial and full debt payoff goals with APR populate DebtBalance and compute ByDay via LeastDebt
+// so monthly ask and finish month agree to the exact minor unit, even with mid-month payments.
+func TestDebtGoalMonthlyAskMatchesPathForFullAndPartialDebts(t *testing.T) {
+	apr24 := 24.0
+	h := household()
+	h.Accounts = append(h.Accounts, domain.Account{
+		ID: "card", Name: "Card", Type: domain.TypeCreditCard, Class: domain.ClassLiability, Currency: "USD",
+		LiabilitySign: domain.LiabilityNegativeOwed, OpeningBalance: usd(-20000_00), InterestRateAPR: &apr24,
+	})
+	g := aim("partial", 5000_00, march(1).AddDate(1, 0, 0)) // 12 months: Mar 2026 .. Feb 2027
+	g.AccountID, g.CreatedAt = "card", march(1)
+	h.Goals = []domain.Goal{g}
+
+	all, err := h.Saving(Owed{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := all[0]
+	if got.DebtBalance != usd(20000_00) {
+		t.Fatalf("DebtBalance = %v, want $20,000.00", got.DebtBalance)
+	}
+	rate, err := goalplan.DebtMonthlyRate(apr24)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantAsk, err := goalplan.LeastDebt(20000_00, 5000_00, 12, rate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.ByDay == nil || got.ByDay.Amount != wantAsk {
+		t.Fatalf("ByDay = %v, want %d", got.ByDay, wantAsk)
+	}
+	// Paying $300/mo on this $20k @ 24% debt never reaches the $5k goal.
+	under, err := got.Saver(300_00)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, reached, err := goalplan.Path(under); err != nil || reached {
+		t.Errorf("underpaying partial debt goal: reached=%v, err=%v", reached, err)
+	}
+	// Paying ByDay reaches in 12 months; 1 cent less does not.
+	exact, err := got.Saver(wantAsk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if path, reached, err := goalplan.Path(exact); err != nil || !reached || len(path) != 12 {
+		t.Errorf("exact partial debt ask: reached=%v len=%d err=%v, want 12", reached, len(path), err)
+	}
+	short, err := got.Saver(wantAsk - 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if path, reached, err := goalplan.Path(short); err != nil || (reached && len(path) <= 12) {
+		t.Errorf("ask-1 reached too early: reached=%v len=%d err=%v", reached, len(path), err)
+	}
+
+	// After a $300 mid-month payment in March, ByDay stays the exact same and Saver still finishes in 12 months.
+	h.Transactions = []domain.Transaction{{ID: "p1", AccountID: "card", Date: march(10), Amount: usd(300_00)}}
+	allAfter, err := h.Saving(Owed{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	gotAfter := allAfter[0]
+	if gotAfter.DebtBalance != usd(19700_00) || gotAfter.ByDay == nil || gotAfter.ByDay.Amount != wantAsk {
+		t.Fatalf("after mid-month payment: DebtBalance=%v ByDay=%v, want $19,700 and %d", gotAfter.DebtBalance, gotAfter.ByDay, wantAsk)
+	}
+	exactAfter, err := gotAfter.Saver(wantAsk)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if path, reached, err := goalplan.Path(exactAfter); err != nil || !reached || len(path) != 12 {
+		t.Errorf("after mid-month payment: reached=%v len=%d err=%v, want 12", reached, len(path), err)
 	}
 }

@@ -327,7 +327,7 @@ func (a alarm) check(edit AlertEdit, asks Asks) error {
 	var problems kernel.Problems
 	switch asks {
 	case AsksAmount:
-		if edit.Limit == nil || edit.Limit.Amount <= 0 || normalCode(edit.Limit.Currency) != a.base {
+		if edit.Limit == nil || edit.Limit.Amount <= 0 || edit.Limit.ExceedsMax() || normalCode(edit.Limit.Currency) != a.base {
 			problems.Add("limit", ProblemLimit)
 		}
 	case AsksDays:

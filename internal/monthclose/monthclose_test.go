@@ -252,7 +252,6 @@ func TestCopyBoostsCarriesForward(t *testing.T) {
 	}
 }
 
-
 func TestUncoveredOverageOutcomeByRolloverCadenceAndState(t *testing.T) {
 	cases := []struct {
 		name     string
@@ -278,7 +277,6 @@ func TestUncoveredOverageOutcomeByRolloverCadenceAndState(t *testing.T) {
 	}
 }
 
-
 func TestBuildCapturesCommittedAndFreeOnLeftovers(t *testing.T) {
 	statuses := []budgeting.Status{
 		{
@@ -303,5 +301,50 @@ func TestBuildCapturesCommittedAndFreeOnLeftovers(t *testing.T) {
 	}
 	if s.Leftovers[1].CommittedMinor != 3800 || s.Leftovers[1].FreeMinor != 200 {
 		t.Fatalf("Subscriptions committed/free = %d/%d, want 3800/200", s.Leftovers[1].CommittedMinor, s.Leftovers[1].FreeMinor)
+	}
+}
+
+func TestBuildRespectsPaidByTransferWhenRequiredIsZero(t *testing.T) {
+	statuses := []budgeting.Status{
+		{
+			Budget:    domain.Budget{ID: "b-trans", Name: "Transportation", Period: domain.PeriodMonthly},
+			Remaining: money.New(130000, "USD"),
+			Committed: budgeting.CommittedResult{
+				Required:       money.Zero("USD"),
+				PaidByTransfer: money.New(110000, "USD"),
+			},
+			FreeAfterCommitted: money.New(20000, "USD"),
+		},
+		{
+			Budget:    domain.Budget{ID: "b-tight", Name: "Tight", Period: domain.PeriodMonthly},
+			Remaining: money.New(50000, "USD"),
+			Committed: budgeting.CommittedResult{
+				Required:       money.Zero("USD"),
+				PaidByTransfer: money.New(55000, "USD"),
+			},
+			FreeAfterCommitted: money.New(-5000, "USD"),
+		},
+		{
+			Budget:          domain.Budget{ID: "b-err", Name: "Errored", Period: domain.PeriodMonthly},
+			Remaining:       money.New(40000, "USD"),
+			CommitmentError: &budgeting.BudgetEvaluationError{BudgetID: "b-err", Operation: "calculate committed budget"},
+			Committed: budgeting.CommittedResult{
+				PaidByTransfer: money.New(30000, "USD"),
+			},
+			FreeAfterCommitted: money.Zero("USD"),
+		},
+	}
+	s := Build(statuses, nil, 500000, 500000, 0, false)
+	if len(s.Leftovers) != 3 {
+		t.Fatalf("Leftovers len = %d, want 3", len(s.Leftovers))
+	}
+	if s.Leftovers[0].BudgetID != "b-trans" || s.Leftovers[0].CommittedMinor != 0 || s.Leftovers[0].FreeMinor != 20000 {
+		t.Fatalf("Transportation = %+v, want CommittedMinor=0 FreeMinor=20000", s.Leftovers[0])
+	}
+	if s.Leftovers[1].BudgetID != "b-tight" || s.Leftovers[1].CommittedMinor != 0 || s.Leftovers[1].FreeMinor != 0 {
+		t.Fatalf("Tight = %+v, want CommittedMinor=0 FreeMinor=0 (clamped)", s.Leftovers[1])
+	}
+	if s.Leftovers[2].BudgetID != "b-err" || s.Leftovers[2].CommittedMinor != 0 || s.Leftovers[2].FreeMinor != 40000 {
+		t.Fatalf("Errored = %+v, want fallback FreeMinor=40000", s.Leftovers[2])
 	}
 }

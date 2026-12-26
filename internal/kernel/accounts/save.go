@@ -94,6 +94,16 @@ func (d Draft) account(tx *kernel.Tx, base domain.Account) (domain.Account, erro
 	}
 	if d.Start != nil && d.Start.Amount.Currency != "" && d.Start.Amount.Currency != account.Currency {
 		problems.Add(string(accountedit.FieldOpening), ProblemUnusable)
+	} else if d.Start != nil && d.Start.Amount.ExceedsMax() {
+		problems.Add(string(accountedit.FieldOpening), ProblemUnusable)
+	} else if d.Start == nil && account.OpeningBalance.ExceedsMax() {
+		problems.Add(string(accountedit.FieldOpening), ProblemUnusable)
+	}
+	if account.CreditLimit.ExceedsMax() {
+		problems.Add(string(accountedit.FieldCreditLimit), ProblemUnusable)
+	}
+	if account.MinPayment.ExceedsMax() {
+		problems.Add(string(accountedit.FieldMinPayment), ProblemUnusable)
 	}
 	if err := d.checkHandle(tx, base, &problems); err != nil {
 		return domain.Account{}, err

@@ -290,8 +290,11 @@ func termOf(bought, sold time.Time) Term {
 // HeldLong reports whether shares bought on one day have been held for more than a year on another,
 // which is after the same day of the next year. IRS Publication 550 counts from the day after the
 // trade, so that day itself is still "a year or less". What was bought on February 29 is held for
-// more than a year from March 1.
+// more than a year from March 1. A zero date is never long-term.
 func HeldLong(bought, on time.Time) bool {
+	if bought.IsZero() || on.IsZero() {
+		return false
+	}
 	bought = dayOf(bought)
 	if bought.Month() == time.February && bought.Day() == 29 {
 		bought = bought.AddDate(0, 0, -1)

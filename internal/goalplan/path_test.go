@@ -172,3 +172,162 @@ func TestPathsOfGoalsForOneDebtAcrossCurrencies(t *testing.T) {
 		t.Errorf("convert error: got %v", err)
 	}
 }
+
+// Partial debt goals charge monthly interest on the full remaining debt principal, not just on
+// the goal's remaining target.
+func TestPartialDebtGoalChargesInterestOnFullDebt(t *testing.T) {
+	// $20,000 debt at 24% APR (2%/mo -> ~$400/mo interest) with a $5,000 goal paying $300/mo:
+	// the debt grows every month and the goal is NEVER reached.
+	balances, reached, err := Path(Saver{
+		Target:      5000_00,
+		DebtBalance: 20000_00,
+		First:       300_00,
+		Monthly:     300_00,
+		DebtAPR:     24.0,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reached || balances != nil {
+		t.Fatalf("partial debt goal with $300/mo on $20k@24%%: reached=%v len=%d, want never", reached, len(balances))
+	}
+
+	// Paying $800/mo exceeds the ~$400/mo interest and reaches the $5,000 goal, taking longer than
+	// paying $800/mo on a $5,000 full debt at 24% APR.
+	partialPath, reached, err := Path(Saver{
+		Target:      5000_00,
+		DebtBalance: 20000_00,
+		First:       800_00,
+		Monthly:     800_00,
+		DebtAPR:     24.0,
+	})
+	if err != nil || !reached {
+		t.Fatalf("partial debt goal at $800/mo: reached=%v, err=%v", reached, err)
+	}
+	fullPath, reached, err := Path(Saver{
+		Target:      5000_00,
+		DebtBalance: 5000_00,
+		First:       800_00,
+		Monthly:     800_00,
+		DebtAPR:     24.0,
+	})
+	if err != nil || !reached {
+		t.Fatalf("full debt goal at $800/mo: reached=%v, err=%v", reached, err)
+	}
+	if len(partialPath) <= len(fullPath) {
+		t.Errorf("partial goal took %d months, expected strictly more than full $5k debt (%d months)", len(partialPath), len(fullPath))
+	}
+}
+
+// Non-amortizing debts and int64 balance overflows must never be reported as reached with a fake date.
+func TestNonAmortizingAndOverflowDebtNeverReaches(t *testing.T) {
+	cases := []struct {
+		name  string
+		saver Saver
+	}{
+		{
+			name: "$10k at 36% APR paying $100/mo",
+			saver: Saver{
+				Target: 10000_00, DebtBalance: 10000_00,
+				First: 100_00, Monthly: 100_00, DebtAPR: 36.0,
+			},
+		},
+		{
+			name: "$50k at 29.99% APR paying $500/mo",
+			saver: Saver{
+				Target: 50000_00, DebtBalance: 50000_00,
+				First: 500_00, Monthly: 500_00, DebtAPR: 29.99,
+			},
+		},
+		{
+			name: "overflow during long pause with extreme APR",
+			saver: Saver{
+				Target: 10000_00, DebtBalance: 10000_00,
+				First: 0, Monthly: 100_00, DebtAPR: 10000.0, Wait: 1200,
+			},
+		},
+	}
+	for _, tc := range cases {
+		balances, reached, err := Path(tc.saver)
+		if err != nil {
+			t.Fatalf("%s: unexpected error %v", tc.name, err)
+		}
+		if reached || balances != nil {
+			t.Errorf("%s: got reached=%v (len=%d), want never reached", tc.name, reached, len(balances))
+		}
+	}
+
+	// A hopeless debt goal ahead of a saving goal in Paths continues consuming its monthly share
+	// of Left so the saving goal behind it does not falsely steal its payment.
+	same := func(_ int, amount int64) (int64, error) { return amount, nil }
+	savers := []Saver{
+		{Target: 20000_00, DebtBalance: 20000_00, First: 300_00, Monthly: 300_00, DebtAPR: 24.0},
+		{Target: 1200_00, First: 100_00, Monthly: 100_00},
+	}
+	got, err := Paths(savers, &Left{First: 350_00, Amount: 350_00, Value: same, Part: same})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got[0] != nil {
+		t.Errorf("non-amortizing debt goal should be nil, got len %d", len(got[0]))
+	}
+	if len(got[1]) != 24 {
+		t.Errorf("saving goal behind hopeless debt took %d months, want 24 ($50/mo leftover)", len(got[1]))
+	}
+}
+
+// LeastDebt agrees with Path to the exact minor unit for full and partial debt goals, including
+// high-APR loans where payoff.LevelPayment overshoots by up to 2.5% and finishes 1 month early.
+func TestLeastDebtAgreesWithPathToTheCent(t *testing.T) {
+	cases := []struct {
+		name    string
+		owed    int64
+		missing int64
+		months  int64
+		apr     float64
+	}{
+		{"$10k full @ 6% over 24m", 10000_00, 10000_00, 24, 6.0},
+		{"$10k full @ 30% over 24m", 10000_00, 10000_00, 24, 30.0},
+		{"$10k full @ 30% over 40m", 10000_00, 10000_00, 40, 30.0},
+		{"$20k partial $5k @ 24% over 12m", 20000_00, 5000_00, 12, 24.0},
+		{"$20k partial $5k @ 24% over 36m", 20000_00, 5000_00, 36, 24.0},
+		{"$100k tiny $100 @ 24% over 12m", 100000_00, 100_00, 12, 24.0},
+		{"1 month @ 30%", 10000_00, 10000_00, 1, 30.0},
+		{"0% APR over 12m", 10000_00, 10000_00, 12, 0.0},
+	}
+	for _, tc := range cases {
+		rate, err := DebtMonthlyRate(tc.apr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ask, err := LeastDebt(tc.owed, tc.missing, tc.months, rate)
+		if err != nil {
+			t.Fatalf("%s: LeastDebt err = %v", tc.name, err)
+		}
+		balances, reached, err := Path(Saver{
+			Target:      tc.missing,
+			DebtBalance: tc.owed,
+			First:       ask,
+			Monthly:     ask,
+			DebtAPR:     tc.apr,
+		})
+		if err != nil || !reached || int64(len(balances)) > tc.months {
+			t.Errorf("%s: ask=%d did not reach in %d months (reached=%v len=%d err=%v)", tc.name, ask, tc.months, reached, len(balances), err)
+		}
+		if ask > 0 {
+			short, shortReached, err := Path(Saver{
+				Target:      tc.missing,
+				DebtBalance: tc.owed,
+				First:       ask - 1,
+				Monthly:     ask - 1,
+				DebtAPR:     tc.apr,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if shortReached && int64(len(short)) <= tc.months {
+				t.Errorf("%s: ask-1 (%d) also reached in %d <= %d months", tc.name, ask-1, len(short), tc.months)
+			}
+		}
+	}
+}

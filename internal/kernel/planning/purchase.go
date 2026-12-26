@@ -66,6 +66,8 @@ func purchase(b saving.Book, try PurchaseTry, canEdit bool) (Purchase, error) {
 	case out.Price == nil:
 		out.State = PurchaseNoPrice
 		return out, nil
+	case out.Price.ExceedsMax():
+		return out, tooLarge("price", money.ErrOverflow)
 	case out.Pace == nil && months > 0:
 		out.State = PurchaseNoPace
 		return out, nil

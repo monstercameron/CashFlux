@@ -51,6 +51,16 @@ func TestCarLoanTransferPaymentsClearBudgetCommittedHoldback(t *testing.T) {
 	if page.Budgets[0].BillsDue.Amount != usd(0) {
 		t.Errorf("Transportation BillsDue = %v, want $0 after both car loan transfer payments posted", page.Budgets[0].BillsDue.Amount)
 	}
+	if page.Budgets[0].Free != usd(20000) {
+		t.Errorf("Transportation Free = %v, want $200 (transfer-paid $1,100 must never jump back into Free)", page.Budgets[0].Free)
+	}
+	if page.Budgets[0].PerDay != usd(20000/6) {
+		t.Errorf("Transportation PerDay = %v, want %v ($200 over 6 remaining days)", page.Budgets[0].PerDay, usd(20000/6))
+	}
+	// View spans Dec 1..Jan 1 inclusive: $200 free in Dec + 1/31 of Jan's $200 ($6.45) = $206.45.
+	if page.Opening.Left.Amount != usd(20645) {
+		t.Errorf("Opening.Left = %v, want $206.45 (must not count transfer-paid $1,100 as free)", page.Opening.Left.Amount)
+	}
 	if page.Whole == nil {
 		t.Fatalf("expected non-nil Whole summary on current month")
 	}

@@ -211,6 +211,8 @@ func (d PlanDraft) start(b dues.Book, problems *kernel.Problems) (int64, error) 
 			problems.Add("amount", ProblemAmount)
 		case d.Amount.Currency != b.Rates.Base:
 			problems.Add("amount", ProblemCurrency, b.Rates.Base)
+		case d.Amount.ExceedsMax():
+			problems.Add("monthly", ProblemTooLarge)
 		default:
 			return d.Amount.Amount, nil
 		}
@@ -270,6 +272,9 @@ func (d PlanDraft) monthly(out *domain.Plan, before domain.Plan, base string, pr
 	case d.Monthly.Currency != base:
 		problems.Add("monthly", ProblemCurrency, base)
 		return
+	case d.Monthly.ExceedsMax():
+		problems.Add("monthly", ProblemTooLarge)
+		return
 	}
 	var old []domain.PlanItem
 	for _, item := range before.Items {
@@ -315,6 +320,9 @@ func (d PlanDraft) once(out *domain.Plan, base string, problems *kernel.Problems
 			continue
 		case once.Amount.Currency != base:
 			problems.Add(field+"amount", ProblemCurrency, base)
+			continue
+		case once.Amount.ExceedsMax():
+			problems.Add(field+"amount", ProblemTooLarge)
 			continue
 		}
 		item := domain.PlanItem{ID: once.ID, Label: name, Kind: domain.PlanItemOneTime, Amount: once.Amount.Amount, Day: dateutil.CalendarDayUTC(once.Day)}

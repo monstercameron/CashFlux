@@ -26,7 +26,8 @@ type CoverRequest struct {
 
 // CoverSourceFunds resolves source room from the same effective cap and bill
 // commitments as the budget card. Saving targets are never spending donors.
-// Covers use Free, so a recurring bill is not silently left without funding.
+// Covers use Free, so neither upcoming bills nor transfer-paid bills can be
+// silently left without funding or moved to another budget.
 func CoverSourceFunds(b domain.Budget, in ViewInput) (SourceFunds, error) {
 	if b.IsSaving() {
 		return SourceFunds{}, fmt.Errorf("%w: savings target %q cannot fund a cover", ErrInsufficientSource, b.ID)
@@ -39,7 +40,15 @@ func CoverSourceFunds(b domain.Budget, in ViewInput) (SourceFunds, error) {
 	if v.CommitmentError != nil {
 		return SourceFunds{}, v.CommitmentError
 	}
-	return SourceFundsOf(v.Status.Limit, v.Status.Remaining, v.Committed.Required), nil
+	remaining := v.Status.Remaining
+	if v.Committed.PaidByTransfer.IsPositive() {
+		var err error
+		remaining, err = remaining.Sub(v.Committed.PaidByTransfer)
+		if err != nil {
+			return SourceFunds{}, fmt.Errorf("deduct transfer-paid bills for cover source %q: %w", b.ID, err)
+		}
+	}
+	return SourceFundsOf(v.Status.Limit, remaining, v.Committed.Required), nil
 }
 
 // PlanCover builds every debit and credit without mutating its inputs. All

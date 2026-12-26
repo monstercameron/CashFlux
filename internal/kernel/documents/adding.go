@@ -103,6 +103,9 @@ func (v *verdict) paidFrom() string {
 
 // book stores the transaction of a new line, and makes the other side of a transfer.
 func (v *verdict) book(tx *kernel.Tx, done *outcome) error {
+	if v.plan.Amount.ExceedsMax() {
+		return refuse("amount", ProblemAmount)
+	}
 	rows := []domain.Transaction{v.plan}
 	switch {
 	case v.with != nil:
@@ -124,6 +127,9 @@ func (v *verdict) book(tx *kernel.Tx, done *outcome) error {
 			return refuse("", ProblemAmount)
 		}
 		other.Amount = money.New(amount*v.to.InflowSign(), v.to.Currency)
+		if other.Amount.ExceedsMax() {
+			return refuse("amount", ProblemAmount)
+		}
 		from, err := kernel.Require(tx, kernel.Accounts, v.plan.AccountID)
 		if err != nil {
 			return err

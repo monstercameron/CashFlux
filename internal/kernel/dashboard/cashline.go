@@ -10,6 +10,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/balancesheet"
 	"github.com/monstercameron/CashFlux/internal/bills"
 	"github.com/monstercameron/CashFlux/internal/dateutil"
+	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread/dues"
 	"github.com/monstercameron/CashFlux/internal/ledger"
@@ -18,9 +19,9 @@ import (
 )
 
 // cashLine plays the bills that Spendable takes off against the cash there is, day by day. It is
-// nil when no account holds cash.
+// nil when no counting cash account is in view.
 func (f *facts) cashLine(spendable Spendable) (*CashLine, error) {
-	if spendable.State == Unknown {
+	if len(f.cashAccounts()) == 0 {
 		return nil, nil
 	}
 	spend, err := f.toSpend()
@@ -64,13 +65,25 @@ func (f *facts) cashLine(spendable Spendable) (*CashLine, error) {
 	return out, nil
 }
 
-// cashBefore is what the accounts that hold cash now held on the days of this month before today.
-func (f *facts) cashBefore() ([]CashDay, error) {
-	spend, err := f.toSpend()
-	if err != nil {
-		return nil, err
+// cashAccounts returns every counting cash account in view, including overdrawn ones,
+// matching the accounts summed into CashLine.Start (spendable cash minus overdrawn cash).
+func (f *facts) cashAccounts() []domain.Account {
+	var out []domain.Account
+	for _, account := range f.accounts {
+		if accountkind.Counts(account) && accountkind.Of(account, f.today) == accountkind.Cash {
+			out = append(out, account)
+		}
 	}
-	accounts := spend.Accounts
+	return out
+}
+
+// cashBefore is what the counting cash accounts in view (including overdrawn ones) held on the
+// days of this month before today, so the line never jumps when an account crosses zero.
+func (f *facts) cashBefore() ([]CashDay, error) {
+	accounts := f.cashAccounts()
+	if len(accounts) == 0 {
+		return nil, nil
+	}
 	from := balancesheet.Opens(ledger.Begins(accounts, f.all, f.now), f.today, 1)
 	days := balancesheet.Moments(from, f.today, 0)
 	if len(days) == 0 {
@@ -103,15 +116,19 @@ func (f *facts) cashBefore() ([]CashDay, error) {
 		}
 	}
 	running := make([]money.Money, len(accounts))
+	conventions := make([]reconcile.Convention, len(accounts))
 	pos := make([]int, len(accounts))
+	var err error
 	for i, account := range accounts {
 		slices.SortStableFunc(byAcct[i], func(a, b dayDelta) int {
 			return a.day.Compare(b.day)
 		})
+		conventions[i] = reconcile.ConventionFor(account)
 		if running[i], err = ledger.BalanceThrough(account, nil, days[0]); err != nil {
 			return nil, err
 		}
 	}
+	stated := make([]money.Money, len(accounts))
 	out := make([]CashDay, 0, len(days))
 	for _, day := range days {
 		cutoff := dateutil.CalendarDayUTC(day)
@@ -123,8 +140,9 @@ func (f *facts) cashBefore() ([]CashDay, error) {
 				}
 				pos[i]++
 			}
+			stated[i] = money.New(reconcile.Stated(running[i].Amount, conventions[i]), running[i].Currency)
 		}
-		held, err := f.sum(running)
+		held, err := f.sum(stated)
 		if err != nil {
 			return nil, err
 		}
@@ -160,10 +178,7 @@ func (f *facts) overdrawnCash() (kernel.Total, error) {
 		return kernel.Total{}, err
 	}
 	var amounts []money.Money
-	for _, account := range f.accounts {
-		if !accountkind.Counts(account) || accountkind.Of(account, f.today) != accountkind.Cash {
-			continue
-		}
+	for _, account := range f.cashAccounts() {
 		balance := balances[account.ID]
 		balance.Amount = reconcile.Stated(balance.Amount, reconcile.ConventionFor(account))
 		if !accountkind.Spendable(account, balance.Amount, f.today) {

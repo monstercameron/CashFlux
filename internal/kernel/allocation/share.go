@@ -21,9 +21,15 @@ func (s service) do(ctx context.Context, name string, plan func(*kernel.Tx) erro
 func (s service) Share(ctx context.Context, share Share) (kernel.Receipt, error) {
 	return s.share(ctx, share.ID, share.Stamp, func(b *book, now time.Time) (*draft, error) {
 		var problems kernel.Problems
-		if share.Ask.Amount == nil || !share.Ask.Amount.IsPositive() {
+		if share.Ask.Amount == nil || !share.Ask.Amount.IsPositive() || share.Ask.Amount.ExceedsMax() {
 			problems.Add("amount", ProblemAmount)
 			return nil, problems.Err()
+		}
+		for _, fixed := range share.Ask.Fixed {
+			if fixed.ExceedsMax() {
+				problems.Add("fixed", ProblemFixed)
+				return nil, problems.Err()
+			}
 		}
 		d, err := b.draft(now, share.Ask)
 		if err != nil {

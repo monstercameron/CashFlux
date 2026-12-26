@@ -78,7 +78,11 @@ func (w *world) judge(in *imported, s said) ([]verdict, error) {
 	c.verdicts = make([]verdict, len(in.lines))
 	for i := range in.lines {
 		l := &in.lines[i]
-		v := verdict{line: l, said: s.lines[i], key: keys[i], booked: s.lines[i].Amount * c.account.InflowSign()}
+		saidLine := s.lines[i]
+		if saidLine.Flaw == "" && money.New(saidLine.Amount, c.account.Currency).ExceedsMax() {
+			saidLine.Flaw = statement.BadAmount
+		}
+		v := verdict{line: l, said: saidLine, key: keys[i], booked: saidLine.Amount * c.account.InflowSign()}
 		if d := l.Decided; d != nil && d.Said == signature(v.said) {
 			v.answer = d
 		}

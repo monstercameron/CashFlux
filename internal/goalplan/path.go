@@ -32,9 +32,14 @@ type Saver struct {
 	// in goalinterest.Project, which formal/lean/CashFlux/SavingGrowth.lean proves.
 	Growth money.Rate
 	// DebtAPR is the yearly interest rate in percent on a linked debt payoff goal. When positive,
-	// each month after the first charges a twelfth of it on the remaining balance (Target - Have),
-	// matching payoff.Amortize.
+	// each month after the first charges a twelfth of it on the remaining debt balance, matching
+	// payoff.Amortize.
 	DebtAPR float64
+	// DebtBalance is the total remaining principal on the linked debt at the start of the path, in
+	// minor units of the saver's currency. When positive and greater than Target-Have (a partial
+	// payoff goal), monthly debt interest is charged on the full remaining debt rather than only on
+	// the goal's remaining target. When zero, interest is charged on Target-Have (a full payoff goal).
+	DebtBalance int64
 }
 
 // pays is what the saver wants in a month, the first of which is zero.
@@ -118,6 +123,72 @@ func Least(have, target, months int64, growth money.Rate) (int64, error) {
 	return high, nil
 }
 
+// DebtMonthlyRate converts a yearly debt APR in percent into the exact monthly interest rate
+// (APR / 12), matching payoff.Amortize and ADR 0002 rule 13. Non-positive rates return zero.
+func DebtMonthlyRate(aprPercent float64) (money.Rate, error) {
+	yearly, err := money.Percent(aprPercent)
+	if err != nil {
+		return money.Rate{}, fmt.Errorf("goalplan: debt rate: %w", err)
+	}
+	if yearly.Sign() <= 0 {
+		return money.Rate{}, nil
+	}
+	twelve, _ := money.NewRate(12, 1)
+	rate, err := yearly.Div(twelve)
+	if err != nil {
+		return money.Rate{}, fmt.Errorf("goalplan: debt rate: %w", err)
+	}
+	return rate, nil
+}
+
+// LeastDebt returns the least monthly payment that reduces a debt of balance owed by missing (to
+// owed - missing) within months payments, matching Path to the minor unit. The first payment is
+// made now, and each of the remaining months-1 months charges debtRate on the full remaining debt
+// balance (rounded half away from zero) before that month's payment.
+// formal/lean/CashFlux/DebtGoal.lean proves that LeastDebt reaches the target in time and that no
+// smaller payment does.
+func LeastDebt(owed, missing, months int64, debtRate money.Rate) (int64, error) {
+	if missing <= 0 {
+		return 0, nil
+	}
+	if debtRate.Sign() < 0 {
+		return 0, goalinterest.ErrInvalid
+	}
+	flat, err := money.CeilDiv(missing, months)
+	if err != nil || debtRate.Sign() == 0 || months == 1 {
+		return flat, err
+	}
+	owed = max(owed, missing)
+	floor := owed - missing
+	reaches := func(each int64) bool {
+		bal := owed - each
+		if bal <= floor {
+			return true
+		}
+		for month := int64(1); month < months; month++ {
+			interest, err := debtRate.Of(bal, money.RoundHalfAwayFromZero)
+			if err != nil || interest >= each {
+				return false
+			}
+			bal -= each - interest
+			if bal <= floor {
+				return true
+			}
+		}
+		return false
+	}
+	low, high := flat-1, missing
+	for high-low > 1 {
+		try := low + (high-low)/2
+		if reaches(try) {
+			high = try
+		} else {
+			low = try
+		}
+	}
+	return high, nil
+}
+
 // Path returns the balance at the end of each month, up to the one in which the target is reached.
 // The last payment is only what is still missing. reached is false when that takes longer than a
 // hundred years; the balances up to then are not returned.
@@ -134,131 +205,226 @@ func Path(s Saver) (balances []int64, reached bool, err error) {
 // nil everyone gets all of it. Entry i holds the balances of saver i as in Path, and is nil when it
 // does not get there within a hundred years.
 func Paths(savers []Saver, left *Left) ([][]int64, error) {
-	paths := make([][]int64, len(savers))
-	have := make([]int64, len(savers))
-	done := make([]bool, len(savers))
-	debtRates, err := debtRatesOf(savers)
+	st, err := newPathState(savers)
 	if err != nil {
 		return nil, err
 	}
-	open := len(savers)
-	for i, s := range savers {
-		if s.First < 0 || s.Monthly < 0 || s.Due < 0 || s.Bills < 0 || s.Growth.Sign() < 0 {
-			return nil, goalinterest.ErrInvalid
+	for month := 0; month <= goalinterest.MaxMonths && st.open > 0; month++ {
+		wants, moves, err := st.prepare(month)
+		if err != nil {
+			return nil, err
 		}
-		have[i] = s.Have
-	}
-	for month := 0; month <= goalinterest.MaxMonths && open > 0; month++ {
-		wants := make([]int64, len(savers))
-		moves := false
-		for i, s := range savers {
-			if done[i] {
-				continue
-			}
-			if month > 0 {
-				var ok, moved bool
-				have[i], moved, ok, err = stepBalance(have[i], s, debtRates[i], month)
-				if err != nil {
-					return nil, err
-				}
-				if !ok {
-					done[i] = true
-					open--
-					continue
-				}
-				moves = moves || moved
-			}
-			lacks, err := money.Sub(s.Target, have[i])
-			if err != nil {
-				return nil, fmt.Errorf("goalplan: month %d: %w", month, err)
-			}
-			lacks = max(lacks, 0)
-			brought := s.comes(month, lacks)
-			have[i] += brought // never above the target
-			moves = moves || brought > 0
-			wants[i] = s.pays(month, lacks-brought)
-			already, err := withSum(s, wants)
-			if err != nil {
-				return nil, err
-			}
-			wants[i] = max(wants[i]-already, 0)
+		if st.open == 0 {
+			break
 		}
 		gets, err := left.give(wants, month)
 		if err != nil {
 			return nil, err
 		}
-		for i := range savers {
-			if done[i] {
-				continue
-			}
-			moves = moves || gets[i] > 0
-			have[i] += gets[i] // never above the target, or nothing was added
-			got, err := withSum(savers[i], gets)
-			if err != nil {
-				return nil, err
-			}
-			have[i] += min(got, max(savers[i].Target-have[i], 0))
-			moves = moves || got > 0
-			paths[i] = append(paths[i], have[i])
-			if have[i] >= savers[i].Target {
-				done[i] = true
-				open--
-			}
+		moreMoves, err := st.apply(gets)
+		if err != nil {
+			return nil, err
 		}
-		if month > 0 && !moves {
+		if month > 0 && !moves && !moreMoves {
 			break
 		}
 	}
-	for i := range paths {
-		if !done[i] {
-			paths[i] = nil
+	for i := range st.paths {
+		if !st.reached[i] {
+			st.paths[i] = nil
 		}
 	}
-	return paths, nil
+	return st.paths, nil
+}
+
+type pathState struct {
+	savers    []Saver
+	debtRates []money.Rate
+	paths     [][]int64
+	have      []int64
+	owed      []int64
+	debtFloor []int64
+	done      []bool
+	reached   []bool
+	hopeless  []bool
+	open      int
+}
+
+func newPathState(savers []Saver) (*pathState, error) {
+	debtRates, err := debtRatesOf(savers)
+	if err != nil {
+		return nil, err
+	}
+	n := len(savers)
+	st := &pathState{
+		savers:    savers,
+		debtRates: debtRates,
+		paths:     make([][]int64, n),
+		have:      make([]int64, n),
+		owed:      make([]int64, n),
+		debtFloor: make([]int64, n),
+		done:      make([]bool, n),
+		reached:   make([]bool, n),
+		hopeless:  make([]bool, n),
+		open:      n,
+	}
+	for i, s := range savers {
+		if s.First < 0 || s.Monthly < 0 || s.Due < 0 || s.Bills < 0 || s.DebtBalance < 0 || s.Growth.Sign() < 0 {
+			return nil, goalinterest.ErrInvalid
+		}
+		st.have[i] = s.Have
+		if debtRates[i].Sign() > 0 {
+			lacks0, err := money.Sub(s.Target, s.Have)
+			if err != nil {
+				return nil, err
+			}
+			lacks0 = max(lacks0, 0)
+			st.owed[i] = max(s.DebtBalance, lacks0)
+			st.debtFloor[i] = st.owed[i] - lacks0
+		}
+	}
+	return st, nil
+}
+
+func (st *pathState) prepare(month int) (wants []int64, moves bool, err error) {
+	wants = make([]int64, len(st.savers))
+	for i, s := range st.savers {
+		if st.done[i] {
+			continue
+		}
+		if st.hopeless[i] {
+			wants[i] = s.pays(month, math.MaxInt64)
+			already, err := withSum(s, wants)
+			if err != nil {
+				return nil, false, err
+			}
+			wants[i] = max(wants[i]-already, 0)
+			continue
+		}
+		if month > 0 {
+			moved, ok, err := st.step(i, month)
+			if err != nil {
+				return nil, false, err
+			}
+			if !ok {
+				st.hopeless[i] = true
+				st.paths[i] = nil
+				st.open--
+				wants[i] = s.pays(month, math.MaxInt64)
+				already, err := withSum(s, wants)
+				if err != nil {
+					return nil, false, err
+				}
+				wants[i] = max(wants[i]-already, 0)
+				continue
+			}
+			moves = moves || moved
+		}
+		var lacks int64
+		if st.debtRates[i].Sign() > 0 {
+			if st.have[i] < s.Target {
+				lacks = max(st.owed[i]-st.debtFloor[i], 0)
+			}
+		} else {
+			lacks, err = money.Sub(s.Target, st.have[i])
+			if err != nil {
+				return nil, false, fmt.Errorf("goalplan: month %d: %w", month, err)
+			}
+			lacks = max(lacks, 0)
+		}
+		brought := s.comes(month, lacks)
+		st.have[i] += brought // never above the target
+		if st.debtRates[i].Sign() > 0 {
+			st.owed[i] = max(st.owed[i]-brought, 0)
+		}
+		moves = moves || brought > 0
+		wants[i] = s.pays(month, lacks-brought)
+		already, err := withSum(s, wants)
+		if err != nil {
+			return nil, false, err
+		}
+		wants[i] = max(wants[i]-already, 0)
+	}
+	return wants, moves, nil
+}
+
+func (st *pathState) step(i, month int) (moved, ok bool, err error) {
+	s := st.savers[i]
+	if st.debtRates[i].Sign() > 0 {
+		interest, intErr := st.debtRates[i].Of(st.owed[i], money.RoundHalfAwayFromZero)
+		if intErr != nil {
+			return false, false, nil
+		}
+		if len(s.With) == 0 && month >= s.Wait {
+			if cap, capErr := money.Add(s.Bills, s.Monthly); capErr == nil && interest >= cap {
+				return false, false, nil
+			}
+		}
+		nextOwed, addErr := money.Add(st.owed[i], interest)
+		if addErr != nil {
+			return false, false, nil
+		}
+		nextHave, subErr := money.Sub(st.have[i], interest)
+		if subErr != nil {
+			return false, false, nil
+		}
+		if _, subErr = money.Sub(s.Target, nextHave); subErr != nil {
+			return false, false, nil
+		}
+		st.owed[i], st.have[i] = nextOwed, nextHave
+		return interest > 0, true, nil
+	}
+	now, err := grown(st.have[i], s.Growth)
+	if err != nil {
+		return false, false, fmt.Errorf("goalplan: month %d: %w", month, err)
+	}
+	moved = now > st.have[i]
+	st.have[i] = now
+	return moved, true, nil
+}
+
+func (st *pathState) apply(gets []int64) (bool, error) {
+	moves := false
+	for i, s := range st.savers {
+		if st.done[i] || st.hopeless[i] {
+			continue
+		}
+		moves = moves || gets[i] > 0
+		st.have[i] += gets[i] // never above the target, or nothing was added
+		got, err := withSum(s, gets)
+		if err != nil {
+			return false, err
+		}
+		st.have[i] += min(got, max(s.Target-st.have[i], 0))
+		moves = moves || got > 0
+		if st.debtRates[i].Sign() > 0 {
+			st.owed[i] = max(st.owed[i]-gets[i]-got, 0)
+			st.paths[i] = append(st.paths[i], max(st.have[i], 0))
+		} else {
+			st.paths[i] = append(st.paths[i], st.have[i])
+		}
+		if st.have[i] >= s.Target {
+			st.reached[i] = true
+			st.done[i] = true
+			st.open--
+		}
+	}
+	return moves, nil
 }
 
 // debtRatesOf converts each saver's DebtAPR into a monthly rate matching payoff.Amortize.
 func debtRatesOf(savers []Saver) ([]money.Rate, error) {
 	rates := make([]money.Rate, len(savers))
-	twelve, _ := money.NewRate(12, 1)
 	for i, s := range savers {
 		if s.DebtAPR <= 0 {
 			continue
 		}
-		yearly, err := money.Percent(s.DebtAPR)
-		if err != nil {
-			return nil, fmt.Errorf("goalplan: debt rate: %w", err)
-		}
-		if rates[i], err = yearly.Div(twelve); err != nil {
-			return nil, fmt.Errorf("goalplan: debt rate: %w", err)
+		var err error
+		if rates[i], err = DebtMonthlyRate(s.DebtAPR); err != nil {
+			return nil, err
 		}
 	}
 	return rates, nil
-}
-
-// stepBalance applies one month's debt interest (on Target-have) or saving growth (on have).
-// ok is false when debt interest overflows int64, meaning the debt cannot be paid off.
-func stepBalance(have int64, s Saver, debtRate money.Rate, month int) (next int64, moved, ok bool, err error) {
-	if debtRate.Sign() > 0 {
-		owed, subErr := money.Sub(s.Target, have)
-		if subErr != nil || owed < 0 {
-			return have, false, false, nil
-		}
-		interest, intErr := debtRate.Of(owed, money.RoundHalfAwayFromZero)
-		if intErr != nil {
-			return have, false, false, nil
-		}
-		nextHave, subErr := money.Sub(have, interest)
-		if subErr != nil {
-			return have, false, false, nil
-		}
-		return nextHave, interest > 0, true, nil
-	}
-	now, err := grown(have, s.Growth)
-	if err != nil {
-		return have, false, false, fmt.Errorf("goalplan: month %d: %w", month, err)
-	}
-	return now, now > have, true, nil
 }
 
 // withSum converts and adds what earlier savers for the same debt want or get, in s's currency.

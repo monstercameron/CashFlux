@@ -298,6 +298,8 @@ func (p *planner) add(row planRow, bills, covers map[string]bool, problems *kern
 			problems.Add(row.ID, ProblemCurrency, code)
 		} else if kept.IsNegative() {
 			problems.Add(row.ID, ProblemAmount)
+		} else if kept.ExceedsMax() {
+			problems.Add(row.ID, ProblemTooLarge)
 		}
 		row.Kept, row.Amount = true, kept
 	}
@@ -508,19 +510,8 @@ func (p *planner) propose(r kernel.Reader) (Proposal, error) {
 		return fail(err)
 	}
 	if limit := p.ask.Max; limit != nil {
-		if err := checkAmount(*limit, p.base); err != nil {
+		if total, err = p.applyMax(limit, fixed, total, rows, weights, &out); err != nil {
 			return fail(err)
-		}
-		out.NoRoom = fixed > limit.Amount
-		if !out.NoRoom && total > limit.Amount {
-			if err := p.share(limit.Amount-fixed, rows, weights, true); err != nil {
-				return fail(err)
-			}
-			shrunk, err := p.monthlyOf(rows)
-			if err != nil {
-				return fail(err)
-			}
-			total = fixed + shrunk // Not more than the maximum.
 		}
 	}
 	missing = p.missing(missing)
@@ -543,6 +534,30 @@ func (p *planner) propose(r kernel.Reader) (Proposal, error) {
 	}
 	p.write(&out)
 	return out, nil
+}
+
+// applyMax enforces an explicit plan ceiling and shrinks flexible rows to fit.
+func (p *planner) applyMax(limit *money.Money, fixed, total int64, rows []*planRow, weights []int64, out *Proposal) (int64, error) {
+	if err := checkAmount(*limit, p.base); err != nil {
+		return 0, err
+	}
+	if limit.ExceedsMax() {
+		var problems kernel.Problems
+		problems.Add("amount", ProblemTooLarge)
+		return 0, problems.Err()
+	}
+	out.NoRoom = fixed > limit.Amount
+	if !out.NoRoom && total > limit.Amount {
+		if err := p.share(limit.Amount-fixed, rows, weights, true); err != nil {
+			return 0, err
+		}
+		shrunk, err := p.monthlyOf(rows)
+		if err != nil {
+			return 0, err
+		}
+		total = fixed + shrunk // Not more than the maximum.
+	}
+	return total, nil
 }
 
 // monthlyOf adds up what rows take in a month.

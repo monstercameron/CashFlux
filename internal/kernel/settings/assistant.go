@@ -87,7 +87,7 @@ func aiText(r kernel.Reader) (AIText, error) {
 
 func (s service) SetAILimit(ctx context.Context, limit *money.Money) (kernel.Receipt, error) {
 	return s.change(ctx, "setAILimit", func(tx *kernel.Tx) error {
-		if limit != nil && (limit.Amount <= 0 || limit.Currency != aiCurrency) {
+		if limit != nil && (limit.Amount <= 0 || limit.ExceedsMax() || limit.Currency != aiCurrency) {
 			return invalid("limit", ProblemLimit)
 		}
 		stored, err := kernel.Settings(tx)

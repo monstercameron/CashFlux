@@ -144,3 +144,41 @@ func TestTheRestMatchesTheProvedModel(t *testing.T) {
 		t.Error("a rest that no amount can hold is not refused")
 	}
 }
+
+func TestCommittedPartitionMatchesTheProvedModel(t *testing.T) {
+	for _, v := range vectors(t, "committed.tsv", 10) {
+		limit, rem, req, paid := v[0][0], v[1][0], v[2][0], v[3][0]
+		wantCom, wantFM, wantFS := v[4][0], v[5][0], v[6][0]
+		wantMov, wantKept, wantCF := v[7][0], v[8][0], v[9][0]
+
+		gotCom, gotFM, gotFS, err := PartitionCommitted(rem, req, paid)
+		if err != nil {
+			t.Fatalf("PartitionCommitted(%d, %d, %d) err = %v", rem, req, paid, err)
+		}
+		if gotCom != wantCom || gotFM != wantFM || gotFS != wantFS {
+			t.Fatalf("PartitionCommitted(%d, %d, %d) = (%d, %d, %d); the model says (%d, %d, %d)",
+				rem, req, paid, gotCom, gotFM, gotFS, wantCom, wantFM, wantFS)
+		}
+		if gotCom+paid+gotFM != rem {
+			t.Fatalf("conservation failed: %d + %d + %d != %d", gotCom, paid, gotFM, rem)
+		}
+		if req+paid+gotFS != rem {
+			t.Fatalf("signed conservation failed: %d + %d + %d != %d", req, paid, gotFS, rem)
+		}
+
+		funds := SourceFundsOf(money.New(limit, "USD"), money.New(rem-paid, "USD"), money.New(req, "USD"))
+		if funds.Movable.Amount != wantMov || funds.Committed.Amount != wantKept || funds.Free.Amount != wantCF {
+			t.Fatalf("SourceFundsOf(%d, %d-%d, %d) = (mov=%d, kept=%d, free=%d); the model says (%d, %d, %d)",
+				limit, rem, paid, req, funds.Movable.Amount, funds.Committed.Amount, funds.Free.Amount, wantMov, wantKept, wantCF)
+		}
+	}
+	if _, _, _, err := PartitionCommitted(math.MinInt64, 0, 1); err == nil {
+		t.Error("underflow in PartitionCommitted was not refused")
+	}
+	if _, _, _, err := PartitionCommitted(100, -1, 0); err == nil {
+		t.Error("negative required in PartitionCommitted was not refused")
+	}
+	if _, _, _, err := PartitionCommitted(100, 0, -1); err == nil {
+		t.Error("negative paidByTransfer in PartitionCommitted was not refused")
+	}
+}

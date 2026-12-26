@@ -47,7 +47,8 @@ func (s service) Settle(ctx context.Context, payments []string) (kernel.Receipt,
 	}})
 }
 
-// settle takes back what nothing needs any more, and books for new payments.
+// settle takes back what nothing needs any more, books for new payments, and recalculates affected
+// booked entries.
 func (b book) settle(tx *kernel.Tx, payments []string) error {
 	var fresh []kernel.Delta[domain.Transaction]
 	for _, row := range b.Rows {
@@ -55,7 +56,7 @@ func (b book) settle(tx *kernel.Tx, payments []string) error {
 			fresh = append(fresh, kernel.Delta[domain.Transaction]{After: &row})
 		}
 	}
-	for _, s := range shares {
+	for _, s := range []share{includedShare, interestShare} {
 		for _, row := range slices.Clone(b.Rows) {
 			if month, is := strings.CutPrefix(row.ID, s.prefix+b.Account.ID+"-"); is {
 				if err := b.release(tx, s, month); err != nil {
@@ -63,9 +64,6 @@ func (b book) settle(tx *kernel.Tx, payments []string) error {
 				}
 			}
 		}
-		if err := b.follow(tx, s, fresh); err != nil {
-			return err
-		}
 	}
-	return nil
+	return b.update(tx, fresh, true)
 }

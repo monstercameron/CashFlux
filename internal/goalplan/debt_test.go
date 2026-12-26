@@ -14,7 +14,8 @@ import (
 )
 
 // debt-goal.tsv is what formal/lean/generate/DebtGoal.lean wrote from the definitions that "a goal never
-// lacks more than is owed" and "one payment does for all goals of a debt" are proved about.
+// lacks more than is owed", "one payment does for all goals of a debt", full-principal monthly debt
+// interest, non-amortization, and exact monthly debt ask are proved about.
 func TestPayingOffMatchesTheProvedModel(t *testing.T) {
 	for _, line := range lines(t, "debt-goal.tsv") {
 		n := numbers(t, line...)
@@ -23,6 +24,33 @@ func TestPayingOffMatchesTheProvedModel(t *testing.T) {
 		}
 		if got := StillAsks(n[4], n[5]); got != n[6] {
 			t.Fatalf("%v: %d is still asked for", line, got)
+		}
+		apr := float64(n[7]) / 100
+		rate, err := DebtMonthlyRate(apr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		gotAsk, err := LeastDebt(n[2], n[4], n[8], rate)
+		if err != nil || gotAsk != n[9] {
+			t.Fatalf("%v: LeastDebt = %d, %v; want %d", line, gotAsk, err, n[9])
+		}
+		balances, reached, err := Path(Saver{
+			Have:        n[0] - n[4],
+			Target:      n[0],
+			DebtBalance: n[2],
+			First:       n[10],
+			Monthly:     n[10],
+			DebtAPR:     apr,
+		})
+		if err != nil {
+			t.Fatalf("%v: Path err = %v", line, err)
+		}
+		if n[11] < 0 {
+			if reached {
+				t.Fatalf("%v: Path reached in %d months, model says never", line, len(balances))
+			}
+		} else if !reached || int64(len(balances)) != n[11] {
+			t.Fatalf("%v: Path reached=%v len=%d, model says %d", line, reached, len(balances), n[11])
 		}
 	}
 }

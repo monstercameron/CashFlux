@@ -94,7 +94,11 @@ func (s service) Year(ctx context.Context, less string) (Year, error) {
 			return out, nil
 		}
 		out.Pace, out.Missing = o.pace, together(out.Missing, o.pace.Missing)
-		return out, tooLarge("less", o.year(&out, tried(less, b.Rates), prices))
+		lessAmount := tried(less, b.Rates)
+		if lessAmount != nil && lessAmount.ExceedsMax() {
+			return out, tooLarge("less", money.ErrOverflow)
+		}
+		return out, tooLarge("less", o.year(&out, lessAmount, prices))
 	})
 }
 

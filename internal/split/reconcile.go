@@ -19,6 +19,14 @@ var (
 
 // Balanced reports whether nonnegative values sum to target without overflow.
 func Balanced(target int64, values []int64) bool {
+	if target < 0 {
+		return false
+	}
+	for _, value := range values {
+		if value < 0 {
+			return false
+		}
+	}
 	sum, err := money.SumMinor(values...)
 	return err == nil && sum == target
 }

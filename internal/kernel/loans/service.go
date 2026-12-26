@@ -118,12 +118,23 @@ func (t Terms) apply(account *domain.Account) (bool, error) {
 	}
 	payment := money.Money{}
 	if t.Payment != nil {
-		if payment = *t.Payment; own("payment", t.Payment) && payment.Amount <= 0 {
-			problems.Add("payment", ProblemPayment)
+		if payment = *t.Payment; own("payment", t.Payment) {
+			if payment.Amount <= 0 {
+				problems.Add("payment", ProblemPayment)
+			} else if payment.ExceedsMax() {
+				problems.Add("payment", ProblemTooLarge)
+			}
 		}
 	}
-	if t.Includes != nil && own("includes", t.Includes) && (t.Includes.Amount < 0 || t.Includes.Amount >= payment.Amount) {
-		problems.Add("includes", ProblemIncludes)
+	if t.Includes != nil && own("includes", t.Includes) {
+		switch {
+		case t.Includes.Amount < 0:
+			problems.Add("includes", ProblemIncludes)
+		case t.Includes.ExceedsMax():
+			problems.Add("includes", ProblemTooLarge)
+		case t.Includes.Amount >= payment.Amount:
+			problems.Add("includes", ProblemIncludes)
+		}
 	}
 	due := inRange(t.DueDay, 31, "dueDay", ProblemDueDay, &problems)
 	count := inRange(t.Count, payoff.MaxPaymentMonths, "count", ProblemCount, &problems)

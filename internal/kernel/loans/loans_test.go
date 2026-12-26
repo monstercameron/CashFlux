@@ -470,6 +470,47 @@ func TestSetTerms(t *testing.T) {
 			t.Errorf("%s: %+v", name, got)
 		}
 	}
+	// money.MaxMinor boundary on payment and includes.
+	for name, tc := range map[string]struct {
+		change func(*loans.Edit)
+		want   []kernel.Problem
+	}{
+		"payment too large": {
+			change: func(e *loans.Edit) { e.Payment = ptr(usd(money.MaxMinor + 1)) },
+			want:   []kernel.Problem{{Field: "payment", Code: loans.ProblemTooLarge}},
+		},
+		"includes too large": {
+			change: func(e *loans.Edit) { e.Includes = ptr(usd(money.MaxMinor + 1)) },
+			want:   []kernel.Problem{{Field: "includes", Code: loans.ProblemTooLarge}},
+		},
+		"both too large": {
+			change: func(e *loans.Edit) {
+				e.Payment = ptr(usd(money.MaxMinor + 1))
+				e.Includes = ptr(usd(money.MaxMinor + 1))
+			},
+			want: []kernel.Problem{
+				{Field: "payment", Code: loans.ProblemTooLarge},
+				{Field: "includes", Code: loans.ProblemTooLarge},
+			},
+		},
+	} {
+		bad := fresh.Edit
+		tc.change(&bad)
+		if got := problems(t, api, bad); !reflect.DeepEqual(got, tc.want) {
+			t.Errorf("%s: %+v, want %+v", name, got, tc.want)
+		}
+	}
+	// Exact MaxMinor is accepted (then undone so subsequent assertions keep their baseline).
+	atMax := fresh.Edit
+	atMax.Payment, atMax.Includes = ptr(usd(money.MaxMinor)), ptr(usd(money.MaxMinor-1))
+	maxReceipt, err := api.SetTerms(t.Context(), atMax)
+	if err != nil {
+		t.Fatalf("at MaxMinor: %v", err)
+	}
+	if _, err := f.Undo(t.Context(), maxReceipt); err != nil {
+		t.Fatal(err)
+	}
+	fresh, _ = api.Form(t.Context(), "car")
 	f.Identity.Become(domain.RoleViewer)
 	if _, err := api.SetTerms(t.Context(), fresh.Edit); !errors.Is(err, kernel.ErrForbidden) {
 		t.Errorf("a viewer: %v", err)

@@ -34,6 +34,46 @@ def transfers : List String :=
       let bit (b : Bool) := if b then 1 else 0
       s!"{bit f}\t{bit t}\t{amount}\t{fee}\t{Accounts.leaving f amount}\t{Accounts.arriving t amount}\t{Accounts.leaving f fee}"
 
+/-- debt that sends, debt that receives (1 = stored as a positive number), amount, fee,
+rate numerator, rate denominator, booked where it leaves, booked where it arrives, booked fee,
+exchange drift (in `den`-scaled destination minor units) -/
+def transfersFX : List String :=
+  let sides := [true, false].flatMap fun f => [true, false].map fun t => (f, t)
+  let bit (b : Bool) := if b then 1 else 0
+  let edgeCases : List (Int × Int × Int × Nat) :=
+    [ (100, 0, 1, 1)
+    , (100, 25, 100, 100)
+    , (1, 0, 1, 2)
+    , (3, 10, 1, 2)
+    , (1, 5, 5, 10)
+    , (1, 0, 1, 3)
+    , (1, 50, 2, 5)
+    , (2, 0, 1, 5)
+    , (5000, 0, 1, 2)
+    , (5000, 150, 92, 100)
+    , (10000, 250, 1085, 1000)
+    , (1000, 100, 3, 2)
+    , (1000, 100, 2, 3)
+    ]
+  let randomCases : List (Int × Int × Int × Nat) :=
+    (randoms 31 300).map fun seed =>
+      let one := next seed
+      let two := next one
+      let three := next two
+      let amount : Int := draw one 40 + 1
+      let fee : Int := if seed % 3 == 0 then 0 else draw two 30
+      let num : Int := draw three 20 + 1
+      let den : Nat := draw (next three) 20 + 1
+      (amount, fee, num, den)
+  (edgeCases ++ randomCases).flatMap fun (amount, fee, num, den) =>
+    let arr := Accounts.convertedArriving num den amount
+    let drift := Accounts.fxDrift num den amount arr
+    if fits arr && fits drift then
+      sides.map fun (f, t) =>
+        s!"{bit f}\t{bit t}\t{amount}\t{fee}\t{num}\t{den}\t{Accounts.leaving f amount}\t{Accounts.arrivingFX t num den amount}\t{Accounts.leaving f fee}\t{drift}"
+    else
+      []
+
 /-- balance, amount to keep, reserved, what can leave -/
 def excesses : List String :=
   let small := edges.flatMap fun b => [0, 1, 500].flatMap fun k => [-3, 0, 1, 7].map fun r => ((b, k, r) : Int × Int × Int)
@@ -55,5 +95,6 @@ def roundUps : List String :=
 def main (args : List String) : IO Unit := do
   write args "correction.tsv" corrections
   write args "transfer.tsv" transfers
+  write args "transfer-fx.tsv" transfersFX
   write args "sweep.tsv" excesses
   write args "round-up.tsv" roundUps

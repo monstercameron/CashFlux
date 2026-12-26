@@ -113,7 +113,7 @@ func Build(statuses []budgeting.Status, nameOf func(domain.Budget) string, expec
 		case st.Remaining.Amount > 0:
 			committed := int64(0)
 			free := st.Remaining.Amount
-			if st.CommitmentError == nil && st.Committed.Required.Amount > 0 {
+			if st.CommitmentError == nil && (st.Committed.Required.Amount > 0 || st.Committed.PaidByTransfer.Amount > 0) {
 				committed = st.Committed.Required.Amount
 				free = st.FreeAfterCommitted.Amount
 				if free < 0 {

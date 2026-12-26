@@ -59,7 +59,7 @@ func TestDebtGoalIncludesInterestInPayoffAndMonthlyNeeded(t *testing.T) {
 		t.Error("expected underpaying high-APR debt goal to never reach target")
 	}
 
-	// Target-dated debt goal computes monthly needed via payoff.LevelPayment.
+	// Target-dated debt goal computes monthly needed via goalplan.LeastDebt so ask and finish month agree.
 	car := loan("car", "Car loan", balance)
 	car.InterestRateAPR = &apr
 	goal := wish("payoff", on(2028, 3, 1))
@@ -70,9 +70,15 @@ func TestDebtGoalIncludesInterestInPayoffAndMonthlyNeeded(t *testing.T) {
 	f, area := household(t, goal)
 	kerneltest.Seed(t, f, kernel.Accounts, car)
 	row := rowOf(t, area, "payoff")
-	wantLevel, err := payoff.LevelPayment(balance, apr, int(goalplan.MonthsLeft(on(2026, 3, 18), on(2028, 3, 1))))
+	months := goalplan.MonthsLeft(on(2026, 3, 18), on(2028, 3, 1))
+	rate, err := goalplan.DebtMonthlyRate(apr)
 	ok(t, err)
-	if row.Monthly == nil || row.Monthly.Amount != wantLevel {
-		t.Errorf("debt goal monthly = %v, want LevelPayment %d", row.Monthly, wantLevel)
+	wantAsk, err := goalplan.LeastDebt(balance, balance, months, rate)
+	ok(t, err)
+	if row.Monthly == nil || row.Monthly.Amount != wantAsk {
+		t.Errorf("debt goal monthly = %v, want LeastDebt %d", row.Monthly, wantAsk)
+	}
+	if !row.Finish.Equal(on(2028, 2, 1)) {
+		t.Errorf("debt goal finish = %v, want 2028-02-01", row.Finish)
 	}
 }

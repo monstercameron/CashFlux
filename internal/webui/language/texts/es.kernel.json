@@ -352,6 +352,7 @@
 		"loans.problem.includes": "Los impuestos y el seguro tienen que ser menos que el pago.",
 		"loans.problem.payment": "Escribe un pago mayor que cero.",
 		"loans.problem.rate": "Escribe un tipo de interés de 0 % a 100 %.",
+		"loans.problem.tooLarge": "Ese importe es demasiado grande. Introduce uno menor.",
 		"menu.problem.address": "Usa una dirección que empiece por https:// o una página de la aplicación, como /budgets.",
 		"menu.problem.empty": "Elige una página o añade un enlace.",
 		"menu.problem.layout": "Elige una de las disposiciones.",

@@ -158,6 +158,8 @@ func (u BalanceUpdate) check(account domain.Account, today time.Time) error {
 	}
 	if u.Target.Currency != "" && u.Target.Currency != account.Currency {
 		problems.Add("balance", ProblemUnusable)
+	} else if u.Target.ExceedsMax() {
+		problems.Add("balance", ProblemUnusable)
 	}
 	if !u.Day.IsZero() && dateutil.CalendarDayUTC(u.Day).After(today) {
 		problems.Add("day", ProblemFutureBalance)

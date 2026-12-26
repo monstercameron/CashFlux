@@ -26,6 +26,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/serverlink"
 	"github.com/monstercameron/CashFlux/internal/store"
 	"github.com/monstercameron/CashFlux/internal/syncengine"
+	"github.com/monstercameron/CashFlux/internal/syncstate"
 )
 
 const maxConflictDifferences = 6
@@ -159,7 +160,9 @@ func (s *Sync) ensureEngine() (*syncengine.Engine, conflictcheckpoint.Scope, err
 		HouseholdForOthers: appstate.DatasetForFile,
 		OnStatus: func(snap syncengine.StatusSnapshot) {
 			s.mu.Lock()
-			s.lastStatus = snap
+			if !s.isWorkspaceDeletedLocked() || snap.Phase == syncstate.PhaseWorkspaceDeleted || s.engineScope != scope {
+				s.lastStatus = snap
+			}
 			s.mu.Unlock()
 		},
 		// PreserveConflict stays nil so syncengine combines disjoint changes and pauses in

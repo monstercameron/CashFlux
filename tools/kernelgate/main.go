@@ -5,8 +5,8 @@
 // internal/currency or formal:
 //
 //	go run ./tools/kernelgate          every gate, including TLA+ and Lean
-//	go run ./tools/kernelgate -quick   everything but TLA+ and Lean (what CI runs on commits, trains and the port branch)
-//	go run ./tools/kernelgate -proofs  only TLA+ and Lean (what proofs.yml runs nightly on port/proofs and on demand)
+//	go run ./tools/kernelgate -quick   everything but TLA+ and Lean (what CI runs on commits, trains and main)
+//	go run ./tools/kernelgate -proofs  only TLA+ and Lean (what proofs.yml runs on main, nightly, and on demand)
 //	go run ./tools/kernelgate -update  rewrite the API listings, the test numbers and the screens budget
 //	go run ./tools/kernelgate -listing rewrite only the API listings and the screens budget, and check nothing;
 //	                                   with -area the budget stays as it is
@@ -70,7 +70,7 @@ func main() {
 	failed := 0
 	for _, g := range gates {
 		if g.formal && !*proofs && (*quick || web) {
-			fmt.Printf("SKIP  %-20s runs nightly on port/proofs and on demand (proofs.yml)\n", g.name)
+			fmt.Printf("SKIP  %-20s runs on main, nightly, and on demand (proofs.yml)\n", g.name)
 			continue
 		}
 		start := time.Now()

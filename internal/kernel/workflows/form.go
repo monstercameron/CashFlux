@@ -94,18 +94,24 @@ func (h household) problems(w workflow.Workflow, known names) kernel.Problems {
 				problems.Add(actionField(i, "categoryId"), ProblemCategoryGone)
 			}
 		case workflow.ActionTransfer:
+			if action.TransferAmount > money.MaxMinor {
+				problems.Add(actionField(i, "amount"), ProblemTransferAmount)
+			}
 			if code := h.transferProblem(action.TransferFromAccountID, action.TransferToAccountID, action.TransferAmount); code != "" {
 				problems.Add(actionField(i, h.culprit(action.TransferFromAccountID, code)), code)
 			}
 		}
 	}
 	known.check(w, &problems)
+	if formulaExceedsMax(w.Condition, h.rates.TwoDecimals.Decimals(h.base)) {
+		problems.Add(fieldCondition, ProblemCondition)
+	}
 	return problems
 }
 
 // transferProblem says why money cannot be moved between two accounts, or "".
 func (h household) transferProblem(fromID, toID string, amount int64) string {
-	if fromID == "" || toID == "" || fromID == toID || amount <= 0 {
+	if fromID == "" || toID == "" || fromID == toID || amount <= 0 || amount > money.MaxMinor {
 		return "" // The form itself is not complete.
 	}
 	from, haveFrom := h.accounts[fromID]
@@ -212,7 +218,7 @@ func (h household) action(a workflow.Action) OldAction {
 func (h household) amounts(d OldDraft, problems *kernel.Problems) {
 	for i, a := range d.Actions {
 		from, known := h.accounts[a.FromAccountID]
-		if a.Kind == workflow.ActionTransfer && known && a.Amount.Amount > 0 && a.Amount.Currency != from.Currency {
+		if a.Kind == workflow.ActionTransfer && known && a.Amount.Amount > 0 && !a.Amount.ExceedsMax() && a.Amount.Currency != from.Currency {
 			problems.Add(actionField(i, "amount"), ProblemTransferAmount)
 		}
 	}

@@ -18,6 +18,7 @@ CONSTANTS Records, Pages, CheckOpen, CheckSeen, CheckRecord, Together
 
 VARIABLES
     state,   \* of the proposal
+    decided, \* ghost: the first decision made, or "open" before any decision
     record,  \* record -> its version; the proposal found version 1
     made,    \* record -> how often its change was made
     wanted,  \* the changes the person chose who approved
@@ -25,12 +26,13 @@ VARIABLES
     edits,
     lost     \* ghost: a change wrote over an edit
 
-vars == <<state, record, made, wanted, page, edits, lost>>
+vars == <<state, decided, record, made, wanted, page, edits, lost>>
 
 Nothing == [state |-> "none", record |-> [r \in Records |-> 0]]
 
 Init ==
     /\ state = "open"
+    /\ decided = "open"
     /\ record = [r \in Records |-> 1]
     /\ made = [r \in Records |-> 0]
     /\ wanted = {}
@@ -40,13 +42,13 @@ Init ==
 
 Look(p) ==
     /\ page' = [page EXCEPT ![p] = [state |-> state, record |-> record]]
-    /\ UNCHANGED <<state, record, made, wanted, edits, lost>>
+    /\ UNCHANGED <<state, decided, record, made, wanted, edits, lost>>
 
 Edit(r) ==
     /\ edits < 2
     /\ record' = [record EXCEPT ![r] = @ + 10]
     /\ edits' = edits + 1
-    /\ UNCHANGED <<state, made, wanted, page, lost>>
+    /\ UNCHANGED <<state, decided, made, wanted, page, lost>>
 
 May(p) ==
     /\ page[p].state = "open"
@@ -63,12 +65,14 @@ Approve(p, chosen) ==
     /\ LET fine == {r \in chosen : CheckRecord => record[r] = 1} IN
         IF Together THEN fine = chosen /\ Make(chosen) ELSE fine /= {} /\ Make(fine)
     /\ state' = "approved"
+    /\ decided' = IF decided = "open" THEN "approved" ELSE decided
     /\ wanted' = chosen
     /\ UNCHANGED <<page, edits>>
 
 Decline(p) ==
     /\ May(p)
     /\ state' = "declined"
+    /\ decided' = IF decided = "open" THEN "declined" ELSE decided
     /\ UNCHANGED <<record, made, wanted, page, edits, lost>>
 
 Next ==
@@ -88,6 +92,9 @@ AsDecided ==
 
 \* Nobody's edit is written over.
 NothingLost == ~lost
+
+\* Once a proposal is decided, its decision never changes (no declined -> approved or approved -> declined).
+DecidedOnce == decided /= "open" => state = decided
 
 \* A person decides on what they saw: the step that decides finds the records as the page shows them.
 Shown == [][state' /= state => \E p \in Pages : page[p].record = record]_vars

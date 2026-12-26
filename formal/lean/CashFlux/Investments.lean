@@ -258,4 +258,171 @@ theorem moves_total (values targets : List Nat) (h : 0 < targets.sum)
   · omega
   · simp [Allocation.allocate, awards_length, Allocation.floors, same]
 
+/-! ### Category.InvestmentReturn accounting and classification
+Go: internal/holdings (ClassifyEntry, SummarizeReturns) and internal/kernel/investments (history.go). -/
+
+/-- How an entry in an investment account is classified for return accounting. -/
+inductive EntryKind where
+  | deposit
+  | withdrawal
+  | returnGain
+  | returnLoss
+  | fee
+deriving Repr, DecidableEq
+
+/-- A transaction in an investment account with the attributes that determine its bucket. -/
+structure AccountEntry where
+  amount : Int
+  stated : Bool
+  internalTransfer : Bool
+  externalTransfer : Bool
+  hasHolding : Bool
+  investmentReturn : Bool
+  uncategorized : Bool
+  isCharge : Bool
+deriving Repr, DecidableEq
+
+/-- Classifies a transaction in an investment account.
+Entries in a `Category.InvestmentReturn` category (as well as stated balance adjustments, internal
+transfers, and holding income) always classify as `returnGain` or `returnLoss`, never as a
+`deposit`, `withdrawal`, or `fee`. -/
+def classifyEntry (e : AccountEntry) : EntryKind :=
+  if e.stated = true ∨ e.internalTransfer = true then
+    if e.amount < 0 then .returnLoss else .returnGain
+  else if e.externalTransfer = true then
+    if e.amount < 0 then .withdrawal else .deposit
+  else if e.hasHolding = true then
+    if e.amount < 0 then .returnLoss else .returnGain
+  else if e.investmentReturn = true then
+    if e.amount < 0 then .returnLoss else .returnGain
+  else if e.amount < 0 then
+    if e.uncategorized = true ∨ e.isCharge = true then .fee else .withdrawal
+  else
+    .deposit
+
+def entryPaidIn (e : AccountEntry) : Int :=
+  match classifyEntry e with
+  | .deposit => e.amount
+  | _ => 0
+
+def entryTakenOut (e : AccountEntry) : Int :=
+  match classifyEntry e with
+  | .withdrawal => -e.amount
+  | _ => 0
+
+def entryGain (e : AccountEntry) : Int :=
+  match classifyEntry e with
+  | .returnGain => e.amount
+  | _ => 0
+
+def entryLoss (e : AccountEntry) : Int :=
+  match classifyEntry e with
+  | .returnLoss => -e.amount
+  | _ => 0
+
+def entryFee (e : AccountEntry) : Int :=
+  match classifyEntry e with
+  | .fee => -e.amount
+  | _ => 0
+
+def totalPaidIn (entries : List AccountEntry) : Int := (entries.map entryPaidIn).sum
+def totalTakenOut (entries : List AccountEntry) : Int := (entries.map entryTakenOut).sum
+def totalGains (entries : List AccountEntry) : Int := (entries.map entryGain).sum
+def totalLosses (entries : List AccountEntry) : Int := (entries.map entryLoss).sum
+def totalFees (entries : List AccountEntry) : Int := (entries.map entryFee).sum
+
+/-- Ending balance after applying all entries to `starting`. -/
+def endingBalance (starting : Int) (entries : List AccountEntry) : Int :=
+  starting + (entries.map AccountEntry.amount).sum
+
+theorem entry_accounting (e : AccountEntry) :
+    entryPaidIn e - entryTakenOut e + entryGain e - entryLoss e - entryFee e = e.amount := by
+  unfold entryPaidIn entryTakenOut entryGain entryLoss entryFee
+  cases classifyEntry e <;> dsimp <;> omega
+
+theorem entry_parts_nonneg (e : AccountEntry) :
+    0 ≤ entryPaidIn e ∧ 0 ≤ entryTakenOut e ∧ 0 ≤ entryGain e ∧
+    0 ≤ entryLoss e ∧ 0 ≤ entryFee e := by
+  unfold entryPaidIn entryTakenOut entryGain entryLoss entryFee
+  have hkind :
+      (e.amount < 0 ∧ (classifyEntry e = .returnLoss ∨ classifyEntry e = .withdrawal ∨ classifyEntry e = .fee)) ∨
+      (0 ≤ e.amount ∧ (classifyEntry e = .returnGain ∨ classifyEntry e = .deposit)) := by
+    unfold classifyEntry
+    by_cases hneg : e.amount < 0
+    · left; refine ⟨hneg, ?_⟩
+      repeat' split
+      all_goals first | exact Or.inl rfl | exact Or.inr (Or.inl rfl) | exact Or.inr (Or.inr rfl) | omega
+    · right; refine ⟨by omega, ?_⟩
+      repeat' split
+      all_goals first | exact Or.inl rfl | exact Or.inr rfl | omega
+  rcases hkind with ⟨hneg, h | h | h⟩ | ⟨hpos, h | h⟩ <;> rw [h] <;> dsimp <;> omega
+
+/-- Every accounting bucket (paid in, taken out, gains, losses, fees) is non-negative. -/
+theorem totals_nonneg (entries : List AccountEntry) :
+    0 ≤ totalPaidIn entries ∧ 0 ≤ totalTakenOut entries ∧ 0 ≤ totalGains entries ∧
+    0 ≤ totalLosses entries ∧ 0 ≤ totalFees entries := by
+  induction entries with
+  | nil => simp [totalPaidIn, totalTakenOut, totalGains, totalLosses, totalFees]
+  | cons e rest ih =>
+    have he := entry_parts_nonneg e
+    simp only [totalPaidIn, totalTakenOut, totalGains, totalLosses, totalFees,
+      List.map_cons, List.sum_cons] at *
+    omega
+
+/-- **Investment return accounting identity.**
+`ending = starting + paidIn - takenOut + gains - losses - fees`, exact to the cent. -/
+theorem investment_accounting_identity (starting : Int) (entries : List AccountEntry) :
+    endingBalance starting entries =
+      starting + totalPaidIn entries - totalTakenOut entries +
+        totalGains entries - totalLosses entries - totalFees entries := by
+  induction entries with
+  | nil =>
+    simp [endingBalance, totalPaidIn, totalTakenOut, totalGains, totalLosses, totalFees]
+  | cons e rest ih =>
+    have he := entry_accounting e
+    simp only [endingBalance, totalPaidIn, totalTakenOut, totalGains, totalLosses, totalFees,
+      List.map_cons, List.sum_cons] at *
+    omega
+
+/-- **Earned return.** The net change beyond cash paid in and taken out equals
+`gains - losses - fees`. -/
+theorem earned_eq_net_return_less_fees (starting : Int) (entries : List AccountEntry) :
+    endingBalance starting entries - (starting + totalPaidIn entries - totalTakenOut entries) =
+      totalGains entries - totalLosses entries - totalFees entries := by
+  have h := investment_accounting_identity starting entries
+  omega
+
+/-- **Non-misclassification of investment gains.**
+A non-negative non-transfer transaction in a `Category.InvestmentReturn` category is classified as
+`returnGain` — never as a `deposit`, `withdrawal`, or `fee`. -/
+theorem investmentReturn_gain_not_deposit_or_fee (e : AccountEntry)
+    (hret : e.investmentReturn = true) (hnt : e.externalTransfer = false) (hpos : 0 ≤ e.amount) :
+    classifyEntry e = .returnGain ∧
+    entryPaidIn e = 0 ∧ entryTakenOut e = 0 ∧ entryFee e = 0 ∧ entryGain e = e.amount := by
+  have hnotneg : ¬ e.amount < 0 := by omega
+  have hkind : classifyEntry e = .returnGain := by
+    unfold classifyEntry
+    simp [hret, hnt, hnotneg]
+  exact ⟨hkind,
+    by simp [entryPaidIn, hkind],
+    by simp [entryTakenOut, hkind],
+    by simp [entryFee, hkind],
+    by simp [entryGain, hkind]⟩
+
+/-- **Non-misclassification of investment losses.**
+A negative non-transfer transaction in a `Category.InvestmentReturn` category is classified as
+`returnLoss` — never as a `fee`, `deposit`, or `withdrawal` — even when `isCharge` is true. -/
+theorem investmentReturn_loss_not_deposit_or_fee (e : AccountEntry)
+    (hret : e.investmentReturn = true) (hnt : e.externalTransfer = false) (hneg : e.amount < 0) :
+    classifyEntry e = .returnLoss ∧
+    entryPaidIn e = 0 ∧ entryTakenOut e = 0 ∧ entryFee e = 0 ∧ entryLoss e = -e.amount := by
+  have hkind : classifyEntry e = .returnLoss := by
+    unfold classifyEntry
+    simp [hret, hnt, hneg]
+  exact ⟨hkind,
+    by simp [entryPaidIn, hkind],
+    by simp [entryTakenOut, hkind],
+    by simp [entryFee, hkind],
+    by simp [entryLoss, hkind]⟩
+
 end CashFlux.Investments

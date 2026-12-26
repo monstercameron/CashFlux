@@ -137,11 +137,12 @@ func TestTheExampleOfTheStandard(t *testing.T) {
 }
 
 // goal-ask.tsv is what formal/lean/generate/GoalAsk.lean wrote from the definitions that "reaches the
-// target in time" and "any smaller one does not" are proved about.
+// target in time" and "any smaller one does not" are proved about, using the twelfth-root monthly
+// growth factor required by ADR 0002 rule 13.
 func TestLeastMatchesTheProvedModel(t *testing.T) {
 	for _, line := range lines(t, "goal-ask.tsv") {
 		n := numbers(t, line...)
-		growth, err := money.NewRate(n[3], 120_000) // the rate of a month that the table was made with
+		growth, err := goalinterest.Return(int(n[3]))
 		if err != nil {
 			t.Fatal(err)
 		}

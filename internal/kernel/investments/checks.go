@@ -70,6 +70,8 @@ func (c *checks) amount(field string, amount money.Money, code string) bool {
 		c.Add(field, ProblemCurrency, code)
 	case amount.IsNegative():
 		c.Add(field, ProblemNegative)
+	case amount.ExceedsMax():
+		c.Add(field, ProblemRange)
 	default:
 		return true
 	}
@@ -126,7 +128,15 @@ func (d Details) fill(h *held) {
 func (h held) written() (domain.Holding, error) {
 	stored, err := h.Write(h.Holding)
 	if err == nil {
-		_, err = newHeld(stored, h.account, h.Units)
+		var check held
+		if check, err = newHeld(stored, h.account, h.Units); err == nil {
+			if check.Cost != nil && money.New(*check.Cost, check.Position.Currency).ExceedsMax() {
+				return stored, problem("paid", ProblemRange)
+			}
+			if check.value != nil && check.value.ExceedsMax() {
+				return stored, problem("shares", ProblemRange)
+			}
+		}
 	}
 	return stored, tooLarge(err)
 }

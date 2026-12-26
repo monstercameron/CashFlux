@@ -84,6 +84,17 @@ func TestWhatCannotBeWorkedOutIsAnError(t *testing.T) {
 	if err != nil || out.Clears || len(out.Rows) != 0 {
 		t.Errorf("a payment of exactly the interest gives %d rows, clears %v, %v", len(out.Rows), out.Clears, err)
 	}
+	for _, tc := range []Loan{
+		{Balance: 10000_00, APRPercent: 36, Payment: 100_00},
+		{Balance: 50000_00, APRPercent: 29.99, Payment: 500_00},
+	} {
+		if sched, err := Amortize(tc); err != nil || sched.Clears || len(sched.Rows) != 0 {
+			t.Errorf("%+v: clears=%v rows=%d err=%v, want never", tc, sched.Clears, len(sched.Rows), err)
+		}
+		if _, ok := BuildPlan([]Debt{{Balance: tc.Balance, AprPercent: tc.APRPercent, MinPayment: tc.Payment}}, 0, Avalanche); ok {
+			t.Errorf("%+v: BuildPlan reported viable, want not viable", tc)
+		}
+	}
 }
 
 func TestAPlanMayStartWithTheTotalGoingUp(t *testing.T) {

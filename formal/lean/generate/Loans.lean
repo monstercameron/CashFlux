@@ -17,8 +17,14 @@ def weeks : List String :=
   ((List.range 200) ++ (randoms 71 1000).map (draw · 40)).map fun payment =>
     s!"{payment}\t{half payment}\t{moreAYear payment}\t{weeksExtra payment}"
 
+/-- The $16,200 at 7.4% car-loan figures (April, May, June in order and June with May removed). -/
+def fixedBooking : List (Nat × Nat × Nat) :=
+  [(1620000, 740, 1), (1567990, 740, 1), (1515659, 740, 1), (1567990, 740, 2)]
+
 /-- balance, rate, months; the interest that is booked with a payment -/
 def booking : List String :=
+  (fixedBooking.map fun (balance, rate, months) =>
+    s!"{balance}\t{rate}\t{months}\t{since rate 120000 months balance}") ++
   (randoms 73 1500).map fun seed =>
     let balance := draw (next seed) 40
     let rate := rateOf (next (seed + 1))

@@ -208,6 +208,10 @@ func (s *Sync) recordListenRefusal(gen, refusalGen uint64, scope conflictcheckpo
 	s.listen.cancel = nil
 	s.listen.done = nil
 	s.listen.mu.Unlock()
+	if isWorkspaceDeleted(err) {
+		s.markWorkspaceDeleted()
+		s.notify(s.bgCtx, "sync.status")
+	}
 	s.o.Log.Info("websync: watch refused; polling continues", "reason", safeListenErrReason(err))
 	return refusalRecorded
 }
@@ -236,8 +240,9 @@ func (s *Sync) listenTarget() (conflictcheckpoint.Scope, connection.Who, bool) {
 	st := s.persisted
 	offline := s.offline
 	closed := s.closed
+	deleted := s.isWorkspaceDeletedLocked()
 	s.mu.Unlock()
-	if closed || offline || !known || !s.o.AllowUpload || !st.Enabled || st.WorkspaceID == "" {
+	if closed || offline || deleted || !known || !s.o.AllowUpload || !st.Enabled || st.WorkspaceID == "" {
 		return conflictcheckpoint.Scope{}, connection.Who{}, false
 	}
 	if s.isSample() || !s.hasUsablePasscode() {

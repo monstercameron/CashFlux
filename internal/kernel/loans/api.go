@@ -372,6 +372,7 @@ const (
 	ProblemRate     = "loans.problem.rate"     // rate: below 0 or above 100 %
 	ProblemPayment  = "loans.problem.payment"  // payment: not above zero
 	ProblemIncludes = "loans.problem.includes" // includes: below zero, not below the payment, or without one
+	ProblemTooLarge = "loans.problem.tooLarge" // payment, includes: exceeds money.MaxMinor
 	ProblemCurrency = "loans.problem.currency" // payment, includes: not in the loan's currency, which is the argument
 	ProblemDueDay   = "loans.problem.dueDay"   // dueDay: not from 1 to 31
 	ProblemCount    = "loans.problem.count"    // count: not from 1 to 1200

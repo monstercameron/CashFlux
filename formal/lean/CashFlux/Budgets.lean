@@ -5,7 +5,7 @@ The arithmetic of budgets: changing every limit by a percentage, taking what one
 from others, carrying what is left into the next period, setting money aside for a yearly bill,
 what a budget usually needs, and making a plan fit.
 Go: budgeting.AdjustedLimitBPS, budgeting.CoverSplit, budgeting.BuildRolloverChain, smoothing.SetAside,
-budgeting.UsualSpend, budgeting.FitRest.
+budgeting.UsualSpend, budgeting.FitRest, budgeting.PartitionCommitted, budgeting.CoverSourceFunds.
 -/
 import CashFlux.Allocation
 import CashFlux.Rounding
@@ -532,6 +532,205 @@ theorem fit_shrinks (free used : Nat) (weights : List Nat) (i w : Nat) (h : weig
     have split := Nat.div_add_mod (amount * w) weights.sum
     apply Nat.succ_le_of_lt
     apply Nat.lt_of_mul_lt_mul_left (a := weights.sum)
+    omega
+
+/-! ### Money held back for bills, including those paid by transfer -/
+
+/-- What is left of `remaining` once bills settled by outgoing transfers are deducted. -/
+def afterTransfer (remaining : Int) (paidByTransfer : Nat) : Int :=
+  remaining - (paidByTransfer : Int)
+
+/-- The part of `remaining` held back on the meter for unpaid bills `required`, after deducting
+bills settled by outgoing transfers (`paidByTransfer`). When `remaining - paidByTransfer ≤ 0`,
+nothing is left on the meter to hold back. -/
+def committedHeld (remaining : Int) (required paidByTransfer : Nat) : Int :=
+  if afterTransfer remaining paidByTransfer ≤ 0 then 0
+  else min (required : Int) (afterTransfer remaining paidByTransfer)
+
+/-- What is free to spend on the meter after unpaid bills and transfer-paid bills. -/
+def freeMeter (remaining : Int) (required paidByTransfer : Nat) : Int :=
+  afterTransfer remaining paidByTransfer - committedHeld remaining required paidByTransfer
+
+/-- Signed free money after all known obligations (unpaid bills and transfer-paid bills).
+Negative values show a shortfall. -/
+def freeSigned (remaining : Int) (required paidByTransfer : Nat) : Int :=
+  remaining - (paidByTransfer : Int) - (required : Int)
+
+/-- **Conservation of remaining money (meter)**: committed, transfer-paid bills, and free
+always add up to `remaining`, whether the budget is under, tight, or over. -/
+theorem committed_conserves (remaining : Int) (required paidByTransfer : Nat) :
+    committedHeld remaining required paidByTransfer + (paidByTransfer : Int)
+      + freeMeter remaining required paidByTransfer = remaining := by
+  unfold freeMeter afterTransfer
+  omega
+
+/-- **Conservation of remaining money (signed)**: required bills, transfer-paid bills, and
+signed free always add up to `remaining`. -/
+theorem freeSigned_conserves (remaining : Int) (required paidByTransfer : Nat) :
+    (required : Int) + (paidByTransfer : Int)
+      + freeSigned remaining required paidByTransfer = remaining := by
+  unfold freeSigned
+  omega
+
+/-- **Conservation of the budget**: spending, committed, transfer-paid bills, and free
+always add up to the limit. -/
+theorem budget_conserves (limit spent : Int) (required paidByTransfer : Nat) :
+    spent + committedHeld (limit - spent) required paidByTransfer + (paidByTransfer : Int)
+      + freeMeter (limit - spent) required paidByTransfer = limit := by
+  have h := committed_conserves (limit - spent) required paidByTransfer
+  omega
+
+/-- **Paying a bill by transfer matches paying it as an expense**, to the cent, on both the
+meter and the signed free figure. -/
+theorem transfer_matches_expense (limit spent : Int) (bill required : Nat) :
+    committedHeld (limit - spent) required bill = committedHeld (limit - (spent + (bill : Int))) required 0
+      ∧ freeMeter (limit - spent) required bill = freeMeter (limit - (spent + (bill : Int))) required 0
+      ∧ freeSigned (limit - spent) required bill = freeSigned (limit - (spent + (bill : Int))) required 0 := by
+  have h : afterTransfer (limit - spent) bill = afterTransfer (limit - (spent + (bill : Int))) 0 := by
+    unfold afterTransfer
+    omega
+  refine ⟨?_, ?_, ?_⟩
+  · unfold committedHeld; rw [h]
+  · unfold freeMeter committedHeld; rw [h]
+  · unfold freeSigned; omega
+
+/-- **Paying a bill by transfer never increases Free** (when the transfer is at least the bill):
+both the meter `freeMeter` and the signed `freeSigned` stay the same or drop. -/
+theorem transfer_paid_never_increases_free (remaining : Int) (required paidByTransfer bill paid : Nat)
+    (hbill : bill ≤ required) (hpaid : bill ≤ paid) :
+    freeMeter remaining (required - bill) (paidByTransfer + paid) ≤ freeMeter remaining required paidByTransfer
+      ∧ freeSigned remaining (required - bill) (paidByTransfer + paid) ≤ freeSigned remaining required paidByTransfer := by
+  unfold freeMeter committedHeld freeSigned afterTransfer
+  constructor
+  · split <;> split <;> omega
+  · omega
+
+/-- **Settling a bill by an exact transfer preserves Free**: the obligation moves from `required`
+to `paidByTransfer` without freeing money that was already spoken for. -/
+theorem transfer_paid_exact_preserves_free (remaining : Int) (required paidByTransfer bill : Nat)
+    (hbill : bill ≤ required) :
+    freeSigned remaining (required - bill) (paidByTransfer + bill) = freeSigned remaining required paidByTransfer
+      ∧ ((paidByTransfer + bill : Int) ≤ remaining →
+          freeMeter remaining (required - bill) (paidByTransfer + bill) = freeMeter remaining required paidByTransfer) := by
+  constructor
+  · unfold freeSigned; omega
+  · intro hcover
+    unfold freeMeter committedHeld afterTransfer
+    split <;> split <;> omega
+
+/-- Bounds on the meter split: committed is non-negative and never exceeds `required`, and
+when `remaining - paidByTransfer ≥ 0`, free is non-negative. -/
+theorem committed_bounds (remaining : Int) (required paidByTransfer : Nat) :
+    0 ≤ committedHeld remaining required paidByTransfer
+      ∧ committedHeld remaining required paidByTransfer ≤ (required : Int)
+      ∧ (0 ≤ afterTransfer remaining paidByTransfer →
+          0 ≤ freeMeter remaining required paidByTransfer) := by
+  refine ⟨?_, ?_, ?_⟩
+  · unfold committedHeld afterTransfer; split <;> omega
+  · unfold committedHeld afterTransfer; split <;> omega
+  · intro h
+    unfold afterTransfer at h
+    unfold freeMeter committedHeld afterTransfer
+    split <;> omega
+
+/-- Movable room in a source budget (`budgeting.CoverSourceFunds`), keeping at least one minor
+unit on the source cap and deducting bills already settled by outgoing transfers. -/
+def coverMovable (limit remaining : Int) (paidByTransfer : Nat) : Int :=
+  if limit ≤ 1 then 0 else max 0 (min (afterTransfer remaining paidByTransfer) (limit - 1))
+
+/-- The part of `coverMovable` held back for still-unpaid bills. -/
+def coverKept (limit remaining : Int) (required paidByTransfer : Nat) : Int :=
+  min (required : Int) (coverMovable limit remaining paidByTransfer)
+
+/-- What a source budget can give freely to cover another budget without underfunding bills. -/
+def coverFree (limit remaining : Int) (required paidByTransfer : Nat) : Int :=
+  coverMovable limit remaining paidByTransfer - coverKept limit remaining required paidByTransfer
+
+/-- **Cover source funds reconcile**: kept plus free equals movable, all parts are non-negative,
+and movable never leaves a non-positive limit. -/
+theorem coverFunds_conserves (limit remaining : Int) (required paidByTransfer : Nat) :
+    coverKept limit remaining required paidByTransfer + coverFree limit remaining required paidByTransfer
+      = coverMovable limit remaining paidByTransfer
+    ∧ 0 ≤ coverMovable limit remaining paidByTransfer
+    ∧ 0 ≤ coverKept limit remaining required paidByTransfer
+    ∧ 0 ≤ coverFree limit remaining required paidByTransfer
+    ∧ (1 ≤ limit → coverMovable limit remaining paidByTransfer ≤ limit - 1) := by
+  refine ⟨?_, ?_, ?_, ?_, ?_⟩
+  · unfold coverFree; omega
+  · unfold coverMovable afterTransfer; split <;> omega
+  · unfold coverKept coverMovable afterTransfer; split <;> omega
+  · unfold coverFree coverKept; omega
+  · intro h; unfold coverMovable afterTransfer; split <;> omega
+
+/-- **Cover source funds treat transfer-paid bills identically to expense-paid bills.** -/
+theorem coverFunds_transfer_matches_expense (limit spent : Int) (bill required : Nat) :
+    coverMovable limit (limit - spent) bill = coverMovable limit (limit - (spent + (bill : Int))) 0
+      ∧ coverKept limit (limit - spent) required bill = coverKept limit (limit - (spent + (bill : Int))) required 0
+      ∧ coverFree limit (limit - spent) required bill = coverFree limit (limit - (spent + (bill : Int))) required 0 := by
+  have h : afterTransfer (limit - spent) bill = afterTransfer (limit - (spent + (bill : Int))) 0 := by
+    unfold afterTransfer
+    omega
+  have hm : coverMovable limit (limit - spent) bill = coverMovable limit (limit - (spent + (bill : Int))) 0 := by
+    unfold coverMovable
+    rw [h]
+  refine ⟨hm, ?_, ?_⟩
+  · unfold coverKept; rw [hm]
+  · unfold coverFree coverKept; rw [hm]
+
+theorem coverMovable_le (limit remaining : Int) (paidByTransfer : Nat) :
+    coverMovable limit remaining paidByTransfer ≤ max 0 (afterTransfer remaining paidByTransfer) := by
+  unfold coverMovable afterTransfer
+  split <;> omega
+
+/-- Cover source free room never exceeds the budget's non-negative meter free money. -/
+theorem coverFree_le_max_freeMeter (limit remaining : Int) (required paidByTransfer : Nat) :
+    coverFree limit remaining required paidByTransfer
+      ≤ max 0 (freeMeter remaining required paidByTransfer) := by
+  have hm := coverMovable_le limit remaining paidByTransfer
+  unfold coverFree coverKept freeMeter committedHeld
+  split <;> omega
+
+/-- **Paying a bill by transfer never lets CoverSourceFunds offer more than Free before the
+payment**, so already-paid bill money can never be moved to another budget. -/
+theorem coverFunds_transfer_bounded_by_free (limit remaining : Int) (required paidByTransfer bill paid : Nat)
+    (hbill : bill ≤ required) (hpaid : bill ≤ paid) :
+    coverFree limit remaining (required - bill) (paidByTransfer + paid)
+      ≤ max 0 (freeMeter remaining required paidByTransfer) := by
+  have h1 := coverFree_le_max_freeMeter limit remaining (required - bill) (paidByTransfer + paid)
+  have h2 := (transfer_paid_never_increases_free remaining required paidByTransfer bill paid hbill hpaid).1
+  omega
+
+/-- Once remaining money is already below the one-cent cap, paying a bill by transfer never
+increases `coverFree`. -/
+theorem coverFunds_transfer_never_increases_free (limit remaining : Int) (required paidByTransfer bill paid : Nat)
+    (hbill : bill ≤ required) (hpaid : bill ≤ paid)
+    (hcap : afterTransfer remaining paidByTransfer ≤ limit - 1) :
+    coverFree limit remaining (required - bill) (paidByTransfer + paid)
+      ≤ coverFree limit remaining required paidByTransfer := by
+  unfold afterTransfer at hcap
+  by_cases hl : limit ≤ 1
+  · have hm1 : coverMovable limit remaining (paidByTransfer + paid) = 0 := by
+      unfold coverMovable
+      rw [ite_eq_left hl]
+    have hm2 : coverMovable limit remaining paidByTransfer = 0 := by
+      unfold coverMovable
+      rw [ite_eq_left hl]
+    unfold coverFree coverKept
+    rw [hm1, hm2]
+    omega
+  · have hm1 : coverMovable limit remaining (paidByTransfer + paid) =
+        max 0 (afterTransfer remaining (paidByTransfer + paid)) := by
+      unfold coverMovable afterTransfer
+      rw [ite_eq_right hl]
+      omega
+    have hm2 : coverMovable limit remaining paidByTransfer =
+        max 0 (afterTransfer remaining paidByTransfer) := by
+      unfold coverMovable afterTransfer
+      rw [ite_eq_right hl]
+      omega
+    unfold coverFree coverKept
+    rw [hm1, hm2]
+    unfold afterTransfer
     omega
 
 end CashFlux.Budgets

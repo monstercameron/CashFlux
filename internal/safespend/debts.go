@@ -11,8 +11,8 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/goalplan"
+	"github.com/monstercameron/CashFlux/internal/ledger"
 	"github.com/monstercameron/CashFlux/internal/money"
-	"github.com/monstercameron/CashFlux/internal/payoff"
 	"github.com/monstercameron/CashFlux/internal/waiting"
 )
 
@@ -21,7 +21,8 @@ import (
 // earmarks pay to that debt this month, nor in later months for what bills pay to it then (#780). One
 // payment does for all goals of the same debt. Accounts are all of the household here, whatever is in view.
 func (h Household) Saving(owed Owed) ([]goalplan.Goal, error) {
-	worked, err := goalplan.WithDebts(h.Goals, h.Accounts, h.Balances, h.Transactions, h.Rates, h.Today)
+	balances := h.Balances
+	worked, err := goalplan.WithDebts(h.Goals, h.Accounts, balances, h.Transactions, h.Rates, h.Today)
 	if err != nil {
 		return nil, fmt.Errorf("safespend: goals that pay off a debt: %w", err)
 	}
@@ -36,6 +37,11 @@ func (h Household) Saving(owed Owed) ([]goalplan.Goal, error) {
 		if !ok || !g.Known() || g.Reached() {
 			continue
 		}
+		if balances == nil {
+			if balances, err = ledger.BalancesThrough(h.Accounts, h.Transactions, h.Today); err != nil {
+				return nil, fmt.Errorf("safespend: balances for debt %s: %w", debt.ID, err)
+			}
+		}
 		if _, seen := paid[debt.ID]; !seen {
 			paid[debt.ID], monthly[debt.ID] = money.Zero(debt.Currency), money.Zero(debt.Currency)
 		}
@@ -43,7 +49,16 @@ func (h Household) Saving(owed Owed) ([]goalplan.Goal, error) {
 		if err != nil {
 			return nil, err
 		}
+		debtOwed, err := goalplan.Owed(debt, balances[debt.ID])
+		if err != nil {
+			return nil, fmt.Errorf("safespend: owed on debt %s: %w", debt.ID, err)
+		}
+		debtInGoal, err := h.Rates.Convert(debtOwed, g.TargetAmount.Currency)
+		if err != nil {
+			return nil, fmt.Errorf("safespend: balance of debt %s: %w", debt.ID, err)
+		}
 		g.DebtID = debt.ID
+		g.DebtBalance = money.New(max(debtInGoal.Amount, 0), g.TargetAmount.Currency)
 		if apr, known := debt.RateAPR(); known && apr > 0 {
 			g.DebtAPR = apr
 			if err := applyDebtMonthly(g, h.Today); err != nil {
@@ -132,8 +147,9 @@ func noRate(err error) bool {
 	return errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate)
 }
 
-// applyDebtMonthly recomputes a target-dated debt payoff goal's monthly requirement using loan
-// amortization so Goals and Debt agree on monthly needed amounts when the debt charges interest.
+// applyDebtMonthly recomputes a target-dated debt payoff goal's monthly requirement using the
+// exact debt-step binary search (goalplan.LeastDebt) over the full remaining debt balance so that
+// what the goal asks for and the finish month in goalplan.Paths agree to the minor unit.
 func applyDebtMonthly(g *goalplan.Goal, today time.Time) error {
 	if g.TargetDate.IsZero() {
 		return nil
@@ -150,14 +166,25 @@ func applyDebtMonthly(g *goalplan.Goal, today time.Time) error {
 		return err
 	}
 	missing := max(g.TargetAmount.Amount-start.Amount, 0)
+	debtStart := g.DebtBalance.Amount
 	if g.Paused {
 		missing = g.ToGo.Amount
+	} else {
+		debtStart, err = money.Add(debtStart, g.Aside.Amount)
+		if err != nil {
+			return err
+		}
+		debtStart = max(debtStart, 0)
 	}
 	if missing <= 0 {
 		return nil
 	}
-	months := int(goalplan.MonthsLeft(from, g.TargetDate))
-	level, err := payoff.LevelPayment(missing, g.DebtAPR, months)
+	rate, err := goalplan.DebtMonthlyRate(g.DebtAPR)
+	if err != nil {
+		return err
+	}
+	months := goalplan.MonthsLeft(from, g.TargetDate)
+	level, err := goalplan.LeastDebt(debtStart, missing, months, rate)
 	if err != nil {
 		return err
 	}

@@ -125,7 +125,7 @@ func (d desk) record(draft Draft, before workflow.Workflow) (workflow.Workflow, 
 			problems.Add(actionField(i, "kind"), ProblemElsewhere)
 		case workflow.ActionTransfer:
 			from, known := d.home.accounts[a.FromAccountID]
-			if known && a.Amount != nil && a.Amount.Amount > 0 && a.Amount.Currency != from.Currency {
+			if known && a.Amount != nil && a.Amount.Amount > 0 && !a.Amount.ExceedsMax() && a.Amount.Currency != from.Currency {
 				problems.Add(actionField(i, "amount"), ProblemTransferAmount)
 			}
 			if w.Trigger.Kind == workflow.TriggerScheduled {

@@ -433,3 +433,136 @@ func TestSettle(t *testing.T) {
 		t.Errorf("empty household: %+v, %v", r, err)
 	}
 }
+
+const april, july = "loan-interest-car-2026-04", "loan-interest-car-2026-07"
+
+// Removing an earlier payment recalculates every later booked month (#561).
+// On $16,200 at 7.4% ($620/month): April $99.90, May $96.69, June $93.47.
+// Removing May leaves two months from April to June on $15,679.90 -> June becomes $193.39.
+func TestRemovingMayRecalculatesJune(t *testing.T) {
+	f := household(t, carLoan())
+	change(t, f, pays("pApr", "car", on(4, 5), 620_00))
+	change(t, f, pays("pMay", "car", on(5, 5), 620_00))
+	change(t, f, pays("pJun", "car", on(6, 5), 620_00))
+	expect(t, f, "three months in order", map[string]int64{april: -99_90, may: -96_69, june: -93_47})
+
+	change(t, f, nil, "pMay", "pMay-out")
+	expect(t, f, "after removing May", map[string]int64{april: -99_90, june: -193_39})
+}
+
+// Entering an earlier payment out of order recalculates every later booked month so the books match
+// chronological entry: April $99.90, June $193.39 -> entering May makes May $96.69 and June $93.47.
+func TestEnteringMayAfterJuneRecalculatesJune(t *testing.T) {
+	f := household(t, carLoan())
+	change(t, f, pays("pApr", "car", on(4, 5), 620_00))
+	change(t, f, pays("pJun", "car", on(6, 5), 620_00))
+	expect(t, f, "April and June first", map[string]int64{april: -99_90, june: -193_39})
+
+	change(t, f, pays("pMay", "car", on(5, 5), 620_00))
+	expect(t, f, "after backdating May", map[string]int64{april: -99_90, may: -96_69, june: -93_47})
+}
+
+// Editing an earlier payment's amount cascades recalculated interest through all later months.
+func TestEditingEarlierPaymentRecalculatesLaterMonths(t *testing.T) {
+	f := household(t, carLoan())
+	f.Clock.Set(on(7, 20))
+	change(t, f, pays("pApr", "car", on(4, 5), 620_00))
+	change(t, f, pays("pMay", "car", on(5, 5), 620_00))
+	change(t, f, pays("pJun", "car", on(6, 5), 620_00))
+	change(t, f, pays("pJul", "car", on(7, 5), 620_00))
+
+	// Raise May payment by $1,000 -> June starts at $14,156.59 ($87.30), July starts at $13,623.89 ($84.01).
+	change(t, f, pays("pMay", "car", on(5, 5), 1620_00))
+	expect(t, f, "after editing May amount", map[string]int64{april: -99_90, may: -96_69, june: -87_30, july: -84_01})
+}
+
+// Changing loan terms via SetTerms recalculates un-cleared booked interest, removes it at 0%, and
+// leaves cleared (statement-matched) entries untouched.
+func TestChangingLoanTermsRecalculatesBookedInterest(t *testing.T) {
+	f := household(t, carLoan())
+	api := loans.New(f.Kernel)
+	change(t, f, pays("pApr", "car", on(4, 5), 620_00))
+	change(t, f, pays("pMay", "car", on(5, 5), 620_00))
+	expect(t, f, "at 7.4%", map[string]int64{april: -99_90, may: -96_69})
+
+	// Change rate to 6.0%: April = $81.00 (on $16,200), May = $78.31 (on $15,661.00).
+	form, err := api.Form(t.Context(), "car")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rate6, err := money.Percent(6.0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	form.Edit.Rate = &rate6
+	if _, err := api.SetTerms(t.Context(), form.Edit); err != nil {
+		t.Fatal(err)
+	}
+	expect(t, f, "at 6.0%", map[string]int64{april: -81_00, may: -78_31})
+
+	// Clear April so statement-matched history stays fixed, then set rate to 0%: April stays, May goes.
+	for _, row := range kerneltest.All(t, f, kernel.Transactions) {
+		if row.ID == april {
+			row.Cleared = true
+			change(t, f, []domain.Transaction{row})
+		}
+	}
+	form, err = api.Form(t.Context(), "car")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rate0, err := money.Percent(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	form.Edit.Rate = &rate0
+	if _, err := api.SetTerms(t.Context(), form.Edit); err != nil {
+		t.Fatal(err)
+	}
+	expect(t, f, "at 0% with cleared April", map[string]int64{april: -81_00})
+}
+
+// A statement-matched (cleared) interest entry stays unchanged when an earlier payment changes.
+func TestClearedInterestStaysUntouchedOnRecalculation(t *testing.T) {
+	f := household(t, carLoan())
+	change(t, f, pays("pApr", "car", on(4, 5), 620_00))
+	change(t, f, pays("pMay", "car", on(5, 5), 620_00))
+	change(t, f, pays("pJun", "car", on(6, 5), 620_00))
+	for _, row := range kerneltest.All(t, f, kernel.Transactions) {
+		if row.ID == june {
+			row.Cleared = true
+			change(t, f, []domain.Transaction{row})
+		}
+	}
+	change(t, f, nil, "pMay", "pMay-out")
+	expect(t, f, "cleared June stays", map[string]int64{april: -99_90, june: -93_47})
+}
+
+// Importing multiple mortgage payments in one command books escrow before interest so later months'
+// interest agrees with sequential entry.
+func TestBatchImportMortgageMatchesSequential(t *testing.T) {
+	mortgage := carLoan()
+	mortgage.Type, mortgage.PaymentIncludes = domain.TypeMortgage, ptr(usd(120_00))
+
+	seq := household(t, mortgage)
+	change(t, seq, pays("pMay", "car", on(5, 5), 620_00))
+	change(t, seq, pays("pJun", "car", on(6, 5), 620_00))
+
+	batch := household(t, mortgage)
+	rows := append(pays("pMay", "car", on(5, 5), 620_00), pays("pJun", "car", on(6, 5), 620_00)...)
+	change(t, batch, rows)
+
+	if got, want := extras(t, batch, "car"), extras(t, seq, "car"); !reflect.DeepEqual(got, want) {
+		t.Errorf("batch %v, sequential %v", got, want)
+	}
+}
+
+// If a backdated payment pays off the loan completely, later booked interest drops to zero and is removed.
+func TestEarlierPayoffRemovesLaterInterest(t *testing.T) {
+	f := household(t, carLoan())
+	change(t, f, pays("pJun", "car", on(6, 5), 620_00))
+	expect(t, f, "June alone", map[string]int64{june: -99_90})
+
+	change(t, f, pays("pMay", "car", on(5, 5), 16500_00))
+	expect(t, f, "paid off in May", map[string]int64{may: -99_90})
+}

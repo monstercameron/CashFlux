@@ -14,6 +14,7 @@ var loanKeys = Catalog{
 	"loans.problem.currency": "Enter this amount in %s, the currency of the loan.",
 	"loans.problem.dueDay":   "Enter a day from 1 to 31.",
 	"loans.problem.count":    "Enter from 1 to 1,200 payments.",
+	"loans.problem.tooLarge": "That amount is too large. Enter a smaller amount.",
 
 	"loans.needsRate":        "Add the interest rate of this loan to see when it is paid off.",
 	"loans.needsPayment":     "Add what you pay each month to see when this loan is paid off.",

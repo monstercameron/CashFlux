@@ -51,7 +51,7 @@ const oneMade, oneEdit = 1, 1000
 func TestProposalsFollowTheSpecification(t *testing.T) {
 	random := chance(394)
 	seen := map[string]int{}
-	for range 60 {
+	for range 100 {
 		h := household(t)
 		h.API = NewWith(h.Kernel, Outside{Talker: h.service, Make: func(ctx context.Context, c Planned) error {
 			_, err := h.Do(ctx, kernel.Command{Name: "test.make", Needs: kernel.EditRecords, Plan: func(tx *kernel.Tx) error {
@@ -79,6 +79,7 @@ func TestProposalsFollowTheSpecification(t *testing.T) {
 		}
 		pages := make([]*page, 2)
 		state, edited, made := Open, make([]bool, len(names)), make([]bool, len(names))
+		declined := false
 		edits := make([]int64, len(names))
 		for range 14 {
 			before := h.Store.Dump()
@@ -116,6 +117,9 @@ func TestProposalsFollowTheSpecification(t *testing.T) {
 				case p.State != state || state != Open && state != Undone:
 					isError(t, err, kernel.ErrConflict)
 					seen["decided already"]++
+					if state == Declined && p.State == Open && slices.Equal(p.edited, edited) {
+						seen["approved after decline"]++
+					}
 				case !slices.Equal(p.edited, edited):
 					isError(t, err, kernel.ErrConflict)
 					seen["not as shown"]++
@@ -144,19 +148,26 @@ func TestProposalsFollowTheSpecification(t *testing.T) {
 				_, err := h.Decline(t.Context(), first.ID)
 				if state == Approved {
 					isError(t, err, kernel.ErrConflict)
+					seen["declined after approve"]++
+					if !reflect.DeepEqual(before, h.Store.Dump()) {
+						t.Fatal("declining an approved proposal changed something")
+					}
 					break
 				}
 				if err != nil {
 					t.Fatal(err)
 				}
-				state = Declined
+				state, declined = Declined, true
 				seen["declined"]++
 			}
-			// Once, AsDecided and NothingLost: every change that was approved is there once, no other is, and
-			// every edit is still there.
+			// Once, AsDecided, NothingLost and DecidedOnce: every change that was approved is there once, no
+			// other is, every edit is still there, and once declined a proposal never becomes approved.
 			now := must(h.Proposal(t.Context(), first.ID))(t)
 			if now.State != state {
 				t.Fatalf("it is %s, want %s", now.State, state)
+			}
+			if declined && now.State != Declined {
+				t.Fatalf("DecidedOnce violated: proposal was declined, now %s", now.State)
 			}
 			for i, name := range names {
 				payment := must(kernel.Query(t.Context(), h.Kernel, func(r kernel.Reader) (domain.Transaction, error) {
@@ -172,7 +183,60 @@ func TestProposalsFollowTheSpecification(t *testing.T) {
 			}
 		}
 	}
-	often(t, seen, "edited", "decided already", "not as shown", "edited since it was proposed", "approved", "undone", "declined")
+	often(t, seen, "edited", "decided already", "approved after decline", "not as shown", "edited since it was proposed", "approved", "undone", "declined")
+}
+
+// DecidedOnce in formal/assistant/Proposal.tla: a declined proposal cannot be approved later from a stale
+// page (even when no record was edited, so CheckSeen and CheckRecord would pass), and an approved proposal
+// cannot be declined afterwards.
+func TestProposalDecidedOnceFromStalePage(t *testing.T) {
+	t.Run("declined_then_approved_from_stale_page", func(t *testing.T) {
+		h := household(t)
+		prop := h.propose(t, "q1", Detail, call("set_category", `{"payment":"p1","category":"Fun"}`))
+		page1 := must(h.Proposal(t.Context(), prop.ID))(t)
+		page2 := must(h.Proposal(t.Context(), prop.ID))(t)
+
+		// Page 1 declines; records stay untouched so page 2's record view is still current.
+		must(h.Decline(t.Context(), page1.ID))(t)
+		before := h.Store.Dump()
+
+		// Page 2 tries to approve using its stale open stamp.
+		_, err := h.Approve(t.Context(), Approval{
+			ProposalID: page2.ID,
+			ChangeIDs:  []string{page2.Changes[0].ID},
+			Stamp:      page2.Stamp,
+		})
+		isError(t, err, kernel.ErrConflict)
+		if !reflect.DeepEqual(before, h.Store.Dump()) {
+			t.Fatal("stale approve after decline mutated the store")
+		}
+		if got := must(h.Proposal(t.Context(), prop.ID))(t); got.State != Declined || got.Made != 0 {
+			t.Fatalf("after refused stale approve: got %+v, want Declined with 0 made", got.ProposalLine)
+		}
+	})
+
+	t.Run("approved_then_declined_from_stale_page", func(t *testing.T) {
+		h := household(t)
+		prop := h.propose(t, "q2", Detail, call("set_category", `{"payment":"p1","category":"Fun"}`))
+		page1 := must(h.Proposal(t.Context(), prop.ID))(t)
+		page2 := must(h.Proposal(t.Context(), prop.ID))(t)
+
+		must(h.Approve(t.Context(), Approval{
+			ProposalID: page1.ID,
+			ChangeIDs:  []string{page1.Changes[0].ID},
+			Stamp:      page1.Stamp,
+		}))(t)
+		before := h.Store.Dump()
+
+		_, err := h.Decline(t.Context(), page2.ID)
+		isError(t, err, kernel.ErrConflict)
+		if !reflect.DeepEqual(before, h.Store.Dump()) {
+			t.Fatal("decline after approve mutated the store")
+		}
+		if got := must(h.Proposal(t.Context(), prop.ID))(t); got.State != Approved || got.Made != 1 {
+			t.Fatalf("after refused decline: got %+v, want Approved with 1 made", got.ProposalLine)
+		}
+	})
 }
 
 // asking is one request of the walk below: what it can cost at most, what the service charges for it whatever

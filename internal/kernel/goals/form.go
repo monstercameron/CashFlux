@@ -133,7 +133,7 @@ func currencyOf(problems *kernel.Problems, before domain.Goal, d Draft, added bo
 }
 
 func amounts(problems *kernel.Problems, goal *domain.Goal, d Draft) {
-	if d.Target == nil || !d.Target.IsPositive() || d.Target.Currency != d.Currency {
+	if d.Target == nil || !d.Target.IsPositive() || d.Target.Currency != d.Currency || d.Target.ExceedsMax() {
 		problems.Add("target", ProblemTarget)
 	} else {
 		goal.TargetAmount = *d.Target
@@ -143,7 +143,7 @@ func amounts(problems *kernel.Problems, goal *domain.Goal, d Draft) {
 	}
 	goal.MonthlyContribution = money.Money{}
 	if d.Monthly != nil {
-		if !d.Monthly.IsPositive() || d.Monthly.Currency != d.Currency {
+		if !d.Monthly.IsPositive() || d.Monthly.Currency != d.Currency || d.Monthly.ExceedsMax() {
 			problems.Add("monthly", ProblemMonthly)
 		}
 		goal.MonthlyContribution = *d.Monthly

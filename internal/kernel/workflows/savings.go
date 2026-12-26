@@ -82,6 +82,9 @@ func (d SavingDraft) workflow(tx *kernel.Tx) (workflow.Workflow, error) {
 		}
 	}
 	amount := d.Amount
+	if amount.ExceedsMax() {
+		return none, refused("actions.0.amount", ProblemTransferAmount)
+	}
 	if from, ok := h.accounts[d.FromAccountID]; ok && amount.Amount != 0 && amount.Currency != from.Currency {
 		if amount, err = h.rates.Convert(amount, from.Currency); err != nil {
 			return none, refused("amount", ProblemNoRate)
@@ -157,7 +160,7 @@ func checkSaving(r kernel.Reader, w workflow.Workflow, problems *kernel.Problems
 
 func (s service) SetSweep(ctx context.Context, rule Sweep) (kernel.Receipt, error) {
 	return s.setMonthly(ctx, "set-sweep", rule.Enabled, rule.FromAccountID, rule.ToAccountID, func(h household, problems *kernel.Problems) map[string]any {
-		if rule.Keep.IsNegative() || rule.Keep.Currency != h.base {
+		if rule.Keep.IsNegative() || rule.Keep.Currency != h.base || rule.Keep.ExceedsMax() {
 			problems.Add("keep", ProblemKeep)
 		}
 		return map[string]any{"sweepEnabled": rule.Enabled, "sweepFromAccountId": rule.FromAccountID,

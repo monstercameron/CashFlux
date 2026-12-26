@@ -68,7 +68,7 @@ type draft struct {
 func (d *draft) refusal() error {
 	var problems kernel.Problems
 	switch p := &d.plan; {
-	case p.Amount == nil:
+	case p.Amount == nil || p.Amount.ExceedsMax():
 		problems.Add("amount", ProblemAmount)
 	case p.Source == nil:
 		problems.Add("from", ProblemFrom)

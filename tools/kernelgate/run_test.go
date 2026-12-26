@@ -3,6 +3,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -137,5 +138,404 @@ func TestOnlyPackagesOfThisModuleAreListed(t *testing.T) {
 	got := packagesIn("go: downloading golang.org/x/text v0.30.0\n" + module + "internal/ledger time " + module + "internal/money | testing\n\n")
 	if want := []string{"time", "./internal/money", "|", "testing"}; len(got) != 1 || !slices.Equal(got["./internal/ledger"], want) {
 		t.Errorf("got %q, want only the ledger with %q", got, want)
+	}
+}
+
+func TestParseTLCStates(t *testing.T) {
+	cases := []struct {
+		name      string
+		out       string
+		wantRaw   string
+		wantCount int
+		wantOK    bool
+	}{
+		{
+			name:      "under 1000",
+			out:       "123 states generated, 45 distinct states found, 0 states left on queue.\n",
+			wantRaw:   "45",
+			wantCount: 45,
+			wantOK:    true,
+		},
+		{
+			name:      "comma grouped over 999",
+			out:       "12,345 states generated, 1,234 distinct states found, 0 states left on queue.\n",
+			wantRaw:   "1,234",
+			wantCount: 1234,
+			wantOK:    true,
+		},
+		{
+			name:      "millions with multiple commas",
+			out:       "9,876,543 states generated, 1,234,567 distinct states found, 0 states left on queue.\r\n",
+			wantRaw:   "1,234,567",
+			wantCount: 1234567,
+			wantOK:    true,
+		},
+		{
+			name:      "plain digits over 999 without commas",
+			out:       "25000 states generated, 12345 distinct states found, 0 states left on queue.\n",
+			wantRaw:   "12345",
+			wantCount: 12345,
+			wantOK:    true,
+		},
+		{
+			name:      "progress line then final line",
+			out:       "Progress(4): 500 states generated, 200 distinct states found, 50 states left on queue.\n5,432 states generated, 2,345 distinct states found, 0 states left on queue.\n",
+			wantRaw:   "2,345",
+			wantCount: 2345,
+			wantOK:    true,
+		},
+		{
+			name:   "unfinished queue",
+			out:    "1,234 states generated, 1,000 distinct states found, 5 states left on queue.\n",
+			wantOK: false,
+		},
+		{
+			name:   "malformed comma group is not truncated",
+			out:    "1,23 distinct states found, 0 states left on queue.\n",
+			wantOK: false,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			raw, count, ok := parseTLCStates(tc.out)
+			if ok != tc.wantOK || raw != tc.wantRaw || count != tc.wantCount {
+				t.Errorf("parseTLCStates() = (%q, %d, %v), want (%q, %d, %v)", raw, count, ok, tc.wantRaw, tc.wantCount, tc.wantOK)
+			}
+		})
+	}
+}
+
+func TestParseTLCViolation(t *testing.T) {
+	cases := []struct {
+		name     string
+		out      string
+		wantKind string
+		wantName string
+		wantOK   bool
+	}{
+		{
+			name:     "invariant violation",
+			out:      "Model checking completed. No error has been found.\nError: Invariant AskedOnce is violated.\nError: The behavior up to this point is:\n",
+			wantKind: "invariant",
+			wantName: "AskedOnce",
+			wantOK:   true,
+		},
+		{
+			name:     "initial state invariant violation with CRLF",
+			out:      "Error: Invariant BookedOnce is violated by the initial state:\r\nState 1: ...\r\n",
+			wantKind: "invariant",
+			wantName: "BookedOnce",
+			wantOK:   true,
+		},
+		{
+			name:     "action property violation",
+			out:      "Error: Action property Shown is violated.\n",
+			wantKind: "action property",
+			wantName: "Shown",
+			wantOK:   true,
+		},
+		{
+			name:     "property violation",
+			out:      "Error: Property OnlyWhatWasShown is violated.\n",
+			wantKind: "property",
+			wantName: "OnlyWhatWasShown",
+			wantOK:   true,
+		},
+		{
+			name:     "temporal property violation",
+			out:      "1,234 distinct states found, 0 states left on queue.\nError: Temporal properties were violated.\n",
+			wantKind: "temporal property",
+			wantName: "",
+			wantOK:   true,
+		},
+		{
+			name:   "syntax error",
+			out:    "***Parse Error***\nEncountered \"==\" at line 14, column 1\nParsing or semantic analysis failed.\n",
+			wantOK: false,
+		},
+		{
+			name:   "semantic unknown operator error",
+			out:    "Semantic errors:\nUnknown operator: `MissingOp'.\nParsing or semantic analysis failed.\n",
+			wantOK: false,
+		},
+		{
+			name:   "missing source file",
+			out:    "Cannot find source file for module MissingSpec.\n",
+			wantOK: false,
+		},
+		{
+			name:   "type or evaluation error in invariant",
+			out:    "Error: Evaluating invariant AskedOnce failed.\nError: Attempted to apply the operator to arguments of the wrong type.\n",
+			wantOK: false,
+		},
+		{
+			name:   "deadlock is not invariant violation",
+			out:    "Error: Deadlock reached.\n",
+			wantOK: false,
+		},
+		{
+			name:   "assumption failure",
+			out:    "Error: Assumption line 10, col 1 to line 10, col 15 of module Foo is false.\n",
+			wantOK: false,
+		},
+		{
+			name:   "stray is violated phrase in non-error line",
+			out:    "Note: check whether Foo is violated when guard is off\n***Parse Error***\n",
+			wantOK: false,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, ok := parseTLCViolation(tc.out)
+			if ok != tc.wantOK || got.kind != tc.wantKind || got.name != tc.wantName {
+				t.Errorf("parseTLCViolation() = (%+v, %v), want ({kind:%q name:%q}, %v)", got, ok, tc.wantKind, tc.wantName, tc.wantOK)
+			}
+		})
+	}
+}
+
+func TestParseTLAConfig(t *testing.T) {
+	raw := `
+\* EXPECT INVARIANT: BookedOnce -- fails without seen check
+(* EXPECT PROPERTY Shown *)
+SPECIFICATION Spec
+CONSTANTS
+    Devices = {"a", "b"}
+\* INVARIANT CommentedOut
+INVARIANTS
+    NothingLeft
+    BookedOnce
+PROPERTY Shown
+CHECK_DEADLOCK FALSE
+`
+	cfg := parseTLAConfig(raw)
+	if want := []string{"BookedOnce", "Shown"}; !slices.Equal(cfg.expected, want) {
+		t.Errorf("expected = %v, want %v", cfg.expected, want)
+	}
+	if want := []string{"NothingLeft", "BookedOnce"}; !slices.Equal(cfg.invariants, want) {
+		t.Errorf("invariants = %v, want %v", cfg.invariants, want)
+	}
+	if want := []string{"Shown"}; !slices.Equal(cfg.properties, want) {
+		t.Errorf("properties = %v, want %v", cfg.properties, want)
+	}
+}
+
+func TestEvaluateTLC(t *testing.T) {
+	exitErr := errors.New("exit status 12")
+	cfgSingle := parseTLAConfig("SPECIFICATION Spec\nINVARIANT AskedOnce\nCHECK_DEADLOCK FALSE\n")
+	cfgMulti := parseTLAConfig("SPECIFICATION Spec\nINVARIANTS TypeOK NothingLeft BookedOnce\nCHECK_DEADLOCK FALSE\n")
+	cfgExpected := parseTLAConfig("\\* EXPECT: BookedOnce\nSPECIFICATION Spec\nINVARIANTS NothingLeft BookedOnce\nCHECK_DEADLOCK FALSE\n")
+	cfgProp := parseTLAConfig("SPECIFICATION Spec\nPROPERTY Shown\nCHECK_DEADLOCK FALSE\n")
+	cfgExpectTypeOK := parseTLAConfig("\\* EXPECT: TypeOK\nSPECIFICATION Spec\nINVARIANTS TypeOK NothingLeft\nCHECK_DEADLOCK FALSE\n")
+
+	cases := []struct {
+		name        string
+		cfgName     string
+		spec        string
+		cfg         tlaConfig
+		out         string
+		runErr      error
+		wantResult  string
+		wantProblem string
+	}{
+		{
+			name:       "normal config with over 999 states keeps full count",
+			cfgName:    "DebtRound.cfg",
+			spec:       "DebtRound",
+			cfg:        cfgSingle,
+			out:        "5,432 states generated, 1,234 distinct states found, 0 states left on queue.\n",
+			wantResult: "DebtRound 1,234 states",
+		},
+		{
+			name:        "normal config fails on temporal violation",
+			cfgName:     "SyncLog.ends.cfg",
+			spec:        "SyncLog",
+			cfg:         cfgProp,
+			out:         "1,234 distinct states found, 0 states left on queue.\nError: Temporal properties were violated.\n",
+			runErr:      exitErr,
+			wantProblem: "Temporal properties were violated",
+		},
+		{
+			name:    "broken config passes on declared invariant violation",
+			cfgName: "DebtRound.no-note.broken.cfg",
+			spec:    "DebtRound",
+			cfg:     cfgSingle,
+			out:     "Error: Invariant AskedOnce is violated.\n",
+			runErr:  exitErr,
+		},
+		{
+			name:    "broken config passes on declared action property violation",
+			cfgName: "Proposal.no-seen-check.broken.cfg",
+			spec:    "Proposal",
+			cfg:     cfgProp,
+			out:     "Error: Action property Shown is violated.\n",
+			runErr:  exitErr,
+		},
+		{
+			name:    "broken config passes on temporal property violation when PROPERTY declared",
+			cfgName: "SyncLog.no-sync.broken.cfg",
+			spec:    "SyncLog",
+			cfg:     cfgProp,
+			out:     "1,234 distinct states found, 0 states left on queue.\nError: Temporal properties were violated.\n",
+			runErr:  exitErr,
+		},
+		{
+			name:    "broken config passes when EXPECT matches violated invariant",
+			cfgName: "Reconcile.no-seen.broken.cfg",
+			spec:    "Reconcile",
+			cfg:     cfgExpected,
+			out:     "Error: Invariant BookedOnce is violated.\n",
+			runErr:  exitErr,
+		},
+		{
+			name:        "broken config fails when EXPECT mismatches violated invariant",
+			cfgName:     "Reconcile.no-seen.broken.cfg",
+			spec:        "Reconcile",
+			cfg:         cfgExpected,
+			out:         "Error: Invariant NothingLeft is violated.\n",
+			runErr:      exitErr,
+			wantProblem: `violated invariant "NothingLeft", expected BookedOnce`,
+		},
+		{
+			name:        "broken config fails on syntax error",
+			cfgName:     "DebtRound.no-note.broken.cfg",
+			spec:        "DebtRound",
+			cfg:         cfgSingle,
+			out:         "***Parse Error***\nEncountered \"==\" at line 5\n",
+			runErr:      exitErr,
+			wantProblem: "expected an invariant or property violation",
+		},
+		{
+			name:        "broken config fails on type/evaluation error",
+			cfgName:     "DebtRound.no-note.broken.cfg",
+			spec:        "DebtRound",
+			cfg:         cfgSingle,
+			out:         "Error: Evaluating invariant AskedOnce failed.\nTLC threw an unexpected exception.\n",
+			runErr:      exitErr,
+			wantProblem: "expected an invariant or property violation",
+		},
+		{
+			name:        "broken config fails on missing file",
+			cfgName:     "DebtRound.no-note.broken.cfg",
+			spec:        "DebtRound",
+			cfg:         cfgSingle,
+			out:         "Cannot find source file DebtRound.tla\n",
+			runErr:      exitErr,
+			wantProblem: "expected an invariant or property violation",
+		},
+		{
+			name:        "broken config fails if unexpected TypeOK is violated",
+			cfgName:     "Schedule.no-guard.broken.cfg",
+			spec:        "Schedule",
+			cfg:         cfgMulti,
+			out:         "Error: Invariant TypeOK is violated.\n",
+			runErr:      exitErr,
+			wantProblem: "violated TypeOK instead of a safety invariant",
+		},
+		{
+			name:    "broken config passes when TypeOK is explicitly expected",
+			cfgName: "Schedule.type-bug.broken.cfg",
+			spec:    "Schedule",
+			cfg:     cfgExpectTypeOK,
+			out:     "Error: Invariant TypeOK is violated.\n",
+			runErr:  exitErr,
+		},
+		{
+			name:        "broken config fails if model passes with no violation",
+			cfgName:     "DebtRound.no-note.broken.cfg",
+			spec:        "DebtRound",
+			cfg:         cfgSingle,
+			out:         "5,432 states generated, 1,234 distinct states found, 0 states left on queue.\n",
+			wantProblem: "the guard it switches off is not needed",
+		},
+		{
+			name:        "broken config fails if exit status is zero despite violation text",
+			cfgName:     "DebtRound.no-note.broken.cfg",
+			spec:        "DebtRound",
+			cfg:         cfgSingle,
+			out:         "Error: Invariant AskedOnce is violated.\n",
+			wantProblem: "exited 0",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			res, prob := evaluateTLC(tc.cfgName, tc.spec, tc.cfg, tc.out, tc.runErr)
+			if res != tc.wantResult {
+				t.Errorf("result = %q, want %q", res, tc.wantResult)
+			}
+			if tc.wantProblem == "" && prob != "" {
+				t.Errorf("unexpected problem: %s", prob)
+			}
+			if tc.wantProblem != "" && !strings.Contains(prob, tc.wantProblem) {
+				t.Errorf("problem = %q, want substring %q", prob, tc.wantProblem)
+			}
+		})
+	}
+}
+
+func TestOrphanVectors(t *testing.T) {
+	root := t.TempDir()
+	genDir := filepath.Join(root, "generate")
+	vecDir := filepath.Join(root, "vectors")
+	if err := os.MkdirAll(genDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(vecDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	leanSrc := `/-
+  nested /- write args "commented-nested.tsv" rows -/
+  write args "commented-block.tsv" rows
+-/
+def main (args : List String) : IO Unit := do
+  -- write args "commented-line.tsv" rows
+  write args "active.tsv" rows
+  write args "second.tsv" other
+`
+	if err := os.WriteFile(filepath.Join(genDir, "Sample.lean"), []byte(leanSrc), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"active.tsv", "second.tsv", "stale.tsv", "commented-line.tsv", "commented-block.tsv", "commented-nested.tsv"} {
+		if err := os.WriteFile(filepath.Join(vecDir, name), []byte("1\t2\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := orphanVectors(genDir, vecDir)
+	wantOrphans := []string{"commented-block.tsv", "commented-line.tsv", "commented-nested.tsv", "stale.tsv"}
+	if len(got) != len(wantOrphans) {
+		t.Fatalf("got %d orphans (%v), want %d (%v)", len(got), got, len(wantOrphans), wantOrphans)
+	}
+	for i, want := range wantOrphans {
+		if !strings.Contains(got[i], want) || !strings.Contains(got[i], "orphan vector file") {
+			t.Errorf("got[%d] = %q, want orphan report for %q", i, got[i], want)
+		}
+	}
+}
+
+func TestCompareVectorsDetectsOrphans(t *testing.T) {
+	fresh := t.TempDir()
+	committed := t.TempDir()
+	for _, dir := range []string{fresh, committed} {
+		if err := os.WriteFile(filepath.Join(dir, "current.tsv"), []byte("a\tb\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(committed, "orphan.tsv"), []byte("old\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if probs := compareVectors(fresh, committed, false); len(probs) != 0 {
+		t.Errorf("with checkOrphans=false got %v, want none", probs)
+	}
+	probs := compareVectors(fresh, committed, true)
+	if len(probs) != 1 || !strings.Contains(probs[0], "orphan.tsv") || !strings.Contains(probs[0], "orphan vector file") {
+		t.Errorf("with checkOrphans=true got %v, want single orphan report for orphan.tsv", probs)
+	}
+}
+
+func TestRepoVectorsHaveNoOrphans(t *testing.T) {
+	genDir := filepath.Join("..", "..", "formal", "lean", "generate")
+	vecDir := filepath.Join("..", "..", "formal", "lean", "vectors")
+	if probs := orphanVectors(genDir, vecDir); len(probs) != 0 {
+		t.Errorf("orphan vector files in repo: %v", probs)
 	}
 }

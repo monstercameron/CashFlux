@@ -1,13 +1,15 @@
 name: Proofs (TLA+ and Lean)
 
-# TLA+ and Lean proofs run nightly on the tip of feature/v2 (pushed to port/proofs by the
-# conductor around 02:00) and on demand. The schedule trigger takes effect once this workflow reaches
-# the default branch; until then the conductor drives the nightly push. A failure opens a public
-# port:verify issue naming the owner and does not block the queue. A green run on the release commit
-# stays a release condition.
+# TLA+ and Lean proofs run on main whenever formal specs, proof vectors, or the proof gate change,
+# nightly on main, and on demand via workflow_dispatch. A green run on the release commit is a
+# release condition.
 on:
   push:
-    branches: ["port/proofs"]
+    branches: ["main"]
+    paths:
+      - "formal/**"
+      - "tools/kernelgate/**"
+      - ".github/workflows/proofs.yml"
   workflow_dispatch:
   schedule:
     - cron: "0 7 * * *" # 02:00 EST / 07:00 UTC
@@ -26,6 +28,8 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:

@@ -500,10 +500,242 @@ func executable(name string) string {
 	return name
 }
 
-var statesFound = regexp.MustCompile(`(\d+) distinct states found, 0 states left`)
+// statesFound matches TLC's final state-count line, including comma-grouped counts over 999
+// (e.g. "1,234 distinct states found, 0 states left").
+var statesFound = regexp.MustCompile(`(?m)(?:^|\s)(\d+(?:,\d{3})*) distinct states found, 0 states left`)
+
+type tlcViolation struct {
+	kind string // "invariant", "action property", "property", or "temporal property"
+	name string // violated invariant or property name; empty for "temporal property"
+}
+
+type tlaConfig struct {
+	expected   []string // names from \* EXPECT ... or (* EXPECT ... *) comments
+	invariants []string // names declared under INVARIANT / INVARIANTS
+	properties []string // names declared under PROPERTY / PROPERTIES
+}
+
+var (
+	invariantViolated      = regexp.MustCompile(`(?m)^Error:\s+Invariant\s+([A-Za-z0-9_!]+)\s+is violated(?:\.| by the initial state[:.])`)
+	actionPropertyViolated = regexp.MustCompile(`(?m)^Error:\s+Action property\s+([A-Za-z0-9_!]+)\s+is violated\.`)
+	propertyViolated       = regexp.MustCompile(`(?m)^Error:\s+Property\s+([A-Za-z0-9_!]+)\s+is violated\.`)
+	temporalViolated       = regexp.MustCompile(`(?m)^Error:\s+Temporal properties were violated\.`)
+	expectAnnotation       = regexp.MustCompile(`(?im)(?:\\\*|\(\*)\s*EXPECT(?:[-_\s]+(?:INVARIANT|PROPERTY|VIOLATION))?\s*:?\s*([A-Za-z_][A-Za-z0-9_]*)`)
+)
+
+// parseTLCStates returns the distinct-state count from TLC's final summary line, both as printed
+// (preserving commas for readability) and as an integer.
+func parseTLCStates(out string) (raw string, count int, ok bool) {
+	normalized := strings.ReplaceAll(out, "\r\n", "\n")
+	matches := statesFound.FindAllStringSubmatch(normalized, -1)
+	if len(matches) == 0 {
+		return "", 0, false
+	}
+	raw = matches[len(matches)-1][1]
+	n, err := strconv.Atoi(strings.ReplaceAll(raw, ",", ""))
+	if err != nil {
+		return "", 0, false
+	}
+	return raw, n, true
+}
+
+// parseTLCViolation reports whether TLC output shows a genuine INVARIANT or PROPERTY violation,
+// as opposed to a syntax, parse, missing-file, deadlock, assumption, or type/evaluation error.
+func parseTLCViolation(out string) (tlcViolation, bool) {
+	normalized := strings.ReplaceAll(out, "\r\n", "\n")
+	if m := invariantViolated.FindStringSubmatch(normalized); m != nil {
+		return tlcViolation{kind: "invariant", name: m[1]}, true
+	}
+	if m := actionPropertyViolated.FindStringSubmatch(normalized); m != nil {
+		return tlcViolation{kind: "action property", name: m[1]}, true
+	}
+	if m := propertyViolated.FindStringSubmatch(normalized); m != nil {
+		return tlcViolation{kind: "property", name: m[1]}, true
+	}
+	if temporalViolated.MatchString(normalized) {
+		return tlcViolation{kind: "temporal property"}, true
+	}
+	return tlcViolation{}, false
+}
+
+// stripTLAComments removes TLA+ line comments (\* ...) and nested block comments ((* ... *))
+// while preserving string literals.
+func stripTLAComments(src string) string {
+	var b strings.Builder
+	b.Grow(len(src))
+	depth := 0
+	inString := false
+	for i := 0; i < len(src); {
+		if inString {
+			ch := src[i]
+			b.WriteByte(ch)
+			i++
+			if ch == '\\' && i < len(src) {
+				b.WriteByte(src[i])
+				i++
+			} else if ch == '"' {
+				inString = false
+			}
+			continue
+		}
+		if depth > 0 {
+			if i+1 < len(src) && src[i] == '(' && src[i+1] == '*' {
+				depth++
+				i += 2
+			} else if i+1 < len(src) && src[i] == '*' && src[i+1] == ')' {
+				depth--
+				i += 2
+			} else {
+				if src[i] == '\n' {
+					b.WriteByte('\n')
+				}
+				i++
+			}
+			continue
+		}
+		if i+1 < len(src) && src[i] == '(' && src[i+1] == '*' {
+			depth = 1
+			i += 2
+			continue
+		}
+		if i+1 < len(src) && src[i] == '\\' && src[i+1] == '*' {
+			for i < len(src) && src[i] != '\n' {
+				i++
+			}
+			continue
+		}
+		if src[i] == '"' {
+			inString = true
+		}
+		b.WriteByte(src[i])
+		i++
+	}
+	return b.String()
+}
+
+var tlaCfgKeywords = map[string]bool{
+	"SPECIFICATION":      true,
+	"INIT":               true,
+	"NEXT":               true,
+	"CONSTANT":           true,
+	"CONSTANTS":          true,
+	"INVARIANT":          true,
+	"INVARIANTS":         true,
+	"PROPERTY":           true,
+	"PROPERTIES":         true,
+	"CONSTRAINT":         true,
+	"CONSTRAINTS":        true,
+	"ACTION_CONSTRAINT":  true,
+	"ACTION_CONSTRAINTS": true,
+	"SYMMETRY":           true,
+	"VIEW":               true,
+	"ALIAS":              true,
+	"POSTCONDITION":      true,
+	"CHECK_DEADLOCK":     true,
+	"TERMINAL":           true,
+}
+
+// parseTLAConfig extracts declared INVARIANT/PROPERTY names and any explicit EXPECT comment
+// annotations from a TLA+ .cfg file.
+func parseTLAConfig(content string) tlaConfig {
+	var cfg tlaConfig
+	for _, m := range expectAnnotation.FindAllStringSubmatch(content, -1) {
+		if !slices.Contains(cfg.expected, m[1]) {
+			cfg.expected = append(cfg.expected, m[1])
+		}
+	}
+	section := ""
+	for _, tok := range strings.Fields(stripTLAComments(content)) {
+		if tlaCfgKeywords[tok] {
+			switch tok {
+			case "INVARIANT", "INVARIANTS":
+				section = "invariant"
+			case "PROPERTY", "PROPERTIES":
+				section = "property"
+			default:
+				section = ""
+			}
+			continue
+		}
+		switch section {
+		case "invariant":
+			if !slices.Contains(cfg.invariants, tok) {
+				cfg.invariants = append(cfg.invariants, tok)
+			}
+		case "property":
+			if !slices.Contains(cfg.properties, tok) {
+				cfg.properties = append(cfg.properties, tok)
+			}
+		}
+	}
+	return cfg
+}
+
+func checkBrokenViolation(name string, cfg tlaConfig, v tlcViolation) string {
+	if len(cfg.expected) > 0 {
+		if v.name != "" {
+			if !slices.Contains(cfg.expected, v.name) {
+				return fmt.Sprintf("%s: violated %s %q, expected %s", name, v.kind, v.name, strings.Join(cfg.expected, " or "))
+			}
+			return ""
+		}
+		for _, want := range cfg.expected {
+			if slices.Contains(cfg.properties, want) {
+				return ""
+			}
+		}
+		return fmt.Sprintf("%s: violated temporal property, expected %s", name, strings.Join(cfg.expected, " or "))
+	}
+	if len(cfg.invariants) == 0 && len(cfg.properties) == 0 {
+		return name + ": broken config declares no INVARIANT or PROPERTY"
+	}
+	switch v.kind {
+	case "invariant":
+		if !slices.Contains(cfg.invariants, v.name) {
+			return fmt.Sprintf("%s: violated invariant %q, which is not declared in the config", name, v.name)
+		}
+		if v.name == "TypeOK" && len(cfg.invariants) > 1 {
+			return fmt.Sprintf("%s: violated TypeOK instead of a safety invariant (add '\\* EXPECT: TypeOK' if intentional)", name)
+		}
+	case "action property", "property":
+		if !slices.Contains(cfg.properties, v.name) {
+			return fmt.Sprintf("%s: violated %s %q, which is not declared in the config", name, v.kind, v.name)
+		}
+	case "temporal property":
+		if len(cfg.properties) == 0 {
+			return name + ": violated temporal property, but the config declares no PROPERTY"
+		}
+	}
+	return ""
+}
+
+func evaluateTLC(name, spec string, cfg tlaConfig, out string, runErr error) (result, problem string) {
+	normalized := strings.ReplaceAll(out, "\r\n", "\n")
+	violation, violated := parseTLCViolation(normalized)
+	rawStates, _, finished := parseTLCStates(normalized)
+	if strings.HasSuffix(name, ".broken.cfg") {
+		if runErr != nil && violated {
+			if problem := checkBrokenViolation(name, cfg, violation); problem != "" {
+				return "", problem
+			}
+			return "", ""
+		}
+		if runErr == nil && !violated && finished {
+			return "", name + ": the guard it switches off is not needed, or the model does not exercise it"
+		}
+		if runErr == nil && violated {
+			return "", name + ": checker exited 0 despite reported violation: " + strings.Join(tail(normalized, 40), "\n          ")
+		}
+		return "", name + ": expected an invariant or property violation, got: " + strings.Join(append(tail(normalized, 40), fmt.Sprint(runErr)), "\n          ")
+	}
+	if runErr != nil || violated || !finished {
+		return "", name + ": " + strings.Join(tail(normalized, 40), "\n          ")
+	}
+	return spec + " " + rawStates + " states", ""
+}
 
 // checkTLA model-checks every configuration under formal. A file named *.broken.cfg switches one
-// guard off and must fail with a violated invariant, which shows the specification has teeth.
+// guard off and must fail with a violated invariant or property, which shows the specification has teeth.
 func checkTLA(bool) (string, []string) {
 	java := find("TLA_HOME", "tla", "jre/*/bin/"+executable("java"), "java")
 	jar := find("TLA_HOME", "tla", "tla2tools.jar", "")
@@ -532,6 +764,11 @@ func checkTLA(bool) (string, []string) {
 }
 
 func modelCheck(java, jar, config string) (result, problem string) {
+	rawCfg, err := os.ReadFile(config)
+	if err != nil {
+		return "", err.Error()
+	}
+	cfg := parseTLAConfig(string(rawCfg))
 	scratch, err := os.MkdirTemp("", "tlc")
 	if err != nil {
 		return "", err.Error()
@@ -543,21 +780,7 @@ func modelCheck(java, jar, config string) (result, problem string) {
 	spec, _, _ := strings.Cut(name, ".")
 	out, err := command(filepath.Dir(config), nil, java, "-XX:+UseParallelGC", "-Djava.io.tmpdir="+scratch, "-cp", jar, "tlc2.TLC",
 		"-workers", "4", "-metadir", scratch, "-config", name, spec+".tla")
-	violated := strings.Contains(out, "is violated")
-	if strings.HasSuffix(name, ".broken.cfg") {
-		if violated {
-			return "", ""
-		}
-		if statesFound.MatchString(out) {
-			return "", name + ": the guard it switches off is not needed, or the model does not exercise it"
-		}
-		return "", name + ": the checker did not finish: " + strings.Join(append(tail(out, 40), fmt.Sprint(err)), "\n          ")
-	}
-	states := statesFound.FindStringSubmatch(out)
-	if err != nil || violated || states == nil {
-		return "", name + ": " + strings.Join(tail(out, 40), "\n          ")
-	}
-	return spec + " " + states[1] + " states", ""
+	return evaluateTLC(name, spec, cfg, out, err)
 }
 
 // unproved are the ways to state something in Lean without proving it.
@@ -608,8 +831,11 @@ func checkLean(update bool) (string, []string) {
 			return "", append(problems, tail(out, 20)...)
 		}
 	}
+	vectorsDir := filepath.Join(filepath.FromSlash(leanDir), "vectors")
 	if !update {
-		problems = append(problems, compareVectors(target)...)
+		problems = append(problems, compareVectors(target, vectorsDir, len(only) == 0)...)
+	} else if len(only) == 0 {
+		problems = append(problems, orphanVectors(filepath.Join(filepath.FromSlash(leanDir), "generate"), vectorsDir)...)
 	}
 	return fmt.Sprintf("%d theorems, test numbers current", theorems), problems
 }
@@ -629,17 +855,121 @@ func leanFiles(folder string) ([]string, error) {
 	}), err
 }
 
-func compareVectors(fresh string) []string {
+func compareVectors(fresh, committed string, checkOrphans bool) []string {
 	names, err := filepath.Glob(filepath.Join(fresh, "*.tsv"))
 	if err != nil || len(names) == 0 {
 		return []string{"the files in " + leanDir + "/generate wrote nothing"}
 	}
+	produced := make(map[string]bool, len(names))
 	var problems []string
 	for _, name := range names {
+		base := filepath.Base(name)
+		produced[base] = true
 		want, errA := os.ReadFile(name)
-		got, errB := os.ReadFile(filepath.Join(leanDir, "vectors", filepath.Base(name)))
+		got, errB := os.ReadFile(filepath.Join(committed, base))
 		if errA != nil || errB != nil || !bytes.Equal(bytes.ReplaceAll(got, []byte("\r\n"), []byte("\n")), want) {
-			problems = append(problems, filepath.Base(name)+" is out of date: run go run ./tools/kernelgate -update")
+			problems = append(problems, base+" is out of date: run go run ./tools/kernelgate -update")
+		}
+	}
+	if checkOrphans {
+		existing, err := filepath.Glob(filepath.Join(committed, "*.tsv"))
+		if err != nil {
+			return append(problems, err.Error())
+		}
+		for _, vec := range existing {
+			if !produced[filepath.Base(vec)] {
+				problems = append(problems, filepath.ToSlash(vec)+": orphan vector file (no generator in "+leanDir+"/generate writes it)")
+			}
+		}
+	}
+	return problems
+}
+
+var leanTSVLiteral = regexp.MustCompile(`"([A-Za-z0-9._-]+\.tsv)"`)
+
+// stripLeanComments removes Lean line comments (-- ...) and nested block comments (/- ... -/)
+// while preserving string literals.
+func stripLeanComments(src string) string {
+	var b strings.Builder
+	b.Grow(len(src))
+	depth := 0
+	inString := false
+	for i := 0; i < len(src); {
+		if inString {
+			ch := src[i]
+			b.WriteByte(ch)
+			i++
+			if ch == '\\' && i < len(src) {
+				b.WriteByte(src[i])
+				i++
+			} else if ch == '"' {
+				inString = false
+			}
+			continue
+		}
+		if depth > 0 {
+			if i+1 < len(src) && src[i] == '/' && src[i+1] == '-' {
+				depth++
+				i += 2
+			} else if i+1 < len(src) && src[i] == '-' && src[i+1] == '/' {
+				depth--
+				i += 2
+			} else {
+				if src[i] == '\n' {
+					b.WriteByte('\n')
+				}
+				i++
+			}
+			continue
+		}
+		if i+1 < len(src) && src[i] == '/' && src[i+1] == '-' {
+			depth = 1
+			i += 2
+			continue
+		}
+		if i+1 < len(src) && src[i] == '-' && src[i+1] == '-' {
+			for i < len(src) && src[i] != '\n' {
+				i++
+			}
+			continue
+		}
+		if src[i] == '"' {
+			inString = true
+		}
+		b.WriteByte(src[i])
+		i++
+	}
+	return b.String()
+}
+
+// orphanVectors reports any .tsv file in vectorsDir that is not written by any .lean generator in
+// generateDir, so stale or hand-edited vectors cannot silently drift.
+func orphanVectors(generateDir, vectorsDir string) []string {
+	genPath := filepath.FromSlash(generateDir)
+	vecPath := filepath.FromSlash(vectorsDir)
+	generators, err := filepath.Glob(filepath.Join(genPath, "*.lean"))
+	if err != nil {
+		return []string{err.Error()}
+	}
+	written := make(map[string]bool)
+	for _, gen := range generators {
+		text, err := os.ReadFile(gen)
+		if err != nil {
+			return []string{err.Error()}
+		}
+		cleaned := stripLeanComments(string(text))
+		for _, m := range leanTSVLiteral.FindAllStringSubmatch(cleaned, -1) {
+			written[m[1]] = true
+		}
+	}
+	vectors, err := filepath.Glob(filepath.Join(vecPath, "*.tsv"))
+	if err != nil {
+		return []string{err.Error()}
+	}
+	var problems []string
+	for _, vec := range vectors {
+		if !written[filepath.Base(vec)] {
+			problems = append(problems, fmt.Sprintf("%s: orphan vector file (no generator in %s writes it)", filepath.ToSlash(vec), filepath.ToSlash(generateDir)))
 		}
 	}
 	return problems

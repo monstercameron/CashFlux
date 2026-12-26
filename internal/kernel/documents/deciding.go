@@ -127,6 +127,9 @@ func (s service) SetStatement(ctx context.Context, importID string, start, end *
 			if m.Currency != account.Currency {
 				return nil, refuse(field, ProblemCurrency, account.Currency)
 			}
+			if m.ExceedsMax() {
+				return nil, refuse(field, ProblemAmount)
+			}
 			minor := m.Amount
 			if account.IsLiability() { // The statement says what is owed.
 				if minor, err = money.Neg(minor); err != nil {
@@ -160,6 +163,9 @@ func (s service) Decide(ctx context.Context, importID string, decision Decision,
 			answer := c.decide
 			if in.Kind != Statement {
 				answer = func(v *verdict, d Decision) error { return c.decidePurchase(in, v, d) }
+			}
+			if decision.Kind != Leave && decision.Kind != Again && money.New(c.verdicts[at].said.Amount, "").ExceedsMax() {
+				return refuse("", ProblemDecision)
 			}
 			if err := answer(&c.verdicts[at], decision); err != nil {
 				return err
@@ -279,7 +285,7 @@ func (w *world) checkEdit(account domain.Account, e LineEdit) error {
 		problems.Add("text", ProblemText)
 	}
 	switch {
-	case e.Amount == nil || e.Amount.IsZero() || e.Amount.Amount == math.MinInt64:
+	case e.Amount == nil || e.Amount.IsZero() || e.Amount.Amount == math.MinInt64 || e.Amount.ExceedsMax():
 		problems.Add("amount", ProblemAmount)
 	case e.Amount.Currency != account.Currency:
 		problems.Add("amount", ProblemCurrency, account.Currency)

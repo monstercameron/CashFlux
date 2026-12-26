@@ -92,6 +92,10 @@ func (c calendar) figures(r kernel.Reader) (budgeting.ViewInput, error) {
 	if err != nil {
 		return budgeting.ViewInput{}, err
 	}
+	accounts, err := kernel.List(r, kernel.Accounts)
+	if err != nil {
+		return budgeting.ViewInput{}, err
+	}
 	categories, err := kernel.List(r, kernel.Categories)
 	if err != nil {
 		return budgeting.ViewInput{}, err
@@ -102,7 +106,7 @@ func (c calendar) figures(r kernel.Reader) (budgeting.ViewInput, error) {
 	}
 	ledger := budgeting.NewNettedLedger(transactions, links)
 	return budgeting.ViewInput{
-		Ledger: &ledger, Transactions: transactions, Categories: categories, Recurring: recurring,
+		Ledger: &ledger, Transactions: transactions, Accounts: accounts, Categories: categories, Recurring: recurring,
 		Rates: c.rates, Base: c.base, PoolRollover: c.pooled, HouseholdMethod: c.method,
 		Period: c.period(),
 	}, nil

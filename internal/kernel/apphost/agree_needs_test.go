@@ -26,8 +26,8 @@ func TestAllPagesAskTheSameForTheGoals(t *testing.T) {
 		"goal-baby":        76000,  // 3,800.00 in 5 months
 		"goal-emergency":   70000,  // 7,700.00 in 11 months
 		"goal-house":       190184, // 7,500.00 now and this much in each of 35 months make 80,000.04, a cent less 79,999.68
-		"goal-studentloan": 45854,  // the 18,800.00 owed when March began, in 41 months, rounded up
-		"goal-car":         63905,  // 26,840.00 in 42 months, rounded up
+		"goal-studentloan": 50172,  // the 18,800.00 owed when March began at 5.5% APR, in 41 months, exact LeastDebt
+		"goal-car":         72288,  // 26,840.00 at 7.4% APR in 42 months, exact LeastDebt
 	}
 	// What was owed when March began, and what was paid since, from the entries of the loans.
 	paid, march := int64(0), time.Date(2026, time.March, 1, 0, 0, 0, 0, time.UTC)
@@ -65,8 +65,8 @@ func TestAllPagesAskTheSameForTheGoals(t *testing.T) {
 			}
 		}
 	}
-	if own != 351943 {
-		t.Errorf("Goals: %d has to be found each month, want 3,519.43", own)
+	if own != 364644 {
+		t.Errorf("Goals: %d has to be found each month, want 3,646.44", own)
 	}
 	if len(asked) != len(byHand) {
 		t.Errorf("Goals: %d goals ask for money, want %d: %v", len(asked), len(byHand), asked)
@@ -112,9 +112,9 @@ func TestAllPagesAskTheSameForTheGoals(t *testing.T) {
 }
 
 // TestTheLoansOfTheExample holds the two goals for loans against a sum by hand. The car loan has 26,220.00
-// left after the 620.00 of March, and the student loan 18,480.00 after 320.00. When a month leaves nothing
-// for them, the bills alone end the first with the 43rd payment after March, in October 2029, and the second
-// with the 58th, in January 2031 (#780).
+// left after the 620.00 of March at 7.4% APR, and the student loan 18,480.00 after 320.00 at 5.5% APR.
+// When a month leaves nothing for them, the bills alone end the first in May 2030 (50 months after March)
+// and the second in November 2031 (68 months after March) (#780).
 func TestTheLoansOfTheExample(t *testing.T) {
 	page, err := goals.New(theExample(t).Kernel).Page(t.Context(), goals.View{})
 	if err != nil {
@@ -127,8 +127,8 @@ func TestTheLoansOfTheExample(t *testing.T) {
 				lacks int64
 				alone time.Time
 			}{
-				"goal-car":         {1905, time.Date(2029, time.October, 1, 0, 0, 0, 0, time.UTC)},
-				"goal-studentloan": {13854, time.Date(2031, time.January, 1, 0, 0, 0, 0, time.UTC)},
+				"goal-car":         {10288, time.Date(2030, time.May, 1, 0, 0, 0, 0, time.UTC)},
+				"goal-studentloan": {18172, time.Date(2031, time.November, 1, 0, 0, 0, 0, time.UTC)},
 			}[row.ID]
 			if !ok {
 				continue

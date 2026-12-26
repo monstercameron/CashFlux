@@ -217,18 +217,18 @@ func sameFreeMoney(t *testing.T, host *Host, home dashboard.Spendable, why strin
 }
 
 // The sum of Home for the example on 18 March 2026, by hand: 43,748.07 of cash, less 50.00 that are late,
-// 7,500.00 set aside and 3,519.43 that goals ask for: 760.00 for the baby, 700.00 for the emergency fund,
-// 1,901.84 for the house, 138.54 for the student loan and 19.05 for the car loan. 320.00 and 620.00 were
-// paid on those two loans in March, and their goals do not ask for that again (#734). The minimum of 220.00
-// for the card is not in it: 1,050.00 were paid on 2 March, and what is paid after 27 February counts for
-// the day on 22 March.
+// 7,500.00 set aside and 3,646.44 that goals ask for: 760.00 for the baby, 700.00 for the emergency fund,
+// 1,901.84 for the house, 181.72 for the student loan (at 5.5% APR) and 102.88 for the car loan (at 7.4% APR).
+// 320.00 and 620.00 were paid on those two loans in March, and their goals do not ask for that again (#734).
+// The minimum of 220.00 for the card is not in it: 1,050.00 were paid on 2 March, and what is paid after
+// 27 February counts for the day on 22 March.
 func TestTheFreeMoneyOfTheExample(t *testing.T) {
 	e := theExample(t)
 	home, err := dashboard.New(e.Kernel).Page(t.Context(), dashboard.View{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if home.Spendable.Left.Amount != money.New(32_678_64, "USD") || !home.Spendable.Bills.Amount.IsZero() {
+	if home.Spendable.Left.Amount != money.New(32_551_63, "USD") || !home.Spendable.Bills.Amount.IsZero() {
 		t.Errorf("Home: %+v", home.Spendable)
 	}
 	host := &Host{Kernel: e.Kernel, Allocation: allocation.New(e.Kernel), Goals: goals.New(e.Kernel)}

@@ -2,7 +2,12 @@
 
 package split
 
-import "sort"
+import (
+	"math/big"
+	"sort"
+
+	"github.com/monstercameron/CashFlux/internal/money"
+)
 
 // WeightedMember is a member with a relative weight for a proportional split —
 // for example a share count (2:1) or an income figure to split a cost in
@@ -23,44 +28,74 @@ func ByWeights(total int64, members []WeightedMember) []Share {
 	if total < 0 {
 		total = 0
 	}
+	weights := make([]int64, len(members))
 	var sumW int64
-	for _, m := range members {
-		if m.Weight > 0 {
-			sumW += m.Weight
+	hasPos := false
+	overflow := false
+	for i, m := range members {
+		if m.Weight <= 0 {
+			continue
+		}
+		hasPos = true
+		weights[i] = m.Weight
+		if !overflow {
+			next, err := money.Add(sumW, m.Weight)
+			if err != nil {
+				overflow = true
+			} else {
+				sumW = next
+			}
 		}
 	}
-	if sumW <= 0 {
+	if !hasPos {
 		return nil
 	}
 
 	out := make([]Share, len(members))
+	if !overflow {
+		allocated, err := money.Allocate(total, weights)
+		if err == nil {
+			for i, m := range members {
+				out[i] = Share{MemberID: m.MemberID, Amount: allocated[i]}
+			}
+			return out
+		}
+	}
+
+	// Fallback when the sum of positive weights exceeds MaxInt64: exact big.Int
+	// largest-remainder (Hamilton) apportionment preserves cent conservation.
+	bigSumW := new(big.Int)
+	for _, w := range weights {
+		if w > 0 {
+			bigSumW.Add(bigSumW, big.NewInt(w))
+		}
+	}
+	bigTotal := big.NewInt(total)
 	type frac struct {
 		idx int
-		rem int64
+		rem *big.Int
 	}
 	var fracs []frac
 	var assigned int64
 	for i, m := range members {
 		out[i] = Share{MemberID: m.MemberID}
-		if m.Weight <= 0 {
+		if weights[i] <= 0 {
 			continue
 		}
-		product := total * m.Weight
-		out[i].Amount = product / sumW
+		product := new(big.Int).Mul(bigTotal, big.NewInt(weights[i]))
+		q, r := new(big.Int).QuoRem(product, bigSumW, new(big.Int))
+		out[i].Amount = q.Int64()
 		assigned += out[i].Amount
-		fracs = append(fracs, frac{idx: i, rem: product % sumW})
+		fracs = append(fracs, frac{idx: i, rem: r})
 	}
-
-	// Hand the leftover (total − sum of floors, which is < number of weighted
-	// members) one unit at a time to the largest remainders, ties by order.
 	leftover := total - assigned
 	sort.SliceStable(fracs, func(a, b int) bool {
-		if fracs[a].rem != fracs[b].rem {
-			return fracs[a].rem > fracs[b].rem
+		if cmp := fracs[a].rem.Cmp(fracs[b].rem); cmp != 0 {
+			return cmp > 0
 		}
 		return fracs[a].idx < fracs[b].idx
 	})
-	for k := 0; k < int(leftover) && k < len(fracs); k++ {
+	for k := int64(0); k < leftover && int(k) < len(fracs); k++ {
 		out[fracs[k].idx].Amount++
 	}
 	return out

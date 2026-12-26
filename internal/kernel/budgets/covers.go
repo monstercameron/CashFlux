@@ -15,6 +15,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/engineenv"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernelread"
+	"github.com/monstercameron/CashFlux/internal/money"
 )
 
 func (s service) Cover(ctx context.Context, cover Cover) (kernel.Receipt, error) {
@@ -32,20 +33,30 @@ func (s service) Cover(ctx context.Context, cover Cover) (kernel.Receipt, error)
 			return err
 		}
 		planned := maps.Clone(stored)
+		touched := make(map[string]bool)
 		for _, move := range cover.Moves {
 			if _, err := kernel.RequireStamp(tx, kernel.Budgets, move.ToID, move.Stamp); err != nil {
 				return err
 			}
-			if err := applyMove(planned, move, cover.ForGood, figures); err != nil {
+			if err := applyMove(planned, touched, move, cover.ForGood, figures); err != nil {
 				return err
 			}
 		}
-		for _, id := range slices.Sorted(maps.Keys(planned)) {
+		for _, id := range slices.Sorted(maps.Keys(touched)) {
 			b, before := planned[id], stored[id].WithBaseCurrency(in.base)
-			if cover.ForGood && b.Limit != before.Limit {
-				covered := b.CoveredAt
-				if b, err = budgeting.LimitFrom(before, b.Limit.Amount, in.of(before).day, in.weekStart, in.payday); err != nil {
+			if cover.ForGood {
+				own := in.of(before)
+				base, err := budgeting.BudgetBaseAt(before, own.start(before.Period))
+				if err != nil {
 					return err
+				}
+				covered := b.CoveredAt
+				if b.Limit != base {
+					if b, err = budgeting.LimitFrom(before, b.Limit.Amount, own.day, in.weekStart, in.payday); err != nil {
+						return err
+					}
+				} else {
+					b = before
 				}
 				b.CoveredAt = covered
 			}
@@ -59,7 +70,7 @@ func (s service) Cover(ctx context.Context, cover Cover) (kernel.Receipt, error)
 
 // applyMove changes the budgets a move touches in planned. Each move sees the ones before it, so
 // two cannot spend the same money.
-func applyMove(planned map[string]domain.Budget, move Move, forGood bool, in budgeting.ViewInput) error {
+func applyMove(planned map[string]domain.Budget, touched map[string]bool, move Move, forGood bool, in budgeting.ViewInput) error {
 	to := planned[move.ToID].WithBaseCurrency(in.Base)
 	if err := checkMove(planned, to, move, forGood, in); err != nil {
 		return err
@@ -72,6 +83,7 @@ func applyMove(planned map[string]domain.Budget, move Move, forGood bool, in bud
 	}
 	for _, b := range writes {
 		planned[b.ID] = b
+		touched[b.ID] = true
 	}
 	return nil
 }
@@ -109,8 +121,17 @@ func checkMove(planned map[string]domain.Budget, to domain.Budget, move Move, fo
 		funds, err := budgeting.CoverSourceFunds(from, in)
 		if err != nil {
 			problems.Add("", ProblemUnavailable, from.Name)
-		} else if amount.Amount > funds.Free.Amount {
-			problems.Add("", ProblemSourceShort, from.Name, funds.Free)
+			continue
+		}
+		free := funds.Free
+		if forGood {
+			fromStart, _ := budgeting.PeriodRangeAnchored(from.Period, in.Period.Own(from).Anchor, in.Period.WeekStart, in.Period.PayCycleAnchor)
+			if base, err := budgeting.BudgetBaseAt(from, fromStart); err == nil && base.Amount-1 < free.Amount {
+				free = money.New(max(base.Amount-1, 0), free.Currency)
+			}
+		}
+		if amount.Amount > free.Amount {
+			problems.Add("", ProblemSourceShort, from.Name, free)
 		}
 	}
 	return problems.Err()

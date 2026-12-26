@@ -252,6 +252,9 @@ func ScaleSplits(splits []domain.CategorySplit, oldTotal, newTotal int64) []doma
 func scaleSplits(splits []domain.CategorySplit, oldTotal, newTotal int64) []domain.CategorySplit {
 	out := make([]domain.CategorySplit, len(splits))
 	copy(out, splits)
+	if len(out) == 0 {
+		return out
+	}
 	if oldTotal == 0 || newTotal == 0 {
 		for i := range out {
 			out[i].Amount.Amount = 0
@@ -259,31 +262,43 @@ func scaleSplits(splits []domain.CategorySplit, oldTotal, newTotal int64) []doma
 		return out
 	}
 	bigOld := big.NewInt(oldTotal)
+	bigDen := new(big.Int).Abs(bigOld)
 	bigNew := big.NewInt(newTotal)
 	type remEntry struct {
 		idx int
 		rem *big.Int
 	}
 	rems := make([]remEntry, len(out))
-	var sum int64
+	sum := new(big.Int)
 	for i, s := range out {
 		num := new(big.Int).Mul(big.NewInt(s.Amount.Amount), bigNew)
-		quo, rem := new(big.Int).QuoRem(num, bigOld, new(big.Int))
-		out[i].Amount.Amount = quo.Int64()
-		sum += out[i].Amount.Amount
-		rems[i] = remEntry{idx: i, rem: new(big.Int).Abs(rem)}
-	}
-	diff := newTotal - sum
-	if diff != 0 {
-		sort.SliceStable(rems, func(i, j int) bool {
-			return rems[i].rem.Cmp(rems[j].rem) > 0
-		})
-		step := int64(1)
-		if diff < 0 {
-			step = -1
-			diff = -diff
+		if oldTotal < 0 {
+			num.Neg(num)
 		}
-		for i := int64(0); i < diff && int(i) < len(rems); i++ {
+		quo, rem := new(big.Int).QuoRem(num, bigDen, new(big.Int))
+		out[i].Amount.Amount = quo.Int64()
+		sum.Add(sum, quo)
+		rems[i] = remEntry{idx: i, rem: rem}
+	}
+	diffBig := new(big.Int).Sub(bigNew, sum)
+	if diffBig.Sign() != 0 {
+		step := int64(1)
+		if diffBig.Sign() > 0 {
+			sort.SliceStable(rems, func(i, j int) bool {
+				return rems[i].rem.Cmp(rems[j].rem) > 0
+			})
+		} else {
+			step = -1
+			diffBig.Neg(diffBig)
+			sort.SliceStable(rems, func(i, j int) bool {
+				return rems[i].rem.Cmp(rems[j].rem) < 0
+			})
+		}
+		limit := len(rems)
+		if diffBig.IsInt64() && diffBig.Int64() < int64(limit) {
+			limit = int(diffBig.Int64())
+		}
+		for i := 0; i < limit; i++ {
 			out[rems[i].idx].Amount.Amount += step
 		}
 	}
@@ -292,25 +307,45 @@ func scaleSplits(splits []domain.CategorySplit, oldTotal, newTotal int64) []doma
 
 // RemainingRefundable returns how much of orig has already been refunded by
 // existing TxnLinkRefundPair links and how much remains refundable (#131).
+// Non-expense transactions cannot be refunded and return (0, 0).
 func RemainingRefundable(orig domain.Transaction, txns []domain.Transaction, links []domain.TxnLink) (refundedMinor, remainingMinor int64) {
-	byID := make(map[string]domain.Transaction, len(txns))
+	if !orig.IsExpense() {
+		return 0, 0
+	}
+	byID := make(map[string]domain.Transaction, len(txns)+1)
 	for _, t := range txns {
 		byID[t.ID] = t
 	}
-	origAmt := abs(orig.Amount.Amount)
+	byID[orig.ID] = orig
+	origUsed := map[string]int64{}
+	refUsed := map[string]int64{}
 	for _, l := range links {
-		if l.Kind != domain.TxnLinkRefundPair || len(l.TxnIDs) < 2 || l.TxnIDs[0] != orig.ID {
+		if l.Kind != domain.TxnLinkRefundPair || len(l.TxnIDs) != 2 {
 			continue
 		}
-		ref, ok := byID[l.TxnIDs[1]]
-		if !ok || !sameCurrency(orig.Amount.Currency, ref.Amount.Currency) {
+		original, ok1 := byID[l.TxnIDs[0]]
+		if !ok1 {
 			continue
 		}
-		refundedMinor += RefundNet(l, orig, ref).Amount
+		ref, ok2 := byID[l.TxnIDs[1]]
+		if !ok2 || !sameCurrency(original.Amount.Currency, ref.Amount.Currency) {
+			continue
+		}
+		net := RefundNet(l, original, ref).Amount
+		if net == 0 {
+			continue
+		}
+		remOrig := abs(original.Amount.Amount) - origUsed[original.ID]
+		remRef := abs(ref.Amount.Amount) - refUsed[ref.ID]
+		amt := min(net, min(remOrig, remRef))
+		if amt <= 0 {
+			continue
+		}
+		origUsed[original.ID] += amt
+		refUsed[ref.ID] += amt
 	}
-	if refundedMinor > origAmt {
-		refundedMinor = origAmt
-	}
+	refundedMinor = origUsed[orig.ID]
+	origAmt := abs(orig.Amount.Amount)
 	return refundedMinor, origAmt - refundedMinor
 }
 
@@ -331,22 +366,36 @@ func RefundCandidates(refund domain.Transaction, txns []domain.Transaction, link
 		byID[t.ID] = t
 	}
 	refundedByOrig := map[string]int64{}
+	refUsed := map[string]int64{}
 	linkedRefunds := map[string]bool{}
 	for _, l := range links {
-		if l.Kind == domain.TxnLinkRefundPair && len(l.TxnIDs) > 0 {
-			if len(l.TxnIDs) > 1 {
-				linkedRefunds[l.TxnIDs[1]] = true
-				if orig, ok1 := byID[l.TxnIDs[0]]; ok1 {
-					if ref, ok2 := byID[l.TxnIDs[1]]; ok2 && sameCurrency(orig.Amount.Currency, ref.Amount.Currency) {
-						refundedByOrig[orig.ID] += RefundNet(l, orig, ref).Amount
-					} else if !ok2 {
-						// When the paired refund row isn't present, conservatively
-						// treat the original as fully refunded so we never over-pair.
-						refundedByOrig[orig.ID] = abs(orig.Amount.Amount)
-					}
-				}
-			}
+		if l.Kind != domain.TxnLinkRefundPair || len(l.TxnIDs) != 2 {
+			continue
 		}
+		linkedRefunds[l.TxnIDs[1]] = true
+		orig, ok1 := byID[l.TxnIDs[0]]
+		if !ok1 {
+			continue
+		}
+		ref, ok2 := byID[l.TxnIDs[1]]
+		if !ok2 {
+			// When the paired refund row isn't present, conservatively
+			// treat the original as fully refunded so we never over-pair.
+			refundedByOrig[orig.ID] = abs(orig.Amount.Amount)
+			continue
+		}
+		if !sameCurrency(orig.Amount.Currency, ref.Amount.Currency) {
+			continue
+		}
+		net := RefundNet(l, orig, ref).Amount
+		remOrig := abs(orig.Amount.Amount) - refundedByOrig[orig.ID]
+		remRef := abs(ref.Amount.Amount) - refUsed[ref.ID]
+		amt := min(net, min(remOrig, remRef))
+		if amt <= 0 {
+			continue
+		}
+		refundedByOrig[orig.ID] += amt
+		refUsed[ref.ID] += amt
 	}
 	if linkedRefunds[refund.ID] {
 		return nil

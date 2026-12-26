@@ -374,9 +374,10 @@ func (s *Sync) NotifyOffline() {
 	s.mu.Lock()
 	s.offline = true
 	eng := s.engine
+	deleted := s.isWorkspaceDeletedLocked()
 	s.mu.Unlock()
 	s.stopListener()
-	if eng != nil {
+	if eng != nil && !deleted {
 		eng.NotifyOffline()
 	}
 }
@@ -1101,8 +1102,9 @@ func (s *Sync) SyncNow(ctx context.Context) error {
 		return err
 	}
 	if err := s.runSyncOnceLocked(ctx, eng, scope); err != nil {
+		classified := s.classifySyncError(err)
 		s.scheduleRetryIfNeeded(eng)
-		return s.classifySyncError(err)
+		return classified
 	}
 	s.afterSyncRun(eng)
 	s.syncLabelIfNeeded(ctx, scope, s.deviceID(), true)
@@ -2170,6 +2172,25 @@ func (s *Sync) afterSyncRun(eng *syncengine.Engine) {
 	}
 }
 
+func (s *Sync) isWorkspaceDeletedLocked() bool {
+	return s.lastStatus.Phase == syncstate.PhaseWorkspaceDeleted || s.lastReason == settings.ProblemWorkspaceDeleted
+}
+
+func (s *Sync) markWorkspaceDeleted() {
+	s.mu.Lock()
+	s.caughtUp = false
+	s.lastReason = settings.ProblemWorkspaceDeleted
+	s.lastStatus.Phase = syncstate.PhaseWorkspaceDeleted
+	stop := s.stopTimer
+	s.stopTimer = nil
+	s.scheduled = false
+	s.schedGen++
+	s.mu.Unlock()
+	if stop != nil {
+		stop()
+	}
+}
+
 func (s *Sync) canAutoSync() bool {
 	if err := s.syncBook(); err != nil {
 		return false
@@ -2179,7 +2200,7 @@ func (s *Sync) canAutoSync() bool {
 	st := s.persisted
 	offline := s.offline
 	closed := s.closed
-	deleted := s.lastStatus.Phase == syncstate.PhaseWorkspaceDeleted || s.lastReason == settings.ProblemWorkspaceDeleted
+	deleted := s.isWorkspaceDeletedLocked()
 	s.mu.Unlock()
 	if closed || offline || deleted || !known || !s.o.AllowUpload || !st.Enabled || st.WorkspaceID == "" {
 		return false
@@ -2303,6 +2324,12 @@ func (s *Sync) scheduleRetryIfNeeded(eng *syncengine.Engine) {
 	if eng == nil {
 		return
 	}
+	s.mu.Lock()
+	deleted := s.isWorkspaceDeletedLocked()
+	s.mu.Unlock()
+	if deleted {
+		return
+	}
 	snap := eng.Status()
 	if snap.Phase != syncstate.PhaseError && snap.Phase != syncstate.PhaseOffline && snap.Phase != syncstate.PhaseSyncing {
 		return
@@ -2334,7 +2361,11 @@ func (s *Sync) backgroundSyncLocked(ctx context.Context) {
 		return
 	}
 	if err := s.runSyncOnceLocked(ctx, eng, scope); err != nil {
-		_ = s.classifySyncError(err)
+		classified := s.classifySyncError(err)
+		if errors.Is(classified, syncengine.ErrWorkspaceDeleted) {
+			s.notify(ctx, "sync.status")
+			return
+		}
 		s.scheduleRetryIfNeeded(eng)
 		return
 	}
@@ -2467,11 +2498,7 @@ func (s *Sync) classifySyncError(err error) error {
 	case errors.Is(err, syncengine.ErrConflictCopyOutdated), errors.Is(err, syncengine.ErrNoActiveConflict):
 		return kernel.ErrConflict
 	case isWorkspaceDeleted(err):
-		s.mu.Lock()
-		s.caughtUp = false
-		s.lastReason = settings.ProblemWorkspaceDeleted
-		s.lastStatus.Phase = syncstate.PhaseWorkspaceDeleted
-		s.mu.Unlock()
+		s.markWorkspaceDeleted()
 		s.stopListener()
 		return syncengine.ErrWorkspaceDeleted
 	default:

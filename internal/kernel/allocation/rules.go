@@ -155,7 +155,7 @@ func (c *choices) check(rules Rules) error {
 	if rules.Split != Each && rules.Split != Order {
 		problems.Add("split", ProblemMix)
 	}
-	if rules.Most != nil && (!rules.Most.IsPositive() || rules.Most.Currency != c.base) {
+	if rules.Most != nil && (!rules.Most.IsPositive() || rules.Most.ExceedsMax() || rules.Most.Currency != c.base) {
 		problems.Add("most", ProblemMost)
 	}
 	for _, kind := range atFirst {

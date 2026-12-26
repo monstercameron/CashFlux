@@ -73,6 +73,7 @@ type ViewInput struct {
 	PeriodIndex             *PeriodIndex
 	Period                  ViewPeriod
 	Transactions            []domain.Transaction
+	Accounts                []domain.Account
 	Categories              []domain.Category
 	Recurring               []domain.Recurring
 	Rates                   currency.Rates
@@ -226,9 +227,13 @@ func EvaluateViewBudget(b domain.Budget, in ViewInput) ViewBudget {
 		if !p.Now.IsZero() && !p.Now.Before(end) {
 			upcoming = nil // a period that is over has no bills left to pay
 		}
-		v.Committed, err = CommittedWithRates(commitBudget, upcoming, periodTxns, st.Remaining, start, end, in.Rates)
+		v.Committed, err = CommittedWithAccounts(commitBudget, upcoming, periodTxns, in.Accounts, st.Remaining, start, end, in.Rates)
 		if err == nil {
-			v.FreeAfterCommitted, err = st.Remaining.Sub(v.Committed.Required)
+			var afterTransfer money.Money
+			afterTransfer, err = st.Remaining.Sub(v.Committed.PaidByTransfer)
+			if err == nil {
+				v.FreeAfterCommitted, err = afterTransfer.Sub(v.Committed.Required)
+			}
 		}
 		if err != nil {
 			v.CommitmentError = &BudgetEvaluationError{BudgetID: b.ID, Operation: "calculate committed budget", Err: err}
@@ -256,12 +261,18 @@ func EvaluateViewBudget(b domain.Budget, in ViewInput) ViewBudget {
 	if scheduledRecurring.Currency == "" {
 		scheduledRecurring = money.Zero(st.Spent.Currency)
 	}
+	var pacePrepErr error
+	if !b.IsSaving() && v.CommitmentError == nil && v.Committed.PaidByTransfer.IsPositive() {
+		scheduledRecurring, pacePrepErr = scheduledRecurring.Add(v.Committed.PaidByTransfer)
+	}
 	var pace Pace
 	switch {
 	case matchErr != nil:
 		pace = Pace{Error: matchErr}
 	case v.CommitmentError != nil:
 		pace = Pace{Error: v.CommitmentError}
+	case pacePrepErr != nil:
+		pace = Pace{Error: pacePrepErr}
 	default:
 		pace = ProjectBudgetPace(st, postedRecurring, scheduledRecurring, start, end, p.Now)
 	}
@@ -272,14 +283,24 @@ func EvaluateViewBudget(b domain.Budget, in ViewInput) ViewBudget {
 	if !b.IsSaving() && !pace.PeriodEnded && !pace.OnTrack && pace.Elapsed > 0 && pace.Elapsed < 1 && st.State != StateOver {
 		v.PaceOver = pace.OverBy
 	}
-	if st.Remaining.Amount > 0 {
+	remainingForDaily := st.Remaining.Amount
+	if !b.IsSaving() && v.CommitmentError == nil && v.Committed.PaidByTransfer.IsPositive() {
+		afterTransfer, subErr := money.Sub(remainingForDaily, v.Committed.PaidByTransfer.Amount)
+		if subErr != nil {
+			v.issue("calculate remaining budget per day", subErr)
+			remainingForDaily = 0
+		} else {
+			remainingForDaily = afterTransfer
+		}
+	}
+	if remainingForDaily > 0 {
 		from := p.Now
 		if from.Before(start) {
 			from = start // a period that has not begun is spread over its own days
 		}
 		left := int((end.Sub(from) + 23*time.Hour) / (24 * time.Hour))
 		if left > 0 {
-			v.RestPerDay, err = money.MulDiv(st.Remaining.Amount, 1, int64(left), money.RoundTowardZero)
+			v.RestPerDay, err = money.MulDiv(remainingForDaily, 1, int64(left), money.RoundTowardZero)
 			if err != nil {
 				v.issue("calculate remaining budget per day", err)
 			}

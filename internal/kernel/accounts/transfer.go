@@ -204,6 +204,9 @@ func planTransfer(r kernel.Reader, t Transfer, today time.Time) (transferPlan, e
 	if err != nil {
 		return transferPlan{}, err
 	}
+	if rows.Out.Amount.ExceedsMax() || rows.In.Amount.ExceedsMax() || rows.Fee != nil && rows.Fee.Amount.ExceedsMax() {
+		return transferPlan{}, unusableAmount()
+	}
 
 	plan := transferPlan{rows: rows, TransferPreview: TransferPreview{Day: rows.Out.Date, Fee: money.New(details.Fee, from.Currency),
 		Converted: from.Currency != to.Currency && details.Received == 0}}
@@ -275,12 +278,16 @@ func (t Transfer) check(from, to domain.Account) error {
 			problems.Add(side.field, ProblemNoCash, side.account.Name)
 		}
 	}
+	oversized := false
 	amount := func(field string, m money.Money, code string, least int64) {
 		switch {
 		case m.Currency != code:
 			problems.Add(field, ProblemUnusable)
 		case m.Amount < least:
 			problems.Add(field, ProblemNotPositive)
+		case m.ExceedsMax() && !oversized:
+			problems.Add(field, ProblemUnusable)
+			oversized = true
 		}
 	}
 	amount("amount", t.Amount, from.Currency, 1)

@@ -292,7 +292,7 @@ func incomplete(effect workflow.Effect) string {
 		return ProblemTransferTo
 	case effect.TransferFromAccountID == effect.TransferToAccountID:
 		return ProblemTransferSame
-	case effect.TransferAmount <= 0:
+	case effect.TransferAmount <= 0 || effect.TransferAmount > money.MaxMinor:
 		return ProblemTransferAmount
 	}
 	return ""

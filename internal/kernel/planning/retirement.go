@@ -295,6 +295,8 @@ func (a Assumptions) check(today time.Time, base string, stored storedAssumption
 			problems.Add(amount.field, ProblemAmount)
 		case amount.value.Currency != base:
 			problems.Add(amount.field, ProblemCurrency, base)
+		case amount.value.ExceedsMax():
+			problems.Add("spent", ProblemTooLarge)
 		}
 	}
 	percent(&problems, "return", a.Return)

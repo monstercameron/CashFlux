@@ -210,4 +210,52 @@ theorem ask_flat (den : Nat) (hd : 0 < den) (pick : Int → Int → Int) (start 
     omega
   omega
 
+/-- For any non-negative yearly growth, the twelfth-root monthly factor is at least `unit`. -/
+theorem monthly_ge_unit (unit num den : Nat) (hd : 0 < den) (h : den ≤ num) :
+    unit ≤ SavingGrowth.monthly unit num den := by
+  obtain ⟨_, hi⟩ := SavingGrowth.twelve_months unit num den hd
+  have hle : unit ^ 12 * den ≤ num * unit ^ 12 := by
+    rw [Nat.mul_comm (unit ^ 12) den]
+    exact Nat.mul_le_mul_right (unit ^ 12) h
+  have hlt : unit ^ 12 * den < (SavingGrowth.monthly unit num den + 1) ^ 12 * den :=
+    Nat.lt_of_le_of_lt hle hi
+  have hlt' : unit ^ 12 < (SavingGrowth.monthly unit num den + 1) ^ 12 :=
+    Nat.lt_of_mul_lt_mul_right hlt
+  have := (Nat.pow_lt_pow_iff_left (by decide)).mp hlt'
+  omega
+
+/-- The monthly growth factor for a yearly rate in hundredths of a percent (`growth / 10000`),
+cut after 30 decimals using the twelfth root so that twelve months bring the yearly rate
+(ADR 0002, rule 13). -/
+def yearlyFactor (growth : Nat) : Nat :=
+  SavingGrowth.monthly (10 ^ 30) (10000 + growth) 10000
+
+theorem yearlyFactor_ge (growth : Nat) : ((10 ^ 30 : Nat) : Int) ≤ (yearlyFactor growth : Int) :=
+  Int.ofNat_le.mpr (monthly_ge_unit (10 ^ 30) (10000 + growth) 10000 (by decide) (by omega))
+
+/-- What a goal with a yearly return in hundredths of a percent asks for each month, using the
+twelfth-root monthly growth factor. -/
+def askYearly (pick : Int → Int → Int) (start target : Int) (more growth : Nat) : Int :=
+  ask (yearlyFactor growth) (10 ^ 30) pick start target more
+
+/-- **With the twelfth-root monthly growth factor, `askYearly` reaches the target in time, and any
+smaller monthly amount does not.** -/
+theorem askYearly_least (pick : Int → Int → Int) (start target : Int) (more growth : Nat) :
+    target ≤ after (yearlyFactor growth) (10 ^ 30) (askYearly pick start target more growth) start more ∧
+      ∀ each, 0 ≤ each → each < askYearly pick start target more growth →
+        after (yearlyFactor growth) (10 ^ 30) each start more < target :=
+  ask_least (yearlyFactor growth) (10 ^ 30) (Nat.pow_pos (by decide)) (yearlyFactor_ge growth) pick start target more
+
+/-- **Twelfth-root growth never asks for more than flat division.** -/
+theorem askYearly_within (pick : Int → Int → Int) (start target : Int) (more growth : Nat) :
+    askYearly pick start target more growth ≤ flat (target - start).toNat (more + 1) :=
+  ask_within (yearlyFactor growth) (10 ^ 30) (Nat.pow_pos (by decide)) (yearlyFactor_ge growth) pick start target more
+
+/-- **At 0% yearly growth, `askYearly` is flat division.** -/
+theorem askYearly_zero (pick : Int → Int → Int) (start target : Int) (more : Nat) :
+    askYearly pick start target more 0 = flat (target - start).toNat (more + 1) := by
+  unfold askYearly yearlyFactor
+  rw [Nat.add_zero, SavingGrowth.monthly_zero (10 ^ 30) 10000 (by decide)]
+  exact ask_flat (10 ^ 30) (Nat.pow_pos (by decide)) pick start target more
+
 end CashFlux.GoalAsk

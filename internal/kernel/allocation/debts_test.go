@@ -35,7 +35,7 @@ func TestAGoalForADebtIsNoPlaceOfItsOwn(t *testing.T) {
 	}
 	loan := find(t, p, "account:loan")
 	same(t, "the goals of the loan", loan.Goals, []Choice{{ID: "payoff", Name: "Pay off the loan"}})
-	if *loan.Lacks != usd(2622000) || loan.Gets.Amount > 2622000 || !loan.Day.Equal(on(6, 30)) || loan.Monthly == nil || *loan.Monthly != usd(655500) {
+	if *loan.Lacks != usd(2622000) || loan.Gets.Amount > 2622000 || !loan.Day.Equal(on(6, 30)) || loan.Monthly == nil || *loan.Monthly != usd(660413) {
 		t.Errorf("the loan is %+v", loan)
 	}
 	if slices.ContainsFunc(p.LeftOut, func(l LeftOut) bool { return l.RecordID == "payoff" }) {

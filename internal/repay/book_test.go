@@ -101,6 +101,25 @@ func TestInterestOfSeveralMonths(t *testing.T) {
 	}
 }
 
+// Exact $16,200 at 7.4% ($620/month) figures for April/May/June and May-removed June.
+func TestCarLoanAprilMayJuneAndRemovedMay(t *testing.T) {
+	loan := bookLoan(7.4)
+	apr := payment("apr", day(2026, 4, 5), 620_00)
+	aprInt := charged(ShareID(InterestPrefix, "car", day(2026, 4, 5)), day(2026, 4, 5), 99_90)
+	may := payment("may", day(2026, 5, 5), 620_00)
+	mayInt := charged(ShareID(InterestPrefix, "car", day(2026, 5, 5)), day(2026, 5, 5), 96_69)
+	jun := payment("jun", day(2026, 6, 5), 620_00)
+
+	withMay, err := NewBook(loan, []domain.Transaction{apr, aprInt, may, mayInt, jun}, day(2026, 6, 20)).Interest(jun)
+	if err != nil || withMay != 93_47 {
+		t.Errorf("with May: got %d, err %v; want 9347", withMay, err)
+	}
+	withoutMay, err := NewBook(loan, []domain.Transaction{apr, aprInt, jun}, day(2026, 6, 20)).Interest(jun)
+	if err != nil || withoutMay != 193_39 {
+		t.Errorf("without May: got %d, err %v; want 19339", withoutMay, err)
+	}
+}
+
 func TestIncluded(t *testing.T) {
 	loan := bookLoan(7.4)
 	book := NewBook(loan, nil, day(2026, 6, 20))

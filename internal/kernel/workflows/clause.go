@@ -6,6 +6,7 @@ import (
 	"cmp"
 	"math"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -164,7 +165,7 @@ func (v vocabulary) compares(node formula.Binary) (Clause, bool) {
 		minor, err := money.ParseMinor(number, v.decimals)
 		amount := money.New(minor, v.base)
 		clause.Amount = &amount
-		return clause, err == nil
+		return clause, err == nil && !amount.ExceedsMax()
 	case Number:
 		hundredths, err := money.ParseMinor(number, 2)
 		value := int(hundredths)
@@ -216,7 +217,7 @@ func (v vocabulary) condition(c Clause, problems *kernel.Problems) string {
 		}
 		return ""
 	case Amount:
-		if c.Amount == nil || c.Amount.Currency != v.base {
+		if c.Amount == nil || c.Amount.Currency != v.base || c.Amount.ExceedsMax() {
 			problems.Add("only.amount", ProblemCondition)
 			return ""
 		}
@@ -234,4 +235,80 @@ func (v vocabulary) condition(c Clause, problems *kernel.Problems) string {
 		return ""
 	}
 	return c.Name + sign + number
+}
+
+var (
+	maxMinorDigits = strconv.FormatInt(money.MaxMinor, 10)
+	maxMinorTrim   = strings.TrimRight(maxMinorDigits, "0")
+)
+
+// formulaExceedsMax reports whether a condition formula contains a numeric literal whose magnitude
+// exceeds money.MaxMinor in the household currency.
+func formulaExceedsMax(condition string, decimals int) bool {
+	if strings.TrimSpace(condition) == "" {
+		return false
+	}
+	root, err := formula.Parse(condition)
+	if err != nil {
+		return false
+	}
+	return nodeExceedsMax(root, decimals)
+}
+
+func nodeExceedsMax(node formula.Node, decimals int) bool {
+	switch n := node.(type) {
+	case formula.NumberLit:
+		return decimalExceedsMax(n.Text, decimals)
+	case formula.Unary:
+		return nodeExceedsMax(n.X, decimals)
+	case formula.Binary:
+		return nodeExceedsMax(n.L, decimals) || nodeExceedsMax(n.R, decimals)
+	case formula.Call:
+		for _, arg := range n.Args {
+			if nodeExceedsMax(arg, decimals) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// decimalExceedsMax reports whether a numeric literal exceeds money.MaxMinor at the given currency
+// precision, using exact digit comparison with no floating point.
+func decimalExceedsMax(text string, decimals int) bool {
+	s := strings.TrimLeft(strings.TrimSpace(text), "+-")
+	if s == "" {
+		return false
+	}
+	mantissa, expText := s, ""
+	if i := strings.IndexAny(s, "eE"); i >= 0 {
+		mantissa, expText = s[:i], s[i+1:]
+	}
+	intPart, fracPart, _ := strings.Cut(mantissa, ".")
+	raw := intPart + fracPart
+	first := strings.IndexFunc(raw, func(r rune) bool { return r != '0' })
+	if first < 0 {
+		return false
+	}
+	last := strings.LastIndexFunc(raw, func(r rune) bool { return r != '0' })
+	digits := raw[first : last+1]
+	intDigits := len(intPart) - first
+	if expText != "" {
+		exp, err := strconv.Atoi(expText)
+		if err != nil {
+			return !strings.HasPrefix(expText, "-")
+		}
+		if exp > 100_000 {
+			return true
+		}
+		if exp < -100_000 {
+			return false
+		}
+		intDigits += exp
+	}
+	minorDigits := intDigits + decimals
+	if minorDigits != len(maxMinorDigits) {
+		return minorDigits > len(maxMinorDigits)
+	}
+	return digits > maxMinorTrim
 }

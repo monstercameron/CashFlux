@@ -100,15 +100,35 @@ func TestHeldLong(t *testing.T) {
 	}{
 		{day(2024, 1, 10), day(2025, 1, 10), false},
 		{day(2024, 1, 10), day(2025, 1, 11), true},
+		{day(2023, 6, 15), day(2024, 6, 14), false}, // exact 365 days across leap year is still <= 1 calendar year
+		{day(2023, 6, 15), day(2024, 6, 15), false}, // 366 days = exact 1 calendar year
+		{day(2023, 6, 15), day(2024, 6, 16), true},  // 367 days > 1 calendar year
 		{day(2024, 2, 29), day(2025, 2, 28), false},
 		{day(2024, 2, 29), day(2025, 3, 1), true},
 		{day(2023, 2, 28), day(2024, 2, 28), false},
 		{day(2023, 2, 28), day(2024, 2, 29), true},
 		{day(2023, 12, 31), day(2024, 12, 31), false},
 		{day(2023, 12, 31), day(2025, 1, 1), true},
+		{day(2025, 5, 15), day(2025, 5, 15), false},
+		{day(2025, 5, 15), day(2024, 5, 15), false},
+		{time.Time{}, day(2026, 1, 1), false},
+		{day(2024, 1, 1), time.Time{}, false},
 	} {
 		if got := HeldLong(c.bought, c.sold); got != c.want {
-			t.Errorf("bought %s, sold %s: %v", c.bought.Format(time.DateOnly), c.sold.Format(time.DateOnly), got)
+			t.Errorf("bought %s, sold %s: %v, want %v", c.bought.Format(time.DateOnly), c.sold.Format(time.DateOnly), got, c.want)
+		}
+	}
+}
+
+// The holding-period dates and verdicts come from formal/lean/CashFlux/Tax.lean.
+func TestHeldLongAsProved(t *testing.T) {
+	for _, line := range lines(t, "holding-period.tsv") {
+		bought := day(int(whole(t, line[0])), int(whole(t, line[1])), int(whole(t, line[2])))
+		sold := day(int(whole(t, line[3])), int(whole(t, line[4])), int(whole(t, line[5])))
+		want := whole(t, line[6]) == 1
+		if got := HeldLong(bought, sold); got != want {
+			t.Errorf("%v: HeldLong(%s, %s) = %v, want %v",
+				line, bought.Format(time.DateOnly), sold.Format(time.DateOnly), got, want)
 		}
 	}
 }

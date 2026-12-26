@@ -52,7 +52,7 @@ func (d Draft) plan(r kernel.Reader, before *money.Money) (*money.Money, error) 
 	}
 	planned := *d.Planned
 	var problems kernel.Problems
-	if planned.IsNegative() {
+	if planned.IsNegative() || planned.ExceedsMax() {
 		problems.Add("planned", ProblemPlanned)
 	}
 	rates := household.RatesIn(household.BaseCurrency)

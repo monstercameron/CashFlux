@@ -106,16 +106,24 @@ func Amounts(from, to domain.Account, amount, received int64, rates currency.Rat
 	if amount <= 0 || received < 0 {
 		return money.Money{}, money.Money{}, ErrAmount
 	}
+	src := money.New(amount, from.Currency)
 	arriving := money.New(amount, to.Currency)
-	if from.Currency != to.Currency {
+	dstCode := arriving.Currency
+	if src.Currency != dstCode {
 		arriving.Amount = received
 		if received == 0 {
-			if arriving, err = rates.Convert(money.New(amount, from.Currency), to.Currency); err != nil {
-				return money.Money{}, money.Money{}, fmt.Errorf("%w: %s to %s: %w", ErrNoRate, from.Currency, to.Currency, err)
+			if arriving, err = rates.Convert(src, dstCode); err != nil {
+				if errors.Is(err, currency.ErrUnknownRate) || errors.Is(err, currency.ErrInvalidRate) {
+					return money.Money{}, money.Money{}, fmt.Errorf("%w: %s to %s: %w", ErrNoRate, src.Currency, dstCode, err)
+				}
+				return money.Money{}, money.Money{}, fmt.Errorf("%w: %s to %s: %w", ErrAmount, src.Currency, dstCode, err)
+			}
+			if arriving.Amount <= 0 {
+				return money.Money{}, money.Money{}, fmt.Errorf("%w: %s to %s converts to zero", ErrAmount, src.Currency, dstCode)
 			}
 		}
 	}
-	return money.New(Leaving(from, amount), from.Currency), money.New(Arriving(to, arriving.Amount), to.Currency), nil
+	return money.New(Leaving(from, amount), src.Currency), money.New(Arriving(to, arriving.Amount), dstCode), nil
 }
 
 // Leaving is what to book on an account when amount goes out of it. On a debt that is a cash

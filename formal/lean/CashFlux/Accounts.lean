@@ -9,6 +9,8 @@ Rounding expenses up. Go: savings.RoundUpDelta, sweep.RoundUps.
 An account that is a debt may store what is owed as a positive number (`owed = true`). People always
 read and type money owed as a negative number.
 -/
+import CashFlux.Conversion
+
 namespace CashFlux.Accounts
 
 /-- A stored balance as a person reads it, and back: the same function does both. -/
@@ -67,6 +69,105 @@ theorem transfer_keeps_worth (fromOwed toOwed : Bool) (fromBooked toBooked amoun
       = flip fromOwed fromBooked + flip toOwed toBooked - fee := by
   rw [flip_add, flip_add, flip_add, leaving_shows, leaving_shows, arriving_shows]
   omega
+
+/-- What arrives in the receiving currency when `amount` is converted at the exact rate
+`num / den` (half away from zero). -/
+def convertedArriving (num : Int) (den : Nat) (amount : Int) : Int :=
+  convert num den amount
+
+/-- What to book on the receiving account for a rate-converted cross-currency transfer. -/
+def arrivingFX (toOwed : Bool) (num : Int) (den : Nat) (amount : Int) : Int :=
+  arriving toOwed (convertedArriving num den amount)
+
+/-- The exact exchange-rate difference, in `den`-scaled destination minor units, between what
+arrived (`received`) and the exact converted principal (`amount * num / den`). Zero when the
+conversion is exact. -/
+def fxDrift (num : Int) (den : Nat) (amount received : Int) : Int :=
+  received * (den : Int) - amount * num
+
+/-- The receiving account shows the converted amount arriving, whatever kind of account it is. -/
+theorem arrivingFX_shows (toOwed : Bool) (num : Int) (den : Nat) (amount : Int) :
+    flip toOwed (arrivingFX toOwed num den amount) = convertedArriving num den amount := by
+  simp [arrivingFX, arriving_shows]
+
+/-- **Cross-currency balance conservation (explicit or rate-converted).**
+Measured in common `den`-scaled destination minor units where `1` source minor unit equals
+`num / den` destination minor units, moving `amount` with `fee` and `received` changes combined
+worth by exactly the fee (`- fee * num`) plus the explicit exchange difference (`fxDrift`). -/
+theorem transfer_fx_keeps_worth (fromOwed toOwed : Bool)
+    (fromBooked toBooked amount fee received num : Int) (den : Nat) :
+    flip fromOwed (fromBooked + leaving fromOwed amount + leaving fromOwed fee) * num
+        + flip toOwed (toBooked + arriving toOwed received) * (den : Int)
+      = flip fromOwed fromBooked * num + flip toOwed toBooked * (den : Int)
+        - fee * num + fxDrift num den amount received := by
+  simp only [flip_add, leaving_shows, arriving_shows, fxDrift, Int.add_mul, Int.neg_mul]
+  omega
+
+/-- **Rate-converted transfers lose or gain at most half a destination minor unit to rounding.** -/
+theorem transfer_fx_rate_drift_bounded (num : Int) (den : Nat) (h : 0 < den) (amount : Int) :
+    2 * fxDrift num den amount (convertedArriving num den amount) ≤ (den : Int) ∧
+    -(den : Int) ≤ 2 * fxDrift num den amount (convertedArriving num den amount) := by
+  unfold fxDrift convertedArriving convert
+  exact round_accurate (amount * num) den h
+
+/-- **A rate-converted transfer with fee conserves worth up to half a destination minor unit.**
+Any change beyond `- fee * num` is bounded by half a minor unit of the receiving currency. -/
+theorem transfer_fx_keeps_worth_bounded (fromOwed toOwed : Bool)
+    (fromBooked toBooked amount fee num : Int) (den : Nat) (h : 0 < den) :
+    let after := flip fromOwed (fromBooked + leaving fromOwed amount + leaving fromOwed fee) * num
+      + flip toOwed (toBooked + arrivingFX toOwed num den amount) * (den : Int)
+    let expected := flip fromOwed fromBooked * num + flip toOwed toBooked * (den : Int) - fee * num
+    2 * (after - expected) ≤ (den : Int) ∧ -(den : Int) ≤ 2 * (after - expected) := by
+  dsimp only
+  unfold arrivingFX
+  rw [transfer_fx_keeps_worth fromOwed toOwed fromBooked toBooked amount fee (convertedArriving num den amount) num den]
+  obtain ⟨hi, lo⟩ := transfer_fx_rate_drift_bounded num den h amount
+  constructor <;> omega
+
+/-- At a 1:1 rate (`num = den`), a rate-converted transfer has zero exchange drift. -/
+theorem transfer_fx_unit_rate_exact (den : Nat) (h : 0 < den) (amount : Int) :
+    fxDrift den den amount (convertedArriving den den amount) = 0 := by
+  unfold fxDrift convertedArriving
+  rw [convert_one amount den h]
+  exact Int.sub_self _
+
+/-- **The fee is never hidden in the transfer legs.** Increasing the fee by `extra` reduces the
+source account's stated balance by `extra` and leaves the receiving account untouched. -/
+theorem transfer_fee_never_hidden (fromOwed toOwed : Bool)
+    (fromBooked toBooked amount fee extra received : Int) :
+    flip fromOwed (fromBooked + leaving fromOwed amount + leaving fromOwed (fee + extra))
+      = flip fromOwed (fromBooked + leaving fromOwed amount + leaving fromOwed fee) - extra
+    ∧ flip toOwed (toBooked + arriving toOwed received)
+      = flip toOwed toBooked + received := by
+  constructor
+  · simp only [flip_add, leaving_shows]; omega
+  · rw [flip_add, arriving_shows]
+
+/-- **Positive conversion threshold.** A positive source amount at a positive rate `num / den`
+converts to a strictly positive destination amount if and only if `den ≤ 2 * (amount * num)`.
+Below this threshold the rounded destination amount is zero and a transfer must be refused. -/
+theorem convertedArriving_pos_iff (num : Int) (den : Nat) (hden : 0 < den)
+    (amount : Int) (ha : 0 < amount) (hn : 0 < num) :
+    0 < convertedArriving num den amount ↔ (den : Int) ≤ 2 * (amount * num) := by
+  have hprod : 0 < amount * num := Int.mul_pos ha hn
+  have hnat : ((amount * num).natAbs : Int) = amount * num := by omega
+  obtain ⟨h1, h2⟩ := roundNat_bounds (amount * num).natAbs den hden
+  unfold convertedArriving convert round
+  split
+  · exfalso
+    omega
+  · constructor
+    · intro hpos
+      have hge : 1 ≤ roundNat (amount * num).natAbs den := by omega
+      have hmul : 2 * den ≤ 2 * den * roundNat (amount * num).natAbs den := by
+        simpa using Nat.mul_le_mul_left (2 * den) hge
+      have hdenle : den ≤ 2 * (amount * num).natAbs := by omega
+      omega
+    · intro hge
+      by_cases hr : roundNat (amount * num).natAbs den = 0
+      · rw [hr, Nat.mul_zero, Nat.zero_add] at h2
+        omega
+      · omega
 
 /-- What has to stay in an account: the amount to keep and what is reserved. -/
 def floor (keep reserved : Int) : Int := keep + max 0 reserved

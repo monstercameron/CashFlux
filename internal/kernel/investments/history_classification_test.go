@@ -160,3 +160,74 @@ func TestMarketReturnCategoryMatchesWholeWordsOnly(t *testing.T) {
 		t.Errorf("Interest should be Earned=$250, got %v", r.Earned)
 	}
 }
+
+func TestInvestmentReturnLossNotMisclassifiedAsFee(t *testing.T) {
+	f, api := empty(t)
+	kerneltest.Seed(t, f, kernel.Accounts,
+		account("k401", domain.TypeRetirement, usd(1000000), on(2025, 1, 1)),
+	)
+	kerneltest.Seed(t, f, kernel.Categories,
+		domain.Category{ID: "cat-ret-loss", Name: "Investing losses", Kind: domain.KindExpense, InvestmentReturn: true},
+		domain.Category{ID: "cat-ret-int", Name: "Interest", Kind: domain.KindIncome, InvestmentReturn: true},
+		domain.Category{ID: "cat-ret-gain", Name: "Custom return", Kind: domain.KindIncome, InvestmentReturn: true},
+		domain.Category{ID: "cat-margin", Name: "Margin interest", Kind: domain.KindExpense},
+		domain.Category{ID: "cat-fees", Name: "Account fees", Kind: domain.KindExpense},
+		domain.Category{ID: "cat-salary", Name: "Salary", Kind: domain.KindIncome},
+		domain.Category{ID: "cat-shop", Name: "Shopping", Kind: domain.KindExpense},
+	)
+
+	// Negative InvestmentReturn entry whose memo mentions "interest" and "fee" must remain a market
+	// return loss, never misclassified as Fees or Out.
+	lossWithChargeWords := entry("t-loss-words", "k401", on(2026, time.February, 10), usd(-35000))
+	lossWithChargeWords.Desc = "Bond loss after interest rate fee shock"
+	lossWithChargeWords.CategoryID = "cat-ret-loss"
+
+	// Negative adjustment in an explicit InvestmentReturn "Interest" category must also remain a
+	// return adjustment, not a fee.
+	intReversal := entry("t-int-rev", "k401", on(2026, time.February, 11), usd(-5000))
+	intReversal.CategoryID = "cat-ret-int"
+
+	// Positive gain in a custom InvestmentReturn category must not be misclassified as Paid in.
+	gain := entry("t-gain", "k401", on(2026, time.February, 12), usd(120000))
+	gain.CategoryID = "cat-ret-gain"
+
+	// Unflagged negative "Margin interest" and "Account fees" must still count as Fees.
+	marginInt := entry("t-margin", "k401", on(2026, time.February, 13), usd(-4000))
+	marginInt.CategoryID = "cat-margin"
+	fee := entry("t-fee", "k401", on(2026, time.February, 14), usd(-1500))
+	fee.CategoryID = "cat-fees"
+
+	// Ordinary deposit and withdrawal.
+	deposit := entry("t-dep", "k401", on(2026, time.February, 15), usd(60000))
+	deposit.CategoryID = "cat-salary"
+	withdraw := entry("t-wd", "k401", on(2026, time.February, 16), usd(-10000))
+	withdraw.CategoryID = "cat-shop"
+
+	kerneltest.Seed(t, f, kernel.Transactions,
+		lossWithChargeWords, intReversal, gain, marginInt, fee, deposit, withdraw)
+
+	r := page(t, api, investments.View{Months: 12}).Result
+	if r == nil {
+		t.Fatal("expected result")
+	}
+	if r.In != usd(60000) {
+		t.Errorf("In = %v, want $600 (gains must not count as deposits)", r.In)
+	}
+	if r.Out != usd(10000) {
+		t.Errorf("Out = %v, want $100 (losses/fees must not count as withdrawals)", r.Out)
+	}
+	if r.Fees != usd(5500) {
+		t.Errorf("Fees = %v, want $55 (margin interest $40 + account fees $15; InvestmentReturn losses must not be fees)", r.Fees)
+	}
+	if r.Prices != usd(80000) {
+		t.Errorf("Prices = %v, want $800 (+$1,200 gain - $350 loss - $50 interest reversal)", r.Prices)
+	}
+	if r.Earned != usd(74500) {
+		t.Errorf("Earned = %v, want $745 ($800 net return - $55 fees)", r.Earned)
+	}
+	// Exact accounting identity: Start + In - Out + Income + Prices - Fees == Now.
+	got := r.Start.Amount + r.In.Amount - r.Out.Amount + r.Income.Amount + r.Prices.Amount - r.Fees.Amount
+	if got != r.Now.Amount {
+		t.Errorf("accounting identity failed: %d != %d (result=%+v)", got, r.Now.Amount, *r)
+	}
+}

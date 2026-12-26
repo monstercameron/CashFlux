@@ -169,6 +169,7 @@ var assistantKernelKeys = Catalog{
 	"assistant.fact.figure.kept":                "Kept back, as you asked",
 	"assistant.fact.figure.after":               "Left to spend after paying {amount}",
 	"assistant.fact.figure.worth":               "Net worth",
+	"assistant.fact.figure.debt":                "Total debt",
 	"assistant.fact.figure.account":             "Balance of {name}",
 	"assistant.fact.figure.budget":              "Left of the budget {name}",
 	"assistant.fact.figure.goal":                "Set aside for {name}",

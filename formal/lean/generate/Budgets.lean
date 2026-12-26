@@ -86,6 +86,41 @@ def rests : List String :=
     let r := rest may others
     if fits r then some s!"{may}\t{others}\t{r}" else none
 
+/-- limit, remaining, required, paid by transfer, committed, free on meter, signed free, cover movable, cover kept, cover free -/
+def committeds : List String :=
+  let small : List (Int × Int × Nat × Nat) :=
+    [ (130000, 130000, 110000, 0)
+    , (130000, 20000, 0, 0)
+    , (130000, 130000, 0, 110000)
+    , (130000, 130000, 48000, 62000)
+    , (130000, 100000, 30000, 110000)
+    , (10000, 5000, 9000, 0)
+    , (10000, -500, 1600, 0)
+    , (1, 1, 0, 0)
+    , (0, 0, 0, 0)
+    ]
+  let random : List (Int × Int × Nat × Nat) :=
+    (randoms 19 1500).map fun s =>
+      let bits := if s % 3 = 0 then 5 else 40
+      let limit : Int := draw (next s) bits
+      let remMag : Int := draw (next (next s)) bits
+      let rem : Int := if s % 5 = 0 then -remMag else remMag
+      let req : Nat := draw (next (next (next s))) bits
+      let paid : Nat := draw (next (next (next (next s)))) bits
+      (limit, rem, req, paid)
+  (small ++ random).filterMap fun (limit, rem, req, paid) =>
+    let com := committedHeld rem req paid
+    let fm := freeMeter rem req paid
+    let fs := freeSigned rem req paid
+    let mov := coverMovable limit rem paid
+    let kp := coverKept limit rem req paid
+    let cf := coverFree limit rem req paid
+    if fits limit && fits rem && fits (req : Int) && fits (paid : Int)
+        && fits com && fits fm && fits fs && fits mov && fits kp && fits cf then
+      some s!"{limit}\t{rem}\t{req}\t{paid}\t{com}\t{fm}\t{fs}\t{mov}\t{kp}\t{cf}"
+    else
+      none
+
 def main (args : List String) : IO Unit := do
   write args "adjust.tsv" adjustments
   write args "cover.tsv" covers
@@ -95,3 +130,4 @@ def main (args : List String) : IO Unit := do
   write args "usual.tsv" usuals
   write args "fit.tsv" plans
   write args "rest.tsv" rests
+  write args "committed.tsv" committeds
