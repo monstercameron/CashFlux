@@ -6,6 +6,9 @@ and every commit updates this file under `Unreleased`.
 
 ## [Unreleased]
 
+### Added
+- Added a standalone loopback-only dev bridge (`tools/codexapi`) exposing an OpenAI-compatible `/v1/models` and `/v1/chat/completions` HTTP API backed by the local `codex exec` CLI (supporting structured JSON output schemas, base64 vision images via `-i`, and configurable model/reasoning effort) for local Smart+ testing via Settings → AI custom address (`tools/codexapi/main.go`, `main_test.go`).
+
 ### Fixed
 - Set `Placement: a11y.BottomEnd` on trailing/right-aligned menus (`Table ▾` `#order` on Transactions, `#order` on Categories, `#page-size` in Pager, and trailing `More` menus in `design.Record` and Account drawers) so popups right-align cleanly and no longer clip off the right edge of the viewport (`internal/webui/pages/transactions/tools.go`, `internal/webui/pages/categories/tools.go`, `internal/webui/pages/accounts/account.go`, `internal/webui/design/pager.go`, `record.go`, `menu_placement_test.go`).
 - Fixed `Toaster.Show` Undo focus restoration (`leaveToast`) to move focus out of a dismissing toast while its exit transition still holds focus, preventing focus from dropping onto `document.body` (`internal/webui/design/messages.go`).
