@@ -5,6 +5,7 @@ package reports
 var copyFiles = map[string]string{
 	"web.reports.files":               "Download",
 	"web.reports.download":            "Download",
+	"web.reports.downloadOf":          "Download {name}",
 	"web.reports.file.done":           "File downloaded",
 	"web.reports.file.covers":         "Tables with the figures of this report {when}, with its filters. They open in any spreadsheet.",
 	"web.reports.file.months":         "Month by month",

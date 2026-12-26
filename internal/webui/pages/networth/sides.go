@@ -20,13 +20,13 @@ import (
 
 func (w *worth) own(ctx context.Context, page rx.Getter[networth.Page]) h.Node {
 	return w.side(ctx, "own", design.OwnedInk, widgets.Action{ID: "accounts", Label: kit.Msg("web.networth.accounts"), Href: accountsPage},
-		func(t *rx.Track) []design.Sentence { return owned(page(t)) },
+		func(t *rx.Track) []design.Sentence { return owned(ctx, page(t)) },
 		func(t *rx.Track) []networth.Part { return page(t).Own.Parts })
 }
 
 func (w *worth) owe(ctx context.Context, page rx.Getter[networth.Page]) h.Node {
 	return w.side(ctx, "owe", design.OwedInk, widgets.Action{ID: "debts", Label: kit.Msg("web.networth.debts"), Href: "/debt"},
-		func(t *rx.Track) []design.Sentence { return owed(page(t)) },
+		func(t *rx.Track) []design.Sentence { return owed(ctx, page(t)) },
 		func(t *rx.Track) []networth.Part { return page(t).Owe.Parts })
 }
 
@@ -59,11 +59,11 @@ func shares(parts []networth.Part) []charts.Share {
 }
 
 // owned says what is owned and how long the part of it that can be spent would last.
-func owned(p networth.Page) []design.Sentence {
+func owned(ctx context.Context, p networth.Page) []design.Sentence {
 	amount := design.Figure("amount", whole(p.Own.Total.Amount), design.Plain)
 	out := []design.Sentence{design.Say("web.networth.own.says", amount)}
 	if missing := p.Own.Total.Missing; len(missing) > 0 {
-		out = append(out, design.Say("web.networth.side.partial", currencies(missing)))
+		out = append(out, design.Say("web.networth.side.partial", currencies(ctx, missing)))
 	}
 	if !p.Reserve.Known {
 		return out
@@ -77,7 +77,7 @@ func owned(p networth.Page) []design.Sentence {
 	}
 	out = append(out, design.Say(key, design.Word("months", tenths(p.Reserve.Tenths))))
 	if missing := p.Reserve.Spending.Missing; len(missing) > 0 {
-		out = append(out, design.Say("web.networth.own.missing", currencies(missing)))
+		out = append(out, design.Say("web.networth.own.missing", currencies(ctx, missing)))
 	}
 	return out
 }
@@ -91,7 +91,7 @@ func tenths(n int64) string {
 	return text
 }
 
-func owed(p networth.Page) []design.Sentence {
+func owed(ctx context.Context, p networth.Page) []design.Sentence {
 	total := p.Owe.Total
 	amount := design.Figure("amount", whole(total.Amount), design.Plain)
 	out := design.Say("web.networth.owe.says", amount)
@@ -104,5 +104,5 @@ func owed(p networth.Page) []design.Sentence {
 	if len(total.Missing) == 0 {
 		return []design.Sentence{out}
 	}
-	return []design.Sentence{out, design.Say("web.networth.side.partial", currencies(total.Missing))}
+	return []design.Sentence{out, design.Say("web.networth.side.partial", currencies(ctx, total.Missing))}
 }

@@ -34,7 +34,7 @@ func TestTaxes(t *testing.T) {
 	s := at(t, app, "/reports?view=tax")
 	sees(t, s, "You can deduct", "in 2026 so far.", "This is for the whole household.", "Line 27b, other expenses", "No line chosen yet",
 		"Held for more than a year", "$3,000 of the loss counts this year.", "$1,200 goes over to next year.", "Do you earn money without tax taken out?", "It is not tax advice.")
-	linksTo(t, s, "Choose a line", "/categories?open=courses")
+	linksTo(t, s, "Choose a line for Courses", "/categories?open=courses")
 	linksTo(t, s, "Back to the report", "/reports")
 
 	draft := reports.TaxDraft{Year: 2026, IncomeCategoryIDs: []string{"freelance"}, Rate: new(int), LastTax: &money.Money{Amount: 200000, Currency: "USD"}}
@@ -85,7 +85,7 @@ func TestOlderCopies(t *testing.T) {
 	})
 	s := at(t, app, "/reports?open=copies")
 	sees(t, s, "Older copies", "Year-end 2025", "Kept on", "$26,470", "Green Market")
-	s.Press("button", "Delete copy")
+	s.Press("button", "Delete copy Year-end 2025")
 	sees(t, s, "There are no older copies")
 }
 
@@ -101,4 +101,28 @@ func TestFullReport(t *testing.T) {
 	s.Press("button", "Back to the report")
 	sees(t, s, "Worth knowing")
 	sees(t, open(t, fixed{page: reports.Page{Today: on(12, 22), Empty: true}}, "/reports?view=full"), "See where your money goes")
+}
+
+func TestWave3AMissingFXMergeAndTaxOpening(t *testing.T) {
+	year := reports.Span{Time: reports.Time{Kind: reports.Year, From: on(1, 1)}, From: on(1, 1), To: on(12, 31), Days: 365}
+	tax := reports.Tax{
+		Today: on(12, 22), CanEdit: false, Span: year, NoRules: true,
+		Deductible: kernel.Total{Amount: usd(5000), Missing: []string{"CHF"}},
+		Sales:      &reports.Sales{LongGain: usd(0), ShortGain: usd(0), Missing: []string{"EUR"}},
+		Estimate:   &reports.Estimate{Due: usd(1000), DueDay: on(1, 15), Missing: []string{"GBP"}},
+		Draft:      reports.TaxDraft{Year: 2026},
+	}
+	s := open(t, taxed{tax: tax}, "/reports?view=tax")
+	sees(t, s, "CHF, EUR, GBP")
+
+	p := reports.Page{
+		Today: on(12, 22), CanEdit: true, Span: year,
+		In:            kernel.Total{Amount: usd(10000), Missing: []string{"EUR"}},
+		Out:           kernel.Total{Amount: usd(5000), Missing: []string{"CHF"}},
+		BeforeMissing: []string{"GBP"},
+		Parts:         &reports.Parts{Missing: []string{"JPY"}},
+		Answer:        reports.Answer{Case: reports.Alone, Amount: usd(5000), Because: reports.LeavesOut},
+	}
+	s = open(t, fixed{page: p}, "/reports")
+	sees(t, s, "CHF, EUR, GBP, JPY")
 }

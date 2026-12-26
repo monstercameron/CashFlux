@@ -52,7 +52,12 @@ func (w *worth) changes(ctx context.Context, page rx.Getter[networth.Page]) h.No
 // because is the message over the steps: the reason that did most, or the stretch somebody chose.
 func because(ctx context.Context, p networth.Page, c shownChange) string {
 	if c.part {
-		return i18n.T(ctx, "web.networth.changed.part", i18n.Str("from", design.Day(ctx, c.From, p.Today)), i18n.Str("to", design.Day(ctx, c.To, p.Today)))
+		text := i18n.T(ctx, "web.networth.changed.part", i18n.Str("from", design.Day(ctx, c.From, p.Today)), i18n.Str("to", design.Day(ctx, c.To, p.Today)))
+		if len(c.Missing) > 0 {
+			note := i18n.T(ctx, "web.networth.side.partial", i18n.Str("currencies", joinCurrencies(ctx, c.Missing)))
+			return i18n.T(ctx, "web.networth.changed.missing", i18n.Str("title", text), i18n.Str("missing", note))
+		}
+		return text
 	}
 	reason := p.Answer.Reason
 	if reason == nil {
@@ -87,13 +92,19 @@ func reasons(ctx context.Context, steps []networth.Step) []design.Reason {
 
 // unchanged says why there are no steps to draw.
 func unchanged(ctx context.Context, p networth.Page, c shownChange) []design.Sentence {
+	var out []design.Sentence
 	switch {
 	case c.Way == networth.Started:
-		return []design.Sentence{design.Say("web.networth.changed.started")}
+		out = []design.Sentence{design.Say("web.networth.changed.started")}
 	case len(c.Movers) > 0:
-		return []design.Sentence{design.Say("web.networth.changed.evenedOut"), c.time(ctx, p.Today)}
+		out = []design.Sentence{design.Say("web.networth.changed.evenedOut"), c.time(ctx, p.Today)}
+	default:
+		out = []design.Sentence{design.Say("web.networth.changed.none"), c.time(ctx, p.Today)}
 	}
-	return []design.Sentence{design.Say("web.networth.changed.none"), c.time(ctx, p.Today)}
+	if len(c.Missing) > 0 {
+		out = append(out, design.Say("web.networth.side.partial", currencies(ctx, c.Missing)))
+	}
+	return out
 }
 
 // movers lists the accounts behind the same change, largest first.

@@ -366,11 +366,11 @@ const (
 
 // Step is a part of the time.
 type Step struct {
-	// ID is the day, month or year: "2026-11-04", "2026-11" or "2026".
-	ID            string
-	From, To      time.Time
-	Running       bool
-	In, Out, Kept money.Money
+	ID                    string // day, month or year: "2026-11-04", "2026-11" or "2026"
+	From, To              time.Time
+	Running               bool
+	In, Out, Kept         money.Money
+	InMissing, OutMissing []string
 }
 
 // LineKind says what a line stands for when that is no record with a name.

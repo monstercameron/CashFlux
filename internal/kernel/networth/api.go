@@ -68,7 +68,9 @@ type Change struct {
 	// Start and End are net worth at both ends. The amounts of Steps lead from one to the other, and
 	// so do the moves of Movers.
 	Start, End money.Money
-	Steps      []Step
+	// Missing are the currencies of accounts that count without an exchange rate.
+	Missing []string
+	Steps   []Step
 	// Movers have the balances of both ends. Checked and Old are about today.
 	Movers []Account
 }

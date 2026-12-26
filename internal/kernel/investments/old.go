@@ -115,7 +115,10 @@ func (b *books) oldPage(view View) (OldPage, error) {
 	if len(parts) == 0 {
 		return out, nil
 	}
-	byType := gather(parts, func(p slice) string { return string(p.SecurityType.Normalized()) }, s.base(0))
+	byType, err := gather(parts, func(p slice) string { return string(p.SecurityType.Normalized()) }, s.base(0))
+	if err != nil {
+		return OldPage{}, err
+	}
 	divided, err := divide(append(byType, Part{Kind: Uninvested, Value: cash}), nil)
 	out.ByType = &Split{Parts: divided}
 	return out, err

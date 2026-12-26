@@ -4,6 +4,7 @@ package investments
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -88,8 +89,38 @@ func plural(ctx context.Context, key string, count int, args ...i18n.Arg) string
 	return i18n.Plural(ctx, key, float64(count), append(args, i18n.Int("count", count))...)
 }
 
-func currencies(codes []string) design.Part {
-	return design.Word("currencies", strings.Join(codes, ", "))
+func joinCurrencies(ctx context.Context, codes []string) string {
+	return strings.Join(codes, i18n.T(ctx, "web.investments.sep"))
+}
+
+func currencies(ctx context.Context, codes []string) design.Part {
+	return design.Word("currencies", joinCurrencies(ctx, codes))
+}
+
+func absOrSame(m money.Money) money.Money {
+	if plain, err := m.AbsChecked(); err == nil {
+		return plain
+	}
+	return m
+}
+
+func negOrSame(m money.Money) money.Money {
+	if neg, err := m.NegChecked(); err == nil {
+		return neg
+	}
+	return m
+}
+
+func mergeMissing(lists ...[]string) []string {
+	var all []string
+	for _, list := range lists {
+		all = append(all, list...)
+	}
+	if len(all) == 0 {
+		return nil
+	}
+	slices.Sort(all)
+	return slices.Compact(all)
 }
 
 func figure(name, text string) design.Part { return design.Figure(name, text, design.Plain) }

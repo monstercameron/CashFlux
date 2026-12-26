@@ -4,6 +4,7 @@ package investments
 
 import (
 	"context"
+	"strconv"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -81,9 +82,9 @@ func used(ctx context.Context, sale investments.Sale) h.Node {
 	}
 	rows := make([]design.Row, len(sale.Used))
 	for i, part := range sale.Used {
-		row := design.Row{ID: "undated", Title: many(ctx, "web.investments.sale.count", part.Shares, sale.Unit), Signed: true, Detail: i18n.T(ctx, "web.investments.bought.undated")}
+		row := design.Row{ID: "undated-" + strconv.Itoa(i), Title: many(ctx, "web.investments.sale.count", part.Shares, sale.Unit), Signed: true, Detail: i18n.T(ctx, "web.investments.bought.undated")}
 		if !part.Bought.IsZero() {
-			row.ID = "used-" + percent(int64(i))
+			row.ID = "used-" + strconv.Itoa(i)
 			row.Detail = i18n.T(ctx, "web.investments.sale.boughtOn", i18n.Str("day", design.Day(ctx, part.Bought, sale.Today)))
 		}
 		if part.Gain != nil {

@@ -18,7 +18,7 @@ const mostMarks = 3
 // between explains a stretch the way page explains its window.
 func (f *facts) between(s Stretch) (Change, error) {
 	out := Change{From: dateutil.CalendarDayUTC(s.From), To: dateutil.CalendarDayUTC(s.To)}
-	counted, _ := ledger.Convertible(f.accounts, f.rates)
+	counted, missing := ledger.Convertible(f.accounts, f.rates)
 	if out.From.Before(ledger.Begins(counted, f.transactions, f.now)) || !out.From.Before(out.To) || out.To.After(f.today) {
 		return Change{}, &kernel.InvalidError{Problems: []kernel.Problem{{Field: "stretch", Code: ProblemStretch}}}
 	}
@@ -28,6 +28,7 @@ func (f *facts) between(s Stretch) (Change, error) {
 	}
 	out.LastDay = f.lastDay(out.To)
 	out.Start, out.End = f.base(bridge.StartMinor), f.base(bridge.EndMinor)
+	out.Missing = missing
 	change, err := out.End.Sub(out.Start)
 	if err != nil {
 		return Change{}, err

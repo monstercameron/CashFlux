@@ -54,11 +54,13 @@ func (r *report) files(ctx context.Context, page rx.Getter[reports.Page]) h.Node
 		design.Rows(ctx, design.RowsOpts{Label: kit.Msg("web.reports.files"), Plain: true, Rows: func(*rx.Track) []design.Row {
 			var rows []design.Row
 			for _, kind := range []reports.FileKind{reports.MonthsFile, reports.CategoriesFile, reports.ShopsFile, reports.MembersFile, reports.IncomeFile, reports.PaymentsFile} {
+				title := i18n.T(ctx, "web.reports.file."+string(kind))
 				rows = append(rows, design.Row{
-					ID: string(kind), Title: i18n.T(ctx, "web.reports.file."+string(kind)), Detail: i18n.T(ctx, "web.reports.file."+string(kind)+".has"),
+					ID: string(kind), Title: title, Detail: i18n.T(ctx, "web.reports.file."+string(kind)+".has"),
 					Actions: []widgets.Action{{ID: "download", Label: kit.Msg("web.reports.download"), OnClick: func() {
 						download(ctx, r.change, r.area, r.asked(rx.Untracked()).view(), reports.FileRequest{Kind: kind})
 					}}},
+					ActionLabels: []kit.Text{kit.Msg("web.reports.downloadOf", i18n.Str("name", title))},
 				})
 			}
 			return rows

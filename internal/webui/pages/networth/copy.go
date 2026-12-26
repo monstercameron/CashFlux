@@ -67,6 +67,7 @@ var Copy = i18n.Catalog{
 		"web.networth.mark.values.down":   "New values, {amount} less",
 
 		"web.networth.changed.part":      "What changed from {from} to {to}",
+		"web.networth.changed.missing":   "{title}. {missing}",
 		"web.networth.time.since":        "This is about the time since {from}.",
 		"web.networth.time.part":         "This is about the time from {from} to {to}.",
 		"web.networth.movers":            "Accounts that changed",
@@ -162,6 +163,8 @@ var Copy = i18n.Catalog{
 		"web.networth.counts.byChoice":  "You left it out",
 		"web.networth.counts.noRate":    "No exchange rate for {currency}",
 		"web.networth.counts.rate":      "Add rate",
+		"web.networth.counts.rateOf":    "Add rate for {name}",
+		"web.networth.sep":              ", ",
 		"web.networth.counts.weighs":    "Weighs the most",
 		"web.networth.counts.largest":   "{account} is {percent}% of what you own, so its value matters most.",
 		"web.networth.counts.other":     "Other currencies",

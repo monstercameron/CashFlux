@@ -455,11 +455,11 @@ Runningbool
 Daysint
 }
 type Step struct {
-// ID is the day, month or year: "2026-11-04", "2026-11" or "2026".
-IDstring
+IDstring// day, month or year: "2026-11-04", "2026-11" or "2026"
 From, Totime.Time
 Runningbool
 In, Out, Keptmoney.Money
+InMissing, OutMissing[]string
 }
 type StepKind string
 type Table struct {

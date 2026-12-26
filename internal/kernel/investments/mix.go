@@ -37,10 +37,14 @@ func (s scene) slices() (parts []slice, uninvested kernel.Total, err error) {
 	cash := s.base(0)
 	missing := map[string]bool{}
 	for _, account := range s.counted {
-		worth, err := s.worthOf(account)
+		heldWorth, err := s.worth(account, s.heldIn([]domain.Account{account}))
 		if err != nil {
 			return nil, uninvested, err
 		}
+		for _, code := range heldWorth.Missing {
+			missing[code] = true
+		}
+		worth := heldWorth.Amount
 		list, err := s.valued(account)
 		if err != nil {
 			return nil, uninvested, err
@@ -130,7 +134,10 @@ func (s scene) mix(out *Page) error {
 		if by.kind != SplitClass && !slices.ContainsFunc(held, func(p slice) bool { return strings.TrimSpace(by.word(p)) != "" }) {
 			continue
 		}
-		parts := gather(held, by.word, s.base(0))
+		parts, err := gather(held, by.word, s.base(0))
+		if err != nil {
+			return err
+		}
 		if by.kind == SplitClass {
 			parts = withWanted(parts, targets, s.base(0))
 		} else {
@@ -156,7 +163,7 @@ func classPart(p slice) string {
 
 // gather adds the holdings up by a word. Words that differ only in case or in spaces around them are
 // one part, written as in the largest holding.
-func gather(list []slice, word func(slice) string, zero money.Money) []Part {
+func gather(list []slice, word func(slice) string, zero money.Money) ([]Part, error) {
 	list = slices.Clone(list)
 	slices.SortStableFunc(list, func(x, y slice) int { return cmp.Compare(y.worth, x.worth) })
 	var out []Part
@@ -175,13 +182,17 @@ func gather(list []slice, word func(slice) string, zero money.Money) []Part {
 			out = append(out, part)
 		}
 		total := &out[i].Value
-		total.Amount.Amount += p.worth // the parts of a sum that fits
+		sum, err := money.Add(total.Amount.Amount, p.worth)
+		if err != nil {
+			return nil, err
+		}
+		total.Amount.Amount = sum
 		if p.missing != "" && !slices.Contains(total.Missing, p.missing) {
 			total.Missing = append(total.Missing, p.missing)
 			slices.Sort(total.Missing)
 		}
 	}
-	return out
+	return out, nil
 }
 
 // withWanted adds the classes the household wants and has nothing of.

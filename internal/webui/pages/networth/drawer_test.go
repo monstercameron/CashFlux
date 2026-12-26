@@ -90,6 +90,9 @@ func TestViewersOnlyLook(t *testing.T) {
 	if has(s, "Update balances")() {
 		t.Error("a viewer is offered to update balances")
 	}
+	if has(s, "Exchange rates")() {
+		t.Error("a viewer is offered Exchange rates button")
+	}
 }
 
 func TestABalanceNobodyCanWorkOut(t *testing.T) {

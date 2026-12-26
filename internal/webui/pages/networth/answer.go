@@ -5,7 +5,6 @@ package networth
 import (
 	"context"
 	"strconv"
-	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 
@@ -56,12 +55,12 @@ func answer(ctx context.Context, p networth.Page) []design.Sentence {
 	a := p.Answer
 	out := []design.Sentence{design.Say(answers[direction{a.Way, a.Below}],
 		design.Figure("amount", whole(a.Amount), design.Plain), design.Figure("change", whole(a.Change), design.Plain),
-		design.Word("day", opened(p)), currencies(p.Net.Missing))}
+		design.Word("day", opened(p)), currencies(ctx, p.Net.Missing))}
 	if p.Counted == 0 {
 		return out
 	}
 	if len(p.Net.Missing) > 0 {
-		out = append(out, design.Say("web.networth.answer.partial", currencies(p.Net.Missing)))
+		out = append(out, design.Say("web.networth.answer.partial", currencies(ctx, p.Net.Missing)))
 	}
 	switch {
 	case p.LargestOld && p.Largest.Checked.IsZero():
@@ -80,7 +79,7 @@ func links(ctx context.Context, p networth.Page) []widgets.Action {
 		out = append(out, widgets.Action{ID: "confirm", Label: kit.Lit(plural(ctx, "web.networth.confirm", len(p.Old))), Href: confirmBalances})
 	}
 	if missing := p.Net.Missing; len(missing) > 0 && p.CanEdit {
-		out = append(out, widgets.Action{ID: "rate", Label: kit.Msg("web.networth.rate", i18n.Str("currencies", strings.Join(missing, ", "))), Href: currencyRates})
+		out = append(out, widgets.Action{ID: "rate", Label: kit.Msg("web.networth.rate", i18n.Str("currencies", joinCurrencies(ctx, missing))), Href: currencyRates})
 	}
 	counts := plural(ctx, "web.networth.counts.all", p.InUse)
 	if p.Counted < p.InUse {

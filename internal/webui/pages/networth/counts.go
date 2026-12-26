@@ -5,7 +5,6 @@ package networth
 import (
 	"context"
 	"strconv"
-	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -91,6 +90,7 @@ func leftOutRows(ctx context.Context, p networth.Page) []design.Row {
 		}
 		if a.LeftOut == networth.NoRate && p.CanEdit {
 			rows[i].Actions = []widgets.Action{{ID: "rate", Label: kit.Msg("web.networth.counts.rate"), Variant: kit.Ghost, Href: currencyRates}}
+			rows[i].ActionLabels = []kit.Text{kit.Msg("web.networth.counts.rateOf", i18n.Str("name", a.Name))}
 		}
 	}
 	return rows
@@ -106,10 +106,12 @@ func weighs(ctx context.Context, p networth.Page) []design.Sentence {
 func converted(ctx context.Context, page rx.Getter[networth.Page]) h.Node {
 	return h.Fragment(
 		says(func(t *rx.Track) []design.Sentence {
-			return []design.Sentence{design.Say("web.networth.counts.converted", design.Word("currencies", strings.Join(page(t).Converted, ", ")))}
+			return []design.Sentence{design.Say("web.networth.counts.converted", currencies(ctx, page(t).Converted))}
 		}),
-		h.Div(design.Button(ctx, kit.ButtonOpts{
-			Common: kit.Common{ID: "rates", Size: kit.SizeSm}, Label: kit.Msg("web.networth.counts.rates"), Variant: kit.Outline, Href: currencyRates,
-		})),
+		h.If(func(t *rx.Track) bool { return page(t).CanEdit }, func(ctx context.Context) h.Node {
+			return h.Div(design.Button(ctx, kit.ButtonOpts{
+				Common: kit.Common{ID: "rates", Size: kit.SizeSm}, Label: kit.Msg("web.networth.counts.rates"), Variant: kit.Outline, Href: currencyRates,
+			}))
+		}),
 	)
 }

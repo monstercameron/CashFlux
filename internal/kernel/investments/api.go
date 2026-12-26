@@ -342,7 +342,11 @@ type Account struct {
 	InBase  *money.Money
 	// Cash is the balance less what the holdings are worth: money that waits, and holdings without a
 	// price, a currency or a rate. It is nil when the holdings are worth more than the balance.
-	Cash *money.Money
+	// CashMissing names currencies of holdings without an exchange rate, and CashNoValue counts
+	// holdings with no known value included in Cash.
+	Cash        *money.Money
+	CashMissing []string
+	CashNoValue int
 	// Rows are the holdings, the largest value first, those without a price last and by name.
 	Rows []Row
 }

@@ -19,7 +19,7 @@ import (
 
 // unclear asks about the accounts with older holdings that do not say which currency they are in.
 // Until somebody answers they have no value here, because a guess could be wrong by any amount.
-func unclear(p investments.Page) []design.Attention {
+func unclear(ctx context.Context, p investments.Page) []design.Attention {
 	if !p.CanEdit {
 		return nil
 	}
@@ -27,8 +27,12 @@ func unclear(p investments.Page) []design.Attention {
 	for i, u := range p.Unclear {
 		out[i] = design.Attention{
 			ID: "unclear-" + u.AccountID, Tone: design.Watch,
-			Text:   design.Say("web.investments.unclear", design.Word("account", u.Account), design.Word("entered", u.Entered), design.Word("currency", u.Currency)),
-			Action: widgets.Action{ID: "currency-" + u.AccountID, Label: kit.Msg("web.investments.unclear.answer"), Href: "?" + panel{verb: currencyKey, id: u.AccountID}.key()},
+			Text: design.Say("web.investments.unclear", design.Word("account", u.Account), design.Word("entered", u.Entered), design.Word("currency", u.Currency)),
+			Action: widgets.Action{
+				ID: "currency-" + u.AccountID, Label: kit.Msg("web.investments.unclear.answer"),
+				Href:  "?" + panel{verb: currencyKey, id: u.AccountID}.key(),
+				Attrs: []h.Item{h.Aria("label", i18n.T(ctx, "web.investments.unclear.answerOf", i18n.Str("account", u.Account)))},
+			},
 		}
 	}
 	return out

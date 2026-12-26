@@ -140,9 +140,12 @@ func everything(ctx context.Context, p reports.Page, phone bool) stream {
 	case p.In.Amount.IsZero():
 		out.title = i18n.T(ctx, "web.reports.flow.saved")
 	case p.Kept.IsNegative():
-		out.title = i18n.T(ctx, "web.reports.flow.over", i18n.Str("amount", whole(p.Kept.Neg())))
+		out.title = i18n.T(ctx, "web.reports.flow.over", i18n.Str("amount", whole(negOrSame(p.Kept))))
 	default:
 		out.title = i18n.T(ctx, "web.reports.flow.kept", i18n.Str("amount", whole(p.Kept)), i18n.Str("in", whole(p.In.Amount)))
+	}
+	if codes := mergeMissing(p.In.Missing, p.Out.Missing); len(codes) > 0 {
+		out.title = i18n.T(ctx, "web.reports.inAll.missing", i18n.Str("total", out.title), i18n.Str("missing", missing(ctx, kernel.Total{Missing: codes})))
 	}
 	return out
 }

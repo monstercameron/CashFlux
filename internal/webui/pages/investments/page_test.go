@@ -383,7 +383,7 @@ func TestDeletingAHolding(t *testing.T) {
 }
 
 func TestRecordingADividend(t *testing.T) {
-	area := &fake{holding: investments.Holding{
+	area := &fake{page: investments.Page{Today: day(2026, 12, 22), CanEdit: true}, holding: investments.Holding{
 		Row:   investments.Row{ID: "vti", Name: "Vanguard", Account: "Brokerage", Shares: 100_000_000},
 		Today: day(2026, 12, 22), CanEdit: true,
 		Paid: investments.Payouts{
@@ -414,7 +414,7 @@ func TestRecordingADividend(t *testing.T) {
 
 // What was typed stays when the kernel refuses it.
 func TestARefusedDividend(t *testing.T) {
-	area := &fake{fail: errors.New("the disk is full"), holding: investments.Holding{
+	area := &fake{page: investments.Page{Today: day(2026, 12, 22), CanEdit: true}, fail: errors.New("the disk is full"), holding: investments.Holding{
 		Row: investments.Row{ID: "vti", Name: "Vanguard"}, Today: day(2026, 12, 22), CanEdit: true,
 		Paid: investments.Payouts{Year: usd(0), Categories: []investments.Choice{{ID: "div", Name: "Dividends"}}},
 	}}
@@ -487,5 +487,25 @@ func TestAnAccountBehindItsHoldings(t *testing.T) {
 	s := open(t, &fake{page: investments.Page{Today: day(2026, 12, 22), CanEdit: true, Opening: investments.Opening{Way: investments.NoneCounted},
 		Behind: []investments.Behind{{AccountID: "a b", Account: "Brokerage", Balance: usd(100), Holdings: usd(20050)}}}}, "/investments")
 	sees(t, s, "Brokerage says $1, but its holdings are worth $200.50.")
-	linksTo(t, s, "Update balance", "/accounts?confirm=a+b")
+	linksTo(t, s, "Update balance for Brokerage", "/accounts?confirm=a+b")
+}
+
+type viewerFake struct{ fake }
+
+func (viewerFake) Form(context.Context, string) (investments.Form, error) {
+	return investments.Form{Today: day(2026, 12, 22), Accounts: []investments.FormAccount{{ID: "a", Name: "Broker", Currency: "USD"}}}, nil
+}
+
+func TestViewerBlockedFromMutationDrawers(t *testing.T) {
+	area := &viewerFake{fake: fake{
+		page: investments.Page{Today: day(2026, 12, 22), CanEdit: false, Opening: investments.Opening{Way: investments.NoneCounted}},
+		holding: investments.Holding{
+			Row:   investments.Row{ID: "vti", Name: "Vanguard", Shares: 100_000_000},
+			Today: day(2026, 12, 22), CanEdit: false, Paid: investments.Payouts{Year: usd(0)},
+		},
+	}}
+	for _, path := range []string{"/investments?open=new", "/investments?open=import", "/investments?open=index", "/investments?open=targets", "/investments?income=vti", "/investments?edit=vti", "/investments?buy=vti", "/investments?sell=vti"} {
+		s := open(t, area, path)
+		sees(t, s, "This no longer exists")
+	}
 }

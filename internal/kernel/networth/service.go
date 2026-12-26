@@ -3,6 +3,7 @@
 package networth
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -12,10 +13,11 @@ import (
 )
 
 const (
-	keyWindow = "cashflux:networth:config"
-	keyView   = "cashflux:networth-view"
-	viewFull  = "detail"
-	viewShort = "glance"
+	keyWindow        = "cashflux:networth:config"
+	keyView          = "cashflux:networth-view"
+	keyMemberChoices = "cashflux:networth:choices"
+	viewFull         = "detail"
+	viewShort        = "glance"
 
 	defaultMonths = 6
 )
@@ -80,12 +82,50 @@ type storedWindow struct {
 	Months int `json:"trendMonths"`
 }
 
-func (s service) Choice(ctx context.Context) (Choice, error) {
-	return kernel.Query(ctx, s.k, choice)
+func (s service) memberKey() string {
+	actor := s.k.Actor()
+	return cmp.Or(actor.MemberID, string(actor.Role))
 }
 
-// choice reads what is remembered. Something unreadable counts as never chosen.
-func choice(r kernel.Reader) (Choice, error) {
+func (s service) Choice(ctx context.Context) (Choice, error) {
+	memberKey := s.memberKey()
+	canEdit := s.k.Allows(kernel.EditRecords)
+	return kernel.Query(ctx, s.k, func(r kernel.Reader) (Choice, error) {
+		if !canEdit {
+			if own, ok, err := memberChoice(r, memberKey); err != nil || ok {
+				return own, err
+			}
+		}
+		return householdChoice(r)
+	})
+}
+
+func memberChoice(r kernel.Reader, key string) (Choice, bool, error) {
+	all, err := readMemberChoices(r)
+	if err != nil {
+		return Choice{}, false, err
+	}
+	got, ok := all[key]
+	if !ok || !slices.Contains(Windows(), got.Months) {
+		return Choice{}, false, nil
+	}
+	return got, true, nil
+}
+
+func readMemberChoices(r kernel.Reader) (map[string]Choice, error) {
+	raw, ok, err := kernel.Value(r, kernel.Values, keyMemberChoices)
+	if err != nil || !ok || raw == "" {
+		return nil, err
+	}
+	var all map[string]Choice
+	if json.Unmarshal([]byte(raw), &all) != nil {
+		return nil, nil
+	}
+	return all, nil
+}
+
+// householdChoice reads the household-wide default. Something unreadable counts as never chosen.
+func householdChoice(r kernel.Reader) (Choice, error) {
 	out := Choice{Months: defaultMonths}
 	raw, ok, err := kernel.Value(r, kernel.Values, keyWindow)
 	if err != nil {
@@ -101,11 +141,16 @@ func choice(r kernel.Reader) (Choice, error) {
 }
 
 func (s service) Choose(ctx context.Context, wanted Choice) (kernel.Receipt, error) {
+	memberKey := s.memberKey()
+	canEdit := s.k.Allows(kernel.EditRecords)
 	return s.k.Do(ctx, kernel.Command{Name: "networth.choose", Needs: kernel.EditOwn, Plan: func(tx *kernel.Tx) error {
 		if !slices.Contains(Windows(), wanted.Months) {
 			return unknownWindow()
 		}
-		now, err := choice(tx)
+		if !canEdit {
+			return saveMemberChoice(tx, memberKey, wanted)
+		}
+		now, err := householdChoice(tx)
 		if err != nil {
 			return err
 		}
@@ -127,4 +172,23 @@ func (s service) Choose(ctx context.Context, wanted Choice) (kernel.Receipt, err
 		}
 		return kernel.SetValue(tx, kernel.SettingValues, keyView, view)
 	}})
+}
+
+func saveMemberChoice(tx *kernel.Tx, key string, wanted Choice) error {
+	all, err := readMemberChoices(tx)
+	if err != nil {
+		return err
+	}
+	if all == nil {
+		all = map[string]Choice{}
+	}
+	if cur, ok := all[key]; ok && cur == wanted {
+		return nil
+	}
+	all[key] = wanted
+	raw, err := json.Marshal(all)
+	if err != nil {
+		return fmt.Errorf("networth: encode member choices: %w", err)
+	}
+	return kernel.SetValue(tx, kernel.Values, keyMemberChoices, string(raw))
 }

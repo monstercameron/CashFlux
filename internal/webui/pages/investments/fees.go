@@ -24,7 +24,7 @@ func (p *page) fees(ctx context.Context, data rx.Getter[sheet]) h.Node {
 		Common: kit.Common{ID: "fees"}, Title: title, HeadingLevel: 2,
 		Body: func(ctx context.Context) h.Node {
 			return h.Fragment(
-				says(ctx, func(t *rx.Track) []design.Sentence { return costs(fees(t)) }),
+				says(ctx, func(t *rx.Track) []design.Sentence { return costs(ctx, fees(t)) }),
 				h.If(func(t *rx.Track) bool { return len(fees(t).Rows) > 0 }, func(ctx context.Context) h.Node {
 					return design.Rows(ctx, design.RowsOpts{Label: title, Plain: true, Limit: atFirst, Rows: func(t *rx.Track) []design.Row {
 						rows := make([]design.Row, len(fees(t).Rows))
@@ -87,12 +87,12 @@ func feeless(ctx context.Context, data rx.Getter[sheet]) h.Node {
 	}, func(context.Context) h.Node { return note(count) })
 }
 
-func costs(fees investments.Fees) []design.Sentence {
+func costs(ctx context.Context, fees investments.Fees) []design.Sentence {
 	switch {
 	case len(fees.Rows) == 0:
 		return []design.Sentence{design.Say("web.investments.fees.none")}
 	case len(fees.Yearly.Missing) > 0:
-		return []design.Sentence{design.Say("web.investments.fees.says", figure("amount", whole(fees.Yearly.Amount))), design.Say("web.investments.answer.partial", currencies(fees.Yearly.Missing))}
+		return []design.Sentence{design.Say("web.investments.fees.says", figure("amount", whole(fees.Yearly.Amount))), design.Say("web.investments.answer.partial", currencies(ctx, fees.Yearly.Missing))}
 	}
 	return []design.Sentence{design.Say("web.investments.fees.says", figure("amount", whole(fees.Yearly.Amount)))}
 }

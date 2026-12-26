@@ -113,7 +113,7 @@ func (r *report) came(ctx context.Context, page rx.Getter[reports.Page]) h.Node 
 func inAll(ctx context.Context, total kernel.Total) string {
 	text := i18n.T(ctx, "web.reports.inAll", i18n.Str("amount", design.AmountText(total.Amount)))
 	if without := missing(ctx, total); without != "" {
-		return text + ". " + without
+		return i18n.T(ctx, "web.reports.inAll.missing", i18n.Str("total", text), i18n.Str("missing", without))
 	}
 	return text
 }

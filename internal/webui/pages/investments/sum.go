@@ -44,7 +44,7 @@ func addsUp(ctx context.Context, now rx.Getter[story]) h.Node {
 				return
 			}
 			if out {
-				amount = amount.Neg()
+				amount = negOrSame(amount)
 			}
 			row(key, amount, true)
 		}
@@ -98,7 +98,10 @@ func returned(key string, value *int64, yearly bool, from design.Part) []design.
 	}
 	n := *value
 	if n < 0 {
-		key, n = key+".down", -n
+		key = key + ".down"
+		if abs, err := money.Abs(n); err == nil {
+			n = abs
+		}
 	}
 	if yearly {
 		key += ".yearly"

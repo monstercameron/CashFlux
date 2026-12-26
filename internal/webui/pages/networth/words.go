@@ -4,6 +4,7 @@ package networth
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -54,8 +55,12 @@ func alone(ctx context.Context, day, today time.Time) string {
 	return strings.ToUpper(text[:first]) + text[first:]
 }
 
-func currencies(codes []string) design.Part {
-	return design.Word("currencies", strings.Join(codes, ", "))
+func joinCurrencies(ctx context.Context, codes []string) string {
+	return strings.Join(codes, i18n.T(ctx, "web.networth.sep"))
+}
+
+func currencies(ctx context.Context, codes []string) design.Part {
+	return design.Word("currencies", joinCurrencies(ctx, codes))
 }
 
 func plural(ctx context.Context, key string, count int, args ...i18n.Arg) string {
@@ -67,7 +72,7 @@ func says(sentences rx.Getter[[]design.Sentence]) h.Node {
 	return h.Key(func(t *rx.Track) string {
 		var text strings.Builder
 		for _, s := range sentences(t) {
-			text.WriteString(s.Key)
+			text.WriteString(s.Key + strconv.Itoa(s.Count))
 			for _, part := range s.Parts {
 				text.WriteString(" " + part.Text)
 			}

@@ -42,7 +42,7 @@ func answer(ctx context.Context, p reports.Page) []design.Sentence {
 	}
 	out := []design.Sentence{design.Say("web.reports.answer."+key,
 		design.Figure("amount", whole(a.Amount), design.Plain), design.Figure("change", whole(a.Change.By), design.Plain),
-		design.Word("when", when(ctx, p)), design.Word("than", than(ctx, p)), design.Word("currencies", currencies(leftOut(p))))}
+		design.Word("when", when(ctx, p)), design.Word("than", than(ctx, p)), design.Word("currencies", currencies(ctx, leftOut(p))))}
 	if a.Because == "" || a.Case == reports.NoRates {
 		return out
 	}
@@ -54,19 +54,16 @@ func answer(ctx context.Context, p reports.Page) []design.Sentence {
 		amount = a.Line.Amount
 	}
 	return append(out, design.Say("web.reports.because."+string(a.Because), design.Word("amount", whole(amount)),
-		design.Word("name", lineName(ctx, a.Line, reports.ByCategory)), design.Word("currencies", currencies(leftOut(p)))))
+		design.Word("name", lineName(ctx, a.Line, reports.ByCategory)), design.Word("currencies", currencies(ctx, leftOut(p)))))
 }
 
-// leftOut are the currencies without a rate: of what went out, or else of what came in, or else of
-// the time before.
+// leftOut returns all unique currencies without a rate across spending, income, comparison, and transfers.
 func leftOut(p reports.Page) []string {
-	if len(p.Out.Missing) > 0 {
-		return p.Out.Missing
+	var partsMissing []string
+	if p.Parts != nil {
+		partsMissing = p.Parts.Missing
 	}
-	if len(p.In.Missing) > 0 {
-		return p.In.Missing
-	}
-	return p.BeforeMissing
+	return mergeMissing(p.Out.Missing, p.In.Missing, p.BeforeMissing, partsMissing)
 }
 
 func links(ctx context.Context, p reports.Page) []widgets.Action {
@@ -75,7 +72,7 @@ func links(ctx context.Context, p reports.Page) []widgets.Action {
 		out = append(out, widgets.Action{ID: "all", Label: kit.Msg("web.reports.all"), Href: "/reports?" + monthsKey + "=" + allTime})
 	}
 	if codes := leftOut(p); len(codes) > 0 && p.CanEdit {
-		out = append(out, widgets.Action{ID: "rate", Label: kit.Msg("web.reports.rate", i18n.Str("currencies", currencies(codes))), Href: currencyRates})
+		out = append(out, widgets.Action{ID: "rate", Label: kit.Msg("web.reports.rate", i18n.Str("currencies", currencies(ctx, codes))), Href: currencyRates})
 	}
 	return out
 }

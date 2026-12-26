@@ -76,8 +76,8 @@ func (p *page) history(ctx context.Context, data rx.Getter[sheet]) h.Node {
 		},
 		IsEmpty: func(t *rx.Track) bool { return len(now(t).points()) < 2 },
 		Empty: &widgets.EmptyOpts{HeadingLevel: 3,
-			Title: text(func(ctx context.Context, s story) string { title, _ := s.nothing(); return title.String(ctx) }),
-			Text:  text(func(ctx context.Context, s story) string { _, why := s.nothing(); return why.String(ctx) })},
+			Title: text(func(ctx context.Context, s story) string { title, _ := s.nothing(ctx); return title.String(ctx) }),
+			Text:  text(func(ctx context.Context, s story) string { _, why := s.nothing(ctx); return why.String(ctx) })},
 		Picture: design.LinePicture(design.LineOpts{
 			Line: line(func(p investments.Point) money.Money { return p.Worth }), Name: text(func(ctx context.Context, _ story) string { return i18n.T(ctx, "web.investments.did.worth") }),
 			Other: line(func(p investments.Point) money.Money { return p.PaidIn }), OtherName: text(dotted), Between: true,
@@ -106,17 +106,17 @@ func (s story) gained(ctx context.Context, day time.Time) string {
 	}
 	for _, point := range s.points() {
 		if point.Day.Equal(day) && !point.Gain.IsZero() {
-			return design.Say(key+direction(point.Gain), design.Word("amount", design.FullAmount(point.Gain.Abs())), design.Word("index", s.IndexName)).String(ctx)
+			return design.Say(key+direction(point.Gain), design.Word("amount", design.FullAmount(absOrSame(point.Gain))), design.Word("index", s.IndexName)).String(ctx)
 		}
 	}
 	return ""
 }
 
 // nothing says why there is nothing to draw.
-func (s story) nothing() (title, why design.Sentence) {
+func (s story) nothing(ctx context.Context) (title, why design.Sentence) {
 	switch {
 	case s.Result == nil && len(s.ResultMissing) > 0:
-		return design.Say("web.investments.did.noRate"), design.Say("web.investments.did.noRate.by", currencies(s.ResultMissing))
+		return design.Say("web.investments.did.noRate"), design.Say("web.investments.did.noRate.by", currencies(ctx, s.ResultMissing))
 	case s.compares && s.Result != nil:
 		return design.Say("web.investments.did.index.none", design.Word("index", s.IndexName)), design.Say("web.investments.did.index.add")
 	}

@@ -180,7 +180,17 @@ func (p *page) drawer(ctx context.Context) h.Node {
 	})
 }
 
+func isMutation(at panel) bool {
+	if at.verb != design.OpenKey {
+		return at.verb != ""
+	}
+	return at.id == pricesWord || at.id == importWord || at.id == indexWord || at.id == targetsWord || at.id == design.OpenNew
+}
+
 func (p *page) panel(ctx context.Context, r record) h.Node {
+	if isMutation(r.panel) && !p.data.Peek().CanEdit {
+		return design.Gone(ctx, func() { p.leave(panel{}) })
+	}
 	switch {
 	case errors.Is(r.err, kernel.ErrNotFound):
 		return design.Gone(ctx, func() { p.leave(panel{}) })

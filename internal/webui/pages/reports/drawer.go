@@ -202,9 +202,13 @@ func (r *report) stepRecord(ctx context.Context, now rx.Getter[partial], close f
 			p, key := page(t), "web.reports.step.kept"
 			kept := p.Kept
 			if kept.IsNegative() {
-				key, kept = "web.reports.step.over", p.Kept.Neg()
+				key, kept = "web.reports.step.over", negOrSame(p.Kept)
 			}
-			return []design.Sentence{design.Say(key, design.Figure("amount", whole(kept), design.Plain))}
+			out := []design.Sentence{design.Say(key, design.Figure("amount", whole(kept), design.Plain))}
+			if codes := mergeMissing(p.In.Missing, p.Out.Missing, at.step.InMissing, at.step.OutMissing); len(codes) > 0 {
+				out = append(out, design.Say("web.reports.because.missing", design.Word("currencies", currencies(ctx, codes))))
+			}
+			return out
 		},
 		Actions: actions,
 		Sections: []design.Section{
@@ -249,7 +253,9 @@ func balance(ctx context.Context, page rx.Getter[reports.Page]) h.Node {
 				return i18n.T(ctx, "web.reports.keptShare", i18n.Int("percent", *share))
 			}
 			return i18n.T(ctx, "web.reports.kept")
-		}), Content: total(func(p reports.Page) kernel.Total { return kernel.Total{Amount: p.Kept} })},
+		}), Content: total(func(p reports.Page) kernel.Total {
+			return kernel.Total{Amount: p.Kept, Missing: mergeMissing(p.In.Missing, p.Out.Missing)}
+		})},
 	}})
 }
 
@@ -266,15 +272,14 @@ func days(ctx context.Context, page rx.Getter[reports.Page], close func()) h.Nod
 			if rhythm.Payments == 0 {
 				return []design.Sentence{design.Say("web.reports.nothing")}
 			}
-			return []design.Sentence{design.Say("web.reports.days.busiest", design.Word("weekday", rhythm.Busiest.String())), design.SayCount("web.reports.days.free", rhythm.FreeDays)}
+			return []design.Sentence{design.Say("web.reports.days.busiest", design.Word("weekday", weekdayName(rhythm.Busiest))), design.SayCount("web.reports.days.free", rhythm.FreeDays)}
 		},
 		Sections: []design.Section{
 			{Title: kit.Msg("web.reports.days.week"), Body: func(ctx context.Context) h.Node {
 				return bars(ctx, kit.Msg("web.reports.days.week"), []barSeries{{"out", kit.Msg("web.reports.out"), outSlot}}, func(t *rx.Track) []bar {
 					var out []bar
 					for _, weekday := range page(t).Rhythm.Weekdays {
-						name := weekday.Day.String()
-						out = append(out, bar{key: name, label: name[:3], amounts: []money.Money{weekday.Amount}})
+						out = append(out, bar{key: weekday.Day.String(), label: weekdayShort(ctx, weekday.Day), amounts: []money.Money{weekday.Amount}})
 					}
 					return out
 				}, nil)

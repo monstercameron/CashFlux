@@ -5,6 +5,8 @@ package networth
 import (
 	"context"
 	"errors"
+	"net/url"
+	"strings"
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -25,14 +27,18 @@ func (w *worth) askedDays(t *rx.Track) days {
 
 // chooseDays shows what changed between two points of the picture. Zero times show all of it again.
 func (w *worth) chooseDays(from, to time.Time) {
-	word := func(day time.Time) string {
+	at := w.rc.Location(rx.Untracked())
+	query, _ := url.ParseQuery(at.RawQuery)
+	set := func(key string, day time.Time) {
 		if day.IsZero() {
-			return ""
+			query.Del(key)
+		} else {
+			query.Set(key, day.Format(time.DateOnly))
 		}
-		return day.Format(time.DateOnly)
 	}
-	w.rc.SetQuery("from", word(from), router.WithReplace(), router.WithScroll(false))
-	w.rc.SetQuery("to", word(to), router.WithReplace(), router.WithScroll(false))
+	set("from", from)
+	set("to", to)
+	w.rc.Navigate(strings.TrimSuffix(at.Path+"?"+query.Encode(), "?"), router.WithReplace(), router.WithScroll(false))
 }
 
 // explain returns the query for a stretch. It answers nil for all of the time shown, and for days
@@ -68,7 +74,7 @@ func (w *worth) change(t *rx.Track) shownChange {
 		return shownChange{Change: *part, part: true}
 	}
 	return shownChange{Change: networth.Change{
-		From: page.Window.From, To: page.Window.To, LastDay: page.Window.To, Way: page.Answer.Way, Start: page.Start, End: page.Net.Amount, Steps: page.Steps, Movers: page.Movers,
+		From: page.Window.From, To: page.Window.To, LastDay: page.Window.To, Way: page.Answer.Way, Start: page.Start, End: page.Net.Amount, Missing: page.Net.Missing, Steps: page.Steps, Movers: page.Movers,
 	}}
 }
 

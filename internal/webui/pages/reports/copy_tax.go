@@ -17,6 +17,7 @@ var copyTaxes = map[string]string{
 	"web.reports.tax.onLine":     "Line {code}, {name}",
 	"web.reports.tax.noLine":     "No line chosen yet",
 	"web.reports.tax.line":       "Choose a line",
+	"web.reports.tax.lineOf":     "Choose a line for {name}",
 
 	"web.reports.tax.sales":                   "Sold investments",
 	"web.reports.tax.sales.long":              "Held for more than a year",
@@ -77,10 +78,11 @@ var copyTaxes = map[string]string{
 	"web.reports.form.27a":        "other expenses",
 	"web.reports.form.30":         "business use of your home",
 
-	"web.reports.copies":         "Older copies",
-	"web.reports.copies.says":    "Figures as they were on the day you kept them.",
-	"web.reports.copies.none":    "There are no older copies",
-	"web.reports.copies.kept":    "Kept on",
-	"web.reports.copies.delete":  "Delete copy",
-	"web.reports.copies.deleted": "Copy deleted",
+	"web.reports.copies":          "Older copies",
+	"web.reports.copies.says":     "Figures as they were on the day you kept them.",
+	"web.reports.copies.none":     "There are no older copies",
+	"web.reports.copies.kept":     "Kept on",
+	"web.reports.copies.delete":   "Delete copy",
+	"web.reports.copies.deleteOf": "Delete copy {name}",
+	"web.reports.copies.deleted":  "Copy deleted",
 }

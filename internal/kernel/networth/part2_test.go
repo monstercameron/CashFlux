@@ -53,3 +53,23 @@ func TestChoosePart2(t *testing.T) {
 		t.Error("refused or failed Choose changed the dataset")
 	}
 }
+
+func TestViewerChooseDoesNotOverwriteHouseholdDefault(t *testing.T) {
+	ctx := t.Context()
+	f, api := empty(t)
+
+	if _, err := api.Choose(ctx, networth.Choice{Months: 24, Full: true}); err != nil {
+		t.Fatalf("owner Choose: %v", err)
+	}
+	f.Identity.Become(domain.RoleViewer)
+	if _, err := api.Choose(ctx, networth.Choice{Months: 1, Full: false}); err != nil {
+		t.Fatalf("viewer Choose: %v", err)
+	}
+	if got, err := api.Choice(ctx); err != nil || got != (networth.Choice{Months: 1, Full: false}) {
+		t.Fatalf("viewer Choice = %+v, err=%v; want {1 false}", got, err)
+	}
+	f.Identity.Become(domain.RoleOwner)
+	if got, err := api.Choice(ctx); err != nil || got != (networth.Choice{Months: 24, Full: true}) {
+		t.Fatalf("owner Choice overwritten by viewer: got %+v, err=%v; want {24 true}", got, err)
+	}
+}

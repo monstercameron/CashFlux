@@ -48,9 +48,12 @@ var pageWords = map[string]string{
 	"web.investments.answer.noRate":    "Add an exchange rate for {currencies} to see what your investments are worth.",
 	"web.investments.answer.noneCount": "None of these accounts count in your totals.",
 
-	"web.investments.rate":          "Add rate for {currencies}",
-	"web.investments.behind":        "{account} says {balance}, but its holdings are worth {value}.",
-	"web.investments.behind.update": "Update balance",
+	"web.investments.rate":             "Add rate for {currencies}",
+	"web.investments.sep":              ", ",
+	"web.investments.behind":           "{account} says {balance}, but its holdings are worth {value}.",
+	"web.investments.behind.update":    "Update balance",
+	"web.investments.behind.updateOf":  "Update balance for {account}",
+	"web.investments.unclear.answerOf": "Choose currency for {account}",
 
 	"web.investments.months":               "Time shown",
 	"web.investments.months.1":             "1 month",
@@ -196,4 +199,5 @@ var pagePlurals = map[string]i18n.PluralForms{
 	"web.investments.mix.under":       {One: "{points} point less than you want, about {amount}", Other: "{points} points less than you want, about {amount}"},
 	"web.investments.fees.missing":    {One: "{count} holding has no fee entered.", Other: "{count} holdings have no fee entered."},
 	"web.investments.sold.unknown":    {One: "{count} without a known cost is not in the sum", Other: "{count} without a known cost are not in the sum"},
+	"web.investments.cash.unpriced":   {One: "Also includes {count} holding with no value yet", Other: "Also includes {count} holdings with no value yet"},
 }

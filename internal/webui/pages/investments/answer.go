@@ -4,8 +4,8 @@ package investments
 
 import (
 	"context"
-	"strings"
 
+	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
@@ -20,16 +20,16 @@ func opening(ctx context.Context, s sheet, loaded bool) *design.Opening {
 	if !loaded || s.gone || s.Empty {
 		return nil
 	}
-	return &design.Opening{Answer: answer(s.Page), Links: links(ctx, s.Page), Attention: append(unclear(s.Page), attention(s.Page)...)}
+	return &design.Opening{Answer: answer(ctx, s.Page), Links: links(ctx, s.Page), Attention: append(unclear(ctx, s.Page), attention(ctx, s.Page)...)}
 }
 
 // answer is what the investments are worth, and what they gained. What is left out takes the place of
 // the gain, because a partial total must not look complete.
-func answer(p investments.Page) []design.Sentence {
+func answer(ctx context.Context, p investments.Page) []design.Sentence {
 	o := p.Opening
 	switch o.Way {
 	case investments.NoRates:
-		return []design.Sentence{design.Say("web.investments.answer.noRate", currencies(o.Worth.Missing))}
+		return []design.Sentence{design.Say("web.investments.answer.noRate", currencies(ctx, o.Worth.Missing))}
 	case investments.NoneCounted:
 		return []design.Sentence{design.Say("web.investments.answer.noneCount")}
 	}
@@ -40,7 +40,7 @@ func answer(p investments.Page) []design.Sentence {
 	}
 	out := []design.Sentence{first}
 	if missing := o.Worth.Missing; len(missing) > 0 {
-		return append(out, design.Say("web.investments.answer.partial", currencies(missing)))
+		return append(out, design.Say("web.investments.answer.partial", currencies(ctx, missing)))
 	}
 	switch o.Way {
 	case investments.NoCost:
@@ -84,7 +84,7 @@ func links(ctx context.Context, p investments.Page) []widgets.Action {
 		out = append(out, widgets.Action{ID: "check", Label: kit.Lit(plural(ctx, "web.investments.check", o.OldBalances)), Href: confirmBalances})
 	}
 	if missing := p.Opening.Worth.Missing; len(missing) > 0 {
-		out = append(out, widgets.Action{ID: "rate", Label: kit.Msg("web.investments.rate", i18n.Str("currencies", strings.Join(missing, ", "))), Href: currencyRates})
+		out = append(out, widgets.Action{ID: "rate", Label: kit.Msg("web.investments.rate", i18n.Str("currencies", joinCurrencies(ctx, missing))), Href: currencyRates})
 	}
 	return out
 }
@@ -113,7 +113,7 @@ func why(p investments.Page) string {
 }
 
 // attention names the accounts whose two figures contradict each other.
-func attention(p investments.Page) []design.Attention {
+func attention(ctx context.Context, p investments.Page) []design.Attention {
 	if !p.CanEdit {
 		return nil
 	}
@@ -121,8 +121,12 @@ func attention(p investments.Page) []design.Attention {
 	for i, b := range p.Behind {
 		out[i] = design.Attention{
 			ID: "behind-" + b.AccountID, Tone: design.Watch,
-			Text:   design.Say("web.investments.behind", design.Word("account", b.Account), design.Word("balance", exact(b.Balance)), design.Word("value", exact(b.Holdings))),
-			Action: widgets.Action{ID: "update-" + b.AccountID, Label: kit.Msg("web.investments.behind.update"), Href: pageOf(accountsPage, "confirm", b.AccountID)},
+			Text: design.Say("web.investments.behind", design.Word("account", b.Account), design.Word("balance", exact(b.Balance)), design.Word("value", exact(b.Holdings))),
+			Action: widgets.Action{
+				ID: "update-" + b.AccountID, Label: kit.Msg("web.investments.behind.update"),
+				Href:  pageOf(accountsPage, "confirm", b.AccountID),
+				Attrs: []h.Item{h.Aria("label", i18n.T(ctx, "web.investments.behind.updateOf", i18n.Str("account", b.Account)))},
+			},
 		}
 	}
 	return out

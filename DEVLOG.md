@@ -1,3 +1,11 @@
+## 2026-12-26 — Fix Reports, Net worth, and Investments FX propagation, viewer isolation, and UI/WCAG/i18n defects
+
+Completed the Wave 3A audit and fix pass across `internal/kernel/{reports,networth,investments}` and `internal/webui/pages/{reports,networth,investments}`:
+- **Reports:** Merged all missing currencies across `Out`/`In`/`BeforeMissing`/`Parts` and tax openings, added `Step.{InMissing,OutMissing}` and partial-FX chart/flow/drawer notes, localized weekdays (`design.DateText` + `web.reports.weekday.short.0..6`), replaced panicking `Neg()`, added WCAG 2.5.3 `ActionLabels`, and localized separators (`web.reports.sep`).
+- **Net worth:** Added `Change.Missing` on stretch queries, fixed plural-only `says()` reactivity (`s.Count` in `h.Key`), isolated viewer `Choose` settings per member (`cashflux:networth:choices`) so viewers cannot alter household defaults, gated `"Exchange rates"` on `CanEdit`, combined sequential `SetQuery` calls, and added `ActionLabels` + `web.networth.sep`.
+- **Investments:** Added `Account.{CashMissing,CashNoValue}` and propagated unrated/unpriced holding FX into `Uninvested` cash and Mix panels, blocked viewer direct mutation drawer URLs, replaced panicking `Neg()`/`Abs()` and raw integer arithmetic, removed redundant `"Choose one"` on `account` selects, fixed duplicate lot row IDs in `sale.go`, added entity-named `aria-label`s on attention links (`Update balance`), and localized separators (`web.investments.sep`).
+- Verified with `kernelgate -update -area reports,networth,investments` (6/6 static gates + TLA+ + Lean PASS), native + `js/wasm` `go vet`, and `go test -p 2 -count=1` on all 6 packages + `language`.
+
 ## 2026-12-26 — Fix Debt, Planning, and EntriesInput overflow/money safety, viewer guards, and UI/WCAG/i18n defects
 
 Completed the Wave 2B audit and fix pass across `internal/kernel/{debt,planning}`, `internal/webui/design/entriesinput.go`, and `internal/webui/pages/{debt,planning}`:

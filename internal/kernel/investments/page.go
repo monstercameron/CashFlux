@@ -129,18 +129,21 @@ func (b *books) listAccount(account domain.Account) (Account, error) {
 			return out, err
 		}
 	}
-	worth, err := b.worthOf(account)
+	list := b.heldIn([]domain.Account{account})
+	heldWorth, err := b.worth(account, list)
 	if err != nil {
 		return out, err
 	}
-	cash, err := out.Balance.Sub(worth)
+	cash, err := out.Balance.Sub(heldWorth.Amount)
 	if err != nil {
 		return out, err
 	}
 	if !cash.IsNegative() {
 		out.Cash = &cash
+		out.CashMissing = heldWorth.Missing
+		out.CashNoValue = heldWorth.NoValue
 	}
-	list, values := b.heldIn([]domain.Account{account}), map[string]*money.Money{}
+	values := map[string]*money.Money{}
 	for _, h := range list {
 		if values[h.ID], err = b.inAccount(h); err != nil {
 			return out, err

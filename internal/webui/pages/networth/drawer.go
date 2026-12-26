@@ -104,12 +104,19 @@ func (w *worth) reason(ctx context.Context, page rx.Getter[networth.Page], kind 
 	}
 	return design.Record(ctx, design.RecordOpts{
 		Answer: func(t *rx.Track) []design.Sentence {
-			step := step(t)
+			c := w.change(t)
+			step := stepOf(c, kind)
+			var out []design.Sentence
 			if step.Amount.IsZero() {
-				return []design.Sentence{design.Say("web.networth.step.none")}
+				out = []design.Sentence{design.Say("web.networth.step.none")}
+			} else {
+				out = []design.Sentence{design.Say(stepKey(kind, step.Amount)+".says",
+					design.Figure("amount", size(step.Amount), design.Plain)), c.time(ctx, page(t).Today)}
 			}
-			return []design.Sentence{design.Say(stepKey(kind, step.Amount)+".says",
-				design.Figure("amount", size(step.Amount), design.Plain)), w.change(t).time(ctx, page(t).Today)}
+			if len(c.Missing) > 0 {
+				out = append(out, design.Say("web.networth.side.partial", currencies(ctx, c.Missing)))
+			}
+			return out
 		},
 		Actions: actions,
 		Sections: []design.Section{{

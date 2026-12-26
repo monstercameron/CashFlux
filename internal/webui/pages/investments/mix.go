@@ -17,6 +17,7 @@ import (
 
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/investments"
+	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
 )
 
@@ -70,7 +71,19 @@ func (p *page) mix(ctx context.Context, data rx.Getter[sheet], canEdit bool) h.N
 						Common: kit.Common{AriaLabel: title}, Shares: func(t *rx.Track) []charts.Share { return parts(ctx, split(t)) },
 					}
 					if !aims {
-						return charts.ShareBar(ctx, o)
+						return h.Fragment(charts.ShareBar(ctx, o), note(func(t *rx.Track) string {
+							var lists [][]string
+							for _, part := range split(t).Parts {
+								if len(part.Value.Missing) > 0 {
+									lists = append(lists, part.Value.Missing)
+								}
+							}
+							codes := mergeMissing(lists...)
+							if len(codes) == 0 {
+								return ""
+							}
+							return i18n.T(ctx, "web.investments.answer.partial", i18n.Str("currencies", joinCurrencies(ctx, codes)))
+						}))
 					}
 					o.Legend = charts.LegendNone // the rows say it
 					return h.Fragment(charts.ShareBar(ctx, o), design.Rows(ctx, design.RowsOpts{
@@ -163,7 +176,10 @@ func off(ctx context.Context, points int64, amount string) string {
 	case points == 0:
 		return i18n.T(ctx, "web.investments.mix.on")
 	case points < 0:
-		key, points = "web.investments.mix.under", -points
+		key = "web.investments.mix.under"
+		if abs, err := money.Abs(points); err == nil {
+			points = abs
+		}
 	}
 	return i18n.Plural(ctx, key, float64(points), i18n.Str("points", percent(points)), i18n.Str("amount", amount))
 }

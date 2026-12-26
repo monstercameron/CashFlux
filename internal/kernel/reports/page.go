@@ -249,6 +249,7 @@ func (r *report) step(days lookback.Period, unit lookback.Unit) (Step, error) {
 	return Step{
 		ID: days.From.Format(layout), From: days.From, To: days.To, Running: whole.Has(r.today),
 		In: flow.In.Amount, Out: flow.Out.Amount, Kept: flow.Kept.Amount,
+		InMissing: flow.In.NoRate, OutMissing: flow.Out.NoRate,
 	}, nil
 }
 

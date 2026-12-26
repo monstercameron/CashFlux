@@ -87,13 +87,13 @@ func (r *pricing) current(t *rx.Track) investments.Prices {
 func (r *pricing) behind(ctx context.Context) h.Node {
 	return h.Key(func(t *rx.Track) string {
 		out := ""
-		for _, item := range attention(investments.Page{CanEdit: true, Behind: r.current(t).Behind}) {
+		for _, item := range attention(ctx, investments.Page{CanEdit: true, Behind: r.current(t).Behind}) {
 			out += item.ID + item.Text.String(ctx)
 		}
 		return out
 	}, func(ctx context.Context, _ string) h.Node {
 		var alerts []func(context.Context) h.Node
-		for _, item := range attention(investments.Page{CanEdit: true, Behind: r.current(rx.Untracked()).Behind}) {
+		for _, item := range attention(ctx, investments.Page{CanEdit: true, Behind: r.current(rx.Untracked()).Behind}) {
 			alerts = append(alerts, func(ctx context.Context) h.Node {
 				return design.Notice(ctx, widgets.AlertOpts{Tone: widgets.ToneWarning, Text: kit.Lit(item.Text.String(ctx)), Actions: []widgets.Action{item.Action}})
 			})

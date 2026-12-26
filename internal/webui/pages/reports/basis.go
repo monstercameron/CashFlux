@@ -57,7 +57,7 @@ func whereKept(ctx context.Context, page rx.Getter[reports.Page]) h.Node {
 		}),
 		says(func(t *rx.Track) []design.Sentence {
 			if parts := page(t).Parts; parts != nil && len(parts.Missing) > 0 {
-				return []design.Sentence{design.SayCount("web.reports.basis.unplaced", len(parts.Missing), design.Word("currencies", currencies(parts.Missing)))}
+				return []design.Sentence{design.SayCount("web.reports.basis.unplaced", len(parts.Missing), design.Word("currencies", currencies(ctx, parts.Missing)))}
 			}
 			return nil
 		}),
@@ -127,7 +127,7 @@ func howCounted(ctx context.Context, p reports.Page) []design.Sentence {
 	}
 	out = append(out, design.Say("web.reports.basis.returned"))
 	if len(p.Basis.Converted) > 0 {
-		out = append(out, design.Say("web.reports.basis.converted", design.Word("currencies", currencies(p.Basis.Converted))))
+		out = append(out, design.Say("web.reports.basis.converted", design.Word("currencies", currencies(ctx, p.Basis.Converted))))
 	}
 	return append(out, checked)
 }

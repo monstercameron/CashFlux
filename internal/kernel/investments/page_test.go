@@ -540,3 +540,34 @@ func TestIndex(t *testing.T) {
 		t.Errorf("nothing typed yet: %+v, %v", preview, err)
 	}
 }
+
+func TestCashSurfacesUnratedAndUnpricedHoldings(t *testing.T) {
+	f, api := empty(t)
+	kerneltest.Seed(t, f, kernel.Accounts, account("broker", domain.TypeInvestment, usd(100000), on(2026, 1, 1)))
+	rated := holding("a", "broker", 1, 500, 10000)
+	unrated := holding("u", "broker", 1, 500, 20000)
+	unrated.Currency = "JPY"
+	unpriced := domain.Holding{ID: "p", AccountID: "broker", Name: "Unpriced", Shares: 1}
+	kerneltest.Seed(t, f, kernel.Holdings, rated, unrated, unpriced)
+
+	got := page(t, api, investments.View{})
+	if len(got.Accounts) != 1 {
+		t.Fatalf("accounts = %+v", got.Accounts)
+	}
+	acc := got.Accounts[0]
+	if acc.Cash == nil || !slices.Equal(acc.CashMissing, []string{"JPY"}) || acc.CashNoValue != 1 {
+		t.Errorf("cash = %v, CashMissing=%v, CashNoValue=%d; want non-nil, [JPY], 1", acc.Cash, acc.CashMissing, acc.CashNoValue)
+	}
+	if len(got.Mix.By) == 0 {
+		t.Fatalf("expected Mix.By to be populated")
+	}
+	var uninvested investments.Part
+	for _, p := range got.Mix.By[0].Parts {
+		if p.Kind == investments.Uninvested {
+			uninvested = p
+		}
+	}
+	if !slices.Equal(uninvested.Value.Missing, []string{"JPY"}) {
+		t.Errorf("uninvested.Value.Missing = %v, want [JPY]", uninvested.Value.Missing)
+	}
+}

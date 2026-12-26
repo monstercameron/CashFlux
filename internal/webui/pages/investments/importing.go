@@ -110,7 +110,7 @@ func (a *importing) choose(ctx context.Context) h.Node {
 			table := widgets.Field{Name: "table", Label: kit.Msg("web.investments.import.table"), Required: true}
 			table.Render = func(ctx context.Context, b widgets.FieldBinding) h.Node { return tableField(ctx, b) }
 			return []widgets.FormField[source]{
-				design.ChoiceInput(m, widgets.Field{Name: "account", Label: kit.Msg("web.investments.form.account"), Required: true},
+				alwaysChoiceInput(m, widgets.Field{Name: "account", Label: kit.Msg("web.investments.form.account"), Required: true},
 					func(s source) string { return s.Account }, func(s *source, v string) { s.Account = v }, accounts),
 				design.DayInput(m, widgets.Field{Name: "day", Label: kit.Msg("web.investments.prices.day"), Required: true},
 					func(s source) time.Time { return s.Day }, func(s *source, v time.Time) { s.Day = v }),

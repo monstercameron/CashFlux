@@ -16,6 +16,7 @@ import (
 	"github.com/monstercameron/GoWebFrameWidgets/widgets"
 
 	"github.com/monstercameron/CashFlux/internal/currency"
+	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/kernel/reports"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/webui/design"
@@ -80,20 +81,28 @@ func overall(ctx context.Context, p reports.Page) string {
 	}
 	key, amount := "web.reports.chart.all", p.Kept
 	if amount.IsNegative() {
-		key, amount = "web.reports.chart.over", amount.Neg()
+		key, amount = "web.reports.chart.over", negOrSame(amount)
 	}
 	last := p.Steps[len(p.Steps)-1]
 	if last.Running {
 		key += ".soFar"
 	}
-	return i18n.T(ctx, key, i18n.Str("amount", whole(amount)), i18n.Str("name", monthName(last.From, p.Today)))
+	text := i18n.T(ctx, key, i18n.Str("amount", whole(amount)), i18n.Str("name", monthName(last.From, p.Today)))
+	if codes := mergeMissing(p.In.Missing, p.Out.Missing); len(codes) > 0 {
+		return i18n.T(ctx, "web.reports.inAll.missing", i18n.Str("total", text), i18n.Str("missing", missing(ctx, kernel.Total{Missing: codes})))
+	}
+	return text
 }
 
 func takeaway(ctx context.Context, p reports.Page) string {
 	if p.StepKind == reports.Monthly && p.Finished > 0 {
 		return plural(ctx, "web.reports.chart.kept", p.Finished, i18n.Int("kept", p.KeptIn))
 	}
-	return i18n.T(ctx, "web.reports.chart.one", i18n.Str("in", whole(p.In.Amount)), i18n.Str("out", whole(p.Out.Amount)))
+	text := i18n.T(ctx, "web.reports.chart.one", i18n.Str("in", whole(p.In.Amount)), i18n.Str("out", whole(p.Out.Amount)))
+	if codes := mergeMissing(p.In.Missing, p.Out.Missing); len(codes) > 0 {
+		return i18n.T(ctx, "web.reports.inAll.missing", i18n.Str("total", text), i18n.Str("missing", missing(ctx, kernel.Total{Missing: codes})))
+	}
+	return text
 }
 
 // open shows a record or a step in the drawer.

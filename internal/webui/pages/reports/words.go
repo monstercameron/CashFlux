@@ -4,6 +4,7 @@ package reports
 
 import (
 	"context"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -41,7 +42,40 @@ func pair(ctx context.Context, first, second string) string {
 	return i18n.T(ctx, "web.reports.pair", i18n.Str("first", first), i18n.Str("second", second))
 }
 
-func currencies(codes []string) string { return strings.Join(codes, ", ") }
+func currencies(ctx context.Context, codes []string) string {
+	return strings.Join(codes, i18n.T(ctx, "web.reports.sep"))
+}
+
+// mergeMissing returns all unique currency codes from lists, sorted.
+func mergeMissing(lists ...[]string) []string {
+	var all []string
+	for _, list := range lists {
+		all = append(all, list...)
+	}
+	if len(all) == 0 {
+		return nil
+	}
+	slices.Sort(all)
+	return slices.Compact(all)
+}
+
+// negOrSame returns the negated amount using NegChecked.
+func negOrSame(m money.Money) money.Money {
+	if neg, err := m.NegChecked(); err == nil {
+		return neg
+	}
+	return m
+}
+
+// weekdayName returns the localized full name of a weekday using a fixed Sunday (2023-01-01) base.
+func weekdayName(day time.Weekday) string {
+	return design.DateText(time.Date(2023, time.January, 1+int(day), 0, 0, 0, 0, time.UTC), design.DayInWeek)
+}
+
+// weekdayShort returns the localized short label of a weekday for charts.
+func weekdayShort(ctx context.Context, day time.Weekday) string {
+	return i18n.T(ctx, "web.reports.weekday.short."+strconv.Itoa(int(day)))
+}
 
 // monthName leaves the year out while it is the present one.
 func monthName(month, today time.Time) string {
@@ -160,7 +194,7 @@ func missing(ctx context.Context, total kernel.Total) string {
 	if len(total.Missing) == 0 {
 		return ""
 	}
-	return i18n.Plural(ctx, "web.reports.missing", float64(len(total.Missing)), i18n.Str("currencies", currencies(total.Missing)))
+	return i18n.Plural(ctx, "web.reports.missing", float64(len(total.Missing)), i18n.Str("currencies", currencies(ctx, total.Missing)))
 }
 
 // says is a paragraph in a panel or a drawer, drawn again when its words change.

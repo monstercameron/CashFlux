@@ -82,7 +82,15 @@ func accountGroup(ctx context.Context, a investments.Account, today time.Time, w
 		out.Rows = append(out.Rows, heldRow(ctx, row, today, wide))
 	}
 	if a.Cash != nil && !a.Cash.IsZero() {
-		out.Rows = append(out.Rows, design.Row{ID: "cash-" + a.ID, Title: i18n.T(ctx, "web.investments.cash"), Total: total(*a.Cash)})
+		cashRow := design.Row{
+			ID:    "cash-" + a.ID,
+			Title: i18n.T(ctx, "web.investments.cash"),
+			Total: &kernel.Total{Amount: *a.Cash, Missing: a.CashMissing},
+		}
+		if a.CashNoValue > 0 {
+			cashRow.Note = plural(ctx, "web.investments.cash.unpriced", a.CashNoValue)
+		}
+		out.Rows = append(out.Rows, cashRow)
 	}
 	return out
 }
