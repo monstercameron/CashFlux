@@ -83,14 +83,17 @@ func (m *Toaster) Show(toast widgets.Toast) string {
 	defer m.showMu.Unlock()
 	if toast.ID != "" {
 		toast.ID = m.place(toast.ID)
-		if act := toast.OnAction; !toast.KeepOnAction {
-			toast.OnAction = func() {
-				m.gone(toast.ID) // the widget takes it away after this
-				if act != nil {
-					act()
-				}
-				rx.AfterCommit(m.app, m.restoreFocus)
+	}
+	if act := toast.OnAction; !toast.KeepOnAction {
+		id := toast.ID
+		toast.OnAction = func() {
+			if id != "" {
+				m.gone(id) // the widget takes it away after this
 			}
+			if act != nil {
+				act()
+			}
+			rx.AfterCommit(m.app, m.leaveToast)
 		}
 	}
 	stays := toast.Duration
@@ -270,7 +273,23 @@ func (m *Toaster) noteFocus(h.Event) {
 	m.left = el
 }
 
-// restoreFocus returns focus after a toast closes or Undo runs, preventing focus from dropping to body.
+// leaveToast moves focus out of a toast whose action just dismissed it, even while its exit transition
+// keeps the button momentarily mounted.
+func (m *Toaster) leaveToast() {
+	if m.region == nil {
+		return
+	}
+	body := m.region.Closest("body")
+	if !body.IsConnected() || (!focusLost(body) && !holdsFocus(m.region)) {
+		return
+	}
+	if target := m.focusTarget(body); target != nil {
+		m.left = nil
+		target.Focus()
+	}
+}
+
+// restoreFocus returns focus after a toast closes, preventing focus from dropping to body.
 func (m *Toaster) restoreFocus() {
 	if m.region == nil {
 		return

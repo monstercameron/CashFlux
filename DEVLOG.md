@@ -1,3 +1,7 @@
+## 2026-12-25 — Move focus out of dismissing Undo toast before exit transition completes
+
+Live Playwright verification showed focus still landed on `document.body` after clicking Undo because `restoreFocus()` checked `focusLost(body)` during `rx.AfterCommit` while the exiting Undo button was still mounted and focused. Updated `internal/webui/design/messages.go` to wrap `OnAction` regardless of `toast.ID` and call `leaveToast()` whenever `focusLost(body) || holdsFocus(m.region)`. Verified with native + `js/wasm` `go vet` and `go test -p 2 -count=1 ./internal/webui/design`.
+
 ## 2026-12-25 — Use design.QuietNote in Transactions table to satisfy kernelgate import rules
 
 Running `go run ./tools/kernelgate -quick -area transactions` flagged `internal/webui/pages/transactions/table.go` for importing `GoWebFrameWerks/css` directly on the new `SortUsual` note. Replaced `tableNoteStyle` with `design.QuietNote(ctx, kit.Msg("web.transactions.table.usual"))` and re-ran `kernelgate` (`format`, `imports`, `test circles`, `source rules`, `API listing`, `screens budget` all passed) plus `go test -p 2 -count=1 ./internal/webui/pages/transactions/...`.
