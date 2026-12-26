@@ -119,7 +119,7 @@ func missing(ctx context.Context, prefix string, step fixplan.Step, p fixplan.Pa
 	if lack == nil {
 		return nil
 	}
-	parts := []design.Part{design.Word("account", lack.Name), design.Word("currencies", strings.Join(lack.Currencies, ", "))}
+	parts := []design.Part{design.Word("account", lack.Name), design.Word("currencies", strings.Join(lack.Currencies, i18n.T(ctx, "web.fixplan.sep")))}
 	if !lack.From.IsZero() {
 		parts = append(parts, design.Figure("day", design.Day(ctx, lack.From, p.Today), design.Plain))
 	}

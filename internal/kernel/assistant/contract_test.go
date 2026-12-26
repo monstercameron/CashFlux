@@ -123,9 +123,10 @@ func TestContractViewer(t *testing.T) {
 		Actions: []workflow.Action{{Kind: workflow.ActionAgentRun, Prompt: "How are we?"}},
 	})
 
-	// Owner sets up a conversation with a proposal, a finding, a shift, a due helper, and an enabled workflow helper.
+	// Owner sets up a conversation with a proposal, an unanswered question, a finding, a shift, a due helper, and an enabled workflow helper.
 	prop := h.propose(t, "q1", Detail, call("add_task", `{"title":"Check bill"}`))
 	ownerConv := must(h.Conversation(ctx, "c-q1"))(t)
+	h.put(t, "c-q1", "q2", unknownQuestion)
 	finding := h.found(t)[0]
 	shift := must(h.Insights(ctx))(t).Shifts[0]
 
@@ -196,12 +197,16 @@ func TestContractViewer(t *testing.T) {
 		t.Fatalf("viewer RunDue/AskWorkflow sent %d AI requests", len(h.service.asked)-askedBefore)
 	}
 
-	// Owner's conversation cannot be renamed, removed, or replaced by a viewer.
+	// Owner's conversation cannot be renamed, removed, replaced, allowed, or sent by a viewer.
 	_, err = h.Rename(ctx, Title{ConversationID: "c-q1", Title: "Stolen", Stamp: ownerConv.Stamp})
 	isError(t, err, kernel.ErrForbidden)
 	_, err = h.Remove(ctx, "c-q1")
 	isError(t, err, kernel.ErrForbidden)
 	_, err = h.Ask(ctx, Question{ID: "vq-rep", AnswerID: "vq-rep-a", ConversationID: "c-q1", Text: "replace", Replaces: "q1"})
+	isError(t, err, kernel.ErrForbidden)
+	_, err = h.Allow(ctx, "c-q1", Detail)
+	isError(t, err, kernel.ErrForbidden)
+	_, err = h.Send(ctx, Sending{MessageID: "q2-a", Share: Totals}, nil)
 	isError(t, err, kernel.ErrForbidden)
 
 	// EditOwn commands work for a viewer on their own conversation and own digest; Send offers no mutating tools.

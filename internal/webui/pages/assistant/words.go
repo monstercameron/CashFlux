@@ -68,7 +68,7 @@ func say(ctx context.Context, f assistant.Fact, today time.Time) design.Sentence
 		design.Word("name", f.Name), design.Word("other", f.Other), design.Word("was", f.Was),
 		design.Figure("amount", design.AmountText(f.Amount), design.Plain), design.Word("than", design.AmountText(f.Than)),
 		design.Word("day", day(f.Day)), design.Word("until", day(f.Until)), design.Word("month", monthOf(f.Day)),
-		design.Word("currencies", strings.Join(f.Currencies, ", ")),
+		design.Word("currencies", strings.Join(f.Currencies, i18n.T(ctx, "web.assistant.sep"))),
 	}
 	if plural {
 		return design.SayCount(key, f.Count, parts...)

@@ -61,7 +61,7 @@ func TestAHelperOfAnotherService(t *testing.T) {
 	if n := strings.Count(s.Text(), "It may send"); n != 1 {
 		t.Errorf("%d helpers may send something, not only the one that was allowed for this service", n)
 	}
-	s.Press("button", "Check and allow")
+	s.Press("button", "Check and allow: Look for cheaper bills")
 	s.WaitFor("what it would send", has(s, "When this runs by itself, it sends this to OpenAI each time."))
 	api.was(t)
 	s.Press("button", "Allow for OpenAI")
@@ -190,5 +190,13 @@ func TestARequestThatWasOvertaken(t *testing.T) {
 	s.WaitFor("the request", func() bool { return len(api.sendings()) == 1 })
 	if got := api.sendings()[0]; got.Stamp == "" {
 		t.Error("it was sent without what the person looked at")
+	}
+}
+
+func TestPreviewDrawerHasSingleLiveRegion(t *testing.T) {
+	s := open(t, page.Example(), "/assistant?open=year&send=year")
+	s.WaitFor("drawer content", has(s, "This holds for this conversation and OpenAI until you change it."))
+	if n := len(s.QueryAll(`[role="dialog"] [aria-live="polite"]`)); n != 1 {
+		t.Errorf("preview drawer has %d aria-live=polite regions, want 1", n)
 	}
 }

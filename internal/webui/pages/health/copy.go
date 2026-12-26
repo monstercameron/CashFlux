@@ -9,6 +9,7 @@ import "github.com/monstercameron/GoWebFrameWerks/i18n"
 var Copy = i18n.Catalog{
 	Messages: map[string]string{
 		"web.health.title":       "Health",
+		"web.health.sep":         ", ",
 		"web.health.empty.title": "See how your money is doing",
 		"web.health.empty.text":  "Add your accounts. After a whole month of records you get a score out of 100, with what it is made of.",
 		"web.health.empty.add":   "Add account",
@@ -123,6 +124,7 @@ var Copy = i18n.Catalog{
 		"web.health.left.unread":       "Could not be read",
 		"web.health.add.budget":        "Add budget",
 		"web.health.add.rate":          "Add rate",
+		"web.health.add.rate.for":      "Add rate for {part}",
 		"web.health.add.limit":         "Add limit",
 
 		"web.health.time.same": "The same as a month ago.",

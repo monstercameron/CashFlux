@@ -140,7 +140,7 @@ func TestOnlyWhatWasOffered(t *testing.T) {
 		t.Errorf("%+v", got)
 	}
 	h.Identity.Become(domain.RoleViewer)
-	h.put(t, "c", "q2", unknownQuestion)
+	h.put(t, "c2", "q2", unknownQuestion)
 	h.service.answer = says("Done!", call("add_task", `{"title":"x"}`))
 	if got := h.send(t, "q2-a", Detail); got.Proposal != nil || len(h.service.asked[1].Tools) != 0 {
 		t.Errorf("%+v", got)
@@ -451,4 +451,15 @@ func toJSON(t *testing.T, v any) string {
 		t.Fatal(err)
 	}
 	return string(raw)
+}
+
+func TestObstacleHandlesEmptyCategoryTransactionIDs(t *testing.T) {
+	h := household(t)
+	b := must(kernel.Query(t.Context(), h.Kernel, func(r kernel.Reader) (*books, error) {
+		return readBooks(r, h.Clock.Now())
+	}))(t)
+	prob, err := b.obstacle(domain.AIChange{Says: storedFact(Fact{Kind: ChangeCategory})})
+	if err != nil || prob == nil || prob.Code != ProblemGone {
+		t.Errorf("obstacle = (%+v, %v), want %s", prob, err, ProblemGone)
+	}
 }

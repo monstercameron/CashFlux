@@ -5,6 +5,7 @@ package fixplan
 import (
 	"context"
 	"strconv"
+	"strings"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
 	"github.com/monstercameron/GoWebFrameWerks/i18n"
@@ -108,17 +109,20 @@ func debts(ctx context.Context, all rx.Getter[[]fixplan.Debt], canEdit bool) h.N
 func debtRow(ctx context.Context, debt fixplan.Debt, canEdit bool) design.Row {
 	row := design.Row{ID: debt.AccountID, Title: debt.Name, Href: "/debt?open=" + escape(debt.AccountID), Total: &kernel.Total{Amount: debt.Owed}}
 	act := widgets.Action{ID: "pay", Label: kit.Msg("web.fixplan.debts.pay"), Variant: kit.Outline, Href: accounts("to", debt.AccountID) + "&open=transfer"}
+	actLabel := kit.Msg("web.fixplan.debts.pay.for", i18n.Str("account", debt.Name))
 	switch {
 	case debt.Overdrawn:
 		row.Href, row.Facts = accounts("open", debt.AccountID), []design.Fact{{Text: i18n.T(ctx, "web.fixplan.debts.overdrawn"), Tone: design.Bad}}
 	case debt.Rate == nil:
 		row.Facts = []design.Fact{{Text: i18n.T(ctx, "web.fixplan.debts.noRate"), Tone: design.Watch}}
 		act = widgets.Action{ID: "rate", Label: kit.Msg("web.fixplan.do.rate"), Variant: kit.Outline, Href: accounts("edit", debt.AccountID)}
+		actLabel = kit.Msg("web.fixplan.do.rate.for", i18n.Str("account", debt.Name))
 	default:
 		row.Facts = []design.Fact{{Text: i18n.T(ctx, "web.fixplan.debts.rate", i18n.Str("rate", design.RateText(*debt.Rate)))}}
 	}
 	if canEdit {
 		row.Actions = []widgets.Action{act}
+		row.ActionLabels = []kit.Text{actLabel}
 	}
 	return row
 }
@@ -144,7 +148,7 @@ func savings(ctx context.Context, s rx.Getter[fixplan.Savings], kind fixplan.Ste
 			parts = append(parts, kit.Meter(ctx, kit.MeterOpts{
 				Label:  kit.Msg("web.fixplan.saved"),
 				Value:  rx.Const(float64(now.Percent)), // float: the length of a bar
-				Format: func(float64) string { return strconv.Itoa(now.Percent) + "%" },
+				Format: func(float64) string { return design.Percent(now.Percent * 100) },
 				// Without ranges Meter still writes one under the bar, so this takes its place.
 				MidLabel: kit.Lit(have(ctx, now)),
 			}))
@@ -158,6 +162,12 @@ func savings(ctx context.Context, s rx.Getter[fixplan.Savings], kind fixplan.Ste
 
 // have is what there is of a target.
 func have(ctx context.Context, s fixplan.Savings) string {
+	if len(s.Cash.Missing) > 0 {
+		return i18n.T(ctx, "web.fixplan.have.missing",
+			i18n.Str("cash", design.AmountText(s.Cash.Amount)),
+			i18n.Str("target", design.AmountText(newest(s.Target))),
+			i18n.Str("currencies", strings.Join(s.Cash.Missing, i18n.T(ctx, "web.fixplan.sep"))))
+	}
 	return i18n.T(ctx, "web.fixplan.have", i18n.Str("cash", design.AmountText(s.Cash.Amount)), i18n.Str("target", design.AmountText(newest(s.Target))))
 }
 

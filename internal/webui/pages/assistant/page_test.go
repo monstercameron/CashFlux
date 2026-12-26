@@ -427,7 +427,7 @@ func TestInsights(t *testing.T) {
 	s := open(t, page.Example(), "/assistant?view=insights")
 	s.WaitFor("the month", has(s, "You have spent $2,310.47 this month, $140.12 more than by Nov 22. Eating out rose most. That leaves out amounts in CHF"))
 	s.WaitFor("the habit", has(s, "You spend $31.50 more a day on weekends."))
-	if link := s.Find("link", "Mark as paid"); link != nil {
+	if link := s.Find("link", "Mark as paid: Rent, $1,845, was due Dec 1 and has not come out of any account."); link != nil {
 		if href, _ := link.Attr("href"); href != "/recurring?pay=rent" {
 			t.Errorf("paying goes to %q", href)
 		}
@@ -684,11 +684,16 @@ func TestPromises(t *testing.T) {
 func TestWhatAHelperSent(t *testing.T) {
 	s := open(t, page.Example(), "/assistant?view=automations")
 	s.WaitFor("when it ran", has(s, "It last ran Dec 1, 9:00 AM."))
-	if href, _ := s.Find("link", "See what it sent").Attr("href"); href != "/assistant?open=year&why=year-2" {
+	if href, _ := s.Find("link", "See what it sent: Look back at the month").Attr("href"); href != "/assistant?open=year&why=year-2" {
 		t.Errorf("it leads to %q", href)
 	}
 	s = open(t, page.Example(), "/assistant?open=year&why=year-2")
 	s.WaitFor("what was sent", has(s, "What was sent"))
+}
+
+func TestViewerRenameDrawerShowsGone(t *testing.T) {
+	s := open(t, &watched{API: page.Example(), talk: func(c *assistant.Conversation) { c.CanEdit = false }}, "/assistant?open=food&edit=food")
+	s.WaitFor("gone notice", has(s, "This no longer exists"))
 }
 
 // An answer from an AI service never loads external pictures or runs scripts, while links inside the app keep working (#829).

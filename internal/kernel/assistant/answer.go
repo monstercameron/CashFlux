@@ -84,7 +84,7 @@ func (b *books) answer(q asks, from heard) (answer, error) {
 		return b.sayAccounts(q)
 	case onAfford:
 		if from.afforded != nil {
-			return sayAfford(q, *from.afforded), nil
+			return sayAfford(q, *from.afforded)
 		}
 	}
 	if len(q.words) > 0 || q.timed {
@@ -386,7 +386,7 @@ func (b *books) sayAccounts(q asks) (answer, error) {
 	return out, nil
 }
 
-func sayAfford(q asks, a Afforded) answer {
+func sayAfford(q asks, a Afforded) (answer, error) {
 	day := q.month
 	out := answer{}
 	switch a.State {
@@ -403,24 +403,26 @@ func sayAfford(q asks, a Afforded) answer {
 	case AffordUnclear:
 		out.says = []Fact{{Kind: SayNoPace, Day: a.Ready}}
 	case AffordTooFar:
-		return cannot(Totals)
+		return cannot(Totals), nil
 	default:
-		return cannot(Nothing)
+		return cannot(Nothing), nil
 	}
 	if len(a.Missing) > 0 {
 		out.says = append(out.says, Fact{Kind: SayMissing, Currencies: a.Missing})
 	}
 	total := kernel.Total{Amount: a.Left, Missing: a.Missing}
 	if out.says[0].Kind == SayNotAfford {
-		if short, err := a.Short.NegChecked(); err == nil {
-			total.Amount = short
+		short, err := a.Short.NegChecked()
+		if err != nil {
+			return answer{}, err
 		}
+		total.Amount = short
 	}
 	if out.says[0].Kind != SayNoPace {
 		out.figure(FigureAfter, "", total, OfPlanning, "", lookback.Period{To: a.Until})
 		out.figures[0].Says.Amount = q.price
 	}
-	return out
+	return out, nil
 }
 
 // subscriptions lists the payments that are for a subscription, as Bills does.

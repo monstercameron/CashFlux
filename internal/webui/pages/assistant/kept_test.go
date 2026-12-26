@@ -83,7 +83,7 @@ func TestKeptAnswersConversation(t *testing.T) {
 	if strings.Contains(s.Text(), "How I got this") {
 		t.Error("kept answers should not offer How I got this")
 	}
-	if s.Find("button", "Copy") == nil {
+	if s.Find("button", "Copy answer 1") == nil {
 		t.Error("kept answers should still offer Copy")
 	}
 	s.Press("button", "More")

@@ -123,6 +123,9 @@ func where(ctx context.Context, step fixplan.Step, p fixplan.Page) []design.Sent
 		return []design.Sentence{design.Say("web.fixplan.debts.none")}
 	}
 	first := step.Debts[0]
+	if first.Overdrawn {
+		return []design.Sentence{design.Say("web.fixplan.answer.overdrawn", design.Word("account", first.Name), design.Figure("amount", design.AmountText(first.Owed), design.Bad))}
+	}
 	return []design.Sentence{design.Say("web.fixplan.where.debt", figure("amount", first.Owed), design.Word("account", first.Name))}
 }
 

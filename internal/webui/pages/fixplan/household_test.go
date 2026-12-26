@@ -122,7 +122,7 @@ func TestAnswerQuestions(t *testing.T) {
 	s.WaitFor("the first debt", has(s, "Pay off Rewards Credit Card first."))
 	s.WaitFor("its place on the path", func() bool { return here(s) == "Pay off expensive debt" })
 	s.WaitFor("why one debt is unsure", has(s, "nobody can say whether a debt is expensive"))
-	link(t, s, "Add rate", "/accounts?edit=acct-familyloan")
+	link(t, s, "Add rate for Loan from Priya's parents", "/accounts?edit=acct-familyloan")
 	if has(s, "Loan from Priya's parents has no interest rate")() {
 		t.Error("the page asks twice for one interest rate")
 	}

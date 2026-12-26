@@ -1,3 +1,11 @@
+## 2026-12-26 — Fix Health, Fix plan, and Assistant ownership guards, FX/money safety, and full EN+ES parity
+
+Completed the Wave 3B audit and fix pass across `internal/kernel/{health,assistant}`, `internal/i18n`, and `internal/webui/pages/{health,fixplan,assistant}`:
+- **Health:** Merged `Cards.Missing` into `Bill` `Owes` shocks, replaced raw `int64` arithmetic with checked `money` helpers, added WCAG 2.5.3 `ActionLabels` on `NoRate` rows, and localized list joins (`web.health.sep`).
+- **Fix plan:** Added EN/ES translations for `fixplan.problem.{step,answer,plan}`, surfaced `Cash.Missing` in `have()`, handled `first.Overdrawn` in `where()`, replaced hardcoded `"%"` with `design.Percent`, and added `ActionLabels` + `web.fixplan.sep`.
+- **Assistant:** Enforced `s.owns(c)` on `Allow` and `Send`, replaced `-minor` with `NegChecked()`, stopped swallowing `sayAfford` errors, merged past-month missing FX in `insights.go`, guarded empty `TransactionIDs` in `obstacle()`, removed duplicate `aria-live="polite"` in `send.go`, added `!CanEdit` guard on `?edit=`, URL-escaped conversation links, added WCAG 2.5.3 `ActionLabels`/`AriaLabel`, and added missing Spanish keys (`web.assistant.answer.checking` + 12 `assistant.promise.*`) so `TestLanguagesSayEverything` and `TestLanguagesSayWhatTheKernelSays` both pass.
+- Verified with native + `js/wasm` `go vet`, `go test -p 2 -count=1` on all 6 packages + `language` + `TestLanguagesSay`, and 6/6 static gates of `kernelgate -quick -area health,fixplan,assistant`.
+
 ## 2026-12-26 — Fix Reports, Net worth, and Investments FX propagation, viewer isolation, and UI/WCAG/i18n defects
 
 Completed the Wave 3A audit and fix pass across `internal/kernel/{reports,networth,investments}` and `internal/webui/pages/{reports,networth,investments}`:

@@ -25,7 +25,7 @@ func opening(ctx context.Context, p health.Page, loaded bool) *design.Opening {
 	if !loaded || p.Empty {
 		return nil
 	}
-	return &design.Opening{Answer: answer(ctx, p), Links: links(p)}
+	return &design.Opening{Answer: answer(ctx, p), Links: links(ctx, p)}
 }
 
 // answer is the score, and below it what it leaves out and what costs it most. What is left out comes
@@ -40,7 +40,7 @@ func answer(ctx context.Context, p health.Page) []design.Sentence {
 	out := []design.Sentence{design.Say(scoreKey(p),
 		design.Figure("score", strconv.Itoa(p.Score.Points), bandTones[p.Score.Band]))}
 	if len(p.Missing) > 0 {
-		out = append(out, design.Say("web.health.answer.partial", currencies(p.Missing)))
+		out = append(out, design.Say("web.health.answer.partial", currencies(ctx, p.Missing)))
 	}
 	if p.Score.Gap == "" {
 		return append(out, design.Say("web.health.answer.full"))
@@ -62,13 +62,13 @@ func scoreKey(p health.Page) string {
 	return key
 }
 
-func links(p health.Page) []widgets.Action {
+func links(ctx context.Context, p health.Page) []widgets.Action {
 	out := []widgets.Action{
 		{ID: "first", Label: kit.Msg("web.health.first"), Href: "/plan"},
 		{ID: "how", Label: kit.Msg("web.health.how"), Href: openAddress(openScore)},
 	}
 	if len(p.Missing) > 0 && p.CanEdit {
-		out = append(out, widgets.Action{ID: "rate", Label: kit.Msg("web.health.rate", i18n.Str("currencies", strings.Join(p.Missing, ", "))), Href: currencyRates})
+		out = append(out, widgets.Action{ID: "rate", Label: kit.Msg("web.health.rate", i18n.Str("currencies", strings.Join(p.Missing, i18n.T(ctx, "web.health.sep")))), Href: currencyRates})
 	}
 	return out
 }

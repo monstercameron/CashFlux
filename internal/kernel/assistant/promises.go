@@ -13,10 +13,15 @@ type Promise struct{ Title, Text kernel.Notice }
 // about the assistant, and not about files that are read or about buttons of other pages. Whoever changes
 // compose, clean or Send changes the words too.
 func Promises() []Promise {
-	promise := func(about string, args ...any) Promise {
-		return Promise{Title: kernel.Notice{Code: "assistant.promise." + about + ".title"}, Text: kernel.Notice{Code: "assistant.promise." + about, Args: args}}
+	promise := func(title, text string, args ...any) Promise {
+		return Promise{Title: kernel.Notice{Code: title}, Text: kernel.Notice{Code: text, Args: args}}
 	}
 	return []Promise{
-		promise("whom"), promise("when"), promise("always", sentTurns, sentMonths), promise("detail", sentPayments), promise("never", hiddenDigits), promise("typed", hiddenDigits),
+		promise("assistant.promise.whom.title", "assistant.promise.whom"),
+		promise("assistant.promise.when.title", "assistant.promise.when"),
+		promise("assistant.promise.always.title", "assistant.promise.always", sentTurns, sentMonths),
+		promise("assistant.promise.detail.title", "assistant.promise.detail", sentPayments),
+		promise("assistant.promise.never.title", "assistant.promise.never", hiddenDigits),
+		promise("assistant.promise.typed.title", "assistant.promise.typed", hiddenDigits),
 	}
 }

@@ -147,7 +147,7 @@ func TestWhatIsNotCounted(t *testing.T) {
 		"No exchange rate for CHF", "No records from Jul 1 to compare with")
 	linksTo(t, s, "Add budget", "/budgets?open=new")
 	linksTo(t, s, "Add limit", "/accounts?edit=visa")
-	linksTo(t, s, "Add rate", "/settings?view=currencies")
+	linksTo(t, s, "Add rate for Debt payments", "/settings?view=currencies")
 
 	s = open(t, changed(t, func(p *health.Page) { without(p); p.CanEdit = false; p.Missing = []string{"CHF"} }), "/health")
 	sees(t, s, "Not counted")
@@ -375,5 +375,21 @@ func TestThePartsAddUp(t *testing.T) {
 		if trial.Stops[0].Points != p.Score.Points {
 			t.Errorf("%s starts at %d and not at the score", trial.Kind, trial.Stops[0].Points)
 		}
+	}
+}
+
+func TestNoRateButtonsHaveDistinctLabels(t *testing.T) {
+	s := open(t, changed(t, func(p *health.Page) {
+		p.NotCounted = []health.NotCounted{
+			{Kind: health.KeptFactor, Reason: health.NoRate, Missing: []string{"CHF"}},
+			{Kind: health.ReserveFactor, Reason: health.NoRate, Missing: []string{"JPY"}},
+		}
+	}), "/health")
+	sees(t, s, "Not counted")
+	if href, _ := s.Find("link", "Add rate for Money you keep").Attr("href"); href != "/settings?view=currencies" {
+		t.Errorf("first Add rate href = %q", href)
+	}
+	if href, _ := s.Find("link", "Add rate for Cash to fall back on").Attr("href"); href != "/settings?view=currencies" {
+		t.Errorf("second Add rate href = %q", href)
 	}
 }

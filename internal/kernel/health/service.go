@@ -36,7 +36,9 @@ func (s service) Page(ctx context.Context) (Page, error) {
 			return page, nil
 		}
 		h.judge(&page)
-		h.explain(&page)
+		if err := h.explain(&page); err != nil {
+			return page, err
+		}
 		if page.Kept != nil {
 			if err := h.lookBack(page.Kept); err != nil {
 				return page, err

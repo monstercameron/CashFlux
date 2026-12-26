@@ -3,6 +3,8 @@
 package health
 
 import (
+	"slices"
+
 	"github.com/monstercameron/CashFlux/internal/healthscore"
 	"github.com/monstercameron/CashFlux/internal/money"
 	"github.com/monstercameron/CashFlux/internal/resilience"
@@ -35,9 +37,18 @@ func (h *household) shocks() ([]Shock, Basis) {
 	var out []Shock
 	add := func(shock Shock, err error) {
 		if err == nil && len(shock.Sizes) > 0 {
-			shock.Missing = h.now.Reserve.Missing // has those of an average month too
-			if shock.Kind == Rates {
+			switch shock.Kind {
+			case Rates:
 				shock.Missing = h.now.Cards.Missing
+			case Bill:
+				shock.Missing = h.now.Reserve.Missing // has those of an average month too
+				if slices.ContainsFunc(shock.Sizes, func(o Outcome) bool { return o.Case == Owes }) && len(h.now.Cards.Missing) > 0 {
+					merged := slices.Concat(shock.Missing, h.now.Cards.Missing)
+					slices.Sort(merged)
+					shock.Missing = slices.Compact(merged)
+				}
+			default:
+				shock.Missing = h.now.Reserve.Missing // has those of an average month too
 			}
 			out = append(out, shock)
 		}

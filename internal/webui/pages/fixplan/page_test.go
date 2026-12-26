@@ -73,7 +73,7 @@ func TestNameTheFirstDebt(t *testing.T) {
 	}
 	s.Press("button", "Show 2 more")
 	s.WaitFor("the last debt", has(s, "Money from an aunt"))
-	link(t, s, "Add rate", "/accounts?edit=family")
+	link(t, s, "Add rate for Money from an aunt", "/accounts?edit=family")
 	if strings.Contains(s.Text(), "web.fixplan") {
 		t.Error("a message has no wording")
 	}
@@ -199,4 +199,26 @@ func TestRefusedAnswer(t *testing.T) {
 	if dialogs(s) != 1 {
 		t.Error("the drawer closed although nothing was saved")
 	}
+}
+
+func TestHaveShowsMissingAndWhereShowsOverdrawn(t *testing.T) {
+	usd := func(cents int64) money.Money { return money.New(cents, "USD") }
+	target, short := usd(1000_00), usd(600_00)
+	s := open(t, with(func(p *fixplan.Page) {
+		p.Steps[3] = fixplan.Step{
+			Kind: fixplan.Reserve, Number: 4, State: fixplan.ToDo,
+			Savings: &fixplan.Savings{
+				Cash:    kernel.Total{Amount: usd(400_00), Missing: []string{"EUR"}},
+				Target:  &target,
+				Short:   &short,
+				Percent: 40,
+			},
+		}
+	}), "/plan?open=reserve")
+	s.WaitFor("missing currency in have()", has(s, "$400 of $1,000 (without EUR)"))
+	s = open(t, only(fixplan.Step{
+		Kind: fixplan.ExpensiveDebt, State: fixplan.ToDo,
+		Debts: []fixplan.Debt{{AccountID: "chk", Name: "Checking", Owed: usd(86_00), Overdrawn: true}},
+	}), "/plan?open=debt")
+	s.WaitFor("overdrawn wording in drawer", has(s, "Bring Checking back above zero first. It is $86 overdrawn."))
 }

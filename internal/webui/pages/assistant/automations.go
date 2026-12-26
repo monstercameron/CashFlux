@@ -59,12 +59,16 @@ func (p *page) helper(ctx context.Context, helper assistant.Helper, v assistant.
 		row.Reading = i18n.T(ctx, "web.assistant.often."+string(helper.Often))
 	}
 	row.Note, row.Actions = lastRun(ctx, row.Note, helper.Last, v.Today)
+	if len(row.Actions) > 0 {
+		row.ActionLabels = []kit.Text{kit.Msg("web.assistant.sends.what.for", i18n.Str("helper", row.Title))}
+	}
 	if !v.CanEdit {
 		return row
 	}
 	if waits {
 		row.Actions = append([]widgets.Action{{ID: "allow", Label: kit.Msg("web.assistant.sends.check"), Variant: kit.Outline,
 			OnClick: func() { p.goTo(sendKey, helper.ID) }}}, row.Actions...)
+		row.ActionLabels = append([]kit.Text{kit.Msg("web.assistant.sends.check.for", i18n.Str("helper", row.Title))}, row.ActionLabels...)
 	}
 	row.Switch = &design.Switch{On: on, Label: row.Title, Set: func(want bool) {
 		if want {

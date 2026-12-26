@@ -6,6 +6,7 @@ import (
 	"context"
 	"strings"
 
+	"github.com/monstercameron/GoWebFrameWerks/i18n"
 	"github.com/monstercameron/GoWebFrameWerks/rx"
 
 	"github.com/monstercameron/GoWebFrameWidgets/kit"
@@ -74,7 +75,7 @@ func attention(service assistant.Service) []design.Attention {
 }
 
 func findingsAnswer(ctx context.Context, start assistant.Page) ([]design.Sentence, []widgets.Action) {
-	currencies := strings.Join(start.Unchecked, ", ")
+	currencies := strings.Join(start.Unchecked, i18n.T(ctx, "web.assistant.sep"))
 	switch {
 	case start.Findings > 0 && start.First != nil:
 		see := kit.Msg("web.assistant.answer.see")
@@ -107,7 +108,7 @@ func monthAnswer(ctx context.Context, now assistant.Insights) []design.Sentence 
 		out = append(out, design.Say(mover, design.Word("category", m.Mover)))
 	}
 	if len(m.Spent.Missing) > 0 {
-		out = append(out, design.Say("web.assistant.month.missing", design.Word("currencies", strings.Join(m.Spent.Missing, ", "))))
+		out = append(out, design.Say("web.assistant.month.missing", design.Word("currencies", strings.Join(m.Spent.Missing, i18n.T(ctx, "web.assistant.sep")))))
 	}
 	return out
 }

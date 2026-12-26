@@ -194,6 +194,9 @@ func (s service) Send(ctx context.Context, sending Sending, words func(soFar str
 		if err != nil {
 			return err
 		}
+		if !s.owns(conversation) {
+			return s.k.Actor().Refusal()
+		}
 		if m := conversation.Messages[at]; authorOf(m) == ByService && !waits(m) {
 			message, err := b.readMessage(m)
 			there = &message

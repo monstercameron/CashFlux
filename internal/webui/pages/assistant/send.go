@@ -165,7 +165,7 @@ func promises(ctx context.Context) h.Node {
 
 // costLine says the most it can cost, or why it cannot be sent now.
 func (p *page) costLine(ctx context.Context, now rx.Getter[offer]) h.Node {
-	return h.Div(h.Aria("live", "polite"), h.IfElse(func(t *rx.Track) bool { return now(t).Problem != nil }, func(ctx context.Context) h.Node {
+	return h.Div(h.IfElse(func(t *rx.Track) bool { return now(t).Problem != nil }, func(ctx context.Context) h.Node {
 		return widgets.Callout(ctx, widgets.CalloutOpts{Tone: widgets.ToneWarning, Text: kit.Fn(func(t *rx.Track) string {
 			v := now(t)
 			if v.Problem == nil {

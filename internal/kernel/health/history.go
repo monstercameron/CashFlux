@@ -97,12 +97,25 @@ func (h *household) lookBack(kept *Kept) error {
 		if err != nil {
 			return err
 		}
-		if habit.Recent, habit.Usual = money.New(recent, h.rates.Base), money.New(usual, h.rates.Base); recent-usual >= noticed*h.rates.TwoDecimals.Whole(h.rates.Base) {
+		threshold, err := money.Mul(noticed, h.rates.TwoDecimals.Whole(h.rates.Base))
+		if err != nil {
+			return err
+		}
+		diff, err := money.Sub(recent, usual)
+		if err != nil {
+			return err
+		}
+		if habit.Recent, habit.Usual = money.New(recent, h.rates.Base), money.New(usual, h.rates.Base); diff >= threshold {
 			kept.Higher = append(kept.Higher, habit)
 		}
 	}
 	slices.SortStableFunc(kept.Higher, func(a, b Habit) int {
-		return cmp.Compare(b.Recent.Amount-b.Usual.Amount, a.Recent.Amount-a.Usual.Amount)
+		diffA, errA := money.Sub(a.Recent.Amount, a.Usual.Amount)
+		diffB, errB := money.Sub(b.Recent.Amount, b.Usual.Amount)
+		if errA != nil || errB != nil {
+			return cmp.Compare(b.Recent.Amount, a.Recent.Amount)
+		}
+		return cmp.Compare(diffB, diffA)
 	})
 	kept.Higher = kept.Higher[:min(len(kept.Higher), habits)]
 	return nil
@@ -136,8 +149,16 @@ func compare(months []int64, last int) (recent, usual int64, err error) {
 	}
 	sorted := slices.Sorted(slices.Values(months))
 	low, high := sorted[(len(sorted)-1)/2], sorted[len(sorted)/2]
-	half, err := money.MulDiv(high-low, 1, 2, money.RoundHalfAwayFromZero)
-	return recent, low + half, err
+	span, err := money.Sub(high, low)
+	if err != nil {
+		return 0, 0, err
+	}
+	half, err := money.MulDiv(span, 1, 2, money.RoundHalfAwayFromZero)
+	if err != nil {
+		return 0, 0, err
+	}
+	usual, err = money.Add(low, half)
+	return recent, usual, err
 }
 
 // rateOf returns the yearly rate of a card, unless nobody entered one that can be a rate.

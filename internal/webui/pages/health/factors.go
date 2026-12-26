@@ -65,10 +65,14 @@ func noDebts(p health.Page, kind health.FactorKind) bool {
 func notCounted(ctx context.Context, p health.Page) []design.Row {
 	rows := make([]design.Row, len(p.NotCounted))
 	for i, n := range p.NotCounted {
-		rows[i] = design.Row{ID: string(n.Kind), Title: i18n.T(ctx, titleKey(n.Kind)),
-			Detail: design.Say("web.health.left."+string(n.Reason), design.Word("day", design.Day(ctx, n.Day, p.Today)), currencies(n.Missing)).String(ctx)}
+		title := i18n.T(ctx, titleKey(n.Kind))
+		rows[i] = design.Row{ID: string(n.Kind), Title: title,
+			Detail: design.Say("web.health.left."+string(n.Reason), design.Word("day", design.Day(ctx, n.Day, p.Today)), currencies(ctx, n.Missing)).String(ctx)}
 		if p.CanEdit {
 			rows[i].Actions = completing(n)
+			if n.Reason == health.NoRate && len(rows[i].Actions) > 0 {
+				rows[i].ActionLabels = []kit.Text{kit.Msg("web.health.add.rate.for", i18n.Str("part", title))}
+			}
 		}
 	}
 	return rows

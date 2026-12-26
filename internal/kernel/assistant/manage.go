@@ -64,6 +64,9 @@ func (s service) Allow(ctx context.Context, id string, share Share) (kernel.Rece
 			return err
 		}
 		if found {
+			if !s.owns(c) {
+				return s.k.Actor().Refusal()
+			}
 			if c.Service, err = consent(s.running.showed(id, service), Share(c.Share), share, c.Service, service); err != nil {
 				return err
 			}

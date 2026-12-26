@@ -317,7 +317,10 @@ func (b *books) planBalance(d draft, w wish) (domain.AIChange, bool, error) {
 	}
 	target := money.New(minor, account.Currency)
 	if account.IsLiability() {
-		target.Amount = -minor
+		target, err = target.NegChecked()
+		if err != nil {
+			return domain.AIChange{}, false, err
+		}
 	}
 	return domain.AIChange{AccountID: account.ID, Says: storedFact(Fact{Kind: ChangeBalance, Name: account.Name, Amount: target, Than: now})},
 		!target.IsNegative() && !now.IsNegative() && target.Amount != now.Amount, nil

@@ -120,16 +120,23 @@ func bands() []BandRange {
 }
 
 // explain fills in the months and the evidence for the factors that count.
-func (h *household) explain(page *Page) {
+func (h *household) explain(page *Page) error {
 	m := h.now
 	for _, flow := range m.Typical.Flows {
-		kept := money.New(flow.Income.Amount-flow.Spending.Amount, flow.Income.Currency) // Both are zero or more.
+		kept, err := flow.Income.Sub(flow.Spending) // Both are zero or more.
+		if err != nil {
+			return err
+		}
 		page.Months = append(page.Months, Month{From: flow.From, To: flow.To, In: flow.Income, Out: flow.Spending, Kept: kept})
 	}
 	for _, factor := range page.Factors {
 		switch factor.Kind {
 		case KeptFactor:
-			page.Kept = h.kept()
+			kept, err := h.kept()
+			if err != nil {
+				return err
+			}
+			page.Kept = kept
 		case ReserveFactor:
 			page.Reserve = &Reserve{Cash: m.Cash, Month: m.Typical.Cost, Tenths: int64(m.Reserve.Value), Short: short(m.Reserve), Accounts: items(m.Funds)}
 		case PaymentsFactor:
@@ -143,13 +150,18 @@ func (h *household) explain(page *Page) {
 			page.Worth = &Worth{Day: m.Since, Before: m.Before, Now: m.Net, Way: way(m.Worth.Value), Percent: max(m.Worth.Value, -m.Worth.Value) * 10, Short: short(m.Worth)}
 		}
 	}
+	return nil
 }
 
-func (h *household) kept() *Kept {
+func (h *household) kept() (*Kept, error) {
 	month := h.now.Typical
 	out := &Kept{Case: Keeps, In: month.Income, Out: month.Spending, Left: h.now.Left, Short: short(h.now.Kept)}
 	// The payments of loans are the only thing that Cost has and Spending has not.
-	if loans := money.New(month.Cost.Amount-month.Spending.Amount, month.Cost.Currency); loans.IsPositive() {
+	loans, err := month.Cost.Sub(month.Spending)
+	if err != nil {
+		return nil, err
+	}
+	if loans.IsPositive() {
 		out.Loans = &loans
 	}
 	switch {
@@ -160,8 +172,12 @@ func (h *household) kept() *Kept {
 	default:
 		out.Percent = h.now.Kept.Value * 100
 	}
-	out.Left.Amount = max(out.Left.Amount, -out.Left.Amount) // The difference of two amounts from zero up.
-	return out
+	absLeft, err := out.Left.AbsChecked() // The difference of two amounts from zero up.
+	if err != nil {
+		return nil, err
+	}
+	out.Left = absLeft
+	return out, nil
 }
 
 func (h *household) payments() *Payments {
@@ -219,8 +235,12 @@ func known(a healthscore.Amount) int {
 
 // usedMore is above zero when a uses a larger part of its limit than b.
 func usedMore(a, b healthscore.Amount) int {
+	negB, errNeg := money.Neg(b.Amount.Amount)
+	if errNeg != nil {
+		return 0
+	}
 	first, errA := money.NewRate(a.Amount.Amount, a.Limit.Amount)
-	second, errB := money.NewRate(-b.Amount.Amount, b.Limit.Amount)
+	second, errB := money.NewRate(negB, b.Limit.Amount)
 	if errA != nil || errB != nil {
 		return 0 // A limit is above zero, so this does not happen.
 	}

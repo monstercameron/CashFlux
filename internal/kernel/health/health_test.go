@@ -426,6 +426,22 @@ func TestAmountsWithoutARateAreNamed(t *testing.T) {
 	}
 }
 
+func TestBillShockIncludesMissingCardCurrencies(t *testing.T) {
+	accounts := []domain.Account{
+		holds("checking", domain.TypeChecking, usd(500)),
+		owes("visa", domain.TypeCreditCard, 100, 18, 1000),
+		{ID: "jpy-card", Name: "JPY Card", Type: domain.TypeCreditCard, Currency: "JPY", OpeningBalance: money.New(50000, "JPY")},
+	}
+	page := household(t, accounts, months(2, 2, 1000, 800)...).page(t)
+	i := slices.IndexFunc(page.Shocks, func(s health.Shock) bool { return s.Kind == health.Bill })
+	if i < 0 {
+		t.Fatal("missing Bill shock")
+	}
+	if !slices.Contains(page.Shocks[i].Missing, "JPY") {
+		t.Errorf("Bill shock Missing = %v, want JPY included", page.Shocks[i].Missing)
+	}
+}
+
 // What goes wrong says which money it leaves out, and only where that money plays a part.
 func TestShocksNameWhatTheyLeaveOut(t *testing.T) {
 	checking := holds("checking", domain.TypeChecking, usd(100))

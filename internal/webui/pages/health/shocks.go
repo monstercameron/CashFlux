@@ -25,7 +25,7 @@ func shocks(ctx context.Context, page rx.Getter[health.Page]) h.Node {
 			o := s.Sizes[s.Standard]
 			row := design.Row{ID: string(s.Kind), Title: sizeText(ctx, s.Kind, o), Detail: outcome(ctx, "web.health.if.", o), Href: openAddress(string(s.Kind))}
 			if len(s.Missing) > 0 {
-				row.Note = without(s.Missing).String(ctx)
+				row.Note = without(ctx, s.Missing).String(ctx)
 			}
 			rows = append(rows, row)
 		}
@@ -67,7 +67,7 @@ func shock(ctx context.Context, page rx.Getter[health.Page], kind health.ShockKi
 			}
 			out := shockAnswer(ctx, s.Sizes[s.Standard])
 			if len(s.Missing) > 0 {
-				out = append(out, without(s.Missing))
+				out = append(out, without(ctx, s.Missing))
 			}
 			return out
 		},

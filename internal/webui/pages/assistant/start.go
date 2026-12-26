@@ -4,6 +4,7 @@ package assistant
 
 import (
 	"context"
+	"net/url"
 	"time"
 
 	"github.com/monstercameron/GoWebFrameWerks/h"
@@ -92,7 +93,7 @@ func talkGroup(ctx context.Context, now assistant.Page) design.Group {
 		if !line.At.IsZero() {
 			reading = design.DayAlone(ctx, line.At, now.Today)
 		}
-		out.Rows = append(out.Rows, design.Row{ID: line.ID, Title: titled(ctx, line.Title, line.Helper, line.Kept), Href: "?" + design.OpenKey + "=" + line.ID, Detail: line.Found, Reading: reading})
+		out.Rows = append(out.Rows, design.Row{ID: line.ID, Title: titled(ctx, line.Title, line.Helper, line.Kept), Href: "?" + design.OpenKey + "=" + url.QueryEscape(line.ID), Detail: line.Found, Reading: reading})
 	}
 	return out
 }

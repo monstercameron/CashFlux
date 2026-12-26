@@ -49,13 +49,13 @@ func whole(m money.Money) string {
 	return design.AmountText(m)
 }
 
-func currencies(codes []string) design.Part {
-	return design.Word("currencies", strings.Join(codes, ", "))
+func currencies(ctx context.Context, codes []string) design.Part {
+	return design.Word("currencies", strings.Join(codes, i18n.T(ctx, "web.health.sep")))
 }
 
 // without names the currencies that a figure leaves out.
-func without(codes []string) design.Sentence {
-	return design.Say("web.health.part.missing", currencies(codes))
+func without(ctx context.Context, codes []string) design.Sentence {
+	return design.Say("web.health.part.missing", currencies(ctx, codes))
 }
 
 func plural(ctx context.Context, key string, count int, args ...i18n.Arg) string {

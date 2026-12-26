@@ -144,6 +144,9 @@ func (b *books) obstacle(c domain.AIChange) (*kernel.Problem, error) {
 	says := readFact(c.Says)
 	switch says.Kind {
 	case ChangeCategory:
+		if len(c.TransactionIDs) == 0 {
+			return problemOf(ProblemGone), nil
+		}
 		if t, ok := b.transaction(c.TransactionIDs[0]); ok && t.CategoryID == c.CategoryID {
 			return problemOf(ProblemDone), nil
 		}

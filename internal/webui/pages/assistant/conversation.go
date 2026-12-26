@@ -77,7 +77,7 @@ func (p *page) keptTranscript(ctx context.Context) h.Node {
 			return h.ForSlice(func(t *rx.Track) []assistant.Message {
 				now, _ := p.talk.Get(t)
 				return now.Messages
-			}, func(m assistant.Message) string { return m.ID }, nil, func(ctx context.Context, msg rx.Read[assistant.Message], _ rx.Read[int]) h.Node {
+			}, func(m assistant.Message) string { return m.ID }, nil, func(ctx context.Context, msg rx.Read[assistant.Message], idx rx.Read[int]) h.Node {
 				m := msg.Get(rx.Untracked())
 				return design.Panel(ctx, widgets.PanelOpts{Body: func(ctx context.Context) h.Node {
 					note := i18n.T(ctx, "web.assistant.by.kept")
@@ -86,13 +86,20 @@ func (p *page) keptTranscript(ctx context.Context) h.Node {
 					}
 					return h.Div(ds.ColTight,
 						stopgap.Markdown(ctx, stopgap.MarkdownOpts{Heading: 3, Text: func(t *rx.Track) string { return msg.Get(t).Text }}),
-						h.Div(ds.RowWrap, h.Span(ds.Muted, h.T(note)), button(ctx, "copy-"+m.ID, kit.Msg("web.assistant.copy"), kit.Ghost, func() {
-							toasts := design.Use(ctx).Toasts
-							ds.Copy(p.plain(ctx, msg.Get(rx.Untracked())), func(ok bool) {
-								if ok {
-									toasts.Show(widgets.Toast{ID: "copied", Text: kit.Msg("web.assistant.copied")})
-								}
-							})
+						h.Div(ds.RowWrap, h.Span(ds.Muted, h.T(note)), design.Button(ctx, kit.ButtonOpts{
+							Common: kit.Common{ID: "copy-" + m.ID, AriaLabel: kit.Fn(func(t *rx.Track) string {
+								return i18n.T(ctx, "web.assistant.copy.for", i18n.Int("number", idx.Get(t)+1))
+							})},
+							Label:   kit.Msg("web.assistant.copy"),
+							Variant: kit.Ghost,
+							OnClick: func() {
+								toasts := design.Use(ctx).Toasts
+								ds.Copy(p.plain(ctx, msg.Get(rx.Untracked())), func(ok bool) {
+									if ok {
+										toasts.Show(widgets.Toast{ID: "copied", Text: kit.Msg("web.assistant.copied")})
+									}
+								})
+							},
 						})),
 					)
 				}})

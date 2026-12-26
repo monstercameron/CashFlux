@@ -75,7 +75,7 @@ func loadFound[T any](ctx context.Context, data *design.Data[found[T]], close fu
 // rename is the form for the title of the open conversation.
 func (p *page) rename(ctx context.Context) h.Node {
 	now := p.talk.Peek()
-	if now.gone || now.ID == "" {
+	if now.gone || now.ID == "" || !now.CanEdit {
 		return design.Gone(ctx, p.closePanel)
 	}
 	return design.Editor(ctx, design.EditorOpts[assistant.Title]{

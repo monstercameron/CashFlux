@@ -184,10 +184,14 @@ func (b *books) shifts() ([]Shift, error) {
 		if dateutil.MonthStart(first).After(earlier.From) || first.Day() > 1 && dateutil.MonthStart(first).Equal(earlier.From) {
 			continue // the household did not write down all of that month
 		}
-		if past[earlier.From], _, err = b.perRoot(earlier); err != nil {
+		var pastMissing []string
+		if past[earlier.From], pastMissing, err = b.perRoot(earlier); err != nil {
 			return nil, err
 		}
+		missing = append(missing, pastMissing...)
 	}
+	slices.Sort(missing)
+	missing = slices.Compact(missing)
 	if len(past) < usualMonths {
 		return nil, nil
 	}

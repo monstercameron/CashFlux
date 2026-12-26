@@ -21,8 +21,9 @@
 // data: it can never raise Share, approve a change or choose an address.
 //
 // Household. Every member can read every conversation. Every member may ask, also one who only
-// looks. Who started a conversation may rename and remove it, and so may members with
-// kernel.EditRecords, which every other command needs unless it says otherwise.
+// looks. Who started a conversation may rename, remove, allow sharing on, and send AI requests in
+// it, and so may members with kernel.EditRecords, which every other command needs unless it says
+// otherwise.
 //
 // Commands fail with kernel.ErrNotFound when what they name is gone. Sending one that has an ID
 // again changes nothing. Days are midnight UTC and included, months are calendar months, and "today"
