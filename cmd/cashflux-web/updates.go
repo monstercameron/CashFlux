@@ -48,15 +48,24 @@ func newStart(status func() settings.SavingStatus, lacks func() bool) *update.St
 	})
 }
 
-// ask calls a function of index.html and waits for its answer. One that breaks has the answer no.
+// ask calls a function of index.html and waits for its answer. A missing function (for example
+// under fw dev, which serves its own host shell) or one that breaks has the answer no.
 func ask(name string, args ...any) bool {
+	fn := js.Global().Get(name)
+	if fn.Type() != js.TypeFunction {
+		return false
+	}
+	res := fn.Invoke(args...)
+	if !res.Truthy() || res.Get("then").Type() != js.TypeFunction {
+		return res.Equal(js.ValueOf(true))
+	}
 	answers := make(chan bool, 1)
 	done := js.FuncOf(func(_ js.Value, got []js.Value) any {
 		answers <- len(got) > 0 && got[0].Equal(js.ValueOf(true))
 		return nil
 	})
 	defer done.Release()
-	js.Global().Call(name, args...).Call("then", done, done)
+	res.Call("then", done, done)
 	return <-answers
 }
 

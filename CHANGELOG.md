@@ -6,6 +6,9 @@ and every commit updates this file under `Unreleased`.
 
 ## [Unreleased]
 
+### Fixed
+- Guarded `cmd/cashflux-web/updates.go` `ask()` against missing host-page JS globals (`hasStarted`/`canAsk`) so `fw dev` no longer crashes the WASM runtime on startup (`cmd/cashflux-web/updates.go`).
+
 ### Removed
 - Removed legacy `GoWebComponents/v8` and `GoGRPCBridge` dependencies (along with `gorilla/websocket`, `fxamacker/cbor/v2`, and `x448/float16`) and everything depending on them: the legacy v1 UI (`main.go`, `cmd/cashflux-admin`, `cmd/cashflux-portal`, `internal/{app,screens,ui,uistate,accountpicker,widgetrender}`, `.deferred/L29`) and the legacy `/grpc` WebSocket tunnel (`cmd/cashflux-services`, `cmd/cashflux-loadgen`, `internal/{syncbridge,loadgen}`, `pkg/embed`, `internal/server/grpcbridge.go`). Real-server tests in `internal/server`, `internal/serverlink`, `internal/adminclient`, and `internal/websync` now run purely over `GoWebFrameWire`.
 
