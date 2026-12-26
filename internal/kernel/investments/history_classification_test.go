@@ -126,3 +126,37 @@ func TestInvestmentReturnCategoryClassificationAndBalance(t *testing.T) {
 		})
 	}
 }
+
+func TestMarketReturnCategoryMatchesWholeWordsOnly(t *testing.T) {
+	f, api := empty(t)
+	kerneltest.Seed(t, f, kernel.Accounts,
+		account("k401", domain.TypeRetirement, usd(1000000), on(2025, 1, 1)),
+	)
+	kerneltest.Seed(t, f, kernel.Categories,
+		domain.Category{ID: "cat-hobbies", Name: "Hobbies & interests", Kind: domain.KindExpense},
+		domain.Category{ID: "cat-pin", Name: "Pinterest shop", Kind: domain.KindIncome},
+		domain.Category{ID: "cat-real-int", Name: "Interest", Kind: domain.KindIncome},
+	)
+	hobby := entry("t-hobby", "k401", on(2026, time.February, 10), usd(-15000))
+	hobby.CategoryID = "cat-hobbies"
+	pin := entry("t-pin", "k401", on(2026, time.February, 12), usd(40000))
+	pin.CategoryID = "cat-pin"
+	realInt := entry("t-int", "k401", on(2026, time.February, 15), usd(25000))
+	realInt.CategoryID = "cat-real-int"
+	kerneltest.Seed(t, f, kernel.Transactions, hobby, pin, realInt)
+
+	p := page(t, api, investments.View{Months: 12})
+	if p.Result == nil {
+		t.Fatalf("expected result")
+	}
+	r := p.Result
+	if r.Out != usd(15000) {
+		t.Errorf("Hobbies & interests expense should be Out=$150, got %v", r.Out)
+	}
+	if r.In != usd(40000) {
+		t.Errorf("Pinterest shop income should be In=$400, got %v", r.In)
+	}
+	if r.Earned != usd(25000) {
+		t.Errorf("Interest should be Earned=$250, got %v", r.Earned)
+	}
+}

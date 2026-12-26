@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
@@ -149,22 +150,40 @@ func (b *books) isInvestmentReturnCategory(id string) bool {
 }
 
 func isMarketReturnCategory(name string) bool {
-	lower := strings.ToLower(strings.TrimSpace(name))
-	if lower == "" {
+	tokens := tokenizeCategoryWords(name)
+	if len(tokens) == 0 {
 		return false
 	}
 	for _, needle := range []string{
-		"investing gain", "investing loss",
-		"investment gain", "investment loss",
-		"capital gain", "capital loss",
-		"market gain", "market loss",
+		"investing gain", "investing gains", "investing loss", "investing losses",
+		"investment gain", "investment gains", "investment loss", "investment losses",
+		"capital gain", "capital gains", "capital loss", "capital losses",
+		"market gain", "market gains", "market loss", "market losses",
 		"unrealized", "realized",
-		"trading gain", "trading loss",
-		"interest", "dividend",
+		"trading gain", "trading gains", "trading loss", "trading losses",
+		"interest", "dividend", "dividends",
 		"ganancias de inversión", "pérdidas de inversión",
 		"intereses", "dividendos",
 	} {
-		if strings.Contains(lower, needle) {
+		if containsWordPhrase(tokens, tokenizeCategoryWords(needle)) {
+			return true
+		}
+	}
+	return false
+}
+
+func tokenizeCategoryWords(s string) []string {
+	return strings.FieldsFunc(strings.ToLower(strings.TrimSpace(s)), func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	})
+}
+
+func containsWordPhrase(tokens, phrase []string) bool {
+	if len(phrase) == 0 || len(phrase) > len(tokens) {
+		return false
+	}
+	for i := 0; i <= len(tokens)-len(phrase); i++ {
+		if slices.Equal(tokens[i:i+len(phrase)], phrase) {
 			return true
 		}
 	}

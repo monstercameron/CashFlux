@@ -125,7 +125,7 @@ var nowCopy = map[string]string{
 	"web.planning.ahead.price":           "Type a price, and your cash with and without it appears here.",
 	"web.planning.ahead.later":           "The coming 60 days are drawn for a purchase now.",
 	"web.planning.ahead.purchase":        "What you buy",
-	"web.planning.cash.with":             "With everyday spending",
+	"web.planning.cash.with":             "with everyday spending",
 	"web.planning.ahead.counts":          "Only the bills and income you entered count here. Everyday spending comes on top.",
 	"web.planning.buy.fits":              "Yes, at your usual pace. In {month} you would have about {amount} left to spend.",
 	"web.planning.buy.short":             "Not now. You are {amount} short.",

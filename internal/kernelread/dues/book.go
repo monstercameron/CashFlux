@@ -309,7 +309,7 @@ func (b Book) Between(from, to time.Time) ([]Due, error) {
 			payments = append(payments, item.MovedOut(from, to)...)
 		}
 		for _, p := range payments {
-			if p.Scheduled.Before(item.NextDue) && (!p.Day.Before(b.Today) || item.NextDue.After(b.Today)) {
+			if shouldSkipUnconfirmed(item, p, b.Today) {
 				state, err := b.state(bills.Bill{}, item, p)
 				if err != nil {
 					return nil, err
@@ -480,6 +480,22 @@ func (b Book) Incomes(to time.Time) ([]Due, error) {
 	}
 	byDay(out)
 	return out, nil
+}
+
+// shouldSkipUnconfirmed keeps newly added bills from inventing missed months before they existed,
+// and keeps future-dated legacy bills out of earlier calendar months while preserving the current
+// month's unconfirmed rows for legacy items without CreatedAt.
+func shouldSkipUnconfirmed(item domain.Recurring, p domain.Payment, today time.Time) bool {
+	if !p.Scheduled.Before(item.NextDue) {
+		return false
+	}
+	if !p.Day.Before(today) {
+		return true
+	}
+	if !item.CreatedAt.IsZero() && p.Scheduled.Before(dateutil.CalendarDayUTC(item.CreatedAt)) {
+		return true
+	}
+	return item.NextDue.After(today) && p.Day.Before(dateutil.MonthStart(today))
 }
 
 // entered lists the transactions that are entered for a day after today, up to a day.

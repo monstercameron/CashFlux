@@ -252,20 +252,17 @@ func sized(minor int64, code string) *money.Money {
 	return &out
 }
 
-// Categories returns the categories offered for a direction, including spending categories for an
-// incoming refund linked to a purchase.
+// Categories returns the categories offered for a direction. Incoming money also includes spending
+// categories so a person can record a shop refund or reimbursement directly.
 func (f Form) Categories(comesIn bool) []Choice {
-	if comesIn && f.IsRefund {
-		return append(slices.Clone(f.Income), f.Spending...)
-	}
 	if comesIn {
-		return f.Income
+		return append(slices.Clone(f.Income), f.Spending...)
 	}
 	return f.Spending
 }
 
 // SetDirection changes the direction of a draft and clears its category when it no longer fits
-// that direction, keeping an expense category on an incoming refund linked to a purchase.
+// that direction, keeping a spending category when toggling to incoming money for a refund.
 func (f Form) SetDirection(d *Draft, comesIn bool) {
 	d.ComesIn = comesIn
 	if d.CategoryID != "" && !slices.ContainsFunc(f.Categories(comesIn), func(c Choice) bool { return c.ID == d.CategoryID }) {

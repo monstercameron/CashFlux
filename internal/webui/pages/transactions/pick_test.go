@@ -12,7 +12,7 @@ func TestAddUnderACategoryThatIsTyped(t *testing.T) {
 		{name: "one fits", typed: "Clo", shows: "Clothes", saved: "clothes"},
 		{name: "none fits", typed: "Vacation", shows: "Vacation", says: "Nothing here is called “Vacation”"},
 		{name: "several fit", typed: "o", shows: "o", says: "Several fit “o”"},
-		{name: "nothing is typed", shows: ""},
+		{name: "nothing is typed", shows: "", says: "This field is required."},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := examples()
@@ -26,11 +26,12 @@ func TestAddUnderACategoryThatIsTyped(t *testing.T) {
 			s.Fill("Category", c.typed)
 			s.User.Tab()
 			s.WaitFor("the field", func() bool { return s.Field("Category").Value() == c.shows })
-			if c.says != "" {
+			if c.says != "" && c.typed != "" {
 				s.WaitFor("the reason", has(s, c.says))
 			}
 			press(t, s, "Add transaction")
 			if c.says != "" {
+				s.WaitFor("the reason", has(s, c.says))
 				s.Flush()
 				if len(told(f, &f.drafts)) > 0 {
 					t.Fatal("it was saved")

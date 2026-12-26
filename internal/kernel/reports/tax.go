@@ -15,6 +15,7 @@ import (
 	"github.com/monstercameron/CashFlux/internal/dateutil"
 	"github.com/monstercameron/CashFlux/internal/domain"
 	"github.com/monstercameron/CashFlux/internal/esttax"
+	"github.com/monstercameron/CashFlux/internal/holdings"
 	"github.com/monstercameron/CashFlux/internal/kernel"
 	"github.com/monstercameron/CashFlux/internal/lookback"
 	"github.com/monstercameron/CashFlux/internal/money"
@@ -240,15 +241,25 @@ func (f *facts) sales(days lookback.Period) (*Sales, error) {
 			out.LeftOut = append(out.LeftOut, LeftOut{ID: sale.ID, Name: sale.Name, Day: sale.Day, Why: CurrencyUnclear})
 			continue
 		}
-		if !one.Long.IsZero() {
+		hasLongLot, hasShortLot, hasUndatedLot := false, false, false
+		for _, lot := range one.Used {
+			if lot.Date.IsZero() {
+				hasShortLot, hasUndatedLot = true, true
+			} else if holdings.HeldLong(lot.Date, one.Date) {
+				hasLongLot = true
+			} else {
+				hasShortLot = true
+			}
+		}
+		long := !one.Long.IsZero() || hasLongLot
+		short := !one.Short.IsZero() || hasShortLot || !long
+		if long {
 			sale.Gain = one.Long
 			out.Long = append(out.Long, sale)
 		}
-		if !one.Short.IsZero() || one.Long.IsZero() {
+		if short {
 			sale.Gain = one.Short
-			sale.Undated = one.UndatedGainMinor != 0 || slices.ContainsFunc(one.Used, func(lot domain.SoldLot) bool {
-				return lot.Date.IsZero()
-			})
+			sale.Undated = one.UndatedGainMinor != 0 || hasUndatedLot
 			out.Short = append(out.Short, sale)
 		}
 	}

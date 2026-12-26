@@ -156,6 +156,9 @@ type Plan struct {
 	// MixName is the name of a mix of the household's own; empty for a built-in one.
 	MixName string
 	Keep    *money.Money
+	// UnlinkedGoals is what goals claim to hold without being linked to an account yet (saving.Loose).
+	// Nil when zero.
+	UnlinkedGoals *money.Money
 }
 
 // Trial is what amounts for one place would do to a plan.

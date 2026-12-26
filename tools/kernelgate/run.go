@@ -301,7 +301,7 @@ func changedPackages(packages []string) ([]string, error) {
 var sourceTests = map[string]string{
 	"./internal/ai":                "TestNobodyElseKnowsTheAddress",
 	"./internal/atrest":            "TestNoRawSensitiveStorageWrites",
-	"./internal/i18n":              "TestEveryReasonAgainstAnUndoHasWording|TestKernelCodesHaveWording|TestCodesOfPlanningAreasHaveWording|TestScreensKeyCoverage",
+	"./internal/i18n":              "TestEveryReasonAgainstAnUndoHasWording|TestKernelCodesHaveWording|TestCodesOfPlanningAreasHaveWording",
 	"./internal/kernel/apphost":    "TestOnlyWholeHouseholdsKeepReactionsOut",
 	"./internal/kernelread/dues":   "TestOnlyTheListReadsStoredItems",
 	"./internal/mainmoney":         "TestEveryAmountIsConvertedOrLeftOnPurpose",

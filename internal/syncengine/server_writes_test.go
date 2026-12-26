@@ -40,13 +40,9 @@ func TestServerWriteCallSitesAreAudited(t *testing.T) {
 	}
 
 	want := map[string]bool{
-		// Worker and serverlink binary-framing proxies (do not initiate writes themselves).
-		"cmd/cashflux-services/main.go handleUnary -> MethodSyncPutWorkspace":    true,
-		"cmd/cashflux-services/main.go handleUnary -> MethodBlobSyncPutSnapshot": true,
-		"internal/app/rpcworker.go invokeWorkerRPC -> MethodSyncPutWorkspace":    true,
-		"internal/app/rpcworker.go invokeWorkerRPC -> MethodBlobSyncPutSnapshot": true,
-		"internal/serverlink/carry.go <pkg> -> MethodSyncPutWorkspace":           true,
-		"internal/serverlink/carry.go <pkg> -> MethodBlobSyncPutSnapshot":        true,
+		// serverlink binary-framing proxies (do not initiate writes themselves).
+		"internal/serverlink/carry.go <pkg> -> MethodSyncPutWorkspace":    true,
+		"internal/serverlink/carry.go <pkg> -> MethodBlobSyncPutSnapshot": true,
 
 		// The GoWebFrameWire caller carries what the engine and websync hand it (does not initiate writes itself).
 		"internal/serverlink/wire.go <pkg> -> MethodBlobSyncAppendChanges":                 true,
@@ -56,28 +52,11 @@ func TestServerWriteCallSitesAreAudited(t *testing.T) {
 
 		// v2 BlobSync transport and engine (all guarded by pull-before-push,
 		// store.Newer, and BatchFormatVersion check; websync also gates on AllowUpload).
-		"internal/app/sync_v2_adapter.go AppendChanges -> MethodBlobSyncAppendChanges": true,
-		"internal/app/sync_v2_adapter.go PutSnapshot -> MethodBlobSyncPutSnapshot":     true,
-		"internal/websync/engine.go AppendChanges -> MethodBlobSyncAppendChanges":      true,
-		"internal/websync/engine.go PutSnapshot -> MethodBlobSyncPutSnapshot":          true,
-		"internal/websync/sync.go DeleteServerCopy -> MethodBlobSyncDelete":            true,
-		"internal/syncengine/engine.go pushOutboxLocked -> AppendChanges":              true,
-		"internal/syncengine/engine.go maybeUploadSnapshotLocked -> PutSnapshot":       true,
-
-		// Legacy v1 SyncService paths (separate server tables from v2 BlobSync;
-		// guarded by hydrateBackendSyncDataset / remoteDatasetIsNewer against
-		// replacing newer-schema v1 snapshots).
-		"internal/app/sync_client.go flushBackendSyncQueue -> MethodSyncPutWorkspace":             true,
-		"internal/app/sync_client.go flushBackendSyncQueue -> pushWorkspaceRPC":                   true,
-		"internal/app/sync_client.go pushWorkspaceRPC -> MethodSyncPutWorkspace":                  true,
-		"internal/app/sync_legacy_master.go reconcileLegacyClientConflict -> pushWorkspaceRPC":    true,
-		"internal/app/workspacemigrateclient.go replaceRemoteWithLocal -> pushDatasetToWorkspace": true,
-		"internal/app/workspacemigrateclient.go mergeWithRemote -> pushDatasetToWorkspace":        true,
-		"internal/app/workspacemigrateclient.go pushDatasetToWorkspace -> MethodSyncPutWorkspace": true,
-		"internal/app/cloud_danger.go cloudDeleteCopy -> MethodSyncDeleteWorkspace":               true,
-
-		// Standalone load generator (benchmark tool, not part of the browser app).
-		"internal/loadgen/driver.go doPush -> MethodSyncPutWorkspace": true,
+		"internal/websync/engine.go AppendChanges -> MethodBlobSyncAppendChanges": true,
+		"internal/websync/engine.go PutSnapshot -> MethodBlobSyncPutSnapshot":     true,
+		"internal/websync/sync.go DeleteServerCopy -> MethodBlobSyncDelete":       true,
+		"internal/syncengine/engine.go pushOutboxLocked -> AppendChanges":         true,
+		"internal/syncengine/engine.go maybeUploadSnapshotLocked -> PutSnapshot":  true,
 	}
 
 	got := map[string]bool{}

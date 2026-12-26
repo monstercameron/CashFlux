@@ -23,6 +23,7 @@ var laterCopy = map[string]string{
 	"web.planning.year.mark":           "{amount} in {month}",
 	"web.planning.year.real":           "In today's money that is about {amount}, with prices rising {percent} a year.",
 	"web.planning.year.less":           "Spend less each month",
+	"web.planning.year.amount.wrong":   "Enter an amount above zero.",
 	"web.planning.year.save":           "Save as a plan",
 	"web.planning.plans":               "Plans",
 	"web.planning.plans.none":          "No plans yet. A plan shows where a change would take you.",

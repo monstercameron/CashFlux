@@ -285,26 +285,12 @@ func inCurrencyOf(bill domain.Recurring, paid money.Money, rates currency.Rates)
 
 func postedContributions(budget domain.Budget, posted []domain.Transaction, r domain.Recurring, mag int64, start, end time.Time, rates currency.Rates) ([]money.Money, error) {
 	tol := amountTolerance(mag)
-	labelNorm := strings.ToLower(strings.TrimSpace(r.Label))
 	var out []money.Money
 	for _, t := range posted {
 		if !dateutil.InRange(t.Date, start, end) {
 			continue
 		}
 		if t.IsTransfer() {
-			if !t.Amount.IsNegative() {
-				continue
-			}
-			full, err := t.Amount.AbsChecked()
-			if err != nil {
-				return nil, err
-			}
-			if !withinBillTolerance(r, full, mag, tol, rates) {
-				continue
-			}
-			if matchesBillLabel(labelNorm, t) || matchesTransferBill(r, t) {
-				out = append(out, full)
-			}
 			continue
 		}
 		// Membership and validity are decided by the shared contribution rule before

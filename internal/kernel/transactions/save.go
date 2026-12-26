@@ -182,8 +182,8 @@ func (b *books) checkRest(problems *kernel.Problems, d Draft, prior domain.Trans
 	return err
 }
 
-// wrongCategory says why a category does not go with a direction, or nothing. Money back may go to
-// the category of its purchase, and a transaction may keep the category it has.
+// wrongCategory says why a category does not go with a direction, or nothing. Money coming in may go
+// to a spending category (refund or reimbursement), and a transaction may keep the category it has.
 func (b *books) wrongCategory(id string, comesIn bool, prior domain.Transaction) string {
 	if id == "" || id == prior.CategoryID && comesIn == prior.Amount.IsPositive() {
 		return ""
@@ -192,8 +192,22 @@ func (b *books) wrongCategory(id string, comesIn bool, prior domain.Transaction)
 	switch {
 	case !ok:
 		return ProblemCategory
-	case comesIn && category.Kind == domain.KindExpense && !b.isRefund(prior.ID),
-		!comesIn && category.Kind == domain.KindIncome:
+	case !comesIn && category.Kind == domain.KindIncome:
+		return ProblemDirection
+	}
+	return ""
+}
+
+// wrongBulkCategory enforces strict direction matching for bulk category changes so applying an
+// expense category to mixed rows still skips income transactions (except linked refunds).
+func (b *books) wrongBulkCategory(id string, comesIn bool, prior domain.Transaction) string {
+	if code := b.wrongCategory(id, comesIn, prior); code != "" {
+		return code
+	}
+	if id == "" || id == prior.CategoryID && comesIn == prior.Amount.IsPositive() {
+		return ""
+	}
+	if comesIn && b.category[id].Kind == domain.KindExpense && !b.isRefund(prior.ID) {
 		return ProblemDirection
 	}
 	return ""

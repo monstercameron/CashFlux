@@ -33,6 +33,7 @@ const (
 	onWorth         topic = "worth"
 	onSpent         topic = "spent"
 	onAccounts      topic = "accounts"
+	onDebt          topic = "debt"
 	onLargest       topic = "largest"
 	onMost          topic = "most"
 	onLatest        topic = "latest"
@@ -67,22 +68,23 @@ var fillers = wordSet(`a about account all already am an and any anything are at
 	whats when which with you your far right
 	el la los las un una unos unas de del al en con por para sobre mi mis nuestro nuestra nuestros nuestras qué que cuál cuáles
 	cuánto cuánta cuántos cuántas cómo como cuándo cuando dónde donde hay es son está están tengo tenemos puedo podemos quiero
-	queremos nos te le les se lo y o pero más mas menos ya ahora favor dime muestra ver muéstrame muestrame`)
+	queremos nos te le les se lo y o pero más mas menos ya ahora favor dime muestra ver muéstrame muestrame fue dinero hemos`)
 
 // some of them change what is asked in one topic and are not left out there.
 var telling = map[topic]map[string]bool{
 	onSpent:     wordSet(`or and from left over`),
 	onWorth:     wordSet(`left over or`),
 	onAccounts:  wordSet(`or and left over`),
-	onAfford:    wordSet(`or and from left over`),
+	onAfford:    wordSet(`or and from left over mas`),
 	onSpendable: wordSet(`or from`),
 	onBills:     wordSet(`or from left over paid`),
 	onGoals:     wordSet(`or and`),
 	onBudgets:   wordSet(`or and`),
 	onLargest:   wordSet(`or and from left over`),
-	onMost:      wordSet(`or and from left over when where`),
+	onMost:      wordSet(`or and from left over when where mas`),
 	onLatest:    wordSet(`or and from left over`),
 	onBought:    wordSet(`or and from left over`),
+	onDebt:      wordSet(`or and left over`),
 	onHealth:    wordSet(`or and`),
 }
 
@@ -95,23 +97,24 @@ var topics = []struct {
 }{
 	{onSpendable, []string{"can spend", "safe spend", "free spend", "left spend", "available spend", "puedo gastar", "podemos gastar", "disponible gastar", "libre gastar", "queda gastar", "gastar seguro"}, wordSet("safely freely still more")},
 	{onLargest, pairs("largest biggest highest", "purchase payment expense"), wordSet("single")},
-	{onLargest, []string{"most expensive purchase"}, nil},
-	{onMost, []string{"spend most", "spent most"}, wordSet("category")},
-	{onLatest, pairs("latest recent last", "transactions"), wordSet("most few")},
+	{onLargest, []string{"most expensive purchase", "compra mas grande", "pago mas grande", "gasto mas grande", "mayor compra", "mayor pago", "mayor gasto"}, nil},
+	{onMost, []string{"spend most", "spent most", "gastamos mas", "gaste mas", "gastado mas", "gasto mas"}, wordSet("category categoria")},
+	{onLatest, append(pairs("latest recent last", "transactions"), "ultimos movimientos", "movimientos recientes", "ultimas transacciones", "transacciones recientes"), wordSet("most few")},
 	{onBought, pairs("latest recent", "purchases payments expenses spending"), wordSet("most few")},
 	{onBought, append(pairs("last", "purchases payments expenses"), "did buy", "have bought"), wordSet("few recently lately")},
-	{onSpent, []string{"spend", "spent", "spending", "gasté", "gaste", "gastamos", "gasto", "gastos", "gastado", "gastando"}, wordSet("did")},
-	{onHealth, []string{"health score", "financial health", "healthy finances", "doing financially", "salud financiera", "finanzas saludables", "salud"}, wordSet("financial finances puntuación puntuacion financiera va está esta")},
-	{onFindings, []string{"unusual", "strange", "odd", "weird", "suspicious", "inusual", "inusuales", "raro", "raros", "extraño", "extrano", "sospechoso", "sospechosos"}, wordSet("seem seems payments things something algo parece parecen cosas")},
-	{onSubscriptions, []string{"subscriptions", "subscription", "subscribed", "suscripciones", "suscripción", "suscripcion"}, wordSet("cost costs pay paying month monthly per each every cuestan cuesta mes mensual pagar")},
-	{onBills, []string{"bills", "bill", "due", "facturas", "factura", "vencen", "vence", "recibos", "recibo"}, wordSet("next coming upcoming pay payment payments still due soon vencen vence próximas proximas pendientes pagar pago pagos pronto todavía todavia")},
+	{onSpent, []string{"spend", "spent", "spending", "gaste", "gastamos", "gasto", "gastos", "gastado", "gastando"}, wordSet("did")},
+	{onHealth, []string{"health score", "financial health", "healthy finances", "doing financially", "salud financiera", "finanzas saludables", "salud"}, wordSet("financial finances puntuacion financiera va esta")},
+	{onFindings, []string{"unusual", "strange", "odd", "weird", "suspicious", "inusual", "inusuales", "raro", "raros", "extrano", "sospechoso", "sospechosos"}, wordSet("seem seems payments things something algo parece parecen cosas")},
+	{onSubscriptions, []string{"subscriptions", "subscription", "subscribed", "suscripciones", "suscripcion"}, wordSet("cost costs pay paying month monthly per each every cuestan cuesta mes mensual pagar")},
+	{onBills, []string{"bills", "bill", "due", "facturas", "factura", "vencen", "vence", "recibos", "recibo"}, wordSet("next coming upcoming pay payment payments still due soon vencen vence proximas pendientes pagar pago pagos pronto todavia atrasadas atrasada vencidas vencida")},
 	{onTasks, []string{"todo", "todos", "tasks", "task", "pendientes", "pendiente", "tareas", "tarea"}, wordSet("open list still lista abiertos abiertas pendientes pendiente tareas tarea")},
 	{onWorth, []string{"net worth", "networth", "assets", "financial position", "patrimonio neto", "patrimonio", "activos"}, wordSet("household overall hogar total neto")},
 	{onBudgets, []string{"budget", "budgets", "presupuesto", "presupuestos"}, wordSet("going still go status update van va estado quedan queda")},
 	{onGoals, []string{"goal", "goals", "close", "meta", "metas", "objetivo", "objetivos"}, wordSet("progress saved savings reach reaching going go target status update close ahorro ahorros ahorrado progreso falta faltan van va")},
 	// What is left for a category, or of everything.
 	{onSpendable, []string{"left"}, wordSet("still more")},
-	{onAccounts, []string{"balance", "balances", "cash", "have", "owe", "account", "saldo", "saldos", "efectivo", "cuentas", "cuenta", "debo", "debemos"}, wordSet("bank household banco hogar total cuentas cuenta")},
+	{onDebt, []string{"owe", "owed", "debt", "debts", "debo", "debemos", "deuda", "deudas"}, wordSet("household hogar total")},
+	{onAccounts, []string{"balance", "balances", "cash", "have", "account", "saldo", "saldos", "efectivo", "cuentas", "cuenta", "tengo", "tenemos"}, wordSet("bank household banco hogar total cuentas cuenta")},
 }
 
 // understand reads a question. Without a topic the device cannot answer it.
@@ -133,7 +136,8 @@ func understand(text string, k known) asks {
 		}
 		out.topic = t.topic
 		for _, word := range rest {
-			if !t.more[word] && (!fillers[word] || telling[t.topic][word]) {
+			f := foldWord(word)
+			if !t.more[f] && (!fillers[f] || telling[t.topic][f]) {
 				out.words = append(out.words, word)
 			}
 		}
@@ -142,6 +146,13 @@ func understand(text string, k known) asks {
 	return asks{}
 }
 
+// foldWord normalizes common Spanish diacritics for keyword matching without altering display text.
+var accentReplacer = strings.NewReplacer(
+	"á", "a", "é", "e", "í", "i", "ó", "o", "ú", "u", "ü", "u", "ñ", "n",
+)
+
+func foldWord(s string) string { return accentReplacer.Replace(s) }
+
 // spendsPrice says whether a question asks "can I spend $200" (or Spanish "puedo comprar una bici de $300"),
 // which is about that price and not about how much there is to spend.
 func spendsPrice(words []string, k known) bool {
@@ -149,16 +160,18 @@ func spendsPrice(words []string, k known) bool {
 	switch {
 	case len(words) >= 4 && (words[0] == "can" || words[0] == "could") && (words[1] == "i" || words[1] == "we") && words[2] == "spend":
 		rest = words[3:]
-	case len(words) >= 3 && (words[0] == "puedo" || words[0] == "podemos" || words[0] == "podría" || words[0] == "podria") &&
+	case len(words) >= 3 && (words[0] == "puedo" || words[0] == "podemos" || foldWord(words[0]) == "podria") &&
 		(words[1] == "comprar" || words[1] == "pagar" || words[1] == "gastar"):
 		rest = words[2:]
 	default:
 		return false
 	}
-	return slices.ContainsFunc(rest, func(word string) bool {
-		_, _, is := k.priceAt([]string{word})
-		return is
-	})
+	for i := range rest {
+		if _, _, is := k.priceAt(rest[i:]); is {
+			return true
+		}
+	}
+	return false
 }
 
 // split breaks a text into words in small letters. A price stays one word with its sign.
@@ -181,7 +194,7 @@ func split(text string) []string {
 func wordSet(text string) map[string]bool {
 	out := map[string]bool{}
 	for _, word := range strings.Fields(text) {
-		out[word] = true
+		out[foldWord(word)] = true
 	}
 	return out
 }
@@ -202,7 +215,8 @@ func takeTopic(words []string, lines []string) ([]string, bool) {
 	for _, line := range lines {
 		rest, found := slices.Clone(words), true
 		for _, word := range strings.Fields(line) {
-			at := slices.Index(rest, word)
+			target := foldWord(word)
+			at := slices.IndexFunc(rest, func(w string) bool { return foldWord(w) == target })
 			if found = at >= 0; !found {
 				break
 			}
@@ -352,7 +366,8 @@ func nearDays(way, count, unit string, week lookback.Period, today time.Time) (l
 
 // Words after a price that make it another question: a price every month, a loan, two things.
 var otherPrice = wordSet(`month months monthly week weekly year years yearly annual annually day daily per each every and or more if unless
-	loan loans instalments installments payment payments rent mortgage without after before instead extra another by next last`)
+	loan loans instalments installments payment payments rent mortgage without after before instead extra another by next last
+	mes meses mensual semana semanas semanal ano anos anual dia dias cada alquiler renta prestamo cuota cuotas hipoteca mas sin despues antes`)
 
 // afford reads "can we afford a $300 bike by December". What is bought may be named with up to three
 // words that say nothing about the price.
@@ -361,6 +376,7 @@ func afford(words []string, k known) asks {
 	things := 0
 	for i := 0; i < len(words); i++ {
 		word := words[i]
+		f := foldWord(word)
 		if month, taken := payMonth(words[i:], k.today); taken > 0 {
 			if out.timed {
 				return asks{}
@@ -369,14 +385,14 @@ func afford(words []string, k known) asks {
 			continue
 		}
 		if word == "afford" || word == "buy" || word == "spend" || word == "permitirme" || word == "permitirnos" ||
-			word == "comprar" || word == "pagar" || word == "gastar" || fillers[word] && !telling[onAfford][word] {
+			word == "comprar" || word == "pagar" || word == "gastar" || fillers[f] && !telling[onAfford][f] {
 			continue
 		}
 		if price, taken, is := k.priceAt(words[i:]); is && out.price.Currency == "" {
 			out.price, i = price, i+taken-1
 			continue
 		}
-		if things++; things > 3 || otherPrice[word] || strings.ContainsFunc(word, func(r rune) bool { return !unicode.IsLetter(r) }) {
+		if things++; things > 3 || otherPrice[f] || strings.ContainsFunc(word, func(r rune) bool { return !unicode.IsLetter(r) }) {
 			return asks{}
 		}
 	}
@@ -440,7 +456,7 @@ func (k known) priceAt(words []string) (money.Money, int, bool) {
 		word = strings.TrimPrefix(word, symbol)
 	case strings.HasSuffix(word, symbol):
 		word = strings.TrimSuffix(word, symbol)
-	case len(words) > 1 && (words[1] == strings.ToLower(base) || base == "USD" && (words[1] == "dollars" || words[1] == "bucks" || words[1] == "dólares" || words[1] == "dolares") || base == "EUR" && words[1] == "euros"):
+	case len(words) > 1 && (words[1] == symbol || words[1] == strings.ToLower(base) || base == "USD" && (words[1] == "dollars" || words[1] == "bucks" || foldWord(words[1]) == "dolares") || base == "EUR" && words[1] == "euros"):
 		taken = 2
 	}
 	if thousands.MatchString(word) {

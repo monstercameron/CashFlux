@@ -63,7 +63,6 @@ func TestAddProblems(t *testing.T) {
 		"no category":      {func(d *transactions.Draft) { d.CategoryID = "" }, transactions.ProblemCategory},
 		"gone category":    {func(d *transactions.Draft) { d.CategoryID = "gone" }, transactions.ProblemCategory},
 		"income category":  {func(d *transactions.Draft) { d.CategoryID = "pay" }, transactions.ProblemDirection},
-		"spending":         {func(d *transactions.Draft) { d.CategoryID, d.ComesIn = "fun", true }, transactions.ProblemDirection},
 		"member":           {func(d *transactions.Draft) { d.MemberIDs = []string{"gone"} }, transactions.ProblemMember},
 		"event":            {func(d *transactions.Draft) { d.EventID = "gone" }, transactions.ProblemEvent},
 		"nameless event":   {func(d *transactions.Draft) { d.NewEvent = &transactions.Choice{ID: "e", Name: " "} }, transactions.ProblemEventName},
@@ -320,11 +319,11 @@ func TestSeedAmountText(t *testing.T) {
 
 func TestFormDirectionAndPayeeHelpers(t *testing.T) {
 	_, api := household(t)
-	// Normal payment clears incompatible category on direction change.
+	// Normal payment keeps spending category when toggled to incoming money (for shop refunds).
 	normal := form(t, api, "whole-1")
 	same(t, "normal IsRefund", normal.IsRefund, false)
 	normal.SetDirection(&normal.Draft, true)
-	same(t, "cleared expense on income", normal.CategoryID, "")
+	same(t, "kept expense on income refund", normal.CategoryID, "groceries")
 
 	// Linked refund keeps expense categories when ComesIn is true.
 	refund := form(t, api, "shoes-back")
@@ -347,4 +346,20 @@ func TestFormDirectionAndPayeeHelpers(t *testing.T) {
 	blank.AccountID = "savings" // user picked savings
 	blank.ApplyPayee(&blank.Draft, filled, "Market")
 	same(t, "payee applied", []any{blank.Payee, blank.CategoryID, blank.AccountID, blank.ComesIn}, []any{"Market", "groceries", "savings", false})
+}
+
+func TestAddIncomingRefundWithSpendingCategory(t *testing.T) {
+	f, api := household(t)
+	draft := transactions.Draft{
+		ID:         "refund-1",
+		Amount:     size(42_50),
+		ComesIn:    true,
+		Payee:      "Corner Shop",
+		CategoryID: "fun",
+		AccountID:  "checking",
+		Day:        day(17),
+	}
+	done(t)(api.Add(t.Context(), draft))
+	got := record(t, f, kernel.Transactions, "refund-1")
+	same(t, "refund saved", []any{got.Amount, got.CategoryID}, []any{usd(42_50), "fun"})
 }

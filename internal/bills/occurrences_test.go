@@ -137,3 +137,26 @@ func TestOccurrencesWithinSkipsPausedRecurring(t *testing.T) {
 		t.Fatalf("occurrences = %+v, want no occurrences for paused recurring", got)
 	}
 }
+
+func TestOccurrencesWithinSkipsLoanBeforeOriginationDate(t *testing.T) {
+	now := time.Date(2026, time.March, 1, 0, 0, 0, 0, time.UTC)
+	until := time.Date(2026, time.June, 30, 0, 0, 0, 0, time.UTC)
+	loan := domain.Account{
+		ID:              "loan-1",
+		Name:            "Auto Loan",
+		Class:           domain.ClassLiability,
+		Type:            domain.TypeLoan,
+		Currency:        "USD",
+		DueDayOfMonth:   15,
+		MinPayment:      money.New(45000, "USD"),
+		OriginationDate: time.Date(2026, time.May, 1, 0, 0, 0, 0, time.UTC),
+	}
+	got := OccurrencesWithin([]domain.Account{loan}, nil, now, until)
+	if len(got) != 2 {
+		t.Fatalf("expected only May 15 and June 15 occurrences on/after origination, got %+v", got)
+	}
+	wantFirst := time.Date(2026, time.May, 15, 0, 0, 0, 0, time.UTC)
+	if !got[0].DueDate.Equal(wantFirst) {
+		t.Errorf("first occurrence = %s, want %s", got[0].DueDate, wantFirst)
+	}
+}

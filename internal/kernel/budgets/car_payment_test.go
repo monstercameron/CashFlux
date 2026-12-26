@@ -51,4 +51,10 @@ func TestCarLoanTransferPaymentsClearBudgetCommittedHoldback(t *testing.T) {
 	if page.Budgets[0].BillsDue.Amount != usd(0) {
 		t.Errorf("Transportation BillsDue = %v, want $0 after both car loan transfer payments posted", page.Budgets[0].BillsDue.Amount)
 	}
+	if page.Whole == nil {
+		t.Fatalf("expected non-nil Whole summary on current month")
+	}
+	if page.Whole.Bills.Amount != usd(0) {
+		t.Errorf("Whole.Bills = %v, want $0 after both car loan transfer payments posted", page.Whole.Bills.Amount)
+	}
 }

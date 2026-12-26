@@ -143,14 +143,14 @@ func TestWhatBillsBringToADebt(t *testing.T) {
 			g.Concern = &goals.Concern{Kind: goals.ConcernBehind, GoalID: "japan", Goal: "Japan trip", Amount: usd(19_05), Free: usd(0)}
 		}
 	})
-	s.drawerSays(already, "Japan trip needs another $19.05 a month, and a usual month leaves $0 for it.")
+	s.drawerSays(already, "Japan trip needs another $19.05 a month. After usual bills and spending, a typical month leaves $0 for it.")
 	open(t, "/goals?open=japan", pays, func(f *fake) {
 		loan := f.editGoal
 		f.editGoal = func(g *goals.Goal) {
 			loan(g)
 			g.Concern = &goals.Concern{Kind: goals.ConcernBehind, GoalID: "japan", Goal: "Japan trip", Amount: usd(19_05), Free: usd(0)}
 		}
-	}).drawerSays("Japan trip needs $19.05 a month, and a usual month leaves $0 for it.")
+	}).drawerSays("Japan trip needs $19.05 a month. After usual bills and spending, a typical month leaves $0 for it.")
 
 	s = open(t, "/goals?try=japan", func(f *fake) {
 		f.edit = func(p *goals.Page) {

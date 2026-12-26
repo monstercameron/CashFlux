@@ -34,7 +34,7 @@ var Copy = i18n.Catalog{
 		"web.networth.answer.none":         "None of your accounts count toward net worth.",
 
 		"web.networth.reason.kept.up":            "The biggest reason: you kept {amount} of what came in",
-		"web.networth.reason.kept.down":          "The biggest reason: you spent {amount} more than came in",
+		"web.networth.reason.kept.down":          "The biggest reason: {amount} more left your cash and assets than came in",
 		"web.networth.reason.market.up":          "The biggest reason: your investments gained {amount}",
 		"web.networth.reason.market.down":        "The biggest reason: your investments lost {amount}",
 		"web.networth.reason.paid.up":            "The biggest reason: you paid off {amount} of debt",
@@ -58,7 +58,7 @@ var Copy = i18n.Catalog{
 		"web.networth.view.sides": "What you own and owe",
 
 		"web.networth.mark.kept.up":       "Kept {amount}",
-		"web.networth.mark.kept.down":     "Overspent {amount}",
+		"web.networth.mark.kept.down":     "More out than in: {amount}",
 		"web.networth.mark.market.up":     "Investments gained {amount}",
 		"web.networth.mark.market.down":   "Investments lost {amount}",
 		"web.networth.mark.paid.up":       "Paid off {amount}",
@@ -78,7 +78,7 @@ var Copy = i18n.Catalog{
 		"web.networth.changed.started":   "Nothing changed yet.",
 
 		"web.networth.step.kept":             "Money you kept",
-		"web.networth.step.kept.down":        "Spent more than came in",
+		"web.networth.step.kept.down":        "Cash and assets down",
 		"web.networth.step.market":           "Investments gained",
 		"web.networth.step.market.down":      "Investments lost",
 		"web.networth.step.paid":             "Debt paid off",
@@ -86,7 +86,7 @@ var Copy = i18n.Catalog{
 		"web.networth.step.values":           "New values entered",
 		"web.networth.step.rounding":         "Rounding between currencies",
 		"web.networth.step.kept.says":        "{amount} more came in than went out.",
-		"web.networth.step.kept.down.says":   "{amount} more went out than came in.",
+		"web.networth.step.kept.down.says":   "{amount} more left your cash and assets than came in (including any debt payments).",
 		"web.networth.step.market.says":      "Your investments gained {amount}, not counting what you paid in or took out.",
 		"web.networth.step.market.down.says": "Your investments lost {amount}, not counting what you paid in or took out.",
 		"web.networth.step.paid.says":        "Payments and refunds made your debts {amount} smaller.",

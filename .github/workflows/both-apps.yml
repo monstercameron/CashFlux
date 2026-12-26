@@ -48,7 +48,7 @@ jobs:
         env: { GOOS: js, GOARCH: wasm }
         run: |
           mkdir -p web/bin
-          go build -buildvcs=false -ldflags="-s -w" -o web/bin/main.wasm .
+          go build -buildvcs=false -ldflags="-s -w" -o web/bin/main.wasm ./cmd/cashflux-web
           rm -f web/wasm_exec.js && cp "$(go env GOROOT)/lib/wasm/wasm_exec.js" web/
       # The way back runs in the older app, so it is built with the form of that one.
       - name: Build the way back

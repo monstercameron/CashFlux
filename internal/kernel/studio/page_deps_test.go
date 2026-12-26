@@ -87,9 +87,21 @@ func TestPageWithShownCacheDepsAllTileKinds(t *testing.T) {
 	if len(res.page.Tiles) < len(drafts)+2 {
 		t.Fatalf("expected all %d tile kinds + bills + unread, got %d tiles", len(drafts), len(res.page.Tiles))
 	}
-	if len(calls) != 1 || calls[0].Name != "studio.pageWithShown" || calls[0].Hit {
+	var outer int
+	for _, call := range calls {
+		if call.Hit {
+			t.Fatalf("expected all cache calls to be cold, got %+v", calls)
+		}
+		if len(call.Missing) > 0 {
+			t.Fatalf("cache call %s missing deps: %+v", call.Name, call)
+		}
+		if call.Name == "studio.pageWithShown" {
+			outer++
+			t.Logf("studio.pageWithShown read tables (%d): %v", len(call.Read), call.Read)
+			t.Logf("studio.pageWithShown declared tables (%d): %v", len(call.Declared), call.Declared)
+		}
+	}
+	if outer != 1 {
 		t.Fatalf("expected 1 cold studio.pageWithShown call, got %+v", calls)
 	}
-	t.Logf("studio.pageWithShown read tables (%d): %v", len(calls[0].Read), calls[0].Read)
-	t.Logf("studio.pageWithShown declared tables (%d): %v", len(calls[0].Declared), calls[0].Declared)
 }

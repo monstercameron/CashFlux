@@ -5,12 +5,15 @@ package studio
 import "github.com/monstercameron/GoWebFrameWerks/i18n"
 
 var flowPlurals = map[string]i18n.PluralForms{
-	"web.studio.answer.next":      {One: "{count} workflow is on. Next is {name}, {day}.", Other: "{count} workflows are on. Next is {name}, {day}."},
-	"web.studio.answer.waiting":   {One: "{count} workflow is on. It waits for something to happen.", Other: "{count} workflows are on. They wait for something to happen."},
-	"web.studio.answer.off":       {One: "Your workflow is off.", Other: "All your workflows are off."},
-	"web.studio.flow.run.done":    {One: "{count} thing done.", Other: "{count} things done."},
-	"web.studio.flow.run.would":   {One: "It would do {count} thing.", Other: "It would do {count} things."},
-	"web.studio.flow.run.skipped": {One: "{count} left out, because there was nothing to do.", Other: "{count} left out, because there was nothing to do."},
+	"web.studio.answer.next":              {One: "{count} workflow is on. Next is {name}, {day}.", Other: "{count} workflows are on. Next is {name}, {day}."},
+	"web.studio.answer.waiting":           {One: "{count} workflow is on. It waits for something to happen.", Other: "{count} workflows are on. They wait for something to happen."},
+	"web.studio.answer.off":               {One: "Your workflow is off.", Other: "All your workflows are off."},
+	"web.studio.flow.run.done":            {One: "{count} thing done.", Other: "{count} things done."},
+	"web.studio.flow.run.would":           {One: "It would do {count} thing.", Other: "It would do {count} things."},
+	"web.studio.flow.run.skipped":         {One: "{count} left out, because there was nothing to do.", Other: "{count} left out, because there was nothing to do."},
+	"web.studio.flow.do.applyRules.would": {One: "Apply your rules ({count} transaction)", Other: "Apply your rules ({count} transactions)"},
+	"web.studio.flow.do.applyRules.done":  {One: "Apply your rules ({count} transaction updated)", Other: "Apply your rules ({count} transactions updated)"},
+	"web.studio.flow.run.updated":         {One: "{count} transaction updated.", Other: "{count} transactions updated."},
 }
 
 var flowCopy = map[string]string{

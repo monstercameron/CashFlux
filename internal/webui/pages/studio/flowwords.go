@@ -164,6 +164,13 @@ func actionText(ctx context.Context, action workflows.Action, names map[string]s
 // like any other transfer.
 func effectText(ctx context.Context, effect workflows.Effect) string {
 	action := effect.Action
+	if action.Kind == workflows.ActionApplyRules && effect.Count > 0 {
+		key := "web.studio.flow.do.applyRules.done"
+		if effect.State == workflows.Would {
+			key = "web.studio.flow.do.applyRules.would"
+		}
+		return i18n.Plural(ctx, key, float64(effect.Count), i18n.Int("count", effect.Count))
+	}
 	worked := action.Kind == workflows.ActionRoundUp || action.Kind == workflows.ActionSpareMoney
 	if moved := effect.State == workflows.Would || effect.State == workflows.Done; worked && moved && action.Amount != nil {
 		action.Kind = workflows.ActionTransfer
@@ -187,8 +194,19 @@ func runText(ctx context.Context, run workflows.Run) string {
 		return i18n.T(ctx, "web.studio.flow.run.notMet")
 	}
 	var parts []string
+	updated := 0
+	for _, effect := range run.Effects {
+		if effect.Action.Kind == workflows.ActionApplyRules && effect.State == workflows.Done {
+			updated += effect.Count
+		}
+	}
+	if updated > 0 {
+		parts = append(parts, i18n.Plural(ctx, "web.studio.flow.run.updated", float64(updated), i18n.Int("count", updated)))
+	}
 	if run.Done > 0 || run.Skipped == 0 {
-		parts = append(parts, i18n.Plural(ctx, "web.studio.flow.run.done", float64(run.Done), i18n.Int("count", run.Done)))
+		if updated == 0 || run.Done > 1 {
+			parts = append(parts, i18n.Plural(ctx, "web.studio.flow.run.done", float64(run.Done), i18n.Int("count", run.Done)))
+		}
 	}
 	if run.Skipped > 0 {
 		parts = append(parts, i18n.Plural(ctx, "web.studio.flow.run.skipped", float64(run.Skipped), i18n.Int("count", run.Skipped)))

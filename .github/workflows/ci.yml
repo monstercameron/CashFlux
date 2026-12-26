@@ -65,7 +65,7 @@ jobs:
         env:
           GOOS: js
           GOARCH: wasm
-        run: go build -o /dev/null .
+        run: go build -o /dev/null ./cmd/cashflux-web
 
       - name: Build console SPAs (operator console + customer portal)
         # These are served by cashflux-server from web/admin and web/portal. Their
@@ -92,7 +92,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        package: [screens, ui, browserstore, accountpicker]
+        package: [webui]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -111,37 +111,6 @@ jobs:
 
       - name: Run
         run: bash tools/wasm-test.sh ./internal/${{ matrix.package }}/
-
-  wasm-app-tests:
-    # Full js/wasm test suite of ./internal/app split into 8 parallel shards so
-    # every push and PR gets feedback in a few minutes per runner.
-    name: WASM app tests (${{ matrix.shard }}/8)
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - name: Set up Go
-        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-          cache: true
-
-      - name: Set up Node
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 22
-
-      - name: Run
-        run: bash tools/wasm-test.sh --shard ${{ matrix.shard }}/8 ./internal/app
 
   e2e-build:
     name: Build the browser suite

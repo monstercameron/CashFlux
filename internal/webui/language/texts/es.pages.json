@@ -737,6 +737,7 @@
 		"web.allocate.answer.otherMoney": "Esta página reparte {amount} de {account}.",
 		"web.allocate.answer.partFree": "De ellos, {amount} están en {account}. Para el resto, elige otra cuenta.",
 		"web.allocate.answer.partial": "Los destinos en {currencies} se excluyen por falta de tipo de cambio.",
+		"web.allocate.answer.unlinked": "Tus metas también cuentan {amount} que aún no está vinculado a ninguna cuenta, por lo que no se reserva de este total.",
 		"web.allocate.answer.question": "Una pregunta de Arreglar mis finanzas aún puede cambiar este orden.",
 		"web.allocate.answer.rest": "{rest} se quedan donde están.",
 		"web.allocate.answer.short.aside": "No hay nada libre. Tus facturas necesitan {amount} de lo que está apartado para metas.",
@@ -1152,6 +1153,7 @@
 		"web.assistant.fact.say.cannot": "No puedo calcularlo en este dispositivo. Con un servicio de IA podría.",
 		"web.assistant.fact.say.cash": "Tienes {amount} en efectivo y ahorros.",
 		"web.assistant.fact.say.debt": "Debes {amount} en {name}.",
+		"web.assistant.fact.say.debt.all": "Debes {amount} en total.",
 		"web.assistant.fact.say.goal": "{name} tiene {amount} de {than}.",
 		"web.assistant.fact.say.goalBy": "Con su parte de cada mes se alcanza en {month}.",
 		"web.assistant.fact.say.goalOpen": "{name} tiene {amount}. Todavía no tiene un objetivo.",
@@ -3608,8 +3610,8 @@
 		"web.goals.month.pays": "{goal} crece cuando pagas {debt}, así que no se aparta nada para ella.",
 		"web.goals.month.roundups": "Añadir {amount} de redondeos a {goal}",
 		"web.goals.month.save": "Apartar {amount}",
-		"web.goals.need.another": "{goal} necesita otros {amount} al mes, y un mes normal deja {free} para ella.",
-		"web.goals.need.behind": "{goal} necesita {amount} al mes, y un mes normal le deja {free}.",
+		"web.goals.need.another": "{goal} necesita otros {amount} al mes. Tras tus gastos y facturas habituales, un mes normal deja {free} para ella.",
+		"web.goals.need.behind": "{goal} necesita {amount} al mes. Tras tus gastos y facturas habituales, un mes normal deja {free} para ella.",
 		"web.goals.need.late": "{goal} era para {day} y le faltan {amount}.",
 		"web.goals.need.overbooked": "Tus metas tienen {amount} apartados en {account}, donde hay {free}.",
 		"web.goals.open.already": "Cada mes ya van {bills} a {debt}.",
@@ -5042,7 +5044,7 @@
 		"web.networth.kind.own": "{amount}, el {percent} % de lo que tienes.",
 		"web.networth.kind.property": "Inmuebles y vehículos",
 		"web.networth.mark.borrowed.down": "{amount} prestados",
-		"web.networth.mark.kept.down": "{amount} gastados de más",
+		"web.networth.mark.kept.down": "Salió más de lo que entró: {amount}",
 		"web.networth.mark.kept.up": "{amount} conservados",
 		"web.networth.mark.market.down": "Las inversiones perdieron {amount}",
 		"web.networth.mark.market.up": "Las inversiones ganaron {amount}",
@@ -5084,7 +5086,7 @@
 		"web.networth.rate": "Añadir tipo de cambio para {currencies}",
 		"web.networth.reason.borrowed.down": "La razón principal: asumiste {amount} de deuda nueva",
 		"web.networth.reason.borrowed.down.both": "La razón principal: asumiste {amount} de deuda nueva y pagaste {other}",
-		"web.networth.reason.kept.down": "La razón principal: gastaste {amount} más de lo que entró",
+		"web.networth.reason.kept.down": "El mayor motivo: salió {amount} más de tu efectivo y activos de lo que entró",
 		"web.networth.reason.kept.up": "La razón principal: conservaste {amount} de lo que entró",
 		"web.networth.reason.market.down": "La razón principal: tus inversiones perdieron {amount}",
 		"web.networth.reason.market.up": "La razón principal: tus inversiones ganaron {amount}",
@@ -5097,8 +5099,8 @@
 		"web.networth.step.borrowed": "Deuda nueva",
 		"web.networth.step.borrowed.says": "Cargos, préstamos e intereses nuevos aumentaron tus deudas en {amount}.",
 		"web.networth.step.kept": "Dinero que conservaste",
-		"web.networth.step.kept.down": "Se gastó más de lo que entró",
-		"web.networth.step.kept.down.says": "Salieron {amount} más de los que entraron.",
+		"web.networth.step.kept.down": "Efectivo y activos bajaron",
+		"web.networth.step.kept.down.says": "Salió {amount} más de tu efectivo y activos de lo que entró (incluidos los pagos de deudas).",
 		"web.networth.step.kept.says": "Entraron {amount} más de los que salieron.",
 		"web.networth.step.market": "Las inversiones ganaron",
 		"web.networth.step.market.down": "Las inversiones perdieron",
@@ -5310,7 +5312,7 @@
 		"web.planning.cash.start": "En tus cuentas ahora",
 		"web.planning.cash.start.tonight": "{amount} esta noche, después de lo que vence hoy",
 		"web.planning.cash.tonight": "Al final de hoy",
-		"web.planning.cash.with": "Con el gasto diario",
+		"web.planning.cash.with": "con el gasto diario",
 		"web.planning.days": "Hasta cuándo",
 		"web.planning.days.30": "30 días",
 		"web.planning.days.60": "60 días",
@@ -5470,6 +5472,7 @@
 		"web.planning.year.end": "Tu patrimonio sería de unos {amount} en {month}.",
 		"web.planning.year.even": "Cada mes sale más o menos lo mismo que entra",
 		"web.planning.year.keeps": "Sueles conservar unos {amount} al mes",
+		"web.planning.year.amount.wrong": "Escribe una cantidad mayor que cero.",
 		"web.planning.year.less": "Gastar menos cada mes",
 		"web.planning.year.mark": "{amount} en {month}",
 		"web.planning.year.most": "Sueles gastar {amount} al mes, así que es lo máximo que puedes ahorrar.",
@@ -8116,6 +8119,7 @@
 		"web.transactions.file.nothing": "Nada que hacer",
 		"web.transactions.file.out": "Gastaste {amount} {day} con {account}.",
 		"web.transactions.file.place": "Es el {number} de {count}.",
+		"web.transactions.file.splitWarning": "Elegir una sola categoría reemplaza el desglose de este movimiento.",
 		"web.transactions.file.save": "Guardar categoría",
 		"web.transactions.file.set": "Empezar con un juego preparado",
 		"web.transactions.flow": "Tipo",
@@ -8127,6 +8131,8 @@
 		"web.transactions.form.account": "Cuenta",
 		"web.transactions.form.amount": "Importe",
 		"web.transactions.form.category": "Categoría",
+		"web.transactions.form.group.income": "Ingresos",
+		"web.transactions.form.group.refund": "Devolución de una compra",
 		"web.transactions.form.cleared": "Comprobado",
 		"web.transactions.form.cleared.help": "Ya está en la lista de tu banco.",
 		"web.transactions.form.currency": "Solo cuentas en {currency}.",
@@ -9579,8 +9585,8 @@
 			"other": "{count} metas"
 		},
 		"web.goals.need.shared": {
-			"one": "A {count} meta no le alcanza: un mes normal deja {free}.",
-			"other": "A {count} metas no les alcanza: un mes normal deja {free}."
+			"one": "{count} meta necesita más que tu excedente mensual habitual de {free} tras facturas y gastos.",
+			"other": "{count} metas necesitan más que tu excedente mensual habitual de {free} tras facturas y gastos."
 		},
 		"web.goals.need.unrated": {
 			"one": "No hay tipo de cambio para {currencies}, así que {count} meta no cuenta.",
@@ -10602,9 +10608,21 @@
 			"one": "{count} cosa hecha.",
 			"other": "{count} cosas hechas."
 		},
+		"web.studio.flow.do.applyRules.done": {
+			"one": "Aplicar tus reglas ({count} movimiento actualizado)",
+			"other": "Aplicar tus reglas ({count} movimientos actualizados)"
+		},
+		"web.studio.flow.do.applyRules.would": {
+			"one": "Aplicar tus reglas ({count} movimiento)",
+			"other": "Aplicar tus reglas ({count} movimientos)"
+		},
 		"web.studio.flow.run.skipped": {
 			"one": "{count} quedó fuera, porque no había nada que hacer.",
 			"other": "{count} quedaron fuera, porque no había nada que hacer."
+		},
+		"web.studio.flow.run.updated": {
+			"one": "{count} movimiento actualizado.",
+			"other": "{count} movimientos actualizados."
 		},
 		"web.studio.flow.run.would": {
 			"one": "Haría {count} cosa.",

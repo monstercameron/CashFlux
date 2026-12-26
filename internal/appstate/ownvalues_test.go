@@ -240,13 +240,11 @@ func TestAStartKeepsTheValuesOfTheDevice(t *testing.T) {
 // where its household comes from.
 func TestOnlyWhatTheDeviceSavedIsOpenedAsItsOwn(t *testing.T) {
 	own := []string{
-		"internal/app/datasetcryptowire.go",        // a start with the passcode
-		"internal/app/persist_journal_recovery.go", // a start, and a copy the device kept of its own household
-		"internal/appstate/appstate.go",            // ImportJSON itself
-		"internal/appstate/sandbox_ops.go",         // a trial copy of the open household
-		"internal/device/dataset.go",               // a household that has the values of the device already
-		"internal/device/follow.go",                // a start, and what another window saved
-		"internal/device/save.go",                  // the open household again, when what sync brought could not be saved
+		"internal/appstate/appstate.go",    // ImportJSON itself
+		"internal/appstate/sandbox_ops.go", // a trial copy of the open household
+		"internal/device/dataset.go",       // a household that has the values of the device already
+		"internal/device/follow.go",        // a start, and what another window saved
+		"internal/device/save.go",          // the open household again, when what sync brought could not be saved
 	}
 	call := regexp.MustCompile(`\.(ImportParsedDataset|OpenJSON)\(|(?i:app)\.ImportJSON\(`)
 	var found []string

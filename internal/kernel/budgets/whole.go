@@ -42,8 +42,8 @@ func (p picture) whole(r kernel.Reader, page Page) (*Whole, error) {
 		return nil, err
 	}
 	out.Limit.Missing = p.missing(append(unknown, out.Limit.Missing...))
-	all, posted := p.asOne(plans, out.Limit.Amount)
-	pace, open, err := p.spendWhole(out, plans, all, posted)
+	all, posted, month := p.asOne(plans, out.Limit.Amount)
+	pace, open, err := p.spendWhole(out, plans, all, posted, month)
 	if err != nil {
 		return nil, err
 	}
@@ -129,9 +129,10 @@ func (p picture) wholeLimit(r kernel.Reader, plans []budgeting.Status) (kernel.T
 	return p.sum(r, amounts)
 }
 
-// asOne returns a budget that tracks everything the budgets track, and the transactions up to today
-// that one of them counts.
-func (p picture) asOne(plans []budgeting.Status, limit money.Money) (domain.Budget, []domain.Transaction) {
+// asOne returns a budget that tracks everything the budgets track, the transactions up to today
+// that one of them counts, and all rated transactions up to today (including outgoing transfers
+// so transfer-paid bills clear CommittedWithRates).
+func (p picture) asOne(plans []budgeting.Status, limit money.Money) (domain.Budget, []domain.Transaction, []domain.Transaction) {
 	all := domain.Budget{Limit: limit, Scope: domain.ScopeShared, OwnerID: Shared, Period: domain.PeriodMonthly}
 	list := make([]domain.Budget, len(plans))
 	covers := map[string]bool{}
@@ -150,22 +151,24 @@ func (p picture) asOne(plans []budgeting.Status, limit money.Money) (domain.Budg
 	}
 	union := budgeting.PrepareSpendUnion(p.figures.Categories, list)
 	until := budgeting.UnbudgetedCutoffEnd(p.from, p.to, p.now)
-	var posted []domain.Transaction
+	var posted, month []domain.Transaction
 	for i := range p.ratedMonth {
 		t := &p.ratedMonth[i]
 		if !dateutil.InRange(t.Date, p.from, until) {
 			continue
 		}
+		month = append(month, *t)
 		if _, counted, _ := union.Contribution(budgeting.WholeIn(*t, p.rates, p.base)); counted {
 			posted = append(posted, *t)
 		}
 	}
-	return all, posted
+	return all, posted, month
 }
 
 // spendWhole fills in what was spent and what is left, and returns the pace and the bills that are
-// still open.
-func (p picture) spendWhole(out *Whole, plans []budgeting.Status, all domain.Budget, posted []domain.Transaction) (budgeting.Pace, []budgeting.CommittedItem, error) {
+// still open. month holds all rated transactions through today (including outgoing transfers) so
+// transfer-paid recurring bills settle CommittedWithRates without entering spend or pace totals.
+func (p picture) spendWhole(out *Whole, plans []budgeting.Status, all domain.Budget, posted, month []domain.Transaction) (budgeting.Pace, []budgeting.CommittedItem, error) {
 	none := budgeting.Pace{}
 	spentRes := budgetview.PrepareSummarySpending(budgetview.SummarySpendingInput{
 		Ledger: posted, Categories: p.figures.Categories, Statuses: plans,
@@ -189,7 +192,7 @@ func (p picture) spendWhole(out *Whole, plans []budgeting.Status, all domain.Bud
 	if out.Left.Amount, err = out.Limit.Amount.Sub(out.Spent.Amount); err != nil {
 		return none, nil, err
 	}
-	open, err := budgeting.CommittedWithRates(all, p.figures.Recurring, posted, out.Left.Amount, p.from, p.to, p.rates)
+	open, err := budgeting.CommittedWithRates(all, p.figures.Recurring, month, out.Left.Amount, p.from, p.to, p.rates)
 	if err != nil {
 		return none, nil, err
 	}

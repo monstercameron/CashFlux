@@ -173,7 +173,7 @@ var commands = map[string]func(context.Context, *device.Device, things) error{
 	"MarkSwitchedSeen": func(ctx context.Context, d *device.Device, _ things) error { return d.MarkSwitchedSeen(ctx) },
 }
 
-var reading = []string{"Access", "Ask", "Backup", "BookFile", "Books", "Checks", "CopyFile", "Enter", "Export", "ExportForSync", "Follow", "Guard", "Hand", "HasFiles", "LastingDue", "LookForUpdate", "Outside", "Read", "Safety", "Service", "SwitchedDue", "Window"}
+var reading = []string{"Access", "Ask", "Backup", "BookCount", "BookFile", "Books", "Checks", "CopyFile", "Enter", "Export", "ExportForSync", "Follow", "Guard", "Hand", "HasFiles", "LastingDue", "LookForUpdate", "Outside", "Read", "Safety", "Service", "SwitchedDue", "Window"}
 
 // writesNothing tries everything that writes on the device.
 func (w *window) writesNothing(t *testing.T, d *disk, on things) {

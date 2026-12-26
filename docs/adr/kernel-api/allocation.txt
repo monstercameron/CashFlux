@@ -304,6 +304,9 @@ RulesRules
 // MixName is the name of a mix of the household's own; empty for a built-in one.
 MixNamestring
 Keep*money.Money
+// UnlinkedGoals is what goals claim to hold without being linked to an account yet (saving.Loose).
+// Nil when zero.
+UnlinkedGoals*money.Money
 }
 type Points struct {
 KindKind

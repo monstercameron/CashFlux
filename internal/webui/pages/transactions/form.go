@@ -197,10 +197,13 @@ func (p *ledger) filingFields(ctx context.Context, m *validate.TypedForm[entry],
 			}, design.Free),
 	}
 	if !open.Split {
-		fields = append(fields, design.PickInput(m, widgets.Field{Name: "category", Label: kit.Msg("web.transactions.form.category"), Required: existing, Help: asLastTime(ctx, m, open, existing)},
+		fields = append(fields, design.PickInput(m, widgets.Field{Name: "category", Label: kit.Msg("web.transactions.form.category"), Required: true, Help: asLastTime(ctx, m, open, existing)},
 			func(e entry) string { return e.CategoryID }, func(e *entry, v string) { e.CategoryID = v },
 			func(_ context.Context, e entry) ([]kit.Option, error) {
-				return optionsOf(open.Categories(e.ComesIn)), nil
+				if !e.ComesIn {
+					return optionsOf(open.Spending), nil
+				}
+				return incomingCategoryOptions(open), nil
 			}))
 	}
 	opts := accountOptions(open.Accounts)
@@ -264,6 +267,19 @@ func optionsOf(choices []transactions.Choice) []kit.Option {
 	out := make([]kit.Option, len(choices))
 	for i, choice := range choices {
 		out[i] = kit.Option{Value: choice.ID, Label: kit.Lit(choice.Name)}
+	}
+	return out
+}
+
+func incomingCategoryOptions(open transactions.Form) []kit.Option {
+	incomeGroup := kit.Msg("web.transactions.form.group.income")
+	refundGroup := kit.Msg("web.transactions.form.group.refund")
+	out := make([]kit.Option, 0, len(open.Income)+len(open.Spending))
+	for _, choice := range open.Income {
+		out = append(out, kit.Option{Value: choice.ID, Label: kit.Lit(choice.Name), Group: incomeGroup})
+	}
+	for _, choice := range open.Spending {
+		out = append(out, kit.Option{Value: choice.ID, Label: kit.Lit(choice.Name), Group: refundGroup})
 	}
 	return out
 }

@@ -723,6 +723,9 @@ type Recurring struct {
 	// Provider names who the service comes from, such as "Comcast Xfinity". It is free text,
 	// and the add form suggests the household's institutions.
 	Provider string `json:"provider,omitempty"`
+	// CreatedAt records when the recurring item was created so newly added bills do not invent
+	// unconfirmed occurrences strictly before they existed. Zero on legacy records.
+	CreatedAt time.Time `json:"createdAt,omitzero"`
 	// CancelledOn is when somebody said that they cancelled it. It is not saved with the item: a
 	// SubscriptionCancellation knows it, and cancelwatch.Mark fills it in for those who read items.
 	CancelledOn time.Time `json:"-"`

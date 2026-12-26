@@ -32,6 +32,9 @@ func (p *page) opening(ctx context.Context, s sheet) *design.Opening {
 		answer = append(answer, design.Say("web.allocate.answer.partial", design.Word("currencies", strings.Join(missing, i18n.T(ctx, "web.allocate.sep")))))
 	}
 	out := &design.Opening{Answer: answer}
+	if s.UnlinkedGoals != nil && s.UnlinkedGoals.IsPositive() {
+		out.Answer = append(out.Answer, design.Say("web.allocate.answer.unlinked", design.Word("amount", design.AmountText(*s.UnlinkedGoals))))
+	}
 	if s.Step != nil && s.Step.Ask && s.CanEdit {
 		out.Answer = append(out.Answer, design.Say("web.allocate.answer.question"))
 		out.Links = []widgets.Action{{ID: "question", Label: kit.Msg("web.allocate.answer.toQuestion"), Href: "/plan?open=" + url.QueryEscape(s.Step.Kind)}}

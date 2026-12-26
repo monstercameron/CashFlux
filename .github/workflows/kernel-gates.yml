@@ -80,7 +80,7 @@ jobs:
         run: go vet ./internal/... ./cmd/...
 
       - name: Vet the browser apps and tests
-        run: GOOS=js GOARCH=wasm go vet ./cmd/cashflux-web ./internal/screens ./internal/uistate ./internal/app .
+        run: GOOS=js GOARCH=wasm go vet ./cmd/cashflux-web
 
   # A commit that is checked alone (port/check/one) gets the tests of the packages it touches. The
   # train it leaves with (port/check/all) gets everything. Each of the two branches keeps a cache of
@@ -172,9 +172,9 @@ jobs:
             go-app-${{ hashFiles('go.sum') }}-
             go-app-
 
-      - name: Vet the screens
+      - name: Vet the web app
         if: steps.can-break.outputs.app == 'true'
-        run: GOOS=js GOARCH=wasm go vet ./internal/screens ./internal/uistate ./internal/app .
+        run: GOOS=js GOARCH=wasm go vet ./cmd/cashflux-web
 
       - name: Run all tests of the logic
         if: steps.can-break.outputs.app == 'true'
@@ -189,4 +189,4 @@ jobs:
 
       - name: Run the tests that need a browser's Go
         if: steps.can-break.outputs.app == 'true'
-        run: bash tools/wasm-test.sh ./internal/ai ./internal/store ./internal/accountpicker ./internal/localdb ./internal/atrest ./internal/uistate ./internal/ui ./internal/styles
+        run: bash tools/wasm-test.sh ./internal/ai ./internal/store ./internal/accountpicker ./internal/localdb ./internal/atrest

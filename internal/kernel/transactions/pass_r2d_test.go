@@ -100,22 +100,22 @@ func TestReviewPlaceOrderStableAndNextIDAfterRemoval(t *testing.T) {
 	}
 }
 
-func TestApplyPayeeSkipsIncompatibleCategory(t *testing.T) {
+func TestApplyPayeeKeepsSpendingCategoryForIncomingRefund(t *testing.T) {
 	f, api := household(t)
 	kerneltest.Seed(t, f, kernel.Transactions, spent("ikea-1", "Ikea", "food", day(10), 80_00))
 	form, err := api.Form(t.Context(), "", transactions.Seed{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	// User chooses "Came in" first, then enters known expense shop "Ikea".
+	// User chooses "Came in" first, then enters known expense shop "Ikea" (refund/reimbursement).
 	baseline := transactions.Payee{CategoryID: form.CategoryID, AccountID: form.AccountID, ComesIn: form.ComesIn}
 	form.SetDirection(&form.Draft, true)
 	form.ApplyPayee(&form.Draft, baseline, "Ikea")
 	if !form.Draft.ComesIn {
 		t.Fatalf("direction flipped back to expense")
 	}
-	if form.Draft.CategoryID != "" {
-		t.Fatalf("incompatible expense category %q was auto-filled for incoming money", form.Draft.CategoryID)
+	if form.Draft.CategoryID != "food" {
+		t.Fatalf("expected known shop spending category %q for incoming refund, got %q", "food", form.Draft.CategoryID)
 	}
 
 	// Default direction (expense) still auto-fills the matching expense category.

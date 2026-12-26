@@ -6,6 +6,7 @@ import (
 	"cmp"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/monstercameron/CashFlux/internal/dateutil"
@@ -197,10 +198,28 @@ func (v view) effect(run workflow.Run, place int, tried bool) (Effect, error) {
 		}
 	}
 	out.Names = v.names(out.Action)
+	if e.Kind == workflow.ActionApplyRules {
+		out.Count = applyRulesCount(e.Summary)
+	}
 	if isMove(e.Kind) {
 		return out, v.moved(&out, run, place)
 	}
 	return out, nil
+}
+
+// applyRulesCount extracts the updated transaction count from Apply rules summary text.
+func applyRulesCount(summary string) int {
+	const prefix = "Apply rules: "
+	rest, ok := strings.CutPrefix(summary, prefix)
+	if !ok {
+		return 0
+	}
+	num, _, _ := strings.Cut(rest, " ")
+	n, err := strconv.Atoi(num)
+	if err != nil || n < 0 {
+		return 0
+	}
+	return n
 }
 
 func isMove(kind workflow.ActionKind) bool {

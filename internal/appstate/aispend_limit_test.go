@@ -63,7 +63,7 @@ func TestRecordAISpendSplitUnknownAndMonthRollover(t *testing.T) {
 // What an answer used has to be booked, or the month looks cheaper than it was (#577).
 func TestNoScreenDropsWhatAnAnswerUsed(t *testing.T) {
 	dropped := regexp.MustCompile(`_\s+ai\.Usage`)
-	for _, folder := range []string{"screens", "app", "uistate"} {
+	for _, folder := range []string{"webui"} {
 		files, err := filepath.Glob("../" + folder + "/*.go")
 		if err != nil || len(files) == 0 {
 			t.Fatalf("%s: %d files, %v", folder, len(files), err)

@@ -82,6 +82,8 @@ func (b *books) answer(q asks, from heard) (answer, error) {
 		return b.sayGoals(q)
 	case onAccounts:
 		return b.sayAccounts(q)
+	case onDebt:
+		return b.sayDebt(q)
 	case onAfford:
 		if from.afforded != nil {
 			return sayAfford(q, *from.afforded)
@@ -383,6 +385,24 @@ func (b *books) sayAccounts(q asks) (answer, error) {
 	}
 	out := answer{says: []Fact{fact}}
 	out.figure(FigureAccount, account.Name, kernel.Total{Amount: balance}, OfAccounts, account.ID, lookback.Period{})
+	return out, nil
+}
+
+func (b *books) sayDebt(q asks) (answer, error) {
+	if len(q.words) > 0 {
+		return b.sayAccounts(q)
+	}
+	if q.timed && !(q.days.From.Equal(b.Today) && q.days.To.Equal(b.Today)) {
+		return cannot(Detail), nil
+	}
+	total, parts, err := b.sheet()
+	if err != nil {
+		return answer{}, err
+	}
+	owed := kernel.Total{Amount: parts.Than, Missing: total.Missing}
+	var out answer
+	out.say(Fact{Kind: SayDebt, Amount: owed.Amount}, owed)
+	out.figure(FigureWorth, "", owed, OfWorth, "", lookback.Period{To: b.Today})
 	return out, nil
 }
 

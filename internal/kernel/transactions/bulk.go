@@ -56,7 +56,7 @@ func (b *books) refiled(t domain.Transaction, categoryID string) (domain.Transac
 	if b.categoryInUse(categoryID) == "" {
 		return t, ProblemCategory
 	}
-	if code := b.wrongCategory(categoryID, t.Amount.IsPositive(), t); code != "" {
+	if code := b.wrongBulkCategory(categoryID, t.Amount.IsPositive(), t); code != "" {
 		return t, code
 	}
 	if t.CategoryID == categoryID && !t.HasSplits() {

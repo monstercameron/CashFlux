@@ -90,6 +90,7 @@ var factText = map[string]string{
 	factCopy + "say.owed":                 "You owe {amount} more than you own.",
 	factCopy + "say.account":              "{name} holds {amount}.",
 	factCopy + "say.debt":                 "You owe {amount} on {name}.",
+	factCopy + "say.debt.all":             "You owe {amount} in total.",
 	factCopy + "say.spent":                "You spent {amount} on {name} from {day} to {until}.",
 	factCopy + "say.spent.one":            "You spent {amount} on {name} {day}.",
 	factCopy + "say.spent.all":            "You spent {amount} from {day} to {until}.",

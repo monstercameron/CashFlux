@@ -162,21 +162,33 @@ func TestUnderstandingSpanish(t *testing.T) {
 		words []string
 		days  lookback.Period
 	}{
-		"¿Qué facturas vencen?":             {topic: onBills},
-		"¿Qué facturas pendientes tengo?":   {topic: onBills},
-		"¿Cuánto puedo gastar?":             {topic: onSpendable},
-		"¿Cuánto gastamos este mes?":        {onSpent, nil, days(day(3, 1), day(3, 31))},
-		"¿Cuánto gasté ayer?":               {onSpent, nil, days(day(3, 17), day(3, 17))},
-		"¿Cuánto gastamos el mes pasado?":   {onSpent, nil, days(day(2, 1), day(2, 28))},
-		"¿Cuánto gastamos en enero?":        {onSpent, nil, days(day(1, 1), day(1, 31))},
-		"¿Cómo van mis presupuestos?":       {topic: onBudgets},
-		"¿Cuál es mi patrimonio neto?":      {topic: onWorth},
-		"¿Qué suscripciones tengo?":         {topic: onSubscriptions},
-		"¿Cómo va mi salud financiera?":     {topic: onHealth},
-		"¿Qué tareas pendientes tengo?":     {topic: onTasks},
-		"¿Hay algo inusual?":                {topic: onFindings},
-		"¿Cómo van mis metas?":              {topic: onGoals},
-		"¿Cuál es el saldo de mis cuentas?": {topic: onAccounts},
+		"¿Qué facturas vencen?":                       {topic: onBills},
+		"¿Qué facturas pendientes tengo?":             {topic: onBills},
+		"¿Cuánto puedo gastar?":                       {topic: onSpendable},
+		"¿Cuánto gastamos este mes?":                  {onSpent, nil, days(day(3, 1), day(3, 31))},
+		"¿Cuánto gasté ayer?":                         {onSpent, nil, days(day(3, 17), day(3, 17))},
+		"¿Cuánto gastamos el mes pasado?":             {onSpent, nil, days(day(2, 1), day(2, 28))},
+		"¿Cuánto gastamos en enero?":                  {onSpent, nil, days(day(1, 1), day(1, 31))},
+		"¿Cómo van mis presupuestos?":                 {topic: onBudgets},
+		"¿Cuál es mi patrimonio neto?":                {topic: onWorth},
+		"¿Qué suscripciones tengo?":                   {topic: onSubscriptions},
+		"¿Cómo va mi salud financiera?":               {topic: onHealth},
+		"¿Qué tareas pendientes tengo?":               {topic: onTasks},
+		"¿Hay algo inusual?":                          {topic: onFindings},
+		"¿Cómo van mis metas?":                        {topic: onGoals},
+		"¿Cuál es el saldo de mis cuentas?":           {topic: onAccounts},
+		"How much do I owe?":                          {topic: onDebt},
+		"How much do we owe on the mortgage?":         {onDebt, []string{"mortgage"}, lookback.Period{}},
+		"¿Cuánto debo?":                               {topic: onDebt},
+		"¿Cuánto debemos en total?":                   {topic: onDebt},
+		"¿En qué gastamos más este mes?":              {onMost, nil, days(day(3, 1), day(3, 31))},
+		"¿En qué gastamos más?":                       {topic: onMost},
+		"¿Cuál fue la compra más grande de este mes?": {onLargest, nil, days(day(3, 1), day(3, 31))},
+		"Cuanto puedo gastar":                         {topic: onSpendable},
+		"¿Cuánto dinero tengo?":                       {topic: onAccounts},
+		"¿Cuánto hemos gastado este año?":             {onSpent, nil, days(day(1, 1), day(12, 31))},
+		"¿Cuáles son los últimos movimientos?":        {topic: onLatest},
+		"¿Hay facturas atrasadas?":                    {topic: onBills},
 	} {
 		got := understand(text, wednesday)
 		if got.topic != want.topic || !slices.Equal(got.words, want.words) || got.days != want.days || got.timed != (want.days != lookback.Period{}) {
@@ -187,14 +199,22 @@ func TestUnderstandingSpanish(t *testing.T) {
 		price int64
 		month time.Time
 	}{
-		"¿Puedo comprar una bici de $300?":                {30000, time.Time{}},
-		"¿Podemos pagar 300 dólares el próximo mes?":      {30000, day(4, 1)},
-		"¿Puedo comprar una bici de $300 para diciembre?": {30000, day(12, 1)},
-		"¿Puedo gastar $200 hoy?":                         {20000, time.Time{}},
-		"¿Podemos permitirnos un sofá de $900?":           {90000, time.Time{}},
+		"¿Puedo comprar una bici de $300?":                 {30000, time.Time{}},
+		"¿Podemos pagar 300 dólares el próximo mes?":       {30000, day(4, 1)},
+		"¿Puedo comprar una bici de $300 para diciembre?":  {30000, day(12, 1)},
+		"¿Puedo gastar $200 hoy?":                          {20000, time.Time{}},
+		"¿Podemos permitirnos un sofá de $900?":            {90000, time.Time{}},
+		"can I afford 300$?":                               {30000, time.Time{}},
+		"can I afford 300 $?":                              {30000, time.Time{}},
+		"¿Puedo pagar 300 $?":                              {30000, time.Time{}},
+		"¿Podemos permitirnos un alquiler de $900 al mes?": {},
+		"¿Puedo pagar $300 cada mes?":                      {},
+		"¿Puedo pagar 300$ cada mes?":                      {},
+		"¿Podemos permitirnos un préstamo de $300?":        {},
+		"¿Puedo pagar $200 más cada semana?":               {},
 	} {
 		got := understand(text, wednesday)
-		if got.topic != onAfford || got.price.Amount != want.price || !got.month.Equal(want.month) {
+		if (got.topic == onAfford) != (want.price > 0) || got.price.Amount != want.price || !got.month.Equal(want.month) {
 			t.Errorf("%q: got %+v, want price=%d month=%v", text, got, want.price, want.month)
 		}
 	}

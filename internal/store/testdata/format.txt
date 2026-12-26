@@ -181,6 +181,7 @@
 2 categories[].deductible bool
 3 categories[].icon string
 2 categories[].id string
+3 categories[].investmentReturn bool
 2 categories[].kind string
 2 categories[].name string
 2 categories[].parentId string
@@ -657,6 +658,7 @@
 2 recurring[].autopost bool
 2 recurring[].cadence string
 2 recurring[].categoryId string
+3 recurring[].createdAt time.Time
 3 recurring[].dueDay int
 2 recurring[].id string
 2 recurring[].label string

@@ -51,4 +51,23 @@ func TestCommittedRecognizesPaidTransferBills(t *testing.T) {
 	if gotUnrelated.Required != usd(62000) {
 		t.Errorf("unrelated transfer should not settle car loan bill: got %+v, want $620", gotUnrelated)
 	}
+
+	// PostedRecurring (used by ProjectBudgetPace) must NOT include transfer legs so pace forecasts
+	// never subtract a payment that was not counted in status.Spent.
+	postedRec, err := PostedRecurring(budget, recurrings, posted, start, end, "USD", rates)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !postedRec.IsZero() {
+		t.Errorf("PostedRecurring should exclude transfer legs, got %v", postedRec)
+	}
+	now := time.Date(2026, time.December, 16, 12, 0, 0, 0, time.UTC)
+	status := Status{Budget: budget, Limit: usd(130000), Spent: usd(20000), Remaining: usd(110000)}
+	pace := ProjectBudgetPace(status, postedRec, got.Required, start, end, now)
+	if pace.Error != nil {
+		t.Fatal(pace.Error)
+	}
+	if pace.Committed != usd(0) {
+		t.Errorf("ProjectBudgetPace Committed = %v, want $0 (transfers excluded from postedRecurring)", pace.Committed)
+	}
 }

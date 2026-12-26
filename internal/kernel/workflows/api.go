@@ -334,6 +334,8 @@ type Effect struct {
 	Names map[string]string
 	// Arrives is what the other account gets when it has a different currency.
 	Arrives *money.Money
+	// Count is the number of records updated by the action when reported (e.g. ActionApplyRules).
+	Count int
 }
 
 // Ran is the outcome of Run. The receipt can be undone as one change.

@@ -42,6 +42,10 @@ func TestAnswers(t *testing.T) {
 		"What did I spend the most on?":       {{Kind: SayMost, Name: "Rent", Amount: usd(100000), Day: day(3, 1), Until: day(3, 18)}, {Kind: SayOutOf, Amount: usd(140000), Day: day(3, 1), Until: day(3, 18)}},
 		"what is the balance of everyday":     {{Kind: SayAccount, Name: "Everyday", Amount: usd(1200000)}},
 		"what is the balance of blue card":    {{Kind: SayDebt, Name: "Blue card", Amount: usd(30000)}},
+		"How much do I owe?":                  {{Kind: SayDebt, Amount: usd(30000)}},
+		"¿Cuánto debo?":                       {{Kind: SayDebt, Amount: usd(30000)}},
+		"¿Cuánto debemos en total?":           {{Kind: SayDebt, Amount: usd(30000)}},
+		"How much do we owe on blue card?":    {{Kind: SayDebt, Name: "Blue card", Amount: usd(30000)}},
 		"how much cash do we have":            {{Kind: SayCash, Amount: usd(1400000)}},
 		"what are my tasks":                   {{Kind: SayTasks, Count: 1}},
 		// The cash less the bill for power, as on Home (#537).

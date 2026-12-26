@@ -261,6 +261,8 @@ Args[]string
 Namesmap[string]string
 // Arrives is what the other account gets when it has a different currency.
 Arrives*money.Money
+// Count is the number of records updated by the action when reported (e.g. ActionApplyRules).
+Countint
 }
 type Errand struct {
 RunIDstring

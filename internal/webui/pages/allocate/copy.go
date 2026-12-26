@@ -43,6 +43,7 @@ var Copy = i18n.Catalog{
 		"web.allocate.answer.leftOut":       "You left out every place.",
 		"web.allocate.answer.leftOutRates":  "No place can be used right now because exchange rates are missing.",
 		"web.allocate.answer.partial":       "Places in {currencies} are left out for want of an exchange rate.",
+		"web.allocate.answer.unlinked":      "Goals also count {amount} not linked to an account yet, so it is not held back from this total.",
 
 		"web.allocate.answer.question":   "One question in Fix my finances may still change this order.",
 		"web.allocate.answer.toQuestion": "Answer it",

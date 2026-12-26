@@ -41,7 +41,7 @@ var recorded = map[string]parts{
 	"payeealiases":       {name: "display", kept: "id rawPayee createdAt history"},
 	"rules":              {name: "RenameDesc Match", kept: "ID SetCategoryID SetTags SetBillAccountID SetMemberID SetReviewed SetExcludeFromReports Order Conditions HitCount LastRunAt"},
 	"documents":          {name: "filename", kept: "id kind uploadedAt accountId memberId status extracted rowCount skippedCount duplicateCount failedCount rowsLinked checkpointId readBy"},
-	"recurring":          {name: "label", kept: "id amount cadence nextDue dueDay moves accountId categoryId autopost autopay smoothIntoBudgets paused service provider"},
+	"recurring":          {name: "label", kept: "id amount cadence nextDue dueDay moves accountId categoryId autopost autopay smoothIntoBudgets paused service provider createdAt"},
 	"subcancellations":   {name: "subName", kept: "id cancelledOn"},
 	"subignores":         {name: "subName", kept: "id ignoredOn"},
 	"budgets":            {name: "name", kept: "id scope ownerId categoryId period limit trackingOnly rollover rolloverStart limitHistory effectiveFrom methodology custom varName recurringCover coveredAt categoryIds trackedTags notes periodBoosts periodTopups periodNotes targetKind targetAmount targetDate linkedGoalId direction rolloverCapPeriods targetSnoozedUntil"},

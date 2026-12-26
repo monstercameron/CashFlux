@@ -124,6 +124,9 @@ func (p *ledger) filingSays(ctx context.Context, open transactions.Filing) []des
 	if open.Place > 0 {
 		out = append(out, design.Say("web.transactions.file.place", design.Word("number", strconv.Itoa(open.Place)), design.Word("count", strconv.Itoa(open.Of))))
 	}
+	if open.Parts > 0 {
+		out = append(out, design.Say("web.transactions.file.splitWarning"))
+	}
 	return out
 }
 

@@ -28,7 +28,7 @@ func (s service) Form(ctx context.Context, id string) (Form, error) {
 
 func (s service) Add(ctx context.Context, draft Draft) (kernel.Receipt, error) {
 	return s.do(ctx, "add", func(tx *kernel.Tx) error {
-		item, err := record(tx, draft, domain.Recurring{ID: draft.ID})
+		item, err := record(tx, draft, domain.Recurring{ID: draft.ID, CreatedAt: tx.Today()})
 		if err != nil {
 			return err
 		}

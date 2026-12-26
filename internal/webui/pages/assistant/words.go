@@ -66,7 +66,7 @@ func say(ctx context.Context, f assistant.Fact, today time.Time) design.Sentence
 	switch {
 	case strings.HasPrefix(string(f.Kind), "found.") && f.Name == "" && f.Kind != assistant.FoundUnsorted:
 		key, plural = key+".several", true
-	case f.Name == "" && (f.Kind == assistant.SaySpent || f.Kind == assistant.SaySpentNothing || f.Kind == assistant.SayMost || f.Kind == assistant.FigureSpent):
+	case f.Name == "" && (f.Kind == assistant.SaySpent || f.Kind == assistant.SaySpentNothing || f.Kind == assistant.SayMost || f.Kind == assistant.FigureSpent || f.Kind == assistant.SayDebt):
 		key += ".all"
 	case f.Kind == assistant.ChangeCategory && f.Was == "":
 		key += ".first"

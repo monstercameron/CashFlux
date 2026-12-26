@@ -104,6 +104,10 @@ func (b *book) ready(now time.Time, ask Ask) (*draft, error) {
 		keep := b.Keep
 		p.Keep = &keep
 	}
+	if b.spend.Loose.Amount.IsPositive() {
+		loose := b.spend.Loose.Amount
+		p.UnlinkedGoals = &loose
+	}
 	if i := slices.IndexFunc(b.stored.own, func(m domain.AllocationProfile) bool { return m.ID == b.stored.rules.Mix }); i >= 0 {
 		p.MixName = b.stored.own[i].Name
 	}

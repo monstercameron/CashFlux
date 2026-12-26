@@ -165,6 +165,7 @@ func (p *planner) trim(ctx context.Context, year rx.Getter[planning.Year]) h.Nod
 	if first.Tried != nil {
 		start.Less = &first.Tried.Less
 	}
+	invalid := rx.New(false)
 	o := design.WorksheetOpts[trim]{
 		Start: start,
 		Fields: func(model *validate.TypedForm[trim]) []widgets.FormField[trim] {
@@ -173,22 +174,29 @@ func (p *planner) trim(ctx context.Context, year rx.Getter[planning.Year]) h.Nod
 		},
 		Result: func(_ context.Context, v trim) ([]design.Sentence, error) {
 			if v.Less != nil && !v.Less.IsPositive() {
+				invalid.Set(true)
 				p.try(viewYear, map[string]string{amountKey: ""})
-				return nil, &kernel.InvalidError{Problems: []kernel.Problem{{Field: "less", Code: planning.ProblemAmount}}}
+				return nil, &kernel.InvalidError{Problems: []kernel.Problem{{Field: "less", Code: "web.planning.year.amount.wrong"}}}
 			}
+			invalid.Set(false)
 			return nil, nil
 		},
 		Tried: func(v trim) {
 			if v.Less != nil && !v.Less.IsPositive() {
+				invalid.Set(true)
 				p.try(viewYear, map[string]string{amountKey: ""})
 				return
 			}
+			invalid.Set(false)
 			p.try(viewYear, map[string]string{amountKey: decimal(v.Less)})
 		},
-		OnUnread: func() { p.try(viewYear, map[string]string{amountKey: ""}) },
+		OnUnread: func() {
+			invalid.Set(false)
+			p.try(viewYear, map[string]string{amountKey: ""})
+		},
 	}
 	if first.CanEdit {
-		o.Link = &widgets.Action{ID: "keep", Label: kit.Msg("web.planning.year.save"), OnClick: func() { p.show(map[string]string{design.OpenKey: design.OpenNew}) }}
+		o.Link = &widgets.Action{ID: "keep", Label: kit.Msg("web.planning.year.save"), Disabled: invalid.Get, OnClick: func() { p.show(map[string]string{design.OpenKey: design.OpenNew}) }}
 	}
 	return h.Fragment(design.Worksheet(ctx, o), note(func(t *rx.Track) string { return most(ctx, year(t)) }))
 }
